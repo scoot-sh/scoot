@@ -6,6 +6,9 @@ namespace scoot.server
 
 const ASKER: u32 = 0x400002
 const OWNER: u32 = 0x400001
+/// Beyond what the walks draw: the longest text is copied in X; all rest.
+const LONG: u64 = 32
+const REST: u64 = 33
 const X_TEXT: str = "text/plain;charset=utf-8"
 
 /// What an X server can do wrong.
@@ -69,6 +72,8 @@ priv struct Street {
     did: str = ""
     bad: str = ""
     moved: bool = false
+    /// The X client that copied says nothing.
+    silent: bool = false
     /// Copies that came whole, from X and to it.
     whole: [u64; 2] = [0; 2]
     counts: bool
@@ -146,6 +151,9 @@ fn Street.meets(mut s: Street) needs { Road } {
     for i in 0..3 { if files[i] < 0 { s.wrong("the X server did not get its file ${i}") } }
     // The last two are the display's own sockets, where those who came wait.
     for i in 3..5 { if files[i] >= 0 { std.os.fcntl_nonblocking(files[i], true) ?? () } else { s.wrong("the X server did not get the display's socket ${i}") } }
+    for fd in [files[0], files[1]] { if (scoot.sys.Sys.fcntl(fd, 3, 0) ?? 0x800) & 0x800 != 0 { s.wrong("the X server is given a socket that does not wait") } }
+    // Every other one hangs on a thin wire: what is long goes in many parts.
+    if s.starts % 2 == 1 { let _ = scootkit.proc.Grab.setsockopt(s.h.server.xserver.wire, 1, 7, [0u8, 32, 0, 0], 4) ?? 0 }
     for fd in [files[0], files[1]] { std.os.fcntl_nonblocking(fd, true) ?? () }
     s.x = .Some(Player { pid: c.pid, wayland: files[0], wire: files[1], ready: files[2], doors: [files[3], files[4]], toy: xwm.Toy.new() })
 }
@@ -262,6 +270,7 @@ fn Street.x_clients(mut s: Street, mut tape: std.Tape) {
     for m in std.mem.replace(mut x.toy.mail, []) {
         let e = m.bytes
         if e[0] & 0x7f == 30 && m.to == OWNER {
+            if s.silent { continue }
             s.moved = true
             let (time, asker, selection, target, property) = (word(e, 1), word(e, 3), word(e, 4), word(e, 5), word(e, 6))
             if target == types { x.toy.put_words(asker, property, 4, [text]) } else if target == text {
@@ -341,26 +350,31 @@ fn Street.others(mut s: Street, most: u64) needs { Road } {
     }
 }
 
+/// The X server and its clients do what they have to, once.
+fn Street.x_side(mut s: Street, mut tape: std.Tape) needs { Road } {
+    if !(s.fate is .None) { return }
+    let .Some(x) = s.x.take() else { return }
+    if x.plays(1000) { s.moved = true }
+    // Xwayland lets nobody in before it has a window manager.
+    let managed = x.toy.owner(x.toy.atom("WM_S0")) != 0
+    if managed { s.opens(x) }
+    if managed && x.shows < 2 { let had = x.shows; x.window(); if x.shows != had { s.moved = true } }
+    let heard: Vec<u8> = []
+    let _ = drains(x.wayland, mut heard, 1 << 20)
+    if !heard.is_empty() { s.moved = true }
+    if told_off(heard) { s.wrong("Xwayland was told of an error: ${std.text.from_utf8_lossy(heard)}") }
+    if !x.toy.broken.is_empty() { s.wrong("X: ${x.toy.broken}") }
+    s.x = .Some(x)
+    s.x_clients(mut tape)
+}
+
 /// Everybody does what he has to until nobody has anything to do; then all is as it
 /// should be.
 fn Street.rests(mut s: Street, mut tape: std.Tape) needs { Road } {
     let quiet: u64 = 0
     for _ in 0..3000 {
         s.moved = false
-        if s.fate is .None && s.x.take() is .Some(x) {
-            if x.plays(1000) { s.moved = true }
-            // Xwayland lets nobody in before it has a window manager.
-            let managed = x.toy.owner(x.toy.atom("WM_S0")) != 0
-            if managed { s.opens(x) }
-            if managed && x.shows < 2 { let had = x.shows; x.window(); if x.shows != had { s.moved = true } }
-            let heard: Vec<u8> = []
-            let _ = drains(x.wayland, mut heard, 1 << 20)
-            if !heard.is_empty() { s.moved = true }
-            if told_off(heard) { s.wrong("Xwayland was told of an error: ${std.text.from_utf8_lossy(heard)}") }
-            if !x.toy.broken.is_empty() { s.wrong("X: ${x.toy.broken}") }
-            s.x = .Some(x)
-            s.x_clients(mut tape)
-        }
+        s.x_side(mut tape)
         s.others(1 << 20)
         s.turn()
         if s.h.server.xserver.life.phase is .Up { .. } { s.up = true }
@@ -384,11 +398,11 @@ fn Street.judges(mut s: Street) needs { Road } {
         if s.up && (x.shows < 2 || !s.h.server.world.x.wm.picks.open) && s.fate is .None { return s.wrong("the X window does not have the keyboard: ${x.shows}") }
         if greeted != s.up { return s.wrong("the X server ${if greeted { "is up" } else { "is not up" }}, and scoot does not know") }
     } else if !s.knocks.is_empty() && !shut { return s.wrong("X programs wait, and no X server is started") }
-    let there = std.sys.Fs.exists("/tmp/.X11-unix/X${n}") ?? false
+    let there = std.sys.Fs.exists("${X_FOLDER}/X${n}") ?? false
     if there == shut || s.h.server.told.any({ t => t == "DISPLAY=:${n}" }) == shut { return s.wrong("after ${s.failures} bad ends in a row the display is ${if there { "there" } else { "gone" }}") }
     // Nobody waits any more for a copy that can no longer come.
     for p in s.pastes {
-        if !p.ended && s.fate is .None { return s.wrong("a copy of ${p.want.len()} bytes from X stands still at ${p.got.len()}") }
+        if !p.ended && !s.silent && s.fate is .None { return s.wrong("a copy of ${p.want.len()} bytes from X stands still at ${p.got.len()}") }
         if p.ended && !p.cut && p.got.len() != p.want.len() { return s.wrong("a copy from X ended at ${p.got.len()} of ${p.want.len()} bytes") }
         if p.ended && p.got.len() == p.want.len() { s.whole[0] += 1 }
         if p.got.len() > p.want.len() || p.got != p.want.view_range(0, p.got.len()).to_vec() { return s.wrong("other bytes came from X than were copied") }
@@ -410,7 +424,7 @@ fn Street.does(mut s: Street, what: u64, clock: std.sync.Shared<std.sync.Mutex<u
             // An X program comes, by the socket with a name or that without.
             if s.failures >= 3 || s.knocks.len() > 5 { return }
             let n = s.h.server.xserver.number
-            let fd = if tape.pick(2) == 0 { std.os.into_raw(std.os.unix_connect("/tmp/.X11-unix/X${n}") catch { std.os.Errno { .. } => return s.wrong("the display does not answer") }) } else { scootkit.proc.call_unnamed("/tmp/.X11-unix/X${n}") ?? -1 }
+            let fd = if tape.pick(2) == 0 { std.os.into_raw(std.os.unix_connect("${X_FOLDER}/X${n}") catch { std.os.Errno { .. } => return s.wrong("the display does not answer") }) } else { scootkit.proc.call_unnamed("${X_FOLDER}/X${n}") ?? -1 }
             if fd < 0 { return s.wrong("the display without a name does not answer") }
             s.knocks.push(fd)
         }
@@ -425,10 +439,10 @@ fn Street.does(mut s: Street, what: u64, clock: std.sync.Shared<std.sync.Mutex<u
             if x.told == 2 { scoot.sys.close(x.ready); x.ready = -1 }
             s.x = .Some(x)
         }
-        7 | 8 | 9 => if s.up && s.pastes.all({ p => p.ended }) {
+        7 | 8 | 9 | LONG => if s.up && s.pastes.all({ p => p.ended }) {
             // An X client copies.
             s.unsure = true
-            s.theirs = some_text(tape.pick(1000), sizes[tape.pick(sizes.len())])
+            s.theirs = some_text(tape.pick(1000), if what == LONG { 262_147 } else { sizes[tape.pick(sizes.len())] })
             if s.x.take() is .Some(x) {
                 let a = x.toy.atom("CLIPBOARD")
                 x.toy.own(a, OWNER)
@@ -441,8 +455,10 @@ fn Street.does(mut s: Street, what: u64, clock: std.sync.Shared<std.sync.Mutex<u
             let p = w.picks[0]
             if !w.is_x_source(p) { return }
             let ends: [u8; 8] = [0; 8]
-            let _ = scootkit.sys.Sys.pipe2(mut ends, 0x80800) ?? 0
+            // An ordinary pipe, that a writer waits at: scoot itself must see to it that it does not.
+            let _ = scootkit.sys.Sys.pipe2(mut ends, 0x80000) ?? 0
             let (from, to) = (std.bytes.load_u32_le(ends, 0).to_i32(), std.bytes.load_u32_le(ends, 4).to_i32())
+            std.os.fcntl_nonblocking(from, true) ?? ()
             if !s.h.server.world.paste_x(p, std.bytes.of_str(X_TEXT), to) { scoot.sys.close(from); scoot.sys.close(to); return s.wrong("what X has cannot be pasted") }
             s.pastes.push(Paste { fd: from, want: s.theirs.clone(), cut: s.unsure })
         }
@@ -493,8 +509,21 @@ fn Street.does(mut s: Street, what: u64, clock: std.sync.Shared<std.sync.Mutex<u
             }
         }
         26 => { std.sync.Shared.with_mutex<u64, ()>(clock, { mut n => n += [1_000_000_000u64, 3_000_000_000, 11_000_000_000][tape.pick(3)] }) }
+        27 => {
+            // Who copied in X says nothing to one that pastes: it does not wait for ever.
+            s.rests(mut tape)
+            if !s.up || s.fate is .Some(_) || !s.h.server.world.is_x_source(s.h.server.world.picks[0]) { return }
+            s.silent = true
+            s.does(10, clock, mut tape)
+            s.cuts()
+            s.rests(mut tape)
+            std.sync.Shared.with_mutex<u64, ()>(clock, { mut n => n += 60_000_000_000 })
+            s.rests(mut tape)
+            s.silent = false
+            if s.pastes.any({ p => !p.ended }) { s.wrong("one waits for ever for an X client that says nothing") }
+        }
         // The Wayland clients are slow for a while.
-        _ => { for _ in 0..3 { s.others(1 + tape.pick(9000)); s.turn() } }
+        _ => { for _ in 0..12 { s.x_side(mut tape); s.others(1 + tape.pick(9000)); s.turn() } }
     }
 }
 
@@ -520,20 +549,28 @@ fn Street.ends(move s: Street, clock: std.sync.Shared<std.sync.Mutex<u64>>) -> s
     if !s.h.server.children.is_empty() && bad.is_empty() { bad = "X servers that ended are never buried; after${did}" }
     // Says on purpose what the walks came to.
     if s.counts && bad.is_empty() { bad = "${s.starts} starts, at rest ${s.whole[0]} whole copies from X and ${s.whole[1]} to it, ${s.failures} bad ends in a row" }
+    // Whoever gets a number that the server has given back keeps it.
+    let others: Vec<i32> = []
+    for _ in 0..64 { others.push(scoot.sys.Sys.eventfd(0, 0x80800)?) }
     s.h.close()
+    for fd in others {
+        if !(std.sys.Fs.exists("/proc/self/fd/${fd}") ?? false) && bad.is_empty() { bad = "the server closed a file of another's; after${did}" }
+        scoot.sys.close(fd)
+    }
     // Its end is waited for by nobody but this test.
     if last.pid != 0 {
         if !waits_for(last.ended) { let _ = scootkit.sys.Sys.kill(last.pid, 9) ?? 0; if bad.is_empty() { bad = "the X server runs on after the end; after${did}" } }
         if std.sys.Fs.exists("/proc/${last.pid}") ?? false { let _ = last.over(true) }
     }
     if !bad.is_empty() { return bad }
-    if (std.sys.Fs.exists("/tmp/.X11-unix/X${n}") ?? true) || (std.sys.Fs.exists("/tmp/.X${n}-lock") ?? true) { return "the display is there after the end; after${did}" }
+    if (std.sys.Fs.exists("${X_FOLDER}/X${n}") ?? true) || (std.sys.Fs.exists("/tmp/.X${n}-lock") ?? true) { return "the display is there after the end; after${did}" }
     ""
 }
 
 bundle Town = { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel, std.Unsafe, scootkit.proc.Grab }
 
-priv fn stroll(seed: u64, steps: u64) -> str needs { Town } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
+/// `first` is done before what is drawn.
+priv fn stroll(seed: u64, first: [u64], steps: u64) -> str needs { Town } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
     let tape = std.tape.fresh(seed)
     // STORM_WAYS=1 says how much came about in each walk.
     let counts = std.sys.Env.var("STORM_WAYS") is .Some(_)
@@ -560,7 +597,8 @@ priv fn stroll(seed: u64, steps: u64) -> str needs { Town } fails { Refused, sco
         scoot.ask.ext_data_control_manager_v1_get_data_device(mut o, 4, 5, 3)
         say(guest, o)
         // Mostly there is an X server from the start; how that begins is seen all the same.
-        if tape.pick(4) != 0 { for what in [0u64, 3, 3] { s.does(what, clock, mut tape); s.rests(mut tape) } }
+        if first.is_empty() && tape.pick(4) != 0 { for what in [0u64, 3, 3] { s.does(what, clock, mut tape); s.rests(mut tape) } }
+        for what in first { if what == REST { s.rests(mut tape) } else { s.does(what, clock, mut tape) } }
         for _ in 0..steps {
             s.does(tape.pick(32), clock, mut tape)
             // Mostly the next one is there soon.
@@ -581,12 +619,19 @@ test "whatever X programs, the X server and time do, copies arrive whole and a b
         let steps = std.text.parse_u64(std.sys.Env.var("STORM_STEPS") ?? "") ?? 40
         let before = open_files()
         let bad: Vec<str> = []
-        for seed in scoot.tty.plays([0u64, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
-            let wrong = stroll(seed, steps)?
+        for seed in scoot.tty.plays([0u64, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 22, 24, 25]) {
+            let wrong = stroll(seed, [], steps)?
             if wrong.is_empty() && open_files() != before { wrong = "${open_files()} descriptors, and there were ${before}" }
             if !wrong.is_empty() { bad.push("STORM=${seed}: ${wrong}") }
             if bad.len() == 6 { break }
         }
         if !bad.is_empty() { std.r#test.fail_msg(std.text.join(bad, "\n")) }
+    } }
+}
+
+test "who reads a copy from X slowly holds nobody up" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live, scootkit.proc.Grab } {
+        std.sys.Process.ignore_sigpipe()
+        for seed in 0u64..3 { assert stroll(seed, [0, REST, 3, 3, REST, LONG, REST, 10, 28, 28, 28, REST], 0)? == "" }
     } }
 }

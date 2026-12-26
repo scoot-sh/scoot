@@ -22,6 +22,7 @@ pub fn undying(seconds: u64) -> Child needs { std.os.Libc, scootkit.sys.Sys } fa
 }
 
 pub extern service Grab {
+    fn setsockopt(fd: i32, level: i32, name: i32, @ptr value: [u8], len: u32) -> i32 fails { std.os.Errno } = "setsockopt"
     fn pidfd_getfd(child: i32, fd: i32, flags: u32) -> i32 fails { std.os.Errno } = "pidfd_getfd"
     fn connect(fd: i32, @ptr address: [u8], size: u32) -> i32 fails { std.os.Errno } = "connect"
 }
