@@ -1,7 +1,8 @@
 # Sourced by the lock's scripts: a headless scoot of their own, in folders of
 # their own. Nothing here may reach the session of who runs it.
 # SCOOT names another compositor than the Rust one, which is still who asks.
-. "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/fonts.sh"
+BENCH=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+. "$BENCH/fonts.sh"
 S=${SCOOT:-$HOME/bar-rust-target/release/scoot}
 
 # session WIDTH HEIGHT OUTPUTS
@@ -35,7 +36,7 @@ passwords() {
     [ $locale = - ] || LOCALE=$locale
     "$1" $name "$password" $keys
     unset LOCALE OWN XKB_DEFAULT_LAYOUT XKB_DEFAULT_VARIANT XKB_DEFAULT_OPTIONS
-  done 8< passwords.txt
+  done 8< "$BENCH/passwords.txt"
 }
 # own_table: gives the person of this session the table that passwords.txt names.
 own_table() { [ -z "$OWN" ] || printf %b "$OWN" > $XDG_CONFIG_HOME/XCompose; }
@@ -53,7 +54,7 @@ mine() {
   case "$XDG_RUNTIME_DIR" in /tmp/blood-ui-run.*) ;; *) echo "not a private session: not locking" >&2; return 1;; esac
   case "$WAYLAND_DISPLAY" in wayland-*) ;; *) echo "no display of our own: not locking" >&2; return 1;; esac
   if [ -n "${GREETD_SOCK:-}" ]; then
-    case "$GREETD_SOCK" in *..*) false;; "$XDG_RUNTIME_DIR"/*) ;; *) false;; esac && { [ ! -e "$GREETD_SOCK" ] || perl "$BESIDE/greetd.pl" ask "$GREETD_SOCK"; } || { echo "$GREETD_SOCK is not a greetd.pl of this session: not run, it could ask the real PAM" >&2; return 1; }
+    case "$GREETD_SOCK" in *..*) false;; "$XDG_RUNTIME_DIR"/*) ;; *) false;; esac && { [ ! -e "$GREETD_SOCK" ] || perl "$BESIDE/lock/greetd.pl" ask "$GREETD_SOCK"; } || { echo "$GREETD_SOCK is not a greetd.pl of this session: not run, it could ask the real PAM" >&2; return 1; }
   fi
   [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ] && kill -0 $SP
 }

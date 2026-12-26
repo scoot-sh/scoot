@@ -1,6 +1,6 @@
 /// The commands of `look`, from their words to what they print and start:
 /// `said/` has it word for word. That Rust says the same is seen by
-/// `bench/look-ctl.pl`; only a wallpaper without an `[appearance]` beside it is
+/// `bench/look/look-ctl.pl`; only a wallpaper without an `[appearance]` beside it is
 /// saved here and overlooked there.
 namespace looks
 

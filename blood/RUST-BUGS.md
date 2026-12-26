@@ -29,7 +29,7 @@ in e1c2ab9c6, as `blood/*.md`.
 | A11 | **The machine sleeps unlocked** when `swayidle` is late: nothing in `scoot` holds the sleep until it is locked | read | no such code |
 | A12 | **A volume change goes to the wrong device** when the default one changes while it waits; a mute that comes meanwhile replaces it | read + | `scootbar/src/modules/volume/mod.rs`, `Queued` holds no device, and is one slot |
 | A13 | **Tray, media, bluetooth, the power menu and the volume stay empty until the bar is restarted**, when the socket of the bus or of the sound server was there before anyone listened on it | live + | `scoot-dbus/src/link.rs`, `wait`: no retry for a path. The volume has the same (read): `scootbar/src/modules/volume/mod.rs`, `connect` |
-| A14 | **Locked with no way in**, when the home folder, or in it `~/.XCompose`, the look or the fonts alone, is on a disk that does not answer, such as a network drive whose machine is gone: the session is locked, the field never shows, and the locker cannot even be ended with SIGTERM | live | `bench/stuck-home.py`; the home is read by the process that holds the lock |
+| A14 | **Locked with no way in**, when the home folder, or in it `~/.XCompose`, the look or the fonts alone, is on a disk that does not answer, such as a network drive whose machine is gone: the session is locked, the field never shows, and the locker cannot even be ended with SIGTERM | live | `bench/hostile/stuck-home.py`; the home is read by the process that holds the lock |
 
 ## scoot
 
@@ -199,7 +199,7 @@ in e1c2ab9c6, as `blood/*.md`.
 | L9 | An empty `XDG_CONFIG_HOME` gives a path in the current folder | read | |
 | L10 | `a\\\\;b` in a list is read as an escaped semicolon. **Blood does the same** | read | |
 | L11 | The launcher does not open with one wrong line in `launch.toml`, or a `font` in it that is gone; pressed from a key, that is seen as nothing happening | live | `panel.rs`, "bad is a loud refusal" |
-| L12 | With no descriptor left, a second launcher that says to close keeps the open panel busy: a whole processor core until there is one again | live (`bench/door.py`) | `socket.rs` `accept_close`: any error is "nobody there", and `poll` returns at once |
+| L12 | With no descriptor left, a second launcher that says to close keeps the open panel busy: a whole processor core until there is one again | live (`bench/hostile/door.py`) | `socket.rs` `accept_close`: any error is "nobody there", and `poll` returns at once |
 
 ## scootnotify
 

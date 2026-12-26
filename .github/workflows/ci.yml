@@ -717,7 +717,7 @@ jobs:
                 # After `*.md`: their documents run nothing. First what only
                 # their packages can prove; the rest of blood/ meets those in
                 # the merge queue (below).
-                blood/link.sh | blood/label.sh | blood/order/* | blood/licenses/* | blood/bench/package.sh | blood/bench/order* | blood/bench/distro* | blood/bench/number-storm.py | blood/bench/request-storm.py | blood/bench/far-hostile.py)
+                blood/link.sh | blood/label.sh | blood/order/* | blood/licenses/* | blood/bench/package/package.sh | blood/bench/package/order* | blood/bench/package/distro* | blood/bench/compositor/number-storm.py | blood/bench/compositor/request-storm.py | blood/bench/compositor/far-hostile.py)
                   blood=true
                   blood_ship=true ;;
                 blood/* | scripts/update-blood | scripts/test_update_blood.py | scripts/blood-fresh | scripts/blood-test | scripts/test_blood_test.sh | scripts/blood-build | scripts/test_blood_build.sh | scripts/test_blood_trim.sh)
@@ -4426,8 +4426,8 @@ jobs:
           bash blood/bench/numbers-test.sh
           bash blood/bench/red-test.sh --list
           python3 scripts/test_update_blood.py
-          blood/bench/version.sh
-          bash blood/bench/order-test.sh
+          blood/bench/package/version.sh
+          bash blood/bench/package/order-test.sh
 
       - uses: DeterminateSystems/nix-installer-action@v23
 
@@ -4530,7 +4530,7 @@ jobs:
           fi
 
       - name: The packages
-        run: blood/bench/package.sh --once
+        run: blood/bench/package/package.sh --once
 
       # Another seed for each run, which it prints; `--seed N --rounds 1`
       # plays that one again.
@@ -4539,9 +4539,9 @@ jobs:
           SEED: ${{ github.run_number }}
         run: |
           scoot=$(nix build --no-link --print-out-paths .#scoot-blood)/bin/scoot
-          python3 blood/bench/number-storm.py "$scoot" --seconds 45 --seed "${SEED}000"
-          python3 blood/bench/request-storm.py "$scoot" --seconds 45 --seed "${SEED}000"
-          python3 blood/bench/far-hostile.py "$scoot"
+          python3 blood/bench/compositor/number-storm.py "$scoot" --seconds 45 --seed "${SEED}000"
+          python3 blood/bench/compositor/request-storm.py "$scoot" --seconds 45 --seed "${SEED}000"
+          python3 blood/bench/compositor/far-hostile.py "$scoot"
 
       - name: Log in, lock, unlock and log out on NixOS
         if: ${{ matrix.arch == 'x86-64' }}
@@ -4598,7 +4598,7 @@ jobs:
         run: |
           nix build -L --out-link result-distro ".#legacyPackages.$(uname -m)-linux.scoot-blood-distro.$DEB"
           read -ra systems <<<"$SYSTEMS"
-          blood/bench/distro.sh result-distro distro-out "${systems[@]}"
+          blood/bench/package/distro.sh result-distro distro-out "${systems[@]}"
 
       - name: Keep what the systems said and showed
         if: failure()

@@ -13,7 +13,7 @@ priv fn Motion.lay(mut m: Motion, now: u64, x: i64, was: Option<(i64, i64)>, new
 }
 
 test "the curves give the Rust compositor's positions" {
-    // bench/motion-curves.sh prints this number from the Rust source.
+    // bench/compositor/motion-curves.sh prints this number from the Rust source.
     let sum: u64 = 0xcbf2_9ce4_8422_2325
     for easing in [Easing.EaseOut, .Linear, .Spring] {
         for length in [1u64, 150, 333, 500] {
