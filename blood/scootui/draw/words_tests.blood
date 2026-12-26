@@ -34,6 +34,13 @@ test "words from elsewhere are made plain" {
     assert bound("a\nb", scootui.draw.bound.NAME) == "a b" && bound(" \n ", m) == ""
 }
 
+test "words that just fit are whole, and of others as many letters stay as there is room for" {
+    for (letter, b, most, kept) in [("a", scootui.draw.bound.MESSAGE, 120u64, 119u64), ("語", scootui.draw.bound.MESSAGE, 120, 119), ("a", scootui.draw.bound.LONG, 512, 509), ("語", scootui.draw.bound.LONG, 170, 169), ("é", scootui.draw.bound.NAME, 64, 62)] {
+        assert bound(letter.repeat(most), b) == letter.repeat(most)
+        assert bound(letter.repeat(most + 1), b) == "${letter.repeat(kept)}…" && bound(letter.repeat(9 * most), b) == "${letter.repeat(kept)}…"
+    }
+}
+
 test "no words are longer than the bound, and what is cut shows it" {
     assert prove.flaw(verify.check(seed: 21, trials: 500) { mut t =>
         let words = ""

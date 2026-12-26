@@ -12,6 +12,11 @@ test "a backdrop is the middle of its picture, blurred, and as light as that" {
     // However narrow the part of it, it has a column.
     let narrow = soft(from, 1, 500)
     assert narrow.width == 1 && narrow.height > 1
+    // Half of three is nearer to two than to one.
+    let thin: Vec<u8> = Vec.zeroed_u8(3 * 640 * 4)
+    let upright = soft(image.Image { w: 3, h: 640, pixels: thin.clone() }, 3, 640)
+    let flat = soft(image.Image { w: 640, h: 3, pixels: thin }, 640, 3)
+    assert (upright.width, upright.height, flat.width, flat.height) == (2, 320, 320, 2)
     // Whole, it goes from dark to light and no row is another.
     let whole = soft(from, 180, 60)
     let (w, h) = (whole.width.to_u64(), whole.height.to_u64())

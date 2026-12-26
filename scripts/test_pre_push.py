@@ -382,6 +382,7 @@ class Gate(unittest.TestCase):
             target.write_text("import os, sys\n"
                               f"open({str(self.log)!r}, 'a').write({name!r} + ' ' + ' '.join(sys.argv[1:]) + '\\n')\n"
                               f"sys.exit(1 if os.path.exists({str(self.state / (name + '.fail'))!r}) else 0)\n")
+        executable(self.repo / "blood" / "bench" / "red-test.sh", stub(self.log))
         executable(self.repo / "scripts" / "blood-test", stub(self.log))
         commit(self.repo, "chore: base")
         git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
@@ -394,8 +395,9 @@ class Gate(unittest.TestCase):
         self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
         self.assertIn("blood not found on PATH: Blood's tests did not run", result.stdout)
         self.assertIn("plants --check", self.calls())
+        self.assertIn("red-test.sh --list", self.calls())
         self.assertNotIn("blood-test ", self.calls())
-        for name in ("names.py", "plants", "outside-numbers.py"):
+        for name in ("names.py", "plants", "outside-numbers.py", "red-test.sh"):
             self.plant(name)
             self.assertEqual(self.gate().returncode, 1, name)
             (self.state / f"{name}.fail").unlink()
