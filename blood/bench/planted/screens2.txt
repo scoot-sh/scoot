@@ -1,7 +1,8 @@
 # Screens, planes and the GPU. The scenes need what vkms-storm.py needs, and CARD_NODE
 # for nested-host.py. Those marked @apple need APPLE=33, with which vkms-refuse.c says
 # no as Apple's driver does, and vkms with "enable_cursor=0 enable_overlay=1", the last
-# of them with a plane for the pointer.
+# of them with a plane for the pointer. @card: only a card that is slow to answer shows it.
+# GitHub's machines have none and cannot judge it; vkms does, with the scenes.
 program: scoot
 by: [ -n "$REFUSE_SO" ] || exit 75; [ "$SCENE" != apple ] || [ -n "$APPLE" ] || exit 75
 by: cd scoot && bash ../bench/no-card.sh blood test . --timeout 60
@@ -50,7 +51,7 @@ fresh is .None
 ====
 >>>>
 
-<<<< scoot/tty.blood
+<<<< scoot/tty.blood @card
 if !t.heads[i].clear_the_way(mut t.card) { t.lingers = true }
 ====
 >>>>
@@ -186,7 +187,7 @@ if until is .Drawn { .. } { s.world.asks.push(scoot.world.Ask { key, until }) } 
 s.world.arrived(key)
 >>>>
 
-<<<< scoot/tty.blood
+<<<< scoot/tty.blood @card
 clear_the_way(mut t.card) { t.lingers = true }
 ====
 clear_the_way(mut t.card) {}

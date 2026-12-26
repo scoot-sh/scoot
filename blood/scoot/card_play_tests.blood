@@ -186,6 +186,7 @@ fn Play.come_back(mut p: Play, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.
 fn Play.judge(mut p: Play, b: scoot.drm.Books) -> str needs { scoot.sys.Sys, std.Unsafe } {
     let strict = b.failed == 0
     if p.t.gone { return if b.gone { "" } else { "the card was given up, and it is there" } }
+    if p.t.takes > 0 && p.t.card.fd >= 0 && !p.t.card.apart { return "the GPU's buffers are taken for those of the card's new file" }
     for h in p.t.heads {
         let .Some(i) = b.sockets.find_index({ s => s.id == h.way.connector }) else { return "a head on no connector" }
         // The last one stays when nothing is plugged in.

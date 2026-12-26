@@ -1,5 +1,6 @@
 # Buffers, frames and the GPU. What only a test with OpenGL sees is in gl.txt.
-# @node: its test needs /dev/dri/renderD128, which GitHub's machines do not have.
+# @node: its test needs /dev/dri/renderD128. GitHub's machines have none and cannot judge
+# it; any other machine with a GPU, or with vgem, does.
 
 <<<< scoot/dmabuf.blood
 kept + n <= most && 
