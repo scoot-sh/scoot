@@ -9,7 +9,8 @@ pub const LOOK: str = "--look"
 pub const LIST: str = "--list"
 
 /// How long the daemon waits for word of a few files. Nothing else happens meanwhile.
-priv const LOOK_MS: u64 = 1000
+/// A slow disk may need longer, so a file of which nothing was heard is not lost.
+const LOOK_MS: u64 = 1000
 /// How many files are asked about by themselves once one keeps the others.
 priv const APART: u64 = 32
 /// How long a folder may take. Nobody but who asked waits for that.
@@ -27,7 +28,7 @@ pub fn look_as_told(paths: [str]) -> u8 needs { std.os.Libc } {
 }
 
 /// For each of `paths` why it cannot be there to show, if so.
-pub fn look(paths: [str], mut leaving: Vec<scootkit.proc.Child>) -> Vec<Option<str>> needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } { look_by(["/proc/self/exe", LOOK], paths, LOOK_MS, mut leaving) }
+pub fn Daemon.look(mut b: Daemon, paths: [str]) -> Vec<Option<str>> needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } { look_by(b.looker, paths, b.look_ms, mut b.leaving) }
 
 /// The same with `helper`, which gets the paths.
 priv fn look_by(helper: [str], paths: [str], ms: u64, mut leaving: Vec<scootkit.proc.Child>) -> Vec<Option<str>> needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
@@ -148,7 +149,10 @@ fn listing_of(dir: str, all: bool) -> Vec<u8> needs { std.os.Libc } {
 /// Has another process look at the folder of `of`.
 pub fn Daemon.list(mut b: Daemon, of: Slides, conn: Option<u64>, move wish: Wish, now: u64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let l = Listing { of: of.clone(), conn, wish, until: now + LISTING_NS }
-    if b.leaving.len() < STUCK { l.child = scootkit.proc.start(["/proc/self/exe", LIST, of.dir.clone(), if conn is .Some(_) { "all" } else { "" }], [], true) catch { std.os.Errno { .. } => scootkit.proc.Child {} } }
+    let argv = b.lister.clone()
+    argv.push(of.dir.clone())
+    argv.push(if conn is .Some(_) { "all" } else { "" })
+    if b.leaving.len() < STUCK { l.child = scootkit.proc.start(argv, [], true) catch { std.os.Errno { .. } => scootkit.proc.Child {} } }
     if l.child.pid == 0 { l.until = now }
     b.listings.push(l)
 }
@@ -176,7 +180,7 @@ pub fn Daemon.hear_listings(mut b: Daemon, now: u64) needs { std.sys.Env, std.sy
             if parts[1] != "" { b.words.push(parts[1].clone()) }
             .Ok(parts[2..].to_vec())
         }
-        if l.conn is .Some(conn) { b.begin_slides(l, conn, result, now) } else { b.go_on(l, result, ended) }
+        if l.conn is .Some(conn) { b.begin_slides(l, conn, result, now) } else { b.go_on(l, result, parts.len() >= 2) }
     }
 }
 
@@ -197,8 +201,9 @@ priv fn Daemon.begin_slides(mut b: Daemon, l: Listing, conn: u64, files: std.Res
     }
 }
 
-/// Shows the next file of a slideshow, if its folder is still there.
-priv fn Daemon.go_on(mut b: Daemon, l: Listing, files: std.Result<Vec<str>, str>, ended: bool) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+/// Shows the next file of a slideshow, if its folder is still there. `told`: it
+/// was said whether it is; else its disk is silent, or who looked was ended.
+priv fn Daemon.go_on(mut b: Daemon, l: Listing, files: std.Result<Vec<str>, str>, told: bool) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let runs = b.slides is .Some(s) && s.waits == l.wish.made
     if runs { if b.slides.clone() is .Some(s) {
         s.waits = 0
@@ -206,8 +211,8 @@ priv fn Daemon.go_on(mut b: Daemon, l: Listing, files: std.Result<Vec<str>, str>
     } }
     match files {
         .Ok(_) => b.adopt(l.wish.clone())
-        // Its disk may come back.
-        .Err(_) if !ended => b.words.push("rotation: ${scootkit.words.debug(l.of.dir)} cannot be read: ${SILENT}${if runs { "; trying again at the next step" } else { "" }}")
+        // Another time it may go well.
+        .Err(why) if !told => b.words.push("rotation: ${why}${if runs { "; trying again at the next step" } else { "" }}")
         .Err(why) if runs => {
             b.words.push("rotation: ${why}; stopping the slideshow")
             b.slides = .None

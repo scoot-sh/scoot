@@ -130,6 +130,8 @@ priv fn Walk.play_all(mut w: Walk) -> u64 needs { std.os.Libc, scootkit.sys.Sys 
 /// Looker `i` says what is there.
 priv fn Walk.look(mut w: Walk, i: u64) needs { std.os.Libc } fails { std.os.Errno } {
     let l = w.lookers.remove(i) catch { std.NotFound => return }
+    // The slideshow goes on only now, and no answer waits for that.
+    if !l.all { w.happened += 1 }
     std.os.write_raw_all(l.socket, listing_of(l.dir, l.all))?
     std.os.close_quiet(std.os.from_raw(l.socket))
 }
@@ -184,7 +186,7 @@ priv fn Walk.hear(mut w: Walk) needs { std.os.Libc } {
 /// Wish `k` is said to show, and no other waits. It does, on each output that is as it was.
 priv fn Walk.judge(mut w: Walk, k: u64) {
     let a = w.asks[k].clone()
-    if a.when != w.happened || w.asks.any({ x => !x.answered }) { return }
+    if a.when != w.happened || w.asks.any({ x => !x.answered }) || w.lookers.any({ l => !l.all }) { return }
     for d in w.c.desks {
         let .Some(g) = w.c.glass(d.number) else { continue }
         if a.output is .Some(name) { if name != d.name { continue } }
@@ -634,7 +636,8 @@ priv fn storm(seed: u64, steps: u64, dir: str, mut tale: Vec<str>) -> str needs 
     keeper.file = .Some("${dir}/state.json")
     std.os.mkdir_all("${dir}/slides")?
     for name in ["1", "2", "3"] { std.sys.Fs.write("${dir}/slides/${name}", b"")? }
-    let b = Daemon { d: scootkit.display.Display.on(ours), server: scootkit.control.Server.claim("test", "${dir}/s.sock")?, keeper }
+    // However busy the machine is, a file that is there is seen.
+    let b = Daemon { d: scootkit.display.Display.on(ours), server: scootkit.control.Server.claim("test", "${dir}/s.sock")?, keeper, look_ms: 60_000, lister: ["sh", "-c", "exec sleep 60"] }
     b.folders.push(Folder.open(.Lock, "${dir}/lock", mut words))
     b.folders.push(Folder.open(.Frost, "${dir}/frost", mut words))
     b.registry = b.d.registry(.Registry)

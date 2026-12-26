@@ -152,7 +152,13 @@ Four more were drawn from again, and here writing tests for each draw did lower 
 | third | 14 of 39 | 12 of 40 | about 15 of 40 | 11 of 40 |
 | fourth | 13 of 40 | 11 of 40 | about 17 of 39 | 7 of 39 |
 | fifth | 10 of 39 | 6 of 39 | 11 of 39 | |
-| sixth | 3 of 37 | | 13 of 39 | |
+| sixth | 3 of 37 | 11 of 38 | 13 of 39 | |
+| seventh | | | 10 of 38 | |
+
+The last draw of the lock and that of the login screen were judged before a test was written for them. Of their 21, 17 are
+closed since and planted in `bench/planted/lot-login.txt`. Three are left in the lock (the words when the compositor goes
+away, a start without the reader's stage, and where the stage's own output goes), and the width of the session's button in one
+rare place of the login screen. The scripts in `bench/` were not asked about those four.
 
 `scootui/draw` was drawn from twice more by itself, with a second painter to compare with: about 7 of 39 were real, then
 about 11 of 38. The last 11 are open, in `field.blood`, `message.blood` and `control.blood`.

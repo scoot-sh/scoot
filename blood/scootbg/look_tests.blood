@@ -6,7 +6,7 @@ test "a file that hangs keeps no other, and each that cannot be told of is said 
         let leaving: Vec<scootkit.proc.Child> = []
         std.sys.Fs.write("${dir}/a", b"")?
         // The test program is no helper: it says nothing, and the daemon looks itself.
-        assert look([], mut leaving) == [] && look(["${dir}/a", "${dir}/none", dir], mut leaving) == [Option<str>.None, .Some("No such file or directory (os error 2)"), .Some("not a regular file")]
+        assert look_by(["/proc/self/exe", LOOK], [], 60_000, mut leaving) == [] && look_by(["/proc/self/exe", LOOK], ["${dir}/a", "${dir}/none", dir], 60_000, mut leaving) == [Option<str>.None, .Some("No such file or directory (os error 2)"), .Some("not a regular file")]
         let helper: [str] = ["sh", "-c", "for p; do case $$p in dead*) exec sleep 100;; none) echo gone;; *) echo;; esac; done", "sh"]
         let silent: Option<str> = .Some(SILENT)
         for (paths, want) in [
@@ -22,6 +22,51 @@ test "a file that hangs keeps no other, and each that cannot be told of is said 
         scootkit.proc.see_off(mut leaving)
         for _ in 0..STUCK { leaving.push(scootkit.proc.Child {}) }
         assert look_by(helper, ["a", "b"], 150, mut leaving) == [silent.clone(), silent.clone()] && leaving.len() == STUCK
+    }? }
+}
+
+priv fn shows_file(path: str) -> Option<Show> { .Some(.Picture { picture: Picture { path: path.clone() } }) }
+
+test "a picture whose disk is slow shows once that answers, and keeps nobody waiting till then" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        let b = red(dir)?
+        defer b.server.release()
+        assert b.look_ms == 1000 && b.looker == ["/proc/self/exe", LOOK]
+        b.looker = ["sh", "-c", "for p; do case $$p in dead*) exec sleep 100;; none) echo gone;; *) echo;; esac; done", "sh"]
+        b.look_ms = 150
+        let lost = b.take_in([Wish { show: shows_file("dead") }, Wish { show: shows_file("none"), output: .Some("A") }, Wish { show: shows_file("well"), output: .Some("B") }], "cannot restore")
+        assert lost.len() == 2 && b.words[0].ends_with(": ${SILENT}; it shows there once it does") && b.words[1].contains("gone; showing the compositor's own")
+        let says: Vec<(bool, bool)> = []
+        for w in b.choices.wishes { says.push((w.slow, w.lost)) }
+        assert says == [(true, false), (false, true), (false, false)] && b.choices.wishes[0].content() is .Some(.Picture { .. }) && b.choices.wishes[1].content() is .None
+        // Slow ones, however many, keep no other from being drawn.
+        let slow = b.choices.wishes[0].clone()
+        let well = b.choices.wishes[2].clone()
+        for k in 1u32..5 { assert (b.art_of(slow, Size { w: k, h: 1 }) is .Some(_)) == (k < 4) }
+        for k in 1u32..5 { assert (b.art_of(well, Size { w: k, h: 1 }) is .Some(_)) == (k < 4) }
+        for a in mut b.arts { a.drop(mut b.leaving) }
+        b.arts.clear()
+        for (is_slow, waits) in [(false, true), (true, false)] {
+            b.choices.wishes[0].slow = is_slow
+            b.heads[0].screen.wish(slow.made)
+            b.waiters = [Waiter { conn: 4, made: slow.made }]
+            b.settle_waiters()
+            assert (b.waiters[0].sync == 0) == waits
+        }
+        b.waiters.clear()
+        // One that was lost, and is now found to be slow or there, is so no more.
+        let s = Section { canonical: "", tables: [Table { output: .None, workspace: .None, show: shows_file("dead"), entrance: AT_ONCE }, Table { output: .Some("B"), workspace: .None, show: shows_file("well"), entrance: AT_ONCE }] }
+        for w in mut b.choices.wishes { w.lost = true; w.slow = false }
+        assert b.look_again(s).len() == 1
+        says.clear()
+        for w in b.choices.wishes { says.push((w.slow, w.lost)) }
+        assert says == [(true, false), (false, true), (false, false)]
+        // A stand-in on a slow disk is meant all the same.
+        s.variants = [Variant { name: "night", image: "dead2", hour: .None, dark: .Some(true) }]
+        s.dark = .Some(true)
+        b.section = .Some(s)
+        assert b.chosen() == Option<str>.Some("dead2")
+        scootkit.proc.see_off(mut b.leaving)
     }? }
 }
 
@@ -114,13 +159,19 @@ test "a slideshow begins when its folder is read, goes on while it is there, and
         std.os.close_quiet(std.os.from_raw(fd))
         assert b.words.len() == 1 && b.words[0].contains("trying again at the next step") && b.slides is .Some(s) && s.waits == 0 && s.due == now + 2 * MINUTE
         b.words.clear()
-        // With another wish meanwhile it does not go on, but shows where it is wished for.
+        // So it is when whoever looked was ended.
         b.turn_slide(now + 2 * MINUTE)
+        say_and_go(b.play_looker()?, "")?
+        b.hear_listings(now)
+        assert b.words.len() == 1 && b.words[0].contains("trying again at the next step") && b.slides is .Some(s) && s.waits == 0
+        b.words.clear()
+        // With another wish meanwhile it does not go on, but shows where it is wished for.
+        b.turn_slide(now + 3 * MINUTE)
         fd = b.play_looker()?
         b.stop_slides()
         say_and_go(fd, "ok\0\0")?
         b.hear_listings(now)
-        assert b.slides is .None && b.choices.at(.None, .None) is .Some(i) && b.choices.wishes[i].show is .Some(.Picture { picture }) && picture.path == "/two/b"
+        assert b.slides is .None && b.choices.at(.None, .None) is .Some(i) && b.choices.wishes[i].show is .Some(.Picture { picture }) && picture.path == "/two/a"
         // Gone, it stops.
         b.slides = .Some(Slideshow { of: folder("/two"), output: .None, entrance: AT_ONCE, files: ["/two/a"], at: 0, due: 0 })
         b.turn_slide(now)

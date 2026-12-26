@@ -100,7 +100,8 @@ pub fn Daemon.chosen(mut b: Daemon) -> Option<str> needs { std.sys.Clock, std.sy
     let base = if s.base() is .Some(p) { p.path.clone() } else { "" }
     let .Some(i) = s.variant(hour) else { return .Some(base) }
     let v = s.variants[i].clone()
-    if look([v.image.clone()], mut b.leaving)[0] is .None { return .Some(v.image) }
+    let why = b.look([v.image.clone()])[0].clone()
+    if why is .None || why == Option<str>.Some(SILENT) { return .Some(v.image) }
     b.words.push("the wallpaper variant ${scootkit.words.debug(v.name)} (${scootkit.words.debug(v.image)}) is not a file; showing the base image instead")
     .Some(base)
 }

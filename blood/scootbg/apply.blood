@@ -25,15 +25,23 @@ pub fn Daemon.take_in(mut b: Daemon, wishes: Vec<Wish>, what: str) -> Vec<str> n
     let lost: Vec<str> = []
     let files: Vec<str> = []
     for w in wishes { if w.file() is .Some(path) { files.push(path) } }
-    let seen = look(files, mut b.leaving)
+    let seen = b.look(files)
     let at: u64 = 0
     for given in wishes {
         let w = given.clone()
         w.made = b.next_made()
         w.lost = false
+        w.slow = false
         if w.file() is .Some(_) { at += 1; if seen[at - 1] is .Some(why) {
-            w.lost = true
+            w.slow = why == SILENT
+            w.lost = !w.slow
             let problem = "${w.names()} for ${w.target()}: ${why}"
+            if w.slow {
+                b.words.push("${what} ${problem}; it shows there once it does")
+                lost.push(problem)
+                let _ = b.choices.put(w)
+                continue
+            }
             let (instead, until) = if w.workspace is .Some(_) { ("the output's own wallpaper", "`scootbg set --workspace` or `clear --workspace`") } else { ("the compositor's own background", "`scootbg set` or `clear`") }
             b.words.push("${what} ${problem}; showing ${instead} there (it stays saved until the next ${until} for it)")
             lost.push(problem)
@@ -156,7 +164,14 @@ pub fn Daemon.look_again(mut b: Daemon, s: Section) -> Vec<str> needs { std.sys.
         back.push((i, "${w.names()} for ${w.target()}"))
         files.push(picture.path.clone())
     }
-    let seen = look(files, mut b.leaving)
-    for k in 0..back.len() { if seen[k] is .Some(why) { lost.push("${back[k].1}: ${why}") } else { b.choices.wishes[back[k].0].lost = false } }
+    let seen = b.look(files)
+    for k in 0..back.len() {
+        let slow = seen[k] == Option<str>.Some(SILENT)
+        if seen[k] is .Some(why) { lost.push("${back[k].1}: ${why}") }
+        if seen[k] is .None || slow {
+            b.choices.wishes[back[k].0].lost = false
+            b.choices.wishes[back[k].0].slow = slow
+        }
+    }
     lost
 }

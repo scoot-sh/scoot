@@ -969,10 +969,10 @@ if !ended {
 ====
 >>>>
 
-<<<< scootbg/look.blood  # a slideshow ends when its disk is silent once
-        .Err(_) if !ended =>
+<<<< scootbg/look.blood  # a slideshow ends when whoever looked at its folder was ended
+        .Err(why) if !told =>
 ====
-        .Err(_) if false =>
+        .Err(why) if false =>
 >>>>
 
 <<<< scootbg/look.blood  # a slideshow that was replaced comes back when its folder is read
@@ -985,4 +985,34 @@ if !ended {
 if x.wish.made < l.wish.made { x.stays = false }
 ====
 if false { x.stays = false }
+>>>>
+
+<<<< scootbg/apply.blood  # a picture on a slow disk is never shown
+            w.slow = why == SILENT
+====
+            w.slow = false
+>>>>
+
+<<<< scootbg/apply.blood  # a picture whose disk is slow stays lost when the config comes again
+if seen[k] is .None || slow {
+====
+if seen[k] is .None {
+>>>>
+
+<<<< scootbg/hours.blood  # the hour's picture is passed over when its disk is slow
+if why is .None || why == Option<str>.Some(SILENT) {
+====
+if why is .None {
+>>>>
+
+<<<< scootbg/settle.blood  # pictures on a slow disk keep the others from being drawn
+if a.stage is .Working && b.is_slow(a.made) == w.slow {
+====
+if a.stage is .Working {
+>>>>
+
+<<<< scootbg/settle.blood  # whoever applies a config waits for a slow disk
+if !(b.wanted(n) is .Some(k) && b.choices.wishes[k].slow) { over = false }
+====
+over = false
 >>>>

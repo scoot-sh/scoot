@@ -97,6 +97,11 @@ pub struct Daemon {
     pub arts: Vec<Art> = []
     /// Processes that were ended, and may not be gone yet.
     pub leaving: Vec<scootkit.proc.Child> = []
+    /// Who looks whether files are there, and how long that may take.
+    pub looker: Vec<str> = ["/proc/self/exe", LOOK]
+    pub look_ms: u64 = LOOK_MS
+    /// Who says what is in a slideshow's folder.
+    pub lister: Vec<str> = ["/proc/self/exe", LIST]
     pub trials: Vec<Trial> = []
     pub waiters: Vec<Waiter> = []
     pub keeper: Keeper
