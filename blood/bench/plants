@@ -42,6 +42,7 @@ tried once more at the end with nothing beside it, and "caught by memory" when i
 again and the same tests get through without the bug. MOST is how many seconds one command may take (1200). TURN is a command that waits for a place on
 the machine and ends what it runs after 200 s; each job keeps a place for a few bugs. When
 it ends with 75, they were not run. ROOM is where the copies go (/dev/shm if there is one).
+LEAVES_MB is how much memory each program may ask for (4000): one without end fails there.
 
 Blood 0.0.22 took old code for new (cache-order.sh): then a bug goes unseen. So a bug
 first meets a copy of the store that knows the sources without it, where only the tests
@@ -162,6 +163,7 @@ class Place:
 
 
 def run(words, cwd, env):
+    env = dict(env, LEAVES_MB=os.environ.get("LEAVES_MB") or "4000")
     p = subprocess.Popen([sys.executable, HERE + "/leaves.py", *words], cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
     # A turn ends what never does; without TURN nobody else would.
     try: said = p.communicate(timeout=MOST)
