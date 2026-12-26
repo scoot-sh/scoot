@@ -306,7 +306,7 @@ priv fn Rig.compare(mut r: Rig) -> str needs { std.sys.Host, std.os.Libc, scootk
 /// What a difference may come from.
 priv fn Screen.state(s: Screen) -> str {
     let st = s.scene.stack
-    "surface ${s.surface}, refused ${s.refused}, stale ${s.stale}, outputs ${s.sh.outputs.len()}, stack ${st.width} by ${st.height}, cards ${st.cards.len()}, hidden ${st.hidden}, deck ${s.c.deck}, pointer ${s.grip.at}, moving ${s.moves.active()}, needs ${s.moves.needs()}, place ${s.place.width} by ${s.place.height}, scale ${s.scale}; center scroll ${s.pane.view.drawer.scroll}, mark ${s.pane.view.drawer.nav.at}, hover ${s.pane.view.drawer.hover}, panel ${s.pane.view.drawer.panel.width} by ${s.pane.view.drawer.panel.height}, most ${s.pane.most}, hold ${s.pane.hold}"
+    "surface ${s.surface}, refused ${s.refused}, stale ${s.stale}, outputs ${s.sh.outputs.len()}, stack ${st.width} by ${st.height}, cards ${st.cards.len()}, hidden ${st.hidden}, deck ${s.c.deck}, pointer ${s.grip.at}, moving ${s.moves.active()}, needs ${s.moves.needs()}, place ${s.place.width} by ${s.place.height}, scale ${s.scale}; center scroll ${s.pane.view.drawer.scroll}, mark ${s.pane.view.drawer.nav.at}, hover ${s.pane.view.drawer.hover}, panel ${s.pane.view.drawer.panel.width} by ${s.pane.view.drawer.panel.height}, most ${s.pane.most}, hold ${s.pane.hold}, rows ${std.text.join(s.pane.view.drawer.panel.rows.map({ r => "${r.rect.y}+${r.rect.h}" }), " ")}"
 }
 
 /// One storm; what went wrong, or "". An end of the connection is one such thing.
@@ -321,9 +321,23 @@ priv fn blow(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.H
     let ends = scootkit.sys.pair()?
     let r = rig(look, scootui.pretend.Compositor.new(ends.1, scale), ends, talk(), settings_of(mut t), DAWN)?
     r.c.rests = true
+    // One in five is a rush, with a compositor that is slow to give memory back.
+    let rush = seed % 5 == 1
+    r.c.keeps = rush
     tale.push("look ${look}, scale ${scale}")
     for step in 0..steps {
         tale.push("${r.ns / MS}: ${r.happen(mut t)?}")
+        if rush && t.pick(2) == 0 {
+            // Before the surface has settled from the last, for longer than it takes to.
+            for _ in 0..2 + t.pick(12) {
+                r.talk.s.post(arrival(mut t), mut r.talk.c, r.now())
+                r.touched = true
+                r.c.play(mut t)
+                r.turn()?
+                r.ns += (1 + t.pick(90)) * MS
+            }
+            tale.push("${r.ns / MS}: a rush of notifications")
+        }
         // Sometimes two things at once.
         if t.pick(3) == 0 { continue }
         let ms = [0u64, 1, 16, 16, 40, 100, 250, 400][t.pick(8)]
@@ -351,7 +365,7 @@ test "whatever comes in whatever order, at rest every pixel is a fresh daemon's"
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone.Utc } {
         std.r#test.with_temp_dir("storm") { dir =>
             provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?) } {
-                let plays = scootui.pretend.plays([4u64, 7, 42, 198, 438, 477, 874])
+                let plays = scootui.pretend.plays([1u64, 4, 7, 42, 198, 438, 477, 874])
                 for seed in plays.seeds {
                     let tale: Vec<str> = []
                     scootui.pretend.says("scootnotify", seed)

@@ -298,3 +298,16 @@ ${why}" } }
 ====
 .Array { items } => if items.len() == 0 && items.len() == 1
 >>>>
+
+<<<< scootbar/popups.blood  # a wrong file is told again and again
+    b.owed = .None
+    let _ = b.show_toast
+====
+    let _ = b.show_toast
+>>>>
+
+<<<< scootbar/popups.blood  # a wrong file is told before there is a bar, and so to nobody
+o.width != 0 && o.device_width != 0 }) else { return }
+====
+o.width != 0 && o.device_width != 0 }) else { b.owed = .None; return }
+>>>>

@@ -541,3 +541,17 @@ common.settings_line.placed(bytes, why, "config refused: ")
 ====
 why
 >>>>
+
+<<<< scootui/surface.blood  # a picture that is still shown is drawn over
+        if !b.spent || b.busy { continue }
+====
+        if !b.spent { continue }
+>>>>
+
+<<<< scootui/surface.blood  # the memory put by is taken twice
+    sh.surfaces[n].spare = -1
+    sh.surfaces[n].spare_size = 0
+    if long >= size
+====
+    if long >= size
+>>>>
