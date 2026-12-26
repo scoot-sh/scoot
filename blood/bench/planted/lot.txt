@@ -466,3 +466,103 @@ priv fn safe(name: str) -> str { if name == "region" || name == "layer" || name 
 ====
     let new = Tether { id, surface: s, locked, once: lifetime == scoot.zwp_pointer_constraints_v1.LIFETIME_ONESHOT, everywhere: area.id == 0, next_everywhere: area.id != 0 }
 >>>>
+
+<<<< scootnotify/aim.blood  # aim
+    if !v.is_object() { return o.push_bytes(v.raw_bytes()) }
+====
+    if v.is_object() { return o.push_bytes(v.raw_bytes()) }
+>>>>
+
+<<<< scootnotify/bells.blood  # place
+    if r.w < 0 || r.h < 0 { .None } else { .Some(r) }
+====
+    if r.w < 0 || r.h <= 0 { .None } else { .Some(r) }
+>>>>
+
+<<<< scootnotify/daemon.blood  # House.settle
+    h.s.tick(mut h.link.conn, t)
+====
+>>>>
+
+<<<< scootnotify/daemon.blood  # House.serve_plea
+        .Leave => done = true
+====
+        .Leave => done = false
+>>>>
+
+<<<< scootnotify/daemon.blood  # House.expect
+    if h.bar.len() > 0 { turn.on(h.bar[0].socket(), scootkit.turn.IN, .Bar) }
+====
+    if h.bar.len() > 1 { turn.on(h.bar[0].socket(), scootkit.turn.IN, .Bar) }
+>>>>
+
+<<<< scootnotify/daemon.blood  # House.reload
+    if look && c.look && !(std.sys.Fs.exists("${h.looks}/look/notify.toml") ?? false) { return say_error(mut h.said, "no look layer is configured, refusing the look-scoped reload") }
+====
+    if look && c.look && !(std.sys.Fs.exists("${h.looks}/look/notify.toml") ?? true) { return say_error(mut h.said, "no look layer is configured, refusing the look-scoped reload") }
+>>>>
+
+<<<< scootnotify/paint.blood  # ground
+    f.fill(mut on, inner, fill, flat)
+====
+>>>>
+
+<<<< scootnotify/paint.blood  # strikes
+    if drawn >= run.weight { 1 } else if drawn > 400 { std.num.max(wanted - 1, 1) } else { std.num.max(wanted, 1) }
+====
+    if drawn >= run.weight { 2 } else if drawn > 400 { std.num.max(wanted - 1, 1) } else { std.num.max(wanted, 1) }
+>>>>
+
+<<<< scootnotify/paint.blood  # Brush.badge
+    let outer = scootui.draw.geom.Rect { x: box.x - gap, y: box.y - gap, w: box.w + 2 * gap, h: box.h + 2 * gap }
+====
+    let outer = scootui.draw.geom.Rect { x: box.x - gap, y: box.y + gap, w: box.w + 2 * gap, h: box.h + 2 * gap }
+>>>>
+
+<<<< scootnotify/pane.blood  # Screen.center_hears
+        .Button { button, down } => {
+            if !s.pane.inside { return false }
+====
+        .Button { button, down } => {
+>>>>
+
+<<<< scootnotify/pane.blood  # Screen.tell_center
+    say_raw(mut o, "size", if open && p.place.width > 0 && p.waits is .None { "[${w},${h}]" } else { "null" })
+====
+    say_raw(mut o, "size", if open && p.place.width > 0 || p.waits is .None { "[${w},${h}]" } else { "null" })
+>>>>
+
+<<<< scootnotify/request.blood  # read_request
+            if n > 0xffff_ffff { return wrong("malformed request: `protocol` takes a whole number")? }
+====
+            if n >= 0xffff_ffff { return wrong("malformed request: `protocol` takes a whole number")? }
+>>>>
+
+<<<< scootnotify/screen.blood  # Screen.answer_clicks
+        if token is .None && s.clicks[0].until > now { return }
+====
+>>>>
+
+<<<< scootnotify/screen.blood  # Screen.draw
+                if !s.moves.movers.any({ m => m.picture == p }) && !s.moves.leavers.any({ g => g.picture == p }) { s.drop_sprite(i) }
+====
+                if !s.moves.movers.any({ m => m.picture == p }) || !s.moves.leavers.any({ g => g.picture == p }) { s.drop_sprite(i) }
+>>>>
+
+<<<< scootnotify/stack.blood  # Stack.gather
+    if ordinary < 2 { return }
+====
+    if ordinary <= 2 { return }
+>>>>
+
+<<<< scootnotify/stow.blood  # bell_across
+    if x < 0 || x > w { .None } else { .Some((x, w)) }
+====
+    if x < 0 || x >= w { .None } else { .Some((x, w)) }
+>>>>
+
+<<<< scootnotify/words.blood  # value
+    if at + 1 >= args.len() { return wrong(missing)? }
+====
+    if at >= args.len() { return wrong(missing)? }
+>>>>
