@@ -353,6 +353,21 @@ test "a drag ends with its source, whoever it is over" {
     }
 }
 
+test "a drag that both sides agreed on nothing for cannot be finished" {
+    let d = desk()
+    let (device, source) = d.gives(1, ["text/plain"])
+    let _ = d.gives(0, [])
+    d.guests[1].say(mut d.w)
+    d.picks_up(device, source)
+    d.w.point(3, 240.0, 40.0)
+    d.w.point(4, 30.0, 40.0)
+    assert d.go() == ""
+    let offer = d.guests[0].offers[d.guests[0].offers.len() - 1].0
+    scoot.ask.wl_data_offer_finish(mut d.guests[0].out, offer)
+    d.guests[0].say(mut d.w)
+    assert d.w.clients[0].failed && !d.w.clients[1].failed
+}
+
 test "both sides' wishes make one action" {
     assert choose(3, 1) == 1 && choose(3, 2) == 2 && choose(3, 4) == 1 && choose(7, 0) == 4 && choose(2, 1) == 2 && choose(0, 1) == 0
 }

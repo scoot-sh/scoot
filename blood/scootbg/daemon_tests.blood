@@ -78,6 +78,7 @@ test "an output that comes is given a wallpaper of its size, and leaves nothing 
         for mode in [[0u32, 1024, 768], [1, 800, 600], [2, 640, 480]] { p.says(output, 1, [mode[0], mode[1], mode[2], 60000]) }
         p.says(output, 3, [2])
         p.names(output, 4, "A")
+        p.names(output, 5, "Maker's wide one")
         p.go()?
         // Nothing counts before all of it is in.
         assert p.b.heads[0].screen.facts.mode is .None && p.b.heads[0].surface == 0
@@ -85,7 +86,7 @@ test "an output that comes is given a wallpaper of its size, and leaves nothing 
         p.done(.Told { head: 1 })
         p.go()?
         let f = p.b.heads[0].screen.facts.clone()
-        assert f.mode == .Some(Size { w: 800, h: 600 }) && f.scale == 2 && f.turn == 2 && f.name == .Some("A")
+        assert f.mode == .Some(Size { w: 800, h: 600 }) && f.scale == 2 && f.turn == 2 && f.name == .Some("A") && f.about == .Some("Maker's wide one")
         let layer = p.b.heads[0].layer
         assert p.b.heads[0].surface != 0 && layer != 0 && p.b.heads[0].viewport != 0
         p.says(layer, 0, [77, 400, 300])
@@ -102,8 +103,14 @@ test "an output that comes is given a wallpaper of its size, and leaves nothing 
         p.b.d.wire.flush()?
         p.w.fill()?
         let took = 0u32
-        while p.w.next()? is .Some(e) { if e.object == layer && e.opcode == 6 { took = p.w.word(e, 0) } }
+        let versions: Vec<u32> = []
+        while p.w.next()? is .Some(e) {
+            if e.object == layer && e.opcode == 6 { took = p.w.word(e, 0) }
+            if e.object == p.b.registry && e.opcode == 0 { versions.push(p.w.word(e, p.w.after(e, 1))) }
+        }
         assert took == 77
+        // Nothing is asked for in a version that was not offered.
+        assert versions == [6u32, 1, 4, 1, 1, 4]
         // A surface that is closed is made once more.
         p.says(layer, 1, [])
         p.go()?

@@ -128,14 +128,18 @@ make a difference, and in doubt they count as such:
 |---|---|---|---|---|
 | first | 15 of 40, 13 real | 20 of 38, 18 real | 20 of 40, 16 real | 21 of 40, 14 real |
 | second | 18 of 40, 14 real | 17 of 40, 15 real | 12 of 39, 10 real | 21 of 39, 14 real |
-| third | 20 of 38, 12 real | 19 of 40, 12 real | | |
+| third | 20 of 38, 12 real | 19 of 40, 12 real | 17 of 39, 15 real | 20 of 40, 11 real |
 | fourth | 15 of 38, 10 real | 17 of 38, 14 real | | |
+| fifth | 18 of 40, 15 real | 22 of 40, 17 real | | |
 
-These were judged with Blood 0.0.22; what is planted from them was judged again with 0.0.23. Tests written for single
-bugs hardly moved the share of the next draw. Those that take a whole area helped more: a compositor that says what the test has it
-say (`compositor_tests.blood`, `daemon_tests.blood`), and tables of every key of a file. Most of what is left in `scoot` and `scootbg` needs a
-card, a seat, an X server or a second process. One of `scoot`'s fourth draw (`plight.blood`, `fold`) takes memory until it is
-killed, and one of `scootbg`'s (`copies.blood`) made the tests longer than their time: neither was judged, and they are not counted.
+The last of each package was judged with Blood 0.0.23, those before with 0.0.22; what is planted from them was judged
+again with 0.0.23. So in these four a small mistake that matters still gets past the package's own tests about once in
+three times: writing tests for the single bugs of a draw did not lower the share of the next. Most of what is left in
+`scoot` and `scootbg` needs a card, a seat, an X server or a second process.
+
+Three were not judged and are not counted: one of `scoot`'s fourth draw (`plight.blood`, `fold`) takes memory until it is
+killed, one of `scootbg`'s fourth (`copies.blood`) made the tests longer than their time, and with one of `scootbar`'s
+third (`exec.blood`, `close`) the test was killed.
 
 ## Whole commands of `scoot look`
 

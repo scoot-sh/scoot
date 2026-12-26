@@ -19,9 +19,10 @@ is "without a list nothing is asked" "$(bash "$link" "$T/ld" a b 2>/dev/null)" "
 export BLOOD_ORDER=$T/list BLOOD_ORDER_SAID=$T/said/few
 is "the list goes to the linker" "$(bash "$link" "$T/ld" a 'b c' 2>"$T/err")" "a b c -Wl,--symbol-ordering-file=$T/list"
 is "what else it says stays" "$(cat "$T/err")" "ld.lld: error: something else"
-is "functions are counted" "$(cat "$T/said/few")" "1 100"
+is "functions are counted" "$(head -1 "$T/said/few")" "1 100"
 is "one of a hundred is no reason" "$(bash "$link" --told "$T/said")" "order/few.txt: 1 of 100 names are gone"
 export GONE=2 ENDS=7 BLOOD_ORDER_SAID=$T/said/few
 bash "$link" "$T/ld" >/dev/null 2>&1; is "a link that fails, fails" $? 7
-is "two are" "$(bash "$link" --told "$T/said" | tail -1)" "warning: order/few.txt is old: run blood/bench/order.sh"
+is "two are" "$(bash "$link" --told "$T/said" | sed -n 2p)" "warning: order/few.txt is old: run blood/bench/order.sh"
+is "and it says which" "$(bash "$link" --told "$T/said" | sed 1,2d)" $'  gone: blood$one.f1\n  gone: blood$one.f2'
 [ $bad = 0 ] && echo "ok"; exit $bad

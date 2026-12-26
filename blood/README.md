@@ -70,8 +70,8 @@ compared with had no popups. Rust against itself is the control in each comparis
   deleted with a worktree. A store of a checkout takes 0.1 to 0.4 GB, and Blood never
   frees one; the compiled code that all share it keeps below `BLOOD_CACHE_MAX_GB` (10; 2 in
   our shell). `scripts/blood-trim` deletes the stores of checkouts that are gone, then the oldest above
-  4 GB (`BLOOD_STORES_GB`), Blood's and ours. The shell, `blood-test` and `blood-build` run it. To
-  free all of it: `scripts/blood-trim 0`, or delete the folder. A store named by `BLOOD_DB` is
+  4 GB (`BLOOD_STORES_GB`), Blood's and ours, and leaves those of other projects alone. The shell, `blood-test` and `blood-build` run it. To
+  free all of ours: `scripts/blood-trim 0`; what is shared: `blood cache prune --max-gb 0`. A store named by `BLOOD_DB` is
   yours to delete; inside `blood/` 0.0.23 refuses one. An old `blood/.blood` is not read any more.
 - A package that uses one with FFI needs `allow_ffi: true` in its `Dep`, and the
   same symbols in its own `package.blood`. Without the first, the error speaks

@@ -30,6 +30,10 @@ test "signs that are never seen are not looked for" {
     for c in [0x41u32, 0x531, 0x3042, 0x6f22, 0xd55c, 0x20000] { assert is_sought(c) }
     for c in [0x3042u32, 0x6f22, 0xd55c, 0xff01, 0x20000] { assert is_wide(c) }
     for c in [0x41u32, 0x531, 0x0e01, 0x1f600] { assert !is_wide(c) }
+    // Each block from its first sign on, and up to its end.
+    for (first, end) in [(0x1100u32, 0x1200u32), (0x2e80, 0xa4d0), (0xa960, 0xa980), (0xac00, 0xd800), (0xf900, 0xfb00), (0xfe30, 0xfe50), (0xff00, 0xfff0), (0x20000, 0x32000)] {
+        assert !is_wide(first - 1) && is_wide(first) && is_wide(end - 1) && !is_wide(end)
+    }
 }
 
 test "a letter comes from the machine's fonts, as if that font had been named" {

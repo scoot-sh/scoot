@@ -38,7 +38,8 @@ priv struct Rig {
 }
 
 priv const LOOKS: [str; 3] = ["", "afterglow", "linen"]
-priv const DOOR: str = "greetd.sock"
+/// Short, as a socket's path has 107 bytes at most, and the folders' names have long numbers.
+priv const DOOR: str = "g"
 
 priv fn worn(name: str) -> scootui.draw.look.Look needs { std.sys.Env, std.sys.Fs, std.r#test.Asserts } fails { scoot_look.Bad } {
     if name == "" { return scootui.draw.look.Look.default() }
@@ -489,7 +490,7 @@ priv fn blow(seed: u64, steps: u64, dir: str, mut answer: Answer, mut tale: Vec<
 
 test "whatever comes in whatever order, greetd alone lets in, and at rest every pixel is a fresh login screen's" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
-        std.r#test.with_temp_dir("storm") { dir =>
+        std.r#test.with_temp_dir("s") { dir =>
             // No bus of the machine's, whatever is asked for.
             let room = scootui.pretend.room(dir)?.set("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=${dir}/no-bus")?.set("DBUS_SESSION_BUS_ADDRESS", "unix:path=${dir}/no-bus")?
             provide { std.sys.Env.Overlay(room), std.sys.Clock.Test } {

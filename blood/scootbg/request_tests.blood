@@ -108,6 +108,13 @@ test "what a request may not say is refused by name" {
     }
 }
 
+test "a picture moves unless it is told not to" {
+    for (how, still) in [("", false), (",\"animate\":\"true\"", false), (",\"animate\":\"false\"", true)] {
+        let .Ok(r) = read_line("{\"protocol\":1,\"type\":\"set\",\"image\":\"/a\"${how}}") else { std.r#test.fail_msg("refused"); return }
+        assert r.line().contains("\"animate\":\"false\"") == still
+    }
+}
+
 priv fn given(w: Waiter) -> str { std.text.from_utf8_lossy(w.answer()) }
 
 test "an answer names the pictures that are not there, all of them" {
