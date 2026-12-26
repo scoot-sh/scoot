@@ -133,6 +133,15 @@ pkgs.testers.runNixOSTest {
         until(f"grep -qx {to} /sys/class/tty/tty0/active")
 
 
+    def back(to):
+        """The same, to scoot, and waits until it has its devices again."""
+        said = "journalctl -b -o cat -t scoot | grep -c 'session activated'"
+        times = int(machine.execute(said)[1])
+        go(to)
+        until(f"test $({said}) -gt {times}")
+        until("loginctl list-sessions --no-legend | grep alice | grep -q active")
+
+
     def terminal(name):
         """What a program that had the terminal may leave behind."""
         return machine.succeed(
@@ -197,7 +206,7 @@ pkgs.testers.runNixOSTest {
             machine.send_chars("id -un > /tmp/leaked\n")
             machine.sleep(timedelta(seconds=${if slow then "30" else "3"}))
             machine.screenshot("3-text")
-            go(home)
+            back(home)
             machine.send_chars("id -un > /tmp/typed-back\n")
             until("grep -qx alice /tmp/typed-back")
             machine.fail("test -e /tmp/leaked")
@@ -208,7 +217,7 @@ pkgs.testers.runNixOSTest {
             night("away")
             assert "true" in machine.succeed("cat /tmp/asleep"), "asleep, and open"
             events("away")
-            go(home)
+            back(home)
             assert ask("locked")["locked"], "back, and open"
             machine.sleep(timedelta(seconds=${if slow then "30" else "3"}))
             machine.screenshot("3-locked-back")
