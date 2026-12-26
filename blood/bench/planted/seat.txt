@@ -57,9 +57,9 @@ if n == 0
 >>>>
 
 <<<< scoot/tty.blood
-        if t.astray is .None && t.tries < TRIES { t.astray = .Some(now + ASTRAY_NS)
+        if t.astray is .None { t.astray = .Some(now + pause(t.tries))
 ====
-        if t.astray is .None && t.tries < TRIES { t.astray = .None
+        if t.astray is .None { t.astray = .None
 >>>>
 
 <<<< scoot/tty.blood
@@ -99,9 +99,9 @@ if false {
 >>>>
 
 <<<< scoot/head.blood
-if h.on { h.monitor.wake(); return }
+if h.on && !h.lost {
 ====
-if h.on || h.dark { h.monitor.wake(); return }
+if (h.on || h.dark) && !h.lost {
 >>>>
 
 <<<< scoot/connectors.blood
@@ -245,9 +245,9 @@ let by: i64 = 0
 >>>>
 
 <<<< scoot/head.blood
-if c.how is .Light && !h.table.is_empty()
+if !h.mixes && !h.table.is_empty() {
 ====
-if c.how is .Light && h.table.is_empty()
+if !h.mixes && h.table.is_empty() {
 >>>>
 
 <<<< scoot/gamma.blood

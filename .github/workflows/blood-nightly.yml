@@ -111,7 +111,7 @@ jobs:
     needs: changed
     if: ${{ needs.changed.outputs.run == 'true' }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 130
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v7
       - uses: DeterminateSystems/nix-installer-action@v23
@@ -144,6 +144,19 @@ jobs:
           python3 blood/bench/number-storm.py "$scoot" --seconds 1200 --seed "${SEED}000000"
           python3 blood/bench/request-storm.py "$scoot" --seconds 600 --seed "${SEED}000000"
           python3 blood/bench/far-hostile.py "$scoot" 20000
+      - name: Hostile clients, files and programs, and damaged icons
+        if: ${{ !cancelled() }}
+        env:
+          SEED: ${{ github.run_number }}
+        run: |
+          scoot=$(nix build --no-link --print-out-paths .#scoot-blood-all)/bin
+          ICONS=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#adwaita-icon-theme)/share/icons
+          export ICONS KEEP="$RUNNER_TEMP/hostile"
+          # The probes are built beside the programs.
+          mkdir "$RUNNER_TEMP/hostile-bin"
+          ln -s "$scoot"/* "$RUNNER_TEMP/hostile-bin/"
+          nix develop .#blood-ci --command nix shell --inputs-from . nixpkgs#dbus nixpkgs#time --command \
+            blood/bench/hostile/run.sh "$RUNNER_TEMP/hostile-bin"
       - name: Whatever happens at the login screen, 120 seeds
         if: ${{ !cancelled() }}
         env:

@@ -1,0 +1,695 @@
+/// A card that keeps books, in the kernel's place: what it hands out has to come
+/// back once and is not used after that, what it is told has to make sense, and
+/// nobody writes to a picture that is on a screen. It is written from the
+/// kernel's own rules, not from what drm.blood does; card_storm_tests.blood
+/// plays with it.
+namespace scoot.drm
+
+/// What one of these cards can do.
+@derive(Copy, Show)
+pub struct Kind {
+    /// It sets planes together, in one change.
+    pub together: bool = true
+    pub pointers: bool = true
+    pub overlays: bool = false
+    /// Numbers for each color of a table; 0 when it takes none.
+    pub steps: u32 = 256
+    pub matrix: bool = false
+    /// Setting a screen does not light one that its switch put out.
+    pub lazy: bool = false
+    /// Unused bytes at the end of a row.
+    pub gap: u32 = 0
+}
+
+@derive(Copy)
+pub struct Size { pub w: u32, pub h: u32, pub preferred: bool = false, pub bad: bool = false }
+
+struct Socket { id: u32, kind: u32, nth: u32, encoder: u32, reaches: u32, sizes: Vec<Size> = [], pub plugged: bool = false, crtc: u32 = 0, off: bool = false }
+
+struct Crtc { id: u32, active: bool = false, mode: Vec<u8> = [], table: Vec<u8> = [], matrix: u32 = 0, asked: Option<(u32, u32)> = .None, lost: bool = false, unwanted: bool = false }
+
+/// "frame" is what it was told to show, "scans" what the screen still reads; and
+/// how both looked when they were handed in.
+struct Plane { id: u32, kind: u64, reaches: u32, crtc: u32 = 0, frame: u32 = 0, scans: u32 = 0, looks: Vec<u8> = [], scanned: Vec<u8> = [] }
+
+@derive(Copy)
+struct Memory { fd: i32, handle: u32, size: u64, at: u64 }
+
+@derive(Copy)
+struct Frame { fd: i32, id: u32, handle: u32, w: u32, h: u32, pitch: u32, at: u64 }
+
+struct Blob { fd: i32, id: u32, data: Vec<u8>, given_back: bool = false }
+
+pub struct Books {
+    kind: Kind
+    /// Whose card it is: see seat_books_tests.blood.
+    seat: u64
+    sockets: Vec<Socket> = []
+    crtcs: Vec<Crtc> = []
+    planes: Vec<Plane> = []
+    files: Vec<i32> = []
+    memory: Vec<Memory> = []
+    frames: Vec<Frame> = []
+    blobs: Vec<Blob> = []
+    /// Numbers that are not to come twice.
+    last: u32 = 1000
+    top: u64 = 1_048_576
+    dice: u64 = 1
+    /// One call of so many fails; 0 for none.
+    trouble: u64 = 0
+    /// These requests are refused once each, with these codes.
+    refuses: Vec<(u64, i32)> = []
+    pub failed: u64 = 0
+    pub gone: bool = false
+    pub calls: u64 = 0
+    /// Going black is all right.
+    ending: bool = false
+    /// Somebody else's pictures stay when he goes.
+    stays: bool = false
+    wrong: Vec<str> = []
+    /// The last who asked was the one that the card obeys.
+    ours: bool = true
+    /// What was asked, while "tells" is set.
+    pub said: Vec<str> = []
+    pub tells: bool = false
+}
+
+// The properties' numbers: a plane's are 1 to 11 more than P, in scoot.planes' order.
+priv const P: u32 = 200
+priv const KIND: u32 = 220
+priv const HEIGHT: u32 = 221
+priv const TO_CRTC: u32 = 230
+priv const DPMS: u32 = 231
+priv const MODE_ID: u32 = 240
+priv const ACTIVE: u32 = 241
+priv const CTM: u32 = 242
+/// Somebody else's picture.
+priv const STRANGE: u32 = 999
+
+priv const EINTR: i32 = 4
+priv const ENOMEM: i32 = 12
+priv const EACCES: i32 = 13
+priv const EBUSY: i32 = 16
+priv const ENODEV: i32 = 19
+priv const EINVAL: i32 = 22
+priv const ENOSYS: i32 = 38
+
+fn word(at: u64, i: u64) -> u32 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u32>(at + i * 4).read() }
+
+priv fn tell(at: u64, i: u64, v: u32) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u32>(at + i * 4).write(v) }
+
+priv fn long(at: u64, i: u64) -> u64 needs { std.Unsafe } { word(at, i).to_u64() | word(at, i + 1).to_u64() << 32 }
+
+priv fn bytes(at: u64, n: u64) -> Vec<u8> needs { std.Unsafe } {
+    let all: Vec<u8> = []
+    for i in 0..n { all.push(std.ffi.MutPtr.from_raw<u8>(at + i).read()) }
+    all
+}
+
+/// Hands out a list as the kernel does: all of it, or nothing where there is not
+/// room for all; and in any case how long it is.
+priv fn hand(at: u64, room: u32, list: [u32]) needs { std.Unsafe } { if room.to_u64() >= list.len() { for i in 0..list.len() { tell(at, i, list[i]) } } }
+
+fn Books.new(kind: Kind, seat: u64, dice: u64) -> Books { Books { kind, seat, dice: dice * 2 + 1 } }
+
+fn Books.roll(mut b: Books, n: u64) -> u64 {
+    b.dice = b.dice.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407)
+    (b.dice >> 33) % n
+}
+
+/// Wrong unless a question was refused before: what was not told is asked for
+/// as 0, and the card says no to that.
+fn Books.slip(mut b: Books, what: str) { if b.failed == 0 { b.fault(what) } }
+
+fn Books.fault(mut b: Books, what: str) { if b.wrong.len() < 5 && !b.wrong.contains(what) { b.wrong.push(what.clone()) } }
+
+priv fn Books.fresh(mut b: Books) -> u32 { b.last += 1; b.last }
+
+fn Books.add(mut b: Books, crtcs: u32, sockets: u32) {
+    for i in 0..crtcs {
+        b.crtcs.push(Crtc { id: 40 + i, table: straight(b.kind.steps) })
+        b.planes.push(Plane { id: 100 + i * 3, kind: 1, reaches: 1u32 << i })
+        if b.kind.pointers { b.planes.push(Plane { id: 101 + i * 3, kind: 2, reaches: 1u32 << i }) }
+        if b.kind.overlays { b.planes.push(Plane { id: 102 + i * 3, kind: 0, reaches: (1u32 << crtcs) - 1 }) }
+    }
+    for i in 0..sockets {
+        let reaches = b.roll((1u64 << crtcs.to_u64()) - 1).to_u32() + 1
+        b.wired(i, reaches)
+    }
+}
+
+fn Books.wired(mut b: Books, i: u32, reaches: u32) { b.sockets.push(Socket { id: 70 + i, kind: if i % 2 == 0 { 11 } else { 10 }, nth: i / 2 + 1, encoder: 60 + i, reaches }) }
+
+/// The table that changes nothing, by the kernel's reckoning.
+pub fn straight(n: u32) -> Vec<u8> {
+    let all: Vec<u8> = []
+    for _ in 0..3 { for i in 0..n { let v = if n < 2 { 0 } else { i * 65_535 / (n - 1) }; all.push((v & 255).to_u8()); all.push((v >> 8).to_u8()) } }
+    all
+}
+
+/// "struct drm_mode_modeinfo".
+fn Size.raw(s: Size) -> Vec<u8> {
+    let all: Vec<u8> = []
+    for w in [if s.bad { 666u32 } else { 25_000 }, s.w | s.w << 16, s.w | (s.w + 8) << 16, s.h << 16, s.h | s.h << 16, s.h + 4, 60, 0, if s.preferred { 8 } else { 0 }] { all.push_u32_le(w) }
+    while all.len() < 68 { all.push(0) }
+    all
+}
+
+priv fn Books.crtc(b: Books, id: u32) -> Option<u64> { b.crtcs.find_index({ c => c.id == id }) }
+
+priv fn Books.main_of(b: Books, k: u64) -> u64 { b.planes.find_index({ p => p.kind == 1 && p.reaches == 1u32 << k.to_u32() }) ?? 0 }
+
+fn Books.pixels(b: Books, f: Frame) -> Vec<u8> needs { scoot.sys.Sys } {
+    let all: Vec<u8> = Vec.zeroed_u8(f.pitch.to_u64() * f.h.to_u64())
+    let _ = scoot.sys.Sys.pread(f.fd, mut all.slice_mut(0, all.len()), f.at.to_i64()) ?? 0
+    all
+}
+
+priv fn Books.looks_of(b: Books, frame: u32) -> Vec<u8> needs { scoot.sys.Sys } { if b.frames.find_index({ f => f.id == frame }) is .Some(i) { b.pixels(b.frames[i]) } else { [] } }
+
+/// Whatever the screens read, or are about to, must be as it was handed in.
+fn Books.compare(mut b: Books) needs { scoot.sys.Sys } {
+    for i in 0..b.planes.len() {
+        // Nobody sees it on a screen that is switched off.
+        if b.sockets.any({ s => s.off && s.crtc == b.planes[i].crtc }) { b.planes[i].unseen(); continue }
+        if !b.planes[i].looks.is_empty() && b.looks_of(b.planes[i].frame) != b.planes[i].looks { b.fault("a picture was drawn in that the screen is about to show: ${b.planes[i].frame} on ${b.planes[i].crtc}") }
+        if !b.planes[i].scanned.is_empty() && b.looks_of(b.planes[i].scans) != b.planes[i].scanned { b.fault("a picture was drawn in while the screen reads it: ${b.planes[i].scans} on ${b.planes[i].crtc}, next ${b.planes[i].frame}") }
+    }
+}
+
+/// It counts no more how they look: nobody sees them.
+priv fn Plane.unseen(mut p: Plane) { p.looks = []; p.scanned = [] }
+
+/// Plane i shows it from now on, or from the next refresh on.
+priv fn Books.put_on(mut b: Books, i: u64, crtc: u32, frame: u32, now: bool) needs { scoot.sys.Sys } {
+    b.planes[i].crtc = crtc
+    b.planes[i].frame = frame
+    b.planes[i].looks = b.looks_of(frame)
+    if now { b.planes[i].scans = frame; b.planes[i].scanned = b.planes[i].looks.clone() }
+}
+
+/// What was to come at the next refresh is there.
+priv fn Books.settle(mut b: Books, k: u64) needs { scoot.sys.Sys } {
+    let id = b.crtcs[k].id
+    for i in 0..b.planes.len() { if b.planes[i].crtc == id || b.planes[i].crtc == 0 { b.planes[i].scans = b.planes[i].frame; b.planes[i].scanned = b.planes[i].looks.clone() } }
+}
+
+/// The next refresh of controller k: true when somebody waits to hear of it, who
+/// then can read it at "place" of the card's file.
+fn Books.refresh(mut b: Books, k: u64, fd: i32, place: i64) -> bool needs { scoot.sys.Sys } {
+    let .Some((number, to)) = b.crtcs[k].asked else { return false }
+    b.settle(k)
+    b.crtcs[k].asked = .None
+    if b.crtcs[k].lost { b.crtcs[k].lost = false; return false }
+    let said: Vec<u8> = []
+    for w in [2u32, 32, number, to, 5, 250_000, 1, b.crtcs[k].id] { said.push_u32_le(w) }
+    let _ = scoot.sys.Sys.pwrite(fd, said, place) ?? 0
+    true
+}
+
+fn Books.drop_file(mut b: Books, fd: i32) needs { scoot.sys.Sys } {
+    for f in b.frames { if f.fd == fd { for i in 0..b.planes.len() { if b.planes[i].frame == f.id { b.off(i) }; if b.planes[i].scans == f.id { b.planes[i].scans = 0; b.planes[i].scanned = [] } } } }
+    b.frames.retain { f => f.fd != fd }
+    b.memory.retain { m => m.fd != fd }
+    b.blobs.retain { x => x.fd != fd }
+    b.files.retain { x => x != fd }
+}
+
+/// Plane i shows nothing any more; a controller without its main one is off.
+priv fn Books.off(mut b: Books, i: u64) needs { scoot.sys.Sys } {
+    let crtc = b.planes[i].crtc
+    b.put_on(i, 0, 0, true)
+    if b.planes[i].kind == 1 && b.crtc(crtc) is .Some(k) {
+        if b.crtcs[k].active && !b.crtcs[k].unwanted && b.ours && !b.ending && b.failed == 0 { b.fault("a picture was given back that a screen shows: it goes black") }
+        b.crtcs[k].active = false
+    }
+}
+
+fn Books.answer(mut b: Books, fd: i32, request: u64, at: u64, ours: bool) -> i32 needs { std.Unsafe, scoot.sys.Sys } {
+    if !b.tells { return b.reply(fd, request, at, ours) }
+    let words = ""
+    for i in 0u64..10 { words = "${words} ${word(at, i)}" }
+    let code = b.reply(fd, request, at, ours)
+    let names = [(RESOURCES, "resources"), (CONNECTOR, "connector"), (SET_CRTC, "SET"), (SET_GAMMA, "GAMMA"), (FLIP, "FLIP"), (SET_PROPERTY, "SWITCH"), (ATOMIC, "CHANGE"), (REMOVE_FB, "remove frame"), (ADD_FB, "add frame"), (CREATE_DUMB, "make"), (DESTROY_DUMB, "destroy"), (NEW_BLOB, "blob")]
+    for (r, name) in names { if r == request { b.said.push("   ${name}${words} = ${code} after${word(at, 0)}") } }
+    code
+}
+
+/// What the calls mean. 0, or why not.
+priv fn Books.reply(mut b: Books, fd: i32, request: u64, at: u64, ours: bool) -> i32 needs { std.Unsafe, scoot.sys.Sys } {
+    b.calls += 1
+    b.ours = ours
+    if !b.files.contains(fd) { b.fault("the card is asked by a descriptor that it does not have: ${fd}"); return 9 }
+    b.compare()
+    if b.gone { return ENODEV }
+    if b.refuses.find_index({ x => x.0 == request }) is .Some(i) { let code = b.refuses[i].1; let _ = b.refuses.try_remove(i); return code }
+    if b.trouble != 0 && b.roll(b.trouble) == 0 {
+        let kinds = [EINTR, ENOMEM, EBUSY, EACCES, EINVAL]
+        let code = kinds[b.roll(5)]
+        // These cannot fail for what is there, but be interrupted. And a size
+        // that is refused for no reason would be taken for one that is bad.
+        if request == REMOVE_FB || request == DESTROY_DUMB || request == OLD_BLOB || (request == SET_CRTC && code == EINVAL) { return EINTR }
+        if code != EINTR { b.failed += 1 }
+        // It was to go dark and stays on: what is drawn in then, nobody waits for.
+        if request == SET_CRTC && word(at, 8) == 0 { for i in 0..b.planes.len() { if b.planes[i].crtc == word(at, 3) { b.planes[i].unseen() } } }
+        return code
+    }
+    let sets = [SET_CRTC, SET_GAMMA, FLIP, SET_PROPERTY, ATOMIC]
+    if !ours && sets.any({ s => s == request }) {
+        if request == SET_CRTC && word(at, 8) == 0 && b.crtc(word(at, 3)) is .Some(k) { b.crtcs[k].unwanted = true }
+        return EACCES
+    }
+    match request {
+        RESOURCES => b.resources(at)
+        CONNECTOR => b.connector(at)
+        ENCODER => {
+            let id = word(at, 0)
+            let .Some(i) = b.sockets.find_index({ s => s.encoder == id }) else { b.fault("no encoder ${id}"); return EINVAL }
+            tell(at, 2, b.sockets[i].crtc)
+            tell(at, 3, b.sockets[i].reaches)
+            0
+        }
+        CREATE_DUMB => {
+            let (h, w) = (word(at, 0), word(at, 1))
+            if w == 0 || h == 0 || word(at, 2) != 32 { b.fault("a buffer of ${w} by ${h}"); return EINVAL }
+            let pitch = w * 4 + b.kind.gap
+            let size = (pitch.to_u64() * h.to_u64() + 4095) & ~4095
+            let handle = b.fresh()
+            b.memory.push(Memory { fd, handle, size, at: b.top })
+            b.top += size
+            tell(at, 4, handle)
+            tell(at, 5, pitch)
+            tell(at, 6, size.to_u32())
+            tell(at, 7, 0)
+            0
+        }
+        MAP_DUMB => {
+            let handle = word(at, 0)
+            let .Some(i) = b.memory.find_index({ m => m.handle == handle && m.fd == fd }) else { b.fault("mapped, but not there: buffer ${handle}"); return EINVAL }
+            tell(at, 2, b.memory[i].at.to_u32())
+            tell(at, 3, 0)
+            0
+        }
+        DESTROY_DUMB => {
+            let handle = word(at, 0)
+            let .Some(i) = b.memory.find_index({ m => m.handle == handle && m.fd == fd }) else { b.fault("given back, but not there: buffer ${handle}"); return EINVAL }
+            let _ = b.memory.try_remove(i)
+            0
+        }
+        ADD_FB => {
+            let (w, h, pitch, handle) = (word(at, 1), word(at, 2), word(at, 3), word(at, 6))
+            let .Some(i) = b.memory.find_index({ m => m.handle == handle && m.fd == fd }) else { b.fault("a frame of buffer ${handle}, which is not there"); return EINVAL }
+            if word(at, 4) != 32 || !(word(at, 5) == 24 || word(at, 5) == 32) || pitch < w * 4 || pitch.to_u64() * h.to_u64() > b.memory[i].size { b.fault("a frame that its buffer has no room for, or of an odd depth"); return EINVAL }
+            let id = b.fresh()
+            b.frames.push(Frame { fd, id, handle, w, h, pitch, at: b.memory[i].at })
+            tell(at, 0, id)
+            0
+        }
+        REMOVE_FB => {
+            let id = word(at, 0)
+            let .Some(i) = b.frames.find_index({ f => f.id == id && f.fd == fd }) else { b.fault("given back, but not there: frame ${id}"); return EINVAL }
+            for p in 0..b.planes.len() { if b.planes[p].frame == id { b.off(p) } else if b.planes[p].scans == id { b.planes[p].scans = 0; b.planes[p].scanned = [] } }
+            let _ = b.frames.try_remove(i)
+            0
+        }
+        GET_CRTC => {
+            let id = word(at, 3)
+            if b.crtc(id) is .None { b.fault("no controller ${id}"); return EINVAL }
+            tell(at, 7, b.kind.steps)
+            0
+        }
+        SET_CRTC => b.light(fd, at)
+        FLIP => b.flip(fd, at)
+        SET_GAMMA => {
+            let .Some(k) = b.crtc(word(at, 0)) else { b.fault("colors for no controller"); return EINVAL }
+            if b.kind.steps == 0 { return ENOSYS }
+            if word(at, 1) != b.kind.steps { b.slip("a table of ${word(at, 1)} steps where there are ${b.kind.steps}"); return EINVAL }
+            let all: Vec<u8> = []
+            for c in 0u64..3 { all.push_bytes(bytes(long(at, 2 + c * 2), b.kind.steps.to_u64() * 2)) }
+            b.crtcs[k].table = all
+            0
+        }
+        SET_PROPERTY => {
+            let (value, prop, id) = (word(at, 0), word(at, 2), word(at, 3))
+            let .Some(i) = b.sockets.find_index({ s => s.id == id }) else { b.fault("a switch of no connector: ${id}"); return EINVAL }
+            if prop != DPMS || value > 3 { b.slip("connector ${id} has no such switch: ${prop}"); return EINVAL }
+            b.sockets[i].off = value != 0
+            0
+        }
+        PROPERTY => {
+            let id = word(at, 4)
+            let name = name_of(id)
+            if name.is_empty() { b.fault("no property ${id}"); return EINVAL }
+            for i in 0u64..32 { std.ffi.MutPtr.from_raw<u8>(at + 24 + i).write(if i < name.len() { name.byte(i) } else { 0 }) }
+            0
+        }
+        PROPERTIES => b.properties(at)
+        GET_CAP => {
+            tell(at, 2, if word(at, 0) == 8 || word(at, 0) == 9 { 64 } else { 0 })
+            tell(at, 3, 0)
+            0
+        }
+        SET_CAP => if word(at, 0) == 3 && !b.kind.together { EINVAL } else { 0 }
+        PLANES => {
+            let all = [p.id for p in b.planes]
+            hand(long(at, 0), word(at, 2), all)
+            tell(at, 2, all.len().to_u32())
+            0
+        }
+        PLANE => {
+            let id = word(at, 0)
+            let .Some(i) = b.planes.find_index({ p => p.id == id }) else { b.fault("no plane ${id}"); return EINVAL }
+            tell(at, 1, b.planes[i].crtc)
+            tell(at, 2, b.planes[i].frame)
+            tell(at, 3, b.planes[i].reaches)
+            0
+        }
+        NEW_BLOB => {
+            let id = b.fresh()
+            b.blobs.push(Blob { fd, id, data: bytes(long(at, 0), word(at, 2).to_u64()) })
+            tell(at, 3, id)
+            0
+        }
+        OLD_BLOB => {
+            let id = word(at, 0)
+            let .Some(i) = b.blobs.find_index({ x => x.id == id && !x.given_back }) else { b.fault("given back, but not there: blob ${id}"); return EINVAL }
+            b.blobs[i].given_back = true
+            0
+        }
+        ATOMIC => b.change(fd, at)
+        _ => { b.fault("an unknown request: ${request}"); EINVAL }
+    }
+}
+
+priv fn Books.resources(mut b: Books, at: u64) -> i32 needs { std.Unsafe } {
+    let (crtcs, sockets) = ([c.id for c in b.crtcs], [s.id for s in b.sockets])
+    hand(long(at, 2), word(at, 9), crtcs)
+    hand(long(at, 4), word(at, 10), sockets)
+    tell(at, 8, b.frames.len().to_u32())
+    tell(at, 9, crtcs.len().to_u32())
+    tell(at, 10, sockets.len().to_u32())
+    tell(at, 11, sockets.len().to_u32())
+    0
+}
+
+priv fn Books.connector(mut b: Books, at: u64) -> i32 needs { std.Unsafe } {
+    let id = word(at, 12)
+    let .Some(i) = b.sockets.find_index({ s => s.id == id }) else { b.fault("no connector ${id}"); return 2 }
+    let there = b.sockets[i].plugged
+    if there && word(at, 8).to_u64() >= b.sockets[i].sizes.len() {
+        let to = long(at, 2)
+        for n in 0..b.sockets[i].sizes.len() { let raw = b.sockets[i].sizes[n].raw(); for k in 0u64..17 { tell(to, n * 17 + k, std.bytes.load_u32_le(raw, k * 4)) } }
+    }
+    if word(at, 9) >= 2 {
+        hand(long(at, 4), 2, [TO_CRTC, DPMS])
+        hand(long(at, 6), 4, [b.sockets[i].crtc, 0, if b.sockets[i].off { 3 } else { 0 }, 0])
+    }
+    hand(long(at, 0), word(at, 10), [b.sockets[i].encoder])
+    tell(at, 8, if there { b.sockets[i].sizes.len().to_u32() } else { 0 })
+    tell(at, 9, 2)
+    tell(at, 10, 1)
+    tell(at, 13, b.sockets[i].kind)
+    tell(at, 14, b.sockets[i].nth)
+    tell(at, 15, if there { 1 } else { 2 })
+    0
+}
+
+priv fn name_of(id: u32) -> str {
+    if id > P && id <= P + 11 { return scoot.planes.NAMES[(id - P - 1).to_u64()].clone() }
+    match id { KIND => "type", HEIGHT => "zpos", TO_CRTC => "CRTC_ID", DPMS => "DPMS", MODE_ID => "MODE_ID", ACTIVE => "ACTIVE", CTM => "CTM", _ => "" }
+}
+
+priv fn Books.properties(mut b: Books, at: u64) -> i32 needs { std.Unsafe } {
+    let id = word(at, 5)
+    let all: Vec<(u32, u64)> = []
+    if b.planes.find_index({ p => p.id == id }) is .Some(i) {
+        for k in 1u32..12 { all.push((P + k, 0)) }
+        all.push((KIND, b.planes[i].kind))
+        all.push((HEIGHT, if b.planes[i].kind == 1 { 0 } else if b.planes[i].kind == 0 { 1 } else { 2 }))
+    } else if b.crtc(id) is .Some(k) {
+        all.push((ACTIVE, if b.crtcs[k].active { 1 } else { 0 }))
+        all.push((MODE_ID, 0))
+        if b.kind.matrix { all.push((CTM, b.crtcs[k].matrix.to_u64())) }
+    } else if b.sockets.find_index({ s => s.id == id }) is .Some(i) {
+        all.push((DPMS, 0))
+        all.push((TO_CRTC, b.sockets[i].crtc.to_u64()))
+    } else { b.fault("properties of nothing: ${id}"); return 2 }
+    if word(at, 4).to_u64() >= all.len() {
+        for i in 0..all.len() { tell(long(at, 0), i, all[i].0); tell(long(at, 2), i * 2, all[i].1.to_u32()); tell(long(at, 2), i * 2 + 1, 0) }
+    }
+    tell(at, 4, all.len().to_u32())
+    0
+}
+
+/// Whether the screen can show it: 0, or why not.
+priv fn Books.fits(mut b: Books, fd: i32, frame: u32, mode: Vec<u8>) -> i32 {
+    let .Some(i) = b.frames.find_index({ f => f.id == frame && f.fd == fd }) else { b.fault("shown, but not there: frame ${frame}"); return EINVAL }
+    if (b.frames[i].w, b.frames[i].h) != (std.bytes.load_u32_le(mode, 4) & 0xffff, std.bytes.load_u32_le(mode, 12) >> 16) { b.fault("a frame of another size than the screen"); return 28 }
+    0
+}
+
+/// Whether the connector's screen knows this mode, and takes it.
+priv fn Books.knows(mut b: Books, i: u64, mode: Vec<u8>) -> i32 {
+    for s in b.sockets[i].sizes { if s.raw() == mode { return if s.bad { EINVAL } else { 0 } } }
+    // It may have been changed for another since we looked.
+    if std.bytes.load_u32_le(mode, 0) == 666 { EINVAL } else { 0 }
+}
+
+priv fn Books.wire(mut b: Books, i: u64, crtc: u32) {
+    // Another connector on it is off then, unless both are named.
+    for k in 0..b.sockets.len() { if k != i && b.sockets[k].crtc == crtc { b.sockets[k].crtc = 0 } }
+    b.sockets[i].crtc = crtc
+    if !b.kind.lazy { b.sockets[i].off = false }
+}
+
+/// The old way to set a screen.
+priv fn Books.light(mut b: Books, fd: i32, at: u64) -> i32 needs { std.Unsafe, scoot.sys.Sys } {
+    let .Some(k) = b.crtc(word(at, 3)) else { b.fault("no controller ${word(at, 3)}"); return 2 }
+    let main = b.main_of(k)
+    let id = b.crtcs[k].id
+    if word(at, 8) == 0 {
+        if word(at, 2) != 0 || word(at, 4) != 0 { b.fault("a frame without a mode"); return EINVAL }
+        b.crtcs[k].active = false
+        b.crtcs[k].asked = .None
+        for i in 0..b.sockets.len() { if b.sockets[i].crtc == id { b.sockets[i].crtc = 0 } }
+        for i in 0..b.planes.len() { if b.planes[i].crtc == id { b.put_on(i, 0, 0, true) } }
+        return 0
+    }
+    if word(at, 2) != 1 { b.fault("${word(at, 2)} connectors at once"); return EINVAL }
+    let to = word(long(at, 0), 0)
+    let .Some(i) = b.sockets.find_index({ s => s.id == to }) else { b.fault("no connector ${to}"); return 2 }
+    if b.sockets[i].reaches >> k.to_u32() & 1 == 0 { b.fault("controller ${id} cannot reach connector ${to}"); return EINVAL }
+    let mode = bytes(at + 36, 68)
+    let why = b.fits(fd, word(at, 4), mode)
+    if why != 0 { return why }
+    let bad = b.knows(i, mode)
+    if bad != 0 { return bad }
+    b.wire(i, id)
+    b.crtcs[k].active = true
+    b.crtcs[k].unwanted = false
+    b.crtcs[k].mode = mode
+    b.crtcs[k].asked = .None
+    b.put_on(main, id, word(at, 4), true)
+    0
+}
+
+priv fn Books.flip(mut b: Books, fd: i32, at: u64) -> i32 needs { std.Unsafe, scoot.sys.Sys } {
+    let .Some(k) = b.crtc(word(at, 0)) else { b.fault("a flip on no controller"); return 2 }
+    if word(at, 2) != 1 { b.fault("a flip that nobody would hear of"); return EINVAL }
+    // Off, or lit by nobody: asked too soon or too late, but no mistake of numbers.
+    if !b.crtcs[k].active { return EINVAL }
+    if b.crtcs[k].asked is .Some(_) { return EBUSY }
+    let why = b.fits(fd, word(at, 1), b.crtcs[k].mode.clone())
+    if why != 0 { return why }
+    b.put_on(b.main_of(k), b.crtcs[k].id, word(at, 1), false)
+    b.crtcs[k].asked = .Some((word(at, 4), word(at, 5)))
+    0
+}
+
+/// One thing that a change sets.
+@derive(Copy)
+priv struct Set { object: u32, prop: u32, value: u64 }
+
+/// The new way: all of it, or nothing.
+priv fn Books.change(mut b: Books, fd: i32, at: u64) -> i32 needs { std.Unsafe, scoot.sys.Sys } {
+    let (flags, n) = (word(at, 0), word(at, 1).to_u64())
+    if !b.kind.together { b.fault("a change on a card that knows none"); return EINVAL }
+    let sets: Vec<Set> = []
+    let k: u64 = 0
+    for i in 0..n {
+        for _ in 0..word(long(at, 4), i) {
+            sets.push(Set { object: word(long(at, 2), i), prop: word(long(at, 6), k), value: long(long(at, 8), k * 2) })
+            k += 1
+        }
+    }
+    // What it would be. Nothing of the books is touched before all is known.
+    let modes: Vec<(u64, Option<Vec<u8>>)> = []
+    let (on, wires, mixes): (Vec<(u64, bool)>, Vec<(u64, u32)>, Vec<(u64, u32)>) = ([], [], [])
+    let planes: Vec<(u64, u32, u32)> = []
+    for s in sets {
+        if b.crtc(s.object) is .Some(c) {
+            match s.prop {
+                MODE_ID => {
+                    if s.value == 0 { modes.push((c, .None)); continue }
+                    let .Some(x) = b.blobs.find_index({ x => x.id.to_u64() == s.value && !x.given_back }) else { b.fault("a mode in blob ${s.value}, which is not there"); return EINVAL }
+                    if b.blobs[x].data.len() != 68 { b.fault("a mode of ${b.blobs[x].data.len()} bytes"); return EINVAL }
+                    modes.push((c, .Some(b.blobs[x].data.clone())))
+                }
+                ACTIVE => on.push((c, s.value == 1))
+                CTM => {
+                    if s.value != 0 && !b.blobs.any({ x => x.id.to_u64() == s.value && !x.given_back && x.data.len() == 72 }) { b.fault("a matrix in blob ${s.value}, which is none"); return EINVAL }
+                    mixes.push((c, s.value.to_u32()))
+                }
+                _ => { b.slip("a controller has no property ${s.prop}"); return 2 }
+            }
+        } else if b.sockets.find_index({ x => x.id == s.object }) is .Some(i) {
+            if s.prop != TO_CRTC { b.slip("a connector has no property ${s.prop}"); return 2 }
+            if s.value != 0 {
+                let .Some(c) = b.crtc(s.value.to_u32()) else { b.fault("a connector on no controller"); return EINVAL }
+                if b.sockets[i].reaches >> c.to_u32() & 1 == 0 { b.fault("controller ${s.value} cannot reach connector ${s.object}"); return EINVAL }
+            }
+            wires.push((i, s.value.to_u32()))
+        } else if b.planes.find_index({ p => p.id == s.object }) is .Some(i) {
+            if s.prop <= P || s.prop > P + 11 { b.slip("a plane has no property ${s.prop}"); return 2 }
+            let j = planes.find_index({ x => x.0 == i }) ?? planes.len()
+            if j == planes.len() { planes.push((i, b.planes[i].crtc, b.planes[i].frame)) }
+            if s.prop == P + 1 { planes[j].2 = s.value.to_u32() }
+            if s.prop == P + 2 { planes[j].1 = s.value.to_u32() }
+        } else { b.fault("a change to nothing: ${s.object}"); return 2 }
+    }
+    let modeset = !modes.is_empty() || !on.is_empty() || !wires.is_empty()
+    if modeset && flags & WHOLE == 0 { b.fault("a screen is set without saying so"); return EINVAL }
+    // Whoever does not wait is not let wait for another's.
+    if flags & 0x200 != 0 { for c in b.crtcs { if c.asked is .Some(_) && planes.any({ x => x.1 == c.id }) { return EBUSY } } }
+    for (i, crtc, frame) in planes {
+        if (crtc == 0) != (frame == 0) { b.fault("a plane with a controller and no frame, or the other way round"); return EINVAL }
+        if crtc == 0 { continue }
+        let .Some(c) = b.crtc(crtc) else { b.fault("a plane on no controller"); return EINVAL }
+        if b.planes[i].reaches >> c.to_u32() & 1 == 0 { b.fault("plane ${b.planes[i].id} cannot reach controller ${crtc}"); return EINVAL }
+        let mode = b.crtcs[c].mode.clone()
+        for (x, m) in modes { if x == c && m is .Some(new) { mode = new.clone() } }
+        if mode.is_empty() { return EINVAL }
+        if b.planes[i].kind != 1 { continue }
+        let why = b.fits(fd, frame, mode)
+        if why != 0 { return why }
+    }
+    for (i, crtc) in wires {
+        if crtc == 0 { continue }
+        for (x, m) in modes { if b.crtcs[x].id == crtc && m is .Some(new) { let bad = b.knows(i, new); if bad != 0 { return bad } } }
+    }
+    for (c, lit) in on {
+        // A screen that is off shows nothing: no plane may stay on it.
+        if !lit { for p in 0..b.planes.len() { if b.planes[p].crtc == b.crtcs[c].id && b.planes[p].kind == 1 && !planes.any({ x => x.0 == p && x.1 == 0 }) { b.slip("a screen goes out with its picture on it"); return EINVAL } } }
+    }
+    if flags & 1 != 0 {
+        for (_, crtc, _) in planes { if b.crtc(crtc) is .Some(c) && !b.crtcs[c].active { return EINVAL } }
+    }
+    for (c, m) in modes { b.crtcs[c].mode = if m is .Some(new) { new.clone() } else { [] } }
+    for (c, lit) in on { b.crtcs[c].active = lit; b.crtcs[c].unwanted = false; b.crtcs[c].asked = .None }
+    for (i, crtc) in wires { if crtc == 0 { b.sockets[i].crtc = 0 } else { b.wire(i, crtc) } }
+    for (c, x) in mixes { b.crtcs[c].matrix = x }
+    for (i, crtc, frame) in planes { b.put_on(i, crtc, frame, flags & 0x200 == 0) }
+    if flags & 1 != 0 { for (_, crtc, _) in planes { if b.crtc(crtc) is .Some(c) { b.crtcs[c].asked = .Some((word(at, 12), word(at, 13))) } } }
+    0
+}
+
+/// The sizes there are; two connectors may have some alike.
+pub const SIZES: [(u32, u32); 4] = [(24, 16), (32, 20), (16, 12), (40, 24)]
+
+/// Something else is plugged into connector i, or nothing. One size at least is good.
+fn Books.plug(mut b: Books, i: u64, dice: u64) {
+    if i >= b.sockets.len() { return }
+    b.sockets[i].plugged = !b.sockets[i].plugged || dice % 5 == 0
+    if !b.sockets[i].plugged { return }
+    b.sockets[i].sizes = []
+    let n = 1 + dice / 5 % 4
+    let good = dice / 20 % n
+    for k in 0..n {
+        let s = SIZES[(dice / 80 + k) % 4]
+        b.sockets[i].sizes.push(Size { w: s.0, h: s.1, preferred: k == dice / 400 % n, bad: k != good && dice / (2000 << k) % 3 == 0 })
+    }
+}
+
+/// Which of its sizes it should have: the wished one, the one it prefers, the first;
+/// of those that work.
+fn Socket.wanted(s: Socket, wish: Option<(u32, u32)>) -> (u32, u32) {
+    if wish is .Some(size) { for x in s.sizes { if (x.w, x.h) == size && !x.bad { return size } } }
+    for x in s.sizes { if x.preferred && !x.bad { return (x.w, x.h) } }
+    for x in s.sizes { if !x.bad { return (x.w, x.h) } }
+    (0, 0)
+}
+
+fn Socket.told(s: Socket) -> str { std.text.join(["${x.w}x${x.h}${if x.preferred { "*" } else { "" }}${if x.bad { " bad" } else { "" }}" for x in s.sizes], " ") }
+
+/// What can be seen on connector i: nothing, or a picture row by row.
+fn Books.seen(b: Books, i: u64) -> Option<(u32, u32, Vec<u8>)> needs { scoot.sys.Sys } {
+    if b.sockets[i].crtc == 0 || b.sockets[i].off { return .None }
+    let .Some(k) = b.crtc(b.sockets[i].crtc) else { return .None }
+    let main = b.planes[b.main_of(k)].scans
+    if !b.crtcs[k].active || main == 0 { return .None }
+    let .Some(n) = b.frames.find_index({ f => f.id == main }) else { return .Some((0, 0, [])) }
+    let f = b.frames[n]
+    let (all, out) = (b.pixels(f), Vec.with_capacity<u8>(f.w.to_u64() * f.h.to_u64() * 4))
+    for y in 0..f.h.to_u64() { out.push_bytes(all[y * f.pitch.to_u64()..y * f.pitch.to_u64() + f.w.to_u64() * 4]) }
+    .Some((f.w, f.h, out))
+}
+
+/// A plane above the main one that lies on this connector's screen.
+fn Books.left_on(b: Books, i: u64) -> Option<u32> {
+    for p in b.planes { if p.kind != 1 && p.crtc == b.sockets[i].crtc && p.frame != 0 { return .Some(p.id) } }
+    .None
+}
+
+/// What is wrong with the colors, where the user wants this table or the card's own.
+fn Books.colors(b: Books, i: u64, table: Option<Vec<u8>>) -> Option<str> {
+    let .Some(k) = b.crtc(b.sockets[i].crtc) else { return .None }
+    if table is .Some(t) {
+        if b.kind.steps != 0 && b.crtcs[k].table == t { return b.doubled(k) }
+        // Refused once, it goes by the matrix from then on.
+        if b.kind.steps != 0 && b.failed == 0 { return .Some("its colors are not as they were set") }
+        let x = b.blobs.find_index({ x => x.id == b.crtcs[k].matrix }) ?? return .Some("its colors were set by a matrix, and it has none")
+        // Who was not told how long a table is cannot set one.
+        if b.failed == 0 && b.kind.steps != 0 && b.crtcs[k].table != straight(b.kind.steps) { return .Some("it has a table besides its matrix") }
+        return if b.blobs[x].data == scoot.planes.matrix(t) { .None } else { .Some("its matrix is not as it was set") }
+    }
+    if b.kind.steps != 0 && b.crtcs[k].table != straight(b.kind.steps) { return .Some("it still has colors that nobody wants any more") }
+    b.doubled(k)
+}
+
+/// The old way knows of no matrix, and cannot take one away.
+priv fn Books.doubled(b: Books, k: u64) -> Option<str> { if b.crtcs[k].matrix != 0 && b.kind.together { .Some("it still has a matrix that nobody wants any more") } else { .None } }
+
+/// Somebody else has the card, and leaves it as he likes.
+fn Books.stranger(mut b: Books, dice: u64) needs { scoot.sys.Sys } {
+    let left = dice
+    for i in 0..b.planes.len() {
+        let what = left % 3
+        left = left / 3 + dice % 7
+        // Left as it was, it is his all the same, and he may write to it.
+        if what == 0 { b.planes[i].unseen(); continue }
+        let crtc = if what == 1 { 0 } else { 40 + trailing(b.planes[i].reaches) }
+        b.put_on(i, crtc, if what == 1 { 0 } else { STRANGE }, true)
+    }
+    for k in 0..b.crtcs.len() {
+        b.crtcs[k].asked = .None
+        if (dice >> k) & 1 != 0 { b.crtcs[k].table = Vec.zeroed_u8(b.kind.steps.to_u64() * 6); if b.kind.matrix { b.crtcs[k].matrix = STRANGE } }
+        b.crtcs[k].active = b.planes[b.main_of(k)].frame != 0
+        b.crtcs[k].mode = Size { w: 8, h: 8 }.raw()
+    }
+    b.stays = dice / 7 % 2 == 0
+    if dice % 4 == 0 { for i in 0..b.sockets.len() { b.sockets[i].crtc = 0 } }
+    for i in 0..b.sockets.len() { if b.crtc(b.sockets[i].crtc) is .Some(k) && b.planes[b.main_of(k)].frame == STRANGE { b.sockets[i].off = false } }
+    // He may have found others plugged in.
+    for i in 0..b.sockets.len() {
+        if !b.sockets[i].plugged || b.sockets[i].crtc != 0 || (dice >> (8 + i)) & 1 == 0 { continue }
+        for k in 0..b.crtcs.len() { if b.crtcs[k].active && b.sockets[i].reaches >> k.to_u32() & 1 != 0 && !b.sockets.any({ s => s.crtc == b.crtcs[k].id }) { b.sockets[i].crtc = b.crtcs[k].id; b.sockets[i].off = false; break } }
+    }
+}
+
+priv fn trailing(n: u32) -> u32 { for i in 0u32..32 { if n >> i & 1 != 0 { return i } }; 0 }
+
+/// He is gone, and his pictures with him.
+fn Books.strangers_go(mut b: Books) needs { scoot.sys.Sys } {
+    if b.stays { return }
+    for i in 0..b.planes.len() { if b.planes[i].frame == STRANGE { let k = b.crtc(b.planes[i].crtc); b.put_on(i, 0, 0, true); if b.planes[i].kind == 1 && k is .Some(c) { b.crtcs[c].active = false } } }
+}

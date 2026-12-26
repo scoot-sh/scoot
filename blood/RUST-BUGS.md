@@ -67,6 +67,9 @@ in e1c2ab9c6, as `blood/*.md`.
 | S24 | Under `--nested`, a host window that goes to another size and back within one frame keeps the wrong one | read | `compositor/nested.rs`, `pending_resize` |
 | S25 | One output's new scale tells every program everything about all outputs again | live | `compositor/output_scale.rs` |
 | S26 | What was known of unplugged outputs is kept for ever | read | `compositor/reconnect.rs` |
+| S61 | A night light that ends while another session has the screen leaves its colors there after the return, until the next one starts; and colors that the other session left on a screen stay, as nobody sets a table when it is lit again | read | `compositor/gamma_control.rs`, `restore_default`: refused, and not tried again |
+| S62 | If the card is not given back at the return from another session, or its buffers cannot be made just then, the screens stay dark until the user goes away and back once more | read | `compositor/tty/reconnect.rs`, `tty/mod.rs`, `reacquire_master`: nothing asks again by itself |
+| S63 | A screen that is off is put out by its connector's switch alone. If another session had its controller show something on a second screen, that stays there | read | `compositor/tty/mod.rs`, `set_power` |
 
 ### Pictures
 

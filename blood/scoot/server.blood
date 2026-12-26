@@ -174,7 +174,8 @@ pub enum Source {
     /// A client knocks, or some said something.
     Listener
     Clients
-    /// One that is not among them.
+    /// One that is not among them, by its line. Lines are used again and never taken
+    /// away; of all else that can go within a turn only a number of its own is kept.
     Client(u64)
     /// The same on the control socket; a caller goes by its number.
     Door
