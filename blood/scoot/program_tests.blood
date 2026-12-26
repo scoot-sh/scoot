@@ -70,6 +70,16 @@ fn Program.hears(mut p: Program) needs { std.os.Libc } {
 /// It has to answer before its window is as it should be.
 fn Program.owes(p: Program) -> bool { p.serial != 0 && !p.cut_off }
 
+/// It says that nothing of it can be seen through, whatever its buffers could hold.
+fn Program.is_solid(mut p: Program) needs { scoot.sys.Sys } {
+    let o = scoot.wire.Out {}
+    p.last += 1
+    scoot.ask.wl_compositor_create_region(mut o, 3, p.last)
+    scoot.ask.wl_region_add(mut o, p.last, 0, 0, 4000, 4000)
+    scoot.ask.wl_surface_set_opaque_region(mut o, 6, p.last)
+    p.says(o, -1)
+}
+
 fn Program.fills(mut p: Program, on: bool) needs { scoot.sys.Sys } {
     p.full = on
     let o = scoot.wire.Out {}
