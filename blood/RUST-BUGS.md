@@ -31,6 +31,7 @@ in e1c2ab9c6, as `blood/*.md`.
 | A13 | **Tray, media, bluetooth, the power menu and the volume stay empty until the bar is restarted**, when the socket of the bus or of the sound server was there before anyone listened on it | live + | `scoot-dbus/src/link.rs`, `wait`: no retry for a path. The volume has the same (read): `scootbar/src/modules/volume/mod.rs`, `connect` |
 | A14 | **Locked with no way in**, when the home folder, or in it `~/.XCompose`, the look or the fonts alone, is on a disk that does not answer, such as a network drive whose machine is gone: the session is locked, the field never shows, and the locker cannot even be ended with SIGTERM | live | `bench/hostile/stuck-home.py`; the home is read by the process that holds the lock |
 | A15 | **The whole desktop hangs for good**, SIGTERM or not, at a reload whose config is on a disk that does not answer, and at the start of any program with a folder of `PATH` there. With the config, the cursor theme or the home there, a session does not begin | live | `bench/hostile/stuck-desktop.py`; the event loop reads the files and starts the programs |
+| A16 | **The bar, the notifier, the wallpaper daemon and the launcher hang at the start** when their settings, what they kept or the whole home is on a disk that does not answer; the notifier also with the first notification whose command is looked for in a folder of `PATH` there | live | `bench/hostile/stuck-apps.py`; each reads its files itself |
 
 ## scoot
 
@@ -101,6 +102,7 @@ steps and rules (`twin_steps.py`, `twin_wanted.py`) name the row where they are 
 | S77 | A part that draws for itself is moved, or shows what it had kept, only with its own next commit, not with its window's | live | not looked for |
 | S78 | A window's second decoration object is not told who draws the frame. One that gives its decoration back keeps the look it had with it | live | `compositor/handlers.rs`, `new_decoration` |
 | S82 | A program that asks when its picture is shown, and closes the window before, is never told that it was not | live | `compositor/presentation_time.rs` |
+| S84 | Of a picture that its window took away behind the lock, its program hears that it was shown, once the session is open | live | `compositor/presentation_time.rs` |
 
 ### Pictures
 

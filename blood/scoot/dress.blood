@@ -20,7 +20,7 @@ priv fn Server.worn_if(mut s: Server, there: bool) -> scoot.worn.Found needs { s
     let .Some(d) = s.state.clone() else { return .Absent }
     if there { return scoot.worn.read(d) }
     s.far.missed = true
-    .Broken { why: "the look layer in ${d} cannot be read (${SILENT})" }
+    .Broken { why: "the look layer in ${d} cannot be read (${scootkit.disks.SILENT})" }
 }
 
 /// Makes the link in the state folder agree with the choice on record.
@@ -31,11 +31,10 @@ priv fn mend(state: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
 
 /// The look a session begins with, laid under the config that is read next.
 /// One that cannot be used is no reason not to start.
-pub fn first_look(private: bool, mut far: Disks) -> (Option<scoot.worn.Sheet>, Option<scoot.worn.Identity>) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+pub fn first_look(private: bool, mut far: scootkit.disks.Disks) -> (Option<scoot.worn.Sheet>, Option<scoot.worn.Identity>) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let .Some(state) = own_state() else { return (.None, .None) }
-    if !far.answer(look_files(state)) {
-        far.missed = true
-        scoot.log.warn("could not read the look in ${state}: ${SILENT}; continuing without it until it does")
+    if !far.want(look_files(state)) {
+        scoot.log.warn("could not read the look in ${state}: ${scootkit.disks.SILENT}; continuing without it until it does")
         return (.None, .None)
     }
     if !private { mend(state) }
@@ -165,7 +164,7 @@ fn Server.reload(mut s: Server) -> ipc.Response needs { Machine, std.Unsafe } fa
     }
     if !config {
         s.far.missed = true
-        fail s.unread(path, SILENT)
+        fail s.unread(path, scootkit.disks.SILENT)
     }
     let o = try { read_options(path, s.sheet, s.usual)? } catch {
         std.os.Errno { code } => {

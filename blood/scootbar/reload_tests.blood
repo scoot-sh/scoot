@@ -2,16 +2,17 @@ namespace scootbar.bar
 
 test "a font that was named is used or refused by name, and a pipe holds nobody up" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let reach = scootkit.reach.new()
         std.r#test.with_temp_dir("bar") { d =>
             let _ = std.sys.run_argvs([["mkfifo", "${d}/pipe"]], 1)?
             std.sys.Fs.write("${d}/words", std.bytes.of_str("hello"))?
             for (path, why) in [("${d}/pipe", "not a regular file"), (d.clone(), "not a regular file"), ("/dev/zero", "not a regular file"), ("${d}/gone", "No such file or directory (os error 2)"), ("${d}/words", "not a TrueType or OpenType font")] {
                 let c = scootbar.config.built_in()
                 c.font = path.clone()
-                assert (try { open_font(c)?.close(); "" } catch { Stopped { why } => why }) == "cannot use the font ${path}: ${why}"
+                assert (try { open_font(c, mut reach)?.close(); "" } catch { Stopped { why } => why }) == "cannot use the font ${path}: ${why}"
                 c.font = scootui.test_fonts.dejavu()
                 c.behind = [path.clone()]
-                assert (try { open_font(c)?.close(); "" } catch { Stopped { why } => why }) == "cannot use the fallback font ${path}: ${why}"
+                assert (try { open_font(c, mut reach)?.close(); "" } catch { Stopped { why } => why }) == "cannot use the fallback font ${path}: ${why}"
             }
         }?
     }
@@ -22,7 +23,8 @@ test "a look dresses what runs and starts nothing, with a module missing too" {
         let bar = "left = ['clock', 'brightness', 'volume', 'run']\n[clock]\nformat = 'x'\n[brightness]\ndevice = 'none such'\n[exec.run]\ncommand = ['sleep', '60']\n"
         let mods = scootbar.modules.Modules.new(-1)
         let plain = scootbar.config.parse(std.bytes.of_str(bar))?
-        mods.open(plain)
+        let near = scootkit.reach.new()
+        mods.open(plain, mut near)
         mods.tick(plain)
         assert mods.missing.has(.Brightness)
         let (runs, waits) = (mods.scripts[0].fds(), mods.volume.source_fd())
@@ -44,10 +46,11 @@ test "a look dresses what runs and starts nothing, with a module missing too" {
 
 test "a bar of no modules opens no font, and any other says why it has none" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let reach = scootkit.reach.new()
         let c = scootbar.config.parse(b"left = []\ncenter = []\nright = []\n[bar]\nfont = '/nowhere/a.ttf'\n")?
-        let (none, quiet) = font_for(c)
+        let (none, quiet) = font_for(c, mut reach)
         assert !none.is_open() && quiet == "" && none.line(16.0) == 0 && none.baseline(30, 16.0) == 0
-        let (still, why) = font_for(scootbar.config.parse(b"left = ['clock']\n[bar]\nfont = '/nowhere/a.ttf'\n")?)
+        let (still, why) = font_for(scootbar.config.parse(b"left = ['clock']\n[bar]\nfont = '/nowhere/a.ttf'\n")?, mut reach)
         assert !still.is_open() && why.contains("/nowhere/a.ttf")
     }
 }
@@ -55,18 +58,19 @@ test "a bar of no modules opens no font, and any other says why it has none" {
 test "a font of the file that cannot be used costs the bar that font alone" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         std.r#test.with_temp_dir("bar") { d =>
+            let disks = scootkit.disks.Disks.new(FAR_MS)
             let path = "${d}/bar.toml"
             std.sys.Fs.write(path, b"left = ['clock']\n[bar]\nfont = '/nowhere/a.ttf'\nheight = 44")?
             let given = scootbar.flags.Given { flag: "--font", key: "bar.font", value: .Str { v: scootui.test_fonts.dejavu() } }
-            let (fresh, text, why) = beginning(Options { config: .Some(path.clone()) }, false)?
+            let (fresh, text, why) = beginning(Options { config: .Some(path.clone()) }, false, mut disks)?
             text.close()
             assert fresh.config.font == "" && fresh.config.stand.height == 44 && fresh.config.places.len() == 1 && !why.contains("nowhere")
             assert (fresh.wrong ?? scootbar.config.Wrong { line: "", head: "", why: "" }).line.contains("line 3: `bar.font`: cannot use the font /nowhere/a.ttf")
-            let (strict, none, said) = beginning(Options { config: .Some(path.clone()) }, true)?
+            let (strict, none, said) = beginning(Options { config: .Some(path.clone()) }, true, mut disks)?
             none.close()
             assert said.contains("/nowhere/a.ttf") && strict.wrong is .None
             // The command line's is another matter, and goes before the file's.
-            let (other, open, fine) = beginning(Options { config: .Some(path.clone()), given: [move given] }, false)?
+            let (other, open, fine) = beginning(Options { config: .Some(path.clone()), given: [move given] }, false, mut disks)?
             open.close()
             assert fine == "" && other.wrong is .None && other.config.font == scootui.test_fonts.dejavu()
         }?

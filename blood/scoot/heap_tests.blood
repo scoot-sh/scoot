@@ -1,0 +1,34 @@
+/// A desktop's pictures come and go for days.
+namespace scoot.heap
+
+/// Whether a page of ours holds memory. The page is asked for and not how much
+/// the process has: other tests run beside this one.
+priv fn there(at: u64, pages: std.os.Fd) -> bool needs { std.os.Libc } {
+    let word: [u8; 8] = [0; 8]
+    let n = pages.pread(mut word, at / 4096 * 8) ?? 0
+    n == 8 && word[7] >= 0x40
+}
+
+test "a picture that is let go of goes back to the system, also with others above it" {
+    provide { std.os.Libc, scoot.sys.Sys, Heap } {
+        give_back()
+        let pages = std.os.open("/proc/self/pagemap", std.os.O_RDONLY, 0)?
+        defer std.os.close_quiet(move pages)
+        let stay: Vec<Vec<u8>> = []
+        let left: u64 = 0
+        // Each is larger than the last, as of a window that is pulled, and all
+        // are larger than any gap that was there before.
+        for i in 0..12 {
+            let picture = Vec.zeroed_u8(20_000_000 + i * 100_000)
+            picture[500_000] = 1
+            let middle = scoot.sys.address_of(picture) + 500_000
+            stay.push(Vec.zeroed_u8(900_000))
+            // This is its last use, after which it is let go of.
+            assert there(middle, pages) && picture[500_000] == 1
+            if there(middle, pages) { left += 1 }
+        }
+        assert stay.len() == 12
+        // Another test may have got the same place at once.
+        assert left < 6
+    }
+}

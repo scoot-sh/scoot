@@ -497,9 +497,9 @@ priv fn safe(name: str) -> str { if name == "region" || name == "layer" || name 
 >>>>
 
 <<<< scootnotify/daemon.blood  # House.reload
-    if look && c.look && !(std.sys.Fs.exists("${h.looks}/look/notify.toml") ?? false) { return say_error(mut h.said, "no look layer is configured, refusing the look-scoped reload") }
+    if look && c.look && h.disks.answer(["${h.looks}/look/notify.toml"]) && !(std.sys.Fs.exists("${h.looks}/look/notify.toml") ?? false) { return say_error(mut h.said, "no look layer is configured, refusing the look-scoped reload") }
 ====
-    if look && c.look && !(std.sys.Fs.exists("${h.looks}/look/notify.toml") ?? true) { return say_error(mut h.said, "no look layer is configured, refusing the look-scoped reload") }
+    if look && c.look && h.disks.answer(["${h.looks}/look/notify.toml"]) && !(std.sys.Fs.exists("${h.looks}/look/notify.toml") ?? true) { return say_error(mut h.said, "no look layer is configured, refusing the look-scoped reload") }
 >>>>
 
 <<<< scootnotify/paint.blood  # ground

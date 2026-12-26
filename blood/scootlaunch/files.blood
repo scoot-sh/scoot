@@ -59,6 +59,22 @@ pub fn Places.of(lenient: bool) -> Places needs { std.sys.Env } {
     p
 }
 
+/// Leaves out what is on a disk that does not answer; what to say of that, a line each.
+pub fn Places.leave_silent(mut p: Places, mut reach: scootkit.reach.Reach) -> Vec<str> needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.os.Libc, std.sys.Fs } {
+    let all = p.data.clone()
+    for d in p.programs { all.push(if d == "" { "." } else { d.clone() }) }
+    all.push(p.state.clone())
+    all.push(p.cache.clone())
+    let there = reach.all(all)
+    let (n, notes): (u64, Vec<str>) = (0, [])
+    for i in 0..all.len() { if !there[i] { notes.push("${all[i]}: ${scootkit.disks.SILENT}: left out") } }
+    p.data.retain { _ => { n += 1; there[n - 1] } }
+    p.programs.retain { _ => { n += 1; there[n - 1] } }
+    if !there[n] { p.state = "" }
+    if !there[n + 1] { p.cache = "" }
+    notes
+}
+
 /// A path without what does not matter to where it leads.
 priv fn same(path: str) -> str {
     let out = ""
@@ -279,8 +295,9 @@ pub fn settings_path(given: Option<str>) -> str needs { std.sys.Env } {
 }
 
 /// The settings, where they are, and whether they are there at all.
-pub fn settings(given: Option<str>) -> (scootlaunch.config.Config, str, bool) needs { std.sys.Env, std.os.Libc } fails { Unread } {
+pub fn settings(given: Option<str>, mut reach: scootkit.reach.Reach) -> (scootlaunch.config.Config, str, bool) needs { std.sys.Fs, scootkit.sys.Sys, std.sys.Clock, std.sys.Env, std.os.Libc } fails { Unread } {
     let path = settings_path(given)
+    if !reach.answers(path) { fail Unread { why: "cannot read ${path}: ${scootkit.disks.SILENT}" } }
     let bytes: Vec<u8> = []
     try {
         let fd = std.os.open(path, std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?

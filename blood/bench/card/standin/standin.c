@@ -117,6 +117,8 @@ static struct known *what(int fd) {
 static void know(int fd, int w, uint32_t device) {
     static int next;
     struct known *k = what(fd);
+    // The oldest device makes room, but never the card: over days they come and go by the hundred.
+    for (int tries = 0; !k && tries < 64; tries++) { struct known *old = &known[next++ % 64]; if (old->what != CARD && old->what != NETLINK) k = old; }
     if (!k) k = &known[next++ % 64];
     *k = (struct known){ ino_of(fd), w, device };
 }

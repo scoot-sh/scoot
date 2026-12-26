@@ -30,7 +30,7 @@ priv fn rig(name: str, move c: scootui.pretend.Compositor, ends: (i32, i32)) -> 
     c.start()
     let sh = scootui.shell.Shell.new(ends.0, scootui.shell.Wants { layers: true, pointer: true, patience_ms: 1000 }, scootui.keyboard.Keyboard.none())?
     let look = if name == "" { scootlaunch.look.Look {} } else { scootlaunch.look.parse(std.bytes.of_str(scootui.test_looks.at(name)?.launch(scoot_look.Inputs {}))).look }
-    let app = App.new(look.clone(), scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [look.weight])?, false)
+    let app = App.new(look.clone(), scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [look.weight])?, false, scootkit.reach.patient(500))
     let r = Rig { app, look: name.clone(), sh, c, ends }
     let _ = r.rest()?
     r

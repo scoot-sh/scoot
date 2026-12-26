@@ -33,8 +33,11 @@ pub enum Kind_ {
     Space
 }
 
+/// For so long the desktop may be without its wallpaper, once for each disk that does not answer.
+const FAR_MS: u64 = 500
+
 @derive(Copy, Eq)
-pub enum Who { Wire, Hour, Slide, Signal, Keeper, Listener, Stalled, Leaving, Listing, Drawing { made: u64, size: Size }, Playing { head: u32 }, Client { i: u64 } }
+pub enum Who { Wire, Disk, Hour, Slide, Signal, Keeper, Listener, Stalled, Leaving, Listing, Drawing { made: u64, size: Size }, Playing { head: u32 }, Client { i: u64 } }
 
 pub struct Head {
     id: u32
@@ -107,6 +110,11 @@ pub struct Daemon {
     pub trials: Vec<Trial> = []
     pub waiters: Vec<Waiter> = []
     pub keeper: Keeper
+    pub disks: scootkit.disks.Disks
+    /// Whether what was kept is to be shown.
+    pub restores: bool = true
+    /// After this number there is room for the wishes of a state file that is late.
+    pub known: u64 = 0
     pub slides: Option<Slideshow> = .None
     /// Folders that are looked at for a slideshow.
     pub listings: Vec<Listing> = []
@@ -143,12 +151,13 @@ pub fn serve(start: Start) needs { std.sys.Random, std.sys.Stdio, std.sys.Clock,
         scootkit.control.Unusable { why } => fail refuse(why)
     }
     let words: Vec<str> = []
-    let (keeper, kept) = Keeper.open(start.profile, mut words)
+    let disks = scootkit.disks.Disks.new(FAR_MS)
+    let (keeper, kept) = Keeper.open(start.profile, mut disks, mut words)
     let d: scootkit.display.Display<Kind_> = try { scootkit.display.Display.connect()? } catch { scootkit.wire.Lost { why } => {
         server.release()
         fail refuse("cannot connect to the Wayland compositor: ${why}")
     } }
-    let b = Daemon { d, server, keeper }
+    let b = Daemon { d, server, keeper, disks, restores: start.restore }
     let base = at.socket[0..at.socket.len() - 5]
     b.words = words
     b.folders.push(Folder.open(.Lock, "${base}.lockscreen", mut b.words))
@@ -159,6 +168,7 @@ pub fn serve(start: Start) needs { std.sys.Random, std.sys.Stdio, std.sys.Clock,
     } }
     let signal = if std.sys.Signals.poll_fd(signals) is .Some(fd) { fd.raw_fd() } else { -1 }
     if start.section is .Some(section) { b.start_with(kept, section) } else if start.restore { b.take_in(kept.wishes, "cannot restore") } else { b.keep_only(kept.wishes) }
+    if b.keeper.late { b.leave_room() }
     b.say()
     b.registry = b.d.registry(.Registry)
     let _ = b.d.sync(.Listed)
@@ -169,6 +179,7 @@ pub fn serve(start: Start) needs { std.sys.Random, std.sys.Stdio, std.sys.Clock,
         Refused { why } => .Some(why)
         scootkit.wire.Lost { why } => .Some("lost the connection to the compositor: ${why}")
     }
+    b.disks.close()
     b.keeper.finish(mut b.words)
     for n in 0..b.heads.len() { b.leave(n) }
     for a in mut b.arts { a.drop(mut b.leaving) }
@@ -196,6 +207,8 @@ pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Fs, std.sys.Random
         turn.on(b.d.wire.socket, scootkit.turn.IN, .Wire)
         turn.on(signal, scootkit.turn.IN, .Signal)
         turn.on(b.keeper.fd(), scootkit.turn.IN, .Keeper)
+        if b.disks.waits() && b.disks.bell() >= 0 { turn.on(b.disks.bell(), scootkit.turn.IN, .Disk) }
+        if b.disks.waits() && b.disks.bell() < 0 { turn.wake(.Disk, std.sys.Clock.now() + 1_000_000_000) } else { turn.still(.Disk) }
         if b.clock >= 0 { turn.on(b.clock, scootkit.turn.IN, .Hour) }
         if b.slides is .Some(s) && s.waits == 0 { turn.wake(.Slide, s.due) } else { turn.still(.Slide) }
         for l in b.listings { turn.on(l.child.out, scootkit.turn.IN, .Listing) }
@@ -222,6 +235,7 @@ pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Fs, std.sys.Random
                 }
                 .Signal => { b.stop = true }
                 .Keeper => b.keeper.ready(mut b.words)
+                .Disk => b.hear_disks()
                 .Hour => b.hour_came()
                 // What came just before may have moved the others.
                 .Drawing { made, size } => if b.art(made, size) is .Some(i) {
@@ -238,7 +252,10 @@ pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Fs, std.sys.Random
                 .Leaving | .Listing | .Slide | .Stalled => {}
             }
         }
-        while turn.due(std.sys.Clock.now()) is .Some(who) { if who == .Slide { b.turn_slide(std.sys.Clock.now()) } }
+        while turn.due(std.sys.Clock.now()) is .Some(who) {
+            if who == .Slide { b.turn_slide(std.sys.Clock.now()) }
+            if who == .Disk { b.hear_disks() }
+        }
         if b.listings.len() > 0 { b.hear_listings(std.sys.Clock.now()) }
         for i in 0..b.server.len() { b.serve_client(i) }
         b.server.reap()

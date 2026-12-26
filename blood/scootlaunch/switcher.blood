@@ -49,17 +49,18 @@ pub fn open(a: scootlaunch.args.Args) -> u8 needs { std.sys.Stdio, std.sys.Fs, s
     }
     try {
         let feed = scootlaunch.feed.follow(socket) catch { scootlaunch.feed.No { why } => { scootlaunch.start.warn("cannot follow scoot's switcher at ${socket}: ${why}"); return 1 } }
-        let begun = scootlaunch.begin.settings(a.value(.Config)) catch { scootlaunch.files.Unread { why, .. } => { scootlaunch.start.warn(why); return 1 } }
-        let loaded = scootlaunch.look.load()
+        let reach = scootkit.reach.patient(scootlaunch.FAR_MS)
+        let begun = scootlaunch.begin.settings(a.value(.Config), mut reach) catch { scootlaunch.files.Unread { why, .. } => { scootlaunch.start.warn(why); return 1 } }
+        let loaded = scootlaunch.look.load(mut reach)
         loaded.effects(begun.config.effects, begun.path)
         for n in loaded.notes { scootlaunch.start.warn(n) }
         let look = loaded.look.clone()
-        let (text, note) = begun.font(a.value(.Font), scootui.fonts.Wish { file: look.font_file.clone(), family: look.font_family.clone(), weight: look.weight })?
+        let (text, note) = begun.font(a.value(.Font), scootui.fonts.Wish { file: look.font_file.clone(), family: look.font_family.clone(), weight: look.weight }, mut reach)?
         if note != "" { scootlaunch.start.warn(note) }
         let wire = scootui.shell.connect() catch { scootui.shell.Lost { why } => { scootlaunch.start.warn("cannot reach the Wayland display: ${why}"); return 1 } }
         let sh = scootui.shell.Shell.new(wire, scootui.shell.Wants { layers: true, pointer: true }, scootui.keyboard.Keyboard.sparing("C", false))?
         if !sh.can_draw() || !sh.can_layer() { scootlaunch.start.warn("--switcher needs wl_compositor, wl_shm and zwlr_layer_shell_v1"); return 1 }
-        let app = App.new(move look, move text, a.has(.Lenient))
+        let app = App.new(move look, move text, a.has(.Lenient), move reach)
         app.drive(mut sh, mut feed, socket)?
         return 0
     } catch {
@@ -69,8 +70,8 @@ pub fn open(a: scootlaunch.args.Args) -> u8 needs { std.sys.Stdio, std.sys.Fs, s
     1
 }
 
-fn App.new(move look: scootlaunch.look.Look, move text: scootui.draw.text.Text, lenient: bool) -> App needs { std.sys.Env } {
-    App { cards: scootlaunch.cards.Cards.new(), skin: look.skin(), pictures: scootlaunch.picture.Pictures.new(look.icon_theme), look: move look, text: move text, lenient }
+fn App.new(move look: scootlaunch.look.Look, move text: scootui.draw.text.Text, lenient: bool, move reach: scootkit.reach.Reach) -> App needs { std.sys.Env } {
+    App { cards: scootlaunch.cards.Cards.new(), skin: look.skin(), pictures: scootlaunch.picture.Pictures.new(look.icon_theme, move reach), look: move look, text: move text, lenient }
 }
 
 /// One of these is enough for a display. The lock is held to the end.
@@ -100,7 +101,7 @@ fn App.drive(mut a: App, mut sh: scootui.shell.Shell, mut feed: scootlaunch.feed
     }
 }
 
-fn App.hear(mut a: App, s: ipc.SwitcherState, mut sh: scootui.shell.Shell) needs { std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
+fn App.hear(mut a: App, s: ipc.SwitcherState, mut sh: scootui.shell.Shell) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
     if a.cards.opens(s) { a.know_apps() }
     let (was, range, moved) = (a.cards.chosen, a.range, s.windows is .None)
     match a.cards.take(s, a.apps) {
@@ -115,10 +116,13 @@ fn App.hear(mut a: App, s: ipc.SwitcherState, mut sh: scootui.shell.Shell) needs
 }
 
 /// Reads the programs again when that was long ago.
-priv fn App.know_apps(mut a: App) needs { std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+priv fn App.know_apps(mut a: App) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
     let now = std.sys.Clock.now()
     if a.read_at is .Some(at) && now - at < FRESH_NS { return }
-    a.apps = scootlaunch.files.index(scootlaunch.files.Places.of(a.lenient)).entries.clone()
+    let places = scootlaunch.files.Places.of(a.lenient)
+    let reach = scootkit.reach.patient(scootlaunch.FAR_MS)
+    for n in places.leave_silent(mut reach) { scootlaunch.start.warn(n) }
+    a.apps = scootlaunch.files.index(places).entries.clone()
     a.read_at = .Some(now)
 }
 
@@ -201,7 +205,7 @@ fn App.strip(a: App, i: u64, size: scootui.shell.Size) -> scootui.draw.geom.Rect
     scootui.draw.geom.Rect { x: from, y: 0, w: to - from, h: size.height }.meet(scootui.draw.geom.Rect { x: 0, y: 0, w: size.width, h: size.height })
 }
 
-fn App.paint(mut a: App, i: u64, at: scootui.draw.geom.Rect, size: scootui.shell.Size) needs { std.sys.Fs, std.os.Libc } {
+fn App.paint(mut a: App, i: u64, at: scootui.draw.geom.Rect, size: scootui.shell.Size) needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.sys.Fs, std.os.Libc } {
     let bytes = (at.w * at.h * 4).to_u64()
     if a.band.pixels.len() < bytes { a.band.pixels = Vec.zeroed_u8(bytes) }
     a.band.width = at.w
@@ -218,7 +222,7 @@ fn App.paint(mut a: App, i: u64, at: scootui.draw.geom.Rect, size: scootui.shell
     a.paint_card(i, card, size.scale120, lifted)
 }
 
-priv fn App.paint_card(mut a: App, i: u64, at: scootui.draw.geom.Rect, scale120: i64, lifted: scootui.draw.panel.Skin) needs { std.sys.Fs, std.os.Libc } {
+priv fn App.paint_card(mut a: App, i: u64, at: scootui.draw.geom.Rect, scale120: i64, lifted: scootui.draw.panel.Skin) needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.sys.Fs, std.os.Libc } {
     let own = a.pictures.color(a.look, a.cards.all[i].hue)
     let inset = px(10, scale120)
     if i == a.cards.chosen {

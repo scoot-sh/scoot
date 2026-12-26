@@ -1,0 +1,45 @@
+/// A disk that does not answer, for one who lives long.
+namespace scootkit.disks
+
+test "a program is looked for on the disks that answer" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("far") { d =>
+            for p in ["far/one", "far/two", "near/two"] {
+                std.sys.Fs.make_dir_all("${d}/${std.path.parent(p) ?? ""}")?
+                std.sys.Fs.write("${d}/${p}", b"")?
+            }
+            provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("PATH", "${d}/far::${d}/near")?) } {
+                let all = Disks.new(500)
+                assert all.path_of("one") == .Some("${d}/far/one") && all.path_of("two") == .Some("${d}/far/two") && all.path_of("three") is .None
+                // As it was said: the program sees by which name it was called.
+                assert all.startable(["two", "x"])? == ["two", "x"] && all.startable(["three"])? == ["three"] && all.startable([])?.is_empty()
+                let some = Disks { reach: scootkit.reach.pretend("${d}/far", "") }
+                assert some.path_of("one") is .None && some.path_of("two") == .Some("${d}/near/two") && some.path_of("${d}/far/one") is .None
+                assert some.startable(["two", "x"])? == ["${d}/near/two", "x"]
+                assert (try { let _ = some.startable(["one"])?; "" } catch { Silent { why } => why }) == "one is not on a disk that answers"
+            }
+        }?
+    }
+}
+
+test "what was missed is said once, when the disk answers" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("disks") { d =>
+            let f = Disks { reach: scootkit.reach.returning(d, "${d}/far")? }
+            assert f.want(["${d}/near"]) && !f.waits() && !f.missed
+            assert !f.answer(["${d}/near", "${d}/far/a"]) && f.waits() && !f.missed
+            assert !f.want(["${d}/far/b"]) && f.missed && !f.heard() && f.missed
+            std.sys.Fs.write("${d}/played.back", b"")?
+            let until = std.sys.Clock.now() + 20_000_000_000
+            let heard = false
+            while !heard && std.sys.Clock.now() < until {
+                std.sys.Clock.sleep(std.time.millis(5))
+                heard = f.heard()
+            }
+            assert heard && !f.missed && !f.waits() && !f.heard()
+            // One waited, though it was asked twice.
+            assert std.text.split(std.sys.Fs.read_text("${d}/played.waits")?, "\n").len() == 2
+            assert f.want(["${d}/far/b"]) && !f.waits()
+        }?
+    }
+}

@@ -84,13 +84,13 @@ fn rig(look: str, move c: scootui.pretend.Compositor, ends: (i32, i32), config: 
     // In a folder that is gone after the test. The first descriptor is no other's now.
     let dir = std.os.env("XDG_RUNTIME_DIR") ?? "/nowhere"
     let server = scootkit.control.Server.claim("scootnotify", "${dir}/${ends.0}")?
-    let h = House.new(dbus.Link.open(.Unusable, MAX_CALL), move server, config, "", "")?
+    let h = House.new(dbus.Link.open(.Unusable, MAX_CALL), move server, config, "", "", scootkit.disks.Disks.new(FAR_MS))?
     h.bar_at = "${dir}/b${ends.0}"
     let bar = Bar { server: scootkit.control.Server.claim("scootbar", h.bar_at)? }
     // What it would say on the bus goes nowhere.
     h.link.conn = talk().c
     c.start()
-    let screen = Screen.on(ends.0, config, worn(look)?, scootui.test_fonts.dejavu(), 12)?
+    let screen = Screen.on(ends.0, config, worn(look)?, scootui.test_fonts.dejavu(), 12, mut h.disks.reach)?
     screen.sh.flush() ?? ()
     h.screen.push(move screen)
     h.s.headless = false
@@ -224,7 +224,7 @@ priv fn Rig.happen(mut r: Rig, mut t: std.Tape) -> str needs { std.sys.Host, std
 /// Other settings, and the look there is now.
 priv fn Rig.dress(mut r: Rig, mut t: std.Tape) needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, secret.line.Pages, Zone, Kin, dbus.sys.Sys, std.r#test.Asserts } fails { scoot_look.Bad } {
     if t.pick(2) == 0 { r.config = settings_of(mut t) }
-    r.h.screen[0].follow(r.config, .Some(worn(r.look)?), r.gap, std.sys.Clock.now())
+    r.h.screen[0].follow(r.config, .Some(worn(r.look)?), r.gap, std.sys.Clock.now(), mut r.h.disks.reach)
 }
 
 priv fn settings_of(mut t: std.Tape) -> Config {
@@ -421,7 +421,7 @@ test "cards and center take up what an output and the settings leave them" {
                     // As high as there is room.
                     assert r.h.screen[0].pane.view.drawer.panel.height > 500
                     r.config.margin = .Some(40)
-                    r.h.screen[0].follow(r.config, .Some(Look {}), r.gap, std.sys.Clock.now())
+                    r.h.screen[0].follow(r.config, .Some(Look {}), r.gap, std.sys.Clock.now(), mut r.h.disks.reach)
                     assert r.rest()? && r.compare()? == ""
                     let bell = BellSpot { output: .Some("two"), origin: (0, 0), size: .Some((900, 600)), bar: Rect { x: 0, y: 0, w: 900, h: 32 }, bell: Rect { x: 500, y: 4, w: 24, h: 24 } }
                     for bells in [[bell].to_vec(), []] {

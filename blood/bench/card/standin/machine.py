@@ -75,9 +75,19 @@ class Crtc:
 class Buffer:
     def __init__(self, handle, width, height, pitch, size):
         self.handle, self.width, self.height, self.pitch, self.size = handle, width, height, pitch, size
-        self.fd = os.memfd_create("dumb")
+        self.fd, self.view = os.memfd_create("dumb"), None
         os.ftruncate(self.fd, size)
         self.view = mmap.mmap(self.fd, size)
+
+    def close(self):
+        fd, self.fd = self.fd, None
+        if fd is not None:
+            if self.view:
+                self.view.close()
+            os.close(fd)
+
+    # A frame may show it for longer than the program holds it.
+    __del__ = close
 
     def sum(self):
         return zlib.crc32(self.view)
@@ -449,8 +459,7 @@ class Machine:
             c.fb = c.next = c.mode = None
             c.active = False
         for b in self.buffers.values():
-            b.view.close()
-            os.close(b.fd)
+            b.close()
         self.reset_card()
 
     def of(self, all, number, what):

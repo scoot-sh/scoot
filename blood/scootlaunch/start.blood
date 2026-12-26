@@ -18,6 +18,19 @@ pub struct Job {
     pub by_bus: bool = false
     /// The entry's action, if one was chosen.
     pub action: str = ""
+    /// The home folder is on a disk that does not answer: it starts where we are.
+    priv homeless: bool = false
+}
+
+/// Sees to it that nobody waits for a disk that does not answer when this is started.
+pub fn Job.leave_silent(mut j: Job, mut disks: scootkit.disks.Disks) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { Failed } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    if home != "" { j.homeless = !disks.answer([home]) }
+    if j.folder != "" && !disks.answer([j.folder.clone()]) { j.folder = "" }
+    let argv = j.argv.clone()
+    j.argv = disks.startable(argv) catch { scootkit.disks.Silent { why } => if j.by_bus { [] } else { fail Failed { why: "cannot start ${scootlaunch.launch.short(argv[0])}: ${why}" } } }
+    // Only the wait was wanted; nobody is told when it answers.
+    disks.close()
 }
 
 pub fn Job.entry(e: scootlaunch.entry.Entry, action: Option<u64>) -> Job {
@@ -119,7 +132,7 @@ priv fn Job.run(j: Job, token: str, alone: bool) -> i32 needs { std.sys.Env, std
     let home = std.sys.Env.var("HOME") ?? ""
     // A token that was ours is spent, and somebody else's focus.
     let p = scootkit.proc.Program { argv: j.argv.clone(), without: ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"], alone }
-    p.folder = if folder(j.folder) { j.folder.clone() } else if folder(home) { home } else { "" }
+    p.folder = if folder(j.folder) { j.folder.clone() } else if !j.homeless && folder(home) { home } else { "" }
     if token != "" {
         p.with.push("XDG_ACTIVATION_TOKEN=${token}")
         // What X programs know.

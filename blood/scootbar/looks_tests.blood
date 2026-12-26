@@ -18,8 +18,8 @@ test "the popup marks the look that is worn, closes on a choice and stays for a 
 }
 
 test "with no look worn it says so, over whatever was there" {
-    provide { std.sys.Host } {
-        let l = Looks { state: "", scoot: .None, folders: [] }
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let l = Looks { state: "", folders: [], disks: scootkit.disks.Disks.new(FAR_MS) }
         let (v, w) = (scootbar.view.View {}, scootbar.view.View {})
         l.show(Settings {}, mut w)
         v.tip.push_str("old")
