@@ -23,6 +23,7 @@ class Knows:
         self.dead.add(label)
         for k, x in list(self.now.items()):
             if k.split(' ')[0] == label: del self.now[k]
+            elif ' zwp_text_input_v3' in ' ' + k and x == label: self.now[k] = None
             elif k.endswith(' on') and isinstance(x, tuple): self.now[k] = tuple(y for y in x if y != label)
             elif x == label or isinstance(x, tuple) and x and x[0] == label: self.now[k] = None
 

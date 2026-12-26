@@ -239,8 +239,15 @@ fn World.go_to(mut w: World, i: u64, output: scoot.wire.Ref) {
 
 /// Passes on a window's own wish, which is always answered.
 pub fn World.cover(mut w: World, i: u64, move event: scoot_core.Event) {
-    let _ = w.layout.handle_event(move event)
+    w.cover_for(move event)
     w.windows[i].owed = true
+}
+
+/// Somebody else's wish for a window. It hears of it only if that changes
+/// something: a second word for nothing would hold up its next size while it
+/// is resized.
+pub fn World.cover_for(mut w: World, move event: scoot_core.Event) {
+    let _ = w.layout.handle_event(move event)
     w.relayout = true
     w.relisted = true
 }

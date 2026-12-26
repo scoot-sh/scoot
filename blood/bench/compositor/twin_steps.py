@@ -356,7 +356,7 @@ def do_repart(r, n, name, what, x=0, y=0):
         # Rust moves one that draws for itself only with its own commit: S77.
         if m.free: m.s.commit()
         m.over.s.commit()
-    elif what == 'below': m.shell.place_below(m.over.s); m.over.s.commit()
+    elif what == 'below': m.shell.place_below(m.over.s); m.over.s.commit(); m.under = True
     else: getattr(m.shell, what)(); m.free = what == 'set_desync'
 
 
@@ -492,7 +492,7 @@ def do_offer(r, n, who, what, *args):
     if what == 'finish':
         if getattr(c.device, 'dropped', None) is not offer or r.refused(who): raise Skip
         offer.finish()
-    elif what == 'destroy': offer.destroy(); c.device.drag = None
+    elif what == 'destroy': offer.destroy(); c.device.drag = None; c.takes = None, 0
 
 
 # Input methods.

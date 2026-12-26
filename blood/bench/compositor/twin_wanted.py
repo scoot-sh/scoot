@@ -72,6 +72,8 @@ def not_on_an_output_before_it_is_seen(x):
 def who_drags_hears_what_is_taken(x):
     """RUST-BUGS.md S13."""
     if ' wl_data_device' in x.key and x.key.endswith('this step'): return x.a == [('drop',)] and x.b == 'nothing' and x.room.refused(x.key.split(' ')[0])
+    # RUST-BUGS.md S80: one that gave the offer away before the drop gets it, and never says that it is done.
+    if x.a == [('dnd_drop_performed',)] and x.b == [('cancelled',)]: return any(' wl_data_device' in k and v == [('drop',)] and x.blood.get(k) is None and x.room.refused(k.split(' ')[0]) for k, v in x.rust.items())
     return x.key.endswith(' target') and x.a == 'nothing'
 
 
@@ -115,6 +117,8 @@ def and_shows_what_it_drew_for_it(x):
     apart = {m.name for m in x.room.made.values() if getattr(m, 'apart', False)}
     rects = [(x.rust.get(f[:-6] + 'rect'), x.blood[f[:-6] + 'rect']) for f, v in x.blood.items() if f.startswith('ipc windows ') and f.endswith(' app_id') and v in apart]
     if x.key.startswith('ipc windows ') and x.key.endswith(' rect'): return any(a == x.a and b == x.b and a and (a['x'], a['y']) == (b['x'], b['y']) for a, b in rects)
+    # Its limits too it has forgotten, in Rust not: RUST-BUGS.md S70.
+    if x.key.startswith('ear of columns: ') and apart: plain = lambda e: {**e, 'columns': [{**c, 'x': 0, 'width': 0} for c in e['columns']]}; return type(x.a) is type(x.b) is dict and plain(x.a) == plain(x.b)
     if not (x.key.startswith('picture ') and rects and hasattr(x.a, 'only_in') and hasattr(x.b, 'only_in')): return False
     k = float(x.blood.get(f'ipc outputs {x.key.split(" ")[1]} scale', 1))
     return x.a.only_in(x.b, lambda px, py: any(-RING <= px / k - r['x'] <= r['width'] + RING and -RING <= py / k - r['y'] <= r['height'] + RING for both in rects for r in both if r))
@@ -170,6 +174,8 @@ def who_locks_and_dies_is_told_of(x):
 def the_lock_ends_at_the_edge_of_its_screen(x):
     """RUST-BUGS.md S74: on a screen that became smaller, the pane still has the pointer that is on another screen."""
     m = x.room.made.get(x.a[0]) if type(x.a) is tuple and x.a and ' wl_pointer' in x.key else None
+    # Pressed there, it keeps the other one.
+    if m is not None and m.kind == 'pane' and x.room.down and type(x.b) is tuple and x.b[0] != x.a[0] and x.b[0] in x.room.made: return x.room.made[x.b[0]].kind == 'pane'
     return m is not None and m.kind == 'pane' and (x.b is None or type(x.b) is tuple and x.b[0] != x.a[0] and x.b[0] in x.room.made and x.room.made[x.b[0]].kind == 'pane') and not any(x.blood.get(k, {}) and x.a[1] < v['width'] and x.a[2] < v['height'] for k, v in x.blood.items() if k.startswith('ipc outputs 1 ') and k.endswith(' rect'))
 
 
@@ -214,3 +220,27 @@ def who_gives_its_frame_back_draws_its_own(x):
 def the_pointer_stays_where_it_was_on_the_glass(x):
     """PARITY.md: on an output that is scaled anew the pointer stays on the same pixel; in Rust it jumps."""
     return x.key.endswith(': this step') and x.room.verb in ('scale', 'reload', 'plug') and x.a == 'nothing' and type(x.b) is list and all(e[0] == 'relative_motion' for e in x.b)
+
+
+@wanted
+def each_pointer_counts_its_own_clicks(x):
+    """RUST-BUGS.md S79: two old wl_pointers of one program count the parts of a click together there."""
+    bare = lambda turns: [[e for e in t if e[0] != 'axis_discrete'] if type(t) is tuple else t for t in turns]
+    return ' wl_pointer' in x.key and type(x.a) is type(x.b) is list and bare(x.a) == bare(x.b) and sum(k.startswith(x.key.split(' ')[0] + ' wl_pointer') and k.endswith(': this step') for k in x.rust) > 1
+
+
+@wanted
+def a_button_goes_with_its_window(x):
+    """PARITY.md: nobody hears that a button is up whose window was closed; Rust says so to its last menu."""
+    return x.room.verb == 'close' and ' wl_pointer' in x.key and x.b == 'nothing' and type(x.a) is list and all(e[0] == 'button' and e[2] == 0 for e in x.a) and x.blood.get(x.key.split(':')[0]) is None
+
+
+@wanted
+def what_is_above_has_the_pointer(x):
+    """RUST-BUGS.md S81: a part that was put below its parent is drawn below it, and has its pointer."""
+    if ' wl_pointer' not in x.key and not x.key.endswith(' drag') or type(x.a) is not tuple or not x.a: return False
+    m = x.room.made.get(x.a[0])
+    while m is not None and m.kind == 'part':
+        if getattr(m, 'under', False): return type(x.b) is tuple and bool(x.b)
+        m = m.over
+    return False

@@ -208,6 +208,27 @@ test "a synchronized subsurface waits for its parent, a free one does not" {
     assert e.go() == "" && e.w.clients[0].surfaces[slot_of(e.w, e.g, below)].buffer != NONE
 }
 
+test "a part of a part of a part shows when its window commits, though none between has anything new" {
+    let e = up()
+    let over = e.s
+    for n in 0..3 {
+        let (s, sub) = (e.surface(), e.g.fresh())
+        scoot.ask.wl_subcompositor_get_subsurface(mut e.g.out, SUBCOMPOSITOR, sub, s, over)
+        scoot.ask.wl_surface_attach(mut e.g.out, s, SMALL, 0, 0)
+        scoot.ask.wl_surface_commit(mut e.g.out, s)
+        scoot.ask.wl_surface_commit(mut e.g.out, over)
+        // The last one's window has nothing between them to pass on.
+        if n == 1 { scoot.ask.wl_surface_commit(mut e.g.out, e.s) }
+        e.g.say(mut e.w)
+        over = s
+    }
+    assert e.go() == ""
+    let at = slot_of(e.w, e.g, over)
+    assert e.w.clients[0].surfaces[at].buffer == NONE
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.w.clients[0].surfaces[at].buffer != NONE
+}
+
 test "subsurfaces stack as asked, from the parent's commit on" {
     let e = up()
     let (a, sub_a) = e.child()
@@ -953,6 +974,10 @@ test "a dock sees titles, and can focus, cover and close windows" {
     scoot.ask.zwlr_foreign_toplevel_handle_v1_unset_fullscreen(mut e.g.out, id)
     scoot.ask.zwlr_foreign_toplevel_handle_v1_set_maximized(mut e.g.out, id)
     assert e.go() == "" && e.g.tops[dock].state == 5
+    // What changes nothing is not told.
+    scoot.ask.zwlr_foreign_toplevel_handle_v1_set_maximized(mut e.g.out, id)
+    scoot.ask.zwlr_foreign_toplevel_handle_v1_unset_fullscreen(mut e.g.out, id)
+    assert e.go() == "" && e.g.times(e.top, 0) == 0
     scoot.ask.zwlr_foreign_toplevel_handle_v1_close(mut e.g.out, id)
     assert e.go() == "" && e.g.times(e.top, 1) == 1 && !e.g.tops[dock].closed
     scoot.ask.xdg_toplevel_destroy(mut e.g.out, e.top)
