@@ -193,7 +193,7 @@ it gives the order of size, no more. The four packages that were drawn from once
 |---|---|---|---|---|---|---|
 | Wallpaper: from the wish to the screen | 67 | 36 | 54 | 2 | 900 | `daemon.blood` 9, `paint.blood` 7, `player.blood` 6, `settle.blood` 4 |
 | Letters, outlines and pictures | 90 | 31 | 34 | 3 | 2950 | `draw/outline.blood` 8, `draw/avatar.blood` 2, `draw/picture.blood` 2, `draw/pieces.blood` 2 |
-| Bar: popups, pointer, reload, its surfaces | 67 | 29 | 43 | 13 | 1780 | `minimap.blood` 5, `wayland.blood` 4, `popups.blood` 3, `reload.blood` 3 |
+| Bar: popups, pointer, reload, its surfaces | 67 | 29 | 43 | 3 | 1780 | `minimap.blood` 5, `wayland.blood` 4, `popups.blood` 3, `reload.blood` 3 |
 | Wallpaper: what it reads | 63 | 24 | 38 | 5 | 440 | `section.blood` 7, `cli.blood` 4, `deliver.blood` 4, `fetch.blood` 3 |
 | Lock: its round, its checker, what a reader hears | 33 | 18 | 55 | 2 | 360 | `lock.blood` 12, `hears.blood` 4, `stage.blood` 3, `checker.blood` 2 |
 | Card, GPU, planes and colors | 39 | 20 | 51 | 18 | 1650 | `glass.blood` 4, `glass_screen.blood` 2, `stage.blood` 2, `nested_gpu.blood` 2 |
@@ -226,6 +226,29 @@ from after the walk, before anything was written for that draw:
 
 So the share fell from 48 to 25 in 100. With tests for those 20 as well, 5 are left: two are in `main`, one in how
 softly dawn spreads, one in how finely a way in moves, and one in when a player draws the next frame.
+
+The bar's popups, pointer, reload and surfaces have `scootbar/storm_tests.blood`: the whole bar in one process with the strict
+compositor of `scootui/pretend.blood`, which now has popups, workspaces, windows, old seats, names that change and too little
+room for a menu. Three questions are asked at rest: is all as a bar shows it that starts just then (pictures, places, objects
+kept, the answer to `query`); is it where a plain reading of the settings puts it; and does a user get what is owed (a press
+opens the menu, Escape and the next press end it, the wheel, the tooltip, each workspace by a press). The third is there
+because the first cannot see what is broken in both bars. The walk found one fault: an output that had not said its name yet
+was given the bar of another table. Mended, and planted with the rest in `bench/planted/lot-bar.txt`.
+Of the 42 faults known to have lived or been planted here before, 14 still lived without the walk, and 5 do now: 2 make no
+difference, and the others are a size at a limit, a note at the start and one row of a slider.
+
+Shares in this area. Each draw is 40 new changes, judged before anything was written for it, but the tests grew between the draws:
+
+| Draw | Tests from before | With the walk as it was then |
+|---|---|---|
+| first | 13 of 40 lived, 11 real | |
+| second | | 9 of 40 |
+| third | | 15 of 39, for 13 of them with some tests written after the first 26 |
+| fourth | | 15 of 40 |
+| fifth, by both | 21 of 40 | 16 of 39 |
+
+So the walk alone lowers it little: from 21 to 16 in the one draw that both judged. What it lets through is what both bars do
+alike, and what no user is owed in so many words. Tests written for the draws catch those, not the next ones.
 
 | Kind of change | Judged | Real | In 100 |
 |---|---|---|---|
