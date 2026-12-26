@@ -7,7 +7,9 @@ in as few such windows as they fit in: backwards, helpers first, and the start a
 behind the last one the linker puts what every start runs and no list can name, some functions of
 Blood's runtime that have no name. The list is made so long that they end where a window ends:
 otherwise the start may touch one window more. For that the coldest functions, less than 64 KB of
-them, are left out. When the code changes this grows inexact, and is then as good as chance."""
+them, are left out. When the code changes this grows inexact, and is then as good as chance.
+In front, as comments, are the numbers of all functions that the object files had and that are not listed: by
+them ../link.sh tells later which ones are new."""
 import json, re, sys
 
 WINDOW = 65536
@@ -37,6 +39,18 @@ def read(file):
                 names.setdefault(at, []).append(what)
                 parts[what] = part
     return start, names, parts
+
+
+def number(name):
+    """As in ../link.sh: the end of a name, the start of the hash behind it, and its length."""
+    return name[-35:-33] + name[-32:-29] + str(len(name))
+
+
+def write(file, lines, map):
+    listed = set(lines)
+    cold = sorted(number(n) for n in open(map + ".names").read().split() if n not in listed)
+    rows = ["# " + " ".join(cold[i:i + 16]) for i in range(0, len(cold), 16)]
+    open(file, "w").write("\n".join(rows + lines) + "\n")
 
 
 def end_of(lines, start, parts):
@@ -72,5 +86,5 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     start, _, parts = read(sys.argv[1])
     lines = lay(*json.load(open(sys.argv[2])), start, parts, int((sys.argv + ["0"])[4]))
-    open(sys.argv[3], "w").write("\n".join(lines) + "\n")
+    write(sys.argv[3], lines, sys.argv[1])
     print("%s: %d functions, the last ends at %x" % (sys.argv[3], len(lines), end_of(lines, start, parts)))

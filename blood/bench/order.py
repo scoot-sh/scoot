@@ -18,7 +18,7 @@ their own user, and greet-scenes.sh hides the system's bus. ONLY=NAME,... plays 
 scenes ("a session" is the usual one), SAVE is a file that keeps what was found, so that several
 short runs make one list, and LOG one for what the scenes say."""
 import json, os, shutil, subprocess, sys, tempfile, time
-from order_list import lay, read
+from order_list import lay, read, write
 if len(sys.argv) < 4: sys.exit(__doc__)
 HERE = os.path.dirname(os.path.realpath(__file__)); FROM, RUST, OUT = map(os.path.realpath, sys.argv[1:4]); wanted = sys.argv[4:]
 top = tempfile.mkdtemp(prefix="blood-order-"); SAYS = open(os.environ.get("LOG") or top + "/says", "a+")
@@ -239,7 +239,7 @@ try:
             print("%s: %4d functions more in %3.0f s of %s" % (name, len(its | helped) - had, time.time() - since, what), flush=True)
         if keep: json.dump([list(its), list(helped)], open(keep, "w"))
         lines = lay(its, helped, *LAID[name], SPARE.get(name, 0))
-        open(OUT + "/" + name + ".txt", "w").write("\n".join(lines) + "\n")
+        write(OUT + "/" + name + ".txt", lines, FROM + "/" + name + ".map")
         print("%s: %d of %d functions" % (name, len(lines), len(names[name])), flush=True)
         # The next one's desktop has the plain programs.
         for n in all: os.unlink(top + "/" + n)

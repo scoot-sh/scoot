@@ -160,16 +160,16 @@ logind and tray. Microseconds, Rust and then Blood; "win" where the sign test gi
 |---|---|---|---|---|
 | Volume | 409, 305 (36 of 50, win) | 276, 215 (35, win) | 179, 130 (34, win) | 164, 92 (48, win) |
 | Power | 477, 305 (37 of 40, win) | 197, 160 (30, win) | 122, 81 (36, win) | 100, 68 (33, win) |
-| Tray | 319, 263 (32 of 36, win) | 287, 235 (25, win) | 89, 62 (30, win) | 70, 55 (33, win) |
+| Tray | 332, 280 (46 of 60, win) | 290, 262 (40, win) | 101, 66 (48, win) | 79, 60 (52, win) |
 | Tooltip | 593, 386 (39 of 50, win) | 422, 296 (42, win) | 88, 53 (73 of 100, win) | |
-| Toast | 247, 161 (31 of 36, win) | 166, 128 (28, win) | 90, 56 (51 of 72, win) | |
+| Toast | 254, 162 (50 of 60, win) | 203, 141 (47, win) | 100, 55 (87 of 120, win) | |
 | Networks | 377, 216 (18 of 20, win) | 265, 182 (15, win) | 175, 99 (15, win) | 146, 114 (17, win) |
 | Its tooltip | 400, 262 (19, win) | 342, 213 (16, win) | 75, 43 (30 of 40, win) | |
 
 All but the last two rows are timed with Blood 0.0.23, its code of now and the order of functions below. Volume and tooltip are of a
 run of 50 rounds on a busier machine, in which three rows of others were level: the second power popup (30 of 50), the second of the
 tray (32) and the first toast (37 of 60). The power popup was then timed again with 40 rounds, and tray and toast with a list in which
-they lie next to the start; of the 60 rounds named for these two, 36 are in the table. What the bar does from `scootbar msg toast` to the
+they lie next to the start, 60 rounds. What the bar does from `scootbar msg toast` to the
 drawn buffer of its first toast:
 
 | | Rust | Blood before | Blood now |
