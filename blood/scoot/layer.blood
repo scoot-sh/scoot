@@ -141,7 +141,7 @@ priv fn arrange_layers(mut w: World) {
         let reserved = false
         for keeps in [true, false] {
             for i in 0..w.layers.len() {
-                if w.layers[i].output != id || w.layers[i].phase is .New | .Over || (w.layers[i].now.zone > 0) != keeps { continue }
+                if w.layers[i].output != id || w.layers[i].phase is .New | .Over || w.layers[i].now.keeps() != keeps { continue }
                 let wish = w.layers[i].now
                 let place = wish.place(if wish.zone < 0 { whole } else { room })
                 w.layers[i].place = place.moved(x, y)
@@ -191,9 +191,13 @@ priv fn span(size: i64, from: i64, to: i64, near: bool, far: bool) -> (i64, i64)
     (at, at + n)
 }
 
-/// What is left of `room` beside this one.
-pub fn Wish.keep(k: Wish, room: Rect) -> Rect {
-    let edge = if k.edge != 0 { k.edge } else {
+/// Whether it keeps room for itself: one in a corner, or in the middle, has no
+/// edge to keep it at, and makes way for those that do.
+fn Wish.keeps(k: Wish) -> bool { k.zone > 0 && k.along() != 0 }
+
+/// The edge it keeps room at, 0 for none.
+priv fn Wish.along(k: Wish) -> u32 {
+    if k.edge != 0 { k.edge } else {
         // The edge it lies along: the one it is anchored to without the
         // opposite one, or with both the others.
         match k.anchor {
@@ -204,7 +208,11 @@ pub fn Wish.keep(k: Wish, room: Rect) -> Rect {
             _ => 0
         }
     }
-    match edge {
+}
+
+/// What is left of `room` beside this one.
+pub fn Wish.keep(k: Wish, room: Rect) -> Rect {
+    match k.along() {
         1 => Rect { y0: room.y0 + k.zone + k.margin[0], ..room }
         2 => Rect { y1: room.y1 - k.zone - k.margin[2], ..room }
         4 => Rect { x0: room.x0 + k.zone + k.margin[3], ..room }

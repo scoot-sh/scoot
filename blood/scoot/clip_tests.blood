@@ -338,6 +338,59 @@ test "what was dragged over a window can no more be read there once it went on" 
     assert d.go() == "" && !d.guests[1].heard.any({ h => h.0 == source })
 }
 
+test "who drags hears that nothing is agreed on when the one that gave the offer away is left" {
+    let d = desk()
+    let (device, source) = d.gives(1, ["a"])
+    let _ = d.gives(0, [])
+    scoot.ask.wl_data_source_set_actions(mut d.guests[1].out, source, 3)
+    d.picks_up(device, source)
+    d.w.point(4, 30.0, 40.0)
+    assert d.go() == ""
+    let offer = d.guests[0].offers[0].0
+    scoot.ask.wl_data_offer_set_actions(mut d.guests[0].out, offer, 2, 2)
+    assert d.go() == "" && d.guests[1].heard.contains((source, 5, 2))
+    scoot.ask.wl_data_offer_destroy(mut d.guests[0].out, offer)
+    assert d.go() == ""
+    for x in [2.0f64, 1.0] {
+        d.w.point(5, x, 2.0)
+        assert d.go() == "" && d.guests[1].heard.contains((source, 5, 0)) == (x == 2.0)
+    }
+}
+
+/// A window of another one's, which floats: the surface and its xdg_surface.
+priv fn Guest.dialog(mut g: Guest, mut w: World, over: u32) -> (u32, u32) {
+    let s = g.fresh()
+    scoot.ask.wl_compositor_create_surface(mut g.out, COMPOSITOR, s)
+    g.say(mut w)
+    let x = g.fresh()
+    scoot.ask.xdg_wm_base_get_xdg_surface(mut g.out, SHELL, x, s)
+    g.say(mut w)
+    let top = g.fresh()
+    scoot.ask.xdg_surface_get_toplevel(mut g.out, x, top)
+    scoot.ask.xdg_toplevel_set_parent(mut g.out, top, over)
+    scoot.ask.wl_surface_commit(mut g.out, s)
+    g.say(mut w)
+    w.settle()
+    (s, x)
+}
+
+test "the windows of a program that ends are closed in the order they came" {
+    let d = desk()
+    let (first, top) = (d.w.windows[0].toplevel, d.w.windows[1].toplevel)
+    // One that floats, seen before the one beside it.
+    let (s, x) = d.guests[0].dialog(mut d.w, first)
+    d.guests[0].show(mut d.w, s, x, BIG)
+    assert d.go() == "" && d.w.windows[2].floating
+    let _ = d.w.layout.handle_event(.FocusObserved(scoot_core.WindowId { n: d.w.windows[0].id }))
+    let (s, x) = d.guests[1].dialog(mut d.w, top)
+    d.guests[1].show(mut d.w, s, x, SMALL)
+    assert d.go() == "" && d.w.focused() == .Some(3) && d.w.windows[3].floating
+    d.w.part(d.guests[1].c)
+    let _ = d.guests.try_remove(1)
+    // From the dialog to what floats, not by way of its window to a column.
+    assert d.go() == "" && d.w.windows.len() == 2 && d.w.focused() == .Some(1)
+}
+
 test "a drag ends with its source, whoever it is over" {
     for how in 0u64..3 {
         let d = desk()

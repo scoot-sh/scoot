@@ -283,7 +283,9 @@ priv fn apply_children(mut w: World, c: u32, s: u32) {
             w.clients[c].surfaces[child].y = y
             w.moved = true
         }
-        if w.clients[c].surfaces[child].held && w.is_synced(c, child) { flush_cache(mut w, c, child) }
+        if !w.is_synced(c, child) { continue }
+        // One that has nothing new itself may have parts that do.
+        if w.clients[c].surfaces[child].held { flush_cache(mut w, c, child) } else { apply_children(mut w, c, child) }
     }
 }
 
