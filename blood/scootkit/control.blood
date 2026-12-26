@@ -313,8 +313,15 @@ pub fn Server.flush(mut s: Server, i: u64) needs { scootkit.sys.Sys } {
             return
         }
     }
-    if s.conns[i].out.cap() > KEPT { s.conns[i].out = [] } else { s.conns[i].out.clear() }
+    s.conns[i].out.clear()
     s.conns[i].sent = 0
+}
+
+/// Gives back the room of long answers that are out; false when a client has yet to take one.
+pub fn Server.slim(mut s: Server) -> bool {
+    let all = true
+    for i in 0..s.conns.len() { if s.conns[i].out.cap() > KEPT { if s.behind(i) { all = false } else { s.conns[i].out = [] } } }
+    all
 }
 
 /// Whether client `i` still has answers to take.

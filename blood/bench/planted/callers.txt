@@ -109,7 +109,7 @@ poll_batch(s.conns[i].fd, 1)
 >>>>
 
 <<<< scoot/desk.blood  # each answer goes out by itself
-    if d.serving == .Some(from) { d.server.pile(i, d.scratch.view_of()) } else {
+    if d.serving == .Some(from) { d.server.pile(i, d.reply.view_of()) } else {
 ====
     {
 >>>>
@@ -131,19 +131,37 @@ poll_batch(s.conns[i].fd, 1)
 ====
 >>>>
 
-<<<< scoot/desk.blood  # the room for the largest picture is kept, once for each output and more
-    if d.scratch.cap() > scootkit.control.KEPT { d.scratch = std.bytes.Bytes.new() }
+<<<< scoot/desk.blood  # the room for the largest picture is kept
+        d.reply = std.bytes.Bytes.new()
 ====
 >>>>
 
-<<<< scootkit/control.blood  # a caller that stays keeps the room of his largest answer
-    if s.conns[i].out.cap() > KEPT { s.conns[i].out = [] } else { s.conns[i].out.clear() }
+<<<< scoot/desk.blood  # a caller that stays keeps the room of his largest answer
+        d.slim_at = if d.server.slim() { .None } else { .Some(now + SPARE) }
 ====
-    s.conns[i].out.clear()
+        d.slim_at = .None
 >>>>
 
-<<<< scootkit/control.blood  # room is asked for anew for every message
-if s.conns[i].out.cap() > KEPT {
+<<<< scoot/desk.blood  # room is asked for anew for every picture
+if std.mem.replace(mut d.large, false) { d.slim_at = .Some(now + SPARE) }
 ====
-if s.conns[i].out.cap() > 0 {
+if std.mem.replace(mut d.large, false) { d.slim_at = .Some(now) }
+>>>>
+
+<<<< scoot/desk.blood  # who asks for small things all the time never lets the room go
+d.reply.len() > scootkit.control.KEPT
+====
+d.reply.cap() > scootkit.control.KEPT
+>>>>
+
+<<<< scoot/desk.blood  # nobody wakes up to give the room back
+    let at = std.num.min(d.stalled ?? std.u64.MAX, d.slim_at ?? std.u64.MAX)
+====
+    let at = d.stalled ?? std.u64.MAX
+>>>>
+
+<<<< scootkit/control.blood  # an answer that is only half out is thrown away with its room
+if s.behind(i) { all = false } else { s.conns[i].out = [] }
+====
+s.conns[i].out = []
 >>>>

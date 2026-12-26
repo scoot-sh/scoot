@@ -47,19 +47,29 @@ test "64 callers that read nothing lose their places after ten seconds, and nobo
 /// The answer to a request for a picture.
 priv fn picture() -> ipc.Response { .Screenshot(ipc.Screenshot { width: 1280, height: 800, png: Vec.zeroed_u8(3_000_000) }) }
 
-test "the room for a picture is given back once the caller has it, and that for a short answer is kept" {
+test "the room for pictures stays while they are asked for, and is given back a second after the last" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)}/s.sock"
         let d = Desk.open(path)?
         let fd = d.call(path, false)?
         let from = d.server.id(0)
-        d.answer(from, picture())
-        assert d.server.behind(0) && d.scratch.cap() <= 1 << 16
-        // What is small is written where the last was.
+        for t in 1..4u64 {
+            d.answer(from, picture())
+            d.finish(t * S / 2, 0)
+            assert d.reply.cap() >= 4_000_000 && d.due(t * S / 2, 0) == t * S / 2 + S
+        }
+        // A short answer does not put it off, and who has not read all is asked for it again.
         d.answer(from, .Ok { locked: false })
-        let room = d.scratch.cap()
+        d.finish(2 * S, 0)
+        assert d.server.behind(0) && d.due(2 * S, 0) == 5 * S / 2
+        d.finish(5 * S / 2, 0)
+        assert d.reply.cap() == 0 && d.due(5 * S / 2, 0) == 7 * S / 2
+        while d.server.behind(0) { let _ = drink(fd, 1 << 20); d.server.flush(0) }
+        d.finish(7 * S / 2, 0)
+        assert d.due(7 * S / 2, 0) == std.u64.MAX && d.server.slim()
         d.answer(from, .Ok { locked: false })
-        assert room > 0 && d.scratch.cap() == room
+        d.finish(4 * S, 0)
+        assert d.due(4 * S, 0) == std.u64.MAX
         scoot.sys.close(fd)
         d.close()
     }
