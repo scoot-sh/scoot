@@ -6,6 +6,7 @@ A headless scoot of its own against a pretended logind on a private
 dbus-daemon: nothing here can reach the machine's own bus, and nothing sleeps.
 LOCKER, if given, is tried as well; nothing is typed at it."""
 import os, select, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time
+sys.path.append(os.path.dirname(os.path.abspath(__file__)) + "/.."); import stopped
 import os, sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 from fakebus import BUS, Conn, V
 
@@ -95,7 +96,7 @@ class Desk:
         if sets:
             self.env["SCOOT_TEST_LOGIND"] = "1"
         self.log = open(self.dir + "/log", "w+")
-        self.p = subprocess.Popen([scoot, "--headless", "--width", "640", "--height", "400", "--config", config, "--socket", self.dir + "/ipc"], env=self.env, stderr=self.log, stdout=self.log)
+        self.p = subprocess.Popen([scoot, "--headless", "--width", "640", "--height", "400", "--config", config, "--socket", self.dir + "/ipc"], env=self.env, stderr=self.log, stdout=self.log, preexec_fn=stopped.tied())
         Desk.all.append(self.p)
         assert until(lambda: "scoot is up" in self.said()), self.said()
         self.env["WAYLAND_DISPLAY"] = next(x for x in os.listdir(self.dir) if x.startswith("wayland-") and not x.endswith(".lock"))
@@ -105,8 +106,12 @@ class Desk:
             return f.read()
 
     def bus_up(self):
-        self.daemon = subprocess.Popen(["dbus-daemon", "--config-file=" + os.path.dirname(os.path.abspath(__file__)) + "/../bus.conf", "--nofork", "--nopidfile", "--address=unix:path=" + self.bus], stderr=subprocess.DEVNULL)
-        assert until(lambda: os.path.exists(self.bus)), "no bus"
+        self.daemon = subprocess.Popen(["dbus-daemon", "--config-file=" + os.path.dirname(os.path.abspath(__file__)) + "/../bus.conf", "--nofork", "--nopidfile", "--address=unix:path=" + self.bus], stderr=subprocess.DEVNULL, preexec_fn=stopped.tied())
+        # Its file is there before it listens.
+        def listens():
+            with socket.socket(socket.AF_UNIX) as s:
+                return s.connect_ex(self.bus) == 0
+        assert until(listens), "no bus"
 
     def bus_down(self):
         self.daemon.kill()

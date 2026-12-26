@@ -8,6 +8,7 @@ to end when it is told. The disk is that of stuck-disk.py, which says what it ta
 with 1 if something is wrong, and with 75 where there can be no such disk."""
 
 import importlib.util, os, shutil, subprocess, sys, tempfile, time
+sys.path.append(os.path.dirname(os.path.abspath(__file__)) + "/.."); import stopped
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("stuck", HERE + "/stuck-disk.py")
@@ -40,7 +41,7 @@ class Desk:
         """How long until it answers."""
         began = time.monotonic()
         with open(self.dir + "/said", "wb") as said:
-            self.server = subprocess.Popen([self.scoot, "--headless", "--socket", self.dir + "/ipc.sock"], env=self.env, stdout=said, stderr=said)
+            self.server = subprocess.Popen([self.scoot, "--headless", "--socket", self.dir + "/ipc.sock"], env=self.env, stdout=said, stderr=said, preexec_fn=stopped.tied())
         self.wait(lambda: os.path.exists(self.dir + "/ipc.sock"), "scoot has no socket")
         self.msg("outputs")
         return time.monotonic() - began
