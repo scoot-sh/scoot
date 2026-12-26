@@ -101,6 +101,7 @@ pub struct Server {
     priv crowd: scoot.crowd.Crowd<Source>
     priv apart: u32 = 0
     trial: Trial = Trial.new()
+    pub far: Disks
     relock: scoot.relock.Relock = scoot.relock.Relock.new()
     /// See `mind_alone`: the seat was ours, and the locker was asked what ails
     /// it.
@@ -149,10 +150,12 @@ const INPUT: u64 = 16_384
 /// wants, and the locker.
 const SPARE_FDS: u64 = 96 + 24 + 4
 
-pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str>, width: i64, height: i64) -> Server needs { std.sys.Clock, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, std.os.Libc, std.sys.Fs, scootkit.sys.Sys } fails { Refused, std.os.Errno } {
+pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str>, width: i64, height: i64, move far: Disks) -> Server needs { std.sys.Stdio, std.sys.Env, std.sys.Clock, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, std.os.Libc, std.sys.Fs, scootkit.sys.Sys } fails { Refused, std.os.Errno } {
     let (first, files) = scoot.sys.prepare()
     scoot.sys.survive_sigbus()?
-    let keyboard = try { scoot.keys.Keyboard.open()? } catch { scoot.keys.NoKeymap { .. } => fail Refused { why: "libxkbcommon made no keymap" } }
+    let away = !far.answer(scoot.keys.own_places())
+    if away { scoot.log.warn("the user's own keyboard layouts are not looked for: ${SILENT}") }
+    let keyboard = try { if away { scoot.keys.Keyboard.open_away()? } else { scoot.keys.Keyboard.open()? } } catch { scoot.keys.NoKeymap { .. } => fail Refused { why: "libxkbcommon made no keymap" } }
     let text = std.bytes.of_str(keyboard.text)
     text.push_byte(0)
     let world = scoot.world.World.new(width, height)
@@ -165,7 +168,7 @@ pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str
     world.keymap_size = text.len().to_u32()
     let spare = Spare {}
     spare.hold()
-    Server { world, spare, crowd: scoot.crowd.Crowd.open()?, ears: [(-1, 0); 3], painter: scoot.paint.Painter.new(width, height), desk, keyboard, message: scoot.sys.Message.new(), listener, told, first_files: first, gauge: scoot.gauge.Gauge.new(files), most_loose: std.num.clamp(files / 8, 128, 1024), size: (width, height), shapes: scootcursor.Cursors.new([], "", 0xfffc_fcfc) }
+    Server { world, spare, crowd: scoot.crowd.Crowd.open()?, ears: [(-1, 0); 3], painter: scoot.paint.Painter.new(width, height), desk, keyboard, message: scoot.sys.Message.new(), listener, told, first_files: first, gauge: scoot.gauge.Gauge.new(files), most_loose: std.num.clamp(files / 8, 128, 1024), size: (width, height), shapes: scootcursor.Cursors.new([], "", 0xfffc_fcfc, scootkit.reach.patient(FAR_MS)), far }
 }
 
 /// What wakes the compositor.
@@ -226,6 +229,8 @@ pub enum Source {
     Look
     /// The program that shows the wallpaper ends, or takes too long.
     Wallpaper
+    /// A disk that did not answer does.
+    Disk
 }
 
 /// Waits for something to happen, for `stop` (-1: none) to be readable, or
@@ -259,6 +264,7 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
     if !s.paper.sent.is_empty() || !s.paper.owed.is_empty() { s.mind_wallpaper() }
     s.mind_lock()
     if s.trial.child.pid != 0 { s.hear_trial() }
+    if s.far.waits.pid != 0 { s.hear_far() }
     s.mind_alone()
     if !s.world.flips.is_empty() { for x in std.mem.replace(mut s.world.flips, []) { s.power(x.0, x.1) } }
     if came.hosted { s.hear_host() }
@@ -309,7 +315,7 @@ priv fn Server.meet(mut s: Server, who: Source, how: u32, stop: i32, mut came: C
         .Fence(key) => s.pass(key)
         .X(part) => s.hear_x(part, how)
         .Ear(i) => { s.heard[i] = true }
-        .Clients | .Frame | .Still | .Again | .Send | .Repeat | .Cycle | .Rest | .Hide | .Lock | .Alone | .Trial | .Alarm | .Dark | .Reap | .Look | .Wallpaper => {}
+        .Clients | .Frame | .Still | .Again | .Send | .Repeat | .Cycle | .Rest | .Hide | .Lock | .Alone | .Trial | .Alarm | .Dark | .Reap | .Look | .Wallpaper | .Disk => {}
     }
 }
 
@@ -321,7 +327,7 @@ fn Server.keep(mut s: Server, mut turn: scootkit.turn.Turn<Source>, who: Source,
     if !s.crowd.keep(who, stamp, fd, events) || s.crowd.is_full() { turn.on(fd, events, who) }
 }
 
-fn Server.watch(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i32, now: u64) needs { scoot.sys.Sys, std.sys.Fs, std.os.Libc, scoot.seatd.Libs } {
+fn Server.watch(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i32, now: u64) needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, scoot.sys.Sys, std.sys.Fs, std.os.Libc, scoot.seatd.Libs } {
     turn.clear()
     s.crowd.begin()
     s.keep(mut turn, .Stop, stop)
@@ -359,6 +365,7 @@ fn Server.watch(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i32, 
         turn.on(s.trial.child.ended, scootkit.turn.IN, .Trial)
         turn.wake(.Trial, s.trial.until)
     }
+    s.far.watch(mut turn, now)
     if s.dark.len() > 0 { turn.wake(.Dark, std.num.min(s.dark_until, now + 100_000_000)) }
     if s.changer is .Some(w) {
         turn.on(w.child.out, scootkit.turn.IN, .Look)
@@ -427,7 +434,7 @@ fn Server.bury(mut s: Server) needs { std.os.Libc, scootkit.sys.Sys } {
     }
 }
 
-pub fn Server.start(mut s: Server, argv: [str]) -> str needs { std.os.Libc, std.sys.Env, scootkit.sys.Sys } {
+pub fn Server.start(mut s: Server, argv: [str]) -> str needs { std.sys.Fs, std.sys.Clock, std.os.Libc, std.sys.Env, scootkit.sys.Sys } {
     if argv.len() == 0 { return "an empty command starts nothing" }
     try {
         // It may bring its own window to the front.
@@ -436,14 +443,17 @@ pub fn Server.start(mut s: Server, argv: [str]) -> str needs { std.os.Libc, std.
             told.push("XDG_ACTIVATION_TOKEN=${token}")
             told.push("DESKTOP_STARTUP_ID=${token}")
         }
-        let c = scootkit.proc.start_modest(argv, told, false, s.first_files)?
+        let c = scootkit.proc.start_modest(s.far.startable(argv)?, told, false, s.first_files)?
         // They are looked after by the clock. A session may start hundreds, and
         // the locker must always start.
         if c.ended >= 0 { scoot.sys.close(std.mem.replace(mut c.ended, -1)) }
         s.world.tokens.started(c.pid)
         s.children.push(c)
         ""
-    } catch { std.os.Errno { code } => "cannot start ${argv[0]}: ${std.os.Errno.message(std.os.Errno { code })}" }
+    } catch {
+        std.os.Errno { code } => "cannot start ${argv[0]}: ${std.os.Errno.message(std.os.Errno { code })}"
+        Refused { why } => "cannot start ${why}"
+    }
 }
 
 priv fn Server.accept(mut s: Server) needs { Machine, std.Unsafe } {
@@ -655,6 +665,7 @@ fn Server.hang_up(mut s: Server, i: u64) needs { Machine, std.Unsafe } {
 pub fn Server.close(mut s: Server) needs { Machine, std.Unsafe } {
     s.spare.lend()
     s.drop_trial()
+    s.far.close()
     if s.nested.take() is .Some(n) { n.close() }
     if s.tty.take() is .Some(t) { t.close() }
     if s.gpu.take() is .Some(g) { s.let_gpu_go(move g) }

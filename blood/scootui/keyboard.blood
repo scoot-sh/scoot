@@ -2,6 +2,10 @@
 /// key means under it, dead keys, and the lock lights.
 namespace scootui.keyboard
 
+/// Of a context: without the folders that keymaps are put together from. A compositor's
+/// come whole, and one of the folders is the user's, whose disk may not answer.
+priv const BARE: i32 = 1
+
 /// Where C may answer NULL the type says so: a plain `Ptr` traps on one.
 pub extern service Xkb {
     fn context(flags: i32) -> Option<std.ffi.Ptr<u8>> = "xkb_context_new"
@@ -90,7 +94,7 @@ pub struct Keyboard {
 
 /// `locale` says which dead keys there are, as `setlocale` names it.
 pub fn Keyboard.new(locale: str) -> Keyboard needs { Xkb } {
-    let context = Xkb.context(0)
+    let context = Xkb.context(BARE)
     let k = Keyboard { context }
     let .Some(c) = context else { return k }
     if locale.contains("\0") { return k }
@@ -104,7 +108,7 @@ pub fn Keyboard.new(locale: str) -> Keyboard needs { Xkb } {
 /// that the user has a table, in which any key may begin a sequence.
 pub fn Keyboard.sparing(locale: str, own: bool) -> Keyboard needs { Xkb } {
     // Amharic's sequences begin with a plain backslash.
-    Keyboard { context: Xkb.context(0), sparing: true, later: .At { locale: locale.clone(), any: own || locale.starts_with("am") } }
+    Keyboard { context: Xkb.context(BARE), sparing: true, later: .At { locale: locale.clone(), any: own || locale.starts_with("am") } }
 }
 
 /// As `new`, but the dead keys are read as by `sparing`: for a screen that shows the
@@ -201,7 +205,13 @@ pub fn Keyboard.learn(mut k: Keyboard, format: u32, text: [u8]) -> Option<Refuse
     while end > 0 && text[end - 1] == 0 { end -= 1 }
     if end == 0 || end > MAX_KEYMAP { return .Some(.Size) }
     let .Some(context) = k.context else { return .Some(.Text) }
-    let .Some(keymap) = Xkb.keymap(context, text[0..end], 1, 0) else { return .Some(.Text) }
+    let keymap = Xkb.keymap(context, text[0..end], 1, 0) ?? {
+        // One that is not whole after all: then the folders are needed.
+        let .Some(wide) = Xkb.context(0) else { return .Some(.Text) }
+        let made = Xkb.keymap(wide, text[0..end], 1, 0)
+        Xkb.drop_context(wide)
+        made ?? { return .Some(.Text) }
+    }
     let .Some(state) = Xkb.state(keymap) else {
         Xkb.drop_keymap(keymap)
         return .Some(.Text)

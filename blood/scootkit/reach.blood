@@ -24,7 +24,27 @@ pub struct Reach {
     priv dead: Vec<str> = []
     priv program: str = "/proc/self/exe"
     priv ms: u64 = PATIENCE_MS
+    /// Of a test: the mounts stay as they were given.
+    priv fixed: bool = false
 }
+
+/// For one who asks again and again over his life, and may not wait as long.
+pub fn patient(ms: u64) -> Reach needs { std.sys.Fs } { Reach { mounts: scootkit.mounts.read(), ms } }
+
+/// Sees which mounts there are now. What was silent and is still there stays so.
+pub fn Reach.look(mut r: Reach) needs { std.sys.Fs } { if !r.fixed { r.mounts = scootkit.mounts.read() } }
+
+/// Whether some disk was silent, and is not asked for that.
+pub fn Reach.has_silent(r: Reach) -> bool { !r.dead.is_empty() }
+
+/// One that knows what this one knows now.
+pub fn Reach.twin(r: Reach) -> Reach { Reach { mounts: r.mounts.clone(), dead: r.dead.clone(), program: r.program.clone(), ms: r.ms, fixed: r.fixed } }
+
+/// Those that were silent are asked again.
+pub fn Reach.forgive(mut r: Reach) { r.dead.clear() }
+
+/// Starts one who reads `path` however long it takes: he ends when its disk answers.
+pub fn Reach.wait_for(r: Reach, path: str) -> scootkit.proc.Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { scootkit.proc.start([r.program.clone(), READ, path.clone()], [], false)? }
 
 pub fn new() -> Reach needs { std.sys.Fs } { Reach { mounts: scootkit.mounts.read() } }
 

@@ -248,7 +248,7 @@ fn Server.mind_cycle(mut s: Server) needs { scootkit.sys.Sys } {
 
 fn Server.ring_cycle(mut s: Server) needs { scootkit.sys.Sys } { if s.cycle.ring() { s.say_cycle(false) } else { s.shut_cycle(.None) } }
 
-priv fn Server.call_artist(mut s: Server, now: u64) needs { std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
+priv fn Server.call_artist(mut s: Server, now: u64) needs { std.sys.Fs, std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
     s.bury()
     let pid = s.artist.pid
     if s.options.switcher.is_empty() { return }
@@ -266,9 +266,9 @@ const GUIDE: str = "scoot msg binds | if command -v less >/dev/null 2>&1; then l
 
 /// The bindings in a terminal: the desktop's own if it names one, else what
 /// super+Return starts.
-fn Server.guide(s: Server) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+fn Server.guide(mut s: Server) -> Vec<str> needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, std.sys.Env, std.sys.Fs } {
     let words: Vec<str> = ["foot"]
-    if on_path("xdg-terminal-exec") { words = ["xdg-terminal-exec"] } else if s.binds.find(scoot.keys.M_SUPER, .Key { symbol: 0xff0d }) is .Some(i) && s.binds.at(i).action is .Spawn { command } && command.len() > 0 {
+    if s.far.path_of("xdg-terminal-exec") is .Some(_) { words = ["xdg-terminal-exec"] } else if s.binds.find(scoot.keys.M_SUPER, .Key { symbol: 0xff0d }) is .Some(i) && s.binds.at(i).action is .Spawn { command } && command.len() > 0 {
         let parts = std.text.split(command[0], "/")
         let extra: Option<Vec<str>> = match parts[parts.len() - 1] {
             "foot" | "footclient" | "kitty" => .Some([])
@@ -284,16 +284,4 @@ fn Server.guide(s: Server) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
     }
     for x in ["sh", "-c", GUIDE] { words.push(x.clone()) }
     words
-}
-
-priv fn on_path(name: str) -> bool needs { std.sys.Env, std.sys.Fs } { path_of(name) is .Some(_) }
-
-/// Where the program `name` is.
-fn path_of(name: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
-    if name.contains("/") { return if std.sys.Fs.exists(name) ?? false { .Some(name.clone()) } else { .None } }
-    for dir in std.text.split(std.os.env("PATH") ?? "", ":") {
-        let path = "${dir}/${name}"
-        if !dir.is_empty() && (std.sys.Fs.exists(path) ?? false) { return .Some(path) }
-    }
-    .None
 }

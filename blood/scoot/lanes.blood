@@ -25,7 +25,7 @@ pub fn Tty.pave(mut t: Tty, mut g: scoot.glass.Gpu) needs { Screen } {
 
 /// Gives head `i` what is new, straight from the GPU. When that is over for
 /// good its lane is gone, and nothing was given.
-pub fn Tty.give(mut t: Tty, i: u64, mut g: scoot.glass.Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors, now: u64) -> Gave needs { Screen, std.sys.Fs } {
+pub fn Tty.give(mut t: Tty, i: u64, mut g: scoot.glass.Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors, now: u64) -> Gave needs { std.sys.Env, std.sys.Clock, Screen, std.sys.Fs } {
     let gave = t.heads[i].give(mut t.card, mut g, mut p, mut w, mut shapes, now)
     if t.heads[i].lane is .None { g.screens.retain { id => id != t.heads[i].output } }
     t.weigh(i, gave, now)

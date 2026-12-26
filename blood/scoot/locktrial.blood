@@ -43,10 +43,10 @@ fn can_say(command: [str]) -> bool {
 
 /// Tries the locker if it or its settings are new since the last time, or it
 /// failed or warned then. `news`: something happened that may have changed them.
-pub fn Server.look_at_locker(mut s: Server, news: bool, now: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
+pub fn Server.look_at_locker(mut s: Server, news: bool, now: u64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
     if !news && now < s.trial.looked + LOOKS_NS { return }
     s.trial.looked = now
-    let marks = if s.options.before_sleep && !s.options.lock.is_empty() { marks_of(s.options.lock[0]) } else { "" }
+    let marks = if s.options.before_sleep && !s.options.lock.is_empty() { marks_of(s.options.lock[0], mut s.far) } else { "" }
     let same = s.trial.of == s.options.lock && s.trial.marks == marks
     let well = !(s.trial.fit is .Fails(_)) && s.trial.warned.is_empty()
     if same && (!news || well || s.trial.child.pid != 0) { return }
@@ -59,7 +59,7 @@ pub fn Server.look_at_locker(mut s: Server, news: bool, now: u64) needs { std.sy
 }
 
 /// The same, whatever is known.
-fn Server.try_locker(mut s: Server, now: u64) needs { std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
+fn Server.try_locker(mut s: Server, now: u64) needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
     s.drop_trial()
     s.trial.of = s.options.lock.clone()
     if !can_say(s.options.lock) { s.judge(.Fits); return }
@@ -67,16 +67,19 @@ fn Server.try_locker(mut s: Server, now: u64) needs { std.sys.Env, std.sys.Stdio
     argv.push("--check")
     s.spare.lend()
     try {
-        s.trial.child = scootkit.proc.start_modest(argv, s.told, true, s.first_files)?
+        s.trial.child = scootkit.proc.start_modest(s.far.startable(argv)?, s.told, true, s.first_files)?
         s.trial.until = now + TRIAL_NS
-    } catch { std.os.Errno { code } => s.judge(.Fails("cannot start ${argv[0]}: ${std.os.Errno.message(std.os.Errno { code })}")) }
+    } catch {
+        std.os.Errno { code } => s.judge(.Fails("cannot start ${argv[0]}: ${std.os.Errno.message(std.os.Errno { code })}"))
+        Refused { why } => s.judge(.Fails(why))
+    }
     s.spare.hold()
 }
 
 /// The program's files and PAM's for it: another number or date is another
 /// file. "" when there is no such program.
-priv fn marks_of(name: str) -> str needs { std.sys.Env, std.sys.Fs } {
-    let .Some(found) = path_of(name) else { return "" }
+priv fn marks_of(name: str, mut far: Disks) -> str needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, std.sys.Env, std.sys.Fs } {
+    let .Some(found) = far.path_of(name) else { return "" }
     let real = std.sys.Fs.resolve(found) catch { std.sys.IoError { .. } => return "" }
     let end: u64 = 0
     for i in 0..real.len() { if std.bytes.of_str(real)[i] == '/' { end = i } }
@@ -93,7 +96,7 @@ priv fn marks_of(name: str) -> str needs { std.sys.Env, std.sys.Fs } {
 }
 
 /// Hears whether the trial is over; in each turn while there is one.
-fn Server.hear_trial(mut s: Server) needs { std.sys.Clock, std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
+fn Server.hear_trial(mut s: Server) needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
     if s.trial.child.over(false) is .Some(status) {
         let (words, warning) = said_by(s.trial.child.out)
         s.trial.child.shut()
@@ -130,7 +133,7 @@ priv fn said_by(fd: i32) -> (str, str) needs { std.os.Libc } {
 }
 
 /// Passes on, once, what a locker that works warns of.
-priv fn Server.heed(mut s: Server, warning: str) needs { std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
+priv fn Server.heed(mut s: Server, warning: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
     if warning == s.trial.warned { return }
     s.trial.warned = warning.clone()
     if warning.is_empty() { return }
@@ -139,7 +142,7 @@ priv fn Server.heed(mut s: Server, warning: str) needs { std.sys.Env, std.sys.St
 }
 
 /// Takes in what came of it, and says so once.
-priv fn Server.judge(mut s: Server, move fit: Fit) needs { std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
+priv fn Server.judge(mut s: Server, move fit: Fit) needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
     let why = if fit is .Fails(why) { why.clone() } else { "" }
     s.trial.fit = fit
     if why == s.trial.told { return }
@@ -149,7 +152,7 @@ priv fn Server.judge(mut s: Server, move fit: Fit) needs { std.sys.Env, std.sys.
     s.notify("The screen lock does not work", "This session stays open when the machine sleeps, until this is put right: ${why}.")
 }
 
-priv fn Server.notify(mut s: Server, title: str, text: str) needs { std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
+priv fn Server.notify(mut s: Server, title: str, text: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
     if !s.notifies { return }
     let failed = s.start(["/proc/self/exe", scoot.herald.WORD, title.clone(), text.clone()])
     if !failed.is_empty() { scoot.log.warn("${failed}") }

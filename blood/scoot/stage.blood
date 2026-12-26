@@ -45,7 +45,7 @@ pub fn Server.match_screens(mut s: Server) needs { Machine, std.Unsafe } {
 }
 
 /// Whether something may be new on head `i`'s screen.
-priv fn Server.has_news(mut s: Server, t: scoot.tty.Tty, i: u64) -> bool needs { std.sys.Fs } {
+priv fn Server.has_news(mut s: Server, t: scoot.tty.Tty, i: u64) -> bool needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.os.Libc, std.sys.Fs } {
     if !t.heads[i].monitor.awake { return false }
     if s.world.changed || s.world.any_due() || s.world.awaits(t.heads[i].output) || s.world.animates_on(t.heads[i].output) { return true }
     let .Some(o) = s.world.output_at(t.heads[i].output) else { return false }
@@ -54,7 +54,7 @@ priv fn Server.has_news(mut s: Server, t: scoot.tty.Tty, i: u64) -> bool needs {
 }
 
 /// When the first of the screens has its turn.
-fn Server.next_turn(mut s: Server) -> Option<u64> needs { std.sys.Fs } {
+fn Server.next_turn(mut s: Server) -> Option<u64> needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.os.Libc, std.sys.Fs } {
     let .Some(t) = s.tty.take() else { return .None }
     let first = t.mends()
     for i in 0..t.heads.len() { if t.heads[i].due(s.has_news(t, i)) is .Some(at) && at < (first ?? 0xffff_ffff_ffff_ffff) { first = .Some(at) } }

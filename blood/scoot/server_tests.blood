@@ -4,12 +4,12 @@ namespace scoot.server
 struct House { server: Server, turn: scootkit.turn.Turn<Source>, ready: i32, dir: str }
 
 /// A server without a listener: clients are handed to it.
-fn house() -> House needs { std.sys.Clock, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, std.os.Libc, std.sys.Fs, std.sys.Env } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
+fn house() -> House needs { std.sys.Stdio, std.sys.Clock, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, std.os.Libc, std.sys.Fs, std.sys.Env } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
     // A socket in it has 107 bytes for its whole path.
     let dir = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)
     let desk = scoot.desk.Desk.open("${dir}/ipc")?
     // What it starts finds no desktop.
-    let server = Server.open(-1, move desk, ["WAYLAND_DISPLAY=none", "XDG_RUNTIME_DIR=${dir}"], 200, 100)?
+    let server = Server.open(-1, move desk, ["WAYLAND_DISPLAY=none", "XDG_RUNTIME_DIR=${dir}"], 200, 100, Disks.new())?
     // Readable for four thousand million turns, so that none waits.
     House { server, turn: scootkit.turn.Turn.new<Source>(), ready: scoot.sys.Sys.eventfd(4_000_000_000, 0x80801)?, dir }
 }

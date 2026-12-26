@@ -2,6 +2,7 @@
 namespace scoot.server
 
 const MAX_FILE: u64 = 1 << 20
+const SILENT: str = "its disk does not answer"
 
 /// Where the config is when nobody says.
 pub fn config_path() -> Option<str> needs { std.sys.Env } {
@@ -40,9 +41,14 @@ fn spoken(code: i32) -> str { "${std.os.Errno.message(std.os.Errno { code })} (o
 
 /// The settings to start with. Only a file that was asked for by name and
 /// cannot be read is a reason not to start: this may be somebody's desktop.
-pub fn first_options(given: Option<str>, under: Option<scoot.worn.Sheet>) -> scoot.options.Options needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused } {
+pub fn first_options(given: Option<str>, under: Option<scoot.worn.Sheet>, mut far: Disks) -> scoot.options.Options needs { std.sys.Clock, scootkit.sys.Sys, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused } {
     let asked: Option<str> = if given is .Some(_) { given.clone() } else { config_path() }
     let .Some(path) = asked else { return defaults_over(under) }
+    if !far.answer([path.clone()]) {
+        far.missed = true
+        scoot.log.warn("could not read config file `${path}`: ${SILENT}; using the defaults until it does")
+        return defaults_over(under)
+    }
     try { read_options(path, under)? } catch {
         std.os.Errno { code } => {
             let why = spoken(code)
@@ -166,11 +172,11 @@ fn Server.take_options(mut s: Server, move o: scoot.options.Options, fade: Optio
 
 /// The pointer's shapes, for us and for the programs we start: those that
 /// draw their own look for the same theme.
-fn Server.take_pointer(mut s: Server, o: scoot.options.Options) needs { std.sys.Env, std.sys.Fs } {
+fn Server.take_pointer(mut s: Server, o: scoot.options.Options) needs { scootkit.sys.Sys, std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Fs } {
     s.world.set_pointer(o.pointer)
     let name = if o.pointer.theme is .Some(t) { t.clone() } else { std.os.env("XCURSOR_THEME") ?? "" }
     if name.is_empty() { name = "default" }
-    s.shapes = scootcursor.Cursors.new(scootcursor.search(std.os.env("HOME") ?? "", std.os.env("XCURSOR_PATH") ?? "", std.os.env("XDG_DATA_HOME") ?? "", std.os.env("XDG_DATA_DIRS") ?? ""), name, o.pointer.color)
+    s.shapes = scootcursor.Cursors.new(scootcursor.search(std.os.env("HOME") ?? "", std.os.env("XCURSOR_PATH") ?? "", std.os.env("XDG_DATA_HOME") ?? "", std.os.env("XDG_DATA_DIRS") ?? ""), name, o.pointer.color, s.far.reach.twin())
     s.told.retain { x => !x.starts_with("XCURSOR_") }
     s.told.push("XCURSOR_THEME=${name}")
     s.told.push("XCURSOR_SIZE=${o.pointer.size}")
@@ -188,7 +194,7 @@ fn Server.config_grab(s: Server, app: str, name: str) -> Option<scoot.shortcut.G
 }
 
 /// Only commands that were not in the file before are run.
-priv fn Server.take_autostart(mut s: Server, was: scoot.options.Options, mut o: scoot.options.Options, mut r: Report) needs { std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
+priv fn Server.take_autostart(mut s: Server, was: scoot.options.Options, mut o: scoot.options.Options, mut r: Report) needs { std.sys.Fs, std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
     let before = was.autostart.clone()
     let (kept, late): (Vec<ipc.Action>, Vec<str>) = ([], [])
     let (ran, shut) = (false, false)
