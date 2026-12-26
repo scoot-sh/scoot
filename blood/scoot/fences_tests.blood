@@ -15,6 +15,15 @@ priv fn timeline(device: i32) -> (u32, i32) needs { scoot.sys.Sys } {
 
 priv fn node() -> i32 needs { std.os.Libc } { try { std.os.into_raw(std.os.open("/dev/dri/renderD128", 2, 0)?) } catch { std.os.Errno { .. } => -1 } }
 
+/// Without such a device a test passes unplayed, which scripts/blood-test says; with
+/// SCOOT_TEST_ALL it fails.
+priv fn can_wait(device: i32) -> bool needs { std.os.Libc, std.sys.Env, scoot.sys.Sys, std.r#test.Asserts } {
+    if device >= 0 && scoot.sys.has_timelines(device) { return true }
+    scoot.sys.close(device)
+    if std.sys.Env.var("SCOOT_TEST_ALL") is .Some(_) { std.r#test.fail_msg("there is no GPU with timelines at /dev/dri/renderD128") }
+    false
+}
+
 /// A window whose first picture waits; the client's socket.
 priv fn waits(mut h: House, ready: i32, done: i32) -> i32 needs { Machine, std.Unsafe } fails { std.os.Errno } {
     let pixels: Vec<u8> = []
@@ -56,7 +65,7 @@ priv fn waits(mut h: House, ready: i32, done: i32) -> i32 needs { Machine, std.U
 test "a client's timeline is waited for without a pause, and told when we are done" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let theirs = node()
-        if theirs < 0 || !scoot.sys.has_timelines(theirs) { scoot.sys.close(theirs); return }
+        if !can_wait(theirs) { return }
         let h = house()?
         h.server.offer_images()
         // The first is none, and is closed.
@@ -195,7 +204,7 @@ test "a picture of several files waits for the last of them, in any order" {
 test "a point that waits for the GPU is reached with its fence, and no later point is" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys } {
         let device = node()
-        if device < 0 || !scoot.sys.has_timelines(device) { scoot.sys.close(device); return }
+        if !can_wait(device) { return }
         // A fence that is through: of a timeline that was made so.
         let done = asked(device, 0xc008_64bf, [0, 1])[0]
         let fence = asked(device, 0xc010_64c1, [done, 1, 0xffff_ffff, 0])[2].to_i32()

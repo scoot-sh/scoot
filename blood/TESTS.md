@@ -49,7 +49,7 @@ caused it.
 | `bench/by-night.sh TIMES SEED [PACKAGE...]` | The tests whose draws and walks are small by day find nothing in TIMES as many draws from other seeds, nor in the larger walks that a `// night:` line keeps beside the day's |
 | `bench/order-storms.sh FIRST COUNT` | Whatever is done in whatever order, the apps live, and at rest every pixel is a fresh program's. `scripts/blood-test` plays a few of these storms, always the same, and this as many as you like: the nightly takes new ones each time. Those that once found something it plays first. What it finds is fixed and joins the few; if it is too slow for them, `@storm NUMBER` at its bug in `bench/planted/` keeps it for the night. It prints the number of one that fails, and `STORM=NUMBER blood test FILE` plays it again. From `STORM=1000000000` on the compositor never gives a buffer back, and only what the app takes is watched; a tenth as many are of these. `STORM_STEPS` makes it shorter or longer, and `STORM_PICTURES=DIR` keeps what it showed and what it should have shown |
 | `STORM=FIRST-LAST blood test scoot/card_storm_tests.blood` | The same for the screens under `--tty`: plugs, modes, colors, another session, and calls that fail, in any order, on a card and a seat that keep books (`card_books_tests.blood`, `seat_books_tests.blood`, written from the kernel's rules). At rest every screen shows its output or is dark, its colors are the wanted ones, and every buffer, mapping and blob was given back once. `order-storms.sh` plays it too. `STORM_TRACE=FILE` keeps what the card was asked. What it found is in `card_faults_tests.blood`, each in a few steps |
-| `STORM=FIRST-LAST blood test scoot/screen_storm_tests.blood` | The same for the whole server under `--tty` with a GPU. At its end each program shows the same once more in another buffer and says that nothing is new, and must get the one before back. The programs draw in dma-bufs and in shared memory, and only in buffers that they were given back. EGL, OpenGL and gbm are pretended ones that keep books too and draw pixel by pixel, slowly (`easel_tests.blood`). At rest every screen, with all planes over each other, and every picture that somebody took is what the processor draws from nothing; no picture was drawn in while a screen read it, or shown before it was done; and the GPU and the card have as much as there are screens and buffers. Without `/dev/udmabuf` the programs have shared memory only |
+| `STORM=FIRST-LAST blood test scoot/screen_storm_tests.blood` | The same for the whole server under `--tty` with a GPU. At its end each program shows the same once more in another buffer and says that nothing is new, and must get the one before back. The programs draw in dma-bufs and in shared memory, and only in buffers that they were given back. EGL, OpenGL and gbm are pretended ones that keep books too and draw pixel by pixel, slowly (`easel_tests.blood`). At rest every screen, with all planes over each other, and every picture that somebody took is what the processor draws from nothing; no picture was drawn in while a screen read it, or shown before it was done; and the GPU and the card have as much as there are screens and buffers. It fails without `/dev/udmabuf` |
 | `STORM=FIRST-LAST blood test scoot/seat_walk_tests.blood` | The seat and the devices under `--tty`: hands, plugs, other sessions and calls that fail, in any order, on a pretended libseat, libudev and libinput that keep books (`touch_tests.blood`). What was done is heard as it was, and every device, file and event is given back once |
 | `STORM=FIRST-LAST blood test scoot/xserver_walk_tests.blood` | The same for the X server's life and the clipboard between X and Wayland. The server is the real one; the test plays Xwayland, an X client and a Wayland client. Copies arrive whole both ways, also over a wire that is full and to one that reads slowly, a bad X server is ended and started again after its wait, and at rest no file or process is left over. `STORM_WAYS=1` prints how many copies arrived, and fails on purpose |
 | `bench/wallpaper/bg-storm.py SCOOT SCOOTBG FIRST COUNT` | The same for the wallpaper, whose ways in are programs of their own: random commands to a packaged `scootbg` in a headless `scoot`, not waited for, then both screens against a daemon that starts anew. A seed takes 2 to 3 s; the one that fails is printed with its commands, and as FIRST with COUNT 1 it plays again. Needs `foot` |
@@ -75,7 +75,8 @@ The planted bugs take hours, so machines share it. This is part 1 of 8, from the
 
 That shell has Blood and the fonts the tests draw with. Without Nix: `blood` 0.0.23, `python3` and
 `git` on `PATH`, and `SCOOT_TEST_FONTS` set to that folder of fonts. Tests that draw in the shipped looks read `../looks`;
-if `blood/` is copied away from the repository, set `SCOOT_TEST_LOOKS` to that folder, or they fail with "no look". Nothing else is needed:
+if `blood/` is copied away from the repository, set `SCOOT_TEST_LOOKS` to that folder, or they fail with "no look". 11 tests of `scoot` fail where they may not
+open `/dev/udmabuf` (`sudo chmod a+rw /dev/udmabuf`). Nothing else is needed:
 
 - `ROOM` is a folder for its copies, `/dev/shm` if there is one. In three minutes a job for `scoot`,
   the largest package, was at 1.6 GB there and 2.3 GB of memory; one for `scootnotify` at 0.4 and 0.8.
@@ -371,6 +372,12 @@ names. For a file or a socket take a new folder, never a name made from the cloc
 No other test can have it. `blood test` removes it at the end, also when the test fails, so nothing needs to be
 cleaned up. A socket's path has 107 bytes at most and the folder takes up to 90, so call it `s.sock`.
 `scripts/check-repo-rules` refuses the made-up names.
+
+## Tests that need a GPU
+
+Two tests of `scoot/fences_tests.blood` ask the kernel's driver at `/dev/dri/renderD128` for timelines. GitHub's runners have none,
+so there they pass unplayed, and `scripts/blood-test` says so at its end; with `SCOOT_TEST_ALL=1` they fail instead. Run it so on a
+machine with a GPU after a change to `scoot/fences.blood` or `scoot/timeline.blood`.
 
 ## Tests that need OpenGL
 

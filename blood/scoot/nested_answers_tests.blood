@@ -56,3 +56,57 @@ test "a buffer that comes after its size is gone is given back" {
         assert e.n.straight is .Some(s) && s.late.is_empty()
     }
 }
+
+test "a buffer that the host refuses is known to be refused" {
+    provide { std.os.Libc, scootkit.sys.Sys, scoot.sys.Sys } {
+        let e = ends()?
+        defer e.close()
+        e.n.straight = .Some(Straight { dmabuf: 50, feedback: 51, sheets: [Sheet { target: scoot_gl.NOWHERE, asked: 70 }, Sheet { target: scoot_gl.NOWHERE, asked: 71 }] })
+        for (asked, opcode) in [(70u32, 0u32), (71, 1)] {
+            assert !e.n.is_refused()
+            e.host.begin(asked, opcode)
+            if opcode == 0 { e.host.uint(0xff000001) }
+            e.host.end()
+            e.host.flush()?
+            e.n.wire.fill()?
+            while e.n.wire.next()? is .Some(x) { assert e.n.answered(x) is .Some(_) == (opcode == 0) }
+        }
+        assert e.n.is_refused() && e.n.buffers == [0xff000001u32, 0]
+    }
+}
+
+test "what the host takes is read from its file, and no file that comes later is kept" {
+    provide { std.os.Libc, scootkit.sys.Sys, scoot.sys.Sys } {
+        let e = ends()?
+        defer e.close()
+        e.n.dmabuf = Global { name: 9, version: 4 }
+        let answers = e.n.next_id + 1
+        // One format with a layout, for the device that it shows with.
+        let table: Vec<u8> = []
+        for w in [scoot_gl.SOLID, 0, 7, 0] { table.push_u32_le(w) }
+        let file = scoot.sys.sealed(table)?
+        e.host.begin(answers, 1)
+        e.host.uint(16)
+        e.host.end_with(file)?
+        let said: Vec<(u32, Vec<u32>)> = [(2, [1, 2]), (4, [1, 2]), (5, [0])]
+        for (opcode, words) in said {
+            e.host.begin(answers, opcode)
+            // Only the first two bytes of the last count.
+            e.host.uint(if opcode == 5 { 2 } else { 8 })
+            for x in words { e.host.uint(x) }
+            e.host.end()
+        }
+        e.host.call(answers, 3)
+        e.host.call(answers, 0)
+        e.host.flush()?
+        e.n.ask_offer()?
+        assert e.n.straight is .Some(s) && s.offer.done && s.offer.layouts == [7u64]
+        // As a keymap comes.
+        e.host.begin(80, 0)
+        e.host.uint(1)
+        e.host.end_with(file)?
+        scoot.sys.close(file)
+        e.n.wire.fill()?
+        assert e.n.wire.next()? is .Some(_) && e.n.wire.descriptor() == -1
+    }
+}

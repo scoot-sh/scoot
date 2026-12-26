@@ -62,6 +62,10 @@ test "with every place, pool and descriptor taken, the locker still draws" {
             assert h.asks("{\"type\":\"locked\"}")?.contains("locked") && h.server.spare.left() == SPARES
             h.server.gauge = scoot.gauge.Gauge.new(limit)
             assert h.server.world.clients.len() == 65 && h.server.world.clients[64].locker
+            // What was given back for those who asked is gone again: only what is spare
+            // is there for the memory that the locker draws in.
+            for _ in 0..700 { let x = std.os.Libc.fcntl(file, 1030, 0) ?? -1; if x < 0 { break }; greedy.push(x) }
+            h.server.gauge = scoot.gauge.Gauge.new(limit)
             let m = scoot.sys.Message.new()
             let s = script()
             tell(mut m, fd, s.bytes, s.with_fd, file)

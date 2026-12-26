@@ -92,6 +92,7 @@ made_of() {
     {
         echo "$given"
         uname -srm
+        ls /dev/udmabuf /dev/dri/renderD128 2>/dev/null || true
         # What of the machine the tests were seen to open, by strace.
         # shellcheck disable=SC2086
         $sum /etc/localtime /etc/os-release /etc/lsb-release /etc/passwd "$(readlink -f "$blood")" ../scripts/blood-test workspace.blood package.lock 2>/dev/null || true
@@ -236,5 +237,9 @@ if [ $plain = 1 ] && [ -n "${BLOOD_FRESH-}" ] && [ -d "$out/now" ]; then
     done
 fi
 [ $any = 1 ] || echo "blood-test: no test ran" >&2
+# Nothing else passes unplayed for want of a device; those that a variable asks for: blood/TESTS.md.
+if [ -f scoot/fences_tests.blood ] && [ ! -c /dev/dri/renderD128 ]; then
+    echo "blood-test: NOT PLAYED: 2 tests of scoot/fences_tests.blood, as there is no GPU at /dev/dri/renderD128. SCOOT_TEST_ALL=1 has them fail" >&2
+fi
 [ -n "${BLOOD_DB-}" ] || "$trim"
 [ $bad = 0 ] && [ $any = 1 ]
