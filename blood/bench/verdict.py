@@ -1,5 +1,5 @@
 """verdict.sh for the scripts in Python: how they end says what they saw."""
-import os, subprocess, sys
+import fnmatch, os, subprocess, sys, tempfile
 
 
 def there(*programs):
@@ -14,6 +14,21 @@ def alike(folder, pictures, but=""):
     """What verdict.sh finds in a folder of pictures and texts named rust-, again- and blood-."""
     sh = os.path.join(os.path.dirname(os.path.realpath(__file__)), "verdict.sh")
     return subprocess.call(["bash", "-c", '. "$0"; alike "$@"', sh, folder, str(pictures), but])
+
+
+def apart(name, rust, blood):
+    """How two lists of lines differ, as diff says it, or [] when they do not. What wanted.txt lists
+    for this script and NAME must differ, and just so: then it is [] too."""
+    here, script, want, on = os.path.dirname(os.path.realpath(__file__)), os.path.basename(sys.argv[0]), [], False
+    for line in open(here + "/wanted.txt", encoding="utf8").read().split("\n"):
+        if line[:1] not in ("<", ">"): on = line.startswith(script + " ") and fnmatch.fnmatchcase(name, line[len(script) + 1:])
+        elif on: want.append(line)
+    with tempfile.TemporaryDirectory(prefix="blood-apart-") as d:
+        for who, lines in (("rust", rust), ("blood", blood)):
+            with open(d + "/" + who, "w", encoding="utf8", errors="surrogateescape") as f: f.write("".join(l + "\n" for l in lines))
+        said = subprocess.run(["diff", "-a", d + "/rust", d + "/blood"], capture_output=True, encoding="utf8", errors="surrogateescape").stdout.split("\n")
+    said = [l for l in said if l[:1] in ("<", ">")]
+    return [] if said == want else said or ["not the difference that wanted.txt lists: none"]
 
 
 def judge(cases, torn, bad, seen=True):

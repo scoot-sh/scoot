@@ -6,7 +6,7 @@ Rust against itself is the control. Rust leaves old pixels outside the lower
 corners of a panel that got shorter: a picture that differs only where Blood
 shows the bare desktop is counted apart. SCOOT names the compositor; KEEP a folder
 for the pictures that differ."""
-import hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile, time
+import hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile, time, verdict
 rust, blood, only = sys.argv[1], sys.argv[2], sys.argv[3:]
 S = os.path.expanduser(os.environ.get("SCOOT", "~/bar-rust-target/release/scoot"))
 KEEP = os.environ.get("KEEP"); SCALES = os.environ.get("SCALES", "1 1.5 2").split()
@@ -169,6 +169,11 @@ try:
             n += 1; a = run("rust", rust, c, scale); shots += len(a["pics"]); kinds.update(map(hash, a["pics"])); b = run("again", rust, c, scale); d = run("blood", blood, c, scale)
             for who, x in (("again", b), ("blood", d)):
                 diff = [k for k in a if a[k] != x[k]]
+                if who == "blood" and c[0] == "bad-config":
+                    # Rust's does not open (RUST-BUGS.md, L11): wanted.txt says how they differ.
+                    lines = [[k + ": " + str(y[k]).replace(top, "T") for k in y if k not in ("err", "pics")] + [l.replace(top, "T") for l in y["err"]] + ["a panel" if q not in (none, "none", "gone") else "no panel" for q in y["pics"]] for y in (a, x)]
+                    diff = []; far = verdict.apart(c[0], *lines)
+                    if far: bad[who] += 1; print("blood", c[0], "at", scale + ":", " | ".join(far)[:900], flush=True)
                 if diff == ["pics"] and who == "blood":
                     off = [i for i in range(max(len(a["pics"]), len(x["pics"]))) if a["pics"][i:i+1] != x["pics"][i:i+1]]
                     old = [i for i in off if leftovers(i)]; corners += len(old)

@@ -1,0 +1,53 @@
+# Where Blood differs from Rust on purpose, for the scripts here that compare the two: verdict.sh and
+# verdict.py read it. SCRIPT NAME, NAME a pattern, and under it the lines that `diff RUST BLOOD` must
+# say there. Any other difference is a fault, and so is none. PARITY.md says why each is wanted.
+#
+# A full reload: Rust forgets what was pushed (RUST-BUGS.md, B19).
+bell.sh plain-*.events
+< {"type":"module","id":"other","section":"right","output":"headless","text":"","class":"normal","tooltip":"No unread notifications\nRight-click: turn do not disturb on","value":{"count":0,"critical":false,"dnd":false}}
+> {"type":"module","id":"other","section":"right","output":"headless","text":"","class":"normal","tooltip":"11 unread notifications\nRight-click: turn do not disturb on","value":{"count":11,"critical":false,"dnd":false}}
+bell.sh plain-*.said
+< {"type":"modules","modules":[{"id":"other","section":"right","output":"headless","text":"","class":"normal","tooltip":"No unread notifications\nRight-click: turn do not disturb on","value":{"count":0,"critical":false,"dnd":false}}]}
+> {"type":"modules","modules":[{"id":"other","section":"right","output":"headless","text":"","class":"normal","tooltip":"11 unread notifications\nRight-click: turn do not disturb on","value":{"count":11,"critical":false,"dnd":false}}]}
+bell.sh round-*.events
+< {"type":"module","id":"other","section":"center","output":"headless","text":"","class":"normal","tooltip":"No unread notifications\nClick: open the notification center\nRight-click: turn do not disturb on","value":{"count":0,"critical":false,"dnd":false}}
+> {"type":"module","id":"other","section":"center","output":"headless","text":"","class":"normal","tooltip":"11 unread notifications\nClick: open the notification center\nRight-click: turn do not disturb on","value":{"count":11,"critical":false,"dnd":false}}
+bell.sh round-*.said
+< {"type":"modules","modules":[{"id":"other","section":"center","output":"headless","text":"","class":"normal","tooltip":"No unread notifications\nClick: open the notification center\nRight-click: turn do not disturb on","value":{"count":0,"critical":false,"dnd":false}}]}
+> {"type":"modules","modules":[{"id":"other","section":"center","output":"headless","text":"","class":"normal","tooltip":"11 unread notifications\nClick: open the notification center\nRight-click: turn do not disturb on","value":{"count":11,"critical":false,"dnd":false}}]}
+bell.sh small-*.events
+< {"type":"module","id":"other","section":"right","output":"headless","text":"","class":"normal","tooltip":"No unread notifications\nClick: open the notification center","value":{"count":0,"critical":false,"dnd":false}}
+> {"type":"module","id":"other","section":"right","output":"headless","text":"","class":"normal","tooltip":"11 unread notifications\nClick: open the notification center","value":{"count":11,"critical":false,"dnd":false}}
+bell.sh small-*.said
+< {"type":"modules","modules":[{"id":"other","section":"right","output":"headless","text":"","class":"normal","tooltip":"No unread notifications\nClick: open the notification center","value":{"count":0,"critical":false,"dnd":false}}]}
+> {"type":"modules","modules":[{"id":"other","section":"right","output":"headless","text":"","class":"normal","tooltip":"11 unread notifications\nClick: open the notification center","value":{"count":11,"critical":false,"dnd":false}}]}
+custom.sh *.events
+< {"type":"module","id":"said","section":"left","output":"headless","text":"-","class":"normal"}
+> {"type":"module","id":"said","section":"left","output":"headless","text":"","class":"normal"}
+< {"type":"module","id":"quiet","section":"right","output":"headless","text":"","class":"normal","icon":"q"}
+> {"type":"module","id":"quiet","section":"right","output":"headless","text":"","class":"normal","icon":"q","tooltip":"kept off"}
+> {"type":"module","id":"said","section":"left","output":"headless","text":"-","class":"normal"}
+> {"type":"module","id":"quiet","section":"right","output":"headless","text":"","class":"normal","icon":"q"}
+custom.sh *.said
+< {"type":"modules","modules":[{"id":"said","section":"left","output":"headless","text":"-","class":"normal"}]}
+> {"type":"modules","modules":[{"id":"said","section":"left","output":"headless","text":"","class":"normal"}]}
+< {"type":"modules","modules":[{"id":"quiet","section":"right","output":"headless","text":"","class":"normal","icon":"q"}]}
+> {"type":"modules","modules":[{"id":"quiet","section":"right","output":"headless","text":"","class":"normal","icon":"q","tooltip":"kept off"}]}
+# A refusal names its file, and the launcher opens all the same (L11).
+notify.sh r*.log
+< scootnotify: config refused
+> scootnotify: DIR/cfg/scoot/notify.toml: config refused
+launch-panel.py bad-config
+< scootlaunch: config refused: rows is 0 (1 to 64)
+< no panel
+> scootlaunch: T/cfg/scoot/launch.toml: config refused: line 1: rows is 0 (1 to 64); using the built-in settings
+> scootlaunch: no T/state/scoot/look/launch.toml: no look layer
+> a panel
+# So does the bar without a font that cannot be used (B20).
+wire-tap.py bare
+< right = ["clock"]: ended with 1
+< scootbar: cannot use the font /nowhere/a.ttf: No such file or directory (os error 2)
+> scootbar: T/bar.toml: line 5: `bar.font`: cannot use the font /nowhere/a.ttf: No such file or directory (os error 2); running without that font
+> right = ["clock"]: runs
+> scootbar: T/bar.toml: line 5: `bar.font`: cannot use the font /nowhere/a.ttf: No such file or directory (os error 2); running without that font
+>   with a clock and a font: {"type":"ok"}

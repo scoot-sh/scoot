@@ -32,15 +32,20 @@ for scale in ${SCALES:-1 1.5}; do $S msg output-scale 1 $scale > /dev/null; slee
   $S msg pointer scroll 0 -15 > /dev/null; sleep .1; $S msg pointer scroll 0 -45 > /dev/null; sleep .1; $S msg pointer scroll 0 15 > /dev/null; sleep .1
   hand 1258 25 > /dev/null; $S msg pointer click 1258 25 > /dev/null; sleep .3; sort $W/ran > $T.ran2; shot lit-clock; for id in launch workspaces said bare; do X=$($B msg layout | tr '{' '\n' | grep "\"id\":\"$id\"" | grep -o '"x":[0-9]*' | cut -d: -f2); hand $((X+12)) 25 > /dev/null; shot lit-$id; done; hand 640 150 > /dev/null; shot later
   # A reload keeps an unchanged command running, and starts a changed one.
-  ask reload; sleep .3; cp $W/starts $T.starts1; ask query count; config four; ask reload; sleep .8; cp $W/starts $T.starts2; ask query count; shot reloaded
+  ask reload; sleep .3; cp $W/starts $T.starts1; ask query count; config four; ask reload; sleep .8; cp $W/starts $T.starts2; ask query count; ask query said; ask query quiet
+  # Rust forgot what was pushed (RUST-BUGS.md, B19), as wanted.txt has it. Told anew, both show the same.
+  ask set said '"-"'; ask set quiet '{"text":""}'; ask query said; ask query quiet; shot reloaded
   echo "children $(pgrep -P $BP | wc -l)" >> $T.said
   if [ $scale = 1 ]; then $B msg kill; gone $BP; echo "exit $?" >> $T.said; else K=$(pgrep -P $BP); kill -9 $BP; wait $BP 2> /dev/null; sleep .2; for k in $K; do [ -d /proc/$k ] && echo "left behind" >> $T.said; done; fi
   kill $E 2> /dev/null; sleep .1
 done; done
-# Which configs each takes, and what it then shows.
+# Which configs each takes, and what it then shows. With a wrong line Rust ends, and Blood starts with
+# the built-in settings and says so (RUST-BUGS.md, B20): only that counts as refused.
 i=0; mkdir -p $DIR/takes; while IFS= read -r line; do i=$((i+1)); printf '%b\n' "$line" > $C
   for bar in rust blood again; do B=$([ $bar = blood ] && echo $BLOOD || echo $RUST)
-    $B daemon --font $FONT > $DIR/takes/$bar-$i.log 2>&1 & BP=$!; sleep .15; if kill -0 $BP 2> /dev/null; then r=$($B msg query 2>&1); $B msg kill > /dev/null 2>&1; echo "$i taken $r" >> $DIR/$bar-takes; else echo "$i refused: $line" >> $DIR/$bar-takes; fi; wait $BP 2> /dev/null; done
+    $B daemon --font $FONT > $DIR/takes/$bar-$i.log 2>&1 & BP=$!; sleep .15; if kill -0 $BP 2> /dev/null; then r="taken $($B msg query 2>&1)"; $B msg kill > /dev/null 2>&1
+    [ $bar != blood ] || ! head -1 $DIR/takes/$bar-$i.log | grep -qE "^scootbar: $C: line [0-9]+: .+; running on the built-in settings$" || r="refused: $line"; echo "$i $r" >> $DIR/$bar-takes
+    elif [ $bar = blood ]; then echo "$i ended: $line" >> $DIR/$bar-takes; else echo "$i refused: $line" >> $DIR/$bar-takes; fi; wait $BP 2> /dev/null; done
 done < $HERE/custom-configs.txt
 kill $SP
 # What a reader of JSON says of a mistake is its own.

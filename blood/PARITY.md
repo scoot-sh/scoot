@@ -64,6 +64,8 @@ by their order in its source.
 `bench/wrong-settings.py` gives every setting of the four files 28 wrong values each, in both programs: 16,652 in all, and in none
 does Blood use less of the file or say less than Rust, but for such lists.
 Refusals name the line wherever the key stands in one place; Rust's do not for a wrong word or a number out of range.
+`notify.toml`'s and `launch.toml`'s name the file too.
+Where the scripts of `bench/` hold Blood against Rust, `bench/wanted.txt` has these differences line by line: any other is a fault, and so is none.
 The lock says that a password didn't work only when one was refused. After "The password could not be checked. Try
 again." or a closed account's words, Rust's says so too once a letter was typed and erased (RUST-BUGS.md, G9).
 A second scoot on a control socket that is in use is refused; Rust's takes the socket away from the first, which

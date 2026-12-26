@@ -2,7 +2,7 @@
 """wire-tap.py RUST BLOOD [SCENE...]: folders of programs. Puts itself between a shell
 program and a headless scoot, and plays the compositor that lacks a protocol, closes
 the bar, gives no keyboard, or never gives a buffer back. Tells what each of the two does then, side by side."""
-import array, glob, json, os, resource, select, shutil, socket, struct, subprocess, sys, tempfile, threading, time
+import array, glob, json, os, resource, select, shutil, socket, struct, subprocess, sys, tempfile, threading, time, verdict
 
 FONT = os.environ["SCOOT_TEST_FONTS"] + "/dejavu/DejaVuSans.ttf"
 
@@ -244,8 +244,9 @@ for name in sys.argv[3:] or SCENES:
     for folder in (rust, blood):
         try: said.append(SCENES[name](folder))
         except Exception as e: said.append(["%s: %s" % (type(e).__name__, e)]); bad += 1  # Two that fail alike are not the same.
-    print("== %s: %s" % (name, "same" if said[0] == said[1] else "differs"), flush=True)
-    bad += said[0] != said[1]
+    far = verdict.apart(name, *said)
+    print("== %s: %s" % (name, "same" if said[0] == said[1] else "differs" if far else "differs as wanted.txt has it"), flush=True)
+    bad += bool(far)
     if any(l.endswith(": {}") for l in said[0]): bad += 1; print("WRONG: Rust's answers nothing at all: proves nothing")
     if said[0] == said[1]: print("\n".join("   " + l for l in said[0]), flush=True)
     else:

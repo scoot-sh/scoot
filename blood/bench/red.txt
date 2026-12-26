@@ -332,6 +332,7 @@ helps popup_wifi.py
 helps pretended.sh
 helps pulse.pl
 helps rust-now.sh
+helps good-programs.sh
 helps soft-gl.sh
 helps stand-in.py
 helps standin/box.sh
