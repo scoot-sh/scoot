@@ -257,3 +257,16 @@ if q.cancel.holds(x, y) { .Some(.Sure) } else if q.sure.holds(x, y) { .Some(.Can
 ====
                 g.flow.empty()
 >>>>
+
+<<<< scoot-greet/corner_paint.blood  # an open list stays when the output becomes too small
+        let moved = lay(mut g.shell, mut g.trim.list, scootui.draw.geom.NONE, g.trim.scale)
+====
+        let moved = false
+>>>>
+
+<<<< scoot-greet/corner_paint.blood  # the place of an open list is forgotten, and its window stays
+        let moved = lay(mut g.shell, mut g.trim.list, scootui.draw.geom.NONE, g.trim.scale)
+====
+        let moved = !g.trim.list.rect.is_empty()
+        g.trim.list.rect = scootui.draw.geom.NONE
+>>>>
