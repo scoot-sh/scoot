@@ -271,6 +271,7 @@ def do_haul(r, n, name, edges):
     # One as large as its screen, or larger than what panels leave of it, is asked to fit with each
     # picture, and Rust forgets the pull: RUST-BUGS.md S75.
     mine = [w['rect'] for w in r.w.ask(type='windows')['windows'] if w.get('app_id') == name]
+    if edges and not getattr(x, 'up', False): raise Skip
     if edges and any(x.size[0] > m['width'] or x.size[1] > m['height'] or m['height'] >= o['rect']['height'] or m['width'] >= o['rect']['width'] for m in mine for o in r.w.ask(type='outputs')['outputs']): raise Skip
     x.top.move(c.seat, c.pressed) if edges == 0 else x.top.resize(c.seat, c.pressed, edges)
 

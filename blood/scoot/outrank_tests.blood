@@ -67,6 +67,19 @@ test "a press beside the launcher asks it to close, one on it does not" {
     }
 }
 
+test "a panel that was clicked has the keyboard again once the session is open" {
+    let e = up()
+    let (s, _) = e.panel(3, 30, 0, 2, b"prompt")
+    assert e.go() == "" && e.press_at(20.0, 20.0) == "" && e.w.seat.keyboard.surface == slot_of(e.w, e.g, s)
+    let l = greet(mut e.w, 60)
+    let id = l.locks(mut e.w)
+    assert e.go() == "" && e.w.seat.keyboard.client == l.c
+    scoot.ask.ext_session_lock_v1_destroy(mut l.out, id)
+    e.w.guard.state = .Open
+    e.w.moved = true
+    assert e.go() == "" && e.w.seat.keyboard == (Spot { client: e.g.c, surface: slot_of(e.w, e.g, s) })
+}
+
 test "a press closes no other panel, and none that waits to be clicked" {
     for (name, keyboard) in [("prompt", 1u32), ("scootlaunch", 2u32), ("scootlaunch", 0u32)] {
         let e = up()
