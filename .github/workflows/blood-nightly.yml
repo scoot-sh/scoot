@@ -353,6 +353,7 @@ jobs:
       - name: Trace anew, and hold both against each other at rest
         run: |
           programs=$(nix build --no-link --print-out-paths .#scoot-blood-all)/bin
+          # shellcheck disable=SC2016
           nix develop .#blood-ci --command bash -c '
             FONT=$(find "$SCOOT_TEST_FONTS" -name DejaVuSans.ttf | head -1)
             export FONT
