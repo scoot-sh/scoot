@@ -153,23 +153,26 @@ columns of a row, not one row with another.
 
 ## The popups of the bar
 
-`bench/popup-kinds.py`, 20 rounds, each kind in a bar that has shown none yet, beside a played sound server,
+`bench/popup-kinds.py`, 50 rounds (the toast's first: 146), each kind in a bar that has shown none yet, beside a played sound server,
 logind and tray. Microseconds, Rust and then Blood; "win" where the sign test gives p < 0.05.
 
 | | The first | The second | Closed or gone | From row to row |
 |---|---|---|---|---|
-| Volume | 252, 188 (15 of 20, win) | 200, 162 (15, win) | 150, 114 (14) | 79, 34 (20, win) |
-| Power | 467, 336 (18, win) | 208, 169 (13) | 171, 113 (16, win) | 93, 62 (20, win) |
-| Tray | 361, 297 (13) | 339, 272 (12) | 121, 68 (18, win) | 82, 61 (17, win) |
-| Tooltip | 332, 225 (18, win) | 295, 212 (15, win) | 74, 44 (35 of 40, win) | |
-| Toast | 214, 214 (10) | 184, 155 (16, win) | 96, 48 (37 of 40, win) | |
-| Networks | 377, 216 (18, win) | 265, 182 (15, win) | 175, 99 (15, win) | 146, 114 (17, win) |
+| Volume | 358, 263 (35 of 50, win) | 269, 192 (40, win) | 170, 94 (43, win) | 162, 79 (49, win) |
+| Power | 713, 480 (42, win) | 325, 208 (38, win) | 170, 108 (42, win) | 168, 122 (43, win) |
+| Tray | 484, 413 (35, win) | 470, 339 (41, win) | 141, 71 (39, win) | 155, 127 (44, win) |
+| Tooltip | 552, 347 (42, win) | 458, 277 (39, win) | 92, 53 (78 of 100, win) | |
+| Toast | 282, 257 (84 of 146, level) | 269, 196 (38, win) | 128, 67 (75 of 100, win) | |
+| Networks | 377, 216 (18 of 20, win) | 265, 182 (15, win) | 175, 99 (15, win) | 146, 114 (17, win) |
 | Its tooltip | 400, 262 (19, win) | 342, 213 (16, win) | 75, 43 (30 of 40, win) | |
 
-The last two rows are of another run, with three made-up networks in the air: `KINDS=4 ROUNDS=5 bench/wifi.sh`.
+The machine was busier than when it was timed before. The last two rows are of another run of 20 rounds, with three made-up networks in the air: `KINDS=4 ROUNDS=5 bench/wifi.sh`.
 
-Where there is no system bus, three runs of 16 rounds: the first popup 254 and 287, 230 and 224, 309 and 229 (less in
-30 of 48: not proven); the same again 171 and 146, 173 and 145, 201 and 166 (39 of 48, win).
+Where there is no system bus, three runs of 16 rounds: the first popup 350 and 313, 343 and 323, 353 and 338 (less in
+33 of 48, win); the same again 233 and 178, 214 and 175, 252 and 191 (34 of 48, win).
+
+The letters that nearly every text has are read from the font's file at once: getting a letter drawn for the first
+time fell from about 1,000 to 100 ns, of some 3,000 that such a letter costs (`TIMES=300 bench/font-probe`).
 
 ## Frames of the compositor
 
@@ -298,7 +301,7 @@ merges last runs `order.sh`.
 
 ## Still open
 
-- Level, not won: the rows without "win" in the table of the popups, and the slowest hundredth of answers beside five
+- Level, not won: the bar's first toast (p = 0.08; about half of it is the kernel's part, mostly messages), and the slowest hundredth of answers beside five
   connections that say nothing.
 - After three of four kinds of edits Blood's quick build is not proven quicker by the clock than Rust's; a quiet machine must tell.
 
