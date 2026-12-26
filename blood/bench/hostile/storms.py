@@ -105,6 +105,7 @@ def play(talk, scoot, f, mb=300):
     w = talk.World(scoot, getattr(f, 'config', ''), [], {}); w.faults, w.notes = [], []
     try:
         try: f(w)
+        except limits.NotRun: raise
         except Exception as e:
             # What the clients heard last tells a refusal from a machine that stood still.
             if w.proc.poll() is None: w.faults.append(f'the case itself broke: {type(e).__name__}: {e}; ' + '; '.join(f'{c.name} {refused(c)}, heard {c.log[-3:]}' for c in w.clients))
