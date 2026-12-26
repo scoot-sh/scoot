@@ -81,7 +81,7 @@ class Knows:
             else: n[f'{l} {name}'] = str(_name(v[0]))
         elif i == 'ext_workspace_manager_v1':
             if name == 'workspace': self.spaces[v[0]] = {}
-            elif name == 'workspace_group': self.groups[v[0]] = {'outputs': set(), 'has': []}
+            elif name == 'workspace_group': self.groups[v[0]] = {'outputs': set(), 'has': [], 'by': l}
             if name == 'done': self.tell_spaces(l)
         elif i == 'ext_workspace_group_handle_v1':
             g = self.groups[t]
@@ -120,7 +120,7 @@ class Knows:
         for k in [k for k in self.now if k.startswith(t.label + ' ')]: del self.now[k]
 
     def tell_spaces(self, l):
-        self.now[l] = sorted((sorted(map(str, g['outputs'])), [sorted(self.spaces.get(x, {}).items()) for x in g['has']]) for g in self.groups.values())
+        self.now[l] = sorted((sorted(map(str, g['outputs'])), [sorted(self.spaces.get(x, {}).items()) for x in g['has']]) for g in self.groups.values() if g['by'] == l)
 
     def told(self):
         """All of it, and this step's is over."""

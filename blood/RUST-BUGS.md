@@ -85,8 +85,8 @@ in e1c2ab9c6, as `blood/*.md`.
 | S62 | If the card is not given back at the return from another session, or its buffers cannot be made just then, the screens stay dark until the user goes away and back once more | read | `compositor/tty/reconnect.rs`, `tty/mod.rs`, `reacquire_master`: nothing asks again by itself |
 | S63 | A screen that is off is put out by its connector's switch alone. If another session had its controller show something on a second screen, that stays there | read | `compositor/tty/mod.rs`, `set_power` |
 | S64 | A panel that keeps room and has a margin larger than the screen moves every window off it: the room it keeps may be more than there is | read | Smithay `desktop/wayland/layer.rs`, `arrange`; `compositor/layer_shell.rs`, `refresh_layer_zone` takes it as it is |
-| S65 | A reload says that `layout.gap` was applied when a value outside its range is as the one before (`-1` after `0`) | live | `compositor/config.rs` |
-| S66 | With `corner_profile = "continuous"`, a ring whose color changed is drawn otherwise than one that had the color from the start: up to 1,512 bytes of the picture, by up to 31 levels | live | `compositor/render` |
+| S91 | A reload says that `layout.gap` was applied when a value outside its range is as the one before (`-1` after `0`) | live | `compositor/config.rs` |
+| S92 | With `corner_profile = "continuous"`, a ring whose color changed is drawn otherwise than one that had the color from the start: up to 1,512 bytes of the picture, by up to 31 levels | live | `compositor/render` |
 
 ### Windows
 
@@ -107,6 +107,9 @@ steps and rules (`twin_steps.py`, `twin_wanted.py`) name the row where they are 
 | S82 | A program that asks when its picture is shown, and closes the window before, is never told that it was not | live | `compositor/presentation_time.rs` |
 | S84 | Of a picture that its window took away behind the lock, its program hears that it was shown, once the session is open | live | `compositor/presentation_time.rs` |
 | S85 | When a window goes while the switcher is open, those who listen to `switcher` hear the columns and workspaces there were with it, and no word after | live | `compositor/switcher/wire.rs` |
+| S86 | A clipboard device that a program makes while it has the keyboard is not told what was copied before: it cannot paste until the next copy, or until the keyboard leaves and returns | live | Smithay, `selection/seat_data.rs` |
+| S87 | A window that no output shows, takes its picture away and comes back with a smaller one, is still taken for as large as before: made floating, it is placed by its old size | live | `scoot-core/src/world/events.rs`, or who calls it: not looked for |
+| S88 | A workspace taken over from an unplugged screen bears that screen's name. When its only window moves on to the next one, it goes and the next takes its place, but bars are told the old name still, those that start later too | live | `scoot-core/src/world/mod.rs`, `origin_revision`: it does not change, nor does the number of workspaces |
 
 ### Pictures
 
@@ -136,8 +139,8 @@ steps and rules (`twin_steps.py`, `twin_wanted.py`) name the row where they are 
 | S42 | `_NET_CLIENT_LIST_STACKING` lists each window twice; copied types list `TEXT` three times | live | Smithay |
 | S43 | A window that draws its own shadow gets the tile's size without it. **Blood does the same** | live | `_GTK_FRAME_EXTENTS` |
 | S44 | X errors are logged for windows that are gone | live | |
-| S86 | One X program can keep all windows of X programs from the screen until Xwayland starts anew: it sends a false `KeymapNotify`, whose bytes are taken for the number of a request | live | `bench/compositor/xwayland-forged.sh`, `keys`; Smithay or x11rb, not looked for |
-| S87 | One X program can make another's window leave the desktop: it sends word, as if from the server, that it is gone | live | the same, `events` |
+| S89 | One X program can keep all windows of X programs from the screen until Xwayland starts anew: it sends a false `KeymapNotify`, whose bytes are taken for the number of a request | live | `bench/compositor/xwayland-forged.sh`, `keys`; Smithay or x11rb, not looked for |
+| S90 | One X program can make another's window leave the desktop: it sends word, as if from the server, that it is gone | live | the same, `events` |
 
 ### The session: lock, clipboard, settings, control socket
 
@@ -189,7 +192,7 @@ steps and rules (`twin_steps.py`, `twin_wanted.py`) name the row where they are 
 | T16 | `look validate` refuses a good look when the installed `foot` is too old to know `--check-config`; `look apply` takes it, with foot's older colors | live, a pretended foot; `apply` read | `scootctl/src/look/apply.rs`, `check_foot_fragment`: the second refusal is an error, whatever it says |
 | T17 | `scoot-look import-base16 scheme.yaml --extends afterglow --out …/solarized-green`, the second example of its page, is refused: the scheme's own name must be the folder's. Blood names the look after the folder when no `--name` is given | live | `scoot-look/src/main.rs`: "does not match directory" |
 | T18 | `look install` tries only the lowest address of the wallpaper's host; when that one does not answer, the look is refused though others do | read | `install.rs`, `fetch_url_wallpaper` |
-| T19 | A `look install` that is killed leaves its folder `.install-NAME-PID`, up to 96 MB, beside the installed looks for good | read | `scootctl/src/look/install.rs`, `staged_parent` |
+| T19 | A `look install` that is killed leaves its folder `.install-NAME-PID`, up to 96 MB, beside the installed looks for good; a `look target add` its `.look-targets-add-PID`, up to 4 MB | read | `scootctl/src/look/install.rs`, `staged_parent`; `target_add.rs`, `add_into` |
 | T20 | `look preview --capture` that fails reads the whole log of its session into memory to show 20 lines of it | read; Blood did the same, and a flood took 5 GB | `scootctl/src/look/preview.rs`, `tail` |
 
 ## scoot-dbus

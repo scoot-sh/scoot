@@ -53,6 +53,7 @@ All on 928f0c9a9 with the dead keys' table added; the code after it was only bui
 (`bench/package/distro-tests.sh`): 1771 of 1789 pass. The 18 others say nothing about our programs:
 
 - 4 of `scoot` need `/dev/udmabuf`, which a container does not have. They fail on arm64 in a container too.
+  7 more passed there without having run, and fail since.
 - 14 (5 in `scoot`, 5 in `scootkit`, 3 in `scootbar`, 1 in `scootlock`) meet the emulator. Each cause was shown by a
   small program: `posix_spawn` of a program that does not exist reports success, and returns before the child has
   its process group; `/proc/self/maps` opens as a memfd; `/proc/PID/stat` has 0 for the session.

@@ -74,7 +74,7 @@ pub struct Books {
     /// One call of so many fails; 0 for none.
     trouble: u64 = 0
     /// These requests are refused once each, with these codes.
-    refuses: Vec<(u64, i32)> = []
+    pub refuses: Vec<(u64, i32)> = []
     pub failed: u64 = 0
     pub gone: bool = false
     pub calls: u64 = 0

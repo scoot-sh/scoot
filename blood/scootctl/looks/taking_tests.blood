@@ -279,16 +279,40 @@ test "the next install takes away what killed ones left, and nothing of one that
             let won = locked(fd)
             let held = std.os.into_raw(move fd)
             assert won
-            sweep_ended(dir)
+            sweep_ended(dir, INSTALLING)
             let names: Vec<str> = []
             for e in std.sys.Fs.list(dir)? { names.push(e.name.clone()) }
             names.sort()
             assert names == [".install-first-1", ".install-held-4194307", ".install-odd", "gift"]
             // It ended.
             std.os.close_quiet(std.os.from_raw(held))
-            sweep_ended(dir)
+            sweep_ended(dir, INSTALLING)
             assert !is_there("${dir}/.install-held-4194307") && is_there("${dir}/gift/fonts/a.ttf") && is_there("${dir}/.install-first-1/fonts/a.ttf")
-            sweep_ended("${dir}/none")
+            sweep_ended("${dir}/none", INSTALLING)
+        }?
+    }
+}
+
+test "adding targets takes away what a killed one left, and holds its own folder" {
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("home") { dir =>
+            std.sys.Fs.make_dir_all("${dir}/pack/a")?
+            std.sys.Fs.write("${dir}/pack/a/target.toml", b"name = \"a\"\noutput = \"a.conf\"\ntemplate = \"t\"\n")?
+            std.sys.Fs.write("${dir}/pack/a/t", b"x\n")?
+            for name in [".look-targets-add-4194305", ".look-targets-add-1", ".install-a-4194305"] { std.sys.Fs.make_dir_all("${dir}/scoot/${name}/b")? }
+            put_targets(read_pack("${dir}/pack", dir, [])?, dir)?
+            let names: Vec<str> = []
+            for e in std.sys.Fs.list("${dir}/scoot")? { names.push(e.name.clone()) }
+            names.sort()
+            assert names == [".install-a-4194305", ".look-targets-add-1", "look-targets"] && is_there("${dir}/scoot/look-targets/a/t")
+            // Whoever comes by while it is made finds it locked.
+            let ours = staged("${dir}/scoot/.look-targets-add-4194306")?
+            let held = std.os.into_raw(move ours)
+            sweep_ended("${dir}/scoot", ADDING)
+            let kept = is_there("${dir}/scoot/.look-targets-add-4194306")
+            std.os.close_quiet(std.os.from_raw(held))
+            sweep_ended("${dir}/scoot", ADDING)
+            assert kept && !is_there("${dir}/scoot/.look-targets-add-4194306")
         }?
     }
 }

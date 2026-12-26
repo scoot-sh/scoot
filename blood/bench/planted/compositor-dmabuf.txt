@@ -98,16 +98,9 @@ offset + t.height * stride
 
 >>>>
 
-<<<< scoot/importer.blood
-if fd >= 0 { holds[i] = scoot.sys.file_size(fd); real = false; continue }
-====
-if fd >= 0 { holds[i] = scoot.sys.file_size(fd); continue }
->>>>
-
-<<<< scoot/importer.blood
-if reach > (holds[0] ?? 0) { reach = 0 }
-====
->>>>
+# Two lines of try_image are not here, as nobody sees whether they are there: that a memory
+# file is not "real", and that more than the first plane's file holds is not read. Without
+# them the next to be asked refuse the same: the driver, or the kernel's mmap and sync.
 
 <<<< scoot/importer.blood
         for key in s.world.unused { g.forget(key) }
@@ -250,10 +243,5 @@ else { w.spend(c, p, false) }
 { n > value }
 >>>>
 
-<<<< scoot/paint.blood
-        if told { scoot.sys.stop_reading(piece.fd) }
-
-====
-        
-
->>>>
+# Nor is `stop_reading` in Painter.redraw: only a GPU whose memory the processor keeps
+# copies of shows that it is gone, and no driver that is pretended does.

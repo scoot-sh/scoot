@@ -57,7 +57,7 @@ priv fn image_of(upside_down: bool) -> Vec<u8> {
 priv fn all_ways(mut g: Option<scoot.glass.Gpu>) -> str needs { scoot.sys.Sys, scoot_gl.Driver, std.os.Libc } fails { std.os.Errno } {
     let (file, memory) = scoot.sys.shared(image_of(false))?
     let (turned, beneath) = scoot.sys.shared(image_of(true))?
-    if file < 0 { return "" }
+    if file < 0 { return "there is no /dev/udmabuf" }
     let plain = scoot.sys.sealed(image_of(false))?
     let why = ""
     for code in [XRGB, ARGB] {
@@ -125,7 +125,7 @@ fn image_frame(mut w: World, mut p: scoot.paint.Painter, s: u32, bodies: Vec<Vec
 test "a warm frame of dma-bufs takes no memory" {
     provide { std.os.Libc, scoot.sys.Sys, std.sys.Host } {
         let (file, memory) = scoot.sys.shared(Vec.zeroed_u8(40_000))?
-        if file < 0 { return }
+        if file < 0 { std.r#test.fail_msg("there is no /dev/udmabuf") }
         let w = World.new(400, 300)
         w.keymap = -1
         let g = greet(mut w, file)

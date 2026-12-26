@@ -70,7 +70,9 @@ pub fn Volume.open(source: bool, move settings: Settings, path: str, mut reach: 
         cookie: cookie(mut reach),
         fd: -1, notify: -1, watched: "", sent: 0,
     }
-    if !v.connect() { v.watch() }
+    // In this order: a server that comes in between is heard.
+    v.watch()
+    let _ = v.connect()
     v
 }
 
@@ -107,7 +109,7 @@ pub fn Volume.source_fd(v: Volume) -> i32 { if v.fd >= 0 { v.fd } else { v.notif
 
 pub fn Volume.events(v: Volume) -> i16 { if v.fd >= 0 && v.sent < v.talk.out.len() { 5 } else { 1 } }
 
-priv fn Volume.connect(mut v: Volume) -> bool needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+fn Volume.connect(mut v: Volume) -> bool needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
     let fd = std.os.into_raw(std.os.unix_connect_nonblocking(v.path) catch {
         std.os.Errno { code } => {
             v.pause_after(code)
@@ -131,6 +133,11 @@ priv fn Volume.connect(mut v: Volume) -> bool needs { std.sys.Clock, std.os.Libc
 /// that. One left by a server that died takes nobody either, so this gives up.
 priv fn Volume.pause_after(mut v: Volume, code: i32) needs { std.sys.Clock } {
     let there = code == std.os.ECONNREFUSED || code == std.os.EAGAIN
+    // Nobody would tell of a server.
+    if v.notify < 0 {
+        v.again = .Some(std.sys.Clock.now() + LAST_PAUSE)
+        return
+    }
     v.pause = if !there || v.pause >= LAST_PAUSE { 0 } else { std.num.max(v.pause * 2, FIRST_PAUSE) }
     v.again = if v.pause == 0 { .None } else { .Some(std.sys.Clock.now() + v.pause) }
 }
@@ -159,11 +166,17 @@ fn Volume.nearest(v: Volume) -> str needs { std.sys.Fs } {
     "/"
 }
 
-/// Lets the server go and watches for one.
-priv fn Volume.watch(mut v: Volume) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+/// Lets the server go and watches for one. Folders come and go meanwhile.
+fn Volume.watch(mut v: Volume) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    for _ in 0..8 { if v.watch_at(v.nearest()) { return } }
+}
+
+/// Watches `folder`, and says whether that is still the place to do it.
+fn Volume.watch_at(mut v: Volume, folder: str) -> bool needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     v.close()
-    v.watched = v.nearest()
-    v.notify = scootkit.sys.watch(v.watched) ?? -1
+    v.watched = folder.clone()
+    v.notify = scootkit.sys.watch(folder) ?? -1
+    v.notify >= 0 && v.nearest() == folder
 }
 
 /// The connection ended. One that got as far as working is tried again at
@@ -172,7 +185,7 @@ priv fn Volume.lose(mut v: Volume) -> bool needs { std.sys.Clock, std.sys.Fs, st
     let (worked, shown) = (v.talk.subscribed, v.talk.shown)
     v.talk = fresh(v.source, v.settings)
     v.watch()
-    if worked { let _ = v.connect() }
+    if worked || v.notify < 0 { let _ = v.connect() }
     shown
 }
 
@@ -202,7 +215,7 @@ priv fn Volume.appeared(mut v: Volume, events: u32) needs { std.sys.Clock, std.s
         if got <= 0 { break }
         if names(records[0..got.to_u64()], name) { heard = true }
     }
-    if v.nearest() != v.watched {
+    if v.notify < 0 || v.nearest() != v.watched {
         v.watch()
         heard = true
     }

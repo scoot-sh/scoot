@@ -5,6 +5,9 @@ namespace scoot_gl
 @derive(Copy)
 pub struct Target { priv texture: Texture = Texture {}, priv frame: u32 = 0 }
 
+/// None yet.
+pub const NOWHERE: Target = Target {}
+
 /// How drawing ends: a descriptor to wait for, which is the caller's to close,
 /// or it has ended already.
 @derive(Copy, Eq, Show)

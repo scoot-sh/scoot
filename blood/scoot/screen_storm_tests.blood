@@ -73,12 +73,12 @@ fn screen_storm(seed: u64, turns: u64, mut ways: [u64; 4]) -> str needs { Backdr
     defer std.sync.Shared.release_mutex(move clock)
     let (bell, uevents) = scoot.sys.pair()?
     let wrong = ""
-    // Whether there are dma-bufs to be had here.
     let (file, memory) = scoot.sys.shared([0])?
     for x in [file, memory] { if x >= 0 { scoot.sys.close(x) } }
+    if file < 0 { wrong = "there is no /dev/udmabuf" }
     provide { std.sys.Stdio.Null, std.sys.Clock.Hand(clock), scoot.drm.Kernel.Booked(ledger, room), scoot_gl.Loader.Easel } {
         let h = house()?
-        let c = Scene { s: h.server, wires: scoot.tty.Wires { room, bell }, has_images: file >= 0 }
+        let c = Scene { s: h.server, wires: scoot.tty.Wires { room, bell }, has_images: true }
         let t = scoot.tty.opened(move seat, uevents)?
         let own = t.card_file()
         let traces = std.sys.Env.var("STORM_TRACE") is .Some(_)
@@ -94,7 +94,7 @@ fn screen_storm(seed: u64, turns: u64, mut ways: [u64; 4]) -> str needs { Backdr
         c.s.offer_images()
         c.s.match_screens()
         for i in 0..1 + tape.pick(2) { c.opens(i == 0, tape.pick(4) != 0)? }
-        for turn in 0..turns {
+        for turn in 0..if wrong.is_empty() { turns } else { 0 } {
             for _ in 0..14 { c.step(ledger, clock, mut tape)? }
             if c.asleep { c.come_back(ledger) }
             wrong = c.rest(ledger, clock, mut tape)?

@@ -43,7 +43,7 @@ pub struct Nested {
     /// Tells when the frame is shown.
     priv callback: u32 = 0
     priv wheel: scoot.wheel.Wheel = scoot.wheel.Wheel {}
-    priv next_id: u32 = FIRST_FREE
+    next_id: u32 = FIRST_FREE
     /// Numbers the host is done with.
     priv free: Vec<u32> = []
 }
