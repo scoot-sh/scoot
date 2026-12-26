@@ -24,6 +24,7 @@ Run it:
     blood/bench/version.sh           # what a build is called
     blood/bench/package-plants.py    # the planted bugs
     nix build .#legacyPackages.x86_64-linux.scoot-blood-vm    # the login test, with KVM
+    nix build .#legacyPackages.x86_64-linux.scoot-vt-switch-vm    # terminal switches with Rust and Blood, with KVM
     nix build .#legacyPackages.aarch64-linux.scoot-blood-vm-slow    # the same without KVM, about 10 minutes
 
 
@@ -37,13 +38,20 @@ A test machine with the real greetd, cage, PAM, logind and systemd, and a made-u
 login screen, has a wrong password refused, logs in, checks logind's session and the user's targets,
 finds the bar and a terminal on the screen, types into it, locks, has a wrong password refused again,
 unlocks, logs out, kills the login screen once and sees it come back, and looks for passwords and
-crashes in the journal. It takes seven pictures. It passed on GitHub's x86-64 runner on 7bda1fe7f, in two minutes. It counts
+crashes in the journal. Between them: another terminal by the keys and back, asleep and awake (all but the
+sleep itself), lockers that are killed or cannot open again, a session typed on a text terminal that is ended and one that
+is killed, and the bar's clock over a night and a new time zone. All 17 steps passed on GitHub's x86-64 runner (run 51894326577). It counts
 crashes from greetd's restart on: `cage` can abort in the first seconds, before the machine has a keyboard. One round needs 2 GB of memory and 45 MB of disk beyond what the build has.
 
 When greetd starts before the kernel has a screen, cage ends and
 the text login takes over, as it is meant to. On this slow machine the test therefore starts greetd
 once more when the devices are there.
 
+
+`nix/vt-switch-vm-test.nix` switches to a text terminal and back six times, with Rust's scoot and with Blood's, and
+types 26 letters in the moment the terminal is back. In that run both came back each time, and of the letters
+3, 6, 7, 7, 7 were missing with Blood, 3, 7, 9, 7, 17 with Rust: typed before logind gave the session its keyboard. It is no
+part of CI.
 
 ## What holds
 
