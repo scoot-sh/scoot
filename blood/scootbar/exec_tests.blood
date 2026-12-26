@@ -73,7 +73,7 @@ test "a command's lines are shown, its last without a newline too" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         // It says the second only once the first was seen.
         let gate = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("exec")?)}/gate"
-        let e = script("echo one; until [ -e ${gate} ]; do sleep 0.01; done; printf two", false)
+        let e = script("echo one; n=0; until [ -e ${gate} ] || [ $$n = 3000 ]; do n=$$((n+1)); sleep 0.01; done; printf two", false)
         assert e.until("-") && e.until("one")
         std.sys.write_text(gate, "")?
         assert e.until("two")
