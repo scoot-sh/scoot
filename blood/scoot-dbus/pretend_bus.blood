@@ -11,6 +11,8 @@ pub struct Pretend {
     priv got: Vec<u8> = []
     /// All that the screen reader heard: letters as they are, the rest as dots.
     pub heard: str = ""
+    /// Of that, what is to be said aloud, whatever is shown.
+    pub aloud: str = ""
     /// The reader hangs: it says nothing to a key.
     pub hangs: bool = false
     /// What logind was asked to do, each with whether it may ask for a password.
@@ -111,7 +113,10 @@ priv fn Pretend.take(mut b: Pretend, whole: [u8], head: u64, serial: u32) needs 
     for c in whole { shown.push_byte(if c >= 0x20 && c < 0x7f { c } else { '.' }) }
     let words = std.text.from_utf8_lossy(shown)
     let body: Vec<u8> = []
-    if whole[1] == 4 { b.heard.push(words) } else if whole[1] != 1 {} else if words.contains(".Hello.") {
+    if whole[1] == 4 {
+        b.heard.push(words)
+        if words.contains("Announcement") { b.aloud.push(words) }
+    } else if whole[1] != 1 {} else if words.contains(".Hello.") {
         text(mut body, ":1.7")
         b.answer(serial, "s", body, "")?
     } else if words.contains(".GetAddress.") {
