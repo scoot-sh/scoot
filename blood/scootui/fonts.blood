@@ -60,8 +60,7 @@ priv struct Folders {
 }
 
 /// Opens the font wished for, or another and why.
-pub fn open(w: Wish) -> (scootui.draw.text.Text, str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { None } {
-    let reach = scootkit.reach.new()
+pub fn open(w: Wish, mut reach: scootkit.reach.Reach) -> (scootui.draw.text.Text, str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { None } {
     let c = choose(w, mut reach, { files => try load(files, w) })?
     for b in w.behind {
         if !reach.answers(b) {

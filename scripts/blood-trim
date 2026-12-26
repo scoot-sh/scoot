@@ -12,8 +12,9 @@
 # Compiled code that all projects share is Blood's to trim (BLOOD_CACHE_MAX_GB).
 #
 #     blood-trim --where     prints the folder for this checkout, and makes it
+#     blood-trim --at-once   how many runs of Blood, of up to 1.2 GB each, there is memory for
 set -euo pipefail
-case ${1-} in -h | --help) sed -n '2,15s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
+case ${1-} in -h | --help) sed -n '2,16s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
 cache=${BLOOD_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/blood}
 # Our folder for a checkout. It says which one, so that we still know it as ours when it is gone.
 place() {
@@ -23,6 +24,33 @@ place() {
     echo "$here"
 }
 if [ "${1-}" = --where ]; then place "$(cd "$(dirname "$0")/.." && pwd -P)"; exit 0; fi
+# Too many at once, and the kernel ends one of them, or somebody else's program. A
+# container, or a service, may have less than the machine: each cgroup around this one can
+# set a limit. What it keeps of files that nobody reads now is as good as free. CGROUP:
+# another folder to begin at.
+if [ "${1-}" = --at-once ]; then
+    room=
+    if [ -r /proc/meminfo ]; then room=$(awk '/^MemAvailable/ {print $2}' /proc/meminfo); fi
+    room=${room:-11700000}
+    at=${CGROUP:-/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup 2>/dev/null || true)}
+    while [ -n "$at" ]; do
+        limit=$(cat "$at/memory.max" 2>/dev/null || true)
+        case $limit in
+        '' | *[!0-9]*) ;;
+        *)
+            used=$(cat "$at/memory.current" 2>/dev/null || echo 0)
+            idle=$(awk '$1 == "inactive_file" {print $2}' "$at/memory.stat" 2>/dev/null || true)
+            free=$(((limit - used + ${idle:-0}) / 1024))
+            [ $free -ge "$room" ] || room=$free
+            ;;
+        esac
+        at=${at%/*}
+    done
+    most=$((room / 1300000))
+    [ $most -ge 1 ] || most=1
+    echo "$most"
+    exit 0
+fi
 most=${1:-${BLOOD_STORES_GB:-4}}
 case $most in '' | *[!0-9]*) echo "blood-trim: how many gigabytes, a whole number, or --where" >&2; exit 2 ;; esac
 freed=0

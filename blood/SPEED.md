@@ -45,6 +45,9 @@ columns of a row, not one row with another.
 |  | peak of resident memory, KB | 49,046 | 20,816 | 12 of 12 |
 |  | start, ms, files in memory | 14.9 | 4.69 | 40 of 40 |
 |  | start, ms, files on disk | 19.5 | 5.16 | 40 of 40 |
+|  | a reload of the same settings, by the clock, ms | 0.34 | 0.33 | 20 of 40 |
+|  | a reload with another gap, by the clock, ms | 0.47 | 0.52 | 16 of 40 |
+|  | a reload with another look, by the clock, ms | 0.44 | 0.50 | 14 of 40 |
 | Bar | start, ms | 2.81 | 2.22 | 11 of 12 |
 |  | memory, KB | 4,778 | 1,854 | 12 of 12 |
 |  | a window that opens, us | 315 | 182 | 12 of 12 |
@@ -217,6 +220,19 @@ time fell from about 1,000 to 100 ns, of some 3,000 that such a letter costs (`T
 
 "Stretched" is a window on a screen between two scales. In all of them the pictures of both are the same, byte for byte.
 
+How long another program waits for an answer while those layers are drawn without end (`others-wait.py`), the mean in ms, two
+series of 15 rounds in turns:
+
+| | Rust | Blood | Less in | |
+|---|---|---|---|---|
+| layers plain | 8.9, 7.8 | 7.5, 6.9 | 12 and 7 of 15 | level |
+| layers stretched | 56.9, 46.4 | 30.2, 26.0 | 15 and 15 of 15 | win |
+| layers turned | 74.9, 57.9 | 61.5, 41.6 | 11 and 11 of 15 | level, leans to Blood |
+
+An answer goes out between two frames, so half of the questions (plain) to nine in ten wait longer than 5 ms, in both alike. Do not read this from
+one run of `hostile/wire.py`: it asks 5 ms after each answer and falls into step with the frames, or out of it. Its median is
+then about 1 ms or a whole frame, for the same program. A night's "360 ms, Rust 192" was that.
+
 ## Sizes
 
 | KB | Rust | Blood | |
@@ -350,8 +366,52 @@ Two rules came out of it. A buffer that is drawn whole is asked for with one `ma
 order of functions is as old as the code: after a merge the notifier lacked 83 functions and held 0.8 MB more. So the
 linker now places new functions itself, and the night says when the lists are due (`PACKAGE.md`).
 
+## From the lock's start until the session is locked
+
+`bench/lock/lock-start.py`, 60 rounds in turns on three quiet cores while others used the other nine; ms by the clock, medians. Both lockers have
+a pretended checker (`lock-probe`, `lock-probe-rust`). Blood's is a process that has to be there before it locks, and its start is
+in the time. Blood is `544a688c7` with `--opt s`, its compositor a build of 2026-12-26 02:02; Rust is `eb2856898`.
+
+| Screens | Point | Rust | Blood | Blood sooner in |
+|---|---|---|---|---|
+| 1 | locked | 8.09 | 2.58 | 59 of 60 |
+|  | the first picture | 9.84 | 8.12 | 52 of 60 |
+|  | the field is on the screen (`--ready-fd`) | 25.6 | 21.4 | 37 of 60, not proven |
+| 2 | locked | 30.1 | 19.9 | 55 of 60 |
+|  | the first picture | 20.8 | 18.4 | 45 of 60 |
+|  | the field is on both screens | 31.6 | 26.8 | 48 of 60 |
+
+Each locker is on the compositor of its own language here. With both on Rust's compositor "locked" is level (30 and 29 of 60), as it
+waits for the compositor; Blood's first picture is sooner there too (48 and 57 of 60). With `libpam` loaded into both of Blood's
+processes, as only its checker has it when shipped, each row that is won is still won.
+
+## A reload of the settings
+
+Both answer when the new settings are in use, before the picture is drawn. `compositor/reload.py`, 40 rounds of 15 questions, with
+others at work on the machine: the three rows in the table are **level**, none is won, and a new look leans to Rust (p = 0.08).
+Blood took 0.94 to 1.11 ms before. What it no longer does when nothing asks for it:
+
+- It looked for the pointer's theme each time: most of its 610 system calls. Now only for another pointer, or when a disk was silent.
+- It read the list of mounts, twice, to know which files may hang. Now the kernel tells of a change (`mounts.follow`), and says in
+  one call that a file is on the root's own disk (`openat2` over no mount). Rust does not ask.
+- It read the usual settings, the look and the shortcuts again. Now only from another text.
+
+A reload takes 59 us of processor time and Rust's 55, medians of 10 series of 4,000, where it was 609.
+
+After a new look the whole screen is drawn, and Blood does that at once, Rust at its next tick. Who asks and is woken on
+the compositor's core waits for that picture: that is the lean. On cores of their own both took the same (0.27 and 0.29 ms).
+With its picture a new look takes 350 us in Blood and 370 in Rust, two series of 1,000: level. It was 1,100: a plain area is now
+filled 64 bytes at a time behind one check, and the frame lies on 2 MB pages, as Rust's did. That is for every frame that is drawn in memory.
+
+Where the time of another gap goes, of about 230 us in the compositor: whether the files' disks answer 30, the look 22, the config
+read and parsed 36, applied 19, windows placed and the log 27, the rest 5, and 93 in the one `send` that wakes who asked. That last is the
+kernel's, for Rust too. To give way to the asker before the frame was tried (`sched_yield`): no gain in 40 rounds (25 of 40 at best),
+so it was left out. That series had "the same" sooner than Rust in 27 of 40; over all five it is 76 of 140, so level. The fifth, 40 rounds on another
+afternoon hour, had 21, 18 and 17 of 40 for the three rows: level again.
+
 ## Still open
 
+- The lock's field on one screen: 4 ms sooner by the medians, but not proven.
 - Level, not won: the slowest hundredth of answers beside five connections that say nothing.
 - After three of four kinds of edits Blood's quick build is not proven quicker by the clock than Rust's; a quiet machine must tell.
 
@@ -375,9 +435,11 @@ They are in `RUST-BUGS.md`: L1, the launcher's index that can be out of date, is
 | `speed.py` | Every program against Rust's: start, memory, use. `STARTS=1` only starts, `COLD=1` from the disk |
 | `app-cost.py` | Until the first picture and each step after it, for several builds at once |
 | `blend.py` | What a frame costs, and whether both draw the same |
+| `others-wait.py` | How long a program waits while another keeps the heaviest frames coming |
 | `memory-parts.py` | Where the memory of the quietest programs lies |
 | `build-times.py`, `build-rounds.sh` | Building and testing: from nothing, after an edit, again; all rows in turns |
 | `popup-kinds.py` | Each kind of the bar's popups, its tooltip and its toast: first, second, closed, from row to row |
+| `reload.py` | A reload of the same settings, of another gap and of another look, until it is answered |
 | `crowd-cost.py`, `rest-cost.py` | The compositor beside connections that say nothing; a commit and a motion with 1 and 8 windows |
 | `order.sh` | Writes the order of functions again |
 | `order-age.sh` | Whether the lists are as good as new ones |

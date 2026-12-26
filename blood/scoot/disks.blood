@@ -1,76 +1,42 @@
-/// Files on a disk that may never answer, such as a network drive whose machine is gone.
-/// Whoever reads one waits for ever, and here the whole desktop would. So such a disk is
-/// asked by another process first, and one that is silent is not asked again until it
-/// answers: a process that waits for that says when.
+/// Files on a disk that may never answer: the compositor waits for none, see
+/// scootkit/disks.
 namespace scoot.server
 
 /// The desktop stands still for that long, once for each disk that is silent.
-const FAR_MS: u64 = 500
-
-pub struct Disks {
-    priv reach: scootkit.reach.Reach
-    /// The one who waits, for one of the silent disks.
-    priv waits: scootkit.proc.Child = scootkit.proc.Child {}
-    /// The settings or the look could not be read: they are taken when the disk answers.
-    missed: bool = false
-}
-
-pub fn Disks.new() -> Disks needs { std.sys.Fs } { Disks { reach: scootkit.reach.patient(FAR_MS) } }
-
-/// Whether all of `paths` can be read now, or are not there.
-fn Disks.answer(mut f: Disks, paths: [str]) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } { !f.each(paths).any({ a => !a }) }
-
-/// The same for each.
-priv fn Disks.each(mut f: Disks, paths: [str]) -> Vec<bool> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
-    f.reach.look()
-    let out = f.reach.all(paths)
-    for i in 0..out.len() { if !out[i] && f.waits.pid == 0 { f.waits = f.reach.wait_for(paths[i]) catch { std.os.Errno { .. } => scootkit.proc.Child {} } } }
-    out
-}
-
-/// Where the program `name` is, on a disk that answers.
-fn Disks.path_of(mut f: Disks, name: str) -> Option<str> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
-    let all: Vec<str> = []
-    if name.contains("/") { all.push(name.clone()) } else { for dir in std.text.split(std.os.env("PATH") ?? "", ":") { if !dir.is_empty() { all.push("${dir}/${name}") } } }
-    let there = f.each(all)
-    for i in 0..all.len() { if there[i] && (std.sys.Fs.exists(all[i]) ?? false) { return .Some(all[i].clone()) } }
-    .None
-}
-
-/// `argv` as it can be started without waiting for a disk; why not otherwise. To start a
-/// program is to wait until the kernel has found it.
-fn Disks.startable(mut f: Disks, argv: [str]) -> Vec<str> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { Refused } {
-    let out = argv.to_vec()
-    if argv.len() == 0 { return out }
-    if f.path_of(argv[0]) is .Some(path) {
-        // Else it is looked for in the silent folder too.
-        if f.reach.has_silent() { out[0] = path }
-    } else if f.reach.has_silent() { fail no("${argv[0]} is not on a disk that answers") }
-    out
-}
-
-fn Disks.watch(f: Disks, mut turn: scootkit.turn.Turn<Source>, now: u64) {
-    if f.waits.pid == 0 { return }
-    // Where the kernel does not tell of the end, it is looked at now and then.
-    if f.waits.ended >= 0 { turn.on(f.waits.ended, scootkit.turn.IN, .Disk) } else { turn.wake(.Disk, now + 1_000_000_000) }
-}
-
-/// Hears whether a silent disk has answered. True when there are settings to read now.
-fn Disks.heard(mut f: Disks) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
-    if f.waits.over(false) is .None { return false }
-    f.waits = scootkit.proc.Child {}
-    f.reach.forgive()
-    std.mem.replace(mut f.missed, false)
-}
-
-fn Disks.close(mut f: Disks) needs { scootkit.sys.Sys } { f.waits.end() }
+pub const FAR_MS: u64 = 500
 
 /// What a look is read from.
 fn look_files(state: str) -> Vec<str> { [state.clone(), std.path.join(std.path.join(state, scoot_look.LINK), scoot.worn.FILE), std.path.join(std.path.join(state, scoot_look.LINK), scoot.worn.MARK)] }
 
-/// Reads the settings that were missed.
-fn Server.hear_far(mut s: Server) needs { Machine, std.Unsafe } {
+fn Server.watch_disks(s: Server, mut turn: scootkit.turn.Turn<Source>, now: u64) {
+    if !s.far.waits() { return }
+    if s.far.bell() >= 0 { turn.on(s.far.bell(), scootkit.turn.IN, .Disk) } else { turn.wake(.Disk, now + 1_000_000_000) }
+}
+
+/// Reads the settings that were missed, once their disk answers.
+fn Server.hear_disks(mut s: Server) needs { Machine, std.Unsafe } {
     if !s.far.heard() { return }
     scoot.log.info("the disk of the settings answers; reading them")
     let _ = try { s.reload()? } catch { Refused { .. } => .Ok { locked: false } }
+}
+
+/// Makes the keymap again that had to do without the user's own layouts, once their disk
+/// answers and no key is down: one that is goes up as what it went down as.
+fn Server.mind_keymap(mut s: Server) needs { Machine, std.Unsafe } {
+    if s.far.waits() || !s.hands.grips.is_empty() || !s.far.answer(scoot.keys.own_places()) { return }
+    s.keyboard.bare = false
+    s.keyboard.away = false
+    s.keyboard.refresh()
+    let fresh = scoot.keys.Keyboard.open() catch { scoot.keys.NoKeymap { .. } => return scoot.log.warn("the user's own keyboard layouts make no keymap; the one before stays") }
+    if fresh.text == s.keyboard.text { fresh.drop(); return }
+    let text = std.bytes.of_str(fresh.text)
+    text.push_byte(0)
+    let fd = scoot.sys.sealed(text) catch { std.os.Errno { .. } => { fresh.drop(); return scoot.log.warn("no room for the user's own keymap; the one before stays") } }
+    let was = s.keyboard.in_use()
+    let old = std.mem.replace(mut s.keyboard, move fresh)
+    s.keyboard.succeed(old)
+    scoot.log.info("the user's own keyboard layouts are here")
+    s.world.change_keymap(fd, text.len().to_u32(), s.keyboard.mods())
+    if (s.keyboard.in_use().name != was.name || s.keyboard.in_use().index != was.index) && s.desk.wanted(.Keyboard) { s.desk.publish(.Keyboard, .KeyboardChanged(s.keyboard.in_use())) }
+    if s.tty.take() is .Some(t) { t.light(s.keyboard.lights()); s.tty = .Some(t) }
 }

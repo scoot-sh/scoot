@@ -7,6 +7,7 @@ pub fn main() -> u8 needs { std.sys.Random, std.sys.Signals, std.sys.Stdio, std.
     // Its own helpers, which nobody else starts.
     let told: Vec<str> = []
     for word in list { told.push(std.text.from_utf8_lossy(word)) }
+    if provide { scootkit.sys.Sys } { scootkit.reach.helped(told) } is .Some(code) { return code }
     if told.len() == TOLD + 1 && told[0] == DRAW { return provide { scootkit.sys.Sys } { draw_as_told(told.view_of()[1..TOLD + 1]) } }
     if told.len() > 1 && told[0] == LOOK { return look_as_told(told.view_of()[1..]) }
     if told.len() == 3 && told[0] == LIST { return list_as_told(told[1], told[2]) }

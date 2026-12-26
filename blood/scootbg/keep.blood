@@ -11,6 +11,8 @@ pub struct Keeper {
     pub fingerprint: Option<str> = .None
     /// Where they are kept; with none, they are not.
     pub file: Option<str> = .None
+    /// The disk with the state did not answer yet: what it holds is not known.
+    pub late: bool = false
     priv child: scootkit.proc.Child
     priv said: Vec<u8> = []
     /// At most one text for each file.
@@ -65,10 +67,15 @@ pub fn read_kept(file: str) -> Option<Kept> needs { std.os.Libc } fails { Unread
 const NOTES_SHOWN: u64 = 8
 
 /// Opens the state of a profile. What is worth a word goes to `words`.
-pub fn Keeper.open(profile: str, mut words: Vec<str>) -> (Keeper, Kept) needs { std.sys.Env, std.os.Libc } {
+pub fn Keeper.open(profile: str, mut disks: scootkit.disks.Disks, mut words: Vec<str>) -> (Keeper, Kept) needs { std.sys.Fs, scootkit.sys.Sys, std.sys.Clock, std.sys.Env, std.os.Libc } {
     let k = Keeper { profile: profile.clone(), child: scootkit.proc.Child {} }
     let .Some(dir) = state_dir() else {
         words.push("neither XDG_STATE_HOME nor HOME is an absolute path, so there is nowhere to keep state: the wallpaper is not restored, and changes are not saved (set one and restart `scootbg daemon` to save; `scootbg query` says \"saving\":false meanwhile)")
+        return (k, Kept {})
+    }
+    if !disks.want(["${dir}/${profile}"]) {
+        words.push("cannot read the state file ${dir}/${profile} now: ${scootkit.disks.SILENT}; what it holds is restored, and changes are saved, once it does")
+        k.late = true
         return (k, Kept {})
     }
     if exposed(dir) is .Some(why) { words.push("warning: the state directory ${dir} is not private to you (${why}); whoever else can write there can change which wallpaper is restored (`chmod 700` it, or remove it and scootbg makes it private)") }

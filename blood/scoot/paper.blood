@@ -65,7 +65,7 @@ priv fn Server.hand(mut s: Server, e: scoot.handover.Event) needs { Machine } {
                         scoot.log.warn("cannot run ${command} for the [wallpaper] section: ${std.os.Errno.message(std.os.Errno { code })}; the session carries on with its background color, and the next reload tries again${if code == std.os.ENOENT { ". Install scootbg, or set `command` in [wallpaper] to its path" } else { "" }}")
                         next = .Some(.Unstarted)
                     }
-                    Refused { why } => {
+                    scootkit.disks.Silent { why } => {
                         scoot.log.warn("cannot run ${why}, for the [wallpaper] section; the session carries on with its background color, and the next reload tries again")
                         next = .Some(.Unstarted)
                     } }

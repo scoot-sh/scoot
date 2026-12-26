@@ -1,5 +1,5 @@
 # Windows on a plane of their own. The scenes need what vkms-screens.py needs, with
-# REFUSE_SO, SCOOT_TEST_CARD and SCOOT_TEST_VGEM.
+# REFUSE_SO, SCOOT_TEST_CARD and SCOOT_TEST_VGEM. @node: as in compositor-dmabuf.txt.
 program: scoot
 by: [ -n "$REFUSE_SO" ] || exit 75; ONLY="blood cpu,blood gpu" timeout 100 $PYTHON bench/card/vkms-screens.py - $PROGRAM full steps
 by: timeout 100 $PYTHON bench/card/vkms-screens.py - $PROGRAM leaks
@@ -176,7 +176,7 @@ s.recall()
 ====
 >>>>
 
-<<<< scoot/timeline.blood
+<<<< scoot/timeline.blood @node
 std.bytes.store_u64_le_slice(mut from, 16, value)
 ====
 std.bytes.store_u64_le_slice(mut from, 16, value + 1)

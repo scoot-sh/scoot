@@ -58,7 +58,7 @@ test "while the locker starts, what is typed goes to nobody" {
         assert r.house.server.children.len() == 1 && r.heard() == 1
         r.tap(X)
         r.house.server.press(X, true)
-        assert r.heard() == 0
+        assert r.heard() == 0 && r.house.server.hands.kept == [X]
         // Nor is one that is still down a key of the lock's.
         r.says(locks())
         r.house.server.press(X, false)

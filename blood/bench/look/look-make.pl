@@ -126,7 +126,12 @@ for my $n (1 .. $count) {
         push @args, "--name", pick("mine", "mine", "Bad Name") if rand > .4;
         push @args, "--extends", pick("afterglow", "linen", "a/b") if rand > .7;
         push @args, "--origin", pick(qw(shipped installed user declared)) if rand > .6;
-        push @args, "--out", pick("mine", "other/mine", "mine/", ".") if rand > .7;
+        if (rand > .7) {
+            my $out = pick("mine", "other/mine", "mine/", ".");
+            # Without a name Blood takes the folder's, as the site has it, and Rust refuses (RUST-BUGS.md, T17).
+            push @args, "--name", "mine" if $out ne "." && !grep { $_ eq "--name" } @args;
+            push @args, "--out", $out;
+        }
     } else {
         $bytes = picture();
         $what = "picture";

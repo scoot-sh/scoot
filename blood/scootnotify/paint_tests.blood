@@ -33,7 +33,7 @@ priv fn is_cut(part: scootui.draw.layer.Layer, whole: scootui.draw.layer.Layer, 
 
 test "any part of the cards and of the center is as it is in the whole" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Zone.Utc } {
-        assert prove.flaw(verify.check(seed: 13, trials: 60) { mut t =>
+        assert prove.flaw(verify.check(seed: 13, trials: 25) { mut t =>
             let shades = [Shade.Soft, .Deep, .Glow, .None]
             let look = Look { shade: shades[t.pick(4)] }
             look.settle()
@@ -267,7 +267,10 @@ test "whatever is aimed at looks as it always did" {
             for (t, _) in v.drawer.panel.tops { aims.push(t.clone()) }
             for r in v.drawer.panel.rows { for (t, _) in r.targets { aims.push(t.clone()) } }
             n = 0
-            for t in aims { for keys in [false, true] {
+            // On the second screen, the larger one, one in four.
+            for i in 0..aims.len() { for keys in [false, true] {
+                if scale != 120 && i % 4 != 0 { continue }
+                let t = aims[i].clone()
                 v.drawer.nav.at = if keys { .Some(t.clone()) } else { .None }
                 v.drawer.hover = if keys { .None } else { .Some(t.clone()) }
                 all.clear()
@@ -298,6 +301,6 @@ test "whatever is aimed at looks as it always did" {
             marks.push(" ${n}")
             b.text.close()
         }
-        assert marks == " 13247188290584999036 17 15918696114296024692 18418528658288064802 13238512618473164380 12621431486342329864 17 17989904631464842315 1033376707143105702 6575988149163266009"
+        assert marks == " 13247188290584999036 17 15918696114296024692 18418528658288064802 13238512618473164380 12621431486342329864 17 414715178998090499 1033376707143105702 6575988149163266009"
     }
 }

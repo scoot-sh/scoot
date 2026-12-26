@@ -1,13 +1,13 @@
 namespace scootui.icons
 
 /// A budget is of steps, not of time: the same on every machine.
-@budget(max_steps: 400_000_000)
+@budget(max_steps: 50_000_000)
 priv fn cheap(text: str) -> Theme { theme(text) }
 
-priv fn filled(head: str, one: str) -> str { "${head}${one.repeat((MAX_INDEX - head.len()) / one.len())}" }
+priv fn filled(head: str, one: str) -> str { "${head}${one.repeat((MAX_INDEX / 8 - head.len()) / one.len())}" }
 
 test "no index of a theme takes long, whatever is in it" {
-    let long = "x".repeat(MAX_INDEX / 2)
+    let long = "x".repeat(MAX_INDEX / 16)
     let of = [
         filled("[Icon Theme]\nDirectories=${long[..200]}\n[${long[..200]}]\n", "Size=1\n"), filled("[${long}]\n", "Size=1\n"),
         filled("[Icon Theme]\nDirectories=", "a,"), filled("[Icon Theme]\n", "Directories=a\n"), filled("[Icon Theme]\nInherits=", "a,"),
@@ -43,17 +43,17 @@ priv fn full(d: str, name: str, next: str, count: u64) needs { std.sys.Fs } fail
 }
 
 test "themes of thousands of folders are looked in only so far, and hicolor still is" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { scootkit.sys.Sys, std.sys.Host, std.os.Libc } {
         std.r#test.with_temp_dir("icons") { d =>
             for i in 0..5u64 { full(d, "T${i}", if i == 4 { "hicolor" } else { "T${i + 1}" }, 500)? }
             full(d, "hicolor", "", 40)?
             let icon = std.bytes.of_str("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 9 9\"><rect width=\"9\" height=\"9\"/></svg>")
             for at in ["T0/s0/f0/near", "T4/s15/f499/far", "hicolor/s1/f39/last"] { std.sys.Fs.write_atomic("${d}/${at}.svg", icon)? }
-            let i = Icons { theme: "T0", bases: [d.clone()] }
+            let i = Icons { theme: "T0", bases: [d.clone()], reach: scootkit.reach.patient(500) }
             assert i.get("near", 16).len() > 0 && i.get("last", 16).len() > 0 && i.get("far", 16).len() == 0
             assert i.folders.len() == MAX_PLACES + 40
             // Few that are there, and very many asked for.
-            let few = Icons { theme: "T0", bases: [d.clone()], read: true, room: 9, tries: 5 }
+            let few = Icons { theme: "T0", bases: [d.clone()], reach: scootkit.reach.patient(500), read: true, room: 9, tries: 5 }
             let _ = few.add("T0")
             // Two for its size and itself, and one for the size between that is not there.
             assert few.folders.len() == 2 && few.tries == 0

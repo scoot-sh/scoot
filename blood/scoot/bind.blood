@@ -177,6 +177,22 @@ priv fn entry(keys: str, value: toml.Value, mut notes: Vec<str>) -> Entry needs 
     whole
 }
 
+/// Whether both say the same. What no binding is made of counts as new.
+pub fn same_entries(a: [toml.Entry], b: [toml.Entry]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i].key != b[i].key { return false }
+        let same = match a[i].value {
+            .Str { v } => b[i].value is .Str { v: w } && w == v
+            .Bool { v } => b[i].value is .Bool { v: w } && w == v
+            .Table { entries } => if b[i].value is .Table { entries: others } { same_entries(entries, others) } else { false }
+            _ => false
+        }
+        if !same { return false }
+    }
+    true
+}
+
 /// Puts the config's bindings over those in `t`. What is left out is
 /// `skipped`, with the reason; what is odd but works, in `notes`. `on_screen`:
 /// this is `--tty`, with terminals to go to.

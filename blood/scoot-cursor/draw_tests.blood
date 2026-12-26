@@ -32,23 +32,20 @@ test "an arc too small for its ends is as large as it must be" {
     }
 }
 
-/// One drawing in four, so that they are drawn side by side.
-priv fn misplaced(first: u64) -> str {
+// Every drawing at every small size. Of the large ones, which take the time, each
+// drawing takes its share, and together they take all.
+test "a shape keeps its place at every size" {
     for size in 1i64..70 {
+        // night: let every: i64 = 1
+        let every: i64 = if size <= 16 { 1 } else if size <= 32 { 3 } else { 16 }
         for which in 0..DRAWINGS.len() {
-            if which % 4 != first { continue }
+            if (size + which.to_i64()) % every != 0 { continue }
             let p = draw(which, size, 0xfffcfcfc)
             let row = (size * 4).to_u64()
-            if p.pixels.len() != row * size.to_u64() || p.hot_x >= size || p.hot_y >= size || size < 8 && p.hot_x != size / 2 { return "drawing ${which} at ${size}" }
+            if p.pixels.len() != row * size.to_u64() || p.hot_x >= size || p.hot_y >= size || size < 8 && p.hot_x != size / 2 { std.r#test.fail_msg("drawing ${which} at ${size}") }
         }
     }
-    ""
 }
-
-test "a shape keeps its place at every size, first quarter" { assert misplaced(0) == "" }
-test "a shape keeps its place at every size, second quarter" { assert misplaced(1) == "" }
-test "a shape keeps its place at every size, third quarter" { assert misplaced(2) == "" }
-test "a shape keeps its place at every size, last quarter" { assert misplaced(3) == "" }
 
 test "the pictures are the Rust compositor's" {
     // From bench/compositor/cursor-shapes.sh, where both were the same.

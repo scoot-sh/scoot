@@ -89,9 +89,19 @@ pub fn usual() -> Options { parse([]) catch { Refused { .. } => Options {} } }
 pub fn parse(text: [u8]) -> Options fails { Refused } { parse_over(text, .None)? }
 
 /// The same over the look that is worn.
-pub fn parse_over(text: [u8], under: Option<scoot.worn.Sheet>) -> Options fails { Refused } {
+pub fn parse_over(text: [u8], under: Option<scoot.worn.Sheet>) -> Options fails { Refused } { parse_from(usual_values(), text, under)? }
+
+/// What is set where neither says anything.
+pub fn usual_values() -> Vec<scoot.settings.Value> {
     let o = Options { values: [ scoot.settings.Value.Unset for _ in scoot.settings.ROWS ] }
-    for e in entries_of(std.bytes.of_str(scoot.settings.usual()))? { o.section(e.key, e.value)? }
+    let entries = entries_of(std.bytes.of_str(scoot.settings.usual())) catch { Refused { .. } => [] }
+    for e in entries { o.section(e.key, e.value) catch { Refused { .. } => {} } }
+    o.values
+}
+
+/// The same for one who has kept the usual values, and reads again and again.
+pub fn parse_from(usual: [scoot.settings.Value], text: [u8], under: Option<scoot.worn.Sheet>) -> Options fails { Refused } {
+    let o = Options { values: usual.to_vec() }
     let entries = entries_of(text)?
     if under is .Some(s) {
         lay_under(s, mut entries, mut o)
@@ -105,7 +115,7 @@ pub fn parse_over(text: [u8], under: Option<scoot.worn.Sheet>) -> Options fails 
             o.wallpaper = .Some(mine)
         } else { o.wallpaper = .Some(mine.under(look)) }
     }
-    o.settle()
+    o.settle(usual)
     o
 }
 
@@ -127,7 +137,7 @@ pub fn Options.switch_on(mut o: Options, key: scoot.settings.Key) {
 }
 
 /// Puts the values to use, once they are all there: some limit each other.
-priv fn Options.settle(mut o: Options) {
+priv fn Options.settle(mut o: Options, usual: [scoot.settings.Value]) {
     for i in 0..o.values.len() { o.put(scoot.settings.ROWS[i].key, o.values[i].clone()) }
     // The layout has the last word on what it can use.
     let layout = scoot_core.World.new(o.layout.clone())
@@ -140,8 +150,9 @@ priv fn Options.settle(mut o: Options) {
     o.keep(.RingWidth, .Whole { n: o.look.ring })
     if o.look.ring_idle is .Some(n) { o.keep(.RingIdleWidth, .Whole { n }) }
     for i in 0..o.values.len() {
-        let r: view scoot.settings.Row = scoot.settings.ROWS[i]
         // What asks for the usual asks for nothing.
+        if o.values[i] == usual[i] { continue }
+        let r: view scoot.settings.Row = scoot.settings.ROWS[i]
         if r.when is .Missing && !(o.values[i] is .Unset) && o.values[i].spelled() != r.usual { o.later.push(Later { key: r.name.clone(), value: o.values[i].spelled() }) }
     }
 }
@@ -151,7 +162,7 @@ priv fn Options.keep(mut o: Options, key: scoot.settings.Key, move v: scoot.sett
 /// Takes the settings of one table from others.
 pub fn Options.take(mut o: Options, from: Options, section: str) {
     for i in 0..o.values.len() {
-        if !scoot.settings.ROWS[i].of(section) { continue }
+        if o.values[i] == from.values[i] || !scoot.settings.ROWS[i].of(section) { continue }
         o.values[i] = from.values[i].clone()
         o.put(scoot.settings.ROWS[i].key, o.values[i].clone())
     }

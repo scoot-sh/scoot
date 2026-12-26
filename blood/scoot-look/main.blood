@@ -340,9 +340,16 @@ priv fn last_name(path: str) -> str {
     if name == "." || name == ".." { "" } else { name.to_owned() }
 }
 
+/// The name an imported look gets by the command line: the one given, else that of the folder it is
+/// for, as the two must match. Empty: the scheme says it.
+fn Asked.look_name(a: Asked) -> str {
+    let folder = last_name(a.out)
+    if a.name == "" && is_name(folder) { folder } else { a.name.clone() }
+}
+
 priv fn import(a: Asked) needs { std.sys.Host } fails { Stop } {
     let bytes = try { read_plain(a.from)? } catch { Bad { at, why } => fail .Failed { say: "${at}: ${why}" } }
-    let text = try { import_base16(bytes, ImportAs { name: a.name.clone(), extends: a.extends.clone(), stem: stem(a.from) })? } catch { Bad { at, why } => fail .Failed { say: "error: ${at}: ${why}" } }
+    let text = try { import_base16(bytes, ImportAs { name: a.look_name(), extends: a.extends.clone(), stem: stem(a.from) })? } catch { Bad { at, why } => fail .Failed { say: "error: ${at}: ${why}" } }
     let t = match read(std.bytes.of_str(text)) {
         .Ok(t) => t
         .Err(bad) => {

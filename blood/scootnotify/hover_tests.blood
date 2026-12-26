@@ -15,9 +15,11 @@ priv struct Case {
 
 priv fn Case.show(c: Case) -> str { "${if c.bottom { "bottom" } else { "top" }} ${if c.deck { "deck" } else { "list" }}${if c.still { ", still" } else { "" }}" }
 
+/// Every two of the three with each other. All eight took twice as long and found no more.
 priv fn all_cases() -> Vec<Case> {
     let out: Vec<Case> = []
-    for bottom in [false, true] { for deck in [false, true] { for still in [false, true] { out.push(Case { bottom, deck, still }) } } }
+    // night: for bottom in [false, true] { for deck in [false, true] { for still in [false, true] { out.push(Case { bottom, deck, still }) } } }
+    for bottom in [false, true] { for deck in [false, true] { out.push(Case { bottom, deck, still: bottom != deck }) } }
     out
 }
 
@@ -27,7 +29,7 @@ priv fn begin(x: Case) -> Rig needs { std.sys.Host, std.sys.Clock.TestControl, s
     let r = rig("afterglow", scootui.pretend.Compositor.new(ends.1, 120), ends, config)?
     let l = worn("afterglow")?
     if x.still { l.curve = .None }
-    r.h.screen[0].follow(config, .Some(l), r.gap, std.sys.Clock.now())
+    r.h.screen[0].follow(config, .Some(l), r.gap, std.sys.Clock.now(), mut r.h.disks.reach)
     r.c.rests = true
     r
 }

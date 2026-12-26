@@ -58,10 +58,10 @@ test "only what may hang is asked about, and a disk is silent that is said to be
         let silent = pretend("/far", "")
         assert silent.all(["/proc/a", "/far/b"]) == [true, false]
         std.sys.Fs.write("${program}.sleeps", b"")?
-        let slow = Reach { mounts: r.mounts.clone(), program: program.clone(), ms: 20 }
+        let slow = Reach { mounts: r.mounts.clone(), program: program.clone(), ms: 20, fixed: true }
         assert slow.all(["/proc/a", "/far/b"]) == [true, false]
         // One that cannot be started has nothing to say against the disk.
-        let none = Reach { mounts: r.mounts.clone(), program: "/nowhere/at/all", ms: 10_000 }
+        let none = Reach { mounts: r.mounts.clone(), program: "/nowhere/at/all", ms: 10_000, fixed: true }
         assert none.answers("/far/b")
         let own = new()
         assert own.answers("/proc/self/status")
@@ -73,5 +73,31 @@ test "whoever is told to read reads, and nothing else is taken for that" {
         assert helped([]) is .None && helped(["--draw", READ]) is .None && helped([WATCH]) == .Some(2) && helped([READ]) == .Some(0)
         // Neither a pipe nor what is not there keeps it.
         for p in ["/no/such", "/proc/self", "/proc/self/status", "/dev/null", "/dev/zero"] { read_through(p) }
+    }
+}
+
+test "one who asks often keeps a descriptor, and his copies none" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let r = lasting(100)
+        assert r.news >= 0 && r.twin().news == -1 && patient(100).news == -1
+        r.look()
+        assert r.answers("/proc/self/status") && r.answers("/no/such/file")
+        r.close()
+        assert r.news == -1
+        r.close()
+        r.look()
+        assert r.answers("/etc")
+    }
+}
+
+test "a folder on the way to a near file is near, and one that only begins alike is asked about" {
+    provide { std.sys.Host, scootkit.sys.Sys } {
+        let r = new()
+        if r.which_near(["/"]) == [true] {
+            assert r.which_near(["/none", "/none/x"]) == [true, true] && r.which_near(["/proc", "/processes"]) == [false, true]
+            // From the last to the first that is not: then all are looked at.
+            assert r.which_near(["/none", "/proc/self"]) == [false, false] && r.which_near([]).is_empty()
+        }
+        assert pretend("/far", "").which_near(["/none"]) == [false]
     }
 }

@@ -4,12 +4,13 @@ namespace scootbg
 
 priv struct Pair { b: Daemon, w: scootkit.wire.Wire }
 
-priv fn pair(dir: str) -> Pair needs { std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { scootkit.control.Unusable, std.os.Errno } {
+priv fn pair(dir: str) -> Pair needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { scootkit.control.Unusable, std.os.Errno } {
     let (ours, theirs) = scootkit.sys.pair()?
     let words: Vec<str> = []
-    let (keeper, _) = Keeper.open("none", mut words)
+    let disks = scootkit.disks.Disks.new(FAR_MS)
+    let (keeper, _) = Keeper.open("none", mut disks, mut words)
     keeper.file = .None
-    let b = Daemon { d: scootkit.display.Display.on(ours), server: scootkit.control.Server.claim("test", "${dir}/s.sock")?, keeper }
+    let b = Daemon { d: scootkit.display.Display.on(ours), server: scootkit.control.Server.claim("test", "${dir}/s.sock")?, keeper, disks }
     b.registry = b.d.registry(.Registry)
     Pair { b, w: scootkit.wire.Wire.new(theirs) }
 }
@@ -310,6 +311,32 @@ test "an output that is cleared makes room for the picture of another in the sam
         let _ = b.choices.put(Wish { output: .Some("B"), show: show.clone(), made: new })
         b.settle()?
         assert b.arts.len() == 1 && b.arts[0].made == new
+        for a in mut b.arts { a.drop(mut b.leaving) }
+    }? }
+}
+
+test "a drawing that showed before it was whole makes room once something newer shows, in the same turn" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        let b = red(dir)?
+        defer b.server.release()
+        let other = Head { id: 2, global: 2, version: 4, output: b.d.id(.Output { head: 2 }), surface: b.d.id(.Surface { head: 2 }), viewport: b.d.id(.Other), buffer: b.d.id(.Other), screen: b.heads[0].screen.clone() }
+        b.heads.push(other)
+        for n in 0..2u64 { b.heads[n].screen.facts.name = .Some(["B", "A"][n].clone()) }
+        let show = Option<Show>.Some(.Picture { picture: Picture { path: "/x" } })
+        let old = b.next_made()
+        b.arts.push(Art { made: old, size: SCREEN, stage: .Working, drawn: true, child: scootkit.proc.Child.none() })
+        b.heads[1].screen.drawn = .Some(Drawn { content: .Picture { made: old }, size: SCREEN, scale: .Whole { n: 1 } })
+        for name in ["1", "2"] {
+            let made = b.next_made()
+            let _ = b.choices.put(Wish { output: .Some("A"), workspace: .Some(name.clone()), show: show.clone(), made })
+            b.arts.push(Art { made, size: SCREEN, stage: .Working, child: scootkit.proc.Child.none() })
+        }
+        let _ = b.choices.put(Wish { output: .Some("A"), show: .Some(.Plain { color: RED }), made: b.next_made() })
+        // The first output is looked at while all places are taken.
+        let new = b.next_made()
+        let _ = b.choices.put(Wish { output: .Some("B"), show: show.clone(), made: new })
+        b.settle()?
+        assert b.arts.len() == 3 && b.arts.any({ a => a.made == new }) && !b.arts.any({ a => a.made == old })
         for a in mut b.arts { a.drop(mut b.leaving) }
     }? }
 }

@@ -40,8 +40,9 @@ pub fn Drawings.picture(mut a: Drawings, key: str, path: str) -> u32 {
 }
 
 /// Reads every picture's file.
-pub fn Drawings.open(mut a: Drawings) needs { std.sys.Fs, std.os.Libc } fails { scootbar.config.Refused } {
+pub fn Drawings.open(mut a: Drawings, mut disks: scootkit.disks.Disks) needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.sys.Fs, std.os.Libc } fails { scootbar.config.Refused } {
     for p in mut a.pictures {
+        if !disks.want([p.path.clone()]) { fail scootbar.config.Refused { why: "'${p.key}': cannot use ${p.path}: ${scootkit.disks.SILENT}" } }
         p.whole = .Some(try { scootbar.png.load(p.path)? } catch { scootbar.png.Unusable { why } => fail scootbar.config.Refused { why: "'${p.key}': cannot use ${p.path}: ${why}" } })
     }
 }

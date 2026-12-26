@@ -3,11 +3,12 @@
 
 A reload keeps what runs, a start has the built-in settings, and both take the file
 as soon as the disk lets go of whoever waits for it. A folder of PATH and a cursor theme
-there keep nobody from anything. Each time scoot has to answer, to start a program, and
+there keep nobody from anything, and a keyboard layout of the user's own comes when it can. Each time scoot has to answer, to start a program, and
 to end when it is told. The disk is that of stuck-disk.py, which says what it takes. Ends
 with 1 if something is wrong, and with 75 where there can be no such disk."""
 
 import importlib.util, os, shutil, subprocess, sys, tempfile, time
+sys.path.append(os.path.dirname(os.path.abspath(__file__)) + "/.."); import stopped
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("stuck", HERE + "/stuck-disk.py")
@@ -40,7 +41,7 @@ class Desk:
         """How long until it answers."""
         began = time.monotonic()
         with open(self.dir + "/said", "wb") as said:
-            self.server = subprocess.Popen([self.scoot, "--headless", "--socket", self.dir + "/ipc.sock"], env=self.env, stdout=said, stderr=said)
+            self.server = subprocess.Popen([self.scoot, "--headless", "--socket", self.dir + "/ipc.sock"], env=self.env, stdout=said, stderr=said, preexec_fn=stopped.tied())
         self.wait(lambda: os.path.exists(self.dir + "/ipc.sock"), "scoot has no socket")
         self.msg("outputs")
         return time.monotonic() - began
@@ -154,7 +155,35 @@ def whole(d):
     return f"up after {took * 1000:.0f} ms, a reload told after {told * 1000:.0f} ms"
 
 
-SCENES = [("a reload, with a config that cannot be looked up", reload("looked-up")), ("a reload, with a config that cannot be read", reload("read")), ("a start without the config", start), ("a folder of PATH", path), ("a cursor theme", cursors), ("the whole home", whole)]
+MINE = """default partial alphanumeric_keys
+xkb_symbols "basic" { include "us(basic)" name[Group1] = "Mine"; key <AD01> { [ eacute, Eacute ] }; };
+"""
+
+
+def keymap(d):
+    """A layout of the user's own: the plain one stands in, until it can be had."""
+    own = d.dir + "/config/xkb"
+    os.symlink(d.dir + "/disk/looked-up", own)
+    d.env["XKB_DEFAULT_LAYOUT"] = "mine"
+    took = d.start()
+    sign = lambda: "no key for" not in d.msg("type", "é")[1]
+    if sign():
+        raise Wrong("the layout is there before its disk answers")
+    if d.msg("type", "abc")[0] != 0:
+        raise Wrong("it cannot type plain letters")
+    os.makedirs(d.dir + "/mine/symbols")
+    with open(d.dir + "/mine/symbols/mine", "w") as f:
+        f.write(MINE)
+    os.unlink(own)
+    os.rename(d.dir + "/mine", own)
+    d.disk.close()
+    d.disk = None
+    d.wait(sign, "the user's own layout does not come when its disk answers")
+    d.works()
+    return f"up after {took * 1000:.0f} ms, and the own layout comes"
+
+
+SCENES = [("a reload, with a config that cannot be looked up", reload("looked-up")), ("a reload, with a config that cannot be read", reload("read")), ("a start without the config", start), ("a folder of PATH", path), ("a cursor theme", cursors), ("the whole home", whole), ("a keyboard layout of the user's own", keymap)]
 
 
 def main():

@@ -15,6 +15,7 @@ pub extern service Sys {
     fn prctl(option: i32, a: u64, b: u64, c: u64, d: u64) -> i32 fails { std.os.Errno } = "prctl"
     fn mmap(at: u64, n: std.ffi.CSize, prot: i32, flags: i32, fd: i32, offset: i64) -> std.ffi.Ptr<u8> = "mmap"
     fn munmap(at: u64, n: std.ffi.CSize) -> i32 = "munmap"
+    fn madvise(at: u64, n: std.ffi.CSize, advice: i32) -> i32 = "madvise"
     fn put_bytes(dst: u64, @ptr src: [u8], n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memcpy"
     fn move_bytes(@ptr mut dst: [u8], src: u64, n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memcpy"
     fn sigaction(signal: i32, @ptr act: [u8], @ptr old: Option<[u8]>) -> i32 fails { std.os.Errno } = "sigaction"
@@ -29,6 +30,33 @@ pub extern service Sys {
     fn epoll_ctl(epoll: i32, what: i32, fd: i32, @ptr event: [u8]) -> i32 fails { std.os.Errno } = "epoll_ctl"
     fn epoll_wait(epoll: i32, @ptr mut events: [u8], most: i32, ms: i32) -> i32 fails { std.os.Errno } = "epoll_wait"
 }
+
+/// The size of a large page where a page has 4 kB, on ARM and x86 alike.
+priv const LARGE: u64 = 0x20_0000
+priv const MADV_HUGEPAGE: i32 = 14
+priv const MADV_POPULATE_WRITE: i32 = 23
+priv const MADV_COLLAPSE: i32 = 25
+
+/// Puts large pages under `bytes`, which nobody has written yet and which is about to
+/// be drawn all over: that takes half the time then. Only those that lie in it whole, so
+/// that it takes no more memory. The rest of the program has none (see `prepare`), and
+/// the kernel looks at that only when a page is first touched.
+pub fn want_large(bytes: [u8]) needs { Sys } {
+    let at = Sys.address(bytes, bytes, std.ffi.CSize.from_u64(0)).raw()
+    let (from, to) = large_in(at, bytes.len())
+    if to <= from { return }
+    let size = std.ffi.CSize.from_u64(to - from)
+    let none = Sys.prctl(42, 0, 0, 0, 0) ?? 0
+    if none != 0 { let _ = Sys.prctl(41, 0, 0, 0, 0) ?? 0 }
+    let _ = Sys.madvise(from, size, MADV_HUGEPAGE)
+    // The heap has written its own few bytes in the first of them: that one is moved.
+    let _ = Sys.madvise(from, size, MADV_COLLAPSE)
+    let _ = Sys.madvise(from, size, MADV_POPULATE_WRITE)
+    if none != 0 { let _ = Sys.prctl(41, 1, 0, 0, 0) ?? 0 }
+}
+
+/// From where to where the large pages go that lie in `n` bytes at `at`; the same twice, or less, for none.
+priv fn large_in(at: u64, n: u64) -> (u64, u64) { ((at + LARGE - 1) / LARGE * LARGE, (at + n) / LARGE * LARGE) }
 
 /// Reusable `msghdr`, `iovec` and control buffers (64-bit Linux layouts).
 pub struct Message {

@@ -7,6 +7,7 @@ arrives. A sign the program refuses is counted, not wrong; one that arrives as
 another is. With two programs it also says what they do not agree on.
 """
 import json, os, pathlib, shutil, socket, subprocess, sys, tempfile, time
+sys.path.append(os.path.dirname(os.path.abspath(__file__)) + "/.."); import stopped
 
 LATIN = "".join(map(chr, range(0x20, 0x7f))) + "".join(map(chr, range(0xa1, 0x180))) + "€„“”‚‘’–—…«»№•·√ẞșțȘȚŷŵẃẁẅỳ"
 CYRILLIC = "".join(map(chr, range(0x400, 0x460))) + "ґҐ"
@@ -27,7 +28,7 @@ class Session:
         self.path, self.got = self.top + "/s", self.top + "/got"
         self.log = open(self.top + "/log", "w")
         self.p = subprocess.Popen([scoot, "--headless", "--socket", self.path, "--", "foot", "-c", "/dev/null", "sh", "-c", 'stty raw -echo; : > "$0"; exec cat >> "$0"', self.got],
-            env=env, stdout=self.log, stderr=self.log, start_new_session=True)
+            env=env, stdout=self.log, stderr=self.log, start_new_session=True, preexec_fn=stopped.tied())
         end = time.time() + 15
         while time.time() < end and not (os.path.exists(self.got) and self.ask({"type": "windows"}).get("windows")): time.sleep(.05)
         if not os.path.exists(self.got): raise SystemExit("no foot: " + pathlib.Path(self.top + "/log").read_text())

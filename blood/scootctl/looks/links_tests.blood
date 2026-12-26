@@ -40,3 +40,16 @@ test "what a killed one left is swept away, and nothing else" {
         for d in ["scoot-look-trial.7-1", "scoot-look-trial.x-1", "scoot-look-trial", "other.8-1", "scoot-look-trial.8-2"] { assert is_there("/t/${d}") }
     }
 }
+
+test "whoever takes a folder for a while first sweeps away what a killed one left" {
+    provide { std.sys.Host } {
+        std.r#test.with_temp_dir("scratch") { d =>
+            provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TMPDIR", d)?) } {
+                // No process has this number.
+                std.sys.Fs.create_dir("${d}/scoot-look-trial.999999999-1")?
+                let own = scratch("trial")?
+                assert own.starts_with("${d}/scoot-look-trial.") && is_there(own) && std.sys.Fs.list(d)?.len() == 1
+            }
+        }?
+    }
+}

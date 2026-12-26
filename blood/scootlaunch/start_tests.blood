@@ -42,3 +42,25 @@ test "an action of an entry is started by its own name and command, and counted 
         assert j.key == key && j.action == action && j.argv[j.argv.len() - 1] == last && j.name == "a.desktop" && j.folder == "/w" && j.by_bus
     }
 }
+
+test "a program is not started from, or in, a folder that does not answer" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("launch") { d =>
+            std.os.mkdir_all("${d}/near")?
+            std.sys.Fs.write("${d}/near/one", b"")?
+            provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("PATH", "${d}/far:${d}/near")?.set("HOME", "${d}/far/home")?) } {
+                let j = Job { key: "", name: "", argv: ["one", "x"], folder: "${d}/far/work" }
+                let a = scootkit.disks.with(scootkit.reach.pretend("${d}/far", ""))
+                j.leave_silent(mut a)?
+                assert j.argv == ["${d}/near/one", "x"] && j.folder == "" && j.homeless
+                let k = Job { key: "", name: "", argv: ["two"], folder: d.clone() }
+                let b = scootkit.disks.with(scootkit.reach.pretend("${d}/far", ""))
+                assert (try { k.leave_silent(mut b)?; "" } catch { Failed { why } => why }).contains("two is not on a disk that answers") && k.folder == d
+                // Another way to it is left.
+                k.by_bus = true
+                k.leave_silent(mut b)?
+                assert k.argv.len() == 0
+            }
+        }?
+    }
+}

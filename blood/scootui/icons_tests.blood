@@ -21,13 +21,13 @@ test "the folder nearest in size is taken, and the larger of two as near" {
 priv const RED: str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\" fill=\"#ff0000\"/></svg>"
 
 test "an icon is looked for in the theme, in those it builds on, and beside them" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { scootkit.sys.Sys, std.sys.Host, std.os.Libc } {
         std.r#test.with_temp_dir("icons") { d =>
             for f in ["A", "A/16", "B", "B/16", "hicolor", "hicolor/16"] { std.sys.Fs.create_dir("${d}/${f}")? }
             std.sys.Fs.write_atomic("${d}/A/index.theme", b"[Icon Theme]\nInherits=B,A\nDirectories=16,none\n[16]\nSize=16\n")?
             for t in ["B", "hicolor"] { std.sys.Fs.write_atomic("${d}/${t}/index.theme", b"[Icon Theme]\nDirectories=16\n[16]\nSize=16\n")? }
             for (f, color) in [("A/16/a", "ff0000"), ("B/16/a", "00ff00"), ("B/16/b", "00ff00"), ("hicolor/16/b", "0000ff"), ("hicolor/16/c", "0000ff"), ("d", "ffffff")] { std.sys.Fs.write_atomic("${d}/${f}.svg", std.bytes.of_str(RED.replace("ff0000", color)))? }
-            let i = Icons { theme: "A", bases: [d.clone()] }
+            let i = Icons { theme: "A", bases: [d.clone()], reach: scootkit.reach.patient(500) }
             for (name, want) in [("a", 0xffff0000u32), ("b", 0xff00ff00u32), ("c", 0xff0000ffu32), ("d", 0xffffffffu32)] {
                 let p = i.get(name, 16)
                 assert p.len() == 16 * 16 * 4 && std.bytes.load_u32_le(p, 8 * 68) == want
@@ -35,6 +35,11 @@ test "an icon is looked for in the theme, in those it builds on, and beside them
             assert i.folders.len() == 3
             for name in ["e", "", "../A/16/a", ".a", "${d}/A/../A/16/a.svg", "${d}", "${d}/none.png"] { assert i.get(name, 16).len() == 0 }
             assert i.get("${d}/A/16/a.svg", 30).len() == 30 * 30 * 4
+            // Of a disk that does not answer there are none, in the theme or by their path.
+            let far = Icons { theme: "hicolor", bases: [d.clone()], reach: scootkit.reach.pretend("${d}/hicolor", "") }
+            assert far.get("${d}/hicolor/16/c.svg", 16).len() == 0 && far.get("${d}/A/16/a.svg", 16).len() > 0
+            let gone = Icons { theme: "A", bases: [d.clone()], reach: scootkit.reach.pretend(d, "") }
+            assert gone.get("a", 16).len() == 0 && gone.bases.len() == 0
         }?
     }
 }

@@ -57,9 +57,9 @@ pub struct Panel {
     priv told: Option<scootui.draw.geom.Rect> = .None
 }
 
-pub fn Panel.new(move ui: scootlaunch.ui.Ui, move look: scootlaunch.look.Look, move text: scootui.draw.text.Text, kind: scootlaunch.layout.Kind, rows: i64, broad: i64, tall: i64, hint: str) -> Panel needs { std.sys.Env } {
+pub fn Panel.new(move ui: scootlaunch.ui.Ui, move look: scootlaunch.look.Look, move text: scootui.draw.text.Text, kind: scootlaunch.layout.Kind, rows: i64, broad: i64, tall: i64, hint: str, move reach: scootkit.reach.Reach) -> Panel needs { std.sys.Env } {
     let layout = scootlaunch.layout.at(kind, look.font_size, look.radius, 120, tall, rows)
-    let (skin, pictures) = (look.skin(), scootlaunch.picture.Pictures.new(look.icon_theme))
+    let (skin, pictures) = (look.skin(), scootlaunch.picture.Pictures.new(look.icon_theme, move reach))
     let motion = scootlaunch.motion.Motion.new(look.motion)
     Panel { ui: move ui, look: move look, kind, text: move text, rows, hint: hint.clone(), skin, pictures: move pictures, broad, tall, layout, motion }
 }
@@ -298,7 +298,7 @@ priv fn Panel.shade(mut p: Panel, top: i64) {
 }
 
 /// Paints one part of the panel into the band, from row `top` of the panel on.
-priv fn Panel.paint_part(mut p: Panel, part: scootlaunch.layout.Part, top: i64, high: i64) needs { std.sys.Fs, std.os.Libc } {
+priv fn Panel.paint_part(mut p: Panel, part: scootlaunch.layout.Part, top: i64, high: i64) needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.sys.Fs, std.os.Libc } {
     sized(mut p.band, high)
     scootui.draw.panel.ground(mut p.band, p.frame(), top, p.skin)
     match part {
@@ -351,7 +351,7 @@ priv fn Panel.highlight(mut p: Panel, bar: scootui.draw.geom.Rect, own: Option<s
     if alpha > 0 { p.band.fade(shape, scootui.draw.layer.Ink { color: c, alpha }, scootui.draw.panel.wash_reach(bar.w)) }
 }
 
-priv fn Panel.row(mut p: Panel, row: u64) needs { std.sys.Fs, std.os.Libc } {
+priv fn Panel.row(mut p: Panel, row: u64) needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.sys.Fs, std.os.Libc } {
     if row >= p.ui.list.end() { return }
     let e = p.ui.at(row).0
     let chosen = p.lit(row - p.ui.list.first)

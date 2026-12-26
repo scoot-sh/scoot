@@ -56,6 +56,7 @@ verdict wallpaper/bg-storm.py: python3 wallpaper/bg-storm.py $PROGRAMS/scoot $IT
 verdict hostile/stuck-disk.py: python3 hostile/stuck-disk.py $PROGRAMS/scoot $IT/scootbg $IT/scootnotify $IT/scootbar
 verdict hostile/stuck-home.py: python3 hostile/stuck-home.py $PROGRAMS/scoot $IT/scootlock
 verdict hostile/stuck-desktop.py: python3 hostile/stuck-desktop.py $IT/scoot
+verdict hostile/stuck-apps.py: python3 hostile/stuck-apps.py $PROGRAMS/scoot $IT/scootbar $IT/scootnotify $IT/scootbg $IT/scootlaunch
 needs wallpaper/bg-ways.sh (nix and the Rust sources in TREE): PATH=$IT:$BARE bash wallpaper/bg-ways.sh $TREE $AT 40
 # [the lock]
 verdict lock/lock-parity.sh: SCOOT=$HOST/scoot OUT=$AT/out bash lock/lock-parity.sh $OLD/lock-probe $IT/lock-probe idle typed
@@ -89,6 +90,7 @@ verdict compositor/layer-try.sh: SCOOT=$PROGRAMS/scoot bash compositor/layer-try
 verdict compositor/nested-compare.sh: HOST= bash compositor/nested-compare.sh $IT/scoot $OLD/scoot $AT/out
 verdict compositor/nested-host.py: python3 compositor/nested-host.py $OLD/scoot $IT/scoot "gestures 3"
 verdict compositor/twin-storm.py: SECONDS=100 JOBS=4 python3 compositor/twin-storm.py $OLD/scoot $IT/scoot 100 24
+verdict compositor/twin-ends.py: python3 compositor/twin-ends.py $IT/scoot
 verdict compositor/request-storm.py: python3 compositor/request-storm.py $IT/scoot --rounds 1 --seconds 5
 verdict compositor/number-storm.py: python3 compositor/number-storm.py $IT/scoot --rounds 1 --seconds 5
 verdict compositor/record.pl: perl compositor/record.pl --only checks $OLD/scoot $IT/scoot $PROGRAMS/scoot $(command -v foot)
@@ -103,6 +105,7 @@ needs compositor/far-tools.sh (nix, for wayvnc, wtype and wlrctl): bash composit
 needs card/gpu-absent.py (a compiler and Mesa): bash no-card.sh python3 $HERE/card/gpu-absent.py $OLD/scoot $IT/scoot
 needs card/gpu-outputs.py (REFUSE_SO and a GPU): bash no-card.sh python3 $HERE/card/gpu-outputs.py $OLD/scoot $IT/scoot
 needs card/seat.py (STANDIN_SO, which card/standin/make.sh builds): MSG=$PROGRAMS/scoot python3 card/seat.py $IT/scoot pointing two plugs
+needs card/seat-soak.py (STANDIN_SO, as for seat.py): MSG=$PROGRAMS/scoot python3 card/seat-soak.py $IT/scoot 2
 needs card/seat-talk.py (STANDIN_SO): python3 card/seat-talk.py $OLD/scoot $IT/scoot
 needs card/vkms-colors.py (vkms, root and REFUSE_SO): python3 card/vkms-colors.py $IT/scoot
 needs card/vkms-hostile.py (vkms, root and REFUSE_SO): python3 card/vkms-hostile.py $IT/scoot 1
@@ -127,6 +130,7 @@ verdict ctl/live.pl: perl ctl/live.pl --quick $OLD/scoot $IT/scoot $(command -v 
 verdict ctl/same.sh: PROBE_RUST=$RUST/ctl-probe bash ctl/same.sh 1 200 $PROGRAMS/ctl-probe $IT/ctl-probe
 # [several programs]
 verdict compositor/at-rest.py: ONLY=list python3 compositor/at-rest.py $PROGRAMS/scoot $IT/scootbar $IT/scootnotify $IT/scootlaunch
+verdict hostile/soak.py: python3 hostile/soak.py $IT $PROGRAMS/lock-check 1
 verdict hostile/wrong-start.py: python3 hostile/wrong-start.py $HOST/scoot $IT
 verdict hostile/wrong-settings.py: python3 hostile/wrong-settings.py $TREE $OLD $IT notify.toml
 verdict hostile/door.py: python3 hostile/door.py $PROGRAMS/scoot scoot=$IT/scoot bar=$IT/scootbar notify=$IT/scootnotify bg=$IT/scootbg looks=$IT/scootlaunch panel=$IT/scootlaunch
@@ -150,6 +154,15 @@ needs speed/parity.py (the Rust sources in TREE): python3 speed/parity.py $TREE 
 # [parts of programs, by probes]
 verdict lock/a11y.sh: bash lock/a11y.sh $IT/a11y-probe $OLD/a11y-probe 3 20 5
 verdict speed/dbus.sh: bash speed/dbus.sh $IT/dbus-probe $OLD/dbus-probe $TREE/crates/scoot-dbus/fuzz/corpus/dbus 5000 1000
+verdict pages/pages.py (settings, messages, examples, looks): python3 pages/pages.py $OLD $IT config messages blocks looks
+verdict pages/pages.py (what a setting does): python3 pages/pages.py $OLD $IT effects
+verdict pages/pages.py (the bar's settings): python3 pages/pages.py $OLD $IT bar
+verdict pages/pages.py (the bar's modules and clock): python3 pages/pages.py $OLD $IT modules clock
+verdict pages/pages.py (the notifier's and launcher's settings): python3 pages/pages.py $OLD $IT notify
+verdict pages/pages.py (keys): python3 pages/pages.py $OLD $IT keys
+verdict pages/pages.py (commands): python3 pages/pages.py $OLD $IT commands
+verdict pages/pages.py (window rules, the switcher, outputs, flags): python3 pages/pages.py $OLD $IT desk flags
+verdict pages/pages.py (the bar's icons, presses and flags; the wallpaper): python3 pages/pages.py $OLD $IT icons paper
 verdict speed/dbus-follow.sh: bash speed/dbus-follow.sh $IT/dbus-probe $OLD/dbus-probe
 verdict lock/font-bombs.py: python3 lock/font-bombs.py $IT/font-probe
 verdict speed/portal.sh: bash speed/portal.sh $IT/scoot-globalshortcuts-portal $OLD/scoot-globalshortcuts-portal $PROGRAMS/portal-probe $PROGRAMS/scoot 1
@@ -169,6 +182,7 @@ verdict plants-test.sh: QUICK=1 PLANTS=$IT/plants bash plants-test.sh
 verdict pretended-test.sh: ASK=$IT/pretended.sh bash pretended-test.sh
 verdict package/version.sh: bash package/version.sh $IT/label.sh
 verdict walks.sh: PATH=$IT:$BARE bash walks.sh scoot/grip_tests.blood
+verdict by-night.sh: PATH=$IT:$BARE bash by-night.sh 1 1 scoot-cursor
 verdict order-storms.sh: SCOOT_TEST_LOOKS=$LOOKS PATH=$IT:$BARE bash order-storms.sh 1 1 scootlaunch/looks/gallery_storm_tests.blood
 apart red-test.sh: it is this
 apart bloodtest-plants.py: with --blind it plants nothing, and then it says of every bug that it was passed over
@@ -187,6 +201,7 @@ counts speed/app-cost.py
 counts wallpaper/bg-cost.sh
 counts wallpaper/bg-pace.sh
 counts speed/blend.py
+counts speed/others-wait.py
 counts speed/build-rounds.sh
 counts speed/build-times.py
 counts bar/popup-kinds.py
@@ -194,6 +209,7 @@ counts bar/calls.sh
 counts compositor/compositor-cpu.sh
 counts compositor/compositor-dmabuf-cost.py
 counts compositor/flood.py
+counts compositor/reload.py
 counts compositor/corner-curves.sh
 counts speed/crowd-cost.py
 counts ctl/cost.sh
@@ -205,6 +221,7 @@ counts launch/launch-index.sh
 counts lock/lock-cost.sh
 counts look/look-cost.pl
 counts lock/memory-look.pl
+counts lock/lock-start.py
 counts speed/memory-parts.py
 counts compositor/motion-cpu.sh
 counts compositor/motion-curves.sh
@@ -229,6 +246,7 @@ counts compositor/xwayland-cost.sh
 helps bar/air.py
 helps leaves.py
 helps stopped.py
+helps growth.py
 helps as-other.sh
 helps wallpaper/bg-any.pl
 helps wallpaper/bg-curl
@@ -263,6 +281,22 @@ helps hostile/entrybomb.py
 helps hostile/fontbomb.py
 helps hostile/fontfuzz.py
 helps hostile/limits.py
+helps pages/blocks.py
+helps pages/clock.py
+helps pages/desk.py
+helps pages/bar.py
+helps pages/paper.py
+helps pages/flags.py
+helps pages/commands.py
+helps pages/config.py
+helps pages/effects.py
+helps pages/keys.py
+helps pages/looks.py
+helps pages/options.nix
+apart pages/options.py: it asks nix for the options of the modules, and no program
+helps pages/messages.py
+helps pages/read.py
+helps pages/settings.py
 helps hostile/lookbomb.py
 helps hostile/picbomb.py
 helps hostile/pictures.py

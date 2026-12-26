@@ -193,11 +193,8 @@ scan.blanks(d, false)
 || w > most
 >>>>
 
-<<<< scootbar/png.blood
-if bytes.len() > MAX_FILE
-====
-if false
->>>>
+# Not here: the second look at MAX_FILE in png.blood. It is for a file that grows while
+# it is read, after its size was told; no test can have that happen just then.
 
 <<<< scootbar/drawings.blood
 s.0 == n && s.1.width == side
@@ -258,19 +255,19 @@ e.name == own.name && e.told is .Some(_)
 >>>>
 
 <<<< scootbar/worn.blood  # a wrong line ends the start
-        if strict || given is .Some(p) && !opens(p) { fail Refused { why } }
+        if strict || given is .Some(p) && disks.answer([p.clone()]) && !opens(p) { fail Refused { why } }
 ====
         if true { fail Refused { why } }
 >>>>
 
 <<<< scootbar/worn.blood  # --check takes a wrong line
-        if strict || given is .Some(p) && !opens(p) { fail Refused { why } }
+        if strict || given is .Some(p) && disks.answer([p.clone()]) && !opens(p) { fail Refused { why } }
 ====
         if given is .Some(p) && !opens(p) { fail Refused { why } }
 >>>>
 
 <<<< scootbar/worn.blood  # a named file that is not there is passed over
-        if strict || given is .Some(p) && !opens(p) { fail Refused { why } }
+        if strict || given is .Some(p) && disks.answer([p.clone()]) && !opens(p) { fail Refused { why } }
 ====
         if strict { fail Refused { why } }
 >>>>
