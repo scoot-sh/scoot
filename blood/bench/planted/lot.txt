@@ -2758,3 +2758,60 @@ pub fn Paint.button_width(p: Paint, mut text: scootui.draw.text.Text, label: str
     if index >= u16(d, store + 6) { return false }
 ====
 >>>>
+
+<<<< scootui/draw/bound.blood  # shorten
+        chars += 1
+====
+>>>>
+
+<<<< scootui/draw/shape.blood  # Shape.new
+    Shape { scale: px.scale, width, height, lead, trail, dot, step, slot, right, fit: (right - lead - dot) / step + 1, caret_h: (height.to_f32() * 0.42).round().to_i64() }
+====
+    Shape { scale: px.scale, width, height, lead, trail, dot, step, slot, right, fit: (right + lead - dot) / step + 1, caret_h: (height.to_f32() * 0.42).round().to_i64() }
+>>>>
+
+<<<< scootui/draw/theme.blood  # Themes.index
+                    for d in listed(value) { if d.len() <= 256 && !d.contains("..") && t.shelves.len() - first < MAX_SHELVES { t.shelves.push(Shelf { path: d.clone() }) } }
+====
+                    for d in listed(value) { if d.len() < 256 && !d.contains("..") && t.shelves.len() - first < MAX_SHELVES { t.shelves.push(Shelf { path: d.clone() }) } }
+>>>>
+
+<<<< scootui/draw/field.blood  # code
+        if layout[i] == ')' { close = .Some(i) }
+====
+        if layout[i] != ')' { close = .Some(i) }
+>>>>
+
+<<<< scootui/draw/field.blood  # Field.paint
+    if chars > 0 && card.echoes { at = paint_echo(mut on, mut text, look, card, shape, careted, left, top) } else if chars > 0 { f.paint_dots(mut on, look, card, shape, left, middle, now) }
+====
+    if chars > 1 && card.echoes { at = paint_echo(mut on, mut text, look, card, shape, careted, left, top) } else if chars > 0 { f.paint_dots(mut on, look, card, shape, left, middle, now) }
+>>>>
+
+<<<< scootui/draw/field.blood  # code
+    while at < to && taken < 3 {
+====
+    while at < to && taken < 4 {
+>>>>
+
+<<<< scootui/draw/field.blood  # trimmed
+    while a < b && words[a] == ' ' { a += 1 }
+====
+    while a <= b && words[a] == ' ' { a += 1 }
+>>>>
+
+<<<< scootui/draw/text.blood  # stem
+            dot = path.len()
+====
+>>>>
+
+<<<< scootui/draw/message.blood  # Message.retire
+    if m.shown.voice is .None { return }
+====
+>>>>
+
+<<<< scootui/draw/screen.blood  # Band.keep
+    let (x, y) = (b.rect.x + r.x, b.rect.y + r.y)
+====
+    let (x, y) = (b.rect.x - r.x, b.rect.y + r.y)
+>>>>
