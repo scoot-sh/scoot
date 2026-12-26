@@ -210,6 +210,11 @@ test "a word from scoot starts the waits anew" {
     for want in [1u64, 2, 4, 8, 16, 32, 60, 60] { assert r.later() == want * SECOND }
     r.heard()
     assert r.later() == SECOND
+    // It is asked again at once only if it said something since the last time.
+    r.heard()
+    assert r.lost(10 * SECOND) && !r.lost(20 * SECOND)
+    r.heard()
+    assert r.lost(30 * SECOND)
 }
 
 test "a block's corners are the capsule's less its rim" {
@@ -279,4 +284,40 @@ test "much at once is taken in turns, and a broken line is let go of with its re
         assert m.fd < 0
         m.close()
     }? }
+}
+
+test "a press between two columns is for the nearer one, the first of two as near, and no mark of more stays" {
+    provide { std.os.Libc } {
+        let p = Plan { blocks: [Block { x: 0, width: 3, column: 4 }, Block { x: 6, width: 3, column: 5 }] }
+        for (x, column) in [(0i64, 4u64), (3, 4), (4, 4), (5, 5), (6, 5), (50, 5)] { assert p.hit(x) == Option<u64>.Some(column) }
+        assert room(56, 120).least == 3 && room(56, 240).least == 6
+        let m = Minimap.off()
+        let many = "{\"x\":0,\"width\":5,\"windows\":1,\"window\":7},".repeat(MAX_COLUMNS + 1)
+        assert told(mut m, "{\"type\":\"columns\",\"name\":\"DP-1\",\"workspace\":2,\"focused\":1,\"view_x\":0,\"view_width\":9,\"columns\":[${many[..many.len() - 1]}]}") && m.outputs[0].strip.truncated
+        assert told(mut m, HELLO) && !m.outputs[0].strip.truncated
+    }
+}
+
+test "what is said of a strip can be read, and columns that leave part of the screen empty leave it here" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let m = Minimap.off()
+        assert told(mut m, HELLO)
+        let out = b"{\"id\":1".to_vec()
+        m.value(b"DP-1", mut out)
+        out.push_byte('}')
+        let doc = std.json.Doc.parse(out.to_str()?)?
+        assert doc.root().get("value") is .Some(value) && value.get("columns") is .Some(columns) && columns.is_array()
+        // Half the screen, with a gap of a tenth between them.
+        let s = Strip { view_width: 1000, focused: 0, columns: [Column { x: 0, width: 200, windows: 1, window: 1, hue: 0 }, Column { x: 300, width: 200, windows: 1, window: 1, hue: 0 }] }
+        let p = Plan {}
+        plan(s, Room { inner: 92, gap: 2, least: 3 }, mut p)
+        assert p.blocks[0].width == 20 && p.blocks[1].width == 20
+        // Whoever is silent for now is not let go of.
+        let ends = scootkit.sys.pair()?
+        m.fd = ends.0
+        std.os.write_raw_all(ends.1, std.bytes.of_str("${HELLO.replace("\"workspace\":2", "\"workspace\":3")}\n"))?
+        m.ready(0)
+        assert m.fd == ends.0 && m.outputs[0].strip.workspace == 3
+        for fd in [ends.0, ends.1] { scootkit.sys.close(fd) }
+    }
 }

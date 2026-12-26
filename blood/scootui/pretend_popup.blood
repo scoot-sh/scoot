@@ -1,5 +1,6 @@
 /// What the pretended compositor has for popups that hang from a layer surface.
-/// It puts them where they ask to be, and never needs to turn or push one.
+/// It puts them where they ask to be, and never needs to turn or push one, but may
+/// have less room than they want.
 namespace scootui.pretend
 
 fn Compositor.placed(mut c: Compositor, id: u32, opcode: u32, w: [u32; 6]) {
@@ -51,16 +52,14 @@ fn Compositor.pop_asked(mut c: Compositor, id: u32, opcode: u32) {
 
 fn Compositor.tell_pop(mut c: Compositor, n: u64) {
     let p = c.faces[n].place
-    c.faces[n].told.push((c.serial, p.width, p.height))
-    c.say(c.faces[n].part, 0, [p.from[0].to_i32().to_u32(), (p.from[1] + p.from[3]).to_i32().to_u32(), p.width.to_u32(), p.height.to_u32()])
+    let (width, height) = c.fits(n)
+    c.faces[n].told.push((c.serial, width, height))
+    c.say(c.faces[n].part, 0, [p.from[0].to_i32().to_u32(), (p.from[1] + p.from[3]).to_i32().to_u32(), width.to_u32(), height.to_u32()])
     c.say(c.faces[n].pop, 0, [c.serial])
 }
 
 /// The user clicked elsewhere: popup `n` is over, and has to go.
 pub fn Compositor.dismiss(mut c: Compositor, n: u64) { if c.faces[n].pop != 0 { c.close(n) } }
-
-/// Surface `id` belongs to output `i`.
-pub fn Compositor.is_on(c: Compositor, n: u64, i: u64) -> bool { c.faces[n].output == c.outputs[i].number }
 
 /// How many objects of each kind the app has: what it forgot to let go shows here.
 /// Without `buffers` those are left out: a surface may have one or two.
@@ -68,7 +67,7 @@ pub fn Compositor.census(c: Compositor, buffers: bool) -> str {
     let kinds: [(str, Is); 10] = [("surfaces", .Surface), ("viewports", .Viewport), ("scales", .Fraction), ("layers", .Layer), ("regions", .Region), ("pools", .Pool), ("buffers", .Buffer), ("places", .Place), ("outputs", .Output), ("keyboards", .Keyboard)]
     let out = ""
     // An old seat takes no keyboard back.
-    for (name, kind) in kinds { if (buffers || kind != .Pool && kind != .Buffer) && (kind != .Keyboard || c.seat >= 3) { out = "${out} ${c.things.count({ t => t == kind })} ${name}" } }
+    for (name, kind) in kinds { if (buffers || kind != .Pool && kind != .Buffer && kind != .Keyboard) && (kind != .Keyboard || c.seat >= 3) { out = "${out} ${c.things.count({ t => t == kind })} ${name}" } }
     out
 }
 

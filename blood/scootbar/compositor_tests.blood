@@ -200,6 +200,14 @@ test "a bar that is to get longer waits for its size, and an action there is not
         p.says(list, 1, [])
         p.go()?
         assert p.b.link.toplevels == 0
+        // One that still comes after it was told to stop is let go of.
+        let _ = p.b.link.follow_windows(true)
+        let list = p.b.link.toplevels
+        assert p.b.link.follow_windows(false)
+        p.asked = []
+        p.says(list, 0, [0xff000100])
+        p.go()?
+        assert p.asked.any { a => a.0 == 0xff000100 && a.1 == 7 }
         p.ends()
     }? }
 }

@@ -100,3 +100,17 @@ test "numbers are written as they are" {
         assert (s.words.to_str() ?? "") == "${n}"
     }
 }
+
+test "a tooltip and a popup are wider and taller by their frames" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let t = scootbar.painter.square_text()?
+        let s = Sheet {}
+        s.words.push_str("a word that is quite long enough to be the widest of all there are")
+        s.row(.Nothing, .Plain)
+        for (bare, framed) in [
+            (scootbar.sheet_plan.of(s, mut t, 13.0, 8, 0), scootbar.sheet_plan.of(s, mut t, 13.0, 8, 3)),
+            (scootbar.sheet_plan.of_tip(s, mut t, 13.0, 8, 0), scootbar.sheet_plan.of_tip(s, mut t, 13.0, 8, 3)),
+        ] { assert (framed.width, framed.height) == (bare.width + 6, bare.height + 6) }
+        t.close()
+    }
+}
