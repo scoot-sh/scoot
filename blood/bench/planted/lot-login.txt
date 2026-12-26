@@ -309,3 +309,13 @@ s.most / 10 * 8
         let moved = !g.trim.list.rect.is_empty()
         g.trim.list.rect = scootui.draw.geom.NONE
 >>>>
+
+<<<< scoot-greet/trim.blood  # the list of people is still where it was over the window before
+    g.trim.menu_at = scootui.draw.geom.NONE
+====
+>>>>
+
+<<<< scoot-greet/trim.blood  # so is the list of sessions
+    g.trim.listed_at = scootui.draw.geom.NONE
+====
+>>>>
