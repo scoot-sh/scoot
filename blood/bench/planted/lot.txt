@@ -2666,3 +2666,4 @@ priv fn is_ascii_blank(c: u8) -> bool { c == ' ' || c >= 9 && c < 13 && c != 11 
 ====
         .Wheel(by) => a.panel.ui.roll(if by > 1 { 1 } else { -1 })
 >>>>
+
