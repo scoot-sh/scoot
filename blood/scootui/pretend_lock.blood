@@ -48,7 +48,12 @@ fn Compositor.lock_face(mut c: Compositor, id: u32, opcode: u32, w: [u32; 6]) {
         c.freed(id)
         return
     }
-    let .Some(k) = c.faces[n].told.find_index({ t => t.0 == w[0] }) else { return c.fail("a size is agreed to that was not told") }
+    c.agree(n, w[0])
+}
+
+/// The surface has it that the size told with `serial` is its own from now on.
+fn Compositor.agree(mut c: Compositor, n: u64, serial: u32) {
+    let .Some(k) = c.faces[n].told.find_index({ t => t.0 == serial }) else { return c.fail("a size is agreed to that was not told") }
     let (serial, width, height) = c.faces[n].told[k]
     c.faces[n].agreed = serial
     c.faces[n].due_width = width
