@@ -146,6 +146,8 @@ jobs:
           scoot=$(nix build --no-link --print-out-paths .#scoot-blood-all)/bin
           ICONS=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#adwaita-icon-theme)/share/icons
           export ICONS KEEP="$RUNNER_TEMP/hostile"
+          # What takes 50 ms elsewhere takes up to 54 here.
+          export MOST_MS=80
           # The probes are built beside the programs.
           mkdir "$RUNNER_TEMP/hostile-bin"
           ln -s "$scoot"/* "$RUNNER_TEMP/hostile-bin/"

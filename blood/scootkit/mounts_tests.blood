@@ -17,6 +17,9 @@ test "a path may hang where any step of it lies on a disk that may not answer" {
             ("home/abs", true), ("home/rel/y", true), ("home/chain", true), ("home/near", false), ("home/up", false), ("home/round", false), ("home/gone", false),
             ("./home//a", false), ("home/pictures/../../far", true), ("both/../far/x", true), ("both/../home/a", false),
         ] { if m.may_hang("${dir}/${path}") != hangs { std.r#test.fail_msg("${path}: ${!hangs}") } }
+        // All in one question, where each step is looked at once, are told what each is alone.
+        let all: Vec<str> = [ "${dir}/${p}" for p in ["home/chain", "home/abs", "home/near", "far/x", "home/a", "home/up", "both/x", "home/round", "home/chain", "once/x", "home/pictures/../../far", "auto", "home/gone"] ]
+        assert m.each_hangs_at(all) == [ m.hangs_at(p) for p in all ] && m.each_hangs_at([]).is_empty()
         // An overlay is as good as what it is made of.
         for (lower, upper, hangs) in [("home", "once", true), ("home:far", "home/pictures", true), ("home:both", "home/pictures", false), ("home", "none", true)] {
             let text = "${row(1, 0, "/", "ext4")}${row(2, 1, "${dir}/far", "nfs4")}${row(5, 1, "${dir}/both", "tmpfs")}${row(8, 1, "${dir}/once", "9p")}7 1 0:1 / ${dir}/auto rw - overlay x rw,lowerdir=${dir}/${std.text.join(lower.split(":"), ":${dir}/")},upperdir=${dir}/${upper},workdir=/none\n"
@@ -38,5 +41,39 @@ test "where the mounts are not known, or the root is far, everything may hang" {
         for parent in [0u32, 1] { assert !parse(row(1, parent, "/", "ext4")).may_hang("/etc") }
         // Those of this machine are read.
         assert read().all.len() > 0 && !may_hang("/proc/self/status")
+    }
+}
+
+test "what the kernel calls near may not hang, and where it is not to be asked nothing is near" {
+    provide { std.sys.Host, scootkit.sys.Sys } {
+        let m = read()
+        if m.near {
+            assert m.is_near("/") && m.is_near("/no/such/file")
+            // Behind another mount, and one that is no path from the root.
+            assert !m.is_near("/proc/self/status") && !m.is_near("/dev/null") && !m.is_near("etc")
+        }
+        for p in ["/", "/etc", "/etc/passwd", "/usr/bin/env", "/bin", "/tmp", "/run", "/proc/1", "/sys", "/none"] { if m.is_near(p) && m.may_hang(p) { std.r#test.fail_msg(p) } }
+        for (text, near) in [(row(1, 0, "/", "ext4"), true), (row(1, 0, "/", "nfs"), false), ("", false), ("${row(1, 0, "/", "ext4")}${row(2, 1, "/net", "autofs")}", false), ("${row(1, 0, "/", "ext4")}${row(2, 1, "/proc/sys/fs/binfmt_misc", "autofs")}", true)] {
+            assert parse(text).near == near && (near || !parse(text).is_near("/"))
+        }
+    }
+}
+
+test "who follows the mounts hears of nothing while nothing changes, and reads when he cannot hear" {
+    provide { std.sys.Host, std.os.Libc } {
+        let fd = follow()
+        assert fd >= 0
+        // Another program may mount something just now, though not ten times.
+        let quiet = false
+        for _ in 0..10 { if !changed(fd) { quiet = true; break } }
+        assert quiet
+        std.os.close_quiet(std.os.from_raw(fd))
+        // Nobody is at the other end.
+        let both: [u8; 8] = [0; 8]
+        provide { scootkit.sys.Sys } { let _ = scootkit.sys.Sys.pipe2(mut both, 0x80000)? }
+        let ours = std.bytes.load_u32_le(both, 0).to_i32()
+        std.os.close_quiet(std.os.from_raw(std.bytes.load_u32_le(both, 4).to_i32()))
+        assert changed(ours)
+        std.os.close_quiet(std.os.from_raw(ours))
     }
 }

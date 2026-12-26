@@ -146,15 +146,15 @@ if kind.is_empty() { out
 >>>>
 
 <<<< scoot/reload.blood
-|| o.values[i] == was.values[i] { continue }
+        if o.values[i] == was.values[i] { continue }
 ====
-{ continue }
+        if false { continue }
 >>>>
 
 <<<< scoot/reload.blood
-if o.values[i] == o.begun[i] ||
+if o.values[i] == o.begun[i] { continue }
 ====
-if o.values[i] == was.values[i] ||
+if o.values[i] == was.values[i] { continue }
 >>>>
 
 <<<< scoot/options.blood

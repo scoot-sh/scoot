@@ -26,18 +26,33 @@ pub struct Reach {
     priv ms: u64 = PATIENCE_MS
     /// Of a test: the mounts stay as they were given.
     priv fixed: bool = false
+    /// By which it hears that the mounts changed; -1 for one who reads them each time.
+    priv news: i32 = -1
 }
 
 /// For one who asks again and again over his life, and may not wait as long.
 pub fn patient(ms: u64) -> Reach needs { std.sys.Fs } { Reach { mounts: scootkit.mounts.read(), ms } }
 
+/// The same, for one who asks so often that he keeps a descriptor for it: he has to
+/// `close` it.
+pub fn lasting(ms: u64) -> Reach needs { std.sys.Fs, std.os.Libc } {
+    // First, so that no change is missed between the two.
+    let news = scootkit.mounts.follow()
+    Reach { mounts: scootkit.mounts.read(), ms, news }
+}
+
+pub fn Reach.close(mut r: Reach) needs { std.os.Libc } {
+    if r.news >= 0 { std.os.close_quiet(std.os.from_raw(r.news)) }
+    r.news = -1
+}
+
 /// Sees which mounts there are now. What was silent and is still there stays so.
-pub fn Reach.look(mut r: Reach) needs { std.sys.Fs } { if !r.fixed { r.mounts = scootkit.mounts.read() } }
+pub fn Reach.look(mut r: Reach) needs { std.sys.Fs, std.os.Libc } { if !r.fixed && (r.news < 0 || scootkit.mounts.changed(r.news)) { r.mounts = scootkit.mounts.read() } }
 
 /// Whether some disk was silent, and is not asked for that.
 pub fn Reach.has_silent(r: Reach) -> bool { !r.dead.is_empty() }
 
-/// One that knows what this one knows now.
+/// One that knows what this one knows now, with no descriptor.
 pub fn Reach.twin(r: Reach) -> Reach { Reach { mounts: r.mounts.clone(), dead: r.dead.clone(), program: r.program.clone(), ms: r.ms, fixed: r.fixed } }
 
 /// Those that were silent are asked again.
@@ -60,8 +75,11 @@ pub fn Reach.all(mut r: Reach, paths: [str]) -> Vec<bool> needs { std.sys.Clock,
     // Which of them are asked about, and the mount of each.
     let far: Vec<(u64, str)> = []
     let argv: Vec<str> = [r.program.clone(), WATCH, "${r.ms}", r.program.clone()]
+    let near = r.which_near(paths)
+    if !near.contains(false) { return near }
+    let all = r.mounts.each_hangs_at(paths)
     for i in 0..paths.len() {
-        let at = r.mounts.hangs_at(paths[i])
+        let at = if near[i] { "" } else { all[i].clone() }
         out.push(at == "")
         if at == "" || r.dead.contains(at) { continue }
         argv.push(paths[i].clone())
@@ -81,6 +99,19 @@ pub fn Reach.all(mut r: Reach, paths: [str]) -> Vec<bool> needs { std.sys.Clock,
         let (i, at) = far[k].clone()
         // Who cannot ask, as when nothing can be started, has heard nothing bad of the disk.
         if if k < said.len() { said[k] == 'y' } else { !late } { out[i] = true } else if !r.dead.contains(at) { r.dead.push(at) }
+    }
+    out
+}
+
+/// Which of `paths` the kernel says at once are on the root folder's disk. One on the
+/// way to another that is needs no question.
+fn Reach.which_near(r: Reach, paths: [str]) -> Vec<bool> needs { scootkit.sys.Sys } {
+    let out = [ false for _ in paths ]
+    if r.fixed { return out }
+    for i in 0..paths.len() {
+        let k = paths.len() - 1 - i
+        out[k] = paths[k + 1..].any({ x => x.starts_with(paths[k]) && x.len() > paths[k].len() && x[paths[k].len()..].starts_with("/") }) || r.mounts.is_near(paths[k])
+        if !out[k] { break }
     }
     out
 }

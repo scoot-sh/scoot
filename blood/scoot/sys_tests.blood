@@ -1,0 +1,26 @@
+/// Memory as the kernel gives it.
+namespace scoot.sys
+
+test "large pages go only where they lie in the bytes whole" {
+    let two = LARGE * 2
+    for (at, n, from, to) in [(LARGE, LARGE, LARGE, two), (LARGE, LARGE - 1, LARGE, LARGE), (LARGE + 16, LARGE, two, two), (16, two, LARGE, two), (16, two + LARGE, LARGE, LARGE * 3), (LARGE - 4096, 8192, LARGE, LARGE), (0, 0, 0, 0)] {
+        assert large_in(at, n) == (from, to)
+    }
+    let (from, to) = large_in(16, 64)
+    assert to <= from
+}
+
+test "a frame on large pages is as empty as before, and the rest of the program still has none" {
+    provide { Sys, scootkit.sys.Sys } {
+        let had = Sys.prctl(42, 0, 0, 0, 0)?
+        for none in [0u64, 1] {
+            let _ = Sys.prctl(41, none, 0, 0, 0)?
+            let frame: Vec<u8> = Vec.zeroed_u8(LARGE * 3)
+            want_large(frame)
+            assert Sys.prctl(42, 0, 0, 0, 0)? == none.to_i32()
+            assert !frame.any({ b => b != 0 })
+            want_large(frame[0..100])
+        }
+        let _ = Sys.prctl(41, had.to_u64(), 0, 0, 0)?
+    }
+}
