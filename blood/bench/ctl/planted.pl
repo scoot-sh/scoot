@@ -6,7 +6,7 @@
 # With $PLANTED (another list) and $TESTS (packages) it does so for those.
 #
 # Blood keeps machine code for every workspace of a user in ~/.cache/blood, and
-# 0.0.22 takes the code of g(A, B) for that of g(B, A) when A and B are
+# 0.0.22 took the code of g(A, B) for that of g(B, A) when A and B are
 # constants. So a bug could go unseen, or stay in the cache for the real
 # sources. Each bug gets a HOME of its own, a copy of one that knows only the
 # sources without bugs; one that is missed is tried again with an empty one.

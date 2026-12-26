@@ -14,16 +14,16 @@ set -u
 here=$(cd "$(dirname "$0")" && pwd); bugs=$here/screens2-bugs.txt work=$1 first=${2:-1} last=${3:-999}
 mkdir -p "$work"
 tar -C "$here/.." --exclude='.blood/k2*' --exclude=.blood/test-runs -c . | tar -C "$work" --warning=no-timestamp -x
-real=$HOME; export HOME=$work/home
-export BLOOD_DB=$work/.blood
+export BLOOD_PKG_CACHE=${BLOOD_PKG_CACHE:-${BLOOD_CACHE_DIR:-$HOME/.cache/blood}/v1/pkgs}; unset BLOOD_CACHE_DIR
+export HOME=$work.home BLOOD_DB=$work.db
 on() { [[ " ${STAGES:-$1} " = *" $1 "* ]]; }
 # Only a test that ran and failed has noticed something.
 fails() { grep -q 'failed=0 .*refused=0' <<< "$2" && return 1
     grep -q 'failed=[1-9]' <<< "$2" && echo "noticed by $1: $(grep -m1 '^blood failure\|fail cases\|^scoot' <<< "$2" | cut -c1-140)" || echo "DID NOT RUN: $(tail -2 <<< "$2" | cut -c1-200)"; }
 first_wrong() { grep -m1 'WRONG\|DIFFERENT\|Error' <<< "$1" | cut -c1-150 | grep . || echo "NOBODY SAYS WHAT, look at it: $(tail -1 <<< "$1" | cut -c1-150)"; }
 look() { # What the first that notices says.
-    # Of the caches only the packages stay, and the key they are signed with.
-    rm -rf "$HOME" "$BLOOD_DB"/k2* "$BLOOD_DB"/test-runs; mkdir -p "$HOME/.cache/blood"; cp -r "$real/.cache/blood/pkgs" "$real/.cache/blood/plan.key" "$HOME/.cache/blood/"; cd "$work/scoot" || exit 1
+    # Of the caches only the packages stay.
+    rm -rf "$HOME" "$BLOOD_DB"; mkdir -p "$HOME"; cd "$work/scoot" || exit 1
     said=$(blood build . --dev -o "$work/scoot.out" 2>&1) || { echo "DOES NOT BUILD: $( (grep -m1 rejected <<< "$said" || tail -2 <<< "$said") | cut -c1-250)"; return; }
     ! on tests || said=$(timeout 300 blood test . --timeout 60 2>&1)
     ! on tests || ! fails "a test" "$said" || return

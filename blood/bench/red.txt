@@ -148,6 +148,8 @@ verdict svg-hostile.py: python3 svg-hostile.py $AT/out $IT/svg-probe
 needs svg-icons.py (numpy, Pillow and resvg): python3 svg-icons.py $IT/svg-probe $(command -v resvg) $HERE/../scoot-cursor/mocu
 # [the tools themselves]
 apart cache-order.sh: Blood 0.0.22 fails it, so it has seen what is wrong
+apart cache-edits.py: Blood 0.0.22 fails it, 9 times in 30 steps
+apart cache-own.py: it compares two builds of any code; an old one has other bytes
 apart outside-numbers.py: it reads sources and no program; numbers-test.sh shows what it refuses
 verdict numbers-test.sh: NUMBERS=$IT/outside-numbers.py bash numbers-test.sh
 verdict leaves-test.sh: LEAVES=$IT/leaves.py bash leaves-test.sh
