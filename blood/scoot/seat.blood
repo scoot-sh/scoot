@@ -273,6 +273,9 @@ fn leave_pointer(mut w: World) {
 fn World.keeps_pointer(w: World) -> bool {
     if w.seat.drag is .Some(_) || w.seat.haul is .Some(_) { return true }
     if w.seat.buttons.is_empty() { return false }
+    // A program that opened a menu by the press has it on whatever of its is
+    // below: a menu can be dragged through and let go of on a line.
+    if !w.seat.press_bare && w.menu() is .Some(i) && w.popups[i].client == w.seat.press_client { return false }
     if w.seat.press_bare { true } else { w.seat.press_client == w.seat.pointer.client && w.has_id(w.seat.pointer) }
 }
 
@@ -395,15 +398,18 @@ pub fn World.button(mut w: World, time: u32, button: u32, down: bool) {
 }
 
 /// The first button going down gives what is under it the keyboard, and
-/// closes a menu it is outside of.
+/// closes the menu of another program.
 priv fn click(mut w: World) {
     if w.guard.is_shut() { return }
     let hit = w.under(w.seat.x, w.seat.y, .All)
     if w.menu() is .Some(i) {
-        if hit is .Some(h) && h.spot.client == w.popups[i].client && h.popup { return }
-        w.dismiss_menus()
-        w.settle()
-        hit = w.under(w.seat.x, w.seat.y, .All)
+        // What its own program is pressed on is that program's to judge: else
+        // the button that opened a menu would close it and open it again.
+        if hit is .Some(h) && h.spot.client == w.popups[i].client { if h.popup { return } } else {
+            w.dismiss_menus()
+            w.settle()
+            hit = w.under(w.seat.x, w.seat.y, .All)
+        }
     }
     if hit is .Some(h) {
         // A menu of an X client's leaves the keyboard where it is.

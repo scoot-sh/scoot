@@ -427,10 +427,28 @@ test "a menu that answers a click has the keyboard until a click elsewhere" {
     e.w.button(5, 0x110, true)
     e.w.button(6, 0x110, false)
     assert e.go() == "" && e.g.times(menu, 1) == 0 && e.w.seat.pointer.surface == slot_of(e.w, e.g, s)
-    // Its window is outside of it too.
+    // Its window hears of the press and closes it itself, or not: a button
+    // that opened a menu closes it.
     e.w.point(7, 100.0, 100.0)
     e.w.button(8, 0x110, true)
+    e.w.button(9, 0x110, false)
+    assert e.go() == "" && e.g.times(menu, 1) == 0 && e.w.seat.pointer.surface == e.slot() && e.w.seat.keyboard.surface == slot_of(e.w, e.g, s)
+    // Where nothing of that program's is.
+    e.w.point(10, 700.0, 500.0)
+    e.w.button(11, 0x110, true)
     assert e.go() == "" && e.g.times(menu, 1) == 1 && e.w.seat.keyboard.surface == e.slot()
+}
+
+test "a menu can be pressed open, dragged into and let go of" {
+    let e = up()
+    e.w.point(1, 20.0, 20.0)
+    e.w.button(2, 0x110, true)
+    let (s, _, _) = e.menu(e.w.clients[0].recent[0])
+    assert e.go() == "" && e.w.menu() == .Some(0)
+    e.w.point(3, 30.0, 30.0)
+    assert e.go() == "" && e.w.seat.pointer.surface == slot_of(e.w, e.g, s)
+    e.w.button(4, 0x110, false)
+    assert e.go() == "" && e.w.seat.pointer.surface == slot_of(e.w, e.g, s) && e.w.menu() == .Some(0)
 }
 
 test "a menu nobody asked for, or over another's, is over at once" {
