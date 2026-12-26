@@ -1,0 +1,11 @@
+/// What the C library does with memory that is let go of.
+namespace scoot.heap
+
+pub extern service Heap {
+    fn mallopt(what: i32, to: i32) -> i32 = "mallopt"
+}
+
+/// Whole pictures go back to the system once they are let go of. By itself the
+/// library keeps more and more of them after the first (M_MMAP_THRESHOLD grows),
+/// under whatever small thing was made after them.
+pub fn give_back() needs { Heap } { let _ = Heap.mallopt(-3, 1 << 20) }

@@ -13,7 +13,7 @@ With --rust the card refuses nothing and loses no answer, after which a screen o
 dark (RUST-BUGS.md, A6), the session does not leave again within half a second of its
 return, it may be told a second time of screens, and what it asks of a card
 that is another session's is only said."""
-import json, os, random, sys, time
+import json, os, random, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[1:1] = [HERE + "/standin", HERE + "/.."]
 RUST = "--rust" in sys.argv; sys.argv = [a for a in sys.argv if a != "--rust"]
 if len(sys.argv) not in (3, 4): sys.exit(__doc__)
@@ -91,15 +91,16 @@ def main():
         rest()
         for k in range(ROUNDS):
             for _ in range(60): step(); done += 1
-            left = {n: count(p)["dead children"] for n, p in them.items()}; rest(); s = counted(them, 4, {"the machine": {"processes": len(m.buffers)}})
+            left = {n: count(p)["dead children"] for n, p in them.items()}; rest(); s = counted(them, 4, {"the machine": {"buffers": len(m.buffers), "devices": len(m.opened), "files": len(os.listdir("/proc/self/fd"))}})
             for n in left: s[n]["dead in use"] = left[n]
             seen.append(s)
             if OUT: OUT.write(json.dumps({"round": k, "at": round(time.time() - begun)} | s) + "\n"); OUT.flush()
-            print(k, " ".join(f"{n}={s[n]['own KB']}K/{s[n]['files']}f/{s[n]['children']}c/{left[n]}z/{s[n]['rest ms']}ms" for n in them), f"{len(m.buffers)} buffers", flush=True)
+            print(k, " ".join(f"{n}={s[n]['own KB']}K/{s[n]['files']}f/{s[n]['children']}c/{left[n]}z/{s[n]['rest ms']}ms" for n in them), *(f"{v} {k}" for k, v in s["the machine"].items()), flush=True)
             if m.wrong and not RUST: raise Failed("; ".join(dict.fromkeys(m.wrong)))
-    except (Failed, OSError, TypeError) as e: bad.append(f"after {len(seen)} rounds: {e}"); print(r.log()[-1500:], *m.log[-int(os.environ.get("LINES", 40)):], sep="\n")
+    except (Failed, OSError, TypeError, subprocess.TimeoutExpired) as e: print(r.waits()[:3000]); bad.append(f"after {len(seen)} rounds: {e}"); print(r.log()[-1500:], *m.log[-int(os.environ.get("LINES", 40)):], sep="\n")
     if len(seen) >= 10: bad += judge(seen, len(seen) * 3600 / (time.time() - begun), 10 * len(seen) * 60 / (time.time() - begun))
     if m.wrong: print("asked wrongly:", "; ".join(dict.fromkeys(m.wrong)))
+    if os.environ.get("FILES"): print(*sorted(os.readlink(f"/proc/self/fd/{f}") for f in os.listdir("/proc/self/fd") if os.path.lexists(f"/proc/self/fd/{f}")), sep="\n")
     print(f"done: {done} things in {len(seen)} rounds" + f"; screens missed {missed} times" * bool(missed)); r.clear()
     print("\n".join("BAD " + b for b in bad) or "ok: nothing grows"); sys.exit(bool(bad))
 main()

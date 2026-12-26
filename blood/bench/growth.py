@@ -24,7 +24,7 @@ def counted(them, seconds=10, also=None):
     return got | (also or {})
 
 # What is little enough to be no matter, for the second half as a whole.
-ENOUGH = {"own KB": 256, "files": 1, "threads": 1, "children": 1, "dead children": 1, "rest ms": 2, "wakeups": 5, "processes": 1}
+ENOUGH = {"own KB": 256, "files": 1, "threads": 1, "children": 1, "dead children": 1, "rest ms": 2, "wakeups": 5, "processes": 1, "buffers": 1, "devices": 1}
 def slope(y):
     """The middle of all slopes between two points, and how sure it is that there is one."""
     n = len(y); pairs = [(y[j] - y[i]) / (j - i) for i in range(n) for j in range(i + 1, n)]
@@ -45,7 +45,7 @@ def judge(seen, an_hour=60, pace=10):
             m, z = slope(y); grows = z > 3 and max(m * (len(y) - 1), statistics.mean(y[-3:]) - statistics.mean(y[:3])) >= ENOUGH[what]
             print(f"{n:12} {what:14} {seen[0].get(n, {}).get(what, 0):9g} {y[0]:9g} {y[-1]:9g} {m * an_hour:9.1f} {z:6.1f}   {m * an_hour * 24 / pace:+.1f}{'   GROWS' if grows else ''}")
             if grows: bad.append(f"{n}: {what} grows")
-        if n != "the room" and len(pids := {s[n]["pid"] for s in seen if n in s}) > 1: bad.append(f"{n} was replaced {len(pids) - 1} times")
+        if len(pids := {s[n]["pid"] for s in seen if "pid" in s.get(n, {})}) > 1: bad.append(f"{n} was replaced {len(pids) - 1} times")
         # One or two that ended just now are no matter.
         if statistics.median(lying := [s[n].get("dead in use", 0) for s in late if n in s]) > 3: bad.append(f"{n}: up to {max(lying)} children that ended are not let go of while it is used")
     return bad

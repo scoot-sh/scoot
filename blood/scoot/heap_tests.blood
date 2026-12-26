@@ -1,0 +1,35 @@
+/// A desktop's pictures come and go for days.
+namespace scoot.heap
+
+/// KB of memory of our own.
+priv fn held() -> u64 needs { std.sys.Fs } {
+    for line in (std.sys.Fs.read_text("/proc/self/status") ?? "").lines() {
+        if line.starts_with("RssAnon:") { return std.num.parse_u64(line.replace("RssAnon:", "").replace("kB", "").trim()) ?? 0 }
+    }
+    0
+}
+
+/// A thousand rounds of three pictures; something small stays behind some, as a
+/// window's title does.
+priv fn rounds() -> Vec<Vec<u8>> {
+    let small: Vec<Vec<u8>> = []
+    for i in 0..1000 {
+        let pictures: Vec<Vec<u8>> = []
+        for k in 0..3 { pictures.push(Vec.zeroed_u8((i * 7 + k * 3) % 5 * 1_000_000 + 1_100_000)) }
+        for p in mut pictures { p[p.len() - 1] = 1 }
+        if i % 10 == 0 { small.push(Vec.zeroed_u8(3000)) }
+    }
+    small
+}
+
+test "after a thousand pictures no more is held than before" {
+    provide { std.sys.Host, Heap } {
+        give_back()
+        let before = held()
+        assert before > 0
+        let small = rounds()
+        let after = held()
+        assert small.len() == 100
+        assert after < before + 3000
+    }
+}
