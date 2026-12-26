@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """wire.py SCOOT: Wayland clients made by hand to cost the compositor much, each against
 one of its own. `others` are clients that ask for nothing but an answer."""
-import os, select, socket, sys, time
+import mmap, os, select, socket, sys, time
+from limits import NotRun
 from storms import apart, batch, cases, pile, pour, reap, refused, run, storm, waits
 
 FAR = 2147483647
@@ -110,12 +111,37 @@ def titles(w):
 
 # Files and pools.
 
+def on_huge_pages(size):
+    """A file on them that is as long as `size`. The kernel gives up only a whole one of them, never a part."""
+    fd = -1
+    try:
+        fd = os.memfd_create('h', 4); os.ftruncate(fd, size)
+        # They are set aside when the file is mapped, not before.
+        mmap.mmap(fd, size).close(); return fd
+    except OSError as e:
+        if fd >= 0: os.close(fd)
+        raise NotRun(f'no huge pages here ({e}); sudo sysctl vm.nr_hugepages=8 gives some')
+
+
 def huge_page_pool(w):
-    c, o = w.client('h'), w.client('o'); s = c.window('h')
-    try: fd = os.memfd_create('h', 4); os.ftruncate(fd, 2 << 20)
-    except OSError as e: w.notes.append(f'no huge pages here: {e}'); return waits(w, o, .3)
+    """Its file is shorter than the pool from the start."""
+    fd = on_huge_pages(2 << 20); c, o = w.client('h'), w.client('o'); s = c.window('h')
     b = c.shm.create_pool(fd, 4 << 20).create_buffer(0, 1000, 1000, 4000, 1); c.sync(); x = c.compositor.create_surface(); c.bind('wl_subcompositor').get_subsurface(x, s).set_desync()
     x.attach(b, 0, 0); x.damage(0, 0, 1000, 1000); x.commit(); s.commit(); c.sync(); w.still(); w.notes.append(refused(c)); waits(w, o, .3)
+
+
+def huge_page_pool_cut(w):
+    """Its file is cut after the first picture, and the next pool gets its place."""
+    o = w.client('o')
+    for k in range(4):
+        fd = on_huge_pages(4 << 20); c = w.client('h'); s = c.window('h'); b = c.shm.create_pool(fd, (4 << 20) - 70000).create_buffer(0, 1000, 1000, 4000, 1)
+        s.attach(b, 0, 0); s.damage(0, 0, 1000, 1000); s.commit(); c.sync(); w.still()
+        if c.gone: w.faults.append(f'a whole pool is not taken: {refused(c)}')
+        w.ask(type='screenshot', cursor=True)
+        os.ftruncate(fd, (0, 2 << 20)[k % 2]); os.close(fd); s.attach(b, 0, 0); s.damage(0, 0, 1000, 1000); s.commit(); c.sync(); w.still()
+        if w.proc.poll() is not None: return
+        w.notes.append(refused(c)); c.sock.close(); w.still()
+    waits(w, o, .3)
 
 
 def pool_shrinks_while_read(w):

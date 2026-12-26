@@ -115,6 +115,7 @@ needs card/vkms-steer.py (vkms, root and REFUSE_SO): python3 card/vkms-steer.py 
 needs card/vkms-storm.py (vkms, root and REFUSE_SO): python3 card/vkms-storm.py $IT/scoot random
 needs compositor/xwayland-compare.sh (X programs in TOOLS): bash compositor/xwayland-compare.sh $IT/scoot $OLD/scoot $AT/out
 needs compositor/xwayland-faults.sh (X programs in TOOLS): bash compositor/xwayland-faults.sh $IT/scoot $AT/out kill leaves frozen
+needs compositor/xwayland-forged.sh (X programs in TOOLS): MSG=$PROGRAMS/scoot bash compositor/xwayland-forged.sh $IT/scoot $AT/out
 # [looks and the command line]
 verdict look/look.sh: bash look/look.sh $OLD/scoot-look $IT/scoot-look $LOOKS 20
 verdict look/look-ctl.pl: perl look/look-ctl.pl $OLD/scoot $IT/scootctl $LOOKS --part 0/30

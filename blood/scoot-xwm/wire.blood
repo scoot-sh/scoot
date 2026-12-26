@@ -48,6 +48,8 @@ pub const STRUCTURE: u32 = 0x20000
 pub const SUBSTRUCTURE: u32 = 0x80000
 pub const REDIRECT: u32 = 0x100000
 pub const PROPERTY: u32 = 0x400000
+/// What a window manager must hear of the screen's own window.
+pub const ON_ROOT: u32 = SUBSTRUCTURE | REDIRECT
 
 /// A window of this program's. `visual` and `colormap` 0: as the root's.
 pub fn Out.create_window(mut o: Out, id: u32, parent: u32, at: Box4, depth: u8, visual: u32, colormap: u32, events: u32) {
@@ -349,10 +351,13 @@ priv fn i16_at(b: [u8], at: u64) -> i32 { std.bytes.load_i16_le(b, at).to_i32() 
 priv fn box_at(b: [u8], at: u64) -> Box4 { Box4 { x: i16_at(b, at), y: i16_at(b, at + 2), w: u16_at(b, at + 4), h: u16_at(b, at + 6) } }
 
 /// Reads the event in `b`, 32 bytes. `owners` is the number under which the
-/// server tells of selections' owners.
+/// server tells of selections' owners. Clients send three kinds to each other
+/// by custom: that a window is withdrawn, where a selection's content is, and
+/// messages. Any other from a client is a lie about what the server did.
 pub fn event(b: [u8], owners: u8) -> Event {
     let forged = b[0] & 0x80 != 0
     let kind = b[0] & 0x7f
+    if forged && kind != 18 && kind != 31 && kind != 33 { return .Other }
     match kind {
         17 => .Destroyed(u32_at(b, 8))
         18 => .Unmapped { window: u32_at(b, 8), forged }

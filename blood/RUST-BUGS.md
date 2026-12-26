@@ -32,6 +32,7 @@ in e1c2ab9c6, as `blood/*.md`.
 | A14 | **Locked with no way in**, when the home folder, or in it `~/.XCompose`, the look or the fonts alone, is on a disk that does not answer, such as a network drive whose machine is gone: the session is locked, the field never shows, and the locker cannot even be ended with SIGTERM | live | `bench/hostile/stuck-home.py`; the home is read by the process that holds the lock |
 | A15 | **The whole desktop hangs for good**, SIGTERM or not, at a reload whose config is on a disk that does not answer, and at the start of any program with a folder of `PATH` there. With the config, the cursor theme or the home there, a session does not begin | live | `bench/hostile/stuck-desktop.py`; the event loop reads the files and starts the programs |
 | A16 | **The bar, the notifier, the wallpaper daemon and the launcher hang at the start** when their settings, what they kept or the whole home is on a disk that does not answer; the notifier also with the first notification whose command is looked for in a folder of `PATH` there | live | `bench/hostile/stuck-apps.py`; each reads its files itself |
+| A17 | **The session ends, with all windows, by one character.** A key's name that holds the character with the number 0 is a panic (exit -6): in a `key` request on the control socket, and in `config.toml` as a key of `[binds]` or a combination in `[global_shortcuts]`, at the start and at a reload. It can be reached in the program as it is shipped | live | `compositor/input.rs`, `keysym_named`, and the one in `global_shortcuts.rs`; xkbcommon 0.9.0 `xkb/mod.rs:334`, `NulError` |
 
 ## scoot
 
@@ -134,6 +135,8 @@ steps and rules (`twin_steps.py`, `twin_wanted.py`) name the row where they are 
 | S42 | `_NET_CLIENT_LIST_STACKING` lists each window twice; copied types list `TEXT` three times | live | Smithay |
 | S43 | A window that draws its own shadow gets the tile's size without it. **Blood does the same** | live | `_GTK_FRAME_EXTENTS` |
 | S44 | X errors are logged for windows that are gone | live | |
+| S86 | One X program can keep all windows of X programs from the screen until Xwayland starts anew: it sends a false `KeymapNotify`, whose bytes are taken for the number of a request | live | `bench/compositor/xwayland-forged.sh`, `keys`; Smithay or x11rb, not looked for |
+| S87 | One X program can make another's window leave the desktop: it sends word, as if from the server, that it is gone | live | the same, `events` |
 
 ### The session: lock, clipboard, settings, control socket
 
@@ -184,6 +187,7 @@ steps and rules (`twin_steps.py`, `twin_wanted.py`) name the row where they are 
 | T15 | `version`, `outputs`, `windows` ignore words after them. **Blood does the same** | live | `scootctl/src/msg.rs` |
 | T16 | `look validate` refuses a good look when the installed `foot` is too old to know `--check-config`; `look apply` takes it, with foot's older colors | live, a pretended foot; `apply` read | `scootctl/src/look/apply.rs`, `check_foot_fragment`: the second refusal is an error, whatever it says |
 | T17 | `scoot-look import-base16 scheme.yaml --extends afterglow --out …/solarized-green`, the second example of its page, is refused: the scheme's own name must be the folder's. Blood names the look after the folder when no `--name` is given | live | `scoot-look/src/main.rs`: "does not match directory" |
+| T18 | `look install` tries only the lowest address of the wallpaper's host; when that one does not answer, the look is refused though others do | read | `install.rs`, `fetch_url_wallpaper` |
 
 ## scoot-dbus
 
@@ -235,6 +239,7 @@ steps and rules (`twin_steps.py`, `twin_wanted.py`) name the row where they are 
 | L10 | `a\\\\;b` in a list is read as an escaped semicolon. **Blood does the same** | read | |
 | L11 | The launcher does not open with one wrong line in `launch.toml`, or a `font` in it that is gone; pressed from a key, that is seen as nothing happening | live | `panel.rs`, "bad is a loud refusal" |
 | L12 | With no descriptor left, a second launcher that says to close keeps the open panel busy: a whole processor core until there is one again | live (`bench/hostile/door.py`) | `socket.rs` `accept_close`: any error is "nobody there", and `poll` returns at once |
+| L13 | A FIFO as `launch.toml` that nobody writes to holds the launcher for ever, and nothing opens | read | `src/config.rs`, `load` |
 
 ## scootnotify
 
