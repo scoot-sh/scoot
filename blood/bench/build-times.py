@@ -5,7 +5,8 @@ on the machine moves less. A step is WHAT-AFTER, each for "rust" and then "blood
 
   tests     Rust only BUILDS its tests; Blood builds and runs its own
   programs  every program, released as it is shipped
-  fast      the same, with Rust set to build quickly: less optimized, in 256 parts, keeping what helps an edit
+  fast      the same, both set to build quickly. Rust: less optimized, in 256 parts, keeping what helps
+            an edit. Blood: `blood-build --quick`, not optimized
   desk      the bar's tests alone, with all that makes an edit quick; Blood runs them too
   bar       the same, and Rust runs its own as well, far from the buses and the session of this machine
   suite     as tests, and Rust runs all of its own, as far away. The suites are not of the same size:
@@ -15,7 +16,8 @@ on the machine moves less. A step is WHAT-AFTER, each for "rust" and then "blood
   same      again, without a change
   leaf      after an edit in a function of the bar's clock
   scoot     after an edit in the compositor's clock for frames
-  shared    after an edit in the easing curves that programs share (scootui, scootkit)
+  shared    after an edit in the fade that the compositor shares with the bar and the wallpaper (scoot-rt, scootkit)
+  apps      after an edit in the motion that only the shell apps share (scootui)
 
 An edit is code that cannot be left out, another one each time. "nothing" comes first. After
 LIMIT seconds (185) it ends with 75: given again it goes on, and the parts are added up. A part of Rust that
@@ -32,7 +34,9 @@ def show(save):
         print("%-18s rust %-42s blood %s" % (step, cell("rust"), cell("blood")))
 if sys.argv[1] == "show": show(sys.argv[2]); sys.exit()
 RUST, BLOOD, SAVE = map(os.path.realpath, sys.argv[1:4]); LIMIT = int(os.environ.get("LIMIT", 185))
-TARGET = os.environ.get("TARGET", RUST + "/target"); STORE = BLOOD + "/blood/.blood-times"
+TARGET = os.environ.get("TARGET", RUST + "/target"); STORES = BLOOD + "/blood/.blood-times"
+# What is built quickly has a folder of its own, so that neither finds what the other built.
+def store(what): return STORES + ("/fast" if what == "fast" else "/whole")
 # What a command that is ended leaves behind comes to us, so that its time is counted too.
 ctypes.CDLL(None).prctl(36, 1, 0, 0, 0)
 def rest():
@@ -40,25 +44,43 @@ def rest():
         while True: os.waitpid(-1, 0)
     except ChildProcessError: pass
 rust_env = dict(os.environ, CARGO_TARGET_DIR=TARGET, CARGO_NET_OFFLINE="true", RUSTC_WRAPPER="", CARGO_PROFILE_DEV_DEBUG="line-tables-only", CARGO_INCREMENTAL="0")
-fresh = STORE + "/home"
-def blood_env():
-    os.makedirs(fresh + "/.cache/blood", exist_ok=True)
-    if not os.path.exists(fresh + "/.cache/blood/pkgs"): shutil.copytree(os.path.expanduser("~/.cache/blood/pkgs"), fresh + "/.cache/blood/pkgs")
-    return dict(os.environ, HOME=fresh, BLOOD_DB=STORE + "/store", TMPDIR="/tmp")
+# Blood keeps things in its store and, for the whole machine, in a cache. Both are in a folder of
+# ours that is empty at first but for the packages, which were downloaded; nobody else's is touched.
+CACHE = os.environ.get("BLOOD_CACHE_DIR") or os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "blood")
+def blood_env(what):
+    fresh = store(what) + "/home"; pkgs = fresh + "/.cache/blood/pkgs"
+    if not os.path.exists(pkgs): shutil.copytree(CACHE + "/pkgs", pkgs + ".part"); os.rename(pkgs + ".part", pkgs)
+    return dict({k: v for k, v in os.environ.items() if k not in ("BLOOD_CACHE_DIR", "XDG_CACHE_HOME", "BLOOD_PROGRAMS")}, HOME=fresh, BLOOD_DB=store(what) + "/store", TMPDIR="/tmp")
 # The edits: a number that no caller gives, in a function that is used.
 EDITS = {
     ("rust", "leaf"): ("crates/scootbar/src/modules/clock/format.rs", "    pub fn at(t: i64, local: Local) -> Self {\n", "        if t == -%d { return Self::at(0, local); }\n"),
-    ("rust", "shared"): ("crates/scootui/src/motion.rs", "    pub fn new(curve: Curve, duration_ms: u32, bounce: f32) -> Self {\n", "        if duration_ms == %d { return Self::NONE; }\n"),
+    ("rust", "shared"): ("crates/scoot-rt/src/fade.rs", "    pub fn progress(self, elapsed: Duration) -> f64 {\n", "        if elapsed == Duration::from_nanos(%d) { return 0.0; }\n"),
+    ("rust", "apps"): ("crates/scootui/src/motion.rs", "    pub fn eased(&self, start: Instant, now: Instant) -> f32 {\n", "        if self.duration == Duration::from_nanos(%d) { return 0.0; }\n"),
     ("rust", "scoot"): ("crates/scoot/src/compositor/frame_grid.rs", "fn offset(index: u64) -> Duration {\n", "    if index == %d { return Duration::ZERO; }\n"),
     ("blood", "scoot"): ("blood/scoot/pace.blood", "pub fn next_beat(now: u64) -> u64 {\n", "    if now == %d { return 0 }\n"),
     ("blood", "leaf"): ("blood/scootbar/clock.blood", "pub fn Clock.at(now: i64, offset: i64, move letters: str, period: i64) -> Clock {\n", "    let now = if now == -%d { 0 } else { now }\n"),
-    ("blood", "shared"): ("blood/scootkit/ease.blood", "pub fn Fade.new(ms: u32, curve: Curve) -> Option<Fade> {\n", "    if ms == %d { return .None }\n"),
+    ("blood", "shared"): ("blood/scootkit/ease.blood", "pub fn Fade.at(f: Fade, elapsed: u64) -> f64 {\n", "    if elapsed == %d { return 0.0 }\n"),
+    ("blood", "apps"): ("blood/scootui/draw/ease.blood", "pub fn Flip.level(f: Flip, now: u64, motion: scootui.draw.look.Motion) -> f32 {\n", "    if now == %d { return 0.0 }\n"),
 }
-def change(who, after):
+def write(who, after, number):
     name, line, more = EDITS[who, after]; path = (RUST if who == "rust" else BLOOD) + "/" + name
-    text = open(path).read(); text = re.sub(re.escape(line) + re.escape(more).replace("%d", r"\d+"), lambda _: line, text)
+    was = open(path).read(); text = re.sub(re.escape(line) + re.escape(more).replace("%d", r"\d+"), lambda _: line, was)
     if text.count(line) != 1: sys.exit("nowhere to edit in " + path)
-    open(path, "w").write(text.replace(line, line + more % (3_000_000_000 + int(time.time() * 10) % 1_000_000_000)))
+    if number: text = text.replace(line, line + more % number)
+    if text != was: open(path, "w").write(text)
+def change(who, what, after):
+    """An edit more. Blood's stores take turns with one set of sources: each finds again what it was
+    built from, or it would pay for the edits that another one was timed with."""
+    number = 3_000_000_000 + int(time.time() * 10) % 1_000_000_000 if (who, after) in EDITS else 0
+    if who == "rust":
+        if number: write(who, after, number)
+        return
+    path = store(what) + ("/desk" if what in ("desk", "bar") else "") + "/edits.json"
+    made = json.load(open(path)) if os.path.exists(path) else {}
+    if number: made[after] = number
+    for w, a in EDITS:
+        if w == who: write(w, a, made.get(a, 0))
+    os.makedirs(os.path.dirname(path), exist_ok=True); json.dump(made, open(path, "w"))
 RUST_PROGRAMS = ["scoot", "scootbar", "scootbg", "scootlaunch", "scootnotify", "scootlock", "scootgreet", "scoot-look", "scoot-globalshortcuts-portal"]
 def commands(who, what):
     if what in ("desk", "bar", "suite") and (who, what) != ("blood", "suite"):
@@ -67,7 +89,7 @@ def commands(who, what):
             if what != "suite": far.update(CARGO_INCREMENTAL="1", CARGO_TARGET_DIR=TARGET + "-desk")
             far.update({k: run for k in ("XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME")}, XDG_RUNTIME_DIR=run, DBUS_SESSION_BUS_ADDRESS="unix:path=" + run + "/no", DBUS_SYSTEM_BUS_ADDRESS="unix:path=" + run + "/no")
             return [(["cargo", "nextest", "run", *(["--workspace"] if what == "suite" else ["-p", "scootbar"]), "--no-fail-fast"] + (["--no-run"] if what == "desk" else []), RUST, far)]
-        return [(["blood", "test", "scootbar", "--timeout", "60"], BLOOD + "/blood", dict(blood_env(), BLOOD_DB=STORE + "/desk"))]
+        return [(["blood", "test", "scootbar", "--timeout", "60"], BLOOD + "/blood", dict(blood_env(what), BLOOD_DB=store(what) + "/desk"))]
     if who == "rust":
         if what == "tests": return [(["cargo", "nextest", "run", "--workspace", "--no-run"], RUST, rust_env)]
         profile, env = ["--release"], rust_env
@@ -75,20 +97,20 @@ def commands(who, what):
             profile, env = ["--profile", "fast-release"], dict(rust_env, CARGO_INCREMENTAL="1")
             for word in ('inherits="release"', "opt-level=2", "codegen-units=256", "lto=false", "incremental=true"): profile += ["--config", "profile.fast-release." + word]
         return [(["cargo", "build"] + profile + [x for p in RUST_PROGRAMS for x in ("-p", p)], RUST, env)]
-    if what in ("tests", "suite"): return [([BLOOD + "/scripts/blood-test", "--timeout", "60"], BLOOD, blood_env())]
-    return [([BLOOD + "/scripts/blood-build"], BLOOD, dict(blood_env(), BLOOD_DB=STORE + "/store"))]
+    if what in ("tests", "suite"): return [([BLOOD + "/scripts/blood-test", "--timeout", "60"], BLOOD, blood_env(what))]
+    return [([BLOOD + "/scripts/blood-build"] + (["--quick"] if what == "fast" else []), BLOOD, blood_env(what))]
 def used(): u = resource.getrusage(resource.RUSAGE_CHILDREN); return u.ru_utime + u.ru_stime
 def step(who, what, after):
-    whole = (TARGET + "-desk" if who == "rust" else STORE + "/desk") + "/.whole"
+    whole = (TARGET + "-desk" if who == "rust" else store(what) + "/desk") + "/.whole"
     # The first builds all, whatever was edited.
-    if what in ("desk", "bar") and not os.path.exists(whole): change(who, after); after = "first"
+    if what in ("desk", "bar") and not os.path.exists(whole): change(who, what, after); after = "first"
     name = "%s %s-%s" % (who, what, after); half = SAVE + ".half"; began = time.time()
     wall, cpu, parts, left = 0, 0, 0, None
     if os.path.exists(half):
         was_name, wall, cpu, parts, left = json.load(open(half)); os.remove(half)
         if was_name != name: sys.exit("%s was only half done: go on with that, or delete %s" % (was_name, half))
-    elif after == "nothing": shutil.rmtree(TARGET if who == "rust" else STORE, ignore_errors=True)
-    elif after not in ("same", "first"): change(who, after)
+    elif after == "nothing": shutil.rmtree(TARGET if who == "rust" else store(what), ignore_errors=True)
+    if after != "first" and left is None: change(who, what, after)
     todo = commands(who, what)
     if left is not None: todo = [c for c in todo if c[0] in left]
     while todo:
@@ -105,7 +127,7 @@ def step(who, what, after):
         if ended:
             json.dump([name, wall, cpu, parts + 1, ended + [c[0] for c in todo]], open(half, "w"))
             print("%s: not done after %.0f s; give the same command again" % (name, wall)); sys.exit(75)
-    disk = int(subprocess.run(["du", "-sm", TARGET if who == "rust" else STORE], capture_output=True, text=True).stdout.split()[0]) if after == "nothing" else 0
+    disk = int(subprocess.run(["du", "-sm", TARGET if who == "rust" else store(what)], capture_output=True, text=True).stdout.split()[0]) if after == "nothing" else 0
     if after == "first": open(whole, "w").close()
     kept = json.load(open(SAVE)) if os.path.exists(SAVE) else {}
     kept.setdefault(name, []).append([wall, cpu, parts, disk]); json.dump(kept, open(SAVE, "w"))

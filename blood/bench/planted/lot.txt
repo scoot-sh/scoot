@@ -407,3 +407,62 @@ priv fn safe(name: str) -> str { if name == "region" || name == "layer" || name 
 ====
     while bar < dot && b[bar] != '_' { bar += 2 }
 >>>>
+
+<<<< scoot/desk.blood  # Desk.tell
+        let i = d.told.find_index({ x => x.output == o.id }) ?? d.told.len()
+====
+        let i = d.told.find_index({ x => x.output != o.id }) ?? d.told.len()
+>>>>
+
+<<<< scoot/help.blood  # json
+    ipc.put_texts(mut out, "look", [ c.clone() for c in scootctl.LOOK_COMMANDS ])
+====
+>>>>
+
+<<<< scoot/layer.blood  # Wish.place
+    let (top, bottom) = (if k.anchor & 1 != 0 { k.margin[0] } else { 0 }, if k.anchor & 2 != 0 { k.margin[2] } else { 0 })
+====
+    let (top, bottom) = (if k.anchor & 1 != 0 { k.margin[0] } else { 0 }, if k.anchor & 2 != 1 { k.margin[2] } else { 0 })
+>>>>
+
+<<<< scoot/scene.blood  # World.compose
+                    wear.limit = .Some(w.whole_pixels(o, r.limit.moved(0 - left, 0 - top)))
+====
+                    wear.limit = .Some(w.whole_pixels(o, r.limit.moved(0 + left, 0 - top)))
+>>>>
+
+<<<< scoot/scene.blood  # stretched
+        y1: to.y0 + (r.y1 - from.y0 + 1) * to.height() / h + 2
+====
+        y1: to.y0 + (r.y1 - from.y0 - 1) * to.height() / h + 2
+>>>>
+
+<<<< scoot/stack.blood  # restack
+        let root = Root { spot: Spot { client: x.client, surface: x.surface }, shell: x.id, output: x.output, kind: .Window, stays: x.floating, x: x.slot.x0 - x.geometry.x0, y: x.slot.y0 - x.geometry.y0 }
+====
+        let root = Root { spot: Spot { client: x.client, surface: x.surface }, shell: x.id, output: x.output, kind: .Window, stays: x.floating, x: x.slot.x0 - x.geometry.x0, y: x.slot.y0 + x.geometry.y0 }
+>>>>
+
+<<<< scoot/surface.blood  # World.create_region
+    if r == w.clients[c].regions.len() { w.clients[c].regions.push(Region { live: true }) } else { w.clients[c].regions[r].live = true }
+====
+    if r == w.clients[c].regions.len() { w.clients[c].regions.push(Region { live: true }) } else { w.clients[c].regions[r].live = false }
+>>>>
+
+<<<< scoot/surface.blood  # viewport_fits
+    if size is .None && (k.w % 256 != 0 || k.h % 256 != 0) {
+====
+    if size is .None && (k.w % 256 != 0 && k.h % 256 != 0) {
+>>>>
+
+<<<< scoot/surface.blood  # World.viewport_request
+            if x == -256 && y == -256 && width == -256 && height == -256 { set_crop(mut w.clients[c].surfaces[s].pending, .None); return }
+====
+            if x == -256 || y == -256 && width == -256 && height == -256 { set_crop(mut w.clients[c].surfaces[s].pending, .None); return }
+>>>>
+
+<<<< scoot/tether.blood  # World.get_tether
+    let new = Tether { id, surface: s, locked, once: lifetime == scoot.zwp_pointer_constraints_v1.LIFETIME_ONESHOT, everywhere: area.id == 0, next_everywhere: area.id == 0 }
+====
+    let new = Tether { id, surface: s, locked, once: lifetime == scoot.zwp_pointer_constraints_v1.LIFETIME_ONESHOT, everywhere: area.id == 0, next_everywhere: area.id != 0 }
+>>>>

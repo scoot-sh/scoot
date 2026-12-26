@@ -188,6 +188,9 @@ test "a hold for once ends when the pointer goes, one for good comes back with i
         let l = e.g.fresh()
         scoot.ask.zwp_pointer_constraints_v1_lock_pointer(mut e.g.out, HOLDS, l, e.s, POINTER, 0, lifetime)
         assert e.go() == "" && e.g.times(l, 0) == 1
+        // It named no area, and a commit does not give it one.
+        scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+        assert e.go() == ""
         let _ = e.w.act(.FocusWorkspace { dir: .Down })
         assert e.go() == "" && !e.w.seat.pointer.is_some()
         let _ = e.w.act(.FocusWorkspace { dir: .Up })

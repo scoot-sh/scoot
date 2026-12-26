@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# blood-build [PROGRAM...]: the programs of scoot as they are shipped, or those named, such
-# as `scootbar`, side by side, into blood/.blood/programs/bin/.
+# blood-build [--quick] [PROGRAM...]: the programs of scoot as they are shipped, or those named,
+# such as `scootbar`, side by side, into blood/.blood/programs/bin/. --quick does not optimize them:
+# built sooner, but slower and larger, to try an edit. They go into blood/.blood/quick/bin/.
 #
 # Each has a folder of its own for what Blood keeps. Blood 0.0.22 finds in a folder only
 # what its last build needed: ten programs that share one drive each other out, and an
@@ -13,11 +14,12 @@
 # `scripts/blood-fresh scripts/blood-build`, which leaves them where BLOOD_PROGRAMS says.
 #
 # The folders take 2.2 GB for all programs, and about 1 MB more with each edit. It
-# says how much at the end; blood/.blood/programs/ can be deleted at any time.
+# says how much at the end; blood/.blood/programs/ and quick/ can be deleted at any time.
 set -euo pipefail
-case ${1-} in -h | --help) sed -n '2,19s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
+case ${1-} in -h | --help) sed -n '2,20s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
+quick=; [ "${1-}" != --quick ] || { quick=1; shift; }
 cd "$(dirname "$0")/../blood"
-to=${BLOOD_DB:-$PWD/.blood}/programs
+to=${BLOOD_DB:-$PWD/.blood}/$([ -n "$quick" ] && echo quick || echo programs)
 bin=${BLOOD_PROGRAMS:-$to/bin}
 mkdir -p "$bin" "$to/log"
 
@@ -44,8 +46,9 @@ if [ ${#names[@]} -eq 0 ] || { [ $# -gt 0 ] && [ ${#names[@]} -ne $# ]; }; then
 fi
 
 build() {
-    local s=$SECONDS r=0
-    BLOOD_DB=$to/kept-${names[$1]} blood build "${entries[$1]}" --release --opt "${opts[$1]}" -o "$bin/${names[$1]}" >"$to/log/${names[$1]}" 2>&1 || r=$?
+    local s=$SECONDS r=0 how=(--release --opt "${opts[$1]}")
+    [ -z "$quick" ] || how=(--dev)
+    BLOOD_DB=$to/kept-${names[$1]} blood build "${entries[$1]}" "${how[@]}" -o "$bin/${names[$1]}" >"$to/log/${names[$1]}" 2>&1 || r=$?
     [ $r = 0 ] || cat "$to/log/${names[$1]}"
     echo "${names[$1]}: $([ $r = 0 ] && echo built || echo "failed with $r"), $((SECONDS - s)) s"
     return $r
