@@ -90,3 +90,10 @@ test "a new look takes nobody's place and leaves nothing behind" {
         assert names == ["new", "old"] && std.sys.Fs.read("/d/looks/old/x")? == std.bytes.of_str("mine")
     }
 }
+
+test "what a wallpaper comes from is told apart by the names in it, too" {
+    let bytes: Vec<u8> = []
+    put(mut bytes, "one")
+    put(mut bytes, "")
+    assert bytes.view_of().eq(b"one\0\0"[..])
+}

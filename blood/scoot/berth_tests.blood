@@ -67,6 +67,10 @@ test "with every place, pool and descriptor taken, the locker still draws" {
             tell(mut m, fd, s.bytes, s.with_fd, file)
             h.run()
             assert h.server.world.clients[64].live && h.server.world.clients[64].buffers.len() == 1 && heard(fd) != .None
+            // With a few left they can be counted, and are too few: the spare ones still do.
+            for _ in 0..8 { scoot.sys.close(greedy.pop() ?? -1) }
+            h.server.gauge = scoot.gauge.Gauge.new(limit)
+            assert h.asks("{\"type\":\"locked\"}")?.contains("locked") && !h.server.gauge.has(scoot.gauge.FOR_CALLERS)
             for x in greedy { scoot.sys.close(x) }
             let _ = scootkit.sys.have_files(had)
             // One more is nobody's locker once the session is open.
