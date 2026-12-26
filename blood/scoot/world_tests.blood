@@ -393,6 +393,16 @@ test "a decoration that is asked for after the first picture is answered, and en
     assert e.verdict() == (DECORATIONS, 1)
 }
 
+test "what lies under a window's corners follows its decoration, also a late one" {
+    let e = up()
+    assert e.w.stack.any({ r => r.frames_itself })
+    let d = e.g.fresh()
+    scoot.ask.zxdg_decoration_manager_v1_get_toplevel_decoration(mut e.g.out, DECORATIONS, d, e.top)
+    assert e.go() == "" && !e.w.stack.any({ r => r.frames_itself })
+    scoot.ask.zxdg_toplevel_decoration_v1_destroy(mut e.g.out, d)
+    assert e.go() == "" && e.w.stack.any({ r => r.frames_itself })
+}
+
 test "popups flip, slide and shrink as far as they are allowed" {
     let room = Rect.sized(0, 0, 100, 100)
     // Below the lower left corner of (80, 80, 10, 10), growing right and down.

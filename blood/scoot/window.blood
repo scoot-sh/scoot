@@ -419,6 +419,8 @@ pub fn World.get_decoration(mut w: World, c: u32, manager: u32, id: u32, s: u32)
     w.claim(c, id, .ZxdgToplevelDecorationV1, 1, s)
     w.windows[i].decoration = id
     w.windows[i].framer = if w.look.bare_windows { .Compositor } else { .Unsettled }
+    // What lies under its corners changes with it.
+    w.moved = true
     // It waits for an answer, and no first configure is to come.
     if w.windows[i].told is .Some(_) { answer_mode(mut w, c, id, .Some(i), .Unsettled) }
 }
@@ -433,7 +435,7 @@ pub fn World.decoration_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.
     match r {
         .Destroy => {
             w.retire(c, id)
-            if at is .Some(i) { w.windows[i].decoration = 0 }
+            if at is .Some(i) { w.windows[i].decoration = 0; w.moved = true }
         }
         .SetMode { mode: scoot.zxdg_toplevel_decoration_v1.MODE_CLIENT_SIDE } => answer_mode(mut w, c, id, at, .Client)
         .SetMode { mode: scoot.zxdg_toplevel_decoration_v1.MODE_SERVER_SIDE } => answer_mode(mut w, c, id, at, .Compositor)

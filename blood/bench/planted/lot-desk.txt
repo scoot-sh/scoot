@@ -302,3 +302,9 @@ fn Wish.keeps(k: Wish) -> bool { k.zone > 0 }
 ====
         if !w.windows[i].decided { decide(mut w, i) }
 >>>>
+
+<<<< scoot/window.blood  # a window whose decoration goes keeps the look it had with it
+            if at is .Some(i) { w.windows[i].decoration = 0; w.moved = true }
+====
+            if at is .Some(i) { w.windows[i].decoration = 0 }
+>>>>
