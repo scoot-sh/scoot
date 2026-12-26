@@ -17,9 +17,27 @@ const LINKS: u64 = 40
 priv struct Mount { id: str, parent: str, at: str, local: bool, layers: Vec<str> }
 
 /// The mounts, the later ones on top.
-pub struct Mounts { priv all: Vec<Mount> }
+pub struct Mounts {
+    priv all: Vec<Mount>
+    /// The root folder is on a disk of this machine, and `is_near` may be asked.
+    priv near: bool = false
+}
 
-pub fn read() -> Mounts needs { std.sys.Fs } { parse(std.text.from_utf8_lossy(std.sys.Fs.read("/proc/self/mountinfo") ?? [])) }
+priv const LIST: str = "/proc/self/mountinfo"
+priv const POLLPRI: i16 = 2
+
+pub fn read() -> Mounts needs { std.sys.Fs } { parse(std.text.from_utf8_lossy(std.sys.Fs.read(LIST) ?? [])) }
+
+/// A descriptor by which `changed` hears of news from now on; -1 where there is none.
+pub fn follow() -> i32 needs { std.os.Libc } { try { std.os.into_raw(std.os.open(LIST, std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?) } catch { std.os.Errno { .. } => -1 } }
+
+/// Whether something was mounted or taken away since this was last asked. The kernel
+/// keeps that for each who has the list open, and says it once.
+pub fn changed(fd: i32) -> bool needs { std.os.Libc } {
+    let fds = std.os.poll_batch(fd, POLLPRI)
+    // Who cannot ask reads the list.
+    (std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 0) ?? 1) != 0
+}
 
 fn parse(text: str) -> Mounts needs { std.sys.Fs } {
     let all: Vec<Mount> = []
@@ -37,12 +55,16 @@ fn parse(text: str) -> Mounts needs { std.sys.Fs } {
         } }
         all.push(Mount { id: words[0].clone(), parent: words[1].clone(), at: plain(words[4]), local: LOCAL.contains(" ${words[kind + 1]} "), layers })
     }
+    // Kernels before 6.18 wait for a disk that is mounted by itself before they see that
+    // it is one. The one in /proc is on every machine, behind /proc's own border.
+    let waits = text.split("\n").any({ line => line.contains(" - autofs ") && !line.contains(" / /proc/") })
     let m = Mounts { all }
     // One on another that comes later in the list counts as far: that ends.
     for i in 0..m.all.len() {
         let layers = m.all[i].layers.clone()
         if layers.len() > 0 { m.all[i].local = !layers.any({ x => (m.goes_below(x) ?? "?") != "" }) }
     }
+    m.near = !waits && m.hangs_at("/") == ""
     m
 }
 
@@ -51,9 +73,9 @@ priv const EARLY: [str; 2] = ["/sysroot/", "/mnt-root/"]
 
 /// The same as `goes` for a folder that an overlay names.
 priv fn Mounts.goes_below(m: Mounts, path: str) -> Option<str> needs { std.sys.Fs } {
-    let now = m.goes(path)
+    let now = m.goes(path, mut [])
     if now is .Some(_) { return now }
-    for e in EARLY { if path.starts_with(e) { return m.goes(path[e.len() - 1..path.len()].clone()) } }
+    for e in EARLY { if path.starts_with(e) { return m.goes(path[e.len() - 1..path.len()].clone(), mut []) } }
     .None
 }
 
@@ -82,11 +104,25 @@ priv fn Mounts.top(m: Mounts, from: u64, at: str) -> u64 {
     let on = from
     // One may hide another. Each lies on the one before it, so this ends.
     for _ in 0..m.all.len() {
-        let next = m.all.find_index({ x => x.parent == m.all[on].id && x.at == at && x.id != x.parent }) ?? on
+        let next = m.all.find_index({ x => x.at == at && x.parent == m.all[on].id && x.id != x.parent }) ?? on
         if next == on { break }
         on = next
     }
     on
+}
+
+/// Whether `path` is on the disk of the root folder with all its way, by a question to
+/// the kernel that waits for no other disk: it goes over no mount. False also where the
+/// kernel cannot tell.
+pub fn Mounts.is_near(m: Mounts, path: str) -> bool needs { scootkit.sys.Sys } {
+    if !m.near || !path.starts_with("/") { return false }
+    // O_PATH and O_CLOEXEC; RESOLVE_NO_XDEV.
+    let how: [u8; 24] = [0; 24]
+    std.bytes.store_u64_le_slice(mut how, 0, 0x28_0000)
+    std.bytes.store_u64_le_slice(mut how, 16, 1)
+    let fd = scootkit.sys.Sys.openat2(437, -100, std.bytes.of_str("${path}\0"), how, 24) catch { std.os.Errno { code } => return code == std.os.ENOENT }
+    let _ = scootkit.sys.Sys.close(fd.to_i32())
+    true
 }
 
 /// Whether to look at the file `path`, which starts with a slash, may take for ever.
@@ -95,10 +131,20 @@ priv fn Mounts.top(m: Mounts, from: u64, at: str) -> u64 {
 pub fn Mounts.may_hang(m: Mounts, path: str) -> bool needs { std.sys.Fs } { m.hangs_at(path) != "" }
 
 /// Which mount it is that may keep him, by its number; "" for none.
-pub fn Mounts.hangs_at(m: Mounts, path: str) -> str needs { std.sys.Fs } { m.goes(path) ?? "" }
+pub fn Mounts.hangs_at(m: Mounts, path: str) -> str needs { std.sys.Fs } { m.goes(path, mut []) ?? "" }
 
-/// None where nothing is there.
-priv fn Mounts.goes(m: Mounts, path: str) -> Option<str> needs { std.sys.Fs } {
+/// The same for each of `paths`. Those that go together share most of their way, and
+/// each folder of it is looked at once.
+pub fn Mounts.each_hangs_at(m: Mounts, paths: [str]) -> Vec<str> needs { std.sys.Fs } {
+    let seen: Vec<Folder> = []
+    [ m.goes(p, mut seen) ?? "" for p in paths ]
+}
+
+/// A place that is there, its mount, and where it leads if it is a link.
+priv struct Folder { at: str, on: u64, link: str }
+
+/// None where nothing is there. `seen` are the places looked at just now.
+priv fn Mounts.goes(m: Mounts, path: str, mut seen: Vec<Folder>) -> Option<str> needs { std.sys.Fs } {
     let .Some(first) = m.all.find_index({ x => x.at == "/" && !m.all.any({ y => y.id == x.parent && y.id != x.id }) }) else { return .Some("?") }
     if !path.starts_with("/") { return .Some("?") }
     let root = m.top(first, "/")
@@ -117,13 +163,18 @@ priv fn Mounts.goes(m: Mounts, path: str) -> Option<str> needs { std.sys.Fs } {
             continue
         }
         let next = "${at}/${step}"
-        let there = m.top(on, next)
-        if !m.all[there].local { return .Some(m.all[there].id.clone()) }
-        let link = try { std.sys.Fs.read_link(next)? } catch {
-            // Whoever opens it hears that at once.
-            std.sys.IoError { kind: .NotFound, .. } => return .None
-            std.sys.IoError { .. } => ""
+        let known = seen.find_index({ x => x.at == next }) ?? seen.len()
+        if known == seen.len() {
+            let there = m.top(on, next)
+            if !m.all[there].local { return .Some(m.all[there].id.clone()) }
+            let link = try { std.sys.Fs.read_link(next)? } catch {
+                // Whoever opens it hears that at once.
+                std.sys.IoError { kind: .NotFound, .. } => return .None
+                std.sys.IoError { .. } => ""
+            }
+            seen.push(Folder { at: next.clone(), on: there, link })
         }
+        let (there, link) = (seen[known].on, seen[known].link.clone())
         if link == "" {
             way.push((at.len(), on))
             at = next

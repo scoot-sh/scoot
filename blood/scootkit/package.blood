@@ -2,7 +2,7 @@
 /// and the control socket.
 Package {
     name: "scootkit"
-    ffi: Ffi { symbols: ["memmove", "sendmsg", "recvmsg", "memfd_create", "timerfd_create", "timerfd_settime", "pwrite", "close", "access", "mmap", "fstatvfs", "munmap", "madvise", "close_range", "memcpy", "send", "recv", "accept4", "poll", "prctl", "bind", "socketpair", "inotify_init1", "inotify_add_watch", "chmod", "posix_spawn*", "execvp", "waitpid", "kill", "getpid", "getppid", "getauxval", "pidfd_open", "pidfd_getfd", "connect", "pipe2", "setsockopt", "setrlimit", "getrlimit"] }
+    ffi: Ffi { symbols: ["memmove", "syscall", "sendmsg", "recvmsg", "memfd_create", "timerfd_create", "timerfd_settime", "pwrite", "close", "access", "mmap", "fstatvfs", "munmap", "madvise", "close_range", "memcpy", "send", "recv", "accept4", "poll", "prctl", "bind", "socketpair", "inotify_init1", "inotify_add_watch", "chmod", "posix_spawn*", "execvp", "waitpid", "kill", "getpid", "getppid", "getauxval", "pidfd_open", "pidfd_getfd", "connect", "pipe2", "setsockopt", "setrlimit", "getrlimit"] }
     deps: [Dep { name: "scoot_common", source: .Path { path: "../scoot-common" } }]
     test_deps: [Dep { name: "verify", source: .Blood }, Dep { name: "scoot_prove", source: .Path { path: "../scoot-prove" } }]
 }

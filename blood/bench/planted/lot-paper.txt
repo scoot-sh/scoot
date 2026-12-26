@@ -1037,9 +1037,9 @@ local: LOCAL.contains(" ${words[kind + 1]} ") || !words[kind + 1].contains(".")
 >>>>
 
 <<<< scootkit/mounts.blood  # a mount that is hidden under another counts
-x.parent == m.all[on].id && x.at == at
+x.at == at && x.parent == m.all[on].id &&
 ====
-x.at == at
+x.at == at &&
 >>>>
 
 <<<< scootkit/mounts.blood  # a link is not followed
@@ -1272,10 +1272,10 @@ return now
 >>>>
 
 <<<< scootkit/mounts.blood  # an overlay whose folders nobody finds is local
-return m.goes(path[e.len() - 1..path.len()].clone()) } }
+return m.goes(path[e.len() - 1..path.len()].clone(), mut []) } }
     .None
 ====
-return m.goes(path[e.len() - 1..path.len()].clone()) } }
+return m.goes(path[e.len() - 1..path.len()].clone(), mut []) } }
     .Some("")
 >>>>
 
@@ -1330,9 +1330,9 @@ if (std
 >>>>
 
 <<<< scoot/dress.blood  # a reload reads a look whose disk is silent
-if s.far.answer(look_files(d)) { return
+    if there { return scoot
 ====
-if true { return
+    if true { return scoot
 >>>>
 
 <<<< scoot-cursor/theme.blood  # a shape is looked for on a silent disk

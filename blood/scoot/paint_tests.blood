@@ -1,0 +1,20 @@
+/// The plain parts of a frame, and the memory it lies in.
+namespace scoot.paint
+
+test "a row is filled from its first pixel to its last, and nothing beside it" {
+    for n in 0u64..70 { for from in 0u64..3 {
+        let row: Vec<u8> = Vec.zeroed_u8(300)
+        fill_row(mut row[from * 4..(from + n) * 4], 0xff10_2030)
+        for i in 0u64..75 { if std.bytes.load_u32_le(row, i * 4) != (if i >= from && i < from + n { 0xff10_2030 } else { 0 }) { std.r#test.fail_msg("${n} from ${from}: pixel ${i}") } }
+    } }
+}
+
+test "a part of a frame is filled, and the rest is as it was" {
+    let frame: Vec<u8> = Vec.zeroed_u8(40 * 20 * 4)
+    let part = scoot.world.Rect { x0: 3, y0: 2, x1: 38, y1: 19 }
+    fill(mut frame, 40, part, 0xff00_00ff)
+    for y in 0i64..20 { for x in 0i64..40 {
+        let inside = x >= 3 && x < 38 && y >= 2 && y < 19
+        assert std.bytes.load_u32_le(frame, ((y * 40 + x) * 4).to_u64()) == (if inside { 0xff00_00ff } else { 0 })
+    } }
+}

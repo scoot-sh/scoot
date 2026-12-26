@@ -193,6 +193,7 @@ counts bar/calls.sh
 counts compositor/compositor-cpu.sh
 counts compositor/compositor-dmabuf-cost.py
 counts compositor/flood.py
+counts compositor/reload.py
 counts compositor/corner-curves.sh
 counts speed/crowd-cost.py
 counts ctl/cost.sh
@@ -204,6 +205,7 @@ counts launch/launch-index.sh
 counts lock/lock-cost.sh
 counts look/look-cost.pl
 counts lock/memory-look.pl
+counts lock/lock-start.py
 counts speed/memory-parts.py
 counts compositor/motion-cpu.sh
 counts compositor/motion-curves.sh

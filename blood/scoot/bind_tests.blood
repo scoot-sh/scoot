@@ -93,3 +93,11 @@ test "a table with one binding more is another" {
         assert !all.same(less) && !less.same(all)
     }
 }
+
+test "shortcuts are the same only when each key and all it does are" {
+    let all: Vec<Vec<toml.Entry>> = []
+    for text in ["", "a = \"close\"", "a = \"quit\"", "b = \"close\"", "a = true", "a = false", "a = { action = \"close\" }", "a = { action = \"quit\" }", "a = { action = \"close\", repeat = true }", "a = \"close\"\nb = \"quit\""] { all.push(binds(text)) }
+    for i in 0..all.len() { for k in 0..all.len() { if same_entries(all[i], all[k]) != (i == k) { std.r#test.fail_msg("${i} and ${k}") } } }
+    // What no shortcut is made of is looked at each time.
+    assert binds("a = 1").len() == 1 && !same_entries(binds("a = 1"), binds("a = 1"))
+}
