@@ -74,13 +74,19 @@ fn World.pools_for(w: World, c: u32) -> u64 {
     std.num.max(all.saturating_sub(512), all / 2)
 }
 
-/// A free place for one; without it the client is told so.
-fn World.free_buffer(mut w: World, c: u32) -> Option<u32> {
+/// A free place for one, whatever it is made of; none when the client has as
+/// many as it may.
+fn World.place_for_buffer(w: World, c: u32) -> Option<u32> {
     let i: u64 = 0
     while i < w.clients[c].buffers.len() && (w.clients[c].buffers[i].object || w.clients[c].buffers[i].shown > 0) { i += 1 }
-    if i < (if w.is_x(c) { MAX_X_BUFFERS } else { MAX_BUFFERS }) { return .Some(i.to_u32()) }
-    w.full(c, "buffers")
-    .None
+    if i < (if w.is_x(c) { MAX_X_BUFFERS } else { MAX_BUFFERS }) { .Some(i.to_u32()) } else { .None }
+}
+
+/// The same; without one the client is told so.
+fn World.free_buffer(mut w: World, c: u32) -> Option<u32> {
+    let place = w.place_for_buffer(c)
+    if place is .None { w.full(c, "buffers") }
+    place
 }
 
 priv fn create_buffer(mut w: World, c: u32, pool: u32, b: Buffer) {
