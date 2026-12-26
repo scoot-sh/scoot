@@ -317,7 +317,6 @@ test "wrong uses of a window have their errors" {
     { let e = up(); scoot.ask.xdg_toplevel_set_min_size(mut e.g.out, e.top, -1, 0); assert e.verdict() == (e.top, 2) }
     { let e = up(); scoot.ask.xdg_toplevel_set_parent(mut e.g.out, e.top, e.top); assert e.verdict() == (e.top, 1) }
     { let e = up(); scoot.ask.xdg_toplevel_resize(mut e.g.out, e.top, SEAT, 0, 11); assert e.verdict() == (e.top, 0) }
-    { let e = up(); let d = e.g.fresh(); scoot.ask.zxdg_decoration_manager_v1_get_toplevel_decoration(mut e.g.out, DECORATIONS, d, e.top); assert e.verdict() == (DECORATIONS, 0) }
     // A size of 0 is no size at all: none is wished for.
     for (width, height) in [(0i32, 0i32), (0, 50), (50, 0)] {
         let e = up()
@@ -362,6 +361,18 @@ test "a decoration is the compositor's, and asked anew each time" {
     assert e.go() == "" && e.g.heard.contains((d, 0, 2)) && e.g.times(x, 0) == 1
     scoot.ask.xdg_toplevel_destroy(mut e.g.out, top)
     assert e.verdict() == (d, 2)
+}
+
+test "a decoration that is asked for after the first picture is answered, and ends nobody" {
+    let e = up()
+    let d = e.g.fresh()
+    scoot.ask.zxdg_decoration_manager_v1_get_toplevel_decoration(mut e.g.out, DECORATIONS, d, e.top)
+    assert e.go() == "" && e.g.times(d, 0) == 1 && e.g.heard.contains((d, 0, 2))
+    scoot.ask.zxdg_toplevel_decoration_v1_set_mode(mut e.g.out, d, 1)
+    assert e.go() == "" && e.g.times(d, 0) == 1
+    let again = e.g.fresh()
+    scoot.ask.zxdg_decoration_manager_v1_get_toplevel_decoration(mut e.g.out, DECORATIONS, again, e.top)
+    assert e.verdict() == (DECORATIONS, 1)
 }
 
 test "popups flip, slide and shrink as far as they are allowed" {
