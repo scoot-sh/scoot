@@ -191,3 +191,18 @@ test "a picture of several files waits for the last of them, in any order" {
         h.close()
     } }
 }
+
+test "a point that waits for the GPU is reached with its fence, and no later point is" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys } {
+        let device = node()
+        if device < 0 || !scoot.sys.has_timelines(device) { scoot.sys.close(device); return }
+        // A fence that is through: of a timeline that was made so.
+        let done = asked(device, 0xc008_64bf, [0, 1])[0]
+        let fence = asked(device, 0xc010_64c1, [done, 1, 0xffff_ffff, 0])[2].to_i32()
+        let (point, fd) = timeline(device)
+        assert fence >= 0 && scoot.sys.reach_after(device, point, 5, fence)
+        assert scoot.sys.has_reached(device, point, 5) && !scoot.sys.has_reached(device, point, 6)
+        for x in [done, point] { scoot.sys.drop_timeline(device, x) }
+        for x in [fence, fd, device] { scoot.sys.close(x) }
+    } }
+}

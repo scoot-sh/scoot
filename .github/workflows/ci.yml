@@ -731,7 +731,7 @@ jobs:
                 blood/link.sh | blood/label.sh | blood/order/* | blood/licenses/* | blood/bench/package/package.sh | blood/bench/package/order* | blood/bench/package/distro* | blood/bench/compositor/number-storm.py | blood/bench/compositor/request-storm.py | blood/bench/compositor/far-hostile.py)
                   blood=true
                   blood_ship=true ;;
-                blood/* | scripts/update-blood | scripts/test_update_blood.py | scripts/blood-fresh | scripts/blood-test | scripts/test_blood_test.sh | scripts/blood-build | scripts/test_blood_build.sh | scripts/test_blood_trim.sh)
+                blood/* | scripts/update-blood | scripts/test_update_blood.py | scripts/blood-fresh | scripts/blood-test | scripts/test_blood_test.sh | scripts/blood-build | scripts/test_blood_build.sh | scripts/test_blood_trim.sh | scripts/bloodtest-audit | bloodtest.rules)
                   blood=true ;;
                 # The development shell runs it too.
                 scripts/blood-trim)
@@ -4505,6 +4505,76 @@ jobs:
         with:
           path: ~/.cache/blood/v1/pkgs
           key: ${{ steps.blood-pkgs.outputs.cache-primary-key }}
+
+  # Can bloodtest be trusted to choose which tests run? It runs all of Blood's,
+  # from nothing, and says which that failed it would not have picked. It only informs: not in `ci-ok`, and what it finds stops nobody.
+  # dev/ci.md, "bloodtest's audit", says how to read it. In the queue, on main
+  # and at night it does nothing.
+  bloodtest-audit:
+    name: bloodtest audit (Blood)
+    needs: changes
+    # Fail open, as above.
+    if: ${{ !cancelled() && needs.changes.outputs.blood != 'false' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    continue-on-error: true
+    env:
+      AUDIT: ${{ github.event_name == 'pull_request' || inputs.only == 'blood' }}
+
+    steps:
+      # A pull request's merge commit and its parents, the first of which is the
+      # base; by hand all of it, for where the branch left main.
+      - uses: actions/checkout@v7
+        if: env.AUDIT == 'true'
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
+
+      - uses: DeterminateSystems/nix-installer-action@v23
+        if: env.AUDIT == 'true'
+
+      # As in the job above.
+      - name: Let the tests make namespaces and GPU buffers
+        if: env.AUDIT == 'true'
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          [ -e /dev/udmabuf ] || sudo modprobe udmabuf
+          sudo chmod a+rw /dev/udmabuf
+
+      # Only downloads, never what was compiled or which tests passed.
+      - name: Restore Blood's downloads
+        if: env.AUDIT == 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/blood/v1/pkgs
+          key: blood-pkgs-arm64-${{ hashFiles('nix/blood.nix', 'blood/package.lock') }}
+
+      # bloodtest as flake.lock pins it. pytest runs those of scripts/update-blood.
+      - name: Run everything, and see what it would have picked
+        if: env.AUDIT == 'true'
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'origin/main' }}
+          OUT: ${{ runner.temp }}/bloodtest-audit
+        run: |
+          # shellcheck disable=SC2016
+          python=$(nix build --no-link --print-out-paths --impure --expr '
+            with (builtins.getFlake "git+file://${toString ./.}").inputs.nixpkgs.legacyPackages.${builtins.currentSystem};
+            python3.withPackages (p: [ p.pytest ])')
+          PATH=$python/bin:$PATH
+          export PATH
+          # shellcheck disable=SC2016
+          nix shell --inputs-from . bloodtest#default --command nix develop .#blood-ci --command bash -euo pipefail -c '
+            (cd blood && blood pkg fetch)
+            scripts/bloodtest-audit "$(git merge-base HEAD "$BASE")"'
+
+      - name: Keep what it said
+        if: ${{ !cancelled() && env.AUDIT == 'true' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: bloodtest-audit
+          path: ${{ runner.temp }}/bloodtest-audit
+          if-no-files-found: ignore
 
   # The Nix packages of the programs in Blood, as they are installed: built,
   # looked at (no compiler inside, every library found) and started. Then the

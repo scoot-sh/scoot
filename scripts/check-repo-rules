@@ -5,7 +5,8 @@
 - No file or Rust function named after an issue or PR number.
 - One nixpkgs revision in devenv.yaml, flake.nix, flake.lock and vm/flake.lock.
 - devenv.nix leaves `claude.code.enable` off (it would overwrite .claude/settings.json).
-- Every job in ci.yml is in `ci-ok`'s `needs`.
+- Every job in ci.yml is in `ci-ok`'s `needs`, but those that only inform
+  (INFORMING_JOBS): each of them says `continue-on-error: true`.
 - NOTICE credits no file under site/ or lab/ under the Unsplash License,
   which nixpkgs counts unfree. The lab's package declares only free
   licences (nix/lib/look-wallpaper-licenses.nix), so a lab/ file is never
@@ -266,6 +267,9 @@ JOB_HEADER = re.compile(r"^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$")
 
 ALWAYS_RUN_JOBS = frozenset(("changes", "ci-filters", "repo-rules", "ci-ok"))
 
+# Jobs whose result decides nothing, so nobody waits for them (dev/ci.md).
+INFORMING_JOBS = frozenset(("bloodtest-audit",))
+
 # GitHub's skip-CI instructions, written so this file spells none: a
 # bracketed skip token anywhere in a commit message, and a skip-checks
 # trailer.
@@ -429,7 +433,12 @@ def check_ci_ok(root):
         return
     needs = set(job_needs(text, "ci-ok"))
     for job in jobs:
-        if job != "ci-ok" and job not in needs:
+        if job in INFORMING_JOBS:
+            if job in needs:
+                yield f".github/workflows/ci.yml: `{job}` only informs, so take it out of ci-ok's needs"
+            if "    continue-on-error: true" not in job_lines(text, job):
+                yield f".github/workflows/ci.yml: `{job}` only informs, so it needs `continue-on-error: true`"
+        elif job != "ci-ok" and job not in needs:
             yield f".github/workflows/ci.yml: add `{job}` to ci-ok's needs"
 
 

@@ -30,4 +30,6 @@ while read -r name entry opt; do
     fi
 done
 [ -z "${LISTS:-}" ] || exit 0
+# No package has scootctl, but it puts the looks on the desktops that are played.
+[ -x "$D/scootctl" ] || BLOOD_MAP=$D/scootctl.map blood build scootctl.main --release -o "$D/scootctl" >&2 </dev/null
 unshare -rm "$(command -v python3)" bench/package/order.py "$D" "$R" "${TO:-order}" "$@"

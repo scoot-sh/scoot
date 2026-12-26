@@ -71,8 +71,7 @@ if [ -z "$from" ]; then
     touch "$to/kept-$from/.whole"
 fi
 # Up to 1.2 GB each. Too many at once, and the kernel ends one of them.
-most=9
-if [ -r /proc/meminfo ]; then most=$(awk '/^MemAvailable/ {n = int($2 / 1300000); print n < 1 ? 1 : n}' /proc/meminfo); fi
+most=$("$trim" --at-once)
 pids=() who=()
 trap 'kill ${pids[@]+"${pids[@]}"} 2>/dev/null; exit 130' INT TERM
 for i in "${!names[@]}"; do

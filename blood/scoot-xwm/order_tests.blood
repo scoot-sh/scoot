@@ -184,6 +184,7 @@ priv fn walked(m: Desk) -> str {
     prove.counted(found)
 }
 
-test "every order of five acts on one window" { assert walked(Desk { windows: 1, acts: 5 }) == "31997 states" }
+// night: test "every order of five acts on one window" { assert walked(Desk { windows: 1, acts: 5 }) == "31997 states" }
+test "every order of four acts on one window" { assert walked(Desk { windows: 1, acts: 4 }) == "5051 states" }
 
 test "every order of four acts on two windows" { assert walked(Desk { windows: 2, acts: 4 }) == "23138 states" }

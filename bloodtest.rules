@@ -4,3 +4,13 @@ reads  blood/scoot-protocols/made_tests.blood -> blood/scoot-protocols/** blood/
 reads  lab/scripts/look-leaves.py             -> looks/** docs/examples/** addons/looks/** addons/examples/**
 reads  scripts/scootbar-bench/bench.py        -> scripts/scootbar-bench/** scripts/scootbg-bench/** crates/scootbar/** flake.nix flake.lock
 reads  scripts/check-scootgreet-unsafe        -> crates/** Cargo.toml Cargo.lock
+reads  blood/scoot/name_tests.blood           -> nothing
+reads  blood/scootctl/looks/said_tests.blood  -> blood/scootctl/looks/said/**
+# Data that concerns only those on the right. "nothing": read by scripts, by the linker or by people.
+data   blood/bench/**                         -> nothing
+data   blood/order/**                         -> nothing
+data   blood/link.sh                          -> nothing
+data   scripts/blood-*                        -> nothing
+data   blood/scootpam/converse.c              -> blood/scootpam/**
+data   blood/scoot-protocols/xml/**           -> blood/scoot-protocols/**
+data   blood/scootctl/looks/said/**           -> blood/scootctl/**

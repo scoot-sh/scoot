@@ -1,13 +1,13 @@
 namespace scootui.icons
 
 /// A budget is of steps, not of time: the same on every machine.
-@budget(max_steps: 400_000_000)
+@budget(max_steps: 50_000_000)
 priv fn cheap(text: str) -> Theme { theme(text) }
 
-priv fn filled(head: str, one: str) -> str { "${head}${one.repeat((MAX_INDEX - head.len()) / one.len())}" }
+priv fn filled(head: str, one: str) -> str { "${head}${one.repeat((MAX_INDEX / 8 - head.len()) / one.len())}" }
 
 test "no index of a theme takes long, whatever is in it" {
-    let long = "x".repeat(MAX_INDEX / 2)
+    let long = "x".repeat(MAX_INDEX / 16)
     let of = [
         filled("[Icon Theme]\nDirectories=${long[..200]}\n[${long[..200]}]\n", "Size=1\n"), filled("[${long}]\n", "Size=1\n"),
         filled("[Icon Theme]\nDirectories=", "a,"), filled("[Icon Theme]\n", "Directories=a\n"), filled("[Icon Theme]\nInherits=", "a,"),

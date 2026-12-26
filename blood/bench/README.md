@@ -24,7 +24,7 @@ touches your session, or asks this machine's PAM.
 
 At the top are what several use, and what is about the tests: `plants` puts the bugs of `planted/` into the code one at a time and
 says which test notices, `mutants` makes new ones, `walks.sh` holds our prover against Blood's, `cache-order.sh`, `cache-edits.py` and
-`cache-own.py` look for old code that Blood takes for new, `sorts.sh` times sorting, `order-storms.sh` plays random orders of events,
+`cache-own.py` look for old code that Blood takes for new, `sorts.sh` times sorting, `by-night.sh` runs the tests as large as they are too slow to be by day, `order-storms.sh` plays random orders of events,
 `pretended.sh` refuses a locker that would ask the real PAM, `soft-gl.sh` draws with the processor, `outside-numbers.py` finds arithmetic that a number from outside could make trap, `names.py` says whether a script or page is named that is not there.
 `red-test.sh` shows that each script with a verdict can end badly; `red.txt` says how each is run, and a new script needs its line there. With `--good` it holds Blood's programs (`good-programs.sh`) against Rust's (`rust-now.sh`)
 with all of them in one go; `wanted.txt` lists what differs on purpose.

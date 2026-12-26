@@ -27,6 +27,8 @@ side so a run costs the longest job, not the sum:
   changed. The nightly runs them all.
   `blood/PACKAGE.md`, "CI", has what runs when, what each costs, and what
   may be cached. `blood-nightly.yml` runs what takes hours.
+- `bloodtest-audit` runs beside them on a pull request and by hand, and only
+  informs ("bloodtest's audit", below).
 - `linux-minimal` restores the `linux` cargo cache read-only and rebuilds
   Smithay under its own feature unification. It does not save: a
   feature-rebuilt `target/` is useless to the default build and would only
@@ -410,3 +412,28 @@ scheduled or dispatched run that passes closes it. PRs and pushes only
 show the red job. The logic is `scripts/advisory-issue`; its tests
 (`scripts/test_advisory_issue.py`, run by repo-rules) use recorded
 cargo-deny output and a stubbed `gh`.
+
+## bloodtest's audit
+
+[bloodtest](https://github.com/steveyackey/bloodtest) runs only the tests that a
+change can reach. Before it may choose for CI, the "bloodtest audit (Blood)" job
+watches it: it runs all of Blood's tests, from nothing, and says which of those that
+failed bloodtest would have passed over (`scripts/bloodtest-audit`). It stops nobody:
+it is not in `ci-ok`, and it may fail.
+
+- **When:** when `blood/` or what builds it changes, on a pull request against its
+  base, and by hand (`gh workflow run ci.yml --ref BRANCH -f only=blood`) against
+  `origin/main`. In the queue, on main and at night it starts and does nothing.
+- **What it says:** a table in the run's summary: how many were picked, run and
+  failed, how many **failed, but were not picked**, and the seconds that the picked
+  ones alone took. The artifact `bloodtest-audit` has the same as JSON, and the log.
+- **How to read it:** red means that a failure was not picked, or that bloodtest could
+  not work. A green run in which nothing failed proves nothing; one in which
+  everything was picked neither, and while `blood/` is not on main that is each run.
+  The stronger proof is `blood/bench/bloodtest-plants.py`: it plants every bug of
+  `blood/bench/planted` and asks whether the test that notices it is picked.
+- **Nothing is kept between runs** but downloads, as in the `blood` job.
+- **The same for Rust** needs a job that builds every crate's tests at once, or an
+  audit in each of today's jobs with only its own crates. All of them want the
+  compositor's libraries, and `bloodtest list` does not say which job would run a
+  crate. It is not done.

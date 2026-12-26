@@ -129,6 +129,11 @@ jobs:
         run: nix develop .#blood-ci --command bash -c 'cd blood && blood pkg fetch'
       - name: Both provers find the same
         run: nix develop .#blood-ci --command blood/bench/walks.sh
+      - name: The tests with the large walks and five times the draws, from new seeds
+        if: ${{ !cancelled() }}
+        env:
+          SEED: ${{ github.run_number }}
+        run: nix develop .#blood-ci --command blood/bench/by-night.sh 5 "$SEED"
       - name: The runner of planted bugs tells their ends apart
         if: ${{ !cancelled() }}
         run: nix develop .#blood-ci --command bash -c 'blood/bench/leaves-test.sh && blood/bench/plants-test.sh'
@@ -177,6 +182,19 @@ jobs:
         run: |
           scoot=$(nix build --no-link --print-out-paths .#scoot-blood)/bin/scoot
           nix shell --inputs-from . nixpkgs#dbus --command python3 blood/bench/compositor/sleep.py "$scoot"
+      # The locker asks a pretended checker: made-up passwords are sent to it.
+      - name: Does a desktop that is used for 20 minutes grow
+        if: ${{ !cancelled() }}
+        env:
+          SEED: ${{ github.run_number }}
+        run: |
+          scoot=$(nix build --no-link --print-out-paths .#scoot-blood-all)/bin
+          export LOCKER="$RUNNER_TEMP/lock-check"
+          # shellcheck disable=SC2016
+          nix develop .#blood-ci --command bash -c 'cd blood/bench/probes/lock-check && blood build --release -o "$LOCKER"'
+          nix develop .#blood-ci --command \
+            nix shell --inputs-from . nixpkgs#dbus nixpkgs#foot nixpkgs#perl nixpkgs#wl-clipboard nixpkgs#xclip nixpkgs#xterm nixpkgs#xwayland --command \
+            python3 blood/bench/hostile/soak.py "$scoot" "$LOCKER" 20 "$RUNNER_TEMP/soak.jsonl"
 
   storms:
     name: Storms in the apps (${{ matrix.part }} of 3)

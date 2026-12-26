@@ -173,7 +173,8 @@ test "a buffer that is turned, cropped and stretched is mixed from the right pix
 test "what is drawn band by band is what is drawn at once" {
     provide { std.os.Libc, scoot.sys.Sys } {
         let t = std.tape.fresh(5)
-        for _ in 0..40 {
+        // night: for _ in 0..40 {
+        for _ in 0..15 {
             let w = scoot.world.World.new(300, 300)
             let (p, q) = (Painter.new(300, 300), Painter.new(300, 300))
             p.near = 300 * 4 * (1 + t.pick(40).to_i64())

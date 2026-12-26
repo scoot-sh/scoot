@@ -185,7 +185,8 @@ fn Play.come_back(mut p: Play, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.
 /// What is wrong with the screens, now that nothing is under way.
 fn Play.judge(mut p: Play, b: scoot.drm.Books) -> str needs { scoot.sys.Sys, std.Unsafe } {
     let strict = b.failed == 0
-    if p.t.gone { return "the card was given up, and it is there" }
+    if p.t.gone { return if b.gone { "" } else { "the card was given up, and it is there" } }
+    if p.t.takes > 0 && p.t.card.fd >= 0 && !p.t.card.apart { return "the GPU's buffers are taken for those of the card's new file" }
     for h in p.t.heads {
         let .Some(i) = b.sockets.find_index({ s => s.id == h.way.connector }) else { return "a head on no connector" }
         // The last one stays when nothing is plugged in.
@@ -327,7 +328,7 @@ fn play(move r: Setting, turns: Vec<Turn>, mut tape: std.Tape, traces: bool) -> 
         if traces { let _ = std.sys.write_text(std.sys.Env.var("STORM_TRACE") ?? "", std.sync.Shared.with_mutex<scoot.drm.Books, str>(ledger, { mut b => std.text.join(b.said, "\n") })) ?? () }
         p.t.close()
         if wrong.is_empty() {
-            wrong = std.sync.Shared.with_mutex<scoot.drm.Books, str>(ledger, { mut b => if !b.wrong.is_empty() { std.text.join(b.wrong, "; ") } else if b.memory.len() + b.frames.len() > 0 { "${b.memory.len()} buffers and ${b.frames.len()} frames are left at the end" } else { "" } })
+            wrong = std.sync.Shared.with_mutex<scoot.drm.Books, str>(ledger, { mut b => if !b.wrong.is_empty() { std.text.join(b.wrong, "; ") } else if !b.gone && b.memory.len() + b.frames.len() > 0 { "${b.memory.len()} buffers and ${b.frames.len()} frames are left at the end" } else { "" } })
             if room.get(scoot.seatd.OPENED) != room.get(scoot.seatd.CLOSED) { wrong = "the card was taken ${room.get(scoot.seatd.OPENED)} times and given back ${room.get(scoot.seatd.CLOSED)}" }
             if room.get(scoot.seatd.ENDED) != 1 { wrong = "the seat was not closed once" }
             if mapped() > 0 { wrong = "${mapped()} buffers are still mapped" }

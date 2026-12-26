@@ -249,10 +249,15 @@ test "a save is a file written to its end or moved in" {
 }
 
 test "a folder that cannot be waited for is no quiet one" {
-    provide { std.sys.Host, std.os.Libc, Notes, Setting } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Notes, Setting } {
         let folder = std.os.into_raw(std.os.open("/", std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?)
         let s = Saves.of("/")?
         let quiet = try { s.wait(0)? == .Nothing } catch { std.os.Errno { .. } => false }
+        // Who may have no file at all may not wait for one either.
+        let had = scootkit.sys.have_files(0)
+        let refused = try { let _ = s.wait(0)?; 0 } catch { std.os.Errno { code } => code }
+        let _ = scootkit.sys.have_files(had)
+        assert refused == std.os.EINVAL
         // A folder in its place, which cannot be read as a file.
         let _ = Setting.dup2(folder, s.fd.borrow().raw_fd()) ?? -1
         let code = try { let _ = s.wait(0)?; 0 } catch { std.os.Errno { code } => code }
