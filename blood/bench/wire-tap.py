@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """wire-tap.py RUST BLOOD [SCENE...]: folders of programs. Puts itself between a shell
 program and a headless scoot, and plays the compositor that lacks a protocol, closes
-the bar, or gives no keyboard. Tells what each of the two does then, side by side."""
+the bar, gives no keyboard, or never gives a buffer back. Tells what each of the two does then, side by side."""
 import array, glob, json, os, resource, select, shutil, socket, struct, subprocess, sys, tempfile, threading, time
 
 FONT = os.environ["SCOOT_TEST_FONTS"] + "/dejavu/DejaVuSans.ttf"
@@ -41,9 +41,12 @@ class Tap:
         kind, word = self.kinds.get(it, ""), lambda at: struct.unpack("<I", body[at:at + 4])[0]
         if not asks:
             if kind == "wl_registry" and op == 0: return body[8:8 + word(4) - 1].decode() not in self.hide
+            if kind == "wl_display" and op == 1: self.kinds.pop(word(0), None)
             return (kind, op) not in self.mute
         if kind == "wl_display" and op == 1: self.kinds[word(0)] = "wl_registry"
         if kind == "wl_registry" and op == 0: self.kinds[word(len(body) - 4)] = body[8:8 + word(4) - 1].decode()
+        if kind == "wl_shm" and op == 0: self.kinds[word(0)] = "wl_shm_pool"
+        if kind == "wl_shm_pool" and op == 0: self.kinds[word(0)] = "wl_buffer"
         if kind == "wl_seat" and op == 1: self.kinds[word(0)] = "wl_keyboard"
         if kind == "zwlr_layer_shell_v1" and op == 0: self.surfaces.append(word(0))
         return True
@@ -82,6 +85,7 @@ class World:
             p.wait()
         self.tap.door.close(); shutil.rmtree(self.dir, ignore_errors=True)
 
+LOOKS = os.path.expanduser(os.environ.get("LOOKS", "~/bar-rust/looks"))
 LETTERS = '\n[bar]\nfont = "%s"\n' % FONT
 def lacks(folder):
     w = World(folder, hide=("wp_viewporter", "wp_fractional_scale_manager_v1", "ext_workspace_manager_v1", "zwlr_foreign_toplevel_manager_v1", "wl_seat"))
@@ -158,7 +162,7 @@ def keyboard(folder):
     for mute in ((("wl_keyboard", 1),), ()):
         w = World(folder, mute=mute)
         try:
-            shutil.copytree(os.path.expanduser(os.environ.get("LOOKS", "~/bar-rust/looks")) + "/afterglow", w.dir + "/data/scoot/user-looks/afterglow")
+            shutil.copytree(LOOKS + "/afterglow", w.dir + "/data/scoot/user-looks/afterglow")
             w.start([folder + "/scootlaunch", "--looks", "--font", FONT]); w.until(lambda: '"keyboard"' in w.ask("scootlaunch", "--looks-msg", "state")); time.sleep(.5)
             said = w.ask("scootlaunch", "--looks-msg", "state"); at = said.find('"keyboard"')
             out.append(("no enter yet: " if mute else "with it: ") + (said[at:at + 17] if at >= 0 else said[:200])); out += w.log()
@@ -180,7 +184,58 @@ def font(folder):
         finally: w.close()
     return out + ["another picture: %s, that of a new start: %s" % (shots[0] != shots[1], shots[1] == shots[2])]
 
-SCENES = dict(font=font, lacks=lacks, fractions=fractions, closed=closed, burst=burst, bare=bare, dropped=dropped, told=told, keyboard=keyboard)
+def hoards(folder):
+    """No buffer ever comes back. A program may stand still then, but not end, spin, or take more with each picture."""
+    out = []
+    def cpu(p): return sum(map(int, open("/proc/%d/stat" % p.pid).read().rsplit(")", 1)[1].split()[11:13]))
+    def files(p): return len(os.listdir("/proc/%d/fd" % p.pid))
+    def memory(p): return sum(int(l.split()[1]) for l in open("/proc/%d/smaps_rollup" % p.pid) if l.startswith("Pss:"))
+    def play(name, w, p, act):
+        if p.poll() is not None: out.append(name + ": does not start"); return
+        for i in range(12): act(i); time.sleep(.05)
+        time.sleep(.5); fds, kept = files(p), memory(p)
+        for i in range(12, 60):
+            if p.poll() is not None: break
+            act(i); time.sleep(.05)
+        time.sleep(.7)
+        if p.poll() is not None: out.append("%s: ended with %s" % (name, p.returncode)); return
+        was = cpu(p); time.sleep(2); busy = (cpu(p) - was) * 100 // (2 * os.sysconf("SC_CLK_TCK")); more, grown = files(p) - fds, memory(p) - kept
+        print("   (%s, %s: %d descriptors and %d KB more after 48 more, %d of 100 of a processor at rest)" % (folder, name, more, grown, busy), flush=True)
+        out.append("%s: lives, %s, %s, %s" % (name, "at rest" if busy < 5 else "SPINS", "no more descriptors" if more < 8 else "MORE DESCRIPTORS", "no more memory" if grown < 8192 else "MORE MEMORY"))
+    def scoot(w, *words): w.ask("../" * 9 + rust + "/scoot", "msg", *words)
+    never = (("wl_buffer", 0),)
+    w = World(folder, mute=never)
+    try:
+        text = 'left = []\ncenter = []\nright = ["clock"]' + LETTERS + '[clock]\nformat = "%%H:%%M:%%S %d"\n'
+        p = w.bar(text % 0)
+        def again(i): open(w.dir + "/bar.toml", "w").write((text % i).replace("[bar]", "[bar]\nheight = %d" % (24 + i % 9))); w.ask("scootbar", "msg", "reload")
+        play("bar", w, p, again)
+    finally: w.close()
+    w = World(folder, mute=never)
+    try:
+        open(w.dir + "/bus.conf", "w").write('<busconfig><type>session</type><auth>EXTERNAL</auth><listen>unix:path=%s/bus</listen><policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>' % w.dir)
+        w.start([shutil.which("dbus-daemon"), "--nofork", "--config-file", w.dir + "/bus.conf"]); w.until(lambda: os.path.exists(w.dir + "/bus"))
+        w.env["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=" + w.dir + "/bus"; n = "org.freedesktop.Notifications"
+        p = w.start([folder + "/scootnotify", "daemon", "--font", FONT]); w.until(lambda: p.poll() is not None or '"' in w.ask("scootnotify", "msg", "version")); time.sleep(.3)
+        play("notifier", w, p, lambda i: subprocess.run([shutil.which("busctl"), "--address=" + w.env["DBUS_SESSION_BUS_ADDRESS"], "call", n, "/org/freedesktop/Notifications", n, "Notify", "susssasa{sv}i", "--", "app", str(i % 3), "", "Summary %d" % i, "line\n" * (i % 4), "0", "0", "0"], env=w.env, capture_output=True, timeout=5))
+    finally: w.close()
+    for name, words, keys in (("launcher", [], ("a", "BackSpace")), ("gallery", ["--looks"], ("Right", "Left"))):
+        w = World(folder, mute=never)
+        try:
+            os.makedirs(w.dir + "/data/applications")
+            for i in range(9): open(w.dir + "/data/applications/a%d.desktop" % i, "w").write("[Desktop Entry]\nType=Application\nName=%s %d\nExec=true\n" % (("Ab", "Cd")[i % 2], i))
+            if words: shutil.copytree(LOOKS, w.dir + "/data/scoot/user-looks")
+            p = w.start([folder + "/scootlaunch", *words, "--font", FONT]); w.until(lambda: p.poll() is not None or w.tap.surfaces); time.sleep(1)
+            play(name, w, p, lambda i: scoot(w, "key", keys[i % 2]))
+        finally: w.close()
+    w = World(folder, mute=never)
+    try:
+        p = w.start([folder + "/scootbg", "daemon"]); w.until(lambda: p.poll() is not None or glob.glob(w.dir + "/scootbg-*.sock")); time.sleep(.3)
+        play("background", w, p, lambda i: w.ask("scootbg", "set", "#%02x4060" % (i * 4)))
+    finally: w.close()
+    return out
+
+SCENES = dict(hoards=hoards, font=font, lacks=lacks, fractions=fractions, closed=closed, burst=burst, bare=bare, dropped=dropped, told=told, keyboard=keyboard)
 if len(sys.argv) < 3: sys.exit(__doc__)
 rust, blood = map(os.path.realpath, sys.argv[1:3])
 bad = 0

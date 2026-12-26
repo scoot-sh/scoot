@@ -30,6 +30,7 @@ test "each request reads back as itself" {
 test "a request that is wrong says why" {
     let cases: Vec<(str, str)> = [
         ("{", "malformed request: "),
+        ("{\"protocol\":3,\"type\":\"list\",\"x\":\"\\ud800\"}", "malformed request: "),
         ("[]", "a request is one JSON object"),
         ("{}", "request has no `protocol` field"),
         ("{\"protocol\":2,\"type\":\"list\"}", "protocol mismatch: the request speaks 2, this daemon speaks 3"),

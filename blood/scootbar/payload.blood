@@ -18,7 +18,7 @@ pub fn read_line(line: [u8], json: bool, mut v: scootbar.view.View) -> str {
         return ""
     }
     if too_deep(line) { return "not valid JSON: nested more than ${MAX_DEPTH} deep" }
-    let doc = try { std.json.Doc.parse_bytes(line)? } catch { std.json.Bad { at, .. } => return "not valid JSON: at byte ${at}" }
+    let doc = try { scootkit.strict.read(line)? } catch { std.json.Bad { at, .. } => return "not valid JSON: at byte ${at}" }
     if !doc.root().is_object() { return "takes a JSON object (or a string for the text alone)" }
     read_node(doc.root(), mut v)
 }

@@ -84,12 +84,17 @@ def checksum(data, fine, W, H):
     return crc ^ 0xffffffff
 
 
+class Dark(Exception): pass
+
+
 def told(nth):
     """What the kernel says of the nth controller; only vkms and a few others do."""
     base = f'/sys/kernel/debug/dri/{NUMBER}/crtc-{nth}/crc/'
     if not os.path.exists(base): return None
     with open(base + 'control', 'w') as f: f.write('auto')
-    with open(base + 'data') as f: line = [f.readline() for _ in range(2)][-1]
+    try:
+        with open(base + 'data') as f: line = [f.readline() for _ in range(2)][-1]
+    except OSError: raise Dark  # It has planes and shows none of them.
     return int(line.split()[-1], 16)
 
 
@@ -99,10 +104,12 @@ for line in sys.stdin:
     # Without its first plane a screen is dark.
     for crtc in sorted({p['CRTC_ID'] for p in planes() if p['type'] == 1}):
         same = False; nth = len(screens)
-        for _ in range(20):
-            before = [p for p in planes() if p['CRTC_ID'] == crtc]; W, H = next((p['CRTC_W'], p['CRTC_H']) for p in before if p['type'] == 1)
-            data, fine = together(before, W, H); crc = told(nth)
-            if [p for p in planes() if p['CRTC_ID'] == crtc] == before: same = True; break
+        try:
+            for _ in range(20):
+                before = [p for p in planes() if p['CRTC_ID'] == crtc]; W, H = next((p['CRTC_W'], p['CRTC_H']) for p in before if p['type'] == 1)
+                data, fine = together(before, W, H); crc = told(nth)
+                if [p for p in planes() if p['CRTC_ID'] == crtc] == before: same = True; break
+        except (Dark, StopIteration): continue
         open(f'{out}{nth}', 'wb').write(data)
         screens.append({'w': W, 'h': H, 'still': same, 'kernel agrees': crc is None or crc == checksum(data, fine, W, H), 'planes': [{k: p[k] for k in ('id', 'type', 'FB_ID', 'CRTC_X', 'CRTC_Y', 'CRTC_W', 'CRTC_H')} for p in before]})
     held = open(f'/sys/kernel/debug/dri/{NUMBER}/framebuffer').read().count('framebuffer[')

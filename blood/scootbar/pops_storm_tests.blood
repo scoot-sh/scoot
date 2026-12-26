@@ -140,6 +140,7 @@ priv fn storm(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.
     s.order.bottom = t.pick(2) == 0
     // In some the screen's ends are not known, and a toast is a popup.
     if seed % 4 != 3 { s.order.free = scootbar.region.Area { x: -100, y: -3000, width: 9000, height: 9000 } }
+    s.c.hoards = seed >= scootui.pretend.HOARDER
     tale.push("look ${look}, scale ${s.order.scale}, bottom ${s.order.bottom}")
     let (now, why): (u64, str) = (1, "")
     for step in 0..steps {
@@ -147,7 +148,7 @@ priv fn storm(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.
         let what = s.happen(mut p, mut t, now)?
         if what != "" { tale.push(what) }
         why = s.drawn(mut p, now)?
-        if why == "" && step % 10 == 9 {
+        if why == "" && step % 10 == 9 && !s.c.hoards {
             tale.push("at rest")
             why = s.rest(mut p, mut now)?
             if why == "" { why = s.compare(p)? }
@@ -169,7 +170,7 @@ priv fn storm(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.
 
 test "however popups are opened, drawn, changed and closed, at rest every pixel is as painted anew" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        let plays = scootui.pretend.plays([0u64, 1, 2, 3, 4, 5, 7, 12, 644], 60)
+        let plays = scootui.pretend.plays([0u64, 1, 2, 3, 4, 5, 7, 12, 644, 1_000_000_000], 60)
         for seed in plays.seeds {
             let tale: Vec<str> = []
             scootui.pretend.says("a popup", seed)

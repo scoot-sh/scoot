@@ -458,8 +458,9 @@ test "a menu goes when its window does, and can be moved" {
     scoot.ask.xdg_positioner_set_size(mut e.g.out, q, 20, 20)
     scoot.ask.xdg_positioner_set_anchor_rect(mut e.g.out, q, 0, 0, 1, 1)
     scoot.ask.xdg_popup_reposition(mut e.g.out, menu, q, 42)
-    assert e.go() == "" && e.g.heard.contains((menu, 2, 42)) && e.w.popups[0].place == Rect.sized(-10, -10, 20, 20)
-    let _ = x
+    assert e.go() == "" && e.g.heard.contains((menu, 2, 42)) && e.w.popups[0].place == Rect.sized(11, 11, 40, 30)
+    e.g.show(mut e.w, s, x, SMALL)
+    assert e.w.popups[0].place == Rect.sized(-10, -10, 20, 20)
     scoot.ask.xdg_toplevel_destroy(mut e.g.out, e.top)
     assert e.go() == "" && e.g.times(menu, 1) == 1 && e.w.popups[0].parent == NONE && e.w.stack.is_empty() && !e.w.seat.keyboard.is_some()
     let _ = s
