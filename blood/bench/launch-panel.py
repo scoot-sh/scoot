@@ -166,7 +166,10 @@ try:
         msg("output-scale", "1", scale); time.sleep(.4); msg("pointer", "move", "5", "5"); none = shot(top + "/none.png")
         for c in C:
             if c[0].startswith("windows") and not feet: windows()
-            n += 1; a = run("rust", rust, c, scale); shots += len(a["pics"]); kinds.update(map(hash, a["pics"])); b = run("again", rust, c, scale); d = run("blood", blood, c, scale)
+            n += 1; a = run("rust", rust, c, scale); shots += len(a["pics"]); kinds.update(map(hash, a["pics"]))
+            # Every case would wait for it.
+            if n == 1 and c[0] not in ("bad-config", "dmenu-none") and set(a["pics"]) <= {none, "none", "gone"}: print("Rust's shows no panel: proves nothing"); sys.exit(75)
+            b = run("again", rust, c, scale); d = run("blood", blood, c, scale)
             for who, x in (("again", b), ("blood", d)):
                 diff = [k for k in a if a[k] != x[k]]
                 if who == "blood" and c[0] == "bad-config":
