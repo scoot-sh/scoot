@@ -4,12 +4,13 @@ namespace scootbg
 
 priv struct Pair { b: Daemon, w: scootkit.wire.Wire }
 
-priv fn pair(dir: str) -> Pair needs { std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { scootkit.control.Unusable, std.os.Errno } {
+priv fn pair(dir: str) -> Pair needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { scootkit.control.Unusable, std.os.Errno } {
     let (ours, theirs) = scootkit.sys.pair()?
     let words: Vec<str> = []
-    let (keeper, _) = Keeper.open("none", mut words)
+    let disks = scootkit.disks.Disks.new(FAR_MS)
+    let (keeper, _) = Keeper.open("none", mut disks, mut words)
     keeper.file = .None
-    let b = Daemon { d: scootkit.display.Display.on(ours), server: scootkit.control.Server.claim("test", "${dir}/s.sock")?, keeper }
+    let b = Daemon { d: scootkit.display.Display.on(ours), server: scootkit.control.Server.claim("test", "${dir}/s.sock")?, keeper, disks }
     b.registry = b.d.registry(.Registry)
     Pair { b, w: scootkit.wire.Wire.new(theirs) }
 }

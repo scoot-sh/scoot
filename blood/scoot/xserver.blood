@@ -160,7 +160,7 @@ fn Xserver.is_up(x: Xserver) -> bool { x.life.is_running() }
 
 /// Starts it, with ends of ours to talk to it by.
 priv fn Server.start_x(mut s: Server) needs { Machine, std.Unsafe } {
-    let at = try { s.far.startable(["Xwayland"])?[0].clone() } catch { Refused { why } => { s.end_x(why); return } }
+    let at = try { s.far.startable(["Xwayland"])?[0].clone() } catch { scootkit.disks.Silent { why } => { s.end_x(why); return } }
     let why: str = try {
         let (ours, theirs) = scoot.sys.pair()?
         let (wire, far) = scoot.sys.pair()?

@@ -58,15 +58,16 @@ priv fn rig(dir: str, live: bool, move c: scootui.pretend.Compositor, ends: (i32
     c.serve()
     sh.read()?
     while sh.next()? is .Some(_) {}
-    let loaded = scootlaunch.look.load()
+    let reach = scootkit.reach.patient(500)
+    let loaded = scootlaunch.look.load(mut reach)
     let font = wish(scootui.test_fonts.dejavu(), loaded.look)
-    let (text, _) = scootui.fonts.open(font)?
+    let (text, _) = scootui.fonts.open(font, mut reach)?
     let first = Choice { look: "linen", paper: .None }
     let all = some_looks(dir)?
     let count = all.len()
     let app = App {
         m: Model.new(move all, .Some(first.clone())), p: Painter.new(Skin.of(loaded.look), move text, count), config: scootlaunch.config.Config {}, config_path: "", font,
-        sampler: Sampler { program: "${dir}/bin/scootbg", folder: "" },
+        sampler: Sampler { program: "${dir}/bin/scootbg", folder: "", reach: reach.twin() },
         trials: Trials { scoot: "${dir}/bin/scoot" }, wish: Wish { worn: .Some(first.clone()) }, free: (0, 0), live,
     }
     let id = sh.layer(0, layer(0, 15))
@@ -76,7 +77,7 @@ priv fn rig(dir: str, live: bool, move c: scootui.pretend.Compositor, ends: (i32
 
 priv fn Rig.close(mut r: Rig) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
     r.app.sampler.stop()
-    let _ = r.app.trials.wait()
+    let _ = r.app.trials.wait(mut r.app.sampler.reach)
     for f in r.c.faces { r.sh.close(f.id) }
     r.app.p.text.close()
     r.sh.learn_keymap()

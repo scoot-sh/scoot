@@ -61,13 +61,13 @@ pub fn Volume.off() -> Volume {
     Volume { settings: Settings {}, talk: fresh(false, Settings {}), source: false, path: "", runtime: "", cookie: [], fd: -1, notify: -1, watched: "", sent: 0 }
 }
 
-pub fn Volume.open(source: bool, move settings: Settings, path: str) -> Volume needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+pub fn Volume.open(source: bool, move settings: Settings, path: str, mut reach: scootkit.reach.Reach) -> Volume needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     let v = Volume {
         talk: fresh(source, settings),
         settings, source,
         path: path.clone(),
         runtime: std.os.env("XDG_RUNTIME_DIR") ?? "/tmp",
-        cookie: cookie(),
+        cookie: cookie(mut reach),
         fd: -1, notify: -1, watched: "", sent: 0,
     }
     if !v.connect() { v.watch() }
@@ -82,10 +82,12 @@ pub fn Volume.close(mut v: Volume) needs { std.os.Libc } {
 }
 
 /// The user's 256-byte PulseAudio cookie, or zeros.
-priv fn cookie() -> Vec<u8> needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+priv fn cookie(mut reach: scootkit.reach.Reach) -> Vec<u8> needs { scootkit.sys.Sys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc } {
     let base = std.os.env("XDG_CONFIG_HOME") ?? ""
     if base == "" { base = "${std.os.env("HOME") ?? ""}/.config" }
-    read_cookie("${base}/pulse/cookie")
+    let path = "${base}/pulse/cookie"
+    // Most servers know the user without it.
+    if reach.answers(path) { read_cookie(path) } else { Vec.filled(256, 0) }
 }
 
 priv fn read_cookie(path: str) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } {

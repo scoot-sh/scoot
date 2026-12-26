@@ -129,17 +129,36 @@ test "settings that come in pieces are read to their end" {
         let (from, to) = (std.bytes.load_u32_le(both, 0).to_i32(), std.bytes.load_u32_le(both, 4).to_i32())
         for part in [b"r"[..], b"ows = 3\n"[..]] { let _ = std.os.Libc.write(to, part)? }
         std.os.close_quiet(std.os.from_raw(to))
-        assert settings(.Some("/proc/self/fd/${from}"))?.0.rows == 3
+        let reach = scootkit.reach.patient(500)
+        assert settings(.Some("/proc/self/fd/${from}"), mut reach)?.0.rows == 3
         std.os.close_quiet(std.os.from_raw(from))
     }
 }
 
 test "without a settings file the built-in ones hold, and a folder in its place is told of" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { scootkit.sys.Sys, std.sys.Host, std.os.Libc } {
         std.r#test.with_temp_dir("launch") { d =>
-            let (c, path, there) = settings(.Some("${d}/launch.toml"))?
+            let reach = scootkit.reach.patient(500)
+            let (c, path, there) = settings(.Some("${d}/launch.toml"), mut reach)?
             assert !there && path == "${d}/launch.toml" && c.rows == scootlaunch.config.Config {}.rows
-            assert (try { let _ = settings(.Some(d.clone()))?; "" } catch { Unread { why, .. } => why }).starts_with("cannot read ${d}: ")
+            assert (try { let _ = settings(.Some(d.clone()), mut reach)?; "" } catch { Unread { why, .. } => why }).starts_with("cannot read ${d}: ")
+        }?
+    }
+}
+
+test "what is on a disk that does not answer is left out, and told of" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("launch") { d =>
+            let far = "${d}/far"
+            let reach = scootkit.reach.pretend(far, "")
+            let p = Places { data: ["${far}/data", "${d}/data"], programs: ["${d}/bin", "${far}/bin", ""], state: "${far}/state", cache: "${d}/cache" }
+            assert p.leave_silent(mut reach).len() == 3
+            assert p.data == ["${d}/data"] && p.programs == ["${d}/bin", ""] && p.state == "" && p.cache == "${d}/cache"
+            assert (try { let _ = settings(.Some("${far}/launch.toml"), mut reach)?; "" } catch { Unread { why, .. } => why }) == "cannot read ${far}/launch.toml: ${scootkit.disks.SILENT}"
+            provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("XDG_STATE_HOME", "${far}/state")?) } {
+                let l = scootlaunch.look.load(mut reach)
+                assert l.notes.len() == 1 && l.notes[0].contains(scootkit.disks.SILENT)
+            }
         }?
     }
 }

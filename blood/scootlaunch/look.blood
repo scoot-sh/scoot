@@ -47,10 +47,11 @@ pub struct Loaded { pub look: Look, pub notes: Vec<str> = [] }
 
 /// The look that is worn. The panel is up for a moment, so it is read when that
 /// opens and not followed after.
-pub fn load() -> Loaded needs { std.sys.Env, std.sys.Fs } {
+pub fn load(mut reach: scootkit.reach.Reach) -> Loaded needs { scootkit.sys.Sys, std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Fs } {
     let reader = scoot_look.Reader.Launcher
     let .Some(dir) = scoot_look.state_folder(.None) else { return Loaded { look: Look {}, notes: ["no look state dir: no look layer"] } }
     let path = reader.path(dir)
+    if !reach.answers(path) { return Loaded { look: Look {}, notes: ["${path}: ${scootkit.disks.SILENT}: no look layer"] } }
     match reader.follow(dir) {
         .Absent | .Dangling => Loaded { look: Look {}, notes: ["no ${path}: no look layer"] }
         .Broken { why } if why.starts_with("cannot read ") => Loaded { look: Look {}, notes: ["${why}: no look layer"] }

@@ -1,0 +1,80 @@
+/// For a program that lives long: files on a disk that may never answer, such as a network
+/// drive whose machine is gone. Whoever reads one waits for ever. So such a disk is asked
+/// by another process first, and one that is silent is not asked again until it answers: a
+/// process that waits for that says when.
+namespace scootkit.disks
+
+pub const SILENT: str = "its disk does not answer"
+
+/// Why a program cannot be started.
+pub struct Silent { pub why: str }
+
+pub struct Disks {
+    pub reach: scootkit.reach.Reach
+    /// The one who waits, for one of the silent disks.
+    priv waits: scootkit.proc.Child = scootkit.proc.Child {}
+    /// Something could not be read that is wanted when the disk answers.
+    pub missed: bool = false
+}
+
+/// The program stands still for `ms`, once for each disk that is silent.
+pub fn Disks.new(ms: u64) -> Disks needs { std.sys.Fs } { Disks { reach: scootkit.reach.patient(ms) } }
+
+/// For one who asked already.
+pub fn with(move reach: scootkit.reach.Reach) -> Disks { Disks { reach } }
+
+/// Whether all of `paths` can be read now, or are not there.
+pub fn Disks.answer(mut f: Disks, paths: [str]) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } { !f.each(paths).any({ a => !a }) }
+
+/// The same for settings: when they cannot be, they are wanted later.
+pub fn Disks.want(mut f: Disks, paths: [str]) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    let there = f.answer(paths)
+    if !there { f.missed = true }
+    there
+}
+
+/// The same for each.
+priv fn Disks.each(mut f: Disks, paths: [str]) -> Vec<bool> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    f.reach.look()
+    let out = f.reach.all(paths)
+    for i in 0..out.len() { if !out[i] && f.waits.pid == 0 { f.waits = f.reach.wait_for(paths[i]) catch { std.os.Errno { .. } => scootkit.proc.Child {} } } }
+    out
+}
+
+/// Where the program `name` is, on a disk that answers.
+pub fn Disks.path_of(mut f: Disks, name: str) -> Option<str> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    let all: Vec<str> = []
+    if name.contains("/") { all.push(name.clone()) } else { for dir in std.text.split(std.os.env("PATH") ?? "", ":") { if !dir.is_empty() { all.push("${dir}/${name}") } } }
+    let there = f.each(all)
+    for i in 0..all.len() { if there[i] && (std.sys.Fs.exists(all[i]) ?? false) { return .Some(all[i].clone()) } }
+    .None
+}
+
+/// `argv` as it can be started without waiting for a disk; why not otherwise. To start a
+/// program is to wait until the kernel has found it.
+pub fn Disks.startable(mut f: Disks, argv: [str]) -> Vec<str> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { Silent } {
+    let out = argv.to_vec()
+    if argv.len() == 0 { return out }
+    if f.path_of(argv[0]) is .Some(path) {
+        // Else it is looked for in the silent folder too.
+        if f.reach.has_silent() { out[0] = path }
+    } else if f.reach.has_silent() { fail Silent { why: "${argv[0]} is not on a disk that answers" } }
+    out
+}
+
+/// Whether a silent disk is waited for.
+pub fn Disks.waits(f: Disks) -> bool { f.waits.pid != 0 }
+
+/// What says that a silent disk answers, if the kernel tells; else -1, and it is to be
+/// looked at now and then.
+pub fn Disks.bell(f: Disks) -> i32 { f.waits.ended }
+
+/// Hears whether a silent disk has answered. True when there is something to read now.
+pub fn Disks.heard(mut f: Disks) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    if f.waits.pid == 0 || f.waits.over(false) is .None { return false }
+    f.waits = scootkit.proc.Child {}
+    f.reach.forgive()
+    std.mem.replace(mut f.missed, false)
+}
+
+pub fn Disks.close(mut f: Disks) needs { scootkit.sys.Sys } { f.waits.end() }

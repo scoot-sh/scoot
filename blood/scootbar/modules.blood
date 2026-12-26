@@ -46,6 +46,8 @@ pub enum Source {
     Client(u64)
     /// Somebody wants to become a client.
     Door
+    /// A disk that did not answer does.
+    Disk
 }
 
 pub struct Modules {
@@ -87,7 +89,7 @@ pub struct Modules {
     priv fine: bool = false
 }
 
-pub fn Modules.new(timer: i32) -> Modules needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } {
+pub fn Modules.new(timer: i32) -> Modules needs { scootkit.sys.Sys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } {
     let m = Modules { timer, looks: scootbar.looks.Looks.new(), home: zone.Zone.open() }
     for _ in 0..scootbar.module.COUNT { m.views.push(scootbar.view.View {}) }
     m
@@ -97,7 +99,7 @@ priv fn say(text: str) needs { std.os.Libc } { std.os.write_stderr(std.bytes.of_
 
 /// Starts what each placed module listens to. One that cannot be is left out,
 /// with a word on why.
-pub fn Modules.open(mut m: Modules, c: scootbar.config.Config) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+pub fn Modules.open(mut m: Modules, c: scootbar.config.Config, mut reach: scootkit.reach.Reach) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     m.missing = scootbar.module.Set.none()
     if c.placed(.Clock) && m.home.problem != "" { say("clock: ${m.home.problem}") }
     if c.placed(.Battery) {
@@ -128,8 +130,8 @@ pub fn Modules.open(mut m: Modules, c: scootbar.config.Config) needs { std.sys.C
         }
     }
     let path = scootbar.volume.socket_path()
-    if c.placed(.Volume) { m.volume = scootbar.volume.Volume.open(false, c.volume.clone(), path) }
-    if c.placed(.Microphone) { m.microphone = scootbar.volume.Volume.open(true, c.microphone.clone(), path) }
+    if c.placed(.Volume) { m.volume = scootbar.volume.Volume.open(false, c.volume.clone(), path, mut reach) }
+    if c.placed(.Microphone) { m.microphone = scootbar.volume.Volume.open(true, c.microphone.clone(), path, mut reach) }
     if c.placed(.Volume) && m.volume.fd < 0 || c.placed(.Microphone) && m.microphone.fd < 0 { say("no sound server at ${path}: waiting for one") }
     m.open_scripts(c)
     m.placed = scootbar.outputs.all_places(c)
@@ -172,14 +174,14 @@ priv fn Modules.keep(mut m: Modules, k: u64) {
 }
 
 /// Starts them again as `c` has them. Commands that stay the same run on.
-pub fn Modules.reopen(mut m: Modules, c: scootbar.config.Config) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+pub fn Modules.reopen(mut m: Modules, c: scootbar.config.Config, mut reach: scootkit.reach.Reach) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     m.kept = std.mem.take(mut m.scripts)
     m.kept_bells = std.mem.take(mut m.bells)
     m.close()
     m.home = zone.Zone.open()
     let gone: [scootbar.buses.Who; 3] = [.Media, .Bluetooth, .Tray]
     for w in gone { m.look_at_bus(w, c) }
-    m.open(c)
+    m.open(c, mut reach)
 }
 
 /// Shows what each knows in the clothes `c` has for it. Nothing is started, asked or
@@ -378,7 +380,7 @@ pub fn Modules.look_at_power(mut m: Modules, c: scootbar.config.Config) needs { 
 }
 
 /// Reads which look is worn, if that is shown.
-pub fn Modules.look_at_looks(mut m: Modules, c: scootbar.config.Config) needs { std.sys.Fs } {
+pub fn Modules.look_at_looks(mut m: Modules, c: scootbar.config.Config) needs { std.sys.Env, std.sys.Clock, scootkit.sys.Sys, std.os.Libc, std.sys.Fs } {
     if !c.placed(.Looks) { return }
     m.looks.show(c.looks, mut m.view)
     m.showing(.Looks)
@@ -417,7 +419,7 @@ pub fn Modules.set(mut m: Modules, i: u64, value: std.json.DocNode, c: scootbar.
 pub fn Modules.load(mut m: Modules, who: scootbar.module.Module) { m.view.become(m.views[who.row()]) }
 
 /// Tells what `who` knows beyond its view, as the `value` of a reply.
-pub fn Modules.value(mut m: Modules, who: scootbar.module.Module, c: scootbar.config.Config, mut out: Vec<u8>) needs { std.sys.Fs } {
+pub fn Modules.value(mut m: Modules, who: scootbar.module.Module, c: scootbar.config.Config, mut out: Vec<u8>) needs { std.sys.Env, std.sys.Clock, scootkit.sys.Sys, std.os.Libc, std.sys.Fs } {
     match who {
         .Battery => m.battery.value(mut out)
         .Volume => m.volume.value(mut out)

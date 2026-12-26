@@ -1279,58 +1279,56 @@ return m.goes(path[e.len() - 1..path.len()].clone()) } }
     .Some("")
 >>>>
 
-<<<< scoot/disks.blood  # each question about a silent disk leaves another process that waits
+<<<< scootkit/disks.blood  # each question about a silent disk leaves another process that waits
 if !out[i] && f.waits.pid == 0 {
 ====
 if !out[i] {
 >>>>
 
-<<<< scoot/disks.blood  # a disk that answers again stays silent for us
+<<<< scootkit/disks.blood  # a disk that answers again stays silent for us
     f.reach.forgive()
 ====
 
 >>>>
 
-<<<< scoot/disks.blood  # a program is taken from a disk that does not answer
+<<<< scootkit/disks.blood  # a program is taken from a disk that does not answer
 if there[i] && (std
 ====
 if (std
 >>>>
 
-<<<< scoot/disks.blood  # a program is always started by its whole path
+<<<< scootkit/disks.blood  # a program is always started by its whole path
         if f.reach.has_silent() { out[0] = path }
 ====
         out[0] = path
 >>>>
 
-<<<< scoot/disks.blood  # a program on a silent disk is started all the same
+<<<< scootkit/disks.blood  # a program on a silent disk is started all the same
 } else if f.reach.has_silent() { fail
 ====
 } else if false { fail
 >>>>
 
 <<<< scoot/reload.blood  # a config that was not there at the start is never taken
-        far.missed = true
+if !far.want([path.clone()]) {
 ====
-
+if !far.answer([path.clone()]) {
 >>>>
 
 <<<< scoot/dress.blood  # a look that was not there at the start is never taken
-        far.missed = true
-        scoot.log.warn("could not read the look
+if !far.want(look_files(state)) {
 ====
-        scoot.log.warn("could not read the look
+if !far.answer(look_files(state)) {
 >>>>
 
 <<<< scoot/dress.blood  # a config that a reload could not read is never taken
-        s.far.missed = true
-        fail s.unread(path, SILENT)
+if !s.far.want([path.clone()]) {
 ====
-        fail s.unread(path, SILENT)
+if !s.far.answer([path.clone()]) {
 >>>>
 
 <<<< scoot/dress.blood  # a reload reads a look whose disk is silent
-if s.far.answer(look_files(d)) { return
+if s.far.want(look_files(d)) { return
 ====
 if true { return
 >>>>
@@ -1357,4 +1355,194 @@ if kept[i] is .Some(value) && i > 8 { let _
 let made = Xkb.keymap(wide,
 ====
 let made = Xkb.keymap(context,
+>>>>
+
+<<<< scootkit/disks.blood  # nobody is told that the disk answers
+    if !there { f.missed = true }
+
+====
+
+>>>>
+
+<<<< scootkit/disks.blood  # what was missed is said again and again
+    std.mem.replace(mut f.missed, false)
+====
+    f.missed
+>>>>
+
+<<<< scootbar/worn.blood  # the bar reads a config whose disk is silent
+if !nowhere && !disks.want([path.clone()]) {
+====
+if false {
+>>>>
+
+<<<< scootbar/worn.blood  # a config that is silent at the start is not wanted later
+if !nowhere && !disks.want([path.clone()]) {
+====
+if !nowhere && !disks.answer([path.clone()]) {
+>>>>
+
+<<<< scootbar/worn.blood  # the bar reads a fixed look whose disk is silent
+        if !disks.want([path.clone()]) {
+====
+        if false {
+>>>>
+
+<<<< scootbar/worn.blood  # a config that was named and is silent ends the bar
+disks.answer([p.clone()]) && !opens(p)
+====
+!opens(p)
+>>>>
+
+<<<< scootbar/drawings.blood  # a picture on a silent disk is opened
+if !disks.want([p.path.clone()]) {
+====
+if false {
+>>>>
+
+<<<< scootnotify/daemon.blood  # the notifier reads a config whose disk is silent
+    if !disks.want([path.clone()]) {
+====
+    if false {
+>>>>
+
+<<<< scootnotify/daemon.blood  # ids are written to a disk that is silent
+|| !h.disks.answer([h.ids.clone()]) { return }
+====
+{ return }
+>>>>
+
+<<<< scootnotify/look.blood  # the notifier reads a look whose disk is silent
+    if !disks.want([path.clone()]) {
+====
+    if false {
+>>>>
+
+<<<< scootbg/keep.blood  # what is late is not known to be
+        k.late = true
+
+====
+
+>>>>
+
+<<<< scootbg/apply.blood  # what was kept goes over what was chosen since
+        b.made = b.known
+
+====
+
+>>>>
+
+<<<< scootbg/apply.blood  # what was kept is shown though nobody wants that
+if b.restores || applied is .Some(_) {
+====
+if true {
+>>>>
+
+<<<< scootbg/apply.blood  # later choices have the numbers of those that were kept
+        b.made = latest
+
+====
+
+>>>>
+
+<<<< scootlaunch/files.blood  # a silent folder of programs is searched
+    p.programs.retain { _ => { n += 1; there[n - 1] } }
+
+====
+    p.programs.retain { _ => { n += 1; true } }
+
+>>>>
+
+<<<< scootlaunch/files.blood  # the history is read from a silent disk
+    if !there[n] { p.state = "" }
+
+====
+
+>>>>
+
+<<<< scootlaunch/files.blood  # the launcher reads a config whose disk is silent
+    if !reach.answers(path) {
+====
+    if false {
+>>>>
+
+<<<< scootlaunch/look.blood  # the launcher reads a look whose disk is silent
+    if !reach.answers(path) {
+====
+    if false {
+>>>>
+
+<<<< scootlaunch/start.blood  # a program starts in a silent home
+j.homeless = !disks.answer([home])
+====
+j.homeless = false
+>>>>
+
+<<<< scootlaunch/start.blood  # a program starts in a silent folder
+if j.folder != "" && !disks
+====
+if false && !disks
+>>>>
+
+<<<< scootlaunch/start.blood  # a program that another way starts is not
+if j.by_bus { [] } else
+====
+if false { [] } else
+>>>>
+
+<<<< scootui/icons.blood  # icons are looked for on a silent disk
+    i.bases.retain { _ => { n += 1; there[n - 1] } }
+
+====
+
+>>>>
+
+<<<< scootui/icons.blood  # an icon by its path is read from a silent disk
+is_path(name) && i.reach.answers(name)
+====
+is_path(name)
+>>>>
+
+<<<< scoot/disks.blood  # the keymap changes while a key is down
+|| !s.hands.grips.is_empty() 
+====
+
+>>>>
+
+<<<< scoot/disks.blood  # a keymap that is the same is sent again
+    if fresh.text == s.keyboard.text { fresh.drop(); return }
+
+====
+
+>>>>
+
+<<<< scoot/keys.blood  # the locks are lost with the old keymap
+Xkb.update_mask(k.state, 0, 0, Xkb.mods(old.state, 4)
+====
+Xkb.update_mask(k.state, 0, 0, 0
+>>>>
+
+<<<< scoot/keys.blood  # a stranger's keymap is made with the user's folders
+f != "" && !own.contains(f)
+====
+f != ""
+>>>>
+
+<<<< scoot/seat.blood  # nobody hears of the new keymap
+            scoot.wl_keyboard.send_keymap(mut w.clients[c].out, to, scoot.wl_keyboard.KEYMAP_FORMAT_XKB_V1, fd, size)
+        }
+    }
+    w.seat.mods = mods
+
+====
+        }
+    }
+    w.seat.mods = mods
+
+>>>>
+
+<<<< scoot/chart.blood  # a stranger's keymap has the usual folders
+let context = Xkb.context(1)
+====
+let context = Xkb.context(0)
 >>>>

@@ -126,7 +126,7 @@ fn Server.oblige(mut s: Server) needs { Machine, std.Unsafe } {
             }
             .Keymap { format, fd, size } => {
                 // One of no use leaves the old one.
-                if format == scoot.wl_keyboard.KEYMAP_FORMAT_XKB_V1 && scoot.keys.Chart.read(fd, size) is .Some(chart) { s.unroll(d.device); s.benches.push(Bench { device: d.device, chart }) }
+                if format == scoot.wl_keyboard.KEYMAP_FORMAT_XKB_V1 && scoot.keys.Chart.read(fd, size, s.keyboard.folders) is .Some(chart) { s.unroll(d.device); s.benches.push(Bench { device: d.device, chart }) }
                 scoot.sys.close(fd)
             }
             .Leave => {

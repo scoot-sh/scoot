@@ -93,7 +93,7 @@ test "a refused file is told with the line, and starts a desktop all the same" {
             for (text, line) in [("[layout]\ngap = 'x'\n", 2u64), ("[layout]\n\ngapp = 1\n", 3), ("layout = 3\n", 1), ("[layout\n", 1)] {
                 std.sys.Fs.write(path, std.bytes.of_str(text))?
                 assert (try { let _ = read_options(path, .None)?; "" } catch { Refused { why } => why, std.os.Errno { .. } => "unread" }).contains("line ${line}")
-                let far = Disks.new()
+                let far = scootkit.disks.Disks.new(FAR_MS)
                 assert first_options(.Some(path.clone()), .None, mut far)?.layout.gap == 12 && !far.missed
             }
         }?

@@ -3,7 +3,7 @@ namespace scootlaunch.looks
 
 test "a sample or a look that never comes is given up, and its command left behind" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        let s = Sampler { program: "/nowhere", folder: "" }
+        let s = Sampler { program: "/nowhere", folder: "", reach: scootkit.reach.patient(500) }
         let t = Trials { scoot: "/nowhere" }
         let want = Choice { look: "one" }
         for i in 0..scootkit.proc.MOST_LEAVING {
@@ -21,8 +21,9 @@ test "a sample or a look that never comes is given up, and its command left behi
                 t.leaving.push(s.leaving.remove(0)?)
             } else {
                 t.now = .Some(Run { want: want.clone(), child: c, until: 100 })
-                assert t.ended(99) is .None && t.busy()
-                assert t.ended(100) is .Some(e) && e.want == want && e.why != ""
+                let far = scootkit.reach.patient(500)
+                assert t.ended(99, mut far) is .None && t.busy()
+                assert t.ended(100, mut far) is .Some(e) && e.want == want && e.why != ""
                 assert !t.busy()
             }
             assert t.leaving.len() == i + 1

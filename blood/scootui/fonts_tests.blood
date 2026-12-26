@@ -103,17 +103,18 @@ test "a font behind draws what the first lacks, and must load" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         std.r#test.with_temp_dir("fonts") { d =>
             std.sys.write_text("${d}/bad.ttf", "no font")?
+            let reach = scootkit.reach.new()
             let mono = scootui.test_fonts.mono()
             // A box drawing sign with a bend: the first of the two has it not.
             let words = scootui.draw.text.Run { em: 20.0, weight: 400 }
-            let (alone, _) = open(Wish { given: scootui.test_fonts.dejavu() })?
-            let (both, said) = open(Wish { given: scootui.test_fonts.dejavu(), behind: [mono.clone()] })?
-            let (other, _) = open(Wish { given: mono })?
+            let (alone, _) = open(Wish { given: scootui.test_fonts.dejavu() }, mut reach)?
+            let (both, said) = open(Wish { given: scootui.test_fonts.dejavu(), behind: [mono.clone()] }, mut reach)?
+            let (other, _) = open(Wish { given: mono }, mut reach)?
             let sign: u32 = 0xe0b0
             assert said == "" && !alone.knows(sign) && other.knows(sign)
             assert both.advance(sign, words) == other.advance(sign, words) && both.advance('a', words) == alone.advance('a', words)
             for t in [alone, both, other] { t.close() }
-            let why = try { let _ = open(Wish { given: scootui.test_fonts.dejavu(), behind: ["${d}/bad.ttf"] })?; "" } catch { None { why } => why }
+            let why = try { let _ = open(Wish { given: scootui.test_fonts.dejavu(), behind: ["${d}/bad.ttf"] }, mut reach)?; "" } catch { None { why } => why }
             assert why.starts_with("cannot use the fallback font ${d}/bad.ttf: ")
         }?
     }

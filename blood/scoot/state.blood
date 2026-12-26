@@ -279,6 +279,8 @@ pub struct World {
     pub closing: Vec<i32> = []
     pub keymap: i32 = -1
     pub keymap_size: u32 = 0
+    /// Those before it.
+    pub old_keymaps: Vec<i32> = []
     pub serial: u32 = 0
     priv last_key: u64 = 0
     priv last_shell: u64 = 0

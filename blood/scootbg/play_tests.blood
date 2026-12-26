@@ -9,13 +9,14 @@ const BLUE: Color = Color { r: 0, g: 0, b: 200 }
 fn of_color(color: Color) -> Drawn { Drawn { content: .Plain { color }, size: SCREEN, scale: .Whole { n: 1 } } }
 
 /// A daemon with one output that shows red.
-fn red(dir: str) -> Daemon needs { std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { scootkit.control.Unusable, std.os.Errno } {
+fn red(dir: str) -> Daemon needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { scootkit.control.Unusable, std.os.Errno } {
     let (ours, theirs) = scootkit.sys.pair()?
     std.os.close_quiet(std.os.from_raw(theirs))
     let words: Vec<str> = []
-    let (keeper, _) = Keeper.open("none", mut words)
+    let disks = scootkit.disks.Disks.new(FAR_MS)
+    let (keeper, _) = Keeper.open("none", mut disks, mut words)
     keeper.file = .None
-    let b = Daemon { d: scootkit.display.Display.on(ours), server: scootkit.control.Server.claim("test", "${dir}/s.sock")?, keeper }
+    let b = Daemon { d: scootkit.display.Display.on(ours), server: scootkit.control.Server.claim("test", "${dir}/s.sock")?, keeper, disks }
     b.registry = b.d.id(.Registry)
     b.compositor = b.d.id(.Other)
     b.viewporter = b.d.id(.Other)

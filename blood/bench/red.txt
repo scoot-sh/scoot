@@ -56,6 +56,7 @@ verdict wallpaper/bg-storm.py: python3 wallpaper/bg-storm.py $PROGRAMS/scoot $IT
 verdict hostile/stuck-disk.py: python3 hostile/stuck-disk.py $PROGRAMS/scoot $IT/scootbg $IT/scootnotify $IT/scootbar
 verdict hostile/stuck-home.py: python3 hostile/stuck-home.py $PROGRAMS/scoot $IT/scootlock
 verdict hostile/stuck-desktop.py: python3 hostile/stuck-desktop.py $IT/scoot
+verdict hostile/stuck-apps.py: python3 hostile/stuck-apps.py $PROGRAMS/scoot $IT/scootbar $IT/scootnotify $IT/scootbg $IT/scootlaunch
 needs wallpaper/bg-ways.sh (nix and the Rust sources in TREE): PATH=$IT:$BARE bash wallpaper/bg-ways.sh $TREE $AT 40
 # [the lock]
 verdict lock/lock-parity.sh: SCOOT=$HOST/scoot OUT=$AT/out bash lock/lock-parity.sh $OLD/lock-probe $IT/lock-probe idle typed
