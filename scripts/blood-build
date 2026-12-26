@@ -1,25 +1,25 @@
 #!/usr/bin/env bash
 # blood-build [--quick] [PROGRAM...]: the programs of scoot as they are shipped, or those named,
-# such as `scootbar`, side by side, into blood/.blood/programs/bin/. --quick does not optimize them:
-# built sooner, but slower and larger, to try an edit. They go into blood/.blood/quick/bin/.
+# such as `scootbar`, side by side, into the folder that it names at the end, or that
+# BLOOD_PROGRAMS names. --quick does not optimize them: built sooner, but slower and larger,
+# to try an edit. They go into a folder of their own.
 #
-# Each has a folder of its own for what Blood keeps. Blood 0.0.22 finds in a folder only
-# what its last build needed: ten programs that share one drive each other out, and an
-# edit in the bar then builds all ten again for half a minute, not for a second.
+# Each has a folder of its own for what Blood keeps. Blood finds in a folder only what its
+# last build needed: programs that share one drive each other out, and an edit in the bar
+# then takes 6 s, and the next build of another program 5 to 10 s, not 1.5 (0.0.23).
 #
-# FOR YOUR DESK ONLY: 0.0.22 can keep old code after an edit (scripts/blood-fresh says when),
-# and a folder for each program does not change that. What is shipped, measured or
-# reported is built from nothing: the Nix package, whose programs also have their functions
-# in order and so hold less memory (blood/PACKAGE.md), or
-# `scripts/blood-fresh scripts/blood-build`, which leaves them where BLOOD_PROGRAMS says.
+# FOR YOUR DESK ONLY. What is shipped, measured or reported is built from nothing: the
+# Nix package, whose programs also have their functions in order and so hold less memory
+# (blood/PACKAGE.md), or `BLOOD_PROGRAMS=... scripts/blood-fresh scripts/blood-build`.
 #
-# The folders take 2.2 GB for all programs, and about 1 MB more with each edit. It
-# says how much at the end; blood/.blood/programs/ and quick/ can be deleted at any time.
+# What it keeps lies in Blood's cache folder. scripts/blood-trim keeps that small, for all
+# checkouts together, and says how to delete it.
 set -euo pipefail
-case ${1-} in -h | --help) sed -n '2,20s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
+case ${1-} in -h | --help) sed -n '2,18s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
 quick=; [ "${1-}" != --quick ] || { quick=1; shift; }
+trim=$(cd "$(dirname "$0")" && pwd)/blood-trim
 cd "$(dirname "$0")/../blood"
-to=${BLOOD_DB:-$PWD/.blood}/$([ -n "$quick" ] && echo quick || echo programs)
+to=${BLOOD_DB:-$("$trim" --where)}/$([ -n "$quick" ] && echo quick || echo programs)
 bin=${BLOOD_PROGRAMS:-$to/bin}
 mkdir -p "$bin" "$to/log"
 
@@ -84,4 +84,5 @@ for i in "${!pids[@]}"; do
     if wait "${pids[$i]}"; then touch "$to/kept-${who[$i]}/.whole"; else bad=1; fi
 done
 echo "in $bin; what Blood keeps for the next time takes $(du -sm "$to" | cut -f1) MB"
+[ -n "${BLOOD_DB-}" ] || "$trim"
 exit $bad

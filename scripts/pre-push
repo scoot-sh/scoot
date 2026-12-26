@@ -347,7 +347,7 @@ def plan(root, paths, title, title_is_a_guess=False, quick=False):
             return run(["scripts/check-release-plz-crates"], root)
         steps.append(Step("release-plz crates", release_plz))
 
-    blood = [p for p in paths if p.startswith("blood/") or p in ("scripts/blood-test", "scripts/blood-fresh")]
+    blood = [p for p in paths if p.startswith("blood/") or p in ("scripts/blood-test", "scripts/blood-fresh", "scripts/blood-trim")]
     if blood:
         def blood_names():
             for check in (["blood/bench/names.py"], ["blood/bench/plants", "--check"], ["blood/bench/outside-numbers.py"]):

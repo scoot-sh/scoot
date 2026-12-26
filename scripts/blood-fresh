@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
 # blood-fresh COMMAND...: runs it with nothing that Blood kept from before, such
-# as `scripts/blood-fresh blood test`. Blood 0.0.22 takes old code for new after
-# an edit that swaps two things of a kind, g(a, b) for g(b, a), and then says that
-# a test passed which should fail (blood/bench/cache-order.sh). Use it for what
-# you ship or rely on.
+# as "scripts/blood-fresh blood test". Use it for what you ship or rely on.
+# Blood 0.0.22 took old code for new after an edit that swaps two things of a kind,
+# g(a, b) for g(b, a), and then said that a test passed which should fail. 0.0.23 was
+# not seen to (blood/bench/cache-edits.py), but "not seen" is no proof.
 set -euo pipefail
 [ $# -gt 0 ] || { sed -n '2,6s/^# //p' "$0" >&2; exit 2; }
+# Notes of what passed are kept, and those of this checkout.
+BLOOD_PROVED=${BLOOD_PROVED:-$("$(dirname "$0")/blood-trim" --where)/proved}
+export BLOOD_PROVED
+# What was downloaded is checked by its hash, so it may stay.
+export BLOOD_PKG_CACHE=${BLOOD_PKG_CACHE:-${BLOOD_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/blood}/v1/pkgs}
+[ -d "$BLOOD_PKG_CACHE" ] || { echo "blood-fresh: no packages in $BLOOD_PKG_CACHE: run \`blood pkg fetch\` in blood/ first" >&2; exit 2; }
 # Tests put sockets there, whose paths have 107 bytes at most.
 export TMPDIR=/tmp
-fresh=$(mktemp -d)
+fresh=$(mktemp -d /tmp/blood-fresh.XXXXXX)
 trap 'rm -rf "$fresh"' EXIT
-mkdir -p "$fresh/.cache/blood"
-# What was downloaded is checked by its hash, so it may stay.
-pkgs=${BLOOD_PKG_CACHE:-$HOME/.cache/blood/pkgs}
-[ -d "$pkgs" ] || { echo "blood-fresh: no packages in $pkgs: run \`blood pkg fetch\` in blood/ first" >&2; exit 2; }
-cp -R "$pkgs" "$fresh/.cache/blood/pkgs"
-HOME=$fresh BLOOD_DB=$fresh/store BLOOD_FRESH=1 "$@"
+HOME=$fresh BLOOD_CACHE_DIR=$fresh/cache BLOOD_DB=$fresh/store BLOOD_FRESH=1 "$@"

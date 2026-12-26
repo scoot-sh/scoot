@@ -7,7 +7,7 @@
 set -u
 copy=$1 program=$2 first=${3:-1} last=${4:-999}
 bugs=$copy/bench/seat-bugs.txt
-export BLOOD_DB=$copy/.blood
+export BLOOD_DB=$copy.db
 count=$(grep -c '^<<<< ' "$bugs") missed=0
 for n in $(seq "$first" $((last < count ? last : count))); do
     file=$(sed -n 's/^<<<< //p' "$bugs" | sed -n "${n}p")

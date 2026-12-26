@@ -720,7 +720,11 @@ jobs:
                 blood/link.sh | blood/label.sh | blood/order/* | blood/bench/package.sh | blood/bench/order* | blood/bench/distro* | blood/bench/number-storm.py | blood/bench/request-storm.py | blood/bench/far-hostile.py)
                   blood=true
                   blood_ship=true ;;
-                blood/* | scripts/update-blood | scripts/test_update_blood.py | scripts/blood-fresh | scripts/blood-test | scripts/test_blood_test.sh | scripts/blood-build | scripts/test_blood_build.sh)
+                blood/* | scripts/update-blood | scripts/test_update_blood.py | scripts/blood-fresh | scripts/blood-test | scripts/test_blood_test.sh | scripts/blood-build | scripts/test_blood_build.sh | scripts/test_blood_trim.sh)
+                  blood=true ;;
+                # The development shell runs it too.
+                scripts/blood-trim)
+                  nix_flake=true
                   blood=true ;;
                 # What builds them, and the font check that both bars pass;
                 # nix-check formats and evaluates these.
@@ -4443,13 +4447,14 @@ jobs:
           sudo chmod a+rw /dev/udmabuf
 
       # Only what it downloads. Never what it compiled or which tests passed:
-      # Blood 0.0.22 takes old code for new after some edits, and then says that
-      # a test passed which should fail (blood/bench/cache-order.sh).
+      # Blood 0.0.22 took old code for new after some edits, and then said that a
+      # test passed which should fail. 0.0.23 was not seen to, which is no proof
+      # (blood/bench/cache-edits.py). A runner is thrown away, so nothing grows.
       - name: Restore Blood's downloads
         id: blood-pkgs
         uses: actions/cache/restore@v6
         with:
-          path: ~/.cache/blood/pkgs
+          path: ~/.cache/blood/v1/pkgs
           key: blood-pkgs-${{ matrix.arch }}-${{ hashFiles('nix/blood.nix', 'blood/package.lock') }}
 
       # All of it compiles, also what no test reaches. The half with less to
@@ -4478,13 +4483,15 @@ jobs:
       - name: blood-build builds what was edited, and fails when it should
         if: ${{ matrix.arch == 'arm64' && matrix.half == 2 }}
         shell: nix develop .#blood-ci --command bash -euo pipefail {0}
-        run: scripts/test_blood_build.sh
+        run: |
+          scripts/test_blood_build.sh
+          scripts/test_blood_trim.sh
 
       - name: Save Blood's downloads
         if: ${{ !cancelled() && matrix.half == 1 && github.ref == 'refs/heads/main' && steps.blood-pkgs.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
         with:
-          path: ~/.cache/blood/pkgs
+          path: ~/.cache/blood/v1/pkgs
           key: ${{ steps.blood-pkgs.outputs.cache-primary-key }}
 
   # The Nix packages of the programs in Blood, as they are installed: built,

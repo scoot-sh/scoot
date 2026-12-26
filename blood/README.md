@@ -40,9 +40,9 @@ such as `scootbar/`:
     blood build scootbar.main --release -o /tmp/scootbar
 
 `scripts/blood-build` builds all programs as they are shipped, or those it is given, such as
-`scripts/blood-build scootbar`, into `.blood/programs/bin/`: from nothing in about a minute, after
+`scripts/blood-build scootbar`, into the folder it names: from nothing in about a minute, after
 an edit in a second or two. With `--quick` first they are not optimized: built from nothing in a third
-of the time, in `.blood/quick/bin/`, slower and twice the size. It is for your desk: what you ship, measure or report is built from
+of the time, in a folder beside it, slower and twice the size. It is for your desk: what you ship, measure or report is built from
 nothing, as for tests (see below). What it keeps takes 2.2 GB for all of them.
 
 `bench/plants [LIST...]` plants the bugs of `bench/planted/` one at a time and tells which test
@@ -64,23 +64,30 @@ compared with had no popups. Rust against itself is the control in each comparis
 
 ## What the skill does not tell you
 
-- Set `BLOOD_DB` to one folder for all packages of a copy. Without it each package
-  keeps a store of its own, 100 to 280 MB. But two programs that are built in turns
-  in one store drive each other out, and each edit then costs half a minute: build them
-  with `scripts/blood-build`, which keeps a store for each. `blood cache prune --max-gb 1` trims
-  the cache in `~/.cache/blood`, which nothing else does.
+- Two programs that are built in turns in one store drive each other out: an edit then
+  costs 6 to 10 s for each, not 1.5. `scripts/blood-build` keeps a store for each.
+- **What Blood keeps lies in `~/.cache/blood`**, or where `BLOOD_CACHE_DIR` says, and is not
+  deleted with a worktree. A store of a checkout takes 0.1 to 0.4 GB, and Blood never
+  frees one; the compiled code that all share it keeps below `BLOOD_CACHE_MAX_GB` (10; 2 in
+  our shell). `scripts/blood-trim` deletes the stores of checkouts that are gone, then the oldest above
+  4 GB (`BLOOD_STORES_GB`), Blood's and ours. The shell, `blood-test` and `blood-build` run it. To
+  free all of it: `scripts/blood-trim 0`, or delete the folder. A store named by `BLOOD_DB` is
+  yours to delete; inside `blood/` 0.0.23 refuses one. An old `blood/.blood` is not read any more.
 - A package that uses one with FFI needs `allow_ffi: true` in its `Dep`, and the
   same symbols in its own `package.blood`. Without the first, the error speaks
   of a missing capability.
 - `provide { std.sys.Clock.Test }`, not `std.sys.Clock = std.sys.Clock.Test`: since
   0.0.22 only the first lets a test set the clock.
-- **0.0.22 can run old code after an edit** that only swaps two things of a kind:
-  `g(A, B)` and `g(B, A)`, the two sides of an `if`, two called functions. Both
-  `.blood` and `~/.cache/blood` do it, and `blood test` then reports a pass that
-  should be a failure (`bench/cache-order.sh`). Work as usual, but run what you
-  rely on or ship from nothing: `scripts/blood-fresh scripts/blood-test`.
+- **0.0.22 could run old code after an edit** that only swaps two things of a kind, `g(A, B)`
+  for `g(B, A)`, and then reported a pass that should be a failure. 0.0.23 did not in 150
+  edits of 24 kinds (`bench/cache-edits.py`) and in 39 of our own code (`bench/cache-own.py`).
+  That is no proof, so run what you rely on or ship from nothing:
+  `scripts/blood-fresh scripts/blood-test`.
+- `blood test` can still turn for ever, on two cores, where the code does not compile.
+  `blood check PACKAGE` says at once what is wrong.
 - Two packages of the workspace cannot define the same name.
-- `copy` is a reserved word. Closures cannot be kept in locals.
+- `copy` is a reserved word. A closure that captures nothing can be
+  kept as `fn(T) -> R`, any other not.
 - A pattern cannot bind by `mut`: to change what an `Option` holds, keep it in a
   `Vec` of one, or take it out and put it back.
 - A value bound by a pattern is a view: `.clone()` it to keep it.

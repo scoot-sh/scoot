@@ -7,7 +7,7 @@ set -u
 here=$(cd "$(dirname "$0")" && pwd); bugs=$here/lane-bugs.txt work=$1 first=${2:-1} last=${3:-999}
 mkdir -p "$work"
 tar -C "$here/.." --exclude=.blood -c . | tar -C "$work" --warning=no-timestamp -x
-export BLOOD_DB=$work/.blood
+export BLOOD_DB=$work.db
 look() { # What the first that notices says.
     cd "$work/scoot" || exit 1
     said=$(blood build . --dev -o "$work/scoot.out" 2>&1) || { echo "DOES NOT BUILD: $(grep -m1 rejected <<< "$said" | cut -c1-150)"; return; }

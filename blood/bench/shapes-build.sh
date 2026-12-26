@@ -34,7 +34,7 @@ for round in $(seq "$rounds"); do
       cp "$work/kept" "$at"; at=
       fi
       [ "${DO:-test}" = test ] || continue
-      rm -rf "$work/home/db" "$work/home/.cache/blood/"[!p]*
+      rm -rf "$work/home/db" "$work/home/.cache/blood/v1/objs"
       one "$p test-clean $n" blood test . --timeout 30
     done
   done

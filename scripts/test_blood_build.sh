@@ -7,7 +7,7 @@ script=$(cd "$(dirname "$0")" && pwd)/blood-build
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 mkdir -p "$dir/scripts" "$dir/nix" "$dir/blood"/{one,two,both}
-cp "$script" "$dir/scripts/"
+cp "$script" "${script%/*}/blood-trim" "$dir/scripts/"
 cd "$dir/blood"
 export BLOOD_DB=$dir/stores TMPDIR=$dir
 cat >../nix/blood-apps.nix <<'E'
