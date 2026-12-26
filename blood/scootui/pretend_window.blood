@@ -1,0 +1,52 @@
+/// What the pretended compositor has for windows that fill an output: a login
+/// screen's, where there is no lock and there are no layers.
+namespace scootui.pretend
+
+/// It covers its output, so its picture has the size agreed to and not another.
+fn Face.fills(f: Face) -> bool { f.locks || f.window != 0 }
+
+fn Compositor.window_made(mut c: Compositor, id: u32, surface: u32) {
+    c.made(id, .WindowSurface)
+    let n = c.of(surface)
+    c.faces[n].window = id
+    c.prefer(n)
+}
+
+fn Compositor.window_surface(mut c: Compositor, id: u32, opcode: u32, w: [u32; 6]) {
+    let n = c.faces.find_index({ f => f.window == id }) ?? 0
+    match opcode {
+        0 => {
+            if c.faces[n].part != 0 { c.fail("a window's surface goes before the window") }
+            c.faces[n].window = 0
+            c.freed(id)
+        }
+        1 => { c.made(w[0], .Window); c.faces[n].part = w[0] }
+        4 => c.agree(n, w[0])
+        _ => {}
+    }
+}
+
+fn Compositor.window_asked(mut c: Compositor, id: u32, opcode: u32, w: [u32; 6]) {
+    let n = c.faces.find_index({ f => f.part == id }) ?? 0
+    if opcode == 0 {
+        c.faces[n].part = 0
+        c.freed(id)
+        return
+    }
+    // To fill an output; one that came too late is for an output that is gone.
+    if opcode != 11 { return }
+    c.faces[n].output = 0
+    for o in c.outputs { if o.object == w[0] && w[0] != 0 {
+        if c.faces.any({ f => f.window != 0 && f.output == o.number }) { c.fail("two windows fill ${o.name}") }
+        c.faces[n].output = o.number
+        c.faces[n].name = "window ${o.name}"
+    } }
+    c.faces[n].owed = true
+    c.faces[n].closed = c.faces[n].output == 0
+}
+
+/// Tells window `n` its size: the window first, without any states, then the surface.
+fn Compositor.tell_window(mut c: Compositor, n: u64, width: i64, height: i64) {
+    c.say(c.faces[n].part, 0, [width.to_u32(), height.to_u32(), 0])
+    c.say(c.faces[n].window, 0, [c.serial])
+}
