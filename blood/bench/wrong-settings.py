@@ -64,6 +64,8 @@ def check(name):
             (a, said_a), (b, said_b) = got
             if b not in (0, 1, 2): differ(worse, name, key, value, f"{a} {said_a}", f"ends with {b}: {said_b}")
             elif a == 0 and b != 0: differ(worse, name, key, value, "takes it: " + said_a, "refuses: " + said_b)
+            # Whoever takes a key that nothing has does not look at the file at all. An empty table is nothing lost.
+            elif key == "zz-not-there" and value not in ("[]", "{}") and 0 in (a, b): differ(worse, name, key, value, f"ends with {a}: {said_a}", f"ends with {b}: {said_b}")
             elif a != 0 and b == 0: differ(lax, name, key, value, "refuses: " + said_a, "takes it: " + said_b)
             elif b != 0 and told(said_a) and not told(said_b): differ(worse, name, key, value, "refuses: " + said_a, "refuses, and does not say where: " + said_b)
             elif a == 0 and said_a.count(" | ") > said_b.count(" | "): differ(worse, name, key, value, "warns: " + said_a, "warns less: " + said_b)

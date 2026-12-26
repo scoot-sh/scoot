@@ -2815,3 +2815,20 @@ pub fn Paint.button_width(p: Paint, mut text: scootui.draw.text.Text, label: str
 ====
     let (x, y) = (b.rect.x - r.x, b.rect.y + r.y)
 >>>>
+
+<<<< scootui/draw/font.blood  # File.tried
+        if id == 0 { continue }
+====
+>>>>
+
+<<<< scootui/draw/decode.blood  # soft
+    let (sw, sh) = (std.num.clamp((cw * small + long / 2) / long, 1, cw), std.num.clamp((ch * small + long / 2) / long, 1, ch))
+====
+    let (sw, sh) = (std.num.clamp((cw * small + long / 3) / long, 1, cw), std.num.clamp((ch * small + long / 2) / long, 1, ch))
+>>>>
+
+<<<< scootui/draw/field_words.blood  # paint_echo
+    let head = line[..at]
+====
+    let head = line[..1 + at]
+>>>>
