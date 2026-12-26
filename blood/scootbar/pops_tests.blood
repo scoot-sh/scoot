@@ -132,6 +132,24 @@ test "a row lit in a warm popup takes no memory, and only its rows are sent" {
     }
 }
 
+test "a row that only looks different now is drawn anew, and no other" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let s = stage(LOOK)?
+        let p = Pops.new(500)
+        s.shown(mut p, 4, 1)?
+        let was = p.all[0].now.rows
+        p.spare.words.push_str("words")
+        p.spare.row(.Nothing, .Plain)
+        for i in 1..4 {
+            p.spare.words.push_str("button")
+            p.spare.press(.Drill, .Some(i.to_i64()), false, if i == 2 { .Chosen } else { .Plain })
+        }
+        assert p.refill(0, mut s.text)
+        for i in 0..4u64 { assert p.all[0].now.rows[i] == was[i] + (if i == 2 { 1 } else { 0 }) }
+        s.close()
+    }
+}
+
 test "what is drawn row by row is what would be drawn whole" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         for look in ["", LOOK, "[bar]\nfill = 'gradient'\npopup-radius = 25\nopacity = 0.5"] {

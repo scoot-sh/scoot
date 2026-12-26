@@ -1,4 +1,5 @@
 # Buffers, frames and the GPU. What only a test with OpenGL sees is in gl.txt.
+# @node: its test needs /dev/dri/renderD128, which GitHub's machines do not have.
 
 <<<< scoot/dmabuf.blood
 kept + n <= most && 
@@ -220,21 +221,21 @@ else { w.spend(c, p, false) }
 // Subsurfaces.
 >>>>
 
-<<<< scoot/fences.blood
+<<<< scoot/fences.blood @node
         scoot.sys.close(a.fd)
     }
 ====
     }
 >>>>
 
-<<<< scoot/fences.blood
+<<<< scoot/fences.blood @node
     if x.ours { scoot.sys.close(x.fd) }
     true
 ====
     true
 >>>>
 
-<<<< scoot/fences.blood
+<<<< scoot/fences.blood @node
     for handle in s.world.lost_timelines { scoot.sys.drop_timeline(s.fences.device, handle) }
 
 ====
@@ -242,7 +243,7 @@ else { w.spend(c, p, false) }
 
 >>>>
 
-<<<< scoot/timeline.blood
+<<<< scoot/timeline.blood @node
 { n >= value }
 ====
 { n > value }

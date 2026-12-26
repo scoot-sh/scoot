@@ -13,6 +13,11 @@ test "an entry is read, comments, spaces and line ends aside" {
     assert has(e, "Desktop Entry", "name") == "none" && has(e, "Nothing", "Name") == "none" && e.notes.len() == 0
 }
 
+test "a group that comes again goes on where it was" {
+    let e = parsed("[Desktop Entry]\nName=a\n[Other]\nName=o\n[Desktop Entry]\nComment=c\n")?
+    assert has(e, "Desktop Entry", "Comment") == "c" && has(e, "Other", "Comment") == "none" && e.notes.len() == 1
+}
+
 test "a file without its group first is no entry" {
     assert broken("") == .Some(.NoEntry) && broken("Name=a\n") == .Some(.NoEntry)
     assert broken("[Other]\n[Desktop Entry]\n") == .Some(.NoEntry) && broken("[desktop entry]") == .Some(.NoEntry)

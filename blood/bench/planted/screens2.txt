@@ -246,11 +246,6 @@ if g.has.is_empty() {
 >>>>
 
 <<<< scoot/glass.blood
-if g.skins[k].news && p.plan.news.touches(part) { g.skins[k].have = scoot.world.Rect {} }
-====
->>>>
-
-<<<< scoot/glass.blood
 new.covers(have) || new.area() > have.area()
 ====
 true
