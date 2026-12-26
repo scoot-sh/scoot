@@ -30,6 +30,18 @@ std.num.min(radius, std.num.max(std.num.min(clip.width(), clip.height()) / 2, 0)
 std.num.min(radius, std.num.max(std.num.min(clip.width(), clip.height()) * 4, 0))
 >>>>
 
+<<<< scoot/buffer.blood
+if w.is_x(c) { MAX_X_BUFFERS } else { MAX_BUFFERS }
+====
+MAX_BUFFERS
+>>>>
+
+<<<< scoot/dmabuf.blood
+let place = w.place_for_buffer(c)
+====
+let place = if w.clients[c].buffers.len() < MAX_BUFFERS { w.place_for_buffer(c) } else { .None }
+>>>>
+
 <<<< scoot/sync.blood
 if w.is_x(c) { MAX_X_TIMELINES } else { MAX_TIMELINES }
 ====
