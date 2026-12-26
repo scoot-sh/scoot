@@ -208,6 +208,8 @@ priv fn paint_one(mut t: std.Tape, mut fast: Layer, mut slow: Layer) -> (str, u3
         }
         13 => {
             let width = (1 + t.pick(8)).to_f32() / 2.0
+            // In a single pixel its lines have no length.
+            if std.num.min(r.rect.w, r.rect.h) < 2 { return ("no cross", 0) }
             fast.cross(r.rect, width, ink.color)
             let (side, half) = (std.num.min(r.rect.w, r.rect.h).to_f64(), std.f64.max(width.to_f64(), 1.0) / 2.0)
             if side > width.to_f64() { slow.each { x, y, u => {
@@ -313,7 +315,7 @@ priv fn paint_one(mut t: std.Tape, mut fast: Layer, mut slow: Layer) -> (str, u3
 
 /// A piece of a circle as short lines, from `from` degrees on.
 priv fn round_part(mut l: Vec<(f64, f64)>, cx: f64, cy: f64, r: f64, from: f64, span: f64) {
-    for k in 0..61u64 { let at = (from + span * k.to_f64() / 60.0) * 0.017453292519943295; l.push((cx + r * std.f64.cos(at), cy + r * std.f64.sin(at))) }
+    for k in 0..241u64 { let at = (from + span * k.to_f64() / 240.0) * 0.017453292519943295; l.push((cx + r * std.f64.cos(at), cy + r * std.f64.sin(at))) }
 }
 
 /// The lines of an icon, on a grid of 24 by 24: the shift arrow over a bar, a padlock, and

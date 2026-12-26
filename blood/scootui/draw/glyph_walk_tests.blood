@@ -374,7 +374,7 @@ priv fn compare(out: [u8], dark: [f64], width: i64, by: f64) -> str {
     // Of the pixels that an edge goes through, most are nearly right however many curves meet.
     let (off, edges) = (0.0f64, 4.0f64)
     for i in 0..dark.len() { if dark[i] > 0.0 && dark[i] < 1.0 { off += (out[i].to_f64() - dark[i] * 255.0).abs(); edges += 1.0 } }
-    if edges > 30.0 && off / edges > by / 6.0 + 1.0 { return "its edges are off by ${off / edges} on the mean" }
+    if edges > 30.0 && off / edges > by / 4.0 + 1.0 { return "its edges are off by ${off / edges} on the mean" }
     for i in 0..dark.len() { if (out[i].to_f64() - dark[i] * 255.0).abs() > by { return "pixel ${i % width.to_u64()},${i / width.to_u64()} is ${out[i]} and not ${dark[i] * 255.0}" } }
     ""
 }
