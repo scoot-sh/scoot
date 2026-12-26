@@ -159,3 +159,17 @@ fn Stand.begins(mut r: Stand, codes: [u32]) needs { std.sys.Host, std.sys.Clock.
     assert r.asked() == "{\"type\":\"cancel_session\"}\n"
     r.told("{\"type\":\"success\"}")
 }
+
+/// What the program says goes to a new file at `path` until `log_ends`.
+fn log_begins(path: str) -> i32 needs { std.os.Libc, std.r#test.Asserts } fails { std.os.Errno } {
+    let kept = std.os.Libc.fcntl(2, 0, 10i32)?
+    std.os.close_quiet(std.os.from_raw(2))
+    assert std.os.into_raw(std.os.open(path, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_APPEND | std.os.O_CLOEXEC, 0o600)?) == 2
+    kept
+}
+
+fn log_ends(kept: i32) needs { std.os.Libc } {
+    std.os.close_quiet(std.os.from_raw(2))
+    let _ = std.os.Libc.fcntl(kept, 0, 2i32) ?? 0
+    std.os.close_quiet(std.os.from_raw(kept))
+}

@@ -31,6 +31,8 @@ test "the line to the supervisor is a descriptor, no standard stream, and open" 
         assert kept(0) == "is not a file descriptor"
         for fd in [1i32, 2] { assert kept(fd) == "names a standard stream" }
         assert kept(1000) != ""
+        for text in ["", "x", "9x", "-9", "4294967296"] { assert pid(text) == 0 }
+        assert pid("907") == 907
     }
 }
 
@@ -60,5 +62,36 @@ test "a login screen that writes a pipe full is heard, and lives" {
         std.os.close_quiet(std.os.from_raw(to))
         assert !v.hear(from)
         std.os.close_quiet(std.os.from_raw(from))
+    }
+}
+
+test "what PAM asks for names the field, with or without a colon" {
+    for (asked, want) in [("Password: ", "Password"), ("Token", "Token"), ("PIN : ", "PIN"), (": ", ""), ("", ""), ("Clé", "Clé")] { assert label(asked) == want }
+}
+
+test "answers come from a pipe or a file that can be read, and from nothing else" {
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("answers") { dir =>
+            std.sys.Fs.write("${dir}/file", b"x")?
+            for (path, how, want) in [(dir.clone(), 0i32, "a directory"), ("${dir}/file", 1, "open for writing only"), ("${dir}/file", 0x20_0000, "an O_PATH descriptor"), ("${dir}/file", 0, "")] {
+                let fd = std.os.into_raw(std.os.open(path, how, 0)?)
+                let why = try { let _ = answers(.Some(fd.to_u32()))?; "" } catch { Useless { why } => why }
+                std.os.close_quiet(std.os.from_raw(fd))
+                assert why == (if want == "" { "" } else { "--answers-fd ${fd} is ${want}; answers come from a pipe, a socket or a file" })
+            }
+        }?
+    }
+}
+
+test "a password that the kernel does not keep to itself is told of" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, secret.line.Pages, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("weak") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "")?.set("WAYLAND_DISPLAY", "${dir}/none")?), std.sys.Clock.Test } {
+                let kept = log_begins("${dir}/log")?
+                let why = try { let g = made("${dir}/etc/greet.toml", "${dir}/greetd", -1, -1, false)?; g.close(); "" } catch { Useless { why } => why }
+                log_ends(kept)
+                assert why.starts_with("no compositor") && std.sys.Fs.read_text("${dir}/log")?.contains("a typed password is not fully protected in memory; going on")
+            }
+        }?
     }
 }

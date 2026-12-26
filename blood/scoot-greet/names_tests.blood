@@ -74,3 +74,21 @@ test "two lines that came out the same make no list" {
         assert fit_lines(mut all, mut text, scootui.draw.text.Run { em: 13.0, weight: 400 }, 100) == want
     }
 }
+
+test "a login that is cut keeps every place it differs at, as long as they fit" {
+    let login: Vec<u32> = [c.to_u32() for c in std.bytes.of_str("abcdefghijklmnopqrstuvwxyz0123456789")]
+    assert shorter(login, false, [10, 13, 16, 23]) == "abcdef…ijklmnopq…vwx…"
+}
+
+test "a line with no room is cut between letters, and never within one that is written out" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let text = scootui.draw.text.Text.open(scootui.test_fonts.dejavu(), true)?
+        let (line, run, cuts) = ("ab‹U+00AD›éé", scootui.draw.text.Run { em: 13.0, weight: 400 }, Vec<str>.new())
+        for room in 1i64..200 {
+            let cut = cut_end(line, mut text, run, room)
+            if cuts.len() == 0 || cuts[cuts.len() - 1] != cut { cuts.push(cut) }
+        }
+        text.close()
+        if std.text.join(cuts, " ") != " … a… ab… ab‹U+00AD›… ab‹U+00AD›éé" { std.r#test.fail_msg(std.text.join(cuts, " ")) }
+    }
+}

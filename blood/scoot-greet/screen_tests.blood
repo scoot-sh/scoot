@@ -262,6 +262,19 @@ test "the pointer opens the list of people, and picks the one it is on" {
                 assert r.g.controls.open == .People && r.screen() != closed
                 let p = scootui.draw.control.Paint.new(r.g.kit.look, 1.0)
                 let list = inside_of(p, r.g.trim.menu_at)
+                assert r.first_pixel(r.g.trim.people.id) == [0u8, 0, 0, 0]
+                // The sign beside who signs in points down, and up while the list is open.
+                let sign = scootui.draw.geom.Rect { x: row.right() - p.px(GAP) - 11, y: row.y + row.h / 2 - 8, w: 2, h: 8 }
+                for (all, down) in [(closed.clone(), true), (r.screen(), false)] {
+                    let (upper, lower) = (ink_in(all, sign, sign.x, sign.y), ink_in(all, scootui.draw.geom.Rect { y: sign.y + 8, ..sign }, sign.x, sign.y))
+                    assert (upper > lower) == down
+                }
+                // The cross for someone else is as wide as Rust's.
+                let (middle, wide) = (list.y + 2 * p.px(MENU_ROW) + p.px(MENU_ROW) / 2, 0u64)
+                for x in list.x + p.px(10) + 4..list.x + p.px(10) + 28 { if (r.pixel(x, middle)[1].to_i64() - r.pixel(list.x + p.px(10) + 16, middle)[1].to_i64()).abs() < 60 { wide += 1 } }
+                if wide != 10 { std.r#test.fail_msg("the cross is ${wide} wide") }
+                let cross = ink_in(r.screen(), scootui.draw.geom.Rect { x: list.x + p.px(10) + 6, y: middle - 10, w: 20, h: 20 }, list.x + p.px(10) + 6, middle - 10)
+                if (cross - 5_392).abs() > 100 { std.r#test.fail_msg("the cross has ${cross} of ink") }
                 let second = scootui.draw.geom.Rect { x: list.x, y: list.y + p.px(MENU_ROW), w: list.w, h: p.px(MENU_ROW) }
                 // All are there: the rows at the ends are as strong as in their middle.
                 r.points(scootui.draw.geom.Rect { x: list.x, y: list.y, w: list.w, h: p.px(MENU_ROW) })
@@ -291,12 +304,31 @@ test "the pointer opens the list of sessions, and the one it picks is started" {
                 let changed: u64 = 0
                 for x in at.x..at.right() { if open[(((at.y + at.h / 4) * 1280 + x) * 4).to_u64()] != closed[(((at.y + at.h / 4) * 1280 + x) * 4).to_u64()] { changed += 1 } }
                 assert changed > at.w.to_u64() / 2
+                // Short names make a narrow list, and round about it is nothing.
+                if at.w > 120 { std.r#test.fail_msg("the list is ${at.w} wide") }
+                for id in [r.g.trim.list.id, r.g.trim.corner.id] { assert r.first_pixel(id) == [0u8, 0, 0, 0] }
+                // A reader hears which of them is picked.
+                r.g.show_to_reader()
+                for i: u16 in 0..2 { assert (r.g.hears.way[0].screen.next.nodes[FIRST_SESSION + i].states & dbus.a11y.SELECTED != 0) == (i == 0) }
                 r.clicks(scootui.draw.geom.Rect { x: at.x, y: at.y + at.h / 2, w: at.w, h: at.h / 2 })
                 assert r.g.controls.open == .Nothing && r.g.session_name() == "Two"
                 r.close()
             }
         }?
     }
+}
+
+/// The first of what one part of the screen drew, with how much covers what is behind.
+priv fn Stand.first_pixel(r: Stand, id: u32) -> [u8; 4] {
+    let p = r.c.faces[r.c.faces.find_index(|f| f.id == id) ?? 0].picture
+    [p[0], p[1], p[2], p[3]]
+}
+
+/// How much in `at` stands out from pixel `x`, `y`.
+priv fn ink_in(all: [u8], at: scootui.draw.geom.Rect, x: i64, y: i64) -> i64 {
+    let (ground, n) = (all[((y * 1280 + x) * 4 + 1).to_u64()].to_i64(), 0i64)
+    for y in at.y..at.bottom() { for x in at.x..at.right() { n += (all[((y * 1280 + x) * 4 + 1).to_u64()].to_i64() - ground).abs() } }
+    n
 }
 
 /// How many pixels in `at` are not what they were in `before`.
@@ -315,8 +347,13 @@ test "the question before the machine turns off shows both answers, and is read 
             provide { std.sys.Env.Overlay(house(dir, "", "[power]\nsuspend-command = [\"/bin/false\"]\n")?), std.sys.Clock.Test } {
                 let r = up_on(dir, 1280, 800)?
                 let closed = r.screen()
+                let kept = log_begins("${dir}/log") ?? -1
                 r.clicks(if r.g.trim.spots is .Some(s) { s.buttons[0] } else { scootui.draw.geom.NONE })
                 r.go(1_000)
+                log_ends(kept)
+                // This turns machines off: the journal has what was asked, and what Enter would do.
+                let said = std.sys.Fs.read_text("${dir}/log") ?? ""
+                assert said == "scootgreet: power: confirm \"${Power.Suspend.question()}\" open, focus on Cancel\n"
                 // Each is a plate with a word on it, more than the glass around them.
                 let both = if r.g.trim.spots is .Some(s) && s.question is .Some((_, q)) { [q.cancel, q.sure] } else { [scootui.draw.geom.NONE, scootui.draw.geom.NONE] }
                 for at in both {
@@ -326,6 +363,10 @@ test "the question before the machine turns off shows both answers, and is read 
                     assert r.changed(at, closed) > 0 && other > 8
                 }
                 assert r.found().contains("Cancel; Suspend; ")
+                // Its own plate covers what is behind as the other controls do.
+                let (veil, q) = (r.g.trim.corner.rect, if r.g.trim.spots is .Some(s) && s.question is .Some((_, q)) { q.capsule } else { scootui.draw.geom.NONE })
+                let plate = r.c.faces[r.c.faces.find_index(|f| f.id == r.g.trim.corner.id) ?? 0].picture
+                assert plate[(((q.y - veil.y + 5) * veil.w + q.x - veil.x + q.h / 2) * 4 + 3).to_u64()].to_u32() >= scootui.draw.control.Paint.new(r.g.kit.look, 1.0).alpha()
                 r.close()
             }
         }?
@@ -455,6 +496,26 @@ test "where there are two layouts the card says which one types, for four second
                 assert r.g.card.hint.starts_with("Layout: English (US)")
                 r.go(1_000)
                 assert r.g.card.hint == "" && r.g.card.layout == "English (US)"
+                r.close()
+            }
+        }?
+    }
+}
+
+test "an Enter before the question came does not send a line that was taken back" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "")?), std.sys.Clock.Test } {
+                let r = up(dir)?
+                r.begins([Q, ENTER])
+                let _ = r.asked()
+                r.types([Q, ENTER])
+                r.c.hold(scootui.pretend.CTRL)
+                r.types([22])
+                r.c.hold(scootui.pretend.NONE)
+                r.types([Q])
+                r.told(message("secret", "Password: "))
+                assert r.asked() == "" && r.g.flow.hidden.mask().chars == 1
                 r.close()
             }
         }?

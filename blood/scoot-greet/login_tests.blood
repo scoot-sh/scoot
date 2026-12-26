@@ -234,7 +234,7 @@ test "damaged frames do no harm" {
 }
 
 test "space of any script goes from both ends, and none from between" {
-    for (raw, want) in [("", ""), (" \t ", ""), ("\u{2009}é b\u{a0}\u{3000}", "é b"), ("x", "x")] { assert bare(raw) == want }
+    for (raw, want) in [("", ""), (" \t ", ""), ("\u{2009}é b\u{a0}\u{3000}", "é b"), ("x", "x"), (" \u{1f600} ", "\u{1f600}")] { assert bare(raw) == want }
 }
 
 test "words for a terminal hold nothing that cannot be seen" {

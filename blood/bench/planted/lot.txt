@@ -1147,3 +1147,121 @@ pub fn Hears.wakes(h: Hears) -> Option<u64> { if h.way.len() > 1 { h.way[0].scre
                 g.powers.ready(part, ms())
 ====
 >>>>
+
+<<<< scoot-greet/alive.blood  # pid
+        if c < '0' || c > '9' { return 0 }
+====
+        if c < '0' || c > '9' { return 1 }
+>>>>
+
+<<<< scoot-greet/corner.blood  # Corner.worth
+    if !c.shown { 0 } else if chip && !c.chip_shown { 1 } else if c.names && !c.short { 3 } else { 2 }
+====
+    if !c.shown { 1 } else if chip && !c.chip_shown { 1 } else if c.names && !c.short { 3 } else { 2 }
+>>>>
+
+<<<< scoot-greet/corner_paint.blood  # Greeter.place_corner
+            let own = 2 * c.px(10) + std.num.min(g.kit.text.measure(std.bytes.of_str(g.trim.sessions[i]), row_run(c)), c.listed) + (if i == g.controls.session { c.px(10) + c.px(14) } else { 0 })
+====
+            let own = 2 * c.px(10) + std.num.max(g.kit.text.measure(std.bytes.of_str(g.trim.sessions[i]), row_run(c)), c.listed) + (if i == g.controls.session { c.px(10) + c.px(14) } else { 0 })
+>>>>
+
+<<<< scoot-greet/hears.blood  # Greeter.show_corner_to_reader
+        g.heard(FIRST_SESSION + i.to_u16(), dbus.a11y.LIST_ITEM, SESSIONS, there, picks(i == cursor), one)
+====
+        g.heard(FIRST_SESSION + i.to_u16(), dbus.a11y.LIST_ITEM, SESSIONS, there, picks(i != cursor), one)
+>>>>
+
+<<<< scoot-greet/people_row.blood  # Trim.blank
+    t.layer.pixels.resize_u8((r.w * r.h * 4).to_u64(), 0)
+====
+    t.layer.pixels.resize_u8((r.w * r.h * 4).to_u64(), 1)
+>>>>
+
+<<<< scoot-greet/people_row.blood  # Greeter.paint_plus
+    let side = p.px(if large { 18 } else { 16 }).to_f32()
+====
+    let side = p.px(if large { 18 } else { 17 }).to_f32()
+>>>>
+
+<<<< scoot-greet/powers.blood  # error_of
+    for b in e.m.error.of(c.input) { if name.len() < 128 && b >= 0x20 && b < 0x7f { name.push(b) } }
+====
+    for b in e.m.error.of(c.input) { if name.len() <= 128 && b >= 0x20 && b < 0x7f { name.push(b) } }
+>>>>
+
+<<<< scoot-greet/reader.blood  # become_reader
+    if scootkit.sys.Sys.getppid() != parent { return 1 }
+====
+    if scootkit.sys.Sys.getppid() == parent { return 1 }
+>>>>
+
+<<<< scoot-greet/shown.blood  # width
+fn width(c: u32) -> u64 { if c < 0x80 { 1 } else if c < 0x800 { 2 } else if c < 0x1_0000 { 3 } else { 4 } }
+====
+fn width(c: u32) -> u64 { if c < 0x80 { 1 } else if c < 0x800 { 2 } else if c < 0x1_0000 { 3 } else { 5 } }
+>>>>
+
+<<<< scoot-greet/supervise.blood  # watch
+        if v.late(now()) is .Some(e) { return e.why() }
+====
+>>>>
+
+<<<< scoot-greet/trim.blood  # Greeter.trim_up
+        g.tell_question()
+====
+>>>>
+
+<<<< scoot-greet/corner_paint.blood  # Greeter.paint_question
+    p.shade(mut g.trim.layer, scootui.draw.control.contact(scootui.draw.shape.Pixels { scale: p.scale }, p.dark, capsule.h / 2), body)
+    p.plate(mut g.trim.layer, body, p.look.surface, p.alpha(), false)
+====
+    p.shade(mut g.trim.layer, scootui.draw.control.contact(scootui.draw.shape.Pixels { scale: p.scale }, p.dark, capsule.h / 2), body)
+    p.plate(mut g.trim.layer, body, p.look.surface, p.alpha(), true)
+>>>>
+
+<<<< scoot-greet/flow.blood  # label
+    while end > 0 && (std.bytes.of_str(d)[end - 1] == ':' || std.bytes.of_str(d)[end - 1] == ' ') { end -= 1 }
+====
+    while end > 0 && (std.bytes.of_str(d)[end - 1] == ':' || std.bytes.of_str(d)[end] == ' ') { end -= 1 }
+>>>>
+
+<<<< scoot-greet/greeter.blood  # made
+    if weak != "" || !guarded { warn("a typed password is not fully protected in memory; going on") }
+====
+    if weak != "" && !guarded { warn("a typed password is not fully protected in memory; going on") }
+>>>>
+
+<<<< scoot-greet/main.blood  # answers
+    if kind != "" { fail Useless { why: "${name} is ${kind}; answers come from a pipe, a socket or a file" } }
+====
+>>>>
+
+<<<< scoot-greet/names.blood  # shorter
+            if shown_with(trial, login) > LINE - 1 { break }
+====
+            if shown_with(trial, login) > LINE - 2 { break }
+>>>>
+
+<<<< scoot-greet/names.blood  # cut_end
+        let head = line[..starts[i]].clone()
+====
+        let head = line[..1 + starts[i]].clone()
+>>>>
+
+<<<< scoot-greet/people.blood  # is_ascii_blank
+priv fn is_ascii_blank(c: u8) -> bool { c == ' ' || c >= 9 && c <= 13 && c != 11 }
+====
+priv fn is_ascii_blank(c: u8) -> bool { c == ' ' || c >= 9 && c < 13 && c != 11 }
+>>>>
+
+<<<< scoot-greet/people_row.blood  # Greeter.paint_row
+    let glyph: scootui.draw.glyph.Glyph = if g.controls.open == .People && p.look.motion != .Still { .ChevronUp } else { .Chevron }
+====
+    let glyph: scootui.draw.glyph.Glyph = if g.controls.open == .People || p.look.motion != .Still { .ChevronUp } else { .Chevron }
+>>>>
+
+<<<< scoot-greet/powers.blood  # Powers.perform
+    warn("power: no logind to call ${what.deed()} on")
+====
+>>>>

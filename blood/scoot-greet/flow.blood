@@ -583,7 +583,7 @@ pub fn fit(text: str, b: scootui.draw.bound.Bound) -> str {
 }
 
 /// PAM's prompt without the colon and the space at its end.
-priv fn label(text: str) -> str {
+fn label(text: str) -> str {
     let d = fit(text, LABEL)
     let end = d.len()
     while end > 0 && (std.bytes.of_str(d)[end - 1] == ':' || std.bytes.of_str(d)[end - 1] == ' ') { end -= 1 }

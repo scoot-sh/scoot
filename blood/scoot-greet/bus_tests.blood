@@ -25,6 +25,14 @@ test "a yes to one question does that one thing, without asking for a password, 
                         assert !p.is_busy(what) && p.refused == said
                     }
                 }
+                // An endless word of the bus's does not fill the journal.
+                b.refuses = "org.${"x".repeat(200)}"
+                let kept = log_begins("${dir}/log")?
+                p.perform(.Suspend, 3_000)
+                let _ = b.serve()?
+                p.ready(.Socket, 3_000)
+                log_ends(kept)
+                assert std.sys.Fs.read_text("${dir}/log")? == "scootgreet: power: logind refused Suspend: org.${"x".repeat(124)}\n"
                 p.close()
                 b.close()
             }

@@ -53,7 +53,8 @@ test "wherever the card is, the corner is off it and on the window" {
         let c = Corner { scale, w, width, height, inset: scaled(scale, INSET), left: roll(mut rng, 2) == 1, top: roll(mut rng, 2) == 1 }
         let chip = roll(mut rng, 4) > 0
         c.lay(.Some(card), chip)
-        if !c.shown { counts[3] += 1; continue }
+        // Anything there is to see is better than nothing.
+        if !c.shown { assert c.worth(chip) == 0; counts[3] += 1; continue }
         counts[0] += 1
         if c.chip_shown { counts[1] += 1 }
         if !c.names { counts[4] += 1 }
