@@ -105,11 +105,17 @@ priv fn some_picture(mut t: std.Tape) -> Picture {
     Picture { side, pixels: some_layer(mut t, side, side).pixels }
 }
 
+/// The color of row `y` of `rows`.
+priv fn graded_at(g: Grade, y: i64, rows: i64) -> scootkit.tile.Color {
+    let toward = std.num.clamp((2 * y + 1) * 255 / (2 * rows), 0, 255).to_u32()
+    scootkit.tile.Color { r: part(g.top.r.to_u32() * (255 - toward) + g.bottom.r.to_u32() * toward).to_u8(), g: part(g.top.g.to_u32() * (255 - toward) + g.bottom.g.to_u32() * toward).to_u8(), b: part(g.top.b.to_u32() * (255 - toward) + g.bottom.b.to_u32() * toward).to_u8() }
+}
+
 /// One thing painted on both: what it was, and by how much a channel may differ where
 /// a distance is rounded on the way.
 priv fn paint_one(mut t: std.Tape, mut fast: Layer, mut slow: Layer) -> (str, u32) {
     let (r, ink) = (some_shape(mut t, fast), some_ink(mut t))
-    match t.pick(22) {
+    match t.pick(26) {
         0 => {
             fast.fill(r, ink)
             slow.each { x, y, u => inked(u, ink.color, part(ink.alpha * covers_of(r, x, y))) }
@@ -151,10 +157,7 @@ priv fn paint_one(mut t: std.Tape, mut fast: Layer, mut slow: Layer) -> (str, u3
         6 => {
             let g = Grade { top: ink.color, bottom: some_color(mut t) }
             fast.fill_graded(r, g, ink.alpha)
-            slow.each { x, y, u => {
-                let toward = std.num.clamp((2 * (y - r.rect.y) + 1) * 255 / (2 * r.rect.h), 0, 255).to_u32()
-                inked(u, scootkit.tile.Color { r: part(g.top.r.to_u32() * (255 - toward) + g.bottom.r.to_u32() * toward).to_u8(), g: part(g.top.g.to_u32() * (255 - toward) + g.bottom.g.to_u32() * toward).to_u8(), b: part(g.top.b.to_u32() * (255 - toward) + g.bottom.b.to_u32() * toward).to_u8() }, part(ink.alpha * covers_of(r, x, y)))
-            } }
+            slow.each { x, y, u => inked(u, graded_at(g, y - r.rect.y, r.rect.h), part(ink.alpha * covers_of(r, x, y))) }
             ("graded ${where(r.rect)} ${r.radius} ${ink.alpha}", 0)
         }
         7 => {
@@ -297,6 +300,48 @@ priv fn paint_one(mut t: std.Tape, mut fast: Layer, mut slow: Layer) -> (str, u3
                 inked(u, ink.color, part((std.f64.clamp(half + 0.5 - far / grid, 0.0, 1.0) * 255.0).round().to_u32() * ink.alpha))
             } }
             ("icon ${side} ${scale}", 2)
+        }
+        21 => {
+            // A piece of a larger graded shape, whose rows may end before the piece does.
+            let g = Grade { top: ink.color, bottom: if t.pick(4) == 0 { ink.color } else { some_color(mut t) } }
+            let (from, rows, tint) = (r.rect.y - t.pick(12).to_i64() + 4, 1 + t.pick(40).to_i64(), some_ink(mut t))
+            fast.fill_part(r, g, from, rows, tint)
+            slow.each { x, y, u => inked(u, scootui.draw.geom.mix(graded_at(g, std.num.clamp(y - from, 0, rows - 1), rows), tint.color, tint.alpha), covers_of(r, x, y)) }
+            ("part ${where(r.rect)} ${r.radius} from ${from} of ${rows}, ${tint.alpha}", 0)
+        }
+        22 => {
+            let (track, side, on, knob) = (scootui.draw.geom.Rect { w: r.rect.w + r.rect.h, ..r.rect }, 1 + t.pick(r.rect.h.to_u64()).to_i64(), t.pick(2) == 0, some_color(mut t))
+            let gap = (track.h - side) / 2
+            let at = rounded(scootui.draw.geom.Rect { x: if on { track.right() - side - gap } else { track.x + gap }, y: track.y + gap, w: side, h: side }, side / 2)
+            let said = fast.switch(track, side, on, ink.color, knob)
+            slow.each { x, y, u => inked(inked(u, ink.color, covers_of(rounded(track, track.h / 2), x, y)), knob, covers_of(at, x, y)) }
+            (if said == at.rect { "switch ${where(track)} ${side} ${on}" } else { "switch ${where(track)} says ${where(said)}" }, 0)
+        }
+        23 => {
+            let folded = t.pick(2) == 0
+            fast.chevron(r.rect, folded, ink.color)
+            let side = std.num.min(r.rect.w, r.rect.h).to_f64()
+            let half = std.f64.max(side / 7.0, 0.75)
+            if side >= 3.0 { slow.each { x, y, u => {
+                if !r.rect.holds(x, y) { return u }
+                // One that points right is one that points down, seen across.
+                let (mx, my) = ((x - r.rect.x).to_f64() + 0.5, (y - r.rect.y).to_f64() + 0.5)
+                let (a, b) = if folded { (my, mx) } else { (mx, my) }
+                let far = std.f64.min(from_stroke(a, b, side * 0.2, side * 0.35, side * 0.5, side * 0.65), from_stroke(a, b, side * 0.5, side * 0.65, side * 0.8, side * 0.35))
+                inked(u, ink.color, (std.f64.clamp(half + 0.5 - far, 0.0, 1.0) * 255.0).round().to_u32())
+            } } }
+            ("chevron ${where(r.rect)} ${folded}", 1)
+        }
+        24 => {
+            if t.pick(3) == 0 {
+                fast.dim(ink.alpha)
+                slow.each { x, y, u => pasted(0, u, ink.alpha) }
+                return ("dim ${ink.alpha}", 0)
+            }
+            let from = some_layer(mut t, fast.width, fast.height)
+            fast.lay_part(from, r.rect, ink.alpha)
+            slow.each { x, y, u => if r.rect.holds(x, y) { pasted(u, from.word(x, y), ink.alpha) } else { u } }
+            ("lay ${where(r.rect)} ${ink.alpha}", 0)
         }
         _ => {
             let (stroke, turn) = (1 + t.pick(4).to_i64(), t.pick(720).to_f32() - 360.0)
