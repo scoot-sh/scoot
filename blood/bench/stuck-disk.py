@@ -260,16 +260,22 @@ def trial(scoot, program, kind):
         room.close()
 
 
+def apart(words):
+    """Begins this script anew with `words`, where it may mount."""
+    if os.environ.get("STUCK_APART") == "1":
+        return
+    space = ["unshare", "-Urm", "--propagation", "private"]
+    if not os.access("/dev/fuse", os.R_OK | os.W_OK) or subprocess.run([*space, "true"], capture_output=True).returncode != 0:
+        print("no mount namespace or no /dev/fuse here: not run")
+        sys.exit(75)
+    os.environ["STUCK_APART"] = "1"
+    os.execvp(space[0], [*space, sys.executable, os.path.abspath(sys.argv[0]), *words])
+
+
 def main():
     if len(sys.argv) not in (4, 5):
         sys.exit(__doc__.split("\n")[0])
-    if os.environ.get("STUCK_APART") != "1":
-        apart = ["unshare", "-Urm", "--propagation", "private"]
-        if not os.access("/dev/fuse", os.R_OK | os.W_OK) or subprocess.run([*apart, "true"], capture_output=True).returncode != 0:
-            print("no mount namespace or no /dev/fuse here: not run")
-            sys.exit(75)
-        os.environ["STUCK_APART"] = "1"
-        os.execvp(apart[0], [*apart, sys.executable, os.path.abspath(__file__), *[p if p == "-" else os.path.abspath(p) for p in sys.argv[1:]]])
+    apart([p if p == "-" else os.path.abspath(p) for p in sys.argv[1:]])
     bad = 0
     for kind in KINDS:
         try:
