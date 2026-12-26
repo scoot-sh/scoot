@@ -5,9 +5,10 @@ namespace scootlock.lock
 /// What the compositor saw of it.
 priv struct Seen { locked: bool = false, opened: bool = false, wrong: str = "", bright: u64 = 0 }
 
-/// How a compositor may be: it lets a locker lock, or says that another has it.
+/// How a compositor may be: it lets a locker lock, says that another has it, goes, or
+/// ends the lock.
 @derive(Copy, Eq)
-priv enum Host { Locks, Refuses, Leaves }
+priv enum Host { Locks, Refuses, Leaves, Takes }
 
 /// Types q and Enter once the lock is there, until the locker has `ended`.
 priv fn play(door: i32, how: Host, ended: std.sync.Atomic<bool>) -> Seen needs { std.os.Libc, scootkit.sys.Sys } {
@@ -29,6 +30,7 @@ priv fn play(door: i32, how: Host, ended: std.sync.Atomic<bool>) -> Seen needs {
         if !c.locked { continue }
         seen.locked = true
         if how == .Leaves { break }
+        if how == .Takes { c.end_lock(); c.flush(); continue }
         if typed || !c.is_quiet() { continue }
         let .Some(n) = c.face("lock one") else { continue }
         if c.faces[n].pictures == 0 { continue }
@@ -51,14 +53,14 @@ priv fn play(door: i32, how: Host, ended: std.sync.Atomic<bool>) -> Seen needs {
 /// Says that it is ready, writes its number down, answers one question and stays.
 priv const JUDGE: str = "echo $$$$ > \"$$XDG_RUNTIME_DIR/judge\"; printf R >&0; got=$$(dd bs=2000 count=1 2>/dev/null); if [ \"$$got\" = Pq ]; then printf Y >&0; else printf N >&0; fi; exec sleep 60"
 
-priv fn lock_with(dir: str, checker: str, how: Host) -> (u8, Seen) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.tasks.Tasks, std.r#test.Asserts } fails { std.os.Errno } {
+priv fn lock_with(dir: str, checker: str, how: Host, ready: i32 = -1) -> (u8, Seen) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.tasks.Tasks, std.r#test.Asserts } fails { std.os.Errno } {
     let door = std.os.into_raw(std.os.unix_listen("${dir}/wayland-0", 1)?)
     let (code, seen): (u8, Seen) = (99, Seen {})
     let ended = std.sync.Atomic.new(false)
     scope {
         let host = fork { play(door, how, ended) }
         let (line, _) = secret.line.Line.secret()
-        code = hold(scootlock.cli.Options { font: scootui.test_fonts.dejavu() }, ["sh", "-c", checker.clone()], secret.person.Person { login: "ada", name: "Ada Lovelace" }, move line)
+        code = hold(scootlock.cli.Options { font: scootui.test_fonts.dejavu(), ready }, ["sh", "-c", checker.clone()], secret.person.Person { login: "ada", name: "Ada Lovelace" }, move line)
         ended.store(true, .Release)
         seen = std.tasks.Task.join_ok(move host)
     }
@@ -70,7 +72,14 @@ test "it locks, shows the time, opens for the right password, and leaves no chec
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.tasks.PoolTasks } {
         std.r#test.with_temp_dir("program") { dir =>
             provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?) } {
-                let (code, seen) = lock_with(dir, JUDGE, .Locks)?
+                let ends: [u8; 8] = [0; 8]
+                let _ = scootkit.sys.Sys.pipe2(mut ends, 0x80800)?
+                let from = std.bytes.load_u32_le(ends, 0).to_i32()
+                let (code, seen) = lock_with(dir, JUDGE, .Locks, std.bytes.load_u32_le(ends, 4).to_i32())?
+                // Whoever waited to let the machine sleep was told.
+                let got: [u8; 4] = [0; 4]
+                assert (std.os.Libc.read(from, mut got) ?? 0) == 1
+                std.os.close_quiet(std.os.from_raw(from))
                 assert code == UNLOCKED && seen.locked && seen.opened && seen.bright > 100
                 let judge = std.num.parse_i64(std.sys.Fs.read_text("${dir}/judge")?.trim()) ?? 0
                 assert judge > 1 && !std.sys.Fs.exists("/proc/${judge}")?
@@ -107,13 +116,14 @@ test "without a checker that works it does not ask for the lock" {
 
 test "a lock that another has, and a compositor that goes, are told apart and open nothing" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.tasks.PoolTasks } {
-        for (how, ends) in [(Host.Refuses, REFUSED), (Host.Leaves, LEFT_LOCKED)] {
+        for (how, ends) in [(Host.Refuses, REFUSED), (Host.Leaves, LEFT_LOCKED), (Host.Takes, LEFT_LOCKED)] {
             std.r#test.with_temp_dir("program") { dir =>
                 provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?) } {
                     let log = scootlock.said.listen(2)?
                     let (code, seen) = lock_with(dir, JUDGE, how)?
                     let text = log.text()?
                     assert code == ends && !seen.opened && text.contains("scootlock: the compositor refused the lock (another locker holds it)\n") == (how == .Refuses)
+                    assert text.contains("scootlock: the compositor ended the lock\n") == (how == .Takes)
                 }
             }?
         }

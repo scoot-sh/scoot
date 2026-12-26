@@ -223,6 +223,15 @@ priv fn Greeter.read_clock(mut g: Greeter) needs { std.sys.Clock, std.os.Libc, s
     if g.clock.set(local, g.cycle) { for v in mut g.covers { v.on.owes.clock = true } }
 }
 
+/// The clock's timer went off; `set`: someone set the clock, or the machine slept.
+fn Greeter.rings(mut g: Greeter, set: bool) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    if set {
+        g.flow.slept()
+        g.recard()
+    }
+    g.read_clock()
+}
+
 /// Now, in the milliseconds of `Flow` and `Controls`.
 fn ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / MILLI }
 
@@ -273,13 +282,7 @@ fn Greeter.after(mut g: Greeter, mut answer: Answer) needs { std.sys.Clock, std.
                 g.hand_on(g.flow.field() == .Hidden)
             }
             .Greetd => g.hear(mut answer)
-            .Clock => {
-                if scootkit.sys.was_cancelled(g.clock_timer) {
-                    g.flow.slept()
-                    g.recard()
-                }
-                g.read_clock()
-            }
+            .Clock => g.rings(scootkit.sys.was_cancelled(g.clock_timer))
             .Bus(part) => {
                 g.powers.ready(part, ms())
                 g.powers_changed()

@@ -298,3 +298,165 @@ test "the pointer opens the list of sessions, and the one it picks is started" {
         }?
     }
 }
+
+/// How many pixels in `at` are not what they were in `before`.
+priv fn Stand.changed(r: Stand, at: scootui.draw.geom.Rect, before: [u8]) -> u64 {
+    let (now, n) = (r.screen(), 0u64)
+    for y in at.y..at.bottom() { for x in at.x..at.right() {
+        let i = ((y * 1280 + x) * 4).to_u64()
+        if now[i..i + 4] != before[i..i + 4] { n += 1 }
+    } }
+    n
+}
+
+test "the question before the machine turns off shows both answers, and is read out" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "[power]\nsuspend-command = [\"/bin/false\"]\n")?), std.sys.Clock.Test } {
+                let r = up_on(dir, 1280, 800)?
+                let closed = r.screen()
+                r.clicks(if r.g.trim.spots is .Some(s) { s.buttons[0] } else { scootui.draw.geom.NONE })
+                r.go(1_000)
+                // Each is a plate with a word on it, more than the glass around them.
+                let both = if r.g.trim.spots is .Some(s) && s.question is .Some((_, q)) { [q.cancel, q.sure] } else { [scootui.draw.geom.NONE, scootui.draw.geom.NONE] }
+                for at in both {
+                    let first = r.pixel(at.x + at.w / 2, at.y + 4)
+                    let other: u64 = 0
+                    for x in at.x..at.right() { if r.pixel(x, at.y + at.h / 2) != first { other += 1 } }
+                    assert r.changed(at, closed) > 0 && other > 8
+                }
+                assert r.found().contains("Cancel; Suspend; ")
+                r.close()
+            }
+        }?
+    }
+}
+
+test "a list of sessions that does not fit is moved along, and its rows stay on it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "[power]\nsuspend-command = [\"/bin/false\"]\n")?), std.sys.Clock.Test } {
+                for i in 10..40 { std.sys.Fs.write("${dir}/data/wayland-sessions/s${i}.desktop", std.bytes.of_str("[Desktop Entry]\nName=S${i}\nExec=start-${i}\n"))? }
+                let r = up_on(dir, 1280, 800)?
+                r.clicks(if r.g.trim.spots is .Some(s) { s.chip } else { scootui.draw.geom.NONE })
+                assert r.g.controls.open == .Sessions
+                // Up from the first is the last.
+                r.types([103])
+                let l = r.g.controls.sessions
+                assert l.first > 0 && l.chosen == 30 && l.end() == 31
+                let (last, above) = (scootui.draw.geom.NONE, scootui.draw.geom.NONE)
+                if r.g.trim.fit is .Some(c) {
+                    last = c.list_row(r.g.trim.listed_at, (l.chosen - l.first).to_i64())
+                    above = c.list_row(r.g.trim.listed_at, (l.chosen - l.first).to_i64() - 1)
+                }
+                // The row with the keyboard is lit, and the one above is not.
+                assert !last.is_empty() && r.pixel(last.right() - 40, last.y + 6) != r.pixel(above.right() - 40, above.y + 6)
+                r.close()
+            }
+        }?
+    }
+}
+
+/// How much in `at` stands out from its pixel `x`, `y`: words and signs on a plate.
+priv fn Stand.ink(r: Stand, at: scootui.draw.geom.Rect, x: i64, y: i64) -> i64 {
+    let (now, ground, n) = (r.screen(), r.pixel(x, y), 0i64)
+    for y in at.y..at.bottom() { for x in at.x..at.right() {
+        let d = (now[((y * 1280 + x) * 4 + 1).to_u64()].to_i64() - ground[1].to_i64()).abs()
+        if d > 24 { n += d }
+    } }
+    n
+}
+
+test "the session's button has its name, and a button's sign shrinks under the pointer unless motion is off" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "[power]\nsuspend-command = [\"/bin/false\"]\n")?), std.sys.Clock.Test } {
+                std.sys.Fs.write("${dir}/data/wayland-sessions/two.desktop", b"[Desktop Entry]\nName=Two\nExec=start-two\n")?
+                let r = up_on(dir, 1280, 800)?
+                let (chip, button) = if r.g.trim.spots is .Some(s) { (s.chip, s.buttons[0]) } else { (scootui.draw.geom.NONE, scootui.draw.geom.NONE) }
+                let name = scootui.draw.geom.Rect { x: chip.x + 18, y: chip.y + 8, w: 24, h: chip.h - 16 }
+                assert !r.g.controls.has_people && !chip.is_empty() && r.ink(name, chip.x + 14, chip.y + chip.h / 2) > 1_000
+                r.points(button)
+                r.c.button(0x110, true)
+                r.go(600)
+                let inner = scootui.draw.geom.Rect { x: button.x + 8, y: button.y + 8, w: button.w - 16, h: button.h - 16 }
+                let small = r.ink(inner, button.x + 5, button.y + button.h / 2)
+                if r.g.trim.paint.take() is .Some(p) {
+                    p.look.motion = .Still
+                    r.g.trim.paint = .Some(move p)
+                }
+                r.g.trim.corner.stale = true
+                r.g.recard()
+                r.go(600)
+                let still = r.ink(inner, button.x + 5, button.y + button.h / 2)
+                if !(small > 500 && still > small) { std.r#test.fail_msg("${small} ${still}") }
+                r.close()
+            }
+        }?
+    }
+}
+
+test "what was refused stands under the buttons, broken between words" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "[power]\nsuspend-command = [\"/bin/false\"]\n")?), std.sys.Clock.Test } {
+                let r = up_on(dir, 1280, 800)?
+                let empty = r.screen()
+                let lines: Vec<Vec<u8>> = []
+                for words in ["second line", "${"n".repeat(60)} second line"] {
+                    r.g.powers.refused = words.clone()
+                    r.g.powers_changed()
+                    r.go(600)
+                    let (bottom, high) = if r.g.trim.fit is .Some(c) && r.g.trim.spots is .Some(s) { (s.bottom + 8, c.w.line) } else { (0i64, 0i64) }
+                    assert high > 0
+                    let (half, other) = (scootui.draw.geom.Rect { x: 1150, y: bottom + high / 2, w: 106, h: high / 2 }, scootui.draw.geom.Rect { x: 1150, y: bottom, w: 106, h: high / 2 })
+                    if words == "second line" { assert r.ink(half, 1100, bottom) > 1_000 && r.ink(other, 1100, bottom) > 1_000 && r.changed(half, empty) > 20 }
+                    // The last line is at the same place, however many there are.
+                    let (all, last) = (r.screen(), Vec<u8>.new())
+                    for y in 800 - 24 - high..800 - 24 { last.push_bytes(all[((y * 1280 + 900) * 4).to_u64()..((y * 1280 + 1256) * 4).to_u64()]) }
+                    lines.push(last)
+                }
+                assert lines[0] == lines[1]
+                r.close()
+            }
+        }?
+    }
+}
+
+test "what is typed before the machine sleeps is gone when it wakes, and a name stays" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "")?), std.sys.Clock.Test } {
+                let r = up(dir)?
+                r.begins([Q, ENTER])
+                let _ = r.asked()
+                r.told(message("secret", "Password: "))
+                r.types([Q])
+                r.g.rings(false)
+                assert r.g.flow.hidden.mask().chars == 1
+                r.g.rings(true)
+                r.go(100)
+                assert r.g.flow.hidden.is_empty() && r.g.flow.title() == "q" && r.g.card.mask.chars == 0
+                for b in r.g.flow.hidden.memory() { assert b == 0 }
+                r.close()
+            }
+        }?
+    }
+}
+
+test "where there are two layouts the card says which one types, for four seconds" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "")?), std.sys.Clock.Test } {
+                let r = up_on(dir, 1280, 800)?
+                assert r.g.card.hint == ""
+                r.c.offer_layouts()
+                r.go(3_500)
+                assert r.g.card.hint.starts_with("Layout: English (US)")
+                r.go(1_000)
+                assert r.g.card.hint == "" && r.g.card.layout == "English (US)"
+                r.close()
+            }
+        }?
+    }
+}

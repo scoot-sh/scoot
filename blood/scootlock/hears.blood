@@ -30,7 +30,7 @@ pub fn Hears.begin(mut h: Hears) needs { std.sys.Env, std.os.Libc, dbus.sys.Sys 
     h.way.push(dbus.a11y.Bridge.open(dbus.session_bus(std.os.env("DBUS_SESSION_BUS_ADDRESS") ?? "", std.os.env("XDG_RUNTIME_DIR") ?? ""), NODES, app))
 }
 
-pub fn Hears.ready(mut h: Hears, part: dbus.Part) needs { std.os.Libc, dbus.sys.Sys } { if h.way.len() > 0 { h.way[0].turn(part == .Socket, part == .Watch, part == .Timer) } }
+pub fn Hears.ready(mut h: Hears, part: dbus.Part) needs { std.os.Libc, dbus.sys.Sys } { for w in mut h.way { w.turn(part == .Socket, part == .Watch, part == .Timer) } }
 
 /// When there is something to say though nothing came, in milliseconds.
 pub fn Hears.wakes(h: Hears) -> Option<u64> { if h.way.len() > 0 { h.way[0].screen.due(dbus.sys.now_ms()) } else { .None } }
@@ -38,14 +38,14 @@ pub fn Hears.wakes(h: Hears) -> Option<u64> { if h.way.len() > 0 { h.way[0].scre
 pub fn Hears.close(mut h: Hears) needs { std.os.Libc } { for w in mut h.way { w.close() } }
 
 /// Whether anyone listens.
-pub fn Hears.heard(h: Hears) -> bool { h.way.len() > 0 && h.way[0].screen.listening() }
+pub fn Hears.heard(h: Hears) -> bool { h.way.any({ w => w.screen.listening() }) }
 
 pub fn Hears.key(mut h: Hears, k: scootui.shell.Struck) {
-    if h.way.len() > 0 { h.way[0].key(dbus.a11y.Key { pressed: k.down, keysym: k.keysym, code: k.code + 8, modifiers: k.modifiers }, true) }
+    for w in mut h.way { w.key(dbus.a11y.Key { pressed: k.down, keysym: k.keysym, code: k.code + 8, modifiers: k.modifiers }, true) }
 }
 
 /// Said whatever else is; `on_row` as if the row under the field said it.
-pub fn Hears.say(mut h: Hears, text: str, on_row: bool) { if h.way.len() > 0 { h.way[0].screen.announce(if on_row { STATUS } else { FIELD }, text, .Polite) } }
+pub fn Hears.say(mut h: Hears, text: str, on_row: bool) { for w in mut h.way { w.screen.announce(if on_row { STATUS } else { FIELD }, text, .Polite) } }
 
 /// Tells who listens what the screen shows, and says what is wrong with the way
 /// there, once.

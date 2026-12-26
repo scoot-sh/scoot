@@ -162,7 +162,7 @@ pub fn list_sessions(dirs: [str], locale: scootkit.entry.Locale, programs: [str]
     s
 }
 
-priv fn names(dir: str, mut notes: Vec<str>) -> Vec<str> needs { std.os.Libc } {
+fn names(dir: str, mut notes: Vec<str>) -> Vec<str> needs { std.os.Libc } {
     let found = try { std.os.list_dir(dir)? } catch {
         std.os.Errno { code } => {
             if code != std.os.ENOENT { notes.push("${dir}: ${worded(std.os.Errno { code })}") }

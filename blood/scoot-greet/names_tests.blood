@@ -56,6 +56,9 @@ test "a long login is cut to where it differs from the others" {
     // Alone, and called like the last row: the first place that does not show.
     let lone = called([Person { login: "${"y".repeat(60)}\u{200b}${"z".repeat(10)}", uid: 1000, name: OTHER.clone(), shell: "/bin/sh" }])
     assert lone[0].cut == "yyyyyy…yy‹U+200B›zzz…"
+    // One character that is left out would be a mark of the same width.
+    let gap = same_name(["abcdefghi1${"z".repeat(30)}", "abcdefghi2${"z".repeat(30)}"])
+    assert gap[0].cut.starts_with("abcdefghi1") && gap[1].cut.starts_with("abcdefghi2")
     let short = same_name(["sam", "sokafor"])
     assert short[0].line == "sam" && short[0].cut == "sam" && short[1].cut == "sokafor"
     // With nothing in it that differs or hides, as much of its beginning as fits.

@@ -26,6 +26,13 @@ test "a file that cannot be used is told of and left, and none at all is no faul
             std.sys.Fs.create_dir("${dir}/scoot")?
             let (none, quiet) = read_in(dir, "")?
             assert quiet == "" && none.key is .None && none.command == ["orca"]
+            // A home that is no whole path is none: no file is looked for from here.
+            std.sys.Fs.make_dir_all("${dir}/.config/scoot")?
+            std.sys.Fs.write("${dir}/.config/scoot/lock.toml", b"[screen-reader]\nkey = 3\n")?
+            for (home, told) in [(dir.clone(), true), ("../../../../../../../../../../../..${dir}", false), ("", false)] {
+                let (_, why) = provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("XDG_CONFIG_HOME", "")?.set("HOME", home)?) } { load() }
+                assert (why != "") == told
+            }
             let (own, well) = read_in(dir, "[screen-reader]\nkey = false\ncommand = [\"my-reader\", \"-x\"]\n")?
             assert well == "" && own.key == .Some(false) && own.command == ["my-reader", "-x"]
             let (s, why) = read_in(dir, "[screen-reader]\nkey = 3\n")?

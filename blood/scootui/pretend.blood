@@ -136,6 +136,7 @@ pub struct Compositor {
     /// The modifiers held and locked.
     held_keys: u32 = 0
     locked_keys: u32 = 0
+    two_layouts: bool = false
     /// The key that is down; 0 is none.
     down: u32 = 0
     /// The pointer rests on the screen: a surface that takes no input there any more

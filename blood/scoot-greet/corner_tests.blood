@@ -121,3 +121,16 @@ test "the session's button is as wide as its icon, its name, the arrow and the s
     c.lay(.None, true)
     assert c.chip_width(100, true) == 18 + 100 + 20 + 14 && c.chip_width(100, false) == 18 + 100 + 14 && c.chip_width(300, false) == 18 + 210 + 14
 }
+
+test "what was refused has the width between the insets, and all of it where the card only touches its line" {
+    let w = Widths { tips: [70; 3], asks: [150; 3], does: [80; 3], cancel: 70, name: 210, line: 17 }
+    let c = Corner { scale: 1.0, w, width: 400, height: 800, inset: 24, left: false }
+    c.lay(.None, false)
+    assert c.refused == 400 - 2 * 24
+    let line = 1080 - 24 - (c.lift(2) - 8)
+    for (y, wide) in [(line + scootui.draw.control.SIDE, 400i64), (line + scootui.draw.control.SIDE - 1, 52)] {
+        let c = Corner { scale: 1.0, w, width: 1000, height: 1080, inset: 24, left: false }
+        c.lay(.Some(scootui.draw.geom.Rect { x: 0, y, w: 900, h: 1080 - y }), false)
+        assert std.num.max(c.refused, 52) == wide
+    }
+}

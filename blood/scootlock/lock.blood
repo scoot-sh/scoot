@@ -158,6 +158,12 @@ priv fn Locker.dress(mut l: Locker, font: str) needs { std.sys.Clock, std.sys.En
 
 /// Reads the clock and has the timer go off with the next minute, or when
 /// the clock is set.
+/// The clock's timer went off; `set`: someone set the clock, or the machine slept.
+fn Locker.rings(mut l: Locker, set: bool) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if set { l.slept() }
+    l.tick()
+}
+
 fn Locker.tick(mut l: Locker) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
     let (local, next) = scootui.draw.clock.Local.read()
     scootkit.sys.arm(l.clock_timer, next) ?? ()
@@ -227,10 +233,7 @@ fn Locker.after(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, s
                 l.hand_on()
             }
             .Checker => while l.checker.hear() is .Some(said) { l.said(said) }
-            .Clock => {
-                if scootkit.sys.was_cancelled(l.clock_timer) { l.slept() }
-                l.tick()
-            }
+            .Clock => l.rings(scootkit.sys.was_cancelled(l.clock_timer))
             .Ears(part) => l.hears.ready(part)
             .Report => l.reader_said()
             .Reader => l.reader_over(std.sys.Clock.now())

@@ -29,7 +29,7 @@ out:x:60001:1::/:/bin/sh"
 test "numbers are read as C reads them, and nonsense is as if it was not there" {
     for (defs, min, max, wrong) in [
         ("", 1000u32, 60_000u32, ""), ("UID_MIN 500\nUID_MAX\t0x7ff\n", 500, 2047, ""), ("#UID_MIN 1\nUID_MIN 0100 x", 64, 60_000, ""),
-        ("UID_MIN 7 ", 7, 60_000, ""), ("UID_MIN ten", 1000, 60_000, "login.defs: UID_MIN is not a number"), ("UID_MIN 9\nUID_MAX 8", 1000, 60_000, "login.defs: UID_MIN is above UID_MAX"),
+        ("UID_MIN 7 ", 7, 60_000, ""), ("UID_MIN ", 1000, 60_000, ""), ("UID_MIN ten", 1000, 60_000, "login.defs: UID_MIN is not a number"), ("UID_MIN 9\nUID_MAX 8", 1000, 60_000, "login.defs: UID_MIN is above UID_MAX"),
         ("UID_MIN 0\nUID_MAX 4294967295", 0, 0xffff_ffff, ""), ("UID_MAX 4294967296", 1000, 60_000, "login.defs: UID_MAX is not a number"), ("UID_MIN 08", 1000, 60_000, "login.defs: UID_MIN is not a number"),
     ] {
         let (n, why) = numbers(std.bytes.of_str(defs))
@@ -230,4 +230,35 @@ test "a session picked for someone is not another's" {
     assert r.offer("ann", s) == .Session(2) && r.offer("", s) == .Session(7) && r.offer("bob", s) != .Session(2)
     r.pick(3, "")
     assert r.offer("ann", s) == .Session(3) && r.offer("", s) == .Session(3)
+}
+
+test "a session's file that is too large is left out, and said to be" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        put(root, "a/wayland-sessions/big.desktop", "[Desktop Entry]\nExec=run\nName=Big\n#${"x".repeat(65_536)}")
+        let notes: Vec<str> = []
+        assert list_sessions(["${root}/a"], scootkit.entry.Locale {}, ["/bin"], mut notes).all.len() == 0
+        assert notes.len() == 1 && notes[0] == "${root}/a/wayland-sessions/big.desktop: larger than 64 KiB"
+    }
+}
+
+test "a key nobody knows is told of so that it can be read, whatever is in it" {
+    let notes: Vec<str> = []
+    let _ = Settings.read(std.bytes.of_str("[power]\n\"\\U0000200b\\U000000e9\\U00000000\\U00000001\" = 1\n${"k".repeat(41)} = 1\n"), mut notes)
+    assert notes.len() == 2 && notes[0] == "unknown setting `power.\\u{200b}\\u{e9}\\u{0}\\u{1}`" && notes[1] == "unknown setting `power.${"k".repeat(40)}`"
+}
+
+test "of a folder with too many sessions the first by name are read, and that is said" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = "${dir.path()}/wayland-sessions"
+        for i in 0..MAX_FILES + 1 { put(root, "s${10_000 + i}.desktop", "") }
+        let notes: Vec<str> = []
+        let first = names(root, mut notes)
+        assert first.len() == MAX_FILES && first[0] == "s10000" && first[MAX_FILES - 1] == "s11023"
+        assert notes.len() == 1 && notes[0] == "${root}: more than 1024 sessions; reading the first by name"
+    }
 }

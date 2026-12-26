@@ -126,7 +126,7 @@ fn wait(fd: i32, ms: i32) -> bool needs { scootkit.sys.Sys } {
 }
 
 /// Reads one line, byte by byte: what follows it is the next one's.
-priv fn read_line(fd: i32, mut a: Answer) -> Found needs { std.os.Libc, scootkit.sys.Sys } {
+fn read_line(fd: i32, mut a: Answer) -> Found needs { std.os.Libc, scootkit.sys.Sys } {
     a.wipe()
     let any = false
     loop {

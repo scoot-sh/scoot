@@ -14,7 +14,7 @@ pub const NONE: u32 = 0
 pub const SHIFT: u32 = 1
 pub const CTRL: u32 = 4
 
-priv fn keymap() -> str {
+priv fn keymap(two: bool) -> str {
     let (codes, symbols) = ("", "")
     for (code, gives) in KEYS {
         codes = "${codes}<K${code}> = ${code + 8};\n"
@@ -24,13 +24,14 @@ priv fn keymap() -> str {
         codes = "${codes}<K${code}> = ${code + 8};\n"
         symbols = "${symbols}key <K${code}> { [ ${gives} ] };\nmodifier_map ${what} { <K${code}> };\n"
     }
+    if two { symbols = "${symbols}name[Group2] = \"French\";\nkey <K16> { [ q, Q ], [ a, A ] };\n" }
     let types = "type \"ONE_LEVEL\" { modifiers = none; level_name[Level1] = \"Any\"; };\ntype \"TWO_LEVEL\" { modifiers = Shift; map[Shift] = Level2; level_name[Level1] = \"Base\"; level_name[Level2] = \"Shift\"; };\ntype \"ALPHABETIC\" { modifiers = Shift+Lock; map[Shift] = Level2; map[Lock] = Level2; level_name[Level1] = \"Base\"; level_name[Level2] = \"Caps\"; };\n"
     "xkb_keymap {\nxkb_keycodes \"few\" { minimum = 8; maximum = 255;\n${codes}};\nxkb_types \"few\" {\n${types}};\nxkb_compatibility \"few\" { interpret Any+AnyOf(all) { action = SetMods(modifiers=modMapMods); }; };\nxkb_symbols \"few\" { name[Group1] = \"English (US)\";\n${symbols}};\n};\n"
 }
 
 /// Hands the keymap to keyboard `id`, and how soon a held key repeats.
 fn Compositor.tell_keys(mut c: Compositor, id: u32) needs { std.os.Libc, scootkit.sys.Sys } {
-    let text = std.bytes.of_str("${keymap()}\0")
+    let text = std.bytes.of_str("${keymap(c.two_layouts)}\0")
     let raw = std.os.into_raw(scootkit.sys.memfd(text.len()) catch { std.os.Errno { .. } => return c.fail("no memory for the keymap") })
     let _ = scootkit.sys.pwrite(raw, text, 0) ?? 0
     c.wire.begin(id, 0)
@@ -39,6 +40,12 @@ fn Compositor.tell_keys(mut c: Compositor, id: u32) needs { std.os.Libc, scootki
     c.wire.end_with(raw) catch { scootkit.wire.Lost { why } => c.fail(why) }
     std.os.close_quiet(std.os.from_raw(raw))
     c.say(id, 5, [25, 300])
+}
+
+/// From now on there are two layouts to choose from, and the first is used.
+pub fn Compositor.offer_layouts(mut c: Compositor) needs { std.os.Libc, scootkit.sys.Sys } {
+    c.two_layouts = true
+    c.tell_keys(c.keyboard)
 }
 
 /// The keyboard goes to surface `id`; 0 is elsewhere.

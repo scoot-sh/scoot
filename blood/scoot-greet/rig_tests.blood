@@ -38,6 +38,7 @@ fn up_on(dir: str, width: i64, height: i64, alive: i32 = -1) -> Stand needs { st
     c.start()
     std.os.unlink_quiet("${dir}/greetd")
     let door = std.os.into_raw(std.os.unix_listen("${dir}/greetd", 4)?)
+    let _ = std.os.Libc.fcntl(door, 4, 0x800)?
     let g = try { made("${dir}/etc/greet.toml", "${dir}/greetd", alive, ends.0, true)? } catch { Useless { why } => fail scootui.shell.Lost { why } }
     let r = Stand { g, c, answer: Answer.plain(), ends, door }
     try { r.g.open(mut r.answer)? } catch { scootui.shell.Lost { why } => std.r#test.fail_msg(why) }
@@ -112,11 +113,12 @@ fn Stand.pixel(r: Stand, x: i64, y: i64) -> [u8; 3] {
 }
 
 /// What the screen asked greetd since the last time, a line for each.
-fn Stand.asked(mut r: Stand) -> str needs { std.os.Libc } {
+fn Stand.asked(mut r: Stand) -> str needs { std.os.Libc, std.r#test.Asserts } {
     if r.line < 0 {
         let d = std.os.from_raw(r.door)
         r.line = try { std.os.into_raw(std.os.unix_accept(d)?) } catch { std.os.Errno { .. } => -1 }
         let _ = std.os.into_raw(move d)
+        if r.line < 0 { std.r#test.fail_msg("nobody calls greetd") }
         let _ = std.os.Libc.fcntl(r.line, 4, 0x800) ?? 0
     }
     let got = Vec.zeroed_u8(16_384)

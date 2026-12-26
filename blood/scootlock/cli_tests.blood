@@ -31,6 +31,7 @@ test "the command line reads as the Rust locker's does" {
     assert said("--check") == "check " && said("--font a.ttf --ready-fd 3 --check") == "check a.ttf" && said("--check --nonsense").starts_with("unknown") && said("--check=1").starts_with("unknown")
     let long = "é".repeat(64)
     assert said("--output ${long}") == "|-1|${long}"
+    assert parse(["--output=HDMI A 1"]) is .Lock(o) && o.output == "HDMI A 1"
     assert said("--output ${long}é") == "--output `${long}é` is not an output name"
 }
 

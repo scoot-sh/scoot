@@ -179,6 +179,8 @@ test "a letter finds the next who starts with it" {
         assert c.people.chosen == want
     }
     let _ = c.key(.Letter('x'), false, Wishes {}, 0)
+    // Nor does a digit go to the field from here, as a letter would not.
+    assert c.key(.Text, false, Wishes {}, 0) == .Nothing && c.open == .People
     assert c.people.chosen == 1 && c.key(.Enter, false, Wishes {}, 0) == .Choose(1) && c.at == .Field
 }
 
