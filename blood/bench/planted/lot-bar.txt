@@ -263,3 +263,17 @@ fn Pop.clear(p: Pop) -> bool { p.canvas.radius >= 0 || p.canvas.cast.alpha > 0 |
 ====
     l.bind_as(l.wire.word(e, 0), interface.view_range(0, std.num.max(interface.len(), 1)), std.num.min(offered, version), kind)
 >>>>
+
+<<<< scootbar/volume.blood  # the bar waits for a sound server named native
+names(records[0..got.to_u64()], name)
+====
+names(records[0..got.to_u64()], b"native")
+>>>>
+
+<<<< scootbar/volume.blood  # it looks one folder up for the server, and no further
+    while end > 1 {
+        let folder
+====
+    if end > 1 {
+        let folder
+>>>>

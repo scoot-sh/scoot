@@ -439,3 +439,19 @@ if word.contains("_") { return .None }
 ====
 >>>>
 
+<<<< scootctl/looks/install.blood  # what a killed install left is never taken away
+    sweep_ended(home)
+====
+>>>>
+
+<<<< scootctl/looks/install.blood  # an install is swept away though it holds its folder
+        if locked(fd) { let
+====
+        if true { let
+>>>>
+
+<<<< scootctl/looks/capture.blood  # the whole log is read
+end_of(path, 64 * 1024)
+====
+end_of(path, 1 << 32)
+>>>>

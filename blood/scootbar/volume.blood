@@ -139,13 +139,24 @@ priv fn is_dir(path: str) -> bool needs { std.sys.Fs } {
     try { std.sys.Fs.stat(path)?.kind is .Dir } catch { std.sys.IoError { .. } => false }
 }
 
-/// The socket's directory, or the runtime directory until that exists.
+/// Where the last part of `path` begins; 0 when it has only one.
+priv fn leaf_at(path: [u8]) -> u64 {
+    let end = path.len()
+    while end > 0 && path[end - 1] != '/' { end -= 1 }
+    end
+}
+
+/// The socket's directory, or until that exists the last one on the way there that does.
 fn Volume.nearest(v: Volume) -> str needs { std.sys.Fs } {
     let bytes = std.bytes.of_str(v.path)
-    let end = bytes.len()
-    while end > 0 && bytes[end - 1] != '/' { end -= 1 }
-    let parent = std.text.from_utf8_lossy(bytes[0..std.num.max(end, 1) - 1])
-    if parent != "" && is_dir(parent) { parent } else { v.runtime.clone() }
+    if bytes.is_empty() || bytes[0] != '/' { return v.runtime.clone() }
+    let end = leaf_at(bytes)
+    while end > 1 {
+        let folder = std.text.from_utf8_lossy(bytes[0..end - 1])
+        if is_dir(folder) { return folder }
+        end = leaf_at(bytes[0..end - 1])
+    }
+    "/"
 }
 
 /// Lets the server go and watches for one.
@@ -179,6 +190,8 @@ priv fn Volume.appeared(mut v: Volume, events: u32) needs { std.sys.Clock, std.s
     let heard = events & 0x38 != 0
     let due = v.again is .Some(at) && at <= std.sys.Clock.now()
     let records: [u8; 4096] = [0; 4096]
+    let path = std.bytes.of_str(v.path)
+    let name = path[leaf_at(path)..]
     while !heard {
         let got: i64 = try { std.os.Libc.read(v.notify, mut records)? } catch {
             std.os.Errno { code } => {
@@ -187,7 +200,7 @@ priv fn Volume.appeared(mut v: Volume, events: u32) needs { std.sys.Clock, std.s
             }
         }
         if got <= 0 { break }
-        if names(records[0..got.to_u64()], b"native") { heard = true }
+        if names(records[0..got.to_u64()], name) { heard = true }
     }
     if v.nearest() != v.watched {
         v.watch()
