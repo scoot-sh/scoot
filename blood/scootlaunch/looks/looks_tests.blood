@@ -233,3 +233,14 @@ test "a desktop in small has all of its parts" {
     }
     assert marks == " 1695871916516191863 721030723146402735"
 }
+
+test "a request is sent without the line ends after it, and says so when no picker is open" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        provide { std.sys.Env.Test } {
+            std.sys.Env.TestControl.set("XDG_RUNTIME_DIR", "/nobody")
+            std.sys.Env.TestControl.set("WAYLAND_DISPLAY", "w")
+            assert scootlaunch.toggle.looks_path()? == "/nobody/scootlaunch-looks-w.sock"
+            for ask in ["state", "state\n", "watch\n\n", "\n", ""] { assert send(ask) == 1 }
+        }
+    }
+}
