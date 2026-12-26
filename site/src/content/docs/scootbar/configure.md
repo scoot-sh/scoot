@@ -93,9 +93,8 @@ installed needs no `--font`.
 With no font found and no `--font`, the daemon **refuses to start** (exit
 status 1) and says how to give one. It does the same for a `--font` it
 cannot use (missing, not a regular file, empty, over 64 MiB, or not a
-TrueType or OpenType font), naming the file and why. A `font` of the config
-file that it cannot use is named and passed over at a start. A bar with no
-modules placed needs no font.
+TrueType or OpenType font), naming the file and why. A bar with no modules
+placed needs no font.
 
 The font is read at start and on every reload: change `bar.font` and run
 `scootbar msg reload` to swap it live. Replacing the font file under a
@@ -137,8 +136,8 @@ font-weight = 500   # 100 to 900; default 400
 `bar.fallback-fonts` (file only, no flag) names at most **two** more font
 files, tried in order for a character the primary lacks. A character in
 none of them draws the **primary's** missing-glyph box. A fallback that
-cannot load is named: a start goes on without the file's fonts, a reload
-is refused with the running bar untouched. Line height and vertical centering come
+cannot load is refused, naming it (a start-up error, or a refused reload
+with the running bar untouched). Line height and vertical centering come
 from the primary. There is no fontconfig, so give the paths (Stylix
 supplies them on NixOS).
 

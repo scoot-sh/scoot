@@ -83,10 +83,8 @@ If the panel's output is unplugged, the panel exits.
 
 `$XDG_CONFIG_HOME/scoot/launch.toml` beside the bar's, or `--config
 PATH`. Every key is optional; a missing file is the built-in
-defaults. A bad file does not keep the panel shut: it opens with the
-built-in defaults and says where the file is wrong, on stderr and in place
-of "Type to search". `--check` validates without opening and exits 1 for a
-bad file.
+defaults. A bad file refuses loudly. `--check` validates without
+opening.
 
 | Key | Type / default | Example |
 |---|---|---|
@@ -420,9 +418,9 @@ picked when the panel opens and does not change afterwards.
 > **Symptom:** the panel refuses to start over a font.
 
 Give it a file with `--font PATH` (a `.ttf` or `.otf`, such as
-DejaVuSans.ttf). Without one it tries the configured `font` (one that
-cannot be used is named and passed over), then the look's `font-file`,
-its family, then well-known paths, refusing with what it tried.
+DejaVuSans.ttf). Without one it tries the configured `font`, then the
+look's `font-file`, its family, then well-known paths, refusing with
+what it tried.
 
 > **Symptom:** the panel ignores the look.
 

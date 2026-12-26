@@ -27,6 +27,10 @@ Run it:
     nix build .#legacyPackages.aarch64-linux.scoot-blood-vm-slow    # the same without KVM, about 10 minutes
 
 
+**The site's pages** tell of the Rust programs until these take their place. What they have to say then is kept in
+`site-when-blood-ships.patch`: `git apply blood/site-when-blood-ships.patch` from the top of the repository. A change of ours that a user
+should read about, and that Rust does not have, goes there and not onto the site.
+
 ## The login test
 
 A test machine with the real greetd, cage, PAM, logind and systemd, and a made-up user. It shows the
