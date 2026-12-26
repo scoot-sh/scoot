@@ -209,6 +209,10 @@ def ending(w):
     return at[-1] if at else said[-600:]
 
 
+# This one locks and types, and whoever has a scootlock on PATH shall not have it ask their PAM.
+NO_LOCKER = '[lock]\ncommand = ["no-locker-in-a-storm"]\n'
+
+
 def unlock(w):
     """Who locked and went leaves the screen locked: another takes its place."""
     c = w.client('key'); l = c.bind('ext_session_lock_manager_v1').lock(); c.sync(); c.hear(.3)
@@ -218,7 +222,7 @@ def unlock(w):
 
 def play(seed, until):
     r = random.Random(seed); off = collections.Counter(); why, last = '', None
-    w = talk.World(opt.scoot, '[output]\nscale = %s\n[virtual_input]\nenabled = true\n' % r.choice((1, 1.25, 2, 4)), ['--renderer', opt.renderer]); all = []
+    w = talk.World(opt.scoot, '[output]\nscale = %s\n[virtual_input]\nenabled = true\n%s' % (r.choice((1, 1.25, 2, 4)), NO_LOCKER), ['--renderer', opt.renderer]); all = []
     try:
         for step in range(opt.steps):
             if time.time() > until: break

@@ -56,9 +56,11 @@ trap 'rm -rf "$room"' EXIT
 trap '[ -z "$running" ] || kill "$running"; exit 130' INT TERM HUP
 part() {
     echo "== $1"
-    ONLY=$only timeout -k 5 "$2" python3 "$here/$3.py" "${@:4}" &
+    rm -f "$room/ended"
+    ENDED=$room/ended ONLY=$only timeout -k 5 "$2" python3 "$here/$3.py" "${@:4}" &
     running=$!
-    if wait $running; then echo "ok  == $1"; else r=$?; bad=1; echo "BAD == $1$([ $r = 1 ] || echo ": ended with $r, after $2 s at most")"; fi
+    # Each writes there that it came to its end: a tool that does nothing would look well.
+    if wait $running && [ -s "$room/ended" ]; then echo "ok  == $1"; else r=$?; bad=1; echo "BAD == $1$([ $r = 1 ] || echo ": ended with $r, after $2 s at most")"; fi
     running=
 }
 for p; do

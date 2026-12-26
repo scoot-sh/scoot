@@ -97,6 +97,7 @@ def case(name, play):
 def finish():
     """The last line and the exit code. That nothing ran is a fault too, but 75 where the machine lacks what all of it needs."""
     print(f'    {counts["ok"]} ok, {counts["BAD"]} BAD' + (f', {counts["not run"]} not run' if counts['not run'] else ''), flush=True)
+    if os.environ.get('ENDED'): open(os.environ['ENDED'], 'w').write('played')
     sys.exit(1 if counts['BAD'] or not any(counts.values()) else 0 if counts['ok'] else 75)
 
 

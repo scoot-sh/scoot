@@ -26,6 +26,7 @@ one() {
     scootlaunch) start $ig $p --font $FONT; for _ in $(seq 100); do ls $XDG_RUNTIME_DIR/scootlaunch-*.sock > /dev/null 2>&1 && break; sleep .02; done; sleep .3 ;;
   esac
   alive $X || echo "it was not alive:" $(tail -1 $OUT/log)
+  ls -d $XDG_RUNTIME_DIR/$who* > /dev/null 2>&1 || echo "it was not alive: it has no socket"
   for s in $sig; do kill -$s $X 2> /dev/null; done
   if [ "$ig" != - ]; then sleep .5; alive $X && echo "lives on" || echo "gone"; kill -TERM $X 2> /dev/null; fi
   over $X
