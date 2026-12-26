@@ -61,8 +61,9 @@ def main():
     if args[:1] == ["--store"]:
         store, args = args[1], args[2:]
     plants = [p for p in PLANTS if not args or p[0] in args]
-    if not plants:
-        print("no such plant")
+    strange = set(args) - {p[0] for p in PLANTS}
+    if strange:
+        print("no such plant:", *sorted(strange))
         return 2
     missed = []
     with tempfile.TemporaryDirectory() as tmp:

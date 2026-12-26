@@ -17,7 +17,13 @@
 set -u; cd "$(dirname "$0")" || exit 2; HERE=$PWD
 list= quick= rare= good= only=(); for a in "$@"; do case $a in --list) list=1 ;; --quick) quick=1 ;; --good) good=1 ;; --all) rare=1 ;; *) only+=("$a") ;; esac; done
 bad=0
-if [ ${#only[@]} = 0 ]; then
+# A name that nothing answers to would leave out what was meant, and nobody would know.
+for a in ${only[@]+"${only[@]}"}; do
+  kind=$(sed -nE 's/^(verdict|needs) ([^ :]+).*/\1 \2/p' red.txt | awk -v a="$a" '$2 == a && kind != "verdict" { kind = $1 } END { print kind }')
+  case $kind in verdict) ;; needs) [ -n "$rare" ] || { echo "$a needs more than programs: say --all"; bad=1; } ;; *) echo "red.txt has no verdict of $a"; bad=1 ;; esac
+done
+[ $bad = 0 ] || exit 2
+if [ ${#only[@]} = 0 ] || [ -n "$list" ]; then
   listed=$(sed -nE 's/^(verdict|needs|counts|helps|apart) ([^ :]+).*/\2/p' red.txt | sort -u)
   for f in $(find . card/standin -maxdepth 2 -type f \( -name '*.sh' -o -name '*.py' -o -name '*.pl' -o -path './[a-z]*' ! -name '*.*' ! -path './*/*' \) | sed 's,^\./,,' | sort); do
     grep -qxF -- "$f" <<< "$listed" || { echo "red.txt says nothing of $f: does it give a verdict?"; bad=1; }

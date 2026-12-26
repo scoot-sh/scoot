@@ -6,7 +6,8 @@ been busy. `limits.py PROGRAM...` runs a program that way."""
 import atexit, ctypes, os, resource, select, shutil, signal, subprocess, sys, tempfile, time
 
 ROOM = 1 << 30
-ONLY = os.environ.get('ONLY', '')
+ONLY = [o for o in os.environ.get('ONLY', '').split(',') if o]
+met = set()  # Which of these a case has in its name.
 SEED = int(os.environ.get('SEED') or 1)
 counts = {'ok': 0, 'BAD': 0, 'not run': 0}
 
@@ -83,7 +84,8 @@ class Ran:
 
 def case(name, play):
     """play() gives (faults, what to say)."""
-    if ONLY and not any(o in name for o in ONLY.split(',')): return
+    found = [o for o in ONLY if o in name]; met.update(found)
+    if ONLY and not found: return
     for again in (False, True):
         try: faults, said = play()
         except NotRun as e: counts['not run'] += 1; print(f'not run {name}: {e}', flush=True); return
@@ -96,9 +98,11 @@ def case(name, play):
 
 def finish():
     """The last line and the exit code. That nothing ran is a fault too, but 75 where the machine lacks what all of it needs."""
+    strange = [o for o in ONLY if o not in met]
+    for o in strange: print(f'BAD no case has "{o}" in its name', flush=True)
     print(f'    {counts["ok"]} ok, {counts["BAD"]} BAD' + (f', {counts["not run"]} not run' if counts['not run'] else ''), flush=True)
     if os.environ.get('ENDED'): open(os.environ['ENDED'], 'w').write('played')
-    sys.exit(1 if counts['BAD'] or not any(counts.values()) else 0 if counts['ok'] else 75)
+    sys.exit(1 if counts['BAD'] or strange or not any(counts.values()) else 0 if counts['ok'] else 75)
 
 
 if __name__ == '__main__':
