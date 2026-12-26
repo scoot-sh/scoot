@@ -200,3 +200,29 @@ test "a waiting keyboard knows Caps Lock before any key, and its dead keys later
         assert k.typed().eq(std.bytes.of_str("é"))
     }
 }
+
+test "the user's own dead keys are read at once from a far disk, and the system's when it is silent" {
+    provide { std.sys.Host, std.os.Libc, Xkb, Names, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("dead-keys") { dir =>
+            std.sys.Fs.write("${dir}/.XCompose", b"<dead_acute> <e> : \"own\"\n")?
+            std.sys.Fs.write("${dir}/says", b"#!/bin/sh\nprintf yyy\n")?
+            scootkit.sys.Sys.chmod(std.bytes.of_str("${dir}/says\0"), 0o700)?
+            provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().unset_all(["XCOMPOSEFILE", "XDG_CONFIG_HOME"]).set("HOME", dir)?) } {
+                // What is in it cannot be asked here: libxkbcommon looks in the real home folder.
+                for (reach, silent, late) in [(scootkit.reach.new(), false, true), (scootkit.reach.pretend(dir, "${dir}/says"), false, false), (scootkit.reach.pretend("${dir}/.XCompose", ""), true, false)] {
+                    let k = Keyboard.waiting("en_US.UTF-8", false)
+                    defer k.close()
+                    let r = reach.clone()
+                    assert k.heed_own(mut r) == silent && (k.later != .Done) == late
+                    let _ = k.learn(1, std.bytes.of_str(keymap("us,us", ",intl")))
+                    let _ = k.modifiers(0, 0, 0, 1)
+                    // A table of one's own may begin with any key.
+                    assert k.press(30, false) == 0x61 && k.later == .Done
+                    let _ = k.press(40, false)
+                    let _ = k.press(18, false)
+                    assert k.typed().eq(std.bytes.of_str("é"))
+                }
+            }
+        }?
+    }
+}

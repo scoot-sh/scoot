@@ -29,6 +29,7 @@ in e1c2ab9c6, as `blood/*.md`.
 | A11 | **The machine sleeps unlocked** when `swayidle` is late: nothing in `scoot` holds the sleep until it is locked | read | no such code |
 | A12 | **A volume change goes to the wrong device** when the default one changes while it waits; a mute that comes meanwhile replaces it | read + | `scootbar/src/modules/volume/mod.rs`, `Queued` holds no device, and is one slot |
 | A13 | **Tray, media, bluetooth, the power menu and the volume stay empty until the bar is restarted**, when the socket of the bus or of the sound server was there before anyone listened on it | live + | `scoot-dbus/src/link.rs`, `wait`: no retry for a path. The volume has the same (read): `scootbar/src/modules/volume/mod.rs`, `connect` |
+| A14 | **Locked with no way in**, when the home folder, or `~/.XCompose` alone, is on a disk that does not answer, such as a network drive whose machine is gone: the session is locked, the field never shows, and the locker cannot even be ended with SIGTERM | live | `bench/stuck-home.py`; the home is read by the process that holds the lock |
 
 ## scoot
 
@@ -70,6 +71,7 @@ in e1c2ab9c6, as `blood/*.md`.
 | S61 | A night light that ends while another session has the screen leaves its colors there after the return, until the next one starts; and colors that the other session left on a screen stay, as nobody sets a table when it is lit again | read | `compositor/gamma_control.rs`, `restore_default`: refused, and not tried again |
 | S62 | If the card is not given back at the return from another session, or its buffers cannot be made just then, the screens stay dark until the user goes away and back once more | read | `compositor/tty/reconnect.rs`, `tty/mod.rs`, `reacquire_master`: nothing asks again by itself |
 | S63 | A screen that is off is put out by its connector's switch alone. If another session had its controller show something on a second screen, that stays there | read | `compositor/tty/mod.rs`, `set_power` |
+| S64 | A panel that keeps room and has a margin larger than the screen moves every window off it: the room it keeps may be more than there is | read | Smithay `desktop/wayland/layer.rs`, `arrange`; `compositor/layer_shell.rs`, `refresh_layer_zone` takes it as it is |
 
 ### Pictures
 
@@ -180,6 +182,7 @@ in e1c2ab9c6, as `blood/*.md`.
 | B19 | A reload that changes more than looks (the height, the lists of modules, a table) forgets what `scootbar msg set` said to push modules and the bell's count: they show their placeholder until somebody says it again | live | `modules/push`, `modules/bell` |
 | B20 | **No bar at all** after a login with one wrong line in `bar.toml`, or a `font` in it that is gone: it ends with 1, and its words go to a log that nobody looks at | live | `main.rs`, `run_daemon`: `return ExitCode::FAILURE` |
 | B21 | An output that gets another name while the bar runs keeps the bar of its old name's `[output]` table until the next reload. Before an output has said its name both put up nothing | read | `daemon/surfaces.rs`: `Event::Name` only notes it, `place` runs at the settle and at reloads |
+| B22 | A test of Rust's, not the bar: two tests that start at the same moment get one folder, and so one compositor, and the second bar refuses to start beside the first. Seen once, CI run 51926060383, `popup_teardown` | live | `scootui/src/test_support/mod.rs:137` names the folder by the clock alone, and `recursive(true)` takes one that is there |
 
 ## scootlaunch
 

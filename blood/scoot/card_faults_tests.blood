@@ -26,7 +26,7 @@ fn Play.does(mut p: Play, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books
     match x {
         .Plug { i, w, h, bad } => std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.sockets[i].plugged = true; b.sockets[i].sizes = [scoot.drm.Size { w, h, preferred: true, bad }] })
         .Unplug { i } => std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.sockets[i].plugged = false })
-        .Tell => { p.ring(); p.serve(ledger, [false, false, false, true]) }
+        .Tell => { p.wires.ring(); p.serve(ledger, [false, false, false, true]) }
         .Power { on } => { for i in 0..p.t.heads.len() { p.t.power(p.t.heads[i].output, on) }; p.serve(ledger, [false; 4]) }
         .Tint { new } => p.colors(0, if new { [(i & 255).to_u8() for i in 0u64..p.t.heads[0].size_of_table.to_u64() * 6] } else { [] })
         .Refuse { request, code } => std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.refuses.push((request, code)) })

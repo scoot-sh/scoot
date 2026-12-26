@@ -154,12 +154,23 @@ priv fn arrange_layers(mut w: World) {
                 if w.layers[i].told != .Some(size) { configure_layer(mut w, i, size) }
             }
         }
-        let usable = if reserved { scoot_core.Rect { x: narrow(room.x0 + x), y: narrow(room.y0 + y), w: narrow(std.num.max(room.width(), 0)), h: narrow(std.num.max(room.height(), 0)) } } else { w.area(o) }
+        // A margin of less than nothing gives no room outside of the output, nor
+        // may it be a room that the layout then changes: it would never settle.
+        let (left, wide) = inner(room.x0, room.x1, all.w)
+        let (top, high) = inner(room.y0, room.y1, all.h)
+        let usable = if reserved { scoot_core.Rect { x: narrow(left + x), y: narrow(top + y), w: narrow(wide), h: narrow(high) } } else { w.area(o) }
         if w.usable(o) != usable {
             let _ = w.layout.handle_event(.OutputUsableAreaChanged { id: core_id(id), area: usable })
             w.relayout = true
         }
     }
+}
+
+/// What of one axis is on an output so long: where it begins and its length.
+priv fn inner(from: i64, to: i64, all: i64) -> (i64, i64) {
+    let start = std.num.clamp(from, 0, all)
+    let n = std.num.clamp(to, start, all) - start
+    (if n == 0 { 0 } else { start }, n)
 }
 
 pub fn Wish.place(k: Wish, room: Rect) -> Rect {

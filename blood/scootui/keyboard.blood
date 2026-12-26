@@ -116,11 +116,37 @@ pub fn Keyboard.waiting(locale: str, own: bool) -> Keyboard needs { Xkb } {
 }
 
 /// Whether the user wrote a table of dead keys, where libxkbcommon looks.
-pub fn has_own_table() -> bool needs { std.sys.Env, std.sys.Fs } {
-    if std.sys.Env.var("XCOMPOSEFILE") is .Some(_) { return true }
+pub fn has_own_table() -> bool needs { std.sys.Env, std.sys.Fs } { std.sys.Env.var("XCOMPOSEFILE") is .Some(_) || own_tables().any({ p => is_there(p) }) }
+
+/// The places where it may be.
+priv fn own_tables() -> Vec<str> needs { std.sys.Env } {
     let home = std.sys.Env.var("HOME") ?? ""
     let config = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
-    is_there("${if config == "" { "${home}/.config" } else { config }}/XCompose") || is_there("${home}/.XCompose")
+    let out = ["${if config == "" { "${home}/.config" } else { config }}/XCompose", "${home}/.XCompose"].to_vec()
+    if std.sys.Env.var("XCOMPOSEFILE") is .Some(p) { out.push(p) }
+    out
+}
+
+/// All a table of one's own is replaced by when it cannot be read: the system's.
+priv const SYSTEMS: str = "include \"%L\"\n"
+
+/// Minds the user's own table. One on a disk that may stop answering is read now, for
+/// later it could keep whoever is typing; if it is silent already, the system's is
+/// taken without asking for the own. Says whether that is so.
+pub fn Keyboard.heed_own(mut k: Keyboard, mut reach: scootkit.reach.Reach) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Xkb } {
+    let .At { locale, any } = k.later.clone() else { return false }
+    let places = own_tables().filter({ p => p.starts_with("/") })
+    if !places.any({ p => reach.is_far(p) }) {
+        k.later = .At { locale: locale.clone(), any: any || has_own_table() }
+        return false
+    }
+    let silent = reach.all(places).any({ a => !a })
+    k.later = .Done
+    let .Some(c) = k.context else { return silent }
+    if locale.contains("\0") { return silent }
+    let name = std.bytes.of_str("${locale}\0")
+    use_table(mut k, if silent { Xkb.compose_text(c, std.bytes.of_str(SYSTEMS), name, 1, 0) } else { Xkb.compose_table(c, name, 0) })
+    silent
 }
 
 priv fn is_there(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => false } }

@@ -111,3 +111,39 @@ test "the pointer's picture reaches over the edge between two outputs" {
     w.outputs[1].x = 4000
     assert w.pointer_near(b) is .None
 }
+
+test "every output that goes is remembered, not the last alone" {
+    let e = up()
+    let names = ["left", "right"]
+    for name in names {
+        let id = e.w.add_output(name, 200, 100, WHOLE, .None)
+        let _ = second(mut e)
+        assert e.gives(.MoveFocusedWindowToOutput(core_id(id))) == ""
+        assert e.gives(.FocusOutput(core_id(1))) == ""
+    }
+    assert homes(e.w) == [1, 2, 3] && e.w.remove_output(2) && e.w.remove_output(3) && e.go() == "" && homes(e.w) == [1, 1, 1]
+    for name in names { let _ = e.w.add_output(name, 200, 100, WHOLE, .None) }
+    assert e.go() == "" && homes(e.w) == [1, 4, 5]
+}
+
+test "a registry's number stands for one output, and each output has one number" {
+    let e = up()
+    let two = e.w.add_output("two", 200, 100, WHOLE, .None)
+    for (name, id) in [(0u32, 0u64), (FIRST_OUTPUT, 1), (GLOBALS, 0), (GLOBALS + 1, 0), (GLOBALS + 2, two), (GLOBALS + 3, 0)] { assert e.w.output_called(name) == id }
+}
+
+test "a window without the keyboard that wants to cover another output moves nobody" {
+    let e = up()
+    let two = e.w.add_output("two", 200, 100, WHOLE, .None)
+    let _ = second(mut e)
+    let screen = e.g.fresh()
+    scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, output_name(two), b"wl_output", 4, screen)
+    assert e.go() == "" && homes(e.w) == [1, 1]
+    scoot.ask.xdg_toplevel_set_fullscreen(mut e.g.out, e.top, screen)
+    assert e.go() == "" && homes(e.w) == [1, 1]
+    // With it, it goes there.
+    assert e.gives(.FocusColumn { dir: .Left }) == ""
+    scoot.ask.xdg_toplevel_unset_fullscreen(mut e.g.out, e.top)
+    scoot.ask.xdg_toplevel_set_fullscreen(mut e.g.out, e.top, screen)
+    assert e.go() == "" && homes(e.w) == [two, 1]
+}

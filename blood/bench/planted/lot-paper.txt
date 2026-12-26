@@ -1067,9 +1067,9 @@ if links > LINKS { return .None }
 >>>>
 
 <<<< scootkit/mounts.blood  # the link itself is read before its disk is asked about
-if !m.all[there].local { return .Some(true) }
+if !m.all[there].local { return .Some(m.all[there].id.clone()) }
 ====
-if !m.all[there].local && ahead.len() == 0 { return .Some(true) }
+if !m.all[there].local && ahead.len() == 0 { return .Some(m.all[there].id.clone()) }
 >>>>
 
 <<<< scootkit/mounts.blood  # a space in the name of a mount is not read
@@ -1079,15 +1079,15 @@ at: words[4].clone()
 >>>>
 
 <<<< scootkit/mounts.blood  # an overlay is local whatever it lies on
-if layers.len() > 0 { m.all[i].local = !layers.any({ x => m.goes(x) ?? true }) }
+if layers.len() > 0 { m.all[i].local = !layers.any({ x => (m.goes(x) ?? "?") != "" }) }
 ====
 if layers.len() > 0 { m.all[i].local = true }
 >>>>
 
 <<<< scootkit/mounts.blood  # without a list of mounts all is taken for local
-else { return .Some(true) }
+&& y.id != x.id }) }) else { return .Some("?") }
 ====
-else { return .Some(false) }
+&& y.id != x.id }) }) else { return .Some("") }
 >>>>
 
 <<<< scootbg/look.blood  # the wallpaper daemon has a process look at files on its own disk
@@ -1162,4 +1162,77 @@ if false && a.stage is .Failed { why }
         if told >= 0 { std.os.write_raw_all(told, std.bytes.of_str(DRAWN)) catch { std.os.Errno { .. } => () } }
     }
     // Who waits
+>>>>
+
+<<<< scootlock/lock.blood  # a home whose disk does not answer is read all the same
+let home = !reach.all(homes).any({ a => !a })
+====
+let home = true
+>>>>
+
+<<<< scootlock/lock.blood  # the built-in look also where the home can be read
+let home = !reach.all(homes).any({ a => !a })
+====
+let home = false
+>>>>
+
+<<<< scootlock/lock.blood  # no font at all when the home is silent, though one is given
+if !home && font == "" {
+====
+if !home {
+>>>>
+
+<<<< scootui/keyboard.blood  # a far table is read at the first dead key
+    k.later = .Done
+    let .Some(c) = k.context else { return silent }
+====
+    let .Some(c) = k.context else { return silent }
+>>>>
+
+<<<< scootui/keyboard.blood  # that the table is silent is not said
+let silent = reach.all(places).any({ a => !a })
+====
+let silent = reach.all(places).all({ a => !a })
+>>>>
+
+<<<< scootui/keyboard.blood  # a near table of one's own is forgotten
+any: any || has_own_table() }
+====
+any: any }
+>>>>
+
+<<<< scootkit/reach.blood  # what a helper did not speak of is taken for read
+if k < said.len() && said[k] == 'y' { out[i] = true }
+====
+if k >= said.len() || said[k] == 'y' { out[i] = true }
+>>>>
+
+<<<< scootkit/reach.blood  # a silent disk is asked again each time
+if at == "" || r.dead.contains(at) { continue }
+====
+if at == "" { continue }
+>>>>
+
+<<<< scootkit/reach.blood  # whoever asks waits as long as the disk
+if now >= until { break }
+        let fds
+====
+if false { break }
+        let fds
+>>>>
+
+<<<< scootkit/reach.blood  # one that hangs takes the time of all others
+if paths.len() - at > 1 { 2 } else { 1 }
+====
+1
+>>>>
+
+<<<< scootkit/reach.blood  # after one that hangs nothing else is asked
+        at += 1
+    }
+    0
+====
+        break
+    }
+    0
 >>>>

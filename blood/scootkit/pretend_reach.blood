@@ -1,0 +1,9 @@
+/// For tests: a disk that does not answer, or one that does.
+namespace scootkit.reach
+
+/// One for whom all below `at` lies on a far disk. `program` answers for it; with "" it
+/// is silent.
+pub fn pretend(at: str, program: str) -> Reach needs { std.sys.Fs } {
+    let mounts = scootkit.mounts.parse("1 0 0:1 / / rw - ext4 x rw\n2 1 0:2 / ${at} rw - nfs4 x rw\n")
+    Reach { mounts, program: if program == "" { "/nowhere/at/all" } else { program.clone() }, ms: 10_000 }
+}

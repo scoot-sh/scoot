@@ -32,7 +32,8 @@ fn World.is_in(w: World, id: scoot_core.WindowId, workspace: u64) -> bool { if w
 /// Draws the columns `by` from where they are, also those that are out of view.
 /// Nothing else knows: clients, clicks and the control socket go by their place.
 pub fn World.pull(mut w: World, output: u64, by: i64) {
-    let revealed = w.motion.reveals(output)
+    // Those of an output whose columns were held until now are out of view again.
+    let revealed = w.motion.reveals(output) && (w.motion.held() ?? output) == output
     if !w.motion.hold(output, by) { return }
     if !revealed { w.recall() }
     w.changed = true

@@ -98,6 +98,9 @@ fn World.lose_keeper(mut w: World, who: scoot.guard.Keeper) {
     if w.guard.keeper != .Some(who) { return }
     w.guard.lose(who)
     w.panes.clear()
+    // A button that is still down is no reason to leave it the pointer.
+    w.seat.buttons.clear()
+    w.seat.press_client = NONE
     w.moved = true
     w.recall()
 }

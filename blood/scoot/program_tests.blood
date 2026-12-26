@@ -1,0 +1,156 @@
+/// A program with one window, as the storm of screen_storm_tests.blood plays it: it
+/// draws when it likes, but only in buffers that it was given back.
+namespace scoot.server
+
+priv struct Sheet { id: u32, memory: i32, file: i32, w: i64, h: i64, busy: bool = false }
+
+struct Program {
+    pub fd: i32
+    m: scoot.sys.Message
+    /// Its buffers are a GPU's, and what colors they have.
+    image: bool
+    code: u32
+    last: u32 = 8
+    sheets: Vec<Sheet> = []
+    /// The size it is to have, and the change it has to answer.
+    w: i64 = 0
+    h: i64 = 0
+    serial: u32 = 0
+    pub up: bool = false
+    pub full: bool = false
+    /// What it shows.
+    pixels: Vec<u8> = []
+    size: (i64, i64)
+    pub cut_off: bool = false
+    pub why: str = ""
+}
+
+/// Of shared memory 5; its surface is 6, 7 and 8; of dma-bufs 9, where it has those.
+/// No number may be left out.
+fn Program.start(fd: i32, image: bool, bare: bool) -> Program needs { scoot.sys.Sys } {
+    let p = Program { fd, m: scoot.sys.Message.new(), image, size: (0, 0), code: if bare { scoot.world.XRGB } else { scoot.world.ARGB } }
+    let o = scoot.wire.Out {}
+    scoot.ask.wl_display_get_registry(mut o, 1, 2)
+    scoot.ask.wl_registry_bind(mut o, 2, 1, b"wl_compositor", 6, 3)
+    scoot.ask.wl_registry_bind(mut o, 2, 3, b"xdg_wm_base", 7, 4)
+    scoot.ask.wl_registry_bind(mut o, 2, 11, b"wl_shm", 1, 5)
+    scoot.ask.wl_compositor_create_surface(mut o, 3, 6)
+    scoot.ask.xdg_wm_base_get_xdg_surface(mut o, 4, 7, 6)
+    scoot.ask.xdg_surface_get_toplevel(mut o, 7, 8)
+    scoot.ask.wl_surface_commit(mut o, 6)
+    if image { scoot.ask.wl_registry_bind(mut o, 2, 43, b"zwp_linux_dmabuf_v1", 3, 9); p.last = 9 }
+    p.says(o, -1)
+    p
+}
+
+priv fn Program.says(mut p: Program, o: scoot.wire.Out, file: i32) needs { scoot.sys.Sys } { let _ = p.m.send(p.fd, o.bytes, file) ?? 0 }
+
+/// Takes in what it was told.
+fn Program.hears(mut p: Program) needs { std.os.Libc } {
+    let chunk: [u8; 8192] = [0; 8192]
+    let all: Vec<u8> = []
+    while true {
+        let got = try { std.os.Libc.read(p.fd, mut chunk)? } catch { std.os.Errno { code } => if code == std.os.EAGAIN { -1 } else { 0 } }
+        if got == 0 { p.cut_off = true }
+        if got <= 0 { break }
+        all.push_bytes(chunk[..got.to_u64()])
+    }
+    let at: u64 = 0
+    while at + 8 <= all.len() {
+        let (who, head) = (std.bytes.load_u32_le(all, at), std.bytes.load_u32_le(all, at + 4))
+        let what = head & 0xffff
+        if who == 1 && what == 0 { p.cut_off = true; p.why = std.text.from_utf8_lossy(all[at + 8..std.num.min(all.len(), at + (head >> 16).to_u64())]) }
+        if who == 8 && what == 0 { p.w = std.bytes.load_u32_le(all, at + 8).to_i64(); p.h = std.bytes.load_u32_le(all, at + 12).to_i64() }
+        if who == 7 && what == 0 { p.serial = std.bytes.load_u32_le(all, at + 8) }
+        if what == 0 && p.sheets.find_index({ x => x.id == who }) is .Some(i) { p.sheets[i].busy = false }
+        at += std.num.max((head >> 16).to_u64(), 8)
+    }
+}
+
+/// It has to answer before its window is as it should be.
+fn Program.owes(p: Program) -> bool { p.serial != 0 && !p.cut_off }
+
+fn Program.fills(mut p: Program, on: bool) needs { scoot.sys.Sys } {
+    p.full = on
+    let o = scoot.wire.Out {}
+    if on { scoot.ask.xdg_toplevel_set_fullscreen(mut o, 8, 0) } else { scoot.ask.xdg_toplevel_unset_fullscreen(mut o, 8) }
+    p.says(o, -1)
+}
+
+/// Shows something new, if it has a buffer to draw it in.
+fn Program.draws(mut p: Program, mut tape: std.Tape) needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
+    if p.cut_off || !p.up && p.serial == 0 { return }
+    let (w, h) = (if p.w < 1 { 40 } else { p.w }, if p.h < 1 { 30 } else { p.h })
+    let i = p.sheets.len()
+    while i > 0 {
+        i -= 1
+        if p.sheets[i].busy || (p.sheets[i].w, p.sheets[i].h) == (w, h) { continue }
+        p.lets_go(i)
+    }
+    if !p.sheets.any({ x => !x.busy }) { if p.sheets.len() > 3 { return }; p.makes(w, h)? }
+    // The oldest first, as programs do that have three.
+    let .Some(k) = p.sheets.find_index({ x => !x.busy }) else { return }
+    let part = scoot.world.Rect.sized(0, 0, w, h)
+    let color = tape.pick(0xff_ffff).to_u32()
+    // Its colors are multiplied by its alpha.
+    if p.code == scoot.world.ARGB && tape.pick(2) == 0 { color = 0x8000_0000 | color & 0x7f7f7f } else { color |= 0xff00_0000 }
+    if p.size == (w, h) {
+        let (x, y) = (tape.pick(w.to_u64()).to_i64(), tape.pick(h.to_u64()).to_i64())
+        part = scoot.world.Rect.sized(x, y, 1 + tape.pick((w - x).to_u64()).to_i64(), 1 + tape.pick((h - y).to_u64()).to_i64())
+    } else { p.pixels = Vec.zeroed_u8((w * h * 4).to_u64()); p.size = (w, h) }
+    // Each pixel differs from its neighbors, so that one that is moved is seen.
+    for y in part.y0..part.y1 { for x in part.x0..part.x1 { p.pixels.put_u32_le(((y * w + x) * 4).to_u64(), color ^ ((x & 7) << 16 | (y & 7) << 8 | (x + y) & 7).to_u32()) } }
+    let _ = scoot.sys.write_at(p.sheets[k].memory, p.pixels, 0)
+    let o = scoot.wire.Out {}
+    if p.serial != 0 { scoot.ask.xdg_surface_ack_configure(mut o, 7, p.serial); p.serial = 0 }
+    scoot.ask.wl_surface_attach(mut o, 6, p.sheets[k].id, 0, 0)
+    scoot.ask.wl_surface_damage_buffer(mut o, 6, part.x0.to_i32(), part.y0.to_i32(), part.width().to_i32(), part.height().to_i32())
+    scoot.ask.wl_surface_commit(mut o, 6)
+    p.says(o, -1)
+    p.up = true
+    let used = p.sheets.try_remove(k)
+    if used is .Some(x) { x.busy = true; p.sheets.push(move x) }
+}
+
+priv fn Program.makes(mut p: Program, w: i64, h: i64) needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
+    let bytes: Vec<u8> = Vec.zeroed_u8((w * h * 4).to_u64())
+    let (x, id) = (p.last + 1, p.last + 2)
+    p.last += 2
+    let o = scoot.wire.Out {}
+    if p.image {
+        let (file, memory) = scoot.sys.shared(bytes)?
+        scoot.ask.zwp_linux_dmabuf_v1_create_params(mut o, 9, x)
+        scoot.ask.zwp_linux_buffer_params_v1_add(mut o, x, 0, 0, 0, (w * 4).to_u32(), 0, 0)
+        scoot.ask.zwp_linux_buffer_params_v1_create_immed(mut o, x, id, w.to_i32(), h.to_i32(), p.code, 0)
+        scoot.ask.zwp_linux_buffer_params_v1_destroy(mut o, x)
+        p.says(o, file)
+        p.sheets.push(Sheet { id, memory, file, w, h })
+    } else {
+        let memory = scoot.sys.Sys.memfd_create(c"program", 1)?
+        let _ = scoot.sys.write_at(memory, bytes, 0)
+        scoot.ask.wl_shm_create_pool(mut o, 5, x, 0, (w * h * 4).to_i32())
+        scoot.ask.wl_shm_pool_create_buffer(mut o, x, id, 0, w.to_i32(), h.to_i32(), (w * 4).to_i32(), if p.code == scoot.world.ARGB { 0 } else { 1 })
+        p.says(o, memory)
+        p.sheets.push(Sheet { id, memory, file: -1, w, h })
+    }
+}
+
+/// Lets go of buffer i, whoever still has it.
+priv fn Program.lets_go(mut p: Program, i: u64) needs { scoot.sys.Sys, std.os.Libc } {
+    let o = scoot.wire.Out {}
+    scoot.ask.wl_buffer_destroy(mut o, p.sheets[i].id)
+    p.says(o, -1)
+    for fd in [p.sheets[i].memory, p.sheets[i].file] { if fd >= 0 { scoot.sys.close(fd) } }
+    let _ = p.sheets.try_remove(i)
+}
+
+/// How many it has not been given back.
+fn Program.misses(p: Program) -> u64 { let n: u64 = 0; for x in p.sheets { if x.busy { n += 1 } }; n }
+
+fn Program.has_images(p: Program) -> u64 { if p.image { p.sheets.len() } else { 0 } }
+
+fn Program.leaves(mut p: Program) needs { std.os.Libc } {
+    for x in p.sheets { for fd in [x.memory, x.file] { if fd >= 0 { scoot.sys.close(fd) } } }
+    p.sheets.clear()
+    scoot.sys.close(p.fd)
+}
