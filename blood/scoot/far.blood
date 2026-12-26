@@ -78,8 +78,8 @@ pub fn World.still_wheels(mut w: World) {
     for c in 0..w.clients.len() { for i in 0..w.clients[c].fars.len() { if w.clients[c].fars[i].what is .Pointer { output, .. } { w.clients[c].fars[i].what = .Pointer { output, wheel: scoot.wheel.Wheel {} } } } }
 }
 
-/// Whether this request, `lock`, may be about to shut the session.
-pub fn World.is_locking(w: World, c: u32, object: u32, opcode: u32) -> bool { opcode == 1 && w.clients[c].table.get(object).kind is .ExtSessionLockManagerV1 }
+/// Whether this request, `lock`, is about to shut the session.
+pub fn World.is_locking(w: World, c: u32, object: u32, opcode: u32) -> bool { opcode == 1 && !w.guard.is_shut() && w.clients[c].table.get(object).kind is .ExtSessionLockManagerV1 }
 
 pub fn World.far_pointer_request(mut w: World, c: u32, id: u32, r: scoot.zwlr_virtual_pointer_v1.Request) {
     let .Some(i) = w.far_of(c, id) else { return }
