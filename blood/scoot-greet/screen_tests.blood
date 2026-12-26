@@ -521,3 +521,23 @@ test "an Enter before the question came does not send a line that was taken back
         }?
     }
 }
+
+test "who goes back after a long time at the question is asked for a name, however slow greetd is" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "")?), std.sys.Clock.Test } {
+                let r = up(dir)?
+                r.begins([Q, ENTER])
+                let _ = r.asked()
+                r.told(message("secret", "Password: "))
+                std.sys.Clock.Test.advance(std.time.millis(400_000))
+                r.go(100)
+                assert r.g.flow.ending() is .None
+                r.types([1])
+                if r.g.flow.ending() is .Some(e) { std.r#test.fail_msg("it ended: ${e}") }
+                assert r.g.flow.field() == .Name && !r.g.flow.is_quiet(ms())
+                r.close()
+            }
+        }?
+    }
+}

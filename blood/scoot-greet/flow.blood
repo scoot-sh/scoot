@@ -261,7 +261,7 @@ pub fn Flow.reply(mut f: Flow, r: Reply, now: u64) {
     match f.then {
         .Nothing | .Answer => {}
         .Back { forget } => match f.stage {
-            .Prompt { .. } | .Refused { .. } => f.leave(forget)
+            .Prompt { .. } | .Refused { .. } => f.leave(forget, now)
             .Waiting { .. } => f.compose()
             _ => {
                 f.then = .Nothing
@@ -269,7 +269,7 @@ pub fn Flow.reply(mut f: Flow, r: Reply, now: u64) {
             }
         }
         .Pick => {
-            if f.stage is .Prompt { .. } | .Refused { .. } { f.leave(false) }
+            if f.stage is .Prompt { .. } | .Refused { .. } { f.leave(false, now) }
             match f.stage {
                 .Name => {
                     f.then = .Nothing
@@ -330,7 +330,7 @@ pub fn Flow.back(mut f: Flow, leave: bool, now: u64) {
             }
             f.restart()
         }
-        .Prompt { .. } | .Refused { .. } => f.leave(forget)
+        .Prompt { .. } | .Refused { .. } => f.leave(forget, now)
         .Waiting { .. } => {
             f.then = .Back { forget }
             f.compose()
@@ -357,7 +357,7 @@ pub fn Flow.choose(mut f: Flow, who: str, now: u64) {
     f.put_name(who)
     let some = who != ""
     match f.stage {
-        .Prompt { .. } | .Refused { .. } => f.leave(false)
+        .Prompt { .. } | .Refused { .. } => f.leave(false, now)
         .Waiting { .. } => {
             f.picked = some
             f.then = if some { .Pick } else { .Back { forget: false } }
@@ -511,7 +511,7 @@ priv fn Flow.answers(mut f: Flow, echo: bool, now: u64) {
 }
 
 /// Gives the login up, and asks who.
-priv fn Flow.leave(mut f: Flow, forget: bool) {
+priv fn Flow.leave(mut f: Flow, forget: bool, now: u64) {
     let prompted = f.stage is .Prompt { .. }
     f.then = .Nothing
     if forget { f.name.clear() }
@@ -519,9 +519,9 @@ priv fn Flow.leave(mut f: Flow, forget: bool) {
     f.picked = false
     f.ask_who()
     if prompted {
-        f.does(f.talk.leave(), "", f.heard)
+        f.does(f.talk.leave(), "", now)
         f.stage = .Leaving { go: false }
-        f.ask(f.heard)
+        f.ask(now)
     } else { f.restart() }
 }
 

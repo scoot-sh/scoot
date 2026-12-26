@@ -12,6 +12,8 @@ struct Desk {
     asked: u64 = 0
     typed_at: u64 = 0
     broken: str = ""
+    /// When greetd was last asked for anything.
+    sent_at: u64 = 0
 }
 
 fn Desk.new() -> Desk { Desk { f: Flow.new(secret.line.Line.plain(MAX_ANSWER)) } }
@@ -24,6 +26,7 @@ fn Desk.goes(mut d: Desk) {
         let what = d.f.todo.try_remove(0) ?? Todo.Answer
         if !d.up { d.fails("speaks to nobody"); return }
         if d.g.asked is .Some(_) || d.g.answer { d.fails("speaks while greetd is thinking") }
+        d.sent_at = d.now
         match what {
             .Send(r) => {
                 d.g.asked = .Some(r)
@@ -46,6 +49,7 @@ fn Desk.goes(mut d: Desk) {
 /// What is true at any time.
 priv fn Desk.holds(mut d: Desk) {
     let field = d.f.field()
+    if d.f.is_quiet(d.now) && d.now < d.sent_at + QUIET { d.fails("blames greetd for a silence that is not greetd's") }
     if field != .Hidden && !d.f.hidden.is_empty() { d.fails("a secret is behind a field that shows") }
     if field != .Shown && !d.f.shown.is_empty() { d.fails("an answer outlives its question") }
     if d.f.ending() is .Some(e) {
@@ -526,5 +530,24 @@ test "a password that is changed after Enter waits for another Enter, and going 
         d.turn(.Asks)
         assert !d.g.answer && d.f.field() == (if back { .Name } else { .Hidden })
         if !back { assert d.f.hidden.mask().chars == 3 }
+    }
+}
+
+test "a long time at the question is no silence of greetd's, whoever is chosen after it" {
+    for who in ["", "bob"] {
+        let d = Desk.new()
+        d.reaches()
+        d.asked_for("ada")
+        d.waits(GIVE_UP + 40_000)
+        assert d.f.is_open()
+        if who == "" { d.f.back(true, d.now) } else { d.f.choose(who, d.now) }
+        d.goes()
+        d.f.tick(d.now)
+        assert d.broken == "" && d.f.ending() is .None && !d.f.is_quiet(d.now)
+        // From here on it is greetd's.
+        d.waits(QUIET)
+        assert d.f.is_quiet(d.now)
+        d.waits(GIVE_UP)
+        assert d.f.ending() is .Some(.GaveUp(_))
     }
 }
