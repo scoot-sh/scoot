@@ -829,3 +829,18 @@ pub fn bell_from(bells: [BellSpot], output: Option<str>, one_output: bool, corne
         h.s.follow(c, t)
 ====
 >>>>
+<<<< scootnotify/pane.blood  # Screen.gone_center
+    s.pane.place = Place { width: 0, height: 0, margin: [0; 4] }
+====
+>>>>
+<<<< scootnotify/rows.blood  # all_blank
+        if n == 0 && !gap(text[at]) { return false }
+====
+        if n != 0 && !gap(text[at]) { return false }
+>>>>
+<<<< scootnotify/screen.blood  # Screen.paint_leaver
+    s.scene.hover = .Nothing
+    s.paint_sprite(picture, i)
+====
+    s.scene.hover = .Nothing
+>>>>

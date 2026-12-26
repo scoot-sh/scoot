@@ -35,6 +35,8 @@ test "rows break at spaces, in words too long, and where the sender did" {
         // As in Rust, a word that just fits goes to the next row if a space follows.
         ("one two   ", 35, 9, "one|two   |"),
         ("a 漢字", 15, 9, "a 漢|字|"), ("a 한글", 15, 9, "a 한|글|"), ("a bc", 15, 9, "a|bc|"),
+        // Blank lines after the last row are no more text.
+        ("one\n \n", 40, 1, "one|"),
         ("abc", 5, 1, "|"), ("abc", 0, 2, "a||"), ("", 40, 2, ""), (" \n ", 40, 2, ""),
     ]
     for (text, room, most, want) in cases {

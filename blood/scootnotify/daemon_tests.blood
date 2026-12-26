@@ -459,6 +459,7 @@ test "a center that opens again is shown once there is a picture of it" {
                 dawn()
                 let r = opened(Config {})?
                 r.show_center()?
+                let height = r.center().height
                 r.h.screen[0].close_center()
                 r.pass(96)?
                 assert r.h.screen[0].open_center(CenterAsk {}) == ""
@@ -468,7 +469,8 @@ test "a center that opens again is shown once there is a picture of it" {
                     if r.h.screen[0].pane.seen { assert r.center().picture.len() > 0 }
                     r.c.serve()
                 }
-                assert r.h.screen[0].pane.seen
+                // And it is as high as before, not as the whole output.
+                assert r.h.screen[0].pane.seen && r.center().height == height
                 r.close()
             }
         }?
@@ -545,6 +547,26 @@ test "the size that is told is the one that was asked for, at any scale" {
                     let said = r.ask("\"stack\"")?
                     if !said.contains("\"size\":[${s.width},${s.height}]") { std.r#test.fail_msg("${scale}: ${s.width} by ${s.height}, ${said}") }
                 }
+                r.close()
+            }
+        }?
+    }
+}
+
+test "the last card is seen on its way out" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                dawn()
+                let r = opened(Config {}, "afterglow")?
+                r.letters(1)?
+                r.h.s.desk.dismiss_all()
+                r.h.s.tell(mut r.h.link.conn, r.now())
+                r.pass(48)?
+                let .Some(f) = r.c.face("scootnotify") else { assert false }
+                assert r.c.faces[f].picture.any({ p => p != 0 })
+                r.pass(1000)?
+                assert r.c.face("scootnotify") is .None
                 r.close()
             }
         }?
