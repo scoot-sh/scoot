@@ -226,3 +226,57 @@ test "a block's corners are the capsule's less its rim" {
         assert tile.pixel(x, 3) != 0xffffffff && tile.pixel(x + 2, 3) == 0xffffffff && tile.pixel(x, 5) == 0xffffffff
     }
 }
+
+test "stacked windows are as many segments as there is room for" {
+    let m = Minimap.off()
+    m.outputs.push(Entry { name: b"X".to_vec(), strip: Strip { view_width: 100, focused: 0, columns: [Column { x: 0, width: 100, windows: 9, window: 1, hue: 0 }] }, stamp: 1, used: 1 })
+    let white = scootkit.tile.Color { r: 255, g: 255, b: 255 }
+    let ink = Ink { accent: white, plain: white, dim: scootkit.tile.Color { r: 0, g: 0, b: 0 }, hues: scootkit.hue.Palette.new(white, white) }
+    // Each is two rows and one between: so many fit in what the rim leaves.
+    for (height, many) in [(17i64, 4u32), (30, 4), (14, 3), (11, 2), (8, 1)] {
+        let tile = scootkit.tile.Tile.new()
+        tile.aim(scootkit.tile.Span { lo: 0, hi: 56 }, height)
+        m.draw(Settings { app_colors: false }, b"X", mut tile, 0, scootkit.tile.Span { lo: 0, hi: height }, 120, mut ink)
+        let (count, on) = (0u32, false)
+        for y: i64 in 3..height - 3 {
+            let lit = tile.pixel(28, y) & 0xff > 200
+            if lit && !on { count += 1 }
+            on = lit
+        }
+        assert count == many
+    }
+}
+
+test "where the outline begins and ends beside columns left out, and that of no width" {
+    let s = Strip { view_x: 0, view_width: 0, focused: 9 }
+    for x: i64 in 0..40 { s.columns.push(Column { x: x * 100, width: 100, windows: 1, window: 1, hue: 0 }) }
+    let p = Plan {}
+    plan(s, Room { inner: 60, gap: 2, least: 3 }, mut p)
+    assert p.more_left && p.from == 0 && p.to == 0
+    s.view_x = s.columns[p.blocks[0].column].x
+    plan(s, Room { inner: 60, gap: 2, least: 3 }, mut p)
+    assert (p.from, p.to) == (p.blocks[0].x, p.blocks[0].x) && p.from > 0
+    // Nor is a column's next point part of it.
+    let one = Strip { focused: 0, columns: [Column { x: 0, width: 100, windows: 1, window: 1, hue: 0 }], view_width: 0 }
+    plan(one, Room { inner: 6000, gap: 2, least: 3 }, mut p)
+    assert (p.from, p.to) == (0, 0)
+}
+
+test "much at once is taken in turns, and a broken line is let go of with its reason" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("map") { dir =>
+        let m = Minimap.off()
+        assert !told(mut m, "{\"type\":\"error\",\"message\":\"${"no".repeat(200)}\"}") && m.name.len() == 256
+        m.buf.clear()
+        // More than is read in one go.
+        std.sys.Fs.write("${dir}/much", std.bytes.of_str("${HELLO}\n".repeat(1200)))?
+        m.fd = std.os.into_raw(std.os.open("${dir}/much", std.os.O_RDONLY, 0)?)
+        m.ready(0)
+        assert m.fd >= 0 && m.outputs.len() == 1
+        scootkit.sys.close(m.fd)
+        // Nobody can read a folder.
+        m.fd = std.os.into_raw(std.os.open(dir, std.os.O_RDONLY, 0)?)
+        m.ready(0)
+        assert m.fd < 0
+        m.close()
+    }? }
+}

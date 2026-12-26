@@ -82,7 +82,6 @@ priv fn Bar.output_event(mut b: Bar, n: u64, e: scootkit.wire.Event) needs { std
 priv fn Bar.arrive(mut b: Bar, n: u64) needs { std.os.Libc, scootkit.sys.Sys } {
     if !b.started || b.screens[n].surface != 0 && !b.screens[n].renamed { return }
     b.screens[n].renamed = false
-    b.pops.leave(mut b.link, b.screens[n].id)
     b.settle(n)
 }
 

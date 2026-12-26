@@ -21,6 +21,7 @@ fn Compositor.window_surface(mut c: Compositor, id: u32, opcode: u32, w: [u32; 6
             c.freed(id)
         }
         1 => { c.made(w[0], .Window); c.faces[n].part = w[0] }
+        2 => c.pop_made(id, w[0], w[2])
         4 => c.agree(n, w[0])
         _ => {}
     }

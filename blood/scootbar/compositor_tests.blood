@@ -178,6 +178,32 @@ test "a bar takes the size it is given, says so, and tells where its modules are
     }? }
 }
 
+test "a bar that is to get longer waits for its size, and an action there is not, is told" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { std.r#test.with_temp_dir("bar") { dir =>
+        let plain = "left = ['window-title']\n[bar]\nmargin = '0,8'\n"
+        let p = pair(dir, plain)?
+        p.b.options.config = .Some("${dir}/bar.toml")
+        p.meets()?
+        p.says(p.b.screens[0].layer, 0, [1, 384, 28])
+        p.go()?
+        assert p.b.screens[0].width == 384 && !p.b.screens[0].waits
+        std.sys.Fs.write("${dir}/bar.toml", std.bytes.of_str(plain.replace("0,8", "0,5")))?
+        p.b.reload()?
+        assert p.b.screens[0].waits
+        assert p.b.act(0, .Looks, "sing", .None, 1) == "no such action"
+        // A list of windows that ended is not asked any more.
+        p.offers(60, "zwlr_foreign_toplevel_manager_v1", 3)
+        p.go()?
+        let _ = p.b.link.follow_windows(true)
+        let list = p.b.link.toplevels
+        assert list != 0
+        p.says(list, 1, [])
+        p.go()?
+        assert p.b.link.toplevels == 0
+        p.ends()
+    }? }
+}
+
 test "the bar has a pointer while the seat has one" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { std.r#test.with_temp_dir("bar") { dir =>
         let p = pair(dir, SHADED)?
@@ -244,7 +270,9 @@ priv fn Pair.calls(mut p: Pair, n: u64, name: str) needs { std.sys.Host, std.os.
 
 test "an output has the bar of its own table, whatever comes before its name and whenever that changes" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { for before in ["nothing", "a reload", "hidden and shown"] { std.r#test.with_temp_dir("bar") { dir =>
-        let p = pair(dir, "outputs = ['A', 'B', 'C']\nleft = ['one']\n[button.one]\ntext = 'one'\n[button.two]\ntext = 'two'\n[output.B]\nheight = 50\nleft = ['two', 'one']\n[output.C]\nedge = 'bottom'\n")?
+        // Before its name it could be one of those with a bar, or not.
+        let some = before == "nothing"
+        let p = pair(dir, "${if some { "outputs = ['A', 'B', 'C']\n" } else { "" }}left = ['one']\n[button.one]\ntext = 'one'\n[button.two]\ntext = 'two'\n[output.B]\nheight = 50\nleft = ['two', 'one']\n[output.C]\nedge = 'bottom'\n")?
         p.b.options.config = .Some("${dir}/bar.toml")
         p.meets()?
         p.offers(9, "wl_output", 4)
@@ -259,11 +287,12 @@ test "an output has the bar of its own table, whatever comes before its name and
         p.calls(2, "B")?
         assert p.b.screens[2].layer == first && p.heard(first, 0).is_empty()
         p.calls(2, "A")?
-        assert p.b.screens[2].layer == first && p.heard(first, 0) == [0, 28] && p.b.screens[2].places.len() == 1        // The other edge takes another surface, and a name without a bar none.
+        assert p.b.screens[2].layer == first && p.heard(first, 0) == [0, 28] && p.b.screens[2].places.len() == 1
+        // The other edge takes another surface, and a name without a bar none.
         p.calls(2, "C")?
         assert p.b.screens[2].layer != first && p.heard(p.b.screens[2].layer, 1) == [14]
         p.calls(2, "D")?
-        assert p.b.screens[2].layer == 0
+        assert (p.b.screens[2].layer == 0) == some
         p.calls(2, "B")?
         assert p.b.screens[2].layer != 0 && p.heard(p.b.screens[2].layer, 0) == [0, 50]
         p.ends()
