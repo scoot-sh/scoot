@@ -70,6 +70,7 @@ priv fn Rig.agree(mut r: Rig) -> str needs { std.sys.Host, std.sys.Clock, std.os
     }
     if r.l.views.len() == 0 { return "" }
     let why = r.account.wrong_on(r.l.card, now)
+    if why == "" && (r.l.card.layout != "") != r.c.two_layouts { why = "the field names the layout ${r.l.card.layout}" }
     if why == "" { r.read_aloud(now) } else { why }
 }
 
@@ -78,7 +79,7 @@ priv fn Rig.read_aloud(mut r: Rig, now: u64) -> str needs { std.os.Libc, dbus.sy
     if r.bus.len() == 0 { return "" }
     if !r.l.hears.heard() { return "nobody told the screen reader that listens" }
     if r.c.focus != 0 { r.caps = r.c.caps() }
-    let (there, right) = (r.l.hears.way[0].screen.said.found(), r.account.found(r.l.clock, r.caps, r.l.kit.says, now))
+    let (there, right) = (r.l.hears.way[0].screen.said.found(), r.account.found(r.l.clock, r.caps, r.c.two_layouts, r.l.kit.says, now))
     if there != right { return "a screen reader has ${there}and not ${right}" }
     let (words, hint) = r.account.said(now)
     let news = if hint || words.contains("…") || words.starts_with("Try again in") { "" } else { words }
@@ -152,10 +153,18 @@ priv fn Rig.happen(mut r: Rig, mut t: std.Tape) -> str needs { std.sys.Host, std
         }
         5 | 6 => { r.strike(28); "enter" }
         7 => { r.strike(1); "escape" }
-        8 => { r.c.lock_caps(t.pick(2) == 0); "caps lock" }
+        8 => {
+            if t.pick(4) == 0 { r.c.offer_layouts(); return "another layout to type with" }
+            r.c.lock_caps(t.pick(2) == 0)
+            "caps lock"
+        }
         9 => { if faces.len() > 0 { r.c.focus_on(faces[t.pick(faces.len())]) }; "the focus moves" }
         10 => { r.c.focus_on(0); "the focus goes" }
-        11 => { r.c.rescale([120i64, 180, 240][t.pick(3)]); "another scale" }
+        11 => {
+            if t.pick(2) == 0 { r.c.rescale([120i64, 180, 240][t.pick(3)]); return "another scale" }
+            r.c.resize(1 + t.pick(2).to_i64(), if r.c.scale > 120 { 1 } else { 1 + t.pick(2).to_i64() })
+            "another size"
+        }
         12 | 13 => { if r.c.outputs.len() < 3 { r.c.plug_more() }; "an output comes" }
         14 => { if r.c.outputs.len() > 0 { r.c.pull(t.pick(r.c.outputs.len()), true) }; "an output goes" }
         15 => { if r.c.outputs.len() > 0 { r.c.light(t.pick(r.c.outputs.len()), t.pick(2) == 0) }; "an output is lit or not" }

@@ -198,7 +198,7 @@ fn Locker.recard(mut l: Locker) { for v in mut l.views { v.on.owes.card = true }
 /// What a turn does before it waits: all is up to date and sent.
 fn Locker.before(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages, dbus.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost } {
     let now = std.sys.Clock.now()
-    if l.rules.next(now) is .Some(at) { l.turn.wake(.Rules, at) } else { l.turn.still(.Rules) }
+    l.turn.expect(.Rules, l.rules.next(now), now)
     if l.shell.wakes() is .Some(at) { l.turn.wake(.Repeat, at) } else { l.turn.still(.Repeat) }
     if l.hears.wakes() is .Some(ms) { l.turn.wake(.Ears(.Timer), ms * 1_000_000) } else { l.turn.still(.Ears(.Timer)) }
     if l.aid.wakes() is .Some(at) { l.turn.wake(.Aid, at) } else { l.turn.still(.Aid) }

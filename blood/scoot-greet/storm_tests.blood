@@ -220,6 +220,7 @@ priv fn Rig.part(mut r: Rig) needs { std.os.Libc } {
     r.rest_of.clear()
     r.person.loose = true
     r.person.entered = .None
+    r.person.crossed = ""
     r.person.notes = []
     r.person.bad = false
     r.person.fresh = false
@@ -603,6 +604,8 @@ priv fn Rig.picks(mut r: Rig, mut t: std.Tape) -> str {
     }
     let who = if i < r.g.roster.people.len() { r.g.roster.people[i].login.clone() } else { "" }
     if who == r.g.flow.chosen() { return "they stay with ${who}" }
+    // A login behind a cancel that greetd owes an answer to is still made, and left.
+    if r.asked == "cancel_session" && r.person.crossed == "" { r.person.crossed = r.person.named.clone() }
     r.person.picks(who, if r.asked != "" { r.keeper.user } else { "" })
     "they are ${who}"
 }
@@ -613,10 +616,19 @@ priv fn Rig.clicks(mut r: Rig, x: i64, y: i64) {
     r.c.button(0x110, false)
 }
 
+/// The outputs get another size, with less room or more.
+priv fn Rig.resizes(mut r: Rig, mut t: std.Tape) -> str {
+    let (part, times): (i64, i64) = [(1i64, 1i64), (1, 1), (1, 2), (2, 1), (4, 1)][t.pick(5)]
+    r.c.resize(part, if r.c.scale > 120 { 1 } else { times })
+    "the outputs have ${times}/${part} of their size"
+}
+
 /// One thing happens to the person, to greetd or to the machine.
 priv fn Rig.befalls(mut r: Rig, mut t: std.Tape) -> str needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     // One that stands there is mostly answered.
     if r.g.controls.open is .Confirm { .. } && t.pick(2) == 0 { return r.presses(mut t) }
+    // Who types a password at once is often done before greetd asks for it.
+    if r.asked == "create_session" && r.g.flow.field() == .Hidden && t.pick(3) != 0 { return r.acts(mut t, 9) }
     if r.g.controls.open is .Sessions | .People && t.pick(4) != 0 { return r.picks(mut t) }
     match t.pick(32) {
         29 | 30 | 31 => r.picks(mut t)
@@ -626,7 +638,7 @@ priv fn Rig.befalls(mut r: Rig, mut t: std.Tape) -> str needs { std.sys.Host, st
         10 => { if r.c.outputs.len() < 3 { r.c.plug_more() }; "an output comes" }
         11 => { if r.c.outputs.len() > 0 { r.c.pull(t.pick(r.c.outputs.len()), t.pick(2) == 0) }; "an output goes" }
         12 => { r.c.focus_on(0); "the focus goes" }
-        13 => { r.picks(mut t) }
+        13 => r.resizes(mut t)
         _ => { let roll = t.pick(16); r.keeps(roll) }
     }
 }
@@ -725,7 +737,7 @@ priv fn Rig.happen(mut r: Rig, mood: u64, mut t: std.Tape) -> str needs { std.sy
         11 => { r.c.lock_caps(t.pick(2) == 0); "caps lock" }
         12 => { if faces.len() > 0 { r.c.focus_on(faces[t.pick(faces.len())]) }; "the focus moves" }
         13 => { r.c.focus_on(0); "the focus goes" }
-        14 => { r.c.rescale([120i64, 240, 360][t.pick(3)]); "another scale" }
+        14 => if t.pick(2) == 0 { r.resizes(mut t) } else { r.c.rescale([120i64, 240, 360][t.pick(3)]); "another scale" }
         15 | 16 => { if r.c.outputs.len() < 3 { r.c.plug_more() }; "an output comes" }
         17 => {
             if t.pick(3) == 0 {
@@ -875,6 +887,7 @@ priv fn blow(seed: u64, steps: u64, dir: str, mut answer: Answer, mut tale: Vec<
             why = r.rest(mut answer)?
             tale.push("at rest: ${r.g.flow.title()}, ${r.g.flow.field()}, ${r.g.controls.open}")
             if why == "" && r.g.flow.ending() is .None { why = r.compare(mut answer, dir)? }
+            if why == "" && r.g.flow.ending() is .None { why = touches(r.g, r.c) }
             if r.c.wrong != "" { why = r.c.wrong.clone() }
         }
         if why == "" && r.told && r.g.flow.ending() is .None { why = r.gets_in(mut answer, mut t, mut tale)? }

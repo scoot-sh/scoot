@@ -254,7 +254,7 @@ fn Greeter.before(mut g: Greeter) needs { std.sys.Clock, std.sys.Env, std.sys.Fs
     if g.controls.wakes() is .Some(t) { next = sooner(next, t) }
     if g.powers.wakes() is .Some(t) { next = sooner(next, t) }
     if g.hears.wakes() is .Some(t) { next = sooner(next, t) }
-    if next is .Some(t) { g.turn.wake(.Rules, t * MILLI) } else { g.turn.still(.Rules) }
+    g.turn.expect(.Rules, next.map({ move t => t * MILLI }), now)
     if g.shell.wakes() is .Some(t) { g.turn.wake(.Repeat, t) } else { g.turn.still(.Repeat) }
     if g.beat > 0 { g.turn.wake(.Alive, g.beat) } else { g.turn.still(.Alive) }
     g.paper()
