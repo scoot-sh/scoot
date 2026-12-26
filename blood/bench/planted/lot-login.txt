@@ -46,3 +46,10 @@
 ====
 { .Failed { since: now, refused: !wrong } }
 >>>>
+
+<<<< scootlock/lock.blood  # Locker.slept
+    l.edited(std.sys.Clock.now())
+====
+    l.tell(.Typed { filled: false }, std.sys.Clock.now())
+    l.recard()
+>>>>
