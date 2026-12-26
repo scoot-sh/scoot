@@ -953,3 +953,88 @@ pub fn Message.command(m: Message, b: [u8]) -> u32 { if m.hi + m.lo < 4 { 0 } el
 ====
     if capabilities & 1 == 0 && b.pointer_id == 0 {
 >>>>
+
+<<<< scootui/draw/avatar.blood  # Avatar.take
+    let corner = (((height - crop) / 2 * width + (width - crop) / 2) * 4).to_u64()
+====
+    let corner = (((height - crop) / 2 * width + (width - crop) / 2) * 5).to_u64()
+>>>>
+
+<<<< scootui/draw/cmap.blood  # segmented
+    if lo * 2 >= twice { return 0 }
+====
+    if lo * 2 >= twice { return 1 }
+>>>>
+
+<<<< scootui/draw/control.blood  # tip
+    let x = at.x + at.w / 2 - width / 2
+====
+    let x = at.x - at.w / 2 - width / 2
+>>>>
+
+<<<< scootui/draw/decode.blood  # soft
+                n += right - left
+====
+                n += right + left
+>>>>
+
+<<<< scootui/draw/outline.blood  # Pen.compound
+            own.b = share(f, next + 2)
+====
+            own.b = share(f, next + 3)
+>>>>
+
+<<<< scootui/draw/outline.blood  # Pen.vary
+        head += 4
+====
+>>>>
+
+<<<< scootui/draw/panel.blood  # ground_at
+    let radius = std.num.min(f.radius, std.num.min(f.width / 2, f.height / 2))
+====
+    let radius = std.num.min(f.radius, std.num.max(f.width / 2, f.height / 2))
+>>>>
+
+<<<< scootui/draw/pieces.blood  # covers
+    (lo, std.num.min(std.num.max((at + 1) * from / to, lo + 1), from))
+====
+    (lo, std.num.max(std.num.max((at + 1) * from / to, lo + 1), from))
+>>>>
+
+<<<< scootui/draw/pieces.blood  # Layer.cut_picture
+            l.lay(x + u, y + v, if share == 255 { pixel } else { dimmed(pixel, share) })
+====
+            l.lay(x + u, y + v, if share != 255 { pixel } else { dimmed(pixel, share) })
+>>>>
+
+<<<< scootui/draw/place.blood  # beside
+    let name_x = if right { std.f32.max(avatar_x - 12.0 - name_w, 0.0) } else { x + 52.0 }
+====
+    let name_x = if right { std.f32.max(avatar_x + 12.0 - name_w, 0.0) } else { x + 52.0 }
+>>>>
+
+<<<< scootui/draw/theme.blood  # is_path
+    if !path.starts_with("/") || path.len() > 4096 || path.contains("\0") { return false }
+====
+    if path.starts_with("/") || path.len() > 4096 || path.contains("\0") { return false }
+>>>>
+
+<<<< scootui/surface.blood  # Shell.layer
+    sh.dress(id, wish)
+====
+>>>>
+
+<<<< scootui/draw/outline.blood  # Pen.compound
+                own.f = f.i16(next + 2).to_f32()
+====
+>>>>
+
+<<<< scootui/draw/outline.blood  # Pen.compound
+            own.d = share(f, next + 2)
+====
+>>>>
+
+<<<< scootui/surface.blood  # Shell.dress
+    sh.wire.begin(part, 0)
+====
+>>>>

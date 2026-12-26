@@ -16,3 +16,17 @@ test "a picture that is cut round is itself inside, nothing outside, and even on
         assert d.picture[middle] == 255 && d.picture[0] == 0
     }
 }
+
+test "of a picture that is no square its middle is taken" {
+    for (width, height, x0, y0) in [(30i64, 10i64, 10i64, 0i64), (10, 30, 0, 10), (31, 10, 10, 0), (10, 10, 0, 0)] {
+        let pixels: Vec<u8> = []
+        for y in 0..height { for x in 0..width { for b in [x.to_u8(), y.to_u8(), 7, 255] { pixels.push_byte(b) } } }
+        let a = Avatar.new("ann", "Ann")
+        a.take(pixels, width, height)
+        assert a.side == 10
+        for y in 0i64..10 { for x in 0i64..10 {
+            let at = ((y * 10 + x) * 4).to_u64()
+            assert a.square[at].to_i64() == x + x0 && a.square[at + 1].to_i64() == y + y0 && a.square[at + 3] == 255
+        } }
+    }
+}
