@@ -478,6 +478,7 @@ test "a picture is taken when the compositor says so, not when it asks for anoth
             c.flush()
             sh.read()?
             while sh.next()? is .Some(_) {}
+            assert drawn == 0 || sh.waits(id)
             let .Some(size) = sh.size(id) else { continue }
             let all = scootui.draw.geom.Rect { x: 0, y: 0, w: size.width, h: size.height }
             if sh.open(id, all, false)? is .None { continue }

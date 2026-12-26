@@ -555,3 +555,31 @@ why
 ====
     if long >= size
 >>>>
+
+<<<< scootui/asks.blood  # another size counts as a look at the last picture
+s.id == id && s.untaken != 0
+====
+s.id == id && s.frame != 0
+>>>>
+
+<<<< scootui/surface.blood  # what was looked at still counts as not taken
+    if sh.surfaces[n].untaken == frame { sh.surfaces[n].untaken = 0 }
+====
+>>>>
+
+<<<< scootkit/strict.blood  # half a character is taken from strangers
+, surrogates: .Reject
+====
+>>>>
+
+<<<< scootkit/strict.blood  # a nest may be one level deeper than in Rust
+max_depth: 127
+====
+max_depth: 128
+>>>>
+
+<<<< scootnotify/request.blood  # half a character is taken in a request
+scootkit.strict.read(line)
+====
+std.json.Doc.parse_bytes(line)
+>>>>

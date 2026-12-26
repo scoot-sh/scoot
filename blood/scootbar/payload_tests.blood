@@ -31,7 +31,7 @@ test "an object says text, tooltip, class and icon" {
 }
 
 test "what is wrong changes nothing" {
-    for line in ["", "hi", "[]", "\"hi\"", "null", "{\"text\":3}", "{\"tooltip\":null}", "{\"class\":\"loud\"}", "{\"icon\":\"ab\"}", "{\"icon\":\"\"}", "{\"version\":2}", "{\"version\":-1}", "{\"a\":[[[[[[[[1]]]]]]]]}", "{\"text\":\"a\"} x"] {
+    for line in ["", "hi", "[]", "\"hi\"", "null", "{\"text\":3}", "{\"tooltip\":null}", "{\"class\":\"loud\"}", "{\"icon\":\"ab\"}", "{\"icon\":\"\"}", "{\"version\":2}", "{\"version\":-1}", "{\"a\":[[[[[[[[1]]]]]]]]}", "{\"text\":\"a\"} x", "{\"text\":\"\\ud800\"}"] {
         assert said(line, true) == "no"
     }
     // Brackets in a string nest nothing, after a quote in it either.
