@@ -94,15 +94,19 @@ priv fn playing(act: Act) -> str needs { Backdrop } fails { Refused, scootkit.co
                 let _ = c.rest(ledger, clock, mut tape)?
                 // Not by 8: a program's picture repeats itself after so many.
                 c.s.world.pull(1, 13)
-                let before = rode(ledger)
-                for i in 0..3 {
+                // The first lies over the left edge. Another has the plane until this one
+                // alone has changed for a while.
+                let (there, turns) = (false, 0u32)
+                while wrong.is_empty() && !there && turns < 100 {
+                    turns += 1
                     // All of it is new, so that what is seen of it is too.
-                    c.programs[i].size = (0, 0)
-                    c.programs[i].draws(mut tape)?
-                    if wrong.is_empty() { wrong = c.rest(ledger, clock, mut tape)? }
+                    c.programs[0].size = (0, 0)
+                    c.programs[0].draws(mut tape)?
+                    wrong = c.rest(ledger, clock, mut tape)?
                     if wrong.is_empty() { wrong = c.judge(ledger) }
+                    there = std.sync.Shared.with_mutex<scoot.drm.Books, bool>(ledger, { mut b => b.planes.any({ x => x.kind == 0 && x.scans != 0 && x.scans_at.to_x == 0 && x.scans_at.w > 0 }) })
                 }
-                if wrong.is_empty() && rode(ledger) == before { wrong = "no window is on a plane" }
+                if wrong.is_empty() && !there { wrong = "the window over the edge never gets the plane" }
             }
             .Solid => {
                 let tape = std.tape.fresh(1)
