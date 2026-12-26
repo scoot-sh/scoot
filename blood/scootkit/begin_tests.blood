@@ -56,7 +56,10 @@ test "a program gets what it is to get and nothing else, started in either way" 
             assert said_by(mut led) == "${pid} ${pid}\n"
             let kept = start(["sh", "-c", "grep -E 'Sig(Blk|Ign)' /proc/self/status"], [], true)?
             let signals = said_by(mut kept)
-            assert signals.contains("SigBlk:\t0000000000000000") && !signals.contains("1000\n")
+            assert signals.contains("SigBlk:\t0000000000000000")
+            // SigIgn is the last; SIGPIPE its 13th bit. Others may be ignored: a shell in the background does that.
+            let ignored = std.bytes.of_str(signals.trim())
+            assert std.bytes.of_str("02468ace").contains(ignored[ignored.len() - 4])
             assert (try start(["/no/such/program"], [], false)) is .Err(e) && e.code == std.os.ENOENT
             assert (try start(["/etc/passwd"], [], false)) is .Err(e) && e.code == std.os.EACCES
         }
