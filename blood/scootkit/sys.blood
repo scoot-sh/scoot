@@ -52,6 +52,8 @@ pub shareable extern service Sys {
     fn getpid() -> i32 = "getpid"
     fn getppid() -> i32 = "getppid"
     fn getauxval(what: u64) -> u64 = "getauxval"
+    /// `path` ends in a NUL. A libc has no name for it yet, but every machine the same number: 437.
+    fn openat2(number: i64, folder: i64, @ptr path: [u8], @ptr how: [u8], size: u64) -> i64 fails { std.os.Errno } = "syscall"
     fn pidfd_open(pid: i32, flags: u32) -> i32 fails { std.os.Errno } = "pidfd_open"
     fn pipe2(@ptr mut both: [u8], flags: i32) -> i32 fails { std.os.Errno } = "pipe2"
     fn close_range(first: u32, last: u32, flags: i32) -> i32 fails { std.os.Errno } = "close_range"

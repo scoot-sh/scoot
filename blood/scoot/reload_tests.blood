@@ -92,7 +92,7 @@ test "a refused file is told with the line, and starts a desktop all the same" {
             let path = "${d}/config.toml"
             for (text, line) in [("[layout]\ngap = 'x'\n", 2u64), ("[layout]\n\ngapp = 1\n", 3), ("layout = 3\n", 1), ("[layout\n", 1)] {
                 std.sys.Fs.write(path, std.bytes.of_str(text))?
-                assert (try { let _ = read_options(path, .None)?; "" } catch { Refused { why } => why, std.os.Errno { .. } => "unread" }).contains("line ${line}")
+                assert (try { let _ = read_options(path, .None, scoot.options.usual_values())?; "" } catch { Refused { why } => why, std.os.Errno { .. } => "unread" }).contains("line ${line}")
                 let far = Disks.new()
                 assert first_options(.Some(path.clone()), .None, mut far)?.layout.gap == 12 && !far.missed
             }
@@ -109,6 +109,11 @@ test "a word that nobody knows leaves the setting as it was" {
         let kept = r.house.server.options.scope
         r.config("[switcher]\nscope = \"galaxy\"\n")?
         for _ in 0..2 { assert r.reload() == "|switcher.scope (`galaxy` is not one of all, workspace or output; kept workspace)" && r.house.server.options.scope == kept }
+        // It is told also where all else is as it was.
+        r.config("")?
+        assert r.reload() == "switcher.scope|"
+        r.config("[switcher]\nscope = \"galaxy\"\n")?
+        for _ in 0..2 { assert r.reload().starts_with("|switcher.scope (`galaxy` is not one of") }
         r.close()
     } }
 }
@@ -123,4 +128,55 @@ test "the config is where the system says, or in the home folder" {
         std.sys.Env.Test.set("XDG_CONFIG_HOME", "/etc/mine")
         assert config_path() == .Some("/etc/mine/scoot/config.toml")
     }
+}
+
+/// What a file or a look may say, the last of which does not fit; "" for none.
+priv const FILES: [str; 8] = [
+    "", "[layout]\ngap = 7\n", "[layout]\ngap = 7\n[appearance]\nfocus_ring_width = 9\n",
+    "[binds]\n\"super+h\" = \"none\"\n\"super+nokey\" = \"quit\"\n", "[binds]\n\"super+h\" = \"close\"\n", "[binds]\n\"super+h\" = { action = \"close\", allow_when_locked = true }\n",
+    "[appearance]\ncursor_size = 40\n[output]\nscale = 2.0\n[[window_rule]]\nmatch_title = \"a\"\nsize = [3, 4]\n", "[layout\n",
+]
+priv const LOOKS: [str; 5] = ["", "[appearance]\nbackground_color = \"#ff0000\"\n", "[appearance]\nbackground_color = \"#00ff00\"\nfocus_ring_width = 5\n", "[wallpaper]\ntransition = \"fade\"\n", "[appearance]\nprefer_no_csd = true\n"]
+
+/// Whether a server that has read many has what one has that read only the last.
+priv fn same_as_new(s: Server, new: Server) -> str {
+    for i in 0..s.options.values.len() { if s.options.values[i] != new.options.values[i] { return "${scoot.settings.ROWS[i].name}: ${s.options.values[i].spelled()}, not ${new.options.values[i].spelled()}" } }
+    if s.options.look != new.options.look || s.options.pointer != new.options.pointer || s.options.outputs != new.options.outputs || s.options.rules.all != new.options.rules.all { return "the look, the pointer, an output or a rule" }
+    if !s.binds.same(new.binds) || s.skipped != new.skipped || s.odd_binds != new.odd_binds { return "the binds" }
+    if s.world.layout_now().gap != new.world.layout_now().gap || s.world.pointer != new.world.pointer || s.world.look.ring != new.world.look.ring || s.world.outputs[0].scale != new.world.outputs[0].scale { return "the world" }
+    if (s.options.wallpaper is .Some(_)) != (new.options.wallpaper is .Some(_)) { return "the look that is worn" }
+    ""
+}
+
+/// Has the server read these two; whether it took them.
+priv fn Room.reads(mut r: Room, file: u64, look: u64) -> bool needs { Machine, std.Unsafe } fails { std.sys.IoError } {
+    r.house.server.path = .Some("${r.house.dir}/config.toml")
+    r.config(FILES[file])?
+    if look == 0 { std.os.unlink_quiet("${r.house.dir}/state/look") } else { r.dress("look${look}", LOOKS[look])? }
+    !r.reload().contains("keeping the running config")
+}
+
+test "after any files a reload leaves what reading the last ones alone gives" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let t = std.tape.fresh(5)
+        let r = room("")?
+        let (file, look, took, refused) = (0u64, 0u64, 0u64, 0u64)
+        for step in 0..60 {
+            // Both, one or none is another than before.
+            let (next_file, next_look) = (if t.pick(3) != 0 { t.pick(FILES.len()) } else { file }, if t.pick(2) == 0 { t.pick(LOOKS.len()) } else { look })
+            // One that is refused changes nothing.
+            let fits = next_file < FILES.len() - 1 && next_look < LOOKS.len() - 1
+            assert r.reads(next_file, next_look)? == fits
+            if fits { took += 1; file = next_file; look = next_look } else { refused += 1 }
+            // One that begins with them, as a reload could make the same mistake.
+            let new = house()?
+            let under: Option<scoot.worn.Sheet> = if look == 0 { .None } else { .Some(scoot.worn.sheet(std.bytes.of_str(LOOKS[look]))?) }
+            new.server.begin(scoot.options.parse_over(std.bytes.of_str(FILES[file]), under)?, .None, 1)
+            let why = same_as_new(r.house.server, new.server)
+            new.close()
+            if why != "" { std.r#test.fail_msg("step ${step}, file ${file}, look ${look}: ${why}") }
+        }
+        assert took > 20 && refused > 5
+        r.close()
+    } }
 }
