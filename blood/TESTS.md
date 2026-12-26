@@ -154,8 +154,8 @@ done there and not elsewhere:
 - Two tests hold numbers of today's pictures. They are the weak part: without them 8 of the last draw live, with them 5. They
   only say that something is another, not that it was right.
 - For the drawing of `scootui` such a second painter is there (`draw/*walk_tests.blood`): it asks every pixel by itself
-  what lies on it, for random shapes, glyphs, programs and words. The real gaps fell from 31 of 90 to about 7 of 39, then
-  11 of 38 in a second draw, most of those in the field and its messages, which it does not know yet.
+  what lies on it, for random shapes, glyphs, programs and words. The real gaps fell from 31 of 90 to 7, 12, 10 and
+  3 of about 39 in four draws; the 12 and the 10 lay mostly in the field and its messages, which it did not know.
 
 ### Where the gaps are
 
