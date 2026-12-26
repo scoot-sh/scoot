@@ -146,6 +146,7 @@ fn window(o: args.Args, dir: str, gpu: bool) -> nested.Nested needs { scootkit.s
 }
 
 fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, scoot_gl.Loader, std.sys.Random, dbus.sys.Sys } fails { server.Refused, scootkit.control.Unusable, std.os.Errno } {
+    provide { heap.Heap } { heap.give_back() }
     let dir = std.os.env("XDG_RUNTIME_DIR") ?? ""
     if !dir.starts_with("/") { fail server.Refused { why: "XDG_RUNTIME_DIR is not set" } }
     let socket = if o.socket.is_empty() { scootkit.control.scoot_path() ?? "" } else { o.socket.clone() }
