@@ -722,6 +722,18 @@ test "keys, modifiers and the wheel go where they should" {
     let _ = e.g.hear(mut e.w)
     e.w.scroll(9, 0.0, 30.0)
     assert e.g.hear(mut e.w) == "" && e.g.times(p, 8) == 1 && e.g.times(p, 4) == 1 && e.g.times(p, 9) == 0
+    // A finer wheel's parts of a click add up to one, for either way of saying them.
+    for by in 0..2 {
+        for i in 0..6 {
+            if by == 0 { e.w.scroll(9, 0.0, 5.0) } else { e.w.roll(9, scoot.wheel.Wheel { turns: [scoot.wheel.Turn { by: .Some(9), fine: 40 }, scoot.wheel.Turn {}] }) }
+            assert e.g.hear(mut e.w) == "" && e.g.times(p, 4) == 1 && e.g.times(p, 8) == (if i % 3 == 2 { 1 } else { 0 })
+        }
+    }
+    // What is left of one is forgotten when the fingers are lifted.
+    e.w.scroll(9, 0.0, 10.0)
+    e.w.roll(9, scoot.wheel.Wheel { turns: [scoot.wheel.Turn { stop: true }, scoot.wheel.Turn {}] })
+    e.w.scroll(9, 0.0, 5.0)
+    assert e.g.hear(mut e.w) == "" && e.g.times(p, 8) == 0
 }
 
 test "a wheel's frame reaches each pointer in the words of its version" {

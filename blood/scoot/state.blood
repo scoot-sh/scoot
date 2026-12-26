@@ -103,6 +103,9 @@ pub struct Surface {
     /// The stacking it was last seen in, and where; see `World.restack`.
     pub seen: u64 = 0
     pub sighted: u64 = 0
+    /// What is left of clicks of the wheel, in 120ths, for pointers that hear
+    /// of whole ones only.
+    pub notches: [i32; 2] = [0; 2]
     // Objects made for it; 0 when there is none.
     pub viewport: u32 = 0
     pub fraction: u32 = 0

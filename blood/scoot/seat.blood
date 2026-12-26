@@ -430,11 +430,12 @@ pub fn World.scroll(mut w: World, time: u32, dx: f64, dy: f64) {
     w.catch_up_pointer()
     let at = w.seat.pointer
     if !w.has_id(at) || dx == 0.0 && dy == 0.0 { return }
+    let clicks = [w.notch(at, 0, narrow(round(dy * PER_PIXEL))), w.notch(at, 1, narrow(round(dx * PER_PIXEL)))]
     for i in 0..w.clients[at.client].pointers.len() {
         let to = w.to(at.client, w.clients[at.client].pointers[i])
         scoot.wl_pointer.send_axis_source(mut w.clients[at.client].out, to, scoot.wl_pointer.AXIS_SOURCE_WHEEL)
-        if dx != 0.0 { turn(mut w, at.client, to, time, scoot.wl_pointer.AXIS_HORIZONTAL_SCROLL, dx) }
-        if dy != 0.0 { turn(mut w, at.client, to, time, scoot.wl_pointer.AXIS_VERTICAL_SCROLL, dy) }
+        if dx != 0.0 { turn(mut w, at.client, to, time, scoot.wl_pointer.AXIS_HORIZONTAL_SCROLL, dx, clicks[1]) }
+        if dy != 0.0 { turn(mut w, at.client, to, time, scoot.wl_pointer.AXIS_VERTICAL_SCROLL, dy, clicks[0]) }
         scoot.wl_pointer.send_frame(mut w.clients[at.client].out, to)
     }
 }
@@ -442,10 +443,10 @@ pub fn World.scroll(mut w: World, time: u32, dx: f64, dy: f64) {
 /// 120ths of a wheel click, for a distance in the pixels scoot counts in.
 pub const PER_PIXEL: f64 = 8.0
 
-priv fn turn(mut w: World, c: u32, to: scoot.wire.To, time: u32, axis: u32, by: f64) {
+priv fn turn(mut w: World, c: u32, to: scoot.wire.To, time: u32, axis: u32, by: f64, clicks: i32) {
     let fine = narrow(round(by * PER_PIXEL))
     if to.version >= 9 { scoot.wl_pointer.send_axis_relative_direction(mut w.clients[c].out, to, axis, scoot.wl_pointer.AXIS_RELATIVE_DIRECTION_IDENTICAL) }
-    if to.version >= 8 { scoot.wl_pointer.send_axis_value120(mut w.clients[c].out, to, axis, fine) } else if fine / 120 != 0 { scoot.wl_pointer.send_axis_discrete(mut w.clients[c].out, to, axis, fine / 120) }
+    if to.version >= 8 { scoot.wl_pointer.send_axis_value120(mut w.clients[c].out, to, axis, fine) } else if clicks != 0 { scoot.wl_pointer.send_axis_discrete(mut w.clients[c].out, to, axis, clicks) }
     scoot.wl_pointer.send_axis(mut w.clients[c].out, to, time, axis, fixed(by))
 }
 
