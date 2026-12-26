@@ -32,3 +32,9 @@ test "a command takes its own options, and each with its value" {
     for line in ["", "build", "nothing d", "validate d --out o", "validate d x", "contrast d --trust", "build d --out", "from-pixels f --dark --light", "import-base16 f --toml"] { assert refusal(line) == "usage" }
     assert refusal("validate d --origin mine").starts_with("unknown origin `mine`")
 }
+
+test "an imported look is called as asked, else like its folder, else by its scheme" {
+    for (line, name) in [("", ""), ("--out /l/solarized-green", "solarized-green"), ("--out green/", "green"), ("--out /l/green --name mine", "mine"), ("--out .", ""), ("--out /l/My.Look", "")] {
+        assert asked(words("import-base16 f ${line}".trim()))?.look_name() == name
+    }
+}

@@ -110,3 +110,30 @@ test "one that takes its time is waited for, one that says something else is not
         assert odd.start() == "" && !odd.answers(60_000) && odd.socket == -1
     }
 }
+
+/// Waits up to `ms` for each that was ended, as the lock itself never does. The one that
+/// is there even so, or "".
+pub fn Checker.see_off(mut c: Checker, ms: i32) -> str needs { std.os.Libc, scootkit.sys.Sys } {
+    for x in c.leaving {
+        let fds = std.os.poll_batch(x.ended, 1)
+        let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), ms) ?? 0
+    }
+    scootkit.proc.reap(mut c.leaving)
+    if c.leaving.len() == 0 { "" } else { "a password checker that was ended is still there: process ${c.leaving[0].pid}" }
+}
+
+test "one that was ended is waited for, and one that cannot be ended is named" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let c = script("printf R >&0; exec sleep 600")
+        assert c.start() == "" && c.answers(60_000)
+        let pid = c.child.pid
+        c.stop()
+        assert c.see_off(60_000) == "" && !std.sys.Fs.exists("/proc/${pid}")?
+        c.child = scootkit.proc.undying(60)?
+        let stuck = c.child.pid
+        c.stop()
+        assert c.see_off(1).ends_with(" ${stuck}")
+        let _ = scootkit.sys.Sys.kill(stuck, 9)?
+        assert c.see_off(60_000) == ""
+    }
+}
