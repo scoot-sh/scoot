@@ -52,6 +52,9 @@ def main():
             p = run(name, f"{APPS}/{name}", "daemon", *more); them[name] = r.until(lambda: inside(p, name), name + " is there")
         time.sleep(1)
         if run("set", APPS + "/scootbg", "set", "#304060").wait(5): raise Failed("no wallpaper")
+    def shut():
+        # Killed before its box is made, a terminal would live on without one.
+        p = windows.pop(); r.until(lambda: inside(p, "foot") or p.poll() is not None, "a terminal is there", 20); r.kill(p)
     def rest():
         nonlocal missed
         m.stuck = False; m.faults.clear()
@@ -59,12 +62,14 @@ def main():
         for name, text in SCREENS.items(): m.plug(name, text)
         for n in range(4): m.plug_device(n)
         time.sleep(.3); m.feel(802, 2, i=(3, 0)); m.pen(601, .5, .5, 0); m.button(0x110, False)
-        while windows: r.kill(windows.pop())
+        while windows: shut()
         for again in range(3 * RUST):
             try: r.until(lambda: len(r.outputs()) == 3, "", 2); break
             except Failed: missed += 1; m.tell()
         r.until(lambda: len(r.outputs()) == 3, f"all of {[c.name for c in m.connectors if c.plugged]} are there again, not only {[o['name'] for o in r.outputs()]}"); r.msg("output-power", "all", "on")
-        r.until(lambda: len(r.windows()) == 1, "one window is left", 20); m.point(300, 300); time.sleep(1.5)
+        try: r.until(lambda: len(r.windows()) == 1, "", 20)
+        except Failed: raise Failed(f"not one window is left, but {r.windows()}; running: {[p.args[-3:] for p in r.others if p.poll() is None]}")
+        m.point(300, 300); time.sleep(1.5)
     def step():
         what, c = R.randrange(16), R.choice(m.connectors)
         if RUST and what in (6, 7): return
@@ -81,7 +86,7 @@ def main():
         elif what == 11: m.pen(R.choice([600, 601, 602, 603]), R.random(), R.random(), R.randrange(2), R.randrange(2), 0x14b, R.randrange(2), 0x1fc, .5)
         elif what == 12: n = R.randrange(4); m.plug_device(n) if m.devices[n][0] in m.gone else m.unplug_device(n)
         elif what == 13:
-            if windows and R.random() < .5: r.kill(windows.pop())
+            if windows and R.random() < .5: shut()
             elif len(windows) < 2: windows.append(r.box("env", "WAYLAND_DISPLAY=wayland-1", "foot", "sh", "-c", "ls /; exec cat"))
         elif what == 14: r.msg("key", "super+F1")
         else: m.move(R.uniform(-900, 900), R.uniform(-500, 500))

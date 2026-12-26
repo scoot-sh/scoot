@@ -379,8 +379,8 @@ ASTRAY_NS
 ====
 >>>>
 
-<<<< scoot/heap.blood  # give_back, pictures stay in the heap
-    let _ = Heap.mallopt(-3, 1 << 20)
+<<<< scoot/heap.blood  # give_back does nothing
+    if first.is_empty() { return }
 ====
-    let _ = Heap.mallopt(-3, 1 << 25)
+    if !first.is_empty() { return }
 >>>>

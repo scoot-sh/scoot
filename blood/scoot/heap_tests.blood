@@ -1,35 +1,34 @@
 /// A desktop's pictures come and go for days.
 namespace scoot.heap
 
-/// KB of memory of our own.
-priv fn held() -> u64 needs { std.sys.Fs } {
-    for line in (std.sys.Fs.read_text("/proc/self/status") ?? "").lines() {
-        if line.starts_with("RssAnon:") { return std.num.parse_u64(line.replace("RssAnon:", "").replace("kB", "").trim()) ?? 0 }
-    }
-    0
+/// Whether a page of ours holds memory. The page is asked for and not how much
+/// the process has: other tests run beside this one.
+priv fn there(at: u64, pages: std.os.Fd) -> bool needs { std.os.Libc } {
+    let word: [u8; 8] = [0; 8]
+    let n = pages.pread(mut word, at / 4096 * 8) ?? 0
+    n == 8 && word[7] >= 0x40
 }
 
-/// A thousand pictures, three at a time and written all over; what stays
-/// behind some, as a small window's picture does, keeps those below it.
-priv fn rounds() -> Vec<Vec<u8>> {
-    let stay: Vec<Vec<u8>> = []
-    for i in 0..340 {
-        let pictures: Vec<Vec<u8>> = []
-        for k in 0..3 { pictures.push(Vec.zeroed_u8((i * 7 + k * 3) % 5 * 200_000 + 1_100_000)) }
-        if i % 120 == 0 { stay.push(Vec.zeroed_u8(300_000)) }
-        for p in mut pictures { for at in 0..p.len() / 4096 { p[at * 4096] = 1 } }
-    }
-    stay
-}
-
-test "after a thousand pictures no more is held than before" {
-    provide { std.sys.Host, Heap } {
+test "a picture that is let go of goes back to the system, also with others above it" {
+    provide { std.os.Libc, scoot.sys.Sys, Heap } {
         give_back()
-        let before = held()
-        assert before > 0
-        let stay = rounds()
-        let after = held()
-        assert stay.len() == 3
-        assert after < before + 3000
+        let pages = std.os.open("/proc/self/pagemap", std.os.O_RDONLY, 0)?
+        defer std.os.close_quiet(move pages)
+        let stay: Vec<Vec<u8>> = []
+        let left: u64 = 0
+        // Each is larger than the last, as of a window that is pulled, and all
+        // are larger than any gap that was there before.
+        for i in 0..12 {
+            let picture = Vec.zeroed_u8(20_000_000 + i * 100_000)
+            picture[500_000] = 1
+            let middle = scoot.sys.address_of(picture) + 500_000
+            stay.push(Vec.zeroed_u8(900_000))
+            // This is its last use, after which it is let go of.
+            assert there(middle, pages) && picture[500_000] == 1
+            if there(middle, pages) { left += 1 }
+        }
+        assert stay.len() == 12
+        // Another test may have got the same place at once.
+        assert left < 6
     }
 }
