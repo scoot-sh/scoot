@@ -54,6 +54,14 @@ in e1c2ab9c6, as `blood/*.md`.
 | S14 | A tablet's vendor and product are swapped, and one that was there first is announced only when a pen comes near | live, pretended device | Smithay; `compositor/tablet.rs` |
 | S15 | Under `--nested`, a host whose seat is older than version 5 never passes on scrolling | read | `compositor/nested_dispatch.rs` |
 | S16 | When a keyboard grab ends, the window is not told of the modifiers | live | `compositor/input_method.rs` |
+| S83 | While a menu is open nothing can be dragged, and the press that closes another program's menu holds nothing: with the button down the pointer goes on to whatever is below | live | the popup grab |
+| S67 | A press while another mouse has its button down focuses the window below. A program's menu opens for a press of the first mouse only | live | not looked for |
+| S71 | A press on a window that slides away because of it is given to nobody | live | not looked for |
+| S74 | On a screen that became smaller the lock's pane still has the pointer that is on another screen | live | not looked for |
+| S76 | Behind the lock, any window that comes, goes or changes moves the keyboard to the pane of the screen the pointer is on | live | not looked for |
+| S79 | Two old `wl_pointer`s (below version 8) of one program count the parts of a click together: half a click is a whole one for the second | live | Smithay `wayland/seat/pointer.rs`: one count for each surface, and each pointer adds to it |
+| S80 | Who was asked to take a drag, and gave the offer away, is dropped on; the program that offers waits for the end for ever | live | not looked for |
+| S81 | A part of a window that was put below it is drawn below, and has the pointer where the window lies over it | live | Smithay `desktop/wayland/utils.rs`, `under_from_surface_tree`: found, the window itself does not end the search |
 
 ### Screens
 
@@ -76,6 +84,24 @@ in e1c2ab9c6, as `blood/*.md`.
 | S65 | A reload says that `layout.gap` was applied when a value outside its range is as the one before (`-1` after `0`) | live | `compositor/config.rs` |
 | S66 | With `corner_profile = "continuous"`, a ring whose color changed is drawn otherwise than one that had the color from the start: up to 1,512 bytes of the picture, by up to 31 levels | live | `compositor/render` |
 
+### Windows
+
+Found by `bench/compositor/twin-storm.py`, which plays one session to both programs; its
+steps and rules (`twin_steps.py`, `twin_wanted.py`) name the row where they are about it. Where a place is not named, it was not looked for.
+
+| # | What a user notices | Seen | Where |
+|---|---|---|---|
+| S66 | A part of a window that its program destroyed stays on the screen until the window's next commit | live | not looked for |
+| S68 | A window that takes its picture away is told its size at once, and when it asks to be shown again, nothing. A program that waits for that answer stays away | live | not looked for |
+| S69 | When a part moves that has parts of its own, its window is not measured anew | live | not looked for |
+| S70 | New least and largest sizes count only once the title, the app id or the parent changes. They and the parent outlive a window that was taken away and comes back | live | `compositor/shell.rs`, `compositor/floating.rs`: `min_size` is read there, not at each commit |
+| S72 | A window that commits before it answered its new width or a reload teaches the layout its old size as its least | live | not looked for |
+| S73 | A window that is both fullscreen and maximized and takes its picture away comes back maximized | live | not looked for |
+| S75 | A window larger than its screen has room for cannot be made smaller at its edges: each of its pictures ends the pull | live | not looked for |
+| S77 | A part that draws for itself is moved, or shows what it had kept, only with its own next commit, not with its window's | live | not looked for |
+| S78 | A window's second decoration object is not told who draws the frame. One that gives its decoration back keeps the look it had with it | live | `compositor/handlers.rs`, `new_decoration` |
+| S82 | A program that asks when its picture is shown, and closes the window before, is never told that it was not | live | `compositor/presentation_time.rs` |
+
 ### Pictures
 
 | # | What a user notices | Seen | Where |
@@ -93,6 +119,7 @@ in e1c2ab9c6, as `blood/*.md`.
 | S37 | Themed pointers are squeezed without moving their hot spot; themes under `XDG_DATA_HOME` are looked for without `/icons` | read | `compositor/cursor/theme.rs` |
 | S38 | Headless, every change draws the whole output again | live | by design |
 | S39 | X programs do not start under Ubuntu 24.04's Xwayland where there is no `/dev/dri`: dma-bufs are announced for device 0. **Blood does the same** | live | `compositor/dmabuf.rs` |
+| S65 | Where the straight edge of an unfocused window's half-clear frame begins, one row of it is one level too bright (afterglow: 4 pixels at scale 1, 16 at 2). Blood has the exact blend: 71.35 is 71, not 72 | live | `compositor/rounded` |
 
 ### X programs
 

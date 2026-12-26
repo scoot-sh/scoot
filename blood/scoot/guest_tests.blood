@@ -66,8 +66,9 @@ pub struct Guest {
 }
 
 /// What a keyboard or a pointer said last. The place is in 256ths; `moved`: a
-/// motion said so.
-struct Hand { id: u32, x: i32 = 0, y: i32 = 0, moved: bool = false, open: bool = false, been: bool = false, down: Vec<u32> = [], mods: Option<[u32; 4]> = .None }
+/// motion said so; `carried`: a button that went down on another surface, as
+/// where a menu is pressed open, dragged into and let go of.
+struct Hand { id: u32, x: i32 = 0, y: i32 = 0, moved: bool = false, open: bool = false, been: bool = false, down: Vec<u32> = [], carried: Vec<u32> = [], mods: Option<[u32; 4]> = .None }
 
 @derive(Eq)
 struct Screen { id: u32, x: i64 = 0, y: i64 = 0, w: i64 = 0, h: i64 = 0, scale: i64 = 1 }
@@ -246,6 +247,11 @@ pub fn Guest.hear(mut g: Guest, mut w: World) -> str {
     ""
 }
 
+fn Hand.carry(mut h: Hand) {
+    for k in h.down { h.carried.push(k) }
+    h.down.clear()
+}
+
 /// What a hand did, by a keyboard or a pointer.
 fn Guest.feel(mut g: Guest, id: u32, kind: scoot.wire.Kind, opcode: u32, x: Vec<u32>, text: [u8]) -> str {
     if !(kind is .WlPointer | .WlKeyboard) || g.is_spent(id) { return "" }
@@ -255,17 +261,19 @@ fn Guest.feel(mut g: Guest, id: u32, kind: scoot.wire.Kind, opcode: u32, x: Vec<
     if kind is .WlPointer { g.hands[i].open = opcode != 5 }
     let presses = kind is .WlPointer && opcode == 3 || kind is .WlKeyboard && opcode == 3
     match (kind, opcode) {
-        (.WlPointer, 0) => { g.hands[i].x = x[2].to_i32(); g.hands[i].y = x[3].to_i32(); g.hands[i].moved = false; g.hands[i].down.clear() }
+        (.WlPointer, 0) => { g.hands[i].x = x[2].to_i32(); g.hands[i].y = x[3].to_i32(); g.hands[i].moved = false; g.hands[i].carry() }
         (.WlPointer, 2) => { g.hands[i].x = x[1].to_i32(); g.hands[i].y = x[2].to_i32(); g.hands[i].moved = true }
         (.WlKeyboard, 1) => { g.hands[i].down.clear(); for k in 0..text.len() / 4 { g.hands[i].down.push(word(text, k * 4)) }; g.hands[i].mods = .None }
         (.WlKeyboard, 4) => { g.hands[i].mods = .Some([x[1], x[2], x[3], x[4]]) }
-        (.WlPointer, 1) | (.WlKeyboard, 2) => { g.hands[i].down.clear(); g.hands[i].been = true }
+        (.WlPointer, 1) => { g.hands[i].carry(); g.hands[i].been = true }
+        (.WlKeyboard, 2) => { g.hands[i].down.clear(); g.hands[i].been = true }
         _ => {}
     }
     if !presses { return "" }
     if x[3] == 1 && g.hands[i].down.contains(x[2]) { return "pressed twice" }
     // One that came while it was down hears it go up.
-    if x[3] == 0 && !g.hands[i].down.contains(x[2]) && g.hands[i].been { return "let go of what was not pressed" }
+    if x[3] == 0 && !g.hands[i].down.contains(x[2]) && !g.hands[i].carried.contains(x[2]) && g.hands[i].been { return "let go of what was not pressed" }
+    g.hands[i].carried.retain { k => k != x[2] }
     if x[3] == 1 { g.hands[i].down.push(x[2]) } else { g.hands[i].down.retain { k => k != x[2] } }
     ""
 }

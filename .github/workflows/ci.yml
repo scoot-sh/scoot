@@ -67,8 +67,15 @@ on:
   # By hand, on any branch. (release-plz.yml no longer dispatches it on
   # the release PR: that PR's held `pull_request` runs start when a
   # maintainer approves them.) A dispatch is classified like a push:
-  # everything runs.
+  # everything runs, unless it is started for the programs in Blood alone:
+  # `gh workflow run ci.yml --ref BRANCH -f only=blood`.
   workflow_dispatch:
+    inputs:
+      only:
+        description: What to run
+        type: choice
+        options: [everything, blood]
+        default: everything
   # Nightly, on main (GitHub runs a schedule only from the default
   # branch), classified like a push: everything runs, including the
   # one-process `cargo test` pass below. A change filter has nothing to
@@ -471,6 +478,8 @@ jobs:
           MQ_BASE: ${{ github.event.merge_group.base_sha }}
           # What main was before a push.
           BEFORE: ${{ github.event.before }}
+          # Asked for by hand: `blood`, or everything.
+          ONLY: ${{ inputs.only }}
         run: |
           # An empty base skips the diff, so everything runs: a failed fetch in
           # the queue must never fall back to HEAD^1, which there is only the
@@ -505,7 +514,9 @@ jobs:
           unsafe_gate_tests=true
           blood=true
           blood_ship=true
-          if [ -n "$base" ] && changed=$(git diff --name-only --no-renames "$base" HEAD) && [ -n "$changed" ]; then
+          # By hand, for Blood alone: as a change to how its programs are linked.
+          if { [ "$EVENT" = workflow_dispatch ] && [ "${ONLY:-}" = blood ] && changed=blood/link.sh; } ||
+            { [ -n "$base" ] && changed=$(git diff --name-only --no-renames "$base" HEAD) && [ -n "$changed" ]; }; then
             printf 'Changed:\n%s\n' "$changed"
             blood=false
             blood_ship=false

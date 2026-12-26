@@ -73,6 +73,32 @@ refuses unless the scheme's own name is the folder's (RUST-BUGS.md, T17).
 A second scoot on a control socket that is in use is refused; Rust's takes the socket away from the first, which
 nobody can reach from then on (seen live with two `--headless`).
 
+## Told otherwise, on purpose
+
+`bench/compositor/twin-storm.py` plays random sessions to both compositors and compares, step by step, all that every program was
+told, IPC's answers and the pictures. Where they differ, one of these is the reason (`twin_wanted.py` knows each by its name),
+or a fault of Rust's in `RUST-BUGS.md`, "scoot", from S66 on. In each of these both ways are allowed.
+
+| What | Rust | Blood |
+|---|---|---|
+| A window that shows nothing: before its first picture, or after it took it away | has the ring, the keyboard, the clipboard and the input method | has none of them until it shows something |
+| The size, the states and who draws the frame, for a window that took its picture away | told at once | told when it asks to be shown again |
+| A window that no output shows | hears of some new sizes | hears of them when it is seen |
+| Menus of a window that hides, and of a panel whose output goes | stay, untold | are closed, and told so |
+| A button that is down when its window goes | is handed on to what is there, or let go for the last menu | is handed to nobody |
+| The place on a window while a button is down there | counted from where the window is now | from where it was pressed, also when the window slides |
+| The press a program may answer with a drag or a menu | any of the last ten seconds | the one that is held |
+| A second menu that grabs, beside another | ends the program, as the protocol has it | is taken |
+| Behind the lock | windows hear which outputs they are on | nobody does, until it is open |
+| The lock and the login, when the locker died | the screen is red | it says too how to get out of it |
+| A picture that was waiting when its surface went, or another took its place | is given back late or never | at once |
+| Which output a part or a menu is on | each is looked at alone | that of its window |
+| Panels under a fullscreen window, windows scrolled away, parts that show nothing | are on the output | are on none |
+| When to draw next, for what is not shown | is answered | when it is seen again |
+| The pointer, when its output is scaled anew | jumps | stays on the same pixel |
+| Who draws the frame, changed late | shows with the window's next commit | at once |
+| What a reload changed | in the order of its source | in that of the table of settings |
+
 ## Asked of both programs
 
 `bench/speed/parity.py RUST_TREE RUST_PROGRAMS BLOOD_PROGRAMS`, with `-v` for the proof found for each name.

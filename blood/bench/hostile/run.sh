@@ -11,9 +11,10 @@
 #   LOOKS         the folder of the looks that come with scoot, if not this one's
 #   ICONS, FONTS  folders of real ones for svgfuzz and fontfuzz
 #
-# Run it inside `nix develop .#blood-ci`. The two probes are built if BIN has none.
+# Run it inside `nix develop .#blood-ci`. The two probes and scootctl, which no package
+# has, are built if BIN has none.
 set -u
-[ $# -gt 0 ] && [ -d "$1" ] || { sed -n '2,15s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+[ $# -gt 0 ] && [ -d "$1" ] || { sed -n '2,16s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 bin=$(cd "$1" && pwd); shift
 here=$(cd "$(dirname "$0")" && pwd)
 export PYTHONDONTWRITEBYTECODE=1 SEED=${SEED:-$((RANDOM * 32768 + RANDOM))} TMPDIR=/tmp
@@ -31,7 +32,7 @@ for part; do
     case ${part%%:*} in
     wire | control | wild) need scoot ;;
     bus) need scoot scootnotify scootbar; tool dbus-daemon; [ -f "${SCOOT_TEST_FONTS:-}/dejavu/DejaVuSans.ttf" ] || { echo "SCOOT_TEST_FONTS is not set" >&2; missing=1; } ;;
-    look) need scootctl scootbg ;;
+    look) need scootbg; probes+=(scootctl:scootctl) ;;
     font | fontfuzz | picture | entry) probes+=(hostile-probe:bench/hostile/probe) ;;
     svg | svgfuzz) probes+=(svg-probe:bench/probes/svg-probe); type -P time >/dev/null || { echo "the program time is not on PATH" >&2; missing=1; } ;;
     *) echo "no part ${part%%:*}: there are ${all[*]}" >&2; missing=1 ;;

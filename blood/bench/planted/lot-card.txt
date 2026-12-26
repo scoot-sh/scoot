@@ -352,3 +352,21 @@ ASTRAY_NS
 ====
     if what == 1 || what != 2 { return s.met(e, what == 1) }
 >>>>
+
+# Each display in a folder of its own: what the walk's last look sees.
+
+<<<< scoot/xserver.blood  # Server.shut_x_doors, the lock stays
+    std.os.unlink_quiet(x_lock(s.xserver.place, s.xserver.number))
+====
+>>>>
+
+<<<< scoot/xserver.blood  # Server.shut_x_doors, the socket stays
+    std.os.unlink_quiet(x_door(s.xserver.place, s.xserver.number))
+====
+>>>>
+
+<<<< scoot/xserver.blood  # Server.open_x, a lock of the living is taken
+        if !take_x_lock(lock) { continue }
+====
+        if !take_x_lock(lock) { std.os.unlink_quiet(lock) }
+>>>>

@@ -88,6 +88,7 @@ verdict speed/hangup.sh: bash speed/hangup.sh $IT/scoot
 verdict compositor/layer-try.sh: SCOOT=$PROGRAMS/scoot bash compositor/layer-try.sh $IT/layer-probe $AT/out
 verdict compositor/nested-compare.sh: HOST= bash compositor/nested-compare.sh $IT/scoot $OLD/scoot $AT/out
 verdict compositor/nested-host.py: python3 compositor/nested-host.py $OLD/scoot $IT/scoot "gestures 3"
+verdict compositor/twin-storm.py: SECONDS=100 JOBS=4 python3 compositor/twin-storm.py $OLD/scoot $IT/scoot 100 24
 verdict compositor/request-storm.py: python3 compositor/request-storm.py $IT/scoot --rounds 1 --seconds 5
 verdict compositor/number-storm.py: python3 compositor/number-storm.py $IT/scoot --rounds 1 --seconds 5
 verdict compositor/record.pl: perl compositor/record.pl --only checks $OLD/scoot $IT/scoot $PROGRAMS/scoot $(command -v foot)
@@ -199,6 +200,7 @@ counts bar/calls.sh
 counts compositor/compositor-cpu.sh
 counts compositor/compositor-dmabuf-cost.py
 counts compositor/flood.py
+counts compositor/reload.py
 counts compositor/corner-curves.sh
 counts speed/crowd-cost.py
 counts ctl/cost.sh
@@ -210,6 +212,7 @@ counts launch/launch-index.sh
 counts lock/lock-cost.sh
 counts look/look-cost.pl
 counts lock/memory-look.pl
+counts lock/lock-start.py
 counts speed/memory-parts.py
 counts compositor/motion-cpu.sh
 counts compositor/motion-curves.sh
@@ -239,6 +242,9 @@ helps wallpaper/bg-any.pl
 helps wallpaper/bg-curl
 helps wallpaper/bg-wallpapers.sh
 helps bar/bus_scenes.py
+helps compositor/twin_state.py
+helps compositor/twin_steps.py
+helps compositor/twin_wanted.py
 helps compositor/compositor_desk_scenes.py
 helps compositor/compositor_dmabuf_scenes.py
 helps compositor/compositor_motion_scenes.py
@@ -301,6 +307,9 @@ helps notify/notify-session.sh
 helps notify/notify-shapes.pl
 helps package/order.py
 helps package/order.sh
+needs package/order-age.sh (blood, clang and half an hour): bash package/order-age.sh $PROGRAMS
+helps package/order_list.py
+counts package/order-cost.py
 helps bar/popup_look_scene.py
 helps bar/popup_odd_scenes.py
 helps bar/popup_scenes.py

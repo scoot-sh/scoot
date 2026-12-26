@@ -38,22 +38,25 @@ pub fn read(state: str) -> Found needs { std.sys.Fs } {
 
 /// Without a mark, the text itself tells two looks apart.
 fn identity(mark: [u8], text: [u8]) -> Identity {
-    let plain = Identity { name: .None, hash: "fragment:${scoot_look.source_hash(text)}" }
-    let v = try { std.json.Value.parse_bytes(mark)? } catch { std.json.Bad { .. } => return plain }
-    if !v.is_object() { return plain }
+    marked(mark) ?? Identity { name: .None, hash: "fragment:${scoot_look.source_hash(text)}" }
+}
+
+priv fn marked(mark: [u8]) -> Option<Identity> {
+    let v = try { std.json.Value.parse_bytes(mark)? } catch { std.json.Bad { .. } => return .None }
+    if !v.is_object() { return .None }
     let out = Identity { name: .None, hash: "" }
     match v.get_view("name") {
         .None => {}
         .Some(.Null) => {}
         .Some(.Str { value }) => { out.name = .Some(value.clone()) }
-        _ => return plain
+        _ => return .None
     }
     match v.get_view("source_hash") {
         .None => {}
         .Some(.Str { value }) => { out.hash = value.clone() }
-        _ => return plain
+        _ => return .None
     }
-    out
+    .Some(out)
 }
 
 priv fn no(why: str) -> scoot.options.Refused { scoot.options.Refused { why: why.clone() } }

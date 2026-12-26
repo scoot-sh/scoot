@@ -52,11 +52,23 @@ pub fn Wheel.take(mut w: Wheel) -> Option<Wheel> {
 
 namespace scoot.world
 
+/// How many whole clicks are full with this `fine` of one on `at`.
+fn World.notch(mut w: World, at: Spot, axis: u32, fine: i32) -> i32 {
+    let n = w.clients[at.client].surfaces[at.surface].notches[axis].saturating_add(fine)
+    w.clients[at.client].surfaces[at.surface].notches[axis] = n % 120
+    n / 120
+}
+
 /// Scrolls what the pointer is on.
 pub fn World.roll(mut w: World, time: u32, wheel: scoot.wheel.Wheel) {
     w.catch_up_pointer()
     let at = w.seat.pointer
     if !w.has_id(at) { return }
+    let clicks: [i32; 2] = [0; 2]
+    for axis in 0u32..2 {
+        clicks[axis] = w.notch(at, axis, wheel.turns[axis].fine)
+        if wheel.turns[axis].stop { w.clients[at.client].surfaces[at.surface].notches[axis] = 0 }
+    }
     for i in 0..w.clients[at.client].pointers.len() {
         let to = w.to(at.client, w.clients[at.client].pointers[i])
         if wheel.source is .Some(s) {
@@ -67,9 +79,7 @@ pub fn World.roll(mut w: World, time: u32, wheel: scoot.wheel.Wheel) {
             let axis = 1 - k
             let t = wheel.turns[axis]
             if t.by is .Some(_) && to.version >= 9 { scoot.wl_pointer.send_axis_relative_direction(mut w.clients[at.client].out, to, axis, if t.inverted { 1 } else { 0 }) }
-            if t.fine != 0 {
-                if to.version >= 8 { scoot.wl_pointer.send_axis_value120(mut w.clients[at.client].out, to, axis, t.fine) } else if t.fine / 120 != 0 { scoot.wl_pointer.send_axis_discrete(mut w.clients[at.client].out, to, axis, t.fine / 120) }
-            }
+            if to.version >= 8 { if t.fine != 0 { scoot.wl_pointer.send_axis_value120(mut w.clients[at.client].out, to, axis, t.fine) } } else if clicks[axis] != 0 { scoot.wl_pointer.send_axis_discrete(mut w.clients[at.client].out, to, axis, clicks[axis]) }
             if t.by is .Some(by) { scoot.wl_pointer.send_axis(mut w.clients[at.client].out, to, time, axis, by) }
             if t.stop { scoot.wl_pointer.send_axis_stop(mut w.clients[at.client].out, to, time, axis) }
         }

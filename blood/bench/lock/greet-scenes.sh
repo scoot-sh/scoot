@@ -78,7 +78,7 @@ middling() { begin 1500 1350; m output-scale 1 1.5 > /dev/null; many; entry sway
 # A bus with a logind of its own, which only writes down what it is asked.
 answers() { mkdir -p $T/logind; for m in CanSuspend CanReboot CanPowerOff; do echo "$1" > $T/logind/$m; done; for m in Suspend Reboot PowerOff; do echo "$2" > $T/logind/$m; done; }
 answer() { echo "$2" > $T/logind/$1; }
-bus() { rm -f $T/bus; dbus-daemon --session --nofork --address=unix:path=$T/bus 2> /dev/null & DP=$!; until [ -S $T/bus ]; do sleep .02; done; $PROBE logind $T/bus $T/logind >> $T/calls & LP=$!; sleep .2; }
+bus() { rm -f $T/bus; dbus-daemon --config-file=$HERE/../bus.conf --nofork --address=unix:path=$T/bus 2> /dev/null & DP=$!; until [ -S $T/bus ]; do sleep .02; done; $PROBE logind $T/bus $T/logind >> $T/calls & LP=$!; sleep .2; }
 unbus() { kill $DP; wait $DP $LP 2> /dev/null; rm -f $T/bus; }
 # press BUTTON: 1 suspends, 2 restarts, 3 shuts down; asked and confirmed by key.
 press() { key Escape; click $((1080 + 52 * $1)) 745; sleep .2; key Tab; sleep .5; key Return; sleep .3; }
@@ -90,7 +90,7 @@ logind() { begin; export DBUS_SYSTEM_BUS_ADDRESS=unix:path=$T/bus; answers yes n
   answer Reboot silence; press 2; snap waits; unbus; sleep .5; snap gone; answers yes nothing; bus; sleep 1.5; snap back; press 3; unbus; key Escape; say hush-1; key Return; finish; }
 
 # A bus with a reader that listens, and prints what it hears.
-listens() { export DBUS_SESSION_BUS_ADDRESS=unix:path=$T/ears; dbus-daemon --session --nofork --address=$DBUS_SESSION_BUS_ADDRESS 2> /dev/null & EP=$!; until [ -S $T/ears ]; do sleep .02; done; : > $T/heard; $EARS listen >> $T/heard & HP=$!; until grep -qs ready $T/heard; do sleep .02; done; }
+listens() { export DBUS_SESSION_BUS_ADDRESS=unix:path=$T/ears; dbus-daemon --config-file=$HERE/../bus.conf --nofork --address=$DBUS_SESSION_BUS_ADDRESS 2> /dev/null & EP=$!; until [ -S $T/ears ]; do sleep .02; done; : > $T/heard; $EARS listen >> $T/heard & HP=$!; until grep -qs ready $T/heard; do sleep .02; done; }
 # Until nothing was heard for half a second, so that a busy machine tells a step whole.
 hush() { local was= now=; for _ in 1 2 3 4 5 6 7 8 9 10; do sleep .5; now=$(wc -c < $T/heard); [ "$now" != "$was" ] || break; was=$now; done; }
 mark() { echo "-- $1" >> $T/heard; }
@@ -158,7 +158,7 @@ cost() { begin 1920 1080; many; pam "$P1"; greetd; mkfifo $T/signs
   SCOOTGREET_ALIVE_FD=7 $P greet --config $T/etc/greet.toml 7> $T/signs 2> $T/log & L=$!; wait $W; sleep 1.5; local a=$(cpu)
   for x in a b c d e f g h i j k l m n o p q r s t; do m key $x > /dev/null; sleep .02; done; sleep .6; local b=$(cpu)
   local pss=$(awk '/^Pss:/ { p = $2 } /^Private_Dirty:/ { d = $2 } END { print p, d }' /proc/$L/smaps_rollup); [ -z "${PEEK:-}" ] || $PEEK $L; sleep 4; local c=$(cpu); key Return; sleep 1.3; local d=$(cpu)
-  awk -v s=$t0 -v e=$(cat $T/first) -v a=$a -v b=$b -v c=$c -v d=$d -v p="$pss" -v h=$(awk '/^VmHWM/ { print $2 }' /proc/$L/status) 'BEGIN { split(p, q, " "); printf "first_ms %.1f start_cpu_ms %.1f key_us %d wrong_ms %.1f idle_us_per_s %d pss_kb %d dirty_kb %d peak_kb %d\n", e - s, a / 1e6, (b - a) / 20000, (d - c) / 1e6, (c - b) / 4e3, q[1], q[2], h }'
+  awk -v s=$t0 -v e=$(cat $T/first) -v a=$a -v b=$b -v c=$c -v d=$d -v f=$(cut -d')' -f2 /proc/$L/stat | awk '{ print $8 + $10 }') -v p="$pss" -v h=$(awk '/^VmHWM/ { print $2 }' /proc/$L/status) 'BEGIN { split(p, q, " "); printf "first_ms %.1f start_cpu_ms %.1f key_us %d wrong_ms %.1f idle_us_per_s %d pss_kb %d dirty_kb %d peak_kb %d faults %d\n", e - s, a / 1e6, (b - a) / 20000, (d - c) / 1e6, (c - b) / 4e3, q[1], q[2], h, f }'
   close; kill $G; }
 
 # Only the first two of these.

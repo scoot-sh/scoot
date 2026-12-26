@@ -342,7 +342,9 @@ side so a run costs the longest job, not the sum:
 
 The one-process `cargo test` pass
 (`scripts/ci-cargo-test`, gated by `SCOOT_CI_ONE_PROCESS_TESTS`) runs in
-the merge queue, on pushes to main, nightly (04:23 UTC) and on dispatch.
+the merge queue, on pushes to main, nightly (04:23 UTC) and on dispatch
+(all but `gh workflow run ci.yml --ref BRANCH -f only=blood`, which starts
+the jobs of the programs in Blood and none of Rust's).
 PRs skip it, because it was several minutes of each Linux job on the PR
 critical path. Every job takes it through the script, `linux` too, whose
 step also carries the gate. In the queue it runs only in the jobs the `changes` job

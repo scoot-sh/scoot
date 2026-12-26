@@ -45,6 +45,9 @@ columns of a row, not one row with another.
 |  | peak of resident memory, KB | 49,046 | 20,816 | 12 of 12 |
 |  | start, ms, files in memory | 14.9 | 4.69 | 40 of 40 |
 |  | start, ms, files on disk | 19.5 | 5.16 | 40 of 40 |
+|  | a reload of the same settings, by the clock, ms | 0.34 | 0.33 | 20 of 40 |
+|  | a reload with another gap, by the clock, ms | 0.47 | 0.52 | 16 of 40 |
+|  | a reload with another look, by the clock, ms | 0.44 | 0.50 | 14 of 40 |
 | Bar | start, ms | 2.81 | 2.22 | 11 of 12 |
 |  | memory, KB | 4,778 | 1,854 | 12 of 12 |
 |  | a window that opens, us | 315 | 182 | 12 of 12 |
@@ -158,15 +161,18 @@ logind and tray. Microseconds, Rust and then Blood; "win" where the sign test gi
 
 | | The first | The second | Closed or gone | From row to row |
 |---|---|---|---|---|
-| Volume | 358, 263 (35 of 50, win) | 269, 192 (40, win) | 170, 94 (43, win) | 162, 79 (49, win) |
-| Power | 713, 480 (42, win) | 325, 208 (38, win) | 170, 108 (42, win) | 168, 122 (43, win) |
-| Tray | 484, 413 (35, win) | 470, 339 (41, win) | 141, 71 (39, win) | 155, 127 (44, win) |
-| Tooltip | 552, 347 (42, win) | 458, 277 (39, win) | 92, 53 (78 of 100, win) | |
-| Toast | 213, 152 (45 of 60, win) | 194, 128 (46, win) | 93, 50 (99 of 120, win) | |
+| Volume | 409, 305 (36 of 50, win) | 276, 215 (35, win) | 179, 130 (34, win) | 164, 92 (48, win) |
+| Power | 477, 305 (37 of 40, win) | 197, 160 (30, win) | 122, 81 (36, win) | 100, 68 (33, win) |
+| Tray | 332, 280 (46 of 60, win) | 290, 262 (40, win) | 101, 66 (48, win) | 79, 60 (52, win) |
+| Tooltip | 593, 386 (39 of 50, win) | 422, 296 (42, win) | 88, 53 (73 of 100, win) | |
+| Toast | 254, 162 (50 of 60, win) | 203, 141 (47, win) | 100, 55 (87 of 120, win) | |
 | Networks | 377, 216 (18 of 20, win) | 265, 182 (15, win) | 175, 99 (15, win) | 146, 114 (17, win) |
 | Its tooltip | 400, 262 (19, win) | 342, 213 (16, win) | 75, 43 (30 of 40, win) | |
 
-The toast is timed with Blood 0.0.23 and its code of now, the other rows with 0.0.22. What the bar does from `scootbar msg toast` to the
+All but the last two rows are timed with Blood 0.0.23, its code of now and the order of functions below. Volume and tooltip are of a
+run of 50 rounds on a busier machine, in which three rows of others were level: the second power popup (30 of 50), the second of the
+tray (32) and the first toast (37 of 60). The power popup was then timed again with 40 rounds, and tray and toast with a list in which
+they lie next to the start, 60 rounds. What the bar does from `scootbar msg toast` to the
 drawn buffer of its first toast:
 
 | | Rust | Blood before | Blood now |
@@ -310,12 +316,83 @@ store drive each other out of it, and the same edit took 27 to 49 s.
 | A popup of the bar is painted in the bar's own strip and written to its file | faster: 4 page faults for the first popup, not 48 |
 | The checker that asks PAM is a process of its own | safer: when it dies, the session stays locked, and the lock asks another |
 
+### The order of functions, traced from what is shipped
+
+Two builds of the same code, in turns, with `order-cost.py`, 6 rounds: with the lists that were traced from builds with
+`--symbols` and from the start and a few actions, and with those traced from the shipped programs and a day's use. KB, each
+less in 6 of 6 but where it says level:
+
+| | At rest | After use |
+|---|---|---|
+| Compositor | 10,783, 9,949 | with a window 13,190, 12,229 |
+| Bar | 3,094, 1,819 | 3,095, 1,820 |
+| Wallpaper | 1,300, 764 | with a picture 1,684, 957 |
+| Launcher | 3,330, 2,156 | 3,622, 2,445 |
+| Lock | 4,499, 4,118 | 4,560, 4,557, level |
+| Notifications | 2,301, 1,094 | 2,482, 1,466 |
+| Shortcuts portal | 498, 348 | 498, 349 |
+| Login screen, 5 rounds | 4,044, 3,261 | |
+
+In a look, some merges earlier: compositor 12,545 and 12,037, bar 3,194 and 2,490, gallery 14,947 and 14,345, notifications 2,282
+and 1,521. The lock in a look is level: with the whole list it held 360 KB less there, but 35 KB more without a look, so
+the list is kept short (`SPARE` in `order.py`). A question by `scootctl` brings in 96 pages, not 124. The first picture (30
+rounds; the login 20) and every time that was measured are not to be told apart. The launcher without any list holds 3,786: so
+does what `scripts/blood-build` makes. Rust's held 4,271 to 6,309 beside it.
+
+**When the lists are older than the code.** With those from before a merge that renamed 18 of the wallpaper's 831 names and brought
+49 new functions, 6 rounds, against new lists: as `link.sh` was, the compositor held 3 % more at rest, the bar 10 %, the
+wallpaper 59 %; now that it places new functions itself, 2 %, 7 % and 25 % (194 KB). What stays are functions that were there and
+did not run at the start when the list was traced, and do now: only a new trace knows them. After the next merge eight programs were
+level and the compositor, with 295 new functions, held 10 % more until it was traced again. Placing takes 0.11 s of the link of
+the compositor, the largest, in packages only, and saves the second link that an old list took.
+
+**One program, two numbers:** the same bytes held 10,914 KB written by the linker and 11,918 moved there from another disk.
+`speed.py` and `order-cost.py` now have each program read from the disk again first; then copies agree to the KB.
+
 Two rules came out of it. A buffer that is drawn whole is asked for with one `madvise`, not page by page. And a list of the
-order of functions is as old as the code: after a merge the notifier lacked 83 functions and held 0.8 MB more. Whoever
-merges last runs `order.sh`.
+order of functions is as old as the code: after a merge the notifier lacked 83 functions and held 0.8 MB more. So the
+linker now places new functions itself, and the night says when the lists are due (`PACKAGE.md`).
+
+## From the lock's start until the session is locked
+
+`bench/lock/lock-start.py`, 60 rounds in turns on three quiet cores while others used the other nine; ms by the clock, medians. Both lockers have
+a pretended checker (`lock-probe`, `lock-probe-rust`). Blood's is a process that has to be there before it locks, and its start is
+in the time. Blood is `544a688c7` with `--opt s`, its compositor a build of 2026-12-26 02:02; Rust is `eb2856898`.
+
+| Screens | Point | Rust | Blood | Blood sooner in |
+|---|---|---|---|---|
+| 1 | locked | 8.09 | 2.58 | 59 of 60 |
+|  | the first picture | 9.84 | 8.12 | 52 of 60 |
+|  | the field is on the screen (`--ready-fd`) | 25.6 | 21.4 | 37 of 60, not proven |
+| 2 | locked | 30.1 | 19.9 | 55 of 60 |
+|  | the first picture | 20.8 | 18.4 | 45 of 60 |
+|  | the field is on both screens | 31.6 | 26.8 | 48 of 60 |
+
+Each locker is on the compositor of its own language here. With both on Rust's compositor "locked" is level (30 and 29 of 60), as it
+waits for the compositor; Blood's first picture is sooner there too (48 and 57 of 60). With `libpam` loaded into both of Blood's
+processes, as only its checker has it when shipped, each row that is won is still won.
+
+## A reload of the settings
+
+Both answer when the new settings are in use, before the picture is drawn. `compositor/reload.py`, 40 rounds of 15 questions, with
+others at work on the machine: the three rows in the table are **level**, none is won, and a new look leans to Rust (p = 0.08).
+Blood took 0.94 to 1.11 ms before. What it no longer does when nothing asks for it:
+
+- It looked for the pointer's theme each time: most of its 610 system calls. Now only for another pointer, or when a disk was silent.
+- It read the list of mounts, twice, to know which files may hang. Now the kernel tells of a change (`mounts.follow`), and says in
+  one call that a file is on the root's own disk (`openat2` over no mount). Rust does not ask.
+- It read the usual settings, the look and the shortcuts again. Now only from another text.
+
+A reload takes 59 us of processor time and Rust's 55, medians of 10 series of 4,000, where it was 609.
+
+After a new look the whole screen is drawn, and Blood does that at once, Rust at its next tick. Who asks and is woken on
+the compositor's core waits for that picture: that is the lean. On cores of their own both took the same (0.27 and 0.29 ms).
+With its picture a new look takes 350 us in Blood and 370 in Rust, two series of 1,000: level. It was 1,100: a plain area is now
+filled 64 bytes at a time behind one check, and the frame lies on 2 MB pages, as Rust's did. That is for every frame that is drawn in memory.
 
 ## Still open
 
+- The lock's field on one screen: 4 ms sooner by the medians, but not proven.
 - Level, not won: the slowest hundredth of answers beside five connections that say nothing.
 - After three of four kinds of edits Blood's quick build is not proven quicker by the clock than Rust's; a quiet machine must tell.
 
@@ -342,8 +419,11 @@ They are in `RUST-BUGS.md`: L1, the launcher's index that can be out of date, is
 | `memory-parts.py` | Where the memory of the quietest programs lies |
 | `build-times.py`, `build-rounds.sh` | Building and testing: from nothing, after an edit, again; all rows in turns |
 | `popup-kinds.py` | Each kind of the bar's popups, its tooltip and its toast: first, second, closed, from row to row |
+| `reload.py` | A reload of the same settings, of another gap and of another look, until it is answered |
 | `crowd-cost.py`, `rest-cost.py` | The compositor beside connections that say nothing; a commit and a motion with 1 and 8 windows |
 | `order.sh` | Writes the order of functions again |
+| `order-age.sh` | Whether the lists are as good as new ones |
+| `order-cost.py` | Two builds that differ in it, in turns: memory, page faults, the first picture |
 | `launch-index.sh`, `launch-kept.py` | The launcher with 2,000 programs; its index after random changes |
 | `notify-frost.sh`, `notify-frost-cost.sh` | Cards over a wallpaper that changes: pictures, and time |
 | `bg-copies.sh` | The wallpaper's pictures beside Rust's |

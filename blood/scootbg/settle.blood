@@ -34,16 +34,13 @@ pub fn Daemon.next_made(mut b: Daemon) -> u64 {
 pub fn Daemon.settle(mut b: Daemon) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
     if !b.started { return }
     b.follow_spaces()
-    // First what ends, for a drawing that nobody wants any more holds the place
-    // of another. An output that is cleared has no size to draw for.
-    for n in 0..b.heads.len() { if b.heads[n].screen.step(b.content(n), b.viewporter != 0) == .Clear { b.settle_head(n)? } }
-    b.drop_arts()
     b.settle_trials()
     for n in 0..b.heads.len() { b.settle_head(n)? }
     b.draw_ahead()
     b.settle_waiters()
     b.settle_folders()
-    b.drop_arts()
+    // A drawing that nobody needs any more leaves its place to another.
+    if b.drop_arts() { return b.settle()? }
     if b.trials.len() == 0 { b.choices.tidy() }
 }
 
@@ -82,8 +79,6 @@ pub fn Daemon.settle_trials(mut b: Daemon) needs { std.sys.Env, std.os.Libc, sco
         if b.choices.outdates(t.wish) {
             let _ = b.trials.try_remove(i)
             b.waiters.push(Waiter { conn: t.conn, made: t.wish.made })
-            b.drop_arts()
-            i = 0
             continue
         }
         let sizes: Vec<Size> = []
@@ -109,14 +104,14 @@ pub fn Daemon.settle_trials(mut b: Daemon) needs { std.sys.Env, std.os.Libc, sco
         }
         if failed is .Some(why) {
             let _ = b.trials.try_remove(i - 1)
-            b.drop_arts()
+            let _ = b.drop_arts()
             i = 0
             b.tell(t.conn, problem("cannot show ${t.wish.names()}: ${why}; ${if t.slides is .Some(dir) { "the slideshow ${scootkit.words.debug(dir)} started and moves on at the next step" } else { "nothing was changed" }}"))
         } else if ready {
             let _ = b.trials.try_remove(i - 1)
             b.adopt(t.wish)
             b.waiters.push(Waiter { conn: t.conn, made: t.wish.made })
-            b.drop_arts()
+            let _ = b.drop_arts()
             i = 0
         }
     }
@@ -236,15 +231,19 @@ pub fn Daemon.is_used(b: Daemon, a: Art) -> bool {
     false
 }
 
-pub fn Daemon.drop_arts(mut b: Daemon) needs { std.os.Libc, scootkit.sys.Sys } {
+/// True when one of them was still being drawn.
+pub fn Daemon.drop_arts(mut b: Daemon) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    let freed = false
     let i = b.arts.len()
     while i > 0 {
         i -= 1
         if b.is_used(b.arts[i]) { continue }
+        freed = freed || b.arts[i].stage is .Working
         b.d.destroy(b.arts[i].pool, 1)
         b.arts[i].drop(mut b.leaving)
         let _ = b.arts.try_remove(i)
     }
+    freed
 }
 
 /// Lets what could not be drawn be tried again.
