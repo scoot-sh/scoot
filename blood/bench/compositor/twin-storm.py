@@ -14,7 +14,7 @@ SHOW=1 counts the wanted differences, TALLY=1 says in how many sessions each pla
 TRACE=WORDS prints what has one of these words in its name after each step, PICTURES=DIR keeps
 both pictures of the last failure. Outputs come and go only when RUST is built with debug
 assertions ($SCOOT_TEST_HOTPLUG); else those steps are left out. Ends with 1 if any session differed."""
-import base64, collections, concurrent.futures, hashlib, importlib.util, json, os, socket, struct, subprocess, sys, time, zlib
+import base64, collections, concurrent.futures, functools, hashlib, importlib.util, itertools, json, os, socket, struct, subprocess, sys, time, zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import twin_state, twin_steps, twin_wanted
@@ -23,8 +23,9 @@ KINDS = ('output', 'keyboard', 'workspace', 'lock', 'columns', 'switcher', 'toas
 SIZE = (640, 400)
 
 
+@functools.lru_cache(400)
 def pixels(png):
-    """The colors of a PNG of 8 bits a channel, or its own words if it is none."""
+    """The colors of a PNG of 8 bits a channel, or its own words if it is none. Most steps leave the picture as it was."""
     if png[:8] != b'\x89PNG\r\n\x1a\n': return png
     at, data, head = 8, b'', None
     while at < len(png):
@@ -32,7 +33,19 @@ def pixels(png):
         if kind == b'IHDR': head = struct.unpack('>IIBB', body[:10])
         elif kind == b'IDAT': data += body
     w, h, _, color = head; raw = zlib.decompress(data); bpp = {2: 3, 6: 4}[color]; row = w * bpp
-    if any(raw[i * (row + 1)] for i in range(h)):
+    if {1, 2} >= (kinds := {raw[i * (row + 1)] for i in range(h)} - {0}) and kinds:
+        # Each byte is told as the difference to the one on its left (1) or above (2).
+        low, high, above, rows = (int.from_bytes(bytes([x]) * row) for x in (0x7f, 0x80, 0, 0)); rows = []
+        for i in range(h):
+            line = raw[i * (row + 1) + 1:(i + 1) * (row + 1)]; kind = raw[i * (row + 1)]
+            if kind == 1:
+                line = bytearray(line)
+                for c in range(bpp): line[c::bpp] = bytes(x & 255 for x in itertools.accumulate(line[c::bpp]))
+            now = int.from_bytes(line)
+            if kind == 2: now = (now & low) + (above & low) ^ (now ^ above) & high
+            above = now; rows.append(b'\0' + now.to_bytes(row))
+        raw = b''.join(rows)
+    elif kinds:
         return subprocess.run(['magick', 'png:-', '-alpha', 'off', '-depth', '8', 'rgb:-'], input=png, capture_output=True).stdout
     flat = b''.join(raw[i * (row + 1) + 1:(i + 1) * (row + 1)] for i in range(h))
     if bpp == 4: out = bytearray(w * h * 3); out[0::3], out[1::3], out[2::3] = flat[0::4], flat[1::4], flat[2::4]; flat = bytes(out)
@@ -109,7 +122,9 @@ class Side(twin_steps.Room):
             r = self.w.ask(type=ask); inner = r.get(ask, r)
             if isinstance(inner, list): now |= {f'ipc {ask} {x.get("id", i)} {f}': v for i, x in enumerate(inner) for f, v in x.items()} | {f'ipc {ask}': len(inner)}
             else: now[f'ipc {ask}'] = r
-        for o in self.w.ask(type='outputs')['outputs']:
+        for i, o in enumerate(self.w.ask(type='outputs')['outputs']):
+            # Rust takes one in 16 ms.
+            if i: time.sleep(.02)
             r = self.w.ask(type='screenshot', output=o['id'], cursor=False); data = r.get('png') or r.get('data')
             png = base64.b64decode(data) if data else b''
             now[f'picture {o["id"]}'] = Picture(png) if data else r.get('message')

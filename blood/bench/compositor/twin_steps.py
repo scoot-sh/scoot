@@ -433,6 +433,7 @@ def do_far(r, n, what, *args):
         if ('far' in r.down) == bool(args[1]) or args[1] and r.down: raise Skip
         if args[1]: r.menus = any(m.kind == 'popup' and m.grabs for m in r.made.values())
         (r.down.add if args[1] else r.down.discard)('far'); r.pressed = r.on() if args[1] else None; r.pressed_at = r.count; f.button(1, *args); f.frame()
+        if args[1] and r.menus and r.pressed is None: r.lift()
     elif what == 'gone': f.destroy(); del r.far; r.down.discard('far')
     # Before what another program does next.
     r.bar.sync()
