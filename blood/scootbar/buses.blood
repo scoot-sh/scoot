@@ -45,7 +45,10 @@ pub struct Buses {
     priv menu: scootkit.proc.Child = scootkit.proc.Child {}
     /// Where icon themes are.
     priv places: Vec<str> = []
-    /// Icons that are being looked for in a folder of the app's own.
+    /// A folder of an app's own that cannot keep the bar waiting is read in the
+    /// turn. Tests want the others.
+    priv near: bool = true
+    /// Icons that are being looked for in one of the others.
     priv seeks: Vec<scootbar.tray_seek.Seek> = []
     /// Processes that were ended, and may not be gone yet.
     priv leaving: Vec<scootkit.proc.Child> = []
@@ -193,7 +196,8 @@ fn Buses.look_up(mut b: Buses) needs { std.sys.Env, std.sys.Fs, std.os.Libc, sco
         let (num, look) = (b.tray.items[i].num, b.tray.items[i].look)
         // What it asked for before does not matter any more.
         if b.seeks.find_index({ s => s.num == num }) is .Some(k) { b.stop_seek(k) }
-        if want.dir.len() > 0 && !scootkit.proc.crowded(mut b.leaving) {
+        let far = want.dir.len() > 0 && !(b.near && !scootkit.mounts.may_hang(std.text.from_utf8_lossy(want.dir)))
+        if far && !scootkit.proc.crowded(mut b.leaving) {
             if b.seeks.len() >= scootbar.tray_seek.MOST {
                 // One of the others is over soon.
                 b.tray.items[i].want = .Some(want)
@@ -205,7 +209,7 @@ fn Buses.look_up(mut b: Buses) needs { std.sys.Env, std.sys.Fs, std.os.Libc, sco
             } catch { std.os.Errno { .. } => false }
             if begun { continue }
         }
-        b.tray.found(num, scootbar.tray_theme.load(want.name, b"", b.places))
+        b.tray.found(num, scootbar.tray_theme.load(want.name, want.dir[0..(if far { 0 } else { want.dir.len() })], b.places))
     }
 }
 

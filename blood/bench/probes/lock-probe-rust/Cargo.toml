@@ -1,0 +1,14 @@
+# Built in place in a VM that has the repository at ~/bar-rust.
+[package]
+name = "lock-probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+scootlock = { path = "../../../../bar-rust/crates/scootlock" }
+
+[profile.release]
+debug = false

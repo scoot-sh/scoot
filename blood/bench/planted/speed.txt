@@ -327,11 +327,11 @@ if true || s
 
 <<<< scootui/keyboard.blood  # keys-never-late
 k.later = .Done
-    let .Some(c)
+    let .Some(c) = k.context else { return }
 ====
 k.later = .Done
     if !k.sparing { return }
-    let .Some(c)
+    let .Some(c) = k.context else { return }
 >>>>
 
 <<<< scootui/keyboard.blood  # keys-still-sparing

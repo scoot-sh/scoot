@@ -10,7 +10,7 @@ pub const READY_MS: i32 = 3000
 
 /// Says what is wrong as one line, or that nothing is. A second line warns of what
 /// it can do without.
-pub fn run(options: scootlock.cli.Options, checker: [str], pam: [str], ms: i32) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys, secret.person.Calls } {
+pub fn run(options: scootlock.cli.Options, checker: [str], pam: [str], ms: i32) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys, secret.person.Calls } {
     let why = fault(checker, pam, ms)
     std.sys.Stdio.write_out(words(why, if why.is_empty() { silent(options.font) } else { "" })) ?? ()
     if why.is_empty() { scootlock.lock.UNLOCKED } else { scootlock.lock.NOT_LOCKED }
@@ -34,8 +34,10 @@ fn fault(checker: [str], pam: [str], ms: i32) -> str needs { std.sys.Env, std.sy
 }
 
 /// Why it would draw no text; or "". It locks and opens all the same.
-fn silent(font: str) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
-    try { let _ = scootui.draw.look.Look.load().look.letters(font)?; "" } catch { scootui.fonts.None { why } => why }
+fn silent(font: str) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    let reach = scootkit.reach.new()
+    let look = scootui.draw.look.Look.reached(mut reach).look
+    try { let _ = look.letters(font, mut reach)?; "" } catch { scootui.fonts.None { why } => why }
 }
 
 /// Whether PAM has something for us. What has no file of its own gets `other`,

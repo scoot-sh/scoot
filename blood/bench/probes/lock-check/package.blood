@@ -1,0 +1,8 @@
+/// The locker with its real checker, on a pretended PAM that is built in: there
+/// is no libpam in this program, so it cannot ask the machine's.
+Package {
+    name: "lock_check"
+    entry: "lock_check.main"
+    ffi: Ffi { symbols: ["fake_*"], linux: Link { c_sources: ["fakepam.c"] } }
+    deps: [Dep { name: "scoot_secret", source: .Path { path: "../../../scoot-secret" }, allow_ffi: true }, Dep { name: "scoot_dbus", source: .Path { path: "../../../scoot-dbus" }, allow_ffi: true }, Dep { name: "scootkit", source: .Path { path: "../../../scootkit" }, allow_ffi: true }, Dep { name: "scootui", source: .Path { path: "../../../scootui" }, allow_ffi: true }, Dep { name: "scootlock", source: .Path { path: "../../../scootlock" }, allow_ffi: true }, Dep { name: "scootpam", source: .Path { path: "../../../scootpam" }, allow_ffi: true }]
+}

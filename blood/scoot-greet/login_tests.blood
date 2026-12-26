@@ -271,7 +271,9 @@ test "where the answers end there is none, and a last one needs no line end" {
         let ends: [u8; 8] = [0; 8]
         let _ = scootkit.sys.Sys.pipe2(mut ends, 0x80800)?
         let (from, to) = (std.bytes.load_u32_le(ends, 0).to_i32(), std.bytes.load_u32_le(ends, 4).to_i32())
+        assert !wait(from, 0)
         std.os.write_raw_all(to, b"one\ntwo")?
+        assert wait(from, 0)
         std.os.close_quiet(std.os.from_raw(to))
         let a = Answer.plain()
         assert read_line(from, mut a) is .Answer && read_line(from, mut a) is .Answer && read_line(from, mut a) is .Nothing

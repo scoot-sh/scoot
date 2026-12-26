@@ -10,6 +10,8 @@ test "whoever waits is told once, and nothing else holds the line open" {
         // Closed in whatever is started from here.
         assert std.os.Libc.fcntl(to, 1, 0)? & 1 == 1
         tell(to)
+        // Nor is it tried for ever where nothing can be told.
+        tell(std.os.Libc.fcntl(from, 0, 0)?)
         let got: [u8; 4] = [0; 4]
         assert std.os.Libc.read(from, mut got)? == 1 && got[0] == 10 && std.os.Libc.read(from, mut got)? == 0
         assert take(1000).starts_with("--ready-fd 1000 is not open (")

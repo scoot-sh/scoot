@@ -162,7 +162,11 @@ pub fn Daemon.settle_head(mut b: Daemon, n: u64) needs { std.sys.Clock, std.sys.
             let .Some(size) = drawn.scale.pixels(drawn.size) else { return b.failed(n, w, "an output that large cannot be drawn on") }
             let .Some(a) = b.art_of(w, size) else { return }
             match b.arts[a].stage {
-                .Working => {}
+                // Where nothing shows yet, it need not be whole.
+                .Working => if b.arts[a].drawn && b.heads[n].screen.drawn is .None {
+                    b.show_art(n, a, drawn)?
+                    b.heads[n].shows = w.show
+                }
                 .Ready => {
                     if b.begin(n, drawn)? { return }
                     b.show_art(n, a, drawn)?
@@ -245,6 +249,9 @@ pub fn Daemon.drop_arts(mut b: Daemon) needs { std.os.Libc, scootkit.sys.Sys } {
 
 /// Lets what could not be drawn be tried again.
 pub fn Daemon.forget_failures(mut b: Daemon) needs { std.os.Libc, scootkit.sys.Sys } {
-    for a in mut b.arts { if a.stage is .Failed { .. } { a.drop(mut b.leaving) } }
+    for a in mut b.arts { if a.stage is .Failed { .. } {
+        b.d.destroy(a.pool, 1)
+        a.drop(mut b.leaving)
+    } }
     b.arts.retain({ a => !(a.stage is .Failed { .. }) })
 }

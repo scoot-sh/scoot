@@ -1,4 +1,4 @@
-# What bench/number-storm.py found by way of X and of copies (scoot/xwindow, scoot/buffer, scoot/sys, scoot/shoot).
+# What bench/compositor/number-storm.py found by way of X and of copies (scoot/xwindow, scoot/buffer, scoot/sys, scoot/shoot).
 
 <<<< scoot/xwindow.blood
 (e[0].to_i64() + e[1].to_i64())

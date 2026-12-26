@@ -77,7 +77,7 @@ fn Account.key(mut a: Account, code: u32, shift: bool, ctrl: bool, caps: bool, n
         return
     }
     let n = a.text.len()
-    let letter: u8 = match code { 16 => 'q', 18 => 'e', 22 => 'u', 23 => 'i', 24 => 'o', 25 => 'p', 30 => 'a', 35 => 'h', 57 => ' ', _ => 0 }
+    let letter: u8 = match code { 16 => 'q', 18 => 'e', 22 => 'u', 23 => 'i', 24 => 'o', 25 => 'p', 30 => 'a', 31 => 's', 35 => 'h', 57 => ' ', _ => 0 }
     if code == 1 || ctrl && letter == 'u' { a.empty(); a.edited(now); return }
     if ctrl {
         match code {
@@ -169,7 +169,7 @@ fn Account.said(a: Account, now: u64) -> (str, bool) {
 
 /// What somebody who cannot see finds on the screen: each thing that is shown, in its
 /// order.
-fn Account.found(a: Account, clock: scootui.draw.clock.Clock, caps: bool, bound: scootui.draw.bound.Bound, now: u64) -> str {
+fn Account.found(a: Account, clock: scootui.draw.clock.Clock, caps: bool, layouts: bool, bound: scootui.draw.bound.Bound, now: u64) -> str {
     let (words, hint) = a.said(now)
     let short: Vec<u8> = []
     scootui.draw.bound.into(std.bytes.of_str(words), bound, mut short)
@@ -177,6 +177,7 @@ fn Account.found(a: Account, clock: scootui.draw.clock.Clock, caps: bool, bound:
     let letters = if a.busy() { a.dots } else { a.text.len() }
     let out = "scootlock; Lock screen; ${std.text.from_utf8_lossy(clock.time)}, ${std.text.from_utf8_lossy(clock.date)}; Ada Lovelace; Password${if hint { " (${row})" } else { "" }} ${letters} letters; "
     if caps { out.push("Caps Lock is on; ") }
+    if layouts { out.push("Keyboard layout English (US); ") }
     if !hint && row != "" { out.push("${row}; ") }
     out
 }
@@ -197,7 +198,7 @@ fn Account.wrong_on(a: Account, c: scootui.draw.card.Card, now: u64) -> str {
         .Barred { until } if now < until => {
             let left = (until - now + S - 1) / S
             if c.state != .Lockout { return "nobody sees that it has to wait" }
-            if !(c.row is .Lockout { left_ms, pam } && left_ms == left * 1000 && (pam ?? "") == a.words) { return "the wait of ${left} s reads otherwise" }
+            if !(c.row is .Lockout { left_ms, pam } && left_ms == left * 1000 && (pam ?? "") == a.words) { return "the wait of ${left} s reads otherwise: ${if c.row is .Lockout { left_ms, .. } { left_ms } else { 0u64 }} left, ${until} at ${now}" }
         }
         .Barred { .. } => {
             if c.state != (if a.text.len() == 0 { .Idle } else { .Typing }) { return "after the wait it does not look as if one may type" }

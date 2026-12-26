@@ -47,8 +47,31 @@ test "a drawing counts only if its process said so and ended well" {
                 if a.ready() { break }
             }
             let (why, frost, lock, note) = meant(said, end)
+            if a.drawn { std.r#test.fail_msg("nobody said that it is drawn") }
             let got = match a.stage { .Working => "it works", .Ready => "", .Failed { why } => why.clone() }
             if got != why || why == "" && (a.copies.frost != frost || a.copies.lock != lock) || a.note != note || a.child.pid != 0 || a.child.out != -1 { std.r#test.fail_msg("\"${said}\", ${last}: \"${got}\" and not \"${why}\", ${a.copies.frost} ${a.copies.lock} \"${a.note}\"") }
+        }
+    }
+}
+
+test "a drawing says that the pixels are there before the small copies are" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let without = "a wallpaper has no copies for the lock screen and the panels: "
+        // What it says and then says before it ends: whether it is drawn after the first, and in the end.
+        for (first, then, early, drawn, why, note) in [
+            ("drawn\n", "ok 12 7", true, true, "", ""), ("dra", "wn\nok 12 7", false, true, "", ""), ("drawn\nok 12 7\n\n", "a note", true, true, "", "a note"),
+            ("ok 12 ", "7", false, false, "", ""), ("drawn", " badly", false, false, "drawn badly", ""),
+            ("drawn\n", "no room", true, true, "no room", "${without}no room"), ("drawn\n", "", true, true, "drawing it ended early (exit status: 0)", "${without}drawing it ended early (exit status: 0)"),
+        ] {
+            let (out, theirs) = streams()?
+            let a = Art { made: 1, size: Size { w: 1, h: 1 }, child: scootkit.proc.Child { pid: 0x3fffffff, ended: -1, out } }
+            std.os.write_raw_all(theirs, std.bytes.of_str(first))?
+            assert !a.ready() && a.stage is .Working && a.drawn == early
+            std.os.write_raw_all(theirs, std.bytes.of_str(then))?
+            std.os.close_quiet(std.os.from_raw(theirs))
+            assert a.ready()
+            let got = match a.stage { .Working => "it works", .Ready => "", .Failed { why } => why.clone() }
+            if a.drawn != drawn || got != why || a.note != note || why == "" && a.copies.lock != 7 { std.r#test.fail_msg("${first}${then}: ${a.drawn} \"${got}\" \"${a.note}\"") }
         }
     }
 }
@@ -57,7 +80,7 @@ test "a drawing process that is not told all it needs draws nothing" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let words: Vec<str> = []
         for _ in 0..12 {
-            if words.len() != 9 { assert (try drawn_as_told(words)) is .Err(e) && e.why.says().contains("the words to draw by are wrong") }
+            if words.len() != 9 { assert (try drawn_as_told(words, -1)) is .Err(e) && e.why.says().contains("the words to draw by are wrong") }
             words.push("")
         }
     }
@@ -88,19 +111,24 @@ test "what the picture does not cover has the color that was asked for" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
         // Two black pixels beside each other.
         std.sys.Fs.write("${dir}/two.gif", b"GIF89a\x02\x00\x01\x00\x80\x00\x00\x00\x00\x00\x00\x00\x00\x2c\x00\x00\x00\x00\x02\x00\x01\x00\x00\x02\x02\x44\x0a\x00\x3b")?
-        let (file, kept) = (std.os.into_raw(scootkit.sys.memfd(64)?), std.os.Libc.fcntl(0, 0, 10i32)?)
+        let (file, kept) = (std.os.into_raw(scootkit.sys.memfd(640)?), std.os.Libc.fcntl(0, 0, 10i32)?)
         let drawn = std.os.Libc.fcntl(file, 0, 10i32)?
         std.os.close_quiet(std.os.from_raw(0i32))
         put_at(file, 0)?
-        let made = try drawn_as_told(["${dir}/two.gif", "fit", "#ff8040", "nearest", "still", "4x4", "", "", ""])
+        let (hears, told) = streams()?
+        let made = try drawn_as_told(["${dir}/two.gif", "fit", "#ff8040", "nearest", "still", "4x40", "", "", ""], told)
         std.os.close_quiet(std.os.from_raw(0i32))
         put_at(kept, 0)?
         assert made is .Ok(_)
-        let all = std.Vec.zeroed_u8(64)
+        // Told once, and not with the first rows.
+        let word: [u8; 32] = [0; 32]
+        assert std.os.Libc.read(hears, mut word)? == DRAWN.len().to_i64()
+        for fd in [hears, told] { std.os.close_quiet(std.os.from_raw(fd)) }
+        let all = std.Vec.zeroed_u8(640)
         let _ = std.os.Libc.pread(drawn, mut all, 0)?
         std.os.close_quiet(std.os.from_raw(drawn))
         let fill = Color { r: 0xff, g: 0x80, b: 0x40 }
-        assert all[0..4].eq(fill.pixel()) && all[60..64].eq(fill.pixel()) && all[20..24].eq(BLACK.pixel())
+        assert all[0..4].eq(fill.pixel()) && all[636..640].eq(fill.pixel()) && all[19 * 16..19 * 16 + 4].eq(BLACK.pixel())
     }? }
 }
 

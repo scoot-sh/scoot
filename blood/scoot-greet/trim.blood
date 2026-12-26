@@ -135,7 +135,7 @@ fn Greeter.trim_onto(mut g: Greeter, i: u64) needs { std.sys.Env, std.sys.Fs, st
 }
 
 /// Brings all of it up to date over cover `i`.
-fn Greeter.trim_up(mut g: Greeter, i: u64) needs { secret.line.Pages, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+fn Greeter.trim_up(mut g: Greeter, i: u64) needs { std.sys.Clock, secret.line.Pages, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
     let surface = g.covers[i].on.surface
     if g.covers[i].on.whole || g.trim.parent != surface || g.trim.fit is .None { return }
     let changed = if g.trim.drawn is .Some(d) { d != g.controls || g.trim.said != g.powers.refused } else { true }

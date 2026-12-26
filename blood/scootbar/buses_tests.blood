@@ -25,6 +25,14 @@ test "icons in the apps' own folders are waited for by nobody, and each comes to
         let b = Buses.off()
         b.placed.add(.Tray)
         b.places = [dir.clone()]
+        // A folder on a disk of this machine is read at once.
+        std.sys.Fs.make_dir_all("${dir}/app")?
+        put_png("${dir}/app/own.png", 3)?
+        b.tray.items.push(scootbar.tray.Item { num: 9, id: [], service: [], path: [], registrant: [], want: .Some(scootbar.tray.Want { name: b"own".to_vec(), dir: std.bytes.of_str("${dir}/app") }) })
+        b.look_up()
+        assert b.tray.items[0].icons == [dot(3)] && b.seeks.len() == 0
+        b.tray.items.clear()
+        b.near = false
         let ask = scootbar.tray.Want { name: b"theme".to_vec(), dir: b"/own".to_vec() }
         for num in 1u64..7 { b.tray.items.push(scootbar.tray.Item { num, id: [], service: [], path: [], registrant: [], want: .Some(ask.clone()), look: 1 }) }
         // One without a folder of its own has its icon at once.

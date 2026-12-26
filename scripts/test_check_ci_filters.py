@@ -1782,7 +1782,7 @@ class NixFlakeOnlyTest(unittest.TestCase):
         "lab/scripts/check-nix-export.nix": None,
         "lab/tests/nix-export.test.ts": None,
         # plants bugs in them by hand, in a copy
-        "blood/bench/package-plants.py": None,
+        "blood/bench/package/package-plants.py": None,
         # a path planted in a scratch repository, not this repo's file
         "scripts/test_check_repo_rules.py": None,
     }
@@ -2042,7 +2042,7 @@ class BloodJobsTest(unittest.TestCase):
     def test_what_the_packages_are_made_of_opens_their_gate(self):
         files = ["nix/blood.nix", "nix/blood-apps.nix", "nix/blood-distro.nix", "nix/blood-portable-cc.nix",
                  "nix/blood-vm-test.nix", "nix/modules/blood.nix", "flake.nix", "blood/link.sh", "blood/label.sh",
-                 *(str(p.relative_to(ROOT)) for pattern in ("order/*", "bench/package.sh", "bench/order*", "bench/distro*")
+                 *(str(p.relative_to(ROOT)) for pattern in ("order/*", "bench/package/package.sh", "bench/package/order*", "bench/package/distro*")
                    for p in (ROOT / "blood").glob(pattern))]
         for f, flags in cf.run_classify(CI_YML, files).items():
             with self.subTest(file=f):

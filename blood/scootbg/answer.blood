@@ -12,7 +12,7 @@ pub fn problem(why: str) -> Vec<u8> {
 }
 
 /// Does what a line asks. With no answer, one follows once it is done.
-pub fn Daemon.answer(mut b: Daemon, conn: u64, line: [u8]) -> Option<Vec<u8>> needs { std.sys.Clock, std.sys.Random, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+pub fn Daemon.answer(mut b: Daemon, conn: u64, line: [u8]) -> Option<Vec<u8>> needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let r = try { read_request(line)? } catch { Refused { why } => return .Some(problem(why)) }
     try {
         match r {
@@ -29,7 +29,7 @@ pub fn Daemon.answer(mut b: Daemon, conn: u64, line: [u8]) -> Option<Vec<u8>> ne
     } catch { Refused { why } => .Some(problem(why)) }
 }
 
-pub fn Daemon.change(mut b: Daemon, conn: u64, move w: Wish) needs { std.sys.Clock, std.sys.Random, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { Refused } {
+pub fn Daemon.change(mut b: Daemon, conn: u64, move w: Wish) needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { Refused } {
     let none = "; nothing was changed"
     if w.output is .Some(name) {
         let known = false

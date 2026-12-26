@@ -23,6 +23,8 @@ pub struct Art {
     /// The compositor's name for that memory; 0 until it is shown.
     pub pool: u32 = 0
     pub child: scootkit.proc.Child
+    /// The pixels are all there, and only its small copies are still to come.
+    pub drawn: bool = false
     /// How many bytes its small copies take, after the pixels.
     pub copies: Lengths = Lengths {}
     /// What went another way than was meant, though it is drawn.
@@ -32,6 +34,8 @@ pub struct Art {
 
 /// The word that has scootbg draw rather than do as it is told.
 pub const DRAW: str = "--draw"
+/// What it says when the pixels are there.
+const DRAWN: str = "drawn\n"
 /// How many rows are drawn at once: about 120 KB on a usual screen, which the
 /// processor keeps near while the small copies take theirs.
 const BAND: u32 = 16
@@ -72,7 +76,10 @@ pub fn Art.ready(mut a: Art) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
     loop {
         let got: i64 = try { std.os.Libc.read(a.child.out, mut part)? } catch {
             std.os.Errno { code } if code == std.os.EINTR => continue
-            std.os.Errno { code } if code == std.os.EAGAIN => return false
+            std.os.Errno { code } if code == std.os.EAGAIN => {
+                a.hear_drawn()
+                return false
+            }
             std.os.Errno { .. } => 0
         }
         if got <= 0 { break }
@@ -80,6 +87,7 @@ pub fn Art.ready(mut a: Art) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
     }
     let ended = a.child.over(true) ?? 0
     a.child.shut()
+    a.hear_drawn()
     let said = std.text.from_utf8_lossy(a.said)
     a.said.clear()
     if scootkit.words.find(said, "\n\n") is .Some(at) {
@@ -90,7 +98,16 @@ pub fn Art.ready(mut a: Art) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
     if words.len() == 3 && words[0] == "ok" { a.copies = Lengths { frost: std.num.parse_u64(words[1]) ?? 0, lock: std.num.parse_u64(words[2]) ?? 0 } }
     // One that was ended may have said only a part of it.
     a.stage = if said == "" || ended != 0 { .Failed { why: "drawing it ended early (${scootkit.proc.how(ended)})" } } else if said == "ok" || said.starts_with("ok ") { .Ready } else { .Failed { why: said } }
+    // It may show by now.
+    if a.drawn && a.stage is .Failed { why } { a.note = "a wallpaper has no copies for the lock screen and the panels: ${why}" }
     true
+}
+
+priv fn Art.hear_drawn(mut a: Art) {
+    let word = std.bytes.of_str(DRAWN)
+    if a.drawn || a.said.len() < word.len() || !a.said[0..word.len()].eq(word) { return }
+    a.drawn = true
+    a.said = a.said[word.len()..a.said.len()].to_vec()
 }
 
 /// Gives everything back. The compositor keeps what it still shows.
@@ -103,14 +120,15 @@ pub fn Art.drop(mut a: Art, mut leaving: Vec<scootkit.proc.Child>) needs { std.o
 /// What the drawing process does: its words are those above.
 pub fn draw_as_told(words: [str]) -> u8 needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let said = try {
-        let (copies, note) = drawn_as_told(words)?
+        let (copies, note) = drawn_as_told(words, 1)?
         "ok ${copies.frost} ${copies.lock}${if note == "" { "" } else { "\n\n${note}" }}"
     } catch { Undrawn { why } => why.says() }
     std.os.write_raw_all(1, std.bytes.of_str(said)) catch { std.os.Errno { .. } => return 1 }
     0
 }
 
-priv fn drawn_as_told(w: [str]) -> (Lengths, str) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { Undrawn } {
+/// Tells `told` as soon as the pixels are there, unless that is -1.
+priv fn drawn_as_told(w: [str], told: i32) -> (Lengths, str) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { Undrawn } {
     if w.len() != TOLD { fail corrupt("the words to draw by are wrong") }
     let style = Style { mode: read_mode(w[1]) ?? .Fill, filter: read_filter(w[3]) ?? .Lanczos3 }
     if read_color(w[2]) is .Ok(c) { style.fill = c }
@@ -144,6 +162,8 @@ priv fn drawn_as_told(w: [str]) -> (Lengths, str) needs { std.sys.Clock, std.sys
         put(out[0..n], top.to_u64() * row)?
         top += rows
     }
+    // Who waits for the picture need not wait for the copies.
+    if told >= 0 { std.os.write_raw_all(told, std.bytes.of_str(DRAWN)) catch { std.os.Errno { .. } => () } }
     let (frost, lock) = (frost_copy(frost), lock_copy(move lock))
     put(frost, bytes)?
     put(lock, bytes + frost.len())?

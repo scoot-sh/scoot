@@ -28,7 +28,7 @@ pub fn Begun.hint(b: Begun, usual: str, script: bool) -> str { if b.wrong != "" 
 
 /// Opens the font `w` wishes for; `given` on the command line goes before the
 /// file's, and only the file's may turn out to be of no use.
-pub fn Begun.font(mut b: Begun, given: Option<str>, move w: scootui.fonts.Wish) -> (scootui.draw.text.Text, str) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.fonts.None } {
+pub fn Begun.font(mut b: Begun, given: Option<str>, move w: scootui.fonts.Wish) -> (scootui.draw.text.Text, str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.fonts.None } {
     w.given = if given is .Some(f) { f.clone() } else { b.config.font.clone() }
     try { scootui.fonts.open(w)? } catch { scootui.fonts.None { why } => {
         if given is .Some(_) || w.given == "" { fail scootui.fonts.None { why } }

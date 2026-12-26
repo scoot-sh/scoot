@@ -110,7 +110,7 @@ all others from sending. Such a refusal is no closed connection (`scootkit/post`
 limit, and nothing we start ever sees that one. If it is still refused, an app waits up to 5 s; scoot tries that client again
 after 20 ms and serves the others.
 
-`bench/lock-in.py` has 64 processes take it all, and then locks. `bench/sleep-full.py` lets the machine fall asleep instead,
+`bench/lock/lock-in.py` has 64 processes take it all, and then locks. `bench/compositor/sleep-full.py` lets the machine fall asleep instead,
 with a pretended logind: the session is locked before the delay is let go of, also when the locker never says a word. They and `bench/in-flight.py` run only through
 `bench/as-other.sh`, as a user that nobody is: as yours they would keep your own programs from sending.
 
@@ -131,7 +131,7 @@ something anew under the same name changes its `stamp`:** a bus or a card may go
 number. What is there for a moment, such as a fence, goes to `turn` and makes that one a `poll`, and so is all that is kept
 while more than 256 clients are ready, so that a key does not wait for them. A connection goes by its place. What was ready may be cut off in the same turn and its place
 taken: then the new one is read once for nothing. A socket that the kernel will not add (it has a limit by user) is polled by
-itself. `bench/crowd-cost.py` measures it.
+itself. `bench/speed/crowd-cost.py` measures it.
 
 ### Who has the pointer
 
@@ -141,7 +141,7 @@ and nobody's idle time ends. What comes to a resting pointer is told `enter` alo
 `motion`, since programs take a motion for the user's. When a surface moves under a pointer that rests, its client hears of it
 at once if a hand was on it (`Seat.hovers`), else before the next button, turn of the wheel or gesture (`Seat.behind`,
 `catch_up_pointer`). A button that is down, or on its way down, keeps the pointer where it is, also over nothing; a window that
-confines it keeps it under a panel or menu until a hand moves. `bench/rest-cost.py` measures it.
+confines it keeps it under a panel or menu until a hand moves. `bench/compositor/rest-cost.py` measures it.
 
 ### Numbers from clients
 
@@ -155,13 +155,13 @@ commit. If its viewport is gone there is nobody to blame, and the surface is not
 
 **A trap ends the session.** Bounds and arithmetic are checked, so a mistake traps, and Blood 0.0.23 cannot hold a trap to one
 client: even a function that C calls ends the process. So a trap must not be reached. `model_tests` has clients that mostly
-send the largest numbers there are; `bench/number-storm.py` does it over real sockets at every scale, on the CPU or the GPU, and
+send the largest numbers there are; `bench/compositor/number-storm.py` does it over real sockets at every scale, on the CPU or the GPU, and
 prints a seed; `bench/plants hostile` plants the bugs.
 
-`bench/request-storm.py` is the other half: every request of every protocol, the one tried least first, also on what events
+`bench/compositor/request-storm.py` is the other half: every request of every protocol, the one tried least first, also on what events
 bring. It says at its end which it never got taken: chance aside, what a tablet's own objects are asked (a seat without hardware has
 no tablet, and none of ours ever has a pad, as in Rust; `tablet_tests` sends all 13), touch, which we refuse, and the timelines of a
-GPU (`bench/vkms-hostile.py`). What only the X server may ask, it asks in `number-storm.py --x`.
+GPU (`bench/card/vkms-hostile.py`). What only the X server may ask, it asks in `number-storm.py --x`.
 
 **`bench/outside-numbers.py` reads the sources for what could trap**, in CI and before each push: sums in 32 bits or fewer, one
 unsigned number less another where bytes from outside are read, shifts and divisions by a name, a place or an allocation by a

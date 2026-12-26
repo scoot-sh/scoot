@@ -242,6 +242,10 @@ test "nobody is asked for a screen reader before the lock was seen" {
                 assert r.pass()? == "" && r.l.hears.way.len() == 0
                 r.go(200)?
                 assert r.l.locked_at is .Some(_) && r.l.hears.way.len() == 1
+                // One lock is one app to it, on however many screens.
+                r.c.plug_more()
+                r.go(600)?
+                assert r.l.views.len() == 2 && r.l.hears.way.len() == 1
                 r.close()
             }
         }?
@@ -272,6 +276,15 @@ test "a screen reader that cannot start is told of, and the keys start another; 
                 assert wait_for(r.l.reader[0].ended)
                 r.go(100)?
                 assert r.l.reader.len() == 0 && r.l.aid.press(false, std.sys.Clock.now()) == .Start
+                // One that says so and is gone before the lock looks: still told, once.
+                r.l.message = ""
+                r.l.recard()
+                r.go(100)?
+                assert r.l.card.row is .Line { kind: .Hint, .. }
+                r.l.reader = [scootkit.proc.stage(["sh", "-c", "printf '!'"])?]
+                assert wait_for(r.l.reader[0].ended) && wait_for(r.l.reader[0].out)
+                r.go(100)?
+                assert r.l.reader.len() == 0 && r.l.card.row is .Line { kind: .Info, text } && text == scootlock.hears.CANNOT_START
                 r.close()
             }
         }?
@@ -385,7 +398,9 @@ test "Enter shuts the field at once" {
                 assert r.l.card.state == .Typing
                 r.c.key(ENTER)
                 r.go(50)?
-                assert r.question() && r.l.card.state == .Checking
+                assert r.question() && r.l.card.state == .Checking && r.l.card.row is .Empty
+                r.go(400)?
+                assert r.l.card.row is .Line { kind: .Info, text } && text == "Unlocking…"
                 r.close()
             }
         }?
@@ -513,13 +528,20 @@ test "after too many wrong passwords the wait is shown in whole seconds, one by 
             provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
                 let r = locked(1)?
                 for _ in 0..9 {
-                    if r.l.card.row is .Lockout { .. } { break }
+                    if r.l.card.row is .Lockout { left_ms, .. } {
+                        if left_ms > 2_000 { break }
+                        r.go(left_ms)?
+                    }
                     r.refused("")?
                 }
                 let left = if r.l.card.row is .Lockout { left_ms, .. } { left_ms } else { 0 }
-                assert left >= 2_000 && left % 1_000 == 0
+                assert left > 2_000 && left % 1_000 == 0
                 r.go(1_000)?
                 assert r.l.card.row is .Lockout { left_ms, .. } && left_ms == left - 1_000
+                // Also when the second turns after a turn's end and before the next begins.
+                std.sys.Clock.Test.advance(std.time.seconds(1))
+                r.go(16)?
+                assert r.l.card.row is .Lockout { left_ms, .. } && left_ms == left - 2_000
                 r.close()
             }
         }?
@@ -535,6 +557,31 @@ test "a checker that ends while nobody waits for it says nothing on the screen" 
                 r.go(600)?
                 assert r.l.checker.socket == -1 && r.l.card.row is .Line { kind: .Hint, .. }
                 r.close()
+            }
+        }?
+    }
+}
+
+test "the lock opens although nothing of the home can be read" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?.set("SCOOT_LOOK_STATE", "${dir}/state/scoot")?), std.sys.Clock.Test } {
+                std.sys.Fs.make_dir_all("${dir}/state/scoot/look")?
+                std.sys.Fs.write("${dir}/state/scoot/look/greet.toml", b"radius = 3\n")?
+                for silent in [false, true] {
+                    let r = locked(1)?
+                    let reach = if silent { scootkit.reach.pretend(dir, "") } else { scootkit.reach.new() }
+                    r.l.kit.text = scootui.draw.text.Text.none()
+                    r.l.dress(scootui.test_fonts.dejavu(), "ada", mut reach)
+                    assert r.l.kit.text.measure(b"Password", scootui.draw.text.Run { em: 15.0, weight: 400 }) > 0
+                    assert (r.l.kit.look.radius == 3) != silent
+                    r.go(50)?
+                    r.c.key(Q)
+                    r.c.key(ENTER)
+                    r.go(50)?
+                    assert r.question()
+                    r.close()
+                }
             }
         }?
     }
