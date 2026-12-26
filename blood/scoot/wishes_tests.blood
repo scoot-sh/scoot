@@ -270,6 +270,16 @@ test "a gamma table is as long as it says, neither shorter nor longer" {
     provide { scoot.sys.Sys, std.os.Libc } { measures() catch { _ => assert false } }
 }
 
+test "who watches the outputs is told where one goes, not only where it began" {
+    let e = up()
+    let right = e.w.add_output("right", 200, 100, WHOLE, .None)
+    assert e.go() == ""
+    let _ = e.g.hear(mut e.w)
+    e.w.place_output(right, .Some(Tip { x: 1234, y: 56 }))
+    e.w.settle()
+    assert e.g.hear(mut e.w) == "" && e.g.heard.any { x => x.1 == 6 && x.2 == 1234 }
+}
+
 test "who watches the outputs has a new number for each change, and one answer to a plan" {
     let e = up()
     let before = e.w.arrangements

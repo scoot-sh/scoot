@@ -3,13 +3,13 @@
 namespace scootbg
 
 const SCREEN: Size = Size { w: 40, h: 30 }
-priv const RED: Color = Color { r: 200, g: 0, b: 0 }
-priv const BLUE: Color = Color { r: 0, g: 0, b: 200 }
+const RED: Color = Color { r: 200, g: 0, b: 0 }
+const BLUE: Color = Color { r: 0, g: 0, b: 200 }
 
-priv fn of_color(color: Color) -> Drawn { Drawn { content: .Plain { color }, size: SCREEN, scale: .Whole { n: 1 } } }
+fn of_color(color: Color) -> Drawn { Drawn { content: .Plain { color }, size: SCREEN, scale: .Whole { n: 1 } } }
 
 /// A daemon with one output that shows red.
-priv fn red(dir: str) -> Daemon needs { std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { scootkit.control.Unusable, std.os.Errno } {
+fn red(dir: str) -> Daemon needs { std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { scootkit.control.Unusable, std.os.Errno } {
     let (ours, theirs) = scootkit.sys.pair()?
     std.os.close_quiet(std.os.from_raw(theirs))
     let words: Vec<str> = []
@@ -30,7 +30,7 @@ priv fn red(dir: str) -> Daemon needs { std.sys.Fs, std.sys.Env, std.os.Libc, sc
     b
 }
 
-priv fn Daemon.wish(mut b: Daemon, move workspace: Option<str>, move show: Option<Show>) {
+fn Daemon.wish(mut b: Daemon, move workspace: Option<str>, move show: Option<Show>) {
     let made = b.next_made()
     let _ = b.choices.put(Wish { workspace, show, made })
 }

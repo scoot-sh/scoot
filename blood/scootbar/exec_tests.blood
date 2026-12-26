@@ -85,6 +85,17 @@ test "a command's lines are shown, its last without a newline too" {
     }
 }
 
+test "a line that cannot be read leaves what is shown" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let e = script("echo '{\"text\":\"a\"}'; echo junk; echo '{\"text\":3}'", true)
+        assert e.until("a")
+        let end = std.sys.Clock.now() + 60 * SECOND
+        while e.child.pid != 0 && std.sys.Clock.now() < end { e.turn() }
+        assert e.child.pid == 0 && std.text.from_utf8_lossy(e.shown.text) == "a"
+        e.close()
+    }
+}
+
 test "one that writes without pause is read once a frame and killed when closed" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let e = script("yes", false)

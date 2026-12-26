@@ -434,7 +434,7 @@ if y < 0 || y > on.height { return }
 >>>>
 
 <<<< scootui/draw/lean.blood  # the letters drawn are kept
-    t.glyphs = []
+    t.forget()
     scootui.draw.release.bytes(std.mem.take(mut t.coverage))
 ====
     scootui.draw.release.bytes(std.mem.take(mut t.coverage))
@@ -534,4 +534,10 @@ s.frost.from(owed.x, owed.y + y)
 s.frost.from(owed.x, owed.y + y - lens.y)
 ====
 s.frost.from(owed.x, owed.y + y + lens.y)
+>>>>
+
+<<<< scootnotify/config.blood  # the line is not said
+common.settings_line.placed(bytes, why, "config refused: ")
+====
+why
 >>>>

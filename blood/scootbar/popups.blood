@@ -76,12 +76,23 @@ pub fn Bar.toast(mut b: Bar, t: scootbar.request.Toast) -> str needs { std.sys.C
     b.show_toast(n, m, std.sys.Clock.now() + scootbar.toast.HOLD_NS)
 }
 
+/// Says once what is wrong with the user's file, as soon as there is a place.
+fn Bar.confess(mut b: Bar) needs { std.sys.Clock, scootkit.sys.Sys } {
+    let .Some(w) = b.owed else { return }
+    let .Some(n) = b.screens.find_index({ o => o.layer != 0 && o.width != 0 && o.device_width != 0 }) else { return }
+    b.pops.toast = .Some(scootbar.pops.Toast { label: .File, value: 0, most: 0, muted: false })
+    b.pops.head = w.head.clone()
+    b.pops.why = w.why.clone()
+    b.owed = .None
+    let _ = b.show_toast(n, .None, std.sys.Clock.now() + scootbar.toast.READ_NS)
+}
+
 /// The same for the toast wanted, up to `until`.
 priv fn Bar.show_toast(mut b: Bar, n: u64, m: Option<scootbar.module.Module>, until: u64) -> str needs { scootkit.sys.Sys } {
     let .Some(toast) = b.pops.toast else { return "" }
     let order = b.order(n, m, .Toast) catch { scootbar.pops.Unshown { why } => return why }
     b.pops.spare.clear()
-    scootbar.toast.fill(toast, mut b.pops.spare)
+    scootbar.toast.fill(toast, b.pops.head, b.pops.why, mut b.pops.spare)
     if b.pops.at(.Toast) is .Some(i) {
         if b.pops.all[i].order == order && !(b.pops.all[i].life is .Going(_)) && b.pops.refill(i, mut b.painter.text) {
             b.pops.all[i].until = until
@@ -90,7 +101,7 @@ priv fn Bar.show_toast(mut b: Bar, n: u64, m: Option<scootbar.module.Module>, un
         b.pops.close(mut b.link, .Toast)
         b.pops.toast = .Some(toast)
         b.pops.spare.clear()
-        scootbar.toast.fill(toast, mut b.pops.spare)
+        scootbar.toast.fill(toast, b.pops.head, b.pops.why, mut b.pops.spare)
     }
     b.pops.open(mut b.link, order, std.mem.replace(mut b.pops.spare, scootbar.sheet.Sheet {}), mut b.painter.text, .None)
     if b.pops.at(.Toast) is .Some(i) { b.pops.all[i].until = until }

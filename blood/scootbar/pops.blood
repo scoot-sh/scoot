@@ -130,6 +130,9 @@ pub struct Pops {
     pub all: Vec<Pop> = []
     pub hover: scootbar.tip.Hover = scootbar.tip.Hover {}
     pub toast: Option<Toast> = .None
+    /// The words of a toast about the user's file.
+    pub head: str = ""
+    pub why: str = ""
     pub wish: Wish = .Nothing
     priv shell: u32 = 0
     /// The seat has a keyboard, and what version it is.

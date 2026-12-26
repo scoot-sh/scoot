@@ -252,6 +252,8 @@ test "every key lands where it should" {
 }
 
 test "a value where a table belongs is told from a name nobody knows" {
+    for name in ["clock", "bar", "look", "button.x", "output.x"] { let _ = parse(std.bytes.of_str("${name} = []"))? }
+    assert (try parse(b"clock = [1]")) is .Err(_)
     for name in ["clock", "bar", "effects", "look"] { assert (try parse(std.bytes.of_str("${name} = 5"))) is .Err(Refused { why }) && why == "'${name}': takes a table, [${name}]" }
     assert (try parse(b"clocks = 5")) is .Err(Refused { why }) && why.contains("no such setting")
     assert (try parse(b"look.layer = 5")) is .Err(Refused { why }) && why.contains("takes a path")
@@ -259,7 +261,7 @@ test "a value where a table belongs is told from a name nobody knows" {
 }
 
 test "a bad file names its key" {
-    let cases: [(str, str); 25] = [
+    let cases: [(str, str); 27] = [
         ("[brightness]\ndevice = \"a/b\"", "'brightness.device': takes a backlight name"),
         ("[brightness]\nicon = \"a\"\nicon-path = \"M0 0H1V1z\"", "'brightness.icon-path'"),
         ("[brightness]\nicon = [\"a\"]", "'brightness.icon': takes one glyph, or four"),
@@ -284,6 +286,7 @@ test "a bad file names its key" {
         ("left = [\"lookz\"]", "'left': no module"),
         ("left = [\"clock\"]\nright = [\"clock\"]", "'right': `clock` is placed twice"),
         ("[battery]\nstep = 1", "'battery.step'"),
+        ("[brightness]\nstep = 51", "'brightness.step'"), ("[brightness]\nstep = 0", "'brightness.step'"),
         ("[bar\n", "line 1"),
     ]
     for (text, want) in cases { assert why_not(text).starts_with(want) }

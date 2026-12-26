@@ -50,6 +50,14 @@ test "what is wrong refuses the file and says where" {
     assert refusal("[animation]\nduration_ms = -1") != "" && refusal("[appearance]\ncursor_size = -1") == "" && refusal("[appearance]\ncursor_size = 5000000000") != ""
 }
 
+test "a list where a table belongs costs that table, not the file" {
+    let o = parse(b"scroll = [60]\nbinds = []\nautostart = []\n[layout]\ngap = 8\n")?
+    assert o.layout.gap == 8 && o.step == 60.0 && o.notes.len() == 3
+    assert o.notes[0].contains("scroll") && o.notes[0].contains("[scroll]")
+    // Rust refuses the file for any other thing.
+    assert refusal("layout = 8").contains("layout") && refusal("binds = 'x'").contains("binds")
+}
+
 test "colors" {
     assert straight("#6ba6fa") == .Some(0xff6b_a6fa) && straight("#6BA6FAff") == .Some(0xff6b_a6fa) && straight("#ffffff00") == .Some(0xff_ffff)
     for bad in ["", "#", "red", "#12345", "#1234567", "#12345g", "6ba6fa0", "#é2345"] { assert straight(bad) is .None }

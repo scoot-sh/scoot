@@ -1,0 +1,11 @@
+namespace scootui.draw.control
+
+test "a button's name stands over or under its middle, and stays where it may be" {
+    let at = scootui.draw.geom.Rect { x: 100, y: 50, w: 40, h: 40 }
+    for (width, above, span, x, y) in [
+        (60i64, false, (0i64, 400i64), 90i64, 100i64), (60, true, (0, 400), 90, 16), (20, false, (0, 400), 110, 100),
+        (60, false, (95, 400), 95, 100), (60, false, (0, 140), 80, 100), (60, false, (100, 130), 90, 100),
+    ] {
+        assert tip(1.0, width, at, above, span) == scootui.draw.geom.Rect { x, y, w: width, h: 24 }
+    }
+}

@@ -1,0 +1,38 @@
+/// One frame of scrolling, and whether anybody is to hear of it.
+namespace scoot.wheel
+
+test "a frame is passed on if anything in it says something" {
+    let finger = scoot.wl_pointer.AXIS_SOURCE_FINGER
+    for axis: u32 in [0u32, 1] {
+        // What is done; whether clients hear; how far, in both units, and whether it ends.
+        for (moved, fine, stopped, source, told) in [
+            (Option<i32>.None, 0i32, false, Option<u32>.None, false), (.Some(5), 0, false, .None, true), (.None, 120, false, .None, true), (.None, -30, false, .None, true),
+            (.None, 0, true, .None, true), (.Some(5), 120, false, .Some(0), true), (.Some(0), 0, false, .Some(0), false), (.Some(0), 0, false, .Some(finger), true), (.Some(-7), 0, false, .Some(finger), true),
+        ] {
+            let w = Wheel {}
+            if moved is .Some(by) { w.moved(axis, by) }
+            if fine != 0 { w.stepped(axis, fine) }
+            if stopped { w.stopped(axis) }
+            if source is .Some(s) { w.from(s) }
+            let got = w.take()
+            assert w == Wheel {} && got.is_some() == told
+            if got is .Some(all) {
+                let lifted = moved == .Some(0) && source == .Some(finger)
+                assert all.turns[axis] == Turn { by: if moved == .Some(0) { .None } else { moved }, fine, stop: stopped || lifted } && all.turns[1 - axis] == Turn {} && all.source == source
+            }
+        }
+    }
+    // What comes in pieces adds up; the finer count of clicks stands; no third way.
+    let w = Wheel {}
+    w.moved(0, 5)
+    w.moved(0, 7)
+    w.clicked(0, 2)
+    w.clicked(0, 9)
+    w.stepped(1, 15)
+    w.clicked(1, 1)
+    w.directed(1, true)
+    w.moved(2, 1)
+    w.stopped(2)
+    w.from(scoot.wl_pointer.AXIS_SOURCE_WHEEL_TILT + 1)
+    assert w == Wheel { turns: [Turn { by: .Some(12), fine: 240 }, Turn { fine: 15, inverted: true }] }
+}

@@ -1,0 +1,36 @@
+namespace scootlaunch.begin
+
+priv fn refusal(given: str) -> str needs { std.sys.Env, std.os.Libc } { try {
+    let _ = settings(.Some(given.clone()))?
+    ""
+} catch { scootlaunch.files.Unread { why, .. } => why } }
+
+test "a wrong line in the file does not keep a window shut, and is told with its place" {
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("begin") { d =>
+            let path = "${d}/launch.toml"
+            for (text, line) in [("width_em = 'wide'", 1u64), ("width_em = 50\nrows = 0", 2), ("\n\nwidth = 5", 3), ("[", 1)] {
+                std.sys.Fs.write(path, std.bytes.of_str(text))?
+                let b = settings(.Some(path.clone()))?
+                assert b.wrong.starts_with("launch.toml is refused: ") && b.wrong.contains("line ${line}") && b.path == path
+                assert b.config.width_em == 40 && b.config.rows == scootlaunch.config.Config {}.rows
+            }
+            std.sys.Fs.write(path, b"width_em = 50")?
+            let good = settings(.Some(path.clone()))?
+            assert good.wrong == "" && good.config.width_em == 50
+            assert refusal("${d}/gone").contains("No such file") && refusal(d) != ""
+        }?
+    }
+}
+
+test "a font of the file that is of no use costs that font alone; one of the command line is needed" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let b = Begun { config: scootlaunch.config.Config { font: "/nowhere/a.ttf", width_em: 50 }, path: "/x/launch.toml" }
+        let usual = scootui.fonts.Wish { file: scootui.test_fonts.dejavu() }
+        assert (try { let (t, _) = b.font(.Some("/nowhere/b.ttf"), usual.clone())?; t.close(); "" } catch { scootui.fonts.None { why } => why }).contains("/nowhere/b.ttf")
+        assert b.wrong == ""
+        let (text, _) = b.font(.None, move usual)?
+        text.close()
+        assert b.wrong.starts_with("launch.toml: cannot use the font /nowhere/a.ttf") && b.config.width_em == 50 && b.config.font == ""
+    }
+}
