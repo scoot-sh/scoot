@@ -27,6 +27,8 @@ pub struct Root {
     pub limit: Rect = Rect {}
     /// It is no column, and does not go where fingers pull those.
     pub stays: bool = false
+    /// Out of view, and drawn only while the columns are away from their place.
+    pub passing: bool = false
 }
 
 @derive(Copy, Eq, Show)
@@ -99,7 +101,7 @@ fn restack(mut w: World) {
         if !(w.windows[i].phase is .Shown) { continue }
         if !is_drawn(w, i) { continue }
         let x: view Window = w.windows[i]
-        let root = Root { spot: Spot { client: x.client, surface: x.surface }, shell: x.id, output: x.output, kind: .Window, stays: x.floating, x: x.slot.x0 - x.geometry.x0, y: x.slot.y0 - x.geometry.y0 }
+        let root = Root { spot: Spot { client: x.client, surface: x.surface }, shell: x.id, output: x.output, kind: .Window, stays: x.floating, passing: !x.visible, x: x.slot.x0 - x.geometry.x0, y: x.slot.y0 - x.geometry.y0 }
         if !x.fullscreen && w.look.radius > 0 {
             root.around = framed(x)
             root.limit = Rect.sized(x.slot.x0, x.slot.y0, x.geometry.width(), x.geometry.height())
@@ -209,7 +211,7 @@ pub fn World.under(w: World, x: f64, y: f64, among: Among) -> Option<Hit> {
     while i > 0 {
         i -= 1
         let r = w.stack[i]
-        if r.output != id || !r.spot.is_some() || among is .Windows && !(r.kind is .Window) || r.kind is .Loose && w.is_dragged_along(r.spot.surface) { continue }
+        if r.output != id || !r.spot.is_some() || r.passing || among is .Windows && !(r.kind is .Window) || r.kind is .Loose && w.is_dragged_along(r.spot.surface) { continue }
         if surface_under(w, r.spot.client, r.spot.surface, r.x + r.dx, r.y + r.dy, x, y) is .Some(h) { return .Some(Hit { shell: r.shell, on_layer: r.on_layer, popup: r.kind is .Popup, ..h }) }
     }
     .None

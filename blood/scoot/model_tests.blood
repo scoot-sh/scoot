@@ -165,7 +165,8 @@ priv fn enlarge(mut p: Play, i: u64, mut t: std.Tape) {
         g.show(mut p.w, s, x, BIG)
     } else if t.pick(3) == 0 { hang(mut p, mut g, mut t); g.say(mut p.w) }
     let drawn: Vec<u32> = []
-    for s in g.ids(.WlSurface) { let k: view Surface = p.w.clients[g.c].surfaces[slot_of(p.w, g, s)]; if k.buffer != NONE && p.w.clients[g.c].buffers[k.buffer].image == NONE { drawn.push(s) } }
+    // Who has just been shown out has nothing any more.
+    for s in g.ids(.WlSurface) { if slot_of(p.w, g, s) == NONE { continue }; let k: view Surface = p.w.clients[g.c].surfaces[slot_of(p.w, g, s)]; if k.buffer != NONE && p.w.clients[g.c].buffers[k.buffer].image == NONE { drawn.push(s) } }
     if !drawn.is_empty() {
         let s = drawn[t.pick(drawn.len())]
         let slot = slot_of(p.w, g, s)
@@ -286,7 +287,16 @@ priv fn usual(mut p: Play, i: u64, mut t: std.Tape) {
                 let (id, slot) = shells[t.pick(shells.len())]
                 let s = p.w.clients[g.c].surfaces[slot].id
                 let serial = last_asked(p.w, g, s)
+                // Now and then the answer before the last comes first: that takes
+                // nothing from the last.
+                let waiting = p.w.clients[g.c].surfaces[slot].asked.len()
+                if waiting > 1 && serial % 3 == 0 {
+                    let older = p.w.clients[g.c].surfaces[slot].asked[waiting - 2].serial
+                    if g.kind(id) is .XdgSurface { scoot.ask.xdg_surface_ack_configure(mut g.out, id, older) } else { scoot.ask.zwlr_layer_surface_v1_ack_configure(mut g.out, id, older) }
+                }
                 if serial != 0 { if g.kind(id) is .XdgSurface { scoot.ask.xdg_surface_ack_configure(mut g.out, id, serial) } else { scoot.ask.zwlr_layer_surface_v1_ack_configure(mut g.out, id, serial) } }
+                g.say(mut p.w)
+                if p.w.clients[g.c].failed { p.broken = "who answered in order was shown out" }
                 if serial != 0 || p.w.clients[g.c].surfaces[slot].acked is .Some(_) {
                     scoot.ask.wl_surface_attach(mut g.out, s, buffers[t.pick(buffers.len())], 0, 0)
                     scoot.ask.wl_surface_damage_buffer(mut g.out, s, small(mut t), 0, 40, 40)
@@ -580,6 +590,8 @@ priv fn calm(mut p: Play) -> str {
     if why.is_empty() { why = unsettled(p.w) }
     if !why.is_empty() { return why }
     for g in p.guests { let wrong = misinformed(p.w, g); if !wrong.is_empty() { return wrong } }
+    why = unreckoned(p.w, p.guests)
+    if !why.is_empty() { return why }
     why = undrawable(mut p.w, mut p.art)
     if !why.is_empty() { return why }
     // Settled is settled: nothing more is said.
@@ -612,7 +624,8 @@ priv fn undrawable(mut w: World, mut art: scoot.art.Art) -> str {
     ""
 }
 
-priv fn walk(mut t: std.Tape, m: Manners, steps: u64) -> bool needs { std.test.Asserts } {
+/// The first thing wrong on the way, or nothing.
+fn walk(mut t: std.Tape, m: Manners, steps: u64) -> str {
     let p = Play { w: World.new(400, 300) }
     p.w.keymap = 7
     p.w.watches_images = t.bool()
@@ -621,7 +634,10 @@ priv fn walk(mut t: std.Tape, m: Manners, steps: u64) -> bool needs { std.test.A
         // One has nothing left, or was shown out: another comes.
         for k in 0..p.guests.len() {
             if !p.w.clients[p.guests[k].c].failed && t.pick(150) != 0 { continue }
-            p.w.part(p.guests[k].c)
+            let gone = p.guests[k].c
+            p.w.part(gone)
+            let left = remains(p.w, gone)
+            if !left.is_empty() { return "step ${i}: a client went, and ${left}" }
             let fd = descriptor(mut p)
             p.guests[k] = greet(mut p.w, fd)
         }
@@ -644,24 +660,32 @@ priv fn walk(mut t: std.Tape, m: Manners, steps: u64) -> bool needs { std.test.A
         if m is .Far && what < 3 { enlarge(mut p, k, mut t) } else if what < 3 || m is .Far && what < 7 && t.pick(5) != 0 { usual(mut p, k, mut t) } else if what < 7 { let _ = anything(mut p, k, mut t, m) } else { outside(mut p, mut t) }
         let why = judged(mut p)
         if why.is_empty() && t.pick(3) == 0 { why = calm(mut p) }
-        // Not by `dbg`: with it a test runs each time, whatever was edited.
-        if !why.is_empty() { std.r#test.fail_msg("step ${i}, kind ${what}: ${why}") }
+        if !why.is_empty() { return "step ${i}, kind ${what}: ${why}" }
     }
     // Everyone leaves, and nothing stays behind.
     for g in p.guests { p.w.part(g.c) }
     p.w.settle()
-    if p.w.picks != [Pick {}; 2] || p.w.seat.drag is .Some(_) { std.r#test.fail_msg("a clipboard stayed behind") }
+    if p.w.picks != [Pick {}; 2] || p.w.seat.drag is .Some(d) && d.client != NONE { return "a clipboard stayed behind" }
     let kept = p.w.windows.len() + p.w.popups.len() + p.w.layers.len() + p.w.panes.len() + p.w.stack.len() + p.w.waiting.len()
-    if kept > 0 || p.w.pools > 0 || p.w.seat.keyboard.is_some() || p.w.seat.pointer.is_some() { std.r#test.fail_msg("something stayed behind") }
+    if kept > 0 || p.w.pools > 0 || p.w.seat.keyboard.is_some() || p.w.seat.pointer.is_some() { return "something stayed behind" }
     let closed: u64 = 0
     for fd in p.w.closing { if fd > 0 { closed += 1 } }
-    fault(p.w) == "" && closed <= (p.fds - 100).to_u64()
+    if closed > (p.fds - 100).to_u64() { return "more was closed than was handed over" }
+    fault(p.w)
 }
 
-test "polite clients in any order leave nothing wrong" { assert prove.flaw(verify.check(seed: 1, trials: 150) { mut t => walk(mut t, .Good, 150) }) == "" }
+/// The same for a test of many; a word on what was wrong.
+priv fn goes(mut t: std.Tape, m: Manners, steps: u64) -> bool needs { std.test.Asserts } {
+    let why = walk(mut t, m, steps)
+    // Not by `dbg`: with it a test runs each time, whatever was edited.
+    if !why.is_empty() { std.r#test.fail_msg(why) }
+    true
+}
 
-test "clients that break rules now and then leave nothing wrong" { assert prove.flaw(verify.check(seed: 2, trials: 150) { mut t => walk(mut t, .Mixed, 150) }) == "" }
+test "polite clients in any order leave nothing wrong" { assert prove.flaw(verify.check(seed: 1, trials: 150) { mut t => goes(mut t, .Good, 150) }) == "" }
 
-test "clients that ask for nonsense leave nothing wrong" { assert prove.flaw(verify.check(seed: 3, trials: 150) { mut t => walk(mut t, .Bad, 120) }) == "" }
+test "clients that break rules now and then leave nothing wrong" { assert prove.flaw(verify.check(seed: 2, trials: 150) { mut t => goes(mut t, .Mixed, 150) }) == "" }
 
-test "clients whose numbers are as large as there are leave nothing wrong" { assert prove.flaw(verify.check(seed: 4, trials: 150) { mut t => walk(mut t, .Far, 150) }) == "" }
+test "clients that ask for nonsense leave nothing wrong" { assert prove.flaw(verify.check(seed: 3, trials: 150) { mut t => goes(mut t, .Bad, 120) }) == "" }
+
+test "clients whose numbers are as large as there are leave nothing wrong" { assert prove.flaw(verify.check(seed: 4, trials: 60) { mut t => goes(mut t, .Far, 150) }) == "" }

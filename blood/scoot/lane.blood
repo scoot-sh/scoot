@@ -36,6 +36,8 @@ pub struct Lane {
     /// layouts that the card refused all the same.
     priv takes: Option<(Vec<u8>, Vec<u8>)> = .None
     priv lost: Vec<u64> = []
+    /// The last frame was a client's buffer and nothing else.
+    priv alone: bool = false
     /// Which window may go above ours, and since when.
     priv likely: u64 = 0
     priv likely_since: u64 = 0
@@ -118,7 +120,8 @@ fn Head.leave_lane(mut h: Head) {
     l.strip(mut h.spent, mut h.old)
     for x in l.guests { if x.frame != 0 { h.old.push(scoot.drm.Dumb { frame: x.frame }) } }
     for d in l.hands { h.old.push(d) }
-    for key in l.feed.end() { h.returned.push(key) }
+    // Their pixels are on the screen as long as those frames are.
+    for key in l.feed.end() { h.lent.push(key) }
 }
 
 /// Back to buffers in memory, on a screen that is set anew.
@@ -187,11 +190,8 @@ fn solid_code(code: u32) -> u32 {
     if code & 255 == 0x41 { code & 0xffff_ff00 | 0x58 } else { code & 0xffff_00ff | 0x5800 }
 }
 
-/// An image is gone; what the screen does not read goes at once.
-fn Lane.forget(mut l: Lane, mut card: scoot.drm.Card, key: u64) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
-    if l.guests.find_index({ x => x.key == key }) is .Some(i) { l.guests[i].gone = true }
-    l.sweep(mut card)
-}
+/// An image is gone. Say `settle_loans` after that.
+fn Lane.forget(mut l: Lane, key: u64) { if l.guests.find_index({ x => x.key == key }) is .Some(i) { l.guests[i].gone = true } }
 
 priv fn Lane.sweep(mut l: Lane, mut card: scoot.drm.Card) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
     let i = l.guests.len()
@@ -207,9 +207,10 @@ priv fn Lane.sweep(mut l: Lane, mut card: scoot.drm.Card) needs { scoot.drm.Kern
 /// Takes note of what the screen no longer reads.
 fn Head.settle_loans(mut h: Head, mut card: scoot.drm.Card) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
     let .Some(l) = h.lane.take() else { return }
-    let any = false
-    while l.feed.returned(h.monitor) is .Some(key) { h.returned.push(key); any = true }
-    if any { l.sweep(mut card) }
+    while l.feed.returned(h.monitor) is .Some(key) { h.returned.push(key) }
+    // Until it is lit by us nobody knows what it reads: perhaps still what it had
+    // when the seat went.
+    if h.monitor.is_lit() || h.dark { l.sweep(mut card) }
     h.lane = .Some(l)
 }
 
@@ -320,6 +321,7 @@ priv fn Head.try_ways(mut h: Head, mut l: Lane, mut card: scoot.drm.Card, mut g:
             h.rests = now + REST_NS
             return .Refused { code }
         }
+        l.alone = give is .Client { .. }
         if guest is .Some(x) { w.lend(x.key); l.feed.took(c, x.key) }
         l.tell(h.name, give, now)
         h.count(if give is .Client { .. } { 1 } else { 0 })
@@ -406,8 +408,11 @@ priv fn layout_name(m: u64) -> str {
 fn Head.clear_the_way(mut h: Head, mut card: scoot.drm.Card) -> bool needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
     let .Some(l) = h.lane.take() else { return true }
     let hand = l.pair.borrowed && !l.hands.is_empty()
-    let now = !(l.feed.is_above() || hand) || !h.monitor.is_asked() || scoot.sys.is_readable_within(card.fd, 50)
-    if now && l.feed.is_above() {
+    // A client's buffer that is all there is lies where theirs will be. Without it
+    // the screen would go black before they have anything to show.
+    let above = l.feed.is_above() && !l.alone
+    let now = !(above || hand) || !h.monitor.is_asked() || scoot.sys.is_readable_within(card.fd, 50)
+    if now && above {
         // They get others when they are shown again.
         for x in l.guests { if x.frame != 0 { card.free(scoot.drm.Dumb { frame: x.frame }) } }
         l.guests.clear()

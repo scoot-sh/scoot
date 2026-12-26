@@ -91,3 +91,9 @@ test "every key is read, and a reload names it and no other" {
         r.close()
     } }
 }
+
+test "a time for messages below zero is the usual one, and none at all the shortest" {
+    for (given, taken) in [("-1", 2200u32), ("0", 500), ("499", 500), ("500", 500), ("10001", 10_000)] {
+        assert scoot.options.parse(std.bytes.of_str("[toast]\nduration = ${given}\n"))?.toasts.duration_ms == taken
+    }
+}

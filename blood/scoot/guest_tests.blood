@@ -57,7 +57,17 @@ pub struct Guest {
     answered: Vec<u32> = []
     /// What its commits wait for.
     waits: Vec<u64> = []
+    hands: Vec<Hand> = []
+    /// (surface, buffer) for each buffer it attached last; and those it showed
+    /// before it heard what was said to it meanwhile, by then and since.
+    attached: Vec<(u32, u32)> = []
+    showed: Vec<u32> = []
+    shows: Vec<u32> = []
 }
+
+/// What a keyboard or a pointer said last. The place is in 256ths; `moved`: a
+/// motion said so.
+struct Hand { id: u32, x: i32 = 0, y: i32 = 0, moved: bool = false, open: bool = false, been: bool = false, down: Vec<u32> = [], mods: Option<[u32; 4]> = .None }
 
 @derive(Eq)
 struct Screen { id: u32, x: i64 = 0, y: i64 = 0, w: i64 = 0, h: i64 = 0, scale: i64 = 1 }
@@ -126,6 +136,8 @@ fn Guest.note(mut g: Guest, w: World, object: u32, opcode: u32, body: [u8]) {
         g.make(word(body, body.len() - 4), kind, word(body, body.len() - 8))
         return
     }
+    if of.kind is .WlSurface && opcode == 1 && body.len() >= 4 { g.attached.retain { x => x.0 != object }; g.attached.push((object, word(body, 0))) }
+    if of.kind is .WlSurface && opcode == 6 { for x in g.attached { if x.0 == object { g.shows.push(x.1) } } }
     let at: u64 = 0
     for letter in std.bytes.of_str(shape.args) {
         if letter == '?' || letter == 'h' { continue }
@@ -150,6 +162,9 @@ fn Guest.drop(mut g: Guest, id: u32) {
     g.inside.retain { x => x.0 != id && x.1 != id }
     g.shown.retain { x => x.0 != id && x.1 != id }
     g.told.retain { x => x.0 != id }
+    g.hands.retain { x => x.id != id }
+    // A button that is let go of after that is not said to it.
+    for i in 0..g.hands.len() { if !g.inside.any({ k => k.0 == g.hands[i].id }) { g.hands[i].down.clear() } }
     without(mut g.locked, id)
     without(mut g.answered, id)
     g.lights.retain { x => x.0 != id }
@@ -209,6 +224,7 @@ pub fn Guest.hear(mut g: Guest, mut w: World) -> str {
     let sends: u64 = 0
     g.heard.clear()
     g.released.clear()
+    g.showed = std.mem.replace(mut g.shows, [])
     let at: u64 = 0
     while at < all.bytes.len() {
         if at + 8 > all.bytes.len() { return "half a message" }
@@ -226,6 +242,31 @@ pub fn Guest.hear(mut g: Guest, mut w: World) -> str {
         at += size
     }
     if maps + sends != all.passed.len() || sends != given { return "an event without its descriptor" }
+    for h in g.hands { if h.open && g.object(h.id).version >= 5 { return "news of pointer ${h.id} without a frame" } }
+    ""
+}
+
+/// What a hand did, by a keyboard or a pointer.
+fn Guest.feel(mut g: Guest, id: u32, kind: scoot.wire.Kind, opcode: u32, x: Vec<u32>, text: [u8]) -> str {
+    if !(kind is .WlPointer | .WlKeyboard) || g.is_spent(id) { return "" }
+    if !g.hands.any({ h => h.id == id }) { g.hands.push(Hand { id }) }
+    let i = g.hands.find_index({ h => h.id == id }) ?? 0
+    // All that a pointer says of one moment ends with a frame.
+    if kind is .WlPointer { g.hands[i].open = opcode != 5 }
+    let presses = kind is .WlPointer && opcode == 3 || kind is .WlKeyboard && opcode == 3
+    match (kind, opcode) {
+        (.WlPointer, 0) => { g.hands[i].x = x[2].to_i32(); g.hands[i].y = x[3].to_i32(); g.hands[i].moved = false; g.hands[i].down.clear() }
+        (.WlPointer, 2) => { g.hands[i].x = x[1].to_i32(); g.hands[i].y = x[2].to_i32(); g.hands[i].moved = true }
+        (.WlKeyboard, 1) => { g.hands[i].down.clear(); for k in 0..text.len() / 4 { g.hands[i].down.push(word(text, k * 4)) }; g.hands[i].mods = .None }
+        (.WlKeyboard, 4) => { g.hands[i].mods = .Some([x[1], x[2], x[3], x[4]]) }
+        (.WlPointer, 1) | (.WlKeyboard, 2) => { g.hands[i].down.clear(); g.hands[i].been = true }
+        _ => {}
+    }
+    if !presses { return "" }
+    if x[3] == 1 && g.hands[i].down.contains(x[2]) { return "pressed twice" }
+    // One that came while it was down hears it go up.
+    if x[3] == 0 && !g.hands[i].down.contains(x[2]) && g.hands[i].been { return "let go of what was not pressed" }
+    if x[3] == 1 { g.hands[i].down.push(x[2]) } else { g.hands[i].down.retain { k => k != x[2] } }
     ""
 }
 
@@ -270,7 +311,8 @@ fn Guest.take(mut g: Guest, object: u32, opcode: u32, body: [u8]) -> str {
         maybe = false
     }
     if at != body.len() { return "too long" }
-    let why = g.mean(object, of.kind, opcode, words, body[text.at..text.at + text.len])
+    let why = g.feel(object, of.kind, opcode, words, body[text.at..text.at + text.len])
+    if why.is_empty() { why = g.mean(object, of.kind, opcode, words, body[text.at..text.at + text.len]) }
     if shape.destroys { g.drop(object) }
     why
 }

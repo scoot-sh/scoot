@@ -404,7 +404,7 @@ priv fn points_well(seed: u64) -> str needs { scoot.sys.Sys, std.os.Libc, std.sy
         swap.drew(news)
         let .Some((i, stale)) = swap.take() else { continue }
         let clean = painter.frame.clone()
-        painter.lay(mut p.w, mut hand, mut shapes)
+        let laid = painter.lay(mut p.w, mut shapes)
         for r in 0..stale.n {
             let part = stale.rects[r]
             for y in part.y0..part.y1 {
@@ -412,7 +412,7 @@ priv fn points_well(seed: u64) -> str needs { scoot.sys.Sys, std.os.Libc, std.sy
                 buffers[i].copy_from_slice(from, painter.frame, from, to - from)
             }
         }
-        painter.lift(hand)
+        painter.lift(laid)
         why = difference(painter.frame, clean, 400)
         // Both map at the same place.
         painter.close()
@@ -439,8 +439,8 @@ test "a screen's buffers have the pointer where it is, and the frame never does"
 fn warm_hand(mut w: World, mut p: scoot.paint.Painter, mut h: scoot.paint.Hand, mut shapes: scootcursor.Cursors, x: f64) -> u64 needs { scoot.sys.Sys, std.sys.Fs } {
     w.point(1, x, 40.0)
     let news = p.follow(mut h, w, mut shapes)
-    p.lay(mut w, mut h, mut shapes)
-    p.lift(h)
+    let laid = p.lay(mut w, mut shapes)
+    p.lift(laid)
     w.clients[0].out.bytes.clear()
     news.n
 }
@@ -466,8 +466,8 @@ test "a warm move of the pointer takes no memory, and a new picture is noticed" 
         assert w.seat.cursor is .Surface { .. }
         w.point(1, 60.2, 40.0)
         let _ = p.follow(mut h, w, mut shapes)
-        p.lay(mut w, mut h, mut shapes)
-        p.lift(h)
+        let laid = p.lay(mut w, mut shapes)
+        p.lift(laid)
         for i in 0u64..4 { assert warm_hand(mut w, mut p, mut h, mut shapes, 61.0 + i.to_f64()) == 2 }
         // The same picture drawn again is another one, wherever it is.
         assert !p.hand_moved(h, w, mut shapes)

@@ -2,21 +2,22 @@
 /// nothing but its buffers. A window's host draws its own.
 namespace scoot.paint
 
-/// Where the pointer's picture is, and which one it is.
+/// Where the pointer's picture is, and which one it is. "wide": also of what is past
+/// the edges, as in a corner two sizes of it may have the same place.
 @derive(Copy, Eq)
-priv struct Track { at: scoot.world.Rect = scoot.world.Rect {}, of: u64 = 0 }
+priv struct Track { at: scoot.world.Rect = scoot.world.Rect {}, of: u64 = 0, wide: i64 = 0 }
 
 pub struct Hand {
     /// As the buffers were last told.
     priv shown: Track = Track {}
-    priv under: scoot.world.Rect = scoot.world.Rect {}
 }
 
 pub fn Hand.new() -> Hand { Hand {} }
 
 priv fn Painter.track(mut p: Painter, w: scoot.world.World, mut shapes: scootcursor.Cursors) -> Track needs { std.sys.Fs } {
     let .Some(tip) = w.pointer_near(p.output) else { return Track {} }
-    let t = Track { at: p.pointer_box(w, mut shapes, tip.x, tip.y).both(scoot.world.Rect.sized(0, 0, p.width, p.height)) }
+    let all = p.pointer_box(w, mut shapes, tip.x, tip.y)
+    let t = Track { at: all.both(scoot.world.Rect.sized(0, 0, p.width, p.height)), wide: all.width() }
     if t.at.is_empty() { return Track {} }
     // Shapes are few; a surface's pieces have keys far above them.
     if w.seat.cursor is .Shape(n) { t.of = n.to_u64() + 1; return t }
@@ -47,7 +48,8 @@ pub fn Painter.follow(mut p: Painter, mut h: Hand, w: scoot.world.World, mut sha
     d
 }
 
-/// Puts the pointer on the frame, until `lift`.
-pub fn Painter.lay(mut p: Painter, mut w: scoot.world.World, mut h: Hand, mut shapes: scootcursor.Cursors) needs { scoot.sys.Sys, std.sys.Fs } { h.under = p.stamp(mut w, mut shapes) }
+/// Puts the pointer on the frame, until `lift` with what this says. Not a matter of
+/// the `Hand`: a screen that refuses the frame may get a new one of those.
+pub fn Painter.lay(mut p: Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors) -> scoot.world.Rect needs { scoot.sys.Sys, std.sys.Fs } { p.stamp(mut w, mut shapes) }
 
-pub fn Painter.lift(mut p: Painter, h: Hand) { p.unstamp(h.under) }
+pub fn Painter.lift(mut p: Painter, laid: scoot.world.Rect) { p.unstamp(laid) }
