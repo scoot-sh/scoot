@@ -64,3 +64,15 @@ test "the password reaches the checker, whole and once" {
         c.stop()
     }
 }
+
+test "one that takes its time is waited for, one that says something else is not used, and a new one ends the last" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let slow = script("sleep .2; printf R >&0; exec sleep 60")
+        assert slow.start() == "" && slow.answers(60_000)
+        let first = slow.child.pid
+        assert slow.start() == "" && slow.child.pid != first && !std.sys.Fs.exists("/proc/${first}")?
+        slow.stop()
+        let odd = script("printf N >&0; exec sleep 60")
+        assert odd.start() == "" && !odd.answers(60_000) && odd.socket == -1
+    }
+}

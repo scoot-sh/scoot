@@ -1,0 +1,30 @@
+namespace scootlock.stage
+
+priv fn read_in(dir: str, text: str) -> (Settings, str) needs { std.sys.Host, std.os.Libc } fails { std.sys.IoError, std.Malformed } {
+    if text != "" { std.sys.Fs.write("${dir}/scoot/lock.toml", std.bytes.of_str(text))? }
+    provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("XDG_CONFIG_HOME", dir)?) } { load() }
+}
+
+test "a file that cannot be used is told of and left, and none at all is no fault" {
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("stage") { dir =>
+            std.sys.Fs.create_dir("${dir}/scoot")?
+            let (none, quiet) = read_in(dir, "")?
+            assert quiet == "" && none.key is .None && none.command == ["orca"]
+            let (own, well) = read_in(dir, "[screen-reader]\nkey = false\ncommand = [\"my-reader\", \"-x\"]\n")?
+            assert well == "" && own.key == .Some(false) && own.command == ["my-reader", "-x"]
+            let (s, why) = read_in(dir, "[screen-reader]\nkey = 3\n")?
+            assert why == "${dir}/scoot/lock.toml: `screen-reader.key` must be true or false; using the defaults" && s.command == ["orca"]
+        }?
+    }
+}
+
+test "keys that are off start nothing, and a reader that is missing is a fault only where one was asked for" {
+    let s = Settings { command: ["orca"] }
+    assert choose(s, "/bin/orca") is .Run
+    assert choose(s, "") is .Leave(why) && why.contains("`orca` is not installed; Super+Alt+S does nothing")
+    s.key = .Some(true)
+    assert choose(s, "/bin/orca") is .Run && choose(s, "") is .Miss(why) && why.contains("not on PATH")
+    s.key = .Some(false)
+    assert choose(s, "/bin/orca") is .Leave(why) && why.contains("is turned off") && choose(s, "") is .Leave(_)
+}

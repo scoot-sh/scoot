@@ -3,8 +3,8 @@
 namespace scootui.pretend
 
 /// The keys there are, by the kernel's numbers, and what they give, with Shift too.
-priv const KEYS: [(u32, str); 26] = [
-    (1, "Escape"), (14, "BackSpace"), (15, "Tab, ISO_Left_Tab"), (16, "q, Q"), (18, "e, E"), (23, "i, I"), (24, "o, O"), (25, "p, P"), (28, "Return"), (30, "a, A"), (35, "h, H"), (36, "j, J"), (37, "k, K"),
+priv const KEYS: [(u32, str); 28] = [
+    (1, "Escape"), (14, "BackSpace"), (15, "Tab, ISO_Left_Tab"), (16, "q, Q"), (18, "e, E"), (22, "u, U"), (23, "i, I"), (24, "o, O"), (25, "p, P"), (28, "Return"), (30, "a, A"), (31, "s, S"), (35, "h, H"), (36, "j, J"), (37, "k, K"),
     (38, "l, L"), (44, "z, Z"), (49, "n, N"), (57, "space"), (102, "Home"), (103, "Up"), (104, "Prior"), (105, "Left"), (106, "Right"), (107, "End"), (108, "Down"), (109, "Next"), (111, "Delete"),
 ]
 priv const MODIFIERS: [(u32, str, str); 3] = [(42, "Shift_L", "Shift"), (29, "Control_L", "Control"), (58, "Caps_Lock", "Lock")]

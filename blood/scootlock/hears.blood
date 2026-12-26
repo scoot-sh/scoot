@@ -50,21 +50,29 @@ pub fn Hears.say(mut h: Hears, text: str, on_row: bool) { if h.way.len() > 0 { h
 /// Tells who listens what the screen shows, and says what is wrong with the way
 /// there, once.
 pub fn Hears.tell(mut h: Hears, card: scootui.draw.card.Card, clock: scootui.draw.clock.Clock, types: bool, bound: scootui.draw.bound.Bound) -> str needs { std.os.Libc, dbus.sys.Sys } {
-    if h.way.len() == 0 { return "" }
-    if h.way[0].screen.wanted() {
-        let tone = scootui.draw.aloud.row(card.row, bound, mut h.words)
-        table(mut h.way[0].screen.next, card, clock, types, h.words, tone.hint)
-        if tone.hint { h.words.clear() }
-        h.spoken.row(mut h.way[0].screen, STATUS, h.words, tone.urgent, tone.counts)
-        h.spoken.caps(mut h.way[0].screen, CAPS, card.caps_lock)
-        h.way[0].commit()
+    let wrong = ""
+    for w in mut h.way {
+        if w.screen.wanted() {
+            show(mut w.screen, mut h.spoken, mut h.words, card, clock, types, bound)
+            w.commit()
+        }
+        w.finish()
+        match w.trouble() {
+            .None => {}
+            .Absent(why) => wrong = "screen reader: no session bus (${why}); waiting for one"
+            .Off(why) => wrong = "screen reader: off, ${why}: a screen reader cannot read this screen"
+        }
     }
-    h.way[0].finish()
-    match h.way[0].trouble() {
-        .None => ""
-        .Absent(why) => "screen reader: no session bus (${why}); waiting for one"
-        .Off(why) => "screen reader: off, ${why}: a screen reader cannot read this screen"
-    }
+    wrong
+}
+
+/// Writes down what the screen shows, and what is to be said of it.
+fn show(mut s: dbus.a11y.Screen, mut spoken: dbus.a11y.Spoken, mut words: Vec<u8>, card: scootui.draw.card.Card, clock: scootui.draw.clock.Clock, types: bool, bound: scootui.draw.bound.Bound) {
+    let tone = scootui.draw.aloud.row(card.row, bound, mut words)
+    table(mut s.next, card, clock, types, words, tone.hint)
+    if tone.hint { words.clear() }
+    spoken.row(mut s, STATUS, words, tone.urgent, tone.counts)
+    spoken.caps(mut s, CAPS, card.caps_lock)
 }
 
 fn table(mut t: dbus.a11y.Tree, card: scootui.draw.card.Card, clock: scootui.draw.clock.Clock, types: bool, row: [u8], hint: bool) {
