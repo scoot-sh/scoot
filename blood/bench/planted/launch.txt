@@ -263,3 +263,27 @@ if e.keys.len() > e.table.len() {
 
 ====
 >>>>
+
+<<<< scootlaunch/begin.blood  # a wrong line keeps the window shut
+        if given is .Some(_) && !refused { fail
+====
+        if given is .Some(_) { fail
+>>>>
+
+<<<< scootlaunch/begin.blood  # a named file that is not there is passed over
+    if given is .Some(_) && !there { fail
+====
+    if given is .Some(_) && there && config.rows < 0 { fail
+>>>>
+
+<<<< scootlaunch/begin.blood  # a font of the file that is of no use keeps the window shut
+        if given is .Some(_) || w.given == "" { fail
+====
+        if true { fail
+>>>>
+
+<<<< scootlaunch/files.blood  # the line is not said
+common.settings_line.placed(bytes, why, "config refused: ")
+====
+why
+>>>>

@@ -173,6 +173,7 @@ in e1c2ab9c6, as `blood/*.md`.
 | B17 | All programs with words: letters that the font lacks are boxes, though a font that has them is installed: with DejaVu and Noto CJK every title in Japanese is. Only the bar can be told of another | live | `scootui/src/text.rs` |
 | B18 | All programs with words: a variable CFF font of several parts is drawn with the routines of its first part, and the regions a part begins with are passed over. Noto CJK has neither | read | `ttf-parser` 0.25.1, `cff2.rs` |
 | B19 | A reload that changes more than looks (the height, the lists of modules, a table) forgets what `scootbar msg set` said to push modules and the bell's count: they show their placeholder until somebody says it again | live | `modules/push`, `modules/bell` |
+| B20 | **No bar at all** after a login with one wrong line in `bar.toml`, or a `font` in it that is gone: it ends with 1, and its words go to a log that nobody looks at | live | `main.rs`, `run_daemon`: `return ExitCode::FAILURE` |
 
 ## scootlaunch
 
@@ -188,6 +189,7 @@ in e1c2ab9c6, as `blood/*.md`.
 | L8 | The switcher shows fewer cards than there is room for at 1.5 | read | `switcher.rs` |
 | L9 | An empty `XDG_CONFIG_HOME` gives a path in the current folder | read | |
 | L10 | `a\\\\;b` in a list is read as an escaped semicolon. **Blood does the same** | read | |
+| L11 | The launcher does not open with one wrong line in `launch.toml`, or a `font` in it that is gone; pressed from a key, that is seen as nothing happening | live | `panel.rs`, "bad is a loud refusal" |
 
 ## scootnotify
 
