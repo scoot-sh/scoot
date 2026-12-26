@@ -49,7 +49,7 @@ class Client:
         self.sock.connect(os.path.join(world.dir, 'wayland-1'))
         self.sock.settimeout(5)
         self.things, self.counts, self.free = {}, {}, []
-        self.next, self.have, self.fds, self.gone = 2, b'', [], False
+        self.next, self.have, self.fds, self.gone, self.sent = 2, b'', [], False, 0
         # What was said since the last look, and the last event of each kind.
         self.log, self.last, self.got = [], {}, []
         self.display = self.thing('wl_display', 1, 1)
@@ -91,6 +91,9 @@ class Client:
             else:
                 s = x if isinstance(x, bytes) else x.encode() + b'\0' if kind == 'string' else x
                 body += struct.pack('=I', len(s)) + s + b'\0' * (-len(s) % 4)
+        # When each surface committed last, for whoever asks what counts already.
+        self.sent += 1
+        if thing.iface == 'wl_surface' and IFACES[thing.iface][0][op][0] == 'commit': thing.committed = self.sent
         data = struct.pack('=II', thing.id, (len(body) + 8) << 16 | op) + body
         try:
             self.sock.sendmsg([data], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array('i', fds))] if fds else [])

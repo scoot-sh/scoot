@@ -23,7 +23,6 @@ class Knows:
         self.dead.add(label)
         for k, x in list(self.now.items()):
             if k.split(' ')[0] == label: del self.now[k]
-            elif ' zwp_text_input_v3' in ' ' + k and x == label: self.now[k] = None
             elif k.endswith(' on') and isinstance(x, tuple): self.now[k] = tuple(y for y in x if y != label)
             elif x == label or isinstance(x, tuple) and x and x[0] == label: self.now[k] = None
 
@@ -93,7 +92,7 @@ class Knows:
         elif i == 'ext_workspace_handle_v1':
             if name == 'removed': self.spaces.pop(t, None)
             elif name != 'id': self.spaces[t][name] = str(v[0])
-        elif i == 'zwp_text_input_v3' and name in ('enter', 'leave'): self.c.came = name == 'enter'; n[l] = _name(v[0]) if name == 'enter' else None
+        elif i == 'zwp_text_input_v3' and name in ('enter', 'leave'): self.c.came = name == 'enter'; n[l] = _name(v[0]) if name == 'enter' and _name(v[0]) not in self.dead else None
         elif i == 'zwp_input_method_v2' and name != 'unavailable':
             if name in ('activate', 'deactivate'): n[l + ' active'] = name == 'activate'
             elif name == 'done': t.count = getattr(t, 'count', 0) + 1

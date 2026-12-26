@@ -1,6 +1,10 @@
 """What Rust and Blood say differently on purpose, or for good reason: one function each,
 that knows its case (twin_state.Case) and says whether this is it."""
+import twin_steps
+
 WANTED = []
+# And of the pictures, where: one function each, that gives a function of a pixel's place, or None.
+PLACES = []
 # As far as a ring reaches beyond its window, in the output's own pixels at scale 1.
 RING = 8
 
@@ -17,12 +21,27 @@ def is_shut(x): return 'True' in str(x.blood.get('ipc locked')) or any(m.kind ==
 def seen(x, name): return any(x.blood.get(f'ipc windows {k.split(" ")[2]} visible') for k, v in x.blood.items() if k.startswith('ipc windows ') and k.endswith(' app_id') and v == name)
 
 
-def frames(x, output):
-    """The windows on that output that show nothing, as (x, y, w, h) of their place."""
-    ids = {k.split(' ')[2]: v for k, v in x.blood.items() if k.startswith('ipc windows ') and k.endswith(' app_id')}
-    for i, app in ids.items():
-        at = lambda f: x.blood.get(f'ipc windows {i} {f}')
-        if at('visible') and not shown(x, app): r = at('rect'); yield r['x'], r['y'], r['w'] if 'w' in r else r['width'], r['h'] if 'h' in r else r['height']
+def place(f): PLACES.append(f); return f
+
+
+def on_screen(x, rect):
+    """A window's rectangle as IPC has it, on the picture this is about: left, top, right, bottom in logical pixels."""
+    at = x.blood.get(f'ipc outputs {x.name} rect') or {'x': 0, 'y': 0}
+    l, t = rect['x'] - at['x'], rect['y'] - at['y']; return l, t, l + rect['width'], t + rect['height']
+
+
+def rects(x, apps, sides=('blood',)):
+    """Where the windows of those apps are on it, as each of `sides` says."""
+    keys = [k[:-6] + 'rect' for k, v in x.blood.items() if k.startswith('ipc windows ') and k.endswith(' app_id') and v in apps]
+    return [on_screen(x, r) for k in keys for side in sides if (r := getattr(x, side).get(k))]
+
+
+@wanted
+def each_pixel_has_its_reason(x):
+    """Every pixel that differs is at one of the PLACES below."""
+    if not (x.key.startswith('picture ') and hasattr(x.a, 'only_in') and hasattr(x.b, 'only_in')): return False
+    k = float(x.blood.get(f'ipc outputs {x.name} scale', 1)); there = [at for f in PLACES if (at := f(x)) is not None]
+    return bool(there) and x.a.only_in(x.b, lambda px, py: any(at(px / k, py / k) for at in there))
 
 
 @wanted
@@ -35,17 +54,20 @@ def words_of_a_bad_config(x):
 @wanted
 def no_ring_around_nothing(x):
     """PARITY.md: a window that shows nothing has no ring yet, and no keyboard."""
-    if x.key.startswith('picture ') and hasattr(x.a, 'far') and hasattr(x.b, 'far'):
-        k = float(x.blood.get(f'ipc outputs {x.key.split(" ")[1]} scale', 1))
-        rings = [(k * (l - RING), k * (t - RING), k * (l + w + RING), k * (t + h + RING), k * (l + 2), k * (t + 2), k * (l + w - 2), k * (t + h - 2)) for l, t, w, h in frames(x, x.name)]
-        return bool(rings) and x.a.only_in(x.b, lambda px, py: any(l <= px < r and t <= py < b and not (il <= px < ir and it <= py < ib) for l, t, r, b, il, it, ir, ib in rings))
     who = x.key.split(' ')[0]; on = x.rust.get(who + ' wl_keyboard1')
     if ' zwp_text_input_v3' in x.key: return type(x.a) is str and x.a in x.room.made and not shown(x, x.a)
     if x.key.endswith(' mods'): return x.b == 'nothing' and type(on) is tuple and not shown(x, on[0])
     if x.key.endswith(' active'): return x.a is True and any(' zwp_text_input_v3' in k and type(v) is str and v in x.room.made and not shown(x, v) for k, v in x.rust.items())
-    if x.key.endswith(' selection'): return x.b in (None, 'nothing') and type(on) is tuple and not shown(x, on[0]) and x.blood.get(who + ' wl_keyboard1') is None
+    if x.key.endswith(' selection'): return type(on) is tuple and not shown(x, on[0]) and x.blood.get(who + ' wl_keyboard1') is None
     if ' wl_keyboard' in x.key and x.key.endswith(': this step'): return x.b == 'nothing' and type(on) is tuple and not shown(x, on[0]) and all(k[0] == 'key' for k in x.a)
     return ' wl_keyboard' in x.key and type(x.a) is tuple and x.b in (None, 'nothing') and len(x.a) > 0 and x.room.made.get(x.a[0]) is not None and x.room.made[x.a[0]].kind == 'window' and not shown(x, x.a[0])
+
+
+@place
+def rings_around_nothing(x):
+    """The same."""
+    rings = rects(x, {m.name for m in x.room.made.values() if m.kind == 'window' and not getattr(m, 'up', False)} | {v for k, v in x.blood.items() if k.startswith('ipc windows ') and k.endswith(' app_id') and v not in x.room.made})
+    return (lambda px, py: any(l - RING <= px < r + RING and t - RING <= py < b + RING and not (l + 2 <= px < r - 2 and t + 2 <= py < b - 2) for l, t, r, b in rings)) if rings else None
 
 
 @wanted
@@ -111,17 +133,21 @@ def a_hidden_window_is_told_when_it_comes_back(x):
     return False
 
 
+def apart(x): return {m.name for m in x.room.made.values() if getattr(m, 'apart', False)}
+
+
 @wanted
-def and_shows_what_it_drew_for_it(x):
+def and_is_as_large_as_it_drew(x):
     """The same: until it draws anew, such a window is as large as it was told by each."""
-    apart = {m.name for m in x.room.made.values() if getattr(m, 'apart', False)}
-    rects = [(x.rust.get(f[:-6] + 'rect'), x.blood[f[:-6] + 'rect']) for f, v in x.blood.items() if f.startswith('ipc windows ') and f.endswith(' app_id') and v in apart]
-    if x.key.startswith('ipc windows ') and x.key.endswith(' rect'): return any(a == x.a and b == x.b and a and (a['x'], a['y']) == (b['x'], b['y']) for a, b in rects)
-    # Its limits too it has forgotten, in Rust not: RUST-BUGS.md S70.
-    if x.key.startswith('ear of columns: ') and apart: plain = lambda e: {**e, 'columns': [{**c, 'x': 0, 'width': 0} for c in e['columns']]}; return type(x.a) is type(x.b) is dict and plain(x.a) == plain(x.b)
-    if not (x.key.startswith('picture ') and rects and hasattr(x.a, 'only_in') and hasattr(x.b, 'only_in')): return False
-    k = float(x.blood.get(f'ipc outputs {x.key.split(" ")[1]} scale', 1))
-    return x.a.only_in(x.b, lambda px, py: any(-RING <= px / k - r['x'] <= r['width'] + RING and -RING <= py / k - r['y'] <= r['height'] + RING for both in rects for r in both if r))
+    if not (x.key.startswith('ipc windows ') and x.key.endswith(' rect') and x.blood.get(x.key[:-4] + 'app_id') in apart(x)): return False
+    return type(x.a) is type(x.b) is dict and (x.a['x'], x.a['y']) == (x.b['x'], x.b['y'])
+
+
+@place
+def what_it_drew_for_the_older_size(x):
+    """The same."""
+    all = rects(x, apart(x), ('rust', 'blood'))
+    return (lambda px, py: any(l - RING <= px <= r + RING and t - RING <= py <= b + RING for l, t, r, b in all)) if all else None
 
 
 @wanted
@@ -158,16 +184,17 @@ def what_is_covered_is_on_no_output(x):
     m = x.room.made.get(x.name)
     if not x.key.endswith(' on') or m is None or x.a in ('nothing', ()) or x.b not in ('nothing', ()): return False
     while m.kind in ('part', 'popup'):
-        if m.kind == 'part' and getattr(m, 'drawn', 0) == getattr(m, 'hid', 0): return True
+        if m.kind == 'part' and (getattr(m, 'drawn', 0) == getattr(m, 'hid', 0) or twin_steps.waits(m)): return True
         m = m.over
     if m.name not in x.room.made or m.kind == 'window' and not seen(x, m.name): return True
     return m.kind == 'layer' and any(k.endswith(' fullscreen') and v and x.blood.get(k[:-10] + 'visible') for k, v in x.blood.items() if k.startswith('ipc windows '))
 
 
-@wanted
+@place
 def who_locks_and_dies_is_told_of(x):
     """PARITY.md: Blood says on the red screen how to get out of it; in Rust it is only red."""
-    return x.key.startswith('picture ') and 'True' in str(x.blood.get('ipc locked')) and not any(m.kind == 'lock' for m in x.room.made.values()) and hasattr(x.a, 'only_in') and hasattr(x.b, 'w') and x.a.only_in(x.b, lambda px, py: x.b.w * .1 < px < x.b.w * .9)
+    if 'True' not in str(x.blood.get('ipc locked')) or any(m.kind == 'lock' for m in x.room.made.values()): return None
+    w = x.b.w / float(x.blood.get(f'ipc outputs {x.name} scale', 1)); return lambda px, py: w * .1 < px < w * .9
 
 
 @wanted
@@ -205,15 +232,13 @@ def a_second_frame_is_answered_too(x):
     return x.key.endswith('.frame configure') and x.a == 'nothing' and any(t.label == x.name and 'frame' in getattr(m, 'twice', ()) for m in x.room.made.values() for t in m.late.values())
 
 
-@wanted
+@place
 def who_gives_its_frame_back_draws_its_own(x):
     """RUST-BUGS.md S78: without its decoration a window draws its frame itself, and has the color of
     the ring under its corners; in Rust it keeps the look it had."""
-    if not (x.key.startswith('picture ') and hasattr(x.a, 'only_in') and hasattr(x.b, 'only_in')): return False
-    k = float(x.blood.get(f'ipc outputs {x.key.split(" ")[1]} scale', 1)); back = {m.name for m in x.room.made.values() if 'frame' in getattr(m, 'twice', ()) and 'frame' not in m.late}
-    all = [x.blood[f[:-6] + 'rect'] for f, v in x.blood.items() if f.startswith('ipc windows ') and f.endswith(' app_id') and v in back]
-    far = lambda p, at, size: -RING <= p / k - at <= 25 or -RING <= at + size - p / k <= 25
-    return bool(all) and x.a.only_in(x.b, lambda px, py: any(far(px, r['x'], r['width']) and far(py, r['y'], r['height']) for r in all))
+    all = rects(x, {m.name for m in x.room.made.values() if 'frame' in getattr(m, 'twice', ()) and 'frame' not in m.late})
+    near = lambda p, a, b: -RING <= p - a <= 25 or -RING <= b - p <= 25
+    return (lambda px, py: any(near(px, l, r) and near(py, t, b) for l, t, r, b in all)) if all else None
 
 
 @wanted
@@ -244,3 +269,9 @@ def what_is_above_has_the_pointer(x):
         if getattr(m, 'under', False): return type(x.b) is tuple and bool(x.b)
         m = m.over
     return False
+
+
+@wanted
+def a_picture_that_went_unseen_was_discarded(x):
+    """RUST-BUGS.md S82: a program that closes its window before its picture was shown never hears that it was not."""
+    return x.a == 'nothing' and x.b == [('discarded',)] and x.room.verb == 'close'

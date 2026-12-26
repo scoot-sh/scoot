@@ -157,8 +157,17 @@ class Made:
 
 
 def fill(x, w, h, color=None):
-    c = x.client; x.color = color or getattr(x, 'color', COLORS[0]); b = c.buffer(w, h, x.color); x.drawn = getattr(x, 'drawn', 0) + 1; b.label = f'{x.name}.picture{x.drawn}'
+    c = x.client; x.color = color or getattr(x, 'color', COLORS[0]); b = c.buffer(w, h, x.color); x.size, x.filled = (w, h), c.sent; x.drawn = getattr(x, 'drawn', 0) + 1; b.label = f'{x.name}.picture{x.drawn}'
     x.s.attach(b, 0, 0); x.s.damage_buffer(0, 0, w, h)
+
+
+def waits(x):
+    """Whether a part's picture is kept until what it hangs off commits."""
+    of, y = None, x
+    while y.kind == 'part':
+        if not y.free: of = y.over
+        y = y.over
+    return of is not None and hasattr(x, 'filled') and getattr(of.s, 'committed', 0) < x.filled
 
 
 def answers(x, how):
@@ -214,9 +223,13 @@ def do_hide(r, n, name):
     x = r.of(name, 'window')
     # Rust leaves the menus of a hidden window up; its program takes them down.
     for y in [y for y in r.made.values() if y.kind == 'popup' and y.over is x]: r.close(y)
-    if r.pressed == name: r.lift()
+    y = r.made.get(r.pressed)
+    while y is not None and y.kind == 'part': y = y.over
+    if y is x: r.lift()
     # Of one that is both fullscreen and maximized Rust keeps the second: RUST-BUGS.md S73.
     if any(v.get('app_id') == name and v.get('fullscreen') for v in r.w.ask(type='windows')['windows']): x.top.unset_maximized()
+    # Its limits go with its picture, as the protocol has it; in Rust they stay: RUST-BUGS.md S70.
+    if getattr(x, 'sized', False): x.top.set_min_size(0, 0); x.top.set_max_size(0, 0); x.s.commit(); x.top.set_title('sized by ' + n); x.sized = False
     x.s.attach(None, 0, 0); x.s.commit(); x.ready = x.up = False; x.asleep = True
 
 
@@ -245,7 +258,7 @@ def do_wish(r, n, name, what, *args):
     elif what == 'geometry': x.shell.set_window_geometry(*args); x.s.commit()
     elif what in ('set_min_size', 'set_max_size'):
         # Rust looks at these when the title changes, the app id or the parent: RUST-BUGS.md S70.
-        getattr(x.top, what)(*args); x.s.commit(); x.top.set_title('sized by ' + n)
+        getattr(x.top, what)(*args); x.s.commit(); x.top.set_title('sized by ' + n); x.sized = True
     elif what == 'frame':
         if getattr(x, 'frame', None) is None: raise Skip
         x.frame.set_mode(args[0])
@@ -255,9 +268,10 @@ def do_wish(r, n, name, what, *args):
 def do_haul(r, n, name, edges):
     """The window asks to be moved, or pulled at its edges, by the button that is down."""
     x = r.of(name, 'window'); c = x.client
-    # One as large as its screen is asked to fit it with each picture, and Rust forgets the pull: RUST-BUGS.md S75.
+    # One as large as its screen, or larger than what panels leave of it, is asked to fit with each
+    # picture, and Rust forgets the pull: RUST-BUGS.md S75.
     mine = [w['rect'] for w in r.w.ask(type='windows')['windows'] if w.get('app_id') == name]
-    if edges and any(m['height'] >= o['rect']['height'] or m['width'] >= o['rect']['width'] for m in mine for o in r.w.ask(type='outputs')['outputs']): raise Skip
+    if edges and any(x.size[0] > m['width'] or x.size[1] > m['height'] or m['height'] >= o['rect']['height'] or m['width'] >= o['rect']['width'] for m in mine for o in r.w.ask(type='outputs')['outputs']): raise Skip
     x.top.move(c.seat, c.pressed) if edges == 0 else x.top.resize(c.seat, c.pressed, edges)
 
 
@@ -357,7 +371,10 @@ def do_repart(r, n, name, what, x=0, y=0):
         if m.free: m.s.commit()
         m.over.s.commit()
     elif what == 'below': m.shell.place_below(m.over.s); m.over.s.commit(); m.under = True
-    else: getattr(m.shell, what)(); m.free = what == 'set_desync'
+    else:
+        getattr(m.shell, what)(); m.free = what == 'set_desync'
+        # What it had kept for its window counts now; in Rust with its next commit: S77.
+        for y in [m] + [y for y in r.made.values() if y.kind == 'part' and y.over is m]: y.s.commit()
 
 
 def do_popup(r, n, over, x, y, w, h, grab, adjust, reactive):
