@@ -65,7 +65,7 @@ at_once "the cgroup itself has room for one" 1 90000 0 1500
 at_once "the one around it has room for two" 2 5000 2000 max
 at_once "what it keeps of files is free" 2 5000 4500 max 2500
 at_once "a cgroup that is full" 1 1000 1200 max
-rm -rf "$dir/proved" "$dir/bin"
+rm -rf "$dir/proved" "${dir:?}/bin"
 # With the store of this checkout Blood runs these tests for another one too, and ends with 0.
 mkdir "$dir/other"
 cp -r "$dir/blood" "$dir/looks" "$dir/scripts" "$dir/other/"
