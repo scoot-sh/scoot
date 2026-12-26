@@ -25,7 +25,7 @@ pub fn shared(pixels: [u8]) -> (i32, i32) needs { Sys, std.os.Libc } fails { std
 test "a dma-buf says how large it is, and nothing else is one" {
     provide { std.sys.Host, std.os.Libc, Sys } {
         let (fd, memory) = shared([1, 2, 3])?
-        if fd < 0 { return }
+        if fd < 0 { std.r#test.fail_msg("there is no /dev/udmabuf") }
         assert dma_size(fd) is .Some(n) && n == 65_536
         assert is_drawn(fd) && start_reading(fd)
         stop_reading(fd)

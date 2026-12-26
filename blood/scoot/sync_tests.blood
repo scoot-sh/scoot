@@ -368,6 +368,23 @@ test "a part that goes is no longer waited for" {
     assert b.on_show() == 0 && b.e.w.clients[0].line.is_empty() && b.e.w.windows[0].phase is .Shown
 }
 
+test "a part of a part that goes shows what it was to show" {
+    let b = bench()
+    let (on, _) = b.part(b.s, false)
+    let (last, _) = b.part(on, true)
+    b.e.w.watches_images = true
+    scoot.ask.wl_surface_attach(mut b.e.g.out, on, b.two, 0, 0)
+    scoot.ask.wl_surface_commit(mut b.e.g.out, on)
+    scoot.ask.wl_surface_attach(mut b.e.g.out, last, SMALL, 0, 0)
+    scoot.ask.wl_surface_commit(mut b.e.g.out, last)
+    b.says()
+    assert b.e.w.clients[0].line.len() == 2
+    // Only the surface, and nothing is said of what tied it to the window.
+    scoot.ask.wl_surface_destroy(mut b.e.g.out, on)
+    b.says()
+    assert b.on_show() == 0 && b.e.w.clients[0].line.is_empty() && b.e.w.clients[0].surfaces[slot_of(b.e.w, b.e.g, last)].buffer != NONE
+}
+
 test "a point that another takes the place of before it counts is told to nobody" {
     let b = bench()
     for n in 5u32..8 {
