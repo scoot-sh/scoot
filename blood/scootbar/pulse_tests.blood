@@ -38,6 +38,21 @@ test "the recorded replies read" {
     assert d.description.view_of().eq(b"MacBook Air J413 Speakers")
 }
 
+test "a device has from one channel to as many as there can be" {
+    let plain = unhex(DEVICE_HEX)
+    // The volumes are the last but the mute: a 'v', how many, and four bytes for each.
+    let at = plain.len() - 10
+    assert plain[at - 1] == 'v' && plain[at] == 2
+    for (n, there) in [(0u64, false), (1, true), (MAX_CHANNELS, true), (MAX_CHANNELS + 1, false)] {
+        let d = plain.view_range(0, at).to_vec()
+        d.push_byte(n.to_u8())
+        for _ in 0..n * 4 { d.push_byte(0) }
+        d.push_byte('0')
+        let r = Reader {}
+        assert device_info(d, mut r) is .Some(_) == there
+    }
+}
+
 test "a reply cut anywhere is malformed" {
     let whole = unhex(DEVICE_HEX)
     for end in 0..whole.len() {

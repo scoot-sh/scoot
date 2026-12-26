@@ -49,3 +49,21 @@ test "each change of an outline counts, whatever number of them there is" {
     f.gvar = scootui.draw.font.Table { at: g, len: f.data.len() - g }
     for (at, want) in [(0i64, [10i64, 20, 110, 60]), (16384, [20, 40, 120, 80]), (8192, [15, 30, 115, 70])] { assert edges(f, 0, [at]) == want }
 }
+
+test "a change may tell of one point alone, and its axis' end may stand in a list for all" {
+    let f = font([])
+    let g = f.data.len()
+    // The second of two ends is this change's; it moves point 0 by 10, and its line with it.
+    put(mut f.data, [1, 0, 1, 2, 0, 26, 2, 0, 0, 30, 0, 7, 7, 0, 16384])
+    put(mut f.data, [1, 8, 6, 0x2001])
+    f.data.push_bytes([1u8, 0, 0, 0, 10, 0x80])
+    f.gvar = scootui.draw.font.Table { at: g, len: f.data.len() - g }
+    for (at, want) in [(0i64, [10i64, 20, 110, 60]), (16384, [20, 20, 120, 60]), (8192, [15, 20, 115, 60])] { assert edges(f, 0, [at]) == want }
+}
+
+test "a change between two ends grows from the one and shrinks to the other" {
+    let f = font([])
+    let at = f.data.len()
+    put(mut f.data, [8192, 0, 16384])
+    for (v, want) in [(0i64, 0.0f32), (4096, 0.5), (8192, 1.0), (12288, 0.5), (16384, 0.0), (-1, 0.0)] { assert weight(f, [v], at, .Some(at + 2)) == want }
+}
