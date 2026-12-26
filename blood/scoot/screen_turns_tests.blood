@@ -1,0 +1,184 @@
+/// What must happen on screens turn by turn, in as few of them as show it.
+namespace scoot.server
+
+@derive(Copy, Eq)
+priv enum Act {
+    Locks
+    Moves
+    /// Windows of a GPU's lie over the edge of the screen, and change.
+    Cut
+    /// A window that could be seen through, and says that it is solid.
+    Solid
+    /// A window that fills the screen goes away.
+    Goes
+}
+
+/// How often a window was given to a plane above ours.
+priv fn rode(ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>) -> u64 { std.sync.Shared.with_mutex<scoot.drm.Books, u64>(ledger, { mut b => b.ways[2] }) }
+
+/// One screen with one window, and then this. What was wrong, or nothing. Windows
+/// of a GPU's need a system that makes dma-bufs; without it they show nothing.
+priv fn playing(act: Act) -> str needs { Backdrop } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
+    // Whatever has a screen may ask how the GPU does.
+    let drawn = act == .Cut || act == .Solid || act == .Goes
+    let (file, memory) = scoot.sys.shared([0])?
+    for x in [file, memory] { if x >= 0 { scoot.sys.close(x) } }
+    if drawn && file < 0 { return "" }
+    if !scoot.easel.open(true, true, 1) { return "another test has the drivers" }
+    let (seat, room) = scoot.seatd.pretended()?
+    let books = scoot.drm.Books.new(scoot.drm.Kind { pointers: drawn, overlays: drawn, sheer: act == .Solid, named: true, scale: 3 }, room.at, 1)
+    books.add(1, 1)
+    books.plug(0, 1)
+    let fd = scoot.tty.card_file()?
+    books.files.push(fd)
+    room.set(scoot.seatd.NEXT, fd.to_u32().to_u64())
+    let ledger = std.sync.Shared.new_mutex<scoot.drm.Books>(move books)
+    defer std.sync.Shared.release_mutex(move ledger)
+    let clock = std.sync.Shared.new_mutex<u64>(5_000_000_000)
+    defer std.sync.Shared.release_mutex(move clock)
+    let (bell, uevents) = scoot.sys.pair()?
+    let wrong = ""
+    provide { std.sys.Stdio.Null, std.sys.Clock.Hand(clock), scoot.drm.Kernel.Booked(ledger, room), scoot_gl.Loader.Easel } {
+        let h = house()?
+        let c = Scene { s: h.server, wires: scoot.tty.Wires { room, bell }, has_images: drawn }
+        let t = scoot.tty.opened(move seat, uevents)?
+        c.wires.files(ledger, 0)
+        c.wires.ring()
+        let own = t.card_file()
+        let (name, wide, high) = t.begins()
+        c.s.world.outputs[0].name = name
+        c.s.world.resize_output(1, wide, high)
+        c.s.tty = .Some(t)
+        if drawn {
+            c.s.gpu = .Some(try { scoot.glass.Gpu.open_on(own)? } catch { scoot_gl.NoGpu { why } => return why })
+            c.s.offer_images()
+        } else { scoot.sys.close(own) }
+        c.s.match_screens()
+        c.opens(drawn, act != .Solid)?
+        wrong = c.rest(ledger, clock, mut std.tape.fresh(1))?
+        match act {
+            .Locks => {
+                c.s.world.shut()
+                for _ in 0..3 {
+                    std.sync.Shared.with_mutex<u64, ()>(clock, { mut n => n += 20_000_000 })
+                    c.turn(ledger)
+                    c.s.mind_guard()
+                    if wrong.is_empty() && !(c.s.world.guard.state is .Closing) { wrong = "locked, and its screen has not said yet that it shows that" }
+                }
+                // No time goes by: after a second it would be locked in any case.
+                for _ in 0..3 {
+                    c.answer(ledger, 7)
+                    c.turn(ledger)
+                    c.s.mind_guard()
+                }
+                if wrong.is_empty() && !(c.s.world.guard.state is .Closed) { wrong = "its screen shows nothing of the session, and it is not locked" }
+            }
+            .Moves => {
+                // Nothing but time brings it on.
+                c.s.world.set_motion(scoot.motion.Settings { on: true, length: 400_000_000, ..c.s.world.motion.settings })
+                c.opens(false, true)?
+                let (moved, turns) = (false, 0u32)
+                while turns < 200 && (!moved || c.s.world.animates_on(1)) {
+                    turns += 1
+                    c.answer(ledger, 7)
+                    std.sync.Shared.with_mutex<u64, ()>(clock, { mut n => n += 20_000_000 })
+                    if c.programs[1].owes() { c.programs[1].draws(mut std.tape.fresh(1))? }
+                    c.turn(ledger)
+                    if c.s.world.animates_on(1) { moved = true }
+                }
+                if wrong.is_empty() && turns == 200 { wrong = if moved { "a movement stops on its way" } else { "nothing moves" } }
+            }
+            .Cut => {
+                for _ in 0..2 { c.opens(true, true)? }
+                let tape = std.tape.fresh(1)
+                let _ = c.rest(ledger, clock, mut tape)?
+                // Not by 8: a program's picture repeats itself after so many.
+                c.s.world.pull(1, 13)
+                // The first lies over the left edge. Another has the plane until this one
+                // alone has changed for a while.
+                let (there, turns) = (false, 0u32)
+                while wrong.is_empty() && !there && turns < 100 {
+                    turns += 1
+                    // All of it is new, so that what is seen of it is too.
+                    c.programs[0].size = (0, 0)
+                    c.programs[0].draws(mut tape)?
+                    wrong = c.rest(ledger, clock, mut tape)?
+                    if wrong.is_empty() { wrong = c.judge(ledger) }
+                    there = std.sync.Shared.with_mutex<scoot.drm.Books, bool>(ledger, { mut b => b.planes.any({ x => x.kind == 0 && x.scans != 0 && x.scans_at.to_x == 0 && x.scans_at.w > 0 }) })
+                }
+                if wrong.is_empty() && !there { wrong = "the window over the edge never gets the plane" }
+            }
+            .Solid => {
+                let tape = std.tape.fresh(1)
+                c.programs[0].is_solid()
+                for _ in 0..4 {
+                    c.programs[0].draws(mut tape)?
+                    if wrong.is_empty() { wrong = c.rest(ledger, clock, mut tape)? }
+                }
+                if wrong.is_empty() && rode(ledger) == 0 { wrong = "a solid window is not on the plane that takes only what can be seen through" }
+            }
+            .Goes => {
+                let tape = std.tape.fresh(1)
+                c.programs[0].fills(true)
+                for _ in 0..4 {
+                    c.programs[0].draws(mut tape)?
+                    if wrong.is_empty() { wrong = c.rest(ledger, clock, mut tape)? }
+                }
+                if wrong.is_empty() && c.s.world.flash.direct == 0 { wrong = "the screen does not read the window's buffer" }
+                let connector = if c.s.tty is .Some(t) { t.on_what()[0].1 } else { 0 }
+                c.programs[0].leaves()
+                let _ = c.programs.try_remove(0)
+                for _ in 0..3 {
+                    std.sync.Shared.with_mutex<u64, ()>(clock, { mut n => n += 20_000_000 })
+                    c.turn(ledger)
+                    // The card has not said that it shows anything else.
+                    if wrong.is_empty() && std.sync.Shared.with_mutex<scoot.drm.Books, bool>(ledger, { mut b => b.seen_on(connector) is .None }) { wrong = "a screen loses the picture that it still shows" }
+                }
+            }
+        }
+        for i in 0..c.programs.len() { c.programs[i].leaves() }
+        std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.ending = true })
+        c.s.close()
+        scoot.sys.close(h.ready)
+        std.sys.Fs.remove_tree(h.dir) ?? ()
+    }
+    if room.get(scoot.seatd.NEXT) != 0 { scoot.sys.close(room.get(scoot.seatd.NEXT).to_i32()) }
+    scoot.sys.close(bell)
+    scoot.easel.close()
+    wrong
+}
+
+test "a session is locked once its screen shows that, and not before" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot.easel.Doors, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.seatd.Pretends } {
+        let wrong = playing(.Locks)?
+        assert wrong == ""
+    } }
+}
+
+test "a movement goes on to its end though nothing else is new" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot.easel.Doors, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.seatd.Pretends } {
+        let wrong = playing(.Moves)?
+        assert wrong == ""
+    } }
+}
+
+test "a window over the edge of the screen lies on a plane as it would be drawn" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot.easel.Doors, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.seatd.Pretends } {
+        let wrong = playing(.Cut)?
+        assert wrong == ""
+    } }
+}
+
+test "a window that says it is solid goes to a plane for what can be seen through" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot.easel.Doors, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.seatd.Pretends } {
+        let wrong = playing(.Solid)?
+        assert wrong == ""
+    } }
+}
+
+test "what a screen still shows is kept for it when its program goes" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot.easel.Doors, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.seatd.Pretends } {
+        let wrong = playing(.Goes)?
+        assert wrong == ""
+    } }
+}

@@ -108,6 +108,15 @@ test "a change that was refused once costs neither the matrix nor the new way" {
     } }
 }
 
+test "a card that never takes all in one change is lit in the old way" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, scoot.seatd.Libs, scoot.seatd.Close, scoot.seatd.Pretends } {
+        let all: Vec<Do> = []
+        for _ in 0..200 { all.push(.Refuse { request: scoot.drm.ATOMIC, code: 22 }) }
+        for x in [good(0, 24, 16), .Tell, .Rest] { all.push(x.clone()) }
+        assert after(PLAIN, 1, [1], all) == ""
+    } }
+}
+
 test "a moment without room for buffers ends no screen" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, scoot.seatd.Libs, scoot.seatd.Close, scoot.seatd.Pretends } {
         let refuse = Do.Refuse { request: scoot.drm.CREATE_DUMB, code: 16 }
@@ -150,6 +159,12 @@ test "what is off is dark, whatever somebody else left on it" {
         start.push(.Leave { dice: HIS })
         start.push(.Back { astray: true })
         assert after(PLAIN, 1, [1], start) == ""
+    } }
+}
+
+test "a screen that was off is switched on, also where a picture alone does not do that" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, scoot.seatd.Libs, scoot.seatd.Close, scoot.seatd.Pretends } {
+        assert after(scoot.drm.Kind { lazy: true, ..PLAIN }, 1, [1], [good(0, 24, 16), .Tell, .Rest, .Power { on: false }, .Rest, .Power { on: true }, .Rest]) == ""
     } }
 }
 

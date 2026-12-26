@@ -27,6 +27,8 @@ pub struct Kind {
     pub balky: bool = false
     /// What lies above reads plain rows only.
     pub picky: bool = false
+    /// What lies above takes only what can be seen through.
+    pub sheer: bool = false
 }
 
 @derive(Copy)

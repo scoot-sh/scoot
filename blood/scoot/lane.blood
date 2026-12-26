@@ -166,7 +166,7 @@ priv fn Lane.guest(mut l: Lane, p: scoot.world.Piece, from: scoot.world.Rect, wi
 }
 
 /// Tells the windows that would suit the screen what it could read.
-priv fn Lane.steer(mut l: Lane, mut w: scoot.world.World, output: u64, pieces: [scoot.world.Piece], whole: Option<u64>, part: Option<u64>, now: u64) {
+fn Lane.steer(mut l: Lane, mut w: scoot.world.World, output: u64, pieces: [scoot.world.Piece], whole: Option<u64>, part: Option<u64>, now: u64) {
     if l.takes is .None {
         let above: Vec<u8> = if l.pair.mid.plane != 0 { scoot.world.steered(w.menu.formats, l.pair.mid_reads, l.pair.named, true, l.lost) } else { [] }
         l.takes = .Some((scoot.world.steered(w.menu.formats, l.pair.reads, l.pair.named, false, l.lost), above))

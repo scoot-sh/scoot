@@ -397,6 +397,21 @@ test "a time from another clock repeats no picture for years" {
     assert drawn(.Some(9 + SECOND), 9) == 9 + SECOND && drawn(.Some(1_798_000_000 * SECOND), 9) == 9
 }
 
+test "after a stop the picture that is still owed has only its time" {
+    provide { std.os.Libc, scootkit.sys.Sys } {
+        let (reader, writer) = std.os.unix_pair()?
+        defer std.os.close_quiet(move reader)
+        defer std.os.close_quiet(move writer)
+        let out = Spout { fd: writer.borrow().raw_fd(), ready: true, signals: -1, stop: true, waits: scootkit.sys.Waits.new() }
+        let f = Film { camera: Camera.new(-1), shape: Shape { width: 2, height: 2, format: XRGB }, memory: -1, slots: Slots {}, reel: Reel { picture: Ppm.new(2, 2) }, out, chunk: [] }
+        f.reel.renew()
+        f.reel.owe(1)
+        assert f.reel.patience(std.perf.now_ns()) == -1
+        f.pour()
+        assert f.reel.fresh == 1 && f.reel.patience(std.perf.now_ns()) >= 0
+    }
+}
+
 test "a full disk is not a reader that has gone" {
     provide { std.os.Libc, scootkit.sys.Sys } {
         let full = std.os.open("/dev/full", std.os.O_WRONLY, 0)?
