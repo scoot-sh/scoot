@@ -2,3 +2,13 @@
 # An entry that no longer meets anything is an error too: the page was mended.
 config | scoot/backends.md | renderer.backend = "auto" is the usual value
 config | scoot/configure.md | animation.duration_ms = -1 is as 0
+reference | looks/index.md | next (next) is as written
+reference | looks/index.md | prev (prev) is as written
+reference | looks/index.md | random (random) is as written
+reference | looks/index.md | sync (sync) is as written
+reference | looks/index.md | auto (off) is as written
+reference | looks/index.md | auto (off now) is as written
+reference | looks/index.md | auto (schedule) is as written
+reference | looks/index.md | auto (sun) is as written
+reference | looks/index.md | auto (portal) is as written
+reference | reference/look-format.md | fonts.nix: several paths

@@ -28,8 +28,15 @@ done
 # Nothing that stays behind may keep it: the descriptor is not handed on.
 [ -n "$ours" ] || { exec 9> "$lock"; flock 9 || exit 1; }
 echo "the room has $card" >&2
+# A scene that pulls the plug may be cut off before it plugs it in again.
+plugged() {
+    for s in /sys/class/drm/"$card"-Virtual-*/status; do
+        [ "$(cat "$s" 2> /dev/null)" != disconnected ] || sudo -n sh -c "echo detect > $s; echo change > /sys/class/drm/$card/uevent"
+    done
+}
+plugged
 room=$(mktemp -d /tmp/blood-vkms.XXXXXX); chmod 755 "$room"
-trap 'rm -rf "$room"' EXIT
+trap 'plugged; rm -rf "$room"' EXIT
 seat=$(stat -c '%i %U' /run/seatd.sock 2> /dev/null)
 export -p | grep -v ' SUDO' > "$room/env"
 printf '%q ' "$@" > "$room/command"

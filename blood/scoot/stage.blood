@@ -176,7 +176,17 @@ fn Server.shine(mut s: Server, id: u64, on: bool) needs { scoot.drm.Kernel, scoo
 }
 
 /// Tells the screens what was drawn on each.
-fn Server.tell_screens(mut s: Server, mut t: scoot.tty.Tty) { for i in 0..t.heads.len() { if s.world.output_at(t.heads[i].output) is .Some(o) && s.world.is_drawn(o) { let d = s.painter.damage_of(t.heads[i].output); t.heads[i].monitor.drew(d); t.heads[i].news.append(d) } } }
+fn Server.tell_screens(mut s: Server, mut t: scoot.tty.Tty) {
+    for i in 0..t.heads.len() {
+        let id = t.heads[i].output
+        if s.world.output_at(id) is .Some(o) && s.world.is_drawn(o) {
+            let d = s.painter.damage_of(id)
+            t.heads[i].monitor.drew(d)
+            t.heads[i].news.append(d)
+            if t.heads[i].lane is .Some(l) && s.painter.leaves_behind(id, l.feed, t.heads[i].monitor) { t.heads[i].monitor.nudge() }
+        }
+    }
+}
 
 /// Takes other sizes for the screens, and answers for those named in `changed`.
 fn Server.take_modes(mut s: Server, o: scoot.options.Options, changed: [str], mut r: Report) needs { Machine, std.Unsafe } {

@@ -12,6 +12,7 @@ pub fn add_target(a: Ask, from: str, trust: bool) needs { std.sys.Fs, std.sys.En
     let .Some(home) = scoot_look.config_home() else { fail no("no home resolves: set XDG_CONFIG_HOME or HOME") }
     let looks = every_look()
     let all = try { read_pack(from, home, looks)? } catch { scootctl.Failed { why } => fail no(one_line(why)) }
+    try { check_single(all, from)? } catch { scootctl.Failed { why } => fail no(one_line(why)) }
     if is_folder(home) { check_free(all, home)? }
     let notes: Vec<str> = []
     if looks.len() == 0 { notes.push("token names were not checked: no looks in the catalog") }
@@ -71,6 +72,19 @@ pub fn read_pack(from: str, home: str, looks: Vec<scoot_look.Look>) -> Vec<Offer
         }
     }
     out
+}
+
+/// A file of a pack has one name. The user's own targets may have more: Nix joins
+/// equal files in its store.
+pub fn check_single(all: Vec<Offered>, from: str) needs { std.sys.Fs, std.os.Libc } fails { scootctl.Failed } {
+    let alone = is_there(std.path.join(from, "target.toml"))
+    for t in all {
+        let folder = if alone { from.clone() } else { std.path.join(from, t.def.name) }
+        for name in ["target.toml", t.def.template] {
+            let path = std.path.join(folder, name)
+            let _ = try { read_single(path, scoot_look.MAX_FILE)? } catch { scootctl.Failed { why } => fail no("target `${t.def.name}`: cannot read ${path}: ${why}") }
+        }
+    }
 }
 
 priv fn read_offered(folder: str, name: str, home: str, looks: Vec<scoot_look.Look>, mut room: u64) -> Offered needs { std.sys.Fs } fails { scootctl.Failed } {

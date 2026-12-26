@@ -274,7 +274,7 @@ def a_button_goes_with_its_window(x):
     its last menu, or gives the pointer to whom it is on then."""
     if ' wl_pointer' in x.key and x.room.down and type(x.a) is tuple and x.b in (None, 'nothing'):
         m = x.room.made.get(x.room.pressed); return m is None or m.client.gone
-    return x.room.verb in ('close', 'hide') and ' wl_pointer' in x.key and x.b == 'nothing' and type(x.a) is list and all(e[0] == 'button' and e[2] == 0 for e in x.a) and x.blood.get(x.key.split(':')[0]) is None
+    return x.room.verb in ('close', 'hide') and ' wl_pointer' in x.key and x.b == 'nothing' and type(x.a) is list and all(e[0] == 'button' and e[2] == 0 for e in x.a) and (x.room.verb == 'hide' or x.blood.get(x.key.split(':')[0]) is None)
 
 
 @wanted

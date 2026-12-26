@@ -87,6 +87,16 @@ pub fn Feed.took(mut f: Feed, c: scoot.monitor.Commit, key: u64) { if c.lends { 
 /// The next image that the screen is done with.
 pub fn Feed.returned(mut f: Feed, m: scoot.monitor.Monitor) -> Option<u64> { if f.loans.len() > m.guests() { f.loans.try_remove(0) } else { .None } }
 
+/// Whether the screen was last given a client's image that is in `pieces` no
+/// more. Also where nothing seen differs it needs a frame then: the client has
+/// its buffer back only when the screen reads another, and may wait for that.
+pub fn Feed.is_behind(f: Feed, m: scoot.monitor.Monitor, pieces: [scoot.world.Piece]) -> bool {
+    if !m.lends() || f.loans.is_empty() { return false }
+    let key = f.loans[f.loans.len() - 1]
+    for p in pieces { if p.image == key { return false } }
+    true
+}
+
 pub fn Feed.lends(f: Feed, key: u64) -> bool { f.loans.contains(key) }
 
 /// All that is lent, for whoever gives it back later.

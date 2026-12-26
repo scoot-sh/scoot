@@ -141,6 +141,26 @@ def full(w):
     c.sock.close(); yield 'the client left'
 
 
+def beyond(w):
+    """A client with two buffers, which waits for the one before, draws only what nobody sees: over
+    the screen's edge, and on all of the screen what is said to be nothing new. It has to go on."""
+    c = d._client(w); s = d._window(c, 700, 500)
+    make = lambda wide, high: [d._params(c, (d.dmabuf(bytes([40, 90, 200, 255]) * (wide * high))[0], 0, wide * 4)).create_immed(wide, high, d.XR, 0) for _ in range(2)]
+
+    def draws(bs, n, *part):
+        for i in range(n):
+            call = s.frame(); s.attach(bs[i % 2], 0, 0); part and s.damage_buffer(*part); s.commit(); other = bs[(i + 1) % 2]; end = time.time() + 2
+            has = lambda x, what: any(t is x and name == what for t, name, _ in c.got)
+            while not (has(call, 'done') and (has(other, 'release') or not i)) and time.time() < end: c.hear(0.02)
+            if time.time() >= end: w.wrong.append(f'after {i} pictures the client still waits: called {has(call, "done")}, given back {has(other, "release")}'); return
+            c.got.clear()
+    s.top.set_fullscreen(None); c.sync(); s.xdg.ack_configure(c.value(s.xdg.label, 'configure')); bs = make(W, H); draws(bs, 12, 0, 0, 9999, 9999); w.still(); yield 'on all of the screen'
+    draws(bs, 12); yield 'nothing is new'
+    s.top.unset_fullscreen(); c.sync(); w.still(); c.sync(); s.xdg.ack_configure(c.value(s.xdg.label, 'configure')); bs = make(700, 500); draws(bs, 2, 0, 0, 9999, 9999)
+    w.client('b').window('b', 0xff806040, (900, 700)); w.still(); draws(bs, 20, 0, 0, 9999, 9999); yield 'over the edge'
+    draws(bs, 20, 0, 0, 40, 500); yield 'what lies beyond the edge is new'
+
+
 def cost(scoot, how, frames=240):
     """Processor milliseconds a frame, and frames a second, for a window that is
     drawn anew, for one over the whole screen, and for the pointer alone."""
@@ -437,7 +457,7 @@ def hands(rust, blood):
     print(f'{bad} wrong'); return bad
 
 
-SCENES = {'steps': steps, 'full': full}
+SCENES = {'steps': steps, 'full': full, 'beyond': beyond}
 
 if __name__ == '__main__':
     rust, blood = sys.argv[1:3]; bad = 0
