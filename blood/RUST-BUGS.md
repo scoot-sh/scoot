@@ -107,6 +107,7 @@ steps and rules (`twin_steps.py`, `twin_wanted.py`) name the row where they are 
 | S85 | When a window goes while the switcher is open, those who listen to `switcher` hear the columns and workspaces there were with it, and no word after | live | `compositor/switcher/wire.rs` |
 | S86 | A clipboard device that a program makes while it has the keyboard is not told what was copied before: it cannot paste until the next copy, or until the keyboard leaves and returns | live | Smithay, `selection/seat_data.rs` |
 | S87 | A window that no output shows, takes its picture away and comes back with a smaller one, is still taken for as large as before: made floating, it is placed by its old size | live | `scoot-core/src/world/events.rs`, or who calls it: not looked for |
+| S88 | A workspace taken over from an unplugged screen bears that screen's name. When its only window moves on to the next one, it goes and the next takes its place, but bars are told the old name still, those that start later too | live | `scoot-core/src/world/mod.rs`, `origin_revision`: it does not change, nor does the number of workspaces |
 
 ### Pictures
 

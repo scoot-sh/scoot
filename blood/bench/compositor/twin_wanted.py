@@ -1,6 +1,6 @@
 """What Rust and Blood say differently on purpose, or for good reason: one function each,
 that knows its case (twin_state.Case) and says whether this is it."""
-import twin_steps, json
+import twin_steps, json, time
 
 WANTED = []
 # And of the pictures, where: one function each, that gives a function of a pixel's place, or None.
@@ -316,6 +316,21 @@ def a_new_device_hears_what_was_copied(x):
     """RUST-BUGS.md S86: one that is made while its program has the keyboard is told in Rust only with the next copy."""
     who, _, thing = x.key.partition(' ')
     return thing.startswith('wl_data_device_') and thing.endswith(' selection') and x.a == 'nothing' and x.b == x.blood.get(f'{who} wl_data_device1 selection')
+
+
+@wanted
+def a_name_goes_with_its_workspace(x):
+    """RUST-BUGS.md S88: Rust still names the screen that a workspace came from when that workspace is gone."""
+    if ' ext_workspace_manager_v1' not in x.key or not isinstance(x.a, list) or not isinstance(x.b, list): return False
+    bare = lambda all: [(on, [[(k, v.split(' ')[0] if k == 'name' else v) for k, v in w] for w in has]) for on, has in all]
+    more = lambda all: {v for _, has in all for w in has for k, v in w if k == 'name' and ' ' in v}
+    return bare(x.a) == bare(x.b) and more(x.b) < more(x.a)
+
+
+@wanted
+def the_switcher_closes_by_the_clock(x):
+    """After ten seconds, which on a slow machine may have passed for one of the two."""
+    return x.key.startswith(('ipc switcher', 'ear of switcher')) and time.time() - getattr(x.room, 'cycled_at', time.time()) > 8
 
 
 @wanted

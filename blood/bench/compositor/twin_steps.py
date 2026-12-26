@@ -1,7 +1,7 @@
 """The steps of twin-storm.py: what programs, a user and scootctl do, each a name and
 plain values, and a drawing of sessions from a number. What a step makes is called by the
 step's own name, so a session stays a session when others of its steps are left out."""
-import json, os, random, struct
+import json, os, random, struct, time
 
 COLORS = (0xff336699, 0xffcc8844, 0xff44aa55, 0xff9955bb, 0xffbb3344, 0x8020a0c0)
 # Each binds another seat: a wheel is told in other words before 5, 6, 8 and 9.
@@ -447,7 +447,7 @@ def do_action(r, n, action):
     # Put elsewhere in the middle of a pull, it is back where the pull has it sooner in Rust: PARITY.md.
     if action['action'].startswith(('move_floating', 'resize_floating', 'move_window_to', 'move_focused_window')) and r.down and getattr(r, 'hauled', None) == r.pressed_at: raise Skip
     said = r.w.ask(type='action', **action)
-    if action['action'] == 'switcher': r.cycled = r.count
+    if action['action'] == 'switcher': r.cycled = r.count; r.cycled_at = time.time()
     # One that neither program can read would do the same nothing in both.
     if said.get('type') == 'error' and any(w in said['message'] for w in ('invalid type', 'unknown variant', 'missing field')): raise ValueError(f'{action}: {said["message"]}')
     if 'column_width' in action['action']: all_draw(r, n)
