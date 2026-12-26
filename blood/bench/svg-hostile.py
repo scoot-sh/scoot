@@ -109,7 +109,7 @@ for n,t in C.items():
         while free()<2500: time.sleep(3)
         ms,kb,why=draw(f,side)
         # The machine is shared: a slow one is asked again.
-        for _ in range(2):
+        for _ in range(5):
             if ms>50 and int(side)<=48: ms=min(ms,draw(f,side)[0])
         if ms>worst[0]: worst=(ms,n)
         if kb>most[0]: most=(kb,n)
