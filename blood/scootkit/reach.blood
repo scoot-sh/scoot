@@ -1,0 +1,139 @@
+/// Asking whether a file answers before it is read. One on a disk that does not
+/// (see `mounts`) would keep whoever reads it for ever, and he cannot even be ended:
+/// so another process reads it first, and only one that came back is read here.
+/// What lies on this machine's own disks is not asked about, and costs next to nothing.
+namespace scootkit.reach
+
+/// The words that have a program of ours watch, and read. Each program that asks has
+/// `main` do that, before anything else.
+pub const WATCH: str = "--watch-reading"
+priv const READ: str = "--read-first"
+
+/// How long one who asks for files that belong together waits at the most. He does
+/// nothing else meanwhile.
+const PATIENCE_MS: u64 = 1000
+/// How much later the watcher may be.
+priv const GRACE_MS: u64 = 500
+/// What is larger is not read whole beforehand.
+priv const MOST: u64 = 67_108_864
+
+/// One who is about to read some files that belong together. A disk that was silent
+/// once is not asked again by him, so that it costs him its time once.
+pub struct Reach {
+    priv mounts: scootkit.mounts.Mounts
+    priv dead: Vec<str> = []
+    priv program: str = "/proc/self/exe"
+    priv ms: u64 = PATIENCE_MS
+}
+
+pub fn new() -> Reach needs { std.sys.Fs } { Reach { mounts: scootkit.mounts.read() } }
+
+/// Whether `path` is on a disk that has to be asked.
+pub fn Reach.is_far(r: Reach, path: str) -> bool needs { std.sys.Fs } { r.mounts.may_hang(path) }
+
+/// Whether `path` may be read now: it, or that it is not there, is told within the time.
+pub fn Reach.answers(mut r: Reach, path: str) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } { r.all([path.clone()])[0] }
+
+/// The same for each of `paths`, in the same time.
+pub fn Reach.all(mut r: Reach, paths: [str]) -> Vec<bool> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    let out: Vec<bool> = []
+    // Which of them are asked about, and the mount of each.
+    let far: Vec<(u64, str)> = []
+    let argv: Vec<str> = [r.program.clone(), WATCH, "${r.ms}", r.program.clone()]
+    for i in 0..paths.len() {
+        let at = r.mounts.hangs_at(paths[i])
+        out.push(at == "")
+        if at == "" || r.dead.contains(at) { continue }
+        argv.push(paths[i].clone())
+        far.push((i, at))
+    }
+    if far.len() == 0 { return out }
+    let said: Vec<u8> = []
+    if (try scootkit.proc.start(argv, [], true)) is .Ok(child) {
+        said = hear(child.out, far.len(), r.ms + GRACE_MS)
+        // That one can always be ended.
+        child.kill()
+    }
+    for k in 0..far.len() {
+        let (i, at) = far[k].clone()
+        if k < said.len() && said[k] == 'y' { out[i] = true } else if !r.dead.contains(at) { r.dead.push(at) }
+    }
+    out
+}
+
+/// What is said at `fd` until `count` bytes are there, it ends, or the time is over.
+priv fn hear(fd: i32, count: u64, ms: u64) -> Vec<u8> needs { std.sys.Clock, std.os.Libc } {
+    let said: Vec<u8> = []
+    let until = std.sys.Clock.now() + ms * 1_000_000
+    let part: [u8; 64] = [0; 64]
+    while said.len() < count {
+        let now = std.sys.Clock.now()
+        if now >= until { break }
+        let fds = std.os.poll_batch(fd, 1)
+        let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), ((until - now) / 1_000_000 + 1).to_i32()) ?? 0
+        let got: i64 = try { std.os.Libc.read(fd, mut part)? } catch {
+            std.os.Errno { code } => if code == std.os.EINTR || code == std.os.EAGAIN { continue } else { 0 }
+        }
+        if got <= 0 { break }
+        said.push_bytes(part[0..got.to_u64()])
+    }
+    said
+}
+
+/// What the other processes do, if `args` have one of the words; else nothing.
+pub fn helped(args: [str]) -> Option<u8> needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if args.len() == 0 { return .None }
+    if args[0] == WATCH { return .Some(watch(args[1..], 1)) }
+    if args[0] != READ || args.len() == 1 { return if args[0] == READ { .Some(0) } else { .None } }
+    // It may never end, and whoever reads what the program says waits for the last who can.
+    std.os.close_quiet(std.os.from_raw(2))
+    scootkit.base.keep_std()
+    for p in args[1..] {
+        read_through(p)
+        // Each at once: the next may take for ever.
+        std.os.write_raw_all(1, b"y") catch { std.os.Errno { .. } => return .Some(1) }
+    }
+    .Some(0)
+}
+
+/// Has another process read, and ends in time whatever becomes of it. That one is
+/// nobody's child then, so no program of ours has to look after it.
+priv fn watch(args: [str], out: i32) -> u8 needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if args.len() < 3 { return 2 }
+    let (ms, paths) = (std.num.parse_u64(args[0]) ?? PATIENCE_MS, args[2..])
+    let until = std.sys.Clock.now() + ms * 1_000_000
+    let at: u64 = 0
+    while at < paths.len() {
+        let argv: Vec<str> = [args[1].clone(), READ]
+        for p in paths[at..] { argv.push(p.clone()) }
+        let now = std.sys.Clock.now()
+        if now >= until { break }
+        let child = scootkit.proc.start(argv, [], true) catch { std.os.Errno { .. } => return 1 }
+        // One that hangs gets half of what is left, so that others have a chance.
+        let part = (until - now) / 1_000_000 / if paths.len() - at > 1 { 2 } else { 1 }
+        let said = hear(child.out, paths.len() - at, part)
+        child.end()
+        std.os.write_raw_all(out, said) catch { std.os.Errno { .. } => return 1 }
+        at += said.len()
+        if at >= paths.len() { break }
+        std.os.write_raw_all(out, b"n") catch { std.os.Errno { .. } => return 1 }
+        at += 1
+    }
+    0
+}
+
+/// Has the whole of a file, or the names in a folder, come from its disk.
+priv fn read_through(path: str) needs { std.os.Libc } {
+    let kind = try { std.sys.stat_meta(std.os.stat_bytes(std.bytes.of_str(path))?).kind } catch { std.os.Errno { .. } => return }
+    if kind == .Dir { let _ = std.os.list_dir(path) ?? []; return }
+    if kind != .File { return }
+    let fd = try { std.os.into_raw(std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0)?) } catch { std.os.Errno { .. } => return }
+    let part = std.Vec.zeroed_u8(65536)
+    let sum: u64 = 0
+    while sum < MOST {
+        let got = std.os.Libc.read(fd, mut part.view_of_mut()) ?? 0
+        if got <= 0 { break }
+        sum += got.to_u64()
+    }
+    std.os.close_quiet(std.os.from_raw(fd))
+}

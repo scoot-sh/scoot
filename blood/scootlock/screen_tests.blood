@@ -539,3 +539,28 @@ test "a checker that ends while nobody waits for it says nothing on the screen" 
         }?
     }
 }
+
+test "the lock opens although nothing of the home can be read" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?.set("SCOOT_LOOK_STATE", "${dir}/state/scoot")?), std.sys.Clock.Test } {
+                std.sys.Fs.make_dir_all("${dir}/state/scoot/look")?
+                std.sys.Fs.write("${dir}/state/scoot/look/greet.toml", b"radius = 3\n")?
+                for silent in [false, true] {
+                    let r = locked(1)?
+                    let reach = if silent { scootkit.reach.pretend(dir, "") } else { scootkit.reach.new() }
+                    r.l.kit.text = scootui.draw.text.Text.none()
+                    r.l.dress(scootui.test_fonts.dejavu(), mut reach)
+                    assert r.l.kit.text.measure(b"Password", scootui.draw.text.Run { em: 15.0, weight: 400 }) > 0
+                    assert (r.l.kit.look.radius == 3) != silent
+                    r.go(50)?
+                    r.c.key(Q)
+                    r.c.key(ENTER)
+                    r.go(50)?
+                    assert r.question()
+                    r.close()
+                }
+            }
+        }?
+    }
+}
