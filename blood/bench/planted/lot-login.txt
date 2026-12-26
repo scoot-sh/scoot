@@ -28,3 +28,21 @@
 ====
     l.reader = []
 >>>>
+
+<<<< scootlock/core.blood  # Lock.step
+            if l.stage is .Again | .Failed { refused: false, .. } { l.stage = .Rest }
+====
+            if l.stage == .Again { l.stage = .Rest }
+>>>>
+
+<<<< scootlock/core.blood  # Lock.step
+        .Broke => { if l.checking() { l.stage = .Failed { since: now, refused: false } } }
+====
+        .Broke => { if l.checking() { l.stage = .Failed { since: now, refused: true } } }
+>>>>
+
+<<<< scootlock/core.blood  # Lock.step
+{ .Failed { since: now, refused: wrong } }
+====
+{ .Failed { since: now, refused: !wrong } }
+>>>>
