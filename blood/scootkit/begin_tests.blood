@@ -9,8 +9,20 @@ priv fn said_by(mut c: Child) -> str needs { std.os.Libc, scootkit.sys.Sys } {
     said
 }
 
-/// Lets go of the numbers that were kept.
-priv fn let_low_go() needs { scootkit.sys.Sys } { for fd in 3..LOW { if is_kept(fd) { scootkit.sys.close(fd) } } }
+/// From now on this process is refused close_range (436), by a filter as a sandbox has one: ENOSYS.
+priv fn refuse_close_range() needs { scootkit.sys.Sys } fails { std.os.Errno } {
+    let filter: Vec<u8> = Vec.zeroed_u8(32)
+    // The call's number; if it is that one, the next line, else the last: an error, or go on.
+    for (i, x) in [(0u64, (0x20u32, 0u32)), (1, (0x0100_0015, 436)), (2, (6, 0x0005_0026)), (3, (6, 0x7fff_0000))] { filter.put_u32_le(i * 8, x.0); filter.put_u32_le(i * 8 + 4, x.1) }
+    let all: Vec<u8> = Vec.zeroed_u8(16)
+    all.put_u32_le(0, 4)
+    all.put_u64_le(8, scootkit.sys.address_of(filter))
+    // PR_SET_NO_NEW_PRIVS; PR_SET_SECCOMP, SECCOMP_MODE_FILTER.
+    let _ = scootkit.sys.Sys.prctl(38, 1, 0, 0, 0)?
+    let _ = scootkit.sys.Sys.prctl(22, 2, scootkit.sys.address_of(all), 0, 0)?
+    // Values go after their last use here.
+    for x in [all.view_of(), filter.view_of()] { let _ = scootkit.sys.address_of(x) }
+}
 
 test "a program gets what it is to get and nothing else, started in either way" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
@@ -52,6 +64,16 @@ test "a program gets what it is to get and nothing else, started in either way" 
         for fd in FROM..LOW { assert is_kept(fd) }
         let_low_go()
         assert std.sys.Fs.list("/proc/self/fd")?.len() == before
+        // Refused from now on, a program is started in the usual way all the same.
+        keep_low()
+        refuse_close_range()?
+        assert has_low([]) && !is_able(99)
+        let c = start(["echo", "here"], [], true)?
+        assert said_by(mut c) == "here\n"
+        let_low_go()
+        // And who asks first keeps no numbers.
+        keep_low()
+        assert !has_low([]) && std.sys.Fs.list("/proc/self/fd")?.len() == before
     }
 }
 
