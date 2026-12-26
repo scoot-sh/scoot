@@ -132,7 +132,7 @@ class Client:
             x, = struct.unpack_from('=i' if kind in ('int', 'fixed') else '=I', body, at); at += 4
             if kind in ('string', 'array'):
                 raw = body[at:at + x]; at += (x + 3) // 4 * 4
-                x = sorted(struct.unpack(f'={len(raw) // 4}I', raw)) if a in ('states', 'capabilities') else (raw[:-1].decode('utf8', 'replace') if x else None) if kind == 'string' else list(struct.unpack(f'={len(raw) // 4}I', raw)) if len(raw) % 4 == 0 else list(raw)
+                x = sorted(struct.unpack(f'={len(raw) // 4}I', raw)) if a in ('states', 'state', 'capabilities') else (raw[:-1].decode('utf8', 'replace') if x else None) if kind == 'string' else list(struct.unpack(f'={len(raw) // 4}I', raw)) if len(raw) % 4 == 0 else list(raw)
                 shown.append(json.dumps(x) if a not in ('identifier', 'name') or kind == 'array' else json.dumps(x) if not x or len(x) < 20 else 'id')
             elif kind == 'new_id':
                 x = self.thing(iface, x, thing.version); shown.append(x.label)
@@ -200,7 +200,7 @@ class Client:
 
 
 class World:
-    def __init__(self, scoot, config='', flags=(), env={}):
+    def __init__(self, scoot, config='', flags=(), env={}, size=(1280, 800)):
         self.dir = tempfile.mkdtemp(prefix='blood-session-talk.', dir='/tmp')
         os.makedirs(self.dir + '/config/scoot')
         open(self.dir + '/config/scoot/config.toml', 'w').write(config)
@@ -210,7 +210,7 @@ class World:
             env['SCOOT_TEST_HOTPLUG'] = self.dir + '/plug'; os.mkfifo(self.dir + '/plug')
             self.plug = os.open(self.dir + '/plug', os.O_RDWR | os.O_NONBLOCK)
         self.err = open(self.dir + '/err', 'w')
-        self.proc = subprocess.Popen([scoot, '--headless', '--width', '1280', '--height', '800', '--socket', self.dir + '/s', *flags], env=env, stdout=self.err, stderr=self.err)
+        self.proc = subprocess.Popen([scoot, '--headless', '--width', str(size[0]), '--height', str(size[1]), '--socket', self.dir + '/s', *flags], env=env, stdout=self.err, stderr=self.err)
         self.clients, self.lines, self.knows, self.scoot, self.shots = [], [], [], sys.argv[1], []
         end = time.time() + 10
         while not (os.path.exists(self.dir + '/s') and os.path.exists(self.dir + '/wayland-1')) and time.time() < end: time.sleep(0.02)
