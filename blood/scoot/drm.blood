@@ -2,8 +2,16 @@
 /// ioctls every driver has. Decides nothing; see `monitor`.
 namespace scoot.drm
 
-pub extern service Kernel {
+pub extern service Ioctl {
     fn ioctl(fd: i32, request: u64, ...arg: u64) -> i32 fails { std.os.Errno } = "ioctl"
+}
+
+/// Whoever answers for the card: the kernel, or in a test a card that keeps books.
+/// `at` is the address of the request's structure, which the answer is put in.
+pub service Kernel { fn ioctl(fd: i32, request: u64, at: u64) -> i32 fails { std.os.Errno }; }
+
+pub layer Kernel.Live: Kernel needs { Ioctl } {
+    fn ioctl(fd: i32, request: u64, at: u64) -> i32 fails { std.os.Errno } { Ioctl.ioctl(fd, request, at)? }
 }
 
 /// Memory that the kernel and C libraries read and fill by address.

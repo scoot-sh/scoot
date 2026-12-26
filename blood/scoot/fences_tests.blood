@@ -54,7 +54,7 @@ priv fn waits(mut h: House, ready: i32, done: i32) -> i32 needs { Machine, std.U
 }
 
 test "a client's timeline is waited for without a pause, and told when we are done" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let theirs = node()
         if theirs < 0 || !scoot.sys.has_timelines(theirs) { scoot.sys.close(theirs); return }
         let h = house()?
@@ -167,7 +167,7 @@ test "a point is not reached before the drawing that it waits for" {
 }
 
 test "a picture of several files waits for the last of them, in any order" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let h = house()?
         // Pipes, which are "drawn" once something is written.
         for order in [[0u64, 1], [1, 0]] {
