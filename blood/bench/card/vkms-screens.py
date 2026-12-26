@@ -9,7 +9,7 @@ BEFORE plays twice in each round, which shows how far apart equal programs are.
 ONLY="gpu | a client's own buffer" times that row alone.
 The second lets the card and the GPU say no (vkms-refuse.c).
 Needs sudo, vkms, and SEATD as vkms-room.sh does."""
-import atexit, importlib.util, json, os, re, struct, subprocess, sys, tempfile, time
+import atexit, importlib.util, json, os, re, signal, struct, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, HERE + '/../compositor']
 spec = importlib.util.spec_from_file_location('talk', os.path.join(HERE, '../compositor/compositor-talk.py')); talk = importlib.util.module_from_spec(spec)
@@ -30,7 +30,7 @@ class Screen(talk.World):
         self.err, self.wrong, self.direct = open(self.dir + '/err', 'w'), [], 'gpu' in flags and 'REFUSE' not in env
         self.proc = subprocess.Popen(['bash', HERE + '/vkms-room.sh', scoot, '--tty', '--socket', self.dir + '/s', *flags], env=env, stdout=self.err, stderr=self.err)
         self.clients, self.lines, self.knows, self.scoot, self.shots, self.pid = [], [], [], scoot, [], 0
-        atexit.register(lambda: self.proc.poll() is None and self.pid and (self.ask_to_end(), self.proc.wait(15)))
+        atexit.register(self.empty_room); signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
         # Others may have the card for a while.
         end = time.time() + 1800
         while 'the room has ' not in open(self.dir + '/err').read() and time.time() < end and self.proc.poll() is None: time.sleep(0.05)
@@ -60,11 +60,21 @@ class Screen(talk.World):
         up = self.proc.poll() is None
         if up: self.ask_to_end()
         try: code = self.proc.wait(15)
-        except subprocess.TimeoutExpired: self.proc.kill(); code = 'it would not end'
+        except subprocess.TimeoutExpired: self.empty_room(); code = 'it would not end'
         said = self.said(); self.err.close(); talk.shutil.rmtree(self.dir, ignore_errors=True)
         return (code if up else f'GONE with {code}'), said
 
     def ask_to_end(self): os.kill(self.pid, 15)
+
+    def empty_room(self):
+        """However a scene ends, also before its program was up: the room and its seat go with the program in it."""
+        for how in 15, 9:
+            if self.proc.poll() is not None: return
+            for p in subprocess.run(['pgrep', '-f', '--', re.escape(f'--tty --socket {self.dir}/s')], capture_output=True, text=True).stdout.split():
+                try: int(p) == self.proc.pid or os.kill(int(p), how)
+                except ProcessLookupError: pass
+            try: self.proc.wait(10)
+            except subprocess.TimeoutExpired: pass
 
 
 def apart(a, b):

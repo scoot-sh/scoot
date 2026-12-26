@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Compares the numbers in scoot/drm.blood and scoot/{seatd,devices}.blood with the C
-# headers, by a program that opens nothing. Needs cc and the headers' folders:
+# Compares the numbers below, which scoot/drm.blood and scoot/{seatd,devices}.blood use, with
+# the C headers, by a program that opens nothing. Of the sources it reads the DRM requests
+# alone; that offsets and events are used so is seen by card/ on a pretended machine and on
+# vkms. Needs cc and the headers' folders:
 #   kms-layout.sh LIBDRM_DEV LIBINPUT_DEV LIBSEAT_DEV LIBUDEV_DEV
 set -euo pipefail
 tmp=$(mktemp -d /tmp/blood-screens-layout.XXXXXX)
@@ -10,6 +12,7 @@ cat > "$tmp/a.c" <<'C'
 #include <stdint.h>
 #include <drm.h>
 #include <drm_mode.h>
+#include <drm/vgem_drm.h>
 #include <linux/input-event-codes.h>
 #include <libinput.h>
 #include <libseat.h>
@@ -86,6 +89,14 @@ AT(drm_mode_get_plane, crtc_id, 4); AT(drm_mode_get_plane, fb_id, 8); AT(drm_mod
 AT(drm_mode_obj_get_properties, count_props, 16); AT(drm_mode_obj_get_properties, obj_id, 20);
 IS(DRM_MODE_ATOMIC_ALLOW_MODESET, 0x400); IS(DRM_MODE_ATOMIC_NONBLOCK, 0x200); IS(DRM_MODE_ATOMIC_TEST_ONLY, 0x100);
 IS(sizeof(struct drm_color_ctm), 72); IS(DRM_MODE_ROTATE_0, 1);
+IS(DRM_IOCTL_GET_CAP, 0xc010640c); IS(DRM_IOCTL_SET_CLIENT_CAP, 0x4010640d); IS(DRM_IOCTL_PRIME_HANDLE_TO_FD, 0xc00c642d);
+IS(DRM_IOCTL_SYNCOBJ_CREATE, 0xc00864bf); IS(DRM_IOCTL_SYNCOBJ_DESTROY, 0xc00864c0);
+// Newer headers have a point at the end of this one. The kernel takes the shorter form too, as older programs send it.
+#define SHORT(a) (((a) & ~(_IOC_SIZEMASK << _IOC_SIZESHIFT)) | ((offsetof(struct drm_syncobj_handle, pad) + 4) << _IOC_SIZESHIFT))
+IS(SHORT(DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD), 0xc01064c1); IS(SHORT(DRM_IOCTL_SYNCOBJ_FD_TO_HANDLE), 0xc01064c2);
+IS(DRM_IOCTL_SYNCOBJ_QUERY, 0xc01864cb); IS(DRM_IOCTL_SYNCOBJ_TRANSFER, 0xc02064cc);
+IS(DRM_IOCTL_SYNCOBJ_TIMELINE_SIGNAL, 0xc01864cd); IS(DRM_IOCTL_SYNCOBJ_EVENTFD, 0xc01864cf);
+IS(DRM_IOCTL_VGEM_FENCE_ATTACH, 0xc0106441); IS(DRM_IOCTL_VGEM_FENCE_SIGNAL, 0x40086442);
 // The functions called by address have to keep these shapes.
 void *(*context)(const struct libinput_interface *, void *, struct udev *) = (void *(*)(const struct libinput_interface *, void *, struct udev *))libinput_udev_create_context;
 struct libseat *(*open_seat)(const struct libseat_seat_listener *, void *) = libseat_open_seat;
@@ -119,4 +130,10 @@ uint64_t (*tool_id)(struct libinput_tablet_tool *) = libinput_tablet_tool_get_to
 double (*v)(struct libinput_event_pointer *, enum libinput_pointer_axis) = libinput_event_pointer_get_scroll_value_v120;
 C
 cc -std=gnu11 -Wall -Werror=incompatible-pointer-types -fsyntax-only -I"$1/include" -I"$1/include/libdrm" -I"$2/include" -I"$3/include" -I"$4/include" "$tmp/a.c"
-echo "every number and shape is the headers'"
+here=$(cd "$(dirname "$0")/../.."; pwd)
+grep -ohE '\b0x[c48]0[0-9a-f]{2}_?64[0-9a-f]{2}\b' "$here"/scoot/*.blood | tr -d _ | sort -u > "$tmp/ours"
+sort -u <(grep -oE '\b0x[c48]0[0-9a-f]{2}64[0-9a-f]{2}\b' "$tmp/a.c") > "$tmp/headers"
+[ -s "$tmp/ours" ] || { echo "no DRM request found in the sources"; exit 1; }
+odd=$(comm -23 "$tmp/ours" "$tmp/headers")
+[ -z "$odd" ] || { echo "requests in the sources that are not held against the headers:" $odd; exit 1; }
+echo "every number and shape is the headers', and so are the $(wc -l < "$tmp/ours") requests in the sources"
