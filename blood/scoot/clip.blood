@@ -292,5 +292,5 @@ pub fn World.drop_offer(mut w: World, c: u32, id: u32, place: u32) {
     w.retire(c, id)
     w.clients[c].offers[place].objects -= 1
     // The place may serve another offer now.
-    if w.clients[c].offers[place].objects == 0 && w.seat.drag is .Some(d) && d.over.client == c && d.offer == place { w.seat.drag = .Some(Drag { offer: NONE, ..d }) }
+    if w.clients[c].offers[place].objects == 0 && w.seat.drag is .Some(d) && d.over.client == c && d.offer == place { w.seat.drag = .Some(Drag { offer: NONE, agreed: w.clients[c].offers[place].action != 0, ..d }) }
 }

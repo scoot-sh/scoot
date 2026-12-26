@@ -103,6 +103,9 @@ pub struct Surface {
     /// The stacking it was last seen in, and where; see `World.restack`.
     pub seen: u64 = 0
     pub sighted: u64 = 0
+    /// What is left of clicks of the wheel, in 120ths, for pointers that hear
+    /// of whole ones only.
+    pub notches: [i32; 2] = [0; 2]
     // Objects made for it; 0 when there is none.
     pub viewport: u32 = 0
     pub fraction: u32 = 0
@@ -460,11 +463,9 @@ pub fn World.part(mut w: World, c: u32) {
     if w.is_x(c) { w.x.client = NONE; w.x.loose.clear() }
     w.part_ime(c)
     w.drop_ramps(c)
-    let i = w.windows.len()
-    while i > 0 {
-        i -= 1
-        if w.windows[i].client == c { close_window(mut w, i) }
-    }
+    // In the order they came, as in Rust: it decides who is in focus after them.
+    let i: u64 = 0
+    while i < w.windows.len() { if w.windows[i].client == c { close_window(mut w, i) } else { i += 1 } }
     w.popups.retain { p => p.client != c }
     w.layers.retain { l => l.client != c }
     w.panes.retain { p => p.client != c }

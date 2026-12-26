@@ -103,6 +103,35 @@ test "a hidden window keeps its place and is configured anew" {
     assert e.go() == "" && e.w.windows[0].phase is .Shown
 }
 
+test "a press on nothing is no older press, so none can drag by it" {
+    let e = up()
+    e.w.point(1, 20.0, 20.0)
+    e.w.button(2, 0x110, true)
+    assert e.w.seat.press != 0
+    e.w.button(3, 0x110, false)
+    e.w.point(4, 0.0, 0.0)
+    e.w.button(5, 0x110, true)
+    assert e.go() == "" && e.w.seat.press == 0
+}
+
+test "a hidden window forgets whose dialog it was, and how small it may be" {
+    let e = up()
+    let (s, x, top) = e.g.open(mut e.w)
+    e.g.show(mut e.w, s, x, BIG)
+    assert e.go() == "" && e.w.windows[1].phase is .Shown
+    let column = e.w.windows[1].slot.width()
+    scoot.ask.xdg_toplevel_set_parent(mut e.g.out, top, e.top)
+    scoot.ask.xdg_toplevel_set_min_size(mut e.g.out, top, narrow(column + 20), 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    assert e.go() == "" && e.w.windows[1].parent != 0 && e.w.windows[1].slot.width() == column + 20
+    scoot.ask.wl_surface_attach(mut e.g.out, s, 0, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    assert e.go() == "" && e.w.windows[1].parent == 0
+    e.g.show(mut e.w, s, x, BIG)
+    assert e.go() == "" && e.w.windows[1].slot.width() == column
+}
+
 test "a window that covered the output and unmaps comes back as a column" {
     for wide in [false, true] {
         let e = up()
@@ -111,7 +140,7 @@ test "a window that covered the output and unmaps comes back as a column" {
         assert e.go() == "" && e.w.windows[0].slot != column
         scoot.ask.wl_surface_attach(mut e.g.out, e.s, 0, 0, 0)
         scoot.ask.wl_surface_commit(mut e.g.out, e.s)
-        assert e.go() == "" && !e.w.windows[0].fullscreen && !e.w.windows[0].maximized
+        assert e.go() == "" && !e.w.windows[0].fullscreen && !e.w.windows[0].maximized && e.w.windows[0].geometry == Rect {}
         scoot.ask.wl_surface_commit(mut e.g.out, e.s)
         assert e.go() == "" && e.g.times(e.top, 0) == 1 && e.g.told[0].1 == column.width() && e.g.told[0].2 == column.height()
     }
@@ -177,6 +206,27 @@ test "a synchronized subsurface waits for its parent, a free one does not" {
     scoot.ask.wl_subsurface_set_desync(mut e.g.out, sub)
     scoot.ask.wl_subsurface_set_desync(mut e.g.out, deep)
     assert e.go() == "" && e.w.clients[0].surfaces[slot_of(e.w, e.g, below)].buffer != NONE
+}
+
+test "a part of a part of a part shows when its window commits, though none between has anything new" {
+    let e = up()
+    let over = e.s
+    for n in 0..3 {
+        let (s, sub) = (e.surface(), e.g.fresh())
+        scoot.ask.wl_subcompositor_get_subsurface(mut e.g.out, SUBCOMPOSITOR, sub, s, over)
+        scoot.ask.wl_surface_attach(mut e.g.out, s, SMALL, 0, 0)
+        scoot.ask.wl_surface_commit(mut e.g.out, s)
+        scoot.ask.wl_surface_commit(mut e.g.out, over)
+        // The last one's window has nothing between them to pass on.
+        if n == 1 { scoot.ask.wl_surface_commit(mut e.g.out, e.s) }
+        e.g.say(mut e.w)
+        over = s
+    }
+    assert e.go() == ""
+    let at = slot_of(e.w, e.g, over)
+    assert e.w.clients[0].surfaces[at].buffer == NONE
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.w.clients[0].surfaces[at].buffer != NONE
 }
 
 test "subsurfaces stack as asked, from the parent's commit on" {
@@ -375,6 +425,16 @@ test "a decoration that is asked for after the first picture is answered, and en
     assert e.verdict() == (DECORATIONS, 1)
 }
 
+test "what lies under a window's corners follows its decoration, also a late one" {
+    let e = up()
+    assert e.w.stack.any({ r => r.frames_itself })
+    let d = e.g.fresh()
+    scoot.ask.zxdg_decoration_manager_v1_get_toplevel_decoration(mut e.g.out, DECORATIONS, d, e.top)
+    assert e.go() == "" && !e.w.stack.any({ r => r.frames_itself })
+    scoot.ask.zxdg_toplevel_decoration_v1_destroy(mut e.g.out, d)
+    assert e.go() == "" && e.w.stack.any({ r => r.frames_itself })
+}
+
 test "popups flip, slide and shrink as far as they are allowed" {
     let room = Rect.sized(0, 0, 100, 100)
     // Below the lower left corner of (80, 80, 10, 10), growing right and down.
@@ -438,10 +498,75 @@ test "a menu that answers a click has the keyboard until a click elsewhere" {
     e.w.button(5, 0x110, true)
     e.w.button(6, 0x110, false)
     assert e.go() == "" && e.g.times(menu, 1) == 0 && e.w.seat.pointer.surface == slot_of(e.w, e.g, s)
-    // Its window is outside of it too.
+    // Its window hears of the press and closes it itself, or not: a button
+    // that opened a menu closes it.
     e.w.point(7, 100.0, 100.0)
     e.w.button(8, 0x110, true)
+    e.w.button(9, 0x110, false)
+    assert e.go() == "" && e.g.times(menu, 1) == 0 && e.w.seat.pointer.surface == e.slot() && e.w.seat.keyboard.surface == slot_of(e.w, e.g, s)
+    // Where nothing of that program's is.
+    e.w.point(10, 700.0, 500.0)
+    e.w.button(11, 0x110, true)
     assert e.go() == "" && e.g.times(menu, 1) == 1 && e.w.seat.keyboard.surface == e.slot()
+}
+
+test "a menu can be pressed open, dragged into and let go of" {
+    let e = up()
+    e.w.point(1, 20.0, 20.0)
+    e.w.button(2, 0x110, true)
+    let (s, _, _) = e.menu(e.w.clients[0].recent[0])
+    assert e.go() == "" && e.w.menu() == .Some(0)
+    e.w.point(3, 30.0, 30.0)
+    assert e.go() == "" && e.w.seat.pointer.surface == slot_of(e.w, e.g, s)
+    e.w.button(4, 0x110, false)
+    assert e.go() == "" && e.w.seat.pointer.surface == slot_of(e.w, e.g, s) && e.w.menu() == .Some(0)
+}
+
+test "a part that goes while a menu is dragged through leaves the pointer to what is below, a menu that goes does not" {
+    let e = up()
+    e.w.point(1, 80.0, 20.0)
+    e.w.button(2, 0x110, true)
+    let (s, x, menu) = e.menu(e.w.clients[0].recent[0])
+    let (part, sub) = e.child()
+    scoot.ask.wl_subsurface_set_position(mut e.g.out, sub, 60, 0)
+    scoot.ask.wl_surface_attach(mut e.g.out, part, SMALL, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, part)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.w.seat.pointer.surface == slot_of(e.w, e.g, part)
+    scoot.ask.wl_subsurface_destroy(mut e.g.out, sub)
+    scoot.ask.wl_surface_destroy(mut e.g.out, part)
+    assert e.go() == "" && e.w.seat.pointer.surface == e.slot()
+    e.w.point(3, 30.0, 30.0)
+    assert e.go() == "" && e.w.seat.pointer.surface == slot_of(e.w, e.g, s)
+    scoot.ask.xdg_popup_destroy(mut e.g.out, menu)
+    scoot.ask.xdg_surface_destroy(mut e.g.out, x)
+    scoot.ask.wl_surface_destroy(mut e.g.out, s)
+    assert e.go() == "" && !e.w.seat.pointer.is_some()
+    e.w.point(4, 31.0, 31.0)
+    assert e.go() == "" && !e.w.seat.pointer.is_some()
+    e.w.button(5, 0x110, false)
+    assert e.go() == "" && e.w.seat.pointer.surface == e.slot() && e.g.times(POINTER, 3) == 0
+}
+
+test "a dialog that has become larger than the room there is hears so with its next picture" {
+    let e = up()
+    let (s, x, top) = (e.surface(), e.g.fresh(), 0u32)
+    scoot.ask.xdg_wm_base_get_xdg_surface(mut e.g.out, SHELL, x, s)
+    e.g.say(mut e.w)
+    top = e.g.fresh()
+    scoot.ask.xdg_surface_get_toplevel(mut e.g.out, x, top)
+    scoot.ask.xdg_toplevel_set_parent(mut e.g.out, top, e.top)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    assert e.go() == ""
+    e.g.show(mut e.w, s, x, BIG)
+    assert e.go() == "" && e.w.windows[1].floating
+    let _ = e.bar(2, 30, narrow(e.w.usable(0).h.to_i64() - 60), 0)
+    assert e.go() == "" && e.w.usable(0).h == 60 && e.g.times(top, 0) == 0
+    e.g.show(mut e.w, s, x, BIG)
+    assert e.go() == "" && e.g.times(top, 0) == 1 && e.g.told.any({ k => k.0 == top && k.1 == 100 && k.2 == 60 })
+    // Once: it may be one that cannot.
+    e.g.show(mut e.w, s, x, BIG)
+    assert e.go() == "" && e.g.times(top, 0) == 0
 }
 
 test "a menu nobody asked for, or over another's, is over at once" {
@@ -497,6 +622,17 @@ fn Stage.panel(mut e: Stage, level: u32, height: u32, zone: i32, keyboard: u32, 
     e.g.say(mut e.w)
     e.w.settle()
     (s, l)
+}
+
+test "a panel in a corner makes way for a bar, whichever came first" {
+    let e = up()
+    let (_, corner) = e.bar(3, 30, 30, 0)
+    scoot.ask.zwlr_layer_surface_v1_set_size(mut e.g.out, corner, 40, 30)
+    scoot.ask.zwlr_layer_surface_v1_set_anchor(mut e.g.out, corner, 5)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.w.clients[0].surfaces[e.w.layers[0].surface].id)
+    assert e.go() == "" && e.w.layers[0].place == Rect.sized(0, 0, 40, 30) && e.w.windows[0].slot.y0 == 12
+    let _ = e.bar(3, 20, 20, 0)
+    assert e.go() == "" && e.w.layers[1].place.y0 == 0 && e.w.layers[0].place == Rect.sized(0, 20, 40, 30) && e.w.windows[0].slot.y0 == 32
 }
 
 test "a bar keeps its room from windows, and gives it back" {
@@ -733,6 +869,25 @@ test "keys, modifiers and the wheel go where they should" {
     let _ = e.g.hear(mut e.w)
     e.w.scroll(9, 0.0, 30.0)
     assert e.g.hear(mut e.w) == "" && e.g.times(p, 8) == 1 && e.g.times(p, 4) == 1 && e.g.times(p, 9) == 0
+    // A finer wheel's parts of a click add up to one, for either way of saying them.
+    for by in 0..2 {
+        for i in 0..6 {
+            if by == 0 { e.w.scroll(9, 0.0, 5.0) } else { e.w.roll(9, scoot.wheel.Wheel { turns: [scoot.wheel.Turn { by: .Some(9), fine: 40 }, scoot.wheel.Turn {}] }) }
+            assert e.g.hear(mut e.w) == "" && e.g.times(p, 4) == 1 && e.g.times(p, 8) == (if i % 3 == 2 { 1 } else { 0 })
+        }
+    }
+    // What is left of one is forgotten when the fingers are lifted.
+    e.w.scroll(9, 0.0, 10.0)
+    e.w.roll(9, scoot.wheel.Wheel { turns: [scoot.wheel.Turn { stop: true }, scoot.wheel.Turn {}] })
+    e.w.scroll(9, 0.0, 5.0)
+    assert e.g.hear(mut e.w) == "" && e.g.times(p, 8) == 0
+    // And when the pointer goes elsewhere.
+    e.w.scroll(9, 0.0, 9.0)
+    let (x, y) = (e.w.seat.x, e.w.seat.y)
+    e.w.point(9, 0.0, 0.0)
+    e.w.point(9, x, y)
+    e.w.scroll(9, 0.0, 5.0)
+    assert e.g.hear(mut e.w) == "" && e.g.times(p, 0) == 1 && e.g.times(p, 8) == 0
 }
 
 test "a wheel's frame reaches each pointer in the words of its version" {
@@ -819,6 +974,10 @@ test "a dock sees titles, and can focus, cover and close windows" {
     scoot.ask.zwlr_foreign_toplevel_handle_v1_unset_fullscreen(mut e.g.out, id)
     scoot.ask.zwlr_foreign_toplevel_handle_v1_set_maximized(mut e.g.out, id)
     assert e.go() == "" && e.g.tops[dock].state == 5
+    // What changes nothing is not told.
+    scoot.ask.zwlr_foreign_toplevel_handle_v1_set_maximized(mut e.g.out, id)
+    scoot.ask.zwlr_foreign_toplevel_handle_v1_unset_fullscreen(mut e.g.out, id)
+    assert e.go() == "" && e.g.times(e.top, 0) == 0
     scoot.ask.zwlr_foreign_toplevel_handle_v1_close(mut e.g.out, id)
     assert e.go() == "" && e.g.times(e.top, 1) == 1 && !e.g.tops[dock].closed
     scoot.ask.xdg_toplevel_destroy(mut e.g.out, e.top)

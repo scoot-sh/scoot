@@ -202,7 +202,7 @@ priv fn base_of(w: World, i: u64) -> Option<Base> {
             continue
         }
         let spot = Spot { client: c, surface: at }
-        if w.window_of(c, at) is .Some(k) { return .Some(Base { spot, x: x + w.windows[k].slot.x0, y: y + w.windows[k].slot.y0, output: w.windows[k].output, layer: false, full: w.windows[k].fullscreen, seen: w.windows[k].visible }) }
+        if w.window_of(c, at) is .Some(k) { return .Some(Base { spot, x: x + w.windows[k].slot.x0, y: y + w.windows[k].slot.y0, output: w.windows[k].output, layer: false, full: w.windows[k].fullscreen && w.layout.fullscreen_on(core_id(w.windows[k].output)) == .Some(scoot_core.WindowId { n: w.windows[k].id }), seen: w.windows[k].visible }) }
         if w.layer_of(c, at) is .Some(k) { return .Some(Base { spot, x: x + w.layers[k].place.x0, y: y + w.layers[k].place.y0, output: w.layers[k].output, layer: true, full: true }) }
         return .None
     }
@@ -217,6 +217,8 @@ pub fn World.window_above(w: World, i: u64) -> u64 {
 
 /// Where popup `i` goes, from what it hangs off and what room there is.
 priv fn fitted(w: World, i: u64, base: Base) -> Rect {
+    // Off every screen there is no edge to keep it from.
+    if !base.seen { return w.popups[i].plan.place() }
     let o = w.output_at(base.output) ?? w.here()
     let room = w.lies(o)
     if !base.full {

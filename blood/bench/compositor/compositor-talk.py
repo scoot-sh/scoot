@@ -49,7 +49,7 @@ class Client:
         self.sock.connect(os.path.join(world.dir, 'wayland-1'))
         self.sock.settimeout(5)
         self.things, self.counts, self.free = {}, {}, []
-        self.next, self.have, self.fds, self.gone = 2, b'', [], False
+        self.next, self.have, self.fds, self.gone, self.sent = 2, b'', [], False, 0
         # What was said since the last look, and the last event of each kind.
         self.log, self.last, self.got = [], {}, []
         self.display = self.thing('wl_display', 1, 1)
@@ -91,6 +91,9 @@ class Client:
             else:
                 s = x if isinstance(x, bytes) else x.encode() + b'\0' if kind == 'string' else x
                 body += struct.pack('=I', len(s)) + s + b'\0' * (-len(s) % 4)
+        # When each surface committed last, for whoever asks what counts already.
+        self.sent += 1
+        if thing.iface == 'wl_surface' and IFACES[thing.iface][0][op][0] == 'commit': thing.committed = self.sent
         data = struct.pack('=II', thing.id, (len(body) + 8) << 16 | op) + body
         try:
             self.sock.sendmsg([data], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array('i', fds))] if fds else [])
@@ -132,7 +135,7 @@ class Client:
             x, = struct.unpack_from('=i' if kind in ('int', 'fixed') else '=I', body, at); at += 4
             if kind in ('string', 'array'):
                 raw = body[at:at + x]; at += (x + 3) // 4 * 4
-                x = sorted(struct.unpack(f'={len(raw) // 4}I', raw)) if a in ('states', 'capabilities') else (raw[:-1].decode('utf8', 'replace') if x else None) if kind == 'string' else list(struct.unpack(f'={len(raw) // 4}I', raw)) if len(raw) % 4 == 0 else list(raw)
+                x = sorted(struct.unpack(f'={len(raw) // 4}I', raw)) if a in ('states', 'state', 'capabilities') else (raw[:-1].decode('utf8', 'replace') if x else None) if kind == 'string' else list(struct.unpack(f'={len(raw) // 4}I', raw)) if len(raw) % 4 == 0 else list(raw)
                 shown.append(json.dumps(x) if a not in ('identifier', 'name') or kind == 'array' else json.dumps(x) if not x or len(x) < 20 else 'id')
             elif kind == 'new_id':
                 x = self.thing(iface, x, thing.version); shown.append(x.label)
@@ -200,7 +203,7 @@ class Client:
 
 
 class World:
-    def __init__(self, scoot, config='', flags=(), env={}):
+    def __init__(self, scoot, config='', flags=(), env={}, size=(1280, 800)):
         self.dir = tempfile.mkdtemp(prefix='blood-session-talk.', dir='/tmp')
         os.makedirs(self.dir + '/config/scoot')
         open(self.dir + '/config/scoot/config.toml', 'w').write(config)
@@ -210,7 +213,7 @@ class World:
             env['SCOOT_TEST_HOTPLUG'] = self.dir + '/plug'; os.mkfifo(self.dir + '/plug')
             self.plug = os.open(self.dir + '/plug', os.O_RDWR | os.O_NONBLOCK)
         self.err = open(self.dir + '/err', 'w')
-        self.proc = subprocess.Popen([scoot, '--headless', '--width', '1280', '--height', '800', '--socket', self.dir + '/s', *flags], env=env, stdout=self.err, stderr=self.err)
+        self.proc = subprocess.Popen([scoot, '--headless', '--width', str(size[0]), '--height', str(size[1]), '--socket', self.dir + '/s', *flags], env=env, stdout=self.err, stderr=self.err)
         self.clients, self.lines, self.knows, self.scoot, self.shots = [], [], [], sys.argv[1], []
         end = time.time() + 10
         while not (os.path.exists(self.dir + '/s') and os.path.exists(self.dir + '/wayland-1')) and time.time() < end: time.sleep(0.02)
@@ -294,7 +297,8 @@ class World:
         if alive: self.proc.send_signal(signal.SIGTERM)
         try: self.proc.wait(5)
         except subprocess.TimeoutExpired: self.proc.kill(); self.proc.wait(); self.lines.append('and would not end')
-        self.err.close()
+        self.err.close(); self.file.close(); self.ipc.close()
+        if hasattr(self, 'plug'): os.close(self.plug); del self.plug
         self.said = open(self.dir + '/err', errors='replace').read()
         shutil.rmtree(self.dir, ignore_errors=True)
         return self.lines

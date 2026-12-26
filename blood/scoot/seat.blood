@@ -47,6 +47,10 @@ pub struct Seat {
     /// A window that goes where the pointer goes.
     pub haul: Option<Haul> = .None
     pub press_client: u32 = NONE
+    /// A press closes a menu, and what it is on is yet to be seen.
+    pub judging: bool = false
+    /// What of its it went to.
+    pressed: Spot = Spot {}
 }
 
 @derive(Copy, Eq)
@@ -64,22 +68,26 @@ pub fn millis(ns: u64) -> u32 { (ns / 1_000_000 & 0xffffffff).to_u32() }
 
 pub fn Seat.forget_client(mut s: Seat, c: u32) {
     if s.keyboard.client == c { s.keyboard = Spot {} }
-    if s.pointer.client == c { s.lose_pointer() }
+    if s.pointer.client == c { s.lose_pointer(false) }
     if s.press_client == c { s.press_client = NONE }
 }
 
 pub fn Seat.forget(mut s: Seat, spot: Spot) {
     if s.keyboard == spot { s.keyboard = Spot {} }
-    if s.pointer == spot { s.lose_pointer() }
+    if s.pointer == spot {
+        // Lost on the way through a menu, not what was pressed.
+        let passing = s.press_client == spot.client && s.pressed != spot
+        s.lose_pointer(passing)
+    }
     if s.cursor is .Surface { spot: own, .. } && own == spot { s.cursor = ARROW }
 }
 
 /// Who has the pointer is gone. A button that is down was its own: until that is
 /// up nobody else gets the pointer, who would hear of a release without a press.
-priv fn Seat.lose_pointer(mut s: Seat) {
+priv fn Seat.lose_pointer(mut s: Seat, passing: bool) {
     s.pointer = Spot {}
     s.cursor = ARROW
-    if !s.buttons.is_empty() { s.press_bare = true }
+    if !s.buttons.is_empty() && !passing { s.press_bare = true }
 }
 
 pub fn Seat.unclick(mut s: Seat, layer: u64) { if s.clicked == layer { s.clicked = 0 } }
@@ -280,6 +288,8 @@ fn leave_pointer(mut w: World) {
     if !w.has_id(old) { return }
     w.free_pointer(old)
     let (c, surface) = (old.client, w.clients[old.client].surfaces[old.surface].id)
+    // What was turned of the wheel here is no part of the next click.
+    w.clients[c].surfaces[old.surface].notches = [0; 2]
     let serial = w.next_serial()
     w.break_gestures(c, serial)
     for i in 0..w.clients[c].pointers.len() {
@@ -293,7 +303,11 @@ fn leave_pointer(mut w: World) {
 fn World.keeps_pointer(w: World) -> bool {
     if w.seat.drag is .Some(_) || w.seat.haul is .Some(_) { return true }
     if w.seat.buttons.is_empty() { return false }
-    if w.seat.press_bare { true } else { w.seat.press_client == w.seat.pointer.client && w.has_id(w.seat.pointer) }
+    // A program that opened a menu by the press has it on whatever of its is
+    // below: a menu can be dragged through and let go of on a line.
+    if !w.seat.press_bare && w.menu() is .Some(i) && w.popups[i].client == w.seat.press_client { return false }
+    // Lost with the menu it was on, it goes to nobody else before the button is up.
+    if w.seat.press_bare || w.seat.press_client != NONE && !w.has_id(w.seat.pointer) { true } else { w.seat.press_client == w.seat.pointer.client && w.has_id(w.seat.pointer) }
 }
 
 /// Where on its surface the pointer is.
@@ -387,7 +401,7 @@ pub fn World.button(mut w: World, time: u32, button: u32, down: bool) {
     w.catch_up_pointer()
     if down {
         w.press_beside_panel()
-        if first { click(mut w); w.seat.press_client = NONE }
+        if first { click(mut w); w.seat.press_client = NONE; w.seat.press = 0 }
         w.seat.buttons.push(button)
     } else { w.seat.buttons.retain { b => b != button } }
     if w.seat.haul is .Some(h) { if down || button == h.button { w.end_haul() }; return }
@@ -407,7 +421,7 @@ pub fn World.button(mut w: World, time: u32, button: u32, down: bool) {
         }
         w.sent_input(at.client, serial)
         w.tokens.struck(at.client, serial, w.idle.now)
-        if first { w.seat.press = serial; w.seat.press_client = at.client; w.seat.press_x = w.seat.x; w.seat.press_y = w.seat.y; w.press_x(at) }
+        if first { w.seat.press = serial; w.seat.press_client = at.client; w.seat.pressed = at; w.seat.press_x = w.seat.x; w.seat.press_y = w.seat.y; w.press_x(at) }
     }
     if w.seat.buttons.is_empty() { if w.seat.drag is .Some(d) && d.x { w.x_drag_let_go(d) } else { w.drop_drag() } }
     // Let go: whatever is under it now gets it.
@@ -415,15 +429,22 @@ pub fn World.button(mut w: World, time: u32, button: u32, down: bool) {
 }
 
 /// The first button going down gives what is under it the keyboard, and
-/// closes a menu it is outside of.
+/// closes the menu of another program.
 priv fn click(mut w: World) {
     if w.guard.is_shut() { return }
     let hit = w.under(w.seat.x, w.seat.y, .All)
     if w.menu() is .Some(i) {
-        if hit is .Some(h) && h.spot.client == w.popups[i].client && h.popup { return }
-        w.dismiss_menus()
-        w.settle()
-        hit = w.under(w.seat.x, w.seat.y, .All)
+        // What its own program is pressed on is that program's to judge: else
+        // the button that opened a menu would close it and open it again.
+        let own = hit is .Some(h) && h.spot.client == w.popups[i].client
+        if !own {
+            w.dismiss_menus()
+            // The keyboard goes straight to what is pressed, past who would have it.
+            w.seat.judging = true
+            w.settle()
+            w.seat.judging = false
+            hit = w.under(w.seat.x, w.seat.y, .All)
+        }
     }
     if hit is .Some(h) {
         // A menu of an X client's leaves the keyboard where it is.
@@ -450,11 +471,12 @@ pub fn World.scroll(mut w: World, time: u32, dx: f64, dy: f64) {
     w.catch_up_pointer()
     let at = w.seat.pointer
     if !w.has_id(at) || dx == 0.0 && dy == 0.0 { return }
+    let clicks = [w.notch(at, 0, narrow(round(dy * PER_PIXEL))), w.notch(at, 1, narrow(round(dx * PER_PIXEL)))]
     for i in 0..w.clients[at.client].pointers.len() {
         let to = w.to(at.client, w.clients[at.client].pointers[i])
         scoot.wl_pointer.send_axis_source(mut w.clients[at.client].out, to, scoot.wl_pointer.AXIS_SOURCE_WHEEL)
-        if dx != 0.0 { turn(mut w, at.client, to, time, scoot.wl_pointer.AXIS_HORIZONTAL_SCROLL, dx) }
-        if dy != 0.0 { turn(mut w, at.client, to, time, scoot.wl_pointer.AXIS_VERTICAL_SCROLL, dy) }
+        if dx != 0.0 { turn(mut w, at.client, to, time, scoot.wl_pointer.AXIS_HORIZONTAL_SCROLL, dx, clicks[1]) }
+        if dy != 0.0 { turn(mut w, at.client, to, time, scoot.wl_pointer.AXIS_VERTICAL_SCROLL, dy, clicks[0]) }
         scoot.wl_pointer.send_frame(mut w.clients[at.client].out, to)
     }
 }
@@ -462,10 +484,10 @@ pub fn World.scroll(mut w: World, time: u32, dx: f64, dy: f64) {
 /// 120ths of a wheel click, for a distance in the pixels scoot counts in.
 pub const PER_PIXEL: f64 = 8.0
 
-priv fn turn(mut w: World, c: u32, to: scoot.wire.To, time: u32, axis: u32, by: f64) {
+priv fn turn(mut w: World, c: u32, to: scoot.wire.To, time: u32, axis: u32, by: f64, clicks: i32) {
     let fine = narrow(round(by * PER_PIXEL))
     if to.version >= 9 { scoot.wl_pointer.send_axis_relative_direction(mut w.clients[c].out, to, axis, scoot.wl_pointer.AXIS_RELATIVE_DIRECTION_IDENTICAL) }
-    if to.version >= 8 { scoot.wl_pointer.send_axis_value120(mut w.clients[c].out, to, axis, fine) } else if fine / 120 != 0 { scoot.wl_pointer.send_axis_discrete(mut w.clients[c].out, to, axis, fine / 120) }
+    if to.version >= 8 { scoot.wl_pointer.send_axis_value120(mut w.clients[c].out, to, axis, fine) } else if clicks != 0 { scoot.wl_pointer.send_axis_discrete(mut w.clients[c].out, to, axis, clicks) }
     scoot.wl_pointer.send_axis(mut w.clients[c].out, to, time, axis, fixed(by))
 }
 
