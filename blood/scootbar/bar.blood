@@ -46,6 +46,7 @@ pub struct Bar {
     stop: bool = false
     /// What is still to be said of the user's file, once there is a bar to say it.
     owed: Option<scootbar.config.Wrong> = .None
+    disks: scootkit.disks.Disks
 }
 
 pub fn Bar.find(b: Bar, output: u32) -> Option<u64> { b.screens.find_index { o => o.id == output } }
@@ -53,7 +54,8 @@ pub fn Bar.find(b: Bar, output: u32) -> Option<u64> { b.screens.find_index { o =
 /// Runs until it is told to stop, or the compositor goes.
 pub fn run(move options: Options) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootbar.flags.Usage, std.os.Errno } {
     scootkit.sys.small_pages()
-    let (fresh, text, blind) = beginning(options, false)?
+    let disks = scootkit.disks.Disks.new(FAR_MS)
+    let (fresh, text, blind) = beginning(options, false, mut disks)?
     tell(fresh.notes)
     if fresh.wrong is .Some(w) { std.os.write_stderr(std.bytes.of_str("scootbar: ${w.line}\n")) }
     let config = fresh.config.clone()
@@ -62,7 +64,7 @@ pub fn run(move options: Options) needs { std.sys.Clock, std.sys.Env, std.sys.Fs
     let server = try { scootkit.control.Server.claim("scootbar", scootkit.control.socket_path("scootbar")?)? } catch {
         scootkit.control.Unusable { why } => fail Stopped { why }
     }
-    let b = Bar { link: scootbar.link.Link.new(socket), modules: scootbar.modules.Modules.new(timer), painter: scootbar.painter.Painter.new(move text, config), pops: scootbar.pops.Pops.new(config.look.tip_delay), options, config, basis: fresh.basis.clone(), server, owed: fresh.wrong }
+    let b = Bar { link: scootbar.link.Link.new(socket), modules: scootbar.modules.Modules.new(timer), painter: scootbar.painter.Painter.new(move text, config), pops: scootbar.pops.Pops.new(config.look.tip_delay), options, config, basis: fresh.basis.clone(), server, owed: fresh.wrong, disks }
     b.open_modules()
     let ended: Option<str> = try {
         if blind != "" && b.modules.placed.len() > 0 { fail Stopped { why: blind } }
@@ -72,6 +74,7 @@ pub fn run(move options: Options) needs { std.sys.Clock, std.sys.Env, std.sys.Fs
         scootkit.wire.Lost { why } => .Some(why)
         Stopped { why } => .Some(why)
     }
+    b.disks.close()
     b.server.release()
     b.modules.close()
     if ended is .Some(why) { fail Stopped { why: why.clone() } }
@@ -126,6 +129,8 @@ priv fn Bar.listen(mut b: Bar) needs { std.sys.Clock, std.os.Libc } {
         b.waits.on(want.fd, want.events, .Client(b.server.id(i)))
     }
     b.waits.on(door, scootkit.turn.IN, .Door)
+    if b.disks.waits() && b.disks.bell() >= 0 { b.waits.on(b.disks.bell(), scootkit.turn.IN, .Disk) }
+    if b.disks.waits() && b.disks.bell() < 0 { b.waits.wake(.Disk, std.sys.Clock.now() + 1_000_000_000) } else { b.waits.still(.Disk) }
 }
 
 /// Acts on what `who` has to say; `how` is what `poll` found.
@@ -145,12 +150,13 @@ fn Bar.hear(mut b: Bar, who: scootbar.modules.Source, how: u32) needs { std.sys.
         .Pops | .Stalled => {}
         .Client(id) => if b.server.find(id) is .Some(i) { b.serve(i) }
         .Door => b.server.accept()
+        .Disk => b.hear_disks()
     }
 }
 
 /// Starts the modules, and gives each output those that could.
 pub fn Bar.open_modules(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
-    b.modules.reopen(b.config)
+    b.modules.reopen(b.config, mut b.disks.reach)
     for o in mut b.screens { o.strip = 0 }
     b.painter.follow(b.config)
     if b.link.follow_windows(b.config.placed(.Title)) { while b.windows.take() is .Some(handle) { b.link.wire.call(handle, 7) } }

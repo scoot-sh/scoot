@@ -81,6 +81,7 @@ pub struct Sampler {
     pub program: str
     /// Where samples are kept; empty is nowhere.
     pub folder: str
+    pub reach: scootkit.reach.Reach
     queue: Vec<(u64, str, i64)> = []
     now: Option<Work> = .None
     /// Those that were ended, and may not be gone yet: a picture's disk may not answer.
@@ -100,6 +101,8 @@ pub fn Sampler.until(s: Sampler) -> Option<u64> { if s.now is .Some(w) { .Some(w
 pub fn Sampler.turn(mut s: Sampler, now: u64) -> Option<Made> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     if s.now is .Some(_) { return s.gather(now) }
     let (card, path, side) = s.queue.remove(0) catch { std.NotFound => return .None }
+    // One on a disk that does not answer is none; it would keep the gallery.
+    if !s.reach.answers(path) { return .Some(Made { card, side, sample: .None }) }
     let keep = ""
     if s.folder != "" { try {
         let st = std.sys.Fs.stat(path)?

@@ -123,6 +123,7 @@ pub struct Icons {
     theme: str
     /// Where themes are, the reader's own first.
     bases: Vec<str>
+    reach: scootkit.reach.Reach
     /// The folders of the theme and of those it builds on, in the order they
     /// are looked in; read when first needed.
     folders: Vec<Folder> = []
@@ -134,8 +135,9 @@ pub struct Icons {
     side: i64 = 0
 }
 
-pub fn Icons.new(theme: str) -> Icons needs { std.sys.Env } {
-    let i = Icons { theme: theme.clone(), bases: [] }
+/// Whoever has a `reach` sees no icons from disks that do not answer.
+pub fn Icons.new(theme: str, move reach: scootkit.reach.Reach) -> Icons needs { std.sys.Env } {
+    let i = Icons { theme: theme.clone(), bases: [], reach }
     let home = std.os.env("HOME") ?? ""
     if home.starts_with("/") { i.bases.push("${home}/.icons") }
     let own = std.os.env("XDG_DATA_HOME") ?? ""
@@ -148,7 +150,7 @@ pub fn Icons.new(theme: str) -> Icons needs { std.sys.Env } {
 
 /// The picture called `name`, `side` by `side` pixels of BGRA multiplied by
 /// their alpha; empty when there is none worth showing.
-pub fn Icons.get(mut i: Icons, name: str, side: i64) -> [u8] from { i } needs { std.sys.Fs, std.os.Libc } {
+pub fn Icons.get(mut i: Icons, name: str, side: i64) -> [u8] from { i } needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.sys.Fs, std.os.Libc } {
     if side != i.side { i.forget(); i.side = side }
     if !i.kept.contains(name) {
         let made = i.make(name)
@@ -164,15 +166,15 @@ priv fn Icons.forget(mut i: Icons) {
     i.bytes = 0
 }
 
-priv fn Icons.make(mut i: Icons, name: str) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } {
-    if name.contains("/") { return if is_path(name) { load(name, i.side) ?? [] } else { [] } }
+priv fn Icons.make(mut i: Icons, name: str) -> Vec<u8> needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.sys.Fs, std.os.Libc } {
+    if name.contains("/") { return if is_path(name) && i.reach.answers(name) { load(name, i.side) ?? [] } else { [] } }
     if !is_name(name) { return [] }
     i.find(name) ?? []
 }
 
 /// The first of the folders made for this size that has it, then of those
 /// nearest to it, then beside the themes. A PNG before an SVG each time.
-priv fn Icons.find(mut i: Icons, name: str) -> Option<Vec<u8>> needs { std.sys.Fs, std.os.Libc } {
+priv fn Icons.find(mut i: Icons, name: str) -> Option<Vec<u8>> needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.sys.Fs, std.os.Libc } {
     if !i.read { i.look() }
     let side = i.side
     for end in ENDS {
@@ -193,8 +195,10 @@ const ENDS: [str; 2] = [".png", ".svg"]
 
 /// Reads the theme and those it builds on, and which of their folders are
 /// there: a theme names hundreds that are not.
-priv fn Icons.look(mut i: Icons) needs { std.sys.Fs, std.os.Libc } {
+priv fn Icons.look(mut i: Icons) needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.sys.Fs, std.os.Libc } {
     i.read = true
+    let (there, n) = (i.reach.all(i.bases), 0u64)
+    i.bases.retain { _ => { n += 1; there[n - 1] } }
     i.room = MAX_PLACES
     i.tries = MAX_TRIES
     let todo: Vec<str> = [i.theme.clone()]

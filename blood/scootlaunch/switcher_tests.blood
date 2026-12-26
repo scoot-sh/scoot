@@ -1,7 +1,7 @@
 namespace scootlaunch.switcher
 
 @budget(max_heap_allocs: 0)
-fn step(mut a: App, i: u64, size: scootui.shell.Size) needs { std.sys.Fs, std.os.Libc } {
+fn step(mut a: App, i: u64, size: scootui.shell.Size) needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.sys.Fs, std.os.Libc } {
     a.cards.chosen = i
     for k in 0..4u64 { a.paint(k, a.strip(k, size), size) }
 }
@@ -9,7 +9,7 @@ fn step(mut a: App, i: u64, size: scootui.shell.Size) needs { std.sys.Fs, std.os
 test "going through the cards takes no memory, and they cover the panel once" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         for scale in [120i64, 180, 240] {
-            let a = App.new(scootlaunch.look.Look {}, scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [400])?, false)
+            let a = App.new(scootlaunch.look.Look {}, scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [400])?, false, scootkit.reach.patient(500))
             let windows: Vec<ipc.SwitcherWindow> = []
             for i in 0..4u64 { windows.push(ipc.SwitcherWindow { id: i, app_id: "app${i}", title: "Window number ${i} with a long title", output: 0, workspace: i, column: .Some(i), columns: 5, floating: i == 2 }) }
             let _ = a.cards.take(ipc.SwitcherState { cycle: 1, open: true, visible: true, windows: .Some(windows) }, [])
@@ -26,7 +26,7 @@ test "going through the cards takes no memory, and they cover the panel once" {
 
 test "a switcher that has closed keeps no picture" {
     provide { std.sys.Host, std.os.Libc, secret.line.Pages, scootkit.sys.Sys } {
-        let a = App.new(scootlaunch.look.Look {}, scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [400])?, false)
+        let a = App.new(scootlaunch.look.Look {}, scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [400])?, false, scootkit.reach.patient(500))
         a.band = scootui.draw.layer.Layer { pixels: Vec.zeroed_u8(100_000), width: 100, height: 250 }
         for i in 0..100_000u64 { a.band.pixels[i] = 7 }
         let middle = scootkit.sys.address_of(a.band.pixels) + 50_000
@@ -46,7 +46,7 @@ priv fn shown(ends: (i32, i32)) -> (App, scootui.shell.Shell, scootui.pretend.Co
     let c = scootui.pretend.Compositor.new(ends.1, 120)
     c.start()
     let sh = scootui.shell.Shell.new(ends.0, scootui.shell.Wants { layers: true, pointer: true, patience_ms: 1000 }, scootui.keyboard.Keyboard.none())?
-    (App.new(scootlaunch.look.Look {}, scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [400])?, false), move sh, move c)
+    (App.new(scootlaunch.look.Look {}, scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [400])?, false, scootkit.reach.patient(500)), move sh, move c)
 }
 
 test "an output of twice the scale has room for half the cards" {

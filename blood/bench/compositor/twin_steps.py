@@ -307,7 +307,8 @@ def do_late(r, n, name, what, k, commits):
     elif LATE[what][1]: LATE[what][1](t, k)
     else: raise Skip
     # In Rust it is seen who draws the frame only from the next commit.
-    if (commits or what == 'frame') and not getattr(x, 'asleep', False): x.s.commit()
+    # And in Rust some of it counts for a part with its window's commit, before the part's own.
+    if (commits or what == 'frame' or x.kind == 'part') and not getattr(x, 'asleep', False): x.s.commit()
 
 
 def do_present(r, n, name):

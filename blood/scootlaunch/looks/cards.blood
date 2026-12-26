@@ -29,19 +29,23 @@ pub struct Card {
 
 /// All looks as `scoot look list` finds them, and those beside the `scoot` that
 /// would apply one: the launcher is often installed apart from it.
-pub fn discover() -> scoot_look.Catalog needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+pub fn discover(mut reach: scootkit.reach.Reach) -> scoot_look.Catalog needs { scootkit.sys.Sys, std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Process, std.sys.Fs } {
     let folders = scoot_look.look_folders()
-    if on_path("scoot") is .Some(p) {
+    if on_path("scoot", mut reach) is .Some(p) {
         let real = std.path.resolve(p) ?? ""
         if scoot_look.rfind(real, "/") is .Some(bin) && scoot_look.rfind(real[..bin], "/") is .Some(top) { folders.push(("${real[..top]}/share/scoot/looks", scoot_look.Origin.Shipped)) }
     }
+    let paths: Vec<str> = []
+    for f in folders { paths.push(f.0.clone()) }
+    let (there, n) = (reach.all(paths), 0u64)
+    folders.retain { _ => { n += 1; there[n - 1] } }
     scoot_look.discover(folders)
 }
 
 /// The program of that name, from a whole folder of PATH.
-pub fn on_path(name: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+pub fn on_path(name: str, mut reach: scootkit.reach.Reach) -> Option<str> needs { scootkit.sys.Sys, std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Fs } {
     for d in std.text.split(std.sys.Env.var("PATH") ?? "", ":") {
-        if !d.starts_with("/") { continue }
+        if !d.starts_with("/") || !reach.answers(d) { continue }
         let at = scootlaunch.files.join(d, name)
         if try { let s = std.sys.Fs.stat(std.path.resolve(at)?)?; s.kind is .File && s.mode & 0o111 != 0 } catch { std.sys.IoError { .. } => false } { return .Some(at) }
     }

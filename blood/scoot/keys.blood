@@ -9,6 +9,9 @@ pub extern service Xkb {
     fn context(flags: i32) -> u64 = "xkb_context_new"
     fn keymap(context: u64, names: u64, flags: i32) -> u64 = "xkb_keymap_new_from_names"
     fn keymap_text(map: u64, format: i32) -> std.ffi.CStr = "xkb_keymap_get_as_string"
+    fn folders(context: u64) -> u32 = "xkb_context_num_include_paths"
+    fn folder(context: u64, i: u32) -> Option<std.ffi.CStr> = "xkb_context_include_path_get"
+    fn add_folder(context: u64, @ptr path: [u8]) -> i32 = "xkb_context_include_path_append"
     fn state(map: u64) -> u64 = "xkb_state_new"
     fn drop_state(state: u64) = "xkb_state_unref"
     fn drop_context(context: u64) = "xkb_context_unref"
@@ -62,6 +65,10 @@ pub struct Keyboard {
     priv layout: u32 = 0
     /// The user's own table of signs is on a disk that does not answer.
     pub away: bool = false
+    /// So were the user's own layouts, when the keymap was made.
+    pub bare: bool = false
+    /// Where the system keeps what keymaps are put together from.
+    pub folders: Vec<str> = []
 }
 
 pub struct NoKeymap {}
@@ -81,7 +88,12 @@ pub fn own_places() -> Vec<str> needs { std.sys.Env } {
 /// answer. The library goes by the environment and cannot be told otherwise, so it
 /// has none for that moment; nothing else runs yet that would miss it.
 pub fn Keyboard.open_away() -> Keyboard needs { Xkb, std.sys.Env } fails { NoKeymap } {
-    let hidden = ["HOME", "XDG_CONFIG_HOME"]
+    // A layout of the user's own cannot be had then: the plain one is better than no desktop.
+    try { return without(["HOME", "XDG_CONFIG_HOME"])? } catch { NoKeymap { .. } => {} }
+    without(["HOME", "XDG_CONFIG_HOME", "XKB_DEFAULT_RULES", "XKB_DEFAULT_MODEL", "XKB_DEFAULT_LAYOUT", "XKB_DEFAULT_VARIANT", "XKB_DEFAULT_OPTIONS"])?
+}
+
+priv fn without(hidden: [str]) -> Keyboard needs { Xkb, std.sys.Env } fails { NoKeymap } {
     let kept: Vec<Option<str>> = []
     for name in hidden {
         kept.push(std.sys.Env.var(name))
@@ -91,17 +103,41 @@ pub fn Keyboard.open_away() -> Keyboard needs { Xkb, std.sys.Env } fails { NoKey
     for i in 0..hidden.len() { if kept[i] is .Some(value) { let _ = Xkb.set_env(std.bytes.of_str("${hidden[i]}\0"), std.bytes.of_str("${value}\0"), 1) } }
     let .Some(k) = move made else { fail NoKeymap {} }
     k.away = true
+    k.bare = true
     k
 }
 
 /// The keymap of `XKB_DEFAULT_LAYOUT` and its kin, or plain US.
-pub fn Keyboard.open() -> Keyboard needs { Xkb } fails { NoKeymap } {
+pub fn Keyboard.open() -> Keyboard needs { Xkb, std.sys.Env } fails { NoKeymap } {
     let context = Xkb.context(0)
     if context == 0 { fail NoKeymap {} }
     let map = Xkb.keymap(context, 0, 0)
+    let all: Vec<str> = []
+    for i in 0..Xkb.folders(context) { if Xkb.folder(context, i) is .Some(path) { all.push(path.to_str() ?? "") } }
     Xkb.drop_context(context)
-    Keyboard.on(map)?
+    let k = Keyboard.on(map)?
+    k.folders = systems(all, own_places())
+    k
 }
+
+/// Those of `all` that are not the user's `own`.
+fn systems(all: Vec<str>, own: Vec<str>) -> Vec<str> {
+    let out = all.clone()
+    out.retain({ f => f != "" && !own.contains(f) })
+    out
+}
+
+/// Goes on from `old`, of which no key is down: the same locks are on.
+pub fn Keyboard.succeed(mut k: Keyboard, old: Keyboard) needs { Xkb } {
+    if old.layout.to_u64() < k.sheets.len() { k.layout = old.layout }
+    let _ = Xkb.update_mask(k.state, 0, 0, Xkb.mods(old.state, 4), 0, 0, k.layout)
+    Xkb.drop_state(old.state)
+}
+
+pub fn Keyboard.drop(k: Keyboard) needs { Xkb } { Xkb.drop_state(k.state) }
+
+/// What clients are to be told of the modifiers.
+pub fn Keyboard.mods(k: Keyboard) -> [u32; 4] needs { Xkb } { [Xkb.mods(k.state, 1), Xkb.mods(k.state, 2), Xkb.mods(k.state, 4), k.layout] }
 
 fn Keyboard.on(map: u64) -> Keyboard needs { Xkb } fails { NoKeymap } {
     if map == 0 { fail NoKeymap {} }
@@ -242,5 +278,5 @@ pub fn Keyboard.lights(k: Keyboard) -> i32 needs { Xkb } {
 pub fn Keyboard.press(mut k: Keyboard, key: u32, down: bool) -> [u32; 4] needs { Xkb } {
     let _ = Xkb.update_key(k.state, key.saturating_add(8), if down { 1 } else { 0 })
     k.layout = std.num.min(Xkb.layout(k.state, 128), k.sheets.len().to_u32() - 1)
-    [Xkb.mods(k.state, 1), Xkb.mods(k.state, 2), Xkb.mods(k.state, 4), k.layout]
+    k.mods()
 }

@@ -760,3 +760,19 @@ test "Ctrl+U in an empty field takes the word of a refusal away, and an Enter th
         }?
     }
 }
+
+test "the first picture names the session that will be started, whichever it is in the list" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        for (settings, state, name) in [("", "", "One"), ("session = \"two\"\n", "", "Two"), ("", "last-user ann\nsession ann two\n", "Two"), ("session = \"two\"\n", "last-user ann\nsession ann one\n", "One")] {
+            std.r#test.with_temp_dir("login") { dir =>
+                provide { std.sys.Env.Overlay(house(dir, ANN, settings)?), std.sys.Clock.Test } {
+                    std.sys.Fs.write("${dir}/data/wayland-sessions/two.desktop", b"[Desktop Entry]\nName=Two\nExec=start-two\n")?
+                    if state != "" { std.sys.Fs.write("${dir}/root/var/lib/scootgreet/state", std.bytes.of_str(state))? }
+                    let r = up_on(dir, 1280, 800)?
+                    if r.g.session_name() != name { std.r#test.fail_msg("${settings}${state}${r.g.session_name()} is named and not ${name}") }
+                    r.close()
+                }
+            }?
+        }
+    }
+}

@@ -46,13 +46,14 @@ test "a state file that cannot be read is told of, and is not written over" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
         provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?) } {
             let words: Vec<str> = []
-            let (k, _) = Keeper.open("p", mut words)
+            let disks = scootkit.disks.Disks.new(FAR_MS)
+            let (k, _) = Keeper.open("p", mut disks, mut words)
             // There is none yet, so there is nothing to say and it can be made.
             let file = k.file ?? ""
             assert file == "${dir}/state/scootbg/p" && !words.any({ w => w.contains("cannot read") })
             words.clear()
             std.os.mkdir_all(file)?
-            let (k, _) = Keeper.open("p", mut words)
+            let (k, _) = Keeper.open("p", mut disks, mut words)
             assert k.file is .None && words.any({ w => w.starts_with("cannot read the state file ${file}: ") })
         }
     }? }
@@ -101,5 +102,45 @@ test "the writing process writes what it reads, and says only what went wrong" {
         }
         // Nothing else was made on the way there.
         assert std.sys.Fs.read_text("${dir}/new/p")? == "abcd" && std.os.list_dir(dir)?.len() == 2 && std.os.list_dir("${dir}/new")?.len() == 1
+    }? }
+}
+
+test "choices whose disk is late come in once it answers, under those made since" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?) } {
+            std.os.mkdir_all("${dir}/state/scootbg")?
+            let first = Choices {}
+            for (name, made) in [("a", 1u64), ("b", 2)] { let _ = first.put(Wish { output: .Some(name.clone()), show: .Some(.Plain { color: BLACK }), made }) }
+            let (text, _) = write_state("none", .None, mut first)
+            std.sys.Fs.write("${dir}/state/scootbg/none", text)?
+            for restores in [true, false] {
+                let words: Vec<str> = []
+                let disks = scootkit.disks.with(scootkit.reach.returning(dir, "${dir}/state")?)
+                let (keeper, kept) = Keeper.open("none", mut disks, mut words)
+                assert keeper.late && keeper.file is .None && kept.wishes.len() == 0 && words.len() == 1 && words[0].contains(scootkit.disks.SILENT)
+                let (ours, theirs) = scootkit.sys.pair()?
+                let b = Daemon { d: scootkit.display.Display.on(ours), server: scootkit.control.Server.claim("test", "${dir}/s${restores}")?, keeper, disks, restores }
+                b.leave_room()
+                let since = b.next_made()
+                let _ = b.choices.put(Wish { output: .Some("b"), show: .None, made: since })
+                b.hear_disks()
+                assert b.keeper.late && b.choices.wishes.len() == 1
+                std.sys.Fs.write("${dir}/played.back", b"")?
+                let until = std.sys.Clock.now() + 20_000_000_000
+                while b.keeper.late && std.sys.Clock.now() < until {
+                    std.sys.Clock.sleep(std.time.millis(5))
+                    b.hear_disks()
+                }
+                assert !b.keeper.late && b.keeper.file is .Some(_) && b.keeper.busy() && b.next_made() > since
+                let (a, c) = (b.choices.at(.Some("a"), .None) ?? 9, b.choices.at(.Some("b"), .None) ?? 9)
+                assert b.choices.wishes.len() == 2 && b.choices.wishes[a].show is .Some(_) && b.choices.wishes[a].lost == !restores
+                assert b.choices.wishes[c].show is .None && b.choices.wishes[c].made == since
+                b.keeper.finish(mut b.words)
+                std.sys.Fs.write("${dir}/state/scootbg/none", text)?
+                std.os.unlink_quiet("${dir}/played.back")
+                b.server.release()
+                std.os.close_quiet(std.os.from_raw(theirs))
+            }
+        }
     }? }
 }

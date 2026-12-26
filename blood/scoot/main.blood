@@ -150,7 +150,7 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     if !dir.starts_with("/") { fail server.Refused { why: "XDG_RUNTIME_DIR is not set" } }
     let socket = if o.socket.is_empty() { scootkit.control.scoot_path() ?? "" } else { o.socket.clone() }
     let own_state = o.private_look || o.what == .Headless
-    let far = server.Disks.lasting()
+    let far = scootkit.disks.Disks.lasting(server.FAR_MS)
     let (look, worn) = server.first_look(own_state, mut far)
     let settings = server.first_options(o.config, look, mut far)?
     let (width, height) = (o.width.to_i64(), o.height.to_i64())

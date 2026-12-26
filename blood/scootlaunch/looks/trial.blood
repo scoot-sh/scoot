@@ -58,8 +58,9 @@ pub struct Trials {
 pub struct Ended { pub want: Choice, pub why: str }
 
 /// The record of what is worn.
-pub fn record() -> Option<scoot_look.Record> needs { std.sys.Env, std.sys.Fs } {
+pub fn record(mut reach: scootkit.reach.Reach) -> Option<scoot_look.Record> needs { scootkit.sys.Sys, std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Fs } {
     let .Some(dir) = scoot_look.state_folder(.None) else { return .None }
+    if !reach.answers(dir) { return .None }
     if scoot_look.read_record(dir) is .Present { record } { .Some(record) } else { .None }
 }
 
@@ -78,7 +79,7 @@ pub fn Trials.start(mut t: Trials, c: Choice, whole: bool, now: u64) needs { std
 }
 
 /// How the one that runs ended, once it has.
-pub fn Trials.ended(mut t: Trials, now: u64) -> Option<Ended> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+pub fn Trials.ended(mut t: Trials, now: u64, mut reach: scootkit.reach.Reach) -> Option<Ended> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     let .Some(r) = std.mem.replace(mut t.now, .None) else { return .None }
     // What it says is read to the end, so that it never waits for us.
     let part: Vec<u8> = []
@@ -89,7 +90,7 @@ pub fn Trials.ended(mut t: Trials, now: u64) -> Option<Ended> needs { std.sys.Cl
     let status = if done { r.child.over(true) ?? 1 } else { 1 }
     r.child.shut()
     if status == 0 {
-        t.generation = if record() is .Some(w) { .Some(w.generation) } else { .None }
+        t.generation = if record(mut reach) is .Some(w) { .Some(w.generation) } else { .None }
         return .Some(Ended { want: r.want, why: "" })
     }
     .Some(Ended { want: r.want, why: fault(std.text.from_utf8_lossy(r.said)) })
@@ -109,9 +110,9 @@ fn fault(said: str) -> str {
 }
 
 /// Waits for the one that runs.
-pub fn Trials.wait(mut t: Trials) -> Option<Ended> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+pub fn Trials.wait(mut t: Trials, mut reach: scootkit.reach.Reach) -> Option<Ended> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     while t.busy() {
-        if t.ended(std.sys.Clock.now()) is .Some(e) { return .Some(e) }
+        if t.ended(std.sys.Clock.now(), mut reach) is .Some(e) { return .Some(e) }
         let fds = std.os.poll_batch(t.socket(), 1)
         let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 1000) ?? 0
     }
