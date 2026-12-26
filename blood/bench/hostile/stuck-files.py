@@ -207,17 +207,45 @@ def appears(w, name, why):
     if not os.path.exists(f'{w.dir}/{name}'): w.faults.append(f'nothing is started {why}')
 
 
-def starting(w):
-    """A program and the locker are started while scoot holds such a file: with half a request, and as a plane."""
-    c, o = w.client('c'), w.client('o'); d = disk(); w.ipc.settimeout(3)
-    lock = f'[lock]\ncommand = ["touch", "{w.dir}/locker"]\n'; open(w.dir + '/config/scoot/config.toml', 'w').write(lock); w.ask(type='reload')
-    hand(c.sock, struct.pack('=I', 1), [file(d)] * 3); answered(w, o, 'half a request')
-    if 'zwp_linux_dmabuf_v1' in o.globals: o.bind('zwp_linux_dmabuf_v1', 3).create_params().add(file(d), 0, 0, 256, 0, 0); o.sync()
+def other(w, before):
+    """A compositor of its own that a python of `before` becomes."""
+    run = w.dir + '/run'; open(run, 'w').write(f'#!{sys.executable} -I\nimport ctypes, os, resource, struct, sys\n{before}\nos.execv({w.scoot!r}, [{w.scoot!r}, *sys.argv[1:]])\n'); os.chmod(run, 0o755)
+    x = type(w)(run); x.faults, x.notes = w.faults, w.notes
+    return x
+
+
+def starts(w, o):
+    """A program and the locker are."""
+    lock = f'[lock]\ncommand = ["touch", "{w.dir}/locker"]\n'; open(w.dir + '/config/scoot/config.toml', 'w').write(lock); w.ipc.settimeout(3); w.ask(type='reload')
     for name, ask in (('ran', dict(action='spawn', command=['touch', w.dir + '/ran'])), ('locker', dict(action='lock'))):
         try: w.ask(type='action', **ask)
         except OSError: w.faults.append(f'no answer to {ask["action"]}'); return
         appears(w, name, f'by {ask["action"]}'); answered(w, o, ask['action'])
-    rest(w, o, 'two starts')
+
+
+def starting(w):
+    """A program and the locker are started while scoot holds such a file: with half a request, and as a plane. The same where it may have few files."""
+    few = other(w, 'resource.setrlimit(resource.RLIMIT_NOFILE, (300, 300))')
+    try:
+        for x in (w, few):
+            c, o = x.client('c'), x.client('o'); d = disk()
+            hand(c.sock, struct.pack('=I', 1), [file(d)] * 3); answered(x, o, 'half a request')
+            if 'zwp_linux_dmabuf_v1' in o.globals: o.bind('zwp_linux_dmabuf_v1', 3).create_params().add(file(d), 0, 0, 256, 0, 0); o.sync()
+            starts(x, o); rest(x, o, 'two starts')
+    finally: few.end()
+
+
+def barred(w):
+    """Where a filter refuses close_range, or an older kernel does not know it, programs are started all the same: ENOSYS, EPERM, and a yes that is none. (One that ends who calls it ends every Blood program as it starts.)"""
+    for how in (0x50000 | 38, 0x50000 | 1, 0x50000):
+        x = other(w, f"""f = ctypes.create_string_buffer(b''.join(struct.pack('=HBBI', *i) for i in ((0x20, 0, 0, 0), (0x15, 0, 1, 436), (6, 0, 0, {how}), (6, 0, 0, 0x7fff0000))))
+p = ctypes.create_string_buffer(struct.pack('=HxxxxxxQ', 4, ctypes.addressof(f))); c = ctypes.CDLL(None, use_errno=True).prctl
+if c(38, 1, 0, 0, 0) or c(22, 2, ctypes.c_void_p(ctypes.addressof(p)), 0, 0): sys.exit('no filter')""")
+        try:
+            o = x.client('o'); starts(x, o); rest(x, o, 'two starts')
+            low = [n for n in os.listdir(f'/proc/{x.proc.pid}/fd') if 'memfd:low' in os.readlink(f'/proc/{x.proc.pid}/fd/{n}')]
+            if low: x.faults.append(f'{how:#x}: {len(low)} numbers are kept for nothing')
+        finally: x.end()
 
 
 def urgent(w):
@@ -236,8 +264,7 @@ def full(w):
     # The sender's own limit is how many may be on their way.
     ever = resource.getrlimit(resource.RLIMIT_NOFILE)[1]; resource.setrlimit(resource.RLIMIT_NOFILE, (ever, ever))
     for most in (1024, None):
-        run = w.dir + '/few'; open(run, 'w').write(f'#!/bin/sh\n{f"ulimit -n {most}" if most else ""}\nexec {w.scoot} "$@"\n'); os.chmod(run, 0o755)
-        x = type(w)(run); x.faults, x.notes = w.faults, w.notes
+        x = other(w, f'resource.setrlimit(resource.RLIMIT_NOFILE, ({most}, {most}))' if most else '')
         try:
             o = x.client('o'); late = x.client('late'); quiet = os.memfd_create('q', os.MFD_ALLOW_SEALING); held = []; files = lambda: len(os.listdir(f'/proc/{x.proc.pid}/fd'))
             # As many as a client may have wait for a request that takes them; half a message keeps them there.

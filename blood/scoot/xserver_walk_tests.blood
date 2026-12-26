@@ -528,15 +528,13 @@ fn Street.does(mut s: Street, what: u64, clock: std.sync.Shared<std.sync.Mutex<u
         FAR => {
             let p = s.h.server.world.picks[0]
             if !s.up || !s.h.server.world.is_x_source(p) { return s.wrong("nothing was copied in X") }
-            // Such a one counts what is written to it.
-            let ours = scoot.sys.Sys.eventfd(0, 0x80800) ?? -1
-            let theirs = scoot.sys.Sys.fcntl(ours, 1030, 3) ?? -1
+            // What is written to this one, however short, is the name of this process.
+            let named = std.sys.Fs.read_text("/proc/self/comm") ?? ""
+            let theirs = std.os.into_raw(std.os.open("/proc/self/comm", 2 | std.os.O_CLOEXEC, 0) catch { std.os.Errno { .. } => return s.wrong("no such file") })
             if !s.h.server.world.paste_x(p, std.bytes.of_str(X_TEXT), theirs) { return s.wrong("what X has cannot be pasted") }
             s.rests(mut tape)
-            let n: [u8; 8] = [0; 8]
-            if (std.os.Libc.read(ours, mut n) ?? 0) == 8 { s.wrong("scoot wrote to a file that may hold it up") }
+            if (std.sys.Fs.read_text("/proc/self/comm") ?? "") != named { s.wrong("scoot wrote to a file that may hold it up") }
             if !s.h.server.world.x.wm.picks.incoming.is_empty() || !s.h.server.xserver.flows.is_empty() { s.wrong("a copy that nobody is to get goes on") }
-            scoot.sys.close(ours)
         }
         // The Wayland clients are slow for a while.
         _ => { for _ in 0..12 { s.x_side(mut tape); s.others(1 + tape.pick(9000)); s.turn() } }
