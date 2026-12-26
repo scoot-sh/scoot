@@ -42,7 +42,7 @@ as() {
   AT='{"protocol":1,"type":"reload-look"}'
 }
 WHICH=${WHICH:-worn odd}; least=0
-if [[ $WHICH == *worn* ]]; then least=$((least + 15))
+if [[ $WHICH == *worn* ]]; then least=$((least + 14))
 # These show the time: within one minute.
 until [ "$(date +%-S)" -lt 20 ]; do sleep .5; done
 for who in rust blood again; do as $who
