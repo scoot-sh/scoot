@@ -63,7 +63,7 @@ if `blood/` is copied away from the repository, set `SCOOT_TEST_LOOKS` to that f
 - `verdicts.jsonl` keeps each verdict for as long as the sources and Blood are the same. So a run that was
   stopped goes on where it was, and the files of several machines can be put into one with `cat`.
 - It ends with 0 when a test noticed every bug, 1 when some lived, did not compile or no longer fit, and 75 when
-  some were not run. Those that only a scene can see are "left to" it and count as good; `--scenes` tries them,
+  some were not run, as when a test was ended by signal 9: that is the kernel, out of memory, and no verdict. Those that only a scene can see are "left to" it and count as good; `--scenes` tries them,
   and each list says what that needs.
 - For your desk: `bench/plants LIST`, and `bench/plants --check` after each edit, which takes a second.
 
@@ -75,20 +75,62 @@ tests were written for them, and the best are planted for good in `bench/planted
 
 | Package | Compile | Lived at first | Seen now | Left, and why |
 |---|---|---|---|---|
-| `scootctl` | 39 | 22 | 13 | 1 no longer compiles now that a test reaches it. 8 in commands that print or start programs (`auto` off, `capture`, `toolkit`, `export`, `pick`, `watch`): no test of the package sees them |
+| `scootctl` | 39 | 22 | 21 | 1 no longer compiles now that a test reaches it |
 | `scoot-protocols` | 40 | 15 | 12 | the exit code of `main`; 2 make no difference |
 | `scoot-portal` | 40 | 14 | 10 | 2 in `main`'s arguments, the warning of `serve`, a flag of the bus's timer |
 | `scoot-secret` | 40 | 14 | 10 | 2 were in a line that did nothing, now gone; a limit; 1 makes no difference |
 | `scoot-look` | 40 | 14 | 10 | 2 change only the words of a refusal; a contrast of exactly 3; 1 makes no difference |
 | `scootpam` | 36 | 14 | 8 | 5 make no difference; what happens without memory |
 | `scoot-cursor` | 40 | 10 | 8 | 2 make no difference |
+| `scoot` | 40 | 15 | 10 | 3 show only on a card or a GPU: pictures and planes not given back; 1 only asks the seat once more; 1 makes no difference |
+| `scootbg` | 38 | 20 | 8 | 10 between the daemon, the compositor and its own processes; 2 make no difference |
+| `scootlock` | 40 | 29 | | to be read |
+| `scootlaunch` | 39 | 23 | | to be read; 1 more takes memory without end, so no test can judge it |
+| `scootui`, its own tests | 40 | 21 | | to be read, and to be tried on the tests of its users |
+| `scootbar` | 40 | 20 | | to be read |
+| `scootnotify` | 39 | 20 | | to be read |
+| `scoot-greet` | 40 | 19 | | to be read |
 | `scootkit`, `entry.blood` | 40 | 7 | 1 | 5 give the same by a slower way; a limit |
 | `scoot-gl`, what needs no GPU | 15 | 7 | 4 | 3 make no difference |
 | `scoot-dbus` | 40 | 6 | 3 | 3 make no difference |
 | `scoot-ipc` | 34 | 2 | 1 | 1 only wakes up more often |
 
+What the share means for who uses scoot: where 10 of 40 such slips live, about one in four small mistakes in that package's
+code gets past its tests, and only the scripts in `bench/`, a review or the user would notice it (40 draws tell this to
+within about 14 in 100 either way).
+
+`bench/mutants PACKAGE --lot 40 --seed 2 --but FIRST-LOT` draws anew, and `bench/plants LOT --own --quick` judges it.
+
 "Makes no difference" is what reading the code says, not a proof. The generator of `scoot-protocols` is held against what is
 checked in, so a file in `scoot/protocol/` that was edited by hand, or not made anew, fails its test too.
+
+`scootctl` was by far the worst, so it was drawn from again, each time with new changes and after tests were written for what
+had lived before. Each draw was judged before anything was written for it, so the last is the measure.
+
+| Draw | Compile | Lived |
+|---|---|---|
+| first | 39 | 22 |
+| second, with tests of whole commands | 38 | 14 |
+| third | 39 | 15 |
+| fourth | 40 | 9 |
+
+The machine ran out of memory while the third and fourth draws were judged, and the runner of that day took a test that was
+killed for one that saw the bug. Each bug that had counted as seen was judged again with the tests of today: all are seen
+by a test that fails by itself.
+
+## Whole commands of `scoot look`
+
+`scootctl/looks/said/*.txt` has them word for word, one scene in each file, and `House.play` in `house_tests.blood` plays it
+in a house of its own: folders, a `PATH`, a bus that answers nobody.
+
+| A line begins with | It |
+|---|---|
+| `$ ` | is a command. What it prints follows, errors after `! `, and `= 1` if it ends so |
+| `% NAME ` | puts a program on the `PATH`, in the words of a shell. It writes down how it was called in the file `told` |
+| `< ` | is for the shell, in the house: to put a file there, or show one |
+| `? ` | shows a file and empties it |
+
+`@/` is the house. When the words change on purpose, the failure prints how each step reads now: read it, then put it in the file.
 
 ## What tests share
 

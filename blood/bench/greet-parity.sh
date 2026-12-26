@@ -7,11 +7,11 @@
 # pictures are for you to judge. See greet-scenes.sh: the bus of the machine is hidden from all of it.
 [ "$(id -u)" = 0 ] || exec unshare -rm bash "$0" "$@"
 cd "$(dirname "$0")"
-R=$1; B=$2; shift 2; D=${OUT:-/tmp/blood-greetui-parity}; rm -rf $D; mkdir -p $D; W=
+. ./verdict.sh; there "$1" "$2"; R=$1; B=$2; shift 2; D=${OUT:-/tmp/blood-greetui-parity}; rm -rf $D; mkdir -p $D; W=
 for one in rust:$R again:$R blood:$B; do bash ./greet-scenes.sh ${one#*:} $D/${one%%:*} "$@" & W="$W $!"; done; wait $W; end=0; torn=
 for f in $D/rust/*.txt $D/rust/*.walk; do [ -e $f ] || continue; n=$(basename $f)
   for o in again blood; do r=DIFFERENT; ! cmp -s <(sort $f) <(sort $D/$o/$n) || r="same, in another order"; ! cmp -s $f $D/$o/$n || r=same; printf '%-14s %-6s %s\n' "$n" $o "$r"; case "$o $r" in "blood DIFFERENT") end=1 ;; "again DIFFERENT") torn=1 ;; esac; [ "$r" != DIFFERENT ] || diff $f $D/$o/$n | grep '^[<>]' | cut -c1-300 | sed 's/^/    /'; done; done
-grep -H "NOTHING RUNS" $D/*/*.txt
+! grep -H "NOTHING RUNS" $D/*/*.txt || [ $end = 1 ] || end=75
 for f in $D/rust/*.png; do n=$(basename $f); line=""
   for o in again blood; do line="$line $o $(compare -metric AE $f $D/$o/$n ${MASK:-} null: 2>&1 | sed 's/ .*//')"; done; printf '%-24s%s\n' "$n" "$line"; done
 for s in ${*:-plain}; do for one in rust again blood; do [ -s $D/$one/$s.txt ] || { echo "$s did not run with $one"; end=9; }; done; done

@@ -21,6 +21,7 @@ verdict tick.sh: bash tick.sh $OLD/scootbar $IT/scootbar $HOST/scoot $AT
 verdict bar-flags.pl: perl bar-flags.pl --font $FONT $HOST/scoot $OLD/scootbar $IT/scootbar
 verdict bar-words.pl: perl bar-words.pl --count 60 --font $FONT $OLD/scootbar $IT/scootbar
 verdict bus-modules.py: python3 bus-modules.py $AT $OLD/scootbar $IT/scootbar $HOST/scoot settings
+verdict bar-storm.py: STEPS=12 python3 bar-storm.py $HOST/scoot $IT/scootbar 1 1
 verdict popups.py: SCALES=1 python3 popups.py $AT $OLD/scootbar $IT/scootbar $HOST/scoot volume
 verdict idle.py: python3 idle.py $PROGRAMS/scoot bar=$IT/scootbar
 verdict sound-rest.py: python3 sound-rest.py $PROGRAMS/scoot $IT/scootbar
@@ -50,7 +51,7 @@ verdict bg-daemon.sh: bash bg-daemon.sh $HOST/scoot $OLD/scootbg $IT/scootbg bg-
 verdict bg-pictures.sh: bash bg-pictures.sh $OLD/scootbg $IT/scootbg 2
 verdict bg-room.py: python3 bg-room.py $PROGRAMS/scoot $IT/scootbg
 verdict bg-storm.py: python3 bg-storm.py $PROGRAMS/scoot $IT/scootbg 1 3
-needs bg-ways.sh (nix and the Rust sources in TREE): bash bg-ways.sh $TREE $AT 40
+needs bg-ways.sh (nix and the Rust sources in TREE): PATH=$IT:$BARE bash bg-ways.sh $TREE $AT 40
 # [the lock]
 verdict lock-parity.sh: SCOOT=$HOST/scoot OUT=$AT/out bash lock-parity.sh $OLD/lock-probe $IT/lock-probe idle typed
 verdict lock-hosts.sh: OUT=$AT/out bash lock-hosts.sh $PROGRAMS/lock-probe $OLD/scoot $IT/scoot idle typed
@@ -64,7 +65,7 @@ needs sleep-full.py (root, for a user of its own): MSG=$PROGRAMS/scoot bash as-o
 # [the login]
 verdict greet.sh: bash greet.sh $IT/scootgreet $IT/greet-probe $OLD/greet-probe 30
 verdict greet-cli.pl: EVERY=40 perl greet-cli.pl --count 60 $OLD/scootgreet $IT/scootgreet
-verdict greet-parity.sh: SCOOT=$PROGRAMS/scoot OUT=$AT/out bash greet-parity.sh $OLD/scootgreet $IT/scootgreet hears
+verdict greet-parity.sh: SCOOT=$PROGRAMS/scoot OUT=$AT/out bash greet-parity.sh $OLD/scootgreet $IT/scootgreet heard
 verdict greet-session.sh: bash greet-session.sh $IT/scootgreet $OLD/scootgreet
 verdict greet-storm.sh: SCOOT=$PROGRAMS/scoot OUT=$AT/out bash greet-storm.sh $IT/scootgreet 1 3
 # [the compositor]
@@ -77,24 +78,25 @@ verdict compositor-words.pl: perl compositor-words.pl --only version $OLD/scoot 
 verdict closed.sh: bash closed.sh $IT
 verdict desktop.sh: SCOOT=$PROGRAMS/scoot bash desktop.sh $IT/ $AT/out
 verdict far-hostile.py: python3 far-hostile.py $IT/scoot 10
-verdict frames.sh: bash frames.sh $IT/scoot $OLD/scoot $AT/out
+verdict frames.sh: FRESH=1 QUICK=1 SCALES=1.25 bash frames.sh $IT/scoot $OLD/scoot $AT/out
 verdict hangup.sh: bash hangup.sh $IT/scoot
 verdict layer-try.sh: SCOOT=$PROGRAMS/scoot bash layer-try.sh $IT/layer-probe $AT/out
-verdict nested-compare.sh: bash nested-compare.sh $IT/scoot $OLD/scoot $AT/out
-verdict nested-host.py: python3 nested-host.py $OLD/scoot $IT/scoot pinch
+verdict nested-compare.sh: HOST= bash nested-compare.sh $IT/scoot $OLD/scoot $AT/out
+verdict nested-host.py: python3 nested-host.py $OLD/scoot $IT/scoot "gestures 3"
+verdict request-storm.py: python3 request-storm.py $IT/scoot --rounds 1 --seconds 5
 verdict number-storm.py: python3 number-storm.py $IT/scoot --rounds 1 --seconds 5
-verdict record.pl: perl record.pl --only checks $OLD/scoot $IT/scootctl $PROGRAMS/scoot $(command -v foot)
+verdict record.pl: perl record.pl --only checks $OLD/scoot $IT/scoot $PROGRAMS/scoot $(command -v foot)
 verdict scoot-texts.sh: bash scoot-texts.sh $OLD/scoot $IT/scoot
 verdict session-live.sh: bash session-live.sh $OLD/scoot $IT/scoot $LOOKS
 verdict stalled.py: python3 stalled.py $IT/scoot
 verdict typing-signs.py: python3 typing-signs.py $IT/scoot
-needs compositor-fence.py (vgem and root): CARD=$VGEM bash no-card.sh python3 $HERE/compositor-fence.py $OLD/scoot $IT/scoot $VGEM
+needs compositor-fence.py (vgem and root): CARD=$VGEM bash no-card.sh python3 $HERE/compositor-fence.py $OLD/scoot $IT/scoot /tmp/blood-fence-card
 needs compositor-video.sh (GStreamer in GSTBIN and GSTPLUG): bash no-card.sh bash $HERE/compositor-video.sh $IT/scoot
-needs cursor-shapes.sh (nix and the Rust sources in TREE): bash cursor-shapes.sh $TREE $AT/out
+needs cursor-shapes.sh (nix and the Rust sources in TREE): PATH=$IT:$BARE bash cursor-shapes.sh $TREE $AT/out
 needs far-tools.sh (nix, for wayvnc, wtype and wlrctl): bash far-tools.sh $OLD/scoot $IT/scoot
 needs gpu-absent.py (a compiler and Mesa): bash no-card.sh python3 $HERE/gpu-absent.py $OLD/scoot $IT/scoot
 needs gpu-outputs.py (REFUSE_SO and a GPU): bash no-card.sh python3 $HERE/gpu-outputs.py $OLD/scoot $IT/scoot
-needs seat.py (STANDIN_SO, which standin/make.sh builds): MSG=$PROGRAMS/scoot python3 seat.py $IT/scoot starts
+needs seat.py (STANDIN_SO, which standin/make.sh builds): MSG=$PROGRAMS/scoot python3 seat.py $IT/scoot pointing two plugs
 needs seat-talk.py (STANDIN_SO): python3 seat-talk.py $OLD/scoot $IT/scoot
 needs vkms-colors.py (vkms, root and REFUSE_SO): python3 vkms-colors.py $IT/scoot
 needs vkms-hostile.py (vkms, root and REFUSE_SO): python3 vkms-hostile.py $IT/scoot 1
@@ -105,12 +107,12 @@ needs xwayland-compare.sh (X programs in TOOLS): bash xwayland-compare.sh $IT/sc
 needs xwayland-faults.sh (X programs in TOOLS): bash xwayland-faults.sh $IT/scoot $AT/out kill leaves frozen
 # [looks and the command line]
 verdict look.sh: bash look.sh $OLD/scoot-look $IT/scoot-look $LOOKS 20
-verdict look-ctl.pl: perl look-ctl.pl $OLD/scoot $IT/scootctl $LOOKS --part 0/8
+verdict look-ctl.pl: perl look-ctl.pl $OLD/scoot $IT/scootctl $LOOKS --part 0/30
 verdict look-hold.py: python3 look-hold.py $LOOKS $IT/scootctl
 verdict look-make.pl: perl look-make.pl $OLD/scoot-look $IT/scoot-look $AT/out 20
 verdict look-parts.pl: perl look-parts.pl $OLD/look-probe $IT/look-probe $LOOKS $AT/out 20
-verdict look-take.py: python3 look-take.py $OLD/scoot $IT/scootctl $LOOKS
-verdict look-watch.py: python3 look-watch.py $OLD/scoot $IT/scootctl $LOOKS
+verdict look-take.py: PART=1/8 python3 look-take.py $OLD/scoot $IT/scootctl $LOOKS
+verdict look-watch.py: python3 look-watch.py $OLD/scoot $IT/scootctl $LOOKS linked
 verdict ctl/cli.pl: perl ctl/cli.pl --count 40 $OLD/scoot $IT/scootctl
 verdict ctl/codec.sh: PROBE_RUST=$OLD/ctl-probe PROBE_BLOOD=$IT/ctl-probe bash ctl/codec.sh 1 200
 verdict ctl/edges.sh: bash ctl/edges.sh $OLD/scoot $IT/scootctl
@@ -118,12 +120,22 @@ verdict ctl/live.pl: perl ctl/live.pl --quick $OLD/scoot $IT/scoot $(command -v 
 verdict ctl/same.sh: PROBE_RUST=$RUST/ctl-probe bash ctl/same.sh 1 200 $PROGRAMS/ctl-probe $IT/ctl-probe
 # [several programs]
 verdict at-rest.py: ONLY=list python3 at-rest.py $PROGRAMS/scoot $IT/scootbar $IT/scootnotify $IT/scootlaunch
+verdict door.py: python3 door.py $PROGRAMS/scoot scoot=$IT/scoot bar=$IT/scootbar notify=$IT/scootnotify bg=$IT/scootbg looks=$IT/scootlaunch
 verdict ends.sh: bash ends.sh $OLD $IT
 verdict log-lines.py: python3 log-lines.py $OLD $IT
-verdict spare-letters.py: python3 spare-letters.py $IT $FONT $WIDE
-verdict wear-live.sh: SCOOT=$RUST/scoot bash wear-live.sh $OLD $IT $LOOKS $AT/out
+needs spare-letters.py (WIDE, a font with Chinese letters): python3 spare-letters.py $IT $FONT $WIDE
+verdict wear-live.sh: WEAR=afterglow SCOOT=$RUST/scoot bash wear-live.sh $OLD $IT $LOOKS $AT/out
 verdict wire-tap.py: python3 wire-tap.py $OLD $IT bare
-verdict hostile/run.sh: SEED=1 SECONDS_EACH=5 bash hostile/run.sh $IT control bus
+verdict hostile/run.sh (control): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT control:empty_lines
+verdict hostile/run.sh (bus): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT bus:one,questions
+verdict hostile/run.sh (wire): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT wire:layers_plain
+verdict hostile/run.sh (wild): SEED=1 SECONDS_EACH=20 KEEP=$AT bash hostile/run.sh $IT wild
+verdict hostile/run.sh (look): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT look:plain
+verdict hostile/run.sh (font): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT font
+verdict hostile/run.sh (fontfuzz): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT fontfuzz
+verdict hostile/run.sh (picture): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT picture:plain
+verdict hostile/run.sh (entry): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT entry
+verdict hostile/run.sh (svgfuzz): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT svgfuzz
 needs parity.py (the Rust sources in TREE): python3 parity.py $TREE $OLD $IT
 # [parts of programs, by probes]
 verdict a11y.sh: bash a11y.sh $IT/a11y-probe $OLD/a11y-probe 3 20 5
@@ -136,14 +148,16 @@ verdict svg-hostile.py: python3 svg-hostile.py $AT/out $IT/svg-probe
 needs svg-icons.py (numpy, Pillow and resvg): python3 svg-icons.py $IT/svg-probe $(command -v resvg) $HERE/../scoot-cursor/mocu
 # [the tools themselves]
 apart cache-order.sh: Blood 0.0.22 fails it, so it has seen what is wrong
+apart outside-numbers.py: it reads sources and no program; numbers-test.sh shows what it refuses
+verdict numbers-test.sh: NUMBERS=$IT/outside-numbers.py bash numbers-test.sh
 verdict leaves-test.sh: LEAVES=$IT/leaves.py bash leaves-test.sh
 verdict stopped-test.py: python3 stopped-test.py $IT
 verdict order-test.sh: bash order-test.sh $IT/link.sh
-verdict plants-test.sh: PLANTS=$IT/plants bash plants-test.sh
+verdict plants-test.sh: QUICK=1 PLANTS=$IT/plants bash plants-test.sh
 verdict pretended-test.sh: ASK=$IT/pretended.sh bash pretended-test.sh
 verdict version.sh: bash version.sh $IT/label.sh
-verdict walks.sh: PATH=$IT:$BARE bash walks.sh
-verdict order-storms.sh: PATH=$IT:$BARE bash order-storms.sh 1 1 ../scootbar/storm_tests.blood
+verdict walks.sh: PATH=$IT:$BARE bash walks.sh scoot/grip_tests.blood
+verdict order-storms.sh: SCOOT_TEST_LOOKS=$LOOKS PATH=$IT:$BARE bash order-storms.sh 1 1 scootlaunch/looks/gallery_storm_tests.blood
 apart red-test.sh: it is this
 apart plants: plants-test.sh runs it on programs that are wrong
 apart names.py: it looks at names in the sources
@@ -179,7 +193,9 @@ counts bg-cost.sh
 counts bg-pace.sh
 counts blend.py
 counts build-cost.sh
+counts build-rounds.sh
 counts build-times.py
+counts popup-kinds.py
 counts calls.sh
 counts compile-blood.sh
 counts compile.sh

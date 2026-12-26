@@ -108,14 +108,15 @@ priv fn Bar.turn(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std
 /// may reload the config, and with it replace them.
 priv fn Bar.listen(mut b: Bar) needs { std.sys.Clock, std.os.Libc } {
     b.waits.clear()
-    if b.server.sweep(std.sys.Clock.now()) is .Some(at) { b.waits.wake(.Stalled, at) } else { b.waits.still(.Stalled) }
+    let (door, stalled) = b.server.expect(std.sys.Clock.now())
+    if stalled is .Some(at) { b.waits.wake(.Stalled, at) } else { b.waits.still(.Stalled) }
     b.waits.on(b.link.wire.socket, scootkit.turn.IN, .Wire)
     b.modules.listen(mut b.waits)
     for i in 0..b.server.len() {
         let want = b.server.interest(i)
         b.waits.on(want.fd, want.events, .Client(i))
     }
-    b.waits.on(b.server.listening(), scootkit.turn.IN, .Door)
+    b.waits.on(door, scootkit.turn.IN, .Door)
 }
 
 /// Acts on what `who` has to say; `how` is what `poll` found.
@@ -128,8 +129,6 @@ priv fn Bar.hear(mut b: Bar, who: scootbar.modules.Source, how: u32) needs { std
         .Module(part) => {
             b.modules.hear(part, how, b.config)
             b.pops.stale = true
-            // A minute is long enough to try for clients again.
-            if part == .Clock { b.server.rested() }
         }
         .Fade => b.fade()
         .Titles => if b.pace.armed { b.pace.rang() }

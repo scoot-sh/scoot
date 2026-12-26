@@ -4,6 +4,7 @@
 # usage: greet.sh BLOOD BLOOD_PROBE RUST [LOGINS]
 # RUST has greet-probe-rust/probe.rs in it.
 set -euo pipefail
+. "$(dirname "$(realpath "$0")")/verdict.sh"; there "$1" "$2" "$3"; bad=0
 blood=$(realpath "$1") probe=$(realpath "$2") rust=$(realpath "$3") logins=${4:-120}
 here=$(cd "$(dirname "$0")" && pwd)
 dir=$(mktemp -d /tmp/blood-small-greet-XXXXXX)
@@ -11,7 +12,6 @@ end() { for p in $(jobs -rp); do kill "$p" 2>/dev/null || true; done; wait 2>/de
 trap end EXIT
 cd "$dir"
 unset GREETD_SOCK
-same() { if cmp -s "$2" "$3"; then echo "same: $1 ($(wc -l <"$2") lines)"; else echo "DIFFERENT: $1, $(diff "$2" "$3" | grep -c '^<') lines"; diff "$2" "$3" | head -${SHOW:-8} | cut -c1-400 || true; fi; }
 
 # Files, spoiled in all ways.
 perl - "$here/../scoot-greet/lockout_words.blood" <<'END'
@@ -32,6 +32,9 @@ for k in frame passwd defs state text; do
     "$probe" $k files.$k >$k.blood; "$rust" probe $k files.$k >$k.rust
     same "20000 of $k ($(sort -u $k.rust | wc -l) answers)" $k.blood $k.rust
 done
+
+# The rest takes longer, and is for one that reads files as it must.
+[ $bad = 0 ] || exit 1
 
 # Whole machines: people, sessions, memory and settings.
 perl - <<'END'
@@ -126,6 +129,8 @@ same "$logins logins, Rust and Rust" logins.again logins.rust
 # Rust says where in a frame it lost its way.
 sed -i "s/\(sent a malformed frame\):.*/\1/" logins.rust
 same "$logins logins, Blood and Rust" logins.blood logins.rust
+# What follows waits for logins that go well.
+[ $bad = 0 ] || exit 1
 for w in blood rust; do
     echo "$w: $(grep ^exit logins.$w | sort | uniq -c | awk '{ printf "%s exits of %s, ", $1, $3 }')$(tail -qn1 story/*/$w.asked | grep -c ' 1 due' || true) sessions, $(tail -qn1 story/*/$w.asked | grep -cE '[2-9] due' || true) twice, $(tail -qn1 story/*/$w.asked | grep -c 'setting up' || true) left half made, $(cat story/*/$w.said | grep -c hush- || true) answers in its log"
 done
@@ -139,12 +144,13 @@ while (<$m>) { my ($a, $b, $r, $name) = /^(\w+)-(\w+) (\S+) \S+ \S+ \S+\s*(.*)/;
 printf "%d copies in %d kB%s\n", $n, $size / 1024, join('', map { " $_" } sort keys %in);
 END
 cat >inside.sh <<'END'
+. "$here/verdict.sh"; cancelled() { [ "$(grep -c cancel "$1")" = 2 ]; }
 cd "$dir"; mkdir -p mem; printf 'secret\tP\tmy-hush-4711\nhold\n' >mem/hold; printf 'secret\tP\tmy-hush-4712\n' >mem/wrong; printf 'my-hush-4711\n' >mem/hold.in; printf 'my-hush-4711\nx\n' >mem/wrong.in
 for w in blood rust; do b=$rust; [ $w = blood ] && b=$blood
   for s in hold wrong; do
     perl "$here/greetd.pl" $dir/mem/$w.$s.sock mem/$s mem/$w.$s.log & g=$!; until [ -S mem/$w.$s.sock ]; do sleep 0.02; done
     GREETD_SOCK=$dir/mem/$w.$s.sock $b login --user ann <mem/$s.in 2>/dev/null & p=$!
-    if [ $s = hold ]; then until grep -q hold mem/$w.$s.log 2>/dev/null; do sleep 0.02; done; else until [ "$(grep -c cancel mem/$w.$s.log)" = 2 ]; do sleep 0.02; done; fi
+    if [ $s = hold ]; then soon grep -qs hold mem/$w.$s.log; else soon cancelled mem/$w.$s.log; fi
     sleep 0.2
     echo "$w, $s: $(perl look.pl $p my-hush- hush-47); greetd's own: $(perl look.pl $g my-hush-)"
     [ $s = hold ] && echo "$w: $(awk '/^Pss:|^Private_Dirty:/ { printf "%s %s kB ", $1, $2 }' /proc/$p/smaps_rollup)$(ls /proc/$p/task | wc -l) threads, locked $(awk '/^VmLck/ { print $2 }' /proc/$p/status) kB"
@@ -153,7 +159,7 @@ for w in blood rust; do b=$rust; [ $w = blood ] && b=$blood
 done
 exit 0
 END
-export blood rust; unshare -Ur bash inside.sh
+export blood rust; unshare -Ur bash inside.sh || bad=1
 # The same without being root: nobody may look.
 printf 'secret\tP\tx\nhold\n' >hold; printf 'x\n' >hold.in
 for w in blood rust; do perl "$here/greetd.pl" $dir/$w.sock hold $w.log & g=$!; until [ -S $w.sock ]; do sleep 0.02; done
@@ -165,4 +171,4 @@ printf 'secret\tP\thush\n' >quick; printf 'hush\n' >quick.in
 perl "$here/greetd.pl" $dir/quick.sock quick quick.log & until [ -S quick.sock ]; do sleep 0.02; done
 export GREETD_SOCK=$dir/quick.sock
 for w in blood rust blood rust; do b=${!w}; TIMEFORMAT="$w: 200 logins in %R s, %U s user, %S s system"; time for i in $(seq 200); do "$b" login --user ann <quick.in 2>/dev/null; done; done
-exit 0
+exit $bad

@@ -1,3 +1,29 @@
+<<<< scootbar/modules.blood  # a wake each minute for a clock that nobody sees
+    if !c.placed(.Clock) { return }
+
+====
+
+>>>>
+
+<<<< scootbar/modules.blood  # the timer that a reload left set
+    if m.runs(.Clock) { waits.on(
+====
+    if true { waits.on(
+>>>>
+
+<<<< scootkit/control.blood  # a door that stays shut
+else { s.tired = false; s.rests = 0 }
+====
+>>>>
+
+<<<< scootkit/control.blood  # the door asked for before the turn that opens it
+    let next = s.sweep(now)
+    (if s.tired { -1 } else { s.listener }, next)
+====
+    let door = if s.tired { -1 } else { s.listener }
+    (door, s.sweep(now))
+>>>>
+
 <<<< scootbar/region.blood
 while y + rows < r && cut(r, y + rows) == by
 ====
@@ -191,4 +217,37 @@ let there = code == std.os.EAGAIN
 || v.pause >= LAST_PAUSE { 0 }
 ====
 { 0 }
+>>>>
+
+<<<< scootbar/modules.blood  # what was said goes to a module of another kind
+e.name == own.name && e.told == Option<scootbar.custom.Kind>.Some(own.kind)
+====
+e.name == own.name && e.told is .Some(_)
+>>>>
+
+<<<< scootbar/modules.blood  # the bell's count goes with a reload
+    m.kept_bells = std.mem.take(mut m.bells)
+
+====
+>>>>
+
+<<<< scootbar/modules.blood  # a module that was cleared shows its placeholder again
+    m.scripts[i].told = .Some(c.customs[i].kind)
+====
+    if m.scripts[i].shown.text.len() > 0 { m.scripts[i].told = .Some(c.customs[i].kind) }
+>>>>
+
+<<<< scootbar/screen.blood  # letting go below a module clicks it
+    if at < 0 || at >= o.width || row < 0 || row >= o.height { return .None }
+====
+    if at < 0 || at >= o.width { return .None }
+>>>>
+
+<<<< scootbar/pointer.blood  # how far the pointer went down is not kept
+    p.at = at
+    p.row = row
+    p.moved = true
+====
+    p.at = at
+    p.moved = true
 >>>>

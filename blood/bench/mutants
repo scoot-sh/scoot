@@ -6,6 +6,9 @@
   --per N    so many for each 1,000 lines (20)
   --seed N   others (1)
   --bare     only say which functions no bug of planted/ lies in
+  --lot N    N drawn by lot from all that can be made, whatever is planted there:
+             what share of them lives says how much the tests see (TESTS.md)
+  --but F    leaves out the bugs of this file, from an earlier draw; may be repeated
 
 A comparison is turned or off by one, an "and" becomes an "or", a "not" goes, a
 constant changes, a line that does something is left out, a way out is closed. Functions
@@ -99,10 +102,10 @@ def entry(text, path, a, b, new, name):
 
 
 def main():
-    a = argparse.ArgumentParser(usage=__doc__); a.add_argument("packages", nargs="+"); a.add_argument("--per", type=float, default=20); a.add_argument("--seed", type=int, default=1); a.add_argument("--bare", action="store_true")
+    a = argparse.ArgumentParser(usage=__doc__); a.add_argument("packages", nargs="+"); a.add_argument("--per", type=float, default=20); a.add_argument("--seed", type=int, default=1); a.add_argument("--bare", action="store_true"); a.add_argument("--lot", type=int); a.add_argument("--but", action="append", default=[])
     a = a.parse_args(); known = [p for f in glob.glob(HERE + "/planted/*.txt") for p in plants.read(f)]
     for package in a.packages:
-        dice = random.Random(f"{a.seed} {package}"); todo = []; lines = 0
+        dice = random.Random(f"{a.seed} {package}"); todo = []; lines = 0; old = "".join(open(f).read() for f in a.but)
         for file in sorted(glob.glob(f"{TOP}/{package}/**/*.blood", recursive=True)):
             path = os.path.relpath(file, TOP)  # What only tests use is left out too.
             if re.search(r"_tests\.blood$|/package\.blood$|/fixtures/|/protocol/|scoot-core/(step|replay)\.blood|/toy\.blood", path): continue
@@ -112,6 +115,14 @@ def main():
                 if s[x] == "\0": continue
                 all = ways(s, x, y)
                 if all: todo.append((any(x <= t < y for t in there), path, text, all, name, x))
+        if a.lot:
+            lot = sorted({(t[1], x, y, new, t[4]) for t in todo for x, y, new in t[3]}); texts = {t[1]: t[2] for t in todo}; dice.shuffle(lot)
+            print(f"# {package}: {a.lot} of {len(lot)} by lot, seed {a.seed}\n"); drawn = []
+            for path, *way in lot:
+                e = entry(texts[path], path, *way)
+                if len(drawn) < a.lot and e.split("\n", 1)[1] not in old: drawn.append((path, way[0], e))
+            for d in sorted(drawn): print(d[2])
+            continue
         free = [t for t in todo if not t[0]]
         if a.bare:
             print(f"{package}: nothing planted in {len(free)} of {len(todo)} functions with something to break")

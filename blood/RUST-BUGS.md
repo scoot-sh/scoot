@@ -131,7 +131,7 @@ in e1c2ab9c6, as `blood/*.md`.
 | T3 | Changing the look takes 1.6 s, of which 0.08 is work | live + | `scootctl/src/look/bounded.rs:216` sleeps 50 ms at a time |
 | T4 | `subscribe \| head -1` does not end. **Blood does the same** | read | `scootctl/src/msg.rs` |
 | T5 | While `look watch` renders, the worn look is gone for moments; it says twice that it rendered | live | `scootctl/src/look/watch.rs` |
-| T6 | `look save` leaves its folder behind when it fails, and ignores `[wallpaper]` without `[appearance]`; new and saved looks are not synced to the disk | live, the last read | `scootctl/src/look` |
+| T6 | `look save` leaves its folder behind when it fails, and ignores `[wallpaper]` without `[appearance]`, though its help promises both; new and saved looks are not synced to the disk | live, the last read | `scootctl/src/look` |
 | T7 | A look's file name over 100 bytes in a tar is cut and then refused; one that is not ASCII is installed with `?` in it | live | `install.rs` |
 | T8 | `look export` leaves out hard-linked files without a word | live | `scootctl/src/look` |
 | T9 | `look sync` fails when the bar refuses the ready-made render, instead of rendering afresh; refused variants stay in the cache | live | `sync.rs` |
@@ -141,6 +141,7 @@ in e1c2ab9c6, as `blood/*.md`.
 | T13 | The contrast check calls the gray nearest in lightness the worst wallpaper, not the one with least contrast. **Blood does the same** | live | `scoot-look` |
 | T14 | Some long decimals lose their last digit | live | `serde_json` without `float_roundtrip` |
 | T15 | `version`, `outputs`, `windows` ignore words after them. **Blood does the same** | live | `scootctl/src/msg.rs` |
+| T16 | `look validate` refuses a good look when the installed `foot` is too old to know `--check-config`; `look apply` takes it, with foot's older colors | live, a pretended foot; `apply` read | `scootctl/src/look/apply.rs`, `check_foot_fragment`: the second refusal is an error, whatever it says |
 
 ## scoot-dbus
 
@@ -171,6 +172,7 @@ in e1c2ab9c6, as `blood/*.md`.
 | B16 | At the round ends of a clear bar some pixels are one level off: Blood has the exact blend | live | |
 | B17 | All programs with words: letters that the font lacks are boxes, though a font that has them is installed: with DejaVu and Noto CJK every title in Japanese is. Only the bar can be told of another | live | `scootui/src/text.rs` |
 | B18 | All programs with words: a variable CFF font of several parts is drawn with the routines of its first part, and the regions a part begins with are passed over. Noto CJK has neither | read | `ttf-parser` 0.25.1, `cff2.rs` |
+| B19 | A reload that changes more than looks (the height, the lists of modules, a table) forgets what `scootbar msg set` said to push modules and the bell's count: they show their placeholder until somebody says it again | live | `modules/push`, `modules/bell` |
 
 ## scootlaunch
 

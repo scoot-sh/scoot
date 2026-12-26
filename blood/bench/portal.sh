@@ -4,6 +4,7 @@
 # usage: portal.sh BLOOD RUST PROBE SCOOT [STORIES]
 set -euo pipefail
 blood=$(realpath "$1") rust=$(realpath "$2") probe=$(realpath "$3") scoot=$(realpath "$4") stories=${5:-6}
+. "$(dirname "$(realpath "$0")")/verdict.sh"; there "$blood" "$rust" "$probe" "$scoot"; bad=0
 dir=$(mktemp -d /tmp/blood-small-portal-XXXXXX)
 end() { for p in $(jobs -rp); do kill "$p" 2>/dev/null || true; done; wait 2>/dev/null || true; rm -rf "$dir"; }
 trap end EXIT
@@ -85,7 +86,7 @@ run() { # NAME BINARY STORY
 CONF
     dbus-daemon --nofork --config-file run-$1/bus.conf 2>>daemon.log & local bus=$!
     "$scoot" --headless --socket "$SCOOT_SOCKET" >>scoot.log 2>&1 & local comp=$!
-    until [ -S run-$1/bus ] && [ -S "$SCOOT_SOCKET" ]; do sleep 0.05; done
+    soon test -S run-$1/bus; soon test -S "$SCOOT_SOCKET"
     "$2" & local portal=$!
     sleep 0.4
     "$probe" $3 ${QUIET:-60} >$1.$3
@@ -94,28 +95,29 @@ CONF
         printf 'open\tA\ncreate\tA\t/r/1\t/s/1\torg.a\nbind\tA\t/r/1\t/s/1\tx\t-\t-\ntime\tA\t/s/1\nsleep\t300\n' >timing
         echo "$1: $("$probe" timing 2>&1 >/dev/null), $(($(awk '{ print $14 + $15 }' /proc/$portal/stat) - ticks0)) ticks for 2000; $(awk '/^Pss:|^Private_Dirty:/ { printf "%s %s kB ", $1, $2 }' /proc/$portal/smaps_rollup) $(ls /proc/$portal/task | wc -l) threads"
         # A second one, then a scoot that goes and comes back, then no bus.
-        "$2" || echo "$1, with the name taken: exit $?"
+        timeout 10 "$2" || echo "$1, with the name taken: exit $?"
         ( printf 'open\tA\ncreate\tA\t/r/1\t/s/1\torg.a\nbind\tA\t/r/1\t/s/1\tx\tAn x\t-\n'; printf 'sleep\t2500\nlist\tA\t/r/1\t/s/1\nsleep\t6000\nlist\tA\t/r/1\t/s/1\nscoot\t{"type":"shortcut_bind","app_id":"org.a","shortcut_id":"x","combo":"super+ctrl+t"}\nscoot\t{"type":"key","keys":"super+ctrl+t"}\n' ) >restart
         "$probe" restart 60 >$1.restart & local story=$!
         sleep 1.2; kill $comp; wait $comp 2>/dev/null || true
         sleep 4; "$scoot" --headless --socket "$SCOOT_SOCKET" >>scoot.log 2>&1 & comp=$!
         wait $story
-        kill $bus; local code=0; wait $portal || code=$?
+        kill $bus; local code=0; gone $portal || code=$?
         echo "$1, with the bus gone: exit $code"
     fi
     kill $portal $comp $bus 2>/dev/null || true
     wait $portal $comp $bus 2>/dev/null || true
     rm -rf run-$1
 }
-same() { news $2 >a; news $3 >b; if cmp -s a b; then echo "same: $1 ($(wc -l <a) lines)"; else echo "DIFFERENT: $1"; diff a b | cut -c1-${WIDE:-300} | head -${LINES_SHOWN:-12} || true; fi; }
+held() { news $2 >a; news $3 >b; same "$1" a b; }
 for s in fixed $(seq -f day%g 1 "$stories"); do
     run blood "$blood" $s; run rust "$rust" $s
-    [ $s = fixed ] && { run again "$rust" $s >/dev/null; same "Rust and Rust, $s" again.$s rust.$s; }
-    same "Blood and Rust, $s" blood.$s rust.$s
-    [ $s = fixed ] && same "Blood and Rust, scoot started anew" blood.restart rust.restart
-    :
+    [ $s = fixed ] && { run again "$rust" $s >/dev/null; held "Rust and Rust, $s" again.$s rust.$s; }
+    held "Blood and Rust, $s" blood.$s rust.$s
+    [ $s = fixed ] && held "Blood and Rust, scoot started anew" blood.restart rust.restart
+    [ $bad = 0 ] || exit 1
+    [ $s != fixed ] || grep -q ^signal rust.fixed || { echo "Rust's never sent a signal: proves nothing"; exit 75; }
 done
 for w in blood rust; do DBUS_SESSION_BUS_ADDRESS=unix:path=/nowhere "${!w}" || echo "$w, no bus: exit $?"; DBUS_SESSION_BUS_ADDRESS=tcp:host=x "${!w}" || echo "$w, no Unix bus: exit $?"; done
 echo "signals said: blood $(cat blood.* | grep -c ^signal), rust $(cat rust.* | grep -c ^signal)"
 [ -n "${KEEP:-}" ] && cp blood.* rust.* "$KEEP"
-exit 0
+exit $bad

@@ -57,11 +57,15 @@ test "a client that takes nothing for too long goes, and one that reads slowly s
 test "a server that is out of files looks away from the door until it has rested" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let r = room(move Limits {})?
-        let door = r.server.listening()
-        r.server.tired = true
-        assert door >= 0 && r.server.listening() == -1
-        r.server.rested()
-        assert r.server.listening() == door
+        let (door, none) = r.server.expect(4 * S)
+        assert door >= 0 && none is .None
+        // Each time for a second, and the door is there in the turn that opens it: nothing
+        // would wake the next.
+        for from in [5u64, 9] {
+            r.server.tired = true
+            for at in [from * S, from * S + S / 2] { assert r.server.expect(at) == (-1, .Some((from + 1) * S)) }
+            assert r.server.expect((from + 1) * S) == (door, .None)
+        }
         r.close()
     }
 }

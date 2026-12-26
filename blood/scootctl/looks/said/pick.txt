@@ -1,0 +1,67 @@
+% scootlaunch echo '{"kept":{"look":"one"}}'; exit 0
+$ pick
+applied: one
+$ pick --json --state @/s
+{
+  "applied": "one",
+  "wallpaper": null
+}
+% scootlaunch echo '{"kept":{"look":"one","wallpaper":"two"}}'; exit 0
+$ pick
+applied: one
+wallpaper: two's
+$ pick --json --state @/s
+{
+  "applied": "one",
+  "wallpaper": "two"
+}
+% scootlaunch echo '{"cancelled":true}'; exit 1
+$ pick
+$ pick --json --state @/s
+{
+  "applied": null,
+  "cancelled": true
+}
+% scootlaunch echo '{"cancelled":true}'; exit 0
+$ pick
+! scoot: the look picker (@/bin/scootlaunch) failed (exit 0)
+= 1
+$ pick --json --state @/s
+! scoot: the look picker (@/bin/scootlaunch) failed (exit 0)
+= 1
+% scootlaunch echo '{"toggled":true}'; exit 0
+$ pick
+$ pick --json --state @/s
+{
+  "applied": null,
+  "toggled": true
+}
+% scootlaunch echo 'no'; exit 0
+$ pick
+! scoot: the look picker (@/bin/scootlaunch) failed (exit 0)
+= 1
+$ pick --json --state @/s
+! scoot: the look picker (@/bin/scootlaunch) failed (exit 0)
+= 1
+% scootlaunch echo ''; exit 3
+$ pick
+! scoot: the look picker (@/bin/scootlaunch) failed (exit 3)
+= 1
+$ pick --json --state @/s
+! scoot: the look picker (@/bin/scootlaunch) failed (exit 3)
+= 1
+? told
+scootlaunch --looks
+scootlaunch --looks
+scootlaunch --looks
+scootlaunch --looks
+scootlaunch --looks
+scootlaunch --looks
+scootlaunch --looks
+scootlaunch --looks
+scootlaunch --looks
+scootlaunch --looks
+scootlaunch --looks
+scootlaunch --looks
+scootlaunch --looks
+scootlaunch --looks

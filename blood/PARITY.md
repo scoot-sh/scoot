@@ -52,6 +52,8 @@ registers and asks in one turn is answered from the table of before.
 does what it does on the first Latin layout of the session, so the built-in bindings work. In Rust they are dead.
 `scootbg`'s state file has its lines in the order the wallpapers were set, so the desktop is the same after a restart; Rust's has
 them by kind and forgets which came later (RUST-BUGS.md, W8). Each reads the other's file.
+What was said to a push module or the bell of `scootbar` outlives a full reload, by the module's name; a name that is gone or
+is of another kind now begins anew. Rust's bar forgets all of it (RUST-BUGS.md, B19).
 A second scoot on a control socket that is in use is refused; Rust's takes the socket away from the first, which
 nobody can reach from then on (seen live with two `--headless`).
 
@@ -267,6 +269,7 @@ folders, so there the declared look, its claims and the wiring went unseen. Fixe
 | index: Drive it | msg.blood `run`; answers.blood `Bar.answer` | scootbar/msg.blood "the words become the protocol's line"; bench/parity.sh |
 | modules: Modules | module.blood `Module.of`; modules.blood `Modules.open`, `Modules.leave_out` | scootbar/module_tests.blood "every module has a name, a row and its actions to itself"; scootbar/reload_tests.blood "a look dresses what runs and starts nothing, with a module missing too" |
 | modules: The clock | clock.blood `Clock.read`, `Clock.write`; modules.blood `Modules.tick` | scootbar/clock_tests.blood "every specifier"; scootbar/clock_tests.blood "a zone is asked about now, and the alarm is for the next minute"; scootbar/clock_tests.blood "a format is checked when it is read"; bench/tick.sh |
+| Asleep without a clock | modules.blood `Modules.tick`, `Modules.listen`; scootkit/control.blood `Server.expect`. As in Rust: a timer only while a clock is placed on some output, and a control socket that is out of descriptors tries again after a second (`daemon/listen.rs`); so do the other programs, and the compositor after a tenth, where Rust's turns the caller away | scootbar/modules_tests.blood "the clock's timer wakes the bar while any output has a clock, and is not set for one that has none"; scootkit/control_tests.blood "a server that is out of files looks away from the door until it has rested"; bench/door.py |
 | modules: Workspaces | spaces.blood `Spaces.done`, `Spaces.write`; screen.blood `Screen.space`; hands.blood `Bar.space_under` | scootbar/spaces.blood "nothing shows before done, then in the compositor's order"; scootbar/screen_tests.blood "a workspace is found by its number, its place or from the active one"; bench/wire-tap.py lacks |
 | modules: The active workspace's pill | pill.blood `Row.pill`, `Row.underline`, `Row.dot`; painter.blood `Painter.paint_spaces` | scootbar/painter_tests.blood "a warm bar is placed and painted without memory, whatever its look"; bench/looks.sh |
 | modules: Window title | windows.blood `Windows.show`, `Windows.focused`; painter.blood `Painter.paint_title` | scootbar/windows_tests.blood "the focused window's title is shown on its own output"; scootbar/windows_tests.blood "a long title is cut between characters, and windows are bounded"; scootbar/windows_tests.blood "any title is shown soon, focus at once, and titles at most ten times a second"; bench/windows.sh |

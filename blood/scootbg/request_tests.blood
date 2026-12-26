@@ -69,13 +69,15 @@ test "a section means the same in any spelling, and its one spelling stays" {
 }
 
 test "what a section may not say is refused by name" {
-    let cases: [(str, str); 16] = [
+    let cases: [(str, str); 18] = [
         ("[]", "sequence"), ("{\"x\":\"1\"}", "unknown field `x`"), ("{\"color\":\"#12345\"}", "color"), ("{\"image\":\"a.png\"}", "is not absolute"),
         ("{\"image\":\"ftp://h/a\"}", "is not fetched"), ("{\"image\":\"/a\",\"sha256\":\"00\"}", "sha256"), ("{\"mode\":\"fit\"}", "mode"),
         ("{\"angle\":\"3\"}", "angle"), ("{\"aspects\":\"16:9,4:3\"}", "needs a file"), ("{\"image\":\"/a\",\"aspects\":\"16:9\"}", "at least two"),
         ("{\"image\":\"/a\",\"aspects\":\"16:9,32:18\"}", "same shape"), ("{\"image\":\"/a\",\"times\":{\"day\":\"05:00\"}}", "in that order"),
         ("{\"image\":\"/a\",\"times\":{\"day\":\"24:00\"}}", "HH:MM"), ("{\"image\":\"/a\",\"variant\":{\"N\":{\"image\":\"/b\"}}}", "not a variant name"),
         ("{\"image\":\"/a\",\"variant\":{\"n\":{\"image\":\"/b\"}}}", "never show"), ("{\"workspace\":{\"\":{}}}", "empty"),
+        ("{\"color\":\"#000000\",\"variant\":{\"n\":{\"image\":\"/b\",\"time\":\"night\"}}}", "needs a file `image` at the top level"),
+        ("{\"image\":\"/a\",\"variant\":{\"n\":{\"image\":\"/b\",\"time\":\"night\",\"tiem\":\"day\"}}}", "unknown field `tiem`"),
     ]
     for (text, says) in cases {
         let got = try read_section(text)

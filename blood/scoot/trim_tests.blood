@@ -24,6 +24,22 @@ test "only the window in focus glows, and a fullscreen one has nothing around it
     assert count(e.w, 24, 32) == 0 && count(e.w, 40, 44) == 0 && count(e.w, 0, 8) == 0
 }
 
+test "a window with cut corners is there on the second output too" {
+    let e = up()
+    e.w.set_look(fine())
+    let two = e.w.add_output("two", 400, 300, WHOLE, .None)
+    let id = e.w.windows[0].id
+    let _ = e.w.act(.MoveFocusedWindowToOutputIndex { index: 1 })
+    assert e.go() == ""
+    let i = e.w.window_at(id) ?? 99
+    assert e.w.windows[i].output == two
+    let pieces: Vec<Piece> = []
+    e.w.scene(e.w.output_at(two) ?? 99, mut pieces)
+    let at = pieces.find_index({ p => p.spot.is_some() }) ?? 99
+    let slot = e.w.windows[i].slot
+    assert pieces[at].round.radius > 0 && pieces[at].seen.x0 == slot.x0 - 400 && pieces[at].seen.width() == 100
+}
+
 test "a frame nobody can see cuts no corner smooth and casts no glow" {
     let e = up()
     e.w.set_look(Look { own: [0x00ff_ffff, 0xff11_2233], ..fine() })

@@ -2,7 +2,7 @@
 # greet-session.sh BLOOD RUST: `scootgreet session` of both, side by side, with a
 # cage, a greetd and a journald that are made up. No screen is needed. Why a file is
 # no TOML each says in the words of its own reader: that is not compared.
-set -u
+set -u; . "$(dirname "$(realpath "$0")")/verdict.sh"; there "$1" "$2"
 blood=$(realpath $1); rust=$(realpath $2); here=$(cd "$(dirname "$0")" && pwd)
 dir=$(mktemp -d); cd $dir; trap 'rm -rf $dir' EXIT; failed=0
 unset JOURNAL_STREAM WAYLAND_DISPLAY; export DBUS_SYSTEM_BUS_ADDRESS=unix:path=$dir/no DBUS_SESSION_BUS_ADDRESS=unix:path=$dir/no

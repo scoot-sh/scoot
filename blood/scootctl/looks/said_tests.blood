@@ -1,0 +1,144 @@
+/// The commands of `look`, from their words to what they print and start:
+/// `said/` has it word for word. That Rust says the same is seen by
+/// `bench/look-ctl.pl`; only a wallpaper without an `[appearance]` beside it is
+/// saved here and overlooked there.
+namespace looks
+
+/// Each in a house of its own.
+priv fn play_all(names: [str]) needs { std.sys.Host, std.os.Libc, Setting, Notes, ipc.Wire, std.test.Asserts } fails { std.sys.IoError, std.os.Errno, std.Malformed } {
+    for name in names { provide { Alone } { house()?.play(name)? } }
+}
+
+test "what the commands say of a look that is put on, and of the settings with it" {
+    provide { std.sys.Host, std.os.Libc, Setting, Notes, ipc.Wire } { play_all(["worn", "toolkit", "outside"])? }
+}
+
+test "a look on trial goes back, is kept, or says why it stays, and next passes over a broken one" {
+    provide { std.sys.Host, std.os.Libc, Setting, Notes, ipc.Wire } { play_all(["trial", "turn"])? }
+}
+
+test "a look is made, saved out of the configs, packed and installed" {
+    provide { std.sys.Host, std.os.Libc, Setting, Notes, ipc.Wire } { play_all(["made", "save", "install"])? }
+}
+
+test "fontconfig, the bar and foot are asked, and a wallpaper is worn by its side" {
+    provide { std.sys.Host, std.os.Libc, Setting, Notes, ipc.Wire } { play_all(["asked", "picture"])? }
+}
+
+test "targets come in when trusted, are filled in and their programs told" {
+    provide { std.sys.Host, std.os.Libc, Setting, Notes, ipc.Wire } { play_all(["targets"])? }
+}
+
+test "what the commands say of all the looks there are" {
+    provide { std.sys.Host, std.os.Libc, Setting, Notes, ipc.Wire } { provide { Alone } {
+        let h = house()?
+        // Those of a machine that has scoot would be among them.
+        if scoot_look.discover(scoot_look.look_folders()).entries.len() == 3 { h.play("names")? }
+    } }
+}
+
+test "auto is set up, told and taken away" {
+    provide { std.sys.Host, std.os.Libc, Setting, Notes, ipc.Wire } { provide { Alone } {
+        let h = house()?
+        h.play("auto")?
+        // What is said of the sun depends on the hour.
+        h.program("systemctl", "")?
+        assert h.look("auto --light day --dark one --sun --latitude 51.5 --longitude 0").contains("auto switching on: day while the sun is up, one after sunset (at 51.5, 0)\n")
+        assert h.look("auto --off").contains("removed ${NEXT} (the next sunrise or sunset)\n") && h.look("auto") == "auto switching: off\n"
+        // With only that timer left, there still was something to remove.
+        let _ = h.look("auto --light day --dark one --sun --latitude 51.5 --longitude 0")
+        std.sys.Fs.remove_tree("${h.dir}/me/config/systemd")?
+        assert h.look("auto --off") == "removed ${NEXT} (the next sunrise or sunset)\n"
+    } }
+}
+
+test "a sync follows the setup, and wiring tells who does not follow" {
+    provide { std.sys.Host, std.os.Libc, Setting, Notes, ipc.Wire } { play_all(["sync", "wiring"])? }
+}
+
+test "what a helper will not do is told, and the rest goes on" {
+    provide { std.sys.Host, std.os.Libc, Setting, Notes, ipc.Wire } { play_all(["failing", "foot", "taking"])? }
+}
+
+test "a look comes from a repository or is drawn from a picture" {
+    provide { std.sys.Host, std.os.Libc, Setting, Notes, ipc.Wire } { play_all(["git", "drawn"])? }
+}
+
+test "a pick is told as it was made" {
+    provide { std.sys.Host, std.os.Libc, Setting, Notes, ipc.Wire } { provide { Alone } { house()?.play("pick")? } }
+}
+
+test "without the launcher a menu asks, if there is a display" {
+    provide { std.sys.Host, std.os.Libc, Setting, Notes, ipc.Wire } { provide { Alone } {
+        let h = house()?
+        let none = "! scoot: needs a live Wayland display for fuzzel to choose a look (run inside the session; `scoot look list` shows the names)\n= 1\n"
+        assert h.look("pick") == none
+        let _ = Setting.setenv(cname("WAYLAND_DISPLAY"), cname("wayland-9"), 1)?
+        assert h.look("pick") == none
+        let listener = std.os.unix_listen("${h.dir}/run/wayland-9", 9)?
+        defer std.os.close_quiet(move listener)
+        h.play("menu")?
+    } }
+}
+
+test "a look that is being made is worn at each save until its folder goes" {
+    for name in ["watch", "watch-json"] {
+        provide { std.sys.Host, std.os.Libc, Setting, Notes, ipc.Wire } { provide { Alone } {
+            let h = house()?
+            h.put("mended", LOOK.replace("NAME", "one").replace("A look", "Mended"))?
+            h.play(name)?
+        } }
+    }
+}
+
+/// Answers one caller, whatever it asks.
+priv fn serve(listener: i32, reply: str) needs { std.os.Libc } {
+    let l = std.os.from_raw(listener)
+    let peer: i32 = try { std.os.into_raw(std.os.unix_accept(l)?) } catch { std.os.Errno { .. } => -1 }
+    let _ = std.os.into_raw(move l)
+    if peer < 0 { return }
+    let room: [u8; 256] = [0; 256]
+    let _ = std.os.Libc.read(peer, mut room) ?? 0
+    std.os.write_raw_all(peer, std.bytes.of_str(reply)) ?? ()
+    std.os.close_quiet(std.os.from_raw(peer))
+}
+
+test "a picture is taken in a session that wears the look and is gone after it" {
+    provide { std.sys.Host, std.os.Libc, Setting, Notes, ipc.Wire, std.tasks.PoolTasks } { provide { Alone } {
+        let h = house()?
+        h.program("scoot", "cat \"$$XDG_STATE_HOME/scoot/look.json\" > seeded; readlink \"$$XDG_STATE_HOME/scoot/look\" >> seeded; ln -s ${h.dir}/s \"$$9\"; exec sleep 60")?
+        let listener = std.os.into_raw(std.os.unix_listen("${h.dir}/s", 9)?)
+        defer std.os.close_quiet(std.os.from_raw(listener))
+        let good = b"\x89PNG\r\n\x1a\nrest"
+        for (how, png, says) in [
+            ("--width 30 --height 20", good.to_vec(), "preview: @/looks/one/preview.png (30x20, 12 bytes)\n"),
+            ("--json --out @/p/a.png", good.to_vec(), "{\n  \"bytes\": 12,\n  \"height\": 20,\n  \"name\": \"one\",\n  \"preview\": \"@/p/a.png\",\n  \"width\": 30\n}\n"),
+            ("", b"\x89PNG\x0e\n\x1a\nrest".to_vec(), "! scoot: the session answered with 12 bytes, not a PNG (log:\n! )\n= 1\n"),
+        ] {
+            let reply = "${ipc.encode_response(.Screenshot(ipc.Screenshot { width: 30, height: 20, png: png.clone() }))}\n"
+            let got = ""
+            scope {
+                let server = fork { serve(listener, reply) }
+                got = h.look("preview one --capture --timeout 20 ${how}")
+                // Or it would wait for a caller that never came.
+                if got.contains("never answered") { let _ = std.os.Libc.shutdown(listener, 2) ?? 0 }
+                std.tasks.Task.join_ok(move server)
+            }
+            assert got == says
+            let seeded = h.get("seeded")
+            assert seeded.contains("\"generation\":1,") && seeded.contains("\"name\":\"one\"") && seeded.ends_with("/rendered\n")
+        }
+        assert std.sys.Fs.list("${h.dir}/tmp")?.len() == 0
+        assert std.sys.Fs.read("${h.dir}/p/a.png")? == good.to_vec()
+        assert h.get("told").starts_with("scoot --headless --outputs 1 --width 30 --height 20 --socket @/tmp/scoot-look-preview.")
+    } }
+}
+
+test "help is the same page however it is asked for" {
+    provide { std.sys.Host, std.os.Libc, Setting, Notes, ipc.Wire } { provide { Alone } {
+        let h = house()?
+        for w in ["", "-h", "--help", "help"] { assert h.look(w) == "${scootctl.LOOK_HELP}\n" }
+        let page = h.look(" msg --help")
+        assert page.len() > 1000 && h.look(" msg -h") == page && h.look(" msg help") == page
+    } }
+}
