@@ -190,7 +190,7 @@ steps and rules (`twin_steps.py`, `twin_wanted.py`) name the row where they are 
 | T16 | `look validate` refuses a good look when the installed `foot` is too old to know `--check-config`; `look apply` takes it, with foot's older colors | live, a pretended foot; `apply` read | `scootctl/src/look/apply.rs`, `check_foot_fragment`: the second refusal is an error, whatever it says |
 | T17 | `scoot-look import-base16 scheme.yaml --extends afterglow --out …/solarized-green`, the second example of its page, is refused: the scheme's own name must be the folder's. Blood names the look after the folder when no `--name` is given | live | `scoot-look/src/main.rs`: "does not match directory" |
 | T18 | `look install` tries only the lowest address of the wallpaper's host; when that one does not answer, the look is refused though others do | read | `install.rs`, `fetch_url_wallpaper` |
-| T19 | A `look install` that is killed leaves its folder `.install-NAME-PID`, up to 96 MB, beside the installed looks for good | read | `scootctl/src/look/install.rs`, `staged_parent` |
+| T19 | A `look install` that is killed leaves its folder `.install-NAME-PID`, up to 96 MB, beside the installed looks for good; a `look target add` its `.look-targets-add-PID`, up to 4 MB | read | `scootctl/src/look/install.rs`, `staged_parent`; `target_add.rs`, `add_into` |
 | T20 | `look preview --capture` that fails reads the whole log of its session into memory to show 20 lines of it | read; Blood did the same, and a flood took 5 GB | `scootctl/src/look/preview.rs`, `tail` |
 
 ## scoot-dbus

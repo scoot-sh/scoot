@@ -60,15 +60,10 @@ priv fn land(p: Parcel, home: str, c: scoot_look.Catalog, trust: bool) -> Landed
     for f in p.files { if trust || !f.name.starts_with("apps/") { files.push(f.clone()) } }
     for need in named_files(t) { if !files.any({ f => f.name == need }) { fail no("refused: look.toml references `${need}`, which is not among the installed files") } }
 
-    sweep_ended(home)
+    sweep_ended(home, INSTALLING)
     let stage = std.path.join(home, "${INSTALLING}${name}-${std.sys.Process.pid()}")
     if is_there(stage) { fail no("cannot stage the install: ${stage} already exists") }
-    let held = try {
-        std.sys.Fs.make_dir_all(stage)?
-        std.sys.Fs.open(stage, .ReadNonBlockNoFollow)?
-    } catch { std.sys.IoError { kind, .. } => fail no("cannot stage the install: ${kind.message()}") }
-    // A disk without locks still has the process's number in the name.
-    let _ = locked(held)
+    let held = staged(stage) catch { std.sys.IoError { kind, .. } => fail no("cannot stage the install: ${kind.message()}") }
     defer std.sys.Fs.close_quiet(held)
     let wrong: Option<str> = try {
         settle_in(files, t, stage, c, trust, mut done)?
@@ -82,12 +77,21 @@ priv fn land(p: Parcel, home: str, c: scoot_look.Catalog, trust: bool) -> Landed
 /// No look's name begins with a dot.
 priv const INSTALLING: str = ".install-"
 
-/// Takes away what installs left that were killed. One that still runs has its
-/// folder locked, and a process of the number that the folder's name ends with.
-priv fn sweep_ended(home: str) needs { std.sys.Fs, std.sys.Process } {
+/// Makes the folder in which something is put together. It is ours until it is closed.
+priv fn staged(stage: str) -> std.os.Fd needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(stage)?
+    let held = std.sys.Fs.open(stage, .ReadNonBlockNoFollow)?
+    // A disk without locks still has the process's number in the name.
+    let _ = locked(held)
+    held
+}
+
+/// Takes away what others left that were killed: the folders whose name begins so. One
+/// that still runs has its folder locked, and a process of the number that the name ends with.
+priv fn sweep_ended(home: str, begins: str) needs { std.sys.Fs, std.sys.Process } {
     let all = try { std.sys.Fs.list(home)? } catch { std.sys.IoError { .. } => return }
     for e in all {
-        if !e.name.starts_with(INSTALLING) { continue }
+        if !e.name.starts_with(begins) { continue }
         let parts = e.name.split("-")
         let pid: u64 = std.text.parse_u64(parts[parts.len() - 1]) catch { _ => continue }
         if pid != std.sys.Process.pid().to_u64() && is_there("/proc/${pid}") { continue }
