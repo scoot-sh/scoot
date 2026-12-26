@@ -44,6 +44,16 @@ try "with an option too" 0 5 --timeout 60
 try "one half" 0 3 --half 1 --timeout 60
 try "the other half has all the rest" 0 2 --half 2 --timeout 60
 try "a half that is not there" 1 0 --half 3
+# With the store of this checkout Blood runs these tests for another one too, and ends with 0.
+mkdir "$dir/other"
+cp -r "$dir/blood" "$dir/looks" "$dir/scripts" "$dir/other/"
+cd "$dir/other/blood"
+printf 'namespace new\n\ntest "only here" { assert 2u64 + 3 == 5 }\n' >new/more_tests.blood
+try "a store made for another checkout" 1 5
+grep -q "made for another checkout" "$dir/out" || { bad=1; echo "FAILED: it does not say whose store it is"; }
+BLOOD_DB=$dir/other/stores try "a store of its own" 0 6
+cd "$dir/blood"
+rm -rf "$dir/other"
 try "one name" 0 1 -k late
 try "a name that no test has" 1 0 -k nobody
 # Only a pass from nothing is noted, and only for what it was made of.

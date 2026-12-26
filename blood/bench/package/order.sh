@@ -9,6 +9,9 @@
 set -eu
 R=$(realpath "$1"); shift; cd "$(dirname "$0")/../.."
 D=${BUILT:-$(mktemp -d)}; [ -n "${BUILT:-}" ] || trap 'rm -rf "$D"' EXIT; mkdir -p "$D"
+# Blood would build the sources of the checkout that the store in there was made for.
+[ "$(cat "$D/of" 2>/dev/null || echo "$PWD")" = "$PWD" ] || { echo "order.sh: $D holds programs of $(cat "$D/of"): take another BUILT" >&2; exit 2; }
+echo "$PWD" >"$D/of"
 # As the packages are built: which functions there are depends on the level, and on --symbols.
 printf '#!/usr/bin/env bash\nfor w in "$@"; do [ "$w" != -c ] || exec "%s" "$@"; done\nexec bash "%s/link.sh" "%s" --ld-path="%s" "$@"\n' \
     "${BLOOD_CC:-clang}" "$PWD" "${BLOOD_CC:-clang}" "${LLD:-$(command -v ld.lld)}" >"$D/cc"; chmod +x "$D/cc"

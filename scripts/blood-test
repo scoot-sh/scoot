@@ -197,6 +197,8 @@ run scoot-2 ${second[@]+"${second[@]}"} "$@"
     run rest $rest "$@"
     for p in $alone; do run "${p//\//_}" "$p" "$@"; done
 }
+# Then Blood ran that one's tests, and ends with 0.
+strange() { grep -qE '^warning: .* belongs to workspace ' "$1"; }
 # With `-k`, a group may have no test of that name while another has one.
 named=0
 for word in "$@"; do case $word in -k*) named=1 ;; esac; done
@@ -206,6 +208,10 @@ for name in ${names[@]+"${names[@]}"}; do
     r=0
     wait "${pids[$i]}" || r=$?
     i=$((i + 1))
+    if strange "$out/$name"; then
+        r=3
+        echo "blood-test: this store was made for another checkout, whose tests Blood ran: give BLOOD_DB a folder of its own" >&2
+    fi
     if [ $r -eq 0 ] && grep -q 'picked=[1-9]' "$out/$name"; then
         any=1
         case $name in bar) passed="$passed $bar" ;; ui) passed="$passed $ui" ;; apps) passed="$passed $apps" ;; kept) passed="$passed $kept" ;; rest) passed="$passed $rest" ;; *) passed="$passed $name" ;; esac

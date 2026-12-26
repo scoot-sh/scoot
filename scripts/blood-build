@@ -49,6 +49,12 @@ build() {
     local s=$SECONDS r=0 how=(--release --opt "${opts[$1]}")
     [ -z "$quick" ] || how=(--dev)
     BLOOD_DB=$to/kept-${names[$1]} blood build "${entries[$1]}" "${how[@]}" -o "$bin/${names[$1]}" >"$to/log/${names[$1]}" 2>&1 || r=$?
+    # Then Blood built that one's sources, and ends with 0. What came out is not ours.
+    if grep -qE '^warning: .* belongs to workspace ' "$to/log/${names[$1]}"; then
+        r=3
+        rm -f "$bin/${names[$1]}"
+        echo "blood-build: this store was made for another checkout, whose sources Blood took: give BLOOD_DB a folder of its own" >&2
+    fi
     [ $r = 0 ] || cat "$to/log/${names[$1]}"
     echo "${names[$1]}: $([ $r = 0 ] && echo built || echo "failed with $r"), $((SECONDS - s)) s"
     return $r
