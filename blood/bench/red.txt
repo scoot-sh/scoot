@@ -163,6 +163,7 @@ verdict pages/pages.py (keys): python3 pages/pages.py $OLD $IT keys
 verdict pages/pages.py (commands): python3 pages/pages.py $OLD $IT commands
 verdict pages/pages.py (window rules, the switcher, outputs, flags): python3 pages/pages.py $OLD $IT desk flags
 verdict pages/pages.py (what other programs rely on): python3 pages/pages.py $OLD $IT reference
+verdict pages/pages.py (what a notification, the center, the launcher and its gallery do): python3 pages/pages.py $OLD $IT cards panel
 verdict pages/pages.py (the bar's icons, presses and flags; the wallpaper): python3 pages/pages.py $OLD $IT icons paper
 verdict speed/dbus-follow.sh: bash speed/dbus-follow.sh $IT/dbus-probe $OLD/dbus-probe
 verdict lock/font-bombs.py: python3 lock/font-bombs.py $IT/font-probe
@@ -298,6 +299,8 @@ apart pages/options.py: it asks nix for the options of the modules, and no progr
 helps pages/messages.py
 helps pages/read.py
 helps pages/reference.py
+helps pages/cards.py
+helps pages/panel.py
 helps pages/settings.py
 helps hostile/lookbomb.py
 helps hostile/picbomb.py

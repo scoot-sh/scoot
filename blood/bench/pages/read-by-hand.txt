@@ -1,3 +1,33 @@
+cards.py | scootnotify/center.md | 00839ae75e57 | Keys and the pointer: Enter, Space
+cards.py | scootnotify/center.md | 0ab1d91f5028 | Keys and the pointer: Escape
+cards.py | scootnotify/center.md | 1e2c3a6470c1 | Keys and the pointer: Right / Left
+cards.py | scootnotify/center.md | 49da6e7ae956 | Keys and the pointer: Tab / Shift+Tab
+cards.py | scootnotify/center.md | 4dd532ca52a5 | Keys and the pointer: Down / Up
+cards.py | scootnotify/center.md | a943d81bfb65 | Keys and the pointer: Delete, Backspace
+cards.py | scootnotify/center.md | d14f06ed700e | Keys and the pointer: Home / End
+cards.py | scootnotify/center.md | ffe4fe75897d | Keys and the pointer: Page Down / Page Up
+cards.py | scootnotify/configure.md | 0fce0f0a52bd | Timeouts and urgency: normal
+cards.py | scootnotify/configure.md | 1f8545635009 | Timeouts and urgency: low
+cards.py | scootnotify/configure.md | bc0944c93fe5 | Timeouts and urgency: critical
+cards.py | scootnotify/index.md | 251139a7413b | Spec conformance: Hints (§8)
+cards.py | scootnotify/index.md | 2905f8052e2c | Spec conformance: `GetServerInformation` (§9.1.4)
+cards.py | scootnotify/index.md | 2aaa132eaa49 | Spec conformance: `expire_timeout` (§9.1.2)
+cards.py | scootnotify/index.md | 2eeec22a5a02 | Spec conformance: `NotificationClosed` (§9.2.1)
+cards.py | scootnotify/index.md | 316accb147ed | Spec conformance: `ActivationToken` (§9.2.3)
+cards.py | scootnotify/index.md | 582498d303c9 | Spec conformance: `transient` (§8)
+cards.py | scootnotify/index.md | 6a2548326386 | Spec conformance: `GetCapabilities` (§9.1.1)
+cards.py | scootnotify/index.md | 752c6f406a92 | Spec conformance: `ActionInvoked` (§9.2.2)
+cards.py | scootnotify/index.md | 7c17d0e086be | Spec conformance: Actions (§2)
+cards.py | scootnotify/index.md | 812ecb8d65ca | Spec conformance: Urgency (§7)
+cards.py | scootnotify/index.md | 85d52bab2126 | Spec conformance: Icons and images (§5.1)
+cards.py | scootnotify/index.md | 8699d2c81b16 | Spec conformance: `Notify` (§9.1.2)
+cards.py | scootnotify/index.md | 86a707253e0e | Spec conformance: Ids (§9.1.2)
+cards.py | scootnotify/index.md | 960925489171 | Spec conformance: `image-data` (§5.2)
+cards.py | scootnotify/index.md | aca34ec47fe4 | Spec conformance: Bus name, object, interface (§2)
+cards.py | scootnotify/index.md | b0db5a0dae76 | Spec conformance: `CloseNotification` (§9.1.3)
+cards.py | scootnotify/index.md | cbad1e4b1522 | Spec conformance: `replaces_id` (§9.1.2)
+cards.py | scootnotify/index.md | ccb1593b15c5 | Spec conformance: Categories (§6), `desktop-entry` (§8)
+cards.py | scootnotify/index.md | daeb01b7e7e5 | Spec conformance: Body markup (§4)
 desk.py | scoot/outputs.md | 615e4682762f | : `[[outputs]] position`
 desk.py | scoot/outputs.md | 71a35d110b57 | : `[[outputs]] scale`
 desk.py | scoot/outputs.md | 8654ae0d0085 | : `[[outputs]] mode`
@@ -35,6 +65,57 @@ flags.py | scoot/index.md | 7a53c840c649 | Launch it three ways: `--outputs N`
 flags.py | scoot/index.md | ce0ba1423fb3 | Launch it three ways: `--headless`
 flags.py | scoot/index.md | ed93ee24c350 | Launch it three ways: `--help`
 flags.py | scoot/index.md | faa378ffb8f7 | Launch it three ways: `--config PATH`
+panel.py | scootlaunch/cli.md | 12ed9aa63b9b | Dmenu mode: `--only-match`
+panel.py | scootlaunch/cli.md | 25009a580cf6 | Per-invocation colors: `--background-color`
+panel.py | scootlaunch/cli.md | 37cf5f385b0c | Dmenu mode: `--prompt-only TEXT`
+panel.py | scootlaunch/cli.md | 534221ff18d4 | Per-invocation colors: `--selection-text-color`
+panel.py | scootlaunch/cli.md | 85d26d770df1 | Dmenu mode: `--index`
+panel.py | scootlaunch/cli.md | 87e98da813ea | Run one entry headlessly: `unknown-action`
+panel.py | scootlaunch/cli.md | 8f98ef8de312 | Run one entry headlessly: `invalid-action`
+panel.py | scootlaunch/cli.md | 96976f9c5b40 | Run one entry headlessly: `invalid-id`
+panel.py | scootlaunch/cli.md | 9e76b04318de | Run one entry headlessly: `ok`
+panel.py | scootlaunch/cli.md | b2c2946be94a | Per-invocation colors: `--selection-color`
+panel.py | scootlaunch/cli.md | b428d51207d3 | Per-invocation colors: `--prompt-color`
+panel.py | scootlaunch/cli.md | bb3abf270fbf | Per-invocation colors: `--text-color`
+panel.py | scootlaunch/cli.md | cfefb2febb13 | Per-invocation colors: `--border-color`
+panel.py | scootlaunch/cli.md | d878cca7e3ac | Run one entry headlessly: `launch-failed`
+panel.py | scootlaunch/cli.md | dae2d45928d5 | Run one entry headlessly: `detached`
+panel.py | scootlaunch/cli.md | db0735f3ac7a | Per-invocation colors: `--match-color`
+panel.py | scootlaunch/cli.md | e21e5104b185 | Dmenu mode: `--no-run-if-empty`
+panel.py | scootlaunch/cli.md | e4b0c4274045 | Dmenu mode: `--password`
+panel.py | scootlaunch/cli.md | f5b3c8f782d6 | Run one entry headlessly: `unknown-id`
+panel.py | scootlaunch/cli.md | f6a8d2fcc55a | Dmenu mode: `--layer overlay`
+panel.py | scootlaunch/looks.md | 0ff8ee378383 | Drive it from a script or an agent: `focus NAME`
+panel.py | scootlaunch/looks.md | 28898735509f | Drive it from a script or an agent: `open`, `shown`, `keyboard`
+panel.py | scootlaunch/looks.md | 40575d214512 | Drive it from a script or an agent: `wallpapers[]`
+panel.py | scootlaunch/looks.md | 453db618f088 | Drive it from a script or an agent: `watch`
+panel.py | scootlaunch/looks.md | 48a78ec0204a | Drive it from a script or an agent: `focus`, `original`, `applied`
+panel.py | scootlaunch/looks.md | 4eba14a3aea5 | Keys: <kbd>↑</kbd> <kbd>↓</kbd>, <kbd>Ctrl</kbd>+<kbd>k</kbd> / <kbd>j</kbd>, <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd>
+panel.py | scootlaunch/looks.md | 569172a3c34b | Drive it from a script or an agent: `looks[]`
+panel.py | scootlaunch/looks.md | 60abc3509601 | Drive it from a script or an agent: `wallpaper NAME`, `wallpaper own`
+panel.py | scootlaunch/looks.md | 67717c0a9a72 | Drive it from a script or an agent: `output`, `size`, `margin`
+panel.py | scootlaunch/looks.md | 7b5f306f0c55 | Keys: <kbd>←</kbd> <kbd>→</kbd>, <kbd>Ctrl</kbd>+<kbd>h</kbd> / <kbd>l</kbd>
+panel.py | scootlaunch/looks.md | 810dab0f7b8f | Drive it from a script or an agent: `keep`
+panel.py | scootlaunch/looks.md | 9535dd9e52c2 | Drive it from a script or an agent: `move left`, `right`, `up`, `down`
+panel.py | scootlaunch/looks.md | 99dc8a27a2d2 | Keys: <kbd>Escape</kbd>
+panel.py | scootlaunch/looks.md | a1c533e8efca | Drive it from a script or an agent: `query`, `live`, `previewing`, `error`
+panel.py | scootlaunch/looks.md | a269a04dce1b | Keys: letters, digits, space
+panel.py | scootlaunch/looks.md | a8ba1132a3d6 | Drive it from a script or an agent: `cancel`, `close`
+panel.py | scootlaunch/looks.md | aa851dd537cf | Drive it from a script or an agent: `query TEXT`
+panel.py | scootlaunch/looks.md | b125da087ffe | What the preview changes: Runs
+panel.py | scootlaunch/looks.md | c039847fc4fc | Keys: <kbd>Backspace</kbd>
+panel.py | scootlaunch/looks.md | c45c54e189bd | Keys: <kbd>Enter</kbd>
+panel.py | scootlaunch/looks.md | d08f862df3c0 | Drive it from a script or an agent: `thumbs_pending`, `thumbs_drawn`
+panel.py | scootlaunch/looks.md | e23094538e9d | Drive it from a script or an agent: `pane`, `field`
+panel.py | scootlaunch/looks.md | e5207b51d8e9 | Drive it from a script or an agent: `state`
+panel.py | scootlaunch/panel.md | 24c70ea3e666 | Keys: Page Up / Page Down, Ctrl+Home / Ctrl+End
+panel.py | scootlaunch/panel.md | 24da1e8bb7eb | Keys: Escape, or a click outside the panel (below a short one included)
+panel.py | scootlaunch/panel.md | 75ab548d3a6a | Keys: Enter
+panel.py | scootlaunch/panel.md | 8e479f5e5588 | Keys: Ctrl+Enter
+panel.py | scootlaunch/panel.md | 9f8b2f0cd54d | Keys: typing
+panel.py | scootlaunch/panel.md | abdbdbce0d00 | Config: `rows`
+panel.py | scootlaunch/panel.md | dc64fa48ebd3 | Config: `width_em`
+panel.py | scootlaunch/panel.md | fe2db8df5f2c | Keys: Up / Down, Ctrl+P / Ctrl+N, Shift+Tab / Tab
 paper.py | scootbg/cli.md | 05e92e62def1 | When a command returns, and its exit status: 2
 paper.py | scootbg/cli.md | a75105fc7c79 | When a command returns, and its exit status: 1
 paper.py | scootbg/cli.md | b4eb1ffeb340 | When a command returns, and its exit status: 0

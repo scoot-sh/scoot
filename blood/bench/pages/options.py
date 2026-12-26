@@ -21,8 +21,8 @@ def main():
     if got.returncode: sys.exit('WRONG  nix cannot read the modules: ' + got.stderr[-1500:])
     sides = json.loads(got.stdout); held, idle, wrong = 0, [], 0
     for s in read.pages():
-        head = next((k for k in ('Option', 'Piece / Option') if k in s.cells), None)
-        if s.kind != 'row' or not head or s.page in ('reference/look-targets.md', 'scootlock/index.md'): continue
+        head = read.option(s)
+        if not head: continue
         # "`a.b.sunrise` / `.sunset`" with the usual values in the same order.
         whole, said = '', next((v for k, v in s.cells.items() if 'efault' in k), ''); values = read.codes(said); asked = [c for c in read.codes(s.cells[head]) if re.fullmatch(r'\.?[\w<>-]+(\.[\w<>-]+)*', c)]
         for i, name in enumerate(asked):

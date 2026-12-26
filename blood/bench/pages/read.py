@@ -48,6 +48,11 @@ def pages(docs=DOCS):
     return [s for f in sorted(glob.glob(docs + '/**/*.md*', recursive=True)) for s in page(f, os.path.relpath(f, docs))]
 
 
+def option(s):
+    """The head of the column with the option's name, in a row about an option of NixOS or home-manager (options.py asks those)."""
+    return next((k for k in ('Option', 'Piece / Option') if k in s.cells), None) if s.kind == 'row' and s.page not in ('reference/look-targets.md', 'scootlock/index.md') else None
+
+
 HAND = os.path.dirname(os.path.realpath(__file__)) + '/read-by-hand.txt'
 
 
