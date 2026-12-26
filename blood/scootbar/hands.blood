@@ -192,7 +192,7 @@ pub fn Bar.act(mut b: Bar, n: u64, m: scootbar.module.Module, action: str, arg: 
             b.modules.look_at_light(b.config)
             why
         }
-        .Network => b.modules.network.act(b.config.network, action, arg)
+        .Network => b.modules.network.act(b.config.network, action, arg, mut b.modules.leaving)
         .Media => b.modules.buses.act(.Media, action, arg, steps, b.config)
         .Bluetooth => b.modules.buses.act(.Bluetooth, action, arg, steps, b.config)
         .Tray => {

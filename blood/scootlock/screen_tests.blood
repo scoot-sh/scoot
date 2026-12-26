@@ -411,6 +411,38 @@ test "it waits for each thing once, however long it runs" {
     }
 }
 
+test "where there are two layouts the field says which one types" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = locked(1)?
+                assert r.l.card.layout == ""
+                let one = r.on("one")
+                r.c.offer_layouts()
+                r.go(600)?
+                assert r.l.card.layout == "English (US)" && r.on("one") != one
+                r.close()
+            }
+        }?
+    }
+}
+
+test "where nobody waits for the lock nothing is said of a screen that does not show it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = locked(1)?
+                r.l.covers.list[0].shown = false
+                let log = scootlock.said.listen(2)?
+                r.l.look_ready(std.sys.Clock.now() + scootlock.covers.GRACE)
+                let text = log.text()?
+                assert text == ""
+                r.close()
+            }
+        }?
+    }
+}
+
 test "whoever waits for the lock is told which screen does not show it" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
         std.r#test.with_temp_dir("screen") { dir =>

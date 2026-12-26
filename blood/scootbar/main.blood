@@ -4,6 +4,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     scootkit.base.keep_std()
     let args = std.os.args()
     if args.len() > 0 && args[0] == scootkit.proc.GUARD { return provide { scootkit.sys.Sys } { scootkit.proc.guard(args.view_of()[1..]) } }
+    if args.len() == 3 && args[0] == tray_seek.SEEK { return tray_seek.seek_as_told(args[1], args[2]) }
     let command = try { cli.read(args)? } catch { flags.Usage { why } => return ended(why, 2) }
     try {
         provide { scootkit.sys.Sys, dbus.sys.Sys } {

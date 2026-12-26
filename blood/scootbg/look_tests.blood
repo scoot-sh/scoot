@@ -1,0 +1,190 @@
+/// Looking at files and folders whose disk may not answer.
+namespace scootbg
+
+test "a file that hangs keeps no other, and each that cannot be told of is said to be silent" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("look") { dir =>
+        let leaving: Vec<scootkit.proc.Child> = []
+        std.sys.Fs.write("${dir}/a", b"")?
+        // The test program is no helper: it says nothing, and the daemon looks itself.
+        assert look_by(["/proc/self/exe", LOOK], [], 60_000, mut leaving) == [] && look_by(["/proc/self/exe", LOOK], ["${dir}/a", "${dir}/none", dir], 60_000, mut leaving) == [Option<str>.None, .Some("No such file or directory (os error 2)"), .Some("not a regular file")]
+        let helper: [str] = ["sh", "-c", "for p; do case $$p in dead*) exec sleep 100;; none) echo gone;; *) echo;; esac; done", "sh"]
+        let silent: Option<str> = .Some(SILENT)
+        for (paths, want) in [
+            (["a", "none", "b"].to_vec(), [Option<str>.None, .Some("gone"), .None].to_vec()),
+            (["dead1", "a"].to_vec(), [silent.clone(), .None].to_vec()),
+            (["a", "dead1", "none", "dead2", "b"].to_vec(), [Option<str>.None, silent.clone(), .Some("gone"), silent.clone(), .None].to_vec()),
+        ] { assert look_by(helper, paths, 150, mut leaving) == want }
+        // Not more than so many processes at once.
+        let many: Vec<str> = ["dead"]
+        for _ in 0..APART + 2 { many.push("a") }
+        let got = look_by(helper, many, 300, mut leaving)
+        assert got.len() == many.len() && got[0] == silent && got[1] is .None && got[APART] is .None && got[APART + 1] == silent && got[APART + 2] == silent
+        scootkit.proc.see_off(mut leaving)
+        for _ in 0..STUCK { leaving.push(scootkit.proc.Child {}) }
+        assert look_by(helper, ["a", "b"], 150, mut leaving) == [silent.clone(), silent.clone()] && leaving.len() == STUCK
+    }? }
+}
+
+priv fn shows_file(path: str) -> Option<Show> { .Some(.Picture { picture: Picture { path: path.clone() } }) }
+
+test "a picture whose disk is slow shows once that answers, and keeps nobody waiting till then" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        let b = red(dir)?
+        defer b.server.release()
+        assert b.look_ms == 1000 && b.looker == ["/proc/self/exe", LOOK]
+        b.looker = ["sh", "-c", "for p; do case $$p in dead*) exec sleep 100;; none) echo gone;; *) echo;; esac; done", "sh"]
+        b.look_ms = 150
+        let lost = b.take_in([Wish { show: shows_file("dead") }, Wish { show: shows_file("none"), output: .Some("A") }, Wish { show: shows_file("well"), output: .Some("B") }], "cannot restore")
+        assert lost.len() == 2 && b.words[0].ends_with(": ${SILENT}; it shows there once it does") && b.words[1].contains("gone; showing the compositor's own")
+        let says: Vec<(bool, bool)> = []
+        for w in b.choices.wishes { says.push((w.slow, w.lost)) }
+        assert says == [(true, false), (false, true), (false, false)] && b.choices.wishes[0].content() is .Some(.Picture { .. }) && b.choices.wishes[1].content() is .None
+        // Slow ones, however many, keep no other from being drawn.
+        let slow = b.choices.wishes[0].clone()
+        let well = b.choices.wishes[2].clone()
+        for k in 1u32..5 { assert (b.art_of(slow, Size { w: k, h: 1 }) is .Some(_)) == (k < 4) }
+        for k in 1u32..5 { assert (b.art_of(well, Size { w: k, h: 1 }) is .Some(_)) == (k < 4) }
+        for a in mut b.arts { a.drop(mut b.leaving) }
+        b.arts.clear()
+        for (is_slow, waits) in [(false, true), (true, false)] {
+            b.choices.wishes[0].slow = is_slow
+            b.heads[0].screen.wish(slow.made)
+            b.waiters = [Waiter { conn: 4, made: slow.made }]
+            b.settle_waiters()
+            assert (b.waiters[0].sync == 0) == waits
+        }
+        b.waiters.clear()
+        // One that was lost, and is now found to be slow or there, is so no more.
+        let s = Section { canonical: "", tables: [Table { output: .None, workspace: .None, show: shows_file("dead"), entrance: AT_ONCE }, Table { output: .Some("B"), workspace: .None, show: shows_file("well"), entrance: AT_ONCE }] }
+        for w in mut b.choices.wishes { w.lost = true; w.slow = false }
+        assert b.look_again(s).len() == 1
+        says.clear()
+        for w in b.choices.wishes { says.push((w.slow, w.lost)) }
+        assert says == [(true, false), (false, true), (false, false)]
+        // A stand-in on a slow disk is meant all the same.
+        s.variants = [Variant { name: "night", image: "dead2", hour: .None, dark: .Some(true) }]
+        s.dark = .Some(true)
+        b.section = .Some(s)
+        assert b.chosen() == Option<str>.Some("dead2")
+        scootkit.proc.see_off(mut b.leaving)
+    }? }
+}
+
+test "what is in a folder comes whole from the process that lists it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("look") { dir =>
+        assert listing_of("${dir}/x", true) == std.bytes.of_str("no\0\"${dir}/x\" is not a directory any more; nothing was changed\0")
+        assert listing_of("${dir}/x", false) == std.bytes.of_str("no\0\"${dir}/x\" is not a directory any more\0")
+        for name in ["b", "a"] { std.sys.Fs.write("${dir}/${name}", b"")? }
+        assert listing_of(dir, true) == std.bytes.of_str("ok\0\0${dir}/a\0${dir}/b\0") && listing_of(dir, false) == b"ok\0\0".to_vec()
+    }? }
+}
+
+/// Plays the process that looks at the newest folder: its end of the talk.
+priv fn Daemon.play_looker(mut b: Daemon) -> i32 needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let i = b.listings.len() - 1
+    b.listings[i].child.kill()
+    let (ours, theirs) = std.os.unix_pair_nonblocking()?
+    b.listings[i].child = scootkit.proc.Child { pid: 0, ended: -1, out: std.os.into_raw(move theirs) }
+    std.os.into_raw(move ours)
+}
+
+priv fn say_and_go(fd: i32, what: str) needs { std.os.Libc } fails { std.os.Errno } {
+    std.os.write_raw_all(fd, std.bytes.of_str(what))?
+    std.os.close_quiet(std.os.from_raw(fd))
+}
+
+priv fn folder(dir: str) -> Slides { Slides { dir: dir.clone(), every: 60, shuffle: false, style: Style {} } }
+
+priv fn heard(client: i32) -> str needs { std.os.Libc } {
+    let part: [u8; 512] = [0; 512]
+    let got = std.os.Libc.read(client, mut part) ?? 0
+    std.text.from_utf8_lossy(part[0..std.num.max(got, 0).to_u64()])
+}
+
+priv fn ask(mut b: Daemon, at: str) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { Refused } { b.change(b.server.id(0), Wish { show: .Some(.Slides { slides: folder(at) }) })? }
+
+priv const MINUTE: u64 = 60_000_000_000
+
+test "a slideshow begins when its folder is read, goes on while it is there, and outlives a disk that is silent" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        let b = red(dir)?
+        let client = std.os.into_raw(std.os.unix_connect("${dir}/s.sock")?)
+        b.server.accept()
+        let conn = b.server.id(0)
+        std.os.fcntl_nonblocking(client, true)?
+        // Refused, broken, and silent: he who asked hears why.
+        for (says, why) in [("no\0gone\0", "gone"), ("", "ended early"), ("ok", "ended early")] {
+            ask(mut b, "/d")?
+            let fd = b.play_looker()?
+            b.hear_listings(std.sys.Clock.now())
+            assert b.listings.len() == 1 && b.is_waiting(conn) && heard(client) == ""
+            say_and_go(fd, says)?
+            b.hear_listings(std.sys.Clock.now())
+            assert b.listings.len() == 0 && !b.is_waiting(conn) && heard(client).contains(why) && b.slides is .None && b.trials.len() == 0
+        }
+        ask(mut b, "/d")?
+        let quiet = b.play_looker()?
+        b.hear_listings(b.listings[0].until)
+        assert b.listings.len() == 0 && heard(client).contains(SILENT) && b.slides is .None
+        std.os.close_quiet(std.os.from_raw(quiet))
+        // Of two that were asked for the later one stays, whichever is read first.
+        for first in [0u64, 1] {
+            ask(mut b, "/one")?
+            let one = b.play_looker()?
+            ask(mut b, "/two")?
+            let two = b.play_looker()?
+            for k in [first, 1 - first] {
+                if k == 0 { say_and_go(one, "ok\0\0/one/a\0")? } else { say_and_go(two, "ok\0a word\0/two/a\0/two/b\0")? }
+                b.hear_listings(std.sys.Clock.now())
+            }
+            assert b.listings.len() == 0 && b.trials.len() == 2 && b.slides is .Some(s) && s.of.dir == "/two" && s.files == ["/two/a", "/two/b"] && s.at == 1
+            assert b.words.contains("a word") && b.trials[first].slides == Option<str>.Some("/one") && b.trials[1 - first].slides == Option<str>.Some("/two") && b.trials[first].wish.made < b.trials[1 - first].wish.made
+            b.trials.clear()
+            b.words.clear()
+        }
+        // The next file, once the folder is seen to be there.
+        let due = b.slides is .Some(s) && s.waits == 0
+        assert due
+        let now = std.sys.Clock.now() + MINUTE
+        b.turn_slide(now)
+        b.turn_slide(now + 2 * MINUTE)
+        assert b.listings.len() == 1 && b.listings[0].conn is .None && b.slides is .Some(s) && s.waits > 0 && s.due == now + MINUTE
+        say_and_go(b.play_looker()?, "ok\0\0")?
+        b.hear_listings(now)
+        assert b.choices.at(.None, .None) is .Some(i) && b.choices.wishes[i].show is .Some(.Picture { picture }) && picture.path == "/two/b"
+        // Silent, it is tried again with the next.
+        b.turn_slide(now + MINUTE)
+        let fd = b.play_looker()?
+        b.hear_listings(b.listings[0].until)
+        std.os.close_quiet(std.os.from_raw(fd))
+        assert b.words.len() == 1 && b.words[0].contains("trying again at the next step") && b.slides is .Some(s) && s.waits == 0 && s.due == now + 2 * MINUTE
+        b.words.clear()
+        // So it is when whoever looked was ended.
+        b.turn_slide(now + 2 * MINUTE)
+        say_and_go(b.play_looker()?, "")?
+        b.hear_listings(now)
+        assert b.words.len() == 1 && b.words[0].contains("trying again at the next step") && b.slides is .Some(s) && s.waits == 0
+        b.words.clear()
+        // With another wish meanwhile it does not go on, but shows where it is wished for.
+        b.turn_slide(now + 3 * MINUTE)
+        fd = b.play_looker()?
+        b.stop_slides()
+        say_and_go(fd, "ok\0\0")?
+        b.hear_listings(now)
+        assert b.slides is .None && b.choices.at(.None, .None) is .Some(i) && b.choices.wishes[i].show is .Some(.Picture { picture }) && picture.path == "/two/a"
+        // Gone, it stops.
+        b.slides = .Some(Slideshow { of: folder("/two"), output: .None, entrance: AT_ONCE, files: ["/two/a"], at: 0, due: 0 })
+        b.turn_slide(now)
+        say_and_go(b.play_looker()?, "no\0it is gone\0")?
+        b.hear_listings(now)
+        assert b.slides is .None && b.words == ["rotation: it is gone; stopping the slideshow"]
+        // No other process is started when too many hang.
+        for _ in 0..STUCK { b.leaving.push(scootkit.proc.Child {}) }
+        ask(mut b, "/d")?
+        assert b.listings[0].child.pid == 0
+        b.hear_listings(std.sys.Clock.now())
+        assert b.listings.len() == 0 && heard(client).contains(SILENT)
+        b.leaving.clear()
+        std.os.close_quiet(std.os.from_raw(client))
+    }? }
+}

@@ -341,7 +341,7 @@ b.hidden ||
 >>>>
 
 <<<< scootbar/modules.blood  # a command that a reload took away is asked for what it has to say
-if i < m.scripts.len() && m.scripts[i]
+if i < m.scripts.len() {
 ====
-if m.scripts[i]
+if true {
 >>>>
