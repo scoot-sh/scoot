@@ -50,7 +50,7 @@ jobs:
           if [ "$EVENT" = schedule ]; then
             last=$(gh run list --workflow blood-nightly.yml --branch main --event schedule --status success --limit 1 --json headSha --jq '.[0].headSha // empty' || true)
             if [ -n "$last" ] && git fetch --no-tags --depth=1 origin "$last"; then
-              git diff --quiet "$last" HEAD -- blood nix packaging resources scripts flake.nix flake.lock .github/workflows/blood-nightly.yml && run=false
+              git diff --quiet "$last" HEAD -- blood looks nix packaging resources scripts crates/scootgreet/scripts docs/examples site/src/content/docs flake.nix flake.lock .github/workflows/blood-nightly.yml && run=false
             fi
             echo "the last green night was at ${last:-no commit}"
           fi
