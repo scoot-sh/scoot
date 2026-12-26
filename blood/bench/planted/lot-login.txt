@@ -250,3 +250,10 @@ if q.cancel.holds(x, y) { .Some(.Sure) } else if q.sure.holds(x, y) { .Some(.Can
     to_journal(w.journal, line)
 ====
 >>>>
+
+<<<< scoot-greet/greeter.blood  # Ctrl+U in an empty field leaves the word of a refusal
+                g.flow.empty()
+                g.flow.edited(now)
+====
+                g.flow.empty()
+>>>>

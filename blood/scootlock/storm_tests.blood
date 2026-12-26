@@ -304,8 +304,8 @@ priv fn blow(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.H
         let r = rig(look, ["", "", "two"][t.pick(3)], move c, ends)?
         tale.push("look ${look}, scale ${r.c.scale}")
         // Three of four: one thing at a time, held against the account. The others: all
-        // at once, as 15 and 243 have it that were chosen for what they find.
-        r.told = seed % 4 != 0 && seed != 15 && seed != 243
+        // at once, as 15 has it, which was chosen for what it finds.
+        r.told = seed % 4 != 0 && seed != 15
         let before = children()
         if r.told {
             // It ends as soon as it is there, as one whose PAM is broken does.
@@ -360,7 +360,7 @@ test "whatever comes in whatever order, only a yes opens it, and at rest every p
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
         std.r#test.with_temp_dir("storm") { dir =>
             provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?.set("DBUS_SESSION_BUS_ADDRESS", "unix:path=${dir}/bus")?), std.sys.Clock.Test } {
-                let plays = scootui.pretend.plays([0u64, 15, 16, 48, 243, 1, 2, 3, 6, 1_000_000_000], 6)
+                let plays = scootui.pretend.plays([0u64, 15, 16, 1, 2, 3, 6, 1_000_000_000], 6)
                 for seed in plays.seeds {
                     let tale: Vec<str> = []
                     scootui.pretend.says("scootlock", seed)

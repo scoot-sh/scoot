@@ -713,3 +713,32 @@ test "the card stays where the keyboard is when another screen goes" {
         }?
     }
 }
+
+test "Ctrl+U in an empty field takes the word of a refusal away, and an Enter that came too early" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "")?), std.sys.Clock.Test } {
+                let r = up(dir)?
+                r.begins([Q, ENTER])
+                let _ = r.asked()
+                r.types([Q, ENTER])
+                r.c.hold(scootui.pretend.CTRL)
+                r.types([22])
+                r.c.hold(scootui.pretend.NONE)
+                r.told(message("secret", "Password: "))
+                assert r.asked() == "" && r.g.flow.hidden.is_empty()
+                r.types([Q, ENTER])
+                let _ = r.asked()
+                r.told(REFUSED)
+                let _ = r.asked()
+                r.told("{\"type\":\"success\"}")
+                assert r.g.card.state == .Failed && r.g.card.row is .Line { kind: .Error, .. }
+                r.c.hold(scootui.pretend.CTRL)
+                r.types([22])
+                r.c.hold(scootui.pretend.NONE)
+                assert r.g.card.state != .Failed && !(r.g.card.row is .Line { kind: .Error, .. })
+                r.close()
+            }
+        }?
+    }
+}

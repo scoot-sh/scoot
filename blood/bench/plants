@@ -238,6 +238,9 @@ class Room:
         refused = [r for r in re.findall(r"^refused ([^\n]*)", said, re.M) if not re.search("(^|: )no matching tests$", r)]
         wrong = [r for r in refused if REJECTED.search(r)]
         if wrong: return "does not compile", REJECTED.sub("", wrong[0][REJECTED.search(wrong[0]).start():])[:200]
+        # Tests run side by side in one process: one that prints for ever fills the file they
+        # share, and none of them gets to say anything. That is an end by a limit, as time is.
+        if refused and all("File too large (EFBIG" in r for r in refused): return "timed out", "a test prints without end"
         if refused: raise NotRun("refused " + refused[0][:200])
         if re.search(r"(^| )failed=0 ", said, re.M) and (code == 0 or "no matching tests" in said): return "LIVED", "" if re.search(r"picked=[1-9]", said) else "no test reaches it"
         if code in (124, 137, 143) or "timed out" in said: return "timed out", ""
