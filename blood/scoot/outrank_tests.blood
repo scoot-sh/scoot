@@ -123,3 +123,15 @@ test "an input method that takes the keys closes a menu, and none opens" {
     let (_, _, again) = e.menu(e.w.clients[0].recent[0])
     assert e.go() == "" && e.g.times(again, 1) == 0 && e.w.menu() is .Some(_)
 }
+
+test "a menu is a window's or a panel's" {
+    let e = up()
+    assert e.press_at(20.0, 20.0) == ""
+    let _ = e.menu(e.w.clients[0].recent[1])
+    assert e.w.menu() is .Some(p) && e.w.window_above(p) == e.w.windows[0].id
+    let f = up()
+    let (_, l) = f.bar(3, 30, 0, 2)
+    assert f.press_at(20.0, 5.0) == ""
+    let _ = f.menu_on(l)
+    assert f.go() == "" && f.w.menu() is .Some(p) && f.w.window_above(p) == 0
+}

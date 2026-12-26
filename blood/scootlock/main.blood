@@ -5,6 +5,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.En
     scootkit.base.keep_std()
     provide { scootkit.sys.Sys } { scootkit.base.keep_own() }
     let args = std.os.args()
+    if provide { scootkit.sys.Sys } { scootkit.reach.helped(args) } is .Some(code) { return code }
     // What the locker starts for its screen reader; in no help text.
     if is_stage(args) { return provide { scootkit.sys.Sys, dbus.sys.Sys } { stage.run() } }
     match cli.parse(args) {

@@ -252,6 +252,7 @@ priv fn World.has_reader(w: World) -> bool { w.ime.writer != NONE && w.clients[w
 fn World.end_input_method(mut w: World) {
     let had = w.ime.grab != 0
     w.unpass(.None)
+    w.keep_grabbed()
     w.ime = Ime {}
     let at = w.seat.keyboard
     if w.has_id(at) { w.leave_inputs(at.client, true) }
@@ -272,9 +273,16 @@ pub fn World.drop_grab(mut w: World, c: u32, id: u32) {
     if w.ime.client != c || w.ime.grab != id { return }
     w.unpass(.None)
     w.ime.grab = 0
-    w.ime.keys.clear()
+    w.keep_grabbed()
     // The one with the keyboard heard nothing of them meanwhile.
     w.say_mods()
+}
+
+/// Keys that are down under a grab that ends: no application heard them go
+/// down, so none hears them go up.
+priv fn World.keep_grabbed(mut w: World) {
+    for k in w.ime.keys { if !w.seat.old.contains(k) { w.seat.old.push(k) } }
+    w.ime.keys.clear()
 }
 
 /// Everything of client `c`, which is going.

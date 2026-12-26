@@ -23,8 +23,12 @@
 >>>>
 
 <<<< scootbg/settle.blood  # what could not be drawn keeps its memory
-    for a in mut b.arts { if a.stage is .Failed { .. } { a.drop(mut b.leaving) } }
+        b.d.destroy(a.pool, 1)
+        a.drop(mut b.leaving)
+    } }
 ====
+        b.d.destroy(a.pool, 1)
+    } }
 >>>>
 
 <<<< scootbg/daemon.blood  # what a drawing says is taken for another's
@@ -137,9 +141,9 @@
 >>>>
 
 <<<< scootbg/art.blood  # Art.ready
-            std.os.Errno { code } if code == std.os.EAGAIN => return false
+            std.os.Errno { code } if code == std.os.EAGAIN => {
 ====
-            std.os.Errno { code } if code != std.os.EAGAIN => return false
+            std.os.Errno { code } if code != std.os.EAGAIN => {
 >>>>
 
 <<<< scootbg/art.blood  # Art.ready
@@ -827,7 +831,7 @@ if false
 >>>>
 
 <<<< scootbar/buses.blood  # the bar itself reads an app's own folder
-if want.dir.len() > 0 && !scootkit
+if far && !scootkit
 ====
 if false && !scootkit
 >>>>
@@ -1015,4 +1019,220 @@ if a.stage is .Working {
 if !(b.wanted(n) is .Some(k) && b.choices.wishes[k].slow) { over = false }
 ====
 over = false
+>>>>
+
+<<<< scootkit/mounts.blood  # a file system that nobody has heard of counts as local
+local: LOCAL.contains(" ${words[kind + 1]} ")
+====
+local: LOCAL.contains(" ${words[kind + 1]} ") || !words[kind + 1].contains(".")
+>>>>
+
+<<<< scootkit/mounts.blood  # of two mounts at one place the lower one counts
+        if next == on { break }
+        on = next
+====
+        if next == on { break }
+        on = next
+        break
+>>>>
+
+<<<< scootkit/mounts.blood  # a mount that is hidden under another counts
+x.parent == m.all[on].id && x.at == at
+====
+x.at == at
+>>>>
+
+<<<< scootkit/mounts.blood  # a link is not followed
+if link == "" {
+====
+if true {
+>>>>
+
+<<<< scootkit/mounts.blood  # a link that starts with a slash goes on from where it is
+            at = ""
+            on = root
+            way.clear()
+====
+            on = root
+>>>>
+
+<<<< scootkit/mounts.blood  # links that go round are followed for ever
+if links > LINKS { return .None }
+====
+>>>>
+
+<<<< scootkit/mounts.blood  # going up a folder stays on its disk
+                on = back.1
+====
+>>>>
+
+<<<< scootkit/mounts.blood  # the link itself is read before its disk is asked about
+if !m.all[there].local { return .Some(m.all[there].id.clone()) }
+====
+if !m.all[there].local && ahead.len() == 0 { return .Some(m.all[there].id.clone()) }
+>>>>
+
+<<<< scootkit/mounts.blood  # a space in the name of a mount is not read
+at: plain(words[4])
+====
+at: words[4].clone()
+>>>>
+
+<<<< scootkit/mounts.blood  # an overlay is local whatever it lies on
+if layers.len() > 0 { m.all[i].local = !layers.any({ x => (m.goes(x) ?? "?") != "" }) }
+====
+if layers.len() > 0 { m.all[i].local = true }
+>>>>
+
+<<<< scootkit/mounts.blood  # without a list of mounts all is taken for local
+&& y.id != x.id }) }) else { return .Some("?") }
+====
+&& y.id != x.id }) }) else { return .Some("") }
+>>>>
+
+<<<< scootbg/look.blood  # the wallpaper daemon has a process look at files on its own disk
+if b.near && !mounts.may_hang(paths[i])
+====
+if false && !mounts.may_hang(paths[i])
+>>>>
+
+<<<< scootbg/look.blood  # the wallpaper daemon looks at files on a far disk itself
+if b.near && !mounts.may_hang(paths[i])
+====
+if true || mounts.may_hang(paths[i])
+>>>>
+
+<<<< scootbg/look.blood  # a near folder is not over until something else happens
+        l.until = now
+        b.listings.push(l)
+====
+        b.listings.push(l)
+>>>>
+
+<<<< scootbar/buses.blood  # the bar has a process look for icons on its own disk
+!(b.near && !scootkit.mounts.may_hang(std.text.from_utf8_lossy(want.dir)))
+====
+true
+>>>>
+
+<<<< scootbg/art.blood  # nobody hears that the pixels are there
+    a.said = a.said[word.len()..a.said.len()].to_vec()
+====
+>>>>
+
+<<<< scootbg/art.blood  # a wallpaper that shows does not say that it has no copies
+if a.drawn && a.stage is .Failed { why }
+====
+if false && a.stage is .Failed { why }
+>>>>
+
+<<<< scootbg/settle.blood  # the first picture waits for its small copies
+.Working => if b.arts[a].drawn && b.heads[n].screen.drawn is .None {
+====
+.Working => if false {
+>>>>
+
+<<<< scootbg/settle.blood  # a picture shows in place of another before its way in can begin
+.Working => if b.arts[a].drawn && b.heads[n].screen.drawn is .None {
+====
+.Working => if b.arts[a].drawn {
+>>>>
+
+<<<< scootbg/settle.blood  # a picture shows before it is drawn
+.Working => if b.arts[a].drawn && b.heads[n].screen.drawn is .None {
+====
+.Working => if b.heads[n].screen.drawn is .None {
+>>>>
+
+<<<< scootbg/settle.blood  # a drawing that failed after it showed leaves its memory with the compositor
+        b.d.destroy(a.pool, 1)
+        a.drop(mut b.leaving)
+    } }
+====
+        a.drop(mut b.leaving)
+    } }
+>>>>
+
+<<<< scootbg/art.blood  # the drawing says that it is there with the first rows
+        top += rows
+    }
+    // Who waits
+====
+        top += rows
+        if told >= 0 { std.os.write_raw_all(told, std.bytes.of_str(DRAWN)) catch { std.os.Errno { .. } => () } }
+    }
+    // Who waits
+>>>>
+
+<<<< scootlock/lock.blood  # a home whose disk does not answer is read all the same
+let home = !reach.all(homes).any({ a => !a })
+====
+let home = true
+>>>>
+
+<<<< scootlock/lock.blood  # the built-in look also where the home can be read
+let home = !reach.all(homes).any({ a => !a })
+====
+let home = false
+>>>>
+
+<<<< scootlock/lock.blood  # no font at all when the home is silent, though one is given
+if !home && font == "" {
+====
+if !home {
+>>>>
+
+<<<< scootui/keyboard.blood  # a far table is read at the first dead key
+    k.later = .Done
+    let .Some(c) = k.context else { return silent }
+====
+    let .Some(c) = k.context else { return silent }
+>>>>
+
+<<<< scootui/keyboard.blood  # that the table is silent is not said
+let silent = reach.all(places).any({ a => !a })
+====
+let silent = reach.all(places).all({ a => !a })
+>>>>
+
+<<<< scootui/keyboard.blood  # a near table of one's own is forgotten
+any: any || has_own_table() }
+====
+any: any }
+>>>>
+
+<<<< scootkit/reach.blood  # what a helper did not speak of is taken for read
+if k < said.len() && said[k] == 'y' { out[i] = true }
+====
+if k >= said.len() || said[k] == 'y' { out[i] = true }
+>>>>
+
+<<<< scootkit/reach.blood  # a silent disk is asked again each time
+if at == "" || r.dead.contains(at) { continue }
+====
+if at == "" { continue }
+>>>>
+
+<<<< scootkit/reach.blood  # whoever asks waits as long as the disk
+if now >= until { break }
+        let fds
+====
+if false { break }
+        let fds
+>>>>
+
+<<<< scootkit/reach.blood  # one that hangs takes the time of all others
+if paths.len() - at > 1 { 2 } else { 1 }
+====
+1
+>>>>
+
+<<<< scootkit/reach.blood  # after one that hangs nothing else is asked
+        at += 1
+    }
+    0
+====
+        break
+    }
+    0
 >>>>

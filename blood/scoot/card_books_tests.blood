@@ -19,6 +19,14 @@ pub struct Kind {
     pub lazy: bool = false
     /// Unused bytes at the end of a row.
     pub gap: u32 = 0
+    /// Its screens are so many times as wide and high as SIZES.
+    pub scale: u32 = 1
+    /// It tells which layouts its planes read, and takes buffers with their layout.
+    pub named: bool = false
+    /// It refuses its own layout on the main planes all the same.
+    pub balky: bool = false
+    /// What lies above reads plain rows only.
+    pub picky: bool = false
 }
 
 @derive(Copy)
@@ -30,13 +38,19 @@ struct Crtc { id: u32, active: bool = false, mode: Vec<u8> = [], table: Vec<u8> 
 
 /// "frame" is what it was told to show, "scans" what the screen still reads; and
 /// how both looked when they were handed in.
-struct Plane { id: u32, kind: u64, reaches: u32, crtc: u32 = 0, frame: u32 = 0, scans: u32 = 0, looks: Vec<u8> = [], scanned: Vec<u8> = [] }
+struct Plane { id: u32, kind: u64, reaches: u32, crtc: u32 = 0, frame: u32 = 0, scans: u32 = 0, looks: Vec<u8> = [], scanned: Vec<u8> = [], spot: Spot = Spot {}, scans_at: Spot = Spot {}, scans_on: u32 = 0 }
+
+/// Which part of a frame lies where on the screen; all of it when that has no size.
+@derive(Copy, Eq)
+struct Spot { x: i64 = 0, y: i64 = 0, w: i64 = 0, h: i64 = 0, to_x: i64 = 0, to_y: i64 = 0, to_w: i64 = 0, to_h: i64 = 0 }
 
 @derive(Copy)
 struct Memory { fd: i32, handle: u32, size: u64, at: u64 }
 
+/// "painted": it is not in the card's file but in a buffer of easel_tests.blood.
+/// "bare": nothing of it can be seen through.
 @derive(Copy)
-struct Frame { fd: i32, id: u32, handle: u32, w: u32, h: u32, pitch: u32, at: u64 }
+struct Frame { fd: i32, id: u32, handle: u32, w: u32, h: u32, pitch: u32, at: u64, painted: bool = false, bare: bool = true, modifier: u64 = 0 }
 
 struct Blob { fd: i32, id: u32, data: Vec<u8>, given_back: bool = false }
 
@@ -62,6 +76,9 @@ pub struct Books {
     pub failed: u64 = 0
     pub gone: bool = false
     pub calls: u64 = 0
+    /// How often it was given our own pictures, a program's for the whole screen, one
+    /// in a window, and the pointer.
+    pub ways: [u64; 4] = [0; 4]
     /// Going black is all right.
     ending: bool = false
     /// Somebody else's pictures stay when he goes.
@@ -83,6 +100,9 @@ priv const DPMS: u32 = 231
 priv const MODE_ID: u32 = 240
 priv const ACTIVE: u32 = 241
 priv const CTM: u32 = 242
+priv const FORMATS: u32 = 243
+/// The lists of layouts, of the main planes and of the others.
+priv const READS: u32 = 900
 /// Somebody else's picture.
 priv const STRANGE: u32 = 999
 
@@ -121,9 +141,12 @@ fn Books.roll(mut b: Books, n: u64) -> u64 {
 /// as 0, and the card says no to that.
 fn Books.slip(mut b: Books, what: str) { if b.failed == 0 { b.fault(what) } }
 
-fn Books.fault(mut b: Books, what: str) { if b.wrong.len() < 5 && !b.wrong.contains(what) { b.wrong.push(what.clone()) } }
+fn Books.fault(mut b: Books, what: str) {
+    if b.tells { b.said.push("   WRONG ${what}") }
+    if b.wrong.len() < 5 && !b.wrong.contains(what) { b.wrong.push(what.clone()) }
+}
 
-priv fn Books.fresh(mut b: Books) -> u32 { b.last += 1; b.last }
+fn Books.fresh(mut b: Books) -> u32 { b.last += 1; b.last }
 
 fn Books.add(mut b: Books, crtcs: u32, sockets: u32) {
     for i in 0..crtcs {
@@ -161,6 +184,7 @@ priv fn Books.main_of(b: Books, k: u64) -> u64 { b.planes.find_index({ p => p.ki
 
 fn Books.pixels(b: Books, f: Frame) -> Vec<u8> needs { scoot.sys.Sys } {
     let all: Vec<u8> = Vec.zeroed_u8(f.pitch.to_u64() * f.h.to_u64())
+    if f.painted { let n = all.len(); let _ = scoot.sys.Sys.move_bytes(mut all, f.at, std.ffi.CSize.from_u64(n)); return all }
     let _ = scoot.sys.Sys.pread(f.fd, mut all.slice_mut(0, all.len()), f.at.to_i64()) ?? 0
     all
 }
@@ -171,7 +195,8 @@ priv fn Books.looks_of(b: Books, frame: u32) -> Vec<u8> needs { scoot.sys.Sys } 
 fn Books.compare(mut b: Books) needs { scoot.sys.Sys } {
     for i in 0..b.planes.len() {
         // Nobody sees it on a screen that is switched off.
-        if b.sockets.any({ s => s.off && s.crtc == b.planes[i].crtc }) { b.planes[i].unseen(); continue }
+        if b.sockets.any({ s => s.off && s.crtc != 0 && s.crtc == b.planes[i].crtc }) { b.planes[i].unseen(); continue }
+        if b.sockets.any({ s => s.off && s.crtc != 0 && s.crtc == b.planes[i].scans_on }) { b.planes[i].scanned = [] }
         if !b.planes[i].looks.is_empty() && b.looks_of(b.planes[i].frame) != b.planes[i].looks { b.fault("a picture was drawn in that the screen is about to show: ${b.planes[i].frame} on ${b.planes[i].crtc}") }
         if !b.planes[i].scanned.is_empty() && b.looks_of(b.planes[i].scans) != b.planes[i].scanned { b.fault("a picture was drawn in while the screen reads it: ${b.planes[i].scans} on ${b.planes[i].crtc}, next ${b.planes[i].frame}") }
     }
@@ -181,24 +206,26 @@ fn Books.compare(mut b: Books) needs { scoot.sys.Sys } {
 priv fn Plane.unseen(mut p: Plane) { p.looks = []; p.scanned = [] }
 
 /// Plane i shows it from now on, or from the next refresh on.
-priv fn Books.put_on(mut b: Books, i: u64, crtc: u32, frame: u32, now: bool) needs { scoot.sys.Sys } {
+priv fn Books.put_on(mut b: Books, i: u64, crtc: u32, frame: u32, now: bool, spot: Spot = Spot {}) needs { scoot.sys.Sys } {
     b.planes[i].crtc = crtc
     b.planes[i].frame = frame
     b.planes[i].looks = b.looks_of(frame)
-    if now { b.planes[i].scans = frame; b.planes[i].scanned = b.planes[i].looks.clone() }
+    b.planes[i].spot = spot
+    if now { b.planes[i].scans_on = crtc; b.planes[i].scans_at = spot; b.planes[i].scans = frame; b.planes[i].scanned = b.planes[i].looks.clone() }
 }
 
 /// What was to come at the next refresh is there.
 priv fn Books.settle(mut b: Books, k: u64) needs { scoot.sys.Sys } {
     let id = b.crtcs[k].id
-    for i in 0..b.planes.len() { if b.planes[i].crtc == id || b.planes[i].crtc == 0 { b.planes[i].scans = b.planes[i].frame; b.planes[i].scanned = b.planes[i].looks.clone() } }
+    for i in 0..b.planes.len() { if b.planes[i].crtc == id || b.planes[i].crtc == 0 { b.planes[i].scans = b.planes[i].frame; b.planes[i].scans_on = b.planes[i].crtc; b.planes[i].scans_at = b.planes[i].spot; b.planes[i].scanned = b.planes[i].looks.clone() } }
 }
 
 /// The next refresh of controller k: true when somebody waits to hear of it, who
 /// then can read it at "place" of the card's file.
-fn Books.refresh(mut b: Books, k: u64, fd: i32, place: i64) -> bool needs { scoot.sys.Sys } {
+fn Books.refresh(mut b: Books, k: u64, fd: i32, place: i64) -> bool needs { scoot.sys.Sys, std.Unsafe } {
     let .Some((number, to)) = b.crtcs[k].asked else { return false }
     b.settle(k)
+    for p in b.planes { if p.crtc == b.crtcs[k].id && b.frames.find_index({ f => f.id == p.scans }) is .Some(n) && b.frames[n].painted { scoot.easel.dried(b.frames[n].at) } }
     b.crtcs[k].asked = .None
     if b.crtcs[k].lost { b.crtcs[k].lost = false; return false }
     let said: Vec<u8> = []
@@ -220,7 +247,9 @@ priv fn Books.off(mut b: Books, i: u64) needs { scoot.sys.Sys } {
     let crtc = b.planes[i].crtc
     b.put_on(i, 0, 0, true)
     if b.planes[i].kind == 1 && b.crtc(crtc) is .Some(k) {
-        if b.crtcs[k].active && !b.crtcs[k].unwanted && b.ours && !b.ending && b.failed == 0 { b.fault("a picture was given back that a screen shows: it goes black") }
+        // One that sleeps is black already.
+        let sleeps = !b.sockets.any({ s => s.crtc == crtc && !s.off })
+        if b.crtcs[k].active && !sleeps && !b.crtcs[k].unwanted && b.ours && !b.ending && b.failed == 0 { b.fault("a picture was given back that a screen shows: controller ${crtc} goes black") }
         b.crtcs[k].active = false
     }
 }
@@ -301,8 +330,17 @@ priv fn Books.reply(mut b: Books, fd: i32, request: u64, at: u64, ours: bool) ->
             let .Some(i) = b.memory.find_index({ m => m.handle == handle && m.fd == fd }) else { b.fault("a frame of buffer ${handle}, which is not there"); return EINVAL }
             if word(at, 4) != 32 || !(word(at, 5) == 24 || word(at, 5) == 32) || pitch < w * 4 || pitch.to_u64() * h.to_u64() > b.memory[i].size { b.fault("a frame that its buffer has no room for, or of an odd depth"); return EINVAL }
             let id = b.fresh()
-            b.frames.push(Frame { fd, id, handle, w, h, pitch, at: b.memory[i].at })
+            b.frames.push(Frame { fd, id, handle, w, h, pitch, at: b.memory[i].at, bare: word(at, 5) == 24 })
             tell(at, 0, id)
+            0
+        }
+        ADD_FB2 => b.painted(fd, at)
+        BLOB => {
+            let id = word(at, 0)
+            if id != READS && id != READS + 1 { b.fault("no blob ${id}"); return 2 }
+            let all = b.layouts(id == READS)
+            if word(at, 1).to_u64() >= all.len() { for i in 0..all.len() { std.ffi.MutPtr.from_raw<u8>(long(at, 2) + i).write(all[i]) } }
+            tell(at, 1, all.len().to_u32())
             0
         }
         REMOVE_FB => {
@@ -345,7 +383,7 @@ priv fn Books.reply(mut b: Books, fd: i32, request: u64, at: u64, ours: bool) ->
         }
         PROPERTIES => b.properties(at)
         GET_CAP => {
-            tell(at, 2, if word(at, 0) == 8 || word(at, 0) == 9 { 64 } else { 0 })
+            tell(at, 2, if word(at, 0) == 8 || word(at, 0) == 9 { 64 } else if word(at, 0) == 0x10 && b.kind.named { 1 } else { 0 })
             tell(at, 3, 0)
             0
         }
@@ -416,7 +454,7 @@ priv fn Books.connector(mut b: Books, at: u64) -> i32 needs { std.Unsafe } {
 
 priv fn name_of(id: u32) -> str {
     if id > P && id <= P + 11 { return scoot.planes.NAMES[(id - P - 1).to_u64()].clone() }
-    match id { KIND => "type", HEIGHT => "zpos", TO_CRTC => "CRTC_ID", DPMS => "DPMS", MODE_ID => "MODE_ID", ACTIVE => "ACTIVE", CTM => "CTM", _ => "" }
+    match id { KIND => "type", HEIGHT => "zpos", TO_CRTC => "CRTC_ID", DPMS => "DPMS", MODE_ID => "MODE_ID", ACTIVE => "ACTIVE", CTM => "CTM", FORMATS => "IN_FORMATS", _ => "" }
 }
 
 priv fn Books.properties(mut b: Books, at: u64) -> i32 needs { std.Unsafe } {
@@ -425,6 +463,7 @@ priv fn Books.properties(mut b: Books, at: u64) -> i32 needs { std.Unsafe } {
     if b.planes.find_index({ p => p.id == id }) is .Some(i) {
         for k in 1u32..12 { all.push((P + k, 0)) }
         all.push((KIND, b.planes[i].kind))
+        if b.kind.named { all.push((FORMATS, (if b.planes[i].kind == 1 { READS } else { READS + 1 }).to_u64())) }
         all.push((HEIGHT, if b.planes[i].kind == 1 { 0 } else if b.planes[i].kind == 0 { 1 } else { 2 }))
     } else if b.crtc(id) is .Some(k) {
         all.push((ACTIVE, if b.crtcs[k].active { 1 } else { 0 }))
@@ -450,7 +489,7 @@ priv fn Books.fits(mut b: Books, fd: i32, frame: u32, mode: Vec<u8>) -> i32 {
 
 /// Whether the connector's screen knows this mode, and takes it.
 priv fn Books.knows(mut b: Books, i: u64, mode: Vec<u8>) -> i32 {
-    for s in b.sockets[i].sizes { if s.raw() == mode { return if s.bad { EINVAL } else { 0 } } }
+    for s in b.sockets[i].sizes { if s.raw() == mode { return if s.bad { [EINVAL, 28, 34][s.h / b.kind.scale / 4 % 3] } else { 0 } } }
     // It may have been changed for another since we looked.
     if std.bytes.load_u32_le(mode, 0) == 666 { EINVAL } else { 0 }
 }
@@ -526,6 +565,8 @@ priv fn Books.change(mut b: Books, fd: i32, at: u64) -> i32 needs { std.Unsafe, 
     let modes: Vec<(u64, Option<Vec<u8>>)> = []
     let (on, wires, mixes): (Vec<(u64, bool)>, Vec<(u64, u32)>, Vec<(u64, u32)>) = ([], [], [])
     let planes: Vec<(u64, u32, u32)> = []
+    // Where each lies, and whether it waits for a fence.
+    let spots: Vec<(Spot, bool)> = []
     for s in sets {
         if b.crtc(s.object) is .Some(c) {
             match s.prop {
@@ -552,16 +593,19 @@ priv fn Books.change(mut b: Books, fd: i32, at: u64) -> i32 needs { std.Unsafe, 
         } else if b.planes.find_index({ p => p.id == s.object }) is .Some(i) {
             if s.prop <= P || s.prop > P + 11 { b.slip("a plane has no property ${s.prop}"); return 2 }
             let j = planes.find_index({ x => x.0 == i }) ?? planes.len()
-            if j == planes.len() { planes.push((i, b.planes[i].crtc, b.planes[i].frame)) }
+            if j == planes.len() { planes.push((i, b.planes[i].crtc, b.planes[i].frame)); spots.push((b.planes[i].spot, false)) }
             if s.prop == P + 1 { planes[j].2 = s.value.to_u32() }
             if s.prop == P + 2 { planes[j].1 = s.value.to_u32() }
+            let v = signed(s.value)
+            match s.prop - P { 3 => spots[j].0.x = v / 65_536, 4 => spots[j].0.y = v / 65_536, 5 => spots[j].0.w = v / 65_536, 6 => spots[j].0.h = v / 65_536, 7 => spots[j].0.to_x = v, 8 => spots[j].0.to_y = v, 9 => spots[j].0.to_w = v, 10 => spots[j].0.to_h = v, 11 => spots[j].1 = true, _ => {} }
         } else { b.fault("a change to nothing: ${s.object}"); return 2 }
     }
     let modeset = !modes.is_empty() || !on.is_empty() || !wires.is_empty()
     if modeset && flags & WHOLE == 0 { b.fault("a screen is set without saying so"); return EINVAL }
     // Whoever does not wait is not let wait for another's.
     if flags & 0x200 != 0 { for c in b.crtcs { if c.asked is .Some(_) && planes.any({ x => x.1 == c.id }) { return EBUSY } } }
-    for (i, crtc, frame) in planes {
+    for j in 0..planes.len() {
+        let (i, crtc, frame) = planes[j]
         if (crtc == 0) != (frame == 0) { b.fault("a plane with a controller and no frame, or the other way round"); return EINVAL }
         if crtc == 0 { continue }
         let .Some(c) = b.crtc(crtc) else { b.fault("a plane on no controller"); return EINVAL }
@@ -569,6 +613,12 @@ priv fn Books.change(mut b: Books, fd: i32, at: u64) -> i32 needs { std.Unsafe, 
         let mode = b.crtcs[c].mode.clone()
         for (x, m) in modes { if x == c && m is .Some(new) { mode = new.clone() } }
         if mode.is_empty() { return EINVAL }
+        if b.frames.find_index({ f => f.id == frame && f.fd == fd }) is .Some(n) && b.kind.named {
+            let odd = b.lies(i, b.frames[n], spots[j].0, mode)
+            if odd != 0 { return odd }
+            b.waits(b.frames[n], spots[j].1)
+            continue
+        }
         if b.planes[i].kind != 1 { continue }
         let why = b.fits(fd, frame, mode)
         if why != 0 { return why }
@@ -588,7 +638,7 @@ priv fn Books.change(mut b: Books, fd: i32, at: u64) -> i32 needs { std.Unsafe, 
     for (c, lit) in on { b.crtcs[c].active = lit; b.crtcs[c].unwanted = false; b.crtcs[c].asked = .None }
     for (i, crtc) in wires { if crtc == 0 { b.sockets[i].crtc = 0 } else { b.wire(i, crtc) } }
     for (c, x) in mixes { b.crtcs[c].matrix = x }
-    for (i, crtc, frame) in planes { b.put_on(i, crtc, frame, flags & 0x200 == 0) }
+    for j in 0..planes.len() { b.put_on(planes[j].0, planes[j].1, planes[j].2, flags & 0x200 == 0, if planes[j].2 == 0 { Spot {} } else { spots[j].0 }) }
     if flags & 1 != 0 { for (_, crtc, _) in planes { if b.crtc(crtc) is .Some(c) { b.crtcs[c].asked = .Some((word(at, 12), word(at, 13))) } } }
     0
 }
@@ -606,7 +656,7 @@ fn Books.plug(mut b: Books, i: u64, dice: u64) {
     let good = dice / 20 % n
     for k in 0..n {
         let s = SIZES[(dice / 80 + k) % 4]
-        b.sockets[i].sizes.push(Size { w: s.0, h: s.1, preferred: k == dice / 400 % n, bad: k != good && dice / (2000 << k) % 3 == 0 })
+        b.sockets[i].sizes.push(Size { w: s.0 * b.kind.scale, h: s.1 * b.kind.scale, preferred: k == dice / 400 % n, bad: k != good && dice / (2000 << k) % 3 == 0 })
     }
 }
 

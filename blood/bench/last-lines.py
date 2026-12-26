@@ -42,7 +42,7 @@ class Room:
     def msg(self, *a): return self.run('scoot', 'msg', *a)
     def note(self, what, value): self.lines.append(f'{what}: {value}')
     def still(self): self.msg('wait-idle', '--quiet-ms', 200, '--timeout-ms', 3000)
-    def picture(self): self.still(); self.msg('screenshot', '--no-cursor', '--out', self.top + '/p.png'); return hashlib.sha256(subprocess.run(['magick', self.top + '/p.png', '-alpha', 'off', 'rgb:-'], capture_output=True).stdout).hexdigest()[:16]
+    def pixels(self): self.still(); self.msg('screenshot', '--no-cursor', '--out', self.top + '/p.png'); return subprocess.run(['magick', self.top + '/p.png', '-alpha', 'off', 'rgb:-'], capture_output=True).stdout
 
     def socket(self, name):
         s = socket.socket(socket.AF_UNIX); s.settimeout(5); s.connect(f'{self.top}/run/{name}'); return s, s.makefile('rw')
@@ -76,12 +76,22 @@ def keymap(r):
     r.msg('action', 'show-keymap'); r.until('the terminal', lambda: os.path.exists(r.top + '/args')); r.note('arguments', re.sub(r'/\S*/scoot\b', 'scoot', r.said('args')))
 
 
+# The one place where the programs are to differ: where margins leave exactly nothing Rust draws a
+# column of one pixel, and Blood no bar.
+NOTHING_LEFT = 'columns that differ from no bar where nothing is left: '
+WANTED = dict(margins=(NOTHING_LEFT + '1', NOTHING_LEFT + '0'))
+
+
 def margins(r):
+    seen = {}
     for n in (0, 299, 300, 1000):
         p = r.bar(f'left = ["clock"]\n[clock]\nformat = "x"\n[bar]\nmargin = "4,{n}"\n')
         try: r.bar_up()
         except Never: r.note(n, ('ended', p.poll(), r.said('scootbar')[-200:])); continue
-        r.note(n, r.picture()); r.note(n, [o.get('usable') for o in json.loads(r.msg('outputs')[1])['outputs']]); r.run('scootbar', 'msg', 'kill'); p.wait(5)
+        seen[n] = r.pixels(); r.note(n, [o.get('usable') for o in json.loads(r.msg('outputs')[1])['outputs']]); r.run('scootbar', 'msg', 'kill'); p.wait(5)
+        if n != 300: r.note(n, hashlib.sha256(seen[n]).hexdigest()[:16])
+    bare = r.pixels(); r.note('nothing is left, and less', seen.get(1000) == bare and len(bare) == 600 * 400 * 3)
+    r.lines.append(NOTHING_LEFT + str(len({i // 3 % 600 for i, (a, b) in enumerate(zip(seen.get(300, b''), bare)) if a != b})) if 300 in seen else 'no picture where nothing is left')
 
 
 def alone(r):
@@ -174,10 +184,14 @@ if __name__ == '__main__':
     for name in names or CHECKS:
         got = []
         for programs in (rust, blood):
-            r = Room(programs, bus=CHECKS[name])
-            try: globals()[name](r)
-            except (Never, OSError, ValueError, StopIteration, subprocess.SubprocessError) as e: r.note('the check broke', f'{type(e).__name__} {e}; ' + r.said('scoot')[-300:])
+            r = None
+            try: r = Room(programs, bus=CHECKS[name]); globals()[name](r)
+            except (Never, OSError, ValueError, StopIteration, subprocess.SubprocessError) as e:
+                if r is None: print(f'WRONG  {programs} does not come up: {type(e).__name__} {e}'); sys.exit(1)
+                r.note('the check broke', f'{type(e).__name__} {e}; ' + r.said('scoot')[-300:])
             got.append(r.lines); r.end()
+        # Only from the one to the other: a Blood that does as Rust there is wrong.
+        if name in WANTED: got[0] = [WANTED[name][1] if l == WANTED[name][0] else l for l in got[0]]
         same = got[0] == got[1] and not any('the check broke' in l for l in got[0]); bad += not same; print(f"{'same' if same else 'DIFFERENT'}  {name}: {len(got[0])} answers", flush=True)
         if os.environ.get('SHOW'): print('\n'.join('    ' + l[:260] for l in got[0]))
         if not same: print('\n'.join('    ' + l[:400] for l in difflib.unified_diff(*got, 'rust', 'blood', lineterm='', n=1)) or '    ' + str(got))

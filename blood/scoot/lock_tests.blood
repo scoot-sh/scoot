@@ -304,3 +304,16 @@ test "a surface that a refused lock gave back serves the lock that holds" {
     l.say(mut e.w)
     assert e.w.panes.len() == 1 && fault(e.w) == ""
 }
+
+test "a locker that gives up with a button down on its surface loses the pointer" {
+    let e = up()
+    e.w.point(1, 50.0, 50.0)
+    let l = greet(mut e.w, 60)
+    let id = l.locks(mut e.w)
+    l.fills(mut e.w, l.ids(.ExtSessionLockSurfaceV1)[0], BIG)
+    assert e.go() == "" && e.w.seat.pointer.client == l.c
+    e.w.button(2, 0x110, true)
+    scoot.ask.ext_session_lock_v1_destroy(mut l.out, id)
+    l.say(mut e.w)
+    assert e.go() == "" && !e.w.seat.pointer.is_some() && e.w.guard.is_shut() && l.hear(mut e.w) == ""
+}

@@ -15,7 +15,8 @@ How the programs in Blood are built, named, installed and checked. Packages for 
 | The compiler, with only the parts of clang that it calls | `nix/blood.nix` |
 
 A package is built offline: Blood checks its dependencies against `package.lock`, Nix against the
-hash in `nix/blood-apps.nix`. `scripts/update-blood`, run on Linux, writes that hash.
+hash in `nix/blood-apps.nix`. `scripts/update-blood`, run on Linux, writes that hash, and brings `licenses/`, the texts of Blood's
+own licenses, up to date.
 
 Run it:
 

@@ -89,7 +89,7 @@ pub fn Slideshow.next(mut s: Slideshow, now: u64) -> Wish {
 }
 
 /// Has the next file shown, if it is time and the folder is still there.
-pub fn Daemon.turn_slide(mut b: Daemon, now: u64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+pub fn Daemon.turn_slide(mut b: Daemon, now: u64) needs { std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let .Some(s) = b.slides.clone() else { return }
     if now < s.due || s.waits != 0 { return }
     let w = s.next(now)

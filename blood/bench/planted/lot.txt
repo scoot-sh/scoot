@@ -438,9 +438,9 @@ priv fn safe(name: str) -> str { if name == "region" || name == "layer" || name 
 >>>>
 
 <<<< scoot/stack.blood  # restack
-        let root = Root { spot: Spot { client: x.client, surface: x.surface }, shell: x.id, output: x.output, kind: .Window, stays: x.floating, x: x.slot.x0 - x.geometry.x0, y: x.slot.y0 - x.geometry.y0 }
+        let root = Root { spot: Spot { client: x.client, surface: x.surface }, shell: x.id, output: x.output, kind: .Window, stays: x.floating, passing: !x.visible, x: x.slot.x0 - x.geometry.x0, y: x.slot.y0 - x.geometry.y0 }
 ====
-        let root = Root { spot: Spot { client: x.client, surface: x.surface }, shell: x.id, output: x.output, kind: .Window, stays: x.floating, x: x.slot.x0 - x.geometry.x0, y: x.slot.y0 + x.geometry.y0 }
+        let root = Root { spot: Spot { client: x.client, surface: x.surface }, shell: x.id, output: x.output, kind: .Window, stays: x.floating, passing: !x.visible, x: x.slot.x0 - x.geometry.x0, y: x.slot.y0 + x.geometry.y0 }
 >>>>
 
 <<<< scoot/surface.blood  # World.create_region
@@ -1693,7 +1693,7 @@ pub fn Checker.start(mut c: Checker) -> str needs { std.sys.Env, std.os.Libc, sc
 >>>>
 
 <<<< scootlock/lock.blood  # run
-        l.dress(options.font)
+        l.dress(options.font, mut reach)
 ====
 >>>>
 
@@ -2116,9 +2116,9 @@ pub fn Hears.wakes(h: Hears) -> Option<u64> { if h.way.len() > 1 { h.way[0].scre
 >>>>
 
 <<<< scootlock/lock.blood  # hold
-        scootui.shell.Shell.new(socket, scootui.shell.Wants { lock: true, power: true, shown: true, struck: true }, scootui.keyboard.Keyboard.waiting(locale, scootui.keyboard.has_own_table()))?
+        scootui.shell.Shell.new(socket, scootui.shell.Wants { lock: true, power: true, shown: true, struck: true }, scootui.keyboard.Keyboard.waiting(locale, false))?
 ====
-        scootui.shell.Shell.new(socket, scootui.shell.Wants { lock: true, power: true, shown: false, struck: true }, scootui.keyboard.Keyboard.waiting(locale, scootui.keyboard.has_own_table()))?
+        scootui.shell.Shell.new(socket, scootui.shell.Wants { lock: true, power: true, shown: false, struck: true }, scootui.keyboard.Keyboard.waiting(locale, false))?
 >>>>
 
 <<<< scootlock/lock.blood  # Locker.reader_said

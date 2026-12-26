@@ -274,7 +274,7 @@ test "a tablet and its pen may be let go of while the pen is there, and dressed 
     e.w.remove_tablet(9)
     assert e.go() == "" && heard(e, .ZwpTabletToolV2).is_empty() && heard(e, .ZwpTabletV2).is_empty()
     scoot.ask.zwp_tablet_seat_v2_destroy(mut e.g.out, seat)
-    assert e.go() == ""
+    assert e.go() == "" && e.w.clients[0].slates.is_empty()
 }
 
 /// No seat of ours has a pad, as in Rust, so nobody can hold one of these. Here
@@ -304,4 +304,33 @@ test "what a pad would be asked ends who asks and nobody else" {
         e.w.settle()
         assert o.hear(mut e.w) == "" && !e.w.clients[o.c].failed
     }
+}
+
+test "what a pen touched stays its own, also over another window" {
+    let (e, _) = drawing()
+    let (s, x, _) = e.g.open(mut e.w)
+    e.g.show(mut e.w, s, x, SMALL)
+    hover(mut e, PEN, 30.0, 30.0)
+    e.w.pen(2, PEN, 30.0, 30.0, .Tip { down: true })
+    assert e.go() == ""
+    let (on, there) = (e.w.pens[0].on, e.w.windows[1].slot)
+    let (px, py) = (there.x0.to_f64() + 5.0, there.y0.to_f64() + 5.0)
+    assert e.w.under(px, py, .All) is .Some(h) && h.spot != on
+    e.w.pen(3, PEN, px, py, .Moved { axes: scoot.pen.Axes {} })
+    assert e.go() == "" && heard(e, .ZwpTabletToolV2) == [10, 18] && e.w.pens[0].on == on
+    // Another surface of the same client that goes takes nothing from it.
+    let spare = e.surface()
+    scoot.ask.wl_surface_destroy(mut e.g.out, spare)
+    assert e.go() == "" && e.w.pens[0].on == on
+    e.w.pen(4, PEN, px, py, .Tip { down: false })
+    assert e.go() == "" && e.w.pens[0].on != on
+}
+
+test "who lets go of the seat's tablets hears of no more" {
+    let (e, seat) = drawing()
+    assert e.go() == ""
+    scoot.ask.zwp_tablet_seat_v2_destroy(mut e.g.out, seat)
+    assert e.go() == ""
+    e.w.add_tablet(scoot.pen.Tablet { id: 10, name: "Other" })
+    assert e.go() == "" && heard(e, .ZwpTabletV2).is_empty() && heard(e, .ZwpTabletSeatV2).is_empty()
 }

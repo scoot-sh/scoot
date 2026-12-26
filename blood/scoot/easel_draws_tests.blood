@@ -1,0 +1,16 @@
+/// The slow driver against the painter that uses the processor: if these two agree,
+/// either can stand for the other.
+namespace scoot.world
+
+test "the pretended driver draws dma-bufs as the processor does" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.easel.Doors, scoot_gl.Loader.Easel, scoot_gl.Driver } {
+        assert scoot.easel.open(true, true, 1)
+        let g = try { scoot.glass.Gpu.open(24, 18)? } catch { scoot_gl.NoGpu { why } => { std.r#test.fail_msg(why); return } }
+        let all: Option<scoot.glass.Gpu> = .Some(g)
+        let said = all_ways(mut all)?
+        if all is .Some(x) { x.close() }
+        let more = scoot.easel.wrong()
+        scoot.easel.close()
+        assert said == "" && more == ""
+    } }
+}
