@@ -174,6 +174,44 @@ test "the machine sleeps when the session is locked, and each night anew" {
     } } }
 }
 
+/// How the trial of the locker ends while the night falls: it may not.
+priv enum Trial { Works, Fails, Hangs }
+
+test "a machine that is to sleep while the locker is being tried waits for that" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live, dbus.sys.Sys } { provide { std.sys.Clock.Test } {
+        scoot.server.later(scoot.server.NOON)
+        for how in [Trial.Works, .Fails, .Hangs] {
+            let dir = scoot.server.locker("")?
+            // It cannot lock either, so the session is shut without it.
+            scoot.server.does(dir, "[ \"$$1\" = --check ] || exit 1\nwhile [ ! -e ${dir}/go ]; do sleep .01; done\nexit ${if how is .Works { "0" } else { "1" }}")?
+            let p = play("[lock]\ncommand = [\"${dir}/scootlock\"]\n")?
+            assert p.house.server.tries_locker()
+            let delay = p.delays()?
+            assert delay >= 0
+            p.sleeps(HE, true)
+            scoot.server.later(scoot.sleep.ASKING_NS)
+            p.turn()
+            assert waits(delay) && p.house.server.locker_pid == 0
+            if how is .Hangs { scoot.server.later(2_000_000_000) } else {
+                std.sys.write_text("${dir}/go", "")?
+                scoot.server.over(p.house.server.trial.child.pid)
+            }
+            p.turn()
+            if how is .Fails {
+                // It is known then that nobody could open it.
+                assert !waits(delay) && !p.house.server.world.guard.is_shut() && p.house.server.locker_pid == 0
+            } else {
+                assert p.house.server.locker_pid != 0
+                scoot.server.over(p.house.server.locker_pid)
+                p.turn()
+                assert !waits(delay) && p.house.server.world.guard.state is .Closed
+            }
+            scoot.sys.close(delay)
+            p.close()
+        }
+    } } }
+}
+
 test "the machine sleeps locked though others have every place" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live, dbus.sys.Sys } { provide { std.sys.Clock.Test } {
         scoot.server.later(scoot.server.NOON)
