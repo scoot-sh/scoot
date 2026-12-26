@@ -218,6 +218,12 @@ test "a list keeps the keyboard's row under a pointer at rest, which can press a
     }
 }
 
+test "the keyboard's ring goes from a button that is pressed with the pointer" {
+    let c = Controls { can: [true; 3], at: .Button(.Restart), ring: true }
+    let _ = c.press(.Some(.Button(.Restart)), NOW)
+    assert c.at == .Button(.Restart) && !c.ring && c.pressed == .Some(.Button(.Restart))
+}
+
 test "a question that stood too long is taken back by the press that comes to say yes" {
     let c = Controls { can: [true; 3], at: .Button(.ShutDown) }
     let _ = c.key(.Enter, false, Wishes {}, 0)

@@ -84,6 +84,8 @@ test "the list of sessions stays on the window" {
         let list = c.list_at(s.chip, rows.to_i64(), c.listed)
         if rows > 1 { assert list.y >= 0 && list.bottom() <= height; lists += 1 }
         assert list.x >= 0 && list.right() <= width
+        // One more and its glow would touch the inset.
+        if rows > 1 { assert (if c.top { height - list.bottom() } else { list.y }) < 24 + 16 + 34 }
         for k in 0..rows { assert holds_all(list, c.list_row(list, k.to_i64())) }
         // As much room below the last row as above the first.
         assert c.list_row(list, 0).y - list.y == 8 && list.bottom() - c.list_row(list, rows.to_i64() - 1).bottom() == 8

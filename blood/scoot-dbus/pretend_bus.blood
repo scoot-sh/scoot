@@ -19,6 +19,8 @@ pub struct Pretend {
     pub deeds: str = ""
     /// The error logind answers with, "" if it does as it is told.
     pub refuses: str = ""
+    /// logind answers a deed with words, where it has nothing to say.
+    pub babbles: bool = false
 }
 
 pub fn Pretend.open(path: str) -> Pretend needs { std.os.Libc } fails { std.os.Errno } {
@@ -146,6 +148,7 @@ priv fn Pretend.take(mut b: Pretend, whole: [u8], head: u64, serial: u32) needs 
     } else if words.contains("login1.Manager") {
         for deed in ["Suspend", "Reboot", "PowerOff"] { if words.contains(".${deed}.") { b.deeds.push("${deed} ${whole[head] != 0}; ") } }
         let refuses = b.refuses.clone()
-        b.answer(serial, "", body, refuses)?
+        if b.babbles { text(mut body, "perhaps") }
+        b.answer(serial, if b.babbles { "s" } else { "" }, body, refuses)?
     } else if whole[2] & 1 == 0 { b.answer(serial, "", body, "")? }
 }
