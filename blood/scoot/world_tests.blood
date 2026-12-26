@@ -532,6 +532,9 @@ test "a part that goes while a menu is dragged through leaves the pointer to wha
     scoot.ask.wl_surface_attach(mut e.g.out, part, SMALL, 0, 0)
     scoot.ask.wl_surface_commit(mut e.g.out, part)
     scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    // To what has come below it goes when a hand moves it.
+    assert e.go() == "" && e.w.seat.pointer.surface == e.slot()
+    e.w.point(2, 81.0, 20.0)
     assert e.go() == "" && e.w.seat.pointer.surface == slot_of(e.w, e.g, part)
     scoot.ask.wl_subsurface_destroy(mut e.g.out, sub)
     scoot.ask.wl_surface_destroy(mut e.g.out, part)
