@@ -77,7 +77,7 @@ fn Account.key(mut a: Account, code: u32, shift: bool, ctrl: bool, caps: bool, n
         return
     }
     let n = a.text.len()
-    let letter: u8 = match code { 16 => 'q', 18 => 'e', 22 => 'u', 23 => 'i', 24 => 'o', 25 => 'p', 30 => 'a', 35 => 'h', 57 => ' ', _ => 0 }
+    let letter: u8 = match code { 16 => 'q', 18 => 'e', 22 => 'u', 23 => 'i', 24 => 'o', 25 => 'p', 30 => 'a', 31 => 's', 35 => 'h', 57 => ' ', _ => 0 }
     if code == 1 || ctrl && letter == 'u' { a.empty(); a.edited(now); return }
     if ctrl {
         match code {

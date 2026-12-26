@@ -62,7 +62,7 @@ priv fn Watched.note(w: Watched, why: str) needs { std.sys.Env, std.os.Libc, sco
 
 /// How long the first picture may take, in ms. The rest of the file is the
 /// screen's.
-priv fn Watched.startup(w: Watched) -> u64 needs { std.sys.Fs, std.os.Libc, dbus.sys.Sys } {
+fn Watched.startup(w: Watched) -> u64 needs { std.sys.Fs, std.os.Libc, dbus.sys.Sys } {
     let why = try {
         let (bytes, more) = read_file(w.config, MAX_SETTINGS)?
         if more { "larger than 64 KiB" } else {

@@ -78,6 +78,7 @@ priv fn Rig.agree(mut r: Rig) -> str needs { std.sys.Host, std.sys.Clock, std.os
 priv fn Rig.read_aloud(mut r: Rig, now: u64) -> str needs { std.os.Libc, dbus.sys.Sys } {
     if r.bus.len() == 0 { return "" }
     if !r.l.hears.heard() { return "nobody told the screen reader that listens" }
+    if r.l.hears.way.len() != 1 { return "a screen reader finds the lock ${r.l.hears.way.len()} times" }
     if r.c.focus != 0 { r.caps = r.c.caps() }
     let (there, right) = (r.l.hears.way[0].screen.said.found(), r.account.found(r.l.clock, r.caps, r.c.two_layouts, r.l.kit.says, now))
     if there != right { return "a screen reader has ${there}and not ${right}" }
@@ -132,7 +133,7 @@ priv fn Rig.rest(mut r: Rig) -> str needs { std.sys.Host, std.sys.Clock.TestCont
     "it does not come to rest: ${r.l.rules}"
 }
 
-priv const TYPED: [u32; 16] = [16, 18, 23, 24, 25, 30, 35, 57, 16, 18, 14, 105, 106, 102, 107, 111]
+priv const TYPED: [u32; 16] = [16, 18, 23, 24, 25, 30, 35, 57, 31, 22, 14, 105, 106, 102, 107, 111]
 
 /// What happens to one that is told one by one: more of what leads to a yes, a no or
 /// the end of the checker.

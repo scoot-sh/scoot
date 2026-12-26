@@ -165,3 +165,88 @@ if q.cancel.holds(x, y) { .Some(.Cancel) } else if q.sure.holds(x, y) { .Some(.S
 ====
 if q.cancel.holds(x, y) { .Some(.Sure) } else if q.sure.holds(x, y) { .Some(.Cancel) }
 >>>>
+
+<<<< scootlock/hears.blood  # a second screen tells the reader of a second lock
+    if h.way.len() > 0 { return }
+====
+>>>>
+
+<<<< scootlock/lock.blood  # descriptor 0 is taken for --ready-fd unseen
+    if options.ready >= 0 {
+====
+    if options.ready > 0 {
+>>>>
+
+<<<< scootlock/lock.blood  # an s in a password goes to the reader's key
+    if (keysym == 's' || keysym == 'S') && l.shell.keyboard.super_alt() {
+====
+    if (keysym == 's' || keysym == 'S') || l.shell.keyboard.super_alt() {
+>>>>
+
+<<<< scootlock/lock.blood  # a reader that ends in the turn in which it spoke
+    if l.reader.len() == 0 || l.reader[0].out < 0 { return }
+====
+    if l.reader.len() == 0 && l.reader[0].out < 0 { return }
+>>>>
+
+<<<< scootlock/lock.blood  # what a reader said last is lost
+    l.reader_said()
+====
+>>>>
+
+<<<< scootlock/lock.blood  # nobody reads that it is checked
+        .Checking(.Working) => .Line { kind: .Info, text: if said == "" { "Unlocking…" } else { said } }
+====
+        .Checking(.Working) => .Line { kind: .Info, text: if said != "" { "Unlocking…" } else { said } }
+>>>>
+
+<<<< scootlock/ready.blood  # whoever waits and is gone holds the lock
+        let again = try { std.os.Libc.write(fd, b"\n")?; false } catch { std.os.Errno { code } => code == std.os.EINTR }
+====
+        let again = try { std.os.Libc.write(fd, b"\n")?; false } catch { std.os.Errno { code } => code != std.os.EINTR }
+>>>>
+
+<<<< scoot-greet/cli.blood  # a line for the log without its words
+            if a.len() != 3 { fail Useless { why: NO_COMMAND } }
+====
+>>>>
+
+<<<< scoot-greet/corner_paint.blood  # why the machine did not go off is told twice, or nowhere
+    if !c.shown || c.on_card { return .None }
+====
+>>>>
+
+<<<< scoot-greet/corner_paint.blood  # the names of the other buttons show
+            if g.controls.can[i] && g.controls.ring && g.controls.at == .Button(what) { p.named(mut g.trim.layer, mut g.kit.text, state, at, if c.names { what.label() } else { "" }, seen_from(s.names[i], from)) }
+====
+            if g.controls.can[i] && g.controls.ring && g.controls.at != .Button(what) { p.named(mut g.trim.layer, mut g.kit.text, state, at, if c.names { what.label() } else { "" }, seen_from(s.names[i], from)) }
+>>>>
+
+<<<< scoot-greet/greeter.blood  # the card goes when another screen does
+            if g.focus == id { g.focus = 0 }
+====
+            if g.focus != id { g.focus = 0 }
+>>>>
+
+<<<< scoot-greet/main.blood  # an answer that is there is not seen
+    fds.push_u32_le(1)
+====
+    fds.push_u32_le(2)
+>>>>
+
+<<<< scoot-greet/people_row.blood  # a picture that nobody lacks is missed in the log
+            if fault != "" { warn("${person.login}: avatar: ${fault}; showing the initials") }
+====
+            if fault == "" { warn("${person.login}: avatar: ${fault}; showing the initials") }
+>>>>
+
+<<<< scoot-greet/sessions.blood  # a session's name of 255 letters
+    if id == "" || id.len() > 255 || id.starts_with(".") { return false }
+====
+    if id == "" || id.len() >= 255 || id.starts_with(".") { return false }
+>>>>
+
+<<<< scoot-greet/supervise.blood  # the journal does not get what the supervisor says
+    to_journal(w.journal, line)
+====
+>>>>
