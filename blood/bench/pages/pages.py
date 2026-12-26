@@ -6,9 +6,9 @@ SHOW=1 says each thing that was tried, LEFT=1 what no part has met; SCENES_AT_ON
 import collections, os, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import bar, blocks, clock, commands, config, desk, effects, flags, keys, looks, messages, paper, read, reference, settings
+import bar, blocks, cards, clock, commands, config, desk, effects, flags, keys, looks, messages, panel, paper, read, reference, settings
 
-PARTS = dict(config=config, effects=effects, keys=keys, commands=commands, messages=messages, blocks=blocks, looks=looks, clock=clock, desk=desk, flags=flags, icons=bar, paper=paper, reference=reference, bar=settings.Of('bar.toml'), modules=settings.Of('bar.toml', page='modules.md'), notify=settings.Of('notify.toml', 'launch.toml', page='scootnotify/|scootlaunch/'))
+PARTS = dict(config=config, effects=effects, keys=keys, commands=commands, messages=messages, blocks=blocks, looks=looks, clock=clock, desk=desk, flags=flags, icons=bar, paper=paper, reference=reference, cards=cards, panel=panel, bar=settings.Of('bar.toml'), modules=settings.Of('bar.toml', page='modules.md'), notify=settings.Of('notify.toml', 'launch.toml', page='scootnotify/|scootlaunch/'))
 
 
 WRONG = os.path.dirname(os.path.realpath(__file__)) + '/wrong-pages.txt'
@@ -37,6 +37,7 @@ def main():
         else: wrong.setdefault(at, []).append(what + ('' if rust_good else ' (nor in Rust)'))
         if good is False or os.environ.get('SHOW'): print({True: 'ok    ', False: 'WRONG ', None: '-     '}[good], f'{s.page}:{s.line}', what + ('' if rust_good else ' (nor in Rust)'), flush=True)
     for name in parts: PARTS[name].check(rust, blood, said, tell)
+    if parts == list(PARTS): [tell(s, None, 'options.py') for s in said if read.option(s)]
     mended = [k for k, n in known.items() if not n]
     for k in mended: print('MENDED: the page is right now, so take it out of wrong-pages.txt:', *k)
     held -= set(wrong); idle = {k: v for k, v in idle.items() if k not in held and k not in wrong}
