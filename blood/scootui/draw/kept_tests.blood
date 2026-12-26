@@ -15,12 +15,13 @@ priv fn open() -> Text needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, std.
     Text.of(Files { regular: scootui.test_fonts.dejavu(), bold: scootui.test_fonts.mono() }, [400, 700])?
 }
 
+// The last two sizes are in the first one's chain.
 test "a letter kept is itself at its size, in its face and slant" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
         let t = open()?
         assert t.faces.len() == 2
         let all: Vec<(Letter, f32)> = []
-        for face in 0..2u64 { for id in 36..60u64 { for em in [14.0f32, 14.25, 31.0] { for leans in [false, true] { all.push((Letter { face, id, leans }, em)) } } } }
+        for face in 0..2u64 { for id in 36..60u64 { for em in [14.0f32, 14.125, 46.0] { for leans in [false, true] { all.push((Letter { face, id, leans }, em)) } } } }
         let alone: Vec<Vec<i64>> = []
         for (l, em) in all {
             t.tidy()
