@@ -13,7 +13,7 @@ set -euo pipefail
 [ $# -ge 2 ] || { sed -n '2,12s/^# //p' "$0" >&2; exit 2; }
 first=$1 count=$2; shift 2
 cd "$(dirname "$0")/.."
-[ $# -gt 0 ] || set -- $(find . -name '*storm_tests.blood' -o -name '*walk_tests.blood' | sed 's,^\./,,' | sort)
+[ $# -gt 0 ] || { mapfile -t all < <(find . -name '*storm_tests.blood' -o -name '*walk_tests.blood' | sed 's,^\./,,' | sort); set -- "${all[@]}"; }
 [ $# -gt 0 ] || { echo "no storms" >&2; exit 1; }
 bad=0
 # known FILE: the numbers of those that once found something.
