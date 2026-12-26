@@ -121,9 +121,7 @@ priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, mut claim: Option<scootla
     let ui = scootlaunch.ui.Ui.new(move entries, past, now, rows, of, move line)
     let (text, note) = begun.font(a.value(.Font), scootui.fonts.Wish { file: look.font_file.clone(), family: look.font_family.clone(), weight: look.weight })?
     if note != "" { scootlaunch.start.warn(note) }
-    // Where the reader looks first, and gone with the first letter. A script's own
-    // hint stays.
-    if begun.wrong != "" && !bare { hint = begun.wrong.clone() }
+    hint = begun.hint(hint, bare)
     let prompt: Option<scootlaunch.draw.Prompt> = if bare { .Some(scootlaunch.draw.Prompt { text: a.value(.PromptOnly) ?? a.value(.Prompt) ?? "> ", color: if scootlaunch.look.color(a, .PromptColor) is .Some((c, _)) { c } else { look.foreground } }) } else { .None }
     let app = App { kind, state: places.state.clone(), panel: scootlaunch.draw.Panel.new(move ui, move look, move text, if bare { .Bare } else { .Rich }, rows, width, height, hint) }
     app.panel.nothing = if bare { "" } else { nothing }

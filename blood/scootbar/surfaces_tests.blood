@@ -64,3 +64,30 @@ test "the first picture is in both buffers, so that the next needs only what cha
         for fd in [files[0], files[1], there, b.link.wire.socket] { scootkit.sys.close(fd) }
     }
 }
+
+test "a wrong file is told beside the bar once, as soon as there is a bar" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        let ends = scootkit.sys.pair()?
+        let b = on_screen(std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("b")?), ends.0)?
+        b.link.shell_name = .Some(77)
+        b.owed = .Some(scootbar.config.Wrong { line: "", head: "bar.toml is refused", why: "line 3: no" })
+        // Nothing is drawn yet, so there is nothing to stand beside.
+        b.confess()
+        assert b.pops.at(.Toast) is .None && b.owed is .Some(_)
+        b.draw_all()?
+        b.confess()
+        let .Some(i) = b.pops.at(.Toast) else { return std.r#test.fail_msg("it is not told") }
+        let s = b.pops.all[i].sheet
+        assert std.text.from_utf8_lossy(s.text(0)) == "bar.toml is refused" && std.text.from_utf8_lossy(s.text(1)) == "line 3: no"
+        // Long enough to be read.
+        assert b.pops.all[i].until > std.sys.Clock.now() + scootbar.toast.HOLD_NS
+        b.pops.close(mut b.link, .Toast)
+        b.confess()
+        assert b.pops.at(.Toast) is .None
+        b.unsurface(0)
+        b.server.release()
+        b.modules.close()
+        b.painter.text.close()
+        for fd in [ends.0, ends.1] { scootkit.sys.close(fd) }
+    }
+}
