@@ -43,7 +43,7 @@ test "whatever is opened, stepped and closed, the choice is a window that is the
                     let expected = c.id()
                     if c.close() != expected { fine = false }
                 }
-                4 => if c.due is .Some(at) { let seen = c.ring(); if seen != (c.by is .Keys { .. }) { fine = false }; if !seen { let _ = c.close() }; now = std.num.max(now, at) }
+                4 => if c.due is .Some(at) { let seen = c.ring(); if seen != (c.by is .Keys) { fine = false }; if !seen { let _ = c.close() }; now = std.num.max(now, at) }
                 _ => {
                     let id = 10 + t.pick(5)
                     if c.choose(id) != (c.is_open() && all.contains(id)) { fine = false }

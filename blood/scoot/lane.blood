@@ -297,13 +297,13 @@ priv fn Head.try_ways(mut h: Head, mut l: Lane, mut card: scoot.drm.Card, mut g:
             .Memory => return .Nothing
         }
         let guest: Option<Guest> = match give {
-            .Client { .. } => over
+            .Client => over
             .Drawn { above: .Some(_), .. } => above
             _ => .None
         }
         let .Some(c) = l.feed.next(mut h.monitor, give, h.hand.at()) else { return .Nothing }
         let (frame, fence): (u32, i32) = (0, -1)
-        if give is .Client { .. } { if guest is .Some(x) { frame = x.frame } } else {
+        if give is .Client { if guest is .Some(x) { frame = x.frame } } else {
             frame = l.plates[c.buffer].frame
             if c.stale.n > 0 {
                 let why = g.draw_on(mut p, mut w, l.plates[c.buffer].target, c.stale, if hand is .Within { tip } else { .None })
@@ -312,7 +312,7 @@ priv fn Head.try_ways(mut h: Head, mut l: Lane, mut card: scoot.drm.Card, mut g:
                 if fence < 0 { g.keep_fence(-1) }
             }
         }
-        let code = h.commit(mut l, mut card, c, frame, if give is .Drawn { .. } && guest is .Some(x) { x.frame } else { 0 }, fence, give, tip, p.card.hot)
+        let code = h.commit(mut l, mut card, c, frame, if give is .Drawn && guest is .Some(x) { x.frame } else { 0 }, fence, give, tip, p.card.hot)
         if fence >= 0 { if code == 0 { g.keep_fence(fence) } else { scoot.sys.close(fence) } }
         if code != 0 {
             h.monitor.refused(c)
@@ -321,10 +321,10 @@ priv fn Head.try_ways(mut h: Head, mut l: Lane, mut card: scoot.drm.Card, mut g:
             h.rests = now + REST_NS
             return .Refused { code }
         }
-        l.alone = give is .Client { .. }
+        l.alone = give is .Client
         if guest is .Some(x) { w.lend(x.key); l.feed.took(c, x.key) }
         l.tell(h.name, give, now)
-        h.count(if give is .Client { .. } { 1 } else { 0 })
+        h.count(if give is .Client { 1 } else { 0 })
         h.direct = if guest is .Some(x) { x.key } else { 0 }
         let gave = h.gave(mut card, c, now)
         // That was the screen alone; the pointer comes, or goes, with the next.
@@ -378,7 +378,7 @@ priv fn Lane.tell(mut l: Lane, name: str, give: scoot.route.Give, now: u64) need
     l.said_at = now
     let kind = match give {
         .Client { shape, .. } => "the client's own buffer, ${spelled_code(shape.code)} ${shape.w}x${shape.h} layout ${layout_name(shape.modifier)}"
-        .Drawn { .. } => "buffers that the GPU draws, layout ${layout_name(l.plates[0].modifier)}"
+        .Drawn => "buffers that the GPU draws, layout ${layout_name(l.plates[0].modifier)}"
         .Memory => "memory"
     }
     let hand = match give {

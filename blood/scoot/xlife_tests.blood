@@ -33,7 +33,7 @@ impl verify.Model<Scene, Event> for All {
         let s = from
         if e is .Tick { s.now += THIRD }
         if s.now > 7 * THIRD { return .None }
-        let up = s.l.phase is .Up { .. }
+        let up = s.l.phase is .Up
         let order = s.l.step(e, s.now)
         match order {
             .Nothing => {}
@@ -56,7 +56,7 @@ impl verify.Model<Scene, Event> for All {
     }
 
     fn check(_m: All, s: Scene, mut broken: Vec<verify.FailureId>) {
-        let up = s.l.phase is .Up { .. }
+        let up = s.l.phase is .Up
         let why = if s.wrong { "an order that makes no sense" } else if s.runs != s.l.is_running() { "a process the rules do not know of" } else if s.over != (s.l.phase is .Shut) { "over, or not" } else if s.starts > FAILURES { "started again and again" } else if s.runs && !up && s.l.deadline() != .Some(s.started + PATIENCE) { "waited for without end" } else if s.runs && !up && s.now >= s.started + PATIENCE { "waited for too long" } else if up && !s.greeted { "up without a greeting" } else { "" }
         if !why.is_empty() { broken.push(verify.FailureId.invariant(why, .Custom("wrong"))) }
     }

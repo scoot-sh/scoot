@@ -162,7 +162,7 @@ priv fn storm(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.
         why = s.c.wrong.clone()
         if s.c.faces.len() != 0 || p.all.len() != 0 || p.all.cap() != 0 || p.spare.rows.cap() != 0 { why = "something is left of what was closed" }
         // A seat before version 3 has no way to give a keyboard back.
-        for thing in s.c.things { if thing == .Region || (thing == .Keyboard && p.seat_version >= 3) || thing is .Piece { .. } | .Buffer { .. } | .Pool { .. } | .Place { .. } | .Role { .. } | .Popup { .. } | .Viewport { .. } { why = "an object is left of what was closed" } }
+        for thing in s.c.things { if thing == .Region || (thing == .Keyboard && p.seat_version >= 3) || thing is .Piece | .Buffer | .Pool | .Place | .Role | .Popup | .Viewport { why = "an object is left of what was closed" } }
     }
     s.close()
     why

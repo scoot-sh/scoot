@@ -71,15 +71,15 @@ impl verify.Model<Room, Turn> for Evening {
 
     fn actions(m: Evening, r: Room, mut out: Vec<Turn>) {
         if r.step is .Started { return }
-        if r.step is .Failed { .. } {
+        if r.step is .Failed {
             if r.t.refusals < 6 { out.push(.Return(true)); out.push(.Return(false)) }
             return
         }
         out.push(.Lost)
         if !r.left { out.push(.Leave) }
         if r.g.asked is .Some(_) || r.g.answer { for x in [Turn.Passes, .Refuses, .Breaks, .Asks, .Tells, .Puzzles, .Raves] { out.push(x) } }
-        else if r.step is .Ask { .. } { out.push(.Answer) }
-        else if r.step is .Refused { .. } || r.step is .Rest(_) { out.push(.Rested) }
+        else if r.step is .Ask { out.push(.Answer) }
+        else if r.step is .Refused || r.step is .Rest(_) { out.push(.Rested) }
     }
 
     fn step(m: Evening, r: Room, a: Turn) -> Option<Room> {
@@ -104,7 +104,7 @@ impl verify.Model<Room, Turn> for Evening {
             .Rested => {
                 // A little early the first time.
                 let until = match n.step { .Refused { until, .. } => until, .Rest(until) => until, _ => 0 }
-                n.now = if n.step is .Refused { .. } { until - 1 } else { until }
+                n.now = if n.step is .Refused { until - 1 } else { until }
                 n.step = n.t.begin(n.now)
                 n.goes()
             }
@@ -133,7 +133,7 @@ impl verify.Model<Room, Turn> for Evening {
         if r.g.due == 1 && !(r.step is .Started) && r.t.state != .Starting && !(r.step is .Failed { why, .. } && why == .LostAtStart) { say = "a session nobody knows of" }
         if r.step is .Started && (r.g.due != 1 || r.g.who != r.t.user || r.g.setup != .Nothing) { say = "started what is not there" }
         if r.step is .Failed { clean, .. } && clean && r.g.setup != .Nothing { say = "says greetd is clean, and it is not" }
-        if r.step is .Refused { .. } && r.g.setup != .Nothing { say = "waits with something set up" }
+        if r.step is .Refused && r.g.setup != .Nothing { say = "waits with something set up" }
         if r.step is .Wait && r.g.asked is .None && !r.g.answer { say = "waits for nothing" }
         if say != "" { wrong.push(verify.FailureId.invariant("evening", .Custom(say))) }
     }
@@ -141,11 +141,11 @@ impl verify.Model<Room, Turn> for Evening {
 
 /// Hands greetd what the step sends.
 priv fn Room.goes(mut r: Room) {
-    if r.step is .Tell { .. } {
+    if r.step is .Tell {
         if r.left { r.broken = "shows PAM's words to one who left" }
         r.step = r.t.shown()
     }
-    if r.step is .Ask { .. } && r.left { r.broken = "asks one who left" }
+    if r.step is .Ask && r.left { r.broken = "asks one who left" }
     if r.step is .Send(what) {
         if r.g.asked is .Some(_) || r.g.answer { r.broken = "speaks while greetd is thinking" }
         r.g.asked = .Some(what)

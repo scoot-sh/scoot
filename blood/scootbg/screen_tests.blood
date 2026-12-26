@@ -46,7 +46,7 @@ impl verify.Model<World, Act> for Compositor {
                 w.s.opened()
             }
             .Late => {
-                if !(w.s.surface is .Pending { .. }) { return .None }
+                if !(w.s.surface is .Pending) { return .None }
                 w.s.surface = .Pending { late: true }
             }
             .Color | .First | .Second | .Nothing => {
@@ -59,7 +59,7 @@ impl verify.Model<World, Act> for Compositor {
                 .Clear => w.s.opened()
             }
             .Fail => {
-                if !(w.s.step(w.wanted, m.stretch) is .Show { .. }) { return .None }
+                if !(w.s.step(w.wanted, m.stretch) is .Show) { return .None }
                 w.s.failed = .Some("no")
             }
         }
@@ -68,7 +68,7 @@ impl verify.Model<World, Act> for Compositor {
 
     fn check(m: Compositor, w: World, mut broken: Vec<verify.FailureId>) {
         let (s, step) = (w.s.clone(), w.s.step(w.wanted, m.stretch))
-        if s.drawn is .Some(_) && !(s.surface is .Open { .. }) { broken.push(verify.FailureId.invariant("only a surface that is open shows anything", .Custom("ghost"))) }
+        if s.drawn is .Some(_) && !(s.surface is .Open) { broken.push(verify.FailureId.invariant("only a surface that is open shows anything", .Custom("ghost"))) }
         if step is .Show { drawn } {
             if w.wanted != .Some(drawn.content) || s.size() != .Some(drawn.size) { broken.push(verify.FailureId.invariant("what is drawn is what is wished for", .Custom("other"))) }
             if !(s.surface is .Open { steady: true, .. }) { broken.push(verify.FailureId.invariant("nothing is drawn too early", .Custom("early"))) }
@@ -77,7 +77,7 @@ impl verify.Model<World, Act> for Compositor {
             if after.step(w.wanted, m.stretch) != .Rest || after.progress(w.wanted, m.stretch) != .Done { broken.push(verify.FailureId.invariant("drawn once, it is done", .Custom("again"))) }
         }
         let progress = s.progress(w.wanted, m.stretch)
-        if progress == .Done && s.surface is .Open { .. } && (s.drawn is .Some(_)) != (w.wanted is .Some(_)) { broken.push(verify.FailureId.invariant("it is not said to be done before it shows", .Custom("lie"))) }
+        if progress == .Done && s.surface is .Open && (s.drawn is .Some(_)) != (w.wanted is .Some(_)) { broken.push(verify.FailureId.invariant("it is not said to be done before it shows", .Custom("lie"))) }
         if progress == .Waiting && step == .Rest && !s.is_coming() { broken.push(verify.FailureId.invariant("nobody waits for what will not come", .Custom("stuck"))) }
         if s.size() is .Some(x) { if x.w == 0 || x.h == 0 { broken.push(verify.FailureId.invariant("a size is never nothing", .Custom("empty"))) } }
     }

@@ -188,7 +188,7 @@ test "three programs in any order: never two, never one out of reach, nobody's s
 test "each slip is caught" {
     for (way, slip) in [(Way.Daemon, Slip.NoLock), (.Panel, .NoLock), (.Daemon, .NoAsk), (.Panel, .NoAsk), (.Daemon, .NoLook), (.Panel, .NoLook), (.Daemon, .UnlinkLast), (.Panel, .UnlinkLast), (.Panel, .YieldToLock)] {
         let found = prove.walk<House, World, Do>(House { way, count: 2, slip })
-        assert verify.breaks("${way} ${slip}", found, verify.BreakOptions {}) is .Caught { .. }
+        assert verify.breaks("${way} ${slip}", found, verify.BreakOptions {}) is .Caught
     }
 }
 

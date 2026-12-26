@@ -362,7 +362,7 @@ pub fn Service.answer(mut s: Service, r: Request, mut c: dbus.Conn, mut o: Vec<u
             say_text(mut o, "version", scootkit.version.VERSION)
             close(mut o)
         }
-        .List | .Go(_) | .Reload { .. } | .Subscribe(_) | .Center(_) | .Stack => return false
+        .List | .Go(_) | .Reload | .Subscribe(_) | .Center(_) | .Stack => return false
     }
     s.tell(mut c, now)
     true

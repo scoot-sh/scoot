@@ -156,8 +156,8 @@ pub fn draw_look(a: Ask, d: Drawing) needs { std.sys.Fs, std.sys.Env, std.sys.St
         line("polarity: ${if drawn.dark { "dark" } else { "light" }} (${if drawn.chosen { "from the image; --dark or --light to choose" } else { "as asked" }})")?
         let r = drawn.roles
         let from = match r.from {
-            .Cluster { .. } => "from the image"
-            .Hue { .. } => "the image has no color vivid enough: a hue chosen for it"
+            .Cluster => "from the image"
+            .Hue => "the image has no color vivid enough: a hue chosen for it"
             .Foreground => "the foreground"
         }
         line("palette: background ${r.background.hex()}, foreground ${r.foreground.hex()}, accent ${r.accent.hex()} (${from})")?

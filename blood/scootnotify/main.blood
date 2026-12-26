@@ -18,7 +18,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
         .Daemon { config, font } => provide { scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages } {
             serve(Options { config: config.clone(), font: font.clone() })
         }
-        .Ask { .. } | .Wait { .. } => provide { scootkit.sys.Sys } { ask(errand) }
+        .Ask | .Wait => provide { scootkit.sys.Sys } { ask(errand) }
     }
 }
 

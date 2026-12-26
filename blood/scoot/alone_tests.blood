@@ -167,7 +167,7 @@ test "without a locker the screen says why, and one is started until one is ther
         // Any locker gets it, and then it is as if nothing had been.
         r.says(locks())
         assert !r.house.server.world.guard.is_abandoned() && r.house.server.world.plight.is_empty() && r.house.server.alone_until() is .None
-        assert !r.house.server.world.art.images.any({ i => i.of is .Words { .. } })
+        assert !r.house.server.world.art.images.any({ i => i.of is .Words })
         r.house.run()
         assert std.bytes.load_u32_le(r.house.server.painter.frame, 0) == 0xff00_0000
         let last = r.house.server.locker_pid

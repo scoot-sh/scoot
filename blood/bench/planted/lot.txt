@@ -2088,15 +2088,15 @@ pub fn Hears.wakes(h: Hears) -> Option<u64> { if h.way.len() > 1 { h.way[0].scre
 >>>>
 
 <<<< scootlock/lock.blood  # Locker.key
-    if !(l.rules.shown(now) is .Lockout { .. }) { l.message = "" }
+    if !(l.rules.shown(now) is .Lockout) { l.message = "" }
 ====
-    if (l.rules.shown(now) is .Lockout { .. }) { l.message = "" }
+    if (l.rules.shown(now) is .Lockout) { l.message = "" }
 >>>>
 
 <<<< scootlock/lock.blood  # Locker.no_reader
-    if l.rules.checking() || l.rules.shown(now) is .Lockout { .. } { return l.hears.say(scootlock.hears.CANNOT_START, true) }
+    if l.rules.checking() || l.rules.shown(now) is .Lockout { return l.hears.say(scootlock.hears.CANNOT_START, true) }
 ====
-    if l.rules.checking() && l.rules.shown(now) is .Lockout { .. } { return l.hears.say(scootlock.hears.CANNOT_START, true) }
+    if l.rules.checking() && l.rules.shown(now) is .Lockout { return l.hears.say(scootlock.hears.CANNOT_START, true) }
 >>>>
 
 <<<< scootlock/lock.blood  # Locker.broke

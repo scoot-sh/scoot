@@ -196,7 +196,7 @@ pub fn stack<L: Letters>(cards: [Card], d: Dress, mut l: L, now: u64) -> Stack n
     for back in 1..=std.num.min(cards.len(), std.num.max(d.visible, 1)) {
         let c = cards[cards.len() - back]
         let shape = shaped(c, d, s.width, y, mut l, now)
-        if d.relative && shape.face is .Full { .. } { if age(c.created, now, d.twelve).1 is .Some(at) { times.push(at) } }
+        if d.relative && shape.face is .Full { if age(c.created, now, d.twelve).1 is .Some(at) { times.push(at) } }
         y = shape.rect.bottom() + BETWEEN
         s.cards.push(shape)
     }
@@ -204,7 +204,7 @@ pub fn stack<L: Letters>(cards: [Card], d: Dress, mut l: L, now: u64) -> Stack n
     if d.deck { s.gather(d) }
     let said = ""
     for c in mut s.cards {
-        if c.face is .Capsule { .. } { continue }
+        if c.face is .Capsule { continue }
         if c.time == said { c.time = "" } else { said = c.time.clone() }
     }
     s.hidden = cards.len() - s.cards.len()

@@ -70,13 +70,13 @@ pub fn kind_of(v: std.json.Value) -> str {
     match v {
         .Null => "null"
         .Bool { value } => "boolean `${value}`"
-        .Number { .. } => {
+        .Number => {
             let text = v.encode()
             if text.contains(".") || text.contains("e") { "floating point `${text}`" } else { "integer `${text}`" }
         }
         .Str { value } => "string ${scootkit.words.debug(value)}"
-        .List { .. } => "sequence"
-        .Object { .. } => "map"
+        .List => "sequence"
+        .Object => "map"
     }
 }
 
@@ -129,7 +129,7 @@ priv fn Fields.read(line: str) -> Fields fails { Refused } {
         } else if name == "protocol" {
             match v {
                 .Null => {}
-                .Number { .. } => match read_digits(v.encode(), std.u32.MAX) {
+                .Number => match read_digits(v.encode(), std.u32.MAX) {
                     .Some(n) => { f.protocol = .Some(n.to_u64()) }
                     .None => fail malformed("invalid value: ${kind_of(v)}, expected u32")
                 }
@@ -289,7 +289,7 @@ pub fn Request.line(r: Request) -> str {
             let verb = if show is .Some(_) { "set" } else { "clear" }
             if workspace is .Some(_) { "${verb}-workspace" } else { verb }
         }
-        .Apply { .. } => "apply-config"
+        .Apply => "apply-config"
     }
     let out = std.bytes.of_str("{\"protocol\":${PROTOCOL},\"type\":\"${kind}\"")
     match r {

@@ -118,7 +118,7 @@ priv fn Rig.rest(mut r: Rig) -> str needs { std.sys.Host, std.sys.Clock.TestCont
         let before = r.drawn()
         let why = r.pass()?
         if why != "" || r.l.end is .Some(_) { return why }
-        let barred = r.l.rules.shown(std.sys.Clock.now()) is .Lockout { .. }
+        let barred = r.l.rules.shown(std.sys.Clock.now()) is .Lockout
         let moves = r.drawn() != before || !r.c.is_quiet() || r.l.rules.checking() || barred
         still = if moves { 0 } else { still + 1 }
         // Something may be up to a second in coming.

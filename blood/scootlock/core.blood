@@ -97,12 +97,12 @@ priv fn cost(failures: u32) -> u64 {
 }
 
 /// Whether keys go into the line now.
-pub fn Lock.types(l: Lock) -> bool { !(l.stage is .Asked | .Checking { .. } | .Open | .Over) }
+pub fn Lock.types(l: Lock) -> bool { !(l.stage is .Asked | .Checking | .Open | .Over) }
 
 /// Whether the session is locked and the lock ours.
 pub fn Lock.holds(l: Lock) -> bool { !(l.stage is .Asked | .Open | .Over) }
 
-pub fn Lock.checking(l: Lock) -> bool { l.stage is .Checking { .. } }
+pub fn Lock.checking(l: Lock) -> bool { l.stage is .Checking }
 
 pub fn Lock.step(mut l: Lock, move e: Event, now: u64) -> Do {
     if l.stage is .Waiting { until } { if now >= until { l.stage = .Again } }
@@ -122,7 +122,7 @@ pub fn Lock.step(mut l: Lock, move e: Event, now: u64) -> Do {
             l.idle = if filled { .Some(std.num.max(now, l.waited) + IDLE) } else { .None }
         }
         .Enter => {
-            if !l.filled || !(l.stage is .Rest | .Again | .Failed { .. }) { return .Nothing }
+            if !l.filled || !(l.stage is .Rest | .Again | .Failed) { return .Nothing }
             l.stage = .Checking { since: now }
             l.filled = false
             l.idle = .None
@@ -160,7 +160,7 @@ pub fn Lock.shown(l: Lock, now: u64) -> Shown {
             .Checking(if taken >= SLOW { .Slow } else if taken >= WORKING { .Working } else { .Quiet })
         }
         .Waiting { until } if now < until => .Lockout { seconds: ((until - now - 1) / SECOND + 1).to_u32() }
-        .Failed { .. } if !l.filled => .Failed
+        .Failed if !l.filled => .Failed
         _ => if l.filled { .Typing } else { .Idle }
     }
 }

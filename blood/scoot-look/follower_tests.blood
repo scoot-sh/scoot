@@ -21,19 +21,19 @@ test "an app takes a look whole, keeps the user's own, and stands when there is 
         let look = std.path.join(dir, "made")
         std.sys.Fs.make_dir_all(look)?
         let f = started(dir)
-        assert f.follow({ key => key == "colors.accent" }) is .Stands { .. }
+        assert f.follow({ key => key == "colors.accent" }) is .Stands
         point(dir, LINK, look)?
-        assert f.follow({ key => key == "colors.accent" }) is .Stands { .. }
+        assert f.follow({ key => key == "colors.accent" }) is .Stands
         write_whole(look, "bar.toml", b"[colors]\nbackground = \"#f0f0f0\"\naccent = \"#00ff00\"\nhairline = \"#00000080\"\n[bar]\nfont = \"/a.ttf\"\n")?
         assert f.follow({ key => key == "colors.accent" }) is .Taken { rest, .. } && rest.len() == 1 && rest[0].key == "bar.font"
         assert f.moving() && wears(f.colors()) == PLAIN_WEAR
         assert f.step(1.0) && !f.moving() && !f.step(0.5)
         assert wears(f.colors()) == "#f0f0f0/255 #eeeeee/255 #ff8800/255 #000000/128 "
         // The same again is nothing to draw.
-        assert f.follow({ key => key == "colors.accent" }) is .Taken { .. } && !f.moving()
+        assert f.follow({ key => key == "colors.accent" }) is .Taken && !f.moving()
         // A broken one is not half taken.
         write_whole(look, "bar.toml", b"[colors]\nbackground = \"#000000\"\naccent = \"green\"\n")?
-        assert f.follow({ key => key == "colors.accent" }) is .Stands { .. } && !f.moving()
+        assert f.follow({ key => key == "colors.accent" }) is .Stands && !f.moving()
         // What a look leaves unsaid is as it was without one.
         write_whole(look, "bar.toml", b"[colors]\ndim = \"#777777\"\n")?
         assert f.follow({ key => key == "colors.accent" }) is .Taken { rest, .. } && rest.len() == 1
@@ -55,7 +55,7 @@ test "looks that come one on the other never jump, and the last one stays" {
                     last.push("${ink}/${if spare == "" { "255" } else { "64" }} ")
                 }
                 let before = wears(f.colors())
-                if !(f.take(Reader.Bar.settings(std.bytes.of_str(text)), { key => false }) is .Taken { .. }) { return false }
+                if !(f.take(Reader.Bar.settings(std.bytes.of_str(text)), { key => false }) is .Taken) { return false }
                 if wears(f.colors()) != before { return false }
             } else { let _ = f.step(t.pick(100).to_f64() / 100.0) }
         }

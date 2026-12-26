@@ -21,8 +21,8 @@ priv const KINDS: [scoot.gesture.What; 3] = [.Swipe, .Pinch, .Hold]
 
 /// Whether that follows from what was before.
 fn Open.admits(mut o: Open, k: u64, step: scoot.gesture.Step, time: u32) -> bool {
-    if !(step is .Begin { .. }) && !o.open[k] { return false }
-    o.open[k] = !(step is .End { .. })
+    if !(step is .Begin) && !o.open[k] { return false }
+    o.open[k] = !(step is .End)
     o.time = time
     true
 }

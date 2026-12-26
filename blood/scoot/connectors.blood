@@ -75,6 +75,6 @@ pub fn replan(now: [Plugged], held: bool, found: [Plugged]) -> Plan {
             if (found[i].width, found[i].height) != (h.width, h.height) { Step.Resize { to: i } } else if first && held { .Relight } else { .Keep }
         } else if any || !first { .Remove } else if p.add.is_empty() { .Hold } else { .Move { to: p.add[0] } })
     }
-    if p.steps.len() > 0 && p.steps[0] is .Move { .. } { let _ = p.add.try_remove(0) }
+    if p.steps.len() > 0 && p.steps[0] is .Move { let _ = p.add.try_remove(0) }
     p
 }

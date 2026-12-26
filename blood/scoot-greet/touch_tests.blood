@@ -76,7 +76,7 @@ test "what is seen can be clicked and what cannot be seen cannot, whatever is op
                         if at.is_empty() { continue }
                         r.clicks(at)
                         r.go(400)
-                        assert (match r.g.controls.open { .People => "people", .Sessions => "sessions", .Confirm { .. } => "a question", .Nothing => "" }) == what
+                        assert (match r.g.controls.open { .People => "people", .Sessions => "sessions", .Confirm => "a question", .Nothing => "" }) == what
                         assert touches(r.g, r.c) == ""
                         r.types([1])
                         r.go(400)

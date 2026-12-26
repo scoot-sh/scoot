@@ -59,7 +59,7 @@ pub fn tell_programs(state: str, l: scoot_look.Look, mut done: Vec<str>, mut not
     } }
     if mako { done.push("mako") } else {
         match Peers.notifications() {
-            .Took { .. } => done.push("scootnotify")
+            .Took => done.push("scootnotify")
             .Nobody { why } => notes.push("scootnotify not reloaded: ${why}")
             .Refused { why } => notes.push("scootnotify not reloaded: ${why}")
             .Unsure { why } => notes.push("scootnotify not reloaded: ${why}")

@@ -1,5 +1,5 @@
 <<<< scootbar/pulse.blood
-if w is .Sent { .. } { w = .Nothing }
+if w is .Sent { w = .Nothing }
 ====
 w = .Nothing
 >>>>

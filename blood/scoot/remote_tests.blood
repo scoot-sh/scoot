@@ -326,7 +326,7 @@ test "whatever they all do, in any order, nothing stays down" {
             if seed & 1 == 0 { f.say(mut r) }
             scoot.sys.close(f.fd)
             r.house.run()
-            assert r.is_at_rest() && r.house.server.benches.is_empty() && !(r.house.server.cycle.is_open() && r.house.server.cycle.by is .Keys { .. })
+            assert r.is_at_rest() && r.house.server.benches.is_empty() && !(r.house.server.cycle.is_open() && r.house.server.cycle.by is .Keys)
             let _ = r.heard()
         }
         r.close()

@@ -48,7 +48,7 @@ test "a walk finds what verify's own finds, by the same steps" {
             let ours = walk(m, stuck: deadlock)
             assert told(ours) == told(verify.spec<Maze, u64, u64>(Maze { starts: m.starts.clone(), to: m.to.clone(), wrong: m.wrong }).try_explore(name: "", deadlock: deadlock).verdict)
             match ours {
-                .Proved { .. } => fine += 1
+                .Proved => fine += 1
                 .Violated { id, .. } => if id.op == "state" { stuck += 1 } else { broken += 1 }
                 _ => std.r#test.fail_msg("neither")
             }

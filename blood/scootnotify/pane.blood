@@ -309,7 +309,7 @@ priv fn Screen.center_lens(s: Screen) -> Lens { Lens { scale: s.pane.scale, left
 /// Passes on what the user asks; what raises a window waits for a token.
 priv fn Screen.plead(mut s: Screen, plea: Option<Plea>, serial: u32, mut wishes: Vec<Wish>) {
     let .Some(p) = plea else { return }
-    if p is .Visit { .. } | .Act { .. } { s.queue(.Past(p.clone()), s.pane.surface, serial) } else { wishes.push(.Past(p.clone())) }
+    if p is .Visit | .Act { s.queue(.Past(p.clone()), s.pane.surface, serial) } else { wishes.push(.Past(p.clone())) }
 }
 
 /// Whether times in it are to be written anew.
@@ -555,7 +555,7 @@ pub fn Screen.tell_center(s: Screen, mut o: Vec<u8>) {
 /// Opens an object that says what is aimed at.
 priv fn say_target(mut o: Vec<u8>, t: Target) {
     o.push_byte('{')
-    say_text(mut o, "target", match t { .ClearAll => "clear-all", .Dnd => "dnd", .Group(_) => "group", .GroupClear(_) => "group-clear", .Entry(_) => "entry", .Action { .. } => "action", .Dismiss(_) => "dismiss" })
+    say_text(mut o, "target", match t { .ClearAll => "clear-all", .Dnd => "dnd", .Group(_) => "group", .GroupClear(_) => "group-clear", .Entry(_) => "entry", .Action => "action", .Dismiss(_) => "dismiss" })
     if t.app() is .Some(app) { say_text(mut o, "app", app) }
     if t.entry() is .Some(key) { say_number(mut o, "entry", key) }
     if t is .Action { action, .. } { say_text(mut o, "action", action) }

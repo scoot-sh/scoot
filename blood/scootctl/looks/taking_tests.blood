@@ -172,7 +172,7 @@ test "only an address of the open web is fetched from" {
 }
 
 test "a word is a repository only by a plain https or ssh address" {
-    for u in ["https://h/x", "https://h.test:8443/a/b.git", "ssh://git@h/x", "ssh://a_b-c.d@h:22/x"] { assert source_of(u)? is .Repository { .. } }
+    for u in ["https://h/x", "https://h.test:8443/a/b.git", "ssh://git@h/x", "ssh://a_b-c.d@h:22/x"] { assert source_of(u)? is .Repository }
     for p in ["/a:b", "./a:b", "../x", "a/b:c", "x", ""] { assert source_of(p)? is .Path }
     for w in ["-x", "a:b", "ext::sh -c x", "git@h:x/y", "http://h/x", "file:///x", "https://h", "https://h//", "https://u@h/x", "ssh://u:p@h/x", "ssh://-oProxyCommand=x@h/x", "https://-h/x", "https://.h/x", "https://[::1]/x", "https://h:0/x", "https://h:65536/x", "https://h:000001/x", "https://h/x?y", "https://h/x#y", "https://h/x y", "https://h/x\ny", "https://h/x\\y"] {
         let refused = try { let _ = source_of(w)?; false } catch { scootctl.Failed { why } => why.starts_with("refused: ") }

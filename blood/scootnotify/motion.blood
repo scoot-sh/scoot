@@ -143,7 +143,7 @@ priv fn Moves.edge(m: Moves, y: i64, height: i64) -> i64 { if m.bottom { y - hei
 /// At the bottom a card that grows keeps its lower edge.
 priv fn Moves.held(m: Moves, was: i64, is_now: i64) -> i64 { if m.bottom { was - is_now } else { 0 } }
 
-pub fn Shape.slim(c: Shape) -> bool { c.face is .Capsule { .. } }
+pub fn Shape.slim(c: Shape) -> bool { c.face is .Capsule }
 
 priv fn Moves.number(mut m: Moves) -> u64 {
     m.next += 1

@@ -119,7 +119,7 @@ pub fn subject_beside(image: str) -> Option<Subject> needs { std.sys.Fs } {
 
 pub fn subject_of(json: [u8]) -> Option<Subject> {
     let v = try { std.json.Value.parse_bytes(json)? } catch { std.json.Bad { .. } => return .None }
-    let .Object { .. } = v else { return .None }
+    let .Object = v else { return .None }
     let side = try { v.get("composition")? } catch { NotFound => return .Some(.Right) }
     match side {
         .Str { value } => if value == "left" { .Some(.Left) } else if value == "right" { .Some(.Right) } else if value == "center" { .Some(.Center) } else { .None }
