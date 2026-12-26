@@ -113,11 +113,15 @@ for n,t in C.items():
         while free()<2500: time.sleep(3)
         ms,kb,why=draw(f,side)
         if ms>=0: ms=max(0,ms-START)
-        # On a shared machine a processor is slower too: a slow one is asked again.
-        for _ in range(10):
-            if ms>50 and int(side)<=48:
-                time.sleep(.5); m=draw(f,side)[0]
-                if m>=0: ms=min(ms,max(0,m-START))
+        # Some processors are half as fast as others, and which one is, changes: a slow file is
+        # asked again on each. One that takes more than 50 ms on the fastest never gets through.
+        mine=sorted(os.sched_getaffinity(0))
+        for i in range(max(24,len(mine))):
+            if not (ms>50 and int(side)<=48): break
+            os.sched_setaffinity(0,{mine[i%len(mine)]}); m=draw(f,side)[0]
+            if m>=0: ms=min(ms,max(0,m-START))
+            time.sleep(.25)
+        os.sched_setaffinity(0,mine)
         if ms>worst[0]: worst=(ms,n)
         if kb>most[0]: most=(kb,n)
         count+=1
