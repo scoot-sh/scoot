@@ -325,6 +325,8 @@ helps notify-session.sh
 helps notify-shapes.pl
 helps order.py
 helps order.sh
+helps order_list.py
+counts order-cost.py
 helps popup_look_scene.py
 helps popup_odd_scenes.py
 helps popup_scenes.py
