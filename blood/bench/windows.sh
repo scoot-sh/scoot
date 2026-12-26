@@ -5,7 +5,8 @@
 set -u
 . "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/fonts.sh"
 DIR=$1; mkdir -p $DIR; rm -f $DIR/*
-RUST=${RUST:-~/bar-rust-target/release/scootbar-eight}; BLOOD=${BLOOD:-/tmp/scootbar-blood}; S=${SCOOT:-~/bar-rust-target/release/scoot}
+RUST=${RUST:?a scootbar}; BLOOD=${BLOOD:?the other scootbar}; S=${SCOOT:?scoot}
+. "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/verdict.sh"; there "$RUST" "$BLOOD" "$S"
 SYS=$(mktemp -d /tmp/ab-sys.XXXX); mkdir -p $SYS/backlight/panel $SYS/power_supply; L=$SYS/backlight/panel
 echo 509 > $L/max_brightness; mount --bind $SYS /sys/class || exit 1
 export XDG_RUNTIME_DIR=$(mktemp -d /tmp/ab-run.XXXX) XDG_CONFIG_HOME=$(mktemp -d /tmp/ab-cfg.XXXX)
@@ -13,6 +14,7 @@ mkdir -p $XDG_CONFIG_HOME/scoot; : > $XDG_CONFIG_HOME/scoot/config.toml; C=$XDG_
 $S --headless --width 1280 --height 400 --socket $XDG_RUNTIME_DIR/ipc.sock > $XDG_RUNTIME_DIR/scoot.log 2>&1 & SP=$!
 sleep 1.5
 export WAYLAND_DISPLAY=$(ls $XDG_RUNTIME_DIR | grep -E '^wayland-[0-9]+$' | head -1) SCOOT_SOCKET=$XDG_RUNTIME_DIR/ipc.sock
+bars
 FEET=; open() { foot -a "$1" -T "$2" -o tweak.render-timer=none sleep 1000 > /dev/null 2>&1 & FEET="$FEET $!"; sleep .5; }
 act() { $S msg action "$@" > /dev/null 2>&1; sleep .25; }
 config() { case $1 in
@@ -21,11 +23,11 @@ config() { case $1 in
   third) printf 'center = ["minimap", "window-title"]\nright = ["brightness"]\n[colors]\nbackground = "#f4f0e8"\nforeground = "#202020"\ndim = "#888888"\n[window-title]\nicon-path = "M4 4H20V20H4z"\nshow-text = false\n[minimap]\nshow-empty = false\nactive-color = "#ff0044"\n[brightness]\nshow-text = false\nicon-path = "M4 4H20V20H4z"\n' ;;
   fourth) printf 'left = ["minimap", "window-title"]\nright = ["clock"]\n[clock]\nformat = "x"\n[window-title]\nmax-width = 90\nplaceholder = "-"\n' ;;
 esac > $C; }
-scene() { for scale in 1 1.5; do $S msg output-scale 1 $scale > /dev/null; sleep .4; for case in plain other third fourth; do for bar in rust blood again; do
+scene() { for scale in ${SCALES:-1 1.5}; do $S msg output-scale 1 $scale > /dev/null; sleep .4; for case in plain other third fourth; do for bar in rust blood again; do
   config $case; B=$([ $bar = blood ] && echo $BLOOD || echo $RUST); T=$DIR/$bar-$1-$case-$scale; echo 251 > $L/brightness
   $B daemon --font $FONT > $T.log 2>&1 & BP=$!; sleep .7
   $S msg screenshot --no-cursor --out $T.png > /dev/null 2>&1; $B msg query > $T.query 2>&1; $B msg layout > $T.layout 2>&1
-  $B msg kill; wait $BP
+  $B msg kill; gone $BP
 done; done; done; $S msg output-scale 1 1 > /dev/null; sleep .3; }
 scene empty
 open firefox "Mozilla Firefox: a page with a long title, longer than the bar lets it be, and longer still, on and on past any width"; scene one
@@ -51,8 +53,10 @@ for bar in rust blood again; do
     echo "- $r" >> $T.said; echo "$r" | perl -MIO::Socket::UNIX -e '$s=IO::Socket::UNIX->new(Peer=>$ARGV[0]) or die; print $s <STDIN>; $s->shutdown(1); print <$s>' $(ls $XDG_RUNTIME_DIR/scootbar-*.sock) >> $T.said 2>&1; done; shot marked
   act toggle-fullscreen; ask query window-title; act toggle-fullscreen
   act focus-workspace down; shot away; ask invoke minimap next; ask invoke window-title activate; act focus-workspace up; act focus-column left; act focus-column left; act focus-column left
-  sleep .3; $B msg kill; wait $BP; echo "exit $?" >> $T.said; kill $E 2> /dev/null
+  sleep .3; $B msg kill; gone $BP; echo "exit $?" >> $T.said; kill $E 2> /dev/null
 done
 for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do open app$i "window $i"; done; act focus-column left; act focus-column left; act focus-column left; act focus-column left; act focus-column left; scene crowd
 kill $FEET $SP
-cd $DIR; for with in again blood; do n=0; bad=0; for f in rust-*; do o=$with-${f#rust-}; case $f in *.png) n=$((n+1)); d=$(magick $f $o -compose difference -composite txt:- | grep -v '^#' | grep -vc '#000000'); [ $d = 0 ] || { bad=$((bad+1)); echo "$with: ${f#rust-}: $d pixels differ"; } ;; *) cmp -s $f $o || { echo "$with: ${f#rust-} differs"; diff $f $o | cut -c1-400 | head -12; } ;; esac; done; echo "$with: $n screenshots, $bad differ"; done
+# Rust's leaves a corner one level off where it draws a part of itself again (RUST-BUGS.md, B16).
+NEAR=1 DIFF=12 alike $DIR 20; said=$?
+exit $said

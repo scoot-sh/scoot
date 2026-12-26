@@ -92,7 +92,7 @@ def point(i):
 
 
 def wpa(*a):
-    return here("wpa_cli", "-p", AIR + "/ctl", "-i", "wlan0", *a)
+    return here("wpa_cli", "-s", AIR, "-p", AIR + "/ctl", "-i", "wlan0", *a)
 
 
 def until(what, seconds):

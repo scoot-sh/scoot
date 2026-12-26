@@ -11,12 +11,13 @@ or no test ran.
 ## When Blood says "refused"
 
 `refused=1` at the end of a run is no verdict on a test: something could not be run. The line then does not begin
-with `ok` and the exit code is 2, so a gate fails. Three reasons were seen, and the line "refused ..." above names each:
+with `ok` and the exit code is 2, so a gate fails. Four reasons were seen, and the line "refused ..." above names all but the third:
 
 | It says | Because |
 |---|---|
 | "incomplete reach", or a fault of the code | A test that reaches this package does not compile, maybe one of **another** package. `scootpam` fails so when `scootbg` is broken, though its own test passes |
 | "No space left on device" | The disk, or `/tmp`, is full. With `blood-fresh`, `scootpam` needs between 100 and 200 MB |
+| Nothing, and `blood test` keeps two cores busy for ever | The package does not compile. Seen with two faults in `scoot-svg`; `blood check PACKAGE` names them at once |
 | "no matching tests" | The package has none: `scootlock-check`, `notify-shapes` |
 
 Neither a busy machine (50 runs of `scootpam` from nothing, two at a time) nor a source file rewritten under them (20 runs)
@@ -26,16 +27,19 @@ caused it.
 
 | Command | What a pass says |
 |---|---|
-| `scripts/blood-test` | Nothing you changed is seen to break a test. What passed from nothing and is as it was then is left out ("What is left out"). Of the rest, verdicts are kept, and Blood 0.0.22 can keep a wrong one: after an edit that swaps two things of a kind, `g(a, b)` for `g(b, a)`, it runs the old code (`bench/cache-order.sh`). **For your desk only** |
+| `scripts/blood-test` | Nothing you changed is seen to break a test. What passed from nothing and is as it was then is left out ("What is left out"). Of the rest, verdicts are kept. Blood 0.0.22 kept wrong ones after an edit that swaps two things of a kind; 0.0.23 did in none of 150 steps of `bench/cache-edits.py` (0.0.22: 9 of 30) and none of 39 edits of our own code. That is no proof, so only a pass from nothing is noted. **For your desk only** |
 | `scripts/blood-fresh scripts/blood-test` | Every test passes with this code: nothing is kept from before, and nothing is left out. What is reported or merged rests on this, and CI starts from nothing too |
 | `blood check` | All of it compiles, also what no test reaches, such as a `main` |
 | `scripts/test_blood_test.sh` | `blood-test` itself fails when it should, and counts every test |
 | `scripts/test_blood_build.sh` | `blood-build` builds what an edit changed, in every program, and fails when it should |
+| `scripts/test_blood_trim.sh` | `blood-trim` deletes the stores it says, oldest first, and none that is in use |
+| `bench/cache-edits.py`, `bench/cache-own.py DIR WHAT` | What Blood kept gives the same programs and verdicts as nothing kept, over a walk of edits: in small code, and in ours |
 | `bench/walks.sh` | `scoot-prove` and Blood's own `verify` find the same states, steps and faults in each model |
 | `bench/plants` | The tests notice each bug of `bench/planted/`. A green run alone does not show that |
-| `bench/numbers.py` | No arithmetic that a number from outside could make trap stands without a reason (`ARCHITECTURE.md`, "Numbers from clients"); `numbers-test.sh` tests it |
+| `bench/outside-numbers.py` | No arithmetic that a number from outside could make trap stands without a reason (`ARCHITECTURE.md`, "Numbers from clients"); `numbers-test.sh` tests it |
 | `bench/plants-test.sh` | `bench/plants` tells each end of a planted bug from the others, and leaves no test program running |
 | `bench/leaves-test.sh` | `bench/leaves.py COMMAND` ends all that the command left behind, and nothing else |
+| `bench/red-test.sh [NAME...]` | The scripts here can end badly: each that gives a verdict is content with the programs in PROGRAMS, and not with programs that do nothing, or with none. `bench/red.txt` says how each is run; `--list` finds a script it does not know |
 | `bench/pretended-test.sh LOCKER...` | The scripts refuse a locker, and a login screen's greetd, that could reach the machine's PAM. LOCKER: the shipped ones, which must be refused |
 | `bench/hostile/run.sh BIN` | Clients, files and programs made to do harm neither end nor hold up the built scoot and apps in BIN. It prints its seed and `ok` or `BAD` for each case |
 | `bench/order-storms.sh FIRST COUNT` | Whatever is done in whatever order, the apps live, and at rest every pixel is a fresh program's. `scripts/blood-test` plays a few of these storms, always the same, and this as many as you like: the nightly takes new ones each time. Those that once found something it plays first. What it finds is fixed and joins the few; if it is too slow for them, `@storm NUMBER` at its bug in `bench/planted/` keeps it for the night. It prints the number of one that fails, and `STORM=NUMBER blood test FILE` plays it again. `STORM_STEPS` makes it shorter or longer, and `STORM_PICTURES=DIR` keeps what it showed and what it should have shown |
@@ -53,7 +57,7 @@ The planted bugs take hours, so machines share it. This is part 1 of 8, from the
 
     nix develop .#blood-ci --command python3 blood/bench/plants --part 1/8 --jobs 2 --memory verdicts.jsonl
 
-That shell has Blood and the fonts the tests draw with. Without Nix: `blood` 0.0.22, `python3` and
+That shell has Blood and the fonts the tests draw with. Without Nix: `blood` 0.0.23, `python3` and
 `git` on `PATH`, and `SCOOT_TEST_FONTS` set to that folder of fonts. Tests that draw in the shipped looks read `../looks`;
 if `blood/` is copied away from the repository, set `SCOOT_TEST_LOOKS` to that folder, or they fail with "no look". Nothing else is needed:
 
@@ -62,9 +66,74 @@ if `blood/` is copied away from the repository, set `SCOOT_TEST_LOOKS` to that f
 - `verdicts.jsonl` keeps each verdict for as long as the sources and Blood are the same. So a run that was
   stopped goes on where it was, and the files of several machines can be put into one with `cat`.
 - It ends with 0 when a test noticed every bug, 1 when some lived, did not compile or no longer fit, and 75 when
-  some were not run. Those that only a scene can see are "left to" it and count as good; `--scenes` tries them,
+  some were not run, as when a test was ended by signal 9: that is the kernel, out of memory, and no verdict. Those that only a scene can see are "left to" it and count as good; `--scenes` tries them,
   and each list says what that needs.
 - For your desk: `bench/plants LIST`, and `bench/plants --check` after each edit, which takes a second.
+
+## Bugs drawn by lot
+
+Whoever plants a bug has a test in mind. So these were not chosen: 40 changes in each package's product code, drawn by lot from all that a script could make (a comparison turned,
+a line left out, a number off by one), and tried on the package's own tests (dc1845e3d). Where more than one in five lived,
+tests were written for them, and the best are planted for good in `bench/planted/lot.txt`.
+
+| Package | Compile | Lived at first | Seen now | Left, and why |
+|---|---|---|---|---|
+| `scootctl` | 39 | 22 | 21 | 1 no longer compiles now that a test reaches it |
+| `scoot-protocols` | 40 | 15 | 12 | the exit code of `main`; 2 make no difference |
+| `scoot-portal` | 40 | 14 | 10 | 2 in `main`'s arguments, the warning of `serve`, a flag of the bus's timer |
+| `scoot-secret` | 40 | 14 | 10 | 2 were in a line that did nothing, now gone; a limit; 1 makes no difference |
+| `scoot-look` | 40 | 14 | 10 | 2 change only the words of a refusal; a contrast of exactly 3; 1 makes no difference |
+| `scootpam` | 36 | 14 | 8 | 5 make no difference; what happens without memory |
+| `scoot-cursor` | 40 | 10 | 8 | 2 make no difference |
+| `scoot` | 40 | 15 | 10 | 3 show only on a card or a GPU: pictures and planes not given back; 1 only asks the seat once more; 1 makes no difference |
+| `scootbg` | 38 | 20 | 8 | 10 between the daemon, the compositor and its own processes; 2 make no difference |
+| `scootlock` | 40 | 29 | | to be read |
+| `scootlaunch` | 39 | 23 | | to be read; 1 more takes memory without end, so no test can judge it |
+| `scootui`, its own tests | 40 | 21 | | to be read, and to be tried on the tests of its users |
+| `scootbar` | 40 | 20 | | to be read |
+| `scootnotify` | 39 | 20 | | to be read |
+| `scoot-greet` | 40 | 19 | | to be read |
+| `scootkit`, `entry.blood` | 40 | 7 | 1 | 5 give the same by a slower way; a limit |
+| `scoot-gl`, what needs no GPU | 15 | 7 | 4 | 3 make no difference |
+| `scoot-dbus` | 40 | 6 | 3 | 3 make no difference |
+| `scoot-ipc` | 34 | 2 | 1 | 1 only wakes up more often |
+
+What the share means for who uses scoot: where 10 of 40 such slips live, about one in four small mistakes in that package's
+code gets past its tests, and only the scripts in `bench/`, a review or the user would notice it (40 draws tell this to
+within about 14 in 100 either way).
+
+`bench/mutants PACKAGE --lot 40 --seed 2 --but FIRST-LOT` draws anew, and `bench/plants LOT --own --quick` judges it.
+
+"Makes no difference" is what reading the code says, not a proof. The generator of `scoot-protocols` is held against what is
+checked in, so a file in `scoot/protocol/` that was edited by hand, or not made anew, fails its test too.
+
+`scootctl` was by far the worst, so it was drawn from again, each time with new changes and after tests were written for what
+had lived before. Each draw was judged before anything was written for it, so the last is the measure.
+
+| Draw | Compile | Lived |
+|---|---|---|
+| first | 39 | 22 |
+| second, with tests of whole commands | 38 | 14 |
+| third | 39 | 15 |
+| fourth | 40 | 9 |
+
+The machine ran out of memory while the third and fourth draws were judged, and the runner of that day took a test that was
+killed for one that saw the bug. Each bug that had counted as seen was judged again with the tests of today: all are seen
+by a test that fails by itself.
+
+## Whole commands of `scoot look`
+
+`scootctl/looks/said/*.txt` has them word for word, one scene in each file, and `House.play` in `house_tests.blood` plays it
+in a house of its own: folders, a `PATH`, a bus that answers nobody.
+
+| A line begins with | It |
+|---|---|
+| `$ ` | is a command. What it prints follows, errors after `! `, and `= 1` if it ends so |
+| `% NAME ` | puts a program on the `PATH`, in the words of a shell. It writes down how it was called in the file `told` |
+| `< ` | is for the shell, in the house: to put a file there, or show one |
+| `? ` | shows a file and empties it |
+
+`@/` is the house. When the words change on purpose, the failure prints how each step reads now: read it, then put it in the file.
 
 ## What tests share
 
@@ -99,14 +168,14 @@ What is told to the driver about such memory needs neither: `scoot-gl/images_tes
 
 ## What is left out
 
-After `scripts/blood-fresh scripts/blood-test`, `blood/.blood/proved` has a note for each package that passed: the hash of
+After `scripts/blood-fresh scripts/blood-test`, the folder that `scripts/blood-trim --where` names has a note in `proved/` for each package that passed: the hash of
 every file of the package, of all that it uses and of `looks/`, Blood itself, `PATH` and the variables that tests read, and
 what of `/etc` they open. `scripts/blood-test` leaves a package out while its note still holds, and says so. So:
 
 - Start from nothing once, after a merge for example. From then on an edit costs only the packages that it reaches.
 - Only a run from nothing writes a note. After a pass that Blood's old code may have spoiled, the package runs again each time.
 - `-k` and other options that choose tests leave nothing out.
-- A note does not know the kernel's state, the graphics card's or a service's. To run all: `rm -r blood/.blood/proved`.
+- A note does not know the kernel's state, the graphics card's or a service's. To run all: `rm -r "$(scripts/blood-trim --where)/proved"`.
 - A test that reads a file of another folder needs that folder in `made_of` of the script. By `strace`, none does.
 
 ## Which verdicts are kept
@@ -115,23 +184,30 @@ Blood keeps the verdict of a test that is pure: the same code gives the same
 answer. The others run each time, and a warm run is mostly those: they
 use the kernel, files, processes or C, or something that only looks impure:
 
-| Looks impure to Blood 0.0.22 | Write |
+| Looks impure to Blood 0.0.23 | Write |
 |---|---|
 | `verify.assert_proved`, `verify.property` | `assert prove.flaw(verify.check(...) { ... }) == ""` (`scoot-prove`) |
 | `verify.explore` | `prove.walk`, and assert the exact count of states |
-| `sort_by_key`, `sort_unstable`, `sort_u64`, a sort of floats | `sort()` or `sort_by`; `common.order.sort_short` for a few entries on a hot path |
+| `sort_by_key`, `sort_unstable`, `sort_u64` | `sort()` or `sort_by`; `common.order.sort_short` for a few entries on a hot path |
 | `dbg` | Say it when it fails: `std.r#test.fail_msg` in a helper that `needs { std.test.Asserts }` |
 | The real clock | `provide { std.sys.Clock.Test }` |
 | The real files | `std.sys.MemFs` |
 | Reading a PNG with `pkg/image` | Nothing: such a test runs each time |
 
-At your desk, say it the same way each time. With another value of any `BLOOD_*`
-variable or of `CC`, which another Nix shell may set, or with another `--timeout`, Blood
-runs every test anew; go back, and the old verdicts hold again. Another `TMPDIR`,
-`PATH` or `SHELL` changes nothing.
+At your desk, say it the same way each time. With another value of `BLOOD_CC`,
+`BLOOD_CPU`, `BLOOD_TEST_TIMEOUT_MS` or `CC`, which another Nix shell may set, or with another
+`--timeout`, Blood runs every test anew; go back, and the old verdicts hold again. Another `TMPDIR`,
+`PATH`, `SHELL`, `BLOOD_JOBS` or cache folder changes nothing, nor does a `BLOOD_*` that Blood does not know.
 
 Do not make product code slower for this. A sort that a frame goes through is
 measured first (`bench/sorts.sh`, `bench/frame-cost.sh`).
+
+## Draws change with Blood's version
+
+`verify.check(seed: ...)` draws other numbers in 0.0.23 than in 0.0.22 from the same seed. So a new version may show an
+old mistake: 0.0.23 showed two tests that played what no server or keyboard does. And a planted bug that only draws
+catch has to be tried again. First try what was found, written out as plain steps, with the older Blood too: if that
+fails as well, the compiler is not to blame.
 
 ## How to write a fast one
 

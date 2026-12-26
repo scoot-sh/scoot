@@ -80,8 +80,8 @@ runner. Once a checkout alone took 5. `blood-nightly.yml` has not run there yet.
   so they come from the cache. It has to run, as it publishes the flake.
 - **A red night** is a red run under Actions, for which GitHub writes a mail, as with `ci.yml`'s own nightly. It runs again each
   night until it is green.
-- **Cached: only Blood's downloads** (`~/.cache/blood/pkgs`), written on main. **Never** `BLOOD_DB`, `.blood` or a verdict: Blood
-  0.0.22 can take old code for new. Fonts, the compiler and the Debian files are fetched again, each checked by its hash.
+- **Cached: only Blood's downloads** (`~/.cache/blood/v1/pkgs`), written on main. **Never** a store or a verdict: Blood
+  0.0.22 took old code for new, and that 0.0.23 was not seen to is no proof. Fonts, the compiler and the Debian files are fetched again, each checked by its hash.
 - **Before a push**, `scripts/pre-push` checks names and planted bugs, and runs the tests in `nix develop .#blood-ci`. Elsewhere
   it says that it skipped them.
 - No job has a secret, so a pull request from outside runs them all.

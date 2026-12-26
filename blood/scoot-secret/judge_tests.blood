@@ -1,0 +1,48 @@
+/// The talk between a locker and its checker, over a socket of our own.
+namespace secret.judge
+
+/// What lies at `fd` now, nothing if that is nothing.
+priv fn waiting(fd: i32) -> Vec<u8> needs { scootkit.sys.Sys } {
+    let room = Vec.zeroed_u8(2000)
+    let n = scootkit.sys.Sys.recv(fd, mut room, scootkit.sys.MSG_DONTWAIT) ?? 0
+    room.truncate(n.to_u64())
+    room
+}
+
+test "a password goes over whole, and each answer comes back in a packet that says what it is" {
+    provide { std.os.Libc, scootkit.sys.Sys, secret.person.Calls, secret.line.Pages } {
+        // What is closed is given out again first: standard input and error are ours now.
+        let _ = scootkit.sys.Sys.close(SOCKET)
+        let (ours, theirs) = std.os.unix_pair()?
+        let (inside, outside) = (std.os.into_raw(move ours), std.os.into_raw(move theirs))
+        assert inside == SOCKET
+        let _ = scootkit.sys.Sys.close(2)
+        let (said, heard) = std.os.unix_pair()?
+        let (err, errors) = (std.os.into_raw(move said), std.os.into_raw(move heard))
+        assert err == 2
+        let j = Judge.new()
+        assert waiting(outside).eq(b"R") && !std.text.from_utf8_lossy(waiting(errors)).contains("core dumps off")
+        let typed = secret.line.Line.plain(40)
+        assert typed.insert(b"p\xc3\xa4ss word") && typed.send('?', outside)
+        assert j.next() && j.password().eq(b"p\xc3\xa4ss word")
+        j.note(b"wait")
+        assert waiting(outside).eq(b"Iwait") && j.password().len() == 10
+        j.refuse(true, b"")
+        assert waiting(outside).eq(b"N") && j.password().len() == 0
+        // The byte before it says what a packet is.
+        assert typed.send('!', outside) && waiting(SOCKET).eq(b"!p\xc3\xa4ss word")
+        assert typed.send('?', outside) && j.next()
+        j.refuse(false, b"gone")
+        assert waiting(outside).eq(b"Xgone") && j.password().len() == 0
+        assert typed.send('?', outside) && j.next()
+        j.accept()
+        assert waiting(outside).eq(b"Y") && j.password().len() == 0
+        // No more than fits, and no part of a letter.
+        tell(SOCKET, 'I', std.bytes.of_str("é".repeat(400)))
+        assert waiting(outside).len() == 513
+        tell(SOCKET, 'I', std.bytes.of_str("a${"é".repeat(400)}"))
+        assert waiting(outside).len() == 512
+        let _ = scootkit.sys.Sys.close(outside)
+        assert !j.next()
+    }
+}

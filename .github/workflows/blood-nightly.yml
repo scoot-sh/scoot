@@ -9,7 +9,7 @@
 # nothing changed, until one is green.
 #
 # NOTHING THAT BLOOD COMPILED IS KEPT from one run to the next, no verdict either:
-# Blood 0.0.22 can take old code for new (blood/bench/cache-order.sh).
+# Blood 0.0.22 took old code for new; 0.0.23 was not seen to (blood/bench/cache-edits.py).
 #
 # By hand, on any branch: gh workflow run blood-nightly.yml --ref BRANCH
 name: blood nightly

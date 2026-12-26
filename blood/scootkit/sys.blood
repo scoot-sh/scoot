@@ -206,10 +206,11 @@ pub fn Message.receive(mut m: Message, socket: i32, mut data: [u8]) -> u64 needs
     got.to_u64()
 }
 
-/// A close-on-exec memfd `size` bytes long.
+/// A close-on-exec memfd `size` bytes long. One of none grows by what is written to it.
 pub fn memfd(size: u64) -> std.os.Fd needs { Sys, std.os.Libc } fails { std.os.Errno } {
     let raw = Sys.memfd_create(c"scoot", 1)?
     let fd = std.os.from_raw(raw)
+    if size == 0 { return fd }
     let failed: Option<i32> = try {
         std.os.ftruncate(mut fd, size)?
         .None

@@ -7,10 +7,10 @@ script=$(cd "$(dirname "$0")" && pwd)/blood-test
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 mkdir -p "$dir/scripts" "$dir/blood"/{scoot,scootbar,new,empty}
-cp "$script" "$dir/scripts/"
+cp "$script" "${script%/*}/blood-trim" "$dir/scripts/"
 mkdir "$dir/looks" && echo a >"$dir/looks/a"
 cd "$dir/blood"
-export BLOOD_DB=$dir/stores TMPDIR=$dir
+export BLOOD_DB=$dir/stores BLOOD_PROVED=$dir/proved TMPDIR=$dir
 echo 'Workspace { members: ["scoot", "scootbar", "new", "empty"] }' >workspace.blood
 for p in scoot scootbar new empty; do echo "Package { name: \"$p\" }" >$p/package.blood; done
 printf 'namespace scoot\n\npub fn two() -> u64 { 2 }\n' >scoot/number.blood
@@ -71,7 +71,7 @@ echo 'test "wrong" { assert 1u64 == 3 }' >>scootbar/bar_tests.blood
 BLOOD_FRESH=1 try "one fails from nothing" 1 5
 try "and is not noted, but the others are" 1 1
 printf 'namespace bar\n\ntest "bar" { assert 1u64 + 1 == 2 }\n' >scootbar/bar_tests.blood
-rm -rf .blood
+rm -rf "$dir/proved"
 cp scoot/a_tests.blood "$dir/keep"
 echo 'test "wrong" { assert two() == 3 }' >>scoot/a_tests.blood
 try "a test that fails" 1 5 --timeout 60
@@ -93,9 +93,16 @@ if [ -r /proc/self/environ ]; then
     run=$!
     for _ in $(seq 600); do [ "$(turning)" = 0 ] || break; sleep 0.1; done
     [ "$(turning)" != 0 ] || { bad=1; echo "FAILED: the test for ever never began"; }
+    at=$(grep -hszoE "^TMPDIR=$dir/[^/]*/" /proc/[0-9]*/environ | tr '\0' '\n' | head -1 || true); at=${at#TMPDIR="$dir"/}
+    # At seven letters, a test with a socket failed in one run of four: its path was too long.
+    if [ ${#at} -le 4 ]; then echo "ok: the folder of the tests is short"; else bad=1; echo "FAILED: the folder of the tests is $at"; fi
+    # Another's folder, whose name begins as this one's.
+    env -i TMPDIR="$dir/${at%/}x" "$(command -v sleep)" 60 &
+    other=$!
     kill $run
     wait $run || true
     left=$(turning)
+    if kill $other 2>/dev/null; then echo "ok: another's program is left alone"; else bad=1; echo "FAILED: another's program was ended"; fi
     if [ "$left" = 0 ]; then echo "ok: a run that is cut off leaves nothing"; else bad=1; echo "FAILED: a run that is cut off leaves $left running"; fi
 fi
 rm scoot/*.blood scootbar/*_tests.blood new/*_tests.blood

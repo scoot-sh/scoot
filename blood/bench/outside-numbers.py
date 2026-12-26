@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Finds arithmetic that a number from outside could make trap.
 
-    bench/numbers.py            what has no mark, and exit 1 if there is any
-    bench/numbers.py --all      also what is marked or plainly right, and why
-    bench/numbers.py FILE...    only these files
+    bench/outside-numbers.py            what has no mark, and exit 1 if there is any
+    bench/outside-numbers.py --all      also what is marked or plainly right, and why
+    bench/outside-numbers.py FILE...    only these files
 
 A trap ends the session, and Blood traps on +, - and * that do not fit, on a
 shift by the width or more, on a division by zero and on a place that is not
@@ -540,7 +540,7 @@ def main(args):
                 idle += 1
                 print(f"{f}:{k}: idle: nothing under this mark needs it")
     if open_ones:
-        print(f"{open_ones} places where a number from outside may end the session, or that need a word why not (see the top of bench/numbers.py)")
+        print(f"{open_ones} places where a number from outside may end the session, or that need a word why not (see the top of bench/outside-numbers.py)")
     elif not idle:
         print(f"numbers: {found} places looked at, each with a reason")
     return 1 if open_ones or idle else 0

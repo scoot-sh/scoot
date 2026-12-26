@@ -153,7 +153,7 @@ layer and buffer sizes, axes), fixed-point ones and sizes of shared memory. Make
 **What a commit brings is judged together**, before any of it counts: a source that is not in the buffer refuses the whole
 commit. If its viewport is gone there is nobody to blame, and the surface is not drawn.
 
-**A trap ends the session.** Bounds and arithmetic are checked, so a mistake traps, and Blood 0.0.22 cannot hold a trap to one
+**A trap ends the session.** Bounds and arithmetic are checked, so a mistake traps, and Blood 0.0.23 cannot hold a trap to one
 client: even a function that C calls ends the process. So a trap must not be reached. `model_tests` has clients that mostly
 send the largest numbers there are; `bench/number-storm.py` does it over real sockets at every scale, on the CPU or the GPU, and
 prints a seed; `bench/plants hostile` plants the bugs.
@@ -163,7 +163,7 @@ bring. It says at its end which it never got taken: chance aside, what a tablet'
 no tablet, and none of ours ever has a pad, as in Rust; `tablet_tests` sends all 13), touch, which we refuse, and the timelines of a
 GPU (`bench/vkms-hostile.py`). What only the X server may ask, it asks in `number-storm.py --x`.
 
-**`bench/numbers.py` reads the sources for what could trap**, in CI and before each push: sums in 32 bits or fewer, one
+**`bench/outside-numbers.py` reads the sources for what could trap**, in CI and before each push: sums in 32 bits or fewer, one
 unsigned number less another where bytes from outside are read, shifts and divisions by a name, a place or an allocation by a
 number that nothing compared, and rows of a part that may be empty. What holds all the same says so in a mark, `// Bounded: why`,
 on its line or above its function; a mark that is for nothing is refused too.

@@ -1,0 +1,242 @@
+/// A look put on from its folder to its last file, on a disk of its own, with
+/// a desktop and a dconf that keep what they are told.
+namespace looks
+
+const LOOK: str = """
+schema = 1
+name = "NAME"
+title = "A look"
+description = "d"
+polarity = "dark"
+license = "MIT"
+[palette]
+background = "#101014"
+foreground = "#f0f0f0"
+dim = "#a8a8b4"
+accent = "#ff8844"
+urgent = "#ff7777"
+surface = "#202028"
+[fonts]
+ui = "Inter"
+sans = "Inter"
+mono = "Mono"
+size = 10.5
+[shape]
+ring-width = 2
+[cursor]
+theme = "Mocu"
+"""
+
+/// `/bar` is how often the bar has yet to refuse; a setting is a file.
+priv layer Desktop: Helpers needs { std.sys.Fs } {
+    fn find(name: str) -> Option<str> { if name == "scootbar" && is_there("/bar") { .Some("scootbar") } else { .None } }
+    fn on_path(name: str) -> Option<str> { if name == "dconf" { .Some("dconf") } else { .None } }
+    fn run(program: str, args: Vec<str>, seconds: u64) -> Result<Ran, Unrun> {
+        if program == "date" { return .Ok(Ran { ok: true, out: "12:00\n" }) }
+        if program == "scootbar" {
+            let left = text_of("/bar")
+            put_text("/bar", if left == "" { "" } else { left[1..].clone() })
+            put_text("/asked-bar", "${text_of("/asked-bar")}x")
+            return .Ok(Ran { ok: left == "", err: "unknown field `popup`" })
+        }
+        let at = "/set/${scoot_look.leaf_of(args[1])}"
+        if args[0] == "write" { put_text(at, args[2]) }
+        .Ok(Ran { ok: true, out: text_of(at) })
+    }
+    fn fetch(program: str, args: Vec<str>, seconds: u64, most: u64) -> Result<(Ran, Vec<u8>), Unrun> { .Err(Unrun.Endless) }
+    fn choose(program: str, args: Vec<str>, told: Vec<(str, str)>, input: str) -> Result<Ran, Unrun> { .Err(Unrun.Endless) }
+    fn leave(program: str, args: Vec<str>) -> Option<str> { .None }
+    fn signal(pid: u64, number: i32) -> Option<str> { .None }
+    fn running(name: str) -> Vec<u64> { [] }
+}
+
+priv fn make_look(name: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/looks/${name}")?
+    std.sys.Fs.write("/looks/${name}/look.toml", std.bytes.of_str(LOOK.replace("NAME", name)))?
+}
+
+/// Two looks and a desktop that takes all it is told.
+priv fn set_up() needs { std.sys.Fs } fails { std.sys.IoError } {
+    for d in ["/s", "/set", "/r", "/tmp", "/h"] { std.sys.Fs.make_dir_all(d)? }
+    for who in ["c", "1", "2"] { put_text("/${who}", "t") }
+    for name in ["one", "two"] { make_look(name)? }
+}
+
+priv fn whole_desk() -> Desk { Desk { state: "/s", store: "/r", to: everyone(), shown: [], notes: [] } }
+
+priv fn put_on(name: str) -> Report needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, Helpers, Peers } {
+    let c = scoot_look.discover([("/looks", scoot_look.Origin.User)])
+    try { apply_look(c, name, Wish {}, whole_desk())? } catch {
+        scootctl.Failed { why } => Report { notes: ["failed: ${why}"] }
+        Undone { why, .. } => Report { notes: ["undone: ${why}"] }
+        Overtaken { why } => Report { notes: ["overtaken: ${why}"] }
+        Busy { why } => Report { notes: ["busy: ${why}"] }
+    }
+}
+
+test "looks put on one after the other are counted, shown and written down" {
+    provide { std.sys.Host } { provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Random.Fixed, std.sys.Clock.Test, std.sim.SimEnvStore(), std.sim.SimSysEnv, Played, Desktop } {
+        std.sim.Env.set_var("HOME", "/h")
+        set_up()?
+        let n: u64 = 0
+        for name in ["one", "two", "one", "one"] {
+            let r = put_on(name)
+            n += 1
+            assert "${r.name} ${r.generation} ${if r.name == "" { std.text.join(r.notes, "; ") } else { "" }}" == "${name} ${n} "
+            // Both bars and the compositor name the same key.
+            assert r.shadowed == ["gap", "ring"]
+            assert scoot_look.read_record("/s") is .Present { record } && record.name == name && record.generation == n && record.rendered == r.rendered
+            for who in ["c", "1", "2"] { assert text_of("/${who}-shows") == r.rendered }
+            for f in ["scoot.toml", "bar.toml"] { assert is_file("${r.rendered}/${f}") }
+        }
+    } }
+}
+
+test "a save goes beside the one that is worn, and the folder is free after it" {
+    provide { std.sys.Host } { provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Random.Fixed, std.sys.Clock.Test, std.sim.SimEnvStore(), std.sim.SimSysEnv, Played, Desktop } {
+        std.sim.Env.set_var("HOME", "/h")
+        set_up()?
+        let c = scoot_look.discover([("/looks", scoot_look.Origin.User)])
+        for end in ["one-watch", "one-watch-2", "one-watch"] {
+            let said = match save_worn(Ask { state: .Some("/s") }, c, "/looks/one", .User, true) { .Ok(r) => r.rendered.clone(), .Err(why) => why.clone() }
+            assert scoot_look.leaf_of(said) == end
+            assert is_file("${said}/bar.toml")
+            hold_state("/s")?.release()
+        }
+    } }
+}
+
+/// What the look comes to in dconf when the setup keeps these for itself.
+priv fn settings(skips: Skips) -> str needs { std.sys.Fs, std.sys.Env, Helpers } {
+    let r = scoot_look.Record { name: "one", rendered: "/r/one", generation: 1 }
+    let c = scoot_look.discover([("/looks", scoot_look.Origin.User)])
+    let notes: Vec<str> = []
+    try { write_settings("/s", mut r, Draft.named(c, "one", false)?.look, Owners { skips }, mut notes) } catch { scootctl.Failed { why } => return why }
+    let out: Vec<str> = []
+    for key in scoot_look.TOOLKIT_KEYS {
+        assert (r.wrote.get(key) is .Some(_)) == is_there("/set/${key}")
+        if r.wrote.get(key) is .None { out.push(key.clone()) }
+        std.sys.Fs.remove("/set/${key}") ?? ()
+    }
+    out.sort()
+    std.text.join(out, " ")
+}
+
+test "each setting is written but those the machine's setup keeps" {
+    provide { std.sys.Host } { provide { std.sim.SimDisk(), std.sys.SimFs, std.sim.SimEnvStore(), std.sim.SimSysEnv, Desktop } {
+        std.sim.Env.set_var("HOME", "/h")
+        set_up()?
+        assert settings(Skips {}) == ""
+        assert settings(Skips { cursor: true }) == "cursor-size cursor-theme"
+        assert settings(Skips { fonts: true }) == "font-name"
+        assert settings(Skips { cursor: true, fonts: true }) == "cursor-size cursor-theme font-name"
+    } }
+}
+
+/// How often the bar was asked, and how it ended.
+priv fn tried(refusals: str) -> str needs { std.sys.Fs, std.sys.Env, Helpers } {
+    put_text("/bar", refusals)
+    put_text("/asked-bar", "")
+    let c = scoot_look.discover([("/looks", scoot_look.Origin.User)])
+    let notes: Vec<str> = []
+    let end = try {
+        let d = Draft.named(c, "one", false)?
+        d.try_out("rendered", false, mut notes)?
+        "taken"
+    } catch { scootctl.Failed { why } => if why.contains("unknown field") { "refused" } else { why } }
+    "${text_of("/asked-bar")} ${end} ${std.text.join([n.clone() for n in notes if n.starts_with("bar ")], "; ")}"
+}
+
+test "a bar that refuses a part is asked again without it, and no more than that" {
+    provide { std.sys.Host } { provide { std.sim.SimDisk(), std.sys.SimFs, std.sim.SimEnvStore(), std.sim.SimSysEnv, Desktop } {
+        std.sim.Env.set_var("HOME", "/h")
+        set_up()?
+        assert tried("") == "x taken "
+        assert tried("x") == "xx taken bar without `popup`: rendered without popup-radius"
+        // It still names what is not there any more.
+        assert tried("xxxxx") == "xx refused "
+    } }
+}
+
+test "a line's number is one only with words after it" {
+    for (why, line) in [("at line 8, column 1", 8u64), ("line 12 ", 12), ("line 8", 0), ("line x,", 0), ("line , 3", 0), ("", 0)] { assert (line_in(why) ?? 0) == line }
+}
+
+test "a folder's files are told apart by size and time, up to as many as are looked at" {
+    provide { std.sim.SimDisk(), std.sys.SimFs } {
+        std.sys.Fs.make_dir_all("/l/sub/deep")?
+        for p in ["/l/a", "/l/sub/b", "/l/sub/deep/c"] { put_text(p, "x") }
+        let first = seen("/l")
+        assert first.contains("/l/a\0") && first.contains("/l/sub/b\0") && !first.contains("deep")
+        put_text("/l/sub/b", "xy")
+        assert seen("/l") != first
+        for i in 0..MOST_SEEN { put_text("/l/f${i}", "") }
+        assert seen("/l").count("\n") == MOST_SEEN
+    }
+}
+
+test "a trial that is kept leaves nothing of itself" {
+    provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Random.Fixed } {
+        start(true)?
+        Pending { back_to: .Some("abyss"), since: 4 }.write("/s")?
+        put_text("/s/${UNREVERTED}", "{}")
+        assert keep_held("/s")? == "linen"
+        assert read_pending("/s") is .Missing && !is_there("/s/${UNREVERTED}")
+        assert (try { keep_held("/s")? } catch { scootctl.Failed { why } => why }) == "no timed preview is pending"
+    }
+}
+
+test "a look that is not there is told with those that are" {
+    assert unknown_look(catalog([]), "x").why == "unknown look `x`: ${NO_LOOKS}"
+    assert unknown_look(catalog(["b", "a"]), "x").why == "unknown look `x` (available: a, b)"
+}
+
+test "a plan is told line by line" {
+    provide { std.sys.Host } { provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Clock.Test, std.sim.SimEnvStore(), std.sim.SimSysEnv, Desktop } {
+        std.sim.Env.set_var("HOME", "/h")
+        set_up()?
+        for (i, want) in [
+            (0u64, "auto switching: on|light: dawn from 07:00|dark:  moonrise from 19:30|due now (12:00): light (dawn); active: (none)|"),
+            (8, "auto switching: on|light: dawn|dark:  moonrise|follows: the desktop's light/dark setting|color-scheme: (not set); active: (none)|"),
+        ] {
+            let p = plans()[i].clone()
+            p.exe = "/set"
+            let (o, lines, notes) = (Object {}, Vec<str>.new(), Vec<str>.new())
+            tell_plan(Ask { state: .Some("/s") }, p, mut o, mut lines, mut notes)?
+            assert std.text.join(lines, "|").starts_with(want) && lines[lines.len() - 1].starts_with("runs: ")
+            assert o.json().contains("\"active\":\"(none)\"") && o.json().contains("\"exe_exists\":true") && o.json().contains("\"trigger\":") && notes == []
+        }
+    } }
+}
+
+test "a sync wears what the setup declares, without the cursor where the setup keeps that" {
+    for keeps in [false, true] {
+        provide { std.sys.Host } { provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Random.Fixed, std.sys.Clock.Test, std.sim.SimEnvStore(), std.sim.SimSysEnv, Played, Desktop } {
+            std.sim.Env.set_var("HOME", "/h")
+            set_up()?
+            if keeps {
+                std.sys.Fs.make_dir_all("/h/.config/scoot")?
+                put_text("/h/.config/scoot/look-nix-targets", "cursor\n")
+            }
+            let c = scoot_look.discover([("/looks", scoot_look.Origin.User)])
+            let r = sync_held(c, .Some(.Some("two")), false, whole_desk())?
+            assert "${r.name} ${r.generation}" == "two 1" && text_of("/c-shows") == r.rendered
+            assert text_of("${r.rendered}/scoot.toml").contains("cursor") != keeps
+            // The same again changes nothing.
+            assert sync_held(c, .Some(.Some("two")), false, whole_desk())?.generation == 1
+        } }
+    }
+}
+
+test "what is live is saved only on a look that is still there" {
+    provide { std.sys.Host, std.os.Libc } { provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Clock.Test, std.sim.SimEnvStore(), std.sim.SimSysEnv, Desktop } {
+        std.sim.Env.set_var("HOME", "/h")
+        set_up()?
+        std.sys.Fs.make_dir_all("/h/.config/scoot")?
+        put_text("/h/.config/scoot/bar.toml", "[colors]\naccent = \"#123456\"\n")
+        scoot_look.Record { name: "gone", rendered: "/r/gone", generation: 1 }.write("/s")?
+        let said = try { save(Ask { state: .Some("/s") }, "mine")?; "saved" } catch { scootctl.Failed { why } => why }
+        assert said == "cannot save `mine`: the live look is gone from the catalog"
+        assert !is_there("/h/.local/share/scoot/user-looks/mine")
+    } }
+}

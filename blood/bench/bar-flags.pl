@@ -107,10 +107,12 @@ my ($pictures, %distinct) = (0);
 for my $n (0 .. $#case) {
     my $a = bar('rust', $rust, $n);
     die "case $n: the first bar is not alive: " . slurp("$dir/rust-$n.log") if $a->{alive} ne 'yes';
+    die "case $n: the first bar shows nothing: $a->{layout}\n" if $a->{layout} !~ /"modules"/;
     $distinct{$a->{picture}} = 1;
     for (['again', $rust], ['blood', $blood]) {
         my ($who, $program) = @$_;
         my $b = bar($who, $program, $n);
+        die "BAD: $who shows nothing in case $n: $b->{layout}\n" if $b->{layout} !~ /"modules"/;
         for my $what (sort keys %$a) {
             next if $a->{$what} eq $b->{$what};
             $bad{$who}++;
@@ -122,4 +124,5 @@ for my $n (0 .. $#case) {
     $pictures += 2;
 }
 printf "%d cases, %d pictures each (%d unlike the others): %d differences to itself, %d to the second bar\n", scalar @case, $pictures, scalar keys %distinct, @bad{qw(again blood)};
+if (!$bad{blood} && @case > 1 && keys %distinct < 2) { print "all pictures are one and the same: proves nothing\n"; exit 75 }
 exit($bad{blood} ? 1 : 0);

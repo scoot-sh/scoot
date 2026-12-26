@@ -8,11 +8,12 @@
 #   SEED          of the three that try at random (printed; else drawn)
 #   SECONDS_EACH  how long each of those runs (wild 100, the others 60)
 #   KEEP          where they keep what fails (/tmp/hostile-kept)
+#   LOOKS         the folder of the looks that come with scoot, if not this one's
 #   ICONS, FONTS  folders of real ones for svgfuzz and fontfuzz
 #
 # Run it inside `nix develop .#blood-ci`. The two probes are built if BIN has none.
 set -u
-[ $# -gt 0 ] && [ -d "$1" ] || { sed -n '2,14s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+[ $# -gt 0 ] && [ -d "$1" ] || { sed -n '2,15s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 bin=$(cd "$1" && pwd); shift
 here=$(cd "$(dirname "$0")" && pwd)
 export PYTHONDONTWRITEBYTECODE=1 SEED=${SEED:-$((RANDOM * 32768 + RANDOM))} TMPDIR=/tmp
@@ -66,7 +67,7 @@ for p; do
     control) part control 300 control "$bin/scoot" ;;
     wild) part wild $((${SECONDS_EACH:-100} + 400)) wild "$bin/scoot" ;;
     bus) part bus 600 busbomb "$bin/scoot" "$bin/scootnotify" "$bin/scootbar" ;;
-    look) part look 600 lookbomb "$bin/scootctl" "$here/../../../looks" ;;
+    look) part look 600 lookbomb "$bin/scootctl" "${LOOKS:-$here/../../../looks}" ;;
     font) part font 300 fontbomb "$bin/hostile-probe" ;;
     fontfuzz) part fontfuzz $((${SECONDS_EACH:-60} + 100)) fontfuzz "$bin/hostile-probe" ;;
     picture) part picture 600 picbomb "$bin/hostile-probe" ;;

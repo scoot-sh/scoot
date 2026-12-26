@@ -152,10 +152,15 @@ w.clients[c].surfaces[s].acked is .None
     if false {
 >>>>
 
-<<<< scoot/desk.blood
-else if now >= d.tired_until { d
+<<<< scoot/desk.blood  # nobody wakes for the door that rests
+    d.stalled = at
 ====
-else { d
+>>>>
+
+<<<< scootkit/control.blood  # a door that does not rest
+if now < s.rests {
+====
+if false {
 >>>>
 
 <<<< scoot/berth.blood

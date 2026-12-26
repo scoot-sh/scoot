@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """sound-rest.py SCOOT SCOOTBAR: how often a bar with volume and microphone wakes when there is no
 sound server, and when there is a socket that takes nobody: such a one is tried a few times, and then
-the bar must sleep, but for what one with neither module wakes for (a new minute). Each case in a scoot and folders of its own, all at once; needs FONT.
+the bar must sleep, through a new minute too, as no clock is placed. Each case in a scoot and folders of its own, all at once; needs FONT.
 Ends with 1 if one wakes at rest, or a server that comes at last is not found."""
 import os, shutil, socket, subprocess, sys, tempfile, time
 
-TRIES, REST = 17, 30  # Seconds: all tries are over after 13.
+TRIES, REST = 17, 65  # Seconds: all tries are over after 13, and a new minute falls into 65.
 
 def woken(pid):
     n = 0
@@ -60,8 +60,7 @@ def main():
         time.sleep(REST)
         for c in cases:
             n = woken(c.bar.pid) - c.then; note = ""
-            if c is cases[0]: usual = n
-            if n > usual or usual > 1: bad = 1; note = " BAD: it does not sleep"
+            if n: bad = 1; note = " BAD: it does not sleep"
             if c.ear and not c.found(): bad = 1; note += " BAD: a server that comes at last is not found"
             print("%s: %d wakes in the first %d s, then %d in %d s%s" % (c.name, c.then - c.first, TRIES, n, REST, note))
             if c.name == "refused later" and c.then - c.first < 8: bad = 1; print("BAD: too few tries to be all: the count is worth nothing")

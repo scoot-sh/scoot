@@ -167,8 +167,9 @@ fn App.before(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut server: scoo
     sh.flush()?
     turn.clear()
     turn.on(sh.wire.socket, scootkit.turn.IN, .Wire)
-    turn.on(server.listener, scootkit.turn.IN, .Listen)
-    if server.sweep(std.sys.Clock.now()) is .Some(at) { turn.wake(.Stalled, at) } else { turn.still(.Stalled) }
+    let (door, stalled) = server.expect(std.sys.Clock.now())
+    if stalled is .Some(at) { turn.wake(.Stalled, at) } else { turn.still(.Stalled) }
+    turn.on(door, scootkit.turn.IN, .Listen)
     for i in 0..server.len() { turn.on(server.interest(i).fd, server.interest(i).events, .Client(server.id(i))) }
     if a.sampler.socket() >= 0 { turn.on(a.sampler.socket(), scootkit.turn.IN, .Sample) }
     if a.trials.socket() >= 0 { turn.on(a.trials.socket(), scootkit.turn.IN, .Trial) }

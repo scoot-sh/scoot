@@ -36,7 +36,7 @@
   # Picks the tests that an edit can reach, for `nix develop .#blood` only.
   # Pinned by rev like the others.
   inputs.bloodtest = {
-    url = "github:steveyackey/bloodtest/37e0501074c5beaf70b82ee95f075fda66b47b77";
+    url = "github:steveyackey/bloodtest/88eae252e386ddba2fda32680e08454ee8eeef90";
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
@@ -970,10 +970,12 @@
             SCOOT_TEST_FONTS = (bloodApps pkgs).testFonts;
             # /tmp, as a socket's path has 107 bytes at most: nix develop's own
             # folder is too long for the tests'.
-            # Blood never empties the cache that all checkouts share.
+            # What Blood compiled is shared by all checkouts, and Blood keeps it
+            # to this many GB. Each checkout's store is trimmed by the script.
+            BLOOD_CACHE_MAX_GB = "2";
             shellHook = ''
               export TMPDIR=/tmp
-              blood cache prune --max-gb 1 > /dev/null 2>&1 || true
+              bash ${./scripts/blood-trim} > /dev/null 2>&1 || true
             '';
           };
         }

@@ -10,14 +10,15 @@
 # small the edit (blood/TESTS.md). So scoot is two groups.
 #
 # A package is left out when it, all it uses, the looks, Blood and what it is run
-# with are as they were when it passed from nothing (blood-fresh notes that in
-# blood/.blood/proved). No other pass is noted: Blood 0.0.22 can keep a wrong one.
+# with are as they were when it passed from nothing (blood-fresh notes that in the
+# folder that `scripts/blood-trim --where` names). No other pass is noted: Blood 0.0.22
+# could keep a wrong one.
 #
 # So for what did change this is FOR YOUR DESK ONLY. What you report, merge or ship
 # is `scripts/blood-fresh scripts/blood-test`, which starts from nothing, runs all,
-# and makes the next runs short.
+# and makes the next runs short. scripts/blood-trim keeps the folders small.
 set -euo pipefail
-case ${1-} in -h | --help) sed -n '2,19s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
+case ${1-} in -h | --help) sed -n '2,20s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
 half=
 if [ "${1-}" = --half ]; then
     half=${2-}
@@ -30,19 +31,21 @@ for fd in /dev/fd/*; do
     # 255 is this script's own text.
     case $fd in 0 | 1 | 2 | 255) ;; *[!0-9]*) ;; *) eval "exec $fd>&-" ;; esac
 done
+trim=$(cd "$(dirname "$0")" && pwd)/blood-trim
 cd "$(dirname "$0")/../blood"
-stores=${BLOOD_DB:-$PWD/.blood/tests}
+stores=${BLOOD_DB:-$("$trim" --where)/tests}
 out=$(mktemp -d)
 pids=()
 # A test that never ends outlives a blood that is cut off, and turns for hours. Blood
 # clears the environment of most tests, but tells each where its files go: in a folder
 # that is only this run's, so what still names it at the end is ended. Without /proc, on
-# a Mac, nothing is found. The name is short, as tests put sockets there.
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/bXXXXX")
+# a Mac, nothing is found. A socket's path has 107 bytes at most, and Blood's two folders
+# below this one take up to 84 with their numbers, so three letters are all there is room for.
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/XXX")
 end_left() {
     local left
     for _ in 1 2 3; do
-        left=$(grep -lszF "TMPDIR=$tmp" /proc/[0-9]*/environ | tr -dc '0-9\n' || true)
+        left=$(grep -lszE "^TMPDIR=$tmp(/|\$)" /proc/[0-9]*/environ | tr -dc '0-9\n' || true)
         [ -n "$left" ] || return 0
         # shellcheck disable=SC2086 # Numbers.
         kill -9 $left 2>/dev/null || true
@@ -78,7 +81,7 @@ done < <(grep -rlE "$is_test" scoot --include='*.blood' | LC_ALL=C sort)
 
 # made_of DIR: a file for each package, with the hash of every file that it and what
 # it uses are made of, and with all else that a test could see change.
-proved=${BLOOD_PROVED:-$PWD/.blood/proved}
+proved=${BLOOD_PROVED:-$("$trim" --where)/proved}
 given=$(env | grep -E '^(SCOOT_TEST_|STORM|BLOOD_TEST_|PATH=|TZ=|LANG=|LC_)' | LC_ALL=C sort || true)
 sum="sha256sum"
 command -v sha256sum >/dev/null || sum="shasum -a 256"
@@ -229,4 +232,5 @@ if [ $plain = 1 ] && [ -n "${BLOOD_FRESH-}" ] && [ -d "$out/now" ]; then
     done
 fi
 [ $any = 1 ] || echo "blood-test: no test ran" >&2
+[ -n "${BLOOD_DB-}" ] || "$trim"
 [ $bad = 0 ] && [ $any = 1 ]

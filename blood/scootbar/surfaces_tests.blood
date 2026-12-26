@@ -1,0 +1,66 @@
+/// The bar's own surface, as the compositor's end of the line gets it.
+namespace scootbar.bar
+
+priv const TWO: str = "left = ['one']\nright = ['two']\n[button.one]\ntext = 'one'\n[button.two]\ntext = 'two'\n"
+
+/// A bar 400 wide with a button at each end, its surface made and configured.
+priv fn on_screen(folder: str, socket: i32) -> Bar needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { scootbar.config.Refused, scootui.fonts.None, std.os.Errno, std.sys.IoError, scootkit.control.Unusable } {
+    std.sys.Fs.write("${folder}/bar.toml", std.bytes.of_str(TWO))?
+    let fresh = scootbar.config.start(.Some("${folder}/bar.toml"))?
+    let config = fresh.config.clone()
+    let b = Bar { link: scootbar.link.Link.new(socket), modules: scootbar.modules.Modules.new(-1), painter: scootbar.painter.Painter.new(scootbar.painter.square_text()?, config), pops: scootbar.pops.Pops.new(config.look.tip_delay), options: Options {}, config, basis: fresh.basis.clone(), server: scootkit.control.Server.claim("test", "${folder}/s.sock")? }
+    b.link.compositor = b.link.id(.Other, 0)
+    b.link.shm = b.link.id(.Other, 0)
+    b.link.layers = b.link.id(.Other, 0)
+    b.modules.open(b.config)
+    b.screens.push(scootbar.screen.Screen.new(b.link.id(.Output, 0), 1, 4))
+    b.screens[0].settle(b.config, scootbar.module.Set.none())
+    b.started = true
+    b.surface(0)
+    b.screens[0].width = 400
+    b.screens[0].height = 28
+    b.screens[0].dirty = true
+    b
+}
+
+/// All that `file` has.
+priv fn pixels(file: i32) -> Vec<u8> needs { std.os.Libc } {
+    let all = Vec.zeroed_u8(400 * 28 * 4)
+    assert (std.os.Libc.pread(file, mut all, 0) ?? 0) == all.len().to_i64()
+    all
+}
+
+test "the first picture is in both buffers, so that the next needs only what changed" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        let ends: [u8; 8] = [0; 8]
+        let _ = scootkit.sys.Sys.socketpair(1, 1 | 0x80800, 0, mut ends)?
+        let there = std.bytes.load_u32_le(ends, 4).to_i32()
+        let b = on_screen(std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("b")?), std.bytes.load_u32_le(ends, 0).to_i32())?
+        b.draw_all()?
+        b.link.wire.flush()?
+        let mail = scootkit.sys.Message.new()
+        mail.keep()
+        let chunk: [u8; 4096] = [0; 4096]
+        while (mail.receive(there, mut chunk) ?? 0) > 0 {}
+        let files = [mail.descriptor(), mail.descriptor()]
+        assert files[0] >= 0 && files[1] >= 0 && mail.descriptor() < 0
+        let first = pixels(files[0])
+        // Both buttons are there, and the ground between them.
+        assert first[(14 * 400 + 200) * 4 + 3] != 0 && first.view_range(0, 1600) != first.view_range(14 * 1600, 15 * 1600)
+        assert pixels(files[1]) == first
+        assert b.screens[0].buffers[0].busy && !b.screens[0].buffers[1].busy && b.screens[0].buffers[1].shown.layout == b.screens[0].now.layout
+        // The compositor still shows the first when a button changes.
+        let shown = b.screens[0].places[0].module
+        b.screens[0].changed(shown)
+        b.draw_all()?
+        assert b.screens[0].buffers[1].busy && !b.screens[0].dirty && pixels(files[1]) == first
+        b.link.wire.flush()?
+        while (mail.receive(there, mut chunk) ?? 0) > 0 {}
+        assert mail.descriptor() < 0
+        b.unsurface(0)
+        b.server.release()
+        b.modules.close()
+        b.painter.text.close()
+        for fd in [files[0], files[1], there, b.link.wire.socket] { scootkit.sys.close(fd) }
+    }
+}

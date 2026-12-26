@@ -11,7 +11,7 @@ echo "load: $(cut -d' ' -f1-3 /proc/loadavg)"
 
 cd "$blood/scoot-dbus"
 cp conn.blood /tmp/blood-dbus-conn
-rm -rf .blood/store-* ../bench/dbus-probe/.blood/store-*
+export BLOOD_DB; BLOOD_DB=$(mktemp -d); trap 'rm -rf "$BLOOD_DB"' EXIT
 step "blood check, cold" blood check
 step "blood test, cold" timeout 120 blood test --timeout 10
 # A change of behaviour: one that means the same would come from the cache.

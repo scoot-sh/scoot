@@ -19,4 +19,4 @@ time $CARGO_TARGET_DIR/release/ways < $work/in > $work/rust
 time $work/ways < $work/in > $work/blood
 [ -n "$KEEP" ] && cp $work/in $work/rust $work/blood $KEEP/
 [ -s $work/rust ] && [ -s $work/blood ] || { echo 'one of them drew nothing'; exit 1; }
-paste -d'|' <(awk '{for(j=0;j<4;j++) print $0 " @" j}' $work/in) $work/rust $work/blood | awk -F'|' '{split($1,w," "); if($2==$3) same[w[3]]++; else { bad[w[3]]++; if(shown++<8) print } } END{for(k in same) print k, same[k] " frames same"; for(k in bad) print k, bad[k] " frames differ"}'
+paste -d'|' <(awk '{for(j=0;j<4;j++) print $0 " @" j}' $work/in) $work/rust $work/blood | awk -F'|' '{split($1,w," "); if($2==$3) same[w[3]]++; else { bad[w[3]]++; if(shown++<8) print } } END{for(k in same) print k, same[k] " frames same"; for(k in bad) { print k, bad[k] " frames differ"; some = 1 } exit some}'

@@ -4,7 +4,9 @@
 #   TOOLS=PREFIX xwayland-faults.sh SCOOT_BINARY OUT_DIR [CASE...]
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-scoot=$1 out=$2; shift 2
+scoot=$1 out=$2; shift 2; bad=0
+. "$here/verdict.sh"; there "$scoot"
+wrong() { echo "WRONG in $c: $1"; bad=1; }
 mkdir -p "$out"
 real=$(command -v Xwayland)
 cat > "$out/play.sh" << 'END'
@@ -81,7 +83,13 @@ for c in "$@"; do
     kill|kill-in-drag|leaves|frozen|crowd|many|flood|mute-owner) use=$scoot ;;
     *) cp "$here/xwayland-fake.py" "$bin/Xwayland"; echo "$c" > "$bin/mode"; printf '#!/bin/sh\nPATH=%s:%s exec %s "$@"\n' "$bin" "$TOOLS-python/bin:$PATH" "$scoot" > "$bin/run"; chmod +x "$bin/run" "$bin/Xwayland"; use=$bin/run ;;
     esac
-    CASE=${c%% *} timeout 90 bash "$here/xwayland-try.sh" "$use" "$out/run" "$out/play.sh" 2>&1
+    CASE=${c%% *} timeout 90 bash "$here/xwayland-try.sh" "$use" "$out/run" "$out/play.sh" > "$out/said" 2>&1; cat "$out/said"
+    # The terminal is there all the time, and nobody waits for X.
+    grep -q "compositor lives" "$out/run/state" || wrong "the compositor is gone"
+    grep -q "the terminal lives" "$out/said" || wrong "the terminal is gone"
+    ! grep -q "NO ANSWER" "$out/said" || wrong "it did not answer"
+    slow=$(sed -nE "s/^slowest answer ([0-9]+) ms/\1/p" "$out/said" | sort -n | tail -1); [ "${slow:-0}" -lt 1000 ] || wrong "an answer took $slow ms"
+    awk -F": " '/^(before|after|again|with|next)/ && !/way/ { n++ } END { exit n > 0 }' "$out/said" || wrong "a window was lost"
     cat "$out/run/state"; grep -v 'INFO\|WAYLAND_DISPLAY=' "$out/run/log" | cut -c1-220 | sort | uniq -c | sort -rn | head -6
 done
-pgrep -f "Xwayland :" > /dev/null || echo "no X server is left"
+exit $bad

@@ -10,7 +10,7 @@ pss() { awk '/^Pss:/{print $2}' /proc/$DP/smaps_rollup; }
 spent() { local a=$(cpu); "$@"; sleep .3; echo $((($(cpu)-a)/TIMES)); }
 come_and_go() { for i in $(seq $TIMES); do tell mail 0 "" "Something new $i" "A body of <b>some</b> length, so that it takes two lines" "2 default Open" 0 60 > /dev/null; sleep .1; done; }
 stay() { for i in $(seq $TIMES); do tell mail 1 "" "Something new $i" "A body of <b>some</b> length, so that it takes two lines" 0 0 0 > /dev/null; sleep .03; done; }
-wave() { for i in $(seq $TIMES); do m pointer move $((1100 + i % 2 * 60)) $((60 + i % 90)) > /dev/null; done; }
+wave() { for i in $(seq $TIMES); do $M msg pointer move $((1100 + i % 2 * 60)) $((60 + i % 90)) > /dev/null; done; }
 drawer() { for i in $(seq $TIMES); do "$P" msg center open > /dev/null; sleep .1; "$P" msg center close > /dev/null; sleep .1; done; }
 for round in $(seq ${ROUNDS:-3}); do for who in RUST BLOOD; do
   P=$R; [ $who = BLOOD ] && P=$B
@@ -22,7 +22,7 @@ for round in $(seq ${ROUNDS:-3}); do for who in RUST BLOOD; do
   TIMES=1; cold=0; for k in 1 2 3; do sleep ${COLD:-6}; c=$(spent come_and_go); cold=$((cold+c)); done; cold=$((cold/3))
   TIMES=60; one=$(spent come_and_go); sleep 9; r1=$(pss)
   tell mail 0 "" "One" "body" "4 a Reply b Later" 0 0 > /dev/null; tell chat 0 "" "Two" "body" 0 0 0 > /dev/null; tell chat 0 "" "Three" "body" 0 0 0 > /dev/null; sleep 1; r2=$(pss)
-  TIMES=300; over=$(spent wave); m pointer move 5 790 > /dev/null; "$P" msg dismiss --all > /dev/null; sleep 1
+  TIMES=300; over=$(spent wave); $M msg pointer move 5 790 > /dev/null; "$P" msg dismiss --all > /dev/null; sleep 1
   TIMES=20; open=$(spent drawer); "$P" msg center open > /dev/null; sleep 1; r3=$(pss); "$P" msg center close > /dev/null; sleep 9; r4=$(pss)
   echo "$who at $SC: PSS KB: fresh $r0, at rest after 60 cards $r1, with 3 cards $r2, with the center $r3, at rest after it $r4; CPU us: a card that comes and goes $one, one after 6 quiet seconds $cold, a pointer move over cards $over, the center opened and closed $open; load $(cut -d' ' -f1 /proc/loadavg)"
   leave; unset DP

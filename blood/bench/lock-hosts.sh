@@ -12,5 +12,6 @@ for f in $D/rust/*.txt; do n=$(basename $f)
 for f in $D/rust/*.png; do n=$(basename $f)
   a=$(compare -metric AE $f $D/again/$n null: 2>&1 | sed 's/ .*//'); b=$(compare -metric AE $f $D/blood/$n null: 2>&1 | sed 's/ .*//')
   [ "$a $b" = "0 0" ] || echo "$n: Rust again $a, Blood $b"; [ "$b" = 0 ] || [ "$a" != 0 ] || bad=1; done
+[ "$(ls $D/rust/*.png 2> /dev/null | wc -l)" -gt 0 ] || { echo "no pictures in Rust's: proves nothing"; exit 75; }
 echo "$(ls $D/rust/*.txt | wc -l) scenes, $(ls $D/rust/*.png | wc -l) pictures"
 exit $bad
