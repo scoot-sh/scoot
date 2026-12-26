@@ -38,9 +38,9 @@ class Knows:
                 if l in self.wheel: self.once.append((l, 'wheel', *self.wheel.pop(l)))
                 return
             self.open[l] = t.version >= 5
-            if name == 'enter': n[l] = (_name(v[1]), round(v[2], 2), round(v[3], 2)); self.c.entered = v[0]
-            elif name == 'leave': n[l] = None
             # One on its way to a surface that has just gone is for nothing.
+            if name == 'enter': n[l] = (_name(v[1]), round(v[2], 2), round(v[3], 2)) if _name(v[1]) not in self.dead else None; self.c.entered = v[0]
+            elif name == 'leave': n[l] = None
             elif name == 'motion': n[l] = (n[l][0], round(v[1], 2), round(v[2], 2)) if n.get(l) else None
             elif name == 'button': self.c.pressed = v[0]; self.c.serials.append(v[0]); once(v[2], v[3])
             else: self.wheel.setdefault(l, []).append((name, *(v if name.startswith(('axis_s', 'axis_d', 'axis_v', 'axis_r')) and name != 'axis_stop' else v[1:])))

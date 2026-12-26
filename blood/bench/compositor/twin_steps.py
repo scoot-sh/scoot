@@ -199,7 +199,7 @@ def do_draw(r, n, name, how, w=0, h=0):
     told = getattr(x.top if x.kind == 'window' else x.shell if x.kind != 'popup' else x.pop, 'size', None) or (0, 0)
     size = (w, h) if w else (told[0] or getattr(x, 'wish', (300, 200))[0], told[1] or getattr(x, 'wish', (300, 200))[1])
     if min(size) <= 0 or max(size) > 4000: raise Skip
-    fill(x, *size); x.s.commit(); x.up = True
+    fill(x, *size); x.s.commit(); x.up = True; x.apart = False
 
 
 def do_still(r, n, name):

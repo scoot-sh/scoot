@@ -294,7 +294,8 @@ class World:
         if alive: self.proc.send_signal(signal.SIGTERM)
         try: self.proc.wait(5)
         except subprocess.TimeoutExpired: self.proc.kill(); self.proc.wait(); self.lines.append('and would not end')
-        self.err.close()
+        self.err.close(); self.file.close(); self.ipc.close()
+        if hasattr(self, 'plug'): os.close(self.plug); del self.plug
         self.said = open(self.dir + '/err', errors='replace').read()
         shutil.rmtree(self.dir, ignore_errors=True)
         return self.lines

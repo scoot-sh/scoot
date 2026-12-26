@@ -105,7 +105,19 @@ def a_hidden_window_is_told_when_it_comes_back(x):
     if x.key.endswith('.frame configure'): return any(t.label == x.name and not getattr(m, 'up', False) for m in x.room.made.values() for t in m.late.values())
     if not x.key.endswith('.top configure'): return False
     name = x.name.split('.')[0]; m = x.room.made.get(name)
-    return m is not None and (not getattr(m, 'up', False) or not seen(x, name))
+    if m is not None and (not getattr(m, 'up', False) or not seen(x, name)): m.apart = True; return True
+    return False
+
+
+@wanted
+def and_shows_what_it_drew_for_it(x):
+    """The same: until it draws anew, such a window is as large as it was told by each."""
+    apart = {m.name for m in x.room.made.values() if getattr(m, 'apart', False)}
+    rects = [(x.rust.get(f[:-6] + 'rect'), x.blood[f[:-6] + 'rect']) for f, v in x.blood.items() if f.startswith('ipc windows ') and f.endswith(' app_id') and v in apart]
+    if x.key.startswith('ipc windows ') and x.key.endswith(' rect'): return any(a == x.a and b == x.b and a and (a['x'], a['y']) == (b['x'], b['y']) for a, b in rects)
+    if not (x.key.startswith('picture ') and rects and hasattr(x.a, 'only_in') and hasattr(x.b, 'only_in')): return False
+    k = float(x.blood.get(f'ipc outputs {x.key.split(" ")[1]} scale', 1))
+    return x.a.only_in(x.b, lambda px, py: any(-RING <= px / k - r['x'] <= r['width'] + RING and -RING <= py / k - r['y'] <= r['height'] + RING for both in rects for r in both if r))
 
 
 @wanted
