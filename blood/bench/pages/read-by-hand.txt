@@ -33,3 +33,31 @@ flags.py | scoot/index.md | 7a53c840c649 | Launch it three ways: `--outputs N`
 flags.py | scoot/index.md | ce0ba1423fb3 | Launch it three ways: `--headless`
 flags.py | scoot/index.md | ed93ee24c350 | Launch it three ways: `--help`
 flags.py | scoot/index.md | faa378ffb8f7 | Launch it three ways: `--config PATH`
+paper.py | scootbg/cli.md | 05e92e62def1 | When a command returns, and its exit status: 2
+paper.py | scootbg/cli.md | a75105fc7c79 | When a command returns, and its exit status: 1
+paper.py | scootbg/cli.md | b4eb1ffeb340 | When a command returns, and its exit status: 0
+paper.py | scootbg/images.md | 33730725773b | Colors and images: `fit`
+paper.py | scootbg/images.md | 556d23d127bc | Colors and images: `center`
+paper.py | scootbg/images.md | 58a0a36de7cf | Colors and images: `stretch`
+paper.py | scootbg/images.md | b9c6507dcb79 | Colors and images: `tile`
+paper.py | scootbg/images.md | d84e70638b4f | Colors and images: `fill` (default)
+paper.py | scootbg/index.md | 0da5d98b9402 | The `[wallpaper]` section: `position`
+paper.py | scootbg/index.md | 211525fc7a3e | The `[wallpaper]` section: `angle`
+paper.py | scootbg/index.md | 21c92c469e3c | The `[wallpaper]` section: `image`
+paper.py | scootbg/index.md | 25987726d996 | The `[wallpaper]` section: `fill`
+paper.py | scootbg/index.md | 2a235d2d1352 | The `[wallpaper]` section: `transition`
+paper.py | scootbg/index.md | 330155dfc942 | The `[wallpaper]` section: `times`
+paper.py | scootbg/index.md | 3d463ef8145e | The `[wallpaper]` section: `mode`
+paper.py | scootbg/index.md | 652a6ade47f6 | The `[wallpaper]` section: `easing`
+paper.py | scootbg/index.md | 6c7742161f4a | The `[wallpaper]` section: `variant."NAME"`
+paper.py | scootbg/index.md | 7017345b4670 | The `[wallpaper]` section: `glow`
+paper.py | scootbg/index.md | 7ce7390ef99c | The `[wallpaper]` section: `duration-ms`
+paper.py | scootbg/index.md | 7ee0a6f47aac | The `[wallpaper]` section: `sha256`
+paper.py | scootbg/index.md | 8e4c96bfd46e | The `[wallpaper]` section: `aspects`
+paper.py | scootbg/index.md | 98897fa91c23 | The `[wallpaper]` section: `scheme`
+paper.py | scootbg/index.md | a24e6eadd922 | The `[wallpaper]` section: `color`
+paper.py | scootbg/index.md | a27967e4a323 | The `[wallpaper]` section: `output."NAME".workspace."WS"`
+paper.py | scootbg/index.md | b260bcb9606d | The `[wallpaper]` section: `output."NAME"`
+paper.py | scootbg/index.md | bc9da055e7f7 | The `[wallpaper]` section: `filter`
+paper.py | scootbg/index.md | d82187fd9b59 | The `[wallpaper]` section: `feather`
+paper.py | scootbg/index.md | fed86f1c0b47 | The `[wallpaper]` section: `workspace."NAME"`

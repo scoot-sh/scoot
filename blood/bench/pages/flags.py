@@ -109,7 +109,8 @@ SAID = [
     (CLI, '`scoot`, `scoot msg`', 'SCOOT_SOCKET, else the one in XDG_RUNTIME_DIR, which must exist', up(['--socket', 'DIR/mine'], lambda u: [u.msg('version', SCOOT_SOCKET='DIR/mine')[0], u.msg('version')[0], u.msg('version', XDG_RUNTIME_DIR='/nowhere')[0]]), [0, 1, 1]),
     (CLI, '`scoot`', 'SCOOT_RENDERER where the flag is absent, over the file', lambda p: [up(w, renderer, '[renderer]\nbackend = "cpu"\n', SCOOT_RENDERER=e)(p) for w, e in (([], 'auto'), (['--renderer', 'cpu'], 'auto'), ([], ''))], [[('auto', 'env', 'cpu')], [('cpu', 'flag', 'cpu')], [('cpu', 'config', 'cpu')]]),
 ]
-ELSEWHERE = {(START, '`--nested`'): 'compositor/nested.sh', (START, '`--tty`'): 'card/'}
+GREETER = {'session': 'preset', 'fallback-session': 'bare', 'output': 'outputs', 'text-scale': 'large', 'high-contrast': 'contrast', 'user-list': 'unlisted', 'wallpaper.image': 'wall', 'startup-timeout': 'hung', 'power.suspend-command': 'mouse', 'power.reboot-command': 'mouse', 'power.poweroff-command': 'mouse', 'screen-reader.start': 'reads', 'screen-reader.command': 'reads'}
+ELSEWHERE = {('scootgreet/screen.md', f'`{k}`'): f'lock/greet-parity.sh, the scene {v}' for k, v in GREETER.items()} | {(START, '`--nested`'): 'compositor/nested.sh', (START, '`--tty`'): 'card/'}
 
 
 def did(scene, programs):
@@ -120,7 +121,7 @@ def did(scene, programs):
 def check(rust, blood, said, tell):
     hand = read.ByHand('flags.py'); pool = concurrent.futures.ThreadPoolExecutor(int(os.environ.get('SCENES_AT_ONCE', 12))); rows = {}
     for s in said:
-        if s.kind == 'row' and s.page in (START, SHOTS, CLI): rows.setdefault((s.page, s.key), []).append(s)
+        if s.kind == 'row' and s.page in (START, SHOTS, CLI, 'scootgreet/screen.md'): rows.setdefault((s.page, s.key), []).append(s)
     for page, key, what, want, sides in [(p, k, x, want, [pool.submit(did, scene, at) for at in (rust, blood)]) for p, k, x, scene, want in SAID]:
         r, b = (f.result() for f in sides)
         if (page, key) not in rows: raise SystemExit(f'WRONG  {page} has no row {key} any more: flags.py')
