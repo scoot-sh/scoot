@@ -2123,7 +2123,9 @@ pub fn Hears.wakes(h: Hears) -> Option<u64> { if h.way.len() > 1 { h.way[0].scre
 
 <<<< scootlock/lock.blood  # Locker.reader_said
     l.reader[0].shut()
+    if got == 1 && one[0] == scootlock.stage.FAILED {
 ====
+    if got == 1 && one[0] == scootlock.stage.FAILED {
 >>>>
 
 <<<< scootlock/lock.blood  # Locker.tell
@@ -2466,3 +2468,202 @@ priv fn is_ascii_blank(c: u8) -> bool { c == ' ' || c >= 9 && c < 13 && c != 11 
     warn("power: no logind to call ${what.deed()} on")
 ====
 >>>>
+
+<<<< scootlaunch/draw.blood  # Panel.marked
+    if y > 0 - p.layout.row_h && y < p.layout.row_h { .Some(y) } else { .None }
+====
+    if y > 1 - p.layout.row_h && y < p.layout.row_h { .Some(y) } else { .None }
+>>>>
+
+<<<< scootlaunch/files.blood  # remembered
+            if got == 0 { return [] }
+            n += got
+====
+            if got == 0 { return [] }
+>>>>
+
+<<<< scootlaunch/files.blood  # settings
+        while bytes.len() <= scootlaunch.config.MAX && bytes.read_from_fd(fd, 4096)? > 0 {}
+====
+        while bytes.len() <= scootlaunch.config.MAX && bytes.read_from_fd(fd, 4096)? > 1 {}
+>>>>
+
+<<<< scootlaunch/looks/behind.blood  # Behind.paint
+            let r = std.num.min((f >> 16) + 1, p.width - 1) * 3
+====
+            let r = std.num.min((f >> 16) + 1, p.width + 1) * 3
+>>>>
+
+<<<< scootlaunch/looks/desk.blood  # desk
+    lay(mut on, box(from, middle + 2 * line, near(room * 0.45), line), line / 2, c.dim, 255)
+====
+>>>>
+
+<<<< scootlaunch/looks/picker.blood  # App.out
+    let o = a.output ?? (if sh.outputs.len() == 1 { sh.outputs[0].id } else { 0 })
+====
+    let o = a.output ?? (if sh.outputs.len() != 1 { sh.outputs[0].id } else { 0 })
+>>>>
+
+<<<< scootlaunch/panel.blood  # App.leave
+            turn.wait(now)
+====
+>>>>
+
+<<<< scootlaunch/config.blood  # whole
+    if n < 0 || n > 4294967295 { fail refuse("${key} is ${n}") }
+====
+    if n < 0 || n >= 4294967295 { fail refuse("${key} is ${n}") }
+>>>>
+
+<<<< scootlaunch/files.blood  # settings
+        if code == std.os.ENOENT { return (scootlaunch.config.Config {}, path, false) }
+====
+>>>>
+
+<<<< scootlaunch/looks/ask.blood  # send
+    while line.ends_with("\n") { line = line[..line.len() - 1].clone() }
+====
+    while line.ends_with("\n") { line = line[..line.len()].clone() }
+>>>>
+
+<<<< scootlaunch/looks/picker.blood  # App.tried
+    if font.weight == a.font.weight && (font.given != "" || font.family == a.font.family && font.file == a.font.file) { return }
+====
+    if font.weight == a.font.weight && (font.given != "" || font.family != a.font.family && font.file == a.font.file) { return }
+>>>>
+
+<<<< scootlaunch/looks/picker.blood  # App.show
+        a.output = .Some(o)
+        a.settle(sh)
+====
+        a.output = .Some(o)
+>>>>
+
+<<<< scootlaunch/looks/picker.blood  # App.hear
+        .Pointer { x, y, .. } => { a.x = x / 256; a.y = y / 256; a.inside = true }
+====
+        .Pointer { x, y, .. } => { a.x = x / 257; a.y = y / 256; a.inside = true }
+>>>>
+
+<<<< scootlaunch/looks/picker.blood  # App.hear
+                a.wheel -= step * NOTCH
+====
+>>>>
+
+<<<< scootlaunch/main.blood  # say
+            if code == std.os.EPIPE { return 0 }
+====
+            if code == std.os.EPIPE { return 1 }
+>>>>
+
+<<<< scootlaunch/panel.blood  # print
+                return 1
+====
+                return 2
+>>>>
+
+<<<< scootlaunch/start.blood  # Job.entry
+        j.action = e.actions[k].id.clone()
+====
+>>>>
+
+<<<< scootlaunch/switcher.blood  # App.see
+        .Pointer { surface, x, y, .. } if surface == a.id => { a.x = x / 256; a.y = y / 256 }
+====
+        .Pointer { surface, x, y, .. } if surface == a.id => { a.x = x / 257; a.y = y / 256 }
+>>>>
+
+<<<< scootui/draw/field.blood  # outline
+            let share = std.f32.clamp(std.f32.min(d + 0.5, width.to_f32() - d + 0.5), 0.0, 1.0)
+====
+            let share = std.f32.clamp(std.f32.min(d + 0.5, width.to_f32() + d + 0.5), 0.0, 1.0)
+>>>>
+
+<<<< scootui/draw/field.blood  # outside
+    let from = rect.x.to_f32() + r
+====
+    let from = rect.x.to_f32() - r
+>>>>
+
+<<<< scootui/draw/theme.blood  # decode
+    if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE { return .None }
+====
+    if w == 0 || h == 1 || w > MAX_SIDE || h > MAX_SIDE { return .None }
+>>>>
+
+<<<< scootui/draw/field.blood  # Field.badge
+    if f.label.len() == 0 { return }
+====
+>>>>
+
+<<<< scootui/draw/font.blood  # File.placed
+        if from + len > f.glyf.len { return Table { at: 0, len: 0 } }
+====
+        if from - len > f.glyf.len { return Table { at: 0, len: 0 } }
+>>>>
+
+<<<< scootui/draw/place.blood  # card
+        px: std.num.max(dev(1.0, s), 1),
+====
+        px: std.num.max(dev(1.0, s), 2),
+>>>>
+
+<<<< scootui/draw/theme.blood  # entry_icon
+    if !is_name(std.bytes.of_str(id)) { return .None }
+====
+    if is_name(std.bytes.of_str(id)) { return .None }
+>>>>
+
+<<<< scootui/draw/field.blood  # Field.paint_dots
+        let box = scootui.draw.geom.Rect { x: left + scootui.draw.geom.less(d.x, pad), y: scootui.draw.geom.less(middle, shape.dot / 2 + shape.px(6)), w: (d.shown - 1) * shape.step + shape.dot + 2 * pad, h: shape.dot + shape.px(12) }
+====
+        let box = scootui.draw.geom.Rect { x: left + scootui.draw.geom.less(d.x, pad), y: scootui.draw.geom.less(middle, shape.dot / 2 + shape.px(6)), w: (d.shown - 1) * shape.step - shape.dot + 2 * pad, h: shape.dot + shape.px(12) }
+>>>>
+
+<<<< scootui/draw/text.blood  # Text.cut
+    if left < 0 { return }
+====
+    if left < 1 { return }
+>>>>
+
+<<<< scootlaunch/files.blood  # Places.of
+    p.taste.lenient = lenient
+====
+>>>>
+
+<<<< scootlaunch/looks/place.blood  # Place.new
+    let thumb_h = std.num.clamp((thumb_w * h + w / 2) / w, thumb_w * 2 / 5, thumb_w)
+====
+    let thumb_h = std.num.clamp((thumb_w * h + w / 2) / w, thumb_w * 2 / 6, thumb_w)
+>>>>
+
+<<<< scootlaunch/others.blood  # windows
+        if !all[i].open { continue }
+====
+        if all[i].open { continue }
+>>>>
+
+<<<< scootlaunch/panel.blood  # appear
+    if missing.len() > 0 { fail No { why: "no layer-shell session: ${std.text.join(missing, ", ")}" } }
+====
+>>>>
+
+<<<< scootlaunch/panel.blood  # App.after
+    let idle = true
+====
+    let idle = false
+>>>>
+
+<<<< scootlaunch/panel.blood  # App.hear
+        .Focus(0) => if !(a.inside && a.panel.reaches(a.y)) { a.end = .Gone(1) }
+====
+        .Focus(0) => if !(a.inside || a.panel.reaches(a.y)) { a.end = .Gone(1) }
+>>>>
+
+<<<< scootlaunch/panel.blood  # App.hear
+        .Wheel(by) => a.panel.ui.roll(if by > 0 { 1 } else { -1 })
+====
+        .Wheel(by) => a.panel.ui.roll(if by > 1 { 1 } else { -1 })
+>>>>
+

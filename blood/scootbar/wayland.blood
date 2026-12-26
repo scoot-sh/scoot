@@ -130,6 +130,8 @@ priv fn Bar.global(mut b: Bar, e: scootkit.wire.Event) needs { std.os.Libc, scoo
         b.pops.seat_version = std.num.min(offered, 8)
     } else if name.eq(b"xdg_wm_base\x00") {
         b.link.shell_name = .Some(b.link.wire.word(e, 0))
+    } else if name.eq(b"wl_subcompositor\x00") {
+        b.link.pieces_name = .Some(b.link.wire.word(e, 0))
     } else if name.eq(b"wl_output\x00") {
         let id = b.link.bind(e, .Output, 4)
         b.screens.push(scootbar.screen.Screen.new(id, b.link.wire.word(e, 0), std.num.min(offered, 4)))

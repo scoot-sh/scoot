@@ -348,3 +348,39 @@ test "a panel that the compositor takes away while it fades is gone at once" {
         }?
     }
 }
+
+test "where a panel can have no place on the screen it says so" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages } {
+        let ends = scootkit.sys.pair()?
+        let c = scootui.pretend.Compositor.new(ends.1, 120)
+        c.lacks = "zwlr_layer_shell_v1"
+        let why = try { let r = rig(Plan { kind: 0, look: "", rows: 5, count: 3 }, move c, ends)?; r.close(); "" } catch { No { why } => why, scootui.shell.Lost { why } => why, _ => ? }
+        if why != "no layer-shell session: layer-shell" { std.r#test.fail_msg(why) }
+    }
+}
+
+test "the pointer over the panel keeps it when the keyboard goes, a little of the wheel is a row, and the keymap is read once" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("look") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                for (over, stays) in [(true, true), (false, false)] {
+                    let ends = scootkit.sys.pair()?
+                    let r = rig(Plan { kind: 0, look: "", rows: 5, count: 12 }, scootui.pretend.Compositor.new(ends.1, 120), ends)?
+                    assert r.rest()?
+                    r.c.focus_on(r.id)
+                    assert r.rest()? && r.sh.hears_keys() && !r.sh.owes_keymap()
+                    r.c.point(r.id, 40, 20)
+                    for (by, at) in [(1i64, 1u64), (120, 2), (-1, 1), (-120, 0)] {
+                        r.c.wheel(by)
+                        assert r.rest()? && r.app.panel.ui.list.first == at
+                    }
+                    if !over { r.c.point(0, 0, 0) }
+                    assert r.rest()? && r.app.end == .Not
+                    r.c.focus_on(0)
+                    assert r.rest()? && (r.app.end == .Not) == stays
+                    r.close()
+                }
+            }
+        }?
+    }
+}

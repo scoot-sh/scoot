@@ -229,6 +229,7 @@ in e1c2ab9c6, as `blood/*.md`.
 | G6 | Login: on low outputs the list of people hangs over the lower edge and a refusal lifts the session button over the upper; a long name leaves the window (**the last in Blood too**) | live | `screen/pick.rs` |
 | G7 | Login: on tall outputs the people start in the wrong place; the caret is not painted again when a power button goes | live | `screen` |
 | G8 | Login: `login --session` reads desktop files less strictly than the list; the help of `session` leaves out `--journal` | read; live | `login.rs`, `cli.rs` |
+| G9 | Lock: after "The password could not be checked. Try again." or a closed account's words, a letter typed and erased has it say "That password didn't work. Try again.", though none was refused | read | `scootlock/src/view.rs`, `auth/policy.rs` |
 
 ## scootbg
 

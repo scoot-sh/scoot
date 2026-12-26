@@ -60,6 +60,7 @@ fn spelled(code: i32) -> str { std.os.Errno.message(std.os.Errno { code }) }
 
 /// How long to wait after so many tries in vain. There is no last one: without
 /// its screens a session is as good as lost to its user.
+/// Bounded: 300 ms are moved by 7 bits at most.
 fn pause(tries: u32) -> u64 { std.num.min(ASTRAY_NS << std.num.min(tries, 7).to_u64(), SELDOM_NS) }
 
 /// The cards to try: the one named, or all, the one the machine started with
@@ -380,7 +381,6 @@ pub fn Tty.mends(t: Tty) -> Option<u64> {
 }
 
 /// Asks once more for what the card had no room for.
-/// Bounded: no more heads than controllers, and those are 32.
 priv fn Tty.refill(mut t: Tty, now: u64) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys, std.sys.Stdio } {
     for i in 0..t.heads.len() {
         if !t.heads[i].lost { continue }

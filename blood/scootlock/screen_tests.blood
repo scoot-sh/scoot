@@ -180,6 +180,39 @@ test "why a password was refused is read under the field, until the next key" {
     }
 }
 
+test "what was not refused is never called a wrong password, whatever is typed and erased after it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                for (said, words, after) in [
+                    ("", "The password could not be checked. Try again.", "Type your password to unlock"),
+                    ("?", "The password could not be checked. Try again.", "Type your password to unlock"),
+                    ("XThis account is closed", "This account is closed", "Type your password to unlock"),
+                    ("N", "That password didn't work. Try again.", "That password didn't work. Try again."),
+                ] {
+                    let r = locked(1)?
+                    r.c.key(Q)
+                    r.c.key(ENTER)
+                    r.go(50)?
+                    assert r.question()
+                    r.asked = false
+                    if said == "" { r.part() } else { r.answer(said) }
+                    r.go(600)?
+                    assert r.l.card.state == .Failed && r.l.card.row is .Line { kind: .Error, text } && text == words
+                    r.c.key(Q)
+                    r.go(100)?
+                    assert r.l.card.state == .Typing && r.l.card.row is .Empty
+                    r.c.key(14)
+                    r.go(600)?
+                    assert r.l.line.is_empty() && r.l.card.row is .Line { text, .. } && text == after
+                    assert (r.l.card.state == .Failed) == (said == "N")
+                    r.close()
+                }
+            }
+        }?
+    }
+}
+
 test "nobody is asked for a screen reader before the lock was seen" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
         std.r#test.with_temp_dir("screen") { dir =>
@@ -220,6 +253,65 @@ test "a screen reader that cannot start is told of, and the keys start another; 
                 r.go(100)?
                 assert r.l.reader.len() == 0 && r.l.aid.press(false, std.sys.Clock.now()) == .Start
                 r.close()
+            }
+        }?
+    }
+}
+
+test "what came from a screen reader that ended is not taken for the next one's" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = locked(1)?
+                let last = scootkit.proc.stage(["sh", "-c", "exit 3"])?
+                assert wait_for(last.ended) && wait_for(last.out)
+                r.l.reader = [move last]
+                r.l.before()?
+                r.l.turn.wait(std.sys.Clock.now())
+                // Its end is told first, and the next one is there before the rest.
+                let (reads, says) = scootkit.sys.pair()?
+                std.os.fcntl_nonblocking(reads, true)?
+                let ended: Vec<scootkit.proc.Child> = [scootkit.proc.Child { out: reads }]
+                std.mem.swap(mut r.l.reader, mut ended)
+                r.l.after()?
+                assert r.l.reader[0].out == reads
+                let _ = std.os.Libc.write(says, "!")?
+                r.go(100)?
+                assert r.l.card.row is .Line { kind: .Info, text } && text == scootlock.hears.CANNOT_START
+                assert r.l.reader[0].out == -1
+                // One that ended goes with its pipe, also when others still hold the other end.
+                let (left, held) = scootkit.sys.pair()?
+                std.os.fcntl_nonblocking(left, true)?
+                ended[0].shut()
+                ended[0].out = left
+                std.mem.swap(mut r.l.reader, mut ended)
+                r.l.reader_over(std.sys.Clock.now())
+                assert r.l.reader.len() == 0 && (std.os.Libc.fcntl(left, 1, 0) ?? -1) == -1
+                for fd in [says, held] { std.os.close_quiet(std.os.from_raw(fd)) }
+                r.close()
+            }
+        }?
+    }
+}
+
+test "all that came for an output is of no harm when that output goes in the same turn" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                for before in [true, false] { for first: u64 in 0..2 {
+                    let r = locked(2)?
+                    r.c.rescale(240)
+                    r.c.light(1 - first, false)
+                    r.c.focus_on(r.c.faces[r.c.face("lock two") ?? 0].id)
+                    r.c.key(Q)
+                    r.c.pull(first, before)
+                    r.c.pull(0, before)
+                    r.c.plug_more()
+                    r.go(600)?
+                    assert r.c.locked && r.l.views.len() == 1 && r.l.covers.list.len() == 1 && r.l.shell.outputs.len() == 1
+                    assert r.on("one").len() > 0
+                    r.close()
+                } }
             }
         }?
     }

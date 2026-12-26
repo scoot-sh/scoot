@@ -1,5 +1,6 @@
 // order PROGRAM ARGS: becomes PROGRAM, while a helper beside it notes which of its
-// functions run, each once, in the order of their first call. ORDER_FNS lists where in the
+// functions run, each once, in the order of their first call; also in processes of the same
+// program that it starts, such as those that read pictures. ORDER_FNS lists where in the
 // program they start (hex, one a line); each that ran is added to ORDER_OUT. For bench/order.py.
 // 64-bit ARM only: nearly all names are the same on x86.
 #define _GNU_SOURCE
@@ -40,6 +41,19 @@ static unsigned swap(pid_t who, unsigned long at, unsigned now) {
     if (ptrace(PTRACE_POKETEXT, who, at & ~7ul, both)) die("order: write");
     return old;
 }
+// Where the program lies in each process or thread met so far.
+static struct { pid_t who; unsigned long base; } in[MOST];
+static int ins;
+static unsigned long *base_in(pid_t who) {
+    int i = 0; while (i < ins && in[i].who != who) i++;
+    if (i == ins) { if (ins == MOST) die("order: too many processes"); in[ins++].who = who; in[i].base = 0; }
+    return &in[i].base;
+}
+static int runs(pid_t who, const char *path) {
+    char at[64], is[PATH_MAX]; snprintf(at, sizeof at, "/proc/%d/exe", who);
+    ssize_t l = readlink(at, is, sizeof is - 1); if (l < 0) return 0;
+    is[l] = 0; return !strcmp(is, path);
+}
 static unsigned long base_of(pid_t who, const char *path) {
     char at[64], line[PATH_MAX + 200]; unsigned long base = 0;
     snprintf(at, sizeof at, "/proc/%d/maps", who);
@@ -56,28 +70,34 @@ static void watch(pid_t main_one, const char *path, int ready) {
     if (!f || !out) die("order: ORDER_FNS or ORDER_OUT");
     while (n < MOST && fscanf(f, "%lx", &fn[n]) == 1) n++;
     fclose(f); qsort(fn, n, sizeof *fn, less);
-    if (ptrace(PTRACE_SEIZE, main_one, 0, PTRACE_O_TRACEEXEC | PTRACE_O_TRACECLONE)) die("order: seize");
+    if (ptrace(PTRACE_SEIZE, main_one, 0, PTRACE_O_TRACEEXEC | PTRACE_O_TRACECLONE | PTRACE_O_TRACEFORK | PTRACE_O_TRACEVFORK)) die("order: seize");
     if (write(ready, "", 1) != 1) die("order: pipe");
     close(ready);
-    unsigned long base = 0;
+    int begun = 0;
     for (;;) {
         int st; pid_t who = waitpid(-1, &st, __WALL);
         if (who < 0) _exit(0);
-        if (!WIFSTOPPED(st)) { if (who == main_one) _exit(0); continue; }
+        if (!WIFSTOPPED(st)) { *base_in(who) = 0; continue; }
         int sig = WSTOPSIG(st), event = st >> 16;
-        if (event == PTRACE_EVENT_EXEC && !base) {
-            base = base_of(who, real);
-            for (int i = 0; i < n; i++) was[i] = swap(who, base + fn[i], BRK);
+        if (event == PTRACE_EVENT_EXEC) {
+            // Another program is none of this one's.
+            if (!runs(who, real)) { *base_in(who) = 0; ptrace(PTRACE_DETACH, who, 0, 0); continue; }
+            unsigned long base = *base_in(who) = base_of(who, real);
+            for (int i = 0; i < n; i++) if (!met[i]) { unsigned is = swap(who, base + fn[i], BRK); if (!begun) was[i] = is; }
+            begun = 1;
         }
         if (event) sig = 0;
-        else if (sig == SIGTRAP && base) {
+        else if (sig == SIGTRAP && begun) {
+            unsigned long base = *base_in(who);
+            if (!base) base = *base_in(who) = base_of(who, real);
             struct user_pt_regs g; struct iovec io = { &g, sizeof g };
             if (ptrace(PTRACE_GETREGSET, who, NT_PRSTATUS, &io) == 0) {
                 unsigned long at = g.pc - base, *k = bsearch(&at, fn, n, sizeof *fn, less);
                 if (k) {
                     sig = 0;
-                    // Another thread may have come to it at the same time.
-                    if (!met[k - fn]) { met[k - fn] = 1; swap(who, g.pc, was[k - fn]); fprintf(out, "%lx\n", at); fflush(out); }
+                    // Each process has its own text; another thread may have come to it at the same time.
+                    swap(who, g.pc, was[k - fn]);
+                    if (!met[k - fn]) { met[k - fn] = 1; fprintf(out, "%lx\n", at); fflush(out); }
                 }
             }
         }

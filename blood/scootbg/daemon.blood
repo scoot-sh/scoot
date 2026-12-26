@@ -34,7 +34,7 @@ pub enum Kind_ {
 }
 
 @derive(Copy, Eq)
-pub enum Who { Wire, Hour, Slide, Signal, Keeper, Listener, Stalled, Drawing { i: u64 }, Playing { head: u32 }, Client { i: u64 } }
+pub enum Who { Wire, Hour, Slide, Signal, Keeper, Listener, Stalled, Drawing { made: u64, size: Size }, Playing { head: u32 }, Client { i: u64 } }
 
 pub struct Head {
     id: u32
@@ -186,7 +186,7 @@ pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Random, std.sys.St
         turn.on(b.keeper.fd(), scootkit.turn.IN, .Keeper)
         if b.clock >= 0 { turn.on(b.clock, scootkit.turn.IN, .Hour) }
         if b.slides is .Some(s) { turn.wake(.Slide, s.due) }
-        for i in 0..b.arts.len() { turn.on(b.arts[i].fd(), scootkit.turn.IN, .Drawing { i }) }
+        for a in b.arts { turn.on(a.fd(), scootkit.turn.IN, .Drawing { made: a.made, size: a.size }) }
         for h in b.heads { if h.play is .Some(p) { turn.on(p.child.out, scootkit.turn.IN, .Playing { head: h.id }) } }
         let (door, stalled) = b.server.expect(std.sys.Clock.now())
         if stalled is .Some(at) { turn.wake(.Stalled, at) } else { turn.still(.Stalled) }
@@ -208,9 +208,10 @@ pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Random, std.sys.St
                 .Signal => { b.stop = true }
                 .Keeper => b.keeper.ready(mut b.words)
                 .Hour => b.hour_came()
-                .Drawing { i } => {
+                // What came just before may have moved the others.
+                .Drawing { made, size } => if b.art(made, size) is .Some(i) {
                     let _ = b.arts[i].ready()
-                    let (made, note) = (b.arts[i].made, b.arts[i].note.clone())
+                    let note = b.arts[i].note.clone()
                     // Said once, however many sizes it is drawn at.
                     let said: u64 = 0
                     for a in b.arts { if a.made == made && a.note == note { said += 1 } }

@@ -80,7 +80,7 @@ priv fn back(at: u64, now: u64) -> u64 { if at < now { START - SECOND } else { a
 priv fn World.settle(mut w: World, now: u64) {
     w.l.stage = match w.l.stage {
         .Checking { since } => .Checking { since: START - (if now >= since + SLOW { SLOW } else if now >= since + WORKING { WORKING } else { 0 }) }
-        .Failed { .. } => .Failed { since: START }
+        .Failed { refused, .. } => .Failed { since: START, refused }
         .Waiting { until } => .Waiting { until: back(until, now) }
         s => s
     }
@@ -207,9 +207,9 @@ priv fn walked(m: Desk) -> str {
     prove.walked(prove.walk<Desk, World, Act>(m))
 }
 
-test "every order of keys, answers, deaths and time: only a yes opens it" { assert walked(Desk { outputs: false }) == "806 states" }
+test "every order of keys, answers, deaths and time: only a yes opens it" { assert walked(Desk { outputs: false }) == "760 states" }
 
-test "outputs that come and go change nothing of that" { assert walked(Desk { outputs: true }) == "429 states" }
+test "outputs that come and go change nothing of that" { assert walked(Desk { outputs: true }) == "396 states" }
 
 /// The same with real durations and many wrong answers, at random.
 test "long evenings of guessing" {

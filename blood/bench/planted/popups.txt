@@ -435,3 +435,64 @@ let straight = scootkit.tile.Span { lo: std.num.min(c.x.lo + c.radius / 2, c.x.h
 
 ====
 >>>>
+
+<<<< scootbar/pops.blood  # a toast takes the clicks of what lies below
+        l.wire.uint(x.nowhere)
+====
+        l.wire.uint(0)
+>>>>
+
+<<<< scootbar/pops.blood  # what lets clicks through is let go at once, and the compositor's word for it wakes the bar
+        x.ready = true
+        p.all.push(x)
+====
+        x.ready = true
+        l.drop(x.nowhere, 0)
+        x.nowhere = 0
+        p.all.push(x)
+>>>>
+
+<<<< scootbar/pops.blood  # a toast is drawn, but the bar does not say that it is there
+    if x.piece != 0 && x.seen.look == 0 { l.wire.call(x.order.bar, 6) }
+====
+>>>>
+
+<<<< scootbar/pops.blood  # a toast that went stays on some screens
+    if x.piece != 0 { l.wire.call(x.order.bar, 6) }
+====
+>>>>
+
+<<<< scootbar/pops.blood  # a toast is cut off at the screen's end
+std.num.clamp(a.x + a.width / 2 - size.0 / 2, f.x, f.x + f.width - size.0)
+====
+a.x + a.width / 2 - size.0 / 2
+>>>>
+
+<<<< scootbar/pops.blood  # a toast blurs where the scale is a fraction
+ || (x - f.x) * o.scale % 120 != 0 ||
+====
+ ||
+>>>>
+
+<<<< scootbar/pops.blood  # a toast lies under an open menu
+ && p.at(.Menu) is .None && o.beside(size)
+====
+ && o.beside(size)
+>>>>
+
+<<<< scootbar/screen.blood  # a panel at the bar's side moves the toasts
+    if off > o.device_scale || off < 0 - o.device_scale { return none }
+====
+>>>>
+
+<<<< scootbar/screen.blood  # below windows a toast is not seen
+ || o.stand.layer < 2 { return none }
+====
+ { return none }
+>>>>
+
+<<<< scootbar/screen.blood  # a toast ends short of an end within a pixel
+width: (across * 120 + o.device_scale - 1) / o.device_scale, height: half
+====
+width: across * 120 / o.device_scale, height: half
+>>>>

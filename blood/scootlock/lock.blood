@@ -368,7 +368,10 @@ fn Locker.signal(l: Locker, what: i32) needs { scootkit.sys.Sys } { if l.reader.
 priv fn Locker.reader_said(mut l: Locker) needs { std.sys.Clock, std.os.Libc } {
     if l.reader.len() == 0 || l.reader[0].out < 0 { return }
     let one: [u8; 1] = [0]
-    let got = std.os.Libc.read(l.reader[0].out, mut one) ?? 0
+    let got: i64 = try { std.os.Libc.read(l.reader[0].out, mut one)? } catch {
+        // What came was the one's before it, which ended in this same turn.
+        std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { return } else { 0 }
+    }
     l.reader[0].shut()
     if got == 1 && one[0] == scootlock.stage.FAILED { l.no_reader(std.sys.Clock.now()) }
 }
@@ -376,6 +379,7 @@ priv fn Locker.reader_said(mut l: Locker) needs { std.sys.Clock, std.os.Libc } {
 fn Locker.reader_over(mut l: Locker, now: u64) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     if l.reader.len() == 0 || l.reader[0].over(false) is .None { return }
     l.reader_said()
+    l.reader[0].shut()
     l.reader = []
     if l.aid.over(now) { l.start_reader(now) }
 }

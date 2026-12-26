@@ -17,7 +17,7 @@ pub layer Zone.Here: Zone needs { std.sys.Clock } {
 
 /// What the loop waits for.
 @derive(Copy, Eq)
-enum Who { Bus, Wall, Door, Client(u64), Rule(u64), Bar, BarWatch, BarTime, Card, Hurry, Screen, Redraw, Center, Toast, Stalled, Scoot, Frost, Source, SourceTime, Icons, IconsTime }
+enum Who { Bus, Wall, Door, Client(u64), Rule, Bar, BarWatch, BarTime, Card, Hurry, Screen, Redraw, Center, Toast, Stalled, Scoot, Frost, Source, SourceTime, Icons, IconsTime }
 
 /// Commands of rules running at once.
 priv const MAX_RUNNING: u64 = 4
@@ -387,9 +387,10 @@ fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { std.sys
     if stalled is .Some(ns) { turn.wake(.Stalled, ns) } else { turn.still(.Stalled) }
     for i in 0..h.server.len() {
         let want = h.server.interest(i)
-        turn.on(want.fd, want.events, .Client(i))
+        // By its number: one that hangs up makes others move up before they are heard.
+        turn.on(want.fd, want.events, .Client(h.server.id(i)))
     }
-    for i in 0..h.launcher.len() { turn.on(h.launcher.fd(i), scootkit.turn.IN, .Rule(i)) }
+    for i in 0..h.launcher.len() { turn.on(h.launcher.fd(i), scootkit.turn.IN, .Rule) }
     if h.bar.len() > 0 { turn.on(h.bar[0].socket(), scootkit.turn.IN, .Bar) }
     turn.on(h.watch, scootkit.turn.IN, .BarWatch)
     turn.on(h.wall, scootkit.turn.IN, .Wall)
@@ -426,8 +427,8 @@ priv fn House.woke(mut h: House, who: Who, how: u32) needs { std.sys.Fs, std.sys
     match who {
         .Bus => h.link.turn(true, false, false)
         .Door => h.server.accept()
-        .Client(i) => { if i < h.server.len() { h.client(i) } }
-        .Rule(_) => h.launcher.reap()
+        .Client(id) => { if h.server.find(id) is .Some(i) { h.client(i) } }
+        .Rule => h.launcher.reap()
         .Wall => {
             let spent: [u8; 8] = [0; 8]
             let _ = std.os.Libc.read(h.wall, mut spent) ?? 0
