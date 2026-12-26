@@ -14,7 +14,8 @@ session() {
   export XDG_STATE_HOME=$XDG_CONFIG_HOME/state HOME=$XDG_CONFIG_HOME LANG=${LOCALE:-C.UTF-8} TZ=UTC
   mkdir -p $XDG_CONFIG_HOME/scoot $XDG_STATE_HOME/scoot/look; : > $XDG_CONFIG_HOME/scoot/config.toml
   export SCOOT_SOCKET=$XDG_RUNTIME_DIR/ipc.sock
-  $S --headless --width $1 --height $2 --outputs $3 --socket $SCOOT_SOCKET > $XDG_RUNTIME_DIR/scoot.log 2>&1 &
+  # It goes with this shell, however that ends: at `close`, by `exit` or by a signal.
+  setpriv --pdeathsig TERM $S --headless --width $1 --height $2 --outputs $3 --socket $SCOOT_SOCKET > $XDG_RUNTIME_DIR/scoot.log 2>&1 &
   SP=$!
   for _ in $(seq 100); do
     WAYLAND_DISPLAY=$(ls $XDG_RUNTIME_DIR | grep -E '^wayland-[0-9]+$' | head -1)

@@ -53,6 +53,18 @@ def fds(w):
     return sorted(got)
 
 
+def since(before, w):
+    """Those of now. Closer (scoot/closer.blood) opens an eventfd and a pipe with the first file that
+    a helper has to close, and keeps them: when just those three are new, they do not count."""
+    now = fds(w); new = list(now)
+    for x in before:
+        if x in new: new.remove(x)
+    ends = [x for x in new if x.startswith(('anon_inode:[eventfd]', 'pipe:'))]
+    if len(ends) == 3 and ends[1] == ends[2]:
+        for x in ends: now.remove(x)
+    return now
+
+
 def well(w, why, bad, slow=0.5):
     """Somebody else is served, and the screen shows what the compositor means."""
     if w.proc.poll() is not None: raise SystemExit(f'{why}: IT IS GONE\n' + w.said()[-3000:])
@@ -135,8 +147,8 @@ def storm(w, bad, seed, no=None):
 
 def stays(w, bad):
     """Whatever stays behind must not grow from storm to storm."""
-    seen = []
-    for n in range(int(os.environ.get('ROUNDS', 8))): storm(w, bad, 100 + n); w.still(); time.sleep(0.5); seen.append(len(fds(w)))
+    seen, before = [], fds(w)
+    for n in range(int(os.environ.get('ROUNDS', 8))): storm(w, bad, 100 + n); w.still(); time.sleep(0.5); seen.append(len(since(before, w)))
     print('      descriptors after each storm:', seen)
     if max(seen[-3:]) > max(seen[:3]) + 1: bad.append(f'they grow: {seen}')
 
@@ -151,14 +163,8 @@ if __name__ == '__main__':
             if no: storm(w, bad, scene, no)
             else: scene(w, bad)
             # What the screen read last is let go of with the next frame.
-            w.still(); o = w.client('last'); o.window('last', 0xff101010); o.sock.close(); w.still(); after = fds(w); end = time.time() + 5
-            while len(after) > len(before) and time.time() < end: time.sleep(0.2); after = fds(w)
-            # Closer (scoot/closer.blood) opens its eventfd and its pipe with the first file that a helper has to close, and keeps them.
-            new = list(after)
-            for x in before:
-                if x in new: new.remove(x)
-            closer = [x for x in new if x.startswith(('anon_inode:[eventfd]', 'pipe:'))]
-            if len(closer) == 3 and closer[1] == closer[2]: after = [x for x in after if x != closer[1]]; after.remove(closer[0])
+            w.still(); o = w.client('last'); o.window('last', 0xff101010); o.sock.close(); w.still(); after = since(before, w); end = time.time() + 5
+            while len(after) > len(before) and time.time() < end: time.sleep(0.2); after = since(before, w)
             if len(after) > len(before): bad.append(f'{len(after)} descriptors, {len(before)} before; new: {[x for x in set(after) if after.count(x) > before.count(x)]}')
         finally: code, said = w.end()
         if code: bad.append(f'it ended with {code}')

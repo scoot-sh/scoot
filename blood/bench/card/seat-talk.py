@@ -280,13 +280,16 @@ SCENES |= PLUGS
 
 def handed(lines):
     """Blood says where the pointer is also to whom a hand just brought it: an enter alone may be a
-    window that came to a resting pointer. Rust says it for neither."""
+    window that came to a resting pointer. So does Rust with #1430, in one frame; before, for neither."""
     out = []
     for l in lines:
         out.append(l)
         said = [re.fullmatch(r"(\w+: wl_pointer\d+)\.(\w+)\((.*)\)", x) for x in out[-4:]]
         if [m and m[2] for m in said] == ["enter", "frame", "motion", "frame"] and len({m[1] for m in said}) == 1 and said[0][3].split(", ")[-2:] == said[2][3].split(", ")[-2:]:
             del out[-2:]
+        said = said[-3:]
+        if [m and m[2] for m in said] == ["enter", "motion", "frame"] and len({m[1] for m in said}) == 1 and said[0][3].split(", ")[-2:] == said[1][3].split(", ")[-2:]:
+            del out[-2]
     return out
 
 

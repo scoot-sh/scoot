@@ -60,7 +60,7 @@ test "who waits for the wallpaper is answered when it is there, or late" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room("")?
         let gate = "${r.house.dir}/go"
-        r.stand_in("until [ -e ${gate} ]; do sleep 0.01; done")?
+        r.stand_in("n=0; until [ -e ${gate} ] || [ $$n = 3000 ]; do n=$$((n+1)); sleep 0.01; done")?
         r.config("[wallpaper]\ncommand = \"./show\"\ncolor = \"a\"\n")?
         r.house.server.reload_and_wait(9)?
         r.house.run()
