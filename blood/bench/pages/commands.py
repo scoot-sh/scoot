@@ -56,10 +56,10 @@ class House:
         for n in os.listdir(programs): os.symlink(f'{programs}/{n}', f'{d}/bin/{n}')
         # Those that would reach out of this home only say that they were called.
         for n in STAND_INS: open(f'{d}/bin/{n}', 'w').write(f'#!/bin/sh\necho "{n} $*" >> {d}/ran\n' + ('[ "$2" != show ] || echo ActiveState=active\n' if n == 'systemctl' else '')); os.chmod(f'{d}/bin/{n}', 0o755)
-        open(d + '/home/.local/share/applications/org.mozilla.firefox.desktop', 'w').write('[Desktop Entry]\nType=Application\nName=Firefox\nGenericName=Web Browser\nExec=firefox %u\nIcon=firefox\nActions=new-private-window;\n\n[Desktop Action new-private-window]\nName=New Private Window\nExec=firefox --private-window\n')
-        open(d + '/home/.local/share/applications/hidden.desktop', 'w').write('[Desktop Entry]\nType=Application\nName=Hidden\nExec=foot\nNoDisplay=true\n')
+        open(f'{d}/home/.local/share/applications/org.mozilla.firefox.desktop', 'w').write('[Desktop Entry]\nType=Application\nName=Firefox\nGenericName=Web Browser\nExec=firefox %u\nIcon=firefox\nActions=new-private-window;\n\n[Desktop Action new-private-window]\nName=New Private Window\nExec=firefox --private-window\n')
+        open(f'{d}/home/.local/share/applications/hidden.desktop', 'w').write('[Desktop Entry]\nType=Application\nName=Hidden\nExec=foot\nNoDisplay=true\n')
         if pictures: self.paint(d)
-        open(d + '/work/bar.toml', 'w').write('right = ["clock"]\n[bar]\nheight = 30\n'); shutil.copy(d + '/work/bar.toml', d + '/home/alt-bar.toml'); open(d + '/work/notify.toml', 'w').write('timeout_low_ms = 4000\n'); open(d + '/work/launch.toml', 'w').write('')
+        open(d + '/work/bar.toml', 'w').write('right = ["clock"]\n[bar]\nheight = 30\n'); shutil.copy(d + '/work/bar.toml', f'{d}/home/alt-bar.toml'); open(d + '/work/notify.toml', 'w').write('timeout_low_ms = 4000\n'); open(d + '/work/launch.toml', 'w').write('')
         open(d + '/work/scheme.yaml', 'w').write('scheme: "Solarized Dark"\nauthor: "x"\n' + ''.join(f'base{i:02X}: "{c}"\n' for i, c in enumerate('002b36 073642 586e75 657b83 839496 93a1a1 eee8d5 fdf6e3 dc322f cb4b16 b58900 859900 2aa198 268bd2 6c71c4 d33682'.split())))
         for n in ('config.toml', 'bar.toml'): open(f'{d}/home/.config/scoot/{n}', 'w').write('[appearance]\ncorner_radius = 12\n' if n == 'config.toml' else 'left = ["workspaces"]\nright = ["clock", "status", "volume"]\n[push.status]\n')
         # The looks the pages make as they go, and a pack as reference/look-targets.md has it.
@@ -67,15 +67,15 @@ class House:
             shutil.copytree(LOOKS + '/linen', f'{d}/{n}'); f = f'{d}/{n}/look.toml'; os.chmod(f'{d}/{n}', 0o755); os.chmod(f, 0o644); [os.remove(j) for j in glob.glob(f'{d}/{n}/*.json')]; t = open(f).read(); open(f, 'w').write(re.sub(r'(?m)^name = .*', f'name = "{os.path.basename(n)}"', t, count=1))
         os.makedirs(d + '/work/pack/kitty-colors'); open(d + '/work/pack/kitty-colors/target.toml', 'w').write('name = "kitty-colors"\noutput = "kitty/colors.conf"\ntemplate = "colors.tmpl"\n'); open(d + '/work/pack/kitty-colors/colors.tmpl', 'w').write('background {{ palette.background }}\n')
         open(d + '/bus.conf', 'w').write(f'<busconfig><type>session</type><listen>unix:path={d}/bus</listen><auth>EXTERNAL</auth><policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>')
-        self.env = dict(HOME=d + '/home', PATH=f'{d}/bin:' + os.environ['PATH'], XDG_RUNTIME_DIR=d + '/run', XDG_CONFIG_HOME=d + '/home/.config', XDG_DATA_HOME=d + '/home/.local/share', XDG_DATA_DIRS=d + '/none', XDG_STATE_HOME=d + '/home/.local/state', XDG_CACHE_HOME=d + '/home/.cache', SCOOT_LOOKS_DIR=LOOKS, SCOOT_LOOK_STATE=d + '/run/scoot-look-wayland-1', SCOOT_SOCKET=d + '/s', DBUS_SESSION_BUS_ADDRESS=f'unix:path={d}/bus', DBUS_SYSTEM_BUS_ADDRESS=f'unix:path={d}/none', LANG='C.UTF-8', TZ='UTC', WAYLAND_DISPLAY='wayland-1', SCOOTBAR_FONT=FONT, SCOOTNOTIFY_FONT=FONT, SCOOTLAUNCH_FONT=FONT)
+        self.env = dict(HOME=d + '/home', PATH=f'{d}/bin:' + os.environ['PATH'], XDG_RUNTIME_DIR=d + '/run', XDG_CONFIG_HOME=f'{d}/home/.config', XDG_DATA_HOME=f'{d}/home/.local/share', XDG_DATA_DIRS=d + '/none', XDG_STATE_HOME=f'{d}/home/.local/state', XDG_CACHE_HOME=f'{d}/home/.cache', SCOOT_LOOKS_DIR=LOOKS, SCOOT_LOOK_STATE=d + '/run/scoot-look-wayland-1', SCOOT_SOCKET=d + '/s', DBUS_SESSION_BUS_ADDRESS=f'unix:path={d}/bus', DBUS_SYSTEM_BUS_ADDRESS=f'unix:path={d}/none', LANG='C.UTF-8', TZ='UTC', WAYLAND_DISPLAY='wayland-1', SCOOTBAR_FONT=FONT, SCOOTNOTIFY_FONT=FONT, SCOOTLAUNCH_FONT=FONT)
 
     def paint(self, d):
         for n, (w, h, a, b) in enumerate([(320, 200, '#204060', '#e0a060')] * 1):
             for f in ('hills.jpg', 'dune.jpg', 'paper.png', 'city.png', 'grid.png', 'night.jpg', 'focus.jpg', 'code.jpg', 'calm.jpg', 'loud.jpg', 'dusk.jpg'): subprocess.run(['magick', '-size', f'{w}x{h}', f'gradient:{a}-{b}', f'{d}/home/Pictures/{f}'], check=True)
-        subprocess.run(['magick', '-size', '40x30', 'xc:red', 'xc:blue', '-set', 'delay', '10', '-loop', '0', d + '/home/Pictures/anim.gif'], check=True)
+        subprocess.run(['magick', '-size', '40x30', 'xc:red', 'xc:blue', '-set', 'delay', '10', '-loop', '0', f'{d}/home/Pictures/anim.gif'], check=True)
         for f in ('city.png', 'grid.png', 'dune.jpg', 'dusk.jpg'): shutil.copy(f'{d}/home/Pictures/{f}', d + '/work')
         for a, b in (('city.png', '#draft.png'), ('grid.png', 'tile.png'), ('dusk.jpg', 'wallpaper.jpg')): shutil.copy(f'{d}/work/{a}', f'{d}/work/{b}')
-        for f in ('hills.jpg', 'calm.jpg'): shutil.copy(f'{d}/home/Pictures/{f}', d + '/home/wallpapers')
+        for f in ('hills.jpg', 'calm.jpg'): shutil.copy(f'{d}/home/Pictures/{f}', f'{d}/home/wallpapers')
 
     def start(self, *command, there=None):
         # Without the ways into the scoot that is not there yet.
@@ -99,7 +99,10 @@ class House:
             except subprocess.TimeoutExpired: os.killpg(p.pid, signal.SIGKILL); p.wait(); how = 'runs on, and does not end when it is asked to'
         # What a compositor logs is for its developers.
         if line.startswith('scoot --headless'): return how, '', ''
-        return how, *(self.plain(open(f, 'rb').read()) for f in heard)
+        told = [self.plain(open(f, 'rb').read()) for f in heard]
+        # Which look it is stands to chance.
+        if line == 'scoot look random': told[0] = re.sub(r'applied: \S+', 'applied: one of them', told[0])
+        return how, *told
 
     def plain(self, b):
         """What must be the same: not the folder, the time, the process, the version or the size of a picture."""
@@ -130,7 +133,7 @@ class House:
 
 def nothing(h, line): pass
 def lone(h, line):
-    if os.path.exists(h.at + '/home/.config/scoot/bar.toml'): os.remove(h.at + '/home/.config/scoot/bar.toml')
+    if os.path.exists(f'{h.at}/home/.config/scoot/bar.toml'): os.remove(f'{h.at}/home/.config/scoot/bar.toml')
 def anew(h, line):
     """A look is made once."""
     if m := re.search(r'look new (\S+)', line): shutil.rmtree(f'{h.at}/home/.local/share/scoot/user-looks/{m[1]}', ignore_errors=True)

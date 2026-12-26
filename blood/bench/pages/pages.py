@@ -2,13 +2,13 @@
 """pages.py RUST_PROGRAMS BLOOD_PROGRAMS [PART...]: does what the pages of site/ state, with both
 programs, and says what did not hold. It reads the statements out of the pages, so a page and the
 programs cannot drift apart unseen. What the pages themselves have wrong is in wrong-pages.txt.
-SHOW=1 says each thing that was tried; SCENES_AT_ONCE (12) are played beside each other."""
-import os, subprocess, sys
+SHOW=1 says each thing that was tried, LEFT=1 what no part has met; SCENES_AT_ONCE (12) are played beside each other."""
+import collections, os, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import blocks, commands, config, effects, keys, looks, messages, read, settings
+import blocks, clock, commands, config, desk, effects, flags, keys, looks, messages, read, settings
 
-PARTS = dict(config=config, effects=effects, keys=keys, commands=commands, messages=messages, blocks=blocks, looks=looks, bar=settings.Of('bar.toml'), modules=settings.Of('bar.toml', page='modules.md'), notify=settings.Of('notify.toml', 'launch.toml', page='scootnotify/|scootlaunch/'))
+PARTS = dict(config=config, effects=effects, keys=keys, commands=commands, messages=messages, blocks=blocks, looks=looks, clock=clock, desk=desk, flags=flags, bar=settings.Of('bar.toml'), modules=settings.Of('bar.toml', page='modules.md'), notify=settings.Of('notify.toml', 'launch.toml', page='scootnotify/|scootlaunch/'))
 
 
 WRONG = os.path.dirname(os.path.realpath(__file__)) + '/wrong-pages.txt'
@@ -41,6 +41,7 @@ def main():
     for k in mended: print('MENDED: the page is right now, so take it out of wrong-pages.txt:', *k)
     held -= set(wrong); idle = {k: v for k, v in idle.items() if k not in held and k not in wrong}
     print(f'{len(said)} statements in tables, lists and examples; {len(held)} hold, {len(wrong)} do not, {len(idle)} were met and not tried, {len(said) - len(held) - len(wrong) - len(idle)} not met; {tried} things done; the pages are wrong in {sum(known.values())}')
+    if os.environ.get('LEFT'): [print('LEFT  ', n, *k) for k, n in collections.Counter((s.page, s.kind, s.under) for s in said if (s.page, s.line) not in held | set(wrong) | set(idle)).items()]
     sys.exit(1 if wrong or mended else 0)
 
 

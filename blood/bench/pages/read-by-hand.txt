@@ -1,0 +1,35 @@
+desk.py | scoot/outputs.md | 615e4682762f | : `[[outputs]] position`
+desk.py | scoot/outputs.md | 71a35d110b57 | : `[[outputs]] scale`
+desk.py | scoot/outputs.md | 8654ae0d0085 | : `[[outputs]] mode`
+desk.py | scoot/outputs.md | dfd94527c524 | : `[[outputs]] name`
+desk.py | scoot/outputs.md | fd22a2cc17fd | : `[output] scale`
+desk.py | scoot/windows.md | 0572aec8965a | Window rules: `match_title`
+desk.py | scoot/windows.md | 3c27305720fc | Window switcher: <kbd>Escape</kbd>
+desk.py | scoot/windows.md | 612982c5e99e | Window switcher: arrow keys
+desk.py | scoot/windows.md | 695419aeb7e4 | Window rules: `size`
+desk.py | scoot/windows.md | 7de8529ff6e4 | : `[floating] auto`
+desk.py | scoot/windows.md | 9750072fa68c | Window switcher: <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd>
+desk.py | scoot/windows.md | b98a5b5f832a | Window switcher: any other key
+desk.py | scoot/windows.md | de5172bfac58 | Window switcher: <kbd>Return</kbd>
+desk.py | scoot/windows.md | e7e94634b845 | Window rules: `match_app_id`
+desk.py | scoot/windows.md | fcab87ac9805 | Window rules: `float`
+flags.py | msg/screenshots.md | 08718eb7bced | Take one: `--no-cursor`
+flags.py | msg/screenshots.md | 51c098f3c53e | Take one: `--output ID`
+flags.py | msg/screenshots.md | bb384e9f63b7 | Take one: `--out FILE`
+flags.py | reference/cli.md | 283f23388105 | Topics and JSON per binary: `scoot`
+flags.py | reference/cli.md | 426f603ad52e | Exit codes and environment: `scoot`, `scoot msg`
+flags.py | reference/cli.md | 4e8a4e487f25 | Topics and JSON per binary: `scoot msg`
+flags.py | reference/cli.md | 67efa335d7d8 | Topics and JSON per binary: `scootbar`
+flags.py | reference/cli.md | 77de9f0ca854 | Exit codes and environment: `scoot`
+flags.py | reference/cli.md | bbe487a83fe4 | Topics and JSON per binary: `scootbg`
+flags.py | scoot/index.md | 00c9720b48f8 | Launch it three ways: `--xwayland`
+flags.py | scoot/index.md | 03525a4b17c9 | Launch it three ways: `--socket PATH`
+flags.py | scoot/index.md | 0d48bc931667 | Launch it three ways: `--width N`, `--height N`
+flags.py | scoot/index.md | 18f7cf1acf6f | Launch it three ways: `--renderer cpu|gpu|auto`
+flags.py | scoot/index.md | 1c7f4728eaf3 | Launch it three ways: `--gpu PATH`
+flags.py | scoot/index.md | 1d10361bba7d | Launch it three ways: `--version`
+flags.py | scoot/index.md | 6df51322b3b6 | Launch it three ways: `--mode WxH`
+flags.py | scoot/index.md | 7a53c840c649 | Launch it three ways: `--outputs N`
+flags.py | scoot/index.md | ce0ba1423fb3 | Launch it three ways: `--headless`
+flags.py | scoot/index.md | ed93ee24c350 | Launch it three ways: `--help`
+flags.py | scoot/index.md | faa378ffb8f7 | Launch it three ways: `--config PATH`
