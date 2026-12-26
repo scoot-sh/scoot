@@ -10,26 +10,26 @@ test "a process's parent is read past any name it gives itself" {
 
 test "a display's lock is taken from the dead only" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        // Far from any display that is used, and of no other test that runs.
-        let n = 20_000 + scootkit.sys.Sys.getpid()
-        let path = "/tmp/.X${n}-lock"
-        defer std.os.unlink_quiet(path)
-        // One of nobody, of a process that is gone, of this one, and nonsense.
-        for (words, free) in [("", true), ("2147483646\n", true), ("${scootkit.sys.Sys.getpid()}\n", false), ("nonsense", false)] {
+        std.r#test.with_temp_dir("x") { d =>
+            let path = "${d}/.X0-lock"
+            // One of nobody, of a process that is gone, of this one, and nonsense.
+            for (words, free) in [("", true), ("2147483646\n", true), ("${scootkit.sys.Sys.getpid()}\n", false), ("nonsense", false)] {
+                std.os.unlink_quiet(path)
+                if !words.is_empty() { std.sys.write_text(path, words)? }
+                assert take_x_lock(path) == free
+            }
             std.os.unlink_quiet(path)
-            if !words.is_empty() { std.sys.write_text(path, words)? }
-            assert take_x_lock(n) == free
-        }
-        std.os.unlink_quiet(path)
-        assert take_x_lock(n) && !take_x_lock(n)
-        let had = std.sys.Fs.read_text(path)?
-        assert had.len() == 11 && had.trim() == "${scootkit.sys.Sys.getpid()}"
+            assert take_x_lock(path) && !take_x_lock(path)
+            let had = std.sys.Fs.read_text(path)?
+            assert had.len() == 11 && had.trim() == "${scootkit.sys.Sys.getpid()}"
+        }?
     }
 }
 
 test "without the program there is no display, and with it one that costs two sockets" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let h = house()?
+        h.server.xserver.place = h.dir.clone()
         let before = open_files()
         provide { std.sys.Env.Test } { std.sys.Env.TestControl.set("PATH", "/nowhere:"); h.server.open_x() }
         assert !h.server.told.any({ t => t.starts_with("DISPLAY=") }) && h.server.xserver.life.phase is .Shut
@@ -37,8 +37,11 @@ test "without the program there is no display, and with it one that costs two so
         let path = std.bytes.of_str("${h.dir}/Xwayland")
         path.push_byte(0)
         let _ = scootkit.sys.Sys.chmod(path, 0x1ed)?
+        // Another desktop has the first display, and keeps it.
+        let taken = "${h.dir}/.X0-lock"
+        std.sys.write_text(taken, "${scootkit.sys.Sys.getpid()}\n")?
         provide { std.sys.Env.Test } { std.sys.Env.TestControl.set("PATH", h.dir); h.server.open_x() }
-        assert h.server.told.any({ t => t.starts_with("DISPLAY=:") }) && open_files() == before + 2 && h.server.xserver.child.pid == 0
+        assert h.server.told.any({ t => t == "DISPLAY=:1" }) && std.sys.Fs.exists(taken)? && open_files() == before + 2 && h.server.xserver.child.pid == 0
         h.run()
         assert !h.server.xserver.is_up()
         // One that cannot be ended does not hold up the end of the session.
