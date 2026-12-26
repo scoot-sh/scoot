@@ -120,11 +120,12 @@ try:
             point("move", 1820, 26); time.sleep(1.5); point("move", 900, 600)
         finally: w.close()
     def kinds():
-        """Each kind of popup, a tooltip and a toast, of bars with a config and with something to tell."""
+        """Each kind of popup, a tooltip and a toast, of bars with a config and with something to tell.
+        The shortest work comes first: it lies next to the start, and is felt most when it brings pages in."""
         space = part("popup-kinds.py", "os.makedirs(popups.DIR", given=[top + "/kinds", RUST + "/scootbar", top + "/scootbar", RUST + "/scoot"])
         os.makedirs(top + "/kinds", exist_ok=True); kept = dict(os.environ)
         def all():
-            for kind in space["volume"], space["power"], space["tray"], space["tip"], "toast": space["one"]("blood", top + "/scootbar", kind, {})
+            for kind in "toast", space["tray"], space["power"], space["volume"], space["tip"]: space["one"]("blood", top + "/scootbar", kind, {})
         try: space["popups"].on_a_screen(all)
         finally: os.environ.clear(); os.environ.update(kept)
     def dressed():
@@ -195,7 +196,7 @@ try:
     DOES = {
         # Also as the client that "scoot msg" is.
         "scoot": [lambda: speed["scoot"]("blood"), client, windows, clients, seat, x11, gl],
-        "scootbar": [lambda: speed["bar"]("blood"), popups, kinds, dressed],
+        "scootbar": [lambda: speed["bar"]("blood"), kinds, popups, dressed],
         "scootbg": [lambda: speed["background"]("blood"), wallpapers, dressed],
         "scootlaunch": [lambda: speed["launcher"]("blood"), lambda: quiet("switcher", True), lambda: speed["gallery"]("blood"), panel, dressed],
         "scootnotify": [lambda: speed["notify"]("blood"), cards, dressed],

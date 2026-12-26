@@ -158,15 +158,18 @@ logind and tray. Microseconds, Rust and then Blood; "win" where the sign test gi
 
 | | The first | The second | Closed or gone | From row to row |
 |---|---|---|---|---|
-| Volume | 358, 263 (35 of 50, win) | 269, 192 (40, win) | 170, 94 (43, win) | 162, 79 (49, win) |
-| Power | 713, 480 (42, win) | 325, 208 (38, win) | 170, 108 (42, win) | 168, 122 (43, win) |
-| Tray | 484, 413 (35, win) | 470, 339 (41, win) | 141, 71 (39, win) | 155, 127 (44, win) |
-| Tooltip | 552, 347 (42, win) | 458, 277 (39, win) | 92, 53 (78 of 100, win) | |
-| Toast | 213, 152 (45 of 60, win) | 194, 128 (46, win) | 93, 50 (99 of 120, win) | |
+| Volume | 409, 305 (36 of 50, win) | 276, 215 (35, win) | 179, 130 (34, win) | 164, 92 (48, win) |
+| Power | 477, 305 (37 of 40, win) | 197, 160 (30, win) | 122, 81 (36, win) | 100, 68 (33, win) |
+| Tray | 319, 263 (32 of 36, win) | 287, 235 (25, win) | 89, 62 (30, win) | 70, 55 (33, win) |
+| Tooltip | 593, 386 (39 of 50, win) | 422, 296 (42, win) | 88, 53 (73 of 100, win) | |
+| Toast | 247, 161 (31 of 36, win) | 166, 128 (28, win) | 90, 56 (51 of 72, win) | |
 | Networks | 377, 216 (18 of 20, win) | 265, 182 (15, win) | 175, 99 (15, win) | 146, 114 (17, win) |
 | Its tooltip | 400, 262 (19, win) | 342, 213 (16, win) | 75, 43 (30 of 40, win) | |
 
-The toast is timed with Blood 0.0.23 and its code of now, the other rows with 0.0.22. What the bar does from `scootbar msg toast` to the
+All but the last two rows are timed with Blood 0.0.23, its code of now and the order of functions below. Volume and tooltip are of a
+run of 50 rounds on a busier machine, in which three rows of others were level: the second power popup (30 of 50), the second of the
+tray (32) and the first toast (37 of 60). The power popup was then timed again with 40 rounds, and tray and toast with a list in which
+they lie next to the start; of the 60 rounds named for these two, 36 are in the table. What the bar does from `scootbar msg toast` to the
 drawn buffer of its first toast:
 
 | | Rust | Blood before | Blood now |
@@ -309,6 +312,29 @@ store drive each other out of it, and the same edit took 27 to 49 s.
 | The table of dead keys is read at the first key that may need it | 1 MB less in a lock that waits |
 | A popup of the bar is painted in the bar's own strip and written to its file | faster: 4 page faults for the first popup, not 48 |
 | The checker that asks PAM is a process of its own | safer: when it dies, the session stays locked, and the lock asks another |
+
+### The order of functions, traced from what is shipped
+
+Two builds of the same code, in turns, with `order-cost.py`, 6 rounds: with the lists that were traced from builds with
+`--symbols` and from the start and a few actions, and with those traced from the shipped programs and a day's use. KB, each less in 6 of 6:
+
+| | At rest | After use |
+|---|---|---|
+| Compositor | 10,533, 9,901 | with a window 12,875, 12,238 |
+| in a look | 12,545, 12,037 | with a window 14,836, 14,262 |
+| Bar | 2,878, 1,789 | 2,881, 1,793 |
+| in a look | 3,194, 2,490 | 3,194, 2,490 |
+| Wallpaper | 1,225, 756 | with a picture 1,353, 947; after transitions 1,704, 976 |
+| Launcher | 2,596, 2,187 | 3,010, 2,473 |
+| Gallery in a look | 14,947, 14,345 | 15,077, 14,473 |
+| Lock | 4,070, 4,008 | 4,133, 4,008 |
+| Notifications | 2,018, 1,065 | 2,402, 1,449 |
+| in a look | 2,282, 1,521 | 2,578, 1,874 |
+| Shortcuts portal | 500, 348 | 500, 348 |
+
+The lock in a look is level (4,714 and 4,714): with the whole list it held 360 KB less there, but 35 KB more without a look, so
+the list is kept short (`SPARE` in `order.py`). A question by `scootctl` brings in 96 pages, not 124. The login screen, 10
+rounds before the merge: 3,733 and 3,328 KB. The first picture (30 rounds; the login 20) and every time that was measured are not to be told apart.
 
 Two rules came out of it. A buffer that is drawn whole is asked for with one `madvise`, not page by page. And a list of the
 order of functions is as old as the code: after a merge the notifier lacked 83 functions and held 0.8 MB more. Whoever
