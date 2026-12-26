@@ -310,6 +310,10 @@ fn World.keeps_pointer(w: World) -> bool {
     if w.seat.press_bare || w.seat.press_client != NONE && !w.has_id(w.seat.pointer) { true } else { w.seat.press_client == w.seat.pointer.client && w.has_id(w.seat.pointer) }
 }
 
+/// Whether a button is down on what has the pointer. Also through a menu it goes on only when a hand
+/// moves it, not when a column that the press brought into sight slides away from under it.
+priv fn World.is_pressed_on(w: World) -> bool { !w.seat.buttons.is_empty() && !w.seat.press_bare && w.seat.press_client == w.seat.pointer.client && w.has_id(w.seat.pointer) }
+
 /// Where on its surface the pointer is.
 priv fn World.spot_on(w: World) -> (f64, f64) { (w.seat.x - w.seat.origin_x, w.seat.y - w.seat.origin_y) }
 
@@ -336,7 +340,7 @@ fn World.catch_up_pointer(mut w: World) { if w.seat.behind && w.has_id(w.seat.po
 /// `moved` false because something else did. True when it changed hands.
 priv fn refocus_pointer(mut w: World, moved: bool) -> bool {
     let old = w.seat.pointer
-    if w.keeps_pointer() || w.seat.pressing || w.reach(w.seat.x, w.seat.y) is .Held || !moved && w.stays_confined() { return false }
+    if w.keeps_pointer() || w.seat.pressing || w.reach(w.seat.x, w.seat.y) is .Held || !moved && (w.stays_confined() || w.is_pressed_on()) { return false }
     let next = aim(mut w)
     if next == old {
         if moved || !w.has_id(old) { return false }
