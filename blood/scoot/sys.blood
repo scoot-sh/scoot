@@ -29,6 +29,7 @@ pub extern service Sys {
     fn epoll_create1(flags: i32) -> i32 fails { std.os.Errno } = "epoll_create1"
     fn epoll_ctl(epoll: i32, what: i32, fd: i32, @ptr event: [u8]) -> i32 fails { std.os.Errno } = "epoll_ctl"
     fn epoll_wait(epoll: i32, @ptr mut events: [u8], most: i32, ms: i32) -> i32 fails { std.os.Errno } = "epoll_wait"
+    fn setsockopt(fd: i32, level: i32, name: i32, @ptr value: [u8], size: u32) -> i32 fails { std.os.Errno } = "setsockopt"
     fn clone(work: u64, stack: u64, flags: i32, given: u64) -> i32 fails { std.os.Errno } = "clone"
 }
 
@@ -137,11 +138,20 @@ pub fn Message.receive(mut m: Message, socket: i32, mut data: [u8], mut fds: Vec
     got.to_u64()
 }
 
-/// Whether what `receive` would read next brings descriptors. Takes nothing.
-pub fn Message.brings_files(mut m: Message, socket: i32, mut data: [u8]) -> bool needs { Sys } {
+/// How many bytes `receive` may read next without a descriptor among them, 0 for the end of
+/// all; `.None` when it would get one. Takes nothing.
+pub fn Message.plain(mut m: Message, socket: i32, mut data: [u8]) -> Option<u64> needs { Sys } fails { std.os.Errno } {
     m.aim(data, 0)
     // MSG_PEEK, MSG_DONTWAIT; MSG_CTRUNC.
-    (Sys.recvmsg(socket, mut m.header, 0x42) ?? 0) > 0 && std.bytes.load_u32_le(m.header, 48) & 8 != 0
+    let n = Sys.recvmsg(socket, mut m.header, 0x42)?
+    if std.bytes.load_u32_le(m.header, 48) & 8 != 0 { .None } else { .Some(n.to_u64()) }
+}
+
+/// A byte sent as urgent comes in its turn like any other. Else the kernel passes over it,
+/// and closes what came with it itself, while we wait.
+pub fn take_in_turn(socket: i32) needs { Sys } {
+    // SOL_SOCKET, SO_OOBINLINE.
+    let _ = Sys.setsockopt(socket, 1, 10, [1u8, 0, 0, 0], 4) ?? 0
 }
 
 /// Only memory files can be asked for their seals, so this keeps out pipes,

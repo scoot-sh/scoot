@@ -161,6 +161,14 @@ jobs:
           ln -s "$scoot"/* "$RUNNER_TEMP/hostile-bin/"
           nix develop .#blood-ci --command nix shell --inputs-from . nixpkgs#dbus nixpkgs#time --command \
             blood/bench/hostile/run.sh "$RUNNER_TEMP/hostile-bin"
+      # As a user of its own, by sudo. A control socket that takes no files needs Linux 6.16.
+      - name: Files that never close keep nobody waiting
+        if: ${{ !cancelled() }}
+        run: |
+          scoot=$(nix build --no-link --print-out-paths .#scoot-blood)/bin/scoot
+          for cases in pool,clipboard,gamma,keymap,planes unasked,many,connection,caller stuffed,ending starting,urgent,full; do
+            ONLY=$cases python3 blood/bench/hostile/stuck-files.py "$scoot"
+          done
       - name: Whatever happens at the login screen, 120 seeds
         if: ${{ !cancelled() }}
         env:

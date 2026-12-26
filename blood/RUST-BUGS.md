@@ -35,6 +35,9 @@ in e1c2ab9c6, as `blood/*.md`.
 | A17 | **The session ends, with all windows, by one character.** A key's name that holds the character with the number 0 is a panic (exit -6): in a `key` request on the control socket, and in `config.toml` as a key of `[binds]` or a combination in `[global_shortcuts]`, at the start and at a reload. It can be reached in the program as it is shipped | live | `compositor/input.rs`, `keysym_named`, and the one in `global_shortcuts.rs`; xkbcommon 0.9.0 `xkb/mod.rs:334`, `NulError` |
 | A18 | **Any program can make the whole desktop stand still for good**, without being root, by a file of a disk that it plays itself (FUSE): as a gamma table, a keymap, what is to be pasted into, a pool, or beside any request. SIGTERM does not end `scoot` then, and SIGKILL neither until that disk is gone | live | `bench/hostile/stuck-files.py`; the event loop reads and closes what clients hand over |
 | A19 | **The same by an ordinary network connection**: a program sets SO_LINGER on a TCP connection whose other end does not read, passes it to `scoot` beside any request, or to the control socket, and closes its own. `scoot` has the last of it, and its close waits for as long as the program set, up to days | live | the same, `connection` and `caller`; the kernel closes also what a message brings and nobody takes |
+| A20 | **The same while `scoot` starts a program**: it holds such a file, as with half a request or a picture's plane, and somebody starts a program or locks the screen. The program that starts gets copies of all that is open, their close waits, and `scoot` waits for it: the locker never comes | live | the same, `starting` |
+| A21 | **The same by an urgent byte** (MSG_OOB) that brings the file: `scoot` passes over the byte, and the kernel closes what came with it | live | the same, `urgent` |
+| A22 | **The same once no descriptor is free**: the kernel closes itself what does not fit | live | the same, `full` |
 
 ## scoot
 

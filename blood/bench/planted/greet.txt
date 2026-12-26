@@ -68,7 +68,7 @@ let _ = cancel_over(path)
 >>>>
 
 <<<< scootkit/proc.blood
-if files.len() > 1 { let _ = scootkit.sys.Sys.actions_dup(mut actions, files[1], 2) }
+if files.len() > 1 { steps.push(Step { file: files[1], gets: 2 }) }
 ====
 >>>>
 

@@ -676,28 +676,28 @@ pub fn serve(argv: [str], socket: i32) -> Child needs { std.sys.Env, std.os.Libc
 >>>>
 
 <<<< scootkit/proc.blood  # spawn
-        if ties == .Child || ties == .Alone { let _ = scootkit.sys.Sys.actions_open(mut actions, 2, nowhere, 1, 0) }
+        if ties == .Child || ties == .Alone { steps.push(Step { file: -1, gets: 2, how: 1 }) }
 ====
-        if ties == .Child || ties != .Alone { let _ = scootkit.sys.Sys.actions_open(mut actions, 2, nowhere, 1, 0) }
+        if ties == .Child || ties != .Alone { steps.push(Step { file: -1, gets: 2, how: 1 }) }
 >>>>
 
 <<<< scootkit/proc.blood  # spawn
-    if piped { let _ = scootkit.sys.Sys.actions_dup(mut actions, theirs, 1) } else if fed < 0 && (ties == .Child || ties == .Apart || ties == .Alone) {
+    if piped { steps.push(Step { file: theirs, gets: 1 }) } else if fed < 0 && (ties == .Child || ties == .Apart || ties == .Alone) {
 ====
-    if piped { let _ = scootkit.sys.Sys.actions_dup(mut actions, theirs, 1) } else if fed < 0 && (ties == .Child && ties == .Apart || ties == .Alone) {
+    if piped { steps.push(Step { file: theirs, gets: 1 }) } else if fed < 0 && (ties == .Child && ties == .Apart || ties == .Alone) {
 >>>>
 
 <<<< scootkit/proc.blood  # spawn
-    let _ = scootkit.sys.Sys.attrs_flags(mut attrs, (if ties == .Apart { 0x80 } else { 2 }) | 4 | 8)
+    let _ = scootkit.sys.Sys.attrs_flags(mut attrs, (if session { 0x80 } else { 2 }) | 4 | 8)
 ====
-    let _ = scootkit.sys.Sys.attrs_flags(mut attrs, (if ties != .Apart { 0x80 } else { 2 }) | 4 | 8)
+    let _ = scootkit.sys.Sys.attrs_flags(mut attrs, (if !session { 0x80 } else { 2 }) | 4 | 8)
 >>>>
 
 <<<< scootkit/proc.blood  # spawn
-    let pid: [u8; 8] = [0; 8]
+    let pid: i32 = 0
     scootkit.sys.any_pages()
 ====
-    let pid: [u8; 8] = [0; 8]
+    let pid: i32 = 0
 >>>>
 
 <<<< scootkit/proc.blood  # spawn
