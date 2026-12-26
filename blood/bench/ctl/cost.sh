@@ -9,7 +9,7 @@
 #   both trees are copies and are changed; TARGET_DIR is emptied.
 set -u
 blood_dir=$1 rust_dir=$2 target=$3 rust=$4 program=$5
-work=$(mktemp -d /tmp/blood-ctl/cost.XXXXXX)
+work=$(mktemp -d /tmp/blood-ctl-cost.XXXXXX)
 trap 'rm -rf "$work" "$target"' EXIT
 cat > "$work/inner.sh" <<'E'
 cg=/sys/fs/cgroup$(cut -d: -f3- /proc/self/cgroup)

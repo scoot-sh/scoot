@@ -71,6 +71,18 @@ test "why a download failed is said in one line" {
     assert cached_at("/c", "abc") == "/c/ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 }
 
+test "a folder's files are its slides by name, and only a name that is not UTF-8 is told of" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = a_place()?
+        std.sys.Fs.create_dir("${dir}")?
+        for name in ["b", "a", "c"] { std.sys.Fs.write("${dir}/${name}", b"x")? }
+        std.sys.Fs.create_dir("${dir}/d")?
+        let words: Vec<str> = []
+        let got = slides_in(dir, mut words)?
+        assert got == ["${dir}/a", "${dir}/b", "${dir}/c"] && words.is_empty()
+    }
+}
+
 test "a slideshow goes round all its files, in order or drawn once each" {
     let files: Vec<str> = ["a", "b", "c", "d"]
     let s = Slideshow { of: Slides { dir: "/d", every: 60, shuffle: false, style: Style {} }, output: .Some("A"), entrance: AT_ONCE, files: files.clone(), at: 1, due: 60_000_000_000 }

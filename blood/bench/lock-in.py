@@ -66,9 +66,12 @@ def greedy(dir, ready):
 
 def main():
     if known(): sys.exit('lock-in.py: not as somebody who works here, whose programs could send no descriptor meanwhile; bench/as-other.sh runs it as nobody else')
+    if not os.access(args[0], os.X_OK): sys.exit('no program to try: not run')
     n = int(args[1]) if len(args) > 1 else 64; few = os.environ.get('FILES', ''); away = None
     wrap = '/tmp/lock-in.%d' % os.getpid(); open(wrap, 'w').write(f'#!/usr/bin/env bash\n{f"ulimit -n {few}" if few else ""}\nexec "{args[0]}" "$@"\n'); os.chmod(wrap, 0o755)
     w = talk.World(wrap, f'[lock]\ncommand = ["/bin/sh", "-c", "{sys.executable} {os.path.abspath(__file__)} --locker $XDG_RUNTIME_DIR; true"]\n'); os.unlink(wrap)
+    try: first = talk.Client(At(w.dir), 'first'); first.bind('wl_shm'); first.sock.close()
+    except Exception as e: w.end(); sys.exit(f'BAD: a first client gets nothing from it: {e!r}')
     pids = []; a, b = os.pipe(); real = os.environ.get('LOCKER')
     if real: open(w.dir + '/config/scoot/config.toml', 'w').write(f'[lock]\ncommand = ["{real}"]\n'); w.ask(type='reload')
     try:
