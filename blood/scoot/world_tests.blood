@@ -553,6 +553,17 @@ fn Stage.panel(mut e: Stage, level: u32, height: u32, zone: i32, keyboard: u32, 
     (s, l)
 }
 
+test "a panel in a corner makes way for a bar, whichever came first" {
+    let e = up()
+    let (_, corner) = e.bar(3, 30, 30, 0)
+    scoot.ask.zwlr_layer_surface_v1_set_size(mut e.g.out, corner, 40, 30)
+    scoot.ask.zwlr_layer_surface_v1_set_anchor(mut e.g.out, corner, 5)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.w.clients[0].surfaces[e.w.layers[0].surface].id)
+    assert e.go() == "" && e.w.layers[0].place == Rect.sized(0, 0, 40, 30) && e.w.windows[0].slot.y0 == 12
+    let _ = e.bar(3, 20, 20, 0)
+    assert e.go() == "" && e.w.layers[1].place.y0 == 0 && e.w.layers[0].place == Rect.sized(0, 20, 40, 30) && e.w.windows[0].slot.y0 == 32
+}
+
 test "a bar keeps its room from windows, and gives it back" {
     let e = up()
     let before = e.w.windows[0].slot

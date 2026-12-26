@@ -283,3 +283,9 @@ h.popup && h.spot.client == w.popups[i].client { return } else {
 ====
  { true }
 >>>>
+
+<<<< scoot/layer.blood  # a panel in a corner that asks for room is placed before the bars
+fn Wish.keeps(k: Wish) -> bool { k.zone > 0 && k.along() != 0 }
+====
+fn Wish.keeps(k: Wish) -> bool { k.zone > 0 }
+>>>>
