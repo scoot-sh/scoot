@@ -118,7 +118,9 @@ class Inside(talk.World):
 
 
 def fingers(w):
-    h = w.host; w.known('.configure|wl_shm1.format', 'how a window comes up is another matter'); c = w.client('a'); s = c.window('a'); g = c.bind('zwp_pointer_gestures_v1'); p = c.bind('wl_seat').get_pointer(); c.l = [g.get_swipe_gesture(p), g.get_pinch_gesture(p), g.get_hold_gesture(p)]
+    h = w.host; w.known('.configure|wl_shm1.format', 'how a window comes up is another matter')
+    w.known(r'wl_pointer1\.motion\(t, 188, 138\)', "Rust takes a host's enter for a hand's motion since #1430; it is a window that came to the pointer as often")
+    c = w.client('a'); s = c.window('a'); g = c.bind('zwp_pointer_gestures_v1'); p = c.bind('wl_seat').get_pointer(); c.l = [g.get_swipe_gesture(p), g.get_pinch_gesture(p), g.get_hold_gesture(p)]
     S, P, H = ('zwp_pointer_gesture_%s_v1' % n for n in ('swipe', 'pinch', 'hold')); surface = h.of['wl_surface'][0]
     begin = lambda k, n, t=5: h.named(k, 'begin', 1, t, surface, n)
     end = lambda k, c=0, t=9: h.named(k, 'end', 1, t, c)

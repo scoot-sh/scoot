@@ -6,9 +6,9 @@ bundle Room = { Screen, std.sys.Fs }
 
 /// The pointer goes a bit further, and the screen follows.
 @budget(max_heap_allocs: 0)
-priv fn warm(mut h: Head, mut card: scoot.drm.Card, mut g: scoot.glass.Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors, now: u64) -> Gave needs { Room } { step(mut h, mut card, mut g, mut p, mut w, mut shapes, now) }
+priv fn warm(mut h: Head, mut card: scoot.drm.Card, mut g: scoot.glass.Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors, now: u64) -> Gave needs { std.sys.Env, std.sys.Clock, Room } { step(mut h, mut card, mut g, mut p, mut w, mut shapes, now) }
 
-priv fn step(mut h: Head, mut card: scoot.drm.Card, mut g: scoot.glass.Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors, now: u64) -> Gave needs { Room } {
+priv fn step(mut h: Head, mut card: scoot.drm.Card, mut g: scoot.glass.Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors, now: u64) -> Gave needs { std.sys.Env, std.sys.Clock, Room } {
     w.point(1, 60.0 + (now % 50).to_f64(), 40.0)
     p.face(w, 0)
     h.give(mut card, mut g, mut p, mut w, mut shapes, now)
@@ -33,7 +33,7 @@ test "a warm frame from the GPU to the screen takes no memory, with the pointer 
         let w = scoot.world.World.new(width, height)
         w.keymap = -1
         let p = scoot.paint.Painter.new(width, height)
-        let shapes = scootcursor.Cursors.new([], "", 0xfffc_fcfc)
+        let shapes = scootcursor.Cursors.new([], "", 0xfffc_fcfc, scootkit.reach.new())
         assert h.pave(mut card, mut g, [])
         g.screens.push(w.outputs[0].id)
         assert g.draw(mut p, mut w) == ""

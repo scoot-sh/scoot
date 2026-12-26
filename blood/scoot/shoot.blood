@@ -15,7 +15,7 @@ pub struct Card {
 }
 
 /// Gives every session that is owed something what it is owed.
-pub fn Painter.shoot(mut p: Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors) needs { scoot.sys.Sys, std.sys.Fs } {
+pub fn Painter.shoot(mut p: Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors) needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.os.Libc, scoot.sys.Sys, std.sys.Fs } {
     if !w.any_due() { return }
     for o in 0..w.outputs.len() {
         // With the pointer last, so that it is drawn once and taken off again.
@@ -25,7 +25,7 @@ pub fn Painter.shoot(mut p: Painter, mut w: scoot.world.World, mut shapes: scoot
 }
 
 /// The sessions of output `o` that are with the pointer, or those without.
-priv fn Painter.shoot_some(mut p: Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors, o: u64, paint: bool) needs { scoot.sys.Sys, std.sys.Fs } {
+priv fn Painter.shoot_some(mut p: Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors, o: u64, paint: bool) needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.os.Libc, scoot.sys.Sys, std.sys.Fs } {
     let id = w.outputs[o].id
     let under: scoot.world.Rect = scoot.world.Rect {}
     let (drawn, carded) = (false, false)
@@ -109,7 +109,7 @@ fn solidify(src: [u8], mut dst: [u8]) {
 }
 
 /// Draws the pointer on the frame, and keeps what was there.
-fn Painter.stamp(mut p: Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors) -> scoot.world.Rect needs { scoot.sys.Sys, std.sys.Fs } {
+fn Painter.stamp(mut p: Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors) -> scoot.world.Rect needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.os.Libc, scoot.sys.Sys, std.sys.Fs } {
     let .Some(at) = w.pointer_near(p.output) else { return scoot.world.Rect {} }
     let r = p.pointer_box(w, mut shapes, at.x, at.y).both(scoot.world.Rect.sized(0, 0, p.width, p.height))
     p.under.clear()
@@ -130,7 +130,7 @@ fn Painter.unstamp(mut p: Painter, r: scoot.world.Rect) {
 
 /// The whole of the pointer's picture on the output, also what is past its
 /// edges.
-fn Painter.pointer_box(mut p: Painter, w: scoot.world.World, mut shapes: scootcursor.Cursors, x: i64, y: i64) -> scoot.world.Rect needs { std.sys.Fs } {
+fn Painter.pointer_box(mut p: Painter, w: scoot.world.World, mut shapes: scootcursor.Cursors, x: i64, y: i64) -> scoot.world.Rect needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.os.Libc, std.sys.Fs } {
     if w.pointer_hidden() { return scoot.world.Rect {} }
     if w.seat.cursor is .Shape(n) {
         let size = p.shape_size(w)
@@ -143,7 +143,7 @@ fn Painter.pointer_box(mut p: Painter, w: scoot.world.World, mut shapes: scootcu
 }
 
 /// Draws the pointer alone.
-pub fn Painter.deal(mut p: Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors) needs { scoot.sys.Sys, std.sys.Fs } {
+pub fn Painter.deal(mut p: Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors) needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.os.Libc, scoot.sys.Sys, std.sys.Fs } {
     let at = w.pointer_home(p.at(w))
     let box = p.pointer_box(w, mut shapes, at.x, at.y)
     p.card.pixels.clear()

@@ -240,3 +240,115 @@ ASTRAY_NS
  else { t.give_back(mut s.world) }
 ====
 >>>>
+
+<<<< scoot/server.blood  # Server.watch, ended commands never buried while anything goes on
+    if s.children.is_empty() { s.bury_at = 0 } else if s.bury_at == 0 { s.bury_at = now + 1_000_000_000 }
+====
+    if s.children.is_empty() { s.bury_at = 0 } else { s.bury_at = now + 1_000_000_000 }
+>>>>
+
+# What the walks of the seat and of the X server are there for.
+
+<<<< scoot/xserver.blood  # Server.watch_x
+    if s.xserver.life.phase is .Shut { return }
+    if !s.xserver.is_up() {
+====
+    if s.xserver.life.phase is .Shut { return }
+    if s.xserver.is_up() {
+>>>>
+
+<<<< scoot/xserver.blood  # Server.mind_x
+                    scoot.sys.close(s.xserver.flows[i].fd)
+====
+>>>>
+
+<<<< scoot/xserver.blood  # Server.close_x
+    s.shut_x_doors()
+====
+>>>>
+
+<<<< scoot/xserver.blood  # Server.fetch
+    let (ours, theirs) = (std.bytes.load_u32_le(ends, 0).to_i32(), std.bytes.load_u32_le(ends, 4).to_i32())
+====
+    let (ours, theirs) = (std.bytes.load_u32_le(ends, 1).to_i32(), std.bytes.load_u32_le(ends, 4).to_i32())
+>>>>
+
+<<<< scoot/xserver.blood  # Server.mind_x
+            std.os.fcntl_nonblocking(p.fd, true) ?? ()
+====
+>>>>
+
+<<<< scoot/xserver.blood  # Server.hear_x
+            s.world.x.wm.now = s.world.idle.now
+====
+>>>>
+
+<<<< scoot/xserver.blood  # Server.shut_x_doors
+    s.xserver.doors = [-1; 2]
+====
+>>>>
+
+<<<< scoot/xlife.blood  # Life.end
+    l.phase = if l.failures >= FAILURES { .Shut } else { .Asleep }
+====
+    l.phase = if l.failures > FAILURES { .Shut } else { .Asleep }
+>>>>
+
+<<<< scoot/xserver.blood  # Server.flush_x
+            if code != std.os.EAGAIN { s.end_x("it hung up"); return }
+            0
+        } }
+        if n <= 0 { break }
+====
+            if code != std.os.EAGAIN { s.end_x("it hung up"); return }
+            0
+        } }
+        if n < 0 { break }
+>>>>
+
+<<<< scoot/xserver.blood  # Server.start_x
+        for fd in [theirs, far] { std.os.fcntl_nonblocking(fd, false) ?? () }
+====
+        for fd in [theirs, far] { std.os.fcntl_nonblocking(fd, true) ?? () }
+>>>>
+
+<<<< scoot/xserver.blood  # Server.flush_x
+        s.world.x.wm.out.bytes.copy_within(0, at, end - at)
+====
+        s.world.x.wm.out.bytes.copy_within(1, at, end - at)
+>>>>
+
+<<<< scoot/devices.blood  # Seat.met
+    if Libs.number_of(s.more.has, d, TABLET) != 1 { return .None }
+====
+>>>>
+
+<<<< scoot/devices.blood  # Seat.pen
+        602 => .Tip { down: Libs.number(s.more.tip, p) == 1 }
+====
+        602 => .Tip { down: Libs.number(s.more.tip, p) != 1 }
+>>>>
+
+<<<< scoot/seatd.blood  # take_device
+        if load(at) == 0 { store(at, fd.to_u32().to_u64() + 1 | id.to_u32().to_u64() << 32); return fd }
+====
+        if load(at) != 0 { store(at, fd.to_u32().to_u64() + 1 | id.to_u32().to_u64() << 32); return fd }
+>>>>
+
+<<<< scoot/seatd.blood  # Seat.open
+    if s.input == 0 || Libs.assign(assign, s.input, Libs.name(seat_name, seat)) != 0 {
+====
+    if s.input == 0 && Libs.assign(assign, s.input, Libs.name(seat_name, seat)) != 0 {
+>>>>
+
+<<<< scoot/seatd.blood  # Seat.translate
+                if Libs.number_of(s.calls.has_axis, p, axis.to_i32()) == 0 { continue }
+====
+                if Libs.number_of(s.calls.has_axis, p, axis.to_i32()) != 0 { continue }
+>>>>
+
+<<<< scoot/seatd.blood  # Seat.translate
+    if what == 1 || what == 2 { return s.met(e, what == 1) }
+====
+    if what == 1 || what != 2 { return s.met(e, what == 1) }
+>>>>

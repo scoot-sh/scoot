@@ -30,6 +30,7 @@ in e1c2ab9c6, as `blood/*.md`.
 | A12 | **A volume change goes to the wrong device** when the default one changes while it waits; a mute that comes meanwhile replaces it | read + | `scootbar/src/modules/volume/mod.rs`, `Queued` holds no device, and is one slot |
 | A13 | **Tray, media, bluetooth, the power menu and the volume stay empty until the bar is restarted**, when the socket of the bus or of the sound server was there before anyone listened on it | live + | `scoot-dbus/src/link.rs`, `wait`: no retry for a path. The volume has the same (read): `scootbar/src/modules/volume/mod.rs`, `connect` |
 | A14 | **Locked with no way in**, when the home folder, or in it `~/.XCompose`, the look or the fonts alone, is on a disk that does not answer, such as a network drive whose machine is gone: the session is locked, the field never shows, and the locker cannot even be ended with SIGTERM | live | `bench/hostile/stuck-home.py`; the home is read by the process that holds the lock |
+| A15 | **The whole desktop hangs for good**, SIGTERM or not, at a reload whose config is on a disk that does not answer, and at the start of any program with a folder of `PATH` there. With the config, the cursor theme or the home there, a session does not begin | live | `bench/hostile/stuck-desktop.py`; the event loop reads the files and starts the programs |
 
 ## scoot
 

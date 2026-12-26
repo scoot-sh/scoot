@@ -10,7 +10,12 @@ fn own_state() -> Option<str> needs { std.sys.Env } {
 
 fn Server.look_state(s: Server) -> str fails { Refused } { s.state.clone() ?? fail no("no look state directory: neither XDG_STATE_HOME nor HOME is set") }
 
-fn Server.worn_now(s: Server) -> scoot.worn.Found needs { std.sys.Fs } { if s.state is .Some(d) { scoot.worn.read(d) } else { .Absent } }
+fn Server.worn_now(mut s: Server) -> scoot.worn.Found needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, std.sys.Fs } {
+    let .Some(d) = s.state.clone() else { return .Absent }
+    if s.far.answer(look_files(d)) { return scoot.worn.read(d) }
+    s.far.missed = true
+    .Broken { why: "the look layer in ${d} cannot be read (${SILENT})" }
+}
 
 /// Makes the link in the state folder agree with the choice on record.
 priv fn mend(state: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
@@ -20,8 +25,13 @@ priv fn mend(state: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
 
 /// The look a session begins with, laid under the config that is read next.
 /// One that cannot be used is no reason not to start.
-pub fn first_look(private: bool) -> (Option<scoot.worn.Sheet>, Option<scoot.worn.Identity>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+pub fn first_look(private: bool, mut far: Disks) -> (Option<scoot.worn.Sheet>, Option<scoot.worn.Identity>) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let .Some(state) = own_state() else { return (.None, .None) }
+    if !far.answer(look_files(state)) {
+        far.missed = true
+        scoot.log.warn("could not read the look in ${state}: ${SILENT}; continuing without it until it does")
+        return (.None, .None)
+    }
     if !private { mend(state) }
     match scoot.worn.read(state) {
         .Absent => (.None, .None)
@@ -46,6 +56,7 @@ pub fn first_look(private: bool) -> (Option<scoot.worn.Sheet>, Option<scoot.worn
 pub fn Server.settle_state(mut s: Server, private: bool, runtime: str, display: str) needs { Machine } {
     let own = own_state()
     s.state = own.clone()
+    if private && own is .Some(d) && !s.far.answer(look_files(d)) { own = .None }
     let told = std.os.env("SCOOT_LOOK_STATE") ?? ""
     if private {
         let folder = "${runtime}/${scoot_look.PRIVATE}${display}"
@@ -115,7 +126,8 @@ pub fn Server.leave_state(mut s: Server) needs { Machine } {
 
 const NO_CONFIG: str = "refused: this session started with no resolvable config path (neither XDG_CONFIG_HOME nor HOME is set), so there is no file to reload; keeping the running config"
 
-/// Reads the config and the look again. What cannot be used changes nothing.
+/// Reads the config and the look again. What cannot be used changes nothing. What is on a
+/// disk that does not answer is read when that does.
 fn Server.reload(mut s: Server) -> ipc.Response needs { Machine, std.Unsafe } fails { Refused } {
     let .Some(path) = s.path.clone() else {
         s.remark("Reload failed: no config file could be resolved")
@@ -132,6 +144,10 @@ fn Server.reload(mut s: Server) -> ipc.Response needs { Machine, std.Unsafe } fa
             under = .Some(try { scoot.worn.sheet(layer.text)? } catch { scoot.options.Refused { why } => fail s.unread(path, "the look layer is refused (${why})") })
             who = .Some(layer.who)
         }
+    }
+    if !s.far.answer([path.clone()]) {
+        s.far.missed = true
+        fail s.unread(path, SILENT)
     }
     let o = try { read_options(path, under)? } catch {
         std.os.Errno { code } => {
