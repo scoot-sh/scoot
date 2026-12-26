@@ -74,6 +74,8 @@ test "a panel that was clicked has the keyboard again once the session is open" 
     let l = greet(mut e.w, 60)
     let id = l.locks(mut e.w)
     assert e.go() == "" && e.w.seat.keyboard.client == l.c
+    // Also if somebody pressed there.
+    assert e.press_at(20.0, 20.0) == ""
     scoot.ask.ext_session_lock_v1_destroy(mut l.out, id)
     e.w.guard.state = .Open
     e.w.moved = true

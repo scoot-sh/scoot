@@ -455,6 +455,29 @@ priv fn Stand.ink(r: Stand, at: scootui.draw.geom.Rect, x: i64, y: i64) -> i64 {
     n
 }
 
+test "nothing is picked from a list that is not yet shown on the output it goes to" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "${ANN}${BOB}", "")?), std.sys.Clock.Test } {
+                std.sys.Fs.write("${dir}/data/wayland-sessions/two.desktop", b"[Desktop Entry]\nName=Two\nExec=start-two\n")?
+                for people in [true, false] {
+                    let r = up_on(dir, 1280, 800)?
+                    r.clicks(if people { r.g.trim.row_at } else if r.g.trim.spots is .Some(s) { s.chip } else { scootui.draw.geom.NONE })
+                    let list = if people { r.g.trim.menu_at } else { r.g.trim.listed_at }
+                    let (x, y) = (list.x + list.w / 2, list.y + list.h / 4)
+                    assert r.g.spot(x, y) is .Some(.Among(0) | .Session(0))
+                    // The output it is on goes, and another has the card.
+                    r.g.untrim()
+                    assert r.g.controls.open != .Nothing && r.g.spot(x, y) is .None && r.g.trim.menu_at.is_empty() && r.g.trim.listed_at.is_empty()
+                    r.go(600)
+                    assert (if people { r.g.trim.menu_at } else { r.g.trim.listed_at }) == list
+                    r.close()
+                }
+            }
+        }?
+    }
+}
+
 test "an open list goes with the corner when the output becomes too small for both" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
         std.r#test.with_temp_dir("login") { dir =>

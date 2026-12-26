@@ -849,3 +849,44 @@ test "a window that says its shadow is as wide as a number can be goes, and not 
         }
     }
 }
+
+test "a window that was refused does not come forward under the lock" {
+    for shut in [false, true] {
+        let b = two_servers(120)
+        let first = b.make(false)
+        b.is_process(first, 100)
+        b.show(first)
+        assert b.run() == ""
+        let token = b.w.tokens.for_command(b.w.idle.now) ?? ""
+        b.w.tokens.started(10)
+        let next = b.make(false)
+        b.is_process(next, 40)
+        b.name(next, "_NET_STARTUP_ID", token)
+        b.show(next)
+        assert b.run() == "" && b.has_focus(first) && b.w.x.awaits_end()
+        let l = greet(mut b.w, 60)
+        let id = if shut { l.locks(mut b.w) } else { 0 }
+        assert b.run() == ""
+        b.w.child_ended(10)
+        assert b.run() == "" && !b.w.x.awaits_end()
+        if shut {
+            b.w.shows()
+            scoot.ask.ext_session_lock_v1_unlock_and_destroy(mut l.out, id)
+            l.say(mut b.w)
+            assert b.run() == "" && !b.w.guard.is_shut()
+        }
+        assert b.has_focus(next) == !shut
+        b.w.tidings.clear()
+    }
+}
+
+test "under the lock an X client may not drag, and it is said why" {
+    let (b, i, _, _, _) = meeting()
+    let (x, y) = middle(b.w, b.window(i))
+    b.w.point(1, x, y)
+    b.w.button(2, 0x110, true)
+    b.w.shut()
+    b.t.own(b.t.atom("XdndSelection"), b.seen[i].x)
+    assert b.run() == "" && b.w.seat.drag is .None && b.w.x.said.any({ s => s.contains("the session is locked") })
+    b.w.tidings.clear()
+}

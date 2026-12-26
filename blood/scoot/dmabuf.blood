@@ -291,9 +291,9 @@ pub fn see_through(code: u32) -> bool {
 pub fn World.tried(mut w: World, t: Trial, key: u64, size: i64) {
     let c = t.client
     let p = w.clients[c].table.get(t.params).slot
-    let i: u64 = 0
-    while i < w.clients[c].buffers.len() && (w.clients[c].buffers[i].object || w.clients[c].buffers[i].shown > 0) { i += 1 }
-    let id = if w.clients[c].failed || key == 0 || i >= MAX_BUFFERS { 0 } else if t.id != 0 { t.id } else { w.clients[c].table.make(scoot.wire.Object { kind: .WlBuffer, version: 1, slot: i.to_u32() }) }
+    let place = w.place_for_buffer(c)
+    let i = (place ?? 0).to_u64()
+    let id = if w.clients[c].failed || key == 0 || place is .None { 0 } else if t.id != 0 { t.id } else { w.clients[c].table.make(scoot.wire.Object { kind: .WlBuffer, version: 1, slot: i.to_u32() }) }
     if id == 0 {
         if key != 0 { w.unused.push(key) }
         drop_planes(mut w, c, p)

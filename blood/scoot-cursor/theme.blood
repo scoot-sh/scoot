@@ -64,7 +64,8 @@ fn walk(dirs: [str], theme: str, name: str, mut been: Vec<str>, mut reach: scoot
     for i in 0..dirs.len() {
         let d = dirs[i]
         if !near[i] || !(kind_of("${d}/${theme}") is .Some(.Dir)) { continue }
-        let index = std.sys.Fs.read_text("${d}/${theme}/index.theme") catch { _ => "" }
+        // Only a file: a FIFO would hold the desktop.
+        let index = if kind_of("${d}/${theme}/index.theme") is .Some(.File) { std.sys.Fs.read_text("${d}/${theme}/index.theme") catch { _ => "" } } else { "" }
         let next = parent(index) ?? "default"
         if been.contains(next) { continue }
         if walk(dirs, next, name, mut been, mut reach) is .Some(p) { return .Some(p.clone()) }

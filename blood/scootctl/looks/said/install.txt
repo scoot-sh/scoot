@@ -1,4 +1,4 @@
-< mkdir -p gift/apps; sed 's/"one"/"gift"/' looks/one/look.toml > gift/look.toml; echo "vim.g.colors_name = 'gift'" > gift/apps/nvim.lua; echo free > gift/LICENSE
+< mkdir -p gift/apps me/data/scoot/installed-looks/.install-gift-4194305; echo left > me/data/scoot/installed-looks/.install-gift-4194305/look.toml; sed 's/"one"/"gift"/' looks/one/look.toml > gift/look.toml; echo "vim.g.colors_name = 'gift'" > gift/apps/nvim.lua; echo free > gift/LICENSE
 $ install @/gift
 installed: gift
 dropped without --trust: apps/nvim.lua

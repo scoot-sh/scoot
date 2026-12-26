@@ -170,7 +170,8 @@ pub fn change(d: Draft, w: Wish, last: Option<scoot_look.Record>, rendered: str,
     let next = scoot_look.Record { name: d.name.clone(), rendered: rendered.clone(), generation: 1, by: .Some(w.by.clone()), declared: declared.clone(), wallpaper: worn.clone() }
     let trial: Option<Pending> = .None
     if last is .Some(l) {
-        next.generation = l.generation + 1
+        // A record may hold any number; it only has to be another one.
+        next.generation = l.generation.wrapping_add(1)
         next.toolkit = l.toolkit
         next.wrote = l.wrote.clone()
         next.before = l.before.clone()

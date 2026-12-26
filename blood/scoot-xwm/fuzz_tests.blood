@@ -7,7 +7,7 @@ priv fn anything(mut t: Toy, mut d: std.Tape) {
     let other: u32 = 0x400001 + (d.pick(3).to_u32() << 21) + d.pick(4).to_u32()
     let words: [u32; 6] = [0, 1, id, other, 0xffffffff, FIRST_ATOM + d.pick(80).to_u32()]
     let i = t.find(id) ?? 0
-    match d.pick(16) {
+    match d.pick(18) {
         0 | 1 => if i == 0 {
             t.create(id, Box4 { x: d.pick(500).to_i32() - 100, w: 1 + d.pick(500).to_u32(), h: 1 + d.pick(500).to_u32() })
             let k = t.find(id) ?? 0
@@ -31,7 +31,7 @@ priv fn anything(mut t: Toy, mut d: std.Tape) {
             t.message([ROOT, window][d.pick(2)], window, FIRST_ATOM + d.pick(NAMES.len()).to_u32(), [words[d.pick(6)], words[d.pick(6)], words[d.pick(6)], words[d.pick(6)], words[d.pick(6)]])
         }
         12 => t.own([PRIMARY, t.atom("CLIPBOARD"), t.atom("XdndSelection")][d.pick(3)], if i != 0 && d.pick(4) != 0 { id } else { 0 })
-        13 => if i != 0 { t.convert(id, [PRIMARY, t.atom("CLIPBOARD"), t.atom("XdndSelection")][d.pick(3)], [t.atom("TARGETS"), t.atom("a/a"), t.atom("UTF8_STRING")][d.pick(3)], [0u32, t.atom("P")][d.pick(2)]) }
+        13 => if i != 0 { t.convert([id, id, ROOT, frame_of(t, id)][d.pick(4)], [PRIMARY, t.atom("CLIPBOARD"), t.atom("XdndSelection")][d.pick(3)], [t.atom("TARGETS"), t.atom("a/a"), t.atom("UTF8_STRING")][d.pick(3)], [0u32, t.atom("P")][d.pick(2)]) }
         14 => if t.mail.len() > 0 {
             // An owner answers, in its way.
             let m = t.mail.try_remove(d.pick(t.mail.len())) ?? Mail { to: 0, bytes: [] }
@@ -42,6 +42,14 @@ priv fn anything(mut t: Toy, mut d: std.Tape) {
                 answer(mut t, r, if d.pick(5) == 0 { 0 } else { r[5] })
             }
         }
+        15 => {
+            // What it says the server did.
+            let e = packet([11u8, 17, 19, 20, 22, 23, 28, 30, OWNERS][d.pick(9)], 0, t.seq, [ROOT, [id, ROOT, frame_of(t, id)][d.pick(3)], words[d.pick(6)], words[d.pick(6)], words[d.pick(6)], 1 << 16])
+            if e[0] == 11 { e.put_u16_le(2, d.pick(65_536).to_u16()) }
+            t.send(ROOT, SUBSTRUCTURE | REDIRECT, e)
+        }
+        // What the server asks, for a client that takes this side's windows for its own.
+        16 => t.said.push(packet([19u8, 20, 23][d.pick(3)], 0, t.seq, [ROOT, [ROOT, frame_of(t, id), t.w.us][d.pick(3)], 1, 0, pair(9, 9), 15 << 16]))
         _ => t.said.push(packet(23, 0, t.seq, [ROOT, id, 0, pair(d.pick(99).to_i32(), 3), pair(d.pick(900).to_i32(), 40), d.pick(128).to_u32() << 16]))
     }
 }
@@ -88,6 +96,7 @@ priv fn compositor(mut t: Toy, mut d: std.Tape) {
 priv fn wrong(t: Toy) -> str {
     if !t.broken.is_empty() { return t.broken.clone() }
     if t.w.phase is .Lost { return "lost" }
+    if t.panes[0].mask & ~PROPERTY != SUBSTRUCTURE | REDIRECT { return "the screen is heard of no more" }
     let framed: u64 = 0
     for x in t.w.windows {
         let there = t.find(x.id) ?? 0
@@ -96,6 +105,7 @@ priv fn wrong(t: Toy) -> str {
             framed += 1
             if t.panes[there].parent != f || !t.panes[there].mapped { return "a framed window is not in its frame" }
             if !t.held.contains(x.id) { return "a framed window is not held" }
+            if t.panes[t.find(f) ?? 0].mask != SUBSTRUCTURE | REDIRECT { return "a frame is heard of no more" }
         } else if x.stand is .Loose { if !t.loose.contains(x.id) { return "a menu is not held" } } else if !(x.stand is .Spare) { return "a window is still being read" }
     }
     if t.held.len() != framed { return "a window is held for nothing" }

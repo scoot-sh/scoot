@@ -210,6 +210,9 @@ test "behind a lock an input method hears nothing but the end of what it held" {
     d.e.w.set_mods([1, 0, 0, 0])
     assert l.hear(mut d.e.w) == "" && l.times(KEYBOARD, 3) == 2
     assert d.m.hear(mut d.e.w) == "" && said(d.m, grab) == [1u32] && d.go() == ""
+    // Another layout has it know the keys, not which are down.
+    d.e.w.change_keymap(d.e.w.keymap, d.e.w.keymap_size, [1, 0, 0, 0])
+    assert d.m.hear(mut d.e.w) == "" && d.m.times(grab, 2) == 0 && l.hear(mut d.e.w) == "" && l.times(KEYBOARD, 4) == 1
     d.e.w.tidings.clear()
 }
 

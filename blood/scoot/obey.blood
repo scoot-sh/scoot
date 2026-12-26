@@ -40,7 +40,7 @@ fn no(why: str) -> Refused { Refused { why: why.clone() } }
 const SHUT: str = "refused: the session is locked; window-management actions are not available until the lock client unlocks it (injected keyboard and pointer input still works, and reaches only the lock screen)"
 
 /// Does one request and says how it went.
-priv fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response needs { Machine, std.Unsafe } fails { Refused } {
+fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response needs { Machine, std.Unsafe } fails { Refused } {
     let time = millis(std.sys.Clock.now())
     match r {
         .Version => { return .Version { version: scootkit.version.VERSION, protocol: ipc.PROTOCOL_VERSION } }
@@ -56,6 +56,8 @@ priv fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response ne
             let id = output ?? s.world.outputs[0].id
             let .Some(o) = s.world.output_at(id) else { fail no("output ${id} cannot be captured: this session has no such output") }
             if !s.world.outputs[o].powered { fail no("output ${id} cannot be captured: it is powered off (power it on first)") }
+            // A lock may have been asked for in this very turn: nothing of the session then.
+            s.world.settle()
             if s.world.changed { s.paint() }
             s.recall()
             let png = s.painter.png(mut s.world, o, cursor ?? ipc.SCREENSHOT_CURSOR_DEFAULT, mut s.shapes)

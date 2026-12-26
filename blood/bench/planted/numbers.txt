@@ -30,6 +30,18 @@ std.num.min(radius, std.num.max(std.num.min(clip.width(), clip.height()) / 2, 0)
 std.num.min(radius, std.num.max(std.num.min(clip.width(), clip.height()) * 4, 0))
 >>>>
 
+<<<< scoot/buffer.blood
+if w.is_x(c) { MAX_X_BUFFERS } else { MAX_BUFFERS }
+====
+MAX_BUFFERS
+>>>>
+
+<<<< scoot/dmabuf.blood
+let place = w.place_for_buffer(c)
+====
+let place = if w.clients[c].buffers.len() < MAX_BUFFERS { w.place_for_buffer(c) } else { Option<u32>.None }
+>>>>
+
 <<<< scoot/sync.blood
 if w.is_x(c) { MAX_X_TIMELINES } else { MAX_TIMELINES }
 ====
@@ -46,4 +58,68 @@ MAX_HELD
 std.num.clamp(w.most_pools.to_u64() / 8, MAX_HELD, MAX_X_HELD)
 ====
 MAX_X_HELD
+>>>>
+
+# And those that would end a program for good: the file that holds one stays.
+
+<<<< scootctl/looks/apply.blood
+l.generation.wrapping_add(1)
+====
+l.generation + 1
+>>>>
+
+<<<< scootctl/looks/swap.blood
+r.generation = reached.wrapping_add(1)
+====
+r.generation = reached + 1
+>>>>
+
+<<<< scootctl/looks/swap.blood
+last.generation.wrapping_add(1)
+====
+last.generation + 1
+>>>>
+
+<<<< scootnotify/aim.blood
+    if !near(width) || !near(height) { return .None }
+====
+    if !near(width) { return .None }
+>>>>
+
+<<<< scootnotify/aim.blood
+if n is .Some(x) && near(x) {
+====
+if n is .Some(x) && x.abs() <= 1_000_000_000 {
+>>>>
+
+# Numbers that a bus message brings (see bench/hostile/busnumbers.py).
+
+<<<< scootnotify/picture.blood
+|| l.height < 1 || l.stride < 1 ||
+====
+|| l.height < 1 ||
+>>>>
+
+<<<< scootnotify/arrival.blood
+std.num.min(r.u32(d), 100).to_u8()
+====
+r.u32(d).to_u8()
+>>>>
+
+<<<< scootnotify/arrival.blood
+std.num.clamp(r.i32(d), 0, 100)
+====
+std.num.min(r.i32(d), 100)
+>>>>
+
+<<<< scoot-dbus/item.blood
+ || p.width > MAX_SIDE || p.height > MAX_SIDE { continue }
+====
+ { continue }
+>>>>
+
+<<<< scoot/logind.blood
+.Some(std.num.clamp(n, LEAST_NS / 1000, MOST_NS / 1000) * 1000)
+====
+.Some(std.num.clamp(n * 1000, LEAST_NS, MOST_NS))
 >>>>

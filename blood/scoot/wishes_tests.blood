@@ -63,6 +63,15 @@ test "a token of who was just used brings a window forward, for a while" {
     assert !forward(mut e, serial, first, 0)
 }
 
+test "behind a lock no token brings a window forward, and it is spent" {
+    let e = up()
+    let first = pair(mut e)
+    let serial = e.w.tokens.last_serial()
+    e.w.shut()
+    assert !forward(mut e, serial, first, 0) && e.w.tokens.count() == 0
+    e.w.tidings.clear()
+}
+
 test "one color comes to the same in every depth" {
     let all = std.u32.MAX
     assert flat_color([all, 0, 0, all], 1.0) == 0xffff0000 && flat_color([all, all, all, all], 0.5) == 0x80808080 && flat_color([0; 4], 1.0) == 0

@@ -66,6 +66,33 @@ test "only commands that are new to the file are run" {
     } }
 }
 
+test "behind a lock a new file starts no command, and the next reload after it does" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("")?
+        r.house.server.path = .Some("${r.house.dir}/config.toml")
+        r.config("[autostart]\ncommands = [\"spawn sleep 30\"]\n")?
+        r.says(locks())
+        assert r.reload().contains("skipped while locked") && r.house.server.children.is_empty()
+        // Nor is what was there taken for done, or forgotten.
+        r.config("[appearance]\nbackground_color = \"#ff0000\"\n")?
+        assert r.reload() == "appearance.background_color|"
+        r.config("[autostart]\ncommands = [\"spawn sleep 30\"]\n")?
+        r.says(unlocks())
+        assert r.reload().contains("autostart.commands|") && r.house.server.children.len() == 1
+        r.close()
+        // A file that no longer names it, read behind the lock, does not have it run again later.
+        let r = room("[autostart]\ncommands = [\"spawn sleep 0\"]\n")?
+        r.house.server.path = .Some("${r.house.dir}/config.toml")
+        r.says(locks())
+        r.config("")?
+        assert r.reload() == "|" && r.house.server.world.guard.is_shut()
+        r.config("[autostart]\ncommands = [\"spawn sleep 0\"]\n")?
+        r.says(unlocks())
+        assert !r.house.server.world.guard.is_shut() && r.reload() == "|"
+        r.close()
+    } }
+}
+
 test "a shortcut has the key the file gives it, and loses to a binding" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room("[global_shortcuts]\n\"a:b\" = \"F5\"\n")?

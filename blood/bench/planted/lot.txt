@@ -2,7 +2,7 @@
 # planted (TESTS.md, "Bugs drawn by lot"). The tests that see them now came after.
 
 <<<< scootctl/looks/apply.blood  # change
-        next.generation = l.generation + 1
+        next.generation = l.generation.wrapping_add(1)
 ====
 >>>>
 
@@ -821,9 +821,9 @@ pub fn bell_from(bells: [BellSpot], output: Option<str>, one_output: bool, corne
     let left = if corner.left { margin[3] } else { w - margin[2] - width }
 >>>>
 <<<< scootnotify/aim.blood  # area
-            if n is .Some(x) && x.abs() <= 1_000_000_000 { r[i] = x } else { whole = false }
+            if n is .Some(x) && near(x) { r[i] = x } else { whole = false }
 ====
-            if n is .Some(x) && x.abs() <= 1_000_000_000 { r[i] = x } else { whole = true }
+            if n is .Some(x) && near(x) { r[i] = x } else { whole = true }
 >>>>
 <<<< scootnotify/daemon.blood  # House.reload
         h.s.follow(c, t)
@@ -2485,7 +2485,7 @@ priv fn is_ascii_blank(c: u8) -> bool { c == ' ' || c >= 9 && c < 13 && c != 11 
 <<<< scootlaunch/files.blood  # settings
         while bytes.len() <= scootlaunch.config.MAX && bytes.read_from_fd(fd, 4096)? > 0 {}
 ====
-        while bytes.len() <= scootlaunch.config.MAX && bytes.read_from_fd(fd, 4096)? > 1 {}
+        while bytes.len() <= scootlaunch.config.MAX && bytes.read_from_fd(fd, 4096)? > 4096 {}
 >>>>
 
 <<<< scootlaunch/looks/behind.blood  # Behind.paint
