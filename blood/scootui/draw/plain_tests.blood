@@ -109,7 +109,7 @@ priv fn some_picture(mut t: std.Tape) -> Picture {
 /// a distance is rounded on the way.
 priv fn paint_one(mut t: std.Tape, mut fast: Layer, mut slow: Layer) -> (str, u32) {
     let (r, ink) = (some_shape(mut t, fast), some_ink(mut t))
-    match t.pick(21) {
+    match t.pick(22) {
         0 => {
             fast.fill(r, ink)
             slow.each { x, y, u => inked(u, ink.color, part(ink.alpha * covers_of(r, x, y))) }
@@ -275,6 +275,18 @@ priv fn paint_one(mut t: std.Tape, mut fast: Layer, mut slow: Layer) -> (str, u3
                 inked(u, ink.color, a)
             } } }
             ("disc ${cx},${cy} ${radius} ${ink.alpha}", 1)
+        }
+        20 => {
+            // A capsule, which is never higher than it is wide, or a line of some width all around it.
+            let (width, pill) = (t.pick(5).to_i64(), scootui.draw.geom.Rect { w: std.num.max(r.rect.w, r.rect.h), ..r.rect })
+            if width == 0 { scootui.draw.field.capsule(mut fast, pill, ink.color) } else { scootui.draw.field.outline(mut fast, pill, width, ink) }
+            let (h, w) = (pill.h.to_f64() / 2.0, pill.w.to_f64())
+            slow.each { x, y, u => {
+                let far = from_stroke(x.to_f64() + 0.5 - pill.x.to_f64(), y.to_f64() + 0.5 - pill.y.to_f64(), h, h, w - h, h) - h
+                let share = std.f64.clamp(if width == 0 { 0.5 - far } else { std.f64.min(far + 0.5, width.to_f64() - far + 0.5) }, 0.0, 1.0)
+                inked(u, ink.color, (share * (if width == 0 { 255.0 } else { ink.alpha.to_f64() })).round().to_u32())
+            } }
+            ("capsule ${where(pill)} ${width} ${ink.alpha}", 1)
         }
         19 => {
             let (icon, side, scale) = ([scootui.draw.icon.Icon.Caps, .Lock, .Alert][t.pick(3)], 8 + t.pick(40).to_i64(), [1.0f32, 1.5, 2.0][t.pick(3)])

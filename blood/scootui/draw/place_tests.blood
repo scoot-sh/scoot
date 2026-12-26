@@ -13,3 +13,5 @@ test "a person's name stands beside the picture, on the side that looks to the m
         }
     }
 }
+
+test "a line is one pixel at the first scale and as many more at each other" { for scale in 1i64..5 { assert Place.new(1920 * scale, 1080 * scale, scale, .Left).card.px == scale } }

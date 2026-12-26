@@ -329,3 +329,16 @@ test "the ground kept for the keys is the ground, and only from the first key on
         }
     }
 }
+
+test "a layout without a letter has no badge" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let k = kit(scootui.draw.look.Look.default())?
+        let s = scootui.draw.screen.Screen.fit(1280, 720, 1, mut k, .None)
+        let card = idle()
+        let plain = shown(mut s, mut k, card, 0)
+        card.layout = "de"
+        assert shown(mut s, mut k, card, 0) != plain
+        card.layout = " \t"
+        assert shown(mut s, mut k, card, 0) == plain
+    }
+}
