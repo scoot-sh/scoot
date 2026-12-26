@@ -6,9 +6,9 @@ SHOW=1 says each thing that was tried, LEFT=1 what no part has met; SCENES_AT_ON
 import collections, os, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import bar, blocks, clock, commands, config, desk, effects, flags, keys, looks, messages, paper, read, settings
+import bar, blocks, clock, commands, config, desk, effects, flags, keys, looks, messages, paper, read, reference, settings
 
-PARTS = dict(config=config, effects=effects, keys=keys, commands=commands, messages=messages, blocks=blocks, looks=looks, clock=clock, desk=desk, flags=flags, icons=bar, paper=paper, bar=settings.Of('bar.toml'), modules=settings.Of('bar.toml', page='modules.md'), notify=settings.Of('notify.toml', 'launch.toml', page='scootnotify/|scootlaunch/'))
+PARTS = dict(config=config, effects=effects, keys=keys, commands=commands, messages=messages, blocks=blocks, looks=looks, clock=clock, desk=desk, flags=flags, icons=bar, paper=paper, reference=reference, bar=settings.Of('bar.toml'), modules=settings.Of('bar.toml', page='modules.md'), notify=settings.Of('notify.toml', 'launch.toml', page='scootnotify/|scootlaunch/'))
 
 
 WRONG = os.path.dirname(os.path.realpath(__file__)) + '/wrong-pages.txt'
