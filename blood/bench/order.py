@@ -5,8 +5,8 @@ their first call. The linker lays them side by side (nix/blood-apps.nix), so a p
 that rests has less of itself in memory: the kernel maps 64 KB around every page touched.
 
 SYMBOLS_DIR holds the programs built with "blood build --release --symbols", and as
-scootlock-check a checker that asks no real PAM. The actions are those of speed.py, a popup and
-a tooltip of the bar, the switcher and text login of memory-parts.py, and the login screen of greet-scenes.sh; FONT
+scootlock-check a checker that asks no real PAM. The actions are those of speed.py, the bar's
+popups, tooltips and toast, the switcher and text login of memory-parts.py, and the login screen of greet-scenes.sh; FONT
 and LOOKS as there. Needs cc, on 64-bit ARM; on x86 nearly all names are the same (124 of the
 portal's 134). Run it under "unshare -rm": the login and the lock hide their memory from
 their own user, and greet-scenes.sh hides the system's bus. A name that is gone is passed
@@ -15,9 +15,9 @@ import os, re, shutil, subprocess, sys, tempfile, time
 if len(sys.argv) < 4: sys.exit(__doc__)
 HERE = os.path.dirname(os.path.realpath(__file__)); FROM, RUST, OUT = map(os.path.realpath, sys.argv[1:4]); wanted = sys.argv[4:]
 top = tempfile.mkdtemp(prefix="blood-order-")
-def part(name, end, *argv):
-    """A bench's own scenes, without its rounds."""
-    file = HERE + "/" + name; space = {"__file__": file, "__name__": name}; kept, sys.argv = sys.argv, [name, RUST, top, "1", *argv]
+def part(name, end, *argv, given=None):
+    """A bench's own scenes, without its rounds; with the arguments `given`, if it takes others."""
+    file = HERE + "/" + name; space = {"__file__": file, "__name__": name}; kept, sys.argv = sys.argv, [name, *(given or [RUST, top, "1", *argv])]
     scenes, found, _ = open(file).read().partition(end)
     if not found: sys.exit("%s has no \"%s\", where its rounds begin" % (name, end))
     try: exec(compile(scenes, file, "exec"), space)
@@ -55,10 +55,18 @@ try:
             point("click", 1882, 26); point("click", 1882, 26); point("click", 1882, 26)
             point("move", 1820, 26); time.sleep(1.5); point("move", 900, 600)
         finally: w.close()
+    def kinds():
+        """Each kind of popup, a tooltip and a toast, of bars with a config and with something to tell."""
+        space = part("popup-kinds.py", "os.makedirs(popups.DIR", given=[top + "/kinds", RUST + "/scootbar", top + "/scootbar", RUST + "/scoot"])
+        os.makedirs(top + "/kinds", exist_ok=True); kept = dict(os.environ)
+        def all():
+            for kind in space["volume"], space["power"], space["tray"], space["tip"], "toast": space["one"]("blood", top + "/scootbar", kind, {})
+        try: space["popups"].on_a_screen(all)
+        finally: os.environ.clear(); os.environ.update(kept)
     DOES = {
         # Also as the client that "scoot msg" is.
         "scoot": [lambda: speed["scoot"]("blood"), client],
-        "scootbar": [lambda: speed["bar"]("blood"), popups],
+        "scootbar": [lambda: speed["bar"]("blood"), popups, kinds],
         "scootbg": [lambda: speed["background"]("blood")],
         "scootlaunch": [lambda: speed["launcher"]("blood"), lambda: quiet("switcher", True), lambda: speed["gallery"]("blood")],
         "scootnotify": [lambda: speed["notify"]("blood")],
