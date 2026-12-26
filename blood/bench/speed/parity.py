@@ -110,6 +110,8 @@ def about(where, key):
     return "the file is not used" if "could not" in said else "unknown" if "unknown" in said else "refused" if re.search(r"invalid|expected|refus|must|takes|ignor|wrong", said) else "taken", " ".join(lines)[:140]
 for key in ["zz-not-there"] + (rust_tree / "site/config-keys/config.toml.txt").read_text().split():
     r, b = about(rust, key), about(folder, key)
+    # A table that is none costs Rust the whole file, and Blood that table alone: see PARITY.md.
+    if (r[0], b[0]) == ("the file is not used", "refused") and "." not in key: b = r
     row("setting of config.toml", key, "" if r[0] == b[0] else "%s, Rust %s: %s <> %s" % (b[0], r[0], b[1], r[1]), key.replace(".**", "").replace(".*", "").split(".")[-1])
 for key in ["zz-not-there"] + (rust_tree / "site/config-keys/look.toml.txt").read_text().split():
     d = pathlib.Path(top) / "alook"; shutil.rmtree(d, ignore_errors=True); shutil.copytree(rust_tree / "looks/afterglow", d)

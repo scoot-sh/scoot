@@ -199,7 +199,7 @@ apart package/distro-plants.py: it plants bugs, and a survivor ends it badly
 apart package/package.sh: package/package-plants.py plants bugs for it
 apart package/package-plants.py: it plants bugs, and a survivor ends it badly
 apart mutants: a list of survivors is what it is for
-needs compositor/kms-layout.sh (headers in KMS): bash compositor/kms-layout.sh $KMS
+apart compositor/kms-layout.sh: it runs none of our programs; with another number in drm.blood it is red
 # [measures]
 counts speed/all-speed.py
 counts speed/app-cost.py

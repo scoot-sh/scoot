@@ -198,8 +198,9 @@ test "a machine that is to sleep while the locker is being tried waits for that"
         scoot.server.later(scoot.server.NOON)
         for how in [Trial.Works, .Fails, .Hangs] {
             let dir = scoot.server.locker("")?
-            // It cannot lock either, so the session is shut without it.
-            scoot.server.does(dir, "[ \"$$1\" = --check ] || exit 1\nwhile [ ! -e ${dir}/go ]; do sleep .01; done\nexit ${if how is .Works { "0" } else { "1" }}")?
+            // It cannot lock either, so the session is shut without it. It gives up by
+            // itself: a test that fails before the end leaves it running.
+            scoot.server.does(dir, "[ \"$$1\" = --check ] || exit 1\nn=0; while [ ! -e ${dir}/go ] && [ $$n -lt 3000 ]; do n=$$((n+1)); sleep .01; done\nexit ${if how is .Works { "0" } else { "1" }}")?
             let p = play("[lock]\ncommand = [\"${dir}/scootlock\"]\n")?
             assert p.house.server.tries_locker()
             let delay = p.delays()?

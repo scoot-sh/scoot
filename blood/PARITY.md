@@ -60,7 +60,7 @@ or without the `font` that cannot be used, and say the file, the line and why on
 in the launcher's empty field). `scootbar msg reload` takes the mended file, and refuses a broken one as before; `--check` still ends with 1,
 as does a named file that cannot be read. Rust's end with 1 and show nothing (RUST-BUGS.md, B20 and L11). `bench/hostile/wrong-start.py`.
 A list where `config.toml` has a table (`scroll = [60]`, `autostart = []`) costs that table alone and is noted; Rust fills the settings from it
-by their order in its source.
+by their order in its source, or does not use the file at all.
 `bench/hostile/wrong-settings.py` gives every setting of the four files 28 wrong values each, in both programs: 16,652 in all, and in none
 does Blood use less of the file or say less than Rust, but for such lists.
 `launch.toml` has to be a file, as `bar.toml` has in both: a pipe is refused, also as `--config <(…)`, which Rust's reads
