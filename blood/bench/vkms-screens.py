@@ -4,6 +4,9 @@ and by the Rust compositor: what the card shows is read by another program
 (vkms-see.py) and must be the same picture, and the same as a screenshot.
     vkms-screens.py RUST_SCOOT BLOOD_SCOOT [SCENE...]
     REFUSE_SO=refuse.so vkms-screens.py RUST_SCOOT BLOOD_SCOOT refusals
+    ROUNDS=12 vkms-screens.py BEFORE AFTER frames
+BEFORE plays twice in each round, which shows how far apart equal programs are.
+ONLY="gpu | a client's own buffer" times that row alone.
 The second lets the card and the GPU say no (vkms-refuse.c).
 Needs sudo, vkms, and SEATD as vkms-room.sh does."""
 import atexit, importlib.util, json, os, re, struct, subprocess, sys, tempfile, time
@@ -160,6 +163,43 @@ def cost(scoot, how, frames=240):
     out.append(((spent() - at) / frames, frames / (time.time() - clock)))
     assert w.end()[0] in (0, 143)
     return out
+
+
+
+def frames(scoot, how, n=120):
+    """Processor milliseconds a frame on the way to the card: a line of text and all
+    of the screen from shared memory, and a client's own buffer over the screen."""
+    w = Screen(scoot, '--renderer', how); out = {}; only = os.environ.get('ONLY', '')
+    spent = lambda: sum(int(open(f'/proc/{w.pid}/task/{t}/schedstat').read().split()[0]) for t in os.listdir(f'/proc/{w.pid}/task')) / 1e6
+
+    def play(what, c, s, bs, *part):
+        if only and what not in only: return
+        w.still(300); c.sync(); c.got.clear(); at = spent()
+        for i in range(n):
+            call = s.frame(); s.attach(bs[i % 3], 0, 0); s.damage_buffer(*part); s.commit(); end = time.time() + 1
+            while not any(t is call for t, _, _ in c.got) and time.time() < end: c.hear(0.1)
+            c.got.clear()
+        out[what] = (spent() - at) / n
+
+    fill = lambda c, s: (s.top.set_fullscreen(None), c.sync(), w.still(), c.sync(), s.xdg.ack_configure(c.value(s.xdg.label, 'configure')))
+    c = w.client('a'); s = c.window('a', 0xff336699, (500, 700)); bs = [c.buffer(500, 700, 0xff000000 | k * 0x204060) for k in range(1, 4)]; play('a line of text', c, s, bs, 0, 300, 500, 20)
+    fill(c, s); bs = [c.buffer(W, H, 0xff000000 | k * 0x204060) for k in range(1, 4)]; play('the whole screen', c, s, bs, 0, 0, W, H); c.sock.close(); w.clients.remove(c)
+    c = d._client(w); s = d._window(c, W, H); fill(c, s); bs = [d._params(c, (d.dmabuf(bytes([60 * k] * 4) * (W * H))[0], 0, W * 4)).create_immed(W, H, d.XR, 0) for k in range(3)]; play("a client's own buffer", c, s, bs, 0, 0, W, H)
+    code, said = w.end(); assert code in (0, 143), said
+    return out
+
+
+def all_frames(before, after):
+    import statistics
+    got, names, order = {}, {'before': before, 'after': after, 'again': before}, ['before', 'after', 'again']
+    for r in range(int(os.environ.get('ROUNDS', 12))):
+        for how in ('cpu', 'gpu'):
+            if how not in os.environ.get('ONLY', how): continue
+            # Each comes first, second and last as often.
+            for name in (order[r % 3:] + order[:r % 3])[::1 if r % 2 else -1]:
+                for what, ms in frames(names[name], how).items(): got.setdefault((how, what), {n: [] for n in names})[name].append(ms); print(f'round {r} | {how} | {what} | {name} | {ms:.4f}', flush=True)
+    for (how, what), x in got.items():
+        a = x['before']; print(f'{how} | {what} | {statistics.median(a):.4f} ms before' + ''.join(f'; {n} {statistics.median(x[n]):.4f}, less in {sum(q < p for p, q in zip(a, x[n]))} of {len(a)}, by {statistics.median(q - p for p, q in zip(a, x[n])):+.4f}' for n in ('after', 'again')))
 
 
 def copies(scoot, name, frames=120):
@@ -404,6 +444,7 @@ if __name__ == '__main__':
     if sys.argv[3:] == ['several']: sys.exit(several(rust, blood) > 0)
     if sys.argv[3:] == ['hands']: sys.exit(hands(rust, blood) > 0)
     if sys.argv[3:] == ['cost']: costs(rust, blood); sys.exit()
+    if sys.argv[3:] == ['frames']: all_frames(rust, blood); sys.exit()
     if sys.argv[3:] == ['copies']: [copies(s, n) for s, n in ((rust, 'rust'), (blood, 'blood')) if s != '-']; sys.exit()
     if sys.argv[3:] == ['leaks']: bad = sum(leaks(s, how) for s in (blood, rust) if s != '-' for how in ('gpu', 'cpu')); sys.exit(bad > 0)
     if sys.argv[3:] == ['refusals']: bad = refusals(blood, os.environ['REFUSE_SO']); print(f'{bad} wrong'); sys.exit(bad > 0)

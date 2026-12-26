@@ -1,4 +1,4 @@
-/// A child for tests that cannot be ended.
+/// Children for tests: one that cannot be ended, and one whose files can be had.
 namespace scootkit.proc
 
 /// Plays one that reads from a disk that does not answer: nobody can end it. It
@@ -19,6 +19,24 @@ pub fn undying(seconds: u64) -> Child needs { std.os.Libc, scootkit.sys.Sys } fa
     let c = Child { pid: std.bytes.load_u32_le(pid, 0).to_i32() }
     c.ended = scootkit.sys.Sys.pidfd_open(c.pid, 0) ?? -1
     c
+}
+
+pub extern service Grab {
+    fn pidfd_getfd(child: i32, fd: i32, flags: u32) -> i32 fails { std.os.Errno } = "pidfd_getfd"
+    fn connect(fd: i32, @ptr address: [u8], size: u32) -> i32 fails { std.os.Errno } = "connect"
+}
+
+/// Another descriptor of what the child has open as the `nth` of its `files`: so a
+/// test plays the program whose place the child only keeps.
+pub fn Child.file(c: Child, nth: i32) -> i32 needs { Grab } fails { std.os.Errno } { Grab.pidfd_getfd(c.ended, FILES + nth, 0)? }
+
+/// Connects to a socket that has no name in the file system.
+pub fn call_unnamed(name: str) -> i32 needs { std.os.Libc, Grab } fails { std.os.Errno } {
+    let address: Vec<u8> = [1, 0, 0]
+    address.push_bytes(std.bytes.of_str(name))
+    let fd = std.os.Libc.socket(1, 1 | 0x80000, 0)?
+    let _ = Grab.connect(fd, address, address.len().to_u32())?
+    fd
 }
 
 /// Waits until all of them are gone.

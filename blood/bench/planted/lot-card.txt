@@ -240,3 +240,9 @@ ASTRAY_NS
  else { t.give_back(mut s.world) }
 ====
 >>>>
+
+<<<< scoot/server.blood  # Server.watch, ended commands never buried while anything goes on
+    if s.children.is_empty() { s.bury_at = 0 } else if s.bury_at == 0 { s.bury_at = now + 1_000_000_000 }
+====
+    if s.children.is_empty() { s.bury_at = 0 } else { s.bury_at = now + 1_000_000_000 }
+>>>>

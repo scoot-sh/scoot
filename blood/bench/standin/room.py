@@ -106,7 +106,7 @@ class Room:
         self.socket = self.dir + "/run/ipc.sock"
         # Blood's programs name libxkbcommon and leave finding it to the system.
         keys = os.environ.get("XKB_LIBS") or os.path.dirname(sorted(glob.glob("/nix/store/*-libxkbcommon-1*/lib/libxkbcommon.so.0"))[-1])
-        for library in ["linux-pam-1*/lib/libpam.so.0"] + ["libglvnd-*/lib/libEGL.so.1"] * bool(DRIVER):
+        for library in ["linux-pam-1*/lib/libpam.so.0"] + ["libglvnd-*/lib/libEGL.so.1", "mesa-libgbm-*/lib/libgbm.so.1"] * bool(DRIVER):
             keys += "".join(":" + os.path.dirname(at) for at in glob.glob("/nix/store/*-" + library)[:1])
         self.env = {**os.environ, "LD_LIBRARY_PATH": keys, "STANDIN_SO": SO, "XDG_CONFIG_HOME": self.dir + "/config", "HOME": self.dir, "SCOOT_RENDERER": "cpu", "XDG_STATE_HOME": self.dir, **(env or {})}
         # /run is not there in the sandbox, and with it NixOS' usual PATH.
@@ -123,7 +123,11 @@ class Room:
     def start(self, wait=True):
         self.process = self.box(self.scoot, "--tty", "--socket", self.socket, *self.args, log="log")
         if wait:
-            self.until(lambda: self.process.poll() is not None or os.path.exists(self.socket) and self.said("version") is not None, "it answers", 15)
+            try:
+                self.until(lambda: self.process.poll() is not None or os.path.exists(self.socket) and self.said("version") is not None, "it answers", 15)
+            except Failed as e:
+                # Seen once and never again: say where it waits while it still does.
+                raise Failed(f"{e}\n{self.waits()}") from None
             if self.process.poll() is not None:
                 raise Failed("it ended at once: " + self.log() + "\n".join(self.machine.log))
 
@@ -147,6 +151,20 @@ class Room:
                 pass
             todo += children(p)
         return None
+
+    def waits(self):
+        """Where each thread of the program is, for one that does not answer."""
+        p = self.pid()
+        said = [f"its socket is {'' if os.path.exists(self.socket) else 'not '}there, load {open('/proc/loadavg').read().strip()}"]
+        for t in sorted(os.listdir(f"/proc/{p}/task")) if p else []:
+            for what in ("comm", "wchan", "syscall", "stack"):
+                at = f"/proc/{p}/task/{t}/{what}"
+                # The kernel shows a stack to root alone.
+                r = subprocess.run(["sudo", "-n", "cat", at] if what == "stack" and shutil.which("sudo") else ["cat", at], capture_output=True, text=True)
+                said.append(f"{t} {what}: {r.stdout.strip() or r.stderr.strip()}")
+        if not p:
+            said.append("no process of it was found: " + subprocess.run(["ps", "-o", "pid,ppid,stat,wchan,args", "--ppid", str(self.process.pid)], capture_output=True, text=True).stdout)
+        return "\n".join(said + ["its log:", self.log()[-2000:]])
 
     def log(self):
         return open(self.dir + "/log", errors="replace").read()
