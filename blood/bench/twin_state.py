@@ -41,7 +41,7 @@ class Knows:
             elif name == 'button': self.c.pressed = v[0]; self.c.serials.append(v[0]); once(v[2], v[3])
             else: self.wheel.setdefault(l, []).append((name, *(v if name.startswith(('axis_s', 'axis_d', 'axis_v', 'axis_r')) and name != 'axis_stop' else v[1:])))
         elif i == 'wl_keyboard':
-            if name == 'enter': n[l] = (_name(v[1]), *sorted(v[2])) if v[1] in self.c.things else None; self.c.serials.append(v[0])
+            if name == 'enter': n[l] = (_name(v[1]), *sorted(v[2])) if v[1] is not None and v[1].id in self.c.things else None; self.c.serials.append(v[0])
             elif name == 'leave': n[l] = None
             elif name == 'modifiers': n[l + ' mods'] = tuple(v[1:])
             elif name == 'keymap' and v[1] is not None: os.close(v[1]); n[l + ' keymap'] = v[0]

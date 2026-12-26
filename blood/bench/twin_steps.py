@@ -205,6 +205,8 @@ def do_hide(r, n, name):
     # Rust leaves the menus of a hidden window up; its program takes them down.
     for y in [y for y in r.made.values() if y.kind == 'popup' and y.over is x]: r.close(y)
     if r.pressed == name: r.lift()
+    # Of one that is both fullscreen and maximized Rust keeps the second: RUST-BUGS.md S73.
+    if any(v.get('app_id') == name and v.get('fullscreen') for v in r.w.ask(type='windows')['windows']): x.top.unset_maximized()
     x.s.attach(None, 0, 0); x.s.commit(); x.ready = x.up = False; x.asleep = True
 
 
@@ -347,6 +349,8 @@ def do_far(r, n, what, *args):
         if ('far' in r.down) == bool(args[1]) or args[1] and r.down: raise Skip
         (r.down.add if args[1] else r.down.discard)('far'); r.pressed = r.on() if args[1] else None; f.button(1, *args); f.frame()
     elif what == 'gone': f.destroy(); del r.far; r.down.discard('far')
+    # Before what another program does next.
+    r.bar.sync()
 
 
 # Copy, paste, drag.
