@@ -186,6 +186,7 @@ steps and rules (`twin_steps.py`, `twin_wanted.py`) name the row where they are 
 | T15 | `version`, `outputs`, `windows` ignore words after them. **Blood does the same** | live | `scootctl/src/msg.rs` |
 | T16 | `look validate` refuses a good look when the installed `foot` is too old to know `--check-config`; `look apply` takes it, with foot's older colors | live, a pretended foot; `apply` read | `scootctl/src/look/apply.rs`, `check_foot_fragment`: the second refusal is an error, whatever it says |
 | T17 | `scoot-look import-base16 scheme.yaml --extends afterglow --out …/solarized-green`, the second example of its page, is refused: the scheme's own name must be the folder's. Blood names the look after the folder when no `--name` is given | live | `scoot-look/src/main.rs`: "does not match directory" |
+| T18 | `look install` tries only the lowest address of the wallpaper's host; when that one does not answer, the look is refused though others do | read | `install.rs`, `fetch_url_wallpaper` |
 
 ## scoot-dbus
 
@@ -237,6 +238,7 @@ steps and rules (`twin_steps.py`, `twin_wanted.py`) name the row where they are 
 | L10 | `a\\\\;b` in a list is read as an escaped semicolon. **Blood does the same** | read | |
 | L11 | The launcher does not open with one wrong line in `launch.toml`, or a `font` in it that is gone; pressed from a key, that is seen as nothing happening | live | `panel.rs`, "bad is a loud refusal" |
 | L12 | With no descriptor left, a second launcher that says to close keeps the open panel busy: a whole processor core until there is one again | live (`bench/hostile/door.py`) | `socket.rs` `accept_close`: any error is "nobody there", and `poll` returns at once |
+| L13 | A FIFO as `launch.toml` that nobody writes to holds the launcher for ever, and nothing opens | read | `src/config.rs`, `load` |
 
 ## scootnotify
 

@@ -252,6 +252,28 @@ test "a client has so many buffers, and fewer when others need room" {
     assert hoard(mut gpu, 600) == 255 && gpu.w.clients[0].kept == 511 && fault(gpu.w) == ""
 }
 
+test "an X server has room for the pictures of all X programs" {
+    let e = stage()
+    e.w.x.client = e.g.c
+    e.w.most_pools = 5000
+    // As it asks: a refusal of this kind would end it, and all X programs.
+    for n in 0i32..600 {
+        let x = e.g.fresh()
+        scoot.ask.zwp_linux_dmabuf_v1_create_params(mut e.g.out, IMAGES, x)
+        scoot.ask.zwp_linux_buffer_params_v1_add(mut e.g.out, x, 1000 + n, 0, 0, 400, 0, 0)
+        e.g.say(mut e.w)
+        scoot.ask.zwp_linux_buffer_params_v1_create_immed(mut e.g.out, x, e.g.fresh(), 10, 10, XRGB, 0)
+        scoot.ask.zwp_linux_buffer_params_v1_destroy(mut e.g.out, x)
+        e.g.say(mut e.w)
+        assert !e.w.clients[0].failed
+    }
+    let why = e.g.hear(mut e.w)
+    if why.is_empty() { why = fault(e.w) }
+    assert why == ""
+    // With the two of its pool.
+    assert hoard(mut e, 5000) == MAX_X_BUFFERS - 602 && !e.w.clients[0].failed
+}
+
 test "neither an icon nor a capture takes one" {
     let o = tried(Try {}, true)
     let i = o.e.g.fresh()

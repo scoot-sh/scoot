@@ -103,6 +103,11 @@ test "a theme's own names, its parents, and Mocu for the rest" {
         std.sys.Fs.make_dir_all("${d}/a/bare")?
         let been: Vec<str> = []
         assert walk(dirs, "bare", "cell", mut been, mut near) == .Some("${d}/a/default/cursors/cell")
+        // A pipe where its parents should be named is not waited for.
+        std.sys.Fs.make_dir_all("${d}/a/piped")?
+        let _ = std.sys.run_argvs([["mkfifo", "${d}/a/piped/index.theme"]], 1)?
+        been.clear()
+        assert walk(dirs, "piped", "cell", mut been, mut near) == .Some("${d}/a/default/cursors/cell")
         // What it has is no arrow, so it is none.
         assert !["none", "", "gone"].any({ t => Cursors.new(dirs.clone(), t, 0, scootkit.reach.new()).has_theme() })
         // Nothing is looked at on a disk that does not answer: not the arrow, and later not another shape.

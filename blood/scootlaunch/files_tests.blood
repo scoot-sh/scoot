@@ -125,17 +125,15 @@ test "what was kept for the next start is there at the next start" {
     }
 }
 
-test "settings that come in pieces are read to their end" {
+test "settings longer than one read are read to their end, and a pipe in their place is told of and not waited for" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        let both = Vec.zeroed_u8(8)
-        // As packets, so that each write is a read of its own: O_DIRECT has one number on ARM and another on x86.
-        let _ = scootkit.sys.Sys.pipe2(mut both, 0x10000) catch { std.os.Errno { .. } => scootkit.sys.Sys.pipe2(mut both, 0x4000)? }
-        let (from, to) = (std.bytes.load_u32_le(both, 0).to_i32(), std.bytes.load_u32_le(both, 4).to_i32())
-        for part in [b"r"[..], b"ows = 3\n"[..]] { let _ = std.os.Libc.write(to, part)? }
-        std.os.close_quiet(std.os.from_raw(to))
-        let reach = scootkit.reach.patient(500)
-        assert settings(.Some("/proc/self/fd/${from}"), mut reach)?.0.rows == 3
-        std.os.close_quiet(std.os.from_raw(from))
+        std.r#test.with_temp_dir("launch") { d =>
+            let reach = scootkit.reach.patient(500)
+            std.sys.Fs.write_atomic("${d}/long.toml", std.bytes.of_str("#${"x".repeat(9000)}\nrows = 3\n"))?
+            assert settings(.Some("${d}/long.toml"), mut reach)?.0.rows == 3
+            let _ = std.sys.run_argvs([["mkfifo", "${d}/pipe"]], 1)?
+            assert (try { let _ = settings(.Some("${d}/pipe"), mut reach)?; "" } catch { Unread { why, .. } => why }) == "cannot read ${d}/pipe: it is no regular file"
+        }?
     }
 }
 
