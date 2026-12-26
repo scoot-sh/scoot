@@ -45,7 +45,8 @@ one() {
   # A file, as what waits for a place may read the $ in its words.
   rm -rf "$own"; mkdir -p "$AT"; printf '%s\n' "$5" > "$own/command"
   # In the foreground: whoever ends this group ends leaves.py too, and with it all the rest.
-  ${TURN:-} timeout --foreground -k 5 "${LIMIT:-180}" python3 "$HERE/leaves.py" bash "$own/command" > "$own/said" 2>&1 < /dev/null || code=$?
+  # TURN is not for the scripts: this one waited for the place, and some would wait for another.
+  ${TURN:-} env -u TURN timeout --foreground -k 5 "${LIMIT:-180}" python3 "$HERE/leaves.py" bash "$own/command" > "$own/said" 2>&1 < /dev/null || code=$?
   # What it holds against them, or else its last word.
   said=$(grep -aE 'WRONG|BAD|FAILED|DIFFER|differs|DEAD|GONE|proves nothing|not run' "$own/said" | head -1); [ $code != 0 ] && [ -n "$said" ] || said=$(grep -av '^ *$' "$own/said" | tail -1)
   said=$(tr -d '\0' <<< "$said" | cut -c1-150)

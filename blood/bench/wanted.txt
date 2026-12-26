@@ -34,7 +34,10 @@ custom.sh *.said
 < {"type":"modules","modules":[{"id":"quiet","section":"right","output":"headless","text":"","class":"normal","icon":"q"}]}
 > {"type":"modules","modules":[{"id":"quiet","section":"right","output":"headless","text":"","class":"normal","icon":"q","tooltip":"kept off"}]}
 # A refusal names its file, and the launcher opens all the same (L11).
-notify.sh r*.log
+notify.sh rules.log
+< scootnotify: config refused
+> scootnotify: DIR/cfg/scoot/notify.toml: config refused
+notify.sh refused.log
 < scootnotify: config refused
 > scootnotify: DIR/cfg/scoot/notify.toml: config refused
 launch-panel.py bad-config
@@ -45,9 +48,9 @@ launch-panel.py bad-config
 > a panel
 # So does the bar without a font that cannot be used (B20).
 wire-tap.py bare
-< right = ["clock"]: ended with 1
-< scootbar: cannot use the font /nowhere/a.ttf: No such file or directory (os error 2)
 > scootbar: T/bar.toml: line 5: `bar.font`: cannot use the font /nowhere/a.ttf: No such file or directory (os error 2); running without that font
+< right = ["clock"]: ended with 1
 > right = ["clock"]: runs
+< scootbar: cannot use the font /nowhere/a.ttf: No such file or directory (os error 2)
 > scootbar: T/bar.toml: line 5: `bar.font`: cannot use the font /nowhere/a.ttf: No such file or directory (os error 2); running without that font
 >   with a clock and a font: {"type":"ok"}
