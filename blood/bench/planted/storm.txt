@@ -36,3 +36,24 @@ const PLACE: u64 = 1 << 30
 ====
         let bytes
 >>>>
+
+<<<< scootui/surface.blood  # memory without end for a compositor that gives none back
+const KEPT: u64 = 4
+====
+const KEPT: u64 = 400
+>>>>
+
+<<<< scootui/surface.blood  # the newest goes instead of the oldest
+        let .Some(i) = sh.surfaces[n].buffers.find_index(|b| b.spent) else { return }
+====
+        let i = sh.surfaces[n].buffers.len() - 1
+>>>>
+
+<<<< scootui/surface.blood  # the file of a picture that never came back stays open
+        let .Some(i) = sh.surfaces[n].buffers.find_index(|b| b.spent) else { return }
+        end_object(mut sh, sh.surfaces[n].buffers[i].id, 0)
+        let_go(mut sh, n, i)
+====
+        let .Some(i) = sh.surfaces[n].buffers.find_index(|b| b.spent) else { return }
+        end_object(mut sh, sh.surfaces[n].buffers[i].id, 0)
+>>>>

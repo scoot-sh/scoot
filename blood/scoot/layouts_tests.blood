@@ -14,7 +14,7 @@ priv fn abroad(symbols: str, config: str) -> Room needs { Machine, scoot.sys.Min
 priv fn Room.types(mut r: Room, text: str) -> str needs { Machine, std.Unsafe } fails { std.os.Errno } { r.house.asks("{\"type\":\"type\",\"text\":\"${text}\"}")? }
 
 test "text is typed on the layout in use, up to the first sign it has not" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = abroad("us+de:2", "")?
         assert r.types("@")?.starts_with("{\"type\":\"ok\"") && r.heard() == 4
         assert r.types("a{é}")? == "{\"type\":\"error\",\"message\":\"no key for `é` in this layout\"}\n" && r.heard() == 2 + 4
@@ -31,7 +31,7 @@ test "text is typed on the layout in use, up to the first sign it has not" {
 }
 
 test "bindings go by the layout in use, and by the Latin one where that is of another script" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = abroad("us+de:2+ru:3", "[binds]\n\"super+z\" = \"toggle-fullscreen\"\n\"super+y\" = \"none\"\n\"super+Cyrillic_ef\" = \"toggle-fullscreen\"\n\"super+a\" = \"focus-column left\"\n")?
         let ask = "{\"type\":\"key\",\"keys\":\"super+z\"}"
         for german in [false, true] {
@@ -62,7 +62,7 @@ test "bindings go by the layout in use, and by the Latin one where that is of an
 }
 
 test "a change of layout is told once, and to who asked for it" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = abroad("us+de:2", "")?
         r.tap(CAPS)
         let fd = std.os.into_raw(std.os.unix_connect("${r.house.dir}/ipc")?)

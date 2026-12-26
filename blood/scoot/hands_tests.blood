@@ -75,7 +75,7 @@ fn Room.close(move r: Room) needs { Machine, std.Unsafe } {
 }
 
 test "a client sees neither end of a bound key, and both ends of any other" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room("[binds]\n\"super+x\" = \"toggle-floating\"\nq = \"focus-window down\"\n")?
         r.tap(X)
         assert r.heard() == 2
@@ -92,7 +92,7 @@ test "a client sees neither end of a bound key, and both ends of any other" {
 }
 
 test "a binding that may repeat does so until its key is let go" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room("[binds]\nx = { action = \"cycle-column-width\", repeat = true }\nq = \"cycle-column-width\"\n")?
         r.house.server.press(Q, true)
         assert r.house.server.hands.due() is .None
@@ -111,7 +111,7 @@ test "a binding that may repeat does so until its key is let go" {
 }
 
 test "the switcher takes its keys while it is open, and gives all others back" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         // No program draws it here.
         let r = room("[switcher]\ncommand = []\n")?
         r.house.server.press(scoot.keys.ALT, true)
@@ -168,7 +168,7 @@ test "the switcher takes its keys while it is open, and gives all others back" {
 }
 
 test "in any order of keys, none stays down with the client or with us" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room("[switcher]\ncommand = []\n[binds]\n\"super+x\" = { action = \"cycle-column-width\", repeat = true }\n\"super+Return\" = \"none\"\n\"super+q\" = \"none\"\n\"alt+x\" = \"switcher commit\"\n")?
         let keys = [scoot.keys.SUPER, scoot.keys.ALT, scoot.keys.SHIFT, TAB, X, ESCAPE, RETURN, Q]
         let seed: u64 = 77
@@ -200,7 +200,7 @@ priv fn click(by: i32) -> scoot.wheel.Wheel {
 priv fn full(r: Room) -> bool { r.house.server.world.layout.fullscreen_on(scoot_core.OutputId { n: 1 }) is .Some(_) }
 
 test "a wheel does what is bound to it, and rolls the client else" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room("[binds]\nscroll-down = \"toggle-fullscreen\"\n")?
         r.house.server.spin(.Hand, click(1))
         assert full(r)
@@ -227,7 +227,7 @@ test "a wheel does what is bound to it, and rolls the client else" {
 }
 
 test "when the keyboard goes elsewhere nothing stays down" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room("[binds]\nq = { action = \"cycle-column-width\", repeat = true }\n")?
         for k in [scoot.keys.SUPER, X] { r.house.server.press(k, true) }
         r.house.server.press(scoot.keys.SUPER, false)
@@ -247,7 +247,7 @@ priv fn fingers(by: i32) -> scoot.wheel.Wheel {
 }
 
 test "a scroll of the fingers is taken whole or left whole, whatever the keys do" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room("[scroll]\nstep = 10\n[binds]\n\"super+scroll-down\" = \"toggle-fullscreen\"\n")?
         r.has_pointer()
         // Super is let go halfway: the client hears nothing of it, not even the end.
@@ -276,7 +276,7 @@ test "a scroll of the fingers is taken whole or left whole, whatever the keys do
 }
 
 test "only a program's action takes the keyboard from a panel that was clicked" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room("[binds]\nx = \"focus-column left\"\nq = \"focus-recent 0\"\n")?
         r.has_pointer()
         let moves: Vec<ipc.Action> = [.FocusColumn { direction: .Left }, .FocusRecent { n: 0 }, .FocusWindowId { id: 1 }]

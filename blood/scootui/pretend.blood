@@ -148,6 +148,8 @@ pub struct Compositor {
     /// As a compositor that shows an app's memory itself: it has a buffer until there is
     /// another picture, however long that takes. And it gives each back twice.
     pub keeps: bool = false
+    /// It never gives one back.
+    pub hoards: bool = false
     /// Where on `over` it is; from the lower edge if that is the one that stays.
     hand_x: i64 = 0
     hand_y: i64 = 0
@@ -609,7 +611,9 @@ priv fn Compositor.pay(mut c: Compositor, mut t: std.Tape, all: bool) needs { st
         if c.faces[n].owed && often(mut t, all, 4) { c.configure(n) }
         if c.faces[n].frames.len() > 0 && often(mut t, all, 3) { c.frame(n) }
     }
-    for k in 0..c.held.len() { if c.held[k].busy && !c.needs(c.held[k].id) && often(mut t, all, 3) { c.release(k) } }
+    // More than two to draw in and two on their way out is no app's right, whatever we do.
+    if c.held.len() > 4 * c.faces.len() { c.fail("${c.held.len()} buffers for ${c.faces.len()} surfaces") }
+    for k in 0..c.held.len() { if c.held[k].busy && !c.hoards && !c.needs(c.held[k].id) && often(mut t, all, 3) { c.release(k) } }
     while c.tokens.len() > 0 && often(mut t, all, 3) {
         let .Some(id) = c.tokens.try_pop() else { break }
         c.wire.begin(id, 0)
@@ -718,6 +722,11 @@ pub fn plays(few: [u64], short: u64 = 12) -> Plays needs { std.sys.Env } {
     for seed in from..std.num.max(to, from) + 1 { p.seeds.push(seed) }
     p
 }
+
+/// Storms from this number on have a compositor that never gives a buffer back: no app may
+/// take ever more memory then, nor end. What it shows is not looked at, as it may stand still.
+/// bench/order-storms.sh knows the number too.
+pub const HOARDER: u64 = 1_000_000_000
 
 /// Names the storm that begins: a crash says nothing itself. Only a test that
 /// fails shows it.
