@@ -77,10 +77,11 @@ priv fn rig(folder: str, move d: Desk, move c: scootui.pretend.Compositor, ends:
     std.sys.Fs.write("${folder}/bar.toml", std.bytes.of_str(d.text()))?
     std.sys.Fs.write("${folder}/look.toml", std.bytes.of_str(LOOKS[d.look]))?
     let options = Options { config: .Some("${folder}/bar.toml") }
-    let (fresh, text, why) = beginning(options, true)?
+    let disks = scootkit.disks.Disks.new(FAR_MS)
+    let (fresh, text, why) = beginning(options, true, mut disks)?
     assert why == ""
     let config = fresh.config.clone()
-    let b = Bar { link: scootbar.link.Link.new(ends.0), modules: scootbar.modules.Modules.new(-1), painter: scootbar.painter.Painter.new(move text, config), pops: scootbar.pops.Pops.new(config.look.tip_delay), options, config, basis: fresh.basis.clone(), server: scootkit.control.Server.claim("test", "${folder}/s")? }
+    let b = Bar { link: scootbar.link.Link.new(ends.0), modules: scootbar.modules.Modules.new(-1), painter: scootbar.painter.Painter.new(move text, config), pops: scootbar.pops.Pops.new(config.look.tip_delay), options, config, basis: fresh.basis.clone(), server: scootkit.control.Server.claim("test", "${folder}/s")?, disks }
     let door = std.os.into_raw(std.os.unix_connect("${folder}/s")?)
     std.os.fcntl_nonblocking(door, true)?
     b.server.accept()

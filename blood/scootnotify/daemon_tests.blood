@@ -394,7 +394,7 @@ test "a font that is another when the last card goes is read again for the next"
                 // Its own font, and no other is given.
                 std.sys.Fs.symlink(scootui.test_fonts.dejavu(), path)?
                 r.h.screen[0].font = ""
-                r.h.screen[0].follow(Config {}, .Some(Look { font_file: path.clone() }), 12, std.sys.Clock.now())
+                r.h.screen[0].follow(Config {}, .Some(Look { font_file: path.clone() }), 12, std.sys.Clock.now(), mut r.h.disks.reach)
                 assert r.h.screen[0].found.regular == path
                 let seen: Vec<Vec<u8>> = []
                 for round in 0..2u64 {
@@ -621,6 +621,30 @@ test "each caller has its own answer in the same turn, whoever hangs up or comes
                     r.turn()?
                     r.turn()?
                 }
+                r.close()
+            }
+        }?
+    }
+}
+
+test "files on a disk that does not answer are wanted later, and not waited for" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
+        std.r#test.with_temp_dir("s") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                dawn()
+                std.os.mkdir_all("${dir}/far/look")?
+                std.sys.Fs.write("${dir}/far/notify.toml", b"[center]\nmax_live = 7\n")?
+                std.sys.Fs.write("${dir}/far/look/notify.toml", b"[colors]\ndim = '#010101'\n")?
+                let disks = scootkit.disks.with(scootkit.reach.pretend("${dir}/far", ""))
+                assert (try { let _ = settings("${dir}/far/notify.toml", mut disks)?; "" } catch { Refused { why } => why }).contains(scootkit.disks.SILENT)
+                assert std.mem.replace(mut disks.missed, false)
+                assert (try { let _ = dressed(Config {}, "", "${dir}/far", false, mut disks)?; "" } catch { Unread { why } => why }).contains(scootkit.disks.SILENT) && disks.missed
+                let r = opened(Config {})?
+                r.h.disks.close()
+                r.h.disks = move disks
+                r.h.ids = "${dir}/far/ids"
+                r.h.write_ids()
+                assert !(std.sys.Fs.exists("${dir}/far/ids") ?? true)
                 r.close()
             }
         }?

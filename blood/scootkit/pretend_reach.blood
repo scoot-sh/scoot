@@ -7,3 +7,24 @@ pub fn pretend(at: str, program: str) -> Reach needs { std.sys.Fs } {
     let mounts = scootkit.mounts.parse("1 0 0:1 / / rw - ext4 x rw\n2 1 0:2 / ${at} rw - nfs4 x rw\n")
     Reach { mounts, program: program.clone(), ms: 10_000, dead: if program == "" { ["2"].to_vec() } else { [] }, fixed: true }
 }
+
+/// Stands for the other processes: says of each file that its disk does not answer, until
+/// there is a file beside it with `.back` at its end, and waits for that.
+priv const RETURNING: str = r#"#!/bin/sh
+if [ "$1" = --watch-reading ]; then
+  shift 3
+  for p; do if [ -e "$0.back" ]; then printf y; else printf n; fi; done
+  exit
+fi
+echo "$2" >> "$0.waits"
+while [ ! -e "$0.back" ]; do sleep .01; done
+"#
+
+/// As `pretend`, but the disk answers once there is `played.back` in `dir`. Who waits for
+/// it is written into `played.waits`.
+pub fn returning(dir: str, at: str) -> Reach needs { std.sys.Fs, scootkit.sys.Sys } fails { std.sys.IoError, std.os.Errno } {
+    let path = "${dir}/played"
+    std.sys.Fs.write(path, std.bytes.of_str(RETURNING))?
+    scootkit.sys.Sys.chmod(std.bytes.of_str("${path}\0"), 0o700)?
+    pretend(at, path)
+}

@@ -210,14 +210,14 @@ fn Bar.pressed(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.o
 }
 
 /// What the pointer is on has had its tooltip.
-fn Bar.untip(mut b: Bar) needs { std.sys.Env, std.sys.Fs, scootkit.sys.Sys } {
+fn Bar.untip(mut b: Bar) needs { std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Fs, scootkit.sys.Sys } {
     b.feel()
     b.pops.hover.spend(b.pops.tipped)
     b.pops.close(mut b.link, .Tip)
 }
 
 /// Finds what the pointer is on, and if that has a tooltip.
-priv fn Bar.feel(mut b: Bar) needs { std.sys.Env, std.sys.Fs, scootkit.sys.Sys } {
+priv fn Bar.feel(mut b: Bar) needs { std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Fs, scootkit.sys.Sys } {
     let on: Option<scootbar.tip.Spot> = .None
     if b.under() is .Some(module) && b.pointed() is .Some(n) { on = .Some(scootbar.tip.Spot { output: b.screens[n].id, module }) }
     if on == b.pops.rest && !b.pops.stale { return }
@@ -289,7 +289,7 @@ priv fn Bar.keep_tip(mut b: Bar, now: u64) needs { std.sys.Env, std.sys.Fs, std.
 }
 
 /// Puts the tooltip of `m` into `spare`.
-priv fn Bar.wrap_tip(mut b: Bar, n: u64, order: scootbar.pops.Order, m: scootbar.module.Module) needs { std.sys.Env, std.sys.Fs, scootkit.sys.Sys } {
+priv fn Bar.wrap_tip(mut b: Bar, n: u64, order: scootbar.pops.Order, m: scootbar.module.Module) needs { std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Fs, scootkit.sys.Sys } {
     b.look_at(n, m)
     let room = scootbar.sheet_plan.tip_room(order.em(), b.screens[n].device_width, order.pad(), order.frame())
     scootbar.tip.wrap(b.modules.view.tip, mut b.painter.text, order.em(), room, mut b.pops.spare)

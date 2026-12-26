@@ -122,7 +122,8 @@ test "the level shows, and changes elsewhere are followed" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         std.r#test.with_temp_dir("vol") { dir =>
             let f = listen("${dir}/native")?
-            let v = Volume.open(false, Settings {}, "${dir}/native")
+            let reach = scootkit.reach.new()
+            let v = Volume.open(false, Settings {}, "${dir}/native", mut reach)
             assert says(v, "") && f.greet(mut v)? && says(v, "49%")
             let view = scootbar.view.View {}
             v.show(10, mut view)
@@ -146,7 +147,8 @@ test "a microphone follows the default source" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         std.r#test.with_temp_dir("vol") { dir =>
             let f = listen("${dir}/native")?
-            let v = Volume.open(true, Settings {}, "${dir}/native")
+            let reach = scootkit.reach.new()
+            let v = Volume.open(true, Settings {}, "${dir}/native", mut reach)
             assert f.greet(mut v)? && std.bytes.load_u32_be(f.have, 21) == scootbar.pulse.SOURCE_INFO
             assert v.act("toggle-mute", .None, 1) == "" && f.next(mut v)? == scootbar.pulse.SOURCE_MUTE
             v.close()
@@ -159,7 +161,8 @@ test "changes are absolute, held to the limits, and one at a time" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         std.r#test.with_temp_dir("vol") { dir =>
             let f = listen("${dir}/native")?
-            let v = Volume.open(false, Settings {}, "${dir}/native")
+            let reach = scootkit.reach.new()
+            let v = Volume.open(false, Settings {}, "${dir}/native", mut reach)
             assert v.act("raise", .None, 1) == "no default sink to change"
             assert f.greet(mut v)?
             assert v.act("raise", .None, 1) == "" && f.next(mut v)? == scootbar.pulse.SINK_VOLUME && f.asked() == scootbar.pulse.LEVEL + 3277
@@ -189,7 +192,8 @@ test "a refused change reads the level again" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         std.r#test.with_temp_dir("vol") { dir =>
             let f = listen("${dir}/native")?
-            let v = Volume.open(false, Settings {}, "${dir}/native")
+            let reach = scootkit.reach.new()
+            let v = Volume.open(false, Settings {}, "${dir}/native", mut reach)
             assert f.greet(mut v)?
             assert v.act("toggle-mute", .None, 1) == "" && f.next(mut v)? == scootbar.pulse.SINK_MUTE
             let _ = f.push(mut v, scootbar.pulse.ERROR, std.bytes.load_u32_be(f.have, 26), b"L\x00\x00\x00\x01")?
@@ -204,7 +208,8 @@ test "a server that fails is left, and one that comes is found" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         std.r#test.with_temp_dir("vol") { dir =>
             let path = "${dir}/native"
-            let v = Volume.open(false, Settings {}, path)
+            let reach = scootkit.reach.new()
+            let v = Volume.open(false, Settings {}, path, mut reach)
             assert v.fd == -1 && v.notify >= 0 && v.act("raise", .None, 1) == "no sound server is running"
             let f = listen(path)?
             assert !v.ready(1) && v.fd >= 0 && f.greet(mut v)?
@@ -238,7 +243,8 @@ test "a server that does not listen yet is tried again, and one that never does 
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         std.r#test.with_temp_dir("vol") { dir =>
             let path = "${dir}/native"
-            let v = Volume.open(false, Settings {}, path)
+            let reach = scootkit.reach.new()
+            let v = Volume.open(false, Settings {}, path, mut reach)
             assert v.fd == -1 && v.again is .None
             let fd = deaf(path)?
             // The folder tells of the socket, and it takes nobody.
@@ -251,7 +257,7 @@ test "a server that does not listen yet is tried again, and one that never does 
             v.close()
             std.os.close_quiet(std.os.from_raw(fd))
             // Now the socket of a dead one is there.
-            let w = Volume.open(false, Settings {}, path)
+            let w = Volume.open(false, Settings {}, path, mut reach)
             let tries: u64 = 0
             while w.again is .Some(_) && tries < 20 {
                 w.again = .Some(0)

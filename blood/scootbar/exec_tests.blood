@@ -150,11 +150,12 @@ test "one that cannot start is tried again later" {
 
 test "a reload does not wait for a command that cannot end, and with too many of them none starts" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        let near = scootkit.reach.new()
         let m = scootbar.modules.Modules.new(-1)
         let none = scootbar.config.parse(b"left = ['looks']\n")?
         let one = scootbar.config.parse(b"left = ['own']\n[exec.own]\ncommand = ['sleep', '100']\n")?
         for i in 0..scootkit.proc.MOST_LEAVING {
-            m.reopen(one)
+            m.reopen(one, mut near)
             m.hear(.Script(0), 1, one)
             assert m.scripts[0].started > 0 && m.leaving.len() == i
             // It is one that the config started before.
@@ -162,10 +163,10 @@ test "a reload does not wait for a command that cannot end, and with too many of
             m.scripts[0].close(mut leaving)
             scootkit.proc.see_off(mut leaving)
             m.scripts[0].child = scootkit.proc.undying(8)?
-            m.reopen(none)
+            m.reopen(none, mut near)
             assert m.leaving.len() == i + 1 && m.scripts.len() == 0
         }
-        m.reopen(one)
+        m.reopen(one, mut near)
         m.hear(.Script(0), 1, one)
         assert m.scripts[0].started == 0
         // The bar hears that one is gone, and goes on.
@@ -183,8 +184,8 @@ test "a reload does not wait for a command that cannot end, and with too many of
         assert heard && m.leaving.len() == scootkit.proc.MOST_LEAVING - 1
         m.hear(.Script(0), 1, one)
         assert m.scripts[0].started == 0
-        m.reopen(none)
-        m.reopen(one)
+        m.reopen(none, mut near)
+        m.reopen(one, mut near)
         m.hear(.Script(0), 1, one)
         assert m.scripts[0].started > 0
         for c in m.leaving { let _ = scootkit.sys.Sys.kill(c.pid, 9)? }

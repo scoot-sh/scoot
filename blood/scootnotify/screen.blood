@@ -98,19 +98,19 @@ priv const UNSEEN: u64 = 16_000_000
 priv const RELABEL_AFTER: u64 = 100
 priv const RELABEL_LEAST: u64 = 250
 
-pub fn Screen.open(c: Config, move look: Look, font: str, gap: i64) -> Screen needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages } fails { Blind } {
+pub fn Screen.open(c: Config, move look: Look, font: str, gap: i64, mut reach: scootkit.reach.Reach) -> Screen needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages } fails { Blind } {
     let socket = scootui.shell.connect() catch { scootui.shell.Lost { why } => fail Blind { why: "no compositor (${why}): headless" } }
-    Screen.on(socket, c, move look, font, gap)?
+    Screen.on(socket, c, move look, font, gap, mut reach)?
 }
 
 /// The same with the compositor at the other end of `socket`.
-pub fn Screen.on(socket: i32, c: Config, move look: Look, font: str, gap: i64) -> Screen needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages } fails { Blind } {
+pub fn Screen.on(socket: i32, c: Config, move look: Look, font: str, gap: i64, mut reach: scootkit.reach.Reach) -> Screen needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages } fails { Blind } {
     let sh = try {
         scootui.shell.Shell.new(socket, scootui.shell.Wants { layers: true, pointer: true, touch: true, activation: true, idle: true, codes: true }, scootui.keyboard.Keyboard.none())?
     } catch { scootui.shell.Lost { why } => fail Blind { why: "no compositor (${why}): headless" } }
     if !sh.can_draw() || !sh.can_layer() { fail Blind { why: "no layer surface to draw on: headless" } }
     let font_said: Vec<str> = []
-    let (text, found) = try { font_for(font, look, mut font_said)? } catch { Blind { why } => fail Blind { why: "no font (${why}): headless" } }
+    let (text, found) = try { font_for(font, look, mut font_said, mut reach)? } catch { Blind { why } => fail Blind { why: "no font (${why}): headless" } }
     let s = Screen {
         sh, closet: Closet.new(move look), c: c.clone(), gap, font: font.clone(), found, brush: Brush.new(move text),
         scene: Scene { stack: Stack { width: 0 } }, moves: Moves {}, band: scootui.draw.layer.blank(0, 0), place: Place { width: 0, height: 0, margin: [0; 4] }, pane: Pane.new(), toaster: Toaster.new(), frost: scootui.frost.Frost.here(),
@@ -124,9 +124,8 @@ pub fn Screen.on(socket: i32, c: Config, move look: Look, font: str, gap: i64) -
 }
 
 /// The font to draw with, and its files: the one given, or the look's.
-priv fn font_for(given: str, look: Look, mut said: Vec<str>) -> (scootui.draw.text.Text, scootui.draw.text.Files) needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { Blind } {
+priv fn font_for(given: str, look: Look, mut said: Vec<str>, mut reach: scootkit.reach.Reach) -> (scootui.draw.text.Text, scootui.draw.text.Files) needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { Blind } {
     let wish = scootui.fonts.Wish { given: given.clone(), file: look.font_file.clone(), family: look.font.clone(), bold: true }
-    let reach = scootkit.reach.new()
     let c = scootui.fonts.choose(wish, mut reach, { files => try scootui.draw.text.Text.of(files, look.weights()) }) catch { scootui.fonts.None { why } => fail Blind { why } }
     if c.said() != "" { said.push(c.said()) }
     let files = c.files.clone()
@@ -153,7 +152,7 @@ priv fn Screen.put_by(mut s: Screen) needs { std.os.Libc, scootkit.sys.Sys, secr
 }
 
 /// New settings, or a new look.
-pub fn Screen.follow(mut s: Screen, c: Config, look: Option<Look>, gap: i64, now: u64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
+pub fn Screen.follow(mut s: Screen, c: Config, look: Option<Look>, gap: i64, now: u64, mut reach: scootkit.reach.Reach) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
     s.c = c.clone()
     s.gap = gap
     if look is .Some(l) {
@@ -161,11 +160,11 @@ pub fn Screen.follow(mut s: Screen, c: Config, look: Option<Look>, gap: i64, now
         s.closet = Closet.new(l.clone())
         if other {
             try {
-                let (text, files) = font_for(s.font, l, mut s.warnings)?
+                let (text, files) = font_for(s.font, l, mut s.warnings, mut reach)?
                 s.found = files
                 s.take_font(move text)
             } catch { Blind { why } => s.warnings.push("keeping the font: ${why}") }
-        } else if s.brush.text.is_open() {
+        } else if s.brush.text.is_open() && reach.answers(s.found.regular) {
             // Even by the same name it may be another font by now.
             try { s.take_font(scootui.draw.text.Text.of(s.found, l.weights())?) } catch { scootui.draw.font.Unusable { why } => s.warnings.push("keeping the font: ${why}") }
         }

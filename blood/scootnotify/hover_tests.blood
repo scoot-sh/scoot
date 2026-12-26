@@ -27,7 +27,7 @@ priv fn begin(x: Case) -> Rig needs { std.sys.Host, std.sys.Clock.TestControl, s
     let r = rig("afterglow", scootui.pretend.Compositor.new(ends.1, 120), ends, config)?
     let l = worn("afterglow")?
     if x.still { l.curve = .None }
-    r.h.screen[0].follow(config, .Some(l), r.gap, std.sys.Clock.now())
+    r.h.screen[0].follow(config, .Some(l), r.gap, std.sys.Clock.now(), mut r.h.disks.reach)
     r.c.rests = true
     r
 }

@@ -118,6 +118,26 @@ pub fn World.get_keyboard(mut w: World, c: u32, id: u32, version: u32) {
     if w.seat.keyboard.client == c { enter_keyboard(mut w, c, id) }
 }
 
+/// Everyone who heard of a keymap hears of the new one, and of the modifiers after it.
+pub fn World.change_keymap(mut w: World, fd: i32, size: u32, mods: [u32; 4]) {
+    // Somebody may still be sent it.
+    w.old_keymaps.push(w.keymap)
+    w.keymap = fd
+    w.keymap_size = size
+    for c in 0..w.clients.len().to_u32() {
+        if !w.clients[c].live { continue }
+        for i in 0..w.clients[c].keyboards.len() {
+            let to = w.to(c, w.clients[c].keyboards[i])
+            scoot.wl_keyboard.send_keymap(mut w.clients[c].out, to, scoot.wl_keyboard.KEYMAP_FORMAT_XKB_V1, fd, size)
+        }
+    }
+    w.seat.mods = mods
+    if w.ime.grab == 0 { w.say_mods(); return }
+    let to = w.to(w.ime.client, w.ime.grab)
+    scoot.zwp_input_method_keyboard_grab_v2.send_keymap(mut w.clients[w.ime.client].out, to, scoot.wl_keyboard.KEYMAP_FORMAT_XKB_V1, fd, size)
+    if w.guard.is_shut() { w.say_mods() } else { w.grab_mods(w.ime.client, w.ime.grab) }
+}
+
 priv fn enter_keyboard(mut w: World, c: u32, id: u32) {
     let (to, surface) = (w.to(c, id), w.clients[c].surfaces[w.seat.keyboard.surface].id)
     let serial = w.next_serial()
