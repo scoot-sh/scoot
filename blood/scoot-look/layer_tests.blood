@@ -24,9 +24,9 @@ test "the bar takes a file whole, the others leave out what is wrong" {
         let .Ready { settings, notes } = reader.settings(text) else { assert false }
         assert settings.len() == 2 && notes.len() == 4 && at(settings, "colors.accent") == "#00ff00"
     }
-    assert Reader.Bar.settings(text) is .Broken { .. }
+    assert Reader.Bar.settings(text) is .Broken
     for bad in ["[bar]\nheight = 30\n", "[bar]\nfont = \"Inter\"\n", "[bar]\nfallback-fonts = [\"/a\", \"/b\", \"/c\"]\n", "[colors]\nhairline = \"red\"\n", "a = \n", "\0"] {
-        assert Reader.Bar.settings(std.bytes.of_str(bad)) is .Broken { .. }
+        assert Reader.Bar.settings(std.bytes.of_str(bad)) is .Broken
     }
     assert Reader.Bar.settings(b"[bar]\nfont = \"/a.ttf\"\nfallback-fonts = [\"/b.ttf\"]\n[colors]\nhairline = \"#ffffff10\"\n") is .Ready { settings: s, .. } && s.len() == 3
 }
@@ -50,10 +50,10 @@ test "no look, a look that went away and a broken one are told apart" {
         write_whole(std.path.join(dir, "made"), "bar.toml", b"[colors]\naccent = \"#00ff00\"\n")?
         assert Reader.Bar.follow(dir) is .Ready { settings, .. } && settings.len() == 1
         write_whole(std.path.join(dir, "made"), "bar.toml", b"[colors")?
-        assert Reader.Bar.follow(dir) is .Broken { .. }
+        assert Reader.Bar.follow(dir) is .Broken
         std.sys.Fs.remove(std.path.join(dir, "made/bar.toml"))?
         std.sys.Fs.make_dir_all(std.path.join(dir, "made/bar.toml"))?
-        assert Reader.Bar.follow(dir) is .Broken { .. }
+        assert Reader.Bar.follow(dir) is .Broken
     }
 }
 

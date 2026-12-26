@@ -169,7 +169,9 @@ fn Play.leave(mut p: Play, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Book
     let told = p.wires.refresh(ledger, p.t.card.fd, 7)
     p.unread = told
     if told && hears { p.serve(ledger, [false; 4]) }
-    std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.stranger(dice) })
+    // Whoever has something new would be asked for it again and again until then.
+    let wants = p.t.heads.any({ h => h.due(true) is .Some(_) })
+    std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => if wants { b.fault("a screen wants its turn while the seat is somebody else's") }; b.stranger(dice) })
     p.asleep = true
 }
 

@@ -84,7 +84,7 @@ priv fn depth(v: toml.Value) -> u64 {
 }
 
 priv fn kind(v: toml.Value) -> str {
-    match v { .Str { .. } => "a string", .Int { .. } | .Float { .. } => "a number", .Bool { .. } => "a boolean", .DateTime { .. } => "a date/time", .Array { .. } => "an array", .Table { .. } => "a table" }
+    match v { .Str => "a string", .Int | .Float => "a number", .Bool => "a boolean", .DateTime => "a date/time", .Array => "an array", .Table => "a table" }
 }
 
 /// A name of the user's as it is in a key.
@@ -131,7 +131,7 @@ priv fn checked(entries: [toml.Entry], table: u32, at: str, mut problems: Vec<st
         }
         let key = "${at}.${e.key}"
         match FIELDS[i].holds {
-            .Words | .File => if e.value is .Str { .. } { good.push(e.clone()) } else { problems.push("`${key}` must be a string, not ${left(e.value)?}") }
+            .Words | .File => if e.value is .Str { good.push(e.clone()) } else { problems.push("`${key}` must be a string, not ${left(e.value)?}") }
             .Table(of) => if e.value is .Table { entries: all } { good.push(toml.Entry { key: e.key.clone(), value: .Table { entries: checked(all, of, key, mut problems)? } }) } else { problems.push("`${key}` must be a table, not ${left(e.value)?}") }
             .Named(of) => {
                 let found: Vec<str> = []
@@ -183,7 +183,7 @@ priv fn Sheet.check_times(mut s: Sheet) {
 /// Whether it says anything of a wallpaper. The times of day do not.
 pub fn Sheet.says(s: Sheet) -> bool { s.entries.any({ e => e.key != "times" && (e.key == "variant" || has_words(e.value)) }) }
 
-priv fn has_words(v: toml.Value) -> bool { match v { .Str { .. } => true, .Table { entries } => entries.any({ e => has_words(e.value) }), _ => false } }
+priv fn has_words(v: toml.Value) -> bool { match v { .Str => true, .Table { entries } => entries.any({ e => has_words(e.value) }), _ => false } }
 
 /// The look's wallpaper by the user's clock. That is all theirs says, but for
 /// what is wrong in it.

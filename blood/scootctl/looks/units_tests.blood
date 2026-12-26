@@ -51,7 +51,7 @@ test "units are written when they differ, and the other trigger goes" {
         assert installed(hours) == "-" && orders() == "enable --now ${TIMER}; "
         assert installed(desktop) == "${SERVICE} ${PATH}-${TIMER}"
         assert orders() == "disable --now ${TIMER}; daemon-reload; enable --now ${PATH}; restart ${PATH}; "
-        assert look_at("/u/${TIMER}")? is .Absent && look_at("/u/${PATH}")? is .Ours { .. }
+        assert look_at("/u/${TIMER}")? is .Absent && look_at("/u/${PATH}")? is .Ours
     }
 }
 
@@ -65,7 +65,7 @@ test "a unit of somebody else's is not touched, nor is anything beside it" {
         put_text("/mine", hours.trigger()?)
         std.sys.Fs.remove("/u/${TIMER}")?
         std.sys.Fs.symlink("/mine", "/u/${TIMER}")?
-        assert look_at("/mine")? is .Ours { .. } && look_at("/u/${TIMER}")? is .Foreign && installed(hours).starts_with("/u/${TIMER} exists")
+        assert look_at("/mine")? is .Ours && look_at("/u/${TIMER}")? is .Foreign && installed(hours).starts_with("/u/${TIMER} exists")
         put_text("/away", "")
         assert installed(hours).starts_with("no systemd user manager answers (`systemctl --user show-environment` failed (exit status: 1): no bus): ")
     }

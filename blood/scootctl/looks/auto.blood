@@ -8,7 +8,7 @@ const HORIZON: i64 = 129_600
 /// Takes the timer of the next change away; whether there was one.
 priv fn retire(folder: str) -> bool needs { std.sys.Fs, Helpers } fails { scootctl.Failed } {
     let path = std.path.join(folder, NEXT)
-    if !(look_at(path)? is .Ours { .. }) { return false }
+    if !(look_at(path)? is .Ours) { return false }
     let live = manager_there()
     if live { let _ = systemctl(["stop", NEXT.clone()])? }
     remove_unit(path)?
@@ -89,7 +89,7 @@ priv fn install_units(folder: str, p: Plan) -> Written needs { std.sys.Fs, Helpe
         }
     }
     let beside = std.path.join(folder, other)
-    if look_at(beside)? is .Ours { .. } {
+    if look_at(beside)? is .Ours {
         let _ = systemctl(["disable", "--now", other.clone()])?
         remove_unit(beside)?
         out.gone = .Some(other)
@@ -142,7 +142,7 @@ pub fn turn_on(a: Ask, plan: Plan) needs { std.sys.Fs, std.sys.Env, std.sys.Stdi
     let p = plan.clone()
     check_looks(p)?
     let running: Option<str> = try { .Some(running_units()?) } catch { scootctl.Failed { why } => {
-        if p.on is .Sun { .. } { fail no(why) }
+        if p.on is .Sun { fail no(why) }
         .None
     } }
     p.exe = stable_path()?
@@ -151,7 +151,7 @@ pub fn turn_on(a: Ask, plan: Plan) needs { std.sys.Fs, std.sys.Env, std.sys.Stdi
     if p.on is .Desktop { p.watch = std.path.join(config_folder() ?? "", "dconf/user") }
     let folder = unit_folder()?
     let done = install_units(folder, p)?
-    let retired = if running is .Some(r) { !(p.on is .Sun { .. }) && retire(r)? } else { false }
+    let retired = if running is .Some(r) { !(p.on is .Sun) && retire(r)? } else { false }
     let lines: Vec<str> = [match p.on {
         .Hours { light, dark } => "auto switching on: ${p.light} from ${hour_text(light)}, ${p.dark} from ${hour_text(dark)} (local time)"
         .Sun { place } => "auto switching on: ${p.light} while the sun is up, ${p.dark} after sunset (at ${place.latitude_text()}, ${place.longitude_text()})"
@@ -190,7 +190,7 @@ pub fn turn_off(a: Ask) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.L
     let (ours, left): (Vec<str>, Vec<str>) = ([], [])
     for name in [TIMER, PATH, SERVICE] {
         match look_at(std.path.join(folder, name))? {
-            .Ours { .. } => ours.push(name.clone())
+            .Ours => ours.push(name.clone())
             .Foreign => left.push(std.path.join(folder, name))
             .Absent => {}
         }
@@ -220,7 +220,7 @@ pub fn turn_off(a: Ask) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.L
 priv fn worn_now(state: Option<str>) -> (Option<str>, bool) needs { std.sys.Fs, std.sys.Env } {
     let .Some(folder) = scoot_look.state_folder(state) else { return (.None, false) }
     let name: Option<str> = if scoot_look.read_record(folder) is .Present { record } { .Some(record.name.clone()) } else { .None }
-    (name, read_pending(folder) is .Present { .. })
+    (name, read_pending(folder) is .Present)
 }
 
 priv fn now_unix() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000_000 }
@@ -316,7 +316,7 @@ pub fn tell_auto(a: Ask) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys
     let service = look_at(std.path.join(folder, SERVICE))?
     let timer = look_at(std.path.join(folder, TIMER))?
     let path = look_at(std.path.join(folder, PATH))?
-    let (has_timer, has_path) = (timer is .Ours { .. }, path is .Ours { .. })
+    let (has_timer, has_path) = (timer is .Ours, path is .Ours)
     let lines: Vec<str> = []
     let notes: Vec<str> = []
     let o = Object {}
@@ -342,8 +342,8 @@ pub fn tell_auto(a: Ask) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys
         lines.push("run `scoot look auto --off`, then set it up again")
     } else if !on { lines.push("auto switching: off") }
     if (unit == TIMER && has_timer) || (unit == PATH && has_path) { tell_unit(unit, mut o, mut lines, mut notes) }
-    let whole = service is .Ours { .. } && ((unit == TIMER && has_timer) || (unit == PATH && has_path)) && !(has_timer && has_path)
-    if (service is .Ours { .. } || has_timer || has_path) && !whole { notes.push("the unit files do not make one install (a missing service or trigger, or both a timer and a path unit): run `scoot look auto` with the same arguments again") }
+    let whole = service is .Ours && ((unit == TIMER && has_timer) || (unit == PATH && has_path)) && !(has_timer && has_path)
+    if (service is .Ours || has_timer || has_path) && !whole { notes.push("the unit files do not make one install (a missing service or trigger, or both a timer and a path unit): run `scoot look auto` with the same arguments again") }
     if service is .Foreign { notes.push("${std.path.join(folder, SERVICE)} is not ours and is left alone") }
     if timer is .Foreign { notes.push("${std.path.join(folder, TIMER)} is not ours and is left alone") }
     if path is .Foreign { notes.push("${std.path.join(folder, PATH)} is not ours and is left alone") }

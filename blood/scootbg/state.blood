@@ -51,7 +51,7 @@ priv fn write_show(mut out: Vec<u8>, show: Option<Show>) {
             }
         }
         // A rotation is kept as the picture it shows.
-        .Some(.Slides { .. }) | .None => out.push_str("clear")
+        .Some(.Slides) | .None => out.push_str("clear")
     }
 }
 

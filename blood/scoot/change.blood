@@ -109,7 +109,7 @@ pub fn answer(name: str, status: i32, said: [u8]) -> ipc.Response {
 
 /// What it means for the look that was there before.
 pub fn went(r: ipc.Response, said: [u8]) -> Went {
-    match r { .LookApplied { .. } => .Worn { number: number_of(said) }, .Error { message } => if message.contains(scoot_look.HELD) { .Held } else { .Not }, _ => .Not }
+    match r { .LookApplied => .Worn { number: number_of(said) }, .Error { message } => if message.contains(scoot_look.HELD) { .Held } else { .Not }, _ => .Not }
 }
 
 pub fn Changes.hear(mut c: Changes, e: Event, now: u64) -> Vec<Order> {

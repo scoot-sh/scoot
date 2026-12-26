@@ -769,3 +769,21 @@ test "from a compositor that gives nothing back, a surface takes no more than fo
         for recycles in [false, true] { let _ = files(sizes, recycles, .Aired, false)? }
     }
 }
+
+test "a key that was told is no longer kept, as it may be of a password" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        let (mine, theirs) = std.os.unix_pair_nonblocking()?
+        defer std.os.close_quiet(move mine)
+        defer std.os.close_quiet(move theirs)
+        // The compositor has nothing to offer, and says so.
+        let w = scootkit.wire.Wire.new(theirs.borrow().raw_fd())
+        w.begin(3, 0)
+        w.uint(0)
+        w.end()
+        w.flush()?
+        let sh = Shell.new(mine.borrow().raw_fd(), Wants {}, scootui.keyboard.Keyboard.none())?
+        for keysym in [0x73u32, 0x33] { sh.news.push(.Key { keysym, held: false }) }
+        assert sh.next()? == .Some(News.Key { keysym: 0x73, held: false }) && sh.news[0] == News.Key { keysym: 0, held: false }
+        assert sh.next()? == .Some(News.Key { keysym: 0x33, held: false }) && sh.news[1] == News.Key { keysym: 0, held: false }
+    }
+}

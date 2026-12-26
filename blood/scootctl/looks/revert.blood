@@ -135,7 +135,7 @@ priv fn tell_stuck(state: str, since: u64, id: str, why: str) needs { std.sys.Fs
     let next = match scoot_look.read_record(state) {
         .Present { record } => if id != "" && pending_id(state, since) == id && record.generation == since { "${record.name} stays: `scoot look apply --keep` keeps it, or apply another look" } else { "${record.name} stays until another look is applied" }
         .Missing => "no look is recorded now: apply one to set it everywhere"
-        .Broken { .. } => "apply a look to replace it"
+        .Broken => "apply a look to replace it"
     }
     announce(UNDONE_TITLE, "${short}. ${next}")
 }

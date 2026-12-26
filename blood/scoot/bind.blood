@@ -64,21 +64,21 @@ pub fn Table.len(t: Table) -> u64 { t.all.len() }
 pub fn Table.at(t: Table, i: u64) -> view Bind { t.all[i] }
 
 pub fn Table.find(t: Table, mods: u32, on: Trigger) -> Option<u64> {
-    if on is .Scroll { .. } && t.scrolls == 0 { return .None }
+    if on is .Scroll && t.scrolls == 0 { return .None }
     for i in 0..t.all.len() { if t.all[i].mods == mods && t.all[i].on == on { return .Some(i) } }
     .None
 }
 
 pub fn Table.put(mut t: Table, move b: Bind) {
     if t.find(b.mods, b.on) is .Some(i) { t.all[i] = b; return }
-    if b.on is .Scroll { .. } { t.scrolls += 1 }
+    if b.on is .Scroll { t.scrolls += 1 }
     t.all.push(b)
 }
 
 /// Whether there was one to remove.
 pub fn Table.remove(mut t: Table, mods: u32, on: Trigger) -> bool {
     let .Some(i) = t.find(mods, on) else { return false }
-    if on is .Scroll { .. } { t.scrolls -= 1 }
+    if on is .Scroll { t.scrolls -= 1 }
     let _ = t.all.try_remove(i)
     true
 }
@@ -145,7 +145,7 @@ priv fn entry(keys: str, value: toml.Value, mut notes: Vec<str>) -> Entry needs 
                 match e.key {
                     "action" => if e.value is .Str { v } { said = .Some(v.clone()) }
                     "repeat" | "allow_when_locked" => {
-                        if !(e.value is .Bool { .. }) { notes.push("[binds] ${keys}: `${e.key}` must be true or false; treating it as off") }
+                        if !(e.value is .Bool) { notes.push("[binds] ${keys}: `${e.key}` must be true or false; treating it as off") }
                         if e.key == "repeat" { repeat = flag } else { when_locked = flag }
                     }
                     _ => notes.push("[binds] ${keys}: unknown field `${e.key}` is ignored")
@@ -163,14 +163,14 @@ priv fn entry(keys: str, value: toml.Value, mut notes: Vec<str>) -> Entry needs 
     }
     let a = action(text)?
     if a.as_shell() is .Some(_) {
-        if on is .Scroll { .. } { fail Refused { why: "`${text.trim()}` cannot be bound to a scroll: it needs a key" } }
+        if on is .Scroll { fail Refused { why: "`${text.trim()}` cannot be bound to a scroll: it needs a key" } }
         if repeat || when_locked { notes.push("[binds] ${keys}: `switcher`, `focus-recent` and `lock` take neither `repeat` nor `allow_when_locked`; ignored") }
         whole.action = .Some(a)
         return whole
     }
     if repeat && !repeats(a) { notes.push("[binds] ${keys}: `quit`, `close` and `show-keymap` never repeat; `repeat` is ignored"); repeat = false }
-    if repeat && on is .Scroll { .. } { notes.push("[binds] ${keys}: a scroll bind already fires once per step; `repeat` is ignored"); repeat = false }
-    if when_locked && !(a is .Spawn { .. }) { notes.push("[binds] ${keys}: only `spawn` may fire while locked; `allow_when_locked` is ignored"); when_locked = false }
+    if repeat && on is .Scroll { notes.push("[binds] ${keys}: a scroll bind already fires once per step; `repeat` is ignored"); repeat = false }
+    if when_locked && !(a is .Spawn) { notes.push("[binds] ${keys}: only `spawn` may fire while locked; `allow_when_locked` is ignored"); when_locked = false }
     whole.action = .Some(a)
     whole.repeat = repeat
     whole.when_locked = when_locked

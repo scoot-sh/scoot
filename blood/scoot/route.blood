@@ -85,7 +85,7 @@ pub fn Route.refuse(mut r: Route, g: Give, code: i32) -> bool {
         .Client { shape, hand } => r.refused = .Some((shape, hand))
         .Drawn { above: .Some(a), .. } => { if r.floats > 0 { r.floats -= 1 }; r.sunk = .Some(anywhere(a.shape)) }
         .Drawn { hand: .Over, .. } => r.rides = false
-        .Drawn { .. } => r.kind += 1
+        .Drawn => r.kind += 1
         .Memory => return false
     }
     true
@@ -129,7 +129,7 @@ pub fn filler(pieces: [scoot.world.Piece], width: i64, height: i64, locked: bool
         i -= 1
         let p = pieces[i]
         if !p.seen.covers(whole) || !p.solid.covers(whole) { continue }
-        return if p.whole == whole && cover(pieces[i..i + 1], width, height, false) is .One { .. } { .Some(i) } else { .None }
+        return if p.whole == whole && cover(pieces[i..i + 1], width, height, false) is .One { .Some(i) } else { .None }
     }
     .None
 }

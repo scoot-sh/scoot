@@ -331,8 +331,9 @@ def broken(scoot):
     l = Logind(d.bus)
     check("a locker that does not work: it is said, once", until(lambda: "the password checker does not work" in d.said()) and d.said().count("cannot lock the session") == 1)
     check("... and the user hears why", until(lambda: notes) and "the password checker does not work" in notes[0][4], notes and notes[0][3])
+    until(lambda: l.held() == 0)
     took = l.sleep()
-    check("... nothing is held, and the session stays open", not l.pipes and not d.locked() and took < 0.1 and s.ran() == 0)
+    check("... nothing is held any more, and the session stays open", l.held() == 0 and not d.locked() and took < 0.1 and s.ran() == 0)
     l.falls(False)
     s.set("", "")
     d.p.send_signal(signal.SIGHUP)
@@ -343,6 +344,21 @@ def broken(scoot):
     l.close()
     d.close()
     s.close()
+
+
+def tried(scoot):
+    """The machine is to sleep while nobody knows yet if the locker works."""
+    for name, does, check_, low, high, locks in [("works", "", "sleep 1", 0.4, 1.5, True), ("fails", "exit 1", "sleep 1; exit 1", 0.4, 1.5, False), ("hangs", "", "exec sleep 60", 1.8, 2.6, True)]:
+        s = Scootlock()
+        s.set(does, check_)
+        d = Desk(scoot, [s.path])
+        l = Logind(d.bus)
+        check(f"a locker that is being tried, and {name}: a delay is held", ready(l))
+        took = l.sleep()
+        check("... " + ("locked, then asleep" if locks else "asleep once that is known, and open, as nobody could open it"), d.locked() == locks and s.ran() == locks and low < took < high, f"{took * 1000:.0f} ms, locked {d.locked()}")
+        l.close()
+        d.close()
+        s.close()
 
 
 def mute(scoot):
@@ -488,7 +504,7 @@ if __name__ == "__main__":
     nights(scoot, LOCKER)
     if sys.argv[2:]:
         nights(scoot, sys.argv[2:])
-    for f in (failing, unwanted, broken, mute, red, neighbour, losses, strangers):
+    for f in (failing, unwanted, broken, tried, mute, red, neighbour, losses, strangers):
         f(scoot)
     print("all as it should be" if not bad else f"{bad} WRONG")
     sys.exit(bad != 0)

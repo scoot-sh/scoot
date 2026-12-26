@@ -64,7 +64,7 @@ fn of_table(root: toml.Value) -> Config fails { Refused } {
             // Where the look comes from: `worn` reads that.
             for i in inner {
                 if i.key != "layer" { return unknown("look.${i.key}")? }
-                if !(i.value is .Str { .. }) { fail Refused { why: "'look.layer': takes a path to a look layer file" } }
+                if !(i.value is .Str) { fail Refused { why: "'look.layer': takes a path to a look layer file" } }
             }
             continue
         }

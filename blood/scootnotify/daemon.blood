@@ -341,7 +341,7 @@ priv fn House.grant(mut h: House, w: Wish, t: Now) needs { std.sys.Env, std.sys.
     match w {
         .Dismiss(id) => { let _ = h.s.desk.dismiss(id) }
         .ClearAll => h.s.desk.dismiss_all()
-        .Click { .. } => {}
+        .Click => {}
         .Past(p) => h.serve_plea(p, t)
         .Act { id, key, token } => {
             if key == "" { h.visit(id, token, t) } else { let _ = h.s.desk.act(id, key, token) }

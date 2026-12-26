@@ -182,7 +182,7 @@ pub fn Flow.close(mut f: Flow, why: str) {
 
 /// greetd is there.
 pub fn Flow.connected(mut f: Flow, now: u64) {
-    if !(f.stage is .Name | .Offline { .. }) { return }
+    if !(f.stage is .Name | .Offline) { return }
     f.hush()
     if f.whose is .Some(_) { return f.begin(now) }
     f.ask_who()
@@ -205,7 +205,7 @@ pub fn Flow.lost(mut f: Flow, now: u64) {
     }
     let _ = f.talk.lost()
     // A try that did not reach it is no loss.
-    if !(f.stage is .Offline { .. }) {
+    if !(f.stage is .Offline) {
         f.losses += 1
         if f.losses >= MAX_LOSSES {
             f.stage = .Done(.GaveUp("greetd keeps closing the connection"))
@@ -242,7 +242,7 @@ pub fn Flow.lost(mut f: Flow, now: u64) {
 
 /// greetd answered.
 pub fn Flow.reply(mut f: Flow, r: Reply, now: u64) {
-    if f.stage is .Done(_) | .Closed | .Offline { .. } { return }
+    if f.stage is .Done(_) | .Closed | .Offline { return }
     f.heard = now
     let step = f.talk.reply(r, now)
     if f.stage is .Leaving { go } {
@@ -261,27 +261,27 @@ pub fn Flow.reply(mut f: Flow, r: Reply, now: u64) {
     match f.then {
         .Nothing | .Answer => {}
         .Back { forget } => match f.stage {
-            .Prompt { .. } | .Refused { .. } => f.leave(forget, now)
-            .Waiting { .. } => f.compose()
+            .Prompt | .Refused => f.leave(forget, now)
+            .Waiting => f.compose()
             _ => {
                 f.then = .Nothing
                 if forget && f.stage == .Name { f.name.clear(); f.picked = false }
             }
         }
         .Pick => {
-            if f.stage is .Prompt { .. } | .Refused { .. } { f.leave(false, now) }
+            if f.stage is .Prompt | .Refused { f.leave(false, now) }
             match f.stage {
                 .Name => {
                     f.then = .Nothing
                     f.picked = true
                     f.enter_name(now)
                 }
-                .Leaving { .. } => {
+                .Leaving => {
                     f.then = .Nothing
                     f.picked = true
                     f.stage = .Leaving { go: true }
                 }
-                .Waiting { .. } => f.compose()
+                .Waiting => f.compose()
                 _ => { f.then = .Nothing }
             }
         }
@@ -296,13 +296,13 @@ pub fn Flow.enter(mut f: Flow, now: u64) {
     // Nothing of theirs is there to send yet.
     if f.then == .Pick { return }
     // The latest key counts.
-    if f.then is .Back { .. } { f.then = .Nothing; f.compose() }
+    if f.then is .Back { f.then = .Nothing; f.compose() }
     match f.stage {
         .Name => f.enter_name(now)
-        .Leaving { .. } => if bare(f.typed_name()) != "" { f.stage = .Leaving { go: true } }
+        .Leaving => if bare(f.typed_name()) != "" { f.stage = .Leaving { go: true } }
         .Prompt { echo } => f.answers(echo, now)
-        .Waiting { .. } | .Refused { .. } => if f.is_open() && !f.hidden.is_empty() { f.then = .Answer }
-        .Offline { .. } | .Done(_) | .Closed => {}
+        .Waiting | .Refused => if f.is_open() && !f.hidden.is_empty() { f.then = .Answer }
+        .Offline | .Done(_) | .Closed => {}
     }
 }
 
@@ -316,7 +316,7 @@ pub fn Flow.back(mut f: Flow, leave: bool, now: u64) {
         return
     }
     match f.stage {
-        .Offline { .. } => {
+        .Offline => {
             if leave {
                 // It may be the name that breaks the connection.
                 f.drop_name()
@@ -330,12 +330,12 @@ pub fn Flow.back(mut f: Flow, leave: bool, now: u64) {
             }
             f.restart()
         }
-        .Prompt { .. } | .Refused { .. } => f.leave(forget, now)
-        .Waiting { .. } => {
+        .Prompt | .Refused => f.leave(forget, now)
+        .Waiting => {
             f.then = .Back { forget }
             f.compose()
         }
-        .Name | .Leaving { .. } => if leave { f.edited(now) }
+        .Name | .Leaving => if leave { f.edited(now) }
         .Closed => if leave { f.stage = .Done(.GaveUp("no session is installed")) }
         .Done(_) => {}
     }
@@ -346,8 +346,8 @@ pub fn Flow.edited(mut f: Flow, now: u64) {
     f.key_at = .Some(now)
     if f.then == .Answer { f.then = .Nothing }
     if f.field() == .Name { f.picked = false }
-    if f.stage is .Leaving { .. } { f.stage = .Leaving { go: false } }
-    if f.said is .Over { .. } { f.hush() }
+    if f.stage is .Leaving { f.stage = .Leaving { go: false } }
+    if f.said is .Over { f.hush() }
 }
 
 /// Someone of the list, or "" for whoever is to type a name.
@@ -357,8 +357,8 @@ pub fn Flow.choose(mut f: Flow, who: str, now: u64) {
     f.put_name(who)
     let some = who != ""
     match f.stage {
-        .Prompt { .. } | .Refused { .. } => f.leave(false, now)
-        .Waiting { .. } => {
+        .Prompt | .Refused => f.leave(false, now)
+        .Waiting => {
             f.picked = some
             f.then = if some { .Pick } else { .Back { forget: false } }
             f.compose()
@@ -369,8 +369,8 @@ pub fn Flow.choose(mut f: Flow, who: str, now: u64) {
     f.picked = some
     match f.stage {
         .Name => if some { f.enter_name(now) }
-        .Leaving { .. } => { f.stage = .Leaving { go: some } }
-        .Offline { .. } => {
+        .Leaving => { f.stage = .Leaving { go: some } }
+        .Offline => {
             f.wipe()
             f.name_losses = 0
             f.whose = if some { .Some(f.named(true)) } else { .None }
@@ -431,7 +431,7 @@ priv fn Flow.does(mut f: Flow, step: Step, text: str, now: u64) {
             if echo || !f.asks_password() { f.wipe() }
             f.stage = .Prompt { echo }
             // The sensor is not waited for any more.
-            if f.said is .Notes { .. } {
+            if f.said is .Notes {
                 f.notes.retain({ n => !names_finger(n) })
                 f.compose()
             }
@@ -512,7 +512,7 @@ priv fn Flow.answers(mut f: Flow, echo: bool, now: u64) {
 
 /// Gives the login up, and asks who.
 priv fn Flow.leave(mut f: Flow, forget: bool, now: u64) {
-    let prompted = f.stage is .Prompt { .. }
+    let prompted = f.stage is .Prompt
     f.then = .Nothing
     if forget { f.name.clear() }
     f.hush()
@@ -612,7 +612,7 @@ priv fn Flow.hush(mut f: Flow) {
 priv fn Flow.note(mut f: Flow, error: bool, text: str) {
     let note = fit(text, NOTE)
     if note == "" { return }
-    if f.said is .Over { .. } { f.hush() }
+    if f.said is .Over { f.hush() }
     let bad = error || (if f.said is .Notes { error, .. } { error } else { false })
     if f.notes.len() == MAX_NOTES { let _ = f.notes.try_remove(0) }
     f.notes.push(note)
@@ -640,7 +640,7 @@ priv fn Flow.compose(mut f: Flow) {
     }
     let text = ""
     for i in first..f.notes.len() { text = if text == "" { f.notes[i].clone() } else { "${text} ${f.notes[i]}" } }
-    let after = if f.stage is .Waiting { .. } && f.then is .Back { .. } | .Pick { GOING_BACK } else if f.wants_finger() { FINGER } else { "" }
+    let after = if f.stage is .Waiting && f.then is .Back | .Pick { GOING_BACK } else if f.wants_finger() { FINGER } else { "" }
     if after != "" {
         let ended = text.ends_with(".") || text.ends_with("!") || text.ends_with("?") || text.ends_with("…")
         text = "${text}${if ended { "" } else { "." }} ${after}"
@@ -650,11 +650,11 @@ priv fn Flow.compose(mut f: Flow) {
 
 /// Whether PAM is at a fingerprint reader: until it is done there, no key does
 /// anything. Its module names the finger in each of its messages.
-fn Flow.wants_finger(f: Flow) -> bool { f.stage is .Waiting { .. } && f.notes.len() > 0 && names_finger(f.notes[f.notes.len() - 1]) }
+fn Flow.wants_finger(f: Flow) -> bool { f.stage is .Waiting && f.notes.len() > 0 && names_finger(f.notes[f.notes.len() - 1]) }
 
 // What can be asked.
 
-fn Flow.owed(f: Flow) -> bool { f.stage is .Waiting { .. } | .Leaving { .. } }
+fn Flow.owed(f: Flow) -> bool { f.stage is .Waiting | .Leaving }
 
 fn Flow.quiet_at(f: Flow) -> u64 { f.heard + if f.wants_finger() { QUIET_FINGER } else { QUIET } }
 

@@ -44,7 +44,7 @@ test "a picture whose disk is slow shows once that answers, and keeps nobody wai
         assert lost.len() == 2 && b.words[0].ends_with(": ${SILENT}; it shows there once it does") && b.words[1].contains("gone; showing the compositor's own")
         let says: Vec<(bool, bool)> = []
         for w in b.choices.wishes { says.push((w.slow, w.lost)) }
-        assert says == [(true, false), (false, true), (false, false)] && b.choices.wishes[0].content() is .Some(.Picture { .. }) && b.choices.wishes[1].content() is .None
+        assert says == [(true, false), (false, true), (false, false)] && b.choices.wishes[0].content() is .Some(.Picture) && b.choices.wishes[1].content() is .None
         // Slow ones, however many, keep no other from being drawn.
         let slow = b.choices.wishes[0].clone()
         let well = b.choices.wishes[2].clone()

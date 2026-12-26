@@ -258,7 +258,7 @@ priv fn Desk.asked(mut d: Desk) -> Option<Job> {
 priv fn Desk.question(d: Desk, job: Job) -> Option<Ask> {
     match job {
         .Bind { app, left, .. } => if left.len() > 0 { .Some(.Register { app: app.clone(), wish: left[0].clone() }) } else { .Some(.List) }
-        .List { .. } | .Look => .Some(.List)
+        .List | .Look => .Some(.List)
         .Restore { app, wish } => if d.wanted(app, wish.id) { .Some(.Register { app: app.clone(), wish: wish.clone() }) } else { .None }
         .Drop { app, id } => if d.wanted(app, id) { .None } else { .Some(.Unregister { app: app.clone(), id: id.clone() }) }
     }
@@ -289,7 +289,7 @@ priv fn Desk.look(mut d: Desk) {
 
 /// scoot is there: everything is registered anew.
 pub fn Desk.opened(mut d: Desk, mut out: Vec<Deed>) {
-    if !(d.scoot is .Dialing { .. }) { return }
+    if !(d.scoot is .Dialing) { return }
     d.scoot = .Idle
     let all: Vec<Job> = []
     for s in d.sessions {
@@ -342,7 +342,7 @@ pub fn Desk.lost(mut d: Desk, mut out: Vec<Deed>) {
     // With the connection went what it held, so half a bind starts over.
     for job in move std.mem.take(mut d.jobs) {
         match move job {
-            .Restore { .. } | .Drop { .. } => {}
+            .Restore | .Drop => {}
             .Bind { to, session, app, left, done } => {
                 done.append_move(left)
                 d.jobs.push(.Bind { to, session, app, left: done, done: [] })
@@ -365,7 +365,7 @@ pub fn Desk.rows(mut d: Desk, rows: Vec<Row>, mut out: Vec<Deed>) {
         }
         .List { to, app, .. } => out.push(.Listed { to, rows: rows_of(rows, app) })
         .Look => d.tell(rows, .None, mut out)
-        .Restore { .. } | .Drop { .. } => {}
+        .Restore | .Drop => {}
     }
     d.go_on(mut out)
 }

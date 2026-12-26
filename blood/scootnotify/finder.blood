@@ -56,7 +56,7 @@ pub fn Finder.next(f: Finder) -> Next {
     match f.helper {
         .None => .Start
         .Rests => .Send
-        .Reads { .. } | .Ends { .. } => .Nothing
+        .Reads | .Ends => .Nothing
     }
 }
 
@@ -113,6 +113,6 @@ pub fn Finder.leave(mut f: Finder) -> Option<u64> {
 pub fn Finder.ended(mut f: Finder) { f.helper = .None }
 
 /// Whether there is a helper that was not told to end.
-pub fn Finder.runs(f: Finder) -> bool { f.helper is .Rests | .Reads { .. } }
+pub fn Finder.runs(f: Finder) -> bool { f.helper is .Rests | .Reads }
 
-pub fn Finder.ends(f: Finder) -> bool { f.helper is .Ends { .. } }
+pub fn Finder.ends(f: Finder) -> bool { f.helper is .Ends }

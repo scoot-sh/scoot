@@ -11,10 +11,10 @@ priv fn read_words(line: str) -> Result<Command, Refused> needs { std.sys.Fs, st
 priv fn asked(line: str) -> str needs { std.sys.Fs, std.os.Libc } {
     match read_words(line) {
         .Ok(.Ask { request }) => request.line().trim_end().clone()
-        .Ok(.Help { .. }) => "help"
+        .Ok(.Help) => "help"
         .Ok(.Version) => "version"
         .Ok(.Daemon { profile, restore }) => "daemon ${profile} ${restore}"
-        .Ok(.Check { .. }) => "check"
+        .Ok(.Check) => "check"
         .Ok(.Sample { max, .. }) => "sample ${max}"
         .Ok(.Apply { profile, serve, .. }) => "apply ${profile} ${serve}"
         .Err(e) => "no: ${e.why}"

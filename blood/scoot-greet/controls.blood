@@ -244,7 +244,7 @@ priv fn Controls.goes(mut c: Controls, down: bool) -> Act {
     match c.open {
         .People => step(mut c.people, down)
         .Sessions => step(mut c.sessions, down)
-        .Confirm { .. } => {}
+        .Confirm => {}
         .Nothing => match c.at {
             .People => if down { c.show_people() }
             .Sessions => {
@@ -364,4 +364,4 @@ pub fn Controls.release(mut c: Controls, spot: Option<Spot>, now: u64) -> Act {
     }
 }
 
-pub fn Controls.confirms(c: Controls) -> bool { c.open is .Confirm { .. } }
+pub fn Controls.confirms(c: Controls) -> bool { c.open is .Confirm }

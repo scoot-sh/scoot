@@ -128,7 +128,7 @@ priv fn Draw.stops(mut w: Draw, f: File, n: u64, mut out: Vec<Stop>) fails { Bad
         if f.doc.nodes[i].tag == .Stop && out.len() < 1000 {
             let s = f.sheet.style(f.doc, i, over, mut w.own, mut w.cost)?
             if f.doc.get(i, .Offset) is .Some(o) { at = std.f64.max(at, share(trim(f.doc.of(o))) ?? 0.0) }
-            let c: u32 = match s.stop { .Color(c) => c, .Current => s.color, .None => 0, .Link { .. } => 0xff000000 }
+            let c: u32 = match s.stop { .Color(c) => c, .Current => s.color, .None => 0, .Link => 0xff000000 }
             out.push(Stop { at, color: c, alpha: s.stop_alpha })
         }
         i = f.doc.nodes[i].end

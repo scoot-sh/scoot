@@ -30,7 +30,7 @@ pub fn World.spend_click(mut w: World, action: scoot_core.Action) {
 }
 
 priv fn moves_focus(a: scoot_core.Action) -> bool {
-    a is .FocusColumn { .. } | .FocusWindow { .. } | .FocusWindowId { .. } | .FocusWorkspace { .. } | .FocusWorkspaceIndex { .. } | .FocusOutputWorkspaceIndex { .. } | .FocusOutput { .. } | .FocusOutputIndex { .. } | .FocusOutputDirection { .. } | .ScrollViewToColumn { .. } | .ToggleFloatingFocus
+    a is .FocusColumn | .FocusWindow | .FocusWindowId | .FocusWorkspace | .FocusWorkspaceIndex | .FocusOutputWorkspaceIndex | .FocusOutput | .FocusOutputIndex | .FocusOutputDirection | .ScrollViewToColumn | .ToggleFloatingFocus
 }
 
 /// How many windows had the focus after window `i` last did; those that

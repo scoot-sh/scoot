@@ -28,8 +28,14 @@ fn Server.lock(mut s: Server) needs { std.sys.Fs, std.sys.Clock, std.os.Libc, st
 }
 
 /// Whether the settings want the session locked before the machine sleeps, and
-/// as far as is known there is something to lock it with and to open it again.
-pub fn Server.locks_before_sleep(s: Server) -> bool { s.options.before_sleep && s.trial.fit is .Fits && s.trial.of == s.options.lock }
+/// as far as is known there is something to lock it with and to open it again:
+/// also while that is being tried, or a machine that sleeps just then is open.
+pub fn Server.locks_before_sleep(s: Server) -> bool { s.options.before_sleep && s.trial.of == s.options.lock && (s.trial.fit is .Fits || s.tries_locker()) }
+
+/// Whether nobody knows yet if the locker works, and a trial will tell.
+pub fn Server.tries_locker(s: Server) -> bool { s.trial.fit is .Unknown && s.trial.child.pid != 0 }
+
+pub fn Server.locker_is_unfit(s: Server) -> bool { s.trial.fit is .Fails(_) }
 
 pub fn Server.lock_command(s: Server) -> Vec<str> { s.options.lock.clone() }
 

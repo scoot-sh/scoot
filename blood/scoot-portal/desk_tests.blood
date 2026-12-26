@@ -115,7 +115,7 @@ priv fn World.act(mut w: World, move out: Vec<Deed>) {
                     if w.held[i].told == rows { w.blame("no news") }
                     w.held[i].told = rows.clone()
                 }
-                .Pressed { .. } => w.blame("no key was pressed")
+                .Pressed => w.blame("no key was pressed")
                 .Closed { session } => {
                     if w.held.find_index({ h => h.path == session }) is .Some(i) { let _ = w.held.try_remove(i) } else { w.blame("closed twice") }
                 }

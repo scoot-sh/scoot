@@ -165,7 +165,7 @@ impl verify.Model<World, Act> for Desk {
             .Stray(b) => if b { w.tell(.Answer(.Yes(scootlock.checker.yes_for_tests())), now) } else { w.tell(.Answer(.No { wrong: true }), now) }
             .Later => {
                 let then = w.l.next(now) ?? now + SECOND
-                if then <= now && !(w.l.stage is .Waiting { .. }) { w.good = false }
+                if then <= now && !(w.l.stage is .Waiting) { w.good = false }
                 w.tell(.Time, then)
             }
             .Sooner => {

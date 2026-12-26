@@ -102,8 +102,8 @@ const HEAD: str = "# Managed by scoot look auto. Do not edit: `scoot look auto -
 
 pub fn Plan.service(p: Plan) -> str fails { scootctl.Failed } {
     let what = match p.on {
-        .Hours { .. } => "the schedule says is due\n"
-        .Sun { .. } => "the sun says is due\n"
+        .Hours => "the schedule says is due\n"
+        .Sun => "the sun says is due\n"
         .Desktop => "the desktop's light/dark setting asks for\nStartLimitIntervalSec=0\n"
     }
     "${HEAD}switch to the look ${what}\n[Service]\nType=oneshot\nExecStart=${p.command()?}\n"
@@ -116,7 +116,7 @@ pub fn Plan.trigger(p: Plan) -> str fails { scootctl.Failed } {
             let (a, b) = (hour_text(light), hour_text(dark))
             timer("light and dark schedule (${a}/${b})", "OnCalendar=*-*-* ${a}:00\nOnCalendar=*-*-* ${b}:00\n")
         }
-        .Sun { .. } => timer("arm the next sunrise or sunset switch", "OnStartupSec=30s\nOnCalendar=*-*-* 00:05:00\n")
+        .Sun => timer("arm the next sunrise or sunset switch", "OnStartupSec=30s\nOnCalendar=*-*-* 00:05:00\n")
         .Desktop => {
             // Checked, but the value stands without quotes here.
             let _ = quoted_path(p.watch)?
