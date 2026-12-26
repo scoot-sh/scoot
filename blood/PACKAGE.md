@@ -99,10 +99,13 @@ first call. The lists are in `order/`, one for each program; `nix/blood-apps.nix
 
     blood/bench/order.sh RUST_DIR            # trace all again, or: order.sh RUST_DIR scootbar
 
-- **When to run it again:** when the build says so, before each release, and after a change to what a start or
-  a frame runs. Each build counts the names of a list that are not in the program (`link.sh`) and warns
-  above 1 of 100. For who builds a package that is all; `package.sh` fails by it, so a pull request does.
-- **What it is traced from** is in `bench/order.py`. An action that is not there has its functions strewn over the
+- **When to run it again:** before each release, when the night is red for it, and after a change to what a start
+  or a frame runs. Not for a rename: `link.sh` finds the function that took a name over (the same name with other
+  types, or the same name in another type of its module) and puts it in the old one's place.
+- **An old list is no reason to stop a change.** Each build counts the names that nobody took over and warns above
+  1 of 100. So does CI for a pull request and on main (`package.sh --once`, a warning in Actions). The night fails by it
+  (`package.sh`), and so must whoever makes a release: run `package.sh` before it.
+- **What it is traced from** is in `bench/order.py`, and with a program the helpers it starts from itself, such as those that read pictures. An action that is not there has its functions strewn over the
   file: before popups were, the bar's first one brought in 12 places of 64 KB.
 - **The warning comes late.** It sees functions that were renamed or removed, not new ones. Lists that
   were older by one merge, which changed how things are drawn, had 4 of 870 names gone for the launcher (no warning)
