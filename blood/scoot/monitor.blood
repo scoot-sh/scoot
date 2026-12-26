@@ -91,6 +91,9 @@ pub fn Monitor.host(mut m: Monitor) -> Option<Commit> {
 /// How many clients' buffers the screen reads or is about to.
 pub fn Monitor.guests(m: Monitor) -> u64 { (if m.shows is .Some(x) && x.lends { 1 } else { 0 }) + (if m.flies is .Some(x) && x.lends { 1 } else { 0 }) }
 
+/// Whether the newest that it was given is a client's.
+pub fn Monitor.lends(m: Monitor) -> bool { if m.flies is .Some(x) { x.lends } else if m.shows is .Some(x) { x.lends } else { false } }
+
 /// Something about the screen is new that is not in the frame.
 pub fn Monitor.nudge(mut m: Monitor) { m.swap.again(); m.rest() }
 

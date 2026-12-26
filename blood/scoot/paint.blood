@@ -91,6 +91,14 @@ pub fn Painter.damage_of(p: Painter, id: u64) -> scoot.world.Damage {
     scoot.world.Damage {}
 }
 
+/// Whether the screen of output `id` lacks what was drawn there last, though
+/// nothing that is seen may differ.
+pub fn Painter.leaves_behind(p: Painter, id: u64, f: scoot.feed.Feed, m: scoot.monitor.Monitor) -> bool {
+    if p.output == id { return f.is_behind(m, p.plan.shown) }
+    for x in p.others { if x.output == id { return f.is_behind(m, x.plan.shown) } }
+    false
+}
+
 /// Every output must be drawn again.
 pub fn Painter.start_over(mut p: Painter) {
     p.plan.forget()

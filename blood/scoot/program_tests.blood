@@ -112,6 +112,20 @@ fn Program.draws(mut p: Program, mut tape: std.Tape) needs { scoot.sys.Sys, std.
     if used is .Some(x) { x.busy = true; p.sheets.push(move x) }
 }
 
+/// Shows the same once more in another buffer, and says that nothing is new, as it
+/// is when only what lies beyond the screen's edge was drawn.
+fn Program.repeats(mut p: Program) needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
+    if p.cut_off || !p.up || p.owes() { return }
+    if !p.sheets.any({ x => !x.busy && (x.w, x.h) == p.size }) { p.makes(p.size.0, p.size.1)? }
+    let .Some(k) = p.sheets.find_index({ x => !x.busy && (x.w, x.h) == p.size }) else { return }
+    let _ = scoot.sys.write_at(p.sheets[k].memory, p.pixels, 0)
+    let o = scoot.wire.Out {}
+    scoot.ask.wl_surface_attach(mut o, 6, p.sheets[k].id, 0, 0)
+    scoot.ask.wl_surface_commit(mut o, 6)
+    p.says(o, -1)
+    if p.sheets.try_remove(k) is .Some(x) { x.busy = true; p.sheets.push(move x) }
+}
+
 priv fn Program.makes(mut p: Program, w: i64, h: i64) needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
     let bytes: Vec<u8> = Vec.zeroed_u8((w * h * 4).to_u64())
     let (x, id) = (p.last + 1, p.last + 2)
