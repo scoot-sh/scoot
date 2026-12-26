@@ -1825,3 +1825,43 @@ pub fn Sheet.alone(s: Sheet, key: u32) -> u32 { if key.to_u64() < s.plain.len() 
 ====
     if left < 1 { return }
 >>>>
+
+<<<< scootlaunch/files.blood  # Places.of
+    p.taste.lenient = lenient
+====
+>>>>
+
+<<<< scootlaunch/looks/place.blood  # Place.new
+    let thumb_h = std.num.clamp((thumb_w * h + w / 2) / w, thumb_w * 2 / 5, thumb_w)
+====
+    let thumb_h = std.num.clamp((thumb_w * h + w / 2) / w, thumb_w * 2 / 6, thumb_w)
+>>>>
+
+<<<< scootlaunch/others.blood  # windows
+        if !all[i].open { continue }
+====
+        if all[i].open { continue }
+>>>>
+
+<<<< scootlaunch/panel.blood  # appear
+    if missing.len() > 0 { fail No { why: "no layer-shell session: ${std.text.join(missing, ", ")}" } }
+====
+>>>>
+
+<<<< scootlaunch/panel.blood  # App.after
+    let idle = true
+====
+    let idle = false
+>>>>
+
+<<<< scootlaunch/panel.blood  # App.hear
+        .Focus(0) => if !(a.inside && a.panel.reaches(a.y)) { a.end = .Gone(1) }
+====
+        .Focus(0) => if !(a.inside || a.panel.reaches(a.y)) { a.end = .Gone(1) }
+>>>>
+
+<<<< scootlaunch/panel.blood  # App.hear
+        .Wheel(by) => a.panel.ui.roll(if by > 0 { 1 } else { -1 })
+====
+        .Wheel(by) => a.panel.ui.roll(if by > 1 { 1 } else { -1 })
+>>>>

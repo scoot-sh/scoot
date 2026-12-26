@@ -152,7 +152,10 @@ done there and not elsewhere:
   program that was started just now shows for the same state. It says nothing about how, so it also sees what nobody drew.
 - Where such a test was hard to write, the code was taken apart first (what is decided apart from what is sent).
 - Two tests hold numbers of today's pictures. They are the weak part: without them 8 of the last draw live, with them 5. They
-  only say that something is another, not that it was right; a slow second painter is to take their place.
+  only say that something is another, not that it was right.
+- For the drawing of `scootui` such a second painter is there (`draw/*walk_tests.blood`): it asks every pixel by itself
+  what lies on it, for random shapes, glyphs, programs and words. The real gaps fell from 31 of 90 to about 7 of 39, then
+  11 of 38 in a second draw, most of those in the field and its messages, which it does not know yet.
 
 ### Where the gaps are
 
