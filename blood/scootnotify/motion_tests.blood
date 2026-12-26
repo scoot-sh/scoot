@@ -94,6 +94,19 @@ test "a card comes and goes the way the look says" {
     }
 }
 
+test "a hand on a card that opens finds the row that is drawn under it" {
+    let (line, card) = (pile([1], [40]), pile([1], [120]))
+    line.cards[0].face = .Capsule { ring: Rect { x: 0, y: 0, w: 20, h: 20 }, value: 40 }
+    let m = Moves.new(Look { motion_ms: 200, curve: .EaseOut }, Corner { edge: .Top, left: false }, 14)
+    m.turn(line, card, 0, [], .None)
+    let now = LENGTH / 8
+    let .Some(p) = m.pose(1, now) else { assert false }
+    assert p.trim > 10 && p.cap > 10
+    // The rows above its foot are cut out until there is room for them.
+    for row in 0..120 - p.trim - p.cap { assert m.back(card.cards[0], 150, row, now) == (150, row) }
+    for row in 120 - p.cap..120 { assert m.back(card.cards[0], 150, row - p.trim, now) == (150, row) }
+}
+
 test "a hand on moving and still cards" {
     let s = pile([1, 2], [100])
     let still = Moves.new(Look { curve: .None }, Corner {}, 14)

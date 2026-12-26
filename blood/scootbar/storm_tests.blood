@@ -1,0 +1,750 @@
+/// Whatever is done with the bar in whatever order, at rest each screen shows what a
+/// bar shows that starts just then. Where a bar and a popup are to be is not asked of
+/// the bar, but worked out here from the settings alone.
+namespace scootbar.bar
+
+priv const MS: i64 = 1_000_000
+
+/// Settings, and where they put a bar: its height, its margins from the top on
+/// clockwise, its layer, whether it is below and whether windows make room.
+priv struct Worn { text: str, height: i64 = 28, margin: [i64; 4] = [0; 4], layer: u32 = 2, below: bool = false, room: bool = true, still: bool = true, islands: bool = false }
+
+priv const WORN: [Worn; 10] = [
+    Worn { text: "" },
+    Worn { text: "shadow = 'soft'\nmargin = 8\nmotion = 'none'", margin: [8, 8, 8, 8] },
+    Worn { text: "shadow = 'soft'\nmargin = 8\nmotion = 'none'\n[colors]\naccent = '#ff0000'\nbackground = '#203040'", margin: [8, 8, 8, 8] },
+    Worn { text: "edge = 'bottom'\nshadow = 'deep'\nmargin = '3,20,9,40'\nradius = 9\npopup-radius = 0", margin: [3, 20, 9, 40], below: true },
+    Worn { text: "height = 41\nradius = 12\nopacity = 0.6\npopup-radius = 12", height: 41 },
+    Worn { text: "exclusive = false\nlayer = 'overlay'\nmargin = '5,4'\nradius = 0\npopup-radius = 0", margin: [5, 4, 5, 4], layer: 3, room: false },
+    Worn { text: "edge = 'bottom'\nheight = 24\nfont-size = 11\ntooltip-delay = 0", height: 24, below: true },
+    Worn { text: "shadow = 'glow'\nmargin = '12,30'\nradius = 14\nshape = 'islands'", margin: [12, 30, 12, 30], islands: true },
+    Worn { text: "motion = 'spring'\nmotion-duration-ms = 90\nshadow = 'soft'\npopup-radius = 6", still: false },
+    Worn { text: "fill = 'gradient'\nlayer = 'bottom'\nheight = 33", height: 33, layer: 1 },
+]
+priv const LISTS: [str; 3] = [
+    "left = ['workspaces', 'one']\ncenter = ['window-title']\nright = ['note', 'volume']\n",
+    "left = ['volume', 'note']\ncenter = []\nright = ['one', 'workspaces']\n",
+    "left = ['note']\ncenter = ['volume', 'one']\nright = []\n[output.two]\nright = ['window-title', 'volume']\nheight = 50\n",
+]
+priv const NOTES: [str; 4] = ["", "{\"text\":\"a note\",\"tooltip\":\"of three words\"}", "{\"text\":\"a longer note than that\"}", "{\"text\":\"!\",\"class\":\"urgent\",\"tooltip\":\"one\\ntwo\\nthree\"}"]
+
+/// Looks: what a user's settings lie over.
+priv const LOOKS: [str; 4] = ["", "[colors]\nbackground = '#102030'\nforeground = '#eeddcc'\n", "[colors]\nbackground = '#f0e0d0'\nforeground = '#111111'\naccent = '#008800'\n[bar]\nopacity = 0.8\n", "[bar]\nshadow = 'soft'\nradius = 10\npopup-radius = 9\n"]
+
+/// A workspace or window that the compositor has.
+@derive(Copy, Eq)
+priv struct Thing { handle: u32 = 0, home: u32, name: u32, on: bool, full: bool = false }
+
+/// What a desktop is like: all that a bar can know of it.
+priv struct Desk {
+    list: u64 = 0
+    worn: u64 = 0
+    look: u64 = 0
+    note: u64 = 0
+    hidden: bool = false
+    talk: scootbar.pulse.Talk
+    spaces: Vec<Thing> = []
+    windows: Vec<Thing> = []
+}
+
+priv struct Rig {
+    b: Bar
+    c: scootui.pretend.Compositor
+    d: Desk
+    folder: str
+    door: i32
+    ends: (i32, i32)
+    /// The object by which windows were told of last.
+    knows: u32 = 0
+    came: u32 = 0
+    /// The group of workspaces of each output, by its number.
+    groups: Vec<(u32, u32)> = []
+}
+
+priv fn Desk.text(d: Desk) -> str needs { std.sys.Env, std.sys.Fs, std.r#test.Asserts } {
+    "${LISTS[d.list]}[look]\nlayer = 'look.toml'\n[bar]\nfont = '${scootui.test_fonts.dejavu()}'\n${WORN[d.worn].text}\n[button.one]\ntext = 'one'\n[push.note]\n[volume]\non-click = 'popup'\n"
+}
+
+/// What output `name` is to have: its own table may say more.
+priv fn Desk.wants(d: Desk, name: str) -> Worn {
+    let w = WORN[d.worn].clone()
+    if d.list == 2 && name == "two" { w.height = 50 }
+    w
+}
+
+priv fn rig(folder: str, move d: Desk, move c: scootui.pretend.Compositor, ends: (i32, i32)) -> Rig needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, std.r#test.Asserts } fails { Stopped, scootbar.flags.Usage, std.os.Errno, std.sys.IoError, scootkit.control.Unusable } {
+    std.sys.Fs.make_dir_all(folder)?
+    std.sys.Fs.write("${folder}/bar.toml", std.bytes.of_str(d.text()))?
+    std.sys.Fs.write("${folder}/look.toml", std.bytes.of_str(LOOKS[d.look]))?
+    let options = Options { config: .Some("${folder}/bar.toml") }
+    let (fresh, text, why) = beginning(options, true)?
+    assert why == ""
+    let config = fresh.config.clone()
+    let b = Bar { link: scootbar.link.Link.new(ends.0), modules: scootbar.modules.Modules.new(-1), painter: scootbar.painter.Painter.new(move text, config), pops: scootbar.pops.Pops.new(config.look.tip_delay), options, config, basis: fresh.basis.clone(), server: scootkit.control.Server.claim("test", "${folder}/s")? }
+    let door = std.os.into_raw(std.os.unix_connect("${folder}/s")?)
+    std.os.fcntl_nonblocking(door, true)?
+    b.server.accept()
+    c.tells = true
+    c.swaps = true
+    c.start()
+    b.open_modules()
+    b.link.greet()
+    let r = Rig { b, c, d, folder: folder.clone(), door, ends }
+    r.sounds()
+    let note = r.d.note
+    if note > 0 { let _ = r.asks("\"type\":\"set\",\"id\":\"note\",\"value\":${NOTES[note]}") }
+    if r.d.hidden { let _ = r.asks("\"type\":\"hide\"") }
+    r
+}
+
+priv fn Rig.close(mut r: Rig) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    for n in 0..r.b.screens.len() { r.b.unsurface(n) }
+    r.b.server.release()
+    r.b.modules.close()
+    r.b.painter.text.close()
+    r.c.end()
+    for fd in [r.door, r.ends.0, r.ends.1] { scootkit.sys.close(fd) }
+}
+
+/// The volume is what the desk says.
+priv fn Rig.sounds(mut r: Rig) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if r.b.modules.volume.talk.shown { return }
+    r.b.modules.volume.talk = r.d.talk.clone()
+    r.b.modules.look_at_levels(r.b.config)
+    r.b.pops.stale = true
+}
+
+/// Asks it something as any client, and gives the answer.
+priv fn Rig.asks(mut r: Rig, what: str) -> str needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    std.os.write_raw_all(r.door, std.bytes.of_str("{\"protocol\":1,${what}}\n")) ?? ()
+    r.b.serve(0)
+    let room: [u8; 8192] = [0; 8192]
+    let n = std.os.Libc.read(r.door, mut room) ?? 0
+    r.sounds()
+    if n > 0 { std.text.from_utf8_lossy(room[0..n.to_u64()]) } else { "" }
+}
+
+/// Tells of all windows once the bar asked, or asked anew.
+priv fn Rig.tells(mut r: Rig) {
+    if r.c.windows == r.knows { return }
+    r.knows = r.c.windows
+    for w in mut r.d.windows { w.handle = 0 }
+    r.tell_windows()
+}
+
+/// Tells how each window is, and of those it has not heard of.
+priv fn Rig.tell_windows(mut r: Rig) {
+    if r.knows == 0 { return }
+    for w in mut r.d.windows {
+        if w.handle == 0 {
+            r.came += 1
+            w.handle = 0xff800000 + r.came
+            r.c.tell(r.knows, 0, [w.handle])
+        }
+        r.c.name(w.handle, 1, "app${w.name % 3}")
+        r.c.name(w.handle, 0, "Window ${w.name}")
+        for o in r.c.outputs { if o.object != 0 { r.c.tell(w.handle, if o.number == w.home { 2 } else { 3 }, [o.object]) } }
+        // The first word is how many bytes come.
+        if w.on && w.full { r.c.tell(w.handle, 4, [8, 2, 3]) } else if w.on { r.c.tell(w.handle, 4, [4, 2]) } else { r.c.tell(w.handle, 4, [0]) }
+        r.c.tell(w.handle, 5, [])
+    }
+}
+
+/// All workspaces, each output's in a group of its own. Those that were there are told anew.
+priv fn Rig.workspaces(mut r: Rig, before: [Thing]) {
+    let manager = r.c.spaces
+    if manager == 0 { return }
+    for s in before {
+        if s.handle == 0 { continue }
+        for g in r.groups { if g.0 == s.home { r.c.tell(g.1, 4, [s.handle]) } }
+        r.c.tell(s.handle, 5, [])
+    }
+    for g in r.groups { if !r.c.outputs.any({ o => o.number == g.0 }) { r.c.tell(g.1, 5, []) } }
+    let live = r.c.outputs.map({ o => o.number })
+    r.groups.retain({ g => live.contains(g.0) })
+    for o in r.c.outputs {
+        let object = o.object
+        if object == 0 { continue }
+        let group: u32 = 0
+        for g in r.groups { if g.0 == o.number { group = g.1 } }
+        if group == 0 {
+            r.came += 1
+            group = 0xff800000 + r.came
+            r.groups.push((o.number, group))
+            r.c.tell(manager, 0, [group])
+            r.c.tell(group, 1, [object])
+        }
+        for s in mut r.d.spaces {
+            if s.home != o.number { continue }
+            r.came += 1
+            s.handle = 0xff800000 + r.came
+            r.c.tell(manager, 1, [s.handle])
+            r.c.name(s.handle, 1, "${s.name}")
+            r.c.tell(s.handle, 3, [if s.on { 1 } else { 0 }])
+            r.c.tell(group, 3, [s.handle])
+        }
+    }
+    r.c.tell(manager, 2, [])
+}
+
+/// One turn of the bar's loop, but that it waits for nothing.
+priv fn Rig.turn(mut r: Rig) needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
+    r.b.spread()
+    r.b.link.wire.flush()?
+    r.c.obey()
+    r.tells()
+    r.c.flush()
+    r.b.link.wire.fill()?
+    while r.b.link.wire.next()? is .Some(e) { r.b.event(e)? }
+    let now = std.sys.Clock.now()
+    while r.b.waits.due(now) is .Some(who) { if who == .Fade { r.b.fade() } else if who == .Titles && r.b.pace.armed { r.b.pace.rang() } }
+    r.b.follow_wish()
+    r.b.headlines()
+    r.b.spread()
+    if r.b.started {
+        r.b.draw_all()?
+        if r.b.owed is .Some(_) { r.b.confess() }
+        r.b.pump()?
+        while r.b.painter.text.mend() {
+            r.b.reletter()
+            r.b.draw_all()?
+            r.b.pump()?
+        }
+    }
+    r.b.link.wire.flush()?
+    r.c.obey()
+    r.c.asked.retain({ a => a.0 < 0xff000000 || a.1 != 0 })
+}
+
+/// What still has to happen; "" if nothing.
+priv fn Rig.moves(r: Rig) -> str {
+    if !r.c.is_quiet() { return "the compositor owes something" }
+    if r.b.glide.moving() { return "the colors change" }
+    if r.b.pace.stale { return "titles wait" }
+    if r.b.screens.any({ o => o.surface != 0 && (o.dirty || o.waits) }) { return "a bar waits" }
+    if r.b.pops.all.any({ x => x.dirty || !x.ready || x.life.moves() }) { return "a popup waits" }
+    ""
+}
+
+/// Lets all come to rest; false if it does not.
+priv fn Rig.rest(mut r: Rig, ms: i64) -> bool needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
+    let still: u64 = 0
+    for i: i64 in 0..400 {
+        std.sys.Clock.Test.advance(std.time.millis(if i < 40 { ms / 40 } else { 16 }))
+        r.c.serve()
+        r.turn()?
+        if r.c.wrong != "" { return true }
+        still = if r.moves() == "" { still + 1 } else { 0 }
+        if i > 40 && still > 2 { return true }
+    }
+    false
+}
+
+priv fn where_is(text: str, what: str) -> Option<u64> { try { .Some(text.find(what)?) } catch { std.NotFound { .. } => .None } }
+
+/// A number after `"key":` in what the bar said, from `at` on.
+priv fn number(said: str, key: str, at: u64) -> i64 {
+    let rest = said[at..]
+    let .Some(k) = where_is(rest, "\"${key}\":") else { return -1 }
+    let n: i64 = 0
+    let back = false
+    for c in std.bytes.of_str(rest[k + key.len() + 3..]) {
+        if c == '-' { back = true } else if c >= '0' && c <= '9' { n = n * 10 + (c - '0').to_i64() } else { break }
+    }
+    if back { 0 - n } else { n }
+}
+
+priv fn four(n: [i64; 4]) -> str { "${n[0]},${n[1]},${n[2]},${n[3]}" }
+
+/// What is wrong with where things are, worked out from the settings; "" if nothing.
+/// A menu that was `kept` while the bar changed stays where it opened.
+priv fn Rig.misplaced(mut r: Rig, kept: bool) -> str needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    let layout = r.asks("\"type\":\"layout\"")
+    let bars: u64 = 0
+    for f in r.c.faces {
+        if f.piece() is .Some(_) { continue }
+        if !f.fills_its_size() { return "the picture of ${f.name} does not fill its size" }
+        let .Some(o) = r.c.outputs.find_index({ o => o.number == f.number() }) else { return "${f.name} is on no output" }
+        let out = r.c.outputs[o]
+        let w = r.d.wants(out.name)
+        if f.name != "scootbar" { continue }
+        bars += 1
+        if r.d.hidden { return "a hidden bar is there" }
+        let (wide, high) = f.logical()
+        let m = f.wish.margin
+        if f.wish.anchor != (if w.below { 14 } else { 13 }) || f.wish.layer != w.layer { return "it is on the edges ${f.wish.anchor} of layer ${f.wish.layer}" }
+        let top = if w.below { out.height - m[2] - high } else { m[0] }
+        let on = f.bounds()
+        let seen = [m[3] + on.x, top + on.y, on.w, on.h]
+        let want = [w.margin[3], if w.below { out.height - w.margin[2] - w.height } else { w.margin[0] }, out.width - w.margin[1] - w.margin[3], w.height]
+        // Between islands a click goes to what is behind.
+        if w.islands && seen[0] >= want[0] && seen[0] + seen[2] <= want[0] + want[2] { seen[0] = want[0]; seen[2] = want[2] }
+        if seen != want { return "the bar on ${out.name} takes the pointer at ${four(seen)}, not ${four(want)}" }
+        if m[3] + wide + m[1] != out.width { return "the bar on ${out.name} is ${wide} wide between ${four(m)}" }
+        // What windows keep off ends where the bar does.
+        let keeps = f.wish.zone + if w.below { m[2] } else { m[0] }
+        if f.wish.zone != -1 && keeps != w.height + (if w.below { w.margin[2] } else { w.margin[0] }) || (f.wish.zone == -1) == w.room { return "windows keep ${keeps} rows of ${out.name} free, by a zone of ${f.wish.zone}" }
+        if !f.hides_what_it_says(r.c.scale) { return "the bar on ${out.name} says that it hides what shines through" }
+        for p in r.c.faces {
+            if p.piece() is .Some((parent, x, y)) && parent == f.id {
+                // A toast: beside the bar, in the middle of a module as far as the screen goes.
+                let (left, tall, broad) = (m[3] + x, p.stretch[1], p.stretch[0])
+                if top + y + (if w.below { tall } else { 0 }) != (if w.below { want[1] } else { want[1] + want[3] }) { return "a toast is at the rows ${top + y} on, ${tall} of them, and the bar has ${four(want)}" }
+                let (there, at) = (left == 0 || left + broad == out.width, 0u64)
+                while where_is(layout[at..], "\"x\":") is .Some(next) {
+                    at += next
+                    let off = 2 * left + broad - 2 * number(layout, "x", at) - number(layout, "width", at)
+                    there = there || off >= -2 && off <= 2
+                    at += 4
+                }
+                if !there || left < 0 || left + broad > out.width { return "a toast from ${left} on, ${broad} wide, is under no module: ${layout}" }
+                continue
+            }
+            if kept || p.name != "popup" || p.over != f.id { continue }
+            if p.place.anchor != (if w.below { 1 } else { 2 }) || p.place.gravity != p.place.anchor { return "a popup opens to ${p.place.anchor}" }
+            if [top + p.place.from[1], p.place.from[3]] != [want[1], want[3]] { return "a popup hangs from the rows ${top + p.place.from[1]} on, ${p.place.from[3]} of them, and the bar has ${four(want)}" }
+            // From one of the modules, or the bar's far end.
+            let (left, there, at) = (m[3] + p.place.from[0], false, 0u64)
+            while where_is(layout[at..], "\"x\":") is .Some(next) {
+                at += next
+                there = there || number(layout, "x", at) == left && number(layout, "width", at) == p.place.from[2]
+                at += 4
+            }
+            if !there && p.place.from[2] != 1 { return "a popup hangs from ${left} on, ${p.place.from[2]} wide, where no module is: ${layout}" }
+            if w.still && p.is_full() != p.says_full() { return "a popup is ${if p.is_full() { "solid and says that it is not" } else { "not solid and says that it is" }}" }
+        }
+    }
+    if !r.d.hidden && bars != r.c.outputs.len() { return "${bars} bars on ${r.c.outputs.len()} outputs" }
+    ""
+}
+
+/// The bar on the output that the other's number `output` is here; 0 if it has none.
+priv fn Rig.bar_on(r: Rig, output: u32) -> u32 {
+    for f in r.c.faces { if f.name == "scootbar" && f.number() == output { return f.id } }
+    0
+}
+
+/// What is unlike a bar that starts now; "" if nothing. On both the volume's popup is
+/// opened, where there is one, or the pointer rests at `spot` of the last output's bar.
+priv fn Rig.compare(mut r: Rig, spot: Option<(i64, i64)>) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, std.r#test.Asserts } fails { Stopped, scootbar.flags.Usage, std.os.Errno, std.sys.IoError, scootkit.control.Unusable, scootkit.wire.Lost } {
+    let ends = scootkit.sys.pair()?
+    let d = Desk { list: r.d.list, worn: r.d.worn, look: r.d.look, note: r.d.note, hidden: r.d.hidden, talk: r.b.modules.volume.talk.clone(), spaces: r.d.spaces.clone(), windows: r.d.windows.clone() }
+    let c = scootui.pretend.Compositor.like(r.c, ends.1)
+    let g = rig("${r.folder}/f", move d, move c, ends)?
+    // Its outputs have other numbers, in the same order.
+    for s in mut g.d.spaces { s.home = r.c.same_in(g.c, s.home) }
+    for w in mut g.d.windows { w.home = r.c.same_in(g.c, w.home) }
+    for _ in 0..3 { g.c.serve(); g.turn()? }
+    g.workspaces([])
+    let why = if g.rest(200)? { "" } else { "a fresh bar does not come to rest" }
+    let kept = r.menu() != 0
+    // Then it may have a second buffer, as it has where the first is not given back.
+    let two = kept || r.c.keeps
+    if spot is .Some(at) && !r.d.hidden {
+        let last = r.c.outputs[r.c.outputs.len() - 1].number
+        r.c.point(r.bar_on(last), at.0, at.1)
+        g.c.point(g.bar_on(r.c.same_in(g.c, last)), at.0, at.1)
+        r.turn()?
+        g.turn()?
+        // A tooltip comes once it moved there.
+        r.c.point(r.bar_on(last), at.0 + 1, at.1)
+        g.c.point(g.bar_on(r.c.same_in(g.c, last)), at.0 + 1, at.1)
+        if why == "" && !(r.rest(2000)? && g.rest(2000)?) { why = "under the pointer it does not come to rest" }
+    } else if !r.d.hidden {
+        let open = r.menu()
+        // The bar names its outputs' objects, not the numbers.
+        let i = if open == 0 { r.c.outputs.len() - 1 } else { r.c.outputs.find_index({ o => o.object == open }) ?? 0 }
+        for x in [0u64, 1] {
+            if x == 0 && open != 0 { continue }
+            let ask = "\"type\":\"invoke\",\"id\":\"volume\",\"action\":\"popup\",\"output\":\"${r.c.outputs[i].name}\""
+            let _ = if x == 0 { r.asks(ask) } else { g.asks(ask) }
+            if why == "" && !(if x == 0 { r.rest(200)? } else { g.rest(200)? }) { why = "with a popup it does not come to rest" }
+        }
+    }
+    if why == "" { why = g.c.wrong.clone() }
+    if why == "" { why = r.c.wrong.clone() }
+    if why == "" { why = r.misplaced(kept) }
+    // Then the settings mean something else than is thought here.
+    if why == "" { why = g.misplaced(false) }
+    else if g.misplaced(false) != "" { why = "even a fresh one: ${why}" }
+    if why == "" && r.c.census(!two) != g.c.census(!two) { why = "it has${r.c.census(!two)}, a fresh one${g.c.census(!two)}" }
+    if why == "" && r.c.faces.len() != g.c.faces.len() { why = "it has ${r.c.faces.len()} surfaces, a fresh one ${g.c.faces.len()}" }
+    if why == "" {
+        for f in r.c.faces {
+            let .Some(k) = g.c.faces.find_index({ x => x.name == f.name && x.number() == r.c.same_in(g.c, f.number()) }) else { why = "a fresh bar has no ${f.name} there"; break }
+            let other = g.c.faces[k].clone()
+            why = scootui.pretend.differ(f.name, f, other)
+            if why == "" && !kept && f.place != other.place { why = "${f.name} hangs at ${f.place}, a fresh one at ${other.place}" }
+            if why == "" && f.opaque != other.opaque { why = "${f.name} says that it hides ${f.opaque.len()} places, a fresh one ${other.opaque.len()}, or others" }
+            if why == "" && f.says_full() != other.says_full() { why = "${f.name} has another kind of picture than a fresh one" }
+            if why != "" {
+                f.keep("bar-was")
+                other.keep("bar-fresh")
+                break
+            }
+        }
+    }
+    if why == "" {
+        let (a, b) = (r.asks("\"type\":\"query\""), g.asks("\"type\":\"query\""))
+        if a != b { why = "it says ${a} and a fresh one ${b}" }
+    }
+    g.close()
+    why
+}
+
+/// A hand on the volume's menu, if that is open: a name, how loud it is, and a button,
+/// each as tall. What is wrong with what it takes hold of; "" if nothing.
+priv fn Rig.hands(mut r: Rig) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
+    let (.Some(i), .Some(f)) = (r.b.pops.at(.Menu), r.c.face("popup")) else { return "" }
+    // Then not all rows are there.
+    if r.c.tight > 0 { return "" }
+    let (id, on) = (r.c.faces[f].id, r.c.faces[f].bounds())
+    let row = [on.y + on.h / 6, on.y + on.h / 2, on.y + on.h * 5 / 6]
+    let far = on.x + on.w - 4
+    for (button, x, y, holds) in [
+        (0x111u32, far, row[1], scootbar.sheet_hand.Held.Nothing), (0x110, far, row[1], .Knob(1, 100)), (0x110, on.x + 4, row[1], .Knob(1, 0)),
+        (0x110, far, row[0], .Nothing), (0x112, far, row[2], .Nothing), (0x110, on.x + on.w / 2, row[2], .Button(2)),
+    ] {
+        r.c.point(id, x, y)
+        r.c.button(button, true)
+        r.turn()?
+        if r.b.pops.at(.Menu) is .None { return "a press on the menu closes it" }
+        let held = r.b.pops.all[i].hand.held
+        // Let go beside it: nothing is done.
+        r.c.point(0, 0, 0)
+        r.turn()?
+        if held != holds { return "button ${button} at ${x},${y} of the menu's ${four([on.x, on.y, on.w, on.h])} holds something else" }
+    }
+    ""
+}
+
+/// What a user is owed, whatever came before: a press opens the volume's menu, and the
+/// next one on the bar ends it; the note says more where the pointer rests; and a press
+/// on a workspace asks for that one. What does not happen; "" if all does.
+priv fn Rig.owed(mut r: Rig) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
+    if r.d.hidden { return "" }
+    r.dismiss()
+    if !r.rest(200)? { return "it does not come to rest without its menu" }
+    let out = r.c.outputs[r.c.outputs.len() - 1].clone()
+    let (bar, n) = (r.bar_on(out.number), r.b.screens.find_index({ o => o.id == out.object }) ?? 0)
+    let middle = r.b.screens[n].height / 2
+    if r.b.screens[n].slot(.Volume) is .Some(slot) {
+        let (from, to) = r.b.screens[n].logical(slot)
+        for (opens, escapes) in [(true, false), (false, true), (true, false), (false, false)] {
+            if escapes {
+                r.c.focus_on(r.c.faces[r.c.face("popup") ?? 0].id)
+                r.c.key(1)
+            } else {
+                r.c.point(bar, (from + to) / 2, middle)
+                r.c.button(0x110, true)
+                r.c.button(0x110, false)
+            }
+            if !r.rest(200)? { return "it does not come to rest after a press" }
+            if (r.menu() != 0) != opens || (r.c.face("popup") is .Some(_)) != opens { return "${if escapes { "Escape" } else { "a press on the volume" }} ${if opens { "opens no menu" } else { "leaves the menu open" }}" }
+        }
+    }
+    let note = r.b.screens[n].places.find_index({ p => r.b.config.name(p.module) == "note" })
+    if note is .Some(p) && r.b.screens[n].slot(r.b.screens[n].places[p].module) is .Some(slot) && r.d.note & 1 == 1 {
+        let (from, to) = r.b.screens[n].logical(slot)
+        for x in [from + 1, (from + to) / 2] { r.c.point(bar, x, middle); r.turn()? }
+        if !r.rest(2000)? { return "it does not come to rest under the pointer" }
+        let slow = !WORN[r.d.worn].text.contains("tooltip-delay = 0")
+        if (r.b.pops.at(.Tip) is .Some(_)) != slow { return "the note ${if slow { "does not say" } else { "says, though told not to," }} what more there is" }
+    }
+    if r.b.screens[n].slot(.Workspaces) is .Some(slot) {
+        let (from, to) = r.b.screens[n].logical(slot)
+        r.c.asked.clear()
+        for k in 0..(to - from) / 2 + 3 {
+            r.c.point(bar, from - 3 + 2 * k, middle)
+            r.c.button(0x110, true)
+            r.c.button(0x110, false)
+        }
+        r.turn()?
+        for s in r.d.spaces {
+            let asked = r.c.asked.any({ a => a == (s.handle, 1u32) })
+            if asked != (s.home == out.number && !s.on) { return "workspace ${s.name} ${if asked { "is asked for by a press elsewhere" } else { "cannot be had by a press" }}" }
+        }
+    }
+    r.c.point(0, 0, 0)
+    ""
+}
+
+/// Where the toast begins on the bar it is a piece of; -1 if there is none.
+priv fn Rig.toast_at(r: Rig) -> i64 {
+    for f in r.c.faces { if f.piece() is .Some((_, x, _)) { return x } }
+    -1
+}
+
+/// The number of the output that the volume's menu is open on; 0 if no menu is.
+priv fn Rig.menu(r: Rig) -> u32 {
+    for x in r.b.pops.all { if x.order.kind == .Menu { return x.order.output } }
+    0
+}
+
+/// Ends every popup, as a click elsewhere does.
+priv fn Rig.dismiss(mut r: Rig) { for n in 0..r.c.faces.len() { r.c.dismiss(n) } }
+
+/// Something happens; its name.
+priv fn Rig.happen(mut r: Rig, mut t: std.Tape) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, std.r#test.Asserts } fails { std.sys.IoError, Stopped, scootkit.wire.Lost } {
+    match t.pick(27) {
+        0 | 1 | 2 | 3 => {
+            let id = if t.pick(5) == 0 || r.c.faces.len() == 0 { 0 } else { r.c.faces[t.pick(r.c.faces.len())].id }
+            r.c.point(id, t.pick(900).to_i64(), t.pick(if t.pick(3) == 0 { 200 } else { 50 }).to_i64())
+            "point"
+        }
+        4 | 5 => {
+            let button = [0x110u32, 0x110, 0x110, 0x111, 0x112][t.pick(5)]
+            r.c.button(button, true)
+            if t.pick(5) != 0 { r.c.button(button, false) }
+            "press"
+        }
+        6 => { r.c.wheel(t.pick(960).to_i64() - 480); "scroll" }
+        7 => {
+            if r.c.face("popup") is .Some(f) { r.c.focus_on(r.c.faces[f].id) }
+            for _ in 0..1 + t.pick(3) { r.c.key([15u32, 28, 103, 108, 105, 106, 1, 57][t.pick(8)]) }
+            "keys"
+        }
+        8 | 9 | 10 => {
+            // Now and then in place: only what the look says.
+            r.d.worn = t.pick(WORN.len())
+            if t.pick(2) == 0 { r.d.list = t.pick(LISTS.len()) }
+            std.sys.Fs.write("${r.folder}/bar.toml", std.bytes.of_str(r.d.text()))?
+            let said = r.asks("\"type\":\"reload\"")
+            if said != "{\"type\":\"ok\"}\n" { std.r#test.fail_msg("it does not reload: ${said}") }
+            "other settings"
+        }
+        11 => { r.d.note = 1 + t.pick(NOTES.len() - 1); let _ = r.asks("\"type\":\"set\",\"id\":\"note\",\"value\":${NOTES[r.d.note]}"); "a note" }
+        12 => {
+            let hides = t.pick(2) == 0
+            if r.d.hidden != hides { let _ = r.asks("\"type\":\"toggle\"") } else { let _ = r.asks(if hides { "\"type\":\"hide\"" } else { "\"type\":\"show\"" }) }
+            r.d.hidden = hides
+            if hides { "hide" } else { "show" }
+        }
+        13 => { let _ = r.asks("\"type\":\"toast\",\"source\":\"${["volume", "note", "one"][t.pick(3)]}\",\"value\":${t.pick(130)},\"muted\":${t.pick(3) == 0}"); "a toast" }
+        14 | 15 => {
+            let on = if r.c.outputs.len() > 0 { r.c.outputs[t.pick(r.c.outputs.len())].name.clone() } else { "one" }
+            let _ = r.asks("\"type\":\"invoke\",\"id\":\"volume\",\"action\":\"popup\",\"output\":\"${on}\"")
+            "the menu"
+        }
+        16 => { r.c.rescale([120i64, 180, 240][t.pick(3)]); "another scale" }
+        17 => {
+            if r.c.outputs.len() > 1 { r.c.pull(t.pick(r.c.outputs.len()), t.pick(2) == 0); "an output goes" } else { r.c.plug_more(); "an output comes" }
+        }
+        18 | 19 => { r.shuffle(mut t); "other workspaces" }
+        22 | 23 => { r.stir(mut t); "a window" }
+        24 | 25 => {
+            r.d.look = t.pick(LOOKS.len())
+            std.sys.Fs.write("${r.folder}/look.toml", std.bytes.of_str(LOOKS[r.d.look]))?
+            let said = r.asks("\"type\":\"reload-look\"${["", ",\"fade-ms\":150", ",\"fade-ms\":600"][t.pick(3)]}")
+            if !said.starts_with("{\"type\":\"ok\"") { std.r#test.fail_msg("it does not wear the look: ${said}") }
+            "another look"
+        }
+        26 => {
+            let name = ["one", "two", "three"][t.pick(3)]
+            if r.c.outputs.len() > 0 && !r.c.outputs.any({ o => o.name == name }) { r.c.rename(t.pick(r.c.outputs.len()), name) }
+            "another name for an output"
+        }
+        20 => { r.dismiss(); "a click elsewhere" }
+        _ => {
+            r.b.modules.volume.talk.device.level = (t.pick(120) * 655).to_u32()
+            r.b.modules.volume.talk.device.muted = t.pick(3) == 0
+            r.b.modules.look_at_levels(r.b.config)
+            r.b.pops.stale = true
+            "another volume"
+        }
+    }
+}
+
+/// Each output gets one to three workspaces, one of which is in use.
+priv fn Rig.shuffle(mut r: Rig, mut t: std.Tape) {
+    let before = std.mem.take(mut r.d.spaces)
+    for o in r.c.outputs {
+        let many = 1 + t.pick(3)
+        let on = t.pick(many)
+        for k in 0..many { r.d.spaces.push(Thing { home: o.number, name: 1 + k.to_u32(), on: k == on }) }
+    }
+    r.workspaces(before)
+}
+
+/// A window comes, goes, or is another in name, place or state.
+priv fn Rig.stir(mut r: Rig, mut t: std.Tape) {
+    let n = r.d.windows.len()
+    if r.c.outputs.len() == 0 { return }
+    let home = r.c.outputs[t.pick(r.c.outputs.len())].number
+    if n == 0 || n < 4 && t.pick(3) == 0 { r.d.windows.push(Thing { home, name: t.pick(9).to_u32(), on: false }) } else {
+        let i = t.pick(n)
+        match t.pick(4) {
+            0 => {
+                if r.d.windows[i].handle != 0 { r.c.tell(r.d.windows[i].handle, 6, []) }
+                let _ = r.d.windows.try_remove(i)
+            }
+            1 => { r.d.windows[i].name = t.pick(9).to_u32() }
+            2 => { r.d.windows[i].home = home }
+            _ => { r.d.windows[i].full = t.pick(3) == 0 }
+        }
+    }
+    // One has the focus, or none.
+    let on = t.pick(5)
+    for i in 0..r.d.windows.len() { r.d.windows[i].on = i == on % r.d.windows.len() && on < 4 }
+    r.tell_windows()
+}
+
+/// Lets everything come to rest, the user's hands off it; what is wrong, or "".
+priv fn Rig.rests(mut r: Rig, mut t: std.Tape) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
+    for b in [0x110u32, 0x111, 0x112] { r.c.button(b, false) }
+    r.c.point(0, 0, 0)
+    let _ = r.rest(200)?
+    // Outputs may have come and gone since they were told of.
+    r.shuffle(mut t)
+    r.d.windows.retain({ w => r.c.outputs.any({ o => o.number == w.home }) || w.handle != 0 })
+    for w in mut r.d.windows { if !r.c.outputs.any({ o => o.number == w.home }) { w.home = r.c.outputs[0].number } }
+    r.tell_windows()
+    // Longer than a toast or a tip stays.
+    if r.rest(6000)? { r.c.wrong.clone() } else { "it does not come to rest, ${r.moves()}: ${r.c.state()}" }
+}
+
+priv fn storm(folder: str, seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, std.r#test.Asserts } fails { scootbar.flags.Usage, std.os.Errno, std.sys.IoError, scootkit.control.Unusable } {
+    try { blow(folder, seed, steps, mut tale)? } catch {
+        Stopped { why, .. } => "it ended: ${why}"
+        scootkit.wire.Lost { why } => "the line went: ${why}"
+        _ => ?
+    }
+}
+
+priv fn blow(folder: str, seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, std.r#test.Asserts } fails { Stopped, scootbar.flags.Usage, std.os.Errno, std.sys.IoError, scootkit.control.Unusable, scootkit.wire.Lost } {
+    let t = std.tape.fresh(seed)
+    let ends = scootkit.sys.pair()?
+    let talk = scootbar.pulse.Talk { source: false, step: 5, most: 100, shown: true }
+    talk.device.name = b"sink".to_vec()
+    talk.device.description = b"The speakers".to_vec()
+    talk.device.level = 32_113
+    let c = scootui.pretend.Compositor.new(ends.1, [120i64, 180, 240][t.pick(3)])
+    c.seat = [10u32, 2, 7, 3][seed % 4]
+    c.tight = if seed % 5 == 3 { 50 } else { 0 }
+    let r = rig("${folder}/${seed % 10}", Desk { list: t.pick(LISTS.len()), worn: t.pick(WORN.len()), note: t.pick(NOTES.len()), talk }, move c, ends)?
+    r.c.keeps = seed % 5 == 1
+    r.c.hoards = seed >= scootui.pretend.HOARDER
+    tale.push("list ${r.d.list}, dress ${r.d.worn}, scale ${r.c.scale}")
+    for step in 0..steps {
+        tale.push(r.happen(mut t)?)
+        if t.pick(3) == 0 { continue }
+        let ms = [0i64, 1, 16, 40, 100, 300, 700][t.pick(7)]
+        loop {
+            r.c.play(mut t)
+            r.turn()?
+            if r.c.wrong != "" { r.close(); return r.c.wrong.clone() }
+            if ms <= 0 { break }
+            std.sys.Clock.Test.advance(std.time.millis(std.num.min(ms, 16)))
+            ms -= 16
+        }
+        if step % 6 != 5 || r.c.hoards { continue }
+        // The menu is opened anew half of the time, or else has lived through all this.
+        let anew = r.menu() == 0 || t.pick(2) == 0
+        if anew { r.dismiss() }
+        let why = r.rests(mut t)?
+        tale.push("at rest, dress ${r.d.worn}, list ${r.d.list}, scale ${r.c.scale}${if anew { "" } else { ", with the menu still open" }}")
+        if why == "" { why = r.compare(if r.menu() == 0 && t.pick(2) == 0 { .Some((t.pick(640).to_i64(), 12)) } else { .None })? }
+        if why == "" { why = r.hands()? }
+        if why == "" && step % 12 == 5 { why = r.owed()? }
+        if why != "" { r.close(); return why }
+    }
+    r.close()
+    ""
+}
+
+test "whatever is done in whatever order, at rest every bar and menu is a fresh one's" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("b") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let plays = scootui.pretend.plays([1u64, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])
+                let wrong = ""
+                for seed in plays.seeds {
+                    let tale: Vec<str> = []
+                    scootui.pretend.says("scootbar", seed)
+                    let why = storm(dir, seed, plays.steps, mut tale)?
+                    if why != "" {
+                        for line in tale { std.sys.Stdio.eprintln(line) }
+                        wrong = "${wrong}\nSTORM=${seed}: ${why}"
+                    }
+                }
+                if wrong != "" { std.r#test.fail_msg(wrong) }
+            }
+        }?
+    }
+}
+
+test "a toast goes along with what it is about, and a menu puts new colors on where it is, and the wheel and the pointer are felt" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("b") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let ends = scootkit.sys.pair()?
+                let talk = scootbar.pulse.Talk { source: false, step: 5, most: 100, shown: true }
+                talk.device.name = b"sink".to_vec()
+                talk.device.level = 32_113
+                let r = rig("${dir}/a", Desk { list: 0, worn: 3, note: 1, talk }, scootui.pretend.Compositor.new(ends.1, 120), ends)?
+                assert r.rest(200)?
+                let _ = r.asks("\"type\":\"toast\",\"source\":\"note\",\"value\":30")
+                assert r.rest(200)? && r.misplaced(false) == ""
+                for note in [2u64, 1] {
+                    let from = r.toast_at()
+                    let _ = r.asks("\"type\":\"set\",\"id\":\"note\",\"value\":${NOTES[note]}")
+                    assert r.rest(200)? && r.misplaced(false) == "" && r.toast_at() >= 0 && r.toast_at() != from
+                }
+                let _ = r.asks("\"type\":\"invoke\",\"id\":\"volume\",\"action\":\"popup\",\"output\":\"one\"")
+                assert r.rest(6000)? && r.menu() != 0
+                let was = r.c.faces[r.c.face("popup") ?? 0].clone()
+                std.sys.Fs.write("${r.folder}/look.toml", std.bytes.of_str(LOOKS[1]))?
+                let _ = r.asks("\"type\":\"reload-look\"")
+                assert r.rest(200)?
+                let is = r.c.faces[r.c.face("popup") ?? 0].clone()
+                assert is.id == was.id && is.picture != was.picture && r.c.wrong == ""
+                // It follows the volume, and goes when its output gets another scale.
+                r.b.modules.volume.talk.device.level = 60_000
+                r.b.pops.stale = true
+                assert r.rest(200)? && r.c.faces[r.c.face("popup") ?? 0].picture != is.picture
+                r.c.rescale(240)
+                assert r.rest(200)? && r.menu() == 0 && r.c.face("popup") is .None
+                r.c.rescale(120)
+                r.b.modules.volume.talk.device.level = 32_113
+                r.b.modules.look_at_levels(r.b.config)
+                // What the pointer is on is lit for as long as it is there.
+                r.dismiss()
+                assert r.rest(200)?
+                let bar = r.c.faces[r.c.face("scootbar") ?? 0].clone()
+                let at = number(r.asks("\"type\":\"layout\""), "x", where_is(r.asks("\"type\":\"layout\""), "volume") ?? 0)
+                for (id, lit) in [(bar.id, true), (0, false)] {
+                    for more: i64 in 2..4 { r.c.point(id, at - bar.wish.margin[3] + more, bar.logical().1 / 2); r.turn()? }
+                    assert r.rest(200)? && (r.c.faces[r.c.face("scootbar") ?? 0].picture != bar.picture) == lit
+                }
+                // Over the volume a notch of the wheel is a step.
+                for (by, level) in [(-120i64, 32_113 + scootbar.pulse.raw(5)), (240, 32_113 - 2 * scootbar.pulse.raw(5)), (60, 0u32)] {
+                    r.b.modules.volume.talk.loudness = .Nothing
+                    r.c.point(bar.id, at - bar.wish.margin[3] + 3, bar.logical().1 / 2)
+                    r.c.wheel(by)
+                    r.turn()?
+                    let said = if r.b.modules.volume.talk.loudness.of_device(b"sink") is .Some(to) { to.level } else { 0 }
+                    if said != level { std.r#test.fail_msg("a turn by ${by} asks for ${said}, not ${level}") }
+                }
+                r.close()
+            }
+        }?
+    }
+}
+
+test "without what no bar can do without it says so" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("b") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                for (at, name) in [("a", "wl_compositor"), ("b", "wl_shm"), ("c", "zwlr_layer_shell_v1")] {
+                    let ends = scootkit.sys.pair()?
+                    let c = scootui.pretend.Compositor.new(ends.1, 120)
+                    c.lacks = name.clone()
+                    let r = rig("${dir}/${at}", Desk { talk: scootbar.pulse.Talk { source: false, step: 5, most: 100 } }, move c, ends)?
+                    let why = try { let _ = r.rest(200)?; "it runs" } catch { Stopped { why } => why, _ => ? }
+                    if !why.contains("the compositor has no ${name}") { std.r#test.fail_msg(why) }
+                    r.close()
+                }
+            }
+        }?
+    }
+}

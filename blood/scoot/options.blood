@@ -250,10 +250,15 @@ priv fn Options.section(mut o: Options, name: str, value: toml.Value) fails { Re
         }
         return
     }
+    if value is .Array { .. } || value is .DateTime { .. } {
+        // Written like that it says nothing, and is no reason to lose the rest.
+        o.notes.push("${wrong(name, "a table, [${name}]", value).why}; ignoring it")
+        return
+    }
     let .Table { entries } = value else { fail wrong(name, "a table", value) }
     match name {
         "binds" => { o.binds = entries.clone() }
-        "global_shortcuts" => { for e in entries { o.shortcut(e.key, text(e.key, e.value)?) } }
+        "global_shortcuts" => { for e in entries { o.shortcut(e.key, text("global_shortcuts.${e.key}", e.value)?) } }
         _ => { for e in entries {
             let key = "${name}.${e.key}"
             let .Some(i) = scoot.settings.row(key) else { fail unknown(key) }

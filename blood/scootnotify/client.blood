@@ -2,7 +2,7 @@
 namespace scootnotify
 
 /// Why there is no answer to print, in words.
-priv struct Unanswered { why: str }
+struct Unanswered { why: str }
 
 priv fn sorry<T>(move why: str) -> T fails { Unanswered } { fail Unanswered { why } }
 
@@ -49,7 +49,7 @@ priv fn request(r: Request) -> (scootkit.control.Call, str) needs { std.sys.Env,
     (call, reply)
 }
 
-priv fn read_doc(reply: str) -> std.json.Doc fails { Unanswered } {
+fn read_doc(reply: str) -> std.json.Doc fails { Unanswered } {
     std.json.Doc.parse(reply) catch { std.json.Bad { at, .. } => return sorry("unreadable reply from the daemon: not JSON at byte ${at}")? }
 }
 
@@ -84,7 +84,7 @@ priv fn send(r: Request, show: Print) needs { std.sys.Env, std.sys.Stdio, std.os
 }
 
 /// A card a line, for people.
-priv fn card_lines(root: std.json.DocNode) -> str fails { Unanswered } {
+fn card_lines(root: std.json.DocNode) -> str fails { Unanswered } {
     let out = ""
     let .Some(cards) = root.get("notifications") else { return sorry("unreadable reply from the daemon: no `notifications`")? }
     let next = cards.elems()
@@ -96,7 +96,7 @@ priv fn card_lines(root: std.json.DocNode) -> str fails { Unanswered } {
     out
 }
 
-priv fn entry_lines(root: std.json.DocNode) -> str fails { Unanswered } {
+fn entry_lines(root: std.json.DocNode) -> str fails { Unanswered } {
     let out = ""
     let .Some(entries) = root.get("history") else { return sorry("unreadable reply from the daemon: no `history`")? }
     let next = entries.elems()
@@ -121,23 +121,27 @@ priv fn await_card(app: Option<str>, part: Option<str>, seconds: u64) needs { st
     let (list, there) = request(.List)?
     list.close()
     if first_match(there, app, part) is .Some(card) { return std.sys.Stdio.write_out(card)? }
-    let until = std.perf.now_ns() / 1_000_000 + seconds * 1000
-    let late = "timed out after ${seconds}s with no matching notification"
+    std.sys.Stdio.write_out(next_match(mut news, app, part, std.perf.now_ns() / 1_000_000 + seconds * 1000)? ?? sorry("timed out after ${seconds}s with no matching notification")?)?
+}
+
+/// The first card that fits of those `news` still tells of; none if it is not told by
+/// `until`, in milliseconds.
+fn next_match(mut news: scootkit.control.Call, app: Option<str>, part: Option<str>, until: u64) -> Option<str> needs { std.os.Libc } fails { Unanswered } {
     loop {
         let at = std.perf.now_ns() / 1_000_000
-        if at >= until { return sorry(late)? }
+        if at >= until { return .None }
         let line = news.next_line(std.num.min(until - at, 0x7fff_ffff).to_i32()) catch { std.os.Errno { code } => {
             if code == std.os.ETIMEDOUT { continue }
             return sorry(errno(code))?
         } }
         let .Some(event) = line else { return sorry("the daemon closed the subscription before anything matched")? }
         if event == scootkit.control.DROPPED { return sorry("the daemon dropped this subscription: events may have been missed: subscribe again, then list")? }
-        if first_match(event, app, part) is .Some(card) { return std.sys.Stdio.write_out(card)? }
+        if first_match(event, app, part) is .Some(card) { return .Some(card) }
     }
 }
 
 /// The first card in a list or an event that fits, as a line of its own.
-priv fn first_match(reply: str, app: Option<str>, part: Option<str>) -> Option<str> {
+fn first_match(reply: str, app: Option<str>, part: Option<str>) -> Option<str> {
     let doc = try { std.json.Doc.parse(reply)? } catch { std.json.Bad { .. } => return .None }
     if doc.root().get("notification") is .Some(c) { return if fits(c, app, part) { .Some(sorted_line(c)) } else { .None } }
     let .Some(cards) = doc.root().get("notifications") else { return .None }
@@ -182,14 +186,4 @@ pub fn say_sorted(mut o: Vec<u8>, v: std.json.DocNode) {
         }
         o.push_byte('}')
     } else { o.push_bytes(v.raw_bytes()) }
-}
-
-test "a card is printed with its members in order" {
-    let line = "{\"type\":\"notify\",\"notification\":{\"id\":4,\"app_name\":\"a\",\"summary\":\"x\\ny\",\"actions\":[{\"label\":\"L\",\"key\":\"k\"}],\"shown\":null}}"
-    let want = "{\"actions\":[{\"key\":\"k\",\"label\":\"L\"}],\"app_name\":\"a\",\"id\":4,\"shown\":null,\"summary\":\"x\\ny\"}\n"
-    assert (first_match(line, .None, .None) ?? "") == want
-    assert (first_match(line, .Some("a"), .Some("x\ny")) ?? "") == want
-    assert first_match(line, .Some("b"), .None) is .None && first_match(line, .None, .Some("z")) is .None
-    let list = "{\"type\":\"notifications\",\"notifications\":[{\"app_name\":\"q\"},{\"app_name\":\"b\"}]}"
-    assert first_match(list, .Some("b"), .None) == .Some("{\"app_name\":\"b\"}\n") && first_match(list, .None, .Some("")) is .None
 }

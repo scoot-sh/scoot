@@ -36,8 +36,11 @@ pub struct Order {
     pub kind: Kind
     pub output: u32
     pub module: Option<scootbar.module.Module> = .None
-    /// The bar's layer surface.
+    /// The bar's layer surface, and the surface that has that role.
     pub layer: u32
+    pub bar: u32 = 0
+    /// What of the output a toast may lie on, on the bar's surface; empty if that is not known.
+    pub free: scootbar.region.Area = scootbar.region.Area { x: 0, y: 0, width: 0, height: 0 }
     /// Where on that it comes from, in logical pixels.
     pub anchor: scootbar.region.Area
     /// How far that surface reaches out to the left of the bar.
@@ -95,6 +98,9 @@ pub struct Pop {
     pub pointer: Option<(i64, i64)> = .None
     priv role: u32 = 0
     priv popup: u32 = 0
+    /// Instead of those two: a piece of the bar, and the region by which it takes no clicks.
+    priv piece: u32 = 0
+    priv nowhere: u32 = 0
     priv viewport: u32 = 0
     priv keyboard: u32 = 0
     /// Logical: what was asked for, and what the compositor said.
@@ -130,8 +136,12 @@ pub struct Pops {
     pub all: Vec<Pop> = []
     pub hover: scootbar.tip.Hover = scootbar.tip.Hover {}
     pub toast: Option<Toast> = .None
+    /// The words of a toast about the user's file.
+    pub head: str = ""
+    pub why: str = ""
     pub wish: Wish = .Nothing
     priv shell: u32 = 0
+    priv pieces: u32 = 0
     /// The seat has a keyboard, and what version it is.
     pub typing: bool = false
     pub seat_version: u32 = 0
@@ -181,6 +191,19 @@ pub fn Order.asks(o: Order, plan: scootbar.sheet_plan.Plan) -> (i64, i64) {
     (o.logical(plan.width + room.left + room.right), o.logical(plan.height + room.top + room.bottom))
 }
 
+/// Where on the bar's surface a toast of `size` goes, if that can be said here: beside the
+/// anchor and in the middle of it, but not past the output's ends, as a popup would. Those are
+/// placed by the compositor, for which a toast waits a whole turn of the loop.
+fn Order.beside(o: Order, size: (i64, i64)) -> Option<(i64, i64)> {
+    let (a, f) = (o.anchor, o.free)
+    let y = if o.bottom { a.y - size.1 } else { a.y + a.height }
+    if size.0 > f.width || y < f.y || y + size.1 > f.y + f.height { return .None }
+    let x = std.num.clamp(a.x + a.width / 2 - size.0 / 2, f.x, f.x + f.width - size.0)
+    // From within a pixel a piece is scaled to another width than a popup, and blurs.
+    if o.scale % 120 != 0 && (o.bottom || (x - f.x) * o.scale % 120 != 0 || (y - f.y) * o.scale % 120 != 0) { return .None }
+    .Some((x, y))
+}
+
 priv fn Order.logical(o: Order, pixels: i64) -> i64 { std.num.max(std.num.min((pixels * 120 + o.scale - 1) / o.scale, MOST), 1) }
 
 /// The canvas on a surface of `size`, whose card takes all there is.
@@ -200,13 +223,33 @@ fn Pop.clear(p: Pop) -> bool { p.canvas.radius > 0 || p.canvas.cast.alpha > 0 ||
 /// Opens one. `serial` is the press that asked for it, by which it gets all
 /// presses and keys until it closes.
 pub fn Pops.open(mut p: Pops, mut l: scootbar.link.Link, o: Order, move sheet: scootbar.sheet.Sheet, mut t: scootbar.letters.Letters, serial: Option<u32>) {
-    if p.shell == 0 { p.shell = l.bind_shell(l.shell_name ?? 0) }
     p.nums += 1
     let plan = o.plan(sheet, mut t)
     let size = o.asks(plan)
     let x = Pop { num: p.nums, order: o, serial, canvas: o.canvas(plan, size), size, told: size, sheet }
     x.surface = l.make(l.compositor, 0, .Pop(.Face), x.num, 0)
     if o.fine { x.viewport = l.make(l.viewporter, 1, .Other, 0, x.surface) }
+    // Over an open menu it has to be a popup too.
+    if o.kind == .Toast && l.pieces_name is .Some(name) && p.at(.Menu) is .None && o.beside(size) is .Some((left, top)) {
+        if p.pieces == 0 { p.pieces = l.bind_pieces(name) }
+        x.piece = l.id(.Other, 0)
+        l.wire.begin(p.pieces, 1)
+        for id in [x.piece, x.surface, o.bar] { l.wire.uint(id) }
+        l.wire.end()
+        l.wire.begin(x.piece, 1)
+        for side in [left, top] { l.wire.int(side) }
+        l.wire.end()
+        l.wire.call(x.piece, 5)
+        // Not let go before the toast is: the compositor's word for that alone would wake us.
+        x.nowhere = l.make(l.compositor, 1, .Other, 0, 0)
+        l.wire.begin(x.surface, 5)
+        l.wire.uint(x.nowhere)
+        l.wire.end()
+        x.ready = true
+        p.all.push(x)
+        return
+    }
+    if p.shell == 0 { p.shell = l.bind_shell(l.shell_name ?? 0) }
     let place = l.make(p.shell, 1, .Other, 0, 0)
     l.wire.begin(place, 1)
     for side in [size.0, size.1] { l.wire.int(side) }
@@ -266,8 +309,12 @@ pub fn Pops.close(mut p: Pops, mut l: scootbar.link.Link, kind: Kind) needs { sc
     // The role goes before the surface that has it.
     l.drop(x.popup, 0)
     l.drop(x.role, 0)
+    l.drop(x.piece, 0)
     l.drop(x.viewport, 0)
     l.drop(x.surface, 0)
+    l.drop(x.nowhere, 0)
+    // Without a word from the bar some compositors go on showing it.
+    if x.piece != 0 { l.wire.call(x.order.bar, 6) }
     x.forget(mut l)
     if kind == .Toast { p.toast = .None }
     if p.all.len() > 0 { return }
@@ -481,6 +528,8 @@ priv fn Pop.draw(mut x: Pop, mut brush: scootbar.sheet_paint.Brush, mut areas: V
         x.waits = true
     }
     l.wire.call(x.surface, 6)
+    // A new piece is there from the bar's next commit on.
+    if x.piece != 0 && x.seen.look == 0 { l.wire.call(x.order.bar, 6) }
     x.buffers[slot].busy = true
     x.buffers[slot].shown = x.now
     x.seen = x.now

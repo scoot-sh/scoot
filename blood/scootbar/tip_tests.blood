@@ -95,6 +95,10 @@ test "a tooltip breaks at spaces, within words that are too long, and ends in do
             }
             broken = broken || all.len() > 2
         }
+        // Where not even a letter fits, each has a line.
+        let s = scootbar.sheet.Sheet {}
+        wrap(b"abc", mut text, 10.0, 2, mut s)
+        assert s.rows.len() == 3 && (s.text(0).to_str() ?? "?") == "a"
         text.close()
         assert cut && broken
     }

@@ -1,0 +1,56 @@
+/// Pictures in the place they are given.
+namespace scootui.draw.layer
+
+priv fn squares(side: i64) -> Picture {
+    let pixels: Vec<u8> = []
+    for y in 0..side { for x in 0..side { for b in [(x * 10).to_u8(), (y * 10).to_u8(), 40, 255] { pixels.push_byte(b) } } }
+    Picture { side, pixels }
+}
+
+priv fn seen(l: Layer, x: i64, y: i64) -> (i64, i64, u8) {
+    let at = ((y * l.width + x) * 4).to_u64()
+    (l.pixels[at].to_i64(), l.pixels[at + 1].to_i64(), l.pixels[at + 3])
+}
+
+/// Of the row's pixels that this one covers, the first and the last make the mean, to the
+/// nearest.
+priv fn covered(at: i64, from: i64, side: i64) -> i64 {
+    let (lo, hi) = (at * from / side, std.num.max((at + 1) * from / side, at * from / side + 1))
+    (10 * (lo + hi - 1) + 1) / 2
+}
+
+test "a picture made smaller has the mean of what each pixel covers, and one made larger its nearest" {
+    for (from, side) in [(8i64, 4i64), (9, 3), (8, 2), (6, 6), (3, 6), (7, 3)] {
+        let l = Layer { pixels: Vec.filled(20 * 20 * 4, 0u8), width: 20, height: 20 }
+        l.shrink(squares(from), 5, 3, side)
+        for v in 0..side { for u in 0..side {
+            let is = seen(l, 5 + u, 3 + v)
+            assert is == (covered(u, from, side), covered(v, from, side), 255)
+        } }
+        assert seen(l, 4, 3) == (0, 0, 0) && seen(l, 5 + side, 3) == (0, 0, 0) && seen(l, 5, 3 + side) == (0, 0, 0)
+    }
+}
+
+test "a picture cut round is itself but for its corners, and stays on the layer" {
+    let p = squares(12)
+    for (x, y) in [(4i64, 4i64), (-3, -5), (14, 13)] {
+        let l = Layer { pixels: Vec.filled(20 * 20 * 4, 0u8), width: 20, height: 20 }
+        l.cut_picture(p, x, y, 4)
+        for v in 0i64..20 { for u in 0i64..20 {
+            let (px, py) = (u - x, v - y)
+            let is = seen(l, u, v)
+            if px < 0 || py < 0 || px >= 12 || py >= 12 { assert is == (0, 0, 0); continue }
+            let inner = px >= 4 && px < 8 || py >= 4 && py < 8
+            if inner { assert is == (px * 10, py * 10, 255) }
+            if (px == 0 || px == 11) && (py == 0 || py == 11) { assert is.2 < 60 }
+        } }
+    }
+}
+
+test "a cross that has no room for its lines leaves its place as it is" {
+    let l = Layer { pixels: Vec.filled(9 * 4, 77u8), width: 3, height: 3 }
+    for (w, h) in [(1i64, 1i64), (1, 3), (3, 1)] {
+        for width in [0.25f32, 0.5, 1.0, 1.5] { l.cross(scootui.draw.geom.Rect { x: 1, y: 0, w, h }, width, scootui.draw.geom.rgb(255, 0, 0)) }
+    }
+    for b in l.pixels { assert b == 77 }
+}

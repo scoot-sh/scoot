@@ -157,13 +157,18 @@ test "a surface that comes to the pointer is told apart from a hand that moves i
         p.say(4, 0, [1])
         p.say(5, 0, [1, 77, 20 * 256, 0])
         p.say(5, 5, [])
-        assert news(mut sh) == " under:77@20"
+        assert news(mut sh) == " under:77@20" && !sh.can_touch()
+        // A pointer was asked for, and nothing else.
+        p.wire.fill()?
+        let asked: Vec<u32> = []
+        while p.wire.next()? is .Some(e) { if e.object == 4 { asked.push(e.opcode) } }
+        assert asked == [0u32]
         p.say(5, 2, [1, 21 * 256, 0])
         p.say(5, 1, [2, 77])
         assert news(mut sh) == " to:77@21 left"
         p.say(4, 0, [5])
         // A finger is always there on purpose.
         p.say(6, 0, [3, 9, 77, 0, 30 * 256, 0])
-        assert news(mut sh) == " to:77@30"
+        assert news(mut sh) == " to:77@30" && sh.can_touch()
     }
 }

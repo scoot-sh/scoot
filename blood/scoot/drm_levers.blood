@@ -45,6 +45,14 @@ priv fn Card.clear(mut c: Card, mut x: scoot.planes.Change, controller: u32, bes
     }
 }
 
+/// Takes away what somebody else left above the picture, where that did not go
+/// with the change that set it.
+pub fn Card.strip(mut c: Card, w: Way, l: Levers) needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+    let x = scoot.planes.Change {}
+    c.clear(mut x, w.controller, l.big.plane)
+    if x.n > 0 { c.submit(x, 0, 0, 0) catch { std.os.Errno { .. } => {} } }
+}
+
 /// Sets everything, and waits until it is so. `table` is the gamma table that
 /// goes with it, where that is done by the matrix.
 pub fn Card.set(mut c: Card, w: Way, l: Levers, d: Dumb, table: [u8]) needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } fails { std.os.Errno } {

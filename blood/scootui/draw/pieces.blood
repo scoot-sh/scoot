@@ -130,8 +130,8 @@ fn dimmed(pixel: u32, share: u32) -> u32 {
 /// ends.
 pub fn Layer.cross(mut l: Layer, box: scootui.draw.geom.Rect, width: f32, color: scootkit.tile.Color) {
     let side = std.num.min(box.w, box.h).to_f32()
-    if side <= width { return }
     let half = std.f32.max(width, 1.0) / 2.0
+    if side <= 2.0 * half { return }
     let (lo, hi) = (half, side - half)
     for v in 0..box.h {
         for u in 0..box.w {

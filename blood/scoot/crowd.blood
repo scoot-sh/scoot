@@ -159,8 +159,13 @@ pub fn Crowd.rest<W: std.Copy + std.Eq>(mut c: Crowd<W>) {
 pub fn Crowd.who<W: std.Copy + std.Eq>(c: Crowd<W>, r: Ready) -> Option<W> { if r.place >= KEPT { .Some(c.kept[r.place - KEPT].who.clone()) } else { .None } }
 
 pub fn Crowd.next<W: std.Copy + std.Eq>(mut c: Crowd<W>) -> Option<Ready> {
-    if c.read >= c.count { return .None }
-    let from = c.read * c.size
-    c.read += 1
-    .Some(Ready { place: std.bytes.load_u32_le(c.events, from + c.at), how: std.bytes.load_u32_le(c.events, from) })
+    while c.read < c.count {
+        let from = c.read * c.size
+        c.read += 1
+        let r = Ready { place: std.bytes.load_u32_le(c.events, from + c.at), how: std.bytes.load_u32_le(c.events, from) }
+        // Of one that was closed while another process had it too, the system goes
+        // on telling: nobody may be at its place any more.
+        if r.place < KEPT || (r.place - KEPT).to_u64() < c.kept.len() { return .Some(r) }
+    }
+    .None
 }

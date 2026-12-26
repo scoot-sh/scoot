@@ -36,7 +36,7 @@
   # Picks the tests that an edit can reach, for `nix develop .#blood` only.
   # Pinned by rev like the others.
   inputs.bloodtest = {
-    url = "github:steveyackey/bloodtest/88eae252e386ddba2fda32680e08454ee8eeef90";
+    url = "github:steveyackey/bloodtest/112c71ca657486a8195f38fa238974c43419b70b";
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
@@ -1425,6 +1425,13 @@
             inherit (self) nixosModules packages;
             slow = true;
           };
+
+      # To another terminal and back while typing, in Rust and in Blood
+      # (nix/vt-switch-vm-test.nix). By hand:
+      # `nix build -L .#legacyPackages.x86_64-linux.scoot-vt-switch-vm`.
+      legacyPackages.x86_64-linux.scoot-vt-switch-vm =
+        nixpkgs.legacyPackages.x86_64-linux.callPackage ./nix/vt-switch-vm-test.nix
+          { inherit (self) packages; };
 
       # The programs in Blood as packages for Debian, Fedora and Arch
       # (nix/blood-distro.nix, blood/DISTRO.md); either machine builds both:

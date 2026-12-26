@@ -373,3 +373,20 @@ if d.server.subscribed(i) {
 if false {
 >>>>
 
+<<<< scoot/popup.blood  # a menu jumps before its program has drawn for the new place
+if !(w.popups[i].phase is .Shown) { w.popups[i].place = place }
+====
+w.popups[i].place = place
+>>>>
+
+<<<< scoot/popup.blood  # a menu that was asked to move is asked again and again until it answers
+if place != w.popups[i].told {
+====
+if place != w.popups[i].place {
+>>>>
+
+<<<< scoot/popup.blood  # a menu never gets to the place that it answered
+        if place != w.popups[i].place {
+====
+        if false {
+>>>>

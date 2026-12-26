@@ -159,6 +159,7 @@ priv fn blow(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.H
     let t = std.tape.fresh(seed)
     let ends = scootkit.sys.pair()?
     let r = rig(["afterglow", "linen", ""][seed % 3], scootui.pretend.Compositor.new(ends.1, [120i64, 180, 240][t.pick(3)]), ends)?
+    r.c.hoards = seed >= scootui.pretend.HOARDER
     let told = Told {}
     tale.push("look ${r.look}, scale ${r.c.scale}")
     for step in 0..steps {
@@ -169,7 +170,7 @@ priv fn blow(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.H
             r.turn()?
         }
         let why = r.c.wrong.clone()
-        if why == "" && step % 6 == 5 {
+        if why == "" && step % 6 == 5 && !r.c.hoards {
             tale.push("at rest: ${told.selected} of ${told.windows.len()}, ${told.visible}")
             why = if !r.rest()? { "it does not come to rest" } else if r.c.wrong != "" { r.c.wrong.clone() } else { r.compare(told)? }
         }
@@ -183,7 +184,7 @@ test "however it is stepped through, at rest every pixel is a fresh switcher's" 
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire } {
         std.r#test.with_temp_dir("storm") { dir =>
             provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?) } {
-                let plays = scootui.pretend.plays([7u64, 9, 18, 34, 70])
+                let plays = scootui.pretend.plays([7u64, 9, 18, 34, 70, 1_000_000_000])
                 for seed in plays.seeds {
                     let tale: Vec<str> = []
                     scootui.pretend.says("scootlaunch-switcher", seed)
@@ -195,5 +196,49 @@ test "however it is stepped through, at rest every pixel is a fresh switcher's" 
                 }
             }
         }?
+    }
+}
+
+/// The bench holds these pictures against Rust's, with real fonts; this says that they
+/// are still the same.
+test "a switcher looks as it always did" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire } {
+        std.r#test.with_temp_dir("look") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?) } {
+                let marks = ""
+                for (look, scale) in [("", 120i64), ("afterglow", 180), ("linen", 240)] {
+                    let ends = scootkit.sys.pair()?
+                    let r = rig(look, scootui.pretend.Compositor.new(ends.1, scale), ends)?
+                    let told = Told { cycle: 1, open: true, visible: true, output: "one" }
+                    for i in 0..4u64 { told.windows.push(ipc.SwitcherWindow { id: 1 + i, app_id: APPS[i].clone(), title: TITLES[i].clone(), output: 0, workspace: i, column: if i == 2 { .None } else { .Some(i) }, columns: 4, floating: i == 2 }) }
+                    for i in 0..4u64 {
+                        told.selected = i
+                        r.app.hear(told.says(i == 0), mut r.sh)
+                        assert r.rest()? && r.c.wrong == ""
+                        marks.push(" ${r.c.faces[0].mark()}")
+                    }
+                    r.close()
+                }
+                assert marks == " 18412632840964973420 860451123930621715 7617708844239533619 2222028522958281336 15383743925552723313 3337182729886123409 6384545383490229323 18287430415439427746 4924383480915700694 7193725132354955339 9779116179692350582 13269875960811197629"
+            }
+        }?
+    }
+}
+
+test "the pointer is in the pixel it points into, however far right" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire } {
+        let ends = scootkit.sys.pair()?
+        let r = rig("", scootui.pretend.Compositor.new(ends.1, 120), ends)?
+        let told = Told { cycle: 1, open: true, visible: true, output: "one" }
+        for i in 0..3u64 { told.windows.push(ipc.SwitcherWindow { id: 1 + i, app_id: "", title: "", output: 0, workspace: 0, column: .None, columns: 1, floating: false }) }
+        r.app.hear(told.says(true), mut r.sh)
+        assert r.rest()?
+        for (x, y) in [(0i64, 0i64), (1, 1), (255, 100), (256, 101), (399, 3)] {
+            r.c.point(r.c.faces[0].id, x, y)
+            r.c.serve()
+            r.turn()?
+            assert r.app.x == x && r.app.y == y
+        }
+        r.close()
     }
 }

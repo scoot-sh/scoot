@@ -87,7 +87,7 @@ test "every pixel is as worked out by itself, and any part as in the whole" {
         let p = any_picture(mut t, t.pick(3))
         let at = Place { x: t.pick(500).to_f32() - 60.0, y: t.pick(400).to_f32() - 60.0, scale: [1.0f32, 1.25, 1.5, 2.0][t.pick(4)] }
         let (w, h) = (1 + t.pick(70).to_i64(), 1 + t.pick(50).to_i64())
-        let r = scootui.draw.layer.rounded(scootui.draw.geom.Rect { x: t.pick(12).to_i64() - 5, y: t.pick(12).to_i64() - 5, w: 1 + t.pick(70).to_i64(), h: 1 + t.pick(50).to_i64() }, t.pick(16).to_i64())
+        let r = scootui.draw.layer.rounded(scootui.draw.geom.Rect { x: t.pick(12).to_i64() - 5, y: t.pick(12).to_i64() - 5, w: 1 + t.pick([6u64, 70][t.pick(2)]).to_i64(), h: 1 + t.pick(50).to_i64() }, t.pick(16).to_i64())
         let (c, tint) = (any_color(mut t), t.pick(256).to_u32())
         let fill = scootui.draw.layer.Grade { top: c, bottom: if t.pick(2) == 0 { c } else { any_color(mut t) } }
         let whole = scootui.draw.layer.blank(w, h)

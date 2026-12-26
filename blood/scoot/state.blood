@@ -147,9 +147,10 @@ pub struct Surface {
     pub reordered: bool = false
 }
 
-/// A configure that was sent. `plain`: neither fullscreen nor maximized.
+/// A configure that was sent. `x` and `y`: a popup's place. `plain`: neither
+/// fullscreen nor maximized.
 @derive(Copy, Eq)
-pub struct Asked { pub serial: u32, pub w: i64 = 0, pub h: i64 = 0, pub plain: bool = false }
+pub struct Asked { pub serial: u32, pub x: i64 = 0, pub y: i64 = 0, pub w: i64 = 0, pub h: i64 = 0, pub plain: bool = false }
 
 pub struct Client {
     pub live: bool = false

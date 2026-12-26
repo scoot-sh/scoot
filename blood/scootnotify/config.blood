@@ -110,6 +110,10 @@ pub fn errno(code: i32) -> str {
 priv fn refuse<T>(why: str) -> T fails { Refused } { fail Refused { why: "config refused: ${why}" } }
 
 pub fn parse_config(bytes: [u8]) -> Config fails { Refused } {
+    try { whole_config(bytes)? } catch { Refused { why } => fail Refused { why: common.settings_line.placed(bytes, why, "config refused: ") } }
+}
+
+priv fn whole_config(bytes: [u8]) -> Config fails { Refused } {
     if bytes.len() > MAX_FILE { fail Refused { why: "config larger than 64 KiB is refused" } }
     if !std.bytes.is_valid_utf8(bytes) { fail Refused { why: "config is not UTF-8" } }
     let root = try { toml.parse_bytes(bytes)? } catch {
@@ -156,6 +160,8 @@ priv fn Config.set(mut c: Config, key: str, v: toml.Value) fails { Refused } {
     else if key == "bar_icon_unread" { c.icon_unread = text(key, v)? }
     else if key == "bar_icon_dnd" { c.icon_dnd = text(key, v)? }
     else if key == "look" { c.look = flag(key, v)? }
+    // With nothing in it, a list is as good as a table.
+    else if key == "center" && v is .Array { items } && items.len() == 0 {}
     else if key == "center" {
         for e in table(key, v)? {
             if e.key == "width_px" { c.center.width = whole("center.width_px", e.value)?.to_u64() }

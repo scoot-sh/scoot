@@ -28,3 +28,11 @@ test "what a window says of itself is made fit to show" {
     assert clean(" a\tb\nc\u{85}d\u{7f} ") == "a b c d" && clean("\u{e9}") == "\u{e9}" && clean("\n") == ""
     assert number("win:0012") == 12 && number("win:12345") == 12345
 }
+
+test "windows that have closed are not listed, and the others keep their number" {
+    let all: Vec<scootui.shell.Window> = []
+    for i in 0..12u64 { all.push(scootui.shell.Window { id: 1, title: "W${i}", app: "", open: i != 1 && i != 10 }) }
+    let listed = windows(all, [])
+    assert listed.len() == 10
+    for e in listed { assert e.name == "W${number(e.id)}" && e.id.len() == 8 }
+}

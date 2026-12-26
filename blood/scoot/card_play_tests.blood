@@ -1,0 +1,298 @@
+/// scoot's side of a card against one that keeps books: how it is played with, and
+/// what must be on the screens at rest. That is reckoned here from what is plugged
+/// in and what the user wants, and never read off the code under test.
+namespace scoot.tty
+
+layer scoot.drm.Kernel.Booked(ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, room: scoot.seatd.Room): scoot.drm.Kernel needs { std.Unsafe, scoot.sys.Sys } {
+    fn ioctl(fd: i32, request: u64, at: u64) -> i32 fails { std.os.Errno } {
+        let ours = room.get(scoot.seatd.OURS) == 1
+        let code = std.sync.Shared.with_mutex<scoot.drm.Books, i32>(ledger, { mut b => b.answer(fd, request, at, ours) })
+        if code != 0 { fail std.os.Errno { code } }
+        0
+    }
+}
+
+bundle Stage = { scoot.seatd.Libs, scoot.seatd.Close, std.Unsafe, scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc, std.sys.Stdio, std.sys.Fs, std.sys.Env }
+
+/// What the user looks at on one output, and what its colors were told to be.
+struct Picture { output: u64, w: i64, h: i64, pixels: Vec<u8>, table: Option<Vec<u8>> = .None }
+
+struct Play {
+    t: Tty
+    room: scoot.seatd.Room
+    pictures: Vec<Picture> = []
+    outputs: u64 = 0
+    now: u64 = 5_000_000_000
+    /// The other end of what tells of plugs.
+    bell: i32
+    /// Where the next answer goes in the card's file, and what was read of it.
+    place: i64 = 0
+    read: i64 = -1
+    asleep: bool = false
+    did: str = ""
+    /// Keeps what was asked of the card, for whoever plays one storm alone.
+    traces: bool = false
+    /// The card has answers that nobody read yet.
+    unread: bool = false
+}
+
+/// A file that stands for the card's: its answers are read at the start, and its
+/// buffers lie further on.
+fn card_file() -> i32 needs { scoot.sys.Sys } fails { std.os.Errno } {
+    let fd = scoot.sys.Sys.memfd_create(c"pretended-card", 1)?
+    let _ = scoot.sys.Sys.ftruncate(fd, 1 << 31)?
+    fd
+}
+
+/// What the server does when something is readable.
+fn Play.serve(mut p: Play, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, ready: [bool; 4]) needs { Stage } {
+    let before = p.room.get(scoot.seatd.CLOSED)
+    // What was left unread is there to be read.
+    let answers = ready[2] || p.unread
+    p.t.readable([ready[0], ready[1], answers, ready[3]])
+    p.t.mend(p.now)
+    while p.t.next() is .Some(_) {}
+    p.unread = answers && p.t.card.fd >= 0 && position(p.t.card.fd) < p.place
+    p.files(ledger, before)
+    p.match_up()
+    for i in 0..p.t.heads.len() {
+        if !p.t.is_awake() || i >= p.t.heads.len() || !(p.t.heads[i].due(false) is .Some(_)) { continue }
+        if !p.t.heads[i].monitor.ready() && (p.t.heads[i].due(false) ?? 0) > p.now { continue }
+        let .Some(k) = p.pictures.find_index({ x => x.output == p.t.heads[i].output }) else { continue }
+        let _ = p.t.show(i, p.pictures[k].pixels, p.now)
+        p.match_up()
+    }
+}
+
+/// Closed files take all with them, and the next one is laid out.
+fn Play.files(mut p: Play, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, before: u64) needs { Stage } {
+    if p.room.get(scoot.seatd.CLOSED) != before {
+        let old = p.room.get(scoot.seatd.LAST_CLOSED).to_i32()
+        std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.drop_file(old) })
+        p.read = -1
+        p.place = 0
+    }
+    if p.room.get(scoot.seatd.NEXT) != 0 { return }
+    let fd = card_file() ?? 0
+    p.room.set(scoot.seatd.NEXT, fd.to_u32().to_u64())
+    std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.files.push(fd) })
+}
+
+/// The world's outputs are made what the heads are.
+fn Play.match_up(mut p: Play) {
+    for i in 0..p.t.heads.len() {
+        if p.t.heads[i].output == 0 { p.outputs += 1; p.t.heads[i].output = p.outputs }
+        let (output, (w, h)) = (p.t.heads[i].output, p.t.heads[i].size())
+        if p.t.heads[i].plain {
+            p.t.heads[i].plain = false
+            if p.pictures.find_index({ x => x.output == output }) is .Some(k) { p.pictures[k].table = .None }
+        }
+        if p.pictures.find_index({ x => x.output == output }) is .Some(k) {
+            if (p.pictures[k].w, p.pictures[k].h) == (w, h) { continue }
+            p.pictures[k].w = w
+            p.pictures[k].h = h
+            p.pictures[k].pixels = plain(w, h, output)
+        } else { p.pictures.push(Picture { output, w, h, pixels: plain(w, h, output) }) }
+    }
+    p.t.changed = false
+    p.pictures.retain { x => p.t.heads.any({ h => h.output == x.output }) }
+}
+
+fn plain(w: i64, h: i64, seed: u64) -> Vec<u8> {
+    let all: Vec<u8> = []
+    for i in 0..(w * h * 4).to_u64() { all.push(((i * 7 + seed * 31) & 255).to_u8()) }
+    all
+}
+
+/// Part of an output's picture is new.
+fn Play.draw(mut p: Play, i: u64, mut tape: std.Tape) {
+    let .Some(k) = p.pictures.find_index({ x => x.output == p.t.heads[i].output }) else { return }
+    let (w, h) = (p.pictures[k].w, p.pictures[k].h)
+    let (x, y) = (tape.pick(w.to_u64()).to_i64(), tape.pick(h.to_u64()).to_i64())
+    let r = scoot.world.Rect.sized(x, y, 1 + tape.pick((w - x).to_u64()).to_i64(), 1 + tape.pick((h - y).to_u64()).to_i64())
+    let color = tape.pick(255).to_u8()
+    for row in r.y0..r.y1 { for n in (row * w + r.x0) * 4..(row * w + r.x1) * 4 { p.pictures[k].pixels[n.to_u64()] = color } }
+    let d = scoot.world.Damage {}
+    d.add(r)
+    p.t.heads[i].monitor.drew(d)
+}
+
+/// The next refresh of these controllers, one bit each; true when that is told.
+fn Play.refresh(mut p: Play, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, which: u32) -> bool needs { Stage } {
+    let fd = p.t.card.fd
+    let pos = position(fd)
+    if pos != p.read { p.read = pos; p.place = pos }
+    let any = false
+    for k in 0u64..3 {
+        if which >> k.to_u32() & 1 == 0 { continue }
+        let place = p.place
+        if std.sync.Shared.with_mutex<scoot.drm.Books, bool>(ledger, { mut b => k < b.crtcs.len() && b.refresh(k, fd, place) }) { p.place += 32; any = true }
+    }
+    any
+}
+
+/// How far the card's file was read.
+fn position(fd: i32) -> i64 needs { std.sys.Fs } {
+    let said = std.sys.Fs.read_text("/proc/self/fdinfo/${fd}") ?? ""
+    for line in said.lines() { if line.starts_with("pos:") { return (std.num.parse_u64(line[4..].trim()) ?? 0).to_i64() } }
+    0
+}
+
+fn Play.ring(p: Play) needs { scootkit.sys.Sys, scoot.sys.Sys, std.os.Libc } { let _ = std.os.Libc.write(p.bell, b"change@/card0\0SUBSYSTEM=drm\0HOTPLUG=1\0") ?? 0 }
+
+/// Lets everything come to rest: whatever is asked is answered, and time goes by.
+fn Play.rest(mut p: Play, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>) -> str needs { Stage } {
+    for _ in 0..40 {
+        let told = p.refresh(ledger, 7)
+        // What is left to wait for may be half a minute away.
+        p.now = std.num.max(p.now + 400_000_000, p.t.mends() ?? 0)
+        p.serve(ledger, [true, true, told, true])
+        let quiet = p.t.mends() is .None && std.sync.Shared.with_mutex<scoot.drm.Books, bool>(ledger, { mut b => !b.crtcs.any({ c => c.asked is .Some(_) }) })
+        // One that is held with nothing plugged in may be refused for ever.
+        for h in p.t.heads { if h.monitor.awake && h.monitor.swap.owed && std.sync.Shared.with_mutex<scoot.drm.Books, bool>(ledger, { mut b => b.sockets.any({ s => s.id == h.way.connector && s.plugged }) }) { quiet = false } }
+        if p.t.gone { return "" }
+        if quiet { return "" }
+    }
+    let why = "it does not come to rest: mends ${p.t.mends() is .Some(_)}"
+    for h in p.t.heads { why = "${why}; ${h.name} on ${h.on} awake ${h.monitor.awake} lit ${h.monitor.is_lit()} asked ${h.monitor.is_asked()} owed ${h.monitor.swap.owed} tired ${h.monitor.is_tired()}" }
+    why
+}
+
+/// The seat goes to somebody else, who does as he likes with the card.
+/// "first": it takes the card first, as some seats do, and not once that was agreed
+/// to. "dice" says what the other does.
+fn Play.leave(mut p: Play, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, first: bool, hears: bool, dice: u64) needs { Stage } {
+    p.room.say(1)
+    if first { p.room.set(scoot.seatd.OURS, 0) }
+    p.serve(ledger, [true, false, false, false])
+    p.room.set(scoot.seatd.OURS, 0)
+    let told = p.refresh(ledger, 7)
+    p.unread = told
+    if told && hears { p.serve(ledger, [false; 4]) }
+    std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.stranger(dice) })
+    p.asleep = true
+}
+
+fn Play.come_back(mut p: Play, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, astray: bool) needs { Stage } {
+    p.room.say(2)
+    p.room.set(scoot.seatd.OURS, if astray { 0 } else { 1 })
+    p.room.set(scoot.seatd.ASTRAY, if astray { 1 } else { 0 })
+    std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.strangers_go() })
+    p.asleep = false
+    p.serve(ledger, [true, false, false, false])
+}
+
+/// What is wrong with the screens, now that nothing is under way.
+fn Play.judge(mut p: Play, b: scoot.drm.Books) -> str needs { scoot.sys.Sys, std.Unsafe } {
+    let strict = b.failed == 0
+    if p.t.gone { return "the card was given up, and it is there" }
+    for h in p.t.heads {
+        let .Some(i) = b.sockets.find_index({ s => s.id == h.way.connector }) else { return "a head on no connector" }
+        // The last one stays when nothing is plugged in.
+        if !b.sockets[i].plugged { if b.sockets.any({ s => s.plugged }) { return "${h.name} is not plugged in and has a head" }; continue }
+        let lit = b.seen(i)
+        if !h.on { if lit is .Some(_) && strict { return "${h.name} is to be dark and is lit" }; continue }
+        let .Some((w, h_, pixels)) = lit else { return "${h.name} is to be lit and is dark" }
+        let .Some(k) = p.pictures.find_index({ x => x.output == h.output }) else { return "a head without a picture" }
+        if (w.to_i64(), h_.to_i64()) != (p.pictures[k].w, p.pictures[k].h) { return "${h.name} has another size than its output" }
+        if pixels != p.pictures[k].pixels { return "${h.name} shows something else than its output" }
+        // Another screen with a size like the last one's keeps what it shows, whether
+        // or not it would take that size anew.
+        if strict && b.sockets[i].wanted(p.t.wishes.of(h.name)) != (w, h_) && !b.sockets[i].sizes.any({ x => x.bad && (x.w, x.h) == (w, h_) }) { return "${h.name} is driven at ${w}x${h_} and not at ${b.sockets[i].wanted(p.t.wishes.of(h.name)).0}x${b.sockets[i].wanted(p.t.wishes.of(h.name)).1}: ${b.sockets[i].told()}, wish ${(p.t.wishes.of(h.name) ?? (0, 0)).0}, refused ${p.t.refused.len()}" }
+        if b.left_on(i) is .Some(plane) && strict && b.kind.together { return "${h.name} still has somebody else's plane ${plane} on it" }
+        if b.colors(i, p.pictures[k].table) is .Some(why) && (strict || p.pictures[k].table is .Some(_)) { return "${h.name}: ${why}; calls failed: ${b.failed}, controller ${h.way.controller}, steps ${h.size_of_table} of ${b.kind.steps}, mixes ${h.mixes}, its own table ${h.table.len()}" }
+    }
+    for i in 0..b.sockets.len() {
+        let s = b.sockets[i]
+        if !s.plugged || p.t.heads.any({ h => h.way.connector == s.id }) { continue }
+        if b.seen(i) is .Some(_) && strict { return "connector ${s.id} is lit and has no head" }
+        for k in 0..b.crtcs.len() { if s.reaches >> k.to_u32() & 1 != 0 && !p.t.heads.any({ h => h.way.controller == b.crtcs[k].id }) { return "connector ${s.id} stays dark though controller ${b.crtcs[k].id} is free" } }
+    }
+    // One that is held keeps what it shows, besides what it would show next.
+    let held = if b.sockets.any({ s => s.plugged }) { 0u64 } else { p.t.heads.len() }
+    if b.memory.len() < p.t.heads.len() * 2 || b.memory.len() > (p.t.heads.len() + held) * 2 { return "${b.memory.len()} buffers for ${p.t.heads.len()} heads, ${held} of them held" }
+    if b.frames.len() != b.memory.len() { return "${b.frames.len()} frames for ${b.memory.len()} buffers" }
+    if b.blobs.any({ x => !x.given_back }) { return "a blob was not given back" }
+    ""
+}
+
+/// How much of the card's file is still mapped.
+fn mapped() -> u64 needs { std.sys.Fs } {
+    let n: u64 = 0
+    for line in (std.sys.Fs.read_text("/proc/self/maps") ?? "").lines() { if line.contains("pretended-card") { n += 1 } }
+    n
+}
+
+/// The user wants these colors on screen i, or its own.
+fn Play.colors(mut p: Play, i: u64, move table: Vec<u8>) needs { Stage } {
+    let output = p.t.heads[i].output
+    let took = p.t.tint(output, table)
+    // Whoever is refused has no say any more.
+    if p.pictures.find_index({ x => x.output == output }) is .Some(k) { p.pictures[k].table = if took && !table.is_empty() { .Some(table) } else { .None } }
+}
+
+bundle Ground = { std.sys.Host, scoot.seatd.Pretends, scoot.seatd.Libs, scoot.seatd.Close, std.Unsafe, scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc }
+
+/// The card, the seat and scoot's side of both.
+struct Setting { seat: scoot.seatd.Seat, at: scoot.seatd.Room, books: scoot.drm.Books }
+
+fn setting(kind: scoot.drm.Kind, seed: u64) -> Setting needs { scoot.seatd.Pretends, std.Unsafe, scoot.sys.Sys, scootkit.sys.Sys } fails { std.os.Errno } {
+    let (seat, at) = scoot.seatd.pretended()?
+    Setting { seat: move seat, at, books: scoot.drm.Books.new(kind, at.at, seed) }
+}
+
+/// What a turn is: some things at random, or these.
+enum Turn { Some { trouble: u64 }, These { all: Vec<Do> } }
+
+/// Plays it all from the start to the end. What it returns is what was wrong first.
+fn play(move r: Setting, turns: Vec<Turn>, mut tape: std.Tape, traces: bool) -> str needs { Ground } fails { std.os.Errno } {
+    let Setting { seat, at: room, books } = r
+    let fd = card_file()?
+    books.files.push(fd)
+    let ledger = std.sync.Shared.new_mutex<scoot.drm.Books>(move books)
+    defer std.sync.Shared.release_mutex(move ledger)
+    let (bell, uevents) = scoot.sys.pair()?
+    let wrong = ""
+    provide { std.sys.Stdio.Null, scoot.drm.Kernel.Booked(ledger, room) } {
+        let t = Tty { seat: move seat, path: "/dev/dri/card7", card: scoot.drm.Card.new(-1)?, wishes: scoot.monitor.Wishes {}, uevents }
+        room.set(scoot.seatd.NEXT, fd.to_u32().to_u64())
+        t.card.fd = t.seat.take(t.path)
+        let p = Play { t: move t, room, bell, traces }
+        std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.tells = traces })
+        p.files(ledger, 0)
+        p.ring()
+        p.serve(ledger, [false, false, false, true])
+        for turn in 0..turns.len() {
+            match turns[turn] {
+                .Some { trouble } => {
+                    std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.trouble = trouble })
+                    for _ in 0..12 { p.step(ledger, mut tape) }
+                    std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.trouble = 0 })
+                }
+                .These { all } => for x in all { p.does(ledger, x) }
+            }
+            if p.asleep { p.come_back(ledger, false) } else if std.sync.Shared.with_mutex<scoot.drm.Books, bool>(ledger, { mut b => b.failed > 0 }) {
+                // Whoever was refused is asked anew at the latest then.
+                p.leave(ledger, true, false, tape.pick(1_000_000))
+                p.come_back(ledger, false)
+            }
+            wrong = p.rest(ledger)
+            let more = std.sync.Shared.with_mutex<scoot.drm.Books, str>(ledger, { mut b => b.compare(); if b.wrong.is_empty() { p.judge(b) } else { std.text.join(b.wrong, "; ") } })
+            if !more.is_empty() { wrong = more }
+            if !wrong.is_empty() { wrong = "${wrong}, after${p.did} (turn ${turn})"; break }
+        }
+        std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.ending = true })
+        // STORM_TRACE=FILE keeps what the card was asked in the last storm.
+        if traces { let _ = std.sys.write_text(std.sys.Env.var("STORM_TRACE") ?? "", std.sync.Shared.with_mutex<scoot.drm.Books, str>(ledger, { mut b => std.text.join(b.said, "\n") })) ?? () }
+        p.t.close()
+        if wrong.is_empty() {
+            wrong = std.sync.Shared.with_mutex<scoot.drm.Books, str>(ledger, { mut b => if !b.wrong.is_empty() { std.text.join(b.wrong, "; ") } else if b.memory.len() + b.frames.len() > 0 { "${b.memory.len()} buffers and ${b.frames.len()} frames are left at the end" } else { "" } })
+            if room.get(scoot.seatd.OPENED) != room.get(scoot.seatd.CLOSED) { wrong = "the card was taken ${room.get(scoot.seatd.OPENED)} times and given back ${room.get(scoot.seatd.CLOSED)}" }
+            if room.get(scoot.seatd.ENDED) != 1 { wrong = "the seat was not closed once" }
+            if mapped() > 0 { wrong = "${mapped()} buffers are still mapped" }
+        }
+    }
+    if room.get(scoot.seatd.NEXT) != 0 { scoot.sys.close(room.get(scoot.seatd.NEXT).to_i32()) }
+    scoot.sys.close(bell)
+    wrong
+}

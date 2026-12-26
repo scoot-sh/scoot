@@ -4415,8 +4415,8 @@ jobs:
 
       # What takes seconds and is the same on every machine: names of scripts
       # and pages that are gone, planted bugs whose text is gone, arithmetic
-      # that a number from outside could make trap, and the tests of blood/'s
-      # own tools.
+      # that a number from outside could make trap, scripts that red.txt does
+      # not know, and the tests of blood/'s own tools.
       - name: Names, planted bugs and tools
         if: ${{ matrix.arch == 'arm64' && matrix.half == 2 }}
         run: |
@@ -4424,6 +4424,7 @@ jobs:
           python3 blood/bench/plants --check
           python3 blood/bench/outside-numbers.py
           bash blood/bench/numbers-test.sh
+          bash blood/bench/red-test.sh --list
           python3 scripts/test_update_blood.py
           blood/bench/version.sh
           bash blood/bench/order-test.sh

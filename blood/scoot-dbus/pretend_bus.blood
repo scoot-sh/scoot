@@ -36,6 +36,7 @@ pub fn Pretend.close(mut b: Pretend) needs { std.os.Libc } {
     dbus.sys.close(b.door)
 }
 
+// Bounded: 4 or 8, written at each call.
 priv fn pad(mut out: Vec<u8>, to: u64) { while out.len() % to != 0 { out.push_byte(0) } }
 
 priv fn text(mut out: Vec<u8>, s: str) {

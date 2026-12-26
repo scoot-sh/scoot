@@ -496,6 +496,12 @@ test "questions are those the kernel understands" {
     assert out.view_of().eq([28, 0, 0, 0, 28, 0, 1, 3, 8, 0, 0, 0, 0, 0, 0, 0, 32, 1, 0, 0, 8, 0, 3, 0, 3, 0, 0, 0])
     scootbar.netlink.ask_wifi(mut out, 28, scootbar.netlink.GET_INTERFACE, 9, 3)
     assert out[6] == 5 && out[7] == 0
+    // Every interface there is.
+    let all: Vec<u8> = []
+    scootbar.netlink.ask_wifi(mut all, 28, scootbar.netlink.GET_INTERFACE, 10, 0)
+    assert all.view_of().eq([20, 0, 0, 0, 28, 0, 1, 3, 10, 0, 0, 0, 0, 0, 0, 0, 5, 1, 0, 0])
+    // One that says nothing has no command.
+    for (hi, is) in [(16u64, 0u32), (19, 0), (20, 5)] { assert scootbar.netlink.Message { kind: 28, flags: 0, seq: 1, lo: 16, hi }.command(all) == is }
 }
 
 test "nl80211 is asked for by its name, and found by its number and group" {

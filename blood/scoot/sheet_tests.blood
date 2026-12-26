@@ -164,7 +164,7 @@ test "the layout in use is the one that counts" {
         assert k.in_use().name == "German" && k.in_use().index == 1 && k.alone(21) == 0x7a && k.typing('y')?.first.key == 44 && k.typing('é')?.second is .Some(_)
         assert k.chord(ipc.KeyCombo.parse("super+z")?)? == Chord { held: [125, 0, 0, 0, 0, 0, 0, 0], n: 1, key: 21 }
         // Keys that have but one layout are on all of them.
-        assert k.alone(28) == 0xff0d && k.key_for(0xff0d) == .Some(28)
+        assert k.alone(28) == 0xff0d && k.key_for(0xff0d) == .Some(28) && k.alone(100_000) == 0
         next_layout(mut k)
         assert k.in_use().index == 2 && is_foreign(k.alone(16)) && k.latin(16) == .Some('q') && k.latin(28) is .None && k.typing('ж')?.first.key == 39
         assert try { let _ = k.typing('q')?; false } catch { _ => true }

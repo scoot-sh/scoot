@@ -627,9 +627,15 @@ pub fn Pen.fill(mut p: Pen, b: Bounds, across: f32, down: f32, mut out: Vec<u8>)
     let size = (b.width * b.height).to_u64()
     out.reserve(size)
     let sum: f32 = 0.0
+    let last: u8 = 0
     for i in 0..size {
-        sum += p.cells[i]
-        out.push((std.f32.min(std.f32.abs(sum), 1.0) * 255.0 + 0.5).to_u8())
+        // Most pixels are as the one before.
+        let more = p.cells[i]
+        if more != 0.0 {
+            sum += more
+            last = (std.f32.min(std.f32.abs(sum), 1.0) * 255.0 + 0.5).to_u8()
+        }
+        out.push(last)
     }
     // A clock's digits take a lot of room, and are drawn once a minute.
     if size > 8_192 { p.cells = [] }
@@ -638,9 +644,10 @@ pub fn Pen.fill(mut p: Pen, b: Bounds, across: f32, down: f32, mut out: Vec<u8>)
 /// Leaves in `cells` how the coverage changes from each pixel to the next.
 priv fn Pen.sweep(mut p: Pen, b: Bounds, across: f32, down: f32) {
     let size = (b.width * b.height).to_u64()
-    p.cells.clear()
-    p.cells.reserve(size + 4)
-    for _ in 0..size + 4 { p.cells.push(0.0) }
+    p.cells.truncate(size + 4)
+    for c in mut p.cells { c = 0.0 }
+    p.cells.reserve(size + 4 - p.cells.len())
+    for _ in p.cells.len()..size + 4 { p.cells.push(0.0) }
     let area = Area { width: b.width, height: b.height }
     let (left, top, up) = (0.0 - b.left.to_f32(), 0.0 - b.top.to_f32(), 0.0 - down)
     for i in 0..p.curves.len() {
@@ -707,17 +714,18 @@ priv fn Area.line(a: Area, mut cells: Vec<f32>, px: f32, py: f32, qx: f32, qy: f
     for row in std.num.max(ay.to_i64(), 0)..std.num.min(a.height, by.ceil().to_i64()) {
         let start = row * a.width
         let dy = std.f32.min((row + 1).to_f32(), by) - std.f32.max(row.to_f32(), ay)
-        let next = x + slope * dy
+        let (from, next) = (x, x + slope * dy)
+        x = next
         let d = dy * way
-        let (lo, hi) = if x < next { (x, next) } else { (next, x) }
+        let (lo, hi) = if from < next { (from, next) } else { (next, from) }
         let (lo_floor, hi_ceil) = (lo.floor(), hi.ceil())
         let (first, end) = (lo_floor.to_i64(), hi_ceil.to_i64())
         let at = start + first
-        // A slope that leaves the cells is dropped where it does.
+        // What a slope has outside the cells is dropped.
         if at < 0 || start + std.num.max(end, first + 1) >= len { continue }
         let cell = at.to_u64()
         if end <= first + 1 {
-            let share = 0.5 * (x + next) - lo_floor
+            let share = 0.5 * (from + next) - lo_floor
             cells[cell] += d - d * share
             cells[cell + 1] += d * share
         } else {
@@ -738,7 +746,6 @@ priv fn Area.line(a: Area, mut cells: Vec<f32>, px: f32, py: f32, qx: f32, qy: f
             }
             cells[(start + end).to_u64()] += d * am
         }
-        x = next
     }
 }
 
@@ -777,3 +784,10 @@ priv fn Area.cubic(a: Area, mut cells: Vec<f32>, p: [f32; 8], halved: u64) {
 }
 
 priv fn apart(ax: f32, ay: f32, bx: f32, by: f32) -> f32 { ((bx - ax) * (bx - ax) + (by - ay) * (by - ay)).sqrt() }
+
+test "a line that begins beside the cells is where it should be once it is among them" {
+    let a = Area { width: 4, height: 4 }
+    let cells: Vec<f32> = Vec.filled(20, 0.0)
+    a.line(mut cells, -4.0, 0.0, 4.0, 4.0)
+    assert cells.view_of()[8..11].to_vec() == [0.25f32, 0.5, 0.25] && cells.view_of()[14..17].to_vec() == [0.25f32, 0.5, 0.25]
+}

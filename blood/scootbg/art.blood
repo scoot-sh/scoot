@@ -88,13 +88,14 @@ pub fn Art.ready(mut a: Art) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
     }
     let words = said.split(" ")
     if words.len() == 3 && words[0] == "ok" { a.copies = Lengths { frost: std.num.parse_u64(words[1]) ?? 0, lock: std.num.parse_u64(words[2]) ?? 0 } }
-    a.stage = if said == "ok" || said.starts_with("ok ") { .Ready } else if said == "" { .Failed { why: "drawing it ended early (${scootkit.proc.how(ended)})" } } else { .Failed { why: said } }
+    // One that was ended may have said only a part of it.
+    a.stage = if said == "" || ended != 0 { .Failed { why: "drawing it ended early (${scootkit.proc.how(ended)})" } } else if said == "ok" || said.starts_with("ok ") { .Ready } else { .Failed { why: said } }
     true
 }
 
 /// Gives everything back. The compositor keeps what it still shows.
-pub fn Art.drop(mut a: Art) needs { std.os.Libc, scootkit.sys.Sys } {
-    a.child.kill()
+pub fn Art.drop(mut a: Art, mut leaving: Vec<scootkit.proc.Child>) needs { std.os.Libc, scootkit.sys.Sys } {
+    a.child.dismiss(mut leaving)
     if a.file >= 0 { std.os.close_quiet(std.os.from_raw(a.file)) }
     a.file = -1
 }

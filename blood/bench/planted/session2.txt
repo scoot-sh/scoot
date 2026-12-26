@@ -193,3 +193,26 @@ if !late { r.refused.push(
 { r.applied
 >>>>
 
+<<<< scoot/options.blood  # a list for a table costs the whole file
+        o.notes.push("${wrong(name, "a table, [${name}]", value).why}; ignoring it")
+        return
+====
+        fail wrong(name, "a table, [${name}]", value)
+>>>>
+
+<<<< scoot/reload.blood  # the line of a refusal is not said
+common.settings_line.placed(bytes, why)
+====
+why
+>>>>
+
+<<<< scoot-common/settings_line.blood  # one of two lines that fit is said
+        at = if fits == best { 0 } else { line }
+====
+        at = line
+>>>>
+
+<<<< scoot-common/settings_line.blood  # words in a long text are taken for keys
+        if was != 0 { continue }
+====
+>>>>

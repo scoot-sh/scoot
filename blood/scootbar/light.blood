@@ -161,6 +161,9 @@ test "the first good backlight is shown, stepped and set" {
             let v = scootbar.view.View {}
             l.show(s, mut v)
             assert v.text.view_of().eq(b"49%") && v.tip.view_of().eq(b"b-panel: 49%") && v.tabular
+            let told: Vec<u8> = []
+            l.value(mut told)
+            assert told.to_str()? == ",\"value\":{\"device\":\"b-panel\",\"percent\":49}"
             assert l.act(s, "raise", .None, 2) == "" && l.level is .Some(up) && up.percent == 59
             assert l.act(s, "lower", .None, 1) == "" && l.level is .Some(down) && down.percent == 54
             assert l.act(s, "set", .Some(-4), 1) == "" && scootbar.battery.small("${root}/b-panel/brightness") == Option<str>.Some("1")

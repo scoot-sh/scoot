@@ -67,11 +67,11 @@ test "a pipe holds nobody up, and a file has a bound" {
         std.r#test.with_temp_dir("launch") { d =>
             let _ = std.sys.run_argvs([["mkfifo", "${d}/pipe"]], 1)?
             let bytes = Vec.zeroed_u8(100)
-            assert (try { let _ = load("${d}/pipe", mut bytes)?; "" } catch { Unread { why } => why }) == "not a regular file"
+            assert (try { let _ = load("${d}/pipe", mut bytes)?; "" } catch { Unread { why, .. } => why }) == "not a regular file"
             std.sys.Fs.write_atomic("${d}/most", Vec.zeroed_u8(MAX_FILE))?
             std.sys.Fs.write_atomic("${d}/more", Vec.zeroed_u8(MAX_FILE + 1))?
             assert load("${d}/most", mut bytes)?.0 == MAX_FILE
-            assert (try { let _ = load("${d}/more", mut bytes)?; "" } catch { Unread { why } => why }) == "larger than 64 KiB"
+            assert (try { let _ = load("${d}/more", mut bytes)?; "" } catch { Unread { why, .. } => why }) == "larger than 64 KiB"
         }?
     }
 }
@@ -84,6 +84,62 @@ test "what a TryExec names must be a file that may be run" {
             let _ = std.sys.run_argvs([["install", "-m755", "${d}/plain", "${d}/tool"]], 1)?
             let path: Vec<str> = ["/none", d.clone()]
             for (name, want) in [("tool", true), ("tool -x", true), ("plain", false), ("folder", false), ("none", false), ("", true), ("${d}/tool", true), ("${d}/folder", false)] { assert runs(std.bytes.of_str(name), path) == want }
+        }?
+    }
+}
+
+test "names are in the first language that is set" {
+    provide { std.sys.Env.Test } {
+        for (key, raw) in [("LC_ALL", ""), ("LC_MESSAGES", "de_DE.UTF-8"), ("LANG", "fr_FR")] { std.sys.Env.Test.set(key, raw) }
+        assert Places.of(false).taste.locale.forms == scootkit.entry.Locale.of("de_DE.UTF-8").forms
+        assert Places.of(true).taste.lenient && !Places.of(false).taste.lenient
+    }
+}
+
+test "what is kept of a file goes by the file as it is" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("launch") { d =>
+            std.sys.Fs.create_dir("${d}/applications")?
+            put("${d}/applications/a.desktop", "[Desktop Entry]\n")?
+            let found: Vec<Named> = []
+            let ix = Index {}
+            ix.walk("${d}/applications", mut found)
+            let near = Near {}
+            assert found.len() == 1 && near.mark(found[0]) != scootlaunch.kept.Mark {}
+            near.leave()
+        }?
+    }
+}
+
+test "what was kept for the next start is there at the next start" {
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("launch") { d =>
+            assert remembered(d).len() == 0
+            remember(d, b"what was read".to_vec())
+            assert remembered(d) == b"what was read".to_vec()
+        }?
+    }
+}
+
+test "settings that come in pieces are read to their end" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let both = Vec.zeroed_u8(8)
+        // As packets, so that each write is a read of its own: O_DIRECT has one number on ARM and another on x86.
+        let _ = scootkit.sys.Sys.pipe2(mut both, 0x10000) catch { std.os.Errno { .. } => scootkit.sys.Sys.pipe2(mut both, 0x4000)? }
+        let (from, to) = (std.bytes.load_u32_le(both, 0).to_i32(), std.bytes.load_u32_le(both, 4).to_i32())
+        for part in [b"r"[..], b"ows = 3\n"[..]] { let _ = std.os.Libc.write(to, part)? }
+        std.os.close_quiet(std.os.from_raw(to))
+        assert settings(.Some("/proc/self/fd/${from}"))?.0.rows == 3
+        std.os.close_quiet(std.os.from_raw(from))
+    }
+}
+
+test "without a settings file the built-in ones hold, and a folder in its place is told of" {
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("launch") { d =>
+            let (c, path, there) = settings(.Some("${d}/launch.toml"))?
+            assert !there && path == "${d}/launch.toml" && c.rows == scootlaunch.config.Config {}.rows
+            assert (try { let _ = settings(.Some(d.clone()))?; "" } catch { Unread { why, .. } => why }).starts_with("cannot read ${d}: ")
         }?
     }
 }

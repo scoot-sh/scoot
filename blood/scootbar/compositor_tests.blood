@@ -1,0 +1,414 @@
+/// The bar and a compositor that says what the test has it say, over a wire of
+/// their own. What the bar asks is read back, so that nothing it writes is
+/// taken for something else.
+namespace scootbar.bar
+
+priv struct Pair { b: Bar, w: scootkit.wire.Wire, asked: Vec<(u32, u32, Vec<u32>)> = [], folder: str }
+
+priv fn pair(folder: str, toml: str) -> Pair needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { scootbar.config.Refused, scootui.fonts.None, std.os.Errno, std.sys.IoError, scootkit.control.Unusable } {
+    let ends: [u8; 8] = [0; 8]
+    let _ = scootkit.sys.Sys.socketpair(1, 1 | 0x80800, 0, mut ends)?
+    std.sys.Fs.write("${folder}/bar.toml", std.bytes.of_str(toml))?
+    let fresh = scootbar.config.start(.Some("${folder}/bar.toml"))?
+    let config = fresh.config.clone()
+    let b = Bar { link: scootbar.link.Link.new(std.bytes.load_u32_le(ends, 0).to_i32()), modules: scootbar.modules.Modules.new(-1), painter: scootbar.painter.Painter.new(scootbar.painter.square_text()?, config), pops: scootbar.pops.Pops.new(config.look.tip_delay), options: Options {}, config, basis: fresh.basis.clone(), server: scootkit.control.Server.claim("test", "${folder}/s.sock")? }
+    b.modules.open(b.config)
+    b.link.greet()
+    Pair { b, w: scootkit.wire.Wire.new(std.bytes.load_u32_le(ends, 4).to_i32()), folder: folder.clone() }
+}
+
+priv fn Pair.says(mut p: Pair, object: u32, opcode: u32, words: [u32]) {
+    p.w.begin(object, opcode)
+    for x in words { p.w.uint(x) }
+    p.w.end()
+}
+
+priv fn Pair.names(mut p: Pair, object: u32, opcode: u32, text: str) {
+    p.w.begin(object, opcode)
+    p.w.text(std.bytes.of_str(text))
+    p.w.end()
+}
+
+priv fn Pair.offers(mut p: Pair, name: u32, what: str, version: u32) {
+    p.w.begin(2, 0)
+    p.w.uint(name)
+    p.w.text(std.bytes.of_str(what))
+    p.w.uint(version)
+    p.w.end()
+}
+
+/// The bar takes in all that was said, and what it asks is noted.
+priv fn Pair.go(mut p: Pair) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
+    p.w.flush()?
+    p.b.link.wire.fill()?
+    while p.b.link.wire.next()? is .Some(e) { p.b.event(e)? }
+    p.b.link.wire.flush()?
+    p.w.fill()?
+    while p.w.next()? is .Some(e) {
+        let words: Vec<u32> = []
+        for i in 0..(e.to - e.from) / 4 { words.push(p.w.word(e, i)) }
+        p.asked.push((e.object, e.opcode, words))
+    }
+}
+
+/// What was asked of `object` by `opcode`, the last time; and forgets it all.
+priv fn Pair.heard(p: Pair, object: u32, opcode: u32) -> Vec<u32> {
+    let last: Vec<u32> = []
+    for a in p.asked { if a.0 == object && a.1 == opcode { last = a.2.clone() } }
+    last
+}
+
+/// The youngest object of this kind that belongs to `owner`; 0 for none.
+priv fn Pair.find(p: Pair, kind: scootbar.link.Kind, owner: u32) -> u32 {
+    let last = 0u32
+    for id in 2u32..200 { let o = p.b.link.object(id); if o.kind == kind && o.owner == owner { last = id } }
+    last
+}
+
+/// What it wanted to hear of once all is done, is done.
+priv fn Pair.done(mut p: Pair, kind: scootbar.link.Kind, owner: u32) {
+    let id = p.find(kind, owner)
+    p.says(id, 0, [0])
+    p.says(1, 1, [id])
+}
+
+/// A compositor with all there is and two outputs of 400 by 300, side by side.
+priv fn Pair.meets(mut p: Pair) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
+    let name = 0u32
+    for (what, version) in [("wl_compositor", 6u32), ("wl_shm", 1), ("zwlr_layer_shell_v1", 4), ("wp_viewporter", 1), ("wp_fractional_scale_manager_v1", 1), ("ext_workspace_manager_v1", 1), ("wl_seat", 9), ("wl_output", 4), ("wl_output", 4)] { name += 1; p.offers(name, what, version) }
+    p.go()?
+    assert p.b.screens.len() == 2 && !p.b.started
+    for n in 0u64..2 {
+        let output = p.b.screens[n].id
+        p.w.begin(output, 0)
+        for x in [400 * n.to_u32(), 0u32, 300, 200, 0] { p.w.uint(x) }
+        p.w.text(b"maker")
+        p.w.text(b"model")
+        p.w.uint(0)
+        p.w.end()
+        p.says(output, 1, [1, 400, 300, 60000])
+        // One that could be, and is not.
+        p.says(output, 1, [0, 1024, 768, 60000])
+        p.names(output, 4, if n == 0 { "A" } else { "B" })
+        p.says(output, 2, [])
+    }
+    p.go()?
+    assert p.b.screens[0].surface == 0
+    p.done(.Started, 0)
+    p.go()?
+    for n in 0u64..2 { p.done(.Retry, p.b.screens[n].id) }
+    p.go()?
+}
+
+priv fn Pair.ends(mut p: Pair) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    for n in 0..p.b.screens.len() { p.b.unsurface(n) }
+    p.b.server.release()
+    p.b.modules.close()
+    p.b.painter.text.close()
+    for fd in [p.w.socket, p.b.link.wire.socket] { scootkit.sys.close(fd) }
+}
+
+priv const SHADED: str = "left = ['one', 'workspaces']\nright = ['two']\n[bar]\nshadow = 'soft'\nmargin = 8\n[button.one]\ntext = 'one'\n[button.two]\ntext = 'two'\n"
+
+test "each output gets a bar of its own, by words the compositor understands" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { std.r#test.with_temp_dir("bar") { dir =>
+        let p = pair(dir, SHADED)?
+        p.meets()?
+        assert p.b.started
+        // Versions are those both sides speak.
+        for (name, version) in [(1u32, 6u32), (3, 4), (7, 8), (8, 4)] {
+            let bound = 0u32
+            for a in p.asked { if a.0 == 2 && a.1 == 0 && a.2[0] == name { bound = a.2[a.2.len() - 2] } }
+            assert bound == version
+        }
+        for n in 0u64..2 {
+            let o = p.b.screens[n].clone()
+            assert o.surface != 0 && o.layer != 0 && o.viewport != 0 && o.fractional != 0 && o.mode == [400, 300] && o.x == 400 * n.to_i64()
+            assert p.asked.any { a => a.0 == p.b.link.compositor && a.1 == 0 && a.2 == [o.surface] }
+            assert p.asked.any { a => a.0 == p.b.link.viewporter && a.1 == 1 && a.2 == [o.viewport, o.surface] }
+            assert p.asked.any { a => a.0 == p.b.link.fractions && a.1 == 1 && a.2 == [o.fractional, o.surface] }
+            assert p.asked.any { a => a.0 == p.b.link.layers && a.1 == 0 && a.2[0] == o.layer && a.2[1] == o.surface && a.2[2] == o.id }
+            assert p.asked.any { a => a.0 == o.surface && a.1 == 6 && a.2.is_empty() }
+        }
+        // Only what asks for it is drawn again.
+        for (object, opcode, value) in [(p.b.screens[1].fractional, 0u32, 180u32), (p.b.screens[1].surface, 2, 2), (p.b.screens[1].id, 3, 2)] {
+            p.b.screens[0].dirty = false
+            p.b.screens[1].dirty = false
+            p.says(object, opcode, [value])
+            p.go()?
+            assert p.b.screens[1].dirty && !p.b.screens[0].dirty
+        }
+        assert p.b.screens[1].fraction == 180 && p.b.screens[1].preferred == 2 && p.b.screens[1].scale == 2
+        let (id, surface) = (p.b.screens[1].id, p.b.screens[1].surface)
+        p.says(2, 1, [9])
+        p.go()?
+        assert p.b.screens.len() == 1 && p.b.screens[0].id != id && p.b.link.object(surface).kind == .Dead && p.heard(surface, 0) == [] && p.asked.any { a => a.0 == surface && a.1 == 0 }
+        p.ends()
+    }? }
+}
+
+test "a bar takes the size it is given, says so, and tells where its modules are" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { std.r#test.with_temp_dir("bar") { dir =>
+        let p = pair(dir, SHADED)?
+        p.meets()?
+        let layer = p.b.screens[0].layer
+        let beyond = p.b.screens[0].beyond(p.b.config.look)
+        assert beyond.left > 0
+        p.says(layer, 0, [41, 400, 60])
+        p.go()?
+        assert p.heard(layer, 6) == [41] && p.b.screens[0].width == 400 && p.b.screens[0].height == 60
+        p.b.draw_all()?
+        p.b.reply.clear()
+        p.b.write_layout()
+        let said = std.text.from_utf8_lossy(p.b.reply)
+        // As wide as they were drawn, and as far from the bar's edge.
+        for i in 0..p.b.screens[0].places.len() {
+            let (from, to) = p.b.screens[0].logical(i)
+            if to > from { assert said.contains("\"x\":${p.b.screens[0].stand.margin[3] + from - beyond.left},") && said.contains("\"width\":${to - from},\"height\"") }
+        }
+        // One that is closed is made again once.
+        for (made, fate) in [(true, scootbar.screen.Fate.Again), (false, .GivenUp)] {
+            p.says(p.b.screens[0].layer, 1, [])
+            p.go()?
+            assert p.b.screens[0].surface == 0
+            if made { p.done(.Retry, p.b.screens[0].id); p.go()? }
+            assert (p.b.screens[0].surface != 0) == made && p.b.screens[0].fate == fate
+        }
+        p.ends()
+    }? }
+}
+
+test "a bar that is to get longer waits for its size, and an action there is not, is told" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { std.r#test.with_temp_dir("bar") { dir =>
+        let plain = "left = ['window-title']\n[bar]\nmargin = '0,8'\n"
+        let p = pair(dir, plain)?
+        p.b.options.config = .Some("${dir}/bar.toml")
+        p.meets()?
+        p.says(p.b.screens[0].layer, 0, [1, 384, 28])
+        p.go()?
+        assert p.b.screens[0].width == 384 && !p.b.screens[0].waits
+        std.sys.Fs.write("${dir}/bar.toml", std.bytes.of_str(plain.replace("0,8", "0,5")))?
+        p.b.reload()?
+        assert p.b.screens[0].waits
+        assert p.b.act(0, .Looks, "sing", .None, 1) == "no such action"
+        // A list of windows that ended is not asked any more.
+        p.offers(60, "zwlr_foreign_toplevel_manager_v1", 3)
+        p.go()?
+        let _ = p.b.link.follow_windows(true)
+        let list = p.b.link.toplevels
+        assert list != 0
+        p.says(list, 1, [])
+        p.go()?
+        assert p.b.link.toplevels == 0
+        // One that still comes after it was told to stop is let go of.
+        let _ = p.b.link.follow_windows(true)
+        let list = p.b.link.toplevels
+        assert p.b.link.follow_windows(false)
+        p.asked = []
+        p.says(list, 0, [0xff000100])
+        p.go()?
+        assert p.asked.any { a => a.0 == 0xff000100 && a.1 == 7 }
+        p.ends()
+    }? }
+}
+
+test "the bar has a pointer while the seat has one" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { std.r#test.with_temp_dir("bar") { dir =>
+        let p = pair(dir, SHADED)?
+        p.meets()?
+        let seat = p.b.link.seat
+        for (has, pointer, keys) in [(1u32, true, false), (3, true, true), (2, false, true), (0, false, false), (7, true, true)] {
+            p.asked.clear()
+            let before = p.b.pointer_id
+            p.says(seat, 0, [has])
+            p.go()?
+            assert (p.b.pointer_id != 0) == pointer && p.b.pops.typing == keys
+            if pointer && before == 0 { assert p.heard(seat, 0) == [p.b.pointer_id] && p.b.link.object(p.b.pointer_id).kind == .Pointer } else { assert p.heard(seat, 0) == [] }
+            if before != 0 && !pointer { assert p.asked.any { a => a.0 == before && a.1 == 1 } }
+        }
+        p.ends()
+    }? }
+}
+
+test "each bar shows the workspaces of its own output" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { std.r#test.with_temp_dir("bar") { dir =>
+        let p = pair(dir, SHADED)?
+        p.meets()?
+        let (manager, one, two) = (p.b.link.manager, 0xff000000u32, 0xff000001u32)
+        for g in [one, two] { p.says(manager, 0, [g]) }
+        p.says(one, 1, [p.b.screens[0].id])
+        p.says(two, 1, [p.b.screens[1].id])
+        for (i, group) in [(1u32, one), (2, one), (3, two)] {
+            let space = 0xff000010 + i
+            p.says(manager, 1, [space])
+            p.says(group, 3, [space])
+            p.names(space, 1, "${i}")
+            p.says(space, 3, [if i == 1 { 0 } else { 1 }])
+        }
+        p.go()?
+        assert p.b.screens[0].spaces.is_empty()
+        p.says(manager, 2, [])
+        p.go()?
+        assert [ s.number for s in p.b.screens[0].spaces ] == [1u64, 2] && [ s.number for s in p.b.screens[1].spaces ] == [3u64]
+        assert p.b.screens[0].active == .Some(1) && p.b.screens[1].active == .Some(0)
+        // One goes over to the other output, and one goes.
+        p.says(one, 4, [0xff000012])
+        p.says(two, 3, [0xff000012])
+        p.says(0xff000013, 5, [])
+        p.says(manager, 2, [])
+        p.go()?
+        assert [ s.number for s in p.b.screens[0].spaces ] == [1u64] && [ s.number for s in p.b.screens[1].spaces ] == [2u64] && p.b.screens[0].active is .None
+        assert p.asked.any { a => a.0 == 0xff000013 && a.1 == 0 }
+        p.says(two, 5, [])
+        p.says(manager, 2, [])
+        p.go()?
+        assert p.b.screens[1].spaces.is_empty() && p.asked.any { a => a.0 == two && a.1 == 1 }
+        p.ends()
+    }? }
+}
+
+/// Output `n` is called `name`, and that is all of it.
+priv fn Pair.calls(mut p: Pair, n: u64, name: str) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
+    let output = p.b.screens[n].id
+    p.names(output, 4, name)
+    p.says(output, 2, [])
+    p.asked = []
+    p.go()?
+}
+
+test "an output has the bar of its own table, whatever comes before its name and whenever that changes" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { for before in ["nothing", "a reload", "hidden and shown"] { std.r#test.with_temp_dir("bar") { dir =>
+        // Before its name it could be one of those with a bar, or not.
+        let some = before == "nothing"
+        let p = pair(dir, "${if some { "outputs = ['A', 'B', 'C']\n" } else { "" }}left = ['one']\n[button.one]\ntext = 'one'\n[button.two]\ntext = 'two'\n[output.B]\nheight = 50\nleft = ['two', 'one']\n[output.C]\nedge = 'bottom'\n")?
+        p.b.options.config = .Some("${dir}/bar.toml")
+        p.meets()?
+        p.offers(9, "wl_output", 4)
+        p.go()?
+        if before == "a reload" { p.b.reload()? }
+        if before == "hidden and shown" { for hides in [true, false] { p.b.hide = hides; p.b.follow_wish() } }
+        assert p.b.screens.len() == 3 && p.b.screens[2].surface == 0
+        p.calls(2, "B")?
+        let first = p.b.screens[2].layer
+        assert first != 0 && p.heard(first, 0) == [0, 50] && p.b.screens[2].places.len() == 2
+        // The same name again is no news.
+        p.calls(2, "B")?
+        assert p.b.screens[2].layer == first && p.heard(first, 0).is_empty()
+        p.calls(2, "A")?
+        assert p.b.screens[2].layer == first && p.heard(first, 0) == [0, 28] && p.b.screens[2].places.len() == 1
+        // The other edge takes another surface, and a name without a bar none.
+        p.calls(2, "C")?
+        assert p.b.screens[2].layer != first && p.heard(p.b.screens[2].layer, 1) == [14]
+        p.calls(2, "D")?
+        assert (p.b.screens[2].layer == 0) == some
+        p.calls(2, "B")?
+        assert p.b.screens[2].layer != 0 && p.heard(p.b.screens[2].layer, 0) == [0, 50]
+        p.ends()
+    }? } }
+}
+
+test "whoever asks several things at once has as many answers, in their order" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { std.r#test.with_temp_dir("bar") { dir =>
+        let p = pair(dir, SHADED)?
+        let fd = std.os.into_raw(std.os.unix_connect("${dir}/s.sock")?)
+        std.os.write_raw_all(fd, b"{\"protocol\":1,\"type\":\"layout\"}\n{\"protocol\":1,\"type\":\"dance\"}\n{\"protocol\":1,\"type\":\"layout\"}\n")?
+        p.b.server.accept()
+        assert p.b.server.len() == 1
+        p.b.serve(0)
+        let room: [u8; 4096] = [0; 4096]
+        let n = std.os.Libc.read(fd, mut room)?
+        let lines = std.text.from_utf8_lossy(room[0..n.to_u64()]).trim_end().split("\n")
+        assert lines.len() == 3 && lines[0] == lines[2] && lines[0].contains("\"layout\"") && lines[1].contains("\"error\"")
+        scootkit.sys.close(fd)
+        p.ends()
+    }? }
+}
+
+test "in one turn clients take away what has spoken, and one goes for the next, and all are heard" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { std.r#test.with_temp_dir("bar") { dir =>
+        let p = pair(dir, "left = ['a', 'b', 'c']\n[exec.a]\ncommand = ['echo', '1']\n[exec.b]\ncommand = ['echo', '2']\n[exec.c]\ncommand = ['echo', '3']\n")?
+        p.b.options.config = .Some("${dir}/bar.toml")
+        p.meets()?
+        for s in p.b.modules.scripts {
+            let fds = std.os.poll_batch(s.fds().0, 1)
+            assert (std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 10_000) ?? 0) == 1
+        }
+        std.sys.Fs.write("${dir}/bar.toml", b"left = ['one']\n[button.one]\ntext = 'one'\n")?
+        // As many as there may be, and one at the door.
+        let doors: Vec<i32> = []
+        for i in 0..scootkit.control.MAX_CONNS + 1 {
+            let door = std.os.into_raw(std.os.unix_connect("${dir}/s.sock")?)
+            std.os.fcntl_nonblocking(door, true)?
+            doors.push(door)
+            std.os.write_raw_all(door, std.bytes.of_str("{\"protocol\":1,\"type\":\"${if i == 0 { "reload" } else { "query" }}\"}\n"))?
+            if i < scootkit.control.MAX_CONNS { p.b.server.accept() }
+        }
+        let first = p.b.server.id(0)
+        p.b.hear_all()?
+        assert p.b.modules.scripts.len() == 1 && p.b.server.find(first) is .None && p.b.server.len() == scootkit.control.MAX_CONNS
+        let room: [u8; 2048] = [0; 2048]
+        for i in 0..doors.len() {
+            let n = std.os.Libc.read(doors[i], mut room) ?? 0
+            assert (n > 0) == (i < scootkit.control.MAX_CONNS)
+        }
+        // Whoever is gone by its turn is nobody.
+        p.b.hear(.Client(first), 1)?
+        p.b.hear(.Module(.Script(2)), 1)?
+        for d in doors { scootkit.sys.close(d) }
+        p.ends()
+    }? }
+}
+
+test "a bar that reads its file again wears the new font and size, and stays as it is when the file is wrong" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { std.r#test.with_temp_dir("bar") { dir =>
+        let p = pair(dir, SHADED)?
+        p.b.options.config = .Some("${dir}/bar.toml")
+        p.meets()?
+        let plain = p.b.painter.text.line(16.0)
+        let font = scootui.test_fonts.dejavu()
+        std.sys.Fs.write("${dir}/bar.toml", std.bytes.of_str(SHADED.replace("margin = 8", "margin = 5\nfont = '${font}'").replace("text = 'two'", "text = 'three'")))?
+        for n in 0u64..2 { p.b.screens[n].dirty = false }
+        p.b.reload()?
+        let own = open_font(p.b.config)?
+        assert p.b.config.font == font && own.line(16.0) != plain && p.b.painter.text.line(16.0) == own.line(16.0) && p.b.config.stand.margin[0] == 5
+        own.close()
+        for n in 0u64..2 { assert p.b.screens[n].dirty && p.b.screens[n].stand.margin[0] == 5 && p.b.screens[n].surface != 0 }
+        // Neither of these is taken, nor a part of them.
+        for (from, to) in [("margin = 5", "margin = 'x'"), (font.clone(), "/nowhere/a.ttf")] {
+            std.sys.Fs.write("${dir}/bar.toml", std.bytes.of_str(SHADED.replace("margin = 8", "margin = 5\nfont = '${font}'").replace(from, to).replace("left = ['one'", "left = ['two'")))?
+            assert (try { p.b.reload()?; "" } catch { Stopped { why } => why }) != ""
+            assert p.b.config.font == font && p.b.painter.text.is_open() && p.b.screens[0].places.len() == 3
+        }
+        p.ends()
+    }? }
+}
+
+test "colors that change take their time on every bar and popup, and end as the new ones" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { std.r#test.with_temp_dir("bar") { dir =>
+        let p = pair(dir, SHADED)?
+        p.meets()?
+        let old = p.b.config.look.theme()
+        std.sys.Fs.write("${dir}/new.toml", std.bytes.of_str("${SHADED}[colors]\nforeground = '#010203'\naccent = '#040506'\n"))?
+        let fresh = scootbar.config.start(.Some("${dir}/new.toml"))?
+        let goal = fresh.config.look.theme()
+        assert goal != old
+        p.b.config.look.wear(p.b.glide.turn(old, goal, scootkit.ease.Fade.new(40, .Linear), std.sys.Clock.now()))
+        assert p.b.glide.moving() && p.b.config.look.theme() != goal
+        let steps = 0u32
+        while p.b.glide.moving() && steps < 1000 {
+            p.b.pops.undressed = false
+            let before = [p.b.screens[0].now.layout, p.b.screens[1].now.layout]
+            for n in 0u64..2 { p.b.screens[n].dirty = false }
+            p.b.fade()
+            assert p.b.pops.undressed
+            for n in 0u64..2 { assert p.b.screens[n].dirty && p.b.screens[n].now.layout == before[n] + 1 }
+            steps += 1
+            std.sys.Clock.sleep(std.time.millis(5))
+        }
+        assert steps > 1 && p.b.config.look.theme() == goal
+        p.b.pops.undressed = false
+        p.b.fade()
+        assert !p.b.pops.undressed
+        p.ends()
+    }? }
+}

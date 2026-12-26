@@ -36,6 +36,8 @@ pub struct Object {
 pub struct Link {
     /// What popups come from, once offered: bound when the first opens.
     pub shell_name: Option<u32> = .None
+    /// The same for what a surface has pieces by.
+    pub pieces_name: Option<u32> = .None
     pub wire: scootkit.wire.Wire
     priv objects: Vec<Object>
     priv free: Vec<u32> = []

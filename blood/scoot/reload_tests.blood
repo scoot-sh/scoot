@@ -17,7 +17,7 @@ fn Room.reload(mut r: Room) -> str needs { Machine, std.Unsafe } {
 fn Room.corner(r: Room) -> u32 { std.bytes.load_u32_le(r.house.server.painter.frame, 0) }
 
 test "a reload changes what is on the screen, and a bad file nothing" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room("")?
         assert r.reload().starts_with("refused: this session started with no resolvable config path")
         r.house.server.path = .Some("${r.house.dir}/config.toml")
@@ -37,7 +37,7 @@ test "a reload changes what is on the screen, and a bad file nothing" {
 }
 
 test "a scale from the socket lasts until the file is read again" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room("[output]\nscale = 1.5\n")?
         r.house.server.path = .Some("${r.house.dir}/config.toml")
         r.config("[output]\nscale = 1.5\n")?
@@ -52,7 +52,7 @@ test "a scale from the socket lasts until the file is read again" {
 }
 
 test "only commands that are new to the file are run" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room("[autostart]\ncommands = [\"spawn sleep 0\"]\n")?
         r.house.server.path = .Some("${r.house.dir}/config.toml")
         r.config("[autostart]\ncommands = [\"spawn sleep 0\", \"spawn sleep 0\", \"spawn /none/x\", \"quit\"]\n")?
@@ -67,7 +67,7 @@ test "only commands that are new to the file are run" {
 }
 
 test "a shortcut has the key the file gives it, and loses to a binding" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room("[global_shortcuts]\n\"a:b\" = \"F5\"\n")?
         r.house.server.path = .Some("${r.house.dir}/config.toml")
         let grab = r.house.server.config_grab("a", "b")
@@ -86,8 +86,21 @@ test "a shortcut has the key the file gives it, and loses to a binding" {
     } }
 }
 
+test "a refused file is told with the line, and starts a desktop all the same" {
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("options") { d =>
+            let path = "${d}/config.toml"
+            for (text, line) in [("[layout]\ngap = 'x'\n", 2u64), ("[layout]\n\ngapp = 1\n", 3), ("layout = 3\n", 1), ("[layout\n", 1)] {
+                std.sys.Fs.write(path, std.bytes.of_str(text))?
+                assert (try { let _ = read_options(path, .None)?; "" } catch { Refused { why } => why, std.os.Errno { .. } => "unread" }).contains("line ${line}")
+                assert first_options(.Some(path.clone()), .None)?.layout.gap == 12
+            }
+        }?
+    }
+}
+
 test "a word that nobody knows leaves the setting as it was" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room("")?
         r.house.server.path = .Some("${r.house.dir}/config.toml")
         r.config("[switcher]\nscope = \"workspace\"\n")?

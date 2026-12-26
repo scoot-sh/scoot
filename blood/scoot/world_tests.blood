@@ -318,6 +318,14 @@ test "wrong uses of a window have their errors" {
     { let e = up(); scoot.ask.xdg_toplevel_set_parent(mut e.g.out, e.top, e.top); assert e.verdict() == (e.top, 1) }
     { let e = up(); scoot.ask.xdg_toplevel_resize(mut e.g.out, e.top, SEAT, 0, 11); assert e.verdict() == (e.top, 0) }
     { let e = up(); let d = e.g.fresh(); scoot.ask.zxdg_decoration_manager_v1_get_toplevel_decoration(mut e.g.out, DECORATIONS, d, e.top); assert e.verdict() == (DECORATIONS, 0) }
+    // A size of 0 is no size at all: none is wished for.
+    for (width, height) in [(0i32, 0i32), (0, 50), (50, 0)] {
+        let e = up()
+        scoot.ask.xdg_toplevel_set_min_size(mut e.g.out, e.top, width, height)
+        scoot.ask.xdg_toplevel_set_max_size(mut e.g.out, e.top, width, height)
+        scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+        assert e.go() == "" && !e.w.clients[e.g.c].failed
+    }
     // A buffer before the handshake.
     let e = stage()
     let (s, x, _) = e.g.open(mut e.w)
@@ -450,8 +458,9 @@ test "a menu goes when its window does, and can be moved" {
     scoot.ask.xdg_positioner_set_size(mut e.g.out, q, 20, 20)
     scoot.ask.xdg_positioner_set_anchor_rect(mut e.g.out, q, 0, 0, 1, 1)
     scoot.ask.xdg_popup_reposition(mut e.g.out, menu, q, 42)
-    assert e.go() == "" && e.g.heard.contains((menu, 2, 42)) && e.w.popups[0].place == Rect.sized(-10, -10, 20, 20)
-    let _ = x
+    assert e.go() == "" && e.g.heard.contains((menu, 2, 42)) && e.w.popups[0].place == Rect.sized(11, 11, 40, 30)
+    e.g.show(mut e.w, s, x, SMALL)
+    assert e.w.popups[0].place == Rect.sized(-10, -10, 20, 20)
     scoot.ask.xdg_toplevel_destroy(mut e.g.out, e.top)
     assert e.go() == "" && e.g.times(menu, 1) == 1 && e.w.popups[0].parent == NONE && e.w.stack.is_empty() && !e.w.seat.keyboard.is_some()
     let _ = s

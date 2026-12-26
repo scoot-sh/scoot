@@ -1,0 +1,24 @@
+/// The pointer's picture on the frame, at its size and at others.
+namespace scoot.paint
+
+/// The blue of the `k`th pixel of the picture, down or across.
+priv fn seen(p: Painter, rows: bool, k: i64) -> i64 { p.frame[((if rows { (5 + k) * 20 + 4 } else { 6 * 20 + 3 + k }) * 4).to_u64()].to_i64() }
+
+test "a pointer drawn larger begins and ends with its own edges" {
+    // Rows, then columns, of one color each; no pixel lets anything through.
+    for rows in [true, false] {
+        let pixels: Vec<u8> = []
+        for y in 0u8..4 { for x in 0u8..4 { for b in [(if rows { y } else { x }) * 60, 0u8, 0, 255] { pixels.push_byte(b) } } }
+        let q = scootcursor.Picture { pixels, width: 4, height: 4, hot_x: 0, hot_y: 0, size: 4 }
+        for size in [4i64, 8, 12] {
+            let p = Painter.new(20, 20)
+            p.draw_shape(q, size, 3, 5)
+            assert seen(p, rows, 0) == 0 && seen(p, rows, size - 1) == 180 && seen(p, rows, -1) == 0 && seen(p, rows, size) == 0
+            for k in 1..size {
+                // Halfway up each pixel is the pixel itself.
+                let want = std.num.clamp(((2 * k + 1) * 4 * 60 / size - 60) / 2, 0, 180)
+                assert seen(p, rows, k) >= seen(p, rows, k - 1) && (seen(p, rows, k) - want).abs() <= 2
+            }
+        }
+    }
+}

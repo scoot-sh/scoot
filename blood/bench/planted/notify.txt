@@ -434,7 +434,7 @@ if y < 0 || y > on.height { return }
 >>>>
 
 <<<< scootui/draw/lean.blood  # the letters drawn are kept
-    t.glyphs = []
+    t.forget()
     scootui.draw.release.bytes(std.mem.take(mut t.coverage))
 ====
     scootui.draw.release.bytes(std.mem.take(mut t.coverage))
@@ -534,4 +534,52 @@ s.frost.from(owed.x, owed.y + y)
 s.frost.from(owed.x, owed.y + y - lens.y)
 ====
 s.frost.from(owed.x, owed.y + y + lens.y)
+>>>>
+
+<<<< scootnotify/config.blood  # the line is not said
+common.settings_line.placed(bytes, why, "config refused: ")
+====
+why
+>>>>
+
+<<<< scootui/surface.blood  # a picture that is still shown is drawn over
+        if !b.spent || b.busy { continue }
+====
+        if !b.spent { continue }
+>>>>
+
+<<<< scootui/surface.blood  # the memory put by is taken twice
+    sh.surfaces[n].spare = -1
+    sh.surfaces[n].spare_size = 0
+    if long >= size
+====
+    if long >= size
+>>>>
+
+<<<< scootui/asks.blood  # another size counts as a look at the last picture
+s.id == id && s.untaken != 0
+====
+s.id == id && s.frame != 0
+>>>>
+
+<<<< scootui/surface.blood  # what was looked at still counts as not taken
+    if sh.surfaces[n].untaken == frame { sh.surfaces[n].untaken = 0 }
+====
+>>>>
+
+<<<< scootkit/strict.blood  # half a character is taken from strangers
+, surrogates: .Reject
+====
+>>>>
+
+<<<< scootkit/strict.blood  # a nest may be one level deeper than in Rust
+max_depth: 127
+====
+max_depth: 128
+>>>>
+
+<<<< scootnotify/request.blood  # half a character is taken in a request
+scootkit.strict.read(line)
+====
+std.json.Doc.parse_bytes(line)
 >>>>

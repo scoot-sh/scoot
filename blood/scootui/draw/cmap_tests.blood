@@ -76,3 +76,28 @@ test "a list of many maps is not read to its end" {
     put(mut list, [4, 0, 0, 0])
     assert maps(list, 0).len() == 32
 }
+
+test "a map that ends early has no glyph for what comes after" {
+    let b = runs([(65, 66, 0)], [])
+    assert glyph(b, [0], 66) == 66 && glyph(b, [0], 67) == 0 && glyph(b, [0], 0xffff) == 0 && glyph(runs([], []), [0], 65) == 0
+}
+
+test "of any runs or groups of characters each has the glyph that is told" {
+    assert prove.flaw(verify.check(seed: 29, trials: 300) { mut t =>
+        let (all, at): (Vec<(u64, u64, u64)>, u64) = ([], t.pick(5))
+        for _ in 0..1 + t.pick(8) {
+            let end = at + [0u64, 1, 6][t.pick(3)]
+            all.push((at, end, t.pick(65536)))
+            at = end + 1 + t.pick(3)
+        }
+        let (some, other) = (runs(all, []), groups(all))
+        let good = true
+        for c in 0..at + 3 {
+            let (one, two) = (0u64, 0u64)
+            // The list for 60 is another test's.
+            for r in all { if c >= r.0 && c <= r.1 && r.0 != 60 { one = (c + r.2) & 0xffff; two = (r.2 + c - r.0) & 0xffff } else if r.0 == 60 && c >= 60 && c <= r.1 { one = glyph(some, [0], c.to_u32()); two = (r.2 + c - r.0) & 0xffff } }
+            if glyph(some, [0], c.to_u32()) != one || glyph(other, [0], c.to_u32()) != two { good = false }
+        }
+        good
+    }) == ""
+}

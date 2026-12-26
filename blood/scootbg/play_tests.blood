@@ -3,13 +3,13 @@
 namespace scootbg
 
 const SCREEN: Size = Size { w: 40, h: 30 }
-priv const RED: Color = Color { r: 200, g: 0, b: 0 }
-priv const BLUE: Color = Color { r: 0, g: 0, b: 200 }
+const RED: Color = Color { r: 200, g: 0, b: 0 }
+const BLUE: Color = Color { r: 0, g: 0, b: 200 }
 
-priv fn of_color(color: Color) -> Drawn { Drawn { content: .Plain { color }, size: SCREEN, scale: .Whole { n: 1 } } }
+fn of_color(color: Color) -> Drawn { Drawn { content: .Plain { color }, size: SCREEN, scale: .Whole { n: 1 } } }
 
 /// A daemon with one output that shows red.
-priv fn red(dir: str) -> Daemon needs { std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { scootkit.control.Unusable, std.os.Errno } {
+fn red(dir: str) -> Daemon needs { std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { scootkit.control.Unusable, std.os.Errno } {
     let (ours, theirs) = scootkit.sys.pair()?
     std.os.close_quiet(std.os.from_raw(theirs))
     let words: Vec<str> = []
@@ -30,7 +30,7 @@ priv fn red(dir: str) -> Daemon needs { std.sys.Fs, std.sys.Env, std.os.Libc, sc
     b
 }
 
-priv fn Daemon.wish(mut b: Daemon, move workspace: Option<str>, move show: Option<Show>) {
+fn Daemon.wish(mut b: Daemon, move workspace: Option<str>, move show: Option<Show>) {
     let made = b.next_made()
     let _ = b.choices.put(Wish { workspace, show, made })
 }
@@ -114,4 +114,91 @@ test "a way in says all of each frame that is not as the one before, and little 
             std.os.close_quiet(std.os.from_raw(file))
         }
     } }
+}
+
+/// Has descriptor `place` be what `fd` is, which is closed. Nothing may be at `place`.
+priv fn put_at(fd: i32, place: i32) needs { std.os.Libc } fails { std.os.Errno } {
+    assert std.os.Libc.fcntl(fd, 0, place)? == place
+    std.os.close_quiet(std.os.from_raw(fd))
+}
+
+test "the player shows its frames as they come in, says where they changed and hears the daemon" {
+    let size = Size { w: 40, h: 30 }
+    let (old, new) = (drawing(1, size), drawing(2, size))
+    let bytes = old.len()
+    // Whether what was there and what comes are pictures or a color.
+    for (kind, before, after) in [(Kind.Grow, true, true), (.Wipe, false, true), (.Wipe, true, false)] {
+        let (from, to) = (old.clone(), new.clone())
+        if !before { fill_with(mut from.view_of_mut(), RED) }
+        if !after { fill_with(mut to.view_of_mut(), BLUE) }
+        // On a machine that is busy a short way in may be over before it is drawn.
+        for ms in [96u32, 500, 3000, 20000] {
+            provide { std.Unsafe, std.sys.Host, std.os.Libc, scootkit.sys.Sys } { provide { scootkit.sys.Straight.Live } {
+                let e = Entrance { kind, ms, easing: .Linear, feather: .Some(0), spot: .Some(Spot { x: 0.0, y: 0.0 }) }
+                let words = player_words(e, size, if before { "0" } else { RED.text() }, if after { "0" } else { BLUE.text() }, std.sys.Clock.now())
+                let ends: [u8; 8] = [0; 8]
+                let _ = scootkit.sys.Sys.socketpair(1, 5 | 0x80800, 0, mut ends)?
+                let (theirs, ours) = (std.bytes.load_u32_le(ends, 0).to_i32(), std.bytes.load_u32_le(ends, 4).to_i32())
+                let kept = std.os.Libc.fcntl(0, 0, 10i32)?
+                let files: Vec<i32> = []
+                for px in [old.clone(), new.clone(), std.Vec.zeroed_u8(bytes * 2)] {
+                    let f = std.os.into_raw(scootkit.sys.memfd(px.len())?)
+                    let _ = scootkit.sys.pwrite(f, px, 0)?
+                    files.push(f)
+                }
+                let drawn = std.os.Libc.fcntl(files[2], 0, 10i32)?
+                for i in 0..3u64 { put_at(files[i], scootkit.proc.FILES + i.to_i32())? }
+                std.os.close_quiet(std.os.from_raw(0i32))
+                put_at(theirs, 0)?
+                // The second frame is free, which it was.
+                let _ = scootkit.sys.Sys.send(ours, [1u8], 0)?
+                let code = play_as_told(words.view_of()[1..13])
+                let left: [u8; 4] = [0; 4]
+                let unheard = std.os.Libc.read(0, mut left) ?? -1
+                for i in 0..3i32 { let _ = std.os.close_quiet(std.os.from_raw(scootkit.proc.FILES + i)) }
+                std.os.close_quiet(std.os.from_raw(0i32))
+                put_at(kept, 0)?
+                let shown = from.clone()
+                let frames: u64 = 0
+                loop {
+                    let said: [u8; 512] = [0; 512]
+                    let n = std.os.Libc.read(ours, mut said) ?? 0
+                    if n <= 0 { break }
+                    let areas = std.bytes.load_u32_le(said, 4).to_u64()
+                    assert std.bytes.load_u32_le(said, 0).to_u64() == frames && areas > 0 && n.to_u64() == 8 + areas * 16
+                    let px = std.Vec.zeroed_u8(bytes)
+                    let _ = std.os.Libc.pread(drawn, mut px, (frames * bytes).to_i64())?
+                    // How far what is new goes, and from where on there is old.
+                    let (reach, since) = (0.0f64, 1e9f64)
+                    for y in 0..size.h.to_u64() { for x in 0..size.w.to_u64() {
+                        let far = if kind == .Grow { std.f64.hypot(x.to_f64(), y.to_f64()) } else { x.to_f64() }
+                        let at = (y * size.w.to_u64() + x) * 4
+                        let pixel = px[at..at + 4].to_vec()
+                        assert pixel.view_of().eq(from[at..at + 4]) || pixel.view_of().eq(to[at..at + 4])
+                        if pixel.view_of().eq(to[at..at + 4]) { reach = std.num.max(reach, far) } else { since = std.num.min(since, far) }
+                        let told = false
+                        for a in 0..areas {
+                            let part = [std.bytes.load_u32_le(said, 8 + a * 16).to_u64(), std.bytes.load_u32_le(said, 12 + a * 16).to_u64(), std.bytes.load_u32_le(said, 16 + a * 16).to_u64(), std.bytes.load_u32_le(said, 20 + a * 16).to_u64()]
+                            if x >= part[0] && x < part[0] + part[2] && y >= part[1] && y < part[1] + part[3] { told = true }
+                        }
+                        assert told || pixel.view_of().eq(shown[at..at + 4])
+                    } }
+                    assert !px.view_of().eq(shown) && reach < since + 1.5
+                    // Some of it is in and some is not, unless it was drawn at the very end.
+                    assert !px.view_of().eq(to) || ms < 20000
+                    if px.view_of().eq(to) { break }
+                    shown = px
+                    frames += 1
+                }
+                std.os.close_quiet(std.os.from_raw(ours))
+                std.os.close_quiet(std.os.from_raw(drawn))
+                // Nobody frees a frame, so there are two at most.
+                assert code == 0
+                assert unheard < 0
+                assert frames <= 2
+                if frames == 2 { break }
+                assert ms < 20000
+            } }
+        }
+    }
 }

@@ -58,6 +58,7 @@ for bar in rust blood again; do B=$([ $bar = blood ] && echo $BLOOD || echo $RUS
 EOF
 # Refused by both, each in its own words.
 printf '[bell.a]\nicon-path = "M0 0H4V4z"\n' > $C; $B daemon --check 2>&1 < /dev/null | grep -o icon-path | head -1 >> $DIR/$bar-refused.said; done
-DIFF=60 alike $DIR 6; said=$?
+# Blood names the line as well.
+CUT='s/(bar\.toml: )line [0-9]+: /\1/' DIFF=60 alike $DIR 6; said=$?
 rm -rf $P $XDG_CONFIG_HOME
 exit $said

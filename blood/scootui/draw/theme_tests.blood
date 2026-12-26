@@ -23,8 +23,13 @@ test "parents come last first, each once and not too many, and groups in any ord
     let many = ""
     for i in 0..40u64 { many.push("t${i},") }
     assert t.index(std.bytes.of_str("[Icon Theme]\nInherits=x,/no,y,x\n")) == ["y", "x"] && t.index(std.bytes.of_str("[Icon Theme]\nInherits=${many}")).len() == MAX_THEMES
+    assert t.index(std.bytes.of_str("\n# of nobody\n[Icon Theme]\n\n  \n#Inherits=x\nInherits=y\n\n")) == ["y"]
     let _ = t.index(std.bytes.of_str("[b]\nSize=20\n[Icon Theme]\nDirectories=a,b,c\n[c]\nSize=30\n[no]\nSize=9\n[a]\nSize=10\nType=Scalable\n"))
     assert t.shelves.len() == 3 && t.shelves[0].size == 10 && t.shelves[1].size == 20 && t.shelves[2].size == 30 && t.shelves[0].kind == .Scalable
+    let long = "x".repeat(256)
+    let named = Themes.none()
+    let _ = named.index(std.bytes.of_str("[Icon Theme]\nDirectories=${long},${long}x,a..b,c"))
+    assert named.shelves.len() == 2 && named.shelves[0].path == long && named.shelves[1].path == "c"
     // A second theme's folders of the same name are its own.
     let _ = t.index(std.bytes.of_str("[Icon Theme]\nDirectories=a\n[a]\nSize=64\n"))
     assert t.shelves[0].size == 10 && t.shelves[3].size == 64
@@ -46,5 +51,35 @@ test "only so many directories are looked in, and hicolor still is" {
             for r in t.racks { all += r.last - r.first }
             assert all == MAX_PLACES + 4 && t.racks.len() == 10 && t.racks[9].root.ends_with("/hicolor")
         }?
+    }
+}
+
+test "a picture's path begins at the root and goes up nowhere" {
+    for path in ["/a.png", "/", "/a/b..c/d", "/...", "/${"x".repeat(4095)}"] { assert is_path(path) }
+    for path in ["", "a.png", "./a", "~/a", "/a/../b", "/..", "/a\0b", "/${"x".repeat(4096)}"] { assert !is_path(path) }
+}
+
+test "an app's icon is the one its entry names, the user's own entry first" {
+    provide { std.sys.Host } {
+        std.r#test.with_temp_dir("entries") { d =>
+            for (dir, name, says) in [("own", "a.b", "Icon=mine\n"), ("all", "a.b", "Icon=theirs\n"), ("all", "c", "Icon=/x/y z.png\n"), ("all", "e", "Name=E\n")] {
+                std.sys.Fs.make_dir_all("${d}/${dir}/applications")?
+                std.sys.Fs.write("${d}/${dir}/applications/${name}.desktop", std.bytes.of_str("[Desktop Entry]\nType=Application\n${says}"))?
+            }
+            provide { std.sys.Env.Test } {
+                std.sys.Env.TestControl.set("XDG_DATA_HOME", "${d}/own")
+                std.sys.Env.TestControl.set("XDG_DATA_DIRS", "${d}/all")
+                for (id, icon) in [("a.b", "mine"), ("a.b.desktop", "mine"), ("c", "/x/y z.png"), ("e", ""), ("none", ""), ("../all/applications/c", ""), ("", "")] { assert (entry_icon(id) ?? "") == icon }
+            }
+        }?
+    }
+}
+
+test "a picture may be a pixel high or wide, and is refused when it is none or too large" {
+    provide { std.sys.Host } {
+        for (w, h, good) in [(1u32, 1u32, true), (4, 1, true), (1, 4, true), (MAX_SIDE, 1, true), (MAX_SIDE + 1, 1, false), (1, MAX_SIDE + 1, false)] {
+            let p: Vec<u8> = Vec.filled((w * h * 4).to_u64(), 255u8)
+            assert decode(image.png_encode(image.Image { w, h, pixels: move p })?, 8) is .Some(_) == good
+        }
     }
 }

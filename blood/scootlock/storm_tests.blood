@@ -289,6 +289,7 @@ priv fn blow(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.H
         scootui.pretend.paper(t.pick(3))?
         let ends = scootkit.sys.pair()?
         let c = scootui.pretend.Compositor.new(ends.1, [120i64, 180, 240][t.pick(3)])
+        c.hoards = seed >= scootui.pretend.HOARDER
         c.shrink([1i64, 2, 2, 4][t.pick(4)])
         let r = rig(look, ["", "", "two"][t.pick(3)], move c, ends)?
         tale.push("look ${look}, scale ${r.c.scale}")
@@ -328,7 +329,7 @@ priv fn blow(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.H
             let ms = [0u64, 1, 16, 16, 40, 100, 250, 400, 2000, 11000][t.pick(10)]
             why = r.wait(mut t, ms)?
             if why == "" && r.told && r.l.end is .None { why = r.agree()? }
-            if done % 6 != 5 || why != "" || r.l.end is .Some(_) { continue }
+            if done % 6 != 5 || why != "" || r.l.end is .Some(_) || r.c.hoards { continue }
             why = r.rest()?
             tale.push("at rest: ${r.l.rules}, ${r.l.message}")
             if why == "" && r.told && r.l.end is .None { why = r.agree()? }
@@ -349,7 +350,7 @@ test "whatever comes in whatever order, only a yes opens it, and at rest every p
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
         std.r#test.with_temp_dir("storm") { dir =>
             provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?.set("DBUS_SESSION_BUS_ADDRESS", "unix:path=${dir}/bus")?), std.sys.Clock.Test } {
-                let plays = scootui.pretend.plays([0u64, 15, 16, 48, 243, 1, 2, 3, 6], 6)
+                let plays = scootui.pretend.plays([0u64, 15, 16, 48, 243, 1, 2, 3, 6, 1_000_000_000], 6)
                 for seed in plays.seeds {
                     let tale: Vec<str> = []
                     scootui.pretend.says("scootlock", seed)

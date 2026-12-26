@@ -48,3 +48,49 @@ test "rows in any order are the pixels made one by one, under any weight" {
         good
     }) == ""
 }
+
+test "a picture is cut the same on both sides, and enlarged from one pixel to the next" {
+    // Each pixel says its column, or its row.
+    for (width, height, columns) in [(300i64, 100i64, true), (100, 300, false)] {
+        let pixels: Vec<u32> = []
+        for y in 0..height { for x in 0..width { pixels.push(0xff000000 | (if columns { x } else { y }).to_u32()) } }
+        let p = scootui.draw.picture.Picture { width, height, pixels }
+        let c = p.cover(100, 100)
+        for k in 0i64..100 { assert p.at(c, c.row(if columns { 3 } else { k }), if columns { k } else { 3 }) == 0xff000000 | (100 + k).to_u32() }
+    }
+    let small: Vec<u32> = []
+    for _ in 0..4 { for x in 0u32..4 { small.push(0xff000000 | x * 64) } }
+    let p = scootui.draw.picture.Picture { width: 4, height: 4, pixels: small }
+    let c = p.cover(8, 8)
+    for x in 0i64..8 {
+        let (is, want) = ((p.at(c, c.row(5), x) & 255).to_i64(), std.num.clamp(x * 32 - 16, 0, 192))
+        assert is - want <= 1 && want - is <= 1
+    }
+}
+
+test "a picture covers whatever room there is, its middle in the middle" {
+    assert prove.flaw(verify.check(seed: 23, trials: 200) { mut t =>
+        let p = picture(t.uint_span(1, 40).to_i64(), t.uint_span(1, 40).to_i64())
+        let (width, height) = (t.uint_span(1, 50).to_i64(), t.uint_span(1, 50).to_i64())
+        let (cover, good) = (p.cover(width, height), true)
+        // How many of its pixels each of the room's is, in 1/65536. What is left out on each
+        // side is counted from whole pixels, so it may be half of one off.
+        let step = (std.f64.min(p.width.to_f64() / width.to_f64(), p.height.to_f64() / height.to_f64()) * 65536.0).floor() / 65536.0
+        let (left_out, above) = ((p.width.to_f64() - (step * width.to_f64()).floor()) / 2.0, (p.height.to_f64() - (step * height.to_f64()).floor()) / 2.0)
+        for y in 0..height { for x in 0..width {
+            let u = std.f64.clamp((x.to_f64() + 0.5) * step + left_out - 0.5, 0.0, (p.width - 1).to_f64())
+            let v = std.f64.clamp((y.to_f64() + 0.5) * step + above - 0.5, 0.0, (p.height - 1).to_f64())
+            let is = p.at(cover, cover.row(y), x)
+            for k in [0u32, 8, 16] {
+                let (down, want): (f64, f64) = (v - v.floor(), 0.0)
+                for (row, share) in [(v.floor().to_i64(), 1.0 - down), (std.num.min(v.floor().to_i64() + 1, p.height - 1), down)] {
+                    let (left, across) = (u.floor().to_i64(), u - u.floor())
+                    let (a, b) = (p.pixels[(row * p.width + left).to_u64()] >> k & 255, p.pixels[(row * p.width + std.num.min(left + 1, p.width - 1)).to_u64()] >> k & 255)
+                    want += share * (a.to_f64() * (1.0 - across) + b.to_f64() * across)
+                }
+                if ((is >> k & 255).to_f64() - want).abs() > 5.0 { good = false }
+            }
+        } }
+        good
+    }) == ""
+}

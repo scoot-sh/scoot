@@ -62,12 +62,12 @@ test "a window is told one size after the other, and the last when let go" {
     e.w.point(2, x + 60.0, y + 70.0)
     assert e.go() == ""
     let first = e.w.windows[0].told ?? Told { size: Extent {}, fullscreen: false, maximized: false, tiled: false, active: false }
-    assert first.resizing && first.size.w > 100
+    assert first.resizing && first.size.w > 100 && first.size.h > 100
     e.w.point(3, x + 80.0, y + 90.0)
     assert e.go() == "" && e.w.windows[0].told == .Some(first)
     // Its answer is what the next waits for, not the pointer.
     scoot.ask.xdg_surface_ack_configure(mut e.g.out, e.x, last_asked(e.w, e.g, e.s))
-    assert e.go() == "" && e.w.windows[0].told is .Some(t) && t.size.w == first.size.w + 20 && t.resizing
+    assert e.go() == "" && e.w.windows[0].told is .Some(t) && t.size.w == first.size.w + 20 && t.size.h == first.size.h + 20 && t.resizing
     e.w.point(4, x + 90.0, y + 90.0)
     e.w.button(4, 0x111, false)
     assert e.go() == "" && e.w.windows[0].told is .Some(t) && t.size.w == first.size.w + 30 && !t.resizing

@@ -105,7 +105,9 @@ if code != 0 { fail std.os.Errno { code } }
 
 <<<< scoot/drm_levers.blood @card
     c.clear(mut x, w.controller, l.big.plane)
+    let mode
 ====
+    let mode
 >>>>
 
 <<<< scoot/head.blood
@@ -115,7 +117,7 @@ if true { h.table.clone() }
 >>>>
 
 <<<< scoot/head.blood
-        h.levers = .None
+        h.old_way = true
     }
     card.light
 ====

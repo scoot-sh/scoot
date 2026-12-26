@@ -1,0 +1,10 @@
+namespace scootbar.power
+
+test "without a system bus there is nothing to ask, and nothing breaks" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        let p = Power.off()
+        p.refresh()
+        assert p.link.is_empty()
+        p.close()
+    }
+}

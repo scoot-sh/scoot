@@ -8,7 +8,7 @@ test "a click is a press and a release on one module" {
     assert p.release(LEFT + 1, .Some(.Tray)) is .None && p.release(LEFT + 1, .Some(.Clock)) is .None
     p.press(LEFT + 2, .Some(.Custom(3)))
     p.enter(9, 4, 5)
-    assert p.release(LEFT + 2, .Some(.Custom(3))) is .None && p.over == 9 && p.at == 4 && p.row == 5
+    assert p.release(LEFT + 2, .Some(.Custom(3))) is .None && p.over == 9 && p.at == 4 && p.row == 5 && p.notches == 0
     // The side buttons are nobody's.
     p.press(LEFT + 3, .Some(.Clock))
     assert p.release(LEFT + 3, .Some(.Clock)) is .None

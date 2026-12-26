@@ -1,0 +1,105 @@
+/// Keeping the choices, with the writing process played.
+namespace scootbg
+
+priv fn writing(out: i32) -> Keeper { Keeper { profile: "p", file: .Some("/f"), child: scootkit.proc.Child { pid: 0x3fffffff, out } } }
+
+test "every wish that is no longer kept is told of" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let (k, c) = (writing(-1), Choices {})
+        let words: Vec<str> = []
+        for i in 0..MAX_WORKSPACES { let _ = c.put(Wish { workspace: .Some("w${i}"), show: .Some(.Plain { color: BLACK }), made: i + 1 }) }
+        k.save(mut c, mut words)
+        assert words.len() == 0 && k.queue.len() == 1
+        let _ = c.put(Wish { workspace: .Some("last"), show: .Some(.Plain { color: BLACK }), made: 1000000 })
+        k.save(mut c, mut words)
+        // Only the newest text for a file is written.
+        assert words.len() == 1 && words[0].contains("; the 1 least recently set are no longer saved") && k.queue.len() == 1
+        assert read_state(k.queue[0].text).wishes.len() == MAX_WORKSPACES
+    }
+}
+
+test "at the end it waits until what is being written is written, and tells what went wrong" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let (ours, theirs) = streams()?
+        let words: Vec<str> = []
+        std.os.write_raw_all(theirs, b"no room")?
+        std.os.close_quiet(std.os.from_raw(theirs))
+        let k = writing(ours)
+        k.finish(mut words)
+        assert words == ["no room"] && !k.busy()
+    }
+}
+
+test "a writing process that is ended without a word is told of" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        for (does, told) in [("exit 0", ""), (r"kill -9 $$", "cannot save the wallpaper: writing it ended early (signal: 9 (SIGKILL))"), ("echo full; exit 1", "full\n")] {
+            let k = writing(-1)
+            k.child = scootkit.proc.start(["sh", "-c", does.clone()], [], true)?
+            let words: Vec<str> = []
+            k.finish(mut words)
+            assert std.text.join(words, "|") == told && !k.busy()
+        }
+    }
+}
+
+test "a state file that cannot be read is told of, and is not written over" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?) } {
+            let words: Vec<str> = []
+            let (k, _) = Keeper.open("p", mut words)
+            // There is none yet, so there is nothing to say and it can be made.
+            let file = k.file ?? ""
+            assert file == "${dir}/state/scootbg/p" && !words.any({ w => w.contains("cannot read") })
+            words.clear()
+            std.os.mkdir_all(file)?
+            let (k, _) = Keeper.open("p", mut words)
+            assert k.file is .None && words.any({ w => w.starts_with("cannot read the state file ${file}: ") })
+        }
+    }? }
+}
+
+test "what went wrong with one file is not told again with the next" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let (k, words): (Keeper, Vec<str>) = (writing(-1), [])
+        for does in ["echo full", "exit 0", "echo gone"] {
+            k.child = scootkit.proc.start(["sh", "-c", does.clone()], [], true)?
+            k.finish(mut words)
+        }
+        assert words == ["full\n", "gone\n"]
+    }
+}
+
+test "a wish is written at once when nothing else is" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        let (k, c, words): (Keeper, Choices, Vec<str>) = (Keeper { profile: "p", file: .Some("${dir}/p"), child: scootkit.proc.Child {} }, Choices {}, [])
+        let _ = c.put(Wish { show: .Some(.Plain { color: BLACK }), made: 1 })
+        k.save(mut c, mut words)
+        assert k.busy() && k.queue.len() == 0 && words.len() == 0
+        k.child.kill()
+    }? }
+}
+
+test "the writing process writes what it reads, and says only what went wrong" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        std.sys.Fs.write("${dir}/file", b"x")?
+        for (file, why) in [("${dir}/new/p", ""), ("${dir}/file/p", "cannot save the wallpaper to ${dir}/file/p ")] {
+            let (text, said) = (std.os.into_raw(scootkit.sys.memfd(4)?), std.os.into_raw(scootkit.sys.memfd(0)?))
+            let _ = scootkit.sys.pwrite(text, b"abcd", 0)?
+            let (reads, prints) = (std.os.Libc.fcntl(0, 0, 10i32)?, std.os.Libc.fcntl(1, 0, 10i32)?)
+            let told = std.os.Libc.fcntl(said, 0, 10i32)?
+            for fd in [0i32, 1] { std.os.close_quiet(std.os.from_raw(fd)) }
+            put_at(text, 0)?
+            put_at(said, 1)?
+            let code = keep_as_told(file)
+            for fd in [0i32, 1] { std.os.close_quiet(std.os.from_raw(fd)) }
+            put_at(reads, 0)?
+            put_at(prints, 1)?
+            let words = Vec.zeroed_u8(1024)
+            let n = std.os.Libc.pread(told, mut words, 0)?.to_u64()
+            std.os.close_quiet(std.os.from_raw(told))
+            assert code == 0 && (if why == "" { n == 0 } else { std.text.from_utf8_lossy(words[0..n]).starts_with(why) })
+        }
+        // Nothing else was made on the way there.
+        assert std.sys.Fs.read_text("${dir}/new/p")? == "abcd" && std.os.list_dir(dir)?.len() == 2 && std.os.list_dir("${dir}/new")?.len() == 1
+    }? }
+}
