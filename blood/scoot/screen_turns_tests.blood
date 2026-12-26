@@ -286,6 +286,24 @@ priv fn playing(act: Act) -> str needs { Backdrop } fails { Refused, scootkit.co
                 c.wires.room.say(1)
                 c.touch(ledger, [true, false, false, false])
                 if wrong.is_empty() && is_covered(ledger) { wrong = "our pointer lies over what somebody else shows" }
+                // And again, while the card is slow to answer the last frame.
+                c.wires.room.set(scoot.seatd.OURS, 0)
+                c.come_back(ledger)
+                if wrong.is_empty() { wrong = c.rest(ledger, clock, mut tape)? }
+                c.s.world.point(1, 12.0, 4.0)
+                std.sync.Shared.with_mutex<u64, ()>(clock, { mut n => n += 20_000_000 })
+                c.turn(ledger)
+                c.wires.room.say(1)
+                // Nothing to read under its number, which is all that the books know it by.
+                let card = c.card()
+                let (kept, silent) = (scoot.seatd.Pretends.dup(card)?, scoot.sys.Sys.eventfd(0, 0x80800)?)
+                let _ = scoot.seatd.Pretends.dup2(silent, card)?
+                c.touch(ledger, [true, false, false, false])
+                let _ = scoot.seatd.Pretends.dup2(kept, card)?
+                for x in [kept, silent] { scoot.sys.close(x) }
+                if wrong.is_empty() && !is_covered(ledger) { wrong = "the plane was cleared under a frame that was on its way" }
+                c.answer(ledger, 7)
+                if wrong.is_empty() && is_covered(ledger) { wrong = "our pointer lies over what somebody else shows, though the card has answered" }
             }
             .Refuses => {
                 std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.refuses.push((0xc038_64bc, 22)) })

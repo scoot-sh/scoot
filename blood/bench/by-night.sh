@@ -36,7 +36,7 @@ fi
 bad=0
 # One after the other: more than one at a time takes no less, and one that fails is easier to see.
 for package; do
-    blood test "$package" --timeout 1800 2>&1 | tee "$room/said" && continue
+    blood test "$package" --timeout 1800 2>&1 | tee "$room/said" && grep -q 'passed=[1-9]' "$room/said" && continue
     bad=1
     # Said again at the end, where it is looked for: which failed, and why any was refused.
     { echo "$package did not pass. Again: blood/bench/by-night.sh $times $seed $package"

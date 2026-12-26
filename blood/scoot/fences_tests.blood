@@ -150,16 +150,50 @@ priv fn asked(device: i32, request: u64, words: [u32]) -> Vec<u32> needs { scoot
     out
 }
 
+/// Of vgem: a fence that nobody has signaled yet, the buffer it is about, and its file.
+priv fn undrawn(vgem: i32) -> (u32, i32, i32) needs { scoot.sys.Sys } {
+    let made = asked(vgem, 0xc020_64b2, [16, 16, 32, 0, 0, 0, 0, 0])
+    let fence = asked(vgem, 0xc010_6441, [made[4], 1, 0, 0])[2]
+    let buffer = asked(vgem, 0xc00c_642d, [made[4], 0x80002, 0])[2].to_i32()
+    (fence, buffer, asked(buffer, 0xc008_6202, [3, 0])[1].to_i32())
+}
+
+test "a client may draw in its buffer again once the drawing for the screen has read it, and not before" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Linker, scoot_gl.Loader.Live, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        // Of vkms and vgem ("sudo modprobe vkms vgem"), as in lane_tests.blood.
+        let .Some(card) = std.sys.Env.var("SCOOT_TEST_CARD") else { return }
+        let .Some(path) = std.sys.Env.var("SCOOT_TEST_VGEM") else { return }
+        let vgem = std.os.into_raw(std.os.open(path, 0x80002, 0)?)
+        let h = house()?
+        h.server.offer_points([node()])
+        let (device, g) = (h.server.fences.device, scoot.glass.Gpu.open_on(std.os.into_raw(std.os.open(card, 0x80002, 0)?))?)
+        let (fence, buffer, file) = undrawn(vgem)
+        let (handle, fd) = timeline(device)
+        g.keep_fence(file)
+        h.server.gpu = .Some(g)
+        h.server.world.signals.push((handle, 5))
+        h.server.mind_fences()
+        assert h.server.world.signals.is_empty() && !scoot.sys.has_reached(device, handle, 5)
+        let _ = asked(vgem, 0x4008_6442, [fence, 0])
+        assert scoot.sys.has_reached(device, handle, 5)
+        // It is drawn: the next is told at once.
+        h.server.world.signals.push((handle, 6))
+        h.server.mind_fences()
+        assert scoot.sys.has_reached(device, handle, 6)
+        if h.server.gpu.take() is .Some(g) { g.keep_fence(-1); g.close(); scoot.sys.close(g.card) }
+        for x in [buffer, fd, vgem] { scoot.sys.close(x) }
+        scoot.sys.drop_timeline(device, handle)
+        h.close()
+    } }
+}
+
 test "a point is not reached before the drawing that it waits for" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys } {
         // vgem has fences that a test may signal ("sudo modprobe vgem").
         let .Some(path) = std.sys.Env.var("SCOOT_TEST_VGEM") else { return }
         let vgem = std.os.into_raw(std.os.open(path, 0x80002, 0)?)
         let (device, before) = (node(), open_files())
-        let made = asked(vgem, 0xc020_64b2, [16, 16, 32, 0, 0, 0, 0, 0])
-        let fence = asked(vgem, 0xc010_6441, [made[4], 1, 0, 0])[2]
-        let buffer = asked(vgem, 0xc00c_642d, [made[4], 0x80002, 0])[2].to_i32()
-        let file = asked(buffer, 0xc008_6202, [3, 0])[1].to_i32()
+        let (fence, buffer, file) = undrawn(vgem)
         let (handle, fd) = timeline(device)
         assert !scoot.sys.is_drawn(file) && scoot.sys.reach_after(device, handle, 5, file)
         assert !scoot.sys.has_reached(device, handle, 5)

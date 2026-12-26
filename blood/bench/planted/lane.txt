@@ -1,5 +1,6 @@
 # Windows on a plane of their own. The scenes need what vkms-screens.py needs, with
 # REFUSE_SO, SCOOT_TEST_CARD and SCOOT_TEST_VGEM. @node: as in compositor-dmabuf.txt.
+# @card: its test needs those two variables, for vkms and vgem; no scene shows it.
 program: scoot
 by: [ -n "$REFUSE_SO" ] || exit 75; ONLY="blood cpu,blood gpu" timeout 100 $PYTHON bench/card/vkms-screens.py - $PROGRAM full steps
 by: timeout 100 $PYTHON bench/card/vkms-screens.py - $PROGRAM leaks
@@ -52,7 +53,7 @@ if fence >= 0 && k.of[10] != 0
 if fence > 99999
 >>>>
 
-<<<< scoot/drm_planes.blood @card
+<<<< scoot/drm_planes.blood
 (ROOM / 4).to_u32(), 0])? } catch { std.os.Errno { .. } => return [] }
     c.listed(0, c.page.u32(8))
 ====

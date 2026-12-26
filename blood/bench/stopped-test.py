@@ -21,7 +21,8 @@ while True: p.poll()
 
 
 def tried(how):
-    c = subprocess.Popen([sys.executable, "-c", SCENE, AT, how], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    # -P: not the stopped.py of the folder where this was started.
+    c = subprocess.Popen([sys.executable, "-P", "-c", SCENE, AT, how], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     # Byte by byte: what readline() reads beyond the line, communicate() does not find.
     kid = ""
     while (x := os.read(c.stdout.fileno(), 1)) not in (b"", b"\n"): kid += x.decode()
