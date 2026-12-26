@@ -14,7 +14,8 @@ OTHERS = {"README.md", "CLAUDE.md", "LOOKS.md", "SKILL.md", "HANDOFF.md", "OUTLI
 lost = 0
 for f in files:
     path = top + "/" + f
-    if f == "blood/bench/names.py" or not os.path.isfile(path): continue
+    # Blood's own licenses name Blood's own files.
+    if f == "blood/bench/names.py" or f.startswith("blood/licenses/") or not os.path.isfile(path): continue
     try: text = open(path).read()
     except UnicodeDecodeError: continue
     for n, line in enumerate(text.split("\n"), 1):

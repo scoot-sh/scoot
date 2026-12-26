@@ -717,7 +717,7 @@ jobs:
                 # After `*.md`: their documents run nothing. First what only
                 # their packages can prove; the rest of blood/ meets those in
                 # the merge queue (below).
-                blood/link.sh | blood/label.sh | blood/order/* | blood/bench/package.sh | blood/bench/order* | blood/bench/distro* | blood/bench/number-storm.py | blood/bench/request-storm.py | blood/bench/far-hostile.py)
+                blood/link.sh | blood/label.sh | blood/order/* | blood/licenses/* | blood/bench/package.sh | blood/bench/order* | blood/bench/distro* | blood/bench/number-storm.py | blood/bench/request-storm.py | blood/bench/far-hostile.py)
                   blood=true
                   blood_ship=true ;;
                 blood/* | scripts/update-blood | scripts/test_update_blood.py | scripts/blood-fresh | scripts/blood-test | scripts/test_blood_test.sh | scripts/blood-build | scripts/test_blood_build.sh | scripts/test_blood_trim.sh)

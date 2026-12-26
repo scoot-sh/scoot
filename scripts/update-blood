@@ -9,8 +9,8 @@
 # nix/blood.nix, which `nix develop .#blood` and the agents' skill read. The
 # hashes are the ones in the release's SHA256SUMS.txt, and Nix refuses an
 # archive that has another. Then, unless --pin-only, it fetches and locks
-# Blood's packages (blood/package.lock) with the new compiler and checks all
-# of blood/. What the new release refuses stays for you to fix; the pin and the
+# Blood's packages (blood/package.lock) with the new compiler, brings
+# blood/licenses up to date and checks all of blood/. What the new release refuses stays for you to fix; the pin and the
 # lock are kept, and `git diff` shows them. On Linux it also writes the hash of
 # those packages into nix/blood-apps.nix.
 #
@@ -73,6 +73,12 @@ fi
 
 command -v nix >/dev/null 2>&1 || die "no nix here: the pin is written, but nothing was locked or checked"
 cd "$root"
+# What our packages must bring of Blood's licenses (nix/blood-apps.nix).
+for text in LICENSE THIRD-PARTY-NOTICES.md UNICODE-LICENSE.txt; do
+    curl -fsSL --retry 4 -o "$work/$text" "https://raw.githubusercontent.com/anomalyco/blood/v$version/$text" || die "Blood $version has no $text: look where its licenses are now"
+done
+for text in LICENSE THIRD-PARTY-NOTICES.md UNICODE-LICENSE.txt; do cat "$work/$text" >"blood/licenses/$text"; done
+printf '%s\n' "$version" >blood/licenses/VERSION
 # shellcheck disable=SC2016
 nix develop .#blood -c sh -euc '
     cd blood
