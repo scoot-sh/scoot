@@ -10,6 +10,7 @@ that ends without it fails the run. Every locker must have a pretended checker (
 lock-probe-rust); whatever it starts to check passwords is in the time, as it is for the user.
 
   OUTPUTS=2   screens (1)         PRELOAD_name=FILE  a library that this one loads too
+                                  SCOOT_name=SCOOT   a compositor of its own for this one
   SHOTS=DIR   a picture of each once it is ready, in the first round"""
 import array, glob, json, math, os, select, shutil, socket, statistics, struct, subprocess, sys, tempfile, threading, time
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -68,7 +69,8 @@ def start(name, shot):
         env = {"PATH": "/nowhere", "HOME": d + "/home", "USER": "nobody", "LANG": "C.UTF-8", "TZ": "UTC", "XDG_RUNTIME_DIR": d, "XDG_CONFIG_HOME": d + "/cfg", "XDG_STATE_HOME": d + "/state", "XDG_CACHE_HOME": d + "/cache", "SCOOT_SOCKET": d + "/ipc.sock",
                "DBUS_SESSION_BUS_ADDRESS": "unix:path=" + d + "/nobus", "DBUS_SYSTEM_BUS_ADDRESS": "unix:path=" + d + "/nobus"}
         run = lambda argv, more={}, **k: kids.append(subprocess.Popen(argv, env={**env, **more}, cwd=d, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log, **k)) or kids[-1]
-        run([SCOOT, "--headless", "--width", "1920", "--height", "1080", "--outputs", os.environ.get("OUTPUTS", "1"), "--socket", d + "/ipc.sock"])
+        scoot = os.path.realpath(os.environ.get("SCOOT_" + name, SCOOT))
+        run([scoot, "--headless", "--width", "1920", "--height", "1080", "--outputs", os.environ.get("OUTPUTS", "1"), "--socket", d + "/ipc.sock"])
         end = time.time() + 15
         while not (os.path.exists(d + "/ipc.sock") and glob.glob(d + "/wayland-?")):
             if time.time() > end or kids[0].poll() is not None: sys.exit("scoot does not come up: " + said())

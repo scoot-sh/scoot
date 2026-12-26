@@ -314,8 +314,28 @@ Two rules came out of it. A buffer that is drawn whole is asked for with one `ma
 order of functions is as old as the code: after a merge the notifier lacked 83 functions and held 0.8 MB more. Whoever
 merges last runs `order.sh`.
 
+## From the lock's start until the session is locked
+
+`bench/lock-start.py`, 60 rounds in turns on three quiet cores while others used the other nine; ms by the clock, medians. Both lockers have
+a pretended checker (`lock-probe`, `lock-probe-rust`). Blood's is a process that has to be there before it locks, and its start is
+in the time. Blood is `544a688c7` with `--opt s`, its compositor a build of 2026-12-26 02:02; Rust is `eb2856898`.
+
+| Screens | Point | Rust | Blood | Blood sooner in |
+|---|---|---|---|---|
+| 1 | locked | 8.09 | 2.58 | 59 of 60 |
+|  | the first picture | 9.84 | 8.12 | 52 of 60 |
+|  | the field is on the screen (`--ready-fd`) | 25.6 | 21.4 | 37 of 60, not proven |
+| 2 | locked | 30.1 | 19.9 | 55 of 60 |
+|  | the first picture | 20.8 | 18.4 | 45 of 60 |
+|  | the field is on both screens | 31.6 | 26.8 | 48 of 60 |
+
+Each locker is on the compositor of its own language here. With both on Rust's compositor "locked" is level (30 and 29 of 60), as it
+waits for the compositor; Blood's first picture is sooner there too (48 and 57 of 60). With `libpam` loaded into both of Blood's
+processes, as only its checker has it when shipped, each row that is won is still won.
+
 ## Still open
 
+- The lock's field on one screen: 4 ms sooner by the medians, but not proven.
 - Level, not won: the slowest hundredth of answers beside five connections that say nothing.
 - After three of four kinds of edits Blood's quick build is not proven quicker by the clock than Rust's; a quiet machine must tell.
 
