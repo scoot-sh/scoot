@@ -11,6 +11,9 @@ def wanted(f): WANTED.append(f); return f
 def shown(x, name): m = x.room.made.get(name); return m is not None and getattr(m, 'up', False)
 
 
+def is_shut(x): return 'True' in str(x.blood.get('ipc locked')) or any(m.kind == 'lock' for m in x.room.made.values())
+
+
 def seen(x, name): return any(x.blood.get(f'ipc windows {k.split(" ")[2]} visible') for k, v in x.blood.items() if k.startswith('ipc windows ') and k.endswith(' app_id') and v == name)
 
 
@@ -61,7 +64,7 @@ def no_other_program_types_on_the_lock(x):
 @wanted
 def not_on_an_output_before_it_is_seen(x):
     """PARITY.md: behind the lock nobody hears of outputs, only once it is open."""
-    m = x.room.made.get(x.name); return x.key.endswith(' on') and (m is None or m.kind != 'pane') and any(m.kind == 'lock' for m in x.room.made.values())
+    m = x.room.made.get(x.name); return x.key.endswith(' on') and (m is None or m.kind != 'pane') and is_shut(x)
 
 
 @wanted
@@ -75,7 +78,7 @@ def who_drags_hears_what_is_taken(x):
 def pictures_come_back_from_what_is_gone(x):
     """PARITY.md: a buffer that was waiting to be shown is released when its surface goes, or another takes its place."""
     if not (x.key.endswith(' free') and x.a == 'nothing' and x.b is True): return False
-    m = x.room.made.get(x.name.split('.')[0]); return m is None or m.kind == 'part' and x.name != f'{m.name}.picture{m.drawn}'
+    m = x.room.made.get(x.name.split('.')[0]); return m is None or m.kind == 'part' and (x.name != f'{m.name}.picture{m.drawn}' or getattr(m, 'hid', -1) == m.drawn)
 
 
 @wanted
@@ -137,7 +140,39 @@ def what_is_covered_is_on_no_output(x):
     m = x.room.made.get(x.name)
     if not x.key.endswith(' on') or m is None or x.a in ('nothing', ()) or x.b not in ('nothing', ()): return False
     while m.kind in ('part', 'popup'):
-        if m.kind == 'part' and not getattr(m, 'drawn', 0): return True
+        if m.kind == 'part' and getattr(m, 'drawn', 0) == getattr(m, 'hid', 0): return True
         m = m.over
     if m.name not in x.room.made or m.kind == 'window' and not seen(x, m.name): return True
     return m.kind == 'layer' and any(k.endswith(' fullscreen') and v and x.blood.get(k[:-10] + 'visible') for k, v in x.blood.items() if k.startswith('ipc windows '))
+
+
+@wanted
+def who_locks_and_dies_is_told_of(x):
+    """PARITY.md: Blood says on the red screen how to get out of it; in Rust it is only red."""
+    return x.key.startswith('picture ') and 'True' in str(x.blood.get('ipc locked')) and not any(m.kind == 'lock' for m in x.room.made.values()) and hasattr(x.a, 'only_in') and hasattr(x.b, 'w') and x.a.only_in(x.b, lambda px, py: x.b.w * .1 < px < x.b.w * .9)
+
+
+@wanted
+def the_lock_ends_at_the_edge_of_its_screen(x):
+    """RUST-BUGS.md S74: on a screen that became smaller, the pane still has the pointer that is on another screen."""
+    m = x.room.made.get(x.a[0]) if type(x.a) is tuple and x.a and ' wl_pointer' in x.key else None
+    return m is not None and m.kind == 'pane' and (x.b is None or type(x.b) is tuple and x.b[0] != x.a[0] and x.b[0] in x.room.made and x.room.made[x.b[0]].kind == 'pane') and not any(x.blood.get(k, {}) and x.a[1] < v['width'] and x.a[2] < v['height'] for k, v in x.blood.items() if k.startswith('ipc outputs 1 ') and k.endswith(' rect'))
+
+
+@wanted
+def the_lock_keeps_the_keyboard_on_one_pane(x):
+    """RUST-BUGS.md S76: any change of a window behind the lock moves it to the screen the pointer is on."""
+    return ' wl_keyboard' in x.key and all(type(v) is tuple and v and v[0] in x.room.made and x.room.made[v[0]].kind == 'pane' for v in (x.a, x.b))
+
+
+@wanted
+def a_menu_goes_with_its_window_out_of_sight(x):
+    """PARITY.md: with a button down nobody has the pointer then; in Rust the menu stays, and its program has it."""
+    return ' wl_pointer' in x.key and x.room.menus and bool(x.room.down) and type(x.a) is tuple and x.b is None
+
+
+@wanted
+def frames_are_for_what_is_shown(x):
+    """PARITY.md: one that asked when to draw next, and shows nothing now, hears so once it is seen again."""
+    m = x.room.asked.get(x.name.split(':')[0])
+    return m is not None and x.key.endswith(': this step') and x.b == 'nothing' and x.a == [('done',)] and not (getattr(m, 'up', False) and m.name in x.room.made)

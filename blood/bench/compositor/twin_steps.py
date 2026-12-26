@@ -24,7 +24,7 @@ class Room:
 
     def __init__(self, w, Knows):
         self.w, self.Knows, self.made, self.clients, self.knows, self.at, self.down = w, Knows, {}, {}, {}, (0, 0), set()
-        self.pressed, self.menus, self.gone, self.icons = None, False, {}, []
+        self.pressed, self.menus, self.gone, self.icons, self.count, self.pressed_at, self.asked = None, False, {}, [], 0, 0, {}
         self.bar = self.client('bar', 7)
 
     def client(self, name, seat):
@@ -55,6 +55,10 @@ class Room:
     def on(self):
         """The name of what the pointer is on."""
         return next((v[0].split('.')[0] for k in self.knows.values() for l, v in k.now.items() if l.startswith('wl_pointer') and type(v) is tuple), None)
+
+    def fresh(self):
+        """Whether the last press was just now. In Rust one is good for ten seconds, in Blood while it is held: PARITY.md."""
+        return self.count - self.pressed_at <= 6
 
     def refused(self, who):
         """Whether who was dropped on had not said that it takes it."""
@@ -116,6 +120,8 @@ class Room:
         for y in [y for y in self.made.values() if y.kind in ('popup', 'part') and y.over is x]: self.close(y)
         if x.name not in self.made or x.client.gone: return
         if x.name == self.pressed: self.lift()
+        for t in x.late.values(): t.destroy(); self.knows[x.client.name].forget(t.label)
+        x.late = {}
         if x.kind == 'window':
             if getattr(x, 'dialog', None): x.dialog.destroy()
             x.top.destroy(); x.shell.destroy()
@@ -127,7 +133,7 @@ class Room:
         while x.kind == 'part' and x.over.name in self.made: x = x.over; x.s.commit()
 
     def play(self, step):
-        n, verb, *args = step
+        n, verb, *args = step; self.count += 1
         try: globals()['do_' + verb](self, n, *args)
         except Skip: return False
         return True
@@ -141,7 +147,7 @@ class Room:
 
 class Made:
     def __init__(self, room, name, kind, client, **things):
-        self.kind, self.client, self.name, self.things, self.serial = kind, client, name, [], None
+        self.kind, self.client, self.name, self.things, self.serial, self.late = kind, client, name, [], None, {}
         for k, t in things.items():
             setattr(self, k, t)
             if hasattr(t, 'label'): t.label = f'{name}.{k}'; self.things.append(t)
@@ -197,7 +203,7 @@ def do_still(r, n, name):
     x = r.of(name)
     # Before it shows anything only Rust answers: PARITY.md.
     if not getattr(x, 'up', False): raise Skip
-    cb = x.s.frame(); cb.label = n; x.s.commit()
+    r.asked[n] = x; cb = x.s.frame(); cb.label = n; x.s.commit()
 
 
 def do_hide(r, n, name):
@@ -245,7 +251,81 @@ def do_wish(r, n, name, what, *args):
 def do_haul(r, n, name, edges):
     """The window asks to be moved, or pulled at its edges, by the button that is down."""
     x = r.of(name, 'window'); c = x.client
+    # One as large as its screen is asked to fit it with each picture, and Rust forgets the pull: RUST-BUGS.md S75.
+    mine = [w['rect'] for w in r.w.ask(type='windows')['windows'] if w.get('app_id') == name]
+    if edges and any(m['height'] >= o['rect']['height'] or m['width'] >= o['rect']['width'] for m in mine for o in r.w.ask(type='outputs')['outputs']): raise Skip
     x.top.move(c.seat, c.pressed) if edges == 0 else x.top.resize(c.seat, c.pressed, edges)
+
+
+# What a program may ask for whenever it likes: before a window has its picture, while it is hidden, and again.
+
+def tool(c, iface):
+    if not hasattr(c, 'tools'): c.tools = {}
+    if iface not in c.tools: c.tools[iface] = c.bind(iface)
+    return c.tools[iface]
+
+
+LATE = {
+    'frame': (lambda x: x.client.frames.get_toplevel_decoration(x.top), lambda t, k: t.unset_mode() if k == 0 else t.set_mode(k)),
+    'fraction': (lambda x: x.client.scales.get_fractional_scale(x.s), None),
+    'view': (lambda x: x.client.views.get_viewport(x.s), lambda t, k: t.set_destination(*((-1, -1), (150, 120), (260, 90))[k])),
+    'alpha': (lambda x: tool(x.client, 'wp_alpha_modifier_v1').get_surface(x.s), lambda t, k: t.set_multiplier((0xffffffff, 0x80000000, 0)[k])),
+    'content': (lambda x: tool(x.client, 'wp_content_type_manager_v1').get_surface_content_type(x.s), lambda t, k: t.set_content_type(k + 1)),
+    'awake': (lambda x: tool(x.client, 'zwp_idle_inhibit_manager_v1').create_inhibitor(x.s), None),
+}
+
+
+def do_late(r, n, name, what, k, commits):
+    """Makes it, or sets it, or with 3 takes it away."""
+    x = r.of(name); t = x.late.get(what)
+    if x.kind == 'pane' or what == 'frame' and x.kind != 'window': raise Skip
+    if t is None:
+        if k == 3: raise Skip
+        if what == 'fraction' and getattr(x, 'scale', None): x.scale.destroy(); r.knows[x.client.name].forget(x.scale.label); x.scale = None
+        t = x.late[what] = LATE[what][0](x); t.label = f'{n}.{what}'
+    elif k == 3: t.destroy(); r.knows[x.client.name].forget(t.label); del x.late[what]
+    elif LATE[what][1]: LATE[what][1](t, k)
+    else: raise Skip
+    if commits and not getattr(x, 'asleep', False): x.s.commit()
+
+
+def do_present(r, n, name):
+    x = r.of(name)
+    if not getattr(x, 'up', False): raise Skip
+    t = tool(x.client, 'wp_presentation').feedback(x.s); t.label = n; x.s.commit()
+
+
+def do_icon(r, n, name, icon):
+    x = r.of(name, 'window'); m = tool(x.client, 'xdg_toplevel_icon_manager_v1'); i = m.create_icon()
+    i.set_name(icon); m.set_icon(x.top, i); i.destroy(); x.s.commit()
+
+
+def do_activate(r, n, name, real):
+    """A token for the press just now, or for none, and its window asks to be in front."""
+    x = r.of(name, 'window'); c = x.client; m = tool(c, 'xdg_activation_v1')
+    if real and not r.fresh() or getattr(x, 'asleep', False): raise Skip
+    t = m.get_activation_token(); t.label = n
+    if real: t.set_serial(c.pressed, c.seat)
+    t.commit(); c.sync(); r.meet()
+    if getattr(t, 'said', None): m.activate(t.said[0], x.s)
+    t.destroy()
+
+
+def do_another(r, n, who, what):
+    """One more of what every program has from its start."""
+    c = r.who(who)
+    if what == 'pointer': c.seat.get_pointer().label = 'wl_pointer_' + n
+    elif what == 'keyboard': c.seat.get_keyboard().label = 'wl_keyboard_' + n
+    elif what == 'device': c.data.get_data_device(c.seat).label = 'wl_data_device_' + n
+    elif what == 'seat': c.bind('wl_seat', 7).get_pointer().label = 'wl_pointer_' + n
+    elif what == 'relative': tool(c, 'zwp_relative_pointer_manager_v1').get_relative_pointer(c.hand).label = n
+    elif what == 'shape': tool(c, 'wp_cursor_shape_manager_v1').get_pointer(c.hand).set_shape(c.entered, 1 + r.count % 34)
+    elif what == 'sizes':
+        for o in c.outs.values(): tool(c, 'zxdg_output_manager_v1').get_xdg_output(o).label = f'{n}.{o.label}'
+    elif what == 'power':
+        for o in c.outs.values(): tool(c, 'zwlr_output_power_manager_v1').get_output_power(o).label = f'{n}.{o.label}'
+    elif what in ('ext_data_control', 'zwlr_data_control'): tool(c, what + '_manager_v1').get_data_device(c.seat).label = n
+    else: c.bind(what)
 
 
 # Parts, menus, panels.
@@ -262,7 +342,7 @@ def do_repart(r, n, name, what, x=0, y=0):
     m = r.of(name, 'part')
     if what == 'draw': fill(m, *m.wish); m.s.commit()
     elif what == 'both': fill(m, *m.wish); m.s.commit(); m.over.s.commit()
-    elif what == 'hide': m.s.attach(None, 0, 0); m.s.commit(); m.over.s.commit()
+    elif what == 'hide': m.hid = getattr(m, 'drawn', 0); m.s.attach(None, 0, 0); m.s.commit(); m.over.s.commit()
     elif what == 'move':
         # Rust does not measure a window anew when a part with parts of its own moves: RUST-BUGS.md S69.
         if any(y.kind == 'part' and y.over is m for y in r.made.values()): raise Skip
@@ -281,7 +361,7 @@ def do_popup(r, n, over, x, y, w, h, grab, adjust, reactive):
     if o.kind == 'layer': o.shell.get_popup(pop)
     # The far mouse's own press opens none in Rust: RUST-BUGS.md S67.
     # Beside another menu Rust sends the program away, as the protocol has it; Blood takes the new one.
-    grab = grab and 'far' not in r.down and (not r.down or r.pressed in r.made and r.made[r.pressed].client is c) and not any(y.kind == 'popup' and y is not m and y.grabs for y in r.made.values()); m.grabs = grab; r.menus |= grab
+    grab = grab and r.fresh() and 'far' not in r.down and (not r.down or r.pressed in r.made and r.made[r.pressed].client is c) and not any(y.kind == 'popup' and y is not m and y.grabs for y in r.made.values()); m.grabs = grab; r.menus |= grab
     if grab: pop.grab(c.seat, c.pressed)
     s.commit(); c.sync(); r.w.still(20); r.meet()
     try: do_draw(r, n, n, 'told')
@@ -320,7 +400,7 @@ def do_button(r, n, which, down):
     # Never pressed twice, nor let go of twice, nor while the other mouse has its button down:
     # RUST-BUGS.md S3 and S67.
     if (which in r.down) == down or down and r.down: raise Skip
-    (r.down.add if down else r.down.discard)(which); r.pressed = r.on() if down else None
+    (r.down.add if down else r.down.discard)(which); r.pressed = r.on() if down else None; r.pressed_at = r.count
     if down: r.menus = any(m.kind == 'popup' and m.grabs for m in r.made.values())
     r.w.ask(type='pointer_button', button=which, pressed=down)
     # In Rust the press that closes another program's menu holds nothing: RUST-BUGS.md S65.
@@ -347,7 +427,7 @@ def do_far(r, n, what, *args):
     elif what == 'stop': f.axis_source(1); f.axis_stop(1, args[0]); f.frame()
     elif what == 'button':
         if ('far' in r.down) == bool(args[1]) or args[1] and r.down: raise Skip
-        (r.down.add if args[1] else r.down.discard)('far'); r.pressed = r.on() if args[1] else None; f.button(1, *args); f.frame()
+        (r.down.add if args[1] else r.down.discard)('far'); r.pressed = r.on() if args[1] else None; r.pressed_at = r.count; f.button(1, *args); f.frame()
     elif what == 'gone': f.destroy(); del r.far; r.down.discard('far')
     # Before what another program does next.
     r.bar.sync()
@@ -379,7 +459,7 @@ def do_paste(r, n, who, mime, first):
 def do_drag(r, n, over, types, actions, icon):
     x = r.of(over, 'window'); c = x.client
     # Rust lets none begin while a menu is open, or by the press that closed one: RUST-BUGS.md S65.
-    if r.menus: raise Skip
+    if r.menus or not r.fresh(): raise Skip
     s = c.data.create_data_source(); m = Made(r, n, 'source', c, s=s); s.label = n
     for t in types: s.offer(t)
     s.set_actions(actions); i = None
@@ -448,7 +528,7 @@ def do_pane(r, n, name, out):
 def do_unlock(r, n, name):
     m = r.of(name, 'lock')
     if not any(l == (name + '.s', 'locked') for l in r.once_ever): raise Skip
-    m.s.unlock_and_destroy(); r.drop(m)
+    r.lift(); r.rest(); m.s.unlock_and_destroy(); r.drop(m)
     for x in [x for x in r.made.values() if x.kind == 'pane' and x.over is m]: r.close(x)
 
 
@@ -532,7 +612,7 @@ def session(seed, length=None):
     while len(steps) < length:
         w, x = of('window'), t.random()
         if len(w) < 1: window(); continue
-        k = t.randrange(35)
+        k = t.randrange(39)
         if k == 0 and len(w) < 7: window()
         elif k == 1: step('draw', t.choice(of('window', 'layer', 'popup')), t.choice(('told', 'told', 'older', 'again')))
         elif k == 2: step('draw', t.choice(w), 'told', t.choice((100, 333, 700)), t.choice((90, 222, 500)))
@@ -562,6 +642,12 @@ def session(seed, length=None):
         elif k == 21: step('key', t.choice(('a', 'shift+b', 'Escape', 'super+x', 'F6', 'ctrl+c'))) if x < .7 else step('type', 'aB1')
         elif k in (22, 23): step('action', t.choice(ACTIONS))
         elif k == 24: step('far', *t.choice((('wheel', 0, 0, 15, 1), ('wheel', 0, 0, -30, -2), ('wheel', 3, 1, 15, 1), ('wheel', 1, 0, 7, 0), ('stop', 0), ('gone',))))
+        elif k in (35, 36):
+            what = t.choice(('frame', 'frame', 'fraction', 'view', 'alpha', 'content', 'awake')); m = t.choice(w if what == 'frame' or x < .6 else of('window', 'layer', 'popup', 'part'))
+            for _ in range(t.randrange(1, 4)): step('late', m, what, t.randrange(4), t.random() < .7)
+        elif k == 37:
+            m = t.choice(w); step(*t.choice((('present', m), ('icon', m, 'firefox'), ('activate', m, False), ('activate', m, True))))
+        elif k == 38: step('another', *t.choice([(t.choice('abcd'), y) for y in ('pointer', 'keyboard', 'device', 'seat', 'relative', 'shape', 'sizes', 'power', 'ext_data_control', 'zwlr_data_control')] + [('bar', y) for y in ('ext_workspace_manager_v1', 'ext_foreign_toplevel_list_v1', 'zwlr_foreign_toplevel_manager_v1')]))
         elif k == 34:
             # Its own button, and in turns: RUST-BUGS.md S3.
             step('far', 'button', 0x112, 0 if far else 1); far = [] if far else [1]

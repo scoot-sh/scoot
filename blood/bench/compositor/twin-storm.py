@@ -9,7 +9,7 @@ one of the functions of twin_wanted.py, each with its reason and never a whole k
 
 A session that fails is shortened to the fewest steps that still fail in the same place,
 and printed; KEEP=FILE keeps those as lines of JSON, and REPLAY=FILE plays such lines.
-SECONDS=N ends after that long, JOBS=N plays so many at once, WHOLE=1 does not shorten,
+SECONDS=N ends after that long, JOBS=N plays so many at once, WHOLE=1 does not shorten, SHORTEN=N does so for that long (30),
 SHOW=1 counts the wanted differences, TALLY=1 says in how many sessions each place differed,
 TRACE=WORDS prints what has one of these words in its name after each step, PICTURES=DIR keeps
 both pictures of the last failure. Outputs come and go only when RUST is built with debug
@@ -162,7 +162,7 @@ def place(found): return {'where'} if len(found[1]) == 1 else {k.split(': this s
 
 def shorten(rust, blood, screens, steps, found):
     """Leaves out what the difference does not need, larger pieces first."""
-    steps, want, size = steps[:found[0]], place(found), max(1, found[0] // 2); end = min(time.time() + 30, shorten.end)
+    steps, want, size = steps[:found[0]], place(found), max(1, found[0] // 2); end = min(time.time() + float(os.environ.get('SHORTEN', 30)), shorten.end)
     while size and time.time() < end:
         at = 0
         while at < len(steps) and time.time() < end:

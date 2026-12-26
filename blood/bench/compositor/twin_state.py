@@ -10,7 +10,7 @@ def _name(x): return getattr(x, 'label', x)
 class Knows:
     """What one client was told. `now` stays from step to step, `once` is this step's."""
 
-    def __init__(self, c): self.c, self.now, self.once, self.open, self.wheel, self.offers, self.handles, self.spaces, self.groups = c, {}, [], {}, {}, {}, {}, {}, {}
+    def __init__(self, c): self.c, self.now, self.once, self.open, self.wheel, self.offers, self.handles, self.spaces, self.groups, self.dead = c, {}, [], {}, {}, {}, {}, {}, {}, set()
 
     def types(self, offer): return None if offer is None else sorted(self.offers.get(offer, []))
 
@@ -19,7 +19,8 @@ class Knows:
         self.c.got.clear()
 
     def forget(self, label):
-        """The client destroyed that: nobody is on it any more."""
+        """The client destroyed that: nobody is on it any more, and what was on its way to it is for nobody."""
+        self.dead.add(label)
         for k, x in list(self.now.items()):
             if k.split(' ')[0] == label: del self.now[k]
             elif k.endswith(' on') and isinstance(x, tuple): self.now[k] = tuple(y for y in x if y != label)
@@ -27,6 +28,9 @@ class Knows:
 
     def event(self, t, name, v):
         n, i, l = self.now, t.iface, t.label
+        if l in self.dead:
+            if name == 'keymap' and v[1] is not None: os.close(v[1])
+            return
         once = lambda *x: self.once.append((l, name, *x))
         if i == 'wl_pointer':
             if name == 'frame':
@@ -68,7 +72,7 @@ class Knows:
             elif name == 'drop': t.dropped = getattr(t, 'drag', None); once()
         elif i in ('wl_data_source', 'zwp_primary_selection_source_v1') and name in ('target', 'action'): n[f'{l} {name}'] = v[0]
         elif i in ('ext_foreign_toplevel_list_v1', 'zwlr_foreign_toplevel_manager_v1') and name == 'toplevel':
-            self.handles[v[0]] = {}; v[0].label = f'{l} window{sum(1 for h in self.handles if h.iface == v[0].iface)}'
+            self.handles[v[0]] = l; v[0].label = f'{l} window{sum(1 for of in self.handles.values() if of == l)}'
         elif i in ('ext_foreign_toplevel_handle_v1', 'zwlr_foreign_toplevel_handle_v1'):
             if name in ('done', 'identifier'): return
             if name in ('output_enter', 'output_leave'):
@@ -97,6 +101,14 @@ class Knows:
             if name == 'key': once(v[2], v[3])
             else: n[f'{l} {name}'] = tuple(v[1:]) if name == 'modifiers' else True
             if name == 'keymap' and v[1] is not None: os.close(v[1])
+        elif i in ('wp_presentation_feedback', 'xdg_activation_token_v1'):
+            t.said = v; once()
+        elif i == 'zwp_relative_pointer_v1': once(*(round(k, 2) for k in v[2:]))
+        elif i in ('ext_data_control_device_v1', 'zwlr_data_control_device_v1'):
+            if name == 'data_offer': self.offers[v[0]] = []
+            else: n[f'{l} {name}'] = self.types(v[0]) if v else None
+        elif i in ('ext_data_control_offer_v1', 'zwlr_data_control_offer_v1'): self.offers.setdefault(t, []).append(v[0])
+        elif i == 'zwlr_output_power_v1': n[f'{l} {name}'] = tuple(map(str, v))
         elif name == 'popup_done': t.over = True; once()
         elif name == 'closed' and i == 'zwlr_layer_surface_v1': t.over = True; once()
         elif i == 'wl_display' and name == 'error': once(_name(v[0]), v[1])
