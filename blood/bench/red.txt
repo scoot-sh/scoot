@@ -15,7 +15,8 @@ verdict last-lines.py: python3 last-lines.py $OLD $IT
 verdict parity.sh: RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot bash parity.sh $AT
 verdict power.sh: PROBE=$PROGRAMS/dbus-probe RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot BRIEF=1 bash power.sh $AT
 verdict sound.sh: RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot bash sound.sh $AT
-verdict wear-bar.sh: RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot bash wear-bar.sh $AT
+verdict wear-bar.sh: WHICH=worn RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot bash wear-bar.sh $AT
+verdict wear-bar.sh (odd looks): WHICH=odd RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot bash wear-bar.sh $AT
 verdict looks.sh: RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot bash looks.sh $AT plain dots
 verdict windows.sh: RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot SCALES=1 unshare -rm bash windows.sh $AT
 verdict tick.sh: bash tick.sh $OLD/scootbar $IT/scootbar $HOST/scoot $AT

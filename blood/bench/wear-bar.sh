@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # wear-bar.sh DIR: both bars in every shipped look and in looks made up here,
 # as they start and as they are told to change: screenshots, what they answer
-# and what they print. Rust against itself is the control.
+# and what they print. Rust against itself is the control. WHICH: "worn" (the shipped looks, files
+# and weights), "odd" (looks with something wrong), or both: each takes a minute or two.
 set -u
 . "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/fonts.sh"
 DIR=$1; mkdir -p $DIR; rm -rf $DIR/*
@@ -40,6 +41,8 @@ as() {
   say() { echo "- $2" >> $DIR/$bar-$1.said; raw "$2" 2>&1 | clean >> $DIR/$bar-$1.said; }
   AT='{"protocol":1,"type":"reload-look"}'
 }
+WHICH=${WHICH:-worn odd}; least=0
+if [[ $WHICH == *worn* ]]; then least=$((least + 15))
 # These show the time: within one minute.
 until [ "$(date +%-S)" -lt 20 ]; do sleep .5; done
 for who in rust blood again; do as $who
@@ -53,8 +56,10 @@ for who in rust blood again; do as $who
   for l in afterglow linen; do shipped $l; printf '%s\n' "$BIG" > $C; up own-$l; down own-$l; printf '%s\n[colors]\naccent = "#ff0000"\n[bar]\nradius = 3\nfont = "%s/DejaVuSans.ttf"\n' "$BIG" $DEJA > $C; up mine-$l; down mine-$l; done
   # Weights, and letters the font has not.
   for w in 100 400 650 800; do printf '%s\n[bar]\nfont = "%s"\nfont-weight = %s\nfallback-fonts = ["%s"]\n' "${BIG/→ x/→ ★}" "$MONO/JetBrainsMono[wght].ttf" $w $DEJA/DejaVuSans.ttf > $C; up weight-$w; down weight-$w; done
+done; fi
+if [[ $WHICH == *odd* ]]; then least=$((least + 25)); for who in rust blood again; do as $who
   # Looks with something wrong with them.
-  printf '%s\n' "$BIG" > $C
+  shipped linen; printf '%s\n' "$BIG" > $C
   n=0; while IFS= read -r line; do n=$((n+1)); shipped afterglow; up odd-$n; printf "$line" | wear odd; say odd-$n "$AT"; shot odd-$n-after; down odd-$n; up odd-$n-from; down odd-$n-from; done <<'END'
 [colors]\naccent = "red"
 [colors]\naccent = "#00ff00"
@@ -79,10 +84,10 @@ END
   up gone; rm -rf $R/state/look; ln -s nowhere $R/state/look; say gone "$AT"; shot gone-after; down gone
   ln -sfn look $R/state/look; up loop; say loop "$AT"; down loop; rm $R/state/look
   up words; for m in '{"protocol":1,"type":"reload-look","fade-ms":-1}' '{"protocol":1,"type":"reload-look","fade-ms":90000}' '{"protocol":1,"type":"reload-look","easing":"wobble"}' '{"protocol":1,"type":"reload-look","fade-ms":5,"easing":7}' '{"protocol":1,"type":"reload"}'; do say words "$m"; done; down words
-done
+done; fi
 kill $SP
 # Each says in its own words that a file cannot be read, and that there is no sound yet; Rust again
 # at every change of the look what it leaves out.
-CUT='/no sound server at/d; s/look layer:/look layer/; s/ \(os error [0-9]+\)//; s/(look layer:? [^ ]*bar\.toml: ).*(TOML|does not) parse.*/\1does not parse/; /^( *[0-9]* \|.*|unclosed table.*|)$/d; s/malformed request: .*/malformed request/' DIFF=8 alike $DIR 40 '^bare\.log$'; said=$?
+CUT='/no sound server at/d; s/look layer:/look layer/; s/ \(os error [0-9]+\)//; s/(look layer:? [^ ]*bar\.toml: ).*(TOML|does not) parse.*/\1does not parse/; /^( *[0-9]* \|.*|unclosed table.*|)$/d; s/malformed request: .*/malformed request/' DIFF=8 alike $DIR $least '^bare\.log$'; said=$?
 rm -rf $R
 exit $said
