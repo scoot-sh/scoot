@@ -111,6 +111,25 @@ test "a placed picture shows only what there is, where there is room" {
     }) == ""
 }
 
+test "what is cut off, and what is left empty, is as much on both sides" {
+    for (mode, p, o, crop, at) in [
+        (Mode.Center, Size { w: 100, h: 90 }, Size { w: 40, h: 30 }, Area { x: 30, y: 30, w: 40, h: 30 }, Size { w: 0, h: 0 }),
+        (.Center, Size { w: 40, h: 30 }, Size { w: 100, h: 90 }, Area { x: 0, y: 0, w: 40, h: 30 }, Size { w: 30, h: 30 }),
+        (.Fill, Size { w: 400, h: 100 }, Size { w: 100, h: 100 }, Area { x: 150, y: 0, w: 100, h: 100 }, Size { w: 0, h: 0 }),
+        (.Fill, Size { w: 100, h: 400 }, Size { w: 100, h: 100 }, Area { x: 0, y: 150, w: 100, h: 100 }, Size { w: 0, h: 0 }),
+        (.Fit, Size { w: 400, h: 100 }, Size { w: 100, h: 100 }, Area { x: 0, y: 0, w: 400, h: 100 }, Size { w: 0, h: 37 }),
+    ] {
+        let .Some(g) = place_picture(mode, p, o) else { std.r#test.fail_msg("no place"); return }
+        assert g.crop == crop && g.at == at
+    }
+}
+
+test "green weighs most in how light a picture is, then red, then blue" {
+    for (r, g, b, want) in [(255u8, 0u8, 0u8, 54u8), (0, 255, 0, 182), (0, 0, 255, 19), (255, 255, 255, 255), (0, 0, 0, 0)] {
+        assert light_of([b, g, r, 255], Size { w: 1, h: 1 }) == [want]
+    }
+}
+
 @budget(max_heap_allocs: 0)
 priv fn all_rows(mut s: Scaler, px: [u8], stride: u32, rows: u32, mut line: [u8]) { for y in 0..rows { s.row(px, stride, y, mut line) } }
 

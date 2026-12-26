@@ -73,8 +73,35 @@ test "any strip fits its capsule: blocks in order, apart, the focused one among 
             if b.column.to_i64() == s.focused { found = true }
             if p.hit(b.x) != Option<u64>.Some(b.column) { return false }
         }
+        // The dot for what is left out has a place of its own.
+        if p.more_left && p.blocks[0].x != r.least + r.gap { return false }
+        let count = p.blocks.len()
+        plan(s, r, mut p)
+        if p.blocks.len() != count { return false }
         found && (s.columns.len() == 0) == (p.blocks.len() == 0) && p.from >= 0 && p.to >= p.from && p.to <= r.inner
     }) == ""
+}
+
+/// A pixel of the second of two columns, that window 1 is in, with `window` pointed out in `hue`.
+priv fn second(mut m: Minimap, window: u64, hue: u32) -> u32 {
+    m.mark(window, hue)
+    let s = Settings { width: 60, stack: false, app_colors: true }
+    let white = scootkit.tile.Color { r: 255, g: 255, b: 255 }
+    let ink = Ink { accent: white, plain: white, dim: white, hues: scootkit.hue.Palette.new(scootkit.tile.Color { r: 0, g: 0, b: 0 }, white) }
+    let tile = scootkit.tile.Tile.new()
+    tile.aim(scootkit.tile.Span { lo: 0, hi: 60 }, 30)
+    m.draw(s, b"X", mut tile, 0, scootkit.tile.Span { lo: 5, hi: 25 }, 120, mut ink)
+    tile.pixel(44, 15)
+}
+
+test "the window that is pointed out has its column in the hue asked for, until none is" {
+    let m = Minimap.off()
+    let columns = [Column { x: 0, width: 100, windows: 1, window: 7, hue: scootkit.hue.NONE }, Column { x: 100, width: 100, windows: 1, window: 1, hue: scootkit.hue.NONE }]
+    m.outputs.push(Entry { name: b"X".to_vec(), strip: Strip { view_x: 0, view_width: 200, focused: 0, columns: columns.to_vec() }, stamp: 1, used: 1 })
+    let bare = second(mut m, 0, scootkit.hue.NONE)
+    let (red, blue) = (second(mut m, 1, 0), second(mut m, 1, 240))
+    assert red != bare && blue != bare && red != blue
+    assert second(mut m, 7, 0) == bare && second(mut m, 0, 0) == bare
 }
 
 test "any strip is drawn at any size, within the capsule" {

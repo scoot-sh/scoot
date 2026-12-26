@@ -50,6 +50,13 @@ test "a wallpaper set for all after a workspace's own still covers it at the nex
     assert twice.wishes.len() == 2 && twice.wishes[0].workspace == .Some("2")
 }
 
+test "a workspace's name is as long as it may be and no longer" {
+    for (n, wishes) in [(MAX_WORKSPACE_NAME, 1u64), (MAX_WORKSPACE_NAME + 1, 0)] {
+        let k = read_state(std.bytes.of_str("scootbg-state 3\nworkspace ${"w".repeat(n)} color #000000\n"))
+        assert k.wishes.len() == wishes && k.notes.len() == 1 - wishes
+    }
+}
+
 test "a damaged file gives what still makes sense, and says what does not" {
     assert prove.flaw(verify.check(seed: 42, trials: 3000) { mut t =>
         let c = some_choices(mut t)
