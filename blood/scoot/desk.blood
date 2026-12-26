@@ -181,9 +181,12 @@ pub fn Desk.answer(mut d: Desk, from: u64, r: ipc.Response) needs { scootkit.sys
     d.parked.retain { x => x != from }
     let .Some(i) = d.at(from) else { return }
     ipc.encode_response_into(mut d.scratch, r)
-    if d.serving == .Some(from) { d.server.pile(i, d.scratch.view_of()); return }
-    d.server.reply(i, d.scratch.view_of())
-    d.server.flush(i)
+    if d.serving == .Some(from) { d.server.pile(i, d.scratch.view_of()) } else {
+        d.server.reply(i, d.scratch.view_of())
+        d.server.flush(i)
+    }
+    // `tell` swaps it with what each output told last: each could keep a picture's room.
+    if d.scratch.cap() > scootkit.control.KEPT { d.scratch = std.bytes.Bytes.new() }
 }
 
 /// Answers who waited long enough and closes the finished.

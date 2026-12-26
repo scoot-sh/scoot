@@ -44,6 +44,27 @@ test "64 callers that read nothing lose their places after ten seconds, and nobo
     }
 }
 
+/// The answer to a request for a picture.
+priv fn picture() -> ipc.Response { .Screenshot(ipc.Screenshot { width: 1280, height: 800, png: Vec.zeroed_u8(3_000_000) }) }
+
+test "the room for a picture is given back once the caller has it, and that for a short answer is kept" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)}/s.sock"
+        let d = Desk.open(path)?
+        let fd = d.call(path, false)?
+        let from = d.server.id(0)
+        d.answer(from, picture())
+        assert d.server.behind(0) && d.scratch.cap() <= 1 << 16
+        // What is small is written where the last was.
+        d.answer(from, .Ok { locked: false })
+        let room = d.scratch.cap()
+        d.answer(from, .Ok { locked: false })
+        assert room > 0 && d.scratch.cap() == room
+        scoot.sys.close(fd)
+        d.close()
+    }
+}
+
 test "with few descriptors left a caller hears why it is turned away" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)}/s.sock"

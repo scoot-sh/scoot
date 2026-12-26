@@ -129,3 +129,20 @@ poll_batch(s.conns[i].fd, 1)
     if s.conns[i].out.len() - s.conns[i].sent >= SOFT { s.flush(i) }
 ====
 >>>>
+
+<<<< scoot/desk.blood  # the room for the largest picture is kept, once for each output and more
+    if d.scratch.cap() > scootkit.control.KEPT { d.scratch = std.bytes.Bytes.new() }
+====
+>>>>
+
+<<<< scootkit/control.blood  # a caller that stays keeps the room of his largest answer
+    if s.conns[i].out.cap() > KEPT { s.conns[i].out = [] } else { s.conns[i].out.clear() }
+====
+    s.conns[i].out.clear()
+>>>>
+
+<<<< scootkit/control.blood  # room is asked for anew for every message
+if s.conns[i].out.cap() > KEPT {
+====
+if s.conns[i].out.cap() > 0 {
+>>>>
