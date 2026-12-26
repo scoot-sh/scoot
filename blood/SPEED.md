@@ -278,8 +278,8 @@ too, so the clock is rough; seconds by the clock, and of processor time in brack
 | After | Rust, set to build fast | Blood, `--quick` | Blood as it ships |
 |---|---|---|---|
 | nothing kept | 162 (720) | 44 (285) | 144 (582) |
-| no change | 0.8 (0.2) | 0.2 (0.7) | 0.3 (0.7) |
-| an edit in the bar | 2.0 (1.9) | 1.3 (2.5) | 2.1 (3.4) |
+| no change ** | 0.1 (0.1) | 0.1 (0.1) | not measured again |
+| an edit in the bar ** | 1.7 (1.8) | 0.9 (0.9) | not measured again |
 | an edit in what only the shell apps share | 2.2 (5.0) | 1.8 (2.8) | 1.8 (3.6) |
 | an edit in the fade of the compositor, the bar and the wallpaper | 5.3 (10.9) | 3.9 (5.0) | 5.6 (6.5) |
 | an edit in the compositor | 9.7 (10.1) | 1.8 (3.5) | 2.8 (4.4) |
@@ -287,8 +287,13 @@ too, so the clock is rough; seconds by the clock, and of processor time in brack
 - Rust's is less optimized, in 256 parts and with all that makes an edit quick. `scripts/blood-build --quick` is not optimized
   at all: its compositor starts in 8.5 ms and not 6.0, and takes 17.3 MB and not 13.8. The wallpaper scales a picture in
   85 ms and not 18.
-- By the clock the edits in the bar, in the shell apps' code and in the shared fade are not proven to be quicker than Rust's.
-  After an edit in the bar, and after none, Blood takes more processor time: it looks through all ten programs.
+- ** Taken later, five rounds on three quiet cores, one side after the other and not in turns, Rust's
+  files on the disk and Blood's in memory, for want of room. The next series takes both rows again. Without a change the two are
+  not told apart. Until then `blood-build` had Blood look through all ten programs and link each again, 0.2 to 0.9 s each,
+  where cargo builds none, or the bar alone. Now it leaves a program alone whose files, compiler and settings are the same,
+  as cargo does; cargo goes by the dates of files, `blood-build` by what is in them. Of the 0.9 s after an edit in the bar
+  nearly all is Blood's own.
+- By the clock the edits in the shell apps' code and in the shared fade are not proven to be quicker than Rust's.
 - An earlier table had 2.5 s for Rust and 2.7 s for Blood after a shared edit. Rust's was then in code that its compositor does
   not use, Blood's in code that it does. Now both edit the same function.
 - Of an edit in the fade the compositor alone takes 1.6 s, side by side with the bar's 1.0; the other eight look for a tenth of a
