@@ -51,6 +51,7 @@ verdict bg-daemon.sh: bash bg-daemon.sh $HOST/scoot $OLD/scootbg $IT/scootbg bg-
 verdict bg-pictures.sh: bash bg-pictures.sh $OLD/scootbg $IT/scootbg 2
 verdict bg-room.py: python3 bg-room.py $PROGRAMS/scoot $IT/scootbg
 verdict bg-storm.py: python3 bg-storm.py $PROGRAMS/scoot $IT/scootbg 1 3
+verdict stuck-disk.py: python3 stuck-disk.py $PROGRAMS/scoot $IT/scootbg $IT/scootnotify $IT/scootbar
 needs bg-ways.sh (nix and the Rust sources in TREE): PATH=$IT:$BARE bash bg-ways.sh $TREE $AT 40
 # [the lock]
 verdict lock-parity.sh: SCOOT=$HOST/scoot OUT=$AT/out bash lock-parity.sh $OLD/lock-probe $IT/lock-probe idle typed
@@ -101,6 +102,7 @@ needs seat-talk.py (STANDIN_SO): python3 seat-talk.py $OLD/scoot $IT/scoot
 needs vkms-colors.py (vkms, root and REFUSE_SO): python3 vkms-colors.py $IT/scoot
 needs vkms-hostile.py (vkms, root and REFUSE_SO): python3 vkms-hostile.py $IT/scoot 1
 needs vkms-screens.py (vkms, root and REFUSE_SO): python3 vkms-screens.py $OLD/scoot $IT/scoot
+needs vkms-session.py (vkms, root and REFUSE_SO): python3 vkms-session.py $OLD/scoot $IT/scoot
 needs vkms-steer.py (vkms, root and REFUSE_SO): python3 vkms-steer.py $OLD/scoot $IT/scoot
 needs vkms-storm.py (vkms, root and REFUSE_SO): python3 vkms-storm.py $IT/scoot random
 needs xwayland-compare.sh (X programs in TOOLS): bash xwayland-compare.sh $IT/scoot $OLD/scoot $AT/out
@@ -120,6 +122,8 @@ verdict ctl/live.pl: perl ctl/live.pl --quick $OLD/scoot $IT/scoot $(command -v 
 verdict ctl/same.sh: PROBE_RUST=$RUST/ctl-probe bash ctl/same.sh 1 200 $PROGRAMS/ctl-probe $IT/ctl-probe
 # [several programs]
 verdict at-rest.py: ONLY=list python3 at-rest.py $PROGRAMS/scoot $IT/scootbar $IT/scootnotify $IT/scootlaunch
+verdict wrong-start.py: python3 wrong-start.py $HOST/scoot $IT
+verdict wrong-settings.py: python3 wrong-settings.py $TREE $OLD $IT notify.toml
 verdict door.py: python3 door.py $PROGRAMS/scoot scoot=$IT/scoot bar=$IT/scootbar notify=$IT/scootnotify bg=$IT/scootbg looks=$IT/scootlaunch panel=$IT/scootlaunch
 verdict ends.sh: bash ends.sh $OLD $IT
 verdict log-lines.py: python3 log-lines.py $OLD $IT
@@ -149,6 +153,7 @@ verdict svg-hostile.py: python3 svg-hostile.py $AT/out $IT/svg-probe
 needs svg-icons.py (numpy, Pillow and resvg): python3 svg-icons.py $IT/svg-probe $(command -v resvg) $HERE/../scoot-cursor/mocu
 # [the tools themselves]
 apart cache-order.sh: Blood 0.0.22 fails it, so it has seen what is wrong
+apart last-lines.py: one row differs on purpose, so it is never content
 apart cache-edits.py: Blood 0.0.22 fails it, 9 times in 30 steps
 apart cache-own.py: it compares two builds of any code; an old one has other bytes
 apart outside-numbers.py: it reads sources and no program; numbers-test.sh shows what it refuses
@@ -273,6 +278,7 @@ helps compositor_desk_scenes.py
 helps compositor_dmabuf_scenes.py
 helps compositor_motion_scenes.py
 helps compositor_remote_scenes.py
+helps compositor_plug_scenes.py
 helps compositor_scenes.py
 helps compositor-run.sh
 helps ctl/codec.pl
@@ -336,6 +342,7 @@ helps storm_more.py
 helps svg-cases.py
 helps verdict.py
 helps verdict.sh
+helps seat_plug_scenes.py
 helps vkms-room.sh
 helps vkms-seat.py
 helps vkms-see.py

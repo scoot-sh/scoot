@@ -83,7 +83,9 @@ test "it locks, shows the time, opens for the right password, and leaves no chec
                 std.os.close_quiet(std.os.from_raw(from))
                 assert code == UNLOCKED && seen.locked && seen.opened && seen.bright > 100
                 let judge = std.num.parse_i64(std.sys.Fs.read_text("${dir}/judge")?.trim()) ?? 0
-                assert judge > 1 && !std.sys.Fs.exists("/proc/${judge}")?
+                // Nobody waited for it. It was ended, or this gets it after its minute.
+                let left = scootkit.proc.Child { pid: judge.to_i32() }
+                assert judge > 1 && (!std.sys.Fs.exists("/proc/${judge}")? || left.over(true) == .Some(9))
             }
         }?
     }

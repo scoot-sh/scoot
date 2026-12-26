@@ -1,0 +1,724 @@
+/// Whatever is wished for in whatever order, whatever the compositor does meanwhile, and
+/// however the drawing processes end: every client is answered, no request breaks the
+/// protocol, and at rest each output shows the newest wish that speaks for it.
+///
+/// The daemon runs its own loop here. Each process that it starts is ended at once, and
+/// the test plays it: it draws a picture that tells which one it is, late, not at all or
+/// with an error, and the frames of a way in.
+namespace scootbg
+
+/// No process has this number.
+priv const PLAYED: i32 = 0x3fffffff
+/// How long the copies are that a played drawing makes.
+priv const FROST: u64 = 8
+priv const LOCK: u64 = 5
+
+@derive(Copy, Eq)
+priv enum Paint { Nothing, Plain { color: Color }, Picture { n: u64 } }
+
+/// Somebody asked for something, or a slideshow went on.
+priv struct Ask {
+    output: Option<str>
+    workspace: Option<str>
+    paint: Paint
+    /// Refused, or its picture cannot be drawn: as if it was never asked.
+    void: bool
+    answered: bool
+    /// What had happened by then.
+    when: u64
+}
+
+priv struct Asker { socket: i32, ask: u64, heard: Vec<u8> }
+
+/// `begun`: it has said the first part of its answer.
+priv struct Worker { made: u64, size: Size, socket: i32, n: u64, begun: bool }
+
+priv struct Actor { size: Size, head: u32, socket: i32, first: u32, frames: u64, free: [bool; 2], waits: bool }
+
+priv struct Looker { socket: i32, dir: str, all: bool }
+
+priv struct Walk {
+    b: Daemon
+    c: Screens
+    dir: str
+    /// Always has something to say, so the loop turns once.
+    bell: i32
+    asks: Vec<Ask> = []
+    askers: Vec<Asker> = []
+    workers: Vec<Worker> = []
+    actors: Vec<Actor> = []
+    /// Who looks at the folder of a slideshow.
+    lookers: Vec<Looker> = []
+    /// The writer of the state file.
+    keeper: i32 = -1
+    /// The slideshow's output and the file that is next.
+    slides: Option<(Option<str>, u64)> = .None
+    happened: u64 = 0
+    tale: Vec<str> = []
+    wrong: str = ""
+}
+
+priv fn Walk.fail(mut w: Walk, why: str) { if w.wrong == "" { w.wrong = why.clone() } }
+
+/// The picture with number `n`: no two are alike at any place.
+priv fn drawing(n: u64, size: Size) -> Vec<u8> {
+    let out = std.Vec.with_capacity<u8>(size.w.to_u64() * size.h.to_u64() * 4)
+    for y in 0..size.h.to_u64() { for x in 0..size.w.to_u64() {
+        out.push((n * 20 + x % 16).to_u8())
+        out.push((x * 5 + y & 255).to_u8())
+        out.push((y * 7 & 255).to_u8())
+        out.push(255)
+    } }
+    out
+}
+
+/// The number of a picture is its file's name. Those that end in 9 cannot be drawn.
+priv fn number_of(p: Picture) -> u64 {
+    let from = if p.remote is .Some(r) { r.url.clone() } else { p.path.clone() }
+    std.num.parse_u64(from[(scootkit.words.rfind(from, "/") ?? 0) + 1..from.len()]) ?? 0
+}
+
+priv fn Walk.number(w: Walk, made: u64) -> u64 {
+    for t in w.b.trials { if t.wish.made == made { if t.wish.show is .Some(.Picture { picture }) { return number_of(picture) } } }
+    for x in w.b.choices.wishes { if x.made == made { if x.show is .Some(.Picture { picture }) { return number_of(picture) } } }
+    0
+}
+
+/// Takes the place of each process that the daemon has just started, and says how many.
+priv fn Walk.play_all(mut w: Walk) -> u64 needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let n: u64 = 0
+    for i in 0..w.b.arts.len() {
+        if w.b.arts[i].child.pid == 0 || w.b.arts[i].child.pid == PLAYED { continue }
+        n += 1
+        w.b.arts[i].child.kill()
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        let (made, size) = (w.b.arts[i].made, w.b.arts[i].size)
+        w.b.arts[i].child = scootkit.proc.Child { pid: PLAYED, ended: -1, out: std.os.into_raw(move theirs) }
+        w.workers.push(Worker { made, size, socket: std.os.into_raw(move ours), n: w.number(made), begun: false })
+    }
+    for i in 0..w.b.heads.len() {
+        let .Some(p) = w.b.heads[i].play.clone() else { continue }
+        if p.child.pid == PLAYED { continue }
+        n += 1
+        p.child.kill()
+        let ends: [u8; 8] = [0; 8]
+        let _ = scootkit.sys.Sys.socketpair(1, 5 | 0x80800, 0, mut ends)?
+        p.child = scootkit.proc.Child { pid: PLAYED, ended: -1, out: std.bytes.load_u32_le(ends, 0).to_i32() }
+        let (head, first) = (w.b.heads[i].id, p.buffers[0])
+        w.b.heads[i].play = .Some(p)
+        let size = w.b.heads[i].screen.pixels() ?? Size { w: 0, h: 0 }
+        w.actors.push(Actor { size, head, socket: std.bytes.load_u32_le(ends, 4).to_i32(), first, frames: 0, free: [true, true], waits: false })
+    }
+    for i in 0..w.b.listings.len() {
+        if w.b.listings[i].child.pid == PLAYED { continue }
+        n += 1
+        w.b.listings[i].child.kill()
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        w.b.listings[i].child = scootkit.proc.Child { pid: PLAYED, ended: -1, out: std.os.into_raw(move theirs) }
+        w.lookers.push(Looker { socket: std.os.into_raw(move ours), dir: w.b.listings[i].of.dir.clone(), all: w.b.listings[i].conn is .Some(_) })
+    }
+    if w.b.keeper.child.pid != 0 && w.b.keeper.child.pid != PLAYED {
+        w.b.keeper.child.kill()
+        if w.keeper >= 0 { w.fail("two processes write the state file at once"); return n }
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        w.b.keeper.child = scootkit.proc.Child { pid: PLAYED, ended: -1, out: std.os.into_raw(move theirs) }
+        w.keeper = std.os.into_raw(move ours)
+    }
+    n
+}
+
+/// Looker `i` says what is there.
+priv fn Walk.look(mut w: Walk, i: u64) needs { std.os.Libc } fails { std.os.Errno } {
+    let l = w.lookers.remove(i) catch { std.NotFound => return }
+    // The slideshow goes on only now, and no answer waits for that.
+    if !l.all { w.happened += 1 }
+    std.os.write_raw_all(l.socket, listing_of(l.dir, l.all))?
+    std.os.close_quiet(std.os.from_raw(l.socket))
+}
+
+/// The daemon's loop turns once.
+priv fn Walk.step(mut w: Walk) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { Refused, scootkit.wire.Lost, std.os.Errno } {
+    w.b.settle()?
+    let _ = w.play_all()?
+    // It has done all that it can, or it would sleep with something to do.
+    w.b.settle()?
+    if w.play_all()? > 0 { w.fail("a second look finds something to do${w.stands()}") }
+    for x in w.b.words { w.tale.push("  says: ${x}") }
+    w.b.words.clear()
+    let bell = w.bell
+    w.b.run(bell)?
+    w.b.stop = false
+    for i in 0..w.b.server.len() { w.b.serve_client(i) }
+    w.b.server.reap()
+    let _ = w.play_all()?
+    let working: u64 = 0
+    for a in w.b.arts { if a.stage is .Working { working += 1 } }
+    if working > 3 { w.fail("${working} pictures are drawn at once") }
+}
+
+/// Takes in the answers that came.
+priv fn Walk.hear(mut w: Walk) needs { std.os.Libc } {
+    let i = w.askers.len()
+    while i > 0 {
+        i -= 1
+        let part: [u8; 2048] = [0; 2048]
+        let got = std.os.Libc.read(w.askers[i].socket, mut part) ?? -1
+        if got < 0 { continue }
+        let k = w.askers[i].ask
+        std.os.close_quiet(std.os.from_raw(w.askers[i].socket))
+        let _ = w.askers.try_remove(i)
+        let line = std.text.from_utf8_lossy(part[0..got.to_u64()])
+        w.asks[k].answered = true
+        match read_reply(line.trim()) {
+            .Ok => {
+                w.tale.push("wish ${k} shows")
+                w.judge(k)
+            }
+            .Error { message } => {
+                if !w.asks[k].void && !message.contains("; nothing was changed") { w.fail("wish ${k} is refused: ${message}") }
+                w.asks[k].void = true
+            }
+            _ => w.fail("an answer is ${line}")
+        }
+    }
+}
+
+/// Wish `k` is said to show, and no other waits. It does, on each output that is as it was.
+priv fn Walk.judge(mut w: Walk, k: u64) {
+    let a = w.asks[k].clone()
+    if a.when != w.happened || w.asks.any({ x => !x.answered }) || w.lookers.any({ l => !l.all }) { return }
+    for d in w.c.desks {
+        let .Some(g) = w.c.glass(d.number) else { continue }
+        if a.output is .Some(name) { if name != d.name { continue } }
+        if w.c.glasses[g].owed || w.c.glasses[g].told.len() > 0 || w.c.glasses[g].agreed is .None { continue }
+        let why = w.differs(d)
+        if why != "" { return w.fail("wish ${k} is said to show, but ${why} (surface ${w.b.heads.any({ h => h.global == d.number && h.screen.surface is .Open { steady: true, .. } })}, players ${w.actors.len()})") }
+    }
+}
+
+/// What an output is to show: of what was asked last for each place, the newest that
+/// speaks for it.
+priv fn Walk.due(w: Walk, d: Desk) -> Paint {
+    let space = w.c.shown_space(d.number)
+    let known: Vec<(Option<str>, Option<str>)> = []
+    let i = w.asks.len()
+    while i > 0 {
+        i -= 1
+        let a = w.asks[i]
+        if a.void { continue }
+        if a.output is .Some(name) { if w.c.version < 4 || name != d.name { continue } }
+        if a.workspace is .None { return a.paint }
+        if a.workspace != space { continue }
+        let place = (a.output.clone(), a.workspace.clone())
+        if known.any({ x => x == place }) { continue }
+        known.push(place)
+        if a.paint != .Nothing { return a.paint }
+    }
+    .Nothing
+}
+
+/// How large a picture for it is.
+priv fn Walk.pixels(w: Walk, d: Desk) -> Size {
+    let (s, part) = (d.logical(), d.part)
+    if !w.c.has[3] || !w.c.has[5] {
+        let whole = (part + 119) / 120
+        return Size { w: s.w * whole, h: s.h * whole }
+    }
+    Size { w: (s.w * part + 60) / 120, h: (s.h * part + 60) / 120 }
+}
+
+/// How what an output shows is not what it is to show, or "".
+priv fn Walk.differs(w: Walk, d: Desk) -> str {
+    let .Some(i) = w.c.glass(d.number) else { return if d.closed >= 2 { "" } else { "output ${d.name} has no surface" } }
+    if d.closed >= 2 { return "output ${d.name} has a surface that was closed twice" }
+    let g = w.c.glasses[i]
+    match w.due(d) {
+        .Nothing => if g.px.len() > 0 { return "output ${d.name} shows something, not nothing" }
+        .Plain { color } => {
+            if g.px.len() == 0 { return "output ${d.name} shows nothing, not ${color.text()}" }
+            for k in 0..g.px.len() / 4 { if g.px[k * 4] != color.b || g.px[k * 4 + 1] != color.g || g.px[k * 4 + 2] != color.r { return "output ${d.name} shows something else than ${color.text()}" } }
+        }
+        .Picture { n } => {
+            let size = w.pixels(d)
+            if g.size != size { return "output ${d.name} shows ${g.size.w}x${g.size.h} pixels, not ${size.w}x${size.h} of picture ${n}" }
+            if !g.px.view_of().eq(drawing(n, size)) { return "output ${d.name} does not show picture ${n}" }
+        }
+    }
+    ""
+}
+
+/// The drawing process `i` ends: with a picture, or without.
+priv fn Walk.draw(mut w: Walk, i: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let k = w.workers[i].clone()
+    if !k.begun && k.n % 10 != 9 && k.made % 3 == 0 {
+        w.workers[i].begun = true
+        let _ = scootkit.sys.Sys.send(k.socket, b"ok", scootkit.sys.MSG_NOSIGNAL) ?? 0
+        return
+    }
+    let _ = w.workers.try_remove(i)
+    defer std.os.close_quiet(std.os.from_raw(k.socket))
+    // Of a picture that nobody wants any more nobody hears.
+    let .Some(a) = w.b.arts.find_index({ a => a.made == k.made && a.size == k.size && a.stage is .Working }) else { return }
+    let said = "no good"
+    if k.n % 10 != 9 {
+        let px = drawing(k.n, k.size)
+        for _ in 0..FROST { px.push(k.n.to_u8()) }
+        for _ in 0..LOCK { px.push(k.n.to_u8() + 100) }
+        if k.size.w > 0 { let _ = scootkit.sys.pwrite(w.b.arts[a].file, px, 0)? }
+        said = "${if k.begun { "" } else { "ok" }} ${FROST} ${LOCK}"
+    } else {
+        // It may have drawn a part of one, and say nothing or too much.
+        if k.size.w > 0 { let _ = scootkit.sys.pwrite(w.b.arts[a].file, Vec.filled<u8>(k.size.w.to_u64() * k.size.h.to_u64() * 2, 0xee), 0)? }
+        if k.made % 2 == 0 { return }
+        if k.made % 5 == 0 { said = "ok, no good ".repeat(40) }
+    }
+    let _ = scootkit.sys.Sys.send(k.socket, std.bytes.of_str(said), scootkit.sys.MSG_NOSIGNAL) ?? 0
+}
+
+/// The player `i` hears what it is told, and draws a frame or ends.
+priv fn Walk.act(mut w: Walk, i: u64, ends: bool) needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let gone = false
+    loop {
+        let word: [u8; 8] = [0; 8]
+        let got = std.os.Libc.read(w.actors[i].socket, mut word) ?? -1
+        if got < 0 { break }
+        if got == 0 { gone = true; break }
+        if word[0] == SHOWN {
+            if !w.actors[i].waits { w.fail("a player hears twice that a frame was shown") }
+            w.actors[i].waits = false
+        } else {
+            if w.actors[i].free[word[0].to_u64()] { w.fail("a player hears of a free frame that was free") }
+            w.actors[i].free[word[0].to_u64()] = true
+        }
+    }
+    let a = w.actors[i].clone()
+    let n = w.b.at(a.head)
+    let play: Option<Play> = if n is .Some(n) { w.b.heads[n].play.clone() } else { .None }
+    let .Some(p) = play else { return w.dismiss(i) }
+    if gone || ends || a.frames > 4 || p.buffers[0] != a.first { return w.dismiss(i) }
+    if a.waits || !(a.free[0] || a.free[1]) { return }
+    let which: u64 = if a.free[0] { 0 } else { 1 }
+    let size = a.size
+    let bytes = pixels_of(size) ?? 0
+    let px = std.Vec.zeroed_u8(bytes)
+    // The rows of the first half stay as they are, once there is a frame of its size.
+    let seen: Vec<u8> = []
+    if w.c.glass(w.b.heads[n ?? 0].global) is .Some(g) { if w.c.glasses[g].size == size { seen = w.c.glasses[g].px.clone() } }
+    let from = if a.frames > 0 && seen.len() == bytes { size.h / 2 } else { 0 }
+    for k in 0..bytes { px[k] = if k < from.to_u64() * size.w.to_u64() * 4 { seen[k] } else { (a.frames * 40 + k % 7).to_u8() } }
+    let _ = scootkit.sys.pwrite(p.file, px, which * bytes)?
+    let packet: Vec<u8> = []
+    for x in [which.to_u32(), 1, 0, from, size.w, size.h - from] { packet.push_u32_le(x) }
+    let _ = scootkit.sys.Sys.send(a.socket, packet, scootkit.sys.MSG_NOSIGNAL) ?? 0
+    w.actors[i].free[which] = false
+    w.actors[i].waits = true
+    w.actors[i].frames += 1
+}
+
+priv fn Walk.dismiss(mut w: Walk, i: u64) needs { std.os.Libc } {
+    std.os.close_quiet(std.os.from_raw(w.actors[i].socket))
+    let _ = w.actors.try_remove(i)
+}
+
+/// The state file is written.
+priv fn Walk.keep(mut w: Walk) needs { std.os.Libc } {
+    if w.keeper < 0 { return }
+    std.os.close_quiet(std.os.from_raw(w.keeper))
+    w.keeper = -1
+}
+
+/// Somebody asks for something new.
+priv fn Walk.ask(mut w: Walk, mut t: std.Tape) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { Refused, scootkit.wire.Lost, std.os.Errno } {
+    if w.askers.len() > 8 { return }
+    let e = AT_ONCE
+    if t.pick(2) == 0 { e = Entrance { kind: [Kind.Fade, .Wipe, .Bloom][t.pick(3)], ms: 200 } }
+    let output: Option<str> = if t.pick(2) == 0 { .None } else { .Some(["A", "B", "C"][t.pick(3)].clone()) }
+    let workspace: Option<str> = if t.pick(5) < 3 { .None } else { .Some(["1", "web", "x"][t.pick(3)].clone()) }
+    let n = t.uint_span(1, 9)
+    let what = t.pick(8)
+    // A workspace can only be cleared where it has something.
+    if what == 0 && w.asks.len() > 0 {
+        let k = t.pick(w.asks.len())
+        if w.asks[k].workspace is .Some(_) {
+            output = w.asks[k].output.clone()
+            workspace = w.asks[k].workspace.clone()
+        }
+    }
+    let (paint, show): (Paint, Option<Show>) = match what {
+        0 => (Paint.Nothing, Option<Show>.None)
+        1 | 2 => {
+            let color = any_color(mut t)
+            (Paint.Plain { color }, Option<Show>.Some(.Plain { color }))
+        }
+        3 if workspace is .None => (Paint.Picture { n: 1 }, Option<Show>.Some(.Slides { slides: Slides { dir: "${w.dir}/slides", every: 1800, shuffle: false, style: Style {} } }))
+        4 => (Paint.Picture { n }, Option<Show>.Some(.Picture { picture: Picture { path: "", remote: .Some(Remote { url: "https://h/${n}", sha: .None }) } }))
+        _ => (Paint.Picture { n }, Option<Show>.Some(.Picture { picture: Picture { path: "/p/${n}" } }))
+    }
+    if show is .None { e = AT_ONCE }
+    let r = Request.Change { show: show.clone(), output: output.clone(), workspace: workspace.clone(), entrance: e }
+    let line = r.line()
+    w.tale.push("wish ${w.asks.len()}: ${line.trim()}")
+    w.happened += 1
+    let void = if paint is .Picture { n } { n % 10 == 9 } else { false }
+    w.asks.push(Ask { output: output.clone(), workspace: workspace.clone(), paint, void, answered: false, when: w.happened })
+    // It comes to somebody who has heard all else.
+    w.c.flush()
+    w.step()?
+    w.hear()
+    let socket = std.os.into_raw(std.os.unix_connect("${w.dir}/s.sock")?)
+    std.os.fcntl_nonblocking(socket, true)?
+    std.os.write_raw_all(socket, std.bytes.of_str(line))?
+    let k = w.asks.len() - 1
+    w.askers.push(Asker { socket, ask: k, heard: [] })
+    let made = w.b.made
+    for _ in 0..6 {
+        if w.b.made != made || w.asks[k].answered { break }
+        w.step()?
+        w.hear()
+    }
+    if w.b.made == made && !w.asks[k].answered { return w.fail("nobody hears a client") }
+    // It was turned down at once: nothing changed.
+    if w.b.made == made { return }
+    if show is .Some(.Slides { .. }) { w.slides = .Some((output, 2)) } else if workspace is .None { w.slides = .None }
+}
+
+/// Time passes, and the next picture of the slideshow is due.
+priv fn Walk.slide(mut w: Walk) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { Refused, scootkit.wire.Lost, std.os.Errno } {
+    while w.lookers.len() > 0 {
+        w.look(0)?
+        w.step()?
+        w.hear()
+    }
+    if (w.slides is .Some(_)) != (w.b.slides is .Some(_)) { return w.fail("a slideshow runs that was stopped, or none") }
+    let .Some((output, n)) = w.slides.clone() else { return }
+    let .Some(s) = w.b.slides.clone() else { return }
+    s.due = 0
+    w.b.slides = .Some(s)
+    w.tale.push("slide ${n}")
+    w.happened += 1
+    w.asks.push(Ask { output: output.clone(), workspace: .None, paint: .Picture { n }, void: false, answered: true, when: 0 })
+    w.slides = .Some((output, n % 3 + 1))
+    w.step()?
+}
+
+priv fn some_size(mut t: std.Tape) -> Size { Size { w: t.uint_span(6, 30).to_u32() * 2, h: t.uint_span(5, 20).to_u32() * 2 } }
+
+priv fn Walk.part(w: Walk, mut t: std.Tape) -> u32 { if w.c.version < 2 { 120 } else if !w.c.has[3] { [120u32, 240][t.pick(2)] } else { [120u32, 150, 180, 240][t.pick(4)] } }
+
+/// Something is done to the outputs or the workspaces.
+priv fn Walk.stir(mut w: Walk, mut t: std.Tape) {
+    let (desks, groups) = (w.c.desks.len(), w.c.groups.len())
+    // Two of them seldom.
+    let (what, seldom) = (t.pick(11), t.pick(4) == 0)
+    match what {
+        0 => {
+            for name in ["A", "B", "C"] {
+                if w.c.desks.any({ d => d.name == name }) { continue }
+                w.tale.push("${name} is plugged in")
+                let (size, part, turned) = (some_size(mut t), w.part(mut t), t.pick(4) == 0)
+                let number = w.c.plug(name, size, part, turned)
+                w.c.group(number, ["1", "web"])
+                break
+            }
+        }
+        1 if desks > 0 => {
+            let i = t.pick(desks)
+            w.tale.push("${w.c.desks[i].name} is pulled")
+            w.c.unplug(i)
+        }
+        2 | 3 if desks > 0 => {
+            let i = t.pick(desks)
+            let (size, part) = (if t.pick(2) == 0 { some_size(mut t) } else { w.c.desks[i].size }, w.part(mut t))
+            w.tale.push("${w.c.desks[i].name} is ${size.w}x${size.h} at ${part}")
+            w.c.resize(i, size, part)
+        }
+        4 if seldom => {
+            for g in 0..w.c.glasses.len() {
+                if w.c.glasses[g].layer == 0 || w.c.glasses[g].desk == 0 || !w.c.desks.any({ d => d.number == w.c.glasses[g].desk && d.closed < 2 }) { continue }
+                if w.c.closing.contains(w.c.glasses[g].surface) { continue }
+                w.tale.push("a surface is closed")
+                w.c.shut(g)
+                break
+            }
+        }
+        5 | 6 if groups > 0 => {
+            let i = t.pick(groups)
+            let to = t.pick(3)
+            w.tale.push("group ${i} goes to ${to}")
+            w.c.go(i, to)
+        }
+        7 if groups > 1 => {
+            let (a, b) = (t.pick(groups), t.pick(groups))
+            if a != b {
+                w.tale.push("groups ${a} and ${b} change places")
+                w.c.swap(a, b)
+            }
+        }
+        8 if groups > 1 => {
+            let (a, b) = (t.pick(groups), t.pick(groups))
+            if a != b && w.c.groups[a].list.len() > 1 {
+                w.tale.push("a workspace goes from ${a} to ${b}")
+                w.c.carry(a, t.pick(w.c.groups[a].list.len()), b)
+            }
+        }
+        9 if groups > 0 => {
+            let i = t.pick(groups)
+            w.tale.push("a workspace of ${i} is gone")
+            w.c.drop_space(i, t.pick(w.c.groups[i].list.len()))
+        }
+        10 if seldom => {
+            w.tale.push("no more workspaces")
+            w.c.lose_spaces()
+        }
+        _ => return
+    }
+    w.happened += 1
+}
+
+/// The compositor, the processes and the player do some of what they owe.
+priv fn Walk.serve(mut w: Walk, mut t: std.Tape) needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    if t.pick(3) > 0 { w.obey() }
+    for g in 0..w.c.glasses.len() { if w.c.glasses[g].owed && t.pick(2) == 0 {
+        // A wish that shows before this is heard shows at the size before.
+        w.happened += 1
+        w.c.configure(g)
+    } }
+    if t.pick(2) == 0 { w.c.show_frames() }
+    if w.workers.len() > 0 && t.pick(2) == 0 { w.draw(t.pick(w.workers.len()))? }
+    if w.actors.len() > 0 && t.pick(3) > 0 { w.act(t.pick(w.actors.len()), t.pick(6) == 0)? }
+    if t.pick(3) == 0 { w.keep() }
+    if w.lookers.len() > 0 && t.pick(2) == 0 { w.look(t.pick(w.lookers.len()))? }
+    w.c.flush()
+}
+
+/// Everything comes to rest.
+priv fn Walk.rest(mut w: Walk) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { Refused, scootkit.wire.Lost, std.os.Errno } {
+    let still: u64 = 0
+    for _ in 0..300 {
+        if w.wrong != "" || w.c.wrong != "" { return }
+        let asked = w.c.asked
+        w.obey()
+        for g in 0..w.c.glasses.len() { if w.c.glasses[g].owed { w.c.configure(g) } }
+        w.c.show_frames()
+        w.c.flush()
+        let i = w.workers.len()
+        while i > 0 {
+            i -= 1
+            w.draw(i)?
+        }
+        i = w.actors.len()
+        while i > 0 {
+            i -= 1
+            w.act(i, false)?
+        }
+        w.keep()
+        while w.lookers.len() > 0 { w.look(w.lookers.len() - 1)? }
+        w.step()?
+        w.hear()
+        w.obey()
+        still = if w.c.asked == asked && w.workers.len() == 0 && w.actors.len() == 0 && w.lookers.len() == 0 && w.keeper < 0 { still + 1 } else { 0 }
+        if still > 2 { return }
+    }
+    w.fail("it does not come to rest")
+}
+
+/// The compositor does what it was asked.
+priv fn Walk.obey(mut w: Walk) needs { std.os.Libc, scootkit.sys.Sys } {
+    let before = w.c.manager
+    w.c.obey()
+    // Workspaces are asked for with the first wish for one, and told only then.
+    if w.c.manager != before { w.happened += 1 }
+}
+
+/// How far each output is, for a message.
+priv fn Walk.stands(w: Walk) -> str {
+    let out = ""
+    for h in w.b.heads { out.push("; ${h.screen.label()} ${h.screen.surface.name()}, coming ${h.screen.is_coming()}, stamp ${h.screen.stamp}, entering ${h.screen.entering is .Some(_)}, drawn ${h.screen.drawn is .Some(_)}, failed ${h.screen.failed ?? "no"}") }
+    for x in w.b.waiters { out.push("; waits for ${x.made}, asked ${x.sync}, which is ${if w.b.d.what(x.sync) is .Some(k) { if k == .Shown { "that" } else { "something else" } } else { "gone" }} here and ${if w.c.is(x.sync) == .Free { "free" } else { "taken" }} there") }
+    out
+}
+
+/// At rest: what is wrong, if anything.
+priv fn Walk.check(mut w: Walk) needs { std.sys.Fs, std.os.Libc } {
+    if w.wrong != "" || w.c.wrong != "" { return }
+    for i in 0..w.asks.len() { if !w.asks[i].answered { return w.fail("wish ${i} is never answered (${w.b.trials.len()} trials, ${w.b.waiters.len()} waiters, ${w.b.arts.len()} pictures, ${w.askers.len()} clients${w.stands()})") } }
+    let (glasses, shown): (u64, u64) = (0, 0)
+    for d in w.c.desks {
+        let why = w.differs(d)
+        if why != "" { return w.fail(why) }
+        if w.c.glass(d.number) is .Some(g) {
+            glasses += 1
+            if w.c.glasses[g].px.len() > 0 { shown += 1 }
+            if !w.c.glasses[g].fits { return w.fail("what ${d.name} shows is not as large as it is") }
+        }
+    }
+    // Nothing is kept of what is over.
+    let scales = if w.c.has[3] && w.c.has[5] { glasses } else { 0 }
+    for (what, name, most) in [(Is.Surface, "surfaces", glasses), (.Layer, "layers", glasses), (.Viewport, "viewports", if w.c.has[3] { glasses } else { 0 }), (.Fraction, "scales", scales), (.Region, "regions", 0), (.Buffer, "buffers", shown), (.Frame, "frames", 0)] { if w.c.count(what) != most { return w.fail("${w.c.count(what)} ${name} are left, not ${most}") } }
+    if w.c.leaving.len() > 0 { return w.fail("workspaces that are gone are not let go of") }
+    if w.b.trials.len() > 0 || w.b.waiters.len() > 0 { return w.fail("the daemon still waits for something") }
+    if w.b.choices.wishes.any({ x => x.workspace is .Some(_) && x.show is .None }) { return w.fail("it is kept that a workspace has nothing") }
+    if w.c.count(.Pool) > w.b.arts.len() { return w.fail("pools are left of pictures that are gone") }
+    // The copies for others.
+    let (locks, frosts) = ("", "")
+    // Outputs without a surface keep the copy they had.
+    let left: Vec<str> = []
+    for h in w.b.heads {
+        let .Some(d) = w.c.desks.find_index({ d => d.number == h.global }) else { return w.fail("an output that is gone is kept") }
+        let d = w.c.desks[d].clone()
+        if w.c.version < 4 { continue }
+        let due = w.due(d)
+        if d.closed >= 2 { left.push(d.name.clone()) }
+        if due == .Nothing || d.closed >= 2 { continue }
+        let (lock, frost) = ("${w.dir}/lock/output-${h.id - 1}.png", "${w.dir}/frost/output-${h.id - 1}.bgra")
+        locks.push("${d.name}\t${lock}\n")
+        frosts.push("${d.name}\t${frost}\n")
+        let head = b"SCBD".to_vec()
+        let (size, logical) = (w.pixels(d), d.logical())
+        let own = if due is .Plain { .. } { Size { w: 1, h: 1 } } else { size }
+        for x in [1u32, logical.w, logical.h, own.w, own.h] { head.push_u32_le(x) }
+        match due {
+            .Plain { color } => {
+                head.push_bytes([color.b, color.g, color.r, 255])
+                // One color looks the same at any size, so it may be of one that it had.
+                let own = std.sys.Fs.read(lock) ?? []
+                let of = if d.past.len() > 0 && own.len() > 24 { Size { w: own[18].to_u32() * 256 + own[19].to_u32(), h: own[22].to_u32() * 256 + own[23].to_u32() } } else { size }
+                let good = own.view_of().eq(lock_plain(color, of))
+                if !good { return w.fail("the lock screen of ${d.name} has another color") }
+            }
+            .Picture { n } => {
+                for _ in 0..FROST { head.push(n.to_u8()) }
+                let own: Vec<u8> = []
+                for _ in 0..LOCK { own.push(n.to_u8() + 100) }
+                if !(std.sys.Fs.read(lock) ?? []).view_of().eq(own) { return w.fail("the lock screen of ${d.name} has another picture than ${n}") }
+            }
+            .Nothing => {}
+        }
+        if !(std.sys.Fs.read(frost) ?? []).view_of().eq(head) { return w.fail("the panels of ${d.name} have another backdrop") }
+    }
+    for (dir, index) in [("lock", locks), ("frost", frosts)] {
+        let said = std.text.from_utf8_lossy(std.sys.Fs.read("${w.dir}/${dir}/index") ?? [])
+        let (kept, own): (u64, str) = (0, "")
+        for line in said.split("\n") {
+            if line == "" { continue }
+            kept += 1
+            if !left.contains(line.split("\t")[0]) { own.push("${line}\n") }
+        }
+        if own != index { return w.fail("the index of ${dir} is ${said}, not ${index}") }
+        if (std.os.list_dir("${w.dir}/${dir}") ?? []).len() != kept + (if (try std.sys.Fs.read("${w.dir}/${dir}/index")) is .Ok(_) { 1 } else { 0 }) { return w.fail("files are left in ${dir}") }
+    }
+}
+
+/// The files this process has open.
+priv fn opened() -> Vec<str> needs { std.os.Libc, std.sys.Fs } {
+    let out: Vec<str> = []
+    for fd in 0..256i32 { if (std.os.Libc.fcntl(fd, 1, 0i32) ?? -1) >= 0 { out.push("${fd} is ${std.sys.Fs.read_link("/proc/self/fd/${fd}") ?? "?"}") } }
+    out
+}
+
+/// Two ends of a stream, as a compositor's socket is.
+fn streams() -> (i32, i32) needs { std.os.Libc } fails { std.os.Errno } {
+    let (a, b) = std.os.unix_pair_nonblocking()?
+    (std.os.into_raw(move a), std.os.into_raw(move b))
+}
+
+priv fn storm(seed: u64, steps: u64, dir: str, mut tale: Vec<str>) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { scootkit.control.Unusable, scootkit.wire.Lost, Refused, std.os.Errno, std.sys.IoError } {
+    let before = opened()
+    let t = std.tape.fresh(seed)
+    // Each does without something else, but the first ones.
+    let has = [true; 7]
+    if seed % 5 > 1 { has[[3u64, 4, 5][t.pick(3)]] = false }
+    if !has[3] { has[5] = false }
+    let version: u32 = if seed % 7 == 6 { [1u32, 2, 3][t.pick(3)] } else { 4 }
+    let (ours, theirs) = streams()?
+    let words: Vec<str> = []
+    let (keeper, _) = Keeper.open("none", mut words)
+    keeper.file = .Some("${dir}/state.json")
+    std.os.mkdir_all("${dir}/slides")?
+    for name in ["1", "2", "3"] { std.sys.Fs.write("${dir}/slides/${name}", b"")? }
+    // However busy the machine is, a file that is there is seen.
+    let b = Daemon { d: scootkit.display.Display.on(ours), server: scootkit.control.Server.claim("test", "${dir}/s.sock")?, keeper, look_ms: 60_000, lister: ["sh", "-c", "exec sleep 60"] }
+    b.folders.push(Folder.open(.Lock, "${dir}/lock", mut words))
+    b.folders.push(Folder.open(.Frost, "${dir}/frost", mut words))
+    b.registry = b.d.registry(.Registry)
+    let _ = b.d.sync(.Listed)
+    let (bell, other) = scootkit.sys.pair()?
+    std.os.write_raw_all(other, b"!")?
+    let w = Walk { b, c: Screens.new(theirs, has, version), dir: dir.clone(), bell }
+    for name in ["A", "B"] { if t.pick(4) > 0 {
+        let (size, part, turned) = (some_size(mut t), w.part(mut t), t.pick(4) == 0)
+        let number = w.c.plug(name, size, part, turned)
+        w.c.group(number, ["1", "web"])
+        w.tale.push("${name} is ${size.w}x${size.h} at ${part}")
+    } }
+    w.rest()?
+    for i in 0..steps {
+        match t.pick(6) {
+            0 | 1 => w.ask(mut t)?
+            2 => if t.pick(3) == 0 { w.slide()? } else { w.stir(mut t) }
+            _ => {}
+        }
+        w.serve(mut t)?
+        w.step()?
+        w.hear()
+        if i % 20 == 19 {
+            w.tale.push("rest")
+            w.rest()?
+            w.check()
+        }
+        if w.wrong != "" || w.c.wrong != "" { break }
+    }
+    w.rest()?
+    w.check()
+    let why = if w.wrong != "" { w.wrong.clone() } else { w.c.wrong.clone() }
+    for line in w.tale { tale.push(line.clone()) }
+    // As the daemon ends.
+    for n in 0..w.b.heads.len() { w.b.leave(n) }
+    for a in mut w.b.arts { a.drop(mut w.b.leaving) }
+    // The daemon need not see to it that they go, but this test counts the open files.
+    for c in mut w.b.leaving { c.kill() }
+    for l in mut w.b.listings { l.child.kill() }
+    for l in w.lookers { std.os.close_quiet(std.os.from_raw(l.socket)) }
+    for f in mut w.b.folders { f.close() }
+    w.b.server.release()
+    for k in w.workers { std.os.close_quiet(std.os.from_raw(k.socket)) }
+    for a in w.actors { std.os.close_quiet(std.os.from_raw(a.socket)) }
+    for a in w.askers { std.os.close_quiet(std.os.from_raw(a.socket)) }
+    w.keep()
+    w.c.end()
+    std.os.close_quiet(std.os.from_raw(ours))
+    std.os.close_quiet(std.os.from_raw(bell))
+    std.os.close_quiet(std.os.from_raw(other))
+    let after = opened()
+    if why == "" && after.len() != before.len() { return "files stay open: ${std.text.join(after, ", ")}" }
+    why
+}
+
+/// The storms to play: these few, or with STORM=N that one and with STORM=N-M those from
+/// the one to the other, which are longer; STORM_STEPS says how long.
+priv fn plays(few: [u64], short: u64) -> (Vec<u64>, u64) needs { std.sys.Env } {
+    let said = std.sys.Env.var("STORM") ?? ""
+    let steps = std.num.parse_u64(std.sys.Env.var("STORM_STEPS") ?? "") ?? (if said == "" { short } else { 160 })
+    if said == "" { return (few.to_vec(), steps) }
+    let ends = said.split("-")
+    let from = std.num.parse_u64(ends[0]) ?? 0
+    let to = if ends.len() < 2 { from } else { std.num.parse_u64(ends[1]) ?? from }
+    let seeds: Vec<u64> = []
+    for seed in from..std.num.max(to, from) + 1 { seeds.push(seed) }
+    (seeds, steps)
+}
+
+test "whatever is wished for and whatever happens to the screens, at rest each shows the newest wish for it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let (seeds, steps) = plays([0u64, 1, 2, 3, 4, 5, 6, 109, 128, 130, 200, 480, 680, 1307, 3804], 80)
+        for seed in seeds { std.r#test.with_temp_dir("bg") { dir =>
+            let tale: Vec<str> = []
+            std.sys.Stdio.eprintln("the wallpaper STORM=${seed}")
+            let why = storm(seed, steps, dir, mut tale)?
+            if why != "" {
+                for line in tale { std.sys.Stdio.eprintln(line) }
+                std.r#test.fail_msg("STORM=${seed}: ${why}")
+            }
+        }? }
+    }
+}

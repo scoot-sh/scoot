@@ -59,8 +59,8 @@ fn Head.pave(mut h: Head, mut card: scoot.drm.Card, mut g: scoot.glass.Gpu, take
         l.kind += 1
     }
     // Memory is what it falls back to, and has buffers again then.
-    for d in h.buffers { h.old.push(d) }
-    h.buffers = [scoot.drm.Dumb {}; 2]
+    let seen = h.old.len()
+    h.put_by(mut card, seen)
     h.monitor = h.monitor.anew(whole(h.way))
     h.hand = scoot.paint.Hand.new()
     h.lane = .Some(l)
@@ -128,7 +128,7 @@ fn Head.unpave(mut h: Head, mut card: scoot.drm.Card) needs { Screen } {
     h.unpaved = false
     h.monitor = h.monitor.anew(whole(h.way))
     h.hand = scoot.paint.Hand.new()
-    h.buffers = pair(mut card, h.way) catch { std.os.Errno { code } => { say("no buffers for ${h.name}: ${spelled(code)}"); h.monitor.sleep(); [scoot.drm.Dumb {}; 2] } }
+    h.buffers = pair(mut card, h.way) catch { std.os.Errno { code } => { say("no buffers for ${h.name}: ${spelled(code)}"); h.lost = true; h.monitor.sleep(); [scoot.drm.Dumb {}; 2] } }
 }
 
 /// What the client's image in `p` is to this screen, of which `from` is shown.
@@ -265,7 +265,7 @@ priv fn Head.try_ways(mut h: Head, mut l: Lane, mut card: scoot.drm.Card, mut g:
     if h.monitor.is_lit() {
         if scoot.route.cover(p.plan.shown, width, height, locked) is .One { piece } { over = l.guest(p.plan.shown[piece], p.plan.shown[piece].from, width, height, mut card, mut g) }
         // What was set in the old way might not be put out with a plane on it.
-        if l.pair.mid.plane != 0 && h.levers is .Some(_) && l.feed.pick(p.plan.shown, locked, h.news) is .Some(i) {
+        if l.pair.mid.plane != 0 && h.levers is .Some(_) && !h.old_way && l.feed.pick(p.plan.shown, locked, h.news) is .Some(i) {
             part = .Some(i)
             let x = p.plan.shown[i]
             place = x.seen

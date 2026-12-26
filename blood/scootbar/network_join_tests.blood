@@ -17,24 +17,25 @@ test "the network picked is the one that was shown, whatever came since" {
         let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("join")?)}/name"
         let s = Settings { connect: ["sh", "-c", "printf %s \"$1\" > ${path}", "sh"] }
         let w = Network.off()
+        let leaving: Vec<scootkit.proc.Child> = []
         w.nets.heard = air(["One", "", "Two `; $(x) names"])
         let rows = scootbar.sheet.Sheet {}
         // Nothing was shown: there is nothing to pick.
-        assert w.join(s, 0) == "no such network"
+        assert w.join(s, 0, mut leaving) == "no such network"
         w.sheet(s, mut rows)
         assert rows.rows.len() == 2
         w.nets.heard = air(["Three", "Two `; $(x) names", "One"])
-        assert w.join(s, 2) == "no such network" && w.join(s, -1) == "no such network"
-        assert w.join(s, 1) == ""
+        assert w.join(s, 2, mut leaving) == "no such network" && w.join(s, -1, mut leaving) == "no such network"
+        assert w.join(s, 1, mut leaving) == ""
         wait(w.joining)
         w.joined()
         assert w.joining.pid == 0
         assert (std.sys.Fs.read(path)?.to_str() ?? "") == "Two `; $(x) names"
         w.nets.heard = air(["Three"])
-        assert w.join(s, 1) == "that network is no longer seen; open the list again"
+        assert w.join(s, 1, mut leaving) == "that network is no longer seen; open the list again"
         w.nets.heard = air(["Two `; $(x) names"])
-        assert w.join(Settings { connect: [] }, 1) == "no connect command configured"
-        assert w.join(Settings { connect: ["/nonexistent"] }, 1) == "cannot start the connect command"
+        assert w.join(Settings { connect: [] }, 1, mut leaving) == "no connect command configured"
+        assert w.join(Settings { connect: ["/nonexistent"] }, 1, mut leaving) == "cannot start the connect command"
     }
 }
 
@@ -42,20 +43,57 @@ test "a second network ends the wait for the first" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let s = Settings { connect: ["sh", "-c", "exec sleep 30", "sh"] }
         let w = Network.off()
+        let leaving: Vec<scootkit.proc.Child> = []
         w.nets.heard = air(["One", "Two"])
         let rows = scootbar.sheet.Sheet {}
         w.sheet(s, mut rows)
-        assert w.join(s, 0) == ""
+        assert w.join(s, 0, mut leaving) == ""
         let first = w.joining.pid
-        assert w.join(s, 1) == "" && w.joining.pid != first && first > 0
-        // It is gone, and nobody waits for it.
+        assert w.join(s, 1, mut leaving) == "" && w.joining.pid != first && first > 0
+        scootkit.proc.see_off(mut leaving)
         let there = try {
             let _ = scootkit.sys.Sys.kill(first, 0)?
             true
         } catch { std.os.Errno { .. } => false }
         assert !there
-        w.close()
+        w.close(mut leaving)
         assert w.joining.pid == 0
+    }
+}
+
+test "a command that cannot end keeps nobody, until there are too many" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let s = Settings { connect: ["true"], menu: ["true"] }
+        let w = Network.off()
+        let leaving: Vec<scootkit.proc.Child> = []
+        w.nets.heard = air(["One"])
+        let rows = scootbar.sheet.Sheet {}
+        w.sheet(s, mut rows)
+        let all: Vec<i32> = []
+        while leaving.len() < scootkit.proc.MOST_LEAVING {
+            let c = scootkit.proc.undying(6)?
+            all.push(c.pid)
+            let full = all.len() == scootkit.proc.MOST_LEAVING
+            // The menu and the joining, by turns.
+            if all.len() % 2 == 0 {
+                w.menu = c
+                assert w.act(s, "menu", .None, mut leaving) == if full { CROWDED } else { "" }
+            } else {
+                w.joining = c
+                assert w.join(s, 0, mut leaving) == if full { CROWDED } else { "" }
+            }
+            assert leaving.len() == all.len()
+            if w.menu.pid != 0 { wait(w.menu) }
+            if w.joining.pid != 0 { wait(w.joining) }
+        }
+        assert w.act(s, "menu", .None, mut leaving) == CROWDED && w.join(s, 0, mut leaving) == CROWDED
+        let _ = leaving.try_remove(0)
+        w.menu = scootkit.proc.undying(6)?
+        w.close(mut leaving)
+        assert w.menu.pid == 0 && leaving.len() == scootkit.proc.MOST_LEAVING
+        for c in leaving { let _ = scootkit.sys.Sys.kill(c.pid, 9)? }
+        let _ = scootkit.sys.Sys.kill(all[0], 9)?
+        scootkit.proc.see_off(mut leaving)
     }
 }
 

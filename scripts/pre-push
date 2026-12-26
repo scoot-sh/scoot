@@ -27,10 +27,11 @@ seconds:
   ci.yml, a Cargo.toml or the script changed.
 - release-plz crates: scripts/check-release-plz-crates, when
   release-plz.toml or a crate's Cargo.toml changed. Needs the v* tags.
-- Blood names: blood/bench/names.py, `blood/bench/plants --check` and
-  blood/bench/outside-numbers.py (no name of a script or page that is gone, no
-  planted bug whose text is gone, no arithmetic that a number from outside
-  could make trap), when anything under blood/ changed. Seconds, without
+- Blood names: blood/bench/names.py, `blood/bench/plants --check`,
+  blood/bench/outside-numbers.py and `blood/bench/red-test.sh --list` (no name
+  of a script or page that is gone, no planted bug whose text is gone, no
+  arithmetic that a number from outside could make trap, no script that
+  red.txt does not know), when anything under blood/ changed. Seconds, without
   Blood.
 - Blood tests: scripts/blood-test, when a file under blood/ that is not
   Markdown changed: seconds after an edit, a minute or two from nothing.
@@ -350,8 +351,9 @@ def plan(root, paths, title, title_is_a_guess=False, quick=False):
     blood = [p for p in paths if p.startswith("blood/") or p in ("scripts/blood-test", "scripts/blood-fresh", "scripts/blood-trim")]
     if blood:
         def blood_names():
-            for check in (["blood/bench/names.py"], ["blood/bench/plants", "--check"], ["blood/bench/outside-numbers.py"]):
-                status, output = run([sys.executable, *check], root)
+            for check in ([sys.executable, "blood/bench/names.py"], [sys.executable, "blood/bench/plants", "--check"],
+                          [sys.executable, "blood/bench/outside-numbers.py"], ["bash", "blood/bench/red-test.sh", "--list"]):
+                status, output = run(check, root)
                 if status != PASS:
                     break
             return status, output

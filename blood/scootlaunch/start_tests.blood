@@ -34,3 +34,11 @@ test "what was started is told as agents read it" {
     assert Report { end: .Loose, pid: 7, key: "" }.json() == "{\"ok\":true,\"pid\":7}\n"
     assert Report { end: .Alone, pid: 7, key: "" }.json() == "{\"ok\":true,\"detached\":true}\n" && Report { end: .Activated, key: "" }.json() == "{\"ok\":true,\"activated\":true}\n"
 }
+
+test "an action of an entry is started by its own name and command, and counted apart" {
+    let e = scootlaunch.entry.Entry { id: "a.desktop", name: "Able", exec: ["able"], bus: true, workdir: "/w", actions: [scootlaunch.entry.Action { id: "one", name: "One", exec: ["1"] }, scootlaunch.entry.Action { id: "two", name: "Two", exec: ["able", "--two"] }] }
+    for (which, key, action, last) in [(Option<u64>.None, "a.desktop", "", "able"), (.Some(0), "a.desktop#one", "one", "1"), (.Some(1), "a.desktop#two", "two", "--two")] {
+        let j = Job.entry(e, which)
+        assert j.key == key && j.action == action && j.argv[j.argv.len() - 1] == last && j.name == "a.desktop" && j.folder == "/w" && j.by_bus
+    }
+}

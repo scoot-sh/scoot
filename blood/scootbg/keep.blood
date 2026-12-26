@@ -135,8 +135,9 @@ pub fn Keeper.ready(mut k: Keeper, mut words: Vec<str>) needs { std.sys.Env, std
         if got <= 0 { break }
         if k.said.len() < 65536 { k.said.push_bytes(part[0..got.to_u64()]) }
     }
-    let _ = k.child.over(true)
+    let ended = k.child.over(true) ?? 0
     k.child.shut()
+    if ended != 0 && k.said.len() == 0 { words.push("cannot save the wallpaper: writing it ended early (${scootkit.proc.how(ended)})") }
     if k.said.len() > 0 { words.push(std.text.from_utf8_lossy(k.said)) }
     k.said.clear()
     k.next(mut words)

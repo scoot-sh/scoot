@@ -2,7 +2,7 @@
 /// finds by name.
 namespace scoot_gl
 
-pub extern service Loader {
+pub extern service Linker {
     // Numbers, as either may be 0: a null `Ptr` ends the program at the call.
     fn dlopen(name: std.ffi.CStr, flags: i32) -> u64 = "dlopen"
     fn dlsym(library: u64, name: std.ffi.CStr) -> u64 = "dlsym"
@@ -10,6 +10,23 @@ pub extern service Loader {
     fn address(@ptr dst: [u8], @ptr src: [u8], n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memmove"
     fn copy(@ptr mut dst: [u8], src: u64, n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memcpy"
     fn length(text: u64, most: std.ffi.CSize) -> std.ffi.CSize = "strnlen"
+}
+
+/// Whoever has the libraries: the system, or in a test drivers that keep books.
+pub service Loader {
+    fn dlopen(name: std.ffi.CStr, flags: i32) -> u64;
+    fn dlsym(library: u64, name: std.ffi.CStr) -> u64;
+    fn address(bytes: [u8]) -> u64;
+    fn copy(mut dst: [u8], src: u64);
+    fn length(text: u64, most: u64) -> u64;
+}
+
+pub layer Loader.Live: Loader needs { Linker } {
+    fn dlopen(name: std.ffi.CStr, flags: i32) -> u64 { Linker.dlopen(name, flags) }
+    fn dlsym(library: u64, name: std.ffi.CStr) -> u64 { Linker.dlsym(library, name) }
+    fn address(bytes: [u8]) -> u64 { Linker.address(bytes, bytes, std.ffi.CSize.from_u64(0)).raw() }
+    fn copy(mut dst: [u8], src: u64) { let _ = Linker.copy(mut dst, src, std.ffi.CSize.from_u64(dst.len())) }
+    fn length(text: u64, most: u64) -> u64 { Linker.length(text, std.ffi.CSize.from_u64(most)).to_u64() }
 }
 
 /// One operation for each shape of function; `fp` says which it is.
@@ -261,13 +278,12 @@ pub fn touch() -> (bool, bool) needs { Loader, Driver } {
 /// A C string the driver keeps.
 fn said(at: u64) -> str needs { Loader } {
     if at == 0 { return "" }
-    let n = Loader.length(at, std.ffi.CSize.from_u64(65_536))
-    let text: Vec<u8> = Vec.zeroed_u8(n.to_u64())
-    let _ = Loader.copy(mut text, at, n)
+    let text: Vec<u8> = Vec.zeroed_u8(Loader.length(at, 65_536))
+    Loader.copy(mut text, at)
     std.text.from_utf8_lossy(text)
 }
 
-fn address_of(bytes: [u8]) -> u64 needs { Loader } { Loader.address(bytes, bytes, std.ffi.CSize.from_u64(0)).raw() }
+fn address_of(bytes: [u8]) -> u64 needs { Loader } { Loader.address(bytes) }
 
 /// A signed number as OpenGL's functions take it.
 fn bits(n: i64) -> u32 { (n & 0xffff_ffff).to_u32() }

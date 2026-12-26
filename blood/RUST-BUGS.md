@@ -67,6 +67,9 @@ in e1c2ab9c6, as `blood/*.md`.
 | S24 | Under `--nested`, a host window that goes to another size and back within one frame keeps the wrong one | read | `compositor/nested.rs`, `pending_resize` |
 | S25 | One output's new scale tells every program everything about all outputs again | live | `compositor/output_scale.rs` |
 | S26 | What was known of unplugged outputs is kept for ever | read | `compositor/reconnect.rs` |
+| S61 | A night light that ends while another session has the screen leaves its colors there after the return, until the next one starts; and colors that the other session left on a screen stay, as nobody sets a table when it is lit again | read | `compositor/gamma_control.rs`, `restore_default`: refused, and not tried again |
+| S62 | If the card is not given back at the return from another session, or its buffers cannot be made just then, the screens stay dark until the user goes away and back once more | read | `compositor/tty/reconnect.rs`, `tty/mod.rs`, `reacquire_master`: nothing asks again by itself |
+| S63 | A screen that is off is put out by its connector's switch alone. If another session had its controller show something on a second screen, that stays there | read | `compositor/tty/mod.rs`, `set_power` |
 
 ### Pictures
 
@@ -176,6 +179,7 @@ in e1c2ab9c6, as `blood/*.md`.
 | B18 | All programs with words: a variable CFF font of several parts is drawn with the routines of its first part, and the regions a part begins with are passed over. Noto CJK has neither | read | `ttf-parser` 0.25.1, `cff2.rs` |
 | B19 | A reload that changes more than looks (the height, the lists of modules, a table) forgets what `scootbar msg set` said to push modules and the bell's count: they show their placeholder until somebody says it again | live | `modules/push`, `modules/bell` |
 | B20 | **No bar at all** after a login with one wrong line in `bar.toml`, or a `font` in it that is gone: it ends with 1, and its words go to a log that nobody looks at | live | `main.rs`, `run_daemon`: `return ExitCode::FAILURE` |
+| B21 | An output that gets another name while the bar runs keeps the bar of its old name's `[output]` table until the next reload. Before an output has said its name both put up nothing | read | `daemon/surfaces.rs`: `Event::Name` only notes it, `place` runs at the settle and at reloads |
 
 ## scootlaunch
 
@@ -226,6 +230,7 @@ in e1c2ab9c6, as `blood/*.md`.
 | G6 | Login: on low outputs the list of people hangs over the lower edge and a refusal lifts the session button over the upper; a long name leaves the window (**the last in Blood too**) | live | `screen/pick.rs` |
 | G7 | Login: on tall outputs the people start in the wrong place; the caret is not painted again when a power button goes | live | `screen` |
 | G8 | Login: `login --session` reads desktop files less strictly than the list; the help of `session` leaves out `--journal` | read; live | `login.rs`, `cli.rs` |
+| G9 | Lock: after "The password could not be checked. Try again." or a closed account's words, a letter typed and erased has it say "That password didn't work. Try again.", though none was refused | read | `scootlock/src/view.rs`, `auth/policy.rs` |
 
 ## scootbg
 

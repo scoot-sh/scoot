@@ -301,10 +301,10 @@ test "a clock that was let go comes back with the next minute, and the card stay
 
 test "the ground kept for the keys is the ground, and only from the first key on" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        for look in [scootui.draw.look.Look.default(), scootui.draw.look.Look { side: .Center, ..scootui.draw.look.Look.default() }] {
+        for (look, wide, high) in [(scootui.draw.look.Look.default(), 1280i64, 720i64), (scootui.draw.look.Look { side: .Center, ..scootui.draw.look.Look.default() }, 1280, 720), (scootui.draw.look.Look.default(), 720, 1280)] {
             let (k, l) = (kit(look)?, kit(look)?)
-            let a = scootui.draw.screen.Screen.fit(1280, 720, 1, mut k, .None)
-            let b = scootui.draw.screen.Screen.fit(1280, 720, 1, mut l, .None)
+            let a = scootui.draw.screen.Screen.fit(wide, high, 1, mut k, .None)
+            let b = scootui.draw.screen.Screen.fit(wide, high, 1, mut l, .None)
             let at = if a.bands[0].holds.card { 0u64 } else { 1 }
             let card = idle()
             card.row = .Line { kind: .Hint, text: "Type your password to unlock" }
@@ -325,7 +325,100 @@ test "the ground kept for the keys is the ground, and only from the first key on
                 let two = b.paint(at, CARD, mut l, noon(), .Some(card), 100 + step * 16)
                 assert one == two && a.bands[at].layer.pixels == b.bands[at].layer.pixels
             }
+            // What was kept is the same place of the bare screen. Upright that begins beside the band's edge.
+            let bare: Vec<u8> = []
+            let (kept, rect) = (a.bands[at].kept, a.bands[at].rect)
+            a.strip(.None, 0, high, mut bare)
+            assert (kept.x > 0) == (high == 1280)
+            for y in 0..kept.h {
+                let (from, row) = ((((rect.y + kept.y + y) * wide + rect.x + kept.x) * 4).to_u64(), (y * kept.w * 4).to_u64())
+                let long = (kept.w * 4).to_u64()
+                assert a.bands[at].ground.view_of()[row..row + long].eq(bare.view_of()[from..from + long])
+            }
             assert a.bands[at].ground.len() > 0 && a.bands[at].ground.len() < a.bands[at].layer.pixels.len()
         }
+    }
+}
+
+test "a layout without a letter has no badge" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let k = kit(scootui.draw.look.Look.default())?
+        let s = scootui.draw.screen.Screen.fit(1280, 720, 1, mut k, .None)
+        let card = idle()
+        let plain = shown(mut s, mut k, card, 0)
+        card.layout = "de"
+        assert shown(mut s, mut k, card, 0) != plain
+        card.layout = " \t"
+        assert shown(mut s, mut k, card, 0) == plain
+    }
+}
+
+test "the mark on what is selected reaches as far past the last dot as before the first" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let look = scootui.draw.look.Look.default()
+        let k = kit(look)?
+        let s = scootui.draw.screen.Screen.fit(1280, 720, 1, mut k, .None)
+        let card = idle()
+        card.state = .Typing
+        card.reduced_motion = true
+        card.mask = secret.line.Mask { chars: 5, caret: 5, all: true }
+        let _ = shown(mut s, mut k, card, 0)
+        let _ = shown(mut s, mut k, card, 5000)
+        let (pixels, wide, at) = (s.bands[1].layer.pixels.clone(), s.bands[1].layer.width, s.place.card.field.within(s.bands[1].rect))
+        let (accent, dot) = (look.accent, look.background)
+        let (a, d) = (accent.r.to_u32() << 16 | accent.g.to_u32() << 8 | accent.b.to_u32(), dot.r.to_u32() << 16 | dot.g.to_u32() << 8 | dot.b.to_u32())
+        let (marks, dots): (Vec<i64>, Vec<i64>) = ([], [])
+        for x in at.x + at.h / 4..at.right() - at.h {
+            let word = std.bytes.load_u32_le(pixels, (((at.y + at.h / 2) * wide + x) * 4).to_u64()) & 0xffffff
+            if word == a { marks.push(x) }
+            if word == d && marks.len() > 0 { dots.push(x) }
+        }
+        if marks.len() == 0 || dots.len() == 0 { let (seen, was) = ("", 0u32); for x in at.x..at.right() { let v = std.bytes.load_u32_le(pixels, (((at.y + at.h / 2) * wide + x) * 4).to_u64()) & 0xffffff; if v != was { seen.push(" ${x}:${v}"); was = v } }; std.r#test.fail_msg("no ${a} or ${d} at ${at.x},${at.y} ${at.w}: ${seen}") }
+        // Rounding at a dot's side may take a pixel.
+        let (before, after) = (dots[0] - marks[0], marks[marks.len() - 1] - dots[dots.len() - 1])
+        if before < 2 || before - after > 1 || after - before > 1 { std.r#test.fail_msg("${before} before and ${after} after: ${marks} ${dots}") }
+    }
+}
+
+const LIGHT: str = "text-side = \"right\"\nmotion = \"ease-out\"\n[colors]\nbackground = \"#f4f1ea\"\nforeground = \"#22201c\"\nsurface = \"#ffffff\"\naccent = \"#0a5fb4\"\nurgent = \"#b3261e\"\n"
+
+// The sums are again of what bench/lock-pixels-rust painted the same.
+test "messages that take each other's place are the Rust program's, on paper too" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let k = kit(scootui.draw.look.Look.parse(std.bytes.of_str(LIGHT)).look)?
+        let s = scootui.draw.screen.Screen.fit(2560, 1440, 2, mut k, .None)
+        let card = idle()
+        card.name = "Steve Yackey"
+        let sums: Vec<u64> = [shown(mut s, mut k, card, 0).1]
+        card.state = .Typing
+        card.mask = secret.line.Mask { chars: 7, caret: 7, all: false }
+        card.row = .Line { kind: .Hint, text: "Capitals count" }
+        for now in [1000u64, 2000] { sums.push(shown(mut s, mut k, card, now).1) }
+        card.row = .Line { kind: .Error, text: "That did not work\nTry again" }
+        card.caps_lock = true
+        card.state = .Failed
+        card.elapsed_ms = 90
+        for now in [2060u64, 2120, 3000] { sums.push(shown(mut s, mut k, card, now).1) }
+        card.row = .Line { kind: .Warning, text: "The battery is low" }
+        card.state = .Typing
+        card.elapsed_ms = 0
+        for now in [3060u64, 4000] { sums.push(shown(mut s, mut k, card, now).1) }
+        card.row = .Empty
+        card.mask = secret.line.Mask { chars: 7, caret: 2, all: true }
+        for now in [4060u64, 5000] { sums.push(shown(mut s, mut k, card, now).1) }
+        assert sums == [8525481712403598487, 9764135893207302029, 11629791388157264822, 12336942172533044120, 13027420202237829502, 12472574694538984054, 6530835286737961741, 5075343044212399525, 1885261768537549541, 1745977528646602899]
+    }
+}
+
+test "without a font the screen is the Rust program's" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let k = scootui.draw.screen.Kit.new(scootui.draw.look.Look.parse(std.bytes.of_str(LIGHT)).look, scootui.draw.text.Text.none(), "steve", "Steve Yackey")
+        let s = scootui.draw.screen.Screen.fit(1280, 720, 1, mut k, .None)
+        let card = idle()
+        card.state = .Typing
+        card.mask = secret.line.Mask { chars: 7, caret: 7, all: false }
+        assert shown(mut s, mut k, card, 0).1 == 2993875093676434401
+        card.state = .Checking
+        assert shown(mut s, mut k, card, 100).1 == 16001470053632627420
     }
 }

@@ -30,3 +30,41 @@ test "of a picture that is no square its middle is taken" {
         } }
     }
 }
+
+/// The square's channel `k` at `x`, `y`, no further out than its edge.
+priv fn shown(square: [u8], side: i64, x: i64, y: i64, k: u64) -> f64 { square[((std.num.clamp(y, 0, side - 1) * side + std.num.clamp(x, 0, side - 1)) * 4).to_u64() + k].to_f64() }
+
+test "a picture of any size is the mean of what a pixel covers, or lies between its nearest" {
+    assert prove.flaw(verify.check(seed: 5, trials: 60) { mut t =>
+        let (width, height) = (1 + t.pick(40).to_i64(), 1 + t.pick(40).to_i64())
+        let pixels: Vec<u8> = []
+        for _ in 0..width * height * 4 { pixels.push_byte(t.pick(256).to_u8()) }
+        let a = Avatar.new("ann", "Ann")
+        a.take(pixels, width, height)
+        let crop = std.num.min(width, height)
+        let square: Vec<u8> = []
+        for y in 0..crop { for x in 0..crop { for k in 0i64..4 { square.push_byte(pixels[((((height - crop) / 2 + y) * width + (width - crop) / 2 + x) * 4 + k).to_u64()]) } } }
+        let disc = Disc.new(a, scootui.draw.look.Look.default(), true, 1 + t.pick(60).to_i64(), 1.0)
+        let (side, good) = (disc.side, true)
+        for y in 0..side { for x in 0..side {
+            let (dx, dy, r) = (x.to_f64() + 0.5 - side.to_f64() / 2.0, y.to_f64() + 0.5 - side.to_f64() / 2.0, side.to_f64() / 2.0)
+            let share = std.f64.clamp(r + 0.5 - (dx * dx + dy * dy).sqrt(), 0.0, 1.0)
+            for k in 0..4u64 {
+                let want: f64 = 0.0
+                if crop >= side {
+                    let n: f64 = 0.0
+                    for sy in y * crop / side..(y + 1) * crop / side { for sx in x * crop / side..(x + 1) * crop / side { want += shown(square, crop, sx, sy, k); n += 1.0 } }
+                    want = want / n
+                } else {
+                    let (u, v) = ((x.to_f64() + 0.5) * crop.to_f64() / side.to_f64() - 0.5, (y.to_f64() + 0.5) * crop.to_f64() / side.to_f64() - 0.5)
+                    let (left, top) = (u.floor().to_i64(), v.floor().to_i64())
+                    let (p, q) = (u - u.floor(), v - v.floor())
+                    want = (shown(square, crop, left, top, k) * (1.0 - p) + shown(square, crop, left + 1, top, k) * p) * (1.0 - q) + (shown(square, crop, left, top + 1, k) * (1.0 - p) + shown(square, crop, left + 1, top + 1, k) * p) * q
+                }
+                // Rounded twice.
+                if (disc.picture[((y * side + x) * 4).to_u64() + k].to_f64() - want * share).abs() > 1.01 { good = false }
+            }
+        } }
+        good
+    }) == ""
+}

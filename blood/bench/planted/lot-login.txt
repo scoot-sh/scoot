@@ -15,3 +15,134 @@
         f.asked = now
     } else { f.restart() }
 >>>>
+
+<<<< scootlock/lock.blood  # Locker.reader_said
+        std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { return } else { 0 }
+====
+        std.os.Errno { .. } => 0
+>>>>
+
+<<<< scootlock/lock.blood  # Locker.reader_over
+    l.reader[0].shut()
+    l.reader = []
+====
+    l.reader = []
+>>>>
+
+<<<< scootlock/core.blood  # Lock.step
+            if l.stage is .Again | .Failed { refused: false, .. } { l.stage = .Rest }
+====
+            if l.stage == .Again { l.stage = .Rest }
+>>>>
+
+<<<< scootlock/core.blood  # Lock.step
+        .Broke => { if l.checking() { l.stage = .Failed { since: now, refused: false } } }
+====
+        .Broke => { if l.checking() { l.stage = .Failed { since: now, refused: true } } }
+>>>>
+
+<<<< scootlock/core.blood  # Lock.step
+{ .Failed { since: now, refused: wrong } }
+====
+{ .Failed { since: now, refused: !wrong } }
+>>>>
+
+<<<< scootlock/lock.blood  # Locker.slept
+    l.edited(std.sys.Clock.now())
+====
+    l.tell(.Typed { filled: false }, std.sys.Clock.now())
+    l.recard()
+>>>>
+
+<<<< scootlock/backdrop.blood  # pick
+    let lines: u64 = 0
+====
+    let lines: u64 = 1
+>>>>
+
+<<<< scootlock/backdrop.blood  # capped
+        if std.sys.Fs.size(fd)? > max { fail std.sys.IoError { kind: .Invalid, path: path.clone() } }
+====
+>>>>
+
+<<<< scootlock/backdrop.blood  # capped
+        if std.sys.Fs.size(fd)? > max { fail std.sys.IoError { kind: .Invalid, path: path.clone() } }
+====
+        if std.sys.Fs.size(fd)? >= max { fail std.sys.IoError { kind: .Invalid, path: path.clone() } }
+>>>>
+
+<<<< scootlock/backdrop.blood  # capped
+    if move fault is .Some(e) { fail e }
+====
+>>>>
+
+<<<< scootlock/core.blood  # Lock.step
+            if was is .Open | .Over { return .Nothing }
+====
+>>>>
+
+<<<< scootlock/lock.blood  # Locker.look_ready
+    if l.ready < 0 { return }
+====
+>>>>
+
+<<<< scootlock/lock.blood  # Locker.compose
+    l.card.layout = l.shell.keyboard.layout()
+====
+>>>>
+
+<<<< scootlock/stage.blood  # words
+    if out.len() == 0 || out[0] == "" { fail Useless { why: "`screen-reader.command` must name a program first, like [\"orca\"]" } }
+====
+>>>>
+
+<<<< scoot-greet/controls.blood  # Controls.press
+            c.ring = false
+====
+>>>>
+
+<<<< scoot-greet/corner.blood  # Corner.rows_within
+    let fixed = c.px(8) + 2 * c.px(8) + c.px(24) - c.px(8)
+====
+    let fixed = c.px(8) + 2 * c.px(8) + c.px(24) + c.px(8)
+>>>>
+
+<<<< scoot-greet/corner_paint.blood  # Greeter.place_corner
+        g.trim.spots = .None
+====
+>>>>
+
+<<<< scoot-greet/corner_paint.blood  # Greeter.paint_chip
+    p.shade(mut g.trim.layer, p.shadow, body)
+====
+>>>>
+
+<<<< scoot-greet/people_row.blood  # Greeter.paint_menu
+            let at = (((if end == 0 { list.y } else { list.bottom() - fade }) + j) * g.trim.layer.width + list.x).to_u64() * 4
+====
+            let at = (((if end != 0 { list.y } else { list.bottom() - fade }) + j) * g.trim.layer.width + list.x).to_u64() * 4
+>>>>
+
+<<<< scoot-greet/powers.blood  # Powers.tell
+priv fn Powers.tell(mut p: Powers) needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    if p.link.len() == 0 { return }
+====
+priv fn Powers.tell(mut p: Powers) needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    if p.link.len() != 0 { return }
+>>>>
+
+<<<< scoot-greet/powers.blood  # Powers.heard
+            p.refused = power.refused(.Failed)
+====
+>>>>
+
+<<<< scoot-greet/trim.blood  # Greeter.find_places
+    for (top, drawn) in [(false, zoomed), (false, plain), (true, zoomed), (true, plain)] {
+====
+    for (top, drawn) in [(false, zoomed), (true, plain), (true, zoomed), (true, plain)] {
+>>>>
+
+<<<< scoot-greet/trim.blood  # Greeter.find_places
+        g.controls.sessions_last = c.chip_last()
+====
+>>>>

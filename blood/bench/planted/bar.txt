@@ -322,3 +322,26 @@ scootkit.strict.read(line)
 ====
 std.json.Doc.parse_bytes(line)
 >>>>
+
+<<<< scootbar/surfaces.blood  # a bar is put up by the settings of all outputs before its own has said its name
+b.hidden || !b.screens[n].known ||
+====
+b.hidden ||
+>>>>
+
+<<<< scootbar/wayland.blood  # an output that gets another name keeps the bar of its old one
+        b.screens[n].renamed = true
+====
+>>>>
+
+<<<< scootbar/bar.blood  # a client is remembered by its place among them
+.Client(b.server.id(i))
+====
+.Client(i)
+>>>>
+
+<<<< scootbar/modules.blood  # a command that a reload took away is asked for what it has to say
+if i < m.scripts.len() {
+====
+if true {
+>>>>

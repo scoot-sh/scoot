@@ -12,10 +12,18 @@ pub struct Slideshow {
     pub at: u64
     /// When, on the clock that never jumps.
     pub due: u64
+    /// The number of the wish whose file is next, while its folder is looked at; or 0.
+    pub waits: u64 = 0
+}
+
+/// The folder of a slideshow that runs, or that it is gone.
+fn still_there(dir: str) -> Vec<str> needs { std.os.Libc } fails { Refused } {
+    if !is_folder(dir) { fail refuse("${scootkit.words.debug(dir)} is not a directory any more") }
+    []
 }
 
 /// What is in a directory to be shown, in order of name.
-priv fn slides_in(dir: str, mut words: Vec<str>) -> Vec<str> needs { std.os.Libc } fails { Refused } {
+fn slides_in(dir: str, mut words: Vec<str>) -> Vec<str> needs { std.os.Libc } fails { Refused } {
     let shown = scootkit.words.debug(dir)
     let none = "; nothing was changed"
     if !is_folder(dir) { fail refuse("${shown} is not a directory any more${none}") }
@@ -57,8 +65,7 @@ pub fn shuffled(files: Vec<str>, draws: [u64]) -> Vec<str> {
     out
 }
 
-pub fn Slideshow.start(move of: Slides, move output: Option<str>, entrance: Entrance, now: u64, mut words: Vec<str>) -> Slideshow needs { std.os.Libc, std.sys.Random } fails { Refused } {
-    let files = slides_in(of.dir, mut words)?
+pub fn Slideshow.start(move of: Slides, move output: Option<str>, entrance: Entrance, move files: Vec<str>, now: u64) -> Slideshow needs { std.sys.Random } {
     if of.shuffle {
         let raw = std.sys.Random.bytes(files.len() * 8) catch { _ => std.Vec.zeroed_u8(files.len() * 8) }
         let draws: Vec<u64> = []
@@ -81,18 +88,14 @@ pub fn Slideshow.next(mut s: Slideshow, now: u64) -> Wish {
     w
 }
 
-/// Shows the next file, if it is time.
+/// Has the next file shown, if it is time and the folder is still there.
 pub fn Daemon.turn_slide(mut b: Daemon, now: u64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
-    let .Some(s) = b.slides else { return }
-    if now < s.due { return }
-    if !is_folder(s.of.dir) {
-        b.words.push("rotation: ${scootkit.words.debug(s.of.dir)} is not a directory any more; stopping the slideshow")
-        b.slides = .None
-        return
-    }
-    let next = s.clone()
-    let w = next.next(now)
+    let .Some(s) = b.slides.clone() else { return }
+    if now < s.due || s.waits != 0 { return }
+    let w = s.next(now)
     w.made = b.next_made()
-    b.slides = .Some(next)
-    b.adopt(w)
+    s.waits = w.made
+    let of = s.of.clone()
+    b.slides = .Some(s)
+    b.list(of, .None, w, now)
 }

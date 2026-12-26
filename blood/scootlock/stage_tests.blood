@@ -35,6 +35,10 @@ test "a file that cannot be used is told of and left, and none at all is no faul
             }
             let (own, well) = read_in(dir, "[screen-reader]\nkey = false\ncommand = [\"my-reader\", \"-x\"]\n")?
             assert well == "" && own.key == .Some(false) && own.command == ["my-reader", "-x"]
+            for none in ["[]", "[\"\"]"] {
+                let (s, why) = read_in(dir, "[screen-reader]\ncommand = ${none}\n")?
+                assert why.contains("must name a program first") && s.command == ["orca"]
+            }
             let (s, why) = read_in(dir, "[screen-reader]\nkey = 3\n")?
             assert why == "${dir}/scoot/lock.toml: `screen-reader.key` must be true or false; using the defaults" && s.command == ["orca"]
         }?

@@ -24,6 +24,7 @@ Run it:
     blood/bench/version.sh           # what a build is called
     blood/bench/package-plants.py    # the planted bugs
     nix build .#legacyPackages.x86_64-linux.scoot-blood-vm    # the login test, with KVM
+    nix build .#legacyPackages.x86_64-linux.scoot-vt-switch-vm    # terminal switches with Rust and Blood, with KVM
     nix build .#legacyPackages.aarch64-linux.scoot-blood-vm-slow    # the same without KVM, about 10 minutes
 
 
@@ -37,13 +38,20 @@ A test machine with the real greetd, cage, PAM, logind and systemd, and a made-u
 login screen, has a wrong password refused, logs in, checks logind's session and the user's targets,
 finds the bar and a terminal on the screen, types into it, locks, has a wrong password refused again,
 unlocks, logs out, kills the login screen once and sees it come back, and looks for passwords and
-crashes in the journal. It takes seven pictures. It passed on GitHub's x86-64 runner on 7bda1fe7f, in two minutes. It counts
+crashes in the journal. Between them: another terminal by the keys and back, asleep and awake (all but the
+sleep itself), lockers that are killed or cannot open again, a session typed on a text terminal that is ended and one that
+is killed, and the bar's clock over a night and a new time zone. All 17 steps passed on GitHub's x86-64 runner (run 51894326577). It counts
 crashes from greetd's restart on: `cage` can abort in the first seconds, before the machine has a keyboard. One round needs 2 GB of memory and 45 MB of disk beyond what the build has.
 
 When greetd starts before the kernel has a screen, cage ends and
 the text login takes over, as it is meant to. On this slow machine the test therefore starts greetd
 once more when the devices are there.
 
+
+`nix/vt-switch-vm-test.nix` switches to a text terminal and back six times, with Rust's scoot and with Blood's, and
+types 26 letters in the moment the terminal is back. In that run both came back each time, and of the letters
+3, 6, 7, 7, 7 were missing with Blood, 3, 7, 9, 7, 17 with Rust: typed before logind gave the session its keyboard. It is no
+part of CI.
 
 ## What holds
 
@@ -70,7 +78,7 @@ A change here starts no Rust job, and a Rust change none of these, on main neith
 | each push to a pull request | `blood`, 4 jobs: arm64 and x86-64, 2 halves each | `blood check` and every test, from nothing; once: names, planted bugs still fit, the tools' own tests | 2.5 to 3 each, 11 in all |
 | merge queue and main, if something of Blood changed; a pull request that changes what packages are made of | `blood-packages`, 2 jobs | builds, inspects and starts the packages; hostile clients for 45 s; on x86-64 a login in a NixOS machine | 4 to 5 on arm64, 6 to 7 on x86-64 |
 | the same | `blood-distro`, 2 jobs | Debian 12 and Fedora 43 on arm64, Debian 12 and Arch on x86-64: installed, used, removed | 5.5 on arm64, 6.5 to 7 on x86-64 |
-| at night, if something changed since the last green night | `blood-nightly.yml` | every planted bug in 8 parts, and those of the deb and rpm packages; both provers, storms for 20 minutes, `scoot --tty` on a pretended machine (`bench/seat.py`), the tests that need OpenGL (`TESTS.md`), two builds with the same bytes, the age of the order lists, every system | about 6 hours, an estimate |
+| at night, if something changed since the last green night | `blood-nightly.yml` | every planted bug in 8 parts, and those of the deb and rpm packages; both provers, storms for 20 minutes, hostile clients, files and programs (`bench/hostile/run.sh`), `scoot --tty` on a pretended machine (`bench/seat.py`), the tests that need OpenGL (`TESTS.md`), two builds with the same bytes, the age of the order lists, every system | about 6 hours, an estimate |
 
 **Measured on GitHub's runners** on 2026-12-25, in up to three runs by hand of `ci.yml`. A pull request has its answer in 3 to 4
 minutes when runners are free, 10 seconds of them the `changes` job. Beside all Rust jobs it was 6, as two halves waited for a

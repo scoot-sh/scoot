@@ -86,10 +86,7 @@ priv fn Bar.turn(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std
         let boxes = b.painter.text.trouble()
         if boxes != "" { std.os.write_stderr(std.bytes.of_str("scootbar: ${boxes}\n")) }
         b.link.wire.flush()?
-        b.listen()
-        b.waits.wait(std.sys.Clock.now())
-        while b.waits.due(std.sys.Clock.now()) is .Some(who) { b.hear(who, 0)? }
-        while b.waits.next() is .Some((who, how)) { b.hear(who, how)? }
+        b.hear_all()?
         b.follow_wish()
         b.headlines()
         b.spread()
@@ -108,6 +105,14 @@ priv fn Bar.turn(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std
     }
 }
 
+/// Sleeps until somebody has something to say, and acts on all that there is.
+fn Bar.hear_all(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
+    b.listen()
+    b.waits.wait(std.sys.Clock.now())
+    while b.waits.due(std.sys.Clock.now()) is .Some(who) { b.hear(who, 0)? }
+    while b.waits.next() is .Some((who, how)) { b.hear(who, how)? }
+}
+
 /// Names all there is to wait for. Clients come after the modules: a request
 /// may reload the config, and with it replace them.
 priv fn Bar.listen(mut b: Bar) needs { std.sys.Clock, std.os.Libc } {
@@ -118,13 +123,13 @@ priv fn Bar.listen(mut b: Bar) needs { std.sys.Clock, std.os.Libc } {
     b.modules.listen(mut b.waits)
     for i in 0..b.server.len() {
         let want = b.server.interest(i)
-        b.waits.on(want.fd, want.events, .Client(i))
+        b.waits.on(want.fd, want.events, .Client(b.server.id(i)))
     }
     b.waits.on(door, scootkit.turn.IN, .Door)
 }
 
 /// Acts on what `who` has to say; `how` is what `poll` found.
-priv fn Bar.hear(mut b: Bar, who: scootbar.modules.Source, how: u32) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
+fn Bar.hear(mut b: Bar, who: scootbar.modules.Source, how: u32) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
     match who {
         .Wire => {
             b.link.wire.fill()?
@@ -138,7 +143,7 @@ priv fn Bar.hear(mut b: Bar, who: scootbar.modules.Source, how: u32) needs { std
         .Titles => if b.pace.armed { b.pace.rang() }
         // Nothing but to look, which every turn does.
         .Pops | .Stalled => {}
-        .Client(i) => b.serve(i)
+        .Client(id) => if b.server.find(id) is .Some(i) { b.serve(i) }
         .Door => b.server.accept()
     }
 }
@@ -169,7 +174,7 @@ pub fn Bar.spread(mut b: Bar) {
 }
 
 /// Shows the titles that changed, if it is time.
-priv fn Bar.headlines(mut b: Bar) needs { std.sys.Clock } {
+fn Bar.headlines(mut b: Bar) needs { std.sys.Clock } {
     if !b.pace.stale { return }
     match b.pace.turn(std.sys.Clock.now()) {
         .Rest => {}

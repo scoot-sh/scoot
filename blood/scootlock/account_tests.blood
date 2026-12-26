@@ -1,0 +1,214 @@
+/// What a person at the lock would write down: what they typed, what the checker said,
+/// and what they must see for it. The storm keeps it beside the lock, by what happened
+/// and not by what the lock does, and holds the two against each other.
+namespace scootlock.lock
+
+const S: u64 = 1_000_000_000
+
+@derive(Copy, Eq, Show)
+priv enum Mood {
+    /// Nothing to tell; a fresh lock, or one that was typed at since.
+    Calm
+    Asked { since: u64 }
+    /// Refused; read again whenever the field is empty, until the next Enter.
+    Refused
+    /// It did not open and no password was refused: read until the next edit.
+    Unsure
+    /// So many wrong ones that the next has to wait.
+    Barred { until: u64 }
+}
+
+struct Account {
+    text: Vec<u8> = []
+    at: u64 = 0
+    /// All of it is selected.
+    all: bool = false
+    mood: Mood = .Calm
+    wrong: u32 = 0
+    /// What is read under the field, "" for the lock's own words.
+    words: str = ""
+    notes: Vec<str> = []
+    /// The dots of what is being checked.
+    dots: u64 = 0
+    /// When a line that is left standing is forgotten.
+    until: u64 = 0
+    /// What the checker must be asked next, and has not been.
+    due: Option<Vec<u8>> = .None
+    opens: bool = false
+}
+
+priv const FAULT: str = "The password could not be checked. Try again."
+
+fn Account.busy(a: Account) -> bool { a.mood is .Asked { .. } }
+
+priv fn Account.empty(mut a: Account) {
+    a.text.clear()
+    a.at = 0
+    a.all = false
+}
+
+fn Account.edited(mut a: Account, now: u64) {
+    let barred: u64 = if a.mood is .Barred { until } { until } else { 0 }
+    if now >= barred {
+        a.words = ""
+        // Until the next Enter the last refusal is what there is to say.
+        if barred > 0 || a.mood == .Unsure { a.mood = .Calm }
+    }
+    a.until = std.num.max(now, barred) + 10 * S
+}
+
+/// A key is struck while the lock has the keyboard. `alive`: there is a checker.
+fn Account.key(mut a: Account, code: u32, shift: bool, ctrl: bool, caps: bool, now: u64, alive: bool) {
+    if a.busy() || a.opens { return }
+    if code == 28 {
+        let barred = a.mood is .Barred { until } && now < until
+        if a.text.len() == 0 || barred { return }
+        a.dots = a.text.len()
+        a.notes = []
+        a.words = ""
+        if alive {
+            a.due = .Some(a.text.clone())
+            a.mood = .Asked { since: now }
+        } else {
+            a.mood = .Unsure
+            a.words = FAULT.clone()
+        }
+        a.empty()
+        return
+    }
+    let n = a.text.len()
+    let letter: u8 = match code { 16 => 'q', 18 => 'e', 22 => 'u', 23 => 'i', 24 => 'o', 25 => 'p', 30 => 'a', 35 => 'h', 57 => ' ', _ => 0 }
+    if code == 1 || ctrl && letter == 'u' { a.empty(); a.edited(now); return }
+    if ctrl {
+        match code {
+            30 => a.all = n > 0
+            105 => { a.at = 0; a.all = false }
+            106 => { a.at = n; a.all = false }
+            _ => return
+        }
+        a.edited(now)
+        return
+    }
+    if letter != 0 || code == 14 || code == 111 {
+        let took = a.all
+        if took { a.empty() }
+        if letter != 0 {
+            a.text.insert(a.at, if letter != ' ' && shift != caps { letter - 32 } else { letter }) ?? ()
+            a.at += 1
+        } else if !took && code == 14 && a.at > 0 {
+            a.at -= 1
+            let _ = a.text.try_remove(a.at)
+        } else if !took && code == 111 && a.at < n { let _ = a.text.try_remove(a.at) }
+        a.edited(now)
+        return
+    }
+    match code {
+        105 => a.at = a.at.saturating_sub(1)
+        106 => a.at = std.num.min(a.at + 1, n)
+        102 => a.at = 0
+        107 => a.at = n
+        _ => return
+    }
+    a.all = false
+    a.edited(now)
+}
+
+/// The checker answers in its own words.
+fn Account.hears(mut a: Account, said: str, now: u64) {
+    if !a.busy() { return }
+    let words = said[1..].clone()
+    if said.starts_with("I") {
+        if words != "" { a.notes.push(words) }
+        while a.notes.len() > 2 { let _ = a.notes.try_remove(0) }
+        a.words = std.text.join(a.notes, " ")
+        return
+    }
+    if said == "Y" { a.opens = true; return }
+    if a.notes.len() == 0 { a.words = words }
+    a.mood = if said.starts_with("N") { .Refused } else { .Unsure }
+    if a.mood == .Unsure { return }
+    a.wrong += 1
+    if a.wrong >= 3 { a.mood = .Barred { until: now + [2u64, 4, 8, 16, 30][std.num.min(a.wrong - 3, 4)] * S } }
+}
+
+/// It died, or said what nobody understands.
+fn Account.lost(mut a: Account) {
+    if !a.busy() { return }
+    a.mood = .Unsure
+    a.words = FAULT.clone()
+}
+
+fn Account.passes(mut a: Account, now: u64) { if a.text.len() > 0 && now >= a.until { a.empty() } }
+
+/// What stood in the field is taken back, as with Escape.
+fn Account.sleeps(mut a: Account, now: u64) { if a.text.len() > 0 { a.empty(); a.edited(now) } }
+
+/// What is read under the field, and whether it is the field's own hint.
+fn Account.said(a: Account, now: u64) -> (str, bool) {
+    match a.mood {
+        .Asked { since } => {
+            let ms = (now - since) / 1_000_000
+            return (if ms < 300 { "" } else if ms >= 10_000 { "Still checking…" } else if a.words == "" { "Unlocking…" } else { a.words.clone() }, false)
+        }
+        .Barred { until } if now < until => {
+            if a.words != "" { return (a.words.clone(), false) }
+            let left: Vec<u8> = []
+            scootui.draw.message.count_down((until - now + S - 1) / S * 1000, mut left)
+            return (std.text.from_utf8_lossy(left), false)
+        }
+        // Until the next edit, also over what was typed during the wait.
+        .Barred { .. } => return ("You can try again now.", false)
+        _ => {}
+    }
+    if a.text.len() > 0 { return ("", false) }
+    match a.mood {
+        .Refused | .Unsure => (if a.words == "" { "That password didn't work. Try again." } else { a.words.clone() }, false)
+        _ => ("Type your password to unlock", true)
+    }
+}
+
+/// What somebody who cannot see finds on the screen: each thing that is shown, in its
+/// order.
+fn Account.found(a: Account, clock: scootui.draw.clock.Clock, caps: bool, bound: scootui.draw.bound.Bound, now: u64) -> str {
+    let (words, hint) = a.said(now)
+    let short: Vec<u8> = []
+    scootui.draw.bound.into(std.bytes.of_str(words), bound, mut short)
+    let row = std.text.from_utf8_lossy(short)
+    let letters = if a.busy() { a.dots } else { a.text.len() }
+    let out = "scootlock; Lock screen; ${std.text.from_utf8_lossy(clock.time)}, ${std.text.from_utf8_lossy(clock.date)}; Ada Lovelace; Password${if hint { " (${row})" } else { "" }} ${letters} letters; "
+    if caps { out.push("Caps Lock is on; ") }
+    if !hint && row != "" { out.push("${row}; ") }
+    out
+}
+
+priv fn is_row(row: scootui.draw.card.Row, kind: scootui.draw.card.Kind, text: str) -> bool { row is .Line { kind: k, text: t } && k == kind && t == text }
+
+/// What the card `c` shows that it should not, or "".
+fn Account.wrong_on(a: Account, c: scootui.draw.card.Card, now: u64) -> str {
+    let dots = if a.busy() { a.dots } else { a.text.len() }
+    if c.mask.chars != dots { return "${c.mask.chars} dots for ${dots} letters" }
+    match a.mood {
+        .Asked { since } => {
+            if c.state != .Checking { return "nobody sees that it is checked" }
+            let ms = (now - since) / 1_000_000
+            let right = if ms < 300 { c.row is .Empty } else if ms < 10_000 { is_row(c.row, .Info, if a.words == "" { "Unlocking…" } else { a.words }) } else { is_row(c.row, .Info, "Still checking…") }
+            if !right { return "after ${ms} ms of checking it reads otherwise" }
+        }
+        .Barred { until } if now < until => {
+            let left = (until - now + S - 1) / S
+            if c.state != .Lockout { return "nobody sees that it has to wait" }
+            if !(c.row is .Lockout { left_ms, pam } && left_ms == left * 1000 && (pam ?? "") == a.words) { return "the wait of ${left} s reads otherwise" }
+        }
+        .Barred { .. } => {
+            if c.state != (if a.text.len() == 0 { .Idle } else { .Typing }) { return "after the wait it does not look as if one may type" }
+            if !is_row(c.row, .Info, "You can try again now.") { return "nobody sees that the wait is over" }
+        }
+        .Refused | .Unsure if a.text.len() == 0 => if c.state != .Failed || !is_row(c.row, .Error, if a.words == "" { "That password didn't work. Try again." } else { a.words }) { return "why it was refused reads otherwise" }
+        _ => {
+            let empty = a.text.len() == 0
+            if empty && c.state != .Idle || !empty && c.state != .Typing { return "${a.text.len()} letters, and it does not look so" }
+            if !empty && !(c.row is .Empty) { return "something is read while a password is typed" }
+        }
+    }
+    ""
+}

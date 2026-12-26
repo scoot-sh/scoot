@@ -239,7 +239,8 @@ priv fn Server.shut_x_doors(mut s: Server) needs { std.os.Libc } {
 fn Server.close_x(mut s: Server) needs { std.os.Libc, scootkit.sys.Sys } {
     s.drop_x_ends()
     for p in s.world.x.pastes { scoot.sys.close(p.fd) }
-    s.xserver.child.kill()
+    let leaving: Vec<scootkit.proc.Child> = []
+    s.xserver.child.dismiss(mut leaving)
     s.shut_x_doors()
 }
 

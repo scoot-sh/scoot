@@ -100,6 +100,35 @@ test "on the row of people a Shift alone stays there, and a letter goes to the f
     }
 }
 
+test "all that came for an output is of no harm when that output goes in the same turn" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "${ANN}${BOB}", "")?), std.sys.Clock.Test } {
+                for before in [true, false] { for first: u64 in 0..2 {
+                    let r = up_on(dir, 1280, 800)?
+                    r.c.plug_more()
+                    r.go(600)
+                    assert r.g.covers.len() == 2 && r.g.controls.has_people
+                    let (row, on, scale) = (r.g.trim.row_at, r.g.trim.parent, r.g.trim.scale)
+                    r.c.rescale(240)
+                    r.c.point(on, (row.x + 4) / scale, (row.y + 4) / scale)
+                    r.c.button(0x110, true)
+                    r.c.button(0x110, false)
+                    r.c.focus_on(r.c.faces[r.c.face("window two") ?? 0].id)
+                    r.c.key(Q)
+                    r.c.pull(first, before)
+                    r.c.pull(0, before)
+                    r.c.plug_more()
+                    r.go(600)
+                    assert r.g.covers.len() == 1 && r.g.shell.outputs.len() == 1 && r.g.flow.ending() is .None
+                    assert r.c.whole(r.c.face("window one") ?? 0).picture.len() > 0
+                    r.close()
+                } }
+            }
+        }?
+    }
+}
+
 test "a wallpaper that is not there is told of once, on the card, and not looked for again" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
         std.r#test.with_temp_dir("login") { dir =>
@@ -416,6 +445,8 @@ test "the session's button has its name, and a button's sign shrinks under the p
                 let r = up_on(dir, 1280, 800)?
                 let (chip, button) = if r.g.trim.spots is .Some(s) { (s.chip, s.buttons[0]) } else { (scootui.draw.geom.NONE, scootui.draw.geom.NONE) }
                 let name = scootui.draw.geom.Rect { x: chip.x + 18, y: chip.y + 8, w: 24, h: chip.h - 16 }
+                // It stands out from the wallpaper by its shadow, right below it.
+                assert r.pixel(chip.x + chip.w / 2, chip.bottom() + 1) != r.pixel(chip.x + chip.w / 2, chip.y - 60)
                 assert !r.g.controls.has_people && !chip.is_empty() && r.ink(name, chip.x + 14, chip.y + chip.h / 2) > 1_000
                 r.points(button)
                 r.c.button(0x110, true)
@@ -431,6 +462,70 @@ test "the session's button has its name, and a button's sign shrinks under the p
                 r.go(600)
                 let still = r.ink(inner, button.x + 5, button.y + button.h / 2)
                 if !(small > 500 && still > small) { std.r#test.fail_msg("${small} ${still}") }
+                r.close()
+            }
+        }?
+    }
+}
+
+test "a button that a smaller output has no room for cannot be pressed" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "[power]\nsuspend-command = [\"/bin/false\"]\n")?), std.sys.Clock.Test } {
+                let r = up_on(dir, 1280, 800)?
+                assert r.g.trim.shows_corner() && r.g.trim.spots is .Some(_)
+                for o in mut r.c.outputs {
+                    o.width = 200
+                    o.height = 120
+                }
+                r.c.rescale(180)
+                r.go(600)
+                assert !r.g.trim.shows_corner() && r.g.trim.spots is .None
+                r.close()
+            }
+        }?
+    }
+}
+
+test "large words shrink before the corner goes to the top, and there Tab goes as the eye does" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "text-scale = 1.3\n[power]\nsuspend-command = [\"/bin/false\"]\n")?), std.sys.Clock.Test } {
+                std.sys.Fs.write("${dir}/data/wayland-sessions/two.desktop", b"[Desktop Entry]\nName=Two of a longer name\nExec=start-two\n")?
+                let wide = up_on(dir, 960, 480)?
+                assert wide.g.trim.fit is .Some(c) && !c.top && c.scale == 1.0 && c.worth(true) == 3
+                wide.types([15])
+                assert wide.g.controls.at == .Sessions
+                wide.close()
+                // The session stands below the buttons here.
+                let narrow = up_on(dir, 400, 800)?
+                assert narrow.g.trim.fit is .Some(c) && c.top && narrow.g.trim.spots is .Some(s) && s.chip.y >= s.buttons[0].bottom()
+                narrow.types([15])
+                assert narrow.g.controls.at == .Button(.Suspend)
+                narrow.close()
+            }
+        }?
+    }
+}
+
+test "a list of people that goes on is pale at that end and at no other" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            let people = ""
+            for i in 1000..1009 { people.push("u${i}:x:${i}:100::/:/bin/sh\n") }
+            provide { std.sys.Env.Overlay(house(dir, people, "")?), std.sys.Clock.Test } {
+                let r = up_on(dir, 1280, 800)?
+                let row = r.g.trim.row_at
+                r.clicks(row)
+                // Nobody is picked, so it opens at its end: that row is lit, and as strong at the edge.
+                let l = r.g.controls.people
+                assert l.first > 0 && l.end() == l.count && l.chosen == l.count - 1
+                let list = inside_of(scootui.draw.control.Paint.new(r.g.kit.look, 1.0), r.g.trim.menu_at)
+                let x = list.right() - 60
+                assert r.pixel(x, list.bottom() - 2) == r.pixel(x, list.bottom() - MENU_ROW / 2)
+                // Down from the last is the first.
+                r.types([108])
+                assert r.g.controls.people.first == 0 && r.pixel(x, list.y + 1) == r.pixel(x, list.y + MENU_ROW / 2)
                 r.close()
             }
         }?

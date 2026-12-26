@@ -67,3 +67,11 @@ test "a change between two ends grows from the one and shrinks to the other" {
     put(mut f.data, [8192, 0, 16384])
     for (v, want) in [(0i64, 0.0f32), (4096, 0.5), (8192, 1.0), (12288, 0.5), (16384, 0.0), (-1, 0.0)] { assert weight(f, [v], at, .Some(at + 2)) == want }
 }
+
+test "a change whose ends are not around its highest place is not held by that axis" {
+    let f = font([])
+    let at = f.data.len()
+    // Highest, start and end: before its start, past its end, on both sides of the middle, and in order.
+    put(mut f.data, [4096, 8192, 16384, 12288, 0, 8192, 8192, -8192, 16384, 8192, 4096, 16384])
+    for (k, want) in [(0u64, 1.0f32), (1, 1.0), (2, 1.0), (3, 0.0)] { assert weight(f, [2048], at + k * 6, .Some(at + k * 6 + 2)) == want }
+}

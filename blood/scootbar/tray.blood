@@ -113,6 +113,8 @@ pub struct Item {
     /// The smallest first.
     pub icons: Vec<scootbar.tray_icon.Icon> = []
     pub want: Option<Want> = .None
+    /// How often it said what its icon is: an answer to an earlier one is too late.
+    pub look: u64 = 0
     /// The icon at the sizes it was drawn in.
     scaled: Vec<scootbar.tray_icon.Icon> = []
     asking: scootbar.asking.Asking = .Known(.None)
@@ -373,6 +375,7 @@ priv fn Tray.take(mut t: Tray, i: u64, d: [u8]) {
         drawn = icons.len() > 0
         if t.items[i].picture(move icons) { changed = true }
     }
+    if drawn || t.parsed.icon is .Some(_) || t.parsed.attention_icon is .Some(_) { t.items[i].look += 1 }
     // An icon by name only if there is none in the message.
     if !drawn {
         let name = t.parsed.icon

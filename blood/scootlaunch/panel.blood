@@ -164,11 +164,11 @@ priv fn appear(mut sh: scootui.shell.Shell, width: i64, height: i64) -> u32 need
 }
 
 /// Writes `said` and a new line, from where it lies.
-priv fn print(said: [u8], what: str) -> u8 needs { std.os.Libc } {
+fn print(said: [u8], what: str, to: i32 = 1) -> u8 needs { std.os.Libc } {
     for part in [said, b"\n"] {
         let at: u64 = 0
         while at < part.len() {
-            let n: i64 = std.os.Libc.write(1, part[at..]) catch { std.os.Errno { code } => {
+            let n: i64 = std.os.Libc.write(to, part[at..]) catch { std.os.Errno { code } => {
                 if code == std.os.EINTR { continue }
                 scootlaunch.start.warn("cannot write the ${what}: ${scootlaunch.files.told(code)}")
                 return 1

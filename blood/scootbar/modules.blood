@@ -11,6 +11,8 @@ pub enum Part {
     Script(u64)
     /// Something the bar launched ended.
     Launched
+    /// A command that was told to end is gone.
+    Left
     /// A bell's flash is over.
     Flash
     Columns
@@ -40,6 +42,7 @@ pub enum Source {
     Pops
     /// Some client of the socket reads nothing.
     Stalled
+    /// By its number: one may go before it has its turn, and others move up.
     Client(u64)
     /// Somebody wants to become a client.
     Door
@@ -76,6 +79,8 @@ pub struct Modules {
     pub bells: Vec<scootbar.bell.Bell> = []
     /// When the first bell's flash ends, if that is not known to the loop.
     priv flash: Option<u64> = .None
+    /// Commands that were ended, and may not be gone yet.
+    pub leaving: Vec<scootkit.proc.Child> = []
     pub launcher: scootkit.proc.Launcher = scootkit.proc.Launcher.new()
     /// The battery was above the mark when last seen. At the start it was not:
     /// to start low is not to get low.
@@ -155,7 +160,7 @@ fn Modules.open_scripts(mut m: Modules, c: scootbar.config.Config) needs { std.o
         else { m.scripts.push(scootbar.exec.Exec.open(own.name, own.text, own.command, own.json, true)) }
         m.bells.push(scootbar.bell.Bell.new())
     }
-    for e in mut m.kept { e.close() }
+    for e in mut m.kept { e.close(mut m.leaving) }
     m.kept.clear()
     m.kept_bells.clear()
 }
@@ -195,7 +200,7 @@ pub fn Modules.wear(mut m: Modules, c: scootbar.config.Config) needs { std.sys.C
 priv fn Modules.runs(m: Modules, who: scootbar.module.Module) -> bool { m.placed.any { p => p.module == who } }
 
 pub fn Modules.close(mut m: Modules) needs { std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
-    for e in mut m.scripts { e.close() }
+    for e in mut m.scripts { e.close(mut m.leaving) }
     m.scripts.clear()
     m.bells.clear()
     m.battery.close()
@@ -206,11 +211,11 @@ pub fn Modules.close(mut m: Modules) needs { std.os.Libc, scootkit.sys.Sys, dbus
     m.microphone = scootbar.volume.Volume.off()
     m.light.close()
     m.light = scootbar.light.Light.off()
-    m.network.close()
+    m.network.close(mut m.leaving)
     m.network = scootbar.network.Network.off()
     m.power.close()
     m.power = scootbar.power.Power.off()
-    m.buses.close()
+    m.buses.close(mut m.leaving)
     m.minimap.close()
     m.minimap = scootbar.minimap.Minimap.off()
 }
@@ -227,6 +232,7 @@ pub fn Modules.listen(mut m: Modules, mut waits: scootkit.turn.Turn<Source>) {
         waits.on(words, read, .Module(.Script(i)))
         waits.on(end, read, .Module(.Script(i)))
     }
+    for c in m.leaving { waits.on(c.ended, read, .Module(.Left)) }
     for i in 0..m.launcher.len() { waits.on(m.launcher.fd(i), read, .Module(.Launched)) }
     waits.on(m.minimap.fd, read, .Module(.Columns))
     if m.minimap.fd < 0 { waits.on(m.minimap.timer, read, .Module(.ColumnsAgain)) }
@@ -259,7 +265,12 @@ pub fn Modules.hear(mut m: Modules, part: Part, how: u32, c: scootbar.config.Con
             if m.home.refresh() && m.home.problem != "" { say("clock: ${m.home.problem}") }
             m.tick(c)
         }
-        .Script(i) => if m.scripts[i].ready(std.sys.Clock.now()) { m.look_at_scripts(c) }
+        // A reload brings other commands, and may bring fewer.
+        .Script(i) => if i < m.scripts.len() {
+            let now = std.sys.Clock.now()
+            if !m.scripts[i].runs() && scootkit.proc.crowded(mut m.leaving) { m.scripts[i].put_off(now) } else if m.scripts[i].ready(now) { m.look_at_scripts(c) }
+        }
+        .Left => scootkit.proc.reap(mut m.leaving)
         .Launched => m.launcher.reap()
         .Flash => {
             let now = std.sys.Clock.now()

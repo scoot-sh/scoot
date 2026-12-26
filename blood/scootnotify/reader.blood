@@ -9,8 +9,13 @@ pub const READER: str = "__icon-reader"
 pub struct Reader {
     pub finder: Finder = Finder {}
     priv child: scootkit.proc.Child = scootkit.proc.Child {}
+    /// Helpers that cannot end.
+    priv stuck: Vec<scootkit.proc.Child> = []
     priv socket: i32 = -1
 }
+
+/// With so many that cannot end, no other starts until one of them is gone.
+const MOST_STUCK: u64 = 4
 
 /// Readable when a picture came, and when the helper ended.
 pub fn Reader.socket(r: Reader) -> i32 { r.socket }
@@ -20,11 +25,17 @@ pub fn Reader.ended(r: Reader) -> i32 { r.child.ended }
 /// picture will come for. Returns what there is to say.
 pub fn Reader.pump(mut r: Reader, theme: str, now: u64, mut lost: Vec<u64>) -> str needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let said = ""
-    if r.finder.due() is .Some(at) && now >= at {
+    if r.finder.is_late(now) {
         said = "note: an icon was not read within ${PICTURE_PATIENCE / 1_000_000_000} s; its card goes without"
         r.leave(mut lost)
     }
-    if r.finder.ends() && r.child.over(false) is .Some(_) { r.finder.ended() }
+    scootkit.proc.reap(mut r.stuck)
+    if r.finder.ends() {
+        if r.child.over(false) is .Some(_) { r.finder.ended() } else if r.stuck.len() < MOST_STUCK && r.finder.gives_up(now) {
+            r.stuck.push(r.child.clone())
+            r.child = scootkit.proc.Child {}
+        }
+    }
     if r.finder.next() == .Start {
         try {
             r.start()?

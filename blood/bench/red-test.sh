@@ -23,6 +23,8 @@ if [ ${#only[@]} = 0 ]; then
 fi
 [ -z "$list" ] || { [ $bad = 1 ] || echo "ok   red.txt knows every script"; exit $bad; }
 [ -d "${PROGRAMS:-}" ] || { sed -n '2,15s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+# Without it each would end badly, and look right here.
+type -P python3 > /dev/null || { echo "no python3 on PATH: nothing was run"; exit 2; }
 PROGRAMS=$(realpath "$PROGRAMS"); RUST=$(realpath "${RUST:-$PROGRAMS}"); OUT=${OUT:-$(mktemp -d)}
 rm -rf "$OUT"/{well,idle,at}; mkdir -p "$OUT"/{well,idle}; OUT=$(realpath "$OUT")
 # What they test may be a tool of this folder, or Blood itself.
@@ -30,7 +32,8 @@ for p in "$PROGRAMS"/* "$PWD"/{plants,leaves.py,stopped.py,pretended.sh,outside-
 for p in "$OUT/well"/* "$RUST"/*; do p=$(basename "$p"); [ -e "$OUT/idle/$p" ] || install -m 755 stand-in.py "$OUT/idle/$p"; done
 # Some start it with no PATH to find Python by.
 for p in "$OUT/idle"/*; do [ -L "$p" ] || sed -i "1s,.*,#!$(type -P python3)," "$p"; done
-export RUST PROGRAMS OUT HERE HOST=$RUST; . ./fonts.sh; export FONT JET PANEL_FONT=$FONT LOOKS=${LOOKS:-$HERE/../../looks} TREE=${TREE:-$HERE/../..}
+# Those that play beside what is tested: nobody's own build is looked for.
+export RUST PROGRAMS OUT HERE HOST=$RUST SCOOT=$RUST/scoot MSG=$RUST/scoot SCOOTBG=$RUST/scootbg BG=$RUST/scootbg BAR=$RUST/scootbar TELL=$PROGRAMS/scootctl; . ./fonts.sh; export FONT JET PANEL_FONT=$FONT LOOKS=${LOOKS:-$HERE/../../looks} TREE=${TREE:-$HERE/../..}
 BARE=$(tr : '\n' <<< "$PATH" | while read -r p; do [ -x "$p/blood" ] || printf '%s:' "$p"; done); export BARE=${BARE%:}
 ran=0
 # one NAME HOW THESE THOSE COMMAND: runs it on these, held against those, and judges.
