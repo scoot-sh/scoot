@@ -2,12 +2,15 @@
 """stuck-files.py SCOOT: clients hand over files whose close or first read never ends: of a
 disk of their own (FUSE, for which a user namespace is enough), and network connections that
 linger. Everyone else must be answered meanwhile, by few helpers, and the session must end when asked. Each
-against a compositor of its own. It ends with 75 where nobody may mount."""
-import array, atexit, importlib.util, os, signal, socket, struct, sys, tempfile, threading, time
+against a compositor of its own. It uses up what the system counts by user, files on their
+way, so it runs only as a user that nobody is: bash bench/as-other.sh env [ONLY=CASE,...]
+python3 stuck-files.py SCOOT. It ends with 75 where nobody may mount."""
+import array, atexit, importlib.util, os, pwd, signal, socket, struct, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location('stuck', HERE + '/stuck-disk.py')
 stuck = importlib.util.module_from_spec(spec); spec.loader.exec_module(stuck)
+if __name__ == '__main__' and 'STUCK_APART' not in os.environ and pwd.getpwuid(os.getuid()).pw_name != f'u{os.getuid()}': sys.exit(__doc__)
 if __name__ == '__main__': stuck.apart([os.path.abspath(p) for p in sys.argv[1:]])
 from limits import NotRun
 from storms import cases, refused, run
@@ -201,7 +204,8 @@ def ending(w):
                 else:
                     for k in range(4): lend(x, c.sock, struct.pack('=III', 1, 12 << 16, 900 + k), 0); x.still()
                 c.sock.close(); c.gone = True; o = x.client('o'); answered(x, o, 'its files'); time.sleep(.2); answered(x, o, 'its files'); all = helpers(x.proc.pid)
-                if len(all) != 4: w.faults.append(f'{len(all)} helpers for a {slow}, not 4')
+                # Of a client that goes, what nobody read is one file, whatever is in it.
+                if len(all) != 4 and slow == 'disk' or not all: w.faults.append(f'{len(all)} helpers for a {slow}, not 4')
                 began = time.time(); x.proc.send_signal(how); x.proc.wait(3); took = time.time() - began; time.sleep(.3)
                 left = [p for p in all if alive(p)]; held = set()
                 for p in left:

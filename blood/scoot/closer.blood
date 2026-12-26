@@ -47,6 +47,8 @@ pub struct Closer {
     hands: Vec<i32> = []
     /// So many are not closed yet.
     late: u64 = 0
+    /// The last came while a helper was there, who may have been leaving: look again soon.
+    pub unsure: bool = false
 }
 
 /// One without helpers.
@@ -63,11 +65,13 @@ pub fn Closer.take(mut c: Closer, fd: i32) needs { Sys, scootkit.sys.Sys, std.os
     std.bytes.store_u32_le_slice(mut which, 0, fd.to_u32())
     // One that does not fit stays open: better than to wait here.
     if (std.os.Libc.write(c.to, which) ?? -1) == 4 { c.late += 1 }
+    let had = c.hands.len()
     c.mind()
+    if had > 0 { c.unsure = true }
 }
 
-/// Sees that somebody closes what waits. Called now and then while something does: a
-/// helper may have gone just before the last came.
+/// Sees that somebody closes what waits. Called in each turn, and once more soon after the
+/// last came (`unsure`): a helper may have gone just before that.
 pub fn Closer.mind(mut c: Closer) needs { Sys, scootkit.sys.Sys, std.os.Libc } {
     if c.late == 0 { return }
     c.count()

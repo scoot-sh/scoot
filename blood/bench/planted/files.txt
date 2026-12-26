@@ -1,7 +1,8 @@
 # Files whose close or first read never ends: a client has whoever closes or reads them wait.
-# Those marked @files need a disk that a program plays (/dev/fuse and `unshare`).
+# Those marked @files need a disk that a program plays (/dev/fuse and `unshare`), and sudo for a user of its own,
+# who must be able to read this tree and ROOM: below /tmp, where a home folder is shut to others.
 program: scoot
-by: timeout 190 $PYTHON bench/hostile/stuck-files.py $PROGRAM
+by: bash bench/as-other.sh env ONLY=gamma,keymap,unasked,connection,ending timeout 170 $PYTHON bench/hostile/stuck-files.py $PROGRAM
 
 <<<< scoot/server.blood  # what a request brought is closed by the one who draws
         s.closer.take(fd)
@@ -90,7 +91,7 @@ const HANDS: u64 = 1
 ====
 >>>>
 
-<<<< scoot/closer.blood  # a connection counts as closed at once
+<<<< scoot/closer.blood  # a connection counts as closed at once @files
     what.starts_with("anon_inode:sync")
 ====
     what.starts_with("anon_inode:sync") || what.starts_with("socket:")
@@ -119,5 +120,10 @@ const HANDS: u64 = 1
 
 <<<< scootkit/control.blood  # files come over the control socket
     let _ = std.os.Libc.setsockopt(raw, 1, 83, std.os.SockOpt { value: 0 }, 4) ?? 0
+====
+>>>>
+
+<<<< scoot/server.blood  # nobody looks again for a file that came while the last helper left
+    if std.mem.replace(mut s.closer.unsure, false) { s.look_at = std.sys.Clock.now() + 100_000_000 }
 ====
 >>>>

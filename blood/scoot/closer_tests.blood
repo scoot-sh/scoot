@@ -68,6 +68,8 @@ test "what takes long to close is closed by few others, and what does not at onc
         for i in 0u64..6 {
             let x = lingering()?
             c.take(x.fd)
+            // The one before may just have been leaving.
+            for _ in 0..2000 { c.mind(); if c.hands.len() == std.num.min(i + 1, 4) { break }; nap() }
             assert c.late == i + 1 && c.hands.len() == std.num.min(i + 1, 4) && is_open(x.fd)
             all.push(x)
         }

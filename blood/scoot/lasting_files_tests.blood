@@ -68,6 +68,25 @@ test "files that never close keep nobody waiting, whatever is asked with them" {
     } }
 }
 
+test "a file that comes while the last helper leaves is closed without anything else happening" {
+    provide { std.Unsafe } { provide { Yard } {
+        let h = house()?
+        let sync = scoot.wire.Out {}
+        scoot.ask.wl_display_sync(mut sync, 1, 2)
+        let (fd, null) = (h.call()?, std.os.into_raw(std.os.open("/dev/null", 2, 0)?))
+        // One that has ended already counts as there until somebody looks.
+        h.server.closer.hands.push(1 << 22)
+        h.server.closer.take(null)
+        assert h.server.closer.unsure
+        let _ = h.server.turn(mut h.turn, h.ready)
+        assert !h.server.closer.unsure && h.server.look_at != 0
+        h.run()
+        assert h.server.closer.late == 0
+        scoot.sys.close(fd)
+        h.close()
+    } }
+}
+
 test "while too many files do not close, who hands over another goes, and who has none stays" {
     provide { std.Unsafe } { provide { Yard } {
         let h = house()?
@@ -75,13 +94,13 @@ test "while too many files do not close, who hands over another goes, and who ha
         scoot.ask.wl_display_sync(mut sync, 1, 2)
         let (good, bad, null) = (h.call()?, h.call()?, std.os.into_raw(std.os.open("/dev/null", 2, 0)?))
         let memory = scoot.sys.sealed_not(1)?
-        h.server.closer.late = scoot.sys.MOST_LATE
+        h.server.closer.late = scoot.sys.MOST_LATE + 100
         tell(mut h.server.message, good, sync.bytes, 0, memory)
         tell(mut h.server.message, bad, sync.bytes, 0, null)
         for _ in 0..3 { let _ = h.server.turn(mut h.turn, h.ready) }
         assert heard(good) is .Some(_) && heard(bad) is .None
         // So many that nobody's are even looked at: who sends none still stays.
-        h.server.closer.late = scoot.sys.MOST_HELD
+        h.server.closer.late = scoot.sys.MOST_HELD + 100
         tell(mut h.server.message, good, sync.bytes, 0, -1)
         for _ in 0..3 { let _ = h.server.turn(mut h.turn, h.ready) }
         assert heard(good) is .Some(_)
