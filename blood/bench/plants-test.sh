@@ -131,7 +131,7 @@ killed() {
     done) 2>/dev/null &
     local killer=$!
     ROOM=$room bench/plants --own --quick --memory "" --jobs 1 --seconds 100 --only "s += 2" "$dir/all.txt" >"$out" 2>&1 || status=$?
-    kill $killer 2>/dev/null || true
+    kill "$killer" 2>/dev/null || true
     [ -s "$out.shot" ] || echo "FAILED: nothing was killed"
     [ "$status" -eq 75 ] || { echo "FAILED: exit $status, not 75"; cat "$out"; }
     says hangs "NOT RUN: maths.steps end was killed"

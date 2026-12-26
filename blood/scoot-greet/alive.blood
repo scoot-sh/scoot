@@ -12,12 +12,17 @@ const ALIVE: str = "SCOOTGREET_ALIVE_FD"
 fn supervisor_line() -> i32 needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
     let value = std.os.env(ALIVE) ?? { return -1 }
     let fd = pid(value)
-    let why = if fd <= 0 { "is not a file descriptor" } else if fd <= 2 { "names a standard stream" } else {
-        try { let _ = std.os.Libc.fcntl(fd, 2, 1i32)?; "" } catch { std.os.Errno { code } => worded(std.os.Errno { code }) }
-    }
+    let why = kept(fd)
     if why == "" { return fd }
     warn("${ALIVE} ${why}; going on without it")
     -1
+}
+
+/// Keeps the line from what is started here: why it is none, or "".
+fn kept(fd: i32) -> str needs { std.os.Libc } {
+    if fd <= 0 { return "is not a file descriptor" }
+    if fd <= 2 { return "names a standard stream" }
+    try { let _ = std.os.Libc.fcntl(fd, 2, 1i32)?; "" } catch { std.os.Errno { code } => worded(std.os.Errno { code }) }
 }
 
 /// A positive number, or 0.

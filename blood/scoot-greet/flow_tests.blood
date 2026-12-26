@@ -12,6 +12,8 @@ struct Desk {
     asked: u64 = 0
     typed_at: u64 = 0
     broken: str = ""
+    /// When greetd was last asked for anything.
+    sent_at: u64 = 0
 }
 
 fn Desk.new() -> Desk { Desk { f: Flow.new(secret.line.Line.plain(MAX_ANSWER)) } }
@@ -24,6 +26,7 @@ fn Desk.goes(mut d: Desk) {
         let what = d.f.todo.try_remove(0) ?? Todo.Answer
         if !d.up { d.fails("speaks to nobody"); return }
         if d.g.asked is .Some(_) || d.g.answer { d.fails("speaks while greetd is thinking") }
+        d.sent_at = d.now
         match what {
             .Send(r) => {
                 d.g.asked = .Some(r)
@@ -46,6 +49,7 @@ fn Desk.goes(mut d: Desk) {
 /// What is true at any time.
 priv fn Desk.holds(mut d: Desk) {
     let field = d.f.field()
+    if d.f.is_quiet(d.now) && d.now < d.sent_at + QUIET { d.fails("blames greetd for a silence that is not greetd's") }
     if field != .Hidden && !d.f.hidden.is_empty() { d.fails("a secret is behind a field that shows") }
     if field != .Shown && !d.f.shown.is_empty() { d.fails("an answer outlives its question") }
     if d.f.ending() is .Some(e) {
@@ -222,6 +226,9 @@ test "a login, as it is shown" {
     assert !d.f.takes_session() && d.f.takes_choice()
     d.turn(.Passes)
     assert d.f.ending() == .Some(.Accepted)
+    // greetd closes the line once it has its session: that takes nothing back.
+    d.f.lost(d.now)
+    assert d.f.ending() == .Some(.Accepted)
 }
 
 test "refusals say the same of every name typed, and count down from the third on" {
@@ -239,6 +246,11 @@ test "refusals say the same of every name typed, and count down from the third o
             d.turn(.Asks)
             assert d.f.state() == .Failed
         }
+    }
+    // It wakes with each number it shows, and for nothing else.
+    for ms: u64 in 0..3_999 {
+        let next = (d.f.wakes(d.now + ms) ?? 0) - d.now
+        assert next > ms && next <= ms + 1_000 && next % 1_000 == 0
     }
     assert row(d) == "4000" && d.f.state() == .Lockout && !d.f.is_open() && d.f.prompt() == "Password"
     d.waits(1_500)
@@ -454,4 +466,88 @@ test "what PAM said of one question is gone at the next" {
     d.f.enter(d.now)
     d.f.reply(.Tell { error: false, text: "Two" }, d.now)
     assert row(d) == "Info: Two"
+}
+
+test "who asks to go back while greetd is thinking keeps the name that was typed, but not one that was picked" {
+    for picks in [false, true] {
+        let d = Desk.new()
+        d.reaches()
+        d.types("ann")
+        d.enters()
+        d.turn(.Passes)
+        if picks {
+            d.f.choose("bob", d.now)
+            assert d.f.chosen() == "bob"
+        }
+        d.f.back(false, d.now)
+        assert d.f.chosen() == ""
+        // It fails, and takes the cancel.
+        d.g.asked = .None
+        d.f.reply(.Broken("no"), d.now)
+        d.goes()
+        d.turn(.Passes)
+        assert d.f.field() == .Name && d.f.typed_name() == (if picks { "" } else { "ann" })
+    }
+}
+
+test "PAM's words stand together as far as two lines hold them" {
+    for (before, both) in [(48u64, true), (49, false)] {
+        let d = Desk.new()
+        d.reaches()
+        d.types("ann")
+        d.enters()
+        d.turn(.Passes)
+        d.f.reply(.Tell { error: false, text: "a".repeat(before) }, d.now)
+        d.f.reply(.Tell { error: false, text: "b".repeat(50) }, d.now)
+        assert row(d).contains("ab") == false && row(d).contains("a b") == both
+    }
+}
+
+test "whoever is named after going back signs in, though the connection breaks" {
+    let d = Desk.new()
+    d.asked_for("ann")
+    d.f.back(false, d.now)
+    d.goes()
+    d.f.empty()
+    d.types("bob")
+    d.enters()
+    d.turn(.Lost)
+    d.reaches()
+    d.turn(.Passes)
+    assert d.f.title() == "bob" && d.g.who == "bob" && d.f.talk.user == "bob"
+}
+
+test "a password that is changed after Enter waits for another Enter, and going back stays asked for" {
+    for back in [false, true] {
+        let d = Desk.new()
+        d.reaches()
+        d.types("ann")
+        d.enters()
+        d.turn(.Passes)
+        d.types("pw")
+        if back { d.f.back(false, d.now) } else { d.enters() }
+        d.types("x")
+        d.turn(.Asks)
+        assert !d.g.answer && d.f.field() == (if back { .Name } else { .Hidden })
+        if !back { assert d.f.hidden.mask().chars == 3 }
+    }
+}
+
+test "a long time at the question is no silence of greetd's, whoever is chosen after it" {
+    for who in ["", "bob"] {
+        let d = Desk.new()
+        d.reaches()
+        d.asked_for("ada")
+        d.waits(GIVE_UP + 40_000)
+        assert d.f.is_open()
+        if who == "" { d.f.back(true, d.now) } else { d.f.choose(who, d.now) }
+        d.goes()
+        d.f.tick(d.now)
+        assert d.broken == "" && d.f.ending() is .None && !d.f.is_quiet(d.now)
+        // From here on it is greetd's.
+        d.waits(QUIET)
+        assert d.f.is_quiet(d.now)
+        d.waits(GIVE_UP)
+        assert d.f.ending() is .Some(.GaveUp(_))
+    }
 }

@@ -132,7 +132,7 @@ priv fn Watched.screen(w: Watched, stream: i32, startup: u64) -> str needs { std
 }
 
 /// Why this user cannot run it, or "".
-priv fn unrunnable(path: str) -> str needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+fn unrunnable(path: str) -> str needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     let name = std.bytes.of_str(path)
     name.push_byte(0)
     try {
@@ -148,7 +148,7 @@ priv fn unrunnable(path: str) -> str needs { std.sys.Fs, std.os.Libc, scootkit.s
 }
 
 /// Watches cage to its end or until it is overdue: why there is no login, or "".
-priv fn watch(mut cage: scootkit.proc.Child, signs: i32, startup: u64) -> str needs { std.os.Libc, scootkit.sys.Sys } {
+fn watch(mut cage: scootkit.proc.Child, signs: i32, startup: u64) -> str needs { std.os.Libc, scootkit.sys.Sys } {
     if cage.ended < 0 { return "cannot watch the login screen: the kernel gives no descriptor for it" }
     // A clock that stands still while the machine sleeps: a laptop that is shut at
     // the login screen is not taken for a hung one.
@@ -176,7 +176,7 @@ priv fn watch(mut cage: scootkit.proc.Child, signs: i32, startup: u64) -> str ne
 
 /// Reads what is there, and no more than a pipe holds: a screen that writes
 /// without a pause does not hold this up. False once the pipe is closed.
-priv fn Vigil.hear(mut v: Vigil, signs: i32) -> bool needs { std.os.Libc } {
+fn Vigil.hear(mut v: Vigil, signs: i32) -> bool needs { std.os.Libc } {
     let bytes: [u8; 4096] = [0; 4096]
     for _ in 0..16 {
         let n: i64 = try { std.os.Libc.read(signs, mut bytes)? } catch {

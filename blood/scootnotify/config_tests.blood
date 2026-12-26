@@ -70,7 +70,7 @@ test "what is wrong is said by name, as the Rust daemon says it" {
     assert lineless("x = 1") == "config refused: there is no setting `x`" && lineless("[[rule]]\nx = 1") == "config refused: there is no setting `rule.x`"
     assert lineless("max_live = 'a'") == "config refused: `max_live` takes a whole number from 0 to 4294967295" && lineless("stack = 'x'") == "config refused: `stack` takes one of: list, deck"
     assert why("x = ").starts_with("config refused: line 1: ")
-    assert why("") == "fine" && why("bar_icon_dnd = 'é'") == "fine" && why("center.width_px = 720") == "fine" && why("center = []") == "fine" && why("center = [1]") != "fine"
+    assert why("") == "fine" && why("bar_icon_dnd = 'é'") == "fine" && why("bar_icon_dnd = ' '") == "fine" && why("center.width_px = 720") == "fine" && why("center = []") == "fine" && why("center = [1]") != "fine"
 }
 
 test "a file too large or no text is refused before it is read" {

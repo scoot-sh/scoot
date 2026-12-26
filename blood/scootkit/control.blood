@@ -54,13 +54,9 @@ priv struct Conn {
 }
 
 pub struct Server {
-    priv listener: i32
+    priv door: scootkit.door.Door
     priv held: scootkit.claim.Held
     priv conns: Vec<Conn>
-    /// Accepting failed for want of descriptors: not asked again until `rests`,
-    /// or poll would spin on it.
-    priv tired: bool
-    priv rests: u64 = 0
     priv came: u64 = 0
     pub limits: Limits = Limits {}
 }
@@ -98,7 +94,7 @@ pub fn Server.claim(app: str, path: str) -> Server needs { std.sys.Fs, std.os.Li
     let held = scootkit.claim.take(.Daemon, path, "", || false) catch { scootkit.claim.Refused { why } => fail Unusable { why: refusal(why, app, path) } }
     // A daemon is never sent to somebody else's.
     let .Some(held) = held else { fail Unusable { why: refusal(.Listened, app, path) } }
-    Server { listener: held.listener, held, conns: [], tired: false }
+    Server { door: scootkit.door.Door.new(held.listener), held, conns: [] }
 }
 
 priv fn refusal(why: scootkit.claim.Why, app: str, path: str) -> str {
@@ -143,10 +139,12 @@ pub fn Server.find(s: Server, id: u64) -> Option<u64> { s.conns.find_index { c =
 
 /// For before each sleep, and before clients are counted: lets go of those that take
 /// nothing, and says what to poll for who comes next (-1: the door rests) and when to
-/// ask again. Both at once, as one asked for earlier would miss a door that opens now.
+/// ask again.
 pub fn Server.expect(mut s: Server, now: u64) -> (i32, Option<u64>) needs { std.os.Libc } {
+    let (door, opens) = s.door.expect(now, s.limits.rest)
     let next = s.sweep(now)
-    (if s.tired { -1 } else { s.listener }, next)
+    let .Some(at) = opens else { return (door, next) }
+    (door, .Some(std.num.min(at, next ?? at)))
 }
 
 /// What to poll client `i` for. Nothing (-1) when it only waits for an answer
@@ -160,14 +158,9 @@ pub fn Server.interest(s: Server, i: u64, held: bool = false) -> std.os.PollFd {
 }
 
 /// Lets go of the clients that have taken nothing for longer than `patience`
-/// while something waited for them, opens a tired door again after its rest, and
-/// says when to look again. One that went makes others move up.
+/// while something waited for them, and says when to look again. One that went makes others move up.
 fn Server.sweep(mut s: Server, now: u64) -> Option<u64> needs { std.os.Libc } {
     let next: Option<u64> = .None
-    if s.tired {
-        if s.rests == 0 { s.rests = now + s.limits.rest }
-        if now < s.rests { next = .Some(s.rests) } else { s.tired = false; s.rests = 0 }
-    }
     for i in 0..s.conns.len() {
         if !s.behind(i) { s.conns[i].since = .None; continue }
         if s.conns[i].since is .None || s.conns[i].took != s.conns[i].stood {
@@ -191,16 +184,14 @@ pub fn Server.accept(mut s: Server, refusal: str = "") needs { std.os.Libc, scoo
 /// there is none for somebody who waits, and nobody was made to go for that.
 pub fn Server.admit(mut s: Server, refusal: str, spares: bool) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
     for _ in 0..s.limits.conns {
-        // Closed in what is started, and never waited for.
-        let fd: i32 = try { scootkit.sys.Sys.accept4(s.listener, .None, .None, 0x80800)? } catch {
-            std.os.Errno { code } => {
-                if code != std.os.EMFILE && code != std.os.ENFILE && code != std.os.ENOMEM && code != std.os.ENOBUFS { return true }
-                // This is also said with nobody at the door.
-                if !is_readable(s.listener) { return true }
+        let fd: i32 = match s.door.knock() {
+            .In(fd) => fd
+            .Nobody => return true
+            .Full => {
                 if spares { return false }
                 // Someone must go for the new one to come in.
                 if s.evict() { continue }
-                s.tired = true
+                s.door.tire()
                 return true
             }
         }
@@ -215,11 +206,6 @@ pub fn Server.admit(mut s: Server, refusal: str, spares: bool) -> bool needs { s
         s.conns.push(Conn { fd, id: s.came })
     }
     true
-}
-
-priv fn is_readable(fd: i32) -> bool needs { std.os.Libc } {
-    let fds = std.os.poll_batch(fd, 1)
-    (std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 0) ?? 0) > 0
 }
 
 /// Closes the oldest client, one that is subscribed only if all are, and tells

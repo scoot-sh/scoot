@@ -89,3 +89,16 @@ test "ids go on from the last daemon's, are set aside before use, and go round" 
     assert last.take() == 0xffff_ffff && last.take() == 1
     assert read_ids(b"junk") == 1 && read_ids(b"") == 1 && read_ids(b"0\n") == 1
 }
+
+test "where a card came from is told once each, the newest first, and not without end" {
+    let d = Desk {}
+    let id = d.notify(note_from("a", .Normal, 0), ":1", at(0))
+    d.trace(id, [1, 2, 3])
+    d.trace(id, [3, 4])
+    assert d.cards[0].origin == [3, 4, 1, 2]
+    let many: Vec<u32> = []
+    for i in 10..40u32 { many.push(i) }
+    d.trace(id, many)
+    d.trace(id, [5])
+    assert d.cards[0].origin.len() == 16 && d.cards[0].origin[0] == 5
+}

@@ -22,7 +22,12 @@ test "what would keep the locker from working is found without a lock" {
         assert fault(ready, [dir.clone()], LONG) == ""
         assert silent("/nowhere/a.ttf").contains("cannot use the font /nowhere/a.ttf")
         let o = scootlock.cli.Options { font: "/nowhere/a.ttf" }
-        assert run(o.clone(), ready, [dir.clone()], LONG) == scootlock.lock.UNLOCKED && run(o, ["/nowhere/at/all"], [dir.clone()], LONG) == scootlock.lock.NOT_LOCKED    }
+        let out = scootlock.said.listen(1)?
+        let codes = (run(o.clone(), ready, [dir.clone()], LONG), run(o, ["/nowhere/at/all"], [dir.clone()], LONG))
+        let text = out.text()?
+        assert codes == (scootlock.lock.UNLOCKED, scootlock.lock.NOT_LOCKED)
+        assert text.starts_with("scootlock: ready to lock\nscootlock: warning: ") && text.contains("\nscootlock: cannot start the password checker: ")
+    }
 }
 
 test "a lock that has no font is ready, and warns of it apart" {

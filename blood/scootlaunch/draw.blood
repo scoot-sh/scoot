@@ -171,7 +171,7 @@ fn Panel.plan(mut p: Panel, now: u64) {
 priv fn Panel.lit(p: Panel, i: u64) -> bool { if p.mark is .Some(m) { i.to_i64() == m.row } else { p.ui.list.first + i == p.ui.list.chosen } }
 
 /// How far below the top of row `i` the mark begins, where it is in that row.
-priv fn Panel.marked(p: Panel, i: u64, m: scootlaunch.motion.Mark) -> Option<i64> {
+fn Panel.marked(p: Panel, i: u64, m: scootlaunch.motion.Mark) -> Option<i64> {
     let y = m.at - i.to_i64() * p.layout.row_h
     if y > 0 - p.layout.row_h && y < p.layout.row_h { .Some(y) } else { .None }
 }
