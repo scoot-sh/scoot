@@ -14,7 +14,7 @@ bad=0
 for name; do
   case " $shipped " in *" $name "*) how=("$top/scripts/blood-build" "$name") at=. ;; *)
     how=(blood build --release -o "$out/$name") at=$probes/$name
-    case $name in scootctl | notify-shapes) at=$top/blood/$name ;; esac ;;
+    [ -d "$at" ] || at=$top/blood/$name ;;
   esac
   if said=$(cd "$at" && ${TURN:-} "${how[@]}" 2>&1) && [ -x "$out/$name" ]; then echo "$name built"; else echo "FAILED $name"; tail -20 <<< "$said"; bad=1; fi
 done
