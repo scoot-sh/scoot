@@ -165,6 +165,21 @@ by their own tests:
 Ours lie beside that, not above it: `scoot` 26 to 39 in 100 over its five draws, `scootbar` 26 to 41 over its three. One
 draw of 40 for each tells it only to within about 15 in 100.
 
+### What did lower the share
+
+In `scootnotify` it fell with each of six draws (the table above). What was done there:
+
+- The real gaps of a draw were first put together by why nothing saw them, and one test was written for each reason, not for
+  each bug. Most were of one kind: something kept from before was wrong after the next thing came.
+- For that kind there is a storm: anything that can come, in any order, and at rest every pixel and place must be what a
+  program that was started just now shows for the same state. It says nothing about how, so it also sees what nobody drew.
+- Where such a test was hard to write, the code was taken apart first (what is decided apart from what is sent).
+- Two tests hold numbers of today's pictures. They are the weak part: without them 8 of the last draw live, with them 5. They
+  only say that something is another, not that it was right.
+- For the drawing of `scootui` such a second painter is there (`draw/*walk_tests.blood`): it asks every pixel by itself
+  what lies on it, for random shapes, glyphs, programs and words. The real gaps fell from 31 of 90 to about 7 of 39, then
+  11 of 38 in a second draw, most of those in the field and its messages, which it does not know yet.
+
 ### Where the gaps are
 
 All draws from the eight packages that lived most often, put together: 777 changes, of which 373 lived and 290 are real gaps.

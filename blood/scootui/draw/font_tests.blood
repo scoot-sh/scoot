@@ -75,3 +75,21 @@ test "outlines are where the first table of their name says" {
     let (nothing, no) = outlines([], 100)
     assert nothing.len == 0 && no.len == 0
 }
+
+test "no outline is looked for past the table it is in" {
+    provide { std.sys.Host } {
+        for path in [scootui.test_fonts.mono_otf(), scootui.test_fonts.mono()] {
+            let f = File.parse(std.sys.Fs.read(path)?.view_of().to_vec())?
+            assert f.outline(20).len > 0
+            let all = f.glyf.len
+            // One of them within the list of where each begins.
+            let within = if f.cff is .Some(c) { if c.where_of(100) is .Some((from, _)) { from + 1 } else { 0 } } else { 0 }
+            for len in [all - 1, all * 9 / 10, all * 3 / 4, within, 0] {
+                f.glyf.len = len
+                // Nor is there anything after it.
+                if f.cff is .Some(_) { while f.data.len() > f.glyf.at + len { let _ = f.data.pop() ?? 0 } }
+                for id in 0..f.glyphs { let t = f.outline(id); assert t.len == 0 || t.at + t.len <= f.glyf.at + len }
+            }
+        }
+    }
+}
