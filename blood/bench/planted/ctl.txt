@@ -440,7 +440,17 @@ if word.contains("_") { return .None }
 >>>>
 
 <<<< scootctl/looks/install.blood  # what a killed install left is never taken away
-    sweep_ended(home)
+    sweep_ended(home, INSTALLING)
+====
+>>>>
+
+<<<< scootctl/looks/add_target.blood  # what a killed "target add" left is never taken away
+    sweep_ended(std.path.join(home, "scoot"), ADDING)
+====
+>>>>
+
+<<<< scootctl/looks/install.blood  # nobody sees that the folder is still worked in
+    let _ = locked(held)
 ====
 >>>>
 

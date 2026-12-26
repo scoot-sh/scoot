@@ -5,6 +5,8 @@ namespace looks
 
 const MOST_TARGETS: u64 = 32
 const MOST_PACK: u64 = 4_194_304
+/// Beside the targets, where no change of look reads it.
+priv const ADDING: str = ".look-targets-add-"
 
 pub struct Offered { pub def: scoot_look.Target, pub manifest: Vec<u8>, pub template: str }
 
@@ -183,8 +185,10 @@ pub fn put_targets(all: Vec<Offered>, home: str) needs { std.sys.Fs, std.sys.Pro
     try { std.sys.Fs.make_dir_all(root)? } catch { std.sys.IoError { kind, .. } => fail no("cannot create ${root}: ${kind.message()}") }
     for t in all { check_place(t.def, home)? }
     check_free(all, home)?
-    let stage = std.path.join(home, "scoot/.look-targets-add-${std.sys.Process.pid()}")
-    let _ = std.sys.Fs.remove_tree(stage) ?? ()
+    sweep_ended(std.path.join(home, "scoot"), ADDING)
+    let stage = std.path.join(home, "scoot/${ADDING}${std.sys.Process.pid()}")
+    let held = staged(stage) catch { std.sys.IoError { kind, .. } => fail no("cannot stage the targets: ${kind.message()}") }
+    defer std.sys.Fs.close_quiet(held)
     defer { let _ = std.sys.Fs.remove_tree(stage) ?? () }
     for t in all {
         let folder = std.path.join(stage, t.def.name)
