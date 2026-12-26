@@ -153,6 +153,12 @@ if __name__ == '__main__':
             # What the screen read last is let go of with the next frame.
             w.still(); o = w.client('last'); o.window('last', 0xff101010); o.sock.close(); w.still(); after = fds(w); end = time.time() + 5
             while len(after) > len(before) and time.time() < end: time.sleep(0.2); after = fds(w)
+            # Closer (scoot/closer.blood) opens its eventfd and its pipe with the first file that a helper has to close, and keeps them.
+            new = list(after)
+            for x in before:
+                if x in new: new.remove(x)
+            closer = [x for x in new if x.startswith(('anon_inode:[eventfd]', 'pipe:'))]
+            if len(closer) == 3 and closer[1] == closer[2]: after = [x for x in after if x != closer[1]]; after.remove(closer[0])
             if len(after) > len(before): bad.append(f'{len(after)} descriptors, {len(before)} before; new: {[x for x in set(after) if after.count(x) > before.count(x)]}')
         finally: code, said = w.end()
         if code: bad.append(f'it ended with {code}')

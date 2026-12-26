@@ -79,6 +79,7 @@ while time.time() < end and len(faults) < 20:
     if out != '-':
         b = open(out, 'rb').read(); alpha = b[3::4]
         if len(b) != 1024 * len(fs) or any(x > y for c in (0, 1, 2) for x, y in zip(b[c::4], alpha)): faults.append('a color is stronger than its alpha')
+if os.environ.get('ICONS') and not found: faults.append('there are no icons in ICONS')
 if total and not drawn: faults.append('not one was drawn')
 limits.case(f'seed {limits.SEED}', lambda: (faults, f'{total} files of {len(found)} icons, {drawn} drawn, the slowest {slowest:.0f} ms'))
 limits.finish()

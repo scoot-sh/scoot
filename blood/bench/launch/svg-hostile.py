@@ -130,4 +130,5 @@ for n,t in C.items():
         slow=ms<0 or kb>32768 or ms>MOST and int(side)<=48; bad+=slow
         if slow or os.environ.get('ALL'): print('%-26s side %-5s %7.1f ms %6d KB %7d bytes %s'%(n[:40],side,ms,kb,len(t),why),flush=True)
 print(count,'files; slowest %.1f ms %s; most %d KB %s'%(*worst,*most))
-sys.exit(bad>0)
+if os.environ.get('ENDED'): open(os.environ['ENDED'],'w').write('played')
+sys.exit(bad>0 or not count)
