@@ -287,7 +287,16 @@ priv fn usual(mut p: Play, i: u64, mut t: std.Tape) {
                 let (id, slot) = shells[t.pick(shells.len())]
                 let s = p.w.clients[g.c].surfaces[slot].id
                 let serial = last_asked(p.w, g, s)
+                // Now and then the answer before the last comes first: that takes
+                // nothing from the last.
+                let waiting = p.w.clients[g.c].surfaces[slot].asked.len()
+                if waiting > 1 && serial % 3 == 0 {
+                    let older = p.w.clients[g.c].surfaces[slot].asked[waiting - 2].serial
+                    if g.kind(id) is .XdgSurface { scoot.ask.xdg_surface_ack_configure(mut g.out, id, older) } else { scoot.ask.zwlr_layer_surface_v1_ack_configure(mut g.out, id, older) }
+                }
                 if serial != 0 { if g.kind(id) is .XdgSurface { scoot.ask.xdg_surface_ack_configure(mut g.out, id, serial) } else { scoot.ask.zwlr_layer_surface_v1_ack_configure(mut g.out, id, serial) } }
+                g.say(mut p.w)
+                if p.w.clients[g.c].failed { p.broken = "who answered in order was shown out" }
                 if serial != 0 || p.w.clients[g.c].surfaces[slot].acked is .Some(_) {
                     scoot.ask.wl_surface_attach(mut g.out, s, buffers[t.pick(buffers.len())], 0, 0)
                     scoot.ask.wl_surface_damage_buffer(mut g.out, s, small(mut t), 0, 40, 40)

@@ -1149,3 +1149,121 @@ test "a margin of less than nothing leaves windows the output, and settles" {
         assert e.go() == ""
     }
 }
+
+test "part of a click, and a wheel that is tilted, are told to those who have words for them" {
+    let e = up()
+    e.w.point(1, 40.0, 40.0)
+    let all: Vec<(u32, Vec<u32>)> = [(5, [4, 5]), (6, [6, 4, 5]), (7, [6, 4, 5]), (8, [6, 9, 4, 5])]
+    let pointers: Vec<u32> = []
+    for one in all {
+        let seat = e.g.fresh()
+        scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, 14, b"wl_seat", one.0, seat)
+        e.g.say(mut e.w)
+        let p = e.g.fresh()
+        scoot.ask.wl_seat_get_pointer(mut e.g.out, seat, p)
+        e.g.say(mut e.w)
+        pointers.push(p)
+    }
+    let _ = e.g.hear(mut e.w)
+    e.w.roll(9, scoot.wheel.Wheel { source: .Some(scoot.wl_pointer.AXIS_SOURCE_WHEEL_TILT), turns: [scoot.wheel.Turn { by: .Some(256), fine: 60 }, scoot.wheel.Turn {}] })
+    assert e.g.hear(mut e.w) == ""
+    for i in 0..all.len() { assert e.g.heard.filter { k => k.0 == pointers[i] }.map { k => k.1 } == all[i].1 }
+}
+
+test "windows are counted by when they were last used, and those that never were by age" {
+    let e = up()
+    for _ in 0..3 { let (s, x, _) = e.g.open(mut e.w); e.g.show(mut e.w, s, x, SMALL) }
+    assert e.go() == ""
+    for (used, ranks) in [([4u64, 3, 2, 1], [0u64, 1, 2, 3]), ([1, 2, 3, 4], [3, 2, 1, 0]), ([0, 5, 0, 0], [1, 0, 2, 3])] {
+        for i in 0..4 { e.w.windows[i].used = used[i] }
+        for i in 0..4 { assert e.w.rank(i) == ranks[i] }
+    }
+}
+
+test "a bar that was clicked gives the keyboard back when it changes the workspace" {
+    let e = up()
+    let _ = e.bar(2, 30, 30, 2)
+    e.w.point(1, 20.0, 5.0)
+    e.w.button(1, 0x110, true)
+    e.w.button(1, 0x110, false)
+    assert e.go() == "" && e.w.seat.clicked != 0
+    scoot.ask.ext_workspace_handle_v1_activate(mut e.g.out, e.g.spaces[1].id)
+    scoot.ask.ext_workspace_manager_v1_commit(mut e.g.out, SPACES)
+    assert e.go() == "" && e.g.spaces[1].active && e.w.seat.clicked == 0
+}
+
+test "under a part that shows nothing, nothing is shown" {
+    let e = up()
+    let (s, _) = e.child()
+    let (below, deep) = (e.surface(), e.g.fresh())
+    scoot.ask.wl_subcompositor_get_subsurface(mut e.g.out, SUBCOMPOSITOR, deep, below, s)
+    let there = [false, true]
+    for shows in there {
+        scoot.ask.wl_surface_attach(mut e.g.out, below, SMALL, 0, 0)
+        scoot.ask.wl_surface_commit(mut e.g.out, below)
+        if shows { scoot.ask.wl_surface_attach(mut e.g.out, s, SMALL, 0, 0) }
+        scoot.ask.wl_surface_commit(mut e.g.out, s)
+        scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+        assert e.go() == ""
+        let pieces: Vec<Piece> = []
+        e.w.scene(0, mut pieces)
+        let at = Spot { client: 0, surface: slot_of(e.w, e.g, below) }
+        assert e.w.clients[0].surfaces[at.surface].buffer != NONE && pieces.any({ p => p.spot == at }) == shows
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn warm_part(mut w: World, child: u32, parent: u32, call: [u8], none: [u8], mut fds: Vec<i32>) {
+    // It asks when to draw next, then both commits.
+    w.request(0, child, 3, call, mut fds)
+    w.request(0, child, 6, none, mut fds)
+    w.request(0, parent, 6, none, mut fds)
+    w.settle()
+    w.presented(5)
+    w.clients[0].out.bytes.clear()
+}
+
+test "a part that changes with its window takes no memory" {
+    let e = up()
+    let (s, _) = e.child()
+    scoot.ask.wl_surface_attach(mut e.g.out, s, SMALL, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == ""
+    let (call, fds): (Vec<u8>, Vec<i32>) = ([], [])
+    call.push_u32_le(e.g.fresh())
+    for _ in 0..3 { e.w.request(0, s, 3, call, mut fds); e.w.request(0, s, 6, b"", mut fds); e.w.request(0, e.s, 6, b"", mut fds); e.w.settle(); e.w.presented(5); assert e.w.clients[0].out.bytes.len() > 0; e.w.clients[0].out.bytes.clear() }
+    warm_part(mut e.w, s, e.s, call, b"", mut fds)
+}
+
+test "an answer to an older size leaves the newer one to be answered" {
+    let e = up()
+    for _ in 0..2 { let _ = e.w.act(.ToggleFullscreen); e.w.settle() }
+    let waiting = e.w.clients[0].surfaces[e.slot()].asked.map { a => a.serial }
+    assert waiting.len() == 2
+    for serial in waiting { scoot.ask.xdg_surface_ack_configure(mut e.g.out, e.x, serial) }
+    assert e.verdict() == (0, 0)
+}
+
+test "a surface that is a window once more waits for its answer once more" {
+    let e = up()
+    scoot.ask.wl_surface_attach(mut e.g.out, e.s, 0, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == ""
+    // It answers, and is no window any more before it draws.
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == ""
+    scoot.ask.xdg_surface_ack_configure(mut e.g.out, e.x, last_asked(e.w, e.g, e.s))
+    scoot.ask.xdg_toplevel_destroy(mut e.g.out, e.top)
+    scoot.ask.xdg_surface_destroy(mut e.g.out, e.x)
+    assert e.go() == ""
+    let x = e.g.fresh()
+    scoot.ask.xdg_wm_base_get_xdg_surface(mut e.g.out, SHELL, x, e.s)
+    e.g.say(mut e.w)
+    scoot.ask.xdg_surface_get_toplevel(mut e.g.out, x, e.g.fresh())
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == ""
+    scoot.ask.wl_surface_attach(mut e.g.out, e.s, BIG, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.verdict() == (x, 3)
+}

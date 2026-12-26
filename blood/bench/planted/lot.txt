@@ -438,9 +438,9 @@ priv fn safe(name: str) -> str { if name == "region" || name == "layer" || name 
 >>>>
 
 <<<< scoot/stack.blood  # restack
-        let root = Root { spot: Spot { client: x.client, surface: x.surface }, shell: x.id, output: x.output, kind: .Window, stays: x.floating, x: x.slot.x0 - x.geometry.x0, y: x.slot.y0 - x.geometry.y0 }
+        let root = Root { spot: Spot { client: x.client, surface: x.surface }, shell: x.id, output: x.output, kind: .Window, stays: x.floating, passing: !x.visible, x: x.slot.x0 - x.geometry.x0, y: x.slot.y0 - x.geometry.y0 }
 ====
-        let root = Root { spot: Spot { client: x.client, surface: x.surface }, shell: x.id, output: x.output, kind: .Window, stays: x.floating, x: x.slot.x0 - x.geometry.x0, y: x.slot.y0 + x.geometry.y0 }
+        let root = Root { spot: Spot { client: x.client, surface: x.surface }, shell: x.id, output: x.output, kind: .Window, stays: x.floating, passing: !x.visible, x: x.slot.x0 - x.geometry.x0, y: x.slot.y0 + x.geometry.y0 }
 >>>>
 
 <<<< scoot/surface.blood  # World.create_region

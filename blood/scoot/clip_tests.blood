@@ -321,6 +321,7 @@ test "what was dragged over a window can no more be read there once it went on" 
     let d = desk()
     let (device, source) = d.gives(1, ["a"])
     let _ = d.gives(0, [])
+    scoot.ask.wl_data_source_set_actions(mut d.guests[1].out, source, 3)
     d.picks_up(device, source)
     d.w.point(4, 30.0, 40.0)
     assert d.go() == ""
@@ -331,6 +332,10 @@ test "what was dragged over a window can no more be read there once it went on" 
     let fds: Vec<i32> = [77]
     d.guests[0].send(mut d.w, mut fds)
     assert d.go() == "" && d.guests[1].times(source, 1) == 0 && d.w.closing.contains(77)
+    // Nor is the source told what would be done with it.
+    scoot.ask.wl_data_offer_set_actions(mut d.guests[0].out, offer, 2, 2)
+    scoot.ask.wl_data_offer_accept(mut d.guests[0].out, offer, 1, b"a")
+    assert d.go() == "" && !d.guests[1].heard.any({ h => h.0 == source })
 }
 
 test "a drag ends with its source, whoever it is over" {
@@ -388,4 +393,18 @@ test "a drag over who takes none keeps no place for an offer that another may ge
     d.w.button(5, 0x110, false)
     scoot.ask.ext_data_control_offer_v1_receive(mut d.guests[0].out, d.pastes(0, clips, 0), b"b", 77)
     assert d.go() == "" && d.guests[1].asked == [77]
+}
+
+test "what is said of a drag means nothing for the clipboard" {
+    let d = desk()
+    let (device, source) = d.gives(1, ["text/plain"])
+    scoot.ask.wl_data_device_set_selection(mut d.guests[1].out, device, source, 1)
+    assert d.go() == ""
+    let offer = d.pastes(1, device, 0)
+    assert offer != 0
+    scoot.ask.wl_data_offer_accept(mut d.guests[1].out, offer, 1, b"text/plain")
+    scoot.ask.wl_data_offer_set_actions(mut d.guests[1].out, offer, 3, 1)
+    scoot.ask.wl_data_offer_finish(mut d.guests[1].out, offer)
+    // Neither the source nor the offer hears of it.
+    assert d.go() == "" && !d.guests[1].heard.any({ h => h.0 == source || h.0 == offer })
 }

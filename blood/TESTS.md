@@ -273,6 +273,24 @@ Shares in this area. Each draw is 40 new changes, judged before anything was wri
 So the walk alone lowers it little: from 21 to 16 in the one draw that both judged. What it lets through is what both bars do
 alike, and what no user is owed in so many words. Tests written for the draws catch those, not the next ones.
 
+What clients see of the compositor (windows, menus, panels, focus, grabs, drags, clipboard, lock, reload, control socket) was
+drawn from by itself. Its random clients are of four kinds: polite, careless, rude, and with numbers as large as there
+are (`model_tests.blood`, `client_storm_tests.blood`). At rest `reckon_tests.blood` works out slowly and plainly who must have the
+keyboard and the pointer, what lies where and what is drawn, and compares that with the compositor; each client keeps its own
+list of what it was told. The nightly plays new numbers through `order-storms.sh`. This found eight faults, among them: a
+button's release for a window that never saw the press, a window out of view that took the pointer, a panel with an absurd
+margin that moved all windows. They are mended and planted in `bench/planted/lot-desk.txt`.
+
+| Draw | Tests | Lived | Real |
+|---|---|---|---|
+| first three, 120 changes | from before | 44 | 26 |
+| fourth, 40 changes, one not judged | with the random clients, and tests for those 26 | 11 | 6 |
+
+The random clients alone caught 1 of those 26. They find what comes of an order of events; most of what lived was one wrong
+word to a client, one setting or one thing kept too long, which one small scene shows. So the tests written for them did the
+work. Two of the 32 are left: whether a start
+on a real screen finds the screens at once, and whether the log says that a key binding took a letter typed with an accent key.
+
 | Kind of change | Judged | Real | In 100 |
 |---|---|---|---|
 | a line or an early return left out | 179 | 85 | 47 |

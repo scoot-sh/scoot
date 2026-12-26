@@ -111,3 +111,15 @@ test "a word that nobody knows leaves the setting as it was" {
         r.close()
     } }
 }
+
+test "the config is where the system says, or in the home folder" {
+    provide { std.sys.Env.Test } {
+        assert config_path() is .None
+        std.sys.Env.Test.set("HOME", "/home/me")
+        assert config_path() == .Some("/home/me/.config/scoot/config.toml")
+        std.sys.Env.Test.set("XDG_CONFIG_HOME", "")
+        assert config_path() == .Some("/home/me/.config/scoot/config.toml")
+        std.sys.Env.Test.set("XDG_CONFIG_HOME", "/etc/mine")
+        assert config_path() == .Some("/etc/mine/scoot/config.toml")
+    }
+}

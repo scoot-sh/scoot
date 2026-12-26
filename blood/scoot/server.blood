@@ -319,7 +319,7 @@ fn Server.keep(mut s: Server, mut turn: scootkit.turn.Turn<Source>, who: Source,
     if !s.crowd.keep(who, stamp, fd, events) || s.crowd.is_full() { turn.on(fd, events, who) }
 }
 
-priv fn Server.watch(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i32, now: u64) needs { scoot.sys.Sys, std.sys.Fs, std.os.Libc, scoot.seatd.Libs } {
+fn Server.watch(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i32, now: u64) needs { scoot.sys.Sys, std.sys.Fs, std.os.Libc, scoot.seatd.Libs } {
     turn.clear()
     s.crowd.begin()
     s.keep(mut turn, .Stop, stop)
