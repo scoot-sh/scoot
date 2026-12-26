@@ -205,7 +205,7 @@ priv fn Ear.hear(mut w: Ear, sent: Vec<Sent>, mut asks: Vec<u32>) {
                 if reason < 1 || reason > 4 { w.broke = "no such reason" }
             }
             .Invoked { id, .. } => { if !w.alive.contains(id) { w.broke = "an action of what is gone" } }
-            .Refused { .. } | .Done { .. } => {}
+            .Refused | .Done => {}
             _ => w.broke = "what is this"
         }
     }

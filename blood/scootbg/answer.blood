@@ -54,7 +54,7 @@ pub fn Daemon.change(mut b: Daemon, conn: u64, move w: Wish) needs { std.sys.Fs,
         w.show = .Some(.Picture { picture: p })
     } }
     w.made = b.next_made()
-    if w.show is .Some(.Picture { .. }) {
+    if w.show is .Some(.Picture) {
         b.trials.push(Trial { conn, wish: w })
         return
     }
@@ -77,7 +77,7 @@ pub fn put_show(mut out: Vec<u8>, show: Option<Show>) {
             put_style(mut out, picture.style)
             out.push_str("}")
         }
-        .Some(.Slides { .. }) | .None => out.push_str("null")
+        .Some(.Slides) | .None => out.push_str("null")
     }
 }
 

@@ -68,9 +68,9 @@ pub fn Ui.at(u: Ui, row: u64) -> (u64, Option<u64>) {
 pub fn Ui.chosen(u: Ui) -> Option<(u64, Option<u64>)> { if u.list.at() is .Some(i) { .Some(u.at(i)) } else { .None } }
 
 priv fn Ui.search(mut u: Ui) {
-    if u.of is .Nothing { .. } { return }
+    if u.of is .Nothing { return }
     u.order.clear()
-    if u.of is .Lines { .. } && u.line.is_empty() { for i in 0..u.table.rows.len() { u.order.push(i) } } else { u.find() }
+    if u.of is .Lines && u.line.is_empty() { for i in 0..u.table.rows.len() { u.order.push(i) } } else { u.find() }
     u.list.fit(u.order.len(), u.list.rows)
     u.list.choose(0)
     u.typed.clear()

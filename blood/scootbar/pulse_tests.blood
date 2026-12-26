@@ -209,7 +209,7 @@ fn World.deliver(mut w: World, slip: Slip) {
     let ends = std.bytes.load_u32_be(f, 21) != EVENT && w.talk.waiting == .Some(.Volume)
     match was {
         .Sent { of, to } if slip == .Resend && ends => w.talk.loudness = .Waiting { of: of.clone(), to }
-        .Waiting { .. } if slip == .Forget && ends => w.talk.loudness = .Nothing
+        .Waiting if slip == .Forget && ends => w.talk.loudness = .Nothing
         .Waiting { to, .. } if slip == .Astray => w.talk.loudness = .Waiting { of: if w.other { b"o".to_vec() } else { b"s".to_vec() }, to }
         _ => {}
     }
@@ -376,7 +376,7 @@ test "every order of clicks, unplugging and switching devices ends right" { asse
 test "the model notices a wish that is lost, sent twice, sent astray or never ended" {
     for slip in [Slip.Resend, .Forget, .Astray, .Linger] {
         let found = prove.walk<Desk, World, Act>(Desk { moves: slip == .Astray, slip })
-        assert verify.breaks("${slip}", found, verify.BreakOptions {}) is .Caught { .. }
+        assert verify.breaks("${slip}", found, verify.BreakOptions {}) is .Caught
     }
 }
 

@@ -70,7 +70,7 @@ test "whatever a row does, a client can ask for as well" {
         for r in s.rows {
             match r.does {
                 .Nothing => {}
-                .Slide { .. } => assert m.takes(Deed.Set.name()) == Option<bool>.Some(true)
+                .Slide => assert m.takes(Deed.Set.name()) == Option<bool>.Some(true)
                 .Press { deed, arg, .. } => assert m.takes(deed.name()) == Option<bool>.Some(arg is .Some(_))
             }
         }

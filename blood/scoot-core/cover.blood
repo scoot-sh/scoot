@@ -65,7 +65,7 @@ priv fn set_cover(mut w: World, id: WindowId, kind: Cover, on: bool) {
         let _ = swap_cover(mut w.windows, id, kind, .Some(view_x))
     } else {
         let entered = swap_cover(mut w.windows, id, kind, .None)
-        if at is .Some(l) && l.slot is .Tiled { .. } && entered is .Some(view_x) { w.outputs[l.output].workspaces[l.workspace].view_x = view_x }
+        if at is .Some(l) && l.slot is .Tiled && entered is .Some(view_x) { w.outputs[l.output].workspaces[l.workspace].view_x = view_x }
     }
     if at is .Some(l) { fix_view(mut w, l.output) }
 }

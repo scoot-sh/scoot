@@ -26,8 +26,8 @@ pub fn read_scheme(bytes: [u8]) -> std.json.Value fails { Bad } {
 
 priv fn only_words(v: std.json.Value) fails { Bad } {
     match v {
-        .Str { .. } => {}
-        .Number { .. } => {}
+        .Str => {}
+        .Number => {}
         .Object { values, .. } => for i in 0..values.len() { only_words(values[i])? }
         _ => fail wrong("only strings, numbers and maps are accepted")
     }

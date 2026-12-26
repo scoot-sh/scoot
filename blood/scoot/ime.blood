@@ -134,7 +134,7 @@ pub fn World.text_input_request(mut w: World, c: u32, id: u32, r: scoot.zwp_text
         .SetCursorRectangle { x, y, width, height } => w.clients[c].inputs[i].next.caret = .Some(rect_of(x, y, width, height))
         .Commit => write(mut w, c, id, i)
         // Not offered: the version we announce has no such request.
-        .SetAvailableActions { .. } | .ShowInputPanel | .HideInputPanel => {}
+        .SetAvailableActions | .ShowInputPanel | .HideInputPanel => {}
     }
 }
 

@@ -56,7 +56,7 @@ pub struct Row {
     pub face: Face = .Plain
 }
 
-pub fn Row.presses(r: Row) -> bool { r.does is .Press { .. } }
+pub fn Row.presses(r: Row) -> bool { r.does is .Press }
 
 pub struct Sheet {
     pub rows: Vec<Row> = []

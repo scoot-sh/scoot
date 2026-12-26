@@ -5,12 +5,12 @@
 namespace prove
 
 /// Why a proof is not one, or nothing. Random trials that all passed will do.
-pub fn flaw<A>(p: verify.Proof<A>) -> str { if p is .Sampled { .. } { "" } else { gap(p) } }
+pub fn flaw<A>(p: verify.Proof<A>) -> str { if p is .Sampled { "" } else { gap(p) } }
 
 /// As `flaw`, but only every state will do.
 pub fn gap<A>(p: verify.Proof<A>) -> str {
     match p {
-        .Proved { .. } => ""
+        .Proved => ""
         .Sampled { accepted, .. } => "only ${accepted} trials"
         .Violated { detail, .. } => "broken: ${detail}"
         .Bounded { states, .. } => "stopped after ${states} states"

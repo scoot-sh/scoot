@@ -105,7 +105,7 @@ pub fn Art.words(mut a: Art, sheet: scoot.plight.Sheet, turn: u64, color: u32) -
 }
 
 /// They are large, and seldom needed.
-pub fn Art.forget_words(mut a: Art) { a.images.retain { i => !(i.of is .Words { .. }) } }
+pub fn Art.forget_words(mut a: Art) { a.images.retain { i => !(i.of is .Words) } }
 
 /// No window has a frame that needs any.
 pub fn Art.clear(mut a: Art) {

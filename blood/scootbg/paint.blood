@@ -123,7 +123,7 @@ pub fn Daemon.attach(mut b: Daemon, n: u64, buffer: u32, drawn: Drawn) {
         b.d.wire.begin(h.surface, 8)
         b.d.wire.uint(match drawn.scale {
             .Whole { n } => n
-            .Part { .. } => 1
+            .Part => 1
         })
         b.d.wire.end()
     }

@@ -251,7 +251,10 @@ pub fn Shell.next(mut sh: Shell) -> Option<News> needs { std.os.Libc, std.sys.Cl
     loop {
         if sh.told < sh.news.len() {
             sh.told += 1
-            return .Some(sh.news[sh.told - 1])
+            let n = sh.news[sh.told - 1]
+            // It may be of a password, as `keyboard.typed()` is.
+            if n is .Key { .. } { sh.news[sh.told - 1] = .Key { keysym: 0, held: false } }
+            return .Some(n)
         }
         sh.news.clear()
         sh.told = 0

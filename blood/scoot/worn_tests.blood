@@ -72,7 +72,7 @@ test "a look's folder is absent, broken or there" {
         std.sys.Fs.write("${dir}/r/render.json", b"{\"name\":\"dusk\",\"source_hash\":\"1\"}")?
         assert read(dir) is .There { layer } && layer.who.name == .Some("dusk")
         std.sys.Fs.write("${dir}/r/scoot.toml", b"\xff")?
-        assert read(dir) is .Broken { .. }
+        assert read(dir) is .Broken
         std.sys.Fs.remove_tree(dir)?
     }
 }

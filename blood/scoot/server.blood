@@ -247,7 +247,7 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
     // First, so what the last turn or a typed key has to say goes out now.
     s.world.settle()
     s.settle()
-    if s.world.tidings.len() > 0 { for x in std.mem.replace(mut s.world.tidings, []) { s.desk.publish(if x is .LockChanged { .. } { .Lock } else { .Output }, x) } }
+    if s.world.tidings.len() > 0 { for x in std.mem.replace(mut s.world.tidings, []) { s.desk.publish(if x is .LockChanged { .Lock } else { .Output }, x) } }
     s.desk.tell(s.world)
     // Back to what is kept as soon as others let go of some.
     s.spare.hold()

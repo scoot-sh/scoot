@@ -114,10 +114,10 @@ pub enum Read { Is { value: Value }, Usual, Stray { word: str } }
 
 priv fn wants(k: Kind) -> str {
     match k {
-        .Whole { .. } => "a whole number"
-        .Real { .. } => "a number"
+        .Whole => "a whole number"
+        .Real => "a number"
         .Flag => "true or false"
-        .Text | .Color | .Word { .. } => "a string"
+        .Text | .Color | .Word => "a string"
         .Reals => "a list of numbers"
         .Words | .Command => "a list of strings"
     }

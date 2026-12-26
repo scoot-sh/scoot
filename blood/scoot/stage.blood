@@ -98,7 +98,7 @@ fn Server.play_screens(mut s: Server, now: u64) needs { Machine, std.Unsafe } {
             // Now: no event of the card may follow, and the server sleeps until one does.
             t.give_back(mut s.world)
         }
-        if !(gave is .Nothing | .Refused { .. }) { t.heads[i].veiled = s.world.is_covered(); if !t.heads[i].veiled { t.heads[i].covered = false } }
+        if !(gave is .Nothing | .Refused) { t.heads[i].veiled = s.world.is_covered(); if !t.heads[i].veiled { t.heads[i].covered = false } }
         if gave is .Shown { t.heads[i].landed() }
         // Also when it has another still to show.
         if t.heads[i].pace.sent(now, gave is .Waits || t.heads[i].monitor.queues()) {

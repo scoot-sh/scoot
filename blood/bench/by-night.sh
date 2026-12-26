@@ -10,6 +10,12 @@ set -euo pipefail
 [ $# -ge 2 ] || { sed -n '2,9s/^# //p' "$0" >&2; exit 2; }
 times=$1 seed=$2; shift 2
 cd "$(dirname "$0")/.."
+# GitHub's runner leaves files open in what it starts, which the tests that count a
+# program's files would find; scripts/blood-test closes them by day.
+for fd in /dev/fd/*; do
+    fd=${fd##*/}
+    case $fd in 0 | 1 | 2 | 255) ;; *[!0-9]*) ;; *) eval "exec $fd>&-" ;; esac
+done
 room=$(mktemp -d "${TMPDIR:-/tmp}/nXXX")
 trap 'rm -rf "$room"' EXIT
 mkdir "$room/blood"
@@ -29,5 +35,12 @@ if [ $# -eq 0 ]; then
 fi
 bad=0
 # One after the other: more than one at a time takes no less, and one that fails is easier to see.
-for package; do blood test "$package" --timeout 1800 || bad=1; done
+for package; do
+    blood test "$package" --timeout 1800 2>&1 | tee "$room/said" && continue
+    bad=1
+    # Said again at the end, where it is looked for: which failed, and why any was refused.
+    { echo "$package did not pass. Again: blood/bench/by-night.sh $times $seed $package"
+      grep -E -B1 -A4 '^ *(fail|refused) ' "$room/said" || tail -n 5 "$room/said"; } >> "$room/bad"
+done
+[ $bad = 0 ] || { echo; cat "$room/bad"; } >&2
 exit $bad

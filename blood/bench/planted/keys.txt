@@ -122,15 +122,15 @@ bound
 >>>>
 
 <<<< scoot/claim.blood  # scroll-let-go
-c.of[axis] is .Ours { .. } || c.of
+c.of[axis] is .Ours || c.of
 ====
-bound && c.of[axis] is .Ours { .. } || c.of
+bound && c.of[axis] is .Ours || c.of
 >>>>
 
 <<<< scoot/claim.blood  # scroll-stop-told
-let ours = c.of[axis] is .Ours { .. }
+let ours = c.of[axis] is .Ours
 ====
-let ours = c.of[axis] is .Ours { .. } && !lifted
+let ours = c.of[axis] is .Ours && !lifted
 >>>>
 
 <<<< scoot/hands.blood  # scroll-no-claim

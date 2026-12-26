@@ -94,7 +94,7 @@ fn Server.pass(mut s: Server, key: u64) needs { scoot.sys.Sys, std.os.Libc, std.
     let until = s.fences.waits[i].until
     let _ = s.take_wait(key)
     // One file of several says nothing about the others.
-    if until is .Drawn { .. } { s.world.asks.push(scoot.world.Ask { key, until }) } else { s.world.arrived(key) }
+    if until is .Drawn { s.world.asks.push(scoot.world.Ask { key, until }) } else { s.world.arrived(key) }
     s.mind_fences()
 }
 

@@ -201,7 +201,7 @@ priv fn Server.start_x(mut s: Server) needs { Machine, std.Unsafe } {
 /// The X server is gone, or is to go. What it showed is gone with it; the next
 /// X program to come starts another, unless that failed too often.
 priv fn Server.end_x(mut s: Server, why: str) needs { Machine, std.Unsafe } {
-    let was_ready = s.xserver.life.phase is .Up { .. }
+    let was_ready = s.xserver.life.phase is .Up
     let order = s.xserver.life.step(.Died, s.world.idle.now)
     if !(order is .Nothing) { s.bring_down(order, was_ready, why) }
 }
@@ -289,7 +289,7 @@ fn Server.hear_x(mut s: Server, part: Xpart, how: u32) needs { Machine, std.Unsa
         .Late => {
             let order = s.xserver.life.step(.Tick, s.world.idle.now)
             if order is .End | .EndForGood { s.bring_down(order, false, "it took too long") }
-            if !(s.xserver.life.phase is .Up { .. }) { return }
+            if !(s.xserver.life.phase is .Up) { return }
             s.world.x.wm.now = s.world.idle.now
             s.world.x.wm.tick()
         }

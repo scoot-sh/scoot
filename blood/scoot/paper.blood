@@ -70,7 +70,7 @@ priv fn Server.hand(mut s: Server, e: scoot.handover.Event) needs { Machine } {
                         next = .Some(.Unstarted)
                     } }
                 }
-                .Leave { .. } => scoot.log.warn("${s.paper.job.command} apply-config has not finished; no longer waiting on it. A hung disk is the usual cause")
+                .Leave => scoot.log.warn("${s.paper.job.command} apply-config has not finished; no longer waiting on it. A hung disk is the usual cause")
                 .Answer { who, late } => {
                     let .Some(i) = s.paper.owed.find_index({ x => x.who == who }) else { continue }
                     let r = s.paper.owed[i].said(late)

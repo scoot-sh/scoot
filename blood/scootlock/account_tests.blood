@@ -39,7 +39,7 @@ struct Account {
 
 priv const FAULT: str = "The password could not be checked. Try again."
 
-fn Account.busy(a: Account) -> bool { a.mood is .Asked { .. } }
+fn Account.busy(a: Account) -> bool { a.mood is .Asked }
 
 priv fn Account.empty(mut a: Account) {
     a.text.clear()
@@ -157,7 +157,7 @@ fn Account.said(a: Account, now: u64) -> (str, bool) {
             return (std.text.from_utf8_lossy(left), false)
         }
         // Until the next edit, also over what was typed during the wait.
-        .Barred { .. } => return ("You can try again now.", false)
+        .Barred => return ("You can try again now.", false)
         _ => {}
     }
     if a.text.len() > 0 { return ("", false) }
@@ -200,7 +200,7 @@ fn Account.wrong_on(a: Account, c: scootui.draw.card.Card, now: u64) -> str {
             if c.state != .Lockout { return "nobody sees that it has to wait" }
             if !(c.row is .Lockout { left_ms, pam } && left_ms == left * 1000 && (pam ?? "") == a.words) { return "the wait of ${left} s reads otherwise: ${if c.row is .Lockout { left_ms, .. } { left_ms } else { 0u64 }} left, ${until} at ${now}" }
         }
-        .Barred { .. } => {
+        .Barred => {
             if c.state != (if a.text.len() == 0 { .Idle } else { .Typing }) { return "after the wait it does not look as if one may type" }
             if !is_row(c.row, .Info, "You can try again now.") { return "nobody sees that the wait is over" }
         }

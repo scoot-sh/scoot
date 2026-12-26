@@ -257,7 +257,7 @@ if of.refused.len() > 0 { fail no("the compositor refused the look reload: ${std
 >>>>
 
 <<<< scootctl/looks/swap.blood
-else if read_pending(folder) is .Present { .. } { forget(folder, scoot_look.PREVIEW) }
+else if read_pending(folder) is .Present { forget(folder, scoot_look.PREVIEW) }
 ====
 >>>>
 

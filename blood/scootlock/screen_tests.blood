@@ -115,7 +115,7 @@ test "why a password was refused does not come back with the machine" {
             provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
                 let r = locked(1)?
                 for _ in 0..3 { r.refused("Come back tomorrow")? }
-                assert r.l.card.row is .Lockout { .. }
+                assert r.l.card.row is .Lockout
                 // Typed while they have to wait, and it sleeps when that is over.
                 r.c.key(Q)
                 r.go(3000)?

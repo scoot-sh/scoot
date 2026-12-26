@@ -70,7 +70,7 @@ test "a toast is shown in the turn that asks for it, and nothing is said that wa
             p.close(mut s.link, .Toast)
             s.settle(mut p)?
             assert s.c.wrong == "" && !s.c.owes && s.c.faces.len() == 0
-            assert !s.c.things.any({ t => t == .Region || t is .Piece { .. } | .Viewport { .. } | .Buffer { .. } | .Pool { .. } })
+            assert !s.c.things.any({ t => t == .Region || t is .Piece | .Viewport | .Buffer | .Pool })
         }
         s.close()
     }

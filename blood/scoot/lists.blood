@@ -442,13 +442,13 @@ pub fn World.window_handle_request(mut w: World, c: u32, id: u32, slot: u32, r: 
             w.cover_for(.FullscreenRequested { id: window, fullscreen: true })
         }
         .UnsetFullscreen => w.cover_for(.FullscreenRequested { id: window, fullscreen: false })
-        .Activate { .. } => {
+        .Activate => {
             let _ = w.layout.handle_event(.FocusObserved(window))
             w.seat.clicked = 0
             w.relayout = true
             w.relisted = true
         }
         .Close => w.close_politely(i)
-        .SetMinimized | .UnsetMinimized | .SetRectangle { .. } | .Destroy => {}
+        .SetMinimized | .UnsetMinimized | .SetRectangle | .Destroy => {}
     }
 }

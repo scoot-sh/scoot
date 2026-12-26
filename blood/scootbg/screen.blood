@@ -107,8 +107,8 @@ pub enum Surface {
 pub fn Surface.name(s: Surface) -> str {
     match s {
         .Waiting => "waiting"
-        .Pending { .. } => "pending"
-        .Open { .. } => "configured"
+        .Pending => "pending"
+        .Open => "configured"
         .Closed => "closed"
         .GaveUp => "gave-up"
     }
@@ -201,7 +201,7 @@ pub fn Screen.opened(mut s: Screen) {
 
 /// The compositor gave it a size.
 pub fn Screen.configured(mut s: Screen, serial: u32, asked: Size) -> bool {
-    if !(s.surface is .Pending { .. }) && !(s.surface is .Open { .. }) { return false }
+    if !(s.surface is .Pending) && !(s.surface is .Open) { return false }
     s.surface = .Open { serial, asked, steady: false }
     s.failed = .None
     true
@@ -249,7 +249,7 @@ pub fn Screen.step(s: Screen, wanted: Option<Content>, stretch: bool) -> Step {
     if s.failed is .Some(_) { return .Rest }
     let .Some(content) = wanted else { return if s.drawn is .Some(_) { .Clear } else { .Rest } }
     let .Some(size) = s.size() else { return .Rest }
-    let scale: Scale = if stretch && content is .Plain { .. } { .Whole { n: 1 } } else { s.scale() }
+    let scale: Scale = if stretch && content is .Plain { .Whole { n: 1 } } else { s.scale() }
     let drawn = Drawn { content, size, scale }
     if s.drawn == .Some(drawn) { .Rest } else { .Show { drawn } }
 }
@@ -260,8 +260,8 @@ pub fn Screen.progress(s: Screen, wanted: Option<Content>, stretch: bool) -> Pro
     if s.entering is .Some(_) { return .Waiting }
     let done = match s.surface {
         .GaveUp | .Pending { late: true } => true
-        .Open { .. } => (s.drawn is .Some(_)) == (wanted is .Some(_)) && s.step(wanted, stretch) == .Rest && !s.is_coming()
-        .Waiting | .Closed | .Pending { .. } => wanted is .None
+        .Open => (s.drawn is .Some(_)) == (wanted is .Some(_)) && s.step(wanted, stretch) == .Rest && !s.is_coming()
+        .Waiting | .Closed | .Pending => wanted is .None
     }
     if done { .Done } else { .Waiting }
 }
