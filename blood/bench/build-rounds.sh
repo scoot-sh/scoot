@@ -17,9 +17,9 @@ plan() {
     for r in $(seq $whole); do echo "rust suite-nothing long"; echo "blood suite-nothing"; done
     # Three are plenty where one takes minutes.
     for r in $(seq $whole); do for k in same leaf shared; do echo "rust suite-$k long"; echo "blood suite-$k"; done; done
-    for r in $(seq $whole); do echo "rust fast-nothing long"; echo "blood programs-nothing"; done
-    for r in $(seq $rounds); do for k in same leaf shared scoot; do echo "rust fast-$k"; echo "blood programs-$k"; done; done
-    [ -n "$short" ] || { echo "rust programs-nothing long"; for r in $(seq $few); do for k in leaf shared scoot; do echo "rust programs-$k long"; done; done; }
+    for r in $(seq $whole); do echo "rust fast-nothing long"; echo "blood programs-nothing"; echo "blood fast-nothing"; done
+    for r in $(seq $rounds); do for k in same leaf apps shared scoot; do echo "rust fast-$k"; echo "blood programs-$k"; echo "blood fast-$k"; done; done
+    [ -n "$short" ] || { echo "rust programs-nothing long"; for r in $(seq $few); do for k in leaf apps shared scoot; do echo "rust programs-$k long"; done; done; }
     # The first of each builds all, and is kept as bar-first.
     for r in $(seq $((rounds + 1))); do echo "rust bar-leaf"; echo "blood bar-leaf"; done
 }
