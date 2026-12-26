@@ -9,17 +9,17 @@ priv fn held() -> u64 needs { std.sys.Fs } {
     0
 }
 
-/// A thousand rounds of three pictures; something small stays behind some, as a
-/// window's title does.
+/// A thousand pictures, three at a time and written all over; what stays
+/// behind some, as a small window's picture does, keeps those below it.
 priv fn rounds() -> Vec<Vec<u8>> {
-    let small: Vec<Vec<u8>> = []
-    for i in 0..1000 {
+    let stay: Vec<Vec<u8>> = []
+    for i in 0..340 {
         let pictures: Vec<Vec<u8>> = []
-        for k in 0..3 { pictures.push(Vec.zeroed_u8((i * 7 + k * 3) % 5 * 1_000_000 + 1_100_000)) }
-        for p in mut pictures { p[p.len() - 1] = 1 }
-        if i % 10 == 0 { small.push(Vec.zeroed_u8(3000)) }
+        for k in 0..3 { pictures.push(Vec.zeroed_u8((i * 7 + k * 3) % 5 * 200_000 + 1_100_000)) }
+        if i % 120 == 0 { stay.push(Vec.zeroed_u8(300_000)) }
+        for p in mut pictures { for at in 0..p.len() / 4096 { p[at * 4096] = 1 } }
     }
-    small
+    stay
 }
 
 test "after a thousand pictures no more is held than before" {
@@ -27,9 +27,9 @@ test "after a thousand pictures no more is held than before" {
         give_back()
         let before = held()
         assert before > 0
-        let small = rounds()
+        let stay = rounds()
         let after = held()
-        assert small.len() == 100
+        assert stay.len() == 3
         assert after < before + 3000
     }
 }

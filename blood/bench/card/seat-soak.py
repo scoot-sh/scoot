@@ -64,7 +64,7 @@ def main():
             try: r.until(lambda: len(r.outputs()) == 3, "", 2); break
             except Failed: missed += 1; m.tell()
         r.until(lambda: len(r.outputs()) == 3, f"all of {[c.name for c in m.connectors if c.plugged]} are there again, not only {[o['name'] for o in r.outputs()]}"); r.msg("output-power", "all", "on")
-        r.until(lambda: len(r.windows()) == 1, "one window is left"); m.point(300, 300); time.sleep(1.5)
+        r.until(lambda: len(r.windows()) == 1, "one window is left", 20); m.point(300, 300); time.sleep(1.5)
     def step():
         what, c = R.randrange(16), R.choice(m.connectors)
         if RUST and what in (6, 7): return

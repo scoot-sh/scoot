@@ -370,3 +370,17 @@ ASTRAY_NS
 ====
         if !take_x_lock(lock) { std.os.unlink_quiet(lock) }
 >>>>
+
+# What soak.py found: pictures that were let go of stayed in the heap.
+
+<<<< scoot/heap.blood  # give_back, asked before Blood asks
+    let first = Vec.zeroed_u8(1 << 20)
+    if first.is_empty() { return }
+====
+>>>>
+
+<<<< scoot/heap.blood  # give_back, pictures stay in the heap
+    let _ = Heap.mallopt(-3, 1 << 20)
+====
+    let _ = Heap.mallopt(-3, 1 << 25)
+>>>>
