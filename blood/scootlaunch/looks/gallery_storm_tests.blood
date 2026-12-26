@@ -262,6 +262,9 @@ test "agents ask and watch, only so many, and what they are told is passed on" {
                 let r = rig(dir, true, scootui.pretend.Compositor.new(ends.1, 120), ends)?
                 r.server.limits = scootkit.control.Limits { subscribers: 2 }
                 assert r.rest()?
+                // The only output is its own before the compositor says so.
+                r.app.output = .None
+                assert r.app.out(r.sh) == .Some(0)
                 let out = "${dir}/said"
                 for (ask, good, want) in [("state", true, "{\"ok\":true,"), ("watch", true, "{\"ok\":true,"), ("watch", true, "{\"ok\":true,"), ("watch", false, "{\"error\":\"too many watchers\",\"ok\":false}\n"), ("dance", false, "{\"error\":\"unknown request")] {
                     let call = scootkit.control.Call.to("${dir}/a", "${ask}\n")?

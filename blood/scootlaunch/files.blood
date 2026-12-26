@@ -184,7 +184,7 @@ priv fn about(t: scootlaunch.entry.Taste) -> str needs { std.os.Libc } {
 
 priv const KEPT: str = "scootlaunch/entries"
 
-priv fn remembered(cache: str) -> Vec<u8> needs { std.os.Libc } {
+fn remembered(cache: str) -> Vec<u8> needs { std.os.Libc } {
     let out: Vec<u8> = []
     try {
         let fd = std.os.open(join(cache, KEPT), std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0)?
@@ -205,7 +205,7 @@ priv fn remembered(cache: str) -> Vec<u8> needs { std.os.Libc } {
 
 /// Without this the next start is only slower. Nor is it waited for until it is on
 /// the disk: half a file is told by its hash.
-priv fn remember(cache: str, bytes: Vec<u8>) needs { std.os.Libc } {
+fn remember(cache: str, bytes: Vec<u8>) needs { std.os.Libc } {
     let (path, next) = (join(cache, KEPT), join(cache, "${KEPT}.new"))
     try {
         std.os.mkdir_all(join(cache, "scootlaunch"))?

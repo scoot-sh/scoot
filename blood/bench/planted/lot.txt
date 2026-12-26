@@ -844,3 +844,93 @@ pub fn bell_from(bells: [BellSpot], output: Option<str>, one_output: bool, corne
 ====
     s.scene.hover = .Nothing
 >>>>
+<<<< scootlaunch/draw.blood  # Panel.frame
+    scootui.draw.panel.Frame { width: p.at.w, height: std.num.min(height, p.at.h), border: p.layout.border, radius: scootlaunch.layout.scaled(p.look.radius, p.size.scale120) }
+====
+    scootui.draw.panel.Frame { width: p.at.w, height: std.num.max(height, p.at.h), border: p.layout.border, radius: scootlaunch.layout.scaled(p.look.radius, p.size.scale120) }
+>>>>
+<<<< scootlaunch/files.blood  # Places.of
+        if raw != "" { p.taste.locale = scootkit.entry.Locale.of(raw); break }
+====
+        if raw == "" { p.taste.locale = scootkit.entry.Locale.of(raw); break }
+>>>>
+<<<< scootlaunch/files.blood  # Index.walk
+            if i.name.len > 8 && i.name.ends_with(".desktop") { found.push(Named { id: "${at.id}${i.name}", folder: path.len() - i.name.len() - 1, path }) }
+====
+            if i.name.len > 8 && i.name.ends_with(".desktop") { found.push(Named { id: "${at.id}${i.name}", folder: path.len() - i.name.len(), path }) }
+>>>>
+<<<< scootlaunch/layout.blood  # make
+        side: std.num.min(std.num.clamp(whole(em * 1.2), 1, std.num.max(row_h - 4, 1)), MAX_SIDE),
+====
+        side: std.num.min(std.num.clamp(whole(em * 1.2), 1, std.num.max(row_h - 5, 1)), MAX_SIDE),
+>>>>
+<<<< scootlaunch/lines.blood  # expand
+        if marks[i].0 >= at { moved[i].0 = out.len() }
+====
+        if marks[i].0 > at { moved[i].0 = out.len() }
+>>>>
+<<<< scootlaunch/looks/ask.blood  # send
+            if scootlaunch.say(std.bytes.of_str("${said}\n"), to) != 0 { return 1 }
+====
+>>>>
+<<<< scootlaunch/looks/desk.blood  # desk
+    let art = box(player.x + pad, player.y + scootui.draw.geom.less(player.h, side) / 2, side, side)
+====
+    let art = box(player.x - pad, player.y + scootui.draw.geom.less(player.h, side) / 2, side, side)
+>>>>
+<<<< scootlaunch/looks/desk.blood  # paint_bar
+        lay(mut on, box(x, bar.y + (bar.h - high) / 2, w, high), high / 2, if i == 0 { c.accent } else { c.foreground }, if i == 0 { 255 } else { 89 })
+====
+        lay(mut on, box(x, bar.y + (bar.h - high) / 3, w, high), high / 2, if i == 0 { c.accent } else { c.foreground }, if i == 0 { 255 } else { 89 })
+>>>>
+<<<< scootlaunch/looks/paint.blood  # Painter.paint_head
+    push_number(mut p.line, if m.shown.len() == 0 { 0 } else { m.focus.to_i64() + 1 })
+====
+    push_number(mut p.line, if m.shown.len() == 0 { 1 } else { m.focus.to_i64() + 1 })
+>>>>
+<<<< scootlaunch/looks/paint.blood  # push_number
+    out.push_byte('0' + (n % 10).to_u8())
+====
+>>>>
+<<<< scootlaunch/looks/paint.blood  # Painter.paint_strip
+        p.line.clear()
+====
+>>>>
+<<<< scootlaunch/looks/paint.blood  # Painter.paint_column
+            p.say_in(b"Current", p.run(KEYS, true), from + dot + p.px(5), mid, words, clip, tag)
+====
+            p.say_in(b"Current", p.run(KEYS, true), from + dot - p.px(5), mid, words, clip, tag)
+>>>>
+<<<< scootlaunch/looks/picker.blood  # App.serve
+            if ask == .Watch && !server.subscribe(i, WATCH) { fail No { why: "too many watchers" } }
+====
+>>>>
+<<<< scootlaunch/looks/trial.blood  # Trials.ended
+    if !done && now < r.until { t.now = .Some(r); return .None }
+====
+    if done && now < r.until { t.now = .Some(r); return .None }
+>>>>
+<<<< scootlaunch/main.blood  # list
+    } else { for i in 0..ix.entries.len() { order.push(i) } }
+====
+    } else { for i in 0..1 + ix.entries.len() { order.push(i) } }
+>>>>
+<<<< scootlaunch/panel.blood  # App.act
+                if argv.len() == 0 { return }
+====
+                if argv.len() != 0 { return }
+>>>>
+<<<< scootlaunch/rank.blood  # Table.of
+        let name = t.field(entries[i].name, 10)
+====
+        let name = t.field(entries[i].name, 11)
+>>>>
+<<<< scootlaunch/switcher.blood  # App.paint_card
+    a.pictures.put(mut a.band, mut a.text, a.look, picture, a.cards.all[i].icon, a.words, own, (a.look.accent, a.skin.on_accent))
+====
+>>>>
+<<<< scootlaunch/toggle.blood  # path
+    if dir == "" { fail No { why: "no XDG_RUNTIME_DIR: the panel needs a Wayland session" } }
+====
+    if dir != "" { fail No { why: "no XDG_RUNTIME_DIR: the panel needs a Wayland session" } }
+>>>>

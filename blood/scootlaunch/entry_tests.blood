@@ -35,7 +35,7 @@ test "actions that are not whole are left out, and the entry stays" {
     assert e.actions[0].exec == ["y", "N"] && notes.len() == 3
 }
 
-test "no more than so many actions and keywords" {
+test "no more than so many actions, and all the keywords" {
     let body = "Keywords="
     for _ in 0..500 { body.push("k;") }
     body.push("\nActions=")

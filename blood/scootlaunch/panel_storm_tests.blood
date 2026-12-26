@@ -298,3 +298,21 @@ test "enter runs the words that were typed, and nothing when there are none" {
         }?
     }
 }
+
+test "a panel that the compositor takes away while it fades is gone at once" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("look") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let ends = scootkit.sys.pair()?
+                let r = rig(Plan { kind: 0, look: "afterglow", rows: 5, count: 3 }, scootui.pretend.Compositor.new(ends.1, 120), ends)?
+                assert r.rest()? && r.app.panel.motion.timing.moves()
+                r.c.pull(0, true)
+                r.c.flush()
+                let claim: Option<scootlaunch.toggle.Claim> = .None
+                provide { std.sys.Host } { r.app.leave(mut r.sh, r.id, mut claim) }
+                assert r.sh.size(r.id) is .None && !r.app.panel.motion.gone(std.sys.Clock.now())
+                r.close()
+            }
+        }?
+    }
+}

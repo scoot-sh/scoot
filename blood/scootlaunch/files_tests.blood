@@ -109,3 +109,26 @@ test "what is kept of a file goes by the file as it is" {
         }?
     }
 }
+
+test "what was kept for the next start is there at the next start" {
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("launch") { d =>
+            assert remembered(d).len() == 0
+            remember(d, b"what was read".to_vec())
+            assert remembered(d) == b"what was read".to_vec()
+        }?
+    }
+}
+
+test "settings that come in pieces are read to their end" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let both = Vec.zeroed_u8(8)
+        // As packets, so that each write is a read of its own: O_DIRECT has one number on ARM and another on x86.
+        let _ = scootkit.sys.Sys.pipe2(mut both, 0x10000) catch { std.os.Errno { .. } => scootkit.sys.Sys.pipe2(mut both, 0x4000)? }
+        let (from, to) = (std.bytes.load_u32_le(both, 0).to_i32(), std.bytes.load_u32_le(both, 4).to_i32())
+        for part in [b"r"[..], b"ows = 3\n"[..]] { let _ = std.os.Libc.write(to, part)? }
+        std.os.close_quiet(std.os.from_raw(to))
+        assert settings(.Some("/proc/self/fd/${from}"))?.0.rows == 3
+        std.os.close_quiet(std.os.from_raw(from))
+    }
+}

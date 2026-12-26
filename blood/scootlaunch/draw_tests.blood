@@ -110,3 +110,13 @@ test "a name that the font has not the letters for is drawn with another at once
         }?
     }
 }
+
+test "a mark that moves is drawn in each row that it touches" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let ui = scootlaunch.ui.Ui.new([], scootlaunch.history.History.new(), 0, 3, .Entries, secret.line.Line.plain(8))
+        let p = Panel.new(move ui, scootlaunch.look.Look {}, scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [400])?, .Rich, 3, 300, 200, "")
+        p.layout.row_h = 30
+        for (at, seen) in [(30i64, Option<i64>.None), (31, .Some(-29)), (60, .Some(0)), (89, .Some(29)), (90, .None)] { assert p.marked(2, scootlaunch.motion.Mark { at, row: 2 }) == seen }
+        p.text.close()
+    }
+}
