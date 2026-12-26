@@ -33,7 +33,7 @@ for part; do
     bus) need scoot scootnotify scootbar; tool dbus-daemon; [ -f "${SCOOT_TEST_FONTS:-}/dejavu/DejaVuSans.ttf" ] || { echo "SCOOT_TEST_FONTS is not set" >&2; missing=1; } ;;
     look) need scootctl scootbg ;;
     font | fontfuzz | picture | entry) probes+=(hostile-probe:bench/hostile/probe) ;;
-    svg | svgfuzz) probes+=(svg-probe:bench/svg-probe); type -P time >/dev/null || { echo "the program time is not on PATH" >&2; missing=1; } ;;
+    svg | svgfuzz) probes+=(svg-probe:bench/probes/svg-probe); type -P time >/dev/null || { echo "the program time is not on PATH" >&2; missing=1; } ;;
     *) echo "no part ${part%%:*}: there are ${all[*]}" >&2; missing=1 ;;
     esac
 done
@@ -72,7 +72,7 @@ for p; do
     fontfuzz) part fontfuzz $((${SECONDS_EACH:-60} + 100)) fontfuzz "$bin/hostile-probe" ;;
     picture) part picture 600 picbomb "$bin/hostile-probe" ;;
     entry) part entry 60 entrybomb "$bin/hostile-probe" ;;
-    svg) part svg 900 ../svg-hostile "$room" "$bin/svg-probe" 16,48,256 "$only" ;;
+    svg) part svg 900 ../launch/svg-hostile "$room" "$bin/svg-probe" 16,48,256 "$only" ;;
     svgfuzz) part svgfuzz $((${SECONDS_EACH:-60} + 400)) svgfuzz "$bin/svg-probe" ;;
     esac
 done

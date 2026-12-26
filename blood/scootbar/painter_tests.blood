@@ -16,7 +16,7 @@ const LETTERS: u32 = 95
 
 /// The font of squares, in a file without a name: tests run beside each other,
 /// and two that took a name from the clock once took the same one.
-pub fn square_text() -> scootbar.letters.Letters needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.fonts.None, std.os.Errno } {
+pub fn square_text() -> scootbar.letters.Letters needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.fonts.None, std.os.Errno } {
     let bytes = squares()
     let file = scootkit.sys.memfd(bytes.len())?
     defer std.os.close_quiet(move file)

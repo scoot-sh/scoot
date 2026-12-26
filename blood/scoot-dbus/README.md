@@ -2,7 +2,7 @@
 
 Written from scratch on `std`: Blood ships no D-Bus package. `conn` is bytes in, bytes out, without I/O; `plan` only decides when to call a bus
 again; `sys`, `link` and `once` are the sockets. `item`, `menu`, `mpris` and `bluez` read what those programs send, and `a11y*` serves a screen
-to a screen reader. `bench/dbus-probe` uses all of it.
+to a screen reader. `bench/probes/dbus-probe` uses all of it.
 
 - An event's spans point into the connection's buffer and hold until the next read.
 - `end` returns false when nothing will be sent: then `refuse` the call, or its caller waits for nothing.

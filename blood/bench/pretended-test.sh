@@ -23,17 +23,17 @@ for p in "$@"; do "$ask" "$p" 2>/dev/null; ok $? 9 "refused: $p"; done
 # Each script, with the one that is refused in every place where a locker goes.
 export SCOOT="$TRUE" OUT=$T/out; R=$T/real G=$T/good
 refuses() { : >"$T/real.asked"; timeout 60 "$@" >"$T/said" 2>&1; local code=$?; ok "$((code != 0)) $(grep -c 'could ask the real PAM' "$T/said")" "1 1" "$1 $2 stops"; ok "$(sort -u "$T/real.asked")" --pretended "and only asked it"; }
-refuses bash lock-scenes.sh "$R" "$T/d" basic
-refuses bash lock-parity.sh "$R" "$G" basic
-refuses bash lock-parity.sh "$G" "$R" basic
-refuses bash lock-hosts.sh "$R" "$TRUE" "$TRUE" basic
-refuses bash lock-auto.sh "$R" "$TRUE" "$TRUE"
-refuses bash lock-faults.sh "$R" "$TRUE"
-refuses bash lock-cost.sh "$R" 1
-refuses bash lock-try.sh "$R" "$T/d"
-refuses bash lock-nested.sh "$R" "$TRUE" "$TRUE"
-refuses env LOCKER="$R" python3 lock-in.py "$TRUE"
-refuses python3 font-bombs.py "$TRUE" "$R" "$TRUE"
+refuses bash lock/lock-scenes.sh "$R" "$T/d" basic
+refuses bash lock/lock-parity.sh "$R" "$G" basic
+refuses bash lock/lock-parity.sh "$G" "$R" basic
+refuses bash lock/lock-hosts.sh "$R" "$TRUE" "$TRUE" basic
+refuses bash lock/lock-auto.sh "$R" "$TRUE" "$TRUE"
+refuses bash lock/lock-faults.sh "$R" "$TRUE"
+refuses bash lock/lock-cost.sh "$R" 1
+refuses bash lock/lock-try.sh "$R" "$T/d"
+refuses bash lock/lock-nested.sh "$R" "$TRUE" "$TRUE"
+refuses env LOCKER="$R" python3 lock/lock-in.py "$TRUE"
+refuses python3 lock/font-bombs.py "$TRUE" "$R" "$TRUE"
 # Whoever starts one of these scripts in a real session, or a new script, comes by `lock`.
 refuses bash -c '. ./lock-session.sh; mine() { :; }; XDG_RUNTIME_DIR=$(dirname "$1"); lock "$1"' x "$R"
 
@@ -41,7 +41,7 @@ refuses bash -c '. ./lock-session.sh; mine() { :; }; XDG_RUNTIME_DIR=$(dirname "
 greets() { (. ./lock-session.sh; XDG_RUNTIME_DIR=$(mktemp -d /tmp/blood-ui-run.XXXX); WAYLAND_DISPLAY=wayland-1 SP=$$ GREETD_SOCK=$1; GREETD_SOCK=${GREETD_SOCK/RUN/$XDG_RUNTIME_DIR}
   perl -MIO::Socket::UNIX -e 'IO::Socket::UNIX->new(Local => $ARGV[0], Listen => 1) or die' "$XDG_RUNTIME_DIR/wayland-1"; : >"$XDG_RUNTIME_DIR/pam"
   local g=; case $2 in
-    ours) perl greetd.pl "$XDG_RUNTIME_DIR/g" "$XDG_RUNTIME_DIR/pam" "$XDG_RUNTIME_DIR/log" & g=$! ;;
+    ours) perl lock/greetd.pl "$XDG_RUNTIME_DIR/g" "$XDG_RUNTIME_DIR/pam" "$XDG_RUNTIME_DIR/log" & g=$! ;;
     other) perl -MIO::Socket::UNIX -e 'my $l = IO::Socket::UNIX->new(Local => $ARGV[0], Listen => 1) or die; while (my $c = $l->accept) { sysread($c, my $x, 99); print $c "yes" }' "$XDG_RUNTIME_DIR/g" & g=$! ;;
   esac
   [ "$2" = none ] || until [ -S "$XDG_RUNTIME_DIR/g" ]; do sleep .02; done

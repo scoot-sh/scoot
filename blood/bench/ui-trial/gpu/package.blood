@@ -1,9 +1,0 @@
-/// Way A: pkg/ui with its own Linux host: Wayland, wgpu and Vulkan. It builds
-/// only beside pkg/ui's sources (see build.sh), so it is no member of the
-/// trial's workspace.
-Package {
-    name: "gpu"
-    entry: "gpu.main"
-    ffi: Ffi { symbols: ["blood_ui_*", "blood_linux_*"] }
-    deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "panel", allow_ffi: true }, Dep { name: "items" }]
-}

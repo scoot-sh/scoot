@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # link.sh COMMAND...: links a program with COMMAND. With BLOOD_ORDER, a list that
-# bench/order.sh wrote, lld lays those functions side by side. The code has changed since the
+# bench/package/order.sh wrote, lld lays those functions side by side. The code has changed since the
 # list was traced, so what the object files have is held against it first:
 # - a listed function that is gone has its place taken by its heir: one of the same name that takes
 #   or gives something else, or of the same name in another type of its module;
@@ -19,7 +19,7 @@ if [ "${1:-}" = --told ]; then
         [ -f "$file" ] || continue
         read -r gone of new far <"$file"; name=order/${file##*/}.txt
         echo "$name: $gone of $of names are gone, $new functions are new, $far of them without a place"
-        [ $(((gone + far) * 100)) -le "$of" ] || { echo "warning: $name is old: run blood/bench/order.sh"; sed '1d; s/^/  gone: /' "$file"; }
+        [ $(((gone + far) * 100)) -le "$of" ] || { echo "warning: $name is old: run blood/bench/package/order.sh"; sed '1d; s/^/  gone: /' "$file"; }
     done
     exit 0
 fi
@@ -42,7 +42,7 @@ if [ ${#files[@]} != 0 ]; then
         function near(s,  p, n, i, m) { n = split(plain(s), p, "."); m = p[1]; for (i = 2; i < n && p[i] !~ /^[A-Z]/; i++) m = m "." p[i]; return m " " p[n] }
         # The module above. What the compiler makes for a type has none, and lies beside its like.
         function above(s) { if (s ~ /^__blood_/) { return sub(/_t_.*/, "_t", s) ? s : "" } return sub(/\.[^.]*$/, "", s) ? s : "" }
-        # As number() in bench/order_list.py.
+        # As number() in bench/package/order_list.py.
         function number(s,  n) { n = length(s); return substr(s, n - 34, 2) substr(s, n - 31, 3) n }
         function put(s) { if (!(s in out)) { out[s] = 1; print s } }
         FILENAME == ARGV[1] && /^#/ { for (i = 2; i <= NF; i++) cold[$i] = 1; traced = 1; next }

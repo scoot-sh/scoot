@@ -1,9 +1,9 @@
 # Windows on a plane of their own. The scenes need what vkms-screens.py needs, with
 # REFUSE_SO, SCOOT_TEST_CARD and SCOOT_TEST_VGEM.
 program: scoot
-by: [ -n "$REFUSE_SO" ] || exit 75; ONLY="blood cpu,blood gpu" timeout 100 $PYTHON bench/vkms-screens.py - $PROGRAM full steps
-by: timeout 100 $PYTHON bench/vkms-screens.py - $PROGRAM leaks
-by: SHORT=1 CASE="the pointer|to show the client's|any change, later|the GPU breaks|busy for a while" timeout 400 $PYTHON bench/vkms-screens.py - $PROGRAM refusals
+by: [ -n "$REFUSE_SO" ] || exit 75; ONLY="blood cpu,blood gpu" timeout 100 $PYTHON bench/card/vkms-screens.py - $PROGRAM full steps
+by: timeout 100 $PYTHON bench/card/vkms-screens.py - $PROGRAM leaks
+by: SHORT=1 CASE="the pointer|to show the client's|any change, later|the GPU breaks|busy for a while" timeout 400 $PYTHON bench/card/vkms-screens.py - $PROGRAM refusals
 
 <<<< scoot/route.blood
 if w.over is .Some(shape) && hand != .Within && r.refused

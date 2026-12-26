@@ -4,6 +4,7 @@ script's own, against the notifier and the bar. Needs dbus-daemon and SCOOT_TEST
 import glob, os, shutil, subprocess, sys, time
 import limits
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import os, sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 from fakebus import V, Conn, Thing
 # fakebus.py has threads, beside which nothing may be run between fork and exec.
 SCOOT, NOTE, BAR = map(limits.held, sys.argv[1:4]); BUS = limits.held(shutil.which('dbus-daemon'))

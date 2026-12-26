@@ -60,7 +60,7 @@ pub fn Pane.new() -> Pane { Pane { view: View { drawer: Drawer.new() } } }
 pub fn Pane.is_open(p: Pane) -> bool { p.surface != 0 }
 
 /// Opens the center; says why it cannot.
-pub fn Screen.open_center(mut s: Screen, ask: CenterAsk) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
+pub fn Screen.open_center(mut s: Screen, ask: CenterAsk) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
     if s.pane.surface != 0 { return "" }
     try { s.letters()? } catch { scootui.draw.font.Unusable { why } => return "notification center: no font (${why})" }
     s.pane.edge = ask.edge ?? s.c.center.edge
@@ -132,7 +132,7 @@ priv fn Screen.gone_center(mut s: Screen) needs { scootkit.sys.Sys, secret.line.
 
 /// Opens it, or closes it. A click on the bell first closes it by taking the
 /// keyboard: then it stays closed.
-pub fn Screen.toggle_center(mut s: Screen, ask: CenterAsk, now: u64) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
+pub fn Screen.toggle_center(mut s: Screen, ask: CenterAsk, now: u64) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
     if s.pane.surface != 0 {
         s.close_center()
         return ""
@@ -327,7 +327,7 @@ pub fn Pane.wakes(p: Pane, now: u64, wall: u64) -> Option<u64> {
 }
 
 /// Lays the history out in it.
-pub fn Screen.fill_center(mut s: Screen, desk: Desk, status: Status, hours: Option<Hours>, now: u64, wall: u64) needs { std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys, Zone } {
+pub fn Screen.fill_center(mut s: Screen, desk: Desk, status: Status, hours: Option<Hours>, now: u64, wall: u64) needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys, Zone } {
     if s.pane.surface == 0 || s.pane.probing { return }
     s.pane.stale = false
     s.pane.laid = wall

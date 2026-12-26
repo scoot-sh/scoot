@@ -35,13 +35,18 @@ test "a family is taken whole from the first folder that has it" {
 }
 
 /// What is found and said by a session with only the folder `home` to look in.
-priv fn chosen(home: str, w: Wish) -> str needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+priv fn chosen(home: str, w: Wish) -> str needs { std.sys.Clock, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    let reach = scootkit.reach.new()
+    chosen_by(home, w, mut reach)
+}
+
+priv fn chosen_by(home: str, w: Wish, mut reach: scootkit.reach.Reach) -> str needs { std.sys.Clock, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     provide { std.sys.Env.Test } {
         std.sys.Env.Test.set("HOME", home)
         std.sys.Env.Test.set("XDG_DATA_DIRS", home)
         std.sys.Env.Test.set("FONTCONFIG_FILE", "/nowhere")
         try {
-            let c = choose(w, { files => try scootui.draw.text.Text.of(files, [400]) })?
+            let c = choose(w, mut reach, { files => try scootui.draw.text.Text.of(files, [400]) })?
             let clock = if c.clock.clone() is .Some(f) { f.regular } else { "" }
             "${c.files.regular}|${clock}|${c.said()}".replace(home, "~")
         } catch { None { why } => why.replace(home, "~") }
@@ -71,8 +76,9 @@ test "without a wish and without fontconfig the user's own folder will do" {
             provide { std.sys.Env.Test } {
                 std.sys.Env.Test.set("HOME", d)
                 std.sys.Env.Test.set("FONTCONFIG_FILE", "/nowhere")
+                let reach = scootkit.reach.new()
                 // This machine's own fonts are not what is meant.
-                let c = choose(Wish {}, { files => if files.regular.starts_with(d) { .Ok(files.regular.clone()) } else { .Err(scootui.draw.font.Unusable { why: "not here" }) } })?
+                let c = choose(Wish {}, mut reach, { files => if files.regular.starts_with(d) { .Ok(files.regular.clone()) } else { .Err(scootui.draw.font.Unusable { why: "not here" }) } })?
                 assert c.font == "${d}/.local/share/fonts/DejaVuSans.ttf" && c.usual
             }
         }?
@@ -81,13 +87,14 @@ test "without a wish and without fontconfig the user's own folder will do" {
 
 test "the clock is drawn in its own font, the words are not" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-            let (own, _) = screen(Wish { given: scootui.test_fonts.dejavu() }, true)?
+            let reach = scootkit.reach.new()
+            let (own, _) = screen(Wish { given: scootui.test_fonts.dejavu() }, true, mut reach)?
             let words = scootui.draw.text.Run { em: 15.0, weight: 400 }
             let before = (own.measure(b"Hello 10:24", words), own.measure(b"10:24", LARGE))
             let other = scootui.test_fonts.mono()
             own.clock_in(scootui.draw.text.Files { regular: other.clone() }, 300)?
             assert own.measure(b"Hello 10:24", words) == before.0 && own.measure(b"10:24", LARGE) != before.1
-            let (alone, _) = screen(Wish { given: other }, true)?
+            let (alone, _) = screen(Wish { given: other }, true, mut reach)?
             assert own.measure(b"10:24", LARGE) == alone.measure(b"10:24", LARGE)
     }
 }
@@ -108,6 +115,25 @@ test "a font behind draws what the first lacks, and must load" {
             for t in [alone, both, other] { t.close() }
             let why = try { let _ = open(Wish { given: scootui.test_fonts.dejavu(), behind: ["${d}/bad.ttf"] })?; "" } catch { None { why } => why }
             assert why.starts_with("cannot use the fallback font ${d}/bad.ttf: ")
+        }?
+    }
+}
+
+test "no font is looked at on a disk that does not answer" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("fonts") { d =>
+            fonts(d, [".local/share/fonts/Far-Regular.ttf", "fonts/Near-Regular.ttf", "far.ttf"])?
+            let far = "${d}/.local"
+            let r1 = scootkit.reach.new()
+            assert chosen_by(d, Wish { family: "Far" }, mut r1).starts_with("~/.local/share/fonts/Far-Regular.ttf|")
+            let r2 = scootkit.reach.pretend(far, "")
+            assert chosen_by(d, Wish { family: "Near" }, mut r2).starts_with("~/fonts/Near-Regular.ttf|")
+            let r3 = scootkit.reach.pretend(far, "")
+            assert chosen_by(d, Wish { family: "Far" }, mut r3).contains("`Far` has no .ttf or .otf file")
+            let r4 = scootkit.reach.pretend("${d}/far.ttf", "")
+            assert chosen_by(d, Wish { file: "${d}/far.ttf", family: "Near" }, mut r4) == "~/fonts/Near-Regular.ttf||the look's font file ~/far.ttf: its disk does not answer; looking for `Near` instead"
+            let r5 = scootkit.reach.pretend("${d}/far.ttf", "")
+            assert chosen_by(d, Wish { given: "${d}/far.ttf" }, mut r5) == "cannot use the font ~/far.ttf: its disk does not answer"
         }?
     }
 }

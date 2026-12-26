@@ -1,6 +1,6 @@
 # The launcher's lists, entries and ranking; launch.py compares them with Rust's.
 program: scootlaunch
-by: [ -n "$RUST" ] || exit 75; SCOOT=${SCOOT:-$RUST/scoot} SHOW=0 timeout 600 $PYTHON bench/launch.py $RUST/scootlaunch $PROGRAM 60 5
+by: [ -n "$RUST" ] || exit 75; SCOOT=${SCOOT:-$RUST/scoot} SHOW=0 timeout 600 $PYTHON bench/launch/launch.py $RUST/scootlaunch $PROGRAM 60 5
 
 <<<< scootkit/entry.blood
 raw.to - raw.from > MAX_LINE

@@ -6,6 +6,7 @@ priv const PATIENCE: u64 = 5_000
 pub fn main() -> u8 needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.sys.Env, std.os.Libc } {
     scootkit.base.keep_std()
     provide { scootkit.sys.Sys, dbus.sys.Sys, Kernel, secret.line.Pages, scootui.keyboard.Xkb } {
+        if scootkit.reach.helped(std.os.args()) is .Some(code) { return code }
         try {
             let asked = command(given()?)?
             // The cage's own process hands on what says that the screen is alive.

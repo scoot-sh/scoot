@@ -164,7 +164,7 @@ fn App.see(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.Shell, so
 }
 
 /// Paints what is to be painted, once the compositor is ready for it.
-fn App.show(mut a: App, mut sh: scootui.shell.Shell) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } fails { scootui.shell.Lost } {
+fn App.show(mut a: App, mut sh: scootui.shell.Shell) needs { std.sys.Clock, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } fails { scootui.shell.Lost } {
     if a.id == 0 || a.stale == .Nothing || a.waits || !sh.may(a.id) { return }
     let .Some(size) = sh.size(a.id) else { return }
     let all = scootui.draw.geom.Rect { x: 0, y: 0, w: size.width, h: size.height }

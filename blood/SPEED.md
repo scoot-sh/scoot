@@ -153,7 +153,7 @@ columns of a row, not one row with another.
 
 ## The popups of the bar
 
-`bench/popup-kinds.py`, 50 rounds (the toast: 60), each kind in a bar that has shown none yet, beside a played sound server,
+`bench/bar/popup-kinds.py`, 50 rounds (the toast: 60), each kind in a bar that has shown none yet, beside a played sound server,
 logind and tray. Microseconds, Rust and then Blood; "win" where the sign test gives p < 0.05.
 
 | | The first | The second | Closed or gone | From row to row |
@@ -184,13 +184,13 @@ a popup as before. That alone was level: 258 and 245 us, 35 of 60 rounds, on a b
 file, a sound server, popups and a toast, whose functions had been strewn over the program: such a bar rests in 1,980 KB of its own, not
 2,680 (Rust: 3,916). All three answer the caller before they draw.
 
-The machine was busier than when the other rows were timed before. The last two rows are of another run of 20 rounds, with three made-up networks in the air: `KINDS=4 ROUNDS=5 bench/wifi.sh`.
+The machine was busier than when the other rows were timed before. The last two rows are of another run of 20 rounds, with three made-up networks in the air: `KINDS=4 ROUNDS=5 bench/bar/wifi.sh`.
 
 Where there is no system bus, three runs of 16 rounds: the first popup 350 and 313, 343 and 323, 353 and 338 (less in
 33 of 48, win); the same again 233 and 178, 214 and 175, 252 and 191 (34 of 48, win).
 
 The letters that nearly every text has are read from the font's file at once: getting a letter drawn for the first
-time fell from about 1,000 to 100 ns, of some 3,000 that such a letter costs (`TIMES=300 bench/font-probe`).
+time fell from about 1,000 to 100 ns, of some 3,000 that such a letter costs (`TIMES=300 bench/probes/font-probe`).
 
 ## Frames of the compositor
 

@@ -112,5 +112,5 @@ if [ "$(uname -s)" = Linux ]; then
 else
     echo "On Linux, run this again: only there it can write the packages' hash into nix/blood-apps.nix"
 fi
-echo "Checked. Next, on Linux: scripts/blood-fresh scripts/blood-test, then blood/bench/order.sh for all programs"
+echo "Checked. Next, on Linux: scripts/blood-fresh scripts/blood-test, then blood/bench/package/order.sh for all programs"
 echo "(another compiler makes other functions, and with an old list programs hold more memory: blood/PACKAGE.md)"
