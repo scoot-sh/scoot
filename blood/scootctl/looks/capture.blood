@@ -106,8 +106,32 @@ priv fn first_picture(socket: str, until: u64) -> Result<ipc.Screenshot, str> ne
     }
 }
 
+/// The bytes at the end of a file, `most` of them, and whether there are more before.
+priv fn end_of(path: str, most: u64) -> (Vec<u8>, bool) needs { std.sys.Fs } {
+    let out: Vec<u8> = []
+    let cut = false
+    try {
+        let fd = std.sys.Fs.open(path, .ReadNonBlockNoFollow)?
+        defer std.sys.Fs.close_quiet(fd)
+        let size = std.sys.Fs.stat_fd(fd)?.len
+        let from = if size > most { size - most } else { 0 }
+        cut = from > 0
+        while out.len() < most {
+            let some = std.bytes.Bytes.new()
+            let _ = std.sys.Fs.read_at(fd, from + out.len(), most - out.len(), mut some)?
+            if some.len() == 0 { break }
+            out.push_bytes(some.view_of())
+        }
+    } catch { std.sys.IoError { .. } => {} }
+    (out, cut)
+}
+
+/// The log is as long as the session liked to make it, and only its end is read.
 priv fn last_lines(path: str) -> str needs { std.sys.Fs } {
-    let all = std.text.lines(std.text.from_utf8_lossy(std.sys.Fs.read(path) ?? []))
+    let (end, cut) = end_of(path, 64 * 1024)
+    let all = std.text.lines(std.text.from_utf8_lossy(end))
+    // The first begins somewhere in a line.
+    if cut && all.len() > 1 { let _ = all.try_remove(0) }
     let from = if all.len() > 20 { all.len() - 20 } else { 0 }
     let out: Vec<str> = []
     for i in from..all.len() { out.push(all[i].clone()) }

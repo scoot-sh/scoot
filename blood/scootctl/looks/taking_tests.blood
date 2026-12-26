@@ -265,3 +265,59 @@ test "a folder that cannot be waited for is no quiet one" {
         assert quiet && code == 21  // EISDIR
     }
 }
+
+test "the next install takes away what killed ones left, and nothing of one that runs" {
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("home") { dir =>
+            // No process has a number past 4194304; the first always runs.
+            for name in ["gift", ".install-dead-4194305", ".install-a-b-4194306", ".install-first-1", ".install-ours-${std.sys.Process.pid()}", ".install-held-4194307", ".install-odd"] {
+                std.sys.Fs.make_dir_all("${dir}/${name}/fonts")?
+                std.sys.Fs.write("${dir}/${name}/fonts/a.ttf", b"font")?
+            }
+            // As one would hold it whose process cannot be seen from here.
+            let fd = std.sys.Fs.open("${dir}/.install-held-4194307", .ReadNonBlockNoFollow)?
+            let won = locked(fd)
+            let held = std.os.into_raw(move fd)
+            assert won
+            sweep_ended(dir)
+            let names: Vec<str> = []
+            for e in std.sys.Fs.list(dir)? { names.push(e.name.clone()) }
+            names.sort()
+            assert names == [".install-first-1", ".install-held-4194307", ".install-odd", "gift"]
+            // It ended.
+            std.os.close_quiet(std.os.from_raw(held))
+            sweep_ended(dir)
+            assert !is_there("${dir}/.install-held-4194307") && is_there("${dir}/gift/fonts/a.ttf") && is_there("${dir}/.install-first-1/fonts/a.ttf")
+            sweep_ended("${dir}/none")
+        }?
+    }
+}
+
+test "of a session's log only the end is read, however long it is" {
+    provide { std.sys.Host } {
+        std.r#test.with_temp_dir("log") { dir =>
+            let path = "${dir}/log"
+            assert last_lines(path) == ""
+            std.sys.Fs.write(path, b"one\ntwo\n")?
+            assert last_lines(path) == "one\ntwo"
+            let many: Vec<u8> = []
+            let want: Vec<str> = []
+            for i in 0..40_000 {
+                many.push_str("line ${i}\n")
+                if i >= 39_980 { want.push("line ${i}") }
+            }
+            std.sys.Fs.write(path, many.clone())?
+            assert last_lines(path) == std.text.join(want, "\n")
+            let (end, cut) = end_of(path, 100)
+            assert cut && end.view_of().eq(many.view_range(many.len() - 100, many.len()))
+            // A line cut in two is no line.
+            many.clear()
+            for _ in 0..3 { for _ in 0..30_000 { many.push_byte('a') }; many.push_byte('\n') }
+            std.sys.Fs.write(path, many.clone())?
+            assert last_lines(path).len() == 60_001
+            // And one without an end is no reason to read it all.
+            std.sys.Fs.write(path, Vec.filled<u8>(1_000_000, 'b'))?
+            assert last_lines(path).len() == 65_536
+        }?
+    }
+}

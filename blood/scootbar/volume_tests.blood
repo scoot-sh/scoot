@@ -229,6 +229,32 @@ test "a server that fails is left, and one that comes is found" {
     }
 }
 
+test "a server is found again by its own name, in a folder that comes later too" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("vol") { dir =>
+            let folder = "${dir}/deep/sound"
+            let path = path_of("unix:${folder}/other", "/run/none")
+            let reach = scootkit.reach.new()
+            let v = Volume.open(false, Settings {}, path, mut reach)
+            assert v.fd == -1 && v.watched == dir
+            std.sys.Fs.make_dir_all(folder)?
+            assert !v.ready(1) && v.watched == folder
+            for _ in 0..2 {
+                // What else comes there is nobody's news.
+                std.sys.Fs.write("${folder}/native", b"")?
+                assert !v.ready(1) && v.fd == -1
+                let f = listen(path)?
+                assert !v.ready(1) && v.fd >= 0 && f.greet(mut v)? && says(v, "49%")
+                // It ends.
+                std.os.unlink_quiet(path)
+                f.stop()
+                assert v.ready(0x11) && says(v, "") && v.fd == -1 && v.notify >= 0
+            }
+            v.close()
+        }?
+    }
+}
+
 /// What a server is between its bind() and its listen().
 priv fn deaf(path: str) -> i32 needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
     let address: Vec<u8> = [1, 0]
@@ -275,11 +301,11 @@ test "a server that does not listen yet is tried again, and one that never does 
     }
 }
 
-test "the folder watched is the socket's own, else the runtime folder" {
+test "the folder watched is the socket's own, else the last on the way there" {
     provide { std.sys.Host } {
         let v = Volume.off()
         v.runtime = "/run/x"
-        for (path, want) in [("/tmp/native", "/tmp"), ("/no/such/native", "/run/x"), ("/native", "/run/x"), ("native", "/run/x"), ("", "/run/x")] {
+        for (path, want) in [("/tmp/native", "/tmp"), ("/tmp/no/such/native", "/tmp"), ("/no/such/native", "/"), ("/native", "/"), ("native", "/run/x"), ("", "/run/x")] {
             v.path = path.clone()
             assert v.nearest() == want
         }
