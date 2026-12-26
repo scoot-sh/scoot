@@ -24,3 +24,49 @@ test "a frame on large pages is as empty as before, and the rest of the program 
         let _ = Sys.prctl(41, had.to_u64(), 0, 0, 0)?
     }
 }
+
+/// A pool on huge pages, drawn from once and then cut. False where the machine has no huge
+/// pages to give; the nightly's has (`vm.nr_hugepages`).
+priv fn cut_huge(place: u64) -> bool needs { Sys, std.os.Libc } fails { std.os.Errno } {
+    // MFD_CLOEXEC, MFD_HUGETLB.
+    let fd = Sys.memfd_create(c"huge", 5) catch { std.os.Errno { .. } => return false }
+    let size = LARGE * 2
+    let _ = Sys.ftruncate(fd, size.to_i64())?
+    let m = Map.of(fd, LARGE + 100_000, place)
+    if m.size == 0 { close(fd); return false }
+    let got: [u8; 4] = [1; 4]
+    // One that is whole ends inside its last page, and leaves nothing behind either.
+    assert m.read(mut got, LARGE + 70_000)
+    m.drop()
+    m = Map.of(fd, size - 100, place)
+    assert m.size == size - 100
+    assert m.read(mut got, LARGE + 70_000) && got == [0u8; 4]
+    let _ = Sys.ftruncate(fd, LARGE.to_i64())?
+    got = [1; 4]
+    assert m.read(mut got, LARGE + 70_000) && got == [0u8; 4] && !still_has(fd, LARGE + 70_000) && still_has(fd, 70_000)
+    let _ = Sys.ftruncate(fd, 0)?
+    got = [1; 4]
+    assert m.read(mut got, 8) && got == [0u8; 4]
+    m.drop()
+    close(fd)
+    true
+}
+
+test "a pool on huge pages may be cut, and its place is free again when it goes" {
+    provide { Sys, Mine, scootkit.sys.Sys, std.os.Libc } {
+        survive_sigbus()?
+        let place = PLACES - 2
+        let _ = cut_huge(place)?
+        // Whatever lay there is gone, to the last byte.
+        let fd = sealed_not(4096)?
+        let m = Map.of(fd, 2_147_483_647, place)
+        assert m.size == 2_147_483_647
+        let got: [u8; 4] = [1; 4]
+        assert m.read(mut got, 2_147_483_640) && got == [0u8; 4]
+        m.drop()
+        let again = Map.of(fd, 4096, place)
+        assert again.size == 4096
+        again.drop()
+        close(fd)
+    }
+}

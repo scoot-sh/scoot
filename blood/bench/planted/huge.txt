@@ -1,0 +1,21 @@
+# What a client does with a pool on huge pages. Only a machine that has some shows it (sudo sysctl vm.nr_hugepages=8).
+program: scoot
+by: ONLY=huge_page timeout 100 $PYTHON bench/hostile/wire.py $PROGRAM
+
+<<<< scoot/sys.blood  # who cuts a pool on huge pages ends the session @huge
+    while size <= 0x4000_0000 {
+====
+    while size <= 65_536 {
+>>>>
+
+<<<< scoot/sys.blood  # a pool on huge pages that was cut keeps its place for ever @huge
+std.ffi.CSize.from_u64(PLACE)) }
+====
+std.ffi.CSize.from_u64((m.size + 65_535) / 65_536 * 65_536)) }
+>>>>
+
+<<<< scoot/sys.blood  # what the handler put past the end of a pool stays there
+std.ffi.CSize.from_u64(PLACE)) }
+====
+std.ffi.CSize.from_u64(4096)) }
+>>>>

@@ -124,6 +124,9 @@ jobs:
         run: |
           [ -e /dev/udmabuf ] || sudo modprobe udmabuf
           sudo chmod a+rw /dev/udmabuf
+      # Without them a test and two cases of the hostile clients do not run.
+      - name: Have huge pages, for clients that draw in some
+        run: sudo sh -c 'echo 1 > /proc/sys/vm/compact_memory; echo 8 > /proc/sys/vm/nr_hugepages; grep HugePages_Total /proc/meminfo'
       # A new runner has none, and only `blood pkg fetch` and Nix's build get them.
       - name: Fetch the packages of Blood
         run: nix develop .#blood-ci --command bash -c 'cd blood && blood pkg fetch'
@@ -218,6 +221,9 @@ jobs:
         run: |
           [ -e /dev/udmabuf ] || sudo modprobe udmabuf
           sudo chmod a+rw /dev/udmabuf
+      # Without them a test and two cases of the hostile clients do not run.
+      - name: Have huge pages, for clients that draw in some
+        run: sudo sh -c 'echo 1 > /proc/sys/vm/compact_memory; echo 8 > /proc/sys/vm/nr_hugepages; grep HugePages_Total /proc/meminfo'
       # A new runner has none, and only `blood pkg fetch` and Nix's build get them.
       - name: Fetch the packages of Blood
         run: nix develop .#blood-ci --command bash -c 'cd blood && blood pkg fetch'
