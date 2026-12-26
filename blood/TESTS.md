@@ -397,6 +397,10 @@ Two tests of `scoot/fences_tests.blood` ask the kernel's driver at `/dev/dri/ren
 so there they pass unplayed, and `scripts/blood-test` says so at its end; with `SCOOT_TEST_ALL=1` they fail instead. Run it so on a
 machine with a GPU after a change to `scoot/fences.blood` or `scoot/timeline.blood`.
 
+A third needs no GPU but the kernel's modules `vkms` and `vgem`: `SCOOT_TEST_CARD` names the first one's device, for example
+`/dev/dri/card1`, and `SCOOT_TEST_VGEM` the second one's. Without both it passes unplayed. The planted bugs marked `@card` and
+`@node` are those that only these three tests see.
+
 ## Tests that need OpenGL
 
 They pass unplayed unless `SCOOT_TEST_GPU` is set, and in `scripts/blood-test` and a pull request's CI it is not.
