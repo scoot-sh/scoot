@@ -429,7 +429,7 @@ priv fn pick_window_gone(mut w: Wm, window: u32) {
     let i = w.picks.outgoing.len()
     while i > 0 {
         i -= 1
-        if w.picks.outgoing[i].asker == window { end_outgoing(mut w, i) }
+        if w.picks.outgoing[i].asker == window { drop_outgoing(mut w, i) }
     }
     w.picks.held.retain({ r => r.asker != window })
 }
@@ -441,7 +441,9 @@ priv fn asked(mut w: Wm, owner: u32, asker: u32, selection: u32, target: u32, pr
     // Clients from before ICCCM name no property and mean the target.
     let place = if property == 0 { target } else { property }
     let k = pick_of(w, selection) ?? 3
-    if k == 3 || w.picks.picks[k].window != owner || !(w.picks.picks[k].owner is .Ours) || !w.picks.open && k != DRAGGED {
+    // Nothing goes to a window of this side's, which asks clients only.
+    let own = asker != w.root && is_own(w, asker)
+    if k == 3 || own || w.picks.picks[k].window != owner || !(w.picks.picks[k].owner is .Ours) || !w.picks.open && k != DRAGGED {
         w.out.given(asker, selection, target, 0, time)
         return
     }
@@ -510,7 +512,24 @@ priv fn serve(mut w: Wm, r: Request) {
     w.news.push(.Send(id))
 }
 
+/// Has the server tell of all that is wanted of a window now. What is asked for
+/// takes the place of what was: the screen's own must never go, or no window is
+/// shown any more.
+priv fn watch(mut w: Wm, window: u32) {
+    let events: u32 = 0
+    if window == w.root { events = ON_ROOT } else if index(w, window) is .Some(i) && !w.windows[i].is_loose() { events = PROPERTY }
+    if w.picks.outgoing.any({ x => x.parts && x.asker == window }) { events |= PROPERTY }
+    w.out.select(window, events)
+}
+
 priv fn end_outgoing(mut w: Wm, i: u64) {
+    let (asker, parts) = (w.picks.outgoing[i].asker, w.picks.outgoing[i].parts)
+    drop_outgoing(mut w, i)
+    if parts { watch(mut w, asker) }
+}
+
+/// The same, when the window it goes to may be no more.
+priv fn drop_outgoing(mut w: Wm, i: u64) {
     let id = w.picks.outgoing[i].id
     if !w.picks.outgoing[i].parts && !w.picks.outgoing[i].whole {
         w.out.given(w.picks.outgoing[i].asker, w.picks.picks[w.picks.outgoing[i].pick].atom, w.picks.outgoing[i].target, 0, w.picks.outgoing[i].time)
@@ -542,7 +561,7 @@ pub fn Wm.give(mut w: Wm, id: u32, bytes: [u8]) {
         // Too much for one piece: the client is told so, and deletes that
         // word when it wants the first.
         w.picks.outgoing[i].parts = true
-        w.out.select(asker, PROPERTY)
+        watch(mut w, asker)
         w.out.set(asker, property, w.atoms.of(.Incr), [PIECE.to_u32()])
         w.out.given(asker, selection, target, property, time)
     }
