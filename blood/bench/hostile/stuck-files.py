@@ -3,14 +3,29 @@
 disk of their own (FUSE, for which a user namespace is enough), and network connections that
 linger. Everyone else must be answered meanwhile, by few helpers, and the session must end when asked. Each
 against a compositor of its own. It uses up what the system counts by user, files on their
-way, so it runs only as a user that nobody is: bash bench/as-other.sh env [ONLY=CASE,...]
-python3 stuck-files.py SCOOT. It ends with 75 where nobody may mount."""
-import array, atexit, importlib.util, os, pwd, signal, socket, struct, sys, tempfile, threading, time
+way, so it runs as a user that nobody is (as-other.sh, which asks sudo), from a copy that such
+a one may read. ONLY=CASE,...: only these. It ends with 75 where nobody may mount or be another."""
+import array, atexit, importlib.util, os, pwd, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location('stuck', HERE + '/stuck-disk.py')
 stuck = importlib.util.module_from_spec(spec); spec.loader.exec_module(stuck)
-if __name__ == '__main__' and 'STUCK_APART' not in os.environ and pwd.getpwuid(os.getuid()).pw_name != f'u{os.getuid()}': sys.exit(__doc__)
+
+
+def as_other(scoot):
+    """All this as another user, and what it says."""
+    if subprocess.run(['sudo', '-n', 'true'], capture_output=True).returncode != 0: print('no sudo here: not run'); return 75
+    with tempfile.TemporaryDirectory(prefix='stuck-open.', dir='/tmp') as at:
+        shutil.copytree(HERE + '/..', at + '/blood/bench', ignore=shutil.ignore_patterns('__pycache__', '.blood', 'planted')); shutil.copy(scoot, at + '/scoot')
+        shutil.copytree(HERE + '/../../scoot-protocols/xml', at + '/blood/scoot-protocols/xml')
+        subprocess.run(['chmod', '-R', 'a+rX', at], check=True)
+        return subprocess.run(['bash', at + '/blood/bench/as-other.sh', 'env', 'ONLY=' + os.environ.get('ONLY', ''), 'PYTHONDONTWRITEBYTECODE=1',
+                               'timeout', '-k', '5', '170', sys.executable, at + '/blood/bench/hostile/stuck-files.py', at + '/scoot']).returncode
+
+
+if __name__ == '__main__' and 'STUCK_APART' not in os.environ and pwd.getpwuid(os.getuid()).pw_name != f'u{os.getuid()}':
+    if len(sys.argv) != 2: sys.exit(__doc__)
+    sys.exit(as_other(os.path.abspath(sys.argv[1])))
 if __name__ == '__main__': stuck.apart([os.path.abspath(p) for p in sys.argv[1:]])
 from limits import NotRun
 from storms import cases, refused, run
@@ -224,6 +239,10 @@ def ending(w):
 
 def caller(w):
     """Beside a request to the control socket, which takes none."""
+    # SO_PASSRIGHTS: until Linux 6.16 whoever listens cannot refuse them.
+    with socket.socket(socket.AF_UNIX) as s:
+        try: s.getsockopt(socket.SOL_SOCKET, 83)
+        except OSError: raise NotRun('this kernel is older than 6.16')
     o = w.client('o'); s = socket.socket(socket.AF_UNIX); s.connect(w.dir + '/s')
     w.notes.append('taken' if lend(w, s, b'{"type":"version"}\n', 0) else 'not to be sent')
     time.sleep(.2); answered(w, o, 'a call'); s.close(); rest(w, o, 'a caller that goes')

@@ -1,8 +1,7 @@
 # Files whose close or first read never ends: a client has whoever closes or reads them wait.
-# Those marked @files need a disk that a program plays (/dev/fuse and `unshare`), and sudo for a user of its own,
-# who must be able to read this tree and ROOM: below /tmp, where a home folder is shut to others.
+# Those marked @files need a disk that a program plays (/dev/fuse and `unshare`), and sudo for a user of its own.
 program: scoot
-by: bash bench/as-other.sh env ONLY=gamma,keymap,unasked,connection,ending timeout 170 $PYTHON bench/hostile/stuck-files.py $PROGRAM
+by: ONLY=gamma,keymap,unasked,connection,ending $PYTHON bench/hostile/stuck-files.py $PROGRAM
 
 <<<< scoot/server.blood  # what a request brought is closed by the one who draws
         s.closer.take(fd)
@@ -126,4 +125,21 @@ const HANDS: u64 = 1
 <<<< scoot/server.blood  # nobody looks again for a file that came while the last helper left
     if std.mem.replace(mut s.closer.unsure, false) { s.look_at = std.sys.Clock.now() + 100_000_000 }
 ====
+>>>>
+
+<<<< scoot/xserver.blood  # what X copied is written to any file
+            if !scoot.sys.is_prompt(p.fd) { s.world.closing.push(p.fd); s.world.x.wm.stop(p.id); continue }
+====
+>>>>
+
+<<<< scoot/xserver.blood  # a copy from X that is refused goes on
+            if !scoot.sys.is_prompt(p.fd) { s.world.closing.push(p.fd); s.world.x.wm.stop(p.id); continue }
+====
+            if !scoot.sys.is_prompt(p.fd) { s.world.closing.push(p.fd); continue }
+>>>>
+
+<<<< scoot/xserver.blood  # the file of a copy from X that is refused stays open
+            if !scoot.sys.is_prompt(p.fd) { s.world.closing.push(p.fd); s.world.x.wm.stop(p.id); continue }
+====
+            if !scoot.sys.is_prompt(p.fd) { s.world.x.wm.stop(p.id); continue }
 >>>>

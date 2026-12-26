@@ -1,7 +1,7 @@
 namespace scoot.sys
 
-/// A connection whose last close waits until `reader` reads or goes: a file that takes for
-/// ever to close, without a disk that somebody plays (`bench/hostile/stuck-files.py` has one).
+/// A connection whose last close waits until `reader` reads or goes: a file that takes very
+/// long to close, without a disk that somebody plays (`bench/hostile/stuck-files.py` has one).
 struct Lingering { fd: i32, reader: i32 }
 
 fn lingering() -> Lingering needs { Sys, scootkit.proc.Grab, std.os.Libc, std.sys.Net } fails { std.os.Errno } {
@@ -9,8 +9,8 @@ fn lingering() -> Lingering needs { Sys, scootkit.proc.Grab, std.os.Libc, std.sy
     defer std.os.close_quiet(door)
     let fd = std.os.into_raw(std.os.tcp_connect(0x7f00_0001, std.sys.Net.local_port(door) catch { std.sys.IoError { .. } => 0 }, .None)?)
     let reader = std.os.into_raw(std.os.accept(door)?)
-    // SOL_SOCKET, SO_LINGER: on, for 600 s.
-    let _ = scootkit.proc.Grab.setsockopt(fd, 1, 13, [1u8, 0, 0, 0, 88, 2, 0, 0], 8)?
+    // SOL_SOCKET, SO_LINGER: on, for 30 s, which is more than any test here lets pass.
+    let _ = scootkit.proc.Grab.setsockopt(fd, 1, 13, [1u8, 0, 0, 0, 30, 0, 0, 0], 8)?
     std.os.fcntl_nonblocking(fd, true)?
     let much = Vec.zeroed_u8(1 << 20)
     while (std.os.Libc.write(fd, much) ?? 0) > 0 {}
