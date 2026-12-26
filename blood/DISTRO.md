@@ -4,10 +4,10 @@ The programs in Blood as `.deb`, `.rpm` and `.pkg.tar.zst`, for arm64 and x86-64
 packages in `packaging/`.
 
     nix build .#legacyPackages.aarch64-linux.scoot-blood-distro.arm64    # or .amd64; both build on either machine
-    blood/bench/distro.sh result out debian12 fedora43 arch/amd64        # try them; Linux with user namespaces
-    STORE=folder blood/bench/distro-tests.sh scootbar scoot              # the tests as x86-64 programs
-    blood/bench/distro-plants.py                                         # the planted bugs
-    blood/bench/processor-cost.sh DEFAULT GENERIC                        # what BLOOD_CPU=generic costs
+    blood/bench/package/distro.sh result out debian12 fedora43 arch/amd64        # try them; Linux with user namespaces
+    STORE=folder blood/bench/package/distro-tests.sh scootbar scoot              # the tests as x86-64 programs
+    blood/bench/package/distro-plants.py                                         # the planted bugs
+    blood/bench/package/processor-cost.sh DEFAULT GENERIC                        # what BLOOD_CPU=generic costs
 
 
 ## What is there
@@ -32,7 +32,7 @@ Units, D-Bus files, session entry and login files are those of `packaging/` and 
 
 ## Proven
 
-In a clean system each (rootless containers), `bench/distro.sh` installs the lock by itself, then all nine, checks every
+In a clean system each (rootless containers), `bench/package/distro.sh` installs the lock by itself, then all nine, checks every
 dependency's name, every `--version`, units, examples and login files, then starts a desktop as an
 ordinary user: `scoot --headless` with foot and the bar, typing by `scoot msg`, an X program, the wallpaper,
 the launcher, and the lock with that system's own PAM (a wrong password refused, the right one
@@ -50,14 +50,14 @@ the seat. The Rust name cannot be installed beside it. Nothing is left after rem
 All on 928f0c9a9 with the dead keys' table added; the code after it was only built.
 
 **The tests as x86-64 programs**, compiled by the x86-64 Blood compiler, all of it under qemu-user in Debian 13
-(`bench/distro-tests.sh`): 1771 of 1789 pass. The 18 others say nothing about our programs:
+(`bench/package/distro-tests.sh`): 1771 of 1789 pass. The 18 others say nothing about our programs:
 
 - 4 of `scoot` need `/dev/udmabuf`, which a container does not have. They fail on arm64 in a container too.
 - 14 (5 in `scoot`, 5 in `scootkit`, 3 in `scootbar`, 1 in `scootlock`) meet the emulator. Each cause was shown by a
   small program: `posix_spawn` of a program that does not exist reports success, and returns before the child has
   its process group; `/proc/self/maps` opens as a memfd; `/proc/PID/stat` has 0 for the session.
 
-**Planted bugs**: 30 of 30 caught, each once, over several states of the code (`bench/distro-plants.py`, and three in `bench/planted/distro.txt`): a dependency left out, a wrong loader,
+**Planted bugs**: 30 of 30 caught, each once, over several states of the code (`bench/package/distro-plants.py`, and three in `bench/planted/distro.txt`): a dependency left out, a wrong loader,
 a unit that is missing, a script that cannot start, files left behind, and so on.
 
 **What x86-64 under qemu-user proves**: that the programs link, start, talk to each other and draw the
@@ -71,7 +71,7 @@ On an emulated `qemu64`, which has no AVX, the eight packaged programs that were
 and scoot draws.
 
 
-**What `generic` costs**: nothing that could be measured on arm64 (`bench/processor-cost.sh`, 928f0c9a9, whose runs differ by a quarter).
+**What `generic` costs**: nothing that could be measured on arm64 (`bench/package/processor-cost.sh`, 928f0c9a9, whose runs differ by a quarter).
 On x86-64 it was not measured: there Blood's default is AVX2, so it may well cost something.
 
 ## For CI
@@ -83,7 +83,7 @@ On vm2 a build takes 78 to 104 s and a system 44 to 93 s.
   before a release.
 - The x86-64 jobs are the first time a real x86-64 processor runs any of this. The 14 tests that only qemu fails should pass.
 - Container images and the Debian files are fetched each time.
-- `bench/distro-plants.py` runs at night, on arm64.
+- `bench/package/distro-plants.py` runs at night, on arm64.
 
 
 ## What Blood made different

@@ -19,7 +19,7 @@ list= quick= rare= good= only=(); for a in "$@"; do case $a in --list) list=1 ;;
 bad=0
 if [ ${#only[@]} = 0 ]; then
   listed=$(sed -nE 's/^(verdict|needs|counts|helps|apart) ([^ :]+).*/\2/p' red.txt | sort -u)
-  for f in $(find . -maxdepth 2 -type f \( -name '*.sh' -o -name '*.py' -o -name '*.pl' -o -path './[a-z]*' ! -name '*.*' ! -path './*/*' \) | sed 's,^\./,,' | sort); do
+  for f in $(find . card/standin -maxdepth 2 -type f \( -name '*.sh' -o -name '*.py' -o -name '*.pl' -o -path './[a-z]*' ! -name '*.*' ! -path './*/*' \) | sed 's,^\./,,' | sort); do
     grep -qxF -- "$f" <<< "$listed" || { echo "red.txt says nothing of $f: does it give a verdict?"; bad=1; }
   done
   for f in $listed; do [ -e "$f" ] || { echo "red.txt names $f, which is not here"; bad=1; }; done

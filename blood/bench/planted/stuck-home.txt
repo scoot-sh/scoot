@@ -1,6 +1,6 @@
 # What only a home folder on a dead disk shows: libxkbcommon reads the real one, not a test's.
 program: scootlock
-by: [ -n "$SCOOT" ] || exit 75; timeout 100 $PYTHON bench/stuck-home.py $SCOOT $PROGRAM
+by: [ -n "$SCOOT" ] || exit 75; timeout 100 $PYTHON bench/hostile/stuck-home.py $SCOOT $PROGRAM
 
 <<<< scootlock/lock.blood  # a table of one's own is looked for before the session is locked @home
 scootui.keyboard.Keyboard.waiting(locale, false))?

@@ -82,7 +82,7 @@ test "another workspace comes from its side, if it has windows that move" {
 }
 
 test "a window comes in as pixman would mix it" {
-    // Bits of what bench/frames.sh saw it do.
+    // Bits of what bench/compositor/frames.sh saw it do.
     assert weight_of(0.5f32) == 128 && weight_of(1.0f32) == 255 && weight_of(0.004f32) == 1 && weight_of(0.0039f32) == 0
     assert weight_of(0.265625f32) == 68 && weight_of(0.984375f32) == 252 && weight_of(-1.0f32) == 0 && weight_of(2.0f32) == 255
     assert scoot.paint.less(0xff80_4001, 127) == 0x7f40_2000 && scoot.paint.less(0xff80_4001, 255) == 0xff80_4001

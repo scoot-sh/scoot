@@ -13,7 +13,7 @@ priv fn said(line: str) -> str {
 
 struct Case { given: str, answer: str }
 
-/// Each as the Rust bar answers it; bench/bar-words.pl asks both.
+/// Each as the Rust bar answers it; bench/bar/bar-words.pl asks both.
 const CASES: [Case; 52] = [
     Case { given: "daemon --config=", answer: "daemon 0  false" },
     Case { given: "", answer: "!missing command (try --help)" },

@@ -1,6 +1,6 @@
 # As door.txt, for the launcher's panel: who waits there is a second launcher, which says to close.
 program: scootlaunch
-by: [ -n "$SCOOT" ] && [ -n "$FONT" ] || exit 75; timeout 100 $PYTHON bench/door.py $SCOOT panel=$PROGRAM
+by: [ -n "$SCOOT" ] && [ -n "$FONT" ] || exit 75; timeout 100 $PYTHON bench/hostile/door.py $SCOOT panel=$PROGRAM
 
 <<<< scootlaunch/panel.blood  # nobody wakes for the door that rests @door
     if opens is .Some(at) { turn.wake(.Toggle, at) } else { turn.still(.Toggle) }

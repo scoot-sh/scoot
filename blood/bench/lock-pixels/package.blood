@@ -1,6 +1,0 @@
-Package {
-    name: "lock_pixels"
-    entry: "pixels.main"
-    ffi: Ffi {}
-    deps: [Dep { name: "scootkit", source: .Path { path: "../../scootkit" }, allow_ffi: true }, Dep { name: "scoot_secret", source: .Path { path: "../../scoot-secret" }, allow_ffi: true }, Dep { name: "scootui", source: .Path { path: "../../scootui" }, allow_ffi: true }]
-}

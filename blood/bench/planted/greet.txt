@@ -1,7 +1,7 @@
 # The login screen; the scenes compare it with Rust's.
 program: scoot-greet
-by: [ -n "$RUST" ] || exit 75; [ "$SCENE" != session ] || bash bench/greet-session.sh $PROGRAM $RUST/scootgreet
-by: [ "$SCENE" = session ] || OUT=$HOME/seen SCOOT=${SCOOT:-$RUST/scoot} bash bench/greet-parity.sh $RUST/scootgreet $PROGRAM $SCENE
+by: [ -n "$RUST" ] || exit 75; [ "$SCENE" != session ] || bash bench/lock/greet-session.sh $PROGRAM $RUST/scootgreet
+by: [ "$SCENE" = session ] || OUT=$HOME/seen SCOOT=${SCOOT:-$RUST/scoot} bash bench/lock/greet-parity.sh $RUST/scootgreet $PROGRAM $SCENE
 
 <<<< scoot-greet/vigil.blood
 if v.phase == .Closing || bytes.len() == 0 { return }

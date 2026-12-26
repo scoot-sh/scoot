@@ -1,5 +1,5 @@
 /// The X server's process and sockets. What comes of a server that does wrong
-/// is played by bench/xwayland-faults.sh, with whole programs.
+/// is played by bench/compositor/xwayland-faults.sh, with whole programs.
 namespace scoot.server
 
 test "a process's parent is read past any name it gives itself" {

@@ -20,10 +20,10 @@ own licenses, up to date.
 
 Run it:
 
-    blood/bench/package.sh           # build twice, compare, versions, closures; --once builds once
-    blood/bench/order-test.sh        # that old lists are counted; package.sh runs it too
-    blood/bench/version.sh           # what a build is called
-    blood/bench/package-plants.py    # the planted bugs
+    blood/bench/package/package.sh           # build twice, compare, versions, closures; --once builds once
+    blood/bench/package/order-test.sh        # that old lists are counted; package.sh runs it too
+    blood/bench/package/version.sh           # what a build is called
+    blood/bench/package/package-plants.py    # the planted bugs
     nix build .#legacyPackages.x86_64-linux.scoot-blood-vm    # the login test, with KVM
     nix build .#legacyPackages.x86_64-linux.scoot-vt-switch-vm    # terminal switches with Rust and Blood, with KVM
     nix build .#legacyPackages.aarch64-linux.scoot-blood-vm-slow    # the same without KVM, about 10 minutes
@@ -56,11 +56,11 @@ part of CI.
 
 ## What holds
 
-- Two builds of all programs give the same bytes, and no package holds the compiler or clang: `bench/package.sh` looks.
+- Two builds of all programs give the same bytes, and no package holds the compiler or clang: `bench/package/package.sh` looks.
 - A program's level (`--opt`) is in `nix/blood-apps.nix`: `2` for scootbg and the launcher, `s` for the login screen, `3` for the others.
   `s` reads PNGs slower, and for the lock no level wins everywhere. `--lto` changes nothing.
 - **Licenses.** Each package, Nix's too, brings `LICENSE`, `NOTICE` and `THIRD-PARTY-LICENSES`: those of Blood's runtime and
-  libraries, and of each Wayland protocol, taken from its XML file. `bench/package.sh` looks. Under Nix they lie in
+  libraries, and of each Wayland protocol, taken from its XML file. `bench/package/package.sh` looks. Under Nix they lie in
   `share/licenses/scoot-blood`; the Rust packages for Nix bring none.
 - An edit builds all programs again under Nix, where Rust's packages are built one by one.
 - The compiler knows itself by its own file, so it runs under bwrap with a loader where it expects one. CI must allow
@@ -79,7 +79,7 @@ A change here starts no Rust job, and a Rust change none of these, on main neith
 | each push to a pull request | `blood`, 4 jobs: arm64 and x86-64, 2 halves each | `blood check` and every test, from nothing; once: names, planted bugs still fit, the tools' own tests | 2.5 to 3 each, 11 in all |
 | merge queue and main, if something of Blood changed; a pull request that changes what packages are made of | `blood-packages`, 2 jobs | builds, inspects and starts the packages; hostile clients for 45 s; on x86-64 a login in a NixOS machine | 4 to 5 on arm64, 6 to 7 on x86-64 |
 | the same | `blood-distro`, 2 jobs | Debian 12 and Fedora 43 on arm64, Debian 12 and Arch on x86-64: installed, used, removed | 5.5 on arm64, 6.5 to 7 on x86-64 |
-| at night, if something changed since the last green night | `blood-nightly.yml` | every planted bug in 8 parts, and those of the deb and rpm packages; both provers, storms for 20 minutes, hostile clients, files and programs (`bench/hostile/run.sh`), `scoot --tty` on a pretended machine (`bench/seat.py`), the tests that need OpenGL (`TESTS.md`), two builds with the same bytes, the age of the order lists, every system | about 6 hours, an estimate |
+| at night, if something changed since the last green night | `blood-nightly.yml` | every planted bug in 8 parts, and those of the deb and rpm packages; both provers, storms for 20 minutes, hostile clients, files and programs (`bench/hostile/run.sh`), `scoot --tty` on a pretended machine (`bench/card/seat.py`), the tests that need OpenGL (`TESTS.md`), two builds with the same bytes, the age of the order lists, every system | about 6 hours, an estimate |
 
 **Measured on GitHub's runners** on 2026-12-25, in up to three runs by hand of `ci.yml`. A pull request has its answer in 3 to 4
 minutes when runners are free, 10 seconds of them the `changes` job. Beside all Rust jobs it was 6, as two halves waited for a
@@ -106,7 +106,7 @@ functions, but they lay all over the file, so nearly all of it was in memory. Th
 those that a program runs at its start and in its common actions side by side, in the order of their
 first call. The lists are in `order/`, one for each program; `nix/blood-apps.nix` hands them to lld.
 
-    blood/bench/order.sh RUST_DIR            # trace all again, or: order.sh RUST_DIR scootbar
+    blood/bench/package/order.sh RUST_DIR            # trace all again, or: order.sh RUST_DIR scootbar
 
 - **When to run it again:** before each release, when the night is red for it, and after a change to what a start
   or a frame runs. Not for a rename: `link.sh` finds the function that took a name over (the same name with other
@@ -114,7 +114,7 @@ first call. The lists are in `order/`, one for each program; `nix/blood-apps.nix
 - **An old list is no reason to stop a change.** Each build counts the names that nobody took over and warns above
   1 of 100. So does CI for a pull request and on main (`package.sh --once`, a warning in Actions). The night fails by it
   (`package.sh`), and so must whoever makes a release: run `package.sh` before it.
-- **What it is traced from** is in `bench/order.py`, and with a program the helpers it starts from itself, such as those that read pictures. An action that is not there has its functions strewn over the
+- **What it is traced from** is in `bench/package/order.py`, and with a program the helpers it starts from itself, such as those that read pictures. An action that is not there has its functions strewn over the
   file: before popups were, the bar's first one brought in 12 places of 64 KB.
 - **The warning comes late.** It sees functions that were renamed or removed, not new ones. Lists that
   were older by one merge, which changed how things are drawn, had 4 of 870 names gone for the launcher (no warning)

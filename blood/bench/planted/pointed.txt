@@ -126,7 +126,7 @@ moved
 >>>>
 
 # What only the running programs show; SCOOT is one that tells a pointer that comes from one that rests.
-by: [ -n "$SCOOT" ] && [ -n "$FONT" ] || exit 75; ONLY=$SCENE timeout 150 $PYTHON bench/at-rest.py $SCOOT $PROGRAM $PROGRAM $PROGRAM
+by: [ -n "$SCOOT" ] && [ -n "$FONT" ] || exit 75; ONLY=$SCENE timeout 150 $PYTHON bench/compositor/at-rest.py $SCOOT $PROGRAM $PROGRAM $PROGRAM
 
 <<<< scootbar/hands.blood  # a bar that comes to the pointer lights up @bar
 if b.pointer.moved && b.pointed()

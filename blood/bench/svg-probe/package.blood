@@ -1,6 +1,0 @@
-/// Draws SVG files to raw pixels, to hold them against another drawer's.
-Package {
-    name: "svg_probe"
-    entry: "svg_probe.main"
-    deps: [Dep { name: "scoot_svg", source: .Path { path: "../../scoot-svg" } }]
-}
