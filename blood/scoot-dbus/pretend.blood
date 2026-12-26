@@ -8,3 +8,16 @@ pub fn Screen.pretend_heard(mut s: Screen) {
 
 /// What it would hear next, besides what changed on the screen.
 pub fn Screen.saying(s: Screen) -> str { std.text.from_utf8_lossy(s.words) }
+
+/// What somebody finds who goes through all that is shown, in its order.
+pub fn Tree.found(t: Tree) -> str {
+    let out = ""
+    for i in 0..t.nodes.len() { if t.is_shown(i.to_u16()) {
+        let n = t.nodes[i]
+        out.push(std.text.from_utf8_lossy(n.name))
+        if n.about.len() > 0 { out.push(" (${std.text.from_utf8_lossy(n.about)})") }
+        if n.text.kind == .Masked { out.push(" ${n.text.chars} letters") }
+        out.push("; ")
+    } }
+    out
+}
