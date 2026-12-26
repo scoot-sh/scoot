@@ -2,6 +2,7 @@
 # order-test.sh: what ../link.sh asks of a linker, counts and lets through. The linker is made up.
 # usage: order-test.sh [LINK_SH]
 set -u
+type -P python3 >/dev/null || { echo "no python3 on PATH: nothing was tested"; exit 2; }
 cd "$(dirname "$0")/../.."; T=$(mktemp -d); link=$(realpath "${1:-link.sh}"); trap 'rm -rf "$T"' EXIT; bad=0
 is() { [ "$2" = "$3" ] || { echo "FAILED $1: '$2', not '$3'"; bad=1; }; }
 { echo __blood_rt_init; echo 'blood$priv._own.1'; for i in {1..100}; do echo "blood\$one.f$i"; done; } >"$T/list"
