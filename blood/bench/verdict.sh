@@ -64,12 +64,20 @@ seen() {
 # grep -E) that are shown and do not count. DIFF: how many lines of each difference. CUT: what sed
 # takes out of texts first, such as numbers of processes. NEAR: by how many levels of 255 a pixel may differ; FEW: how many whole pixels all
 # the differences of a picture may come to. Without a second run of Rust none is asked for.
+# What wanted.txt lists for this script must differ, and just so.
+VERDICT=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+wanted() {
+  local line on=
+  while IFS= read -r line; do
+    case $line in "${0##*/} "*) [[ $1 == ${line#* } ]] && on=1 || on= ;; [\<\>]*) [ -z "$on" ] || printf '%s\n' "$line" ;; *) on= ;; esac
+  done < "$VERDICT/wanted.txt"
+}
 alike() (
   cd "$1" || exit 75
   if [ -d rust ]; then at=/; list() { (cd "$1" 2> /dev/null && find . -type f | sed 's,^\./,,'); }
   else at=-; [ -z "$(compgen -G 'rust.*')" ] || at=.; list() { find . -maxdepth 1 -type f -name "$1$at*" | sed "s,^\./$1$at,,"; }; fi
   [ -n "$(list again)" ] && twice=1 || twice=
-  bad=0 torn=0 all=0 pictures=0 same=0
+  bad=0 torn=0 all=0 pictures=0 same=0 meant=0
   # Says how two files differ, and nothing when they do not.
   apart() {
     [ -e "$1" ] || { echo "only the other has it"; return; }
@@ -86,11 +94,16 @@ alike() (
     all=$((all + 1)); case $name in *.png) pictures=$((pictures + 1)) ;; esac
     a=$([ -z "$twice" ] || apart "rust$at$name" "again$at$name") b=$(apart "rust$at$name" "blood$at$name")
     [ -z "$a" ] || { torn=$((torn + 1)); echo "again: $name: $a"; }
+    want=$(wanted "$name")
+    if [ -n "$want" ]; then
+      [ "$want" != "$(diff <(sed -E "${CUT:-}" "rust$at$name") <(sed -E "${CUT:-}" "blood$at$name") | grep -a '^[<>]')" ] || { meant=$((meant + 1)); continue; }
+      bad=$((bad + 1)); echo "blood: $name: not the difference that wanted.txt lists: ${b:-none}"; continue
+    fi
     [ -n "$b" ] || { same=$((same + 1)); continue; }
     echo "blood: $name: $b"
     [ -n "$a" ] || { [ -n "${3:-}" ] && grep -qE -- "$3" <<< "$name"; } || bad=$((bad + 1))
   done < <({ list rust; list blood; } | sort -u)
-  echo "$all things compared, $pictures of them pictures: $same the same, $bad of Blood's differ, in $torn Rust differs from itself"
+  echo "$all things compared, $pictures of them pictures: $same the same, $([ $meant = 0 ] || echo "$meant differ as wanted, ")$bad of Blood's differ, in $torn Rust differs from itself"
   # A session that never came up, or keys that nobody got, look the same in all three.
   kinds=$(find . -path "./rust$at*.png" -exec sha256sum {} + | cut -d' ' -f1 | sort -u | wc -l)
   [ "$bad" = 0 ] || exit 1

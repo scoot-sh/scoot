@@ -38,7 +38,9 @@ for scale in ${SCALES:-1 1.5}; do $S msg output-scale 1 $scale > /dev/null; slee
     for b in left right middle; do $S msg pointer click $((X+6)) $((Y+5)) --button $b > /dev/null 2>&1; sleep .15; done; $S msg pointer scroll 0 15 > /dev/null; sleep .1
     ask invoke $id click; ask invoke $id dance; sleep .1
   done
-  cp $RAN $T.ran; ask reload; sleep .3; ask query other; shot reloaded; tint; ask reload; sleep .3; ask query other; shot tinted; printf '\n[clock]\nformat = "x"\n' >> $C; ask reload; sleep .3; ask query other; shot fresh
+  cp $RAN $T.ran; ask reload; sleep .3; ask query other; shot reloaded; tint; ask reload; sleep .3; ask query other; shot tinted
+  # A full reload: Rust forgets the count and where the pointer is (RUST-BUGS.md, B19 and B15), as wanted.txt has it. Told anew, they show the same.
+  hand 640 100 > /dev/null; printf '\n[clock]\nformat = "x"\n' >> $C; ask reload; sleep .3; ask query other; ask set other '{"count":0}'; shot fresh; ask set other '{"count":11}'; ask query other; shot told
   $B msg kill; gone $BP; kill $E 2> /dev/null
 done; done; done
 kill $SP

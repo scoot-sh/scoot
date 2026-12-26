@@ -1,7 +1,8 @@
 # svg-hostile.py FOLDER PROBE [SIDES] [NAMES]: writes small files that were made to take long
 # or much memory, draws each with svg-probe under 1 GB and 20 s, and says which took more
-# than 50 ms or 32 MB at 48 pixels; larger ones may take longer.
-import sys,os,subprocess,time
+# than 50 ms of a processor or 32 MB at 48 pixels; larger ones may take longer. What the
+# probe takes for a file with nothing in it is not counted.
+import sys,os,subprocess,time,resource
 D=sys.argv[1]; P0=sys.argv[2]; os.makedirs(D,exist_ok=True)
 SIDES=sys.argv[3].split(',') if len(sys.argv)>3 else ['48']
 only=sys.argv[4].split(',') if len(sys.argv)>4 else None
@@ -96,11 +97,14 @@ C['n-clip-laughs']=svg("<clipPath id='c'>"+tl*50+"</clipPath>"+laughs("<rect id=
 for k in list(C):
     if len(C[k])>524288: del C[k]
 def draw(f,side):
+    was=resource.getrusage(resource.RUSAGE_CHILDREN)
     r=subprocess.run(['bash','-c','echo 1000 > /proc/self/oom_score_adj; ulimit -v 1000000; ulimit -t 20; exec time -f "%M" '+P0+' '+side+' 1 -'],input=f,capture_output=True,text=True,timeout=60)
     o=r.stdout.strip().split(' ',3); kb=int(r.stderr.strip().split()[-1]) if r.stderr.strip() else 0
-    return int(o[2])/1e6 if len(o)>2 else -1,kb,o[3] if len(o)>3 else 'exit %d %s'%(r.returncode,r.stderr[-200:])
+    now=resource.getrusage(resource.RUSAGE_CHILDREN); ms=1000*(now.ru_utime+now.ru_stime-was.ru_utime-was.ru_stime)
+    return ms if len(o)>2 else -1,kb,o[3] if len(o)>3 else 'exit %d %s'%(r.returncode,r.stderr[-200:])
 def free():
     return int([l for l in open('/proc/meminfo') if l.startswith('MemAvailable')][0].split()[1])//1024
+open(D+'/case.svg','w').write(svg('')); START=min(draw(D+'/case.svg','48')[0] for _ in range(5))
 worst=(0,"");most=(0,"");count=0;bad=0
 for n,t in C.items():
     if only and not any(n.startswith(o) for o in only): continue
@@ -108,9 +112,16 @@ for n,t in C.items():
     for side in SIDES:
         while free()<2500: time.sleep(3)
         ms,kb,why=draw(f,side)
-        # The machine is shared: a slow one is asked again.
-        for _ in range(2):
-            if ms>50 and int(side)<=48: ms=min(ms,draw(f,side)[0])
+        if ms>=0: ms=max(0,ms-START)
+        # Some processors are half as fast as others, and which one is, changes: a slow file is
+        # asked again on each. One that takes more than 50 ms on the fastest never gets through.
+        mine=sorted(os.sched_getaffinity(0))
+        for i in range(max(24,len(mine))):
+            if not (ms>50 and int(side)<=48): break
+            os.sched_setaffinity(0,{mine[i%len(mine)]}); m=draw(f,side)[0]
+            if m>=0: ms=min(ms,max(0,m-START))
+            time.sleep(.25)
+        os.sched_setaffinity(0,mine)
         if ms>worst[0]: worst=(ms,n)
         if kb>most[0]: most=(kb,n)
         count+=1

@@ -162,5 +162,5 @@ sed -i -E '/"type":"(layout|outputs|windows|highlight-window")\}?$|"type":"(layo
 # The bus tells the messages of one moment in any order.
 for f in "$OUT"/*.bus; do sort -o "$f" "$f"; done
 # Blood words what is wrong with a file and with a bus in its own way; which it refuses is compared.
-CUT='s/^(scootnotify: no compositor) \(.*\)(: headless)$/\1\2/; s/"0\.[0-9]+\.[0-9]+"/VERSION/; s/^scootnotify 0\.[0-9.]+$/scootnotify VERSION/; s/(config refused: ).*/\1/; /^(  *\||1 \||; running on built-in|invalid type: |$)/d; s/(using built-in defaults\. )[^,]*(, expected u32)?"/\1"/; s/(cannot reach the session bus: ).*/\1/' \
+CUT='s/^(scootnotify: no compositor) \(.*\)(: headless)$/\1\2/; s/"0\.[0-9]+\.[0-9]+"/VERSION/; s/^scootnotify 0\.[0-9.]+$/scootnotify VERSION/; s/(config refused): .*/\1/; /^(  *\||1 \||; running on built-in|invalid type: |$)/d; s/(using built-in defaults\. )[^,]*(, expected u32)?"/\1"/; s/(cannot reach the session bus: ).*/\1/' \
   DIFF=${LINES_:-14} alike "$OUT" 0
