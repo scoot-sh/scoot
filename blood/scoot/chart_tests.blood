@@ -6,14 +6,14 @@ priv fn us() -> Vec<u8> {
 }
 
 test "what is no keymap is nothing" {
-    provide { Xkb } {
-        assert Chart.of(b"xkb_keymap { no };") is .None && Chart.of(b"") is .None && Chart.of(Vec.zeroed_u8(4096)) is .None
+    provide { Xkb, std.sys.Host } {
+        assert Chart.of(b"xkb_keymap { no };", []) is .None && Chart.of(b"", []) is .None && Chart.of(Vec.zeroed_u8(4096), []) is .None
     }
 }
 
 test "a key gives what the keymap and its modifiers say" {
-    provide { Xkb } {
-        let .Some(c) = Chart.of(us()) else { std.r#test.fail_msg("no keymap"); return }
+    provide { Xkb, std.sys.Host } {
+        let .Some(c) = Chart.of(us(), Keyboard.open()?.folders) else { std.r#test.fail_msg("no keymap"); return }
         assert c.symbol(30) == 0x61 && c.symbol(21) == 0x79
         c.hold([1, 0, 0, 0])
         assert c.symbol(30) == 0x41
@@ -26,7 +26,7 @@ test "a key gives what the keymap and its modifiers say" {
 }
 
 test "a symbol is the lowest key that has it on any level" {
-    provide { Xkb } {
+    provide { Xkb, std.sys.Host } {
         let k = Keyboard.open()?
         // a, A, 1, !, Return, Shift; the one on the keypad is another symbol.
         for x in [(0x61u32, 30u32), (0x41, 30), (0x31, 2), (0x21, 2), (0xff0d, 28), (0xffe1, 42)] { assert k.key_for(x.0) == .Some(x.1) }
@@ -44,12 +44,12 @@ test "a keymap that names too many parts is not read" {
     for _ in 0..100_000 { text.push_bytes(b"include \"") }
     assert parts_named(text) > MOST_PARTS
     // Good ones, and one that is good but for that.
-    provide { Xkb } {
+    provide { Xkb, std.sys.Host } {
         for n in [10u64, 70] {
             let many = std.bytes.of_str("xkb_keymap { xkb_keycodes { include \"evdev\" }; xkb_types { include \"complete\" }; xkb_compat { include \"complete\" }; xkb_symbols { ")
             for _ in 0..n { many.push_bytes(b"include \"us\" ") }
             many.push_bytes(b" }; };")
-            let c = Chart.of(many)
+            let c = Chart.of(many, Keyboard.open()?.folders)
             assert (c is .Some(_)) == (n == 10)
             if c is .Some(x) { x.drop() }
         }
@@ -57,23 +57,40 @@ test "a keymap that names too many parts is not read" {
 }
 
 test "the highest numbers are not the lowest keys" {
-    provide { Xkb } {
-        let .Some(c) = Chart.of(b"xkb_keymap { xkb_keycodes { minimum = 1; maximum = 20; <A> = 7; <B> = 9; }; xkb_types { include \"complete\" }; xkb_compat { include \"complete\" }; xkb_symbols { key <A> { [ a ] }; key <B> { [ b ] }; }; };") else { std.r#test.fail_msg("no keymap"); return }
+    provide { Xkb, std.sys.Host } {
+        let .Some(c) = Chart.of(b"xkb_keymap { xkb_keycodes { minimum = 1; maximum = 20; <A> = 7; <B> = 9; }; xkb_types { include \"complete\" }; xkb_compat { include \"complete\" }; xkb_symbols { key <A> { [ a ] }; key <B> { [ b ] }; }; };", Keyboard.open()?.folders) else { std.r#test.fail_msg("no keymap"); return }
         assert c.symbol(1) == 0x62 && c.symbol(std.u32.MAX) == 0
         c.drop()
     }
 }
 
 test "a keymap may number its keys as high as it likes" {
-    provide { Xkb } {
+    provide { Xkb, std.sys.Host } {
+        let folders = Keyboard.open()?.folders
         for top in ["255", "4095", "4096", "65536", "16777216", "4294967280", "4294967294", "4294967295", "4294967296", "99999999999999999999"] {
             for head in ["", "minimum = 1; maximum = ${top};", "minimum = ${top}; maximum = 1;"] {
                 let text = "xkb_keymap { xkb_keycodes { ${head} <A> = 9; <B> = ${top}; }; xkb_types { include \"complete\" }; xkb_compat { include \"complete\" }; xkb_symbols { key <A> { [ a ] }; key <B> { [ b ] }; }; };"
-                let .Some(c) = Chart.of(std.bytes.of_str(text)) else { continue }
+                let .Some(c) = Chart.of(std.bytes.of_str(text), folders) else { continue }
                 assert c.symbol(1) == 0x61 || c.symbol(1) == 0
                 for key in [247u32, 4087, 4294967272, 4294967286, std.u32.MAX] { assert c.symbol(key) == 0 || c.symbol(key) == 0x62 }
                 c.drop()
             }
         }
+    }
+}
+
+test "a stranger's keymap is put together from the system's folders alone" {
+    provide { std.os.Libc, Xkb, std.sys.Host } {
+        std.r#test.with_temp_dir("chart") { d =>
+            let folders = Keyboard.open()?.folders
+            assert folders.len() > 0 && !folders.any({ f => own_places().contains(f) })
+            assert systems(["/h/.config/xkb", "", "/h/.xkb", "/usr/xkb"].to_vec(), ["/h/.config/xkb", "/h/.xkb"].to_vec()) == ["/usr/xkb"].to_vec()
+            std.os.mkdir_all("${d}/symbols")?
+            std.sys.Fs.write("${d}/symbols/mine", b"xkb_symbols \"basic\" { include \"us\" };")?
+            let text = std.bytes.of_str("xkb_keymap { xkb_keycodes { include \"evdev\" }; xkb_types { include \"complete\" }; xkb_compat { include \"complete\" }; xkb_symbols { include \"mine\" }; };")
+            assert Chart.of(text, folders) is .None && Chart.of(us(), []) is .None
+            folders.push(d.clone())
+            assert Chart.of(text, folders) is .Some(_)
+        }?
     }
 }

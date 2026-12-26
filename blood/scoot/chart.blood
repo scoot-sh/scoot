@@ -14,20 +14,20 @@ pub struct Chart { priv state: u64 }
 
 /// The keymap in the first `size` bytes of the file; nothing if they are not
 /// all there or are no keymap. It is copied, never mapped: the client may cut
-/// the file at any time.
-pub fn Chart.read(fd: i32, size: u32) -> Option<Chart> needs { Xkb, scoot.sys.Sys, std.sys.Fs } {
+/// the file at any time. `folders` are those it may include from.
+pub fn Chart.read(fd: i32, size: u32, folders: [str]) -> Option<Chart> needs { Xkb, scoot.sys.Sys, std.sys.Fs } {
     if size == 0 || size.to_u64() > MOST_TEXT || !scoot.sys.is_at_hand(fd) { return .None }
     let text: Vec<u8> = Vec.zeroed_u8(size.to_u64())
     if !scoot.sys.read_at(fd, mut text, 0) { return .None }
-    Chart.of(text)
+    Chart.of(text, folders)
 }
 
-pub fn Chart.of(text: [u8]) -> Option<Chart> needs { Xkb } {
+pub fn Chart.of(text: [u8], folders: [str]) -> Option<Chart> needs { Xkb } {
     if text.len() == 0 || parts_named(text) > MOST_PARTS { return .None }
-    // Without the folders to include from if it does not: one of them is the user's, whose
-    // disk may not answer.
-    let context = Xkb.context(if parts_named(text) == 0 { 1 } else { 0 })
+    // Without the usual folders: some are the user's, whose disk may not answer.
+    let context = Xkb.context(1)
     if context == 0 { return .None }
+    if parts_named(text) > 0 { for f in folders { let _ = Xkb.add_folder(context, std.bytes.of_str("${f}\0")) } }
     // Its opinion of a stranger's keymap is nothing for our log.
     Xkb.log_level(context, 0)
     let map = Xkb.keymap_of(context, text, std.ffi.CSize.from_u64(text.len()), 1, 0)

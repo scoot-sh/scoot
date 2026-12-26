@@ -258,19 +258,19 @@ e.name == own.name && e.told is .Some(_)
 >>>>
 
 <<<< scootbar/worn.blood  # a wrong line ends the start
-        if strict || given is .Some(p) && !opens(p) { fail Refused { why } }
+        if strict || given is .Some(p) && disks.answer([p.clone()]) && !opens(p) { fail Refused { why } }
 ====
         if true { fail Refused { why } }
 >>>>
 
 <<<< scootbar/worn.blood  # --check takes a wrong line
-        if strict || given is .Some(p) && !opens(p) { fail Refused { why } }
+        if strict || given is .Some(p) && disks.answer([p.clone()]) && !opens(p) { fail Refused { why } }
 ====
         if given is .Some(p) && !opens(p) { fail Refused { why } }
 >>>>
 
 <<<< scootbar/worn.blood  # a named file that is not there is passed over
-        if strict || given is .Some(p) && !opens(p) { fail Refused { why } }
+        if strict || given is .Some(p) && disks.answer([p.clone()]) && !opens(p) { fail Refused { why } }
 ====
         if strict { fail Refused { why } }
 >>>>

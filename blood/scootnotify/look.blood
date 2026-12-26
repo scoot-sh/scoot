@@ -117,9 +117,10 @@ pub struct Unread { pub why: str }
 pub fn state_dir() -> str needs { std.sys.Env } { scoot_look.state_folder(.None) ?? "" }
 
 /// The session's look; none if there is no file for it.
-pub fn read_look(dir: str) -> Option<Dressed> needs { std.sys.Fs } fails { Unread } {
+pub fn read_look(dir: str, mut disks: scootkit.disks.Disks) -> Option<Dressed> needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.os.Libc, std.sys.Fs } fails { Unread } {
     if dir == "" { return .None }
     let path = scoot_look.Reader.Notifications.path(dir)
+    if !disks.want([path.clone()]) { fail Unread { why: "cannot read ${path}: ${scootkit.disks.SILENT}" } }
     match scoot_look.Reader.Notifications.follow(dir) {
         .Absent | .Dangling => .None
         .Broken { why } => fail Unread { why: if why.starts_with("cannot read ") { why.clone() } else { "${path} ${why}" } }
@@ -141,10 +142,10 @@ pub fn look_of(settings: [scoot_look.Setting]) -> Look {
 /// The look that settings ask for, the user's own keys at `path` over it. At the
 /// `start` a file that cannot be used is passed over; later the running look
 /// stays.
-pub fn dressed(c: Config, path: str, dir: str, start: bool) -> Dressed needs { std.sys.Fs } fails { Unread } {
+pub fn dressed(c: Config, path: str, dir: str, start: bool, mut disks: scootkit.disks.Disks) -> Dressed needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.os.Libc, std.sys.Fs } fails { Unread } {
     let d = Dressed { look: Look {} }
     if c.look {
-        let found = try { read_look(dir)? } catch { Unread { why } => {
+        let found = try { read_look(dir, mut disks)? } catch { Unread { why } => {
             if !start { fail Unread { why } }
             d.notes.push("${why}: no look layer")
             .None

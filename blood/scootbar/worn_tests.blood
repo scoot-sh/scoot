@@ -56,24 +56,25 @@ priv fn home() -> Home needs { std.sys.Host } fails { std.sys.IoError } {
 }
 
 test "a fixed layer is read from beside the config, and what is amiss says so" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let h = home()?
         let config = "${h.folder}/bar.toml"
+        let disks = scootkit.disks.Disks.new(500)
         std.sys.Fs.write(config, b"[look]\nlayer = 'worn/bar.toml'\n[colors]\ndim = '#010101'")?
         // An empty path is one that names no file, not the usual one.
-        assert (try { let _ = start(.Some(""))?; "" } catch { Refused { why } => why }) == ": No such file or directory"
+        assert (try { let _ = start(.Some(""), mut disks)?; "" } catch { Refused { why } => why }) == ": No such file or directory"
         // A bar starts without a look that cannot be read, and says so.
-        let f = start(.Some(config.clone()))?
+        let f = start(.Some(config.clone()), mut disks)?
         assert f.notes.len() == 1 && f.notes[0].contains("worn/bar.toml") && !f.basis.worn
         assert bad_look(f.basis).contains("worn/bar.toml") 
         std.sys.Fs.write("${h.folder}/worn/bar.toml", b"[colors]\ndim = '#020202'\nurgent = '#030303'\n[bar]\nfont = '/none.ttf'")?
-        let g = relook(f.basis)?
+        let g = relook(f.basis, mut disks)?
         assert g.config.look.dim.r == 1 && g.config.look.urgent.r == 3 && g.basis.worn && g.lent_font() && g.config.font == "/none.ttf"
-        let plain = g.without_font("gone")?
+        let plain = g.without_font("gone", mut disks)?
         assert plain.config.font == "" && plain.config.look.urgent.r == 3 && plain.notes[0].contains("(gone)") && !plain.lent_font()
         // What the user wrote since waits for a whole reload.
         std.sys.Fs.write(config, b"[look]\nlayer = 'worn/bar.toml'\n[colors]\ndim = '#050505'")?
-        assert relook(g.basis)?.config.look.dim.r == 1 && again(.Some(config.clone()), g.basis)?.config.look.dim.r == 5
+        assert relook(g.basis, mut disks)?.config.look.dim.r == 1 && again(.Some(config.clone()), g.basis, mut disks)?.config.look.dim.r == 5
         for bad in ["left = ['clock']", "[bar]\nheight = 3", "[colors]\ndim = 'red'", "[clock]\nformat = 'x'", "x ="] {
             std.sys.Fs.write("${h.folder}/worn/bar.toml", std.bytes.of_str(bad))?
             assert bad_look(g.basis).starts_with("look layer") && bad_again(config, g.basis).starts_with("look layer")
@@ -86,39 +87,66 @@ test "a fixed layer is read from beside the config, and what is amiss says so" {
     }
 }
 
-priv fn bad_look(b: Basis) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc } { try {
-    let _ = relook(b)?
+priv fn bad_look(b: Basis) -> str needs { scootkit.sys.Sys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc } { try {
+    let disks = scootkit.disks.Disks.new(500)
+    let _ = relook(b, mut disks)?
     ""
 } catch { Refused { why } => why } }
 
-priv fn bad_again(config: str, b: Basis) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc } { try {
-    let _ = again(.Some(config.clone()), b)?
+priv fn bad_again(config: str, b: Basis) -> str needs { scootkit.sys.Sys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc } { try {
+    let disks = scootkit.disks.Disks.new(500)
+    let _ = again(.Some(config.clone()), b, mut disks)?
     ""
 } catch { Refused { why } => why } }
 
 test "a bar starts though its file has a wrong line, says which, and takes the file once it is mended" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let h = home()?
         let config = "${h.folder}/bar.toml"
+        let disks = scootkit.disks.Disks.new(500)
         for (text, line) in [("[bar]\nheight = 'tall'", 2u64), ("[bar]\n\nheight = 0", 3), ("left = ['clock']\n[clock]\nform = 'x'", 3), ("left = ['nothing']", 1), ("[bar]\nshape = 'round'", 2), ("[bar", 1), ("left = [\"clock\"", 1)] {
             std.sys.Fs.write(config, std.bytes.of_str(text))?
-            let f = start(.Some(config.clone()))?
+            let f = start(.Some(config.clone()), mut disks)?
             assert f.config.places == built_in().places
             let w = f.wrong ?? Wrong { line: "", head: "", why: "" }
             assert w.line.starts_with("${config}: ") && w.line.contains("line ${line}") && w.line.ends_with("; running on the built-in settings")
             assert w.head == "bar.toml is refused, this is the built-in bar" && w.why.contains("line ${line}") && !w.why.contains(h.folder)
             // One who asks is told no, and what runs stays as it is.
-            assert (try { let _ = start(.Some(config.clone()), true)?; "" } catch { Refused { why } => why }).contains("line ${line}")
+            assert (try { let _ = start(.Some(config.clone()), mut disks, true)?; "" } catch { Refused { why } => why }).contains("line ${line}")
             assert bad_again(config, f.basis).contains("line ${line}")
             std.sys.Fs.write(config, b"left = ['clock']")?
-            let g = again(.Some(config.clone()), f.basis)?
+            let g = again(.Some(config.clone()), f.basis, mut disks)?
             assert g.config.places.len() == 1 && g.wrong is .None
         }
         std.sys.Fs.write(config, b"[look]\nlayer = ''")?
-        assert (try { let _ = start(.Some(config.clone()), true)?; "" } catch { Refused { why } => why }).contains("look.layer") && start(.Some(config.clone()))?.notes.len() == 1
+        assert (try { let _ = start(.Some(config.clone()), mut disks, true)?; "" } catch { Refused { why } => why }).contains("look.layer") && start(.Some(config.clone()), mut disks)?.notes.len() == 1
         std.sys.Fs.write(config, b"left = ['clock']")?
         // A file that was named and is not there is another matter.
-        assert (try { let _ = start(.Some("${h.folder}/gone.toml"))?; "" } catch { Refused { why } => why }).contains("No such file")
-        assert start(.Some(config.clone()))?.wrong is .None
+        assert (try { let _ = start(.Some("${h.folder}/gone.toml"), mut disks)?; "" } catch { Refused { why } => why }).contains("No such file")
+        assert start(.Some(config.clone()), mut disks)?.wrong is .None
+    }
+}
+
+test "nothing is read from a disk that does not answer, and it is wanted later" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let h = home()?
+        let config = "${h.folder}/bar.toml"
+        std.sys.Fs.write("${h.folder}/worn/bar.toml", b"[colors]\ndim = '#020202'")?
+        let picture = "left = ['own']\n[button.own]\nicon-image = '${h.folder}/pictures/a.png'\n"
+        for (at, text, says) in [("bar.toml", "", "bar.toml: "), ("worn", "[look]\nlayer = 'worn/bar.toml'\n", "look layer"), ("pictures", picture, "a.png: ")] {
+            std.sys.Fs.write(config, std.bytes.of_str(text))?
+            let disks = scootkit.disks.with(scootkit.reach.pretend("${h.folder}/${at}", ""))
+            let f = start(.Some(config.clone()), mut disks)?
+            let said = if f.wrong is .Some(w) { w.line } else { std.text.join(f.notes, "") }
+            assert disks.missed && said.contains(says) && said.contains(scootkit.disks.SILENT)
+            // Who asks is told no.
+            let why = try { let _ = again(.Some(config.clone()), f.basis, mut disks)?; "" } catch { Refused { why } => why }
+            assert why.contains(says) && why.contains(scootkit.disks.SILENT)
+            disks.close()
+        }
+        // Nor is it known whether a file is there that was named.
+        let disks = scootkit.disks.with(scootkit.reach.pretend("${h.folder}/far", ""))
+        assert start(.Some("${h.folder}/far/bar.toml"), mut disks)?.wrong is .Some(_)
+        disks.close()
     }
 }

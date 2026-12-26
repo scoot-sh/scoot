@@ -17,7 +17,7 @@ pub layer Zone.Here: Zone needs { std.sys.Clock } {
 
 /// What the loop waits for.
 @derive(Copy, Eq)
-enum Who { Bus, Wall, Door, Client(u64), Rule, Bar, BarWatch, BarTime, Card, Hurry, Screen, Redraw, Center, Toast, Stalled, Scoot, Frost, Source, SourceTime, Icons, IconsTime }
+enum Who { Bus, Wall, Door, Client(u64), Rule, Bar, BarWatch, BarTime, Card, Hurry, Screen, Redraw, Center, Toast, Stalled, Scoot, Frost, Source, SourceTime, Icons, IconsTime, Disk }
 
 /// Commands of rules running at once.
 priv const MAX_RUNNING: u64 = 4
@@ -29,6 +29,7 @@ priv const USUAL_GAP: i64 = 12
 /// All of it but the loop. The tests turn it as the loop does, with a compositor,
 /// a bar and callers of their own and no bus.
 struct House {
+    disks: scootkit.disks.Disks
     link: dbus.Link
     s: Service
     server: scootkit.control.Server
@@ -87,8 +88,12 @@ fn now() -> Now needs { std.sys.Clock } {
     Now { at: std.sys.Clock.now() / 1_000_000, wall: (std.num.max(wall, 0) / 1_000_000).to_u64() }
 }
 
+/// For so long the daemon may stand still, once for each disk that does not answer.
+const FAR_MS: u64 = 500
+
 /// The settings at `path`, or the built-in ones if there is no file.
-priv fn settings(path: str) -> Config needs { std.sys.Fs, std.os.Libc } fails { Refused } {
+priv fn settings(path: str, mut disks: scootkit.disks.Disks) -> Config needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.sys.Fs, std.os.Libc } fails { Refused } {
+    if !disks.want([path.clone()]) { fail Refused { why: "cannot read ${path}: ${scootkit.disks.SILENT}" } }
     let .Some(bytes) = read_config(path)? else { return Config {} }
     parse_config(bytes)?
 }
@@ -96,22 +101,23 @@ priv fn settings(path: str) -> Config needs { std.sys.Fs, std.os.Libc } fails { 
 priv fn run(o: Options) -> u8 needs { std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, Kin } fails { Stopped } {
     let path = o.config ?? default_path()
     let refused = ""
-    let config = try { settings(path)? } catch { Refused { why } => {
+    let disks = scootkit.disks.Disks.new(FAR_MS)
+    let config = try { settings(path, mut disks)? } catch { Refused { why } => {
         refused = why.clone()
         // One that cannot be read names itself.
         warn("${if why.contains(path) { "" } else { "${path}: " }}${why}; running on built-in defaults")
         Config {}
     } }
     let looks = state_dir()
-    let look = dressed(config, path, looks, true) catch { _ => Dressed { look: Look {} } }
+    let look = dressed(config, path, looks, true, mut disks) catch { _ => Dressed { look: Look {} } }
     for n in look.notes { warn(n) }
     let link = join_bus()?
     let server = try { scootkit.control.Server.claim("scootnotify", scootkit.control.socket_path("scootnotify")?)? } catch {
         scootkit.control.Unusable { why } => return stop(1, why)?
     }
-    let h = House.new(move link, move server, config, path, looks)?
+    let h = House.new(move link, move server, config, path, looks, move disks)?
     try {
-        h.screen.push(Screen.open(config, look.look, o.font ?? "", scootkit.control.layout_gap() ?? USUAL_GAP)?)
+        h.screen.push(Screen.open(config, look.look, o.font ?? "", scootkit.control.layout_gap() ?? USUAL_GAP, mut h.disks.reach)?)
         h.s.headless = false
         h.listen()
     } catch { Blind { why } => warn(why) }
@@ -122,15 +128,21 @@ priv fn run(o: Options) -> u8 needs { std.sys.Clock, std.sys.Stdio, std.sys.Fs, 
         turn.wait(std.sys.Clock.now())
         h.take(mut turn)
     }
+    h.disks.close()
     h.server.release()
     h.link.close()
     stop(1, "the bus went away")?
 }
 
 /// One that shows nothing yet.
-fn House.new(move link: dbus.Link, move server: scootkit.control.Server, c: Config, path: str, looks: str) -> House needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys, Zone } fails { Stopped } {
-    let h = House { link: move link, s: Service {}, server: move server, launcher: scootkit.proc.Launcher.new(), c: c.clone(), config: path.clone(), looks: looks.clone(), ids: ids_path(), bar_at: bar_path() }
+fn House.new(move link: dbus.Link, move server: scootkit.control.Server, c: Config, path: str, looks: str, move disks: scootkit.disks.Disks) -> House needs { std.sys.Stdio, std.sys.Clock, std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys, Zone } fails { Stopped } {
+    let h = House { link: move link, s: Service {}, server: move server, launcher: scootkit.proc.Launcher.new(), c: c.clone(), config: path.clone(), looks: looks.clone(), ids: ids_path(), bar_at: bar_path(), disks }
     h.s.machine = scootkit.base.machine_id()
+    // Only that nobody's id is given out twice hangs on it.
+    if h.ids != "" && !h.disks.answer([h.ids.clone()]) {
+        warn("${h.ids}: ${scootkit.disks.SILENT}; ids begin anew")
+        h.ids = ""
+    }
     if h.ids != "" {
         h.s.desk.ids = Ids.after(read_ids(std.sys.Fs.read(h.ids) ?? Vec<u8>.new()))
         h.write_ids()
@@ -394,6 +406,8 @@ fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { std.sys
     if h.bar.len() > 0 { turn.on(h.bar[0].socket(), scootkit.turn.IN, .Bar) }
     turn.on(h.watch, scootkit.turn.IN, .BarWatch)
     turn.on(h.wall, scootkit.turn.IN, .Wall)
+    if h.disks.waits() && h.disks.bell() >= 0 { turn.on(h.disks.bell(), scootkit.turn.IN, .Disk) }
+    if h.disks.waits() && h.disks.bell() < 0 { turn.wake(.Disk, std.sys.Clock.now() + 1_000_000_000) } else { turn.still(.Disk) }
     if h.screen.len() > 0 {
         turn.on(h.screen[0].sh.wire.socket, scootkit.turn.IN, .Screen)
         if h.screen[0].wakes(std.sys.Clock.now(), now().wall) is .Some(ns) { turn.wake(.Redraw, ns) } else { turn.still(.Redraw) }
@@ -442,6 +456,12 @@ priv fn House.woke(mut h: House, who: Who, how: u32) needs { std.sys.Fs, std.sys
         .BarTime | .Card | .Hurry | .Redraw | .Center | .Toast | .Stalled | .Icons | .IconsTime => {}
         .Screen => h.listening = true
         .Scoot => h.hear_scoot()
+        .Disk => if h.disks.heard() {
+            h.reload(false, now())
+            let said = std.text.from_utf8_lossy(h.said)
+            if said.contains("\"error\"") { warn(said.trim()) }
+            h.said.clear()
+        }
         .Frost => h.screen[0].see_frost()
         .Source => { if h.seeking.len() > 0 {
             let line = try { h.seeking[0].next_line(0)? ?? "" } catch { std.os.Errno { code } => {
@@ -544,9 +564,9 @@ priv fn ask_windows(wait: i32) -> Vec<Window> needs { std.sys.Env, std.os.Libc, 
 /// Reads the settings and the look again, or the look alone. What is refused
 /// leaves everything as it is.
 priv fn House.reload(mut h: House, look: bool, t: Now) needs { std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Zone, secret.line.Pages } {
-    let c = if look { h.c.clone() } else { try { settings(h.config)? } catch { Refused { why } => return say_error(mut h.said, why) } }
-    if look && c.look && !(std.sys.Fs.exists("${h.looks}/look/notify.toml") ?? false) { return say_error(mut h.said, "no look layer is configured, refusing the look-scoped reload") }
-    let d = try { dressed(c, h.config, h.looks, false)? } catch { Unread { why } => return say_error(mut h.said, why) }
+    let c = if look { h.c.clone() } else { try { settings(h.config, mut h.disks)? } catch { Refused { why } => return say_error(mut h.said, why) } }
+    if look && c.look && h.disks.answer(["${h.looks}/look/notify.toml"]) && !(std.sys.Fs.exists("${h.looks}/look/notify.toml") ?? false) { return say_error(mut h.said, "no look layer is configured, refusing the look-scoped reload") }
+    let d = try { dressed(c, h.config, h.looks, false, mut h.disks)? } catch { Unread { why } => return say_error(mut h.said, why) }
     if look && !c.look { d.notes.insert(0, "look = false in the config: the look layer is not applied") ?? () }
     for n in d.notes { warn("note: ${n}") }
     if !look {
@@ -556,7 +576,7 @@ priv fn House.reload(mut h: House, look: bool, t: Now) needs { std.sys.Clock, st
     }
     if h.screen.len() > 0 {
         let gap = if look { h.screen[0].gap } else { scootkit.control.layout_gap() ?? h.screen[0].gap }
-        h.screen[0].follow(c, .Some(d.look), gap, std.sys.Clock.now())
+        h.screen[0].follow(c, .Some(d.look), gap, std.sys.Clock.now(), mut h.disks.reach)
     }
     done(mut h.said)
     if look { h.said.clear(); h.said.push_str("{\"type\":\"ok\",\"scope\":\"look\"}\n") }
@@ -681,9 +701,9 @@ priv fn base_name(path: [u8]) -> [u8] from { path } {
 
 /// Writes the end of the block whole. Nothing waits for the disk: the file is
 /// of this session, and gone with it.
-priv fn House.write_ids(mut h: House) needs { std.sys.Fs } {
+fn House.write_ids(mut h: House) needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.os.Libc, std.sys.Fs } {
     h.s.desk.ids.owed = false
-    if h.ids == "" { return }
+    if h.ids == "" || !h.disks.answer([h.ids.clone()]) { return }
     try {
         let f = std.sys.AtomicFile.create(h.ids, 0o600)?
         try { f.write_all(std.bytes.of_str("${h.s.desk.ids.end}\n"))? } catch { std.sys.IoError { .. } => return f.abort() }

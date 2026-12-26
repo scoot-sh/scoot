@@ -119,6 +119,13 @@ pub fn Keyboard.waiting(locale: str, own: bool) -> Keyboard needs { Xkb } {
     k
 }
 
+/// The same, for one whose table's disk may not answer. The dead keys are the system's then.
+pub fn Keyboard.sparing_near(locale: str, mut reach: scootkit.reach.Reach) -> Keyboard needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Xkb } {
+    let k = Keyboard.sparing(locale, false)
+    let _ = k.heed_own(mut reach)
+    k
+}
+
 /// Whether the user wrote a table of dead keys, where libxkbcommon looks.
 pub fn has_own_table() -> bool needs { std.sys.Env, std.sys.Fs } { std.sys.Env.var("XCOMPOSEFILE") is .Some(_) || own_tables().any({ p => is_there(p) }) }
 

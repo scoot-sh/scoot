@@ -84,26 +84,29 @@ priv fn claim(path: str) -> Option<scootkit.control.Server> needs { std.sys.Fs, 
 }
 
 priv fn run(a: scootlaunch.args.Args, mut server: scootkit.control.Server) -> u8 needs { std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { No, scootui.shell.Lost, scootui.fonts.None } {
-    let begun = scootlaunch.begin.settings(a.value(.Config)) catch { scootlaunch.files.Unread { why, .. } => fail No { why } }
-    let loaded = scootlaunch.look.load()
+    let reach = scootkit.reach.patient(scootlaunch.FAR_MS)
+    let begun = scootlaunch.begin.settings(a.value(.Config), mut reach) catch { scootlaunch.files.Unread { why, .. } => fail No { why } }
+    let loaded = scootlaunch.look.load(mut reach)
     loaded.effects(begun.config.effects, begun.path)
     let notes = loaded.notes.clone()
-    let all = cards(discover(), mut notes)
+    let all = cards(discover(mut reach), mut notes)
     for n in notes { scootlaunch.start.warn(n) }
     if all.len() == 0 { fail No { why: "no looks in the catalog (`scoot look list` shows where it looks)" } }
-    let was = record()
+    let was = record(mut reach)
     let first: Option<Choice> = if was is .Some(r) { .Some(Choice { look: r.name.clone(), paper: r.wallpaper.clone() }) } else { .None }
-    let (text, note) = begun.font(a.value(.Font), wish("", loaded.look))?
+    let (text, note) = begun.font(a.value(.Font), wish("", loaded.look), mut reach)?
     let font = wish(a.value(.Font) ?? begun.config.font, loaded.look)
     if note != "" { scootlaunch.start.warn(note) }
-    let sh = scootui.shell.Shell.new(scootui.shell.connect() catch { scootui.shell.Lost { why } => fail No { why: "cannot reach the Wayland display: ${why}" } }, scootui.shell.Wants { layers: true, pointer: true, patience_ms: 2000 }, scootui.keyboard.Keyboard.sparing(scootui.keyboard.locale(), scootui.keyboard.has_own_table()))?
+    let sh = scootui.shell.Shell.new(scootui.shell.connect() catch { scootui.shell.Lost { why } => fail No { why: "cannot reach the Wayland display: ${why}" } }, scootui.shell.Wants { layers: true, pointer: true, patience_ms: 2000 }, scootui.keyboard.Keyboard.sparing_near(scootui.keyboard.locale(), mut reach))?
     if !sh.can_layer() || !sh.can_draw() { fail No { why: "the compositor offers no layer-shell: the picker needs one" } }
     let count = all.len()
-    let scoot = on_path("scoot") ?? ""
+    let scoot = on_path("scoot", mut reach) ?? ""
     let kept = scoot_look.cache_home() ?? ""
+    if !reach.answers(kept) { kept = "" }
+    let scootbg = on_path("scootbg", mut reach) ?? ""
     let app = App {
         m: Model.new(move all, first), p: Painter.new(Skin.of(loaded.look), move text, count), config: begun.config.clone(), config_path: begun.path.clone(), font,
-        sampler: Sampler { program: on_path("scootbg") ?? "", folder: if kept == "" { "" } else { scootlaunch.files.join(kept, "scootlaunch/thumbs") } },
+        sampler: Sampler { program: scootbg, folder: if kept == "" { "" } else { scootlaunch.files.join(kept, "scootlaunch/thumbs") }, reach: reach.twin() },
         trials: Trials { scoot: scoot.clone(), generation: if was is .Some(r) { .Some(r.generation) } else { .None } }, wish: Wish { worn: first.clone() }, free: (0, 0), live: scoot != "" && was is .Some(_),
     }
     // Over all of the desktop at first, which tells how much of it is free.
@@ -246,7 +249,7 @@ priv fn App.look_behind(mut a: App, sh: scootui.shell.Shell) needs { std.sys.Env
 /// A look was applied, or was not. The gallery wears it too.
 priv fn App.tried(mut a: App, sh: scootui.shell.Shell) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     let now = std.sys.Clock.now()
-    let .Some(e) = a.trials.ended(now) else { return }
+    let .Some(e) = a.trials.ended(now, mut a.sampler.reach) else { return }
     a.dirty = true
     a.changed = true
     if e.why != "" {
@@ -256,7 +259,7 @@ priv fn App.tried(mut a: App, sh: scootui.shell.Shell) needs { std.sys.Clock, st
     }
     a.wish.worn = .Some(e.want.clone())
     a.error = .None
-    let loaded = scootlaunch.look.load()
+    let loaded = scootlaunch.look.load(mut a.sampler.reach)
     loaded.effects(a.config.effects, a.config_path)
     a.p.wear(Skin.of(loaded.look))
     a.settle(sh)
@@ -265,7 +268,7 @@ priv fn App.tried(mut a: App, sh: scootui.shell.Shell) needs { std.sys.Clock, st
     let font = wish(a.font.given, loaded.look)
     if font.weight == a.font.weight && (font.given != "" || font.family == a.font.family && font.file == a.font.file) { return }
     try {
-        let (text, note) = scootui.fonts.open(font)?
+        let (text, note) = scootui.fonts.open(font, mut a.sampler.reach)?
         if note != "" { scootlaunch.start.warn(note) }
         a.p.text.close()
         a.p.text = move text
@@ -441,7 +444,7 @@ priv fn App.tell(mut a: App, sh: scootui.shell.Shell, id: u32, mut server: scoot
 /// Applies what is kept for good, or puts back what was there, and says which.
 priv fn App.finish(mut a: App, mut server: scootkit.control.Server) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     // The last trial lands before anything else.
-    if a.trials.wait() is .Some(e) && e.why == "" { a.wish.worn = .Some(e.want) }
+    if a.trials.wait(mut a.sampler.reach) is .Some(e) && e.why == "" { a.wish.worn = .Some(e.want) }
     let kept: Option<Choice> = if a.end == .Keep { a.m.choice() } else { .None }
     if kept is .Some(c) {
         let why = a.apply(c, true)
@@ -462,5 +465,5 @@ priv fn App.finish(mut a: App, mut server: scootkit.control.Server) -> u8 needs 
 
 priv fn App.apply(mut a: App, c: Choice, whole: bool) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     a.trials.start(c, whole, std.sys.Clock.now()) catch { No { why } => return why }
-    if a.trials.wait() is .Some(e) { e.why } else { "the look apply vanished" }
+    if a.trials.wait(mut a.sampler.reach) is .Some(e) { e.why } else { "the look apply vanished" }
 }

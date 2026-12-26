@@ -182,7 +182,7 @@ fn Server.change_look(mut s: Server, from: u64, name: str, for_ms: Option<u64>) 
     if scoot.change.wrong_name(name) is .Some(why) { fail no(why) }
     if s.changes.now is .Some(c) { fail no("refused: a look swap (`${c.name}`) is already running; retry when it answers") }
     let state = s.look_state()?
-    if !s.far.answer(look_files(state)) { fail no("refused: the look in ${state} cannot be read: ${SILENT}") }
+    if !s.far.answer(look_files(state)) { fail no("refused: the look in ${state} cannot be read: ${scootkit.disks.SILENT}") }
     let (length, before) = (for_ms ?? 0, "")
     if length > 0 { before = worn_in(state) ?? fail no("refused: `for_ms` asks for a timed preview but no look is recorded yet; swap once without it first") }
     s.desk.park(from)

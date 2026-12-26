@@ -71,14 +71,14 @@ fn Server.try_locker(mut s: Server, now: u64) needs { std.sys.Fs, std.sys.Clock,
         s.trial.until = now + TRIAL_NS
     } catch {
         std.os.Errno { code } => s.judge(.Fails("cannot start ${argv[0]}: ${std.os.Errno.message(std.os.Errno { code })}"))
-        Refused { why } => s.judge(.Fails(why))
+        scootkit.disks.Silent { why } => s.judge(.Fails(why))
     }
     s.spare.hold()
 }
 
 /// The program's files and PAM's for it: another number or date is another
 /// file. "" when there is no such program.
-priv fn marks_of(name: str, mut far: Disks) -> str needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, std.sys.Env, std.sys.Fs } {
+priv fn marks_of(name: str, mut far: scootkit.disks.Disks) -> str needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, std.sys.Env, std.sys.Fs } {
     let .Some(found) = far.path_of(name) else { return "" }
     let real = std.sys.Fs.resolve(found) catch { std.sys.IoError { .. } => return "" }
     let end: u64 = 0

@@ -92,6 +92,36 @@ pub fn Daemon.start_with(mut b: Daemon, kept: Kept, s: Section) needs { std.sys.
     let _ = b.put_section(s)
 }
 
+/// Leaves the next numbers to the wishes of the state file.
+pub fn Daemon.leave_room(mut b: Daemon) {
+    b.known = b.made
+    // There are fewer wishes in it than bytes.
+    b.made += MAX_STATE
+}
+
+/// Takes in what the state file holds, whose disk did not answer before. What was chosen
+/// since stays.
+pub fn Daemon.hear_disks(mut b: Daemon) needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if !b.disks.heard() || !b.keeper.late { return }
+    let applied = b.keeper.fingerprint.clone()
+    let (keeper, kept) = Keeper.open(b.keeper.profile.clone(), mut b.disks, mut b.words)
+    keeper.fingerprint = applied.clone()
+    b.keeper = keeper
+    if b.keeper.late { return }
+    // Another section than the last goes before all that was kept.
+    if applied is .None || applied == kept.fingerprint {
+        b.keeper.fingerprint = kept.fingerprint.clone()
+        // They are older than what was chosen since.
+        let latest = b.made
+        b.choices.wishes.retain({ w => w.made > b.known })
+        b.made = b.known
+        if b.restores || applied is .Some(_) { let _ = b.take_in(kept.wishes, "cannot restore") } else { b.keep_only(kept.wishes) }
+        b.made = latest
+        if applied is .Some(_) { b.show_chosen() }
+    }
+    b.keeper.save(mut b.choices, mut b.words)
+}
+
 /// Puts the section's wishes in the place of all others.
 pub fn Daemon.put_section(mut b: Daemon, s: Section) -> Vec<str> needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     b.section = .Some(s.clone())
@@ -102,6 +132,7 @@ pub fn Daemon.put_section(mut b: Daemon, s: Section) -> Vec<str> needs { std.sys
     } }
     let lost = b.take_in(wishes, FROM_SECTION)
     if s.has_remote() { if (try cache_dir()) is .Err(e) { lost.push("cannot cache a downloaded wallpaper (${e.why}); showing the compositor's own background where the section names one, until the section changes") } }
+    if b.keeper.late { b.leave_room() }
     b.keeper.fingerprint = .Some(s.fingerprint())
     b.keeper.save(mut b.choices, mut b.words)
     lost
@@ -116,7 +147,7 @@ pub fn Daemon.apply(mut b: Daemon, conn: u64, profile: str, s: Section) needs { 
     if adopted {
         b.words.push("apply-config: restoring and saving profile ${scootkit.words.debug(profile)} from now on (was ${scootkit.words.debug(b.keeper.profile)})")
         b.keeper.finish(mut b.words)
-        let (keeper, read) = Keeper.open(profile, mut b.words)
+        let (keeper, read) = Keeper.open(profile, mut b.disks, mut b.words)
         b.keeper = keeper
         kept = read
         b.choices = Choices {}

@@ -6,7 +6,7 @@ priv fn refusal(mut k: Keyboard, keys: str) -> str needs { Xkb } { try { let _ =
 priv fn chord(mut k: Keyboard, keys: str) -> Chord needs { Xkb } fails { NoSuchKey, ipc.Wrong } { k.chord(ipc.KeyCombo.parse(keys)?)? }
 
 test "chords are read as people write them" {
-    provide { Xkb } {
+    provide { std.sys.Host, Xkb } {
         let k = Keyboard.open()?
         let c = chord(mut k, "Ctrl+shift + t")?
         assert c.n == 2 && c.held[0] == CTRL && c.held[1] == SHIFT && c.key == 20
@@ -31,7 +31,7 @@ test "a bound key is written one way, however it was named" {
 }
 
 test "modifiers are held as long as their keys are" {
-    provide { Xkb } {
+    provide { std.sys.Host, Xkb } {
         let k = Keyboard.open()?
         assert k.press(SHIFT, true) == [1, 0, 0, 0] && k.press(CTRL, true) == [5, 0, 0, 0]
         assert k.press(SHIFT, false) == [4, 0, 0, 0] && k.press(CTRL, false) == [0, 0, 0, 0]
@@ -42,7 +42,7 @@ test "modifiers are held as long as their keys are" {
 }
 
 test "a key no keyboard has is no key" {
-    provide { Xkb } {
+    provide { std.sys.Host, Xkb } {
         let k = Keyboard.open()?
         // The host of a nested session may send any number.
         for key in [std.u32.MAX, std.u32.MAX - 7, std.u32.MAX - 8, 100_000] {
