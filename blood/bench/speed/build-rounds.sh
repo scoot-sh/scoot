@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # build-rounds.sh RUST_SOURCES BLOOD_SOURCES SAVE [short]: every row of build-times.py that
-# SPEED.md has, Rust and Blood in turns, about three hours. Each finished step is kept in SAVE;
+# SPEED.md has, Rust and Blood in turns: two and a quarter hours, and the gaps (GAP=2: a quarter). Each finished step is kept in SAVE;
 # cut off and given again it goes on with the next. `short` tries one step of each kind.
 # TURN runs a command when the machine is free, such as "turn alone"; it must grant 900 s.
 # What a part leaves is deleted before the next: 7 GB of disk at most, not 11 (Rust's TARGET, Blood's stores).
