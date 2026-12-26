@@ -92,6 +92,18 @@ test "looks put on one after the other are counted, shown and written down" {
     } }
 }
 
+test "a record with the greatest number there is holds up no change" {
+    provide { std.sys.Host } { provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Random.Fixed, std.sys.Clock.Test, std.sim.SimEnvStore(), std.sim.SimSysEnv, Played, Desktop } {
+        std.sim.Env.set_var("HOME", "/h")
+        set_up()?
+        assert put_on("one").generation == 1
+        scoot_look.Record { name: "one", rendered: "/r/one", generation: std.u64.MAX }.write("/s")?
+        let r = put_on("two")
+        assert r.name == "two" && r.generation == 0
+        assert scoot_look.read_record("/s") is .Present { record } && record.name == "two" && record.generation == 0
+    } }
+}
+
 test "a save goes beside the one that is worn, and the folder is free after it" {
     provide { std.sys.Host } { provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Random.Fixed, std.sys.Clock.Test, std.sim.SimEnvStore(), std.sim.SimSysEnv, Played, Desktop } {
         std.sim.Env.set_var("HOME", "/h")

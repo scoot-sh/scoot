@@ -300,13 +300,19 @@ pub fn settings(given: Option<str>, mut reach: scootkit.reach.Reach) -> (scootla
     if !reach.answers(path) { fail Unread { why: "cannot read ${path}: ${scootkit.disks.SILENT}" } }
     let bytes: Vec<u8> = []
     try {
-        let fd = std.os.open(path, std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?
+        // Without waiting, so that a FIFO cannot hold the launcher.
+        let fd = std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0)?
         defer std.os.close_quiet(move fd)
+        let kind = try std.sys.Fs.stat_fd(fd)
+        if kind is .Ok(s) && !(s.kind is .File) && !(s.kind is .Dir) { fail Unread { why: "cannot read ${path}: it is no regular file" } }
         while bytes.len() <= scootlaunch.config.MAX && bytes.read_from_fd(fd, 4096)? > 0 {}
-    } catch { std.os.Errno { code } => {
-        if code == std.os.ENOENT { return (scootlaunch.config.Config {}, path, false) }
-        fail Unread { why: "cannot read ${path}: ${told(code)}" }
-    } }
+    } catch {
+        std.os.Errno { code } => {
+            if code == std.os.ENOENT { return (scootlaunch.config.Config {}, path, false) }
+            fail Unread { why: "cannot read ${path}: ${told(code)}" }
+        }
+        Unread { why, refused } => fail Unread { why, refused }
+    }
     let c = scootlaunch.config.read(bytes) catch { scootlaunch.config.Refused { why } => fail Unread { why: common.settings_line.placed(bytes, why, "config refused: "), refused: true } }
     (c, path, true)
 }

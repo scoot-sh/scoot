@@ -455,6 +455,34 @@ priv fn Stand.ink(r: Stand, at: scootui.draw.geom.Rect, x: i64, y: i64) -> i64 {
     n
 }
 
+test "an open list goes with the corner when the output becomes too small for both" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "[power]\nsuspend-command = [\"/bin/false\"]\n")?), std.sys.Clock.Test } {
+                std.sys.Fs.write("${dir}/data/wayland-sessions/two.desktop", b"[Desktop Entry]\nName=Two\nExec=start-two\n")?
+                let fresh = up_on(dir, 320, 200)?
+                let want = fresh.screen()
+                fresh.close()
+                let r = up_on(dir, 1280, 800)?
+                r.clicks(if r.g.trim.spots is .Some(s) { s.chip } else { scootui.draw.geom.NONE })
+                assert r.g.controls.open == .Sessions && !r.g.trim.list.rect.is_empty()
+                r.c.resize(4, 1)
+                r.go(600)
+                assert r.g.trim.fit is .Some(c) && !c.shown
+                assert r.g.controls.open == .Nothing && r.g.trim.list.rect.is_empty() && r.g.trim.corner.rect.is_empty()
+                assert r.c.faces.all({ f => f.id != r.g.trim.list.id || f.width == 0 })
+                assert want.len() == 320 * 200 * 4 && r.screen() == want
+                // With room again it opens as before.
+                r.c.resize(1, 1)
+                r.go(600)
+                r.clicks(if r.g.trim.spots is .Some(s) { s.chip } else { scootui.draw.geom.NONE })
+                assert r.g.controls.open == .Sessions && !r.g.trim.list.rect.is_empty()
+                r.close()
+            }
+        }?
+    }
+}
+
 test "the session's button has its name, and a button's sign shrinks under the pointer unless motion is off" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
         std.r#test.with_temp_dir("login") { dir =>

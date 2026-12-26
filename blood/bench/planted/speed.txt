@@ -773,3 +773,42 @@ c.free(sh)
 ====
 { .Some(ms + std.num.max(wait, 1)) } else { c.moves }
 >>>>
+
+<<<< scootctl/looks/download.blood  # address-by-text
+std.text.cmp(place(a), place(b))
+====
+std.text.cmp(a, b)
+>>>>
+
+<<<< scootctl/looks/download.blood  # address-first-only
+    std.text.join(all, ",")
+====
+    all[0].clone()
+>>>>
+
+<<<< scootctl/looks/download.blood  # address-twice
+    all.dedup()
+====
+>>>>
+
+<<<< scootlaunch/files.blood  # settings-from-a-pipe
+        if kind is .Ok(s) && !(s.kind is .File) && !(s.kind is .Dir) {
+====
+        if false {
+>>>>
+
+<<<< scootlaunch/files.blood  # settings-wait-for-a-pipe
+        let fd = std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0)?
+        defer std.os.close_quiet(move fd)
+        let kind
+====
+        let fd = std.os.open(path, std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?
+        defer std.os.close_quiet(move fd)
+        let kind
+>>>>
+
+<<<< scoot-cursor/theme.blood  # parents-from-a-pipe
+if kind_of("${d}/${theme}/index.theme") is .Some(.File) {
+====
+if true {
+>>>>

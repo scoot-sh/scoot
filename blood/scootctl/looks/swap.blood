@@ -96,7 +96,7 @@ priv fn go_back(folder: str, last: Option<scoot_look.Record>, reached: u64, to: 
         return u
     }
     let r = old.clone()
-    r.generation = reached + 1
+    r.generation = reached.wrapping_add(1)
     r.by = .Some("rollback")
     try { r.write(folder)? } catch { scoot_look.Bad { at, why } => u.wrong.push("cannot restore the record: ${at}: ${why}") }
     try { scoot_look.point(folder, scoot_look.LINK, r.rendered)? } catch { scoot_look.Bad { at, why } => u.wrong.push("cannot restore the link: ${at}: ${why}") }
@@ -151,7 +151,7 @@ pub fn remove(folder: str, last: scoot_look.Record, to: Audience, mut r: Report)
         std.sys.IoError { kind, .. } => fail no("cannot remove ${link}: ${kind.message()}")
     }
     let done = Changed {}
-    try { show_all(to, mut r, mut done)? } catch { scootctl.Failed { why } => fail go_back(folder, .Some(last.clone()), last.generation + 1, to, done, why) }
+    try { show_all(to, mut r, mut done)? } catch { scootctl.Failed { why } => fail go_back(folder, .Some(last.clone()), last.generation.wrapping_add(1), to, done, why) }
 }
 
 /// Ends a trial that had no look before it. Nobody is asked to go back, for
