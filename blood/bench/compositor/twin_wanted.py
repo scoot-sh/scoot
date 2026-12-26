@@ -302,11 +302,18 @@ def a_pull_goes_on_until_the_button_is_up(x):
 
 
 @wanted
+def a_new_device_hears_what_was_copied(x):
+    """RUST-BUGS.md S86: one that is made while its program has the keyboard is told in Rust only with the next copy."""
+    who, _, thing = x.key.partition(' ')
+    return thing.startswith('wl_data_device_') and thing.endswith(' selection') and x.a == 'nothing' and x.b == x.blood.get(f'{who} wl_data_device1 selection')
+
+
+@wanted
 def the_switcher_counts_the_columns_there_are(x):
     """RUST-BUGS.md S85: when a window goes, Rust tells who listens to the switcher the columns and workspaces of before."""
     if not x.key.startswith('ear of switcher: ') or type(x.a) is not dict or type(x.b) is not dict: return False
     bare = lambda e: {**e, 'windows': [{k: v for k, v in w.items() if k not in ('workspace', 'column', 'columns')} for w in e.get('windows', [])]}
-    return bare(x.a) == bare(x.b) and all(p[k] >= q[k] for k in ('workspace', 'column', 'columns') for p, q in zip(x.a['windows'], x.b['windows']))
+    return bare(x.a) == bare(x.b) and all((p.get(k) is None) == (q.get(k) is None) and (p.get(k) or 0) >= (q.get(k) or 0) for k in ('workspace', 'column', 'columns') for p, q in zip(x.a['windows'], x.b['windows']))
 
 
 @wanted

@@ -136,6 +136,8 @@ class Room:
 
     def play(self, step):
         n, verb, *args = step; self.count += 1; self.verb = verb
+        # It closes after ten seconds by the clock, and these two need not be equally slow.
+        if getattr(self, 'cycled', self.count) < self.count - 15: del self.cycled; self.w.ask(type='action', action='switcher', step='cancel')
         try: globals()['do_' + verb](self, n, *args)
         except Skip: return False
         return True
@@ -273,6 +275,7 @@ def do_haul(r, n, name, edges):
     mine = [w['rect'] for w in r.w.ask(type='windows')['windows'] if w.get('app_id') == name]
     if edges and not getattr(x, 'up', False): raise Skip
     if edges and any(x.size[0] > m['width'] or x.size[1] > m['height'] or m['height'] >= o['rect']['height'] or m['width'] >= o['rect']['width'] for m in mine for o in r.w.ask(type='outputs')['outputs']): raise Skip
+    r.hauled = r.pressed_at
     x.top.move(c.seat, c.pressed) if edges == 0 else x.top.resize(c.seat, c.pressed, edges)
 
 
@@ -437,7 +440,10 @@ def do_scroll(r, n, dx, dy): r.w.ask(type='scroll', dx=dx, dy=dy)
 def do_key(r, n, keys): r.w.ask(type='key', keys=keys)
 def do_type(r, n, text): r.w.ask(type='type', text=text)
 def do_action(r, n, action):
+    # Put elsewhere in the middle of a pull, it is back where the pull has it sooner in Rust: PARITY.md.
+    if action['action'] in ('move_floating', 'resize_floating') and r.down and getattr(r, 'hauled', None) == r.pressed_at: raise Skip
     said = r.w.ask(type='action', **action)
+    if action['action'] == 'switcher': r.cycled = r.count
     # One that neither program can read would do the same nothing in both.
     if said.get('type') == 'error' and any(w in said['message'] for w in ('invalid type', 'unknown variant', 'missing field')): raise ValueError(f'{action}: {said["message"]}')
     if 'column_width' in action['action']: all_draw(r, n)
@@ -586,6 +592,9 @@ def all_draw(r, n):
     for x in [x for x in r.made.values() if x.kind == 'window' and getattr(x, 'up', False) and not x.client.gone and r.seen(x)]: do_draw(r, n, x.name, 'told')
 
 
+def do_settle(r, n): all_draw(r, n)
+
+
 def do_plug(r, n, what):
     before = len(r.w.ask(type='outputs')['outputs'])
     if what == '+' and before > 3: raise Skip
@@ -616,10 +625,25 @@ ACTIONS = [
 ]
 
 
+# From DESK on most steps of a session arrange its windows; from OPEN on a menu or a dialog mostly stands open meanwhile.
+DESK, OPEN = 10_000, 20_000
+
+# What takes a window or a screen by its number, and widths in a column.
+def _aimed(t):
+    w, o = t.randrange(1, 8), t.randrange(1, 4)
+    return t.choice((
+        {'action': 'scroll_view_to_column', 'index': t.randrange(4)}, {'action': 'focus_window_id', 'id': w}, {'action': 'switcher', 'step': 'commit', 'window': w},
+        {'action': 'set_column_width', 'index': t.randrange(3)}, {'action': 'focus_workspace_index', 'index': t.randrange(3)}, {'action': 'focus_output_workspace_index', 'output': o, 'index': t.randrange(3)},
+        {'action': 'move_window_to_workspace_index', 'index': t.randrange(3)}, {'action': 'move_focused_window_to_output', 'output': o}, {'action': 'focus_output', 'output': o},
+        {'action': 'focus_output_index', 'index': o - 1}, {'action': 'move_focused_window_to_output_index', 'index': o - 1},
+        {'action': 'set_fullscreen', 'id': w, 'fullscreen': t.random() < .6}, {'action': 'set_maximized', 'id': w, 'maximized': t.random() < .6}, {'action': 'set_floating', 'id': w, 'floating': t.random() < .6},
+        {'action': 'move_floating', 'id': w, 'x': t.randrange(-50, 600), 'y': t.randrange(-50, 380)}, {'action': 'resize_floating', 'id': w, 'width': t.choice((120, 250, 400)), 'height': t.choice((90, 200, 330))}))
+
+
 def session(seed, length=None):
     """Its flags and its steps. The drawing keeps no more in mind than who made what."""
     t = random.Random(seed); steps, alive, down, far = [], {}, set(), []
-    screens = t.choice((1, 1, 1, 2))
+    desk = seed >= DESK; screens = t.choice((1, 1, 2, 2) if desk else (1, 1, 1, 2))
     of = lambda *kinds, who=None: [n for n, (k, c) in alive.items() if k in kinds and (who is None or c == who)]
     small = lambda: t.choice((0, 5, 10, 30, 60, 120))
 
@@ -641,13 +665,27 @@ def session(seed, length=None):
         down.clear()
 
     window(); window()
+    for _ in range(t.randrange(1, 4) if desk else 0): window()
     if t.random() < .5: window()
     length = length or t.randrange(20, 60)
     while len(steps) < length:
         w, x = of('window'), t.random()
         if len(w) < 1: window(); continue
         k = t.randrange(39)
-        if k == 0 and len(w) < 7: window()
+        if seed >= OPEN and x < .2:
+            over = t.choice(w); grab = t.random() < .6
+            if t.random() < .3:
+                n = f'w{len(steps) + 1}'; steps.append([n, 'window', alive[over][1], f'title {n}', 200, 150, over, t.random() < .7, False]); alive[n] = ('window', alive[over][1]); continue
+            if t.random() < .3 and of('popup'): over = t.choice(of('popup')); grab = False
+            if grab: press(over)
+            n = f'u{len(steps) + 1}'; steps.append([n, 'popup', over, small(), small(), 80, 60, grab, t.randrange(64), t.random() < .4]); alive[n] = ('popup', alive[over][1])
+            if grab: lift()
+        elif desk and x < .65:
+            step('action', t.choice(ACTIONS) if t.random() < .6 else _aimed(t))
+            # Else some are behind with their pictures, as a slow program is.
+            if t.random() < .8: step('settle')
+        elif desk and x < .75 and len(w) < 7: window()
+        elif k == 0 and len(w) < 7: window()
         elif k == 1: step('draw', t.choice(of('window', 'layer', 'popup')), t.choice(('told', 'told', 'older', 'again')))
         elif k == 2: step('draw', t.choice(w), 'told', t.choice((100, 333, 700)), t.choice((90, 222, 500)))
         elif k == 3: step('still', t.choice(of('window', 'layer', 'popup')))
