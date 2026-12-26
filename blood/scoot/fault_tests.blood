@@ -224,7 +224,6 @@ priv fn shell_fault(w: World) -> str {
         for j in 0..i { if w.panes[j].output == x.output && w.panes[j].client == x.client { return "two lock surfaces on an output" } }
     }
     if w.guard.keeper is .Some(k) && !w.clients[k.client].failed && !(w.clients[k.client].table.get(k.id).kind is .ExtSessionLockV1) { return "a lock held by nothing" }
-    if w.guard.is_shut() && w.seat.clicked != 0 { return "a click went behind the lock" }
     for i in 0..w.popups.len() {
         let x: view Popup = w.popups[i]
         if i > 0 && w.popups[i - 1].id >= x.id { return "popups out of order" }

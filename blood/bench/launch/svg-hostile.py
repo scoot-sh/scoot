@@ -1,6 +1,7 @@
 # svg-hostile.py FOLDER PROBE [SIDES] [NAMES]: writes small files that were made to take long
 # or much memory, draws each with svg-probe under 1 GB and 20 s, and says which took more
-# than 50 ms of a processor or 32 MB at 48 pixels; larger ones may take longer. What the
+# than 50 ms of a processor (MOST_MS: another limit, for slower ones) or 32 MB at 48 pixels;
+# larger ones may take longer. What the
 # probe takes for a file with nothing in it is not counted.
 import sys,os,subprocess,time,resource
 D=sys.argv[1]; P0=sys.argv[2]; os.makedirs(D,exist_ok=True)
@@ -105,6 +106,7 @@ def draw(f,side):
 def free():
     return int([l for l in open('/proc/meminfo') if l.startswith('MemAvailable')][0].split()[1])//1024
 open(D+'/case.svg','w').write(svg('')); START=min(draw(D+'/case.svg','48')[0] for _ in range(5))
+MOST=float(os.environ.get('MOST_MS') or 50)
 worst=(0,"");most=(0,"");count=0;bad=0
 for n,t in C.items():
     if only and not any(n.startswith(o) for o in only): continue
@@ -114,10 +116,10 @@ for n,t in C.items():
         ms,kb,why=draw(f,side)
         if ms>=0: ms=max(0,ms-START)
         # Some processors are half as fast as others, and which one is, changes: a slow file is
-        # asked again on each. One that takes more than 50 ms on the fastest never gets through.
+        # asked again on each. One that takes longer than MOST on the fastest never gets through.
         mine=sorted(os.sched_getaffinity(0))
         for i in range(max(24,len(mine))):
-            if not (ms>50 and int(side)<=48): break
+            if not (ms>MOST and int(side)<=48): break
             os.sched_setaffinity(0,{mine[i%len(mine)]}); m=draw(f,side)[0]
             if m>=0: ms=min(ms,max(0,m-START))
             time.sleep(.25)
@@ -125,7 +127,7 @@ for n,t in C.items():
         if ms>worst[0]: worst=(ms,n)
         if kb>most[0]: most=(kb,n)
         count+=1
-        slow=ms<0 or kb>32768 or ms>50 and int(side)<=48; bad+=slow
+        slow=ms<0 or kb>32768 or ms>MOST and int(side)<=48; bad+=slow
         if slow or os.environ.get('ALL'): print('%-26s side %-5s %7.1f ms %6d KB %7d bytes %s'%(n[:40],side,ms,kb,len(t),why),flush=True)
 print(count,'files; slowest %.1f ms %s; most %d KB %s'%(*worst,*most))
 sys.exit(bad>0)

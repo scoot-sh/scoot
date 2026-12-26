@@ -4,7 +4,7 @@
 namespace scoot.worn
 
 pub const FILE: str = "scoot.toml"
-const MARK: str = "render.json"
+pub const MARK: str = "render.json"
 
 /// Which look it is, so a reload can tell whether another one came.
 @derive(Eq)

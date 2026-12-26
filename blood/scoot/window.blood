@@ -239,8 +239,15 @@ fn World.go_to(mut w: World, i: u64, output: scoot.wire.Ref) {
 
 /// Passes on a window's own wish, which is always answered.
 pub fn World.cover(mut w: World, i: u64, move event: scoot_core.Event) {
-    let _ = w.layout.handle_event(move event)
+    w.cover_for(move event)
     w.windows[i].owed = true
+}
+
+/// Somebody else's wish for a window. It hears of it only if that changes
+/// something: a second word for nothing would hold up its next size while it
+/// is resized.
+pub fn World.cover_for(mut w: World, move event: scoot_core.Event) {
+    let _ = w.layout.handle_event(move event)
     w.relayout = true
     w.relisted = true
 }
@@ -312,12 +319,19 @@ priv fn window_commit(mut w: World, c: u32, s: u32) {
         w.windows[i].phase = .New
         w.windows[i].told = .None
         w.windows[i].learned = .None
+        w.windows[i].geometry = Rect {}
+        // What it said of itself is forgotten: whose dialog it is, and how big.
+        w.windows[i].parent = 0
+        w.windows[i].next_min = Extent {}
+        w.windows[i].next_max = Extent {}
+        w.windows[i].min = Extent {}
+        w.windows[i].max = Extent {}
         uncover(mut w, i)
         w.start_over(c, s)
     } else if w.windows[i].phase is .New {
         w.windows[i].phase = .Asked
         // Before it is told its first size.
-        if !w.windows[i].decided { decide(mut w, i) }
+        if w.windows[i].decided { tell_layout(mut w, i) } else { decide(mut w, i) }
         w.windows[i].owed = true
         w.owing = true
         // It may have the keyboard from now on.
@@ -325,6 +339,15 @@ priv fn window_commit(mut w: World, c: u32, s: u32) {
     } else if has && w.windows[i].phase is .Asked {
         w.windows[i].phase = .Shown
         w.moved = true    }
+    // One that floats and draws itself larger than its output has room for is
+    // asked to fit it, also when it is the output that became smaller.
+    if has && w.windows[i].floating && w.windows[i].wanted == (Extent {}) && w.windows[i].learned is .Some(_) {
+        let room = w.usable(w.output_at(w.windows[i].output) ?? w.here())
+        if w.windows[i].geometry.width() > room.w.to_i64() || w.windows[i].geometry.height() > room.h.to_i64() {
+            w.windows[i].learned = .None
+            w.moved = true
+        }
+    }
     // The size it took for the one it was asked: the layout learns from it.
     if has && w.clients[c].surfaces[s].acked != w.clients[c].surfaces[s].drawn {
         w.clients[c].surfaces[s].drawn = w.clients[c].surfaces[s].acked
@@ -403,6 +426,8 @@ pub fn World.get_decoration(mut w: World, c: u32, manager: u32, id: u32, s: u32)
     w.claim(c, id, .ZxdgToplevelDecorationV1, 1, s)
     w.windows[i].decoration = id
     w.windows[i].framer = if w.look.bare_windows { .Compositor } else { .Unsettled }
+    // What lies under its corners changes with it.
+    w.moved = true
     // It waits for an answer, and no first configure is to come.
     if w.windows[i].told is .Some(_) { answer_mode(mut w, c, id, .Some(i), .Unsettled) }
 }
@@ -417,7 +442,7 @@ pub fn World.decoration_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.
     match r {
         .Destroy => {
             w.retire(c, id)
-            if at is .Some(i) { w.windows[i].decoration = 0 }
+            if at is .Some(i) { w.windows[i].decoration = 0; w.moved = true }
         }
         .SetMode { mode: scoot.zxdg_toplevel_decoration_v1.MODE_CLIENT_SIDE } => answer_mode(mut w, c, id, at, .Client)
         .SetMode { mode: scoot.zxdg_toplevel_decoration_v1.MODE_SERVER_SIDE } => answer_mode(mut w, c, id, at, .Compositor)

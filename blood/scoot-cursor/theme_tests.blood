@@ -73,7 +73,7 @@ fn put(path: str, d: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
 }
 
 test "a theme's own names, its parents, and Mocu for the rest" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let t = std.r#test.TempDir.with_prefix("cursors")?
         defer std.r#test.TempDir.close_quiet(move t)
         let d = t.path().clone()
@@ -87,7 +87,8 @@ test "a theme's own names, its parents, and Mocu for the rest" {
         put("${d}/b/none/cursors/cell", file([28u32]))?
         std.sys.Fs.make_dir_all("${d}/a/red/cursors/copy")?
         let dirs: Vec<str> = ["${d}/none", "${d}/a", "${d}/b"]
-        let c = Cursors.new(dirs.clone(), "red", 0xffffffff)
+        let near = scootkit.reach.new()
+        let c = Cursors.new(dirs.clone(), "red", 0xffffffff, scootkit.reach.new())
         assert c.has_theme()
         // The arrow, a text beam of the parent, a watch of the same theme elsewhere.
         for (shape, size) in [(0u32, 24i64), (8, 25), (5, 26), (6, 27)] { assert c.get(shape, 16).height == size }
@@ -97,12 +98,16 @@ test "a theme's own names, its parents, and Mocu for the rest" {
         // A theme that is nowhere has no parents either, one that names none has "default".
         for (theme, name, there) in [("gone", "cell", false), ("blue", "watch", true), ("green", "cell", false), ("none", "cell", true), ("default", "xterm", false)] {
             let been: Vec<str> = []
-            assert (walk(dirs, theme, name, mut been) is .Some(_)) == there
+            assert (walk(dirs, theme, name, mut been, mut near) is .Some(_)) == there
         }
         std.sys.Fs.make_dir_all("${d}/a/bare")?
         let been: Vec<str> = []
-        assert walk(dirs, "bare", "cell", mut been) == .Some("${d}/a/default/cursors/cell")
+        assert walk(dirs, "bare", "cell", mut been, mut near) == .Some("${d}/a/default/cursors/cell")
         // What it has is no arrow, so it is none.
-        assert !Cursors.new(dirs.clone(), "none", 0).has_theme() && !Cursors.new(dirs.clone(), "", 0).has_theme() && !Cursors.new(dirs, "gone", 0).has_theme()
+        assert !["none", "", "gone"].any({ t => Cursors.new(dirs.clone(), t, 0, scootkit.reach.new()).has_theme() })
+        // Nothing is looked at on a disk that does not answer: not the arrow, and later not another shape.
+        assert !Cursors.new(dirs.clone(), "red", 0, scootkit.reach.pretend("${d}/a", "")).has_theme()
+        let some = Cursors.new(dirs, "red", 0xffffffff, scootkit.reach.pretend("${d}/b", ""))
+        assert some.has_theme() && some.get(0, 16).height == 24 && some.get(5, 16).height == 16
     }
 }

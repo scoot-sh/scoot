@@ -120,23 +120,26 @@ part each all ""
 # One that is killed, as for the memory it takes, was seen by no test. Only a program in this
 # part's own room is killed, and only one that hangs: the others end within a second.
 killed() {
-    local status=0 room=$dir/room-killed
-    echo "== a test that is killed"
-    mkdir "$room"
+    local status=0 room=$dir/room-killed-$1
+    echo "== a test that is killed $1"
+    mkdir "$room"; rm -f "$out.shot"
     (while sleep 0.2; do
+        [ "$1" = always ] || [ ! -s "$out.shot" ] || break
         for p in $(pgrep -s 0 -f '[.]blood-tmp-.*[.]bin'); do
             # It stands in a folder of Blood's own; the blood that started it stands in the room.
             [[ $(readlink "/proc/$(ps -o ppid= -p "$p" | tr -d ' ')/cwd") == "$room"/* ]] && [ "$(ps -o etimes= -p "$p")" -ge 2 ] && kill -9 "$p" && echo "$p" >>"$out.shot"
         done
     done) 2>/dev/null &
     local killer=$!
-    ROOM=$room bench/plants --own --quick --memory "" --jobs 1 --seconds 100 --only "s += 2" "$dir/all.txt" >"$out" 2>&1 || status=$?
+    ROOM=$room bench/plants --own --quick --memory "" --jobs 1 --seconds 20 --only "s += 2" "$dir/all.txt" >"$out" 2>&1 || status=$?
     kill "$killer" 2>/dev/null || true
     [ -s "$out.shot" ] || echo "FAILED: nothing was killed"
-    [ "$status" -eq 75 ] || { echo "FAILED: exit $status, not 75"; cat "$out"; }
-    says hangs "NOT RUN: maths.steps end was killed"
+    [ "$status" -eq 0 ] || { echo "FAILED: exit $status, not 0"; cat "$out"; }
+    # Killed again with nothing beside it, and not without the bug: it is the bug.
+    if [ "$1" = always ]; then says hangs "caught by memory: maths.steps end"; else says hangs "caught by time: maths.steps end"; fi
 }
-part killed killed
+part killed-always killed always
+part killed-once killed once
 # QUICK=1: only these two, for red-test.sh.
 [ -z "${QUICK:-}" ] || { meet; exit $bad; }
 part alone all --alone
@@ -274,6 +277,19 @@ status=0
 ROOM=$dir/room bench/plants --own --quick --memory "" --jobs 1 --seconds 100 "$dir/talks.txt" >"$dir/out" 2>&1 || status=$?
 [ "$status" -eq 0 ] || { bad=1; echo "FAILED: exit $status, not 0"; cat "$dir/out"; }
 says chatter "caught by time: a test prints without end"
+# An assert is an assert, whatever its line and the name of its test look like.
+mkdir words
+echo 'Workspace { members: ["maths", "user", "quiet", "bare", "tool", "slow", "talks", "words"] }' >workspace.blood
+echo 'Package { name: "words" }' >words/package.blood
+printf 'namespace words\n\npub fn one() -> u64 { 1 }\n' >words/words.blood
+{ printf 'namespace words\n'; printf '\n%.0s' {1..134}; printf 'test "what timed out is killed with signal 9" {\n    assert one() == 1\n}\n'; } >words/words_tests.blood
+plant words/words.blood named '{ 1 }' '{ 2 }' >"$dir/words.txt"
+echo "== an assert on line 137"
+[[ $(sed -n 137p words/words_tests.blood) == *assert* ]] || { bad=1; echo "FAILED: it is not on line 137"; }
+status=0
+ROOM=$dir/room bench/plants --own --quick --memory "" --jobs 1 --seconds 100 "$dir/words.txt" >"$dir/out" 2>&1 || status=$?
+[ "$status" -eq 0 ] || { bad=1; echo "FAILED: exit $status, not 0"; cat "$dir/out"; }
+says named "caught by words.what timed out is killed with signal 9"
 # A store of the sources that do not pass says nothing of a bug.
 sed -i.old 's/fn five() -> u64 { 5 }/fn five() -> u64 { "5" }/' maths/maths.blood
 status=0

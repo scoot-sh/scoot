@@ -172,6 +172,8 @@ priv fn Server.typed(mut s: Server, text: str) needs { Machine, std.Unsafe } fai
     let n: u64 = 0
     for _ in text.chars() { n += 1 }
     if n > MAX_TYPE { fail no("refused: `type` carries at most ${MAX_TYPE} characters per request (this one has ${n}), because each character becomes key events typed synchronously on the event-loop thread. Split the text across several `type` requests") }
+    // It may read the user's own signs.
+    if s.keyboard.is_fresh() { s.keyboard.away = !s.far.answer(scoot.keys.own_places()) }
     for c in text.chars() {
         let keys = try { s.keyboard.typing(c)? } catch {
             scoot.keys.Untypable.NoKey => fail no("no key for `${spelled(c)}` in this layout")

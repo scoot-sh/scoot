@@ -4,7 +4,7 @@
 # with a sign test on the pairs. RAW, a file that keeps the rounds of several runs.
 set -eu
 R=$(realpath $1); B=$(realpath $2); N=${3:-9}; S=${4:-cost}; D=$(mktemp -d); trap 'rm -rf $D' EXIT; cd "$(dirname "$0")"; RAW=${RAW:-$D/all}
-for ((i = 0; i < N; i++)); do for w in rust blood; do p=$R; [ $w = blood ] && p=$B; bash greet-scenes.sh $p $D/$i $S; [ -s $D/$i/$S.txt ] || { cat $D/$i/$S.err >&2; exit 1; }; sed "s/^/$w /" $D/$i/$S.txt >> $RAW; done; done
+for ((i = 0; i < N; i++)); do turn="rust blood"; [ $((i % 2)) = 0 ] || turn="blood rust"; for w in $turn; do p=$R; [ $w = blood ] && p=$B; bash greet-scenes.sh $p $D/$i $S; [ -s $D/$i/$S.txt ] || { cat $D/$i/$S.err >&2; exit 1; }; sed "s/^/$w /" $D/$i/$S.txt >> $RAW; done; done
 echo "load $(cut -d' ' -f1-3 /proc/loadavg)"
 perl -lane 'my $w = shift @F; while (@F) { my $k = shift @F; push @{$v{$k}{$w}}, shift @F; $at{$k} //= $n++ }
   sub choose { my ($n, $k) = @_; my $c = 1; $c = $c * ($n - $_ + 1) / $_ for 1 .. $k; $c }

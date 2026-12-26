@@ -83,6 +83,18 @@ compared with had no popups. Rust against itself is the control in each comparis
   edits of 24 kinds (`bench/cache-edits.py`) and in 39 of our own code (`bench/cache-own.py`).
   That is no proof, so run what you rely on or ship from nothing:
   `scripts/blood-fresh scripts/blood-test`.
+- **A store belongs to one checkout.** With the `BLOOD_DB` (or `--db`) of checkout `a`, a command in checkout `b` works on the
+  sources of `a` as they are now, writes what it built to where `b` asked, and ends with 0. Only a warning on
+  stderr says so; it is not old code. To see it (0.0.23):
+
+      for t in a b; do
+        mkdir $t; echo 'Package { name: "x", entry: "x.main" }' > $t/package.blood
+        printf 'namespace x\n\npub fn main() -> u8 needs { std.sys.Host } {\n    std.sys.Stdio.eprintln("%s")\n    0\n}\n' $t > $t/main.blood
+        (cd $t && BLOOD_DB=$PWD/../db blood build -o ../x .); ./x
+      done    # a, then a warning and a again
+
+  None of our scripts gives one store to two checkouts, unless its caller names it: `BLOOD_DB` for `blood-build` and `blood-test`,
+  which then fail.
 - `blood test` can still turn for ever, on two cores, where the code does not compile.
   `blood check PACKAGE` says at once what is wrong.
 - Two packages of the workspace cannot define the same name.

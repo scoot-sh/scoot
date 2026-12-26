@@ -2740,7 +2740,7 @@ class NoDiffEventsRunEverythingTest(unittest.TestCase):
         return set(re.findall(r"\$\{\{ steps\.classify\.outputs\.(\w+) \}\}", jobs()["changes"]))
 
     @staticmethod
-    def run_event(event, mq_base, script=None):
+    def run_event(event, mq_base, script=None, only=""):
         script = ClassifyStepTest.classify_script() if script is None else script
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
@@ -2756,7 +2756,7 @@ class NoDiffEventsRunEverythingTest(unittest.TestCase):
             out = tmp / "out"
             out.write_text("")
             env = {"PATH": f"{Path(sys.executable).parent}:/usr/bin:/bin",
-                   "EVENT": event, "MQ_BASE": mq_base, "GITHUB_OUTPUT": str(out)}
+                   "EVENT": event, "MQ_BASE": mq_base, "ONLY": only, "GITHUB_OUTPUT": str(out)}
             subprocess.run(["bash", "-e", "-c", script], cwd=tmp, env=env, check=True,
                            capture_output=True)
             return dict(line.split("=", 1) for line in out.read_text().split())
@@ -2774,6 +2774,15 @@ class NoDiffEventsRunEverythingTest(unittest.TestCase):
                 got = self.run_event(event, mq_base)
                 self.assertEqual(set(got), mapped, "the step writes exactly the mapped outputs")
                 self.assertEqual(got["scoot"], "true")
+                self.assertEqual({k for k, v in got.items() if v != "true"}, self.STANDS_IN_FOR_LINUX)
+
+    def test_a_dispatch_for_blood_runs_its_jobs_alone(self):
+        got = self.run_event("workflow_dispatch", "", only="blood")
+        self.assertEqual({k for k, v in got.items() if v == "true"}, {"blood", "blood_ship"})
+        # Whoever asks for everything gets it, and no other event is narrowed.
+        for event, only in (("workflow_dispatch", "everything"), ("push", "blood"), ("schedule", "blood")):
+            with self.subTest(event=event, only=only):
+                got = self.run_event(event, "", only=only)
                 self.assertEqual({k for k, v in got.items() if v != "true"}, self.STANDS_IN_FOR_LINUX)
 
     def test_a_pull_request_with_the_same_change_runs_nothing(self):

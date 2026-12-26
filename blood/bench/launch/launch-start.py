@@ -150,7 +150,7 @@ def compare():
     return bad[1]
 def real_bus():
     root = top + "/real"; env = base(root); entry(root, "org.x.Y", "Exec=true\nDBusActivatable=true\n")
-    d = subprocess.Popen(["dbus-daemon", "--session", "--nofork", "--nopidfile", "--address=unix:path=" + root + "/run/bus"], stderr=subprocess.DEVNULL, env=env)
+    d = subprocess.Popen(["dbus-daemon", "--config-file=" + os.path.dirname(os.path.abspath(__file__)) + "/../bus.conf", "--nofork", "--nopidfile", "--address=unix:path=" + root + "/run/bus"], stderr=subprocess.DEVNULL, env=env)
     while not os.path.exists(root + "/run/bus"): time.sleep(.01)
     r = [subprocess.run([p, "--run-id", "org.x.Y"], env=env, capture_output=True) for p in (rust, blood)]
     d.terminate(); d.wait()

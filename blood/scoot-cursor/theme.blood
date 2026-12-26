@@ -44,25 +44,30 @@ pub fn parent(index: str) -> Option<str> {
     .None
 }
 
-/// The file of the first of `names` that `theme` has, or a theme it adds to.
-fn find(dirs: [str], theme: str, names: str) -> Option<str> needs { std.sys.Fs } {
+/// The file of the first of `names` that `theme` has, or a theme it adds to. None is
+/// looked for on a disk that does not answer.
+fn find(dirs: [str], theme: str, names: str, mut reach: scootkit.reach.Reach) -> Option<str> needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.os.Libc, std.sys.Fs } {
     // The names are few and a chain of themes is short, so each walk is new.
     for name in std.text.split(names, " ") {
         let been: Vec<str> = []
-        if walk(dirs, theme, name, mut been) is .Some(p) { return .Some(p.clone()) }
+        if walk(dirs, theme, name, mut been, mut reach) is .Some(p) { return .Some(p.clone()) }
     }
     .None
 }
 
-fn walk(dirs: [str], theme: str, name: str, mut been: Vec<str>) -> Option<str> needs { std.sys.Fs } {
+fn walk(dirs: [str], theme: str, name: str, mut been: Vec<str>, mut reach: scootkit.reach.Reach) -> Option<str> needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.os.Libc, std.sys.Fs } {
     been.push(theme.clone())
-    for d in dirs { if kind_of("${d}/${theme}/cursors/${name}") is .Some(.File) { return .Some("${d}/${theme}/cursors/${name}") } }
-    for d in dirs {
-        if !(kind_of("${d}/${theme}") is .Some(.Dir)) { continue }
+    let ways: Vec<str> = []
+    for d in dirs { ways.push("${d}/${theme}/cursors") }
+    let near = reach.all(ways)
+    for i in 0..ways.len() { if near[i] && kind_of("${ways[i]}/${name}") is .Some(.File) { return .Some("${ways[i]}/${name}") } }
+    for i in 0..dirs.len() {
+        let d = dirs[i]
+        if !near[i] || !(kind_of("${d}/${theme}") is .Some(.Dir)) { continue }
         let index = std.sys.Fs.read_text("${d}/${theme}/index.theme") catch { _ => "" }
         let next = parent(index) ?? "default"
         if been.contains(next) { continue }
-        if walk(dirs, next, name, mut been) is .Some(p) { return .Some(p.clone()) }
+        if walk(dirs, next, name, mut been, mut reach) is .Some(p) { return .Some(p.clone()) }
     }
     .None
 }
@@ -83,37 +88,40 @@ pub struct Cursors {
     theme: str
     color: u32
     kept: Vec<Kept> = []
+    /// Which disks answer: whoever waits for a pointer waits for the desktop.
+    reach: scootkit.reach.Reach
 }
 
 /// Shapes times sizes; more than anybody has on their outputs.
 const KEEP: u64 = 64
 
 /// `theme` if it has at least an arrow, else Mocu in `color`.
-pub fn Cursors.new(move dirs: Vec<str>, theme: str, color: u32) -> Cursors needs { std.sys.Fs } {
-    let has = !theme.is_empty() && find(dirs, theme, SHAPES[ARROW].names) is .Some(_)
-    Cursors { dirs, theme: if has { theme.clone() } else { "" }, color }
+pub fn Cursors.new(move dirs: Vec<str>, theme: str, color: u32, move reach: scootkit.reach.Reach) -> Cursors needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.os.Libc, std.sys.Fs } {
+    let has = !theme.is_empty() && find(dirs, theme, SHAPES[ARROW].names, mut reach) is .Some(_)
+    Cursors { dirs, theme: if has { theme.clone() } else { "" }, color, reach }
 }
 
 pub fn Cursors.has_theme(c: Cursors) -> bool { !c.theme.is_empty() }
 
 /// The picture of `shape` for a pointer `size` pixels high. A theme's may be
 /// of another size.
-pub fn Cursors.get(mut c: Cursors, shape: u32, size: i64) -> view Picture needs { std.sys.Fs } {
+pub fn Cursors.get(mut c: Cursors, shape: u32, size: i64) -> view Picture needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.os.Libc, std.sys.Fs } {
     let i = c.kept.find_index({ k => k.shape == shape && k.size == size }) ?? c.make(shape, size)
     c.kept[i].picture
 }
 
-fn Cursors.make(mut c: Cursors, shape: u32, size: i64) -> u64 needs { std.sys.Fs } {
+fn Cursors.make(mut c: Cursors, shape: u32, size: i64) -> u64 needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.os.Libc, std.sys.Fs } {
+    c.reach.look()
     let which: view Shape = SHAPES[(if shape < COUNT { shape } else { ARROW }).to_u64()]
-    let themed: Option<Picture> = if c.theme.is_empty() { .None } else { from_theme(c.dirs, c.theme, which.names, size) }
+    let themed: Option<Picture> = if c.theme.is_empty() { .None } else { from_theme(c.dirs, c.theme, which.names, size, mut c.reach) }
     let picture = if move themed is .Some(p) { p } else { draw(which.drawing, size, c.color) }
     if c.kept.len() >= KEEP { c.kept.clear() }
     c.kept.push(Kept { shape, size, picture })
     c.kept.len() - 1
 }
 
-fn from_theme(dirs: [str], theme: str, names: str, size: i64) -> Option<Picture> needs { std.sys.Fs } {
-    let .Some(path) = find(dirs, theme, names) else { return .None }
+fn from_theme(dirs: [str], theme: str, names: str, size: i64, mut reach: scootkit.reach.Reach) -> Option<Picture> needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.os.Libc, std.sys.Fs } {
+    let .Some(path) = find(dirs, theme, names, mut reach) else { return .None }
     let s = std.sys.Fs.stat(std.sys.Fs.resolve(path) catch { _ => return .None }) catch { _ => return .None }
     if s.len > MOST { return .None }
     let file = std.sys.Fs.read(path) catch { _ => return .None }

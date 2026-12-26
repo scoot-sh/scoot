@@ -14,6 +14,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
             return 2
         } })
     }
+    if provide { scootkit.sys.Sys } { scootkit.reach.helped(given) } is .Some(code) { return code }
     if given.len() == 1 && given[0] == trial.WORD { return provide { std.Unsafe } { provide { scoot_gl.Linker, scoot_gl.Loader.Live, scoot_gl.Driver } { trial.run() } } }
     if given.len() > 0 && given[0] == herald.WORD { return provide { std.Unsafe } { provide { scootkit.sys.Sys, dbus.sys.Sys } { herald.run(given.view_of()[1..]) } } }
     // The client halves are in the same program, and a change of look runs one.
@@ -150,8 +151,9 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     if !dir.starts_with("/") { fail server.Refused { why: "XDG_RUNTIME_DIR is not set" } }
     let socket = if o.socket.is_empty() { scootkit.control.scoot_path() ?? "" } else { o.socket.clone() }
     let own_state = o.private_look || o.what == .Headless
-    let (look, worn) = server.first_look(own_state)
-    let settings = server.first_options(o.config, look)?
+    let far = server.Disks.new()
+    let (look, worn) = server.first_look(own_state, mut far)
+    let settings = server.first_options(o.config, look, mut far)?
     let (width, height) = (o.width.to_i64(), o.height.to_i64())
     let screen: Option<tty.Tty> = .None
     if o.what == .Tty {
@@ -191,7 +193,7 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     let told: Vec<str> = ["WAYLAND_DISPLAY=${front.word}", "SCOOT_SOCKET=${socket}"]
     for x in session.told(std.os.env("XDG_SESSION_TYPE") ?? "", std.os.env("XDG_SESSION_DESKTOP") ?? "") { told.push(x.clone()) }
     if tap >= 0 { told.push("${server.PLUG}=") }
-    let s = server.Server.open(front.listener, move desk, move told, width, height)?
+    let s = server.Server.open(front.listener, move desk, move told, width, height, move far)?
     s.gpu = gpu
     s.offer_images()
     s.offer_card_points()
