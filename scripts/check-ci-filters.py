@@ -126,6 +126,7 @@ HAND_PROBES = (
     ("nix/blood-portable-cc.nix", "blood_ship"),
     ("blood/link.sh", "blood_ship"),
     ("blood/order/scoot.txt", "blood_ship"),
+    ("blood/licenses/LICENSE", "blood_ship"),
     ("scripts/update-blood", "blood"),
     ("scripts/test_update_blood.py", "blood"),
     ("scripts/blood-fresh", "blood"),
