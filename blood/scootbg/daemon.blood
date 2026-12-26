@@ -151,7 +151,7 @@ pub fn serve(start: Start) needs { std.sys.Random, std.sys.Stdio, std.sys.Clock,
         scootkit.control.Unusable { why } => fail refuse(why)
     }
     let words: Vec<str> = []
-    let disks = scootkit.disks.Disks.new(FAR_MS)
+    let disks = scootkit.disks.Disks.lasting(FAR_MS)
     let (keeper, kept) = Keeper.open(start.profile, mut disks, mut words)
     let d: scootkit.display.Display<Kind_> = try { scootkit.display.Display.connect()? } catch { scootkit.wire.Lost { why } => {
         server.release()

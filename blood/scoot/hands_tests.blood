@@ -296,3 +296,20 @@ test "only a program's action takes the keyboard from a panel that was clicked" 
         r.close()
     } }
 }
+
+test "fingers that come back while the columns still move catch them where they are" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("")?
+        r.has_pointer()
+        r.house.server.world.set_motion(scoot.motion.Settings { on: true, length: 1_000_000_000, easing: .Linear })
+        r.house.server.touchpad(.Swipe, .Begin { fingers: 3 }, 0)
+        for at in 1u32..5 { r.house.server.touchpad(.Swipe, .Move { dx: 60.0, dy: 0.0, scale: 1.0, turn: 0.0 }, at * 10) }
+        r.house.server.touchpad(.Swipe, .End { cancelled: true }, 900)
+        let by = r.house.server.world.motion.pulled(1)
+        assert by != 0 && r.house.server.world.motion.held() is .None
+        r.house.server.touchpad(.Swipe, .Begin { fingers: 3 }, 910)
+        assert r.house.server.world.motion.held() == .Some(1) && r.house.server.world.motion.pulled(1) == by
+        r.house.server.stop_swipe()
+        r.close()
+    } }
+}

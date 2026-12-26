@@ -75,7 +75,7 @@ wanted() {
 alike() (
   cd "$1" || exit 75
   if [ -d rust ]; then at=/; list() { (cd "$1" 2> /dev/null && find . -type f | sed 's,^\./,,'); }
-  else at=-; [ -z "$(compgen -G 'rust.*')" ] || at=.; list() { find . -maxdepth 1 -type f -name "$1$at*" | sed "s,^\./$1$at,,"; }; fi
+  else at=-; ! ls -d rust.* > /dev/null 2>&1 || at=.; list() { find . -maxdepth 1 -type f -name "$1$at*" | sed "s,^\./$1$at,,"; }; fi
   [ -n "$(list again)" ] && twice=1 || twice=
   bad=0 torn=0 all=0 pictures=0 same=0 meant=0
   # Says how two files differ, and nothing when they do not.

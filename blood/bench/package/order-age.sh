@@ -10,6 +10,7 @@ set -euo pipefail
 on=$(realpath "$1"); shift; cd "$(dirname "$0")/../.."; names=("$@")
 [ $# -gt 0 ] || names=(scoot scootbar scootbg scootlaunch scootlock scootnotify scoot-globalshortcuts-portal)
 D=${KEEP:-$(mktemp -d)}; [ -n "${KEEP:-}" ] || trap 'rm -rf "$D"' EXIT; mkdir -p "$D/lists"
+export -n KEEP # The scenes would put their pictures there.
 at=$PWD/bench/package
 TO=$D/lists BUILT=$D/plain "$at/order.sh" "$on" "${names[@]}"
 LISTS=$PWD/order BUILT=$D/old "$at/order.sh" "$on" "${names[@]}"

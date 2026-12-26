@@ -128,6 +128,11 @@ test "a picture is taken in a session that wears the look and is gone after it" 
             let seeded = h.get("seeded")
             assert seeded.contains("\"generation\":1,") && seeded.contains("\"name\":\"one\"") && seeded.ends_with("/rendered\n")
         }
+        // A look from elsewhere brings a theme that is none: it is left out, and is no fault.
+        h.put("looks/one/apps/helix.toml", "= no theme")?
+        h.program("scoot", "exec sleep 60")?
+        let silent = h.look("preview @/looks/one --origin installed --capture --timeout 1")
+        assert silent.starts_with("! scoot: the headless session never answered (no session yet: ")
         assert std.sys.Fs.list("${h.dir}/tmp")?.len() == 0
         assert std.sys.Fs.read("${h.dir}/p/a.png")? == good.to_vec()
         assert h.get("told").starts_with("scoot --headless --outputs 1 --width 30 --height 20 --socket @/tmp/scoot-look-preview.")

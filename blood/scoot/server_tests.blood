@@ -439,6 +439,35 @@ priv fn settle_both(mut h: House, mut g: House) needs { Machine, std.Unsafe } {
     }
 }
 
+test "nothing is shown in a buffer of the GPU's before the host has taken it" {
+    provide { std.Unsafe, std.sys.Host, std.os.Libc } {
+        provide { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot.easel.Doors, scoot_gl.Loader.Easel, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+            assert scoot.easel.open(true, true, 1)
+            let g = house()?
+            let (ours, host) = scoot.sys.pair()?
+            let card = scoot.sys.sealed_not(64)?
+            g.server.gpu = .Some(try { scoot.glass.Gpu.open_on(card)? } catch { scoot_gl.NoGpu { why } => { std.r#test.fail_msg(why); return } })
+            let n = scoot.nested.start(ours, 64, 48)?
+            let way = scoot.nested.Straight { dmabuf: 50, feedback: 51 }
+            way.offer.layouts = [scoot.planes.LINEAR]
+            n.straight = .Some(way)
+            n.window.configured()
+            g.server.nested = .Some(n)
+            g.server.fit()
+            assert g.server.lost == "" && g.server.world.outputs[0].width == 64
+            assert g.server.nested is .Some(x) && x.is_straight()
+            assert g.server.swap.owed && !g.server.swap.ready()
+            g.server.feel(.Returned { buffer: 1 })
+            assert g.server.swap.ready()
+            g.close()
+            for x in [ours, host] { scoot.sys.close(x) }
+            let more = scoot.easel.wrong()
+            scoot.easel.close()
+            assert more == ""
+        }
+    }
+}
+
 test "scoot in scoot: pixels go out, keys and the pointer come in, and it can end" {
     provide { std.Unsafe, std.sys.Host, std.os.Libc } {
         provide { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {

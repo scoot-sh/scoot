@@ -20,6 +20,9 @@ enum Do {
     Most { buffers: u64 }
     /// All screens are set in one change again.
     Whole
+    /// The card is pulled out, and the first screen has something new: that frame
+    /// tells of it.
+    Gone
 }
 
 fn Play.does(mut p: Play, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, x: Do) needs { Stage } {
@@ -34,6 +37,14 @@ fn Play.does(mut p: Play, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books
         .Back { astray } => p.come_back(ledger, astray)
         .Rest => { let _ = p.rest(ledger) }
         .Whole => if p.t.heads.any({ h => h.old_way || h.levers is .None }) { std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.fault("a screen stays with the old way") }) }
+        .Gone => {
+            std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.gone = true })
+            let d = scoot.world.Damage {}
+            d.add(scoot.world.Rect.sized(0, 0, 2, 2))
+            p.t.heads[0].monitor.drew(d)
+            p.serve(ledger, [false; 4])
+            if !p.t.gone { std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.fault("a card that is gone is asked on") }) }
+        }
         .Most { buffers } => std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => if b.memory.len() > buffers { b.fault("${b.memory.len()} buffers, where ${buffers} are enough") } })
     }
 }
@@ -97,6 +108,15 @@ test "a change that was refused once costs neither the matrix nor the new way" {
     } }
 }
 
+test "a card that never takes all in one change is lit in the old way" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, scoot.seatd.Libs, scoot.seatd.Close, scoot.seatd.Pretends } {
+        let all: Vec<Do> = []
+        for _ in 0..200 { all.push(.Refuse { request: scoot.drm.ATOMIC, code: 22 }) }
+        for x in [good(0, 24, 16), .Tell, .Rest] { all.push(x.clone()) }
+        assert after(PLAIN, 1, [1], all) == ""
+    } }
+}
+
 test "a moment without room for buffers ends no screen" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, scoot.seatd.Libs, scoot.seatd.Close, scoot.seatd.Pretends } {
         let refuse = Do.Refuse { request: scoot.drm.CREATE_DUMB, code: 16 }
@@ -142,8 +162,20 @@ test "what is off is dark, whatever somebody else left on it" {
     } }
 }
 
+test "a screen that was off is switched on, also where a picture alone does not do that" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, scoot.seatd.Libs, scoot.seatd.Close, scoot.seatd.Pretends } {
+        assert after(scoot.drm.Kind { lazy: true, ..PLAIN }, 1, [1], [good(0, 24, 16), .Tell, .Rest, .Power { on: false }, .Rest, .Power { on: true }, .Rest]) == ""
+    } }
+}
+
 test "a screen whose controller went to another keeps no picture" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, scoot.seatd.Libs, scoot.seatd.Close, scoot.seatd.Pretends } {
         assert after(PLAIN, 1, [1, 1], [good(0, 24, 16), .Tell, .Rest, .Unplug { i: 0 }, .Plug { i: 1, w: 32, h: 20, bad: true }, .Tell, .Power { on: false }, good(0, 24, 16), .Tell]) == ""
+    } }
+}
+
+test "the first frame that a card which is gone refuses is the last it is asked for" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, scoot.seatd.Libs, scoot.seatd.Close, scoot.seatd.Pretends } {
+        assert after(PLAIN, 1, [1], [good(0, 24, 16), .Tell, .Rest, .Gone]) == ""
     } }
 }

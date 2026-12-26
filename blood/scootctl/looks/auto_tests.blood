@@ -37,6 +37,7 @@ test "what a unit says is read back as it was meant" {
     let far = plans()[4].clone()
     far.exe = "/s"
     for lat in ["51.50740001", "91", ""] { assert read_service(far.service()?.replace("51.5074", lat)) is .Err(_) }
+    for word in ["--sun", "--latitude", "--longitude"] { assert read_service(far.service()?.replace(word, "--other")) is .Err(_) }
 }
 
 test "a unit names no path that systemd would read as another" {

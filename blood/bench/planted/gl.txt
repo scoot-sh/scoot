@@ -54,3 +54,8 @@ p.y = turn.w - p.y;
     
 
 >>>>
+
+<<<< scoot/glass.blood @gpu
+if g.skins[k].news && p.plan.news.touches(part) { g.skins[k].have = scoot.world.Rect {} }
+====
+>>>>

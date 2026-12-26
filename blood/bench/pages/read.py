@@ -1,6 +1,6 @@
 """What the pages of site/src/content/docs state, in the forms that can be asked for: each row
 of a table, each block of code, and each setting of a list ("- `key`: what it is. Type: ... Default: ...")."""
-import collections, glob, os, re
+import collections, glob, hashlib, os, re
 
 DOCS = os.path.join(os.path.dirname(os.path.realpath(__file__)), '../../../site/src/content/docs')
 # page is scoot/layout.md; under is the heading it stands under; key the first cell, or a block's
@@ -46,6 +46,24 @@ def items(name, lines):
 
 def pages(docs=DOCS):
     return [s for f in sorted(glob.glob(docs + '/**/*.md*', recursive=True)) for s in page(f, os.path.relpath(f, docs))]
+
+
+HAND = os.path.dirname(os.path.realpath(__file__)) + '/read-by-hand.txt'
+
+
+class ByHand:
+    """The rows whose words a script puts into scenes itself: when a page changes one, somebody has to
+    read it again. READ=1 takes the page's words as they are now for read."""
+    def __init__(self, script):
+        self.script, self.seen = script, {}; self.old = [l.rstrip('\n').split(' | ', 3) for l in open(HAND)] if os.path.exists(HAND) else []
+    def row(self, s): self.seen[s.page, f'{s.under}: {s.key}'] = (hashlib.sha256(s.text.encode()).hexdigest()[:12], s)
+    def end(self, tell):
+        if os.environ.get('READ'):
+            rows = [r for r in self.old if r[0] != self.script] + [[self.script, p, h, k] for (p, k), (h, _) in self.seen.items()]; open(HAND, 'w').write(''.join(' | '.join(r) + '\n' for r in sorted(rows)))
+        else:
+            old = {(p, k): h for w, p, h, k in self.old if w == self.script}
+            for at, (h, s) in self.seen.items():
+                if old.get(at) != h: tell(s, False, f'{s.key}: the page has other words now: read them, mend {self.script}, then READ=1')
 
 
 def codes(text): return re.findall(r'`([^`]+)`', text)

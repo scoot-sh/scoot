@@ -11,6 +11,7 @@ asks 15 times for each case on a connection that is there; the median is that ro
 are the medians over the rounds, the best, and in how many rounds each was sooner than the first,
 with a sign test. The answers must name the same settings, or the run fails."""
 import json, math, os, random, shutil, signal, socket, statistics, subprocess, sys, tempfile, time
+sys.path.append(os.path.dirname(os.path.abspath(__file__)) + "/.."); import stopped
 if len(sys.argv) < 3 or not sys.argv[1].isdigit(): sys.exit(__doc__)
 ROUNDS = int(sys.argv[1]); WHO = {a.split("=", 1)[0]: os.path.realpath(a.split("=", 1)[1]) for a in sys.argv[2:]}
 for path in WHO.values():
@@ -34,7 +35,7 @@ def one(program):
     put(d + "/state/scoot/worn/render.json", '{"name":"worn","source_hash":"1"}\n')
     gap(9); wear(0); os.symlink(d + "/state/scoot/worn", d + "/state/scoot/look")
     env = {"PATH": os.environ["PATH"], "HOME": d, "XDG_RUNTIME_DIR": d, "XDG_CONFIG_HOME": d + "/c", "XDG_STATE_HOME": d + "/state"}
-    p = subprocess.Popen([program, "--headless", "--socket", d + "/s"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    p = subprocess.Popen([program, "--headless", "--socket", d + "/s"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=stopped.tied())
     try:
         until = time.monotonic() + 20
         while True:

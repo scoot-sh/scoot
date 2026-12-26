@@ -54,7 +54,7 @@ pub fn Bar.find(b: Bar, output: u32) -> Option<u64> { b.screens.find_index { o =
 /// Runs until it is told to stop, or the compositor goes.
 pub fn run(move options: Options) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootbar.flags.Usage, std.os.Errno } {
     scootkit.sys.small_pages()
-    let disks = scootkit.disks.Disks.new(FAR_MS)
+    let disks = scootkit.disks.Disks.lasting(FAR_MS)
     let (fresh, text, blind) = beginning(options, false, mut disks)?
     tell(fresh.notes)
     if fresh.wrong is .Some(w) { std.os.write_stderr(std.bytes.of_str("scootbar: ${w.line}\n")) }

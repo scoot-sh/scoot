@@ -14,3 +14,63 @@ test "the pretended driver draws dma-bufs as the processor does" {
         assert said == "" && more == ""
     } }
 }
+
+/// A pixel of a screen's picture, 8 wide, in the file it lies in.
+priv fn shown(file: i32, x: i64, y: i64) -> u32 needs { scoot.sys.Sys } {
+    let bytes: [u8; 4] = [0; 4]
+    let _ = scoot.sys.Sys.pread(file, mut bytes, (y * 8 + x) * 4) ?? 0
+    std.bytes.load_u32_le(bytes, 0) & 0xffffff
+}
+
+test "what a screen lacks of a frame reaches it later, and what was read back is not read again" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.easel.Doors, scoot_gl.Loader.Easel, scoot_gl.Driver } {
+        assert scoot.easel.open(true, true, 1)
+        // The canvas is wide enough for the output, and not high enough.
+        let g = try { scoot.glass.Gpu.open(8, 2)? } catch { scoot_gl.NoGpu { why } => { std.r#test.fail_msg(why); return } }
+        let (colors, next): (Vec<u32>, Vec<u8>) = ([], [])
+        // The second picture is another in its first pixel and its last.
+        for i in 0u32..48 { colors.push(0xff203040 + i); next.push_u32_le(if i % 47 == 0 { 0xff00ff00 } else { 0xff203040 + i }) }
+        let (w, fd) = wall(colors, 8, 0, .None)?
+        assert scoot.sys.write_at(fd, next, 192)
+        let p = scoot.paint.Painter.new(8, 6)
+        p.plan.forget()
+        assert both_draw(mut g, mut p, mut w) == ""
+        // From now on its frames go to a screen.
+        g.screens.push(w.outputs[0].id)
+        let file = scoot.sys.sealed_not(192)?
+        let .Some(to) = g.glass.target(scoot_gl.Picture { code: scoot_gl.SOLID, modifier: LINEAR, w: 8, h: 6, planes: [(file, 0, 32)] }) else { std.r#test.fail_msg("no target"); return }
+        let (all, corner) = (scoot.world.Damage {}, scoot.world.Damage {})
+        all.add(Rect.sized(0, 0, 8, 6))
+        corner.add(Rect.sized(0, 0, 2, 2))
+        assert g.draw_on(mut p, mut w, to, all, .None) == "" && shown(file, 0, 0) == 0x203040 && shown(file, 7, 5) == 0x20306f
+        let guest = Guest { c: 0 }
+        scoot.ask.wl_shm_pool_create_buffer(mut guest.out, POOL, NEXT + 3, 192, 8, 6, 32, 1)
+        scoot.ask.wl_surface_attach(mut guest.out, NEXT, NEXT + 3, 0, 0)
+        scoot.ask.wl_surface_damage(mut guest.out, NEXT, 0, 0, 1, 1)
+        scoot.ask.wl_surface_damage(mut guest.out, NEXT, 7, 5, 1, 1)
+        scoot.ask.wl_surface_commit(mut guest.out, NEXT)
+        guest.say(mut w)
+        w.settle()
+        assert g.draw(mut p, mut w) == "" && !w.clients[0].failed
+        // First only one corner is drawn, then the rest.
+        assert g.draw_on(mut p, mut w, to, corner, .None) == "" && shown(file, 0, 0) == 0xff00 && shown(file, 7, 5) == 0x20306f
+        assert g.draw_on(mut p, mut w, to, all, .None) == "" && shown(file, 7, 5) == 0xff00
+        // Another pointer of the same size is another picture.
+        for color in [0xffff0000u32, 0xff0000ff] {
+            p.card = scoot.paint.Card { width: 1, height: 1 }
+            p.card.pixels.push_u32_le(color)
+            assert g.draw_on(mut p, mut w, to, all, .Some(Tip { x: 3, y: 2 })) == "" && shown(file, 3, 2) == color & 0xffffff
+        }
+        // Who asks for the frame gets it, and at once when nothing is new.
+        assert g.catch_up(mut p, mut w) == "" && p.plan.lag.n == 0
+        let before = p.pixels
+        assert g.catch_up(mut p, mut w) == "" && p.pixels == before
+        g.glass.untarget(to)
+        p.close()
+        g.close()
+        let more = scoot.easel.wrong()
+        scoot.easel.close()
+        for x in [file, fd] { scoot.sys.close(x) }
+        assert more == ""
+    } }
+}

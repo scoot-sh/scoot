@@ -204,7 +204,7 @@ def one(rust, blood, seed, session=None):
 def main():
     if len(sys.argv) < 4: sys.exit(__doc__)
     rust, blood, first, n = *sys.argv[1:3], int(sys.argv[3]), int((sys.argv[4:] or [1])[0]); end = time.time() + float(os.environ.get('SECONDS', 1e9))
-    shorten.end = end + 15
+    shorten.end = end + 15; talk.stopped.at_once(talk.World.drop)
     jobs = [(s, None) for s in range(first, first + n)]
     if 'REPLAY' in os.environ: jobs = [(x['seed'], (x['screens'], x['steps'])) for x in map(json.loads, open(os.environ['REPLAY']))]
     # A Rust program that knows no plugs plays without them, and says so.
