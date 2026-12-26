@@ -149,7 +149,7 @@ test "a card is filled inside its ring, and its badge stands apart from the tile
         }
         assert badges == 1
         // Letters of the font's own weight are not made heavier.
-        assert strikes(b.text, face(13.0, 400), 1) == 1 && strikes(b.text, face(13.0, 700), 2) == 2
+        assert strikes(b.text, face(13.0, 400), 1) == 1 && strikes(b.text, face(13.0, 700), 2) == 2 && strikes(b.text, face(13.0, 700), 1) == 1
         b.text.close()
     }
 }
@@ -186,5 +186,41 @@ test "what is cleared in the center slides as far to the left as it would to the
         let (still, right, left) = (ends[0], ends[1], ends[2])
         assert right.0 > still.0 + 10 && right.0 - still.0 == still.0 - left.0 && right.1 - still.1 == still.1 - left.1
         b.text.close()
+    }
+}
+
+priv fn sum(on: scootui.draw.layer.Layer) -> u64 {
+    let n: u64 = 0xcbf29ce484222325
+    for i in 0..on.pixels.len() / 4 { n = (n ^ std.bytes.load_u32_le(on.pixels, i * 4).to_u64()).wrapping_mul(0x100000001b3) }
+    n
+}
+
+/// The bench holds these pictures against Rust's, with real fonts; this says that they
+/// are still the same.
+test "cards and center look as they always did" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Zone.Utc } {
+        let marks = ""
+        for (shade, mark, scale) in [(Shade.Soft, Sign.Stripe, 120i64), (.Deep, .Dot, 180), (.Glow, .Badge, 150), (.None, .None, 240)] {
+            let look = Look { shade, mark }
+            look.settle()
+            let b = Brush.new(scootui.draw.text.Text.of(scootui.draw.text.Files { regular: scootui.test_fonts.dejavu() }, [400, 600, 700]) ?? scootui.draw.text.Text.none())
+            let f = scootui.frost.Frost.none()
+            let (scene, closet) = show_of(look, mut b, 4)
+            let lens = Lens { scale, left: 30, top: 30 }
+            let on = scootui.draw.layer.blank(lens.px(460), lens.px(scene.stack.height + 70))
+            b.scene(mut on, mut f, scene, look, lens, 0)
+            let cards = sum(on)
+            let v = View { drawer: Drawer.new() }
+            v.drawer.lay(laid([entry_of(1, "a"), entry_of(2, "b"), entry_of(3, "a")], mut v.drawer.order, [], Fit {}))
+            v.drawer.point(.Some((200, 120)))
+            v.drawer.nav.at = .Some(.Dnd)
+            let tall = lens.px(v.drawer.panel.height + 60)
+            let (all, veil) = (scootui.draw.layer.blank(on.width, tall), scootui.draw.layer.blank(on.width, tall))
+            b.chest(mut all, mut f, v, closet, lens, true)
+            b.strips(mut all, mut veil, v, closet, lens, 0)
+            marks.push(" ${cards} ${sum(all)}")
+            b.text.close()
+        }
+        assert marks == " 6114610407476257369 13679515756108750979 8829609902042127326 15961190771862871489 2216876341903917253 9957075755465414566 14340819582874636148 10301770746198166104"
     }
 }

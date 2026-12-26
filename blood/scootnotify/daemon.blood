@@ -288,7 +288,7 @@ priv fn House.found(mut h: House, reply: str) {
 }
 
 /// Asks scoot to tell of toasts and of less transparency.
-priv fn House.listen(mut h: House) needs { std.sys.Stdio, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+fn House.listen(mut h: House) needs { std.sys.Stdio, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let .Some(path) = scootkit.control.scoot_path() else { return }
     try { h.told.push(scootkit.control.Call.to(path, h.ear.question())?) } catch { std.os.Errno { code } => {
         if code == std.os.EAGAIN { warn("scoot's socket is busy; toasts and reduced transparency are off until a restart") }

@@ -31,6 +31,7 @@ struct Bar {
     server: scootkit.control.Server
     bells: Vec<BellSpot> = []
     shows: str = ""
+    marks: str = ""
 }
 
 fn Bar.serve(mut b: Bar) needs { std.os.Libc, scootkit.sys.Sys } {
@@ -41,6 +42,7 @@ fn Bar.serve(mut b: Bar) needs { std.os.Libc, scootkit.sys.Sys } {
         while b.server.next_line(i, mut line) {
             let said = line.to_str() ?? ""
             if said.contains("\"set\"") { b.shows = said.clone() }
+            if said.contains("\"highlight-window\"") { b.marks = said.clone() }
             b.server.reply(i, std.bytes.of_str(if said.contains("\"layout\"") { b.layout() } else { "{\"type\":\"ok\"}\n" }))
         }
         b.server.flush(i)
@@ -313,7 +315,7 @@ priv fn Rig.against_fresh(mut r: Rig) -> str needs { std.sys.Host, std.sys.Clock
 }
 
 /// What a difference may come from.
-priv fn Screen.state(s: Screen) -> str {
+fn Screen.state(s: Screen) -> str {
     let st = s.scene.stack
     "surface ${s.surface}, refused ${s.refused}, stale ${s.stale}, outputs ${s.sh.outputs.len()}, stack ${st.width} by ${st.height}, cards ${st.cards.len()}, hidden ${st.hidden}, deck ${s.c.deck}, pointer ${s.grip.at}, moving ${s.moves.active()}, needs ${s.moves.needs()}, place ${s.place.width} by ${s.place.height}, scale ${s.scale}; center scroll ${s.pane.view.drawer.scroll}, mark ${s.pane.view.drawer.nav.at}, hover ${s.pane.view.drawer.hover}, panel ${s.pane.view.drawer.panel.width} by ${s.pane.view.drawer.panel.height}, most ${s.pane.most}, hold ${s.pane.hold}"
 }

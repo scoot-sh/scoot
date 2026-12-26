@@ -45,6 +45,8 @@ test "numbers out of bounds, words too many and values left out are refused" {
     for line in ["msg go 4294967296", "msg dismiss 4294967296", "msg invoke 4294967296", "msg restore 18446744073709551616", "msg clear 0", "msg wait --timeout 31536001", "msg go +", "msg go -1", "msg go 1_0", "msg version x", "msg list x", "msg dnd on off", "msg clear", "msg clear --all x", "msg center --bell 5,4", "msg center --bell 5", "msg center open close", "daemon x", "daemon --config", "daemon --font"] {
         if wrong_with(line) == "taken" { std.r#test.fail_msg(line) }
     }
+    let long = "a".repeat(256)
+    assert wrong_with("msg clear --app ${long}") == "taken" && wrong_with("msg clear --app ${long}a") != "taken" && wrong_with("msg clear --app ") != "taken"
     assert wrong_with("msg dismiss 1 --all") == "`msg dismiss` takes an id or `--all`, not both"
     assert wrong_with("") == "a command is required (they are: daemon, msg)"
     assert wrong_with("msg wait --timeout 99999999999999999999").starts_with("`--timeout` is at most")

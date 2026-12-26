@@ -129,6 +129,8 @@ test "a deck keeps every critical card in sight and the newest other one" {
         assert ids == [4, 1, 5] && s.hidden == 2 && s.sheets.len() == 2
         // Only the first says when it came: all came at once.
         assert s.cards[0].time == "now" && s.cards[1].time == "" && s.cards[2].time == "" && s.stale == Option<u64>.Some(60_000)
+        // Each lies in the middle.
+        for q in s.sheets { assert q.x > 0 && 2 * q.x + q.w == s.width }
         assert s.sheets[1].bottom() == s.cards[2].rect.bottom() + 9 && s.sheets[0].bottom() == s.cards[2].rect.bottom() + 18
     }
 }
@@ -158,4 +160,19 @@ test "the map shows the window's column, or none" {
         }
     }
     assert tethered(Map { card: 1, column: 0, columns: 3 }, 0, 0, 100) is .None && tethered(Map { card: 1, column: 4, columns: 3 }, 0, 0, 100) is .None
+}
+
+test "buttons that just fit keep the widths their words need" {
+    provide { Zone.Utc } {
+        let note = Note { app: "a", summary: "b" }
+        // What is left beside them: at least that much in a card where they had to shrink.
+        let (shrunk, whole): (Option<i64>, Option<i64>) = (.None, .None)
+        for width in 200..600i64 {
+            let s = stack([Card { id: 1, note: note.clone(), sender: "", actions: [Action { key: "a", label: "Answer it at once" }, Action { key: "b", label: "No" }], ms: .None, created: 0 }], Dress { width }, mut Typed {}, 0)
+            let (a, b) = (s.cards[0].buttons[0].rect, s.cards[0].buttons[1].rect)
+            let left = s.cards[0].rect.w - b.x - b.w
+            if a.w == b.w { shrunk = .Some(std.num.min(shrunk ?? left, left)) } else if whole is .None { whole = .Some(left) }
+        }
+        assert shrunk is .Some(_) && whole == shrunk
+    }
 }
