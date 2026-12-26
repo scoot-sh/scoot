@@ -10,7 +10,7 @@ control. The protocols are read from blood/scoot-protocols/xml, so any request
 can be written down by name. Serials, times and descriptors are shown as #, t
 and fd.
 """
-import array, json, os, re, select, shutil, signal, socket, struct, subprocess, sys, tempfile, time
+import array, errno, json, os, re, select, shutil, signal, socket, struct, subprocess, sys, tempfile, time
 import xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -45,6 +45,9 @@ class Thing:
 
 
 class Client:
+    # How long to try again when no descriptor may be sent.
+    patience = 0
+
     def __init__(self, world, name, quiet=()):
         self.world, self.name = world, name
         self.sock = socket.socket(socket.AF_UNIX)
@@ -97,10 +100,14 @@ class Client:
         self.sent += 1
         if thing.iface == 'wl_surface' and IFACES[thing.iface][0][op][0] == 'commit': thing.committed = self.sent
         data = struct.pack('=II', thing.id, (len(body) + 8) << 16 | op) + body
-        try:
-            self.sock.sendmsg([data], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array('i', fds))] if fds else [])
-        except OSError:
-            pass  # What it was told last is still to be read.
+        until = time.time() + self.patience
+        while True:
+            try: self.sock.sendmsg([data], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array('i', fds))] if fds else [])
+            except OSError as e:
+                # Too many descriptors of this user are on their way, whoever sent them.
+                if e.errno == errno.ETOOMANYREFS and time.time() < until: time.sleep(.05); continue
+                # Else what it was told last is still to be read.
+            break
         return made
 
     def hear(self, wait=0.0):

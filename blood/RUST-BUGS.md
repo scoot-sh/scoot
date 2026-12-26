@@ -106,6 +106,7 @@ steps and rules (`twin_steps.py`, `twin_wanted.py`) name the row where they are 
 | S84 | Of a picture that its window took away behind the lock, its program hears that it was shown, once the session is open | live | `compositor/presentation_time.rs` |
 | S85 | When a window goes while the switcher is open, those who listen to `switcher` hear the columns and workspaces there were with it, and no word after | live | `compositor/switcher/wire.rs` |
 | S86 | A clipboard device that a program makes while it has the keyboard is not told what was copied before: it cannot paste until the next copy, or until the keyboard leaves and returns | live | Smithay, `selection/seat_data.rs` |
+| S87 | A window that no output shows, takes its picture away and comes back with a smaller one, is still taken for as large as before: made floating, it is placed by its old size | live | `scoot-core/src/world/events.rs`, or who calls it: not looked for |
 
 ### Pictures
 

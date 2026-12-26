@@ -28,7 +28,7 @@ class Room:
         self.bar = self.client('bar', 7)
 
     def client(self, name, seat):
-        c = self.w.client(name); c.serials, c.pressed, c.entered = [0], 0, 0
+        c = self.w.client(name); c.patience = 60; c.serials, c.pressed, c.entered = [0], 0, 0
         self.everybody.append(c); self.clients[name] = c; self.knows[name] = self.Knows(c)
         for iface, attr in (('wl_compositor', 'compositor'), ('wl_subcompositor', 'subs'), ('wl_shm', 'shm'), ('xdg_wm_base', 'shell'), ('zwlr_layer_shell_v1', 'layers'), ('wl_data_device_manager', 'data'),
                             ('zwp_primary_selection_device_manager_v1', 'primary'), ('wp_fractional_scale_manager_v1', 'scales'), ('xdg_wm_dialog_v1', 'dialogs'), ('zxdg_decoration_manager_v1', 'frames'),
@@ -139,7 +139,7 @@ class Room:
         # Which press each program knew before the last step.
         self.before = self.latest; self.latest = {c: c.pressed for c in self.clients.values()}
         # It closes after ten seconds by the clock, and these two need not be equally slow.
-        if getattr(self, 'cycled', self.count) < self.count - 15: del self.cycled; self.w.ask(type='action', action='switcher', step='cancel')
+        if getattr(self, 'cycled', self.count) < self.count - 5: del self.cycled; self.w.ask(type='action', action='switcher', step='cancel')
         try: globals()['do_' + verb](self, n, *args)
         except Skip: return False
         return True
@@ -204,7 +204,8 @@ def do_draw(r, n, name, how, w=0, h=0):
     x = r.of(name)
     if x.kind not in ('window', 'layer', 'popup', 'pane') or getattr(x, 'asleep', False): raise Skip
     # One that no output shows may know of an older size in Blood: PARITY.md.
-    if x.kind == 'window' and getattr(x, 'up', False) and not r.seen(x): raise Skip
+    # And one that comes back unseen keeps its old size in Rust: RUST-BUGS.md S87.
+    if x.kind == 'window' and (getattr(x, 'up', False) or getattr(x, 'woken', False)) and not r.seen(x): raise Skip
     if how != 'again': answers(x, how)
     elif not getattr(x, 'ready', False): raise Skip
     # Small, or Blood would learn that it does not get smaller; Rust has not asked it (S68).

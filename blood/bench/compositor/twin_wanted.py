@@ -132,8 +132,11 @@ def a_hidden_window_is_told_when_it_comes_back(x):
     """PARITY.md: one that took its picture away hears of its size with the first commit after that; and
     one that no output shows may know of an older size, until it is seen."""
     if x.key.endswith('.frame configure'): return any(t.label == x.name and not getattr(m, 'up', False) for m in x.room.made.values() for t in m.late.values())
-    if not x.key.endswith('.top configure'): return False
     name = x.name.split('.')[0]; m = x.room.made.get(name)
+    if x.key.endswith('.pop configure'):
+        while m is not None and m.kind == 'popup': m = m.over
+        return m is not None and m.kind == 'window' and not seen(x, m.name)
+    if not x.key.endswith('.top configure'): return False
     if m is not None and (not getattr(m, 'up', False) or not seen(x, name)): m.apart = True; return True
     return False
 
@@ -232,6 +235,13 @@ def a_menu_goes_with_its_window_out_of_sight(x):
     if not (x.room.down and type(x.a) is tuple): return False
     whose = lambda name: getattr(x.room.made.get(name), 'client', name)
     return x.b in (None, 'nothing') or whose(x.b[0]) == whose(x.room.pressed)
+
+
+@wanted
+def an_instant_may_be_drawn(x):
+    """PARITY.md: until a new window has said whose dialog it is, it lies in the strip, and what that brings into sight may be drawn."""
+    m = x.room.asked.get(x.name.split(':')[0])
+    return m is not None and x.key.endswith(': this step') and x.room.verb == 'window' and x.a == 'nothing' and x.b == [('done',)] and not seen(x, m.name)
 
 
 @wanted
