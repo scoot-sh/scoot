@@ -176,7 +176,7 @@ let
     dontInstall = true;
     dontFixup = true;
     outputHashMode = "recursive";
-    outputHash = "sha256-Ldh9S6D7Be05cYM3PHOcOPgOGuUV/jXnmf9J5yPdtRE=";
+    outputHash = "sha256-MMpAbsCZgJC5Zx/u922B4vg/zT9wBvb5f5KoYlA7oQI=";
   };
 
   # What whoever gets a program must get with it: our license, what we took from
@@ -233,7 +233,6 @@ let
       # `out` links to every program, so none may name `out`, not even as a
       # place to look for libraries.
       NIX_NO_SELF_RPATH = "1";
-      BLOOD_PKG_CACHE = packages;
       # lld joins equal strings and pads less: 65 to 393 kB a program.
       BLOOD_CC = "${writeShellScriptBin "clang" ''
         for word in "$@"; do
@@ -248,7 +247,9 @@ let
       cp ${workspace} workspace.blood
       substituteInPlace scootkit/version.blood \
         --replace-fail 'VERSION: str = "0.0.0"' 'VERSION: str = "${version}"'
-      export HOME=$TMPDIR/home BLOOD_DB=$TMPDIR/store
+      # Blood takes packages only from a folder that is its user's own.
+      cp -r --no-preserve=mode,ownership ${packages} $TMPDIR/packages
+      export HOME=$TMPDIR/home BLOOD_DB=$TMPDIR/store BLOOD_PKG_CACHE=$TMPDIR/packages
       export BLOOD_JOBS=$NIX_BUILD_CORES LIBRARY_PATH=${
         lib.makeLibraryPath [
           libxkbcommon
