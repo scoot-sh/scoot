@@ -9,7 +9,7 @@ priv fn dot(map: scoot.sys.Map, stride: u32, x: u64, y: u64) -> u32 needs { scoo
 }
 
 test "what is drawn in a card's buffer is in its memory, the first row on top" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot_gl.Loader, scoot_gl.Driver } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot_gl.Linker, scoot_gl.Loader.Live, scoot_gl.Driver } {
         let .Some(path) = std.sys.Env.var("SCOOT_TEST_CARD") else { return }
         let card = std.os.into_raw(std.os.open(path, 2, 0)?)
         let before = open_files()
