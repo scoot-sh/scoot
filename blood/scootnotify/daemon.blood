@@ -101,7 +101,7 @@ priv fn settings(path: str, mut disks: scootkit.disks.Disks) -> Config needs { s
 priv fn run(o: Options) -> u8 needs { std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, Kin } fails { Stopped } {
     let path = o.config ?? default_path()
     let refused = ""
-    let disks = scootkit.disks.Disks.new(FAR_MS)
+    let disks = scootkit.disks.Disks.lasting(FAR_MS)
     let config = try { settings(path, mut disks)? } catch { Refused { why } => {
         refused = why.clone()
         // One that cannot be read names itself.

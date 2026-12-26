@@ -6,7 +6,7 @@ A scene is a program of speed.py and plays what it plays there: processor time a
 faults of the start, memory at rest, after use and at its most, and faults of it all.
 "NAME, dressed" is the same on a desktop that wears a look (WEAR, else linen), and "NAME,
 first" the time by the clock until the first picture is sent to the compositor; that of
-scoot is its first answer to a program; "scootbg, fades" has transitions. The login screen is in lock/greet-cost.sh. FONT, LOOKS and
+scoot is its first answer to a program, that of scootnotify when the bus knows its name; "scootbg, fades" has transitions. The login screen is in lock/greet-cost.sh. FONT, LOOKS and
 SAVE as in speed.py. Name the rounds before you look. An order is kept where no row says
 LOSS, by the sign test of speed.py; of twenty rows that are level one says so by chance: play
 those again with twice the rounds, and take what that says. Run it under "unshare -rm", or
@@ -16,6 +16,7 @@ if len(sys.argv) < 4: sys.exit(__doc__)
 RUST, OLD, NEW = map(os.path.realpath, sys.argv[1:4]); ROUNDS = int(sys.argv[4]) if len(sys.argv) > 4 else 10; WANT = sys.argv[5:]
 file = os.path.dirname(os.path.realpath(__file__)) + "/../speed/speed.py"; speed = {"__file__": file, "__name__": "speed"}
 sys.argv = [file, RUST, NEW, "1"]; exec(compile(open(file).read().partition("ALL = collections")[0], file, "exec"), speed)
+import importlib.util; _s = importlib.util.spec_from_file_location("stuck", os.path.dirname(file) + "/../hostile/stuck-disk.py"); _m = importlib.util.module_from_spec(_s); _s.loader.exec_module(_m); CONN = _m.Conn
 speed["OTHER"].clear(); speed["DIRS"].update(old=OLD, new=NEW); speed["PICTURES"] = top = tempfile.mkdtemp(prefix="blood-order-cost-")
 DRESSED = False
 
@@ -71,7 +72,18 @@ class Tap:
         self.rest = data
 
 SHOWS = {"scootbar": ["daemon", "--font", speed["FONT"]], "scootbg": ["daemon"], "scootlaunch": ["--font", speed["FONT"]], "scootlock": ["--font", speed["FONT"]]}
+def named(who):
+    """Until the bus knows the notifier's name, asked over one connection that is open before."""
+    w = World(bus=True)
+    try:
+        c = CONN(w.dir + "/bus"); d = "org.freedesktop.DBus"; me = speed["program"](who, "scootnotify"); time.sleep(.1)
+        begun = time.monotonic(); p = w.start([me, "daemon", "--font", speed["FONT"]])
+        while not c.call(d, "/org/freedesktop/DBus", d, "NameHasOwner", "s", ("org.freedesktop.Notifications",))[0]:
+            if time.monotonic() > begun + 9 or p.poll() is not None: sys.exit("no name: " + open(w.dir + "/log").read()[-600:])
+        return {"the bus knows it, ms by the clock": (time.monotonic() - begun) * 1000}
+    finally: w.close()
 def first(who, name):
+    if name == "scootnotify": return named(who)
     w = World()
     try:
         me = speed["program"](who, name)
