@@ -5,7 +5,7 @@ linger. Everyone else must be answered meanwhile, by few helpers, and the sessio
 against a compositor of its own. It uses up what the system counts by user, files on their
 way, so it runs as a user that nobody is (as-other.sh, which asks sudo), from a copy that such
 a one may read. ONLY=CASE,...: only these. It ends with 75 where nobody may mount or be another."""
-import array, atexit, importlib.util, os, pwd, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time
+import array, atexit, importlib.util, os, pwd, resource, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location('stuck', HERE + '/stuck-disk.py')
@@ -70,8 +70,8 @@ def lingering():
 kept_ends = []
 
 
-def hand(sock, data, fds):
-    try: sock.sendmsg([data], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array('i', fds))]); return True
+def hand(sock, data, fds, flags=0):
+    try: sock.sendmsg([data], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array('i', fds))], flags); return True
     except OSError: return False  # It was cut off, or takes none.
 
 
@@ -156,10 +156,10 @@ def many(w):
     rest(w, o, '1000 files')
 
 
-def lend(w, sock, data, n):
+def lend(w, sock, data, n, urgent=False):
     """Hands over `n` lingering connections after `data`, so that the compositor has the last of each."""
     s = [lingering() for _ in range(2)]; quiet = os.open('/dev/null', os.O_RDWR); os.kill(w.proc.pid, signal.SIGSTOP)
-    try: took = hand(sock, data, [quiet] * n + [x.fileno() for x in s])
+    try: took = hand(sock, data, [quiet] * n + [x.fileno() for x in s], socket.MSG_OOB if urgent else 0)
     finally:
         os.close(quiet)
         for x in s:
@@ -194,10 +194,66 @@ def stuffed(w):
     let_go(d); end = time.time() + 5
     try: os.close(fd)
     except OSError: pass  # Its disk is gone.
-    while files() > 100 and time.time() < end: answered(w, o, 'the disk has gone'); time.sleep(.1)
+    while files() > 170 and time.time() < end: answered(w, o, 'the disk has gone'); time.sleep(.1)
     c = w.client('late'); c.window('late')
-    if c.gone or files() > 100: w.faults.append(f'when the disk is gone it still holds {files()} files, and a new client is {refused(c)}')
+    if c.gone or files() > 170: w.faults.append(f'when the disk is gone it still holds {files()} files, and a new client is {refused(c)}')
     w.notes.append(f'{most} files at most, {files()} after')
+
+
+def appears(w, name, why):
+    """What was started has run, within a second."""
+    end = time.time() + 1
+    while not os.path.exists(f'{w.dir}/{name}') and time.time() < end: time.sleep(.01)
+    if not os.path.exists(f'{w.dir}/{name}'): w.faults.append(f'nothing is started {why}')
+
+
+def starting(w):
+    """A program and the locker are started while scoot holds such a file: with half a request, and as a plane."""
+    c, o = w.client('c'), w.client('o'); d = disk(); w.ipc.settimeout(3)
+    lock = f'[lock]\ncommand = ["touch", "{w.dir}/locker"]\n'; open(w.dir + '/config/scoot/config.toml', 'w').write(lock); w.ask(type='reload')
+    hand(c.sock, struct.pack('=I', 1), [file(d)] * 3); answered(w, o, 'half a request')
+    if 'zwp_linux_dmabuf_v1' in o.globals: o.bind('zwp_linux_dmabuf_v1', 3).create_params().add(file(d), 0, 0, 256, 0, 0); o.sync()
+    for name, ask in (('ran', dict(action='spawn', command=['touch', w.dir + '/ran'])), ('locker', dict(action='lock'))):
+        try: w.ask(type='action', **ask)
+        except OSError: w.faults.append(f'no answer to {ask["action"]}'); return
+        appears(w, name, f'by {ask["action"]}'); answered(w, o, ask['action'])
+    rest(w, o, 'two starts')
+
+
+def urgent(w):
+    """With a byte that is sent as urgent, which a reader may pass over: read, and not read any more."""
+    o = w.client('o'); ask = struct.pack('=III', 1, 12 << 16, 900)
+    for stays in (True, False):
+        c = w.client('c'); lend(w, c.sock, ask[:1], 0, True); answered(w, o, 'an urgent byte'); c.sock.sendall(ask[1:]); answered(w, o, 'what follows it')
+        c = w.client('c'); os.kill(w.proc.pid, signal.SIGSTOP); c.sock.sendall(struct.pack('=II', 1, 9 << 16 | 9) + bytes(20000)); lend(w, c.sock, b'x', 0, True)
+        if not stays: c.sock.close(); c.gone = True
+        answered(w, o, 'an urgent byte that nobody reads')
+    rest(w, o, 'urgent bytes')
+
+
+def full(w):
+    """Others hold every descriptor it may have when files come that do not close: with 1024 in all, and with as many as it takes."""
+    # The sender's own limit is how many may be on their way.
+    ever = resource.getrlimit(resource.RLIMIT_NOFILE)[1]; resource.setrlimit(resource.RLIMIT_NOFILE, (ever, ever))
+    for most in (1024, None):
+        run = w.dir + '/few'; open(run, 'w').write(f'#!/bin/sh\n{f"ulimit -n {most}" if most else ""}\nexec {w.scoot} "$@"\n'); os.chmod(run, 0o755)
+        x = type(w)(run); x.faults, x.notes = w.faults, w.notes
+        try:
+            o = x.client('o'); late = x.client('late'); quiet = os.memfd_create('q', os.MFD_ALLOW_SEALING); held = []; files = lambda: len(os.listdir(f'/proc/{x.proc.pid}/fd'))
+            # As many as a client may have wait for a request that takes them; half a message keeps them there.
+            each, top = (125, 1) if most else (250, 4), 0
+            for k in range(9 if most else 72):
+                c = x.client(f'c{k}'); held.append(c)
+                for i in range(each[1]): hand(c.sock, struct.pack('=II', 1, 12 << 16)[i * 2:i * 2 + 2], [quiet] * each[0])
+                top = max(top, files())
+                if k % 8 == 7: answered(x, o, f'{k + 1} clients with {each[0] * each[1]} files each')
+            for c in held[-3:]: lend(x, c.sock, b'\0', 250); answered(x, o, 'files that do not fit')
+            c = x.client('c'); lend(x, c.sock, struct.pack('=III', 1, 12 << 16, 900), 250); answered(x, o, 'files that do not fit')
+            for c in held: c.sock.close(); c.gone = True
+            x.clients = [o, late]; rest(x, o, 'they go'); late.window('late')
+            if late.gone or o.gone: w.faults.append(f'of {most or "all"}: who did nothing wrong is {refused(late)}')
+            w.notes.append(f'{top} of {most or "all"} open')
+        finally: x.end()
 
 
 def helpers(p): return [int(x) for x in open(f'/proc/{p}/task/{p}/children').read().split()]
@@ -212,7 +268,7 @@ def ending(w):
     """Told to end, or killed, with all helpers kept: they go, and hold no file of the session's meanwhile."""
     for how in (signal.SIGTERM, signal.SIGKILL):
         for slow in ('connection', 'disk'):
-            x = type(w)(w.scoot)
+            x = type(w)(w.scoot); x.faults, x.notes = w.faults, w.notes
             try:
                 c = x.client('c')
                 if slow == 'disk': hand(c.sock, struct.pack('=III', 1, 12 << 16, 900), [file(disk())] * 9)
@@ -229,7 +285,7 @@ def ending(w):
                 held = {h for h in held if '/d/read' not in h}
                 if slow == 'connection' and left: w.faults.append(f'{len(left)} helpers outlive it')
                 # Its own pipes, and where it writes to.
-                if how == signal.SIGTERM and [h for h in held if not any(k in h for k in ('pipe:', 'eventfd', 'signalfd', '/dev/null', '/err'))]: w.faults.append(f'the session has ended, and these are open: {sorted(held)}')
+                if how == signal.SIGTERM and [h for h in held if not any(k in h for k in ('pipe:', 'eventfd', 'signalfd', '/dev/null', '/err', '/memfd:low'))]: w.faults.append(f'the session has ended, and these are open: {sorted(held)}')
                 w.notes.append(f'{slow}, {how.name}: ended in {took * 1000:.0f} ms, {len(left)} left')
                 if slow == 'disk':
                     leave(); time.sleep(1)

@@ -12,24 +12,32 @@ const HANDS: u64 = 4
 const MOST_LATE: u64 = 256
 /// With this many, nobody's files are taken at all, but for the locker's.
 const MOST_HELD: u64 = 4096
+/// Of so many a turn it is asked what they are.
+priv const MOST_ASKED: u64 = 32
 priv const STACK: u64 = 65_536
+
+/// What fits below a descriptor's number, which is at most 2^20, and a process's, at most 2^22.
+priv const NUMBER: u64 = 0x1f_ffff
 
 pub extern service Hand {
     fn read(fd: i32, @ptr mut into: [u8], n: std.ffi.CSize) -> i64 = "read"
     fn write(fd: i32, @ptr from: [u8], n: std.ffi.CSize) -> i64 = "write"
     fn close(fd: i32) -> i32 = "close"
     fn prctl(option: i32, a: u64, b: u64, c: u64, d: u64) -> i32 = "prctl"
+    fn getppid() -> i32 = "getppid"
 }
 
 /// A helper: closes what it reads the number of, and says so. `ends` is where it reads,
-/// and above that where it says so.
+/// 21 bits further where it says so, and above that whose helper it is.
 @c_fn("scoot_close_files", signal_safe: true)
 pub fn close_files(ends: u64) -> i32 needs { Hand } {
-    let (orders, done) = ((ends & 0x7fff_ffff).to_i32(), (ends >> 32 & 0x7fff_ffff).to_i32())
+    let (orders, done) = ((ends & NUMBER).to_i32(), (ends >> 21 & NUMBER).to_i32())
     let one: [u8; 8] = [1, 0, 0, 0, 0, 0, 0, 0]
     let which: [u8; 4] = [0; 4]
     // PR_SET_PDEATHSIG, SIGKILL: however scoot ends, it ends too, and has no more of its files open.
     let _ = Hand.prctl(1, 9, 0, 0, 0)
+    // It may have ended before that was asked.
+    if Hand.getppid().to_i64() != (ends >> 42).to_i64() { return 0 }
     while Hand.read(orders, mut which, std.ffi.CSize.from_u64(4)) == 4 {
         let _ = Hand.close(std.bytes.load_u32_le(which, 0).to_i32())
         let _ = Hand.write(done, one, std.ffi.CSize.from_u64(8))
@@ -47,6 +55,10 @@ pub struct Closer {
     hands: Vec<i32> = []
     /// So many are not closed yet.
     late: u64 = 0
+    /// Of how many it was asked in this turn whether they close at once.
+    asked: u64 = 0
+    /// Of those, what no helper could be told of yet.
+    untold: Vec<i32> = []
     /// The last came while a helper was there, who may have been leaving: look again soon.
     pub unsure: bool = false
 }
@@ -54,41 +66,75 @@ pub struct Closer {
 /// One without helpers.
 pub fn Closer.none() -> Closer { Closer {} }
 
-pub fn Closer.new() -> Closer needs { Mine } { Closer { work: Mine.closer().raw() } }
+/// The way to the helpers is open from the start: there may be no descriptor for it later.
+pub fn Closer.new() -> Closer needs { Mine, Sys, scootkit.sys.Sys, std.os.Libc } {
+    let c = Closer { work: Mine.closer().raw() }
+    let _ = c.open()
+    c
+}
 
 /// Closes `fd`, now or soon.
 pub fn Closer.take(mut c: Closer, fd: i32) needs { Sys, scootkit.sys.Sys, std.os.Libc, std.sys.Fs } {
     if fd < 0 { return }
-    if c.work == 0 || ends_at_once(fd) { close(fd); return }
-    if c.to < 0 && !c.open() { return }
-    let which: [u8; 4] = [0; 4]
-    std.bytes.store_u32_le_slice(mut which, 0, fd.to_u32())
-    // One that does not fit stays open: better than to wait here.
-    if (std.os.Libc.write(c.to, which) ?? -1) == 4 { c.late += 1 }
-    let had = c.hands.len()
+    if c.work == 0 || is_quick(fd) { close(fd); return }
+    // To ask of a file costs more than to hand it on: with many at once nobody asks.
+    if c.asked < MOST_ASKED { c.asked += 1; if ends_at_once(fd) { close(fd); return } }
+    c.late += 1
+    c.untold.push(fd)
+    let (had, asked) = (c.hands.len(), c.asked)
     c.mind()
+    c.asked = asked
     if had > 0 { c.unsure = true }
+}
+
+/// Has a helper close a listener that somebody waits at.
+pub fn Closer.hand_on(mut c: Closer, listener: i32) needs { Sys, scootkit.sys.Sys, std.os.Libc } {
+    let fds = std.os.poll_batch(listener, 1)
+    if c.work == 0 || (std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 0) ?? 0) == 0 { close(listener); return }
+    c.late += 1
+    c.untold.push(listener)
+    c.mind()
 }
 
 /// Sees that somebody closes what waits. Called in each turn, and once more soon after the
 /// last came (`unsure`): a helper may have gone just before that.
 pub fn Closer.mind(mut c: Closer) needs { Sys, scootkit.sys.Sys, std.os.Libc } {
+    c.asked = 0
     if c.late == 0 { return }
+    c.tell()
     c.count()
     c.hands.retain { h => ended(h, 1) == 0 }
-    if c.late <= c.hands.len() || c.hands.len() >= HANDS { return }
+    if c.to < 0 || c.late <= c.hands.len() || c.hands.len() >= HANDS { return }
     // It gets a copy of our memory, this among it.
     let stack = Vec.zeroed_u8(STACK)
     let top = (address_of(stack) + STACK) / 16 * 16
     // CLONE_FILES alone, so also no signal when it ends.
-    let pid = Sys.clone(c.work, top, 0x400, c.orders.to_u64() | c.done.to_u64() << 32) ?? -1
+    let pid = Sys.clone(c.work, top, 0x400, c.orders.to_u64() | c.done.to_u64() << 21 | scootkit.sys.Sys.getpid().to_u64() << 42) ?? -1
     if pid > 0 { c.hands.push(pid) }
+}
+
+/// Tells the helpers of what they do not know yet. What does not fit waits here.
+priv fn Closer.tell(mut c: Closer) needs { Sys, scootkit.sys.Sys, std.os.Libc } {
+    if c.untold.is_empty() { return }
+    // Then once more soon.
+    if !c.open() { c.unsure = true; return }
+    let n: u64 = 0
+    let which: [u8; 4] = [0; 4]
+    while n < c.untold.len() {
+        std.bytes.store_u32_le_slice(mut which, 0, c.untold[n].to_u32())
+        if (std.os.Libc.write(c.to, which) ?? -1) != 4 { break }
+        n += 1
+    }
+    let rest = c.untold[n..].to_vec()
+    c.untold = rest
+    if !c.untold.is_empty() { c.unsure = true }
 }
 
 /// Closes a client's connection. What it sent and nobody read goes with it, and that may be files, too.
 pub fn Closer.hang_up(mut c: Closer, socket: i32) needs { Sys, scootkit.sys.Sys, std.os.Libc, std.sys.Fs } {
     // First, so that nothing more comes.
     let _ = std.os.Libc.shutdown(socket, 2) ?? 0
+    take_in_turn(socket)
     let left: [u8; 1] = [0]
     // MSG_PEEK, MSG_DONTWAIT.
     if (scootkit.sys.Sys.recv(socket, mut left, 0x42) ?? 0) <= 0 { close(socket) } else { c.take(socket) }
@@ -109,7 +155,9 @@ priv fn Closer.count(mut c: Closer) needs { std.os.Libc } {
     if (std.os.Libc.read(c.done, mut n) ?? 0) == 8 { c.late = c.late.saturating_sub(std.bytes.load_u64_le(n, 0)) }
 }
 
-priv fn Closer.open(mut c: Closer) -> bool needs { Sys, scootkit.sys.Sys, std.os.Libc } {
+/// Opens the way to the helpers, if it is not.
+fn Closer.open(mut c: Closer) -> bool needs { Sys, scootkit.sys.Sys, std.os.Libc } {
+    if c.to >= 0 { return true }
     let ends: [u8; 8] = [0; 8]
     let done = Sys.eventfd(0, 0x80800) catch { std.os.Errno { .. } => return false }
     let _ = scootkit.sys.Sys.pipe2(mut ends, 0x80800) catch { std.os.Errno { .. } => { close(done); return false } }
@@ -138,12 +186,14 @@ pub fn Closer.leave(mut c: Closer) needs { Sys, scootkit.sys.Sys, std.os.Libc } 
 
 /// Whether closing `fd` waits for nobody. Asks the kernel alone, never whoever plays its disk.
 fn ends_at_once(fd: i32) -> bool needs { Sys, std.sys.Fs } {
-    // F_GET_SEALS and F_GETPIPE_SZ: shared memory and pipes.
-    if (Sys.fcntl(fd, 1034, 0) ?? -1) >= 0 || (Sys.fcntl(fd, 1032, 0) ?? -1) >= 0 { return true }
+    if is_quick(fd) { return true }
     let what = std.sys.Fs.read_link("/proc/self/fd/${fd}") ?? ""
     // No path begins like this. A dma-buf's name does look like one.
     what.starts_with("anon_inode:sync") || dma_size(fd) is .Some(_) || is_at_hand(fd)
 }
+
+/// Whether it is shared memory or a pipe: F_GET_SEALS, F_GETPIPE_SZ.
+priv fn is_quick(fd: i32) -> bool needs { Sys } { (Sys.fcntl(fd, 1034, 0) ?? -1) >= 0 || (Sys.fcntl(fd, 1032, 0) ?? -1) >= 0 }
 
 /// Whether reading and writing `fd` waits for nobody, once it was told not to.
 pub fn is_prompt(fd: i32) -> bool needs { Sys, std.sys.Fs } { ends_at_once(fd) || (std.sys.Fs.read_link("/proc/self/fd/${fd}") ?? "").starts_with("socket:") }

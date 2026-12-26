@@ -166,7 +166,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           scoot=$(nix build --no-link --print-out-paths .#scoot-blood)/bin/scoot
-          for cases in pool,clipboard,gamma,keymap,planes unasked,many,connection,caller stuffed,ending; do
+          for cases in pool,clipboard,gamma,keymap,planes unasked,many,connection,caller stuffed,ending starting,urgent,full; do
             ONLY=$cases python3 blood/bench/hostile/stuck-files.py "$scoot"
           done
       - name: Whatever happens at the login screen, 120 seeds

@@ -1,7 +1,7 @@
 # Files whose close or first read never ends: a client has whoever closes or reads them wait.
 # Those marked @files need a disk that a program plays (/dev/fuse and `unshare`), and sudo for a user of its own.
 program: scoot
-by: ONLY=gamma,keymap,unasked,connection,ending $PYTHON bench/hostile/stuck-files.py $PROGRAM
+by: ONLY=gamma,keymap,unasked,connection,ending,starting,urgent $PYTHON bench/hostile/stuck-files.py $PROGRAM
 
 <<<< scoot/server.blood  # what a request brought is closed by the one who draws
         s.closer.take(fd)
@@ -28,15 +28,141 @@ by: ONLY=gamma,keymap,unasked,connection,ending $PYTHON bench/hostile/stuck-file
 >>>>
 
 <<<< scoot/server.blood  # files are taken without end
-    if s.closer.is_stuffed() &&
+    if s.closer.is_stuffed() { return false }
 ====
-    if false &&
 >>>>
 
-<<<< scoot/server.blood  # who has no file goes for others' files
- && s.message.brings_files(fd, mut s.lines[i].input.slice_mut(have, INPUT)) {
+<<<< scoot/server.blood  # who has no file waits for others' files
+        let .Some(n) = plain else { s.leave_unread(i); return }
 ====
- {
+        let .Some(n) = plain else { s.leave_unread(i); return }
+        if n > 0 { s.leave_unread(i); return }
+>>>>
+
+<<<< scoot/server.blood  # who brings a file while there is no room is cut off
+        let .Some(n) = plain else { s.leave_unread(i); return }
+====
+        let .Some(n) = plain else { s.world.fail(c, 1, scoot.wl_display.ERROR_NO_MEMORY, "no room"); return }
+>>>>
+
+<<<< scoot/server.blood  # files are read though the kernel may have no descriptor for them
+    s.gauge.look(s.world.idle.now)
+    s.gauge.has(scoot.gauge.FOR_FILES)
+====
+    true
+>>>>
+
+<<<< scoot/server.blood  # what clients handed over is not counted
+    s.gauge.opened(s.lines[i].fds.len() - had)
+====
+    let _ = had
+>>>>
+
+<<<< scoot/server.blood  # when descriptors run out, who holds them stays
+s.lines[k].fds.len() > MOST_LOOSE_WHEN_SHORT &&
+====
+false &&
+>>>>
+
+<<<< scoot/server.blood  # who waited for room is never listened to again
+        s.lines[i].waits = false
+        s.waiting -= 1
+        if s.lines[i].apart { continue }
+====
+        s.lines[i].waits = false
+        s.waiting -= 1
+        continue
+>>>>
+
+<<<< scoot/server.blood  # who goes while it waits for room stays
+ > 0 { s.hang_up(i); continue }
+        if !room { continue }
+====
+ > 0 { continue }
+        if !room { continue }
+>>>>
+
+<<<< scoot/server.blood  # nobody looks whether there is room again
+    if s.waiting > 0 { s.look_at = std.sys.Clock.now() + ROOM_NS }
+====
+>>>>
+
+<<<< scoot/server.blood  # who still waits at the listener keeps the end waiting
+    if s.listener >= 0 { s.closer.hand_on(std.mem.replace(mut s.listener, -1)) }
+====
+    if s.listener >= 0 { scoot.sys.close(std.mem.replace(mut s.listener, -1)) }
+>>>>
+
+<<<< scoot/closer.blood  # nobody asks whether somebody waits at the listener
+(std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 0) ?? 0) == 0 {
+====
+true {
+>>>>
+
+<<<< scoot/server.blood  # an urgent byte of a client is passed over
+    scoot.sys.take_in_turn(fd)
+====
+>>>>
+
+<<<< scoot/closer.blood  # an urgent byte that nobody read hides what came with it
+    take_in_turn(socket)
+====
+>>>>
+
+<<<< scoot/closer.blood  # what no helper can be told of is lost
+    let rest = c.untold[n..].to_vec()
+====
+    let rest: Vec<i32> = []
+>>>>
+
+<<<< scoot/closer.blood  # nobody looks again when there was no descriptor for a helper
+    if !c.open() { c.unsure = true; return }
+====
+    if !c.open() { return }
+>>>>
+
+<<<< scoot/closer.blood  # of thousands of files each is looked at in one turn
+    if c.asked < MOST_ASKED {
+====
+    if true {
+>>>>
+
+<<<< scoot/closer.blood  # a helper of a scoot that is gone goes on
+    if Hand.getppid().to_i64() != (ends >> 42).to_i64() { return 0 }
+====
+>>>>
+
+<<<< scootkit/begin.blood  # a program that starts waits for files of others to close @files
+    let ok = Begin.close_range(LOW.to_u32(), 0xffff_ffff, 2) == 0
+====
+    let ok = Begin.close_range(LOW.to_u32(), 0xffff_ffff, 6) == 0
+>>>>
+
+<<<< scootkit/begin.blood  # a program that is started gets no group of its own
+    if ok { ok = if p[6] == 1 { Begin.setsid() >= 0 } else { Begin.setpgid(0, 0) == 0 } }
+====
+    if ok && p[6] == 1 { ok = Begin.setsid() >= 0 }
+>>>>
+
+<<<< scootkit/begin.blood  # a program that is started is not ended by a closed pipe
+        let _ = Begin.signal(13, 0)
+====
+>>>>
+
+<<<< scootkit/begin.blood  # what was lent to a program that started stays open here
+    while at > FROM { at -= 1; let _ = scootkit.sys.Sys.dup3(TO + 1, at, 0x80000) ?? 0 }
+====
+>>>>
+
+<<<< scootkit/begin.blood  # a program that is not there counts as started
+        if ok { tell(plan, if barred { 13 } else { 2 }); return 127 }
+====
+        if ok { return 127 }
+>>>>
+
+<<<< scoot/main.blood  # nothing keeps the low numbers for what is started @files
+    scootkit.proc.keep_low()
+====
 >>>>
 
 <<<< scoot/sys.blood  # the kernel closes what does not fit into a message, and we wait for it

@@ -159,6 +159,36 @@ priv fn spawn(argv: [str], extra: [str], piped: bool, fed: i32, files: [i32], ti
     let args = words(argv)
     let program = std.bytes.of_str(argv[0])
     program.push_byte(0)
+    let steps: Vec<Step> = []
+    if fed >= 0 { steps.push(Step { file: fed, gets: 0 }) } else { steps.push(Step { file: -1, gets: 0 }) }
+    if piped { steps.push(Step { file: theirs, gets: 1 }) } else if fed < 0 && (ties == .Child || ties == .Apart || ties == .Alone) {
+        steps.push(Step { file: -1, gets: 1, how: 1 })
+        if ties == .Child || ties == .Alone { steps.push(Step { file: -1, gets: 2, how: 1 }) }
+    }
+    if ties == .Host {
+        // The errors first: they may be this process's own 3.
+        if files.len() > 1 { steps.push(Step { file: files[1], gets: 2 }) }
+        steps.push(Step { file: files[0], gets: HELD })
+    } else { for i in 0..files.len() { steps.push(Step { file: files[i], gets: FILES + i.to_i32() }) } }
+    let folder: [u8] = if ties == .AtRoot || ties == .Apart { b"/\x00" } else { b"" }
+    let pid: i32 = 0
+    scootkit.sys.any_pages()
+    let ours = if most > 0 { scootkit.sys.have_files(most) } else { 0 }
+    let code = if has_low(steps) { begin_low(mut pid, argv[0], args.raw, env.raw, steps, folder, ties == .Apart) } else { begin_usual(mut pid, program, args.raw, env.raw, steps, folder, ties == .Apart) }
+    if ours > 0 { let _ = scootkit.sys.have_files(ours) }
+    scootkit.sys.small_pages()
+    if theirs >= 0 { std.os.close_quiet(std.os.from_raw(theirs)) }
+    if code != 0 {
+        if c.out >= 0 { std.os.close_quiet(std.os.from_raw(c.out)) }
+        fail std.os.Errno { code }
+    }
+    c.pid = pid
+    c.ended = scootkit.sys.Sys.pidfd_open(c.pid, 0) ?? -1
+    c
+}
+
+/// Starts `program` with a copy of our descriptors: an error's number, or 0 and the child in `child`.
+priv fn begin_usual(mut child: i32, program: [u8], argv: [u8], env: [u8], steps: [Step], folder: [u8], session: bool) -> i32 needs { scootkit.sys.Sys } {
     // Larger than any libc's own types.
     let actions: [u64; 32] = [0; 32]
     let attrs: [u64; 64] = [0; 64]
@@ -169,37 +199,18 @@ priv fn spawn(argv: [str], extra: [str], piped: bool, fed: i32, files: [i32], ti
     let nowhere: [u8] = b"/dev/null\x00"
     let _ = scootkit.sys.Sys.actions_init(mut actions)
     let _ = scootkit.sys.Sys.attrs_init(mut attrs)
-    if fed >= 0 { let _ = scootkit.sys.Sys.actions_dup(mut actions, fed, 0) } else { let _ = scootkit.sys.Sys.actions_open(mut actions, 0, nowhere, 0, 0) }
-    if piped { let _ = scootkit.sys.Sys.actions_dup(mut actions, theirs, 1) } else if fed < 0 && (ties == .Child || ties == .Apart || ties == .Alone) {
-        let _ = scootkit.sys.Sys.actions_open(mut actions, 1, nowhere, 1, 0)
-        if ties == .Child || ties == .Alone { let _ = scootkit.sys.Sys.actions_open(mut actions, 2, nowhere, 1, 0) }
-    }
-    if ties == .AtRoot || ties == .Apart { let _ = scootkit.sys.Sys.actions_folder(mut actions, b"/\x00") }
-    if ties == .Host {
-        // The errors first: they may be this process's own 3.
-        if files.len() > 1 { let _ = scootkit.sys.Sys.actions_dup(mut actions, files[1], 2) }
-        let _ = scootkit.sys.Sys.actions_dup(mut actions, files[0], HELD)
-    } else { for i in 0..files.len() { let _ = scootkit.sys.Sys.actions_dup(mut actions, files[i], FILES + i.to_i32()) } }
+    for s in steps { let _ = if s.file >= 0 { scootkit.sys.Sys.actions_dup(mut actions, s.file, s.gets) } else { scootkit.sys.Sys.actions_open(mut actions, s.gets, nowhere, s.how, 0) } }
+    if !folder.is_empty() { let _ = scootkit.sys.Sys.actions_folder(mut actions, folder) }
     // Its own group, these signals back to their defaults, none blocked.
-    let _ = scootkit.sys.Sys.attrs_flags(mut attrs, (if ties == .Apart { 0x80 } else { 2 }) | 4 | 8)
+    let _ = scootkit.sys.Sys.attrs_flags(mut attrs, (if session { 0x80 } else { 2 }) | 4 | 8)
     let _ = scootkit.sys.Sys.attrs_defaults(mut attrs, pipes)
     let _ = scootkit.sys.Sys.attrs_mask(mut attrs, none)
     let pid: [u8; 8] = [0; 8]
-    scootkit.sys.any_pages()
-    let ours = if most > 0 { scootkit.sys.have_files(most) } else { 0 }
-    let code = scootkit.sys.Sys.posix_spawnp(mut pid, program, actions, attrs, args.raw, env.raw)
-    if ours > 0 { let _ = scootkit.sys.have_files(ours) }
-    scootkit.sys.small_pages()
+    let code = scootkit.sys.Sys.posix_spawnp(mut pid, program, actions, attrs, argv, env)
     let _ = scootkit.sys.Sys.actions_destroy(mut actions)
     let _ = scootkit.sys.Sys.attrs_destroy(mut attrs)
-    if theirs >= 0 { std.os.close_quiet(std.os.from_raw(theirs)) }
-    if code != 0 {
-        if c.out >= 0 { std.os.close_quiet(std.os.from_raw(c.out)) }
-        fail std.os.Errno { code }
-    }
-    c.pid = std.bytes.load_u32_le(pid, 0).to_i32()
-    c.ended = scootkit.sys.Sys.pidfd_open(c.pid, 0) ?? -1
-    c
+    child = std.bytes.load_u32_le(pid, 0).to_i32()
+    code
 }
 
 /// How it ended, once it has; `wait` waits for that. The descriptors are

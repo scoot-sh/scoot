@@ -50,6 +50,12 @@ pub shareable extern service Sys {
     fn waitpid(pid: i32, @ptr mut status: [u8], options: i32) -> i32 fails { std.os.Errno } = "waitpid"
     fn kill(pid: i32, signal: i32) -> i32 fails { std.os.Errno } = "kill"
     fn getpid() -> i32 = "getpid"
+    fn fetch(@ptr mut into: [u8], from: u64, n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memcpy"
+    fn fcntl(fd: i32, command: i32, ...arg: i32) -> i32 fails { std.os.Errno } = "fcntl"
+    fn dup3(from: i32, to: i32, flags: i32) -> i32 fails { std.os.Errno } = "dup3"
+    fn clone(work: u64, stack: u64, flags: i32, given: u64) -> i32 fails { std.os.Errno } = "clone"
+    @c_symbol("scoot_begin")
+    fn beginner() -> std.ffi.CFn<fn(u64) -> i32>
     fn getppid() -> i32 = "getppid"
     fn getauxval(what: u64) -> u64 = "getauxval"
     /// `path` ends in a NUL. A libc has no name for it yet, but every machine the same number: 437.
