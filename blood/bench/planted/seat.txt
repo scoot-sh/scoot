@@ -1,7 +1,7 @@
 # The seat, the card and the input devices of --tty. The scenes are played on the
 # stand-ins of standin/, whose .so STANDIN_SO names.
 program: scoot
-by: [ -n "$STANDIN_SO" ] || exit 75; STORMS=2 QUIET=1 FIRST_BAD=1 timeout 400 $PYTHON bench/seat.py $PROGRAM
+by: [ -n "$STANDIN_SO" ] || exit 75; STORMS=2 QUIET=1 FIRST_BAD=1 timeout 400 $PYTHON bench/card/seat.py $PROGRAM
 
 <<<< scoot/drm.blood @seat
 [s.controller, d.frame, 1, 0, number, s.connector]

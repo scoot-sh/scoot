@@ -20,7 +20,7 @@ fn Greeter.holder(g: Greeter) -> u32 {
 }
 
 /// Makes the wallpaper once everything else is on the screen.
-fn Greeter.paper(mut g: Greeter) needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+fn Greeter.paper(mut g: Greeter) needs { scootkit.sys.Sys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc } {
     if g.settings.wallpaper == "" { return }
     let sizes: Vec<(i64, i64)> = []
     let waits = false
@@ -32,7 +32,8 @@ fn Greeter.paper(mut g: Greeter) needs { std.sys.Env, std.sys.Fs, std.os.Libc } 
     }
     if !waits { return }
     let path = g.settings.wallpaper.clone()
-    let why = try {
+    let reach = g.reach.clone() ?? scootkit.reach.new()
+    let why = if !reach.answers(path) { UNREACHED.clone() } else { try {
         let bytes = std.sys.Fs.read_regular_bounded(path, scootui.draw.decode.MAX_BACKDROP)?.into_vec()
         let made = scootui.draw.decode.softened(bytes, sizes)?
         g.walls = []
@@ -42,7 +43,7 @@ fn Greeter.paper(mut g: Greeter) needs { std.sys.Env, std.sys.Fs, std.os.Libc } 
         std.sys.IoError { kind: .NotFound, .. } => "No such file or directory (os error 2)"
         std.sys.IoError { .. } => "not a readable file of at most 64 MiB"
         scootui.draw.decode.Refused { why } => why
-    }
+    } }
     if why != "" {
         g.settings.wallpaper = ""
         warn("the wallpaper: ${path}: ${why}")
@@ -55,7 +56,7 @@ fn Greeter.paper(mut g: Greeter) needs { std.sys.Env, std.sys.Fs, std.os.Libc } 
 priv fn Greeter.wall(g: Greeter, width: i64, height: i64) -> Option<u64> { g.walls.find_index({ w => w.width == width && w.height == height }) }
 
 /// Brings every output up to date, as far as each may be drawn on now.
-fn Greeter.present(mut g: Greeter, now: u64) needs { std.sys.Env, std.sys.Fs, secret.line.Pages, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+fn Greeter.present(mut g: Greeter, now: u64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, secret.line.Pages, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
     for v in mut g.covers { v.on.stir(g.shell, now / MILLI) }
     let owed = false
     for i in 0..g.covers.len() {

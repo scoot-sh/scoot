@@ -1,6 +1,6 @@
 /// The gallery's rules: what is in focus, where things are, what is tried when,
 /// and that nothing read from outside gets past them. The pictures are held
-/// against Rust's by bench/launch-looks.py.
+/// against Rust's by bench/launch/launch-looks.py.
 namespace scootlaunch.looks
 
 priv fn sheet(name: str, title: str) -> Card {

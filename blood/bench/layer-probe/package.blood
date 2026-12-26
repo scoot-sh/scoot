@@ -1,7 +1,0 @@
-/// A small panel in a corner, to try the toolkit's layer surfaces and pointer.
-Package {
-    name: "layer_probe"
-    entry: "layer_probe.main"
-    ffi: Ffi {}
-    deps: [Dep { name: "scootkit", source: .Path { path: "../../scootkit" }, allow_ffi: true }, Dep { name: "scootui", source: .Path { path: "../../scootui" }, allow_ffi: true }]
-}

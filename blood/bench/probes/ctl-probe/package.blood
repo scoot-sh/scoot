@@ -1,0 +1,7 @@
+/// The Blood half of the codec comparison (`bench/ctl`).
+Package {
+    name: "ctl_probe"
+    entry: "ctl_probe.main"
+    ffi: Ffi {}
+    deps: [Dep { name: "scoot_ipc", source: .Path { path: "../../../scoot-ipc" }, allow_ffi: true }]
+}

@@ -105,8 +105,9 @@ priv fn sort(mut live: Vec<Live>) -> u64 {
     for i in 1..live.len() {
         let l = live[i]
         if live[i - 1].x <= l.x { continue }
-        let k = i
-        while k > 0 && live[k - 1].x > l.x { live[k] = live[k - 1]; k -= 1 }
+        let k = i - 1
+        while k > 0 && live[k - 1].x > l.x { k -= 1 }
+        live.items.copy_within(k + 1, k, i - k)
         live[k] = l
         moves += i - k
         if moves > 64 + 16 * live.len() {

@@ -40,15 +40,17 @@ caused it.
 | `bench/plants-test.sh` | `bench/plants` tells each end of a planted bug from the others, and leaves no test program running |
 | `bench/leaves-test.sh` | `bench/leaves.py COMMAND` ends all that the command left behind, and nothing else |
 | `bench/red-test.sh [NAME...]` | The scripts here can end badly: each that gives a verdict is content with the programs in PROGRAMS, and not with programs that do nothing, or with none. `bench/red.txt` says how each is run; `--list` finds a script it does not know |
+| `bench/red-test.sh --good [NAME...]` | Wherever one of these scripts looks, the programs in PROGRAMS (`bench/good-programs.sh`) do as those in RUST (`bench/rust-now.sh`), but for what `bench/wanted.txt` lists. It needs Linux and the tools of the scripts, and takes a while: JOBS says how many run at once |
 | `bench/pretended-test.sh LOCKER...` | The scripts refuse a locker, and a login screen's greetd, that could reach the machine's PAM. LOCKER: the shipped ones, which must be refused |
 | `bench/hostile/run.sh BIN` | Clients, files and programs made to do harm neither end nor hold up the built scoot and apps in BIN. It prints its seed and `ok` or `BAD` for each case |
 | `bench/order-storms.sh FIRST COUNT` | Whatever is done in whatever order, the apps live, and at rest every pixel is a fresh program's. `scripts/blood-test` plays a few of these storms, always the same, and this as many as you like: the nightly takes new ones each time. Those that once found something it plays first. What it finds is fixed and joins the few; if it is too slow for them, `@storm NUMBER` at its bug in `bench/planted/` keeps it for the night. It prints the number of one that fails, and `STORM=NUMBER blood test FILE` plays it again. From `STORM=1000000000` on the compositor never gives a buffer back, and only what the app takes is watched; a tenth as many are of these. `STORM_STEPS` makes it shorter or longer, and `STORM_PICTURES=DIR` keeps what it showed and what it should have shown |
 | `STORM=FIRST-LAST blood test scoot/card_storm_tests.blood` | The same for the screens under `--tty`: plugs, modes, colors, another session, and calls that fail, in any order, on a card and a seat that keep books (`card_books_tests.blood`, `seat_books_tests.blood`, written from the kernel's rules). At rest every screen shows its output or is dark, its colors are the wanted ones, and every buffer, mapping and blob was given back once. `order-storms.sh` plays it too. `STORM_TRACE=FILE` keeps what the card was asked. What it found is in `card_faults_tests.blood`, each in a few steps |
 | `STORM=FIRST-LAST blood test scoot/screen_storm_tests.blood` | The same for the whole server under `--tty` with a GPU. The programs draw in dma-bufs and in shared memory, and only in buffers that they were given back. EGL, OpenGL and gbm are pretended ones that keep books too and draw pixel by pixel, slowly (`easel_tests.blood`). At rest every screen, with all planes over each other, and every picture that somebody took is what the processor draws from nothing; no picture was drawn in while a screen read it, or shown before it was done; and the GPU and the card have as much as there are screens and buffers. Without `/dev/udmabuf` the programs have shared memory only |
-| `bench/bg-storm.py SCOOT SCOOTBG FIRST COUNT` | The same for the wallpaper, whose ways in are programs of their own: random commands to a packaged `scootbg` in a headless `scoot`, not waited for, then both screens against a daemon that starts anew. A seed takes 2 to 3 s; the one that fails is printed with its commands, and as FIRST with COUNT 1 it plays again. Needs `foot` |
-| `bench/stuck-disk.py SCOOT SCOOTBG SCOOTNOTIFY [SCOOTBAR]` | A picture on a disk that does not answer, as a network drive that is gone, costs that picture only: the wallpaper daemon still answers, shows the next and ends, also when a slideshow's folder or a config's picture is there, and the notifier reads the next card's. The bar takes another config at once while a command of its own waits for the disk. Not even the kernel can end a process that waits for such a disk. Rust's three fail it. Takes half a minute; needs `unshare`, /dev/fuse and `dbus-daemon`, but no rights |
-| `bench/bar-storm.py SCOOT SCOOTBAR FIRST COUNT` | The same for the whole bar, on buses of its own with a played sound server, player, logind and tray programs: clicks, keys, popups, tooltips, toasts, looks, settings, scales and workspaces, then both screens, the popups and `query` against a bar that starts anew. A seed takes 4 to 8 s and is printed and played again as above. Needs `foot`, `dbus-daemon`, `perl`, and a .ttf file as `FONT` outside the dev shell |
-| `bench/wrong-start.py SCOOT PROGRAMS` | A wrong line in `bar.toml`, `launch.toml` or `notify.toml` keeps neither the bar, the launcher nor the notifier away: they start, say the file and the line once, the first two also on screen, and the bar takes the file when it is mended |
+| `bench/wallpaper/bg-storm.py SCOOT SCOOTBG FIRST COUNT` | The same for the wallpaper, whose ways in are programs of their own: random commands to a packaged `scootbg` in a headless `scoot`, not waited for, then both screens against a daemon that starts anew. A seed takes 2 to 3 s; the one that fails is printed with its commands, and as FIRST with COUNT 1 it plays again. Needs `foot` |
+| `bench/hostile/stuck-disk.py SCOOT SCOOTBG SCOOTNOTIFY [SCOOTBAR]` | A picture on a disk that does not answer, as a network drive that is gone, costs that picture only: the wallpaper daemon still answers, shows the next and ends, also when a slideshow's folder or a config's picture is there, and the notifier reads the next card's. The bar takes another config at once while a command of its own waits for the disk. Not even the kernel can end a process that waits for such a disk. Rust's three fail it. Takes half a minute; needs `unshare`, /dev/fuse and `dbus-daemon`, but no rights |
+| `bench/hostile/stuck-home.py SCOOT SCOOTLOCK` | A home folder on such a disk, or only the user's own dead keys, look or fonts there, keeps nobody out: the locker locks, shows the field within 5 s, says what it does without, and ends when told, also after a key. Rust's locks and never shows the field |
+| `bench/bar/bar-storm.py SCOOT SCOOTBAR FIRST COUNT` | The same for the whole bar, on buses of its own with a played sound server, player, logind and tray programs: clicks, keys, popups, tooltips, toasts, looks, settings, scales and workspaces, then both screens, the popups and `query` against a bar that starts anew. A seed takes 4 to 8 s and is printed and played again as above. Needs `foot`, `dbus-daemon`, `perl`, and a .ttf file as `FONT` outside the dev shell |
+| `bench/hostile/wrong-start.py SCOOT PROGRAMS` | A wrong line in `bar.toml`, `launch.toml` or `notify.toml` keeps neither the bar, the launcher nor the notifier away: they start, say the file and the line once, the first two also on screen, and the bar takes the file when it is mended |
 
 CI runs all of these, and from `walks.sh` on at night (`PACKAGE.md`, "CI"), `hostile/run.sh` with the icons of Adwaita. By hand, `walks.sh`, `order-storms.sh` and `hostile/run.sh` take minutes:
 
@@ -154,12 +156,21 @@ Four more were drawn from again, and here writing tests for each draw did lower 
 | fourth | 13 of 40 | 11 of 40 | about 17 of 39 | 7 of 39 |
 | fifth | 10 of 39 | 6 of 39 | 11 of 39 | |
 | sixth | 3 of 37 | 11 of 38 | 13 of 39 | |
-| seventh | | | 10 of 38 | |
+| seventh | | 9 of 39 | 10 of 38 | |
+| eighth | | | 10 of 39 | |
 
-The last draw of the lock and that of the login screen were judged before a test was written for them. Of their 21, 17 are
-closed since and planted in `bench/planted/lot-login.txt`. Three are left in the lock (the words when the compositor goes
-away, a start without the reader's stage, and where the stage's own output goes), and the width of the session's button in one
-rare place of the login screen. The scripts in `bench/` were not asked about those four.
+The last two draws of the lock and of the login screen were judged before a test was written for them: 21 of 76 were real,
+then 19 of 78, 24 in 100. A mistake that makes the tests turn without end counts as noticed, by time. Of these 40, 32 are
+closed since and planted in `bench/planted/lot-login.txt`. Eight are left:
+
+- in the lock five that lie between processes: the words when the compositor goes away, a start without the reader's stage,
+  where that stage's own output goes, that it gets a scope of its own, and that the program locks at all;
+- in the login screen the place of the session's button in two rare layouts, and a contrast of exactly 4.5.
+
+No test sees these; the scripts in `bench/` were not asked. What the walks of both know (`storm_tests.blood`): a person who
+types, picks and waits, a checker or greetd that keeps its own rules, screens that come, go and change their size. After each
+step what is shown must fit what was typed and said, at rest each pixel must be a fresh program's, and on the login screen a
+click must meet what is seen there and nothing else (`touch_tests.blood`).
 
 `scootui/draw` was drawn from twice more by itself, with a second painter to compare with: about 7 of 39 were real, then
 about 11 of 38. The last 11 are open, in `field.blood`, `message.blood` and `control.blood`.
@@ -241,7 +252,7 @@ softly dawn spreads, one in how finely a way in moves, and one in when a player 
 The helpers came next: the processes that read strangers' pictures, download, and write the state file for the wallpaper and
 the notifications, and `scootkit/proc.blood`, which starts and ends them. Tests play helpers that die, say half, too much or
 something else, and are never done; the storm above has its drawings fail in these ways too, and
-`bench/stuck-disk.py` has one that nobody can end. What was found, mended and planted in `bench/planted/stuck.txt`: a helper
+`bench/hostile/stuck-disk.py` has one that nobody can end. What was found, mended and planted in `bench/planted/stuck.txt`: a helper
 on a dead drive held up the whole wallpaper daemon for good, and the notifier read no picture ever after; a drawing that was
 killed after it had said "ok" was shown; and a state file whose writer was killed was not told of. Draws of 40 from these
 files alone, each new to the tests:
@@ -346,7 +357,7 @@ Two commands set it, and both hide the machine's screen:
 | `bench/soft-gl.sh COMMAND` | the processor. `MESA` is Mesa's folder, for example from `nix build --print-out-paths nixpkgs#mesa` | any Linux, and each night |
 | `bench/no-card.sh COMMAND` | the GPU, `/dev/dri/renderD128` | only a machine with a GPU, by hand |
 
-So a night judges all planted bugs of `bench/planted/gl.txt`, and plays the scene `gpu` of `bench/seat.py`:
+So a night judges all planted bugs of `bench/planted/gl.txt`, and plays the scene `gpu` of `bench/card/seat.py`:
 
     MESA=... blood/bench/soft-gl.sh python3 blood/bench/plants gl --scenes --memory ""
 
@@ -389,7 +400,7 @@ At your desk, say it the same way each time. With another value of `BLOOD_CC`,
 `PATH`, `SHELL`, `BLOOD_JOBS` or cache folder changes nothing, nor does a `BLOOD_*` that Blood does not know.
 
 Do not make product code slower for this. A sort that a frame goes through is
-measured first (`bench/sorts.sh`, `bench/frame-cost.sh`).
+measured first (`bench/sorts.sh`, `bench/compositor/frame-cost.sh`).
 
 ## Draws change with Blood's version
 
@@ -415,7 +426,7 @@ fails as well, the compiler is not to blame.
   the host makes every test that reaches it run each time.
 - **Put tests into a file named `*_tests.blood`.** When any other file has one,
   Blood looks through everything for what reaches that file: 14 s for
-  `bench/lock-check`, now 0.05 s. A package without tests named to
+  `bench/probes/lock-check`, now 0.05 s. A package without tests named to
   `blood test` costs the same.
 - **Cut a long test in parts** that stand in for it exactly. Tests of one package
   run side by side, one test does not. Blood's own limit is 30 s, and a test of 14 s took 45 s

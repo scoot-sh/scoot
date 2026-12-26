@@ -353,13 +353,13 @@ whose: .Lent })
 whose: .Lent })
 >>>>
 
-<<<< scootkit/sys.blood
+<<<< scootkit/sys_message.blood
 m.control.put_u64_le(0, 16 + n * 4)
 ====
 m.control.put_u64_le(0, 20)
 >>>>
 
-<<<< scootkit/sys.blood
+<<<< scootkit/sys_message.blood
 16 + (n + 1) / 2 * 8
 ====
 16 + n / 2 * 8

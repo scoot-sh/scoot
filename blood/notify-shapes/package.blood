@@ -1,6 +1,0 @@
-Package {
-    name: "notify_shapes"
-    entry: "notify_shapes.main"
-    ffi: Ffi {}
-    deps: [Dep { name: "scootkit", source: .Path { path: "../scootkit" }, allow_ffi: true }, Dep { name: "scootnotify", source: .Path { path: "../scootnotify" }, allow_ffi: true }, Dep { name: "scootui", source: .Path { path: "../scootui" }, allow_ffi: true }]
-}

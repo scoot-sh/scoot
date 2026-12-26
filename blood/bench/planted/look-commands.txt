@@ -3,7 +3,7 @@
 # and LOOKS; the name is of cases of look-ctl.pl with "_" for a space, or after "take-"
 # of look-take.py, or after "watch-" of look-watch.py.
 program: scootctl
-by: [ -n "$RUST" ] && [ -n "$LOOKS" ] || exit 75; case "$SCENE" in take-*) s=look-take.py;; watch-*) s=look-watch.py;; *) exec perl bench/look-ctl.pl $RUST/scoot $PROGRAM $LOOKS --only "${SCENE//_/ }";; esac; said=$(ONCE=1 $PYTHON bench/$s $RUST/scoot $PROGRAM $LOOKS "${SCENE#*-}"); echo "$said" | tail -3; echo "$said" | grep -q 'Blood in 0$'
+by: [ -n "$RUST" ] && [ -n "$LOOKS" ] || exit 75; case "$SCENE" in take-*) s=look-take.py;; watch-*) s=look-watch.py;; *) exec perl bench/look/look-ctl.pl $RUST/scoot $PROGRAM $LOOKS --only "${SCENE//_/ }";; esac; said=$(ONCE=1 $PYTHON bench/$s $RUST/scoot $PROGRAM $LOOKS "${SCENE#*-}"); echo "$said" | tail -3; echo "$said" | grep -q 'Blood in 0$'
 
 <<<< scootctl/looks/add_target.blood  # add_target @take-add-
     if !trust { fail no("nothing added: these templates render into your desktop's config and any reload runs on every swap; read the review above and rerun with --trust to add them") }

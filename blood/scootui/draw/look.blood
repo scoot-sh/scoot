@@ -78,6 +78,15 @@ pub fn Look.load() -> Loaded needs { std.sys.Env, std.sys.Fs } {
     Look.of(dir)
 }
 
+/// The same, but the built-in one if the file's disk does not answer.
+pub fn Look.reached(mut reach: scootkit.reach.Reach) -> Loaded needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    if scoot_look.state_folder(.None) is .Some(dir) {
+        let path = scoot_look.Reader.Login.path(dir)
+        if !reach.answers(path) { return Loaded { look: Look.default(), notes: ["${path}: its disk does not answer: built-in look"] } }
+    }
+    Look.load()
+}
+
 /// The look below `dir`, which the login screen has beside its settings.
 pub fn Look.of(dir: str) -> Loaded needs { std.sys.Fs } {
     let loaded = Look.wear(scoot_look.Reader.Login.follow(dir))

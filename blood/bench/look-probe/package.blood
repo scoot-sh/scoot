@@ -1,7 +1,0 @@
-/// The Blood half of look-parts.pl.
-Package {
-    name: "look_probe"
-    entry: "look_probe.main"
-    ffi: Ffi {}
-    deps: [Dep { name: "scootkit", source: .Path { path: "../../scootkit" }, allow_ffi: true }, Dep { name: "scoot_look", source: .Path { path: "../../scoot-look" } }]
-}

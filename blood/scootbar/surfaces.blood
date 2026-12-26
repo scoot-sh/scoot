@@ -113,7 +113,7 @@ pub fn Bar.follow_wish(mut b: Bar) needs { std.os.Libc, scootkit.sys.Sys } {
 
 /// Redraws each output that changed and has a buffer free. One without
 /// stays marked, and its buffer's release brings the loop back here.
-pub fn Bar.draw_all(mut b: Bar) needs { std.os.Libc, scootkit.sys.Sys, std.sys.Env, std.sys.Fs } fails { Stopped, scootkit.wire.Lost } {
+pub fn Bar.draw_all(mut b: Bar) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, std.sys.Env, std.sys.Fs } fails { Stopped, scootkit.wire.Lost } {
     for n in 0..b.screens.len() { if b.screens[n].dirty && b.screens[n].width > 0 { b.draw(n)? } }
 }
 
@@ -186,7 +186,7 @@ priv fn Bar.paint(mut b: Bar, n: u64, slot: u64, span: scootkit.tile.Span) needs
     }
 }
 
-priv fn Bar.draw(mut b: Bar, n: u64) needs { std.os.Libc, scootkit.sys.Sys, std.sys.Env, std.sys.Fs } fails { Stopped, scootkit.wire.Lost } {
+priv fn Bar.draw(mut b: Bar, n: u64) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, std.sys.Env, std.sys.Fs } fails { Stopped, scootkit.wire.Lost } {
     b.place(n)
     while b.painter.text.mend() { b.place(n); b.reletter() }
     b.light_up(n)

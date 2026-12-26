@@ -12,7 +12,7 @@ pub const MAX_BEHIND: u64 = 2
 
 /// The font at `path`, or a usual one for "", at `weight`; `behind` it those
 /// that draw what it lacks. Every one must load.
-pub fn open(path: str, weight: i64, behind: [str]) -> Letters needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.fonts.None } {
+pub fn open(path: str, weight: i64, behind: [str]) -> Letters needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.fonts.None } {
     // No look or family is asked for, so there is nothing to note.
     let (text, _) = scootui.fonts.open(scootui.fonts.Wish { given: path.clone(), weight, behind: behind.to_vec() })?
     Letters { text: move text, weight }
@@ -26,7 +26,7 @@ pub fn Letters.trouble(mut l: Letters) -> str { l.text.trouble() }
 
 /// Finds fonts for the letters that these lack. True when what was measured and
 /// drawn is to be done anew.
-pub fn Letters.mend(mut l: Letters) -> bool needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } { scootui.spare.mend(mut l.text) }
+pub fn Letters.mend(mut l: Letters) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } { scootui.spare.mend(mut l.text) }
 
 pub fn Letters.is_open(l: Letters) -> bool { l.text.is_open() }
 

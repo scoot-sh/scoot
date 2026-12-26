@@ -9,9 +9,9 @@ or an SVG inside. **Left out**: text (6 files; Rust shows none either), `vector-
 
 **Icons are foreign files.** Nothing outside the file is read. One `Budget` for each drawing counts work and memory: every list
 that grows and every walk over one asks it first, also inside patterns, markers and inner drawings. A file that asks for more is
-refused, and the launcher shows the letter and logs `icon PATH: too much work`. `bench/svg-hostile.py` draws 137 files made to take
+refused, and the launcher shows the letter and logs `icon PATH: too much work`. `bench/launch/svg-hostile.py` draws 137 files made to take
 long: at 16 and 48 pixels none took more than 43 ms or 22 MB (92c852b54). At 256 the slowest took 0.28 s, since Adwaita's
 `user-trash-full` needs most of that budget there.
 
-Held against resvg 0.50, which Rust uses, at nine sizes from 16 to 128 (514106820, `bench/svg-icons.py`): of 52,385 files at most 131
+Held against resvg 0.50, which Rust uses, at nine sizes from 16 to 128 (514106820, `bench/launch/svg-icons.py`): of 52,385 files at most 131
 differ at one size, all but 15 of them because Rust looks at four lines in a pixel and loses what is thinner; Blood looks at eight.

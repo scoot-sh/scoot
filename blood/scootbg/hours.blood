@@ -79,7 +79,7 @@ pub fn Section.file_at(s: Section, path: str, size: Size) -> Option<str> {
 }
 
 /// Which picture the section shows now. Sets the clock for when that changes.
-pub fn Daemon.chosen(mut b: Daemon) -> Option<str> needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+pub fn Daemon.chosen(mut b: Daemon) -> Option<str> needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let .Some(s) = b.section.clone() else { return .None }
     let timed = s.variants.any({ v => v.hour is .Some(_) })
     if !timed && b.clock >= 0 {
@@ -108,7 +108,7 @@ pub fn Daemon.chosen(mut b: Daemon) -> Option<str> needs { std.sys.Clock, std.sy
 
 /// Shows `image` everywhere, if one of the section's own pictures is meant to
 /// show and nobody has chosen another since.
-pub fn Daemon.show_chosen(mut b: Daemon) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+pub fn Daemon.show_chosen(mut b: Daemon) needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let .Some(image) = b.chosen() else { return }
     let .Some(s) = b.section.clone() else { return }
     let .Some(base) = s.base() else { return }
@@ -121,7 +121,7 @@ pub fn Daemon.show_chosen(mut b: Daemon) needs { std.sys.Clock, std.sys.Env, std
 }
 
 /// The clock went off, or was set.
-pub fn Daemon.hour_came(mut b: Daemon) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+pub fn Daemon.hour_came(mut b: Daemon) needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let part: [u8; 8] = [0; 8]
     let _ = std.os.Libc.read(b.clock, mut part) ?? 0
     b.show_chosen()
