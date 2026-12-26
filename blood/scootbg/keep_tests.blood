@@ -1,0 +1,31 @@
+/// Keeping the choices, with the writing process played.
+namespace scootbg
+
+priv fn writing(out: i32) -> Keeper { Keeper { profile: "p", file: .Some("/f"), child: scootkit.proc.Child { pid: 0x3fffffff, out } } }
+
+test "every wish that is no longer kept is told of" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let (k, c) = (writing(-1), Choices {})
+        let words: Vec<str> = []
+        for i in 0..MAX_WORKSPACES { let _ = c.put(Wish { workspace: .Some("w${i}"), show: .Some(.Plain { color: BLACK }), made: i + 1 }) }
+        k.save(mut c, mut words)
+        assert words.len() == 0 && k.queue.len() == 1
+        let _ = c.put(Wish { workspace: .Some("last"), show: .Some(.Plain { color: BLACK }), made: 1000000 })
+        k.save(mut c, mut words)
+        // Only the newest text for a file is written.
+        assert words.len() == 1 && words[0].contains("; the 1 least recently set are no longer saved") && k.queue.len() == 1
+        assert read_state(k.queue[0].text).wishes.len() == MAX_WORKSPACES
+    }
+}
+
+test "at the end it waits until what is being written is written, and tells what went wrong" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let (ours, theirs) = streams()?
+        let words: Vec<str> = []
+        std.os.write_raw_all(theirs, b"no room")?
+        std.os.close_quiet(std.os.from_raw(theirs))
+        let k = writing(ours)
+        k.finish(mut words)
+        assert words == ["no room"] && !k.busy()
+    }
+}

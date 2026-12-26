@@ -86,12 +86,12 @@ tests were written for them, and the best are planted for good in `bench/planted
 | `scoot-cursor` | 40 | 10 | 8 | 2 make no difference |
 | `scoot` | 40 | 15 | 10 | 3 show only on a card or a GPU: pictures and planes not given back; 1 only asks the seat once more; 1 makes no difference |
 | `scootbg` | 38 | 20 | 12 | 6 between the daemon, the compositor and its own processes; 2 make no difference |
-| `scootlock` | 40 | 29 | | to be read |
+| `scootlock` | 39 | 29 | 16 | 1 that only a build that watches memory can see, 1 more; 11 make no difference |
 | `scootlaunch` | 39 | 23 | | to be read; 1 more takes memory without end, so no test can judge it |
 | `scootui`, its own tests | 40 | 21 | 12 | the dots of a password that is marked, a step in the light behind the clock; 5 make no difference or are only slower; 2 were in the compositor that only tests play. The tests of its users saw 1 of the 21 |
 | `scootbar` | 40 | 20 | 11 | what a clock says of a home that is not there, a request to logind that needs a system bus, some of its notes; 4 make no difference |
-| `scootnotify` | 39 | 20 | | to be read |
-| `scoot-greet` | 40 | 19 | | to be read |
+| `scootnotify` | 39 | 20 | 18 | 1 is only slower, 1 makes no difference |
+| `scoot-greet` | 40 | 19 | 16 | 1 that only a comparison of pixels sees; 2 make no difference |
 | `scootkit`, `entry.blood` | 40 | 7 | 1 | 5 give the same by a slower way; a limit |
 | `scoot-gl`, what needs no GPU | 15 | 7 | 4 | 3 make no difference |
 | `scoot-dbus` | 40 | 6 | 3 | 3 make no difference |
@@ -140,9 +140,33 @@ Three were not judged and are not counted: one of `scoot`'s fourth draw (`plight
 killed, one of `scootbg`'s fourth (`copies.blood`) made the tests longer than their time, and with one of `scootbar`'s
 third (`exec.blood`, `close`) the test was killed.
 
+Three more were drawn from again, and here writing tests for each draw did lower the share of the next:
+
+| Draw | `scootnotify` | `scootlock` | `scoot-greet` |
+|---|---|---|---|
+| first | 18 of 39 real | 18 of 39 real | 17 of 40 real |
+| second | 16 of 40 | 12 of 39 | 17 of 38 |
+| third | 14 of 39 | 12 of 40 | about 15 of 40 |
+| fourth | 13 of 40 | 11 of 40 | about 17 of 39 |
+| fifth | 10 of 39 | 6 of 39 | 11 of 39 |
+| sixth | 3 of 37 | | 13 of 39 |
+
+### The same lot for Rust
+
+What do the numbers above mean? So the same kind of lot was drawn once from the Rust programs that ours replace, and judged
+by their own tests:
+
+| Package | Compile | Lived | Real | In 100 |
+|---|---|---|---|---|
+| `scoot` | 38 | 13 | 10, two of them only a line for whoever looks for a fault | 26 |
+| `scootbar` | 39 | 18 | 15 | 38 |
+
+Ours lie beside that, not above it: `scoot` 26 to 39 in 100 over its five draws, `scootbar` 26 to 41 over its three. One
+draw of 40 for each tells it only to within about 15 in 100.
+
 ### Where the gaps are
 
-All draws from the eight packages that lived most often, put together: 777 changes, of which 373 lived and 295 are real gaps.
+All draws from the eight packages that lived most often, put together: 777 changes, of which 373 lived and 290 are real gaps.
 `scootctl` is not in it, and neither are the stand-ins that only tests use. "Left" are the real gaps for which no bug was planted
 since. The last number carries the share over to every change that the script could make in that area; with so few draws
 it gives the order of size, no more. The four packages that were drawn from once (`scootlock`, `scoot-greet`, `scootlaunch`,
@@ -150,14 +174,14 @@ it gives the order of size, no more. The four packages that were drawn from once
 
 | Area | Judged | Real | In 100 | Left | In all its code, about | Files with most |
 |---|---|---|---|---|---|---|
-| Wallpaper: from the wish to the screen | 67 | 38 | 56 | 22 | 900 | `daemon.blood` 9, `paint.blood` 7, `player.blood` 6, `settle.blood` 4 |
+| Wallpaper: from the wish to the screen | 67 | 36 | 54 | 2 | 900 | `daemon.blood` 9, `paint.blood` 7, `player.blood` 6, `settle.blood` 4 |
 | Letters, outlines and pictures | 90 | 31 | 34 | 3 | 2950 | `draw/outline.blood` 8, `draw/avatar.blood` 2, `draw/picture.blood` 2, `draw/pieces.blood` 2 |
 | Bar: popups, pointer, reload, its surfaces | 67 | 29 | 43 | 13 | 1780 | `minimap.blood` 5, `wayland.blood` 4, `popups.blood` 3, `reload.blood` 3 |
 | Wallpaper: what it reads | 63 | 24 | 38 | 5 | 440 | `section.blood` 7, `cli.blood` 4, `deliver.blood` 4, `fetch.blood` 3 |
-| Lock: its round, its checker, what a reader hears | 33 | 23 | 69 | 23 | 360 | `lock.blood` 12, `hears.blood` 4, `stage.blood` 3, `checker.blood` 2 |
+| Lock: its round, its checker, what a reader hears | 33 | 18 | 55 | 2 | 360 | `lock.blood` 12, `hears.blood` 4, `stage.blood` 3, `checker.blood` 2 |
 | Card, GPU, planes and colors | 39 | 20 | 51 | 18 | 1650 | `glass.blood` 4, `glass_screen.blood` 2, `stage.blood` 2, `nested_gpu.blood` 2 |
-| Login: its round, its list, its supervisor | 40 | 17 | 42 | 17 | 1550 | `present.blood` 4, `greeter.blood` 3, `corner_paint.blood` 2 |
-| Notifications | 39 | 16 | 41 | 16 | 2630 | `daemon.blood` 4, `paint.blood` 3, `pane.blood` 2, `screen.blood` 2 |
+| Login: its round, its list, its supervisor | 40 | 17 | 42 | 1 | 1550 | `present.blood` 4, `greeter.blood` 3, `corner_paint.blood` 2 |
+| Notifications | 39 | 18 | 46 | 0 | 2630 | `daemon.blood` 4, `paint.blood` 3, `pane.blood` 2, `screen.blood` 2 |
 | What clients ask of the compositor | 73 | 16 | 21 | 3 | 1760 | `surface.blood` 4, `clip.blood` 2 |
 | What the compositor paints | 40 | 14 | 35 | 1 | 1140 | `scene.blood` 3, `stack.blood` 2 |
 | Wallpaper: pictures and ways in | 66 | 14 | 21 | 1 | 360 | `decode.blood` 4, `draw.blood` 3, `field.blood` 3, `frames.blood` 2 |
@@ -168,6 +192,23 @@ it gives the order of size, no more. The four packages that were drawn from once
 | Windows, seat and keyboard of the toolkit | 19 | 6 | 31 | 0 | 500 | `surface.blood` 2 |
 | Recorder | 11 | 3 | 27 | 3 | 140 | `record/run.blood` 2 |
 | Lock: the rest | 7 | 0 | 0 | 0 | 0 |  |
+
+The first area now has a walk of its own, `scootbg/storm_tests.blood`: the daemon as it is, in one process with a compositor
+that keeps strict books, a plain list of what was wished for, and programs it starts that the test plays. Wishes, screens,
+workspaces, answers and failures come in an order drawn from a number, and at rest every output must show the newest wish for
+it, every file must be closed, and a second look must find nothing left to do. It found three faults, all mended and planted in
+`bench/planted/lot-paper.txt`: the memory of a picture that failed was kept for good; a picture waited for a turn that might
+not come although there was room; and the daemon ended itself, or marked the wrong picture, when one drawing was done in the
+turn in which another was forgotten. Two draws of 40 from this area alone, each judged with the tests from before and with those
+from after the walk, before anything was written for that draw:
+
+| Draw | Before: lived, real | After: lived, real |
+|---|---|---|
+| first | 26 of 40, 20 real | 15 of 40, 9 real |
+| second | 24 of 40, 18 real | 17 of 40, 11 real |
+
+So the share fell from 48 to 25 in 100. With tests for those 20 as well, 5 are left: two are in `main`, one in how
+softly dawn spreads, one in how finely a way in moves, and one in when a player draws the next frame.
 
 | Kind of change | Judged | Real | In 100 |
 |---|---|---|---|
