@@ -430,7 +430,7 @@ def do_button(r, n, which, down):
     (r.down.add if down else r.down.discard)(which); r.pressed = r.on() if down else None; r.pressed_at = r.count
     if down: r.menus = any(m.kind == 'popup' and m.grabs for m in r.made.values())
     r.w.ask(type='pointer_button', button=which, pressed=down)
-    # In Rust the press that closes another program's menu holds nothing: RUST-BUGS.md S65.
+    # In Rust the press that closes another program's menu holds nothing: RUST-BUGS.md S83.
     if down and r.menus and r.pressed is None: r.lift()
 def do_scroll(r, n, dx, dy): r.w.ask(type='scroll', dx=dx, dy=dy)
 def do_key(r, n, keys): r.w.ask(type='key', keys=keys)
@@ -489,7 +489,7 @@ def do_paste(r, n, who, mime, first):
 
 def do_drag(r, n, over, types, actions, icon):
     x = r.of(over, 'window'); c = x.client
-    # Rust lets none begin while a menu is open, or by the press that closed one: RUST-BUGS.md S65.
+    # Rust lets none begin while a menu is open, or by the press that closed one: RUST-BUGS.md S83.
     if r.menus or not r.fresh(): raise Skip
     s = c.data.create_data_source(); m = Made(r, n, 'source', c, s=s); s.label = n
     for t in types: s.offer(t)

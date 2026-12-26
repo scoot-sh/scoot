@@ -41,6 +41,7 @@ class Disk:
 
     def __init__(self, at):
         os.mkdir(at)
+        self.at = at
         self.fd, self.asked = os.open("/dev/fuse", os.O_RDWR), set()
         libc = ctypes.CDLL(None, use_errno=True)
         if libc.mount(b"stuck", at.encode(), b"fuse", 0, f"fd={self.fd},rootmode=40000,user_id=0,group_id=0".encode()) != 0:
@@ -94,6 +95,8 @@ class Disk:
     def close(self):
         """Whoever still waits for it is let go."""
         self.over = True
+        # By force: to close it does nothing while the thread above still reads.
+        ctypes.CDLL(None).umount2(self.at.encode(), 1)
         os.close(self.fd)
 
 

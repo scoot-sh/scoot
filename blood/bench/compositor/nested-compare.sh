@@ -12,4 +12,5 @@ for run in "rust $rust" "again $rust" "blood $blood"; do
 done
 cat "$out"/*/errors 2> /dev/null | head -5
 # Process ids are of the run.
-CUT='/"pid"/d' alike "$out" 5 '^(memory|errors|.*log)$'
+# A client whose compositor went away says so by what it was just doing: that is chance.
+CUT='/"pid"/d; / err: wayland\.c:[0-9]+: failed to (roundtrip Wayland|read events)/d' alike "$out" 5 '^(memory|errors|.*log)$'

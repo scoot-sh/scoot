@@ -135,11 +135,11 @@ pub fn Sheet.key_for(mut s: Sheet, symbol: u32) -> Option<u32> needs { Xkb } {
 }
 
 /// What types the symbol, or else `c`, whose symbol it is.
-fn Sheet.typing(mut s: Sheet, symbol: u32, c: u32) -> Typed needs { Xkb, std.sys.Env } fails { Untypable } {
+fn Sheet.typing(mut s: Sheet, symbol: u32, c: u32, away: bool) -> Typed needs { Xkb, std.sys.Env } fails { Untypable } {
     s.read()
     if s.signs.strokes.lookup(symbol) is .Some(way) { return Typed { first: s.signs.holders.chord(way) } }
     if !s.signs.paired {
-        s.signs.pairs = pairs_of(s.signs.all, s.signs.strokes)
+        s.signs.pairs = pairs_of(s.signs.all, s.signs.strokes, away)
         s.signs.paired = true
     }
     if s.signs.pairs.lookup(c) is .Some(p) && s.signs.strokes.lookup(p.dead) is .Some(dead) && s.signs.strokes.lookup(p.base) is .Some(base) { return Typed { first: s.signs.holders.chord(dead), second: .Some(s.signs.holders.chord(base)) } }

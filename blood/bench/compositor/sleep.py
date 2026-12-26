@@ -105,7 +105,7 @@ class Desk:
             return f.read()
 
     def bus_up(self):
-        self.daemon = subprocess.Popen(["dbus-daemon", "--session", "--nofork", "--nopidfile", "--address=unix:path=" + self.bus], stderr=subprocess.DEVNULL)
+        self.daemon = subprocess.Popen(["dbus-daemon", "--config-file=" + os.path.dirname(os.path.abspath(__file__)) + "/../bus.conf", "--nofork", "--nopidfile", "--address=unix:path=" + self.bus], stderr=subprocess.DEVNULL)
         assert until(lambda: os.path.exists(self.bus)), "no bus"
 
     def bus_down(self):

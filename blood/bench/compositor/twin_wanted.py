@@ -215,7 +215,7 @@ def the_lock_keeps_the_keyboard_on_one_pane(x):
 @wanted
 def a_menu_goes_with_its_window_out_of_sight(x):
     """PARITY.md: with a button down nobody has the pointer then; in Rust the menu
-    stays, and its program has it. Nor does a press that closes a menu hold the pointer there: RUST-BUGS.md S65."""
+    stays, and its program has it. Nor does a press that closes a menu hold the pointer there: RUST-BUGS.md S83."""
     return ' wl_pointer' in x.key and x.room.menus and bool(x.room.down) and type(x.a) is tuple and (x.b in (None, 'nothing') or x.b[0] == x.room.pressed)
 
 
