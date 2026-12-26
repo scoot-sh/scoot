@@ -270,6 +270,19 @@ names(records[0..got.to_u64()], name)
 names(records[0..got.to_u64()], b"native")
 >>>>
 
+<<<< scootbar/volume.blood  # a folder that came or went as the bar looked is lost for good
+    v.notify >= 0 && v.nearest() == folder
+====
+    true
+>>>>
+
+<<<< scootbar/volume.blood  # without inotify the sound server is never looked for again
+        v.again = .Some(std.sys.Clock.now() + LAST_PAUSE)
+        return
+====
+        return
+>>>>
+
 <<<< scootbar/volume.blood  # it looks one folder up for the server, and no further
     while end > 1 {
         let folder
