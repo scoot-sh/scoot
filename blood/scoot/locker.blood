@@ -56,7 +56,10 @@ pub fn Server.locker_failed(mut s: Server) -> bool needs { std.os.Libc, scootkit
 
 /// Locks the session with no locker to open it: the screens say `why`, and
 /// lockers are started until one is there.
-pub fn Server.shut(mut s: Server, why: str) needs { std.sys.Clock } {
+pub fn Server.shut(mut s: Server, why: str) needs { Machine, std.Unsafe } {
+    // While those who held something still have the keyboard: nobody hears a
+    // virtual keyboard let go of a key behind the lock, and it would stay down.
+    if !s.world.guard.is_shut() { s.unhand_devices() }
     s.world.idle.now = std.sys.Clock.now()
     s.lock_fault = why.clone()
     s.world.shut()

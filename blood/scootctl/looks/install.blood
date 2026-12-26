@@ -60,8 +60,16 @@ priv fn land(p: Parcel, home: str, c: scoot_look.Catalog, trust: bool) -> Landed
     for f in p.files { if trust || !f.name.starts_with("apps/") { files.push(f.clone()) } }
     for need in named_files(t) { if !files.any({ f => f.name == need }) { fail no("refused: look.toml references `${need}`, which is not among the installed files") } }
 
-    let stage = std.path.join(home, ".install-${name}-${std.sys.Process.pid()}")
+    sweep_ended(home)
+    let stage = std.path.join(home, "${INSTALLING}${name}-${std.sys.Process.pid()}")
     if is_there(stage) { fail no("cannot stage the install: ${stage} already exists") }
+    let held = try {
+        std.sys.Fs.make_dir_all(stage)?
+        std.sys.Fs.open(stage, .ReadNonBlockNoFollow)?
+    } catch { std.sys.IoError { kind, .. } => fail no("cannot stage the install: ${kind.message()}") }
+    // A disk without locks still has the process's number in the name.
+    let _ = locked(held)
+    defer std.sys.Fs.close_quiet(held)
     let wrong: Option<str> = try {
         settle_in(files, t, stage, c, trust, mut done)?
         .None
@@ -69,6 +77,33 @@ priv fn land(p: Parcel, home: str, c: scoot_look.Catalog, trust: bool) -> Landed
     let _ = std.sys.Fs.remove_tree(stage) ?? ()
     if wrong is .Some(why) { fail no(why.clone()) }
     done
+}
+
+/// No look's name begins with a dot.
+priv const INSTALLING: str = ".install-"
+
+/// Takes away what installs left that were killed. One that still runs has its
+/// folder locked, and a process of the number that the folder's name ends with.
+priv fn sweep_ended(home: str) needs { std.sys.Fs, std.sys.Process } {
+    let all = try { std.sys.Fs.list(home)? } catch { std.sys.IoError { .. } => return }
+    for e in all {
+        if !e.name.starts_with(INSTALLING) { continue }
+        let parts = e.name.split("-")
+        let pid: u64 = std.text.parse_u64(parts[parts.len() - 1]) catch { _ => continue }
+        if pid != std.sys.Process.pid().to_u64() && is_there("/proc/${pid}") { continue }
+        let path = std.path.join(home, e.name)
+        let fd = std.sys.Fs.open(path, .ReadNonBlockNoFollow) catch { std.sys.IoError { .. } => continue }
+        if locked(fd) { let _ = std.sys.Fs.remove_tree(path) ?? () }
+        std.sys.Fs.close_quiet(fd)
+    }
+}
+
+/// Whether the lock is ours now; it ends with the process.
+priv fn locked(fd: std.os.Fd) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.lock(fd, .ExclusiveNonBlocking)?
+        true
+    } catch { std.sys.IoError { .. } => false }
 }
 
 /// The files that `look.toml` cannot do without.

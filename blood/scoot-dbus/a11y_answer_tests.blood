@@ -103,3 +103,17 @@ test "every node has a path of its own" {
     assert out.view_of().eq("/org/a11y/atspi/accessible/1199")
     for bad in ["", "0", "01", "1x", "-1", "123456", "1/"] { assert node_of("/org/a11y/atspi/accessible/${bad}", 65_536) is .None }
 }
+
+test "numbers at their ends are answered as any other" {
+    let ends: [i32; 5] = [std.i32.MIN, -1, 0, 1, std.i32.MAX]
+    for path in ["root", "2", "3"] { for a in ends { for b in ends { for c in ends {
+        for (interface, member, sig) in [
+            (ACCESSIBLE, "GetChildAtIndex", "i"), (COMPONENT, "GetExtents", "u"), (TEXT, "GetCharacterAtOffset", "i"), (TEXT, "GetSelection", "i"), (TEXT, "RemoveSelection", "i"), (TEXT, "SetCaretOffset", "i"),
+            (TEXT, "GetText", "ii"), (TEXT, "GetStringAtOffset", "iu"), (TEXT, "GetTextAtOffset", "iu"), (TEXT, "GetTextBeforeOffset", "iu"), (TEXT, "GetTextAfterOffset", "iu"), (TEXT, "AddSelection", "ii"), (COMPONENT, "SetSize", "ii"),
+            (TEXT, "SetSelection", "iii"), (TEXT, "GetRangeExtents", "iiu"), (TEXT, "GetOffsetAtPoint", "iiu"), (COMPONENT, "Contains", "iiu"),
+        ] {
+            let all = [a, b, c]
+            assert asked(path, interface, member, sig, numbers(all[0..sig.len()])) is .Some(_)
+        }
+    } } } }
+}

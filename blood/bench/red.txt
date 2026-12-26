@@ -143,6 +143,7 @@ verdict bar/wire-tap.py: python3 bar/wire-tap.py $OLD $IT bare
 verdict bar/wire-tap.py (hoards): python3 bar/wire-tap.py $OLD $IT hoards
 verdict hostile/run.sh (control): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT control:empty_lines
 verdict hostile/run.sh (bus): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT bus:one,questions
+verdict hostile/run.sh (numbers): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT numbers:ids,media,portal
 verdict hostile/run.sh (wire): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT wire:layers_plain
 verdict hostile/run.sh (wild): SEED=1 SECONDS_EACH=20 KEEP=$AT bash hostile/run.sh $IT wild
 verdict hostile/run.sh (look): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT look:plain
@@ -283,6 +284,8 @@ helps hostile/control.py
 helps hostile/entrybomb.py
 helps hostile/fontbomb.py
 helps hostile/fontfuzz.py
+helps hostile/busnumbers.py
+helps hostile/busworld.py
 helps hostile/limits.py
 helps pages/blocks.py
 helps pages/clock.py
