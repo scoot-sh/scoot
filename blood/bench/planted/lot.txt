@@ -712,3 +712,69 @@ pub fn Glide.active(g: Glide) -> bool { g.slides.len() + g.ghosts.len() > 1 }
 ====
     while to >= from && blank(t[to - 1..to]) { to -= 1 }
 >>>>
+<<<< scootnotify/paint.blood  # Brush.row
+        while to < row.to && (to == at || style_at(runs, mut k, to) == style) { to = if k < runs.len() { std.num.min(runs[k].from, row.to) } else { row.to } }
+====
+        while to < row.to && (to == at || style_at(runs, mut k, to) == style) { to = if k < runs.len() { std.num.max(runs[k].from, row.to) } else { row.to } }
+>>>>
+<<<< scootnotify/paint.blood  # progress
+    if done > 0 { on.fill(rounded(scootui.draw.geom.Rect { x: bar.x, y: bar.y, w: std.num.max(done, std.num.min(bar.h, bar.w)), h: bar.h }, bar.h / 2), solid(l.accent)) }
+====
+    if done > 0 { on.fill(rounded(scootui.draw.geom.Rect { x: bar.x, y: bar.y, w: std.num.max(done, std.num.min(bar.h, bar.w)), h: bar.h }, bar.h / 3), solid(l.accent)) }
+>>>>
+<<<< scootnotify/pane.blood  # Screen.gone_center
+    s.pane.waits = .None
+    s.pane.showing = false
+====
+    s.pane.waits = .None
+    s.pane.showing = true
+>>>>
+<<<< scootnotify/pane.blood  # Drawer.tell
+    say_text(mut o, "kind", "title")
+====
+>>>>
+<<<< scootnotify/art.blood  # image_side
+pub fn image_side(scale: i64) -> i64 { std.num.clamp(Lens { scale }.px(44), 44, 176) }
+====
+pub fn image_side(scale: i64) -> i64 { std.num.clamp(Lens { scale }.px(45), 44, 176) }
+>>>>
+<<<< scootnotify/panel_paint.blood  # Brush.strips
+        let r = lens.rect(Rect { x: p.edge + BETWEEN + 5, y: p.window.y + at, w: 2, h: high })
+====
+        let r = lens.rect(Rect { x: p.edge + BETWEEN - 5, y: p.window.y + at, w: 2, h: high })
+>>>>
+<<<< scootnotify/panel_paint.blood  # Brush.item
+    if lit > 0 { cross_box(mut on, l, lens.rect(i.dismiss), v.lit(l, live, s.targets[s.targets.len() - 1].0), s.tone.quiet, corner, lens) }
+====
+    if lit > 0 { cross_box(mut on, l, lens.rect(i.dismiss), v.lit(l, live, s.targets[s.targets.len() - 2].0), s.tone.quiet, corner, lens) }
+>>>>
+<<<< scootnotify/refused.blood  # shell_word
+    for c in std.bytes.of_str(path) { if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c >= 0x80 || c == '/' || c == '.' || c == '_' || c == '-' || c == '+') { plain = false } }
+====
+    for c in std.bytes.of_str(path) { if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c >= 0x80 || c == '/' || c == '.' || c == '_' || c == '-' && c == '+') { plain = false } }
+>>>>
+<<<< scootnotify/config.blood  # check_icon
+    if c < 0x20 || c >= 0x7f && c < 0xa0 { return refuse("${key} carries a control character")? }
+====
+    if c <= 0x20 || c >= 0x7f && c < 0xa0 { return refuse("${key} carries a control character")? }
+>>>>
+<<<< scootnotify/toast.blood  # Toast.lay
+    let p = Flash { w, h: 2 * PAD + row.pitch, radius: 0, dot: Rect { x: PAD, y: PAD + scootui.draw.geom.less(row.pitch, SPOT) / 2, w: SPOT, h: SPOT }, line: cut_to(mut l, t.message, em, std.num.max(w - 2 * PAD - 2 * SPOT, 1)), x: PAD + 2 * SPOT, y: row.centred(PAD, row.pitch) }
+====
+    let p = Flash { w, h: 2 * PAD + row.pitch, radius: 0, dot: Rect { x: PAD, y: PAD + scootui.draw.geom.less(row.pitch, SPOT) / 3, w: SPOT, h: SPOT }, line: cut_to(mut l, t.message, em, std.num.max(w - 2 * PAD - 2 * SPOT, 1)), x: PAD + 2 * SPOT, y: row.centred(PAD, row.pitch) }
+>>>>
+<<<< scootnotify/daemon.blood  # join_bus
+        let .Some(e) = l.next_event() else { return stop(1, "cannot reach the session bus: ${l.why}")? }
+====
+        let .Some(e) = l.next_event() else { return stop(2, "cannot reach the session bus: ${l.why}")? }
+>>>>
+<<<< scootnotify/daemon.blood  # join_bus
+        if l.answer_to(3) is .Some(told) && told.what == .Reply {
+====
+        if l.answer_to(4) is .Some(told) && told.what == .Reply {
+>>>>
+<<<< scootnotify/feed.blood  # Count.of
+    if d.hue != scootkit.hue.NONE { c.hue = .Some(d.hue) }
+====
+    if d.hue == scootkit.hue.NONE { c.hue = .Some(d.hue) }
+>>>>

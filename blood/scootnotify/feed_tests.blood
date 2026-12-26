@@ -274,3 +274,14 @@ test "the center hangs under the bell as far as the screen lets it" {
     } }
     assert under(5, 420, 12, 400, true) is .None
 }
+
+test "the bell has the color of the newest app, and none before there is one" {
+    let d = Desk {}
+    assert Count.of(d).hue is .None
+    d.hue = 30
+    assert Count.of(d).hue == .Some(30)
+}
+
+test "a picture is asked for in the size it is shown in" {
+    for (scale, side) in [(120i64, 44i64), (180, 66), (240, 88), (960, 176)] { assert image_side(scale) == side }
+}

@@ -430,3 +430,69 @@ test "a second toast comes where the first one is" {
         }?
     }
 }
+
+test "whoever asks learns what is in the center, and what is aimed at" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                dawn()
+                let r = opened(Config {})?
+                for (app, summary) in [("mail", "One"), ("chat", "Two"), ("mail", "Three")] { r.h.s.post(Arrival { note: Note { app: app.clone(), summary: summary.clone() }, actions: [Action { key: "a", label: "Reply" }], expire: 0 }, mut r.h.link.conn, r.now()) }
+                r.h.s.desk.dismiss_all()
+                r.show_center()?
+                r.h.screen[0].pane.view.drawer.fold("chat")
+                r.h.s.moved = true
+                r.c.key(108)
+                r.pass(496)?
+                let said = r.ask("\"center\"")?
+                if said.trim() != "{\"type\":\"center\",\"open\":true,\"shown\":true,\"keyboard\":true,\"edge\":\"top\",\"side\":\"right\",\"output\":\"one\",\"margin\":[12,12,0,0],\"size\":[400,286],\"scroll\":0,\"focus\":{\"target\":\"group\",\"app\":\"mail\"},\"rows\":[{\"kind\":\"title\",\"rect\":[0,0,400,45],\"visible\":true,\"targets\":[{\"target\":\"clear-all\",\"rect\":[263,19,70,24]},{\"target\":\"dnd\",\"rect\":[341,21,34,20]}]},{\"kind\":\"group\",\"app\":\"mail\",\"count\":2,\"collapsed\":false,\"rect\":[69,63,312,26],\"visible\":true,\"targets\":[{\"target\":\"group\",\"app\":\"mail\",\"rect\":[69,63,312,26]},{\"target\":\"group-clear\",\"app\":\"mail\",\"rect\":[357,68,22,22]}]},{\"kind\":\"entry\",\"app\":\"mail\",\"entry\":3,\"summary\":\"Three\",\"open\":false,\"rect\":[69,89,312,53],\"visible\":true,\"targets\":[{\"target\":\"entry\",\"entry\":3,\"rect\":[69,89,312,53]},{\"target\":\"dismiss\",\"entry\":3,\"rect\":[357,94,22,22]}]},{\"kind\":\"entry\",\"app\":\"mail\",\"entry\":1,\"summary\":\"One\",\"open\":false,\"rect\":[69,142,312,53],\"visible\":true,\"targets\":[{\"target\":\"entry\",\"entry\":1,\"rect\":[69,142,312,53]},{\"target\":\"dismiss\",\"entry\":1,\"rect\":[357,147,22,22]}]},{\"kind\":\"group\",\"app\":\"chat\",\"count\":1,\"collapsed\":true,\"rect\":[69,219,312,48],\"visible\":true,\"targets\":[{\"target\":\"group\",\"app\":\"chat\",\"rect\":[69,219,312,48]},{\"target\":\"group-clear\",\"app\":\"chat\",\"rect\":[357,224,22,22]}]}]}" { std.r#test.fail_msg(said) }
+                r.close()
+            }
+        }?
+    }
+}
+
+test "a center that opens again is shown once there is a picture of it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                dawn()
+                let r = opened(Config {})?
+                r.show_center()?
+                r.h.screen[0].close_center()
+                r.pass(96)?
+                assert r.h.screen[0].open_center(CenterAsk {}) == ""
+                for _ in 0..12u64 {
+                    later(16)
+                    r.turn()?
+                    if r.h.screen[0].pane.seen { assert r.center().picture.len() > 0 }
+                    r.c.serve()
+                }
+                assert r.h.screen[0].pane.seen
+                r.close()
+            }
+        }?
+    }
+}
+
+test "what came in a center that closed before it was shown is still new" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                dawn()
+                let r = opened(Config {})?
+                r.h.s.quiet.choose(true, (r.now().wall / 1000).to_i64())
+                r.h.s.tell(mut r.h.link.conn, r.now())
+                r.pass(48)?
+                r.h.s.post(Arrival { note: Note { app: "mail", summary: "Letter" }, expire: 0 }, mut r.h.link.conn, r.now())
+                r.pass(48)?
+                assert r.h.s.desk.unseen() == 1
+                assert r.h.screen[0].open_center(CenterAsk {}) == ""
+                r.h.screen[0].close_center()
+                r.pass(96)?
+                assert r.h.s.desk.unseen() == 1
+                r.close()
+            }
+        }?
+    }
+}

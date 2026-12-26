@@ -689,11 +689,16 @@ priv fn House.write_ids(mut h: House) needs { std.sys.Fs } {
     } catch { std.sys.IoError { .. } => {} }
 }
 
-/// Connects to the session bus and takes the name; never from another.
+/// Connects to the session bus and takes the name.
 priv fn join_bus() -> dbus.Link needs { std.sys.Fs, std.sys.Env, std.os.Libc, dbus.sys.Sys } fails { Stopped } {
     let address = dbus.session_bus(std.bytes.of_str(std.os.env("DBUS_SESSION_BUS_ADDRESS") ?? ""), std.bytes.of_str(std.os.env("XDG_RUNTIME_DIR") ?? ""))
     if address is .Unusable { return stop(1, "the session bus address names nothing this daemon dials")? }
-    let l = dbus.Link.open(move address, MAX_CALL)
+    take_name(dbus.Link.open(move address, MAX_CALL))?
+}
+
+/// `link` once the bus gave the name to it; the name is never taken from another.
+fn take_name(move link: dbus.Link) -> dbus.Link needs { std.sys.Fs, std.os.Libc, dbus.sys.Sys } fails { Stopped } {
+    let l = link
     if l.socket < 0 { return stop(1, "cannot reach the session bus: ${l.why}")? }
     let ready = false
     while !ready {

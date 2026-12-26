@@ -56,7 +56,7 @@ test "what is wrong is said by name, as the Rust daemon says it" {
     assert why("x = 1") == "config refused: there is no setting `x`" && why("[[rule]]\nx = 1") == "config refused: there is no setting `rule.x`"
     assert why("max_live = 'a'") == "config refused: `max_live` takes a whole number from 0 to 4294967295" && why("stack = 'x'") == "config refused: `stack` takes one of: list, deck"
     assert why("x = ").starts_with("config refused: line 1: ")
-    assert why("") == "fine" && why("bar_icon_dnd = 'é'") == "fine" && why("center.width_px = 720") == "fine"
+    assert why("") == "fine" && why("bar_icon_dnd = 'é'") == "fine" && why("bar_icon_dnd = ' '") == "fine" && why("center.width_px = 720") == "fine"
 }
 
 test "a file too large or no text is refused before it is read" {
