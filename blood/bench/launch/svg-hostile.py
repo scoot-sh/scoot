@@ -6,7 +6,7 @@
 import sys,os,subprocess,time,resource
 D=sys.argv[1]; P0=sys.argv[2]; os.makedirs(D,exist_ok=True)
 SIDES=sys.argv[3].split(',') if len(sys.argv)>3 else ['48']
-only=sys.argv[4].split(',') if len(sys.argv)>4 else None
+only=[o for o in sys.argv[4].split(',') if o] if len(sys.argv)>4 else []
 def svg(b): return "<svg viewBox='0 0 10 10'>"+b+"</svg>"
 def laughs(first,n=7,k=10):
     s=first
@@ -108,6 +108,8 @@ def free():
 open(D+'/case.svg','w').write(svg('')); START=min(draw(D+'/case.svg','48')[0] for _ in range(5))
 MOST=float(os.environ.get('MOST_MS') or 50)
 worst=(0,"");most=(0,"");count=0;bad=0
+for o in only:
+    if not any(n.startswith(o) for n in C): bad+=1; print('BAD no file has a name that starts with "%s"'%o,flush=True)
 for n,t in C.items():
     if only and not any(n.startswith(o) for o in only): continue
     f=D+'/case.svg'; open(f,'w').write(t)

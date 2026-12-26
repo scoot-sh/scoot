@@ -66,6 +66,10 @@ PLANTS = [
 def main():
     wanted = sys.argv[1:]
     plants = [p for p in PLANTS if not wanted or p[0] in wanted]
+    strange = set(wanted) - {p[0] for p in PLANTS}
+    if strange:
+        print("no such plant:", *sorted(strange))
+        return 2
     missed = []
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / "copy"

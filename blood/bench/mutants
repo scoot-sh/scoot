@@ -115,6 +115,7 @@ def main():
                 if s[x] == "\0": continue
                 all = ways(s, x, y)
                 if all: todo.append((any(x <= t < y for t in there), path, text, all, name, x))
+        if not lines: sys.exit(f"{package}: there is no such package, or no code in it")
         if a.lot:
             lot = sorted({(t[1], x, y, new, t[4]) for t in todo for x, y, new in t[3]}); texts = {t[1]: t[2] for t in todo}; dice.shuffle(lot)
             print(f"# {package}: {a.lot} of {len(lot)} by lot, seed {a.seed}\n"); drawn = []

@@ -34,7 +34,7 @@ first; with 75 it says that something it needs is not there.
 
 Every end is told apart: "caught by TEST", "caught by time", "caught by memory", "does not compile", "does not
 fit", "left to SCENE", "NOT RUN" and "LIVED". Only the first three and "left to" are good;
-exit 1 if any other, 75 if some were not run. When a test runs out of time, the same tests
+exit 1 if any other or if there was no bug to try, 75 if some were not run. When a test runs out of time, the same tests
 run again at once without the bug: "caught by time" is only what they then get through. What
 hangs is first shown to `blood check`, as `blood test` 0.0.23 can turn for ever on wrong
 code. A test program that is killed (signal 9: too much memory) has caught nothing: it is
@@ -69,6 +69,7 @@ def read(file):
     program = (re.findall(r"^program: (.*)$", text, re.M) or [""])[0]
     found = [Plant(name, text.count("\n", 0, m.start()) + 1, m[1], m[4], m[5].removesuffix("\n"), m[2] or "", m[3] or "", by, program) for m in ENTRY.finditer(text)]
     if len(found) != len(re.findall("^<<<< ", text, re.M)): sys.exit(f"{file}: a bug that is not whole")
+    if not found: sys.exit(f"{file}: no bugs")
     return found
 
 
@@ -398,6 +399,9 @@ def main():
     a.add_argument("--only", default=""); a.add_argument("--part", default="1/1"); a.add_argument("--jobs", type=int, default=2); a.add_argument("--seconds", type=int, default=120)
     a = a.parse_args(); files = [f if os.path.exists(f) else f"{HERE}/planted/{f}.txt" for f in a.lists] or sorted(glob.glob(HERE + "/planted/*.txt"))
     plants = [p for f in files for p in read(f) if a.only in f"{p.list} {p.path} {p.what} {p.old}"]
+    if not plants: sys.exit(f"no bug has '{a.only}' in its list, file, name or old text: nothing was tried")
+    k, n = map(int, a.part.split("/"))
+    if not 1 <= k <= n: sys.exit(f"--part {a.part}: there is no such part")
     ends = collections.Counter(); wrong = []; lock = threading.Lock(); began = time.time()
     def tell(p, how, by, took=0):
         with lock:
@@ -411,9 +415,10 @@ def main():
         if why: tell(p, "does not fit", why)
         else: fit.append(p)
     if a.check: print(f"{len(fit)} of {len(plants)} fit"); return 1 if wrong else 0
-    k, n = map(int, a.part.split("/")); users = packages()
+    users = packages()
     # Those of one package after each other, so that its store is made once.
     fit = sorted(fit, key=lambda p: p.path)[len(fit) * (k - 1) // n:len(fit) * k // n]
+    if not fit and not wrong: sys.exit(f"--part {a.part}: none of the {len(plants)} bugs is in it: nothing was tried")
     if subprocess.run(["blood", "pkg", "fetch"], cwd=TOP, stdout=subprocess.DEVNULL).returncode: print("blood pkg fetch failed"); return 75
     top = tempfile.mkdtemp(prefix=f"blood-plants-{os.getpid()}-", dir=os.environ.get("ROOM") or ("/dev/shm" if os.path.isdir("/dev/shm") else None))
     # Who edits meanwhile changes neither what is tried nor what is kept of it.

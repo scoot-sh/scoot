@@ -26,5 +26,19 @@ ok "an orphan that ended" "$("$leaves" bash -c '(sleep .2 & echo $! > "$0"); p=$
 much='import mmap; mmap.mmap(-1, 1 << 30, mmap.MAP_PRIVATE)'
 LEAVES_MB=500 "$leaves" python3 -c "$much" 2>/dev/null; ok "a program that asks for more memory than it may" $? 1
 LEAVES_MB=2000 "$leaves" python3 -c "$much"; ok "and one that may" $? 0
+# One of root's cannot be ended. Here only leaves.py's own kill is refused, for whoever sleeps 61 s.
+cat > "$dir/refused.py" <<'END'
+import importlib.util, os, sys
+at = importlib.util.spec_from_file_location("leaves", sys.argv.pop(1)); leaves = importlib.util.module_from_spec(at)
+sys.path.insert(0, ""); at.loader.exec_module(leaves); kill = os.kill
+def refusing(p, s):
+    if b"sleep\x0061" in open(f"/proc/{p}/cmdline", "rb").read(): raise PermissionError(1, "not permitted")
+    kill(p, s)
+os.kill = refusing; sys.exit(leaves.main())
+END
+python3 "$dir/refused.py" "$leaves" bash -c "sleep 61 & echo \$! > \"$dir/root\"; $hide; exit 3" "$dir/beside" 2> "$dir/said"; ok "the exit code beside one that may not be ended" $? 3
+ok "what else is left then" "$(gone "$dir/beside")" gone
+ok "it is named" "$(cat "$dir/said")" "leaves.py: $(cat "$dir/root") (sleep 61) is another user's and runs on"
+kill -9 "$(cat "$dir/root")" "$(cat "$dir/beside")" 2>/dev/null
 ok "another's program" "$(kill -0 $other && echo there)" there
 exit $bad

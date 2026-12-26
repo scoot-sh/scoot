@@ -86,7 +86,8 @@ def main():
     a.add_argument("--jobs", type=int, default=4); a.add_argument("--some", type=int, default=0); a.add_argument("--seed", type=int, default=1); a.add_argument("--part", default="1/1"); a.add_argument("--picks", default=os.devnull); a.add_argument("--blind", action="store_true"); a = a.parse_args()
     files = [f"{HERE}/planted/{f}.txt" for f in a.lists] or sorted(glob.glob(HERE + "/planted/*.txt"))
     found = [p for f in files for p in plants.read(f) if not plants.misfit(p)]; by = known(found, a); at = folders(); users = reaching(set().union(*plants.packages().values()))
-    k, n = map(int, a.part.split("/")); asked = found[k - 1::n]
+    k, n = map(int, a.part.split("/")); asked = found[k - 1::n] if 1 <= k <= n else []
+    if not asked: sys.exit(f"--part {a.part} of {len(found)} bugs that fit: nothing was tried")
     print(f"{len(found)} bugs, of {len(by)} the test that catches them is known", flush=True)
     if a.some and len(asked) > a.some: asked = random.Random(a.seed).sample(asked, a.some)
     top = tempfile.mkdtemp(prefix="bloodtest-plants-", dir=os.environ.get("ROOM")); copies = queue.Queue(); lock = threading.Lock(); began = time.time()

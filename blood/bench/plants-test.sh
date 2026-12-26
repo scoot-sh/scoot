@@ -142,6 +142,19 @@ part killed-always killed always
 part killed-once killed once
 # QUICK=1: only these two, for red-test.sh.
 [ -z "${QUICK:-}" ] || { meet; exit $bad; }
+# What tries nothing has seen nothing: it does not end well.
+nothing() {
+    local wanted=$1 status=0
+    shift
+    ROOM=$dir/room bench/plants --own --quick --memory "" "$@" >"$out" 2>&1 || status=$?
+    if [ "$status" -eq 1 ] && grep -qF -- "$wanted" "$out"; then echo "ok: $wanted"; else echo "FAILED: plants $*: exit $status, not 1 and '$wanted'"; cat "$out"; fi
+}
+echo "# none" >"$dir/none.txt"
+part filter nothing "no bug has 'nobody'" --only nobody "$dir/all.txt"
+part filter-check nothing "no bug has 'nobody'" --check --only nobody "$dir/all.txt"
+part empty nothing "none.txt: no bugs" --check "$dir/none.txt"
+part beyond nothing "there is no such part" --part 3/2 "$dir/all.txt"
+part share nothing "nothing was tried" --only caught --part 1/8 "$dir/all.txt"
 part alone all --alone
 part own all --own
 # Turns that end before the tests without a bug do. The next goes on where they were, as
