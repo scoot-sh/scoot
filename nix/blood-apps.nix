@@ -13,7 +13,6 @@
   makeBinaryWrapper,
   mkShell,
   curl,
-  fetchurl,
   libgbm,
   libglvnd,
   libinput,
@@ -182,20 +181,16 @@ let
   # What whoever gets a program must get with it: our license, what we took from
   # others (../NOTICE), and the licenses of what is compiled in. One for all
   # programs; blood/PACKAGE.md, "Licenses".
-  ofBlood =
-    name: hash:
-    fetchurl {
-      url = "https://raw.githubusercontent.com/anomalyco/blood/v${blood.version}/${name}";
-      inherit hash;
-    };
+  # In the repository, so that no build waits for a website; `scripts/update-blood`
+  # writes them.
   licenses =
     assert lib.assertMsg (
-      blood.version == "0.0.23"
-    ) "nix/blood-apps.nix has the licenses of Blood 0.0.23: take those of ${blood.version}";
-    [
-      (ofBlood "LICENSE" "sha256-sf5pr+L2/giE78iTbatpu986MZs4KKll7hME+9amACE=")
-      (ofBlood "THIRD-PARTY-NOTICES.md" "sha256-Wfw6n7Lnc+EQXLomwCueuBD2qjFvquj7lIw5Pp2inKs=")
-      (ofBlood "UNICODE-LICENSE.txt" "sha256-56k7AJVlz85VkZo4FDesTbiD6dohJvoouR0ScyvFPZY=")
+      lib.fileContents (root + "/licenses/VERSION") == blood.version
+    ) "blood/licenses has those of another Blood than ${blood.version}: run scripts/update-blood";
+    map (name: "${root + "/licenses/${name}"}") [
+      "LICENSE"
+      "THIRD-PARTY-NOTICES.md"
+      "UNICODE-LICENSE.txt"
     ];
   notices = runCommand "scoot-blood-notices" { } ''
     mkdir $out

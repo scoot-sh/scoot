@@ -522,3 +522,84 @@ test "the locker starts however many programs run" {
         }
     }
 }
+
+test "a server with nothing to do sleeps, and looks after a command that ends" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let h = house()?
+        h.run()
+        // Nobody asks to be woken within the next second.
+        let now = std.sys.Clock.now()
+        h.server.watch(mut h.turn, h.ready, now)
+        let quiet = h.turn.timeout(now)
+        assert quiet < 0 || quiet > 1000
+        assert h.server.start(["true"]) == ""
+        h.server.watch(mut h.turn, h.ready, now)
+        assert h.turn.timeout(now) == 1000
+        h.close()
+    } }
+}
+
+test "who asks when to draw next hears it, also with nothing new to show" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let h = house()?
+        let (fd, file) = h.guest(0xff123456)?
+        let _ = heard(fd)
+        let o = scoot.wire.Out {}
+        scoot.ask.wl_surface_frame(mut o, 10, 13)
+        scoot.ask.wl_surface_commit(mut o, 10)
+        say(fd, o)
+        h.run()
+        let .Some(all) = heard(fd) else { std.r#test.fail_msg("cut off"); return }
+        assert all.len() >= 12 && std.bytes.load_u32_le(all, 0) == 13
+        scoot.sys.close(fd)
+        scoot.sys.close(file)
+        h.close()
+    } }
+}
+
+test "a client that will hear nothing more is let go" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let h = house()?
+        let before = open_files()
+        let fd = h.call()?
+        std.os.Libc.shutdown(fd, 0)?
+        let o = scoot.wire.Out {}
+        scoot.ask.wl_display_sync(mut o, 1, 2)
+        say(fd, o)
+        h.run()
+        assert !h.server.world.clients[0].live
+        scoot.sys.close(fd)
+        assert h.is_clean(before)? == ""
+        h.close()
+    } }
+}
+
+test "a descriptor that went out is closed once, whatever becomes of the rest" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let h = house()?
+        let fd = h.call()?
+        h.run()
+        // Hardly any room is left on the way to the client.
+        let m = scoot.sys.Message.new()
+        let junk: Vec<u8> = []
+        for _ in 0..1000 { junk.push(0) }
+        while m.post(h.server.lines[0].fd, junk, -1) > 0 {}
+        let room: [u8; 1000] = [0; 1000]
+        assert std.os.Libc.read(fd, mut room)? == 1000
+        // As much as was read goes, and the second waits.
+        let (given, second) = (scoot.sys.Sys.eventfd(0, 0x80800)?, scoot.sys.Sys.eventfd(0, 0x80800)?)
+        for _ in 0..2000 { h.server.world.clients[0].out.bytes.push(0) }
+        h.server.world.clients[0].out.passed.push(scoot.wire.Passed { at: 0, fd: given, given: true })
+        h.server.world.clients[0].out.passed.push(scoot.wire.Passed { at: 1000, fd: second, given: true })
+        h.run()
+        assert h.server.lines[0].sent == 1000
+        // Its number is another's now, who keeps it.
+        let other = scoot.sys.Sys.eventfd(0, 0x80800)?
+        assert other == given
+        scoot.sys.close(fd)
+        h.run()
+        assert !h.server.world.clients[0].live && std.sys.Fs.read_link("/proc/self/fd/${other}")?.contains("eventfd")
+        scoot.sys.close(other)
+        h.close()
+    } }
+}

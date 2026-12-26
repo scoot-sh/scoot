@@ -337,8 +337,7 @@ priv fn drop_surface(mut w: World, c: u32, s: u32) {
     w.unpen(spot)
     for i in 0..w.clients[c].pads.len() { if w.clients[c].pads[i].on == s { w.clients[c].pads[i].on = NONE } }
     w.moved = true
-    // What waited for it no longer does.
-    if !w.clients[c].line.is_empty() { w.move_up(c) }
+    free_line(mut w, c)
 }
 
 // Subsurfaces.
@@ -405,6 +404,7 @@ pub fn World.subsurface_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.
         if s != NONE {
             leave_parent(mut w, c, s)
             w.clients[c].surfaces[s].sub = 0
+            free_line(mut w, c)
         }
         return
     }
@@ -422,9 +422,13 @@ pub fn World.subsurface_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.
         .SetDesync => {
             w.clients[c].surfaces[s].sync = false
             if w.clients[c].surfaces[s].held && !w.is_synced(c, s) { flush_cache(mut w, c, s) }
+            free_line(mut w, c)
         }
     }
 }
+
+/// What waited behind the tree that a surface has left no longer does.
+priv fn free_line(mut w: World, c: u32) { if !w.clients[c].line.is_empty() { w.move_up(c) } }
 
 /// Puts `s` just above or below a sibling or its parent, from the parent's
 /// next commit on.

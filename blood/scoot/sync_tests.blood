@@ -440,3 +440,21 @@ test "a commit that was waited for takes the resting pointer along when it is th
     b.e.w.arrived(b.e.w.asks[0].key)
     assert b.on_show() != 0 && !b.e.w.seat.pointer.is_some()
 }
+
+test "a part that gets its own way, or none, no longer waits for what it belonged to" {
+    for destroyed in [false, true] {
+        let b = bench()
+        let (on, sub) = b.part(b.s, false)
+        b.e.w.watches_images = true
+        // The window waits for its picture, and behind it the part.
+        scoot.ask.wl_surface_attach(mut b.e.g.out, b.s, b.two, 0, 0)
+        scoot.ask.wl_surface_commit(mut b.e.g.out, b.s)
+        scoot.ask.wl_surface_attach(mut b.e.g.out, on, SMALL, 0, 0)
+        scoot.ask.wl_surface_commit(mut b.e.g.out, on)
+        b.says()
+        assert b.e.w.clients[0].line.len() == 2
+        if destroyed { scoot.ask.wl_subsurface_destroy(mut b.e.g.out, sub) } else { scoot.ask.wl_subsurface_set_desync(mut b.e.g.out, sub) }
+        b.says()
+        assert b.on_show() == 0 && b.e.w.clients[0].line.len() == 1 && b.e.w.clients[0].surfaces[slot_of(b.e.w, b.e.g, on)].buffer != NONE
+    }
+}

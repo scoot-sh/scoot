@@ -350,7 +350,8 @@ pub fn mistaken(w: World, g: Guest) -> str {
         let now: u32 = if w.output_at(x.output) is .Some(o) { as_mode(w.outputs[o].powered) } else { 9 }
         if !g.lights.contains((x.id, now)) { return "a power control that is wrong" }
     }
-    for id in g.released { if table.get(id).kind is .WlBuffer && w.clients[g.c].buffers[table.get(id).slot].shown > 0 && !g.heard.is_empty() { return "a buffer released while shown" } }
+    // One that it showed before it knew is its own doing.
+    for id in g.released { if table.get(id).kind is .WlBuffer && w.clients[g.c].buffers[table.get(id).slot].shown > 0 && !g.showed.contains(id) { return "a buffer released while shown" } }
     ""
 }
 

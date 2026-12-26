@@ -7,6 +7,7 @@ fn expose(mut w: World, version: u64, card: Extent) {
     for c in 0u32..w.clients.len().to_u32() {
         for i in 0u32..w.clients[c].lenses.len().to_u32() {
             let pointer = w.clients[c].lenses[i].pointer
+            if !w.lens_due(c, i) { continue }
             if pointer { w.follow(c, i) }
             if !w.lens_due(c, i) { continue }
             let size = if pointer { card } else { sheet_of(w, w.clients[c].lenses[i].output) }

@@ -27,3 +27,12 @@ test "answers are whole whatever windows are called" {
     assert outs.all({ o => o.live }) && gone.all({ o => !o.live })
     assert outs[0].rect == (ipc.Rect { x: 0, y: 0, width: 400, height: 300 }) && outs[0].scale == 1.0 && outs[0].powered && outs[0].gap == .Some(12)
 }
+
+test "each kind of event has a place of its own" {
+    let all: u32 = 0
+    for k: ipc.EventKind in [ipc.EventKind.Output, .Keyboard, .Workspace, .Lock, .Look, .GlobalShortcut, .Columns, .Switcher, .Accessibility, .Toast] {
+        let one = scoot.translate.bit(k)
+        assert one != 0 && one & (one - 1) == 0 && all & one == 0
+        all |= one
+    }
+}

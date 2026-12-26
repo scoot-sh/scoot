@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""stuck-disk.py SCOOT SCOOTBG SCOOTNOTIFY: a picture on a disk that does not answer, as a
+"""stuck-disk.py SCOOT SCOOTBG SCOOTNOTIFY [SCOOTBAR]: a picture on a disk that does not answer, as a
 network drive whose machine is gone, costs that picture and nothing else.
 
 For each way to be stuck (looking the file up, opening it, reading it) the daemon
@@ -10,6 +10,10 @@ waits for such a disk, so a daemon that waits for its helper hangs with it.
 The notifier gets a card whose picture is on that disk, and then one with another
 picture. It has to answer all the time, and to read the second one, though the
 helper that reads the first never ends: it is given 20 s, so this takes a while. SCOOTNOTIFY can be "-", to leave that out.
+
+A slideshow's folder on that disk, and a config that names a picture there, keep
+the wallpaper daemon from nothing either. The bar runs a command that reads from
+the disk, and is to take a config without it at once.
 
 The disk is a FUSE file system of this script's own, in a mount namespace of its
 own, so it needs no rights: `unshare` and /dev/fuse are enough. It ends with 1 if
@@ -155,6 +159,68 @@ def cards(scoot, program):
         room.close()
 
 
+def folder(scoot, program):
+    """How long the daemon is held by a config with a picture on the disk."""
+    room = storm.Room(scoot, program)
+    disk = None
+    try:
+        disk = furnish(room)
+        room.up()
+        ask(room, {"type": "set", "color": "#204060"}, SOON)
+        before = room.shots()
+        send(room, {"type": "set", "directory": f"{room.dir}/disk/looked-up", "every": "60s"})
+        room.wait(lambda: disk.asked, "nobody asks the disk for the folder", SOON)
+        ask(room, {"type": "query"}, 1)
+        if '"ok"' not in ask(room, {"type": "set", "color": "#a03010"}, SOON):
+            raise storm.Wrong("the next wallpaper is refused")
+        room.wait(lambda: room.shots() != before, "the next wallpaper does not show", SOON)
+        began = time.monotonic()
+        section = {"image": f"{room.dir}/disk/looked-up", "workspace": {"2": {"image": room.dir + "/1.png"}}}
+        said = subprocess.run([program, "apply-config", json.dumps(section)], env=room.env, capture_output=True, timeout=5).stderr.decode()
+        took = time.monotonic() - began
+        if "does not answer" not in said or "1.png" in said:
+            raise storm.Wrong("the config that names a picture there is answered with: " + said)
+        room.daemon.send_signal(signal.SIGTERM)
+        room.daemon.wait(SOON)
+        return took
+    except subprocess.TimeoutExpired:
+        raise storm.Wrong("the daemon does not end, or not answer")
+    finally:
+        if disk:
+            disk.close()
+        room.close()
+
+
+def bar(scoot, program):
+    """How long the bar takes for a config without the command."""
+    room = storm.Room(scoot, program)
+    disk = None
+    try:
+        disk = furnish(room)
+        config = room.dir + "/bar.toml"
+        with open(config, "w") as f:
+            f.write(f"left = ['own']\n[exec.own]\ncommand = ['cat', '{room.dir}/disk/read']\n")
+        font = os.environ.get("SCOOT_TEST_FONTS")
+        room.daemon = subprocess.Popen([program, "daemon", "--config", config, *(["--font", font + "/dejavu/DejaVuSans.ttf"] if font else [])], env=room.env, stdout=room.said, stderr=room.said)
+        room.wait(lambda: "read" in disk.asked, "the bar's command does not read")
+        with open(config, "w") as f:
+            f.write("left = ['clock']\n")
+        began = time.monotonic()
+        said = subprocess.run([program, "msg", "reload"], env=room.env, capture_output=True, timeout=SOON)
+        took = time.monotonic() - began
+        if said.returncode != 0:
+            raise storm.Wrong("the bar does not take another config: " + said.stderr.decode())
+        room.daemon.send_signal(signal.SIGTERM)
+        room.daemon.wait(SOON)
+        return took
+    except subprocess.TimeoutExpired:
+        raise storm.Wrong("the bar does not answer, or not end")
+    finally:
+        if disk:
+            disk.close()
+        room.close()
+
+
 def trial(scoot, program, kind):
     room = storm.Room(scoot, program)
     disk = None
@@ -195,7 +261,7 @@ def trial(scoot, program, kind):
 
 
 def main():
-    if len(sys.argv) != 4:
+    if len(sys.argv) not in (4, 5):
         sys.exit(__doc__.split("\n")[0])
     if os.environ.get("STUCK_APART") != "1":
         apart = ["unshare", "-Urm", "--propagation", "private"]
@@ -211,6 +277,17 @@ def main():
         except (storm.Wrong, OSError) as e:
             bad = 1
             print(f"a picture that cannot be {kind}: BAD, {e}", flush=True)
+    try:
+        print(f"a folder that cannot be looked up: ok, and a config that names it is answered after {folder(*sys.argv[1:3]) * 1000:.0f} ms", flush=True)
+    except (storm.Wrong, OSError) as e:
+        bad = 1
+        print(f"a folder that cannot be looked up: BAD, {e}", flush=True)
+    if len(sys.argv) == 5:
+        try:
+            print(f"a command of the bar's that cannot end: ok, the next config is worn after {bar(sys.argv[1], sys.argv[4]) * 1000:.0f} ms", flush=True)
+        except (storm.Wrong, OSError) as e:
+            bad = 1
+            print(f"a command of the bar's that cannot end: BAD, {e}", flush=True)
     if sys.argv[3] == "-":
         sys.exit(bad)
     try:

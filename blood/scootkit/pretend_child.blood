@@ -1,0 +1,30 @@
+/// A child for tests that cannot be ended.
+namespace scootkit.proc
+
+/// Plays one that reads from a disk that does not answer: nobody can end it. It
+/// is in no group of its own, where signals go, and is gone after `seconds`.
+pub fn undying(seconds: u64) -> Child needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let args = words(["sleep", "${seconds}"])
+    let env = words(["PATH=${std.text.from_utf8_lossy(PLACES)}"])
+    let actions: [u64; 32] = [0; 32]
+    let attrs: [u64; 64] = [0; 64]
+    let _ = scootkit.sys.Sys.actions_init(mut actions)
+    let _ = scootkit.sys.Sys.attrs_init(mut attrs)
+    for fd in 0i32..3 { let _ = scootkit.sys.Sys.actions_open(mut actions, fd, b"/dev/null\x00", 2, 0) }
+    let pid: [u8; 8] = [0; 8]
+    let code = scootkit.sys.Sys.posix_spawnp(mut pid, b"sleep\x00", actions, attrs, args.raw, env.raw)
+    let _ = scootkit.sys.Sys.actions_destroy(mut actions)
+    let _ = scootkit.sys.Sys.attrs_destroy(mut attrs)
+    if code != 0 { fail std.os.Errno { code } }
+    let c = Child { pid: std.bytes.load_u32_le(pid, 0).to_i32() }
+    c.ended = scootkit.sys.Sys.pidfd_open(c.pid, 0) ?? -1
+    c
+}
+
+/// Waits until all of them are gone.
+pub fn see_off(mut leaving: Vec<Child>) needs { std.os.Libc, scootkit.sys.Sys } {
+    for c in mut leaving { let _ = c.over(true) }
+    leaving.clear()
+}
+
+priv const PLACES: [u8] = b"/run/current-system/sw/bin:/usr/bin:/bin"

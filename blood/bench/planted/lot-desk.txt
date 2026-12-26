@@ -1,0 +1,230 @@
+<<<< scoot/seat.blood  # who had the pointer went with a button down, and the next one hears it go up
+    if !s.buttons.is_empty() { s.press_bare = true }
+====
+>>>>
+
+<<<< scoot/stack.blood  # a window that is only drawn while columns pass takes the pointer
+!r.spot.is_some() || r.passing ||
+====
+!r.spot.is_some() ||
+>>>>
+
+<<<< scoot/touchpad.blood  # columns that were held stay drawn once those of another output are
+let revealed = w.motion.reveals(output) && (w.motion.held() ?? output) == output
+====
+let revealed = w.motion.reveals(output) || w.motion.held() is .Some(_)
+>>>>
+
+<<<< scoot/surface.blood  # a part that acts for itself still waits for what it is on
+flush_cache(mut w, c, s) }
+            free_line(mut w, c)
+====
+flush_cache(mut w, c, s) }
+>>>>
+
+<<<< scoot/surface.blood  # a part that is none any more still waits for what it was on
+            w.clients[c].surfaces[s].sub = 0
+            free_line(mut w, c)
+====
+            w.clients[c].surfaces[s].sub = 0
+>>>>
+
+<<<< scoot/layer.blood  # a panel far off the output takes room from windows
+        let (top, high) = inner(room.y0, room.y1, all.h)
+====
+        let (top, high) = (room.y0, std.num.max(room.height(), 0))
+>>>>
+
+<<<< scoot/drag.blood  # an offer that nobody took keeps its place
+    if next.offer != NONE && w.clients[c].offers[next.offer].objects == 0 { w.seat.drag = .Some(Drag { offer: NONE, ..next }) }
+====
+>>>>
+
+<<<< scoot/ime.blood  # a key that went down under a grab goes up for the window
+    for k in w.ime.keys { if !w.seat.old.contains(k) { w.seat.old.push(k) } }
+====
+>>>>
+
+<<<< scoot/lock.blood  # a locker that gave up keeps the pointer by its button
+    // A button that is still down is no reason to leave it the pointer.
+    w.seat.buttons.clear()
+    w.seat.press_client = NONE
+====
+    // A button that is still down is no reason to leave it the pointer.
+>>>>
+
+<<<< scoot/far.blood  # a wheel turned from afar has no clicks
+            wheel.clicked(axis, discrete)
+====
+>>>>
+
+<<<< scoot/plan.blood  # pictures around windows are made anew for each frame
+    if w.look.radius == 0 && w.look.glow <= 0.0f32 && w.look.shadow is .None && w.plight.is_empty() { art.clear() }
+====
+    if w.look.radius == 0 || w.look.glow <= 0.0f32 && w.look.shadow is .None && w.plight.is_empty() { art.clear() }
+>>>>
+
+<<<< scoot/reload.blood  # the config is looked for in the home folder alone
+    if !base.is_empty() { return .Some("${base}/scoot/config.toml") }
+====
+>>>>
+
+<<<< scoot/seat.blood  # a pointer that leaves hears no end of it
+        scoot.wl_pointer.send_leave(mut w.clients[c].out, to, serial, surface)
+        scoot.wl_pointer.send_frame(mut w.clients[c].out, to)
+====
+        scoot.wl_pointer.send_leave(mut w.clients[c].out, to, serial, surface)
+>>>>
+
+<<<< scoot/server.blood  # a client that hears nothing more is kept
+            if !held && sent != 0 && code != std.os.EAGAIN { return false }
+====
+            if !held && sent != 0 && code != std.os.EAGAIN { return true }
+>>>>
+
+<<<< scoot/server.blood  # a single command that ended is not looked after
+    if s.children.len() > 0 { turn.wake(.Reap, now + 1_000_000_000) }
+====
+    if s.children.len() > 1 { turn.wake(.Reap, now + 1_000_000_000) }
+>>>>
+
+<<<< scoot/tablet.blood  # a seat's tablets that were let go of are kept
+    for s in 0..w.clients[c].slates.len() { if w.clients[c].slates[s].id == id { w.clients[c].slates[s].id = 0 } }
+    drop_empty(mut w.clients[c].slates)
+====
+    for s in 0..w.clients[c].slates.len() { if w.clients[c].slates[s].id == id { w.clients[c].slates[s].id = 0 } }
+>>>>
+
+<<<< scoot/translate.blood  # who asked for columns hears of outputs too
+    match k { .Output => 1, .Keyboard => 2, .Workspace => 4, .Lock => 8, .Look => 16, .GlobalShortcut => 32, .Columns => 64, .Switcher => 128, .Accessibility => 256, .Toast => 512 }
+====
+    match k { .Output => 1, .Keyboard => 2, .Workspace => 4, .Lock => 8, .Look => 16, .GlobalShortcut => 32, .Columns => 65, .Switcher => 128, .Accessibility => 256, .Toast => 512 }
+>>>>
+
+<<<< scoot/dialog.blood  # a dialog stays modal for good
+        .UnsetModal => if at is .Some(i) { w.windows[i].modal = false }
+====
+        .UnsetModal => if at is .Some(i) { w.windows[i].modal = true }
+>>>>
+
+<<<< scoot/outputs.blood  # the first output has a second number
+    if name <= GLOBALS + 1 { return 0 }
+====
+    if name <= GLOBALS { return 0 }
+>>>>
+
+<<<< scoot/server.blood  # a server with nothing to do never sleeps
+    if s.alone_until() is .Some(at) { turn.wake(.Alone, at) }
+    if s.trial.child.pid != 0 {
+====
+    if s.alone_until() is .Some(at) { turn.wake(.Alone, at) }
+    if s.trial.child.pid == 0 {
+>>>>
+
+<<<< scoot/tablet.blood  # a pen that touches goes over to another window
+            if w.pens[p].tip && !(at is .Some(h) && h.spot == on) {
+====
+            if w.pens[p].tip && !(at is .Some(h) && h.spot != on) {
+>>>>
+
+<<<< scoot/wheel.blood  # a tilted wheel of version 6 is not named
+            if to.version >= 6 || s < scoot.wl_pointer.AXIS_SOURCE_WHEEL_TILT { scoot.wl_pointer.send_axis_source(mut w.clients[at.client].out, to, s) }
+====
+            if to.version > 6 || s < scoot.wl_pointer.AXIS_SOURCE_WHEEL_TILT { scoot.wl_pointer.send_axis_source(mut w.clients[at.client].out, to, s) }
+>>>>
+
+<<<< scoot/act.blood  # windows are counted twice
+    for x in w.windows { if x.used > used || used == 0 && x.used == 0 && x.id < id { n += 1 } }
+====
+    for x in w.windows { if x.used > used || used == 0 && x.used == 0 && x.id < id { n += 2 } }
+>>>>
+
+<<<< scoot/bind.blood  # a table with one binding more is the same
+    if t.all.len() != o.all.len() { return false }
+====
+>>>>
+
+<<<< scoot/lists.blood  # a bar that was clicked keeps the keyboard on a new workspace
+                w.seat.clicked = 0
+====
+>>>>
+
+<<<< scoot/lock.blood  # a word about the lock waits for the next change
+    w.changed = true
+====
+>>>>
+
+<<<< scoot/outputs.blood  # only the last output that went is remembered
+            if w.gone.len() == MAX_GONE { let _ = w.gone.try_remove(0) }
+====
+            if w.gone.len() != MAX_GONE { let _ = w.gone.try_remove(0) }
+>>>>
+
+<<<< scoot/scene.blood  # a part is shown under one that shows nothing
+    if w.clients[c].surfaces[s].buffer == NONE { return }
+====
+>>>>
+
+<<<< scoot/server.blood  # a descriptor that went out is closed again
+            if s.world.clients[i].out.passed[next].given { scoot.sys.close(fd); s.world.clients[i].out.passed[next].given = false }
+====
+            if s.world.clients[i].out.passed[next].given { scoot.sys.close(fd); s.world.clients[i].out.passed[next].given = true }
+>>>>
+
+<<<< scoot/server.blood  # who asks when to draw next is not told on a still screen
+    let tells = s.world.changed || s.world.ticking
+====
+    let tells = s.world.changed && s.world.ticking
+>>>>
+
+<<<< scoot/settings.blood  # no time for messages is the usual one
+            let usual = off is .Usual || off is .UsualBelowZero && n < 0
+====
+            let usual = off is .Usual || off is .UsualBelowZero && n <= 0
+>>>>
+
+<<<< scoot/surface.blood  # what a part holds back is made anew each time
+    w.clients[c].surfaces[s].cached = held
+====
+>>>>
+
+<<<< scoot/tablet.blood  # another surface that goes takes the pen along
+fn World.unpen(mut w: World, gone: Spot) { for i in 0..w.pens.len() { if w.pens[i].on == gone || gone.surface == NONE && w.pens[i].on.client == gone.client { w.pens[i].on = Spot {} } } }
+====
+fn World.unpen(mut w: World, gone: Spot) { for i in 0..w.pens.len() { if w.pens[i].on == gone || gone.surface == NONE || w.pens[i].on.client == gone.client { w.pens[i].on = Spot {} } } }
+>>>>
+
+<<<< scoot/wheel.blood  # part of a click is told as none
+                if to.version >= 8 { scoot.wl_pointer.send_axis_value120(mut w.clients[at.client].out, to, axis, t.fine) } else if t.fine / 120 != 0 { scoot.wl_pointer.send_axis_discrete(mut w.clients[at.client].out, to, axis, t.fine / 120) }
+====
+                if to.version >= 8 { scoot.wl_pointer.send_axis_value120(mut w.clients[at.client].out, to, axis, t.fine) } else if t.fine / 120 != 1 { scoot.wl_pointer.send_axis_discrete(mut w.clients[at.client].out, to, axis, t.fine / 120) }
+>>>>
+
+<<<< scoot/drag.blood  # what is said of a drag that went on reaches its source
+            if !o.drag || !o.open { return }
+====
+            if !o.drag && !o.open { return }
+>>>>
+
+<<<< scoot/popup.blood  # a menu of a panel is said to be the first window's
+    if base.layer { 0 } else { w.clients[base.spot.client].surfaces[base.spot.surface].shell }
+====
+    if base.layer { 1 } else { w.clients[base.spot.client].surfaces[base.spot.surface].shell }
+>>>>
+
+<<<< scoot/popup.blood  # a menu of a panel is said to be the window's with its number
+        if w.layer_of(c, at) is .Some(k) { return .Some(Base { spot, x: x + w.layers[k].place.x0, y: y + w.layers[k].place.y0, output: w.layers[k].output, layer: true, full: true }) }
+====
+        if w.layer_of(c, at) is .Some(k) { return .Some(Base { spot, x: x + w.layers[k].place.x0, y: y + w.layers[k].place.y0, output: w.layers[k].output, layer: false, full: true }) }
+>>>>
+
+<<<< scoot/window.blood  # an answer to an older size uses up the newer one
+    w.clients[c].surfaces[s].asked.drop_front(at + 1)
+====
+    w.clients[c].surfaces[s].asked.drop_front(at + 2)
+>>>>
+
+<<<< scoot/window.blood  # a window that wants to cover another output sends the one with the keyboard there
+    if w.layout.focused_window() != .Some(scoot_core.WindowId { n: w.windows[i].id }) || w.layout.focused_output() == .Some(to) { return }
+====
+>>>>
