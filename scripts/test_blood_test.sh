@@ -44,6 +44,28 @@ try "with an option too" 0 5 --timeout 60
 try "one half" 0 3 --half 1 --timeout 60
 try "the other half has all the rest" 0 2 --half 2 --timeout 60
 try "a half that is not there" 1 0 --half 3
+# How many groups run at once is for the memory that there is, also when a cgroup has less
+# than the machine. A `blood` that notes when it begins and ends stands before the real one.
+mkdir "$dir/bin" "$dir/group" "$dir/group/inner"
+printf '#!/usr/bin/env bash\n[ "${1-}" = test ] || exec "%s" "$@"\necho 1 >>"%s"; sleep 1; r=0; "%s" "$@" || r=$?; echo -1 >>"%s"; exit $r\n' \
+    "$(command -v blood)" "$dir/turns" "$(command -v blood)" "$dir/turns" >"$dir/bin/blood"
+chmod +x "$dir/bin/blood"
+# at_once WHAT WANTED OUTER_MAX OUTER_CURRENT INNER_MAX [IDLE], in MB: how many of the four groups.
+at_once() {
+    local most what=$1 mb=1048576
+    rm -f "$dir/turns"
+    echo $(($3 * mb)) >"$dir/group/memory.max"; echo $(($4 * mb)) >"$dir/group/memory.current"
+    if [ "$5" = max ]; then echo max; else echo $(($5 * mb)); fi >"$dir/group/inner/memory.max"; echo 0 >"$dir/group/inner/memory.current"
+    printf 'anon 5\ninactive_file %s\n' $((${6:-0} * mb)) >"$dir/group/memory.stat"
+    PATH=$dir/bin:$PATH CGROUP=$dir/group/inner BLOOD_FRESH=1 try "$what" 0 5
+    most=$(awk '{n += $1; if (n > most) most = n} END {print most + 0}' "$dir/turns")
+    if [ "$most" = "$2" ]; then echo "ok: $2 at once"; else bad=1; echo "FAILED: $what: $most groups at once, not $2"; fi
+}
+at_once "the cgroup itself has room for one" 1 90000 0 1500
+at_once "the one around it has room for two" 2 5000 2000 max
+at_once "what it keeps of files is free" 2 5000 4500 max 2500
+at_once "a cgroup that is full" 1 1000 1200 max
+rm -rf "$dir/proved" "$dir/bin"
 # With the store of this checkout Blood runs these tests for another one too, and ends with 0.
 mkdir "$dir/other"
 cp -r "$dir/blood" "$dir/looks" "$dir/scripts" "$dir/other/"
