@@ -170,3 +170,17 @@ s.conns[i].out = []
         let _ = std.mem.trim_heap()
 ====
 >>>>
+
+<<<< scoot/dress.blood  # what a reload took of the heap stays with it
+fn Server.reload(mut s: Server) -> ipc.Response needs { Machine, std.Unsafe } fails { Refused } {
+    s.desk.tidy()
+====
+fn Server.reload(mut s: Server) -> ipc.Response needs { Machine, std.Unsafe } fails { Refused } {
+>>>>
+
+<<<< scoot/dress.blood  # what another look took of the heap stays with it
+fn Server.reload_look(mut s: Server) -> ipc.Response needs { Machine, std.Unsafe } fails { Refused } {
+    s.desk.tidy()
+====
+fn Server.reload_look(mut s: Server) -> ipc.Response needs { Machine, std.Unsafe } fails { Refused } {
+>>>>

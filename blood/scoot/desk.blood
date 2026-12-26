@@ -34,7 +34,7 @@ pub struct Desk {
     /// The last answer. Not `scratch`, which `tell` swaps with what each output
     /// told last: each could keep the room of a picture.
     priv reply: std.bytes.Bytes = std.bytes.Bytes.new()
-    /// A long one went out just now; and when the room of the last such is given back.
+    /// A long one went out just now, or `tidy` was called; and when the room of the last such is given back.
     priv large: bool = false
     priv slim_at: Option<u64> = .None
     priv news: u64 = 0
@@ -196,6 +196,9 @@ pub fn Desk.answer(mut d: Desk, from: u64, r: ipc.Response) needs { scootkit.sys
     d.large = d.large || d.reply.len() > scootkit.control.KEPT
 }
 
+/// What is done now takes much of the heap: a second after the last such it is given back.
+pub fn Desk.tidy(mut d: Desk) { d.large = true }
+
 /// Answers who waited long enough and closes the finished.
 pub fn Desk.finish(mut d: Desk, now: u64, last_commit: u64) needs { std.os.Libc, scootkit.sys.Sys } {
     let i = d.waiters.len()
@@ -211,7 +214,7 @@ pub fn Desk.finish(mut d: Desk, now: u64, last_commit: u64) needs { std.os.Libc,
     d.server.reap()
     if std.mem.replace(mut d.large, false) { d.slim_at = .Some(now + SPARE) } else if d.slim_at is .Some(at) && now >= at {
         d.reply = std.bytes.Bytes.new()
-        // Nor does the heap keep what it had for them, 2 MB of it.
+        // Nor does the heap keep what it had for them: 2 MB after a reload.
         let _ = std.mem.trim_heap()
         d.slim_at = if d.server.slim() { .None } else { .Some(now + SPARE) }
     }
