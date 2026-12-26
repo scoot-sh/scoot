@@ -1038,3 +1038,164 @@ pub fn Message.command(m: Message, b: [u8]) -> u32 { if m.hi + m.lo < 4 { 0 } el
     sh.wire.begin(part, 0)
 ====
 >>>>
+
+<<<< scootui/asks.blood  # Shell.can_touch
+pub fn Shell.can_touch(sh: Shell) -> bool { sh.asks.touch != 0 }
+====
+pub fn Shell.can_touch(sh: Shell) -> bool { sh.asks.touch != 1 }
+>>>>
+
+<<<< scootui/draw/bound.blood  # invisible
+priv fn invisible(c: u32) -> bool { c == 0x200b || c == 0x200e || c == 0x200f || c == 0x61c || c == 0x2060 || c >= 0xe0000 && c <= 0xe007f }
+====
+priv fn invisible(c: u32) -> bool { c == 0x200b || c == 0x200e || c == 0x200f || c == 0x61c && c == 0x2060 || c >= 0xe0000 && c <= 0xe007f }
+>>>>
+
+<<<< scootui/draw/decode.blood  # soft
+    let (sw, sh) = (std.num.clamp((cw * small + long / 2) / long, 1, cw), std.num.clamp((ch * small + long / 2) / long, 1, ch))
+====
+    let (sw, sh) = (std.num.clamp((cw * small + long / 2) / long, 2, cw), std.num.clamp((ch * small + long / 2) / long, 1, ch))
+>>>>
+
+<<<< scootui/draw/outline.blood  # Pen.vary
+        let peak = g + f.u32(g + 8) + (index & 0xfff) * axes * 2
+====
+        let peak = g + f.u32(g + 8) + (index & 0xfff) * axes * 3
+>>>>
+
+<<<< scootui/draw/outline.blood  # weight
+            if start > peak || peak > end || start < 0 && end > 0 { continue }
+====
+            if start > peak || peak > end || start <= 0 && end > 0 { continue }
+>>>>
+
+<<<< scootui/draw/outline.blood  # Pen.listed
+        for _ in 0..(run & 0x7f).to_u64() + 1 {
+====
+        for _ in 0..1 + (run & 0x7f).to_u64() + 1 {
+>>>>
+
+<<<< scootui/draw/theme.blood  # Themes.index
+            if line.len() == 0 || line[0] == '#' { continue }
+====
+            if line.len() == 0 && line[0] == '#' { continue }
+>>>>
+
+<<<< scootui/seat.blood  # seat_has
+        sh.wire.begin(sh.have.seat, 0)
+====
+        sh.wire.begin(sh.have.seat, 1)
+>>>>
+
+<<<< scootui/spare.blood  # is_wide
+fn is_wide(c: u32) -> bool { c >= 0x1100 && c < 0x1200 || c >= 0x2e80 && c < 0xa4d0 || c >= 0xa960 && c < 0xa980 || c >= 0xac00 && c < 0xd800 || c >= 0xf900 && c < 0xfb00 || c >= 0xfe30 && c < 0xfe50 || c >= 0xff00 && c < 0xfff0 || c >= 0x20000 && c < 0x32000 }
+====
+fn is_wide(c: u32) -> bool { c >= 0x1100 && c < 0x1200 || c >= 0x2e80 && c < 0xa4d0 || c >= 0xa960 && c < 0xa980 || c > 0xac00 && c < 0xd800 || c >= 0xf900 && c < 0xfb00 || c >= 0xfe30 && c < 0xfe50 || c >= 0xff00 && c < 0xfff0 || c >= 0x20000 && c < 0x32000 }
+>>>>
+
+<<<< scootui/spare.blood  # is_wide
+fn is_wide(c: u32) -> bool { c >= 0x1100 && c < 0x1200 || c >= 0x2e80 && c < 0xa4d0 || c >= 0xa960 && c < 0xa980 || c >= 0xac00 && c < 0xd800 || c >= 0xf900 && c < 0xfb00 || c >= 0xfe30 && c < 0xfe50 || c >= 0xff00 && c < 0xfff0 || c >= 0x20000 && c < 0x32000 }
+====
+fn is_wide(c: u32) -> bool { c >= 0x1100 && c < 0x1200 || c >= 0x2e80 && c < 0xa4d0 || c >= 0xa960 && c < 0xa980 || c >= 0xac00 && c < 0xd800 || c >= 0xf900 && c < 0xfb00 || c > 0xfe30 && c < 0xfe50 || c >= 0xff00 && c < 0xfff0 || c >= 0x20000 && c < 0x32000 }
+>>>>
+
+<<<< scootbar/lacks.blood  # points
+    if c.binds.any({ b => b.module == m }) { return true }
+====
+>>>>
+
+<<<< scootbar/minimap.blood  # plan
+    p.blocks.clear()
+====
+>>>>
+
+<<<< scootbar/minimap.blood  # plan
+    let hint = r.least + r.gap
+====
+    let hint = r.least - r.gap
+>>>>
+
+<<<< scootbar/minimap.blood  # Minimap.draw
+        } else if m.marked != 0 && m.marked == column.window {
+====
+        } else if m.marked != 1 && m.marked == column.window {
+>>>>
+
+<<<< scootbar/minimap_feed.blood  # Minimap.mark
+    m.marked_hue = hue
+====
+>>>>
+
+<<<< scootbar/payload.blood  # read_node
+        if text.len() > MAX { return "longer than ${MAX} bytes" }
+====
+        if text.len() >= MAX { return "longer than ${MAX} bytes" }
+>>>>
+
+<<<< scootbar/pointer.blood  # Pointer.enter
+    p.rolled = 0
+    p.notches = 0
+====
+    p.rolled = 0
+    p.notches = 1
+>>>>
+
+<<<< scootbar/pulse_wire.blood  # device_info
+    if r.bad || d[at] == 0 || d[at].to_u64() > MAX_CHANNELS { return .None }
+====
+    if r.bad || d[at] == 0 && d[at].to_u64() > MAX_CHANNELS { return .None }
+>>>>
+
+<<<< scootbg/daemon.blood  # Daemon.output_event
+    } else if e.opcode == 4 { b.heads[n].screen.coming.name = .Some(b.text(e, 0)) } else if e.opcode == 5 { b.heads[n].screen.coming.about = .Some(b.text(e, 0)) }
+====
+    } else if e.opcode == 4 { b.heads[n].screen.coming.name = .Some(b.text(e, 0)) } else if e.opcode == 5 { b.heads[n].screen.coming.about = .Some(b.text(e, 1)) }
+>>>>
+
+<<<< scootbg/field.blood  # light_of
+                    sum += 54 * line[at + 2].to_u64() + 183 * line[at + 1].to_u64() + 19 * line[at].to_u64()
+====
+                    sum += 55 * line[at + 2].to_u64() + 183 * line[at + 1].to_u64() + 19 * line[at].to_u64()
+>>>>
+
+<<<< scootbg/picture.blood  # place_picture
+            Placing { crop: Area { x: (p.w - s.w) / 2, y: (p.h - s.h) / 2, w: s.w, h: s.h }, size: s, at: Size { w: (o.w - s.w) / 2, h: (o.h - s.h) / 2 } }
+====
+            Placing { crop: Area { x: (p.w - s.w) / 2, y: (p.h - s.h) / 3, w: s.w, h: s.h }, size: s, at: Size { w: (o.w - s.w) / 2, h: (o.h - s.h) / 2 } }
+>>>>
+
+<<<< scootbg/request.blood  # Fields.shown
+        if text == "false" { p.still = true } else if text != "true" { fail refuse("`animate` is `true` or `false` (absent animates), not ${scootkit.words.debug(text)}") }
+====
+        if text != "false" { p.still = true } else if text != "true" { fail refuse("`animate` is `true` or `false` (absent animates), not ${scootkit.words.debug(text)}") }
+>>>>
+
+<<<< scootbg/state.blood  # Kept.line
+        if name.len() > MAX_WORKSPACE_NAME || name.contains("\0") { fail skip("the workspace name is empty, past ${MAX_WORKSPACE_NAME} bytes, or has a NUL byte") }
+====
+        if name.len() > MAX_WORKSPACE_NAME && name.contains("\0") { fail skip("the workspace name is empty, past ${MAX_WORKSPACE_NAME} bytes, or has a NUL byte") }
+>>>>
+
+<<<< scootbg/values.blood  # read_angle
+    .Some(if turned < 0.0 { turned + 360.0 } else if turned == 0.0 { 0.0 } else { turned })
+====
+    .Some(if turned <= 0.0 { turned + 360.0 } else if turned == 0.0 { 0.0 } else { turned })
+>>>>
+
+<<<< scoot/drag.blood  # World.data_offer_request
+            if o.action == 0 || o.finished { w.fail(c, id, scoot.wl_data_offer.ERROR_INVALID_FINISH, "nothing to finish"); return }
+====
+            if o.action == 0 && o.finished { w.fail(c, id, scoot.wl_data_offer.ERROR_INVALID_FINISH, "nothing to finish"); return }
+>>>>
+
+<<<< scoot/log.blood  # least
+        for b in std.bytes.of_str(name) { if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' || b == '-' || b == ':') { return .Info } }
+====
+        for b in std.bytes.of_str(name) { if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' && b == '_' || b == '-' || b == ':') { return .Info } }
+>>>>
+
+<<<< scoot/sheet.blood  # Sheet.alone
+pub fn Sheet.alone(s: Sheet, key: u32) -> u32 { if key.to_u64() < s.plain.len() { s.plain[key] } else { 0 } }
+====
+pub fn Sheet.alone(s: Sheet, key: u32) -> u32 { if key.to_u64() < s.plain.len() { s.plain[key] } else { 1 } }
+>>>>

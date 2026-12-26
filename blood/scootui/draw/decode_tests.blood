@@ -9,6 +9,9 @@ test "a backdrop is the middle of its picture, blurred, and as light as that" {
     let middle = soft(from, 50, 50)
     assert middle.width == middle.height && middle.pixels.len() == (middle.width * middle.height).to_u64()
     for p in middle.pixels { assert p == 0xff646464 }
+    // However narrow the part of it, it has a column.
+    let narrow = soft(from, 1, 500)
+    assert narrow.width == 1 && narrow.height > 1
     // Whole, it goes from dark to light and no row is another.
     let whole = soft(from, 180, 60)
     let (w, h) = (whole.width.to_u64(), whole.height.to_u64())
