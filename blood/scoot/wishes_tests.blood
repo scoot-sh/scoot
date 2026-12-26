@@ -270,7 +270,7 @@ test "a dialog is modal until its object goes" {
     assert e.go() == "" && !e.w.windows[0].modal && e.w.windows[0].dialog == 0
 }
 
-priv fn measures() needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
+priv fn measures() needs { scoot.sys.Sys, std.os.Libc, std.sys.Fs } fails { std.os.Errno } {
     for (n, good) in [(0u64, false), (1535, false), (1536, true), (1537, false)] {
         let fd = scoot.sys.Sys.memfd_create(c"ramp", 1)?
         if n > 0 { let _ = std.os.Libc.write(fd, Vec.zeroed_u8(n))? }
@@ -280,7 +280,7 @@ priv fn measures() needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
 }
 
 test "a gamma table is as long as it says, neither shorter nor longer" {
-    provide { scoot.sys.Sys, std.os.Libc } { measures() catch { _ => assert false } }
+    provide { std.sys.Host, scoot.sys.Sys, std.os.Libc } { measures() catch { _ => assert false } }
 }
 
 test "who watches the outputs is told where one goes, not only where it began" {

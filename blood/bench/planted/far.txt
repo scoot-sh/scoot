@@ -159,7 +159,7 @@ if s.may_bind(by) {
 >>>>
 
 <<<< scoot/remote.blood
-                scoot.sys.close(fd)
+                s.world.closing.push(fd)
 
 ====
  

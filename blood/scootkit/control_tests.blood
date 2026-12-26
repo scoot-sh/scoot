@@ -177,6 +177,24 @@ test "a claimed socket answers, refuses a second daemon, and is gone after" {
     }
 }
 
+test "nobody passes a file over the control socket, where the kernel can refuse one" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let r = room(Limits {})?
+        let call = Call.to(r.path, "one\n")?
+        r.server.accept()
+        // Kernels before 6.16 cannot.
+        if (std.os.Libc.setsockopt(call.socket(), 1, 83, std.os.SockOpt { value: 0 }, 4) ?? -1) == 0 {
+            let m = scootkit.sys.Message.new()
+            assert (try { m.send(call.socket(), b"two\n", call.socket())?; 0 } catch { std.os.Errno { code } => code }) == std.os.EPERM
+        }
+        r.server.receive(0)
+        let line: Vec<u8> = []
+        assert r.server.next_line(0, mut line) && line.view_of().eq(b"one") && !r.server.next_line(0, mut line)
+        call.close()
+        r.close()
+    }
+}
+
 test "a subscriber with room to be behind gets every line in order, and is tried once more before it goes" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let r = room(move Limits { behind: 3 << 20 })?

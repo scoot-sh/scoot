@@ -93,7 +93,7 @@ namespace scoot.server
 
 /// Reads what gamma tables came in, and gives them to the screens. A pipe that
 /// has nothing yet does not keep us waiting.
-fn Server.mind_ramps(mut s: Server) needs { scoot.drm.Kernel, scootkit.sys.Sys, scoot.sys.Sys, std.os.Libc } {
+fn Server.mind_ramps(mut s: Server) needs { scoot.drm.Kernel, scootkit.sys.Sys, scoot.sys.Sys, std.os.Libc, std.sys.Fs } {
     // First, as who comes next may have sent one already.
     if !s.world.plain.is_empty() { for id in std.mem.replace(mut s.world.plain, []) { let _ = s.tint(id, []) } }
     if s.world.ramps.is_empty() { return }
@@ -118,8 +118,9 @@ priv fn Server.tint(mut s: Server, id: u64, table: Vec<u8>) -> bool needs { scoo
 namespace scoot.sys
 
 /// The `n` bytes that can be read from `fd` at once, if there are no more and no
-/// fewer.
-pub fn just(fd: i32, n: u64) -> Option<Vec<u8>> needs { Sys, std.os.Libc } {
+/// fewer. Not of a file whose disk may not answer.
+pub fn just(fd: i32, n: u64) -> Option<Vec<u8>> needs { Sys, std.os.Libc, std.sys.Fs } {
+    if !is_prompt(fd) { return .None }
     let _ = Sys.fcntl(fd, 4, 0x800) ?? 0
     let into = Vec.zeroed_u8(n + 1)
     let at: u64 = 0

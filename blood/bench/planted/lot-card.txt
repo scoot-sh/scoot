@@ -258,7 +258,7 @@ ASTRAY_NS
 >>>>
 
 <<<< scoot/xserver.blood  # Server.mind_x
-                    scoot.sys.close(s.xserver.flows[i].fd)
+                    s.world.closing.push(s.xserver.flows[i].fd)
 ====
 >>>>
 

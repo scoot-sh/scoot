@@ -18,7 +18,7 @@ touches your session, or asks this machine's PAM.
 | packages, versions, the order of functions | `package/` | `package.sh`, `version.sh`, `distro.sh`, `order.py` |
 | D-Bus, the portal, or anything's speed | `speed/` | `all-speed.py` (the table of `../SPEED.md`), `speed.py` (time, memory and size of every program), `app-cost.py`, `blend.py` (a frame), `build-times.py` (building and testing, against Rust), `dbus.sh`, `portal.sh`, `ends.sh` (signals), `parity.py` (names of everything), `last-lines.py` (rows of `../PARITY.md` that no test holds) |
 | what the site says | `pages/` | `pages.py RUST BLOOD [PART...]` reads the tables and examples of `site/` and does them with both programs: settings, keys, commands, requests, protocols, limits; `wrong-pages.txt` |
-| what files, clients and buses can do to a program | `hostile/` | `run.sh BIN`, `soak.py` (does a desktop that is used for hours grow), `door.py` (a program with no descriptor left), `stuck-disk.py` (a disk that does not answer), `wrong-start.py` and `wrong-settings.py` (a wrong line in a settings file) |
+| what files, clients and buses can do to a program | `hostile/` | `run.sh BIN`, `soak.py` (does a desktop that is used for hours grow), `door.py` (a program with no descriptor left), `stuck-disk.py` (a disk that does not answer), `stuck-files.py` (a client's files that never close), `wrong-start.py` and `wrong-settings.py` (a wrong line in a settings file) |
 
 `probes/` has small programs, in Blood and Rust, that the scripts run where no whole program would do.
 

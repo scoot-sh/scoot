@@ -209,7 +209,7 @@ priv fn Server.end_x(mut s: Server, why: str) needs { Machine, std.Unsafe } {
 priv fn Server.bring_down(mut s: Server, order: scoot.xlife.Order, was_ready: bool, why: str) needs { Machine, std.Unsafe } {
     let c = s.world.x.client
     s.world.lose_x()
-    for p in s.world.x.pastes { scoot.sys.close(p.fd) }
+    for p in s.world.x.pastes { s.world.closing.push(p.fd) }
     s.world.x.pastes.clear()
     if c != scoot.world.NONE { s.hang_up(c.to_u64()) }
     s.drop_x_ends()
@@ -224,7 +224,7 @@ priv fn Server.bring_down(mut s: Server, order: scoot.xlife.Order, was_ready: bo
 }
 
 priv fn Server.drop_x_ends(mut s: Server) needs { std.os.Libc } {
-    for f in s.xserver.flows { scoot.sys.close(f.fd) }
+    for f in s.xserver.flows { s.world.closing.push(f.fd) }
     s.xserver.flows.clear()
     for fd in [s.xserver.wire, s.xserver.ready] { if fd >= 0 { scoot.sys.close(fd) } }
     s.xserver.wire = -1
@@ -247,7 +247,7 @@ priv fn Server.shut_x_doors(mut s: Server) needs { std.os.Libc } {
 /// The session ends, and it with it.
 fn Server.close_x(mut s: Server) needs { std.os.Libc, scootkit.sys.Sys } {
     s.drop_x_ends()
-    for p in s.world.x.pastes { scoot.sys.close(p.fd) }
+    for p in s.world.x.pastes { s.world.closing.push(p.fd) }
     let leaving: Vec<scootkit.proc.Child> = []
     s.xserver.child.dismiss(mut leaving)
     s.shut_x_doors()
@@ -315,6 +315,8 @@ fn Server.mind_x(mut s: Server) needs { Machine, std.Unsafe } {
         if !s.world.x.wm.news.is_empty() { s.bury() }
         provide { LiveKin } { s.world.hear_x() }
         for p in std.mem.replace(mut s.world.x.pastes, []) {
+            // Writing to a file of the client's own disk could stall everyone.
+            if !scoot.sys.is_prompt(p.fd) { s.world.closing.push(p.fd); s.world.x.wm.stop(p.id); continue }
             std.os.fcntl_nonblocking(p.fd, true) ?? ()
             s.xserver.flows.push(Flow { id: p.id, fd: p.fd, from_x: true })
         }
@@ -323,7 +325,7 @@ fn Server.mind_x(mut s: Server) needs { Machine, std.Unsafe } {
                 .Piece(id) => if s.xserver.flows.find_index({ f => f.id == id }) is .Some(i) { s.pour(i, 0) }
                 .Send(id) => s.fetch(id)
                 .Ended(id) => if s.xserver.flows.find_index({ f => f.id == id }) is .Some(i) {
-                    scoot.sys.close(s.xserver.flows[i].fd)
+                    s.world.closing.push(s.xserver.flows[i].fd)
                     let _ = s.xserver.flows.try_remove(i)
                 }
                 _ => {}

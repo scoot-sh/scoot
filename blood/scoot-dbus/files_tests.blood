@@ -46,6 +46,17 @@ test "each message has its own descriptors, and what is left is given back" {
     assert c.spent == [41, 42]
 }
 
+test "whoever takes descriptors closes himself what nobody took" {
+    provide { std.sys.Host, std.os.Libc, sys.Sys } {
+        let l = Link.open_for_files(.Unusable, 1 << 20)
+        l.socket = std.os.into_raw(std.os.open("/dev/null", std.os.O_RDONLY, 0)?)
+        l.conn.spent.push(4000)
+        let _ = l.finish()
+        assert l.left == [4000] && l.conn.spent.is_empty()
+        l.close()
+    }
+}
+
 test "an answer that nobody waits for has its descriptor given back" {
     let c = taking()
     assert c.give_up(1) == .Some(1)

@@ -295,14 +295,16 @@ s.lines[i].fds.len() > 1000 * s.most_loose
 >>>>
 
 <<<< scoot/server.blood
-        if fd >= 0 { scoot.sys.close(fd) }
+        s.closer.take(fd)
     }
     s.world.closing.clear()
-}
+    s.closer.mind()
+    if
 ====
     }
     s.world.closing.clear()
-}
+    s.closer.mind()
+    if
 >>>>
 
 <<<< scoot/server.blood
