@@ -26,7 +26,7 @@ placeholder = "-"
 icon = "q"
 show-text = false
 [exec.count]
-command = ["sh", "-c", "echo start >> @W/starts; echo one; sleep 0.3; echo two; echo ' @LAST '; exec sleep 1000"]
+command = ["sh", "-c", "echo start >> @W/starts; echo one; sleep 0.3; printf 'two\\n @LAST \\n'; exec sleep 1000"]
 [exec.json]
 command = ["sh", "-c", "echo '{\"text\":\"j\",\"class\":\"warn\",\"icon\":\"z\",\"tooltip\":\"tip\"}'; echo 'not json'; exec sleep 1000"]
 format = "json"
