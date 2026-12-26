@@ -1693,7 +1693,7 @@ pub fn Checker.start(mut c: Checker) -> str needs { std.sys.Env, std.os.Libc, sc
 >>>>
 
 <<<< scootlock/lock.blood  # run
-        l.dress(options.font, mut reach)
+        l.dress(options.font, person.login, mut reach)
 ====
 >>>>
 

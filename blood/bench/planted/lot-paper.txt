@@ -1079,7 +1079,7 @@ at: words[4].clone()
 >>>>
 
 <<<< scootkit/mounts.blood  # an overlay is local whatever it lies on
-if layers.len() > 0 { m.all[i].local = !layers.any({ x => (m.goes(x) ?? "?") != "" }) }
+if layers.len() > 0 { m.all[i].local = !layers.any({ x => (m.goes_below(x) ?? "?") != "" }) }
 ====
 if layers.len() > 0 { m.all[i].local = true }
 >>>>
@@ -1164,24 +1164,6 @@ if false && a.stage is .Failed { why }
     // Who waits
 >>>>
 
-<<<< scootlock/lock.blood  # a home whose disk does not answer is read all the same
-let home = !reach.all(homes).any({ a => !a })
-====
-let home = true
->>>>
-
-<<<< scootlock/lock.blood  # the built-in look also where the home can be read
-let home = !reach.all(homes).any({ a => !a })
-====
-let home = false
->>>>
-
-<<<< scootlock/lock.blood  # no font at all when the home is silent, though one is given
-if !home && font == "" {
-====
-if !home {
->>>>
-
 <<<< scootui/keyboard.blood  # a far table is read at the first dead key
     k.later = .Done
     let .Some(c) = k.context else { return silent }
@@ -1201,24 +1183,10 @@ any: any || has_own_table() }
 any: any }
 >>>>
 
-<<<< scootkit/reach.blood  # what a helper did not speak of is taken for read
-if k < said.len() && said[k] == 'y' { out[i] = true }
-====
-if k >= said.len() || said[k] == 'y' { out[i] = true }
->>>>
-
 <<<< scootkit/reach.blood  # a silent disk is asked again each time
 if at == "" || r.dead.contains(at) { continue }
 ====
 if at == "" { continue }
->>>>
-
-<<<< scootkit/reach.blood  # whoever asks waits as long as the disk
-if now >= until { break }
-        let fds
-====
-if false { break }
-        let fds
 >>>>
 
 <<<< scootkit/reach.blood  # one that hangs takes the time of all others
@@ -1235,4 +1203,78 @@ if paths.len() - at > 1 { 2 } else { 1 }
         break
     }
     0
+>>>>
+
+<<<< scootui/draw/look.blood  # the look is read whatever its disk does
+if !reach.answers(path) { return Loaded
+====
+if false { return Loaded
+>>>>
+
+<<<< scoot-greet/present.blood  # the login reads a wallpaper whatever its disk does
+if !reach.answers(path) { UNREACHED.clone() }
+====
+if false { UNREACHED.clone() }
+>>>>
+
+<<<< scootui/fonts.blood  # a given font is read whatever its disk does
+if !reach.answers(w.given) {
+====
+if false {
+>>>>
+
+<<<< scootui/fonts.blood  # the look's font file is read whatever its disk does
+= if reach.answers(w.file) {
+====
+= if true {
+>>>>
+
+<<<< scootui/fonts.blood  # the user's font folders are listed whatever their disk does
+if near[i] && !f.usual.contains(all[i]) && is_folder(all[i]) { f.usual
+====
+if !f.usual.contains(all[i]) && is_folder(all[i]) { f.usual
+>>>>
+
+<<<< scootui/fontconfig.blood  # fontconfig's files are read whatever their disk does
+|| s.read.contains(path) || !reach.answers(path) { return }
+====
+|| s.read.contains(path) { return }
+>>>>
+
+<<<< scootui/fontconfig.blood  # fontconfig's folder is looked at whatever its disk does
+if reach.answers("${d}/${path}") && readable(
+====
+if readable(
+>>>>
+
+<<<< scootkit/reach.blood  # whoever cannot ask takes the disk for silent
+if if k < said.len() { said[k] == 'y' } else { !late } {
+====
+if k < said.len() && said[k] == 'y' {
+>>>>
+
+<<<< scootkit/reach.blood  # a disk that is silent too long is taken for read
+if if k < said.len() { said[k] == 'y' } else { !late } {
+====
+if k >= said.len() || said[k] == 'y' {
+>>>>
+
+<<<< scootkit/reach.blood  # whoever asks waits as long as the disk
+if now >= until { return Heard
+====
+if false { return Heard
+>>>>
+
+<<<< scootkit/mounts.blood  # an overlay from the early start is far
+if now is .Some(_) { return now }
+====
+return now
+>>>>
+
+<<<< scootkit/mounts.blood  # an overlay whose folders nobody finds is local
+return m.goes(path[e.len() - 1..path.len()].clone()) } }
+    .None
+====
+return m.goes(path[e.len() - 1..path.len()].clone()) } }
+    .Some("")
 >>>>

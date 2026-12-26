@@ -96,9 +96,7 @@ fn hold(options: scootlock.cli.Options, checker: [str], person: secret.person.Pe
         // Only now what may take time: the compositor covers the screens. Nothing of
         // it is needed to open them again, so none of it may keep them shut.
         let reach = scootkit.reach.new()
-        l.dress(options.font, mut reach)
-        let fault = scootui.draw.decode.face_of(person.login, mut l.kit.avatar)
-        if fault != "" { warn("the avatar: ${fault}; showing the initials") }
+        l.dress(options.font, person.login, mut reach)
         while l.end is .None {
             l.before()?
             l.turn.wait(std.sys.Clock.now())
@@ -143,24 +141,23 @@ fn Locker.shut(mut l: Locker) {
     for i in 0..l.shell.outputs.len() { l.cover(l.shell.outputs[i].id) }
 }
 
-/// Loads what the screen is drawn with. A home whose disk does not answer is left alone.
-fn Locker.dress(mut l: Locker, font: str, mut reach: scootkit.reach.Reach) needs { scootui.keyboard.Xkb, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+/// Loads what the screen is drawn with, as far as it is on disks that answer.
+fn Locker.dress(mut l: Locker, font: str, login: str, mut reach: scootkit.reach.Reach) needs { scootui.keyboard.Xkb, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    let loaded = scootui.draw.look.Look.reached(mut reach)
+    for note in loaded.notes { warn("look: ${note}") }
+    l.kit.look = loaded.look.clone()
     if l.shell.keyboard.heed_own(mut reach) { warn("XCompose: its disk does not answer; dead keys are the system's") }
-    let homes: Vec<str> = []
-    for name in ["HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "SCOOT_LOOK_STATE"] { if std.sys.Env.var(name) is .Some(p) { if p.starts_with("/") { homes.push(p) } } }
-    let home = !reach.all(homes).any({ a => !a })
-    if home {
-        let loaded = scootui.draw.look.Look.load()
-        for note in loaded.notes { warn("look: ${note}") }
-        l.kit.look = loaded.look.clone()
-    } else { warn("the home folder's disk does not answer; the lock screen has the built-in look") }
-    // Fonts are looked for in the home folder too.
-    if !home && font == "" { warn("no font is looked for; the lock screen draws without text") } else { try {
-        let (text, note) = l.kit.look.letters(font)?
+    try {
+        let (text, note) = l.kit.look.letters(font, mut reach)?
         l.kit.text = move text
         if note != "" { warn("font: ${note}") }
-    } catch { scootui.fonts.None { why } => warn("no font (${why}); the lock screen draws without text") } }
+    } catch { scootui.fonts.None { why } => warn("no font (${why}); the lock screen draws without text") }
+    if reach.answers(scootui.draw.decode.FACES) {
+        let fault = scootui.draw.decode.face_of(login, mut l.kit.avatar)
+        if fault != "" { warn("the avatar: ${fault}; showing the initials") }
+    } else { warn("the avatar: its disk does not answer; showing the initials") }
     l.pictures = scootlock.backdrop.folder()
+    if !reach.answers(l.pictures) { l.pictures = "" }
     try { l.clock_timer = std.os.into_raw(scootkit.sys.timer()?) } catch { std.os.Errno { .. } => warn("no clock timer: the time stands still") }
     l.tick()
 }
@@ -519,7 +516,7 @@ priv fn Locker.compose(mut l: Locker, now: u64) {
 }
 
 /// Brings every output up to date, as far as each may be drawn on now.
-priv fn Locker.present(mut l: Locker, now: u64) needs { secret.line.Pages, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } fails { scootui.shell.Lost } {
+priv fn Locker.present(mut l: Locker, now: u64) needs { std.sys.Clock, secret.line.Pages, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } fails { scootui.shell.Lost } {
     let ms = (now - l.started) / 1_000_000
     for v in mut l.views { v.on.stir(l.shell, ms) }
     let owed = false

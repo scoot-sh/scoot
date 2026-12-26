@@ -172,9 +172,9 @@ next != 'd'
 >>>>
 
 <<<< scootui/fontconfig.blood
-if s.read.len() >= MAX_FILES || s.read.contains(path) { return }
+if s.read.len() >= MAX_FILES || s.read.contains(path) || !reach.answers(path) { return }
 ====
-if s.read.len() >= MAX_FILES { return }
+if s.read.len() >= MAX_FILES || !reach.answers(path) { return }
 >>>>
 
 <<<< scootui/icons.blood

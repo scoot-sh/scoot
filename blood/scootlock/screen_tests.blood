@@ -557,7 +557,7 @@ test "the lock opens although nothing of the home can be read" {
                     let r = locked(1)?
                     let reach = if silent { scootkit.reach.pretend(dir, "") } else { scootkit.reach.new() }
                     r.l.kit.text = scootui.draw.text.Text.none()
-                    r.l.dress(scootui.test_fonts.dejavu(), mut reach)
+                    r.l.dress(scootui.test_fonts.dejavu(), "ada", mut reach)
                     assert r.l.kit.text.measure(b"Password", scootui.draw.text.Run { em: 15.0, weight: 400 }) > 0
                     assert (r.l.kit.look.radius == 3) != silent
                     r.go(50)?

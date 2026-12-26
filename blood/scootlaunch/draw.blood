@@ -190,7 +190,7 @@ fn Panel.place(p: Panel, i: u64) -> scootui.draw.geom.Rect {
 
 /// Paints what changed and shows it as it is at `now`; what the compositor is not
 /// ready for waits for the next call.
-pub fn Panel.show(mut p: Panel, mut sh: scootui.shell.Shell, id: u32, now: u64) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } fails { scootui.shell.Lost } {
+pub fn Panel.show(mut p: Panel, mut sh: scootui.shell.Shell, id: u32, now: u64) needs { std.sys.Clock, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } fails { scootui.shell.Lost } {
     if p.size.width == 0 || !sh.may(id) { return }
     p.motion.come(now)
     p.renew(now)
@@ -240,7 +240,7 @@ priv fn Panel.touch(p: Panel) -> Option<scootui.draw.geom.Rect> {
 }
 
 /// Finds what is to look different, and paints it if the panel is kept.
-fn Panel.renew(mut p: Panel, now: u64) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } {
+fn Panel.renew(mut p: Panel, now: u64) needs { std.sys.Clock, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } {
     p.plan(now)
     for i in 0..p.now.len() {
         if i < p.was.len() && p.was[i] == p.now[i] { continue }
@@ -270,7 +270,7 @@ priv fn sized(mut l: scootui.draw.layer.Layer, height: i64) {
 }
 
 /// Paints one part, the shadow under it.
-fn Panel.paint(mut p: Panel, i: u64, at: scootui.draw.geom.Rect) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } {
+fn Panel.paint(mut p: Panel, i: u64, at: scootui.draw.geom.Rect) needs { std.sys.Clock, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } {
     if p.part(i) is .Some(part) {
         p.paint_part(part, at.y - p.at.y, at.h)
         while scootui.spare.mend(mut p.text) { p.paint_part(part, at.y - p.at.y, at.h) }

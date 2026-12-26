@@ -12,7 +12,7 @@ fn panel(kind: scootlaunch.layout.Kind, names: [str], of: scootlaunch.ui.Of) -> 
 }
 
 /// Every part as it is now, one below the other.
-fn Panel.whole(mut p: Panel) -> Vec<u8> needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } {
+fn Panel.whole(mut p: Panel) -> Vec<u8> needs { std.sys.Clock, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } {
     let out: Vec<u8> = []
     p.plan(0)
     for i in 0..p.now.len() {
@@ -25,7 +25,7 @@ fn Panel.whole(mut p: Panel) -> Vec<u8> needs { std.sys.Fs, std.os.Libc, scootki
 }
 
 @budget(max_heap_allocs: 0)
-fn again(mut p: Panel, k: u32) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } {
+fn again(mut p: Panel, k: u32) needs { std.sys.Clock, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } {
     let _ = p.ui.key(k, false, b"")
     p.plan(0)
     for i in 1..p.now.len() { p.paint(i, p.place(i)) }
@@ -42,7 +42,7 @@ test "going through the rows takes no memory once their letters are known" {
 }
 
 /// How dark the panel's first pixel is, outside its round corner, on a surface with `more` room around it.
-fn Panel.corner(mut p: Panel, more: i64) -> u8 needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } {
+fn Panel.corner(mut p: Panel, more: i64) -> u8 needs { std.sys.Clock, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } {
     p.resize(scootui.shell.Size { width: p.broad + more, height: p.tall + more, scale120: 120 })
     p.plan(0)
     p.paint(1, p.place(1))

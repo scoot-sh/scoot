@@ -30,8 +30,8 @@ priv struct App {
     over: bool = false
 }
 
-priv fn font() -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
-    try { scootui.fonts.choose(scootui.fonts.Wish { given: std.sys.Env.var("PANEL_FONT") ?? "" }, { files => try scootui.draw.text.Text.open(files.regular, true) })?.files.regular.clone() } catch { scootui.fonts.None { .. } => "" }
+priv fn font() -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    try { scootui.fonts.choose(scootui.fonts.Wish { given: std.sys.Env.var("PANEL_FONT") ?? "" }, mut scootkit.reach.new(), { files => try scootui.draw.text.Text.open(files.regular, true) })?.files.regular.clone() } catch { scootui.fonts.None { .. } => "" }
 }
 
 priv fn run() needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost, scootui.draw.font.Unusable } {

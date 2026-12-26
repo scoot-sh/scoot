@@ -75,7 +75,7 @@ fn Greeter.hand_over(mut g: Greeter, id: u32) needs { std.os.Libc, scootkit.sys.
     }
 }
 
-fn Greeter.show_people(mut g: Greeter) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+fn Greeter.show_people(mut g: Greeter) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
     g.trim.people.stale = false
     let rect = g.trim.people.rect
     if rect.is_empty() { return }

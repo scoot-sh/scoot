@@ -124,9 +124,10 @@ pub fn Screen.on(socket: i32, c: Config, move look: Look, font: str, gap: i64) -
 }
 
 /// The font to draw with, and its files: the one given, or the look's.
-priv fn font_for(given: str, look: Look, mut said: Vec<str>) -> (scootui.draw.text.Text, scootui.draw.text.Files) needs { std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { Blind } {
+priv fn font_for(given: str, look: Look, mut said: Vec<str>) -> (scootui.draw.text.Text, scootui.draw.text.Files) needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { Blind } {
     let wish = scootui.fonts.Wish { given: given.clone(), file: look.font_file.clone(), family: look.font.clone(), bold: true }
-    let c = scootui.fonts.choose(wish, { files => try scootui.draw.text.Text.of(files, look.weights()) }) catch { scootui.fonts.None { why } => fail Blind { why } }
+    let reach = scootkit.reach.new()
+    let c = scootui.fonts.choose(wish, mut reach, { files => try scootui.draw.text.Text.of(files, look.weights()) }) catch { scootui.fonts.None { why } => fail Blind { why } }
     if c.said() != "" { said.push(c.said()) }
     let files = c.files.clone()
     (c.font, files)
@@ -152,7 +153,7 @@ priv fn Screen.put_by(mut s: Screen) needs { std.os.Libc, scootkit.sys.Sys, secr
 }
 
 /// New settings, or a new look.
-pub fn Screen.follow(mut s: Screen, c: Config, look: Option<Look>, gap: i64, now: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
+pub fn Screen.follow(mut s: Screen, c: Config, look: Option<Look>, gap: i64, now: u64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
     s.c = c.clone()
     s.gap = gap
     if look is .Some(l) {
@@ -367,7 +368,7 @@ pub fn Screen.old(s: Screen, wall: u64) -> bool { if s.scene.stack.stale is .Som
 
 /// Lays the desk's cards out again. `fresh` are those that came or changed,
 /// `gone` those that went.
-pub fn Screen.refresh(mut s: Screen, desk: Desk, fresh: [u32], gone: [(u32, Reason)], now: u64, wall: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Zone, secret.line.Pages } {
+pub fn Screen.refresh(mut s: Screen, desk: Desk, fresh: [u32], gone: [(u32, Reason)], now: u64, wall: u64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Zone, secret.line.Pages } {
     s.stale = false
     if desk.cards.len() == 0 && s.surface == 0 {
         // They went while there was no output.
@@ -417,8 +418,12 @@ pub fn Screen.refresh(mut s: Screen, desk: Desk, fresh: [u32], gone: [(u32, Reas
 }
 
 /// Reads the font, if that is not done.
-pub fn Screen.letters(mut s: Screen) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } fails { scootui.draw.font.Unusable } {
-    if !s.brush.text.is_open() { s.take_font(scootui.draw.text.Text.of(s.found, s.closet.look.weights())?) }
+pub fn Screen.letters(mut s: Screen) needs { std.sys.Env, std.sys.Clock, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } fails { scootui.draw.font.Unusable } {
+    if !s.brush.text.is_open() {
+        let reach = scootkit.reach.new()
+        if !reach.answers(s.found.regular) { fail scootui.draw.font.Unusable { why: "its disk does not answer" } }
+        s.take_font(scootui.draw.text.Text.of(s.found, s.closet.look.weights())?)
+    }
 }
 
 priv fn Screen.worn(s: Screen) -> Dress {

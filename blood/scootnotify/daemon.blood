@@ -220,7 +220,7 @@ priv fn House.show(mut h: House, t: Now) needs { std.sys.Stdio, std.sys.Clock, s
 }
 
 /// The same for the center.
-priv fn House.show_center(mut h: House, ns: u64, t: Now) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Zone, secret.line.Pages } fails { scootui.shell.Lost } {
+priv fn House.show_center(mut h: House, ns: u64, t: Now) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Zone, secret.line.Pages } fails { scootui.shell.Lost } {
     h.screen[0].center_shown()
     if h.screen[0].pane.looked {
         h.screen[0].pane.looked = false

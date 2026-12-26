@@ -49,26 +49,33 @@ pub fn Reach.all(mut r: Reach, paths: [str]) -> Vec<bool> needs { std.sys.Clock,
     }
     if far.len() == 0 { return out }
     let said: Vec<u8> = []
+    let late = false
     if (try scootkit.proc.start(argv, [], true)) is .Ok(child) {
-        said = hear(child.out, far.len(), r.ms + GRACE_MS)
+        let heard = hear(child.out, far.len(), r.ms + GRACE_MS)
+        late = heard.late
+        said = heard.said
         // That one can always be ended.
         child.kill()
     }
     for k in 0..far.len() {
         let (i, at) = far[k].clone()
-        if k < said.len() && said[k] == 'y' { out[i] = true } else if !r.dead.contains(at) { r.dead.push(at) }
+        // Who cannot ask, as when nothing can be started, has heard nothing bad of the disk.
+        if if k < said.len() { said[k] == 'y' } else { !late } { out[i] = true } else if !r.dead.contains(at) { r.dead.push(at) }
     }
     out
 }
 
+/// `late`: the time was over before all was said.
+priv struct Heard { said: Vec<u8> = [], late: bool = false }
+
 /// What is said at `fd` until `count` bytes are there, it ends, or the time is over.
-priv fn hear(fd: i32, count: u64, ms: u64) -> Vec<u8> needs { std.sys.Clock, std.os.Libc } {
+priv fn hear(fd: i32, count: u64, ms: u64) -> Heard needs { std.sys.Clock, std.os.Libc } {
     let said: Vec<u8> = []
     let until = std.sys.Clock.now() + ms * 1_000_000
     let part: [u8; 64] = [0; 64]
     while said.len() < count {
         let now = std.sys.Clock.now()
-        if now >= until { break }
+        if now >= until { return Heard { said, late: true } }
         let fds = std.os.poll_batch(fd, 1)
         let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), ((until - now) / 1_000_000 + 1).to_i32()) ?? 0
         let got: i64 = try { std.os.Libc.read(fd, mut part)? } catch {
@@ -77,7 +84,7 @@ priv fn hear(fd: i32, count: u64, ms: u64) -> Vec<u8> needs { std.sys.Clock, std
         if got <= 0 { break }
         said.push_bytes(part[0..got.to_u64()])
     }
-    said
+    Heard { said }
 }
 
 /// What the other processes do, if `args` have one of the words; else nothing.
@@ -111,7 +118,7 @@ priv fn watch(args: [str], out: i32) -> u8 needs { std.sys.Clock, std.sys.Env, s
         let child = scootkit.proc.start(argv, [], true) catch { std.os.Errno { .. } => return 1 }
         // One that hangs gets half of what is left, so that others have a chance.
         let part = (until - now) / 1_000_000 / if paths.len() - at > 1 { 2 } else { 1 }
-        let said = hear(child.out, paths.len() - at, part)
+        let said = hear(child.out, paths.len() - at, part).said
         child.end()
         std.os.write_raw_all(out, said) catch { std.os.Errno { .. } => return 1 }
         at += said.len()

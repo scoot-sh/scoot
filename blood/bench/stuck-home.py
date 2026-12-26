@@ -35,12 +35,22 @@ def dead_keys(kind):
     return scene
 
 
+def link(name, told=True):
+    def scene(room, disk, program):
+        at = room.dir + "/home/" + name
+        os.makedirs(os.path.dirname(at))
+        os.symlink(room.dir + "/disk/looked-up", at)
+        return lock(room, disk, program, room.dir + "/home", "looked-up", told)
+
+    return scene
+
+
 def whole(room, disk, program):
     return lock(room, disk, program, room.dir + "/disk/looked-up", "looked-up")
 
 
-def lock(room, disk, program, home, kind):
-    """How long until the field is there."""
+def lock(room, disk, program, home, kind, told=True):
+    """How long until the field is there. `told`: it has to say what is not there."""
     env = {k: v for k, v in room.env.items() if not k.startswith("XDG_") or k == "XDG_RUNTIME_DIR"}
     env.update(HOME=home, LANG="en_US.UTF-8")
     os.mkdir(room.dir + "/bin")
@@ -50,8 +60,7 @@ def lock(room, disk, program, home, kind):
     os.chmod(room.dir + "/bin/scootlock-check", 0o755)
     ours, theirs = os.pipe()
     began = time.monotonic()
-    font = os.environ.get("SCOOT_TEST_FONTS")
-    locker = subprocess.Popen([room.dir + "/bin/scootlock", "--ready-fd", str(theirs), *(["--font", font + "/dejavu/DejaVuSans.ttf"] if font else [])], env=env, pass_fds=[theirs], stdout=room.said, stderr=subprocess.PIPE)
+    locker = subprocess.Popen([room.dir + "/bin/scootlock", "--ready-fd", str(theirs)], env=env, pass_fds=[theirs], stdout=room.said, stderr=subprocess.PIPE)
     os.close(theirs)
     try:
         there, _, _ = select.select([ours], [], [], SOON)
@@ -69,14 +78,16 @@ def lock(room, disk, program, home, kind):
             said = locker.communicate(timeout=1)[1].decode()
         except subprocess.TimeoutExpired:
             raise Wrong("what it left behind keeps its messages open")
-        if "does not answer" not in said:
+        if told and "does not answer" not in said:
             raise Wrong("it does not say what it does without: " + said)
+        if "without text" in said:
+            raise Wrong("it draws no text: " + said)
         return f"the field is there after {took * 1000:.0f} ms"
     finally:
         locker.kill()
 
 
-SCENES = [("a lock, with dead keys of the user's own that cannot be looked up", dead_keys("looked-up")), ("the same with ones that cannot be read", dead_keys("read")), ("a lock, with the whole home there", whole)]
+SCENES = [("a lock, with dead keys of the user's own that cannot be looked up", dead_keys("looked-up")), ("the same with ones that cannot be read", dead_keys("read")), ("a lock, with the look there", link(".local/state/scoot")), ("a lock, with the fonts there", link(".local/share/fonts", told=False)), ("a lock, with the whole home there", whole)]
 
 
 def main():
