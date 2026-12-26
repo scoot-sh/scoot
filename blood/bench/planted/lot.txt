@@ -1693,7 +1693,7 @@ pub fn Checker.start(mut c: Checker) -> str needs { std.sys.Env, std.os.Libc, sc
 >>>>
 
 <<<< scootlock/lock.blood  # run
-        l.dress(options.font)
+        l.dress(options.font, person.login, mut reach)
 ====
 >>>>
 
@@ -2116,9 +2116,9 @@ pub fn Hears.wakes(h: Hears) -> Option<u64> { if h.way.len() > 1 { h.way[0].scre
 >>>>
 
 <<<< scootlock/lock.blood  # hold
-        scootui.shell.Shell.new(socket, scootui.shell.Wants { lock: true, power: true, shown: true, struck: true }, scootui.keyboard.Keyboard.waiting(locale, scootui.keyboard.has_own_table()))?
+        scootui.shell.Shell.new(socket, scootui.shell.Wants { lock: true, power: true, shown: true, struck: true }, scootui.keyboard.Keyboard.waiting(locale, false))?
 ====
-        scootui.shell.Shell.new(socket, scootui.shell.Wants { lock: true, power: true, shown: false, struck: true }, scootui.keyboard.Keyboard.waiting(locale, scootui.keyboard.has_own_table()))?
+        scootui.shell.Shell.new(socket, scootui.shell.Wants { lock: true, power: true, shown: false, struck: true }, scootui.keyboard.Keyboard.waiting(locale, false))?
 >>>>
 
 <<<< scootlock/lock.blood  # Locker.reader_said

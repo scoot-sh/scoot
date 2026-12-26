@@ -31,6 +31,12 @@ test "a picture whose disk is slow shows once that answers, and keeps nobody wai
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
         let b = red(dir)?
         defer b.server.release()
+        // What is on a disk of this machine is looked at in the turn.
+        assert b.look(["${dir}/s.sock", "${dir}/none"]) == [Option<str>.Some("not a regular file"), .Some("No such file or directory (os error 2)")] && b.leaving.len() == 0
+        b.leaving = Vec.filled<scootkit.proc.Child>(STUCK, scootkit.proc.Child {})
+        assert b.look(["${dir}/none"]) == [Option<str>.Some("No such file or directory (os error 2)")]
+        b.leaving.clear()
+        b.near = false
         assert b.look_ms == 1000 && b.looker == ["/proc/self/exe", LOOK]
         b.looker = ["sh", "-c", "for p; do case $$p in dead*) exec sleep 100;; none) echo gone;; *) echo;; esac; done", "sh"]
         b.look_ms = 150
@@ -112,6 +118,16 @@ test "a slideshow begins when its folder is read, goes on while it is there, and
         b.server.accept()
         let conn = b.server.id(0)
         std.os.fcntl_nonblocking(client, true)?
+        // A folder on a disk of this machine is read in the turn.
+        std.sys.Fs.make_dir_all("${dir}/pics")?
+        for name in ["b", "a"] { std.sys.Fs.write("${dir}/pics/${name}", b"")? }
+        ask(mut b, "${dir}/pics")?
+        assert b.listings.len() == 1 && b.listings[0].child.pid == 0 && b.is_waiting(conn) && b.listings[0].until <= std.sys.Clock.now()
+        b.hear_listings(b.listings[0].until)
+        assert b.listings.len() == 0 && b.trials.len() == 1 && b.slides is .Some(s) && s.files == ["${dir}/pics/a", "${dir}/pics/b"]
+        b.trials.clear()
+        b.slides = .None
+        b.near = false
         // Refused, broken, and silent: he who asked hears why.
         for (says, why) in [("no\0gone\0", "gone"), ("", "ended early"), ("ok", "ended early")] {
             ask(mut b, "/d")?

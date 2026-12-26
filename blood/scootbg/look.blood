@@ -1,6 +1,6 @@
 /// Files and folders that a user names may lie on a disk that does not answer.
 /// Whoever looks at one then hangs, and nobody can end him: so another process
-/// looks, and the daemon gives it a time.
+/// looks where that may be, and the daemon gives it a time.
 namespace scootbg
 
 /// The word that has scootbg say of each path that follows why it is no file.
@@ -28,7 +28,21 @@ pub fn look_as_told(paths: [str]) -> u8 needs { std.os.Libc } {
 }
 
 /// For each of `paths` why it cannot be there to show, if so.
-pub fn Daemon.look(mut b: Daemon, paths: [str]) -> Vec<Option<str>> needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } { look_by(b.looker, paths, b.look_ms, mut b.leaving) }
+pub fn Daemon.look(mut b: Daemon, paths: [str]) -> Vec<Option<str>> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    if paths.len() == 0 { return [] }
+    let mounts = scootkit.mounts.read()
+    let out: Vec<Option<str>> = []
+    let (far, places): (Vec<str>, Vec<u64>) = ([], [])
+    for i in 0..paths.len() {
+        if b.near && !mounts.may_hang(paths[i]) { out.push(missing(paths[i])); continue }
+        out.push(.None)
+        far.push(paths[i].clone())
+        places.push(i)
+    }
+    let told = look_by(b.looker, far, b.look_ms, mut b.leaving)
+    for k in 0..places.len() { out[places[k]] = told[k].clone() }
+    out
+}
 
 /// The same with `helper`, which gets the paths.
 priv fn look_by(helper: [str], paths: [str], ms: u64, mut leaving: Vec<scootkit.proc.Child>) -> Vec<Option<str>> needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
@@ -119,6 +133,8 @@ pub struct Listing {
     /// for its next file.
     pub conn: Option<u64>
     pub wish: Wish
+    /// `said` is whole.
+    priv whole: bool = false
     /// Nothing has taken its place since.
     pub stays: bool = true
 }
@@ -146,9 +162,16 @@ fn listing_of(dir: str, all: bool) -> Vec<u8> needs { std.os.Libc } {
     out
 }
 
-/// Has another process look at the folder of `of`.
-pub fn Daemon.list(mut b: Daemon, of: Slides, conn: Option<u64>, move wish: Wish, now: u64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+/// Has another process look at the folder of `of`, if that may hang.
+pub fn Daemon.list(mut b: Daemon, of: Slides, conn: Option<u64>, move wish: Wish, now: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     let l = Listing { of: of.clone(), conn, wish, until: now + LISTING_NS }
+    if b.near && !scootkit.mounts.may_hang(of.dir) {
+        l.said = listing_of(of.dir, conn is .Some(_))
+        l.whole = true
+        l.until = now
+        b.listings.push(l)
+        return
+    }
     let argv = b.lister.clone()
     argv.push(of.dir.clone())
     argv.push(if conn is .Some(_) { "all" } else { "" })
@@ -168,7 +191,7 @@ pub fn Daemon.stop_slides(mut b: Daemon) {
 pub fn Daemon.hear_listings(mut b: Daemon, now: u64) needs { std.sys.Env, std.sys.Random, std.os.Libc, scootkit.sys.Sys } {
     let i: u64 = 0
     while i < b.listings.len() {
-        let ended = b.listings[i].child.out >= 0 && drained(b.listings[i].child.out, mut b.listings[i].said)
+        let ended = b.listings[i].whole || b.listings[i].child.out >= 0 && drained(b.listings[i].child.out, mut b.listings[i].said)
         if !ended && now < b.listings[i].until { i += 1; continue }
         let l = b.listings.remove(i) catch { std.NotFound => return }
         l.child.dismiss(mut b.leaving)

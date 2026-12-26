@@ -81,7 +81,7 @@ fn hold(options: scootlock.cli.Options, checker: [str], person: secret.person.Pe
     let locale = scootui.keyboard.locale()
     let socket = try { scootui.shell.connect()? } catch { scootui.shell.Lost { why } => { warn(alone(why)); return NOT_LOCKED } }
     let shell = try {
-        scootui.shell.Shell.new(socket, scootui.shell.Wants { lock: true, power: true, shown: true, struck: true }, scootui.keyboard.Keyboard.waiting(locale, scootui.keyboard.has_own_table()))?
+        scootui.shell.Shell.new(socket, scootui.shell.Wants { lock: true, power: true, shown: true, struck: true }, scootui.keyboard.Keyboard.waiting(locale, false))?
     } catch { scootui.shell.Lost { why } => { warn(why); return NOT_LOCKED } }
     if !shell.can_lock() { warn("the compositor does not offer ext-session-lock-v1; not locking"); return NOT_LOCKED }
     if !shell.can_draw() { warn("the compositor offers no wl_compositor, wl_subcompositor or wl_shm; not locking"); return NOT_LOCKED }
@@ -93,10 +93,10 @@ fn hold(options: scootlock.cli.Options, checker: [str], person: secret.person.Pe
     let code = try {
         l.shut()
         l.shell.flush()?
-        // Only now what may take time: the compositor covers the screens.
-        l.dress(options.font)
-        let fault = scootui.draw.decode.face_of(person.login, mut l.kit.avatar)
-        if fault != "" { warn("the avatar: ${fault}; showing the initials") }
+        // Only now what may take time: the compositor covers the screens. Nothing of
+        // it is needed to open them again, so none of it may keep them shut.
+        let reach = scootkit.reach.new()
+        l.dress(options.font, person.login, mut reach)
         while l.end is .None {
             l.before()?
             l.turn.wait(std.sys.Clock.now())
@@ -141,17 +141,23 @@ fn Locker.shut(mut l: Locker) {
     for i in 0..l.shell.outputs.len() { l.cover(l.shell.outputs[i].id) }
 }
 
-/// Loads what the screen is drawn with.
-priv fn Locker.dress(mut l: Locker, font: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
-    let loaded = scootui.draw.look.Look.load()
+/// Loads what the screen is drawn with, as far as it is on disks that answer.
+fn Locker.dress(mut l: Locker, font: str, login: str, mut reach: scootkit.reach.Reach) needs { scootui.keyboard.Xkb, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    let loaded = scootui.draw.look.Look.reached(mut reach)
     for note in loaded.notes { warn("look: ${note}") }
     l.kit.look = loaded.look.clone()
+    if l.shell.keyboard.heed_own(mut reach) { warn("XCompose: its disk does not answer; dead keys are the system's") }
     try {
-        let (text, note) = l.kit.look.letters(font)?
+        let (text, note) = l.kit.look.letters(font, mut reach)?
         l.kit.text = move text
         if note != "" { warn("font: ${note}") }
     } catch { scootui.fonts.None { why } => warn("no font (${why}); the lock screen draws without text") }
+    if reach.answers(scootui.draw.decode.FACES) {
+        let fault = scootui.draw.decode.face_of(login, mut l.kit.avatar)
+        if fault != "" { warn("the avatar: ${fault}; showing the initials") }
+    } else { warn("the avatar: its disk does not answer; showing the initials") }
     l.pictures = scootlock.backdrop.folder()
+    if !reach.answers(l.pictures) { l.pictures = "" }
     try { l.clock_timer = std.os.into_raw(scootkit.sys.timer()?) } catch { std.os.Errno { .. } => warn("no clock timer: the time stands still") }
     l.tick()
 }
@@ -510,7 +516,7 @@ priv fn Locker.compose(mut l: Locker, now: u64) {
 }
 
 /// Brings every output up to date, as far as each may be drawn on now.
-priv fn Locker.present(mut l: Locker, now: u64) needs { secret.line.Pages, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } fails { scootui.shell.Lost } {
+priv fn Locker.present(mut l: Locker, now: u64) needs { std.sys.Clock, secret.line.Pages, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } fails { scootui.shell.Lost } {
     let ms = (now - l.started) / 1_000_000
     for v in mut l.views { v.on.stir(l.shell, ms) }
     let owed = false

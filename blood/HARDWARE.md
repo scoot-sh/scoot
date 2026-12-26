@@ -4,7 +4,7 @@
 screen of 2560 by 1600 at scale 1.5. Blood is `c1e0c8e89`, built by Nix. The user's session was
 locked on another terminal meanwhile and was given the screen back each time.
 
-- `bench/real-screen.sh`: bar, two terminals, launcher, typing, focus; 24 s each. Nine runs of Blood,
+- `bench/card/real-screen.sh`: bar, two terminals, launcher, typing, focus; 24 s each. Nine runs of Blood,
   four with `SCOOT_RENDERER=cpu` and five with the GPU: no crash, a clean end.
 - Tests: all 1,719 pass there from nothing (`7daf87c49`). At first 5 of 1,589 did not: four named fonts by a path of
   another machine, one ran out of time because of a test's own large buffer.
@@ -51,7 +51,7 @@ screen and real hands can tell. Take a machine that nobody needs just then.
 **Before**: `ssh` into it from another one and keep that open. Go to a free text
 terminal (Ctrl+Alt+F3) and log in. Start every step with
 
-    bench/seat-try.sh /path/to/scoot 120 -- foot
+    bench/card/seat-try.sh /path/to/scoot 120 -- foot
 
 It ends scoot by itself after 120 seconds, whatever the screen shows, and packs the
 logs, the kernel's words about the screens and the growth of the process into one
@@ -85,7 +85,7 @@ GPU draws" the rest tells nothing.
 | 14 | A terminal that prints without end, beside another window, pointer still; then a menu over it | the log says "a window on its own plane", then no more; no flash when it changes | wait for the end |
 | 15 | `wlsunset -T 4000 -t 3999` (or any night light), then steps 3 and 4 | the screen is warm, also after both, and plain again when it ends | the way back |
 | 16 | Apple (no cursor plane): move the pointer along all four edges and into the corners | the log says "the pointer on its own plane, an overlay"; at an edge it may say "drawn in"; no jump, no double. `/sys/kernel/debug/dri/N/state` has an overlay with an AR24 frame of 64x64 on the controller | wait for the end |
-| 17 | Compare `grows` and the battery's rate (`/sys/class/power_supply/BAT*/power_now`) for `--renderer cpu` and `gpu`, each with a moving window, and `sudo bench/shown.sh 10 PID` for the same number of frames | the GPU costs less; if not, `cpu` is the better default there | |
+| 17 | Compare `grows` and the battery's rate (`/sys/class/power_supply/BAT*/power_now`) for `--renderer cpu` and `gpu`, each with a moving window, and `sudo bench/card/shown.sh 10 PID` for the same number of frames | the GPU costs less; if not, `cpu` is the better default there | |
 
 Worth most, in this order: Intel or AMD with two screens of different refresh, then
 `simpledrm` or virtio, then a machine without a first card (`boot_vga`), such as a

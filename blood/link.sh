@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # link.sh COMMAND...: links a program with COMMAND. With BLOOD_ORDER, a list that
-# bench/order.sh wrote, lld lays those functions side by side, and FILE, named by
+# bench/package/order.sh wrote, lld lays those functions side by side, and FILE, named by
 # BLOOD_ORDER_SAID, gets how many of the list's names are not in the program, of how many, and which.
 # Where some are not, it links again with those that took their place: a function of the same
 # name that takes or gives something else, or of the same name in another type of its module.
@@ -12,7 +12,7 @@ if [ "${1:-}" = --told ]; then
         [ -f "$file" ] || continue
         read -r gone of <"$file"; name=order/${file##*/}.txt
         echo "$name: $gone of $of names are gone"
-        [ $((gone * 100)) -le "$of" ] || { echo "warning: $name is old: run blood/bench/order.sh"; sed '1d; s/^/  gone: /' "$file"; }
+        [ $((gone * 100)) -le "$of" ] || { echo "warning: $name is old: run blood/bench/package/order.sh"; sed '1d; s/^/  gone: /' "$file"; }
     done
     exit 0
 fi

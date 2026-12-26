@@ -18,7 +18,7 @@ priv const FACE: Limit = Limit { side: 8192, pixels: 2048 * 2048 }
 pub const MAX_BACKDROP: u64 = 64 << 20
 priv const MAX_FACE: u64 = 4 << 20
 /// Where AccountsService keeps the people's pictures.
-priv const FACES: str = "/var/lib/AccountsService/icons"
+pub const FACES: str = "/var/lib/AccountsService/icons"
 
 priv fn Limit.decode(l: Limit, bytes: [u8], jpeg: bool) -> image.Image fails { Refused } {
     let caps = image.Caps { max_pixels: l.pixels }

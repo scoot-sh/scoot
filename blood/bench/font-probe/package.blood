@@ -1,8 +1,0 @@
-/// Opens a font as the apps do and draws from it: for font-bombs.py and to compare
-/// what two builds make of every letter.
-Package {
-    name: "font_probe"
-    entry: "font_probe.main"
-    ffi: Ffi {}
-    deps: [Dep { name: "scootkit", source: .Path { path: "../../scootkit" }, allow_ffi: true }, Dep { name: "scootui", source: .Path { path: "../../scootui" }, allow_ffi: true }]
-}

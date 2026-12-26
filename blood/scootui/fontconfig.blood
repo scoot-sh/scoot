@@ -34,7 +34,8 @@ priv fn whole(name: str) -> str needs { std.sys.Env } {
     if v.starts_with("/") { v } else { "" }
 }
 
-pub fn folders() -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+/// None of its files is read that lies on a disk that does not answer.
+pub fn folders(mut reach: scootkit.reach.Reach) -> Vec<str> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     let home = whole("HOME")
     let s = Scan { home: home.clone(), data: whole("XDG_DATA_HOME"), config: whole("XDG_CONFIG_HOME"), path: [] }
     if s.data == "" && home != "" { s.data = "${home}/.local/share" }
@@ -42,13 +43,13 @@ pub fn folders() -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
     for d in std.text.split(std.os.env("FONTCONFIG_PATH") ?? "", ":") { if d.starts_with("/") { s.path.push(d.clone()) } }
     s.path.push("/etc/fonts")
     let name = std.os.env("FONTCONFIG_FILE") ?? ""
-    let main = s.place(true, .Nothing, if name == "" { "fonts.conf" } else { name }, "/")
-    if main != "" { s.file(main, 0) }
+    let main = s.place(true, .Nothing, if name == "" { "fonts.conf" } else { name }, "/", mut reach)
+    if main != "" { s.file(main, 0, mut reach) }
     s.folders
 }
 
 /// Where a path of the configuration leads; empty is nowhere.
-fn Scan.place(s: Scan, include: bool, from: From, path: str, here: str) -> str needs { std.os.Libc } {
+fn Scan.place(s: Scan, include: bool, from: From, path: str, here: str, mut reach: scootkit.reach.Reach) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     if path == "" { return "" }
     if path.starts_with("~") {
         let at: u64 = 1
@@ -60,7 +61,7 @@ fn Scan.place(s: Scan, include: bool, from: From, path: str, here: str) -> str n
         .Xdg => { let base = if include { s.config } else { s.data }; if base == "" { "" } else { "${base}/${path}" } }
         .Relative if !include => "${here}/${path}"
         _ => {
-            if include { for d in s.path { if readable("${d}/${path}") { return "${d}/${path}" } } }
+            if include { for d in s.path { if reach.answers("${d}/${path}") && readable("${d}/${path}") { return "${d}/${path}" } } }
             ""
         }
     }
@@ -78,8 +79,8 @@ priv fn readable(path: str) -> bool needs { std.os.Libc } {
     } catch { std.os.Errno { .. } => false }
 }
 
-fn Scan.file(mut s: Scan, path: str, depth: u64) needs { std.sys.Fs, std.os.Libc } {
-    if s.read.len() >= MAX_FILES || s.read.contains(path) { return }
+fn Scan.file(mut s: Scan, path: str, depth: u64, mut reach: scootkit.reach.Reach) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    if s.read.len() >= MAX_FILES || s.read.contains(path) || !reach.answers(path) { return }
     s.read.push(path.clone())
     let bytes = std.sys.Fs.read_regular_bounded(path, MAX_BYTES) catch { std.sys.IoError { .. } => return }
     let end = path.len()
@@ -87,22 +88,22 @@ fn Scan.file(mut s: Scan, path: str, depth: u64) needs { std.sys.Fs, std.os.Libc
     while end > 1 && b[end - 1] != '/' { end -= 1 }
     let here = path[..std.num.max(end, 2) - 1].clone()
     for t in told(bytes.view_of()) {
-        let at = s.place(t.include, t.from, t.path, here)
+        let at = s.place(t.include, t.from, t.path, here, mut reach)
         if at == "" { continue }
-        if t.include { s.include(at, depth + 1) } else if s.folders.len() < MAX_FOLDERS && !s.folders.contains(at) { s.folders.push(at) }
+        if t.include { s.include(at, depth + 1, mut reach) } else if s.folders.len() < MAX_FOLDERS && !s.folders.contains(at) { s.folders.push(at) }
     }
 }
 
-priv fn Scan.include(mut s: Scan, path: str, depth: u64) needs { std.sys.Fs, std.os.Libc } {
-    if depth > MAX_DEPTH { return }
-    if kind(path) != .Some(.Dir) { return s.file(path, depth) }
+priv fn Scan.include(mut s: Scan, path: str, depth: u64, mut reach: scootkit.reach.Reach) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    if depth > MAX_DEPTH || !reach.answers(path) { return }
+    if kind(path) != .Some(.Dir) { return s.file(path, depth, mut reach) }
     let inside = std.os.list_dir(path) catch { std.os.Errno { .. } => return }
     inside.truncate(MAX_LISTED)
     let files: Vec<str> = []
     for e in inside { if e.name.ends_with(".conf") && std.text.is_ascii_digit(std.bytes.of_str(e.name)[0]) { files.push("${path}/${e.name}") } }
     files.sort_by { a, b => std.text.cmp(a, b) }
     files.truncate(MAX_FILES)
-    for f in files { s.file(f, depth) }
+    for f in files { s.file(f, depth, mut reach) }
 }
 
 /// Where `what` is in `b` from `at` on; the end when it is not.

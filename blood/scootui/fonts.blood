@@ -14,6 +14,7 @@ const USUAL: [str; 8] = [
     "/usr/share/fonts/noto/NotoSans-Regular.ttf",
 ]
 const FAMILIES: [str; 2] = ["DejaVu Sans", "Noto Sans"]
+priv const SILENT: str = "its disk does not answer"
 const MAX_DEPTH: u64 = 6
 const MAX_ENTRIES: u64 = 100_000
 
@@ -59,9 +60,14 @@ priv struct Folders {
 }
 
 /// Opens the font wished for, or another and why.
-pub fn open(w: Wish) -> (scootui.draw.text.Text, str) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { None } {
-    let c = choose(w, { files => try load(files, w) })?
+pub fn open(w: Wish) -> (scootui.draw.text.Text, str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { None } {
+    let reach = scootkit.reach.new()
+    let c = choose(w, mut reach, { files => try load(files, w) })?
     for b in w.behind {
+        if !reach.answers(b) {
+            c.font.close()
+            fail None { why: "cannot use the fallback font ${b}: ${SILENT}" }
+        }
         c.font.behind(b) catch { scootui.draw.font.Unusable { why } => {
             c.font.close()
             fail None { why: "cannot use the fallback font ${b}: ${why}" }
@@ -72,8 +78,8 @@ pub fn open(w: Wish) -> (scootui.draw.text.Text, str) needs { std.sys.Env, std.s
 }
 
 /// Opens a password screen's font, with the clock's own beside it.
-pub fn screen(w: Wish, dark: bool) -> (scootui.draw.text.Text, str) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { None } {
-    let c = choose(w, { files => try scootui.draw.text.Text.screen(files, dark) })?
+pub fn screen(w: Wish, dark: bool, mut reach: scootkit.reach.Reach) -> (scootui.draw.text.Text, str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { None } {
+    let c = choose(w, mut reach, { files => try scootui.draw.text.Text.screen(files, dark) })?
     if c.clock.clone() is .Some(files) {
         c.font.clock_in(files, scootui.draw.text.time_weight(dark)) catch { scootui.draw.font.Unusable { why } => c.notes.push("the look's display font `${w.clock}`: ${files.regular}: ${why}") }
     }
@@ -81,9 +87,11 @@ pub fn screen(w: Wish, dark: bool) -> (scootui.draw.text.Text, str) needs { std.
     (c.font, said)
 }
 
-/// Finds the font wished for: the first that `load` can make something of.
-pub fn choose<T>(w: Wish, load: scootui.draw.text.Files -> Result<T, scootui.draw.font.Unusable>) -> Chosen<T> needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { None } {
+/// Finds the font wished for: the first that `load` can make something of. None is
+/// looked at that lies on a disk that does not answer.
+pub fn choose<T>(w: Wish, mut reach: scootkit.reach.Reach, load: scootui.draw.text.Files -> Result<T, scootui.draw.font.Unusable>) -> Chosen<T> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { None } {
     if w.given != "" {
+        if !reach.answers(w.given) { fail None { why: "cannot use the font ${w.given}: ${SILENT}" } }
         let files = scootui.draw.text.Files { regular: w.given.clone() }
         match load(files) {
             .Ok(font) => return Chosen { font, files, notes: [], usual: false }
@@ -91,19 +99,20 @@ pub fn choose<T>(w: Wish, load: scootui.draw.text.Files -> Result<T, scootui.dra
         }
     }
     let folders = Folders { bold: w.bold }
-    let c = first(w, mut folders, load)?
+    let c = first(w, mut folders, mut reach, load)?
     if w.clock != "" {
-        c.clock = folders.find(w.clock)
+        c.clock = folders.find(w.clock, mut reach)
         if c.clock is .None { c.notes.push("the look's display font `${w.clock}` has no .ttf or .otf file in the font directories; the clock draws `${w.family}`") }
     }
     c
 }
 
-priv fn first<T>(w: Wish, mut folders: Folders, load: scootui.draw.text.Files -> Result<T, scootui.draw.font.Unusable>) -> Chosen<T> needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { None } {
+priv fn first<T>(w: Wish, mut folders: Folders, mut reach: scootkit.reach.Reach, load: scootui.draw.text.Files -> Result<T, scootui.draw.font.Unusable>) -> Chosen<T> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { None } {
     let notes: Vec<str> = []
     if w.file != "" {
         let files = scootui.draw.text.Files { regular: w.file.clone() }
-        match load(files) {
+        let got: Result<T, scootui.draw.font.Unusable> = if reach.answers(w.file) { load(files) } else { .Err(scootui.draw.font.Unusable { why: SILENT }) }
+        match got {
             .Ok(font) => return Chosen { font, files, notes, usual: false }
             .Err(e) => {
                 let next = if w.family == "" { "" } else { "; looking for `${w.family}` instead" }
@@ -112,7 +121,7 @@ priv fn first<T>(w: Wish, mut folders: Folders, load: scootui.draw.text.Files ->
         }
     }
     if w.family != "" {
-        if folders.find(w.family) is .Some(files) {
+        if folders.find(w.family, mut reach) is .Some(files) {
             match load(files) {
                 .Ok(font) => return Chosen { font, files, notes, usual: false }
                 .Err(e) => notes.push("the look's font `${w.family}`: ${files.regular}: ${e.why}")
@@ -121,12 +130,13 @@ priv fn first<T>(w: Wish, mut folders: Folders, load: scootui.draw.text.Files ->
     }
     let tried: Vec<str> = []
     let some: Vec<scootui.draw.text.Files> = []
-    for p in USUAL { if there(p) { some.push(scootui.draw.text.Files { regular: p.clone() }) } }
+    let near = reach.all(USUAL)
+    for i in 0..USUAL.len() { let p = USUAL[i]; if near[i] && there(p) { some.push(scootui.draw.text.Files { regular: p.clone() }) } }
     for step in 0..5 {
         if step > 0 {
             some.clear()
             let name = FAMILIES[(step - 1) % 2]
-            let found = if step < 3 { family(name, folders.list(), w.bold) } else { family(name, folders.rest(), w.bold) }
+            let found = if step < 3 { family(name, folders.list(mut reach), w.bold) } else { family(name, folders.rest(mut reach), w.bold) }
             if found is .Some(files) { some.push(files) }
         }
         for files in some {
@@ -152,12 +162,12 @@ priv fn load(files: scootui.draw.text.Files, w: Wish) -> scootui.draw.text.Text 
     scootui.draw.text.Text.one(files.regular, w.weight)?
 }
 
-priv fn Folders.find(mut f: Folders, name: str) -> Option<scootui.draw.text.Files> needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+priv fn Folders.find(mut f: Folders, name: str, mut reach: scootkit.reach.Reach) -> Option<scootui.draw.text.Files> needs { std.sys.Clock, scootkit.sys.Sys, std.sys.Env, std.sys.Fs, std.os.Libc } {
     let bold = f.bold
-    if family(name, f.list(), bold) is .Some(files) { .Some(files) } else { family(name, f.rest(), bold) }
+    if family(name, f.list(mut reach), bold) is .Some(files) { .Some(files) } else { family(name, f.rest(mut reach), bold) }
 }
 
-priv fn Folders.list(mut f: Folders) -> [str] from { f } needs { std.sys.Env, std.os.Libc } {
+priv fn Folders.list(mut f: Folders, mut reach: scootkit.reach.Reach) -> [str] from { f } needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     if !f.asked {
         f.asked = true
         let home = std.os.env("HOME") ?? ""
@@ -171,26 +181,31 @@ priv fn Folders.list(mut f: Folders) -> [str] from { f } needs { std.sys.Env, st
         let user = std.os.env("USER") ?? ""
         if user != "" { all.push("/etc/profiles/per-user/${user}/share/fonts") }
         for d in ["/usr/share/fonts", "/usr/local/share/fonts", "/run/current-system/sw/share/X11/fonts", "/run/current-system/sw/share/fonts"] { all.push(d.clone()) }
-        for d in all { if d.starts_with("/") && !f.usual.contains(d) && is_folder(d) { f.usual.push(d.clone()) } }
+        all.retain({ d => d.starts_with("/") })
+        let near = reach.all(all)
+        for i in 0..all.len() { if near[i] && !f.usual.contains(all[i]) && is_folder(all[i]) { f.usual.push(all[i].clone()) } }
     }
     f.usual
 }
 
 /// Those fontconfig knows of besides.
-priv fn Folders.rest(mut f: Folders) -> [str] from { f } needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+priv fn Folders.rest(mut f: Folders, mut reach: scootkit.reach.Reach) -> [str] from { f } needs { std.sys.Clock, scootkit.sys.Sys, std.sys.Env, std.sys.Fs, std.os.Libc } {
     if !f.asked_more {
         f.asked_more = true
-        for d in scootui.fontconfig.folders() { if d.starts_with("/") && !f.usual.contains(d) && !f.more.contains(d) && is_folder(d) { f.more.push(d.clone()) } }
+        let all = scootui.fontconfig.folders(mut reach)
+        all.retain({ d => d.starts_with("/") })
+        let near = reach.all(all)
+        for i in 0..all.len() { if near[i] && !f.usual.contains(all[i]) && !f.more.contains(all[i]) && is_folder(all[i]) { f.more.push(all[i].clone()) } }
     }
     f.more
 }
 
 /// Every font file in the folders of fonts, the user's first.
-pub fn every() -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
-    let folders = Folders {}
+pub fn every() -> Vec<str> needs { std.sys.Clock, scootkit.sys.Sys, std.sys.Env, std.sys.Fs, std.os.Libc } {
+    let (folders, reach) = (Folders {}, scootkit.reach.new())
     let (out, left): (Vec<str>, u64) = ([], MAX_ENTRIES)
-    for d in folders.list() { gather(d, 0, mut left, mut out) }
-    for d in folders.rest() { gather(d, 0, mut left, mut out) }
+    for d in folders.list(mut reach) { gather(d, 0, mut left, mut out) }
+    for d in folders.rest(mut reach) { gather(d, 0, mut left, mut out) }
     out
 }
 

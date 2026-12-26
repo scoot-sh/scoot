@@ -37,6 +37,8 @@ struct Greeter {
     cycle: scootui.draw.clock.Cycle
     clock_timer: i32 = -1
     walls: Vec<Wall> = []
+    /// What is asked whether the wallpaper's disk answers; tests have their own.
+    reach: Option<scootkit.reach.Reach> = .None
     strip: Vec<u8> = []
     /// The start is over.
     settled: bool = false
@@ -103,7 +105,7 @@ fn made(config: str, path: str, alive: i32, socket: i32, guarded: bool) -> Greet
     let locale = scootui.keyboard.locale()
     let shell = try {
         let line = if socket < 0 { scootui.shell.connect()? } else { socket }
-        scootui.shell.Shell.new(line, scootui.shell.Wants { toplevels: true, pointer: true, touch: true, shown: true, struck: true }, scootui.keyboard.Keyboard.waiting(locale, scootui.keyboard.has_own_table()))?
+        scootui.shell.Shell.new(line, scootui.shell.Wants { toplevels: true, pointer: true, touch: true, shown: true, struck: true }, scootui.keyboard.Keyboard.waiting(locale, false))?
     } catch { scootui.shell.Lost { why } => fail Useless { why: "no compositor: ${why}" } }
     if !shell.can_window() || !shell.can_draw() { fail Useless { why: "the compositor lacks wl_compositor, wl_subcompositor, wl_shm or xdg_wm_base" } }
     let g = Greeter.new(settings, look, roster, move shell, move hidden, path)
@@ -173,7 +175,7 @@ fn switch_keys(options: str) -> str {
 }
 
 /// Brings the screen up.
-fn Greeter.open(mut g: Greeter, mut answer: Answer) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { scootui.shell.Lost } {
+fn Greeter.open(mut g: Greeter, mut answer: Answer) needs { scootui.keyboard.Xkb, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { scootui.shell.Lost } {
     for i in 0..g.shell.outputs.len() { g.cover(g.shell.outputs[i].id) }
     g.shell.flush()?
     // greetd takes a while to ask; the font and the pictures are read meanwhile.
@@ -193,16 +195,21 @@ priv fn Greeter.run(mut g: Greeter, mut answer: Answer) -> u8 needs { std.sys.Cl
     }
 }
 
-priv fn Greeter.furnish(mut g: Greeter) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+/// Why a file is not read that would keep the login screen for ever.
+const UNREACHED: str = "its disk does not answer"
+
+priv fn Greeter.furnish(mut g: Greeter) needs { scootui.keyboard.Xkb, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    let reach = scootkit.reach.new()
+    if g.shell.keyboard.heed_own(mut reach) { warn("XCompose: ${UNREACHED}; dead keys are the system's") }
     try {
-        let (text, note) = g.kit.look.letters("")?
+        let (text, note) = g.kit.look.letters("", mut reach)?
         g.kit.text = move text
         if note != "" { g.font_trouble(note) }
     } catch { scootui.fonts.None { why } => warn("no font (${why}); the login screen draws without text") }
     if g.roster.plan.first is .Some(i) {
         let person = g.roster.people[i].clone()
         let a = scootui.draw.avatar.Avatar.new(person.login, person.name)
-        let fault = scootui.draw.decode.face_in(g.roster.faces(), person.login, mut a)
+        let fault = if reach.answers(g.roster.faces()) { scootui.draw.decode.face_in(g.roster.faces(), person.login, mut a) } else { UNREACHED.clone() }
         if fault != "" { warn("avatar: ${fault}; showing the initials") }
         g.face = .Some(a)
     }

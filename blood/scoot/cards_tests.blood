@@ -1,4 +1,4 @@
-/// Buffers that a card shows, drawn in by the GPU. Only bench/vkms-room.sh, or a
+/// Buffers that a card shows, drawn in by the GPU. Only bench/card/vkms-room.sh, or a
 /// person with a card to spare, names one in SCOOT_TEST_CARD.
 namespace scoot.server
 

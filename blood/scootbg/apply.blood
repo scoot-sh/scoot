@@ -21,7 +21,7 @@ pub fn Wish.target(w: Wish) -> str {
 
 /// Makes each of `wishes` count as made now. One whose file is not there is
 /// kept and shows nothing; those are returned, in words.
-pub fn Daemon.take_in(mut b: Daemon, wishes: Vec<Wish>, what: str) -> Vec<str> needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+pub fn Daemon.take_in(mut b: Daemon, wishes: Vec<Wish>, what: str) -> Vec<str> needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let lost: Vec<str> = []
     let files: Vec<str> = []
     for w in wishes { if w.file() is .Some(path) { files.push(path) } }
@@ -82,7 +82,7 @@ pub const FROM_SECTION: str = "cannot show, from the [wallpaper] section,"
 
 /// Starts from the section if it is another than was applied last, else from
 /// what was kept since.
-pub fn Daemon.start_with(mut b: Daemon, kept: Kept, s: Section) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+pub fn Daemon.start_with(mut b: Daemon, kept: Kept, s: Section) needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     if b.keeper.fingerprint == .Some(s.fingerprint()) {
         let _ = b.take_in(kept.wishes, "cannot restore")
         b.section = .Some(s.clone())
@@ -93,7 +93,7 @@ pub fn Daemon.start_with(mut b: Daemon, kept: Kept, s: Section) needs { std.sys.
 }
 
 /// Puts the section's wishes in the place of all others.
-pub fn Daemon.put_section(mut b: Daemon, s: Section) -> Vec<str> needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+pub fn Daemon.put_section(mut b: Daemon, s: Section) -> Vec<str> needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     b.section = .Some(s.clone())
     let wishes = s.wishes()
     if b.chosen() is .Some(image) { if s.base() is .Some(p) {
@@ -107,7 +107,7 @@ pub fn Daemon.put_section(mut b: Daemon, s: Section) -> Vec<str> needs { std.sys
     lost
 }
 
-pub fn Daemon.apply(mut b: Daemon, conn: u64, profile: str, s: Section) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { Refused } {
+pub fn Daemon.apply(mut b: Daemon, conn: u64, profile: str, s: Section) needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { Refused } {
     let print: Option<str> = .Some(s.fingerprint())
     let changed = b.keeper.fingerprint != print
     let adopted = profile != b.keeper.profile
@@ -148,7 +148,7 @@ priv fn all_but(lost: [str]) -> str {
 }
 
 /// Shows again what the section asks for and was missing, if it is back.
-pub fn Daemon.look_again(mut b: Daemon, s: Section) -> Vec<str> needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+pub fn Daemon.look_again(mut b: Daemon, s: Section) -> Vec<str> needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let (lost, back, files): (Vec<str>, Vec<(u64, str)>, Vec<str>) = ([], [], [])
     let wishes = s.wishes()
     // Another of its pictures may stand in for its own.

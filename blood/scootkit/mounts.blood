@@ -1,0 +1,153 @@
+/// Which files may never answer. A disk of this machine answers, or says that it
+/// cannot. A drive on the network whose machine is gone, or a file system that a
+/// program serves, may keep whoever asks for ever, and nobody can end him. The
+/// kernel's list of mounts tells one from the other, and asking it waits for no disk.
+///
+/// Not seen here: a local disk whose driver tries for minutes before it gives up, a
+/// ZFS pool told to wait for a disk that is gone, and a block device over a network.
+namespace scootkit.mounts
+
+/// File systems on this machine's own disks, in memory, or of the kernel. All
+/// others may hang, also those that nobody here has heard of.
+const LOCAL: str = " ext2 ext3 ext4 xfs btrfs bcachefs f2fs zfs jfs nilfs2 reiserfs vfat msdos exfat ntfs ntfs3 hfs hfsplus udf iso9660 squashfs erofs cramfs tmpfs ramfs devtmpfs devpts proc sysfs cgroup cgroup2 efivarfs securityfs debugfs tracefs configfs bpf mqueue hugetlbfs pstore rootfs "
+/// As many links as the kernel follows.
+const LINKS: u64 = 40
+
+/// `layers`: the folders that an overlay is made of. It is as local as they are.
+priv struct Mount { id: str, parent: str, at: str, local: bool, layers: Vec<str> }
+
+/// The mounts, the later ones on top.
+pub struct Mounts { priv all: Vec<Mount> }
+
+pub fn read() -> Mounts needs { std.sys.Fs } { parse(std.text.from_utf8_lossy(std.sys.Fs.read("/proc/self/mountinfo") ?? [])) }
+
+fn parse(text: str) -> Mounts needs { std.sys.Fs } {
+    let all: Vec<Mount> = []
+    for line in text.split("\n") {
+        // ID PARENT DEVICE ROOT PLACE OPTIONS [MORE...] - TYPE SOURCE OPTIONS
+        let words = line.split(" ")
+        let kind = words.find_index({ w => w == "-" }) ?? words.len()
+        if kind < 6 || kind + 1 >= words.len() { continue }
+        let layers: Vec<str> = []
+        if words[kind + 1] == "overlay" { for word in words[words.len() - 1].split(",") {
+            let equals = scootkit.words.find(word, "=") ?? 0
+            if !" lowerdir lowerdir+ datadir+ upperdir ".contains(" ${word[0..equals]} ") { continue }
+            let folders = word[equals + 1..word.len()].clone()
+            for x in folders.split(":") { if x != "" { layers.push(plain(x)) } }
+        } }
+        all.push(Mount { id: words[0].clone(), parent: words[1].clone(), at: plain(words[4]), local: LOCAL.contains(" ${words[kind + 1]} "), layers })
+    }
+    let m = Mounts { all }
+    // One on another that comes later in the list counts as far: that ends.
+    for i in 0..m.all.len() {
+        let layers = m.all[i].layers.clone()
+        if layers.len() > 0 { m.all[i].local = !layers.any({ x => (m.goes_below(x) ?? "?") != "" }) }
+    }
+    m
+}
+
+/// Where the first steps of the start have the root folder: what they mount is named so ever after.
+priv const EARLY: [str; 2] = ["/sysroot/", "/mnt-root/"]
+
+/// The same as `goes` for a folder that an overlay names.
+priv fn Mounts.goes_below(m: Mounts, path: str) -> Option<str> needs { std.sys.Fs } {
+    let now = m.goes(path)
+    if now is .Some(_) { return now }
+    for e in EARLY { if path.starts_with(e) { return m.goes(path[e.len() - 1..path.len()].clone()) } }
+    .None
+}
+
+/// A place as it is, of one that has \040 for a space.
+priv fn plain(at: str) -> str {
+    if !at.contains("\\") { return at.clone() }
+    let from = std.bytes.of_str(at)
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < from.len() {
+        if from[i] == '\\' && i + 3 < from.len() {
+            let code: u32 = 0
+            for k in 1u64..4 { code = code * 8 + (from[i + k] & 7).to_u32() }
+            out.push_byte((code & 255).to_u8())
+            i += 4
+        } else {
+            out.push_byte(from[i])
+            i += 1
+        }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// The mount on top at the place `at`, for one who comes there from mount `from`.
+priv fn Mounts.top(m: Mounts, from: u64, at: str) -> u64 {
+    let on = from
+    // One may hide another. Each lies on the one before it, so this ends.
+    for _ in 0..m.all.len() {
+        let next = m.all.find_index({ x => x.parent == m.all[on].id && x.at == at && x.id != x.parent }) ?? on
+        if next == on { break }
+        on = next
+    }
+    on
+}
+
+/// Whether to look at the file `path`, which starts with a slash, may take for ever.
+/// Goes there step by step, as a link may lead from one disk to another, and never
+/// touches what may hang.
+pub fn Mounts.may_hang(m: Mounts, path: str) -> bool needs { std.sys.Fs } { m.hangs_at(path) != "" }
+
+/// Which mount it is that may keep him, by its number; "" for none.
+pub fn Mounts.hangs_at(m: Mounts, path: str) -> str needs { std.sys.Fs } { m.goes(path) ?? "" }
+
+/// None where nothing is there.
+priv fn Mounts.goes(m: Mounts, path: str) -> Option<str> needs { std.sys.Fs } {
+    let .Some(first) = m.all.find_index({ x => x.at == "/" && !m.all.any({ y => y.id == x.parent && y.id != x.id }) }) else { return .Some("?") }
+    if !path.starts_with("/") { return .Some("?") }
+    let root = m.top(first, "/")
+    if !m.all[root].local { return .Some(m.all[root].id.clone()) }
+    let ahead = steps(path)
+    let (at, on) = ("", root)
+    // Each folder on the way: how long its name is, and its mount.
+    let way: Vec<(u64, u64)> = []
+    let links: u64 = 0
+    while ahead.try_pop() is .Some(step) {
+        if step == ".." {
+            if way.try_pop() is .Some(back) {
+                at = at[0..back.0].clone()
+                on = back.1
+            }
+            continue
+        }
+        let next = "${at}/${step}"
+        let there = m.top(on, next)
+        if !m.all[there].local { return .Some(m.all[there].id.clone()) }
+        let link = try { std.sys.Fs.read_link(next)? } catch {
+            // Whoever opens it hears that at once.
+            std.sys.IoError { kind: .NotFound, .. } => return .None
+            std.sys.IoError { .. } => ""
+        }
+        if link == "" {
+            way.push((at.len(), on))
+            at = next
+            on = there
+            continue
+        }
+        links += 1
+        if links > LINKS { return .None }
+        if link.starts_with("/") {
+            at = ""
+            on = root
+            way.clear()
+        }
+        for x in steps(link) { ahead.push(x.clone()) }
+    }
+    .Some("")
+}
+
+/// The steps of a path, the last one first.
+priv fn steps(path: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in path.split("/") { if x != "" && x != "." { out.insert(0, x.clone()) ?? () } }
+    out
+}
+
+/// The same for one path, asked once.
+pub fn may_hang(path: str) -> bool needs { std.sys.Fs } { read().may_hang(path) }

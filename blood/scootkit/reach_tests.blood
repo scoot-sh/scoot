@@ -1,0 +1,77 @@
+namespace scootkit.reach
+
+/// Plays the program that reads: it says that a path answers, unless that ends in "dead",
+/// for which it sleeps, or in "broken", with which it ends. As the one that watches it says
+/// what is in the file beside it.
+priv const PLAYED: str = r#"#!/bin/sh
+if [ "$1" = --watch-reading ]; then echo "$@" > "$0.asked"; [ ! -e "$0.sleeps" ] || exec sleep 30; cat "$0.says"; exit; fi
+shift
+for p; do case $p in *dead) exec sleep 30;; *broken) exit 3;; esac; printf y; done
+"#
+
+priv fn played(dir: str) -> str needs { std.sys.Fs, scootkit.sys.Sys } fails { std.sys.IoError, std.os.Errno } {
+    let path = "${dir}/played"
+    std.sys.Fs.write(path, std.bytes.of_str(PLAYED))?
+    let name = std.bytes.of_str(path)
+    name.push_byte(0)
+    scootkit.sys.Sys.chmod(name, 0o700)?
+    path
+}
+
+test "a file that does not answer is told from those that do, and in time" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("reach") { dir =>
+        let program = played(dir)?
+        for (paths, says) in [("a", "y"), ("dead", "n"), ("a dead b", "yny"), ("dead dead a", "nny"), ("a broken b", "yny")] {
+            let (ours, theirs) = scootkit.sys.pair()?
+            let args: Vec<str> = ["800", program.clone()]
+            for p in paths.split(" ") { args.push(p.clone()) }
+            let from = std.sys.Clock.now()
+            assert watch(args, theirs) == 0
+            assert (std.sys.Clock.now() - from) / 1_000_000 < 10_000
+            let part: [u8; 16] = [0; 16]
+            let said = ""
+            while said.len() < says.len() { said.push(std.text.from_utf8_lossy(part[0..std.os.Libc.read(ours, mut part)?.to_u64()])) }
+            assert said == says
+            for fd in [ours, theirs] { std.os.close_quiet(std.os.from_raw(fd)) }
+        }
+    }? }
+}
+
+test "only what may hang is asked about, and a disk is silent that is said to be, or for too long" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("reach") { dir =>
+        let program = played(dir)?
+        let paths: [str; 4] = ["/proc/a", "/far/b", "/proc", "/far/c"]
+        for (says, told) in [("yy", [true, true, true, true]), ("ny", [true, false, true, true]), ("y", [true, true, true, true]), ("", [true, true, true, true])] {
+            std.sys.Fs.write("${program}.says", std.bytes.of_str(says))?
+            let r = pretend("/far", program)
+            assert r.all(paths) == told
+            assert std.sys.Fs.read_text("${program}.asked")? == "--watch-reading 10000 ${program} /far/b /far/c\n"
+            // Of a disk that was silent he does not ask again.
+            std.sys.Fs.write("${program}.says", b"y")?
+            std.sys.Fs.remove("${program}.asked")?
+            assert r.answers("/far/d") == (says != "ny") && std.sys.Fs.exists("${program}.asked")? == (says != "ny")
+            std.sys.Fs.write("${program}.asked", b"")?
+        }
+        std.sys.Fs.remove("${program}.asked")?
+        let r = pretend("/far", program)
+        assert r.all(["/proc/a", "/"]) == [true, true] && !std.sys.Fs.exists("${program}.asked")? && r.is_far("/far/a") && !r.is_far("/proc")
+        let silent = pretend("/far", "")
+        assert silent.all(["/proc/a", "/far/b"]) == [true, false]
+        std.sys.Fs.write("${program}.sleeps", b"")?
+        let slow = Reach { mounts: r.mounts.clone(), program: program.clone(), ms: 20 }
+        assert slow.all(["/proc/a", "/far/b"]) == [true, false]
+        // One that cannot be started has nothing to say against the disk.
+        let none = Reach { mounts: r.mounts.clone(), program: "/nowhere/at/all", ms: 10_000 }
+        assert none.answers("/far/b")
+        let own = new()
+        assert own.answers("/proc/self/status")
+    }? }
+}
+
+test "whoever is told to read reads, and nothing else is taken for that" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        assert helped([]) is .None && helped(["--draw", READ]) is .None && helped([WATCH]) == .Some(2) && helped([READ]) == .Some(0)
+        // Neither a pipe nor what is not there keeps it.
+        for p in ["/no/such", "/proc/self", "/proc/self/status", "/dev/null", "/dev/zero"] { read_through(p) }
+    }
+}

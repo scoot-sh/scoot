@@ -1,0 +1,42 @@
+namespace scootkit.mounts
+
+priv fn row(id: u32, parent: u32, at: str, kind: str) -> str { "${id} ${parent} 0:1 / ${at} rw shared:1 master:2 - ${kind} x rw\n" }
+
+test "a path may hang where any step of it lies on a disk that may not answer" {
+    provide { std.sys.Host } { std.r#test.with_temp_dir("mounts") { dir =>
+        std.sys.Fs.make_dir_all("${dir}/home/pictures")?
+        for name in ["far", "auto", "a b", "both", "once"] { std.sys.Fs.make_dir_all("${dir}/${name}")? }
+        std.sys.Fs.write("${dir}/home/a", b"")?
+        for (link, to) in [("home/abs", "${dir}/far/x"), ("home/rel", "../far"), ("home/near", "pictures/../a"), ("home/chain", "rel/x"), ("home/round", "round"), ("home/up", "../home/a"), ("home/gone", "nothing/x")] { std.sys.Fs.symlink(to, "${dir}/${link}")? }
+        let m = parse("${row(1, 0, "/", "ext4")}${row(2, 1, "${dir}/far", "nfs4")}${row(3, 1, "${dir}/auto", "autofs")}${row(4, 1, "${dir}/a\\040b", "fuse.sshfs")}${row(5, 1, "${dir}/both", "cifs")}${row(6, 5, "${dir}/both", "tmpfs")}${row(7, 1, "${dir}/once", "tmpfs")}${row(8, 7, "${dir}/once", "9p")}${row(9, 5, "${dir}/home", "ceph")}")
+        for (path, hangs) in [
+            ("home/a", false), ("home", false), ("home/pictures/none", false), ("home/none", false),
+            ("far", true), ("far/x", true), ("farther", false), ("far/../home/a", true), ("auto/x", true), ("a b/x", true),
+            // Of two at one place the one on top counts, and what is hidden does not.
+            ("both/x", false), ("once/x", true),
+            ("home/abs", true), ("home/rel/y", true), ("home/chain", true), ("home/near", false), ("home/up", false), ("home/round", false), ("home/gone", false),
+            ("./home//a", false), ("home/pictures/../../far", true), ("both/../far/x", true), ("both/../home/a", false),
+        ] { if m.may_hang("${dir}/${path}") != hangs { std.r#test.fail_msg("${path}: ${!hangs}") } }
+        // An overlay is as good as what it is made of.
+        for (lower, upper, hangs) in [("home", "once", true), ("home:far", "home/pictures", true), ("home:both", "home/pictures", false), ("home", "none", true)] {
+            let text = "${row(1, 0, "/", "ext4")}${row(2, 1, "${dir}/far", "nfs4")}${row(5, 1, "${dir}/both", "tmpfs")}${row(8, 1, "${dir}/once", "9p")}7 1 0:1 / ${dir}/auto rw - overlay x rw,lowerdir=${dir}/${std.text.join(lower.split(":"), ":${dir}/")},upperdir=${dir}/${upper},workdir=/none\n"
+            assert parse(text).may_hang("${dir}/auto/x") == false || hangs
+            assert parse(text).may_hang("${dir}/auto") == hangs
+        }
+        // Its folders are named as they were in the early start, where nobody looks now.
+        for (lower, hangs) in [("/sysroot${dir}/home", false), ("/mnt-root${dir}/home", false), ("/sysroot${dir}/far", true), ("/other${dir}/home", true), ("/sysroot${dir}/none", true)] {
+            assert parse("${row(1, 0, "/", "ext4")}${row(2, 1, "${dir}/far", "nfs4")}7 1 0:1 / ${dir}/auto rw - overlay x rw,lowerdir=${lower},workdir=/none\n").may_hang("${dir}/auto") == hangs
+        }
+        assert !m.may_hang("/") && !m.may_hang("/../..") && m.may_hang("home/a")
+    }? }
+}
+
+test "where the mounts are not known, or the root is far, everything may hang" {
+    provide { std.sys.Host } {
+        for text in ["", "nonsense\n1 2 3\n", row(1, 0, "/", "nfs"), row(1, 0, "/", "ext"), row(2, 1, "/home", "ext4"), "${row(1, 0, "/", "ext4")}${row(2, 1, "/", "overlay")}"] { assert parse(text).may_hang("/") }
+        // The root's own parent is not in the list, or is itself.
+        for parent in [0u32, 1] { assert !parse(row(1, parent, "/", "ext4")).may_hang("/etc") }
+        // Those of this machine are read.
+        assert read().all.len() > 0 && !may_hang("/proc/self/status")
+    }
+}

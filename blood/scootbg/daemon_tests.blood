@@ -253,13 +253,13 @@ test "a picture that stands in for another and cannot be read is told of, and th
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
         std.sys.Fs.write("${dir}/good.png", lock_plain(BLUE, SCREEN))?
         let words = ["${dir}/good.png", "fill", "#000000", "lanczos3", "still", "0x0", "${dir}/none.png", "", ""]
-        let (_, note) = drawn_as_told(words)?
+        let (_, note) = drawn_as_told(words, -1)?
         assert note.contains("${dir}/none.png") && note.contains("showing") && note.contains("good.png")
         words[6] = ""
-        let (_, none) = drawn_as_told(words)?
+        let (_, none) = drawn_as_told(words, -1)?
         assert none == ""
         words[0] = "${dir}/none.png"
-        assert (try drawn_as_told(words)) is .Err(_)
+        assert (try drawn_as_told(words, -1)) is .Err(_)
     }? }
 }
 
@@ -278,7 +278,7 @@ test "the drawing process draws what it is told, as it is told, into the memory 
             let drawn = std.os.Libc.fcntl(file, 0, 10i32)?
             std.os.close_quiet(std.os.from_raw(0i32))
             put_at(file, 0)?
-            let made = try drawn_as_told(["${dir}/two.gif", "stretch", "#000000", "nearest", "still", "${w}x${h}", "", "", ""])
+            let made = try drawn_as_told(["${dir}/two.gif", "stretch", "#000000", "nearest", "still", "${w}x${h}", "", "", ""], -1)
             std.os.close_quiet(std.os.from_raw(0i32))
             put_at(kept, 0)?
             let .Ok((copies, note)) = made else { std.r#test.fail_msg("it is not drawn"); return }
@@ -319,10 +319,12 @@ test "a picture that could not be drawn gives its memory back before it is tried
         let b = red(dir)?
         defer b.server.release()
         let files = [std.os.into_raw(scootkit.sys.memfd(8)?), std.os.into_raw(scootkit.sys.memfd(8)?)]
-        b.arts.push(Art { made: 1, size: SCREEN, stage: .Failed { why: "no" }, file: files[0], child: scootkit.proc.Child.none() })
+        // It showed before its process ended badly.
+        let pool = b.d.id(.Other)
+        b.arts.push(Art { made: 1, size: SCREEN, stage: .Failed { why: "no" }, file: files[0], pool, child: scootkit.proc.Child.none() })
         b.arts.push(Art { made: 2, size: SCREEN, stage: .Ready, file: files[1], child: scootkit.proc.Child.none() })
         b.forget_failures()
-        assert b.arts.len() == 1 && b.arts[0].made == 2
+        assert b.arts.len() == 1 && b.arts[0].made == 2 && !(b.d.what(pool) == .Some(.Other))
         assert (std.os.Libc.fcntl(files[0], 1, 0i32) ?? -1) < 0 && (std.os.Libc.fcntl(files[1], 1, 0i32) ?? -1) >= 0
         b.arts[0].drop(mut b.leaving)
     }? }
@@ -378,6 +380,25 @@ test "a daemon that ended before it answered is told of as that" {
         assert hung_up(mut ended).why.contains("the daemon it started exited (")
         assert hung_up(mut none).why.contains("closed the connection before answering")
     }
+}
+
+test "a picture shows once its pixels are there, but takes another's place only when it is whole" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        for (drawn, before, shows) in [(false, false, false), (true, false, true), (true, true, false)] {
+            let b = red(dir)?
+            defer b.server.release()
+            let (ours, theirs) = streams()?
+            b.d.wire.socket = ours
+            defer std.os.close_quiet(std.os.from_raw(theirs))
+            if !before { b.heads[0].screen.drawn = .None }
+            b.wish(.None, .Some(.Picture { picture: Picture { path: "/x" } }))
+            b.arts.push(Art { made: b.made, size: SCREEN, stage: .Working, drawn, file: std.os.into_raw(scootkit.sys.memfd(pixels_of(SCREEN) ?? 0)?), child: scootkit.proc.Child.none() })
+            b.settle()?
+            assert (b.heads[0].shows is .Some(_)) == shows
+            assert (b.heads[0].screen.drawn is .Some(d) && d.content.is_of(b.made)) == shows
+            for a in mut b.arts { a.drop(mut b.leaving) }
+        }
+    }? }
 }
 
 test "a way in needs the pixels of what comes, and without them there is none" {

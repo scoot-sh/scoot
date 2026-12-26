@@ -169,13 +169,13 @@ if false {
     let gives = false
 >>>>
 
-<<<< scootkit/sys.blood
+<<<< scootkit/sys_message.blood
     let own = have_files(0xffff_ffff_ffff_ffff)
 ====
     let own = have_files(100)
 >>>>
 
-<<<< scootkit/sys.blood
+<<<< scootkit/sys_message.blood
     if own > 0 { let _ = have_files(own) }
 ====
 >>>>

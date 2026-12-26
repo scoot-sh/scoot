@@ -1,6 +1,6 @@
 # Pictures on a disk that does not answer (stuck-disk.py), and helpers that end badly.
 # The scene needs SCOOT, any scoot, and /dev/fuse.
-by: $PYTHON bench/stuck-disk.py "$SCOOT" "$PROGRAM" -
+by: $PYTHON bench/hostile/stuck-disk.py "$SCOOT" "$PROGRAM" -
 program: scootbg
 
 <<<< scootbg/art.blood  # the daemon waits for a drawing that cannot end @drawing
