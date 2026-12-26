@@ -143,6 +143,10 @@ letters() { lettered plain 'font = "Words"'; lettered static 'font = "Words"' 'd
   SIZE="1500 900" SCALE=1.5 lettered half 'font = "Words"' 'display-font = "Vary"'; SIZE="1600 1000" SCALE=2 lettered double 'font = "Words"' 'display-font = "Big"'; }
 outputs() { begin 1000 700 3; pam "$P1"; greetd; start; for i in 1 2 3; do snap rest$i --output $i; done; m output-power 1 off > /dev/null; sleep .6; for i in 2 3; do snap dark$i --output $i; done; say hush; sleep .3; snap typed --output 2; m output-power 1 on > /dev/null; sleep .6; for i in 1 2 3; do snap lit$i --output $i; done
   for i in 1 2 3; do m output-power $i off > /dev/null; done; sleep .4; for i in 3 1 2; do m output-power $i on > /dev/null; done; sleep .6; for i in 1 2 3; do snap again$i --output $i; done; say -1; key Return; finish; }
+# What greet.toml may say of who is listed and of which session is started.
+unlisted() { begin; many; set_ 'user-list = false'; pam "$P1"; greetd; start; snap rest; say ann; key Return; sleep .4; snap asked; say hush-1; key Return; finish; }
+preset() { begin; entry sway Sway; set_ 'session = "sway"'; pam "$P1"; greetd; start; snap rest; say hush-1; key Return; finish; }
+bare() { begin; rm $T/data/wayland-sessions/*; set_ 'fallback-session = "scoot-session --plain"'; pam "$P1"; greetd; start; snap rest; say hush-1; key Return; finish; }
 named() { begin 1000 700 2; set_ 'output = "headless-2"'; pam "$P1"; greetd; start; for i in 1 2; do snap $i --output $i; done; m output-power 2 off > /dev/null; sleep .6; snap away --output 1; say hush-1; key Return; finish; }
 
 # What it costs, see greet-cost.sh: until its first picture is on the screen (its

@@ -150,7 +150,8 @@ pub fn Controls.to_field(mut c: Controls) { c.go(.Field, false) }
 pub fn Controls.settle(mut c: Controls) {
     if !c.offers(c.at) { c.to_field() }
     c.person = std.num.min(c.person, c.people.count - std.num.min(c.people.count, 1))
-    c.session = std.num.min(c.session, c.sessions.count - std.num.min(c.sessions.count, 1))
+    // The list is counted when it is first drawn, and what starts is known before.
+    if c.sessions.count > 0 { c.session = std.num.min(c.session, c.sessions.count - 1) }
 }
 
 /// Takes a question back that nobody answers.
