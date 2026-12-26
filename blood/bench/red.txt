@@ -150,6 +150,13 @@ needs speed/parity.py (the Rust sources in TREE): python3 speed/parity.py $TREE 
 # [parts of programs, by probes]
 verdict lock/a11y.sh: bash lock/a11y.sh $IT/a11y-probe $OLD/a11y-probe 3 20 5
 verdict speed/dbus.sh: bash speed/dbus.sh $IT/dbus-probe $OLD/dbus-probe $TREE/crates/scoot-dbus/fuzz/corpus/dbus 5000 1000
+verdict pages/pages.py (settings, messages, examples, looks): python3 pages/pages.py $OLD $IT config messages blocks looks
+verdict pages/pages.py (what a setting does): python3 pages/pages.py $OLD $IT effects
+verdict pages/pages.py (the bar's settings): python3 pages/pages.py $OLD $IT bar
+verdict pages/pages.py (the bar's modules): python3 pages/pages.py $OLD $IT modules
+verdict pages/pages.py (the notifier's and launcher's settings): python3 pages/pages.py $OLD $IT notify
+verdict pages/pages.py (keys): python3 pages/pages.py $OLD $IT keys
+verdict pages/pages.py (commands): python3 pages/pages.py $OLD $IT commands
 verdict speed/dbus-follow.sh: bash speed/dbus-follow.sh $IT/dbus-probe $OLD/dbus-probe
 verdict lock/font-bombs.py: python3 lock/font-bombs.py $IT/font-probe
 verdict speed/portal.sh: bash speed/portal.sh $IT/scoot-globalshortcuts-portal $OLD/scoot-globalshortcuts-portal $PROGRAMS/portal-probe $PROGRAMS/scoot 1
@@ -264,6 +271,17 @@ helps hostile/entrybomb.py
 helps hostile/fontbomb.py
 helps hostile/fontfuzz.py
 helps hostile/limits.py
+helps pages/blocks.py
+helps pages/commands.py
+helps pages/config.py
+helps pages/effects.py
+helps pages/keys.py
+helps pages/looks.py
+helps pages/options.nix
+apart pages/options.py: it asks nix for the options of the modules, and no program
+helps pages/messages.py
+helps pages/read.py
+helps pages/settings.py
 helps hostile/lookbomb.py
 helps hostile/picbomb.py
 helps hostile/pictures.py

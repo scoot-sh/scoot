@@ -155,7 +155,12 @@ priv fn Rig.happen(mut r: Rig, mut t: std.Tape) -> str needs { std.sys.Host, std
         5 | 6 => { r.strike(28); "enter" }
         7 => { r.strike(1); "escape" }
         8 => {
-            if t.pick(4) == 0 { r.c.offer_layouts(); return "another layout to type with" }
+            if t.pick(4) == 0 {
+                r.c.offer_layouts()
+                // The new keys know of no lock until the keyboard comes back and tells of it.
+                if r.c.focus == 0 { r.caps = false }
+                return "another layout to type with"
+            }
             r.c.lock_caps(t.pick(2) == 0)
             "caps lock"
         }
@@ -214,6 +219,8 @@ priv fn Rig.speak(mut r: Rig, mut t: std.Tape) -> str needs { std.sys.Clock, std
         // The next Enter would start one; here it is there already.
         r.l.checker.socket = mine
         r.judge = theirs
+        // The lock itself looks at what it starts before it sleeps.
+        r.waits = false
         return "another checker"
     }
     let asked = r.question()
@@ -243,6 +250,17 @@ priv fn Rig.speak(mut r: Rig, mut t: std.Tape) -> str needs { std.sys.Clock, std
             "the checker says ${said}"
         }
     }
+}
+
+/// These processes, each by its name and whether it still runs.
+priv fn named(pids: str) -> str needs { std.sys.Fs } {
+    let all = ""
+    for pid in pids.trim().split(" ") {
+        // "PID (NAME) STATE ...", where Z is one that ended and was not taken note of.
+        let said = (std.sys.Fs.read_text("/proc/${pid}/stat") ?? "").split(") ")
+        all.push(if said.len() < 2 { "${pid}, just gone; " } else { "${said[0]}), ${if said[1].starts_with("Z") { "ended and never waited for" } else { "running" }}; " })
+    }
+    all
 }
 
 /// Whether anything behind the picture can be seen.
@@ -350,7 +368,9 @@ priv fn blow(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.H
         let heard = r.bus.len() > 0
         r.close()
         if heard { std.sys.Fs.remove((std.sys.Env.var("DBUS_SESSION_BUS_ADDRESS") ?? "").split("path=")[1])? }
-        if why == "" && children() != before { why = "a process that it started is still there" }
+        // The lock does not wait for a checker that it ended, so one may be there for a moment more.
+        if why == "" { why = r.l.checker.see_off(60_000) }
+        if why == "" && children() != before { why = "a process that it started is still there: ${named(children())}" }
         if why != "" { return why }
     }
     ""

@@ -81,6 +81,8 @@ in e1c2ab9c6, as `blood/*.md`.
 | S62 | If the card is not given back at the return from another session, or its buffers cannot be made just then, the screens stay dark until the user goes away and back once more | read | `compositor/tty/reconnect.rs`, `tty/mod.rs`, `reacquire_master`: nothing asks again by itself |
 | S63 | A screen that is off is put out by its connector's switch alone. If another session had its controller show something on a second screen, that stays there | read | `compositor/tty/mod.rs`, `set_power` |
 | S64 | A panel that keeps room and has a margin larger than the screen moves every window off it: the room it keeps may be more than there is | read | Smithay `desktop/wayland/layer.rs`, `arrange`; `compositor/layer_shell.rs`, `refresh_layer_zone` takes it as it is |
+| S65 | A reload says that `layout.gap` was applied when a value outside its range is as the one before (`-1` after `0`) | live | `compositor/config.rs` |
+| S66 | With `corner_profile = "continuous"`, a ring whose color changed is drawn otherwise than one that had the color from the start: up to 1,512 bytes of the picture, by up to 31 levels | live | `compositor/render` |
 
 ### Windows
 
@@ -177,6 +179,7 @@ steps and rules (`twin_steps.py`, `twin_wanted.py`) name the row where they are 
 | T14 | Some long decimals lose their last digit | live | `serde_json` without `float_roundtrip` |
 | T15 | `version`, `outputs`, `windows` ignore words after them. **Blood does the same** | live | `scootctl/src/msg.rs` |
 | T16 | `look validate` refuses a good look when the installed `foot` is too old to know `--check-config`; `look apply` takes it, with foot's older colors | live, a pretended foot; `apply` read | `scootctl/src/look/apply.rs`, `check_foot_fragment`: the second refusal is an error, whatever it says |
+| T17 | `scoot-look import-base16 scheme.yaml --extends afterglow --out …/solarized-green`, the second example of its page, is refused: the scheme's own name must be the folder's. Blood names the look after the folder when no `--name` is given | live | `scoot-look/src/main.rs`: "does not match directory" |
 
 ## scoot-dbus
 
@@ -288,4 +291,7 @@ steps and rules (`twin_steps.py`, `twin_wanted.py`) name the row where they are 
 ## The site, wrong for both programs
 
 A click opens the bar's looks popup only with a binding (`modules.md`); `scootbar msg set` checks the length of a bare
-text only; `scootnotify` draws no links in the accent color.
+text only; `scootnotify` draws no links in the accent color. `renderer.backend = "auto"`, the default, is told as
+refused when a reload finds it written out (`backends.md`), and `animation.duration_ms = -1` refuses the whole file, though the page
+says that it is taken as 0 (`configure.md`). `desktop.audio.dumpPackage` reads as `desktop.audio.osd.dumpPackage` (`desktop/sound.md`). `bench/pages/pages.py` does what the pages say; what they have wrong is in its
+`wrong-pages.txt`.
