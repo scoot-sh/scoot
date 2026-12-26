@@ -8,6 +8,11 @@
 # last build needed: programs that share one drive each other out, and an edit in the bar
 # then takes 6 s, and the next build of another program 5 to 10 s, not 1.5 (0.0.23).
 #
+# A program of which nothing changed since it was built is left as it is: not a file of it
+# or of what it uses, not the compiler, not how it is built. Blood itself would look through
+# all and link it again, 0.2 to 0.9 s each. made/ has what each was built from; deleting it
+# builds all. CI, Nix and blood-fresh always build all.
+#
 # FOR YOUR DESK ONLY. What is shipped, measured or reported is built from nothing: the
 # Nix package, whose programs also have their functions in order and so hold less memory
 # (blood/PACKAGE.md), or `BLOOD_PROGRAMS=... scripts/blood-fresh scripts/blood-build`.
@@ -15,9 +20,9 @@
 # What it keeps lies in Blood's cache folder. scripts/blood-trim keeps that small, for all
 # checkouts together, and says how to delete it.
 set -euo pipefail
-case ${1-} in -h | --help) sed -n '2,18s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
+case ${1-} in -h | --help) sed -n '2,23s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
 quick=; [ "${1-}" != --quick ] || { quick=1; shift; }
-trim=$(cd "$(dirname "$0")" && pwd)/blood-trim
+trim=$(cd "$(dirname "$0")" && pwd)/blood-trim self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 cd "$(dirname "$0")/../blood"
 to=${BLOOD_DB:-$("$trim" --where)}/$([ -n "$quick" ] && echo quick || echo programs)
 bin=${BLOOD_PROGRAMS:-$to/bin}
@@ -45,6 +50,143 @@ if [ ${#names[@]} -eq 0 ] || { [ $# -gt 0 ] && [ ${#names[@]} -ne $# ]; }; then
     exit 2
 fi
 
+# What was built from what, so that a program of which nothing changed is left alone. A
+# program wrongly left alone is worse than one built for nothing: on any doubt it is built.
+# Tests: test_blood_build.sh, one for each kind of change.
+#
+# Nothing here counts for CI, for Nix, and where all is to be built from nothing.
+notes=1
+[ -z "${CI-}${BLOOD_FRESH-}" ] || notes=
+[ -z "${NIX_BUILD_TOP-}" ] || [ -n "${IN_NIX_SHELL-}" ] || notes=
+sum=$(command -v sha256sum || echo "$(command -v shasum) -a 256")
+packages=${BLOOD_PKG_CACHE:-${BLOOD_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/blood}/v1/pkgs}
+# All but the sources: this script, the compiler, the C compiler and linker, the C
+# libraries, the variables that they read and the files those name, the downloaded packages.
+how() {
+    local p d name tools=() libs=()
+    pwd -P
+    uname -sm
+    $sum "$self" "$trim"
+    for name in blood clang cc gcc lld ld ld.lld ld.gold ld.mold mold ar llvm-ar; do
+        p=$(command -v "$name") || continue
+        tools+=("$p")
+    done
+    readlink -f "${tools[@]}"
+    ls -lniL "${tools[@]}"
+    env | LC_ALL=C sort | grep -E '^(BLOOD_|NIX_[A-Z_]*FLAGS|[A-Z]*FLAGS=|PATH=|CC=|CXX=|LD=|AR=|[A-Z_]*LIBRARY_PATH=|[A-Z_]*INCLUDE_PATH=|CPATH=|LD_[A-Z_]*=|SDKROOT=|MACOSX_DEPLOYMENT_TARGET=|SOURCE_DATE_EPOCH=|PKG_CONFIG)' | grep -vE '^BLOOD_(DB|PROGRAMS)='
+    env | sed -n 's/^BLOOD_[A-Z_]*=\(\/.*\)$/\1/p' | LC_ALL=C sort | while IFS= read -r p; do
+        if [ -f "$p" ]; then $sum "$p"; elif [ -d "$p" ] && [ "$p" != "$packages" ] && [ "$p" != "$bin" ] && [ "$p" != "${BLOOD_DB-}" ]; then ls -lniL "$p"; fi
+    done
+    local names_of_libs
+    names_of_libs=$(sed -n 's/.*[^a-z_]libs: \[\([^]]*\)\].*/\1/p' ./*/package.blood | tr -d '",')
+    for d in ${LIBRARY_PATH//:/ } /lib /lib64 /usr/lib /usr/lib64 /usr/lib/*-linux-gnu /usr/local/lib /opt/homebrew/lib; do
+        for name in c m $names_of_libs; do libs+=("$d/lib$name."*); done
+        libs+=("$d/crt1.o")
+    done
+    ls -lniL "${libs[@]}" 2>/dev/null || true
+}
+# The downloaded packages lie there by a hash, which says nothing of a later change.
+downloads() {
+    local packages=$1
+    [ ! -d "$packages" ] || (cd "$packages" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 $sum)
+}
+# lists FOLDER: writes there, for each program, all that it is made of: how, and a line with
+# the hash of each file of its package, of all packages that one names by a path, and of
+# blood/ that belongs to no package. bench/ is not in any program. Nothing is written for a
+# program whose package takes something in a way that this does not understand.
+lists() {
+    rm -rf "$1"
+    mkdir -p "$1"
+    # Side by side, and in this order. Each says that it came to its end.
+    cat <(blood --version | sed 's/^/how /' && echo end) <(how | sed 's/^/how /' && echo end) <(downloads "$packages" | sed 's/^/how /' && echo end) <(
+        for i in "${!names[@]}"; do echo "program ${names[$i]} ${entries[$i]} ${opts[$i]}"; done
+        find . -name package.blood ! -path './bench/*' ! -path '*/.*/*' -exec awk '
+            FNR == 1 { at = FILENAME; sub(/\/package.blood$/, "", at) }
+            !(at in named) && match($0, /name: "[^"]*"/) { named[at] = 1; print "package", at, substr($0, RSTART + 7, RLENGTH - 8) }
+            {
+                while (match($0, /path: "[^"]*"/)) { print "uses", at, substr($0, RSTART + 7, RLENGTH - 8); $0 = substr($0, 1, RSTART - 1) substr($0, RSTART + RLENGTH) }
+                if ($0 !~ /^ *\/\// && $0 ~ /"[^" ]*\.\.|"\/|batches|include|lib_dirs|_flags/) print "doubt", at
+            }
+        ' {} + && echo end
+    ) <(find . \( -type f -o -type l \) ! -path './bench/*' ! -path '*/.*/*' -print0 | LC_ALL=C sort -z | xargs -0 $sum | sed 's/^/file /' && echo end) | awk -v to="$1" '
+        $1 == "end" { ends++ }
+        $1 == "how" { how = how $0 "\n" }
+        $1 == "program" { names[++n] = $2; entry[$2] = $3; opt[$2] = $4 }
+        $1 == "package" { if ($3 in at) twice[$3] = 1; at[$3] = $2; is[$2] = 1 }
+        $1 == "uses" { uses[$2] = uses[$2] " " $3 }
+        $1 == "doubt" { doubt[$2] = 1 }
+        $1 == "file" { hash[++files] = $2; path[files] = substr($0, 72) }
+        # "./scootbar" and "../scootkit" are "./scootkit".
+        function near(from, to) { while (sub(/^\.\.\//, "", to)) if (!sub(/\/[^\/]*$/, "", from)) return "?"; return from "/" to }
+        function take(folder,   w, i, k) {
+            if (folder in mine) return
+            if (!(folder in is) || folder in doubt) { lost = 1; return }
+            mine[folder] = 1
+            k = split(uses[folder], w, " ")
+            for (i = 1; i <= k; i++) take(near(folder, w[i]))
+        }
+        END {
+            if (ends != 5) exit 1
+            for (f = 1; f <= files; f++) {
+                owner[f] = path[f]
+                while (sub(/\/[^\/]*$/, "", owner[f]) && !(owner[f] in is)) {}
+            }
+            for (p = 1; p <= n; p++) {
+                split("", mine); lost = 0; first = entry[names[p]]; sub(/\..*/, "", first)
+                take(at[first])
+                if (lost || first in twice) continue
+                out = to "/" names[p]
+                printf "%s%s %s\n", how, entry[names[p]], opt[names[p]] >out
+                for (f = 1; f <= files; f++) if (!(owner[f] in is) || owner[f] in mine) print hash[f], path[f] >out
+                close(out)
+            }
+        }'
+}
+made=$to/made lock=$to/made.lock now=$to/made.$$
+mkdir -p "$made"
+trap 'rm -rf "$now" "$now.after" "$now.is"; [ "$(cat "$lock/pid" 2>/dev/null)" != $$ ] || rm -rf "$lock"' EXIT
+# Two runs at once write the same programs. Then neither knows whose is there.
+if [ -n "$notes" ]; then
+    if [ -d "$lock" ] && ! kill -0 "$(cat "$lock/pid" 2>/dev/null || echo 0)" 2>/dev/null; then rm -rf "$lock"; fi
+    if mkdir "$lock" 2>/dev/null; then echo $$ >"$lock/pid"; else notes=; fi
+fi
+[ -n "$notes" ] || touch "$lock/other" 2>/dev/null || true
+# The programs themselves too: nobody wrote over one, and none was left half written.
+is=
+if [ -n "$notes" ]; then
+    (cd "$bin" && $sum "${names[@]}" 2>/dev/null >"$now.is") &
+    lists "$now" || rm -rf "$now"
+    wait $! || true
+    is=$(cat "$now.is")
+fi
+todo=()
+for i in "${!names[@]}"; do
+    name=${names[$i]}
+    if [ -n "$notes" ] && cmp -s "$now/$name" "$made/$name" 2>/dev/null && [ -x "$bin/$name" ] && [ -s "$made/$name.is" ] && grep -qxF -f "$made/$name.is" <<<"$is"; then
+        # So that blood-trim sees that it is in use.
+        [ ! -d "$to/kept-$name/k2-cache" ] || touch "$to/kept-$name/k2-cache"
+    else
+        todo+=("$i")
+        rm -f "$made/$name" "$made/$name.is"
+    fi
+done
+[ ${#todo[@]} -eq ${#names[@]} ] || echo "$((${#names[@]} - ${#todo[@]})) of ${#names[@]}: nothing changed since they were built"
+if [ ${#todo[@]} -eq 0 ]; then echo "in $bin"; exit 0; fi
+all_names=("${names[@]}") all_entries=("${entries[@]}") all_opts=("${opts[@]}")
+names=() entries=() opts=()
+for i in "${todo[@]}"; do names+=("${all_names[$i]}") entries+=("${all_entries[$i]}") opts+=("${all_opts[$i]}"); done
+# Notes down what was built, unless something changed meanwhile: nobody knows if Blood saw it.
+note() {
+    local name
+    lists "$now.after" || return 0
+    for name in "$@"; do
+        cmp -s "$now/$name" "$now.after/$name" 2>/dev/null || continue
+        (cd "$bin" && $sum "$name") >"$made/$name.is"
+        mv "$now.after/$name" "$made/$name"
+    done
+    [ ! -e "$lock/other" ] || rm -f "$made"/*
+}
+
 build() {
     local s=$SECONDS r=0 how=(--release --opt "${opts[$1]}")
     [ -z "$quick" ] || how=(--dev)
@@ -61,13 +203,13 @@ build() {
 }
 # Most of the code is shared, so a program that was never built begins with what
 # another one keeps. Only what a whole build left is copied.
-from= first=
+from='' first='' good=()
 for name in $(table | cut -d' ' -f1); do if [ -e "$to/kept-$name/.whole" ]; then from=$name; break; fi; done
 bad=0
 if [ -z "$from" ]; then
     rm -rf "$to/kept-${names[0]}"
     build 0 || exit 1
-    from=${names[0]} first=0
+    from=${names[0]} first=0 good=("${names[0]}")
     touch "$to/kept-$from/.whole"
 fi
 # Up to 1.2 GB each. Too many at once, and the kernel ends one of them.
@@ -81,13 +223,15 @@ for i in "${!names[@]}"; do
 done
 for i in "${!names[@]}"; do
     [ "$i" != "$first" ] || continue
-    while [ "$(jobs -rp | wc -l)" -ge "$most" ]; do sleep 0.1; done
+    # macOS has a Bash that cannot wait for whichever ends first.
+    while [ "$(jobs -rp | wc -l)" -ge "$most" ]; do if [ "${BASH_VERSINFO[0]}" -ge 5 ]; then wait -n || true; else sleep 0.1; fi; done
     build "$i" &
     pids+=($!) who+=("${names[$i]}")
 done
 for i in "${!pids[@]}"; do
-    if wait "${pids[$i]}"; then touch "$to/kept-${who[$i]}/.whole"; else bad=1; fi
+    if wait "${pids[$i]}"; then touch "$to/kept-${who[$i]}/.whole"; good+=("${who[$i]}"); else bad=1; fi
 done
+[ -z "$notes" ] || [ ${#good[@]} -eq 0 ] || note "${good[@]}"
 echo "in $bin; what Blood keeps for the next time takes $(du -sm "$to" | cut -f1) MB"
 [ -n "${BLOOD_DB-}" ] || "$trim"
 exit $bad
