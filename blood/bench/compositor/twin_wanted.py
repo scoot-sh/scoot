@@ -7,9 +7,14 @@ WANTED = []
 PLACES = []
 # As far as a ring reaches beyond its window, in the output's own pixels at scale 1.
 RING = 8
+# And its shadow.
+SHADOW = 32
 
 
 def wanted(f): WANTED.append(f); return f
+
+
+def bare(turns): return [[e for e in t if e[0] != 'axis_discrete'] if type(t) is tuple else t for t in turns]
 
 
 def shown(x, name): m = x.room.made.get(name); return m is not None and getattr(m, 'up', False)
@@ -147,7 +152,7 @@ def and_is_as_large_as_it_drew(x):
 def what_it_drew_for_the_older_size(x):
     """The same."""
     all = rects(x, apart(x), ('rust', 'blood'))
-    return (lambda px, py: any(l - RING <= px <= r + RING and t - RING <= py <= b + RING for l, t, r, b in all)) if all else None
+    return (lambda px, py: any(l - SHADOW <= px <= r + SHADOW and t - SHADOW <= py <= b + SHADOW for l, t, r, b in all)) if all else None
 
 
 @wanted
@@ -200,7 +205,12 @@ def who_locks_and_dies_is_told_of(x):
 @wanted
 def the_lock_ends_at_the_edge_of_its_screen(x):
     """RUST-BUGS.md S74: on a screen that became smaller, the pane still has the pointer that is on another screen."""
-    m = x.room.made.get(x.a[0]) if type(x.a) is tuple and x.a and ' wl_pointer' in x.key else None
+    # So it hears of buttons there too.
+    on = x.rust.get(x.key[:-11]) if x.key.endswith(': this step') and x.b == 'nothing' else x.a
+    m = x.room.made.get(on[0]) if type(on) is tuple and on and ' wl_pointer' in x.key else None
+    if m is not None and m.kind == 'pane' and on is not x.a: return x.blood.get(x.key[:-11]) is None
+    # And its part of a click stays, when the screen is large again.
+    if x.key.endswith(': this step') and type(x.a) is type(x.b) is list and x.rust.get(x.key[:-11]) == x.blood.get(x.key[:-11]) and is_shut(x): return bare(x.a) == bare(x.b)
     # Pressed there, it keeps the other one.
     if m is not None and m.kind == 'pane' and x.room.down and type(x.b) is tuple and x.b[0] != x.a[0] and x.b[0] in x.room.made: return x.room.made[x.b[0]].kind == 'pane'
     return m is not None and m.kind == 'pane' and (x.b is None or type(x.b) is tuple and x.b[0] != x.a[0] and x.b[0] in x.room.made and x.room.made[x.b[0]].kind == 'pane') and not any(x.blood.get(k, {}) and x.a[1] < v['width'] and x.a[2] < v['height'] for k, v in x.blood.items() if k.startswith('ipc outputs 1 ') and k.endswith(' rect'))
@@ -216,7 +226,12 @@ def the_lock_keeps_the_keyboard_on_one_pane(x):
 def a_menu_goes_with_its_window_out_of_sight(x):
     """PARITY.md: with a button down nobody has the pointer then; in Rust the menu
     stays, and its program has it. Nor does a press that closes a menu hold the pointer there: RUST-BUGS.md S83."""
-    return ' wl_pointer' in x.key and x.room.menus and bool(x.room.down) and type(x.a) is tuple and (x.b in (None, 'nothing') or x.b[0] == x.room.pressed)
+    if not (' wl_pointer' in x.key and x.room.menus): return False
+    # That button's end is told to nobody then.
+    if x.key.endswith(': this step'): return x.b == 'nothing' and type(x.a) is list and all(e[0] == 'button' and e[2] == 0 for e in x.a) and x.room.verb in ('button', 'far')
+    if not (x.room.down and type(x.a) is tuple): return False
+    whose = lambda name: getattr(x.room.made.get(name), 'client', name)
+    return x.b in (None, 'nothing') or whose(x.b[0]) == whose(x.room.pressed)
 
 
 @wanted
@@ -250,13 +265,15 @@ def the_pointer_stays_where_it_was_on_the_glass(x):
 @wanted
 def each_pointer_counts_its_own_clicks(x):
     """RUST-BUGS.md S79: two old wl_pointers of one program count the parts of a click together there."""
-    bare = lambda turns: [[e for e in t if e[0] != 'axis_discrete'] if type(t) is tuple else t for t in turns]
     return ' wl_pointer' in x.key and type(x.a) is type(x.b) is list and bare(x.a) == bare(x.b) and sum(k.startswith(x.key.split(' ')[0] + ' wl_pointer') and k.endswith(': this step') for k in x.rust) > 1
 
 
 @wanted
 def a_button_goes_with_its_window(x):
-    """PARITY.md: nobody hears that a button is up whose window was closed; Rust says so to its last menu."""
+    """PARITY.md: nobody hears that a button is up whose window was closed. Rust says so to
+    its last menu, or gives the pointer to whom it is on then."""
+    if ' wl_pointer' in x.key and x.room.down and type(x.a) is tuple and x.b in (None, 'nothing'):
+        m = x.room.made.get(x.room.pressed); return m is None or m.client.gone
     return x.room.verb == 'close' and ' wl_pointer' in x.key and x.b == 'nothing' and type(x.a) is list and all(e[0] == 'button' and e[2] == 0 for e in x.a) and x.blood.get(x.key.split(':')[0]) is None
 
 
@@ -275,3 +292,9 @@ def what_is_above_has_the_pointer(x):
 def a_picture_that_went_unseen_was_discarded(x):
     """RUST-BUGS.md S82: a program that closes its window before its picture was shown never hears that it was not."""
     return x.a == 'nothing' and x.b == [('discarded',)] and x.room.verb == 'close'
+
+
+@wanted
+def what_was_taken_away_was_not_shown(x):
+    """RUST-BUGS.md S84: of a picture taken away behind the lock, Rust says when it is open that it was shown."""
+    return x.b == 'nothing' and x.a == [('sync_output',), ('presented',)] and x.room.verb == 'unlock'
