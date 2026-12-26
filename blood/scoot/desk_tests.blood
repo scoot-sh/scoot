@@ -75,6 +75,49 @@ test "the room for pictures stays while they are asked for, and is given back a 
     }
 }
 
+/// Which of these places hold memory of ours.
+priv fn there(places: [u64]) -> u64 needs { std.os.Libc } fails { std.os.Errno } {
+    let pages = std.os.open("/proc/self/pagemap", std.os.O_RDONLY, 0)?
+    defer std.os.close_quiet(move pages)
+    let n: u64 = 0
+    for at in places {
+        let word: [u8; 8] = [0; 8]
+        if (pages.pread(mut word, at / 4096 * 8) ?? 0) == 8 && word[7] >= 0x40 { n += 1 }
+    }
+    n
+}
+
+/// Room for things of a middling size that are no more, below one that is still there.
+priv fn litter(mut stay: Vec<Vec<u8>>) -> Vec<u64> needs { scoot.sys.Sys } {
+    let (all, places): (Vec<Vec<u8>>, Vec<u64>) = ([], [])
+    for i in 0..64u64 {
+        let v = Vec.zeroed_u8(60_000)
+        v[30_000] = 1
+        places.push(scoot.sys.address_of(v) + 30_000)
+        all.push(v)
+    }
+    stay.push(Vec.zeroed_u8(1000))
+    places
+}
+
+test "with the room for pictures goes what the heap has free" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scoot.sys.Sys } {
+        let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)}/s.sock"
+        let d = Desk.open(path)?
+        let fd = d.call(path, false)?
+        let stay: Vec<Vec<u8>> = []
+        let places = litter(mut stay)
+        d.answer(d.server.id(0), picture())
+        d.finish(S, 0)
+        assert there(places)? > 32
+        d.finish(2 * S, 0)
+        // Another test may have got some of it at once.
+        assert there(places)? < 32 && stay.len() == 1
+        scoot.sys.close(fd)
+        d.close()
+    }
+}
+
 test "with few descriptors left a caller hears why it is turned away" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)}/s.sock"
