@@ -185,7 +185,7 @@ priv fn shown_with(keep: [bool], login: [u32]) -> u64 {
 
 /// `login` in one line: its beginning, and what is around the `points`.
 /// `more`: it goes on after this.
-priv fn shorter(login: [u32], more: bool, points: [u64]) -> str {
+fn shorter(login: [u32], more: bool, points: [u64]) -> str {
     let n = login.len()
     let all: u64 = 0
     for c in login { all += wide(c) }
@@ -253,7 +253,7 @@ fn fit_lines(mut all: Vec<Listed>, mut text: scootui.draw.text.Text, run: scootu
 }
 
 /// As much of `line` as fits, and never part of a character written out.
-priv fn cut_end(line: str, mut text: scootui.draw.text.Text, run: scootui.draw.text.Run, room: i64) -> str {
+fn cut_end(line: str, mut text: scootui.draw.text.Text, run: scootui.draw.text.Run, room: i64) -> str {
     if text.measure(std.bytes.of_str(line), run) <= room { return line.clone() }
     let starts: Vec<u64> = []
     let (at, inside) = (0u64, false)

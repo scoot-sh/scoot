@@ -179,6 +179,8 @@ test "a letter finds the next who starts with it" {
         assert c.people.chosen == want
     }
     let _ = c.key(.Letter('x'), false, Wishes {}, 0)
+    // Nor does a digit go to the field from here, as a letter would not.
+    assert c.key(.Text, false, Wishes {}, 0) == .Nothing && c.open == .People
     assert c.people.chosen == 1 && c.key(.Enter, false, Wishes {}, 0) == .Choose(1) && c.at == .Field
 }
 
@@ -214,4 +216,14 @@ test "a list keeps the keyboard's row under a pointer at rest, which can press a
         assert c.press(.Some(spot), NOW) == (if people { Act.Choose(1) } else { .Start(1) })
         assert c.point(.Some(.Button(.Suspend)), false) && c.over == .Some(.Button(.Suspend))
     }
+}
+
+test "a question that stood too long is taken back by the press that comes to say yes" {
+    let c = Controls { can: [true; 3], at: .Button(.ShutDown) }
+    let _ = c.key(.Enter, false, Wishes {}, 0)
+    assert c.open is .Confirm { power: .ShutDown, .. }
+    assert c.press(.Some(.Sure), REVERT) == .Nothing && c.open == .Nothing && c.release(.Some(.Sure), REVERT + 1) == .Nothing
+    // In time it is done.
+    let _ = c.key(.Enter, false, Wishes {}, 0)
+    assert c.press(.Some(.Sure), REVERT - 1) == .Nothing && c.release(.Some(.Sure), REVERT) == .Perform(.ShutDown)
 }

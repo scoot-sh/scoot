@@ -13,7 +13,7 @@ priv fn said(line: str) -> str {
 }
 
 test "the command line reads as the Rust locker's does" {
-    let cases: [(str, str); 28] = [
+    let cases: [(str, str); 29] = [
         ("", "|-1|"), ("--font a.ttf", "a.ttf|-1|"), ("--font=a.ttf --ready-fd 3 --output=DP-1", "a.ttf|3|DP-1"),
         ("--help --nonsense", "help"), ("-h", "help"), ("-V", "version"), ("--font x --version", "version"),
         ("--font", "--font needs a path"), ("--font=", "--font needs a path"), ("--font a --font b", "--font given twice"), ("--font=a --font b", "--font given twice"),
@@ -23,7 +23,7 @@ test "the command line reads as the Rust locker's does" {
         ("--ready-fd 2", "--ready-fd must be 3 or more (0 to 2 are stdin, stdout and stderr), not 2"), ("--ready-fd 2147483647", "|2147483647|"),
         ("--ready-fd 3 --ready-fd=4", "--ready-fd given twice"), ("--ready-fd 007", "|7|"),
         ("--output", "--output needs an output name"), ("--output=", "--output needs an output name"), ("--output a --output b", "--output given twice"),
-        ("--output a\tb", "--output `a\\tb` is not an output name"), ("lock", "unknown argument `lock` (try --help)"),
+        ("--output a\tb", "--output `a\\tb` is not an output name"), ("--output a\u{7f}b", "--output `a\\u{7f}b` is not an output name"), ("lock", "unknown argument `lock` (try --help)"),
         ("--fontx", "unknown argument `--fontx` (try --help)"), ("--ready\x01", "unknown argument `--ready\\u{1}` (try --help)"),
     ]
     for (line, want) in cases { if said(line) != want { std.r#test.fail_msg("${line}: ${said(line)}") } }
@@ -31,6 +31,7 @@ test "the command line reads as the Rust locker's does" {
     assert said("--check") == "check " && said("--font a.ttf --ready-fd 3 --check") == "check a.ttf" && said("--check --nonsense").starts_with("unknown") && said("--check=1").starts_with("unknown")
     let long = "é".repeat(64)
     assert said("--output ${long}") == "|-1|${long}"
+    assert parse(["--output=HDMI A 1"]) is .Lock(o) && o.output == "HDMI A 1"
     assert said("--output ${long}é") == "--output `${long}é` is not an output name"
 }
 

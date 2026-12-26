@@ -108,7 +108,12 @@ test "a command of the machine's is run once at a time, and what became of it is
         until_over(mut p, 1_000)
         assert p.refused == "Can't suspend: its command failed." && !p.is_busy(.Suspend)
         // Without one, and without logind.
-        p.perform(.Restart, 1_000)
+        std.r#test.with_temp_dir("log") { dir =>
+            let kept = log_begins("${dir}/log")?
+            p.perform(.Restart, 1_000)
+            log_ends(kept)
+            assert std.sys.Fs.read_text("${dir}/log")? == "scootgreet: power: no logind to call Reboot on\n"
+        }?
         assert p.refused == "Can't restart right now. Try again." && !p.is_busy(.Restart)
     }
 }
