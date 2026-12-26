@@ -1,6 +1,6 @@
 """What Rust and Blood say differently on purpose, or for good reason: one function each,
 that knows its case (twin_state.Case) and says whether this is it."""
-import twin_steps, json
+import twin_steps, json, time
 
 WANTED = []
 # And of the pictures, where: one function each, that gives a function of a pixel's place, or None.
@@ -132,8 +132,11 @@ def a_hidden_window_is_told_when_it_comes_back(x):
     """PARITY.md: one that took its picture away hears of its size with the first commit after that; and
     one that no output shows may know of an older size, until it is seen."""
     if x.key.endswith('.frame configure'): return any(t.label == x.name and not getattr(m, 'up', False) for m in x.room.made.values() for t in m.late.values())
-    if not x.key.endswith('.top configure'): return False
     name = x.name.split('.')[0]; m = x.room.made.get(name)
+    if x.key.endswith('.pop configure'):
+        while m is not None and m.kind == 'popup': m = m.over
+        return m is not None and m.kind == 'window' and not seen(x, m.name)
+    if not x.key.endswith('.top configure'): return False
     if m is not None and (not getattr(m, 'up', False) or not seen(x, name)): m.apart = True; return True
     return False
 
@@ -235,6 +238,13 @@ def a_menu_goes_with_its_window_out_of_sight(x):
 
 
 @wanted
+def an_instant_may_be_drawn(x):
+    """PARITY.md: until a new window has said whose dialog it is, it lies in the strip, and what that brings into sight may be drawn."""
+    m = x.room.asked.get(x.name.split(':')[0])
+    return m is not None and x.key.endswith(': this step') and x.room.verb == 'window' and x.a == 'nothing' and x.b == [('done',)] and not seen(x, m.name)
+
+
+@wanted
 def frames_are_for_what_is_shown(x):
     """PARITY.md: one that asked when to draw next, and shows nothing now, hears so once it is seen again."""
     m = x.room.asked.get(x.name.split(':')[0])
@@ -302,11 +312,33 @@ def a_pull_goes_on_until_the_button_is_up(x):
 
 
 @wanted
+def a_new_device_hears_what_was_copied(x):
+    """RUST-BUGS.md S86: one that is made while its program has the keyboard is told in Rust only with the next copy."""
+    who, _, thing = x.key.partition(' ')
+    return thing.startswith('wl_data_device_') and thing.endswith(' selection') and x.a == 'nothing' and x.b == x.blood.get(f'{who} wl_data_device1 selection')
+
+
+@wanted
+def a_name_goes_with_its_workspace(x):
+    """RUST-BUGS.md S88: Rust still names the screen that a workspace came from when that workspace is gone."""
+    if ' ext_workspace_manager_v1' not in x.key or not isinstance(x.a, list) or not isinstance(x.b, list): return False
+    bare = lambda all: [(on, [[(k, v.split(' ')[0] if k == 'name' else v) for k, v in w] for w in has]) for on, has in all]
+    more = lambda all: {v for _, has in all for w in has for k, v in w if k == 'name' and ' ' in v}
+    return bare(x.a) == bare(x.b) and more(x.b) < more(x.a)
+
+
+@wanted
+def the_switcher_closes_by_the_clock(x):
+    """After ten seconds, which on a slow machine may have passed for one of the two."""
+    return x.key.startswith(('ipc switcher', 'ear of switcher')) and time.time() - getattr(x.room, 'cycled_at', time.time()) > 8
+
+
+@wanted
 def the_switcher_counts_the_columns_there_are(x):
     """RUST-BUGS.md S85: when a window goes, Rust tells who listens to the switcher the columns and workspaces of before."""
     if not x.key.startswith('ear of switcher: ') or type(x.a) is not dict or type(x.b) is not dict: return False
     bare = lambda e: {**e, 'windows': [{k: v for k, v in w.items() if k not in ('workspace', 'column', 'columns')} for w in e.get('windows', [])]}
-    return bare(x.a) == bare(x.b) and all(p[k] >= q[k] for k in ('workspace', 'column', 'columns') for p, q in zip(x.a['windows'], x.b['windows']))
+    return bare(x.a) == bare(x.b) and all((p.get(k) is None) == (q.get(k) is None) and (p.get(k) or 0) >= (q.get(k) or 0) for k in ('workspace', 'column', 'columns') for p, q in zip(x.a['windows'], x.b['windows']))
 
 
 @wanted

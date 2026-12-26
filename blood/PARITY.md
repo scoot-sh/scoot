@@ -90,7 +90,10 @@ or a fault of Rust's in `RUST-BUGS.md`, "scoot", from S66 on. In each of these b
 | A button that is down when its window goes | is handed on to what is there, or let go for the last menu | is handed to nobody |
 | The place on a window while a button is down there | counted from where the window is now | from where it was pressed, also when the window slides |
 | A pressed column that slides away for the press, while its program has a menu up | loses the pointer when anything moves next, though the button is down | keeps it until a hand moves it |
-| The press a program may answer with a drag or a menu | any of the last ten seconds | the one that is held |
+| What comes into sight for the instant between a new window and the word that it is a dialog | hears nothing | is told to draw on, if a picture was made just then |
+| A floating window that is moved or sized over the socket while the pointer pulls it | is back where the pull has it as soon as anything is arranged anew | is back there with the pointer's next motion |
+| The press a program may answer with a drag | any of the last ten seconds | the one that is held |
+| The key or button a program may answer with a menu | any of the last ten seconds | any of the last eight it was sent |
 | A second menu that grabs, beside another | ends the program, as the protocol has it | is taken |
 | Behind the lock | windows hear which outputs they are on | nobody does, until it is open |
 | The lock and the login, when the locker died | the screen is red | it says too how to get out of it |
