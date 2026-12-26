@@ -94,7 +94,7 @@ compared with had no popups. Rust against itself is the control in each comparis
       done    # a, then a warning and a again
 
   None of our scripts gives one store to two checkouts, unless its caller names it: `BLOOD_DB` for `blood-build` and `blood-test`,
-  which leave the warning in their logs.
+  which then fail.
 - `blood test` can still turn for ever, on two cores, where the code does not compile.
   `blood check PACKAGE` says at once what is wrong.
 - Two packages of the workspace cannot define the same name.
