@@ -160,6 +160,8 @@ pub struct Compositor {
     times: i64 = 1
     /// The outputs that it puts surfaces on by their names; others go on the first.
     pub homes: Vec<(str, str)> = []
+    /// What it does not offer.
+    pub lacks: str = ""
 }
 
 pub fn Compositor.new(socket: i32, scale: i64) -> Compositor {
@@ -181,7 +183,7 @@ pub fn Compositor.like(o: Compositor, socket: i32) -> Compositor {
 
 /// Says what there is, and answers the round trip that every app starts with.
 pub fn Compositor.start(mut c: Compositor) needs { std.os.Libc, scootkit.sys.Sys } {
-    for i in 0..OFFERS.len() { c.offer(i.to_u32() + 1, OFFERS[i].0, OFFERS[i].1) }
+    for i in 0..OFFERS.len() { if OFFERS[i].0 != c.lacks { c.offer(i.to_u32() + 1, OFFERS[i].0, OFFERS[i].1) } }
     for o in c.outputs { c.offer(o.number, "wl_output", 4) }
     c.say(3, 0, [0])
     c.flush()

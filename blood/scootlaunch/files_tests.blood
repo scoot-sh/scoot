@@ -92,6 +92,7 @@ test "names are in the first language that is set" {
     provide { std.sys.Env.Test } {
         for (key, raw) in [("LC_ALL", ""), ("LC_MESSAGES", "de_DE.UTF-8"), ("LANG", "fr_FR")] { std.sys.Env.Test.set(key, raw) }
         assert Places.of(false).taste.locale.forms == scootkit.entry.Locale.of("de_DE.UTF-8").forms
+        assert Places.of(true).taste.lenient && !Places.of(false).taste.lenient
     }
 }
 

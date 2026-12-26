@@ -369,3 +369,56 @@ test "a look's own font comes with the look, unless one was asked for" {
         }?
     }
 }
+
+/// `many` who have come and said nothing yet.
+priv fn callers(door: str, many: u64) -> Vec<i32> needs { std.os.Libc } fails { std.os.Errno } {
+    let all: Vec<i32> = []
+    for _ in 0..many {
+        let fd = std.os.into_raw(std.os.unix_connect(door)?)
+        std.os.fcntl_nonblocking(fd, true)?
+        all.push(fd)
+    }
+    all
+}
+
+/// What there is to read, "" if nothing or the end.
+priv fn heard(fd: i32) -> str needs { std.os.Libc } {
+    let room: [u8; 512] = [0; 512]
+    let n: i64 = std.os.Libc.read(fd, mut room) ?? 0
+    std.text.from_utf8_lossy(room[..n.to_u64()])
+}
+
+test "each who asks the gallery has its own answer in the same turn, whoever hangs up or comes in it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("s") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                stage(dir)?
+                let ends = scootkit.sys.pair()?
+                let r = rig(dir, true, scootui.pretend.Compositor.new(ends.1, 120), ends)?
+                assert r.rest()?
+                for gone in [0u64, 1, 7, 14] {
+                    let all = callers("${dir}/a", 16)?
+                    r.pass(0)?
+                    // All in one turn: some hang up, and another comes, for whom the oldest has to go.
+                    for i in 0..16u64 { if i != gone && i != 15 { let _ = scootkit.sys.Sys.send(all[i], std.bytes.of_str("dance${i}\n"), 0)? } }
+                    std.os.close_quiet(std.os.from_raw(all[gone]))
+                    std.os.close_quiet(std.os.from_raw(all[15]))
+                    let late = callers("${dir}/a", if gone % 2 == 0 { 0 } else { 1 })?
+                    r.pass(0)?
+                    let left: u64 = 0
+                    for i in 0..15u64 {
+                        if i == gone { continue }
+                        let said = heard(all[i])
+                        if said == "" { left += 1 } else if !said.contains("`dance${i}`") { std.r#test.fail_msg("${i}: ${said}") }
+                        std.os.close_quiet(std.os.from_raw(all[i]))
+                    }
+                    if left != late.len() { std.r#test.fail_msg("${left} heard nothing, with ${late.len()} more at the door") }
+                    for fd in late { std.os.close_quiet(std.os.from_raw(fd)) }
+                    r.pass(0)?
+                    r.pass(0)?
+                }
+                r.close()
+            }
+        }?
+    }
+}

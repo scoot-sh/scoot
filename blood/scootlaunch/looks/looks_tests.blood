@@ -77,6 +77,15 @@ test "every look wears its own wallpaper first, then each other's once" {
     }
 }
 
+test "a desktop in small has the shape of its output, but is no sliver and no tower" {
+    let empty = Room { width: 4000, wide: 0, high: 0, most: 1000, shown: 1, focus: 0, walls: 1, wall: 0 }
+    let w = Place.new(empty).thumb_w
+    for (wide, high, tall) in [(1920i64, 1080i64, (w * 9 + 8) / 16), (0, 0, (w * 9 + 8) / 16), (1000, 1000, w), (1080, 1920, w), (1000, 401, (w * 401 + 500) / 1000), (1000, 390, w * 2 / 5), (5120, 1080, w * 2 / 5)] {
+        let p = Place.new(Room { wide, high, ..empty })
+        assert p.thumb_w == w && p.thumb_h == tall
+    }
+}
+
 test "nothing is laid out past the pane and a click finds what is under it" {
     assert prove.flaw(verify.check(seed: 22, trials: 4000) { mut t =>
         let shown = t.pick(12).to_i64()
