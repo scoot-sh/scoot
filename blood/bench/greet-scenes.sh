@@ -154,7 +154,7 @@ cost() { begin 1920 1080; many; pam "$P1"; greetd; mkfifo $T/signs
   SCOOTGREET_ALIVE_FD=7 $P greet --config $T/etc/greet.toml 7> $T/signs 2> $T/log & L=$!; wait $W; sleep 1.5; local a=$(cpu)
   for x in a b c d e f g h i j k l m n o p q r s t; do m key $x > /dev/null; sleep .02; done; sleep .6; local b=$(cpu)
   local pss=$(awk '/^Pss:/ { p = $2 } /^Private_Dirty:/ { d = $2 } END { print p, d }' /proc/$L/smaps_rollup); [ -z "${PEEK:-}" ] || $PEEK $L; sleep 4; local c=$(cpu); key Return; sleep 1.3; local d=$(cpu)
-  awk -v s=$t0 -v e=$(cat $T/first) -v a=$a -v b=$b -v c=$c -v d=$d -v p="$pss" -v h=$(awk '/^VmHWM/ { print $2 }' /proc/$L/status) 'BEGIN { split(p, q, " "); printf "first_ms %.1f start_cpu_ms %.1f key_us %d wrong_ms %.1f idle_us_per_s %d pss_kb %d dirty_kb %d peak_kb %d\n", e - s, a / 1e6, (b - a) / 20000, (d - c) / 1e6, (c - b) / 4e3, q[1], q[2], h }'
+  awk -v s=$t0 -v e=$(cat $T/first) -v a=$a -v b=$b -v c=$c -v d=$d -v f=$(cut -d')' -f2 /proc/$L/stat | awk '{ print $8 + $10 }') -v p="$pss" -v h=$(awk '/^VmHWM/ { print $2 }' /proc/$L/status) 'BEGIN { split(p, q, " "); printf "first_ms %.1f start_cpu_ms %.1f key_us %d wrong_ms %.1f idle_us_per_s %d pss_kb %d dirty_kb %d peak_kb %d faults %d\n", e - s, a / 1e6, (b - a) / 20000, (d - c) / 1e6, (c - b) / 4e3, q[1], q[2], h, f }'
   close; kill $G; }
 
 # Only the first two of these.

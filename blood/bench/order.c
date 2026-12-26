@@ -1,7 +1,8 @@
 // order PROGRAM ARGS: becomes PROGRAM, while a helper beside it notes which of its
 // functions run, each once, in the order of their first call; also in processes of the same
 // program that it starts, such as those that read pictures. ORDER_FNS lists where in the
-// program they start (hex, one a line); each that ran is added to ORDER_OUT. For bench/order.py.
+// program they start (hex, one a line); each that ran is added to ORDER_OUT, with 1 if the
+// program itself ran it and 2 if a helper did. For bench/order.py.
 // 64-bit ARM only: nearly all names are the same on x86.
 #define _GNU_SOURCE
 #include <elf.h>
@@ -42,12 +43,23 @@ static unsigned swap(pid_t who, unsigned long at, unsigned now) {
     return old;
 }
 // Where the program lies in each process or thread met so far.
-static struct { pid_t who; unsigned long base; } in[MOST];
+static struct { pid_t who; unsigned long base; int kind; } in[MOST];
 static int ins;
 static unsigned long *base_in(pid_t who) {
     int i = 0; while (i < ins && in[i].who != who) i++;
-    if (i == ins) { if (ins == MOST) die("order: too many processes"); in[ins++].who = who; in[i].base = 0; }
+    if (i == ins) { if (ins == MOST) die("order: too many processes"); in[ins++].who = who; in[i].base = 0; in[i].kind = 0; }
     return &in[i].base;
+}
+// 1 for the program itself and its threads, 2 for a helper that it starts.
+static int kind_of(pid_t who, pid_t main_one) {
+    int i = 0; while (i < ins && in[i].who != who) i++;
+    if (i == ins || !in[i].kind) {
+        char at[64], line[200]; int of = who; snprintf(at, sizeof at, "/proc/%d/status", who);
+        FILE *f = fopen(at, "r"); while (f && fgets(line, sizeof line, f)) if (sscanf(line, "Tgid: %d", &of) == 1) break;
+        if (f) fclose(f);
+        base_in(who); in[i].kind = of == main_one ? 1 : 2;
+    }
+    return in[i].kind;
 }
 static int runs(pid_t who, const char *path) {
     char at[64], is[PATH_MAX]; snprintf(at, sizeof at, "/proc/%d/exe", who);
@@ -77,13 +89,14 @@ static void watch(pid_t main_one, const char *path, int ready) {
     for (;;) {
         int st; pid_t who = waitpid(-1, &st, __WALL);
         if (who < 0) _exit(0);
-        if (!WIFSTOPPED(st)) { *base_in(who) = 0; continue; }
+        if (!WIFSTOPPED(st)) { *base_in(who) = 0; for (int i = 0; i < ins; i++) if (in[i].who == who) in[i].kind = 0; continue; }
+        int kind = kind_of(who, main_one);
         int sig = WSTOPSIG(st), event = st >> 16;
         if (event == PTRACE_EVENT_EXEC) {
             // Another program is none of this one's.
             if (!runs(who, real)) { *base_in(who) = 0; ptrace(PTRACE_DETACH, who, 0, 0); continue; }
             unsigned long base = *base_in(who) = base_of(who, real);
-            for (int i = 0; i < n; i++) if (!met[i]) { unsigned is = swap(who, base + fn[i], BRK); if (!begun) was[i] = is; }
+            for (int i = 0; i < n; i++) if (!(met[i] & kind)) { unsigned is = swap(who, base + fn[i], BRK); if (!begun) was[i] = is; }
             begun = 1;
         }
         if (event) sig = 0;
@@ -97,7 +110,7 @@ static void watch(pid_t main_one, const char *path, int ready) {
                     sig = 0;
                     // Each process has its own text; another thread may have come to it at the same time.
                     swap(who, g.pc, was[k - fn]);
-                    if (!met[k - fn]) { met[k - fn] = 1; fprintf(out, "%lx\n", at); fflush(out); }
+                    if (!(met[k - fn] & kind)) { met[k - fn] |= kind; fprintf(out, "%lx %d\n", at, kind); fflush(out); }
                 }
             }
         }

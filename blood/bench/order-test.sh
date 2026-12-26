@@ -16,6 +16,7 @@ X
 chmod +x "$T/ld"; mkdir "$T/said"
 export GONE=1 ENDS=0 BLOOD_ORDER= BLOOD_ORDER_SAID=
 is "without a list nothing is asked" "$(bash "$link" "$T/ld" a b 2>/dev/null)" "a b"
+is "a map is asked for" "$(BLOOD_MAP=$T/map bash "$link" "$T/ld" a b 2>/dev/null)" "a b -Wl,-Map=$T/map"
 export BLOOD_ORDER=$T/list BLOOD_ORDER_SAID=$T/said/few
 is "the list goes to the linker" "$(bash "$link" "$T/ld" a 'b c' 2>"$T/err")" "a b c -Wl,--symbol-ordering-file=$T/list"
 is "what else it says stays" "$(cat "$T/err")" "ld.lld: error: something else"
@@ -42,4 +43,11 @@ is "only what nobody took over is gone" "$(head -1 "$T/said/few")" "2 5"
 is "of that the linker's words are not shown" "$(cat "$T/err")" ""
 sed -i 's/kept/kept/; /lost/d; /Twin/d; /Same/d; /Moved/d' "$T/list"; rm "$T/used"
 is "with a list that fits it links once" "$(bash "$link" "$T/ld" "@$T/words" 2>&1 | wc -l)" 1
+# The lists are traced from programs built with the very words of the package: with others, such as
+# --symbols or --dev, Blood makes other functions. Then every name is found, and many are missing.
+words() { grep -oE 'blood build .*-o ' "$1" | grep -v bench/ | grep -oE -- '--[a-z]+' | sort -u | tr '\n' ' '; }
+is "order.sh builds as the package does" "$(words bench/order.sh)" "$(words ../nix/blood-apps.nix)"
+is "and for the same processor" "$(grep -oE 'BLOOD_CPU=[a-z0-9]+' bench/order.sh)" "BLOOD_CPU=$(sed -n 's/^  cpu ? "\(.*\)",$/\1/p' ../nix/blood-apps.nix)"
+# What every start runs and no list can name lies behind the last function (order.py).
+for list in order/*.txt; do is "$list has the start at its end" "$(tail -1 "$list")" _start; done
 [ $bad = 0 ] && echo "ok"; exit $bad

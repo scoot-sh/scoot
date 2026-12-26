@@ -62,14 +62,14 @@ def png(path, seed, w=1920, h=1080):
 
 class World:
     """A headless scoot and a bus of its own; none of it is the person's."""
-    def __init__(self, who="rust", bus=False):
+    def __init__(self, who="rust", bus=False, config="", flags=()):
         self.dir = tempfile.mkdtemp(prefix="blood-speed-run-"); self.kids = []; atexit.register(self.close)
         d = self.dir; os.chmod(d, 0o700)
         for x in ("home", "cfg/scoot", "state/scoot/look", "cache", "data/applications"): os.makedirs(d + "/" + x)
-        open(d + "/cfg/scoot/config.toml", "w").close()
+        with open(d + "/cfg/scoot/config.toml", "w") as f: f.write(config)
         self.env = {"PATH": "/nowhere", "HOME": d + "/home", "USER": "nobody", "LANG": "C.UTF-8", "TZ": "UTC", "XDG_RUNTIME_DIR": d, "XDG_CONFIG_HOME": d + "/cfg", "XDG_STATE_HOME": d + "/state", "XDG_CACHE_HOME": d + "/cache", "XDG_DATA_HOME": d + "/data", "XDG_DATA_DIRS": d + "/none",
                     "SCOOT_SOCKET": d + "/ipc.sock", "DBUS_SESSION_BUS_ADDRESS": "unix:path=" + d + "/bus", "DBUS_SYSTEM_BUS_ADDRESS": "unix:path=" + d + "/nobus"}
-        self.scoot = self.start([program(who, "scoot"), "--headless", "--width", "1920", "--height", "1080", "--socket", d + "/ipc.sock"])
+        self.scoot = self.start([program(who, "scoot"), "--headless", "--width", "1920", "--height", "1080", "--socket", d + "/ipc.sock", *flags])
         self.until(lambda: os.path.exists(d + "/ipc.sock") and glob.glob(d + "/wayland-?"), "scoot")
         self.env["WAYLAND_DISPLAY"] = os.path.basename(glob.glob(d + "/wayland-?")[0])
         if bus:

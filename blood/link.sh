@@ -4,6 +4,7 @@
 # BLOOD_ORDER_SAID, gets how many of the list's names are not in the program, of how many, and which.
 # Where some are not, it links again with those that took their place: a function of the same
 # name that takes or gives something else, or of the same name in another type of its module.
+# BLOOD_MAP names a file that gets lld's map: which function lies where in a program that has no names.
 # link.sh --told FOLDER: says so for every FILE there, and warns where more than 1 of 100 is
 # gone. A list that grows old does no harm, but the program holds more memory again.
 set -u
@@ -16,6 +17,7 @@ if [ "${1:-}" = --told ]; then
     done
     exit 0
 fi
+[ -z "${BLOOD_MAP:-}" ] || set -- "$@" "-Wl,-Map=$BLOOD_MAP"
 [ -n "${BLOOD_ORDER:-}" ] || exec "$@"
 # try LIST COMMAND...: links with LIST. What the compiler makes for a type, and has another name on x86, is not counted.
 try() {
