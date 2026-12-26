@@ -41,6 +41,7 @@ def no_ring_around_nothing(x):
         return bool(rings) and x.a.only_in(x.b, lambda px, py: any(l <= px < r and t <= py < b and not (il <= px < ir and it <= py < ib) for l, t, r, b, il, it, ir, ib in rings))
     who = x.key.split(' ')[0]; on = x.rust.get(who + ' wl_keyboard1')
     if ' zwp_text_input_v3' in x.key: return type(x.a) is str and x.a in x.room.made and not shown(x, x.a)
+    if x.key.endswith(' mods'): return x.b == 'nothing' and type(on) is tuple and not shown(x, on[0])
     if x.key.endswith(' active'): return x.a is True and any(' zwp_text_input_v3' in k and type(v) is str and v in x.room.made and not shown(x, v) for k, v in x.rust.items())
     if x.key.endswith(' selection'): return x.b in (None, 'nothing') and type(on) is tuple and not shown(x, on[0]) and x.blood.get(who + ' wl_keyboard1') is None
     if ' wl_keyboard' in x.key and x.key.endswith(': this step'): return x.b == 'nothing' and type(on) is tuple and not shown(x, on[0]) and all(k[0] == 'key' for k in x.a)
@@ -195,3 +196,9 @@ def who_gives_its_frame_back_draws_its_own(x):
     all = [x.blood[f[:-6] + 'rect'] for f, v in x.blood.items() if f.startswith('ipc windows ') and f.endswith(' app_id') and v in back]
     far = lambda p, at, size: -RING <= p / k - at <= 25 or -RING <= at + size - p / k <= 25
     return bool(all) and x.a.only_in(x.b, lambda px, py: any(far(px, r['x'], r['width']) and far(py, r['y'], r['height']) for r in all))
+
+
+@wanted
+def the_pointer_stays_where_it_was_on_the_glass(x):
+    """PARITY.md: on an output that is scaled anew the pointer stays on the same pixel; in Rust it jumps."""
+    return x.key.endswith(': this step') and x.room.verb in ('scale', 'reload', 'plug') and x.a == 'nothing' and type(x.b) is list and all(e[0] == 'relative_motion' for e in x.b)

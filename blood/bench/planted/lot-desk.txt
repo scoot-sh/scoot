@@ -308,3 +308,20 @@ fn Wish.keeps(k: Wish) -> bool { k.zone > 0 }
 ====
             if at is .Some(i) { w.windows[i].decoration = 0 }
 >>>>
+
+<<<< scoot/seat.blood  # a press on nothing leaves the press before it good for a drag
+        if first { click(mut w); w.seat.press_client = NONE; w.seat.press = 0 }
+====
+        if first { click(mut w); w.seat.press_client = NONE }
+>>>>
+
+<<<< scoot/seat.blood  # part of a wheel's click is kept for when the pointer comes back
+    w.clients[c].surfaces[old.surface].notches = [0; 2]
+====
+>>>>
+
+<<<< scoot/stack.blood  # a press that closes a menu shows the keyboard to a third window
+        if !w.seat.judging { focus_keyboard(mut w, owner) }
+====
+        focus_keyboard(mut w, owner)
+>>>>

@@ -47,6 +47,8 @@ pub struct Seat {
     /// A window that goes where the pointer goes.
     pub haul: Option<Haul> = .None
     pub press_client: u32 = NONE
+    /// A press closes a menu, and what it is on is yet to be seen.
+    pub judging: bool = false
     /// What of its it went to.
     pressed: Spot = Spot {}
 }
@@ -266,6 +268,8 @@ fn leave_pointer(mut w: World) {
     if !w.has_id(old) { return }
     w.free_pointer(old)
     let (c, surface) = (old.client, w.clients[old.client].surfaces[old.surface].id)
+    // What was turned of the wheel here is no part of the next click.
+    w.clients[c].surfaces[old.surface].notches = [0; 2]
     let serial = w.next_serial()
     w.break_gestures(c, serial)
     for i in 0..w.clients[c].pointers.len() {
@@ -377,7 +381,7 @@ pub fn World.button(mut w: World, time: u32, button: u32, down: bool) {
     w.catch_up_pointer()
     if down {
         w.press_beside_panel()
-        if first { click(mut w); w.seat.press_client = NONE }
+        if first { click(mut w); w.seat.press_client = NONE; w.seat.press = 0 }
         w.seat.buttons.push(button)
     } else { w.seat.buttons.retain { b => b != button } }
     if w.seat.haul is .Some(h) { if down || button == h.button { w.end_haul() }; return }
@@ -412,9 +416,13 @@ priv fn click(mut w: World) {
     if w.menu() is .Some(i) {
         // What its own program is pressed on is that program's to judge: else
         // the button that opened a menu would close it and open it again.
-        if hit is .Some(h) && h.spot.client == w.popups[i].client { if h.popup { return } } else {
+        let own = hit is .Some(h) && h.spot.client == w.popups[i].client
+        if !own {
             w.dismiss_menus()
+            // The keyboard goes straight to what is pressed, past who would have it.
+            w.seat.judging = true
             w.settle()
+            w.seat.judging = false
             hit = w.under(w.seat.x, w.seat.y, .All)
         }
     }

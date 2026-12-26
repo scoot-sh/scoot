@@ -103,6 +103,17 @@ test "a hidden window keeps its place and is configured anew" {
     assert e.go() == "" && e.w.windows[0].phase is .Shown
 }
 
+test "a press on nothing is no older press, so none can drag by it" {
+    let e = up()
+    e.w.point(1, 20.0, 20.0)
+    e.w.button(2, 0x110, true)
+    assert e.w.seat.press != 0
+    e.w.button(3, 0x110, false)
+    e.w.point(4, 0.0, 0.0)
+    e.w.button(5, 0x110, true)
+    assert e.go() == "" && e.w.seat.press == 0
+}
+
 test "a hidden window forgets whose dialog it was, and how small it may be" {
     let e = up()
     let (s, x, top) = e.g.open(mut e.w)
@@ -849,6 +860,13 @@ test "keys, modifiers and the wheel go where they should" {
     e.w.roll(9, scoot.wheel.Wheel { turns: [scoot.wheel.Turn { stop: true }, scoot.wheel.Turn {}] })
     e.w.scroll(9, 0.0, 5.0)
     assert e.g.hear(mut e.w) == "" && e.g.times(p, 8) == 0
+    // And when the pointer goes elsewhere.
+    e.w.scroll(9, 0.0, 9.0)
+    let (x, y) = (e.w.seat.x, e.w.seat.y)
+    e.w.point(9, 0.0, 0.0)
+    e.w.point(9, x, y)
+    e.w.scroll(9, 0.0, 5.0)
+    assert e.g.hear(mut e.w) == "" && e.g.times(p, 0) == 1 && e.g.times(p, 8) == 0
 }
 
 test "a wheel's frame reaches each pointer in the words of its version" {

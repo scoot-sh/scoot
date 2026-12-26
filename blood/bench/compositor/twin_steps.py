@@ -56,6 +56,8 @@ class Room:
         """The name of what the pointer is on."""
         return next((v[0].split('.')[0] for k in self.knows.values() for l, v in k.now.items() if l.startswith('wl_pointer') and type(v) is tuple), None)
 
+    def seen(self, x): return any(v.get('app_id') == x.name and v.get('visible') for v in self.w.ask(type='windows')['windows'])
+
     def fresh(self):
         """Whether the last press was just now. In Rust one is good for ten seconds, in Blood while it is held: PARITY.md."""
         return self.count - self.pressed_at <= 6
@@ -133,7 +135,7 @@ class Room:
         while x.kind == 'part' and x.over.name in self.made: x = x.over; x.s.commit()
 
     def play(self, step):
-        n, verb, *args = step; self.count += 1
+        n, verb, *args = step; self.count += 1; self.verb = verb
         try: globals()['do_' + verb](self, n, *args)
         except Skip: return False
         return True
@@ -188,6 +190,8 @@ def do_window(r, n, who, title, w, h, over=None, modal=False, early=False):
 def do_draw(r, n, name, how, w=0, h=0):
     x = r.of(name)
     if x.kind not in ('window', 'layer', 'popup', 'pane') or getattr(x, 'asleep', False): raise Skip
+    # One that no output shows may know of an older size in Blood: PARITY.md.
+    if x.kind == 'window' and getattr(x, 'up', False) and not r.seen(x): raise Skip
     if how != 'again': answers(x, how)
     elif not getattr(x, 'ready', False): raise Skip
     # Small, or Blood would learn that it does not get smaller; Rust has not asked it (S68).
@@ -287,7 +291,8 @@ def do_late(r, n, name, what, k, commits):
         t.destroy(); r.knows[x.client.name].forget(t.label); del x.late[what]; x.twice = x.__dict__.get('twice', set()) | {what}
     elif LATE[what][1]: LATE[what][1](t, k)
     else: raise Skip
-    if commits and not getattr(x, 'asleep', False): x.s.commit()
+    # In Rust it is seen who draws the frame only from the next commit.
+    if (commits or what == 'frame') and not getattr(x, 'asleep', False): x.s.commit()
 
 
 def do_present(r, n, name):
@@ -557,7 +562,7 @@ def all_draw(r, n):
     """Every window draws the size it was told now. With another commit before that, Rust takes the
     old size for the smallest the window has: RUST-BUGS.md S72."""
     r.rest()
-    for x in [x for x in r.made.values() if x.kind == 'window' and getattr(x, 'up', False) and not x.client.gone]: do_draw(r, n, x.name, 'told')
+    for x in [x for x in r.made.values() if x.kind == 'window' and getattr(x, 'up', False) and not x.client.gone and r.seen(x)]: do_draw(r, n, x.name, 'told')
 
 
 def do_plug(r, n, what):
