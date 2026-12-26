@@ -5,16 +5,16 @@
 program: scoot
 by: [ -n "$REFUSE_SO" ] || exit 75; [ "$SCENE" != apple ] || [ -n "$APPLE" ] || exit 75
 by: cd scoot && bash ../bench/no-card.sh blood test . --timeout 60
-by: [ -z "$APPLE" ] || ONLY="blood gpu" timeout 100 $PYTHON bench/vkms-screens.py - $PROGRAM steps
-by: timeout 200 $PYTHON bench/nested-host.py - $PROGRAM
-by: timeout 100 $PYTHON bench/gpu-absent.py - $PROGRAM "no libEGL" "as it is"
-by: timeout 100 $PYTHON bench/vkms-steer.py "${RUST:+$RUST/scoot}" $PROGRAM
-by: timeout 200 $PYTHON bench/vkms-colors.py $PROGRAM
-by: ONLY="blood cpu,blood gpu" timeout 100 $PYTHON bench/vkms-screens.py - $PROGRAM full steps
-by: CASE=none timeout 200 $PYTHON bench/vkms-screens.py - $PROGRAM refusals
-by: CASE="the pointer" timeout 100 $PYTHON bench/vkms-screens.py - $PROGRAM refusals
-by: timeout 190 $PYTHON bench/vkms-storm.py $PROGRAM points "after the flip, away" "the fence is open, away" "the fence is open, reset" "before the flip, unplugged" "drawn, after the flip, dark" "answer is not read, the client leaves"
-by: SEEDS=0:5 timeout 200 $PYTHON bench/vkms-storm.py $PROGRAM random
+by: [ -z "$APPLE" ] || ONLY="blood gpu" timeout 100 $PYTHON bench/card/vkms-screens.py - $PROGRAM steps
+by: timeout 200 $PYTHON bench/compositor/nested-host.py - $PROGRAM
+by: timeout 100 $PYTHON bench/card/gpu-absent.py - $PROGRAM "no libEGL" "as it is"
+by: timeout 100 $PYTHON bench/card/vkms-steer.py "${RUST:+$RUST/scoot}" $PROGRAM
+by: timeout 200 $PYTHON bench/card/vkms-colors.py $PROGRAM
+by: ONLY="blood cpu,blood gpu" timeout 100 $PYTHON bench/card/vkms-screens.py - $PROGRAM full steps
+by: CASE=none timeout 200 $PYTHON bench/card/vkms-screens.py - $PROGRAM refusals
+by: CASE="the pointer" timeout 100 $PYTHON bench/card/vkms-screens.py - $PROGRAM refusals
+by: timeout 190 $PYTHON bench/card/vkms-storm.py $PROGRAM points "after the flip, away" "the fence is open, away" "the fence is open, reset" "before the flip, unplugged" "drawn, after the flip, dark" "answer is not read, the client leaves"
+by: SEEDS=0:5 timeout 200 $PYTHON bench/card/vkms-storm.py $PROGRAM random
 
 <<<< scoot/feed.blood
 if cover != f.under { news.add(f.under) }

@@ -4,6 +4,8 @@ namespace scoot.keys
 
 pub extern service Xkb {
     // Numbers, as some may be 0: a null `Ptr` ends the program at the call.
+    fn set_env(@ptr name: [u8], @ptr value: [u8], over: i32) -> i32 = "setenv"
+    fn unset_env(@ptr name: [u8]) -> i32 = "unsetenv"
     fn context(flags: i32) -> u64 = "xkb_context_new"
     fn keymap(context: u64, names: u64, flags: i32) -> u64 = "xkb_keymap_new_from_names"
     fn keymap_text(map: u64, format: i32) -> std.ffi.CStr = "xkb_keymap_get_as_string"
@@ -35,6 +37,7 @@ pub extern service Xkb {
     fn masks(map: u64, key: u32, layout: u32, level: u32, @ptr mut into: [u32], size: std.ffi.CSize) -> std.ffi.CSize = "xkb_keymap_key_get_mods_for_level"
     fn character(symbol: u32) -> u32 = "xkb_keysym_to_utf32"
     fn table(context: u64, @ptr locale: [u8], flags: i32) -> u64 = "xkb_compose_table_new_from_locale"
+    fn table_of(context: u64, @ptr text: [u8], size: std.ffi.CSize, @ptr locale: [u8], format: i32, flags: i32) -> u64 = "xkb_compose_table_new_from_buffer"
     fn drop_table(table: u64) = "xkb_compose_table_unref"
     fn composer(table: u64, flags: i32) -> u64 = "xkb_compose_state_new"
     fn drop_composer(state: u64) = "xkb_compose_state_unref"
@@ -57,9 +60,39 @@ pub struct Keyboard {
     priv sheets: Vec<Sheet> = []
     /// The one in use.
     priv layout: u32 = 0
+    /// The user's own table of signs is on a disk that does not answer.
+    pub away: bool = false
 }
 
 pub struct NoKeymap {}
+
+/// Where libxkbcommon looks for the user's own layouts and signs of two keys.
+pub fn own_places() -> Vec<str> needs { std.sys.Env } {
+    let home = std.os.env("HOME") ?? ""
+    let config = std.os.env("XDG_CONFIG_HOME") ?? ""
+    if config.is_empty() { config = "${home}/.config" }
+    let out = ["${config}/xkb", "${home}/.xkb", "${config}/XCompose", "${home}/.XCompose"].to_vec()
+    if std.sys.Env.var("XCOMPOSEFILE") is .Some(p) { out.push(p) }
+    out.retain({ p => p.starts_with("/") })
+    out
+}
+
+/// As `open`, without a look at the user's own places: for when their disk does not
+/// answer. The library goes by the environment and cannot be told otherwise, so it
+/// has none for that moment; nothing else runs yet that would miss it.
+pub fn Keyboard.open_away() -> Keyboard needs { Xkb, std.sys.Env } fails { NoKeymap } {
+    let hidden = ["HOME", "XDG_CONFIG_HOME"]
+    let kept: Vec<Option<str>> = []
+    for name in hidden {
+        kept.push(std.sys.Env.var(name))
+        let _ = Xkb.unset_env(std.bytes.of_str("${name}\0"))
+    }
+    let made: Option<Keyboard> = try { .Some(Keyboard.open()?) } catch { NoKeymap { .. } => .None }
+    for i in 0..hidden.len() { if kept[i] is .Some(value) { let _ = Xkb.set_env(std.bytes.of_str("${hidden[i]}\0"), std.bytes.of_str("${value}\0"), 1) } }
+    let .Some(k) = move made else { fail NoKeymap {} }
+    k.away = true
+    k
+}
 
 /// The keymap of `XKB_DEFAULT_LAYOUT` and its kin, or plain US.
 pub fn Keyboard.open() -> Keyboard needs { Xkb } fails { NoKeymap } {
@@ -167,11 +200,14 @@ pub enum Untypable {
 pub fn Keyboard.typing(mut k: Keyboard, c: u32) -> Typed needs { Xkb, std.sys.Env } fails { Untypable } {
     let symbol: u32 = if c == 10 || c == 13 { 0xff0d } else if c == 9 { 0xff09 } else { Xkb.symbol_of(c) }
     if symbol == 0 { fail Untypable.NoKey }
-    k.sheets[k.layout].typing(symbol, c)?
+    k.sheets[k.layout].typing(symbol, c, k.away)?
 }
 
 /// How accents are put together is read again when it is next needed.
 pub fn Keyboard.refresh(mut k: Keyboard) { for s in mut k.sheets { s.forget_pairs() } }
+
+/// Whether that is still to be read.
+pub fn Keyboard.is_fresh(k: Keyboard) -> bool { !k.sheets[k.layout].signs.paired }
 
 /// The symbol a key gives with nothing held, on the layout in use; 0 is none.
 pub fn Keyboard.alone(k: Keyboard, key: u32) -> u32 { k.sheets[k.layout].alone(key) }

@@ -143,7 +143,7 @@ let
 
   # What a program runs at its start and in its common actions lies side by side
   # in it, so that one that rests has less of itself in memory: the kernel maps
-  # 64 KB around every page that is touched. bench/order.py writes the lists.
+  # 64 KB around every page that is touched. bench/package/order.py writes the lists.
   order =
     name:
     let

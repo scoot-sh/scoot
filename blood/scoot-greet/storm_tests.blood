@@ -390,6 +390,8 @@ priv fn Rig.keeps(mut r: Rig, roll: u64) -> str needs { std.sys.Clock, std.os.Li
         r.person.notes = []
         r.person.bad = false
     }
+    // What PAM says takes the place of the refusal, for good.
+    if r.keeper.question() is 'i' | 'e' | 'n' | 'f' { r.person.fresh = false }
     match r.keeper.question() {
         'i' => r.person.notes.push("Your password ends in 3 days")
         'e' => { r.person.notes.push("The last login failed"); r.person.bad = true }
@@ -436,8 +438,12 @@ priv fn Rig.acts(mut r: Rig, mut t: std.Tape, slip: u64) -> str needs { std.sys.
     let want = r.person.wants(field, r.g.flow.prompt())
     // What went too early is often taken back.
     let early = r.person.entered is .Some(e) && e.ahead
-    let slips = slip > 0 && t.pick(if early { 3 } else { slip }) == 0
-    if r.person.text == want && !slips {
+    // Nor is it sure what is left in the field after a refusal: some empty it first.
+    let unsure = r.person.fresh && r.person.refusals > 0 && r.person.text == ""
+    let slips = slip > 0 && t.pick(if early || unsure { 3 } else { slip }) == 0
+    // Behind dots a slip often goes unseen.
+    let unseen = slip > 0 && field != .Name && !want.starts_with(r.person.text) && t.pick(2) == 0
+    if r.person.text == want && !slips || unseen {
         r.c.key(28)
         if field == .Name {
             r.person.named = want
@@ -454,7 +460,7 @@ priv fn Rig.acts(mut r: Rig, mut t: std.Tape, slip: u64) -> str needs { std.sys.
                 r.person.bad = false
                 r.person.fresh = false
             }
-            r.person.entered = .Some(Entered { field, text: want, ahead: r.asked != "" || !(q == 'p' || q == 'w' || q == 'c') })
+            r.person.entered = .Some(Entered { field, text: r.person.text.clone(), ahead: r.asked != "" || !(q == 'p' || q == 'w' || q == 'c') })
         }
         r.person.loose = true
         return "enter in ${field}"
@@ -463,7 +469,7 @@ priv fn Rig.acts(mut r: Rig, mut t: std.Tape, slip: u64) -> str needs { std.sys.
     r.person.key_at = ms()
     r.person.loose = false
     r.person.fresh = false
-    if !want.starts_with(r.person.text) || slips && t.pick(2) == 0 {
+    if !want.starts_with(r.person.text) || slips && (unsure || t.pick(2) == 0) {
         r.c.hold(scootui.pretend.CTRL)
         r.c.key(22)
         r.c.hold(scootui.pretend.NONE)

@@ -654,3 +654,109 @@ test "who goes back after a long time at the question is asked for a name, howev
         }?
     }
 }
+
+test "why the machine did not go off stands on the card where the corner has no room for it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "[power]\nsuspend-command = [\"/bin/false\"]\n")?), std.sys.Clock.Test } {
+                for (width, height, on_card) in [(1280i64, 800i64, false), (400, 800, true), (200, 120, true)] {
+                    let r = up_on(dir, width, height)?
+                    r.g.powers.refused = "Can't suspend right now."
+                    r.g.powers_changed()
+                    r.go(600)
+                    assert (r.g.card.row is .Line { text, .. } && text == "Can't suspend right now.") == on_card
+                    r.close()
+                }
+            }
+        }?
+    }
+}
+
+test "only the button that the keyboard is on shows its name" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "[power]\nsuspend-command = [\"/bin/false\"]\nreboot-command = [\"/bin/false\"]\npoweroff-command = [\"/bin/false\"]\n")?), std.sys.Clock.Test } {
+                let r = up_on(dir, 1280, 800)?
+                let before = r.screen()
+                let names = if r.g.trim.spots is .Some(s) { s.names } else { [scootui.draw.geom.NONE; 3] }
+                // The names lie over one another: only the ends of the first and the last are theirs alone.
+                let first = scootui.draw.geom.Rect { x: names[0].x, y: names[0].y, w: names[1].x - names[0].x, h: names[0].h }
+                let last = scootui.draw.geom.Rect { x: names[1].right(), y: names[2].y, w: names[2].right() - names[1].right(), h: names[2].h }
+                assert first.w > 8 && last.w > 8
+                r.types([15])
+                assert r.g.controls.at == .Button(.Suspend) && r.changed(first, before) > 40 && r.changed(last, before) == 0
+                r.types([15, 15])
+                assert r.g.controls.at == .Button(.ShutDown) && r.changed(first, before) == 0 && r.changed(last, before) > 40
+                r.close()
+            }
+        }?
+    }
+}
+
+test "a person without a picture is nothing to tell the journal of" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "${ANN}${BOB}", "")?), std.sys.Clock.Test } {
+                let kept = log_begins("${dir}/log")?
+                let r = up_on(dir, 1280, 800)?
+                let row = r.g.trim.row_at
+                r.clicks(row)
+                r.go(400)
+                let opened = r.g.controls.open == .People
+                r.close()
+                log_ends(kept)
+                assert opened && !std.sys.Fs.read_text("${dir}/log")?.contains("picture") && !std.sys.Fs.read_text("${dir}/log")?.contains("avatar")
+            }
+        }?
+    }
+}
+
+test "the card stays where the keyboard is when another screen goes" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "${ANN}${BOB}", "")?), std.sys.Clock.Test } {
+                let r = up_on(dir, 1280, 800)?
+                r.c.plug_more()
+                r.c.plug_more()
+                r.go(600)
+                let three = r.c.faces[r.c.face("window three") ?? 0].id
+                r.c.focus_on(three)
+                r.go(600)
+                assert r.g.trim.parent == three
+                r.c.pull(1, true)
+                r.go(600)
+                assert r.g.covers.len() == 2 && r.g.trim.parent == three
+                r.close()
+            }
+        }?
+    }
+}
+
+test "Ctrl+U in an empty field takes the word of a refusal away, and an Enter that came too early" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "")?), std.sys.Clock.Test } {
+                let r = up(dir)?
+                r.begins([Q, ENTER])
+                let _ = r.asked()
+                r.types([Q, ENTER])
+                r.c.hold(scootui.pretend.CTRL)
+                r.types([22])
+                r.c.hold(scootui.pretend.NONE)
+                r.told(message("secret", "Password: "))
+                assert r.asked() == "" && r.g.flow.hidden.is_empty()
+                r.types([Q, ENTER])
+                let _ = r.asked()
+                r.told(REFUSED)
+                let _ = r.asked()
+                r.told("{\"type\":\"success\"}")
+                assert r.g.card.state == .Failed && r.g.card.row is .Line { kind: .Error, .. }
+                r.c.hold(scootui.pretend.CTRL)
+                r.types([22])
+                r.c.hold(scootui.pretend.NONE)
+                assert r.g.card.state != .Failed && !(r.g.card.row is .Line { kind: .Error, .. })
+                r.close()
+            }
+        }?
+    }
+}

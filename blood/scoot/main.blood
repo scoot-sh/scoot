@@ -192,8 +192,7 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     let told: Vec<str> = ["WAYLAND_DISPLAY=${front.word}", "SCOOT_SOCKET=${socket}"]
     for x in session.told(std.os.env("XDG_SESSION_TYPE") ?? "", std.os.env("XDG_SESSION_DESKTOP") ?? "") { told.push(x.clone()) }
     if tap >= 0 { told.push("${server.PLUG}=") }
-    let s = server.Server.open(front.listener, move desk, move told, width, height)?
-    s.far = move far
+    let s = server.Server.open(front.listener, move desk, move told, width, height, move far)?
     s.gpu = gpu
     s.offer_images()
     s.offer_card_points()

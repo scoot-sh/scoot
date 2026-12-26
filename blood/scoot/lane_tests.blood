@@ -1,5 +1,5 @@
 /// A screen that is fed by the GPU, on a card that SCOOT_TEST_CARD names (see
-/// bench/vkms-room.sh). What it shows is bench/vkms-screens.py's to look at.
+/// bench/card/vkms-room.sh). What it shows is bench/card/vkms-screens.py's to look at.
 namespace scoot.tty
 
 bundle Room = { Screen, std.sys.Fs }

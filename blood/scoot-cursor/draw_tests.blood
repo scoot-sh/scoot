@@ -51,7 +51,7 @@ test "a shape keeps its place at every size, third quarter" { assert misplaced(2
 test "a shape keeps its place at every size, last quarter" { assert misplaced(3) == "" }
 
 test "the pictures are the Rust compositor's" {
-    // From bench/cursor-shapes.sh, where both were the same.
+    // From bench/compositor/cursor-shapes.sh, where both were the same.
     let all: u64 = 0
     for which in 0..DRAWINGS.len() { all = all.wrapping_mul(31) ^ mark(draw(which, 16, 0xfffcfcfc)) ^ mark(draw(which, 32, 0x80ff4000)) }
     assert all == 15804116938137183455

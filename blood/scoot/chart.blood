@@ -24,7 +24,8 @@ pub fn Chart.read(fd: i32, size: u32) -> Option<Chart> needs { Xkb, scoot.sys.Sy
 
 pub fn Chart.of(text: [u8]) -> Option<Chart> needs { Xkb } {
     if text.len() == 0 || parts_named(text) > MOST_PARTS { return .None }
-    let context = Xkb.context(0)
+    // Without the folders to include from: it says all itself, and one of them is the user's.
+    let context = Xkb.context(1)
     if context == 0 { return .None }
     // Its opinion of a stranger's keymap is nothing for our log.
     Xkb.log_level(context, 0)

@@ -56,7 +56,7 @@ test "a session is its whole command, or nothing" {
         ("Exec=a\\nb", "a control character in Exec"), ("Exec=${"a".repeat(1021)}", "Exec is too long to be sure it is whole"), ("Exec=a\nDesktopNames=a:b", "an unusable name in DesktopNames"),
         ("Exec=a\nDesktopNames=a b", "an unusable name in DesktopNames"),
     ] { assert entry(text) == why }
-    for id in ["scoot", "a.b-c_9"] { assert is_session_name(id) }
+    for id in ["scoot", "a.b-c_9", "a".repeat(255)] { assert is_session_name(id) }
     for id in ["", ".x", "a/b", "a b", "é", "a".repeat(256)] { assert !is_session_name(id) }
     let dirs = data_dirs("/a:b::/c")
     assert dirs.len() == 2 && dirs[1] == "/c" && data_dirs("x").len() == 2

@@ -1,0 +1,15 @@
+# Built in place in a VM that has the repository at ~/bar-rust.
+[package]
+name = "lock-pixels"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+scootui = { path = "../../../../bar-rust/crates/scootui", features = ["auth-screen"] }
+scoot-rt = { path = "../../../../bar-rust/crates/scoot-rt" }
+
+[profile.release]
+debug = false

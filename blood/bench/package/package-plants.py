@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""package-plants.py: puts one bug at a time into a copy of what packages and
+checks the programs in Blood, and asks the named test to notice it.
+
+usage: package-plants.py [NAME..]     needs Python 3.11, git and nix; any folder
+"""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+CI = ".github/workflows/ci.yml"
+FILTERS = [sys.executable, "scripts/check-ci-filters.py"]
+FILTER_TESTS = [sys.executable, "scripts/test_check_ci_filters.py"]
+LABEL = ["blood/bench/package/version.sh"]
+UPDATE = [sys.executable, "scripts/test_update_blood.py"]
+SWITCH = ["nix", "eval", "--raw", ".#checks.aarch64-linux.blood-switch.drvPath"]
+RULES = [sys.executable, "scripts/check-repo-rules"]
+
+PLANTS = [
+    # The CI job and what starts it.
+    ("a blood change runs nothing", CI, "test_blood_test.sh)\n                  blood=true ;;",
+     "test_blood_test.sh) ;;", FILTERS),
+    ("the compiler's pin does not run blood", CI, "nix/blood.nix | nix/blood-apps.nix |", "nix/blood-apps.nix |", FILTER_TESTS),
+    ("blood's documents run the job", CI, "                *.md | docs/* | dev/*) ;;\n", "", FILTER_TESTS),
+    ("a blood change runs the compositor's jobs too", CI, "test_blood_test.sh)\n                  blood=true",
+     "test_blood_test.sh)\n                  scoot=true\n                  blood=true", FILTER_TESTS),
+    ("ci-ok does not wait for blood", CI, "      - portal\n      - blood\n", "      - portal\n", RULES),
+    ("the job always runs", CI, "    if: ${{ !cancelled() && needs.changes.outputs.blood != 'false' }}\n", "", RULES),
+    ("an unknown path leaves blood out", CI, "                  promo=true\n                  blood=true\n",
+     "                  promo=true\n", FILTER_TESTS),
+    ("the gate is not handed on", CI, '            echo "blood=$blood"\n', "", FILTER_TESTS),
+    ("a push to main always runs blood", CI, 'elif [ "$EVENT" = push ] &&', "elif false &&", FILTER_TESTS),
+    ("a push to main leaves Rust's jobs out", CI, 'if [ "$EVENT" != push ]; then\n            scoot=false',
+     "if true; then\n            scoot=false", FILTER_TESTS),
+    ("what greetd starts is packed and not tried", CI, "packaging/scootgreet/*)\n                  blood_ship=true ;;",
+     "packaging/scootgreet/*) ;;", FILTERS),
+    ("a protocol nobody credits", "NOTICE", "blood/scoot-protocols/xml/ holds", "blood/scoot-protocols/ holds", RULES),
+    # What a build is called.
+    ("a pre-release tag counts", "blood/label.sh", " --exclude 'v*-*'", "", LABEL),
+    ("the version of a dependency counts", "blood/label.sh", ' | head -1)', ' | tail -1)', LABEL),
+    ("the outer repository names an unpacked copy", "blood/label.sh", '[ ! "$top" -ef "$root" ]', "false", LABEL),
+    ("a tag of another version is taken for this one", "blood/label.sh", ' && [ "${BASH_REMATCH[1]}" = "$version" ]', "", LABEL),
+    ("the count is off by one", "blood/label.sh", "+${BASH_REMATCH[2]}.g", "+$((BASH_REMATCH[2] + 1)).g", LABEL),
+    ("version.blood stays changed", "blood/label.sh", "trap 'cp \"$kept\" \"$file\"; rm", "trap 'rm", LABEL),
+    ("a failed build passes", "blood/label.sh", '\n"$@"\n', '\n"$@" || true\n', LABEL),
+    # The switch in the modules.
+    ("on by default", "nix/modules/blood.nix", "default = false;", "default = true;", SWITCH),
+    ("the switch does nothing", "flake.nix", "if config.programs.scoot.blood.enable or false then", "if false then", SWITCH),
+    ("scoot itself stays Rust's", "flake.nix", " // nixpkgs.lib.optionalAttrs (blood ? scoot) { default = blood.scoot; }", "", SWITCH),
+    ("it overrules a package set by hand", "flake.nix", "programs.scoot.package = nixpkgs.lib.mkDefault (built.default or null);",
+     "programs.scoot.package = nixpkgs.lib.mkForce (built.default or null);", SWITCH),
+    ("a package under a name no Rust one has", "nix/blood-apps.nix", 'binary = "scoot-look";', 'binary = "scootlook";', SWITCH),
+    ("the greeter is left out", "nix/blood-apps.nix", "    scootgreet = {", "    scootgreeter = {", SWITCH),
+    # Moving to another release of the compiler.
+    ("the hash goes to the wrong system", "scripts/update-blood", "{n;s/sha256", "{s/sha256", UPDATE),
+    ("a system without an archive is let through", "scripts/update-blood", "grep -Eqx '[0-9a-f]{64}' ||", "grep -Eq '' ||", UPDATE),
+    ("any word is a version", "scripts/update-blood", "grep -Eqx '[0-9]+(\\.[0-9]+)+'", "grep -q .", UPDATE),
+    ("the pin's version line has moved", "nix/blood.nix", '  version = "0.', '   version = "0.', UPDATE),
+]
+
+
+def main():
+    wanted = sys.argv[1:]
+    plants = [p for p in PLANTS if not wanted or p[0] in wanted]
+    missed = []
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = Path(tmp) / "copy"
+        subprocess.run(["git", "clone", "-q", "--shared", ROOT, copy], check=True)
+        # What is not committed yet is meant too.
+        listed = subprocess.run(["git", "-C", ROOT, "ls-files", "-mo", "--exclude-standard"], check=True,
+                                capture_output=True, text=True).stdout.split("\n")
+        for f in filter(None, listed):
+            if (ROOT / f).is_file():
+                (copy / f).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(ROOT / f, copy / f)
+        subprocess.run(["git", "-C", copy, "add", "-A"], check=True)
+        env = {**os.environ, "PATH": f"{Path(sys.executable).parent}:{os.environ['PATH']}"}
+
+        def passes(command):
+            done = subprocess.run(command, cwd=copy, env=env, capture_output=True, text=True, timeout=900)
+            return done.returncode == 0
+
+        for command in {tuple(p[4]) for p in plants}:
+            if not passes(command):
+                print("already failing without a bug:", *command)
+                return 2
+        for name, path, old, new, command in plants:
+            file = copy / path
+            before = file.read_text()
+            if before.count(old) < 1:
+                print(f"NO PLACE  {name}")
+                missed.append(name)
+                continue
+            file.write_text(before.replace(old, new, 1))
+            seen = not passes(command)
+            file.write_text(before)
+            print(f"{'caught  ' if seen else 'MISSED  '}  {name}", flush=True)
+            if not seen:
+                missed.append(name)
+    print(f"{len(plants) - len(missed)} of {len(plants)} caught")
+    return 1 if missed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

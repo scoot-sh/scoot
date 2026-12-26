@@ -78,10 +78,10 @@ is not drawn; after an unplug a screen that takes another connector keeps the ol
 
 ## Without a screen of its own
 
-`bench/standin/` is a pretended machine: a library in the places of libseat, libinput, libudev and the card's system
+`bench/card/standin/` is a pretended machine: a library in the places of libseat, libinput, libudev and the card's system
 calls, and a program that plays them. It refuses what the kernel refuses, and the Rust scoot runs on it too.
-`bench/vkms-room.sh` runs a compositor on `vkms`, a card that only the kernel pretends, away from the machine's own;
-`vkms-see.py` reads the planes as another program would. `bench/vkms-session.py` plays one long session there with
+`bench/card/vkms-room.sh` runs a compositor on `vkms`, a card that only the kernel pretends, away from the machine's own;
+`vkms-see.py` reads the planes as another program would. `bench/card/vkms-session.py` plays one long session there with
 Rust and with Blood, by CPU and GPU, and compares what programs are told, where windows are and what the card shows. Mesa opens `/dev/dri/card0` by itself when it finds no real GPU:
 where somebody's session owns that card, run everything through `bench/no-card.sh`. The GPU's tests run only there, and pass
 without doing anything elsewhere.

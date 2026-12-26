@@ -148,10 +148,12 @@ const INPUT: u64 = 16_384
 /// wants, and the locker.
 const SPARE_FDS: u64 = 96 + 24 + 4
 
-pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str>, width: i64, height: i64) -> Server needs { std.sys.Env, std.sys.Clock, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, std.os.Libc, std.sys.Fs, scootkit.sys.Sys } fails { Refused, std.os.Errno } {
+pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str>, width: i64, height: i64, move far: Disks) -> Server needs { std.sys.Stdio, std.sys.Env, std.sys.Clock, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, std.os.Libc, std.sys.Fs, scootkit.sys.Sys } fails { Refused, std.os.Errno } {
     let (first, files) = scoot.sys.prepare()
     scoot.sys.survive_sigbus()?
-    let keyboard = try { scoot.keys.Keyboard.open()? } catch { scoot.keys.NoKeymap { .. } => fail Refused { why: "libxkbcommon made no keymap" } }
+    let away = !far.answer(scoot.keys.own_places())
+    if away { scoot.log.warn("the user's own keyboard layouts are not looked for: ${SILENT}") }
+    let keyboard = try { if away { scoot.keys.Keyboard.open_away()? } else { scoot.keys.Keyboard.open()? } } catch { scoot.keys.NoKeymap { .. } => fail Refused { why: "libxkbcommon made no keymap" } }
     let text = std.bytes.of_str(keyboard.text)
     text.push_byte(0)
     let world = scoot.world.World.new(width, height)
@@ -164,7 +166,7 @@ pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str
     world.keymap_size = text.len().to_u32()
     let spare = Spare {}
     spare.hold()
-    Server { world, spare, crowd: scoot.crowd.Crowd.open()?, ears: [(-1, 0); 3], painter: scoot.paint.Painter.new(width, height), desk, keyboard, message: scoot.sys.Message.new(), listener, told, first_files: first, gauge: scoot.gauge.Gauge.new(files), most_loose: std.num.clamp(files / 8, 128, 1024), size: (width, height), shapes: scootcursor.Cursors.new([], "", 0xfffc_fcfc, scootkit.reach.patient(FAR_MS)), far: Disks.new() }
+    Server { world, spare, crowd: scoot.crowd.Crowd.open()?, ears: [(-1, 0); 3], painter: scoot.paint.Painter.new(width, height), desk, keyboard, message: scoot.sys.Message.new(), listener, told, first_files: first, gauge: scoot.gauge.Gauge.new(files), most_loose: std.num.clamp(files / 8, 128, 1024), size: (width, height), shapes: scootcursor.Cursors.new([], "", 0xfffc_fcfc, scootkit.reach.patient(FAR_MS)), far }
 }
 
 /// What wakes the compositor.

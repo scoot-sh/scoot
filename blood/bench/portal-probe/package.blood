@@ -1,7 +1,0 @@
-/// Apps that call the global shortcuts portal: see bench/portal.sh.
-Package {
-    name: "portal_probe"
-    entry: "portal_probe.main"
-    ffi: Ffi {}
-    deps: [Dep { name: "scootkit", source: .Path { path: "../../scootkit" }, allow_ffi: true }, Dep { name: "scoot_dbus", source: .Path { path: "../../scoot-dbus" }, allow_ffi: true }]
-}

@@ -2,6 +2,10 @@
 /// key means under it, dead keys, and the lock lights.
 namespace scootui.keyboard
 
+/// Of a context: without the folders that keymaps are put together from. Ours come whole, and
+/// one of the folders is the user's, whose disk may not answer.
+priv const BARE: i32 = 1
+
 /// Where C may answer NULL the type says so: a plain `Ptr` traps on one.
 pub extern service Xkb {
     fn context(flags: i32) -> Option<std.ffi.Ptr<u8>> = "xkb_context_new"
@@ -90,7 +94,7 @@ pub struct Keyboard {
 
 /// `locale` says which dead keys there are, as `setlocale` names it.
 pub fn Keyboard.new(locale: str) -> Keyboard needs { Xkb } {
-    let context = Xkb.context(0)
+    let context = Xkb.context(BARE)
     let k = Keyboard { context }
     let .Some(c) = context else { return k }
     if locale.contains("\0") { return k }
@@ -104,7 +108,7 @@ pub fn Keyboard.new(locale: str) -> Keyboard needs { Xkb } {
 /// that the user has a table, in which any key may begin a sequence.
 pub fn Keyboard.sparing(locale: str, own: bool) -> Keyboard needs { Xkb } {
     // Amharic's sequences begin with a plain backslash.
-    Keyboard { context: Xkb.context(0), sparing: true, later: .At { locale: locale.clone(), any: own || locale.starts_with("am") } }
+    Keyboard { context: Xkb.context(BARE), sparing: true, later: .At { locale: locale.clone(), any: own || locale.starts_with("am") } }
 }
 
 /// As `new`, but the dead keys are read as by `sparing`: for a screen that shows the

@@ -188,6 +188,16 @@ priv fn type_all(mut k: Keyboard, text: [u32]) -> u64 needs { Xkb, std.sys.Env }
     n
 }
 
+test "the system's own signs are there when the user's are away" {
+    provide { std.sys.Host, Xkb } {
+        let k = board("de")?
+        k.away = true
+        assert k.is_fresh() && k.typing('é')?.second is .Some(_) && !k.is_fresh()
+        k.refresh()
+        assert k.is_fresh()
+    }
+}
+
 test "once a layout is read, typing on it takes no memory" {
     provide { std.sys.Host, Xkb } {
         let k = board("de")?

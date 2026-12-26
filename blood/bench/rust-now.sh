@@ -24,16 +24,16 @@ fresh() { rm -rf "$work/src"; mkdir "$work/src"; tar -C "$from" --exclude ./targ
 for name; do
   fresh
   case $name in
-    a11y-probe | dbus-probe | small-probe) cp -r "$bench/$name-rust" crates/$name; build $name $name -p $name ;;
+    a11y-probe | dbus-probe | small-probe) cp -r "$bench/probes/$name-rust" crates/$name; build $name $name -p $name ;;
     lock-probe | lock-pixels | look-probe | ctl-probe)
-      where=$bench/$name-rust; [ $name != ctl-probe ] || where=$bench/ctl/rust-probe
+      where=$bench/probes/$name-rust; [ $name != ctl-probe ] || where=$bench/ctl/rust-probe
       cp -r "$where" probe; sed -i "s#path = \"[./]*bar-rust/crates#path = \"$PWD/crates#; s#path = \"[./]*/crates#path = \"$PWD/crates#; s#SCOOT_LOOK#$PWD/crates/scoot-look#" probe/Cargo.toml
       [ -f probe/Cargo.lock ] || cp Cargo.lock probe/
       build $name $name --manifest-path probe/Cargo.toml ;;
-    notify-shapes) mkdir -p crates/scootnotify/examples; cp "$bench/notify-shapes.rs" crates/scootnotify/examples/shapes.rs; build $name examples/shapes -p scootnotify --example shapes ;;
-    core-replay) patch -p1 -s < "$bench/core-replay/scoot-core.patch"; build $name replay -p scoot-core --bin replay ;;
+    notify-shapes) mkdir -p crates/scootnotify/examples; cp "$bench/probes/notify-shapes.rs" crates/scootnotify/examples/shapes.rs; build $name examples/shapes -p scootnotify --example shapes ;;
+    core-replay) patch -p1 -s < "$bench/probes/core-replay/scoot-core.patch"; build $name replay -p scoot-core --bin replay ;;
     greet-probe)
-      g=crates/scootgreet/src; cp "$bench/greet-probe-rust/probe.rs" $g/
+      g=crates/scootgreet/src; cp "$bench/probes/greet-probe-rust/probe.rs" $g/
       sed -i 's/^mod choice;/pub mod choice;/; s/^mod config;/pub mod config;/' $g/screen.rs
       sed -i '0,/^mod /s//mod probe;\nmod /; /^fn run(argv/a\    if argv.get(1).is_some_and(|a| a == "probe") { return probe::run(\&argv[2..]); }' $g/main.rs
       build $name scootgreet -p scootgreet ;;

@@ -70,6 +70,14 @@ test "a session begins without the settings on a silent disk" {
     }
 }
 
+test "a keyboard without the user's own places is the same, and the environment stays" {
+    provide { std.sys.Host, scoot.keys.Xkb } {
+        let before = (std.sys.Env.var("HOME"), std.sys.Env.var("XDG_CONFIG_HOME"))
+        let (near, away) = (scoot.keys.Keyboard.open()?, scoot.keys.Keyboard.open_away()?)
+        assert near.text == away.text && !near.away && away.away && (std.sys.Env.var("HOME"), std.sys.Env.var("XDG_CONFIG_HOME")) == before && before.0 is .Some(_)
+    }
+}
+
 test "a program is looked for on the disks that answer" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         std.r#test.with_temp_dir("far") { d =>

@@ -1,5 +1,5 @@
 /// Pens and touchpads as a client hears of them. The guest checks each event
-/// against the protocol; compared with Rust in bench/seat-talk.py.
+/// against the protocol; compared with Rust in bench/card/seat-talk.py.
 namespace scoot.world
 
 const PEN: scoot.pen.Tool = scoot.pen.Tool { kind: 1, serial: 0x1_0000_0002, hardware: 0x802, can: 0x7e }

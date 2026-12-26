@@ -242,6 +242,10 @@ test "nobody is asked for a screen reader before the lock was seen" {
                 assert r.pass()? == "" && r.l.hears.way.len() == 0
                 r.go(200)?
                 assert r.l.locked_at is .Some(_) && r.l.hears.way.len() == 1
+                // One lock is one app to it, on however many screens.
+                r.c.plug_more()
+                r.go(600)?
+                assert r.l.views.len() == 2 && r.l.hears.way.len() == 1
                 r.close()
             }
         }?
@@ -272,6 +276,15 @@ test "a screen reader that cannot start is told of, and the keys start another; 
                 assert wait_for(r.l.reader[0].ended)
                 r.go(100)?
                 assert r.l.reader.len() == 0 && r.l.aid.press(false, std.sys.Clock.now()) == .Start
+                // One that says so and is gone before the lock looks: still told, once.
+                r.l.message = ""
+                r.l.recard()
+                r.go(100)?
+                assert r.l.card.row is .Line { kind: .Hint, .. }
+                r.l.reader = [scootkit.proc.stage(["sh", "-c", "printf '!'"])?]
+                assert wait_for(r.l.reader[0].ended) && wait_for(r.l.reader[0].out)
+                r.go(100)?
+                assert r.l.reader.len() == 0 && r.l.card.row is .Line { kind: .Info, text } && text == scootlock.hears.CANNOT_START
                 r.close()
             }
         }?
@@ -385,7 +398,9 @@ test "Enter shuts the field at once" {
                 assert r.l.card.state == .Typing
                 r.c.key(ENTER)
                 r.go(50)?
-                assert r.question() && r.l.card.state == .Checking
+                assert r.question() && r.l.card.state == .Checking && r.l.card.row is .Empty
+                r.go(400)?
+                assert r.l.card.row is .Line { kind: .Info, text } && text == "Unlocking…"
                 r.close()
             }
         }?
