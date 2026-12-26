@@ -110,3 +110,9 @@ ASTRAY_NS
     if h.levers is .Some(l) { card.strip(h.way, l) }
 ====
 >>>>
+
+<<<< scoot/crowd.blood  # Crowd.next
+        if r.place < KEPT || (r.place - KEPT).to_u64() < c.kept.len() { return .Some(r) }
+====
+        return .Some(r)
+>>>>
