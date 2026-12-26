@@ -232,7 +232,7 @@ fail no(
 >>>>
 
 <<<< scootctl/looks/swap.blood
-r.generation = reached + 1
+r.generation = reached.wrapping_add(1)
 ====
 r.generation = reached
 >>>>

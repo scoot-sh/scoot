@@ -226,8 +226,8 @@ priv fn now_unix() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 10
 ====
 >>>>
 
-<<<< scootctl/looks/download.blood  # checked_address
-    all.sort()
+<<<< scootctl/looks/download.blood  # checked_addresses
+    all.sort_by { a, b => std.text.cmp(place(a), place(b)) }
 ====
 >>>>
 

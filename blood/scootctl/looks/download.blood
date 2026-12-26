@@ -22,7 +22,7 @@ pub fn fetched(url: str, pin: str) -> str needs { std.sys.Fs, std.sys.Env, std.s
         if hash_of(bytes) == want { return path }
         let _ = std.sys.Fs.remove(path) ?? ()
     }
-    let from = checked_address(host)?
+    let from = checked_addresses(host)?
     let (pid, n) = std.sys.Fs.temp_seed(host)
     let part = "${path}.part-${pid}-${n}"
     let wrong: Option<str> = try {
@@ -40,14 +40,25 @@ pub fn fetched(url: str, pin: str) -> str needs { std.sys.Fs, std.sys.Env, std.s
 
 priv fn hash_of(bytes: [u8]) -> str { std.enc.hex_str(std.crypto.sha256(bytes)) }
 
-/// An address of the host. One that is not public refuses them all: whoever
-/// answers for the name must not send us into the user's own network.
-priv fn checked_address(host: str) -> str needs { std.sys.Dns } fails { scootctl.Failed } {
+/// The addresses of the host, as curl takes them. One that is not public refuses
+/// them all: whoever answers for the name must not send us into the user's own
+/// network. curl asks no name server itself and tries these, so a machine without
+/// IPv6 gets there by IPv4.
+priv fn checked_addresses(host: str) -> str needs { std.sys.Dns } fails { scootctl.Failed } {
     let all = std.sys.Dns.resolve(host) catch { _ => fail no("nothing resolves ${host}") }
     if all.len() == 0 { fail no("nothing resolves ${host}") }
-    all.sort()
+    all.sort_by { a, b => std.text.cmp(place(a), place(b)) }
+    all.dedup()
     for a in all { if !is_public(a) { fail no("${host} resolves to ${a}, which is not a public address: refusing it") } }
-    all[0].clone()
+    std.text.join(all, ",")
+}
+
+/// What an address is sorted by: IPv4 first, then by number.
+priv fn place(address: str) -> str {
+    match std.sys.IpAddr.parse(address) catch { std.Malformed { .. } => return "" } {
+        .V4(v) => "4${std.enc.hex_str(v.octets())}"
+        .V6(v) => "6${std.enc.hex_str(v.octets())}"
+    }
 }
 
 priv fn download(curl: str, url: str, host: str, from: str, part: str) needs { Helpers } fails { scootctl.Failed } {
