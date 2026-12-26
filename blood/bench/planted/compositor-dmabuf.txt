@@ -208,11 +208,16 @@ else { w.spend(c, p, false) }
 >>>>
 
 <<<< scoot/surface.blood
-    if !w.clients[c].line.is_empty() { w.move_up(c) }
+    w.moved = true
+    free_line(mut w, c)
+}
 
+// Subsurfaces.
 ====
-    
+    w.moved = true
+}
 
+// Subsurfaces.
 >>>>
 
 <<<< scoot/fences.blood

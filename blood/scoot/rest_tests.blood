@@ -483,3 +483,21 @@ test "to follow what is under the pointer takes no memory" {
     e.w.clients[0].out.bytes.clear()
     follows(mut e)
 }
+
+test "who goes with a button down leaves the pointer to nobody until that is up" {
+    for whole in [false, true] {
+        let e = pointed()
+        let o = greet(mut e.w, 60)
+        let (s, x, _) = o.open(mut e.w)
+        o.show(mut e.w, s, x, BIG)
+        assert o.hear(mut e.w) == "" && e.crossed() == "" && e.is_on(e.s)
+        e.w.button(2, FIRST_BUTTON, true)
+        // Its place is the other one's then.
+        if whole { e.w.part(e.g.c) } else { scoot.ask.xdg_toplevel_destroy(mut e.g.out, e.top); scoot.ask.xdg_surface_destroy(mut e.g.out, e.x); scoot.ask.wl_surface_destroy(mut e.g.out, e.s); e.g.say(mut e.w) }
+        e.w.settle()
+        e.w.point(3, 52.0, 52.0)
+        assert !e.w.seat.pointer.is_some()
+        e.w.button(4, FIRST_BUTTON, false)
+        assert o.hear(mut e.w) == "" && o.times(POINTER, 3) == 0 && e.w.seat.pointer.client == o.c
+    }
+}
