@@ -1,0 +1,581 @@
+/// The names under which touch_tests.blood is found: C functions, each of which
+/// asks the books in its place.
+namespace scoot.touch
+
+/// Where a library's function is; 0 for one that is not here.
+priv fn named(name: str) -> u64 needs { Doors } {
+    match name {
+        "libseat_open_seat" => Doors.open_seat().raw()
+        "libseat_close_seat" => Doors.close_seat().raw()
+        "libseat_disable_seat" => Doors.disable_seat().raw()
+        "libseat_dispatch" => Doors.dispatch_seat().raw()
+        "libseat_get_fd" => Doors.seat_fd().raw()
+        "libseat_switch_session" => Doors.switch_session().raw()
+        "libseat_seat_name" => Doors.seat_name().raw()
+        "libseat_open_device" => Doors.open_device().raw()
+        "libseat_close_device" => Doors.close_device().raw()
+        "udev_new" => Doors.udev().raw()
+        "udev_device_get_syspath" => Doors.syspath().raw()
+        "udev_device_unref" => Doors.drop_node().raw()
+        "libinput_udev_create_context" => Doors.new_input().raw()
+        "libinput_udev_assign_seat" => Doors.assign().raw()
+        "libinput_get_fd" => Doors.input_fd().raw()
+        "libinput_dispatch" => Doors.dispatch_input().raw()
+        "libinput_get_event" => Doors.next().raw()
+        "libinput_event_get_type" => Doors.event_type().raw()
+        "libinput_event_destroy" => Doors.destroy().raw()
+        "libinput_suspend" => Doors.suspend().raw()
+        "libinput_resume" => Doors.resume().raw()
+        "libinput_unref" => Doors.drop_input().raw()
+        "libinput_event_get_keyboard_event" => Doors.as_keyboard().raw()
+        "libinput_event_get_pointer_event" => Doors.as_pointer().raw()
+        "libinput_event_get_gesture_event" => Doors.as_gesture().raw()
+        "libinput_event_get_tablet_tool_event" => Doors.as_tablet_tool().raw()
+        "libinput_event_get_device" => Doors.whose().raw()
+        "libinput_event_keyboard_get_key" => Doors.key().raw()
+        "libinput_event_keyboard_get_key_state" => Doors.key_state().raw()
+        "libinput_event_pointer_get_dx" => Doors.dx().raw()
+        "libinput_event_pointer_get_dy" => Doors.dy().raw()
+        "libinput_event_pointer_get_dx_unaccelerated" => Doors.raw_dx().raw()
+        "libinput_event_pointer_get_dy_unaccelerated" => Doors.raw_dy().raw()
+        "libinput_event_pointer_get_absolute_x_transformed" => Doors.across().raw()
+        "libinput_event_pointer_get_absolute_y_transformed" => Doors.along().raw()
+        "libinput_event_pointer_get_button" => Doors.button().raw()
+        "libinput_event_pointer_get_button_state" => Doors.button_state().raw()
+        "libinput_event_pointer_has_axis" => Doors.has_axis().raw()
+        "libinput_event_pointer_get_scroll_value" => Doors.scroll().raw()
+        "libinput_event_pointer_get_scroll_value_v120" => Doors.fine().raw()
+        "libinput_event_gesture_get_time_usec" => Doors.fingers_time().raw()
+        "libinput_event_gesture_get_finger_count" => Doors.fingers().raw()
+        "libinput_event_gesture_get_cancelled" => Doors.cancelled().raw()
+        "libinput_event_gesture_get_dx" => Doors.fingers_dx().raw()
+        "libinput_event_gesture_get_dy" => Doors.fingers_dy().raw()
+        "libinput_event_gesture_get_scale" => Doors.scale().raw()
+        "libinput_event_gesture_get_angle_delta" => Doors.turn().raw()
+        "libinput_event_tablet_tool_get_tool" => Doors.tool().raw()
+        "libinput_event_tablet_tool_get_x_transformed" => Doors.pen_x().raw()
+        "libinput_event_tablet_tool_get_y_transformed" => Doors.pen_y().raw()
+        "libinput_event_tablet_tool_get_proximity_state" => Doors.near().raw()
+        "libinput_event_tablet_tool_get_tip_state" => Doors.tip().raw()
+        "libinput_event_tablet_tool_get_button" => Doors.pen_button().raw()
+        "libinput_event_tablet_tool_get_button_state" => Doors.pen_button_state().raw()
+        "libinput_event_tablet_tool_tilt_x_has_changed" => Doors.tilt_x_changed().raw()
+        "libinput_event_tablet_tool_pressure_has_changed" => Doors.pressure_changed().raw()
+        "libinput_event_tablet_tool_distance_has_changed" => Doors.distance_changed().raw()
+        "libinput_event_tablet_tool_rotation_has_changed" => Doors.rotation_changed().raw()
+        "libinput_event_tablet_tool_slider_has_changed" => Doors.slider_changed().raw()
+        "libinput_event_tablet_tool_wheel_has_changed" => Doors.wheel_changed().raw()
+        "libinput_event_tablet_tool_tilt_y_has_changed" => Doors.tilt_y_changed().raw()
+        "libinput_event_tablet_tool_get_pressure" => Doors.pressure().raw()
+        "libinput_event_tablet_tool_get_distance" => Doors.distance().raw()
+        "libinput_event_tablet_tool_get_tilt_x" => Doors.tilt_x().raw()
+        "libinput_event_tablet_tool_get_tilt_y" => Doors.tilt_y().raw()
+        "libinput_event_tablet_tool_get_rotation" => Doors.rotation().raw()
+        "libinput_event_tablet_tool_get_slider_position" => Doors.slider().raw()
+        "libinput_event_tablet_tool_get_wheel_delta" => Doors.wheel().raw()
+        "libinput_event_tablet_tool_get_wheel_delta_discrete" => Doors.clicks().raw()
+        "libinput_tablet_tool_get_type" => Doors.tool_kind().raw()
+        "libinput_tablet_tool_get_serial" => Doors.serial().raw()
+        "libinput_tablet_tool_get_tool_id" => Doors.hardware().raw()
+        "libinput_tablet_tool_has_tilt" => Doors.has_tilt().raw()
+        "libinput_tablet_tool_has_pressure" => Doors.has_pressure().raw()
+        "libinput_tablet_tool_has_distance" => Doors.has_distance().raw()
+        "libinput_tablet_tool_has_rotation" => Doors.has_rotation().raw()
+        "libinput_tablet_tool_has_slider" => Doors.has_slider().raw()
+        "libinput_tablet_tool_has_wheel" => Doors.has_wheel().raw()
+        "libinput_device_has_capability" => Doors.can().raw()
+        "libinput_device_get_name" => Doors.name().raw()
+        "libinput_device_get_id_vendor" => Doors.vendor().raw()
+        "libinput_device_get_id_product" => Doors.product().raw()
+        "libinput_device_get_udev_device" => Doors.node().raw()
+        "libinput_device_ref" => Doors.hold().raw()
+        "libinput_device_unref" => Doors.drop().raw()
+        "libinput_device_led_update" => Doors.lights().raw()
+        _ => 0
+    }
+}
+
+/// The libraries as they would be, but for the one function or library "without".
+pub layer scoot_gl.Loader.Touch(without: str): scoot_gl.Loader needs { Doors, scoot.sys.Sys, std.Unsafe } {
+    fn dlopen(name: std.ffi.CStr, _flags: i32) -> u64 { match name.to_str() ?? "" { "libseat.so.1" => if without == "libseat.so.1" { 0 } else { 1 }, "libinput.so.10" => if without == "libinput.so.10" { 0 } else { 2 }, "libudev.so.1" => if without == "libudev.so.1" { 0 } else { 3 }, _ => 0 } }
+    fn dlsym(library: u64, name: std.ffi.CStr) -> u64 {
+        let what = name.to_str() ?? ""
+        // Each library has its own only.
+        let from: u64 = if what.starts_with("libseat_") { 1 } else if what.starts_with("libinput_") { 2 } else { 3 }
+        if library != from || what == without { 0 } else { named(what) }
+    }
+    fn address(bytes: [u8]) -> u64 { scoot.sys.address_of(bytes) }
+    fn copy(mut dst: [u8], src: u64) { let n = dst.len(); let _ = scoot.sys.Sys.move_bytes(mut dst, src, std.ffi.CSize.from_u64(n)) }
+    fn length(text: u64, _most: u64) -> u64 { words_at(text).len() }
+}
+
+fn is_seat(seat: u64) needs { std.Unsafe } { if seat != AT || get(SEATS) != 1 { fault("a seat was used that is not there") } }
+
+/// The lights of one that is closed cannot be set, which libinput keeps to itself.
+fn is_here(d: u64) -> bool needs { std.Unsafe } { for i in 0..PLACES { if get(HERE + i) == d { return true } }; false }
+
+/// The seat says what it has to say, one after the other.
+fn speak() needs { Shelf } {
+    while get(SAYS) != 0 {
+        let what = get(SAYS) & 3
+        set(SAYS, get(SAYS) >> 2)
+        // Only what is new is said.
+        if get(OURS) == what - 1 { continue }
+        set(OURS, what - 1)
+        if what == 1 { set(OWED, 1) }
+        Back.seat(load(get(LISTENER) + if what == 1 { 8 } else { 0 }), AT, get(DATA))
+    }
+}
+
+/// Opens a device for whoever has the seat.
+fn file(path: u64, fd: u64) -> i32 needs { Shelf } {
+    if !std.text.from_utf8_lossy(words_at(path)).starts_with("/dev/") { return -1 }
+    if get(OURS) == 0 { return -1 }
+    let at = make(FILE)
+    std.ffi.MutPtr.from_raw<i32>(fd).write(Back.eventfd(0, 0x80000))
+    set(OPEN, get(OPEN) + 1)
+    ((at - AT) / EACH).to_i32()
+}
+
+/// The input goes, and with it its devices and what was not fetched.
+fn end(input: u64) needs { Shelf } {
+    for i in 0..PLACES { leave(i) }
+    for e in waiting() { let_go(of(e, WHOSE)); let_go(e) }
+    set(FIRST, get(LAST))
+    set(RUNS, 0)
+    set(INPUTS, get(INPUTS) - 1)
+    let_go(input)
+}
+
+pub extern service Doors {
+    @c_symbol("scoot_pretend_touch_open_seat")
+    fn open_seat() -> std.ffi.CFn<fn(u64, u64) -> u64>
+    @c_symbol("scoot_pretend_touch_close_seat")
+    fn close_seat() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_disable_seat")
+    fn disable_seat() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_dispatch_seat")
+    fn dispatch_seat() -> std.ffi.CFn<fn(u64, i32) -> i32>
+    @c_symbol("scoot_pretend_touch_seat_fd")
+    fn seat_fd() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_switch_session")
+    fn switch_session() -> std.ffi.CFn<fn(u64, i32) -> i32>
+    @c_symbol("scoot_pretend_touch_seat_name")
+    fn seat_name() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("scoot_pretend_touch_open_device")
+    fn open_device() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
+    @c_symbol("scoot_pretend_touch_close_device")
+    fn close_device() -> std.ffi.CFn<fn(u64, i32) -> i32>
+    @c_symbol("scoot_pretend_touch_udev")
+    fn udev() -> std.ffi.CFn<fn() -> u64>
+    @c_symbol("scoot_pretend_touch_syspath")
+    fn syspath() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("scoot_pretend_touch_drop_node")
+    fn drop_node() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("scoot_pretend_touch_new_input")
+    fn new_input() -> std.ffi.CFn<fn(u64, u64, u64) -> u64>
+    @c_symbol("scoot_pretend_touch_assign")
+    fn assign() -> std.ffi.CFn<fn(u64, u64) -> i32>
+    @c_symbol("scoot_pretend_touch_input_fd")
+    fn input_fd() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_dispatch_input")
+    fn dispatch_input() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_next")
+    fn next() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("scoot_pretend_touch_event_type")
+    fn event_type() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_destroy")
+    fn destroy() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("scoot_pretend_touch_suspend")
+    fn suspend() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("scoot_pretend_touch_resume")
+    fn resume() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_drop_input")
+    fn drop_input() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("scoot_pretend_touch_as_keyboard")
+    fn as_keyboard() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("scoot_pretend_touch_as_pointer")
+    fn as_pointer() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("scoot_pretend_touch_as_gesture")
+    fn as_gesture() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("scoot_pretend_touch_as_tablet_tool")
+    fn as_tablet_tool() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("scoot_pretend_touch_whose")
+    fn whose() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("scoot_pretend_touch_key")
+    fn key() -> std.ffi.CFn<fn(u64) -> u32>
+    @c_symbol("scoot_pretend_touch_key_state")
+    fn key_state() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_dx")
+    fn dx() -> std.ffi.CFn<fn(u64) -> f64>
+    @c_symbol("scoot_pretend_touch_dy")
+    fn dy() -> std.ffi.CFn<fn(u64) -> f64>
+    @c_symbol("scoot_pretend_touch_raw_dx")
+    fn raw_dx() -> std.ffi.CFn<fn(u64) -> f64>
+    @c_symbol("scoot_pretend_touch_raw_dy")
+    fn raw_dy() -> std.ffi.CFn<fn(u64) -> f64>
+    @c_symbol("scoot_pretend_touch_across")
+    fn across() -> std.ffi.CFn<fn(u64, u32) -> f64>
+    @c_symbol("scoot_pretend_touch_along")
+    fn along() -> std.ffi.CFn<fn(u64, u32) -> f64>
+    @c_symbol("scoot_pretend_touch_button")
+    fn button() -> std.ffi.CFn<fn(u64) -> u32>
+    @c_symbol("scoot_pretend_touch_button_state")
+    fn button_state() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_has_axis")
+    fn has_axis() -> std.ffi.CFn<fn(u64, u32) -> i32>
+    @c_symbol("scoot_pretend_touch_scroll")
+    fn scroll() -> std.ffi.CFn<fn(u64, u32) -> f64>
+    @c_symbol("scoot_pretend_touch_fine")
+    fn fine() -> std.ffi.CFn<fn(u64, u32) -> f64>
+    @c_symbol("scoot_pretend_touch_fingers_time")
+    fn fingers_time() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("scoot_pretend_touch_fingers")
+    fn fingers() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_cancelled")
+    fn cancelled() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_fingers_dx")
+    fn fingers_dx() -> std.ffi.CFn<fn(u64) -> f64>
+    @c_symbol("scoot_pretend_touch_fingers_dy")
+    fn fingers_dy() -> std.ffi.CFn<fn(u64) -> f64>
+    @c_symbol("scoot_pretend_touch_scale")
+    fn scale() -> std.ffi.CFn<fn(u64) -> f64>
+    @c_symbol("scoot_pretend_touch_turn")
+    fn turn() -> std.ffi.CFn<fn(u64) -> f64>
+    @c_symbol("scoot_pretend_touch_tool")
+    fn tool() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("scoot_pretend_touch_pen_x")
+    fn pen_x() -> std.ffi.CFn<fn(u64, u32) -> f64>
+    @c_symbol("scoot_pretend_touch_pen_y")
+    fn pen_y() -> std.ffi.CFn<fn(u64, u32) -> f64>
+    @c_symbol("scoot_pretend_touch_near")
+    fn near() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_tip")
+    fn tip() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_pen_button")
+    fn pen_button() -> std.ffi.CFn<fn(u64) -> u32>
+    @c_symbol("scoot_pretend_touch_pen_button_state")
+    fn pen_button_state() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_tilt_x_changed")
+    fn tilt_x_changed() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_pressure_changed")
+    fn pressure_changed() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_distance_changed")
+    fn distance_changed() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_rotation_changed")
+    fn rotation_changed() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_slider_changed")
+    fn slider_changed() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_wheel_changed")
+    fn wheel_changed() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_tilt_y_changed")
+    fn tilt_y_changed() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_pressure")
+    fn pressure() -> std.ffi.CFn<fn(u64) -> f64>
+    @c_symbol("scoot_pretend_touch_distance")
+    fn distance() -> std.ffi.CFn<fn(u64) -> f64>
+    @c_symbol("scoot_pretend_touch_tilt_x")
+    fn tilt_x() -> std.ffi.CFn<fn(u64) -> f64>
+    @c_symbol("scoot_pretend_touch_tilt_y")
+    fn tilt_y() -> std.ffi.CFn<fn(u64) -> f64>
+    @c_symbol("scoot_pretend_touch_rotation")
+    fn rotation() -> std.ffi.CFn<fn(u64) -> f64>
+    @c_symbol("scoot_pretend_touch_slider")
+    fn slider() -> std.ffi.CFn<fn(u64) -> f64>
+    @c_symbol("scoot_pretend_touch_wheel")
+    fn wheel() -> std.ffi.CFn<fn(u64) -> f64>
+    @c_symbol("scoot_pretend_touch_clicks")
+    fn clicks() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_tool_kind")
+    fn tool_kind() -> std.ffi.CFn<fn(u64) -> u32>
+    @c_symbol("scoot_pretend_touch_serial")
+    fn serial() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("scoot_pretend_touch_hardware")
+    fn hardware() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("scoot_pretend_touch_has_tilt")
+    fn has_tilt() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_has_pressure")
+    fn has_pressure() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_has_distance")
+    fn has_distance() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_has_rotation")
+    fn has_rotation() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_has_slider")
+    fn has_slider() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_has_wheel")
+    fn has_wheel() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_touch_can")
+    fn can() -> std.ffi.CFn<fn(u64, i32) -> i32>
+    @c_symbol("scoot_pretend_touch_name")
+    fn name() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("scoot_pretend_touch_vendor")
+    fn vendor() -> std.ffi.CFn<fn(u64) -> u32>
+    @c_symbol("scoot_pretend_touch_product")
+    fn product() -> std.ffi.CFn<fn(u64) -> u32>
+    @c_symbol("scoot_pretend_touch_node")
+    fn node() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("scoot_pretend_touch_hold")
+    fn hold() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("scoot_pretend_touch_drop")
+    fn drop() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("scoot_pretend_touch_lights")
+    fn lights() -> std.ffi.CFn<fn(u64, i32) -> i32>
+}
+
+@c_fn("scoot_pretend_touch_open_seat")
+pub fn on_open_seat(listener: u64, data: u64) -> u64 { provide { std.Unsafe } { if get(REFUSED) == 1 { return 0 }; set(LISTENER, listener); set(DATA, data); set(SEATS, get(SEATS) + 1); say(2); AT } }
+
+@c_fn("scoot_pretend_touch_close_seat")
+pub fn on_close_seat(seat: u64) -> i32 { provide { std.Unsafe } { is_seat(seat); if get(SEATS) == 0 { fault("the seat was closed twice") } else { set(SEATS, get(SEATS) - 1) }; if get(INPUTS) != 0 { fault("the seat went before the devices that it gave") }; 0 } }
+
+@c_fn("scoot_pretend_touch_disable_seat")
+pub fn on_disable_seat(seat: u64) -> i32 { provide { std.Unsafe } { is_seat(seat); if get(OWED) == 0 { fault("a seat was let go that nobody took") }; if get(RUNS) != 0 { fault("a seat was let go with its devices open") }; set(OWED, 0); 0 } }
+
+@c_fn("scoot_pretend_touch_dispatch_seat")
+pub fn on_dispatch_seat(seat: u64, _wait: i32) -> i32 { provide { std.Unsafe } { provide { Back } { is_seat(seat); if get(REFUSED) == 2 { return -1 }; speak(); 0 } } }
+
+@c_fn("scoot_pretend_touch_seat_fd")
+pub fn on_seat_fd(seat: u64) -> i32 { provide { std.Unsafe } { is_seat(seat); 71 } }
+
+@c_fn("scoot_pretend_touch_switch_session")
+pub fn on_switch_session(seat: u64, to: i32) -> i32 { provide { std.Unsafe } { is_seat(seat); set(SWITCHED, to.to_u32().to_u64()); if to > 12 { -1 } else { 0 } } }
+
+@c_fn("scoot_pretend_touch_seat_name")
+pub fn on_seat_name(seat: u64) -> u64 { provide { std.Unsafe } { is_seat(seat); SEAT_NAME } }
+
+@c_fn("scoot_pretend_touch_open_device")
+pub fn on_open_device(seat: u64, path: u64, fd: u64) -> i32 { provide { std.Unsafe } { provide { Back } { is_seat(seat); file(path, fd) } } }
+
+@c_fn("scoot_pretend_touch_close_device")
+pub fn on_close_device(seat: u64, id: i32) -> i32 { provide { std.Unsafe } { is_seat(seat); let at = AT + id.to_u32().to_u64() * EACH; if there(at, FILE) { let_go(at); set(OPEN, get(OPEN) - 1) }; 0 } }
+
+@c_fn("scoot_pretend_touch_udev")
+pub fn on_udev() -> u64 { provide { std.Unsafe } { AT + 8 } }
+
+@c_fn("scoot_pretend_touch_syspath")
+pub fn on_syspath(node: u64) -> u64 { provide { std.Unsafe } { if there(node, NODE) { of(node, WHOSE) + NODE_PATH * 8 } else { SEAT_NAME } } }
+
+@c_fn("scoot_pretend_touch_drop_node")
+pub fn on_drop_node(node: u64) -> u64 { provide { std.Unsafe } { if there(node, NODE) { let_go(node); set(LOOSE, get(LOOSE) - 1) }; 0 } }
+
+@c_fn("scoot_pretend_touch_new_input")
+pub fn on_new_input(interface: u64, data: u64, udev: u64) -> u64 { provide { std.Unsafe } { if udev != AT + 8 { fault("no udev") }; if get(REFUSED) == 3 { return 0 }; if data != get(DATA) { fault("the input has other data than the seat") }; set(INTERFACE, interface); set(INPUTS, get(INPUTS) + 1); make(INPUT) } }
+
+@c_fn("scoot_pretend_touch_assign")
+pub fn on_assign(input: u64, name: u64) -> i32 { provide { std.Unsafe } { provide { Back } { if !there(input, INPUT) || words_at(name) != b"seat7" { fault("the input got another seat") }; if get(REFUSED) == 4 { return -1 }; set(RUNS, 1); tend(); 0 } } }
+
+@c_fn("scoot_pretend_touch_input_fd")
+pub fn on_input_fd(input: u64) -> i32 { provide { std.Unsafe } { let _ = there(input, INPUT); 72 } }
+
+@c_fn("scoot_pretend_touch_dispatch_input")
+pub fn on_dispatch_input(input: u64) -> i32 { provide { std.Unsafe } { provide { Back } { if there(input, INPUT) { tend() }; 0 } } }
+
+@c_fn("scoot_pretend_touch_next")
+pub fn on_next(input: u64) -> u64 { provide { std.Unsafe } { if !there(input, INPUT) || get(FIRST) == get(LAST) { return 0 }; set(FIRST, get(FIRST) + 1); set(LOOSE, get(LOOSE) + 1); load(QUEUE + get(FIRST) * 8 - 8) } }
+
+@c_fn("scoot_pretend_touch_event_type")
+pub fn on_event_type(e: u64) -> i32 { provide { std.Unsafe } { load(told(e, 0, 0, 999, TYPE)).to_i32() } }
+
+@c_fn("scoot_pretend_touch_destroy")
+pub fn on_destroy(e: u64) -> u64 { provide { std.Unsafe } { if there(e, EVENT) { let_go(e); let_go(of(e, WHOSE)); set(LOOSE, get(LOOSE) - 1) }; 0 } }
+
+@c_fn("scoot_pretend_touch_suspend")
+pub fn on_suspend(input: u64) -> u64 { provide { std.Unsafe } { provide { Back } { if there(input, INPUT) { for i in 0..PLACES { leave(i) }; set(RUNS, 0) }; 0 } } }
+
+@c_fn("scoot_pretend_touch_resume")
+pub fn on_resume(input: u64) -> i32 { provide { std.Unsafe } { provide { Back } { if there(input, INPUT) { set(RUNS, 1); tend() }; 0 } } }
+
+@c_fn("scoot_pretend_touch_drop_input")
+pub fn on_drop_input(input: u64) -> u64 { provide { std.Unsafe } { provide { Back } { if there(input, INPUT) { end(input) }; 0 } } }
+
+@c_fn("scoot_pretend_touch_as_keyboard")
+pub fn on_as_keyboard(e: u64) -> u64 { provide { std.Unsafe } { let _ = told(e, 0, 300, 300, TYPE); e + OF_KEYS } }
+
+@c_fn("scoot_pretend_touch_as_pointer")
+pub fn on_as_pointer(e: u64) -> u64 { provide { std.Unsafe } { let _ = told(e, 0, 400, 406, TYPE); e + OF_POINTER } }
+
+@c_fn("scoot_pretend_touch_as_gesture")
+pub fn on_as_gesture(e: u64) -> u64 { provide { std.Unsafe } { let _ = told(e, 0, 800, 807, TYPE); e + OF_FINGERS } }
+
+@c_fn("scoot_pretend_touch_as_tablet_tool")
+pub fn on_as_tablet_tool(e: u64) -> u64 { provide { std.Unsafe } { let _ = told(e, 0, 600, 603, TYPE); e + OF_PEN } }
+
+@c_fn("scoot_pretend_touch_whose")
+pub fn on_whose(e: u64) -> u64 { provide { std.Unsafe } { load(told(e, 0, 0, 999, WHOSE)) } }
+
+@c_fn("scoot_pretend_touch_key")
+pub fn on_key(e: u64) -> u32 { provide { std.Unsafe } { load(told(e, OF_KEYS, 300, 300, KEY)).to_u32() } }
+
+@c_fn("scoot_pretend_touch_key_state")
+pub fn on_key_state(e: u64) -> i32 { provide { std.Unsafe } { load(told(e, OF_KEYS, 300, 300, DOWN)).to_u32().to_i32() } }
+
+@c_fn("scoot_pretend_touch_dx")
+pub fn on_dx(e: u64) -> f64 { provide { std.Unsafe } { real(told(e, OF_POINTER, 400, 400, DX), 0) } }
+
+@c_fn("scoot_pretend_touch_dy")
+pub fn on_dy(e: u64) -> f64 { provide { std.Unsafe } { real(told(e, OF_POINTER, 400, 400, DY), 0) } }
+
+@c_fn("scoot_pretend_touch_raw_dx")
+pub fn on_raw_dx(e: u64) -> f64 { provide { std.Unsafe } { real(told(e, OF_POINTER, 400, 400, RAW_X), 0) } }
+
+@c_fn("scoot_pretend_touch_raw_dy")
+pub fn on_raw_dy(e: u64) -> f64 { provide { std.Unsafe } { real(told(e, OF_POINTER, 400, 400, RAW_Y), 0) } }
+
+@c_fn("scoot_pretend_touch_across")
+pub fn on_across(e: u64, width: u32) -> f64 { provide { std.Unsafe } { real(told(e, OF_POINTER, 401, 401, X), 0) * width.to_f64() } }
+
+@c_fn("scoot_pretend_touch_along")
+pub fn on_along(e: u64, height: u32) -> f64 { provide { std.Unsafe } { real(told(e, OF_POINTER, 401, 401, Y), 0) * height.to_f64() } }
+
+@c_fn("scoot_pretend_touch_button")
+pub fn on_button(e: u64) -> u32 { provide { std.Unsafe } { load(told(e, OF_POINTER, 402, 402, KEY)).to_u32() } }
+
+@c_fn("scoot_pretend_touch_button_state")
+pub fn on_button_state(e: u64) -> i32 { provide { std.Unsafe } { load(told(e, OF_POINTER, 402, 402, DOWN)).to_u32().to_i32() } }
+
+@c_fn("scoot_pretend_touch_has_axis")
+pub fn on_has_axis(e: u64, axis: u32) -> i32 { provide { std.Unsafe } { (load(told(e, OF_POINTER, 404, 406, AXES)) >> axis.to_u64() & 1).to_i32() } }
+
+@c_fn("scoot_pretend_touch_scroll")
+pub fn on_scroll(e: u64, axis: u32) -> f64 { provide { std.Unsafe } { real(told(e, OF_POINTER, 404, 406, SCROLL + axis.to_u64()), 0) } }
+
+@c_fn("scoot_pretend_touch_fine")
+pub fn on_fine(e: u64, axis: u32) -> f64 { provide { std.Unsafe } { real(told(e, OF_POINTER, 404, 404, FINE + axis.to_u64()), 0) } }
+
+@c_fn("scoot_pretend_touch_fingers_time")
+pub fn on_fingers_time(e: u64) -> u64 { provide { std.Unsafe } { load(told(e, OF_FINGERS, 800, 807, TIME)) } }
+
+@c_fn("scoot_pretend_touch_fingers")
+pub fn on_fingers(e: u64) -> i32 { provide { std.Unsafe } { load(told(e, OF_FINGERS, 800, 807, FINGERS)).to_u32().to_i32() } }
+
+@c_fn("scoot_pretend_touch_cancelled")
+pub fn on_cancelled(e: u64) -> i32 { provide { std.Unsafe } { let at = told(e, OF_FINGERS, 800, 807, CANCELLED); let what = of(e - OF_FINGERS, TYPE); if what != 802 && what != 805 && what != 807 { fault("fingers that go on were asked if they were cancelled") }; load(at).to_i32() } }
+
+@c_fn("scoot_pretend_touch_fingers_dx")
+pub fn on_fingers_dx(e: u64) -> f64 { provide { std.Unsafe } { real(told(e, OF_FINGERS, 800, 805, DX), 0) } }
+
+@c_fn("scoot_pretend_touch_fingers_dy")
+pub fn on_fingers_dy(e: u64) -> f64 { provide { std.Unsafe } { real(told(e, OF_FINGERS, 800, 805, DY), 0) } }
+
+@c_fn("scoot_pretend_touch_scale")
+pub fn on_scale(e: u64) -> f64 { provide { std.Unsafe } { real(told(e, OF_FINGERS, 803, 805, SCALE), 0) } }
+
+@c_fn("scoot_pretend_touch_turn")
+pub fn on_turn(e: u64) -> f64 { provide { std.Unsafe } { real(told(e, OF_FINGERS, 803, 805, TURN), 0) } }
+
+@c_fn("scoot_pretend_touch_tool")
+pub fn on_tool(e: u64) -> u64 { provide { std.Unsafe } { load(told(e, OF_PEN, 600, 603, WITH)) } }
+
+@c_fn("scoot_pretend_touch_pen_x")
+pub fn on_pen_x(e: u64, width: u32) -> f64 { provide { std.Unsafe } { real(told(e, OF_PEN, 600, 603, X), 0) * width.to_f64() } }
+
+@c_fn("scoot_pretend_touch_pen_y")
+pub fn on_pen_y(e: u64, height: u32) -> f64 { provide { std.Unsafe } { real(told(e, OF_PEN, 600, 603, Y), 0) * height.to_f64() } }
+
+@c_fn("scoot_pretend_touch_near")
+pub fn on_near(e: u64) -> i32 { provide { std.Unsafe } { load(told(e, OF_PEN, 600, 603, NEAR)).to_u32().to_i32() } }
+
+@c_fn("scoot_pretend_touch_tip")
+pub fn on_tip(e: u64) -> i32 { provide { std.Unsafe } { load(told(e, OF_PEN, 600, 603, TIP)).to_u32().to_i32() } }
+
+@c_fn("scoot_pretend_touch_pen_button")
+pub fn on_pen_button(e: u64) -> u32 { provide { std.Unsafe } { load(told(e, OF_PEN, 603, 603, KEY)).to_u32() } }
+
+@c_fn("scoot_pretend_touch_pen_button_state")
+pub fn on_pen_button_state(e: u64) -> i32 { provide { std.Unsafe } { load(told(e, OF_PEN, 603, 603, DOWN)).to_u32().to_i32() } }
+
+@c_fn("scoot_pretend_touch_tilt_x_changed")
+pub fn on_tilt_x_changed(e: u64) -> i32 { provide { std.Unsafe } { (load(told(e, OF_PEN, 600, 603, CHANGED)) >> 1 & 1).to_i32() } }
+
+@c_fn("scoot_pretend_touch_pressure_changed")
+pub fn on_pressure_changed(e: u64) -> i32 { provide { std.Unsafe } { (load(told(e, OF_PEN, 600, 603, CHANGED)) >> 2 & 1).to_i32() } }
+
+@c_fn("scoot_pretend_touch_distance_changed")
+pub fn on_distance_changed(e: u64) -> i32 { provide { std.Unsafe } { (load(told(e, OF_PEN, 600, 603, CHANGED)) >> 3 & 1).to_i32() } }
+
+@c_fn("scoot_pretend_touch_rotation_changed")
+pub fn on_rotation_changed(e: u64) -> i32 { provide { std.Unsafe } { (load(told(e, OF_PEN, 600, 603, CHANGED)) >> 4 & 1).to_i32() } }
+
+@c_fn("scoot_pretend_touch_slider_changed")
+pub fn on_slider_changed(e: u64) -> i32 { provide { std.Unsafe } { (load(told(e, OF_PEN, 600, 603, CHANGED)) >> 5 & 1).to_i32() } }
+
+@c_fn("scoot_pretend_touch_wheel_changed")
+pub fn on_wheel_changed(e: u64) -> i32 { provide { std.Unsafe } { (load(told(e, OF_PEN, 600, 603, CHANGED)) >> 6 & 1).to_i32() } }
+
+@c_fn("scoot_pretend_touch_tilt_y_changed")
+pub fn on_tilt_y_changed(e: u64) -> i32 { provide { std.Unsafe } { (load(told(e, OF_PEN, 600, 603, CHANGED)) >> 7 & 1).to_i32() } }
+
+@c_fn("scoot_pretend_touch_pressure")
+pub fn on_pressure(e: u64) -> f64 { provide { std.Unsafe } { real(told(e, OF_PEN, 600, 603, PRESSURE), 0) } }
+
+@c_fn("scoot_pretend_touch_distance")
+pub fn on_distance(e: u64) -> f64 { provide { std.Unsafe } { real(told(e, OF_PEN, 600, 603, DISTANCE), 0) } }
+
+@c_fn("scoot_pretend_touch_tilt_x")
+pub fn on_tilt_x(e: u64) -> f64 { provide { std.Unsafe } { real(told(e, OF_PEN, 600, 603, TILT_X), 0) } }
+
+@c_fn("scoot_pretend_touch_tilt_y")
+pub fn on_tilt_y(e: u64) -> f64 { provide { std.Unsafe } { real(told(e, OF_PEN, 600, 603, TILT_Y), 0) } }
+
+@c_fn("scoot_pretend_touch_rotation")
+pub fn on_rotation(e: u64) -> f64 { provide { std.Unsafe } { real(told(e, OF_PEN, 600, 603, ROTATION), 0) } }
+
+@c_fn("scoot_pretend_touch_slider")
+pub fn on_slider(e: u64) -> f64 { provide { std.Unsafe } { real(told(e, OF_PEN, 600, 603, SLIDER), 0) } }
+
+@c_fn("scoot_pretend_touch_wheel")
+pub fn on_wheel(e: u64) -> f64 { provide { std.Unsafe } { real(told(e, OF_PEN, 600, 603, WHEEL), 0) } }
+
+@c_fn("scoot_pretend_touch_clicks")
+pub fn on_clicks(e: u64) -> i32 { provide { std.Unsafe } { load(told(e, OF_PEN, 600, 603, CLICKS)).to_u32().to_i32() } }
+
+@c_fn("scoot_pretend_touch_tool_kind")
+pub fn on_tool_kind(t: u64) -> u32 { provide { std.Unsafe } { if there(t, TOOL) { of(t, TOOL_KIND).to_u32() } else { 0 } } }
+
+@c_fn("scoot_pretend_touch_serial")
+pub fn on_serial(t: u64) -> u64 { provide { std.Unsafe } { if there(t, TOOL) { of(t, SERIAL) } else { 0 } } }
+
+@c_fn("scoot_pretend_touch_hardware")
+pub fn on_hardware(t: u64) -> u64 { provide { std.Unsafe } { if there(t, TOOL) { of(t, HARDWARE) } else { 0 } } }
+
+@c_fn("scoot_pretend_touch_has_tilt")
+pub fn on_has_tilt(t: u64) -> i32 { provide { std.Unsafe } { if there(t, TOOL) { (of(t, TOOL_CAN) >> 1 & 1).to_i32() } else { 0 } } }
+
+@c_fn("scoot_pretend_touch_has_pressure")
+pub fn on_has_pressure(t: u64) -> i32 { provide { std.Unsafe } { if there(t, TOOL) { (of(t, TOOL_CAN) >> 2 & 1).to_i32() } else { 0 } } }
+
+@c_fn("scoot_pretend_touch_has_distance")
+pub fn on_has_distance(t: u64) -> i32 { provide { std.Unsafe } { if there(t, TOOL) { (of(t, TOOL_CAN) >> 3 & 1).to_i32() } else { 0 } } }
+
+@c_fn("scoot_pretend_touch_has_rotation")
+pub fn on_has_rotation(t: u64) -> i32 { provide { std.Unsafe } { if there(t, TOOL) { (of(t, TOOL_CAN) >> 4 & 1).to_i32() } else { 0 } } }
+
+@c_fn("scoot_pretend_touch_has_slider")
+pub fn on_has_slider(t: u64) -> i32 { provide { std.Unsafe } { if there(t, TOOL) { (of(t, TOOL_CAN) >> 5 & 1).to_i32() } else { 0 } } }
+
+@c_fn("scoot_pretend_touch_has_wheel")
+pub fn on_has_wheel(t: u64) -> i32 { provide { std.Unsafe } { if there(t, TOOL) { (of(t, TOOL_CAN) >> 6 & 1).to_i32() } else { 0 } } }
+
+@c_fn("scoot_pretend_touch_can")
+pub fn on_can(d: u64, what: i32) -> i32 { provide { std.Unsafe } { if there(d, DEVICE) { (of(d, CAN) >> what.to_u32().to_u64() & 1).to_i32() } else { 0 } } }
+
+@c_fn("scoot_pretend_touch_name")
+pub fn on_name(d: u64) -> u64 { provide { std.Unsafe } { if there(d, DEVICE) { d + NAME * 8 } else { SEAT_NAME } } }
+
+@c_fn("scoot_pretend_touch_vendor")
+pub fn on_vendor(d: u64) -> u32 { provide { std.Unsafe } { if there(d, DEVICE) { of(d, VENDOR).to_u32() } else { 0 } } }
+
+@c_fn("scoot_pretend_touch_product")
+pub fn on_product(d: u64) -> u32 { provide { std.Unsafe } { if there(d, DEVICE) { of(d, PRODUCT).to_u32() } else { 0 } } }
+
+@c_fn("scoot_pretend_touch_node")
+pub fn on_node(d: u64) -> u64 { provide { std.Unsafe } { if !there(d, DEVICE) { return 0 }; let n = make(NODE); put(n, WHOSE, d); set(LOOSE, get(LOOSE) + 1); n } }
+
+@c_fn("scoot_pretend_touch_hold")
+pub fn on_hold(d: u64) -> u64 { provide { std.Unsafe } { if there(d, DEVICE) { put(d, HOLDS, of(d, HOLDS) + 1) }; d } }
+
+@c_fn("scoot_pretend_touch_drop")
+pub fn on_drop(d: u64) -> u64 { provide { std.Unsafe } { if there(d, DEVICE) { let_go(d) }; 0 } }
+
+@c_fn("scoot_pretend_touch_lights")
+pub fn on_lights(d: u64, lit: i32) -> i32 { provide { std.Unsafe } { if there(d, DEVICE) { if is_here(d) { put(d, LIGHTS, lit.to_u32().to_u64() + 1) } }; 0 } }
