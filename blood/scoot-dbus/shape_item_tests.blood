@@ -126,3 +126,18 @@ test "pixmaps of a wrong size are passed over, and too many refused" {
         assert read(with { mut w => for _ in 0..n { w.text_entry("X", "y") } }, mut i) == (n == 128)
     }
 }
+
+test "sizes at the ends of their numbers are passed over, and what follows is read" {
+    let ends: [i32; 7] = [std.i32.MIN, -1, 0, 1, 256, 257, std.i32.MAX]
+    let d = with { mut w =>
+        w.entry("IconPixmap", "a(iiay)")
+        let a = w.array(8)
+        for width in ends { for height in ends { for bytes in [0u64, 4] { put_pixmap(mut w, width, height, bytes) } } }
+        put_pixmap(mut w, 2, 1, 8)
+        w.close(a)
+        w.leave()
+    }
+    let i = Item {}
+    assert read(d, mut i) && i.pixmaps.len() == 2
+    assert i.pixmaps[0].width == 1 && i.pixmaps[0].height == 1 && i.pixmaps[1].width == 2 && i.pixmaps[1].pixels.len() == 8
+}

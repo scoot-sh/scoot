@@ -122,3 +122,17 @@ test "damage is refused or read as something within bounds" {
         a.note.app.len() <= MAX_APP && a.note.body.len() <= MAX_BODY && a.actions.len() <= MAX_ACTIONS
     }) == ""
 }
+
+test "a value of any type and size is one of a hundred" {
+    let of: fn(str, u32) -> Option<u8> = { type, n =>
+        let h = begun("a", "", "s", "b", [])
+        h.w.entry("value", type)
+        if type == "y" { h.w.u8(n.to_u8()) } else { h.w.u32(n) }
+        h.w.leave()
+        let a = read_notify(h.sent(std.i32.MIN)) ?? Arrival { note: Note {} }
+        if a.expire == std.i32.MIN { a.note.value } else { .None }
+    }
+    for (type, n, want) in [("u", 0u32, 0u8), ("u", 100, 100), ("u", 101, 100), ("u", 256, 100), ("u", 0xffff_ffff, 100), ("i", 0xffff_ffff, 0), ("i", 0x8000_0000, 0), ("i", 0x7fff_ffff, 100), ("i", 256, 100), ("y", 255, 100), ("y", 7, 7)] {
+        assert of(type, n) == Option<u8>.Some(want)
+    }
+}

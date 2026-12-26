@@ -78,7 +78,7 @@ fn Server.grabbed(mut s: Server, by: scoot.grip.Source, key: u32, symbol: u32, m
 
 /// Behind a lock only commands that say so are run, and another locker once
 /// the first is gone. All other keys are the locker's.
-priv fn Server.may_fire(s: Server, i: u64) -> bool {
+fn Server.may_fire(s: Server, i: u64) -> bool {
     if !s.world.guard.is_shut() { return true }
     match s.binds.at(i).action {
         .Spawn => s.binds.at(i).when_locked

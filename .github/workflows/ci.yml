@@ -4452,7 +4452,7 @@ jobs:
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
 
-      # Eleven of scoot's tests make buffers as a GPU shares them. Where they cannot,
+      # Twelve of scoot's tests make buffers as a GPU shares them. Where they cannot,
       # they fail; a runner leaves that to root.
       - name: Allow /dev/udmabuf
         run: |

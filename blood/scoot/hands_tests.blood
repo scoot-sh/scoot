@@ -32,7 +32,7 @@ fn Room.heard(mut r: Room) -> u64 needs { Machine, std.Unsafe } { r.count(7, 3) 
 priv fn Room.rolled(mut r: Room) -> u64 needs { Machine, std.Unsafe } { r.count(13, 4) }
 
 /// The window is up, with the pointer on it.
-priv fn Room.has_pointer(mut r: Room) needs { Machine, std.Unsafe } {
+fn Room.has_pointer(mut r: Room) needs { Machine, std.Unsafe } {
     let o = scoot.wire.Out {}
     let k = r.house.server.world.clients[0].surfaces[0].asked.len() - 1
     scoot.ask.xdg_surface_ack_configure(mut o, 11, r.house.server.world.clients[0].surfaces[0].asked[k].serial)
