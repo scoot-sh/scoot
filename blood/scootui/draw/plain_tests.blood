@@ -109,7 +109,7 @@ priv fn some_picture(mut t: std.Tape) -> Picture {
 /// a distance is rounded on the way.
 priv fn paint_one(mut t: std.Tape, mut fast: Layer, mut slow: Layer) -> (str, u32) {
     let (r, ink) = (some_shape(mut t, fast), some_ink(mut t))
-    match t.pick(20) {
+    match t.pick(21) {
         0 => {
             fast.fill(r, ink)
             slow.each { x, y, u => inked(u, ink.color, part(ink.alpha * covers_of(r, x, y))) }
@@ -274,6 +274,18 @@ priv fn paint_one(mut t: std.Tape, mut fast: Layer, mut slow: Layer) -> (str, u3
             } } }
             ("disc ${cx},${cy} ${radius} ${ink.alpha}", 1)
         }
+        19 => {
+            let (icon, side, scale) = ([scootui.draw.icon.Icon.Caps, .Lock, .Alert][t.pick(3)], 8 + t.pick(40).to_i64(), [1.0f32, 1.5, 2.0][t.pick(3)])
+            icon.draw(mut fast, r.rect.x, r.rect.y, side, scale, ink)
+            let (lines, half, grid) = (drawing(icon), (if icon == .Alert { 1.7f64 } else { 1.6 }) * scale.to_f64() / 2.0, 24.0 / side.to_f64())
+            slow.each { x, y, u => {
+                if x < r.rect.x || y < r.rect.y || x >= r.rect.x + side || y >= r.rect.y + side { return u }
+                let far: f64 = 1000.0
+                for l in lines { for i in 1..l.len() { far = std.f64.min(far, from_stroke(((x - r.rect.x).to_f64() + 0.5) * grid, ((y - r.rect.y).to_f64() + 0.5) * grid, l[i - 1].0, l[i - 1].1, l[i].0, l[i].1)) } }
+                inked(u, ink.color, part((std.f64.clamp(half + 0.5 - far / grid, 0.0, 1.0) * 255.0).round().to_u32() * ink.alpha))
+            } }
+            ("icon ${side} ${scale}", 2)
+        }
         _ => {
             let (stroke, turn) = (1 + t.pick(4).to_i64(), t.pick(720).to_f32() - 360.0)
             let side = std.num.min(r.rect.w, 40) + stroke
@@ -299,6 +311,35 @@ priv fn paint_one(mut t: std.Tape, mut fast: Layer, mut slow: Layer) -> (str, u3
     }
 }
 
+/// A piece of a circle as short lines, from `from` degrees on.
+priv fn round_part(mut l: Vec<(f64, f64)>, cx: f64, cy: f64, r: f64, from: f64, span: f64) {
+    for k in 0..61u64 { let at = (from + span * k.to_f64() / 60.0) * 0.017453292519943295; l.push((cx + r * std.f64.cos(at), cy + r * std.f64.sin(at))) }
+}
+
+/// The lines of an icon, on a grid of 24 by 24: the shift arrow over a bar, a padlock, and
+/// an exclamation mark in a ring.
+priv fn drawing(icon: scootui.draw.icon.Icon) -> Vec<Vec<(f64, f64)>> {
+    match icon {
+        .Caps => [[(12.0, 4.2), (19.6, 12.3), (15.4, 12.3), (15.4, 15.6), (8.6, 15.6), (8.6, 12.3), (4.4, 12.3), (12.0, 4.2)], [(8.6, 19.4), (15.4, 19.4)]]
+        .Lock => {
+            let (bow, body): (Vec<(f64, f64)>, Vec<(f64, f64)>) = ([(7.6, 10.6)], [])
+            round_part(mut bow, 12.0, 8.0, 4.4, 180.0, 180.0)
+            bow.push((16.4, 10.6))
+            round_part(mut body, 6.4, 11.6, 1.0, 180.0, 90.0)
+            round_part(mut body, 17.6, 11.6, 1.0, 270.0, 90.0)
+            round_part(mut body, 17.6, 18.8, 1.0, 0.0, 90.0)
+            round_part(mut body, 6.4, 18.8, 1.0, 90.0, 90.0)
+            body.push((5.4, 11.6))
+            [bow, body]
+        }
+        .Alert => {
+            let ring: Vec<(f64, f64)> = []
+            round_part(mut ring, 12.0, 12.0, 8.4, 0.0, 360.0)
+            [ring, [(12.0, 7.8), (12.0, 12.9)], [(12.0, 16.1), (12.0, 16.3)]]
+        }
+    }
+}
+
 /// Whether sample `s` of `from` is one of those that pixel `at` of `to` stands for: those
 /// that begin in it, or where none does the one it lies in.
 priv fn meets(s: i64, at: i64, from: i64, to: i64) -> bool {
@@ -309,6 +350,7 @@ priv fn meets(s: i64, at: i64, from: i64, to: i64) -> bool {
 priv fn from_stroke(x: f64, y: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
     let long = ((bx - ax) * (bx - ax) + (by - ay) * (by - ay)).sqrt()
     let (ux, uy) = ((bx - ax) / long, (by - ay) / long)
+    if !(long > 1.0e-9) { return ((x - ax) * (x - ax) + (y - ay) * (y - ay)).sqrt() }
     let (along, across) = ((x - ax) * ux + (y - ay) * uy, (y - ay) * ux - (x - ax) * uy)
     let past = std.f64.max(std.f64.max(0.0 - along, along - long), 0.0)
     (past * past + across * across).sqrt()

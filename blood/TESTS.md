@@ -141,6 +141,19 @@ Three were not judged and are not counted: one of `scoot`'s fourth draw (`plight
 killed, one of `scootbg`'s fourth (`copies.blood`) made the tests longer than their time, and with one of `scootbar`'s
 third (`exec.blood`, `close`) the test was killed.
 
+### What did lower the share
+
+In `scootnotify` it fell with each of six draws: 18 real gaps of 39, then 16 of 40, 14 of 39, 13 of 40, 10 of 39 and 3 of 37. What was
+done there and not elsewhere:
+
+- The real gaps of a draw were first put together by why nothing saw them, and one test was written for each reason, not for
+  each bug. Most were of one kind: something kept from before was wrong after the next thing came.
+- For that kind there is a storm: anything that can come, in any order, and at rest every pixel and place must be what a
+  program that was started just now shows for the same state. It says nothing about how, so it also sees what nobody drew.
+- Where such a test was hard to write, the code was taken apart first (what is decided apart from what is sent).
+- Two tests hold numbers of today's pictures. They are the weak part: without them 8 of the last draw live, with them 5. They
+  only say that something is another, not that it was right; a slow second painter is to take their place.
+
 ### Where the gaps are
 
 All draws from the eight packages that lived most often, put together: 777 changes, of which 373 lived and 295 are real gaps.

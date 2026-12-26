@@ -146,7 +146,7 @@ priv fn packed(all: [Vec<u8>], mut data: Vec<u8>) -> List {
 test "whatever a program draws, each pixel is as dark as the points it means make it" {
     provide { std.sys.Host } {
         let few: Vec<u64> = []
-        for seed in 1..61u64 { few.push(seed) }
+        for seed in 1..301u64 { few.push(seed) }
         for seed in scootui.pretend.plays(few).seeds {
             let t = std.tape.fresh(seed)
             let (s, routines): (Sketch, [Vec<Vec<u8>>; 2]) = (Sketch {}, [[], []])
