@@ -92,3 +92,16 @@ test "styles past the most a body has are not seen" {
     let (text, runs) = read_markup(body)
     assert text.len() == 200 && runs.len() == MAX_RUNS
 }
+
+test "no layout, at the ends of its numbers, reads past the pixels" {
+    let px: Vec<u8> = Vec.filled<u8>(64, 7)
+    let ends: [i32; 8] = [std.i32.MIN, -1, 0, 1, 4, 2048, 2049, std.i32.MAX]
+    let shown: u64 = 0
+    for width in ends { for height in ends { for stride in ends { for (channels, alpha) in [(4i32, true), (3, false)] {
+        let .Some(p) = picture(Layout { width, height, stride, alpha, bits: 8, channels }, px) else { continue }
+        shown += 1
+        assert stride >= width * channels && stride.to_i64() * (height.to_i64() - 1) + width.to_i64() * channels.to_i64() <= 64 && p.rgba.all({ v => v == 7 || v == 255 })
+    } } } }
+    // A single row may say any stride.
+    assert shown > 10
+}
