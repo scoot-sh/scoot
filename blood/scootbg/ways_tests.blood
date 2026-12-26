@@ -108,3 +108,38 @@ test "a front drawn step by step is as if drawn at once, and changes only what i
         if sum_of(std.bytes.of_str(all)) != "b35f0017afcb" { std.r#test.fail_msg("${sum_of(std.bytes.of_str(all))}\n${all}") }
     }
 }
+
+test "with no light to follow, each place's turn comes as far as it lies from where the way in begins" {
+    let (size, across, down) = (Size { w: 160, h: 80 }, 20u64, 10u64)
+    for (kind, angle, spot) in [(Kind.Curtain, 0.0f64, Option<Spot>.None), (.Curtain, 90.0, .None), (.Curtain, 180.0, .None), (.Bloom, 0.0, .Some(Spot { x: 0.0, y: 0.0 })), (.Bloom, 0.0, .Some(Spot { x: 0.5, y: 0.5 }))] {
+        let (at, _) = times(Entrance { kind, ms: 200, angle, spot }, size, across, down, [])
+        let far: Vec<f64> = []
+        // Which way it goes, down being more.
+        let (right, down_) = if angle == 0.0 { (1.0f64, 0.0f64) } else if angle == 90.0 { (0.0f64, 1.0f64) } else { (-1.0f64, 0.0f64) }
+        for j in 0..down { for i in 0..across {
+            let (x, y) = ((i.to_f64() + 0.5) * 8.0, (j.to_f64() + 0.5) * 8.0)
+            far.push(if spot is .Some(s) { std.f64.hypot(x - s.x * 160.0, y - s.y * 80.0) } else { x * right + y * down_ })
+        } }
+        let (low, high) = (far[0], far[0])
+        for f in far {
+            low = std.num.min(low, f)
+            high = std.num.max(high, f)
+        }
+        for n in 0..far.len() {
+            let off = at[n].to_f64() - (far[n] - low) / (high - low)
+            assert off < 0.001 && off > -0.001
+        }
+    }
+}
+
+test "a curtain and a bloom follow the light only as far as it differs" {
+    let light: Vec<u8> = []
+    for n in 0u64..200 { light.push(if n % 20 < 10 { 100 } else { 110 }) }
+    let size = Size { w: 160, h: 80 }
+    for e in [Entrance { kind: .Curtain, ms: 200 }, Entrance { kind: .Bloom, ms: 200, spot: .Some(Spot { x: 0.0, y: 0.0 }) }] {
+        let ((even, _), (at, _)) = (times(e, size, 20, 10, []), times(e, size, 20, 10, light))
+        let most = 0.0f32
+        for n in 0..at.len() { most = std.num.max(most, std.num.max(at[n] - even[n], even[n] - at[n])) }
+        assert most > 0.0f32 && most < 0.02f32
+    }
+}
