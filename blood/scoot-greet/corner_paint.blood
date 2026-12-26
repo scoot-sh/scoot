@@ -10,7 +10,9 @@ fn Greeter.place_corner(mut g: Greeter) -> bool {
     let .Some(c) = g.trim.fit else { return false }
     if !c.shown {
         g.trim.spots = .None
-        return lay(mut g.shell, mut g.trim.corner, scootui.draw.geom.NONE, g.trim.scale)
+        // The list may be open just when the output becomes too small.
+        let moved = lay(mut g.shell, mut g.trim.list, scootui.draw.geom.NONE, g.trim.scale)
+        return lay(mut g.shell, mut g.trim.corner, scootui.draw.geom.NONE, g.trim.scale) || moved
     }
     let asks: Option<Power> = if g.controls.open is .Confirm { power, .. } { .Some(power) } else { .None }
     let lines = if g.powers.refused == "" { 0 } else { g.refused_lines(c) ?? 0 }
