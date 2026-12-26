@@ -1,4 +1,4 @@
-/// Looks made from pictures and from base16 schemes. bench/look-make.pl holds
+/// Looks made from pictures and from base16 schemes. bench/look/look-make.pl holds
 /// them against Rust's by the thousand; here are the rules that must hold.
 namespace scoot_look
 

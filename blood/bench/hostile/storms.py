@@ -9,7 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 def load(scoot):
     """compositor-talk.py, which speaks Wayland; its name is not one to import."""
     sys.argv = ['compositor-talk.py', scoot]
-    spec = importlib.util.spec_from_file_location('talk', HERE + '/../compositor-talk.py')
+    spec = importlib.util.spec_from_file_location('talk', HERE + '/../compositor/compositor-talk.py')
     talk = importlib.util.module_from_spec(spec); spec.loader.exec_module(talk)
     return talk
 

@@ -1,0 +1,7 @@
+/// The Blood half of the comparison of `look` command lines (`bench/ctl/cli.pl --look`).
+Package {
+    name: "look_words"
+    entry: "look_words.main"
+    ffi: Ffi {}
+    deps: [Dep { name: "scootctl", source: .Path { path: "../../../scootctl" }, allow_ffi: true }, Dep { name: "scoot_look", source: .Path { path: "../../../scoot-look" } }]
+}

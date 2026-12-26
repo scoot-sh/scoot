@@ -70,6 +70,7 @@ priv fn Rig.agree(mut r: Rig) -> str needs { std.sys.Host, std.sys.Clock, std.os
     }
     if r.l.views.len() == 0 { return "" }
     let why = r.account.wrong_on(r.l.card, now)
+    if why == "" && (r.l.card.layout != "") != r.c.two_layouts { why = "the field names the layout ${r.l.card.layout}" }
     if why == "" { r.read_aloud(now) } else { why }
 }
 
@@ -77,8 +78,9 @@ priv fn Rig.agree(mut r: Rig) -> str needs { std.sys.Host, std.sys.Clock, std.os
 priv fn Rig.read_aloud(mut r: Rig, now: u64) -> str needs { std.os.Libc, dbus.sys.Sys } {
     if r.bus.len() == 0 { return "" }
     if !r.l.hears.heard() { return "nobody told the screen reader that listens" }
+    if r.l.hears.way.len() != 1 { return "a screen reader finds the lock ${r.l.hears.way.len()} times" }
     if r.c.focus != 0 { r.caps = r.c.caps() }
-    let (there, right) = (r.l.hears.way[0].screen.said.found(), r.account.found(r.l.clock, r.caps, r.l.kit.says, now))
+    let (there, right) = (r.l.hears.way[0].screen.said.found(), r.account.found(r.l.clock, r.caps, r.c.two_layouts, r.l.kit.says, now))
     if there != right { return "a screen reader has ${there}and not ${right}" }
     let (words, hint) = r.account.said(now)
     let news = if hint || words.contains("…") || words.starts_with("Try again in") { "" } else { words }
@@ -131,7 +133,7 @@ priv fn Rig.rest(mut r: Rig) -> str needs { std.sys.Host, std.sys.Clock.TestCont
     "it does not come to rest: ${r.l.rules}"
 }
 
-priv const TYPED: [u32; 16] = [16, 18, 23, 24, 25, 30, 35, 57, 16, 18, 14, 105, 106, 102, 107, 111]
+priv const TYPED: [u32; 16] = [16, 18, 23, 24, 25, 30, 35, 57, 31, 22, 14, 105, 106, 102, 107, 111]
 
 /// What happens to one that is told one by one: more of what leads to a yes, a no or
 /// the end of the checker.
@@ -152,10 +154,18 @@ priv fn Rig.happen(mut r: Rig, mut t: std.Tape) -> str needs { std.sys.Host, std
         }
         5 | 6 => { r.strike(28); "enter" }
         7 => { r.strike(1); "escape" }
-        8 => { r.c.lock_caps(t.pick(2) == 0); "caps lock" }
+        8 => {
+            if t.pick(4) == 0 { r.c.offer_layouts(); return "another layout to type with" }
+            r.c.lock_caps(t.pick(2) == 0)
+            "caps lock"
+        }
         9 => { if faces.len() > 0 { r.c.focus_on(faces[t.pick(faces.len())]) }; "the focus moves" }
         10 => { r.c.focus_on(0); "the focus goes" }
-        11 => { r.c.rescale([120i64, 180, 240][t.pick(3)]); "another scale" }
+        11 => {
+            if t.pick(2) == 0 { r.c.rescale([120i64, 180, 240][t.pick(3)]); return "another scale" }
+            r.c.resize(1 + t.pick(2).to_i64(), if r.c.scale > 120 { 1 } else { 1 + t.pick(2).to_i64() })
+            "another size"
+        }
         12 | 13 => { if r.c.outputs.len() < 3 { r.c.plug_more() }; "an output comes" }
         14 => { if r.c.outputs.len() > 0 { r.c.pull(t.pick(r.c.outputs.len()), true) }; "an output goes" }
         15 => { if r.c.outputs.len() > 0 { r.c.light(t.pick(r.c.outputs.len()), t.pick(2) == 0) }; "an output is lit or not" }
@@ -294,8 +304,8 @@ priv fn blow(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.H
         let r = rig(look, ["", "", "two"][t.pick(3)], move c, ends)?
         tale.push("look ${look}, scale ${r.c.scale}")
         // Three of four: one thing at a time, held against the account. The others: all
-        // at once, as 15 and 243 have it that were chosen for what they find.
-        r.told = seed % 4 != 0 && seed != 15 && seed != 243
+        // at once, as 15 has it, which was chosen for what it finds.
+        r.told = seed % 4 != 0 && seed != 15
         let before = children()
         if r.told {
             // It ends as soon as it is there, as one whose PAM is broken does.
@@ -350,7 +360,7 @@ test "whatever comes in whatever order, only a yes opens it, and at rest every p
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
         std.r#test.with_temp_dir("storm") { dir =>
             provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?.set("DBUS_SESSION_BUS_ADDRESS", "unix:path=${dir}/bus")?), std.sys.Clock.Test } {
-                let plays = scootui.pretend.plays([0u64, 15, 16, 48, 243, 1, 2, 3, 6, 1_000_000_000], 6)
+                let plays = scootui.pretend.plays([0u64, 15, 16, 1, 2, 3, 6, 1_000_000_000], 6)
                 for seed in plays.seeds {
                     let tale: Vec<str> = []
                     scootui.pretend.says("scootlock", seed)

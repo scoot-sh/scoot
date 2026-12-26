@@ -41,9 +41,20 @@ fn parse(text: str) -> Mounts needs { std.sys.Fs } {
     // One on another that comes later in the list counts as far: that ends.
     for i in 0..m.all.len() {
         let layers = m.all[i].layers.clone()
-        if layers.len() > 0 { m.all[i].local = !layers.any({ x => (m.goes(x) ?? "?") != "" }) }
+        if layers.len() > 0 { m.all[i].local = !layers.any({ x => (m.goes_below(x) ?? "?") != "" }) }
     }
     m
+}
+
+/// Where the first steps of the start have the root folder: what they mount is named so ever after.
+priv const EARLY: [str; 2] = ["/sysroot/", "/mnt-root/"]
+
+/// The same as `goes` for a folder that an overlay names.
+priv fn Mounts.goes_below(m: Mounts, path: str) -> Option<str> needs { std.sys.Fs } {
+    let now = m.goes(path)
+    if now is .Some(_) { return now }
+    for e in EARLY { if path.starts_with(e) { return m.goes(path[e.len() - 1..path.len()].clone()) } }
+    .None
 }
 
 /// A place as it is, of one that has \040 for a space.

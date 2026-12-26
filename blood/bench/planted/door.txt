@@ -1,7 +1,7 @@
 # Who waits at a control socket when no descriptor is left: only a whole program shows
 # whether it wakes to look again. The scene wants SCOOT, the compositor, and FONT.
 program: scootnotify
-by: [ -n "$SCOOT" ] && [ -n "$FONT" ] || exit 75; timeout 100 $PYTHON bench/door.py $SCOOT notify=$PROGRAM
+by: [ -n "$SCOOT" ] && [ -n "$FONT" ] || exit 75; timeout 100 $PYTHON bench/hostile/door.py $SCOOT notify=$PROGRAM
 
 <<<< scootnotify/daemon.blood  # the door stays shut until something else wakes it @door
     if stalled is .Some(ns) { turn.wake(.Stalled, ns) } else { turn.still(.Stalled) }

@@ -1,6 +1,6 @@
 /// What the login screen looks like, coarsely: a letter for each 16 by 16 pixels, how far
 /// they are from being of one color: "." is bare wallpaper, "z" a busy sign. That every
-/// pixel is Rust's too is what bench/greet-parity.sh sees; this sees at once that
+/// pixel is Rust's too is what bench/lock/greet-parity.sh sees; this sees at once that
 /// something is gone, or not where it was. One step more or less is no fault. After a
 /// change that is meant, the test prints the new one.
 namespace greet

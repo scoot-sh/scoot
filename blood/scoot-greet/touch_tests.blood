@@ -1,0 +1,90 @@
+/// What is seen on the login screen can be clicked where it is seen, and nothing else
+/// can: held against the picture, whatever is open.
+namespace greet
+
+/// Holds what is seen against what can be clicked, at rest: what is wrong, or "". A part
+/// that takes clicks is seen where the window is not as it is without it.
+fn touches(g: Greeter, screen: scootui.pretend.Compositor) -> str {
+    let u = g.trim
+    let .Some(n) = screen.faces.find_index({ f => f.id == u.parent }) else { return "" }
+    let (all, without) = (screen.whole(n), screen.without(n, [u.corner.id, u.list.id, u.people.id]))
+    let bare = without.picture.view_of()
+    if all.width != u.parent_size[0] || all.height != u.parent_size[1] || bare.len() != all.picture.len() { return "" }
+    // Every place that may be pressed, and what answers there.
+    let places: Vec<(Spot, scootui.draw.geom.Rect)> = []
+    let c = g.controls
+    if c.has_people { places.push((.Person, u.row_at)) }
+    let plain: Vec<scootui.draw.geom.Rect> = []
+    if u.spots is .Some(s) {
+        if s.question is .Some((_, q)) {
+            places.push((.Cancel, q.cancel))
+            places.push((.Sure, q.sure))
+            plain.push(q.capsule)
+        } else {
+            for p in POWERS { places.push((.Button(p), s.buttons[p.at()])) }
+            if c.has_sessions { places.push((.Chip, s.chip)) } else { plain.push(s.chip) }
+            for name in s.names { plain.push(name) }
+            // Tab goes down the lines as the eye does.
+            if c.has_sessions && c.can[0] && (s.chip.y >= s.buttons[0].bottom()) != c.sessions_last { return "Tab does not go where the eye does: ${s.chip.y}, ${s.buttons[0].y}" }
+        }
+        // Why the machine would not go off stands beside or below.
+        if g.powers.refused != "" { plain.push(scootui.draw.geom.Rect { x: 0, y: 0, w: all.width, h: all.height }) }
+    }
+    for (what, at) in places { plain.push(at) }
+    let over = if c.open == .People { u.menu_at } else if c.open == .Sessions { u.listed_at } else { scootui.draw.geom.NONE }
+    if !over.is_empty() {
+        let l = if c.open == .People { c.people } else { c.sessions }
+        let n = (l.end() - l.first).to_i64()
+        for k in 0..n {
+            let i = l.first + k.to_u64()
+            places.push((if c.open == .People { Spot.Among(i) } else { .Session(i) }, scootui.draw.geom.Rect { x: over.x + over.w / 4, y: over.y + over.h * k / n + over.h / n / 4, w: over.w / 2, h: over.h / n / 2 }))
+        }
+        plain.push(over)
+    }
+    for (what, at) in places {
+        let (x, y) = (at.x + at.w / 2, at.y + at.h / 2)
+        if at.is_empty() || x < 0 || y < 0 || x >= all.width || y >= all.height { continue }
+        if !(what is .Among(_) | .Session(_)) && over.holds(x, y) { continue }
+        if g.spot(x, y) != .Some(what) { return "a click on ${what} at ${x}, ${y} meets ${g.spot(x, y)}" }
+    }
+    let answers: Vec<(Spot, bool)> = []
+    for row in 0..all.height / 4 { for column in 0..all.width / 4 {
+        let (x, y) = (column * 4, row * 4)
+        let at = ((y * all.width + x) * 4).to_u64()
+        let off: i64 = 0
+        for k: u64 in 0..3 { off = std.num.max(off, (all.picture[at + k].to_i64() - bare[at + k].to_i64()).abs()) }
+        if g.spot(x, y) is .Some(what) {
+            if answers.find_index({ a => a.0 == what }) is .Some(i) { if off > 0 { answers[i].1 = true } } else { answers.push((what, off > 0)) }
+        } else if off > 96 && !plain.any({ p => p.grow(8 * u.scale).holds(x, y) }) { return "something is seen at ${x}, ${y}, where a click meets nothing: ${[(p.x, p.y, p.w, p.h) for p in plain]}, ${u.scale}, off ${off}" }
+    } }
+    for (what, seen) in answers { if !seen { return "${what} can be clicked and is not to be seen" } }
+    ""
+}
+
+test "what is seen can be clicked and what cannot be seen cannot, whatever is open" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "ann:x:1000:100::/:/bin/sh\nbob:x:1001:100::/:/bin/sh\n", "[power]\nsuspend-command = [\"/bin/false\"]\nreboot-command = [\"/bin/false\"]\npoweroff-command = [\"/bin/false\"]\n")?), std.sys.Clock.Test } {
+                std.sys.Fs.write("${dir}/data/wayland-sessions/two.desktop", b"[Desktop Entry]\nName=Two\nExec=start-two\n")?
+                for (width, height) in [(1280i64, 800i64), (400, 800)] {
+                    let r = up_on(dir, width, height)?
+                    assert touches(r.g, r.c) == ""
+                    assert r.g.trim.spots is .Some(_)
+                    let (chip, buttons) = if r.g.trim.spots is .Some(s) { (s.chip, s.buttons) } else { (scootui.draw.geom.NONE, [scootui.draw.geom.NONE; 3]) }
+                    let person = r.g.trim.row_at
+                    for (at, what) in [(person, "people"), (chip, "sessions"), (buttons[0], "a question"), (buttons[1], "a question"), (buttons[2], "a question")] {
+                        if at.is_empty() { continue }
+                        r.clicks(at)
+                        r.go(400)
+                        assert (match r.g.controls.open { .People => "people", .Sessions => "sessions", .Confirm { .. } => "a question", .Nothing => "" }) == what
+                        assert touches(r.g, r.c) == ""
+                        r.types([1])
+                        r.go(400)
+                        assert r.g.controls.open == .Nothing && touches(r.g, r.c) == ""
+                    }
+                    r.close()
+                }
+            }
+        }?
+    }
+}

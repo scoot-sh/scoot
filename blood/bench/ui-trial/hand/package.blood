@@ -1,7 +1,0 @@
-/// Way C: the panel drawn by hand on scootkit and scootui.
-Package {
-    name: "hand"
-    entry: "hand.main"
-    ffi: Ffi {}
-    deps: [Dep { name: "scoot_secret", source: .Path { path: "../kit/scoot-secret" }, allow_ffi: true }, Dep { name: "items", source: .Path { path: "../items" } }, Dep { name: "scootkit", source: .Path { path: "../kit/scootkit" }, allow_ffi: true }, Dep { name: "scootui", source: .Path { path: "../kit/scootui" }, allow_ffi: true }]
-}

@@ -47,3 +47,21 @@ test "the screen reader starts only for the login screen that asked for it" {
         let _ = scootkit.sys.Sys.prctl(1, 0, 0, 0, 0)?
     }
 }
+
+test "what the supervisor has to say goes to the journal too, as cage covers the console" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("j") { dir =>
+            std.sys.Fs.write("${dir}/greet.toml", b"startup-timeout = 0\n")?
+            let door = std.os.into_raw(std.os.unix_listen("${dir}/journal", 1)?)
+            defer std.os.close_quiet(std.os.from_raw(door))
+            let w = Watched { cage: "", greeter: "", config: "${dir}/greet.toml", log: "", journal: "${dir}/journal", parent: 1 }
+            assert w.startup() == STARTUP
+            assert wait(door, 0)
+            let line = std.os.from_raw(scootkit.sys.Sys.accept4(door, .None, .None, 0x80000)?)
+            defer std.os.close_quiet(move line)
+            let got: Vec<u8> = []
+            while got.read_from_fd_upto(line, 4096)? > 0 {}
+            assert std.text.from_utf8_lossy(got) == "scootgreet\n\n4\n1\n0\n0\n0\nscootgreet: ${dir}/greet.toml: startup-timeout must be a whole number of seconds from 1 to 600; using ${STARTUP / 1000} s for startup-timeout\n"
+        }?
+    }
+}

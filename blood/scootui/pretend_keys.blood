@@ -46,6 +46,8 @@ fn Compositor.tell_keys(mut c: Compositor, id: u32) needs { std.os.Libc, scootki
 pub fn Compositor.offer_layouts(mut c: Compositor) needs { std.os.Libc, scootkit.sys.Sys } {
     c.two_layouts = true
     c.tell_keys(c.keyboard)
+    // A new keymap knows of no key that is down or locked.
+    c.tell_modifiers()
 }
 
 /// The keyboard goes to surface `id`; 0 is elsewhere.

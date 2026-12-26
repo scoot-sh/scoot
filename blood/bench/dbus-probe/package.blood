@@ -1,6 +1,0 @@
-Package {
-    name: "dbus_probe"
-    entry: "probe.main"
-    ffi: Ffi {}
-    deps: [Dep { name: "scoot_dbus", source: .Path { path: "../../scoot-dbus" } }]
-}

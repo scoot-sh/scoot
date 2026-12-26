@@ -35,6 +35,19 @@ test "it sleeps until the first alarm and not a moment less" {
     assert t.timeout(0) == 0x7fff_ffff && t.due(9_000_000) is .None
 }
 
+test "an alarm that is due and was not heard is not put off by the next" {
+    let t: scootkit.turn.Turn<Who> = scootkit.turn.Turn.new()
+    t.expect(.Clock, .Some(5), 0)
+    t.expect(.Clock, .Some(7), 4)
+    assert t.due(6) is .None
+    t.expect(.Clock, .Some(9), 7)
+    t.expect(.Clock, .None, 8)
+    assert t.due(8) == .Some(Who.Clock) && t.due(99) is .None
+    t.expect(.Clock, .Some(9), 8)
+    t.expect(.Clock, .None, 8)
+    assert t.due(99) is .None
+}
+
 // Against a list kept the slow way.
 test "every alarm rings once, in order, never early and never after it was called off" {
     assert prove.flaw(verify.check(seed: 3, trials: 2000) { mut t =>

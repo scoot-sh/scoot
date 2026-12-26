@@ -25,6 +25,8 @@ struct Guest {
     entered: Option<Entered> = .None
     /// Whose answer greetd had when another was picked: a yes to it still counts.
     before: str = ""
+    /// Whose login was on its way when another was picked: it is made once more.
+    crossed: str = ""
     /// Whoever is named stood in the list, and typed no name.
     listed: bool = true
     /// What PAM had to say since the last Enter, and whether that was an error.
@@ -173,9 +175,10 @@ fn Keeper.asked(mut k: Keeper, kind: str, answer: Option<str>, user: str, comman
         }
         "create_session" => {
             if k.stage != .Idle { return "a login is made while another is ${k.stage}" }
-            if user != p.named { return "${user} is signed in and ${p.named} was named" }
+            if user != p.named && user != p.crossed { return "${user} is signed in and ${p.named} was named" }
             k.user = user.clone()
             p.before = ""
+            p.crossed = ""
             k.script = LOGINS[k.logins % 11].clone()
             k.logins += 1
             k.at = 0

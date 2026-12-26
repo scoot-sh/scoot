@@ -62,7 +62,7 @@ pub fn Cover.wakes(c: Cover, sh: scootui.shell.Shell) -> Option<u64> { if c.free
 
 /// Brings the parts that change up to date, as far as each may be drawn on now.
 /// `card` is none where another output has it.
-pub fn Cover.present(mut c: Cover, mut sh: scootui.shell.Shell, mut kit: scootui.draw.screen.Kit, clock: scootui.draw.clock.Clock, card: Option<view scootui.draw.card.Card>, ms: u64) needs { std.sys.Fs, secret.line.Pages, std.os.Libc, scootkit.sys.Sys, std.sys.Env } fails { scootui.shell.Lost } {
+pub fn Cover.present(mut c: Cover, mut sh: scootui.shell.Shell, mut kit: scootui.draw.screen.Kit, clock: scootui.draw.clock.Clock, card: Option<view scootui.draw.card.Card>, ms: u64) needs { std.sys.Clock, std.sys.Fs, secret.line.Pages, std.os.Libc, scootkit.sys.Sys, std.sys.Env } fails { scootui.shell.Lost } {
     let .Some(screen) = c.screen.take() else { return }
     for p: u64 in 0..2 {
         let part = c.parts[p]

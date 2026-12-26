@@ -262,6 +262,18 @@ for how in "" --alone; do
     [ "$status" -eq 75 ] || { bad=1; echo "FAILED: exit $status, not 75"; cat "$dir/out"; }
     says busy "NOT RUN: slow.in time ran out of time, and without the bug: timed out"
 done
+# One that prints without end takes the word from the tests beside it, and is seen all the same.
+mkdir talks
+echo 'Workspace { members: ["maths", "user", "quiet", "bare", "tool", "slow", "talks"] }' >workspace.blood
+echo 'Package { name: "talks" }' >talks/package.blood
+printf 'namespace talks\n\npub fn more() -> bool { false }\n' >talks/talks.blood
+printf 'namespace talks\n\ntest "it ends" { provide { std.sys.Host } { while more() { std.sys.Stdio.eprintln("%%s") } } }\ntest "beside it" { assert "a".len() == 1 }\n' "$(printf 'word %.0s' {1..200})" >talks/talks_tests.blood
+plant talks/talks.blood chatter 'bool { false }' 'bool { true }' >"$dir/talks.txt"
+echo "== a test that prints without end"
+status=0
+ROOM=$dir/room bench/plants --own --quick --memory "" --jobs 1 --seconds 100 "$dir/talks.txt" >"$dir/out" 2>&1 || status=$?
+[ "$status" -eq 0 ] || { bad=1; echo "FAILED: exit $status, not 0"; cat "$dir/out"; }
+says chatter "caught by time: a test prints without end"
 # A store of the sources that do not pass says nothing of a bug.
 sed -i.old 's/fn five() -> u64 { 5 }/fn five() -> u64 { "5" }/' maths/maths.blood
 status=0

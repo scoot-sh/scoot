@@ -17,7 +17,7 @@ priv fn amend(mut f: scootbar.config.Fresh, options: Options, last: i64) needs {
 /// What a bar starts with, its font, and why it has none: whether one is needed
 /// is known when its modules run. A look whose font cannot be used is worn without
 /// it, and unless `strict` the user's own file is lived by without its fonts.
-pub fn beginning(options: Options, strict: bool) -> (scootbar.config.Fresh, scootbar.letters.Letters, str) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { Stopped, scootbar.flags.Usage } {
+pub fn beginning(options: Options, strict: bool) -> (scootbar.config.Fresh, scootbar.letters.Letters, str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { Stopped, scootbar.flags.Usage } {
     try {
         let (fresh, text, why) = lettered(scootbar.config.start(options.config, strict)?, options)?
         if why == "" || strict || !fresh.own_font() { return (move fresh, move text, why) }
@@ -29,7 +29,7 @@ pub fn beginning(options: Options, strict: bool) -> (scootbar.config.Fresh, scoo
     }
 }
 
-priv fn lettered(move read: scootbar.config.Fresh, options: Options) -> (scootbar.config.Fresh, scootbar.letters.Letters, str) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootbar.config.Refused, scootbar.flags.Usage } {
+priv fn lettered(move read: scootbar.config.Fresh, options: Options) -> (scootbar.config.Fresh, scootbar.letters.Letters, str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootbar.config.Refused, scootbar.flags.Usage } {
     let fresh = move read
     amend(mut fresh, options, scootbar.style.GAP)?
     let (text, why) = font_for(fresh.config)
@@ -59,13 +59,13 @@ pub fn check(options: Options) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, s
 
 pub fn tell(notes: [str]) needs { std.os.Libc } { for n in notes { std.os.write_stderr(std.bytes.of_str("scootbar: note: ${n}\n")) } }
 
-pub fn open_font(c: scootbar.config.Config) -> scootbar.letters.Letters needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { Stopped } {
+pub fn open_font(c: scootbar.config.Config) -> scootbar.letters.Letters needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { Stopped } {
     scootbar.letters.open(c.font, c.font_weight, c.behind) catch { scootui.fonts.None { why } => fail Stopped { why } }
 }
 
 /// The font for what `c` places, or why there is none. A bar of no modules draws no
 /// letter and opens none.
-priv fn font_for(c: scootbar.config.Config) -> (scootbar.letters.Letters, str) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+priv fn font_for(c: scootbar.config.Config) -> (scootbar.letters.Letters, str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     if scootbar.outputs.all_places(c).len() == 0 { return (scootbar.letters.none(), "") }
     try { (open_font(c)?, "") } catch { Stopped { why } => (scootbar.letters.none(), why) }
 }

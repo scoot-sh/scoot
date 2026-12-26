@@ -1,5 +1,5 @@
 /// The whole screen. Its checksums are of frames that the Rust program painted
-/// the same, byte for byte (bench/lock-pixels-rust).
+/// the same, byte for byte (bench/probes/lock-pixels-rust).
 namespace scootui.draw.screen_tests
 
 fn kit(look: scootui.draw.look.Look) -> scootui.draw.screen.Kit needs { std.sys.Env, std.sys.Fs, std.r#test.Asserts, std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } {
@@ -382,7 +382,7 @@ test "the mark on what is selected reaches as far past the last dot as before th
 
 const LIGHT: str = "text-side = \"right\"\nmotion = \"ease-out\"\n[colors]\nbackground = \"#f4f1ea\"\nforeground = \"#22201c\"\nsurface = \"#ffffff\"\naccent = \"#0a5fb4\"\nurgent = \"#b3261e\"\n"
 
-// The sums are again of what bench/lock-pixels-rust painted the same.
+// The sums are again of what bench/probes/lock-pixels-rust painted the same.
 test "messages that take each other's place are the Rust program's, on paper too" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let k = kit(scootui.draw.look.Look.parse(std.bytes.of_str(LIGHT)).look)?

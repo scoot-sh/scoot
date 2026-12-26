@@ -1,5 +1,5 @@
 /// Drawing: every way up, every way to place and scale. The sums are of
-/// pictures that bench/bg-pictures.sh found the same as Rust's.
+/// pictures that bench/wallpaper/bg-pictures.sh found the same as Rust's.
 namespace scootbg
 
 const UPRIGHT: Lie = Lie {}
