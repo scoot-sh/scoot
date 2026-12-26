@@ -2717,6 +2717,26 @@ class UnsafeGateTestsTest(unittest.TestCase):
 
 
 
+class BloodNightTest(unittest.TestCase):
+    def test_a_change_to_whatever_blood_reads_is_played_at_night(self):
+        root = Path(__file__).resolve().parent.parent
+        night = (root / ".github/workflows/blood-nightly.yml").read_text()
+        watched = re.search(r'git diff --quiet "\$last" HEAD -- (.+?) &&', night).group(1).split()
+        tracked = subprocess.run(["git", "ls-files", "-z", "--", "blood/**.blood", "blood/**.py", "blood/**.sh",
+                                  "blood/**.nix", "nix/blood*.nix"], cwd=root, check=True,
+                                 capture_output=True, text=True).stdout
+        files = [root / p for p in tracked.split("\0") if p]
+        read = set()
+        for f in files:
+            for path in re.findall(r"(?:\.\./)+([a-z][\w.-]*(?:/[\w.-]+)*)", f.read_text(errors="replace")):
+                top = path.split("/")[0]
+                if (root / top).is_dir() and not (root / "blood" / top).exists():
+                    read.add(path)
+        self.assertIn("crates/scootgreet/scripts", read)
+        missed = {p for p in read if not any(p == w or p.startswith(w + "/") for w in watched)}
+        self.assertEqual(missed, set())
+
+
 class NoDiffEventsRunEverythingTest(unittest.TestCase):
     """Main, nightly, dispatch, and a merge group whose base can't be
     fetched classify no diff, so every job runs. That rests on each

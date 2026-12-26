@@ -1,7 +1,10 @@
 /// The lock before the machine sleeps. logind waits with that for as long as we
 /// hold a delay, up to a limit: so the session is locked first, and let go of
-/// the delay only when nothing of the session is to be seen. This decides, in
-/// any order of what may happen; `Logind` asks and does.
+/// the delay only when nothing of the session is to be seen. Just before the
+/// limit (`last`) we let go all the same, as logind would not wait on: the
+/// session is locked then, but a screen that has not said that it shows that may
+/// still show what it showed. This decides, in any order of what may happen;
+/// `Logind` asks and does.
 namespace scoot.sleep
 
 /// logind's own limit where it does not say.
@@ -37,6 +40,8 @@ pub enum Event {
     Company(bool)
     /// The locker we started ended without a lock.
     Failed
+    /// The one that was being tried does not work: nothing is locked with it.
+    Unfit
     Woke
 }
 
@@ -66,6 +71,8 @@ pub enum Do {
 pub struct Sleep {
     /// The settings want it, and there is a locker.
     pub wanted: bool = false
+    /// But whether that works is still being found out.
+    pub trying: bool = false
     pub most: u64 = USUAL_NS
     priv bus: bool = false
     priv hold: Hold = .None
@@ -86,6 +93,9 @@ pub fn Sleep.new() -> Sleep { Sleep {} }
 /// When the session is shut without a locker, and when the delay is let go of
 /// whatever the screens say.
 pub fn Sleep.patience(s: Sleep) -> u64 { s.most / 10 * 7 }
+/// When a locker is started though nobody knows yet if it works: later it would
+/// have no time to lock. One that then fails leaves the session shut.
+priv fn Sleep.guess(s: Sleep) -> u64 { s.most / 10 * 4 }
 priv fn Sleep.last(s: Sleep) -> u64 { s.most / 10 * 9 }
 
 pub fn Sleep.falls(s: Sleep) -> bool { s.night is .Falling }
@@ -125,6 +135,8 @@ pub fn Sleep.hear(mut s: Sleep, e: Event, now: u64) {
         }
         .Company(some) => if s.night is .Falling { since, .. } { s.night = .Falling { since, from: if some { since + std.num.min(COMPANY_NS, s.most / 5) } else { since } } }
         .Failed => { s.failed = s.started }
+        // Once one was started, or somebody has locked, that is seen through.
+        .Unfit => if s.falls() && !s.started && !s.shut { s.night = if s.blind || !s.bus { .Day } else { .Asleep } }
         .Woke => {
             s.night = .Day
             s.refused = false
@@ -135,7 +147,8 @@ pub fn Sleep.hear(mut s: Sleep, e: Event, now: u64) {
 
 /// The next thing to do; call it until there is nothing.
 pub fn Sleep.next(mut s: Sleep, seen: Seen, now: u64) -> Do {
-    if s.woke {
+    // The trial's end is waited for; it comes soon.
+    if s.woke && !(s.wanted && s.trying) {
         s.woke = false
         if s.wanted && (!seen.shut || seen.alone) { return .Start }
     }
@@ -145,7 +158,7 @@ pub fn Sleep.next(mut s: Sleep, seen: Seen, now: u64) -> Do {
             s.shut = true
             return .Shut { late: !s.failed }
         }
-        if !s.started && now >= from {
+        if !s.started && now >= s.starts(since, from) {
             s.started = true
             return .Start
         }
@@ -158,11 +171,14 @@ pub fn Sleep.next(mut s: Sleep, seen: Seen, now: u64) -> Do {
     .Nothing
 }
 
+/// When we start a locker ourselves.
+priv fn Sleep.starts(s: Sleep, since: u64, from: u64) -> u64 { if s.trying { std.num.max(from, since + s.guess()) } else { from } }
+
 /// When `next` has something to do though nothing happens. Never by day.
 pub fn Sleep.wakes(s: Sleep) -> Option<u64> {
     let .Falling { since, from } = s.night else { return .None }
     let at = since + s.last()
     if !s.shut { at = since + s.patience() }
-    if !s.started { at = std.num.min(at, from) }
+    if !s.started { at = std.num.min(at, s.starts(since, from)) }
     .Some(at)
 }
