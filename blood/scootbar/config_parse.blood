@@ -124,7 +124,7 @@ priv fn Config.check(mut c: Config) fails { Refused } {
 }
 
 /// What a table holds; a list of nothing is as good as an empty one.
-priv fn entries_of(v: toml.Value) -> Option<Vec<toml.Entry>> {
+pub fn entries_of(v: toml.Value) -> Option<Vec<toml.Entry>> {
     match v { .Table { entries } => .Some(entries.clone()), .Array { items } => if items.len() == 0 { .Some([]) } else { .None }, _ => .None }
 }
 

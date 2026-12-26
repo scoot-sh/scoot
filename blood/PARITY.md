@@ -60,6 +60,8 @@ in the launcher's empty field). `scootbar msg reload` takes the mended file, and
 as does a named file that cannot be read. Rust's end with 1 and show nothing (RUST-BUGS.md, B20 and L11). `bench/wrong-start.py`.
 A list where `config.toml` has a table (`scroll = [60]`, `autostart = []`) costs that table alone and is noted; Rust fills the settings from it
 by their order in its source.
+`bench/wrong-settings.py` gives every setting of the four files 28 wrong values each, in both programs: 16,652 in all, and in none
+does Blood use less of the file or say less than Rust, but for such lists.
 Refusals name the line wherever the key stands in one place; Rust's do not for a wrong word or a number out of range.
 A second scoot on a control socket that is in use is refused; Rust's takes the socket away from the first, which
 nobody can reach from then on (seen live with two `--headless`).

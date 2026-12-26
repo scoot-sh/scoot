@@ -292,3 +292,9 @@ ${why}" } }
 ====
         if why == "" || !fresh.own_font()
 >>>>
+
+<<<< scootbar/config_parse.blood  # a list of nothing is no table
+.Array { items } => if items.len() == 0
+====
+.Array { items } => if items.len() == 0 && items.len() == 1
+>>>>

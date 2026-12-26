@@ -129,7 +129,7 @@ def compositor():
         for n in (0, 1):
             pathlib.Path(conf[n]).write_text(text); s = Scoot(n, conf[n])
             up = s.p.poll() is None
-            said = " | ".join(re.sub(r"\x1b\[[0-9;]*m", "", l) for l in s.end().splitlines() if re.search(r"WARN|ERROR|config file", l))
+            said = " | ".join(re.sub(r"\x1b\[[0-9;]*m", "", l) for l in s.end().splitlines() if re.search(r"WARN|ERROR|^scoot: ", l))
             got.append((up, "defaults" if re.search(r"using (the )?defaults", said) else "file", said.replace(f"{top}/{n}", "DIR")))
         a, b = got
         if (a[0] and not b[0]) or (a[1] == "file" and b[1] == "defaults"): differ(worse, "config.toml at the start", key, value, f"up {a[0]}, {a[1]}: {a[2]}", f"up {b[0]}, {b[1]}: {b[2]}")
