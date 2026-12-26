@@ -103,6 +103,7 @@ steps and rules (`twin_steps.py`, `twin_wanted.py`) name the row where they are 
 | S78 | A window's second decoration object is not told who draws the frame. One that gives its decoration back keeps the look it had with it | live | `compositor/handlers.rs`, `new_decoration` |
 | S82 | A program that asks when its picture is shown, and closes the window before, is never told that it was not | live | `compositor/presentation_time.rs` |
 | S84 | Of a picture that its window took away behind the lock, its program hears that it was shown, once the session is open | live | `compositor/presentation_time.rs` |
+| S85 | When a window goes while the switcher is open, those who listen to `switcher` hear the columns and workspaces there were with it, and no word after | live | `compositor/switcher/wire.rs` |
 
 ### Pictures
 

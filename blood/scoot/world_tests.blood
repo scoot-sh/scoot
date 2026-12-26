@@ -551,6 +551,27 @@ test "a part that goes while a menu is dragged through leaves the pointer to wha
     assert e.go() == "" && e.w.seat.pointer.surface == e.slot() && e.g.times(POINTER, 3) == 0
 }
 
+test "a program that ends while its press is dragged off its menu leaves the release to nobody" {
+    let e = up()
+    let g = greet(mut e.w, 51)
+    let (s, x, _) = g.open(mut e.w)
+    g.show(mut e.w, s, x, BIG)
+    let _ = e.go()
+    let next = e.w.windows[1].slot
+    e.w.point(1, 20.0, 20.0)
+    e.w.button(2, 0x110, true)
+    let _ = e.menu(e.w.clients[0].recent[0])
+    e.w.point(3, 399.0, 299.0)
+    assert e.go() == "" && e.w.menu().is_some() && !e.w.seat.pointer.is_some()
+    e.w.part(e.g.c)
+    e.w.settle()
+    e.w.point(4, e.w.windows[0].slot.x0.to_f64() + 5.0, next.y0.to_f64() + 5.0)
+    assert !e.w.seat.pointer.is_some()
+    e.w.button(5, 0x110, false)
+    e.w.settle()
+    assert g.hear(mut e.w) == "" && e.w.seat.pointer.client == g.c && g.times(POINTER, 3) == 0
+}
+
 test "a dialog that has become larger than the room there is hears so with its next picture" {
     let e = up()
     let (s, x, top) = (e.surface(), e.g.fresh(), 0u32)

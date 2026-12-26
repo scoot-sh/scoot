@@ -193,6 +193,12 @@ priv fn reach_of(size: i64, from: i64, to: i64, near: bool, far: bool, before: i
     (if near { start } else if far { end - n } else { start + (end - start) / 2 - n / 2 }, n)
 }
 
+/// The side a panel lies along, which alone can be kept free for it; in a corner without a word for it, none.
+priv fn edge_of(said: u32, anchor: u32) -> u32 {
+    let (top, bottom, west, east) = (anchor & 1 != 0, anchor & 2 != 0, anchor & 4 != 0, anchor & 8 != 0)
+    if said != 0 { said } else if top != bottom && west == east { if top { 1 } else { 2 } } else if west != east && top == bottom { if west { 4 } else { 8 } } else { 0 }
+}
+
 /// Whether every panel is where its wishes put it, and windows have the rest.
 priv fn misplaced_panels(w: World) -> str {
     for o in 0..w.outputs.len() {
@@ -202,7 +208,7 @@ priv fn misplaced_panels(w: World) -> str {
         let left = whole
         let kept = false
         for keeps in [true, false] { for l in w.layers {
-            if l.output != y.id || l.phase is .New | .Over || (l.now.zone > 0) != keeps { continue }
+            if l.output != y.id || l.phase is .New | .Over || (l.now.zone > 0 && edge_of(l.now.edge, l.now.anchor) != 0) != keeps { continue }
             let k = l.now
             let room = if k.zone < 0 { whole } else { left }
             let (top, bottom, west, east) = (k.anchor & 1 != 0, k.anchor & 2 != 0, k.anchor & 4 != 0, k.anchor & 8 != 0)
@@ -211,8 +217,7 @@ priv fn misplaced_panels(w: World) -> str {
             if l.place != Rect.sized(x, at, wide, high) { return "a panel is not where it asked to be" }
             if l.told != .Some(Extent { w: wide, h: high }) { return "a panel was told another size" }
             if !keeps { continue }
-            // The side it lies along; in a corner without a word for it, none.
-            let edge = if k.edge != 0 { k.edge } else if top != bottom && west == east { if top { 1 } else { 2 } } else if west != east && top == bottom { if west { 4 } else { 8 } } else { 0 }
+            let edge = edge_of(k.edge, k.anchor)
             let before = left
             if edge == 1 { left.y0 += k.zone + k.margin[0] }
             if edge == 2 { left.y1 -= k.zone + k.margin[2] }
