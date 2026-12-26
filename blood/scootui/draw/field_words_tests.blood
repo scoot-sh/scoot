@@ -17,3 +17,30 @@ test "all that is typed, when selected, lies on a mark with round corners" {
         }
     }
 }
+
+test "a layout is known by what stands in its last parentheses, or by its first three letters" {
+    for (long, short) in [
+        ("English (US)", "US"), ("German (Switzerland)", "GER"), ("us", "US"), ("de(nodeadkeys)", "DE("), ("A (b) (cd )", "CD"), ("Abc ()", "ABC"), ("ab cd", "AB"), (") x (", ") X"),
+        ("  (  )", "("), (" ", ""), ("   ", ""), ("", ""), ("Русская", "Рус"), ("Русская (ЙЦУ)", "ЙЦУ"),
+    ] {
+        let out: Vec<u8> = []
+        code(std.bytes.of_str(long), mut out)
+        if std.text.from_utf8_lossy(out) != short { std.r#test.fail_msg("${long}: ${std.text.from_utf8_lossy(out)}") }
+    }
+}
+
+test "what is typed where all may read it shows from its first letter on" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let (look, text) = (scootui.draw.look.Look.default(), scootui.draw.text.Text.open(scootui.test_fonts.dejavu(), true)?)
+        let seen: Vec<Vec<u8>> = []
+        for word in ["i", "m"] {
+            let f = Field.new(look, true, 1.0, false)
+            let l = scootui.draw.layer.blank(460, 90)
+            let card = scootui.draw.card.Card { name: "", state: .Typing, mask: secret.line.Mask { chars: 1, caret: 1, all: false }, caps_lock: false, layout: "", elapsed_ms: 0, row: .Empty, reduced_motion: true, echoes: true, echo: std.bytes.of_str(word) }
+            let _ = f.observe(look, card, 1000)
+            f.paint(mut l, mut text, look, true, card, 40, 20, 9000)
+            seen.push(l.pixels.clone())
+        }
+        assert seen[0] != seen[1]
+    }
+}

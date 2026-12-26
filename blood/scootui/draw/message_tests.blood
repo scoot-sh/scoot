@@ -5,3 +5,52 @@ test "words that say nothing are no message" {
     let none = scootui.draw.text.Text.none()
     for text in ["", " ", "\n\t"] { assert m.say(mut none, .Line { kind: .Info, text: text.clone() }, false, 100) == (false, .None) && m.shown.voice is .None }
 }
+
+priv fn letters() -> scootui.draw.text.Text needs { std.sys.Env, std.sys.Fs, std.r#test.Asserts, std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } { scootui.draw.text.Text.open(scootui.test_fonts.dejavu(), true)? }
+
+test "a message that goes is there until it has faded, however often one looks" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let (m, text) = (Message.new(scootui.draw.shape.Shape.new(1.0, false, false)), letters()?)
+        assert m.say(mut text, .Line { kind: .Info, text: "Hello" }, false, 100) == (true, .Some(0))
+        for now in [1000u64, 1016, 1060, 1119] {
+            assert m.say(mut text, .Empty, false, now) == (true, .Some(0))
+            assert m.leaving.voice == .Some(Voice.Said(.Info)) && m.leaving.at == 1000 && m.shown.voice is .None
+        }
+        assert m.say(mut text, .Empty, false, 1120) == (true, .None) && m.say(mut text, .Empty, false, 1136) == (false, .None)
+    }
+}
+
+priv fn long(mut text: scootui.draw.text.Text, words: str, run: scootui.draw.text.Run) -> f32 {
+    let sum: f32 = 0.0
+    for c in std.bytes.of_str(words) { sum += text.advance(c.to_u32(), run) }
+    sum.ceil()
+}
+
+test "a message is broken where its words end, and each line takes all that it has room for" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let (text, run) = (letters()?, scootui.draw.text.Run { em: 14.0, weight: 450 })
+        for seed in 1..60u64 {
+            let t = std.tape.fresh(seed)
+            let words: Vec<str> = []
+            for _ in 0..1 + t.pick(14) { words.push(["a", "word", "of", "several", "lengths", "extraordinary"][t.pick(6)].clone()) }
+            let width = 110 + t.pick(200).to_i64()
+            let m = Message.new(scootui.draw.shape.Shape.new(1.0, false, false))
+            m.bound = scootui.draw.bound.LONG
+            m.width = width
+            let _ = m.say(mut text, .Line { kind: .Info, text: std.text.join(words, " ") }, false, 100)
+            // Line by line, word by word.
+            let lines: Vec<str> = [""]
+            for w in words {
+                let last = lines.len() - 1
+                let longer = if lines[last] == "" { w.clone() } else { "${lines[last]} ${w}" }
+                if long(mut text, longer, run) <= width.to_f32() { lines[last] = longer } else { lines.push(w.clone()) }
+            }
+            let first = std.text.from_utf8_lossy(m.shown.rows.view_of()[..m.shown.ends[0]])
+            assert first == lines[0] && m.shown.ends.len() == std.num.min(lines.len(), 2)
+            let second = std.text.from_utf8_lossy(m.shown.rows.view_of()[m.shown.ends[0]..])
+            if lines.len() == 2 { assert second == lines[1] }
+            // What is cut is rounded, not up as what is measured.
+            if lines.len() > 2 { assert second.ends_with("…") && second.starts_with(lines[1][..lines[1].len() / 2]) && text.measure(std.bytes.of_str(second), run) <= width + 1 }
+        }
+    }
+}
