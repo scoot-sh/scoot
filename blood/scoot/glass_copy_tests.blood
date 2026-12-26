@@ -46,3 +46,6 @@ test "news that no part of the frame shows are not forgotten" {
     // The other is elsewhere.
     assert news.within(list([at(0, 0, 20, 20)]), at(0, 0, 40, 40)) && !news.within(scoot.world.Damage {}, at(0, 0, 40, 40)) && scoot.world.Damage {}.within(scoot.world.Damage {}, at(0, 0, 9, 9))
 }
+
+/// How many textures it has for surfaces and for the pointer.
+pub fn Gpu.textures(g: Gpu) -> u64 { g.skins.len() + (if g.hand.name == 0 { 0 } else { 1 }) }

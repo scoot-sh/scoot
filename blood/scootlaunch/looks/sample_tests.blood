@@ -1,6 +1,45 @@
 /// A sample on a card is what the arithmetic says for every pixel by itself.
 namespace scootlaunch.looks
 
+test "a sample or a look that never comes is given up, and its command left behind" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let s = Sampler { program: "/nowhere", folder: "" }
+        let t = Trials { scoot: "/nowhere" }
+        let want = Choice { look: "one" }
+        for i in 0..scootkit.proc.MOST_LEAVING {
+            assert !scootkit.proc.crowded(mut s.leaving) && !scootkit.proc.crowded(mut t.leaving)
+            // A pipe that nobody writes to.
+            let ends: [u8; 8] = [0; 8]
+            let _ = scootkit.sys.Sys.pipe2(mut ends, 0x80800)?
+            let c = scootkit.proc.undying(8)?
+            c.out = std.bytes.load_u32_le(ends, 0).to_i32()
+            if i % 2 == 0 {
+                s.now = .Some(Work { card: i, side: 9, keep: "", child: c, until: 100 })
+                assert s.turn(99) is .None && s.socket() >= 0
+                if i == 6 { s.stop() } else { assert s.turn(100) is .Some(made) && made.card == i && made.sample is .None }
+                assert s.idle() && s.leaving.len() == 1 && s.leaving[0].over(false) is .None
+                t.leaving.push(s.leaving.remove(0)?)
+            } else {
+                t.now = .Some(Run { want: want.clone(), child: c, until: 100 })
+                assert t.ended(99) is .None && t.busy()
+                assert t.ended(100) is .Some(e) && e.want == want && e.why != ""
+                assert !t.busy()
+            }
+            assert t.leaving.len() == i + 1
+            std.os.close_quiet(std.os.from_raw(std.bytes.load_u32_le(ends, 4).to_i32()))
+        }
+        // With so many, no other starts.
+        let why = try { t.start(want, false, 0)?; "" } catch { No { why } => why }
+        assert why.contains("cannot end") && !t.busy()
+        s.leaving = std.mem.take(mut t.leaving)
+        s.program = "sleep"
+        s.ask(3, "/nowhere/a.png", 9)
+        assert s.turn(0) is .Some(made) && made.card == 3 && made.sample is .None && s.socket() == -1
+        for c in s.leaving { let _ = scootkit.sys.Sys.kill(c.pid, 9)? }
+        scootkit.proc.see_off(mut s.leaving)
+    }
+}
+
 test "a sample covers a card, whatever the sizes of both" {
     assert prove.flaw(verify.check(seed: 12, trials: 200) { mut t =>
         let (w, h) = (1 + t.pick(40).to_i64(), 1 + t.pick(30).to_i64())

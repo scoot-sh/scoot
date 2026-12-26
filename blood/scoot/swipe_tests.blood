@@ -192,3 +192,20 @@ test "a frame is told of by the output it was on, with its time and its pace" {
         assert e.g.hear(mut e.w) == "" && !e.w.awaits(output) && e.w.awaits(1) == (output == two)
     }
 }
+
+test "a window that is only drawn beside its place has no pointer, and none stays drawn once others are pulled" {
+    let e = row(4)
+    e.w.pull(1, 0)
+    // Every place on the output is of a window that is in view, or of none.
+    for x in 0u64..400 {
+        e.w.point(1, x.to_f64(), 100.0)
+        let at = e.w.seat.pointer
+        assert !at.is_some() || e.w.windows.any({ i => i.visible && i.surface == at.surface })
+    }
+    let two = e.w.add_output("two", 600, 200, WHOLE, .None)
+    assert e.go() == ""
+    e.w.pull(1, 5)
+    let drawn = e.w.stack.count({ r => r.output == 1 })
+    e.w.pull(two, 5)
+    assert e.w.stack.count({ r => r.output == 1 }) < drawn && !e.w.stack.any({ r => r.passing })
+}

@@ -31,6 +31,9 @@ pub struct Checker {
     /// Readable when it says something; -1 while there is none.
     pub socket: i32 = -1
     priv asked: bool = false
+    /// Those that were ended, and may not be gone yet: PAM may wait for a disk
+    /// that does not answer, and the lock may not wait for that.
+    priv leaving: Vec<scootkit.proc.Child> = []
     priv buffer: Vec<u8>
 }
 
@@ -39,6 +42,7 @@ pub fn Checker.new(argv: [str]) -> Checker { Checker { argv: argv.to_vec(), buff
 /// Starts it. Why it could not be, or "".
 pub fn Checker.start(mut c: Checker) -> str needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     c.stop()
+    if scootkit.proc.crowded(mut c.leaving) { return "too many of before cannot end" }
     let ends: [u8; 8] = [0; 8]
     try {
         // SOCK_SEQPACKET, closed in whatever else is started.
@@ -63,12 +67,12 @@ pub fn Checker.answers(mut c: Checker, ms: i32) -> bool needs { std.os.Libc, sco
     c.hear() is .Some(.Ready)
 }
 
-/// Ends it, and waits until it has.
+/// Ends it, and does not wait until it has.
 pub fn Checker.stop(mut c: Checker) needs { std.os.Libc, scootkit.sys.Sys } {
     if c.socket >= 0 { std.os.close_quiet(std.os.from_raw(c.socket)) }
     c.socket = -1
     c.asked = false
-    c.child.kill()
+    c.child.dismiss(mut c.leaving)
 }
 
 /// Asks about `line`, and forgets it here. False if it cannot be asked.

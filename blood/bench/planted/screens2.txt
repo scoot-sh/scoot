@@ -56,7 +56,7 @@ if !t.heads[i].clear_the_way(mut t.card) { t.lingers = true }
 >>>>
 
 <<<< scoot/lane.blood
-for key in l.feed.end() { h.returned.push(key) }
+for key in l.feed.end() { h.lent.push(key) }
 ====
 let _ = l.feed.end()
 >>>>

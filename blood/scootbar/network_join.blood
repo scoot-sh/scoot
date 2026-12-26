@@ -20,7 +20,7 @@ pub fn Network.sheet(mut w: Network, s: Settings, mut out: scootbar.sheet.Sheet)
 }
 
 /// Joins the `n`th network the popup showed. Returns why not.
-pub fn Network.join(mut w: Network, s: Settings, n: i64) -> str needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+pub fn Network.join(mut w: Network, s: Settings, n: i64, mut leaving: Vec<scootkit.proc.Child>) -> str needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     if n < 0 || n >= w.picks.len().to_i64() { return "no such network" }
     let ssid = w.picks[n.to_u64()].clone()
     // What is in the air may have moved under the click.
@@ -28,8 +28,9 @@ pub fn Network.join(mut w: Network, s: Settings, n: i64) -> str needs { std.sys.
     if s.connect.len() == 0 { return "no connect command configured" }
     if w.joining.pid != 0 && w.joining.over(false) is .None {
         std.os.write_stderr(b"scootbar: network: ending the running connect for a new one\n")
-        stop(mut w.joining)
+        stop(mut w.joining, mut leaving)
     }
+    if scootkit.proc.crowded(mut leaving) { return CROWDED }
     let argv = s.connect.clone()
     argv.push(scootbar.netlink.clean(ssid))
     w.joining = scootkit.proc.feed(argv, "") catch { std.os.Errno { .. } => return "cannot start the connect command" }

@@ -44,8 +44,9 @@ caused it.
 | `bench/hostile/run.sh BIN` | Clients, files and programs made to do harm neither end nor hold up the built scoot and apps in BIN. It prints its seed and `ok` or `BAD` for each case |
 | `bench/order-storms.sh FIRST COUNT` | Whatever is done in whatever order, the apps live, and at rest every pixel is a fresh program's. `scripts/blood-test` plays a few of these storms, always the same, and this as many as you like: the nightly takes new ones each time. Those that once found something it plays first. What it finds is fixed and joins the few; if it is too slow for them, `@storm NUMBER` at its bug in `bench/planted/` keeps it for the night. It prints the number of one that fails, and `STORM=NUMBER blood test FILE` plays it again. From `STORM=1000000000` on the compositor never gives a buffer back, and only what the app takes is watched; a tenth as many are of these. `STORM_STEPS` makes it shorter or longer, and `STORM_PICTURES=DIR` keeps what it showed and what it should have shown |
 | `STORM=FIRST-LAST blood test scoot/card_storm_tests.blood` | The same for the screens under `--tty`: plugs, modes, colors, another session, and calls that fail, in any order, on a card and a seat that keep books (`card_books_tests.blood`, `seat_books_tests.blood`, written from the kernel's rules). At rest every screen shows its output or is dark, its colors are the wanted ones, and every buffer, mapping and blob was given back once. `order-storms.sh` plays it too. `STORM_TRACE=FILE` keeps what the card was asked. What it found is in `card_faults_tests.blood`, each in a few steps |
+| `STORM=FIRST-LAST blood test scoot/screen_storm_tests.blood` | The same for the whole server under `--tty` with a GPU. The programs draw in dma-bufs and in shared memory, and only in buffers that they were given back. EGL, OpenGL and gbm are pretended ones that keep books too and draw pixel by pixel, slowly (`easel_tests.blood`). At rest every screen, with all planes over each other, and every picture that somebody took is what the processor draws from nothing; no picture was drawn in while a screen read it, or shown before it was done; and the GPU and the card have as much as there are screens and buffers. Without `/dev/udmabuf` the programs have shared memory only |
 | `bench/bg-storm.py SCOOT SCOOTBG FIRST COUNT` | The same for the wallpaper, whose ways in are programs of their own: random commands to a packaged `scootbg` in a headless `scoot`, not waited for, then both screens against a daemon that starts anew. A seed takes 2 to 3 s; the one that fails is printed with its commands, and as FIRST with COUNT 1 it plays again. Needs `foot` |
-| `bench/stuck-disk.py SCOOT SCOOTBG SCOOTNOTIFY` | A picture on a disk that does not answer, as a network drive that is gone, costs that picture only: the wallpaper daemon still answers, shows the next and ends, and the notifier reads the next card's. Not even the kernel can end a process that waits for such a disk. Rust's two fail it. Takes half a minute; needs `unshare`, /dev/fuse and `dbus-daemon`, but no rights |
+| `bench/stuck-disk.py SCOOT SCOOTBG SCOOTNOTIFY [SCOOTBAR]` | A picture on a disk that does not answer, as a network drive that is gone, costs that picture only: the wallpaper daemon still answers, shows the next and ends, also when a slideshow's folder or a config's picture is there, and the notifier reads the next card's. The bar takes another config at once while a command of its own waits for the disk. Not even the kernel can end a process that waits for such a disk. Rust's three fail it. Takes half a minute; needs `unshare`, /dev/fuse and `dbus-daemon`, but no rights |
 | `bench/bar-storm.py SCOOT SCOOTBAR FIRST COUNT` | The same for the whole bar, on buses of its own with a played sound server, player, logind and tray programs: clicks, keys, popups, tooltips, toasts, looks, settings, scales and workspaces, then both screens, the popups and `query` against a bar that starts anew. A seed takes 4 to 8 s and is printed and played again as above. Needs `foot`, `dbus-daemon`, `perl`, and a .ttf file as `FONT` outside the dev shell |
 | `bench/wrong-start.py SCOOT PROGRAMS` | A wrong line in `bar.toml`, `launch.toml` or `notify.toml` keeps neither the bar, the launcher nor the notifier away: they start, say the file and the line once, the first two also on screen, and the bar takes the file when it is mended |
 
@@ -152,7 +153,13 @@ Four more were drawn from again, and here writing tests for each draw did lower 
 | third | 14 of 39 | 12 of 40 | about 15 of 40 | 11 of 40 |
 | fourth | 13 of 40 | 11 of 40 | about 17 of 39 | 7 of 39 |
 | fifth | 10 of 39 | 6 of 39 | 11 of 39 | |
-| sixth | 3 of 37 | | 13 of 39 | |
+| sixth | 3 of 37 | 11 of 38 | 13 of 39 | |
+| seventh | | | 10 of 38 | |
+
+The last draw of the lock and that of the login screen were judged before a test was written for them. Of their 21, 17 are
+closed since and planted in `bench/planted/lot-login.txt`. Three are left in the lock (the words when the compositor goes
+away, a start without the reader's stage, and where the stage's own output goes), and the width of the session's button in one
+rare place of the login screen. The scripts in `bench/` were not asked about those four.
 
 `scootui/draw` was drawn from twice more by itself, with a second painter to compare with: about 7 of 39 were real, then
 about 11 of 38. The last 11 are open, in `field.blood`, `message.blood` and `control.blood`.
@@ -272,6 +279,24 @@ Shares in this area. Each draw is 40 new changes, judged before anything was wri
 
 So the walk alone lowers it little: from 21 to 16 in the one draw that both judged. What it lets through is what both bars do
 alike, and what no user is owed in so many words. Tests written for the draws catch those, not the next ones.
+
+What clients see of the compositor (windows, menus, panels, focus, grabs, drags, clipboard, lock, reload, control socket) was
+drawn from by itself. Its random clients are of four kinds: polite, careless, rude, and with numbers as large as there
+are (`model_tests.blood`, `client_storm_tests.blood`). At rest `reckon_tests.blood` works out slowly and plainly who must have the
+keyboard and the pointer, what lies where and what is drawn, and compares that with the compositor; each client keeps its own
+list of what it was told. The nightly plays new numbers through `order-storms.sh`. This found eight faults, among them: a
+button's release for a window that never saw the press, a window out of view that took the pointer, a panel with an absurd
+margin that moved all windows. They are mended and planted in `bench/planted/lot-desk.txt`.
+
+| Draw | Tests | Lived | Real |
+|---|---|---|---|
+| first three, 120 changes | from before | 44 | 26 |
+| fourth, 40 changes, one not judged | with the random clients, and tests for those 26 | 11 | 6 |
+
+The random clients alone caught 1 of those 26. They find what comes of an order of events; most of what lived was one wrong
+word to a client, one setting or one thing kept too long, which one small scene shows. So the tests written for them did the
+work. Two of the 32 are left: whether a start
+on a real screen finds the screens at once, and whether the log says that a key binding took a letter typed with an accent key.
 
 | Kind of change | Judged | Real | In 100 |
 |---|---|---|---|

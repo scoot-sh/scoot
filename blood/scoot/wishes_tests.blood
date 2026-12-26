@@ -253,6 +253,10 @@ test "a dialog is modal until its object goes" {
     scoot.ask.xdg_wm_dialog_v1_get_xdg_dialog(mut e.g.out, DIALOGS, d, e.top)
     scoot.ask.xdg_dialog_v1_set_modal(mut e.g.out, d)
     assert e.go() == "" && e.w.windows[0].modal
+    scoot.ask.xdg_dialog_v1_unset_modal(mut e.g.out, d)
+    assert e.go() == "" && !e.w.windows[0].modal
+    scoot.ask.xdg_dialog_v1_set_modal(mut e.g.out, d)
+    assert e.go() == "" && e.w.windows[0].modal
     scoot.ask.xdg_dialog_v1_destroy(mut e.g.out, d)
     assert e.go() == "" && !e.w.windows[0].modal && e.w.windows[0].dialog == 0
 }

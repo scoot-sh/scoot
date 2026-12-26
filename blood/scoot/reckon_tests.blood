@@ -1,0 +1,294 @@
+/// The world reckoned a second time, slowly and plainly: from the windows, panels
+/// and menus there are, what must be shown where, who must have the keyboard and
+/// what the pointer is on. Nothing here asks the code that it checks; only the
+/// layout, which has tests of its own, is believed.
+namespace scoot.world
+
+/// One surface where a screen has it.
+@derive(Copy)
+struct Tile {
+    spot: Spot
+    /// Its corner, and how large it is.
+    x: i64
+    y: i64
+    size: Extent
+    output: u64
+    shell: u64
+    layer: bool = false
+    popup: bool = false
+    /// The first of its tree, or a part of that.
+    root: bool = true
+}
+
+/// The size of what a surface shows.
+priv fn shown_size(w: World, c: u32, s: u32) -> Extent {
+    let x: view Surface = w.clients[c].surfaces[s]
+    if x.size is .Some(e) { return e }
+    if x.crop is .Some(k) { return Extent { w: k.w / 256, h: k.h / 256 } }
+    let (width, height) = (w.clients[c].buffers[x.buffer].width, w.clients[c].buffers[x.buffer].height)
+    let turned = [false, true, false, true, false, true, false, true][x.transform.to_u64()]
+    Extent { w: (if turned { height } else { width }) / x.scale, h: (if turned { width } else { height }) / x.scale }
+}
+
+/// A surface and its parts, from the lowest to the topmost.
+priv fn lay(w: World, mut all: Vec<Tile>, t: Tile) {
+    let (c, s) = (t.spot.client, t.spot.surface)
+    if w.clients[c].surfaces[s].buffer == NONE { return }
+    let n = w.clients[c].surfaces[s].children.len()
+    for i in 0..n + 1 {
+        if i == w.clients[c].surfaces[s].below { all.push(Tile { size: shown_size(w, c, s), ..t }) }
+        if i == n { break }
+        let child = w.clients[c].surfaces[s].children[i]
+        lay(w, mut all, Tile { spot: Spot { client: c, surface: child }, x: t.x + w.clients[c].surfaces[child].x, y: t.y + w.clients[c].surfaces[child].y, root: false, ..t })
+    }
+}
+
+/// Where in its surface a window or menu begins, and how large it is: what its
+/// client says, as far as it draws there.
+priv fn frame_in(w: World, c: u32, s: u32) -> Rect {
+    let parts: Vec<Tile> = []
+    lay(w, mut parts, Tile { spot: Spot { client: c, surface: s }, x: 0, y: 0, size: Extent {}, output: 0, shell: 0 })
+    let all = Rect {}
+    for t in parts {
+        if t.size.w <= 0 || t.size.h <= 0 { continue }
+        all = if all.x1 <= all.x0 { Rect.sized(t.x, t.y, t.size.w, t.size.h) } else { Rect { x0: least(all.x0, t.x), y0: least(all.y0, t.y), x1: most(all.x1, t.x + t.size.w), y1: most(all.y1, t.y + t.size.h) } }
+    }
+    let .Some(g) = w.clients[c].surfaces[s].geometry else { return all }
+    let both = Rect { x0: most(g.x0, all.x0), y0: most(g.y0, all.y0), x1: least(g.x1, all.x1), y1: least(g.y1, all.y1) }
+    if both.x1 <= both.x0 || both.y1 <= both.y0 { all } else { both }
+}
+
+priv fn least(a: i64, b: i64) -> i64 { if a < b { a } else { b } }
+priv fn most(a: i64, b: i64) -> i64 { if a > b { a } else { b } }
+
+/// What hangs off the surface at `over`, whose own content begins at (`x`, `y`).
+priv fn lay_menus(w: World, mut all: Vec<Tile>, over: Tile, x: i64, y: i64) {
+    for p in w.popups {
+        if p.client != over.spot.client || p.parent != over.spot.surface || !(p.phase is .Shown) { continue }
+        let g = frame_in(w, p.client, p.surface)
+        let (left, top) = (x + p.place.x0, y + p.place.y0)
+        let t = Tile { spot: Spot { client: p.client, surface: p.surface }, x: left - g.x0, y: top - g.y0, popup: true, ..over }
+        lay(w, mut all, t)
+        lay_menus(w, mut all, t, left, top)
+    }
+}
+
+/// Whether the window in focus covers output `id`: a dialog over it brings the
+/// panels back.
+priv fn has_cover(w: World, id: u64) -> bool { w.layout.fullscreen_on(core_id(id)) is .Some(_) }
+
+/// All that is on the screens, from the lowest to the topmost.
+fn tiles(w: World, a: scoot_core.Arrangement) -> Vec<Tile> {
+    let all: Vec<Tile> = []
+    if w.guard.is_shut() {
+        for p in w.panes { if p.phase is .Shown { for o in w.outputs { if o.id == p.output { lay(w, mut all, Tile { spot: Spot { client: p.client, surface: p.surface }, x: o.x, y: o.y, size: Extent {}, output: o.id, shell: 0 }) } } } }
+        return all
+    }
+    for level in 0u32..4 {
+        if level == 2 {
+            for p in a.placements {
+                if !p.visible { continue }
+                for x in w.windows {
+                    if x.id != p.id.n || !(x.phase is .Shown) { continue }
+                    let g = frame_in(w, x.client, x.surface)
+                    let (left, top) = (p.rect.x.to_i64(), p.rect.y.to_i64())
+                    let t = Tile { spot: Spot { client: x.client, surface: x.surface }, x: left - g.x0, y: top - g.y0, size: Extent {}, output: p.output.n, shell: x.id }
+                    lay(w, mut all, t)
+                    lay_menus(w, mut all, t, left, top)
+                }
+            }
+        }
+        for l in w.layers {
+            if !(l.phase is .Shown) || l.now.level != level || level == 2 && has_cover(w, l.output) { continue }
+            let t = Tile { spot: Spot { client: l.client, surface: l.surface }, x: l.place.x0, y: l.place.y0, size: Extent {}, output: l.output, shell: l.id, layer: true }
+            lay(w, mut all, t)
+            lay_menus(w, mut all, t, l.place.x0, l.place.y0)
+        }
+    }
+    all
+}
+
+/// Whether a surface takes the pointer at a place of its own.
+priv fn takes(x: Surface, px: f64, py: f64) -> bool {
+    if x.everywhere { return true }
+    let taken = false
+    for s in x.input.steps { if px >= s.rect.x0.to_f64() && px < s.rect.x1.to_f64() && py >= s.rect.y0.to_f64() && py < s.rect.y1.to_f64() { taken = s.adds } }
+    taken
+}
+
+/// The output that has a place, or 0.
+priv fn output_with(w: World, x: f64, y: f64) -> u64 {
+    for o in 0..w.outputs.len() {
+        let all = w.lies(o)
+        if x >= all.x0.to_f64() && x < all.x1.to_f64() && y >= all.y0.to_f64() && y < all.y1.to_f64() { return w.outputs[o].id }
+    }
+    0
+}
+
+/// The topmost of `all` that takes the pointer at a place.
+fn top_at(w: World, all: Vec<Tile>, x: f64, y: f64) -> Option<Tile> {
+    let id = output_with(w, x, y)
+    let found: Option<Tile> = .None
+    for t in all {
+        let (px, py) = (x - t.x.to_f64(), y - t.y.to_f64())
+        if t.output != id || px < 0.0 || py < 0.0 || px >= t.size.w.to_f64() || py >= t.size.h.to_f64() { continue }
+        if takes(w.clients[t.spot.client].surfaces[t.spot.surface], px, py) { found = .Some(t) }
+    }
+    found
+}
+
+/// The menu that holds the input: the last that asked for it and is not over.
+priv fn open_menu(w: World) -> Option<u64> {
+    let found: Option<u64> = .None
+    for i in 0..w.popups.len() { if w.popups[i].grabs && !(w.popups[i].phase is .Over) { found = .Some(i) } }
+    found
+}
+
+/// How much a panel wants the keyboard: 0 for not at all.
+priv fn urge(w: World, l: Layer) -> u64 {
+    if !(l.phase is .Shown) || l.now.keyboard != 1 || l.now.level < 2 || l.now.level == 2 && has_cover(w, l.output) { return 0 }
+    let first = output_with(w, w.seat.x, w.seat.y)
+    if first == 0 { first = w.outputs[0].id }
+    // Where the pointer is comes first, then the outputs in their order.
+    let place: u64 = 0
+    for o in 0..w.outputs.len() { if w.outputs[o].id == l.output { place = w.outputs.len() - o } }
+    if l.output == first { place = 100 }
+    place * 10 + l.now.level.to_u64()
+}
+
+/// Who must have the keyboard; for a lock, whether who has it may.
+priv fn wrong_keyboard(w: World, a: scoot_core.Arrangement) -> str {
+    let has = w.seat.keyboard
+    if w.guard.is_shut() {
+        let (lit, mine, on) = (false, false, false)
+        for p in w.panes {
+            let bright = w.outputs.any { o => o.id == p.output && o.powered }
+            lit = lit || bright
+            if has == (Spot { client: p.client, surface: p.surface }) { mine = true; on = bright }
+        }
+        if !w.panes.is_empty() && !mine { return "a lock's surface is there, and the keyboard is not with it" }
+        if w.panes.is_empty() && has.is_some() { return "somebody has the keyboard behind the lock" }
+        return if lit && !on { "the keyboard is on a dark screen" } else { "" }
+    }
+    let must = Spot {}
+    let menu = open_menu(w)
+    if menu is .Some(i) && w.popups[i].phase is .Shown { must = Spot { client: w.popups[i].client, surface: w.popups[i].surface } } else {
+        let best: u64 = 0
+        for l in w.layers { let n = urge(w, l); if n > 0 && n >= best { best = n; must = Spot { client: l.client, surface: l.surface } } }
+        if best == 0 {
+            for x in w.windows { if a.focused is .Some(id) && id.n == x.id && !(x.phase is .New) { must = Spot { client: x.client, surface: x.surface } } }
+            for l in w.layers { if l.id == w.seat.clicked && l.phase is .Shown && !(l.now.level == 2 && has_cover(w, l.output)) { must = Spot { client: l.client, surface: l.surface } } }
+        }
+    }
+    if has == must { return "" }
+    "the keyboard is with ${has}, and must be with ${must}"
+}
+
+/// One axis of a panel: where it begins and how long it is, in a room from `from`
+/// to `to`.
+priv fn reach_of(size: i64, from: i64, to: i64, near: bool, far: bool, before: i64, after: i64) -> (i64, i64) {
+    let start = if near { from + before } else { from }
+    let end = most(if far { to - after } else { to }, start)
+    let n = if near && far || size == 0 { end - start } else { least(size, end - start) }
+    (if near { start } else if far { end - n } else { start + (end - start) / 2 - n / 2 }, n)
+}
+
+/// Whether every panel is where its wishes put it, and windows have the rest.
+priv fn misplaced_panels(w: World) -> str {
+    for o in 0..w.outputs.len() {
+        let y: view Output = w.outputs[o]
+        let zoom = y.scale.to_f64() / 120.0
+        let whole = Rect.sized(y.x, y.y, round(y.width.to_f64() / zoom), round(y.height.to_f64() / zoom))
+        let left = whole
+        let kept = false
+        for keeps in [true, false] { for l in w.layers {
+            if l.output != y.id || l.phase is .New | .Over || (l.now.zone > 0) != keeps { continue }
+            let k = l.now
+            let room = if k.zone < 0 { whole } else { left }
+            let (top, bottom, west, east) = (k.anchor & 1 != 0, k.anchor & 2 != 0, k.anchor & 4 != 0, k.anchor & 8 != 0)
+            let (x, wide) = reach_of(k.size.w, room.x0, room.x1, west, east, k.margin[3], k.margin[1])
+            let (at, high) = reach_of(k.size.h, room.y0, room.y1, top, bottom, k.margin[0], k.margin[2])
+            if l.place != Rect.sized(x, at, wide, high) { return "a panel is not where it asked to be" }
+            if l.told != .Some(Extent { w: wide, h: high }) { return "a panel was told another size" }
+            if !keeps { continue }
+            // The side it lies along; in a corner without a word for it, none.
+            let edge = if k.edge != 0 { k.edge } else if top != bottom && west == east { if top { 1 } else { 2 } } else if west != east && top == bottom { if west { 4 } else { 8 } } else { 0 }
+            let before = left
+            if edge == 1 { left.y0 += k.zone + k.margin[0] }
+            if edge == 2 { left.y1 -= k.zone + k.margin[2] }
+            if edge == 4 { left.x0 += k.zone + k.margin[3] }
+            if edge == 8 { left.x1 -= k.zone + k.margin[1] }
+            if left != before { kept = true }
+        } }
+        let u = w.usable(o)
+        // None of it is off the output.
+        left = Rect { x0: most(left.x0, whole.x0), y0: most(left.y0, whole.y0), x1: least(left.x1, whole.x1), y1: least(left.y1, whole.y1) }
+        if left.x1 <= left.x0 { left.x0 = whole.x0; left.x1 = whole.x0 }
+        if left.y1 <= left.y0 { left.y0 = whole.y0; left.y1 = whole.y0 }
+        if kept && (u.x.to_i64(), u.y.to_i64(), u.w.to_i64(), u.h.to_i64()) != (narrow(left.x0).to_i64(), narrow(left.y0).to_i64(), narrow(most(left.x1 - left.x0, 0)).to_i64(), narrow(most(left.y1 - left.y0, 0)).to_i64()) { return "windows have another room than the panels leave: ${u.x} ${u.y} ${u.w}x${u.h} and not ${left.x0} ${left.y0} to ${left.x1} ${left.y1}" }
+        let all = w.lies(o)
+        if !kept && (u.x.to_i64(), u.y.to_i64(), u.w.to_i64(), u.h.to_i64()) != (all.x0, all.y0, all.x1 - all.x0, all.y1 - all.y0) { return "a panel keeps room that no panel asked for" }
+    }
+    ""
+}
+
+/// Whether what is stacked is what must be shown, each where it belongs.
+priv fn misstacked(w: World, all: Vec<Tile>) -> str {
+    let roots: Vec<Tile> = []
+    for t in all { if t.root { roots.push(t) } }
+    let i: u64 = 0
+    for r in w.stack {
+        // What only moves by, and what an input method shows, have rules of their own.
+        if !r.spot.is_some() || r.spot == w.ime.popup || r.passing { continue }
+        if i == roots.len() { return "${r.kind} ${r.spot} is shown, and must not be" }
+        if roots[i].spot != r.spot { return "${r.spot} is shown where ${roots[i].spot} belongs" }
+        if (roots[i].x, roots[i].y) != (r.x + r.dx, r.y + r.dy) || roots[i].output != r.output { return "${r.kind} ${r.spot} is in another place" }
+        i += 1
+    }
+    if i < roots.len() { "${roots[i].spot} is not shown" } else { "" }
+}
+
+/// Whether the pointer is with what is under it, and its client knows where.
+priv fn misled_pointer(w: World, all: Vec<Tile>, guests: Vec<Guest>) -> str {
+    if !w.seat.buttons.is_empty() || w.seat.drag is .Some(_) || w.seat.haul is .Some(_) { return "" }
+    let has = w.seat.pointer
+    // Who holds the pointer keeps it from what comes over it.
+    for c in w.clients { for t in c.tethers { if t.active { return "" } } }
+    let under = top_at(w, all, w.seat.x, w.seat.y)
+    if w.ime.popup.is_some() && (has == w.ime.popup || w.clients[w.ime.popup.client].surfaces[w.ime.popup.surface].buffer != NONE) { return "" }
+    if !w.guard.is_shut() && open_menu(w) is .Some(i) && under is .Some(t) && t.spot.client != w.popups[i].client { under = .None }
+    let must = if under is .Some(t) { t.spot } else { Spot {} }
+    if has != must {
+        return "the pointer is with ${has}, and must be with ${must}"
+    }
+    let .Some(t) = under else { return "" }
+    for g in guests { if g.c == has.client { for h in g.hands { if h.moved && g.inside.any({ k => k.0 == h.id }) {
+        // As far as 24 bits count, in whole 256ths.
+        for (told, at) in [(h.x, w.seat.x - t.x.to_f64()), (h.y, w.seat.y - t.y.to_f64())] { if std.f64.abs(told.to_f64() - std.num.clamp(at, -8388607.0, 8388607.0) * 256.0) >= 1.0 { return "the pointer was told ${told}, and is at ${at} of its surface" } }
+    } } } }
+    ""
+}
+
+/// What is wrong once the world has settled; empty when all is as it must be.
+fn unreckoned(w: World, guests: Vec<Guest>) -> str {
+    let a = scoot_core.Arrangement {}
+    let scratch: scoot_core.Scratch = std.Default.default()
+    w.layout.arrange_into(mut a, mut scratch)
+    // One that was shown out is not cut off yet.
+    for c in w.clients { if c.failed { return "" } }
+    let all = tiles(w, a)
+    for why in [wrong_keyboard(w, a), misplaced_panels(w), misstacked(w, all), misled_pointer(w, all, guests)] { if !why.is_empty() { return why.clone() } }
+    ""
+}
+
+/// What is left of client `c`, who is gone.
+fn remains(w: World, c: u32) -> str {
+    if w.windows.any({ x => x.client == c }) || w.popups.any({ x => x.client == c }) || w.layers.any({ x => x.client == c }) || w.panes.any({ x => x.client == c }) { return "something it showed" }
+    if w.stack.any({ x => x.spot.client == c }) || w.waiting.any({ x => x.client == c }) || w.loans.any({ x => x.client == c }) || w.steers.any({ x => x.spot.client == c }) { return "something of it on a screen" }
+    if w.seat.keyboard.client == c || w.seat.pointer.client == c || w.seat.press_client == c || w.seat.cursor is .Surface { spot, .. } && spot.client == c { return "it has the input" }
+    if w.seat.drag is .Some(d) && (d.client == c || d.over.client == c || d.from.client == c) { return "it drags" }
+    if w.picks.any({ p => p.client == c }) || w.ime.client == c && w.ime.id != 0 || w.ime.writer == c || w.ime.popup.client == c { return "what it copied or typed" }
+    if w.guard.keeper is .Some(k) && k.client == c { return "it holds the lock" }
+    for other in w.clients { for o in other.offers { if o.objects > 0 && o.from.client == c && w.has_source(o.from) { return "it can be read" } } }
+    ""
+}

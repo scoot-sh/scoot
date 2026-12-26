@@ -149,3 +149,12 @@ test "keys an input method gives back go to the application, once each" {
     // Down and up for each: 30 twice, 48 once.
     assert w.g.times(KEYBOARD, 3) == 6
 }
+
+test "a wheel turned from afar counts its clicks as well as its way" {
+    let r = remote()
+    scoot.ask.zwlr_virtual_pointer_v1_axis_source(mut r.e.g.out, r.p, 0)
+    scoot.ask.zwlr_virtual_pointer_v1_axis_discrete(mut r.e.g.out, r.p, 1, 0, 3840, -2)
+    scoot.ask.zwlr_virtual_pointer_v1_frame(mut r.e.g.out, r.p)
+    assert r.e.go() == "" && r.e.w.deeds.len() == 1
+    assert r.e.w.deeds[0].does is .Roll(all) && all.turns[0] == scoot.wheel.Turn { by: .Some(3840), fine: -240 } && all.source == .Some(0)
+}

@@ -11,6 +11,7 @@ verdict bell.sh: SCALES=1 CASES=plain RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOO
 verdict custom.sh: RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot SCALES=1 bash custom.sh $AT
 verdict icons.sh: RUST=${OLD/#$HOST/$PROGRAMS}/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot bash icons.sh $AT
 verdict network.sh: RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot bash network.sh $AT
+verdict last-lines.py: python3 last-lines.py $OLD $IT
 verdict parity.sh: RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot bash parity.sh $AT
 verdict power.sh: PROBE=$PROGRAMS/dbus-probe RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot BRIEF=1 bash power.sh $AT
 verdict sound.sh: RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot bash sound.sh $AT
@@ -51,7 +52,7 @@ verdict bg-daemon.sh: bash bg-daemon.sh $HOST/scoot $OLD/scootbg $IT/scootbg bg-
 verdict bg-pictures.sh: bash bg-pictures.sh $OLD/scootbg $IT/scootbg 2
 verdict bg-room.py: python3 bg-room.py $PROGRAMS/scoot $IT/scootbg
 verdict bg-storm.py: python3 bg-storm.py $PROGRAMS/scoot $IT/scootbg 1 3
-verdict stuck-disk.py: python3 stuck-disk.py $PROGRAMS/scoot $IT/scootbg $IT/scootnotify
+verdict stuck-disk.py: python3 stuck-disk.py $PROGRAMS/scoot $IT/scootbg $IT/scootnotify $IT/scootbar
 needs bg-ways.sh (nix and the Rust sources in TREE): PATH=$IT:$BARE bash bg-ways.sh $TREE $AT 40
 # [the lock]
 verdict lock-parity.sh: SCOOT=$HOST/scoot OUT=$AT/out bash lock-parity.sh $OLD/lock-probe $IT/lock-probe idle typed
@@ -102,6 +103,7 @@ needs seat-talk.py (STANDIN_SO): python3 seat-talk.py $OLD/scoot $IT/scoot
 needs vkms-colors.py (vkms, root and REFUSE_SO): python3 vkms-colors.py $IT/scoot
 needs vkms-hostile.py (vkms, root and REFUSE_SO): python3 vkms-hostile.py $IT/scoot 1
 needs vkms-screens.py (vkms, root and REFUSE_SO): python3 vkms-screens.py $OLD/scoot $IT/scoot
+needs vkms-session.py (vkms, root and REFUSE_SO): python3 vkms-session.py $OLD/scoot $IT/scoot
 needs vkms-steer.py (vkms, root and REFUSE_SO): python3 vkms-steer.py $OLD/scoot $IT/scoot
 needs vkms-storm.py (vkms, root and REFUSE_SO): python3 vkms-storm.py $IT/scoot random
 needs xwayland-compare.sh (X programs in TOOLS): bash xwayland-compare.sh $IT/scoot $OLD/scoot $AT/out
@@ -276,6 +278,7 @@ helps compositor_desk_scenes.py
 helps compositor_dmabuf_scenes.py
 helps compositor_motion_scenes.py
 helps compositor_remote_scenes.py
+helps compositor_plug_scenes.py
 helps compositor_scenes.py
 helps compositor-run.sh
 helps ctl/codec.pl
@@ -339,6 +342,7 @@ helps storm_more.py
 helps svg-cases.py
 helps verdict.py
 helps verdict.sh
+helps seat_plug_scenes.py
 helps vkms-room.sh
 helps vkms-seat.py
 helps vkms-see.py

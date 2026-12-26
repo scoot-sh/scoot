@@ -49,13 +49,16 @@ pub fn Daemon.settle(mut b: Daemon) needs { std.sys.Clock, std.sys.Env, std.os.L
 
 pub fn Daemon.art(b: Daemon, made: u64, size: Size) -> Option<u64> { b.arts.find_index({ a => a.made == made && a.size == size }) }
 
+priv fn Daemon.is_slow(b: Daemon, made: u64) -> bool { b.choices.wishes.any({ w => w.slow && w.made == made }) }
+
 /// The picture of a wish at a size, drawing it if that has not begun; nothing
 /// while too much else is being drawn.
 pub fn Daemon.art_of(mut b: Daemon, w: Wish, size: Size) -> Option<u64> needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     if b.art(w.made, size) is .Some(i) { return .Some(i) }
     let .Some(.Picture { picture }) = w.show else { return .None }
     let working: u64 = 0
-    for a in b.arts { if a.stage is .Working { working += 1 } }
+    // Those that wait for a slow disk keep no others.
+    for a in b.arts { if a.stage is .Working && b.is_slow(a.made) == w.slow { working += 1 } }
     if working >= DRAWING { return .None }
     if picture.remote is .Some(_) {
         // One downloads it, and the others find it there.
@@ -205,7 +208,7 @@ pub fn Daemon.settle_waiters(mut b: Daemon) {
             if b.heads[n].screen.stamp < b.waiters[i].made { continue }
             match b.heads[n].screen.progress(b.content(n), b.viewporter != 0) {
                 .Done => {}
-                .Waiting => { over = false }
+                .Waiting => if !(b.wanted(n) is .Some(k) && b.choices.wishes[k].slow) { over = false }
                 .Failed => { failed = true }
             }
         }

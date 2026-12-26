@@ -4,7 +4,7 @@
 namespace scootbar.buses
 
 /// How many descriptors there are to wait for.
-pub const SOURCES: u64 = 8
+pub const SOURCES: u64 = 8 + scootbar.tray_seek.MOST
 /// No message these modules can use is longer; one that is, is stepped over.
 const MOST: u64 = 1_048_576
 /// How long an answer may take before its call is forgotten, in milliseconds.
@@ -45,6 +45,10 @@ pub struct Buses {
     priv menu: scootkit.proc.Child = scootkit.proc.Child {}
     /// Where icon themes are.
     priv places: Vec<str> = []
+    /// Icons that are being looked for in a folder of the app's own.
+    priv seeks: Vec<scootbar.tray_seek.Seek> = []
+    /// Processes that were ended, and may not be gone yet.
+    priv leaving: Vec<scootkit.proc.Child> = []
 }
 
 priv fn Buses.has(b: Buses, w: Who) -> bool { b.placed.has(w.module()) }
@@ -72,7 +76,7 @@ pub fn Buses.open(c: scootbar.config.Config) -> Buses needs { std.sys.Env, std.o
     b
 }
 
-pub fn Buses.close(mut b: Buses) needs { std.os.Libc, scootkit.sys.Sys } {
+pub fn Buses.close(mut b: Buses, mut leaving: Vec<scootkit.proc.Child>) needs { std.os.Libc, scootkit.sys.Sys } {
     for x in mut b.buses { x.link.close() }
     b.buses.clear()
     b.media.forget()
@@ -80,35 +84,43 @@ pub fn Buses.close(mut b: Buses) needs { std.os.Libc, scootkit.sys.Sys } {
     b.tray.forget()
     dbus.sys.close(b.alarm)
     b.alarm = -1
-    b.menu.kill()
+    b.menu.dismiss(mut leaving)
+    for s in mut b.seeks { s.child.dismiss(mut leaving) }
+    b.seeks.clear()
+    scootkit.proc.reap(mut b.leaving)
+    for c in b.leaving { leaving.push(c.clone()) }
+    b.leaving.clear()
 }
 
 priv fn say(who: str, what: str) needs { std.os.Libc } { std.os.write_stderr(std.bytes.of_str("scootbar: ${who}: ${what}\n")) }
 
 /// What can wake them: a bus, one of their own timers, or the end of the
-/// program that lets one pick a device.
+/// program that lets one pick a device, or word of an icon.
 @derive(Copy, Eq)
-pub enum Source { Bus(u64, dbus.Part), Timer, Menu }
+pub enum Source { Bus(u64, dbus.Part), Timer, Menu, Icon }
 
 /// The `i`th of SOURCES to wait for; -1 for one that is not open.
 pub fn Buses.source(b: Buses, i: u64) -> (i32, i16, Source) {
     if i == 6 { return (b.alarm, scootkit.turn.IN, .Timer) }
     if i == 7 { return (b.menu.ended, scootkit.turn.IN, .Menu) }
+    if i > 7 { return (if i - 8 < b.seeks.len() { b.seeks[i - 8].child.out } else { -1 }, scootkit.turn.IN, .Icon) }
     if i / 3 >= b.buses.len() { return (-1, 0, .Timer) }
     let (fd, events, part) = b.buses[i / 3].link.sources()[i % 3]
     (fd, events, .Bus(i / 3, part))
 }
 
 /// Acts on `source`, which is ready. Returns which modules are to be drawn.
-pub fn Buses.ready(mut b: Buses, source: Source) -> scootbar.module.Set needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+pub fn Buses.ready(mut b: Buses, source: Source) -> scootbar.module.Set needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     let new = scootbar.module.Set.none()
     match source {
         .Menu => { let _ = b.menu.over(false) }
+        .Icon => b.found_out(mut new)
         .Bus(i, part) => b.turn(i, .Some(part), mut new)
         .Timer => {
             let spent: [u8; 8] = [0; 8]
             let _ = std.os.Libc.read(b.alarm, mut spent) ?? 0
             b.set = .None
+            b.found_out(mut new)
             for i in 0..b.buses.len() { b.turn(i, .None, mut new) }
         }
     }
@@ -118,7 +130,7 @@ pub fn Buses.ready(mut b: Buses, source: Source) -> scootbar.module.Set needs { 
 }
 
 /// Hears bus `i`, for `part` of its link or because it is time.
-priv fn Buses.turn(mut b: Buses, i: u64, part: Option<dbus.Part>, mut new: scootbar.module.Set) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+priv fn Buses.turn(mut b: Buses, i: u64, part: Option<dbus.Part>, mut new: scootbar.module.Set) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     b.buses[i].link.ready(part)
     let lost = b.hear(i)
     if lost || part == Option<dbus.Part>.Some(.Socket) || part == Option<dbus.Part>.Some(.Timer) { b.miss(i) }
@@ -134,7 +146,7 @@ priv fn Buses.turn(mut b: Buses, i: u64, part: Option<dbus.Part>, mut new: scoot
 
 /// Takes in all there is on bus `i`, and sends what comes of it. True if the
 /// bus was lost.
-priv fn Buses.hear(mut b: Buses, i: u64) -> bool needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+priv fn Buses.hear(mut b: Buses, i: u64) -> bool needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     let system = b.buses[i].system
     let tray = !system && b.has(.Tray)
     let media = !system && b.has(.Media)
@@ -175,11 +187,48 @@ priv fn Buses.hear(mut b: Buses, i: u64) -> bool needs { std.sys.Fs, std.os.Libc
 }
 
 /// Finds the pictures of the icons that have only a name.
-priv fn Buses.look_up(mut b: Buses) needs { std.sys.Fs, std.os.Libc } {
+fn Buses.look_up(mut b: Buses) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     for i in 0..b.tray.items.len() {
         let .Some(want) = std.mem.take(mut b.tray.items[i].want) else { continue }
-        b.tray.found(b.tray.items[i].num, scootbar.tray_theme.load(want.name, want.dir, b.places))
+        let (num, look) = (b.tray.items[i].num, b.tray.items[i].look)
+        // What it asked for before does not matter any more.
+        if b.seeks.find_index({ s => s.num == num }) is .Some(k) { b.stop_seek(k) }
+        if want.dir.len() > 0 && !scootkit.proc.crowded(mut b.leaving) {
+            if b.seeks.len() >= scootbar.tray_seek.MOST {
+                // One of the others is over soon.
+                b.tray.items[i].want = .Some(want)
+                continue
+            }
+            let begun = try {
+                b.seeks.push(scootbar.tray_seek.Seek.start(num, look, want, dbus.sys.now_ms())?)
+                true
+            } catch { std.os.Errno { .. } => false }
+            if begun { continue }
+        }
+        b.tray.found(num, scootbar.tray_theme.load(want.name, b"", b.places))
     }
+}
+
+priv fn Buses.stop_seek(mut b: Buses, k: u64) needs { std.os.Libc, scootkit.sys.Sys } { if b.seeks.try_remove(k) is .Some(s) { s.child.dismiss(mut b.leaving) } }
+
+/// Takes the icons that were looked for in an app's own folder. One that is not
+/// there, or not in time, may be among the themes.
+priv fn Buses.found_out(mut b: Buses, mut new: scootbar.module.Set) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    let now = dbus.sys.now_ms()
+    let k = b.seeks.len()
+    while k > 0 {
+        k -= 1
+        if !b.seeks[k].over(now) { continue }
+        let s = b.seeks[k].clone()
+        b.stop_seek(k)
+        if b.tray.by_num(s.num) is .Some(i) { if b.tray.items[i].look == s.look {
+            let icon = s.icon()
+            if icon is .None { icon = scootbar.tray_theme.load(s.want.name, b"", b.places) }
+            b.tray.found(s.num, icon)
+        } }
+    }
+    b.look_up()
+    if b.has(.Tray) && b.tray.settle(now, false) { new.add(.Tray) }
 }
 
 /// Says once that bus `i` is not there, and that it sent too much at once.
@@ -207,8 +256,9 @@ priv fn Buses.speak(mut b: Buses) needs { std.os.Libc } {
 }
 
 /// Sets the timer to the soonest of what is due.
-priv fn Buses.arm(mut b: Buses) needs { scootkit.sys.Sys, dbus.sys.Sys } {
+fn Buses.arm(mut b: Buses) needs { scootkit.sys.Sys, dbus.sys.Sys } {
     let due = scootbar.gate.sooner(b.media.due(), scootbar.gate.sooner(b.bluetooth.due(), b.tray.due()))
+    for s in b.seeks { due = scootbar.gate.sooner(due, .Some(s.until)) }
     if due == b.set { return }
     b.set = due
     // One that is not due any more rings for nothing, once.

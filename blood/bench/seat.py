@@ -838,6 +838,10 @@ def colors():
         night.sync()
 
     plain = [tuple(i * 65535 // 255 for i in range(256))] * 3
+
+    def is_plain(rows):
+        return all(abs(x - y) <= 1 for p in zip(rows, plain) for x, y in zip(*p))
+
     night = t.client("night")
     manager = night.bind("zwlr_gamma_control_manager_v1")
     first = manager.get_gamma_control(t.outputs(night)["DP-1"])
@@ -845,7 +849,9 @@ def colors():
     need(night.last[first.label, "gamma_size"] == [256], "the size of the table")
     sent(first, table(256))
     r.until(lambda: a.table == table(256), "the screen has the colors")
-    need(b.table is None, "the other screen has them too")
+    # Its own, which scoot sets when it lights a screen: another session may have left
+    # others there. Rust leaves it as it was.
+    need(b.table is None if RUST else b.table is not None and is_plain(b.table), "the other screen has not its own colors")
     r.foot("one")
     # A screenshot is the picture as it was before the card colored it.
     r.still_pictures()
@@ -868,7 +874,7 @@ def colors():
     need(a.table == table(256, 0.5), "the last one took the colors along")
     second.destroy()
     night.sync()
-    r.until(lambda: [[abs(x - y) <= 1 for x, y in zip(*p)] for p in zip(a.table, plain)] == [[True] * 256] * 3, "the screen has its own colors")
+    r.until(lambda: is_plain(a.table), "the screen has its own colors")
     # A card that says no, a table of the wrong length, and a program that dies.
     third = manager.get_gamma_control(t.outputs(night)["HDMI-A-1"])
     night.sync()

@@ -84,3 +84,12 @@ priv fn look_up(t: Table) -> u64 {
 }
 
 test "finding what a key does takes no memory" { provide { scoot.keys.Xkb } { assert look_up(Table.built_in()?) > 15 } }
+
+test "a table with one binding more is another" {
+    provide { scoot.keys.Xkb } {
+        let (all, less) = (Table.built_in()?, Table.built_in()?)
+        assert all.same(less)
+        less.all.truncate(less.all.len() - 1)
+        assert !all.same(less) && !less.same(all)
+    }
+}

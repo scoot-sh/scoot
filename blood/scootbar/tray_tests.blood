@@ -308,6 +308,12 @@ test "an icon by name is asked for, and hides the item if there is none" {
     s.pictures = [(4, 9)]
     d.news(":1.5", "/a", s)
     assert d.t.items[0].want is .None && d.shows() == "1: "
+    // Only that makes what was asked for before old.
+    let look = d.t.items[0].look
+    d.news(":1.5", "/a", Says { title: "other" })
+    assert d.t.items[0].look == look
+    d.news(":1.5", "/a", Says { pictures: [(4, 9)] })
+    assert d.t.items[0].look == look + 1
 }
 
 test "it takes only so many, and only so many of one program" {

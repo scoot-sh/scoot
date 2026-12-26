@@ -1,0 +1,581 @@
+/// A GPU's drivers in the machine's place: an EGL, an OpenGL ES and a libgbm that
+/// keep books and draw slowly, pixel by pixel, by the words of scoot-gl's shader
+/// and in whole numbers. Their C functions get nothing but their arguments, so all
+/// they know lies at one place of the memory, which one test at a time has.
+namespace scoot.easel
+
+const AT: u64 = 0x5c00_0000_0000
+priv const SIZE: u64 = 0x0800_0000
+const WORDS: u64 = 0x5c00_0000_1000
+priv const FAULT: u64 = 0x5c00_0000_2000
+priv const TEXTURES: u64 = 0x5c00_0001_0000
+priv const FRAMES: u64 = 0x5c00_0002_0000
+priv const IMAGES: u64 = 0x5c00_0003_0000
+priv const BUFFERS: u64 = 0x5c00_0004_0000
+priv const MAPS: u64 = 0x5c00_0005_0000
+/// Each texture's own pixels, in the order of the table.
+priv const PIXELS: u64 = 0x5c00_0100_0000
+priv const SLOTS: u64 = 256
+priv const MOST_MAPS: u64 = 2048
+/// The longest side of a texture.
+const SIDE: i64 = 256
+
+pub const XRGB: u32 = 0x3432_5258
+pub const ARGB: u32 = 0x3432_5241
+pub const LINEAR: u64 = 0
+/// Another layout, which only has another name.
+pub const WOVEN: u64 = 0x0100_0000_0000_0001
+const NAMELESS: u64 = 0x00ff_ffff_ffff_ffff
+
+/// The context, what it is told to do, and what was counted.
+@derive(Copy)
+pub struct Shop {
+    last: u32 = 0
+    dice: u64 = 1
+    /// One of so many things that may fail does; 0 for none.
+    pub trouble: u64 = 0
+    pub refused: u64 = 0
+    /// Images that were still there when their display went.
+    pub stranded: u64 = 0
+    /// What glGetError says next.
+    pub error: u32 = 0
+    displays: i64 = 0
+    contexts: i64 = 0
+    devices: i64 = 0
+    syncs: i64 = 0
+    programs: u32 = 0
+    program: u32 = 0
+    /// The texture in use, and the external one.
+    texture: u32 = 0
+    outside: u32 = 0
+    frame: u32 = 0
+    view: [i32; 4] = [0; 4]
+    cut: [i32; 4] = [0; 4]
+    cuts: bool = false
+    blends: bool = false
+    clear: u32 = 0
+    pack: i64 = 0
+    unpack: i64 = 0
+    /// Of programs 1 and 2: corner, walk, bounds and turn.
+    values: [i32; 32] = [0; 32]
+}
+
+/// "at" is its own memory. One that is an image shows what that had when it was
+/// last told to look, as a driver may; who draws in it draws in the image.
+@derive(Copy)
+struct Texture { name: u32 = 0, slot: u64 = 0, w: i64 = 0, h: i64 = 0, bare: bool = false, image: u64 = 0 }
+
+@derive(Copy)
+priv struct Frame { name: u32 = 0, texture: u32 = 0 }
+
+@derive(Copy)
+priv struct Image { id: u64 = 0, at: u64 = 0, stride: u64 = 0, w: i64 = 0, h: i64 = 0, bare: bool = false, map: u64 = 0 }
+
+@derive(Copy)
+pub struct Buffer { id: u64 = 0, map: u64 = 0, pub handle: u32 = 0, pub offset: u32 = 0, pub stride: u32 = 0, pub modifier: u64 = 0, fd: i32 = -1 }
+
+/// Memory that several may know. "wet": 1 while drawing in it may go on, 2 when a
+/// fence says how long.
+@derive(Copy)
+priv struct Map { ino: u64 = 0, at: u64 = 0, size: u64 = 0, wet: u32 = 0 }
+
+fn load(at: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(at).read() }
+
+fn store(at: u64, x: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(at).write(x) }
+
+fn read(at: u64) -> u32 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u32>(at).read() }
+
+fn write(at: u64, x: u32) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u32>(at).write(x) }
+
+pub fn shop() -> Shop needs { std.Unsafe } { std.ffi.MutPtr.from_raw<Shop>(AT).read() }
+
+pub fn Shop.keep(s: Shop) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<Shop>(AT).write(s) }
+
+priv fn texture_at(i: u64) -> Texture needs { std.Unsafe } { std.ffi.MutPtr.from_raw<Texture>(TEXTURES).read_at(i) }
+
+priv fn put_texture(i: u64, t: Texture) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<Texture>(TEXTURES).write_at(i, t) }
+
+priv fn frame_at(i: u64) -> Frame needs { std.Unsafe } { std.ffi.MutPtr.from_raw<Frame>(FRAMES).read_at(i) }
+
+priv fn put_frame(i: u64, f: Frame) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<Frame>(FRAMES).write_at(i, f) }
+
+priv fn image_at(i: u64) -> Image needs { std.Unsafe } { std.ffi.MutPtr.from_raw<Image>(IMAGES).read_at(i) }
+
+priv fn put_image(i: u64, x: Image) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<Image>(IMAGES).write_at(i, x) }
+
+priv fn buffer_at(i: u64) -> Buffer needs { std.Unsafe } { std.ffi.MutPtr.from_raw<Buffer>(BUFFERS).read_at(i) }
+
+priv fn put_buffer(i: u64, x: Buffer) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<Buffer>(BUFFERS).write_at(i, x) }
+
+priv fn map_at(i: u64) -> Map needs { std.Unsafe } { std.ffi.MutPtr.from_raw<Map>(MAPS).read_at(i) }
+
+priv fn put_map(i: u64, m: Map) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<Map>(MAPS).write_at(i, m) }
+
+/// The first thing that was wrong, or nothing.
+pub fn wrong() -> str needs { std.Unsafe } {
+    let all: Vec<u8> = []
+    for i in 0..load(FAULT) { all.push(std.ffi.MutPtr.from_raw<u8>(FAULT + 8 + i).read()) }
+    std.text.from_utf8_lossy(all)
+}
+
+fn fault(what: str) needs { std.Unsafe } {
+    if load(FAULT) != 0 { return }
+    for i in 0..what.len() { std.ffi.MutPtr.from_raw<u8>(FAULT + 8 + i).write(what.byte(i)) }
+    store(FAULT, what.len())
+}
+
+/// Sets it up. "named": layouts go by name; "fences": drawing can be waited for.
+pub fn open(named: bool, fences: bool, dice: u64) -> bool needs { std.Unsafe, scoot.sys.Sys } {
+    // To read and write; private, nobody's, no room set aside, and not in the place
+    // of another's, who has it until his test is over.
+    let tries: u32 = 0
+    while scoot.sys.Sys.mmap(AT, std.ffi.CSize.from_u64(SIZE), 3, 0x10_4022, -1, 0).raw() != AT {
+        tries += 1
+        if tries > 6000 { return false }
+        let none: [u8; 8] = [0; 8]
+        let _ = scoot.sys.Sys.poll(mut none, 0, 10) ?? 0
+    }
+    Shop { dice: dice * 2 + 1 }.keep()
+    say(WORDS, "Easel")
+    say(WORDS + 512, "GL_EXT_texture_format_BGRA8888 GL_EXT_read_format_bgra GL_OES_EGL_image")
+    say(WORDS + 1024, "EGL_EXT_image_dma_buf_import${if named { " EGL_EXT_image_dma_buf_import_modifiers" } else { "" }}${if fences { " EGL_ANDROID_native_fence_sync" } else { "" }}")
+    true
+}
+
+priv fn say(at: u64, what: str) needs { std.Unsafe } { for i in 0..what.len() { std.ffi.MutPtr.from_raw<u8>(at + i).write(what.byte(i)) } }
+
+/// Gives all of it back. What nobody else did is told by "left".
+pub fn close() needs { std.Unsafe, scoot.sys.Sys, std.os.Libc } {
+    for i in 0..SLOTS { let b = buffer_at(i); if b.id != 0 { scoot.sys.close(b.fd) } }
+    for i in 0..MOST_MAPS { let m = map_at(i); if m.at != 0 { let _ = scoot.sys.Sys.munmap(m.at, std.ffi.CSize.from_u64(m.size)) } }
+    let _ = scoot.sys.Sys.munmap(AT, std.ffi.CSize.from_u64(SIZE))
+}
+
+/// What there is now: textures, frames, images and buffers.
+pub fn count() -> (u64, u64, u64, u64) needs { std.Unsafe } {
+    let (t, f, x, b): (u64, u64, u64, u64) = (0, 0, 0, 0)
+    for i in 0..SLOTS {
+        if texture_at(i).name != 0 { t += 1 }
+        if frame_at(i).name != 0 { f += 1 }
+        if image_at(i).id != 0 { x += 1 }
+        if buffer_at(i).id != 0 { b += 1 }
+    }
+    (t, f, x, b)
+}
+
+/// Whether anybody has an image of the memory at this address.
+pub fn is_known(at: u64) -> bool needs { std.Unsafe } {
+    let .Some(m) = map_of(at) else { return false }
+    for i in 0..SLOTS { let x = image_at(i); if x.id != 0 && x.map == m { return true } }
+    false
+}
+
+/// What was never given back, once all are gone.
+pub fn left() -> str needs { std.Unsafe } {
+    let s = shop()
+    let (t, f, x, b) = count()
+    if s.contexts + s.devices + s.syncs == 0 && t + f + x + b == 0 { return "" }
+    "the drivers are left with ${s.contexts} contexts, ${s.devices} devices, ${s.syncs} fences, ${t} textures, ${f} frames, ${x} images and ${b} buffers"
+}
+
+fn Shop.roll(mut s: Shop, n: u64) -> u64 needs { std.Unsafe } {
+    s.dice = s.dice.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407)
+    s.keep()
+    (s.dice >> 33) % n
+}
+
+fn Shop.fails(mut s: Shop) -> bool needs { std.Unsafe } {
+    if s.trouble == 0 || s.roll(s.trouble) != 0 { return false }
+    s.refused += 1
+    s.keep()
+    true
+}
+
+priv fn Shop.fresh(mut s: Shop) -> u32 needs { std.Unsafe } { s.last += 1; s.keep(); s.last }
+
+fn Shop.end_context(mut s: Shop) needs { std.Unsafe } {
+    if s.contexts < 1 { fault("a context is ended that is not there") }
+    s.contexts -= 1
+    // What was made in it goes with it.
+    for i in 0..SLOTS { put_texture(i, Texture {}); put_frame(i, Frame {}) }
+    s.keep()
+}
+
+fn Shop.terminate(mut s: Shop) needs { std.Unsafe } {
+    if s.contexts != 0 { fault("a display ends with a context in it") }
+    if s.devices < 1 { fault("a display outlives its card") }
+    s.displays -= 1
+    for i in 0..SLOTS { if image_at(i).id != 0 { s.stranded += 1; put_image(i, Image {}) } }
+    s.keep()
+}
+
+fn Shop.old_device(mut s: Shop) needs { std.Unsafe } {
+    if s.devices < 1 { fault("a card is given back twice") }
+    if s.contexts != 0 { fault("a card goes while it is drawn on") }
+    s.devices -= 1
+    s.keep()
+}
+
+fn Shop.uniform(mut s: Shop, place: u32, v: [i32; 4]) needs { std.Unsafe } {
+    let (program, which) = (place / 10, place % 10)
+    if program != s.program || program == 0 || program > 2 || which > 3 { fault("a value for place ${place} while program ${s.program} is in use"); return }
+    for i in 0u64..4 { s.values[((program - 1) * 16 + which * 4).to_u64() + i] = v[i] }
+    s.keep()
+}
+
+priv fn texture_named(name: u32) -> Option<u64> needs { std.Unsafe } {
+    if name == 0 { return .None }
+    for i in 0..SLOTS { if texture_at(i).name == name { return .Some(i) } }
+    .None
+}
+
+fn Shop.new_texture(mut s: Shop, names: u64) needs { std.Unsafe } {
+    for i in 0..SLOTS {
+        if texture_at(i).name != 0 { continue }
+        let name = s.fresh()
+        put_texture(i, Texture { name, slot: i })
+        write(names, name)
+        return
+    }
+    fault("${SLOTS} textures, and one more is wanted")
+}
+
+fn Shop.old_texture(mut s: Shop, name: u32) needs { std.Unsafe } {
+    let .Some(i) = texture_named(name) else { fault("texture ${name} is given back and is not there"); return }
+    put_texture(i, Texture {})
+    if s.texture == name { s.texture = 0 }
+    if s.outside == name { s.outside = 0 }
+    s.keep()
+}
+
+fn Shop.bind(mut s: Shop, target: u32, name: u32) needs { std.Unsafe } {
+    if texture_named(name) is .None { fault("texture ${name} is used and is not there") }
+    if target == 0x8d65 { s.outside = name } else { s.texture = name }
+    s.keep()
+}
+
+fn Shop.size(s: Shop, w: i64, h: i64) needs { std.Unsafe } {
+    let .Some(i) = texture_named(s.texture) else { fault("a size for no texture"); return }
+    if w < 1 || h < 1 || w > SIDE || h > SIDE { fault("a texture of ${w} by ${h}"); return }
+    let t = texture_at(i)
+    t.w = w
+    t.h = h
+    t.image = 0
+    t.bare = false
+    put_texture(i, t)
+    // Nobody may count on what is in it.
+    for n in 0..(w * h).to_u64() { write(t.own() + n * 4, 0xa5f0_3c96) }
+}
+
+priv fn Texture.own(t: Texture) -> u64 { PIXELS + t.slot * (SIDE * SIDE * 4).to_u64() }
+
+priv fn Texture.pixel(t: Texture, x: i64, y: i64) -> u32 needs { std.Unsafe } {
+    if x < 0 || y < 0 || x >= t.w || y >= t.h { return 0 }
+    read(t.own() + (y * t.w + x).to_u64() * 4) | (if t.bare { 0xff00_0000u32 } else { 0 })
+}
+
+fn Shop.part(s: Shop, x: i64, y: i64, w: i64, h: i64, data: u64) needs { std.Unsafe } {
+    let .Some(i) = texture_named(s.texture) else { fault("pixels for no texture"); return }
+    let t = texture_at(i)
+    if t.image != 0 { fault("pixels are written to somebody's picture") }
+    if x < 0 || y < 0 || w < 0 || h < 0 || x + w > t.w || y + h > t.h { fault("pixels for ${w} by ${h} at ${x}, ${y} of ${t.w} by ${t.h}"); return }
+    let wide = if s.unpack == 0 { w } else { s.unpack }
+    if wide < w { fault("rows of ${wide} pixels for ${w}"); return }
+    for r in 0..h { for c in 0..w { write(t.own() + ((y + r) * t.w + x + c).to_u64() * 4, read(data + (r * wide + c).to_u64() * 4)) } }
+}
+
+priv fn frame_named(name: u32) -> Option<u64> needs { std.Unsafe } {
+    if name == 0 { return .None }
+    for i in 0..SLOTS { if frame_at(i).name == name { return .Some(i) } }
+    .None
+}
+
+fn Shop.new_frame(mut s: Shop, names: u64) needs { std.Unsafe } {
+    for i in 0..SLOTS {
+        if frame_at(i).name != 0 { continue }
+        let name = s.fresh()
+        put_frame(i, Frame { name })
+        write(names, name)
+        return
+    }
+    fault("${SLOTS} frames, and one more is wanted")
+}
+
+fn Shop.old_frame(mut s: Shop, name: u32) needs { std.Unsafe } {
+    let .Some(i) = frame_named(name) else { fault("frame ${name} is given back and is not there"); return }
+    put_frame(i, Frame {})
+    if s.frame == name { s.frame = 0; s.keep() }
+}
+
+fn Shop.attach(s: Shop, name: u32) needs { std.Unsafe } {
+    let .Some(i) = frame_named(s.frame) else { fault("a texture for no frame"); return }
+    if texture_named(name) is .None { fault("a frame of texture ${name}, which is not there") }
+    put_frame(i, Frame { name: s.frame, texture: name })
+}
+
+/// Where drawing goes: the address, how far rows are apart, and the size.
+priv struct Canvas { at: u64, stride: u64, w: i64, h: i64, bare: bool }
+
+fn Shop.canvas(s: Shop) -> Option<Canvas> needs { std.Unsafe } {
+    let .Some(f) = frame_named(s.frame) else { return .None }
+    let .Some(i) = texture_named(frame_at(f).texture) else { return .None }
+    let t = texture_at(i)
+    if t.image == 0 { return .Some(Canvas { at: t.own(), stride: t.w.to_u64() * 4, w: t.w, h: t.h, bare: false }) }
+    let .Some(x) = image_named(t.image) else { fault("drawn in an image that is gone"); return .None }
+    let m = image_at(x)
+    .Some(Canvas { at: m.at, stride: m.stride, w: m.w, h: m.h, bare: m.bare })
+}
+
+/// The memory at this address was drawn in.
+priv fn wets(at: u64) needs { std.Unsafe } { if map_of(at) is .Some(i) { let m = map_at(i); m.wet = 1; put_map(i, m) } }
+
+priv fn map_of(at: u64) -> Option<u64> needs { std.Unsafe } {
+    for i in 0..MOST_MAPS { let m = map_at(i); if m.at == 0 { return .None }; if at >= m.at && at < m.at + m.size { return .Some(i) } }
+    .None
+}
+
+/// Whether who shows the memory at "at" sees all that was drawn: 0, or 1 when
+/// nobody waited for it, or 2 when he has to wait for the fence.
+pub fn wet(at: u64) -> u32 needs { std.Unsafe } { if map_of(at) is .Some(i) { map_at(i).wet } else { 0 } }
+
+/// The screen shows it: whatever was drawn in it is there.
+pub fn dried(at: u64) needs { std.Unsafe } { if map_of(at) is .Some(i) { let m = map_at(i); m.wet = 0; put_map(i, m) } }
+
+/// Time went by: whatever the GPU was sent is drawn.
+pub fn caught_up() needs { std.Unsafe } {
+    for i in 0..MOST_MAPS { let m = map_at(i); if m.at == 0 { return }; if m.wet == 2 { m.wet = 0; put_map(i, m) } }
+}
+
+fn Shop.dry(s: Shop) needs { std.Unsafe } {
+    for i in 0..MOST_MAPS { let m = map_at(i); if m.at == 0 { return }; if m.wet != 0 { m.wet = 0; put_map(i, m) } }
+    let _ = s.last
+}
+
+fn Shop.fence(mut s: Shop) -> i32 needs { std.Unsafe, scoot.sys.Sys } {
+    if s.syncs < 1 { fault("a fence that was not made") }
+    if s.fails() { return -1 }
+    for i in 0..MOST_MAPS { let m = map_at(i); if m.at == 0 { break }; if m.wet == 1 { m.wet = 2; put_map(i, m) } }
+    scoot.sys.Sys.eventfd(1, 0x80800) ?? -1
+}
+
+fn level(c: f32) -> u32 { (c * 255.0 + 0.5).to_u32() }
+
+fn Shop.turn(mut s: Shop, what: u32, on: bool) needs { std.Unsafe } {
+    match what { 0x0be2 => s.blends = on, 0x0c11 => s.cuts = on, _ => fault("a switch ${what}") }
+    s.keep()
+}
+
+/// What of the canvas may be drawn in: x0, y0, x1, y1.
+priv fn Shop.within(s: Shop, c: Canvas) -> (i64, i64, i64, i64) needs { std.Unsafe } {
+    let k = s.cut
+    if !s.cuts { fault("all of it is drawn") }
+    if k[0] < 0 || k[1] < 0 || k[2] < 0 || k[3] < 0 || (k[0] + k[2]).to_i64() > c.w || (k[1] + k[3]).to_i64() > c.h { fault("${k[2]} by ${k[3]} at ${k[0]}, ${k[1]} is drawn on ${c.w} by ${c.h}") }
+    (std.num.clamp(k[0].to_i64(), 0, c.w), std.num.clamp(k[1].to_i64(), 0, c.h), std.num.clamp((k[0] + k[2]).to_i64(), 0, c.w), std.num.clamp((k[1] + k[3]).to_i64(), 0, c.h))
+}
+
+fn Shop.wipe(s: Shop) needs { std.Unsafe } {
+    let .Some(c) = s.canvas() else { fault("nothing to wipe"); return }
+    let (x0, y0, x1, y1) = s.within(c)
+    for y in y0..y1 { for x in x0..x1 { write(c.at + y.to_u64() * c.stride + x.to_u64() * 4, s.clear) } }
+    wets(c.at)
+}
+
+/// The value of "corner", "walk", "bounds" or "turn".
+priv fn Shop.value(s: Shop, which: u64, i: u64) -> i64 { s.values[(s.program.to_u64() - 1) * 16 + which * 4 + i].to_i64() }
+
+/// The shader's "pixel", its colors from blue up.
+priv fn Shop.taken(s: Shop, t: Texture, x0: i64, y0: i64) -> [i64; 4] needs { std.Unsafe } {
+    let (last_x, last_y) = (s.value(2, 0), s.value(2, 1))
+    let (px, py) = (std.num.clamp(x0, 0, last_x), std.num.clamp(y0, 0, last_y))
+    let (qx, qy) = (last_x - px, last_y - py)
+    let (x, y): (i64, i64) = match s.value(3, 0) { 1 => (py, qx), 2 => (qx, qy), 3 => (qy, px), 4 => (qx, py), 5 => (py, px), 6 => (px, qy), 7 => (qy, qx), _ => (px, py) }
+    x += s.value(2, 2)
+    y += s.value(2, 3)
+    if s.value(3, 1) & 8 != 0 { y = s.value(3, 3) - 1 - y }
+    if x < 0 || y < 0 || x >= t.w || y >= t.h { fault("read at ${x}, ${y} of a texture of ${t.w} by ${t.h}") }
+    split(t.pixel(x, y))
+}
+
+priv fn split(p: u32) -> [i64; 4] { [(p & 255).to_i64(), (p >> 8 & 255).to_i64(), (p >> 16 & 255).to_i64(), (p >> 24).to_i64()] }
+
+fn Shop.draw(s: Shop) needs { std.Unsafe } {
+    let .Some(c) = s.canvas() else { fault("nothing to draw in"); return }
+    if s.program == 0 || s.program > 2 { fault("drawn by no program"); return }
+    if (s.view[2].to_i64(), s.view[3].to_i64()) != (c.w, c.h) || s.view[0] != 0 || s.view[1] != 0 { fault("the view is ${s.view[2]} by ${s.view[3]} on a picture of ${c.w} by ${c.h}") }
+    let how = s.value(3, 1)
+    let t = Texture {}
+    if how & 4 == 0 {
+        let .Some(i) = texture_named(if s.program == 1 { s.texture } else { s.outside }) else { fault("drawn from no texture"); return }
+        t = texture_at(i)
+    }
+    let (x0, y0, x1, y1) = s.within(c)
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let (ax, ay) = (x - s.value(0, 0), y - s.value(0, 1))
+            let v: [i64; 4] = [0; 4]
+            if how & 4 != 0 { v = [s.value(1, 2), s.value(1, 1), s.value(1, 0), s.value(1, 3)] } else if how & 1 != 0 { v = s.taken(t, ax + s.value(1, 0), ay + s.value(1, 1)) } else {
+                let (vx, vy) = (s.value(1, 0) + ax * s.value(1, 2), s.value(1, 1) + ay * s.value(1, 3))
+                let (bx, by) = ((vx >> 9 & 127) * 2, (vy >> 9 & 127) * 2)
+                let (px, py) = (vx >> 16, vy >> 16)
+                let four = [s.taken(t, px, py), s.taken(t, px + 1, py), s.taken(t, px, py + 1), s.taken(t, px + 1, py + 1)]
+                let parts = [(256 - bx) * (256 - by), bx * (256 - by), (256 - bx) * by, bx * by]
+                for k in 0u64..4 { v[k] = (four[0][k] * parts[0] + four[1][k] * parts[1] + four[2][k] * parts[2] + four[3][k] * parts[3]) >> 16 }
+            }
+            if how & 2 != 0 { v[3] = 255 }
+            let weight = how >> 8
+            if weight < 255 { for k in 0u64..4 { let n = v[k] * weight + 128; v[k] = (n + (n >> 8)) >> 8 } }
+            let to = c.at + y.to_u64() * c.stride + x.to_u64() * 4
+            if s.blends {
+                let under = split(read(to))
+                for k in 0u64..4 { let n = under[k] * (255 - v[3]) + 128; v[k] = std.num.min(255, v[k] + ((n + (n >> 8)) >> 8)) }
+            }
+            write(to, v[0].to_u32() | v[1].to_u32() << 8 | v[2].to_u32() << 16 | v[3].to_u32() << 24)
+        }
+    }
+    wets(c.at)
+}
+
+fn Shop.copy_out(s: Shop, x: i64, y: i64, w: i64, h: i64, to: u64) needs { std.Unsafe } {
+    let .Some(c) = s.canvas() else { fault("nothing to read"); return }
+    if x < 0 || y < 0 || w < 0 || h < 0 || x + w > c.w || y + h > c.h { fault("${w} by ${h} at ${x}, ${y} is read of ${c.w} by ${c.h}"); return }
+    let wide = if s.pack == 0 { w } else { s.pack }
+    for r in 0..h { for i in 0..w { write(to + (r * wide + i).to_u64() * 4, read(c.at + (y + r).to_u64() * c.stride + (x + i).to_u64() * 4)) } }
+}
+
+/// The memory behind a descriptor; the same for all of the same file.
+priv fn memory(fd: i32) -> Option<u64> needs { std.Unsafe, scoot.sys.Sys, std.os.Libc } {
+    let f = std.os.from_raw(fd)
+    let (ino, size): (u64, u64) = try { let st = f.fstat()?; (std.sys.stat_ino(st), std.sys.stat_size(st).to_u64()) } catch { std.os.Errno { .. } => (0, 0) }
+    let _ = std.os.into_raw(move f)
+    if size == 0 { return .None }
+    for i in 0..MOST_MAPS {
+        let m = map_at(i)
+        if m.at != 0 && m.ino == ino && m.size == size { return .Some(i) }
+        if m.at != 0 { continue }
+        let at = scoot.sys.Sys.mmap(0, std.ffi.CSize.from_u64(size), 3, 1, fd, 0).raw()
+        if at == 0xffff_ffff_ffff_ffff { return .None }
+        put_map(i, Map { ino, at, size })
+        return .Some(i)
+    }
+    fault("too many buffers for this test")
+    .None
+}
+
+priv fn image_named(id: u64) -> Option<u64> needs { std.Unsafe } {
+    for i in 0..SLOTS { if image_at(i).id == id { return .Some(i) } }
+    .None
+}
+
+/// A picture in somebody's memory, by EGL's list of names and numbers.
+fn Shop.new_image(mut s: Shop, words: u64) -> u64 needs { std.Unsafe, scoot.sys.Sys, std.os.Libc } {
+    let (w, h, code, fd, offset, stride, low, high): (u32, u32, u32, u32, u32, u32, u32, u32) = (0, 0, 0, 0, 0, 0, 0xffff_ffff, 0x00ff_ffff)
+    let k: u64 = 0
+    while read(words + k * 8) != 0x3038 {
+        let v = read(words + k * 8 + 4)
+        match read(words + k * 8) {
+            0x3057 => w = v
+            0x3056 => h = v
+            0x3271 => code = v
+            0x3272 => fd = v
+            0x3273 => offset = v
+            0x3274 => stride = v
+            0x3443 => low = v
+            0x3444 => high = v
+            _ => { fault("a picture with ${read(words + k * 8)}, which this driver does not know"); return 0 }
+        }
+        k += 1
+    }
+    let modifier = low.to_u64() | high.to_u64() << 32
+    if s.fails() || !(code == XRGB || code == ARGB) || !(modifier == LINEAR || modifier == WOVEN || modifier == NAMELESS) { return 0 }
+    let .Some(i) = memory(fd.to_i32()) else { return 0 }
+    let m = map_at(i)
+    if w == 0 || h == 0 || w.to_i64() > SIDE || h.to_i64() > SIDE || stride < w * 4 || offset.to_u64() + stride.to_u64() * h.to_u64() > m.size { return 0 }
+    for x in 0..SLOTS {
+        if image_at(x).id != 0 { continue }
+        let id = s.fresh().to_u64()
+        put_image(x, Image { id, at: m.at + offset.to_u64(), stride: stride.to_u64(), w: w.to_i64(), h: h.to_i64(), bare: code == XRGB, map: i })
+        return id
+    }
+    fault("${SLOTS} images, and one more is wanted")
+    0
+}
+
+fn Shop.old_image(s: Shop, id: u64) needs { std.Unsafe } {
+    let .Some(i) = image_named(id) else { fault("image ${id} is given back and is not there"); return }
+    // A texture may outlive it, but nobody here should need that.
+    for k in 0..SLOTS { let t = texture_at(k); if t.name != 0 && t.image == id { fault("image ${id} goes before texture ${t.name}, which shows it") } }
+    put_image(i, Image {})
+    let _ = s.last
+}
+
+fn Shop.show_image(s: Shop, target: u32, id: u64) needs { std.Unsafe } {
+    let .Some(i) = image_named(id) else { fault("image ${id} is shown and is not there"); return }
+    let .Some(k) = texture_named(if target == 0x8d65 { s.outside } else { s.texture }) else { fault("an image for no texture"); return }
+    let (x, t) = (image_at(i), texture_at(k))
+    t.w = x.w
+    t.h = x.h
+    t.bare = x.bare
+    t.image = id
+    put_texture(k, t)
+    for y in 0..x.h.to_u64() { for n in 0..x.w.to_u64() { write(t.own() + (y * x.w.to_u64() + n) * 4, read(x.at + y * x.stride + n * 4)) } }
+}
+
+fn Shop.buffer(s: Shop, id: u64) -> Buffer needs { std.Unsafe } {
+    for i in 0..SLOTS { if id != 0 && buffer_at(i).id == id { return buffer_at(i) } }
+    fault("buffer ${id} is asked about and is not there")
+    let _ = s.last
+    Buffer {}
+}
+
+priv fn Shop.keeps(mut s: Shop, map: u64, offset: u32, stride: u32, modifier: u64, fd: i32) -> u64 needs { std.Unsafe } {
+    for i in 0..SLOTS {
+        if buffer_at(i).id != 0 { continue }
+        let id = s.fresh().to_u64()
+        // The same memory has the same number on the card.
+        put_buffer(i, Buffer { id, map, handle: 5000 + map.to_u32(), offset, stride, modifier, fd })
+        return id
+    }
+    fault("${SLOTS} buffers, and one more is wanted")
+    0
+}
+
+/// The driver's favorite of these layouts, wherever it stands among them.
+fn best(layouts: u64, n: u32) -> u64 needs { std.Unsafe } {
+    for i in 0..n.to_u64() { if load(layouts + i * 8) == WOVEN { return WOVEN } }
+    load(layouts)
+}
+
+fn Shop.new_buffer(mut s: Shop, w: u32, h: u32, modifier: u64) -> u64 needs { std.Unsafe, scoot.sys.Sys, std.os.Libc } {
+    if s.fails() || !(modifier == LINEAR || modifier == WOVEN || modifier == NAMELESS) { return 0 }
+    let (stride, offset) = ((w * 4 + 63) / 64 * 64, if modifier == WOVEN { 128u32 } else { 0 })
+    let fd = scoot.sys.Sys.memfd_create(c"easel", 1) ?? return 0
+    let _ = scoot.sys.Sys.ftruncate(fd, ((offset + stride * h + 4095) / 4096 * 4096).to_i64()) ?? 0
+    let .Some(i) = memory(fd) else { scoot.sys.close(fd); return 0 }
+    s.keeps(i, offset, stride, modifier, fd)
+}
+
+/// Somebody's buffer, by libgbm's structure with layouts by name.
+fn Shop.adopt(mut s: Shop, words: u64) -> u64 needs { std.Unsafe, scoot.sys.Sys, std.os.Libc } {
+    if s.fails() || read(words + 12) != 1 { return 0 }
+    let fd = scoot.sys.Sys.fcntl(read(words + 16).to_i32(), 1030, 3) ?? return 0
+    let .Some(i) = memory(fd) else { scoot.sys.close(fd); return 0 }
+    s.keeps(i, read(words + 48), read(words + 32), read(words + 64).to_u64() | read(words + 68).to_u64() << 32, fd)
+}
+
+fn Shop.old_buffer(s: Shop, id: u64) needs { std.Unsafe, std.os.Libc } {
+    for i in 0..SLOTS { let b = buffer_at(i); if id != 0 && b.id == id { scoot.sys.close(b.fd); put_buffer(i, Buffer {}); return } }
+    fault("buffer ${id} is given back and is not there")
+    let _ = s.last
+}
+
+fn Shop.file_of(mut s: Shop, id: u64) -> i32 needs { std.Unsafe, scoot.sys.Sys } {
+    let b = s.buffer(id)
+    if s.fails() { return -1 }
+    scoot.sys.Sys.fcntl(b.fd, 1030, 3) ?? -1
+}
+
+/// The memory of a buffer by the card's number for it: where, and how much.
+pub fn held(handle: u32) -> Option<(u64, u64)> needs { std.Unsafe } {
+    for i in 0..SLOTS { let b = buffer_at(i); if b.id != 0 && b.handle == handle { let m = map_at(b.map); return .Some((m.at, m.size)) } }
+    .None
+}

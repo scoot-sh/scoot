@@ -12,22 +12,23 @@ layer scoot.drm.Kernel.Booked(ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.B
     }
 }
 
-bundle Stage = { scoot.seatd.Libs, scoot.seatd.Close, std.Unsafe, scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc, std.sys.Stdio, std.sys.Fs, std.sys.Env }
+pub bundle Stage = { scoot.seatd.Libs, scoot.seatd.Close, std.Unsafe, scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc, std.sys.Stdio, std.sys.Fs, std.sys.Env }
 
 /// What the user looks at on one output, and what its colors were told to be.
 struct Picture { output: u64, w: i64, h: i64, pixels: Vec<u8>, table: Option<Vec<u8>> = .None }
 
+/// What the card and the seat tell scoot by. "bell": the other end of what tells of
+/// plugs. "place": where the next answer goes in the card's file; and what was read
+/// of it.
+pub struct Wires { pub room: scoot.seatd.Room, pub bell: i32, place: i64 = 0, read: i64 = -1 }
+
 struct Play {
     t: Tty
     room: scoot.seatd.Room
+    wires: Wires
     pictures: Vec<Picture> = []
     outputs: u64 = 0
     now: u64 = 5_000_000_000
-    /// The other end of what tells of plugs.
-    bell: i32
-    /// Where the next answer goes in the card's file, and what was read of it.
-    place: i64 = 0
-    read: i64 = -1
     asleep: bool = false
     did: str = ""
     /// Keeps what was asked of the card, for whoever plays one storm alone.
@@ -38,7 +39,7 @@ struct Play {
 
 /// A file that stands for the card's: its answers are read at the start, and its
 /// buffers lie further on.
-fn card_file() -> i32 needs { scoot.sys.Sys } fails { std.os.Errno } {
+pub fn card_file() -> i32 needs { scoot.sys.Sys } fails { std.os.Errno } {
     let fd = scoot.sys.Sys.memfd_create(c"pretended-card", 1)?
     let _ = scoot.sys.Sys.ftruncate(fd, 1 << 31)?
     fd
@@ -52,8 +53,8 @@ fn Play.serve(mut p: Play, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Book
     p.t.readable([ready[0], ready[1], answers, ready[3]])
     p.t.mend(p.now)
     while p.t.next() is .Some(_) {}
-    p.unread = answers && p.t.card.fd >= 0 && position(p.t.card.fd) < p.place
-    p.files(ledger, before)
+    p.unread = answers && p.t.card.fd >= 0 && position(p.t.card.fd) < p.wires.place
+    p.wires.files(ledger, before)
     p.match_up()
     for i in 0..p.t.heads.len() {
         if !p.t.is_awake() || i >= p.t.heads.len() || !(p.t.heads[i].due(false) is .Some(_)) { continue }
@@ -65,16 +66,16 @@ fn Play.serve(mut p: Play, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Book
 }
 
 /// Closed files take all with them, and the next one is laid out.
-fn Play.files(mut p: Play, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, before: u64) needs { Stage } {
-    if p.room.get(scoot.seatd.CLOSED) != before {
-        let old = p.room.get(scoot.seatd.LAST_CLOSED).to_i32()
+pub fn Wires.files(mut w: Wires, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, before: u64) needs { Stage } {
+    if w.room.get(scoot.seatd.CLOSED) != before {
+        let old = w.room.get(scoot.seatd.LAST_CLOSED).to_i32()
         std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.drop_file(old) })
-        p.read = -1
-        p.place = 0
+        w.read = -1
+        w.place = 0
     }
-    if p.room.get(scoot.seatd.NEXT) != 0 { return }
+    if w.room.get(scoot.seatd.NEXT) != 0 { return }
     let fd = card_file() ?? 0
-    p.room.set(scoot.seatd.NEXT, fd.to_u32().to_u64())
+    w.room.set(scoot.seatd.NEXT, fd.to_u32().to_u64())
     std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.files.push(fd) })
 }
 
@@ -118,32 +119,31 @@ fn Play.draw(mut p: Play, i: u64, mut tape: std.Tape) {
 }
 
 /// The next refresh of these controllers, one bit each; true when that is told.
-fn Play.refresh(mut p: Play, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, which: u32) -> bool needs { Stage } {
-    let fd = p.t.card.fd
+pub fn Wires.refresh(mut w: Wires, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, fd: i32, which: u32) -> bool needs { Stage } {
     let pos = position(fd)
-    if pos != p.read { p.read = pos; p.place = pos }
+    if pos != w.read { w.read = pos; w.place = pos }
     let any = false
     for k in 0u64..3 {
         if which >> k.to_u32() & 1 == 0 { continue }
-        let place = p.place
-        if std.sync.Shared.with_mutex<scoot.drm.Books, bool>(ledger, { mut b => k < b.crtcs.len() && b.refresh(k, fd, place) }) { p.place += 32; any = true }
+        let place = w.place
+        if std.sync.Shared.with_mutex<scoot.drm.Books, bool>(ledger, { mut b => k < b.crtcs.len() && b.refresh(k, fd, place) }) { w.place += 32; any = true }
     }
     any
 }
 
 /// How far the card's file was read.
-fn position(fd: i32) -> i64 needs { std.sys.Fs } {
+pub fn position(fd: i32) -> i64 needs { std.sys.Fs } {
     let said = std.sys.Fs.read_text("/proc/self/fdinfo/${fd}") ?? ""
     for line in said.lines() { if line.starts_with("pos:") { return (std.num.parse_u64(line[4..].trim()) ?? 0).to_i64() } }
     0
 }
 
-fn Play.ring(p: Play) needs { scootkit.sys.Sys, scoot.sys.Sys, std.os.Libc } { let _ = std.os.Libc.write(p.bell, b"change@/card0\0SUBSYSTEM=drm\0HOTPLUG=1\0") ?? 0 }
+pub fn Wires.ring(w: Wires) needs { scootkit.sys.Sys, scoot.sys.Sys, std.os.Libc } { let _ = std.os.Libc.write(w.bell, b"change@/card0\0SUBSYSTEM=drm\0HOTPLUG=1\0") ?? 0 }
 
 /// Lets everything come to rest: whatever is asked is answered, and time goes by.
 fn Play.rest(mut p: Play, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>) -> str needs { Stage } {
     for _ in 0..40 {
-        let told = p.refresh(ledger, 7)
+        let told = p.wires.refresh(ledger, p.t.card.fd, 7)
         // What is left to wait for may be half a minute away.
         p.now = std.num.max(p.now + 400_000_000, p.t.mends() ?? 0)
         p.serve(ledger, [true, true, told, true])
@@ -166,7 +166,7 @@ fn Play.leave(mut p: Play, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Book
     if first { p.room.set(scoot.seatd.OURS, 0) }
     p.serve(ledger, [true, false, false, false])
     p.room.set(scoot.seatd.OURS, 0)
-    let told = p.refresh(ledger, 7)
+    let told = p.wires.refresh(ledger, p.t.card.fd, 7)
     p.unread = told
     if told && hears { p.serve(ledger, [false; 4]) }
     std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.stranger(dice) })
@@ -241,6 +241,47 @@ fn setting(kind: scoot.drm.Kind, seed: u64) -> Setting needs { scoot.seatd.Prete
     Setting { seat: move seat, at, books: scoot.drm.Books.new(kind, at.at, seed) }
 }
 
+/// scoot's screens on that card, for whoever has a server to put them in. The first
+/// file of the card must be laid out.
+pub fn opened(move seat: scoot.seatd.Seat, uevents: i32) -> Tty needs { Stage } fails { std.os.Errno } {
+    let t = Tty { seat: move seat, path: "/dev/dri/card7", card: scoot.drm.Card.new(-1)?, wishes: scoot.monitor.Wishes {}, uevents }
+    t.card.fd = t.seat.take(t.path)
+    t
+}
+
+/// The bell was rung. As in main the first screen is the output that the world has
+/// from the start: its name and size.
+pub fn Tty.begins(mut t: Tty) -> (str, i64, i64) needs { Stage } {
+    t.readable([false, false, false, true])
+    while t.next() is .Some(_) {}
+    t.heads[0].output = 1
+    let (w, h) = t.heads[0].size()
+    (t.heads[0].name.clone(), w, h)
+}
+
+// What somebody sees of the screens who has them in a server.
+
+pub fn Tty.card_number(t: Tty) -> i32 { t.card.fd }
+
+/// It has buffers that nobody reads and that were not given back.
+pub fn Tty.hoards(t: Tty) -> bool { !t.returned.is_empty() || t.heads.any({ h => !h.returned.is_empty() }) }
+
+/// Nothing is under way, or wanted.
+pub fn Tty.rests(t: Tty) -> bool { t.mends() is .None && !t.heads.any({ h => h.monitor.awake && (h.monitor.swap.owed || h.monitor.is_asked()) }) }
+
+pub fn Tty.told(t: Tty) -> str { std.text.join(["${h.name} on ${h.on} awake ${h.monitor.awake} lit ${h.monitor.is_lit()} asked ${h.monitor.is_asked()} owed ${h.monitor.swap.owed} tired ${h.monitor.is_tired()} lane ${h.lane is .Some(_)} lost ${h.lost}" for h in t.heads], "; ") }
+
+/// Which output is on which connector, and whether it is on.
+pub fn Tty.on_what(t: Tty) -> Vec<(u64, u32, bool)> { [(h.output, h.way.connector, h.on) for h in t.heads] }
+
+/// What a screen showed last is kept for it until it shows something new.
+pub fn Tty.is_lit_all_over(t: Tty) -> bool { !t.heads.any({ h => !h.monitor.is_lit() }) }
+
+pub fn Tty.lanes(t: Tty) -> u64 { let n: u64 = 0; for h in t.heads { if h.lane is .Some(_) { n += 1 } }; n }
+
+/// Whether the card has more to say than was read.
+pub fn Wires.is_behind(w: Wires, fd: i32) -> bool needs { std.sys.Fs } { fd >= 0 && position(fd) < w.place }
+
 /// What a turn is: some things at random, or these.
 enum Turn { Some { trouble: u64 }, These { all: Vec<Do> } }
 
@@ -257,10 +298,10 @@ fn play(move r: Setting, turns: Vec<Turn>, mut tape: std.Tape, traces: bool) -> 
         let t = Tty { seat: move seat, path: "/dev/dri/card7", card: scoot.drm.Card.new(-1)?, wishes: scoot.monitor.Wishes {}, uevents }
         room.set(scoot.seatd.NEXT, fd.to_u32().to_u64())
         t.card.fd = t.seat.take(t.path)
-        let p = Play { t: move t, room, bell, traces }
+        let p = Play { t: move t, room, wires: Wires { room, bell }, traces }
         std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.tells = traces })
-        p.files(ledger, 0)
-        p.ring()
+        p.wires.files(ledger, 0)
+        p.wires.ring()
         p.serve(ledger, [false, false, false, true])
         for turn in 0..turns.len() {
             match turns[turn] {
@@ -295,4 +336,14 @@ fn play(move r: Setting, turns: Vec<Turn>, mut tape: std.Tape, traces: bool) -> 
     if room.get(scoot.seatd.NEXT) != 0 { scoot.sys.close(room.get(scoot.seatd.NEXT).to_i32()) }
     scoot.sys.close(bell)
     wrong
+}
+
+/// These, or with STORM=N or STORM=FROM-TO those, as bench/order-storms.sh asks.
+pub fn plays(few: [u64]) -> Vec<u64> needs { std.sys.Env } {
+    let said = std.sys.Env.var("STORM") ?? ""
+    if said == "" { return few.to_vec() }
+    let ends = said.split("-")
+    let from = std.text.parse_u64(ends[0]) ?? 0
+    let to = if ends.len() < 2 { from } else { std.text.parse_u64(ends[1]) ?? from }
+    [n for n in from..std.num.max(from, to) + 1]
 }
