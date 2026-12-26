@@ -39,7 +39,7 @@ pub fn watch_look(a: Ask, from: str, origin: scoot_look.Origin, toolkit: bool) n
         fail no("cannot watch ${from}: ${why}")
     } }
     if !is_folder(folder) { fail no("cannot watch ${from}: not a directory") }
-    if read_pending(state) is .Present { .. } { forget(state, scoot_look.PREVIEW) }
+    if read_pending(state) is .Present { forget(state, scoot_look.PREVIEW) }
     let s = Saves.of(folder) catch { std.os.Errno { code } => fail no("cannot watch ${folder}: ${ipc.os_error(code)}") }
     let why = try { follow(s, folder, a, c, origin, toolkit)? } catch {
         scootctl.Failed { why } => why

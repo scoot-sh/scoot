@@ -36,7 +36,7 @@ pub fn after(k: Known, did: Do, went: Went) -> Do {
         (.Call, .Well) => .Finish(.Activated)
         (.Call, .Badly) => command(k)
         (.Run { alone }, .Well) => if alone { .Finish(.Alone) } else { .Scope }
-        (.Run { .. }, .Badly) => .Finish(.Failed)
+        (.Run, .Badly) => .Finish(.Failed)
         (.Scope, .Well) => .Finish(.Scoped)
         // It runs all the same.
         (.Scope, .Badly) => .Finish(.Loose)

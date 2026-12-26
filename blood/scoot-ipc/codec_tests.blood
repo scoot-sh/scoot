@@ -132,7 +132,7 @@ test "a warm encoder takes no memory" {
 
 /// What the compositor does for each pointer request of an agent.
 @budget(max_heap_allocs: 0)
-fn hear(mut doc: std.json.Doc, line: [u8]) -> bool fails { Wrong } { decode_request_with(mut doc, line)? is .PointerMove { .. } }
+fn hear(mut doc: std.json.Doc, line: [u8]) -> bool fails { Wrong } { decode_request_with(mut doc, line)? is .PointerMove }
 
 test "a warm decoder takes no memory for a request without texts" {
     let doc = std.json.Doc.new()

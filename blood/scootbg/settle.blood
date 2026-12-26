@@ -11,8 +11,8 @@ pub fn Wish.content(w: Wish) -> Option<Content> {
     if w.lost { return .None }
     match w.show {
         .Some(.Plain { color }) => .Some(.Plain { color })
-        .Some(.Picture { .. }) => .Some(.Picture { made: w.made })
-        .Some(.Slides { .. }) | .None => .None
+        .Some(.Picture) => .Some(.Picture { made: w.made })
+        .Some(.Slides) | .None => .None
     }
 }
 
@@ -148,7 +148,7 @@ pub fn Daemon.settle_head(mut b: Daemon, n: u64) needs { std.sys.Clock, std.sys.
         }
         .Show { drawn } => {
             let w = b.choices.wishes[b.wanted(n) ?? 0].clone()
-            let .Picture { .. } = drawn.content else {
+            let .Picture = drawn.content else {
                 if b.begin(n, drawn)? { return }
                 b.show_plain(n, drawn)?
                 if b.heads[n].screen.failed is .None { b.heads[n].shows = w.show }
@@ -190,7 +190,7 @@ pub fn Daemon.failed(mut b: Daemon, n: u64, w: Wish, move why: str) {
 /// Draws the wallpapers of workspaces before they are gone to.
 pub fn Daemon.draw_ahead(mut b: Daemon) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     for i in 0..b.choices.wishes.len() {
-        if b.choices.wishes[i].workspace is .None || !(b.choices.wishes[i].content() is .Some(.Picture { .. })) { continue }
+        if b.choices.wishes[i].workspace is .None || !(b.choices.wishes[i].content() is .Some(.Picture)) { continue }
         let w = b.choices.wishes[i].clone()
         for n in 0..b.heads.len() { if b.is_for(w, n) && !b.heads[n].screen.is_coming() { if b.heads[n].screen.pixels() is .Some(size) { let _ = b.art_of(w, size) } } }
     }
@@ -248,9 +248,9 @@ pub fn Daemon.drop_arts(mut b: Daemon) -> bool needs { std.os.Libc, scootkit.sys
 
 /// Lets what could not be drawn be tried again.
 pub fn Daemon.forget_failures(mut b: Daemon) needs { std.os.Libc, scootkit.sys.Sys } {
-    for a in mut b.arts { if a.stage is .Failed { .. } {
+    for a in mut b.arts { if a.stage is .Failed {
         b.d.destroy(a.pool, 1)
         a.drop(mut b.leaving)
     } }
-    b.arts.retain({ a => !(a.stage is .Failed { .. }) })
+    b.arts.retain({ a => !(a.stage is .Failed) })
 }

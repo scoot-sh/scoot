@@ -56,7 +56,7 @@ pub fn Wish.of_device<T: std.Copy>(w: Wish<T>, device: [u8]) -> Option<T> {
 
 /// The server has answered what was sent. A later wish for the same is not
 /// confirmed by this.
-priv fn Wish.answered<T>(mut w: Wish<T>) { if w is .Sent { .. } { w = .Nothing } }
+priv fn Wish.answered<T>(mut w: Wish<T>) { if w is .Sent { w = .Nothing } }
 
 /// A level for each of a device's channels.
 @derive(Copy, Eq, Hash)

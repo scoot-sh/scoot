@@ -85,9 +85,9 @@ test "only a plain name is written, and a pipe is not waited for" {
         let temp = std.test.TempDir.with_prefix("scoot-look")?
         defer std.test.TempDir.close_quiet(move temp)
         let dir = temp.path()
-        assert read_record(dir) is .Missing && mend_link(dir)? is .Left { .. }
+        assert read_record(dir) is .Missing && mend_link(dir)? is .Left
         std.sys.Fs.symlink("/etc/hostname", std.path.join(dir, RECORD))?
-        assert read_record(dir) is .Broken { .. }
+        assert read_record(dir) is .Broken
         std.sys.Fs.remove(std.path.join(dir, RECORD))?
         write_whole(dir, RECORD, b"{}")?
         assert std.sys.Fs.stat(std.path.join(dir, RECORD))?.mode & 0o777 == 0o600

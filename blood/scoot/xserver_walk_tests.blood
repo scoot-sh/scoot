@@ -377,7 +377,7 @@ fn Street.rests(mut s: Street, mut tape: std.Tape) needs { Road } {
         s.x_side(mut tape)
         s.others(1 << 20)
         s.turn()
-        if s.h.server.xserver.life.phase is .Up { .. } { s.up = true }
+        if s.h.server.xserver.life.phase is .Up { s.up = true }
         if !s.bad.is_empty() { return }
         quiet = if s.moved { 0 } else { quiet + 1 }
         if quiet > 3 { s.unsure = false; return s.judges() }

@@ -33,7 +33,7 @@ priv fn table(at: str, v: toml.Value) -> [toml.Entry] from { v } fails { Bad } {
 }
 
 priv fn texts(at: str, v: toml.Value) fails { Bad } {
-    let ok = match v { .Array { items } => !items.any { i => !(i is .Str { .. }) }, _ => false }
+    let ok = match v { .Array { items } => !items.any { i => !(i is .Str) }, _ => false }
     if !ok { fail misread("`${at}` takes a list of strings, not ${kind_of(v)}") }
 }
 
@@ -42,7 +42,7 @@ priv fn a_word(at: str, of: str, v: toml.Value) fails { Bad } {
     if !ok { fail misread("`${at}` takes one of ${of.replace(" ", ", ")}, not ${kind_of(v)}") }
 }
 
-priv fn a_text(at: str, v: toml.Value) fails { Bad } { if !(v is .Str { .. }) { fail misread("`${at}` takes a string, not ${kind_of(v)}") } }
+priv fn a_text(at: str, v: toml.Value) fails { Bad } { if !(v is .Str) { fail misread("`${at}` takes a string, not ${kind_of(v)}") } }
 
 priv fn a_count(at: str, v: toml.Value) fails { Bad } {
     let ok = match v { .Int { v: n } => n >= 0 && n <= 4_294_967_295, _ => false }
@@ -81,7 +81,7 @@ priv fn shape(root: toml.Value) -> Sheet fails { Bad } {
             for app in table(key, v)? {
                 s.put(key, app.key, .Bool(true))
                 for i in table("${key}.${app.key}", app.value)? {
-                    if key == "targets" && !(i.value is .Str { .. }) && !(i.value is .Int { .. }) && !(i.value is .Float { .. }) {
+                    if key == "targets" && !(i.value is .Str) && !(i.value is .Int) && !(i.value is .Float) {
                         fail misread("`targets.${app.key}.${i.key}` takes a quoted string (colors, font families) or a number (font sizes); booleans, arrays, tables and dates are not accepted; this is ${kind_of(i.value)}")
                     }
                     s.put("${key}.${app.key}", i.key, i.value.clone())
@@ -112,7 +112,7 @@ priv fn Sheet.read_token(mut s: Sheet, section: str, key: str, v: toml.Value) fa
     let .Some(t) = token(section, key) else { fail misread("unknown field `${at}`") }
     if !t.rule.fits(v) { fail misread("`${at}`: ${t.rule.asks()}, not ${kind_of(v)}") }
     match (t.rule, v) {
-        (.Real { .. }, .Int { v: n }) => s.put_real(section, key, n.to_f64())
+        (.Real, .Int { v: n }) => s.put_real(section, key, n.to_f64())
         _ => s.put(section, key, v.clone())
     }
 }

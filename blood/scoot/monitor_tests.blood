@@ -47,7 +47,7 @@ impl verify.Model<Room, Act> for Cable {
                 }
                 if !s.k.ours { s.wrong = "asked while the seat is someone else's" }
                 if c.buffer == s.k.reads { s.wrong = "drew in the buffer on the screen" }
-                if s.k.waits is .Some(w) && w.1 == c.buffer && c.how is .Flip { .. } { s.wrong = "drew in the next buffer" }
+                if s.k.waits is .Some(w) && w.1 == c.buffer && c.how is .Flip { s.wrong = "drew in the next buffer" }
                 if a is .Refuse { s.m.refused(c); return .Some(s) }
                 match c.how {
                     .Light => {

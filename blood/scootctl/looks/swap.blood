@@ -65,11 +65,11 @@ priv fn show_all(to: Audience, mut r: Report, mut done: Changed) needs { Peers }
     for i in 0..to.bars.len() {
         let name = to.bars[i].display.clone()
         match Peers.bar(to.bars[i], fade) {
-            .Took { .. } => {
+            .Took => {
                 done.bars.push(i)
                 r.reloaded.push("bar ${name}")
             }
-            .Nobody { .. } => r.skipped.push("bar ${name}: nothing listens: skipped")
+            .Nobody => r.skipped.push("bar ${name}: nothing listens: skipped")
             .Refused { why } => fail no("bar ${name}: ${why}")
             .Unsure { why } => {
                 done.bars.push(i)
@@ -117,8 +117,8 @@ priv fn go_back(folder: str, last: Option<scoot_look.Record>, reached: u64, to: 
     for i in done.bars {
         let name = to.bars[i].display.clone()
         match Peers.bar(to.bars[i], fade) {
-            .Took { .. } => {}
-            .Nobody { .. } => {}
+            .Took => {}
+            .Nobody => {}
             .Refused { why } => u.wrong.push("bar ${name} rollback: ${why}")
             .Unsure { why } => u.wrong.push("bar ${name} rollback: ${why}")
         }
@@ -135,7 +135,7 @@ pub fn swap(folder: str, last: Option<scoot_look.Record>, next: scoot_look.Recor
     let done = Changed {}
     try {
         show_all(to, mut r, mut done)?
-        if trial is .Some(p) { p.write(folder)? } else if read_pending(folder) is .Present { .. } { forget(folder, scoot_look.PREVIEW) }
+        if trial is .Some(p) { p.write(folder)? } else if read_pending(folder) is .Present { forget(folder, scoot_look.PREVIEW) }
     } catch {
         scootctl.Failed { why } => fail go_back(folder, last, next.generation, to, done, why)
         scoot_look.Bad { at, why } => fail go_back(folder, last, next.generation, to, done, "cannot arm the preview: ${at}: ${why}")
@@ -162,14 +162,14 @@ pub fn drop_look(folder: str, to: Audience) needs { std.sys.Fs, Peers } fails { 
     let fade: Option<ipc.LookFade> = .None
     match Peers.compositor(to.socket) {
         .Took { of } => fade = of.fade.clone()
-        .Nobody { .. } => {}
+        .Nobody => {}
         .Refused { why } => kept.push("compositor: ${why}")
         .Unsure { why } => kept.push("compositor: ${why}")
     }
     for b in to.bars {
         match Peers.bar(b, fade) {
-            .Took { .. } => {}
-            .Nobody { .. } => {}
+            .Took => {}
+            .Nobody => {}
             .Refused { why } => kept.push("bar ${b.display}: ${why}")
             .Unsure { why } => kept.push("bar ${b.display}: ${why}")
         }

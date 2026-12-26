@@ -61,10 +61,10 @@ pub fn Rule.asks(r: Rule) -> str {
 /// Whether the value has the TOML type this kind is written in.
 pub fn Rule.fits(r: Rule, v: toml.Value) -> bool {
     match r {
-        .Whole { .. } => v is .Int { .. }
-        .Real { .. } => v is .Float { .. } || v is .Int { .. }
-        .Flag => v is .Bool { .. }
-        _ => v is .Str { .. }
+        .Whole => v is .Int
+        .Real => v is .Float || v is .Int
+        .Flag => v is .Bool
+        _ => v is .Str
     }
 }
 
@@ -83,7 +83,7 @@ pub fn Rule.problem(r: Rule, v: toml.Value) -> Option<str> {
         (.Digits { max }, .Str { v: s }) => is_digits(s, max)
         (.Pair, .Str { v: s }) => is_pair(s)
         (.Image, .Str { v: s }) => return image_problem(s)
-        (.Flag, .Bool { .. }) => true
+        (.Flag, .Bool) => true
         (.Family, _) => return .Some("must be an identifier string")
         (.Pair, _) => return .Some("must be an `X,Y` string of two fractions")
         _ => false

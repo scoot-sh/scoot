@@ -70,9 +70,9 @@
 >>>>
 
 <<<< scootbg/daemon.blood  # Daemon.event
-        .Asked { head, layer } => if b.at(head) is .Some(n) { if b.heads[n].layer == layer && b.heads[n].screen.surface is .Pending { .. } {
+        .Asked { head, layer } => if b.at(head) is .Some(n) { if b.heads[n].layer == layer && b.heads[n].screen.surface is .Pending {
 ====
-        .Asked { head, layer } => if b.at(head) is .Some(n) { if b.heads[n].layer != layer && b.heads[n].screen.surface is .Pending { .. } {
+        .Asked { head, layer } => if b.at(head) is .Some(n) { if b.heads[n].layer != layer && b.heads[n].screen.surface is .Pending {
 >>>>
 
 <<<< scootbg/folder.blood  # Daemon.settle_copy

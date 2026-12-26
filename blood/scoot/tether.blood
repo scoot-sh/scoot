@@ -185,7 +185,7 @@ fn World.locked_pointer_request(mut w: World, c: u32, id: u32, r: scoot.zwp_lock
     match r {
         .SetRegion { region_ } => w.set_tether(c, id, region_)
         // The pointer stays where it was locked, so it need not be told.
-        .SetCursorPositionHint { .. } => {}
+        .SetCursorPositionHint => {}
         .Destroy => w.drop_tether(c, id)
     }
 }

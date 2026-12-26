@@ -10,6 +10,12 @@ set -euo pipefail
 [ $# -ge 2 ] || { sed -n '2,9s/^# //p' "$0" >&2; exit 2; }
 times=$1 seed=$2; shift 2
 cd "$(dirname "$0")/.."
+# GitHub's runner leaves files open in what it starts, which the tests that count a
+# program's files would find; scripts/blood-test closes them by day.
+for fd in /dev/fd/*; do
+    fd=${fd##*/}
+    case $fd in 0 | 1 | 2 | 255) ;; *[!0-9]*) ;; *) eval "exec $fd>&-" ;; esac
+done
 room=$(mktemp -d "${TMPDIR:-/tmp}/nXXX")
 trap 'rm -rf "$room"' EXIT
 mkdir "$room/blood"

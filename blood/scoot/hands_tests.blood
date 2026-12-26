@@ -183,7 +183,7 @@ test "in any order of keys, none stays down with the client or with us" {
             }
             for i in 0..8 { if down[i] { r.house.server.press(keys[i], false) } }
             assert r.house.server.world.seat.keys.is_empty() && r.house.server.hands.kept.is_empty() && r.house.server.hands.due() is .None
-            assert r.house.server.world.seat.mods[0] == 0 && !(r.house.server.cycle.is_open() && r.house.server.cycle.by is .Keys { .. })
+            assert r.house.server.world.seat.mods[0] == 0 && !(r.house.server.cycle.is_open() && r.house.server.cycle.by is .Keys)
             let _ = r.heard()
         }
         r.close()

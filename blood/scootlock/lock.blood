@@ -304,7 +304,7 @@ priv fn Locker.news(mut l: Locker, news: scootui.shell.News) needs { std.sys.Clo
         }
         .Key { keysym, held } => l.key(keysym, held, now)
         .Lights => l.recard()
-        .Closed(_) | .Pointer { .. } | .PointerLeft | .Button { .. } | .Wheel(_) | .Token => {}
+        .Closed(_) | .Pointer | .PointerLeft | .Button | .Wheel(_) | .Token => {}
     }
 }
 
@@ -330,7 +330,7 @@ priv fn Locker.key(mut l: Locker, keysym: u32, held: bool, now: u64) needs { std
 /// they still have to wait for it.
 fn Locker.edited(mut l: Locker, now: u64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     l.tell(.Typed { filled: !l.line.is_empty() }, now)
-    if !(l.rules.shown(now) is .Lockout { .. }) { l.message = "" }
+    if !(l.rules.shown(now) is .Lockout) { l.message = "" }
     l.recard()
 }
 
@@ -397,7 +397,7 @@ fn Locker.reader_over(mut l: Locker, now: u64) needs { std.sys.Clock, std.sys.En
 /// Says it under the field, unless a check has the row.
 priv fn Locker.no_reader(mut l: Locker, now: u64) needs { std.os.Libc } {
     warn("screen reader: ${scootlock.hears.CANNOT_START}")
-    if l.rules.checking() || l.rules.shown(now) is .Lockout { .. } { return l.hears.say(scootlock.hears.CANNOT_START, true) }
+    if l.rules.checking() || l.rules.shown(now) is .Lockout { return l.hears.say(scootlock.hears.CANNOT_START, true) }
     l.message = scootlock.hears.CANNOT_START.clone()
     l.recard()
 }
@@ -505,7 +505,7 @@ priv fn Locker.compose(mut l: Locker, now: u64) {
         .Typing => .Typing
         .Checking(_) => .Checking
         .Failed => .Failed
-        .Lockout { .. } => .Lockout
+        .Lockout => .Lockout
     }
     l.card.mask = if l.rules.checking() { l.asked } else { l.line.mask() }
     l.card.caps_lock = l.shell.keyboard.caps()

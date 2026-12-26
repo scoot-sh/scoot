@@ -387,7 +387,7 @@ priv fn Walk.ask(mut w: Walk, mut t: std.Tape) needs { std.sys.Host, std.os.Libc
     if w.b.made == made && !w.asks[k].answered { return w.fail("nobody hears a client") }
     // It was turned down at once: nothing changed.
     if w.b.made == made { return }
-    if show is .Some(.Slides { .. }) { w.slides = .Some((output, 2)) } else if workspace is .None { w.slides = .None }
+    if show is .Some(.Slides) { w.slides = .Some((output, 2)) } else if workspace is .None { w.slides = .None }
 }
 
 /// Time passes, and the next picture of the slideshow is due.
@@ -583,7 +583,7 @@ priv fn Walk.check(mut w: Walk) needs { std.sys.Fs, std.os.Libc } {
         frosts.push("${d.name}\t${frost}\n")
         let head = b"SCBD".to_vec()
         let (size, logical) = (w.pixels(d), d.logical())
-        let own = if due is .Plain { .. } { Size { w: 1, h: 1 } } else { size }
+        let own = if due is .Plain { Size { w: 1, h: 1 } } else { size }
         for x in [1u32, logical.w, logical.h, own.w, own.h] { head.push_u32_le(x) }
         match due {
             .Plain { color } => {

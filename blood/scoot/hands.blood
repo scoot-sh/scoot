@@ -81,7 +81,7 @@ fn Server.grabbed(mut s: Server, by: scoot.grip.Source, key: u32, symbol: u32, m
 priv fn Server.may_fire(s: Server, i: u64) -> bool {
     if !s.world.guard.is_shut() { return true }
     match s.binds.at(i).action {
-        .Spawn { .. } => s.binds.at(i).when_locked
+        .Spawn => s.binds.at(i).when_locked
         .Lock => s.world.guard.is_abandoned()
         _ => false
     }
@@ -224,7 +224,7 @@ fn Server.commit(mut s: Server, window: Option<u64>, by: scoot.switcher.By) need
 
 fn Server.shut_cycle(mut s: Server, committed: Option<u64>) needs { scootkit.sys.Sys } {
     if s.cycle.close() is .None { return }
-    if s.hands.again is .Some(a) && a.action is .Switcher { .. } { s.hands.again = .None }
+    if s.hands.again is .Some(a) && a.action is .Switcher { s.hands.again = .None }
     let state = scoot.report.switcher(s.world, s.cycle, true)
     if state is .Switcher(x) { s.desk.publish(.Switcher, .Switcher(ipc.SwitcherState { cycle: x.cycle, open: false, visible: false, committed })) }
 }

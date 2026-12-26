@@ -99,5 +99,5 @@ test "numbers that are none do nothing, and no swipe is endless" {
     let s = Swipe.new(Rules { speed: 10.0 }, three(10), 0, 0.0)
     assert s.pull(std.f64.NAN, 1.0, 1) is .None && s.pull(1.0, std.f64.INFINITY, 1) is .None
     for i in 0u32..10 { assert (s.pull(-1.0e300, 0.0, i) ?? 0.0).is_finite() }
-    assert s.end(three(10), 10) is .Column { .. }
+    assert s.end(three(10), 10) is .Column
 }

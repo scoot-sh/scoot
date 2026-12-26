@@ -98,7 +98,7 @@ pub fn Sleep.patience(s: Sleep) -> u64 { s.most / 10 * 7 }
 priv fn Sleep.guess(s: Sleep) -> u64 { s.most / 10 * 4 }
 priv fn Sleep.last(s: Sleep) -> u64 { s.most / 10 * 9 }
 
-pub fn Sleep.falls(s: Sleep) -> bool { s.night is .Falling { .. } }
+pub fn Sleep.falls(s: Sleep) -> bool { s.night is .Falling }
 
 pub fn Sleep.hear(mut s: Sleep, e: Event, now: u64) {
     match e {

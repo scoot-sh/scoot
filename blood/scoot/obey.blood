@@ -116,7 +116,7 @@ priv fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response ne
         .Switcher => { return scoot.report.switcher(s.world, s.cycle, true) }
         .Binds => { return s.binds.list(s.skipped, s.tty is .Some(_)) }
         // `Desk.takes` and `Server.serve` have these.
-        .WaitIdle { .. } | .Subscribe(_) | .LookApply { .. } | .ReloadWaitWallpaper => {}
+        .WaitIdle | .Subscribe(_) | .LookApply | .ReloadWaitWallpaper => {}
     }
     .Ok { locked: s.world.guard.is_shut() }
 }

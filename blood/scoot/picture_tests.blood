@@ -463,7 +463,7 @@ test "a warm move of the pointer takes no memory, and a new picture is noticed" 
         scoot.ask.wl_surface_commit(mut g.out, own)
         scoot.ask.wl_pointer_set_cursor(mut g.out, POINTER, w.seat.entered, own, 0, 0)
         g.say(mut w)
-        assert w.seat.cursor is .Surface { .. }
+        assert w.seat.cursor is .Surface
         w.point(1, 60.2, 40.0)
         let _ = p.follow(mut h, w, mut shapes)
         let laid = p.lay(mut w, mut shapes)
