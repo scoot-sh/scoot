@@ -63,7 +63,7 @@ priv const SHUT: [str; 22] = [
     "..........................",
 ]
 
-/// The same with the list of people open, and the second of them under the keys.
+/// The same with the list of people open, and its last line, for someone else, under the keys.
 priv const LIST: [str; 22] = [
     "..zzzz..fz.z...z..........",
     "..kzzz.dzzzqz..z..........",
@@ -76,15 +76,15 @@ priv const LIST: [str; 22] = [
     ".avbozzzmbg...............",
     "..aa.eeeca................",
     "..aaaabbbbbbbbbbbbbaaaaa..",
-    ".alzlloomnof...........a..",
-    ".azyzrqkvnuj...........a..",
-    ".alzlgf................a..",
+    ".alzl..................a..",
+    ".azyzyzwzxzp...........a..",
+    ".alzl..................a..",
     ".bgxg..................c..",
     ".cymyzz................c..",
     ".bgyg..................c..",
-    ".ajzjloomnof...........a..",
-    ".bzszqqlvnuj...........a..",
-    ".bfsfde................a..",
+    ".da....................h..",
+    ".e.q.tvue.............fh..",
+    ".da....................h..",
     "..bbbbbbbbbbbbbbbbbbbbbb..",
     "..........................",
 ]
@@ -101,7 +101,7 @@ priv const CORNER: [str; 5] = [
 test "each part of the login screen is where it was, and as strong" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
         std.r#test.with_temp_dir("login") { dir =>
-            provide { std.sys.Env.Overlay(house(dir, "${ANN}${BOB}ann2:x:1002:100:Ann Example:/people/ann2:/bin/sh\n", "[power]\nsuspend-command = [\"/bin/false\"]\n")?), std.sys.Clock.Test } {
+            provide { std.sys.Env.Overlay(house(dir, "${ANN}${BOB}", "[power]\nsuspend-command = [\"/bin/false\"]\n")?), std.sys.Clock.Test } {
                 std.sys.Fs.write("${dir}/data/wayland-sessions/two.desktop", b"[Desktop Entry]\nName=Another\nExec=start-two\n")?
                 let r = up_on(dir, 1280, 800)?
                 // It is always the same time here.

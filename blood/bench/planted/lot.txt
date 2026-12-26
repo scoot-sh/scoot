@@ -867,3 +867,283 @@ fn Trim.shows_corner(t: Trim) -> bool { if t.fit is .Some(c) { c.shown } else { 
         if t.row_at.holds(x, y) { return .Some(.Person) }
 ====
 >>>>
+
+<<<< scootlock/hears.blood  # Hears.ready
+pub fn Hears.ready(mut h: Hears, part: dbus.Part) needs { std.os.Libc, dbus.sys.Sys } { for w in mut h.way { w.turn(part == .Socket, part == .Watch, part == .Timer) } }
+====
+pub fn Hears.ready(mut h: Hears, part: dbus.Part) needs { std.os.Libc, dbus.sys.Sys } { for w in mut h.way { w.turn(part == .Socket, part != .Watch, part == .Timer) } }
+>>>>
+
+<<<< scootlock/hears.blood  # Hears.ready
+pub fn Hears.ready(mut h: Hears, part: dbus.Part) needs { std.os.Libc, dbus.sys.Sys } { for w in mut h.way { w.turn(part == .Socket, part == .Watch, part == .Timer) } }
+====
+pub fn Hears.ready(mut h: Hears, part: dbus.Part) needs { std.os.Libc, dbus.sys.Sys } { for w in mut h.way { w.turn(part == .Socket, part == .Watch, part != .Timer) } }
+>>>>
+
+<<<< scootlock/hears.blood  # Hears.wakes
+pub fn Hears.wakes(h: Hears) -> Option<u64> { if h.way.len() > 0 { h.way[0].screen.due(dbus.sys.now_ms()) } else { .None } }
+====
+pub fn Hears.wakes(h: Hears) -> Option<u64> { if h.way.len() > 1 { h.way[0].screen.due(dbus.sys.now_ms()) } else { .None } }
+>>>>
+
+<<<< scootlock/lock.blood  # Locker.key
+    if !(l.rules.shown(now) is .Lockout { .. }) { l.message = "" }
+====
+    if (l.rules.shown(now) is .Lockout { .. }) { l.message = "" }
+>>>>
+
+<<<< scootlock/lock.blood  # Locker.no_reader
+    if l.rules.checking() || l.rules.shown(now) is .Lockout { .. } { return l.hears.say(scootlock.hears.CANNOT_START, true) }
+====
+    if l.rules.checking() && l.rules.shown(now) is .Lockout { .. } { return l.hears.say(scootlock.hears.CANNOT_START, true) }
+>>>>
+
+<<<< scootlock/lock.blood  # Locker.broke
+    if !l.rules.checking() { return }
+====
+>>>>
+
+<<<< scootlock/cli.blood  # is_name
+        if c < 0x20 || c >= 0x7f && c < 0xa0 { return false }
+====
+        if c <= 0x20 || c >= 0x7f && c < 0xa0 { return false }
+>>>>
+
+<<<< scootlock/hears.blood  # Hears.tell
+        w.finish()
+====
+>>>>
+
+<<<< scootlock/lock.blood  # hold
+        scootui.shell.Shell.new(socket, scootui.shell.Wants { lock: true, power: true, shown: true, struck: true }, scootui.keyboard.Keyboard.waiting(locale, scootui.keyboard.has_own_table()))?
+====
+        scootui.shell.Shell.new(socket, scootui.shell.Wants { lock: true, power: true, shown: false, struck: true }, scootui.keyboard.Keyboard.waiting(locale, scootui.keyboard.has_own_table()))?
+>>>>
+
+<<<< scootlock/lock.blood  # Locker.reader_said
+    l.reader[0].shut()
+====
+>>>>
+
+<<<< scootlock/lock.blood  # Locker.tell
+            l.line.clear()
+====
+>>>>
+
+<<<< scootlock/lock.blood  # Locker.tell
+            warn("the compositor ended the lock")
+====
+>>>>
+
+<<<< scootlock/stage.blood  # load
+        if !home.starts_with("/") { return (Settings { command: ["orca"] }, "") }
+====
+>>>>
+
+<<<< scootlock/lock.blood  # Locker.row
+        .Lockout { seconds } => .Lockout { left_ms: seconds.to_u64() * 1000, pam: if said == "" { .None } else { .Some(said) } }
+====
+        .Lockout { seconds } => .Lockout { left_ms: seconds.to_u64() * 1001, pam: if said == "" { .None } else { .Some(said) } }
+>>>>
+
+<<<< scoot-greet/controls.blood  # Controls.key
+            if c.open == .People && c.at == .People { return .Nothing }
+====
+>>>>
+
+<<<< scoot-greet/corner_paint.blood  # Greeter.paint_question
+    p.button(mut g.trim.layer, mut g.kit.text, "Cancel", false, g.look_of_spot(.Cancel), !sure, seen_from(q.cancel, from))
+====
+>>>>
+
+<<<< scoot-greet/corner_paint.blood  # Greeter.show_list
+        let row = c.list_row(list, (i - l.first).to_i64())
+====
+        let row = c.list_row(list, (i + l.first).to_i64())
+>>>>
+
+<<<< scoot-greet/flow.blood  # Flow.lost
+    if f.stage is .Done(_) | .Closed { return }
+====
+>>>>
+
+<<<< scoot-greet/flow.blood  # Flow.reply
+                if forget && f.stage == .Name { f.name.clear(); f.picked = false }
+====
+                if forget || f.stage == .Name { f.name.clear(); f.picked = false }
+>>>>
+
+<<<< scoot-greet/flow.blood  # Flow.back
+    if f.then == .Pick { f.picked = false }
+====
+    if f.then == .Pick { f.picked = true }
+>>>>
+
+<<<< scoot-greet/flow.blood  # Flow.wakes
+        .Refused { until, long, .. } => { first = sooner(first, if long && until > now { until - (until - now - 1) / 1000 * 1000 } else { until }) }
+====
+        .Refused { until, long, .. } => { first = sooner(first, if long && until > now { until - (until - now - 2) / 1000 * 1000 } else { until }) }
+>>>>
+
+<<<< scoot-greet/flow.blood  # Flow.compose
+        let n = f.notes[i].char_count() + 1
+====
+        let n = f.notes[i].char_count() - 1
+>>>>
+
+<<<< scoot-greet/hears.blood  # Greeter.show_corner_to_reader
+    g.heard(YES, dbus.a11y.PUSH_BUTTON, ASKS, true, TAKES, does)
+====
+>>>>
+
+<<<< scoot-greet/main.blood  # read_line
+    let any = false
+====
+    let any = true
+>>>>
+
+<<<< scoot-greet/people.blood  # ascii_words
+        if at > from { words.push(text[from..at].clone()) }
+====
+        if at >= from { words.push(text[from..at].clone()) }
+>>>>
+
+<<<< scoot-greet/corner.blood  # Corner.free
+    let (room, h) = (scootui.draw.geom.less(c.width, 2 * c.inset), c.px(scootui.draw.control.SIDE))
+====
+    let (room, h) = (scootui.draw.geom.less(c.width, 3 * c.inset), c.px(scootui.draw.control.SIDE))
+>>>>
+
+<<<< scoot-greet/corner.blood  # Corner.free
+    if k.bottom() <= line || k.y >= line + h { return room }
+====
+    if k.bottom() <= line || k.y > line + h { return room }
+>>>>
+
+<<<< scoot-greet/corner_paint.blood  # Greeter.show_corner
+        let still = p.look.motion == .Still
+====
+        let still = p.look.motion != .Still
+>>>>
+
+<<<< scoot-greet/corner_paint.blood  # Greeter.show_corner
+        let (at, y, right) = (0u64, s.bottom - from.y + c.px(8), s.right - from.x)
+====
+        let (at, y, right) = (0u64, s.bottom - from.y - c.px(8), s.right - from.x)
+>>>>
+
+<<<< scoot-greet/corner_paint.blood  # Greeter.show_corner
+            at = end + 1
+====
+            at = end - 1
+>>>>
+
+<<<< scoot-greet/corner_paint.blood  # Greeter.paint_chip
+    g.words(g.session_name(), run, at.x + p.px(18), at.y + g.kit.text.baseline(run.em, at.h), c.chip, p.look.foreground)
+====
+>>>>
+
+<<<< scoot-greet/flow.blood  # Flow.lost
+        f.whose = .Some(f.named(f.picked))
+        same = ""
+====
+        f.whose = .Some(f.named(f.picked))
+>>>>
+
+<<<< scoot-greet/flow.blood  # Flow.edited
+    f.key_at = .Some(now)
+    if f.then == .Answer { f.then = .Nothing }
+====
+    f.key_at = .Some(now)
+    if f.then != .Answer { f.then = .Nothing }
+>>>>
+
+<<<< scoot-greet/lockout.blood  # is_lockout
+    let from: u64 = 0
+====
+    let from: u64 = 1
+>>>>
+
+<<<< scoot-greet/names.blood  # shorter
+            if !keep[i] && wide(login[i]) == 1 && (i == 0 || keep[i - 1]) && (if i + 1 == n { !more } else { keep[i + 1] }) { keep[i] = true }
+====
+            if keep[i] && wide(login[i]) == 1 && (i == 0 || keep[i - 1]) && (if i + 1 == n { !more } else { keep[i + 1] }) { keep[i] = true }
+>>>>
+
+<<<< scoot-greet/sessions.blood  # read_entry
+    if more { fail Useless { why: "larger than 64 KiB" } }
+====
+>>>>
+
+<<<< scoot-greet/settings.blood  # quoted
+        if n > 40 { break }
+====
+        if n >= 40 { break }
+>>>>
+
+<<<< scoot-greet/settings.blood  # quoted
+            while shift > 0 && c >> shift == 0 { shift -= 4 }
+====
+            while shift >= 0 && c >> shift == 0 { shift -= 4 }
+>>>>
+
+<<<< scoot-greet/settings.blood  # quoted
+                shift -= 4
+====
+                shift -= 5
+>>>>
+
+<<<< scoot-greet/shown.blood  # seen
+            if out.len() + width(b) > MOST { return "${out}…" }
+====
+            if out.len() + width(b) >= MOST { return "${out}…" }
+>>>>
+
+<<<< scoot-greet/talk.blood  # Talk.reply
+                t.state = .Started
+====
+>>>>
+
+<<<< scoot-greet/trim.blood  # Greeter.follow
+    g.controls.has_people = g.trim.apart && n > 1 && g.flow.takes_choice()
+====
+    g.controls.has_people = g.trim.apart && n > 1 || g.flow.takes_choice()
+>>>>
+
+<<<< scoot-greet/people_row.blood  # Greeter.place_people
+    let rows = std.num.min(g.controls.people.rows, g.trim.called.len() + 1).to_i64()
+====
+    let rows = std.num.min(g.controls.people.rows, g.trim.called.len()).to_i64()
+>>>>
+
+<<<< scoot-greet/people_row.blood  # Greeter.paint_menu_row
+    g.words(title, run, left, top + g.kit.text.baseline(run.em, first), room, p.look.foreground)
+====
+    g.words(title, run, left, top - g.kit.text.baseline(run.em, first), room, p.look.foreground)
+>>>>
+
+<<<< scoot-greet/powers.blood  # Powers.refresh
+    if !p.is_live() { return }
+====
+>>>>
+
+<<<< scoot-greet/present.blood  # Greeter.compose
+    if layout != "" && g.card.focused && g.hint_ends == 0 { g.hint_ends = now + HINT_MS }
+====
+    if layout != "" || g.card.focused && g.hint_ends == 0 { g.hint_ends = now + HINT_MS }
+>>>>
+
+<<<< scoot-greet/sessions.blood  # names
+        notes.push("${dir}: more than ${MAX_FILES} sessions; reading the first by name")
+====
+>>>>
+
+<<<< scoot-greet/greeter.blood  # Greeter.rings
+        g.flow.slept()
+====
+>>>>
+
+<<<< scoot-greet/greeter.blood  # Greeter.after
+                g.powers.ready(part, ms())
+====
+>>>>
