@@ -70,7 +70,7 @@ def seen(programs, name, file):
     def shot(what):
         f = f'{h.at}/{len(out)}.png'; msg('scoot', 'msg', 'screenshot', '--no-cursor', '--output', '1', '--out', f); out.append((what, subprocess.run(['magick', f, '-alpha', 'off', '-depth', '8', 'rgb:-'], capture_output=True).stdout))
     try:
-        open(h.at + '/home/.config/scoot/config.toml', 'w').write('[virtual_input]\nenabled = true\n'); f = f'{h.at}/home/.config/scoot/{name}'; open(f, 'w').write(file); h.desk()
+        open(f'{h.at}/home/.config/scoot/config.toml', 'w').write('[virtual_input]\nenabled = true\n'); f = f'{h.at}/home/.config/scoot/{name}'; open(f, 'w').write(file); h.desk()
         if name == 'bar.toml':
             for _ in 'ab': h.start(commands.shutil.which('foot') or 'foot', '--override=font=monospace:size=8', '--title=words', 'sleep', '600')
             time.sleep(0.3); msg('scoot', 'msg', 'action', 'consume-or-expel', 'left'); h.start('scootbar', 'daemon', there='run/scootbar-wayland-1.sock')

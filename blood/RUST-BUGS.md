@@ -295,5 +295,6 @@ steps and rules (`twin_steps.py`, `twin_wanted.py`) name the row where they are 
 A click opens the bar's looks popup only with a binding (`modules.md`); `scootbar msg set` checks the length of a bare
 text only; `scootnotify` draws no links in the accent color. `renderer.backend = "auto"`, the default, is told as
 refused when a reload finds it written out (`backends.md`), and `animation.duration_ms = -1` refuses the whole file, though the page
-says that it is taken as 0 (`configure.md`). `desktop.audio.dumpPackage` reads as `desktop.audio.osd.dumpPackage` (`desktop/sound.md`). `bench/pages/pages.py` does what the pages say; what they have wrong is in its
+says that it is taken as 0 (`configure.md`). The defaults of `--margin`, `--padding` and `--spacing` in `scootbar/cli.md` are those of a `bar.toml` without them; the
+bar without any file has others. `desktop.audio.dumpPackage` reads as `desktop.audio.osd.dumpPackage` (`desktop/sound.md`). `bench/pages/pages.py` does what the pages say; what they have wrong is in its
 `wrong-pages.txt`.
