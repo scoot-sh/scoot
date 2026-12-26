@@ -78,12 +78,16 @@ test "words are their letters side by side, whatever was written before" {
                 let clip = if t.pick(2) == 0 { fast.all() } else { scootui.draw.geom.Rect { x: t.pick(60).to_i64() - 10, y: t.pick(30).to_i64() - 10, w: t.pick(90).to_i64(), h: t.pick(40).to_i64() } }
                 let (x, line, tracking) = (t.pick(60).to_i64() - 20, t.pick(60).to_i64(), [0.0f32, 0.0, 1.25, -0.5][t.pick(4)])
                 used.draw(mut fast, words, run, tracking, x, line, ink, clip)
+                // On a strip of a bar there is no room between the letters, and all ink is whole.
+                let (strip, strip_slow, whole) = (scootkit.tile.Tile.new(), scootkit.tile.Tile.new(), ink.alpha == 255 && tracking == 0.0)
+                let (from, seen) = (t.pick(40).to_i64() - 20, scootkit.tile.Span { lo: clip.x, hi: clip.right() })
+                strip.aim(scootkit.tile.Span { lo: from, hi: from + width }, height)
+                strip_slow.aim(scootkit.tile.Span { lo: from, hi: from + width }, height)
+                if whole { used.lay(mut strip, words, run, x, line, ink.color, seen) }
                 let (pen, close, wrong) = (x.to_f64(), false, "")
                 for l in laid {
                     let origin = pen + (l.2 - l.1) / 2.0
                     if is_close(origin, 0.5) { close = true }
-                    // Not one that begins past the end, even if a bit of it reaches back.
-                    if origin.round().to_i64() >= clip.right() { break }
                     let p = scootui.draw.outline.Pen.new()
                     let scale = em / units.to_f32()
                     other.files[file].fetch(l.0)
@@ -91,16 +95,45 @@ test "words are their letters side by side, whatever was written before" {
                         let b = upright
                         let dark: Vec<u8> = []
                         if run.italic { b = p.fill_leaning(b, scale, scale, mut dark) } else { p.fill(b, scale, scale, mut dark) }
-                        slow.stamp(dark, b.width, origin.round().to_i64() + b.left, line + b.top, ink, clip)
+                        let left = origin.round().to_i64() + b.left
+                        slow.stamp(dark, b.width, left, line + b.top, ink, clip)
+                        for i in 0..dark.len().to_i64() {
+                            let at = left + i % b.width
+                            if whole && at >= seen.lo && at < seen.hi { strip_slow.blend(at, line + b.top + i / b.width, dark[i.to_u64()].to_u32(), ink.color) }
+                        }
                     }
                     pen += l.2 + tracking.to_f64()
                 }
                 if close { continue }
                 for i in 0..fast.pixels.len() { let (a, b) = (fast.pixels[i].to_i64(), slow.pixels[i].to_i64()); if (a - b).abs() > 10 && wrong == "" { wrong = "byte ${i % (width.to_u64() * 4)} of row ${i / (width.to_u64() * 4)} is ${a} and not ${b}" } }
+                for i in 0..strip.pixels.len() { let (a, b) = (strip.pixels[i].to_i64(), strip_slow.pixels[i].to_i64()); if (a - b).abs() > 10 && wrong == "" { wrong = "on a strip from ${from}, byte ${i % (width.to_u64() * 4)} of row ${i / (width.to_u64() * 4)} is ${a} and not ${b}" } }
                 if wrong != "" { std.r#test.fail_msg("${where}: ${wrong}") }
             }
             used.close()
             other.close()
         }
     }
+}
+
+// A j reaches back below the letter before it.
+test "what is cut off at the right lacks nothing that was left of the cut" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let t = Text.of(Files { regular: scootui.test_fonts.dejavu() }, [400])?
+        let (run, ink) = (Run { em: 40.0, weight: 400 }, scootui.draw.layer.solid(scootui.draw.geom.rgb(255, 255, 255)))
+        let whole = scootui.draw.layer.blank(120, 50)
+        let all = whole.all()
+        t.draw(mut whole, b"ijij", run, 0.0, 10, 36, ink, all)
+        for right in 0..120i64 {
+            let part = scootui.draw.layer.blank(120, 50)
+            t.draw(mut part, b"ijij", run, 0.0, 10, 36, ink, scootui.draw.geom.Rect { w: right, ..all })
+            for y in 0..50i64 { for x in 0..right { let at = ((y * 120 + x) * 4).to_u64(); if part.pixels[at] != whole.pixels[at] { std.r#test.fail_msg("cut at ${right}: ${x},${y} is ${part.pixels[at]} and not ${whole.pixels[at]}") } } }
+        }
+    }
+}
+
+test "of a few weights the one is taken that a style sheet would take" {
+    for (want, have, at) in [
+        (400i64, [300i64, 600].to_vec(), 0u64), (400, [300i64, 450, 600].to_vec(), 1), (500, [400i64, 600].to_vec(), 0), (450, [400i64, 500, 600].to_vec(), 1), (501, [500i64, 900].to_vec(), 1),
+        (600, [400i64, 700, 900].to_vec(), 1), (900, [100i64, 700].to_vec(), 1), (300, [100i64, 200, 400].to_vec(), 1), (399, [400i64, 700].to_vec(), 0), (100, [900i64, 400].to_vec(), 1),
+    ] { assert nearest(want, have) == at }
 }

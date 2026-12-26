@@ -2667,3 +2667,94 @@ priv fn is_ascii_blank(c: u8) -> bool { c == ' ' || c >= 9 && c < 13 && c != 11 
         .Wheel(by) => a.panel.ui.roll(if by > 1 { 1 } else { -1 })
 >>>>
 
+<<<< scootui/draw/outline.blood  # Area.line
+        x = next
+====
+        if (start + from.floor().to_i64()) >= 0 { x = next }
+>>>>
+
+<<<< scootui/draw/layer.blood  # Layer.stroke
+    let far = std.num.max(right - width, left + width)
+====
+    let far = right - width
+>>>>
+
+<<<< scootui/draw/text.blood  # Text.draw
+        if origin - run.em.to_i64() >= clip.right() { return }
+====
+        if origin >= clip.right() { return }
+>>>>
+
+<<<< scootui/draw/text.blood  # rank
+    if want >= 400 && want <= 500 { return if have >= want && have <= 500 { have - want } else if have < want { far + want - have } else { 2 * far + have - want } }
+====
+    if want >= 401 && want <= 500 { return if have >= want && have <= 500 { have - want } else if have < want { far + want - have } else { 2 * far + have - want } }
+>>>>
+
+<<<< scootui/draw/strip.blood  # Text.lay
+            for y in std.num.max(0 - top, 0)..std.num.min(tile.height - top, g.bounds.height) {
+====
+            for y in std.num.min(0 - top, 0)..std.num.min(tile.height - top, g.bounds.height) {
+>>>>
+
+<<<< scootui/draw/control.blood  # Paint.button_width
+pub fn Paint.button_width(p: Paint, mut text: scootui.draw.text.Text, label: str) -> i64 { std.num.max(text.tracked(std.bytes.of_str(label), p.run(WORDS), p.tight()) + 2 * p.px(PAD), p.px(SIDE)) }
+====
+pub fn Paint.button_width(p: Paint, mut text: scootui.draw.text.Text, label: str) -> i64 { std.num.max(text.tracked(std.bytes.of_str(label), p.run(WORDS), p.tight()) - 2 * p.px(PAD), p.px(SIDE)) }
+>>>>
+
+<<<< scootui/draw/field.blood  # Field.capsule
+    if dark && !look.high_contrast { on.edge_light(body, scootui.draw.layer.Ink { color: scootui.draw.geom.rgb(255, 255, 255), alpha: 15 }) }
+====
+    if dark || !look.high_contrast { on.edge_light(body, scootui.draw.layer.Ink { color: scootui.draw.geom.rgb(255, 255, 255), alpha: 15 }) }
+>>>>
+
+<<<< scootui/draw/rows.blood  # Layer.fill_part
+        let ink = solid(scootui.draw.geom.mix(g.row(std.num.clamp(y - from, 0, rows - 1), rows), tint.color, tint.alpha))
+====
+        let ink = solid(scootui.draw.geom.mix(g.row(std.num.clamp(y - from, 0, rows + 1), rows), tint.color, tint.alpha))
+>>>>
+
+<<<< scootui/draw/avatar.blood  # seen
+        joined = c == 0x200d
+====
+>>>>
+
+<<<< scootui/draw/control.blood  # Paint.ring
+    on.stroke(body.grow(off + wide), wide, scootui.draw.layer.solid(p.look.accent))
+====
+>>>>
+
+<<<< scootui/draw/message.blood  # Message.paint
+    if m.shown.voice is .Some(v) && v.first() { under = std.num.max(last - m.line * m.shown.count(), first) }
+====
+    if m.shown.voice is .Some(v) && v.first() { under = std.num.min(last - m.line * m.shown.count(), first) }
+>>>>
+
+<<<< scootui/draw/field_words.blood  # paint_echo
+        on.fill(scootui.draw.layer.rounded(scootui.draw.geom.Rect { x, y: scootui.draw.geom.less(top + shape.height / 2, h / 2), w: to.ceil().to_i64(), h }, shape.px(4)), scootui.draw.layer.solid(look.accent))
+====
+        on.fill(scootui.draw.layer.rounded(scootui.draw.geom.Rect { x, y: scootui.draw.geom.less(top + shape.height / 2, h / 2), w: to.ceil().to_i64(), h }, shape.px(5)), scootui.draw.layer.solid(look.accent))
+>>>>
+
+<<<< scootui/draw/outline.blood  # weight
+            if start > peak || peak > end || start < 0 && end > 0 { continue }
+====
+            if start > peak && peak > end || start < 0 && end > 0 { continue }
+>>>>
+
+<<<< scootui/draw/field.blood  # Field.bare
+        capsule(mut on, scootui.draw.geom.Rect { x: x + shape.lead + i * shape.step, y: y + (shape.height - shape.dot) / 2, w: shape.dot, h: shape.dot }, look.foreground)
+====
+        capsule(mut on, scootui.draw.geom.Rect { x: x + shape.lead + i * shape.step, y: y - (shape.height - shape.dot) / 2, w: shape.dot, h: shape.dot }, look.foreground)
+>>>>
+
+<<<< scootui/draw/message.blood  # Message.show
+    if m.next.len() == 0 { return m.retire(now) }
+====
+>>>>
+
+<<<< scootui/draw/regions.blood  # shares
+    if index >= u16(d, store + 6) { return false }
+====
+>>>>
