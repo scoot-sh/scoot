@@ -450,3 +450,64 @@ test "a server whose numbers for windows make no sense is refused" {
         assert w.phase is .Lost != (mask == 0xffff || mask == 0x1f_ffff)
     }
 }
+
+test "what clients ask to be done with the screen or with this program's windows is not done" {
+    let t = toy()
+    t.create(APP, SOME)
+    t.map(APP, false)
+    t.run()
+    for id in [ROOT, frame_of(t, APP), t.w.us, t.w.settings, t.w.picks.picks[DRAGGED].window] {
+        assert id != 0
+        let (was, place, sent) = (t.w.windows.clone(), pane(t, id), t.w.out.sent)
+        // No lie: any client can have the server ask this.
+        t.said.push(packet(20, 0, t.seq, [ROOT, id]))
+        t.said.push(packet(19, 0, t.seq, [ROOT, id, 1]))
+        t.said.push(packet(23, 0, t.seq, [ROOT, id, 0, pair(7, 7), pair(9, 9), 15 << 16]))
+        t.run()
+        assert t.w.windows == was && pane(t, id) == place && t.w.out.sent == sent
+    }
+    assert framed(t, APP) && t.broken == ""
+}
+
+test "what a client says the server did is not believed" {
+    let t = toy()
+    t.w.picks.open = true
+    for id in [APP, OTHER] { t.create(id, SOME) }
+    let i = t.find(OTHER) ?? 0
+    t.panes[i].loose = true
+    for id in [APP, OTHER] { t.map(id, false) }
+    t.own(at(mut t, "CLIPBOARD"), OTHER)
+    t.run()
+    let (was, news) = (t.w.clone(), t.news.len())
+    // They do tell how far the server is.
+    was.seen = t.seq
+    let clipboard = at(mut t, "CLIPBOARD")
+    for id in [ROOT, APP, OTHER, 0x800001, frame_of(t, APP), t.w.us] {
+        for (kind, words) in [
+            (17u8, [ROOT, id, 0, 0, 0, 0, 0]), (19, [ROOT, id, 1, 0, 0, 0, 0]), (20, [ROOT, id, 0, 0, 0, 0, 0]), (22, [ROOT, id, 0, pair(7, 7), pair(9, 9), 1 << 16, 0]),
+            (23, [ROOT, id, 0, pair(7, 7), pair(9, 9), 15 << 16, 0]), (28, [id, WM_NAME, 9, 0, 0, 0, 0]), (30, [5, t.w.picks.picks[0].window, id, clipboard, FIRST_ATOM, WM_NAME, 0]),
+            (OWNERS, [ROOT, id, clipboard, 77, 77, 0, 0]),
+        ] { t.send(ROOT, SUBSTRUCTURE | REDIRECT, packet(kind, 0, t.seq, words)) }
+    }
+    t.run()
+    assert t.w == was && t.news.len() == news && t.broken == ""
+}
+
+test "the keys that are down are not taken for a number" {
+    for forged in [false, true] {
+        let t = toy()
+        t.create(APP, SOME)
+        t.map(APP, false)
+        // It is being read, and every answer is still to come.
+        while t.w.window(APP) is .None { if t.said.len() > 0 { t.deliver() } else { t.serve_one() } }
+        while t.said.len() > 0 { t.deliver() }
+        let keys = packet(11, 0xff, 0, [0xffffffff, 0xffffffff])
+        keys.put_u16_le(2, (t.seq + 5000).to_u16())
+        if forged { t.send(ROOT, SUBSTRUCTURE | REDIRECT, keys) } else { t.said.push(keys) }
+        let seen = t.w.seen
+        t.deliver()
+        assert t.w.seen == seen
+        t.run()
+        assert framed(t, APP) && t.w.seen <= t.seq && pane(t, APP).w == SOME.w
+    }
+}

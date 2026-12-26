@@ -363,3 +363,63 @@ test "who asked for what is no longer offered is told no" {
     t.run()
     assert told(mut t) == .Some(0) && t.broken == ""
 }
+
+/// What the window manager hears of a window.
+priv fn mask_of(t: Toy, id: u32) -> u32 { t.panes[t.find(id) ?? 0].mask }
+
+/// A client wants a copy put on any window, and it goes in parts: its id.
+priv fn begins_large(mut t: Toy, asker: u32, property: str) -> u32 {
+    t.convert(asker, t.atom("CLIPBOARD"), t.atom("text/html"), t.atom(property))
+    t.run()
+    let id = if t.news.try_pop() is .Some(News.Send(n)) { n } else { 0 }
+    t.w.give(id, bytes_of(PIECE))
+    t.w.give(id, [])
+    t.run()
+    id
+}
+
+test "a large copy to any window leaves what is heard of it as it was" {
+    let t = offering()
+    t.create(OWNER, Box4 { w: 50, h: 50 })
+    t.map(OWNER, false)
+    t.run()
+    for (asker, was) in [(ROOT, SUBSTRUCTURE | REDIRECT), (OWNER, PROPERTY), (ASKER, 0u32)] {
+        assert mask_of(t, asker) == was
+        let (one, two) = (begins_large(mut t, asker, "A"), begins_large(mut t, asker, "B"))
+        assert one != 0 && two != 0 && t.w.picks.outgoing.len() == 2 && mask_of(t, asker) == was | PROPERTY
+        // The word that it comes in parts, the one part, and the empty one.
+        for p in ["A", "B"] {
+            assert mask_of(t, asker) == was | PROPERTY
+            t.drop_prop(asker, t.atom(p))
+            t.run()
+            assert t.prop(asker, t.atom(p)) == bytes_of(PIECE)
+            t.drop_prop(asker, t.atom(p))
+            t.run()
+        }
+        assert t.w.picks.outgoing.is_empty() && mask_of(t, asker) == was
+    }
+    // Windows are still shown, and one that goes in the middle is left alone.
+    t.create(0x800001, Box4 { w: 50, h: 50 })
+    t.map(0x800001, false)
+    t.run()
+    assert t.w.window(0x800001) is .Some(x) && x.stand is .Framed(_)
+    let errors = t.errors
+    assert begins_large(mut t, ASKER, "A") != 0
+    t.destroy(ASKER)
+    t.run()
+    assert t.w.picks.outgoing.is_empty() && t.errors == errors && t.broken == ""
+}
+
+test "nobody has a copy put on a window of this side's" {
+    let t = offering()
+    t.create(OWNER, Box4 { w: 50, h: 50 })
+    t.map(OWNER, false)
+    t.run()
+    let frame = if t.w.window(OWNER) is .Some(x) { x.frame() } else { 0 }
+    for id in [frame, t.w.us, t.w.picks.picks[DRAGGED].window] {
+        let was = mask_of(t, id)
+        assert id != 0 && begins_large(mut t, id, "A") == 0
+        assert t.w.picks.outgoing.is_empty() && mask_of(t, id) == was && t.prop(id, t.atom("A")).is_empty()
+    }
+    assert mask_of(t, frame) == SUBSTRUCTURE | REDIRECT && t.broken == ""
+}
