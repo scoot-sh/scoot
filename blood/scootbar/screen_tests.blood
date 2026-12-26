@@ -155,3 +155,39 @@ test "a module is under the pointer only where the bar is, and nothing is once t
     assert o.under(50, 7) == Option<scootbar.module.Module>.Some(.Volume) && o.under(99, 7) is .Some(_)
     for (at, row) in [(45i64, 7i64), (100, 7), (-1, 7), (5, -1), (5, 30), (5, 400)] { assert o.under(at, row) is .None }
 }
+
+test "where the screen ends is known by its mode, its scale and the bar's width" {
+    let look = scootbar.style.Look {}
+    let none = scootbar.region.Area { x: 0, y: 0, width: 0, height: 0 }
+    let o = Screen.new(1, 1, 4)
+    o.mode = [1920, 1080]
+    o.width = 1920
+    o.height = 32
+    assert o.free(look) == none
+    o.device_scale = 120
+    assert o.free(look) == scootbar.region.Area { x: 0, y: 0, width: 1920, height: 540 }
+    o.stand.bottom = true
+    assert o.free(look) == scootbar.region.Area { x: 0, y: 32 - 540, width: 1920, height: 540 }
+    o.stand.bottom = false
+    // Beside a panel of 60, below windows.
+    o.width = 1860
+    assert o.free(look) == none
+    o.width = 1920
+    o.stand.layer = 1
+    assert o.free(look) == none
+    o.stand.layer = 2
+    // Turned, and with a scale by which a part of a pixel is left over.
+    o.turned = true
+    o.width = 1080
+    assert o.free(look) == scootbar.region.Area { x: 0, y: 0, width: 1080, height: 960 }
+    o.turned = false
+    o.mode = [1280, 800]
+    o.device_scale = 180
+    o.width = 853
+    assert o.free(look) == scootbar.region.Area { x: 0, y: 0, width: 854, height: 266 }
+    // The bar is 10 in from the left, 20 from the right and 5 from the top.
+    o.stand.margin = [5, 20, 0, 10]
+    o.width = 823
+    let f = o.free(look)
+    assert (f.x, f.y, f.width) == (-10, -5, 854)
+}

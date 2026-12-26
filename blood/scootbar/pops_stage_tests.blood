@@ -23,6 +23,10 @@ enum Thing {
     Keyboard
     Buffer { file: i32, clear: bool, width: i64, height: i64 }
     Callback
+    /// The bar's own surface, what makes pieces of it, and one.
+    Bar
+    Pieces
+    Piece { surface: u32 }
 }
 
 struct Face {
@@ -46,6 +50,12 @@ struct Face {
     wants: bool = false
     pictures: u64 = 0
     shows: u32 = 0
+    /// As a piece of the bar: where it is, and if it is there by the bar's word.
+    piece: u32 = 0
+    spot: Option<(i64, i64)> = .None
+    there: bool = false
+    /// It lets the pointer through.
+    deaf: bool = false
 }
 
 struct Compositor {
@@ -61,6 +71,8 @@ struct Compositor {
     /// How many regions there ever were, and frames asked for.
     regions: u64 = 0
     asked: u64 = 0
+    /// A piece went, and the bar has not said so yet.
+    owes: bool = false
     wrong: str = ""
 }
 
@@ -95,20 +107,21 @@ fn Compositor.hear(mut c: Compositor) needs { std.os.Libc, scootkit.sys.Sys } {
     while at + 8 <= all.len() && c.wrong == "" {
         let (id, head) = (std.bytes.load_u32_le(all, at), std.bytes.load_u32_le(all, at + 4))
         let size = (head >> 16).to_u64()
-        let words: [u32; 8] = [0; 8]
-        for k in 0..std.num.min((size - 8) / 4, 8) { words[k] = std.bytes.load_u32_le(all, at + 8 + 4 * k) }
+        let words: [u32; 9] = [0; 9]
+        for k in 0..std.num.min((size - 8) / 4, 9) { words[k] = std.bytes.load_u32_le(all, at + 8 + 4 * k) }
         c.take(id, head & 0xffff, words, size)
         at += size
     }
 }
 
-fn Compositor.take(mut c: Compositor, id: u32, op: u32, w: [u32; 8], size: u64) needs { std.os.Libc } {
+fn Compositor.take(mut c: Compositor, id: u32, op: u32, w: [u32; 9], size: u64) needs { std.os.Libc } {
     let thing = if id.to_u64() < c.things.len() { c.things[id.to_u64()] } else { Thing.None }
     match thing {
         .None => c.wrong = "request ${op} of ${id}, which is nothing"
         .Registry => {
             // The name, a string of 12 bytes, the version, the id.
-            if size != 8 + 4 + 4 + 12 + 4 + 4 { c.wrong = "bound something else" } else { c.put(w[6], .Shell) }
+            // Or one of 17 bytes, and so 20.
+            match size { 36 => c.put(w[6], .Shell), 44 => c.put(w[8], .Pieces), _ => c.wrong = "bound something else" }
         }
         .Compositor => if op == 0 {
             c.put(w[0], .Face)
@@ -187,6 +200,28 @@ fn Compositor.take(mut c: Compositor, id: u32, op: u32, w: [u32; 8], size: u64) 
             c.end(id)
         }
         .Callback => c.wrong = "request to a callback"
+        .Bar => {
+            if op != 6 { c.wrong = "bar request ${op}" }
+            for f in mut c.faces { if f.piece != 0 && f.spot is .Some(_) && f.pictures > 0 { f.there = true } }
+            c.owes = false
+        }
+        .Pieces => {
+            let .Some(f) = c.face(w[1]) else { return c.wrong = "a piece of no surface" }
+            if op != 1 || c.things[w[2].to_u64()] != .Bar || c.faces[f].role != 0 { c.wrong = "a piece of something else" }
+            c.put(w[0], .Piece { surface: w[1] })
+            c.faces[f].piece = w[0]
+            // It is given no size, and waits for none.
+            c.faces[f].acked = true
+        }
+        .Piece { surface } => {
+            let .Some(f) = c.face(surface) else { return c.wrong = "a piece outlived its surface" }
+            match op {
+                0 => { c.faces[f].piece = 0; c.owes = true; c.end(id) }
+                1 => c.faces[f].spot = .Some((w[0].to_i32().to_i64(), w[1].to_i32().to_i64()))
+                5 => {}
+                _ => c.wrong = "piece request ${op}"
+            }
+        }
         .Face => c.ask_face(id, op, w)
     }
 }
@@ -210,11 +245,11 @@ fn Compositor.show(mut c: Compositor, f: u64) needs { std.os.Libc } {
     }
 }
 
-fn Compositor.ask_face(mut c: Compositor, id: u32, op: u32, w: [u32; 8]) needs { std.os.Libc } {
+fn Compositor.ask_face(mut c: Compositor, id: u32, op: u32, w: [u32; 9]) needs { std.os.Libc } {
     let .Some(f) = c.face(id) else { return c.wrong = "no such surface" }
     match op {
         0 => {
-            if c.faces[f].role != 0 { c.wrong = "a surface went before its role" }
+            if c.faces[f].role != 0 || c.faces[f].piece != 0 { c.wrong = "a surface went before its role" }
             for frame in c.faces[f].frames { c.end(frame) }
             let _ = c.faces.try_remove(f)
             c.end(id)
@@ -233,7 +268,8 @@ fn Compositor.ask_face(mut c: Compositor, id: u32, op: u32, w: [u32; 8]) needs {
         }
         6 => {
             c.faces[f].commits += 1
-            if c.faces[f].commits == 1 {
+            if c.faces[f].piece != 0 && !(c.faces[f].deaf && c.faces[f].spot is .Some(_)) { c.wrong = "a piece nowhere, or in the way" }
+            if c.faces[f].commits == 1 && c.faces[f].piece == 0 {
                 if c.faces[f].popup == 0 || c.faces[f].attached != 0 { c.wrong = "a first commit that is not bare" }
                 c.faces[f].asked = true
             } else if (c.faces[f].attached == 0 && !c.faces[f].wants) || (c.faces[f].attached != 0) != (c.faces[f].damage > 0) { c.wrong = "a commit for nothing" }
@@ -252,7 +288,8 @@ fn Compositor.ask_face(mut c: Compositor, id: u32, op: u32, w: [u32; 8]) needs {
             if w[2] == 0 { c.wrong = "damage of nothing" }
             if w[3] > 0 { c.faces[f].damage += 1; c.faces[f].rows.push((w[1].to_i32().to_i64(), w[3].to_i64())) }
         }
-        5 | 8 => {}
+        5 => c.faces[f].deaf = w[0] != 0 && c.things[w[0].to_u64()] == .Region
+        8 => {}
         _ => c.wrong = "surface request ${op}"
     }
 }
@@ -293,10 +330,13 @@ fn stage(look: str) -> Stage needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys
     c.put(link.seat, .Seat)
     let layer = link.id(.Layer, 0)
     c.put(layer, .Layer)
+    let bar = link.id(.Surface, 0)
+    c.put(bar, .Bar)
     link.shell_name = .Some(77)
+    link.pieces_name = .Some(78)
     // A shipped look by its name, or the lines of one.
     let config = scootbar.config.parse(std.bytes.of_str(if look != "" && !look.contains("[") { scootui.test_looks.at(look)?.bar(scoot_look.Inputs {}) } else { "left = ['clock']\n[clock]\nformat = 'x'\n${look}" }))?
-    let order = Order { kind: .Menu, output: 9, layer, anchor: scootbar.region.Area { x: 10, y: 0, width: 40, height: 32 }, bottom: false, scale: 180, fine: true, letters: 14, dress: scootbar.sheet_paint.Dress.of(config.look, false) }
+    let order = Order { kind: .Menu, output: 9, layer, bar, anchor: scootbar.region.Area { x: 10, y: 0, width: 40, height: 32 }, bottom: false, scale: 180, fine: true, letters: 14, dress: scootbar.sheet_paint.Dress.of(config.look, false) }
     Stage { link, c, text, tile: scootkit.tile.Tile.new(), order }
 }
 
@@ -341,7 +381,7 @@ fn Stage.say(mut s: Stage, mut p: Pops, id: u32, opcode: u32, words: [u32]) -> S
 fn Stage.play(mut s: Stage, mut p: Pops, mut t: std.Tape) needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
     if s.c.faces.len() == 0 { return }
     let f = t.pick(s.c.faces.len())
-    if s.c.faces[f].popup == 0 { return }
+    if s.c.faces[f].popup == 0 && s.c.faces[f].piece == 0 { return }
     match t.pick(4) {
         0 => if s.c.faces[f].asked {
             let (popup, role) = (s.c.faces[f].popup, s.c.faces[f].role)
@@ -357,6 +397,6 @@ fn Stage.play(mut s: Stage, mut p: Pops, mut t: std.Tape) needs { std.os.Libc, s
                 s.c.end(frame)
             }
         }
-        _ => if t.pick(6) == 0 { if s.say(mut p, s.c.faces[f].popup, 1, [])? is .Over(kind) { p.close(mut s.link, kind) } }
+        _ => if t.pick(6) == 0 && s.c.faces[f].popup != 0 { if s.say(mut p, s.c.faces[f].popup, 1, [])? is .Over(kind) { p.close(mut s.link, kind) } }
     }
 }

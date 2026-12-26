@@ -13,6 +13,7 @@ priv fn Stage.drawn(mut s: Stage, mut p: Pops, now: u64) -> str needs { std.os.L
     if p.draw(mut s.link, mut s.text, mut s.tile, now)? is .Some(_) { return "no memory to draw in" }
     s.settle(mut p)?
     if s.c.wrong != "" { return s.c.wrong.clone() }
+    if s.c.owes || s.c.faces.any({ f => f.piece != 0 && f.pictures > 0 && !f.there }) { return "the bar did not say that a piece came or went" }
     // What is seen through is drawn with an alpha, and only that.
     for x in p.all {
         let .Some(f) = s.c.face(x.surface) else { continue }
@@ -137,6 +138,8 @@ priv fn storm(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.
     s.order.fine = t.pick(2) == 0
     s.order.scale = if s.order.fine { [120i64, 150, 180, 240][t.pick(4)] } else { [120i64, 240][t.pick(2)] }
     s.order.bottom = t.pick(2) == 0
+    // In some the screen's ends are not known, and a toast is a popup.
+    if seed % 4 != 3 { s.order.free = scootbar.region.Area { x: -100, y: -3000, width: 9000, height: 9000 } }
     tale.push("look ${look}, scale ${s.order.scale}, bottom ${s.order.bottom}")
     let (now, why): (u64, str) = (1, "")
     for step in 0..steps {
@@ -158,7 +161,7 @@ priv fn storm(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.
         why = s.c.wrong.clone()
         if s.c.faces.len() != 0 || p.all.len() != 0 || p.all.cap() != 0 || p.spare.rows.cap() != 0 { why = "something is left of what was closed" }
         // A seat before version 3 has no way to give a keyboard back.
-        for thing in s.c.things { if thing == .Region || (thing == .Keyboard && p.seat_version >= 3) || thing is .Buffer { .. } | .Pool { .. } | .Place { .. } | .Role { .. } | .Popup { .. } | .Viewport { .. } { why = "an object is left of what was closed" } }
+        for thing in s.c.things { if thing == .Region || (thing == .Keyboard && p.seat_version >= 3) || thing is .Piece { .. } | .Buffer { .. } | .Pool { .. } | .Place { .. } | .Role { .. } | .Popup { .. } | .Viewport { .. } { why = "an object is left of what was closed" } }
     }
     s.close()
     why

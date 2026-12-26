@@ -7,7 +7,7 @@ each setting once: flag, key in `bar.toml`, value, default and help.
 | About | Files |
 |---|---|
 | Popups | `sheet` (rows of words, a face, what a press does), `sheets` (which module has which), `sheet_plan`, `sheet_hand`, `sheet_paint`, `slide`, `pops` (the surfaces), `popups` |
-| Tooltips and toasts | `tip`, `toast`: the same kind of surface as a popup, with one enum of states |
+| Tooltips and toasts | `tip`, `toast`: the same kind of surface as a popup, with one enum of states. A toast is a subsurface of the bar, which needs no answer from the compositor, where that gives the same pixels (`Order.beside`, `Screen.free`), and else a popup |
 | D-Bus | `buses` is the only file with sockets: one session bus for media and tray, one system bus for bluetooth. `asking` says when to ask a program again, `gate` how often to draw |
 | Tray | `tray`, `tray_serve` (being the watcher), `tray_menu`, `tray_menus`, `tray_icon`, `tray_theme` |
 | Looks | `worn`, `fade`, `letters`, `looks` (the module). A look starts nothing anew: an open popup stays and wears it |
