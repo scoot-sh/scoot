@@ -15,7 +15,7 @@ test "an icon text names a theme icon, a file or nothing" {
 test "a picture's layout is checked before a byte is read" {
     let px: Vec<u8> = Vec.filled<u8>(64, 7)
     let good = Layout { width: 4, height: 4, stride: 16, alpha: true, bits: 8, channels: 4 }
-    assert picture(good, px) is .Some(_)
+    assert picture(good, px) is .Some(p) && p.rgba == px
     for bad in [Layout { width: 0, ..good }, Layout { height: 0, ..good }, Layout { width: -1, ..good }, Layout { stride: 15, ..good }, Layout { stride: 17, ..good },
         Layout { alpha: false, ..good }, Layout { bits: 16, ..good }, Layout { channels: 3, ..good }, Layout { height: 5, ..good }, Layout { width: 2049, ..good }, Layout { height: 0x7fffffff, stride: 0x7fffffff, ..good }] {
         assert picture(bad, px) is .None
@@ -32,6 +32,12 @@ test "a large picture shrinks to what a card shows, each pixel the mean of its o
     for y in 0..2 { for x in 0..256 { for c in 0..3 { px.push_byte((x / 2 + y * 2 + c).to_u8()) } } }
     let p = picture(Layout { width: 256, height: 2, stride: 768, alpha: false, bits: 8, channels: 3 }, px) ?? Picture { width: 0, height: 0, rgba: [] }
     assert p.width == 128 && p.height == 1 && p.rgba.len() == 512
+    // Of a tall one, too, and one pixel is wide enough.
+    let tall = picture(Layout { width: 1, height: 512, stride: 4, alpha: true, bits: 8, channels: 4 }, Vec.filled<u8>(2048, 200)) ?? Picture { width: 0, height: 0, rgba: [] }
+    assert tall.width == 1 && tall.height == 128 && tall.rgba.all({ v => v == 200 })
+    // The shorter side never loses its last part.
+    let nearly = picture(Layout { width: 129, height: 128, stride: 387, alpha: false, bits: 8, channels: 3 }, Vec.filled<u8>(387 * 128, 9)) ?? Picture { width: 0, height: 0, rgba: [] }
+    assert nearly.width == 128 && nearly.height == 128
     for x in 0..128 { assert p.rgba[x * 4] == (x + 1).to_u8() && p.rgba[x * 4 + 2] == (x + 3).to_u8() && p.rgba[x * 4 + 3] == 255 }
 }
 

@@ -66,6 +66,11 @@ priv fn sweep(dir: str) needs { std.sys.Clock, std.os.Libc } {
 
 priv fn download(url: str, part: str) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { Undrawn } {
     let argv: [str] = ["curl", "--fail", "--silent", "--location", "--max-redirs", "5", "--proto", "http,https", "--proto-redir", "http,https", "--connect-timeout", "10", "--max-time", "60", "--max-filesize", "${CACHED_AT_MOST}", "--stderr", "-", "--output", part.clone(), "--", url.clone()]
+    fetch_by(argv, url)?
+}
+
+/// Has `argv` fetch `url`, and says why it could not.
+priv fn fetch_by(argv: [str], url: str) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { Undrawn } {
     let child = scootkit.proc.work(argv, -1) catch { std.os.Errno { code } => fail unfetched("cannot run `curl` (curl): ${trouble(code)}") }
     let said: Vec<u8> = []
     let some: [u8; 1024] = [0; 1024]

@@ -68,7 +68,7 @@ pub fn Daemon.enter(mut b: Daemon, n: u64, drawn: Drawn) -> bool needs { std.sys
 /// else is put there.
 pub fn Daemon.leave(mut b: Daemon, n: u64) needs { std.os.Libc, scootkit.sys.Sys } {
     let .Some(p) = b.heads[n].play.clone() else { return }
-    p.child.kill()
+    p.child.dismiss(mut b.leaving)
     std.os.close_quiet(std.os.from_raw(p.file))
     for which in 0..2u64 { if p.shows == .Some(which) { b.heads[n].buffer = p.buffers[which] } else { b.d.destroy(p.buffers[which], 0) } }
     b.heads[n].play = .None

@@ -4,6 +4,8 @@ namespace scootbg
 
 /// How many pictures are drawn at once.
 const DRAWING: u64 = 3
+/// How many that were ended and are still there are too many to start another.
+const STUCK: u64 = 64
 
 pub fn Wish.content(w: Wish) -> Option<Content> {
     if w.lost { return .None }
@@ -61,7 +63,10 @@ pub fn Daemon.art_of(mut b: Daemon, w: Wish, size: Size) -> Option<u64> needs { 
     }
     let other = ""
     if b.section is .Some(s) { if picture.remote is .None { if s.file_at(picture.path, size) is .Some(file) { other = file } } }
-    b.arts.push(Art.start(w.made, picture, size, other))
+    if b.leaving.len() >= STUCK {
+        // The disk that they wait for may never answer.
+        b.arts.push(Art { made: w.made, size, stage: .Failed { why: "${STUCK} earlier drawings hang on a disk that does not answer" }, child: scootkit.proc.Child {} })
+    } else { b.arts.push(Art.start(w.made, picture, size, other)) }
     .Some(b.arts.len() - 1)
 }
 
@@ -230,13 +235,13 @@ pub fn Daemon.drop_arts(mut b: Daemon) needs { std.os.Libc, scootkit.sys.Sys } {
         i -= 1
         if b.is_used(b.arts[i]) { continue }
         b.d.destroy(b.arts[i].pool, 1)
-        b.arts[i].drop()
+        b.arts[i].drop(mut b.leaving)
         let _ = b.arts.try_remove(i)
     }
 }
 
 /// Lets what could not be drawn be tried again.
 pub fn Daemon.forget_failures(mut b: Daemon) needs { std.os.Libc, scootkit.sys.Sys } {
-    for a in mut b.arts { if a.stage is .Failed { .. } { a.drop() } }
+    for a in mut b.arts { if a.stage is .Failed { .. } { a.drop(mut b.leaving) } }
     b.arts.retain({ a => !(a.stage is .Failed { .. }) })
 }
