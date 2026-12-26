@@ -325,6 +325,22 @@ test "a card is picked on every pixel of it and on none beside it, and the wheel
     }
 }
 
+test "the gallery reads the keymap once it has the keyboard, and not with the first key" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("s") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                stage(dir)?
+                let ends = scootkit.sys.pair()?
+                let r = rig(dir, false, scootui.pretend.Compositor.new(ends.1, 120), ends)?
+                assert r.rest()?
+                r.c.focus_on(r.id)
+                assert r.rest()? && r.sh.hears_keys() && !r.sh.owes_keymap()
+                r.close()
+            }
+        }?
+    }
+}
+
 test "beside a second output the cards have the shape of the output they are on" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
         std.r#test.with_temp_dir("s") { dir =>
