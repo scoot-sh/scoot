@@ -1,0 +1,79 @@
+namespace scootbar.buses
+
+test "a menu that cannot end is left behind when the buses are let go" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        let b = Buses.off()
+        let leaving: Vec<scootkit.proc.Child> = []
+        b.menu = scootkit.proc.undying(5)?
+        let pid = b.menu.pid
+        b.close(mut leaving)
+        assert b.menu.pid == 0 && leaving.len() == 1 && leaving[0].pid == pid && leaving[0].over(false) is .None
+        let _ = scootkit.sys.Sys.kill(pid, 9)?
+        scootkit.proc.see_off(mut leaving)
+    }
+}
+
+priv fn dot(grey: u8) -> scootbar.tray_icon.Icon { scootbar.tray_icon.Icon { width: 1, height: 1, pixels: [grey, grey, grey, 255] } }
+
+priv fn put_png(path: str, grey: u8) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write(path, image.png_encode(image.Image { w: 1, h: 1, pixels: [grey, grey, grey, 255] }) ?? [])?
+}
+
+test "icons in the apps' own folders are waited for by nobody, and each comes to who asked last" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { std.r#test.with_temp_dir("icon") { dir =>
+        put_png("${dir}/theme.png", 9)?
+        let b = Buses.off()
+        b.placed.add(.Tray)
+        b.places = [dir.clone()]
+        let ask = scootbar.tray.Want { name: b"theme".to_vec(), dir: b"/own".to_vec() }
+        for num in 1u64..7 { b.tray.items.push(scootbar.tray.Item { num, id: [], service: [], path: [], registrant: [], want: .Some(ask.clone()), look: 1 }) }
+        // One without a folder of its own has its icon at once.
+        b.tray.items[5].want = .Some(scootbar.tray.Want { name: b"theme".to_vec() })
+        b.look_up()
+        assert b.tray.items[5].icons == [dot(9)] && b.seeks.len() == 4 && b.tray.items[4].want is .Some(_)
+        b.arm()
+        assert b.set == .Some(b.seeks[0].until)
+        // This test is the process that looks.
+        let ends: Vec<i32> = []
+        for k in 0..4 {
+            assert b.source(8 + k).0 == b.seeks[k].child.out && b.source(8 + k).2 == .Icon
+            b.seeks[k].child.kill()
+            let (ours, theirs) = std.os.unix_pair_nonblocking()?
+            b.seeks[k].child.out = std.os.into_raw(move theirs)
+            ends.push(std.os.into_raw(move ours))
+        }
+        let _ = b.ready(.Icon)
+        assert b.seeks.len() == 4 && !b.tray.items[0..5].any({ i => i.icons.len() > 0 })
+        let said = std.bytes.of_str("\u{1}\0\0\0\u{1}\0\0\0")
+        said.push_bytes([5, 5, 5, 255])
+        // The first finds one. The second changed its mind. The third finds none.
+        // The fourth hangs.
+        for k in 0..2 { std.os.write_raw_all(ends[k], said)? }
+        b.tray.items[1].look += 1
+        for k in 0..3 { std.os.close_quiet(std.os.from_raw(ends[k])) }
+        let _ = b.ready(.Icon)
+        assert b.tray.items[0].icons == [dot(5)] && b.tray.items[1].icons.len() == 0 && b.tray.items[2].icons == [dot(9)] && b.tray.items[3].icons.len() == 0
+        // There is room for the fifth now.
+        assert b.seeks.len() == 2 && b.tray.items[4].want is .None && b.seeks[1].num == 5
+        b.seeks[0].until = 0
+        let _ = b.ready(.Icon)
+        assert b.tray.items[3].icons == [dot(9)] && !b.seeks.any({ s => s.num == 4 })
+        std.os.close_quiet(std.os.from_raw(ends[3]))
+        // Asked again, the question before is dropped.
+        b.tray.items[4].want = .Some(ask.clone())
+        b.look_up()
+        b.tray.items[4].want = .Some(ask.clone())
+        b.look_up()
+        assert b.seeks.len() == 1
+        // With too many that hang, the themes alone are looked at.
+        for _ in 0..scootkit.proc.MOST_LEAVING { b.leaving.push(scootkit.proc.undying(4)?) }
+        b.tray.items[0].want = .Some(ask.clone())
+        b.look_up()
+        assert b.tray.items[0].icons == [dot(9)] && b.seeks.len() == 1
+        for c in b.leaving { let _ = scootkit.sys.Sys.kill(c.pid, 9) ?? 0 }
+        let leaving: Vec<scootkit.proc.Child> = []
+        b.close(mut leaving)
+        assert b.seeks.len() == 0 && b.leaving.len() == 0
+        scootkit.proc.see_off(mut leaving)
+    }? }
+}

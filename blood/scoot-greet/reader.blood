@@ -14,6 +14,8 @@ struct Reader {
     /// The one that runs, and the last one until it has ended.
     runs: Vec<scootkit.proc.Child> = []
     ends: Vec<scootkit.proc.Child> = []
+    /// Those that were killed, and may not be gone yet.
+    leaving: Vec<scootkit.proc.Child> = []
 }
 
 /// The screen was seen.
@@ -29,8 +31,9 @@ fn Reader.toggle(mut r: Reader) needs { std.sys.Env, std.sys.Fs, std.os.Libc, sc
 
 priv fn Reader.start(mut r: Reader) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     // It had its time to go.
-    for c in mut r.ends { if c.over(false) is .None { c.kill() } }
+    for c in mut r.ends { if c.over(false) is .None { c.dismiss(mut r.leaving) } }
     r.ends = []
+    if scootkit.proc.crowded(mut r.leaving) { return warn("screen reader: not started: too many of before cannot end") }
     let argv: Vec<str> = []
     for word in ["/proc/self/exe", READER, "${scootkit.sys.Sys.getpid()}"] { argv.push(word.clone()) }
     for word in r.command { argv.push(word.clone()) }

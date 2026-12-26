@@ -8,6 +8,8 @@ const SECOND: u64 = 1_000_000_000
 const FRAME: u64 = 16_000_000
 const FIRST: u64 = SECOND
 const LONGEST: u64 = 60 * SECOND
+/// How long one waits that may not start yet.
+const PUT_OFF: u64 = 5 * SECOND
 /// Lasting this long, the next wait is the first again.
 const STABLE: u64 = 30 * SECOND
 /// The most read once a command has ended.
@@ -122,8 +124,8 @@ pub fn Exec.keeps(e: Exec, name: str, text: str, command: Vec<str>, json: bool) 
     command.len() > 0
 }
 
-pub fn Exec.close(mut e: Exec) needs { std.os.Libc, scootkit.sys.Sys } {
-    e.child.kill()
+pub fn Exec.close(mut e: Exec, mut leaving: Vec<scootkit.proc.Child>) needs { std.os.Libc, scootkit.sys.Sys } {
+    e.child.dismiss(mut leaving)
     if e.timer >= 0 { std.os.close_quiet(std.os.from_raw(e.timer)) }
     e.timer = -1
     e.command.clear()
@@ -150,6 +152,14 @@ priv fn Exec.may_say(mut e: Exec, now: u64) -> bool {
     e.said = .Some(now)
     true
 }
+
+/// It would start now, and is not to: it asks again in a while.
+pub fn Exec.put_off(mut e: Exec, now: u64) needs { std.os.Libc, scootkit.sys.Sys } {
+    if e.may_say(now) { e.warn("not started: too many commands of before cannot end") }
+    e.rest(now, PUT_OFF)
+}
+
+pub fn Exec.runs(e: Exec) -> bool { e.child.pid != 0 }
 
 /// Something it waits for is there; true if it shows something new.
 pub fn Exec.ready(mut e: Exec, now: u64) -> bool needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {

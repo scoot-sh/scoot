@@ -270,7 +270,7 @@ if false
 >>>>
 
 <<<< scootbar/network_join.blood
-        stop(mut w.joining)
+        stop(mut w.joining, mut leaving)
 
 ====
 >>>>

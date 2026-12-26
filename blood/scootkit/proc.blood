@@ -237,6 +237,15 @@ pub fn Child.dismiss(mut c: Child, mut leaving: Vec<Child>) needs { std.os.Libc,
     c = Child {}
 }
 
+/// How many of a program's may be unable to end before it starts no more.
+pub const MOST_LEAVING: u64 = 8
+
+/// Whether so many still cannot end that it is no use to start another.
+pub fn crowded(mut leaving: Vec<Child>) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    if leaving.len() > 0 { reap(mut leaving) }
+    leaving.len() >= MOST_LEAVING
+}
+
 /// Lets go of those that are gone.
 pub fn reap(mut leaving: Vec<Child>) needs { std.os.Libc, scootkit.sys.Sys } {
     let i = leaving.len()

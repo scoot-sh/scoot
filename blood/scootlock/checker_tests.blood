@@ -74,12 +74,37 @@ test "the password reaches the checker, whole and once" {
     }
 }
 
+test "one that cannot be ended does not keep the lock, until there are too many" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let c = script("printf R >&0; exec sleep 60")
+        for i in 0..scootkit.proc.MOST_LEAVING {
+            assert c.start() == "" && c.answers(60_000)
+            c.stop()
+            // The script is gone soon; the one that is stuck stays.
+            scootkit.proc.see_off(mut c.leaving)
+            c.child = scootkit.proc.undying(4)?
+            let pid = c.child.pid
+            c.stop()
+            assert c.child.pid == 0 && c.leaving.len() == 1 && c.leaving[0].pid == pid && c.leaving[0].over(false) is .None
+            if i + 1 < scootkit.proc.MOST_LEAVING { let _ = scootkit.sys.Sys.kill(pid, 9)?; continue }
+            while c.leaving.len() < scootkit.proc.MOST_LEAVING { c.leaving.push(scootkit.proc.undying(4)?) }
+        }
+        assert c.start() != "" && c.socket == -1
+        for x in c.leaving { let _ = scootkit.sys.Sys.kill(x.pid, 9)? }
+        scootkit.proc.see_off(mut c.leaving)
+        assert c.start() == "" && c.answers(60_000)
+        c.stop()
+    }
+}
+
 test "one that takes its time is waited for, one that says something else is not used, and a new one ends the last" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let slow = script("sleep .2; printf R >&0; exec sleep 60")
         assert slow.start() == "" && slow.answers(60_000)
         let first = slow.child.pid
-        assert slow.start() == "" && slow.child.pid != first && !std.sys.Fs.exists("/proc/${first}")?
+        assert slow.start() == "" && slow.child.pid != first
+        scootkit.proc.see_off(mut slow.leaving)
+        assert !std.sys.Fs.exists("/proc/${first}")?
         slow.stop()
         let odd = script("printf N >&0; exec sleep 60")
         assert odd.start() == "" && !odd.answers(60_000) && odd.socket == -1
