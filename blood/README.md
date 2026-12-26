@@ -41,7 +41,8 @@ such as `scootbar/`:
 
 `scripts/blood-build` builds all programs as they are shipped, or those it is given, such as
 `scripts/blood-build scootbar`, into the folder it names: from nothing in about a minute, after
-an edit in a second or two. It is for your desk: what you ship, measure or report is built from
+an edit in a second or two. With `--quick` first they are not optimized: built from nothing in a third
+of the time, in a folder beside it, slower and twice the size. It is for your desk: what you ship, measure or report is built from
 nothing, as for tests (see below). What it keeps takes 2.2 GB for all of them.
 
 `bench/plants [LIST...]` plants the bugs of `bench/planted/` one at a time and tells which test

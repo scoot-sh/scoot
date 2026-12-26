@@ -59,4 +59,7 @@ try "code that does not compile" 1 "one later two later one later "
 grep -q nobody "$dir/out" || { bad=1; echo "FAILED: it does not say what is wrong"; }
 sed -i.old '/broken/d' two/main.blood
 try "mended" 0 "one third two third one third "
+../scripts/blood-build --quick one >"$dir/out" 2>&1 || { bad=1; cat "$dir/out"; }
+[ "$("$dir/stores/quick/bin/one" 2>&1)" = "one third" ] && ! cmp -s "$dir/stores/quick/bin/one" "$dir/stores/programs/bin/one" && [ ! -e "$dir/stores/quick/bin/the-second" ] &&
+    echo "ok: --quick, one of them, beside the shipped ones" || { bad=1; echo "FAILED: --quick"; }
 exit $bad

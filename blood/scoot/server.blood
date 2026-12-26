@@ -323,8 +323,7 @@ priv fn Server.watch(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: 
     s.crowd.begin()
     s.keep(mut turn, .Stop, stop)
     s.keep(mut turn, .Listener, if s.deaf_until <= now { s.listener } else { -1 })
-    s.desk.mind(now)
-    s.keep(mut turn, .Door, s.desk.server.listening())
+    s.keep(mut turn, .Door, s.desk.mind(now))
     s.keep(mut turn, .Tap, s.tap)
     if s.apart > 0 { for i in 0..s.lines.len() { if s.lines[i].apart { turn.on(s.lines[i].fd, if s.lines[i].stuck { scootkit.turn.IN | scootkit.turn.OUT } else { scootkit.turn.IN }, .Client(i)) } } }
     s.watch_fences(mut turn)

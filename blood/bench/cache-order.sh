@@ -27,7 +27,7 @@ pub fn main() -> u8 needs { std.sys.Host } {
     0
 }
 END
-    timeout 120 blood build "$mode" -o="$work/out" . > "$work/log" 2>&1 || { cat "$work/log"; exit 2; }
+    timeout 120 blood build "$mode" -o="$work/out" . > "$work/log" 2>&1 || { cat "$work/log"; echo "it was not built: proves nothing"; exit 2; }
     got=$("$work/out" 2>&1)
     echo "$mode g(${want%:*}) = $got, should be ${want#*:}"
     [ "$got" = "${want#*:}" ] || bad=1

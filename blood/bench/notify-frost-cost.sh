@@ -14,8 +14,8 @@ one() { # PROGRAM frosted|none
   for i in 1 2; do magick -seed $i -size 1920x1080 plasma:tomato-steelblue -strip $XDG_RUNTIME_DIR/$i.png; done; $BG set $XDG_RUNTIME_DIR/1.png > /dev/null
   bus; daemon $1 || exit 1; for i in 1 2 3; do tell app$i 0 "" "Number $i" "a line" 0 0 0; done; sleep 1
   local p q a b c d; read -r p q <<< "$("$1" msg stack | jq -r '[.cards[0,1].global|"\(.[0]+50),\(.[1]+30)"]|join(" ")')"
-  a=$(cpu); for i in $(seq 20); do m pointer move ${p/,/ } > /dev/null; sleep .03; m pointer move ${q/,/ } > /dev/null; sleep .03; done; b=$(cpu)
-  m pointer move 5 1000 > /dev/null; sleep .3; c=$(cpu); $BG set $XDG_RUNTIME_DIR/2.png > /dev/null; sleep .7; d=$(cpu)
+  a=$(cpu); for i in $(seq 20); do $M msg pointer move ${p/,/ } > /dev/null; sleep .03; $M msg pointer move ${q/,/ } > /dev/null; sleep .03; done; b=$(cpu)
+  $M msg pointer move 5 1000 > /dev/null; sleep .3; c=$(cpu); $BG set $XDG_RUNTIME_DIR/2.png > /dev/null; sleep .7; d=$(cpu)
   "$1" msg dismiss --all > /dev/null; sleep 1; local e=$(cpu); for i in 1 2 3 4 5; do tell app 0 "" "Number $i" "a line" 0 0 0; sleep .5; "$1" msg dismiss --all > /dev/null; sleep .5; done; local f=$(cpu)
   echo "$(((b - a) / 40000)) $(((d - c) / 1000)) $(((f - e) / 5000))"; kill $GP; wait $GP 2> /dev/null; leave
 }

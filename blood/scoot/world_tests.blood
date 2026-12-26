@@ -227,6 +227,41 @@ test "a viewport sets the size and must fit the buffer" {
     assert e.verdict() == (v, 2)
 }
 
+test "a viewport's source is unset by four times -1 only, and must be whole in both directions to set the size" {
+    for (x, y, w, h, code) in [(0i32, 0i32, 2560i32 + 128, 2560i32, 1u32), (0, 0, 2560, 2560 + 1, 1), (-256, 0, 2560, 2560, 0), (0, -256, -256, -256, 0), (-256, -256, 2560, -256, 0)] {
+        let e = up()
+        let v = e.g.fresh()
+        scoot.ask.wp_viewporter_get_viewport(mut e.g.out, VIEWPORTS, v, e.s)
+        scoot.ask.wp_viewport_set_source(mut e.g.out, v, x, y, w, h)
+        scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+        assert e.verdict() == (v, code)
+    }
+    let e = up()
+    let v = e.g.fresh()
+    scoot.ask.wp_viewporter_get_viewport(mut e.g.out, VIEWPORTS, v, e.s)
+    for x in [2560i32, -256] {
+        scoot.ask.wp_viewport_set_source(mut e.g.out, v, if x > 0 { 0 } else { x }, if x > 0 { 0 } else { x }, x, x)
+        scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+        assert e.go() == "" && e.w.size(0, e.slot()) == (if x > 0 { Extent { w: 10, h: 10 } } else { Extent { w: 100, h: 100 } })
+    }
+}
+
+test "what changed in a stretched picture is redrawn to its last pixel, and what is mixed beside it" {
+    let from = Rect.sized(0, 0, 10, 10)
+    for (w, h) in [(40i64, 30i64), (10, 10), (7, 3)] {
+        let to = Rect.sized(100, 200, w, h)
+        for x in 0i64..10 {
+            for y in 0i64..10 {
+                let r = stretched(Rect { x0: x, y0: y, x1: 10, y1: 10 }, from, to, true)
+                assert r.x1 > to.x1 && r.y1 > to.y1 && r.x0 < 100 + x * w / 10 && r.y0 < 200 + y * h / 10
+                let near = stretched(Rect { x0: 0, y0: 0, x1: x + 1, y1: y + 1 }, from, to, true)
+                // The pixel after it takes some of its color.
+                assert near.x1 > 100 + (x + 1) * w / 10 + w / 20 && near.y1 > 200 + (y + 1) * h / 10 + h / 20
+            }
+        }
+    }
+}
+
 test "scale and turning change a surface's size" {
     let e = up()
     scoot.ask.wl_surface_set_buffer_scale(mut e.g.out, e.s, 2)
@@ -482,6 +517,11 @@ test "layer surfaces go where they are anchored" {
     let room = Rect.sized(0, 0, 100, 80)
     let k = Wish { size: Extent { w: 20, h: 10 } }
     assert k.place(room) == Rect.sized(40, 35, 20, 10)
+    // A margin beside an edge it is not anchored to moves nothing.
+    k.margin = [9, 0, 30, 0]
+    assert k.place(room) == Rect.sized(40, 35, 20, 10)
+    k.margin = [0, 30, 0, 9]
+    assert k.place(room) == Rect.sized(40, 35, 20, 10)
     k.anchor = 1 | 8
     k.margin = [5, 6, 7, 8]
     assert k.place(room) == Rect.sized(74, 5, 20, 10)
@@ -601,6 +641,33 @@ test "the pointer goes to what is under it, in its own coordinates" {
     assert !e.w.seat.pointer.is_some()
     e.w.point(10, 13.0, 13.0)
     assert e.w.seat.pointer.is_some()
+}
+
+test "a region that takes the place of one that is gone is nobody else's" {
+    let e = up()
+    let r = e.g.fresh()
+    scoot.ask.wl_compositor_create_region(mut e.g.out, COMPOSITOR, r)
+    scoot.ask.wl_region_destroy(mut e.g.out, r)
+    assert e.go() == ""
+    let (all, none) = (e.g.fresh(), e.g.fresh() + 1)
+    scoot.ask.wl_compositor_create_region(mut e.g.out, COMPOSITOR, all)
+    scoot.ask.wl_compositor_create_region(mut e.g.out, COMPOSITOR, none)
+    scoot.ask.wl_region_add(mut e.g.out, all, 0, 0, 100, 100)
+    scoot.ask.wl_surface_set_input_region(mut e.g.out, e.s, none)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == ""
+    e.w.point(1, 40.0, 40.0)
+    assert !e.w.seat.pointer.is_some()
+}
+
+test "a window whose picture has a border of its own is drawn, and pointed at, from where its frame begins" {
+    let e = up()
+    scoot.ask.xdg_surface_set_window_geometry(mut e.g.out, e.x, 10, 20, 60, 70)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == ""
+    let at = e.w.windows[0].slot
+    e.w.point(1, at.x0.to_f64() + 1.0, at.y0.to_f64() + 2.0)
+    assert e.w.seat.pointer.is_some() && (e.w.seat.told_x, e.w.seat.told_y) == (11.0, 22.0)
 }
 
 test "a held button keeps the pointer with its window" {

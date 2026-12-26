@@ -69,8 +69,9 @@ bloodtest list --since main     # what this branch can have broken
 
 For `blood/` use `scripts/blood-test`: it also leaves out what did not change since it
 passed from nothing (`blood/TESTS.md`).
-Both are for your desk; CI decides by `ci.yml`'s own filter. A change to a look, a
-shell script or `flake.nix` makes bloodtest run everything.
+Both are for your desk; CI decides by `ci.yml`'s own filter. A change to a look makes
+bloodtest run everything. Where it cannot tell what a test reads it runs that test at
+every edit; `bloodtest.rules` says it for a few, and must name all that they read.
 
 On Linux the shell also carries what `scripts/smoke-test.sh` drives (`foot`,
 `jq`, ImageMagick, `wayland-info`), sets `$XDG_RUNTIME_DIR` when the box has

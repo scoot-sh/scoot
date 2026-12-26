@@ -224,13 +224,29 @@ with the whole machine, not in turns.
 | After an edit in what programs share | 21 to 26, not run | 11 to 22, run |
 | The bar's tests built and run after an edit in it * | 18.4 | 2.1 |
 | All programs as they ship, from nothing | the compositor alone is not done after 184 | 54 to 74 |
-| Rust set to build fast, Blood as it ships: from nothing * | 129 | 102 |
-| the same after an edit in the bar * | 2.0 | 1.4 |
-| after an edit in the compositor * | 10.4 | 1.4 |
-| after an edit in what programs share * | 2.5 | 2.7 |
 
-- "Set to build fast" is less optimized, in 256 parts and with all that makes an edit quick: not a program one would ship.
-  Against it Blood has no lead after an edit in what programs share. That is open.
+For trying an edit both can build all programs quicker than they ship. Five rounds in turns, on nine cores that others used
+too, so the clock is rough; seconds by the clock, and of processor time in brackets. From nothing is one round.
+
+| After | Rust, set to build fast | Blood, `--quick` | Blood as it ships |
+|---|---|---|---|
+| nothing kept | 162 (720) | 44 (285) | 144 (582) |
+| no change | 0.8 (0.2) | 0.2 (0.7) | 0.3 (0.7) |
+| an edit in the bar | 2.0 (1.9) | 1.3 (2.5) | 2.1 (3.4) |
+| an edit in what only the shell apps share | 2.2 (5.0) | 1.8 (2.8) | 1.8 (3.6) |
+| an edit in the fade of the compositor, the bar and the wallpaper | 5.3 (10.9) | 3.9 (5.0) | 5.6 (6.5) |
+| an edit in the compositor | 9.7 (10.1) | 1.8 (3.5) | 2.8 (4.4) |
+
+- Rust's is less optimized, in 256 parts and with all that makes an edit quick. `scripts/blood-build --quick` is not optimized
+  at all: its compositor starts in 8.5 ms and not 6.0, and takes 17.3 MB and not 13.8. The wallpaper scales a picture in
+  85 ms and not 18.
+- By the clock the edits in the bar, in the shell apps' code and in the shared fade are not proven to be quicker than Rust's.
+  After an edit in the bar, and after none, Blood takes more processor time: it looks through all ten programs.
+- An earlier table had 2.5 s for Rust and 2.7 s for Blood after a shared edit. Rust's was then in code that its compositor does
+  not use, Blood's in code that it does. Now both edit the same function.
+- Of an edit in the fade the compositor alone takes 1.6 s, side by side with the bar's 1.0; the other eight look for a tenth of a
+  second each and write nothing. The 1.6 s are Blood's own: 0.5 to compile the one part of 197 that changed, 0.4 to check, 0.3
+  to find and write that part, 0.1 to link. The script adds about 0.1 s.
 - The two suites are not of the same size: their rows are how long one waits to hear that all is well, not the cost of a
   test. Three of Rust's tests failed on this machine; why was not looked into.
 
@@ -284,7 +300,7 @@ merges last runs `order.sh`.
 
 - Level, not won: the rows without "win" in the table of the popups, and the slowest hundredth of answers beside five
   connections that say nothing.
-- After an edit in what programs share, Rust set to build fast takes no longer than Blood (one round, 2.5 s and 2.7 s).
+- After three of four kinds of edits Blood's quick build is not proven quicker by the clock than Rust's; a quiet machine must tell.
 
 ## Still shaped like Rust, or missing
 

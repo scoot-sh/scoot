@@ -17,14 +17,12 @@ pub layer Zone.Here: Zone needs { std.sys.Clock } {
 
 /// What the loop waits for.
 @derive(Copy, Eq)
-priv enum Who { Bus, Wall, Door, Client(u64), Rule(u64), Bar, BarWatch, BarTime, Card, Hurry, Rest, Screen, Redraw, Center, Toast, Stalled, Scoot, Frost, Source, SourceTime, Icons, IconsTime }
+priv enum Who { Bus, Wall, Door, Client(u64), Rule(u64), Bar, BarWatch, BarTime, Card, Hurry, Screen, Redraw, Center, Toast, Stalled, Scoot, Frost, Source, SourceTime, Icons, IconsTime }
 
 /// Commands of rules running at once.
 priv const MAX_RUNNING: u64 = 4
 /// How long scoot may take to name its windows, in nanoseconds.
 priv const SEEK: u64 = 100_000_000
-/// How long the socket rests when no more clients can be taken in.
-priv const REST: u64 = 1000
 /// The margin around the cards when no scoot says its gap.
 priv const USUAL_GAP: i64 = 12
 
@@ -369,8 +367,9 @@ priv fn House.visit(mut h: House, id: u32, token: str, t: Now) needs { std.sys.E
 priv fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
     turn.clear()
     turn.on(h.link.socket, h.link.wants(), .Bus)
-    turn.on(h.server.listening(), scootkit.turn.IN, .Door)
-    if h.server.sweep(std.perf.now_ns()) is .Some(ns) { turn.wake(.Stalled, ns) } else { turn.still(.Stalled) }
+    let (door, stalled) = h.server.expect(std.perf.now_ns())
+    turn.on(door, scootkit.turn.IN, .Door)
+    if stalled is .Some(ns) { turn.wake(.Stalled, ns) } else { turn.still(.Stalled) }
     for i in 0..h.server.len() {
         let want = h.server.interest(i)
         turn.on(want.fd, want.events, .Client(i))
@@ -397,7 +396,6 @@ priv fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { st
     alarm(mut turn, .Card, h.s.desk.due())
     alarm(mut turn, .BarTime, h.feed.due())
     alarm(mut turn, .Hurry, if h.s.waits() { .Some(now().at + 10) } else { .None })
-    if h.server.listening() < 0 { alarm(mut turn, .Rest, .Some(now().at + REST)) }
     if h.s.quiet.wake != h.wall_at {
         h.wall_at = h.s.quiet.wake
         // Far away is never: the clock being set still wakes it.
@@ -427,7 +425,6 @@ priv fn House.woke(mut h: House, who: Who, how: u32) needs { std.sys.Fs, std.sys
         // What these are for is done as the turn settles.
         .BarTime | .Card | .Hurry | .Redraw | .Center | .Toast | .Stalled | .Icons | .IconsTime => {}
         .Screen => h.listening = true
-        .Rest => h.server.rested()
         .Scoot => h.hear_scoot()
         .Frost => h.screen[0].see_frost()
         .Source => { if h.seeking.len() > 0 {

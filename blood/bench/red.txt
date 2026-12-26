@@ -51,7 +51,7 @@ verdict bg-daemon.sh: bash bg-daemon.sh $HOST/scoot $OLD/scootbg $IT/scootbg bg-
 verdict bg-pictures.sh: bash bg-pictures.sh $OLD/scootbg $IT/scootbg 2
 verdict bg-room.py: python3 bg-room.py $PROGRAMS/scoot $IT/scootbg
 verdict bg-storm.py: python3 bg-storm.py $PROGRAMS/scoot $IT/scootbg 1 3
-needs bg-ways.sh (nix and the Rust sources in TREE): bash bg-ways.sh $TREE $AT 40
+needs bg-ways.sh (nix and the Rust sources in TREE): PATH=$IT:$BARE bash bg-ways.sh $TREE $AT 40
 # [the lock]
 verdict lock-parity.sh: SCOOT=$HOST/scoot OUT=$AT/out bash lock-parity.sh $OLD/lock-probe $IT/lock-probe idle typed
 verdict lock-hosts.sh: OUT=$AT/out bash lock-hosts.sh $PROGRAMS/lock-probe $OLD/scoot $IT/scoot idle typed
@@ -90,13 +90,13 @@ verdict scoot-texts.sh: bash scoot-texts.sh $OLD/scoot $IT/scoot
 verdict session-live.sh: bash session-live.sh $OLD/scoot $IT/scoot $LOOKS
 verdict stalled.py: python3 stalled.py $IT/scoot
 verdict typing-signs.py: python3 typing-signs.py $IT/scoot
-needs compositor-fence.py (vgem and root): CARD=$VGEM bash no-card.sh python3 $HERE/compositor-fence.py $OLD/scoot $IT/scoot $VGEM
+needs compositor-fence.py (vgem and root): CARD=$VGEM bash no-card.sh python3 $HERE/compositor-fence.py $OLD/scoot $IT/scoot /tmp/blood-fence-card
 needs compositor-video.sh (GStreamer in GSTBIN and GSTPLUG): bash no-card.sh bash $HERE/compositor-video.sh $IT/scoot
-needs cursor-shapes.sh (nix and the Rust sources in TREE): bash cursor-shapes.sh $TREE $AT/out
+needs cursor-shapes.sh (nix and the Rust sources in TREE): PATH=$IT:$BARE bash cursor-shapes.sh $TREE $AT/out
 needs far-tools.sh (nix, for wayvnc, wtype and wlrctl): bash far-tools.sh $OLD/scoot $IT/scoot
 needs gpu-absent.py (a compiler and Mesa): bash no-card.sh python3 $HERE/gpu-absent.py $OLD/scoot $IT/scoot
 needs gpu-outputs.py (REFUSE_SO and a GPU): bash no-card.sh python3 $HERE/gpu-outputs.py $OLD/scoot $IT/scoot
-needs seat.py (STANDIN_SO, which standin/make.sh builds): MSG=$PROGRAMS/scoot python3 seat.py $IT/scoot starts
+needs seat.py (STANDIN_SO, which standin/make.sh builds): MSG=$PROGRAMS/scoot python3 seat.py $IT/scoot pointing two plugs
 needs seat-talk.py (STANDIN_SO): python3 seat-talk.py $OLD/scoot $IT/scoot
 needs vkms-colors.py (vkms, root and REFUSE_SO): python3 vkms-colors.py $IT/scoot
 needs vkms-hostile.py (vkms, root and REFUSE_SO): python3 vkms-hostile.py $IT/scoot 1
@@ -120,12 +120,22 @@ verdict ctl/live.pl: perl ctl/live.pl --quick $OLD/scoot $IT/scoot $(command -v 
 verdict ctl/same.sh: PROBE_RUST=$RUST/ctl-probe bash ctl/same.sh 1 200 $PROGRAMS/ctl-probe $IT/ctl-probe
 # [several programs]
 verdict at-rest.py: ONLY=list python3 at-rest.py $PROGRAMS/scoot $IT/scootbar $IT/scootnotify $IT/scootlaunch
+verdict door.py: python3 door.py $PROGRAMS/scoot scoot=$IT/scoot bar=$IT/scootbar notify=$IT/scootnotify bg=$IT/scootbg looks=$IT/scootlaunch
 verdict ends.sh: bash ends.sh $OLD $IT
 verdict log-lines.py: python3 log-lines.py $OLD $IT
 needs spare-letters.py (WIDE, a font with Chinese letters): python3 spare-letters.py $IT $FONT $WIDE
 verdict wear-live.sh: WEAR=afterglow SCOOT=$RUST/scoot bash wear-live.sh $OLD $IT $LOOKS $AT/out
 verdict wire-tap.py: python3 wire-tap.py $OLD $IT bare
-verdict hostile/run.sh: SEED=1 SECONDS_EACH=5 bash hostile/run.sh $IT control bus
+verdict hostile/run.sh (control): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT control:empty_lines
+verdict hostile/run.sh (bus): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT bus:one,questions
+verdict hostile/run.sh (wire): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT wire:layers_plain
+verdict hostile/run.sh (wild): SEED=1 SECONDS_EACH=20 KEEP=$AT bash hostile/run.sh $IT wild
+verdict hostile/run.sh (look): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT look:plain
+verdict hostile/run.sh (font): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT font
+verdict hostile/run.sh (fontfuzz): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT fontfuzz
+verdict hostile/run.sh (picture): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT picture:plain
+verdict hostile/run.sh (entry): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT entry
+verdict hostile/run.sh (svgfuzz): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT svgfuzz
 needs parity.py (the Rust sources in TREE): python3 parity.py $TREE $OLD $IT
 # [parts of programs, by probes]
 verdict a11y.sh: bash a11y.sh $IT/a11y-probe $OLD/a11y-probe 3 20 5
@@ -145,11 +155,11 @@ verdict numbers-test.sh: NUMBERS=$IT/outside-numbers.py bash numbers-test.sh
 verdict leaves-test.sh: LEAVES=$IT/leaves.py bash leaves-test.sh
 verdict stopped-test.py: python3 stopped-test.py $IT
 verdict order-test.sh: bash order-test.sh $IT/link.sh
-verdict plants-test.sh: PLANTS=$IT/plants bash plants-test.sh
+verdict plants-test.sh: QUICK=1 PLANTS=$IT/plants bash plants-test.sh
 verdict pretended-test.sh: ASK=$IT/pretended.sh bash pretended-test.sh
 verdict version.sh: bash version.sh $IT/label.sh
-verdict walks.sh: PATH=$IT:$BARE bash walks.sh
-verdict order-storms.sh: PATH=$IT:$BARE bash order-storms.sh 1 1 scootlaunch/looks/gallery_storm_tests.blood
+verdict walks.sh: PATH=$IT:$BARE bash walks.sh scoot/grip_tests.blood
+verdict order-storms.sh: SCOOT_TEST_LOOKS=$LOOKS PATH=$IT:$BARE bash order-storms.sh 1 1 scootlaunch/looks/gallery_storm_tests.blood
 apart red-test.sh: it is this
 apart plants: plants-test.sh runs it on programs that are wrong
 apart names.py: it looks at names in the sources

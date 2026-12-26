@@ -107,12 +107,12 @@ test "the review for a program says all that the one for a person says" {
     let calm = Offered { def: scoot_look.Target { name: "u", output: "u.conf", template: "y" }, manifest: [], template: "" }
     assert pack_json([t, calm], false, ["n"]) == "{\"added\":false,\"notes\":[\"n\"],\"targets\":[{\"name\":\"t\",\"output\":\"t.conf\",\"reload\":{\"argv\":[\"r\"],\"timeout_secs\":7},\"template\":\"a\\n\",\"template_file\":\"x\"},{\"name\":\"u\",\"output\":\"u.conf\",\"reload\":null,\"template\":\"\",\"template_file\":\"y\"}]}"
     // Letters of any script are shown, and signs that cannot be mistaken.
-    for c in [0xe4u32, 0x3b1, 0x4e2d, 0xa1, 0xbf, 0xd7, 0xf7, 0x2010, 0x2027, 0x205e, 0x20ac, 0x2190, 0x23ff, 0x2500, 0x27bf, 0x3001, 0x303f] {
+    for c in [0xe4u32, 0x3b1, 0x4e2d, 0xa1, 0xbf, 0xd7, 0xf7, 0x2010, 0x2027, 0x2030, 0x205e, 0x20a0, 0x20bf, 0x2190, 0x23ff, 0x2500, 0x27bf, 0x3001, 0x303f] {
         let s = ""
         s.push_scalar(std.text.Char(c))
         assert spelled(s) == s
     }
-    for c in [0x2028u32, 0x202f, 0x205f, 0x3000, 0x1160, 0xffa0, 0xa0] {
+    for c in [0x200fu32, 0x2028, 0x202f, 0x205f, 0x2400, 0x3000, 0x1160, 0xffa0, 0xa0] {
         let s = ""
         s.push_scalar(std.text.Char(c))
         assert spelled(s) == escaped(c)

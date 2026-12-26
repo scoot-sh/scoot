@@ -1,0 +1,6 @@
+# For bloodtest (dev/README.md): what these files read, where it cannot tell by itself.
+# A rule that leaves something out hides a failure, so each names all that its file reads.
+reads  blood/scoot-protocols/made_tests.blood -> blood/scoot-protocols/** blood/scoot/protocol/**
+reads  lab/scripts/look-leaves.py             -> looks/** docs/examples/** addons/looks/** addons/examples/**
+reads  scripts/scootbar-bench/bench.py        -> scripts/scootbar-bench/** scripts/scootbg-bench/** crates/scootbar/** flake.nix flake.lock
+reads  scripts/check-scootgreet-unsafe        -> crates/** Cargo.toml Cargo.lock

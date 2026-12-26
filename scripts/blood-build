@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# blood-build [PROGRAM...]: the programs of scoot as they are shipped, or those named, such
-# as `scootbar`, side by side, into the folder that it names at the end, or that
-# BLOOD_PROGRAMS names.
+# blood-build [--quick] [PROGRAM...]: the programs of scoot as they are shipped, or those named,
+# such as `scootbar`, side by side, into the folder that it names at the end, or that
+# BLOOD_PROGRAMS names. --quick does not optimize them: built sooner, but slower and larger,
+# to try an edit. They go into a folder of their own.
 #
 # Each has a folder of its own for what Blood keeps. Blood finds in a folder only what its
 # last build needed: programs that share one drive each other out, and an edit in the bar
@@ -14,10 +15,11 @@
 # What it keeps lies in Blood's cache folder. scripts/blood-trim keeps that small, for all
 # checkouts together, and says how to delete it.
 set -euo pipefail
-case ${1-} in -h | --help) sed -n '2,17s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
+case ${1-} in -h | --help) sed -n '2,18s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
+quick=; [ "${1-}" != --quick ] || { quick=1; shift; }
 trim=$(cd "$(dirname "$0")" && pwd)/blood-trim
 cd "$(dirname "$0")/../blood"
-to=${BLOOD_DB:-$("$trim" --where)}/programs
+to=${BLOOD_DB:-$("$trim" --where)}/$([ -n "$quick" ] && echo quick || echo programs)
 bin=${BLOOD_PROGRAMS:-$to/bin}
 mkdir -p "$bin" "$to/log"
 
@@ -44,8 +46,9 @@ if [ ${#names[@]} -eq 0 ] || { [ $# -gt 0 ] && [ ${#names[@]} -ne $# ]; }; then
 fi
 
 build() {
-    local s=$SECONDS r=0
-    BLOOD_DB=$to/kept-${names[$1]} blood build "${entries[$1]}" --release --opt "${opts[$1]}" -o "$bin/${names[$1]}" >"$to/log/${names[$1]}" 2>&1 || r=$?
+    local s=$SECONDS r=0 how=(--release --opt "${opts[$1]}")
+    [ -z "$quick" ] || how=(--dev)
+    BLOOD_DB=$to/kept-${names[$1]} blood build "${entries[$1]}" "${how[@]}" -o "$bin/${names[$1]}" >"$to/log/${names[$1]}" 2>&1 || r=$?
     [ $r = 0 ] || cat "$to/log/${names[$1]}"
     echo "${names[$1]}: $([ $r = 0 ] && echo built || echo "failed with $r"), $((SECONDS - s)) s"
     return $r

@@ -41,7 +41,7 @@ for of in "$cache"/v1/ws/*/origin "$cache"/scoot/*/origin; do
 done
 # Each run writes into k2-cache, so its date is when the store was last used.
 all=()
-for used in "$cache"/v1/ws/*/f*/k2-cache "$cache"/scoot/*/tests/*/k2-cache "$cache"/scoot/*/programs/*/k2-cache; do [ ! -d "$used" ] || all+=("$used"); done
+for used in "$cache"/v1/ws/*/f*/k2-cache "$cache"/scoot/*/tests/*/k2-cache "$cache"/scoot/*/programs/*/k2-cache "$cache"/scoot/*/quick/*/k2-cache; do [ ! -d "$used" ] || all+=("$used"); done
 sum=0
 if [ ${#all[@]} -gt 0 ]; then
     # shellcheck disable=SC2012 # The names are ours: no line breaks.

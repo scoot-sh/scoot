@@ -131,4 +131,9 @@ def main():
     for path, w in sorted(worst.items(), key=lambda x: -x[1][0])[:SHOW]: print(f"  {w[1]} px, {w[2]} pixels, up to {w[3]} {w[4]} {path}")
 
 
-if __name__ == "__main__": main()
+    # Of thousands of icons, one in a hundred may look different; none at all was not looked at.
+    if not any(not r[2] for r in rows): print("no icon was held against Rust: proves nothing"); return 75
+    return int(len(odd) * 100 > len(paths))
+
+
+if __name__ == "__main__": sys.exit(main())
