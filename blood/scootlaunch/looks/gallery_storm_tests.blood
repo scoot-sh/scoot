@@ -281,3 +281,91 @@ test "agents ask and watch, only so many, and what they are told is passed on" {
         }?
     }
 }
+
+test "a card is picked on every pixel of it and on none beside it, and the wheel goes one on with each notch" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("s") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                stage(dir)?
+                let ends = scootkit.sys.pair()?
+                let r = rig(dir, false, scootui.pretend.Compositor.new(ends.1, 180), ends)?
+                assert r.rest()?
+                let (last, seen) = (r.app.m.shown.len().to_i64() - 1, 0u64)
+                for i in 0..last + 1 {
+                    for (right, by) in [(false, -1i64), (false, 0), (true, -1), (true, 0)] {
+                        r.app.m.focus = (if i == last { 0 } else { i + 1 }).to_u64()
+                        r.app.settle(r.sh)
+                        let c = if r.app.place is .Some(g) { g.card(i) } else { scootui.draw.geom.NONE }
+                        if c.is_empty() { continue }
+                        let x = (if right { c.right() } else { c.x }) + by
+                        r.c.point(r.id, x + GAP, c.y + 5)
+                        r.c.button(0x110, true)
+                        r.c.button(0x110, false)
+                        r.c.serve()
+                        r.pass(0)?
+                        r.pass(0)?
+                        if (r.app.m.focus.to_i64() == i) != c.holds(x, c.y + 5) { std.r#test.fail_msg("card ${i}, at ${x}: focus ${r.app.m.focus}") }
+                        if c.holds(x, c.y + 5) && x > 256 { seen += 1 }
+                    }
+                }
+                assert seen > 0
+                r.app.m.focus = 2
+                r.c.point(r.id, 60, 60)
+                for (by, focus) in [(60i64, 2u64), (60, 3), (240, 5), (-119, 5), (-1, 4), (-360, 1)] {
+                    r.c.wheel(by)
+                    r.c.serve()
+                    r.pass(0)?
+                    r.pass(0)?
+                    if r.app.m.focus != focus { std.r#test.fail_msg("after ${by}: ${r.app.m.focus}") }
+                }
+                r.close()
+            }
+        }?
+    }
+}
+
+test "beside a second output the cards have the shape of the output they are on" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("s") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                stage(dir)?
+                let places: Vec<Place> = []
+                for more in [false, true] {
+                    let ends = scootkit.sys.pair()?
+                    let c = scootui.pretend.Compositor.new(ends.1, 120)
+                    if more { c.plug("two", 900, 300) }
+                    let r = rig(dir, false, move c, ends)?
+                    assert r.rest()?
+                    if r.app.place is .Some(g) { places.push(g) }
+                    r.close()
+                }
+                assert places.len() == 2 && places[0] == places[1]
+            }
+        }?
+    }
+}
+
+test "a look's own font comes with the look, unless one was asked for" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("s") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                stage(dir)?
+                let layer = scoot_look.Reader.Launcher.path(scoot_look.state_folder(.None) ?? dir)
+                for (name, says) in [("afterglow", "font = \"No Such\""), ("nine", "font = \"No Such\"\nfont-file = \"/no/such\""), ("linen", "font = \"Nor This\"\nfont-file = \"/no/such\"")] { std.sys.Fs.write("${dir}/made/${name}", std.bytes.of_str("${says}\nfont-weight = 500\n"))? }
+                for given in [false, true] {
+                    std.sys.Fs.write(layer, std.sys.Fs.read("${dir}/made/linen")?)?
+                    let ends = scootkit.sys.pair()?
+                    let r = rig(dir, true, scootui.pretend.Compositor.new(ends.1, 120), ends)?
+                    if !given { r.app.font.given = "" }
+                    for (name, family, at) in [("nine", "No Such", "/no/such"), ("afterglow", "No Such", ""), ("linen", "Nor This", "/no/such")] {
+                        r.app.act(.Focus(name.clone()), r.sh) catch { No { why } => std.r#test.fail_msg(why) }
+                        assert r.rest()? && r.app.error is .None && r.app.p.text.is_open()
+                        let want = if given { ("Nor This".clone(), "/no/such".clone()) } else { (family.clone(), at.clone()) }
+                        assert r.app.font.weight == 500 && r.app.font.family == want.0 && r.app.font.file == want.1
+                    }
+                    r.close()
+                }
+            }
+        }?
+    }
+}

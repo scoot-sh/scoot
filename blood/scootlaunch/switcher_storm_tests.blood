@@ -223,3 +223,21 @@ test "a switcher looks as it always did" {
         }?
     }
 }
+
+test "the pointer is in the pixel it points into, however far right" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire } {
+        let ends = scootkit.sys.pair()?
+        let r = rig("", scootui.pretend.Compositor.new(ends.1, 120), ends)?
+        let told = Told { cycle: 1, open: true, visible: true, output: "one" }
+        for i in 0..3u64 { told.windows.push(ipc.SwitcherWindow { id: 1 + i, app_id: "", title: "", output: 0, workspace: 0, column: .None, columns: 1, floating: false }) }
+        r.app.hear(told.says(true), mut r.sh)
+        assert r.rest()?
+        for (x, y) in [(0i64, 0i64), (1, 1), (255, 100), (256, 101), (399, 3)] {
+            r.c.point(r.c.faces[0].id, x, y)
+            r.c.serve()
+            r.turn()?
+            assert r.app.x == x && r.app.y == y
+        }
+        r.close()
+    }
+}

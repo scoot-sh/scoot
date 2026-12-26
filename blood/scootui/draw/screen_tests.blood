@@ -342,3 +342,30 @@ test "a layout without a letter has no badge" {
         assert shown(mut s, mut k, card, 0) == plain
     }
 }
+
+test "the mark on what is selected reaches as far past the last dot as before the first" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let look = scootui.draw.look.Look.default()
+        let k = kit(look)?
+        let s = scootui.draw.screen.Screen.fit(1280, 720, 1, mut k, .None)
+        let card = idle()
+        card.state = .Typing
+        card.reduced_motion = true
+        card.mask = secret.line.Mask { chars: 5, caret: 5, all: true }
+        let _ = shown(mut s, mut k, card, 0)
+        let _ = shown(mut s, mut k, card, 5000)
+        let (pixels, wide, at) = (s.bands[1].layer.pixels.clone(), s.bands[1].layer.width, s.place.card.field.within(s.bands[1].rect))
+        let (accent, dot) = (look.accent, look.background)
+        let (a, d) = (accent.r.to_u32() << 16 | accent.g.to_u32() << 8 | accent.b.to_u32(), dot.r.to_u32() << 16 | dot.g.to_u32() << 8 | dot.b.to_u32())
+        let (marks, dots): (Vec<i64>, Vec<i64>) = ([], [])
+        for x in at.x + at.h / 4..at.right() - at.h {
+            let word = std.bytes.load_u32_le(pixels, (((at.y + at.h / 2) * wide + x) * 4).to_u64()) & 0xffffff
+            if word == a { marks.push(x) }
+            if word == d && marks.len() > 0 { dots.push(x) }
+        }
+        if marks.len() == 0 || dots.len() == 0 { let (seen, was) = ("", 0u32); for x in at.x..at.right() { let v = std.bytes.load_u32_le(pixels, (((at.y + at.h / 2) * wide + x) * 4).to_u64()) & 0xffffff; if v != was { seen.push(" ${x}:${v}"); was = v } }; std.r#test.fail_msg("no ${a} or ${d} at ${at.x},${at.y} ${at.w}: ${seen}") }
+        // Rounding at a dot's side may take a pixel.
+        let (before, after) = (dots[0] - marks[0], marks[marks.len() - 1] - dots[dots.len() - 1])
+        if before < 2 || before - after > 1 || after - before > 1 { std.r#test.fail_msg("${before} before and ${after} after: ${marks} ${dots}") }
+    }
+}

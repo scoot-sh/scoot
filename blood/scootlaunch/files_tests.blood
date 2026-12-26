@@ -132,3 +132,13 @@ test "settings that come in pieces are read to their end" {
         std.os.close_quiet(std.os.from_raw(from))
     }
 }
+
+test "without a settings file the built-in ones hold, and a folder in its place is told of" {
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("launch") { d =>
+            let (c, path, there) = settings(.Some("${d}/launch.toml"))?
+            assert !there && path == "${d}/launch.toml" && c.rows == scootlaunch.config.Config {}.rows
+            assert (try { let _ = settings(.Some(d.clone()))?; "" } catch { Unread { why, .. } => why }).starts_with("cannot read ${d}: ")
+        }?
+    }
+}
