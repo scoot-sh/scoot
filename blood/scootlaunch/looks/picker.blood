@@ -84,18 +84,17 @@ priv fn claim(path: str) -> Option<scootkit.control.Server> needs { std.sys.Fs, 
 }
 
 priv fn run(a: scootlaunch.args.Args, mut server: scootkit.control.Server) -> u8 needs { std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { No, scootui.shell.Lost, scootui.fonts.None } {
-    let (config, path, there) = scootlaunch.files.settings(a.value(.Config)) catch { scootlaunch.files.Unread { why } => fail No { why } }
-    if a.has(.Config) && !there { fail No { why: "cannot read ${path}: ${scootlaunch.files.told(std.os.ENOENT)}" } }
+    let begun = scootlaunch.begin.settings(a.value(.Config)) catch { scootlaunch.files.Unread { why, .. } => fail No { why } }
     let loaded = scootlaunch.look.load()
-    loaded.effects(config.effects, path)
+    loaded.effects(begun.config.effects, begun.path)
     let notes = loaded.notes.clone()
     let all = cards(discover(), mut notes)
     for n in notes { scootlaunch.start.warn(n) }
     if all.len() == 0 { fail No { why: "no looks in the catalog (`scoot look list` shows where it looks)" } }
     let was = record()
     let first: Option<Choice> = if was is .Some(r) { .Some(Choice { look: r.name.clone(), paper: r.wallpaper.clone() }) } else { .None }
-    let font = wish(a.value(.Font) ?? config.font, loaded.look)
-    let (text, note) = scootui.fonts.open(font)?
+    let (text, note) = begun.font(a.value(.Font), wish("", loaded.look))?
+    let font = wish(a.value(.Font) ?? begun.config.font, loaded.look)
     if note != "" { scootlaunch.start.warn(note) }
     let sh = scootui.shell.Shell.new(scootui.shell.connect() catch { scootui.shell.Lost { why } => fail No { why: "cannot reach the Wayland display: ${why}" } }, scootui.shell.Wants { layers: true, pointer: true, patience_ms: 2000 }, scootui.keyboard.Keyboard.sparing(scootui.keyboard.locale(), scootui.keyboard.has_own_table()))?
     if !sh.can_layer() || !sh.can_draw() { fail No { why: "the compositor offers no layer-shell: the picker needs one" } }
@@ -103,7 +102,7 @@ priv fn run(a: scootlaunch.args.Args, mut server: scootkit.control.Server) -> u8
     let scoot = on_path("scoot") ?? ""
     let kept = scoot_look.cache_home() ?? ""
     let app = App {
-        m: Model.new(move all, first), p: Painter.new(Skin.of(loaded.look), move text, count), config: move config, config_path: path, font,
+        m: Model.new(move all, first), p: Painter.new(Skin.of(loaded.look), move text, count), config: begun.config.clone(), config_path: begun.path.clone(), font,
         sampler: Sampler { program: on_path("scootbg") ?? "", folder: if kept == "" { "" } else { scootlaunch.files.join(kept, "scootlaunch/thumbs") } },
         trials: Trials { scoot: scoot.clone(), generation: if was is .Some(r) { .Some(r.generation) } else { .None } }, wish: Wish { worn: first.clone() }, free: (0, 0), live: scoot != "" && was is .Some(_),
     }

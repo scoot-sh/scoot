@@ -424,3 +424,19 @@ test "the menu reads the names, and a second one ends the first" {
         }?
     }
 }
+
+test "a tunnel that comes up beside what is shown is news" {
+    let w = Network.off()
+    let link = scootbar.netlink.Link { index: 2, name: "n0", flags: 1, oper: 6, hardware: 1 }
+    w.nets.faces.push(scootbar.nets.Face { link })
+    w.nets.routes.push(scootbar.netlink.Route { family: 2, index: 2, table: 254, metric: 0 })
+    w.nets.addresses.push(scootbar.netlink.Address { index: 2, family: 2, bytes: [0; 16] })
+    assert !w.changed()
+    w.nets.settled = true
+    assert w.changed() && w.print.state == .Wired && w.print.name == "n0" && !w.print.tunnel && !w.changed()
+    w.nets.faces.push(scootbar.nets.Face { link: scootbar.netlink.Link { index: 3, name: "vpn", flags: 1, oper: 6, wireguard: true } })
+    assert !w.changed()
+    let turn = w.turn
+    w.nets.addresses.push(scootbar.netlink.Address { index: 3, family: 2, bytes: [0; 16] })
+    assert w.changed() && w.print.tunnel && w.print.state == .Wired && w.turn == turn + 1 && !w.changed()
+}

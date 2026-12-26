@@ -1,25 +1,28 @@
 #!/usr/bin/env bash
-# blood-trim [GB]: keeps what Blood and our scripts store on this machine, for all
-# checkouts together, below GB gigabytes (4). The shell .#blood, blood-test and
-# blood-build run it; "blood-trim 0" deletes all that nothing uses right now.
+# blood-trim [GB]: keeps what Blood and our scripts store for all checkouts of scoot
+# on this machine together below GB gigabytes (4). The shell .#blood, blood-test and
+# blood-build run it; "blood-trim 0" deletes all that nothing uses right now. Stores of
+# other projects are neither counted nor touched.
 #
 # Blood 0.0.23 keeps a store for each checkout, 0.1 to 0.4 GB, in its cache folder,
 # mostly ~/.cache/blood, and never deletes one, not even when the checkout is gone. Ours
 # lie beside them, in scoot/. So this deletes those of checkouts that are gone, then the
 # ones that were not used for the longest time. A store that was used in the last ten
 # minutes stays. What is lost is time: the next build or test starts from nothing.
+# Compiled code that all projects share is Blood's to trim (BLOOD_CACHE_MAX_GB).
 #
 #     blood-trim --where     prints the folder for this checkout, and makes it
 set -euo pipefail
-case ${1-} in -h | --help) sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
+case ${1-} in -h | --help) sed -n '2,15s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
 cache=${BLOOD_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/blood}
-if [ "${1-}" = --where ]; then
-    checkout=$(cd "$(dirname "$0")/.." && pwd -P)
-    here=$cache/scoot/$(printf %s "$checkout" | cksum | tr ' ' -)
-    [ -f "$here/origin" ] || { mkdir -p "$here"; printf '"physical_path":"%s"\n' "$checkout" >"$here/origin"; }
+# Our folder for a checkout. It says which one, so that we still know it as ours when it is gone.
+place() {
+    local here
+    here=$cache/scoot/$(printf %s "$1" | cksum | tr ' ' -)
+    [ -f "$here/origin" ] || { mkdir -p "$here"; printf '"physical_path":"%s"\n' "$1" >"$here/origin"; }
     echo "$here"
-    exit 0
-fi
+}
+if [ "${1-}" = --where ]; then place "$(cd "$(dirname "$0")/.." && pwd -P)"; exit 0; fi
 most=${1:-${BLOOD_STORES_GB:-4}}
 case $most in '' | *[!0-9]*) echo "blood-trim: how many gigabytes, a whole number, or --where" >&2; exit 2 ;; esac
 freed=0
@@ -27,21 +30,36 @@ freed=0
 drop() {
     local size
     size=$(du -sm "$1" 2>/dev/null | cut -f1) || return 0
-    mv "$1" "$1.gone$$" 2>/dev/null || return 0
-    rm -rf "$1.gone$$"
+    local aside
+    aside=$cache/scoot/$(basename "$1").gone$.$freed
+    mkdir -p "$cache/scoot"
+    mv "$1" "$aside" 2>/dev/null || return 0
+    rm -rf "$aside"
     freed=$((freed + size))
 }
-# What a run that was killed left behind.
-for left in "$cache"/v1/ws/*.gone* "$cache"/scoot/*.gone* "$cache"/scoot/*/*/*.gone* "$cache"/v1/ws/*/*.gone*; do [ ! -e "$left" ] || rm -rf "$left"; done
-while IFS= read -r left; do rm -rf "$left"; done < <(find "${TMPDIR:-/tmp}/" -maxdepth 1 -name 'blood-fresh.*' -user "$(id -u)" -mmin +1440 2>/dev/null || true)
-for of in "$cache"/v1/ws/*/origin "$cache"/scoot/*/origin; do
+path_of() { sed -n 's/.*"physical_path":"\([^"\\]*\)".*/\1/p' "$1"; }
+# Blood's stores of checkouts of scoot, whose workspace is the folder blood/.
+ours=()
+for of in "$cache"/v1/ws/*/origin; do
     [ -f "$of" ] || continue
-    path=$(sed -n 's/.*"physical_path":"\([^"\\]*\)".*/\1/p' "$of")
+    path=$(path_of "$of")
+    case $path in /*/blood) ;; *) continue ;; esac
+    if [ -f "${path%/blood}/scripts/blood-trim" ]; then place "${path%/blood}" >/dev/null
+    elif [ ! -f "$cache/scoot/$(printf %s "${path%/blood}" | cksum | tr ' ' -)/origin" ]; then continue; fi
+    if [ -d "$path" ]; then ours+=("$(dirname "$of")"); else drop "$(dirname "$of")"; fi
+done
+for of in "$cache"/scoot/*/origin; do
+    [ -f "$of" ] || continue
+    path=$(path_of "$of")
     [ -z "$path" ] || [ -d "$path" ] || drop "$(dirname "$of")"
 done
+# What a run that was killed left behind.
+for left in "$cache"/scoot/*.gone* "$cache"/scoot/*/*/*.gone*; do [ ! -e "$left" ] || rm -rf "$left"; done
+while IFS= read -r left; do rm -rf "$left"; done < <(find "${TMPDIR:-/tmp}/" -maxdepth 1 -name 'blood-fresh.*' -user "$(id -u)" -mmin +1440 2>/dev/null || true)
 # Each run writes into k2-cache, so its date is when the store was last used.
 all=()
-for used in "$cache"/v1/ws/*/f*/k2-cache "$cache"/scoot/*/tests/*/k2-cache "$cache"/scoot/*/programs/*/k2-cache "$cache"/scoot/*/quick/*/k2-cache; do [ ! -d "$used" ] || all+=("$used"); done
+for of in ${ours[@]+"${ours[@]}"}; do for used in "$of"/f*/k2-cache; do [ ! -d "$used" ] || all+=("$used"); done; done
+for used in "$cache"/scoot/*/tests/*/k2-cache "$cache"/scoot/*/programs/*/k2-cache "$cache"/scoot/*/quick/*/k2-cache; do [ ! -d "$used" ] || all+=("$used"); done
 sum=0
 if [ ${#all[@]} -gt 0 ]; then
     # shellcheck disable=SC2012 # The names are ours: no line breaks.
@@ -51,6 +69,4 @@ if [ ${#all[@]} -gt 0 ]; then
         if [ $((sum + size)) -gt $((most * 1024)) ] && [ -n "$(find "$used" -maxdepth 0 -mmin +10 2>/dev/null)" ]; then drop "$store"; else sum=$((sum + size)); fi
     done < <(ls -td "${all[@]}")
 fi
-# Compiled code that all checkouts share. Blood keeps it to BLOOD_CACHE_MAX_GB.
-if [ "$most" = 0 ] && command -v blood >/dev/null; then blood cache prune --max-gb 0 >/dev/null 2>&1 || true; fi
-echo "Blood's stores take $sum MB of $((most * 1024)); $freed MB freed"
+echo "Blood's stores of scoot take $sum MB of $((most * 1024)); $freed MB freed"

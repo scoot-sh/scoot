@@ -69,13 +69,14 @@ test "a section means the same in any spelling, and its one spelling stays" {
 }
 
 test "what a section may not say is refused by name" {
-    let cases: [(str, str); 18] = [
+    let cases: [(str, str); 19] = [
         ("[]", "sequence"), ("{\"x\":\"1\"}", "unknown field `x`"), ("{\"color\":\"#12345\"}", "color"), ("{\"image\":\"a.png\"}", "is not absolute"),
         ("{\"image\":\"ftp://h/a\"}", "is not fetched"), ("{\"image\":\"/a\",\"sha256\":\"00\"}", "sha256"), ("{\"mode\":\"fit\"}", "mode"),
         ("{\"angle\":\"3\"}", "angle"), ("{\"aspects\":\"16:9,4:3\"}", "needs a file"), ("{\"image\":\"/a\",\"aspects\":\"16:9\"}", "at least two"),
         ("{\"image\":\"/a\",\"aspects\":\"16:9,32:18\"}", "same shape"), ("{\"image\":\"/a\",\"times\":{\"day\":\"05:00\"}}", "in that order"),
         ("{\"image\":\"/a\",\"times\":{\"day\":\"24:00\"}}", "HH:MM"), ("{\"image\":\"/a\",\"variant\":{\"N\":{\"image\":\"/b\"}}}", "not a variant name"),
         ("{\"image\":\"/a\",\"variant\":{\"n\":{\"image\":\"/b\"}}}", "never show"), ("{\"workspace\":{\"\":{}}}", "empty"),
+        ("{\"image\":\"/a\",\"aspects\":\"16:9,0021:9\"}", "not W:H"),
         ("{\"color\":\"#000000\",\"variant\":{\"n\":{\"image\":\"/b\",\"time\":\"night\"}}}", "needs a file `image` at the top level"),
         ("{\"image\":\"/a\",\"variant\":{\"n\":{\"image\":\"/b\",\"time\":\"night\",\"tiem\":\"day\"}}}", "unknown field `tiem`"),
     ]
@@ -90,11 +91,12 @@ test "what a section may not say is refused by name" {
 }
 
 test "what a request may not say is refused by name" {
-    let cases: [(str, str); 12] = [
+    let cases: [(str, str); 15] = [
+        ("{\"protocol\":1,\"type\":\"set\",\"directory\":\"/a\",\"every\":\"60s\",\"color\":\"#000000\"}", "not more than one"), ("{\"protocol\":1,\"type\":\"set\",\"directory\":\"/a\",\"every\":\"60s\",\"image\":\"/b\"}", "not more than one"),
         ("{\"type\":\"query\"}", "no `protocol`"), ("{\"protocol\":2,\"type\":\"query\"}", "protocol mismatch"), ("{\"protocol\":1}", "no `type`"), ("{\"protocol\":1,\"type\":\"dance\"}", "unknown request"),
         ("{\"protocol\":1,\"type\":\"set\"}", "needs a `color`"), ("{\"protocol\":1,\"type\":\"set\",\"color\":\"#000000\",\"image\":\"/a\"}", "not more than one"),
         ("{\"protocol\":1,\"type\":\"set\",\"image\":\"a\"}", "is not absolute"), ("{\"protocol\":1,\"type\":\"set\",\"directory\":\"/a\"}", "needs an `every`"),
-        ("{\"protocol\":1,\"type\":\"set\",\"directory\":\"/a\",\"every\":\"30s\"}", "under a minute"), ("{\"protocol\":1,\"type\":\"clear\",\"transition\":\"fade\"}", "takes no transition"),
+        ("{\"protocol\":1,\"type\":\"set\",\"directory\":\"/a\",\"every\":\"30s\"}", "under a minute"), ("{\"protocol\":1,\"type\":\"set\",\"directory\":\"/a\",\"every\":\"60s\",\"animate\":\"false\"}", "`animate` stills one image"), ("{\"protocol\":1,\"type\":\"clear\",\"transition\":\"fade\"}", "takes no transition"),
         ("{\"protocol\":1,\"type\":\"set-workspace\",\"color\":\"#000000\"}", "need a `workspace`"), ("{\"protocol\":1,\"type\":\"apply-config\",\"profile\":\"a/b\",\"config\":{}}", "apply-config"),
     ]
     for (text, says) in cases {
@@ -103,6 +105,13 @@ test "what a request may not say is refused by name" {
             .Err(e) => e.why.clone()
         }
         if !why.contains(says) { assert "${text}: ${why}" == says }
+    }
+}
+
+test "a picture moves unless it is told not to" {
+    for (how, still) in [("", false), (",\"animate\":\"true\"", false), (",\"animate\":\"false\"", true)] {
+        let .Ok(r) = read_line("{\"protocol\":1,\"type\":\"set\",\"image\":\"/a\"${how}}") else { std.r#test.fail_msg("refused"); return }
+        assert r.line().contains("\"animate\":\"false\"") == still
     }
 }
 

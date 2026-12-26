@@ -30,7 +30,7 @@ test "words from elsewhere are made plain" {
     let m = scootui.draw.bound.MESSAGE
     assert bound("  a \t b  \n\n  c ", m) == "a b\nc"
     assert bound("one\ntwo\nthree", m) == "one\ntwo…"
-    assert bound("a\u{202e}b\u{200b}c", m) == "a bc"
+    assert bound("a\u{202e}b\u{200b}c", m) == "a bc" && bound("a\u{61c}b\u{2060}c\u{200e}d\u{200f}e\u{e0041}f", m) == "abcdef"
     assert bound("a\nb", scootui.draw.bound.NAME) == "a b" && bound(" \n ", m) == ""
 }
 

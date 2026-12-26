@@ -61,3 +61,15 @@ test "a round shape is the same from every side, and a full one is solid in the 
     }
     assert at(l, 20, 20) == 0xffffffff && at(l, 0, 0) == 0
 }
+
+test "a line round a shape is as wide as it is meant to be, on every side" {
+    let ink = scootui.draw.layer.solid(scootui.draw.geom.rgb(255, 255, 255))
+    for w in [1i64, 2, 9, 40] { for h in [1i64, 3, 10, 30] { for width in [0i64, 1, 4, 14, 50] {
+        let l = scootui.draw.layer.Layer { pixels: Vec.filled((w * h * 4).to_u64(), 0u8), width: w, height: h }
+        l.stroke(scootui.draw.layer.rounded(scootui.draw.geom.Rect { x: 0, y: 0, w, h }, 0), width, ink)
+        for y in 0..h { for x in 0..w {
+            let edge = std.num.min(std.num.min(x, w - 1 - x), std.num.min(y, h - 1 - y))
+            assert (at(l, x, y) != 0) == (edge < width)
+        } }
+    } } }
+}

@@ -627,9 +627,15 @@ pub fn Pen.fill(mut p: Pen, b: Bounds, across: f32, down: f32, mut out: Vec<u8>)
     let size = (b.width * b.height).to_u64()
     out.reserve(size)
     let sum: f32 = 0.0
+    let last: u8 = 0
     for i in 0..size {
-        sum += p.cells[i]
-        out.push((std.f32.min(std.f32.abs(sum), 1.0) * 255.0 + 0.5).to_u8())
+        // Most pixels are as the one before.
+        let more = p.cells[i]
+        if more != 0.0 {
+            sum += more
+            last = (std.f32.min(std.f32.abs(sum), 1.0) * 255.0 + 0.5).to_u8()
+        }
+        out.push(last)
     }
     // A clock's digits take a lot of room, and are drawn once a minute.
     if size > 8_192 { p.cells = [] }
@@ -638,9 +644,10 @@ pub fn Pen.fill(mut p: Pen, b: Bounds, across: f32, down: f32, mut out: Vec<u8>)
 /// Leaves in `cells` how the coverage changes from each pixel to the next.
 priv fn Pen.sweep(mut p: Pen, b: Bounds, across: f32, down: f32) {
     let size = (b.width * b.height).to_u64()
-    p.cells.clear()
-    p.cells.reserve(size + 4)
-    for _ in 0..size + 4 { p.cells.push(0.0) }
+    p.cells.truncate(size + 4)
+    for c in mut p.cells { c = 0.0 }
+    p.cells.reserve(size + 4 - p.cells.len())
+    for _ in p.cells.len()..size + 4 { p.cells.push(0.0) }
     let area = Area { width: b.width, height: b.height }
     let (left, top, up) = (0.0 - b.left.to_f32(), 0.0 - b.top.to_f32(), 0.0 - down)
     for i in 0..p.curves.len() {

@@ -14,7 +14,7 @@ pub fn Text.is_light(t: Text, most: u64) -> bool needs { std.os.Libc } { t.held(
 
 /// Forgets the letters drawn, and keeps the fonts.
 pub fn Text.tidy(mut t: Text) needs { secret.line.Pages, scootkit.sys.Sys } {
-    t.glyphs = []
+    t.forget()
     scootui.draw.release.bytes(std.mem.take(mut t.coverage))
 }
 
@@ -33,7 +33,7 @@ pub fn Text.shed(mut t: Text) needs { std.os.Libc, secret.line.Pages, scootkit.s
     for i in 0..t.faces.len() { t.faces[i].file = places[t.faces[i].file] }
     t.spares = 0
     // They name faces by number.
-    t.glyphs = []
+    t.forget()
     t.coverage.clear()
     t.ready()
 }

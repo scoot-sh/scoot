@@ -147,6 +147,22 @@ priv fn play(mut h: Hand, s: scootbar.sheet.Sheet, p: scootbar.sheet_plan.Plan) 
     }
 }
 
+test "the row under the pointer is the one that is seen there, however far it is scrolled" {
+    let s = scootbar.sheet.Sheet {}
+    for _ in 0..12 { s.press(.Drill, .Some(1), false, .Plain) }
+    let p = planned(s, 100)
+    for by in [0i64, 1, 27, 60, p.slack()] {
+        let h = Hand { scroll: by }
+        for row in 0u64..12 {
+            let y = p.top(row) + 3 - by
+            if y < p.edge() || y >= 100 - p.edge() { continue }
+            assert h.move_to(s, p, 20, y) is .None && h.on == .Some(row)
+            assert h.press(s, p, 20, y) is .None && h.held == .Button(row)
+            let _ = h.release(s, p, 20, y)
+        }
+    }
+}
+
 test "what the pointer and the keys do to a popup takes no memory" {
     let s = scootbar.sheet.Sheet {}
     for _ in 0..12 { s.press(.Drill, .Some(1), false, .Plain) }

@@ -69,6 +69,8 @@ pub struct Face {
     pub locks: bool = false
     /// It is a window: its surface's second object, which sizes are agreed to on.
     window: u32 = 0
+    /// The buffer whose picture is on screen.
+    shown: u32 = 0
     solid: bool = false
     /// The surface that it is a part of, and where on it; `next_x` waits for
     /// that one's next commit.
@@ -142,6 +144,9 @@ pub struct Compositor {
     /// is told that it left, and one that it was moved on where it is once that moves
     /// under it. Else it stays wherever a test puts it.
     pub rests: bool = false
+    /// As a compositor that shows an app's memory itself: it has a buffer until there is
+    /// another picture, however long that takes. And it gives each back twice.
+    pub keeps: bool = false
     /// Where on `over` it is; from the lower edge if that is the one that stays.
     hand_x: i64 = 0
     hand_y: i64 = 0
@@ -336,6 +341,9 @@ priv fn Compositor.request(mut c: Compositor, e: scootkit.wire.Event) needs { st
         }
         .Buffer => {
             if c.held.find_index({ h => h.id == id }) is .Some(k) {
+                if c.held[k].busy && c.faces.any({ f => !f.closed && f.shown == id }) { c.fail("a buffer was let go while it was shown") }
+                // Its number may become another's.
+                for f in mut c.faces { if f.shown == id { f.shown = 0 } }
                 std.os.close_quiet(std.os.from_raw(c.held[k].file))
                 let _ = c.held.try_remove(k)
             }
@@ -496,6 +504,7 @@ priv fn Compositor.commit(mut c: Compositor, n: u64) needs { std.os.Libc } {
         if c.faces[n].fills() { c.fail("a cover without a picture") }
         c.faces[n].width = 0
         c.faces[n].height = 0
+        c.faces[n].shown = 0
         return
     }
     if c.faces[n].agreed == 0 { return c.fail("a picture before the first size") }
@@ -523,6 +532,7 @@ priv fn Compositor.commit(mut c: Compositor, n: u64) needs { std.os.Libc } {
     c.faces[n].pictures += 1
     c.faces[n].solid = c.held[k].solid
     c.held[k].busy = true
+    c.faces[n].shown = b
     c.held[k].then = pixels
     c.enter(n)
 }
@@ -558,7 +568,10 @@ priv fn Compositor.release(mut c: Compositor, k: u64) needs { std.os.Libc } {
     c.held[k].busy = false
     c.held[k].then = []
     c.say(c.held[k].id, 0, [])
+    if c.keeps { c.say(c.held[k].id, 0, []) }
 }
+
+priv fn Compositor.needs(c: Compositor, buffer: u32) -> bool { c.keeps && c.faces.any({ f => !f.closed && f.shown == buffer }) }
 
 /// Tells the size that is owed.
 priv fn Compositor.configure(mut c: Compositor, n: u64) {
@@ -595,7 +608,7 @@ priv fn Compositor.pay(mut c: Compositor, mut t: std.Tape, all: bool) needs { st
         if c.faces[n].owed && often(mut t, all, 4) { c.configure(n) }
         if c.faces[n].frames.len() > 0 && often(mut t, all, 3) { c.frame(n) }
     }
-    for k in 0..c.held.len() { if c.held[k].busy && often(mut t, all, 3) { c.release(k) } }
+    for k in 0..c.held.len() { if c.held[k].busy && !c.needs(c.held[k].id) && often(mut t, all, 3) { c.release(k) } }
     while c.tokens.len() > 0 && often(mut t, all, 3) {
         let .Some(id) = c.tokens.try_pop() else { break }
         c.wire.begin(id, 0)

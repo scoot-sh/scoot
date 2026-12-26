@@ -98,7 +98,8 @@ priv fn run(o: Options) -> u8 needs { std.sys.Clock, std.sys.Stdio, std.sys.Fs, 
     let refused = ""
     let config = try { settings(path)? } catch { Refused { why } => {
         refused = why.clone()
-        warn("${why}; running on built-in defaults")
+        // One that cannot be read names itself.
+        warn("${if why.contains(path) { "" } else { "${path}: " }}${why}; running on built-in defaults")
         Config {}
     } }
     let looks = state_dir()

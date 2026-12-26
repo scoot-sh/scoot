@@ -19,7 +19,8 @@ test "only what somebody misses is noted" {
 
 test "a pointer is missed where there is something to point at" {
     let bare = Offered { seat: false }
-    assert said(bare, "left = ['clock']\n[clock]\non-click = ['true']\n") != ""
-    assert said(bare, "left = ['battery']\n") != "" && said(bare, "left = ['battery']\n[bar]\ntooltip-delay = 0\n") == ""
-    assert said(bare, "left = ['volume']\n[bar]\ntooltip-delay = 0\n") != ""
+    let none = "the compositor has no wl_seat; clicks, scrolls and hover do nothing"
+    assert said(bare, "left = ['clock']\n[clock]\non-click = { scoot = 'quit' }\n") == none
+    assert said(bare, "left = ['battery']\n") == none && said(bare, "left = ['battery']\n[bar]\ntooltip-delay = 0\n") == ""
+    assert said(bare, "left = ['volume']\n[bar]\ntooltip-delay = 0\n") == none
 }

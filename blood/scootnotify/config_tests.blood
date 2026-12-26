@@ -37,6 +37,20 @@ test "a full file is read as written" {
     assert c.rules[0].command == .Some(["x", "y"])
 }
 
+/// What is wrong, without the line, which only ours says.
+priv fn lineless(text: str) -> str {
+    let said = why(text)
+    let begins = "config refused: line "
+    if !said.starts_with(begins) { return said }
+    let rest = said[begins.len()..].clone()
+    "config refused: ${rest[(rest.find(": ") ?? 0) + 2..]}"
+}
+
+test "what is wrong is said with its line" {
+    assert why("\nmax_live = 0") == "config refused: line 2: max_live is 0 (1 to 1024)" && why("[center]\nedge = 'x'").starts_with("config refused: line 2: ")
+    assert why("stack = 'x'").starts_with("config refused: line 1: ") && why("\n\nx = 1").starts_with("config refused: line 3: ")
+}
+
 test "what is wrong is said by name, as the Rust daemon says it" {
     let cases: [(str, str); 30] = [
         ("max_live = 0", "max_live is 0 (1 to 1024)"), ("max_live = 1025", "max_live is 1025 (1 to 1024)"), ("rate_per_sec = 0", "rate_per_sec is 0 (1 to 1000)"),
@@ -52,11 +66,11 @@ test "what is wrong is said by name, as the Rust daemon says it" {
         ("[[rule]]\ntimeout_ms = 86400001", "rule 1 timeout_ms is 86400001 (0 to 86400000)"), ("[[rule]]\nexec = []", "rule 1 exec carries 0 words (1 to 16)"),
         ("[[rule]]\nexec = ['']", "rule 1 exec carries a 0-byte word (1 to 4096)"), ("[[rule]]\noutput = ''", "rule 1 output is not a usable output name (1 to 256 printable bytes)"),
     ]
-    for (text, want) in cases { assert why(text) == "config refused: ${want}" }
-    assert why("x = 1") == "config refused: there is no setting `x`" && why("[[rule]]\nx = 1") == "config refused: there is no setting `rule.x`"
-    assert why("max_live = 'a'") == "config refused: `max_live` takes a whole number from 0 to 4294967295" && why("stack = 'x'") == "config refused: `stack` takes one of: list, deck"
+    for (text, want) in cases { assert lineless(text) == "config refused: ${want}" }
+    assert lineless("x = 1") == "config refused: there is no setting `x`" && lineless("[[rule]]\nx = 1") == "config refused: there is no setting `rule.x`"
+    assert lineless("max_live = 'a'") == "config refused: `max_live` takes a whole number from 0 to 4294967295" && lineless("stack = 'x'") == "config refused: `stack` takes one of: list, deck"
     assert why("x = ").starts_with("config refused: line 1: ")
-    assert why("") == "fine" && why("bar_icon_dnd = 'é'") == "fine" && why("bar_icon_dnd = ' '") == "fine" && why("center.width_px = 720") == "fine"
+    assert why("") == "fine" && why("bar_icon_dnd = 'é'") == "fine" && why("bar_icon_dnd = ' '") == "fine" && why("center.width_px = 720") == "fine" && why("center = []") == "fine" && why("center = [1]") != "fine"
 }
 
 test "a file too large or no text is refused before it is read" {

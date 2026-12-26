@@ -15,6 +15,7 @@ test "numbers are plain digits within bounds" {
     for bad in ["", "+1", "-1", " 1", "1.0", "4294967296", "99999999999999999999999"] { assert read_digits(bad, std.u32.MAX) == .None }
     assert read_digits("4294967295", std.u32.MAX) == .Some(std.u32.MAX)
     assert read_angle("45") == .Some(45.0) && read_angle("nan") == .None && read_angle("inf") == .None && read_angle("") == .None
+    for (text, want) in [("0", 0.0f64), ("360", 0.0), ("-360", 0.0), ("-90", 270.0), ("765", 45.0)] { assert read_angle(text) == .Some(want) }
     assert read_spot("0.25,1") == .Some(Spot { x: 0.25, y: 1.0 }) && read_spot("1.1,0") == .None && read_spot("0.5") == .None && read_spot("a,b") == .None
 }
 
@@ -33,5 +34,14 @@ test "every name reads back" {
 
 test "a profile's name can be a file's" {
     assert profile_problem("work-2_b") is .None
+    // Each letter there is, and whether it may stand in a name.
+    let (fits, plain) = ("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-", "abcdefghijklmnopqrstuvwxyz0123456789-")
+    for n in 1u8..128 {
+        let bytes: Vec<u8> = ['a', n, 'a']
+        let name = std.text.from_utf8_lossy(bytes)
+        assert (profile_problem(name) is .None) == std.bytes.of_str(fits).contains(n)
+        assert is_variant_name(name) == std.bytes.of_str(plain).contains(n)
+    }
+    assert !is_variant_name("") && !is_variant_name("1a") && !is_variant_name("-a") && is_variant_name("a".repeat(32)) && !is_variant_name("a".repeat(33))
     for bad in ["", ".", "..", "a/b", ".hidden", "a b", "é"] { assert profile_problem(bad) is .Some(_) }
 }

@@ -129,7 +129,7 @@ fn index_at(p: Places, began: i64, most: u64) -> Index needs { std.os.Libc, scoo
             if kept.find(f.path, near.mark(f), f.id) is .Some(e) { ix.entries.push(move e); continue }
         }
         if all >= most { ix.notes.push("${f.path}: past ${most / 1024} KiB of entries, further files skipped"); break }
-        let (n, mark) = load(f.path, mut bytes) catch { Unread { why } => { ix.notes.push("${f.path}: ${why}"); continue } }
+        let (n, mark) = load(f.path, mut bytes) catch { Unread { why, .. } => { ix.notes.push("${f.path}: ${why}"); continue } }
         all += n
         file.read(bytes.view_range(0, n)) catch { why => { ix.notes.push("${f.path}: ${scootlaunch.entry.unfit(why)}, skipped"); continue } }
         let told = ix.notes.len()
@@ -222,7 +222,11 @@ priv fn stat(path: str) -> std.sys.Stat needs { std.os.Libc } fails { std.os.Err
 
 pub fn told(code: i32) -> str { "${std.os.Errno.message(std.os.Errno { code })} (os error ${code})" }
 
-pub struct Unread { pub why: str }
+pub struct Unread {
+    pub why: str
+    /// It could be read, and has a wrong line.
+    pub refused: bool = false
+}
 
 /// Reads a whole file into `bytes`, which grows for it; how long it is, and which. One that is a pipe by
 /// now must not hold us up.
@@ -286,6 +290,6 @@ pub fn settings(given: Option<str>) -> (scootlaunch.config.Config, str, bool) ne
         if code == std.os.ENOENT { return (scootlaunch.config.Config {}, path, false) }
         fail Unread { why: "cannot read ${path}: ${told(code)}" }
     } }
-    let c = scootlaunch.config.read(bytes) catch { scootlaunch.config.Refused { why } => fail Unread { why } }
+    let c = scootlaunch.config.read(bytes) catch { scootlaunch.config.Refused { why } => fail Unread { why: common.settings_line.placed(bytes, why, "config refused: "), refused: true } }
     (c, path, true)
 }

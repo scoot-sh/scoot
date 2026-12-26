@@ -126,7 +126,7 @@ test "the level shows, and changes elsewhere are followed" {
             assert says(v, "") && f.greet(mut v)? && says(v, "49%")
             let view = scootbar.view.View {}
             v.show(10, mut view)
-            assert view.art == 12 && view.class == .Normal && view.tip.view_of().eq(b"MacBook Air J413 Speakers: 49%")
+            assert view.tabular && view.art == 12 && view.class == .Normal && view.tip.view_of().eq(b"MacBook Air J413 Speakers: 49%")
             f.level = 65_536
             f.muted = true
             assert !f.tell(mut v, 0x10, 74)? && f.reread(mut v)? && says(v, "100%")

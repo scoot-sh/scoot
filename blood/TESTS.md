@@ -45,6 +45,7 @@ caused it.
 | `bench/order-storms.sh FIRST COUNT` | Whatever is done in whatever order, the apps live, and at rest every pixel is a fresh program's. `scripts/blood-test` plays a few of these storms, always the same, and this as many as you like: the nightly takes new ones each time. Those that once found something it plays first. What it finds is fixed and joins the few; if it is too slow for them, `@storm NUMBER` at its bug in `bench/planted/` keeps it for the night. It prints the number of one that fails, and `STORM=NUMBER blood test FILE` plays it again. `STORM_STEPS` makes it shorter or longer, and `STORM_PICTURES=DIR` keeps what it showed and what it should have shown |
 | `bench/bg-storm.py SCOOT SCOOTBG FIRST COUNT` | The same for the wallpaper, whose ways in are programs of their own: random commands to a packaged `scootbg` in a headless `scoot`, not waited for, then both screens against a daemon that starts anew. A seed takes 2 to 3 s; the one that fails is printed with its commands, and as FIRST with COUNT 1 it plays again. Needs `foot` |
 | `bench/bar-storm.py SCOOT SCOOTBAR FIRST COUNT` | The same for the whole bar, on buses of its own with a played sound server, player, logind and tray programs: clicks, keys, popups, tooltips, toasts, looks, settings, scales and workspaces, then both screens, the popups and `query` against a bar that starts anew. A seed takes 4 to 8 s and is printed and played again as above. Needs `foot`, `dbus-daemon`, `perl`, and a .ttf file as `FONT` outside the dev shell |
+| `bench/wrong-start.py SCOOT PROGRAMS` | A wrong line in `bar.toml`, `launch.toml` or `notify.toml` keeps neither the bar, the launcher nor the notifier away: they start, say the file and the line once, the first two also on screen, and the bar takes the file when it is mended |
 
 CI runs all of these but `hostile/run.sh`, and from `walks.sh` on at night (`PACKAGE.md`, "CI"). By hand, `walks.sh`, `order-storms.sh` and `hostile/run.sh` take minutes:
 
@@ -85,11 +86,11 @@ tests were written for them, and the best are planted for good in `bench/planted
 | `scootpam` | 36 | 14 | 8 | 5 make no difference; what happens without memory |
 | `scoot-cursor` | 40 | 10 | 8 | 2 make no difference |
 | `scoot` | 40 | 15 | 10 | 3 show only on a card or a GPU: pictures and planes not given back; 1 only asks the seat once more; 1 makes no difference |
-| `scootbg` | 38 | 20 | 8 | 10 between the daemon, the compositor and its own processes; 2 make no difference |
+| `scootbg` | 38 | 20 | 12 | 6 between the daemon, the compositor and its own processes; 2 make no difference |
 | `scootlock` | 40 | 29 | | to be read |
 | `scootlaunch` | 39 | 23 | | to be read; 1 more takes memory without end, so no test can judge it |
-| `scootui`, its own tests | 40 | 21 | | to be read, and to be tried on the tests of its users |
-| `scootbar` | 40 | 20 | | to be read |
+| `scootui`, its own tests | 40 | 21 | 12 | the dots of a password that is marked, a step in the light behind the clock; 5 make no difference or are only slower; 2 were in the compositor that only tests play. The tests of its users saw 1 of the 21 |
+| `scootbar` | 40 | 20 | 11 | what a clock says of a home that is not there, a request to logind that needs a system bus, some of its notes; 4 make no difference |
 | `scootnotify` | 39 | 20 | | to be read |
 | `scoot-greet` | 40 | 19 | | to be read |
 | `scootkit`, `entry.blood` | 40 | 7 | 1 | 5 give the same by a slower way; a limit |
@@ -120,6 +121,63 @@ The machine ran out of memory while the third and fourth draws were judged, and 
 killed for one that saw the bug. Each bug that had counted as seen was judged again with the tests of today: all are seen
 by a test that fails by itself.
 
+Four more lived often, so they were drawn from again the same way. The second number is of those that reading found to
+make a difference, and in doubt they count as such:
+
+| Draw | `scoot` | `scootbg` | `scootbar` | `scootui` |
+|---|---|---|---|---|
+| first | 15 of 40, 13 real | 20 of 38, 18 real | 20 of 40, 16 real | 21 of 40, 14 real |
+| second | 18 of 40, 14 real | 17 of 40, 15 real | 12 of 39, 10 real | 21 of 39, 12 real |
+| third | 20 of 38, 12 real | 19 of 40, 12 real | 17 of 39, 15 real | 20 of 40, 11 real |
+| fourth | 15 of 38, 10 real | 17 of 38, 14 real | | |
+| fifth | 18 of 40, 15 real | 22 of 40, 17 real | | |
+
+The last of each package was judged with Blood 0.0.23, those before with 0.0.22; what is planted from them was judged
+again with 0.0.23. So in these four a small mistake that matters still gets past the package's own tests about once in
+three times: writing tests for the single bugs of a draw did not lower the share of the next. Most of what is left in
+`scoot` and `scootbg` needs a card, a seat, an X server or a second process.
+
+Three were not judged and are not counted: one of `scoot`'s fourth draw (`plight.blood`, `fold`) takes memory until it is
+killed, one of `scootbg`'s fourth (`copies.blood`) made the tests longer than their time, and with one of `scootbar`'s
+third (`exec.blood`, `close`) the test was killed.
+
+### Where the gaps are
+
+All draws from the eight packages that lived most often, put together: 777 changes, of which 373 lived and 295 are real gaps.
+`scootctl` is not in it, and neither are the stand-ins that only tests use. "Left" are the real gaps for which no bug was planted
+since. The last number carries the share over to every change that the script could make in that area; with so few draws
+it gives the order of size, no more. The four packages that were drawn from once (`scootlock`, `scoot-greet`, `scootlaunch`,
+`scootnotify`) were sorted by one quick reading.
+
+| Area | Judged | Real | In 100 | Left | In all its code, about | Files with most |
+|---|---|---|---|---|---|---|
+| Wallpaper: from the wish to the screen | 67 | 38 | 56 | 22 | 900 | `daemon.blood` 9, `paint.blood` 7, `player.blood` 6, `settle.blood` 4 |
+| Letters, outlines and pictures | 90 | 31 | 34 | 3 | 2950 | `draw/outline.blood` 8, `draw/avatar.blood` 2, `draw/picture.blood` 2, `draw/pieces.blood` 2 |
+| Bar: popups, pointer, reload, its surfaces | 67 | 29 | 43 | 13 | 1780 | `minimap.blood` 5, `wayland.blood` 4, `popups.blood` 3, `reload.blood` 3 |
+| Wallpaper: what it reads | 63 | 24 | 38 | 5 | 440 | `section.blood` 7, `cli.blood` 4, `deliver.blood` 4, `fetch.blood` 3 |
+| Lock: its round, its checker, what a reader hears | 33 | 23 | 69 | 23 | 360 | `lock.blood` 12, `hears.blood` 4, `stage.blood` 3, `checker.blood` 2 |
+| Card, GPU, planes and colors | 39 | 20 | 51 | 18 | 1650 | `glass.blood` 4, `glass_screen.blood` 2, `stage.blood` 2, `nested_gpu.blood` 2 |
+| Login: its round, its list, its supervisor | 40 | 17 | 42 | 17 | 1550 | `present.blood` 4, `greeter.blood` 3, `corner_paint.blood` 2 |
+| Notifications | 39 | 16 | 41 | 16 | 2630 | `daemon.blood` 4, `paint.blood` 3, `pane.blood` 2, `screen.blood` 2 |
+| What clients ask of the compositor | 73 | 16 | 21 | 3 | 1760 | `surface.blood` 4, `clip.blood` 2 |
+| What the compositor paints | 40 | 14 | 35 | 1 | 1140 | `scene.blood` 3, `stack.blood` 2 |
+| Wallpaper: pictures and ways in | 66 | 14 | 21 | 1 | 360 | `decode.blood` 4, `draw.blood` 3, `field.blood` 3, `frames.blood` 2 |
+| Bar: buses, sockets, clocks, programs | 51 | 12 | 23 | 5 | 1190 | `logind.blood` 2, `netlink.blood` 2 |
+| Launcher: the rest | 26 | 11 | 42 | 11 | 960 | `draw.blood` 2, `files.blood` 2, `switcher.blood` 2 |
+| Seat, input devices, X server | 33 | 11 | 33 | 9 | 760 | `seatd.blood` 3, `devices.blood` 2, `xserver.blood` 2 |
+| Launcher: the panels of the looks | 13 | 10 | 76 | 10 | 1180 | `looks/paint.blood` 5, `looks/desk.blood` 2 |
+| Windows, seat and keyboard of the toolkit | 19 | 6 | 31 | 0 | 500 | `surface.blood` 2 |
+| Recorder | 11 | 3 | 27 | 3 | 140 | `record/run.blood` 2 |
+| Lock: the rest | 7 | 0 | 0 | 0 | 0 |  |
+
+| Kind of change | Judged | Real | In 100 |
+|---|---|---|---|
+| a line or an early return left out | 179 | 85 | 47 |
+| smaller and larger, true and false | 61 | 24 | 39 |
+| "and" and "or" | 69 | 25 | 36 |
+| a number off by one | 307 | 110 | 36 |
+| a comparison | 161 | 51 | 32 |
+
 ## Whole commands of `scoot look`
 
 `scootctl/looks/said/*.txt` has them word for word, one scene in each file, and `House.play` in `house_tests.blood` plays it
@@ -131,6 +189,10 @@ in a house of its own: folders, a `PATH`, a bus that answers nobody.
 | `% NAME ` | puts a program on the `PATH`, in the words of a shell. It writes down how it was called in the file `told` |
 | `< ` | is for the shell, in the house: to put a file there, or show one |
 | `? ` | shows a file and empties it |
+
+What a scene calls besides the shell's own words is listed in `TOOLS` there, and is looked for on the `PATH` that the test was
+started with, never in `/usr/bin`: in the box that Blood runs in, programs of a machine without Nix do not find their libraries.
+If one does not start, the test says which.
 
 `@/` is the house. When the words change on purpose, the failure prints how each step reads now: read it, then put it in the file.
 

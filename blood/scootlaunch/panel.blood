@@ -75,10 +75,9 @@ pub fn open(a: scootlaunch.args.Args) -> u8 needs { std.sys.Env, std.sys.Fs, std
 
 priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, mut claim: Option<scootlaunch.toggle.Claim>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } fails { No, scootui.shell.Lost, scootui.fonts.None } {
     let kind = a.command()
-    let (config, path, there) = scootlaunch.files.settings(a.value(.Config)) catch { scootlaunch.files.Unread { why } => fail No { why } }
-    if a.has(.Config) && !there { fail No { why: "cannot read ${path}: ${scootlaunch.files.told(std.os.ENOENT)}" } }
+    let begun = scootlaunch.begin.settings(a.value(.Config)) catch { scootlaunch.files.Unread { why, .. } => fail No { why } }
     let loaded = scootlaunch.look.load()
-    loaded.effects(config.effects, path)
+    loaded.effects(begun.config.effects, begun.path)
     for n in loaded.notes { scootlaunch.start.warn(n) }
     let look = loaded.look.clone()
     look.options(a)
@@ -86,7 +85,7 @@ priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, mut claim: Option<scootla
     let entries: Vec<scootlaunch.entry.Entry> = []
     let past = scootlaunch.history.History.new()
     let (hint, nothing) = ("Type to search", "No applications")
-    let rows = config.rows
+    let rows = begun.config.rows
     let of: scootlaunch.ui.Of = .Entries
     let line = secret.line.Line.plain(if kind is .Some(.Dmenu) { scootlaunch.lines.MAX_LINE } else { scootlaunch.ui.MAX_TYPED })
     match kind {
@@ -117,13 +116,14 @@ priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, mut claim: Option<scootla
         entries = scootlaunch.others.windows(sh.windows, entries)
     }
     let bare = kind is .Some(.Dmenu)
-    let (width, height) = scootlaunch.layout.wanted(if bare { .Bare } else { .Rich }, look.font_size, look.radius, config.width_em, rows)
+    let (width, height) = scootlaunch.layout.wanted(if bare { .Bare } else { .Rich }, look.font_size, look.radius, begun.config.width_em, rows)
     let (beside, above) = scootlaunch.draw.room(look)
     let id = appear(mut sh, width + 2 * beside, height + 2 * above)?
     let now = std.sys.Clock.wall().ns.to_u64() / 1_000_000_000
     let ui = scootlaunch.ui.Ui.new(move entries, past, now, rows, of, move line)
-    let (text, note) = scootui.fonts.open(scootui.fonts.Wish { given: a.value(.Font) ?? config.font, file: look.font_file.clone(), family: look.font_family.clone(), weight: look.weight })?
+    let (text, note) = begun.font(a.value(.Font), scootui.fonts.Wish { file: look.font_file.clone(), family: look.font_family.clone(), weight: look.weight })?
     if note != "" { scootlaunch.start.warn(note) }
+    hint = begun.hint(hint, bare)
     let prompt: Option<scootlaunch.draw.Prompt> = if bare { .Some(scootlaunch.draw.Prompt { text: a.value(.PromptOnly) ?? a.value(.Prompt) ?? "> ", color: if scootlaunch.look.color(a, .PromptColor) is .Some((c, _)) { c } else { look.foreground } }) } else { .None }
     let door = scootkit.door.Door.new(if claim is .Some(c) { c.listener } else { -1 })
     let app = App { kind, door, state: places.state.clone(), panel: scootlaunch.draw.Panel.new(move ui, move look, move text, if bare { .Bare } else { .Rich }, rows, width, height, hint) }

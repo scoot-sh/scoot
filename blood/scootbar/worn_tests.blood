@@ -95,3 +95,30 @@ priv fn bad_again(config: str, b: Basis) -> str needs { std.sys.Env, std.sys.Fs,
     let _ = again(.Some(config.clone()), b)?
     ""
 } catch { Refused { why } => why } }
+
+test "a bar starts though its file has a wrong line, says which, and takes the file once it is mended" {
+    provide { std.sys.Host, std.os.Libc } {
+        let h = home()?
+        let config = "${h.folder}/bar.toml"
+        for (text, line) in [("[bar]\nheight = 'tall'", 2u64), ("[bar]\n\nheight = 0", 3), ("left = ['clock']\n[clock]\nform = 'x'", 3), ("left = ['nothing']", 1), ("[bar]\nshape = 'round'", 2), ("[bar", 1), ("left = [\"clock\"", 1)] {
+            std.sys.Fs.write(config, std.bytes.of_str(text))?
+            let f = start(.Some(config.clone()))?
+            assert f.config.places == built_in().places
+            let w = f.wrong ?? Wrong { line: "", head: "", why: "" }
+            assert w.line.starts_with("${config}: ") && w.line.contains("line ${line}") && w.line.ends_with("; running on the built-in settings")
+            assert w.head == "bar.toml is refused, this is the built-in bar" && w.why.contains("line ${line}") && !w.why.contains(h.folder)
+            // One who asks is told no, and what runs stays as it is.
+            assert (try { let _ = start(.Some(config.clone()), true)?; "" } catch { Refused { why } => why }).contains("line ${line}")
+            assert bad_again(config, f.basis).contains("line ${line}")
+            std.sys.Fs.write(config, b"left = ['clock']")?
+            let g = again(.Some(config.clone()), f.basis)?
+            assert g.config.places.len() == 1 && g.wrong is .None
+        }
+        std.sys.Fs.write(config, b"[look]\nlayer = ''")?
+        assert (try { let _ = start(.Some(config.clone()), true)?; "" } catch { Refused { why } => why }).contains("look.layer") && start(.Some(config.clone()))?.notes.len() == 1
+        std.sys.Fs.write(config, b"left = ['clock']")?
+        // A file that was named and is not there is another matter.
+        assert (try { let _ = start(.Some("${h.folder}/gone.toml"))?; "" } catch { Refused { why } => why }).contains("No such file")
+        assert start(.Some(config.clone()))?.wrong is .None
+    }
+}

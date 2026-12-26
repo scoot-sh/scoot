@@ -74,6 +74,15 @@ test "a workspace comes from the side it is on, all its windows at once" {
     m.view(1, 4, false, 1000)
     m.end()
     assert m.is_still()
+    // Nor when another was still on its way in.
+    m.begin(6000 * MS, true)
+    m.view(1, 5, true, 1000)
+    m.end()
+    assert !m.is_still()
+    m.begin(6050 * MS, true)
+    m.view(1, 6, false, 1000)
+    m.end()
+    assert m.is_still() && m.off(9, 1) == (0, 0)
 }
 
 test "a new window fades in once, and none without being new" {

@@ -99,6 +99,38 @@ test "the next copy cancels the last, and leaving empties the clipboard" {
     assert d.go() == "" && d.w.picks[0] == (Pick {}) && d.pastes(0, other, 0) == 0
 }
 
+test "an offer outlives who made it, also when somebody else has come in his place" {
+    let d = desk()
+    let (device, source) = d.gives(1, ["text/plain"])
+    let (other, _) = d.gives(0, [])
+    scoot.ask.wl_data_device_set_selection(mut d.guests[1].out, device, source, 1)
+    let _ = d.go()
+    let _ = d.w.act(.FocusColumn { dir: .Left })
+    assert d.go() == ""
+    let (offer, place) = (d.pastes(0, other, 0), d.guests[1].c)
+    assert offer != 0
+    d.w.part(place)
+    d.guests.truncate(1)
+    let _ = d.go()
+    let next = greet(mut d.w, 70)
+    assert next.c == place && d.w.clients[place].sources.is_empty()
+    scoot.ask.wl_data_offer_receive(mut d.guests[0].out, offer, b"text/plain", 94)
+    assert d.go() == "" && d.w.closing.contains(94)
+}
+
+test "who has no room left for an offer is sent away, and told of none" {
+    let d = desk()
+    let (device, source) = d.gives(1, ["text/plain"])
+    let _ = d.gives(0, [])
+    scoot.ask.wl_data_device_set_selection(mut d.guests[1].out, device, source, 1)
+    assert d.go() == ""
+    while d.w.clients[0].table.make(scoot.wire.Object { kind: .WlOutput }) != 0 {}
+    let _ = d.w.act(.FocusColumn { dir: .Left })
+    d.w.settle()
+    assert d.w.clients[0].failed && !d.w.clients[1].failed
+    for o in d.w.clients[0].offers { assert o.objects == 0 }
+}
+
 test "a clipboard manager sees and sets both selections from the back" {
     let d = desk()
     let device = d.guests[0].fresh()
@@ -319,6 +351,21 @@ test "a drag ends with its source, whoever it is over" {
         d.w.button(5, 0x110, false)
         assert d.go() == "" && d.w.seat.drag is .None
     }
+}
+
+test "a drag that both sides agreed on nothing for cannot be finished" {
+    let d = desk()
+    let (device, source) = d.gives(1, ["text/plain"])
+    let _ = d.gives(0, [])
+    d.guests[1].say(mut d.w)
+    d.picks_up(device, source)
+    d.w.point(3, 240.0, 40.0)
+    d.w.point(4, 30.0, 40.0)
+    assert d.go() == ""
+    let offer = d.guests[0].offers[d.guests[0].offers.len() - 1].0
+    scoot.ask.wl_data_offer_finish(mut d.guests[0].out, offer)
+    d.guests[0].say(mut d.w)
+    assert d.w.clients[0].failed && !d.w.clients[1].failed
 }
 
 test "both sides' wishes make one action" {

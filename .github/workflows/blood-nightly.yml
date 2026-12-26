@@ -176,6 +176,14 @@ jobs:
           bar=$(nix build --no-link --print-out-paths .#scootbar-blood)/bin/scootbar
           nix develop .#blood-ci --command nix shell --inputs-from . nixpkgs#dbus nixpkgs#foot nixpkgs#perl --command \
             python3 blood/bench/bar-storm.py "$scoot" "$bar" "${SEED}000" 100
+      - name: A wrong line in a file keeps no program away
+        if: ${{ !cancelled() }}
+        run: |
+          scoot=$(nix build --no-link --print-out-paths .#scoot-blood)/bin/scoot
+          mkdir "$RUNNER_TEMP/apps"
+          for app in scootbar scootlaunch scootnotify; do ln -s "$(nix build --no-link --print-out-paths ".#$app-blood")/bin/$app" "$RUNNER_TEMP/apps/$app"; done
+          nix develop .#blood-ci --command nix shell --inputs-from . nixpkgs#dbus nixpkgs#imagemagick --command \
+            python3 blood/bench/wrong-start.py "$scoot" "$RUNNER_TEMP/apps"
       # Mesa draws with the processor here, as a runner has no GPU. The tests that
       # want OpenGL run once without a bug first, scoot's and scoot-gl's.
       - name: The bugs that only a test with OpenGL sees

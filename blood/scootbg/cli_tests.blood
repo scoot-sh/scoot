@@ -21,10 +21,14 @@ priv fn asked(line: str) -> str needs { std.sys.Fs, std.os.Libc } {
     }
 }
 
+test "a path loses what leads nowhere, and keeps the slash that says it is a folder" {
+    for (path, want) in [("/", "/"), ("//", "//"), ("/.", "/"), ("/a//b/./c", "/a/b/c"), ("/a/", "/a/"), ("//a", "//a"), ("///a/", "/a/")] { assert join_parts(path) == want }
+}
+
 test "the words mean what they say" {
     provide { std.sys.Host, std.os.Libc } {
-        let cases: [(str, str); 17] = [
-            ("query", "{\"protocol\":1,\"type\":\"query\"}"), ("--help", "help"), ("set --help", "help"), ("-V", "version"),
+        let cases: [(str, str); 19] = [
+            ("check-image --help", "help"), ("sample-image -h", "help"), ("query", "{\"protocol\":1,\"type\":\"query\"}"), ("--help", "help"), ("set --help", "help"), ("-V", "version"),
             ("daemon", "daemon default true"), ("daemon --profile x --no-restore", "daemon x false"),
             ("set #112233 --output A", "{\"protocol\":1,\"type\":\"set\",\"color\":\"#112233\",\"output\":\"A\"}"),
             ("clear --workspace 3", "{\"protocol\":1,\"type\":\"clear-workspace\",\"workspace\":\"3\"}"),
@@ -36,6 +40,17 @@ test "the words mean what they say" {
             let is = asked(line)
             if !is.starts_with(means) { assert "${line}: ${is}" == means }
         }
+    }
+}
+
+priv fn page(line: str) -> Option<Page> needs { std.sys.Fs, std.os.Libc } { if read_words(line) is .Ok(.Help { page }) { .Some(page) } else { .None } }
+
+test "help is for the command that was asked about" {
+    provide { std.sys.Host, std.os.Libc } {
+        for name in COMMANDS { assert page("help ${name}") == page_of(name) && page("${name} --help") == page_of(name) && page_of(name) is .Some(_) }
+        for line in ["help", "help help", "--help"] { assert page(line) == .Some(.All) }
+        assert page("help --json") == .Some(.Json) && page("set --help --json") == .Some(.Json)
+        assert page("help dance") is .None && page("help set clear") is .None
     }
 }
 
