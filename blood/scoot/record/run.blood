@@ -91,7 +91,7 @@ priv fn more(mut c: Camera, stop: i32) -> bool needs { scootkit.sys.Sys, std.os.
 /// of sixteen pixels.
 const CHUNK: u64 = 65536
 
-priv struct Film {
+struct Film {
     camera: Camera
     shape: Shape
     /// Both buffers, one after the other.
@@ -163,7 +163,7 @@ priv fn Film.develop(mut f: Film, at: u64, from: u64, end: u64) needs { std.os.L
 }
 
 /// Writes all that is owed.
-priv fn Film.pour(mut f: Film) needs { scootkit.sys.Sys, std.os.Libc } {
+fn Film.pour(mut f: Film) needs { scootkit.sys.Sys, std.os.Libc } {
     while true {
         let now = std.perf.now_ns()
         if f.out.stop { f.reel.hurry(now) }

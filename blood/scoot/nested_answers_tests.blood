@@ -1,0 +1,58 @@
+/// What we say to a host, which is played here from the other end of a socket.
+namespace scoot.nested
+
+/// The two ends: ours, and the host's.
+priv struct Ends { n: Nested, host: scootkit.wire.Wire, a: i32, b: i32 }
+
+priv fn ends() -> Ends needs { scoot.sys.Sys } fails { std.os.Errno } {
+    let (a, b) = scoot.sys.pair()?
+    Ends { n: Nested { wire: scootkit.wire.Wire.new(a), window: scoot.host.Window.new(100, 80) }, host: scootkit.wire.Wire.new(b), a, b }
+}
+
+priv fn Ends.close(e: Ends) needs { std.os.Libc } { scoot.sys.close(e.a); scoot.sys.close(e.b) }
+
+/// What the host heard since: whom it is about, and which request.
+priv fn Ends.heard(mut e: Ends) -> Vec<(u32, u32)> needs { scootkit.sys.Sys, std.os.Libc } fails { scootkit.wire.Lost, std.NotFound } {
+    // One more, so that there is always something to read.
+    e.n.wire.call(9, 9)
+    e.n.wire.flush()?
+    e.host.fill()?
+    let all: Vec<(u32, u32)> = []
+    while e.host.next()? is .Some(r) { all.push((r.object, r.opcode)) }
+    assert all.pop()? == (9u32, 9u32)
+    all
+}
+
+test "a host whose gestures are older than resting is not asked for that" {
+    provide { std.os.Libc, scootkit.sys.Sys, scoot.sys.Sys } {
+        let e = ends()?
+        defer e.close()
+        e.n.pointer = 7
+        e.n.fingers.manager = 50
+        e.n.fingers.version = 2
+        e.n.lay_fingers()
+        assert e.heard()? == [(50u32, 0u32), (50, 1)] && e.n.fingers.objects[2] == 0
+        e.n.fingers.version = 3
+        e.n.lay_fingers()
+        assert e.heard()? == [(50u32, 0u32), (50, 1), (50, 3)] && e.n.fingers.objects[2] != 0
+    }
+}
+
+test "a buffer that comes after its size is gone is given back" {
+    provide { std.os.Libc, scootkit.sys.Sys, scoot.sys.Sys } {
+        let e = ends()?
+        defer e.close()
+        e.n.straight = .Some(Straight { dmabuf: 50, feedback: 51, late: [60, 61] })
+        // The first was made, the second was not.
+        for (asked, opcode, word) in [(60u32, 0u32, 0xff000001u32), (61, 1, 0)] {
+            e.host.begin(asked, opcode)
+            if opcode == 0 { e.host.uint(word) }
+            e.host.end()
+        }
+        e.host.flush()?
+        e.n.wire.fill()?
+        while e.n.wire.next()? is .Some(x) { assert e.n.answered(x) is .None }
+        assert e.heard()? == [(0xff000001u32, 0u32), (60, 0), (61, 0)]
+        assert e.n.straight is .Some(s) && s.late.is_empty()
+    }
+}
