@@ -8,7 +8,7 @@ fn Books.layouts(b: Books, big: bool) -> Vec<u8> {
     let all: Vec<u8> = []
     for w in [1u32, 0, 2, 24, kinds.len().to_u32(), 32, scoot.easel.XRGB, scoot.easel.ARGB] { all.push_u32_le(w) }
     // What fills the screen cannot be seen through.
-    for k in kinds { all.push_u64_le(if big { 1 } else { 3 }); all.push_u64_le(0); all.push_u64_le(k) }
+    for k in kinds { all.push_u64_le(if big { 1 } else if b.kind.sheer { 2 } else { 3 }); all.push_u64_le(0); all.push_u64_le(k) }
     all
 }
 
@@ -41,6 +41,7 @@ fn Books.lies(mut b: Books, i: u64, f: Frame, s: Spot, mode: Vec<u8>) -> i32 {
         0 => { if f.painted && (s.to_x < 0 || s.to_y < 0 || s.to_x + s.to_w > wide || s.to_y + s.to_h > high) { b.fault("a window's plane reaches beyond the screen"); return 34 } }
         _ => { if (s.w, s.h) != (64, 64) { b.fault("a pointer of ${s.w} by ${s.h}"); return EINVAL } }
     }
+    if f.painted && f.bare && b.kind.sheer && b.planes[i].kind != 1 { b.fault("a plane is given a format that it said it does not read"); return EINVAL }
     if f.painted { if b.planes[i].kind == 1 { if f.modifier == scoot.easel.WOVEN { b.ways[0] += 1 } else { b.ways[1] += 1 } } else { b.ways[2] += 1 } } else if b.planes[i].kind != 1 { b.ways[3] += 1 }
     if f.painted && f.modifier == scoot.easel.WOVEN && b.planes[i].kind != 1 && b.kind.picky { b.fault("a plane is given a layout that it said it does not read"); return EINVAL }
     0
