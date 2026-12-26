@@ -34,7 +34,7 @@ def show(save):
         print("%-18s rust %-42s blood %s" % (step, cell("rust"), cell("blood")))
 if sys.argv[1] == "show": show(sys.argv[2]); sys.exit()
 RUST, BLOOD, SAVE = map(os.path.realpath, sys.argv[1:4]); LIMIT = int(os.environ.get("LIMIT", 185))
-TARGET = os.environ.get("TARGET", RUST + "/target"); STORES = BLOOD + "/blood/.blood-times"
+TARGET = os.environ.get("TARGET", RUST + "/target"); STORES = BLOOD + "/.blood-times"
 # What is built quickly has a folder of its own, so that neither finds what the other built.
 def store(what): return STORES + ("/fast" if what == "fast" else "/whole")
 # What a command that is ended leaves behind comes to us, so that its time is counted too.
@@ -48,9 +48,10 @@ rust_env = dict(os.environ, CARGO_TARGET_DIR=TARGET, CARGO_NET_OFFLINE="true", R
 # ours that is empty at first but for the packages, which were downloaded; nobody else's is touched.
 CACHE = os.environ.get("BLOOD_CACHE_DIR") or os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "blood")
 def blood_env(what):
-    fresh = store(what) + "/home"; pkgs = fresh + "/.cache/blood/pkgs"
-    if not os.path.exists(pkgs): shutil.copytree(CACHE + "/pkgs", pkgs + ".part"); os.rename(pkgs + ".part", pkgs)
-    return dict({k: v for k, v in os.environ.items() if k not in ("BLOOD_CACHE_DIR", "XDG_CACHE_HOME", "BLOOD_PROGRAMS")}, HOME=fresh, BLOOD_DB=store(what) + "/store", TMPDIR="/tmp")
+    fresh = store(what) + "/home"; os.makedirs(fresh, exist_ok=True)
+    gone = ("BLOOD_CACHE_DIR", "XDG_CACHE_HOME", "BLOOD_PROGRAMS")
+    return dict({k: v for k, v in os.environ.items() if k not in gone}, HOME=fresh, BLOOD_DB=store(what) + "/store",
+        BLOOD_PKG_CACHE=os.environ.get("BLOOD_PKG_CACHE") or CACHE + "/v1/pkgs", TMPDIR="/tmp")
 # The edits: a number that no caller gives, in a function that is used.
 EDITS = {
     ("rust", "leaf"): ("crates/scootbar/src/modules/clock/format.rs", "    pub fn at(t: i64, local: Local) -> Self {\n", "        if t == -%d { return Self::at(0, local); }\n"),

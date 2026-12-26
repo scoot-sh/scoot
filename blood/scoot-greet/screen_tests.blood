@@ -224,7 +224,7 @@ test "while greetd says nothing only Escape leaves" {
 }
 
 /// The names of all that a screen reader finds.
-priv fn Rig.found(mut r: Rig) -> str {
+priv fn Stand.found(mut r: Stand) -> str {
     r.g.show_to_reader()
     let out = ""
     for i in 0..NODES { if r.g.hears.way[0].screen.next.is_shown(i.to_u16()) { out.push("${std.text.from_utf8_lossy(r.g.hears.way[0].screen.next.nodes[i].name)}; ") } }
