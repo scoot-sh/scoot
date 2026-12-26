@@ -176,6 +176,7 @@ in e1c2ab9c6, as `blood/*.md`.
 | B18 | All programs with words: a variable CFF font of several parts is drawn with the routines of its first part, and the regions a part begins with are passed over. Noto CJK has neither | read | `ttf-parser` 0.25.1, `cff2.rs` |
 | B19 | A reload that changes more than looks (the height, the lists of modules, a table) forgets what `scootbar msg set` said to push modules and the bell's count: they show their placeholder until somebody says it again | live | `modules/push`, `modules/bell` |
 | B20 | **No bar at all** after a login with one wrong line in `bar.toml`, or a `font` in it that is gone: it ends with 1, and its words go to a log that nobody looks at | live | `main.rs`, `run_daemon`: `return ExitCode::FAILURE` |
+| B21 | An output that gets another name while the bar runs keeps the bar of its old name's `[output]` table until the next reload. Before an output has said its name both put up nothing | read | `daemon/surfaces.rs`: `Event::Name` only notes it, `place` runs at the settle and at reloads |
 
 ## scootlaunch
 
