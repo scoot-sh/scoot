@@ -87,6 +87,7 @@ or a fault of Rust's in `RUST-BUGS.md`, "scoot", from S66 on. In each of these b
 | Menus of a window that hides, and of a panel whose output goes | stay, untold | are closed, and told so |
 | A button that is down when its window goes | is handed on to what is there, or let go for the last menu | is handed to nobody |
 | The place on a window while a button is down there | counted from where the window is now | from where it was pressed, also when the window slides |
+| A pressed column that slides away for the press, while its program has a menu up | loses the pointer when anything moves next, though the button is down | keeps it until a hand moves it |
 | The press a program may answer with a drag or a menu | any of the last ten seconds | the one that is held |
 | A second menu that grabs, beside another | ends the program, as the protocol has it | is taken |
 | Behind the lock | windows hear which outputs they are on | nobody does, until it is open |

@@ -437,7 +437,9 @@ def do_scroll(r, n, dx, dy): r.w.ask(type='scroll', dx=dx, dy=dy)
 def do_key(r, n, keys): r.w.ask(type='key', keys=keys)
 def do_type(r, n, text): r.w.ask(type='type', text=text)
 def do_action(r, n, action):
-    r.w.ask(type='action', action=action)
+    said = r.w.ask(type='action', **action)
+    # One that neither program can read would do the same nothing in both.
+    if said.get('type') == 'error' and any(w in said['message'] for w in ('invalid type', 'unknown variant', 'missing field')): raise ValueError(f'{action}: {said["message"]}')
     if 'column_width' in action['action']: all_draw(r, n)
 
 

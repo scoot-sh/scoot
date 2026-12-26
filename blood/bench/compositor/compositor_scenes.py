@@ -261,7 +261,7 @@ def _theme():
 
 def themed(w):
     _shapes(w)
-    w.ask(type='action', action={'action': 'spawn', 'command': ['sh', '-c', f'echo "$XCURSOR_THEME $XCURSOR_SIZE" > {w.dir}/told']})
+    w.ask(type='action', **{'action': 'spawn', 'command': ['sh', '-c', f'echo "$XCURSOR_THEME $XCURSOR_SIZE" > {w.dir}/told']})
     import time
     time.sleep(0.5)
     w.note('told', open(w.dir + '/told').read().strip() if os.path.exists(w.dir + '/told') else 'nothing')

@@ -366,3 +366,8 @@ fn Wish.keeps(k: Wish) -> bool { k.zone > 0 }
 ====
  || !moved && w.stays_confined() { return false }
 >>>>
+
+<<<< scoot/seat.blood  # the release of a program that ended off its menu goes to another
+        if !s.buttons.is_empty() { s.press_bare = true }
+====
+>>>>

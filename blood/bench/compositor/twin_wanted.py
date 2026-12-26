@@ -1,6 +1,6 @@
 """What Rust and Blood say differently on purpose, or for good reason: one function each,
 that knows its case (twin_state.Case) and says whether this is it."""
-import twin_steps
+import twin_steps, json
 
 WANTED = []
 # And of the pictures, where: one function each, that gives a function of a pixel's place, or None.
@@ -274,7 +274,7 @@ def a_button_goes_with_its_window(x):
     its last menu, or gives the pointer to whom it is on then."""
     if ' wl_pointer' in x.key and x.room.down and type(x.a) is tuple and x.b in (None, 'nothing'):
         m = x.room.made.get(x.room.pressed); return m is None or m.client.gone
-    return x.room.verb == 'close' and ' wl_pointer' in x.key and x.b == 'nothing' and type(x.a) is list and all(e[0] == 'button' and e[2] == 0 for e in x.a) and x.blood.get(x.key.split(':')[0]) is None
+    return x.room.verb in ('close', 'hide') and ' wl_pointer' in x.key and x.b == 'nothing' and type(x.a) is list and all(e[0] == 'button' and e[2] == 0 for e in x.a) and (x.room.verb == 'hide' or x.blood.get(x.key.split(':')[0]) is None)
 
 
 @wanted
@@ -292,6 +292,21 @@ def what_is_above_has_the_pointer(x):
 def a_picture_that_went_unseen_was_discarded(x):
     """RUST-BUGS.md S82: a program that closes its window before its picture was shown never hears that it was not."""
     return x.a == 'nothing' and x.b == [('discarded',)] and x.room.verb == 'close'
+
+
+@wanted
+def a_pull_goes_on_until_the_button_is_up(x):
+    """RUST-BUGS.md S75: Rust forgets it when the window's picture has it ask for another size; here it is resizing (3) still."""
+    if not x.key.endswith('.top configure') or not x.room.down or type(x.a) is not tuple or type(x.b) is not tuple: return False
+    return x.a[:2] == x.b[:2] and json.loads(x.b[2]) == sorted([3, *json.loads(x.a[2])]) and 3 not in json.loads(x.a[2])
+
+
+@wanted
+def the_switcher_counts_the_columns_there_are(x):
+    """RUST-BUGS.md S85: when a window goes, Rust tells who listens to the switcher the columns and workspaces of before."""
+    if not x.key.startswith('ear of switcher: ') or type(x.a) is not dict or type(x.b) is not dict: return False
+    bare = lambda e: {**e, 'windows': [{k: v for k, v in w.items() if k not in ('workspace', 'column', 'columns')} for w in e.get('windows', [])]}
+    return bare(x.a) == bare(x.b) and all(p[k] >= q[k] for k in ('workspace', 'column', 'columns') for p, q in zip(x.a['windows'], x.b['windows']))
 
 
 @wanted
