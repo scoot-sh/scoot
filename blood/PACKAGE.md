@@ -94,8 +94,9 @@ runner. Once a checkout alone took 5. `blood-nightly.yml` has not run there yet.
 
 The kernel maps 64 KB around every page of a program that is touched. A start runs a tenth of the
 functions, but they lay all over the file, so nearly all of it was in memory. The linker now lays
-those that a program runs at its start and in its common actions side by side, in the order of their
-first call. The lists are in `order/`, one for each program; `nix/blood-apps.nix` hands them to lld.
+those that a program runs at its start and in a day's use side by side. The lists are in `order/`, one for each
+program; `nix/blood-apps.nix` hands them to lld. They run backwards: what only helpers run comes first, what the
+start runs last, ending where a window of 64 KB ends (`bench/order_list.py` says why).
 
     blood/bench/order.sh RUST_DIR            # trace all again, or: order.sh RUST_DIR scootbar
 
@@ -105,6 +106,11 @@ first call. The lists are in `order/`, one for each program; `nix/blood-apps.nix
 - **An old list is no reason to stop a change.** Each build counts the names that nobody took over and warns above
   1 of 100. So does CI for a pull request and on main (`package.sh --once`, a warning in Actions). The night fails by it
   (`package.sh`), and so must whoever makes a release: run `package.sh` before it.
+- **Did it help?** `bench/order-cost.py RUST_DIR OLD_DIR NEW_DIR ROUNDS SCENE...` plays two builds in turns: memory, page faults,
+  time of the first picture and of each action, bare and in a look. Name the rounds before you look.
+- **It is traced from the programs as they are shipped**, and lld's map says which function lies where (`BLOOD_MAP`, `link.sh`).
+  A build with `--symbols`, `--dev` or another level has other functions: from such a one, 440 KB of the compositor's start
+  were in no list, though every name in it was found. `order-test.sh` fails when `order.sh` builds in another way than the package.
 - **What it is traced from** is in `bench/order.py`, and with a program the helpers it starts from itself, such as those that read pictures. An action that is not there has its functions strewn over the
   file: before popups were, the bar's first one brought in 12 places of 64 KB.
 - **The warning comes late.** It sees functions that were renamed or removed, not new ones. Lists that

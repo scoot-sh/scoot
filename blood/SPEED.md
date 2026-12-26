@@ -344,6 +344,7 @@ They are in `RUST-BUGS.md`: L1, the launcher's index that can be out of date, is
 | `popup-kinds.py` | Each kind of the bar's popups, its tooltip and its toast: first, second, closed, from row to row |
 | `crowd-cost.py`, `rest-cost.py` | The compositor beside connections that say nothing; a commit and a motion with 1 and 8 windows |
 | `order.sh` | Writes the order of functions again |
+| `order-cost.py` | Two builds that differ in it, in turns: memory, page faults, the first picture |
 | `launch-index.sh`, `launch-kept.py` | The launcher with 2,000 programs; its index after random changes |
 | `notify-frost.sh`, `notify-frost-cost.sh` | Cards over a wallpaper that changes: pictures, and time |
 | `bg-copies.sh` | The wallpaper's pictures beside Rust's |
