@@ -25,3 +25,17 @@ test "a hold ends when it is given back, whoever has a copy of its file" {
         assert is_free(d)
         std.os.close_quiet(std.os.from_raw(copy))    }
 }
+
+test "a state folder that another change holds is busy, which is no failure" {
+    provide { std.sys.Host } {
+        std.r#test.with_temp_dir("hold") { d =>
+            provide { std.sys.Clock.Test } {
+                let lock = hold_state(d)?
+                let said = try { hold_state(d)?.release(); "held twice" } catch { Busy { why } => why, scootctl.Failed { why } => "failed: ${why}" }
+                assert said == "cannot lock ${d}/${scoot_look.LOCK}: ${scoot_look.HELD}"
+                lock.release()
+                hold_state(d)?.release()
+            }
+        }?
+    }
+}

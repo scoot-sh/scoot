@@ -80,7 +80,7 @@ std.num.max(all.x1, all.x0).to_f64() + 1.0)
 >>>>
 
 <<<< scoot/seat.blood
-    if w.seat.press_bare { true } else { w.seat.press_client == w.seat.pointer.client && w.has_id(w.seat.pointer) }
+    if w.seat.press_bare || w.seat.press_client != NONE && !w.has_id(w.seat.pointer) { true } else { w.seat.press_client == w.seat.pointer.client && w.has_id(w.seat.pointer) }
 ====
     w.seat.press_bare
 >>>>

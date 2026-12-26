@@ -67,6 +67,19 @@ test "a press beside the launcher asks it to close, one on it does not" {
     }
 }
 
+test "a panel that was clicked has the keyboard again once the session is open" {
+    let e = up()
+    let (s, _) = e.panel(3, 30, 0, 2, b"prompt")
+    assert e.go() == "" && e.press_at(20.0, 20.0) == "" && e.w.seat.keyboard.surface == slot_of(e.w, e.g, s)
+    let l = greet(mut e.w, 60)
+    let id = l.locks(mut e.w)
+    assert e.go() == "" && e.w.seat.keyboard.client == l.c
+    scoot.ask.ext_session_lock_v1_destroy(mut l.out, id)
+    e.w.guard.state = .Open
+    e.w.moved = true
+    assert e.go() == "" && e.w.seat.keyboard == (Spot { client: e.g.c, surface: slot_of(e.w, e.g, s) })
+}
+
 test "a press closes no other panel, and none that waits to be clicked" {
     for (name, keyboard) in [("prompt", 1u32), ("scootlaunch", 2u32), ("scootlaunch", 0u32)] {
         let e = up()
@@ -122,6 +135,33 @@ test "an input method that takes the keys closes a menu, and none opens" {
     m.say(mut e.w)
     let (_, _, again) = e.menu(e.w.clients[0].recent[0])
     assert e.go() == "" && e.g.times(again, 1) == 0 && e.w.menu() is .Some(_)
+}
+
+test "a press on a menu brings its window to the front" {
+    let e = up()
+    assert e.press_at(20.0, 20.0) == ""
+    let (m, _, menu) = e.menu(e.w.clients[0].recent[1])
+    let (s, x, _) = e.g.open(mut e.w)
+    e.g.show(mut e.w, s, x, BIG)
+    assert e.go() == "" && e.w.layout.focused_window() == .Some(scoot_core.WindowId { n: e.w.windows[1].id })
+    let (at, p) = (e.w.windows[0].slot, e.w.popups[0].place)
+    assert e.press_at((at.x0 + p.x0 + 5).to_f64(), (at.y0 + p.y0 + 5).to_f64()) == "" && e.g.times(menu, 1) == 0
+    assert e.w.seat.pointer.surface == slot_of(e.w, e.g, m) && e.w.layout.focused_window() == .Some(scoot_core.WindowId { n: e.w.windows[0].id })
+}
+
+test "a press that closes a menu gives nobody the keyboard but what it is on" {
+    let e = up()
+    assert e.press_at(20.0, 20.0) == ""
+    let (_, _, menu) = e.menu(e.w.clients[0].recent[1])
+    let (b, c) = (greet(mut e.w, 60), greet(mut e.w, 61))
+    let (s, x, _) = b.open(mut e.w)
+    b.show(mut e.w, s, x, BIG)
+    let (t, y, _) = c.open(mut e.w)
+    c.show(mut e.w, t, y, BIG)
+    assert e.go() == "" && c.hear(mut e.w) == "" && e.w.menu() is .Some(_) && e.w.seat.keyboard.client == e.g.c
+    let at = e.w.windows[1].slot
+    assert e.press_at((at.x0 + 5).to_f64(), (at.y0 + 5).to_f64()) == "" && e.g.times(menu, 1) == 1
+    assert e.w.seat.keyboard.client == b.c && c.hear(mut e.w) == "" && c.times(KEYBOARD, 1) == 0
 }
 
 test "a menu is a window's or a panel's" {

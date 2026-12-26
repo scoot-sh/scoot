@@ -13,9 +13,9 @@ if w.seat.behind { say
 >>>>
 
 <<<< scoot/seat.blood
-if w.seat.press_bare { true }
+if w.seat.press_bare || w.seat.press_client
 ====
-if w.seat.press_bare { false }
+if w.seat.press_client
 >>>>
 
 <<<< scoot/seat.blood
