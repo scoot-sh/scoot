@@ -28,4 +28,6 @@ test "the cage is started with all of its words or not at all" {
     assert command(["run-cage", "7", "/c", "/g", "/f"])? == .Cage(Hull { parent: 7, cage: "/c", greeter: "/g", config: "/f" })
     let lines: [[str]; 5] = [["run-cage"], ["run-cage", "7", "/c", "/g"], ["run-cage", "7", "/c", "/g", "/f", "/x"], ["run-cage", "0", "/c", "/g", "/f"], ["run-cage", "x", "/c", "/g", "/f"]]
     for line in lines { assert wrong(line) == NO_COMMAND }
+    let logs: [[str]; 3] = [["write-log"], ["write-log", "/x"], ["write-log", "/x", "a", "b"]]
+    for line in logs { assert wrong(line) == NO_COMMAND }
 }

@@ -98,8 +98,10 @@ test "it hides its memory before it does anything else" {
         let log = scootlock.said.listen(2)?
         let code = run(scootlock.cli.Options { ready: 1000 }, ["/nowhere/at/all"])
         let hidden = scootkit.sys.Sys.prctl(3, 0, 0, 0, 0)? == 0
+        // Descriptor 0 is one like any other.
+        let first = run(scootlock.cli.Options { ready: 0 }, ["/nowhere/at/all"])
         let _ = scootkit.sys.Sys.prctl(4, 1, 0, 0, 0)?
-        assert log.text()?.contains("--ready-fd 1000 is not open") && code == USAGE && hidden
+        assert log.text()?.contains("--ready-fd 1000 is not open") && code == USAGE && hidden && (first == USAGE) == (scootlock.ready.take(0) != "")
         assert std.sys.Fs.read_text("/proc/self/limits")?.split("\n").any({ l => l.starts_with("Max core file size") && l.split(" ").filter({ w => w == "0" }).len() == 2 })
     }
 }
