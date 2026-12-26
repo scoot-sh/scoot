@@ -24,7 +24,7 @@ class Room:
 
     def __init__(self, w, Knows):
         self.w, self.Knows, self.made, self.clients, self.knows, self.at, self.down = w, Knows, {}, {}, {}, (0, 0), set()
-        self.pressed, self.menus, self.gone, self.icons, self.count, self.pressed_at, self.asked = None, False, {}, [], 0, 0, {}
+        self.pressed, self.menus, self.gone, self.icons, self.count, self.pressed_at, self.asked, self.latest = None, False, {}, [], 0, 0, {}, {}
         self.bar = self.client('bar', 7)
 
     def client(self, name, seat):
@@ -136,6 +136,8 @@ class Room:
 
     def play(self, step):
         n, verb, *args = step; self.count += 1; self.verb = verb
+        # Which press each program knew before the last step.
+        self.before = self.latest; self.latest = {c: c.pressed for c in self.clients.values()}
         # It closes after ten seconds by the clock, and these two need not be equally slow.
         if getattr(self, 'cycled', self.count) < self.count - 15: del self.cycled; self.w.ask(type='action', action='switcher', step='cancel')
         try: globals()['do_' + verb](self, n, *args)
@@ -392,7 +394,8 @@ def do_popup(r, n, over, x, y, w, h, grab, adjust, reactive):
     if o.kind == 'layer': o.shell.get_popup(pop)
     # The far mouse's own press opens none in Rust: RUST-BUGS.md S67.
     # Beside another menu Rust sends the program away, as the protocol has it; Blood takes the new one.
-    grab = grab and r.fresh() and 'far' not in r.down and (not r.down or r.pressed in r.made and r.made[r.pressed].client is c) and not any(y.kind == 'popup' and y is not m and y.grabs for y in r.made.values()); m.grabs = grab; r.menus |= grab
+    # Only with the press just made: the two forget older ones by different rules, PARITY.md.
+    grab = grab and c.pressed != r.before.get(c, 0) and 'far' not in r.down and (not r.down or r.pressed in r.made and r.made[r.pressed].client is c) and not any(y.kind == 'popup' and y is not m and y.grabs for y in r.made.values()); m.grabs = grab; r.menus |= grab
     if grab: pop.grab(c.seat, c.pressed)
     s.commit(); c.sync(); r.w.still(20); r.meet()
     try: do_draw(r, n, n, 'told')
@@ -441,7 +444,7 @@ def do_key(r, n, keys): r.w.ask(type='key', keys=keys)
 def do_type(r, n, text): r.w.ask(type='type', text=text)
 def do_action(r, n, action):
     # Put elsewhere in the middle of a pull, it is back where the pull has it sooner in Rust: PARITY.md.
-    if action['action'] in ('move_floating', 'resize_floating') and r.down and getattr(r, 'hauled', None) == r.pressed_at: raise Skip
+    if action['action'].startswith(('move_floating', 'resize_floating', 'move_window_to', 'move_focused_window')) and r.down and getattr(r, 'hauled', None) == r.pressed_at: raise Skip
     said = r.w.ask(type='action', **action)
     if action['action'] == 'switcher': r.cycled = r.count
     # One that neither program can read would do the same nothing in both.
