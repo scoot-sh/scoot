@@ -16,6 +16,8 @@ test "a program gets what it is to get and nothing else, started in either way" 
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let list = "for f in /proc/$$$$/fd/*; do echo $${f##*/} $$(readlink $$f); done"
         let before = std.sys.Fs.list("/proc/self/fd")?.len()
+        // As scoot does; what it starts is to end by it all the same.
+        std.sys.Process.ignore_sigpipe()
         for low in [false, true] {
             if low { keep_low() }
             // The kernel copies a table in blocks of so many.
