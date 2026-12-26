@@ -688,7 +688,7 @@ priv const MENU: i64 = 361
 >>>>
 
 <<<< scootlock/lock.blood  # Locker.slept
-    l.tell(.Typed { filled: false }, std.sys.Clock.now())
+    l.edited(std.sys.Clock.now())
 ====
 >>>>
 
