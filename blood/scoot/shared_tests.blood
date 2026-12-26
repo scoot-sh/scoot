@@ -98,7 +98,7 @@ priv fn all_ways(mut g: Option<scoot.glass.Gpu>) -> str needs { scoot.sys.Sys, s
 
 test "a dma-buf is drawn as plain memory is" {
     provide { std.Unsafe, std.sys.Host, std.os.Libc, scoot.sys.Sys } {
-        provide { scoot_gl.Loader, scoot_gl.Driver } {
+        provide { scoot_gl.Linker, scoot_gl.Loader.Live, scoot_gl.Driver } {
             let none: Option<scoot.glass.Gpu> = .None
             assert all_ways(mut none)? == ""
             if !gpu_allowed() { return }
