@@ -44,7 +44,7 @@ pub fn Shell.can_touch(sh: Shell) -> bool { sh.asks.touch != 0 }
 pub fn Shell.touched(sh: Shell) -> bool { sh.asks.finger is .Some(_) }
 
 /// Whether the last picture of a surface was not taken yet.
-pub fn Shell.waits(sh: Shell, id: u32) -> bool { sh.surfaces.any({ s => s.id == id && s.frame != 0 }) }
+pub fn Shell.waits(sh: Shell, id: u32) -> bool { sh.surfaces.any({ s => s.id == id && s.untaken != 0 }) }
 
 /// The output a surface is on; none before it is shown, or on several.
 pub fn Shell.stands_on(sh: Shell, id: u32) -> Option<u32> {

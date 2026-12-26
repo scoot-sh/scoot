@@ -455,6 +455,46 @@ priv fn first_mapped(once: bool, halves: bool) -> bool needs { std.os.Libc, std.
     false
 }
 
+test "a picture is taken when the compositor says so, not when it asks for another size" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        let (mine, theirs) = std.os.unix_pair_nonblocking()?
+        defer std.os.close_quiet(move mine)
+        defer std.os.close_quiet(move theirs)
+        let c = Compositor { wire: scootkit.wire.Wire.new(theirs.borrow().raw_fd()), ids: [(1, "display")] }
+        c.wire.keep()
+        for i: u32 in 1..7 { c.offer(i, c.globals[i.to_u64()], if i == 1 { 6 } else if i == 6 { 4 } else { 1 }) }
+        c.say(3, 0, [0])
+        c.flush()
+        let sh = Shell.new(mine.borrow().raw_fd(), Wants { lock: true, shown: true }, scootui.keyboard.Keyboard.new("C"))?
+        defer sh.keyboard.close()
+        sh.lock()
+        let id = sh.cover(sh.outputs[0].id)
+        let drawn: u64 = 0
+        for _ in 0..9 {
+            sh.flush()?
+            c.obey()
+            // Another size, twice: it is drawn at once, and still nobody took the last one.
+            if drawn > 0 && drawn < 3 { c.configure(0, 100 + drawn.to_i64() * 10, 50) }
+            c.flush()
+            sh.read()?
+            while sh.next()? is .Some(_) {}
+            let .Some(size) = sh.size(id) else { continue }
+            let all = scootui.draw.geom.Rect { x: 0, y: 0, w: size.width, h: size.height }
+            if sh.open(id, all, false)? is .None { continue }
+            sh.put(id, all, Vec.zeroed_u8((size.width * size.height * 4).to_u64()), 0, (size.width * 4).to_u64())
+            sh.show(id)
+            drawn += 1
+            assert sh.waits(id)
+        }
+        assert drawn == 3 && sh.waits(id)
+        c.frame(0, true)
+        c.flush()
+        sh.read()?
+        while sh.next()? is .Some(_) {}
+        assert !sh.waits(id) && c.wrong == ""
+    }
+}
+
 test "only a surface that is drawn once, in whole rows, is written by a call" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } { assert !first_mapped(true, false)? && first_mapped(false, false)? && first_mapped(true, true)? }
 }
