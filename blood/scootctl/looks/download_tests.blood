@@ -4,11 +4,12 @@ namespace looks
 
 const GIFT: str = "GIF89a, a picture"
 
-/// Who answers for a name: `two` has two addresses, one of `mixed` is at home.
+/// Who answers for a name: `two` has two addresses, `both` some of each kind, one of `mixed` is at home.
 priv layer Names: std.sys.Dns {
     fn resolve(host: str) -> Vec<str> fails { std.sys.DnsError } {
         match host {
             "two.example" => ["8.8.8.8", "1.1.1.1"]
+            "both.example" => ["2606:4700::1111", "64.6.64.6", "9.9.9.9", "2001:4860::8", "9.9.9.9"]
             "mixed.example" => ["1.1.1.1", "192.168.1.1"]
             _ => []
         }
@@ -52,13 +53,22 @@ test "a wallpaper comes from the address that was found public, once" {
         assert text_of(path) == GIFT && cached() == 1
         let asked = text_of("/asked")
         assert asked.starts_with("/bin/curl --fail --silent --max-redirs 0 --proto https ")
-        // Always the same one of them, whatever order they come in.
-        assert asked.contains(" --resolve two.example:443:1.1.1.1 ") && asked.contains(" --max-filesize ${MOST_IMAGE} ") && asked.ends_with(" -- ${url}")
+        // Always in the same order, whatever order they come in.
+        assert asked.contains(" --resolve two.example:443:1.1.1.1,8.8.8.8 ") && asked.contains(" --max-filesize ${MOST_IMAGE} ") && asked.ends_with(" -- ${url}")
         put_text("/asked", "")
         assert got(url, pin_of(GIFT)) == path && text_of("/asked") == ""
         // What is there and is not the picture any more is fetched again.
         put_text(path, "GIF89a, another")
         assert got(url, pin_of(GIFT)) == path && text_of("/asked") != "" && text_of(path) == GIFT
+    }
+}
+
+test "curl gets every address of a name, IPv4 first, each once" {
+    provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Env.Test, Names, Curl } {
+        std.sys.Env.Test.set("XDG_CACHE_HOME", "/c")
+        put_text("/served", GIFT)
+        assert got("https://both.example/a", pin_of(GIFT)) == cached_path("https://both.example/a")?
+        assert text_of("/asked").contains(" --resolve both.example:443:9.9.9.9,64.6.64.6,2001:4860::8,2606:4700::1111 ")
     }
 }
 

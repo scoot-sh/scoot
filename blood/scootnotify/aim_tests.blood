@@ -14,6 +14,14 @@ test "a card's place on the desk is told, from whichever corner its surface hang
     }
     // A place without a number is none.
     assert placed(stack_says("right", "top"), DESK.replace("\"x\":100", "\"x\":null")) == placed(stack_says("right", "top"), "")
+    // Nor is one of a number that no desk has.
+    for far in ["-9223372036854775808", "9223372036854775807"] {
+        assert placed(stack_says("right", "top"), DESK.replace("\"x\":100", "\"x\":${far}")) == placed(stack_says("right", "top"), "")
+        for size in ["[${far},300]", "[400,${far}]"] {
+            let odd = stack_says("right", "bottom").replace("[400,300]", size)
+            assert placed(odd, DESK) == placed(odd, "")
+        }
+    }
     // scoot did not say: only what is known.
     assert placed("{\"open\":true,\"cards\":[{\"rect\":[1,2,3,4],\"id\":1}]}", "") == "{\"cards\":[{\"id\":1,\"rect\":[1,2,3,4]}],\"open\":true}\n"
     assert placed("no json", DESK) == "no json\n"

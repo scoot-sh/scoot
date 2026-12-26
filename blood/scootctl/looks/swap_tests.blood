@@ -147,6 +147,24 @@ test "nobody is asked again who was never reached" {
     }
 }
 
+test "all go back also from the greatest number there is" {
+    provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Random.Fixed, Played } {
+        start(true)?
+        put_text("/c", "rt")
+        let (old, new) = (old_look(), next_look())
+        old.generation = std.u64.MAX - 1
+        new.generation = std.u64.MAX
+        let r = Report {}
+        let back = try { let _ = swap("/s", .Some(old.clone()), new, everyone(), .None, mut r)?; "" } catch { Undone { back_to, .. } => back_to ?? "", scootctl.Failed { .. } => "" }
+        assert back == "linen" && scoot_look.read_record("/s") is .Present { record } && record.generation == 0
+        // Taking it away reaches one number further.
+        put_text("/c", "rt")
+        old.generation = std.u64.MAX
+        let stays = try { remove("/s", old, everyone(), mut r)?; false } catch { Undone { .. } => true, scootctl.Failed { .. } => false }
+        assert stays && scoot_look.read_record("/s") is .Present { record } && record.generation == 1
+    }
+}
+
 test "a look is taken away from all, or stays with all" {
     for c in ["t", "n", "r", "u"] { for one in ["t", "n", "r", "u"] {
         provide { std.sim.SimDisk(), std.sys.SimFs, Played } {

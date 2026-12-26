@@ -47,3 +47,35 @@ std.num.clamp(w.most_pools.to_u64() / 8, MAX_HELD, MAX_X_HELD)
 ====
 MAX_X_HELD
 >>>>
+
+# And those that would end a program for good: the file that holds one stays.
+
+<<<< scootctl/looks/apply.blood
+l.generation.wrapping_add(1)
+====
+l.generation + 1
+>>>>
+
+<<<< scootctl/looks/swap.blood
+r.generation = reached.wrapping_add(1)
+====
+r.generation = reached + 1
+>>>>
+
+<<<< scootctl/looks/swap.blood
+last.generation.wrapping_add(1)
+====
+last.generation + 1
+>>>>
+
+<<<< scootnotify/aim.blood
+    if !near(width) || !near(height) { return .None }
+====
+    if !near(width) { return .None }
+>>>>
+
+<<<< scootnotify/aim.blood
+if n is .Some(x) && near(x) {
+====
+if n is .Some(x) && x.abs() <= 1_000_000_000 {
+>>>>
