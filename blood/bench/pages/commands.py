@@ -59,7 +59,7 @@ class House:
         open(d + '/home/.local/share/applications/org.mozilla.firefox.desktop', 'w').write('[Desktop Entry]\nType=Application\nName=Firefox\nGenericName=Web Browser\nExec=firefox %u\nIcon=firefox\nActions=new-private-window;\n\n[Desktop Action new-private-window]\nName=New Private Window\nExec=firefox --private-window\n')
         open(d + '/home/.local/share/applications/hidden.desktop', 'w').write('[Desktop Entry]\nType=Application\nName=Hidden\nExec=foot\nNoDisplay=true\n')
         if pictures: self.paint(d)
-        open(d + '/work/bar.toml', 'w').write('right = ["clock"]\n[bar]\nheight = 30\n'); shutil.copy(d + '/work/bar.toml', d + '/home/alt-bar.toml'); open(d + '/work/notify.toml', 'w').write('timeout_low_ms = 4000\n'); open(d + '/work/launch.toml', 'w').write('')
+        open(d + '/work/bar.toml', 'w').write('right = ["clock"]\n[bar]\nheight = 30\n'); shutil.copy(d + '/work/bar.toml', f'{d}/home/alt-bar.toml'); open(d + '/work/notify.toml', 'w').write('timeout_low_ms = 4000\n'); open(d + '/work/launch.toml', 'w').write('')
         open(d + '/work/scheme.yaml', 'w').write('scheme: "Solarized Dark"\nauthor: "x"\n' + ''.join(f'base{i:02X}: "{c}"\n' for i, c in enumerate('002b36 073642 586e75 657b83 839496 93a1a1 eee8d5 fdf6e3 dc322f cb4b16 b58900 859900 2aa198 268bd2 6c71c4 d33682'.split())))
         for n in ('config.toml', 'bar.toml'): open(f'{d}/home/.config/scoot/{n}', 'w').write('[appearance]\ncorner_radius = 12\n' if n == 'config.toml' else 'left = ["workspaces"]\nright = ["clock", "status", "volume"]\n[push.status]\n')
         # The looks the pages make as they go, and a pack as reference/look-targets.md has it.
@@ -72,10 +72,10 @@ class House:
     def paint(self, d):
         for n, (w, h, a, b) in enumerate([(320, 200, '#204060', '#e0a060')] * 1):
             for f in ('hills.jpg', 'dune.jpg', 'paper.png', 'city.png', 'grid.png', 'night.jpg', 'focus.jpg', 'code.jpg', 'calm.jpg', 'loud.jpg', 'dusk.jpg'): subprocess.run(['magick', '-size', f'{w}x{h}', f'gradient:{a}-{b}', f'{d}/home/Pictures/{f}'], check=True)
-        subprocess.run(['magick', '-size', '40x30', 'xc:red', 'xc:blue', '-set', 'delay', '10', '-loop', '0', d + '/home/Pictures/anim.gif'], check=True)
+        subprocess.run(['magick', '-size', '40x30', 'xc:red', 'xc:blue', '-set', 'delay', '10', '-loop', '0', f'{d}/home/Pictures/anim.gif'], check=True)
         for f in ('city.png', 'grid.png', 'dune.jpg', 'dusk.jpg'): shutil.copy(f'{d}/home/Pictures/{f}', d + '/work')
         for a, b in (('city.png', '#draft.png'), ('grid.png', 'tile.png'), ('dusk.jpg', 'wallpaper.jpg')): shutil.copy(f'{d}/work/{a}', f'{d}/work/{b}')
-        for f in ('hills.jpg', 'calm.jpg'): shutil.copy(f'{d}/home/Pictures/{f}', d + '/home/wallpapers')
+        for f in ('hills.jpg', 'calm.jpg'): shutil.copy(f'{d}/home/Pictures/{f}', f'{d}/home/wallpapers')
 
     def start(self, *command, there=None):
         # Without the ways into the scoot that is not there yet.
