@@ -18,3 +18,28 @@ test "a backdrop is the middle of its picture, blurred, and as light as that" {
     assert w > h && whole.pixels[0] & 0xff < 30 && whole.pixels[w - 1] & 0xff > 225
     for y in 0..h { for x in 1..w { assert whole.pixels[y * w + x] & 0xff >= whole.pixels[y * w + x - 1] & 0xff && whole.pixels[y * w + x] == whole.pixels[x] } }
 }
+
+test "each pixel of a small backdrop is the mean of those it stands for, before it is blurred" {
+    assert prove.flaw(verify.check(seed: 31, trials: 40) { mut t =>
+        // From one row to the next all is the same, so it does not matter which are looked at.
+        let (iw, ih, w, h) = (1 + t.pick(900), 1 + t.pick(60), 1 + t.pick(900), 1 + t.pick(200))
+        let row: Vec<u8> = []
+        for _ in 0..iw { for _ in 0..3u64 { row.push_byte(t.pick(256).to_u8()) }; row.push_byte([255u8, 255, 128, 0][t.pick(4)]) }
+        let pixels: Vec<u8> = []
+        for _ in 0..ih { pixels.push_bytes(row) }
+        let got = soft(image.Image { w: iw.to_u32(), h: ih.to_u32(), pixels }, w, h)
+        // The largest middle part that is shaped like the output.
+        let (cw, ch) = if iw * h > ih * w { (std.num.max(ih * w / h, 1), ih) } else { (iw, std.num.max(iw * h / w, 1)) }
+        let (sw, sh) = (got.width.to_u64(), got.height.to_u64())
+        if std.num.max(sw, sh) != std.num.min(std.num.max(cw, ch), 320) || (sw * ch).to_i64() - (sh * cw).to_i64() > std.num.max(cw, ch).to_i64() || (sh * cw).to_i64() - (sw * ch).to_i64() > std.num.max(cw, ch).to_i64() { return false }
+        let rgb: Vec<u8> = []
+        for _ in 0..sh { for x in 0..sw { for k in 0..3u64 {
+            let (sum, n) = (0u64, 0u64)
+            for sx in x * cw / sw..(x + 1) * cw / sw { let at = ((iw - cw) / 2 + sx) * 4; sum += (row[at + k].to_u64() * row[at + 3].to_u64() + 127) / 255; n += 1 }
+            rgb.push_byte(((sum + n / 2) / std.num.max(n, 1)).to_u8())
+        } } }
+        scootkit.blur.soften(mut rgb, sw, sh)
+        for i in 0..sw * sh { if got.pixels[i] != 0xff000000 | rgb[i * 3].to_u32() << 16 | rgb[i * 3 + 1].to_u32() << 8 | rgb[i * 3 + 2].to_u32() { return false } }
+        true
+    }) == ""
+}

@@ -19,10 +19,10 @@ all=$(nix build "$from#scoot-blood-all" --no-link --print-out-paths | head -1)
 [ -z "$again" ] || timeout 1800 nix build --rebuild "$from#scoot-blood-all" --no-link || wrong "the second build differs from the first"
 timeout 900 nix build "$from#scoot-blood-all.tests.fonts" --no-link || wrong "the bar finds no font on a stock NixOS"
 bash blood/bench/order-test.sh || wrong "blood/link.sh"
-# Lists that grow old (PACKAGE.md, "The order of functions"): who builds a package is only
-# told, but here it is a fault, since memory is lost by them and nothing else shows it.
+# Lists that grow old (PACKAGE.md, "The order of functions") cost memory, and break nothing: a
+# change that renames a function is only told, at night and before a release it is a fault.
 said=$(command nix log "$all" 2>/dev/null | grep '^order/.* names are gone$\|^warning: order/') && echo "$said" || echo "no log of the build here: not known how old the lists in order/ are"
-old=$(sed -n 's/^warning: //p' <<<"$said"); [ -z "$old" ] || wrong "$old"
+old=$(sed -n 's/^warning: //p' <<<"$said"); [ -z "$old" ] || if [ -n "$again" ]; then wrong "$old"; else sed "s/^/$([ -n "${GITHUB_ACTIONS:-}" ] && echo ::warning:: || echo 'warning: ')/" <<<"$old"; fi
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
 for link in "$all"/bin/*; do
     name=$(basename "$link") file=$(readlink -f "$link"); package=${file%/bin/*}

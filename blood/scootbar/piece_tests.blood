@@ -1,0 +1,108 @@
+/// Toasts that hang on the bar as a piece of it: nothing is waited for.
+namespace scootbar.pops
+
+priv const HERE: scootbar.region.Area = scootbar.region.Area { x: -8, y: -4, width: 400, height: 300 }
+
+priv fn words() -> scootbar.sheet.Sheet {
+    let sheet = scootbar.sheet.Sheet {}
+    sheet.words.push_str("Volume  49%")
+    sheet.row(.Nothing, .Plain)
+    sheet
+}
+
+test "a toast is in the middle of its anchor, but goes past no end of the screen" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let s = stage("")?
+        let o = s.order
+        o.free = HERE
+        o.scale = 120
+        for (x, width, size, bottom, want) in [
+            (100i64, 40i64, (60i64, 50i64), false, Option<(i64, i64)>.Some((90, 32))), (100, 41, (61, 50), false, .Some((90, 32))),
+            (100, 40, (60, 50), true, .Some((90, -50))),
+            (0, 10, (60, 50), false, .Some((-8, 32))), (380, 10, (60, 50), false, .Some((332, 32))),
+            // As wide as there is room for, and wider; up to the last row, and beyond.
+            (100, 40, (400, 50), false, .Some((-8, 32))), (100, 40, (401, 50), false, .None),
+            (100, 40, (60, 264), false, .Some((90, 32))), (100, 40, (60, 265), false, .None),
+        ] {
+            o.anchor = scootbar.region.Area { x, y: 0, width, height: 32 }
+            o.bottom = bottom
+            if bottom { o.free.y = -200 } else { o.free.y = -4 }
+            assert o.beside(size) == want
+        }
+        // With a scale of one and a half only every other place is a whole pixel, from the
+        // screen's own ends on.
+        o = Order { free: HERE, scale: 180, bottom: false, anchor: scootbar.region.Area { x: 100, y: 0, width: 40, height: 32 }, ..o }
+        assert o.beside((60, 50)) == .Some((90, 32))
+        for (x, height) in [(101i64, 32i64), (100, 33)] {
+            o.anchor = scootbar.region.Area { x, y: 0, width: 40, height }
+            assert o.beside((60, 50)) is .None
+        }
+        o = Order { scale: 240, anchor: scootbar.region.Area { x: 101, y: 0, width: 40, height: 33 }, ..o }
+        assert o.beside((60, 50)) == .Some((91, 33))
+        o = Order { scale: 180, bottom: true, free: scootbar.region.Area { y: -200, ..HERE }, anchor: scootbar.region.Area { x: 100, y: 0, width: 40, height: 32 }, ..o }
+        assert o.beside((60, 50)) is .None
+        o.scale = 120
+        assert o.beside((60, 50)) is .Some(_)
+        o.free.y = -49
+        assert o.beside((60, 50)) is .None
+        o.free = scootbar.region.Area { x: 0, y: 0, width: 0, height: 0 }
+        assert o.beside((60, 50)) is .None
+        s.close()
+    }
+}
+
+test "a toast is shown in the turn that asks for it, and nothing is said that wakes the bar" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let s = stage(LOOK)?
+        let p = Pops.new(500)
+        s.order.scale = 240
+        s.order.kind = .Toast
+        s.order.free = scootbar.region.Area { x: 0, y: 0, width: 900, height: 600 }
+        for round in 0..3u64 {
+            p.open(mut s.link, s.order, words(), mut s.text, .None)
+            let _ = p.draw(mut s.link, mut s.text, mut s.tile, 1 + round)?
+            s.link.wire.flush()?
+            s.c.hear()
+            // No object of this toast has ended: the compositor would say so.
+            assert s.c.wrong == "" && s.c.dead.len() == 0
+            assert s.c.faces.len() == 1 && s.c.faces[0].there && s.c.faces[0].pictures == 1 && s.c.faces[0].popup == 0
+            assert s.c.faces[0].spot == s.order.beside(p.all[0].size) && s.c.faces[0].spot is .Some(_)
+            p.close(mut s.link, .Toast)
+            s.settle(mut p)?
+            assert s.c.wrong == "" && !s.c.owes && s.c.faces.len() == 0
+            assert !s.c.things.any({ t => t == .Region || t is .Piece { .. } | .Viewport { .. } | .Buffer { .. } | .Pool { .. } })
+        }
+        s.close()
+    }
+}
+
+test "beside a menu, or on a screen whose ends are not known, a toast is a popup" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        for known in [true, false] {
+            let s = stage(LOOK)?
+            let p = Pops.new(500)
+            if known {
+                s.order.free = scootbar.region.Area { x: 0, y: 0, width: 900, height: 600 }
+                p.open(mut s.link, s.order, words(), mut s.text, .None)
+            }
+            let o = s.order
+            o.kind = .Toast
+            p.open(mut s.link, o, words(), mut s.text, .None)
+            s.settle(mut p)?
+            let last = s.c.faces.len() - 1
+            assert s.c.wrong == "" && s.c.faces[last].popup != 0 && s.c.faces[last].piece == 0
+            p.close_all(mut s.link)
+            s.close()
+        }
+        // Nor is a tooltip a piece: it may be wider than the screen's half.
+        let s = stage(LOOK)?
+        let p = Pops.new(500)
+        s.order.kind = .Tip
+        s.order.free = scootbar.region.Area { x: 0, y: 0, width: 900, height: 600 }
+        p.open(mut s.link, s.order, words(), mut s.text, .None)
+        s.settle(mut p)?
+        assert s.c.faces[0].popup != 0
+        p.close_all(mut s.link)
+        s.close()
+    }
+}

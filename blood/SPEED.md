@@ -153,7 +153,7 @@ columns of a row, not one row with another.
 
 ## The popups of the bar
 
-`bench/popup-kinds.py`, 50 rounds (the toast's first: 146), each kind in a bar that has shown none yet, beside a played sound server,
+`bench/popup-kinds.py`, 50 rounds (the toast: 60), each kind in a bar that has shown none yet, beside a played sound server,
 logind and tray. Microseconds, Rust and then Blood; "win" where the sign test gives p < 0.05.
 
 | | The first | The second | Closed or gone | From row to row |
@@ -162,11 +162,26 @@ logind and tray. Microseconds, Rust and then Blood; "win" where the sign test gi
 | Power | 713, 480 (42, win) | 325, 208 (38, win) | 170, 108 (42, win) | 168, 122 (43, win) |
 | Tray | 484, 413 (35, win) | 470, 339 (41, win) | 141, 71 (39, win) | 155, 127 (44, win) |
 | Tooltip | 552, 347 (42, win) | 458, 277 (39, win) | 92, 53 (78 of 100, win) | |
-| Toast | 282, 257 (84 of 146, level) | 269, 196 (38, win) | 128, 67 (75 of 100, win) | |
+| Toast | 213, 152 (45 of 60, win) | 194, 128 (46, win) | 93, 50 (99 of 120, win) | |
 | Networks | 377, 216 (18 of 20, win) | 265, 182 (15, win) | 175, 99 (15, win) | 146, 114 (17, win) |
 | Its tooltip | 400, 262 (19, win) | 342, 213 (16, win) | 75, 43 (30 of 40, win) | |
 
-The machine was busier than when it was timed before. The last two rows are of another run of 20 rounds, with three made-up networks in the air: `KINDS=4 ROUNDS=5 bench/wifi.sh`.
+The toast is timed with Blood 0.0.23 and its code of now, the other rows with 0.0.22. What the bar does from `scootbar msg toast` to the
+drawn buffer of its first toast:
+
+| | Rust | Blood before | Blood now |
+|---|---|---|---|
+| System calls | 26 | 18 | 17 |
+| Messages to the compositor, in how many flushes | 24, 2 | 24, 2 | 15, 1 |
+| Answers waited for | 1 | 1 | 0 |
+| Page faults | 12 | 4 | 3 |
+
+A toast is a piece of the bar (a subsurface), so it waits for no configure; where that would give other pixels, or a menu is open, it is
+a popup as before. That alone was level: 258 and 245 us, 35 of 60 rounds, on a busier machine. The win came when `order.py` also traced a bar with a config
+file, a sound server, popups and a toast, whose functions had been strewn over the program: such a bar rests in 1,980 KB of its own, not
+2,680 (Rust: 3,916). All three answer the caller before they draw.
+
+The machine was busier than when the other rows were timed before. The last two rows are of another run of 20 rounds, with three made-up networks in the air: `KINDS=4 ROUNDS=5 bench/wifi.sh`.
 
 Where there is no system bus, three runs of 16 rounds: the first popup 350 and 313, 343 and 323, 353 and 338 (less in
 33 of 48, win); the same again 233 and 178, 214 and 175, 252 and 191 (34 of 48, win).
@@ -301,8 +316,7 @@ merges last runs `order.sh`.
 
 ## Still open
 
-- Level, not won: the bar's first toast (p = 0.08; about half of it is the kernel's part, mostly messages), and the slowest hundredth of answers beside five
-  connections that say nothing.
+- Level, not won: the slowest hundredth of answers beside five connections that say nothing.
 - After three of four kinds of edits Blood's quick build is not proven quicker by the clock than Rust's; a quiet machine must tell.
 
 ## Still shaped like Rust, or missing

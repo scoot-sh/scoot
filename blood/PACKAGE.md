@@ -78,7 +78,7 @@ A change here starts no Rust job, and a Rust change none of these, on main neith
 | each push to a pull request | `blood`, 4 jobs: arm64 and x86-64, 2 halves each | `blood check` and every test, from nothing; once: names, planted bugs still fit, the tools' own tests | 2.5 to 3 each, 11 in all |
 | merge queue and main, if something of Blood changed; a pull request that changes what packages are made of | `blood-packages`, 2 jobs | builds, inspects and starts the packages; hostile clients for 45 s; on x86-64 a login in a NixOS machine | 4 to 5 on arm64, 6 to 7 on x86-64 |
 | the same | `blood-distro`, 2 jobs | Debian 12 and Fedora 43 on arm64, Debian 12 and Arch on x86-64: installed, used, removed | 5.5 on arm64, 6.5 to 7 on x86-64 |
-| at night, if something changed since the last green night | `blood-nightly.yml` | every planted bug in 8 parts, and those of the deb and rpm packages; both provers, storms for 20 minutes, `scoot --tty` on a pretended machine (`bench/seat.py`), the tests that need OpenGL (`TESTS.md`), two builds with the same bytes, the age of the order lists, every system | about 6 hours, an estimate |
+| at night, if something changed since the last green night | `blood-nightly.yml` | every planted bug in 8 parts, and those of the deb and rpm packages; both provers, storms for 20 minutes, hostile clients, files and programs (`bench/hostile/run.sh`), `scoot --tty` on a pretended machine (`bench/seat.py`), the tests that need OpenGL (`TESTS.md`), two builds with the same bytes, the age of the order lists, every system | about 6 hours, an estimate |
 
 **Measured on GitHub's runners** on 2026-12-25, in up to three runs by hand of `ci.yml`. A pull request has its answer in 3 to 4
 minutes when runners are free, 10 seconds of them the `changes` job. Beside all Rust jobs it was 6, as two halves waited for a
@@ -107,10 +107,13 @@ first call. The lists are in `order/`, one for each program; `nix/blood-apps.nix
 
     blood/bench/order.sh RUST_DIR            # trace all again, or: order.sh RUST_DIR scootbar
 
-- **When to run it again:** when the build says so, before each release, and after a change to what a start or
-  a frame runs. Each build counts the names of a list that are not in the program (`link.sh`) and warns
-  above 1 of 100. For who builds a package that is all; `package.sh` fails by it, so a pull request does.
-- **What it is traced from** is in `bench/order.py`. An action that is not there has its functions strewn over the
+- **When to run it again:** before each release, when the night is red for it, and after a change to what a start
+  or a frame runs. Not for a rename: `link.sh` finds the function that took a name over (the same name with other
+  types, or the same name in another type of its module) and puts it in the old one's place.
+- **An old list is no reason to stop a change.** Each build counts the names that nobody took over and warns above
+  1 of 100. So does CI for a pull request and on main (`package.sh --once`, a warning in Actions). The night fails by it
+  (`package.sh`), and so must whoever makes a release: run `package.sh` before it.
+- **What it is traced from** is in `bench/order.py`, and with a program the helpers it starts from itself, such as those that read pictures. An action that is not there has its functions strewn over the
   file: before popups were, the bar's first one brought in 12 places of 64 KB.
 - **The warning comes late.** It sees functions that were renamed or removed, not new ones. Lists that
   were older by one merge, which changed how things are drawn, had 4 of 870 names gone for the launcher (no warning)

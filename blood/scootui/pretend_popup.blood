@@ -95,6 +95,9 @@ pub fn Face.hides_what_it_says(f: Face, scale: i64) -> bool {
     true
 }
 
+/// Of what surface it is a piece, and where on that; nothing if it is none.
+pub fn Face.piece(f: Face) -> Option<(u32, i64, i64)> { if f.parent != 0 && f.at is .Some((x, y)) { .Some((f.parent, x, y)) } else { .None } }
+
 /// Whether the picture fills the size that the surface was given, by the size it is
 /// stretched to or by its whole scale.
 pub fn Face.fills_its_size(f: Face) -> bool {

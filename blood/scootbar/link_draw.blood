@@ -4,6 +4,9 @@ namespace scootbar.link
 /// Binds the global popups come from, by the `name` it was offered under.
 pub fn Link.bind_shell(mut l: Link, name: u32) -> u32 { l.bind_as(name, b"xdg_wm_base", 1, .Pop(.Shell)) }
 
+/// Binds the global by which a surface has pieces, by the `name` it was offered under.
+pub fn Link.bind_pieces(mut l: Link, name: u32) -> u32 { l.bind_as(name, b"wl_subcompositor", 1, .Other) }
+
 /// Has `factory` make an object by request `opcode`, for `about` if that is one.
 pub fn Link.make(mut l: Link, factory: u32, opcode: u32, kind: Kind, owner: u32, about: u32) -> u32 {
     let id = l.id(kind, owner)

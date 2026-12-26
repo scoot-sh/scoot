@@ -262,6 +262,7 @@ priv fn Rig.misplaced(mut r: Rig, kept: bool) -> str needs { std.sys.Host, std.s
     let layout = r.asks("\"type\":\"layout\"")
     let bars: u64 = 0
     for f in r.c.faces {
+        if f.piece() is .Some(_) { continue }
         if !f.fills_its_size() { return "the picture of ${f.name} does not fill its size" }
         let .Some(o) = r.c.outputs.find_index({ o => o.number == f.number() }) else { return "${f.name} is on no output" }
         let out = r.c.outputs[o]
@@ -285,6 +286,20 @@ priv fn Rig.misplaced(mut r: Rig, kept: bool) -> str needs { std.sys.Host, std.s
         if f.wish.zone != -1 && keeps != w.height + (if w.below { w.margin[2] } else { w.margin[0] }) || (f.wish.zone == -1) == w.room { return "windows keep ${keeps} rows of ${out.name} free, by a zone of ${f.wish.zone}" }
         if !f.hides_what_it_says(r.c.scale) { return "the bar on ${out.name} says that it hides what shines through" }
         for p in r.c.faces {
+            if p.piece() is .Some((parent, x, y)) && parent == f.id {
+                // A toast: beside the bar, in the middle of a module as far as the screen goes.
+                let (left, tall, broad) = (m[3] + x, p.stretch[1], p.stretch[0])
+                if top + y + (if w.below { tall } else { 0 }) != (if w.below { want[1] } else { want[1] + want[3] }) { return "a toast is at the rows ${top + y} on, ${tall} of them, and the bar has ${four(want)}" }
+                let (there, at) = (left == 0 || left + broad == out.width, 0u64)
+                while where_is(layout[at..], "\"x\":") is .Some(next) {
+                    at += next
+                    let off = 2 * left + broad - 2 * number(layout, "x", at) - number(layout, "width", at)
+                    there = there || off >= -2 && off <= 2
+                    at += 4
+                }
+                if !there || left < 0 || left + broad > out.width { return "a toast from ${left} on, ${broad} wide, is under no module: ${layout}" }
+                continue
+            }
             if kept || p.name != "popup" || p.over != f.id { continue }
             if p.place.anchor != (if w.below { 1 } else { 2 }) || p.place.gravity != p.place.anchor { return "a popup opens to ${p.place.anchor}" }
             if [top + p.place.from[1], p.place.from[3]] != [want[1], want[3]] { return "a popup hangs from the rows ${top + p.place.from[1]} on, ${p.place.from[3]} of them, and the bar has ${four(want)}" }
@@ -452,6 +467,12 @@ priv fn Rig.owed(mut r: Rig) -> str needs { std.sys.Host, std.sys.Clock.TestCont
     }
     r.c.point(0, 0, 0)
     ""
+}
+
+/// Where the toast begins on the bar it is a piece of; -1 if there is none.
+priv fn Rig.toast_at(r: Rig) -> i64 {
+    for f in r.c.faces { if f.piece() is .Some((_, x, _)) { return x } }
+    -1
 }
 
 /// The number of the output that the volume's menu is open on; 0 if no menu is.
@@ -665,9 +686,9 @@ test "a toast goes along with what it is about, and a menu puts new colors on wh
                 let _ = r.asks("\"type\":\"toast\",\"source\":\"note\",\"value\":30")
                 assert r.rest(200)? && r.misplaced(false) == ""
                 for note in [2u64, 1] {
-                    let from = r.c.faces[r.c.face("popup") ?? 0].place.from
+                    let from = r.toast_at()
                     let _ = r.asks("\"type\":\"set\",\"id\":\"note\",\"value\":${NOTES[note]}")
-                    assert r.rest(200)? && r.misplaced(false) == "" && r.c.faces[r.c.face("popup") ?? 0].place.from != from
+                    assert r.rest(200)? && r.misplaced(false) == "" && r.toast_at() >= 0 && r.toast_at() != from
                 }
                 let _ = r.asks("\"type\":\"invoke\",\"id\":\"volume\",\"action\":\"popup\",\"output\":\"one\"")
                 assert r.rest(6000)? && r.menu() != 0
@@ -705,6 +726,24 @@ test "a toast goes along with what it is about, and a menu puts new colors on wh
                     if said != level { std.r#test.fail_msg("a turn by ${by} asks for ${said}, not ${level}") }
                 }
                 r.close()
+            }
+        }?
+    }
+}
+
+test "without what no bar can do without it says so" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("b") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                for (at, name) in [("a", "wl_compositor"), ("b", "wl_shm"), ("c", "zwlr_layer_shell_v1")] {
+                    let ends = scootkit.sys.pair()?
+                    let c = scootui.pretend.Compositor.new(ends.1, 120)
+                    c.lacks = name.clone()
+                    let r = rig("${dir}/${at}", Desk { talk: scootbar.pulse.Talk { source: false, step: 5, most: 100 } }, move c, ends)?
+                    let why = try { let _ = r.rest(200)?; "it runs" } catch { Stopped { why } => why, _ => ? }
+                    if !why.contains("the compositor has no ${name}") { std.r#test.fail_msg(why) }
+                    r.close()
+                }
             }
         }?
     }
