@@ -28,7 +28,7 @@ priv fn read_file(path: str) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } fails 
 fn read_options(path: str, under: Option<scoot.worn.Sheet>) -> scoot.options.Options needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, Refused } {
     let bytes = read_file(path)?
     if !std.bytes.is_valid_utf8(bytes) { fail no("the file is not UTF-8") }
-    let o = try { scoot.options.parse_over(bytes, under)? } catch { scoot.options.Refused { why } => fail Refused { why } }
+    let o = try { scoot.options.parse_over(bytes, under)? } catch { scoot.options.Refused { why } => fail Refused { why: common.settings_line.placed(bytes, why) } }
     o.text = bytes
     o
 }

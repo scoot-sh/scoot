@@ -44,6 +44,8 @@ pub struct Bar {
     /// Whether it is to be hidden, by the last request.
     hide: bool = false
     stop: bool = false
+    /// What is still to be said of the user's file, once there is a bar to say it.
+    owed: Option<scootbar.config.Wrong> = .None
 }
 
 pub fn Bar.find(b: Bar, output: u32) -> Option<u64> { b.screens.find_index { o => o.id == output } }
@@ -51,15 +53,16 @@ pub fn Bar.find(b: Bar, output: u32) -> Option<u64> { b.screens.find_index { o =
 /// Runs until it is told to stop, or the compositor goes.
 pub fn run(move options: Options) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootbar.flags.Usage, std.os.Errno } {
     scootkit.sys.small_pages()
-    let (fresh, text, blind) = beginning(options)?
+    let (fresh, text, blind) = beginning(options, false)?
     tell(fresh.notes)
+    if fresh.wrong is .Some(w) { std.os.write_stderr(std.bytes.of_str("scootbar: ${w.line}\n")) }
     let config = fresh.config.clone()
     let socket = scootkit.wire.dial() catch { scootkit.wire.Lost { why } => fail Stopped { why } }
     let timer = std.os.into_raw(scootkit.sys.timer()?)
     let server = try { scootkit.control.Server.claim("scootbar", scootkit.control.socket_path("scootbar")?)? } catch {
         scootkit.control.Unusable { why } => fail Stopped { why }
     }
-    let b = Bar { link: scootbar.link.Link.new(socket), modules: scootbar.modules.Modules.new(timer), painter: scootbar.painter.Painter.new(move text, config), pops: scootbar.pops.Pops.new(config.look.tip_delay), options, config, basis: fresh.basis.clone(), server }
+    let b = Bar { link: scootbar.link.Link.new(socket), modules: scootbar.modules.Modules.new(timer), painter: scootbar.painter.Painter.new(move text, config), pops: scootbar.pops.Pops.new(config.look.tip_delay), options, config, basis: fresh.basis.clone(), server, owed: fresh.wrong }
     b.open_modules()
     let ended: Option<str> = try {
         if blind != "" && b.modules.placed.len() > 0 { fail Stopped { why: blind } }
@@ -92,6 +95,7 @@ priv fn Bar.turn(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std
         b.spread()
         if b.started && !b.stop {
             b.draw_all()?
+            if b.owed is .Some(_) { b.confess() }
             b.pump()?
             // What only the painting or a popup asked for.
             while b.painter.text.mend() {

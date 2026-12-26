@@ -1,19 +1,31 @@
-/// What a toast says: a value that something else changed, by its name.
+/// What a toast says: a value that something else changed, by its name; or that the
+/// user's file is not lived by.
 namespace scootbar.toast
 
 /// How long one stays.
 pub const HOLD_NS: u64 = 1_600_000_000
+/// The same for one with a sentence to read.
+pub const READ_NS: u64 = 12_000_000_000
 
 @derive(Copy, Eq)
-pub enum Label { Volume, Microphone, Brightness, Battery, Value }
+pub enum Label { Volume, Microphone, Brightness, Battery, Value, File }
 
 pub fn label(source: str) -> Label {
     match source { "volume" => .Volume, "microphone" => .Microphone, "brightness" => .Brightness, "battery" => .Battery, _ => .Value }
 }
 
-priv fn Label.name(l: Label) -> str { match l { .Volume => "Volume", .Microphone => "Microphone", .Brightness => "Brightness", .Battery => "Battery", .Value => "Value" } }
+priv fn Label.name(l: Label) -> str { match l { .Volume => "Volume", .Microphone => "Microphone", .Brightness => "Brightness", .Battery => "Battery", .Value => "Value", .File => "" } }
 
-pub fn fill(t: scootbar.pops.Toast, mut s: scootbar.sheet.Sheet) {
+pub fn fill(t: scootbar.pops.Toast, head: str, why: str, mut s: scootbar.sheet.Sheet) {
+    if t.label == .File {
+        s.words.push_str(head)
+        s.row(.Nothing, .Plain)
+        s.words.push_str(why)
+        s.row(.Nothing, .Plain)
+        s.words.push_str("Check: scootbar daemon --check")
+        s.row(.Nothing, .Plain)
+        return
+    }
     s.words.push_str(t.label.name())
     s.words.push_str("  ")
     s.number(t.value)

@@ -6,7 +6,7 @@ import os, re, shutil, socket, subprocess, sys, tempfile, time
 rust, blood = sys.argv[1:3]; S = os.path.expanduser(os.environ.get("SCOOT", "~/bar-rust-target/release/scoot"))
 top = tempfile.mkdtemp(prefix="blood-panel-ends-"); FONT = os.environ["PANEL_FONT"]
 for d in ("run", "cfg/scoot", "data/applications", "state", "cache"): os.makedirs(top + "/" + d)
-os.chmod(top + "/run", 0o700); open(top + "/cfg/scoot/config.toml", "w").close(); open(top + "/bad.toml", "w").write("rows = 0\n"); open(top + "/no.ttf", "w").write("no")
+os.chmod(top + "/run", 0o700); open(top + "/cfg/scoot/config.toml", "w").close(); open(top + "/no.ttf", "w").write("no")
 open(top + "/data/applications/a.desktop", "w").write("[Desktop Entry]\nType=Application\nName=A\nExec=true\n")
 open(top + "/fonts.conf", "w").write("<fontconfig><dir>%s</dir></fontconfig>" % os.path.dirname(FONT))
 base = {"HOME": top, "PATH": os.environ["PATH"], "XDG_RUNTIME_DIR": top + "/run", "XDG_CONFIG_HOME": top + "/cfg", "XDG_DATA_HOME": top + "/data", "XDG_DATA_DIRS": top + "/none", "XDG_STATE_HOME": top + "/state", "XDG_CACHE_HOME": top + "/cache", "LANG": "C.UTF-8", "FONTCONFIG_FILE": top + "/fonts.conf"}
@@ -24,7 +24,8 @@ def go(prog, args, **env):
     return subprocess.Popen([prog] + args, env={k: v for k, v in e.items() if v is not None}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 CASES = [(m, a, e) for m, a in (("panel", []), ("windows", ["--windows"]), ("run", ["--run"]), ("dmenu", ["--dmenu"]), ("switcher", ["--switcher"])) for e in (dict(WAYLAND_DISPLAY=None), dict(WAYLAND_DISPLAY="none-9"), dict(WAYLAND_DISPLAY="a b"), dict(XDG_RUNTIME_DIR=None), dict(XDG_RUNTIME_DIR="/nowhere"))]
 CASES += [("switcher", ["--switcher"], e) for e in (dict(SCOOT_SOCKET=None, XDG_RUNTIME_DIR=None), dict(SCOOT_SOCKET="/nowhere/s"))]
-CASES += [("switcher", ["--switcher"] + a, {}) for a in (["--config", top + "/none.toml"], ["--config", top + "/bad.toml"], ["--font", top + "/no.ttf"], ["--font", "/none"], ["--dmenu"], ["--windows"])]
+# With a wrong line in its file ours comes up all the same: wrong-start.py.
+CASES += [("switcher", ["--switcher"] + a, {}) for a in (["--config", top + "/none.toml"], ["--font", top + "/no.ttf"], ["--font", "/none"], ["--dmenu"], ["--windows"])]
 def second(prog, args):
     a = go(prog, args); time.sleep(.5); b = end(go(prog, args)); r = (end(a, 2), b); return r
 def gone(prog, args):

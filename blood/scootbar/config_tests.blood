@@ -252,6 +252,8 @@ test "every key lands where it should" {
 }
 
 test "a value where a table belongs is told from a name nobody knows" {
+    for name in ["clock", "bar", "look", "button.x"] { let _ = parse(std.bytes.of_str("${name} = []"))? }
+    assert (try parse(b"clock = [1]")) is .Err(_)
     for name in ["clock", "bar", "effects", "look"] { assert (try parse(std.bytes.of_str("${name} = 5"))) is .Err(Refused { why }) && why == "'${name}': takes a table, [${name}]" }
     assert (try parse(b"clocks = 5")) is .Err(Refused { why }) && why.contains("no such setting")
     assert (try parse(b"look.layer = 5")) is .Err(Refused { why }) && why.contains("takes a path")

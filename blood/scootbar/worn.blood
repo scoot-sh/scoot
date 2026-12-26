@@ -21,8 +21,18 @@ pub struct Fresh {
     pub basis: Basis
     /// What to tell the user about the look.
     pub notes: Vec<str> = []
+    /// What of the user's own file is of no use, when a bar starts without it.
+    pub wrong: Option<Wrong> = .None
     priv settings: Vec<scoot_look.Setting> = []
     priv from: str = ""
+}
+
+pub struct Wrong {
+    /// For the log.
+    pub line: str
+    /// For the reader of the bar: what is shown, and why.
+    pub head: str
+    pub why: str
 }
 
 /// Where a look's settings were sought and what was there.
@@ -34,9 +44,43 @@ priv enum Layer {
     Ready { path: str, settings: Vec<scoot_look.Setting> }
 }
 
-/// Reads what a bar starts with. A look that cannot be used is left out.
-pub fn start(given: Option<str>) -> Fresh needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { Refused } {
-    let (basis, alone) = user(given, true)?
+/// Reads what a bar starts with. A look that cannot be used is left out, and so
+/// is a file of the user's that is refused, unless `strict`: a wrong line in it is
+/// no reason to have no bar. That a file was named which cannot be read is one.
+pub fn start(given: Option<str>, strict: bool = false) -> Fresh needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { Refused } {
+    let wrong: Option<Wrong> = .None
+    let (basis, alone) = user(given, true) catch { Refused { why } => {
+        if strict || given is .Some(p) && !opens(p) { fail Refused { why } }
+        let path = given ?? default_path() ?? ""
+        wrong = .Some(Wrong { line: "${why}; running on the built-in settings", head: "${name(path)} is refused, this is the built-in bar", why: beyond(why, path) })
+        ours(path)?
+    } }
+    if strict && at(basis.root, "look.layer") is .Some(v) { let _ = fixed(v, basis.path)? }
+    let f = clothed(basis, alone)
+    f.wrong = move wrong
+    f
+}
+
+/// What stands in `why` after the path.
+priv fn beyond(why: str, path: str) -> str { if path != "" && why.starts_with("${path}: ") { why[path.len() + 2..].clone() } else { why.clone() } }
+
+priv fn name(path: str) -> str { std.path.file_name(path) ?? path }
+
+priv fn opens(path: str) -> bool needs { std.os.Libc, std.sys.Fs } {
+    try {
+        let _ = read(path)?
+        true
+    } catch {
+        std.os.Errno { .. } => false
+        Refused { .. } => true
+    }
+}
+
+/// The built-in bar, for one whose file would be at `path`.
+priv fn ours(path: str) -> (Basis, Config) needs { std.sys.Fs, std.os.Libc } fails { Refused } { (Basis { root: tree(std.bytes.of_str(OURS))?, path: path.clone(), built_in: true }, built_in()) }
+
+/// With the look that is worn, if it can be used.
+priv fn clothed(basis: Basis, move alone: Config) -> Fresh needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
     try {
         match layer(basis)? {
             .Nowhere | .Missing { .. } => {}
@@ -96,6 +140,30 @@ pub fn Fresh.without_font(f: Fresh, why: str) -> Fresh needs { std.sys.Fs, std.o
     g
 }
 
+/// Whether the user's file names a font.
+pub fn Fresh.own_font(f: Fresh) -> bool { has(f.basis.root, "bar.font") || has(f.basis.root, "bar.fallback-fonts") }
+
+/// The same without the fonts of the user's file, which cannot be used for `why`.
+pub fn Fresh.without_own_font(f: Fresh, why: str) -> Fresh needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { Refused } {
+    let .Table { entries } = f.basis.root else { fail Refused { why: why.clone() } }
+    let tables = entries.clone()
+    for i in 0..tables.len() {
+        if tables[i].key != "bar" { continue }
+        let .Table { entries: inner } = tables[i].value else { continue }
+        let options = inner.clone()
+        options.retain { o => !is_font("bar.${o.key}") }
+        tables[i].value = .Table { entries: options }
+    }
+    let basis = Basis { root: .Table { entries: tables }, path: f.basis.path.clone(), built_in: f.basis.built_in }
+    let c = of_table(basis.root)?
+    c.arts.open()?
+    c.source = f.config.source.clone()
+    let g = clothed(basis, move c)
+    let line = common.settings_line.placed(f.config.source, "`bar.font`: ${why}")
+    g.wrong = .Some(Wrong { line: "${f.basis.path}: ${line}; running without that font", head: "The font in ${name(f.basis.path)} cannot be used", why: line })
+    g
+}
+
 priv fn is_font(key: str) -> bool { key == "bar.font" || key == "bar.fallback-fonts" }
 
 /// Reads `given`, or the default file. Only at the `start` may that one be
@@ -113,14 +181,14 @@ priv fn user(given: Option<str>, start: bool) -> (Basis, Config) needs { std.sys
             Refused { why } => fail Refused { why: "${path}: ${why}" }
         }
     }
-    let .Some(bytes) = found else { return (Basis { root: tree(std.bytes.of_str(OURS))?, path, built_in: true }, built_in()) }
+    let .Some(bytes) = found else { return ours(path)? }
     try {
         let root = tree(bytes)?
         let c = of_table(root)?
         c.arts.open()?
         c.source = bytes.clone()
         (Basis { root, path: path.clone(), built_in: false }, c)
-    } catch { Refused { why } => fail Refused { why: "${path}: ${why}" } }
+    } catch { Refused { why } => fail Refused { why: "${path}: ${common.settings_line.placed(bytes, why)}" } }
 }
 
 /// The look's settings: from the file the user's config names, else from the

@@ -535,3 +535,9 @@ s.frost.from(owed.x, owed.y + y - lens.y)
 ====
 s.frost.from(owed.x, owed.y + y + lens.y)
 >>>>
+
+<<<< scootnotify/config.blood  # the line is not said
+common.settings_line.placed(bytes, why, "config refused: ")
+====
+why
+>>>>

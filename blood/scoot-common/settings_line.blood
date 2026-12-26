@@ -1,0 +1,141 @@
+/// Which line of a TOML file a refusal is about. The reader of TOML forgets where a key
+/// stood once the file is whole; this looks for it again, and rather says nothing than a
+/// wrong line. Only for a file that is refused: it reads all of the text.
+namespace common.settings_line
+
+/// `why` with its line before it, if it names one key, in `...` or '...' or as its first
+/// word, after its [table] if it says one, and that stands in one place; or if it names an
+/// entry of a list, [[table]] #2. What `why` begins with stays before that.
+pub fn placed(text: [u8], why: str, begins: str = "") -> str {
+    let rest = if why.starts_with(begins) { std.text.from_utf8_lossy(std.bytes.of_str(why)[begins.len()..]) } else { why.clone() }
+    // A key that is missed stands in another table, if anywhere.
+    if rest.starts_with("line ") || rest.starts_with("missing ") && !rest.contains("]] #") { return why.clone() }
+    let n = if rest.contains("]] #") { entry_of(text, rest) } else { line_of(text, named(rest)) }
+    if n == 0 { why.clone() } else if rest.len() == why.len() { "line ${n}: ${rest}" } else { "${begins}line ${n}: ${rest}" }
+}
+
+/// The line that the entry named in `why` begins at.
+priv fn entry_of(text: [u8], why: str) -> u64 {
+    let w = std.bytes.of_str(why)
+    let (from, to) = (why.find("[[") ?? return 0, why.find("]] #") ?? return 0)
+    if from + 2 >= to { return 0 }
+    let wanted: u64 = 0
+    for i in to + 4..w.len() {
+        if w[i] < '0' || w[i] > '9' || wanted > 1_000_000 { break }
+        wanted = wanted * 10 + (w[i] - '0').to_u64()
+    }
+    let line: u64 = 0
+    for l in std.text.split(std.text.from_utf8_lossy(text), "\n") {
+        line += 1
+        if l.trim().starts_with(why[from..to + 2]) {
+            if wanted <= 1 { return line }
+            wanted -= 1
+        }
+    }
+    0
+}
+
+/// The key that `why` names first, or "".
+priv fn named(why: str) -> str {
+    // 'output."eDP-1".height' has quotes of its own, and no line's key has.
+    let bare = why.replace("\"", "")
+    let w = std.bytes.of_str(bare)
+    if w.len() > 0 && w[0] == '[' {
+        let end = std.bytes.find_byte(w, 0, w.len(), ']')
+        if end + 2 < w.len() { return "${std.text.from_utf8_lossy(w[1..end])}.${named(std.text.from_utf8_lossy(w[end + 2..]))}" }
+    }
+    for i in 0..w.len() {
+        let quote = w[i]
+        if quote != '`' && quote != '\'' { continue }
+        let end = std.bytes.find_byte(w, i + 1, w.len(), quote)
+        return std.text.from_utf8_lossy(w[i + 1..std.num.max(end, i + 1)])
+    }
+    std.text.from_utf8_lossy(w[0..std.bytes.find_byte(w, 0, w.len(), ' ')])
+}
+
+/// The line of `key`, as a.b.c, from 1: its own, the first of those in it, that of a key
+/// alone that ends so, or that of the table it would be in. 0 if there is none or more than one.
+pub fn line_of(text: [u8], key: str) -> u64 {
+    if key == "" { return 0 }
+    // How well it fits: 1 and more by the length of what it is in, then by its end, then whole.
+    let (best, at, line): (u64, u64, u64) = (0, 0, 0)
+    let table = ""
+    let quoted: u8 = 0
+    let from: u64 = 0
+    while from < text.len() {
+        let end = std.bytes.find_byte(text, from, text.len(), '\n')
+        let l = text[from..end]
+        from = end + 1
+        line += 1
+        let was = quoted
+        quoted = still_quoted(l, quoted)
+        if was != 0 { continue }
+        let path = match path_on(l) {
+            .Nothing => { continue }
+            .Table(p) => { table = p.clone(); p }
+            .Key(p) => if table == "" { p } else { "${table}.${p}" }
+        }
+        let fits: u64 = if path == key { WHOLE } else if path.starts_with("${key}.") { INSIDE } else if path.ends_with(".${key}") { ENDS } else if key.starts_with("${path}.") { path.len() } else { 0 }
+        if fits == 0 || fits < best || fits == INSIDE && best == INSIDE { continue }
+        at = if fits == best { 0 } else { line }
+        best = fits
+    }
+    at
+}
+
+priv const WHOLE: u64 = 1 << 32
+priv const INSIDE: u64 = 1 << 31
+priv const ENDS: u64 = 1 << 30
+
+priv enum Has { Nothing, Table(str), Key(str) }
+
+/// The table or the key that a line begins with, without its quotes and spaces.
+priv fn path_on(line: [u8]) -> Has {
+    let i = past_blanks(line, 0)
+    if i == line.len() { return .Nothing }
+    let table = line[i] == '['
+    while i < line.len() && line[i] == '[' { i += 1 }
+    let path: Vec<u8> = []
+    loop {
+        i = past_blanks(line, i)
+        if i == line.len() { return .Nothing }
+        let from = i
+        if line[i] == '"' || line[i] == '\'' {
+            i = std.bytes.find_byte(line, i + 1, line.len(), line[from])
+            if i == line.len() { return .Nothing }
+            path.push_bytes(line[from + 1..i])
+            i += 1
+        } else {
+            while i < line.len() && is_bare(line[i]) { i += 1 }
+            if i == from { return .Nothing }
+            path.push_bytes(line[from..i])
+        }
+        i = past_blanks(line, i)
+        if i == line.len() { return .Nothing }
+        if line[i] == '.' { path.push_byte('.'); i += 1; continue }
+        if line[i] != (if table { ']' } else { '=' }) { return .Nothing }
+        let said = std.text.from_utf8_lossy(path)
+        return if table { .Table(said) } else { .Key(said) }
+    }
+}
+
+priv fn past_blanks(line: [u8], from: u64) -> u64 {
+    let i = from
+    while i < line.len() && (line[i] == ' ' || line[i] == '\t' || line[i] == '\r') { i += 1 }
+    i
+}
+
+priv fn is_bare(b: u8) -> bool { b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' || b == '-' }
+
+/// The quote of a text over several lines that is open after `line`, or 0.
+priv fn still_quoted(line: [u8], open: u8) -> u8 {
+    let (now, i) = (open, 0u64)
+    while i + 2 < line.len() {
+        let q = line[i]
+        if (q == '"' || q == '\'') && line[i + 1] == q && line[i + 2] == q && (now == 0 || now == q) {
+            now = if now == 0 { q } else { 0 }
+            i += 3
+        } else { i += 1 }
+    }
+    now
+}

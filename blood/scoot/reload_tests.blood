@@ -86,6 +86,19 @@ test "a shortcut has the key the file gives it, and loses to a binding" {
     } }
 }
 
+test "a refused file is told with the line, and starts a desktop all the same" {
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("options") { d =>
+            let path = "${d}/config.toml"
+            for (text, line) in [("[layout]\ngap = 'x'\n", 2u64), ("[layout]\n\ngapp = 1\n", 3), ("layout = 3\n", 1), ("[layout\n", 1)] {
+                std.sys.Fs.write(path, std.bytes.of_str(text))?
+                assert (try { let _ = read_options(path, .None)?; "" } catch { Refused { why } => why, std.os.Errno { .. } => "unread" }).contains("line ${line}")
+                assert first_options(.Some(path.clone()), .None)?.layout.gap == 12
+            }
+        }?
+    }
+}
+
 test "a word that nobody knows leaves the setting as it was" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
         let r = room("")?

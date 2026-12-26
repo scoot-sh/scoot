@@ -49,17 +49,12 @@ pub fn open(a: scootlaunch.args.Args) -> u8 needs { std.sys.Stdio, std.sys.Fs, s
     }
     try {
         let feed = scootlaunch.feed.follow(socket) catch { scootlaunch.feed.No { why } => { scootlaunch.start.warn("cannot follow scoot's switcher at ${socket}: ${why}"); return 1 } }
-        let (config, path, there) = scootlaunch.files.settings(a.value(.Config)) catch { scootlaunch.files.Unread { why } => {
-            if a.has(.Config) { scootlaunch.start.warn(why); return 1 }
-            // It has no window to complain in, and must be there all the same.
-            (scootlaunch.config.Config {}, scootlaunch.files.settings_path(.None), false)
-        } }
-        if a.has(.Config) && !there { scootlaunch.start.warn("cannot read ${path}: ${scootlaunch.files.told(std.os.ENOENT)}"); return 1 }
+        let begun = scootlaunch.begin.settings(a.value(.Config)) catch { scootlaunch.files.Unread { why, .. } => { scootlaunch.start.warn(why); return 1 } }
         let loaded = scootlaunch.look.load()
-        loaded.effects(config.effects, path)
+        loaded.effects(begun.config.effects, begun.path)
         for n in loaded.notes { scootlaunch.start.warn(n) }
         let look = loaded.look.clone()
-        let (text, note) = scootui.fonts.open(scootui.fonts.Wish { given: a.value(.Font) ?? config.font, file: look.font_file.clone(), family: look.font_family.clone(), weight: look.weight })?
+        let (text, note) = begun.font(a.value(.Font), scootui.fonts.Wish { file: look.font_file.clone(), family: look.font_family.clone(), weight: look.weight })?
         if note != "" { scootlaunch.start.warn(note) }
         let wire = scootui.shell.connect() catch { scootui.shell.Lost { why } => { scootlaunch.start.warn("cannot reach the Wayland display: ${why}"); return 1 } }
         let sh = scootui.shell.Shell.new(wire, scootui.shell.Wants { layers: true, pointer: true }, scootui.keyboard.Keyboard.sparing("C", false))?

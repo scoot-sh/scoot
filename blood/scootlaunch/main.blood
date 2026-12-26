@@ -73,7 +73,7 @@ priv fn list(a: args.Args, query: Option<str>) -> u8 needs { std.sys.Env, std.sy
 
 /// Reads the config and says what is wrong with it.
 priv fn check(said: Option<str>) -> u8 needs { std.sys.Env, std.sys.Stdio, std.os.Libc } {
-    let (config, path, there) = files.settings(said) catch { files.Unread { why } => { warn(why); return 1 } }
+    let (config, path, there) = files.settings(said) catch { files.Unread { why, .. } => { warn(why); return 1 } }
     if !there { return say(std.bytes.of_str("${path}: no config, built-in defaults apply\n")) }
     let loaded = look.Loaded { look: look.Look {} }
     loaded.effects(config.effects, path)

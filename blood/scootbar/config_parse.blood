@@ -59,7 +59,7 @@ fn of_table(root: toml.Value) -> Config fails { Refused } {
     }
     for e in entries {
         if is_section(e.key) || KINDS.any({ k => k.0 == e.key }) || e.key == "output" || e.key == "outputs" || e.key == "effects" { continue }
-        let .Table { entries: inner } = e.value else { return no_table(e.key)? }
+        let .Some(inner) = entries_of(e.value) else { return no_table(e.key)? }
         if e.key == "look" {
             // Where the look comes from: `worn` reads that.
             for i in inner {
@@ -74,7 +74,7 @@ fn of_table(root: toml.Value) -> Config fails { Refused } {
     // Said twice, the effects table has it.
     for e in entries {
         if e.key != "effects" { continue }
-        let .Table { entries: inner } = e.value else { return no_table(e.key)? }
+        let .Some(inner) = entries_of(e.value) else { return no_table(e.key)? }
         for i in inner { c.set(e.key, i.key, "effects.${i.key}", i.value)? }
     }
     // An output's own table changes what the rest of the file says.
@@ -91,7 +91,7 @@ priv fn Config.define_all(mut c: Config, kind: scootbar.custom.Kind, value: toml
     let name = kind.name()
     let .Table { entries: tables } = value else { fail Refused { why: "'${name}': takes tables, such as [${name}.NAME]" } }
     for t in tables {
-        let .Table { entries: inner } = t.value else { fail Refused { why: "'${name}.${t.key}': takes a table" } }
+        let .Some(inner) = entries_of(t.value) else { fail Refused { why: "'${name}.${t.key}': takes a table" } }
         let i = c.define(kind, t.key)?
         // A bell's icon is its own.
         let takes = kind != .Bell
@@ -121,6 +121,11 @@ priv fn Config.check(mut c: Config) fails { Refused } {
     if c.look.radius > c.stand.height / 2 {
         fail Refused { why: "'bar.radius': takes a whole number of logical pixels from 0 to half the height (${c.stand.height / 2}), not `${c.look.radius}`" }
     }
+}
+
+/// What a table holds; a list of nothing is as good as an empty one.
+priv fn entries_of(v: toml.Value) -> Option<Vec<toml.Entry>> {
+    match v { .Table { entries } => .Some(entries.clone()), .Array { items } => if items.len() == 0 { .Some([]) } else { .None }, _ => .None }
 }
 
 /// A value stands where a table belongs, if there is one of that name at all.
