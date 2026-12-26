@@ -365,7 +365,7 @@ test "whatever comes in whatever order, at rest every pixel is a fresh daemon's"
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone.Utc } {
         std.r#test.with_temp_dir("storm") { dir =>
             provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?) } {
-                let plays = scootui.pretend.plays([1u64, 4, 7, 42, 198, 438, 477, 874])
+                let plays = scootui.pretend.plays([4u64, 7, 11, 42, 198, 438, 477, 874])
                 for seed in plays.seeds {
                     let tale: Vec<str> = []
                     scootui.pretend.says("scootnotify", seed)
