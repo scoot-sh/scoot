@@ -262,9 +262,9 @@ else if clicks[axis] != 1 {
 >>>>
 
 <<<< scoot/seat.blood  # a press on the window of a menu closes it
-h.spot.client == w.popups[i].client { if h.popup { return } } else {
+        let own = hit is .Some(h) && h.spot.client == w.popups[i].client
 ====
-h.popup && h.spot.client == w.popups[i].client { return } else {
+        let own = hit is .Some(h) && h.popup && h.spot.client == w.popups[i].client
 >>>>
 
 <<<< scoot/seat.blood  # a menu that was pressed open cannot be dragged into
@@ -324,4 +324,39 @@ fn Wish.keeps(k: Wish) -> bool { k.zone > 0 }
         if !w.seat.judging { focus_keyboard(mut w, owner) }
 ====
         focus_keyboard(mut w, owner)
+>>>>
+
+<<<< scoot/surface.blood  # what a part's part holds waits when the part between has nothing new
+{ flush_cache(mut w, c, child) } else { apply_children(mut w, c, child) }
+====
+{ flush_cache(mut w, c, child) }
+>>>>
+
+<<<< scoot/lists.blood  # a window is told anew of a dock's wish that changed nothing
+        .UnsetFullscreen => w.cover_for(.FullscreenRequested
+====
+        .UnsetFullscreen => w.cover(i, .FullscreenRequested
+>>>>
+
+<<<< scoot/state.blood  # the windows of a program that ends are closed from the last
+    let i: u64 = 0
+    while i < w.windows.len() { if w.windows[i].client == c { close_window(mut w, i) } else { i += 1 } }
+====
+    let i = w.windows.len()
+    while i > 0 { i -= 1; if w.windows[i].client == c { close_window(mut w, i) } }
+>>>>
+
+<<<< scoot/drag.blood  # who drags is not told that the one who gave the offer away is left
+    } else if d.agreed { tell_action(mut w, d.from, 0) }
+====
+    }
+>>>>
+
+<<<< scoot/lock.blood  # a clicked panel does not get the keyboard back after the lock
+    w.dismiss_menus()
+    w.seat.buttons.clear()
+====
+    w.dismiss_menus()
+    w.seat.clicked = 0
+    w.seat.buttons.clear()
 >>>>
