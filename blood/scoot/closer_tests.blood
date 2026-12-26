@@ -215,3 +215,18 @@ test "a file that comes with an urgent byte is taken like any other" {
         close(null)
     }
 }
+
+test "what does not fit on the way to the helpers waits its turn" {
+    provide { std.sys.Host, Sys, Mine, scootkit.sys.Sys, std.os.Libc } {
+        let c = Closer.new()
+        // Numbers of nothing, until no more go.
+        let nothing: Vec<u8> = Vec.zeroed_u8(4096)
+        for i in 0..4096u64 { nothing[i] = 0xff }
+        while (std.os.Libc.write(c.to, nothing) ?? 0) > 0 { c.late += 1024 }
+        let null = std.os.into_raw(std.os.open("/dev/null", std.os.O_RDONLY, 0)?)
+        c.take(null)
+        assert c.untold == [null] && c.unsure
+        assert c.ends() && !is_open(null)
+        c.leave()
+    }
+}

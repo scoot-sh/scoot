@@ -153,6 +153,9 @@ test "with few descriptors left nobody's files are read, and who holds many that
         for _ in 0..3 { let _ = h.server.turn(mut h.turn, h.ready) }
         assert heard(plain) is .Some(x) && x.len() > 0 && heard(hoards) is .None
         assert heard(good) == .Some([]) && h.server.waiting == 1
+        // It goes on waiting for as long as there is none.
+        for _ in 0..60 { let none: [u8; 8] = [0; 8]; let _ = scoot.sys.Sys.poll(mut none, 0, 1) ?? 0; let _ = h.server.turn(mut h.turn, h.ready) }
+        assert h.server.waiting == 1 && h.server.look_at != 0
         // What came is counted, too.
         h.server.gauge.used = .Some(512 - scoot.gauge.FOR_FILES)
         h.waits_for_room(0)
@@ -194,5 +197,19 @@ test "a request whose last byte is urgent is a request" {
         assert heard(fd) is .Some(x) && x.len() > 0
         for x in [fd, quiet] { scoot.sys.close(x) }
         h.close()
+    } }
+}
+
+test "the end does not wait for who was never let in" {
+    provide { std.Unsafe } { provide { Yard } {
+        let h = house()?
+        h.opens()?
+        let fd = std.os.into_raw(std.os.unix_connect("${h.dir}/w")?)
+        let reader = lend(fd, b"a", 1)?
+        scoot.sys.close(fd)
+        let from = std.perf.now_ns()
+        h.close()
+        assert std.perf.now_ns() - from < 5_000_000_000
+        scoot.sys.close(reader)
     } }
 }
