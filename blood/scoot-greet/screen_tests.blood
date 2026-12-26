@@ -1,0 +1,138 @@
+/// What the user sees of the login screen, one thing at a time.
+namespace greet
+
+priv const Q: u32 = 16
+priv const E: u32 = 18
+priv const TAB: u32 = 15
+priv const ENTER: u32 = 28
+priv const SPACE: u32 = 57
+priv const ESCAPE: u32 = 1
+priv const SHIFT_KEY: u32 = 42
+
+test "someone types a name and a password, and the session starts" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "")?), std.sys.Clock.Test } {
+                let r = up(dir)?
+                assert r.g.card.row is .Line { kind: .Hint, text } && text == "Type your username to sign in"
+                let empty = r.screen()
+                r.types([Q, E])
+                assert r.screen() != empty && r.g.card.echo.view_of().eq(b"qe")
+                r.begins([ENTER])
+                assert r.asked() == "{\"type\":\"create_session\",\"username\":\"qe\"}\n"
+                r.told(message("secret", "Password: "))
+                assert r.g.flow.field() == .Hidden
+                r.types([E, Q, E])
+                // Nothing of it is where the painter could show it.
+                assert r.g.card.mask.chars == 3 && !r.g.card.echoes && r.g.card.echo.len() == 0
+                r.types([ENTER])
+                assert r.asked() == "{\"type\":\"post_auth_message_response\",\"response\":\"eqe\"}\n"
+                for b in r.g.flow.hidden.memory() { assert b == 0 }
+                r.told("{\"type\":\"success\"}")
+                assert r.asked().starts_with("{\"type\":\"start_session\",\"cmd\":[\"start-one\"]")
+                r.told("{\"type\":\"success\"}")
+                assert r.g.flow.ending() is .Some(.Accepted)
+                r.close()
+            }
+        }?
+    }
+}
+
+test "what PAM says last is read, as far as it fits, the oldest gone first" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "")?), std.sys.Clock.Test } {
+                let r = up(dir)?
+                r.begins([Q, ENTER])
+                let _ = r.asked()
+                for word in ["one", "two", "three", "four", "five"] {
+                    r.told(message("info", word))
+                    assert r.asked().contains("post_auth_message_response")
+                }
+                assert r.g.card.row is .Line { text, .. } && text == "two three four five"
+                r.close()
+            }
+        }?
+    }
+}
+
+test "a question of its own words moves the card once, and all goes along" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "${ANN}${BOB}", "")?), std.sys.Clock.Test } {
+                let r = up(dir)?
+                let had = r.g.trim.anchor
+                r.begins([Q, ENTER])
+                let _ = r.asked()
+                r.told(message("visible", "One-time code: "))
+                assert r.g.labelled()
+                let now = r.g.trim.anchor
+                // As if it were laid out from nothing.
+                r.g.trim.moved = true
+                r.g.recard()
+                r.go(100)
+                assert r.g.trim.anchor == now && had != now
+                r.close()
+            }
+        }?
+    }
+}
+
+test "on the row of people a Shift alone stays there, and a letter goes to the field" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "${ANN}${BOB}", "")?), std.sys.Clock.Test } {
+                let r = up(dir)?
+                assert r.g.controls.has_people
+                let _ = r.asked()
+                r.g.controls.at = .People
+                r.g.recard()
+                r.types([SHIFT_KEY])
+                assert r.g.controls.at == .People
+                r.types([Q])
+                assert r.g.controls.at == .Field
+                r.close()
+            }
+        }?
+    }
+}
+
+test "a wallpaper that is not there is told of once, on the card, and not looked for again" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "[wallpaper]\nimage = \"/nowhere/at/all.png\"\n")?), std.sys.Clock.Test } {
+                let r = up(dir)?
+                r.go(400)
+                assert r.g.settings.wallpaper == "" && r.g.card.row is .Line { kind: .Warning, text } && text.contains("/nowhere/at/all.png")
+                r.close()
+            }
+        }?
+    }
+}
+
+test "a machine that would not go to sleep says so under the buttons, and the card stays as it was" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "[power]\nsuspend-command = [\"/bin/false\"]\n")?), std.sys.Clock.Test } {
+                let r = up_on(dir, 1280, 800)?
+                assert r.g.controls.can[0]
+                let before = r.screen()
+                r.types([TAB, SPACE])
+                assert r.g.controls.open is .Confirm { power: .Suspend, sure: false, .. } && r.screen() != before
+                r.types([TAB, SPACE])
+                // The command may take its time, or be over already.
+                while r.g.powers.errand(0) >= 0 {
+                    let fds = std.os.poll_batch(r.g.powers.errand(0), 1)
+                    let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 20_000) ?? 0
+                    r.go(0)
+                }
+                r.go(600)
+                assert r.g.powers.refused == "Can't suspend: its command failed."
+                // The buttons made room for a line below them.
+                assert r.g.trim.fit is .Some(c) && !c.on_card && r.g.trim.spots is .Some(s) && s.question is .None
+                assert r.g.trim.fit is .Some(c) && r.g.trim.spots is .Some(s) && s.bottom == c.height - c.inset - c.lift(1)
+                r.close()
+            }
+        }?
+    }
+}

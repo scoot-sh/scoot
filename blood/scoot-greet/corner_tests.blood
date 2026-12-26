@@ -100,3 +100,22 @@ test "a large output has room for all of it, and what was refused ends before th
         assert narrow.refused == 252
     }
 }
+
+test "a question keeps its words down to the width where its glow touches the edge" {
+    let w = Widths { tips: [70; 3], asks: [150; 3], does: [80; 3], cancel: 70, name: 210, line: 17 }
+    for width in 100i64..1200 {
+        let c = Corner { scale: 1.0, w, width, height: 800, inset: 24, left: false }
+        c.lay(.None, false)
+        if c.short || !c.shown { continue }
+        assert c.spots(0, .Some(.Restart), 0).question is .Some((_, q)) && c.grow(q.capsule).x == 0
+        return
+    }
+    std.r#test.fail_msg("no width has room for the words")
+}
+
+test "the session's button is as wide as its icon, its name, the arrow and the space around them" {
+    let w = Widths { tips: [70; 3], asks: [150; 3], does: [80; 3], cancel: 70, name: 210, line: 17 }
+    let c = Corner { scale: 1.0, w, width: 1920, height: 1080, inset: 24, left: false }
+    c.lay(.None, true)
+    assert c.chip_width(100, true) == 18 + 100 + 20 + 14 && c.chip_width(100, false) == 18 + 100 + 14 && c.chip_width(300, false) == 18 + 210 + 14
+}

@@ -11,13 +11,14 @@
 namespace scootui.pretend
 
 @derive(Copy, Eq)
-enum Is { Free, Display, Registry, Compositor, Shm, Subs, Sub, Locks, Lock, LockFace, Powers, Power, Times, Seen, Layers, Viewporter, Fractions, Activation, Idler, Shapes, Seat, Output, Surface, Region, Pool, Buffer, Layer, Viewport, Fraction, Frame, Token, Idle, Pointer, Keyboard, Touch, Quiet }
+enum Is { Free, Display, Registry, Compositor, Shm, Subs, Sub, Locks, Lock, LockFace, Powers, Power, Times, Seen, Layers, Viewporter, Fractions, Activation, Idler, Shapes, Seat, Windows, WindowFace, Window, Output, Surface, Region, Pool, Buffer, Layer, Viewport, Fraction, Frame, Token, Idle, Pointer, Keyboard, Touch, Quiet }
 
 /// What it offers, by number from 1 on.
-priv const OFFERS: [(str, u32, Is); 13] = [
+priv const OFFERS: [(str, u32, Is); 14] = [
     ("wl_compositor", 6, .Compositor), ("wl_subcompositor", 1, .Subs), ("wl_shm", 1, .Shm), ("zwlr_layer_shell_v1", 4, .Layers), ("wp_viewporter", 1, .Viewporter), ("wp_fractional_scale_manager_v1", 1, .Fractions),
     ("wp_cursor_shape_manager_v1", 1, .Shapes), ("xdg_activation_v1", 1, .Activation), ("ext_idle_notifier_v1", 2, .Idler), ("wl_seat", 10, .Seat),
     ("ext_session_lock_manager_v1", 1, .Locks), ("zwlr_output_power_manager_v1", 1, .Powers), ("wp_presentation", 1, .Times),
+    ("xdg_wm_base", 1, .Windows),
 ]
 /// Outputs have numbers from here on.
 priv const OUTPUTS: u32 = 100
@@ -80,6 +81,8 @@ pub struct Face {
     due_width: i64 = 0
     due_height: i64 = 0
     part: u32 = 0
+    /// Of a window that fills its output.
+    window: u32 = 0
     priv fraction: u32 = 0
     output: u32 = 0
     attached: Option<u32> = .None
@@ -344,6 +347,9 @@ priv fn Compositor.request(mut c: Compositor, e: scootkit.wire.Event) needs { st
         .Powers => if e.opcode == 0 { c.power_made(w[0], w[1]) }
         .Power => if e.opcode == 1 { for o in mut c.outputs { if o.power == id { o.power = 0 } }; c.freed(id) }
         .Times => if e.opcode == 1 { c.made(w[1], .Seen); let n = c.of(w[0]); c.faces[n].asks.push(w[1]) }
+        .Windows => if e.opcode == 2 { c.window_made(w[0], w[1]) }
+        .WindowFace => c.window_face(id, e.opcode, w)
+        .Window => c.window_asked(id, e.opcode, w)
         .Layers => if e.opcode == 0 { c.layer_made(e, w[0], w[1], w[2]) }
         .Layer => c.dressed(id, e.opcode, w)
         .Viewporter => c.made(w[0], .Viewport)
@@ -561,6 +567,11 @@ priv fn Compositor.configure(mut c: Compositor, n: u64) {
     c.faces[n].serial = c.serial
     c.faces[n].owed = false
     if c.faces[n].locks { c.faces[n].told.push((c.serial, w, h)) }
+    if c.faces[n].window != 0 {
+        // No states.
+        c.say(c.faces[n].window, 0, [w.to_u32(), h.to_u32(), 0])
+        return c.say(c.faces[n].part, 0, [c.serial])
+    }
     c.say(c.faces[n].part, 0, [c.serial, w.to_u32(), h.to_u32()])
 }
 

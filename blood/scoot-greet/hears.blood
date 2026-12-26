@@ -101,7 +101,7 @@ priv fn unfolds(open: bool) -> u64 { OPENS | if open { dbus.a11y.EXPANDED } else
 priv fn picks(chosen: bool) -> u64 { TAKES | dbus.a11y.SELECTABLE | if chosen { dbus.a11y.SELECTED } else { 0u64 } }
 
 /// Their name, and the login that tells them apart where names do not.
-priv fn Listed.say(l: Listed, mut out: Vec<u8>) {
+fn Listed.say(l: Listed, mut out: Vec<u8>) {
     out.push_str(l.title)
     if l.line != "" {
         out.push_str(" (")
