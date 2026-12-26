@@ -341,6 +341,9 @@ in
       linux-pam
     ];
     SCOOT_TEST_FONTS = testFonts;
+    # What the package links with, for bench/package/order.sh.
+    BLOOD_CC = "${blood.cc}/bin/clang";
+    LLD = "${llvmPackages.bintools}/bin/ld";
     # The tests' sockets lie here, and a socket's path has 107 bytes at most:
     # `nix develop` makes a folder of its own that is too long for some.
     shellHook = "export TMPDIR=/tmp";

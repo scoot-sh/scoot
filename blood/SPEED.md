@@ -337,8 +337,8 @@ the list is kept short (`SPARE` in `order.py`). A question by `scootctl` brings 
 rounds before the merge: 3,733 and 3,328 KB. The first picture (30 rounds; the login 20) and every time that was measured are not to be told apart.
 
 Two rules came out of it. A buffer that is drawn whole is asked for with one `madvise`, not page by page. And a list of the
-order of functions is as old as the code: after a merge the notifier lacked 83 functions and held 0.8 MB more. Whoever
-merges last runs `order.sh`.
+order of functions is as old as the code: after a merge the notifier lacked 83 functions and held 0.8 MB more. So the
+linker now places new functions itself, and the night says when the lists are due (`PACKAGE.md`).
 
 ## Still open
 
@@ -370,6 +370,7 @@ They are in `RUST-BUGS.md`: L1, the launcher's index that can be out of date, is
 | `popup-kinds.py` | Each kind of the bar's popups, its tooltip and its toast: first, second, closed, from row to row |
 | `crowd-cost.py`, `rest-cost.py` | The compositor beside connections that say nothing; a commit and a motion with 1 and 8 windows |
 | `order.sh` | Writes the order of functions again |
+| `order-age.sh` | Whether the lists are as good as new ones |
 | `order-cost.py` | Two builds that differ in it, in turns: memory, page faults, the first picture |
 | `launch-index.sh`, `launch-kept.py` | The launcher with 2,000 programs; its index after random changes |
 | `notify-frost.sh`, `notify-frost-cost.sh` | Cards over a wallpaper that changes: pictures, and time |

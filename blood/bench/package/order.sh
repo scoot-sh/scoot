@@ -4,7 +4,8 @@
 # that a list lacks may cost 64 KB of memory. With blood, foot, dbus-daemon, perl, magick
 # and python3 on PATH (order.py names what else its scenes use), in `nix develop .#blood-ci` or alike; FONT, LOOKS, and BUILT, a folder
 # that keeps the programs with lld's maps (100 MB), so that a part can run again. The programs are
-# linked with BLOOD_CC, or clang, and with LLD, or ld.lld.
+# linked with BLOOD_CC, or clang, and with LLD, or ld.lld. TO=DIR writes the lists there. LISTS=DIR
+# traces nothing: it only builds into BUILT with the lists of that folder, for order-cost.py.
 set -eu
 R=$(realpath "$1"); shift; cd "$(dirname "$0")/../.."
 D=${BUILT:-$(mktemp -d)}; [ -n "${BUILT:-}" ] || trap 'rm -rf "$D"' EXIT; mkdir -p "$D"
@@ -17,7 +18,7 @@ awk '/^    [a-z]+ = \{/ { if (e) print n, e, o; n = $1; e = ""; o = 3 } / entry 
 while read -r name entry opt; do
     [ "$name" != scoot-look ] || continue
     [ $# = 0 ] || [[ " $* " = *" $name "* ]] || continue
-    [ -x "$D/$name" ] || BLOOD_MAP=$D/$name.map blood build "$entry" --release --opt="$opt" -o "$D/$name" >&2 </dev/null
+    [ -x "$D/$name" ] || BLOOD_ORDER=${LISTS:+$LISTS/$name.txt} BLOOD_MAP=$D/$name.map blood build "$entry" --release --opt="$opt" -o "$D/$name" >&2 </dev/null
     if [ "$name" = scoot-globalshortcuts-portal ] && [ ! -x "$D/portal-probe" ]; then blood build ./bench/probes/portal-probe --release -o "$D/portal-probe" >&2 </dev/null; fi
     # The checker beside the lock is one with a made-up PAM: this machine's is never asked.
     if [ "$name" = scootlock ]; then
@@ -25,4 +26,5 @@ while read -r name entry opt; do
         printf '#!/bin/sh\nexec "%s/lock-check" check\n' "$D" >"$D/scootlock-check"; chmod +x "$D/scootlock-check"
     fi
 done
-unshare -rm "$(command -v python3)" bench/package/order.py "$D" "$R" order "$@"
+[ -z "${LISTS:-}" ] || exit 0
+unshare -rm "$(command -v python3)" bench/package/order.py "$D" "$R" "${TO:-order}" "$@"

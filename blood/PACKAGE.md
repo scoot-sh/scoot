@@ -110,11 +110,15 @@ start runs last, ending where a window of 64 KB ends (`bench/package/order_list.
     blood/bench/package/order.sh RUST_DIR            # trace all again, or: order.sh RUST_DIR scootbar
 
 - **When to run it again:** before each release, when the night is red for it, and after a change to what a start
-  or a frame runs. Not for a rename: `link.sh` finds the function that took a name over (the same name with other
-  types, or the same name in another type of its module) and puts it in the old one's place.
-- **An old list is no reason to stop a change.** Each build counts the names that nobody took over and warns above
-  1 of 100. So does CI for a pull request and on main (`package.sh --once`, a warning in Actions). The night fails by it
-  (`package.sh`), and so must whoever makes a release: run `package.sh` before it.
+  or a frame runs. Nobody has to think of it in between: `link.sh` holds the list against the functions that the object
+  files have. A renamed one gives its place to the function that took it over (the same name with other types, or the same
+  name in another type of its module). A new one is laid beside the listed ones of its module. A function that was there
+  and did not run when the list was traced stays away: the comments in a list are short numbers of those.
+- **An old list is no reason to stop a change.** Each build counts the names that are gone and the new functions without a
+  place, and warns above 1 of 100. So does CI for a pull request and on main (`package.sh --once`, a warning in Actions).
+  The night traces anew and fails when a program at rest holds more with its old list by 10 percent and 128 KB
+  (`bench/package/order-age.sh PROGRAMS`); it says the command that mends it.
+- **No release with old lists:** run `package.sh` and `order-age.sh` before it, on the very commit; both must be content.
 - **Did it help?** `bench/package/order-cost.py RUST_DIR OLD_DIR NEW_DIR ROUNDS SCENE...` plays two builds in turns: memory, page faults,
   time of the first picture and of each action, bare and in a look. Name the rounds before you look.
 - **It is traced from the programs as they are shipped**, and lld's map says which function lies where (`BLOOD_MAP`, `link.sh`).
@@ -122,9 +126,8 @@ start runs last, ending where a window of 64 KB ends (`bench/package/order_list.
   were in no list, though every name in it was found. `order-test.sh` fails when `order.sh` builds in another way than the package.
 - **What it is traced from** is in `bench/package/order.py`, and with a program the helpers it starts from itself, such as those that read pictures. An action that is not there has its functions strewn over the
   file: before popups were, the bar's first one brought in 12 places of 64 KB.
-- **The warning comes late.** It sees functions that were renamed or removed, not new ones. Lists that
-  were older by one merge, which changed how things are drawn, had 4 of 870 names gone for the launcher (no warning)
-  and 13 of 685 for the notifications. They cost 131 to 513 KB in the switcher and 445 KB in the notifications.
+- **Without the numbers the warning came late.** It saw functions that were gone, not new ones. Lists that
+  were older by one merge had 4 of 870 names gone for the launcher (no warning) and cost it 131 to 513 KB.
 - **After each move to another Blood, run it for all.** 0.0.23 cut the code into other functions. The compositor's list
   named only 4 that were gone, but 50 were missing in it, and it held 1 MB more than with 0.0.22; traced again, 0.3 MB.
 - **What an old list costs:** nothing breaks. Each function of a start that the list lacks may cost 64 KB: with

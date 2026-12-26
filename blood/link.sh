@@ -6,7 +6,8 @@
 #   or gives something else, or of the same name in another type of its module;
 # - a new one lies beside the listed ones of its module, or of the nearest module above it. Those
 #   that were there and did not run when it was traced are known by the numbers in the list's
-#   comments, and stay where the linker puts them.
+#   comments ("# "), and stay where the linker puts them. Others were in the object files only, and
+#   the linker left them out ("#- "): they are no news, but stand beside their module if they are used now.
 # BLOOD_ORDER_SAID names a file that gets: how many names are gone, of how many, how many functions
 # are new, how many of those found no place; then the names that are gone.
 # BLOOD_MAP names a file that gets lld's map: which function lies where in a program that has no names.
@@ -45,7 +46,7 @@ if [ ${#files[@]} != 0 ]; then
         # As number() in bench/package/order_list.py.
         function number(s,  n) { n = length(s); return substr(s, n - 34, 2) substr(s, n - 31, 3) n }
         function put(s) { if (!(s in out)) { out[s] = 1; print s } }
-        FILENAME == ARGV[1] && /^#/ { for (i = 2; i <= NF; i++) cold[$i] = 1; traced = 1; next }
+        FILENAME == ARGV[1] && /^#/ { for (i = 2; i <= NF; i++) if ($1 == "#") cold[$i] = 1; else dropped[$i] = 1; traced = 1; next }
         FILENAME == ARGV[1] { listed[$0] = 1; line[++lines] = $0; next }
         { here[$0] = 1 }
         !($0 in listed) { fresh[++many] = $0; if (number($0) in cold) next; k = plain($0); same[k] = same[k] "\n" $0; k = near($0); beside[k] = beside[k] "\n" $0; of[k]++ }
@@ -62,13 +63,13 @@ if [ ${#files[@]} != 0 ]; then
                 for (k = above(plain(s)); k != ""; k = above(k)) last[k] = i
             }
             # Not of a list that knows no cold ones, nor of a program that another compiler cut anew.
-            if (traced) for (i = 1; i <= many; i++) if (!(fresh[i] in heir) && !(number(fresh[i]) in cold)) added[++new] = fresh[i]
-            if (new * 2 > many + lines) { far = new; new = 0 }
-            for (i = 1; i <= new; i++) {
+            if (traced) for (i = 1; i <= many; i++) if (!(fresh[i] in heir) && !((n = number(fresh[i])) in cold)) { added[++adds] = fresh[i]; if (!(n in dropped)) { unknown[adds] = 1; new++ } }
+            if (new * 2 > many + lines) { far = new; adds = 0 }
+            for (i = 1; i <= adds; i++) {
                 for (k = above(plain(added[i])); k != "" && !(k in last); k = above(k)) { }
-                if (k == "") far++; else after[last[k]] = after[last[k]] "\n" added[i]
+                if (k != "") after[last[k]] = after[last[k]] "\n" added[i]; else if (i in unknown) far++
             }
-            print (new ? new : far) + 0, far + 0
+            print new + 0, far + 0
             for (i = 1; i <= lines; i++) { n = split(line[i] after[i], all, "\n"); for (j = 1; j <= n; j++) if (all[j] != "") put(all[j]) }
         }' "$BLOOD_ORDER" -)
     [ -s "$list" ] || list=$BLOOD_ORDER

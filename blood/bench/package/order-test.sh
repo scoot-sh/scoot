@@ -46,10 +46,10 @@ is "with a list that fits it links once" "$(bash "$link" "$T/ld" "@$T/words" 2>&
 # Functions that no list names: known ones that never ran, by their numbers, and new ones.
 new() { printf 'blood$%s$%s\n' "$1" $h; }
 { new m_m.start; new m_m.sub.far; new m_m.Type.last; new k_k.other; echo __blood_rt_init; echo __blood_drop_t_One_$h; echo _start; } >"$T/plainly"
-{ python3 -B -c 'import sys; sys.path.insert(0, "bench/package"); import order_list; print("#", *map(order_list.number, sys.argv[1:]))' "$(new m_m.cold)" "$(new k_k.cold)"; cat "$T/plainly"; } >"$T/list"
-{ cat "$T/plainly"; for n in m_m.cold k_k.cold m_m.sub.fresh m_m.sub.deep.fresh m_m.Type.fresh m_m.fresh z_z.fresh; do new $n; done; echo __blood_drop_t_Two_$h; } >"$T/a.o"
+{ python3 -B -c 'import sys; sys.path.insert(0, "bench/package"); import order_list; print("#", *map(order_list.number, sys.argv[1:]))' "$(new m_m.cold)" "$(new k_k.cold)"; python3 -B -c 'import sys; sys.path.insert(0, "bench/package"); import order_list; print("#-", order_list.number(sys.argv[1]))' "$(new m_m.sub.asleep)"; cat "$T/plainly"; } >"$T/list"
+{ cat "$T/plainly"; for n in m_m.cold k_k.cold m_m.sub.fresh m_m.sub.deep.fresh m_m.Type.fresh m_m.fresh z_z.fresh m_m.sub.asleep; do new $n; done; echo __blood_drop_t_Two_$h; } >"$T/a.o"
 bash "$link" "$T/ld" "@$T/words" >/dev/null 2>&1
-is "a new one stands beside its module" "$(sed 's/^blood.//; s/.0123.*//' "$T/used" | tr '\n' ' ')" "m_m.start m_m.sub.far m_m.sub.deep.fresh m_m.sub.fresh m_m.Type.last m_m.Type.fresh m_m.fresh k_k.other __blood_rt_init __blood_drop_t_One __blood_drop_t_Two _start "
+is "a new one stands beside its module" "$(sed 's/^blood.//; s/.0123.*//' "$T/used" | tr '\n' ' ')" "m_m.start m_m.sub.far m_m.sub.asleep m_m.sub.deep.fresh m_m.sub.fresh m_m.Type.last m_m.Type.fresh m_m.fresh k_k.other __blood_rt_init __blood_drop_t_One __blood_drop_t_Two _start "
 is "new ones are counted, and those without a place" "$(cat "$T/said/few")" "0 4 6 1"
 is "many without a place are told" "$(bash "$link" --told "$T/said" | sed -n 2p)" "warning: order/few.txt is old: run blood/bench/package/order.sh"
 for i in {1..20}; do new m_m.more$i; done >>"$T/a.o"

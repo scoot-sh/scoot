@@ -47,9 +47,12 @@ def number(name):
 
 
 def write(file, lines, map):
-    listed = set(lines)
-    cold = sorted(number(n) for n in open(map + ".names").read().split() if n not in listed)
-    rows = ["# " + " ".join(cold[i:i + 16]) for i in range(0, len(cold), 16)]
+    listed, parts = set(lines), read(map)[2]
+    rest = [n for n in open(map + ".names").read().split() if n not in listed]
+    rows = []
+    for mark, some in ("# ", [n for n in rest if n in parts]), ("#- ", [n for n in rest if n not in parts]):
+        numbers = sorted(set(number(n) for n in some))
+        rows += [mark + " ".join(numbers[i:i + 16]) for i in range(0, len(numbers), 16)]
     open(file, "w").write("\n".join(rows + lines) + "\n")
 
 

@@ -238,6 +238,30 @@ jobs:
           scoot=$(nix build --no-link --print-out-paths .#scoot-blood)/bin/scoot
           nix shell --inputs-from . nixpkgs#dbus --command python3 blood/bench/compositor/sleep.py "$scoot"
 
+  order-age:
+    name: The order of functions is as good as a new one
+    needs: changed
+    if: ${{ needs.changed.outputs.run == 'true' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: DeterminateSystems/nix-installer-action@v23
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      # Red: it names the program, and the command that writes the lists again.
+      - name: Trace anew, and hold both against each other at rest
+        run: |
+          programs=$(nix build --no-link --print-out-paths .#scoot-blood-all)/bin
+          nix develop .#blood-ci --command bash -c '
+            FONT=$(find "$SCOOT_TEST_FONTS" -name DejaVuSans.ttf | head -1)
+            export FONT
+            nix shell --inputs-from . nixpkgs#dbus nixpkgs#foot nixpkgs#imagemagick nixpkgs#perl nixpkgs#python3 nixpkgs#lld nixpkgs#util-linux --command \
+              blood/bench/package/order-age.sh "$1"' - "$programs"
+
   distro:
     name: deb, rpm, arch on every system (${{ matrix.arch }})
     needs: changed
