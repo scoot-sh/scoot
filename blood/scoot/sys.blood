@@ -198,6 +198,7 @@ pub extern service Rescue {
     fn give_up(code: i32) = "_exit"
 }
 
+/// Bounded: `size` is 64 KB or more.
 @c_fn("scoot_sigbus", signal_safe: true)
 pub fn on_sigbus(_signal: i32, fault: Fault, _context: u64) needs { Rescue } {
     // Only BUS_ADRERR is a missing page; anything else, or anywhere else, is
