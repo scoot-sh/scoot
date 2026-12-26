@@ -245,7 +245,12 @@ priv fn Walk.draw(mut w: Walk, i: u64) needs { std.os.Libc, scootkit.sys.Sys } f
         for _ in 0..LOCK { px.push(k.n.to_u8() + 100) }
         if k.size.w > 0 { let _ = scootkit.sys.pwrite(w.b.arts[a].file, px, 0)? }
         said = "${if k.begun { "" } else { "ok" }} ${FROST} ${LOCK}"
-    } else if k.made % 2 == 0 { return }
+    } else {
+        // It may have drawn a part of one, and say nothing or too much.
+        if k.size.w > 0 { let _ = scootkit.sys.pwrite(w.b.arts[a].file, Vec.filled<u8>(k.size.w.to_u64() * k.size.h.to_u64() * 2, 0xee), 0)? }
+        if k.made % 2 == 0 { return }
+        if k.made % 5 == 0 { said = "ok, no good ".repeat(40) }
+    }
     let _ = scootkit.sys.Sys.send(k.socket, std.bytes.of_str(said), scootkit.sys.MSG_NOSIGNAL) ?? 0
 }
 
@@ -640,7 +645,9 @@ priv fn storm(seed: u64, steps: u64, dir: str, mut tale: Vec<str>) -> str needs 
     for line in w.tale { tale.push(line.clone()) }
     // As the daemon ends.
     for n in 0..w.b.heads.len() { w.b.leave(n) }
-    for a in mut w.b.arts { a.drop() }
+    for a in mut w.b.arts { a.drop(mut w.b.leaving) }
+    // The daemon need not see to it that they go, but this test counts the open files.
+    for c in mut w.b.leaving { c.kill() }
     for f in mut w.b.folders { f.close() }
     w.b.server.release()
     for k in w.workers { std.os.close_quiet(std.os.from_raw(k.socket)) }

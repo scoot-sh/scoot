@@ -46,3 +46,11 @@ test "a picture cut round is itself but for its corners, and stays on the layer"
         } }
     }
 }
+
+test "a cross that has no room for its lines leaves its place as it is" {
+    let l = Layer { pixels: Vec.filled(9 * 4, 77u8), width: 3, height: 3 }
+    for (w, h) in [(1i64, 1i64), (1, 3), (3, 1)] {
+        for width in [0.25f32, 0.5, 1.0, 1.5] { l.cross(scootui.draw.geom.Rect { x: 1, y: 0, w, h }, width, scootui.draw.geom.rgb(255, 0, 0)) }
+    }
+    for b in l.pixels { assert b == 77 }
+}

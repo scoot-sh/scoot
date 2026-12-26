@@ -4,7 +4,7 @@
 namespace scootnotify
 
 @derive(Copy, Eq, Hash, Show)
-priv enum Turnup { Ask, Forget, Pump, Fail, Answer, Stranger, Late, Break, Gone, Rest }
+priv enum Turnup { Ask, Forget, Pump, Fail, Answer, Stranger, Late, Break, Gone, Stay, Rest }
 
 @derive(Eq, Hash)
 priv struct Desk2 {
@@ -56,8 +56,8 @@ priv fn Desk2.step(mut w: Desk2, act: Turnup) {
             w.reads = 0
         } }
         .Stranger => { if w.f.came(99) || w.f.came(0) { w.broke = "an answer to nothing is taken" } }
-        .Late => { if w.f.due() is .Some(at) {
-            if w.reads == 0 || at <= w.at { w.broke = "it is late with nothing" }
+        .Late => { if w.f.runs() && w.f.due() is .Some(at) {
+            if !w.f.is_late(at) || w.f.is_late(at - 1) || w.reads == 0 || at <= w.at { w.broke = "it is late with nothing" }
             w.at = at
             w.lose()
         } }
@@ -66,11 +66,16 @@ priv fn Desk2.step(mut w: Desk2, act: Turnup) {
             w.alive -= 1
             w.f.ended()
         } }
+        // It is told to end, and cannot.
+        .Stay => { if w.f.gives_up(w.at) {
+            if w.alive == 0 { w.broke = "it gives up a helper that is not there" }
+            w.alive -= 1
+        } else if w.f.ends() { w.at = w.f.due() ?? 0 } }
         .Rest => w.lose()
     }
     if w.alive > 1 { w.broke = "two helpers" }
     if w.f.runs() && w.alive == 0 { w.broke = "it counts on a helper that is not there" }
-    if (w.f.due() is .Some(_)) != (w.reads != 0) { w.broke = "nobody looks at the clock" }
+    if w.reads != 0 && w.f.due() is .None || w.reads == 0 && !w.f.ends() && w.f.due() is .Some(_) { w.broke = "nobody looks at the clock" }
 }
 
 /// The helper is told to end, by whatever.
@@ -98,7 +103,7 @@ impl verify.Model<Desk2, Turnup> for Reading {
     fn init(_m: Reading, mut out: Vec<Desk2>) { out.push(Desk2 {}) }
     fn actions(m: Reading, w: Desk2, mut out: Vec<Turnup>) {
         if w.steps >= m.depth || w.broke != "" { return }
-        for a in [Turnup.Ask, .Forget, .Pump, .Fail, .Answer, .Stranger, .Late, .Break, .Gone, .Rest] { out.push(a) }
+        for a in [Turnup.Ask, .Forget, .Pump, .Fail, .Answer, .Stranger, .Late, .Break, .Gone, .Stay, .Rest] { out.push(a) }
     }
     fn step(_m: Reading, s: Desk2, a: Turnup) -> Option<Desk2> {
         let w = s.clone()
@@ -113,8 +118,8 @@ impl verify.Model<Desk2, Turnup> for Reading {
 
 impl verify.Named<Turnup> for Reading { fn action_name(_m: Reading, a: Turnup) -> str { "${a}" } }
 
-test "in every order of eight things that happen, each picture comes or is given up, by one helper at a time" {
-    assert prove.walked(prove.walk<Reading, Desk2, Turnup>(Reading { depth: 8 })) == "304 states"
+test "in every order of eight things that happen, each picture comes or is given up, by one helper at a time that can end" {
+    assert prove.walked(prove.walk<Reading, Desk2, Turnup>(Reading { depth: 8 })) == "389 states"
 }
 
 test "a picture that nobody waits for any more is not read" {

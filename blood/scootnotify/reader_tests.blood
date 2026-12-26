@@ -85,3 +85,199 @@ test "a helper that ends takes the picture it was at with it" {
         assert came.len() == 1 && came[0].0 == 1 && came[0].1 is .None && r.socket < 0 && lost.len() == 0
     }
 }
+
+test "a helper that cannot end is left behind, so that the next picture is read" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let (r, theirs) = deaf()?
+        defer std.os.close_quiet(std.os.from_raw(theirs))
+        // One that nobody has ended yet stands for one that cannot end.
+        let lives = scootkit.proc.start(["sleep", "100"], [], false)?
+        defer lives.kill()
+        let lost: Vec<u64> = []
+        let _ = r.pump("", 5, mut lost)
+        r.leave(mut lost)
+        assert lost == [1]
+        r.child = lives.clone()
+        for now in [6u64, 1_000_000_005] {
+            let _ = r.pump("", now, mut lost)
+            assert r.stuck.len() == 0 && r.finder.ends() && r.finder.due() == .Some(1_000_000_006)
+        }
+        let _ = r.pump("", 1_000_000_006, mut lost)
+        assert r.stuck.len() == 1 && r.child.pid == 0 && !r.finder.ends() && r.finder.due() is .None
+        // Once it is gone it is let go of.
+        lives.end()
+        for _ in 0..2000 {
+            let _ = r.pump("", 1_000_000_007, mut lost)
+            if r.stuck.len() == 0 { break }
+            std.sys.Clock.sleep(std.time.Duration { ns: 1_000_000 })
+        }
+        assert r.stuck.len() == 0
+        lives.pid = 0
+    }
+}
+
+/// No process has this number, so it is gone as soon as anybody looks.
+const NOBODY: i32 = 0x3fffffff
+
+/// A daemon's end, and a helper that this test plays.
+priv struct Pairing { r: Reader = Reader {}, theirs: i32 = -1, waits: Vec<u64> = [], reads: u64 = 0, now: u64 = 1, spoilt: Vec<u64> = [] }
+
+/// The number of the picture that the daemon waits for; 0 for none.
+priv fn Finder.reading(f: Finder) -> u64 { if f.helper is .Reads { number, .. } { number } else { 0 } }
+
+priv fn Pairing.gone(mut p: Pairing) needs { std.os.Libc } {
+    std.os.close_quiet(std.os.from_raw(p.theirs))
+    p.theirs = -1
+    p.reads = 0
+}
+
+priv fn colored(number: u64, side: i64) -> scootui.draw.layer.Picture {
+    let pixels: Vec<u8> = []
+    for i in 0..(side * side * 4).to_u64() { pixels.push((number * 7 + i % 251).to_u8()) }
+    scootui.draw.layer.Picture { side, pixels }
+}
+
+/// The daemon's turn. A helper that it starts is replaced by the played one.
+priv fn Pairing.turn(mut p: Pairing) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let (lost, came): (Vec<u64>, Vec<(u64, Option<scootui.draw.layer.Picture>)>) = ([], [])
+    p.r.hear(mut came)
+    let still = p.waits.clone()
+    p.r.finder.keep({ n => still.contains(n) })
+    let _ = p.r.pump("", p.now, mut lost)
+    let starts = p.r.child.pid != 0 && p.r.child.pid != NOBODY
+    if p.theirs >= 0 && (p.r.socket < 0 || starts) { p.gone() }
+    if starts {
+        let ends: [u8; 8] = [0; 8]
+        let _ = scootkit.sys.Sys.socketpair(1, 5 | 0x80800, 0, mut ends)?
+        p.r.child.kill()
+        std.os.close_quiet(std.os.from_raw(p.r.socket))
+        p.r.socket = std.bytes.load_u32_le(ends, 0).to_i32()
+        p.theirs = std.bytes.load_u32_le(ends, 4).to_i32()
+        p.r.child = scootkit.proc.Child { pid: NOBODY }
+        // What the real one was told.
+        p.reads = p.r.finder.reading()
+    }
+    if p.theirs >= 0 {
+        let told: Vec<u8> = Vec.zeroed_u8(16384)
+        let got = scootkit.sys.Sys.recv(p.theirs, mut told, scootkit.sys.MSG_DONTWAIT) ?? 0
+        if got > 0 {
+            if p.reads != 0 { return "it is asked for two at once" }
+            p.reads = query_in(told[0..got.to_u64()]).0
+        }
+    }
+    for n in lost { came.push((n, .None)) }
+    for (n, picture) in came {
+        let .Some(i) = p.waits.find_index({ w => w == n }) else { return "picture ${n} comes, for which nobody waits" }
+        let _ = p.waits.try_remove(i)
+        if picture is .Some(got) && !got.pixels.view_of().eq(colored(n, got.side).pixels) { return "picture ${n} is another's" }
+        if picture is .None && !p.spoilt.contains(n) { return "picture ${n} is given up, though it was read" }
+    }
+    ""
+}
+
+/// What the helper does about the picture it reads.
+priv fn Pairing.act(mut p: Pairing, what: u64, side: i64) needs { std.os.Libc, scootkit.sys.Sys } {
+    if p.theirs < 0 { return }
+    let o: Vec<u8> = []
+    put_answer(mut o, p.reads, .Some(colored(p.reads, side)))
+    match what {
+        0 => {}
+        // There is no such picture, or half of it, or more than there may be.
+        1 => o = o[0..HEAD].to_vec()
+        2 => o = o[0..o.len() / 2].to_vec()
+        3 => o.push_byte(1)
+        // It answers what nobody asked, or nothing that can be read.
+        4 | 5 => {
+            if what == 4 { put_answer(mut o, p.reads + 1000, .Some(colored(1, side))) } else { o = b"junk".to_vec() }
+            let _ = scootkit.sys.Sys.send(p.theirs, o, scootkit.sys.MSG_NOSIGNAL) ?? 0
+            return
+        }
+        // It ends.
+        _ => {
+            p.spoilt.push(p.reads)
+            p.gone()
+            return
+        }
+    }
+    if p.reads == 0 { return }
+    if what > 0 { p.spoilt.push(p.reads) }
+    let _ = scootkit.sys.Sys.send(p.theirs, o, scootkit.sys.MSG_NOSIGNAL) ?? 0
+    p.reads = 0
+}
+
+test "whatever the helper does, each picture that somebody waits for comes once, or is given up for a reason" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        for seed in 0u64..12 {
+            let (t, p) = (std.tape.fresh(seed), Pairing {})
+            let wrong = ""
+            for step in 0..160 {
+                match t.pick(8) {
+                    0 | 1 | 2 => if p.waits.len() < 6 { p.waits.push(p.r.finder.ask(Wanted { icon: .Name("a"), side: 8 })) }
+                    3 => if p.waits.len() > 0 {
+                        // Somebody does not wait any more, but for what is being read.
+                        let i = t.pick(p.waits.len())
+                        if p.waits[i] != p.reads && p.waits[i] != p.r.finder.reading() { let _ = p.waits.try_remove(i) }
+                    }
+                    4 => if t.pick(4) == 0 {
+                        // The disk is slow.
+                        if p.reads != 0 { p.spoilt.push(p.reads) }
+                        p.now += PICTURE_PATIENCE
+                    }
+                    _ => p.act(if t.pick(2) == 0 { 0 } else { t.pick(7) }, 1 + t.pick(12).to_i64())
+                }
+                wrong = p.turn()?
+                if wrong != "" { std.r#test.fail_msg("seed ${seed}, step ${step}: ${wrong}") }
+            }
+            // From here on it reads all that it is asked for.
+            for _ in 0..40 {
+                // What it said before nobody could read, so only time helps.
+                if p.reads == 0 && p.r.finder.reading() != 0 { p.now += PICTURE_PATIENCE }
+                p.act(0, 8)
+                wrong = p.turn()?
+                if wrong != "" { std.r#test.fail_msg("seed ${seed}, at the end: ${wrong}") }
+            }
+            if p.waits.len() > 0 || p.r.finder.next() != .Nothing || p.r.finder.due() is .Some(_) { std.r#test.fail_msg("seed ${seed}: ${p.waits.len()} wait for ever") }
+            let lost: Vec<u64> = []
+            p.r.leave(mut lost)
+            if p.theirs >= 0 { std.os.close_quiet(std.os.from_raw(p.theirs)) }
+        }
+    }
+}
+
+/// A PNG file of one red pixel.
+const RED_DOT: [u8; 69] = [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0, 144, 119, 83, 222, 0, 0, 0, 12, 73, 68, 65, 84, 120, 218, 99, 248, 207, 192, 0, 0, 3, 1, 1, 0, 247, 3, 65, 67, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]
+
+test "the helper reads the picture that it is asked for, whatever it was asked before" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("icon") { dir =>
+        std.sys.Fs.write("${dir}/a.png", RED_DOT.to_vec())?
+        let packets: [u8; 8] = [0; 8]
+        let _ = scootkit.sys.Sys.socketpair(1, 5 | 0x80000, 0, mut packets)?
+        let (ours, theirs) = (std.bytes.load_u32_le(packets, 0).to_i32(), std.bytes.load_u32_le(packets, 4).to_i32())
+        let o: Vec<u8> = []
+        // The longer one first: nothing of it may be read again.
+        for (n, entry) in [(1u64, "/nowhere/${"x".repeat(400)}"), (2, "${dir}/a.png")] {
+            o.clear()
+            put_query(mut o, n, Wanted { icon: .None, entry: entry.clone(), side: 8 }, "")
+            let _ = scootkit.sys.Sys.send(ours, o, scootkit.sys.MSG_NOSIGNAL)?
+        }
+        let _ = scootkit.sys.Sys.send(ours, o[0..0], scootkit.sys.MSG_NOSIGNAL)?
+        answer_all(theirs)
+        let told: Vec<u8> = Vec.zeroed_u8(1024)
+        let first = scootkit.sys.Sys.recv(ours, mut told, scootkit.sys.MSG_DONTWAIT)?.to_u64()
+        assert answer_in(told[0..first]) is .Some((1, .None))
+        let second = scootkit.sys.Sys.recv(ours, mut told, scootkit.sys.MSG_DONTWAIT)?.to_u64()
+        assert answer_in(told[0..second]) is .Some((2, .Some(p))) && p.side == 8 && p.pixels[0..4].eq([0, 0, 255, 255])
+        for fd in [ours, theirs] { std.os.close_quiet(std.os.from_raw(fd)) }
+    }? }
+}
+
+test "a helper without its daemon reads nothing" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        assert read_icons([]) == 2 && read_icons(["0"]) == 2 && read_icons(["x"]) == 2 && read_icons(["7", "7"]) == 2
+        // It has gone: nobody has this number.
+        assert read_icons(["999999999"]) == 1
+        // This process goes on without its parent.
+        let _ = scootkit.sys.Sys.prctl(1, 0, 0, 0, 0)?
+        scootkit.sys.any_pages()
+    }
+}

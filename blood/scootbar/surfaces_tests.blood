@@ -14,6 +14,7 @@ priv fn on_screen(folder: str, socket: i32) -> Bar needs { std.sys.Host, std.os.
     b.link.layers = b.link.id(.Other, 0)
     b.modules.open(b.config)
     b.screens.push(scootbar.screen.Screen.new(b.link.id(.Output, 0), 1, 4))
+    b.screens[0].known = true
     b.screens[0].settle(b.config, scootbar.module.Set.none())
     b.started = true
     b.surface(0)

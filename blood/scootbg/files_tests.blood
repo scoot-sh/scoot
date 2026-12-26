@@ -61,6 +61,8 @@ test "why a download failed is said in one line" {
     let url = "http://h/a"
     assert curl_failure(url, 22 << 8, "x\ncurl: (22) 404 \n") == "cannot fetch \"http://h/a\": `curl` exited 22: curl: (22) 404"
     assert curl_failure(url, 6 << 8, "") == "cannot fetch \"http://h/a\": `curl` exited 6: (nothing resolves that host)"
+    assert curl_failure(url, 7 << 8, "") == "cannot fetch \"http://h/a\": `curl` exited 7: (nothing answers there)"
+    assert curl_failure(url, 60 << 8, "") == "cannot fetch \"http://h/a\": `curl` exited 60: (the server's TLS certificate does not verify)"
     assert curl_failure(url, 28 << 8, "slow") == "cannot fetch \"http://h/a\": `curl` exited 28: slow (nothing answered in time)"
     assert curl_failure(url, 9, "") == "cannot fetch \"http://h/a\": `curl` exited killed"
     assert curl_failure(url, 63 << 8, "x").starts_with("the download is larger than the 33554432 bytes")
@@ -107,4 +109,14 @@ test "a slideshow goes round all its files, in order or drawn once each" {
         if !orders.contains(o) { orders.push(o) }
     } } }
     assert orders.len() == 24
+}
+
+test "a file larger than a picture may be is not read" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        for (more, why) in [(0u64, "not an image scootbg reads"), (1, "byte cap): refusing it")] {
+            let c = scootkit.proc.start(["truncate", "-s", "${MAX_FILE + more}", "${dir}/a.png"], [], false)?
+            assert c.over(true) == .Some(0)
+            assert (try check_picture(std.bytes.of_str("${dir}/a.png"))) is .Err(e) && e.why.contains(why)
+        }
+    }? }
 }

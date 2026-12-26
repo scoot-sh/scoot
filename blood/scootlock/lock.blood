@@ -317,7 +317,12 @@ priv fn Locker.key(mut l: Locker, keysym: u32, held: bool, now: u64) needs { std
         l.line.clear()
         true
     } else { l.line.key(keysym, ctrl, l.shell.keyboard.typed()) }
-    if !edited { return }
+    if edited { l.edited(now) }
+}
+
+/// Something else stands in the field: what was said of the one before goes, unless
+/// they still have to wait for it.
+fn Locker.edited(mut l: Locker, now: u64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     l.tell(.Typed { filled: !l.line.is_empty() }, now)
     if !(l.rules.shown(now) is .Lockout { .. }) { l.message = "" }
     l.recard()
@@ -327,8 +332,7 @@ priv fn Locker.key(mut l: Locker, keysym: u32, held: bool, now: u64) needs { std
 fn Locker.slept(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     if l.line.is_empty() { return }
     l.line.clear()
-    l.tell(.Typed { filled: false }, std.sys.Clock.now())
-    l.recard()
+    l.edited(std.sys.Clock.now())
 }
 
 // The screen reader.

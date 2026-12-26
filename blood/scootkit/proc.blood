@@ -227,6 +227,25 @@ pub fn Child.kill(mut c: Child) needs { std.os.Libc, scootkit.sys.Sys } {
     c.shut()
 }
 
+/// Ends it and its group as `kill` does, without waiting for that: one that
+/// reads from a disk that does not answer cannot be ended by anybody. Until it
+/// is gone it is one of `leaving`; have `reap` look at those now and then.
+pub fn Child.dismiss(mut c: Child, mut leaving: Vec<Child>) needs { std.os.Libc, scootkit.sys.Sys } {
+    c.end()
+    c.shut()
+    if c.pid > 0 && c.over(false) is .None { leaving.push(c.clone()) }
+    c = Child {}
+}
+
+/// Lets go of those that are gone.
+pub fn reap(mut leaving: Vec<Child>) needs { std.os.Libc, scootkit.sys.Sys } {
+    let i = leaving.len()
+    while i > 0 {
+        i -= 1
+        if leaving[i].over(false) is .Some(_) { let _ = leaving.try_remove(i) }
+    }
+}
+
 /// Ends it and its group, and does not wait for that.
 pub fn Child.end(c: Child) needs { scootkit.sys.Sys } { if c.pid > 0 { let _ = scootkit.sys.Sys.kill(0 - c.pid, 9) ?? 0 } }
 

@@ -25,6 +25,14 @@ test "a yes to one question does that one thing, without asking for a password, 
                         assert !p.is_busy(what) && p.refused == said
                     }
                 }
+                // An answer that is none is no yes.
+                b.refuses = ""
+                b.babbles = true
+                p.perform(.Suspend, 2_000)
+                let _ = b.serve()?
+                p.ready(.Socket, 2_000)
+                assert !p.is_busy(.Suspend) && p.refused == Power.Suspend.refused(.Failed)
+                b.babbles = false
                 // An endless word of the bus's does not fill the journal.
                 b.refuses = "org.${"x".repeat(200)}"
                 let kept = log_begins("${dir}/log")?
@@ -113,6 +121,23 @@ test "logind that comes late is asked at once, though someone pointed at a butto
                 assert r.g.controls.can[1] && r.g.controls.can[2]
                 r.close()
                 b.close()
+            }
+        }?
+    }
+}
+
+test "a machine without a system bus says so once in the journal" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("logind") { dir =>
+            provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=${dir}/none")?) } {
+                let kept = log_begins("${dir}/log")?
+                let p = Powers.new(Settings.new())
+                p.begin()
+                for k in 0..3u64 { p.tick(1_000 * k) }
+                log_ends(kept)
+                let log = std.sys.Fs.read_text("${dir}/log")?
+                assert log.starts_with("scootgreet: power: no system bus (") && log.split("\n").len() == 2
+                p.close()
             }
         }?
     }

@@ -29,6 +29,24 @@ test "a picture is read only where scootbg would put one" {
     }
 }
 
+test "the index is read as far as scootbg may write it, and what is more or no file is told of" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("backdrop")?)
+        // The 64th line is the last.
+        let line = "A\t${dir}/a.png"
+        assert pick("${"x\n".repeat(63)}${line}", dir, "A") != "" && pick("${"x\n".repeat(64)}${line}", dir, "A") == ""
+        let first = "A\t${dir}/gone.png\n"
+        let most: u64 = 64 * 1024
+        for (size, fits) in [(most, true), (most + 1, false)] {
+            std.sys.Fs.write("${dir}/index", std.bytes.of_str("${first}${"x".repeat(size - first.len())}"))?
+            assert load(dir, "A").why.starts_with(if fits { "the backdrop for A: " } else { "the backdrop index: cannot read" })
+        }
+        std.sys.Fs.create_dir("${dir}/other")?
+        std.sys.Fs.create_dir("${dir}/other/index")?
+        assert load("${dir}/other", "A").why == "the backdrop index: cannot read ${dir}/other/index; using the look's color"
+    }
+}
+
 test "no damage to the index names a file elsewhere" {
     let whole = std.bytes.of_str("DP-1\t/r/l/a.png\nDP-2\t/r/l/b.png\n")
     assert prove.flaw(verify.check(seed: 77, trials: 5000) { mut t =>

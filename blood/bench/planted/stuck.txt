@@ -1,0 +1,75 @@
+# Pictures on a disk that does not answer (stuck-disk.py), and helpers that end badly.
+# The scene needs SCOOT, any scoot, and /dev/fuse.
+by: $PYTHON bench/stuck-disk.py "$SCOOT" "$PROGRAM" -
+program: scootbg
+
+<<<< scootbg/art.blood  # the daemon waits for a drawing that cannot end @drawing
+    a.child.dismiss(mut leaving)
+====
+    a.child.kill()
+>>>>
+
+<<<< scootbg/art.blood  # a drawing that was ended after half a word counts
+    a.stage = if said == "" || ended != 0 {
+====
+    a.stage = if said == "" {
+>>>>
+
+<<<< scootbg/keep.blood  # nobody hears that the wallpaper was not saved
+    if ended != 0 && k.said.len() == 0 {
+====
+    if ended != 0 && k.said.len() != 0 {
+>>>>
+
+<<<< scootbg/settle.blood  # one more process for each picture on a disk that is gone, without end
+    if b.leaving.len() >= STUCK {
+====
+    if b.leaving.len() > STUCK {
+>>>>
+
+<<<< scootkit/proc.blood  # a helper that was ended is not let go of
+    if c.pid > 0 && c.over(false) is .None { leaving.push(c.clone()) }
+====
+    if c.pid > 0 { let _ = c.over(false) }
+>>>>
+
+<<<< scootkit/proc.blood  # those that are gone stay
+        if leaving[i].over(false) is .Some(_) { let _ = leaving.try_remove(i) }
+====
+        let _ = leaving[i].over(false)
+>>>>
+
+<<<< scootnotify/finder.blood  # a helper that cannot end is waited for, and no other picture is read
+    if since != 0 && now >= since + PARTING {
+====
+    if since != 0 && now >= since + PARTING && false {
+>>>>
+
+<<<< scootnotify/finder.blood  # nobody looks at the clock for a helper that cannot end
+        .Ends { since } => if since == 0 { .None } else { .Some(since + PARTING) }
+====
+        .Ends { .. } => .None
+>>>>
+
+<<<< scootnotify/reader.blood  # helpers that could not end are never let go of
+    scootkit.proc.reap(mut r.stuck)
+====
+>>>>
+
+<<<< scootnotify/reader.blood  # the old helper, given up, is still taken for the new one
+            r.child = scootkit.proc.Child {}
+====
+>>>>
+
+<<<< scootnotify/finder.blood  # a picture is taken for the one that was asked for, whatever its number
+    if !(f.helper is .Reads { number: n, .. } && n == number) { return false }
+====
+    if !(f.helper is .Reads { .. }) { return false }
+>>>>
+
+<<<< scootnotify/reader.blood  # the pictures that a helper had not read when it ended are never given up
+            for n in lost { out.push((n, .None)) }
+            return
+====
+            return
+>>>>

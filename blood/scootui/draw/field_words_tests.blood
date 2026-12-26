@@ -1,0 +1,60 @@
+namespace scootui.draw.field
+
+test "all that is typed, when selected, lies on a mark with round corners" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let (look, text) = (scootui.draw.look.Look.default(), scootui.draw.text.Text.open(scootui.test_fonts.dejavu(), true)?)
+        for scale in [1i64, 2] {
+            let shape = scootui.draw.shape.Shape.new(scale.to_f32(), false, false)
+            let card = scootui.draw.card.Card { name: "", state: .Typing, mask: secret.line.Mask { chars: 5, caret: 5, all: true }, caps_lock: false, layout: "", elapsed_ms: 0, row: .Empty, reduced_motion: true, echoes: true, echo: std.bytes.of_str("     ") }
+            let l = scootui.draw.layer.blank(shape.width, shape.height)
+            assert paint_echo(mut l, mut text, look, card, shape, false, 0, 0) is .None
+            let run = scootui.draw.text.Run { em: (16 * scale).to_f32(), weight: 400, tabular: true }
+            let (w, h) = ((text.measure(card.echo, run).to_f32() + run.em * 0.1).ceil().to_i64(), text.line(run.em).ceil().to_i64())
+            let mark = scootui.draw.layer.rounded(scootui.draw.geom.Rect { x: shape.lead, y: shape.height / 2 - h / 2, w, h }, 4 * scale)
+            let want = scootui.draw.layer.blank(shape.width, shape.height)
+            want.fill(mark, scootui.draw.layer.solid(look.accent))
+            assert l.pixels == want.pixels
+        }
+    }
+}
+
+test "a layout is known by what stands in its last parentheses, or by its first three letters" {
+    for (long, short) in [
+        ("English (US)", "US"), ("German (Switzerland)", "GER"), ("us", "US"), ("de(nodeadkeys)", "DE("), ("A (b) (cd )", "CD"), ("Abc ()", "ABC"), ("ab cd", "AB"), (") x (", ") X"),
+        ("  (  )", "("), (" ", ""), ("   ", ""), ("", ""), ("Русская", "Рус"), ("Русская (ЙЦУ)", "ЙЦУ"),
+    ] {
+        let out: Vec<u8> = []
+        code(std.bytes.of_str(long), mut out)
+        if std.text.from_utf8_lossy(out) != short { std.r#test.fail_msg("${long}: ${std.text.from_utf8_lossy(out)}") }
+    }
+}
+
+test "what is typed where all may read it shows from its first letter on" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let (look, text) = (scootui.draw.look.Look.default(), scootui.draw.text.Text.open(scootui.test_fonts.dejavu(), true)?)
+        let seen: Vec<Vec<u8>> = []
+        for word in ["i", "m"] {
+            let f = Field.new(look, true, 1.0, false)
+            let l = scootui.draw.layer.blank(460, 90)
+            let card = scootui.draw.card.Card { name: "", state: .Typing, mask: secret.line.Mask { chars: 1, caret: 1, all: false }, caps_lock: false, layout: "", elapsed_ms: 0, row: .Empty, reduced_motion: true, echoes: true, echo: std.bytes.of_str(word) }
+            let _ = f.observe(look, card, 1000)
+            f.paint(mut l, mut text, look, true, card, 40, 20, 9000)
+            seen.push(l.pixels.clone())
+        }
+        assert seen[0] != seen[1]
+    }
+}
+
+test "the caret stands behind as many letters as were passed" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let (look, text) = (scootui.draw.look.Look.default(), scootui.draw.text.Text.open(scootui.test_fonts.dejavu(), true)?)
+        let shape = scootui.draw.shape.Shape.new(1.0, false, false)
+        let run = scootui.draw.text.Run { em: 16.0, weight: 400, tabular: true }
+        for (caret, before) in [(0u64, ""), (1, "é"), (2, "éW"), (3, "éWi")] {
+            let card = scootui.draw.card.Card { name: "", state: .Typing, mask: secret.line.Mask { chars: 4, caret, all: false }, caps_lock: false, layout: "", elapsed_ms: 0, row: .Empty, reduced_motion: true, echoes: true, echo: std.bytes.of_str("éWim") }
+            let l = scootui.draw.layer.blank(shape.width, shape.height)
+            let want = shape.lead + (text.measure(std.bytes.of_str(before), run).to_f32() + 0.32 * caret.to_f32() - 1.0).round().to_i64()
+            assert paint_echo(mut l, mut text, look, card, shape, true, 0, 0) == .Some(want)
+        }
+    }
+}

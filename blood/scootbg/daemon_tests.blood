@@ -226,7 +226,7 @@ test "a drawing that nobody wants any more makes room in the same turn" {
             } else { let _ = b.choices.put(Wish { show: show.clone(), made: new }) }
             b.settle()?
             assert b.arts.len() == 1 && b.arts[0].made == new && b.arts[0].size == SCREEN
-            for a in mut b.arts { a.drop() }
+            for a in mut b.arts { a.drop(mut b.leaving) }
         }
     }? }
 }
@@ -310,7 +310,7 @@ test "an output that is cleared makes room for the picture of another in the sam
         let _ = b.choices.put(Wish { output: .Some("B"), show: show.clone(), made: new })
         b.settle()?
         assert b.arts.len() == 1 && b.arts[0].made == new
-        for a in mut b.arts { a.drop() }
+        for a in mut b.arts { a.drop(mut b.leaving) }
     }? }
 }
 
@@ -324,7 +324,7 @@ test "a picture that could not be drawn gives its memory back before it is tried
         b.forget_failures()
         assert b.arts.len() == 1 && b.arts[0].made == 2
         assert (std.os.Libc.fcntl(files[0], 1, 0i32) ?? -1) < 0 && (std.os.Libc.fcntl(files[1], 1, 0i32) ?? -1) >= 0
-        b.arts[0].drop()
+        b.arts[0].drop(mut b.leaving)
     }? }
 }
 
@@ -437,5 +437,26 @@ test "a wish is kept as soon as it is taken" {
         b.keeper.child = scootkit.proc.Child { pid: 0x3fffffff }
         b.adopt(Wish { made: 77, show: .Some(.Plain { color: BLUE }) })
         assert b.keeper.queue.len() == 1 && read_state(b.keeper.queue[0].text).wishes[0].show == .Some(.Plain { color: BLUE })
+    }? }
+}
+
+test "when many drawings hang on a disk, no more are started until one is gone" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        let b = red(dir)?
+        defer b.server.release()
+        let w = Wish { made: 5, show: .Some(.Picture { picture: Picture { path: "/x" } }) }
+        for _ in 0..STUCK { b.leaving.push(scootkit.proc.Child {}) }
+        assert b.art_of(w, Size { w: 1, h: 1 }) is .Some(i) && b.arts[i].child.pid == 0 && b.arts[i].stage is .Failed { why } && why.contains("a disk that does not answer")
+        b.arts.clear()
+        let _ = b.leaving.try_remove(0)
+        assert b.art_of(w, Size { w: 1, h: 1 }) is .Some(i) && b.arts[i].child.pid > 0
+        b.leaving.clear()
+        b.arts[0].drop(mut b.leaving)
+        for _ in 0..5000 {
+            if b.leaving.len() == 0 { break }
+            scootkit.proc.reap(mut b.leaving)
+            std.sys.Clock.sleep(std.time.Duration { ns: 1_000_000 })
+        }
+        assert b.leaving.len() == 0 && b.arts[0].child.pid == 0
     }? }
 }

@@ -109,6 +109,26 @@ test "what was typed before the machine slept is gone, and Enter then asks nobod
     }
 }
 
+test "why a password was refused does not come back with the machine" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = locked(1)?
+                for _ in 0..3 { r.refused("Come back tomorrow")? }
+                assert r.l.card.row is .Lockout { .. }
+                // Typed while they have to wait, and it sleeps when that is over.
+                r.c.key(Q)
+                r.go(3000)?
+                assert r.l.card.row is .Line { text, .. } && text == "You can try again now."
+                r.l.slept()
+                r.go(100)?
+                assert r.l.line.is_empty() && r.l.card.row is .Line { kind: .Hint, text } && text == "Type your password to unlock"
+                r.close()
+            }
+        }?
+    }
+}
+
 test "while a password is checked it wakes for the next picture and not before" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
         std.r#test.with_temp_dir("screen") { dir =>
@@ -385,6 +405,38 @@ test "it waits for each thing once, however long it runs" {
                 let calls: u64 = 0
                 while r.l.turn.next() is .Some((who, _)) { if who == .Wire { calls += 1 } }
                 assert calls == 1
+                r.close()
+            }
+        }?
+    }
+}
+
+test "where there are two layouts the field says which one types" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = locked(1)?
+                assert r.l.card.layout == ""
+                let one = r.on("one")
+                r.c.offer_layouts()
+                r.go(600)?
+                assert r.l.card.layout == "English (US)" && r.on("one") != one
+                r.close()
+            }
+        }?
+    }
+}
+
+test "where nobody waits for the lock nothing is said of a screen that does not show it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = locked(1)?
+                r.l.covers.list[0].shown = false
+                let log = scootlock.said.listen(2)?
+                r.l.look_ready(std.sys.Clock.now() + scootlock.covers.GRACE)
+                let text = log.text()?
+                assert text == ""
                 r.close()
             }
         }?

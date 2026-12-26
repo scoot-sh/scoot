@@ -188,6 +188,12 @@ test "a font whose letters are too much is refused" {
                 let said = try { let _ = scootui.draw.font.File.open(path)?; "" } catch { scootui.draw.font.Unusable { why } => why }
                 assert said.starts_with("drawing its letters")
             }
+            // What stands for a letter that it lacks may be; it is a box then.
+            let path = "${d}/f.ttf"
+            std.sys.Fs.write_atomic(path, font([simple(60_000), simple(4)], 0))?
+            let f = scootui.draw.font.File.open(path)?
+            assert f.glyph('a') == 1 && f.glyph('b') == 0 && !allows(f, 0) && allows(f, 1)
+            f.close()
         }?
     }
 }
