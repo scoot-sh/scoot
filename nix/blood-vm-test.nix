@@ -94,7 +94,19 @@ pkgs.testers.runNixOSTest {
 
 
     def until(command):
-        return machine.wait_until_succeeds(command, timeout=PATIENCE)
+        """Waits for it, and says what there was instead."""
+        try:
+            return machine.wait_until_succeeds(command, timeout=PATIENCE)
+        except Exception:
+            for ask in (
+                command.replace("grep -q", "grep "),
+                "cat /sys/class/tty/tty0/active; loginctl list-sessions; loginctl show-seat seat0; loginctl show-session $(loginctl show-seat seat0 -p ActiveSession --value)",
+                f"{alice} timeout 5 scoot msg version; {alice} timeout 5 scoot msg windows; {alice} timeout 5 scoot msg locked",
+                "for p in $(pgrep -u alice -f -- --tty); do echo $p; ls -l /proc/$p/fd | grep /dev/; done",
+                "journalctl -b --no-pager -o short-precise -t scoot -t systemd-logind | tail -n 40",
+            ):
+                machine.log(f"waited for '{command}' and saw, of '{ask}':\n{machine.execute(ask)[1]}")
+            raise
 
 
     def ask(words):
@@ -139,7 +151,7 @@ pkgs.testers.runNixOSTest {
         times = int(machine.execute(said)[1])
         go(to)
         until(f"test $({said}) -gt {times}")
-        until("loginctl list-sessions --no-legend | grep alice | grep -q active")
+        until("test \"$(loginctl show-session $(loginctl show-seat seat0 -p ActiveSession --value) -p Name -p State --value | sort | xargs)\" = 'active alice'")
 
 
     def terminal(name):
