@@ -33,14 +33,42 @@ fn cname(text: str) -> Vec<u8> {
     b
 }
 
+/// What the scenes and the stand-ins call besides the shell's own words.
+const TOOLS: str = "awk cat cp cut find grep head ln ls mkdir mv readlink rm sed seq sleep sort tail tar touch tr wc"
+
+/// Where those are: on the PATH that the test was started with, as for every other
+/// test. A folder like /usr/bin is no place to look in: inside the box that Blood runs
+/// in, the programs of a machine without Nix do not find their libraries.
+fn tools() -> str needs { std.sys.Env, std.os.Libc, Setting } {
+    // The first house of a process put its own in place of the PATH.
+    if std.sys.Env.var("HOUSE_TOOLS") is .Some(path) { return path }
+    let path = std.sys.Env.var("PATH") ?? ""
+    let _ = Setting.setenv(cname("HOUSE_TOOLS"), cname(path), 1) ?? -1
+    path
+}
+
+/// The tools that do not start, each with a space before it.
+fn unusable(path: str) -> str needs { std.sys.Host, std.os.Libc } {
+    provide { Programs } {
+        match Helpers.run("/bin/sh", ["-c", r"PATH=$1; for t in $2; do ($t --version) < /dev/null > /dev/null 2>&1; case $? in 126 | 127) printf ' %s' $t;; esac; done", "sh", path.clone(), TOOLS.clone()], 20) {
+            .Ok(r) => r.out
+            .Err(_) => " sh"
+        }
+    }
+}
+
 /// `dir` is `whole` by a short name, for the path of a socket has 107 bytes.
-struct House { dir: str, whole: str }
+/// `tools` is the PATH of its shell and its programs.
+struct House { dir: str, whole: str, tools: str }
 
 /// Three looks, `day` a light one, and a config that says one thing itself.
-fn house() -> House needs { std.sys.Host, std.os.Libc, Setting } fails { std.sys.IoError, std.os.Errno } {
+fn house() -> House needs { std.sys.Host, std.os.Libc, Setting, std.test.Asserts } fails { std.sys.IoError, std.os.Errno } {
+    let tools = tools()
+    let lacking = unusable(tools)
+    if lacking != "" { std.r#test.fail_msg("these programs do not start here, and the scenes need them:${lacking} (PATH=${tools})") }
     let whole = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("h")?)
     let fd = std.os.into_raw(std.os.open(whole, std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?)
-    let h = House { dir: "/proc/${std.sys.Process.pid()}/fd/${fd}", whole }
+    let h = House { dir: "/proc/${std.sys.Process.pid()}/fd/${fd}", whole, tools }
     for (name, at) in [("HOME", "me"), ("PATH", "bin"), ("TMPDIR", "tmp"), ("XDG_RUNTIME_DIR", "run"), ("XDG_CONFIG_HOME", "me/config"), ("XDG_DATA_HOME", "me/data"), ("XDG_STATE_HOME", "state"), ("XDG_CACHE_HOME", "cache"), ("SCOOT_LOOKS_DIR", "looks")] {
         std.sys.Fs.make_dir_all("${h.dir}/${at}")?
         let _ = Setting.setenv(cname(name), cname("${h.dir}/${at}"), 1)?
@@ -91,9 +119,9 @@ fn House.plain(h: House, said: str) -> str needs { std.sys.Process } {
 }
 
 /// A program on the PATH: it writes down how it was called and does `does`.
-/// What the shell cannot do by itself is on the system's PATH, for it alone.
+/// What the shell cannot do by itself is in `tools`, for it alone.
 fn House.program(h: House, name: str, does: str) needs { std.sys.Fs, Setting } fails { std.sys.IoError, std.os.Errno } {
-    h.put("bin/${name}", "#!/bin/sh\nPATH=/run/current-system/sw/bin:/usr/bin:/bin; cd ${h.dir}\necho \"$${0##*/} $$*\" >> told\n${does}\n")?
+    h.put("bin/${name}", "#!/bin/sh\nPATH='${h.tools}'; cd ${h.dir}\necho \"$${0##*/} $$*\" >> told\n${does}\n")?
     let _ = Setting.chmod(cname("${h.dir}/bin/${name}"), 0o700)?
 }
 
@@ -141,7 +169,7 @@ fn House.play(h: House, name: str) needs { std.sys.Host, std.os.Libc, Setting, N
                 got = h.get(step[2..])
                 h.put(step[2..], "")?
             } else if step.starts_with("<") {
-                got = match Helpers.run("/bin/sh", ["-c", "export LC_ALL=C PATH=/run/current-system/sw/bin:/usr/bin:/bin; cd ${h.dir}; exec 2>&1; ${step[2..]}"], 20) {
+                got = match Helpers.run("/bin/sh", ["-c", "export LC_ALL=C PATH='${h.tools}'; cd ${h.dir}; exec 2>&1; ${step[2..]}"], 20) {
                     .Ok(r) => h.plain(r.out)
                     .Err(_) => "it did not run\n"
                 }
