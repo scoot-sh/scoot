@@ -1865,3 +1865,21 @@ pub fn Sheet.alone(s: Sheet, key: u32) -> u32 { if key.to_u64() < s.plain.len() 
 ====
         .Wheel(by) => a.panel.ui.roll(if by > 1 { 1 } else { -1 })
 >>>>
+
+<<<< scootui/draw/outline.blood  # Area.line
+        x = next
+====
+        if (start + from.floor().to_i64()) >= 0 { x = next }
+>>>>
+
+<<<< scootui/draw/layer.blood  # Layer.stroke
+    let far = std.num.max(right - width, left + width)
+====
+    let far = right - width
+>>>>
+
+<<<< scootui/draw/text.blood  # Text.draw
+        if origin - run.em.to_i64() >= clip.right() { return }
+====
+        if origin >= clip.right() { return }
+>>>>

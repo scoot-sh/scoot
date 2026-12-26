@@ -116,7 +116,7 @@ priv fn paint_one(mut t: std.Tape, mut fast: Layer, mut slow: Layer) -> (str, u3
             ("fill ${where(r.rect)} ${r.radius} ${ink.alpha}", 0)
         }
         1 => {
-            let width = t.pick(std.num.min(12, std.num.min(r.rect.w, r.rect.h) / 2 + 1).to_u64()).to_i64()
+            let width = t.pick(12).to_i64()
             fast.stroke(r, width, ink)
             let hole = Rounded { rect: scootui.draw.geom.Rect { x: r.rect.x + width, y: r.rect.y + width, w: r.rect.w - 2 * width, h: r.rect.h - 2 * width }, radius: std.num.max(r.radius - width, 0) }
             slow.each { x, y, u => { let (all, gone) = (covers_of(r, x, y), covers_of(hole, x, y)); inked(u, ink.color, part(ink.alpha * (all - std.num.min(gone, all)))) } }
@@ -208,11 +208,9 @@ priv fn paint_one(mut t: std.Tape, mut fast: Layer, mut slow: Layer) -> (str, u3
         }
         13 => {
             let width = (1 + t.pick(8)).to_f32() / 2.0
-            // In a single pixel its lines have no length.
-            if std.num.min(r.rect.w, r.rect.h) < 2 { return ("no cross", 0) }
             fast.cross(r.rect, width, ink.color)
             let (side, half) = (std.num.min(r.rect.w, r.rect.h).to_f64(), std.f64.max(width.to_f64(), 1.0) / 2.0)
-            if side > width.to_f64() { slow.each { x, y, u => {
+            if side > 2.0 * half { slow.each { x, y, u => {
                 if !r.rect.holds(x, y) { return u }
                 let (mx, my) = (x.to_f64() + 0.5 - r.rect.x.to_f64(), y.to_f64() + 0.5 - r.rect.y.to_f64())
                 let far = std.f64.min(from_stroke(mx, my, half, half, side - half, side - half), from_stroke(mx, my, side - half, half, half, side - half))

@@ -549,7 +549,8 @@ pub fn Text.draw(mut t: Text, mut on: scootui.draw.layer.Layer, words: [u8], run
     loop {
         let .Some((letter, own, room)) = t.next(set, words, mut at) else { return }
         let origin = (pen + (room - own) / 2.0).round().to_i64()
-        if origin >= clip.right() { return }
+        // Ink may reach back over where its letter begins, but not by a whole em.
+        if origin - run.em.to_i64() >= clip.right() { return }
         if t.glyph(letter, run.em) is .Some(g) {
             let b = g.bounds
             on.stamp(t.coverage.view_of()[g.at..g.at + (b.width * b.height).to_u64()], b.width, origin + b.left, baseline + b.top, ink, clip)

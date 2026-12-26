@@ -83,7 +83,6 @@ test "words are their letters side by side, whatever was written before" {
                     let origin = pen + (l.2 - l.1) / 2.0
                     if is_close(origin, 0.5) { close = true }
                     // Not one that begins past the end, even if a bit of it reaches back.
-                    if origin.round().to_i64() >= clip.right() { break }
                     let p = scootui.draw.outline.Pen.new()
                     let scale = em / units.to_f32()
                     other.files[file].fetch(l.0)
@@ -101,6 +100,22 @@ test "words are their letters side by side, whatever was written before" {
             }
             used.close()
             other.close()
+        }
+    }
+}
+
+// A j reaches back below the letter before it.
+test "what is cut off at the right lacks nothing that was left of the cut" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let t = Text.of(Files { regular: scootui.test_fonts.dejavu() }, [400])?
+        let (run, ink) = (Run { em: 40.0, weight: 400 }, scootui.draw.layer.solid(scootui.draw.geom.rgb(255, 255, 255)))
+        let whole = scootui.draw.layer.blank(120, 50)
+        let all = whole.all()
+        t.draw(mut whole, b"ijij", run, 0.0, 10, 36, ink, all)
+        for right in 0..120i64 {
+            let part = scootui.draw.layer.blank(120, 50)
+            t.draw(mut part, b"ijij", run, 0.0, 10, 36, ink, scootui.draw.geom.Rect { w: right, ..all })
+            for y in 0..50i64 { for x in 0..right { let at = ((y * 120 + x) * 4).to_u64(); if part.pixels[at] != whole.pixels[at] { std.r#test.fail_msg("cut at ${right}: ${x},${y} is ${part.pixels[at]} and not ${whole.pixels[at]}") } } }
         }
     }
 }
