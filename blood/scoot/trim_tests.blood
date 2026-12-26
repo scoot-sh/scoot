@@ -40,6 +40,31 @@ test "a window with cut corners is there on the second output too" {
     assert pieces[at].round.radius > 0 && pieces[at].seen.x0 == slot.x0 - 400 && pieces[at].seen.width() == 100
 }
 
+test "a ring is told of when it does not fit the gap, and none is no mistake" {
+    for (ring, idle, notes, want) in [(0i64, 0i64, 0u64, 0i64), (4, 4, 0, 4), (5, 4, 1, 4), (-1, 4, 1, 0), (4, 5, 1, 4), (0, -1, 1, 0)] {
+        let l = Look { ring, ring_idle: .Some(idle) }
+        let said: Vec<str> = []
+        l.fit(4, mut said)
+        assert said.len() == notes && l.ring == want
+    }
+}
+
+test "one line about a lock that is gone is on the screen as well as many" {
+    let e = up()
+    let _ = e.g.locks(mut e.w)
+    e.w.part(e.g.c)
+    e.w.settle()
+    assert e.w.guard.is_abandoned()
+    let pieces: Vec<Piece> = []
+    for (lines, there) in [(0u64, false), (1, true), (3, true)] {
+        let all: Vec<str> = []
+        for _ in 0..lines { all.push("LOCKED") }
+        e.w.tell_plight(all)
+        e.w.scene(0, mut pieces)
+        assert pieces.any({ p => p.art != 0 }) == there
+    }
+}
+
 test "a frame nobody can see cuts no corner smooth and casts no glow" {
     let e = up()
     e.w.set_look(Look { own: [0x00ff_ffff, 0xff11_2233], ..fine() })

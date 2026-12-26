@@ -1,0 +1,84 @@
+/// The section, key by key: what each means, and where it may not stand.
+namespace scootbg
+
+priv fn refusal(text: str) -> str {
+    match try read_section(text) {
+        .Ok(_) => "taken"
+        .Err(e) => e.why.clone()
+    }
+}
+
+test "a section says when each hour begins, and which file stands in when" {
+    let s = read_section("{\"image\":\"/a.png\",\"scheme\":\"light\",\"times\":{\"dawn\":\"00:00\",\"day\":\"01:01\",\"dusk\":\"17:05\",\"night\":\"23:59\"},\"variant\":{\"b\":{\"image\":\"/b.png\",\"time\":\"dusk\"},\"a\":{\"image\":\"/c.png\",\"scheme\":\"light\",\"time\":\"dawn\"}},\"aspects\":\" 16:9 ,100:1,1:100\"}")?
+    assert s.hours == [0u32, 61, 1025, 1439] && s.dark == .Some(false)
+    assert s.variants == [Variant { name: "a", image: "/c.png", hour: .Some(.Dawn), dark: .Some(false) }, Variant { name: "b", image: "/b.png", hour: .Some(.Dusk), dark: .None }]
+    assert s.aspects == [Aspect { w: 16, h: 9 }, Aspect { w: 100, h: 1 }, Aspect { w: 1, h: 100 }]
+    // What is not said is as it was: 06:00, 08:00, 18:00, 20:00.
+    let some = read_section("{\"times\":{\"day\":\"07:59\"},\"scheme\":\"dark\"}")?
+    assert some.hours == [360u32, 479, 1080, 1200] && some.dark == .Some(true) && some.is_empty()
+    let none = read_section("{}")?
+    assert none.hours == [360u32, 480, 1080, 1200] && none.dark is .None && none.is_empty() && none.longest() == 0
+}
+
+test "every table says how its own wallpaper comes in" {
+    let s = read_section("{\"color\":\"#000000\",\"transition\":\"fade\",\"duration-ms\":\"300\",\"output\":{\"A\":{\"color\":\"#111111\",\"transition\":\"wipe\",\"duration-ms\":\"700\",\"workspace\":{\"2\":{\"color\":\"#222222\",\"transition\":\"fade\",\"duration-ms\":\"900\"}}},\"B\":{}},\"workspace\":{\"2\":{\"color\":\"#333333\"}}}")?
+    assert s.longest() == 900 && !s.is_empty() && s.tables.len() == 5
+    assert s.entrance(.None).ms == 300 && s.entrance(.Some("A")).ms == 700 && s.entrance(.Some("A")).kind == .Wipe
+    assert s.entrance(.Some("C")).ms == 300 && s.entrance(.Some("C")).kind == .Fade
+    let whose = ""
+    for t in s.tables { whose.push("${t.output ?? "-"}/${t.workspace ?? "-"} ") }
+    assert whose == "-/- A/- B/- -/2 A/2 "
+}
+
+test "a name in a section comes once, is not empty, and is known" {
+    let cases: [(str, str); 23] = [
+        ("{\"color\":\"#000000\",\"color\":\"#000000\"}", "duplicate field `color`"),
+        ("{\"times\":{\"day\":\"09:00\",\"day\":\"09:00\"}}", "duplicate field `day`"),
+        ("{\"output\":{\"A\":{},\"A\":{}}}", "output \"A\" is given twice"), ("{\"workspace\":{\"1\":{},\"1\":{}}}", "workspace \"1\" is given twice"),
+        ("{\"output\":{\"\":{}}}", "an output name is empty"), ("{\"output\":{\"A\":{\"workspace\":{\"\":{}}}}}", "a workspace name is empty"),
+        ("{\"output\":{\"A\":{\"times\":{}}}}", "unknown field `times`"), ("{\"workspace\":{\"1\":{\"workspace\":{}}}}", "unknown field `workspace`"),
+        ("{\"times\":{\"noon\":\"12:00\"}}", "unknown field `noon`"), ("{\"output\":[]}", "expected an object of per-output tables"),
+        ("{\"output\":{\"A\":1}}", "expected a JSON object"), ("{\"color\":1}", "expected a string"), ("{\"command\":1}", "expected a string"),
+        ("{\"scheme\":\"blue\"}", "unknown `scheme` \"blue\""), ("{\"times\":{\"dawn\":\"08:00\"}}", "in that order"), ("{\"times\":{\"night\":\"18:00\"}}", "in that order"),
+        ("{\"times\":{\"day\":\"9:000\"}}", "HH:MM"), ("{\"times\":{\"day\":\"07:60\"}}", "HH:MM"), ("{\"image\":\"/a\",\"variant\":{\"n\":{\"time\":\"night\"}}}", "missing field `image`"),
+        ("{\"image\":\"/a\",\"variant\":{\"n\":{\"image\":\"b\",\"time\":\"night\"}}}", "is not absolute"), ("{\"image\":\"/a\",\"variant\":{\"n\":{\"image\":\"/b\",\"time\":\"noon\"}}}", "unknown `time` \"noon\""),
+        ("{\"image\":\"/a\",\"variant\":{\"n\":{\"image\":\"/b\",\"time\":\"night\"},\"m\":{\"image\":\"/c\",\"time\":\"night\"}}}", "are the same as variant \"m\"'s"),
+        ("{\"image\":\"/a\",\"aspects\":\"16:9,101:1\"}", "each side is 1 to 100"),
+    ]
+    for (text, says) in cases {
+        let why = refusal(text)
+        if !why.contains(says) { assert "${text}: ${why}" == says }
+    }
+}
+
+priv fn many(n: u64) -> str {
+    let out = ""
+    for i in 0..n { out.push("${if i == 0 { "" } else { "," }}\"n${i}\":{}") }
+    out
+}
+
+test "a section takes as many names as it says, and no more" {
+    assert refusal("{\"output\":{${many(MAX_OUTPUTS)}}}") == "taken" && refusal("{\"output\":{${many(MAX_OUTPUTS + 1)}}}") == "more than ${MAX_OUTPUTS} outputs"
+    assert refusal("{\"workspace\":{${many(MAX_WORKSPACES)}}}") == "taken" && refusal("{\"workspace\":{${many(MAX_WORKSPACES + 1)}}}") == "more than ${MAX_WORKSPACES} workspace mappings"
+    // Those of an output count with the others.
+    let both = refusal("{\"output\":{\"A\":{\"workspace\":{\"x\":{}}}},\"workspace\":{${many(MAX_WORKSPACES)}}}")
+    assert both == "the section names ${MAX_WORKSPACES + 1} workspace wallpapers; at most ${MAX_WORKSPACES} are taken"
+}
+
+test "a bloom begins where the picture is lightest, or else in the middle" {
+    let (across, down) = (60u64, 40u64)
+    for (x, y) in [(10u64, 8u64), (45, 8), (10, 30), (45, 30), (59, 39), (30, 20)] {
+        let lit = std.Vec.filled(across * down, 0.1f32)
+        for j in 0..down { for i in 0..across { if std.num.max(i, x) - std.num.min(i, x) <= 4 && std.num.max(j, y) - std.num.min(j, y) <= 4 { lit[j * across + i] = 1.0 } } }
+        let at = brightest(lit, across, down) ?? Spot { x: -99.0, y: -99.0 }
+        // On the light, and no further from the middle than its own middle is.
+        assert (at.x / 8.0 - 0.5 - x.to_f64()).abs() <= 4.0 && (at.y / 8.0 - 0.5 - y.to_f64()).abs() <= 4.0
+    }
+    // The same on both sides of the middle.
+    let (left, right) = (std.Vec.filled(across * down, 0.1f32), std.Vec.filled(across * down, 0.1f32))
+    for j in 5u64..12 { for i in 6u64..14 { left[j * across + i] = 1.0; right[(down - 1 - j) * across + across - 1 - i] = 1.0 } }
+    let a = brightest(left, across, down) ?? Spot { x: -99.0, y: -99.0 }
+    let b = brightest(right, across, down) ?? Spot { x: -99.0, y: -99.0 }
+    assert (a.x + b.x - 480.0).abs() < 1e-9 && (a.y + b.y - 320.0).abs() < 1e-9
+    assert brightest(std.Vec.filled(across * down, 0.7f32), across, down) is .None
+}

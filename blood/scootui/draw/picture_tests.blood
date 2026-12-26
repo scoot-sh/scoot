@@ -48,3 +48,22 @@ test "rows in any order are the pixels made one by one, under any weight" {
         good
     }) == ""
 }
+
+test "a picture is cut the same on both sides, and enlarged from one pixel to the next" {
+    // Each pixel says its column, or its row.
+    for (width, height, columns) in [(300i64, 100i64, true), (100, 300, false)] {
+        let pixels: Vec<u32> = []
+        for y in 0..height { for x in 0..width { pixels.push(0xff000000 | (if columns { x } else { y }).to_u32()) } }
+        let p = scootui.draw.picture.Picture { width, height, pixels }
+        let c = p.cover(100, 100)
+        for k in 0i64..100 { assert p.at(c, c.row(if columns { 3 } else { k }), if columns { k } else { 3 }) == 0xff000000 | (100 + k).to_u32() }
+    }
+    let small: Vec<u32> = []
+    for _ in 0..4 { for x in 0u32..4 { small.push(0xff000000 | x * 64) } }
+    let p = scootui.draw.picture.Picture { width: 4, height: 4, pixels: small }
+    let c = p.cover(8, 8)
+    for x in 0i64..8 {
+        let (is, want) = ((p.at(c, c.row(5), x) & 255).to_i64(), std.num.clamp(x * 32 - 16, 0, 192))
+        assert is - want <= 1 && want - is <= 1
+    }
+}

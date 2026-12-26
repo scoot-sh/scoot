@@ -25,6 +25,18 @@ test "colors, tint and glow go over together and end exactly" {
     assert !w.changed
 }
 
+test "each color begins where it was, not where another is" {
+    let w = World.new(100, 100)
+    w.set_look(Look { own: [0xff00_00ff, 0xff00_ff00], background: 0xffff_0000 })
+    w.wear(Look { own: [0xffff_ffff, 0xffff_ffff], background: 0xffff_ffff }, fade(200))
+    w.advance(HALF / 100)
+    let (blue, green, back) = (w.look.own[0], w.look.own[1], w.look.background)
+    assert blue & 255 > 240 && blue >> 8 & 255 < 60 && red(blue) < 60
+    assert green >> 8 & 255 > 240 && green & 255 < 60 && red(green) < 60
+    // Behind them it changes at once or goes the same way.
+    assert red(back) > 240
+}
+
 test "a look in the middle of another goes on from where the colors are" {
     let w = World.new(100, 100)
     w.set_look(Look { tint: 0.0f32 })

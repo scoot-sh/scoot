@@ -48,3 +48,8 @@ test "only so many directories are looked in, and hicolor still is" {
         }?
     }
 }
+
+test "a picture's path begins at the root and goes up nowhere" {
+    for path in ["/a.png", "/", "/a/b..c/d", "/...", "/${"x".repeat(4095)}"] { assert is_path(path) }
+    for path in ["", "a.png", "./a", "~/a", "/a/../b", "/..", "/a\0b", "/${"x".repeat(4096)}"] { assert !is_path(path) }
+}

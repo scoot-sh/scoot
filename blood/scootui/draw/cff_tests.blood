@@ -78,6 +78,9 @@ test "every way to say a number, a line and a curve" {
         ([239u8, 139, 21, 149, 149, 149, 149, 149, 30, 14].to_vec(), (20, 30)),
         ([239u8, 139, 21, 149, 149, 149, 149, 149, 149, 149, 12, 34, 14].to_vec(), (60, 10)),
         ([239u8, 139, 21, 149, 149, 149, 149, 149, 149, 149, 149, 149, 12, 36, 14].to_vec(), (60, 30)),
+        // The box holds what a curve bends towards: first far up, then far down.
+        ([239u8, 139, 21, 139, 239, 239, 89, 139, 89, 8, 14].to_vec(), (100, 100)),
+        ([239u8, 139, 21, 139, 89, 239, 239, 139, 89, 8, 14].to_vec(), (100, 100)),
     ] {
         let got = drawn(program)
         assert got is .Drawn(b) && (b.width, b.height) == size || size.1 == 1 && got == .Blank
@@ -125,6 +128,9 @@ test "curves that are told in a shorter way are the same curves" {
         for d in long { plain.push((d.clone(), [8u8, 0])) }
         let (a, b) = (traced([(short.0.clone(), short.1)]), traced(plain))
         assert a.len() > 1000 && a == b
+        // So they are from anywhere.
+        let (c, d) = ([([33i64, 44].to_vec(), [5u8, 0]), (short.0.clone(), short.1)], [([33i64, 44].to_vec(), [5u8, 0]), plain[0].clone(), plain[1].clone()])
+        assert traced(c) == traced(d)
     }
     // Lines and curves in one step.
     let (curve, line) = ([10i64, 21, 32, 43, 24, 15].to_vec(), [33i64, 44].to_vec())
