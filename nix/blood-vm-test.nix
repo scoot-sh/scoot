@@ -329,14 +329,22 @@ pkgs.testers.runNixOSTest {
             machine.sleep(timedelta(seconds=${if slow then "10" else "1"}))
             before = terminal("tty4")
             assert "graphics 0" in before, before
-            for how, end in (("quit", f"{alice} scoot msg action quit"), ("kill", "pkill -9 -u alice -f 'bin/scoot --tty'")):
+            # Typed as "scoot", whatever stands before that.
+            by_hand = "-u alice -f '^[^ ]*scoot[^ ]* --tty'"
+            for how, end in (("quit", f"{alice} scoot msg action quit"), ("kill", f"pkill -9 {by_hand}")):
                 machine.send_chars("scoot --tty -- foot 2> /tmp/by-hand\n")
                 until(f"{alice} scoot msg windows | grep -q foot")
                 machine.sleep(timedelta(seconds=${if slow then "30" else "3"}))
                 machine.screenshot(f"12-by-hand-{how}")
                 assert "graphics 1" in terminal("tty4"), "it does not have the terminal"
+                machine.succeed(f"pgrep {by_hand}")
                 machine.succeed(end)
-                machine.wait_until_fails("pgrep -u alice -f 'bin/scoot --tty'", timeout=PATIENCE)
+                machine.wait_until_fails(f"pgrep {by_hand}", timeout=PATIENCE)
+                # Of one that was killed logind gives the terminal back, a moment later.
+                for _ in range(PATIENCE.seconds):
+                    if "graphics 0" in terminal("tty4"):
+                        break
+                    machine.sleep(timedelta(seconds=1))
                 machine.send_chars(f"id -un > /tmp/after-{how}\n")
                 until(f"grep -qx alice /tmp/after-{how}")
                 machine.sleep(timedelta(seconds=${if slow then "10" else "1"}))

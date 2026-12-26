@@ -53,6 +53,8 @@ let
     security.polkit.enable = true;
     services.greetd = {
       enable = true;
+      # greetd wants to know what comes after it as well.
+      settings.default_session.command = "${pkgs.greetd}/bin/agreety --cmd /bin/sh";
       # A session of class "user", as after a login.
       settings.initial_session = {
         user = "alice";
