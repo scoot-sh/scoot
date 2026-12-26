@@ -12,6 +12,8 @@ priv struct Plan {
     look: str
     rows: i64
     count: u64
+    /// What is wrong with the user's file.
+    wrong: str = ""
 }
 
 priv fn Plan.of(mut t: std.Tape, look: str) -> Plan { Plan { kind: [0u64, 0, 0, 1, 2, 3][t.pick(6)], look: look.clone(), rows: 1 + t.pick(8).to_i64(), count: [0u64, 1, 3, 12, 30][t.pick(5)] } }
@@ -61,7 +63,7 @@ priv fn rig(p: Plan, move c: scootui.pretend.Compositor, ends: (i32, i32)) -> Ri
     let (beside, above) = scootlaunch.draw.room(look)
     let id = appear(mut sh, width + 2 * beside, height + 2 * above)?
     let ui = scootlaunch.ui.Ui.new(move entries, scootlaunch.history.History.new(), 0, rows, of, move line)
-    let app = App { kind: if bare { .Some(.Dmenu) } else { .None }, state: "", panel: scootlaunch.draw.Panel.new(move ui, look.clone(), scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [look.weight])?, kind, rows, width, height, if bare { "" } else { "Type to search" }) }
+    let app = App { kind: if bare { .Some(.Dmenu) } else { .None }, state: "", panel: scootlaunch.draw.Panel.new(move ui, look.clone(), scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [look.weight])?, kind, rows, width, height, scootlaunch.begin.Begun { config: scootlaunch.config.Config {}, path: "", wrong: p.wrong.clone() }.hint(if bare { "" } else { "Type to search" }, bare)) }
     app.panel.nothing = if bare { "" } else { "No applications" }
     if bare { app.panel.prompt = .Some(scootlaunch.draw.Prompt { text: "> ", color: app.panel.look.foreground }) }
     Rig { plan: p.clone(), app, sh, id, turn: scootkit.turn.Turn.new(), c, ends }
@@ -238,6 +240,35 @@ test "whatever comes in whatever order, at rest every pixel is a fresh panel's" 
                         for line in tale { std.sys.Stdio.eprintln(line) }
                         std.r#test.fail_msg("STORM=${seed}: ${why}")
                     }
+                }
+            }
+        }?
+    }
+}
+
+/// What a panel shows at rest, empty and after a letter.
+priv fn shows(kind: u64, wrong: str) -> [Vec<u8>; 2] needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } fails { scoot_look.Bad, scootui.draw.font.Unusable, scootui.shell.Lost, No, std.os.Errno } {
+    let ends = scootkit.sys.pair()?
+    let r = rig(Plan { kind, look: "", rows: 3, count: 3, wrong: wrong.clone() }, scootui.pretend.Compositor.new(ends.1, 120), ends)?
+    let seen: [Vec<u8>; 2] = [[], []]
+    for i in 0..2u64 {
+        if i == 1 { r.c.focus_on(r.id); r.c.key(44) }
+        assert r.rest()? && r.c.wrong == ""
+        let .Some(f) = r.c.face("scootlaunch") else { break }
+        seen[i] = r.c.faces[f].picture.clone()
+    }
+    r.close()
+    seen
+}
+
+test "a wrong file is told in the empty field until something is typed, but not to a script's reader" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("told") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let why = "launch.toml is refused: line 1: no"
+                for (kind, told) in [(0u64, true), (2, false)] {
+                    let (usual, wrong) = (shows(kind, "")?, shows(kind, why)?)
+                    assert usual[0].len() > 0 && (usual[0] != wrong[0]) == told && usual[1] == wrong[1] && usual[0] != usual[1]
                 }
             }
         }?

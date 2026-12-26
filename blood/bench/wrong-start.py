@@ -38,8 +38,13 @@ def judge(what, good, more=""):
     global faults
     faults += not good
     print(f"{'ok ' if good else 'BAD'} {what}{'' if good else ': ' + str(more).strip().replace(top, 'DIR')[:400]}", flush=True)
-def shot(name):
-    if PICTURES: run(SCOOT, "msg", "screenshot", "--no-cursor", "--out", f"{PICTURES}/{name}.png")
+def shot(name=""):
+    """What is on screen below a bar."""
+    path = f"{PICTURES}/{name}.png" if PICTURES and name else top + "/shot.png"
+    run(SCOOT, "msg", "screenshot", "--no-cursor", "--out", path)
+    seen = subprocess.run(["magick", path, "-crop", "+0+60", "+repage", "-depth", "8", "rgb:-"], capture_output=True).stdout
+    if not seen: sys.exit("no picture of the screen (it takes ImageMagick's magick)")
+    return seen
 
 WRONG = {
     "scootbar": ("bar.toml", {"a wrong type": ("left = ['clock']\n[bar]\nheight = 'tall'\n", 3), "an unknown key": ("[bar]\nhight = 30\n", 2), "a wrong word": ("[bar]\nshape = 'round'\n", 2), "a number out of range": ("[bar]\nheight = 0\n", 2),
@@ -54,13 +59,22 @@ def tried(name):
     start = [program] if name == "scootlaunch" else [program, "daemon"]
     check = [*start, "--check"]
     asked = (lambda: run(program, "msg", "query" if name == "scootbar" else "version").returncode == 0) if name != "scootlaunch" else (lambda: os.path.getsize(log) > 0)
+    # What it looks like when nothing is wrong: the bar has nothing below it, the launcher its usual hint.
+    usual = None
+    if name != "scootnotify":
+        log = f"{top}/{name}.log"; open(path, "w").write("")
+        p = begin(*start, log=log)
+        if name == "scootbar": until(asked)
+        time.sleep(1.5); usual = shot(); time.sleep(.7)
+        judge(f"{name}, nothing wrong: it is there and says nothing", p.poll() is None and shot() == usual and (usual == empty) == (name == "scootbar"), open(log).read()); end(p)
     for what, (text, line) in texts.items():
         open(path, "w").write(text); log = f"{top}/{name}.log"
         p = begin(*start, log=log); up = until(lambda: p.poll() is not None or asked()) and p.poll() is None
         time.sleep(1.5); up = up and p.poll() is None; said = open(log).read()
         judge(f"{name}, {what}: it is there", up, f"it ended with {p.poll()}: {said}")
         if up:
-            shot(f"{name}-{what.replace(' ', '-')}")
+            seen = shot(f"{name}-{what.replace(' ', '-')}")
+            if usual: judge(f"{name}, {what}: it is told on screen", seen not in (usual, empty))
             named = [l for l in said.splitlines() if path in l]
             judge(f"{name}, {what}: said once, with the line", len(named) == 1 and (line == 0 or f"line {line}" in named[0]), said)
         # A font is looked for by the launcher when it opens, not before.
@@ -84,6 +98,7 @@ try:
     desk = begin(SCOOT, "--headless", "--renderer", "cpu", "--socket", top + "/s", log=top + "/scoot.log")
     if not until(lambda: os.path.exists(top + "/bus") and run(SCOOT, "msg", "outputs").returncode == 0): sys.exit("no compositor: " + open(top + "/scoot.log").read())
     env["WAYLAND_DISPLAY"] = next(f for f in sorted(os.listdir(top + "/run")) if f.startswith("wayland-") and not f.endswith(".lock"))
+    empty = shot()
     for name in WRONG: tried(name)
 finally:
     for k in reversed(kids): end(k)
