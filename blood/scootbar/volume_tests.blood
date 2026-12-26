@@ -232,8 +232,9 @@ test "a server that fails is left, and one that comes is found" {
 test "a server is found again by its own name, in a folder that comes later too" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         std.r#test.with_temp_dir("vol") { dir =>
-            let folder = "${dir}/deep/sound"
-            let path = path_of("unix:${folder}/other", "/run/none")
+            // Short: a socket's path has 107 bytes at most.
+            let folder = "${dir}/a/b"
+            let path = path_of("unix:${folder}/c", "/run/none")
             let reach = scootkit.reach.new()
             let v = Volume.open(false, Settings {}, path, mut reach)
             assert v.fd == -1 && v.watched == dir
@@ -250,6 +251,32 @@ test "a server is found again by its own name, in a folder that comes later too"
                 f.stop()
                 assert v.ready(0x11) && says(v, "") && v.fd == -1 && v.notify >= 0
             }
+            v.close()
+        }?
+    }
+}
+
+test "a folder that comes or goes as it is looked for is watched all the same" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("vol") { dir =>
+            let folder = "${dir}/a"
+            let reach = scootkit.reach.new()
+            let v = Volume.open(false, Settings {}, "${folder}/s", mut reach)
+            // Looked at before it came: what comes in it would be told to nobody.
+            assert v.watched == dir && v.watch_at(dir)
+            std.sys.Fs.make_dir_all(folder)?
+            assert !v.watch_at(dir)
+            v.watch()
+            assert v.watched == folder && v.notify >= 0
+            // And before it went.
+            std.sys.Fs.remove_tree(folder)?
+            assert !v.watch_at(folder) && v.notify == -1
+            v.watch()
+            assert v.watched == dir && v.notify >= 0
+            // Where nothing can be watched, it is looked for from time to time.
+            v.close()
+            assert !v.connect() && v.again is .Some(_)
+            assert !v.ready(0) && v.notify >= 0 && v.again is .None
             v.close()
         }?
     }
