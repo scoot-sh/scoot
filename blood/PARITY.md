@@ -68,6 +68,8 @@ Refusals name the line wherever the key stands in one place; Rust's do not for a
 Where the scripts of `bench/` hold Blood against Rust, `bench/wanted.txt` has these differences line by line: any other is a fault, and so is none.
 The lock says that a password didn't work only when one was refused. After "The password could not be checked. Try
 again." or a closed account's words, Rust's says so too once a letter was typed and erased (RUST-BUGS.md, G9).
+`scoot-look import-base16 --out DIR` without `--name` calls the look like its folder, as the site's example needs; Rust's
+refuses unless the scheme's own name is the folder's (RUST-BUGS.md, T17).
 A second scoot on a control socket that is in use is refused; Rust's takes the socket away from the first, which
 nobody can reach from then on (seen live with two `--headless`).
 
