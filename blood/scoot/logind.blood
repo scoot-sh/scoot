@@ -67,6 +67,8 @@ pub fn Logind.mind(mut l: Logind, mut s: scoot.server.Server) needs { scoot.serv
     // Not while the night falls: it is too late to find out more.
     if !l.sleep.falls() { s.look_at_locker(std.mem.replace(mut l.reading, s.readings) != s.readings, now) }
     l.sleep.wanted = s.locks_before_sleep()
+    l.sleep.trying = s.tries_locker()
+    if l.sleep.falls() && s.locker_is_unfit() { l.sleep.hear(.Unfit, now) }
     if l.sleep.falls() && s.locker_failed() { l.sleep.hear(.Failed, now) }
     // Each deed is done once, so this ends.
     while true {

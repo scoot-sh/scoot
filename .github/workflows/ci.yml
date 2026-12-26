@@ -128,9 +128,10 @@ env:
 # cancelling it would leave the branch without a full check. The nightly
 # run gets its own group: in main's, a queued schedule run would replace
 # a push run still waiting for its turn (a group holds one pending run),
-# and that commit would never get its own check.
+# and that commit would never get its own check. So does a run by hand for
+# Blood alone, which would replace it with fewer jobs.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}${{ inputs.only == 'blood' && '-blood' || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
@@ -4696,7 +4697,9 @@ jobs:
   # `!cancelled()`: a skipped ci-ok would count as passing. Add every new job
   # to the list below.
   ci-ok:
-    name: ci-ok
+    # The required check has this name. A run for Blood alone has not run the
+    # rest, so what it says has another.
+    name: ${{ inputs.only == 'blood' && 'blood-ok' || 'ci-ok' }}
     if: always()
     needs:
       - changes
