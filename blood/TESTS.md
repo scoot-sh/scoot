@@ -201,6 +201,13 @@ At your desk, say it the same way each time. With another value of `BLOOD_CC`,
 Do not make product code slower for this. A sort that a frame goes through is
 measured first (`bench/sorts.sh`, `bench/frame-cost.sh`).
 
+## Draws change with Blood's version
+
+`verify.check(seed: ...)` draws other numbers in 0.0.23 than in 0.0.22 from the same seed. So a new version may show an
+old mistake: 0.0.23 showed two tests that played what no server or keyboard does. And a planted bug that only draws
+catch has to be tried again. First try what was found, written out as plain steps, with the older Blood too: if that
+fails as well, the compiler is not to blame.
+
 ## How to write a fast one
 
 - **Never sleep.** Set the clock, or wait for the thing itself (`poll` on the
