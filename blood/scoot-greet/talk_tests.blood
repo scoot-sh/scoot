@@ -121,6 +121,9 @@ impl verify.Model<Room, Turn> for Evening {
                 n.goes()
             }
         }
+        // Messages without a question only count towards their end, so all counts
+        // between the second and the last but one are the same.
+        if n.t.told > 1 && n.t.told < MAX_TOLD - 1 { n.t.told = MAX_TOLD - 1 }
         .Some(n)
     }
 
@@ -197,11 +200,11 @@ fn Greetd.reply(mut g: Greetd, turn: Turn) -> Option<Reply> {
 }
 
 test "one session at the most, and nothing left behind, whatever happens at one try" {
-    assert prove.counted(prove.walk<Evening, Room, Turn>(Evening { most: 1 })) == "508466 states"
+    assert prove.counted(prove.walk<Evening, Room, Turn>(Evening { most: 1 })) == "21914 states"
 }
 
 test "nor is there more than one session or anything left behind after two tries" {
-    assert prove.counted(prove.walk<Evening, Room, Turn>(Evening { most: 2 })) == "902822 states"
+    assert prove.counted(prove.walk<Evening, Room, Turn>(Evening { most: 2 })) == "37970 states"
 }
 
 test "the wait doubles up to its end, and only a session ends it" {

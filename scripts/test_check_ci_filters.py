@@ -2011,9 +2011,9 @@ class LockVmTest(unittest.TestCase):
 
 class BloodJobsTest(unittest.TestCase):
     """The jobs of the programs in Blood: each has a gate that only their own
-    paths open, builds nothing else, is waited for by ci-ok, and what they
-    download is all that is kept."""
-    JOBS = {"blood": "blood", "blood-packages": "blood-ship", "blood-distro": "blood-ship"}
+    paths open, builds nothing else, is waited for by ci-ok (but for the audit, which
+    only informs), and what they download is all that is kept."""
+    JOBS = {"blood": "blood", "bloodtest-audit": "blood", "blood-packages": "blood-ship", "blood-distro": "blood-ship"}
     OWN = re.compile(r"\.#(scoot-blood|blood-ci|legacyPackages\.(x86_64-linux\.scoot-blood-vm|"
                      r"\$\(uname -m\)-linux\.scoot-blood-distro\.\$DEB))(?![\w-])")
 
@@ -2023,7 +2023,7 @@ class BloodJobsTest(unittest.TestCase):
                 body = jobs()[name]
                 self.assertEqual(cf.job_if(body), "${{ !cancelled() && needs.changes.outputs."
                                  + output + " != 'false' }}")
-                self.assertIn(f"      - {name}\n", jobs()["ci-ok"])
+                (self.assertNotIn if name == "bloodtest-audit" else self.assertIn)(f"      - {name}\n", jobs()["ci-ok"])
                 self.assertNotRegex(self.OWN.sub("", body), r"\.#\w")
                 self.assertNotRegex(body, r"\bcargo\b|secrets\.")
 

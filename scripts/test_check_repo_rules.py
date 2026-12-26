@@ -474,6 +474,15 @@ class RepoRules(unittest.TestCase):
         self.repo.write(".github/workflows/ci.yml", CI.replace("  ci-ok:", "  lint:\n    needs: changes\n  ci-ok:"))
         self.assert_fails("add `lint` to ci-ok's needs")
 
+    def test_a_job_that_only_informs_is_not_waited_for_and_may_fail(self):
+        job = "  bloodtest-audit:\n    needs: changes\n    if: needs.changes.outputs.x != 'false'\n    continue-on-error: true\n  ci-ok:"
+        self.repo.write(".github/workflows/ci.yml", CI.replace("  ci-ok:", job))
+        self.assert_passes()
+        self.repo.write(".github/workflows/ci.yml", CI.replace("  ci-ok:", job.replace("    continue-on-error: true\n", "")))
+        self.assert_fails("`bloodtest-audit` only informs, so it needs `continue-on-error: true`")
+        self.repo.write(".github/workflows/ci.yml", CI.replace("  ci-ok:", job).replace("      - linux\n", "      - linux\n      - bloodtest-audit\n"))
+        self.assert_fails("take it out of ci-ok's needs")
+
 
     def test_notice_crediting_a_docs_site_image_under_the_unsplash_license_fails(self):
         self.repo.write("NOTICE", "Intro.\n\nThe lock screen (site/src/assets/lock.png) shows a photo\nunder the Unsplash License (https://unsplash.com/license).\n")

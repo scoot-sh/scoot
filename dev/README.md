@@ -67,9 +67,11 @@ bloodtest crates/ lab/          # run it, below these folders only
 bloodtest list --since main     # what this branch can have broken
 ```
 
-For `blood/` use `scripts/blood-test`: it also leaves out what did not change since it
-passed from nothing (`blood/TESTS.md`).
-Both are for your desk; CI decides by `ci.yml`'s own filter. A change to a look makes
+For `blood/`, what you report still comes from `scripts/blood-test`
+(`blood/TESTS.md`). bloodtest runs there too: name packages (`bloodtest
+blood/scootbar`), and stay in this shell, as its own has too long a `TMPDIR`.
+Both are for your desk; CI decides by `ci.yml`'s own filter, and watches how
+bloodtest would have chosen (`dev/ci.md`). A change to a look makes
 bloodtest run everything. Where it cannot tell what a test reads it runs that test at
 every edit; `bloodtest.rules` says it for a few, and must name all that they read.
 

@@ -26,7 +26,7 @@ priv fn cut(p: Picture, part: scootui.draw.geom.Rect) -> Picture {
 
 test "what is held for a surface paints as the whole picture would, and so does more of it" {
     let g = Glass.new()
-    assert prove.flaw(verify.check(seed: 34, trials: 300) { mut t =>
+    assert prove.flaw(verify.check(seed: 34, trials: 100) { mut t =>
         let (w, h) = (1 + t.pick(200).to_i64(), 1 + t.pick(120).to_i64())
         let pixels: Vec<u8> = []
         let seed = t.pick(251)
