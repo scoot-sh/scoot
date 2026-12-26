@@ -21,7 +21,9 @@ fn House.run(mut h: House) needs { Machine, std.Unsafe } {
     }
     // What the helpers close is counted, too.
     for _ in 0..2000 { h.server.closer.mind(); if h.server.closer.late == 0 { break }; let none: [u8; 8] = [0; 8]; let _ = scoot.sys.Sys.poll(mut none, 0, 1) ?? 0 }
+    // The idle helpers are seen off, and all is as at the start.
     h.server.closer.leave()
+    let _ = h.server.closer.open()
 }
 
 fn House.close(move h: House) needs { Machine, std.Unsafe } {

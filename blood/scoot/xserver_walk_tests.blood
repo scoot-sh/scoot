@@ -9,6 +9,8 @@ const OWNER: u32 = 0x400001
 /// Beyond what the walks draw: the longest text is copied in X; all rest.
 const LONG: u64 = 32
 const REST: u64 = 33
+/// What is copied in X is pasted into a file of which nobody knows whether it can be written.
+const FAR: u64 = 34
 const X_TEXT: str = "text/plain;charset=utf-8"
 
 /// What an X server can do wrong.
@@ -523,6 +525,19 @@ fn Street.does(mut s: Street, what: u64, clock: std.sync.Shared<std.sync.Mutex<u
             s.silent = false
             if s.pastes.any({ p => !p.ended }) { s.wrong("one waits for ever for an X client that says nothing") }
         }
+        FAR => {
+            let p = s.h.server.world.picks[0]
+            if !s.up || !s.h.server.world.is_x_source(p) { return s.wrong("nothing was copied in X") }
+            // Such a one counts what is written to it.
+            let ours = scoot.sys.Sys.eventfd(0, 0x80800) ?? -1
+            let theirs = scoot.sys.Sys.fcntl(ours, 1030, 3) ?? -1
+            if !s.h.server.world.paste_x(p, std.bytes.of_str(X_TEXT), theirs) { return s.wrong("what X has cannot be pasted") }
+            s.rests(mut tape)
+            let n: [u8; 8] = [0; 8]
+            if (std.os.Libc.read(ours, mut n) ?? 0) == 8 { s.wrong("scoot wrote to a file that may hold it up") }
+            if !s.h.server.world.x.wm.picks.incoming.is_empty() || !s.h.server.xserver.flows.is_empty() { s.wrong("a copy that nobody is to get goes on") }
+            scoot.sys.close(ours)
+        }
         // The Wayland clients are slow for a while.
         _ => { for _ in 0..12 { s.x_side(mut tape); s.others(1 + tape.pick(9000)); s.turn() } }
     }
@@ -638,6 +653,18 @@ test "who reads a copy from X slowly holds nobody up" {
         std.sys.Process.ignore_sigpipe()
         for seed in 0u64..3 {
             let wrong = stroll(seed, [0, REST, 3, 3, REST, LONG, REST, 10, 28, 28, 28, REST], 0)?
+            if !wrong.is_empty() { std.r#test.fail_msg("seed ${seed}: ${wrong}") }
+        }
+    } }
+}
+
+test "what X copied is written to no file that may hold the writer up, and the next copy arrives" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live, scootkit.proc.Grab } {
+        std.sys.Process.ignore_sigpipe()
+        let before = open_files()
+        for seed in 0u64..2 {
+            let wrong = stroll(seed, [0, REST, 3, 3, REST, LONG, REST, FAR, REST, 10, REST], 0)?
+            if wrong.is_empty() && open_files() != before { wrong = "${open_files()} descriptors, and there were ${before}" }
             if !wrong.is_empty() { std.r#test.fail_msg("seed ${seed}: ${wrong}") }
         }
     } }

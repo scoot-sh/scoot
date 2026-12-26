@@ -15,6 +15,9 @@ pub struct Gauge {
 /// What must be left to let in a Wayland client, or somebody on the socket.
 pub const FOR_CLIENTS: u64 = 128
 pub const FOR_CALLERS: u64 = 16
+/// What must be left to read from a client: as many as one message can bring, beside the
+/// others that need some.
+pub const FOR_FILES: u64 = FOR_CLIENTS + 253
 /// Where there are so few in all, a common session would seem short of them.
 const LEAST: u64 = 512
 /// A count is good for twenty times as long as it took, within these; for a
@@ -31,8 +34,11 @@ pub fn Gauge.has(g: Gauge, spare: u64) -> bool { if g.used is .Some(n) && g.most
 /// Whether the locker must be helped to its own: also where nobody could count.
 pub fn Gauge.is_short(g: Gauge) -> bool { if g.used is .Some(n) { g.most.saturating_sub(n) < FOR_CLIENTS } else { true } }
 
-/// One more is open.
-pub fn Gauge.opened(mut g: Gauge) { if g.used is .Some(n) { g.used = .Some(n + 1) } }
+/// Whether they were ever counted.
+pub fn Gauge.is_known(g: Gauge) -> bool { g.used is .Some(_) }
+
+/// So many more are open.
+pub fn Gauge.opened(mut g: Gauge, many: u64 = 1) { if g.used is .Some(n) { g.used = .Some(n + many) } }
 
 fn Gauge.is_stale(g: Gauge, now: u64) -> bool { now >= g.stale }
 
@@ -47,7 +53,9 @@ fn Gauge.counted(mut g: Gauge, used: Option<u64>, now: u64, took: u64) {
 pub fn Gauge.look(mut g: Gauge, now: u64) needs { std.sys.Fs } {
     if g.most < LEAST || !g.is_stale(now) { return }
     let from = std.perf.now_ns()
-    let used: Option<u64> = try { .Some(std.sys.Fs.list("/proc/self/fd")?.len()) } catch { std.sys.IoError { .. } => .None }
+    // Since Linux 6.2 the folder's size is their number.
+    let size = try { std.sys.Fs.stat("/proc/self/fd")?.len } catch { std.sys.IoError { .. } => 0 }
+    let used: Option<u64> = if size > 0 { .Some(size) } else { try { .Some(std.sys.Fs.list("/proc/self/fd")?.len()) } catch { std.sys.IoError { .. } => .None } }
     let took = std.perf.now_ns().saturating_sub(from)
     g.counted(used, now + took, took)
 }

@@ -104,11 +104,112 @@ test "while too many files do not close, who hands over another goes, and who ha
         tell(mut h.server.message, good, sync.bytes, 0, -1)
         for _ in 0..3 { let _ = h.server.turn(mut h.turn, h.ready) }
         assert heard(good) is .Some(_)
+        // One that does is not cut off, but waits: what it sends is read when there is room.
         tell(mut h.server.message, good, sync.bytes, 0, memory)
         for _ in 0..3 { let _ = h.server.turn(mut h.turn, h.ready) }
-        assert heard(good) is .None
+        assert heard(good) == .Some([]) && h.server.waiting == 1
+        // Who goes meanwhile is let go of.
+        let gone = h.call()?
+        tell(mut h.server.message, gone, sync.bytes, 0, memory)
+        let _ = h.server.turn(mut h.turn, h.ready)
+        assert h.server.waiting == 2
+        scoot.sys.close(gone)
+        h.waits_for_room(1)
+        assert h.server.waiting == 1 && h.server.closer.late >= scoot.sys.MOST_HELD
         h.server.closer.late = 0
+        h.waits_for_room(0)
+        let _ = h.server.turn(mut h.turn, h.ready)
+        let _ = h.server.turn(mut h.turn, h.ready)
+        assert h.server.waiting == 0 && heard(good) is .Some(x) && x.len() > 0
         for fd in [good, bad, null, memory] { scoot.sys.close(fd) }
         h.close()
+    } }
+}
+
+/// Turns until `n` wait to bring files, for a second at most.
+priv fn House.waits_for_room(mut h: House, n: u32) needs { Machine, std.Unsafe } {
+    for _ in 0..1000 { if h.server.waiting == n { return }; let none: [u8; 8] = [0; 8]; let _ = scoot.sys.Sys.poll(mut none, 0, 1) ?? 0; let _ = h.server.turn(mut h.turn, h.ready) }
+}
+
+test "with few descriptors left nobody's files are read, and who holds many that nobody took goes" {
+    provide { std.Unsafe } { provide { Yard } {
+        let h = house()?
+        let sync = scoot.wire.Out {}
+        scoot.ask.wl_display_sync(mut sync, 1, 2)
+        let (hoards, good, plain, quiet) = (h.call()?, h.call()?, h.call()?, scoot.sys.sealed_not(1)?)
+        let many: Vec<i32> = []
+        for _ in 0..100 { many.push(quiet) }
+        // Half a request, so that they wait for its end.
+        assert scoot.sys.hand(hoards, sync.bytes[..4], many)
+        for _ in 0..3 { let _ = h.server.turn(mut h.turn, h.ready) }
+        assert heard(hoards) == .Some([])
+        let had = h.server.gauge.most
+        // So few that one message might bring more than there is room for.
+        h.server.gauge.most = 512
+        h.server.gauge.used = .Some(512 - scoot.gauge.FOR_FILES + 1)
+        h.server.gauge.stale = 0xffff_ffff_ffff_ffff
+        tell(mut h.server.message, plain, sync.bytes, 0, -1)
+        tell(mut h.server.message, good, sync.bytes, 0, quiet)
+        for _ in 0..3 { let _ = h.server.turn(mut h.turn, h.ready) }
+        assert heard(plain) is .Some(x) && x.len() > 0 && heard(hoards) is .None
+        assert heard(good) == .Some([]) && h.server.waiting == 1
+        // It goes on waiting for as long as there is none.
+        for _ in 0..60 { let none: [u8; 8] = [0; 8]; let _ = scoot.sys.Sys.poll(mut none, 0, 1) ?? 0; let _ = h.server.turn(mut h.turn, h.ready) }
+        assert h.server.waiting == 1 && h.server.look_at != 0
+        // What came is counted, too.
+        h.server.gauge.used = .Some(512 - scoot.gauge.FOR_FILES)
+        h.waits_for_room(0)
+        for _ in 0..3 { let _ = h.server.turn(mut h.turn, h.ready) }
+        assert heard(good) is .Some(x) && x.len() > 0 && h.server.gauge.used == .Some(512 - scoot.gauge.FOR_FILES + 1)
+        h.server.gauge.most = had
+        for fd in [hoards, good, plain, quiet] { scoot.sys.close(fd) }
+        h.close()
+    } }
+}
+
+test "what is read without room for files ends where one comes" {
+    provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys } {
+        let (ours, theirs) = scoot.sys.pair()?
+        let m = scoot.sys.Message.new()
+        let into = Vec.zeroed_u8(100)
+        assert (try m.plain(ours, mut into)) is .Err(_)
+        let quiet = scoot.sys.sealed_not(1)?
+        assert scoot.sys.hand(theirs, b"abc", []) && m.plain(ours, mut into)? == .Some(3)
+        assert scoot.sys.hand(theirs, b"d", [quiet]) && m.plain(ours, mut into)? is .None
+        // Only so many bytes: what came since is behind them.
+        let fds: Vec<i32> = []
+        assert m.receive(ours, mut into.slice_mut(0, 3), mut fds)? == 3 && fds.is_empty()
+        assert m.receive(ours, mut into, mut fds)? == 1 && fds.len() == 1
+        scoot.sys.close(theirs)
+        assert m.plain(ours, mut into)? == .Some(0)
+        for fd in [ours, quiet, scoot.wire.number(fds[0])] { scoot.sys.close(fd) }
+    }
+}
+
+test "a request whose last byte is urgent is a request" {
+    provide { std.Unsafe } { provide { Yard } {
+        let h = house()?
+        let sync = scoot.wire.Out {}
+        scoot.ask.wl_display_sync(mut sync, 1, 2)
+        let (fd, quiet) = (h.call()?, scoot.sys.sealed_not(1)?)
+        assert scoot.sys.hand(fd, sync.bytes, [quiet], 1)
+        for _ in 0..3 { let _ = h.server.turn(mut h.turn, h.ready) }
+        assert heard(fd) is .Some(x) && x.len() > 0
+        for x in [fd, quiet] { scoot.sys.close(x) }
+        h.close()
+    } }
+}
+
+test "the end does not wait for who was never let in" {
+    provide { std.Unsafe } { provide { Yard } {
+        let h = house()?
+        h.opens()?
+        let fd = std.os.into_raw(std.os.unix_connect("${h.dir}/w")?)
+        let reader = lend(fd, b"a", 1)?
+        scoot.sys.close(fd)
+        let from = std.perf.now_ns()
+        h.close()
+        assert std.perf.now_ns() - from < 5_000_000_000
+        scoot.sys.close(reader)
     } }
 }

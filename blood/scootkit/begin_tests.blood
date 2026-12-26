@@ -1,0 +1,62 @@
+/// A program is started with the numbers below 64 alone, and waits for no file of ours.
+namespace scootkit.proc
+
+/// What is open at each number below 64 and from 64 on in this process, as its helper saw it.
+priv fn said_by(mut c: Child) -> str needs { std.os.Libc, scootkit.sys.Sys } {
+    let said = all_of(c.out)
+    let _ = c.over(true)
+    c.shut()
+    said
+}
+
+/// Lets go of the numbers that were kept.
+priv fn let_low_go() needs { scootkit.sys.Sys } { for fd in 3..LOW { if is_kept(fd) { scootkit.sys.close(fd) } } }
+
+test "a program gets what it is to get and nothing else, started in either way" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let list = "for f in /proc/$$$$/fd/*; do echo $${f##*/} $$(readlink $$f); done"
+        let before = std.sys.Fs.list("/proc/self/fd")?.len()
+        // As scoot does; what it starts is to end by it all the same.
+        std.sys.Process.ignore_sigpipe()
+        for low in [false, true] {
+            if low { keep_low() }
+            // The kernel copies a table in blocks of so many.
+            assert LOW % 64 == 0
+            assert has_low([Step { file: 0, gets: 0 }]) == low
+            let file = std.os.into_raw(std.os.open("/proc/self/stat", 0x80000, 0)?)
+            assert !low || file >= LOW
+            // Its own output is a pipe; no number of ours is among them.
+            let c = start(["sh", "-c", list.clone()], [], true)?
+            let said = said_by(mut c)
+            if !(said.contains("0 /dev/null\n") && said.contains("1 pipe:")) || said.contains("memfd") || said.contains("/proc/") { std.r#test.fail_msg("low ${low}: ${said}") }
+            let ends = scootkit.sys.pair()?
+            let talk = converse(["sh", "-c", "read -r x < /proc/self/fd/901; echo $${x%% *} >&0"], [ends.0, file])?
+            let first = all_of(talk.out)
+            assert first == "${scootkit.sys.Sys.getpid()}\n" && talk.over(true) == .Some(0)
+            talk.shut()
+            for fd in [file, ends.0, ends.1] { std.os.close_quiet(std.os.from_raw(fd)) }
+            // Where it is, whose group it leads, and that a closed pipe ends it.
+            let at_root = stage(["sh", "-c", "pwd; cut -d' ' -f1,5,6 /proc/$$$$/stat"])?
+            let pid = at_root.pid
+            assert said_by(mut at_root) == "/\n${pid} ${pid} ${pid}\n"
+            let led = start(["sh", "-c", "cut -d' ' -f1,5 /proc/$$$$/stat"], [], true)?
+            pid = led.pid
+            assert said_by(mut led) == "${pid} ${pid}\n"
+            let kept = start(["sh", "-c", "grep -E 'Sig(Blk|Ign)' /proc/self/status"], [], true)?
+            let signals = said_by(mut kept)
+            assert signals.contains("SigBlk:\t0000000000000000") && !signals.contains("1000\n")
+            assert (try start(["/no/such/program"], [], false)) is .Err(e) && e.code == std.os.ENOENT
+            assert (try start(["/etc/passwd"], [], false)) is .Err(e) && e.code == std.os.EACCES
+        }
+        // All that was lent to a child is back.
+        for fd in FROM..LOW { assert is_kept(fd) }
+        let_low_go()
+        assert std.sys.Fs.list("/proc/self/fd")?.len() == before
+    }
+}
+
+test "a program is looked for as a shell does" {
+    assert places_of("a", "/x::/y") == ["/x/a", "a", "/y/a"]
+    assert places_of("./a", "/x") == ["./a"] && places_of("/b/a", "/x") == ["/b/a"]
+    assert places_of("", "/x") == []
+}
