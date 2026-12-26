@@ -163,7 +163,7 @@ pub struct Compositor {
     /// The modifiers held and locked.
     held_keys: u32 = 0
     locked_keys: u32 = 0
-    two_layouts: bool = false
+    pub two_layouts: bool = false
     /// The key that is down; 0 is none.
     down: u32 = 0
     /// The pointer rests on the screen: a surface that takes no input there any more
@@ -218,6 +218,7 @@ pub fn Compositor.new(socket: i32, scale: i64) -> Compositor {
 pub fn Compositor.like(o: Compositor, socket: i32) -> Compositor {
     let c = Compositor { wire: scootkit.wire.Wire.new(socket), things: [.Free, .Display], scale: o.scale, seat: o.seat, tight: o.tight }
     c.wire.keep()
+    c.two_layouts = o.two_layouts
     for m in o.outputs { c.plug(m.name, m.width, m.height) }
     for f in o.faces { for m in o.outputs { if m.number == f.output { c.homes.push((f.name.clone(), m.name.clone())) } } }
     c
@@ -332,6 +333,12 @@ fn Compositor.close(mut c: Compositor, n: u64) {
 }
 
 /// From now on everything is this large.
+/// The outputs get another size while windows are on them: see `shrink`.
+pub fn Compositor.resize(mut c: Compositor, part: i64, times: i64) {
+    c.shrink(part, times)
+    for f in mut c.faces { if f.fills() { f.owed = true } }
+}
+
 pub fn Compositor.rescale(mut c: Compositor, scale: i64) {
     if scale == c.scale { return }
     c.scale = scale

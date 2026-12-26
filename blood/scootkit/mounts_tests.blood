@@ -23,6 +23,10 @@ test "a path may hang where any step of it lies on a disk that may not answer" {
             assert parse(text).may_hang("${dir}/auto/x") == false || hangs
             assert parse(text).may_hang("${dir}/auto") == hangs
         }
+        // Its folders are named as they were in the early start, where nobody looks now.
+        for (lower, hangs) in [("/sysroot${dir}/home", false), ("/mnt-root${dir}/home", false), ("/sysroot${dir}/far", true), ("/other${dir}/home", true), ("/sysroot${dir}/none", true)] {
+            assert parse("${row(1, 0, "/", "ext4")}${row(2, 1, "${dir}/far", "nfs4")}7 1 0:1 / ${dir}/auto rw - overlay x rw,lowerdir=${lower},workdir=/none\n").may_hang("${dir}/auto") == hangs
+        }
         assert !m.may_hang("/") && !m.may_hang("/../..") && m.may_hang("home/a")
     }? }
 }

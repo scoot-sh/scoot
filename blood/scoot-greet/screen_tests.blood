@@ -129,6 +129,24 @@ test "all that came for an output is of no harm when that output goes in the sam
     }
 }
 
+test "a wallpaper whose disk does not answer is told of, and the login goes on" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            std.sys.Fs.write("${dir}/far.png", b"not looked at")?
+            provide { std.sys.Env.Overlay(house(dir, "", "")?), std.sys.Clock.Test } {
+                let r = up(dir)?
+                r.g.settings.wallpaper = "${dir}/far.png"
+                r.g.reach = .Some(scootkit.reach.pretend("${dir}/far.png", ""))
+                r.g.paper()
+                assert r.g.settings.wallpaper == ""
+                r.go(400)
+                assert r.g.card.row is .Line { kind: .Warning, text } && text.contains("its disk does not answer")
+                r.close()
+            }
+        }?
+    }
+}
+
 test "a wallpaper that is not there is told of once, on the card, and not looked for again" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
         std.r#test.with_temp_dir("login") { dir =>

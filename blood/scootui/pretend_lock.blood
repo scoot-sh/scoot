@@ -114,12 +114,15 @@ pub fn Compositor.light(mut c: Compositor, i: u64, on: bool) {
 }
 
 /// Surface `n` as it is on the screen, with its parts on it.
-pub fn Compositor.whole(c: Compositor, n: u64) -> Face {
+pub fn Compositor.whole(c: Compositor, n: u64) -> Face { c.without(n, []) }
+
+/// The same without those of its parts that are in `but`.
+pub fn Compositor.without(c: Compositor, n: u64, but: [u32]) -> Face {
     let under = c.faces[n]
     let out = Face { id: under.id, name: under.name.clone(), width: under.width, height: under.height, picture: under.picture.clone(), wish: under.wish }
     for f in c.faces {
         let .Some((px, py)) = f.at else { continue }
-        if f.parent != under.id { continue }
+        if f.parent != under.id || but.any({ b => b == f.id }) { continue }
         let (left, top) = (px * under.factor, py * under.factor)
         let seen = scootui.draw.geom.Rect { x: left, y: top, w: f.width, h: f.height }.meet(scootui.draw.geom.Rect { x: 0, y: 0, w: out.width, h: out.height })
         for ty in seen.y..seen.bottom() { for tx in seen.x..seen.right() {

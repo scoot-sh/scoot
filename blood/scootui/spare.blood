@@ -54,7 +54,7 @@ priv fn has(name: [u8], what: str) -> bool { std.bytes.find(name, 0, name.len(),
 /// Finds fonts for the letters that `t` was asked for and has not. True when there
 /// is one more: what was measured or drawn with `t` is to be done anew. Nothing to
 /// find costs nothing.
-pub fn mend(mut t: scootui.draw.text.Text) -> bool needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+pub fn mend(mut t: scootui.draw.text.Text) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     if t.wanting.len() == 0 { return false }
     let again = recall(mut t)
     if t.wanting.len() == 0 { return again }
