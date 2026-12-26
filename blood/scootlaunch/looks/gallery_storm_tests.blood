@@ -176,6 +176,7 @@ priv fn blow(seed: u64, steps: u64, dir: str, mut tale: Vec<str>) -> str needs {
     while done < steps {
         let ends = scootkit.sys.pair()?
         let r = rig(dir, true, scootui.pretend.Compositor.new(ends.1, [120i64, 180, 240][t.pick(3)]), ends)?
+        r.c.hoards = seed >= scootui.pretend.HOARDER
         tale.push("it opens, scale ${r.c.scale}")
         let why = ""
         while why == "" && done < steps && r.app.end == .Not {
@@ -192,7 +193,7 @@ priv fn blow(seed: u64, steps: u64, dir: str, mut tale: Vec<str>) -> str needs {
                 std.sys.Clock.Test.advance(std.time.millis(by.to_i64()))
             }
             why = r.c.wrong.clone()
-            if done % 6 != 5 || why != "" || r.app.end != .Not { continue }
+            if done % 6 != 5 || why != "" || r.app.end != .Not || r.c.hoards { continue }
             tale.push("at rest: focus ${r.app.m.focus} of ${r.app.m.shown.len()}, wall ${r.app.m.wall}")
             why = if !r.rest()? { "it does not come to rest" } else if r.app.end != .Not { "" } else { r.compare(dir)? }
             if r.c.wrong != "" { why = r.c.wrong.clone() }
@@ -208,7 +209,7 @@ test "whatever comes in whatever order, at rest every pixel is a fresh gallery's
         std.r#test.with_temp_dir("s") { dir =>
             provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
                 stage(dir)?
-                let plays = scootui.pretend.plays([9u64], 6)
+                let plays = scootui.pretend.plays([9u64, 1_000_000_000], 6)
                 for seed in plays.seeds {
                     let tale: Vec<str> = []
                     scootui.pretend.says("the gallery", seed)

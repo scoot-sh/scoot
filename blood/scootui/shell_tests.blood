@@ -642,8 +642,9 @@ test "a picture's file is closed once, and never one that got its number" {
 priv enum End { Kept, Aired, Late }
 
 /// The files that a surface's pictures were in, drawn once each at these sizes, and how
-/// many are open at the end. Each must be what is shown.
-priv fn files(sizes: [i64], recycles: bool, end: End) -> (Vec<i32>, u64) needs { std.os.Libc, std.sys.Fs, std.sys.Clock, scootkit.sys.Sys, scootui.keyboard.Xkb, std.test.Asserts } fails { std.os.Errno, std.sys.IoError, Lost } {
+/// many are open at the end. Each must be what is shown. Before the end the compositor
+/// `gives` back what is no longer shown, or nothing.
+priv fn files(sizes: [i64], recycles: bool, end: End, gives: bool = true) -> (Vec<i32>, u64) needs { std.os.Libc, std.sys.Fs, std.sys.Clock, scootkit.sys.Sys, scootui.keyboard.Xkb, std.test.Asserts } fails { std.os.Errno, std.sys.IoError, Lost } {
     let (mine, theirs) = std.os.unix_pair_nonblocking()?
     defer std.os.close_quiet(move mine)
     defer std.os.close_quiet(move theirs)
@@ -658,13 +659,14 @@ priv fn files(sizes: [i64], recycles: bool, end: End) -> (Vec<i32>, u64) needs {
     let id = sh.cover(sh.outputs[0].id)
     if recycles { sh.recycle(id) }
     let used: Vec<i32> = []
+    let on_screen: u32 = 0
     sh.flush()?
     c.obey()
     let before = std.sys.Fs.list("/proc/self/fd")?.len()
     for step in 0..sizes.len() {
         let h = sizes[step]
         c.configure(0, 40, h)
-        for k in 0..c.held.len() { if c.held[k].busy && k + 1 < c.held.len() { c.release(k) } }
+        for k in 0..c.held.len() { if gives && c.held[k].busy && k + 1 < c.held.len() { c.release(k) } }
         c.flush()
         sh.read()?
         while sh.next()? is .Some(_) {}
@@ -673,14 +675,20 @@ priv fn files(sizes: [i64], recycles: bool, end: End) -> (Vec<i32>, u64) needs {
         let pixels = Vec.zeroed_u8((size.width * size.height * 4).to_u64())
         for i in 0..pixels.len() { pixels[i] = ((i + step) % 251).to_u8() }
         assert sh.open(id, all, true)? is .Some(_)
+        // The one before is on screen until this one is shown.
+        sh.flush()?
+        c.obey()
+        assert step == 0 || c.held.any({ h => h.id == on_screen })
         let last = sh.surfaces[0].buffers.len() - 1
+        on_screen = sh.surfaces[0].buffers[last].id
         used.push(sh.surfaces[0].buffers[last].file)
         sh.put(id, all, pixels, 0, (size.width * 4).to_u64())
         assert !sh.surfaces[0].buffers[last].shared.mapped()
         sh.show(id)
         sh.flush()?
         c.obey()
-        assert c.wrong == "" && c.surfaces[0].picture == pixels
+        assert c.wrong == "" && c.surfaces[0].picture == pixels && c.held.len() <= 4
+        assert std.sys.Fs.list("/proc/self/fd")?.len() <= before + 8
     }
     if end == .Late { sh.air(id) }
     for k in 0..c.held.len() { if c.held[k].busy { c.release(k) } }
@@ -710,5 +718,13 @@ test "a surface that says so draws in what the compositor gave back, also when i
         assert used.len() == 8
         // Two files by turns, from the third picture on.
         for i in 2..6u64 { assert used[i] == used[i - 2] && used[i] != used[i - 1] }
+    }
+}
+
+test "from a compositor that gives nothing back, a surface takes no more than four pictures' memory" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        let sizes: Vec<i64> = []
+        for i: i64 in 0..12 { sizes.push(20 + i / 5) }
+        for recycles in [false, true] { let _ = files(sizes, recycles, .Aired, false)? }
     }
 }

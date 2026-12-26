@@ -324,6 +324,7 @@ priv fn blow(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.H
     // One in five is a rush, with a compositor that is slow to give memory back.
     let rush = seed % 5 == 1
     r.c.keeps = rush
+    r.c.hoards = seed >= scootui.pretend.HOARDER
     tale.push("look ${look}, scale ${scale}")
     for step in 0..steps {
         tale.push("${r.ns / MS}: ${r.happen(mut t)?}")
@@ -351,7 +352,7 @@ priv fn blow(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.H
             left -= by
             r.ns += by * MS
         }
-        if step % 6 != 5 { continue }
+        if step % 6 != 5 || r.c.hoards { continue }
         tale.push("${r.ns / MS}: at rest")
         let why = if r.rest()? { r.compare()? } else { "it does not come to rest: waits ${r.screen.waits}, the center ${r.screen.pane.waits}, probing ${r.screen.pane.probing}, stale ${r.screen.pane.stale}, toast ${r.screen.toaster.shows()}; ${r.screen.state()}\n  ${r.c.state()}" }
         if r.c.wrong != "" { why = r.c.wrong.clone() }
@@ -365,7 +366,7 @@ test "whatever comes in whatever order, at rest every pixel is a fresh daemon's"
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone.Utc } {
         std.r#test.with_temp_dir("storm") { dir =>
             provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?) } {
-                let plays = scootui.pretend.plays([4u64, 7, 11, 42, 198, 438, 477, 874])
+                let plays = scootui.pretend.plays([4u64, 7, 11, 42, 198, 438, 477, 874, 1_000_000_000])
                 for seed in plays.seeds {
                     let tale: Vec<str> = []
                     scootui.pretend.says("scootnotify", seed)
