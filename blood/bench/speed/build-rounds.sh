@@ -3,10 +3,11 @@
 # SPEED.md has, Rust and Blood in turns, about three hours. Each finished step is kept in SAVE;
 # cut off and given again it goes on with the next. `short` tries one step of each kind.
 # TURN runs a command when the machine is free, such as "turn alone"; it must grant 900 s.
+# What a part leaves is deleted before the next: 7 GB of disk at most, not 11 (Rust's TARGET, Blood's stores).
 # GAP seconds (20) are left to others after each step, ten times as many after a long one.
 # Run it in Rust's dev shell with blood on PATH, as build-times.py.
 set -euo pipefail
-[ $# -ge 3 ] || { sed -n '2,7s/^# //p' "$0" >&2; exit 2; }
+[ $# -ge 3 ] || { sed -n '2,8s/^# //p' "$0" >&2; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 rust=$1 blood=$2 save=$3 short=${4:-}
 export TARGET=${TARGET:-$rust/target} LIMIT=880
@@ -17,11 +18,14 @@ plan() {
     for r in $(seq $whole); do echo "rust suite-nothing long"; echo "blood suite-nothing"; done
     # Three are plenty where one takes minutes.
     for r in $(seq $whole); do for k in same leaf shared; do echo "rust suite-$k long"; echo "blood suite-$k"; done; done
+    echo "- drop"
     for r in $(seq $whole); do echo "rust fast-nothing long"; echo "blood programs-nothing"; echo "blood fast-nothing"; done
     for r in $(seq $rounds); do for k in same leaf apps shared scoot; do echo "rust fast-$k"; echo "blood programs-$k"; echo "blood fast-$k"; done; done
     [ -n "$short" ] || { echo "rust programs-nothing long"; for r in $(seq $few); do for k in leaf apps shared scoot; do echo "rust programs-$k long"; done; done; }
+    echo "- drop"
     # The first of each builds all, and is kept as bar-first.
     for r in $(seq $((rounds + 1))); do echo "rust bar-leaf"; echo "blood bar-leaf"; done
+    echo "- drop"
 }
 steps=$save.steps
 touch "$steps"
@@ -29,6 +33,11 @@ n=0
 while read -r who step long; do
     n=$((n + 1))
     [ "$n" -gt "$(wc -l <"$steps")" ] || continue
+    if [ "$step" = drop ]; then
+        rm -rf "$TARGET" "$TARGET-desk" "$blood/.blood-times/whole" "$blood/.blood-times/fast"
+        echo "$who $step" >>"$steps"
+        continue
+    fi
     for try in 1 2 3 4 5 6; do
         r=0
         # shellcheck disable=SC2086 # Several words.
