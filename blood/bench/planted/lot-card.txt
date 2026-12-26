@@ -1,0 +1,112 @@
+# What the storms on the pretended card found in scoot, put back, and the draws in
+# that area that lived before.
+
+<<<< scoot/head.blood  # Head.put_by
+    if seen == 0 { return }
+====
+    if seen < 1000 { return }
+>>>>
+
+<<<< scoot/head.blood  # Head.light_or_not
+    let all = h.unsure || !h.old.is_empty()
+====
+    let all = false
+>>>>
+
+<<<< scoot/head.blood  # Head.light_or_not
+    let all = h.unsure || !h.old.is_empty()
+====
+    let all = !h.old.is_empty()
+>>>>
+
+<<<< scoot/head.blood  # Head.light_or_not
+    if all { h.go_dark(mut card); h.drop_old(mut card) }
+====
+    if all { h.go_dark(mut card) }
+>>>>
+
+<<<< scoot/head.blood  # Head.light_or_not
+        h.old_way = false
+        h.levers = card.levers(h.way)
+
+====
+        h.levers = card.levers(h.way)
+
+>>>>
+
+<<<< scoot/head.blood  # Head.turn_to
+    if was_lost || !h.on { h.light_or_not(mut card) }
+====
+    if was_lost { h.light_or_not(mut card) }
+>>>>
+
+<<<< scoot/head.blood  # Head.recolor
+    card.tint(h.way.controller, h.size_of_table, []) catch { std.os.Errno { .. } => {} }
+====
+>>>>
+
+<<<< scoot/head.blood  # Head.recolor
+    if h.old_way { h.mix(mut card, h.table.clone()) }
+====
+>>>>
+
+<<<< scoot/head.blood  # Head.color
+if h.mixes || h.old_way { h.mix(mut card, []) }; 
+====
+>>>>
+
+<<<< scoot/tty.blood  # Tty.mend
+        if code != 0 { say("no buffers
+====
+        if code != 0 { t.give_up(); say("no buffers
+>>>>
+
+<<<< scoot/tty.blood  # Tty.refill
+        t.heads[i].light_or_not(mut t.card)
+        t.changed = true
+
+====
+        t.changed = true
+
+>>>>
+
+<<<< scoot/tty.blood  # Tty.refill
+    if std.mem.replace(mut t.short, false) { t.look() }
+====
+    t.short = false
+>>>>
+
+<<<< scoot/tty.blood  # Tty.arrange
+; t.short = true; .None
+====
+; .None
+>>>>
+
+<<<< scoot/tty.blood  # Tty.turn_to
+; t.short = true; return } }
+====
+; return } }
+>>>>
+
+<<<< scoot/tty.blood  # Tty.obeyed
+t.heads.any({ h => h.barred })
+====
+false
+>>>>
+
+<<<< scoot/tty.blood  # Tty.next
+t.heads[i].unsure = true; t.heads[i].light_or_not
+====
+t.heads[i].light_or_not
+>>>>
+
+<<<< scoot/tty.blood  # pause
+std.num.min(ASTRAY_NS << std.num.min(tries, 7).to_u64(), SELDOM_NS)
+====
+ASTRAY_NS
+>>>>
+
+<<<< scoot/head.blood  # Head.set
+    if h.levers is .Some(l) { card.strip(h.way, l) }
+====
+>>>>
