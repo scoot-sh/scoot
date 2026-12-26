@@ -103,6 +103,8 @@ first call. The lists are in `order/`, one for each program; `nix/blood-apps.nix
 - **The warning comes late.** It sees functions that were renamed or removed, not new ones. Lists that
   were older by one merge, which changed how things are drawn, had 4 of 870 names gone for the launcher (no warning)
   and 13 of 685 for the notifications. They cost 131 to 513 KB in the switcher and 445 KB in the notifications.
+- **After each move to another Blood, run it for all.** 0.0.23 cut the code into other functions. The compositor's list
+  named only 4 that were gone, but 50 were missing in it, and it held 1 MB more than with 0.0.22; traced again, 0.3 MB.
 - **What an old list costs:** nothing breaks. Each function of a start that the list lacks may cost 64 KB: with
   a tenth of the launcher's names taken out, half of the gain was gone.
 - **Names are stable.** Between two versions of the launcher, 2542 of 2737 stayed. Three functions that
@@ -111,8 +113,8 @@ first call. The lists are in `order/`, one for each program; `nix/blood-apps.nix
   makes for a type is called otherwise, so it is not counted. Memory on x86 was not measured.
 - Two builds still give the same bytes. The size changes by less than 1 kB.
 - **A profile (`--pgo`) gives less**, for the launcher 3233 KB where the order gives 2042 (20 of 20 rounds),
-  and starts and keys are not to be told apart. Blood 0.0.22 also passes over a profile without a word when
-  `BLOOD_CC` is set, as it is here.
+  and starts and keys are not to be told apart. Blood 0.0.22 also passed over a profile without a word when
+  `BLOOD_CC` is set, as it is here; 0.0.23 was not asked.
 
 What it gives in memory: `SPEED.md`.
 
