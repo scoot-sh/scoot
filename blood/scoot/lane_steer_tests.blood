@@ -1,0 +1,17 @@
+/// Which windows a screen that the GPU feeds tells of its planes.
+namespace scoot.tty
+
+test "once a window fills the screen none is told of the plane above" {
+    let w = scoot.world.World.new(200, 100)
+    w.menu.screen = 1
+    let o = w.outputs[0].id
+    let all = scoot.world.Rect.sized(0, 0, 200, 100)
+    let pieces = [scoot.world.Piece { key: 7, spot: scoot.world.Spot { client: 0, surface: 0 }, whole: all, seen: all }]
+    let l = Lane { feed: scoot.feed.Feed.new(scoot.route.Route.new(1, false)), pair: scoot.drm.Pair {}, ladder: [], takes: .Some(([1, 0], [2, 0])) }
+    l.steer(mut w, o, pieces, .None, .Some(0), 1)
+    assert w.steers.is_empty()
+    l.steer(mut w, o, pieces, .None, .Some(0), 1 + PLAYS_NS)
+    assert w.steers.len() == 1 && w.steers[0].side == .Above
+    l.steer(mut w, o, pieces, .Some(0), .None, 2 + PLAYS_NS)
+    assert w.steers.len() == 1 && w.steers[0].side == .Whole
+}
