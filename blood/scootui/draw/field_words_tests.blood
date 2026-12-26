@@ -44,3 +44,17 @@ test "what is typed where all may read it shows from its first letter on" {
         assert seen[0] != seen[1]
     }
 }
+
+test "the caret stands behind as many letters as were passed" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let (look, text) = (scootui.draw.look.Look.default(), scootui.draw.text.Text.open(scootui.test_fonts.dejavu(), true)?)
+        let shape = scootui.draw.shape.Shape.new(1.0, false, false)
+        let run = scootui.draw.text.Run { em: 16.0, weight: 400, tabular: true }
+        for (caret, before) in [(0u64, ""), (1, "é"), (2, "éW"), (3, "éWi")] {
+            let card = scootui.draw.card.Card { name: "", state: .Typing, mask: secret.line.Mask { chars: 4, caret, all: false }, caps_lock: false, layout: "", elapsed_ms: 0, row: .Empty, reduced_motion: true, echoes: true, echo: std.bytes.of_str("éWim") }
+            let l = scootui.draw.layer.blank(shape.width, shape.height)
+            let want = shape.lead + (text.measure(std.bytes.of_str(before), run).to_f32() + 0.32 * caret.to_f32() - 1.0).round().to_i64()
+            assert paint_echo(mut l, mut text, look, card, shape, true, 0, 0) == .Some(want)
+        }
+    }
+}

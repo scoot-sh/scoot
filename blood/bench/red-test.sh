@@ -23,6 +23,8 @@ if [ ${#only[@]} = 0 ]; then
 fi
 [ -z "$list" ] || { [ $bad = 1 ] || echo "ok   red.txt knows every script"; exit $bad; }
 [ -d "${PROGRAMS:-}" ] || { sed -n '2,15s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+# Without it each would end badly, and look right here.
+type -P python3 > /dev/null || { echo "no python3 on PATH: nothing was run"; exit 2; }
 PROGRAMS=$(realpath "$PROGRAMS"); RUST=$(realpath "${RUST:-$PROGRAMS}"); OUT=${OUT:-$(mktemp -d)}
 rm -rf "$OUT"/{well,idle,at}; mkdir -p "$OUT"/{well,idle}; OUT=$(realpath "$OUT")
 # What they test may be a tool of this folder, or Blood itself.

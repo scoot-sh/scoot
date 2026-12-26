@@ -121,6 +121,8 @@ verdict ctl/live.pl: perl ctl/live.pl --quick $OLD/scoot $IT/scoot $(command -v 
 verdict ctl/same.sh: PROBE_RUST=$RUST/ctl-probe bash ctl/same.sh 1 200 $PROGRAMS/ctl-probe $IT/ctl-probe
 # [several programs]
 verdict at-rest.py: ONLY=list python3 at-rest.py $PROGRAMS/scoot $IT/scootbar $IT/scootnotify $IT/scootlaunch
+verdict wrong-start.py: python3 wrong-start.py $HOST/scoot $IT
+verdict wrong-settings.py: python3 wrong-settings.py $TREE $OLD $IT notify.toml
 verdict door.py: python3 door.py $PROGRAMS/scoot scoot=$IT/scoot bar=$IT/scootbar notify=$IT/scootnotify bg=$IT/scootbg looks=$IT/scootlaunch panel=$IT/scootlaunch
 verdict ends.sh: bash ends.sh $OLD $IT
 verdict log-lines.py: python3 log-lines.py $OLD $IT
