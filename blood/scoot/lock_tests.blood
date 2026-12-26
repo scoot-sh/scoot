@@ -273,6 +273,11 @@ test "the session locks itself once nobody was there for long enough" {
     e.w.idle.now = 9 * second
     e.w.point(2, 20.0, 20.0)
     assert e.w.rests() is .None
+    // Also where something else wakes us long after.
+    e.w.idle.now = 60 * second
+    e.w.rest()
+    assert !e.w.idle.calls
+    e.w.idle.now = 9 * second
     e.w.shows()
     assert e.g.hear(mut e.w) == ""
     e.w.idle.now = 20 * second
@@ -316,4 +321,96 @@ test "a locker that gives up with a button down on its surface loses the pointer
     scoot.ask.ext_session_lock_v1_destroy(mut l.out, id)
     l.say(mut e.w)
     assert e.go() == "" && !e.w.seat.pointer.is_some() && e.w.guard.is_shut() && l.hear(mut e.w) == ""
+}
+
+test "behind a lock no bar changes the workspace, and what it asked for is not done later" {
+    let e = up()
+    scoot.ask.ext_workspace_handle_v1_activate(mut e.g.out, e.g.spaces[1].id)
+    assert e.go() == "" && e.g.spaces[0].active
+    let l = greet(mut e.w, 60)
+    let id = l.locks(mut e.w)
+    scoot.ask.ext_workspace_manager_v1_commit(mut e.g.out, SPACES)
+    assert e.go() == "" && e.g.spaces[0].active && !e.g.spaces[1].active
+    e.w.shows()
+    scoot.ask.ext_session_lock_v1_unlock_and_destroy(mut l.out, id)
+    l.say(mut e.w)
+    scoot.ask.ext_workspace_manager_v1_commit(mut e.g.out, SPACES)
+    assert e.go() == "" && !e.w.guard.is_shut() && e.g.spaces[0].active && !e.g.spaces[1].active
+    e.w.tidings.clear()
+}
+
+test "what was drawn before the lock was settled does not count as covered" {
+    let e = up()
+    e.w.shut()
+    e.w.covered()
+    assert !e.w.is_covered()
+    e.w.settle()
+    assert !e.w.is_covered()
+    e.w.covered()
+    assert e.w.is_covered()
+    e.w.tidings.clear()
+}
+
+test "behind a lock nobody's wish changes a window" {
+    let e = up()
+    let two = e.w.add_output("two", 200, 100, WHOLE, .None)
+    assert e.go() == ""
+    let screen = e.g.fresh()
+    scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, e.g.plugged[e.g.plugged.len() - 1].1, b"wl_output", 4, screen)
+    assert e.go() == ""
+    let (s, x, top) = e.g.open(mut e.w)
+    assert e.go() == ""
+    e.g.show(mut e.w, s, x, BIG)
+    assert e.go() == "" && e.w.focused() == .Some(1)
+    let first = scoot_core.WindowId { n: e.w.windows[0].id }
+    let dock = e.g.tops.find_index({ t => !t.plain }) ?? 0
+    let id = e.g.tops[dock].id
+    let l = greet(mut e.w, 60)
+    let lock = l.locks(mut e.w)
+    assert e.go() == ""
+    // A bar's.
+    scoot.ask.zwlr_foreign_toplevel_handle_v1_activate(mut e.g.out, id, SEAT)
+    scoot.ask.zwlr_foreign_toplevel_handle_v1_set_maximized(mut e.g.out, id)
+    scoot.ask.zwlr_foreign_toplevel_handle_v1_close(mut e.g.out, id)
+    assert e.go() == "" && e.g.times(e.top, 1) == 0 && !e.w.layout.is_maximized(first)
+    // Its own, to be on another screen.
+    scoot.ask.xdg_toplevel_set_fullscreen(mut e.g.out, top, screen)
+    assert e.go() == ""
+    e.w.shows()
+    assert l.hear(mut e.w) == ""
+    for p in l.ids(.ExtSessionLockSurfaceV1) { l.fills(mut e.w, p, BIG) }
+    e.w.shows()
+    assert l.hear(mut e.w) == ""
+    scoot.ask.ext_session_lock_v1_unlock_and_destroy(mut l.out, lock)
+    l.say(mut e.w)
+    assert e.go() == "" && !e.w.guard.is_shut() && e.w.focused() == .Some(1) && !e.w.windows.any({ i => i.output == two })
+    e.w.tidings.clear()
+}
+
+test "that it is locked is told once, also when another locker takes over" {
+    let e = up()
+    e.w.tidings.clear()
+    e.w.shut()
+    assert e.w.tidings.len() == 1
+    let l = greet(mut e.w, 60)
+    let _ = l.locks(mut e.w)
+    assert e.go() == "" && !e.w.guard.is_abandoned() && e.w.tidings.len() == 1
+    e.w.tidings.clear()
+}
+
+test "a window behind a lock is not told to draw the next frame" {
+    for shut in [false, true] {
+        let e = up()
+        assert e.go() == ""
+        let f = e.g.fresh()
+        scoot.ask.wl_surface_frame(mut e.g.out, e.s, f)
+        scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+        assert e.go() == ""
+        if shut { e.w.shut(); assert e.go() == "" }
+        // As long as nothing tells it, it is still waited for.
+        e.w.ticking = true
+        e.w.presented(7)
+        assert e.w.waiting.is_empty() == !shut
+        e.w.tidings.clear()
+    }
 }
