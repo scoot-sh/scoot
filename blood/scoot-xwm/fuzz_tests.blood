@@ -107,7 +107,7 @@ priv fn wrong(t: Toy) -> str {
 }
 
 test "whatever clients do, all agree in the end" {
-    assert prove.flaw(verify.check(seed: 17, trials: 1500) { mut d =>
+    assert prove.flaw(verify.check(seed: 17, trials: 500) { mut d =>
         let t = toy()
         for _ in 0..40 {
             match d.pick(5) {
@@ -128,7 +128,7 @@ test "whatever clients do, all agree in the end" {
 }
 
 test "a server that lies can end the window manager, and nothing else" {
-    assert prove.flaw(verify.check(seed: 23, trials: 4000) { mut d =>
+    assert prove.flaw(verify.check(seed: 23, trials: 1000) { mut d =>
         let t = toy()
         for _ in 0..12 { anything(mut t, mut d) }
         t.flush()

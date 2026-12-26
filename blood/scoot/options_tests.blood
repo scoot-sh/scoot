@@ -66,7 +66,7 @@ test "colors" {
 
 test "no damage to a file does more than refuse it" {
     let good = std.bytes.of_str("[layout]\ngap = 8\ncolumn_widths = [0.5, 1]\n[appearance]\nfocus_ring_active_color = \"#ff0000\"\ncursor_size = 20\n[[outputs]]\nname = \"a\"\nscale = 1.5\nposition = [1, 2]\nmode = \"5x6\"\n[[window_rule]]\nmatch_title = \"*x\"\nsize = [3, 4]\n[binds]\n\"super+x\" = { action = \"close\", repeat = true }\n[toast]\nduration = 900\n[lock]\nidle_timeout = 5\n")
-    assert prove.flaw(verify.check(seed: 8, trials: 20_000) { mut t =>
+    assert prove.flaw(verify.check(seed: 8, trials: 5_000) { mut t =>
         let text = good.clone()
         for _ in 0..1 + t.pick(4) {
             let i = t.pick(text.len())

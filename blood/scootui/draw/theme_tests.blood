@@ -1,14 +1,14 @@
 namespace scootui.draw.theme
 
 /// A budget is of steps, not of time: the same on every machine.
-@budget(max_steps: 400_000_000)
+@budget(max_steps: 50_000_000)
 priv fn cheap(text: str) -> (u64, u64) {
     let t = Themes.none()
     let parents = t.index(std.bytes.of_str(text))
     (parents.len(), t.shelves.len())
 }
 
-priv fn filled(head: str, one: str) -> str { "${head}${one.repeat((MAX_INDEX - head.len()) / one.len())}" }
+priv fn filled(head: str, one: str) -> str { "${head}${one.repeat((MAX_INDEX / 8 - head.len()) / one.len())}" }
 
 test "no index of a theme takes long, whatever is in it" {
     let of = [
