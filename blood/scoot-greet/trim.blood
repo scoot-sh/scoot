@@ -170,7 +170,7 @@ priv fn Greeter.tell_question(g: Greeter) needs { std.sys.Env, std.sys.Fs, std.o
     if g.controls.open is .Confirm { power, sure, .. } {
         if was is .Confirm { power: p, sure: s, .. } && p == power && s == sure { return }
         say(.Info, "power: confirm \"${power.question()}\" open, focus on ${if sure { power.label() } else { "Cancel" }}")
-    } else if was is .Confirm { .. } { say(.Info, "power: confirm closed") }
+    } else if was is .Confirm { say(.Info, "power: confirm closed") }
 }
 
 /// Puts a veil at `rect`; whether its window has to be told.

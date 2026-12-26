@@ -59,7 +59,7 @@ pub fn value_text(v: toml.Value) -> str {
         }
         // Nothing that reaches a sheet of settings is one of these.
         .DateTime { raw, .. } => raw.clone()
-        .Table { .. } => "{}"
+        .Table => "{}"
     }
 }
 

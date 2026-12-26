@@ -204,7 +204,7 @@ priv fn Room.given(s: Room, m: Cable, a: Act) -> Option<Room> {
     if m.slip == .Under { s.f.under = held }
     if !s.ours { s.wrong = "asked while the seat is someone else's" }
     let picture = Picture {}
-    if give is .Client { .. } { picture.guest = s.key } else {
+    if give is .Client { picture.guest = s.key } else {
         picture.plate = c.buffer.to_u8()
         s.wrong = s.draw(c, hand, above)
         if above { picture.above = s.key }
@@ -257,7 +257,7 @@ test "the same with one drawn in beside it" { assert walked(Cable { rides: false
 
 test "the same with a window that fills the screen at times" { assert walked(Cable { fills: true, over: 2 }) == "70214 states" }
 
-test "each slip is found" { for slip in [Slip.Lag, Slip.Early, Slip.Under, Slip.Loan] { assert prove.walk<Cable, Room, Act>(Cable { rides: false, slip }) is .Violated { .. } } }
+test "each slip is found" { for slip in [Slip.Lag, Slip.Early, Slip.Under, Slip.Loan] { assert prove.walk<Cable, Room, Act>(Cable { rides: false, slip }) is .Violated } }
 
 priv fn window(x: i64, w: i64) -> scoot.world.Piece {
     let (seen, from) = (scoot.world.Rect.sized(x, 0, w, 50), scoot.world.Rect.sized(0, 0, w, 50))

@@ -21,7 +21,7 @@ pub fn World.token_request(mut w: World, c: u32, id: u32, r: scoot.xdg_activatio
     }
     if w.clients[c].wishes[i].spent { w.fail(c, id, scoot.xdg_activation_token_v1.ERROR_ALREADY_USED, "it was committed already"); return }
     match r {
-        .Destroy | .SetAppId { .. } | .SetSurface { .. } => {}
+        .Destroy | .SetAppId | .SetSurface => {}
         .SetSerial { serial, .. } => w.clients[c].wishes[i].serial = .Some(serial)
         .Commit => {
             w.clients[c].wishes[i].spent = true

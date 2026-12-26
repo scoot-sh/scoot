@@ -30,15 +30,15 @@ if !(l.stage is
 >>>>
 
 <<<< scootlock/core.blood  # Enter works during the wait
-.Rest | .Again | .Failed { .. }) { return .Nothing }
+.Rest | .Again | .Failed) { return .Nothing }
             l.stage
 ====
-.Rest | .Again | .Failed { .. } | .Waiting { .. }) { return .Nothing }
+.Rest | .Again | .Failed | .Waiting) { return .Nothing }
             l.stage
 >>>>
 
 <<<< scootlock/core.blood  # keys are taken while checking
-.Asked | .Checking { .. } | .Open | .Over) }
+.Asked | .Checking | .Open | .Over) }
 ====
 .Asked | .Open | .Over) }
 >>>>

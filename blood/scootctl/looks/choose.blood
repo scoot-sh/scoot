@@ -49,7 +49,7 @@ priv fn undone_object(target: str, u: Undone) -> str {
 pub fn apply(a: Ask, name: str, w: Wish, keep: bool) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Random, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
     let c = scoot_look.discover(scoot_look.look_folders())
     let at = desk(a)?
-    let was_trial = read_pending(at.state) is .Present { .. }
+    let was_trial = read_pending(at.state) is .Present
     let bad: Option<Undone> = .None
     let r = try { apply_look(c, name, w, at)? } catch {
         Undone { why, back_to, wrong } => {

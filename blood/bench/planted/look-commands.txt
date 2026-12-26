@@ -95,9 +95,9 @@ by: [ -n "$RUST" ] && [ -n "$LOOKS" ] || exit 75; case "$SCENE" in take-*) s=loo
 >>>>
 
 <<<< scootctl/looks/auto.blood  # turn_on @hours_after_night
-    let retired = if running is .Some(r) { !(p.on is .Sun { .. }) && retire(r)? } else { false }
+    let retired = if running is .Some(r) { !(p.on is .Sun) && retire(r)? } else { false }
 ====
-    let retired = if running is .Some(r) { !(p.on is .Sun { .. }) && retire(r)? } else { true }
+    let retired = if running is .Some(r) { !(p.on is .Sun) && retire(r)? } else { true }
 >>>>
 
 <<<< scootctl/looks/auto.blood  # turn_off @auto_hours_without

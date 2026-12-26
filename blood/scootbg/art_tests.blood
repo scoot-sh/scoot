@@ -37,7 +37,7 @@ test "a drawing counts only if its process said so and ended well" {
                 _ => .Exit { n: 0 }
             }
             // It may be ended after a part of what it had to say.
-            if end is .Signal { .. } && said.len() > 0 { said = said[0..t.pick(said.len() + 1)].clone() }
+            if end is .Signal && said.len() > 0 { said = said[0..t.pick(said.len() + 1)].clone() }
             let cut = t.pick(said.len() + 1)
             let last = match end { .Exit { n } => "exit ${n}", .Signal { n } => "kill -${n} $$$$" }
             let a = Art { made: 1, size: Size { w: 1, h: 1 }, child: scootkit.proc.start(["sh", "-c", "${SAYS}${last}", "sh", said[0..cut].clone(), said[cut..said.len()].clone()], [], true)? }

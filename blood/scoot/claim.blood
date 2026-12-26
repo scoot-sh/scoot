@@ -23,9 +23,9 @@ pub fn Claims.new() -> Claims { Claims {} }
 pub fn Claims.take(mut c: Claims, axis: u64, moved: bool, lifted: bool, bound: bool, now: u64) -> bool {
     if c.of[axis] is .Ours { until } && now > until { c.of[axis] = .Nobodys }
     if moved {
-        if c.of[axis] is .Ours { .. } || c.of[axis] is .Nobodys && bound { c.of[axis] = .Ours { until: now + LAPSE_NS } } else { c.of[axis] = .Theirs }
+        if c.of[axis] is .Ours || c.of[axis] is .Nobodys && bound { c.of[axis] = .Ours { until: now + LAPSE_NS } } else { c.of[axis] = .Theirs }
     }
-    let ours = c.of[axis] is .Ours { .. }
+    let ours = c.of[axis] is .Ours
     if lifted { c.of[axis] = .Nobodys }
     ours
 }

@@ -106,7 +106,7 @@ priv fn check_wallpaper(all: [toml.Entry]) fails { scoot.options.Refused } {
         match e.key {
             "image" => check_image(key, e.value)?
             // Scoot renders these itself.
-            "aspects" => if !(e.value is .Str { .. }) { fail no("`wallpaper.aspects` must be a string") }
+            "aspects" => if !(e.value is .Str) { fail no("`wallpaper.aspects` must be a string") }
             "times" => fail no("key `wallpaper.times` is not in the scoot look allowlist: the times of day are the user's own")
             "scheme" => if !(e.value is .Str { v } && (v == "dark" || v == "light")) { fail no("`wallpaper.scheme` is ${scoot.options.spelled(e.value)}: a look renders `dark` or `light`") }
             "variant" => check_variants(e.value)?

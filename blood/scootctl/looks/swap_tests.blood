@@ -88,7 +88,7 @@ test "all go to the new look or all go back, whatever anyone answers" {
                 assert "${c}${one}${two} ${had} ${trial}: ${went}" == "${c}${one}${two} ${had} ${trial}: ${fine}"
                 n += 1
                 let link = std.sys.Fs.read_link("/s/look") ?? "none"
-                let pending = read_pending("/s") is .Present { .. }
+                let pending = read_pending("/s") is .Present
                 if fine {
                     assert scoot_look.read_record("/s") is .Present { record } && record == next_look()
                     assert link == "/r/abyss"
@@ -196,7 +196,7 @@ layer Changing: std.sim.CutSweepTarget needs { std.sys.Fs, std.sys.Random, Peers
         try { scoot_look.mend_link("/s")? } catch { scoot_look.Bad { .. } => return false }
         // A trial is only ever on for the look that is worn.
         if read_pending("/s") is .Present { pending, .. } && pending.since != record.generation { return false }
-        (std.sys.Fs.read_link("/s/look") ?? "") == record.rendered && !(read_pending("/s") is .Broken { .. })
+        (std.sys.Fs.read_link("/s/look") ?? "") == record.rendered && !(read_pending("/s") is .Broken)
     }
 }
 

@@ -303,7 +303,7 @@ pub fn Daemon.event(mut b: Daemon, kind: Kind_, e: scootkit.wire.Event) needs { 
             if b.heads[n].version < 2 { b.heads[n].screen.told() }
             if b.heads[n].screen.surface == .Waiting { b.make_surface(n) }
         }
-        .Asked { head, layer } => if b.at(head) is .Some(n) { if b.heads[n].layer == layer && b.heads[n].screen.surface is .Pending { .. } {
+        .Asked { head, layer } => if b.at(head) is .Some(n) { if b.heads[n].layer == layer && b.heads[n].screen.surface is .Pending {
             b.heads[n].screen.surface = .Pending { late: true }
             b.words.push("the compositor has not configured the wallpaper surface on ${b.heads[n].screen.label()} yet; replies no longer wait for it")
         } }

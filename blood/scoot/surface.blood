@@ -119,9 +119,9 @@ pub fn World.surface_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.wl_
         .SetBufferTransform { transform } => if transform < 0 || transform > 7 { w.fail(c, id, scoot.wl_surface.ERROR_INVALID_TRANSFORM, "no such transform") } else { w.clients[c].surfaces[s].pending.transform = .Some(transform) }
         .SetBufferScale { scale } => if scale <= 0 { w.fail(c, id, scoot.wl_surface.ERROR_INVALID_SCALE, "no such scale") } else { let k = w.zoom(c); w.clients[c].surfaces[s].pending.scale = .Some(scale.to_i64() * k) }
         // Only for surfaces that are placed by where they were.
-        .Offset { .. } => {}
+        .Offset => {}
         // Not offered: the version we announce has no such request.
-        .GetRelease { .. } => {}
+        .GetRelease => {}
     }
 }
 

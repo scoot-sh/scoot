@@ -374,7 +374,7 @@ priv fn Greeter.news(mut g: Greeter, news: scootui.shell.News, mut answer: Answe
             g.act(if down { g.controls.press(spot, now) } else { g.controls.release(spot, now) }, now)
             g.work(mut answer, now)
         }
-        .Closed(_) | .Button { .. } | .Wheel(_) | .Token | .Locked | .LockEnded => {}
+        .Closed(_) | .Button | .Wheel(_) | .Token | .Locked | .LockEnded => {}
     }
 }
 

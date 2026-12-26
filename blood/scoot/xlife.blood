@@ -63,7 +63,7 @@ pub fn Life.step(mut l: Life, e: Event, now: u64) -> Order {
 priv fn Life.end(mut l: Life, now: u64) -> Order {
     let .Some(since) = l.since() else { return .Nothing }
     // One that ran for a while is no reason to give up on the next.
-    l.failures = if l.phase is .Up { .. } && now >= since + PATIENCE { 0 } else { l.failures + 1 }
+    l.failures = if l.phase is .Up && now >= since + PATIENCE { 0 } else { l.failures + 1 }
     l.phase = if l.failures >= FAILURES { .Shut } else { .Asleep }
     if l.phase is .Shut { .EndForGood } else { .End }
 }

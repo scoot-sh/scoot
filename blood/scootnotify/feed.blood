@@ -104,7 +104,7 @@ pub fn Feed.show(mut f: Feed, now: Count) {
     f.loud = true
     f.tries = 0
     f.again = false
-    if !(f.wire is .Asking { .. }) { f.wire = .Idle }
+    if !(f.wire is .Asking) { f.wire = .Idle }
 }
 
 pub fn Feed.point(mut f: Feed, mark: Option<Mark>) {
@@ -128,7 +128,7 @@ pub fn Feed.received(mut f: Feed, hue: u32, seed: u64) {
 /// rests looks again anyway.
 pub fn Feed.appeared(mut f: Feed) {
     if f.wire is .Waiting { f.wire = .Idle }
-    if f.wire is .Asking { .. } { f.newer = true }
+    if f.wire is .Asking { f.newer = true }
 }
 
 /// Whether to look out for its socket.
@@ -202,7 +202,7 @@ pub fn Feed.reached(mut f: Feed, how: Reached, at: u64) -> str {
 }
 
 /// Whether an answer is still to come.
-pub fn Feed.asking(f: Feed) -> bool { f.wire is .Asking { .. } }
+pub fn Feed.asking(f: Feed) -> bool { f.wire is .Asking }
 
 /// It answers no more: past its time.
 pub fn Feed.late(f: Feed, at: u64) -> bool { f.wire is .Asking { until, .. } && until <= at }

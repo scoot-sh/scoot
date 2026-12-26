@@ -8,9 +8,9 @@ pub fn kind_of(v: toml.Value) -> str {
         .Int { v: n } => "integer `${n}`"
         .Float { v: n } => "number `${n}`"
         .Bool { v: b } => "boolean `${b}`"
-        .DateTime { .. } => "a date"
-        .Array { .. } => "a list"
-        .Table { .. } => "a table"
+        .DateTime => "a date"
+        .Array => "a list"
+        .Table => "a table"
     }
 }
 

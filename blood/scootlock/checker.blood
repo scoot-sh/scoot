@@ -90,7 +90,7 @@ pub fn Checker.hear(mut c: Checker) -> Option<Said> needs { std.os.Libc, scootki
         std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { return .None } else { 0 }
     }
     let heard = if got <= 0 { Said.Broken("it ended") } else { understand(c.buffer.view_range(0, got.to_u64()), c.asked) }
-    if heard is .Yes(_) | .No { .. } { c.asked = false }
+    if heard is .Yes(_) | .No { c.asked = false }
     if heard is .Broken(_) { c.stop() }
     .Some(heard)
 }

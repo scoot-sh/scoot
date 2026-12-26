@@ -168,7 +168,7 @@ pub fn Talk.leave(mut t: Talk) -> Step {
     match t.state {
         .Idle => t.fail(.Left)
         .Asking | .Telling => t.cancel(.Fail(.Left))
-        .Checking { .. } => {
+        .Checking => {
             t.state = .Checking { left: true }
             .Wait
         }
@@ -188,7 +188,7 @@ pub fn Talk.lost(mut t: Talk) -> Step {
     match t.state {
         .Started | .Over => .Wait
         .Starting => t.fail(.LostAtStart)
-        .Idle | .Cancelling(_) | .Checking { .. } | .Asking | .Telling => t.fail(.Lost)
+        .Idle | .Cancelling(_) | .Checking | .Asking | .Telling => t.fail(.Lost)
     }
 }
 
@@ -228,10 +228,10 @@ pub fn Talk.reply(mut t: Talk, r: Reply, now: u64) -> Step {
                 t.keep(r)
                 t.cancel(.Fail(.NotStarted))
             }
-            .Ask { .. } | .Tell { .. } | .Strange => t.cancel(.Fail(.AskedLate))
+            .Ask | .Tell | .Strange => t.cancel(.Fail(.AskedLate))
         }
         .Cancelling(after) => {
-            if r is .Ask { .. } || r is .Tell { .. } || r is .Strange { return t.fail(.AskedAtCancel) }
+            if r is .Ask || r is .Tell || r is .Strange { return t.fail(.AskedAtCancel) }
             // An error too: greetd forgets the session before it finds that the
             // process that spoke with PAM is gone, as it is after a refusal.
             t.clean = true

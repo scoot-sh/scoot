@@ -35,20 +35,20 @@ pub fn Flow.title(f: Flow) -> str { if f.whose is .Some(w) { w.name.clone() } el
 
 pub fn Flow.field(f: Flow) -> Field {
     match f.stage {
-        .Name | .Leaving { .. } | .Closed => .Name
+        .Name | .Leaving | .Closed => .Name
         .Prompt { echo } => if echo { .Shown } else { .Hidden }
-        .Offline { .. } => if f.whose is .None { .Name } else { .Hidden }
-        .Waiting { .. } | .Refused { .. } | .Done(_) => .Hidden
+        .Offline => if f.whose is .None { .Name } else { .Hidden }
+        .Waiting | .Refused | .Done(_) => .Hidden
     }
 }
 
 /// Whether keys go into the field.
 pub fn Flow.is_open(f: Flow) -> bool {
     match f.stage {
-        .Name | .Leaving { .. } | .Prompt { .. } => true
+        .Name | .Leaving | .Prompt => true
         .Waiting { answered, .. } => !answered && !f.wants_finger()
         .Refused { long, again, .. } => !long && again
-        .Offline { .. } | .Done(_) | .Closed => false
+        .Offline | .Done(_) | .Closed => false
     }
 }
 
@@ -62,30 +62,30 @@ pub fn Flow.mask(f: Flow) -> secret.line.Mask {
 
 /// Whether Tab enters the name that is typed; elsewhere it moves on, and never
 /// sends an answer.
-pub fn Flow.tab_enters(f: Flow) -> bool { f.stage is .Name | .Leaving { .. } && !f.name.is_empty() }
+pub fn Flow.tab_enters(f: Flow) -> bool { f.stage is .Name | .Leaving && !f.name.is_empty() }
 
 /// Whether Shift+Tab leads back to the name.
 pub fn Flow.tab_leaves(f: Flow) -> bool {
     match f.stage {
-        .Prompt { .. } | .Waiting { .. } | .Refused { .. } => true
-        .Offline { .. } => f.whose is .Some(_)
-        .Name | .Leaving { .. } | .Done(_) | .Closed => false
+        .Prompt | .Waiting | .Refused => true
+        .Offline => f.whose is .Some(_)
+        .Name | .Leaving | .Done(_) | .Closed => false
     }
 }
 
 /// Whether the card waits for someone to type and has nothing to say.
-pub fn Flow.at_rest(f: Flow) -> bool { f.stage is .Name | .Leaving { .. } | .Prompt { .. } && f.said == .Nothing }
+pub fn Flow.at_rest(f: Flow) -> bool { f.stage is .Name | .Leaving | .Prompt && f.said == .Nothing }
 
-pub fn Flow.can_go_back(f: Flow) -> bool { f.stage is .Prompt { .. } | .Refused { .. } }
+pub fn Flow.can_go_back(f: Flow) -> bool { f.stage is .Prompt | .Refused }
 
 /// What the field asks for: "" for a plain password.
 pub fn Flow.prompt(f: Flow) -> str {
     match f.stage {
         .Closed => NO_SESSION.clone()
         _ if f.field() == .Name => "Username"
-        .Prompt { .. } => f.label.clone()
+        .Prompt => f.label.clone()
         // Else it would say "Locked", and it is not the account that is.
-        .Refused { .. } => "Password"
+        .Refused => "Password"
         _ => ""
     }
 }
@@ -93,27 +93,27 @@ pub fn Flow.prompt(f: Flow) -> str {
 pub fn Flow.state(f: Flow) -> scootui.draw.card.State {
     match f.stage {
         .Closed => return .Lockout
-        .Offline { .. } | .Done(_) => return .Disabled
+        .Offline | .Done(_) => return .Disabled
         .Refused { long, .. } => if long { return .Lockout }
         .Waiting { answered, .. } => {
             if f.wants_finger() { return .Disabled }
             if answered { return .Checking }
         }
-        .Name | .Leaving { .. } | .Prompt { .. } => {}
+        .Name | .Leaving | .Prompt => {}
     }
     if f.is_refused() { return .Failed }
     if f.mask().chars > 0 { return .Typing }
-    if f.stage is .Waiting { .. } { .Checking } else { .Idle }
+    if f.stage is .Waiting { .Checking } else { .Idle }
 }
 
 /// What stands under the field, if the card itself has something to say.
 pub fn Flow.row(f: Flow, now: u64) -> scootui.draw.card.Row {
     if f.is_quiet(now) { return .Line { kind: .Warning, text: UNANSWERED.clone() } }
-    let live = match f.said { .Notes { .. } | .Closed(_) => true, .Nothing | .Over { .. } => false }
+    let live = match f.said { .Notes | .Closed(_) => true, .Nothing | .Over => false }
     match f.stage {
         .Refused { until, long, .. } => if long { return .Lockout { left_ms: (until.saturating_sub(now) + 999) / 1000 * 1000, pam: .None } }
         .Waiting { since, .. } => {
-            if !live && f.then is .Back { .. } | .Pick { return .Line { kind: .Info, text: GOING_BACK.clone() } }
+            if !live && f.then is .Back | .Pick { return .Line { kind: .Info, text: GOING_BACK.clone() } }
             if f.said == .Nothing {
                 let passed = now.saturating_sub(since)
                 return if passed >= SLOW { .Line { kind: .Info, text: "Still checking…" } } else if passed >= BUSY { .Line { kind: .Info, text: "Signing in…" } } else { .Empty }

@@ -206,7 +206,7 @@ pub fn World.toplevel_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.xd
         .Resize { edges, serial, .. } => if edges > 10 || edges == 3 || edges == 7 { w.fail(c, id, scoot.xdg_toplevel.ERROR_INVALID_RESIZE_EDGE, "no such edge") } else if edges != 0 { w.haul_by_client(c, i, serial, pulled(edges)) }
         .Move { serial, .. } => w.haul_by_client(c, i, serial, .None)
         // There is no menu to show, nowhere to minimize to.
-        .ShowWindowMenu { .. } | .SetMinimized => {}
+        .ShowWindowMenu | .SetMinimized => {}
     }
 }
 
@@ -446,7 +446,7 @@ pub fn World.decoration_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.
         }
         .SetMode { mode: scoot.zxdg_toplevel_decoration_v1.MODE_CLIENT_SIDE } => answer_mode(mut w, c, id, at, .Client)
         .SetMode { mode: scoot.zxdg_toplevel_decoration_v1.MODE_SERVER_SIDE } => answer_mode(mut w, c, id, at, .Compositor)
-        .SetMode { .. } => w.fail(c, id, scoot.zxdg_toplevel_decoration_v1.ERROR_INVALID_MODE, "no such mode")
+        .SetMode => w.fail(c, id, scoot.zxdg_toplevel_decoration_v1.ERROR_INVALID_MODE, "no such mode")
         .UnsetMode => answer_mode(mut w, c, id, at, .Unsettled)
     }
 }
@@ -467,7 +467,7 @@ fn World.shell_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.xdg_wm_ba
         .Destroy => w.retire(c, id)
         .CreatePositioner { id: new } => w.create_positioner(c, new, v)
         .GetXdgSurface { id: new, surface } => w.get_xdg_surface(c, id, new, surface.slot)
-        .Pong { .. } => {}
+        .Pong => {}
     }
 }
 

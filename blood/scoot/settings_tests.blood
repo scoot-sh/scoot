@@ -4,7 +4,7 @@ namespace scoot.settings
 /// Another value than the default, as a file would have it.
 priv fn other(r: Row) -> str {
     match r.kind {
-        .Whole { .. } => "${(std.num.parse_i64(r.usual) ?? 0) + 1}"
+        .Whole => "${(std.num.parse_i64(r.usual) ?? 0) + 1}"
         .Real { to, .. } => if r.usual == "${to}" { "0.5" } else { "${to}" }
         .Flag => if r.usual == "true" { "false" } else { "true" }
         .Text => "\"other\""
@@ -27,7 +27,7 @@ test "every key has one row, in a table of the file, and a default that is one" 
         let root = toml.parse_bytes(std.bytes.of_str("v = ${r.usual}"))?
         let .Table { entries } = root else { assert false; return }
         let .Is { value } = r.read(entries[0].value, mut notes)? else { assert false; return }
-        if !(r.kind is .Real { .. } | .Command) { assert "${r.name} ${value.spelled()}" == "${r.name} ${r.usual}" }
+        if !(r.kind is .Real | .Command) { assert "${r.name} ${value.spelled()}" == "${r.name} ${r.usual}" }
         // What is said of the range is the range.
         let (from, to) = match r.kind { .Whole { from, to, .. } => ("${from}", "${to}"), .Real { from, to, .. } => ("${from}", "${to}"), _ => ("", "") }
         if r.tail.contains("clamped") { assert r.tail[r.tail.find("clamped") ?? 0..] == std.text.replace("clamped ${from}..=${to}", ".0", "") }
@@ -86,7 +86,7 @@ test "every key is read, and a reload names it and no other" {
             if row.when is .Start { because, .. } { assert says == "|${name} (takes effect on restart: ${because})" } else if row.when is .Missing { assert says == "|${name} (this scoot cannot do it yet)" } else if row.key is .Autostart { assert says.starts_with("|autostart.commands (spawn ") || says == "|" } else { assert says == "${name}|" }
             r.config("")?
             let back = r.reload()
-            assert back == (if row.when is .Start { .. } || row.key is .Autostart { "|" } else { "${name}|" })
+            assert back == (if row.when is .Start || row.key is .Autostart { "|" } else { "${name}|" })
         }
         r.close()
     } }

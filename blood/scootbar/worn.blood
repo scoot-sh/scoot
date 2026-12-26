@@ -83,7 +83,7 @@ priv fn ours(path: str) -> (Basis, Config) needs { std.sys.Fs, std.os.Libc } fai
 priv fn clothed(basis: Basis, move alone: Config, mut disks: scootkit.disks.Disks) -> Fresh needs { scootkit.sys.Sys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc } {
     try {
         match layer(basis, mut disks)? {
-            .Nowhere | .Missing { .. } => {}
+            .Nowhere | .Missing => {}
             .Dangling { path } => return bare(basis, alone, ["look layer: ${path} is a dangling link, starting without a look layer"])
             .Ready { path, settings } => return dressed(basis, path, settings, mut disks)?
         }

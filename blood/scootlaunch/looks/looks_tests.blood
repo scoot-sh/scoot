@@ -133,7 +133,7 @@ test "whatever the names say, what an agent is told is JSON" {
     for p in places {
         let said = state(m, p, t)
         assert said.ends_with("}\n") && !said[..said.len() - 1].contains("\n")
-        assert std.json.decode_value_bytes(std.bytes.of_str(said), 16)? is .Object { .. }
+        assert std.json.decode_value_bytes(std.bytes.of_str(said), 16)? is .Object
     }
     let _ = std.json.decode_value_bytes(std.bytes.of_str(refusal("\"\n")), 16)?
     let _ = std.json.decode_value_bytes(std.bytes.of_str(closing(.Some(Choice { look: "a", paper: .Some("b") }))), 16)?

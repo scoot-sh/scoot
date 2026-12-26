@@ -57,7 +57,7 @@ pub fn Reader.entries(r: Reader, entries: [toml.Entry]) -> Layer {
     let notes: Vec<str> = []
     for e in in_order(entries) {
         if r == .Login && (e.key == "icons" || e.key == "opacity") { continue }
-        if !is_word(r.tables(), e.key) && r != .Bar || !(e.value is .Table { .. }) {
+        if !is_word(r.tables(), e.key) && r != .Bar || !(e.value is .Table) {
             if is_word(r.tables(), e.key) { notes.push("`${e.key}` is not a table: skipped") } else { r.take(e.key, e.value, mut settings, mut notes) }
             continue
         }

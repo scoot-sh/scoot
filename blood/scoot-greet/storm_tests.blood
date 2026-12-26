@@ -583,7 +583,7 @@ priv fn Rig.picks(mut r: Rig, mut t: std.Tape) -> str {
     let c = r.g.controls
     if !r.c.faces.any({ f => f.id == u.parent }) || r.c.focus == 0 || !r.g.flow.takes_choice() { return "nothing to choose from" }
     let sessions = c.open == .Sessions
-    if c.open is .Nothing | .Confirm { .. } {
+    if c.open is .Nothing | .Confirm {
         let on = if c.has_people && t.pick(2) == 0 { u.row_at } else if u.spots is .Some(s) && c.has_sessions && s.question is .None { s.chip } else { return "nothing to choose from" }
         r.clicks((on.x + on.w / 2) / u.scale, (on.y + on.h / 2) / u.scale)
         return "a list is opened"
@@ -632,7 +632,7 @@ priv fn Rig.resizes(mut r: Rig, mut t: std.Tape) -> str {
 /// One thing happens to the person, to greetd or to the machine.
 priv fn Rig.befalls(mut r: Rig, mut t: std.Tape) -> str needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     // One that stands there is mostly answered.
-    if r.g.controls.open is .Confirm { .. } && t.pick(2) == 0 { return r.presses(mut t) }
+    if r.g.controls.open is .Confirm && t.pick(2) == 0 { return r.presses(mut t) }
     // Who types a password at once is often done before greetd asks for it.
     if r.asked == "create_session" && r.g.flow.field() == .Hidden && t.pick(3) != 0 { return r.acts(mut t, 9) }
     if r.g.controls.open is .Sessions | .People && t.pick(4) != 0 { return r.picks(mut t) }

@@ -41,7 +41,7 @@ fn Draw.filter(mut w: Draw, f: File, n: u64, box: Option<Area>, m: Matrix) -> bo
         w.toil(1500 + area * each)?
         w.cost.hold(area * 4)?
         let s = f.sheet.style(f.doc, i, over, mut w.own, mut w.cost)?
-        let flood = premultiplied(match s.flood { .Color(c) => c, .Current => s.color, .None => 0, .Link { .. } => 0xff000000 }, s.flood_alpha)
+        let flood = premultiplied(match s.flood { .Color(c) => c, .Current => s.color, .None => 0, .Link => 0xff000000 }, s.flood_alpha)
         // A color is given in sRGB, whatever the filter reckons with.
         let light = s.light && tag != .Flood
         let px = match tag {

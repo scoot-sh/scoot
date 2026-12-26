@@ -69,7 +69,7 @@ pub struct Entry {
     pub origin: Vec<u32> = []
 }
 
-pub fn Entry.open(e: Entry) -> bool { e.tie is .Open { .. } }
+pub fn Entry.open(e: Entry) -> bool { e.tie is .Open }
 
 /// Something the world must hear, in this order.
 @derive(Eq, Hash)

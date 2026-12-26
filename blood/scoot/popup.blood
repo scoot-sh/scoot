@@ -154,7 +154,7 @@ pub fn World.positioner_request(mut w: World, c: u32, id: u32, slot: u32, r: sco
         }
         .SetReactive => { p.reactive = true }
         // A popup is placed beside its parent as it is, not as it will be.
-        .SetParentSize { .. } | .SetParentConfigure { .. } => {}
+        .SetParentSize | .SetParentConfigure => {}
     }
     if wrong { w.fail(c, id, scoot.xdg_positioner.ERROR_INVALID_INPUT, "not a valid value"); return }
     w.clients[c].positioners[slot] = .Some(p)

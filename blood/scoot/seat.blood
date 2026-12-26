@@ -527,7 +527,7 @@ fn World.seat_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.wl_seat.Re
     match r {
         .GetPointer { id: new } => w.get_pointer(c, new, v)
         .GetKeyboard { id: new } => w.get_keyboard(c, new, v)
-        .GetTouch { .. } => w.fail(c, id, scoot.wl_seat.ERROR_MISSING_CAPABILITY, "the seat has no touch screen")
+        .GetTouch => w.fail(c, id, scoot.wl_seat.ERROR_MISSING_CAPABILITY, "the seat has no touch screen")
         .Release => w.retire(c, id)
     }
 }

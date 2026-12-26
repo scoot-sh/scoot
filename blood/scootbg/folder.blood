@@ -148,7 +148,7 @@ priv fn Daemon.settle_copy(mut b: Daemon, i: u64, n: u64) needs { std.os.Libc, s
     }
     let frost = b.folders[i].copies == .Frost
     let origin = Origin { content }
-    if content is .Picture { .. } { origin.size = size }
+    if content is .Picture { origin.size = size }
     if frost { origin.logical = logical }
     if b.folders[i].has(head, name, origin) { return }
     if content is .Plain { color } {
