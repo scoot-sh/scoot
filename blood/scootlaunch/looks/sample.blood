@@ -83,6 +83,8 @@ pub struct Sampler {
     pub folder: str
     queue: Vec<(u64, str, i64)> = []
     now: Option<Work> = .None
+    /// Those that were ended, and may not be gone yet: a picture's disk may not answer.
+    leaving: Vec<scootkit.proc.Child> = []
 }
 
 pub struct Made { pub card: u64, pub side: i64, pub sample: Option<Sample> }
@@ -107,7 +109,7 @@ pub fn Sampler.turn(mut s: Sampler, now: u64) -> Option<Made> needs { std.sys.Cl
         let kept = try { read(std.sys.Fs.read_regular_bounded(keep, cap(side))?.view_of(), side) } catch { std.sys.IoError { .. } => .None }
         if kept is .Some(_) { return .Some(Made { card, side, sample: kept }) }
     }
-    if s.program == "" { return .Some(Made { card, side, sample: .None }) }
+    if s.program == "" || scootkit.proc.crowded(mut s.leaving) { return .Some(Made { card, side, sample: .None }) }
     let child = scootkit.proc.start([s.program.clone(), "sample-image", path, "--max", "${side}"], [], true) catch { std.os.Errno { .. } => return .Some(Made { card, side, sample: .None }) }
     s.now = .Some(Work { card, side, keep, child, until: now + SAMPLE_NS })
     .None
@@ -118,7 +120,7 @@ priv fn Sampler.gather(mut s: Sampler, now: u64) -> Option<Made> needs { std.sys
     let ended = drain(w.child.out, mut w.out, cap(w.side))
     if !ended && now < w.until { s.now = .Some(w); return .None }
     let good = ended && w.out.len() < cap(w.side) + 1
-    if !good { w.child.kill() }
+    if !good { w.child.dismiss(mut s.leaving) }
     let status = if good { w.child.over(true) ?? 1 } else { 1 }
     w.child.shut()
     let sample: Option<Sample> = if status == 0 { read(w.out, w.side) } else { .None }
@@ -137,7 +139,7 @@ pub fn drain(fd: i32, mut into: Vec<u8>, most: u64) -> bool needs { std.os.Libc 
     true
 }
 
-pub fn Sampler.stop(mut s: Sampler) needs { std.os.Libc, scootkit.sys.Sys } { if s.now is .Some(w) { let c = w.child; c.kill() }; s.now = .None }
+pub fn Sampler.stop(mut s: Sampler) needs { std.os.Libc, scootkit.sys.Sys } { if s.now is .Some(w) { let c = w.child; c.dismiss(mut s.leaving) }; s.now = .None }
 
 /// Puts a sample away whole, and the oldest of too many out.
 priv fn store(folder: str, path: str, bytes: [u8]) needs { std.sys.Fs, std.os.Libc } {

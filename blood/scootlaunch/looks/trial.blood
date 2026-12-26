@@ -50,6 +50,8 @@ pub struct Trials {
     /// The state the last of ours left.
     pub generation: Option<u64> = .None
     now: Option<Run> = .None
+    /// Those that were ended, and may not be gone yet.
+    leaving: Vec<scootkit.proc.Child> = []
 }
 
 /// How one ended; empty is well.
@@ -68,6 +70,7 @@ pub fn Trials.until(t: Trials) -> Option<u64> { if t.now is .Some(r) { .Some(r.u
 /// Starts one. Its errors are what it is listened to for.
 pub fn Trials.start(mut t: Trials, c: Choice, whole: bool, now: u64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { No } {
     if t.scoot == "" { fail No { why: "no `scoot` on PATH to apply a look with" } }
+    if scootkit.proc.crowded(mut t.leaving) { fail No { why: "too many looks that were being applied cannot end" } }
     let argv: Vec<str> = ["sh", "-c", "exec \"$$0\" \"$$@\" 2>&1 >/dev/null"]
     for a in command(t.scoot, c, whole, t.generation) { argv.push(a.clone()) }
     let child = scootkit.proc.start(argv, [], true) catch { std.os.Errno { code } => fail No { why: "cannot run ${t.scoot}: ${scootlaunch.files.told(code)}" } }
@@ -82,7 +85,7 @@ pub fn Trials.ended(mut t: Trials, now: u64) -> Option<Ended> needs { std.sys.Cl
     let done = drain(r.child.out, mut part, 65536)
     if r.said.len() < 65536 { r.said.push_bytes(part) }
     if !done && now < r.until { t.now = .Some(r); return .None }
-    if !done { r.child.kill() }
+    if !done { r.child.dismiss(mut t.leaving) }
     let status = if done { r.child.over(true) ?? 1 } else { 1 }
     r.child.shut()
     if status == 0 {

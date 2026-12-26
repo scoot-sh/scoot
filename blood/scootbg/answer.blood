@@ -41,13 +41,12 @@ pub fn Daemon.change(mut b: Daemon, conn: u64, move w: Wish) needs { std.sys.Clo
         let stands = if b.choices.at(w.output, w.workspace) is .Some(i) { b.choices.wishes[i].show is .Some(_) && !b.choices.wishes[i].lost } else { false }
         if !stands { fail refuse("no wallpaper is mapped for workspace ${scootkit.words.debug(name)}${if w.output is .Some(o) { " on output ${scootkit.words.debug(o)}" } else { "" }}${none}") }
     } }
-    let dir: Option<str> = .None
     if w.show.clone() is .Some(.Slides { slides }) {
-        let s = Slideshow.start(slides.clone(), w.output.clone(), w.entrance, std.sys.Clock.now(), mut b.words)?
-        w = s.wish(0)
-        dir = .Some(slides.dir.clone())
-        b.slides = .Some(s)
-    } else if w.workspace is .None { b.slides = .None }
+        w.made = b.next_made()
+        b.list(slides, .Some(conn), w, std.sys.Clock.now())
+        return
+    }
+    if w.workspace is .None { b.stop_slides() }
     if w.show is .Some(.Picture { picture }) { if picture.remote is .Some(from) {
         let cache = cache_dir() catch { Refused { why } => fail refuse("cannot cache the download (${why})${none}") }
         let p = picture.clone()
@@ -56,7 +55,7 @@ pub fn Daemon.change(mut b: Daemon, conn: u64, move w: Wish) needs { std.sys.Clo
     } }
     w.made = b.next_made()
     if w.show is .Some(.Picture { .. }) {
-        b.trials.push(Trial { conn, wish: w, slides: dir })
+        b.trials.push(Trial { conn, wish: w })
         return
     }
     let made = w.made

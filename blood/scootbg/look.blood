@@ -1,0 +1,222 @@
+/// Files and folders that a user names may lie on a disk that does not answer.
+/// Whoever looks at one then hangs, and nobody can end him: so another process
+/// looks, and the daemon gives it a time.
+namespace scootbg
+
+/// The word that has scootbg say of each path that follows why it is no file.
+pub const LOOK: str = "--look"
+/// The word that has it say what is in a folder to be shown.
+pub const LIST: str = "--list"
+
+/// How long the daemon waits for word of a few files. Nothing else happens meanwhile.
+/// A slow disk may need longer, so a file of which nothing was heard is not lost.
+const LOOK_MS: u64 = 1000
+/// How many files are asked about by themselves once one keeps the others.
+priv const APART: u64 = 32
+/// How long a folder may take. Nobody but who asked waits for that.
+pub const LISTING_NS: u64 = 20_000_000_000
+
+pub const SILENT: str = "its disk does not answer"
+
+/// What the looking process does.
+pub fn look_as_told(paths: [str]) -> u8 needs { std.os.Libc } {
+    for p in paths {
+        // Each at once: the next may take for ever.
+        std.os.write_raw_all(1, std.bytes.of_str("${missing(p) ?? ""}\n")) catch { std.os.Errno { .. } => return 1 }
+    }
+    0
+}
+
+/// For each of `paths` why it cannot be there to show, if so.
+pub fn Daemon.look(mut b: Daemon, paths: [str]) -> Vec<Option<str>> needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } { look_by(b.looker, paths, b.look_ms, mut b.leaving) }
+
+/// The same with `helper`, which gets the paths.
+priv fn look_by(helper: [str], paths: [str], ms: u64, mut leaving: Vec<scootkit.proc.Child>) -> Vec<Option<str>> needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if paths.len() == 0 { return [] }
+    let whole: Vec<Asked> = [Asked.start(helper, paths.to_vec(), leaving)]
+    wait_for(mut whole, ms, mut leaving)
+    let out = std.mem.take(mut whole[0].told)
+    if whole[0].hangs {
+        // That one it is that hangs. The others may be well.
+        let rest: Vec<Asked> = []
+        out.push(.Some(SILENT))
+        for i in out.len()..std.num.min(paths.len(), out.len() + APART) { rest.push(Asked.start(helper, [paths[i].clone()], leaving)) }
+        wait_for(mut rest, ms, mut leaving)
+        for a in rest { out.push(if a.told.len() > 0 { a.told[0].clone() } else { .Some(SILENT) }) }
+        while out.len() < paths.len() { out.push(.Some(SILENT)) }
+    }
+    out
+}
+
+priv struct Asked {
+    paths: Vec<str>
+    child: scootkit.proc.Child = scootkit.proc.Child {}
+    said: Vec<u8> = []
+    told: Vec<Option<str>> = []
+    /// It did not say all in time.
+    hangs: bool = false
+}
+
+priv fn Asked.start(helper: [str], move paths: Vec<str>, leaving: Vec<scootkit.proc.Child>) -> Asked needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let argv = helper.to_vec()
+    for p in paths { argv.push(p.clone()) }
+    let a = Asked { paths }
+    // With so many that hang already, this one would too.
+    if leaving.len() >= STUCK { a.hangs = true } else { a.child = scootkit.proc.start(argv, [], true) catch { std.os.Errno { .. } => scootkit.proc.Child {} } }
+    a
+}
+
+/// Until all have said what they have to, or their time is over.
+priv fn wait_for(mut all: Vec<Asked>, ms: u64, mut leaving: Vec<scootkit.proc.Child>) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+    let until = std.sys.Clock.now() + ms * 1_000_000
+    for i in 0..all.len() {
+        let a = all[i].clone()
+        while a.child.out >= 0 && lines_in(a.said) < a.paths.len() {
+            // What it said counts, though the time went by with another.
+            if drained(a.child.out, mut a.said) { break }
+            if lines_in(a.said) >= a.paths.len() { break }
+            let now = std.sys.Clock.now()
+            if now >= until { a.hangs = true; break }
+            let fds = std.os.poll_batch(a.child.out, 1)
+            let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), ((until - now) / 1_000_000 + 1).to_i32()) ?? 0
+        }
+        a.child.dismiss(mut leaving)
+        let lines = std.text.from_utf8_lossy(a.said).split("\n")
+        for k in 0..std.num.min(lines.len() - 1, a.paths.len()) { a.told.push(if lines[k] == "" { .None } else { .Some(lines[k].clone()) }) }
+        // It could not start, or broke: these hang nobody.
+        if !a.hangs { for k in a.told.len()..a.paths.len() { a.told.push(missing(a.paths[k])) } }
+        all[i] = a
+    }
+}
+
+priv fn lines_in(said: [u8]) -> u64 {
+    let n: u64 = 0
+    for c in said { if c == '\n' { n += 1 } }
+    n
+}
+
+/// Takes what there is to read; true at the end.
+priv fn drained(fd: i32, mut into: Vec<u8>) -> bool needs { std.os.Libc } {
+    let part: [u8; 4096] = [0; 4096]
+    loop {
+        let got: i64 = try { std.os.Libc.read(fd, mut part)? } catch {
+            std.os.Errno { code } if code == std.os.EINTR => continue
+            std.os.Errno { code } if code == std.os.EAGAIN => return false
+            std.os.Errno { .. } => 0
+        }
+        if got <= 0 { return true }
+        into.push_bytes(part[0..got.to_u64()])
+    }
+}
+
+/// A folder that is being looked at for a slideshow.
+pub struct Listing {
+    pub child: scootkit.proc.Child = scootkit.proc.Child {}
+    priv said: Vec<u8> = []
+    pub until: u64
+    pub of: Slides
+    /// Who asked for the slideshow. With nobody, it runs already, and `wish` is
+    /// for its next file.
+    pub conn: Option<u64>
+    pub wish: Wish
+    /// Nothing has taken its place since.
+    pub stays: bool = true
+}
+
+/// What the listing process does: says "ok", what else there is to say, and the
+/// files, or "no" and why, a NUL after each. `all` is "" if the files do not matter.
+pub fn list_as_told(dir: str, all: str) -> u8 needs { std.os.Libc } {
+    std.os.write_raw_all(1, listing_of(dir, all != "")) catch { std.os.Errno { .. } => return 1 }
+    0
+}
+
+fn listing_of(dir: str, all: bool) -> Vec<u8> needs { std.os.Libc } {
+    let words: Vec<str> = []
+    let said: Vec<str> = try {
+        let files = if all { slides_in(dir, mut words)? } else { still_there(dir)? }
+        let whole: Vec<str> = ["ok", std.text.join(words, "\n")]
+        for f in files { whole.push(f.clone()) }
+        whole
+    } catch { Refused { why } => ["no", why] }
+    let out: Vec<u8> = []
+    for s in said {
+        out.push_str(s)
+        out.push_byte(0)
+    }
+    out
+}
+
+/// Has another process look at the folder of `of`.
+pub fn Daemon.list(mut b: Daemon, of: Slides, conn: Option<u64>, move wish: Wish, now: u64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let l = Listing { of: of.clone(), conn, wish, until: now + LISTING_NS }
+    let argv = b.lister.clone()
+    argv.push(of.dir.clone())
+    argv.push(if conn is .Some(_) { "all" } else { "" })
+    if b.leaving.len() < STUCK { l.child = scootkit.proc.start(argv, [], true) catch { std.os.Errno { .. } => scootkit.proc.Child {} } }
+    if l.child.pid == 0 { l.until = now }
+    b.listings.push(l)
+}
+
+/// Something else is to show. A slideshow whose folder is still looked at shows its
+/// first file, where that is still wished for, and does not go on.
+pub fn Daemon.stop_slides(mut b: Daemon) {
+    b.slides = .None
+    for l in mut b.listings { l.stays = false }
+}
+
+/// Goes on with the slideshows whose folder was looked at, or did not answer.
+pub fn Daemon.hear_listings(mut b: Daemon, now: u64) needs { std.sys.Env, std.sys.Random, std.os.Libc, scootkit.sys.Sys } {
+    let i: u64 = 0
+    while i < b.listings.len() {
+        let ended = b.listings[i].child.out >= 0 && drained(b.listings[i].child.out, mut b.listings[i].said)
+        if !ended && now < b.listings[i].until { i += 1; continue }
+        let l = b.listings.remove(i) catch { std.NotFound => return }
+        l.child.dismiss(mut b.leaving)
+        let shown = scootkit.words.debug(l.of.dir)
+        let parts = std.text.from_utf8_lossy(l.said).split("\0")
+        // Each has a NUL after it, so the last is empty.
+        let _ = parts.try_pop()
+        let result: std.Result<Vec<str>, str> = if parts.len() < 2 { .Err(if ended { "${shown} could not be read: the process that reads it ended early; nothing was changed" } else { "${shown} cannot be read: ${SILENT}; nothing was changed" }) } else if parts[0] != "ok" { .Err(parts[1].clone()) } else {
+            if parts[1] != "" { b.words.push(parts[1].clone()) }
+            .Ok(parts[2..].to_vec())
+        }
+        if l.conn is .Some(conn) { b.begin_slides(l, conn, result, now) } else { b.go_on(l, result, parts.len() >= 2) }
+    }
+}
+
+priv fn Daemon.begin_slides(mut b: Daemon, l: Listing, conn: u64, files: std.Result<Vec<str>, str>, now: u64) needs { std.sys.Random, scootkit.sys.Sys } {
+    match files {
+        .Err(why) => b.tell(conn, problem(why))
+        .Ok(files) => {
+            let s = Slideshow.start(l.of.clone(), l.wish.output.clone(), l.wish.entrance, files.clone(), now)
+            let w = s.wish(0)
+            w.made = l.wish.made
+            if l.stays {
+                b.slides = .Some(s)
+                // One that was asked for before is not to take its place.
+                for x in mut b.listings { if x.wish.made < l.wish.made { x.stays = false } }
+            }
+            b.trials.push(Trial { conn, wish: w, slides: .Some(l.of.dir.clone()) })
+        }
+    }
+}
+
+/// Shows the next file of a slideshow, if its folder is still there. `told`: it
+/// was said whether it is; else its disk is silent, or who looked was ended.
+priv fn Daemon.go_on(mut b: Daemon, l: Listing, files: std.Result<Vec<str>, str>, told: bool) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let runs = b.slides is .Some(s) && s.waits == l.wish.made
+    if runs { if b.slides.clone() is .Some(s) {
+        s.waits = 0
+        b.slides = .Some(s)
+    } }
+    match files {
+        .Ok(_) => b.adopt(l.wish.clone())
+        // Another time it may go well.
+        .Err(why) if !told => b.words.push("rotation: ${why}${if runs { "; trying again at the next step" } else { "" }}")
+        .Err(why) if runs => {
+            b.words.push("rotation: ${why}; stopping the slideshow")
+            b.slides = .None
+        }
+        .Err(_) => {}
+    }
+}
