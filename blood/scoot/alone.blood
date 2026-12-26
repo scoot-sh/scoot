@@ -43,7 +43,7 @@ priv fn Server.locker_busy(mut s: Server, now: u64) -> Option<u64> needs { std.o
     if now < since + STARTS_NS && s.locker_runs() { .Some(since + STARTS_NS) } else { .None }
 }
 
-priv fn Server.start_another(mut s: Server) needs { std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
+priv fn Server.start_another(mut s: Server) needs { std.sys.Fs, std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
     // One that hangs would be one more each time.
     if s.locker is .Some((pid, _)) { for c in s.children { if c.pid == pid { s.lock_fault = "`${s.options_of_lock()}` did not lock the session within ${STARTS_NS / 1_000_000_000} s."; c.end() } } }
     s.locker = .None

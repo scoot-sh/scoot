@@ -162,6 +162,7 @@ fn Xserver.is_up(x: Xserver) -> bool { x.life.is_running() }
 
 /// Starts it, with ends of ours to talk to it by.
 priv fn Server.start_x(mut s: Server) needs { Machine, std.Unsafe } {
+    let at = try { s.far.startable([s.xserver.program.clone()])?[0].clone() } catch { Refused { why } => { s.end_x(why); return } }
     let why: str = try {
         let (ours, theirs) = scoot.sys.pair()?
         let (wire, far) = scoot.sys.pair()?
@@ -174,7 +175,7 @@ priv fn Server.start_x(mut s: Server) needs { Machine, std.Unsafe } {
         let first = scootkit.proc.FILES
         let env: Vec<str> = ["WAYLAND_SOCKET=${first}"]
         for name in ["PATH", "XDG_RUNTIME_DIR"] { env.push("${name}=${std.os.env(name) ?? ""}") }
-        let argv: Vec<str> = [s.xserver.program.clone(), ":${s.xserver.number}", "-verbose", "-rootless", "-terminate", "-wm", "${first + 1}", "-displayfd", "${first + 2}", "-listenfd", "${first + 3}", "-listenfd", "${first + 4}"]
+        let argv: Vec<str> = [at, ":${s.xserver.number}", "-verbose", "-rootless", "-terminate", "-wm", "${first + 1}", "-displayfd", "${first + 2}", "-listenfd", "${first + 3}", "-listenfd", "${first + 4}"]
         let doors = s.xserver.doors
         let code: i32 = try { s.xserver.child = scootkit.proc.seclude(argv, env, [theirs, far, line, doors[0], doors[1]])?; 0 } catch { std.os.Errno { code } => code }
         for fd in [theirs, far, line] { scoot.sys.close(fd) }

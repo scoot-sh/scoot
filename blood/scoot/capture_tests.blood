@@ -227,15 +227,15 @@ priv fn drawn_in(fd: i32, n: u64) -> Vec<u8> needs { scoot.sys.Sys } {
 }
 
 test "pictures come out as the frame is, with and without the pointer" {
-    provide { scoot.sys.Sys, std.os.Libc, std.sys.Host } { pictures()? }
+    provide { scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc, std.sys.Host } { pictures()? }
 }
 
-priv fn pictures() needs { scoot.sys.Sys, std.os.Libc, std.sys.Fs } fails { std.os.Errno } {
+priv fn pictures() needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, scoot.sys.Sys, std.os.Libc, std.sys.Fs } fails { std.os.Errno } {
     let e = up()
     e.w.look.background = 0x8040_2010
     e.w.point(1, 200.0, 150.0)
     let painter = scoot.paint.Painter.new(400, 300)
-    let shapes = scootcursor.Cursors.new([], "", 0xfffc_fcfc)
+    let shapes = scootcursor.Cursors.new([], "", 0xfffc_fcfc, scootkit.reach.new())
     let files: Vec<i32> = []
     for _ in 0..4 { files.push(scoot.sys.sealed_not(480_000)?) }
     let (bare, dressed) = (e.camera(0), e.camera(1))
@@ -276,17 +276,17 @@ priv fn astray(fd: i32, frame: [u8]) -> u64 needs { scoot.sys.Sys } {
 }
 
 test "of a buffer that says where it is behind, only that and the news are written" {
-    provide { scoot.sys.Sys, scoot.sys.Mine, std.os.Libc, std.sys.Host } {
+    provide { scoot.sys.Sys, scoot.sys.Mine, scootkit.sys.Sys, std.os.Libc, std.sys.Host } {
         scoot.sys.survive_sigbus()?
         sparing()?
     }
 }
 
-priv fn sparing() needs { scoot.sys.Sys, std.os.Libc, std.sys.Fs } fails { std.os.Errno } {
+priv fn sparing() needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, scoot.sys.Sys, std.os.Libc, std.sys.Fs } fails { std.os.Errno } {
     let e = up()
     e.w.look.background = 0xff40_2010
     let painter = scoot.paint.Painter.new(400, 300)
-    let shapes = scootcursor.Cursors.new([], "", 0xfffc_fcfc)
+    let shapes = scootcursor.Cursors.new([], "", 0xfffc_fcfc, scootkit.reach.new())
     e.w.windows.clear()
     e.w.stack.clear()
     painter.draw(mut e.w)

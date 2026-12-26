@@ -1,5 +1,6 @@
 /// The pointer's shapes: Mocu's drawings and the machine's own cursor themes.
 Package {
     name: "scootcursor"
-    deps: [Dep { name: "scoot_common", source: .Path { path: "../scoot-common" } }]
+    ffi: Ffi {}
+    deps: [Dep { name: "scoot_common", source: .Path { path: "../scoot-common" } }, Dep { name: "scootkit", source: .Path { path: "../scootkit" }, allow_ffi: true }]
 }

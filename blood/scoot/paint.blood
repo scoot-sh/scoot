@@ -469,7 +469,7 @@ priv fn saturated(a: u32, b: u32) -> u32 {
 }
 
 /// Output `o` as a PNG file, with the pointer on it when `cursor`.
-pub fn Painter.png(mut p: Painter, mut w: scoot.world.World, o: u64, cursor: bool, mut shapes: scootcursor.Cursors) -> Vec<u8> needs { scoot.sys.Sys, std.sys.Fs } {
+pub fn Painter.png(mut p: Painter, mut w: scoot.world.World, o: u64, cursor: bool, mut shapes: scootcursor.Cursors) -> Vec<u8> needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.os.Libc, scoot.sys.Sys, std.sys.Fs } {
     if w.changed { p.draw(mut w) }
     p.face(w, o)
     let under = if cursor { p.stamp(mut w, mut shapes) } else { scoot.world.Rect {} }

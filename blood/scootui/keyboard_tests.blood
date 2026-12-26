@@ -34,6 +34,15 @@ priv const SHIFT: u32 = 1
 priv const LOCK: u32 = 2
 priv const DEAD: [u8] = b"<dead_acute> <e> : \"\xc3\xa9\" U00E9\n<dead_acute> <dead_acute> : \"\xc2\xb4\" U00B4\n"
 
+test "a keymap that is put together from the system's parts is read" {
+    provide { Xkb } {
+        let k = Keyboard.sparing("C", false)
+        assert k.learn(1, b"xkb_keymap { xkb_keycodes { include \"evdev\" }; xkb_types { include \"complete\" }; xkb_compat { include \"complete\" }; xkb_symbols { include \"pc+us\" }; };") is .None
+        k.close()
+        assert k.learn(1, b"xkb_keymap {") is .Some(_)
+    }
+}
+
 test "the clock may have a locale of its own" {
     provide { std.sys.Env.Test } {
         assert locale_of("LC_TIME") == "C"

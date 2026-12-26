@@ -2,7 +2,7 @@
 namespace scoot.paint
 
 /// With its tip at `x`, `y`, in pixels.
-fn Painter.draw_cursor(mut p: Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors, x: i64, y: i64) needs { scoot.sys.Sys, std.sys.Fs } {
+fn Painter.draw_cursor(mut p: Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors, x: i64, y: i64) needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.os.Libc, scoot.sys.Sys, std.sys.Fs } {
     if w.pointer_hidden() { return }
     if w.seat.cursor is .Shape(n) {
         let size = p.shape_size(w)

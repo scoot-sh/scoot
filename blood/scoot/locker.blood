@@ -8,7 +8,7 @@ const STARTS_NS: u64 = 10_000_000_000
 const HUSH_NS: u64 = 3_000_000_000
 
 /// Starts the locker, unless one is at work or still starting.
-fn Server.lock(mut s: Server) needs { std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } fails { Refused } {
+fn Server.lock(mut s: Server) needs { std.sys.Fs, std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } fails { Refused } {
     if s.world.guard.is_shut() && !s.world.guard.is_abandoned() { return }
     let now = std.sys.Clock.now()
     if s.locker is .Some((_, since)) && now - since < STARTS_NS && s.locker_runs() { return }
@@ -117,12 +117,12 @@ fn Server.mind_guard(mut s: Server) needs { Machine, std.Unsafe } {
 
 /// Switches an output off or on. If the session locks itself, the last light
 /// goes out only when it did.
-fn Server.power(mut s: Server, id: u64, on: bool) needs { std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys, scoot.sys.Sys, scoot.drm.Kernel } {
+fn Server.power(mut s: Server, id: u64, on: bool) needs { std.sys.Fs, std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys, scoot.sys.Sys, scoot.drm.Kernel } {
     if on { s.dark.retain { x => x != id } } else if s.keeps_light(id) { return }
     s.shine(id, on)
 }
 
-priv fn Server.keeps_light(mut s: Server, id: u64) -> bool needs { std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
+priv fn Server.keeps_light(mut s: Server, id: u64) -> bool needs { std.sys.Fs, std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
     if s.dark.contains(id) { return true }
     if s.options.idle == 0 || s.world.guard.is_shut() { return false }
     for o in s.world.outputs { if if o.id == id { !o.powered } else { o.powered && !s.dark.contains(o.id) } { return false } }

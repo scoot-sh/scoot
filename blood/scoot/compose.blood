@@ -4,6 +4,8 @@ namespace scoot.keys
 
 const COMPOSING: i32 = 1
 const DONE: i32 = 2
+/// A table that says to take the language's.
+priv const SYSTEMS: [u8] = b"include \"%L\"\n"
 
 /// The language, as the C library chooses it for what is typed.
 priv fn locale() -> str needs { std.sys.Env } {
@@ -16,18 +18,18 @@ priv fn locale() -> str needs { std.sys.Env } {
 
 /// Which two symbols of a layout make which sign. Only a dead key comes first:
 /// nothing else would wait for the second. Of two ways to one sign the first in
-/// the order of the keys.
-fn pairs_of(all: [u32], strokes: Map<u32, Stroke>) -> Map<u32, Pair> needs { Xkb, std.sys.Env } {
+/// the order of the keys. The user's own table is left out if it is `away`.
+fn pairs_of(all: [u32], strokes: Map<u32, Stroke>, away: bool) -> Map<u32, Pair> needs { Xkb, std.sys.Env } {
     let pairs: Map<u32, Pair> = Map.new()
     let deads: Vec<u32> = []
     for x in all { if strokes.contains(x) && is_dead(x) { deads.push(x) } }
     // Reading the table takes milliseconds.
     if deads.is_empty() { return pairs }
-    let context = Xkb.context(0)
+    let context = Xkb.context(1)
     if context == 0 { return pairs }
     let name = std.bytes.of_str(locale())
     name.push(0)
-    let table = Xkb.table(context, name, 0)
+    let table = if away { Xkb.table_of(context, SYSTEMS, std.ffi.CSize.from_u64(SYSTEMS.len()), name, 1, 0) } else { Xkb.table(context, name, 0) }
     Xkb.drop_context(context)
     if table == 0 { return pairs }
     let state = Xkb.composer(table, 0)

@@ -237,7 +237,7 @@ priv fn Lane.dress_hand(mut l: Lane, mut card: scoot.drm.Card, c: scoot.paint.Ca
 
 /// Gives the screen what is new in the best way it takes. `Gave.Nothing` with
 /// the lane gone: it takes none of them any more.
-fn Head.give(mut h: Head, mut card: scoot.drm.Card, mut g: scoot.glass.Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors, now: u64) -> Gave needs { Screen, std.sys.Fs } {
+fn Head.give(mut h: Head, mut card: scoot.drm.Card, mut g: scoot.glass.Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors, now: u64) -> Gave needs { std.sys.Env, std.sys.Clock, Screen, std.sys.Fs } {
     if now.saturating_sub(h.since) > scoot.monitor.LOST_NS { h.monitor.overdue() }
     if h.monitor.is_tired() && now >= h.rests { h.monitor.rest() }
     let moved = p.follow(mut h.hand, w, mut shapes).n > 0
