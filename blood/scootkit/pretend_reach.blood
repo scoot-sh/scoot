@@ -5,5 +5,5 @@ namespace scootkit.reach
 /// is silent, and known to be.
 pub fn pretend(at: str, program: str) -> Reach needs { std.sys.Fs } {
     let mounts = scootkit.mounts.parse("1 0 0:1 / / rw - ext4 x rw\n2 1 0:2 / ${at} rw - nfs4 x rw\n")
-    Reach { mounts, program: program.clone(), ms: 10_000, dead: if program == "" { ["2"].to_vec() } else { [] } }
+    Reach { mounts, program: program.clone(), ms: 10_000, dead: if program == "" { ["2"].to_vec() } else { [] }, fixed: true }
 }

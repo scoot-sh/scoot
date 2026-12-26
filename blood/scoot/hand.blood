@@ -14,7 +14,7 @@ pub struct Hand {
 
 pub fn Hand.new() -> Hand { Hand {} }
 
-priv fn Painter.track(mut p: Painter, w: scoot.world.World, mut shapes: scootcursor.Cursors) -> Track needs { std.sys.Fs } {
+priv fn Painter.track(mut p: Painter, w: scoot.world.World, mut shapes: scootcursor.Cursors) -> Track needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.os.Libc, std.sys.Fs } {
     let .Some(tip) = w.pointer_near(p.output) else { return Track {} }
     let all = p.pointer_box(w, mut shapes, tip.x, tip.y)
     let t = Track { at: all.both(scoot.world.Rect.sized(0, 0, p.width, p.height)), wide: all.width() }
@@ -35,10 +35,10 @@ pub fn Hand.look(h: Hand) -> u64 { h.shown.of }
 pub fn Painter.tip(p: Painter, w: scoot.world.World) -> Option<scoot.world.Tip> { w.pointer_near(p.output) }
 
 /// Whether it is not where the buffers have it.
-pub fn Painter.hand_moved(mut p: Painter, h: Hand, w: scoot.world.World, mut shapes: scootcursor.Cursors) -> bool needs { std.sys.Fs } { p.track(w, mut shapes) != h.shown }
+pub fn Painter.hand_moved(mut p: Painter, h: Hand, w: scoot.world.World, mut shapes: scootcursor.Cursors) -> bool needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.os.Libc, std.sys.Fs } { p.track(w, mut shapes) != h.shown }
 
 /// The parts of the screen that are new because of it.
-pub fn Painter.follow(mut p: Painter, mut h: Hand, w: scoot.world.World, mut shapes: scootcursor.Cursors) -> scoot.world.Damage needs { std.sys.Fs } {
+pub fn Painter.follow(mut p: Painter, mut h: Hand, w: scoot.world.World, mut shapes: scootcursor.Cursors) -> scoot.world.Damage needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.os.Libc, std.sys.Fs } {
     let d = scoot.world.Damage {}
     let t = p.track(w, mut shapes)
     if t == h.shown { return d }
@@ -50,6 +50,6 @@ pub fn Painter.follow(mut p: Painter, mut h: Hand, w: scoot.world.World, mut sha
 
 /// Puts the pointer on the frame, until `lift` with what this says. Not a matter of
 /// the `Hand`: a screen that refuses the frame may get a new one of those.
-pub fn Painter.lay(mut p: Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors) -> scoot.world.Rect needs { scoot.sys.Sys, std.sys.Fs } { p.stamp(mut w, mut shapes) }
+pub fn Painter.lay(mut p: Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors) -> scoot.world.Rect needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.os.Libc, scoot.sys.Sys, std.sys.Fs } { p.stamp(mut w, mut shapes) }
 
 pub fn Painter.lift(mut p: Painter, laid: scoot.world.Rect) { p.unstamp(laid) }

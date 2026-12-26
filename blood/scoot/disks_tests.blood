@@ -1,0 +1,92 @@
+/// A disk that does not answer costs what is on it, and never the desktop.
+namespace scoot.server
+
+/// Stands for the other processes: `silent` says of each file that its disk does not
+/// answer until there is a file beside it with `.back` at its end, and waits for that.
+priv const PLAYED: str = r#"#!/bin/sh
+if [ "$1" = --watch-reading ]; then
+  shift 3
+  for p; do if [ -e "$0.back" ]; then printf y; else printf n; fi; done
+  exit
+fi
+echo "$2" >> "$0.waits"
+while [ ! -e "$0.back" ]; do sleep .01; done
+"#
+
+priv fn silent(dir: str, at: str) -> Disks needs { std.sys.Fs, scootkit.sys.Sys } fails { std.sys.IoError, std.os.Errno } {
+    let path = "${dir}/played"
+    std.sys.Fs.write(path, std.bytes.of_str(PLAYED))?
+    scootkit.sys.Sys.chmod(std.bytes.of_str("${path}\0"), 0o700)?
+    Disks { reach: scootkit.reach.pretend(at, path) }
+}
+
+test "a config on a silent disk changes nothing, and is taken when the disk answers" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        for look in [false, true] {
+            let r = room("[layout]\ngap = 5\n")?
+            let dir = r.house.dir.clone()
+            r.house.server.path = .Some("${dir}/config.toml")
+            r.config("[layout]\ngap = 7\n")?
+            std.sys.Fs.make_dir_all("${dir}/state")?
+            r.house.server.state = .Some("${dir}/state")
+            r.house.server.far = silent(dir, if look { "${dir}/state" } else { "${dir}/config.toml" })?
+            for _ in 0..2 {
+                let said = r.reload()
+                assert said.contains("its disk does not answer") && said.contains("keeping the running config") && r.house.server.options.layout.gap == 5
+            }
+            for _ in 0..2 { r.house.run() }
+            assert r.house.server.options.layout.gap == 5
+            std.sys.Fs.write("${dir}/played.back", b"")?
+            let until = std.sys.Clock.now() + 20_000_000_000
+            while r.house.server.options.layout.gap == 5 && std.sys.Clock.now() < until {
+                std.sys.Clock.sleep(std.time.millis(5))
+                r.house.run()
+            }
+            assert r.house.server.options.layout.gap == 7 && r.house.server.far.waits.pid == 0
+            // One waited, however often it was asked.
+            assert std.text.split(std.sys.Fs.read_text("${dir}/played.waits")?, "\n").len() == 2
+            // It answers from now on, and nothing is missed.
+            assert r.reload() == "|" && r.house.server.far.waits.pid == 0 && !r.house.server.far.missed
+            r.close()
+        }
+    } }
+}
+
+test "a session begins without the settings on a silent disk" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("far") { d =>
+            std.sys.Fs.write("${d}/config.toml", b"[layout]\ngap = 7\n")?
+            std.sys.Fs.make_dir_all("${d}/state/scoot/look")?
+            std.sys.Fs.write("${d}/state/scoot/look/scoot.toml", b"[appearance]\nbackground_color = \"#ff0000\"\n")?
+            provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("XDG_STATE_HOME", "${d}/state")?) } {
+                for (at, gap, look) in [("none", 7i32, true), ("config.toml", 12, true), ("state", 7, false)] {
+                    let far = Disks { reach: scootkit.reach.pretend("${d}/${at}", "") }
+                    let (sheet, _) = first_look(true, mut far)
+                    assert sheet is .Some(_) == look
+                    assert first_options(.Some("${d}/config.toml"), sheet, mut far)?.layout.gap == gap && far.missed == (at != "none")
+                }
+            }
+        }?
+    }
+}
+
+test "a program is looked for on the disks that answer" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("far") { d =>
+            for p in ["far/one", "far/two", "near/two"] {
+                std.sys.Fs.make_dir_all("${d}/${std.path.parent(p) ?? ""}")?
+                std.sys.Fs.write("${d}/${p}", b"")?
+            }
+            provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("PATH", "${d}/far::${d}/near")?) } {
+                let all = Disks.new()
+                assert all.path_of("one") == .Some("${d}/far/one") && all.path_of("two") == .Some("${d}/far/two") && all.path_of("three") is .None
+                // As it was said: the program sees by which name it was called.
+                assert all.startable(["two", "x"])? == ["two", "x"] && all.startable(["three"])? == ["three"] && all.startable([])?.is_empty()
+                let some = Disks { reach: scootkit.reach.pretend("${d}/far", "") }
+                assert some.path_of("one") is .None && some.path_of("two") == .Some("${d}/near/two") && some.path_of("${d}/far/one") is .None
+                assert some.startable(["two", "x"])? == ["${d}/near/two", "x"]
+                assert (try { let _ = some.startable(["one"])?; "" } catch { Refused { why } => why }) == "one is not on a disk that answers"
+            }
+        }?
+    }
+}

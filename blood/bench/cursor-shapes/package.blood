@@ -2,5 +2,5 @@
 Package {
     name: "cursor_shapes"
     entry: "cursor_shapes.main"
-    deps: [Dep { name: "scootcursor", source: .Path { path: "../../scoot-cursor" } }]
+    deps: [Dep { name: "scootcursor", source: .Path { path: "../../scoot-cursor" }, allow_ffi: true }]
 }
