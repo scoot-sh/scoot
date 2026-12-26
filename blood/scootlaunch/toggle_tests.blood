@@ -68,3 +68,13 @@ test "with no descriptor left the door rests, and who waited there still closes 
         }?
     }
 }
+
+test "the sockets are the display's own, in the user's folder" {
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("WAYLAND_DISPLAY", "wayland-7")
+        let why = try { path()? } catch { No { why } => why }
+        assert why == "no XDG_RUNTIME_DIR: the panel needs a Wayland session"
+        std.sys.Env.Test.set("XDG_RUNTIME_DIR", "/run/me")
+        assert path()? == "/run/me/scootlaunch-wayland-7.sock" && looks_path()? == "/run/me/scootlaunch-looks-wayland-7.sock"
+    }
+}

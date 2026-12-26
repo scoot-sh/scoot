@@ -243,3 +243,58 @@ test "whatever comes in whatever order, at rest every pixel is a fresh panel's" 
         }?
     }
 }
+
+/// Its mark once all is at rest.
+priv fn Rig.look(mut r: Rig) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } fails { scootui.shell.Lost, No } {
+    assert r.rest()? && r.c.wrong == "" && r.app.end == .Not
+    " ${r.c.faces[0].mark()}"
+}
+
+/// The bench holds these pictures against Rust's, with real fonts; this says that they
+/// are still the same.
+test "a panel looks as it always did, whatever it is for" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("look") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let marks = ""
+                for (kind, look, rows, count, scale) in [(0u64, "", 8i64, 12u64, 120i64), (0, "afterglow", 8, 3, 180), (1, "linen", 5, 12, 150), (2, "", 5, 1, 240), (3, "afterglow", 5, 0, 120)] {
+                    let ends = scootkit.sys.pair()?
+                    let r = rig(Plan { kind, look: look.clone(), rows, count }, scootui.pretend.Compositor.new(ends.1, scale), ends)?
+                    marks.push(r.look()?)
+                    r.c.focus_on(r.id)
+                    for keys in [[44u32], [108], [103]] {
+                        for k in keys { r.c.key(k) }
+                        marks.push(r.look()?)
+                    }
+                    r.app.panel.error = "It failed"
+                    marks.push(r.look()?)
+                    r.close()
+                }
+                assert marks == " 9536871489675679091 12005350584571942963 3363806926786444091 12005350584571942963 15884076307636449578 9468713756142301024 4561043184543706781 3493020493910548232 4561043184543706781 5545071940694809892 6861479354322412821 9542531015878247710 5245279636805549942 9542531015878247710 17526260757522095663 11249613590981569105 11692403696580574925 11692403696580574925 11692403696580574925 2651726843508127072 37385828093957475 7338055959050621249 7338055959050621249 7338055959050621249 7338055959050621249"
+            }
+        }?
+    }
+}
+
+/// How it ends when `keys` are pressed with nothing listed that fits.
+test "enter runs the words that were typed, and nothing when there are none" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("look") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                for (typed, runs) in [([57u32, 57], false), ([44, 44], true)] {
+                    let ends = scootkit.sys.pair()?
+                    let r = rig(Plan { kind: 0, look: "", rows: 5, count: 0 }, scootui.pretend.Compositor.new(ends.1, 120), ends)?
+                    assert r.rest()?
+                    r.app.act(.TakeTyped, mut r.sh, r.id, mut r.turn)
+                    assert r.app.job is .None
+                    r.c.focus_on(r.id)
+                    for k in typed { r.c.key(k) }
+                    assert r.rest()?
+                    r.app.act(.TakeTyped, mut r.sh, r.id, mut r.turn)
+                    assert (r.app.job is .Some(_)) == runs
+                    r.close()
+                }
+            }
+        }?
+    }
+}

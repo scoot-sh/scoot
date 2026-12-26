@@ -296,7 +296,7 @@ priv fn App.hear(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.She
     }
 }
 
-priv fn App.act(mut a: App, did: scootlaunch.ui.Did, mut sh: scootui.shell.Shell, id: u32, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+fn App.act(mut a: App, did: scootlaunch.ui.Did, mut sh: scootui.shell.Shell, id: u32, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     let name = "scootlaunch"
     match did {
         .Nothing | .Changed => return

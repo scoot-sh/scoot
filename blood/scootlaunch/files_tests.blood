@@ -87,3 +87,25 @@ test "what a TryExec names must be a file that may be run" {
         }?
     }
 }
+
+test "names are in the first language that is set" {
+    provide { std.sys.Env.Test } {
+        for (key, raw) in [("LC_ALL", ""), ("LC_MESSAGES", "de_DE.UTF-8"), ("LANG", "fr_FR")] { std.sys.Env.Test.set(key, raw) }
+        assert Places.of(false).taste.locale.forms == scootkit.entry.Locale.of("de_DE.UTF-8").forms
+    }
+}
+
+test "what is kept of a file goes by the file as it is" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("launch") { d =>
+            std.sys.Fs.create_dir("${d}/applications")?
+            put("${d}/applications/a.desktop", "[Desktop Entry]\n")?
+            let found: Vec<Named> = []
+            let ix = Index {}
+            ix.walk("${d}/applications", mut found)
+            let near = Near {}
+            assert found.len() == 1 && near.mark(found[0]) != scootlaunch.kept.Mark {}
+            near.leave()
+        }?
+    }
+}

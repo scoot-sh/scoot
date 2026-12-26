@@ -114,3 +114,9 @@ test "a search once warm takes no memory" {
     for q in ["", "p", "pm", "og 1", "program 29"] { again(mut f, std.bytes.of_str(q), t) }
     assert f.found.len() == 21
 }
+
+test "a name and the actions below it are worth the same" {
+    let one = scootlaunch.entry.Entry { id: "a", name: "Fa", actions: [scootlaunch.entry.Action { id: "p", name: "x", exec: [] }] }
+    let two = scootlaunch.entry.Entry { id: "b", name: "Fb" }
+    assert order(Table.of([one, two], scootlaunch.history.History.new(), 0), "f") == "001"
+}

@@ -713,6 +713,13 @@ pub fn says(app: str, seed: u64) needs { std.sys.Stdio } { std.sys.Stdio.eprintl
 /// file that picture viewers read.
 pub fn Face.keep(f: Face, name: str) needs { std.sys.Env, std.sys.Fs } { keep_picture(name, f.width, f.height, f.picture) }
 
+/// A number that another picture will hardly have.
+pub fn Face.mark(f: Face) -> u64 {
+    let n: u64 = 0xcbf29ce484222325
+    for i in 0..f.picture.len() / 4 { n = (n ^ std.bytes.load_u32_le(f.picture, i * 4).to_u64()).wrapping_mul(0x100000001b3) }
+    n
+}
+
 /// The same for a picture of `width` by `height` pixels.
 pub fn keep_picture(name: str, width: i64, height: i64, picture: [u8]) needs { std.sys.Env, std.sys.Fs } {
     let dir = std.sys.Env.var("STORM_PICTURES") ?? ""

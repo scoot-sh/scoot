@@ -224,3 +224,57 @@ test "whatever comes in whatever order, at rest every pixel is a fresh gallery's
         }?
     }
 }
+
+/// The bench holds these pictures against Rust's, with real fonts; this says that they
+/// are still the same.
+test "a gallery looks as it always did, and puts on what it is asked for" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("s") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                stage(dir)?
+                scootui.pretend.paper(1)?
+                let layer = scoot_look.Reader.Launcher.path(scoot_look.state_folder(.None) ?? dir)
+                std.sys.Fs.write(layer, std.sys.Fs.read("${dir}/made/linen")?)?
+                let marks = ""
+                for scale in [120i64, 180] {
+                    let ends = scootkit.sys.pair()?
+                    let r = rig(dir, true, scootui.pretend.Compositor.new(ends.1, scale), ends)?
+                    for ask in [Ask.State, .Focus("nine"), .Focus("afterglow"), .Down(1), .Wallpaper("zone"), .Query("n"), .Query("zz")] {
+                        r.app.act(ask, r.sh) catch { No { why } => std.r#test.fail_msg(why) }
+                        assert r.rest()? && r.c.wrong == "" && r.app.end == .Not
+                        marks.push(" ${r.c.faces[0].mark()}")
+                        if ask == .Focus("afterglow") { assert std.sys.Fs.read(layer)? == std.sys.Fs.read("${dir}/made/afterglow")? && r.app.error is .None }
+                    }
+                    r.close()
+                }
+                assert marks == " 3522194717133558641 659641981226379025 10314253129579657628 633327464663956001 1019178704104478892 18121922283124694591 17828951350691820678 16357666911113818876 336175526710295755 11991560836049013024 13836937566621211796 9510965465573473090 7941918368059341031 2059573696874336058"
+            }
+        }?
+    }
+}
+
+test "agents ask and watch, only so many, and what they are told is passed on" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("s") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                stage(dir)?
+                let ends = scootkit.sys.pair()?
+                let r = rig(dir, true, scootui.pretend.Compositor.new(ends.1, 120), ends)?
+                r.server.limits = scootkit.control.Limits { subscribers: 2 }
+                assert r.rest()?
+                let out = "${dir}/said"
+                for (ask, good, want) in [("state", true, "{\"ok\":true,"), ("watch", true, "{\"ok\":true,"), ("watch", true, "{\"ok\":true,"), ("watch", false, "{\"error\":\"too many watchers\",\"ok\":false}\n"), ("dance", false, "{\"error\":\"unknown request")] {
+                    let call = scootkit.control.Call.to("${dir}/a", "${ask}\n")?
+                    for _ in 0..4 { r.pass(0)? }
+                    let file = std.os.into_raw(std.os.open(out, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_TRUNC | std.os.O_CLOEXEC, 0x180)?)
+                    assert hear(mut call, false, file) == (if good { 0u8 } else { 1 })
+                    std.os.close_quiet(std.os.from_raw(file))
+                    let said = std.sys.Fs.read_text(out)?
+                    if !said.starts_with(want) || !said.ends_with("\n") { std.r#test.fail_msg("${ask}: ${said}") }
+                    if ask != "watch" { call.close() }
+                }
+                r.close()
+            }
+        }?
+    }
+}

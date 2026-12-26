@@ -74,17 +74,17 @@ pub struct Index {
 
 priv struct Folder { path: str, id: str, depth: u64 }
 /// `folder` is how long the path of the folder it lies in is.
-priv struct Named { id: str, path: str, folder: u64 }
+struct Named { id: str, path: str, folder: u64 }
 
 /// Asks about one file after another of a folder, whose way is gone only once.
-priv struct Near { folder: str = "", file: i32 = -1 }
+struct Near { folder: str = "", file: i32 = -1 }
 
-priv fn Near.leave(mut n: Near) needs { std.os.Libc } {
+fn Near.leave(mut n: Near) needs { std.os.Libc } {
     if n.file >= 0 { std.os.close_quiet(std.os.from_raw(n.file)) }
     n.file = -1
 }
 
-priv fn Near.mark(mut n: Near, f: Named) -> scootlaunch.kept.Mark needs { std.os.Libc } {
+fn Near.mark(mut n: Near, f: Named) -> scootlaunch.kept.Mark needs { std.os.Libc } {
     try {
         let folder: view str = f.path[0..f.folder]
         if n.file < 0 || n.folder != folder {
@@ -146,7 +146,7 @@ fn index_at(p: Places, began: i64, most: u64) -> Index needs { std.os.Libc, scoo
 
 /// Every desktop file below `top`. Links are followed, for some systems have
 /// nothing else, and a folder is entered once however many lead to it.
-priv fn Index.walk(mut ix: Index, top: str, mut found: Vec<Named>) needs { std.os.Libc } {
+fn Index.walk(mut ix: Index, top: str, mut found: Vec<Named>) needs { std.os.Libc } {
     let been: Vec<(u64, u64)> = []
     let root = stat(top) catch { std.os.Errno { .. } => return }
     if root.kind != .Dir { return }
