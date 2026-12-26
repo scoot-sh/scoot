@@ -453,6 +453,7 @@ priv fn blow(seed: u64, steps: u64, dir: str, mut answer: Answer, mut tale: Vec<
         if kind.paper > 0 { scootui.pretend.paper(kind.paper)? }
         let ends = scootkit.sys.pair()?
         let c = scootui.pretend.Compositor.new(ends.1, [120i64, 120, 120, 240, 240, 360][t.pick(6)])
+        c.hoards = seed >= scootui.pretend.HOARDER
         // A smaller one has no room for the corner, and only a large one for all that it says.
         let size: (i64, i64) = [(1i64, 1i64), (1, 1), (1, 1), (1, 2), (1, 2), (2, 1), (2, 1), (4, 1)][t.pick(8)]
         c.shrink(size.0, if c.scale > 120 { 1 } else { size.1 })
@@ -476,7 +477,7 @@ priv fn blow(seed: u64, steps: u64, dir: str, mut answer: Answer, mut tale: Vec<
             if t.pick(3) == 0 { continue }
             let long = [0u64, 1, 16, 16, 40, 100, 250, 400, 2000, 11_000, 16, 60_000][t.pick(if t.pick(6) == 0 { 12 } else { 10 })]
             why = r.wait(mut answer, mut t, long)?
-            if done % 6 != 5 || why != "" || r.g.flow.ending() is .Some(_) { continue }
+            if done % 6 != 5 || why != "" || r.g.flow.ending() is .Some(_) || r.c.hoards { continue }
             why = r.rest(mut answer)?
             tale.push("at rest: ${r.g.flow.title()}, ${r.g.flow.field()}, ${r.g.controls.open}")
             if why == "" && r.g.flow.ending() is .None { why = r.compare(mut answer, dir)? }
@@ -497,7 +498,7 @@ test "whatever comes in whatever order, greetd alone lets in, and at rest every 
                 furnish(dir)?
                 let answer = Answer.plain()
                 defer answer.close()
-                let plays = scootui.pretend.plays([3u64, 30])
+                let plays = scootui.pretend.plays([3u64, 30, 1_000_000_000])
                 for seed in plays.seeds {
                     let tale: Vec<str> = []
                     scootui.pretend.says("scootgreet", seed)

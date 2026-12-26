@@ -23,7 +23,7 @@ priv fn wait(mut h: Head, card: scoot.drm.Card) needs { Room } {
 }
 
 test "a warm frame from the GPU to the screen takes no memory, with the pointer on a plane or drawn in" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, scoot.drm.Kernel, scoot_gl.Loader, scoot_gl.Driver } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, scoot.drm.Ioctl, scoot.drm.Kernel.Live, scoot_gl.Loader, scoot_gl.Driver } {
         let .Some(path) = std.sys.Env.var("SCOOT_TEST_CARD") else { return }
         let card = scoot.drm.Card.new(std.os.into_raw(std.os.open(path, 0x80002, 0)?))?
         let all = card.look(false)?

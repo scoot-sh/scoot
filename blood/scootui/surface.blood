@@ -70,6 +70,9 @@ struct Surface {
 /// Buffers a surface is drawn in by turns. A third one only when a slow
 /// compositor holds both.
 const BUFFERS: u64 = 2
+/// Those and the ones on their way out. A compositor that gives none back gets no
+/// more memory than that.
+const KEPT: u64 = 4
 /// Longer than any screen, short of overflow.
 const LONGEST: u32 = 32767
 
@@ -361,6 +364,7 @@ pub fn Shell.open(mut sh: Shell, id: u32, changed: scootui.draw.geom.Rect, once:
         let mine: u64 = 0
         for b in sh.surfaces[n].buffers { if !b.spent { mine += 1 } }
         if mine >= BUFFERS { return .None }
+        outgrown(mut sh, n)
         slot = .Some(new_buffer(mut sh, n, once)?)
     }
     let i = slot ?? 0
@@ -394,6 +398,18 @@ priv fn tidy(mut sh: Shell, n: u64) needs { scootkit.sys.Sys } {
         if !b.spent || b.busy { continue }
         end_object(mut sh, b.id, 0)
         if sh.surfaces[n].airs && b.file >= 0 && b.size > sh.surfaces[n].spare_size { put_by(mut sh, n, i) }
+        let_go(mut sh, n, i)
+        let _ = sh.surfaces[n].buffers.try_remove(i)
+    }
+}
+
+/// Makes room for one more: the oldest goes without being given back. It is not on
+/// screen, as that is one of the last two that were made. Its file is not used again:
+/// it may still be read.
+priv fn outgrown(mut sh: Shell, n: u64) needs { scootkit.sys.Sys } {
+    while sh.surfaces[n].buffers.len() >= KEPT {
+        let .Some(i) = sh.surfaces[n].buffers.find_index(|b| b.spent) else { return }
+        end_object(mut sh, sh.surfaces[n].buffers[i].id, 0)
         let_go(mut sh, n, i)
         let _ = sh.surfaces[n].buffers.try_remove(i)
     }

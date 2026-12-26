@@ -21,7 +21,7 @@ fn Room.reload_look(mut r: Room) -> str needs { Machine, std.Unsafe } {
 }
 
 test "a look is under the config at a reload, and a broken one changes nothing" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room("")?
         r.house.server.path = .Some("${r.house.dir}/config.toml")
         // There need be no config with a look.
@@ -43,7 +43,7 @@ test "a look is under the config at a reload, and a broken one changes nothing" 
 }
 
 test "a change of look leaves the rest of the config as it was last read" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room("")?
         assert r.reload_look().starts_with("refused: this session started with no resolvable config path")
         r.house.server.path = .Some("${r.house.dir}/config.toml")
@@ -63,7 +63,7 @@ test "a change of look leaves the rest of the config as it was last read" {
 }
 
 test "the colors of a new look take their time, and a reload of the same look none" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room("")?
         r.house.server.path = .Some("${r.house.dir}/config.toml")
         let slow = "[appearance]\nfocus_ring_active_color = \"#ff0000\"\n[wallpaper]\ntransition = \"fade\"\nduration-ms = \"60000\"\n"
@@ -105,7 +105,7 @@ test "a session's own state is a copy that goes with it" {
 }
 
 test "wrong wishes for another look are refused at once" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room("")?
         assert (try { r.house.server.change_look(1, "../x", .None)?; "" } catch { Refused { why } => why }).contains("a path is never a look")
         assert (try { r.house.server.change_look(1, "dusk", .None)?; "" } catch { Refused { why } => why }).starts_with("no look state directory")

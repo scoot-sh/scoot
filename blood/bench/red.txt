@@ -126,6 +126,7 @@ verdict log-lines.py: python3 log-lines.py $OLD $IT
 needs spare-letters.py (WIDE, a font with Chinese letters): python3 spare-letters.py $IT $FONT $WIDE
 verdict wear-live.sh: WEAR=afterglow SCOOT=$RUST/scoot bash wear-live.sh $OLD $IT $LOOKS $AT/out
 verdict wire-tap.py: python3 wire-tap.py $OLD $IT bare
+verdict wire-tap.py (hoards): python3 wire-tap.py $OLD $IT hoards
 verdict hostile/run.sh (control): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT control:empty_lines
 verdict hostile/run.sh (bus): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT bus:one,questions
 verdict hostile/run.sh (wire): SEED=1 SECONDS_EACH=5 KEEP=$AT bash hostile/run.sh $IT wire:layers_plain

@@ -135,7 +135,7 @@ fn House.is_clean(mut h: House, before: u64) -> str needs { Machine, std.Unsafe 
 }
 
 test "a window's pixels are on the frame and typed keys reach it" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let h = house()?
         let (fd, file) = h.guest(0xff123456)?
         assert h.server.world.windows.len() == 1 && h.pixel(12, 12) == 0x123456 && h.pixel(5, 5) == 0x141419 && h.pixel(10, 20) == 0x6ba6fa
@@ -159,7 +159,7 @@ test "a window's pixels are on the frame and typed keys reach it" {
 }
 
 test "a client that cuts its pool short is cut off, and the server lives" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let h = house()?
         let before = open_files()
         let (fd, file) = h.guest(0xff123456)?
@@ -179,7 +179,7 @@ test "a client that cuts its pool short is cut off, and the server lives" {
 }
 
 test "a client may go at any moment" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let h = house()?
         let before = open_files()
         let s = script()
@@ -201,7 +201,7 @@ test "a client may go at any moment" {
 }
 
 test "no damage to a client's bytes harms anyone else" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let h = house()?
         let before = open_files()
         let s = script()
@@ -230,7 +230,7 @@ test "no damage to a client's bytes harms anyone else" {
 }
 
 test "impossible sizes, stray descriptors and pipes end only their client" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let h = house()?
         let before = open_files()
         let m = scoot.sys.Message.new()
@@ -272,7 +272,7 @@ test "impossible sizes, stray descriptors and pipes end only their client" {
 }
 
 test "a client that never reads is cut off, and takes no more than a megabyte or so" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let h = house()?
         let before = open_files()
         let fd = h.call()?
@@ -295,7 +295,7 @@ test "a client that never reads is cut off, and takes no more than a megabyte or
 }
 
 test "a client that missed something goes, though it reads again" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let h = house()?
         let before = open_files()
         let fd = h.call()?
@@ -313,7 +313,7 @@ test "a client that missed something goes, though it reads again" {
 }
 
 test "a house full of clients turns the next away" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let h = house()?
         let before = open_files()
         // As many as programs a busy day has open.
@@ -330,7 +330,7 @@ test "a house full of clients turns the next away" {
 }
 
 test "a client that wants every pool there is leaves some for others" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let h = house()?
         let before = open_files()
         let fd = h.call()?
@@ -368,7 +368,7 @@ fn House.asks(mut h: House, line: str) -> str needs { Machine, std.Unsafe } fail
 }
 
 test "who waits for a still screen is answered in order, and not too soon" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let h = house()?
         let fd = std.os.into_raw(std.os.unix_connect("${h.dir}/ipc")?)
         let _ = scoot.sys.Sys.fcntl(fd, 4, 0x800)?
@@ -390,7 +390,7 @@ test "who waits for a still screen is answered in order, and not too soon" {
 }
 
 test "the control socket answers, and refuses in words" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let h = house()?
         let before = open_files()
         let (fd, file) = h.guest(0xff123456)?
@@ -413,7 +413,7 @@ test "the control socket answers, and refuses in words" {
 }
 
 test "no damage to a request harms the server" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let h = house()?
         let good = ["{\"type\":\"toast\",\"source\":\"x\",\"message\":\"y\",\"value\":4,\"max\":5}", "{\"type\":\"action\",\"action\":\"resize_floating\",\"id\":1,\"width\":300,\"height\":200}",
             "{\"type\":\"click\",\"x\":1.5,\"y\":2,\"button\":\"left\"}", "{\"type\":\"key\",\"combo\":{\"modifiers\":[\"super\"],\"key\":\"a\"}}", "{\"type\":\"shortcut_register\",\"app_id\":\"a\",\"shortcut_id\":\"b\"}"]
@@ -441,7 +441,7 @@ priv fn settle_both(mut h: House, mut g: House) needs { Machine, std.Unsafe } {
 
 test "scoot in scoot: pixels go out, keys and the pointer come in, and it can end" {
     provide { std.Unsafe, std.sys.Host, std.os.Libc } {
-        provide { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        provide { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
             let h = house()?
             let g = house()?
             let fd = h.call()?
@@ -492,7 +492,7 @@ test "scoot in scoot: pixels go out, keys and the pointer come in, and it can en
 }
 
 test "what a command complains of goes where the compositor's own words go" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let h = house()?
         let to = "${h.dir}/to"
         let why = h.server.start(["sh", "-c", "readlink /proc/$$$$/fd/2 > ${to}.new; mv ${to}.new ${to}"])
@@ -512,7 +512,7 @@ test "what a command complains of goes where the compositor's own words go" {
 
 test "the locker starts however many programs run" {
     provide { std.Unsafe, std.sys.Host, std.os.Libc } {
-        provide { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        provide { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
             let h = house()?
             for _ in 0..200 { assert h.server.start(["sleep", "30"]) == "" }
             h.server.options.lock = ["sleep", "30"]

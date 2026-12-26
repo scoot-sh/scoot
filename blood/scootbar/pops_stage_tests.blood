@@ -58,6 +58,8 @@ struct Compositor {
     /// Those the bar may not touch, and those it was told are gone.
     busy: Vec<u32> = []
     dead: Vec<u32> = []
+    /// Never gives a buffer back.
+    hoards: bool = false
     /// How many regions there ever were, and frames asked for.
     regions: u64 = 0
     asked: u64 = 0
@@ -349,7 +351,7 @@ fn Stage.play(mut s: Stage, mut p: Pops, mut t: std.Tape) needs { std.os.Libc, s
             let _ = s.say(mut p, popup, 0, size)?
             let _ = s.say(mut p, role, 0, [t.pick(1000).to_u32()])?
         }
-        1 => if s.c.busy.try_remove(t.pick(std.num.max(s.c.busy.len(), 1))) is .Some(buffer) { let _ = s.say(mut p, buffer, 0, [])? }
+        1 => if !s.c.hoards && s.c.busy.try_remove(t.pick(std.num.max(s.c.busy.len(), 1))) is .Some(buffer) { let _ = s.say(mut p, buffer, 0, [])? }
         2 => {
             let frames = std.mem.take(mut s.c.faces[f].frames)
             for frame in frames {

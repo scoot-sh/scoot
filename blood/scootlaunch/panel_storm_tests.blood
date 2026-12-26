@@ -207,6 +207,7 @@ priv fn blow(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.H
         let plan = Plan.of(mut t, ["afterglow", "linen", ""][seed % 3])
         let ends = scootkit.sys.pair()?
         let r = rig(plan, scootui.pretend.Compositor.new(ends.1, [120i64, 180, 240][t.pick(3)]), ends)?
+        r.c.hoards = seed >= scootui.pretend.HOARDER
         tale.push("kind ${plan.kind}, look ${plan.look}, scale ${r.c.scale}, ${plan.count} in ${plan.rows} rows")
         let why = ""
         while why == "" && done < steps && r.app.end == .Not {
@@ -215,7 +216,7 @@ priv fn blow(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.H
             if t.pick(3) == 0 { continue }
             let ms = [0u64, 1, 16, 16, 40, 100, 250, 400][t.pick(8)]
             why = r.wait(mut t, ms)?
-            if done % 6 != 5 || why != "" || r.app.end != .Not { continue }
+            if done % 6 != 5 || why != "" || r.app.end != .Not || r.c.hoards { continue }
             tale.push("at rest: typed ${std.text.from_utf8_lossy(r.app.panel.ui.line.view())}, ${r.app.panel.ui.list.chosen} of ${r.app.panel.ui.list.count}")
             why = if !r.rest()? { "it does not come to rest" } else if r.app.end != .Not { "" } else { r.compare()? }
             if r.c.wrong != "" { why = r.c.wrong.clone() }
@@ -231,7 +232,7 @@ test "whatever comes in whatever order, at rest every pixel is a fresh panel's" 
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
         std.r#test.with_temp_dir("storm") { dir =>
             provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
-                let plays = scootui.pretend.plays([0u64, 4, 10, 21, 51, 81])
+                let plays = scootui.pretend.plays([0u64, 4, 10, 21, 51, 81, 1_000_000_000])
                 for seed in plays.seeds {
                     let tale: Vec<str> = []
                     scootui.pretend.says("scootlaunch", seed)
