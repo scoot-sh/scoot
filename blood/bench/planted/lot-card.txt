@@ -384,3 +384,36 @@ ASTRAY_NS
 ====
     if !first.is_empty() { return }
 >>>>
+
+# The client with two buffers that draws only what is not seen (vkms-screens.py, beyond).
+
+<<<< scoot/stage.blood  # a buffer that was replaced unseen stays on the screen
+            if t.heads[i].lane is .Some(l) && s.painter.leaves_behind(id, l.feed, t.heads[i].monitor) { t.heads[i].monitor.nudge() }
+====
+>>>>
+
+<<<< scoot/feed.blood  # is_behind, never
+    for p in pieces { if p.image == key { return false } }
+    true
+====
+    for p in pieces { if p.image == key { return false } }
+    false
+>>>>
+
+<<<< scoot/feed.blood  # is_behind, always
+    for p in pieces { if p.image == key { return false } }
+    true
+====
+    key != 0
+>>>>
+
+<<<< scoot/monitor.blood  # lends, by what is on the screen and not by what comes
+pub fn Monitor.lends(m: Monitor) -> bool { if m.flies is .Some(x) { x.lends } else if m.shows is .Some(x) { x.lends } else { false } }
+====
+pub fn Monitor.lends(m: Monitor) -> bool { m.guests() > 0 }
+>>>>
+
+<<<< scoot/paint.blood  # leaves_behind, the first screen only
+    for x in p.others { if x.output == id { return f.is_behind(m, x.plan.shown) } }
+====
+>>>>
