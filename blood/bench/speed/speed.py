@@ -26,9 +26,15 @@ class Started(Exception): pass
 # A run that is ended from outside must still end what it started.
 stopped.on_term()
 
+def forget(path, done=set()):
+    """How a file came into the kernel's cache decides how much of it a page brings in: one program, written by the
+    linker or moved from another disk, held 10,914 or 11,918 KB. So each is read from the disk again, once."""
+    if path in done: return
+    done.add(path); fd = os.open(path, os.O_RDONLY); os.fsync(fd); os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED); os.close(fd)
 def program(who, name):
     path = DIRS[who] + "/" + OTHER.get(who, {}).get(name, name)
     if not os.access(path, os.X_OK): sys.exit("no program " + path)
+    forget(path)
     return path
 def children(pid):
     out = []

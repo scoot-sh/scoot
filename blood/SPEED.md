@@ -316,25 +316,35 @@ store drive each other out of it, and the same edit took 27 to 49 s.
 ### The order of functions, traced from what is shipped
 
 Two builds of the same code, in turns, with `order-cost.py`, 6 rounds: with the lists that were traced from builds with
-`--symbols` and from the start and a few actions, and with those traced from the shipped programs and a day's use. KB, each less in 6 of 6:
+`--symbols` and from the start and a few actions, and with those traced from the shipped programs and a day's use. KB, each
+less in 6 of 6 but where it says level:
 
 | | At rest | After use |
 |---|---|---|
-| Compositor | 10,533, 9,901 | with a window 12,875, 12,238 |
-| in a look | 12,545, 12,037 | with a window 14,836, 14,262 |
-| Bar | 2,878, 1,789 | 2,881, 1,793 |
-| in a look | 3,194, 2,490 | 3,194, 2,490 |
-| Wallpaper | 1,225, 756 | with a picture 1,353, 947; after transitions 1,704, 976 |
-| Launcher | 2,596, 2,187 | 3,010, 2,473 |
-| Gallery in a look | 14,947, 14,345 | 15,077, 14,473 |
-| Lock | 4,070, 4,008 | 4,133, 4,008 |
-| Notifications | 2,018, 1,065 | 2,402, 1,449 |
-| in a look | 2,282, 1,521 | 2,578, 1,874 |
-| Shortcuts portal | 500, 348 | 500, 348 |
+| Compositor | 10,783, 9,949 | with a window 13,190, 12,229 |
+| Bar | 3,094, 1,819 | 3,095, 1,820 |
+| Wallpaper | 1,300, 764 | with a picture 1,684, 957 |
+| Launcher | 3,330, 2,156 | 3,622, 2,445 |
+| Lock | 4,499, 4,118 | 4,560, 4,557, level |
+| Notifications | 2,301, 1,094 | 2,482, 1,466 |
+| Shortcuts portal | 498, 348 | 498, 349 |
+| Login screen, 5 rounds | 4,044, 3,261 | |
 
-The lock in a look is level (4,714 and 4,714): with the whole list it held 360 KB less there, but 35 KB more without a look, so
-the list is kept short (`SPARE` in `order.py`). A question by `scootctl` brings in 96 pages, not 124. The login screen, 10
-rounds before the merge: 3,733 and 3,328 KB. The first picture (30 rounds; the login 20) and every time that was measured are not to be told apart.
+In a look, some merges earlier: compositor 12,545 and 12,037, bar 3,194 and 2,490, gallery 14,947 and 14,345, notifications 2,282
+and 1,521. The lock in a look is level: with the whole list it held 360 KB less there, but 35 KB more without a look, so
+the list is kept short (`SPARE` in `order.py`). A question by `scootctl` brings in 96 pages, not 124. The first picture (30
+rounds; the login 20) and every time that was measured are not to be told apart. The launcher without any list holds 3,786: so
+does what `scripts/blood-build` makes. Rust's held 4,271 to 6,309 beside it.
+
+**When the lists are older than the code.** With those from before a merge that renamed 18 of the wallpaper's 831 names and brought
+49 new functions, 6 rounds, against new lists: as `link.sh` was, the compositor held 3 % more at rest, the bar 10 %, the
+wallpaper 59 %; now that it places new functions itself, 2 %, 7 % and 25 % (194 KB). What stays are functions that were there and
+did not run at the start when the list was traced, and do now: only a new trace knows them. After the next merge eight programs were
+level and the compositor, with 295 new functions, held 10 % more until it was traced again. Placing takes 0.11 s of the link of
+the compositor, the largest, in packages only, and saves the second link that an old list took.
+
+**One program, two numbers:** the same bytes held 10,914 KB written by the linker and 11,918 moved there from another disk.
+`speed.py` and `order-cost.py` now have each program read from the disk again first; then copies agree to the KB.
 
 Two rules came out of it. A buffer that is drawn whole is asked for with one `madvise`, not page by page. And a list of the
 order of functions is as old as the code: after a merge the notifier lacked 83 functions and held 0.8 MB more. So the
