@@ -344,6 +344,22 @@ on a real screen finds the screens at once, and whether the log says that a key 
 | a number off by one | 307 | 110 | 36 |
 | a comparison | 161 | 51 | 32 |
 
+## Questions about the lock that no test sees
+
+Each question in `scoot/` whether the session is locked was taken away once, 67 of them (2026-12-26). Most have a test and a
+planted bug (`bench/planted/lot-login.txt`). These ten make no difference today, each because something else keeps
+the lock as well; they stay as a second bolt:
+
+| Where | What else keeps it |
+|---|---|
+| `haul.blood`, `seize` and `haul_by_client` | Behind the lock no window lies under the pointer, and the lock lets go of every button |
+| `seat.blood`, `aim`; `outrank.blood`, `is_outranked` | The lock closes the menus |
+| `tether.blood`, `reach` and `stays_confined` | Only a surface of the locker's own could hold the pointer |
+| `locker.blood`, `hush` | The end of the lock ends the hush too, and behind it keys are never asked about it |
+| `locker.blood`, `mind_lock`, its first question | The lights that wait go off some lines below, in the same turn; only a line in the log would be wrong |
+| `pointer.blood`, `on_cover` | It only decides whether a resting pointer hides |
+| `stage.blood`, `play_screens` | `Guard.shown` does nothing unless the lock is just closing |
+
 ## Whole commands of `scoot look`
 
 `scootctl/looks/said/*.txt` has them word for word, one scene in each file, and `House.play` in `house_tests.blood` plays it

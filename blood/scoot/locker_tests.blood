@@ -144,13 +144,101 @@ test "behind a lock no program hears of its shortcut, and the key is the locker'
     } }
 }
 
-test "a picture that is asked for just as the session locks shows nothing of it" {
+/// What a client says that takes pictures of the output, with the pointer or
+/// without: a session, 17, and a buffer, 19; and where its file goes along.
+priv fn films(options: u32) -> (Vec<u8>, u64) {
+    let o = scoot.wire.Out {}
+    scoot.ask.wl_registry_bind(mut o, 2, 15, b"wl_output", 4, 13)
+    scoot.ask.wl_registry_bind(mut o, 2, 24, b"ext_output_image_capture_source_manager_v1", 1, 14)
+    scoot.ask.wl_registry_bind(mut o, 2, 25, b"ext_image_copy_capture_manager_v1", 1, 15)
+    scoot.ask.ext_output_image_capture_source_manager_v1_create_source(mut o, 14, 16, 13)
+    scoot.ask.ext_image_copy_capture_manager_v1_create_session(mut o, 15, 17, 16, options)
+    let at = o.bytes.len()
+    scoot.ask.wl_shm_create_pool(mut o, 5, 18, 0, 80_000)
+    scoot.ask.wl_shm_pool_create_buffer(mut o, 18, 19, 0, 200, 100, 800, 0)
+    (o.bytes, at)
+}
+
+priv fn film(mut o: scoot.wire.Out, id: u32) {
+    scoot.ask.ext_image_copy_capture_session_v1_create_frame(mut o, 17, id)
+    scoot.ask.ext_image_copy_capture_frame_v1_attach_buffer(mut o, id, 19)
+    scoot.ask.ext_image_copy_capture_frame_v1_capture(mut o, id)
+}
+
+test "a program that films gets nothing of the session once the lock was asked for" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        // The picture is asked for before the lock, after it, and long before,
+        // when it waits for something new; with the pointer and without.
+        for when in 0..3 { for options in [0u32, 1] {
+            let r = room("")?
+            let ground = r.house.server.world.ground()
+            let fd = scoot.sys.sealed_not(80_000)?
+            let (bytes, at) = films(options)
+            tell(mut r.message, r.guest, bytes, at, fd)
+            r.house.run()
+            assert r.corner() == ground
+            let seen: Vec<u8> = Vec.zeroed_u8(80_000)
+            let o = scoot.wire.Out {}
+            if when == 2 {
+                for id in [20u32, 21] {
+                    o.bytes.clear()
+                    o.passed.clear()
+                    film(mut o, id)
+                    r.says(o.bytes)
+                }
+                let _ = scoot.sys.Sys.pread(fd, mut seen, 0)?
+                assert std.bytes.load_u32_le(seen, 0) == ground
+                let _ = scoot.sys.Sys.ftruncate(fd, 0)?
+                let _ = scoot.sys.Sys.ftruncate(fd, 80_000)?
+                o.bytes.clear()
+                o.passed.clear()
+            }
+            if when == 0 { film(mut o, 20) }
+            let next: u32 = [21u32, 20, 22][when]
+            scoot.ask.wl_registry_bind(mut o, 2, 28, b"ext_session_lock_manager_v1", 1, next)
+            scoot.ask.ext_session_lock_manager_v1_lock(mut o, next, next + 1)
+            if when == 1 { film(mut o, 22) }
+            // All of it in one turn.
+            tell(mut r.message, r.guest, o.bytes, 0, -1)
+            r.house.server.pace = scoot.pace.Pace.new()
+            let _ = r.house.server.turn(mut r.house.turn, r.house.ready)
+            assert r.house.server.world.guard.is_shut() && r.house.server.world.ground() != ground
+            let _ = scoot.sys.Sys.pread(fd, mut seen, 0)?
+            let left: u64 = 0
+            for i in 0u64..20_000 { if std.bytes.load_u32_le(seen, i * 4) == ground { left += 1 } }
+            assert "${when} ${options} ${left}" == "${when} ${options} 0"
+            // It came, and shows the lock.
+            assert "${when} ${options} ${std.bytes.load_u32_le(seen, 0)}" == "${when} ${options} ${r.house.server.world.ground()}"
+            r.house.run()
+            scoot.sys.close(fd)
+            r.close()
+        } }
+    } }
+}
+
+test "a screenshot that comes with the lock shows nothing of the session" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room("")?
-        let before = r.corner()
-        r.house.server.world.shut()
-        let _ = r.house.server.obey(1, .Screenshot { output: .None, cursor: .Some(false) })?
-        assert before != 0xffff_0000 && r.corner() == 0xffff_0000
+        let fd = std.os.into_raw(std.os.unix_connect("${r.house.dir}/ipc")?)
+        let _ = scoot.sys.Sys.fcntl(fd, 4, 0x800)?
+        let m = scoot.sys.Message.new()
+        let ask = std.bytes.of_str("{\"type\":\"screenshot\",\"cursor\":false}\n")
+        let _ = m.send(fd, ask, -1)?
+        r.house.run()
+        let open = heard(fd) ?? []
+        // Both in one turn.
+        tell(mut r.message, r.guest, locks(), 0, -1)
+        let _ = m.send(fd, ask, -1)?
+        r.house.server.pace = scoot.pace.Pace.new()
+        let _ = r.house.server.turn(mut r.house.turn, r.house.ready)
+        assert r.house.server.world.guard.is_shut()
+        r.house.run()
+        let shut = heard(fd) ?? []
+        let _ = m.send(fd, ask, -1)?
+        r.house.run()
+        let later = heard(fd) ?? []
+        assert open.len() > 50 && shut.len() > 50 && shut != open && shut == later
+        scoot.sys.close(fd)
         r.close()
     } }
 }
