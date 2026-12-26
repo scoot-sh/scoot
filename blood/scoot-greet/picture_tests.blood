@@ -1,0 +1,123 @@
+/// What the login screen looks like, coarsely: a letter for each 16 by 16 pixels, how far
+/// they are from being of one color: "." is bare wallpaper, "z" a busy sign. That every
+/// pixel is Rust's too is what bench/greet-parity.sh sees; this sees at once that
+/// something is gone, or not where it was. One step more or less is no fault. After a
+/// change that is meant, the test prints the new one.
+namespace greet
+
+priv const TILE: i64 = 16
+
+/// The part from tile `x`, `y` on, `w` by `h` tiles.
+priv fn Stand.drawing(r: Stand, x: i64, y: i64, w: i64, h: i64) -> Vec<str> {
+    let (now, out) = (r.screen(), Vec<str>.new())
+    for row in y..y + h {
+        let line = ""
+        for tile in x..x + w {
+            let (mean, off): (i64, i64) = (0, 0)
+            for py in row * TILE..(row + 1) * TILE { for px in tile * TILE..(tile + 1) * TILE { mean += now[((py * 1280 + px) * 4 + 1).to_u64()].to_i64() } }
+            mean /= TILE * TILE
+            for py in row * TILE..(row + 1) * TILE { for px in tile * TILE..(tile + 1) * TILE { off += (now[((py * 1280 + px) * 4 + 1).to_u64()].to_i64() - mean).abs() } }
+            let i = std.num.min(off / (TILE * TILE * 2), 26).to_u64()
+            line.push(".abcdefghijklmnopqrstuvwxyz"[i..i + 1])
+        }
+        out.push(line)
+    }
+    out
+}
+
+priv fn strength(c: u8) -> i64 { if c == '.' { 0 } else { c.to_i64() - 96 } }
+
+priv fn looks(what: str, now: Vec<str>, was: [str]) needs { std.r#test.Asserts } {
+    let same = was.len() == now.len()
+    if same { for i in 0..now.len() {
+        let (a, b) = (std.bytes.of_str(now[i]), std.bytes.of_str(was[i]))
+        if a.len() != b.len() { same = false; break }
+        for k in 0..a.len() { if (strength(a[k]) - strength(b[k])).abs() > 1 { same = false } }
+    } }
+    if !same { std.r#test.fail_msg("${what} looks like this now:\n${std.text.join(now, "\n")}") }
+}
+
+/// The end of the clock, who signs in, and the card.
+priv const SHUT: [str; 22] = [
+    "..zzzz..fz.z...z..........",
+    "..kzzz.dzzzqz..z..........",
+    "..zzzzlz...z.dzyze........",
+    "..zzt......z.czzzc........",
+    "..........................",
+    "..........................",
+    "..........................",
+    "..aa......................",
+    ".avbozzzmbg...............",
+    "..aa.eeeca................",
+    "..........................",
+    "..aaaaaaaaaaaaaaaaaaa.....",
+    ".anqoqqa.............a....",
+    ".aedccd..............a....",
+    "...aaaaaaaaaaaaaaaaa......",
+    ".mwqwsrvtvtovtr...........",
+    "..........................",
+    "..........................",
+    "..........................",
+    "..........................",
+    "..........................",
+    "..........................",
+]
+
+/// The same with the list of people open, and its last line, for someone else, under the keys.
+priv const LIST: [str; 22] = [
+    "..zzzz..fz.z...z..........",
+    "..kzzz.dzzzqz..z..........",
+    "..zzzzlz...z.dzyze........",
+    "..zzt......z.czzzc........",
+    "..........................",
+    "..........................",
+    "..........................",
+    "..aa......................",
+    ".avbozzzmbg...............",
+    "..aa.eeeca................",
+    "..aaaabbbbbbbbbbbbbaaaaa..",
+    ".alzl..................a..",
+    ".azyzyzwzxzp...........a..",
+    ".alzl..................a..",
+    ".bgxg..................c..",
+    ".cymyzz................c..",
+    ".bgyg..................c..",
+    ".da....................h..",
+    ".e.q.tvue.............fh..",
+    ".da....................h..",
+    "..bbbbbbbbbbbbbbbbbbbbbb..",
+    "..........................",
+]
+
+/// The session and the button for sleep.
+priv const CORNER: [str; 5] = [
+    "....................",
+    "...aaeaabaha.ce.ac..",
+    "...bhyqjabzh.gg.ek..",
+    "....bbbb..ba.aa..a..",
+    "....................",
+]
+
+test "each part of the login screen is where it was, and as strong" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "${ANN}${BOB}", "[power]\nsuspend-command = [\"/bin/false\"]\n")?), std.sys.Clock.Test } {
+                std.sys.Fs.write("${dir}/data/wayland-sessions/two.desktop", b"[Desktop Entry]\nName=Another\nExec=start-two\n")?
+                let r = up_on(dir, 1280, 800)?
+                // It is always the same time here.
+                std.os.close_quiet(std.os.from_raw(r.g.clock_timer))
+                r.g.clock_timer = -1
+                let _ = r.g.clock.set(scootui.draw.clock.Local { hour: 9, minute: 41, weekday: 2, month: 3, day: 14 }, r.g.cycle)
+                for v in mut r.g.covers { v.on.owes.clock = true }
+                r.go(600)
+                looks("the card", r.drawing(5, 28, 26, 22), SHUT)
+                looks("the corner", r.drawing(60, 45, 20, 5), CORNER)
+                let row = r.g.trim.row_at
+                r.clicks(row)
+                r.types([108, 108])
+                looks("the list of people", r.drawing(5, 28, 26, 22), LIST)
+                r.close()
+            }
+        }?
+    }
+}

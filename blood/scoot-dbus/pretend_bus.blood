@@ -1,0 +1,146 @@
+/// For the tests of apps: a bus that is the test itself, on a socket of its own. It
+/// answers as a message bus, as the way to a screen reader that listens to everything,
+/// and as logind.
+namespace dbus
+
+pub struct Pretend {
+    priv path: str
+    priv door: i32
+    priv line: i32 = -1
+    priv said: u32 = 0
+    priv got: Vec<u8> = []
+    /// All that the screen reader heard: letters as they are, the rest as dots.
+    pub heard: str = ""
+    /// The reader hangs: it says nothing to a key.
+    pub hangs: bool = false
+    /// What logind was asked to do, each with whether it may ask for a password.
+    pub deeds: str = ""
+    /// The error logind answers with, "" if it does as it is told.
+    pub refuses: str = ""
+}
+
+pub fn Pretend.open(path: str) -> Pretend needs { std.os.Libc } fails { std.os.Errno } {
+    let door = std.os.into_raw(std.os.unix_listen(path, 4)?)
+    let _ = std.os.Libc.fcntl(door, 4, 0x800)?
+    Pretend { path: path.clone(), door }
+}
+
+pub fn Pretend.address(b: Pretend) -> str { "unix:path=${b.path}" }
+
+pub fn Pretend.close(mut b: Pretend) needs { std.os.Libc } {
+    dbus.sys.close(b.line)
+    dbus.sys.close(b.door)
+}
+
+// Bounded: 4 or 8, written at each call.
+priv fn pad(mut out: Vec<u8>, to: u64) { while out.len() % to != 0 { out.push_byte(0) } }
+
+priv fn text(mut out: Vec<u8>, s: str) {
+    pad(mut out, 4)
+    out.push_u32_le(s.len().to_u32())
+    out.push_str(s)
+    out.push_byte(0)
+}
+
+/// Answers call `serial`; `error` is the name of one, or "".
+priv fn Pretend.answer(mut b: Pretend, serial: u32, signature: str, body: [u8], error: str) needs { std.os.Libc } fails { std.os.Errno } {
+    let fields: Vec<u8> = []
+    fields.push_bytes([5, 1, 'u', 0])
+    fields.push_u32_le(serial)
+    if signature != "" {
+        pad(mut fields, 8)
+        fields.push_bytes([8, 1, 'g', 0, signature.len().to_u8()])
+        fields.push_str(signature)
+        fields.push_byte(0)
+    }
+    if error != "" {
+        pad(mut fields, 8)
+        fields.push_bytes([4, 1, 's', 0])
+        text(mut fields, error)
+    }
+    b.said += 1
+    let out: Vec<u8> = ['l', if error == "" { 2 } else { 3 }, 1, 1]
+    out.push_u32_le(body.len().to_u32())
+    out.push_u32_le(b.said)
+    out.push_u32_le(fields.len().to_u32())
+    out.push_bytes(fields)
+    pad(mut out, 8)
+    out.push_bytes(body)
+    std.os.write_raw_all(b.line, out)?
+}
+
+/// Takes in what came, and answers. False when nothing did.
+pub fn Pretend.serve(mut b: Pretend) -> bool needs { std.os.Libc } fails { std.os.Errno } {
+    if b.line < 0 {
+        let door = std.os.from_raw(b.door)
+        b.line = try { std.os.into_raw(std.os.unix_accept(door)?) } catch { std.os.Errno { .. } => -1 }
+        let _ = std.os.into_raw(move door)
+        if b.line < 0 { return false }
+        let _ = std.os.Libc.fcntl(b.line, 4, 0x800)?
+        b.got.clear()
+    }
+    let more = Vec.zeroed_u8(65_536)
+    let n = std.os.Libc.read(b.line, mut more) ?? -1
+    if n < 0 { return false }
+    if n == 0 {
+        dbus.sys.close(b.line)
+        b.line = -1
+        return true
+    }
+    b.got.push_bytes(more.view_range(0, n.to_u64()))
+    if b.got.view_of().starts_with(b"\0AUTH") || b.got.view_of().starts_with(b"DATA") {
+        std.os.write_raw_all(b.line, std.bytes.of_str(if b.got[0] == 0 { "DATA\r\n" } else { "OK 0123\r\n" }))?
+        b.got.clear()
+        return true
+    }
+    if b.got.view_of().starts_with(b"BEGIN\r\n") { b.got = b.got.view_range(7, b.got.len()).to_vec() }
+    let at: u64 = 0
+    while at + 16 <= b.got.len() {
+        let (body, serial, fields) = (std.bytes.load_u32_le(b.got, at + 4).to_u64(), std.bytes.load_u32_le(b.got, at + 8), std.bytes.load_u32_le(b.got, at + 12).to_u64())
+        let head = (16 + fields + 7) / 8 * 8
+        if at + head + body > b.got.len() { break }
+        let whole = b.got.view_range(at, at + head + body).to_vec()
+        at += head + body
+        b.take(whole, head, serial)?
+    }
+    b.got = b.got.view_range(at, b.got.len()).to_vec()
+    true
+}
+
+priv fn Pretend.take(mut b: Pretend, whole: [u8], head: u64, serial: u32) needs { std.os.Libc } fails { std.os.Errno } {
+    let shown: Vec<u8> = []
+    for c in whole { shown.push_byte(if c >= 0x20 && c < 0x7f { c } else { '.' }) }
+    let words = std.text.from_utf8_lossy(shown)
+    let body: Vec<u8> = []
+    if whole[1] == 4 { b.heard.push(words) } else if whole[1] != 1 {} else if words.contains(".Hello.") {
+        text(mut body, ":1.7")
+        b.answer(serial, "s", body, "")?
+    } else if words.contains(".GetAddress.") {
+        text(mut body, b.address())
+        b.answer(serial, "s", body, "")?
+    } else if words.contains(".Embed.") {
+        text(mut body, ":1.1")
+        text(mut body, "/org/a11y/atspi/accessible/root")
+        b.answer(serial, "(so)", body, "")?
+    } else if words.contains(".GetRegisteredEvents.") {
+        // One: how long the list is, and to where its first begins.
+        body.push_bytes([0u8; 8])
+        text(mut body, ":1.9")
+        text(mut body, "object:")
+        let size = (body.len() - 8).to_u8()
+        body[0] = size
+        b.answer(serial, "a(ss)", body, "")?
+    } else if words.contains(".NotifyListenersSync.") {
+        // The reader did not take the key for itself.
+        b.heard.push(words)
+        if b.hangs { return }
+        b.answer(serial, "b", [0u8; 4], "")?
+    } else if words.contains(".Can") && words.contains("login1.Manager") {
+        text(mut body, "yes")
+        b.answer(serial, "s", body, "")?
+    } else if words.contains("login1.Manager") {
+        for deed in ["Suspend", "Reboot", "PowerOff"] { if words.contains(".${deed}.") { b.deeds.push("${deed} ${whole[head] != 0}; ") } }
+        let refuses = b.refuses.clone()
+        b.answer(serial, "", body, refuses)?
+    } else if whole[2] & 1 == 0 { b.answer(serial, "", body, "")? }
+}

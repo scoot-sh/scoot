@@ -1,0 +1,49 @@
+/// The supervisor with a shell in the place of cage and the login screen.
+namespace greet
+
+/// Why a text login follows when cage does `line`, with its signs on descriptor 3.
+priv fn after(line: str, startup: u64) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let ends: [u8; 8] = [0; 8]
+    let _ = scootkit.sys.Sys.pipe2(mut ends, 0x80800)?
+    let (ours, theirs) = (std.bytes.load_u32_le(ends, 0).to_i32(), std.bytes.load_u32_le(ends, 4).to_i32())
+    let cage = scootkit.proc.host(["sh", "-c", line.clone()], [], [], theirs, -1)?
+    std.os.close_quiet(std.os.from_raw(theirs))
+    let why = watch(mut cage, ours, startup)
+    std.os.close_quiet(std.os.from_raw(ours))
+    cage.end()
+    let _ = cage.over(true)
+    why
+}
+
+test "a login screen that is dark, hangs, crashes or closes ends in a text login, and one that signed in does not" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        for (line, want) in [
+            ("printf +S >&3", ""), ("printf + >&3; printf S >&3; exit 9", ""), ("exit 0", "the login screen closed without a login"), ("printf + >&3; exit 3", "the login screen exited with status 3")
+            ("exit 134", "the login screen exited with status 134 (signal 6)"), ("kill -9 $$$$", "cage was killed by signal 9")
+        ] {
+            let why = after(line, 60_000)?
+            if why != want { std.r#test.fail_msg("${line}: ${why}") }
+        }
+        // It would end by itself, but nobody waits for that.
+        for line in ["sleep 5", "exec 3>&-; sleep 5"] { assert after(line, 40)? == "no first frame within 0 s" }
+    }
+}
+
+test "why a program cannot be run is said before it is tried" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("run") { dir =>
+            std.sys.Fs.write("${dir}/plain", b"x")?
+            assert unrunnable(dir) == "not a file" && unrunnable("${dir}/none") == worded(std.os.Errno { code: std.os.ENOENT }) && unrunnable("${dir}/plain") == worded(std.os.Errno { code: 13 })
+            assert unrunnable("/proc/self/exe") == ""
+        }?
+    }
+}
+
+test "the screen reader starts only for the login screen that asked for it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let parent = scootkit.sys.Sys.getppid()
+        assert become_reader(parent + 1, ["/no/such/reader"]) == 1
+        assert become_reader(parent, []) == 127 && become_reader(parent, ["/no/such/reader"]) == 127
+        let _ = scootkit.sys.Sys.prctl(1, 0, 0, 0, 0)?
+    }
+}

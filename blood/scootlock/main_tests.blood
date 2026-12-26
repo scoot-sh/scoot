@@ -1,0 +1,11 @@
+namespace scootlock
+
+test "with no word it is the locker, and only by one name the reader's stage" {
+    assert !is_stage([]) && !is_stage(["--check"]) && !is_stage(["x", stage.NAME]) && is_stage([stage.NAME])
+}
+
+test "the password checker is the one beside the locker, and none that a folder of the user's could hold" {
+    assert in_folder_of("/opt/scoot/bin/scootlock") == "/opt/scoot/bin/scootlock-check" && in_folder_of("/scootlock") == "/scootlock-check"
+    // Nobody says where the locker is: at least no folder that happens to be the current one.
+    assert in_folder_of("") == "/scootlock-check"
+}

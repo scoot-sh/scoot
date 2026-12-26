@@ -273,6 +273,8 @@ test "what is shown while it checks, waits and rests" {
     }
     assert l.shown(at(12_001)) == .Lockout { seconds: 2 } && l.next(at(12_001)) == .Some(at(13_001))
     assert l.shown(at(13_001)) == .Lockout { seconds: 1 } && l.next(at(13_500)) == .Some(at(14_001))
+    // To the nanosecond when it ends: look again now.
+    assert l.next(at(14_001)) == .Some(at(14_001))
     let _ = l.step(.Typed { filled: true }, at(13_000))
     assert l.step(.Enter, at(13_900)) is .Nothing && !l.may_again(at(13_900))
     // The ten seconds count from the end of the wait.

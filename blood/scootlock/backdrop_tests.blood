@@ -1,13 +1,13 @@
 namespace scootlock.backdrop
 
 test "the index names files right beside it, and nothing else" {
-    let index = "DP-1\t/r/l/a.png\nDP-2\t/r/l/../b.png\nDP-3\t/r/l/.png\nDP-4\t/etc/x.png\nDP-5\t/r/l/.h.png\nDP-6\t/r/l/c.jpg\nDP-7 /r/l/a.png\nDP-8\t/r/l/ok 1.png"
+    let index = "DP-1\t/r/l/a.png\nDP-2\t/r/l/../b.png\nDP-3\t/r/l/.png\nDP-4\t/etc/x.png\nDP-5\t/r/l/.h.png\nDP-6\t/r/l/c.jpg\nDP-7 /r/l/a.png\nDP-8\t/r/l/ok 1.png\nDA\t/r/l/a\u{1}.png\nDB\t/r/l/a\u{7f}.png\nDC\t/r/l/a/b.png"
     assert pick(index, "/r/l", "DP-1") == "/r/l/a.png" && pick(index, "/r/l", "DP-8") == "/r/l/ok 1.png"
-    for bad in ["DP-2", "DP-3", "DP-4", "DP-5", "DP-6", "DP-7", "DP-9", ""] { assert pick(index, "/r/l", bad) == "" }
+    for bad in ["DP-2", "DP-3", "DP-4", "DP-5", "DP-6", "DP-7", "DP-9", "DA", "DB", "DC", ""] { assert pick(index, "/r/l", bad) == "" }
 }
 
 test "a display's name is made a file's" {
-    assert tame("wayland-1") == "wayland-1" && tame("/run/x/way land") == "way_land" && tame("a/") == ""
+    assert tame("wayland-1") == "wayland-1" && tame("/run/x/way land") == "way_land" && tame("a/") == "" && tame("AZaz09._-") == "AZaz09._-" && tame("@[`{:") == "_____"
 }
 
 test "a picture is read only where scootbg would put one" {
@@ -21,6 +21,11 @@ test "a picture is read only where scootbg would put one" {
         assert load(dir, "B").why == "the backdrop for B: ${dir}/gone.png: cannot be read; using the look's color"
         assert load(dir, "C").why == "the backdrop for C: ${dir}/link.png: cannot be read; using the look's color"
         assert load(dir, "D").why == ""
+        // One that is empty, and one of many pieces.
+        std.sys.Fs.write("${dir}/index", b"")?
+        assert load(dir, "A").why == ""
+        std.sys.Fs.write("${dir}/index", std.bytes.of_str("B\t${"x".repeat(60_000)}\nA\t${dir}/bad.png\n"))?
+        assert load(dir, "A").why != ""
     }
 }
 

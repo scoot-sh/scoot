@@ -5,12 +5,16 @@ namespace greet
 /// The most a name takes, and the rows' height, before scaling.
 const NAME_ROOM: i64 = 256
 const MENU_ROW: i64 = 48
+priv const MENU: i64 = 360
 priv const GAP: i64 = 12
 
 /// The room for words in a row of the list.
 fn menu_room(p: scootui.draw.control.Paint, width: i64, chosen: bool) -> i64 {
     scootui.draw.geom.less(width, 2 * p.px(10) + p.px(32) + p.px(GAP) + (if chosen { p.px(16) + p.px(GAP) } else { 0 }))
 }
+
+/// The most a line may take in the row and in the list, chosen or not.
+fn line_room(p: scootui.draw.control.Paint) -> i64 { std.num.min(p.px(NAME_ROOM), menu_room(p, inside_of(p, scootui.draw.geom.Rect { x: 0, y: 0, w: p.px(MENU), h: 0 }).w, true)) }
 
 /// The rows of a list, without the space around them.
 fn inside_of(p: scootui.draw.control.Paint, menu: scootui.draw.geom.Rect) -> scootui.draw.geom.Rect {
@@ -33,7 +37,7 @@ fn Greeter.place_people(mut g: Greeter) -> bool {
     wide = std.num.min(wide, p.px(NAME_ROOM))
     let row = scootui.draw.geom.Rect { x: scootui.draw.geom.less(x, pad), y: scootui.draw.geom.less(y, pad), w: pad + d + 3 * p.px(GAP) + wide + p.px(16), h: d + 2 * pad }
     let rows = std.num.min(g.controls.people.rows, g.trim.called.len() + 1).to_i64()
-    let menu = scootui.draw.geom.Rect { x, y: y + d + p.px(GAP), w: p.px(360), h: 2 * p.px(6) + rows * p.px(MENU_ROW) }
+    let menu = scootui.draw.geom.Rect { x, y: y + d + p.px(GAP), w: p.px(MENU), h: 2 * p.px(6) + rows * p.px(MENU_ROW) }
     g.trim.row_at = row
     g.trim.menu_at = menu
     let all = scootui.draw.geom.NONE

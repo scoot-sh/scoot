@@ -1,0 +1,17 @@
+# Bugs of the lock and the login screen that were drawn by lot or found by their walks.
+
+<<<< scoot-greet/flow.blood  # Flow.leave
+        f.ask(now)
+    } else { f.restart() }
+====
+        f.ask(f.heard)
+    } else { f.restart() }
+>>>>
+
+<<<< scoot-greet/flow.blood  # Flow.leave
+        f.ask(now)
+    } else { f.restart() }
+====
+        f.asked = now
+    } else { f.restart() }
+>>>>

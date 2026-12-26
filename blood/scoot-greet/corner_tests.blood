@@ -53,7 +53,8 @@ test "wherever the card is, the corner is off it and on the window" {
         let c = Corner { scale, w, width, height, inset: scaled(scale, INSET), left: roll(mut rng, 2) == 1, top: roll(mut rng, 2) == 1 }
         let chip = roll(mut rng, 4) > 0
         c.lay(.Some(card), chip)
-        if !c.shown { counts[3] += 1; continue }
+        // Anything there is to see is better than nothing.
+        if !c.shown { assert c.worth(chip) == 0; counts[3] += 1; continue }
         counts[0] += 1
         if c.chip_shown { counts[1] += 1 }
         if !c.names { counts[4] += 1 }
@@ -84,6 +85,8 @@ test "the list of sessions stays on the window" {
         if rows > 1 { assert list.y >= 0 && list.bottom() <= height; lists += 1 }
         assert list.x >= 0 && list.right() <= width
         for k in 0..rows { assert holds_all(list, c.list_row(list, k.to_i64())) }
+        // As much room below the last row as above the first.
+        assert c.list_row(list, 0).y - list.y == 8 && list.bottom() - c.list_row(list, rows.to_i64() - 1).bottom() == 8
     }
     assert lists > 1_000
 }
@@ -98,5 +101,37 @@ test "a large output has room for all of it, and what was refused ends before th
         // 1000 less two insets, the card and the space beside it.
         narrow.lay(.Some(scootui.draw.geom.Rect { x: if left { 300 } else { 0 }, y: 0, w: 700, h: 1080 }), true)
         assert narrow.refused == 252
+    }
+}
+
+test "a question keeps its words down to the width where its glow touches the edge" {
+    let w = Widths { tips: [70; 3], asks: [150; 3], does: [80; 3], cancel: 70, name: 210, line: 17 }
+    for width in 100i64..1200 {
+        let c = Corner { scale: 1.0, w, width, height: 800, inset: 24, left: false }
+        c.lay(.None, false)
+        if c.short || !c.shown { continue }
+        assert c.spots(0, .Some(.Restart), 0).question is .Some((_, q)) && c.grow(q.capsule).x == 0
+        return
+    }
+    std.r#test.fail_msg("no width has room for the words")
+}
+
+test "the session's button is as wide as its icon, its name, the arrow and the space around them" {
+    let w = Widths { tips: [70; 3], asks: [150; 3], does: [80; 3], cancel: 70, name: 210, line: 17 }
+    let c = Corner { scale: 1.0, w, width: 1920, height: 1080, inset: 24, left: false }
+    c.lay(.None, true)
+    assert c.chip_width(100, true) == 18 + 100 + 20 + 14 && c.chip_width(100, false) == 18 + 100 + 14 && c.chip_width(300, false) == 18 + 210 + 14
+}
+
+test "what was refused has the width between the insets, and all of it where the card only touches its line" {
+    let w = Widths { tips: [70; 3], asks: [150; 3], does: [80; 3], cancel: 70, name: 210, line: 17 }
+    let c = Corner { scale: 1.0, w, width: 400, height: 800, inset: 24, left: false }
+    c.lay(.None, false)
+    assert c.refused == 400 - 2 * 24
+    let line = 1080 - 24 - (c.lift(2) - 8)
+    for (y, wide) in [(line + scootui.draw.control.SIDE, 400i64), (line + scootui.draw.control.SIDE - 1, 52)] {
+        let c = Corner { scale: 1.0, w, width: 1000, height: 1080, inset: 24, left: false }
+        c.lay(.Some(scootui.draw.geom.Rect { x: 0, y, w: 900, h: 1080 - y }), false)
+        assert std.num.max(c.refused, 52) == wide
     }
 }

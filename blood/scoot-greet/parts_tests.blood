@@ -1,0 +1,97 @@
+/// Small things the login screen and its supervisor say.
+namespace greet
+
+test "Space presses a button, with the keypad's as well, but not with Ctrl" {
+    let none: [u8] = b""
+    for k in [0x20u32, 0xff80] { assert key_of(k, false, b" ", false) == .Space && key_of(k, true, none, false) == .Text }
+    assert key_of('A', false, b"A", true) == .Letter('a') && key_of('A', false, b"A", false) == .Text
+}
+
+test "a person is read out with what tells them from their namesake" {
+    let out: Vec<u8> = []
+    Listed { title: "Ann", line: "ann2" }.say(mut out)
+    Listed { title: " Bob" }.say(mut out)
+    assert out.view_of().eq(b"Ann (ann2) Bob")
+}
+
+test "the hint about the layout names the keys that change it where they are known" {
+    assert layout_hint("German", "") == "Layout: German" && layout_hint("German", "Super+Space") == "Layout: German · Super+Space to switch"
+}
+
+test "a check in a row of people takes its own room and a gap" {
+    let p = scootui.draw.control.Paint.new(scootui.draw.look.Look.default(), 1.0)
+    assert menu_room(p, 348, false) == 348 - 64 && menu_room(p, 348, true) == 348 - 64 - 28 && menu_room(p, 50, true) == 0
+    assert line_room(p) == 256
+    // Rounded one by one, the list has a little less.
+    assert line_room(scootui.draw.control.Paint.new(scootui.draw.look.Look.default(), 1.25)) == 318
+}
+
+test "the line to the supervisor is a descriptor, no standard stream, and open" {
+    provide { std.os.Libc } {
+        assert kept(0) == "is not a file descriptor"
+        for fd in [1i32, 2] { assert kept(fd) == "names a standard stream" }
+        assert kept(1000) != ""
+        for text in ["", "x", "9x", "-9", "4294967296"] { assert pid(text) == 0 }
+        assert pid("907") == 907
+    }
+}
+
+test "the kernel ends the login screen when its parent goes, and at once" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let sig: [u8; 4] = [0; 4]
+        assert stay_with_parent()
+        let _ = scootkit.sys.Sys.prctl(2, scootkit.sys.address_of(sig), 0, 0, 0)?
+        // SIGKILL: nothing it holds needs an orderly end, and one that hangs ends too.
+        assert sig[0] == 9
+        let _ = scootkit.sys.Sys.prctl(1, 0, 0, 0, 0)?
+    }
+}
+
+test "a login screen that writes a pipe full is heard, and lives" {
+    provide { std.os.Libc, scootkit.sys.Sys } {
+        let ends: [u8; 8] = [0; 8]
+        let _ = scootkit.sys.Sys.pipe2(mut ends, 0x800)?
+        let (from, to) = (std.bytes.load_u32_le(ends, 0).to_i32(), std.bytes.load_u32_le(ends, 4).to_i32())
+        let v = Vigil.new(10, 0)
+        assert v.hear(from) && v.phase == .Dark
+        let page = Vec.zeroed_u8(4096)
+        // As much as is read at once.
+        for _ in 0..16 { assert std.os.Libc.write(to, page)? == 4096 }
+        assert v.hear(from) && v.phase == .Lit
+        assert std.os.Libc.write(to, SIGNED_IN)? == 1 && v.hear(from) && v.phase == .Closing
+        std.os.close_quiet(std.os.from_raw(to))
+        assert !v.hear(from)
+        std.os.close_quiet(std.os.from_raw(from))
+    }
+}
+
+test "what PAM asks for names the field, with or without a colon" {
+    for (asked, want) in [("Password: ", "Password"), ("Token", "Token"), ("PIN : ", "PIN"), (": ", ""), ("", ""), ("Clé", "Clé")] { assert label(asked) == want }
+}
+
+test "answers come from a pipe or a file that can be read, and from nothing else" {
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("answers") { dir =>
+            std.sys.Fs.write("${dir}/file", b"x")?
+            for (path, how, want) in [(dir.clone(), 0i32, "a directory"), ("${dir}/file", 1, "open for writing only"), ("${dir}/file", 0x20_0000, "an O_PATH descriptor"), ("${dir}/file", 0, "")] {
+                let fd = std.os.into_raw(std.os.open(path, how, 0)?)
+                let why = try { let _ = answers(.Some(fd.to_u32()))?; "" } catch { Useless { why } => why }
+                std.os.close_quiet(std.os.from_raw(fd))
+                assert why == (if want == "" { "" } else { "--answers-fd ${fd} is ${want}; answers come from a pipe, a socket or a file" })
+            }
+        }?
+    }
+}
+
+test "a password that the kernel does not keep to itself is told of" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, secret.line.Pages, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("weak") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "")?.set("WAYLAND_DISPLAY", "${dir}/none")?), std.sys.Clock.Test } {
+                let kept = log_begins("${dir}/log")?
+                let why = try { let g = made("${dir}/etc/greet.toml", "${dir}/greetd", -1, -1, false)?; g.close(); "" } catch { Useless { why } => why }
+                log_ends(kept)
+                assert why.starts_with("no compositor") && std.sys.Fs.read_text("${dir}/log")?.contains("a typed password is not fully protected in memory; going on")
+            }
+        }?
+    }
+}
