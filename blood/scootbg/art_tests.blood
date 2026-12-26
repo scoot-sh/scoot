@@ -1,0 +1,135 @@
+/// What the daemon makes of a drawing process, whatever becomes of that.
+namespace scootbg
+
+/// How one ends: by itself with this status, or by this signal.
+/// Says its two words, and then does what follows.
+const SAYS: str = "printf %s \"$$1\"; printf %s \"$$2\"; "
+
+@derive(Copy)
+priv enum End { Exit { n: u64 }, Signal { n: u64 } }
+
+/// What the daemon should think of one that said `said` and ended so.
+priv fn meant(said: str, end: End) -> (str, u64, u64, str) {
+    let early = match end {
+        .Exit { n } => if n == 0 && said != "" { "" } else { "drawing it ended early (exit status: ${n})" }
+        .Signal { n } => "drawing it ended early (signal: ${n} (${if n == 9 { "SIGKILL" } else { "SIGTERM" }}))"
+    }
+    let parts = said.split("\n\n")
+    let (first, note) = (parts[0].clone(), if parts.len() > 1 { parts[1].clone() } else { "" })
+    if early != "" { return (early, 0, 0, note) }
+    match first {
+        "ok" => ("", 0, 0, note)
+        "ok 12 7" => ("", 12, 7, note)
+        _ => (first.clone(), 0, 0, note)
+    }
+}
+
+test "a drawing counts only if its process said so and ended well" {
+    let says: [str; 6] = ["ok", "ok 12 7", "ok 12 7\n\na note", "the image is broken", "", "okay"]
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let t = std.tape.fresh(7)
+        for _ in 0..60 {
+            let said = says[t.pick(6)].clone()
+            let end: End = match t.pick(5) {
+                0 => .Exit { n: 1 }
+                1 => .Signal { n: 9 }
+                2 => .Signal { n: 15 }
+                _ => .Exit { n: 0 }
+            }
+            // It may be ended after a part of what it had to say.
+            if end is .Signal { .. } && said.len() > 0 { said = said[0..t.pick(said.len() + 1)].clone() }
+            let cut = t.pick(said.len() + 1)
+            let last = match end { .Exit { n } => "exit ${n}", .Signal { n } => "kill -${n} $$$$" }
+            let a = Art { made: 1, size: Size { w: 1, h: 1 }, child: scootkit.proc.start(["sh", "-c", "${SAYS}${last}", "sh", said[0..cut].clone(), said[cut..said.len()].clone()], [], true)? }
+            loop {
+                let fds = std.os.poll_batch(a.fd(), 1)
+                assert std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 60_000)? == 1
+                if a.ready() { break }
+            }
+            let (why, frost, lock, note) = meant(said, end)
+            let got = match a.stage { .Working => "it works", .Ready => "", .Failed { why } => why.clone() }
+            if got != why || why == "" && (a.copies.frost != frost || a.copies.lock != lock) || a.note != note || a.child.pid != 0 || a.child.out != -1 { std.r#test.fail_msg("\"${said}\", ${last}: \"${got}\" and not \"${why}\", ${a.copies.frost} ${a.copies.lock} \"${a.note}\"") }
+        }
+    }
+}
+
+test "a drawing process that is not told all it needs draws nothing" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let words: Vec<str> = []
+        for _ in 0..12 {
+            if words.len() != 9 { assert (try drawn_as_told(words)) is .Err(e) && e.why.says().contains("the words to draw by are wrong") }
+            words.push("")
+        }
+    }
+}
+
+test "a download counts only if its program ends well, and else it is told why" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        for (does, why) in [("echo noise; exit 0", ""), ("exit 1", "`curl` exited 1"), ("echo no; echo such host; exit 6", "`curl` exited 6: such host (nothing resolves that host)"), (r"kill -9 $$", "`curl` exited killed")] {
+            let failed: str = try { fetch_by(["sh", "-c", does.clone()], "http://x/a.png")?; "" } catch { Undrawn { why } => why.says() }
+            assert if why == "" { failed == "" } else { failed.ends_with(why) }
+        }
+        assert (try fetch_by(["/no/such/curl"], "http://x/a.png")) is .Err(e) && e.why.says().contains("cannot run `curl`")
+    }
+}
+
+test "a broken download leaves nothing behind" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        let file = "${dir}/picture"
+        let part = "${file}.part-${scootkit.sys.Sys.getpid()}"
+        std.sys.Fs.write(part, b"half")?
+        // Nothing answers there, whether there is a `curl` or not.
+        assert (try fetch("http://127.0.0.1:1/a.png", "", file)) is .Err(e) && e.why.says().contains("curl")
+        assert !std.sys.Fs.exists(part)? && !std.sys.Fs.exists(file)?
+    }? }
+}
+
+test "what the picture does not cover has the color that was asked for" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        // Two black pixels beside each other.
+        std.sys.Fs.write("${dir}/two.gif", b"GIF89a\x02\x00\x01\x00\x80\x00\x00\x00\x00\x00\x00\x00\x00\x2c\x00\x00\x00\x00\x02\x00\x01\x00\x00\x02\x02\x44\x0a\x00\x3b")?
+        let (file, kept) = (std.os.into_raw(scootkit.sys.memfd(64)?), std.os.Libc.fcntl(0, 0, 10i32)?)
+        let drawn = std.os.Libc.fcntl(file, 0, 10i32)?
+        std.os.close_quiet(std.os.from_raw(0i32))
+        put_at(file, 0)?
+        let made = try drawn_as_told(["${dir}/two.gif", "fit", "#ff8040", "nearest", "still", "4x4", "", "", ""])
+        std.os.close_quiet(std.os.from_raw(0i32))
+        put_at(kept, 0)?
+        assert made is .Ok(_)
+        let all = std.Vec.zeroed_u8(64)
+        let _ = std.os.Libc.pread(drawn, mut all, 0)?
+        std.os.close_quiet(std.os.from_raw(drawn))
+        let fill = Color { r: 0xff, g: 0x80, b: 0x40 }
+        assert all[0..4].eq(fill.pixel()) && all[60..64].eq(fill.pixel()) && all[20..24].eq(BLACK.pixel())
+    }? }
+}
+
+test "a drawing that is let go of twice closes its own file, once" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let a = Art { made: 1, size: Size { w: 1, h: 1 }, child: scootkit.proc.Child {}, file: std.os.into_raw(scootkit.sys.memfd(4)?) }
+        let (at, leaving): (i32, Vec<scootkit.proc.Child>) = (a.file, [])
+        a.drop(mut leaving)
+        // Somebody else's file has its number now.
+        let other = std.os.into_raw(scootkit.sys.memfd(4)?)
+        assert other == at
+        a.drop(mut leaving)
+        assert (std.os.Libc.fcntl(other, 1, 0i32) ?? -1) >= 0
+        std.os.close_quiet(std.os.from_raw(other))
+    }
+}
+
+test "a drawing process says how it went where the daemon hears it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let (said, prints) = (std.os.into_raw(scootkit.sys.memfd(0)?), std.os.Libc.fcntl(1, 0, 10i32)?)
+        let told = std.os.Libc.fcntl(said, 0, 10i32)?
+        std.os.close_quiet(std.os.from_raw(1i32))
+        put_at(said, 1)?
+        let code = draw_as_told([])
+        std.os.close_quiet(std.os.from_raw(1i32))
+        put_at(prints, 1)?
+        let words = std.Vec.zeroed_u8(1024)
+        let n = std.os.Libc.pread(told, mut words, 0)?.to_u64()
+        std.os.close_quiet(std.os.from_raw(told))
+        assert code == 0 && std.text.from_utf8_lossy(words[0..n]).contains("the words to draw by are wrong")
+    }
+}

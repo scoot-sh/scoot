@@ -57,7 +57,40 @@ test "a child has as few files as its parent had, and the parent keeps its many"
             c.shut()
             assert said == if most > 0 { "200\n" } else { "300\n" }
         }
+        // What is staged may open as many as this process.
+        let c = stage(["sh", "-c", "ulimit -Sn"])?
+        let said = all_of(c.out)
+        let _ = c.over(true)
+        c.shut()
+        assert said == "300\n"
         assert scootkit.sys.have_files(first) == 300
+    }
+}
+
+test "a child is ended without waiting for it, and let go of once it is gone" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let leaving: Vec<Child> = []
+        // One that nobody ends stays, for as long as it runs.
+        let runs = start(["sleep", "100"], [], false)?
+        leaving.push(runs.clone())
+        let c = start(["sleep", "100"], [], true)?
+        let pid = c.pid
+        c.dismiss(mut leaving)
+        assert c.pid == 0 && c.out == -1 && c.ended == -1
+        // It may be gone already.
+        assert leaving.len() == 1 || leaving.len() == 2 && leaving[1].pid == pid && leaving[1].out == -1
+        for _ in 0..5000 {
+            reap(mut leaving)
+            if leaving.len() < 2 { break }
+            std.sys.Clock.sleep(std.time.Duration { ns: 1_000_000 })
+        }
+        assert leaving.len() == 1 && leaving[0].pid == runs.pid && !std.sys.Fs.exists("/proc/${pid}")?
+        runs.kill()
+        reap(mut leaving)
+        assert leaving.len() == 0
+        // There is nothing to end any more.
+        c.dismiss(mut leaving)
+        assert leaving.len() == 0
     }
 }
 
@@ -101,5 +134,150 @@ test "a child gets this process's environment, less what is left out and with wh
             std.sys.Fs.remove(note)?
         }
         assert become("/etc/passwd", ["x"]) == std.os.EACCES && become("/no/such", ["x"]) == std.os.ENOENT
+    }
+}
+
+/// The number of a process's session.
+priv fn session(pid: str) -> str needs { std.sys.Fs } {
+    let stat = std.sys.Fs.read_text("/proc/${pid}/stat") ?? ""
+    let rest = stat[scootkit.words.rfind(stat, ")") ?? 0..stat.len()].clone()
+    let parts = rest.split(" ")
+    if parts.len() > 4 { parts[4].clone() } else { "?" }
+}
+
+test "each kind of child reads, prints and lives where it is meant to" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let long: [str; 2] = ["sleep", "20"]
+        let (none, out, errors) = ("/dev/null", link("self", 1), link("self", 2))
+        let ends: [u8; 8] = [0; 8]
+        let _ = scootkit.sys.Sys.socketpair(1, 5 | 0x80000, 0, mut ends)?
+        let (ours, theirs) = (std.bytes.load_u32_le(ends, 0).to_i32(), std.bytes.load_u32_le(ends, 4).to_i32())
+        let socket = link("self", theirs.to_u32())
+        for (c, reads, prints, warns, apart) in [
+            (start(long, [], false)?, none.clone(), none.clone(), none.clone(), false), (seclude(long, [], [])?, none.clone(), none.clone(), none.clone(), false),
+            (detach(long)?, none.clone(), none.clone(), errors.clone(), true), (attend(long, [])?, none.clone(), out.clone(), errors.clone(), false),
+            (serve(long, theirs)?, socket.clone(), out.clone(), errors.clone(), false), (feed(long, "x")?, "", out.clone(), errors.clone(), false),
+        ] {
+            let c = c.clone()
+            let who = "${c.pid}"
+            let (from, to, wrong, own) = (link(who, 0), link(who, 1), link(who, 2), session(who) != session("self"))
+            // Nobody listens to it, so there is nothing to close either.
+            let silent = c.out == -1
+            c.kill()
+            assert silent && (from == reads || reads == "" && from.starts_with("socket:")) && to == prints && wrong == warns && own == apart
+        }
+        std.os.close_quiet(std.os.from_raw(ours))
+        std.os.close_quiet(std.os.from_raw(theirs))
+    }
+}
+
+test "how a command ended is said for every status there is" {
+    for (status, said, more) in [(0i32, "exit status: 0", ""), (127 << 8, "exit status: 127", ", command not found"), (126 << 8, "exit status: 126", ", not executable"),
+        (125 << 8, "exit status: 125", ", the command's own or the guard's: any line above says why"), (124 << 8, "exit status: 124", ""),
+        (31, "signal: 31 (SIGSYS)", ""), (32, "signal: 32", ""), (64, "signal: 64", ""), (11 | 128, "signal: 11 (SIGSEGV) (core dumped)", "")] {
+        assert how(status) == said && meaning(status) == more
+    }
+}
+
+/// Has descriptor `place` be a new file; what it was, and the file.
+priv fn divert(place: i32) -> (i32, i32) needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let was = std.os.Libc.fcntl(place, 1030, 10i32)?
+    let file = std.os.into_raw(scootkit.sys.memfd(0)?)
+    std.os.close_quiet(std.os.from_raw(place))
+    let _ = std.os.Libc.fcntl(file, 0, place)?
+    (was, file)
+}
+
+/// Has `place` be what it was; what was written there meanwhile.
+priv fn restore(place: i32, had: (i32, i32)) -> str needs { std.os.Libc } fails { std.os.Errno } {
+    std.os.close_quiet(std.os.from_raw(place))
+    let _ = std.os.Libc.fcntl(had.0, 0, place)?
+    std.os.close_quiet(std.os.from_raw(had.0))
+    let text = Vec.zeroed_u8(8192)
+    let n = std.os.Libc.pread(had.1, mut text, 0)?.to_u64()
+    std.os.close_quiet(std.os.from_raw(had.1))
+    std.text.from_utf8_lossy(text[0..n])
+}
+
+/// The signal that this process gets when its parent goes.
+priv fn at_parting() -> u8 needs { scootkit.sys.Sys } fails { std.os.Errno } {
+    let signal: Vec<u8> = [0, 0, 0, 0]
+    let _ = scootkit.sys.Sys.prctl(2, scootkit.sys.address_of(signal), 0, 0, 0)?
+    signal[0]
+}
+
+test "a guard goes with the bar, and says why it cannot run a program" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let errors = divert(2)?
+        let bar = "${scootkit.sys.Sys.getppid()}"
+        let long = "/${"x".repeat(5000)}"
+        let (code, tied) = (guard([bar.clone(), long.clone()]), at_parting()?)
+        let _ = scootkit.sys.Sys.prctl(1, 0, 0, 0, 0)?
+        let (none, bare) = (guard([bar.clone(), "/no/such"]), guard([bar.clone(), "/etc/passwd"]))
+        let _ = scootkit.sys.Sys.prctl(1, 0, 0, 0, 0)?
+        let said = restore(2, errors)?
+        assert code == 125 && tied == 9 && none == 127 && bare == 126
+        assert said.starts_with("scoot: cannot run `/xxx") && said.ends_with("\n") && std.text.lines(said).len() == 1
+    }
+}
+
+test "large pages are kept from this process alone, not from what it starts" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        scootkit.sys.small_pages()
+        let c = start(["grep", "THP_enabled", "/proc/self/status"], [], true)?
+        let theirs = all_of(c.out)
+        let _ = c.over(true)
+        c.shut()
+        assert theirs.trim_end().ends_with("1") && (std.sys.Fs.read_text("/proc/self/status") ?? "").contains("THP_enabled:\t0")
+        scootkit.sys.any_pages()
+    }
+}
+
+test "none is over that never was, and another's end is not taken for its own" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let c = start(["true"], [], false)?
+        while !(std.sys.Fs.read_text("/proc/${c.pid}/stat") ?? "Z").contains("Z") { std.sys.Clock.sleep(std.time.Duration { ns: 1_000_000 }) }
+        let none = Child {}
+        assert none.over(false) is .None && c.over(false) == .Some(0)
+    }
+}
+
+test "a time is said in its two largest parts" {
+    for (seconds, said) in [(0u64, "0s"), (59, "59s"), (60, "1m 00s"), (3599, "59m 59s"), (3600, "1h 00m"), (36_660, "10h 11m")] { assert age(seconds) == said }
+}
+
+test "a guard without a bar and a program runs nothing" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        for bad in ["", "7", "0 true", "-1 true", "bar true"] {
+            let words: Vec<str> = []
+            for w in bad.split(" ") { if w != "" { words.push(w.clone()) } }
+            assert guard(words) == 125
+        }
+        // The bar has gone: nobody has this number.
+        assert guard(["999999999", "/no/such"]) == 1
+        // This process goes on without its parent.
+        let _ = scootkit.sys.Sys.prctl(1, 0, 0, 0, 0)?
+    }
+}
+
+test "when every place is taken, it is said by what" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let (l, by) = (Launcher.new(), "")
+        for i in 0..MAX_RUNNING {
+            assert l.launch(["sleep", "20"], [], i * 1_000_000_000) == ""
+            by.push("${if i > 0 { "," } else { "" }} `sleep` pid ${l.running[i].child.pid} for 1m ${if i < 3 { "" } else { "0" }}${12 - i}s")
+        }
+        let said = l.launch(["/bin/last"], [], 72_000_000_000)
+        for r in l.running { r.child.end() }
+        assert said == "not running `last`: 8 launched commands are still running (stop one by hand to free a slot):${by}"
+        // Once they are gone there is room.
+        let runs = false
+        for _ in 0..5000 {
+            runs = l.launch(["sleep", "20"], [], 0) == ""
+            if runs { break }
+            std.sys.Clock.sleep(std.time.Duration { ns: 1_000_000 })
+        }
+        assert runs && l.len() <= MAX_RUNNING && l.launch([], [], 0) == "an empty command"
+        for r in mut l.running { r.child.kill() }
     }
 }

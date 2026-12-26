@@ -5,7 +5,7 @@ number: n, .. } && n != 0)
 >>>>
 
 <<<< scootnotify/finder.blood
-if f.helper != .None { f.helper = .Ends }
+if f.runs() { f.helper = .Ends { since: 0 } }
 ====
 f.helper = .None
 >>>>
@@ -28,9 +28,9 @@ f.helper = .None
 >>>>
 
 <<<< scootnotify/reader.blood
-&& now >= at {
+    if r.finder.is_late(now) {
 ====
-&& now < at {
+    if !r.finder.is_late(now) {
 >>>>
 
 <<<< scootnotify/slip.blood

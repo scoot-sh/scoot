@@ -301,10 +301,10 @@ test "a clock that was let go comes back with the next minute, and the card stay
 
 test "the ground kept for the keys is the ground, and only from the first key on" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        for look in [scootui.draw.look.Look.default(), scootui.draw.look.Look { side: .Center, ..scootui.draw.look.Look.default() }] {
+        for (look, wide, high) in [(scootui.draw.look.Look.default(), 1280i64, 720i64), (scootui.draw.look.Look { side: .Center, ..scootui.draw.look.Look.default() }, 1280, 720), (scootui.draw.look.Look.default(), 720, 1280)] {
             let (k, l) = (kit(look)?, kit(look)?)
-            let a = scootui.draw.screen.Screen.fit(1280, 720, 1, mut k, .None)
-            let b = scootui.draw.screen.Screen.fit(1280, 720, 1, mut l, .None)
+            let a = scootui.draw.screen.Screen.fit(wide, high, 1, mut k, .None)
+            let b = scootui.draw.screen.Screen.fit(wide, high, 1, mut l, .None)
             let at = if a.bands[0].holds.card { 0u64 } else { 1 }
             let card = idle()
             card.row = .Line { kind: .Hint, text: "Type your password to unlock" }
@@ -324,6 +324,16 @@ test "the ground kept for the keys is the ground, and only from the first key on
                 let one = a.paint(at, CARD, mut k, noon(), .Some(card), 100 + step * 16)
                 let two = b.paint(at, CARD, mut l, noon(), .Some(card), 100 + step * 16)
                 assert one == two && a.bands[at].layer.pixels == b.bands[at].layer.pixels
+            }
+            // What was kept is the same place of the bare screen. Upright that begins beside the band's edge.
+            let bare: Vec<u8> = []
+            let (kept, rect) = (a.bands[at].kept, a.bands[at].rect)
+            a.strip(.None, 0, high, mut bare)
+            assert (kept.x > 0) == (high == 1280)
+            for y in 0..kept.h {
+                let (from, row) = ((((rect.y + kept.y + y) * wide + rect.x + kept.x) * 4).to_u64(), (y * kept.w * 4).to_u64())
+                let long = (kept.w * 4).to_u64()
+                assert a.bands[at].ground.view_of()[row..row + long].eq(bare.view_of()[from..from + long])
             }
             assert a.bands[at].ground.len() > 0 && a.bands[at].ground.len() < a.bands[at].layer.pixels.len()
         }
