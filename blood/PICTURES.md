@@ -90,7 +90,23 @@ In all seven a JPEG is shown. In `scale`, where its pixels are not resized, Bloo
 | Compositor: capture | the pictures 0; its `damage` events yes | S38; since 4bc7a58d2 |
 | Compositor: lock_abandoned, lock_errors | the words on the red | S46: Blood says why the screen is locked, since 602d4082c. The rest is equal |
 
+## The whole desktop
+
+26 December 2026: Rust fbf154c13 (#1430) and the shipped programs of 30ed2389a, each with its own compositor, no settings,
+three windows, the fonts of the looks. Rust ran twice and never differed from itself.
+
+| Scene, in afterglow and linen, at 1 and 2 | Pixels that differ | Because |
+|---|---|---|
+| at rest, the lock, the login screen | 0 | |
+| three windows; the launcher; three cards | afterglow 4 and 16, linen 0 | S65 |
+| the power menu open | afterglow 372 and 1,367, linen 212 and 772 | B12 at the menu's four corners; S65 |
+
+The lockers were the ones with the pretended PAM (`lock-probe`, `lock-check`), and nothing was typed.
+
 ## How the last level was judged
+
+For S65 the color under the frame was read from a run with a clear frame: 18, on which 241 at 61 of 255 gives 71.35.
+One row higher it is 19, and 72 is right in both.
 
 For B16 and N15 the exact color was worked out: how much of the pixel lies inside the round corner, and the blend of what is
 under it with what is over it, without rounding in between. At the bar's end 0.935 and 0.784 of two pixels are covered,
