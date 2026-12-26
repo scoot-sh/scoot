@@ -11,13 +11,14 @@
 namespace scootui.pretend
 
 @derive(Copy, Eq)
-enum Is { Free, Display, Registry, Compositor, Shm, Subs, Sub, Locks, Lock, LockFace, Powers, Power, Times, Seen, Layers, Viewporter, Fractions, Activation, Idler, Shapes, Seat, Output, Surface, Region, Pool, Buffer, Layer, Viewport, Fraction, Frame, Token, Idle, Pointer, Keyboard, Touch, Quiet }
+enum Is { Free, Display, Registry, Compositor, Shm, Subs, Sub, Locks, Lock, LockFace, Powers, Power, Times, Seen, Layers, Viewporter, Fractions, Activation, Idler, Shapes, Seat, Output, Surface, Region, Pool, Buffer, Layer, Viewport, Fraction, Frame, Token, Idle, Pointer, Keyboard, Touch, WindowBase, WindowSurface, Window, Quiet }
 
 /// What it offers, by number from 1 on.
-priv const OFFERS: [(str, u32, Is); 13] = [
+priv const OFFERS: [(str, u32, Is); 14] = [
     ("wl_compositor", 6, .Compositor), ("wl_subcompositor", 1, .Subs), ("wl_shm", 1, .Shm), ("zwlr_layer_shell_v1", 4, .Layers), ("wp_viewporter", 1, .Viewporter), ("wp_fractional_scale_manager_v1", 1, .Fractions),
     ("wp_cursor_shape_manager_v1", 1, .Shapes), ("xdg_activation_v1", 1, .Activation), ("ext_idle_notifier_v1", 2, .Idler), ("wl_seat", 10, .Seat),
     ("ext_session_lock_manager_v1", 1, .Locks), ("zwlr_output_power_manager_v1", 1, .Powers), ("wp_presentation", 1, .Times),
+    ("xdg_wm_base", 1, .WindowBase),
 ]
 /// Outputs have numbers from here on.
 priv const OUTPUTS: u32 = 100
@@ -66,6 +67,8 @@ pub struct Face {
     pub wish: Wish = Wish {}
     /// It covers its output while the session is locked.
     pub locks: bool = false
+    /// It is a window: its surface's second object, which sizes are agreed to on.
+    window: u32 = 0
     solid: bool = false
     /// The surface that it is a part of, and where on it; `next_x` waits for
     /// that one's next commit.
@@ -149,6 +152,7 @@ pub struct Compositor {
     came: u32 = OUTPUTS
     /// The outputs' sizes are divided by it.
     part: i64 = 1
+    times: i64 = 1
     /// The outputs that it puts surfaces on by their names; others go on the first.
     pub homes: Vec<(str, str)> = []
 }
@@ -231,20 +235,21 @@ pub fn Compositor.plug_in(mut c: Compositor, name: str, width: i64, height: i64)
     c.offer(c.came, "wl_output", 4)
 }
 
-/// Makes outputs smaller by `part`, those that come as well: an app that covers
-/// them has less to draw.
-pub fn Compositor.shrink(mut c: Compositor, part: i64) {
+/// Makes outputs smaller by `part`, or `times` as large, those that come as well: an
+/// app that covers them has less to draw, or more room.
+pub fn Compositor.shrink(mut c: Compositor, part: i64, times: i64 = 1) {
     for o in mut c.outputs {
-        o.width = o.width * c.part / part
-        o.height = o.height * c.part / part
+        o.width = o.width * c.part * times / (c.times * part)
+        o.height = o.height * c.part * times / (c.times * part)
     }
     c.part = part
+    c.times = times
 }
 
 /// One more output, by the first name that is free.
 pub fn Compositor.plug_more(mut c: Compositor) {
     for (name, w, h) in [("one", 640i64, 480i64), ("two", 900, 600), ("three", 640, 480)] {
-        if !c.outputs.any({ o => o.name == name }) { return c.plug_in(name, w / c.part, h / c.part) }
+        if !c.outputs.any({ o => o.name == name }) { return c.plug_in(name, w * c.times / c.part, h * c.times / c.part) }
     }
 }
 
@@ -261,8 +266,8 @@ pub fn Compositor.pull(mut c: Compositor, i: u64, before: bool) {
 priv fn Compositor.close(mut c: Compositor, n: u64) {
     if c.faces[n].part == 0 || c.faces[n].closed { return }
     c.faces[n].closed = true
-    // Nobody tells a lock: it sees its output go.
-    if c.faces[n].locks { return }
+    // Nobody tells a lock or a window that fills its output: it sees that one go.
+    if c.faces[n].fills() { return }
     c.say(c.faces[n].part, 1, [])
 }
 
@@ -271,7 +276,7 @@ pub fn Compositor.rescale(mut c: Compositor, scale: i64) {
     if scale == c.scale { return }
     c.scale = scale
     for (id, _) in c.fractions { c.say(id, 0, [scale.to_u32()]) }
-    for f in 0..c.faces.len() { if c.faces[f].locks { c.prefer(f) } }
+    for f in 0..c.faces.len() { if c.faces[f].fills() { c.prefer(f) } }
 }
 
 /// Acts on all that was asked. A read ends where a descriptor came along.
@@ -343,6 +348,9 @@ priv fn Compositor.request(mut c: Compositor, e: scootkit.wire.Event) needs { st
         .LockFace => c.lock_face(id, e.opcode, w)
         .Powers => if e.opcode == 0 { c.power_made(w[0], w[1]) }
         .Power => if e.opcode == 1 { for o in mut c.outputs { if o.power == id { o.power = 0 } }; c.freed(id) }
+        .WindowBase => if e.opcode == 2 { c.window_made(w[0], w[1]) }
+        .WindowSurface => c.window_surface(id, e.opcode, w)
+        .Window => c.window_asked(id, e.opcode, w)
         .Times => if e.opcode == 1 { c.made(w[1], .Seen); let n = c.of(w[0]); c.faces[n].asks.push(w[1]) }
         .Layers => if e.opcode == 0 { c.layer_made(e, w[0], w[1], w[2]) }
         .Layer => c.dressed(id, e.opcode, w)
@@ -485,7 +493,7 @@ priv fn Compositor.commit(mut c: Compositor, n: u64) needs { std.os.Libc } {
     let .Some(b) = c.faces[n].attached else { return }
     c.faces[n].attached = .None
     if b == 0 {
-        if c.faces[n].locks { c.fail("a lock surface without a picture") }
+        if c.faces[n].fills() { c.fail("a cover without a picture") }
         c.faces[n].width = 0
         c.faces[n].height = 0
         return
@@ -495,7 +503,7 @@ priv fn Compositor.commit(mut c: Compositor, n: u64) needs { std.os.Libc } {
     if c.held[k].busy { c.fail("a buffer is shown that was not given back") }
     let (w, h) = (c.held[k].width, c.held[k].height)
     let (due, factor) = ((c.faces[n].due_width, c.faces[n].due_height), c.faces[n].factor)
-    if c.faces[n].locks && (w != due.0 * factor || h != due.1 * factor) { c.fail("a lock surface of ${w} by ${h} at ${factor}, where ${due.0} by ${due.1} was agreed to") }
+    if c.faces[n].fills() && (w != due.0 * factor || h != due.1 * factor) { c.fail("a cover of ${w} by ${h} at ${factor}, where ${due.0} by ${due.1} was agreed to") }
     if w % factor != 0 || h % factor != 0 { c.fail("a picture of ${w} by ${h} at ${factor}") }
     let pixels = Vec.zeroed_u8((w * h * 4).to_u64())
     read_file(c.held[k].file, mut pixels)
@@ -560,7 +568,8 @@ priv fn Compositor.configure(mut c: Compositor, n: u64) {
     c.faces[n].given_height = h
     c.faces[n].serial = c.serial
     c.faces[n].owed = false
-    if c.faces[n].locks { c.faces[n].told.push((c.serial, w, h)) }
+    if c.faces[n].fills() { c.faces[n].told.push((c.serial, w, h)) }
+    if c.faces[n].window != 0 { return c.tell_window(n, w, h) }
     c.say(c.faces[n].part, 0, [c.serial, w.to_u32(), h.to_u32()])
 }
 

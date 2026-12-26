@@ -5,7 +5,7 @@ namespace scoot.world
 
 /// A window an X program made, and what Xwayland made of it.
 @derive(Copy, Eq)
-struct Seen { x: u32, surface: u32 = 0, link: u32 = 0, serial: u64 = 0, loose: bool = false, shown: bool = false, said: bool = false }
+struct Seen { x: u32, surface: u32 = 0, link: u32 = 0, serial: u64 = 0, loose: bool = false, shown: bool = false, said: bool = false, top: u32 = 0 }
 
 struct Both {
     w: World
@@ -89,6 +89,7 @@ fn Both.listen(mut b: Both) -> str {
 
 /// All that has to be so when nobody has anything left to say.
 fn Both.judge(mut b: Both) -> str {
+    b.drop_old_words()
     let why = b.listen()
     if why.is_empty() { why = unsettled(b.w) }
     if !why.is_empty() { return why }
@@ -182,6 +183,13 @@ fn Both.say_serial(mut b: Both, i: u64) {
     let e = b.event(33, 32, [top, kind, b.seen[i].serial.to_u32(), 1])
     b.t.said.push(e)
     b.seen[i].said = true
+    b.seen[i].top = top
+}
+
+/// The word is of a frame. A window that was hidden and shown at once gets another, of
+/// which the server then speaks anew.
+fn Both.drop_old_words(mut b: Both) {
+    for i in 0..b.seen.len() { if b.seen[i].said && b.top_of(i) != b.seen[i].top { b.seen[i].said = false } }
 }
 
 /// An event as the X server writes it, with how far it has come.
@@ -305,6 +313,7 @@ test "in any order windows come, draw, hide and go, and everyone knows the same"
             let n = b.seen.len()
             let i = if n == 0 { 0 } else { t.pick(n) }
             let what = t.pick(16)
+            b.drop_old_words()
             if n == 0 || what == 0 && n < 6 { let _ = b.make(t.pick(3) == 0) } else if b.t.find(b.seen[i].x) is .None { b.drop_surface(i) } else {
                 let s = b.seen[i]
                 match what {
@@ -341,6 +350,23 @@ test "in any order windows come, draw, hide and go, and everyone knows the same"
         }
         good
     }) == ""
+}
+
+test "a window hidden and shown before the manager looks is drawn once its new frame has a surface" {
+    let b = two_servers(120)
+    let i = b.make(false)
+    b.show(i)
+    assert b.run() == ""
+    b.hide(i, false)
+    b.show(i)
+    // Said of the frame that goes.
+    b.say_serial(i)
+    assert b.run() == ""
+    b.pair(i)
+    assert b.run() == "" && !b.seen[i].said && !(b.w.windows[0].phase is .Shown)
+    b.say_serial(i)
+    b.draw(i, BIG)
+    assert b.run() == "" && b.w.windows[0].phase is .Shown && b.drawn() == 1
 }
 
 /// An X program moves its own menu.

@@ -47,7 +47,7 @@ done
 exit $bad
 E
 tar -C "$root/blood" --exclude .blood --exclude '*.md' -cf "$work/src.tar" .; mkdir "$work/src"; tar -C "$work/src" -xf "$work/src.tar"
-# Only for the very same sources: Blood 0.0.22 takes old code for new after some edits (cache-order.sh).
+# Only for the very same sources: Blood 0.0.22 took old code for new after some edits (cache-edits.py).
 same=$(cd "$work/src"; find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-12)
 kept=$store/kept-$ARCH-$same; mkdir -p "$kept"
 fonts=${SCOOT_TEST_FONTS:-$(nix develop --option accept-flake-config false "path:$root#blood-ci" -c printenv SCOOT_TEST_FONTS 2>/dev/null)}

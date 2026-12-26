@@ -126,7 +126,8 @@ quiet() { begin; many; entry sway Sway; pam 'raw\tnot json\n'; greetd; start; lo
   # A leak grows all the time; what a slow start opens late does not.
   for _ in 1 2 3; do sleep 2; now=$(files); [ $now -gt $had ] || left="no file left"; had=$now; done; echo "$left"
   kill $G; wait $G 2> /dev/null; rm -f $GREETD_SOCK; pam "$P1"; greetd; sleep 2.4; still shut; key Tab Return; still sessions; key Escape; key shift+Tab Return; still people; key Return; sleep .4; say hush-1; key Return; finish; }
-starts() { step "${P1}on\tstart\thang\n" started; }
+# It leaves then, and what it says of that is what counts.
+starts() { begin; pam "${P1}on\tstart\thang\n"; greetd; start; snap started; say hush-1; key Return; finish; }
 thinks() { step "${P1}pause\t1200\n" thinks; }
 # Fonts only fontconfig knows of, and none at all: the screen comes up without text.
 fontless() { grep -v font-file $T/etc/greet.toml > $T/x; mv $T/x $T/etc/greet.toml; export FONTCONFIG_FILE=$T/fonts.conf XDG_DATA_HOME=$T/none; printf '<fontconfig><dir>%s</dir></fontconfig>\n' "$1" > $T/fonts.conf; pam "$P1"; greetd; start; snap $2; say hush-1; key Return; finish; unset FONTCONFIG_FILE XDG_DATA_HOME; }

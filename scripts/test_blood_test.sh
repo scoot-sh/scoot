@@ -7,10 +7,10 @@ script=$(cd "$(dirname "$0")" && pwd)/blood-test
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 mkdir -p "$dir/scripts" "$dir/blood"/{scoot,scootbar,new,empty}
-cp "$script" "$dir/scripts/"
+cp "$script" "${script%/*}/blood-trim" "$dir/scripts/"
 mkdir "$dir/looks" && echo a >"$dir/looks/a"
 cd "$dir/blood"
-export BLOOD_DB=$dir/stores TMPDIR=$dir
+export BLOOD_DB=$dir/stores BLOOD_PROVED=$dir/proved TMPDIR=$dir
 echo 'Workspace { members: ["scoot", "scootbar", "new", "empty"] }' >workspace.blood
 for p in scoot scootbar new empty; do echo "Package { name: \"$p\" }" >$p/package.blood; done
 printf 'namespace scoot\n\npub fn two() -> u64 { 2 }\n' >scoot/number.blood
@@ -71,7 +71,7 @@ echo 'test "wrong" { assert 1u64 == 3 }' >>scootbar/bar_tests.blood
 BLOOD_FRESH=1 try "one fails from nothing" 1 5
 try "and is not noted, but the others are" 1 1
 printf 'namespace bar\n\ntest "bar" { assert 1u64 + 1 == 2 }\n' >scootbar/bar_tests.blood
-rm -rf .blood
+rm -rf "$dir/proved"
 cp scoot/a_tests.blood "$dir/keep"
 echo 'test "wrong" { assert two() == 3 }' >>scoot/a_tests.blood
 try "a test that fails" 1 5 --timeout 60

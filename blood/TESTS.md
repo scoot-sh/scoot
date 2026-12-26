@@ -27,11 +27,13 @@ caused it.
 
 | Command | What a pass says |
 |---|---|
-| `scripts/blood-test` | Nothing you changed is seen to break a test. What passed from nothing and is as it was then is left out ("What is left out"). Of the rest, verdicts are kept, and Blood 0.0.22 can keep a wrong one: after an edit that swaps two things of a kind, `g(a, b)` for `g(b, a)`, it runs the old code (`bench/cache-order.sh`). **For your desk only** |
+| `scripts/blood-test` | Nothing you changed is seen to break a test. What passed from nothing and is as it was then is left out ("What is left out"). Of the rest, verdicts are kept. Blood 0.0.22 kept wrong ones after an edit that swaps two things of a kind; 0.0.23 did in none of 150 steps of `bench/cache-edits.py` (0.0.22: 9 of 30) and none of 39 edits of our own code. That is no proof, so only a pass from nothing is noted. **For your desk only** |
 | `scripts/blood-fresh scripts/blood-test` | Every test passes with this code: nothing is kept from before, and nothing is left out. What is reported or merged rests on this, and CI starts from nothing too |
 | `blood check` | All of it compiles, also what no test reaches, such as a `main` |
 | `scripts/test_blood_test.sh` | `blood-test` itself fails when it should, and counts every test |
 | `scripts/test_blood_build.sh` | `blood-build` builds what an edit changed, in every program, and fails when it should |
+| `scripts/test_blood_trim.sh` | `blood-trim` deletes the stores it says, oldest first, and none that is in use |
+| `bench/cache-edits.py`, `bench/cache-own.py DIR WHAT` | What Blood kept gives the same programs and verdicts as nothing kept, over a walk of edits: in small code, and in ours |
 | `bench/walks.sh` | `scoot-prove` and Blood's own `verify` find the same states, steps and faults in each model |
 | `bench/plants` | The tests notice each bug of `bench/planted/`. A green run alone does not show that |
 | `bench/outside-numbers.py` | No arithmetic that a number from outside could make trap stands without a reason (`ARCHITECTURE.md`, "Numbers from clients"); `numbers-test.sh` tests it |
@@ -54,7 +56,7 @@ The planted bugs take hours, so machines share it. This is part 1 of 8, from the
 
     nix develop .#blood-ci --command python3 blood/bench/plants --part 1/8 --jobs 2 --memory verdicts.jsonl
 
-That shell has Blood and the fonts the tests draw with. Without Nix: `blood` 0.0.22, `python3` and
+That shell has Blood and the fonts the tests draw with. Without Nix: `blood` 0.0.23, `python3` and
 `git` on `PATH`, and `SCOOT_TEST_FONTS` set to that folder of fonts. Tests that draw in the shipped looks read `../looks`;
 if `blood/` is copied away from the repository, set `SCOOT_TEST_LOOKS` to that folder, or they fail with "no look". Nothing else is needed:
 
@@ -63,7 +65,7 @@ if `blood/` is copied away from the repository, set `SCOOT_TEST_LOOKS` to that f
 - `verdicts.jsonl` keeps each verdict for as long as the sources and Blood are the same. So a run that was
   stopped goes on where it was, and the files of several machines can be put into one with `cat`.
 - It ends with 0 when a test noticed every bug, 1 when some lived, did not compile or no longer fit, and 75 when
-  some were not run. Those that only a scene can see are "left to" it and count as good; `--scenes` tries them,
+  some were not run, as when a test was ended by signal 9: that is the kernel, out of memory, and no verdict. Those that only a scene can see are "left to" it and count as good; `--scenes` tries them,
   and each list says what that needs.
 - For your desk: `bench/plants LIST`, and `bench/plants --check` after each edit, which takes a second.
 
@@ -165,14 +167,14 @@ What is told to the driver about such memory needs neither: `scoot-gl/images_tes
 
 ## What is left out
 
-After `scripts/blood-fresh scripts/blood-test`, `blood/.blood/proved` has a note for each package that passed: the hash of
+After `scripts/blood-fresh scripts/blood-test`, the folder that `scripts/blood-trim --where` names has a note in `proved/` for each package that passed: the hash of
 every file of the package, of all that it uses and of `looks/`, Blood itself, `PATH` and the variables that tests read, and
 what of `/etc` they open. `scripts/blood-test` leaves a package out while its note still holds, and says so. So:
 
 - Start from nothing once, after a merge for example. From then on an edit costs only the packages that it reaches.
 - Only a run from nothing writes a note. After a pass that Blood's old code may have spoiled, the package runs again each time.
 - `-k` and other options that choose tests leave nothing out.
-- A note does not know the kernel's state, the graphics card's or a service's. To run all: `rm -r blood/.blood/proved`.
+- A note does not know the kernel's state, the graphics card's or a service's. To run all: `rm -r "$(scripts/blood-trim --where)/proved"`.
 - A test that reads a file of another folder needs that folder in `made_of` of the script. By `strace`, none does.
 
 ## Which verdicts are kept
@@ -181,23 +183,30 @@ Blood keeps the verdict of a test that is pure: the same code gives the same
 answer. The others run each time, and a warm run is mostly those: they
 use the kernel, files, processes or C, or something that only looks impure:
 
-| Looks impure to Blood 0.0.22 | Write |
+| Looks impure to Blood 0.0.23 | Write |
 |---|---|
 | `verify.assert_proved`, `verify.property` | `assert prove.flaw(verify.check(...) { ... }) == ""` (`scoot-prove`) |
 | `verify.explore` | `prove.walk`, and assert the exact count of states |
-| `sort_by_key`, `sort_unstable`, `sort_u64`, a sort of floats | `sort()` or `sort_by`; `common.order.sort_short` for a few entries on a hot path |
+| `sort_by_key`, `sort_unstable`, `sort_u64` | `sort()` or `sort_by`; `common.order.sort_short` for a few entries on a hot path |
 | `dbg` | Say it when it fails: `std.r#test.fail_msg` in a helper that `needs { std.test.Asserts }` |
 | The real clock | `provide { std.sys.Clock.Test }` |
 | The real files | `std.sys.MemFs` |
 | Reading a PNG with `pkg/image` | Nothing: such a test runs each time |
 
-At your desk, say it the same way each time. With another value of any `BLOOD_*`
-variable or of `CC`, which another Nix shell may set, or with another `--timeout`, Blood
-runs every test anew; go back, and the old verdicts hold again. Another `TMPDIR`,
-`PATH` or `SHELL` changes nothing.
+At your desk, say it the same way each time. With another value of `BLOOD_CC`,
+`BLOOD_CPU`, `BLOOD_TEST_TIMEOUT_MS` or `CC`, which another Nix shell may set, or with another
+`--timeout`, Blood runs every test anew; go back, and the old verdicts hold again. Another `TMPDIR`,
+`PATH`, `SHELL`, `BLOOD_JOBS` or cache folder changes nothing, nor does a `BLOOD_*` that Blood does not know.
 
 Do not make product code slower for this. A sort that a frame goes through is
 measured first (`bench/sorts.sh`, `bench/frame-cost.sh`).
+
+## Draws change with Blood's version
+
+`verify.check(seed: ...)` draws other numbers in 0.0.23 than in 0.0.22 from the same seed. So a new version may show an
+old mistake: 0.0.23 showed two tests that played what no server or keyboard does. And a planted bug that only draws
+catch has to be tried again. First try what was found, written out as plain steps, with the older Blood too: if that
+fails as well, the compiler is not to blame.
 
 ## How to write a fast one
 

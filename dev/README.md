@@ -53,11 +53,12 @@ scripts/update-blood            # move it to the newest release of Blood
 `scripts/update-blood` writes the version and hashes into `nix/blood.nix`, locks
 Blood's packages again and checks the code; give it a version to take that one.
 
-All checkouts share the machine code that Blood compiled, in `~/.cache/blood`; the
-shell cuts that to 1 GB each time it opens. A checkout's own `.blood` folders (about
-0.5 GB) can be deleted at any time: the next build takes seconds.
+What Blood keeps lies in `~/.cache/blood`: compiled code that all checkouts share, at
+most 2 GB, and a store for each checkout, at most 4 GB together. The shell and our
+scripts see to both; `scripts/blood-trim 0` frees all that is not in use. A
+`.blood` folder in `blood/` is from before Blood 0.0.23, and nothing reads it: delete it.
 
-On a Mac that shell also has [bloodtest](https://github.com/steveyackey/bloodtest), which runs
+That shell also has [bloodtest](https://github.com/steveyackey/bloodtest), which runs
 only the tests that your edits can reach, in Rust, TypeScript, Python, Lean and TLA+:
 
 ```sh
@@ -66,8 +67,8 @@ bloodtest crates/ lab/          # run it, below these folders only
 bloodtest list --since main     # what this branch can have broken
 ```
 
-For `blood/` use `scripts/blood-test`: it also leaves out what did not change, and it
-knows of the kept verdicts of Blood 0.0.22 that can be wrong (`blood/TESTS.md`).
+For `blood/` use `scripts/blood-test`: it also leaves out what did not change since it
+passed from nothing (`blood/TESTS.md`).
 Both are for your desk; CI decides by `ci.yml`'s own filter. A change to a look makes
 bloodtest run everything. Where it cannot tell what a test reads it runs that test at
 every edit; `bloodtest.rules` says it for a few, and must name all that they read.

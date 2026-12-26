@@ -112,3 +112,27 @@ test "a command of the machine's is run once at a time, and what became of it is
         assert p.refused == "Can't restart right now. Try again." && !p.is_busy(.Restart)
     }
 }
+
+test "a logind that never answers keeps its button busy for so long, and no longer" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("mute") { dir =>
+            let door = std.os.unix_listen("${dir}/bus", 4)?
+            let p = Powers.new(Settings.new())
+            p.link.push(dbus.Link.open(.Path(std.bytes.of_str("${dir}/bus")), MOST_SAID))
+            p.link[0].conn.stage = .Live
+            p.perform(.Suspend, dbus.sys.now_ms())
+            assert p.is_busy(.Suspend)
+            let until = p.wakes() ?? 0
+            assert until > PATIENT
+            // However often it is asked meanwhile.
+            std.time.sleep(std.time.millis(3))
+            assert p.wakes() == .Some(until)
+            p.tick(until - 1)
+            assert p.is_busy(.Suspend)
+            p.tick(until)
+            assert !p.is_busy(.Suspend) && p.wakes() is .None
+            for l in mut p.link { l.close() }
+            std.os.close_quiet(move door)
+        }?
+    }
+}

@@ -243,9 +243,10 @@ test "a call never answered is given up by its age" {
     let _ = c.list_names(1)
     c.now = 200
     let _ = c.list_names(2)
-    assert c.give_up(100) is .None && c.give_up(101) == .Some(1) && c.give_up(200) is .None
+    assert c.oldest_call() == .Some(100)
+    assert c.give_up(100) is .None && c.give_up(101) == .Some(1) && c.give_up(200) is .None && c.oldest_call() == .Some(200)
     let _ = c.feed(Sent { kind: RETURN, from: BUS, answers: 2 }.bytes())
-    assert c.tale() == "" && c.give_up(201) == .Some(2) && c.waiting_calls() == 0
+    assert c.tale() == "" && c.give_up(201) == .Some(2) && c.waiting_calls() == 0 && c.oldest_call() is .None
 }
 
 test "serials go round without using 0" {

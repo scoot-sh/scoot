@@ -2,9 +2,9 @@
 # greet-build.sh: seconds to build the login screen and its tests, from nothing
 # and after an edit, in Blood and in Rust, in copies of its own. Blood gets a
 # cache of its own with nothing but the downloaded packages in it. Rust's tests are built, not run.
-W=~/blood-greetui-build; rm -rf $W; mkdir -p $W/cache/blood; cd "$(dirname "$0")"/..; . ~/blood-env-22.sh
+W=~/blood-greetui-build; rm -rf $W; mkdir -p $W/cache; cd "$(dirname "$0")"/..; . "${BLOOD_ENV:-$HOME/blood-env-23.sh}"
 rsync -a --exclude .blood . $W/blood; rsync -a --exclude target --exclude .git ~/bar-rust/ $W/rust
-cp -r ~/.cache/blood/pkgs ~/.cache/blood/toolchain $W/cache/blood/; unset BLOOD_DB
+export BLOOD_PKG_CACHE=${BLOOD_PKG_CACHE:-${BLOOD_CACHE_DIR:-$HOME/.cache/blood}/v1/pkgs}; unset BLOOD_CACHE_DIR BLOOD_DB
 TIMEFORMAT='%R s, CPU %U + %S'
 t() { local n=$1; shift; printf '%-26s' "$n"; { time "$@" > $W/log 2>&1; } 2>&1 | tr -d '\n'; echo "  $(tail -1 $W/log | cut -c1-90)"; }
 bedit() { sed -i "s/^priv const AT_ONCE: u64 = .*/priv const AT_ONCE: u64 = $((32 + $1))/" $W/blood/scoot-greet/greeter.blood; sed -i "s/^pub const GUARD: u64 = .*/pub const GUARD: u64 = 40$1/" $W/blood/scoot-greet/controls.blood; }
