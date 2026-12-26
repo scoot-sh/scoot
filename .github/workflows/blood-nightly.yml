@@ -137,9 +137,9 @@ jobs:
         env:
           SEED: ${{ github.run_number }}
         run: nix develop .#blood-ci --command blood/bench/by-night.sh 5 "$SEED"
-      - name: The runner of planted bugs tells their ends apart
+      - name: The runner of planted bugs tells their ends apart, and the soak a leak from a jump
         if: ${{ !cancelled() }}
-        run: nix develop .#blood-ci --command bash -c 'blood/bench/leaves-test.sh && blood/bench/plants-test.sh'
+        run: nix develop .#blood-ci --command bash -c 'blood/bench/leaves-test.sh && blood/bench/plants-test.sh && blood/bench/growth-test.py'
       - name: No script sends a password to the real PAM
         if: ${{ !cancelled() }}
         run: nix develop .#blood-ci --command blood/bench/pretended-test.sh
@@ -198,7 +198,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: '[ "$(cat /proc/sys/vm/nr_hugepages)" -ge 4 ]'
       # The locker asks a pretended checker: made-up passwords are sent to it.
-      - name: Does a desktop that is used for 20 minutes grow
+      - name: Does a desktop that is used for 40 minutes grow
         if: ${{ !cancelled() }}
         env:
           SEED: ${{ github.run_number }}
@@ -209,7 +209,7 @@ jobs:
           nix develop .#blood-ci --command bash -c 'cd blood/bench/probes/lock-check && blood build --release -o "$LOCKER"'
           nix develop .#blood-ci --command \
             nix shell --inputs-from . nixpkgs#dbus nixpkgs#foot nixpkgs#perl nixpkgs#wl-clipboard nixpkgs#xclip nixpkgs#xterm nixpkgs#xwayland --command \
-            python3 blood/bench/hostile/soak.py "$scoot" "$LOCKER" 20 "$RUNNER_TEMP/soak.jsonl"
+            python3 blood/bench/hostile/soak.py "$scoot" "$LOCKER" 40 "$RUNNER_TEMP/soak.jsonl"
 
   storms:
     name: Storms in the apps (${{ matrix.part }} of 3)

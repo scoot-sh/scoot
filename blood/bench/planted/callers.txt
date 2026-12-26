@@ -109,8 +109,9 @@ poll_batch(s.conns[i].fd, 1)
 >>>>
 
 <<<< scoot/desk.blood  # each answer goes out by itself
-    if d.serving == .Some(from) { d.server.pile(i, d.scratch.view_of()); return }
+    if d.serving == .Some(from) { d.server.pile(i, d.scratch.view_of()) } else {
 ====
+    {
 >>>>
 
 <<<< scoot/desk.blood  # answers stay behind when a turn ends

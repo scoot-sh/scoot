@@ -32,18 +32,34 @@ def slope(y):
     var = (n * (n - 1) * (2 * n + 5) - ties) / 18
     return statistics.median(pairs), (s - (s > 0) + (s < 0)) / math.sqrt(var) if var > 0 else 0.0
 
+# Room that is kept for the largest so far comes in a few jumps, at any time, and ends; a
+# leak goes on. So this many jumps of memory are taken out, each of so many KB between two
+# counts, and what is left must be level. One jump more is growth.
+JUMPS, JUMP = 3, 128
+def level(y):
+    """Memory without its largest jumps, nor what was there for one count only; and the jumps."""
+    y, out = [min(y[max(0, i - 1):i + 2]) for i in range(len(y))], []
+    while len(out) < JUMPS:
+        rise, i = max((min(y[i:i + 3]) - max(y[max(0, i - 3):i]), i) for i in range(1, len(y)))
+        if rise < JUMP: break
+        y = y[:i] + [v - rise for v in y[i:]]; out.append(rise)
+    return y, out
+
 def judge(seen, an_hour=60, pace=10):
     """What grows, of counts taken so often an hour while it was used at `pace` times a person's.
-    It has to rise for sure (Mann and Kendall's test, z over 3) and by enough to matter."""
+    It has to rise for sure (Mann and Kendall's test, z over 3) and by enough to matter. Of
+    memory the last two thirds count, of all else the second half."""
     bad, late = [], seen[len(seen) // 2:]
     print(f"{'':12} {'':14} {'first':>9} {'middle':>9} {'last':>9} {'an hour':>9} {'sure':>6}   a day of a person")
     for n in seen[-1]:
         for what in ENOUGH:
             if what not in seen[-1][n]: continue
-            y = [s[n][what] for s in late if n in s]
+            y = [s[n][what] for s in (seen[len(seen) // 3:] if what == "own KB" else late) if n in s]
             if len(y) < 5: continue
+            a, b, jumps = y[0], y[-1], []
+            if what == "own KB": y, jumps = level(y)
             m, z = slope(y); grows = z > 3 and max(m * (len(y) - 1), statistics.mean(y[-3:]) - statistics.mean(y[:3])) >= ENOUGH[what]
-            print(f"{n:12} {what:14} {seen[0].get(n, {}).get(what, 0):9g} {y[0]:9g} {y[-1]:9g} {m * an_hour:9.1f} {z:6.1f}   {m * an_hour * 24 / pace:+.1f}{'   GROWS' if grows else ''}")
+            print(f"{n:12} {what:14} {seen[0].get(n, {}).get(what, 0):9g} {a:9g} {b:9g} {m * an_hour:9.1f} {z:6.1f}   {m * an_hour * 24 / pace:+.1f}{'   GROWS' if grows else ''}{'   but for jumps of ' + ', '.join(map(str, jumps)) if jumps else ''}")
             if grows: bad.append(f"{n}: {what} grows")
         if len(pids := {s[n]["pid"] for s in seen if "pid" in s.get(n, {})}) > 1: bad.append(f"{n} was replaced {len(pids) - 1} times")
         # One or two that ended just now are no matter.
