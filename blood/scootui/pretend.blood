@@ -341,6 +341,9 @@ priv fn Compositor.request(mut c: Compositor, e: scootkit.wire.Event) needs { st
         }
         .Buffer => {
             if c.held.find_index({ h => h.id == id }) is .Some(k) {
+                if c.held[k].busy && c.faces.any({ f => !f.closed && f.shown == id }) { c.fail("a buffer was let go while it was shown") }
+                // Its number may become another's.
+                for f in mut c.faces { if f.shown == id { f.shown = 0 } }
                 std.os.close_quiet(std.os.from_raw(c.held[k].file))
                 let _ = c.held.try_remove(k)
             }
