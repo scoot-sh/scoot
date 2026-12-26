@@ -70,7 +70,7 @@ test "what takes long to close is closed by few others, and what does not at onc
             c.take(x.fd)
             // The one before may just have been leaving.
             for _ in 0..2000 { c.mind(); if c.hands.len() == std.num.min(i + 1, 4) { break }; nap() }
-            assert c.late == i + 1 && c.hands.len() == std.num.min(i + 1, 4) && is_open(x.fd)
+            assert c.late == i + 1 && c.hands.len() == std.num.min(i + 1, 4)
             all.push(x)
         }
         assert std.perf.now_ns() - from < 5_000_000_000

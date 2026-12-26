@@ -298,9 +298,13 @@ s.lines[i].fds.len() > 1000 * s.most_loose
         s.closer.take(fd)
     }
     s.world.closing.clear()
+    s.closer.mind()
+    if
 ====
     }
     s.world.closing.clear()
+    s.closer.mind()
+    if
 >>>>
 
 <<<< scoot/server.blood
