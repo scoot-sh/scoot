@@ -61,6 +61,8 @@ pub struct Server {
     pub shortcuts: scoot.shortcut.Book = scoot.shortcut.Book.new()
     // From the config.
     priv options: scoot.options.Options = scoot.options.usual()
+    /// What is set where neither the file nor the look says anything.
+    priv usual: Vec<scoot.settings.Value> = scoot.options.usual_values()
     priv path: Option<str> = .None
     /// The config file when it was last of use.
     priv text: Vec<u8> = []
@@ -69,6 +71,9 @@ pub struct Server {
     priv state: Option<str> = .None
     priv private_state: bool = false
     pub worn: Option<scoot.worn.Identity> = .None
+    /// The layer that was read last, and the text it is from.
+    priv sheet: Option<scoot.worn.Sheet> = .None
+    priv sheet_text: Vec<u8> = []
     /// A change of look under way, and one to undo later.
     changes: scoot.change.Changes = scoot.change.Changes {}
     changer: Option<Changer> = .None
@@ -76,6 +81,8 @@ pub struct Server {
     paper: Paper = Paper {}
     priv binds: scoot.bind.Table = scoot.bind.Table.empty()
     priv skipped: Vec<ipc.SkippedBind> = []
+    /// What is to be said of those that work, but not as they are written.
+    priv odd_binds: Vec<str> = []
     /// The scales the socket asked for by output, until the next reload.
     priv asked_scales: Vec<(str, i64)> = []
     /// How large an output is that the config says nothing of.

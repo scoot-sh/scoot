@@ -11,8 +11,14 @@ fn own_state() -> Option<str> needs { std.sys.Env } {
 fn Server.look_state(s: Server) -> str fails { Refused } { s.state.clone() ?? fail no("no look state directory: neither XDG_STATE_HOME nor HOME is set") }
 
 fn Server.worn_now(mut s: Server) -> scoot.worn.Found needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, std.sys.Fs } {
+    let there = if s.state is .Some(d) { s.far.answer(look_files(d)) } else { true }
+    s.worn_if(there)
+}
+
+/// The same for one who knows whether its files can be read.
+priv fn Server.worn_if(mut s: Server, there: bool) -> scoot.worn.Found needs { std.sys.Fs } {
     let .Some(d) = s.state.clone() else { return .Absent }
-    if s.far.answer(look_files(d)) { return scoot.worn.read(d) }
+    if there { return scoot.worn.read(d) }
     s.far.missed = true
     .Broken { why: "the look layer in ${d} cannot be read (${SILENT})" }
 }
@@ -126,6 +132,13 @@ pub fn Server.leave_state(mut s: Server) needs { Machine } {
 
 const NO_CONFIG: str = "refused: this session started with no resolvable config path (neither XDG_CONFIG_HOME nor HOME is set), so there is no file to reload; keeping the running config"
 
+/// Reads the layer of a look, unless it is the one that was read last.
+priv fn Server.take_sheet(mut s: Server, text: [u8]) fails { scoot.options.Refused } {
+    if s.sheet is .Some(_) && s.sheet_text == text { return }
+    s.sheet = .Some(scoot.worn.sheet(text)?)
+    s.sheet_text = text.to_vec()
+}
+
 /// Reads the config and the look again. What cannot be used changes nothing. What is on a
 /// disk that does not answer is read when that does.
 fn Server.reload(mut s: Server) -> ipc.Response needs { Machine, std.Unsafe } fails { Refused } {
@@ -133,27 +146,32 @@ fn Server.reload(mut s: Server) -> ipc.Response needs { Machine, std.Unsafe } fa
         s.remark("Reload failed: no config file could be resolved")
         fail no(NO_CONFIG)
     }
-    let (under, who): (Option<scoot.worn.Sheet>, Option<scoot.worn.Identity>) = (.None, .None)
-    match s.worn_now() {
-        .Absent => {}
+    // In one question: they share most of their way.
+    let files = if s.state is .Some(d) { look_files(d) } else { [] }
+    files.push(path.clone())
+    let there = s.far.each(files)
+    let config = there.try_pop() ?? false
+    let who: Option<scoot.worn.Identity> = .None
+    match s.worn_if(!there.any({ x => !x })) {
+        .Absent => { s.sheet = .None }
         .Broken { why } => {
             s.remark("Reload failed: the look layer is refused (${why}; continuing without it)")
             fail no("refused: the look layer is refused (${why}; continuing without it); keeping the running config")
         }
         .There { layer } => {
-            under = .Some(try { scoot.worn.sheet(layer.text)? } catch { scoot.options.Refused { why } => fail s.unread(path, "the look layer is refused (${why})") })
+            try { s.take_sheet(layer.text)? } catch { scoot.options.Refused { why } => fail s.unread(path, "the look layer is refused (${why})") }
             who = .Some(layer.who)
         }
     }
-    if !s.far.answer([path.clone()]) {
+    if !config {
         s.far.missed = true
         fail s.unread(path, SILENT)
     }
-    let o = try { read_options(path, under)? } catch {
+    let o = try { read_options(path, s.sheet, s.usual)? } catch {
         std.os.Errno { code } => {
             // With a look to wear there need be no config.
-            if code != std.os.ENOENT || under is .None { fail s.unread(path, spoken(code)) }
-            defaults_over(under)
+            if code != std.os.ENOENT || s.sheet is .None { fail s.unread(path, spoken(code)) }
+            defaults_over(s.sheet)
         }
         Refused { why } => fail s.unread(path, why)
     }
@@ -189,7 +207,10 @@ fn Server.reload_look(mut s: Server) -> ipc.Response needs { Machine, std.Unsafe
         }
         .There { layer } => layer
     }
-    let o = try { scoot.options.parse_over(s.text, .Some(scoot.worn.sheet(layer.text)?))? } catch { scoot.options.Refused { why } => {
+    let o = try {
+        s.take_sheet(layer.text)?
+        scoot.options.parse_from(s.usual, s.text, s.sheet)?
+    } catch { scoot.options.Refused { why } => {
         let all = "could not reload the look layer: ${why}; keeping the running config"
         s.remark("Reload failed: ${all}")
         fail no(all)

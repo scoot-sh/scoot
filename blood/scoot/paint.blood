@@ -2,7 +2,7 @@
 namespace scoot.paint
 
 /// One output's frame, while another is drawn.
-priv struct Sheet { output: u64, frame: Vec<u8>, width: i64, height: i64, plan: scoot.plan.Plan }
+priv struct Sheet { output: u64, frame: Vec<u8>, width: i64, height: i64, plan: scoot.plan.Plan, asked: bool }
 
 pub struct Painter {
     /// Whose frame this is, and those of the others.
@@ -13,6 +13,8 @@ pub struct Painter {
     pub width: i64
     pub height: i64
     pub plan: scoot.plan.Plan = scoot.plan.Plan.new()
+    /// Large pages were asked for under this frame.
+    priv asked: bool = false
     priv row: Vec<u8> = []
     /// Two rows of a stretched buffer, and some of one that lies on its side.
     upper: Mixed = Mixed {}
@@ -52,6 +54,7 @@ pub fn Painter.resize(mut p: Painter, width: i64, height: i64) {
     p.width = width
     p.height = height
     p.frame = Vec.zeroed_u8((width * height * 4).to_u64())
+    p.asked = false
     p.plan.forget()
 }
 
@@ -59,6 +62,7 @@ pub fn Painter.resize(mut p: Painter, width: i64, height: i64) {
 /// asks for it: nothing is behind the new one until it is written.
 pub fn Painter.let_go(mut p: Painter) {
     p.frame = Vec.zeroed_u8((p.width * p.height * 4).to_u64())
+    p.asked = false
     p.plan.lag.add(scoot.world.Rect.sized(0, 0, p.width, p.height))
 }
 
@@ -67,11 +71,12 @@ pub fn Painter.face(mut p: Painter, w: scoot.world.World, o: u64) {
     let (id, width, height) = (w.outputs[o].id, w.outputs[o].width, w.outputs[o].height)
     if p.output != id {
         let old: Option<Sheet> = if p.others.find_index({ x => x.output == id }) is .Some(i) { p.others.try_remove(i) } else { .None }
-        let new = old ?? Sheet { output: id, frame: [], width: 0, height: 0, plan: scoot.plan.Plan.new() }
-        let was = Sheet { output: p.output, frame: std.mem.replace(mut p.frame, new.frame), width: p.width, height: p.height, plan: std.mem.replace(mut p.plan, new.plan) }
+        let new = old ?? Sheet { output: id, frame: [], width: 0, height: 0, plan: scoot.plan.Plan.new(), asked: false }
+        let was = Sheet { output: p.output, frame: std.mem.replace(mut p.frame, new.frame), width: p.width, height: p.height, plan: std.mem.replace(mut p.plan, new.plan), asked: p.asked }
         p.output = id
         p.width = new.width
         p.height = new.height
+        p.asked = new.asked
         p.deep = p.plan.deep()
         p.others.push(move was)
         p.others.retain { x => w.output_at(x.output) is .Some(_) }
@@ -100,6 +105,7 @@ pub fn Painter.draw(mut p: Painter, mut w: scoot.world.World) needs { scoot.sys.
     for o in 0..w.outputs.len() {
         if !w.is_drawn(o) { continue }
         p.face(w, o)
+        if !p.asked { p.asked = true; scoot.sys.want_large(p.frame) }
         p.plan.next(mut w, o)
         p.deep = p.plan.deep()
         for i in 0..p.plan.parts.len() { p.redraw_all(mut w, p.plan.parts[i]) }
@@ -234,20 +240,25 @@ pub fn Painter.close(mut p: Painter) needs { scoot.sys.Sys } {
 
 // Bounded: parts of a frame's damage, which keeps no empty ones.
 priv fn fill(mut frame: Vec<u8>, width: i64, r: scoot.world.Rect, color: u32) {
-    let four: [u8; 16] = [0; 16]
-    for i in 0..4 { std.bytes.store_u32_le_slice(mut four, i * 4, color) }
-    let wide = std.simd.u8x16.from_array(four)
     for y in r.y0..r.y1 {
-        let at = ((y * width + r.x0) * 4).to_u64()
-        let end = ((y * width + r.x1) * 4).to_u64()
-        while at + 16 <= end {
-            std.simd.u8x16.store_slice(wide, mut frame, at)
-            at += 16
-        }
-        while at < end {
-            frame.put_u32_le(at, color)
-            at += 4
-        }
+        let from = (y * width).to_u64() * 4
+        fill_row(mut frame[from + r.x0.to_u64() * 4..from + r.x1.to_u64() * 4], color)
+    }
+}
+
+/// One row, 16 pixels at a time. The whole of it is checked once: a third of the time
+/// of one whose every step is checked against the frame.
+priv fn fill_row(mut row: [u8], color: u32) {
+    let wide = std.simd.u32x8.splat(color)
+    let at: u64 = 0
+    while at + 64 <= row.len() {
+        std.simd.u32x8.store(wide, mut row, at)
+        std.simd.u32x8.store(wide, mut row, at + 32)
+        at += 64
+    }
+    while at + 4 <= row.len() {
+        std.bytes.store_u32_le_slice(mut row, at, color)
+        at += 4
     }
 }
 

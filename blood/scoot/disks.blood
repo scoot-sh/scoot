@@ -17,11 +17,14 @@ pub struct Disks {
 
 pub fn Disks.new() -> Disks needs { std.sys.Fs } { Disks { reach: scootkit.reach.patient(FAR_MS) } }
 
+/// For the desktop, which asks at each reload and each start of a program.
+pub fn Disks.lasting() -> Disks needs { std.sys.Fs, std.os.Libc } { Disks { reach: scootkit.reach.lasting(FAR_MS) } }
+
 /// Whether all of `paths` can be read now, or are not there.
 fn Disks.answer(mut f: Disks, paths: [str]) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } { !f.each(paths).any({ a => !a }) }
 
 /// The same for each.
-priv fn Disks.each(mut f: Disks, paths: [str]) -> Vec<bool> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+fn Disks.each(mut f: Disks, paths: [str]) -> Vec<bool> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     f.reach.look()
     let out = f.reach.all(paths)
     for i in 0..out.len() { if !out[i] && f.waits.pid == 0 { f.waits = f.reach.wait_for(paths[i]) catch { std.os.Errno { .. } => scootkit.proc.Child {} } } }
@@ -63,7 +66,10 @@ fn Disks.heard(mut f: Disks) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
     std.mem.replace(mut f.missed, false)
 }
 
-fn Disks.close(mut f: Disks) needs { scootkit.sys.Sys } { f.waits.end() }
+fn Disks.close(mut f: Disks) needs { scootkit.sys.Sys, std.os.Libc } {
+    f.waits.end()
+    f.reach.close()
+}
 
 /// What a look is read from.
 fn look_files(state: str) -> Vec<str> { [state.clone(), std.path.join(std.path.join(state, scoot_look.LINK), scoot.worn.FILE), std.path.join(std.path.join(state, scoot_look.LINK), scoot.worn.MARK)] }
