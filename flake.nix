@@ -1426,6 +1426,13 @@
             slow = true;
           };
 
+      # To another terminal and back while typing, in Rust and in Blood
+      # (nix/vt-switch-vm-test.nix). By hand:
+      # `nix build -L .#legacyPackages.x86_64-linux.scoot-vt-switch-vm`.
+      legacyPackages.x86_64-linux.scoot-vt-switch-vm =
+        nixpkgs.legacyPackages.x86_64-linux.callPackage ./nix/vt-switch-vm-test.nix
+          { inherit (self) packages; };
+
       # The programs in Blood as packages for Debian, Fedora and Arch
       # (nix/blood-distro.nix, blood/DISTRO.md); either machine builds both:
       # `nix build .#legacyPackages.x86_64-linux.scoot-blood-distro.amd64`.

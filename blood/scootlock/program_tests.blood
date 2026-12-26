@@ -54,6 +54,7 @@ priv fn play(door: i32, how: Host, ended: std.sync.Atomic<bool>) -> Seen needs {
 priv const JUDGE: str = "echo $$$$ > \"$$XDG_RUNTIME_DIR/judge\"; printf R >&0; got=$$(dd bs=2000 count=1 2>/dev/null); if [ \"$$got\" = Pq ]; then printf Y >&0; else printf N >&0; fi; exec sleep 60"
 
 priv fn lock_with(dir: str, checker: str, how: Host, ready: i32 = -1) -> (u8, Seen) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.tasks.Tasks, std.r#test.Asserts } fails { std.os.Errno } {
+    // A socket's path has 107 bytes at most: the folder's name must be short.
     let door = std.os.into_raw(std.os.unix_listen("${dir}/wayland-0", 1)?)
     let (code, seen): (u8, Seen) = (99, Seen {})
     let ended = std.sync.Atomic.new(false)
@@ -70,7 +71,7 @@ priv fn lock_with(dir: str, checker: str, how: Host, ready: i32 = -1) -> (u8, Se
 
 test "it locks, shows the time, opens for the right password, and leaves no checker behind" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.tasks.PoolTasks } {
-        std.r#test.with_temp_dir("program") { dir =>
+        std.r#test.with_temp_dir("s") { dir =>
             provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?) } {
                 let ends: [u8; 8] = [0; 8]
                 let _ = scootkit.sys.Sys.pipe2(mut ends, 0x80800)?
@@ -104,7 +105,7 @@ test "it hides its memory before it does anything else" {
 test "without a checker that works it does not ask for the lock" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.tasks.PoolTasks } {
         for judge in ["exit 0", "printf X >&0; exec cat > /dev/null"] {
-            std.r#test.with_temp_dir("program") { dir =>
+            std.r#test.with_temp_dir("s") { dir =>
                 provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?) } {
                     let (code, seen) = lock_with(dir, judge, .Locks)?
                     assert code == NOT_LOCKED && !seen.locked && !seen.opened && seen.wrong == ""
@@ -117,7 +118,7 @@ test "without a checker that works it does not ask for the lock" {
 test "a lock that another has, and a compositor that goes, are told apart and open nothing" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.tasks.PoolTasks } {
         for (how, ends) in [(Host.Refuses, REFUSED), (Host.Leaves, LEFT_LOCKED), (Host.Takes, LEFT_LOCKED)] {
-            std.r#test.with_temp_dir("program") { dir =>
+            std.r#test.with_temp_dir("s") { dir =>
                 provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?) } {
                     let log = scootlock.said.listen(2)?
                     let (code, seen) = lock_with(dir, JUDGE, how)?

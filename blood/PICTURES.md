@@ -5,8 +5,8 @@ were built from eb2856898, Blood's from 437e26ca2; the notifier and the wallpape
 repairs, 5b7e40f34 and 566c58ab2. Rust ran twice where the script can: what differs between two runs of it is no
 finding. Numbers like B12 are rows of `RUST-BUGS.md`: there Blood is right and Rust is not.
 
-**Open**: `hotplug` of the compositor needs a debug build of Rust, and two pictures of buttons with picture files
-(`icons.sh`) a bar with that feature. In looks at 1.5 and 2 the bar's pictures were sorted by a script, not seen.
+**Open**: in looks at 1.5 and 2 the bar's pictures were sorted by a script, not seen. `hotplug` was played with a debug
+build of Rust and `icons.sh` with a bar that has `icon-image`: all the same.
 
 "0/12/0" is how many differ at scale 1, 1.5 and 2.
 
@@ -46,7 +46,7 @@ more than its corners was listed:
 | `network.sh` | 54 | 6 | B1 |
 | `windows.sh` | 37 | 1 | B16 |
 | `custom.sh`, `power.sh`, `bell.sh` | 18, 96, 180 | 0 | |
-| `icons.sh` | 6 | 0 of 4 | two are open, see above |
+| `icons.sh` | 6 | 0 | |
 
 ## Launcher, scales 1, 1.5 and 2
 

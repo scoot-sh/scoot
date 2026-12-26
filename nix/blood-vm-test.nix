@@ -40,6 +40,8 @@ pkgs.testers.runNixOSTest {
     };
     environment.systemPackages = [
       pkgs.foot
+      pkgs.kbd
+      pkgs.perl
       scootbar-blood
       scootlock-blood
     ];
@@ -62,6 +64,8 @@ pkgs.testers.runNixOSTest {
         said=$(${pkgs.util-linux}/bin/runuser -u alice -- env XDG_RUNTIME_DIR=/run/user/1000 /run/current-system/sw/bin/scoot msg locked)
         echo "$said" > /tmp/asleep
         echo "night: the machine would sleep now: $said"
+        # The clock goes on meanwhile.
+        [ ! -e /tmp/woken-at ] || date -u -s "$(cat /tmp/woken-at)"
       '')
     ];
     virtualisation.memorySize = 2048;
@@ -90,7 +94,19 @@ pkgs.testers.runNixOSTest {
 
 
     def until(command):
-        return machine.wait_until_succeeds(command, timeout=PATIENCE)
+        """Waits for it, and says what there was instead."""
+        try:
+            return machine.wait_until_succeeds(command, timeout=PATIENCE)
+        except Exception:
+            for ask in (
+                command.replace("grep -q", "grep "),
+                "cat /sys/class/tty/tty0/active; loginctl list-sessions; loginctl show-seat seat0; loginctl show-session $(loginctl show-seat seat0 -p ActiveSession --value)",
+                f"{alice} timeout 5 scoot msg version; {alice} timeout 5 scoot msg windows; {alice} timeout 5 scoot msg locked",
+                "for p in $(pgrep -u alice -f -- --tty); do echo $p; ls -l /proc/$p/fd | grep /dev/; done",
+                "journalctl -b --no-pager -o short-precise -t scoot -t systemd-logind | tail -n 40",
+            ):
+                machine.log(f"waited for '{command}' and saw, of '{ask}':\n{machine.execute(ask)[1]}")
+            raise
 
 
     def ask(words):
@@ -121,6 +137,29 @@ pkgs.testers.runNixOSTest {
         begin = max(i for i, x in enumerate(lines) if f"night {n} begins" in x)
         machine.log(f"night {n}, in order:\n" + "".join(lines[begin:]))
         return lines[begin:]
+
+
+    def go(to):
+        """To another terminal, by the keys that people press."""
+        machine.send_key(f"ctrl-alt-f{to[3:]}")
+        until(f"grep -qx {to} /sys/class/tty/tty0/active")
+
+
+    def back(to):
+        """The same, to scoot, and waits until it has its devices again."""
+        said = "journalctl -b -o cat -t scoot | grep -c 'session activated'"
+        times = int(machine.execute(said)[1])
+        go(to)
+        until(f"test $({said}) -gt {times}")
+        until("test \"$(loginctl show-session $(loginctl show-seat seat0 -p ActiveSession --value) -p Name -p State --value | sort | xargs)\" = 'active alice'")
+
+
+    def terminal(name):
+        """What a program that had the terminal may leave behind."""
+        return machine.succeed(
+            f"stty -a -F /dev/{name}; kbd_mode -C /dev/{name}; "
+            f"perl -e 'open F, \"/dev/{name}\"; ioctl(F, 0x4B3B, $x = \"\\0\" x 8); print \"graphics \", unpack(\"i\", $x), \"\\n\"'"
+        )
 
 
     def place(lines, words):
@@ -171,6 +210,31 @@ pkgs.testers.runNixOSTest {
         with subtest("keys reach the terminal"):
             machine.send_chars("id -un > /tmp/typed\n")
             until("grep -qx alice /tmp/typed")
+
+        with subtest("another terminal and back, with the session as it was"):
+            home = machine.succeed("cat /sys/class/tty/tty0/active").strip()
+            go("tty3")
+            machine.wait_until_tty_matches("3", "login: ")
+            machine.send_chars("id -un > /tmp/leaked\n")
+            machine.sleep(timedelta(seconds=${if slow then "30" else "3"}))
+            machine.screenshot("3-text")
+            back(home)
+            machine.send_chars("id -un > /tmp/typed-back\n")
+            until("grep -qx alice /tmp/typed-back")
+            machine.fail("test -e /tmp/leaked")
+            machine.screenshot("3-desktop-again")
+
+        with subtest("asleep while another terminal has the screen: locked, and still so when back"):
+            go("tty3")
+            night("away")
+            assert "true" in machine.succeed("cat /tmp/asleep"), "asleep, and open"
+            events("away")
+            back(home)
+            assert ask("locked")["locked"], "back, and open"
+            machine.sleep(timedelta(seconds=${if slow then "30" else "3"}))
+            machine.screenshot("3-locked-back")
+            machine.send_chars(PASSWORD + "\n")
+            machine.wait_until_fails(f"{alice} scoot msg locked | grep -q true", timeout=PATIENCE)
 
         with subtest("the lock takes the session, and only the password opens it"):
             machine.send_chars("scootlock; echo $? > /tmp/lock-exit\n")
@@ -253,6 +317,85 @@ pkgs.testers.runNixOSTest {
             state = machine.succeed("cat /var/lib/scootgreet/state")
             assert "last-user alice" in state and "scoot" in state, state
             machine.screenshot("11-login-again")
+
+        with subtest("a session started by hand gives its terminal back, also when it is killed"):
+            go("tty4")
+            machine.wait_until_tty_matches("4", "login: ")
+            machine.send_chars("alice\n")
+            machine.wait_until_tty_matches("4", "Password: ")
+            machine.send_chars(PASSWORD + "\n")
+            machine.send_chars("id -un > /tmp/typed-4\n")
+            until("grep -qx alice /tmp/typed-4")
+            machine.sleep(timedelta(seconds=${if slow then "10" else "1"}))
+            before = terminal("tty4")
+            assert "graphics 0" in before, before
+            # Typed as "scoot", whatever stands before that.
+            by_hand = "-u alice -f '^[^ ]*scoot[^ ]* --tty'"
+            for how, end in (("quit", f"{alice} scoot msg action quit"), ("kill", f"pkill -9 {by_hand}")):
+                machine.send_chars("scoot --tty -- foot 2> /tmp/by-hand\n")
+                until(f"{alice} scoot msg windows | grep -q foot")
+                machine.sleep(timedelta(seconds=${if slow then "30" else "3"}))
+                machine.screenshot(f"12-by-hand-{how}")
+                assert "graphics 1" in terminal("tty4"), "it does not have the terminal"
+                machine.succeed(f"pgrep {by_hand}")
+                machine.succeed(end)
+                machine.wait_until_fails(f"pgrep {by_hand}", timeout=PATIENCE)
+                # Of one that was killed logind gives the terminal back, a moment later.
+                for _ in range(PATIENCE.seconds):
+                    if "graphics 0" in terminal("tty4"):
+                        break
+                    machine.sleep(timedelta(seconds=1))
+                machine.send_chars(f"id -un > /tmp/after-{how}\n")
+                until(f"grep -qx alice /tmp/after-{how}")
+                machine.sleep(timedelta(seconds=${if slow then "10" else "1"}))
+                machine.screenshot(f"13-after-{how}")
+                after = terminal("tty4")
+                assert after == before, f"after {how}: {after} and before: {before}"
+            machine.send_chars("exit\n")
+
+        with subtest("the bar's clock follows the clock, a night and the zone"):
+            machine.execute("systemctl stop systemd-timesyncd")
+            machine.succeed("install -d -m 700 -o alice /run/clock")
+            run = "systemd-run --uid alice -E XDG_RUNTIME_DIR=/run/clock -E SCOOT_SOCKET=/run/clock/ipc.sock -E HOME=/run/clock -E WAYLAND_DISPLAY=wayland-1"
+            machine.succeed(f"{run} --unit clock-scoot env -u WAYLAND_DISPLAY $(which scoot) --headless --width 400 --height 60 --socket /run/clock/ipc.sock")
+            until("test -S /run/clock/ipc.sock && test -S /run/clock/wayland-1")
+
+            def shown():
+                machine.succeed("runuser -u alice -- env XDG_RUNTIME_DIR=/run/clock SCOOT_SOCKET=/run/clock/ipc.sock scoot msg screenshot --no-cursor --out /tmp/clock.png")
+                return machine.succeed("sha256sum < /tmp/clock.png")
+
+            def soon(what, right, seconds=${if slow then "60" else "5"}):
+                """What is shown once it is right, long before a minute is over."""
+                for _ in range(seconds * 2):
+                    now = shown()
+                    if right(now):
+                        return now
+                    machine.sleep(timedelta(seconds=0.5))
+                machine.copy_from_machine("/tmp/clock.png")
+                raise AssertionError(f"the bar does not show {what}")
+
+            bare = shown()
+            machine.succeed("date -u -s '2027-03-10 11:11:02'")
+            machine.succeed(f"{run} --unit clock-bar $(which scootbar) daemon --height 60 --font-size 40 --center clock --clock-format %H:%M")
+            first = soon("a clock", lambda now: now != bare)
+            machine.sleep(timedelta(seconds=2))
+            first = shown()
+            machine.succeed("date -u -s '2027-03-10 04:05:02'")
+            early = soon("that the clock was set", lambda now: now != first)
+            machine.succeed("date -u -s '2027-03-10 07:30:02'")
+            late = soon("that it was set again", lambda now: now != early)
+            machine.succeed("date -u -s '2027-03-10 04:05:02'")
+            soon("what it did at that time", lambda now: now == early)
+            machine.succeed("echo '2027-03-11 07:30:02' > /tmp/woken-at")
+            night("clock")
+            machine.succeed("rm /tmp/woken-at")
+            soon("the time after the night", lambda now: now == late)
+            # Only the zone changes: seen when the next minute begins, as in Rust.
+            machine.succeed("date -u -s '2027-03-11 19:04:50'")
+            soon("the evening", lambda now: now not in (early, late))
+            machine.succeed("timedatectl set-timezone Asia/Tokyo")
+            soon("the time in Tokyo", lambda now: now == early, ${if slow then "90" else "20"})
+            machine.succeed("systemctl stop clock-bar clock-scoot")
 
         with subtest("a login screen that is killed leaves a text login"):
             machine.succeed(f"pkill -9 -u greeter -f '{GREET}'")

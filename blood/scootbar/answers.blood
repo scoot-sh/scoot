@@ -32,7 +32,7 @@ priv fn Bar.answer(mut b: Bar, client: u64) needs { std.sys.Clock, std.sys.Env, 
     if b.server.subscribed(client) {
         return b.error("a subscribed connection serves no further requests: it carries events only (open another connection for requests)")
     }
-    let doc = try { std.json.Doc.parse_bytes(b.line)? } catch {
+    let doc = try { scootkit.strict.read(b.line)? } catch {
         std.json.Bad { at, .. } => return b.error("malformed request: not JSON at byte ${at}")
     }
     let request = try { scootbar.request.read(doc.root())? } catch { scootbar.request.Wrong { why } => return b.error(why) }

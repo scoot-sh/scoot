@@ -114,6 +114,8 @@ in e1c2ab9c6, as `blood/*.md`.
 | S56 | When somebody subscribes, all who already did hear the present state again as if it had changed | live | `compositor/ipc` |
 | S57 | Changing the look from the control socket hangs until its 120 s limit if the child prints more than a pipe holds (64 KB) | read + | `compositor/ipc/look_apply.rs`: read only once the child has ended |
 | S58 | `scoot record` could repeat a picture without end if a stamp is from another clock; loses more pictures than Blood's when busy (42 against 55 a second) | read; live | `scoot/src/record.rs` |
+| S59 | When the scale of a screen changes, the pointer jumps to another pixel, and off the screen if it was far enough right or down: it keeps its logical place | live | `compositor/outputs.rs`; Blood keeps it on its pixel |
+| S60 | **The session ends**: `scoot` in a container (a process namespace of its own) is ended by a program from outside it, whose process number reads as 0 there | live | wayland-rs `server_impl/client.rs`, `get_credentials`: "getsockopt failed!?" |
 
 ## scoot-core
 

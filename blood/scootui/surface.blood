@@ -52,6 +52,9 @@ struct Surface {
     changes: scootui.draw.geom.Rect = scootui.draw.geom.NONE
     /// A frame callback is out: the last picture was not taken yet.
     frame: u32 = 0
+    /// The same, but a new size does not end it: drawing need not wait then, and yet nobody
+    /// has seen the last picture. Behind a lock that can take hours.
+    untaken: u32 = 0
     /// The scale is to be said with the next picture.
     unsaid: bool = true
     seen: bool = false
@@ -532,6 +535,7 @@ pub fn Shell.show(mut sh: Shell, id: u32) needs { scootkit.sys.Sys } {
     sh.wire.uint(frame)
     sh.wire.end()
     sh.surfaces[n].frame = frame
+    sh.surfaces[n].untaken = frame
     if sh.have.presentation != 0 && !sh.surfaces[n].seen && sh.surfaces[n].role != .Part {
         let feedback = object(mut sh, .Feedback(id))
         sh.wire.begin(sh.have.presentation, 1)
@@ -567,6 +571,7 @@ priv fn released(mut sh: Shell, id: u32, buffer: u32) needs { scootkit.sys.Sys }
 priv fn frame_done(mut sh: Shell, id: u32, frame: u32) {
     let .Some(n) = sh.find(id) else { return }
     if sh.surfaces[n].frame == frame { sh.surfaces[n].frame = 0 }
+    if sh.surfaces[n].untaken == frame { sh.surfaces[n].untaken = 0 }
     // The best word there is without `wp_presentation`.
     if sh.have.presentation == 0 { seen(mut sh, id) }
 }

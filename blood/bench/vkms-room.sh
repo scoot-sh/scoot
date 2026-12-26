@@ -8,7 +8,9 @@
 # With enable_cursor=0 it is as Apple's: the pointer has to go on an overlay.
 # CARD names another card (such as card0), which nobody else may be using.
 # SEATD names seatd, or vkms-seat.py's stand-in for it. ALSO names one more
-# device to let in. Needs sudo, for the room and the seat; COMMAND has no more
+# device to let in. BESIDE=1 lets the room see the processes outside, which Rust's
+# scoot cannot do without once a program from outside asks for more than a window,
+# and udev's notes, without which it does not hear of a plug. Needs sudo, for the room and the seat; COMMAND has no more
 # rights than this user. One room at a time has a card: the next one waits for
 # /tmp/blood-CARD.lock, unless whoever started it holds that already.
 set -u
@@ -44,8 +46,10 @@ e=$?
 kill $s; wait $s 2> /dev/null
 exit $e
 E
-sudo -n "$bwrap" --die-with-parent --unshare-pid --ro-bind / / --dev /dev --perms 0755 --dir /dev/dri --proc /proc \
+pids=--unshare-pid; [ -z "${BESIDE:-}" ] || pids=
+sudo -n "$bwrap" --die-with-parent $pids --ro-bind / / --dev /dev --perms 0755 --dir /dev/dri --proc /proc \
     --tmpfs /run --ro-bind /run/current-system /run/current-system --ro-bind-try /run/opengl-driver /run/opengl-driver \
+    ${BESIDE:+--ro-bind-try /run/udev /run/udev} \
     --bind /tmp /tmp --bind "$HOME" "$HOME" \
     --dev-bind "/dev/dri/$card" "/dev/dri/$card" --dev-bind-try /dev/udmabuf /dev/udmabuf --dev-bind-try /dev/dri/renderD128 /dev/dri/renderD128 ${ALSO:+--dev-bind "$ALSO" "$ALSO"} \
     -- bash "$room/inside" "$room" "$seatd" "$(id -u)" "$(id -g)" "$PWD" 9>&-

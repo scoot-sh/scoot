@@ -392,7 +392,7 @@ test "a part that is gone for good, a menu that is moved and a screen that shrin
     e.w.point(2, 30.0, 30.0)
     e.press()
     let _ = e.go()
-    let (m, _, menu) = e.menu(e.w.clients[0].recent[1])
+    let (m, x, menu) = e.menu(e.w.clients[0].recent[1])
     assert e.crossed() == "le" && e.is_on(m)
     let q = e.g.fresh()
     scoot.ask.xdg_wm_base_create_positioner(mut e.g.out, SHELL, q)
@@ -400,6 +400,8 @@ test "a part that is gone for good, a menu that is moved and a screen that shrin
     scoot.ask.xdg_positioner_set_anchor_rect(mut e.g.out, q, 90, 90, 1, 1)
     scoot.ask.xdg_positioner_set_gravity(mut e.g.out, q, 8)
     scoot.ask.xdg_popup_reposition(mut e.g.out, menu, q, 7)
+    assert e.crossed() == "" && e.is_on(m)
+    e.g.show(mut e.w, m, x, SMALL)
     assert e.crossed() == "le" && e.is_on(e.s)
 }
 
