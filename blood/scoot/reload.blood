@@ -25,10 +25,10 @@ priv fn read_file(path: str) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } fails 
 
 /// The settings in the file over the look's. The file as it was is kept in
 /// them: a change of look is laid under that.
-fn read_options(path: str, under: Option<scoot.worn.Sheet>) -> scoot.options.Options needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, Refused } {
+fn read_options(path: str, under: Option<scoot.worn.Sheet>, usual: [scoot.settings.Value]) -> scoot.options.Options needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, Refused } {
     let bytes = read_file(path)?
     if !std.bytes.is_valid_utf8(bytes) { fail no("the file is not UTF-8") }
-    let o = try { scoot.options.parse_over(bytes, under)? } catch { scoot.options.Refused { why } => fail Refused { why: common.settings_line.placed(bytes, why) } }
+    let o = try { scoot.options.parse_from(usual, bytes, under)? } catch { scoot.options.Refused { why } => fail Refused { why: common.settings_line.placed(bytes, why) } }
     o.text = bytes
     o
 }
@@ -47,7 +47,7 @@ pub fn first_options(given: Option<str>, under: Option<scoot.worn.Sheet>, mut fa
         scoot.log.warn("could not read config file `${path}`: ${scootkit.disks.SILENT}; using the defaults until it does")
         return defaults_over(under)
     }
-    try { read_options(path, under)? } catch {
+    try { read_options(path, under, scoot.options.usual_values())? } catch {
         std.os.Errno { code } => {
             let why = spoken(code)
             if given is .Some(_) { fail no("could not read config file `${path}`: ${why}") }
@@ -62,7 +62,13 @@ pub fn first_options(given: Option<str>, under: Option<scoot.worn.Sheet>, mut fa
 }
 
 /// What a reload came to.
-struct Report { applied: Vec<str> = [], refused: Vec<str> = [], changed: Vec<scoot.settings.Key> = [] }
+struct Report {
+    applied: Vec<str> = []
+    refused: Vec<str> = []
+    changed: Vec<scoot.settings.Key> = []
+    /// Every value is as it was, so no table has to be looked through.
+    same: bool = false
+}
 
 fn Report.did(mut r: Report, changed: bool, key: str) -> bool {
     if changed { r.applied.push(key.clone()) }
@@ -72,6 +78,7 @@ fn Report.did(mut r: Report, changed: bool, key: str) -> bool {
 /// Names what is not as it was in a table of the file. A word nobody knows
 /// leaves what there was.
 fn Report.section(mut r: Report, was: scoot.options.Options, mut o: scoot.options.Options, name: str) -> bool {
+    if r.same { return false }
     for x in o.strays {
         let i = scoot.settings.place(x.key)
         let row: view scoot.settings.Row = scoot.settings.ROWS[i]
@@ -82,8 +89,10 @@ fn Report.section(mut r: Report, was: scoot.options.Options, mut o: scoot.option
     }
     let some = false
     for i in 0..o.values.len() {
+        // Most are as they were. To look at a row takes longer.
+        if o.values[i] == was.values[i] { continue }
         let row: view scoot.settings.Row = scoot.settings.ROWS[i]
-        if !row.of(name) || !(row.when is .Now) || o.values[i] == was.values[i] { continue }
+        if !(row.when is .Now) || !row.of(name) { continue }
         r.changed.push(row.key)
         if some && scoot.settings.whole(name) { continue }
         some = true
@@ -96,8 +105,9 @@ fn Report.section(mut r: Report, was: scoot.options.Options, mut o: scoot.option
 /// compositor to know how.
 priv fn Report.unmet(mut r: Report, was: scoot.options.Options, o: scoot.options.Options) {
     for i in 0..o.values.len() {
+        if o.values[i] == o.begun[i] { continue }
         let .Start { because, named } = scoot.settings.ROWS[i].when else { continue }
-        if o.values[i] == o.begun[i] || named && o.values[i] is .Unset { continue }
+        if named && o.values[i] is .Unset { continue }
         r.refused.push("${scoot.settings.ROWS[i].name} (takes effect on restart: ${because})")
     }
     // Back to what this scoot does anyway.
@@ -132,7 +142,7 @@ pub fn Server.begin(mut s: Server, move o: scoot.options.Options, path: Option<s
 /// Puts the settings to use and says which were not what they are now.
 fn Server.take_options(mut s: Server, move o: scoot.options.Options, fade: Option<scootkit.ease.Fade>) -> Report needs { Machine, std.Unsafe } {
     s.readings += 1
-    let r = Report {}
+    let r = Report { same: o.strays.is_empty() && o.values == s.options.values }
     let laid = r.section(s.options, mut o, "layout")
     // The look is compared with what `s` has, also when only that is read.
     s.take_look(mut o, fade, mut r)
@@ -145,7 +155,7 @@ fn Server.take_options(mut s: Server, move o: scoot.options.Options, fade: Optio
     let _ = r.did(o.rules.all != was.rules.all, "window_rule")
     for x in o.skipped_rules { r.refused.push("${x}: skipped as unusable") }
     s.world.set_rules(o.rules)
-    s.take_binds(o, mut r)
+    s.take_binds(was, o, mut r)
     s.keyboard.refresh()
     if r.section(was, mut o, "accessibility") { s.desk.publish(.Accessibility, .Accessibility { reduce_transparency: o.reduce_transparency }) }
     let _ = r.section(was, mut o, "toast")
@@ -169,8 +179,10 @@ fn Server.take_options(mut s: Server, move o: scoot.options.Options, fade: Optio
 }
 
 /// The pointer's shapes, for us and for the programs we start: those that
-/// draw their own look for the same theme.
+/// draw their own look for the same theme. One that is set as it was is neither looked
+/// for nor drawn again: to look for a theme that is not there asks for a hundred files.
 fn Server.take_pointer(mut s: Server, o: scoot.options.Options) needs { scootkit.sys.Sys, std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Fs } {
+    if s.began && o.pointer == s.options.pointer && !s.shapes.may_lack() { return }
     s.world.set_pointer(o.pointer)
     let name = if o.pointer.theme is .Some(t) { t.clone() } else { std.os.env("XCURSOR_THEME") ?? "" }
     if name.is_empty() { name = "default" }
@@ -219,16 +231,25 @@ priv fn Server.take_autostart(mut s: Server, was: scoot.options.Options, mut o: 
     o.autostart = kept
 }
 
-priv fn Server.take_binds(mut s: Server, o: scoot.options.Options, mut r: Report) needs { scoot.keys.Xkb, std.sys.Env, std.sys.Stdio } {
+priv fn Server.take_binds(mut s: Server, was: scoot.options.Options, o: scoot.options.Options, mut r: Report) needs { scoot.keys.Xkb, std.sys.Env, std.sys.Stdio } {
+    // The same entries make the same table, with the same remarks.
+    if s.began && scoot.bind.same_entries(o.binds, was.binds) { s.remark_binds(); return }
     let new = scoot.bind.Table.built_in() catch { scoot.bind.Refused { .. } => scoot.bind.Table.empty() }
     let (skipped, notes): (Vec<ipc.SkippedBind>, Vec<str>) = ([], [])
     new.apply(o.binds, s.tty is .Some(_), mut skipped, mut notes)
-    for x in skipped { scoot.log.warn("config: [binds] ${x.bind} is skipped: ${x.reason}") }
-    for x in notes { scoot.log.warn("config: ${x}") }
-    if !r.did(!new.same(s.binds) || skipped != s.skipped, "binds") { return }
-    s.binds = new
-    s.skipped = skipped
-    s.hands.rest()
+    s.odd_binds = notes
+    let changed = r.did(!new.same(s.binds) || skipped != s.skipped, "binds")
+    if changed {
+        s.binds = new
+        s.skipped = skipped
+        s.hands.rest()
+    }
+    s.remark_binds()
+}
+
+priv fn Server.remark_binds(s: Server) needs { std.sys.Env, std.sys.Stdio } {
+    for x in s.skipped { scoot.log.warn("config: [binds] ${x.bind} is skipped: ${x.reason}") }
+    for x in s.odd_binds { scoot.log.warn("config: ${x}") }
 }
 
 fn Server.unread(mut s: Server, path: str, why: str) -> Refused needs { std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {

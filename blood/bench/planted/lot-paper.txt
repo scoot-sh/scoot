@@ -1016,9 +1016,9 @@ local: LOCAL.contains(" ${words[kind + 1]} ") || !words[kind + 1].contains(".")
 >>>>
 
 <<<< scootkit/mounts.blood  # a mount that is hidden under another counts
-x.parent == m.all[on].id && x.at == at
+x.at == at && x.parent == m.all[on].id &&
 ====
-x.at == at
+x.at == at &&
 >>>>
 
 <<<< scootkit/mounts.blood  # a link is not followed
@@ -1251,10 +1251,10 @@ return now
 >>>>
 
 <<<< scootkit/mounts.blood  # an overlay whose folders nobody finds is local
-return m.goes(path[e.len() - 1..path.len()].clone()) } }
+return m.goes(path[e.len() - 1..path.len()].clone(), mut []) } }
     .None
 ====
-return m.goes(path[e.len() - 1..path.len()].clone()) } }
+return m.goes(path[e.len() - 1..path.len()].clone(), mut []) } }
     .Some("")
 >>>>
 
@@ -1301,15 +1301,16 @@ if !far.answer(look_files(state)) {
 >>>>
 
 <<<< scoot/dress.blood  # a config that a reload could not read is never taken
-if !s.far.want([path.clone()]) {
+        s.far.missed = true
+        fail s.unread(path, scootkit.disks.SILENT)
 ====
-if !s.far.answer([path.clone()]) {
+        fail s.unread(path, scootkit.disks.SILENT)
 >>>>
 
 <<<< scoot/dress.blood  # a reload reads a look whose disk is silent
-if s.far.want(look_files(d)) { return
+    if there { return scoot
 ====
-if true { return
+    if true { return scoot
 >>>>
 
 <<<< scoot-cursor/theme.blood  # a shape is looked for on a silent disk
