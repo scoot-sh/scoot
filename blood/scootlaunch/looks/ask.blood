@@ -105,11 +105,16 @@ pub fn send(request: str) -> u8 needs { std.sys.Env, std.os.Libc, scootkit.sys.S
     let watching = line.trim() == "watch"
     let call = scootkit.control.Call.to(path, "${line}\n") catch { std.os.Errno { .. } => { scootlaunch.start.warn("no look picker is open"); return 1 } }
     defer call.close()
+    hear(mut call, watching, 1)
+}
+
+/// Passes on to `to` what is said, one line or, `watching`, all until the gallery closes.
+fn hear(mut call: scootkit.control.Call, watching: bool, to: i32) -> u8 needs { std.os.Libc } {
     let good = false
     try {
         while call.next_line(if watching { -1 } else { 5000 })? is .Some(said) {
             if said.contains("\"ok\":true") || said.starts_with("{\"event\"") { good = true }
-            if scootlaunch.say(std.bytes.of_str("${said}\n")) != 0 { return 1 }
+            if scootlaunch.say(std.bytes.of_str("${said}\n"), to) != 0 { return 1 }
             if !watching { break }
         }
     } catch { std.os.Errno { .. } => {} }

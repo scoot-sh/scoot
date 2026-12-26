@@ -1,0 +1,12 @@
+namespace scootlaunch
+
+test "the list has every entry that is not hidden, and all with --all" {
+    provide { std.sys.Host } {
+        let ix = files.Index { entries: [entry.Entry { id: "a.desktop", name: "Able", exec: ["a"] }, entry.Entry { id: "b.desktop", name: "Baker", exec: ["b"], hidden: .Some(.NoDisplay) }] }
+        for (words, query, want) in [("--list", Option<str>.None, "a.desktop\tAble\n"), ("--list --all", .None, "a.desktop\tAble\nb.desktop\tBaker [hidden: NoDisplay]\n"), ("--list", .Some("zz"), "")] {
+            let .Do(a) = args.read(std.text.split(words, " ").map({ w => w.clone() }))? else { assert false }
+            let said = std.text.from_utf8_lossy(listed(ix, a, query, history.History.new()))
+            if said != want { std.r#test.fail_msg(said) }
+        }
+    }
+}

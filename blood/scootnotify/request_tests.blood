@@ -33,6 +33,8 @@ test "a request that is wrong says why" {
         ("[]", "a request is one JSON object"),
         ("{}", "request has no `protocol` field"),
         ("{\"protocol\":2,\"type\":\"list\"}", "protocol mismatch: the request speaks 2, this daemon speaks 3"),
+        ("{\"protocol\":4294967295,\"type\":\"list\"}", "protocol mismatch: the request speaks 4294967295, this daemon speaks 3"),
+        ("{\"protocol\":4294967296,\"type\":\"list\"}", "malformed request: `protocol` takes a whole number"),
         ("{\"protocol\":3}", "request has no `type` field"),
         ("{\"protocol\":3,\"type\":\"dance\"}", "unknown request `dance`"),
         ("{\"protocol\":3,\"type\":\"dismiss\"}", NO_ID),
