@@ -103,6 +103,23 @@ test "a hidden window keeps its place and is configured anew" {
     assert e.go() == "" && e.w.windows[0].phase is .Shown
 }
 
+test "a hidden window forgets whose dialog it was, and how small it may be" {
+    let e = up()
+    let (s, x, top) = e.g.open(mut e.w)
+    assert e.go() == ""
+    let column = e.w.windows[1].slot.width()
+    scoot.ask.xdg_toplevel_set_parent(mut e.g.out, top, e.top)
+    scoot.ask.xdg_toplevel_set_min_size(mut e.g.out, top, narrow(column + 20), 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    assert e.go() == "" && e.w.windows[1].parent != 0 && e.w.windows[1].slot.width() == column + 20
+    scoot.ask.wl_surface_attach(mut e.g.out, s, 0, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    assert e.go() == "" && e.w.windows[1].parent == 0
+    e.g.show(mut e.w, s, x, BIG)
+    assert e.go() == "" && e.w.windows[1].slot.width() == column
+}
+
 test "a window that covered the output and unmaps comes back as a column" {
     for wide in [false, true] {
         let e = up()

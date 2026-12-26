@@ -313,12 +313,18 @@ priv fn window_commit(mut w: World, c: u32, s: u32) {
         w.windows[i].told = .None
         w.windows[i].learned = .None
         w.windows[i].geometry = Rect {}
+        // What it said of itself is forgotten: whose dialog it is, and how big.
+        w.windows[i].parent = 0
+        w.windows[i].next_min = Extent {}
+        w.windows[i].next_max = Extent {}
+        w.windows[i].min = Extent {}
+        w.windows[i].max = Extent {}
         uncover(mut w, i)
         w.start_over(c, s)
     } else if w.windows[i].phase is .New {
         w.windows[i].phase = .Asked
         // Before it is told its first size.
-        if !w.windows[i].decided { decide(mut w, i) }
+        if w.windows[i].decided { tell_layout(mut w, i) } else { decide(mut w, i) }
         w.windows[i].owed = true
         w.owing = true
         // It may have the keyboard from now on.

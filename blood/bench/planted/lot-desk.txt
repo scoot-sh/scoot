@@ -289,3 +289,16 @@ fn Wish.keeps(k: Wish) -> bool { k.zone > 0 && k.along() != 0 }
 ====
 fn Wish.keeps(k: Wish) -> bool { k.zone > 0 }
 >>>>
+
+<<<< scoot/window.blood  # a dialog that was hidden stays the dialog of its window
+        w.windows[i].parent = 0
+        w.windows[i].next_min = Extent {}
+====
+        w.windows[i].next_min = Extent {}
+>>>>
+
+<<<< scoot/window.blood  # the layout is not told what a hidden window forgot
+        if w.windows[i].decided { tell_layout(mut w, i) } else { decide(mut w, i) }
+====
+        if !w.windows[i].decided { decide(mut w, i) }
+>>>>
