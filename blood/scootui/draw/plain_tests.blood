@@ -1,0 +1,359 @@
+/// A slow, plain painter as the measure for the fast one: every pixel is asked by itself
+/// what lies on it, from what the shape is and not from how it is drawn. Random shapes,
+/// sizes, inks and pictures go on both, and every pixel has to be the same.
+/// scripts/blood-test plays a few; STORM=N-M plays the rest.
+namespace scootui.draw.layer
+
+/// Its four channels, blue first.
+priv fn split(p: u32) -> [u32; 4] { [p & 255, p >> 8 & 255, p >> 16 & 255, p >> 24] }
+
+priv fn joined(c: [u32; 4]) -> u32 { c[0] | c[1] << 8 | c[2] << 16 | c[3] << 24 }
+
+/// `n` / 255 to the nearest.
+priv fn part(n: u32) -> u32 { (2 * n + 255) / 510 }
+
+/// `ink` at `alpha` over `under`.
+priv fn inked(under: u32, ink: scootkit.tile.Color, alpha: u32) -> u32 {
+    let (u, i, out): ([u32; 4], [u32; 4], [u32; 4]) = (split(under), [ink.b.to_u32(), ink.g.to_u32(), ink.r.to_u32(), 255], [0; 4])
+    for k in 0..4u64 { out[k] = part(i[k] * alpha + u[k] * (255 - alpha)) }
+    joined(out)
+}
+
+/// A pixel that is already multiplied by its alpha over `under`, at `alpha`.
+priv fn pasted(under: u32, pixel: u32, alpha: u32) -> u32 {
+    let (u, p, out): ([u32; 4], [u32; 4], [u32; 4]) = (split(under), split(pixel), [0; 4])
+    for k in 0..4u64 { p[k] = part(p[k] * alpha) }
+    for k in 0..4u64 { out[k] = std.num.min(p[k] + part(u[k] * (255 - p[3])), 255) }
+    joined(out)
+}
+
+/// How far a pixel's middle is from the shape without its corners' radius: from the
+/// rectangle that the circles' middles span.
+priv fn off_core(r: Rounded, x: i64, y: i64) -> f64 {
+    let (mx, my, k) = (x.to_f64() + 0.5, y.to_f64() + 0.5, r.radius.to_f64())
+    let dx = mx - std.f64.clamp(mx, r.rect.x.to_f64() + k, r.rect.right().to_f64() - k)
+    let dy = my - std.f64.clamp(my, r.rect.y.to_f64() + k, r.rect.bottom().to_f64() - k)
+    (dx * dx + dy * dy).sqrt()
+}
+
+/// How much of a pixel the shape covers, of 255.
+priv fn covers_of(r: Rounded, x: i64, y: i64) -> u32 {
+    if !r.rect.holds(x, y) { 0 } else if r.radius == 0 { 255 } else { (std.f64.clamp(r.radius.to_f64() + 0.5 - off_core(r, x, y), 0.0, 1.0) * 255.0).round().to_u32() }
+}
+
+/// Whether the shape hides a pixel whole.
+priv fn hides(r: Rounded, x: i64, y: i64) -> bool { r.rect.holds(x, y) && (r.radius == 0 || off_core(r, x, y) <= r.radius.to_f64() - 0.5) }
+
+/// The alpha of a shadow `blur` wide around `r`: it falls in an even curve from `blur`
+/// inside the edge to `blur` outside.
+priv fn thrown_at(r: Rounded, blur: i64, alpha: u32, x: i64, y: i64) -> u32 {
+    let (u, v) = (std.num.min(x - r.rect.x, r.rect.right() - 1 - x), std.num.min(y - r.rect.y, r.rect.bottom() - 1 - y))
+    if u < 0 - blur || v < 0 - blur { return 0 }
+    let k = r.radius.to_f64()
+    let (dx, dy) = (k - u.to_f64() - 0.5, k - v.to_f64() - 0.5)
+    let out = if u < r.radius && v < r.radius { (dx * dx + dy * dy).sqrt() - k } else { std.f64.max(dx, dy) - k }
+    let s = std.f64.clamp(out / blur.to_f64() / 2.0 + 0.5, 0.0, 1.0)
+    (alpha.to_f64() * (1.0 - 3.0 * s * s + 2.0 * s * s * s)).round().to_u32()
+}
+
+priv fn Layer.word(l: Layer, x: i64, y: i64) -> u32 { std.bytes.load_u32_le(l.pixels, ((y * l.width + x) * 4).to_u64()) }
+
+/// Asks for every pixel what it becomes.
+priv fn Layer.each(mut l: Layer, ask: |i64, i64, u32| -> u32) {
+    for y in 0..l.height { for x in 0..l.width {
+        let made = ask(x, y, l.word(x, y))
+        l.pixels.put_u32_le(((y * l.width + x) * 4).to_u64(), made)
+    } }
+}
+
+priv fn where(r: scootui.draw.geom.Rect) -> str { "${r.x},${r.y} ${r.w}x${r.h}" }
+
+/// Where the two differ by more than `by` in a channel, or "".
+priv fn differ(fast: Layer, slow: Layer, by: u32) -> str {
+    for y in 0..slow.height { for x in 0..slow.width {
+        let (a, b) = (split(fast.word(x, y)), split(slow.word(x, y)))
+        for k in 0..4u64 { if std.num.max(a[k], b[k]) - std.num.min(a[k], b[k]) > by { return "at ${x},${y} is ${std.text.fmt_hex_u64(joined(a).to_u64(), 8)} and not ${std.text.fmt_hex_u64(joined(b).to_u64(), 8)}" } }
+    } }
+    ""
+}
+
+priv fn some_color(mut t: std.Tape) -> scootkit.tile.Color { scootkit.tile.Color { r: t.pick(256).to_u8(), g: t.pick(256).to_u8(), b: t.pick(256).to_u8() } }
+priv fn some_alpha(mut t: std.Tape) -> u32 { [0u32, 1, 128, 254, 255, 255, t.pick(256).to_u32(), t.pick(256).to_u32()][t.pick(8)] }
+priv fn some_ink(mut t: std.Tape) -> Ink { Ink { color: some_color(mut t), alpha: some_alpha(mut t) } }
+priv fn some_pixel(mut t: std.Tape) -> u32 { pasted(0, inked(0, some_color(mut t), 255), some_alpha(mut t)) }
+
+/// Runs of one pixel, long and short: the fast painter does what repeats only once.
+priv fn some_layer(mut t: std.Tape, width: i64, height: i64) -> Layer {
+    let (l, few) = (Layer { pixels: Vec.zeroed_u8((width * height * 4).to_u64()), width, height }, [some_pixel(mut t), some_pixel(mut t), 0u32])
+    let (left, one) = (0u64, 0u32)
+    for i in 0..(width * height).to_u64() {
+        if left == 0 { left = [1u64, 1, 4, 16, 200][t.pick(5)]; one = if t.pick(2) == 0 { few[t.pick(3)] } else { some_pixel(mut t) } }
+        l.pixels.put_u32_le(i * 4, one)
+        left -= 1
+    }
+    l
+}
+
+/// Over any edge of the layer, or whole on it.
+priv fn some_rect(mut t: std.Tape, l: Layer) -> scootui.draw.geom.Rect {
+    let most = if t.pick(2) == 0 { 14 } else { l.width.to_u64() + 8 }
+    scootui.draw.geom.Rect { x: t.pick(l.width.to_u64()).to_i64() - 8, y: t.pick(l.height.to_u64()).to_i64() - 8, w: 1 + t.pick(most).to_i64(), h: 1 + t.pick(std.num.min(most, l.height.to_u64() + 8)).to_i64() }
+}
+priv fn some_shape(mut t: std.Tape, l: Layer) -> Rounded { rounded(some_rect(mut t, l), [0i64, 1, 5, 99, t.pick(20).to_i64()][t.pick(5)]) }
+priv fn some_picture(mut t: std.Tape) -> Picture {
+    let side = 1 + t.pick(24).to_i64()
+    Picture { side, pixels: some_layer(mut t, side, side).pixels }
+}
+
+/// One thing painted on both: what it was, and by how much a channel may differ where
+/// a distance is rounded on the way.
+priv fn paint_one(mut t: std.Tape, mut fast: Layer, mut slow: Layer) -> (str, u32) {
+    let (r, ink) = (some_shape(mut t, fast), some_ink(mut t))
+    match t.pick(20) {
+        0 => {
+            fast.fill(r, ink)
+            slow.each { x, y, u => inked(u, ink.color, part(ink.alpha * covers_of(r, x, y))) }
+            ("fill ${where(r.rect)} ${r.radius} ${ink.alpha}", 0)
+        }
+        1 => {
+            let width = t.pick(std.num.min(12, std.num.min(r.rect.w, r.rect.h) / 2 + 1).to_u64()).to_i64()
+            fast.stroke(r, width, ink)
+            let hole = Rounded { rect: scootui.draw.geom.Rect { x: r.rect.x + width, y: r.rect.y + width, w: r.rect.w - 2 * width, h: r.rect.h - 2 * width }, radius: std.num.max(r.radius - width, 0) }
+            slow.each { x, y, u => { let (all, gone) = (covers_of(r, x, y), covers_of(hole, x, y)); inked(u, ink.color, part(ink.alpha * (all - std.num.min(gone, all)))) } }
+            ("stroke ${where(r.rect)} ${r.radius} ${width} ${ink.alpha}", 0)
+        }
+        2 | 3 => {
+            let (blur, drop, alpha, light) = (1 + t.pick(12).to_i64(), t.pick(8).to_i64(), t.pick(256).to_u32(), t.pick(2) == 0)
+            let s = Shadow.new(blur, if light { 0 } else { drop }, alpha, r.radius)
+            let low = Rounded { rect: scootui.draw.geom.Rect { x: r.rect.x, y: r.rect.y + (if light { 0 } else { drop }), w: r.rect.w, h: r.rect.h }, radius: r.radius }
+            if light { fast.halo(s, r, ink.color) } else { fast.shadow(s, r, ink) }
+            slow.each { x, y, u => {
+                let a = thrown_at(low, blur, alpha, x, y)
+                if hides(r, x, y) { u } else if light { pasted(u, inked(0, ink.color, 255), a) } else { inked(u, ink.color, part(a * ink.alpha)) }
+            } }
+            ("${if light { "halo" } else { "shadow" }} ${where(r.rect)} ${r.radius} blur ${blur} drop ${drop} ${alpha} ${ink.alpha}", 0)
+        }
+        4 => {
+            let (clip, box) = (some_rect(mut t, fast), some_rect(mut t, fast))
+            let coverage: Vec<u8> = []
+            for _ in 0..box.w * box.h { coverage.push(some_alpha(mut t).to_u8()) }
+            fast.stamp(coverage, box.w, box.x, box.y, ink, clip)
+            slow.each { x, y, u => if clip.holds(x, y) && box.holds(x, y) { inked(u, ink.color, part(coverage[((y - box.y) * box.w + x - box.x).to_u64()].to_u32() * ink.alpha)) } else { u } }
+            ("stamp ${where(box)} in ${where(clip)} ${ink.alpha}", 0)
+        }
+        5 => {
+            let reach = 1 + t.pick(80).to_i64()
+            fast.fade(r, ink, reach)
+            let steps = 2 * std.num.min(reach, r.rect.w)
+            slow.each { x, y, u => if !r.rect.holds(x, y) || x >= r.rect.x + reach { u } else { inked(u, ink.color, part(strength_at(ink.alpha, std.num.max(x - r.rect.x, 0), steps.to_u64(), (1u64 << 32) / steps.to_u64()) * covers_of(r, x, y))) } }
+            ("fade ${where(r.rect)} ${r.radius} ${reach} ${ink.alpha}", 0)
+        }
+        6 => {
+            let g = Grade { top: ink.color, bottom: some_color(mut t) }
+            fast.fill_graded(r, g, ink.alpha)
+            slow.each { x, y, u => {
+                let toward = std.num.clamp((2 * (y - r.rect.y) + 1) * 255 / (2 * r.rect.h), 0, 255).to_u32()
+                inked(u, scootkit.tile.Color { r: part(g.top.r.to_u32() * (255 - toward) + g.bottom.r.to_u32() * toward).to_u8(), g: part(g.top.g.to_u32() * (255 - toward) + g.bottom.g.to_u32() * toward).to_u8(), b: part(g.top.b.to_u32() * (255 - toward) + g.bottom.b.to_u32() * toward).to_u8() }, part(ink.alpha * covers_of(r, x, y)))
+            } }
+            ("graded ${where(r.rect)} ${r.radius} ${ink.alpha}", 0)
+        }
+        7 => {
+            // What it leaves out is under the inner one.
+            let (inner, over) = (r.inset(t.pick(6).to_i64()), solid(some_color(mut t)))
+            fast.rim(r, inner, ink)
+            fast.fill(inner, over)
+            slow.each { x, y, u => inked(inked(u, ink.color, part(ink.alpha * covers_of(r, x, y))), over.color, covers_of(inner, x, y)) }
+            ("rim ${where(r.rect)} ${r.radius} ${where(inner.rect)} ${ink.alpha}", 0)
+        }
+        8 => {
+            let width = t.pick(20).to_i64()
+            fast.side(r, width, ink)
+            slow.each { x, y, u => if x < r.rect.x + width { inked(u, ink.color, part(ink.alpha * covers_of(r, x, y))) } else { u } }
+            ("side ${where(r.rect)} ${r.radius} ${width} ${ink.alpha}", 0)
+        }
+        9 => {
+            fast.edge_light(r, ink)
+            slow.each { x, y, u => {
+                if y != r.rect.y || !r.rect.holds(x, y) { return u }
+                let near = std.num.min(x - r.rect.x, r.rect.right() - 1 - x)
+                let ramp = if near >= r.radius { 255u32 } else { std.num.min((2 * near + 1) * 255 / (2 * r.radius), 255).to_u32() }
+                inked(u, ink.color, part(ink.alpha * (if near >= r.radius { 255 } else { part(covers_of(r, x, y) * ramp) })))
+            } }
+            ("light ${where(r.rect)} ${r.radius} ${ink.alpha}", 0)
+        }
+        10 | 11 => {
+            let (p, round) = (some_picture(mut t), t.pick(14).to_i64())
+            let box = rounded(scootui.draw.geom.Rect { x: r.rect.x, y: r.rect.y, w: p.side, h: p.side }, round)
+            if round == 0 { fast.picture(p.pixels, p.side, r.rect.x, r.rect.y) } else { fast.cut_picture(p, r.rect.x, r.rect.y, round) }
+            slow.each { x, y, u => if box.rect.holds(x, y) { pasted(u, std.bytes.load_u32_le(p.pixels, (((y - box.rect.y) * p.side + x - box.rect.x) * 4).to_u64()), covers_of(box, x, y)) } else { u } }
+            ("picture ${p.side} at ${r.rect.x},${r.rect.y} ${round}", 0)
+        }
+        12 => {
+            let (p, side) = (some_picture(mut t), 1 + t.pick(30).to_i64())
+            let (left, top) = (r.rect.x, r.rect.y)
+            fast.shrink(p, left, top, side)
+            slow.each { x, y, u => {
+                if x < left || y < top || x >= left + side || y >= top + side { return u }
+                let (sum, n): ([u32; 4], u32) = ([0; 4], 0)
+                for sy in 0..p.side { for sx in 0..p.side {
+                    if !meets(sx, x - left, p.side, side) || !meets(sy, y - top, p.side, side) { continue }
+                    let c = split(std.bytes.load_u32_le(p.pixels, ((sy * p.side + sx) * 4).to_u64()))
+                    for k in 0..4u64 { sum[k] += c[k] }
+                    n += 1
+                } }
+                for k in 0..4u64 { sum[k] = (2 * sum[k] + n) / (2 * n) }
+                pasted(u, joined(sum), 255)
+            } }
+            ("shrink ${p.side} to ${side} at ${left},${top}", 0)
+        }
+        13 => {
+            let width = (1 + t.pick(8)).to_f32() / 2.0
+            fast.cross(r.rect, width, ink.color)
+            let (side, half) = (std.num.min(r.rect.w, r.rect.h).to_f64(), std.f64.max(width.to_f64(), 1.0) / 2.0)
+            if side > width.to_f64() { slow.each { x, y, u => {
+                if !r.rect.holds(x, y) { return u }
+                let (mx, my) = (x.to_f64() + 0.5 - r.rect.x.to_f64(), y.to_f64() + 0.5 - r.rect.y.to_f64())
+                let far = std.f64.min(from_stroke(mx, my, half, half, side - half, side - half), from_stroke(mx, my, side - half, half, half, side - half))
+                inked(u, ink.color, (std.f64.clamp(half + 0.5 - far, 0.0, 1.0) * 255.0).round().to_u32())
+            } } }
+            ("cross ${where(r.rect)} ${width}", 1)
+        }
+        14 => {
+            let (stroke, value, track) = (1 + t.pick(8).to_i64(), t.pick(112).to_i64(), some_ink(mut t))
+            fast.ring(r.rect, stroke, value, track, ink.color)
+            let side = std.num.min(r.rect.w, r.rect.h)
+            slow.each { x, y, u => {
+                if !r.rect.holds(x, y) { return u }
+                let (rest, done) = (0u32, 0u32)
+                for (px, py) in [(1i64, 1i64), (3, 1), (1, 3), (3, 3)] {
+                    // From the middle, in quarters of a pixel.
+                    let (dx, dy) = (4 * (x - r.rect.x) + px - 2 * r.rect.w, 4 * (y - r.rect.y) + py - 2 * r.rect.h)
+                    let (far, inner) = (dx * dx + dy * dy, std.num.max(2 * side - 4 * stroke, 0))
+                    if far > 4 * side * side || far < inner * inner { continue }
+                    // Clockwise from the top, of a whole turn.
+                    let turn = std.f64.atan2(dx.to_f64(), 0.0 - dy.to_f64()) / 6.283185307179586
+                    if turn < 0.0 { turn += 1.0 }
+                    if value > 0 && turn * 100.0 <= value.to_f64() { done += 1 } else { rest += 1 }
+                }
+                inked(inked(u, track.color, rest * track.alpha / 4), ink.color, done * 255 / 4)
+            } }
+            ("ring ${where(r.rect)} ${stroke} ${value} ${track.alpha}", 0)
+        }
+        15 | 16 => {
+            let from = some_layer(mut t, 1 + t.pick(30).to_i64(), 1 + t.pick(30).to_i64())
+            let scale = [1.0f32, 1.0, 0.5, 0.97, 1.6, 3.0][t.pick(6)]
+            fast.compose(from, r.rect.x, r.rect.y, scale, ink.alpha)
+            let w = std.num.max((from.width.to_f64() * scale.to_f64()).round().to_i64(), 1)
+            let h = std.num.max((from.height.to_f64() * scale.to_f64()).round().to_i64(), 1)
+            let (left, top) = (r.rect.x + ((from.width - w).to_f64() / 2.0).floor().to_i64(), r.rect.y + ((from.height - h).to_f64() / 2.0).floor().to_i64())
+            slow.each { x, y, u => if x < left || y < top || x >= left + w || y >= top + h || ink.alpha == 0 { u } else { pasted(u, from.seen_at((x - left).to_f64() + 0.5, (y - top).to_f64() + 0.5, w, h), ink.alpha) } }
+            ("compose ${from.width}x${from.height} at ${r.rect.x},${r.rect.y} ${scale} ${ink.alpha}", if scale == 1.0 { 0 } else { 4 })
+        }
+        17 => {
+            let (y, to, pixel) = (r.rect.y, r.rect.right(), some_pixel(mut t))
+            if t.pick(2) == 0 {
+                fast.set(r.rect.x, to, y, pixel)
+                slow.each { x, py, u => if py == y && x >= r.rect.x && x < to { pixel } else { u } }
+            } else {
+                fast.run(r.rect.x, to, y, ink)
+                slow.each { x, py, u => if py == y && x >= r.rect.x && x < to { inked(u, ink.color, ink.alpha) } else { u } }
+            }
+            ("row ${y} ${r.rect.x} to ${to} ${ink.alpha}", 0)
+        }
+        18 => {
+            let (cx, cy, radius) = (r.rect.x.to_f32() + 0.25, r.rect.y.to_f32() + 0.5, t.pick(60).to_f32() / 4.0)
+            let fade: Option<scootui.draw.icon.Fade> = if t.pick(2) == 0 { .None } else { .Some(scootui.draw.icon.Fade { from: r.rect.x - 5, over: 1 + t.pick(9).to_i64() }) }
+            scootui.draw.icon.disc(mut fast, cx, cy, radius, ink, fade)
+            if radius > 0.0 { slow.each { x, y, u => {
+                let (dx, dy) = (x.to_f64() + 0.5 - cx.to_f64(), y.to_f64() + 0.5 - cy.to_f64())
+                let a = part((std.f64.clamp(radius.to_f64() + 0.5 - (dx * dx + dy * dy).sqrt(), 0.0, 1.0) * 255.0).round().to_u32() * ink.alpha)
+                // Its box is as large as the disc: the last faint half pixel may lie past it.
+                if dx.abs() >= radius.to_f64() + 0.5 || dy.abs() >= radius.to_f64() + 0.5 { a = 0 }
+                if fade is .Some(f) { a = part(a * (std.num.clamp(x - f.from, 0, f.over) * 255 / f.over).to_u32()) }
+                inked(u, ink.color, a)
+            } } }
+            ("disc ${cx},${cy} ${radius} ${ink.alpha}", 1)
+        }
+        _ => {
+            let (stroke, turn) = (1 + t.pick(4).to_i64(), t.pick(720).to_f32() - 360.0)
+            let side = std.num.min(r.rect.w, 40) + stroke
+            scootui.draw.icon.arc(mut fast, r.rect.x, r.rect.y, side, stroke, turn, ink.color)
+            let (c, far, half, from) = (side.to_f64() / 2.0, (side - stroke).to_f64() / 2.0, stroke.to_f64() / 2.0, turn.to_f64() / 360.0)
+            slow.each { x, y, u => {
+                if x < r.rect.x || y < r.rect.y || x >= r.rect.x + side || y >= r.rect.y + side { return u }
+                let (dx, dy) = ((x - r.rect.x).to_f64() + 0.5 - c, (y - r.rect.y).to_f64() + 0.5 - c)
+                let at = std.f64.atan2(dx, 0.0 - dy) / 6.283185307179586 - from
+                at = at - at.floor()
+                let d = ((dx * dx + dy * dy).sqrt() - far).abs()
+                if at > 0.75 {
+                    d = 1000.0
+                    for end in [from, from + 0.75] {
+                        let (ex, ey) = (far * std.f64.sin(end * 6.283185307179586) - dx, 0.0 - far * std.f64.cos(end * 6.283185307179586) - dy)
+                        d = std.f64.min(d, (ex * ex + ey * ey).sqrt())
+                    }
+                }
+                inked(u, ink.color, (std.f64.clamp(half + 0.5 - d, 0.0, 1.0) * 255.0).round().to_u32())
+            } }
+            ("arc ${side} ${stroke} ${turn}", 1)
+        }
+    }
+}
+
+/// Whether sample `s` of `from` is one of those that pixel `at` of `to` stands for: those
+/// that begin in it, or where none does the one it lies in.
+priv fn meets(s: i64, at: i64, from: i64, to: i64) -> bool {
+    let (first, end) = (at * from / to, (at + 1) * from / to)
+    s == first || s > first && s < end
+}
+
+priv fn from_stroke(x: f64, y: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+    let long = ((bx - ax) * (bx - ax) + (by - ay) * (by - ay)).sqrt()
+    let (ux, uy) = ((bx - ax) / long, (by - ay) / long)
+    let (along, across) = ((x - ax) * ux + (y - ay) * uy, (y - ay) * ux - (x - ax) * uy)
+    let past = std.f64.max(std.f64.max(0.0 - along, along - long), 0.0)
+    (past * past + across * across).sqrt()
+}
+
+/// The layer drawn `w` by `h`, at `x`, `y`: between the middles of its pixels.
+priv fn Layer.seen_at(l: Layer, x: f64, y: f64, w: i64, h: i64) -> u32 {
+    let u = std.f64.clamp(x * l.width.to_f64() / w.to_f64() - 0.5, 0.0, (l.width - 1).to_f64())
+    let v = std.f64.clamp(y * l.height.to_f64() / h.to_f64() - 0.5, 0.0, (l.height - 1).to_f64())
+    let (left, top) = (u.floor().to_i64(), v.floor().to_i64())
+    let (right, low) = (std.num.min(left + 1, l.width - 1), std.num.min(top + 1, l.height - 1))
+    let (a, b, c, d) = (split(l.word(left, top)), split(l.word(right, top)), split(l.word(left, low)), split(l.word(right, low)))
+    let (across, down, out): (f64, f64, [u32; 4]) = (u - u.floor(), v - v.floor(), [0; 4])
+    for k in 0..4u64 { out[k] = ((a[k].to_f64() * (1.0 - across) + b[k].to_f64() * across) * (1.0 - down) + (c[k].to_f64() * (1.0 - across) + d[k].to_f64() * across) * down).round().to_u32() }
+    joined(out)
+}
+
+test "whatever is painted is what a painter paints that asks every pixel" {
+    provide { std.sys.Host } {
+        let few: Vec<u64> = []
+        for seed in 1..121u64 { few.push(seed) }
+        let plays = scootui.pretend.plays(few)
+        for seed in plays.seeds {
+            let t = std.tape.fresh(seed)
+            let (width, height) = (1 + t.pick(48).to_i64(), 1 + t.pick(32).to_i64())
+            let fast = some_layer(mut t, width, height)
+            let slow = Layer { pixels: fast.pixels.clone(), width, height }
+            for step in 0..plays.steps {
+                let (what, by) = paint_one(mut t, mut fast, mut slow)
+                let why = differ(fast, slow, by)
+                if why != "" { std.r#test.fail_msg("STORM=${seed}, step ${step}, ${width} by ${height}: ${what}: ${why}") }
+                slow.pixels = fast.pixels.clone()
+            }
+        }
+    }
+}
+
+test "light that fades falls by even steps" {
+    for alpha in [1u32, 77, 128, 255] {
+        for reach in 1..200u64 {
+            for c in 0..reach {
+                let (got, twice) = (strength_at(alpha, c.to_i64(), 2 * reach, (1u64 << 32) / (2 * reach)).to_u64(), alpha.to_u64() * (2 * (reach - c) - 1))
+                // Rounded down, and by a hair more where nothing is left over.
+                assert got * 2 * reach <= twice && (got + 1) * 2 * reach >= twice
+            }
+        }
+    }
+}

@@ -1,0 +1,468 @@
+/// Random glyphs, written into a font as font makers write them, and drawn: every pixel
+/// has to be as dark as a plain reckoning from the points themselves makes it. It knows
+/// nothing of the font's bytes, nor of how the fast one sums up its edges.
+/// scripts/blood-test plays a few; STORM=N-M plays the rest.
+namespace scootui.draw.outline
+
+priv struct Point { x: i64, y: i64, on: bool }
+
+/// Another glyph in this one: where, and how large and turned in 1/16384.
+priv struct Piece { glyph: u64, placed: bool, x: i64, y: i64, by: [i64; 4] }
+
+/// How the axes change a glyph: whole at `peak`, and for all points or for `told`.
+priv struct Change { peak: Vec<i64>, ends: Option<(Vec<i64>, Vec<i64>)>, told: Option<Vec<u64>>, dx: Vec<i64>, dy: Vec<i64> }
+
+/// Its contours, or if it has none its pieces.
+priv struct Sketch { contours: Vec<Vec<Point>> = [], pieces: Vec<Piece> = [], changes: Vec<Change> = [] }
+
+/// A corner of a contour, in font units: off the curve when it only pulls.
+@derive(Copy)
+priv struct Spot { x: f64, y: f64, on: bool }
+
+// The plain reckoning.
+
+/// How much of a change counts at `coords`: along each axis it rises in a straight line
+/// to its peak, from nothing or from where it begins.
+priv fn Change.counts(c: Change, coords: [i64]) -> f64 {
+    let whole = 1.0
+    for i in 0..coords.len() {
+        let (v, peak) = (coords[i].to_f64(), c.peak[i].to_f64())
+        let (from, to) = (std.f64.min(peak, 0.0), std.f64.max(peak, 0.0))
+        if c.ends is .Some(e) {
+            from = e.0[i].to_f64()
+            to = e.1[i].to_f64()
+            // One that spans the middle says nothing of this axis.
+            if from < 0.0 && to > 0.0 { continue }
+        }
+        if peak == 0.0 || v == peak { continue }
+        if v <= from || v >= to { return 0.0 }
+        whole = whole * (if v < peak { (v - from) / (peak - from) } else { (to - v) / (to - peak) })
+    }
+    whole
+}
+
+/// What a point that is not told of does between two that are.
+priv fn pulled(at: i64, a: i64, b: i64, by_a: f64, by_b: f64) -> f64 {
+    if a > b { return pulled(at, b, a, by_b, by_a) }
+    if a == b { if by_a == by_b { by_a } else { 0.0 } } else if at <= a { by_a } else if at >= b { by_b } else { by_a + (by_b - by_a) * (at - a).to_f64() / (b - a).to_f64() }
+}
+
+/// How far each of `many` points is moved in all.
+priv fn Sketch.moves(s: Sketch, many: u64, coords: [i64]) -> Vec<(f64, f64)> {
+    let out: Vec<(f64, f64)> = Vec.filled(many, (0.0, 0.0))
+    for c in s.changes {
+        let share = c.counts(coords)
+        let own: Vec<Option<(f64, f64)>> = Vec.filled(many + 4, .None)
+        for i in 0..c.dx.len() { own[if c.told is .Some(t) { t[i] } else { i }] = .Some((c.dx[i].to_f64(), c.dy[i].to_f64())) }
+        let first: u64 = 0
+        for k in s.contours {
+            let n = k.len()
+            for i in 0..n {
+                if own[first + i] is .Some(d) { out[first + i] = (out[first + i].0 + d.0 * share, out[first + i].1 + d.1 * share); continue }
+                let (a, b) = (0u64, 0u64)
+                for by in 1..n + 1 { if own[first + (i + n - by) % n] is .Some(_) { a = by; break } }
+                for by in 1..n + 1 { if own[first + (i + by) % n] is .Some(_) { b = by; break } }
+                if a == 0 { continue }
+                let (from, to) = ((i + n - a) % n, (i + b) % n)
+                let (u, v) = (own[first + from] ?? (0.0, 0.0), own[first + to] ?? (0.0, 0.0))
+                out[first + i] = (out[first + i].0 + share * pulled(k[i].x, k[from].x, k[to].x, u.0, v.0), out[first + i].1 + share * pulled(k[i].y, k[from].y, k[to].y, u.1, v.1))
+            }
+            first += n
+        }
+        if s.contours.len() == 0 { for i in 0..many { if own[i] is .Some(d) { out[i] = (out[i].0 + d.0 * share, out[i].1 + d.1 * share) } } }
+    }
+    out
+}
+
+/// All contours of glyph `id`, those of its pieces put where they belong.
+priv fn spots(all: [Sketch], id: u64, coords: [i64]) -> Vec<Vec<Spot>> {
+    let s = all[id]
+    let out: Vec<Vec<Spot>> = []
+    let many: u64 = 0
+    for k in s.contours { many += k.len() }
+    let moved = s.moves(if many == 0 { s.pieces.len() } else { many }, coords)
+    let i: u64 = 0
+    for k in s.contours {
+        let one: Vec<Spot> = []
+        for p in k { one.push(Spot { x: p.x.to_f64() + moved[i].0, y: p.y.to_f64() + moved[i].1, on: p.on }); i += 1 }
+        out.push(one)
+    }
+    for n in 0..s.pieces.len() {
+        let p = s.pieces[n]
+        let (x, y): (f64, f64) = if p.placed { (p.x.to_f64() + moved[n].0, p.y.to_f64() + moved[n].1) } else { (0.0, 0.0) }
+        let m: [f64; 4] = [0.0; 4]
+        for i in 0..4u64 { m[i] = p.by[i].to_f64() / 16384.0 }
+        for k in spots(all, p.glyph, coords) {
+            let one: Vec<Spot> = []
+            for q in k { one.push(Spot { x: m[0] * q.x + m[2] * q.y + x, y: m[1] * q.x + m[3] * q.y + y, on: q.on }) }
+            out.push(one)
+        }
+    }
+    out
+}
+
+/// A contour as many short lines. Between two points off the curve lies one on it.
+priv fn lined(k: [Spot]) -> Vec<(f64, f64)> {
+    let whole: Vec<Spot> = []
+    for i in 0..k.len() {
+        let (a, b) = (k[i], k[(i + 1) % k.len()])
+        whole.push(a)
+        if !a.on && !b.on { whole.push(Spot { x: (a.x + b.x) / 2.0, y: (a.y + b.y) / 2.0, on: true }) }
+    }
+    let out: Vec<(f64, f64)> = []
+    // A lone point is nothing, on the curve or off it.
+    if k.len() < 2 { return out }
+    let n = whole.len()
+    let begin = whole.find_index({ s => s.on }) ?? 0
+    for i in begin..begin + n {
+        let (a, b, c) = (whole[i % n], whole[(i + 1) % n], whole[(i + 2) % n])
+        if !a.on { continue }
+        out.push((a.x, a.y))
+        if b.on { continue }
+        for j in 1..24u64 {
+            let t = j.to_f64() / 24.0
+            out.push((a.x * (1.0 - t) * (1.0 - t) + 2.0 * b.x * t * (1.0 - t) + c.x * t * t, a.y * (1.0 - t) * (1.0 - t) + 2.0 * b.y * t * (1.0 - t) + c.y * t * t))
+        }
+    }
+    out
+}
+
+/// A point in pixels of the box.
+priv fn inside(p: (f64, f64), b: Bounds, across: f64, down: f64) -> (f64, f64) { (p.0 * across - b.left.to_f64(), 0.0 - p.1 * down - b.top.to_f64()) }
+
+/// The sum of what a pixel has to the right of a line, all the way until that is `v`.
+priv fn swept(v: f64) -> f64 { if v <= 0.0 { 0.0 } else if v < 1.0 { v * v / 2.0 } else { v - 0.5 } }
+
+/// How dark each pixel is, of 1: how often the lines go around it on the mean, and no
+/// more than once. Each line counts for the part of a pixel that is to its right.
+priv fn darkness(lines: [Vec<(f64, f64)>], b: Bounds, across: f64, down: f64) -> Vec<f64> {
+    let out: Vec<f64> = Vec.filled((b.width * b.height).to_u64(), 0.0)
+    for k in lines {
+        for i in 0..k.len() {
+            let (p, q) = (inside(k[i], b, across, down), inside(k[(i + 1) % k.len()], b, across, down))
+            let way = if p.1 < q.1 { 1.0 } else { -1.0 }
+            let (high, low) = if p.1 < q.1 { (p, q) } else { (q, p) }
+            let slope = (low.0 - high.0) / (low.1 - high.1)
+            for row in 0..b.height {
+                let (from, to) = (std.f64.max(high.1, row.to_f64()), std.f64.min(low.1, (row + 1).to_f64()))
+                if from >= to { continue }
+                let (x, z) = (high.0 + (from - high.1) * slope, high.0 + (to - high.1) * slope)
+                for column in 0..b.width {
+                    let (u, v) = ((column + 1).to_f64() - x, (column + 1).to_f64() - z)
+                    let mean = if (u - v).abs() < 1.0e-6 { std.f64.clamp(u, 0.0, 1.0) } else { (swept(u) - swept(v)) / (u - v) }
+                    out[(row * b.width + column).to_u64()] += way * mean * (to - from)
+                }
+            }
+        }
+    }
+    for i in 0..out.len() { out[i] = std.f64.min(out[i].abs(), 1.0) }
+    out
+}
+
+/// The same for a letter that leans: each row of pixels goes to the right by a quarter
+/// of how high its middle is above the line.
+priv fn leaning(dark: [f64], b: Bounds, wide: Bounds) -> Vec<f64> {
+    let out: Vec<f64> = Vec.filled((wide.width * wide.height).to_u64(), 0.0)
+    for y in 0..b.height { for x in 0..b.width { for to in 0..wide.width {
+        let left = (b.left + x - wide.left).to_f64() - ((b.top + y).to_f64() + 0.5) / 4.0
+        let shared = std.f64.min(left + 1.0, (to + 1).to_f64()) - std.f64.max(left, to.to_f64())
+        if shared > 0.0 { out[(y * wide.width + to).to_u64()] += dark[(y * b.width + x).to_u64()] * shared }
+    } } }
+    out
+}
+
+// The font's bytes.
+
+priv fn words(mut b: Vec<u8>, all: [i64]) { for v in all { b.push_byte((v >> 8 & 255).to_u8()); b.push_byte((v & 255).to_u8()) } }
+priv fn long(mut b: Vec<u8>, v: i64) { words(mut b, [v >> 16, v & 0xffff]) }
+
+priv fn Sketch.write(s: Sketch, mut t: std.Tape, mut b: Vec<u8>) {
+    if s.contours.len() == 0 {
+        words(mut b, [-1, 0, 0, 0, 0])
+        for i in 0..s.pieces.len() {
+            let p = s.pieces[i]
+            let small = p.x >= -128 && p.x < 128 && p.y >= -128 && p.y < 128 && t.pick(3) > 0
+            let how = if p.by[1] != 0 || p.by[2] != 0 || t.pick(5) == 0 { 128i64 } else if p.by[0] != p.by[3] || t.pick(5) == 0 { 64 } else if p.by[0] != 16384 || t.pick(5) == 0 { 8 } else { 0 }
+            words(mut b, [how | (if small { 0 } else { 1 }) | (if p.placed { 2 } else { 0 }) | (if i + 1 < s.pieces.len() { 32 } else { 0 }) | [0i64, 4, 0x200][t.pick(3)], p.glyph.to_i64()])
+            if small { b.push_byte((p.x & 255).to_u8()); b.push_byte((p.y & 255).to_u8()) } else { words(mut b, [p.x, p.y]) }
+            match how { 128 => words(mut b, p.by), 64 => words(mut b, [p.by[0], p.by[3]]), 8 => words(mut b, [p.by[0]]), _ => {} }
+        }
+        return
+    }
+    words(mut b, [s.contours.len().to_i64(), 0, 0, 0, 0])
+    let end: i64 = -1
+    for k in s.contours { end += k.len().to_i64(); words(mut b, [end]) }
+    let program = t.pick(3)
+    words(mut b, [program.to_i64()])
+    for _ in 0..program { b.push_byte(255) }
+    let (flags, xs, ys): (Vec<u8>, Vec<u8>, Vec<u8>) = ([], [], [])
+    let (x, y) = (0i64, 0i64)
+    for k in s.contours { for p in k {
+        let flag = if p.on { 1u8 } else { 0 }
+        for (by, short, same, down) in [(p.x - x, 2u8, 16u8, false), (p.y - y, 4, 32, true)] {
+            let one: Vec<u8> = []
+            if by == 0 && t.pick(4) > 0 { flag |= same } else if by.abs() < 256 && t.pick(6) > 0 {
+                flag |= short | (if by >= 0 { same } else { 0 })
+                one.push_byte(by.abs().to_u8())
+            } else { words(mut one, [by]) }
+            if down { ys.push_bytes(one) } else { xs.push_bytes(one) }
+        }
+        x = p.x
+        y = p.y
+        flags.push(flag)
+    } }
+    let i: u64 = 0
+    while i < flags.len() {
+        let same: u64 = 1
+        while i + same < flags.len() && flags[i + same] == flags[i] { same += 1 }
+        if same > 1 && t.pick(4) > 0 { b.push_byte(flags[i] | 8); b.push_byte((same - 1).to_u8()) } else { same = 1; b.push_byte(flags[i]) }
+        i += same
+    }
+    b.push_bytes(xs)
+    b.push_bytes(ys)
+}
+
+/// Which points a change tells of.
+priv fn write_told(told: Option<Vec<u64>>, mut t: std.Tape, mut b: Vec<u8>) {
+    let .Some(all) = told else { b.push_byte(0); return }
+    if t.pick(4) == 0 { b.push_byte(128); b.push_byte(all.len().to_u8()) } else { b.push_byte(all.len().to_u8()) }
+    let (i, last) = (0u64, 0u64)
+    while i < all.len() {
+        let (n, wide) = (1 + t.pick(std.num.min(all.len() - i, 127)), t.pick(4) == 0)
+        b.push_byte((n - 1).to_u8() | (if wide { 128 } else { 0 }))
+        for k in i..i + n { if wide { words(mut b, [(all[k] - last).to_i64()]) } else { b.push_byte((all[k] - last).to_u8()) }; last = all[k] }
+        i += n
+    }
+}
+
+priv fn write_moves(all: [i64], mut t: std.Tape, mut b: Vec<u8>) {
+    let i: u64 = 0
+    while i < all.len() {
+        let n = 1 + t.pick(std.num.min(all.len() - i, 64))
+        let some = all[i..i + n]
+        if some.all({ v => v == 0 }) { b.push_byte((n - 1).to_u8() | 128) } else if some.all({ v => v >= -128 && v < 128 }) && t.pick(4) > 0 {
+            b.push_byte((n - 1).to_u8())
+            for v in some { b.push_byte((v & 255).to_u8()) }
+        } else {
+            b.push_byte((n - 1).to_u8() | 64)
+            words(mut b, some)
+        }
+        i += n
+    }
+}
+
+/// The table of all changes.
+priv fn write_changes(all: [Sketch], axes: u64, mut t: std.Tape) -> Vec<u8> {
+    let (shared, body, starts): (Vec<Vec<i64>>, Vec<u8>, Vec<i64>) = ([], [], [0])
+    for s in all {
+        if s.changes.len() > 0 {
+            // The first list may stand for all that have the same.
+            let common = t.pick(2) == 0
+            let (heads, data): (Vec<u8>, Vec<u8>) = ([], [])
+            if common { write_told(s.changes[0].told, mut t, mut data) }
+            for c in s.changes {
+                let one: Vec<u8> = []
+                let same = if common { c.told == s.changes[0].told } else { c.told is .None }
+                let index: i64 = if same && t.pick(4) > 0 { 0 } else { 0x2000 }
+                if index != 0 { write_told(c.told, mut t, mut one) }
+                write_moves(c.dx, mut t, mut one)
+                write_moves(c.dy, mut t, mut one)
+                let own = t.pick(2) == 0
+                if own { index |= 0x8000 } else { index |= shared.len().to_i64(); shared.push(c.peak.clone()) }
+                if c.ends is .Some(_) { index |= 0x4000 }
+                words(mut heads, [one.len().to_i64(), index])
+                if own { words(mut heads, c.peak) }
+                if c.ends is .Some(e) { words(mut heads, e.0); words(mut heads, e.1) }
+                data.push_bytes(one)
+            }
+            words(mut body, [s.changes.len().to_i64() | (if common { 0x8000 } else { 0 }), 4 + heads.len().to_i64()])
+            body.push_bytes(heads)
+            body.push_bytes(data)
+            if body.len() % 2 == 1 { body.push_byte(0) }
+        }
+        starts.push(body.len().to_i64())
+    }
+    let wide = t.pick(2) == 0
+    let out: Vec<u8> = []
+    let head = 20 + starts.len().to_i64() * (if wide { 4 } else { 2 })
+    words(mut out, [1, 0, axes.to_i64(), shared.len().to_i64()])
+    long(mut out, head)
+    words(mut out, [all.len().to_i64(), if wide { 1 } else { 0 }])
+    long(mut out, head + (shared.len() * axes * 2).to_i64())
+    for s in starts { if wide { long(mut out, s) } else { words(mut out, [s / 2]) } }
+    for s in shared { words(mut out, s) }
+    out.push_bytes(body)
+    out
+}
+
+priv fn font_of(all: [Sketch], axes: u64, mut t: std.Tape) -> scootui.draw.font.File {
+    let (b, starts): (Vec<u8>, Vec<i64>) = ([0, 0, 0, 0], [])
+    let glyf: u64 = 4
+    for s in all {
+        starts.push((b.len() - glyf).to_i64())
+        s.write(mut t, mut b)
+        if b.len() % 2 == 1 { b.push_byte(0) }
+    }
+    starts.push((b.len() - glyf).to_i64())
+    let (len, none, wide) = (b.len() - glyf, scootui.draw.font.Table { at: 0, len: 0 }, t.pick(2) == 0)
+    let loca = b.len()
+    for s in starts { if wide { long(mut b, s) } else { words(mut b, [s / 2]) } }
+    let loca = scootui.draw.font.Table { at: loca, len: b.len() - loca }
+    let changes = write_changes(all, axes, mut t)
+    let gvar = scootui.draw.font.Table { at: b.len(), len: if axes == 0 { 0 } else { changes.len() } }
+    b.push_bytes(changes)
+    scootui.draw.font.File { data: b, units: 1000.0, glyf: scootui.draw.font.Table { at: glyf, len }, gvar, loca, long_loca: wide, hmtx: none, advances: 0, glyphs: all.len(), hvar: none, mvar: none, avar: none, fvar: none, hhea: none, os2: none, maps: [] }
+}
+
+// What is drawn by lot.
+
+priv fn some_change(mut t: std.Tape, axes: u64, many: u64) -> Change {
+    let c = Change { peak: [], ends: .None, told: .None, dx: [], dy: [] }
+    let (from, to): (Vec<i64>, Vec<i64>) = ([], [])
+    for _ in 0..axes {
+        let peak = [0i64, 16384, -16384, 8192, 16384, t.pick(16384).to_i64() + 1][t.pick(6)]
+        c.peak.push(peak)
+        let (near, far) = (t.pick(peak.abs().to_u64() + 1).to_i64(), peak.abs() + t.pick((16385 - peak.abs()).to_u64()).to_i64())
+        // One in eight goes over the middle.
+        if t.pick(8) == 0 { from.push(-8000); to.push(16384); if peak < -8000 { from[from.len() - 1] = peak } } else if peak < 0 { from.push(0 - far); to.push(0 - near) } else { from.push(near); to.push(far) }
+    }
+    if t.pick(3) == 0 { c.ends = .Some((from, to)) }
+    if t.pick(2) == 0 {
+        let told: Vec<u64> = []
+        for i in 0..many + 4 { if t.pick(3) == 0 { told.push(i) } }
+        if told.len() > 0 { c.told = .Some(told) }
+    }
+    for _ in 0..if c.told is .Some(k) { k.len() } else { many + 4 } {
+        c.dx.push([0i64, 0, t.pick(200).to_i64() - 100, t.pick(600).to_i64() - 300][t.pick(4)])
+        c.dy.push([0i64, 0, t.pick(200).to_i64() - 100, t.pick(600).to_i64() - 300][t.pick(4)])
+    }
+    c
+}
+
+priv fn some_sketch(mut t: std.Tape, axes: u64, before: u64, straight: bool) -> Sketch {
+    let s = Sketch {}
+    let many: u64 = 0
+    if before > 1 && t.pick(2) == 0 {
+        many = 1 + t.pick(3)
+        for _ in 0..many {
+            let grown = [16384i64, 16384, 8192, 20000, -16384, -9000][t.pick(6)]
+            let by: [i64; 4] = [grown, 0, 0, if t.pick(3) == 0 { t.pick(30000).to_i64() - 10000 } else { grown }]
+            if t.pick(3) == 0 { by[1] = t.pick(20000).to_i64() - 10000; by[2] = t.pick(20000).to_i64() - 10000 }
+            let far = [100u64, 800][t.pick(2)]
+            s.pieces.push(Piece { glyph: t.pick(before), placed: t.pick(6) > 0, x: t.pick(far).to_i64() - far.to_i64() / 2, y: t.pick(far).to_i64() - far.to_i64() / 2, by })
+        }
+    } else {
+        for _ in 0..1 + t.pick(3) {
+            let k: Vec<Point> = []
+            let near = t.pick(2) == 0
+            for _ in 0..[1u64, 2, 3, 4, 4, 5, 8][t.pick(7)] {
+                let p = Point { x: t.pick(900).to_i64() - 200, y: t.pick(900).to_i64() - 200, on: straight || t.pick(5) > 1 }
+                // Many lines go straight up or across, and many steps are short.
+                if near && k.len() > 0 { if t.pick(2) == 0 { p.x = k[k.len() - 1].x } else { p.y = k[k.len() - 1].y } }
+                k.push(p)
+            }
+            many += k.len()
+            s.contours.push(k)
+        }
+    }
+    if axes > 0 { for _ in 0..t.pick(4) { s.changes.push(some_change(mut t, axes, many)) } }
+    s
+}
+
+/// Where the drawn letter is not as dark as it should be, or "".
+priv fn compare(out: [u8], dark: [f64], width: i64, by: f64) -> str {
+    for i in 0..dark.len() { if (out[i].to_f64() - dark[i] * 255.0).abs() > by { return "pixel ${i % width.to_u64()},${i / width.to_u64()} is ${out[i]} and not ${dark[i] * 255.0}" } }
+    ""
+}
+
+/// Fills what was read, upright and leaning, and says what is wrong; a pixel may be off `by`.
+fn Pen.judge(mut p: Pen, shape: Shape, lines: [Vec<(f64, f64)>], across: f32, down: f32, by: f64) -> str {
+    let (a, d) = (across.to_f64(), down.to_f64())
+    let (lx, ly, hx, hy): (f64, f64, f64, f64) = (1.0e9, 1.0e9, -1.0e9, -1.0e9)
+    for k in lines { for q in k { lx = std.f64.min(lx, q.0); ly = std.f64.min(ly, q.1); hx = std.f64.max(hx, q.0); hy = std.f64.max(hy, q.1) } }
+    let .Drawn(b) = shape else { return if hx - lx < 2.0 || hy - ly < 2.0 { "" } else { "it is not drawn" } }
+    let whole = darkness(lines, b, a, d)
+    let out: Vec<u8> = []
+    p.fill(b, across, down, mut out)
+    let why = compare(out, whole, b.width, by)
+    if why != "" { return why }
+    // Whole units are cut off, which is a hair at this size: no more may lie past its box.
+    let more = Bounds { left: b.left - 2, top: b.top - 2, width: b.width + 4, height: b.height + 4 }
+    let around = darkness(lines, more, a, d)
+    for i in 0..around.len() {
+        let (x, y) = (i.to_i64() % more.width - 2, i.to_i64() / more.width - 2)
+        if (x < 0 || y < 0 || x >= b.width || y >= b.height) && around[i] * 255.0 > 12.0 { return "${x},${y} is cut off, of ${b.width} by ${b.height}" }
+    }
+    out.clear()
+    let wide = p.fill_leaning(b, across, down, mut out)
+    why = compare(out, leaning(whole, b, wide), wide.width, by + 1.0)
+    if why == "" { "" } else { "leaning, ${why}" }
+}
+
+/// How far off a pixel may be of lines alone, and of curves: the fast one cuts those into
+/// few lines, each less than a thirteenth of a pixel beside the curve, and two may share a pixel.
+const NEAR: f64 = 1.0
+const BENT: f64 = 40.0
+
+test "whatever a glyph is made of, each pixel is as dark as its points make it" {
+    provide { std.sys.Host } {
+        let few: Vec<u64> = []
+        for seed in 1..61u64 { few.push(seed) }
+        for seed in scootui.pretend.plays(few).seeds {
+            let t = std.tape.fresh(seed)
+            let axes = t.pick(3)
+            let all: Vec<Sketch> = []
+            for i in 0..2 + t.pick(4) { all.push(some_sketch(mut t, axes, i, seed % 2 == 0)) }
+            let f = font_of(all, axes, mut t)
+            let p = Pen.new()
+            for id in 0..all.len() {
+                let coords: Vec<i64> = []
+                for _ in 0..axes { coords.push([0i64, 16384, -16384, 8192, t.pick(32769).to_i64() - 16384][t.pick(5)]) }
+                let (across, down) = ((8 + t.pick(24)).to_f32() / 1000.0, (8 + t.pick(24)).to_f32() / 1000.0)
+                let lines: Vec<Vec<(f64, f64)>> = []
+                let near = NEAR
+                for k in spots(all, id, coords) {
+                    if !k.all({ q => q.on }) { near = BENT }
+                    lines.push(lined(k))
+                }
+                let why = p.judge(p.read(f, id, coords, across, down), lines, across, down, near)
+                if why != "" { std.r#test.fail_msg("STORM=${seed}, glyph ${id} of ${all.len()}, ${axes} axes, ${across} by ${down}: ${why}") }
+            }
+        }
+    }
+}
+
+priv fn spot(mut t: std.Tape) -> (f64, f64) { (t.pick(900).to_f64() - 200.0, t.pick(900).to_f64() - 200.0) }
+
+test "outlines of lines and long curves are as dark as they should be, and none is cut off" {
+    provide { std.sys.Host } {
+        let few: Vec<u64> = []
+        for seed in 1..61u64 { few.push(seed) }
+        for seed in scootui.pretend.plays(few).seeds {
+            let t = std.tape.fresh(seed)
+            let (p, lines): (Pen, Vec<Vec<(f64, f64)>>) = (Pen.new(), [])
+            p.empty()
+            let near = if seed % 3 == 0 { NEAR } else { BENT }
+            for _ in 0..1 + t.pick(3) {
+                let k: Vec<(f64, f64)> = [spot(mut t)]
+                p.move_to(k[0].0.to_f32(), k[0].1.to_f32())
+                for _ in 0..1 + t.pick(5) {
+                    let (a, z) = (k[k.len() - 1], spot(mut t))
+                    if near == NEAR || t.pick(2) == 0 { p.line_to(z.0.to_f32(), z.1.to_f32()); k.push(z); continue }
+                    let (b, c) = (spot(mut t), spot(mut t))
+                    p.cubic_to(b.0.to_f32(), b.1.to_f32(), c.0.to_f32(), c.1.to_f32(), z.0.to_f32(), z.1.to_f32())
+                    for j in 1..41u64 {
+                        let s = j.to_f64() / 40.0
+                        let (w, x, y, v) = ((1.0 - s) * (1.0 - s) * (1.0 - s), 3.0 * s * (1.0 - s) * (1.0 - s), 3.0 * s * s * (1.0 - s), s * s * s)
+                        k.push((a.0 * w + b.0 * x + c.0 * y + z.0 * v, a.1 * w + b.1 * x + c.1 * y + z.1 * v))
+                    }
+                }
+                p.close()
+                lines.push(k)
+            }
+            let (across, down) = ((8 + t.pick(24)).to_f32() / 1000.0, (8 + t.pick(24)).to_f32() / 1000.0)
+            let why = p.judge(p.bounds(across, down), lines, across, down, near)
+            if why != "" { std.r#test.fail_msg("STORM=${seed}, ${across} by ${down}: ${why}") }
+        }
+    }
+}
