@@ -111,7 +111,7 @@ test "a window that covered the output and unmaps comes back as a column" {
         assert e.go() == "" && e.w.windows[0].slot != column
         scoot.ask.wl_surface_attach(mut e.g.out, e.s, 0, 0, 0)
         scoot.ask.wl_surface_commit(mut e.g.out, e.s)
-        assert e.go() == "" && !e.w.windows[0].fullscreen && !e.w.windows[0].maximized
+        assert e.go() == "" && !e.w.windows[0].fullscreen && !e.w.windows[0].maximized && e.w.windows[0].geometry == Rect {}
         scoot.ask.wl_surface_commit(mut e.g.out, e.s)
         assert e.go() == "" && e.g.times(e.top, 0) == 1 && e.g.told[0].1 == column.width() && e.g.told[0].2 == column.height()
     }

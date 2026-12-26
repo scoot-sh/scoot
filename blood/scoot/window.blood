@@ -312,6 +312,7 @@ priv fn window_commit(mut w: World, c: u32, s: u32) {
         w.windows[i].phase = .New
         w.windows[i].told = .None
         w.windows[i].learned = .None
+        w.windows[i].geometry = Rect {}
         uncover(mut w, i)
         w.start_over(c, s)
     } else if w.windows[i].phase is .New {
