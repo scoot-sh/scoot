@@ -416,12 +416,8 @@ t.weights[i] / total
 t.weights[i]
 >>>>
 
-<<<< scootbar/tray_theme.blood
-s.kind is .File
-====
-true
->>>>
-
+# Not here: `s.kind is .File` as `true` in tray_theme.blood changes nothing. A pipe and a
+# device are 0 bytes long, which is refused, and reading a folder fails.
 <<<< scootbar/tray_theme.blood
 std.os.O_NONBLOCK | 
 ====

@@ -150,7 +150,9 @@ priv fn Pairing.turn(mut p: Pairing) -> str needs { std.sys.Host, std.os.Libc, s
         let ends: [u8; 8] = [0; 8]
         let _ = scootkit.sys.Sys.socketpair(1, 5 | 0x80800, 0, mut ends)?
         p.r.child.kill()
-        std.os.close_quiet(std.os.from_raw(p.r.socket))
+        // What was started is this test program, which ends at once: on a slow machine before
+        // it is asked anything. The played one takes its place all the same.
+        if p.r.socket >= 0 { std.os.close_quiet(std.os.from_raw(p.r.socket)) } else { p.r.finder.started() }
         p.r.socket = std.bytes.load_u32_le(ends, 0).to_i32()
         p.theirs = std.bytes.load_u32_le(ends, 4).to_i32()
         p.r.child = scootkit.proc.Child { pid: NOBODY }
