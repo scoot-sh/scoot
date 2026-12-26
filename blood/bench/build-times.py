@@ -32,7 +32,7 @@ def show(save):
         print("%-18s rust %-42s blood %s" % (step, cell("rust"), cell("blood")))
 if sys.argv[1] == "show": show(sys.argv[2]); sys.exit()
 RUST, BLOOD, SAVE = map(os.path.realpath, sys.argv[1:4]); LIMIT = int(os.environ.get("LIMIT", 185))
-TARGET = os.environ.get("TARGET", RUST + "/target"); STORE = BLOOD + "/blood/.blood-times"
+TARGET = os.environ.get("TARGET", RUST + "/target"); STORE = BLOOD + "/.blood-times"
 # What a command that is ended leaves behind comes to us, so that its time is counted too.
 ctypes.CDLL(None).prctl(36, 1, 0, 0, 0)
 def rest():
@@ -42,9 +42,9 @@ def rest():
 rust_env = dict(os.environ, CARGO_TARGET_DIR=TARGET, CARGO_NET_OFFLINE="true", RUSTC_WRAPPER="", CARGO_PROFILE_DEV_DEBUG="line-tables-only", CARGO_INCREMENTAL="0")
 fresh = STORE + "/home"
 def blood_env():
-    os.makedirs(fresh + "/.cache/blood", exist_ok=True)
-    if not os.path.exists(fresh + "/.cache/blood/pkgs"): shutil.copytree(os.path.expanduser("~/.cache/blood/pkgs"), fresh + "/.cache/blood/pkgs")
-    return dict(os.environ, HOME=fresh, BLOOD_DB=STORE + "/store", TMPDIR="/tmp")
+    os.makedirs(fresh, exist_ok=True)
+    cache = os.environ.get("BLOOD_CACHE_DIR") or os.path.expanduser("~/.cache/blood")
+    return dict(os.environ, HOME=fresh, BLOOD_CACHE_DIR=fresh + "/cache", BLOOD_PKG_CACHE=os.environ.get("BLOOD_PKG_CACHE") or cache + "/v1/pkgs", BLOOD_DB=STORE + "/store", TMPDIR="/tmp")
 # The edits: a number that no caller gives, in a function that is used.
 EDITS = {
     ("rust", "leaf"): ("crates/scootbar/src/modules/clock/format.rs", "    pub fn at(t: i64, local: Local) -> Self {\n", "        if t == -%d { return Self::at(0, local); }\n"),

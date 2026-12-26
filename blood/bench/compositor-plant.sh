@@ -12,7 +12,7 @@ mkdir -p "$work"
 # Without the build cache, which is half a gigabyte, but with the packages.
 tar -C "$here/.." --exclude='.blood/k2*' --exclude=.blood/test-runs -c . | tar -C "$work" --warning=no-timestamp -x
 # One build cache for all of them.
-export BLOOD_DB=$work/.blood
+export BLOOD_DB=$work.db
 run() {
     said=$(cd "$work/$package" && timeout 900 $with blood test . --timeout 30 2>&1)
     sum=$(grep '^\(ok \)\?listed=' <<< "$said" | tail -1)
@@ -32,7 +32,7 @@ for n in $(seq "$first" $((last < count ? last : count))); do
         open G, "$src/$f"; my $t = <G>; my $at = index $t, $old;
         die "bug $n does not fit $f\n" if $at < 0;
         substr($t, $at, length $old) = $new; open H, ">$dst/$f"; print H $t; print $f' "$n" "$bugs" "$here/../$package" "$work/$package") || exit 1
-    [ "$(du -sm "$work" | cut -f1)" -lt "${MOST:-400}" ] || rm -rf "$work"/.blood/k2*
+    [ ! -d "$BLOOD_DB" ] || [ "$(du -sm "$BLOOD_DB" | cut -f1)" -lt "${MOST:-400}" ] || rm -rf "$BLOOD_DB"
     run
     case "$sum" in
     *failed=0*refused=0*) echo "$n $file: NOT NOTICED"; missed=$((missed + 1)) ;;

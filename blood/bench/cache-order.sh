@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shows whether Blood's machine-wide code cache tells g(A, B) from g(B, A), where
 # A and B are constants. 0.0.22 does not: the second build prints the first's
-# answer. Everything is in folders of its own.
+# answer. 0.0.23 does. cache-edits.py tries many more kinds of edits. Everything is in folders of its own.
 # usage: cache-order.sh   (exits 1 if an answer is wrong)
 set -eu
 work=$(mktemp -d)

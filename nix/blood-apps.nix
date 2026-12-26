@@ -190,11 +190,11 @@ let
     };
   licenses =
     assert lib.assertMsg (
-      blood.version == "0.0.22"
-    ) "nix/blood-apps.nix has the licenses of Blood 0.0.22: take those of ${blood.version}";
+      blood.version == "0.0.23"
+    ) "nix/blood-apps.nix has the licenses of Blood 0.0.23: take those of ${blood.version}";
     [
       (ofBlood "LICENSE" "sha256-sf5pr+L2/giE78iTbatpu986MZs4KKll7hME+9amACE=")
-      (ofBlood "THIRD-PARTY-NOTICES.md" "sha256-wQNP+sTGwam8EfL6Px3eicxqt/+1FgFOEleRnkyRYmY=")
+      (ofBlood "THIRD-PARTY-NOTICES.md" "sha256-Wfw6n7Lnc+EQXLomwCueuBD2qjFvquj7lIw5Pp2inKs=")
       (ofBlood "UNICODE-LICENSE.txt" "sha256-56k7AJVlz85VkZo4FDesTbiD6dohJvoouR0ScyvFPZY=")
     ];
   notices = runCommand "scoot-blood-notices" { } ''

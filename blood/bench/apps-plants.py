@@ -8,7 +8,7 @@ plants = [l.rstrip("\n").split("\t") for l in open(here + "/apps-plants.txt") if
 if len(sys.argv) > 2: plants = [p for p in plants if p[0].startswith(sys.argv[2] + "/")]
 if len(sys.argv) > 4: plants = plants[int(sys.argv[3]):int(sys.argv[4])]
 if not os.path.exists(top): shutil.copytree(here + "/..", top, ignore=shutil.ignore_patterns(".blood"))
-os.environ.update(XDG_CACHE_HOME=top + "/cache", BLOOD_DB=top + "/.blood")
+os.environ.update(XDG_CACHE_HOME=top + "/cache", BLOOD_DB=top + ".store")
 subprocess.run(["blood", "pkg", "fetch"], cwd=top, capture_output=True)
 missed = 0
 for path, old, new in plants:

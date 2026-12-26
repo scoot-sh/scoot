@@ -2031,7 +2031,7 @@ class BloodJobsTest(unittest.TestCase):
         self.assertNotIn("actions/cache", nightly)
         for name in self.JOBS:
             for step in re.findall(r"(?s)uses: actions/cache.*?key:", jobs()[name]):
-                self.assertEqual(re.findall(r"(?m)^\s+path: (.*)$", step), ["~/.cache/blood/pkgs"])
+                self.assertEqual(re.findall(r"(?m)^\s+path: (.*)$", step), ["~/.cache/blood/v1/pkgs"])
 
     def test_both_halves_run_on_both_processors(self):
         body = jobs()["blood"]
