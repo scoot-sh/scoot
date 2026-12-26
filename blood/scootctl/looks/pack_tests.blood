@@ -67,6 +67,27 @@ test "a target of a pack brings its two files and stays in its place" {
     }
 }
 
+priv fn single_told(from: str) -> str needs { std.sys.Fs, std.os.Libc } {
+    try { check_single(read_pack(from, "/none", [])?, from)?; "" } catch { scootctl.Failed { why } => why }
+}
+
+test "a file of a pack has no second name, for that may be a file of the user's" {
+    provide { std.sys.Host, std.os.Libc } {
+        let at = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("pack")?)
+        put_target(at, "a", "a.conf")
+        put_target(at, "b", "b.conf")
+        assert single_told(at) == "" && single_told("${at}/b") == ""
+        for name in ["t", "target.toml"] {
+            let path = "${at}/b/${name}"
+            std.os.link(path, "${at}-other")?
+            let why = "target `b`: cannot read ${path}: refused: ${path} is a hard link: ${ONLY}"
+            assert single_told(at) == why && single_told("${at}/b") == why
+            std.sys.Fs.remove("${at}-other")?
+        }
+        std.sys.Fs.remove_tree(at)?
+    }
+}
+
 test "a pack may be as large as it may be, and no byte more" {
     let room: u64 = 5
     spend(mut room, 2, "a")?
