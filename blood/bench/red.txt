@@ -193,6 +193,7 @@ counts bar/calls.sh
 counts compositor/compositor-cpu.sh
 counts compositor/compositor-dmabuf-cost.py
 counts compositor/flood.py
+counts compositor/reload.py
 counts compositor/corner-curves.sh
 counts speed/crowd-cost.py
 counts ctl/cost.sh

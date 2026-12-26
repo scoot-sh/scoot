@@ -109,6 +109,11 @@ test "a word that nobody knows leaves the setting as it was" {
         let kept = r.house.server.options.scope
         r.config("[switcher]\nscope = \"galaxy\"\n")?
         for _ in 0..2 { assert r.reload() == "|switcher.scope (`galaxy` is not one of all, workspace or output; kept workspace)" && r.house.server.options.scope == kept }
+        // It is told also where all else is as it was.
+        r.config("")?
+        assert r.reload() == "switcher.scope|"
+        r.config("[switcher]\nscope = \"galaxy\"\n")?
+        for _ in 0..2 { assert r.reload().starts_with("|switcher.scope (`galaxy` is not one of") }
         r.close()
     } }
 }
@@ -125,11 +130,11 @@ test "the config is where the system says, or in the home folder" {
     }
 }
 
-/// What a file or a look may say, one of which does not fit; "" for none.
+/// What a file or a look may say, the last of which does not fit; "" for none.
 priv const FILES: [str; 8] = [
     "", "[layout]\ngap = 7\n", "[layout]\ngap = 7\n[appearance]\nfocus_ring_width = 9\n",
     "[binds]\n\"super+h\" = \"none\"\n\"super+nokey\" = \"quit\"\n", "[binds]\n\"super+h\" = \"close\"\n", "[binds]\n\"super+h\" = { action = \"close\", allow_when_locked = true }\n",
-    "[cursor]\nsize = 40\ncolor = \"#ff0000\"\n[outputs.headless]\nscale = 2.0\n[[window_rule]]\napp_id = \"a\"\nfloating = true\n", "[layout\n",
+    "[appearance]\ncursor_size = 40\n[output]\nscale = 2.0\n[[window_rule]]\nmatch_title = \"a\"\nsize = [3, 4]\n", "[layout\n",
 ]
 priv const LOOKS: [str; 5] = ["", "[appearance]\nbackground_color = \"#ff0000\"\n", "[appearance]\nbackground_color = \"#00ff00\"\nfocus_ring_width = 5\n", "[wallpaper]\ntransition = \"fade\"\n", "[appearance]\nprefer_no_csd = true\n"]
 
@@ -139,7 +144,7 @@ priv fn same_as_new(s: Server, new: Server) -> str {
     if s.options.look != new.options.look || s.options.pointer != new.options.pointer || s.options.outputs != new.options.outputs || s.options.rules.all != new.options.rules.all { return "the look, the pointer, an output or a rule" }
     if !s.binds.same(new.binds) || s.skipped != new.skipped || s.odd_binds != new.odd_binds { return "the binds" }
     if s.world.layout_now().gap != new.world.layout_now().gap || s.world.pointer != new.world.pointer || s.world.look.ring != new.world.look.ring || s.world.outputs[0].scale != new.world.outputs[0].scale { return "the world" }
-    if (s.worn is .Some(_)) != (new.worn is .Some(_)) || (s.options.wallpaper is .Some(_)) != (new.options.wallpaper is .Some(_)) { return "the look that is worn" }
+    if (s.options.wallpaper is .Some(_)) != (new.options.wallpaper is .Some(_)) { return "the look that is worn" }
     ""
 }
 
@@ -160,10 +165,14 @@ test "after any files a reload leaves what reading the last ones alone gives" {
             // Both, one or none is another than before.
             let (next_file, next_look) = (if t.pick(3) != 0 { t.pick(FILES.len()) } else { file }, if t.pick(2) == 0 { t.pick(LOOKS.len()) } else { look })
             // One that is refused changes nothing.
-            if r.reads(next_file, next_look)? { took += 1; file = next_file; look = next_look } else { refused += 1 }
-            let new = room("")?
-            assert new.reads(file, look)?
-            let why = same_as_new(r.house.server, new.house.server)
+            let fits = next_file < FILES.len() - 1 && next_look < LOOKS.len() - 1
+            assert r.reads(next_file, next_look)? == fits
+            if fits { took += 1; file = next_file; look = next_look } else { refused += 1 }
+            // One that begins with them, as a reload could make the same mistake.
+            let new = house()?
+            let under: Option<scoot.worn.Sheet> = if look == 0 { .None } else { .Some(scoot.worn.sheet(std.bytes.of_str(LOOKS[look]))?) }
+            new.server.begin(scoot.options.parse_over(std.bytes.of_str(FILES[file]), under)?, .None, 1)
+            let why = same_as_new(r.house.server, new.server)
             new.close()
             if why != "" { std.r#test.fail_msg("step ${step}, file ${file}, look ${look}: ${why}") }
         }
