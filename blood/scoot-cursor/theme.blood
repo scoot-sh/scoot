@@ -101,6 +101,9 @@ pub fn Cursors.new(move dirs: Vec<str>, theme: str, color: u32, move reach: scoo
     Cursors { dirs, theme: if has { theme.clone() } else { "" }, color, reach }
 }
 
+/// Whether a disk was silent, so that there may be more to find when it answers.
+pub fn Cursors.may_lack(c: Cursors) -> bool { c.reach.has_silent() }
+
 pub fn Cursors.has_theme(c: Cursors) -> bool { !c.theme.is_empty() }
 
 /// The picture of `shape` for a pointer `size` pixels high. A theme's may be
