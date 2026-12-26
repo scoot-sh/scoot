@@ -23,5 +23,8 @@ done
 ok "an orphan that ended" "$("$leaves" bash -c '(sleep .2 & echo $! > "$0"); p=$(cat "$0"); sleep 1; [ -e /proc/$p ] && echo there || echo gone' "$dir/orphan")" gone
 "$leaves" bash -c 'kill -9 $$'; ok "a command that was killed" $? 137
 "$leaves" "$dir/none" 2>/dev/null; ok "no such program" $? 127
+much='import mmap; mmap.mmap(-1, 1 << 30, mmap.MAP_PRIVATE)'
+LEAVES_MB=500 "$leaves" python3 -c "$much" 2>/dev/null; ok "a program that asks for more memory than it may" $? 1
+LEAVES_MB=2000 "$leaves" python3 -c "$much"; ok "and one that may" $? 0
 ok "another's program" "$(kill -0 $other && echo there)" there
 exit $bad

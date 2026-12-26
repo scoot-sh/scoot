@@ -78,7 +78,7 @@ middling() { begin 1500 1350; m output-scale 1 1.5 > /dev/null; many; entry sway
 # A bus with a logind of its own, which only writes down what it is asked.
 answers() { mkdir -p $T/logind; for m in CanSuspend CanReboot CanPowerOff; do echo "$1" > $T/logind/$m; done; for m in Suspend Reboot PowerOff; do echo "$2" > $T/logind/$m; done; }
 answer() { echo "$2" > $T/logind/$1; }
-bus() { rm -f $T/bus; dbus-daemon --session --nofork --address=unix:path=$T/bus 2> /dev/null & DP=$!; until [ -S $T/bus ]; do sleep .02; done; $PROBE logind $T/bus $T/logind >> $T/calls & LP=$!; sleep .2; }
+bus() { rm -f $T/bus; dbus-daemon --config-file=$HERE/../bus.conf --nofork --address=unix:path=$T/bus 2> /dev/null & DP=$!; until [ -S $T/bus ]; do sleep .02; done; $PROBE logind $T/bus $T/logind >> $T/calls & LP=$!; sleep .2; }
 unbus() { kill $DP; wait $DP $LP 2> /dev/null; rm -f $T/bus; }
 # press BUTTON: 1 suspends, 2 restarts, 3 shuts down; asked and confirmed by key.
 press() { key Escape; click $((1080 + 52 * $1)) 745; sleep .2; key Tab; sleep .5; key Return; sleep .3; }
@@ -90,7 +90,7 @@ logind() { begin; export DBUS_SYSTEM_BUS_ADDRESS=unix:path=$T/bus; answers yes n
   answer Reboot silence; press 2; snap waits; unbus; sleep .5; snap gone; answers yes nothing; bus; sleep 1.5; snap back; press 3; unbus; key Escape; say hush-1; key Return; finish; }
 
 # A bus with a reader that listens, and prints what it hears.
-listens() { export DBUS_SESSION_BUS_ADDRESS=unix:path=$T/ears; dbus-daemon --session --nofork --address=$DBUS_SESSION_BUS_ADDRESS 2> /dev/null & EP=$!; until [ -S $T/ears ]; do sleep .02; done; : > $T/heard; $EARS listen >> $T/heard & HP=$!; until grep -qs ready $T/heard; do sleep .02; done; }
+listens() { export DBUS_SESSION_BUS_ADDRESS=unix:path=$T/ears; dbus-daemon --config-file=$HERE/../bus.conf --nofork --address=$DBUS_SESSION_BUS_ADDRESS 2> /dev/null & EP=$!; until [ -S $T/ears ]; do sleep .02; done; : > $T/heard; $EARS listen >> $T/heard & HP=$!; until grep -qs ready $T/heard; do sleep .02; done; }
 # Until nothing was heard for half a second, so that a busy machine tells a step whole.
 hush() { local was= now=; for _ in 1 2 3 4 5 6 7 8 9 10; do sleep .5; now=$(wc -c < $T/heard); [ "$now" != "$was" ] || break; was=$now; done; }
 mark() { echo "-- $1" >> $T/heard; }
