@@ -1,7 +1,7 @@
 """The flags and variables of scoot and scoot msg: the tables of scoot/index.md, msg/screenshots.md and reference/cli.md.
 Each flag is given, and what its row says must come of it; a value out of its range must be refused."""
 import concurrent.futures, json, os, re, shutil, signal, socket, subprocess, tempfile, time
-import read
+import commands, read
 
 START, SHOTS, CLI = 'scoot/index.md', 'msg/screenshots.md', 'reference/cli.md'
 
@@ -67,7 +67,33 @@ def shown(u):
 def gap(u): r = json.loads(u.msg('outputs')[1]); return (r if isinstance(r, list) else r['outputs'])[0].get('gap')
 def renderer(u): return re.findall(r'renderer chosen requested=(\w+) source=(\w+) tier=(\w+)', re.sub(r'\x1b\[\d*m', '', u.said()))
 def keys(*names): return lambda r: [r.returncode, *(n in json.loads(r.stdout) for n in names)]
-def topics(program, *names): return [((program, 'help', *([n] if n else [])), n) for n in names]
+def bar(programs, **env):
+    """Whether a bar comes up in a house, or how it ends."""
+    h = commands.House(programs, pictures=False)
+    try: open(f'{h.at}/home/.config/scoot/bar.toml', 'w').write('[bar]\n'); h.desk(); h.env.update(env); k = h.start('scootbar', 'daemon', there=None if env else 'run/scootbar-wayland-1.sock'); return ended(k)
+    finally: h.end()
+
+
+def refused(programs):
+    """Whether bar.toml is read: a wrong line in it is told. (Rust's bar ends with it, Blood's comes up all the same.)"""
+    h = commands.House(programs, pictures=False)
+    try: open(f'{h.at}/home/.config/scoot/bar.toml', 'w').write('[bar]\nheight = 0\n'); h.desk(); ended(h.start('scootbar', 'daemon')); return 'height' in open(h.at + '/log-scootbar').read()
+    finally: h.end()
+
+
+def ended(kid):
+    try: return kid.wait(1.5)
+    except subprocess.TimeoutExpired: return 'up'
+
+
+def paper(programs):
+    """Whether the daemon is up, whether it keeps its state where the variable says, and how it ends without a desk."""
+    h = commands.House(programs, pictures=False)
+    try:
+        h.desk(); h.env['XDG_STATE_HOME'] = h.at + '/state'; k = h.start('scootbg', 'daemon'); time.sleep(0.3); h.run("scootbg set '#010203'"); time.sleep(0.5); out = [ended(k), any('010203' in open(f'{d}/{f}', errors='replace').read() for d, _, fs in os.walk(h.at + '/state') for f in fs)]
+        for v in (dict(WAYLAND_DISPLAY='nobody'), dict(XDG_RUNTIME_DIR='/nowhere')): kept = dict(h.env); h.env.update(v); out.append(ended(h.start('scootbg', 'daemon'))); h.env = kept
+        return out
+    finally: h.end()
 
 
 BIG = '65535'
@@ -108,6 +134,8 @@ SAID = [
     *((CLI, f'`{" ".join(w)}`', 'the same document for machines', lambda p, w=w: json.loads(run(*w, 'help', '--json', give=lambda r: r.stdout)(p)), None) for w in (('scoot',), ('scoot', 'msg'), ('scootbar',), ('scootbg',))),
     (CLI, '`scoot`, `scoot msg`', 'SCOOT_SOCKET, else the one in XDG_RUNTIME_DIR, which must exist', up(['--socket', 'DIR/mine'], lambda u: [u.msg('version', SCOOT_SOCKET='DIR/mine')[0], u.msg('version')[0], u.msg('version', XDG_RUNTIME_DIR='/nowhere')[0]]), [0, 1, 1]),
     (CLI, '`scoot`', 'SCOOT_RENDERER where the flag is absent, over the file', lambda p: [up(w, renderer, '[renderer]\nbackend = "cpu"\n', SCOOT_RENDERER=e)(p) for w, e in (([], 'auto'), (['--renderer', 'cpu'], 'auto'), ([], ''))], [[('auto', 'env', 'cpu')], [('cpu', 'flag', 'cpu')], [('cpu', 'config', 'cpu')]]),
+    (CLI, '`scootbar`', 'WAYLAND_DISPLAY, XDG_RUNTIME_DIR and XDG_CONFIG_HOME', lambda p: [bar(p), bar(p, WAYLAND_DISPLAY='nobody'), bar(p, XDG_RUNTIME_DIR='/nowhere'), refused(p)], ['up', 1, 1, True]),
+    (CLI, '`scootbg`', 'WAYLAND_DISPLAY, XDG_RUNTIME_DIR and XDG_STATE_HOME', paper, ['up', True, 1, 1]),
 ]
 GREETER = {'session': 'preset', 'fallback-session': 'bare', 'output': 'outputs', 'text-scale': 'large', 'high-contrast': 'contrast', 'user-list': 'unlisted', 'wallpaper.image': 'wall', 'startup-timeout': 'hung', 'power.suspend-command': 'mouse', 'power.reboot-command': 'mouse', 'power.poweroff-command': 'mouse', 'screen-reader.start': 'reads', 'screen-reader.command': 'reads'}
 ELSEWHERE = {('scootgreet/screen.md', f'`{k}`'): f'lock/greet-parity.sh, the scene {v}' for k, v in GREETER.items()} | {(START, '`--nested`'): 'compositor/nested.sh', (START, '`--tty`'): 'card/'}
@@ -126,7 +154,7 @@ def check(rust, blood, said, tell):
         r, b = (f.result() for f in sides)
         if (page, key) not in rows: raise SystemExit(f'WRONG  {page} has no row {key} any more: flags.py')
         # Both tables of the CLI's page name some programs in their first cell.
-        env = page == CLI and what.startswith('SCOOT_'); s = rows[page, key][-1 if env else 0]; broke = isinstance(b, str) and b.startswith('the scene broke')
+        env = page == CLI and what.split()[0].rstrip(',').isupper(); s = rows[page, key][-1 if env else 0]; broke = isinstance(b, str) and b.startswith('the scene broke')
         hand.row(s)
         if want is not None: tell(s, b == want, f'{key} {what}' + ('' if b == want else f': NOT SO: {str(b)[:300]}, not {want}'), r == want)
         tell(s, b == r and not broke, f'{key} {what}, as in Rust' + ('' if b == r and not broke else f': NOT SO: {str(r)[:300]} and here {str(b)[:300]}'))

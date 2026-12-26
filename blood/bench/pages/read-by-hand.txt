@@ -21,7 +21,9 @@ flags.py | reference/cli.md | 426f603ad52e | Exit codes and environment: `scoot`
 flags.py | reference/cli.md | 4e8a4e487f25 | Topics and JSON per binary: `scoot msg`
 flags.py | reference/cli.md | 67efa335d7d8 | Topics and JSON per binary: `scootbar`
 flags.py | reference/cli.md | 77de9f0ca854 | Exit codes and environment: `scoot`
+flags.py | reference/cli.md | 89639af8dd7b | Exit codes and environment: `scootbar`
 flags.py | reference/cli.md | bbe487a83fe4 | Topics and JSON per binary: `scootbg`
+flags.py | reference/cli.md | fc5c02360839 | Exit codes and environment: `scootbg`
 flags.py | scoot/index.md | 00c9720b48f8 | Launch it three ways: `--xwayland`
 flags.py | scoot/index.md | 03525a4b17c9 | Launch it three ways: `--socket PATH`
 flags.py | scoot/index.md | 0d48bc931667 | Launch it three ways: `--width N`, `--height N`
@@ -61,3 +63,24 @@ paper.py | scootbg/index.md | b260bcb9606d | The `[wallpaper]` section: `output.
 paper.py | scootbg/index.md | bc9da055e7f7 | The `[wallpaper]` section: `filter`
 paper.py | scootbg/index.md | d82187fd9b59 | The `[wallpaper]` section: `feather`
 paper.py | scootbg/index.md | fed86f1c0b47 | The `[wallpaper]` section: `workspace."NAME"`
+reference.py | looks/index.md | bc5b65919f22 | Another look's wallpaper: `own` (or the look's own name)
+reference.py | looks/index.md | d585c3c8d8ee | Another look's wallpaper: `LOOK`
+reference.py | reference/look-format.md | 0b965e29fdf1 | look.toml: `fonts.files`
+reference.py | reference/look-format.md | 37f6fc573c6f | look.toml: `palette`
+reference.py | reference/look-format.md | 3b264674f899 | look.toml: `targets.<name>`
+reference.py | reference/look-format.md | 4e84a8dfd94d | look.toml: `apps.<app>`
+reference.py | reference/look-format.md | 8ce065b93a3f | look.toml: `terminal`
+reference.py | reference/look-format.md | ef332e269862 | look.toml: `fonts.nix`
+reference.py | reference/look-targets.md | 0a0a6c8e424e | target.toml: `template`
+reference.py | reference/look-targets.md | 3028d3ec0195 | Overrides from a look: `"fonts.ui"`, `"fonts.sans"`, `"fonts.mono"`
+reference.py | reference/look-targets.md | 44891c83692b | Add a pack: Limits
+reference.py | reference/look-targets.md | 7720f508da7e | Add a pack: Each target
+reference.py | reference/look-targets.md | 8cd18ff39174 | Add a pack: Collisions
+reference.py | reference/look-targets.md | 9996c65ca24e | Overrides from a look: `"terminal.color0"` to `"terminal.color15"`
+reference.py | reference/look-targets.md | a444a7248ff7 | Overrides from a look: `"palette.<role>"`
+reference.py | reference/look-targets.md | ad0a8d530933 | Add a pack: Source shape
+reference.py | reference/look-targets.md | d0a92622427c | target.toml: `output`
+reference.py | reference/look-targets.md | d4bb237b3d6d | target.toml: `reload.argv`
+reference.py | reference/look-targets.md | d6ecbdc49512 | target.toml: `reload.timeout_secs`
+reference.py | reference/look-targets.md | e786a5ca48a0 | target.toml: `name`
+reference.py | reference/look-targets.md | eb6d77873ed4 | Overrides from a look: `"fonts.size"`, `"fonts.popup-size"`, `"fonts.app-size"`, `"fonts.terminal-size"`
