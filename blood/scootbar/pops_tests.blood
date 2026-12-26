@@ -142,7 +142,8 @@ test "what is drawn row by row is what would be drawn whole" {
             let brush = scootbar.sheet_paint.Brush.new()
             let compared: u64 = 0
             let (x, y): (i64, i64) = (0, 0)
-            for _ in 0..80 {
+            // night: for _ in 0..80 {
+            for _ in 0..35 {
                 s.turn(mut p)?
                 if t.pick(3) == 0 {
                     x = t.pick(200).to_i64()

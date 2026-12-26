@@ -126,6 +126,11 @@ jobs:
           sudo chmod a+rw /dev/udmabuf
       - name: Both provers find the same
         run: nix develop .#blood-ci --command blood/bench/walks.sh
+      - name: The tests with the large walks and five times the draws, from new seeds
+        if: ${{ !cancelled() }}
+        env:
+          SEED: ${{ github.run_number }}
+        run: nix develop .#blood-ci --command blood/bench/by-night.sh 5 "$SEED"
       - name: The runner of planted bugs tells their ends apart
         if: ${{ !cancelled() }}
         run: nix develop .#blood-ci --command bash -c 'blood/bench/leaves-test.sh && blood/bench/plants-test.sh'

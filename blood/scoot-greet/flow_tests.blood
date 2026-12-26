@@ -163,7 +163,8 @@ fn Dice.pick(mut d: Dice, below: u64) -> u64 {
 test "no order of keys, answers and losses leaves anyone stuck, or a secret lying about" {
     let shortest = ""
     let least: u64 = 0
-    for trial in 1u64..20_000 {
+    // night: for trial in 1u64..20_000 {
+    for trial in 1u64..6_000 {
         let t = Dice { state: trial * 7919 }
         let d = Desk.new()
         let trail = "${trial}:"

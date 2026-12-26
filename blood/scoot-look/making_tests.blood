@@ -19,7 +19,7 @@ priv fn scene(mut t: std.Tape, colors: u64, noise: u64) -> Picture {
 }
 
 test "any picture makes a look that can be read, dark or light" {
-    assert prove.flaw(verify.check(seed: 11, trials: 250) { mut t =>
+    assert prove.flaw(verify.check(seed: 11, trials: 100) { mut t =>
         let colors = 1 + t.pick(9)
         let noise = t.pick(20)
         let p = scene(mut t, colors, noise)

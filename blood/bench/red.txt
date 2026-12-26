@@ -165,6 +165,7 @@ verdict plants-test.sh: QUICK=1 PLANTS=$IT/plants bash plants-test.sh
 verdict pretended-test.sh: ASK=$IT/pretended.sh bash pretended-test.sh
 verdict version.sh: bash version.sh $IT/label.sh
 verdict walks.sh: PATH=$IT:$BARE bash walks.sh scoot/grip_tests.blood
+verdict by-night.sh: PATH=$IT:$BARE bash by-night.sh 1 1 scoot-cursor
 verdict order-storms.sh: SCOOT_TEST_LOOKS=$LOOKS PATH=$IT:$BARE bash order-storms.sh 1 1 scootlaunch/looks/gallery_storm_tests.blood
 apart red-test.sh: it is this
 apart plants: plants-test.sh runs it on programs that are wrong
@@ -228,6 +229,7 @@ counts launch-index.sh
 counts launch-times.sh
 counts lock-build.sh
 counts lock-cost.sh
+counts lock-start.py
 counts look-cost.pl
 counts lto.sh
 counts memory-look.pl
