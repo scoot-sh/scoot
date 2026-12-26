@@ -1067,9 +1067,9 @@ if links > LINKS { return .None }
 >>>>
 
 <<<< scootkit/mounts.blood  # the link itself is read before its disk is asked about
-if !m.all[there].local { return .Some(true) }
+if !m.all[there].local { return .Some(m.all[there].id.clone()) }
 ====
-if !m.all[there].local && ahead.len() == 0 { return .Some(true) }
+if !m.all[there].local && ahead.len() == 0 { return .Some(m.all[there].id.clone()) }
 >>>>
 
 <<<< scootkit/mounts.blood  # a space in the name of a mount is not read
@@ -1079,15 +1079,15 @@ at: words[4].clone()
 >>>>
 
 <<<< scootkit/mounts.blood  # an overlay is local whatever it lies on
-if layers.len() > 0 { m.all[i].local = !layers.any({ x => m.goes(x) ?? true }) }
+if layers.len() > 0 { m.all[i].local = !layers.any({ x => (m.goes(x) ?? "?") != "" }) }
 ====
 if layers.len() > 0 { m.all[i].local = true }
 >>>>
 
 <<<< scootkit/mounts.blood  # without a list of mounts all is taken for local
-else { return .Some(true) }
+&& y.id != x.id }) }) else { return .Some("?") }
 ====
-else { return .Some(false) }
+&& y.id != x.id }) }) else { return .Some("") }
 >>>>
 
 <<<< scootbg/look.blood  # the wallpaper daemon has a process look at files on its own disk
