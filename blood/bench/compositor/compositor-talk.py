@@ -14,6 +14,8 @@ import array, json, os, re, select, shutil, signal, socket, struct, subprocess, 
 import xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.append(os.path.join(HERE, '..'))
+import stopped
 XML = os.path.join(HERE, '..', '..', 'scoot-protocols', 'xml')
 IFACES = {}
 # With APART=n pictures may differ by n in a channel, as two GPU renderers' do.
@@ -203,6 +205,9 @@ class Client:
 
 
 class World:
+    # Those that run, for a script that is told to end.
+    up = set()
+
     def __init__(self, scoot, config='', flags=(), env={}, size=(1280, 800)):
         self.dir = tempfile.mkdtemp(prefix='blood-session-talk.', dir='/tmp')
         os.makedirs(self.dir + '/config/scoot')
@@ -213,7 +218,8 @@ class World:
             env['SCOOT_TEST_HOTPLUG'] = self.dir + '/plug'; os.mkfifo(self.dir + '/plug')
             self.plug = os.open(self.dir + '/plug', os.O_RDWR | os.O_NONBLOCK)
         self.err = open(self.dir + '/err', 'w')
-        self.proc = subprocess.Popen([scoot, '--headless', '--width', str(size[0]), '--height', str(size[1]), '--socket', self.dir + '/s', *flags], env=env, stdout=self.err, stderr=self.err)
+        self.proc = subprocess.Popen([scoot, '--headless', '--width', str(size[0]), '--height', str(size[1]), '--socket', self.dir + '/s', *flags], env=env, stdout=self.err, stderr=self.err, preexec_fn=stopped.tied())
+        World.up.add(self)
         self.clients, self.lines, self.knows, self.scoot, self.shots = [], [], [], sys.argv[1], []
         end = time.time() + 10
         while not (os.path.exists(self.dir + '/s') and os.path.exists(self.dir + '/wayland-1')) and time.time() < end: time.sleep(0.02)
@@ -300,8 +306,16 @@ class World:
         self.err.close(); self.file.close(); self.ipc.close()
         if hasattr(self, 'plug'): os.close(self.plug); del self.plug
         self.said = open(self.dir + '/err', errors='replace').read()
-        shutil.rmtree(self.dir, ignore_errors=True)
+        shutil.rmtree(self.dir, ignore_errors=True); World.up.discard(self)
         return self.lines
+
+    @staticmethod
+    def drop():
+        """Ends all that run and takes their folders away, from the middle of anything."""
+        for w in list(World.up):
+            # Not by Popen, whose lock may be held.
+            if w.proc.returncode is None: os.kill(w.proc.pid, signal.SIGKILL)
+            shutil.rmtree(w.dir, ignore_errors=True)
 
 
 def run(scoot, scene):
@@ -323,7 +337,7 @@ def main():
     import difflib, compositor_scenes, compositor_motion_scenes, compositor_dmabuf_scenes, compositor_remote_scenes, compositor_desk_scenes, compositor_plug_scenes
     rust, blood = sys.argv[1:3]
     scenes = {n: f for m in (compositor_scenes, compositor_motion_scenes, compositor_dmabuf_scenes, compositor_remote_scenes, compositor_desk_scenes, compositor_plug_scenes) for n, f in vars(m).items() if callable(f) and getattr(f, '__module__', '') == m.__name__ and not n.startswith('_') and f.__code__.co_argcount == 1}
-    bad = 0
+    bad = 0; stopped.at_once(World.drop)
     for n in sys.argv[3:] or scenes:
         (a, _, _), pa = run(rust, scenes[n]), run.shots
         (b, said, knows), pb = run(blood, scenes[n]), run.shots

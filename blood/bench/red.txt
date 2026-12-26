@@ -90,6 +90,7 @@ verdict compositor/layer-try.sh: SCOOT=$PROGRAMS/scoot bash compositor/layer-try
 verdict compositor/nested-compare.sh: HOST= bash compositor/nested-compare.sh $IT/scoot $OLD/scoot $AT/out
 verdict compositor/nested-host.py: python3 compositor/nested-host.py $OLD/scoot $IT/scoot "gestures 3"
 verdict compositor/twin-storm.py: SECONDS=100 JOBS=4 python3 compositor/twin-storm.py $OLD/scoot $IT/scoot 100 24
+verdict compositor/twin-ends.py: python3 compositor/twin-ends.py $IT/scoot
 verdict compositor/request-storm.py: python3 compositor/request-storm.py $IT/scoot --rounds 1 --seconds 5
 verdict compositor/number-storm.py: python3 compositor/number-storm.py $IT/scoot --rounds 1 --seconds 5
 verdict compositor/record.pl: perl compositor/record.pl --only checks $OLD/scoot $IT/scoot $PROGRAMS/scoot $(command -v foot)

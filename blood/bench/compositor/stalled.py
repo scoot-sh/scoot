@@ -7,6 +7,7 @@ everybody else out, and what do they cost meanwhile?
 64 of them, which is as many as there may be. Then one that waits for a still
 screen and closes its end for writing: the compositor must not spin on it."""
 import json, os, shutil, signal, socket, subprocess, sys, tempfile, time
+sys.path.append(os.path.dirname(os.path.abspath(__file__)) + '/..'); import stopped
 
 def ticks(pid): f = open(f'/proc/{pid}/stat').read().rsplit(')', 1)[1].split(); return int(f[11]) + int(f[12])
 
@@ -14,7 +15,7 @@ def main():
     scoot, most = sys.argv[1], float(sys.argv[2]) if len(sys.argv) > 2 else 30
     d = tempfile.mkdtemp(prefix='blood-desk-stall.', dir='/tmp')
     env = dict(os.environ, XDG_RUNTIME_DIR=d, XDG_CONFIG_HOME=d + '/config'); env.pop('WAYLAND_DISPLAY', None); env.pop('SCOOT_SOCKET', None)
-    p = subprocess.Popen([scoot, '--headless', '--socket', d + '/s'], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    p = subprocess.Popen([scoot, '--headless', '--socket', d + '/s'], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=stopped.tied())
     def call():
         for left in reversed(range(100)):
             s = socket.socket(socket.AF_UNIX); s.settimeout(5)
