@@ -185,6 +185,10 @@ jobs:
         run: |
           scoot=$(nix build --no-link --print-out-paths .#scoot-blood)/bin/scoot
           nix shell --inputs-from . nixpkgs#dbus --command python3 blood/bench/compositor/sleep.py "$scoot"
+      # The kernel gives as many as it has, and what lacks them says "not run" and is green.
+      - name: There were huge pages for those that need some
+        if: ${{ !cancelled() }}
+        run: '[ "$(cat /proc/sys/vm/nr_hugepages)" -ge 4 ]'
       # The locker asks a pretended checker: made-up passwords are sent to it.
       - name: Does a desktop that is used for 20 minutes grow
         if: ${{ !cancelled() }}

@@ -42,6 +42,7 @@ def main():
     base = subprocess.run(["git", "rev-parse", "--verify", sys.argv[1] + "^{commit}"], stdout=subprocess.PIPE, text=True)
     if base.returncode: return 2
     base = base.stdout.strip(); all = ask(tool, "--all", *(sys.argv[2:] or OURS))
+    if not all: print("bloodtest knows no test here", file=sys.stderr); return 2
     # By name, or what is left out would run.
     paths = sorted({x["path"] for x in all.values()}); picked = ask(tool, "--since", base, *paths); ends = {}; log = []; began = time.time()
     p = subprocess.Popen([tool, "run", "--since", base, "--audit", "--fresh", *paths], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
@@ -52,14 +53,16 @@ def main():
     # It knows now how long each took.
     all = {k: x for k, x in ask(tool, "--all", *paths).items()}
     lines, missed = table(base, picked, all, ends, wall)
-    if code not in (0, 1): lines.insert(1, f"bloodtest could not work: it ended with {code}.")
+    # Not one that passed: then blood is not there or does not work, and nothing was learned.
+    broken = f"it ended with {code}" if code not in (0, 1) else "not one test passed" if len(ends) == len(all) else ""
+    if broken: lines.insert(1, f"bloodtest could not work: {broken}.")
     text = "\n".join(lines) + "\n"
     if os.environ.get("GITHUB_STEP_SUMMARY"): open(os.environ["GITHUB_STEP_SUMMARY"], "a").write(text)
     print(text)
     if out:
         os.makedirs(out, exist_ok=True); open(out + "/log.txt", "w").writelines(log)
         json.dump(dict(base=base, picked=sorted(picked), all=sorted(all), ends=ends, missed=missed, seconds=round(wall), code=code), open(out + "/audit.json", "w"), indent=1)
-    return 2 if code not in (0, 1) else 1 if missed else 0
+    return 2 if broken else 1 if missed else 0
 
 
 if __name__ == "__main__": sys.exit(main())

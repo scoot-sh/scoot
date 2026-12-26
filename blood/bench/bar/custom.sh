@@ -48,6 +48,8 @@ i=0; mkdir -p $DIR/takes; while IFS= read -r line; do i=$((i+1)); printf '%b\n' 
     elif [ $bar = blood ]; then echo "$i ended: $line" >> $DIR/$bar-takes; else echo "$i refused: $line" >> $DIR/$bar-takes; fi; wait $BP 2> /dev/null; done
 done < $HERE/custom-configs.txt
 kill $SP
+# The command says "two" and its last word in one breath: whether the first is told too is chance, in both.
+sed -i '/"id":"count".*"text":"two"/d' $DIR/*.events
 # What a reader of JSON says of a mistake is its own.
 CUT='s/(not (valid )?JSON): .*/\1/; s/ \(os error [0-9]+\)$//' DIFF=30 alike $DIR 8; said=$?
 echo "configs taken $(grep -c taken $DIR/rust-takes), refused $(grep -c refused $DIR/rust-takes)"
