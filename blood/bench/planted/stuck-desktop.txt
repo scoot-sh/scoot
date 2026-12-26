@@ -13,3 +13,9 @@ if false { scoot.keys.Keyboard.open_away()? }
 ====
 { scootkit.reach.helped([]) } is .Some(code)
 >>>>
+
+<<<< scoot/server.blood  # the user's own keymap never comes @desktop
+    if s.keyboard.bare { s.mind_keymap() }
+====
+
+>>>>

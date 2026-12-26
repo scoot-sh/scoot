@@ -49,7 +49,7 @@ priv fn Room.has_pointer(mut r: Room) needs { Machine, std.Unsafe } {
 priv fn Room.count(mut r: Room, object: u32, opcode: u32) -> u64 needs { Machine, std.Unsafe } { r.counts(object, [opcode, 99])[0] }
 
 /// The same for two kinds at once: what is read is gone.
-priv fn Room.counts(mut r: Room, object: u32, opcodes: [u32; 2]) -> [u64; 2] needs { Machine, std.Unsafe } {
+fn Room.counts(mut r: Room, object: u32, opcodes: [u32; 2]) -> [u64; 2] needs { Machine, std.Unsafe } {
     r.house.run()
     let bytes: Vec<u8> = Vec.zeroed_u8(1 << 16)
     let fds: Vec<i32> = []

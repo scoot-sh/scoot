@@ -47,9 +47,14 @@ fn say(text: [u8], to: i32 = 1) -> u8 needs { std.os.Libc } {
     0
 }
 
+/// For so long a window may be late, once for each disk that does not answer.
+const FAR_MS: u64 = 500
+
 /// The entries, or those a text finds, best first.
 priv fn list(a: args.Args, query: Option<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
     let places = files.Places.of(a.has(.Lenient))
+    let reach = scootkit.reach.patient(FAR_MS)
+    for n in places.leave_silent(mut reach) { warn(n) }
     let ix = files.index(places)
     for n in ix.notes { warn(n) }
     say(listed(ix, a, query, start.past(places.state)))
@@ -77,8 +82,9 @@ fn listed(ix: files.Index, a: args.Args, query: Option<str>, past: history.Histo
 }
 
 /// Reads the config and says what is wrong with it.
-priv fn check(said: Option<str>) -> u8 needs { std.sys.Env, std.sys.Stdio, std.os.Libc } {
-    let (config, path, there) = files.settings(said) catch { files.Unread { why, .. } => { warn(why); return 1 } }
+priv fn check(said: Option<str>) -> u8 needs { scootkit.sys.Sys, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc } {
+    let reach = scootkit.reach.patient(FAR_MS)
+    let (config, path, there) = files.settings(said, mut reach) catch { files.Unread { why, .. } => { warn(why); return 1 } }
     if !there { return say(std.bytes.of_str("${path}: no config, built-in defaults apply\n")) }
     let loaded = look.Loaded { look: look.Look {} }
     loaded.effects(config.effects, path)
@@ -89,11 +95,18 @@ priv fn check(said: Option<str>) -> u8 needs { std.sys.Env, std.sys.Stdio, std.o
 /// Starts what `--run-id` names, and says how that went.
 priv fn run(a: args.Args) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     let places = files.Places.of(a.has(.Lenient))
+    let reach = scootkit.reach.patient(FAR_MS)
+    for n in places.leave_silent(mut reach) { warn(n) }
     let ix = files.index(places)
     for n in ix.notes { warn(n) }
+    let disks = scootkit.disks.with(reach)
     let no = try {
         let c = choose.choose(ix.entries, a.value(.RunId) ?? "", a.value(.Action))?
-        let r = start.Job.entry(ix.entries[c.entry], c.action).start("") catch { start.Failed { why } => fail choose.No { code: "launch-failed", why } }
+        let r = try {
+            let j = start.Job.entry(ix.entries[c.entry], c.action)
+            j.leave_silent(mut disks)?
+            j.start("")?
+        } catch { start.Failed { why } => fail choose.No { code: "launch-failed", why } }
         let _ = start.remember(places.state, r.key, now())
         return say(std.bytes.of_str(r.json()))
     } catch { choose.No { code, why } => choose.No { code, why } }

@@ -2,7 +2,6 @@
 namespace scoot.server
 
 const MAX_FILE: u64 = 1 << 20
-const SILENT: str = "its disk does not answer"
 
 /// Where the config is when nobody says.
 pub fn config_path() -> Option<str> needs { std.sys.Env } {
@@ -41,12 +40,11 @@ fn spoken(code: i32) -> str { "${std.os.Errno.message(std.os.Errno { code })} (o
 
 /// The settings to start with. Only a file that was asked for by name and
 /// cannot be read is a reason not to start: this may be somebody's desktop.
-pub fn first_options(given: Option<str>, under: Option<scoot.worn.Sheet>, mut far: Disks) -> scoot.options.Options needs { std.sys.Clock, scootkit.sys.Sys, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused } {
+pub fn first_options(given: Option<str>, under: Option<scoot.worn.Sheet>, mut far: scootkit.disks.Disks) -> scoot.options.Options needs { std.sys.Clock, scootkit.sys.Sys, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused } {
     let asked: Option<str> = if given is .Some(_) { given.clone() } else { config_path() }
     let .Some(path) = asked else { return defaults_over(under) }
-    if !far.answer([path.clone()]) {
-        far.missed = true
-        scoot.log.warn("could not read config file `${path}`: ${SILENT}; using the defaults until it does")
+    if !far.want([path.clone()]) {
+        scoot.log.warn("could not read config file `${path}`: ${scootkit.disks.SILENT}; using the defaults until it does")
         return defaults_over(under)
     }
     try { read_options(path, under, scoot.options.usual_values())? } catch {

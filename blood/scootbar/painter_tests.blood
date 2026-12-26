@@ -21,7 +21,8 @@ pub fn square_text() -> scootbar.letters.Letters needs { std.sys.Clock, std.sys.
     let file = scootkit.sys.memfd(bytes.len())?
     defer std.os.close_quiet(move file)
     let _ = scootkit.sys.pwrite(file.borrow().raw_fd(), bytes, 0)?
-    scootbar.letters.open("/proc/self/fd/${file.borrow().raw_fd()}", 400, [])?
+    let reach = scootkit.reach.new()
+    scootbar.letters.open("/proc/self/fd/${file.borrow().raw_fd()}", 400, [], mut reach)?
 }
 
 /// A TrueType file with a square, 400 by 700 of 1000, for each ASCII letter.
@@ -120,7 +121,8 @@ priv fn stage(look: str) -> Stage needs { std.sys.Host, std.os.Libc, scootkit.sy
     screen.room = room
     screen.device_height = 28
     let mods = scootbar.modules.Modules.new(-1)
-    mods.open(config)
+    let near = scootkit.reach.new()
+    mods.open(config, mut near)
     mods.tick(config)
     let waits = std.json.Doc.parse("{\"count\":12}") ?? std.json.Doc.new()
     let _ = mods.set(config.customs.find_index({ c => c.name == "bell" }) ?? 0, waits.root(), config)

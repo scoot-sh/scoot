@@ -63,7 +63,7 @@ priv fn rig(p: Plan, move c: scootui.pretend.Compositor, ends: (i32, i32)) -> Ri
     let (beside, above) = scootlaunch.draw.room(look)
     let id = appear(mut sh, width + 2 * beside, height + 2 * above)?
     let ui = scootlaunch.ui.Ui.new(move entries, scootlaunch.history.History.new(), 0, rows, of, move line)
-    let app = App { kind: if bare { .Some(.Dmenu) } else { .None }, state: "", door: scootkit.door.Door.new(-1), panel: scootlaunch.draw.Panel.new(move ui, look.clone(), scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [look.weight])?, kind, rows, width, height, scootlaunch.begin.Begun { config: scootlaunch.config.Config {}, path: "", wrong: p.wrong.clone() }.hint(if bare { "" } else { "Type to search" }, bare)) }
+    let app = App { kind: if bare { .Some(.Dmenu) } else { .None }, state: "", door: scootkit.door.Door.new(-1), disks: scootkit.disks.Disks.new(500), panel: scootlaunch.draw.Panel.new(move ui, look.clone(), scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [look.weight])?, kind, rows, width, height, scootlaunch.begin.Begun { config: scootlaunch.config.Config {}, path: "", wrong: p.wrong.clone() }.hint(if bare { "" } else { "Type to search" }, bare), scootkit.reach.patient(500)) }
     app.panel.nothing = if bare { "" } else { "No applications" }
     if bare { app.panel.prompt = .Some(scootlaunch.draw.Prompt { text: "> ", color: app.panel.look.foreground }) }
     Rig { plan: p.clone(), app, sh, id, turn: scootkit.turn.Turn.new(), c, ends }

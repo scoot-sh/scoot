@@ -11,7 +11,7 @@ class Tap:
     """One compositor socket that hides globals, drops events and adds some."""
     def __init__(self, at, real, hide=(), mute=()):
         self.real, self.hide, self.mute, self.door = real, hide, mute, socket.socket(socket.AF_UNIX)
-        self.kinds, self.surfaces, self.up = {1: "wl_display"}, [], None
+        self.kinds, self.surfaces, self.pictures, self.up = {1: "wl_display"}, [], 0, None
         self.door.bind(at); self.door.listen(); threading.Thread(target=self.run, daemon=True).start()
     def run(self):
         while True:
@@ -49,6 +49,8 @@ class Tap:
         if kind == "wl_shm" and op == 0: self.kinds[word(0)] = "wl_shm_pool"
         if kind == "wl_shm_pool" and op == 0: self.kinds[word(0)] = "wl_buffer"
         if kind == "wl_seat" and op == 1: self.kinds[word(0)] = "wl_keyboard"
+        if kind == "wl_compositor" and op == 0: self.kinds[word(0)] = "wl_surface"
+        if kind == "wl_surface" and op == 1 and word(0): self.pictures += 1
         if kind == "zwlr_layer_shell_v1" and op == 0: self.surfaces.append(word(0))
         return True
     def close_surface(self): self.down.sendall(struct.pack("<II", self.surfaces[-1], 8 << 16 | 1))
@@ -194,6 +196,8 @@ def hoards(folder):
     def play(name, w, p, act):
         if p.poll() is not None: out.append(name + ": does not start"); return
         for i in range(12): act(i); time.sleep(.05)
+        # Of who hands in no picture the rest would be true as well.
+        if not w.until(lambda: w.tap.pictures): raise RuntimeError(name + " never draws")
         time.sleep(.5); fds, kept = files(p), memory(p)
         for i in range(12, 60):
             if p.poll() is not None: break

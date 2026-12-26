@@ -640,12 +640,13 @@ priv fn storm(seed: u64, steps: u64, dir: str, mut tale: Vec<str>) -> str needs 
     let version: u32 = if seed % 7 == 6 { [1u32, 2, 3][t.pick(3)] } else { 4 }
     let (ours, theirs) = streams()?
     let words: Vec<str> = []
-    let (keeper, _) = Keeper.open("none", mut words)
+    let disks = scootkit.disks.Disks.new(FAR_MS)
+    let (keeper, _) = Keeper.open("none", mut disks, mut words)
     keeper.file = .Some("${dir}/state.json")
     std.os.mkdir_all("${dir}/slides")?
     for name in ["1", "2", "3"] { std.sys.Fs.write("${dir}/slides/${name}", b"")? }
     // However busy the machine is, a file that is there is seen.
-    let b = Daemon { d: scootkit.display.Display.on(ours), server: scootkit.control.Server.claim("test", "${dir}/s.sock")?, keeper, look_ms: 60_000, lister: ["sh", "-c", "exec sleep 60"], near: seed % 2 == 0 }
+    let b = Daemon { d: scootkit.display.Display.on(ours), server: scootkit.control.Server.claim("test", "${dir}/s.sock")?, keeper, disks, look_ms: 60_000, lister: ["sh", "-c", "exec sleep 60"], near: seed % 2 == 0 }
     b.folders.push(Folder.open(.Lock, "${dir}/lock", mut words))
     b.folders.push(Folder.open(.Frost, "${dir}/frost", mut words))
     b.registry = b.d.registry(.Registry)

@@ -44,6 +44,7 @@ struct App {
     job: Option<scootlaunch.start.Job> = .None
     /// Where the next launcher says to close; nobody does for a list of lines.
     door: scootkit.door.Door
+    disks: scootkit.disks.Disks
 }
 
 pub fn open(a: scootlaunch.args.Args) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
@@ -75,13 +76,15 @@ pub fn open(a: scootlaunch.args.Args) -> u8 needs { std.sys.Env, std.sys.Fs, std
 
 priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, mut claim: Option<scootlaunch.toggle.Claim>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } fails { No, scootui.shell.Lost, scootui.fonts.None } {
     let kind = a.command()
-    let begun = scootlaunch.begin.settings(a.value(.Config)) catch { scootlaunch.files.Unread { why, .. } => fail No { why } }
-    let loaded = scootlaunch.look.load()
+    let reach = scootkit.reach.patient(scootlaunch.FAR_MS)
+    let begun = scootlaunch.begin.settings(a.value(.Config), mut reach) catch { scootlaunch.files.Unread { why, .. } => fail No { why } }
+    let loaded = scootlaunch.look.load(mut reach)
     loaded.effects(begun.config.effects, begun.path)
     for n in loaded.notes { scootlaunch.start.warn(n) }
     let look = loaded.look.clone()
     look.options(a)
     let places = scootlaunch.files.Places.of(a.has(.Lenient))
+    for n in places.leave_silent(mut reach) { scootlaunch.start.warn(n) }
     let entries: Vec<scootlaunch.entry.Entry> = []
     let past = scootlaunch.history.History.new()
     let (hint, nothing) = ("Type to search", "No applications")
@@ -109,7 +112,7 @@ priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, mut claim: Option<scootla
         }
     }
     let windows = kind is .Some(.Windows)
-    let sh = scootui.shell.Shell.new(scootui.shell.connect() catch { scootui.shell.Lost { why } => fail No { why: "cannot reach the Wayland display: ${why}" } }, scootui.shell.Wants { layers: true, pointer: true, activation: true, windows, patience_ms: PATIENCE_MS }, scootui.keyboard.Keyboard.sparing(scootui.keyboard.locale(), scootui.keyboard.has_own_table()))?
+    let sh = scootui.shell.Shell.new(scootui.shell.connect() catch { scootui.shell.Lost { why } => fail No { why: "cannot reach the Wayland display: ${why}" } }, scootui.shell.Wants { layers: true, pointer: true, activation: true, windows, patience_ms: PATIENCE_MS }, scootui.keyboard.Keyboard.sparing_near(scootui.keyboard.locale(), mut reach))?
     if windows {
         if !sh.can_list() { fail No { why: "the compositor does not offer zwlr_foreign_toplevel_manager_v1, which windows mode needs" } }
         sh.round_trip()?
@@ -121,12 +124,12 @@ priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, mut claim: Option<scootla
     let id = appear(mut sh, width + 2 * beside, height + 2 * above)?
     let now = std.sys.Clock.wall().ns.to_u64() / 1_000_000_000
     let ui = scootlaunch.ui.Ui.new(move entries, past, now, rows, of, move line)
-    let (text, note) = begun.font(a.value(.Font), scootui.fonts.Wish { file: look.font_file.clone(), family: look.font_family.clone(), weight: look.weight })?
+    let (text, note) = begun.font(a.value(.Font), scootui.fonts.Wish { file: look.font_file.clone(), family: look.font_family.clone(), weight: look.weight }, mut reach)?
     if note != "" { scootlaunch.start.warn(note) }
     hint = begun.hint(hint, bare)
     let prompt: Option<scootlaunch.draw.Prompt> = if bare { .Some(scootlaunch.draw.Prompt { text: a.value(.PromptOnly) ?? a.value(.Prompt) ?? "> ", color: if scootlaunch.look.color(a, .PromptColor) is .Some((c, _)) { c } else { look.foreground } }) } else { .None }
     let door = scootkit.door.Door.new(if claim is .Some(c) { c.listener } else { -1 })
-    let app = App { kind, door, state: places.state.clone(), panel: scootlaunch.draw.Panel.new(move ui, move look, move text, if bare { .Bare } else { .Rich }, rows, width, height, hint) }
+    let app = App { kind, door, disks: scootkit.disks.with(reach.twin()), state: places.state.clone(), panel: scootlaunch.draw.Panel.new(move ui, move look, move text, if bare { .Bare } else { .Rich }, rows, width, height, hint, reach.twin()) }
     app.panel.nothing = if bare { "" } else { nothing }
     app.panel.prompt = move prompt
     app.drive(mut sh, id)?
@@ -333,6 +336,7 @@ priv fn App.start(mut a: App, token: str, mut turn: scootkit.turn.Turn<Source>) 
     let job = std.mem.replace(mut a.job, .None)
     if move job is .Some(j) {
         try {
+            j.leave_silent(mut a.disks)?
             let r = j.start(token)?
             let _ = scootlaunch.start.remember(a.state, r.key, std.sys.Clock.wall().ns.to_u64() / 1_000_000_000)
             a.end = .Gone(0)

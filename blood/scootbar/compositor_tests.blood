@@ -9,10 +9,11 @@ priv fn pair(folder: str, toml: str) -> Pair needs { std.sys.Host, std.os.Libc, 
     let ends: [u8; 8] = [0; 8]
     let _ = scootkit.sys.Sys.socketpair(1, 1 | 0x80800, 0, mut ends)?
     std.sys.Fs.write("${folder}/bar.toml", std.bytes.of_str(toml))?
-    let fresh = scootbar.config.start(.Some("${folder}/bar.toml"))?
+    let disks = scootkit.disks.Disks.new(FAR_MS)
+    let fresh = scootbar.config.start(.Some("${folder}/bar.toml"), mut disks)?
     let config = fresh.config.clone()
-    let b = Bar { link: scootbar.link.Link.new(std.bytes.load_u32_le(ends, 0).to_i32()), modules: scootbar.modules.Modules.new(-1), painter: scootbar.painter.Painter.new(scootbar.painter.square_text()?, config), pops: scootbar.pops.Pops.new(config.look.tip_delay), options: Options {}, config, basis: fresh.basis.clone(), server: scootkit.control.Server.claim("test", "${folder}/s.sock")? }
-    b.modules.open(b.config)
+    let b = Bar { link: scootbar.link.Link.new(std.bytes.load_u32_le(ends, 0).to_i32()), modules: scootbar.modules.Modules.new(-1), painter: scootbar.painter.Painter.new(scootbar.painter.square_text()?, config), pops: scootbar.pops.Pops.new(config.look.tip_delay), options: Options {}, config, basis: fresh.basis.clone(), server: scootkit.control.Server.claim("test", "${folder}/s.sock")?, disks }
+    b.modules.open(b.config, mut b.disks.reach)
     b.link.greet()
     Pair { b, w: scootkit.wire.Wire.new(std.bytes.load_u32_le(ends, 4).to_i32()), folder: folder.clone() }
 }
@@ -369,7 +370,7 @@ test "a bar that reads its file again wears the new font and size, and stays as 
         std.sys.Fs.write("${dir}/bar.toml", std.bytes.of_str(SHADED.replace("margin = 8", "margin = 5\nfont = '${font}'").replace("text = 'two'", "text = 'three'")))?
         for n in 0u64..2 { p.b.screens[n].dirty = false }
         p.b.reload()?
-        let own = open_font(p.b.config)?
+        let own = open_font(p.b.config, mut p.b.disks.reach)?
         assert p.b.config.font == font && own.line(16.0) != plain && p.b.painter.text.line(16.0) == own.line(16.0) && p.b.config.stand.margin[0] == 5
         own.close()
         for n in 0u64..2 { assert p.b.screens[n].dirty && p.b.screens[n].stand.margin[0] == 5 && p.b.screens[n].surface != 0 }
@@ -389,7 +390,8 @@ test "colors that change take their time on every bar and popup, and end as the 
         p.meets()?
         let old = p.b.config.look.theme()
         std.sys.Fs.write("${dir}/new.toml", std.bytes.of_str("${SHADED}[colors]\nforeground = '#010203'\naccent = '#040506'\n"))?
-        let fresh = scootbar.config.start(.Some("${dir}/new.toml"))?
+        let disks = scootkit.disks.Disks.new(FAR_MS)
+        let fresh = scootbar.config.start(.Some("${dir}/new.toml"), mut disks)?
         let goal = fresh.config.look.theme()
         assert goal != old
         p.b.config.look.wear(p.b.glide.turn(old, goal, scootkit.ease.Fade.new(40, .Linear), std.sys.Clock.now()))

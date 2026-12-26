@@ -284,8 +284,9 @@ test "a file on the disk will do, whole or not at all" {
         let path = "${std.r#test.TempDir.keep(move dir)}/map"
         std.sys.Fs.write(path, std.bytes.of_str(MAP))?
         let fd = std.os.into_raw(std.os.open(path, std.os.O_RDONLY, 0)?)
-        assert scoot.keys.Chart.read(fd, MAP.len().to_u32() + 1) is .None
-        let .Some(c) = scoot.keys.Chart.read(fd, MAP.len().to_u32()) else { std.r#test.fail_msg("not read"); return }
+        let folders = scoot.keys.Keyboard.open()?.folders
+        assert scoot.keys.Chart.read(fd, MAP.len().to_u32() + 1, folders) is .None
+        let .Some(c) = scoot.keys.Chart.read(fd, MAP.len().to_u32(), folders) else { std.r#test.fail_msg("not read"); return }
         assert c.symbol(30) == 0x61
         c.drop()
         scoot.sys.close(fd)
@@ -294,7 +295,7 @@ test "a file on the disk will do, whole or not at all" {
         while long.len() <= 1 << 19 { long.push(32) }
         std.sys.Fs.write(path, long)?
         let big = std.os.into_raw(std.os.open(path, std.os.O_RDONLY, 0)?)
-        assert scoot.keys.Chart.read(big, long.len().to_u32()) is .None && scoot.keys.Chart.read(big, 1 << 19) is .Some(_)
+        assert scoot.keys.Chart.read(big, long.len().to_u32(), folders) is .None && scoot.keys.Chart.read(big, 1 << 19, folders) is .Some(_)
         scoot.sys.close(big)
     } }
 }

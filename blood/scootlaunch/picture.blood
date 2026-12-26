@@ -10,7 +10,7 @@ pub struct Pictures {
     priv letter: Vec<u8> = []
 }
 
-pub fn Pictures.new(theme: str) -> Pictures needs { std.sys.Env } { Pictures { icons: scootui.icons.Icons.new(theme) } }
+pub fn Pictures.new(theme: str, move reach: scootkit.reach.Reach) -> Pictures needs { std.sys.Env } { Pictures { icons: scootui.icons.Icons.new(theme, move reach) } }
 
 /// The color of a hue on this look's ground, if apps have theirs.
 pub fn Pictures.color(mut p: Pictures, look: scootlaunch.look.Look, hue: u32) -> Option<scootkit.tile.Color> {
@@ -24,7 +24,7 @@ pub fn Pictures.color(mut p: Pictures, look: scootlaunch.look.Look, hue: u32) ->
 
 /// Paints the icon, or the tile for `name`: in the app's `own` color, else in
 /// `other`, which is a ground and a color to write on it.
-pub fn Pictures.put(mut p: Pictures, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootlaunch.look.Look, at: scootui.draw.geom.Rect, icon: str, name: [u8], own: Option<scootkit.tile.Color>, other: (scootkit.tile.Color, scootkit.tile.Color)) needs { std.sys.Fs, std.os.Libc } {
+pub fn Pictures.put(mut p: Pictures, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootlaunch.look.Look, at: scootui.draw.geom.Rect, icon: str, name: [u8], own: Option<scootkit.tile.Color>, other: (scootkit.tile.Color, scootkit.tile.Color)) needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.sys.Fs, std.os.Libc } {
     if icon != "" {
         let picture = p.icons.get(icon, at.w)
         if picture.len() > 0 { on.picture(picture, at.w, at.x, at.y); return }

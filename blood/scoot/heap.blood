@@ -1,0 +1,18 @@
+/// What the C library does with memory that is let go of.
+namespace scoot.heap
+
+pub extern service Heap {
+    fn mallopt(what: i32, to: i32) -> i32 = "mallopt"
+}
+
+/// Whole pictures go back to the system once they are let go of. At a
+/// program's first large block Blood asks the library to keep free memory of up
+/// to 64 MB: fast for a program that ends, but one that runs for days would
+/// hold the most it ever used. So there is a large block before we ask.
+pub fn give_back() needs { Heap } {
+    let first = Vec.zeroed_u8(1 << 20)
+    if first.is_empty() { return }
+    // M_MMAP_THRESHOLD, and M_TRIM_THRESHOLD as it is by itself.
+    let _ = Heap.mallopt(-3, 1 << 20)
+    let _ = Heap.mallopt(-1, 1 << 17)
+}
