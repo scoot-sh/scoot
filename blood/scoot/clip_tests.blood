@@ -357,17 +357,32 @@ test "who drags hears that nothing is agreed on when the one that gave the offer
     }
 }
 
+/// A window of another one's, which floats: the surface and its xdg_surface.
+priv fn Guest.dialog(mut g: Guest, mut w: World, over: u32) -> (u32, u32) {
+    let s = g.fresh()
+    scoot.ask.wl_compositor_create_surface(mut g.out, COMPOSITOR, s)
+    g.say(mut w)
+    let x = g.fresh()
+    scoot.ask.xdg_wm_base_get_xdg_surface(mut g.out, SHELL, x, s)
+    g.say(mut w)
+    let top = g.fresh()
+    scoot.ask.xdg_surface_get_toplevel(mut g.out, x, top)
+    scoot.ask.xdg_toplevel_set_parent(mut g.out, top, over)
+    scoot.ask.wl_surface_commit(mut g.out, s)
+    g.say(mut w)
+    w.settle()
+    (s, x)
+}
+
 test "the windows of a program that ends are closed in the order they came" {
     let d = desk()
     let (first, top) = (d.w.windows[0].toplevel, d.w.windows[1].toplevel)
     // One that floats, seen before the one beside it.
-    let (s, x, float) = d.guests[0].open(mut d.w)
-    scoot.ask.xdg_toplevel_set_parent(mut d.guests[0].out, float, first)
+    let (s, x) = d.guests[0].dialog(mut d.w, first)
     d.guests[0].show(mut d.w, s, x, BIG)
     assert d.go() == "" && d.w.windows[2].floating
     let _ = d.w.layout.handle_event(.FocusObserved(scoot_core.WindowId { n: d.w.windows[0].id }))
-    let (s, x, dialog) = d.guests[1].open(mut d.w)
-    scoot.ask.xdg_toplevel_set_parent(mut d.guests[1].out, dialog, top)
+    let (s, x) = d.guests[1].dialog(mut d.w, top)
     d.guests[1].show(mut d.w, s, x, SMALL)
     assert d.go() == "" && d.w.focused() == .Some(3) && d.w.windows[3].floating
     d.w.part(d.guests[1].c)
