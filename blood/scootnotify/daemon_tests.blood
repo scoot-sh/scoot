@@ -320,6 +320,27 @@ test "whoever asks learns where every card is" {
     }
 }
 
+test "whoever asked is heard in that turn, though one before them has hung up" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
+                dawn()
+                let r = opened(Config {})?
+                let calls: Vec<scootkit.control.Call> = []
+                for _ in 0..3 { calls.push(scootkit.control.Call.to(r.door, "{\"protocol\":3,\"type\":\"stack\"}\n")?) }
+                calls[0].close()
+                // They are let in, and then heard.
+                r.turn()?
+                assert r.h.server.len() == 3
+                r.turn()?
+                for i in 1u64..3 { assert (calls[i].next_line(0)? ?? "").contains("cards") }
+                for i in 1u64..3 { calls[i].close() }
+                r.close()
+            }
+        }?
+    }
+}
+
 test "without an output no card is shown, whatever goes meanwhile" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
