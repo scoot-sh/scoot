@@ -35,6 +35,8 @@ priv struct Worker { made: u64, size: Size, socket: i32, n: u64, begun: bool }
 
 priv struct Actor { size: Size, head: u32, socket: i32, first: u32, frames: u64, free: [bool; 2], waits: bool }
 
+priv struct Looker { socket: i32, dir: str, all: bool }
+
 priv struct Walk {
     b: Daemon
     c: Screens
@@ -45,6 +47,8 @@ priv struct Walk {
     askers: Vec<Asker> = []
     workers: Vec<Worker> = []
     actors: Vec<Actor> = []
+    /// Who looks at the folder of a slideshow.
+    lookers: Vec<Looker> = []
     /// The writer of the state file.
     keeper: i32 = -1
     /// The slideshow's output and the file that is next.
@@ -105,6 +109,14 @@ priv fn Walk.play_all(mut w: Walk) -> u64 needs { std.os.Libc, scootkit.sys.Sys 
         let size = w.b.heads[i].screen.pixels() ?? Size { w: 0, h: 0 }
         w.actors.push(Actor { size, head, socket: std.bytes.load_u32_le(ends, 4).to_i32(), first, frames: 0, free: [true, true], waits: false })
     }
+    for i in 0..w.b.listings.len() {
+        if w.b.listings[i].child.pid == PLAYED { continue }
+        n += 1
+        w.b.listings[i].child.kill()
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        w.b.listings[i].child = scootkit.proc.Child { pid: PLAYED, ended: -1, out: std.os.into_raw(move theirs) }
+        w.lookers.push(Looker { socket: std.os.into_raw(move ours), dir: w.b.listings[i].of.dir.clone(), all: w.b.listings[i].conn is .Some(_) })
+    }
     if w.b.keeper.child.pid != 0 && w.b.keeper.child.pid != PLAYED {
         w.b.keeper.child.kill()
         if w.keeper >= 0 { w.fail("two processes write the state file at once"); return n }
@@ -113,6 +125,13 @@ priv fn Walk.play_all(mut w: Walk) -> u64 needs { std.os.Libc, scootkit.sys.Sys 
         w.keeper = std.os.into_raw(move ours)
     }
     n
+}
+
+/// Looker `i` says what is there.
+priv fn Walk.look(mut w: Walk, i: u64) needs { std.os.Libc } fails { std.os.Errno } {
+    let l = w.lookers.remove(i) catch { std.NotFound => return }
+    std.os.write_raw_all(l.socket, listing_of(l.dir, l.all))?
+    std.os.close_quiet(std.os.from_raw(l.socket))
 }
 
 /// The daemon's loop turns once.
@@ -363,6 +382,11 @@ priv fn Walk.ask(mut w: Walk, mut t: std.Tape) needs { std.sys.Host, std.os.Libc
 
 /// Time passes, and the next picture of the slideshow is due.
 priv fn Walk.slide(mut w: Walk) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { Refused, scootkit.wire.Lost, std.os.Errno } {
+    while w.lookers.len() > 0 {
+        w.look(0)?
+        w.step()?
+        w.hear()
+    }
     if (w.slides is .Some(_)) != (w.b.slides is .Some(_)) { return w.fail("a slideshow runs that was stopped, or none") }
     let .Some((output, n)) = w.slides.clone() else { return }
     let .Some(s) = w.b.slides.clone() else { return }
@@ -461,6 +485,7 @@ priv fn Walk.serve(mut w: Walk, mut t: std.Tape) needs { std.os.Libc, scootkit.s
     if w.workers.len() > 0 && t.pick(2) == 0 { w.draw(t.pick(w.workers.len()))? }
     if w.actors.len() > 0 && t.pick(3) > 0 { w.act(t.pick(w.actors.len()), t.pick(6) == 0)? }
     if t.pick(3) == 0 { w.keep() }
+    if w.lookers.len() > 0 && t.pick(2) == 0 { w.look(t.pick(w.lookers.len()))? }
     w.c.flush()
 }
 
@@ -485,10 +510,11 @@ priv fn Walk.rest(mut w: Walk) needs { std.sys.Host, std.os.Libc, scootkit.sys.S
             w.act(i, false)?
         }
         w.keep()
+        while w.lookers.len() > 0 { w.look(w.lookers.len() - 1)? }
         w.step()?
         w.hear()
         w.obey()
-        still = if w.c.asked == asked && w.workers.len() == 0 && w.actors.len() == 0 && w.keeper < 0 { still + 1 } else { 0 }
+        still = if w.c.asked == asked && w.workers.len() == 0 && w.actors.len() == 0 && w.lookers.len() == 0 && w.keeper < 0 { still + 1 } else { 0 }
         if still > 2 { return }
     }
     w.fail("it does not come to rest")
@@ -648,6 +674,8 @@ priv fn storm(seed: u64, steps: u64, dir: str, mut tale: Vec<str>) -> str needs 
     for a in mut w.b.arts { a.drop(mut w.b.leaving) }
     // The daemon need not see to it that they go, but this test counts the open files.
     for c in mut w.b.leaving { c.kill() }
+    for l in mut w.b.listings { l.child.kill() }
+    for l in w.lookers { std.os.close_quiet(std.os.from_raw(l.socket)) }
     for f in mut w.b.folders { f.close() }
     w.b.server.release()
     for k in w.workers { std.os.close_quiet(std.os.from_raw(k.socket)) }

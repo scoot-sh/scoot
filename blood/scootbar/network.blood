@@ -69,6 +69,7 @@ const ROOM: u64 = 32_768
 const BATCH: u64 = 32
 /// How long a menu has to end when told to.
 const GRACE_MS: i32 = 100
+const CROWDED: str = "not started: too many commands of before cannot end"
 
 pub fn Network.off() -> Network {
     Network { nets: scootbar.nets.Nets {}, main: -1, wifi: -1, timer: -1, set: false, menu: scootkit.proc.Child {}, joining: scootkit.proc.Child {}, picks: [], print: Print {}, turn: 0, room: [], out: [] }
@@ -84,7 +85,8 @@ pub fn Network.open(s: Settings) -> Network needs { std.os.Libc, scootkit.sys.Sy
     let why = w.connect()
     if why == "" && w.nets.faces.len() == 0 { why = "no network interfaces" }
     if why != "" {
-        w.close()
+        let leaving: Vec<scootkit.proc.Child> = []
+        w.close(mut leaving)
         fail scootkit.wire.Lost { why }
     }
     if w.wifi < 0 { std.os.write_stderr(b"scootbar: network: no nl80211, WiFi state is unavailable\n") }
@@ -146,12 +148,12 @@ priv fn Network.find_wifi(mut w: Network) -> i32 needs { std.os.Libc, scootkit.s
     fd
 }
 
-pub fn Network.close(mut w: Network) needs { std.os.Libc, scootkit.sys.Sys } {
+pub fn Network.close(mut w: Network, mut leaving: Vec<scootkit.proc.Child>) needs { std.os.Libc, scootkit.sys.Sys } {
     w.hang_up()
     if w.timer >= 0 { std.os.close_quiet(std.os.from_raw(w.timer)) }
     w.timer = -1
-    w.end_menu()
-    stop(mut w.joining)
+    stop(mut w.menu, mut leaving)
+    stop(mut w.joining, mut leaving)
 }
 
 /// Sends the next questions. False if a socket does not take them.
@@ -300,9 +302,10 @@ pub fn Network.value(w: Network, s: Settings, mut out: Vec<u8>) {
     out.push_str(",\"state\":\"${state}\",\"vpn\":${p.tunnel || p.state == .Tunnel}}")
 }
 
-/// Runs an action. Returns why not.
-pub fn Network.act(mut w: Network, s: Settings, action: str, arg: Option<i64>) -> str needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
-    if action == "connect" { return if arg is .Some(n) { w.join(s, n) } else { "takes a whole number" } }
+/// Runs an action. Returns why not. A command it ends for that is one of
+/// `leaving` until it is gone.
+pub fn Network.act(mut w: Network, s: Settings, action: str, arg: Option<i64>, mut leaving: Vec<scootkit.proc.Child>) -> str needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if action == "connect" { return if arg is .Some(n) { w.join(s, n, mut leaving) } else { "takes a whole number" } }
     if action != "menu" { return "no such action" }
     if arg is .Some(_) { return "takes no number" }
     if !s.show_ssid {
@@ -314,8 +317,9 @@ pub fn Network.act(mut w: Network, s: Settings, action: str, arg: Option<i64>) -
     if list == "" { return "no networks seen yet" }
     if w.menu.pid != 0 && w.menu.over(false) is .None {
         std.os.write_stderr(b"scootbar: network: ending the running menu for a new one\n")
-        w.end_menu()
+        stop(mut w.menu, mut leaving)
     }
+    if scootkit.proc.crowded(mut leaving) { return CROWDED }
     w.menu = scootkit.proc.feed(s.menu, list) catch { std.os.Errno { .. } => return "cannot start the menu command" }
     // What it shows next time is what is there then.
     w.nets.look_again()
@@ -329,17 +333,15 @@ pub fn Network.menu_over(mut w: Network) needs { std.os.Libc, scootkit.sys.Sys }
 /// The command that joins a network ended.
 pub fn Network.joined(mut w: Network) needs { std.os.Libc, scootkit.sys.Sys } { let _ = w.joining.over(false) }
 
-priv fn Network.end_menu(mut w: Network) needs { std.os.Libc, scootkit.sys.Sys } { stop(mut w.menu) }
-
 /// Tells a running command to end, and ends it if it does not soon.
-priv fn stop(mut c: scootkit.proc.Child) needs { std.os.Libc, scootkit.sys.Sys } {
+priv fn stop(mut c: scootkit.proc.Child, mut leaving: Vec<scootkit.proc.Child>) needs { std.os.Libc, scootkit.sys.Sys } {
     if c.pid == 0 { return }
     let _ = scootkit.sys.Sys.kill(0 - c.pid, 15) ?? 0
     if c.ended >= 0 {
         let fds = std.os.poll_batch(c.ended, 1)
         let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), GRACE_MS) ?? 0
     }
-    c.kill()
+    c.dismiss(mut leaving)
 }
 
 priv fn on_wifi(signal: Option<i64>, tunnel: bool) -> Network {
@@ -394,18 +396,19 @@ test "the menu reads the names, and a second one ends the first" {
         std.r#test.with_temp_dir("menu") { dir =>
             let w = on_wifi(.Some(-60), false)
             let s = Settings {}
-            assert w.act(s, "menu", .None) == "no menu command configured" && w.act(s, "menu", .Some(1)) == "takes no number" && w.act(s, "scan", .None) == "no such action"
-            assert w.act(s, "connect", .None) == "takes a whole number" && w.act(s, "connect", .Some(0)) == "no such network"
+            let leaving: Vec<scootkit.proc.Child> = []
+            assert w.act(s, "menu", .None, mut leaving) == "no menu command configured" && w.act(s, "menu", .Some(1), mut leaving) == "takes no number" && w.act(s, "scan", .None, mut leaving) == "no such action"
+            assert w.act(s, "connect", .None, mut leaving) == "takes a whole number" && w.act(s, "connect", .Some(0), mut leaving) == "no such network"
             s.menu = ["sh", "-c", "cat > ${dir}/names; exec sleep 100"]
-            assert w.act(s, "menu", .None) == "no networks seen yet"
+            assert w.act(s, "menu", .None, mut leaving) == "no networks seen yet"
             for ssid in ["One", "", "Two"] {
                 let raw = std.bytes.of_str(ssid)
                 w.nets.heard.push(scootbar.netlink.Heard { ssid: raw, signal: .None, ours: false })
             }
             s.show_ssid = false
-            assert w.act(s, "menu", .None).starts_with("ssid hidden")
+            assert w.act(s, "menu", .None, mut leaving).starts_with("ssid hidden")
             s.show_ssid = true
-            assert w.act(s, "menu", .None) == ""
+            assert w.act(s, "menu", .None, mut leaving) == ""
             let first = w.menu.pid
             let names = ""
             for _ in 0..400 {
@@ -415,12 +418,13 @@ test "the menu reads the names, and a second one ends the first" {
             }
             assert names == "One\nTwo\n" && first > 0
             s.menu = ["true"]
-            assert w.act(s, "menu", .None) == "" && w.menu.pid != first
+            assert w.act(s, "menu", .None, mut leaving) == "" && w.menu.pid != first
+            scootkit.proc.see_off(mut leaving)
             assert (scootkit.sys.Sys.kill(first, 0) ?? -1) == -1
-            w.close()
+            w.close(mut leaving)
             assert w.menu.pid == 0
             s.menu = ["/no/such/program"]
-            assert w.act(s, "menu", .None) == "cannot start the menu command"
+            assert w.act(s, "menu", .None, mut leaving) == "cannot start the menu command"
         }?
     }
 }

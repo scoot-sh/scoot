@@ -173,9 +173,9 @@
 >>>>
 
 <<<< scootbg/daemon.blood  # Daemon.is_waiting
-pub fn Daemon.is_waiting(b: Daemon, conn: u64) -> bool { b.trials.any({ t => t.conn == conn }) || b.waiters.any({ w => w.conn == conn }) }
+pub fn Daemon.is_waiting(b: Daemon, conn: u64) -> bool { b.trials.any({ t => t.conn == conn }) || b.waiters.any({ w => w.conn == conn }) || b.listings
 ====
-pub fn Daemon.is_waiting(b: Daemon, conn: u64) -> bool { b.trials.any({ t => t.conn != conn }) || b.waiters.any({ w => w.conn == conn }) }
+pub fn Daemon.is_waiting(b: Daemon, conn: u64) -> bool { b.trials.any({ t => t.conn != conn }) || b.waiters.any({ w => w.conn == conn }) || b.listings
 >>>>
 
 <<<< scootbg/daemon.blood  # Daemon.output_event
@@ -778,4 +778,211 @@ priv fn scaled(side: u64, longest: u64) -> u64 { (side * PICTURE + longest - 2) 
 <<<< scootnotify/reader.blood  # read_icons
     if scootkit.sys.Sys.getppid().to_i64() != daemon { return 1 }
 ====
+>>>>
+
+<<<< scootbar/exec.blood  # the bar waits for a command that cannot end
+    e.child.dismiss(mut leaving)
+====
+    e.child.kill()
+>>>>
+
+<<<< scootbar/exec.blood  # a command that was put off asks again at once, all the time
+    e.rest(now, PUT_OFF)
+====
+    e.rest(now, 0)
+>>>>
+
+<<<< scootbar/modules.blood  # commands are started without end while those before cannot end
+if !m.scripts[i].runs() && scootkit.proc.crowded(mut m.leaving)
+====
+if false
+>>>>
+
+<<<< scootbar/modules.blood  # those that are gone are never let go of
+        .Left => scootkit.proc.reap(mut m.leaving)
+====
+        .Left => {}
+>>>>
+
+<<<< scootbar/network.blood  # the bar waits for a menu that cannot end
+    c.dismiss(mut leaving)
+====
+    c.kill()
+>>>>
+
+<<<< scootbar/network.blood  # another menu is started while too many hang
+    if scootkit.proc.crowded(mut leaving) { return CROWDED }
+====
+>>>>
+
+<<<< scootbar/network_join.blood  # another network is joined while too many hang
+    if scootkit.proc.crowded(mut leaving) { return CROWDED }
+====
+>>>>
+
+<<<< scootbar/buses.blood  # the bar waits for a picker that cannot end
+    b.menu.dismiss(mut leaving)
+====
+    b.menu.kill()
+>>>>
+
+<<<< scootbar/buses.blood  # the bar itself reads an app's own folder
+if want.dir.len() > 0 && !scootkit
+====
+if false && !scootkit
+>>>>
+
+<<<< scootbar/buses.blood  # an icon's question goes on when another is asked
+is .Some(k) { b.stop_seek(k) }
+====
+is .Some(_) {}
+>>>>
+
+<<<< scootbar/buses.blood  # more icons are looked for at once than are heard
+if b.seeks.len() >= scootbar.tray_seek.MOST {
+====
+if false {
+>>>>
+
+<<<< scootbar/buses.blood  # an icon that waited for its turn is forgotten
+    b.look_up()
+    if b.has(.Tray) && b.tray.settle(now, false)
+====
+    if b.has(.Tray) && b.tray.settle(now, false)
+>>>>
+
+<<<< scootbar/buses.blood  # an answer to an earlier question is taken
+if b.tray.items[i].look == s.look {
+====
+if true {
+>>>>
+
+<<<< scootbar/buses.blood  # an icon that is not in the app's own folder is not looked for among the themes
+            if icon is .None { icon = scootbar.tray_theme.load(s.want.name, b"", b.places) }
+====
+>>>>
+
+<<<< scootbar/buses.blood  # nobody looks at the clock for an icon that hangs
+    for s in b.seeks { due = scootbar.gate.sooner(due, .Some(s.until)) }
+====
+>>>>
+
+<<<< scootbar/tray_seek.blood  # an icon that hangs is waited for without end
+if code == std.os.EAGAIN => return now >= s.until
+====
+if code == std.os.EAGAIN => return false
+>>>>
+
+<<<< scootbar/tray_seek.blood  # half an icon is one
+ || s.said.len() != 8 + width.to_u64() * height.to_u64() * 4
+====
+>>>>
+
+<<<< scootbar/tray_seek.blood  # an icon of any size is taken
+width > SIDE || height > SIDE || 
+====
+>>>>
+
+<<<< scootbar/tray.blood  # a new icon does not make the last question old
+if drawn || t.parsed.icon is .Some(_)
+====
+if t.parsed.icon is .Some(_)
+>>>>
+
+<<<< scootlaunch/looks/sample.blood  # the gallery waits for a sample that cannot end
+c.dismiss(mut s.leaving)
+====
+c.kill()
+>>>>
+
+<<<< scootlaunch/looks/sample.blood  # samples are begun without end while others hang
+if s.program == "" || scootkit.proc.crowded(mut s.leaving) {
+====
+if s.program == "" {
+>>>>
+
+<<<< scootlock/checker.blood  # the lock waits for a checker that cannot end
+    c.child.dismiss(mut c.leaving)
+====
+    c.child.kill()
+>>>>
+
+<<<< scootlock/checker.blood  # the lock leaves its checker behind
+    c.child.dismiss(mut c.leaving)
+====
+    c.child = scootkit.proc.Child {}
+>>>>
+
+<<<< scootlock/checker.blood  # checkers are started without end
+    if scootkit.proc.crowded(mut c.leaving) { return "too many of before cannot end" }
+====
+>>>>
+
+<<<< scoot-greet/reader.blood  # the greeter waits for a screen reader that cannot end
+{ c.dismiss(mut r.leaving) }
+====
+{ c.kill() }
+>>>>
+
+<<<< scoot/xserver.blood  # the session waits for an Xwayland that cannot end
+    s.xserver.child.dismiss(mut leaving)
+====
+    s.xserver.child.kill()
+>>>>
+
+<<<< scootkit/proc.blood  # so many that hang are no crowd
+    leaving.len() >= MOST_LEAVING
+====
+    leaving.len() > MOST_LEAVING
+>>>>
+
+<<<< scootkit/proc.blood  # those that have gone still make a crowd
+    if leaving.len() > 0 { reap(mut leaving) }
+====
+>>>>
+
+<<<< scootbg/look.blood  # one file that hangs takes the others with it
+        for a in rest { out.push(if a.told.len() > 0 { a.told[0].clone() } else { .Some(SILENT) }) }
+====
+>>>>
+
+<<<< scootbg/look.blood  # what a process said in time does not count once another used it up
+            if drained(a.child.out, mut a.said) { break }
+====
+            if std.sys.Clock.now() < until && drained(a.child.out, mut a.said) { break }
+>>>>
+
+<<<< scootbg/look.blood  # a helper that broke means that all is there
+if !a.hangs { for k in
+====
+if false { for k in
+>>>>
+
+<<<< scootbg/look.blood  # a folder that hangs is waited for without end
+if !ended && now < b.listings[i].until {
+====
+if !ended {
+>>>>
+
+<<<< scootbg/look.blood  # a slideshow that hung once never moves again
+        s.waits = 0
+====
+>>>>
+
+<<<< scootbg/look.blood  # a slideshow ends when its disk is silent once
+        .Err(_) if !ended =>
+====
+        .Err(_) if false =>
+>>>>
+
+<<<< scootbg/look.blood  # a slideshow that was replaced comes back when its folder is read
+            if l.stays {
+====
+            if true {
+>>>>
+
+<<<< scootbg/look.blood  # a slideshow asked for earlier takes the place of a later one
+if x.wish.made < l.wish.made { x.stays = false }
+====
+if false { x.stays = false }
 >>>>

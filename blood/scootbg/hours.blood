@@ -79,7 +79,7 @@ pub fn Section.file_at(s: Section, path: str, size: Size) -> Option<str> {
 }
 
 /// Which picture the section shows now. Sets the clock for when that changes.
-pub fn Daemon.chosen(mut b: Daemon) -> Option<str> needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+pub fn Daemon.chosen(mut b: Daemon) -> Option<str> needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let .Some(s) = b.section.clone() else { return .None }
     let timed = s.variants.any({ v => v.hour is .Some(_) })
     if !timed && b.clock >= 0 {
@@ -100,7 +100,7 @@ pub fn Daemon.chosen(mut b: Daemon) -> Option<str> needs { std.sys.Clock, std.os
     let base = if s.base() is .Some(p) { p.path.clone() } else { "" }
     let .Some(i) = s.variant(hour) else { return .Some(base) }
     let v = s.variants[i].clone()
-    if missing(v.image) is .None { return .Some(v.image) }
+    if look([v.image.clone()], mut b.leaving)[0] is .None { return .Some(v.image) }
     b.words.push("the wallpaper variant ${scootkit.words.debug(v.name)} (${scootkit.words.debug(v.image)}) is not a file; showing the base image instead")
     .Some(base)
 }

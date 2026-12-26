@@ -94,6 +94,27 @@ test "a child is ended without waiting for it, and let go of once it is gone" {
     }
 }
 
+test "what cannot be ended is not waited for, and with so many of them no other is to start" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let leaving: Vec<Child> = []
+        let all: Vec<Child> = []
+        for i in 0..MOST_LEAVING {
+            assert !crowded(mut leaving) && leaving.len() == i
+            let c = undying(3)?
+            all.push(c.clone())
+            c.dismiss(mut leaving)
+        }
+        assert crowded(mut leaving) && all.all({ c => std.sys.Fs.exists("/proc/${c.pid}") ?? false })
+        // The disk is back: they end, and all may go on.
+        let _ = scootkit.sys.Sys.kill(all[0].pid, 9)?
+        let fds = std.os.poll_batch(all[0].ended, 1)
+        let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 60_000)?
+        assert !crowded(mut leaving) && leaving.len() == MOST_LEAVING - 1
+        for c in all[1..] { let _ = scootkit.sys.Sys.kill(c.pid, 9)? }
+        see_off(mut leaving)
+    }
+}
+
 priv fn link(pid: str, n: u32) -> str needs { std.sys.Fs } { std.sys.Fs.read_link("/proc/${pid}/fd/${n}") ?? "?" }
 
 test "a child that may speak prints where its parent does, and reads nothing" {

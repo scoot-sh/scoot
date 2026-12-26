@@ -1,0 +1,68 @@
+/// Icons in a folder that an app names. It may be on a disk that does not answer,
+/// or be served by the app itself, as an AppImage's is: whoever reads there may
+/// hang with it. So another process reads, and the bar gives it a time.
+namespace scootbar.tray_seek
+
+/// The word that has scootbar look for an icon: a name and a folder follow.
+pub const SEEK: str = "__tray-icon"
+/// How many are looked for at once, and how long, in milliseconds.
+pub const MOST: u64 = 4
+const PATIENCE: u64 = 5000
+/// A side of an icon, and the longest answer.
+const SIDE: u32 = scootbar.tray_icon.MAX_KEPT
+const LONGEST: u64 = 8 + 64 * 64 * 4
+
+pub struct Seek {
+    /// The item, what it asked for, and its how manieth question that is.
+    pub num: u64
+    pub look: u64
+    pub want: scootbar.tray.Want
+    pub child: scootkit.proc.Child
+    pub until: u64
+    priv said: Vec<u8> = []
+}
+
+/// Starts to look for `want` in the folder it names; `now` in milliseconds.
+pub fn Seek.start(num: u64, look: u64, want: scootbar.tray.Want, now: u64) -> Seek needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let argv: Vec<str> = ["/proc/self/exe", SEEK, std.text.from_utf8_lossy(want.name), std.text.from_utf8_lossy(want.dir)]
+    Seek { num, look, want: want.clone(), child: scootkit.proc.start(argv, [], true)?, until: now + PATIENCE }
+}
+
+/// Whether it is over: it ended, or its time is.
+pub fn Seek.over(mut s: Seek, now: u64) -> bool needs { std.os.Libc } {
+    let part: [u8; 4096] = [0; 4096]
+    while s.said.len() <= LONGEST {
+        let got: i64 = try { std.os.Libc.read(s.child.out, mut part)? } catch {
+            std.os.Errno { code } if code == std.os.EINTR => continue
+            std.os.Errno { code } if code == std.os.EAGAIN => return now >= s.until
+            std.os.Errno { .. } => 0
+        }
+        if got <= 0 { break }
+        s.said.push_bytes(part[0..got.to_u64()])
+    }
+    true
+}
+
+/// What it found, once it is over.
+pub fn Seek.icon(s: Seek) -> Option<scootbar.tray_icon.Icon> {
+    if s.said.len() < 8 { return .None }
+    let (width, height) = (std.bytes.load_u32_le(s.said, 0), std.bytes.load_u32_le(s.said, 4))
+    if width == 0 || height == 0 || width > SIDE || height > SIDE || s.said.len() != 8 + width.to_u64() * height.to_u64() * 4 { return .None }
+    .Some(scootbar.tray_icon.Icon { width, height, pixels: s.said[8..].to_vec() })
+}
+
+fn answer(name: str, dir: str) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } {
+    let out: Vec<u8> = []
+    if scootbar.tray_theme.load(std.bytes.of_str(name), std.bytes.of_str(dir), []) is .Some(i) {
+        out.push_u32_le(i.width)
+        out.push_u32_le(i.height)
+        out.push_bytes(i.pixels)
+    }
+    out
+}
+
+/// What the looking process does.
+pub fn seek_as_told(name: str, dir: str) -> u8 needs { std.sys.Fs, std.os.Libc } {
+    std.os.write_raw_all(1, answer(name, dir)) catch { std.os.Errno { .. } => return 1 }
+    0
+}

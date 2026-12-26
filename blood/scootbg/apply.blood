@@ -7,6 +7,12 @@ pub fn missing(path: str) -> Option<str> needs { std.os.Libc } {
     try { if type_of(std.os.stat_bytes(std.bytes.of_str(path))?) == REGULAR { .None } else { .Some("not a regular file") } } catch { std.os.Errno { code } => .Some(trouble(code)) }
 }
 
+/// The file here that it shows.
+priv fn Wish.file(w: Wish) -> Option<str> {
+    let .Some(.Picture { picture }) = w.show else { return .None }
+    if picture.remote is .None { .Some(picture.path.clone()) } else { .None }
+}
+
 /// Whom a wish is for, in words.
 pub fn Wish.target(w: Wish) -> str {
     if w.workspace is .Some(name) { return "workspace ${scootkit.words.debug(name)}" }
@@ -15,19 +21,23 @@ pub fn Wish.target(w: Wish) -> str {
 
 /// Makes each of `wishes` count as made now. One whose file is not there is
 /// kept and shows nothing; those are returned, in words.
-pub fn Daemon.take_in(mut b: Daemon, wishes: Vec<Wish>, what: str) -> Vec<str> needs { std.os.Libc } {
+pub fn Daemon.take_in(mut b: Daemon, wishes: Vec<Wish>, what: str) -> Vec<str> needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let lost: Vec<str> = []
+    let files: Vec<str> = []
+    for w in wishes { if w.file() is .Some(path) { files.push(path) } }
+    let seen = look(files, mut b.leaving)
+    let at: u64 = 0
     for given in wishes {
         let w = given.clone()
         w.made = b.next_made()
         w.lost = false
-        if w.show is .Some(.Picture { picture }) { if picture.remote is .None { if missing(picture.path) is .Some(why) {
+        if w.file() is .Some(_) { at += 1; if seen[at - 1] is .Some(why) {
             w.lost = true
             let problem = "${w.names()} for ${w.target()}: ${why}"
             let (instead, until) = if w.workspace is .Some(_) { ("the output's own wallpaper", "`scootbg set --workspace` or `clear --workspace`") } else { ("the compositor's own background", "`scootbg set` or `clear`") }
             b.words.push("${what} ${problem}; showing ${instead} there (it stays saved until the next ${until} for it)")
             lost.push(problem)
-        } } }
+        } }
         let _ = b.choices.put(w)
     }
     lost
@@ -93,7 +103,7 @@ pub fn Daemon.apply(mut b: Daemon, conn: u64, profile: str, s: Section) needs { 
     let print: Option<str> = .Some(s.fingerprint())
     let changed = b.keeper.fingerprint != print
     let adopted = profile != b.keeper.profile
-    if changed || adopted { b.slides = .None }
+    if changed || adopted { b.stop_slides() }
     let kept = Kept {}
     if adopted {
         b.words.push("apply-config: restoring and saving profile ${scootkit.words.debug(profile)} from now on (was ${scootkit.words.debug(b.keeper.profile)})")
@@ -130,8 +140,8 @@ priv fn all_but(lost: [str]) -> str {
 }
 
 /// Shows again what the section asks for and was missing, if it is back.
-pub fn Daemon.look_again(mut b: Daemon, s: Section) -> Vec<str> needs { std.sys.Env, std.os.Libc } {
-    let lost: Vec<str> = []
+pub fn Daemon.look_again(mut b: Daemon, s: Section) -> Vec<str> needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let (lost, back, files): (Vec<str>, Vec<(u64, str)>, Vec<str>) = ([], [], [])
     let wishes = s.wishes()
     // Another of its pictures may stand in for its own.
     if b.choices.at(.None, .None) is .Some(i) { if b.choices.wishes[i].show is .Some(.Picture { picture }) { if s.base() is .Some(p) { if s.owns(picture.path) {
@@ -143,7 +153,10 @@ pub fn Daemon.look_again(mut b: Daemon, s: Section) -> Vec<str> needs { std.sys.
         if !b.choices.wishes[i].lost || b.choices.wishes[i].show != w.show { continue }
         if w.workspace is .Some(_) && b.choices.wishes[i].entrance != w.entrance { continue }
         let .Some(.Picture { picture }) = w.show else { continue }
-        if missing(picture.path) is .Some(why) { lost.push("${w.names()} for ${w.target()}: ${why}") } else { b.choices.wishes[i].lost = false }
+        back.push((i, "${w.names()} for ${w.target()}"))
+        files.push(picture.path.clone())
     }
+    let seen = look(files, mut b.leaving)
+    for k in 0..back.len() { if seen[k] is .Some(why) { lost.push("${back[k].1}: ${why}") } else { b.choices.wishes[back[k].0].lost = false } }
     lost
 }
