@@ -29,7 +29,6 @@ pub struct Entry {
     pub hidden: Option<Hidden> = .None
 }
 
-pub const MAX_KEYWORDS: u64 = 1024
 pub const MAX_ACTIONS: u64 = 16
 
 /// What the reader of the files has chosen.
@@ -64,11 +63,8 @@ pub fn make(f: scootkit.entry.Entry, id: str, path: str, taste: Taste, mut notes
     if e.name == "" { notes.push("${path}: empty Name, dropped"); return .None }
     e.generic = shown(f, b"GenericName"[..], taste)
     e.comment = shown(f, b"Comment"[..], taste)
+    // A value is too short for more than 1024 of them.
     e.keywords = f.local(0, b"Keywords"[..], taste.locale, { raw => .Some(scootkit.entry.list(raw) ?? []) }) ?? []
-    if e.keywords.len() > MAX_KEYWORDS {
-        e.keywords.truncate(MAX_KEYWORDS)
-        notes.push("${path}: more than ${MAX_KEYWORDS} keywords, cut")
-    }
     e.icon = plain(f, b"Icon"[..])
     e.terminal = f.is(0, b"Terminal"[..])
     e.bus = f.is(0, b"DBusActivatable"[..])

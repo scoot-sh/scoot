@@ -168,6 +168,7 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     }
     if o.what != .Tty {
         if !o.card.is_empty() { log.warn("--gpu is only for --tty; ignored") }
+        if settings.at_start(.Card) is .Some(_) { log.warn("[tty] gpu is only for --tty; ignored") }
         if o.mode is .Some(_) { log.warn("--mode is only for --tty; ignored") }
     }
     if o.what != .Headless && o.outputs != 1 { log.warn("--outputs is only for --headless; ignored") }

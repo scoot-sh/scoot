@@ -190,6 +190,7 @@ in e1c2ab9c6, as `blood/*.md`.
 | L9 | An empty `XDG_CONFIG_HOME` gives a path in the current folder | read | |
 | L10 | `a\\\\;b` in a list is read as an escaped semicolon. **Blood does the same** | read | |
 | L11 | The launcher does not open with one wrong line in `launch.toml`, or a `font` in it that is gone; pressed from a key, that is seen as nothing happening | live | `panel.rs`, "bad is a loud refusal" |
+| L12 | With no descriptor left, a second launcher that says to close keeps the open panel busy: a whole processor core until there is one again | live (`bench/door.py`) | `socket.rs` `accept_close`: any error is "nobody there", and `poll` returns at once |
 
 ## scootnotify
 

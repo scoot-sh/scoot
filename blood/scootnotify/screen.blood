@@ -500,7 +500,7 @@ pub fn Screen.cards_wish(s: Screen, p: Place) -> scootui.shell.Layer {
 }
 
 /// The output to show on; 0 leaves it to the compositor.
-priv fn Screen.output(mut s: Screen) -> u32 {
+fn Screen.output(mut s: Screen) -> u32 {
     let .Some(name) = s.c.output else { return 0 }
     for o in s.sh.outputs { if o.name == name { return o.id } }
     // Once a run: it would come with every stack.

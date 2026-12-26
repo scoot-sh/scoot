@@ -127,7 +127,7 @@ make a difference, and in doubt they count as such:
 | Draw | `scoot` | `scootbg` | `scootbar` | `scootui` |
 |---|---|---|---|---|
 | first | 15 of 40, 13 real | 20 of 38, 18 real | 20 of 40, 16 real | 21 of 40, 14 real |
-| second | 18 of 40, 14 real | 17 of 40, 15 real | 12 of 39, 10 real | 21 of 39, 14 real |
+| second | 18 of 40, 14 real | 17 of 40, 15 real | 12 of 39, 10 real | 21 of 39, 12 real |
 | third | 20 of 38, 12 real | 19 of 40, 12 real | 17 of 39, 15 real | 20 of 40, 11 real |
 | fourth | 15 of 38, 10 real | 17 of 38, 14 real | | |
 | fifth | 18 of 40, 15 real | 22 of 40, 17 real | | |
@@ -140,6 +140,43 @@ three times: writing tests for the single bugs of a draw did not lower the share
 Three were not judged and are not counted: one of `scoot`'s fourth draw (`plight.blood`, `fold`) takes memory until it is
 killed, one of `scootbg`'s fourth (`copies.blood`) made the tests longer than their time, and with one of `scootbar`'s
 third (`exec.blood`, `close`) the test was killed.
+
+### Where the gaps are
+
+All draws from the eight packages that lived most often, put together: 777 changes, of which 373 lived and 295 are real gaps.
+`scootctl` is not in it, and neither are the stand-ins that only tests use. "Left" are the real gaps for which no bug was planted
+since. The last number carries the share over to every change that the script could make in that area; with so few draws
+it gives the order of size, no more. The four packages that were drawn from once (`scootlock`, `scoot-greet`, `scootlaunch`,
+`scootnotify`) were sorted by one quick reading.
+
+| Area | Judged | Real | In 100 | Left | In all its code, about | Files with most |
+|---|---|---|---|---|---|---|
+| Wallpaper: from the wish to the screen | 67 | 38 | 56 | 22 | 900 | `daemon.blood` 9, `paint.blood` 7, `player.blood` 6, `settle.blood` 4 |
+| Letters, outlines and pictures | 90 | 31 | 34 | 3 | 2950 | `draw/outline.blood` 8, `draw/avatar.blood` 2, `draw/picture.blood` 2, `draw/pieces.blood` 2 |
+| Bar: popups, pointer, reload, its surfaces | 67 | 29 | 43 | 13 | 1780 | `minimap.blood` 5, `wayland.blood` 4, `popups.blood` 3, `reload.blood` 3 |
+| Wallpaper: what it reads | 63 | 24 | 38 | 5 | 440 | `section.blood` 7, `cli.blood` 4, `deliver.blood` 4, `fetch.blood` 3 |
+| Lock: its round, its checker, what a reader hears | 33 | 23 | 69 | 23 | 360 | `lock.blood` 12, `hears.blood` 4, `stage.blood` 3, `checker.blood` 2 |
+| Card, GPU, planes and colors | 39 | 20 | 51 | 18 | 1650 | `glass.blood` 4, `glass_screen.blood` 2, `stage.blood` 2, `nested_gpu.blood` 2 |
+| Login: its round, its list, its supervisor | 40 | 17 | 42 | 17 | 1550 | `present.blood` 4, `greeter.blood` 3, `corner_paint.blood` 2 |
+| Notifications | 39 | 16 | 41 | 16 | 2630 | `daemon.blood` 4, `paint.blood` 3, `pane.blood` 2, `screen.blood` 2 |
+| What clients ask of the compositor | 73 | 16 | 21 | 3 | 1760 | `surface.blood` 4, `clip.blood` 2 |
+| What the compositor paints | 40 | 14 | 35 | 1 | 1140 | `scene.blood` 3, `stack.blood` 2 |
+| Wallpaper: pictures and ways in | 66 | 14 | 21 | 1 | 360 | `decode.blood` 4, `draw.blood` 3, `field.blood` 3, `frames.blood` 2 |
+| Bar: buses, sockets, clocks, programs | 51 | 12 | 23 | 5 | 1190 | `logind.blood` 2, `netlink.blood` 2 |
+| Launcher: the rest | 26 | 11 | 42 | 11 | 960 | `draw.blood` 2, `files.blood` 2, `switcher.blood` 2 |
+| Seat, input devices, X server | 33 | 11 | 33 | 9 | 760 | `seatd.blood` 3, `devices.blood` 2, `xserver.blood` 2 |
+| Launcher: the panels of the looks | 13 | 10 | 76 | 10 | 1180 | `looks/paint.blood` 5, `looks/desk.blood` 2 |
+| Windows, seat and keyboard of the toolkit | 19 | 6 | 31 | 0 | 500 | `surface.blood` 2 |
+| Recorder | 11 | 3 | 27 | 3 | 140 | `record/run.blood` 2 |
+| Lock: the rest | 7 | 0 | 0 | 0 | 0 |  |
+
+| Kind of change | Judged | Real | In 100 |
+|---|---|---|---|
+| a line or an early return left out | 179 | 85 | 47 |
+| smaller and larger, true and false | 61 | 24 | 39 |
+| "and" and "or" | 69 | 25 | 36 |
+| a number off by one | 307 | 110 | 36 |
+| a comparison | 161 | 51 | 32 |
 
 ## Whole commands of `scoot look`
 

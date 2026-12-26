@@ -1,0 +1,66 @@
+/// The daemon and its name on the bus.
+namespace scootnotify
+
+/// What take_name says of a bus that answers `said`; "" if it has the name then.
+priv fn names(dir: str, said: [u8], stays: bool) -> str needs { std.sys.Host, std.os.Libc, dbus.sys.Sys, std.r#test.Asserts } fails { std.os.Errno } {
+    let path = "${dir}/bus"
+    std.os.unlink_quiet(path)
+    let door = std.os.unix_listen(path, 4)?
+    let link = dbus.Link.open(.Path(std.bytes.of_str(path)), MAX_CALL)
+    let line = try { std.os.into_raw(std.os.unix_accept(door)?) } catch { std.os.Errno { .. } => -1 }
+    std.os.close_quiet(move door)
+    // It is let in a step at a time; the rest waits for it.
+    for step in ["DATA\r\n", "OK 0123\r\n"] {
+        std.os.write_raw_all(line, std.bytes.of_str(step))?
+        link.ready(.Some(.Socket))
+        assert link.conn.next() is .None && !link.finish()
+        if said.len() == 0 { break }
+    }
+    let w = dbus.Writer.new()
+    w.text(":1.9")
+    if said.len() > 0 { std.os.write_raw_all(line, passed_on(dbus.RETURN, 1, 0, dbus.BUS, 1, "", "", "", "s", w.out))? }
+    std.os.write_raw_all(line, said)?
+    if !stays { std.os.close_quiet(std.os.from_raw(line)) }
+    defer { if stays { std.os.close_quiet(std.os.from_raw(line)) } }
+    let l = take_name(move link) catch { Stopped { code, why } => return "${code}: ${why}" }
+    // Who called meanwhile is heard now.
+    let first = l.conn.next()
+    let called = first is .Some(e) && e.what == .Call
+    l.close()
+    if called { "" } else { "the call is lost" }
+}
+
+priv fn said_number(n: u32) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    w.u32(n)
+    w.out
+}
+
+test "the name is taken when it is free, and whoever has it is named" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("n") { dir =>
+            let owner = dbus.Writer.new()
+            owner.text(":1.7")
+            let me = scootkit.sys.Sys.getpid().to_u32()
+            // A signal and a call may come before any answer.
+            let before = passed_on(dbus.SIGNAL, 2, 0, dbus.BUS, 0, dbus.BUS_PATH, dbus.BUS, "NameAcquired", "s", owner.out)
+            before.push_bytes(passed_on(dbus.CALL, 3, 0, ":1.5", 0, PATH, NAME, "GetCapabilities", "", []))
+            let free = before.clone()
+            free.push_bytes(passed_on(dbus.RETURN, 4, 0, dbus.BUS, 2, "", "", "", "u", said_number(1)))
+            let why = names(dir, free, true)?
+            if why != "" { std.r#test.fail_msg(why) }
+            let taken = before.clone()
+            taken.push_bytes(passed_on(dbus.RETURN, 4, 0, dbus.BUS, 2, "", "", "", "u", said_number(3)))
+            taken.push_bytes(passed_on(dbus.RETURN, 5, 0, dbus.BUS, 3, "", "", "", "s", owner.out))
+            taken.push_bytes(passed_on(dbus.RETURN, 6, 0, dbus.BUS, 4, "", "", "", "u", said_number(me)))
+            let said = names(dir, taken, true)?
+            let name = std.sys.Fs.read_text("/proc/${me}/comm")?
+            if !said.starts_with("3: ${NAME} is owned by ${name.trim()} (pid ${me}); scootnotify will not take it over.") { std.r#test.fail_msg(said) }
+            // A bus that hangs up before it answers, or before it lets anyone in.
+            for told in [before, []] {
+                let gone = names(dir, told, false)?
+                if !gone.starts_with("1: cannot reach the session bus: ") { std.r#test.fail_msg(gone) }
+            }
+        }?
+    }
+}

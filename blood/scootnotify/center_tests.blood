@@ -260,7 +260,8 @@ test "rows glide from where they were drawn, however often the history changes" 
                     if names.find_index({ n => n == new[i].name() }) is .Some(k) { if new[i].rect.y + g.off(i, now).0 != places[k] { return false } }
                     if g.off(i, now + 400_000_000) != (0, 0) { return false }
                 }
-                if g.ghosts.len() > 8 { return false }
+                // As long as one leaves it is drawn.
+                if g.ghosts.len() > 8 || g.ghosts.len() > 0 && !g.active() { return false }
                 old = new
             }
             !g.settle(now + 400_000_000) && g.ghosts.len() == 0
