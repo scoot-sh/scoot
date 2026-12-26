@@ -2,11 +2,14 @@
 namespace scoot.world
 
 /// A popup of 40 by 30 that slides up from the window's lower edge.
-priv fn Stage.low(mut e: Stage, reactive: bool) -> (u32, u32, u32) {
+priv fn Stage.low(mut e: Stage, reactive: bool) -> (u32, u32, u32) { e.hung(265, reactive) }
+
+/// The same, from `y` down.
+priv fn Stage.hung(mut e: Stage, y: i32, reactive: bool) -> (u32, u32, u32) {
     let (s, q) = (e.surface(), e.g.fresh())
     scoot.ask.xdg_wm_base_create_positioner(mut e.g.out, SHELL, q)
     scoot.ask.xdg_positioner_set_size(mut e.g.out, q, 40, 30)
-    scoot.ask.xdg_positioner_set_anchor_rect(mut e.g.out, q, 10, 265, 1, 1)
+    scoot.ask.xdg_positioner_set_anchor_rect(mut e.g.out, q, 10, y, 1, 1)
     scoot.ask.xdg_positioner_set_anchor(mut e.g.out, q, 8)
     scoot.ask.xdg_positioner_set_gravity(mut e.g.out, q, 8)
     scoot.ask.xdg_positioner_set_constraint_adjustment(mut e.g.out, q, 3)
@@ -62,4 +65,26 @@ test "a reactive popup of a window that is out of sight waits until it is back" 
     assert e.go() == "" && e.g.times(popup, 0) == 1 && e.w.popups[0].told.y0 == 228
     e.g.show(mut e.w, s, x, SMALL)
     assert e.w.popups[0].place.y0 == 228
+}
+
+test "a popup of a window that is out of sight goes where it was asked for" {
+    let e = up()
+    let _ = e.w.act(.FocusWorkspace { dir: .Down })
+    assert e.go() == ""
+    let _ = e.low(false)
+    assert e.go() == "" && e.w.popups[0].told == Rect.sized(11, 266, 40, 30)
+}
+
+test "only the window that covers its output has its menus over the panels" {
+    for beside in [false, true] {
+        let e = up()
+        let _ = e.bar(2, 30, 30, 0)
+        scoot.ask.xdg_toplevel_set_fullscreen(mut e.g.out, e.top, 0)
+        assert e.go() == ""
+        // With the keyboard elsewhere it is one of the columns, if a wide one.
+        if beside { let _ = e.g.open(mut e.w) }
+        assert e.go() == "" && e.w.windows[0].fullscreen && e.w.windows[0].visible && e.w.windows[0].slot.y0 == 0
+        let _ = e.hung(5, false)
+        assert e.go() == "" && e.w.popups[0].told.y0 == (if beside { 30 } else { 6 })
+    }
 }

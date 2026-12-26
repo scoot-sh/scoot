@@ -435,13 +435,13 @@ pub fn World.window_handle_request(mut w: World, c: u32, id: u32, slot: u32, r: 
     let .Some(i) = w.window_at(slot.to_u64()) else { return }
     let window = scoot_core.WindowId { n: w.windows[i].id }
     match r {
-        .SetMaximized => w.cover(i, .MaximizeRequested { id: window, maximized: true })
-        .UnsetMaximized => w.cover(i, .MaximizeRequested { id: window, maximized: false })
+        .SetMaximized => w.cover_for(.MaximizeRequested { id: window, maximized: true })
+        .UnsetMaximized => w.cover_for(.MaximizeRequested { id: window, maximized: false })
         .SetFullscreen { output } => {
             w.go_to(i, output)
-            w.cover(i, .FullscreenRequested { id: window, fullscreen: true })
+            w.cover_for(.FullscreenRequested { id: window, fullscreen: true })
         }
-        .UnsetFullscreen => w.cover(i, .FullscreenRequested { id: window, fullscreen: false })
+        .UnsetFullscreen => w.cover_for(.FullscreenRequested { id: window, fullscreen: false })
         .Activate { .. } => {
             let _ = w.layout.handle_event(.FocusObserved(window))
             w.seat.clicked = 0

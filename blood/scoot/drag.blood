@@ -13,6 +13,9 @@ pub struct Drag {
     pub key: u64 = 0
     /// The offer that was made to it.
     pub offer: u32 = NONE
+    /// The offer was given away after an action was agreed on, which the source
+    /// knows of still.
+    pub agreed: bool = false
     /// What the source could do when the offer last said so.
     pub actions: u32 = 0
     /// An X client's, which goes on having the pointer; and whether the
@@ -149,8 +152,8 @@ priv fn leave_drag(mut w: World, d: Drag) -> Drag {
     if d.offer != NONE {
         w.clients[c].offers[d.offer].open = false
         tell_action(mut w, d.from, 0)
-    }
-    Drag { over: Spot {}, key: 0, offer: NONE, ..d }
+    } else if d.agreed { tell_action(mut w, d.from, 0) }
+    Drag { over: Spot {}, key: 0, offer: NONE, agreed: false, ..d }
 }
 
 priv fn tell_action(mut w: World, from: Pick, action: u32) {
