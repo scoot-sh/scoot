@@ -187,6 +187,7 @@ counts speed/app-cost.py
 counts wallpaper/bg-cost.sh
 counts wallpaper/bg-pace.sh
 counts speed/blend.py
+counts speed/others-wait.py
 counts speed/build-rounds.sh
 counts speed/build-times.py
 counts bar/popup-kinds.py

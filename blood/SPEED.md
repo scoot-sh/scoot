@@ -220,6 +220,18 @@ time fell from about 1,000 to 100 ns, of some 3,000 that such a letter costs (`T
 
 "Stretched" is a window on a screen between two scales. In all of them the pictures of both are the same, byte for byte.
 
+How long another program waits for an answer while those layers are drawn without end (`others-wait.py`), ms, 15 rounds in turns:
+
+| | Mean, Rust | Blood | Less in | 95th percentile, Rust | Blood | Less in | |
+|---|---|---|---|---|---|---|---|
+| layers plain | 8.9 | 7.5 | 12 of 15 | 23.0 | 19.8 | 14 of 15 | win |
+| layers stretched | 56.9 | 30.2 | 15 of 15 | 94.1 | 61.1 | 15 of 15 | win |
+| layers turned | 74.9 | 61.5 | 11 of 15 | 153.2 | 134.5 | 8 of 15 | level |
+
+An answer goes out between two frames, so 54 to 85 % of the questions wait longer than 5 ms, in both alike. Do not read this from
+one run of `hostile/wire.py`: it asks 5 ms after each answer and falls into step with the frames, or out of it. Its median is
+then about 1 ms or a whole frame, for the same program. A night's "360 ms, Rust 192" was that.
+
 ## Sizes
 
 | KB | Rust | Blood | |
@@ -390,6 +402,11 @@ the compositor's core waits for that picture: that is the lean. On cores of thei
 With its picture a new look takes 350 us in Blood and 370 in Rust, two series of 1,000: level. It was 1,100: a plain area is now
 filled 64 bytes at a time behind one check, and the frame lies on 2 MB pages, as Rust's did. That is for every frame that is drawn in memory.
 
+Where the time of another gap goes, of about 230 us in the compositor: whether the files' disks answer 30, the look 22, the config
+read and parsed 36, applied 19, windows placed and the log 27, the rest 5, and 93 in the one `send` that wakes who asked. That last is the
+kernel's, for Rust too. To give way to the asker before the frame was tried (`sched_yield`): no gain in 40 rounds (25 of 40 at best),
+so it was left out. That series had "the same" sooner than Rust in 27 of 40; with the three before it is 55 of 100, so level.
+
 ## Still open
 
 - The lock's field on one screen: 4 ms sooner by the medians, but not proven.
@@ -416,6 +433,7 @@ They are in `RUST-BUGS.md`: L1, the launcher's index that can be out of date, is
 | `speed.py` | Every program against Rust's: start, memory, use. `STARTS=1` only starts, `COLD=1` from the disk |
 | `app-cost.py` | Until the first picture and each step after it, for several builds at once |
 | `blend.py` | What a frame costs, and whether both draw the same |
+| `others-wait.py` | How long a program waits while another keeps the heaviest frames coming |
 | `memory-parts.py` | Where the memory of the quietest programs lies |
 | `build-times.py`, `build-rounds.sh` | Building and testing: from nothing, after an edit, again; all rows in turns |
 | `popup-kinds.py` | Each kind of the bar's popups, its tooltip and its toast: first, second, closed, from row to row |
