@@ -283,7 +283,8 @@ def do_late(r, n, name, what, k, commits):
         if k == 3: raise Skip
         if what == 'fraction' and getattr(x, 'scale', None): x.scale.destroy(); r.knows[x.client.name].forget(x.scale.label); x.scale = None
         t = x.late[what] = LATE[what][0](x); t.label = f'{n}.{what}'
-    elif k == 3: t.destroy(); r.knows[x.client.name].forget(t.label); del x.late[what]
+    elif k == 3:
+        t.destroy(); r.knows[x.client.name].forget(t.label); del x.late[what]; x.twice = x.__dict__.get('twice', set()) | {what}
     elif LATE[what][1]: LATE[what][1](t, k)
     else: raise Skip
     if commits and not getattr(x, 'asleep', False): x.s.commit()
@@ -332,7 +333,7 @@ def do_another(r, n, who, what):
 
 def do_part(r, n, over, x, y, w, h, free, shows):
     o = r.of(over); c = o.client; s = c.compositor.create_surface(); shell = c.subs.get_subsurface(s, o.s); shell.set_position(x, y)
-    m = Made(r, n, 'part', c, s=s, shell=shell); s.label = n; m.over, m.wish, m.color = o, (w, h), COLORS[(x + y) % 5]
+    m = Made(r, n, 'part', c, s=s, shell=shell); s.label = n; m.over, m.wish, m.color, m.free = o, (w, h), COLORS[(x + y) % 5], free
     if free: shell.set_desync()
     if shows: fill(m, w, h)
     s.commit(); o.s.commit()
@@ -346,9 +347,12 @@ def do_repart(r, n, name, what, x=0, y=0):
     elif what == 'move':
         # Rust does not measure a window anew when a part with parts of its own moves: RUST-BUGS.md S69.
         if any(y.kind == 'part' and y.over is m for y in r.made.values()): raise Skip
-        m.shell.set_position(x, y); m.over.s.commit()
+        m.shell.set_position(x, y)
+        # Rust moves one that draws for itself only with its own commit: S77.
+        if m.free: m.s.commit()
+        m.over.s.commit()
     elif what == 'below': m.shell.place_below(m.over.s); m.over.s.commit()
-    else: getattr(m.shell, what)()
+    else: getattr(m.shell, what)(); m.free = what == 'set_desync'
 
 
 def do_popup(r, n, over, x, y, w, h, grab, adjust, reactive):
@@ -427,6 +431,7 @@ def do_far(r, n, what, *args):
     elif what == 'stop': f.axis_source(1); f.axis_stop(1, args[0]); f.frame()
     elif what == 'button':
         if ('far' in r.down) == bool(args[1]) or args[1] and r.down: raise Skip
+        if args[1]: r.menus = any(m.kind == 'popup' and m.grabs for m in r.made.values())
         (r.down.add if args[1] else r.down.discard)('far'); r.pressed = r.on() if args[1] else None; r.pressed_at = r.count; f.button(1, *args); f.frame()
     elif what == 'gone': f.destroy(); del r.far; r.down.discard('far')
     # Before what another program does next.
@@ -437,6 +442,8 @@ def do_far(r, n, what, *args):
 
 def do_copy(r, n, who, types, first):
     c = r.who(who); manager, device = (c.data, c.device) if not first else (c.primary, c.second)
+    # In Blood one whose window shows nothing has no keyboard, and may not copy.
+    if any(x.kind == 'window' and x.client is c and not getattr(x, 'up', False) for x in r.made.values()): raise Skip
     s = manager.create_data_source() if not first else manager.create_source(); m = Made(r, n, 'source', c, s=s); s.label = n
     for t in types: s.offer(t)
     device.set_selection(s, c.serials[-1])

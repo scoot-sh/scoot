@@ -101,6 +101,7 @@ def a_press_is_for_what_was_seen(x):
 def a_hidden_window_is_told_when_it_comes_back(x):
     """PARITY.md: one that took its picture away hears of its size with the first commit after that; and
     one that no output shows may know of an older size, until it is seen."""
+    if x.key.endswith('.frame configure'): return any(t.label == x.name and not getattr(m, 'up', False) for m in x.room.made.values() for t in m.late.values())
     if not x.key.endswith('.top configure'): return False
     name = x.name.split('.')[0]; m = x.room.made.get(name)
     return m is not None and (not getattr(m, 'up', False) or not seen(x, name))
@@ -167,8 +168,9 @@ def the_lock_keeps_the_keyboard_on_one_pane(x):
 
 @wanted
 def a_menu_goes_with_its_window_out_of_sight(x):
-    """PARITY.md: with a button down nobody has the pointer then; in Rust the menu stays, and its program has it."""
-    return ' wl_pointer' in x.key and x.room.menus and bool(x.room.down) and type(x.a) is tuple and x.b is None
+    """PARITY.md: with a button down nobody has the pointer then; in Rust the menu
+    stays, and its program has it. Nor does a press that closes a menu hold the pointer there: RUST-BUGS.md S65."""
+    return ' wl_pointer' in x.key and x.room.menus and bool(x.room.down) and type(x.a) is tuple and (x.b in (None, 'nothing') or x.b[0] == x.room.pressed)
 
 
 @wanted
@@ -176,3 +178,20 @@ def frames_are_for_what_is_shown(x):
     """PARITY.md: one that asked when to draw next, and shows nothing now, hears so once it is seen again."""
     m = x.room.asked.get(x.name.split(':')[0])
     return m is not None and x.key.endswith(': this step') and x.b == 'nothing' and x.a == [('done',)] and not (getattr(m, 'up', False) and m.name in x.room.made)
+
+
+@wanted
+def a_second_frame_is_answered_too(x):
+    """RUST-BUGS.md S78: Rust answers only a window's first xdg-decoration, unless the mode changes."""
+    return x.key.endswith('.frame configure') and x.a == 'nothing' and any(t.label == x.name and 'frame' in getattr(m, 'twice', ()) for m in x.room.made.values() for t in m.late.values())
+
+
+@wanted
+def who_gives_its_frame_back_draws_its_own(x):
+    """RUST-BUGS.md S78: without its decoration a window draws its frame itself, and has the color of
+    the ring under its corners; in Rust it keeps the look it had."""
+    if not (x.key.startswith('picture ') and hasattr(x.a, 'only_in') and hasattr(x.b, 'only_in')): return False
+    k = float(x.blood.get(f'ipc outputs {x.key.split(" ")[1]} scale', 1)); back = {m.name for m in x.room.made.values() if 'frame' in getattr(m, 'twice', ()) and 'frame' not in m.late}
+    all = [x.blood[f[:-6] + 'rect'] for f, v in x.blood.items() if f.startswith('ipc windows ') and f.endswith(' app_id') and v in back]
+    far = lambda p, at, size: -RING <= p / k - at <= 25 or -RING <= at + size - p / k <= 25
+    return bool(all) and x.a.only_in(x.b, lambda px, py: any(far(px, r['x'], r['width']) and far(py, r['y'], r['height']) for r in all))

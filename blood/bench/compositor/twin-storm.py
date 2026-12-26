@@ -8,7 +8,7 @@ until nobody has more to hear (twin_state.py keeps what they heard). What may di
 one of the functions of twin_wanted.py, each with its reason and never a whole kind of event.
 
 A session that fails is shortened to the fewest steps that still fail in the same place,
-and printed; KEEP=FILE keeps those as lines of JSON, and REPLAY=FILE plays such lines.
+and printed; KEEP=FILE keeps those as lines of JSON, and REPLAY=FILE plays such lines, and shortens them further.
 SECONDS=N ends after that long, JOBS=N plays so many at once, WHOLE=1 does not shorten, SHORTEN=N does so for that long (30),
 SHOW=1 counts the wanted differences, TALLY=1 says in how many sessions each place differed,
 TRACE=WORDS prints what has one of these words in its name after each step, PICTURES=DIR keeps
@@ -178,8 +178,11 @@ shorten.end = 1e99
 
 def one(rust, blood, seed, session=None):
     screens, steps = session or twin_steps.session(seed); steps = steps if one.plugs else [s for s in steps if s[1] != 'plug']; count = collections.Counter(); idle = []; found = play(rust, blood, screens, steps, count, idle)
-    if found: steps = [s for i, s in enumerate(steps[:found[0]]) if i not in idle]; found = len(steps), found[1]
-    if found and not session and not os.environ.get('WHOLE'): steps, found = shorten(rust, blood, screens, steps, found)
+    if found:
+        # Without what did nothing, if it still fails: some hang on how long a session takes.
+        steps = steps[:found[0]]; lean = [s for i, s in enumerate(steps) if i not in idle]; again = play(rust, blood, screens, lean) if idle else None
+        if again and place(again) & place(found): steps, found = lean[:again[0]], again
+        if not os.environ.get('WHOLE'): steps, found = shorten(rust, blood, screens, steps, found)
     return seed, screens, steps, found, count
 
 
