@@ -29,5 +29,12 @@ if [ $# -eq 0 ]; then
 fi
 bad=0
 # One after the other: more than one at a time takes no less, and one that fails is easier to see.
-for package; do blood test "$package" --timeout 1800 || bad=1; done
+for package; do
+    blood test "$package" --timeout 1800 2>&1 | tee "$room/said" && continue
+    bad=1
+    # Said again at the end, where it is looked for: which failed, and why any was refused.
+    { echo "$package did not pass. Again: blood/bench/by-night.sh $times $seed $package"
+      grep -E -B1 -A4 '^ *(fail|refused) ' "$room/said" || tail -n 5 "$room/said"; } >> "$room/bad"
+done
+[ $bad = 0 ] || { echo; cat "$room/bad"; } >&2
 exit $bad
