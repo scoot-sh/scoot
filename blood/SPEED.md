@@ -13,7 +13,7 @@ Blood at `62db4bf54` and Rust at `eb2856898`, 25 December 2026; how, and all the
 | The launcher's first picture | 2.7 ms | 1.7 ms |
 | The lock's first picture | 8.7 ms | 6.1 ms |
 | Memory of the compositor with a window | 21.7 MB | 12.5 MB |
-| Memory of bar, wallpaper and notifications at rest | 9.3 MB | 3.9 MB |
+| Memory of bar, wallpaper and notifications at rest | 9.0 MB | 5.2 MB |
 | Size of all programs | 26.8 MB | 18.2 MB |
 | All tests, built and run from nothing (one round) | 415 s | 112 s |
 
@@ -49,7 +49,9 @@ columns of a row, not one row with another.
 |  | a reload with another gap, by the clock, ms | 0.47 | 0.52 | 16 of 40 |
 |  | a reload with another look, by the clock, ms | 0.44 | 0.50 | 14 of 40 |
 | Bar | start, ms | 2.81 | 2.22 | 11 of 12 |
-|  | memory, KB | 4,778 | 1,854 | 12 of 12 |
+|  | memory at the start, KB (*) | 4,617 | 2,618 | 11 of 11 |
+|  | memory after 10 s, KB (*) | 4,483 | 2,481 | 11 of 11 |
+|  | the first picture, ms by the clock (*) | 5.5 | 4.3 | 47 of 60 |
 |  | a window that opens, us | 315 | 182 | 12 of 12 |
 |  | a workspace switch, us | 252 | 159 | 12 of 12 |
 |  | memory in the end, KB | 4,906 | 1,852 | 12 of 12 |
@@ -57,7 +59,9 @@ columns of a row, not one row with another.
 |  | start, ms, files in memory | 2.74 | 2.00 | 39 of 40 |
 |  | start, ms, files on disk | 3.85 | 2.56 | 37 of 40 |
 | Wallpaper | start, ms | 1.11 | 0.78 | 10 of 12 |
-|  | memory, KB | 1,906 | 860 | 12 of 12 |
+|  | memory at the start, KB (*) | 2,039 | 1,179 | 11 of 11 |
+|  | memory after 10 s, KB (*) | 2,034 | 1,180 | 11 of 11 |
+|  | the first picture, ms by the clock (*) | 3.8 | 2.7 | 48 of 60 |
 |  | a color, ms | 1.12 | 0.61 | 12 of 12 |
 |  | a picture of 1920x1080, ms | 23.0 | 18.7 | 11 of 12 |
 |  | memory with a picture, KB | 6,962 | 1,044 | 12 of 12 |
@@ -70,9 +74,15 @@ columns of a row, not one row with another.
 |  | a move of the pointer, ms | 2.95 | 0.78 | 12 of 12 |
 |  | a move of the pointer, ms by the clock | 3.48 | 1.27 | 12 of 12 |
 | Launcher | start, ms, files on disk | 4.67 | 3.43 | 36 of 40 |
+|  | memory when it is open, KB (*) | 3,235 | 2,775 | 10 of 11 |
+|  | memory after 10 s, KB (*) | 3,236 | 2,775 | 10 of 11 |
+|  | the first picture, ms by the clock (*) | 5.6 | 3.7 | 54 of 60 |
 | Gallery | start, ms, files on disk | 107 | 68.7 | 39 of 40 |
 | Lock | start, ms, files on disk | 15.5 | 9.72 | 38 of 40 |
 | Notifications | start, ms, files on disk | 2.45 | 1.72 | 33 of 40 |
+|  | memory at the start, KB (*) | 2,472 | 1,496 | 11 of 11 |
+|  | memory after 10 s, KB (*) | 2,434 | 1,492 | 11 of 11 |
+|  | until the bus knows it, ms by the clock (*) | 2.9 | 2.5 | 41 of 60 |
 | Portal | start, ms | 1.11 | 0.60 | 11 of 12 |
 |  | memory, KB | 2,918 | 335 | 12 of 12 |
 |  | a question, us | 34.2 | 23.3 | 11 of 12 |
@@ -395,6 +405,32 @@ filled 64 bytes at a time behind one check, and the frame lies on 2 MB pages, as
 - The lock's field on one screen: 4 ms sooner by the medians, but not proven.
 - Level, not won: the slowest hundredth of answers beside five connections that say nothing.
 - After three of four kinds of edits Blood's quick build is not proven quicker by the clock than Rust's; a quiet machine must tell.
+
+## The start of bar, notifier, wallpaper and launcher
+
+The rows with (*) are of 26 December 2026: Blood is `2a13a3d83` with one descriptor kept for the mounts, as the Nix package builds it,
+with the lists of `order/`; Rust is `eb2856898`. The machine was busy (load 8 to 38, the timings on the three kept cores), in turns.
+
+- **Memory** is counted as in `bench/memory.sh`: the program's own file whole, the rest by its share, when the program first answers or
+  shows itself, and 10 s later. It is more than in the table before (the bar held 1,854 KB, the wallpaper 860). The lists are older than the code
+  that reads files on silent disks, and it is not proven that this is the reason.
+- **The first picture** is when it is sent to the compositor, seen between the two; the notifier has started when the bus knows
+  its name (`order-cost.py`, "NAME, first"). A stopwatch that asked by starting a client again and again had called three of these
+  four level: the client took as long as the start.
+- **Both without the wrapper** that puts `curl` on the wallpaper daemon's PATH. Both packages have the same one.
+
+Where the time goes: medians of 15 starts under `strace --seccomp-bpf`, which adds some to each; ms, Rust and then Blood. For Rust's notifier the wait is
+within its own work, as it does not wait in a poll.
+
+| | Kernel and linker, until the program runs | Until it connects | Its own work after that | Waiting for the compositor or the bus |
+|---|---|---|---|---|
+| Notifier | 0.59, 0.43 | 0.70, 0.50 | 0.98, 0.56 | 0.00, 0.54 |
+| Wallpaper | 0.97, 0.46 | 0.44, 0.78 | 2.99, 1.99 | 0.24, 0.29 |
+| Launcher | 0.85, 0.64 | 1.53, 0.87 | 2.32, 1.55 | 0.20, 0.19 |
+
+The notifier read the list of mounts three times before the bus knew it, and followed each layer of an overlay each time. Bar, notifier and
+wallpaper now keep the list open, as the compositor does, and ask the kernel whether it changed. The notifier's start fell from 1.9 to 1.5 ms of processor time
+(29 of 40 rounds). The bar (26 of 40) and the wallpaper (22 of 40) are not to be told apart from before; they ask fewer questions of the kernel.
 
 ## Still shaped like Rust, or missing
 
