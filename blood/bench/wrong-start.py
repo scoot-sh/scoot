@@ -95,8 +95,10 @@ def tried(name):
 try:
     open(top + "/bus.conf", "w").write(f'<busconfig><type>session</type><auth>EXTERNAL</auth><listen>unix:path={top}/bus</listen><policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>')
     begin("dbus-daemon", "--nofork", "--config-file", top + "/bus.conf")
+    open(top + "/c/scoot/config.toml", "w").write('[tty]\ngpu = "/dev/dri/card9"\n')
     desk = begin(SCOOT, "--headless", "--renderer", "cpu", "--socket", top + "/s", log=top + "/scoot.log")
     if not until(lambda: os.path.exists(top + "/bus") and run(SCOOT, "msg", "outputs").returncode == 0): sys.exit("no compositor: " + open(top + "/scoot.log").read())
+    judge("scoot, a card named where none is used: it is there and says so once", open(top + "/scoot.log").read().count("[tty] gpu") == 1)
     env["WAYLAND_DISPLAY"] = next(f for f in sorted(os.listdir(top + "/run")) if f.startswith("wayland-") and not f.endswith(".lock"))
     empty = shot()
     for name in WRONG: tried(name)

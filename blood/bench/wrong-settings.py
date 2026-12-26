@@ -7,7 +7,7 @@ used is said, with its line. FILE is one or more of config.toml bar.toml notify.
 launch.toml. Prints what differs and stops with 1 if Blood takes more away or says nothing; -v also
 prints where Blood takes what Rust does not. RUST_PROGRAMS come from rust-now.sh. Everything is
 headless, and no setting of yours is read."""
-import collections, json, os, pathlib, re, shutil, signal, socket, subprocess, sys, tempfile, time
+import collections, json, os, pathlib, re, shutil, signal, socket, stopped, subprocess, sys, tempfile, time
 
 args = [a for a in sys.argv[1:] if a != "-v"]
 if len(args) < 3: sys.exit(__doc__)
@@ -19,7 +19,7 @@ CHECKS = {
     "launch.toml": (["scootlaunch", "--check", "--config"], ""),
 }
 files = args[3:] or ["config.toml", *CHECKS]
-top = tempfile.mkdtemp(prefix="wrong-settings")
+stopped.on_term(); top = tempfile.mkdtemp(prefix="wrong-settings"); running = []
 VALUES = ['"zz"', '""', "-1", "0", "1", "99999999999", "9223372036854775807", "-0.5", "0.3", "1e300", "nan", "inf", "-inf", "true", "[]", "[1]", "[0.5]", '["zz"]', "[[1]]", "[true, 1]", "{}", "{ zz = 1 }", "[{}]", "[{ zz = 1 }]", "[[{ zz = 1 }]]", "1979-05-27", '"#ggg"', '"1"']
 
 def environment(n):
@@ -74,6 +74,7 @@ class Scoot:
         if os.path.exists(self.path): os.unlink(self.path)
         self.log = open(f"{top}/{n}/log", "w+", errors="replace")
         self.p = subprocess.Popen([str(sides[n] / "scoot"), "--headless", "--renderer", "cpu", "--socket", self.path, "--config", config], env=envs[n], stdout=self.log, stderr=subprocess.STDOUT)
+        running.append(self.p)
         until = time.time() + 10
         while time.time() < until and self.p.poll() is None:
             try: self.ask({"type": "outputs"}); return
@@ -90,7 +91,11 @@ class Scoot:
         if self.p.poll() is None: self.p.send_signal(signal.SIGTERM)
         try: self.p.wait(5)
         except subprocess.TimeoutExpired: self.p.kill(); self.p.wait()
-        self.log.seek(0); return self.log.read()
+        running.remove(self.p); self.log.seek(0); return self.log.read()
+    def said(self):
+        """Ended; what it warned of, without the time of day."""
+        lines = [re.sub(r"\x1b\[[0-9;]*m", "", l) for l in self.end().splitlines()]
+        return [re.sub(r"^\S*\d\d:\d\d:\d\d\S*\s+", "", l) for l in lines if re.search(r"WARN|ERROR|^scoot: ", l)]
 
 def compositor():
     """At a reload every value; at the start one value of each kind of end."""
@@ -110,7 +115,7 @@ def compositor():
                 pathlib.Path(conf[n]).write_text(text)
                 try: a = live[n].ask({"type": "reload_wait_wallpaper"})
                 except (OSError, ValueError) as e: a = {"type": f"no answer: {e}"}
-                if live[n].p.poll() is not None: a = {"type": f"ended with {live[n].p.returncode}"}; live[n] = Scoot(n, conf[n])
+                if live[n].p.poll() is not None: a = {"type": f"ended with {live[n].p.returncode}"}; running.remove(live[n].p); live[n] = Scoot(n, conf[n])
                 got.append(a)
             a, b = got
             words = [json.dumps({k: v for k, v in x.items() if v not in ([], None, "")}, ensure_ascii=False).replace(f"{top}/{n}", "DIR") for n, x in enumerate(got)]
@@ -124,12 +129,16 @@ def compositor():
             elif len(a.get("refused", [])) + len(a.get("invalid", [])) > len(b.get("refused", [])) + len(b.get("invalid", [])): differ(worse, "config.toml", key, value, words[0], "refuses less aloud: " + words[1])
             elif len(a.get("refused", [])) < len(b.get("refused", [])): differ(worse, "config.toml", key, value, words[0], "refuses more: " + words[1])
     for s in live: s.end()
+    # What each says when nothing is wrong is no word on a wrong line.
+    for f in conf: pathlib.Path(f).write_text("")
+    usual = [Scoot(n, conf[n]).said() for n in (0, 1)]
+    if loud: print("with an empty file they say:", usual)
     for key, value, text in kinds.values():
         count += 1; got = []
         for n in (0, 1):
             pathlib.Path(conf[n]).write_text(text); s = Scoot(n, conf[n])
             up = s.p.poll() is None
-            said = " | ".join(re.sub(r"\x1b\[[0-9;]*m", "", l) for l in s.end().splitlines() if re.search(r"WARN|ERROR|^scoot: ", l))
+            said = " | ".join(l for l in s.said() if l not in usual[n])
             got.append((up, "defaults" if re.search(r"using (the )?defaults", said) else "file", said.replace(f"{top}/{n}", "DIR")))
         a, b = got
         if (a[0] and not b[0]) or (a[1] == "file" and b[1] == "defaults"): differ(worse, "config.toml at the start", key, value, f"up {a[0]}, {a[1]}: {a[2]}", f"up {b[0]}, {b[1]}: {b[2]}")
@@ -137,7 +146,9 @@ def compositor():
 
 try:
     for name in files: compositor() if name == "config.toml" else check(name)
-finally: shutil.rmtree(top, ignore_errors=True)
+finally:
+    for p in running: stopped.end(p)
+    shutil.rmtree(top, ignore_errors=True)
 for title, where in (("WORSE", worse), ("TAKES", lax if loud else {})):
     for (name, key, a, b), values in where.items(): print(f"{title} {name} {key} = {'  '.join(values[:8])}{' ...' if len(values) > 8 else ''}\n    Rust  {a}\n    Blood {b}")
 print(f"{count} wrong values: {sum(map(len, worse.values()))} where Blood takes more away or says less, {sum(map(len, lax.values()))} that only Blood takes")
