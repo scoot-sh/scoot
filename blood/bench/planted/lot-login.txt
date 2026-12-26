@@ -146,3 +146,22 @@ priv fn Powers.tell(mut p: Powers) needs { std.sys.Env, std.sys.Fs, std.os.Libc 
         g.controls.sessions_last = c.chip_last()
 ====
 >>>>
+
+<<<< scootkit/turn.blood  # a second that turns between two turns of the loop is not shown
+    if t.alarms.any({ a => a.who == who && a.at <= now }) { return }
+====
+>>>>
+
+<<<< scoot-greet/trim.blood  # a list of people that is not there takes clicks
+    if g.controls.has_people {
+        if g.controls.open == .People
+====
+    if true {
+        if g.controls.open == .People
+>>>>
+
+<<<< scoot-greet/trim.blood  # yes stands where no does
+if q.cancel.holds(x, y) { .Some(.Cancel) } else if q.sure.holds(x, y) { .Some(.Sure) }
+====
+if q.cancel.holds(x, y) { .Some(.Sure) } else if q.sure.holds(x, y) { .Some(.Cancel) }
+>>>>

@@ -513,13 +513,20 @@ test "after too many wrong passwords the wait is shown in whole seconds, one by 
             provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
                 let r = locked(1)?
                 for _ in 0..9 {
-                    if r.l.card.row is .Lockout { .. } { break }
+                    if r.l.card.row is .Lockout { left_ms, .. } {
+                        if left_ms > 2_000 { break }
+                        r.go(left_ms)?
+                    }
                     r.refused("")?
                 }
                 let left = if r.l.card.row is .Lockout { left_ms, .. } { left_ms } else { 0 }
-                assert left >= 2_000 && left % 1_000 == 0
+                assert left > 2_000 && left % 1_000 == 0
                 r.go(1_000)?
                 assert r.l.card.row is .Lockout { left_ms, .. } && left_ms == left - 1_000
+                // Also when the second turns after a turn's end and before the next begins.
+                std.sys.Clock.Test.advance(std.time.seconds(1))
+                r.go(16)?
+                assert r.l.card.row is .Lockout { left_ms, .. } && left_ms == left - 2_000
                 r.close()
             }
         }?
