@@ -44,6 +44,7 @@ caused it.
 | `bench/hostile/run.sh BIN` | Clients, files and programs made to do harm neither end nor hold up the built scoot and apps in BIN. It prints its seed and `ok` or `BAD` for each case |
 | `bench/order-storms.sh FIRST COUNT` | Whatever is done in whatever order, the apps live, and at rest every pixel is a fresh program's. `scripts/blood-test` plays a few of these storms, always the same, and this as many as you like: the nightly takes new ones each time. Those that once found something it plays first. What it finds is fixed and joins the few; if it is too slow for them, `@storm NUMBER` at its bug in `bench/planted/` keeps it for the night. It prints the number of one that fails, and `STORM=NUMBER blood test FILE` plays it again. `STORM_STEPS` makes it shorter or longer, and `STORM_PICTURES=DIR` keeps what it showed and what it should have shown |
 | `bench/bg-storm.py SCOOT SCOOTBG FIRST COUNT` | The same for the wallpaper, whose ways in are programs of their own: random commands to a packaged `scootbg` in a headless `scoot`, not waited for, then both screens against a daemon that starts anew. A seed takes 2 to 3 s; the one that fails is printed with its commands, and as FIRST with COUNT 1 it plays again. Needs `foot` |
+| `bench/stuck-disk.py SCOOT SCOOTBG SCOOTNOTIFY` | A picture on a disk that does not answer, as a network drive that is gone, costs that picture only: the wallpaper daemon still answers, shows the next and ends, and the notifier reads the next card's. Not even the kernel can end a process that waits for such a disk. Rust's two fail it. Takes half a minute; needs `unshare`, /dev/fuse and `dbus-daemon`, but no rights |
 | `bench/bar-storm.py SCOOT SCOOTBAR FIRST COUNT` | The same for the whole bar, on buses of its own with a played sound server, player, logind and tray programs: clicks, keys, popups, tooltips, toasts, looks, settings, scales and workspaces, then both screens, the popups and `query` against a bar that starts anew. A seed takes 4 to 8 s and is printed and played again as above. Needs `foot`, `dbus-daemon`, `perl`, and a .ttf file as `FONT` outside the dev shell |
 
 CI runs all of these but `hostile/run.sh`, and from `walks.sh` on at night (`PACKAGE.md`, "CI"). By hand, `walks.sh`, `order-storms.sh` and `hostile/run.sh` take minutes:
@@ -140,16 +141,19 @@ Three were not judged and are not counted: one of `scoot`'s fourth draw (`plight
 killed, one of `scootbg`'s fourth (`copies.blood`) made the tests longer than their time, and with one of `scootbar`'s
 third (`exec.blood`, `close`) the test was killed.
 
-Three more were drawn from again, and here writing tests for each draw did lower the share of the next:
+Four more were drawn from again, and here writing tests for each draw did lower the share of the next:
 
-| Draw | `scootnotify` | `scootlock` | `scoot-greet` |
-|---|---|---|---|
-| first | 18 of 39 real | 18 of 39 real | 17 of 40 real |
-| second | 16 of 40 | 12 of 39 | 17 of 38 |
-| third | 14 of 39 | 12 of 40 | about 15 of 40 |
-| fourth | 13 of 40 | 11 of 40 | about 17 of 39 |
-| fifth | 10 of 39 | 6 of 39 | 11 of 39 |
-| sixth | 3 of 37 | | 13 of 39 |
+| Draw | `scootnotify` | `scootlock` | `scoot-greet` | `scootlaunch` |
+|---|---|---|---|---|
+| first | 18 of 39 real | 18 of 39 real | 17 of 40 real | 23 of 39 lived |
+| second | 16 of 40 | 12 of 39 | 17 of 38 | 8 of 40 real |
+| third | 14 of 39 | 12 of 40 | about 15 of 40 | 11 of 40 |
+| fourth | 13 of 40 | 11 of 40 | about 17 of 39 | 7 of 39 |
+| fifth | 10 of 39 | 6 of 39 | 11 of 39 | |
+| sixth | 3 of 37 | | 13 of 39 | |
+
+`scootui/draw` was drawn from twice more by itself, with a second painter to compare with: about 7 of 39 were real, then
+about 11 of 38. The last 11 are open, in `field.blood`, `message.blood` and `control.blood`.
 
 ### The same lot for Rust
 
@@ -209,6 +213,25 @@ from after the walk, before anything was written for that draw:
 
 So the share fell from 48 to 25 in 100. With tests for those 20 as well, 5 are left: two are in `main`, one in how
 softly dawn spreads, one in how finely a way in moves, and one in when a player draws the next frame.
+
+The helpers came next: the processes that read strangers' pictures, download, and write the state file for the wallpaper and
+the notifications, and `scootkit/proc.blood`, which starts and ends them. Tests play helpers that die, say half, too much or
+something else, and are never done; the storm above has its drawings fail in these ways too, and
+`bench/stuck-disk.py` has one that nobody can end. What was found, mended and planted in `bench/planted/stuck.txt`: a helper
+on a dead drive held up the whole wallpaper daemon for good, and the notifier read no picture ever after; a drawing that was
+killed after it had said "ok" was shown; and a state file whose writer was killed was not told of. Draws of 40 from these
+files alone, each new to the tests:
+
+| Draw | Tests | Real |
+|---|---|---|
+| first | from before | 18 of 37 |
+| second | from before | 17 of 37 |
+| third | with those written for the first two | 8 of 39 |
+| fourth | with those for the third as well | 8 of 38 |
+
+So the share fell from 47 to 21 in 100. Four are left: an open file when a helper cannot be started, the room that is
+asked for before a large picture is read, the words when the state file takes too long, and a picture of the center that
+nobody waits for any more.
 
 | Kind of change | Judged | Real | In 100 |
 |---|---|---|---|

@@ -1,0 +1,53 @@
+/// A picture that comes later than its card.
+namespace scootnotify
+
+priv fn one_pixel(value: u8) -> scootui.draw.layer.Picture { scootui.draw.layer.Picture { side: 1, pixels: [value, value, value, 255] } }
+
+priv fn Rig.on_card(r: Rig, i: u64) -> i64 {
+    let a = r.screen.scene.art[i]
+    if a.tile is .Some(p) { p.pixels[0].to_i64() } else if a.image is .Some(p) { p.pixels[0].to_i64() } else { -1 }
+}
+
+test "a picture that comes goes to the card that waits for it, and to no other" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone.Utc } {
+        let ends = scootkit.sys.pair()?
+        let r = rig("", scootui.pretend.Compositor.new(ends.1, 120), ends, talk(), Config { visible: 5, relative: false }, 5_000_000_000)?
+        for i in 0..3 { r.talk.s.post(Arrival { note: Note { app: "mail", summary: "Letter ${i}", icon: .Path("/nowhere/${i}.png") }, expire: 0 }, mut r.talk.c, r.now()) }
+        for _ in 0..30 {
+            r.ns += 16_000_000
+            r.c.serve()
+            r.turn()?
+        }
+        assert r.screen.scene.art.len() == 3
+        // This test is the helper.
+        let talks: [u8; 8] = [0; 8]
+        let _ = scootkit.sys.Sys.socketpair(1, 5 | 0x80800, 0, mut talks)?
+        let theirs = std.bytes.load_u32_le(talks, 4).to_i32()
+        r.screen.reader.socket = std.bytes.load_u32_le(talks, 0).to_i32()
+        r.screen.reader.finder.started()
+        let want: [i64; 3] = [-1; 3]
+        let (told, o): (Vec<u8>, Vec<u8>) = (Vec.zeroed_u8(16384), [])
+        for turn in 0..3 {
+            r.screen.ask_reader(r.ns)
+            let got = scootkit.sys.Sys.recv(theirs, mut told, 0)?
+            let (number, asked, _) = query_in(told[0..got.to_u64()])
+            let which = r.screen.scene.art.find_index({ a => a.tile_by.awaits == number || a.image_by.awaits == number }) ?? 9
+            assert which < 3 && asked.icon == r.talk.s.desk.cards[r.talk.s.desk.card(r.screen.scene.art[which].id) ?? 0].note.icon
+            // There is none for the last.
+            if turn < 2 { want[which] = 70 + turn.to_i64() }
+            put_answer(mut o, number, if turn < 2 { .Some(one_pixel(70 + turn.to_u8())) } else { .None })
+            let _ = scootkit.sys.Sys.send(theirs, o, scootkit.sys.MSG_NOSIGNAL)?
+            r.screen.hear_reader()
+            for i in 0..3 { assert r.on_card(i) == want[i] }
+            assert r.screen.scene.art[which].tile_by.awaits + r.screen.scene.art[which].image_by.awaits == 0
+        }
+        assert !r.screen.scene.art.any({ a => a.tile_by.awaits + a.image_by.awaits > 0 }) && r.screen.reader.finder.next() == .Nothing
+        // To ask for them again is no news yet: what is there stays.
+        r.screen.renew_cards()
+        let stack = r.screen.scene.stack.clone()
+        assert !r.screen.portray(r.talk.s.desk, stack, []) && r.screen.scene.art.all({ a => a.tile_by.awaits + a.image_by.awaits > 0 })
+        r.screen.rest_reader()
+        std.os.close_quiet(std.os.from_raw(theirs))
+        r.close()
+    }
+}
