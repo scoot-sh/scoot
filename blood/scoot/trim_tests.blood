@@ -59,7 +59,9 @@ test "one line about a lock that is gone is on the screen as well as many" {
     for (lines, there) in [(0u64, false), (1, true), (3, true)] {
         let all: Vec<str> = []
         for _ in 0..lines { all.push("LOCKED") }
+        e.w.changed = false
         e.w.tell_plight(all)
+        assert e.w.changed == there
         e.w.scene(0, mut pieces)
         assert pieces.any({ p => p.art != 0 }) == there
     }
@@ -230,5 +232,17 @@ test "corners as round as can be said are no larger than the output" {
         assert e.w.art.images.len() == 12 && e.w.art.masks.len() == 2
         for m in e.w.art.masks { assert m.radius * 2 <= o.height }
         for i in e.w.art.images { assert i.w <= o.width && i.h <= o.height }
+    }
+}
+
+test "pictures are kept from frame to frame as long as the look has a use for them" {
+    let e = up()
+    let plan = scoot.plan.Plan.new()
+    for (look, kept) in [(Look { radius: 0, glow: 1.0f32, shadow: .None }, true), (Look { radius: 0, glow: 0.0f32, shadow: .Soft }, true), (Look { radius: 0, glow: 0.0f32, shadow: .None }, false)] {
+        e.w.set_look(look)
+        assert e.go() == ""
+        plan.next(mut e.w, 0)
+        plan.drawn()
+        assert e.w.art.images.is_empty() != kept
     }
 }

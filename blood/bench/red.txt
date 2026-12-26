@@ -11,6 +11,7 @@ verdict bell.sh: SCALES=1 CASES=plain RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOO
 verdict custom.sh: RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot SCALES=1 bash custom.sh $AT
 verdict icons.sh: RUST=${OLD/#$HOST/$PROGRAMS}/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot bash icons.sh $AT
 verdict network.sh: RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot bash network.sh $AT
+verdict last-lines.py: python3 last-lines.py $OLD $IT
 verdict parity.sh: RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot bash parity.sh $AT
 verdict power.sh: PROBE=$PROGRAMS/dbus-probe RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot BRIEF=1 bash power.sh $AT
 verdict sound.sh: RUST=$OLD/scootbar BLOOD=$IT/scootbar SCOOT=$HOST/scoot bash sound.sh $AT
@@ -153,7 +154,6 @@ verdict svg-hostile.py: python3 svg-hostile.py $AT/out $IT/svg-probe
 needs svg-icons.py (numpy, Pillow and resvg): python3 svg-icons.py $IT/svg-probe $(command -v resvg) $HERE/../scoot-cursor/mocu
 # [the tools themselves]
 apart cache-order.sh: Blood 0.0.22 fails it, so it has seen what is wrong
-apart last-lines.py: one row differs on purpose, so it is never content
 apart cache-edits.py: Blood 0.0.22 fails it, 9 times in 30 steps
 apart cache-own.py: it compares two builds of any code; an old one has other bytes
 apart outside-numbers.py: it reads sources and no program; numbers-test.sh shows what it refuses
