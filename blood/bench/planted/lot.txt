@@ -466,3 +466,490 @@ priv fn safe(name: str) -> str { if name == "region" || name == "layer" || name 
 ====
     let new = Tether { id, surface: s, locked, once: lifetime == scoot.zwp_pointer_constraints_v1.LIFETIME_ONESHOT, everywhere: area.id == 0, next_everywhere: area.id != 0 }
 >>>>
+
+<<<< scootbg/decode.blood  # read_bitmap
+        if !ends_well(d) { fail corrupt("the file ends inside the image data") }
+====
+>>>>
+
+<<<< scootbg/decode.blood  # uncover
+            if x < a.x || y < a.y || x >= a.x + a.w || y >= a.y + a.h { px[at] = 0 }
+====
+            if x < a.x || y < a.y || x >= a.x + a.w || y > a.y + a.h { px[at] = 0 }
+>>>>
+
+<<<< scootbg/frames.blood  # webp_frames
+    if d.len() < 30 || !d[12..16].eq(b"VP8X") || d[20] & 2 == 0 { return .None }
+====
+    if d.len() < 30 || !d[12..16].eq(b"VP8X") || d[20] & 2 == 1 { return .None }
+>>>>
+
+<<<< scootbg/hours.blood  # Daemon.chosen
+    b.words.push("the wallpaper variant ${scootkit.words.debug(v.name)} (${scootkit.words.debug(v.image)}) is not a file; showing the base image instead")
+====
+>>>>
+
+<<<< scootbg/picture.blood  # place_picture
+            let s = if wider { Size { w: o.w, h: within(share(p.h, o.w, p.w), 1, o.h) } } else { Size { w: within(share(p.w, o.h, p.h), 1, o.w), h: o.h } }
+====
+            let s = if wider { Size { w: o.w, h: within(share(p.h, o.w, p.w), 2, o.h) } } else { Size { w: within(share(p.w, o.h, p.h), 1, o.w), h: o.h } }
+>>>>
+
+<<<< scootbg/section.blood  # Section.read_variants
+    if names.len() > 0 && base is .None { fail refuse("[wallpaper]: `variant` needs a file `image` at the top level, the base the variants stand in for") }
+====
+>>>>
+
+<<<< scootbg/section.blood  # Section.read_variants
+        t.known(["image", "scheme", "time"])?
+====
+>>>>
+
+<<<< scootbg/slides.blood  # slides_in
+    let nameless: u64 = 0
+====
+    let nameless: u64 = 1
+>>>>
+
+<<<< scootbg/cli.blood  # join_parts
+    if out == "" || out == "/" { return "${out}/" }
+====
+>>>>
+
+<<<< scootbg/cli.blood  # join_parts
+    if path.ends_with("/") || path.ends_with("/.") && path.len() > 2 && path.ends_with("/") { out.push("/") }
+====
+    if path.ends_with("/") && path.ends_with("/.") && path.len() > 2 && path.ends_with("/") { out.push("/") }
+>>>>
+
+<<<< scootbg/decode.blood  # first_frame
+        while at < d.len() && d[at] != 0 { at += 1 + d[at].to_u64() }
+====
+        while at <= d.len() && d[at] != 0 { at += 1 + d[at].to_u64() }
+>>>>
+
+<<<< scootbg/draw.blood  # pixels_of
+    if o.w == 0 || o.h == 0 || o.w > 65535 || o.h > 65535 || o.w.to_u64() * o.h.to_u64() * 4 > std.i32.MAX.to_u64() { .None } else { .Some(o.w.to_u64() * o.h.to_u64() * 4) }
+====
+    if o.w == 0 || o.h == 0 || o.w > 65535 || o.h > 65535 || o.w.to_u64() * o.h.to_u64() * 5 > std.i32.MAX.to_u64() { .None } else { .Some(o.w.to_u64() * o.h.to_u64() * 4) }
+>>>>
+
+<<<< scootbg/frames.blood  # le16
+priv fn le16(d: [u8], at: u64) -> u32 { d[at].to_u32() | d[at + 1].to_u32() << 8 }
+====
+priv fn le16(d: [u8], at: u64) -> u32 { d[at].to_u32() | d[at + 1].to_u32() << 9 }
+>>>>
+
+<<<< scootbg/request.blood  # Fields.shown
+        if f.animate is .Some(_) { fail refuse("`animate` stills one image, and a slideshow steps through a directory (each step checked like one `set`)") }
+====
+>>>>
+
+<<<< scootbg/section.blood  # read_aspects
+            if halves[j].len() > 3 { fail refuse(not) }
+====
+            if halves[j].len() > 4 { fail refuse(not) }
+>>>>
+
+<<<< scoot/art.blood  # frame_at
+    if iy >= 0 && ix >= cut && (ix >= fill || iy >= fill) { return 0 }
+====
+    if iy > 0 && ix >= cut && (ix >= fill || iy >= fill) { return 0 }
+>>>>
+
+<<<< scoot/clip.blood  # World.has_source
+pub fn World.has_source(w: World, p: Pick) -> bool { p.key != 0 && p.source.to_u64() < w.clients[p.client].sources.len() && w.clients[p.client].sources[p.source].key == p.key }
+====
+pub fn World.has_source(w: World, p: Pick) -> bool { p.key != 0 && p.source.to_u64() <= w.clients[p.client].sources.len() && w.clients[p.client].sources[p.source].key == p.key }
+>>>>
+
+<<<< scoot/globals.blood  # global
+        38 => ("zwlr_gamma_control_manager_v1", 1, .ZwlrGammaControlManagerV1)
+====
+        38 => ("zwlr_gamma_control_manager_v1", 2, .ZwlrGammaControlManagerV1)
+>>>>
+
+<<<< scoot/haul.blood  # resized
+        h: narrow(if e.bottom { h + dy } else if e.top { h - dy } else { h })
+====
+        h: narrow(if e.bottom { h - dy } else if e.top { h - dy } else { h })
+>>>>
+
+<<<< scoot/look.blood  # Look.fit
+    if l.ring < 0 || l.ring > most { notes.push("appearance.focus_ring_width ${l.ring} does not fit half the gap; clamped") }
+====
+    if l.ring < 1 || l.ring > most { notes.push("appearance.focus_ring_width ${l.ring} does not fit half the gap; clamped") }
+>>>>
+
+<<<< scoot/paint.blood  # Painter.blit
+    if !piece.alpha && bytes.to_i64() == p.width * 4 && piece.stride == p.width * 4 {
+====
+    if !piece.alpha && bytes.to_i64() != p.width * 4 && piece.stride == p.width * 4 {
+>>>>
+
+<<<< scoot/scene.blood  # World.compose
+    if w.plight.len() > 0 && w.guard.is_abandoned() { add_plight(w, o, mut out, mut art) }
+====
+    if w.plight.len() > 1 && w.guard.is_abandoned() { add_plight(w, o, mut out, mut art) }
+>>>>
+
+<<<< scootbg/cli.blood  # picture
+    let first = true
+====
+    let first = false
+>>>>
+
+<<<< scootbg/decode.blood  # read_bitmap
+    if head.w.to_u64() * head.h.to_u64() > MAX_PIXELS { fail Undrawn { why: .TooLarge { w: head.w, h: head.h } } }
+====
+    if head.w.to_u64() * head.h.to_u64() >= MAX_PIXELS { fail Undrawn { why: .TooLarge { w: head.w, h: head.h } } }
+>>>>
+
+<<<< scoot/clip.blood  # World.offer_object
+    if id == 0 { w.full(c, "objects"); return 0 }
+====
+    if id == 1 { w.full(c, "objects"); return 0 }
+>>>>
+
+<<<< scoot/front.blood  # asked
+            if rest.len() > 0 && rest[0] == "--write" { let _ = odd.try_remove(0) }
+====
+            if rest.len() > 0 || rest[0] == "--write" { let _ = odd.try_remove(0) }
+>>>>
+
+<<<< scoot/heads.blood  # tell_head
+    if fresh || (x, y) != (px, py) { scoot.zwlr_output_head_v1.send_position(mut w.clients[c].out, to, narrow(px), narrow(py)) }
+====
+    if fresh && (x, y) != (px, py) { scoot.zwlr_output_head_v1.send_position(mut w.clients[c].out, to, narrow(px), narrow(py)) }
+>>>>
+
+<<<< scootbg/daemon.blood  # Daemon.event
+            b.started = true
+====
+>>>>
+
+<<<< scootbg/daemon.blood  # Daemon.global
+    if is == "wl_compositor" && offered >= 4 { b.compositor = b.d.bind(r, e, 6, .Other) } else if is == "wl_shm" { b.shm = b.d.bind(r, e, 1, .Other) } else if is == "zwlr_layer_shell_v1" { b.layers = b.d.bind(r, e, 4, .Other) } else if is == "wp_viewporter" { b.viewporter = b.d.bind(r, e, 1, .Other) } else if is == "wp_single_pixel_buffer_manager_v1" { b.pixels = b.d.bind(r, e, 1, .Other) } else if is == "wp_fractional_scale_manager_v1" { b.fractions = b.d.bind(r, e, 1, .Other) } else if is == "ext_workspace_manager_v1" { b.offered = name } else if is == "wl_output" {
+====
+    if is != "wl_compositor" && offered >= 4 { b.compositor = b.d.bind(r, e, 6, .Other) } else if is == "wl_shm" { b.shm = b.d.bind(r, e, 1, .Other) } else if is == "zwlr_layer_shell_v1" { b.layers = b.d.bind(r, e, 4, .Other) } else if is == "wp_viewporter" { b.viewporter = b.d.bind(r, e, 1, .Other) } else if is == "wp_single_pixel_buffer_manager_v1" { b.pixels = b.d.bind(r, e, 1, .Other) } else if is == "wp_fractional_scale_manager_v1" { b.fractions = b.d.bind(r, e, 1, .Other) } else if is == "ext_workspace_manager_v1" { b.offered = name } else if is == "wl_output" {
+>>>>
+
+<<<< scootbg/daemon.blood  # Daemon.space_event
+        if e.opcode == 1 { b.spaces.enter(e.object, b.d.wire.word(e, 0)) } else if e.opcode == 2 { b.spaces.leave(e.object, b.d.wire.word(e, 0)) } else if e.opcode == 3 { b.spaces.belongs(b.d.wire.word(e, 0), e.object) } else if e.opcode == 4 { b.spaces.belongs(b.d.wire.word(e, 0), 0) } else if e.opcode == 5 {
+====
+        if e.opcode == 1 { b.spaces.enter(e.object, b.d.wire.word(e, 0)) } else if e.opcode == 3 { b.spaces.leave(e.object, b.d.wire.word(e, 0)) } else if e.opcode == 3 { b.spaces.belongs(b.d.wire.word(e, 0), e.object) } else if e.opcode == 4 { b.spaces.belongs(b.d.wire.word(e, 0), 0) } else if e.opcode == 5 {
+>>>>
+
+<<<< scootbg/daemon.blood  # Daemon.space_event
+    if kind == .Manager {
+        if e.opcode == 0 {
+====
+    if kind == .Manager {
+        if e.opcode == 1 {
+>>>>
+
+<<<< scootbg/daemon.blood  # Daemon.space_event
+        if e.opcode == 1 { b.spaces.enter(e.object, b.d.wire.word(e, 0)) } else if e.opcode == 2 { b.spaces.leave(e.object, b.d.wire.word(e, 0)) } else if e.opcode == 3 { b.spaces.belongs(b.d.wire.word(e, 0), e.object) } else if e.opcode == 4 { b.spaces.belongs(b.d.wire.word(e, 0), 0) } else if e.opcode == 5 {
+====
+        if e.opcode == 1 { b.spaces.enter(e.object, b.d.wire.word(e, 1)) } else if e.opcode == 2 { b.spaces.leave(e.object, b.d.wire.word(e, 0)) } else if e.opcode == 3 { b.spaces.belongs(b.d.wire.word(e, 0), e.object) } else if e.opcode == 4 { b.spaces.belongs(b.d.wire.word(e, 0), 0) } else if e.opcode == 5 {
+>>>>
+
+<<<< scootbg/deliver.blood  # hung_up
+        if child.pid == 0 { break }
+====
+        if child.pid != 0 { break }
+>>>>
+
+<<<< scootbg/settle.blood  # Daemon.settle_trials
+        let coming = false
+====
+        let coming = true
+>>>>
+
+<<<< scootbg/paint.blood  # Daemon.make_surface
+        b.heads[n].viewport = b.d.id(.Other)
+====
+>>>>
+
+<<<< scootbg/draw.blood  # sample_size
+    if long <= max || long == 0 { return s }
+====
+    if long <= max && long == 0 { return s }
+>>>>
+
+<<<< scootbg/draw.blood  # sample
+            let n = std.num.max((y1 - y0) * ((tx + 1) * sw / tw - tx * sw / tw), 1)
+====
+            let n = std.num.min((y1 - y0) * ((tx + 1) * sw / tw - tx * sw / tw), 1)
+>>>>
+
+<<<< scootbg/fetch.blood  # matches
+    hex_of(std.crypto.sha256(bytes.view_of())) == sha
+====
+    hex_of(std.crypto.sha256(bytes.view_of())) != sha
+>>>>
+
+<<<< scootbg/field.blood  # Field.new
+    let (across, down) = (((size.w + TILE - 1) / TILE).to_u64(), ((size.h + TILE - 1) / TILE).to_u64())
+====
+    let (across, down) = (((size.w + TILE - 1) / TILE).to_u64(), ((size.h + TILE - 2) / TILE).to_u64())
+>>>>
+
+<<<< scootbg/keep.blood  # exposed
+        if !group && !others { return .None }
+====
+        if group && !others { return .None }
+>>>>
+
+<<<< scootbg/paint.blood  # Daemon.make_surface
+    b.heads[n].surface = surface
+====
+>>>>
+
+<<<< scootbg/paint.blood  # Daemon.unmake_surface
+    b.d.destroy(h.surface, 0)
+====
+>>>>
+
+<<<< scootbg/play.blood  # Daemon.enter
+    let .Some((to, new)) = b.source(n, drawn.content, size) else { return false }
+====
+    let .Some((to, new)) = b.source(n, drawn.content, size) else { return true }
+>>>>
+
+<<<< scootbg/section.blood  # is_variant_name
+    n.all { c => c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' }
+====
+    n.all { c => c >= 'a' && c <= 'z' || c >= '0' || c <= '9' || c == '-' }
+>>>>
+
+<<<< scootbg/values.blood  # profile_problem
+        let fine = n >= 48 && n <= 57 || n >= 65 && n <= 90 || n >= 97 && n <= 122 || c == '.' || c == '_' || c == '-'
+====
+        let fine = n > 48 && n <= 57 || n >= 65 && n <= 90 || n >= 97 && n <= 122 || c == '.' || c == '_' || c == '-'
+>>>>
+
+<<<< scoot/stack.blood  # World.settle
+        w.astray = false
+====
+>>>>
+
+<<<< scoot/sync.blood  # World.sync_request
+            set_release(mut w.clients[c].surfaces[s].pending, .Some(Point { timeline: timeline.slot, value: point_hi.to_u64() << 32 | point_lo.to_u64() }))
+            w.spend(c, old, false)
+====
+            set_release(mut w.clients[c].surfaces[s].pending, .Some(Point { timeline: timeline.slot, value: point_hi.to_u64() << 32 | point_lo.to_u64() }))
+            w.spend(c, old, true)
+>>>>
+
+<<<< scoot/wash.blood  # World.wear
+                shift: scoot_look.Shift.new([paint(shown.background), paint(from.own[0]), paint(from.own[1])], [paint(look.background), paint(to.own[0]), paint(to.own[1])])
+====
+                shift: scoot_look.Shift.new([paint(shown.background), paint(from.own[1]), paint(from.own[1])], [paint(look.background), paint(to.own[0]), paint(to.own[1])])
+>>>>
+
+<<<< scoot/window.blood  # World.toplevel_request
+        .SetMinSize { width, height } => if width < 0 || height < 0 { w.fail(c, id, scoot.xdg_toplevel.ERROR_INVALID_SIZE, "a negative size") } else { w.windows[i].next_min = Extent { w: width.to_i64(), h: height.to_i64() } }
+====
+        .SetMinSize { width, height } => if width < 0 || height < 1 { w.fail(c, id, scoot.xdg_toplevel.ERROR_INVALID_SIZE, "a negative size") } else { w.windows[i].next_min = Extent { w: width.to_i64(), h: height.to_i64() } }
+>>>>
+
+<<<< scoot/motion.blood  # Motion.view
+        if at is .Some(k) { m.shifts[k].kept = false }
+====
+        if at is .Some(k) { m.shifts[k].kept = true }
+>>>>
+
+<<<< scoot/cursor.blood  # Painter.draw_shape
+        let upper = std.num.clamp(v >> 16, 0, q.height - 1).to_u64() * row
+====
+        let upper = std.num.clamp(v >> 16, 1, q.height - 1).to_u64() * row
+>>>>
+
+<<<< scoot/wheel.blood  # Wheel.take
+        if all.turns[i].by is .Some(_) || all.turns[i].fine != 0 || all.turns[i].stop { any = true }
+====
+        if all.turns[i].by is .Some(_) && all.turns[i].fine != 0 || all.turns[i].stop { any = true }
+>>>>
+
+<<<< scootbg/cli.blood  # help
+    if next.text == "help" { return .Help { page: .All } }
+====
+    if next.text != "help" { return .Help { page: .All } }
+>>>>
+
+<<<< scootbg/request.blood  # Fields.shown
+        if color is .Some(_) || image is .Some(_) { fail refuse(NOT_ONE.clone()) }
+====
+>>>>
+
+<<<< scootbg/section.blood  # Reading.known
+        seen.push(k.clone())
+====
+>>>>
+
+<<<< scootbg/section.blood  # read_section_value
+        if all.keys.contains("") { fail refuse("an output name is empty") }
+====
+>>>>
+
+<<<< scootbg/section.blood  # read_clock
+    .Some(h * 60 + m)
+====
+    .Some(h * 61 + m)
+>>>>
+
+<<<< scootbg/settle.blood  # Daemon.failed
+    b.words.push(if remote { "cannot show ${w.names()} on ${b.heads[n].screen.label()}: ${why}; showing the compositor's own background there" } else { "cannot draw ${w.names()} on ${b.heads[n].screen.label()}: ${why}" })
+====
+>>>>
+
+<<<< scootbg/times.blood  # brightest
+    let (best, most): (u64, f64) = (0, -1e9)
+    for n in 0..v.len() {
+====
+    let (best, most): (u64, f64) = (0, -1e9)
+    for n in 0..1 + v.len() {
+>>>>
+
+<<<< scootbar/light.blood  # Light.value
+    out.push_str(",\"percent\":${level.percent}}")
+====
+>>>>
+
+<<<< scootbar/network.blood  # Network.changed
+        p.tunnel = w.nets.tunnelled(i)
+====
+>>>>
+
+<<<< scootbar/reload.blood  # Bar.adopt
+        b.painter.text = move text
+====
+>>>>
+
+<<<< scootbar/reload.blood  # Bar.fade
+    b.pops.undressed = true
+====
+>>>>
+
+<<<< scootbar/sheet_hand.blood  # Hand.move_to
+    h.on = button(s, p.hit(x, y + h.scroll))
+====
+    h.on = button(s, p.hit(x, y - h.scroll))
+>>>>
+
+<<<< scootui/draw/avatar.blood  # Avatar.round
+            for k in at..at + 4 { out[k] = (out[k].to_f32() * share).round().to_u8() }
+====
+            for k in at..1 + at + 4 { out[k] = (out[k].to_f32() * share).round().to_u8() }
+>>>>
+
+<<<< scootui/draw/cff.blood  # Run.flex
+            let level = (bx - x).abs() > (by - y).abs()
+====
+            let level = (bx - x).abs() > (by + y).abs()
+>>>>
+
+<<<< scootui/draw/layer.blood  # Layer.stroke
+    let width = std.num.min(width, std.num.min((r.rect.w + 1) / 2, (r.rect.h + 1) / 2))
+====
+    let width = std.num.min(width, std.num.min((r.rect.w + 1) / 3, (r.rect.h + 1) / 2))
+>>>>
+
+<<<< scootui/draw/outline.blood  # Pen.cubic_to
+    p.reach(ax, ay)
+====
+>>>>
+
+<<<< scootui/draw/picture.blood  # Picture.cover
+    let left = ((p.width - (step * width >> 16)) << 16) / 2
+====
+    let left = ((p.width - (step * width >> 16)) << 16) / 3
+>>>>
+
+<<<< scootui/draw/picture.blood  # between
+    Between { at: at.to_u64(), next: std.num.min(at + 1, size - 1).to_u64(), share: ((f & 0xffff) >> 8).to_u32() }
+====
+    Between { at: at.to_u64(), next: std.num.min(at, size - 1).to_u64(), share: ((f & 0xffff) >> 8).to_u32() }
+>>>>
+
+<<<< scootui/draw/text.blood  # beside
+        weights.push(BOLD)
+====
+>>>>
+
+<<<< scootui/shell.blood  # output_event
+        if sh.wire.word(e, 0) & 1 != 0 {
+====
+        if sh.wire.word(e, 0) & 1 == 0 {
+>>>>
+
+<<<< scootui/toplevel.blood  # Shell.toplevel
+    sh.wire.call(id, 6)
+====
+    sh.wire.call(id, 7)
+>>>>
+
+<<<< scootbar/config_modules.blood  # light
+        }
+        "step" => s.step = whole(key, value, 1, 50)?
+====
+        }
+        "step" => s.step = whole(key, value, 1, 51)?
+>>>>
+
+<<<< scootbar/logind.blood  # Power.refresh
+    if p.link.len() == 0 || !p.link[0].conn.live() { return }
+====
+    if p.link.len() == 0 && !p.link[0].conn.live() { return }
+>>>>
+
+<<<< scootbar/netlink.blood  # ask_wifi
+    begin(mut out, family, seq, command != GET_INTERFACE || index == 0)
+====
+    begin(mut out, family, seq, command != GET_INTERFACE || index == 1)
+>>>>
+
+<<<< scootbar/netlink.blood  # Message.command
+pub fn Message.command(m: Message, b: [u8]) -> u32 { if m.hi - m.lo < 4 { 0 } else { b[m.lo].to_u32() } }
+====
+pub fn Message.command(m: Message, b: [u8]) -> u32 { if m.hi + m.lo < 4 { 0 } else { b[m.lo].to_u32() } }
+>>>>
+
+<<<< scootbar/spaces.blood  # Spaces.write
+        if w.group != group || all.len() == MAX_SHOWN { continue }
+====
+>>>>
+
+<<<< scootbar/surfaces.blood  # Bar.of_surface
+    b.link.wire.uint(id)
+    b.link.wire.uint(surface)
+    b.link.wire.end()
+====
+    b.link.wire.uint(id)
+    b.link.wire.uint(surface)
+>>>>
+
+<<<< scootbar/volume.blood  # Volume.show
+    view.tabular = true
+====
+>>>>
+
+<<<< scootbar/wayland.blood  # Bar.event
+            b.screens[n].fraction = b.link.wire.word(e, 0)
+            b.screens[n].dirty = true
+====
+            b.screens[n].fraction = b.link.wire.word(e, 0)
+>>>>
+
+<<<< scootbar/wayland.blood  # Bar.global
+        b.link.seat = b.link.bind(e, .Seat, 8)
+====
+        b.link.seat = b.link.bind(e, .Seat, 9)
+>>>>
+
+<<<< scootbar/wayland.blood  # Bar.seat_has
+    if capabilities & 1 != 0 && b.pointer_id == 0 {
+====
+    if capabilities & 1 == 0 && b.pointer_id == 0 {
+>>>>

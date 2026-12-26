@@ -318,6 +318,14 @@ test "wrong uses of a window have their errors" {
     { let e = up(); scoot.ask.xdg_toplevel_set_parent(mut e.g.out, e.top, e.top); assert e.verdict() == (e.top, 1) }
     { let e = up(); scoot.ask.xdg_toplevel_resize(mut e.g.out, e.top, SEAT, 0, 11); assert e.verdict() == (e.top, 0) }
     { let e = up(); let d = e.g.fresh(); scoot.ask.zxdg_decoration_manager_v1_get_toplevel_decoration(mut e.g.out, DECORATIONS, d, e.top); assert e.verdict() == (DECORATIONS, 0) }
+    // A size of 0 is no size at all: none is wished for.
+    for (width, height) in [(0i32, 0i32), (0, 50), (50, 0)] {
+        let e = up()
+        scoot.ask.xdg_toplevel_set_min_size(mut e.g.out, e.top, width, height)
+        scoot.ask.xdg_toplevel_set_max_size(mut e.g.out, e.top, width, height)
+        scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+        assert e.go() == "" && !e.w.clients[e.g.c].failed
+    }
     // A buffer before the handshake.
     let e = stage()
     let (s, x, _) = e.g.open(mut e.w)

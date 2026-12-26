@@ -238,6 +238,9 @@ test "the keyboard is where there is light" {
     // The pointer alone does not take it along.
     e.w.point(1, 450.0, 10.0)
     assert e.go() == "" && e.w.seat.keyboard.surface == first
+    // Nor when everything is put in its place again.
+    e.w.moved = true
+    assert e.go() == "" && e.w.seat.keyboard.surface == first
     e.w.point(1, 50.0, 10.0)
     e.w.power_output(1, false)
     assert e.go() == "" && e.w.seat.keyboard.surface == second

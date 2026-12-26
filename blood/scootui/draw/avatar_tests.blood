@@ -1,0 +1,18 @@
+namespace scootui.draw.avatar
+
+test "a picture that is cut round is itself inside, nothing outside, and even on both sides" {
+    for (from, room) in [(200i64, 96i64), (20, 96), (50, 51)] {
+        let a = Avatar.new("ann", "Ann")
+        a.take(Vec.filled((from * from * 4).to_u64(), 255u8), from, from)
+        let d = Disc.new(a, scootui.draw.look.Look.default(), true, room, 1.0)
+        let side = d.side
+        assert d.picture.len() == (side * side * 4).to_u64()
+        for y in 0..side { for x in 0..side {
+            let (at, other) = (((y * side + x) * 4).to_u64(), ((y * side + side - 1 - x) * 4).to_u64())
+            // White at any share is as much of each color.
+            for k in 0u64..4 { assert d.picture[at + k] == d.picture[at] && d.picture[at + k] == d.picture[other + k] }
+        } }
+        let middle = ((side / 2 * side + side / 2) * 4).to_u64()
+        assert d.picture[middle] == 255 && d.picture[0] == 0
+    }
+}
