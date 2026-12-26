@@ -11,7 +11,7 @@
 #   LOOKS         the folder of the looks that come with scoot, if not this one's
 #   ICONS, FONTS  folders of real ones for svgfuzz and fontfuzz
 #
-# Run it inside `nix develop .#blood-ci`. The two probes and scootctl, which no package
+# Run it inside `nix develop .#blood-ci`. The probes and scootctl, which no package
 # has, are built if BIN has none.
 set -u
 [ $# -gt 0 ] && [ -d "$1" ] || { sed -n '2,16s/^# \{0,1\}//p' "$0" >&2; exit 2; }
@@ -20,7 +20,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 export PYTHONDONTWRITEBYTECODE=1 SEED=${SEED:-$((RANDOM * 32768 + RANDOM))} TMPDIR=/tmp
 # A session of the caller's is not to be touched.
 unset WAYLAND_DISPLAY DISPLAY SCOOT_SOCKET DBUS_SESSION_BUS_ADDRESS
-all=(wire control wild bus look font fontfuzz picture entry svg svgfuzz)
+all=(wire control wild bus numbers look font fontfuzz picture entry svg svgfuzz)
 [ $# -gt 0 ] || set -- "${all[@]}"
 
 missing=0
@@ -32,6 +32,7 @@ for part; do
     case ${part%%:*} in
     wire | control | wild) need scoot ;;
     bus) need scoot scootnotify scootbar; tool dbus-daemon; [ -f "${SCOOT_TEST_FONTS:-}/dejavu/DejaVuSans.ttf" ] || { echo "SCOOT_TEST_FONTS is not set" >&2; missing=1; } ;;
+    numbers) need scoot scootnotify scootbar scoot-globalshortcuts-portal; probes+=(lock-check:bench/probes/lock-check); tool dbus-daemon; [ -f "${SCOOT_TEST_FONTS:-}/dejavu/DejaVuSans.ttf" ] || { echo "SCOOT_TEST_FONTS is not set" >&2; missing=1; } ;;
     look) need scootbg; probes+=(scootctl:scootctl) ;;
     font | fontfuzz | picture | entry) probes+=(hostile-probe:bench/hostile/probe) ;;
     svg | svgfuzz) probes+=(svg-probe:bench/probes/svg-probe); type -P time >/dev/null || { echo "the program time is not on PATH" >&2; missing=1; } ;;
@@ -68,6 +69,7 @@ for p; do
     control) part control 300 control "$bin/scoot" ;;
     wild) part wild $((${SECONDS_EACH:-100} + 400)) wild "$bin/scoot" ;;
     bus) part bus 600 busbomb "$bin/scoot" "$bin/scootnotify" "$bin/scootbar" ;;
+    numbers) part numbers 400 busnumbers "$bin" ;;
     look) part look 600 lookbomb "$bin/scootctl" "${LOOKS:-$here/../../../looks}" ;;
     font) part font 300 fontbomb "$bin/hostile-probe" ;;
     fontfuzz) part fontfuzz $((${SECONDS_EACH:-60} + 100)) fontfuzz "$bin/hostile-probe" ;;

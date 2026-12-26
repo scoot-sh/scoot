@@ -79,3 +79,35 @@ if n is .Some(x) && near(x) {
 ====
 if n is .Some(x) && x.abs() <= 1_000_000_000 {
 >>>>
+
+# Numbers that a bus message brings (see bench/hostile/busnumbers.py).
+
+<<<< scootnotify/picture.blood
+|| l.height < 1 || l.stride < 1 ||
+====
+|| l.height < 1 ||
+>>>>
+
+<<<< scootnotify/arrival.blood
+std.num.min(r.u32(d), 100).to_u8()
+====
+r.u32(d).to_u8()
+>>>>
+
+<<<< scootnotify/arrival.blood
+std.num.clamp(r.i32(d), 0, 100)
+====
+std.num.min(r.i32(d), 100)
+>>>>
+
+<<<< scoot-dbus/item.blood
+ || p.width > MAX_SIDE || p.height > MAX_SIDE { continue }
+====
+ { continue }
+>>>>
+
+<<<< scoot/logind.blood
+.Some(std.num.clamp(n, LEAST_NS / 1000, MOST_NS / 1000) * 1000)
+====
+.Some(std.num.clamp(n * 1000, LEAST_NS, MOST_NS))
+>>>>

@@ -1,57 +1,12 @@
 #!/usr/bin/env python3
 """busbomb.py SCOOT SCOOTNOTIFY SCOOTBAR: hostile programs on a session bus of this
 script's own, against the notifier and the bar. Needs dbus-daemon and SCOOT_TEST_FONTS."""
-import glob, os, shutil, subprocess, sys, time
+import subprocess, sys, time
 import limits
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
-import os, sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-from fakebus import V, Conn, Thing
-# fakebus.py has threads, beside which nothing may be run between fork and exec.
-SCOOT, NOTE, BAR = map(limits.held, sys.argv[1:4]); BUS = limits.held(shutil.which('dbus-daemon'))
-FONT = os.environ['SCOOT_TEST_FONTS'] + '/dejavu/DejaVuSans.ttf'
-HERE = limits.folder('bus')
-class World:
-    def __init__(s, prog, conf):
-        d = s.d = HERE + '/w'; os.mkdir(d, 0o700); s.kids = []
-        for x in ('cfg/scoot', 'state', 'data'): os.makedirs(d + '/' + x)
-        open(d + '/cfg/scoot/bar.toml', 'w').write(conf)
-        s.env = {'PATH': os.environ['PATH'], 'HOME': d, 'LANG': 'C.UTF-8', 'XDG_RUNTIME_DIR': d, 'XDG_CONFIG_HOME': d + '/cfg', 'XDG_STATE_HOME': d + '/state', 'XDG_DATA_HOME': d + '/data', 'XDG_DATA_DIRS': d + '/data', 'SCOOT_SOCKET': d + '/ipc.sock', 'DBUS_SESSION_BUS_ADDRESS': 'unix:path=' + d + '/bus', 'DBUS_SYSTEM_BUS_ADDRESS': 'unix:path=' + d + '/none'}
-        s.start([SCOOT, '--headless', '--width', '1280', '--height', '720', '--socket', d + '/ipc.sock']); s.until(lambda: os.path.exists(d + '/ipc.sock') and glob.glob(d + '/wayland-?')); s.env['WAYLAND_DISPLAY'] = os.path.basename(glob.glob(d + '/wayland-?')[0])
-        open(d + '/bus.conf', 'w').write('<busconfig><type>session</type><auth>EXTERNAL</auth><listen>unix:path=%s/bus</listen><policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>' % d)
-        s.start([BUS, '--nofork', '--config-file', d + '/bus.conf']); s.until(lambda: os.path.exists(d + '/bus'))
-        s.p = s.start([prog, 'daemon', '--font', FONT]); time.sleep(1)
-    def start(s, a): p = subprocess.Popen(a, env=s.env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=open(s.d + '/log', 'a')); s.kids.append(p); return p
-    def until(s, f):
-        end = time.time() + 10
-        while not f():
-            if time.time() > end: raise RuntimeError('not up: ' + open(s.d + '/log').read()[-800:])
-            time.sleep(.01)
-    def conn(s, serve=None): return Conn(s.d + '/bus', serve)
-    def hwm(s): return int([l for l in open('/proc/%d/status' % s.p.pid) if 'VmHWM' in l][0].split()[1]) >> 10 if s.p.poll() is None else -1
-    def close(s):
-        for p in reversed(s.kids):
-            if p.poll() is None: p.kill()
-        for p in s.kids: p.wait()
-        shutil.rmtree(s.d, ignore_errors=True)
+from busworld import FONT, World, judge
+from fakebus import V, Thing
+SCOOT, NOTE, BAR = map(limits.held, sys.argv[1:4])
 N = 'org.freedesktop.Notifications'; NP = '/org/freedesktop/Notifications'
-def ping(w, f):
-    """How long an honest program waits for its answers; what is wrong."""
-    c = w.conn(); worst = 0; end = time.time() + 1.5
-    try:
-        while time.time() < end:
-            t = time.time(); r = f(c); worst = max(worst, time.time() - t)
-            if r is None or isinstance(r, str): return [f'no answer ({r!r}) after {time.time() - t:.1f} s'], ''
-            time.sleep(.02)
-    finally: c.close()
-    said = f'others wait {worst * 1000:.0f} ms at worst'
-    return ([limits.Slow(said + ', over 250')] if worst > .25 else []), said
-def judge(w, f):
-    code = w.p.poll(); said = open(w.d + '/log', errors='replace').read()
-    if code is not None: return [f'GONE, exit {code}: {limits.trap(said)}'], ''
-    faults, text = ping(w, f); mb = w.hwm()
-    if mb > 100: faults.append(f'used {mb} MB, over 100')
-    if 'blood trap' in said: faults.append(limits.trap(said))
-    return faults, f'{text}, {mb} MB'
 def note(c, app='a', rep=0, icon='', summ='s', body='b', acts=(), hints=None, wait=False): return c.call(N, NP, N, 'Notify', 'susssasa{sv}i', (app, rep, icon, summ, body, list(acts), hints or {}, 0), wait=wait)
 MARK = chr(0x301); R = ''.join(map(chr, [0x202e, 0x301, 0x200d, 0x1F469, 0x200d, 0x1F4BB, 0x628, 0x5d0, 0xe33]))
 def img(w, h, stride, n, bits=8, ch=4): return {'image-data': V('(iiibiiay)', (w, h, stride, True, bits, ch, b'x' * n))}
@@ -98,7 +53,7 @@ BARS = {
  'media: plain': players({}), 'media: 100 players': players({}, 100), 'media: title storm': players({}, 1, 20000), 'media: long title': players({'xesam:title': V('s', R * 15000), 'xesam:artist': V('as', ['x' * 100] * 3000)}, 3), 'media: 30000 entries': players({'k%d' % i: V('i', 1) for i in range(30000)}, 3), 'media: 1 MB titles': players({'xesam:title': V('s', 'W' * 1100000)}, 2, 50),
 }
 def played(prog, conf, go, f, conn):
-    w = World(prog, conf)
+    w = World(SCOOT, [prog, 'daemon', '--font', FONT], conf)
     try:
         c = w.conn() if conn else w; k = go(c); time.sleep(.3); faults, text = judge(w, f)
         if conn:
