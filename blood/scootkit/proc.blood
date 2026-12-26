@@ -174,7 +174,8 @@ priv fn spawn(argv: [str], extra: [str], piped: bool, fed: i32, files: [i32], ti
     let pid: i32 = 0
     scootkit.sys.any_pages()
     let ours = if most > 0 { scootkit.sys.have_files(most) } else { 0 }
-    let code = if has_low(steps) { begin_low(mut pid, argv[0], args.raw, env.raw, steps, folder, ties == .Apart) } else { begin_usual(mut pid, program, args.raw, env.raw, steps, folder, ties == .Apart) }
+    let code = if has_low(steps) { begin_low(mut pid, argv[0], args.raw, env.raw, steps, folder, ties == .Apart) } else { NO_WAY }
+    if code == NO_WAY { code = begin_usual(mut pid, program, args.raw, env.raw, steps, folder, ties == .Apart) }
     if ours > 0 { let _ = scootkit.sys.have_files(ours) }
     scootkit.sys.small_pages()
     if theirs >= 0 { std.os.close_quiet(std.os.from_raw(theirs)) }

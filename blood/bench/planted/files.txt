@@ -1,7 +1,7 @@
 # Files whose close or first read never ends: a client has whoever closes or reads them wait.
 # Those marked @files need a disk that a program plays (/dev/fuse and `unshare`), and sudo for a user of its own.
 program: scoot
-by: ONLY=gamma,keymap,unasked,connection,ending,starting,urgent $PYTHON bench/hostile/stuck-files.py $PROGRAM
+by: ONLY=gamma,keymap,unasked,connection,ending,starting,barred,urgent $PYTHON bench/hostile/stuck-files.py $PROGRAM
 
 <<<< scoot/server.blood  # what a request brought is closed by the one who draws
         s.closer.take(fd)
@@ -133,9 +133,9 @@ true {
 >>>>
 
 <<<< scootkit/begin.blood  # a program that starts waits for files of others to close @files
-    let ok = Begin.close_range(LOW.to_u32(), 0xffff_ffff, 2) == 0
+Begin.close_range(LOW.to_u32(), 0xffff_ffff, 2)
 ====
-    let ok = Begin.close_range(LOW.to_u32(), 0xffff_ffff, 6) == 0
+Begin.close_range(LOW.to_u32(), 0xffff_ffff, 6)
 >>>>
 
 <<<< scootkit/begin.blood  # a program that is started gets no group of its own
@@ -155,9 +155,33 @@ true {
 >>>>
 
 <<<< scootkit/begin.blood  # a program that is not there counts as started
-        if ok { tell(plan, if barred { 13 } else { 2 }); return 127 }
+        if ok { return tell(plan, if barred { 13 } else { 2 }) }
 ====
         if ok { return 127 }
+>>>>
+
+<<<< scootkit/begin.blood  # nobody asks whether the kernel gives a child its own table
+            if !able { let_low_go() }
+====
+            let _ = able
+>>>>
+
+<<<< scootkit/begin.blood  # a yes that is none is believed @files
+    std.bytes.load_u32_le(status, 0).to_i32() == std.os.EBADF << 8
+====
+    std.bytes.load_u32_le(status, 0).to_i32() != 127 << 8
+>>>>
+
+<<<< scootkit/proc.blood  # where the kernel refuses a child its own table nothing starts
+    if code == NO_WAY { code
+====
+    if code == NO_WAY && !has_low(steps) { code
+>>>>
+
+<<<< scootkit/begin.blood  # where a process may have 300 files programs wait for those of others @files
+priv const LEAST_FILES: u64 = 256
+====
+priv const LEAST_FILES: u64 = 512
 >>>>
 
 <<<< scoot/main.blood  # nothing keeps the low numbers for what is started @files
