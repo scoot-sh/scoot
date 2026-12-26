@@ -329,13 +329,6 @@ if index >=
     if !(w.guard.state is .Closing) { return }
 >>>>
 
-<<<< scoot/obey.blood  # a picture asked for as the session locks shows it
-            s.world.settle()
-            if s.world.changed { s.paint() }
-====
-            if s.world.changed { s.paint() }
->>>>
-
 <<<< scoot/outputs.blood  # behind the lock a dark screen keeps the session
 { w.outputs[o].powered || w.guard.is_shut() }
 ====
@@ -488,4 +481,32 @@ if !s.toasts.allows(source) { return .Ok { locked: false } }
 <<<< scoot-greet/trim.blood  # so is the list of sessions
     g.trim.listed_at = scootui.draw.geom.NONE
 ====
+>>>>
+
+<<<< scoot/server.blood  # a screenshot that comes with the lock shows the session
+    // Requests after what clients said, so an answer is of the newest state.
+    s.world.settle()
+====
+    // Requests after what clients said, so an answer is of the newest state.
+>>>>
+
+<<<< scoot/server.blood  # who films gets the frame from before the lock
+    if s.world.changed { s.paint() }
+    if s.world.any_due() { s.recall() }
+====
+    if s.world.changed && !s.world.any_due() { s.paint() }
+    if s.world.any_due() { s.recall() }
+>>>>
+
+<<<< scoot/locker.blood  # a key of a virtual keyboard stays down when the session is shut without a locker
+    if !s.world.guard.is_shut() { s.unhand_devices() }
+====
+>>>>
+
+<<<< scoot/stage.blood  # on a screen too, who films gets the frame from before the lock
+    if s.world.changed { s.paint() }
+    if s.world.any_due() { s.recall() }
+====
+    if s.world.changed && !s.world.any_due() { s.paint() }
+    if s.world.any_due() { s.recall() }
 >>>>
