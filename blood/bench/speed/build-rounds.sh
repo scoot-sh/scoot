@@ -13,20 +13,28 @@ rust=$1 blood=$2 save=$3 short=${4:-}
 export TARGET=${TARGET:-$rust/target} LIMIT=880
 rounds=5 whole=3 few=3
 [ -z "$short" ] || rounds=1 whole=1 few=1
+# What one does most comes first. Three are plenty where one takes minutes.
 plan() {
     local r k
-    for r in $(seq $whole); do echo "rust suite-nothing long"; echo "blood suite-nothing"; done
-    # Three are plenty where one takes minutes.
-    for r in $(seq $whole); do for k in same leaf shared; do echo "rust suite-$k long"; echo "blood suite-$k"; done; done
+    for r in $(seq $whole); do echo "rust fast-nothing"; echo "blood fast-nothing"; echo "rust programs-nothing long"; echo "blood programs-nothing"; done
+    for r in $(seq $rounds); do for k in same leaf scoot shared apps; do
+        echo "rust fast-$k"
+        echo "blood fast-$k"
+        [ "$r" -gt "$few" ] || echo "rust programs-$k long"
+        echo "blood programs-$k"
+    done; done
     echo "- drop"
-    for r in $(seq $whole); do echo "rust fast-nothing long"; echo "blood programs-nothing"; echo "blood fast-nothing"; done
-    for r in $(seq $rounds); do for k in same leaf apps shared scoot; do echo "rust fast-$k"; echo "blood programs-$k"; echo "blood fast-$k"; done; done
-    [ -n "$short" ] || { echo "rust programs-nothing long"; for r in $(seq $few); do for k in leaf apps shared scoot; do echo "rust programs-$k long"; done; done; }
+    for r in $(seq $whole); do echo "rust suite-nothing long"; echo "blood suite-nothing"; done
+    for r in $(seq $whole); do for k in same leaf shared; do echo "rust suite-$k long"; echo "blood suite-$k"; done; done
     echo "- drop"
     # The first of each builds all, and is kept as bar-first.
     for r in $(seq $((rounds + 1))); do echo "rust bar-leaf"; echo "blood bar-leaf"; done
     echo "- drop"
 }
+# Cargo goes by the dates of files: an edit for one way to build would be built the other way too.
+# So what ships has sources and a folder of its own.
+ship=$rust-ship
+[ -d "$ship" ] || { mkdir "$ship"; tar -C "$rust" --exclude ./target --exclude ./.git -cf - . | tar -C "$ship" -xf -; }
 steps=$save.steps
 touch "$steps"
 n=0
@@ -34,14 +42,16 @@ while read -r who step long; do
     n=$((n + 1))
     [ "$n" -gt "$(wc -l <"$steps")" ] || continue
     if [ "$step" = drop ]; then
-        rm -rf "$TARGET" "$TARGET-desk" "$blood/.blood-times/whole" "$blood/.blood-times/fast"
+        rm -rf "$TARGET" "$TARGET-ship" "$TARGET-desk" "$blood/.blood-times/whole" "$blood/.blood-times/fast"
         echo "$who $step" >>"$steps"
         continue
     fi
+    from=$rust target=$TARGET
+    case "$who $step" in "rust programs-"*) from=$ship target=$TARGET-ship ;; esac
     for try in 1 2 3 4 5 6; do
         r=0
         # shellcheck disable=SC2086 # Several words.
-        WHO=$who ${TURN:-} python3 "$here/build-times.py" "$rust" "$blood" "$save" "$step" </dev/null || r=$?
+        WHO=$who TARGET=$target ${TURN:-} python3 "$here/build-times.py" "$from" "$blood" "$save" "$step" </dev/null || r=$?
         # 75: not done yet, or not run.
         [ $r = 75 ] || break
         sleep 5
