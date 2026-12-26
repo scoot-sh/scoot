@@ -7,6 +7,8 @@ WANTED = []
 PLACES = []
 # As far as a ring reaches beyond its window, in the output's own pixels at scale 1.
 RING = 8
+# And its shadow.
+SHADOW = 32
 
 
 def wanted(f): WANTED.append(f); return f
@@ -150,7 +152,7 @@ def and_is_as_large_as_it_drew(x):
 def what_it_drew_for_the_older_size(x):
     """The same."""
     all = rects(x, apart(x), ('rust', 'blood'))
-    return (lambda px, py: any(l - RING <= px <= r + RING and t - RING <= py <= b + RING for l, t, r, b in all)) if all else None
+    return (lambda px, py: any(l - SHADOW <= px <= r + SHADOW and t - SHADOW <= py <= b + SHADOW for l, t, r, b in all)) if all else None
 
 
 @wanted
