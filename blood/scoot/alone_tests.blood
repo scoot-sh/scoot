@@ -3,13 +3,13 @@ namespace scoot.server
 
 /// A folder with a `scootlock` that does what `script` says, and notes each
 /// start in `ran`.
-priv fn locker(script: str) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { std.sys.IoError } {
+fn locker(script: str) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { std.sys.IoError } {
     let dir = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("lock")?)
     does(dir, script)?
     dir
 }
 
-priv fn does(dir: str, script: str) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { std.sys.IoError } {
+fn does(dir: str, script: str) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { std.sys.IoError } {
     let path = "${dir}/scootlock"
     std.sys.Fs.write_atomic(path, std.bytes.of_str("#!/bin/sh\necho \"$$1\" >> ${dir}/ran\n${script}\n"))?
     let c = scootkit.proc.start(["chmod", "755", path.clone()], [], false) ?? return
@@ -58,8 +58,10 @@ test "a locker is tried before it is relied on, and again when it or the setting
         let dir = locker("echo 'scootlock: the checker is gone'; exit 1")?
         let r = room("[lock]\ncommand = [\"${dir}/scootlock\", \"--font\", \"a b\"]\n")?
         let now = std.sys.Clock.now()
-        r.house.server.look_at_locker(true, now)
+        // While nobody knows, the machine is held.
         assert !r.house.server.locks_before_sleep()
+        r.house.server.look_at_locker(true, now)
+        assert r.house.server.locks_before_sleep() && r.house.server.tries_locker()
         r.tried()
         assert r.house.server.trial.fit == .Fails("the checker is gone")
         assert !r.house.server.locks_before_sleep() && !r.house.server.world.guard.is_shut() && r.house.server.children.is_empty()
@@ -85,7 +87,7 @@ test "a locker is tried before it is relied on, and again when it or the setting
         assert r.house.server.trial.child.pid != 0 && r.house.server.trial.fit is .Unknown
         later(1)
         r.house.run()
-        assert r.house.server.trial.fit is .Fails(_) && r.house.server.children.len() == 1
+        assert r.house.server.trial.fit is .Fails(_) && !r.house.server.locks_before_sleep() && r.house.server.children.len() == 1
         // It is gone, and nobody had to wait for that.
         over(r.house.server.children[0].pid)
         r.house.server.bury()

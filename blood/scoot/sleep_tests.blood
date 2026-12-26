@@ -27,11 +27,13 @@ priv struct Bed {
     starts: u8 = 0
     nights: u8 = 0
     lapses: u8 = 0
+    /// A locker was tried already, or is.
+    tried: bool = false
     wrong: str = ""
 }
 
 @derive(Copy, Show)
-priv enum Act { BusUp, BusDown, Yes, No, Falls, Sleeps, Wakes, Company(bool), OursLocks, OtherLocks, OursDies, KeeperDies, Drawn, Unlock, Want, Wait }
+priv enum Act { BusUp, BusDown, Yes, No, Falls, Sleeps, Wakes, Company(bool), OursLocks, OtherLocks, OursDies, KeeperDies, Drawn, Unlock, Want, Try, Works, Unfit, Wait }
 
 priv struct Bedroom {}
 
@@ -56,12 +58,13 @@ priv fn Bed.does(mut b: Bed) {
             }
             .Start => {
                 if b.lock != .Open && b.kept { b.wrong = "a second locker" }
+                if b.s.trying && (!falling || b.machine is .Falling { since } && b.knew && b.now < since + MOST / 10 * 4) { b.wrong = "a locker that is still being tried" }
                 b.starting = true
                 b.starts += 1
             }
             .Shut { late } => {
                 if !(b.lock is .Open) { b.wrong = "shut twice" }
-                if late && b.machine is .Falling { since } && b.now < since + MOST / 2 { b.wrong = "gave the locker no time" }
+                if late && b.knew && b.machine is .Falling { since } && b.now < since + MOST / 2 { b.wrong = "gave the locker no time" }
                 b.lock = .Closing
                 b.kept = false
             }
@@ -74,7 +77,7 @@ impl verify.Model<Bed, Act> for Bedroom {
     fn init(_m: Bedroom, mut out: Vec<Bed>) { for wanted in [true, false] { out.push(Bed { s: Sleep { wanted, most: MOST } }) } }
 
     fn actions(_m: Bedroom, _b: Bed, mut out: Vec<Act>) {
-        for a in [Act.BusUp, .BusDown, .Yes, .No, .Falls, .Sleeps, .Wakes, .Company(true), .Company(false), .OursLocks, .OtherLocks, .OursDies, .KeeperDies, .Drawn, .Unlock, .Want, .Wait] { out.push(a) }
+        for a in [Act.BusUp, .BusDown, .Yes, .No, .Falls, .Sleeps, .Wakes, .Company(true), .Company(false), .OursLocks, .OtherLocks, .OursDies, .KeeperDies, .Drawn, .Unlock, .Want, .Try, .Works, .Unfit, .Wait] { out.push(a) }
     }
 
     fn step(_m: Bedroom, from: Bed, a: Act) -> Option<Bed> {
@@ -117,6 +120,17 @@ impl verify.Model<Bed, Act> for Bedroom {
             // Who has the password may; waking locks again.
             .Unlock => { if !(b.lock is .Closed) || !b.kept { return .None }; b.lock = .Open; b.kept = false; b.delayed = false }
             .Want => { if b.lapses == 2 { return .None }; b.lapses += 1; b.s.wanted = !b.s.wanted }
+            // Tried by day, over at any time.
+            .Try => { if b.tried || !b.s.wanted || b.s.falls() { return .None }; b.tried = true; b.s.trying = true }
+            .Works => { if !b.s.trying { return .None }; b.s.trying = false }
+            .Unfit => {
+                if !b.s.trying { return .None }
+                b.s.trying = false
+                b.s.wanted = false
+                if b.s.falls() { b.s.hear(.Unfit, b.now) }
+                // Nothing is locked with it, but a lock that has begun is awaited.
+                if b.starts == 0 && b.lock is .Open { b.knew = false; b.delayed = false }
+            }
             .Wait => {
                 let next = b.s.wakes()
                 if next is .None && b.machine is .Falling { since } && b.now < since + MOST { next = .Some(since + MOST) }
@@ -126,7 +140,7 @@ impl verify.Model<Bed, Act> for Bedroom {
             }
         }
         b.does()
-        if a is .Wakes && b.bus && b.s.wanted && !b.kept && !b.starting { b.wrong = "awake, and nobody locks" }
+        if (a is .Wakes || a is .Works && b.machine is .Up && b.s.woke) && b.bus && b.s.wanted && !b.s.trying && !b.kept && !b.starting { b.wrong = "awake, and nobody locks" }
         // By day only what lasts counts.
         if b.machine is .Up && !b.s.falls() { b.now = 0 }
         .Some(b)
@@ -147,8 +161,8 @@ impl verify.Model<Bed, Act> for Bedroom {
 
 impl verify.Named<Act> for Bedroom { fn action_name(_m: Bedroom, a: Act) -> str { "${a}" } }
 
-test "in any order, the machine sleeps only when nothing is to be seen, and is never kept up" {
-    assert prove.walked(prove.walk<Bedroom, Bed, Act>(Bedroom {})) == "42626 states"
+test "in any order, the machine sleeps only when nothing is to be seen or its time is nearly up, and is never kept up" {
+    assert prove.walked(prove.walk<Bedroom, Bed, Act>(Bedroom {})) == "166252 states"
 }
 
 const OPEN: Seen = Seen { shut: false, closed: false, alone: false }
@@ -190,4 +204,32 @@ test "whoever else locks has a moment to, and no second locker comes" {
     assert s.next(Seen { shut: true, closed: true, alone: false }, 6_000) == .LetGo
     s.hear(.Woke, 9_000)
     assert s.next(Seen { shut: true, closed: true, alone: false }, 9_000) == .Ask
+}
+
+test "a locker that is still being tried holds the machine, and is started when there is no more time to wait" {
+    for ends in [Option<bool>.None, .Some(true), .Some(false)] {
+        let s = Sleep { wanted: true, trying: true }
+        s.hear(.Ready, 0)
+        assert s.next(OPEN, 0) == .Ask
+        s.hear(.Got, 0)
+        s.hear(.Falls, 0)
+        s.hear(.Company(false), 1)
+        assert s.next(OPEN, 1) == .Nothing && s.wakes() == .Some(2_000_000_000)
+        s.trying = ends is .None
+        s.wanted = ends != .Some(false)
+        if ends == .Some(false) { s.hear(.Unfit, 2) }
+        match ends {
+            .None => { assert s.next(OPEN, 1_999_999_999) == .Nothing && s.next(OPEN, 2_000_000_000) == .Start && s.wakes() == .Some(3_500_000_000) }
+            .Some(true) => { assert s.next(OPEN, 2) == .Start && s.next(OPEN, 2) == .Nothing }
+            .Some(false) => { assert s.next(OPEN, 2) == .LetGo && s.next(OPEN, 2) == .Nothing && s.wakes() is .None }
+        }
+    }
+    // It slept before that was known: whoever wakes it finds it locked.
+    let s = Sleep { wanted: true, trying: true }
+    s.hear(.Ready, 0)
+    s.hear(.Falls, 0)
+    s.hear(.Woke, 1)
+    assert s.next(OPEN, 1) == .Ask && s.next(OPEN, 1) == .Nothing
+    s.trying = false
+    assert s.next(OPEN, 2) == .Start
 }

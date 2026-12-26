@@ -257,3 +257,42 @@ if q.cancel.holds(x, y) { .Some(.Sure) } else if q.sure.holds(x, y) { .Some(.Can
 ====
                 g.flow.empty()
 >>>>
+
+# The lock before the machine sleeps, while the locker is still being tried.
+
+<<<< scoot/locker.blood  # nobody waits for the trial
+(s.trial.fit is .Fits || s.tries_locker())
+====
+s.trial.fit is .Fits
+>>>>
+
+<<<< scoot/logind.blood  # a locker that is being tried is taken for one that works
+    l.sleep.trying = s.tries_locker()
+====
+>>>>
+
+<<<< scoot/logind.blood  # nobody hears that it does not work
+    if l.sleep.falls() && s.locker_is_unfit() { l.sleep.hear(.Unfit, now) }
+====
+>>>>
+
+<<<< scoot/sleep.blood  # the trial is waited for until the locker has no time left
+s.most / 10 * 4
+====
+s.most / 10 * 8
+>>>>
+
+<<<< scoot/sleep.blood  # it wakes during the trial, and nobody locks after it
+    if s.woke && !(s.wanted && s.trying) {
+        s.woke = false
+        if s.wanted && (!seen.shut || seen.alone) { return .Start }
+====
+    if s.woke {
+        s.woke = false
+        if s.wanted && !s.trying && (!seen.shut || seen.alone) { return .Start }
+>>>>
+
+<<<< scootui/shell.blood  # a key that was told stays in memory
+            if n is .Key { .. } { sh.news[sh.told - 1] = .Key { keysym: 0, held: false } }
+====
+>>>>
