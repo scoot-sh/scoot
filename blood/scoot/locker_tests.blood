@@ -2,6 +2,7 @@
 namespace scoot.server
 
 const LOCK: u32 = 14
+priv const F5: u32 = 63
 
 /// What a locker without pictures says.
 fn locks() -> Vec<u8> {
@@ -34,6 +35,8 @@ test "behind a lock only what may be done is done" {
         assert said.contains("true")
         assert r.house.asks("{\"type\":\"action\",\"action\":\"toggle_floating\"}")?.contains("refused: the session is locked")
         assert !r.house.asks("{\"type\":\"action\",\"action\":\"lock\"}")?.contains("error")
+        r.house.server.toasts.enable = false
+        assert r.house.asks("{\"type\":\"toast\",\"source\":\"volume\"}")?.contains("true")
         r.tap(Q)
         r.house.server.spin(.Hand, click(-1))
         assert r.house.server.children.is_empty()
@@ -97,6 +100,10 @@ test "the last light goes out once the session is locked, or its locker is gone"
         r.house.server.power(1, false)
         r.says(locks())
         assert !r.house.server.world.outputs[0].powered && r.house.server.dark.is_empty()
+        // Locked already: at once.
+        r.house.server.power(1, true)
+        r.house.server.power(1, false)
+        assert !r.house.server.world.outputs[0].powered && r.house.server.dark.is_empty()
         r.says(unlocks())
         r.house.server.power(1, true)
         // A locker that ends without a lock: off all the same.
@@ -112,4 +119,95 @@ test "the last light goes out once the session is locked, or its locker is gone"
         assert !r.house.server.world.outputs[0].powered
         r.close()
     } } }
+}
+
+test "behind a lock no program hears of its shortcut, and the key is the locker's" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("[global_shortcuts]\n\"a:b\" = \"F5\"\n")?
+        r.house.server.shortcuts.register("a", "b", .None, .None, 1, r.house.server.config_grab("a", "b"))?
+        r.house.server.press(F5, true)
+        assert r.house.server.hands.taken.len() == 1
+        r.house.server.press(F5, false)
+        let _ = r.heard()
+        r.says(locks())
+        // With no program behind it, it is forgotten in each turn.
+        r.house.server.shortcuts.register("a", "b", .None, .None, 1, r.house.server.config_grab("a", "b"))?
+        r.house.server.press(F5, true)
+        assert r.house.server.world.guard.is_shut() && !r.house.server.shortcuts.is_empty() && r.house.server.hands.taken.is_empty() && r.house.server.hands.kept.is_empty()
+        r.house.server.press(F5, false)
+        r.says(unlocks())
+        r.house.server.shortcuts.register("a", "b", .None, .None, 1, r.house.server.config_grab("a", "b"))?
+        r.house.server.press(F5, true)
+        assert r.house.server.hands.taken.len() == 1
+        r.house.server.press(F5, false)
+        r.close()
+    } }
+}
+
+test "a picture that is asked for just as the session locks shows nothing of it" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("")?
+        let before = r.corner()
+        r.house.server.world.shut()
+        let _ = r.house.server.obey(1, .Screenshot { output: .None, cursor: .Some(false) })?
+        assert before != 0xffff_0000 && r.corner() == 0xffff_0000
+        r.close()
+    } }
+}
+
+test "a screen that is off keeps no picture of the session once that is locked" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("")?
+        let before = r.corner()
+        r.house.server.power(1, false)
+        assert !r.house.server.world.outputs[0].powered && r.corner() == before
+        r.house.server.world.shut()
+        r.house.server.world.settle()
+        r.house.server.paint()
+        assert before != 0xffff_0000 && r.corner() == 0xffff_0000
+        r.close()
+    } }
+}
+
+test "a session that is shut with nobody to open it gets a locker at once, and one that is asked for" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("[lock]\ncommand = [\"sleep\", \"30\"]\n[binds]\nl = \"lock\"\n")?
+        let l = r.house.server.binds.find(0, .Key { symbol: 0x6c }) ?? 0
+        assert r.house.server.binds.at(l).action is .Lock && r.house.server.alone_until() is .None && !r.house.server.expects_locker() && r.house.server.may_fire(l)
+        r.house.server.world.shut()
+        // Nothing else may happen that would wake the server.
+        assert r.house.server.alone_until() is .Some(_) && r.house.server.may_fire(l)
+        r.house.run()
+        assert r.house.server.children.len() == 1
+        r.says(locks())
+        assert !r.house.server.world.guard.is_abandoned() && !r.house.server.may_fire(l)
+        // It has the lock, and may still open more connections.
+        assert r.house.server.locker is .None && r.house.server.expects_locker()
+        r.says(unlocks())
+        assert !r.house.server.expects_locker()
+        r.close()
+    } }
+}
+
+test "behind a lock a swipe moves nothing, whenever it began" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let far = scoot.gesture.Step.Move { dx: 0.0, dy: 0.0 - 200.0, scale: 1.0, turn: 0.0 }
+        // Locked before it begins, while it moves, before it ends, and never.
+        for when in 0..4 {
+            let r = room("")?
+            r.has_pointer()
+            if when == 0 { r.house.server.world.shut() }
+            r.house.server.touchpad(.Swipe, .Begin { fingers: 3 }, 0)
+            assert (r.house.server.swiped is .Ours) == (when > 0)
+            if when == 1 { r.house.server.world.shut() }
+            for at in 1u32..5 { r.house.server.touchpad(.Swipe, far, at * 10) }
+            if when == 1 { assert r.house.server.swiped is .Nobodys }
+            if when == 2 { r.house.server.world.shut() }
+            r.house.server.touchpad(.Swipe, .End { cancelled: false }, 60)
+            r.house.server.world.settle()
+            let active = if r.house.server.world.layout.workspaces(scoot_core.OutputId { n: 1 }) is .Some(x) { x.active } else { 9 }
+            assert "${when} ${active}" == "${when} ${if when == 3 { "1" } else { "0" }}"
+            r.close()
+        }
+    } }
 }

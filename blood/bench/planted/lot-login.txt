@@ -309,3 +309,173 @@ s.most / 10 * 8
         let moved = !g.trim.list.rect.is_empty()
         g.trim.list.rect = scootui.draw.geom.NONE
 >>>>
+
+<<<< scoot/hands.blood  # behind the lock a program hears of its shortcut
+    if s.world.guard.is_shut() { return false }
+    if s.awaits_lock() {
+====
+    if s.awaits_lock() {
+>>>>
+
+<<<< scoot/lists.blood  # behind the lock a bar changes the workspace
+if w.guard.is_shut() || index >=
+====
+if index >=
+>>>>
+
+<<<< scoot/lock.blood  # covered, though what was drawn is from before the lock
+    if !(w.guard.state is .Closing) || w.moved { return }
+====
+    if !(w.guard.state is .Closing) { return }
+>>>>
+
+<<<< scoot/obey.blood  # a picture asked for as the session locks shows it
+            s.world.settle()
+            if s.world.changed { s.paint() }
+====
+            if s.world.changed { s.paint() }
+>>>>
+
+<<<< scoot/outputs.blood  # behind the lock a dark screen keeps the session
+{ w.outputs[o].powered || w.guard.is_shut() }
+====
+{ w.outputs[o].powered }
+>>>>
+
+<<<< scoot/alone.blood  # shut, and nothing wakes the server to start a locker
+if s.world.guard.is_abandoned() && !s.relock.on { .Some(0) } else { s.relock.wakes() }
+====
+s.relock.wakes()
+>>>>
+
+<<<< scoot/berth.blood  # the locker that has the lock may open no more connections
+(s.locker is .Some(_) || s.world.guard.is_shut())
+====
+s.locker is .Some(_)
+>>>>
+
+<<<< scoot/hands.blood  # the lock key starts no locker once the first is gone
+.Lock => s.world.guard.is_abandoned()
+====
+.Lock => false
+>>>>
+
+<<<< scoot/idle.blood  # what is locked asks for the lock again
+if w.idle.own is .Some(x) && !w.guard.is_shut() && x.due(w.idle) is .Some(at)
+====
+if w.idle.own is .Some(x) && x.due(w.idle) is .Some(at)
+>>>>
+
+<<<< scoot/lane.blood  # behind the lock the screen reads a program's buffer
+let locked = w.guard.is_shut()
+====
+let locked = false
+>>>>
+
+<<<< scoot/lists.blood  # behind the lock a bar closes and changes windows
+    if w.guard.is_shut() { return }
+    let .Some(i) = w.window_at(slot.to_u64())
+====
+    let .Some(i) = w.window_at(slot.to_u64())
+>>>>
+
+<<<< scoot/lock.blood  # another locker takes over, and all are told of a lock once more
+    let news = !w.guard.is_shut()
+====
+    let news = true
+>>>>
+
+<<<< scoot/token.blood  # behind the lock a token brings a window forward
+    if w.guard.is_shut() { return }
+    if w.window_of(c, s)
+====
+    if w.window_of(c, s)
+>>>>
+
+<<<< scoot/window.blood  # behind the lock a window goes to another screen
+if w.guard.is_shut() || output.id == 0
+====
+if output.id == 0
+>>>>
+
+<<<< scoot/travel.blood  # windows move behind the lock
+w.motion.begin(w.idle.now, !w.guard.is_shut())
+====
+w.motion.begin(w.idle.now, true)
+>>>>
+
+<<<< scoot/touchpad.blood  # a swipe begins behind the lock
+rules.does_any() && !s.world.guard.is_shut() &&
+====
+rules.does_any() &&
+>>>>
+
+<<<< scoot/touchpad.blood  # a swipe goes on behind the lock
+if s.world.guard.is_shut() || s.world.output_at(output) is .None
+====
+if s.world.output_at(output) is .None
+>>>>
+
+<<<< scoot/touchpad.blood  # a swipe that ends behind the lock changes the workspace
+    if s.world.guard.is_shut() { return .None }
+
+====
+>>>>
+
+<<<< scoot/xpick.blood  # behind the lock an X client drags
+if w.guard.is_shut() { "the session is locked" } else if
+====
+if
+>>>>
+
+<<<< scoot/xwindow.blood  # a command that ends behind the lock brings its window forward
+    if w.guard.is_shut() { return }
+    // The first to ask
+====
+    // The first to ask
+>>>>
+
+<<<< scoot/stack.blood  # windows behind the lock draw on
+let hidden = w.guard.is_shut() &&
+====
+let hidden = false &&
+>>>>
+
+<<<< scoot/seat.blood  # an input method hears which keys are down behind the lock
+if w.guard.is_shut() { w.say_mods() } else { w.grab_mods(w.ime.client, w.ime.grab) }
+====
+w.grab_mods(w.ime.client, w.ime.grab)
+>>>>
+
+<<<< scoot/seat.blood  # a press on the lock takes the keyboard from the panel that had it
+    if w.guard.is_shut() { return }
+    let hit =
+====
+    let hit =
+>>>>
+
+<<<< scoot/locker.blood  # a screen that is switched off behind the lock stays on
+if s.options.idle == 0 || s.world.guard.is_shut()
+====
+if s.options.idle == 0
+>>>>
+
+<<<< scoot/reload.blood  # behind the lock a new file starts commands
+} else if s.world.guard.is_shut() {
+            shut = true
+====
+} else if false {
+            shut = true
+>>>>
+
+<<<< scoot/reload.blood  # what a file says behind the lock is taken for done
+if shut || s.world.guard.is_shut() {
+====
+if shut {
+>>>>
+
+<<<< scoot/obey.blood  # a toast that is turned off is told that nothing is locked
+if !s.toasts.allows(source) { return .Ok { locked: s.world.guard.is_shut() } }
+====
+if !s.toasts.allows(source) { return .Ok { locked: false } }
+>>>>

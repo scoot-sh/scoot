@@ -87,3 +87,23 @@ test "a window comes in as pixman would mix it" {
     assert weight_of(0.265625f32) == 68 && weight_of(0.984375f32) == 252 && weight_of(-1.0f32) == 0 && weight_of(2.0f32) == 255
     assert scoot.paint.less(0xff80_4001, 127) == 0x7f40_2000 && scoot.paint.less(0xff80_4001, 255) == 0xff80_4001
 }
+
+test "behind a lock nothing moves, as nobody would see it" {
+    let e = up()
+    e.w.set_layout(scoot_core.Config { gap: 12, column_widths: [0.5], default_column_width: 0 })
+    let (s, x, _) = e.g.open(mut e.w)
+    e.w.settle()
+    e.g.show(mut e.w, s, x, BIG)
+    e.w.settle()
+    e.w.set_motion(linear())
+    e.w.settle()
+    for shut in [false, true] {
+        if shut { e.w.shut(); e.w.settle() }
+        e.w.advance((if shut { 900 } else { 400 }) * MS)
+        e.w.advance((if shut { 901 } else { 401 }) * MS)
+        let _ = e.w.act(.MoveColumn { dir: if shut { .Right } else { .Left } })
+        e.w.settle()
+        assert e.w.motion.is_still() == shut
+    }
+    e.w.tidings.clear()
+}
