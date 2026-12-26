@@ -1,0 +1,142 @@
+/// Programs that draw, a GPU, screens, the seat and the pointer at random, against
+/// drivers and a card that keep books. As in card_storm_tests.blood STORM, STORM_STEPS
+/// and STORM_TRACE play others, longer ones, and tell what was asked of the card;
+/// STORM_WAYS=1 says how often a screen was fed in each way.
+namespace scoot.server
+
+bundle Backdrop = { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot.easel.Doors, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.seatd.Pretends, std.Unsafe }
+
+/// The next that asks how it went hears that the GPU is lost.
+priv fn lose_gpu() needs { std.Unsafe } { let s = scoot.easel.shop(); s.error = 0x0507; s.keep() }
+
+/// Something happens.
+priv fn Scene.step(mut c: Scene, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, clock: std.sync.Shared<std.sync.Mutex<u64>>, mut tape: std.Tape) needs { Boards } fails { std.os.Errno } {
+    let what = tape.pick(40)
+    c.did = "${c.did} ${what}"
+    std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => if b.tells { b.said.push("-- ${what}") } })
+    let n = c.programs.len()
+    match what {
+        x if x < 14 => if n > 0 { c.programs[tape.pick(n)].draws(mut tape)? }
+        x if x < 20 => c.answer(ledger, (tape.pick(7) + 1).to_u32())
+        x if x < 23 => { let (x, y) = (tape.pick(260).to_f64(), tape.pick(110).to_f64()); c.s.world.point(1, x, y) }
+        23 | 24 => if n > 0 { let i = tape.pick(n); c.programs[i].fills(!c.programs[i].full) }
+        25 => if n < 3 { c.opens(tape.pick(3) != 0, tape.pick(3) != 0)? }
+        26 => if n > 1 { let i = tape.pick(n); c.programs[i].leaves(); let _ = c.programs.try_remove(i) }
+        27 | 28 => {
+            let (i, dice) = (tape.pick(3), tape.pick(1_000_000))
+            std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.plug(i, dice) })
+            c.wires.ring()
+            c.touch(ledger, [false, false, false, true])
+        }
+        29 | 30 => if c.asleep { c.come_back(ledger) } else { c.leave(ledger, tape.pick(2) == 0, tape.pick(1_000_000)) }
+        31 => { let o = tape.pick(c.s.world.outputs.len()); let (id, on) = (c.s.world.outputs[o].id, c.s.world.outputs[o].powered); c.s.shine(id, !on) }
+        32 => {
+            let s = scoot.drm.SIZES[tape.pick(4)]
+            if c.s.tty.take() is .Some(t) { t.wish([("HDMI-A-1", (s.0 * 3, s.1 * 3))]); c.s.tty = .Some(t) }
+            c.s.match_screens()
+        }
+        33 => {
+            // The GPU may be lost just then.
+            if tape.pick(8) == 0 { lose_gpu() }
+            let odd = c.looked_at()
+            if !odd.is_empty() { std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => if b.tells { b.said.push("   WRONG ${odd}") } }) }
+            if c.odd.is_empty() { c.odd = odd }
+        }
+        // A card answers long before that.
+        34 => { c.answer(ledger, 7); std.sync.Shared.with_mutex<u64, ()>(clock, { mut t => t += 3_100_000_000 }) }
+        36 => { let o = c.s.world.outputs[tape.pick(c.s.world.outputs.len())].id; let _ = try { c.s.rescale(.Id(o), .Some((4 + tape.pick(5)).to_f64() / 4.0))?; true } catch { Refused { .. } => false } }
+        35 => if tape.pick(12) == 0 { lose_gpu() }
+        _ => {}
+    }
+    let later = tape.pick(4) * 6_000_000
+    std.sync.Shared.with_mutex<u64, ()>(clock, { mut t => t += 1 + later })
+    if later > 0 { scoot.easel.caught_up() }
+    c.turn(ledger)
+}
+
+/// One storm: what was wrong first, or nothing.
+fn screen_storm(seed: u64, turns: u64, mut ways: [u64; 4]) -> str needs { Backdrop } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
+    let tape = std.tape.fresh(seed)
+    if !scoot.easel.open(true, tape.pick(4) != 0, seed) { return "another test has the drivers" }
+    let before = open_files()
+    let (seat, room) = scoot.seatd.pretended()?
+    let books = scoot.drm.Books.new(scoot.drm.Kind { pointers: tape.pick(3) != 0, overlays: tape.pick(3) != 0, named: true, picky: tape.pick(2) == 0, balky: tape.pick(4) == 0, scale: 3 }, room.at, seed)
+    let controllers = 1 + tape.pick(3).to_u32()
+    books.add(controllers, 1 + tape.pick(3).to_u32())
+    books.plug(0, tape.pick(1_000_000) / 5 * 5 + 1)
+    let fd = scoot.tty.card_file()?
+    books.files.push(fd)
+    room.set(scoot.seatd.NEXT, fd.to_u32().to_u64())
+    let ledger = std.sync.Shared.new_mutex<scoot.drm.Books>(move books)
+    defer std.sync.Shared.release_mutex(move ledger)
+    let clock = std.sync.Shared.new_mutex<u64>(5_000_000_000)
+    defer std.sync.Shared.release_mutex(move clock)
+    let (bell, uevents) = scoot.sys.pair()?
+    let wrong = ""
+    // Whether there are dma-bufs to be had here.
+    let (file, memory) = scoot.sys.shared([0])?
+    for x in [file, memory] { if x >= 0 { scoot.sys.close(x) } }
+    provide { std.sys.Stdio.Null, std.sys.Clock.Hand(clock), scoot.drm.Kernel.Booked(ledger, room), scoot_gl.Loader.Easel } {
+        let h = house()?
+        let c = Scene { s: h.server, wires: scoot.tty.Wires { room, bell }, has_images: file >= 0 }
+        let t = scoot.tty.opened(move seat, uevents)?
+        let own = t.card_file()
+        let traces = std.sys.Env.var("STORM_TRACE") is .Some(_)
+        std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.tells = traces })
+        c.wires.files(ledger, 0)
+        c.wires.ring()
+        let (name, wide, high) = t.begins()
+        c.s.world.outputs[0].name = name
+        c.s.world.resize_output(1, wide, high)
+        c.s.tty = .Some(t)
+        let g = try { scoot.glass.Gpu.open_on(own)? } catch { scoot_gl.NoGpu { why } => return why }
+        c.s.gpu = .Some(g)
+        c.s.offer_images()
+        c.s.match_screens()
+        for i in 0..1 + tape.pick(2) { c.opens(i == 0, tape.pick(4) != 0)? }
+        for turn in 0..turns {
+            for _ in 0..14 { c.step(ledger, clock, mut tape)? }
+            if c.asleep { c.come_back(ledger) }
+            wrong = c.rest(ledger, clock, mut tape)?
+            if wrong.is_empty() { wrong = std.sync.Shared.with_mutex<scoot.drm.Books, str>(ledger, { mut b => b.compare(); std.text.join(b.wrong, "; ") }) }
+            if wrong.is_empty() { wrong = scoot.easel.wrong() }
+            if wrong.is_empty() { wrong = c.odd.clone() }
+            if wrong.is_empty() { wrong = c.judge(ledger) }
+            if !wrong.is_empty() { wrong = "${wrong}, after${c.did} (turn ${turn})"; if traces { let _ = std.sys.write_text(std.sys.Env.var("STORM_TRACE") ?? "", std.sync.Shared.with_mutex<scoot.drm.Books, str>(ledger, { mut b => std.text.join(b.said, "\n") })) ?? () }; break }
+        }
+        let now = std.sync.Shared.with_mutex<scoot.drm.Books, [u64; 4]>(ledger, { mut b => b.ways })
+        for i in 0u64..4 { ways[i] += now[i] }
+        for i in 0..c.programs.len() { c.programs[i].leaves() }
+        std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.ending = true })
+        c.s.close()
+        scoot.sys.close(h.ready)
+        std.sys.Fs.remove_tree(h.dir) ?? ()
+        if wrong.is_empty() { wrong = std.sync.Shared.with_mutex<scoot.drm.Books, str>(ledger, { mut b => if !b.wrong.is_empty() { std.text.join(b.wrong, "; ") } else if b.memory.len() + b.frames.len() > 0 { "${b.memory.len()} buffers and ${b.frames.len()} frames are left at the end" } else { "" } }) }
+        if wrong.is_empty() { wrong = scoot.easel.left() }
+        if wrong.is_empty() { wrong = scoot.easel.wrong() }
+    }
+    if room.get(scoot.seatd.NEXT) != 0 { scoot.sys.close(room.get(scoot.seatd.NEXT).to_i32()) }
+    scoot.sys.close(bell)
+    scoot.easel.close()
+    if wrong.is_empty() && open_files() != before { wrong = "${open_files()} descriptors, and there were ${before}" }
+    wrong
+}
+
+test "whatever programs, screens and seat do, a screen shows what the processor would draw" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot.easel.Doors, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.seatd.Pretends } {
+        let turns = std.text.parse_u64(std.sys.Env.var("STORM_STEPS") ?? "") ?? 4
+        let few = std.sys.Env.var("STORM") is .None
+        let bad: Vec<str> = []
+        let ways: [u64; 4] = [0; 4]
+        for seed in scoot.tty.plays([0u64, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 30, 44, 60, 115, 123, 225, 530, 920, 2738]) {
+            // A program that stops says nothing else of where.
+            if std.sys.Env.var("STORM") is .Some(_) { std.sys.Stdio.eprintln("seed ${seed}") }
+            let wrong = screen_storm(seed, turns, mut ways)?
+            if !wrong.is_empty() { bad.push("STORM=${seed}: ${wrong}") }
+            if bad.len() == 6 { break }
+        }
+        if few && bad.is_empty() && ways.any({ n => n == 0 }) { bad.push("a way to feed the screen was never taken: ${ways[0]} ${ways[1]} ${ways[2]} ${ways[3]}") }
+        if std.sys.Env.var("STORM_WAYS") is .Some(_) { bad.push("${ways[0]} ${ways[1]} ${ways[2]} ${ways[3]}") }
+        if !bad.is_empty() { std.r#test.fail_msg(std.text.join(bad, "\n")) }
+    } }
+}

@@ -11,11 +11,11 @@ fn Play.step(mut p: Play, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books
     let n = p.t.heads.len()
     match what {
         0 | 1 | 2 => { if n > 0 { p.draw(tape.pick(n), mut tape) }; p.serve(ledger, [false; 4]) }
-        3 | 4 | 5 => { let told = p.refresh(ledger, (tape.pick(7) + 1).to_u32()); p.serve(ledger, [false, false, told, false]) }
+        3 | 4 | 5 => { let told = p.wires.refresh(ledger, p.t.card.fd, (tape.pick(7) + 1).to_u32()); p.serve(ledger, [false, false, told, false]) }
         6 => {
             // An answer that never comes, and a second goes by.
             std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => for k in 0..b.crtcs.len() { b.crtcs[k].lost = true } })
-            let _ = p.refresh(ledger, 7)
+            let _ = p.wires.refresh(ledger, p.t.card.fd, 7)
             std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => for k in 0..b.crtcs.len() { b.crtcs[k].lost = false } })
             p.now += 1_100_000_000
             p.serve(ledger, [false; 4])
@@ -23,7 +23,7 @@ fn Play.step(mut p: Play, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books
         7 | 8 | 9 => {
             let (i, dice) = (tape.pick(4), tape.pick(1_000_000))
             std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.plug(i, dice) })
-            if !p.asleep || tape.pick(2) == 0 { p.ring() }
+            if !p.asleep || tape.pick(2) == 0 { p.wires.ring() }
             p.serve(ledger, [false, false, false, true])
         }
         10 | 11 => if p.asleep { p.come_back(ledger, tape.pick(4) == 0) } else { p.leave(ledger, tape.pick(2) == 0, tape.pick(2) == 0, tape.pick(1_000_000)) }
@@ -52,7 +52,7 @@ fn Play.step(mut p: Play, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books
             p.serve(ledger, [false; 4])
         }
     }
-    p.files(ledger, p.room.get(scoot.seatd.CLOSED))
+    p.wires.files(ledger, p.room.get(scoot.seatd.CLOSED))
     if p.traces {
         for h in p.t.heads {
             let line = "      ${h.name} is ${h.way.connector} on ${h.way.controller}, on ${h.on}, awake ${h.monitor.awake}, lit ${h.monitor.is_lit()}, asked ${h.monitor.is_asked()}, owed ${h.monitor.swap.owed}"
@@ -70,16 +70,6 @@ priv fn storm(seed: u64, turns: u64, traces: bool) -> str needs { Ground } fails
     // One walk in two has calls that fail.
     let trouble = if tape.pick(2) == 0 { 0 } else { [6u64, 20, 60][tape.pick(3)] }
     play(move r, [Turn.Some { trouble } for _ in 0..turns], mut tape, traces)?
-}
-
-/// These, or with STORM=N or STORM=FROM-TO those, as bench/order-storms.sh asks.
-priv fn plays(few: [u64]) -> Vec<u64> needs { std.sys.Env } {
-    let said = std.sys.Env.var("STORM") ?? ""
-    if said == "" { return few.to_vec() }
-    let ends = said.split("-")
-    let from = std.text.parse_u64(ends[0]) ?? 0
-    let to = if ends.len() < 2 { from } else { std.text.parse_u64(ends[1]) ?? from }
-    [n for n in from..std.num.max(from, to) + 1]
 }
 
 test "whatever happens to card, seat and plugs, the screens show the outputs and all is given back once" {

@@ -1,0 +1,106 @@
+/// What a card with books says to buffers that a GPU drew, and what is seen where
+/// several planes lie over each other. See card_books_tests.blood.
+namespace scoot.drm
+
+/// "struct drm_format_modifier_blob": two formats, and the layouts that both have.
+fn Books.layouts(b: Books, big: bool) -> Vec<u8> {
+    let kinds: Vec<u64> = if big || !b.kind.picky { [scoot.easel.WOVEN, scoot.easel.LINEAR] } else { [scoot.easel.LINEAR] }
+    let all: Vec<u8> = []
+    for w in [1u32, 0, 2, 24, kinds.len().to_u32(), 32, scoot.easel.XRGB, scoot.easel.ARGB] { all.push_u32_le(w) }
+    // What fills the screen cannot be seen through.
+    for k in kinds { all.push_u64_le(if big { 1 } else { 3 }); all.push_u64_le(0); all.push_u64_le(k) }
+    all
+}
+
+/// A frame of a buffer that the GPU's library made or took in.
+fn Books.painted(mut b: Books, fd: i32, at: u64) -> i32 needs { std.Unsafe } {
+    let (w, h, code, handle, pitch, offset) = (word(at, 1), word(at, 2), word(at, 3), word(at, 5), word(at, 9), word(at, 13))
+    let .Some((memory, size)) = scoot.easel.held(handle) else { b.fault("a frame of the GPU's buffer ${handle}, which is not there"); return 2 }
+    if code != scoot.easel.XRGB && code != scoot.easel.ARGB { b.fault("a frame of kind ${code}"); return EINVAL }
+    if w == 0 || h == 0 || pitch < w * 4 || offset.to_u64() + pitch.to_u64() * h.to_u64() > size { b.fault("a frame that its buffer has no room for"); return EINVAL }
+    let modifier = word(at, 18).to_u64() | word(at, 19).to_u64() << 32
+    if word(at, 4) & 2 == 0 { if modifier != 0 { b.fault("a layout is named without saying so") } } else if !b.kind.named { b.slip("a layout is named to a card that knows none"); return EINVAL }
+    let id = b.fresh()
+    b.frames.push(Frame { fd, id, handle, w, h, pitch, at: memory + offset.to_u64(), painted: true, bare: code == scoot.easel.XRGB, modifier })
+    tell(at, 0, id)
+    0
+}
+
+/// Whether plane i can show that part of the frame there: 0, or why not.
+fn Books.lies(mut b: Books, i: u64, f: Frame, s: Spot, mode: Vec<u8>) -> i32 {
+    let (wide, high) = ((std.bytes.load_u32_le(mode, 4) & 0xffff).to_i64(), (std.bytes.load_u32_le(mode, 12) >> 16).to_i64())
+    if s.w < 1 || s.h < 1 || s.x < 0 || s.y < 0 || s.x + s.w > f.w.to_i64() || s.y + s.h > f.h.to_i64() { b.fault("${s.w} by ${s.h} at ${s.x}, ${s.y} is shown of a frame of ${f.w} by ${f.h}"); return 28 }
+    // None of them makes pictures larger or smaller.
+    if (s.w, s.h) != (s.to_w, s.to_h) { return 34 }
+    match b.planes[i].kind {
+        1 => {
+            if (s.to_x, s.to_y, s.to_w, s.to_h) != (0, 0, wide, high) { b.fault("the screen is not filled: ${s.to_w} by ${s.to_h} at ${s.to_x}, ${s.to_y} of ${wide} by ${high}"); return EINVAL }
+            if !f.bare || b.kind.balky && f.modifier == scoot.easel.WOVEN { return EINVAL }
+        }
+        // The pointer may, where it stands in for a window.
+        0 => { if f.painted && (s.to_x < 0 || s.to_y < 0 || s.to_x + s.to_w > wide || s.to_y + s.to_h > high) { b.fault("a window's plane reaches beyond the screen"); return 34 } }
+        _ => { if (s.w, s.h) != (64, 64) { b.fault("a pointer of ${s.w} by ${s.h}"); return EINVAL } }
+    }
+    if f.painted { if b.planes[i].kind == 1 { if f.modifier == scoot.easel.WOVEN { b.ways[0] += 1 } else { b.ways[1] += 1 } } else { b.ways[2] += 1 } } else if b.planes[i].kind != 1 { b.ways[3] += 1 }
+    if f.painted && f.modifier == scoot.easel.WOVEN && b.planes[i].kind != 1 && b.kind.picky { b.fault("a plane is given a layout that it said it does not read"); return EINVAL }
+    0
+}
+
+/// Nobody may see a picture that is still being drawn.
+fn Books.waits(mut b: Books, f: Frame, fence: bool) needs { std.Unsafe } {
+    if !f.painted { return }
+    match scoot.easel.wet(f.at) {
+        1 => b.fault("a picture is shown while it is being drawn, and nothing says how long")
+        2 => if !fence { b.fault("a picture is shown that is still being drawn, without its fence") }
+        _ => {}
+    }
+}
+
+/// All that is seen on connector i, row by row: the planes over each other.
+fn Books.composed(b: Books, i: u64) -> Option<(u32, u32, Vec<u8>)> needs { scoot.sys.Sys } {
+    if b.sockets[i].crtc == 0 || b.sockets[i].off { return .None }
+    let .Some(k) = b.crtcs.find_index({ c => c.id == b.sockets[i].crtc }) else { return .None }
+    if !b.crtcs[k].active || b.crtcs[k].mode.len() < 16 { return .None }
+    let (wide, high) = ((std.bytes.load_u32_le(b.crtcs[k].mode, 4) & 0xffff).to_i64(), (std.bytes.load_u32_le(b.crtcs[k].mode, 12) >> 16).to_i64())
+    let out: Vec<u8> = Vec.zeroed_u8((wide * high * 4).to_u64())
+    let any = false
+    for kind in [1u64, 0, 2] {
+        for p in b.planes {
+            if p.kind != kind || p.crtc != b.crtcs[k].id || p.scans == 0 { continue }
+            let .Some(n) = b.frames.find_index({ f => f.id == p.scans }) else { continue }
+            let f = b.frames[n]
+            let s = if p.scans_at.w == 0 { Spot { w: f.w.to_i64(), h: f.h.to_i64(), to_w: f.w.to_i64(), to_h: f.h.to_i64() } } else { p.scans_at }
+            if kind == 1 { any = true }
+            let from = b.pixels(f)
+            for y in 0..s.h {
+                for x in 0..s.w {
+                    let (tx, ty) = (s.to_x + x, s.to_y + y)
+                    if tx < 0 || ty < 0 || tx >= wide || ty >= high { continue }
+                    let to = ((ty * wide + tx) * 4).to_u64()
+                    let c = std.bytes.load_u32_le(from, ((s.y + y) * f.pitch.to_i64() + (s.x + x) * 4).to_u64())
+                    out.put_u32_le(to, if f.bare { c | 0xff00_0000 } else { scoot.paint.over(c, std.bytes.load_u32_le(out, to)) })
+                }
+            }
+        }
+    }
+    if any { .Some((wide.to_u32(), high.to_u32(), out)) } else { .None }
+}
+
+/// The kernel's numbers below 0.
+fn signed(v: u64) -> i64 { let low = v & 0xffff_ffff; if v >> 63 != 0 { low.to_i64() - 0x1_0000_0000 } else { low.to_i64() } }
+
+pub fn Books.crtcs_wait(b: Books) -> bool { b.crtcs.any({ c => c.asked is .Some(_) }) }
+
+priv fn Books.nth(b: Books, connector: u32) -> u64 { b.sockets.find_index({ s => s.id == connector }) ?? 0 }
+
+pub fn Books.seen_on(b: Books, connector: u32) -> Option<(u32, u32, Vec<u8>)> needs { scoot.sys.Sys } { b.composed(b.nth(connector)) }
+
+pub fn Books.is_plugged(b: Books, connector: u32) -> bool { b.sockets[b.nth(connector)].plugged }
+
+/// What is plugged in.
+pub fn Books.told_plugs(b: Books) -> str { std.text.join(["${s.id}: ${if s.plugged { s.told() } else { "nothing" }}" for s in b.sockets], ", ") }
+
+pub fn Books.has_screen(b: Books) -> bool { b.sockets.any({ s => s.plugged }) }
+
+/// How many frames it has of buffers that nobody else has any more.
+pub fn Books.orphans(b: Books) -> u64 needs { std.Unsafe } { let n: u64 = 0; for f in b.frames { if f.painted && !scoot.easel.is_known(f.at) { n += 1 } }; n }

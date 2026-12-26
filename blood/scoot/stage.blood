@@ -7,7 +7,7 @@ fn Server.touch(mut s: Server, ready: [bool; 4]) needs { Machine, std.Unsafe } {
     let .Some(t) = s.tty.take() else { return }
     t.readable(ready)
     t.desk = s.world.desktop()
-    t.mend(std.perf.now_ns())
+    t.mend(std.sys.Clock.now())
     while t.next() is .Some(i) {
         // Back for a moment: a key may ask it for another terminal.
         s.tty = .Some(t)
@@ -92,9 +92,9 @@ fn Server.play_screens(mut s: Server, now: u64) needs { Machine, std.Unsafe } {
         if t.heads[i].lane is .None {
             s.recall_one()
             t.heads[i].monitor.drew(s.painter.follow(mut t.heads[i].hand, s.world, mut s.shapes))
-            s.painter.lay(mut s.world, mut t.heads[i].hand, mut s.shapes)
+            let laid = s.painter.lay(mut s.world, mut s.shapes)
             gave = t.show(i, s.painter.frame, now)
-            s.painter.lift(t.heads[i].hand)
+            s.painter.lift(laid)
         }
         if !(gave is .Nothing | .Refused { .. }) { t.heads[i].veiled = s.world.is_covered(); if !t.heads[i].veiled { t.heads[i].covered = false } }
         if gave is .Shown { t.heads[i].landed() }
@@ -110,11 +110,16 @@ fn Server.play_screens(mut s: Server, now: u64) needs { Machine, std.Unsafe } {
 
 /// Brings memory up to date for who reads the frames there: those that went
 /// to a screen from the GPU left it behind.
-fn Server.recall(mut s: Server) needs { scoot.sys.Sys, scoot_gl.Driver, std.sys.Stdio } {
+fn Server.recall(mut s: Server) needs { scoot.sys.Sys, scoot_gl.Driver, std.sys.Stdio, std.sys.Clock } {
     let on = if s.gpu is .Some(g) { !g.screens.is_empty() } else { false }
     if !on { return }
-    s.recalled = std.perf.now_ns()
-    for o in 0..s.world.outputs.len() { s.painter.face(s.world, o); s.recall_one() }
+    s.recalled = std.sys.Clock.now()
+    for o in 0..s.world.outputs.len() {
+        // The plan of one that is off is as old as that: its clients may be gone.
+        if !s.world.is_drawn(o) { continue }
+        s.painter.face(s.world, o)
+        s.recall_one()
+    }
 }
 
 /// Lets go of all that when nobody has asked for a while.
@@ -134,9 +139,17 @@ priv fn Server.recall_one(mut s: Server) needs { scoot.sys.Sys, scoot_gl.Driver,
     if s.painter.plan.lag.n == 0 { return }
     let .Some(g) = s.gpu.take() else { return }
     let why = g.catch_up(mut s.painter, mut s.world)
-    // The next frame finds the same and ends with the CPU.
-    if !why.is_empty() { std.sys.Stdio.eprintln("scoot: ${why}"); s.painter.start_over(); s.world.changed = true }
     s.gpu = .Some(g)
+    if why.is_empty() { return }
+    // The next frame finds the same and ends with the CPU. Who looks now gets a
+    // whole picture already.
+    std.sys.Stdio.eprintln("scoot: ${why}")
+    let output = s.painter.output
+    s.painter.start_over()
+    s.painter.draw(mut s.world)
+    s.painter.start_over()
+    s.world.changed = true
+    if s.world.output_at(output) is .Some(o) { s.painter.face(s.world, o) }
 }
 
 /// An output's screen shows its last frame since `at`, as the card says.

@@ -53,7 +53,8 @@ pub fn Tty.tidy(mut t: Tty, mut g: scoot.glass.Gpu, mut w: scoot.world.World) ne
 pub fn Tty.forget(mut t: Tty, key: u64) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
     for i in 0..t.heads.len() {
         let .Some(l) = t.heads[i].lane.take() else { continue }
-        l.forget(mut t.card, key)
+        l.forget(key)
         t.heads[i].lane = .Some(l)
+        t.heads[i].settle_loans(mut t.card)
     }
 }

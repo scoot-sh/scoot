@@ -116,3 +116,113 @@ ASTRAY_NS
 ====
         return .Some(r)
 >>>>
+
+# From here on: what screen_storm_tests.blood found or notices, with a GPU and programs.
+
+<<<< scoot/stage.blood  # Server.recall
+        if !s.world.is_drawn(o) { continue }
+        s.painter.face(s.world, o)
+        s.recall_one()
+====
+        s.painter.face(s.world, o)
+        s.recall_one()
+>>>>
+
+<<<< scoot/stage.blood  # Server.play_screens
+            s.painter.lift(laid)
+====
+            if !(gave is .Refused { .. }) { s.painter.lift(laid) }
+>>>>
+
+<<<< scoot/lane.blood  # Head.leave_lane
+    for key in l.feed.end() { h.lent.push(key) }
+====
+    for key in l.feed.end() { h.returned.push(key) }
+>>>>
+
+<<<< scoot/lane.blood  # Head.clear_the_way
+    let above = l.feed.is_above() && !l.alone
+====
+    let above = l.feed.is_above()
+>>>>
+
+<<<< scoot/lane.blood  # Head.settle_loans
+    if h.monitor.is_lit() || h.dark { l.sweep(mut card) }
+====
+    l.sweep(mut card)
+>>>>
+
+<<<< scoot/stage.blood  # Server.recall_one
+    s.painter.draw(mut s.world)
+    s.painter.start_over()
+====
+>>>>
+
+<<<< scoot/hand.blood  # Painter.track
+, wide: all.width() }
+====
+ }
+>>>>
+
+<<<< scoot/glass.blood  # Gpu.skin_of
+        if g.skins[i].texture.w == piece.width && g.skins[i].texture.h == piece.height { return i }
+        g.glass.drop(g.skins[i].texture)
+====
+        if g.skins[i].texture.w == piece.width && g.skins[i].texture.h == piece.height { return i }
+>>>>
+
+<<<< scoot/head.blood  # Head.turn_to
+    h.leave_lane()
+    h.put_by(mut card, seen)
+    h.buffers = buffers
+====
+    h.put_by(mut card, seen)
+    h.buffers = buffers
+>>>>
+
+<<<< scoot/lanes.blood  # Tty.forget
+        l.forget(key)
+====
+>>>>
+
+<<<< scoot/glass_screen.blood  # Gpu.catch_up
+    why = g.dress(p.plan)
+====
+>>>>
+
+<<<< scoot/tty.blood  # Tty.next
+            t.lingers = false
+====
+            t.lingers = true
+>>>>
+
+<<<< scoot/glass.blood  # Gpu.draw
+        why = g.fit(w)
+        if !why.is_empty() { continue }
+====
+        why = g.fit(w)
+        if why.is_empty() { continue }
+>>>>
+
+<<<< scoot/stage.blood  # Server.match_screens
+    if s.gpu.take() is .Some(g) { t.pave(mut g); t.tidy(mut g, mut s.world); s.gpu = .Some(g) }
+    s.tty = .Some(t)
+====
+    if s.gpu.take() is .Some(g) { t.pave(mut g); t.tidy(mut g, mut s.world); s.gpu = .Some(g) }
+>>>>
+
+<<<< scoot/glass.blood  # source
+        y1: std.num.clamp(((y0 + (part.y1 - 1 - piece.whole.y0) * step_y) >> 16) + 2, 1, piece.height)
+====
+>>>>
+
+<<<< scoot/tty.blood  # Tty.lesser
+    if !(code == std.os.EINVAL || code == std.os.ENOSPC || code == std.os.ERANGE) || t.heads[i].monitor.is_lit() { return false }
+====
+    if !(code == std.os.EINVAL || code == std.os.ENOSPC && code == std.os.ERANGE) || t.heads[i].monitor.is_lit() { return false }
+>>>>
+
+<<<< scoot/lane.blood  # Head.try_ways
+                    h.monitor = h.monitor.anew(whole(h.way))
+====
+>>>>
