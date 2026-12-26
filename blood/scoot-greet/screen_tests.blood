@@ -100,6 +100,35 @@ test "on the row of people a Shift alone stays there, and a letter goes to the f
     }
 }
 
+test "all that came for an output is of no harm when that output goes in the same turn" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "${ANN}${BOB}", "")?), std.sys.Clock.Test } {
+                for before in [true, false] { for first: u64 in 0..2 {
+                    let r = up_on(dir, 1280, 800)?
+                    r.c.plug_more()
+                    r.go(600)
+                    assert r.g.covers.len() == 2 && r.g.controls.has_people
+                    let (row, on, scale) = (r.g.trim.row_at, r.g.trim.parent, r.g.trim.scale)
+                    r.c.rescale(240)
+                    r.c.point(on, (row.x + 4) / scale, (row.y + 4) / scale)
+                    r.c.button(0x110, true)
+                    r.c.button(0x110, false)
+                    r.c.focus_on(r.c.faces[r.c.face("window two") ?? 0].id)
+                    r.c.key(Q)
+                    r.c.pull(first, before)
+                    r.c.pull(0, before)
+                    r.c.plug_more()
+                    r.go(600)
+                    assert r.g.covers.len() == 1 && r.g.shell.outputs.len() == 1 && r.g.flow.ending() is .None
+                    assert r.c.whole(r.c.face("window one") ?? 0).picture.len() > 0
+                    r.close()
+                } }
+            }
+        }?
+    }
+}
+
 test "a wallpaper that is not there is told of once, on the card, and not looked for again" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
         std.r#test.with_temp_dir("login") { dir =>

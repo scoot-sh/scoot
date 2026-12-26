@@ -2123,7 +2123,9 @@ pub fn Hears.wakes(h: Hears) -> Option<u64> { if h.way.len() > 1 { h.way[0].scre
 
 <<<< scootlock/lock.blood  # Locker.reader_said
     l.reader[0].shut()
+    if got == 1 && one[0] == scootlock.stage.FAILED {
 ====
+    if got == 1 && one[0] == scootlock.stage.FAILED {
 >>>>
 
 <<<< scootlock/lock.blood  # Locker.tell
