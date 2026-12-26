@@ -2,9 +2,11 @@
 """leaves.py COMMAND...: runs it and leaves nothing behind: what it began ends with it, also
 when this is told to stop. A test that never ends outlives the `blood test` that is cut
 off, and turns for hours. It has a process group of its own and, when it asks nothing of the
-host, an empty environment, so it is found as what it is: a child of what began here."""
+host, an empty environment, so it is found as what it is: a child of what began here.
+LEAVES_MB: how much memory each program in it may ask for. One without end then fails by
+itself, before the machine does."""
 import sys; sys.path.pop(0)  # A file beside this one has the name of a module.
-import ctypes, os, signal, subprocess, time
+import ctypes, os, resource, signal, subprocess, time
 
 
 def below():
@@ -38,6 +40,7 @@ def main():
     if ctypes.CDLL(None, use_errno=True).prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0): sys.exit("leaves.py: " + os.strerror(ctypes.get_errno()))
     def told(number, _): sweep(); os._exit(128 + number)
     for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP): signal.signal(s, told)
+    if mb := int(os.environ.pop("LEAVES_MB", 0)): resource.setrlimit(resource.RLIMIT_DATA, (mb << 20, mb << 20))
     try: child = subprocess.Popen(sys.argv[1:])
     except OSError as e: print(f"leaves.py: {sys.argv[1]}: {e.strerror}", file=sys.stderr); return 127
     # Orphans end here too, and one that nobody waits for still looks alive to who looks for it.
