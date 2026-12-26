@@ -1,0 +1,17 @@
+namespace scootui.draw.decode
+
+test "a backdrop is the middle of its picture, blurred, and as light as that" {
+    // Its left third is black, the middle gray, the right white.
+    let pixels: Vec<u8> = []
+    for _ in 0u64..60 { for x in 0u64..180 { let v: u8 = if x < 60 { 0 } else if x < 120 { 100 } else { 255 }; for b in [v, v, v, 255] { pixels.push_byte(b) } } }
+    let from = image.Image { w: 180, h: 60, pixels }
+    // Of one color all through, it is that color in every place.
+    let middle = soft(from, 50, 50)
+    assert middle.width == middle.height && middle.pixels.len() == (middle.width * middle.height).to_u64()
+    for p in middle.pixels { assert p == 0xff646464 }
+    // Whole, it goes from dark to light and no row is another.
+    let whole = soft(from, 180, 60)
+    let (w, h) = (whole.width.to_u64(), whole.height.to_u64())
+    assert w > h && whole.pixels[0] & 0xff < 30 && whole.pixels[w - 1] & 0xff > 225
+    for y in 0..h { for x in 1..w { assert whole.pixels[y * w + x] & 0xff >= whole.pixels[y * w + x - 1] & 0xff && whole.pixels[y * w + x] == whole.pixels[x] } }
+}

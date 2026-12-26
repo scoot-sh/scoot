@@ -99,6 +99,38 @@ test "the next copy cancels the last, and leaving empties the clipboard" {
     assert d.go() == "" && d.w.picks[0] == (Pick {}) && d.pastes(0, other, 0) == 0
 }
 
+test "an offer outlives who made it, also when somebody else has come in his place" {
+    let d = desk()
+    let (device, source) = d.gives(1, ["text/plain"])
+    let (other, _) = d.gives(0, [])
+    scoot.ask.wl_data_device_set_selection(mut d.guests[1].out, device, source, 1)
+    let _ = d.go()
+    let _ = d.w.act(.FocusColumn { dir: .Left })
+    assert d.go() == ""
+    let (offer, place) = (d.pastes(0, other, 0), d.guests[1].c)
+    assert offer != 0
+    d.w.part(place)
+    d.guests.truncate(1)
+    let _ = d.go()
+    let next = greet(mut d.w, 70)
+    assert next.c == place && d.w.clients[place].sources.is_empty()
+    scoot.ask.wl_data_offer_receive(mut d.guests[0].out, offer, b"text/plain", 94)
+    assert d.go() == "" && d.w.closing.contains(94)
+}
+
+test "who has no room left for an offer is sent away, and told of none" {
+    let d = desk()
+    let (device, source) = d.gives(1, ["text/plain"])
+    let _ = d.gives(0, [])
+    scoot.ask.wl_data_device_set_selection(mut d.guests[1].out, device, source, 1)
+    assert d.go() == ""
+    while d.w.clients[0].table.make(scoot.wire.Object { kind: .WlOutput }) != 0 {}
+    let _ = d.w.act(.FocusColumn { dir: .Left })
+    d.w.settle()
+    assert d.w.clients[0].failed && !d.w.clients[1].failed
+    for o in d.w.clients[0].offers { assert o.objects == 0 }
+}
+
 test "a clipboard manager sees and sets both selections from the back" {
     let d = desk()
     let device = d.guests[0].fresh()

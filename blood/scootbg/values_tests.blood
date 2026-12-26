@@ -33,5 +33,14 @@ test "every name reads back" {
 
 test "a profile's name can be a file's" {
     assert profile_problem("work-2_b") is .None
+    // Each letter there is, and whether it may stand in a name.
+    let (fits, plain) = ("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-", "abcdefghijklmnopqrstuvwxyz0123456789-")
+    for n in 1u8..128 {
+        let bytes: Vec<u8> = ['a', n, 'a']
+        let name = std.text.from_utf8_lossy(bytes)
+        assert (profile_problem(name) is .None) == std.bytes.of_str(fits).contains(n)
+        assert is_variant_name(name) == std.bytes.of_str(plain).contains(n)
+    }
+    assert !is_variant_name("") && !is_variant_name("1a") && !is_variant_name("-a") && is_variant_name("a".repeat(32)) && !is_variant_name("a".repeat(33))
     for bad in ["", ".", "..", "a/b", ".hidden", "a b", "é"] { assert profile_problem(bad) is .Some(_) }
 }

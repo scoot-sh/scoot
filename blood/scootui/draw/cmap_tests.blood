@@ -76,3 +76,8 @@ test "a list of many maps is not read to its end" {
     put(mut list, [4, 0, 0, 0])
     assert maps(list, 0).len() == 32
 }
+
+test "a map that ends early has no glyph for what comes after" {
+    let b = runs([(65, 66, 0)], [])
+    assert glyph(b, [0], 66) == 66 && glyph(b, [0], 67) == 0 && glyph(b, [0], 0xffff) == 0 && glyph(runs([], []), [0], 65) == 0
+}

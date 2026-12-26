@@ -20,3 +20,16 @@ test "a panel painted in pieces is the panel painted whole, and nothing beside i
         true
     }) == ""
 }
+
+test "a panel's corners are at most as round as its shorter side lets them" {
+    let s = Skin { top: c(10, 20, 30), bottom: c(90, 80, 70), opacity: 200, edge: c(250, 0, 0), words: c(1, 1, 1), dim: c(1, 1, 1), accent: c(1, 1, 1), on_accent: c(1, 1, 1), selection: c(1, 1, 1), on_selection: c(1, 1, 1), found: c(1, 1, 1), weight: 400 }
+    for (width, height) in [(60i64, 20i64), (20, 60)] {
+        let shown: Vec<Vec<u8>> = []
+        for radius in [9i64, 10, 11, 25, 400] {
+            let on = scootui.draw.layer.Layer { pixels: Vec.filled(60 * 60 * 4, 7u8), width: 60, height: 60 }
+            ground(mut on, Frame { width, height, border: 2, radius }, 0, s)
+            shown.push(on.pixels)
+        }
+        assert shown[0] != shown[1] && shown[1] == shown[2] && shown[1] == shown[3] && shown[1] == shown[4]
+    }
+}

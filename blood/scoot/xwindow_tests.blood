@@ -598,6 +598,8 @@ test "a copy goes from X to a Wayland client, and back" {
     // The server is gone, and the copy and the descriptor with it.
     b.w.lose_x()
     assert !b.w.has_source(b.w.picks[CLIPBOARD_PICK]) && b.w.closing.contains(91)
+    // It is closed once.
+    assert b.w.x.pastes.is_empty()
 }
 
 /// The oldest message of the drag protocol sent to a window.

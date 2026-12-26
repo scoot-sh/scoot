@@ -1,0 +1,10 @@
+namespace scootui.draw.text
+
+test "the bold face that was found beside another is one of the family's" {
+    provide { std.sys.Host, std.os.Libc } {
+        let (weights, sources) = beside(Files { regular: "/none/a.ttf", bold: "/none/b.ttf" })
+        assert weights == [REGULAR, BOLD] && [ s.path.clone() for s in sources ] == ["/none/a.ttf", "/none/b.ttf"]
+        let (one, only) = beside(Files { regular: "/none/a.ttf" })
+        assert one == [REGULAR] && only.len() == 1
+    }
+}

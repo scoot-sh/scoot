@@ -86,11 +86,11 @@ tests were written for them, and the best are planted for good in `bench/planted
 | `scootpam` | 36 | 14 | 8 | 5 make no difference; what happens without memory |
 | `scoot-cursor` | 40 | 10 | 8 | 2 make no difference |
 | `scoot` | 40 | 15 | 10 | 3 show only on a card or a GPU: pictures and planes not given back; 1 only asks the seat once more; 1 makes no difference |
-| `scootbg` | 38 | 20 | 8 | 10 between the daemon, the compositor and its own processes; 2 make no difference |
+| `scootbg` | 38 | 20 | 12 | 6 between the daemon, the compositor and its own processes; 2 make no difference |
 | `scootlock` | 40 | 29 | | to be read |
 | `scootlaunch` | 39 | 23 | | to be read; 1 more takes memory without end, so no test can judge it |
-| `scootui`, its own tests | 40 | 21 | | to be read, and to be tried on the tests of its users |
-| `scootbar` | 40 | 20 | | to be read |
+| `scootui`, its own tests | 40 | 21 | 12 | the dots of a password that is marked, a step in the light behind the clock; 5 make no difference or are only slower; 2 were in the compositor that only tests play. The tests of its users saw 1 of the 21 |
+| `scootbar` | 40 | 20 | 11 | what a clock says of a home that is not there, a request to logind that needs a system bus, some of its notes; 4 make no difference |
 | `scootnotify` | 39 | 20 | | to be read |
 | `scoot-greet` | 40 | 19 | | to be read |
 | `scootkit`, `entry.blood` | 40 | 7 | 1 | 5 give the same by a slower way; a limit |
@@ -121,6 +121,22 @@ The machine ran out of memory while the third and fourth draws were judged, and 
 killed for one that saw the bug. Each bug that had counted as seen was judged again with the tests of today: all are seen
 by a test that fails by itself.
 
+Four more lived often, so they were drawn from again the same way. The second number is of those that reading found to
+make a difference, and in doubt they count as such:
+
+| Draw | `scoot` | `scootbg` | `scootbar` | `scootui` |
+|---|---|---|---|---|
+| first | 15 of 40, 13 real | 20 of 38, 18 real | 20 of 40, 16 real | 21 of 40, 14 real |
+| second | 18 of 40, 14 real | 17 of 40, 15 real | 12 of 39, 10 real | 21 of 39, 14 real |
+| third | 20 of 38, 12 real | 19 of 40, 12 real | | |
+| fourth | 15 of 38, 10 real | 17 of 38, 14 real | | |
+
+These were judged with Blood 0.0.22; what is planted from them was judged again with 0.0.23. Tests written for single
+bugs hardly moved the share of the next draw. Those that take a whole area helped more: a compositor that says what the test has it
+say (`compositor_tests.blood`, `daemon_tests.blood`), and tables of every key of a file. Most of what is left in `scoot` and `scootbg` needs a
+card, a seat, an X server or a second process. One of `scoot`'s fourth draw (`plight.blood`, `fold`) takes memory until it is
+killed, and one of `scootbg`'s (`copies.blood`) made the tests longer than their time: neither was judged, and they are not counted.
+
 ## Whole commands of `scoot look`
 
 `scootctl/looks/said/*.txt` has them word for word, one scene in each file, and `House.play` in `house_tests.blood` plays it
@@ -132,6 +148,10 @@ in a house of its own: folders, a `PATH`, a bus that answers nobody.
 | `% NAME ` | puts a program on the `PATH`, in the words of a shell. It writes down how it was called in the file `told` |
 | `< ` | is for the shell, in the house: to put a file there, or show one |
 | `? ` | shows a file and empties it |
+
+What a scene calls besides the shell's own words is listed in `TOOLS` there, and is looked for on the `PATH` that the test was
+started with, never in `/usr/bin`: in the box that Blood runs in, programs of a machine without Nix do not find their libraries.
+If one does not start, the test says which.
 
 `@/` is the house. When the words change on purpose, the failure prints how each step reads now: read it, then put it in the file.
 
