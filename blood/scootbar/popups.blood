@@ -28,7 +28,8 @@ priv fn Bar.order(b: Bar, n: u64, m: Option<scootbar.module.Module>, kind: scoot
     let beyond = b.screens[n].beyond(b.config.look)
     let dress = scootbar.sheet_paint.Dress.of(b.config.look, bottom)
     scootbar.pops.Order {
-        kind, output: b.screens[n].id, module: m, layer: b.screens[n].layer,
+        kind, output: b.screens[n].id, module: m, layer: b.screens[n].layer, bar: b.screens[n].surface,
+        free: if kind == .Toast { b.screens[n].free(b.config.look) } else { scootbar.region.Area { x: 0, y: 0, width: 0, height: 0 } },
         anchor: scootbar.region.Area { x: from, y: beyond.top, width: std.num.max(to - from, 1), height: std.num.max(b.screens[n].height - beyond.top - beyond.bottom, 1) },
         left: beyond.left, bottom, scale, fine: b.screens[n].viewport != 0, letters: b.screens[n].stand.font_size,
         dress: if kind == .Tip { dress.for_tip(b.config.look.background) } else { dress },

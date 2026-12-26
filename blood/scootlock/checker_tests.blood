@@ -43,9 +43,18 @@ test "a checker that dies is gone, never a yes" {
         for b in line.memory() { assert b == 0 }
         let _ = scootkit.sys.Sys.kill(0 - slow.child.pid, 9) ?? 0
         assert await_word(mut slow) is .Some(.Broken(_)) && slow.socket == -1 && slow.child.pid == 0
+        // The next one can be asked, whatever the last still owed.
+        assert slow.start() == ""
+        let _ = line.insert(b"made up")
+        assert slow.ask(mut line)
+        slow.stop()
+        assert slow.start() == ""
+        let _ = line.insert(b"made up")
+        assert slow.ask(mut line)
+        slow.stop()
         c.stop()
         let none = Checker.new(["/nowhere/at/all"])
-        assert none.start() != ""
+        assert none.start() != "" && none.socket == -1
     }
 }
 
@@ -62,5 +71,17 @@ test "the password reaches the checker, whole and once" {
         assert !c.ask(mut line) && line.is_empty()
         assert await_word(mut c) is .Some(.Yes(_))
         c.stop()
+    }
+}
+
+test "one that takes its time is waited for, one that says something else is not used, and a new one ends the last" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let slow = script("sleep .2; printf R >&0; exec sleep 60")
+        assert slow.start() == "" && slow.answers(60_000)
+        let first = slow.child.pid
+        assert slow.start() == "" && slow.child.pid != first && !std.sys.Fs.exists("/proc/${first}")?
+        slow.stop()
+        let odd = script("printf N >&0; exec sleep 60")
+        assert odd.start() == "" && !odd.answers(60_000) && odd.socket == -1
     }
 }

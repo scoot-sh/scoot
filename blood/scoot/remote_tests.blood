@@ -67,7 +67,7 @@ priv fn Room.is_at_rest(r: Room) -> bool {
 }
 
 test "whoever holds a key, it is down until the last lets go" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room(ON)?
         let f = r.far()?
         r.house.server.press(X, true)
@@ -86,7 +86,7 @@ test "whoever holds a key, it is down until the last lets go" {
 }
 
 test "a key goes up as what it went down as" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room(ON)?
         let f = r.far()?
         f.key(mut r, K, X, true)
@@ -105,7 +105,7 @@ test "a key goes up as what it went down as" {
 }
 
 test "a mouse's click ends what a remote pointer holds, and not the other way around" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room(ON)?
         let f = r.far()?
         r.house.server.feel(.Button { button: LEFT, down: true })
@@ -129,7 +129,7 @@ test "a mouse's click ends what a remote pointer holds, and not the other way ar
 }
 
 test "a binding pressed from afar is done once and never goes on" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         for may in [false, true] {
             let r = room("${ON}binds = ${may}\n[binds]\nx = { action = \"toggle-fullscreen\", repeat = true }\n")?
             let f = r.far()?
@@ -156,7 +156,7 @@ test "a binding pressed from afar is done once and never goes on" {
 }
 
 test "the switcher is chosen from by who may, and by nobody who is gone" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         for gone in [false, true] {
             let r = room("${ON}binds = true\n[switcher]\ncommand = []\n")?
             let (_, file) = r.house.guest(0xff112233)?
@@ -175,7 +175,7 @@ test "the switcher is chosen from by who may, and by nobody who is gone" {
 }
 
 test "a lock is not shut on a key, and none gets behind it" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room(ON)?
         let f = r.far()?
         let _ = r.heard()
@@ -209,7 +209,7 @@ test "a lock is not shut on a key, and none gets behind it" {
 }
 
 test "what an input method gives back goes down and up with the application alone" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room(ON)?
         let f = r.far()?
         let _ = r.heard()
@@ -225,7 +225,7 @@ test "what an input method gives back goes down and up with the application alon
 }
 
 test "what an input method gave back is let go of before a lock, and can be typed after it" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room(ON)?
         let f = r.far()?
         let _ = r.heard()
@@ -245,7 +245,7 @@ test "what an input method gave back is let go of before a lock, and can be type
 }
 
 test "a descriptor that is no keymap costs nothing and stops nobody" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room(ON)?
         let f = r.far()?
         let before = open_files()
@@ -279,7 +279,7 @@ test "a descriptor that is no keymap costs nothing and stops nobody" {
 }
 
 test "a file on the disk will do, whole or not at all" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let dir = std.r#test.TempDir.with_prefix("scoot-map")?
         let path = "${std.r#test.TempDir.keep(move dir)}/map"
         std.sys.Fs.write(path, std.bytes.of_str(MAP))?
@@ -300,7 +300,7 @@ test "a file on the disk will do, whole or not at all" {
 }
 
 test "whatever they all do, in any order, nothing stays down" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room("${ON}binds = true\n[switcher]\ncommand = []\n[binds]\n\"super+x\" = { action = \"cycle-column-width\", repeat = true }\nq = \"toggle-floating\"\n")?
         let keys = [scoot.keys.SUPER, scoot.keys.ALT, scoot.keys.SHIFT, TAB, X, ESCAPE, RETURN, Q]
         let seed: u64 = 41
@@ -344,7 +344,7 @@ priv fn drive(mut s: Server, moves: Vec<Vec<u8>>, mut fds: Vec<i32>) needs { Mac
 }
 
 test "driving the pointer and the keys from afar takes no memory" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room("${ON}binds = true\n")?
         let f = r.far()?
         f.key(mut r, K, X, true)

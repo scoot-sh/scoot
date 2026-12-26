@@ -32,8 +32,8 @@ dma-bufs of 4 KB; `nix develop` makes socket paths too long for tests.
 
 **Never tried:** a second screen, unplugging, sleep and wake, touchpad and keys by hand, a session
 of hours, switching terminals by hand, login and lock with real PAM on that machine; Orca, a browser's file dialog
-through xdg-desktop-portal, Intel, AMD and NVIDIA. The real PAM, greetd and logind were tried in a virtual machine
-(`PACKAGE.md`).
+through xdg-desktop-portal, Intel, AMD and NVIDIA. The real PAM, greetd and logind were tried in a virtual machine,
+terminal switches and all of a night but the sleep itself too (`PACKAGE.md`).
 
 ## What no virtual machine tells
 

@@ -4,6 +4,8 @@ namespace scootbg
 
 /// How many pictures are drawn at once.
 const DRAWING: u64 = 3
+/// How many that were ended and are still there are too many to start another.
+const STUCK: u64 = 64
 
 pub fn Wish.content(w: Wish) -> Option<Content> {
     if w.lost { return .None }
@@ -32,6 +34,10 @@ pub fn Daemon.next_made(mut b: Daemon) -> u64 {
 pub fn Daemon.settle(mut b: Daemon) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
     if !b.started { return }
     b.follow_spaces()
+    // First what ends, for a drawing that nobody wants any more holds the place
+    // of another. An output that is cleared has no size to draw for.
+    for n in 0..b.heads.len() { if b.heads[n].screen.step(b.content(n), b.viewporter != 0) == .Clear { b.settle_head(n)? } }
+    b.drop_arts()
     b.settle_trials()
     for n in 0..b.heads.len() { b.settle_head(n)? }
     b.draw_ahead()
@@ -57,11 +63,15 @@ pub fn Daemon.art_of(mut b: Daemon, w: Wish, size: Size) -> Option<u64> needs { 
     }
     let other = ""
     if b.section is .Some(s) { if picture.remote is .None { if s.file_at(picture.path, size) is .Some(file) { other = file } } }
-    b.arts.push(Art.start(w.made, picture, size, other))
+    if b.leaving.len() >= STUCK {
+        // The disk that they wait for may never answer.
+        b.arts.push(Art { made: w.made, size, stage: .Failed { why: "${STUCK} earlier drawings hang on a disk that does not answer" }, child: scootkit.proc.Child {} })
+    } else { b.arts.push(Art.start(w.made, picture, size, other)) }
     .Some(b.arts.len() - 1)
 }
 
 /// Takes the pictures that are drawn, and turns down those that cannot be.
+/// Each that is over gives its places back, so those before it are asked again.
 pub fn Daemon.settle_trials(mut b: Daemon) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let i: u64 = 0
     while i < b.trials.len() {
@@ -69,6 +79,8 @@ pub fn Daemon.settle_trials(mut b: Daemon) needs { std.sys.Env, std.os.Libc, sco
         if b.choices.outdates(t.wish) {
             let _ = b.trials.try_remove(i)
             b.waiters.push(Waiter { conn: t.conn, made: t.wish.made })
+            b.drop_arts()
+            i = 0
             continue
         }
         let sizes: Vec<Size> = []
@@ -93,14 +105,16 @@ pub fn Daemon.settle_trials(mut b: Daemon) needs { std.sys.Env, std.os.Libc, sco
             } else { ready = false }
         }
         if failed is .Some(why) {
-            i -= 1
-            let _ = b.trials.try_remove(i)
+            let _ = b.trials.try_remove(i - 1)
+            b.drop_arts()
+            i = 0
             b.tell(t.conn, problem("cannot show ${t.wish.names()}: ${why}; ${if t.slides is .Some(dir) { "the slideshow ${scootkit.words.debug(dir)} started and moves on at the next step" } else { "nothing was changed" }}"))
         } else if ready {
-            i -= 1
-            let _ = b.trials.try_remove(i)
+            let _ = b.trials.try_remove(i - 1)
             b.adopt(t.wish)
             b.waiters.push(Waiter { conn: t.conn, made: t.wish.made })
+            b.drop_arts()
+            i = 0
         }
     }
 }
@@ -221,10 +235,13 @@ pub fn Daemon.drop_arts(mut b: Daemon) needs { std.os.Libc, scootkit.sys.Sys } {
         i -= 1
         if b.is_used(b.arts[i]) { continue }
         b.d.destroy(b.arts[i].pool, 1)
-        b.arts[i].drop()
+        b.arts[i].drop(mut b.leaving)
         let _ = b.arts.try_remove(i)
     }
 }
 
 /// Lets what could not be drawn be tried again.
-pub fn Daemon.forget_failures(mut b: Daemon) { b.arts.retain({ a => !(a.stage is .Failed { .. }) }) }
+pub fn Daemon.forget_failures(mut b: Daemon) needs { std.os.Libc, scootkit.sys.Sys } {
+    for a in mut b.arts { if a.stage is .Failed { .. } { a.drop(mut b.leaving) } }
+    b.arts.retain({ a => !(a.stage is .Failed { .. }) })
+}

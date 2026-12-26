@@ -41,6 +41,10 @@ pub struct Screen {
     pub id: u32
     pub name: u32
     pub version: u32
+    /// It has said all of itself, its name too if it has one: before that nobody knows
+    /// which settings are its own. `renamed` since the bar was put up by them.
+    pub known: bool = false
+    pub renamed: bool = false
     /// Whether the config gives it a bar.
     pub chosen: bool = false
     pub scale: u32 = 1
@@ -200,6 +204,22 @@ pub fn Screen.rows(o: Screen) -> i64 { o.room.top + o.device_height + o.room.bot
 
 /// How far the surface reaches beyond the bar in logical pixels.
 pub fn Screen.beyond(o: Screen, look: scootbar.style.Look) -> scootbar.chrome.Room { scootbar.chrome.Room.of(look.shadow.cast(o.stand.bottom), o.stand.bottom, o.stand.margin) }
+
+/// What of the output a toast may lie on, on the bar's surface: the half that the bar is at.
+/// Empty where that is not known: a panel of another program at a side moves the bar, and
+/// one below windows would have its toasts there too.
+pub fn Screen.free(o: Screen, look: scootbar.style.Look) -> scootbar.region.Area {
+    let none = scootbar.region.Area { x: 0, y: 0, width: 0, height: 0 }
+    if o.device_scale <= 0 || o.stand.layer < 2 { return none }
+    let (across, down) = if o.turned { (o.mode[1], o.mode[0]) } else { (o.mode[0], o.mode[1]) }
+    let (beyond, margin) = (o.beyond(look), o.stand.margin)
+    let (left, width) = (margin[3] - beyond.left, o.width + margin[1] + margin[3] - beyond.left - beyond.right)
+    let (off, half) = (width * o.device_scale - across * 120, down * 60 / o.device_scale)
+    if off > o.device_scale || off < 0 - o.device_scale { return none }
+    let y = if o.stand.bottom { o.height + margin[2] - beyond.bottom - half } else { beyond.top - margin[0] }
+    // A popup may go up to an end that lies within a logical pixel.
+    scootbar.region.Area { x: 0 - left, y, width: (across * 120 + o.device_scale - 1) / o.device_scale, height: half }
+}
 
 /// Notes the surface that is asked for.
 pub fn Screen.ask(mut o: Screen, height: i64, ends: i64) {

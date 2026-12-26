@@ -1,0 +1,781 @@
+# What the walk of the wallpaper daemon found in it (scootbg/storm_tests.blood), put back, and
+# what was drawn by lot in the daemon alone.
+
+<<<< scootbg/settle.blood  # a drawing that nobody wants holds a place for another turn
+    for n in 0..b.heads.len() { if b.heads[n].screen.step(b.content(n), b.viewporter != 0) == .Clear { b.settle_head(n)? } }
+    b.drop_arts()
+====
+>>>>
+
+<<<< scootbg/settle.blood  # an output is cleared after others were turned away
+    for n in 0..b.heads.len() { if b.heads[n].screen.step(b.content(n), b.viewporter != 0) == .Clear { b.settle_head(n)? } }
+====
+>>>>
+
+<<<< scootbg/settle.blood  # one that comes too late gives its place back a turn later
+            b.waiters.push(Waiter { conn: t.conn, made: t.wish.made })
+            b.drop_arts()
+            i = 0
+            continue
+====
+            b.waiters.push(Waiter { conn: t.conn, made: t.wish.made })
+            continue
+>>>>
+
+<<<< scootbg/settle.blood  # what could not be drawn keeps its memory
+    for a in mut b.arts { if a.stage is .Failed { .. } { a.drop(mut b.leaving) } }
+====
+>>>>
+
+<<<< scootbg/daemon.blood  # what a drawing says is taken for another's
+                .Drawing { made, size } => if b.art(made, size) is .Some(i) {
+====
+                .Drawing { made, size } => if b.arts.find_index({ a => a.made != made || a.size == size }) is .Some(i) {
+>>>>
+
+<<<< scootbg/player.blood  # play_as_told
+    let sides = w[1].split("x")
+====
+    let sides = w[2].split("x")
+>>>>
+
+<<<< scootbg/settle.blood  # Daemon.art_of
+    .Some(b.arts.len() - 1)
+====
+    .Some(b.arts.len() + 1)
+>>>>
+
+<<<< scootbg/player.blood  # Player.play
+        let _ = waits.add(0, 1)
+====
+        let _ = waits.add(0, 2)
+>>>>
+
+<<<< scootbg/art.blood  # drawn_as_told
+            note = "the wallpaper's aspect file ${scootkit.words.debug(first)} cannot be shown (${why.says()}); showing ${scootkit.words.debug(w[0])} there instead"
+====
+>>>>
+
+<<<< scootbg/paint.blood  # Daemon.buffer_in
+    b.d.wire.uint(1)
+====
+    b.d.wire.uint(2)
+>>>>
+
+<<<< scootbg/play.blood  # Daemon.enter
+    let first = b.buffer_in(pool, 0, size, .Piece { head, which: 0 })
+====
+    let first = b.buffer_in(pool, 1, size, .Piece { head, which: 0 })
+>>>>
+
+<<<< scootbg/player.blood  # play_as_told
+        let (a, b) = (rows_in(w[2], old.view_of(), size), rows_in(w[3], new.view_of(), size))
+====
+        let (a, b) = (rows_in(w[3], old.view_of(), size), rows_in(w[3], new.view_of(), size))
+>>>>
+
+<<<< scootbg/player.blood  # Player.say
+    packet.put_u32_le(4, p.changed.len().to_u32())
+====
+    packet.put_u32_le(5, p.changed.len().to_u32())
+>>>>
+
+<<<< scootbg/art.blood  # Art.ready
+    if words.len() == 3 && words[0] == "ok" { a.copies = Lengths { frost: std.num.parse_u64(words[1]) ?? 0, lock: std.num.parse_u64(words[2]) ?? 0 } }
+====
+    if words.len() == 3 && words[0] == "ok" { a.copies = Lengths { frost: std.num.parse_u64(words[2]) ?? 0, lock: std.num.parse_u64(words[2]) ?? 0 } }
+>>>>
+
+<<<< scootbg/daemon.blood  # Daemon.event
+        .Asked { head, layer } => if b.at(head) is .Some(n) { if b.heads[n].layer == layer && b.heads[n].screen.surface is .Pending { .. } {
+====
+        .Asked { head, layer } => if b.at(head) is .Some(n) { if b.heads[n].layer != layer && b.heads[n].screen.surface is .Pending { .. } {
+>>>>
+
+<<<< scootbg/folder.blood  # Daemon.settle_copy
+    if b.folders[i].has(head, name, origin) { return }
+====
+>>>>
+
+<<<< scootbg/folder.blood  # Daemon.settle_copy
+    let first: Vec<u8> = if frost && copies.frost > 0 { frost_head(logical, frost_size(size)) } else { [] }
+====
+    let first: Vec<u8> = if frost || copies.frost > 0 { frost_head(logical, frost_size(size)) } else { [] }
+>>>>
+
+<<<< scootbg/keep.blood  # Keeper.ready
+    k.child.shut()
+====
+>>>>
+
+<<<< scootbg/paint.blood  # Daemon.make_surface
+            b.d.wire.end()
+====
+>>>>
+
+<<<< scootbg/paint.blood  # Daemon.buffer_in
+    b.d.wire.uint(at.to_u32())
+====
+>>>>
+
+<<<< scootbg/player.blood  # Player.play
+        if p.changed.len() > 0 && !p.say(now, mut packet) { return }
+====
+        if p.changed.len() > 1 && !p.say(now, mut packet) { return }
+>>>>
+
+<<<< scootbg/player.blood  # Player.say
+        let _ = scootkit.sys.Sys.send(0, packet.view_of()[0..at], scootkit.sys.MSG_NOSIGNAL)?
+====
+        let _ = scootkit.sys.Sys.send(1, packet.view_of()[0..at], scootkit.sys.MSG_NOSIGNAL)?
+>>>>
+
+<<<< scootbg/settle.blood  # Daemon.art_of
+        if b.arts.any({ a => a.made == w.made && a.stage is .Working }) { return .None }
+====
+        if b.arts.any({ a => a.made == w.made || a.stage is .Working }) { return .None }
+>>>>
+
+<<<< scootbg/art.blood  # Art.ready
+            std.os.Errno { code } if code == std.os.EAGAIN => return false
+====
+            std.os.Errno { code } if code != std.os.EAGAIN => return false
+>>>>
+
+<<<< scootbg/art.blood  # Art.ready
+    if words.len() == 3 && words[0] == "ok" { a.copies = Lengths { frost: std.num.parse_u64(words[1]) ?? 0, lock: std.num.parse_u64(words[2]) ?? 0 } }
+====
+    if words.len() == 3 && words[0] != "ok" { a.copies = Lengths { frost: std.num.parse_u64(words[1]) ?? 0, lock: std.num.parse_u64(words[2]) ?? 0 } }
+>>>>
+
+<<<< scootbg/art.blood  # drawn_as_told
+        d.rows(picture, top, mut out[0..n])
+====
+        d.rows(picture, top, mut out[0..1 + n])
+>>>>
+
+<<<< scootbg/art.blood  # drawn_as_told
+    let style = Style { mode: read_mode(w[1]) ?? .Fill, filter: read_filter(w[3]) ?? .Lanczos3 }
+====
+    let style = Style { mode: read_mode(w[1]) ?? .Fill, filter: read_filter(w[4]) ?? .Lanczos3 }
+>>>>
+
+<<<< scootbg/daemon.blood  # Daemon.event
+            b.started = true
+====
+            b.started = false
+>>>>
+
+<<<< scootbg/daemon.blood  # Daemon.follow_spaces
+    if b.manager != 0 || !b.started || b.choices.mapped() == 0 { return }
+====
+    if b.manager != 0 || !b.started || b.choices.mapped() == 1 { return }
+>>>>
+
+<<<< scootbg/daemon.blood  # Daemon.is_waiting
+pub fn Daemon.is_waiting(b: Daemon, conn: u64) -> bool { b.trials.any({ t => t.conn == conn }) || b.waiters.any({ w => w.conn == conn }) }
+====
+pub fn Daemon.is_waiting(b: Daemon, conn: u64) -> bool { b.trials.any({ t => t.conn != conn }) || b.waiters.any({ w => w.conn == conn }) }
+>>>>
+
+<<<< scootbg/daemon.blood  # Daemon.output_event
+        if b.d.wire.word(e, 0) & 1 != 0 && w > 0 && h > 0 { b.heads[n].screen.coming.mode = .Some(Size { w: w.to_u32(), h: h.to_u32() }) }
+====
+        if b.d.wire.word(e, 1) & 1 != 0 && w > 0 && h > 0 { b.heads[n].screen.coming.mode = .Some(Size { w: w.to_u32(), h: h.to_u32() }) }
+>>>>
+
+<<<< scootbg/daemon.blood  # Daemon.space_event
+            b.spaces.space(id)
+====
+>>>>
+
+<<<< scootbg/daemon.blood  # Daemon.space_event
+    } else if e.opcode == 1 { b.spaces.named(e.object, b.text(e, 0)) } else if e.opcode == 3 { b.spaces.active(e.object, b.d.wire.word(e, 0) & 1 != 0) } else if e.opcode == 5 {
+====
+    } else if e.opcode == 1 { b.spaces.named(e.object, b.text(e, 0)) } else if e.opcode == 3 { b.spaces.active(e.object, b.d.wire.word(e, 0) & 2 != 0) } else if e.opcode == 5 {
+>>>>
+
+<<<< scootbg/daemon.blood  # Daemon.workspaces_changed
+pub fn Daemon.workspaces_changed(mut b: Daemon) {
+    for n in 0..b.heads.len() {
+====
+pub fn Daemon.workspaces_changed(mut b: Daemon) {
+    for n in 0..1 + b.heads.len() {
+>>>>
+
+<<<< scootbg/hours.blood  # Section.file_at
+    if s.aspects.len() == 0 || size.w == 0 || !s.owns(path) { return .None }
+====
+    if s.aspects.len() != 0 || size.w == 0 || !s.owns(path) { return .None }
+>>>>
+
+<<<< scootbg/paint.blood  # Daemon.make_surface
+        b.d.wire.begin(b.viewporter, 1)
+====
+>>>>
+
+<<<< scootbg/paint.blood  # Daemon.make_surface
+        b.d.wire.begin(layer, opcode)
+====
+>>>>
+
+<<<< scootbg/paint.blood  # Daemon.show_plain
+        b.put_on(n, buffer, drawn)
+====
+>>>>
+
+<<<< scootbg/paint.blood  # Daemon.show_plain
+    if b.viewporter != 0 && b.pixels != 0 {
+====
+    if b.viewporter != 1 && b.pixels != 0 {
+>>>>
+
+<<<< scootbg/paint.blood  # Daemon.unmake_surface
+    b.heads[n].surface = 0
+====
+    b.heads[n].surface = 1
+>>>>
+
+<<<< scootbg/play.blood  # Daemon.show_frame
+    b.d.wire.begin(surface, 3)
+====
+    b.d.wire.begin(surface, 4)
+>>>>
+
+<<<< scootbg/player.blood  # open_rows
+        let _ = scootkit.sys.pwrite(made.borrow().raw_fd(), row, 0)?
+====
+        let _ = scootkit.sys.pwrite(made.borrow().raw_fd(), row, 1)?
+>>>>
+
+<<<< scootbg/player.blood  # play_as_told
+        p.play(a, b, out)?
+====
+>>>>
+
+<<<< scootbg/player.blood  # play_as_told
+    let e = Entrance { kind: read_kind(w[5]) ?? .None, ms: read_digits(w[6], MAX_DURATION) ?? 0, easing: scootkit.ease.fade_curve(w[7]) ?? .Linear, angle: std.num.parse_f64(w[8]) ?? 0.0, spot: .None, feather: read_digits(w[10], MAX_FEATHER) }
+====
+    let e = Entrance { kind: read_kind(w[6]) ?? .None, ms: read_digits(w[6], MAX_DURATION) ?? 0, easing: scootkit.ease.fade_curve(w[7]) ?? .Linear, angle: std.num.parse_f64(w[8]) ?? 0.0, spot: .None, feather: read_digits(w[10], MAX_FEATHER) }
+>>>>
+
+<<<< scootbg/player.blood  # play_as_told
+    let start = std.num.parse_u64(w[4]) ?? 0
+====
+    let start = std.num.parse_u64(w[5]) ?? 0
+>>>>
+
+<<<< scootbg/screen.blood  # Screen.is_coming
+        .GaveUp => false
+====
+        .GaveUp => true
+>>>>
+
+<<<< scootbg/screen.blood  # Screen.rescaled
+    if fraction is .Some(n) { if n > 0 { s.fraction = fraction } }
+====
+    if fraction is .Some(n) { if n >= 0 { s.fraction = fraction } }
+>>>>
+
+<<<< scootbg/screen.blood  # Screen.size
+    if asked.w != 0 && asked.h != 0 { return .Some(asked) }
+====
+    if asked.w != 0 || asked.h != 0 { return .Some(asked) }
+>>>>
+
+<<<< scootbg/screen.blood  # pixels_long
+    if x > std.u32.MAX.to_u64() { .None } else { .Some(std.num.max(x, 1).to_u32()) }
+====
+    if x > std.u32.MAX.to_u64() { .None } else { .Some(std.num.min(x, 1).to_u32()) }
+>>>>
+
+<<<< scootbg/settle.blood  # Daemon.is_used
+        if b.choices.wishes.any({ w => w.made == a.made && w.workspace is .Some(_) && b.is_for(w, n) }) { return true }
+====
+        if b.choices.wishes.any({ w => w.made == a.made && w.workspace is .Some(_) && b.is_for(w, n) }) { return false }
+>>>>
+
+<<<< scootbg/settle.blood  # Daemon.settle
+    if b.trials.len() == 0 { b.choices.tidy() }
+====
+    if b.trials.len() != 0 { b.choices.tidy() }
+>>>>
+
+<<<< scootbg/settle.blood  # Daemon.settle_trials
+            } else { ready = false }
+====
+            } else { ready = true }
+>>>>
+
+<<<< scootbg/settle.blood  # Daemon.settle_trials
+        } else if ready {
+            let _ = b.trials.try_remove(i - 1)
+====
+        } else if ready {
+            let _ = b.trials.try_remove(i - 2)
+>>>>
+
+<<<< scootbg/times.blood  # equalize
+    for n in 0..v.len() { v[n] = ranks[bin(v[n], low, high)] }
+====
+    for n in 0..1 + v.len() { v[n] = ranks[bin(v[n], low, high)] }
+>>>>
+
+<<<< scootbg/times.blood  # times
+    if e.kind == .Dawn || e.kind == .Dusk {
+====
+    if e.kind != .Dawn || e.kind == .Dusk {
+>>>>
+
+<<<< scootbg/art.blood  # drawn_as_told
+    find_room(rows.to_u64() * row + bytes / 2, "")?
+====
+    find_room(rows.to_u64() * row - bytes / 2, "")?
+>>>>
+
+<<<< scootbg/daemon.blood  # Daemon.event
+            if b.compositor == 0 { fail refuse("the compositor cannot host scootbg: wl_compositor (version 4 or later) is missing") }
+====
+            if b.compositor == 1 { fail refuse("the compositor cannot host scootbg: wl_compositor (version 4 or later) is missing") }
+>>>>
+
+<<<< scootbg/daemon.blood  # Daemon.event
+            if b.shm == 0 { fail refuse("the compositor cannot host scootbg: wl_shm is missing") }
+====
+            if b.shm == 1 { fail refuse("the compositor cannot host scootbg: wl_shm is missing") }
+>>>>
+
+<<<< scootbg/daemon.blood  # Daemon.event
+        .Registry => if e.opcode == 0 { b.global(e) } else { b.global_gone(b.d.wire.word(e, 0)) }
+====
+        .Registry => if e.opcode == 1 { b.global(e) } else { b.global_gone(b.d.wire.word(e, 0)) }
+>>>>
+
+<<<< scootbg/daemon.blood  # Daemon.follow_spaces
+    if b.offered == 0 {
+====
+    if b.offered != 0 {
+>>>>
+
+<<<< scootbg/daemon.blood  # Daemon.output_event
+        if b.d.wire.word(e, 0) & 1 != 0 && w > 0 && h > 0 { b.heads[n].screen.coming.mode = .Some(Size { w: w.to_u32(), h: h.to_u32() }) }
+====
+        if b.d.wire.word(e, 0) & 1 == 0 && w > 0 && h > 0 { b.heads[n].screen.coming.mode = .Some(Size { w: w.to_u32(), h: h.to_u32() }) }
+>>>>
+
+<<<< scootbg/daemon.blood  # Daemon.space_event
+            b.spaces.group(id)
+====
+>>>>
+
+<<<< scootbg/folder.blood  # can_be_listed
+        if c < 0x20 || c >= 0x7f && c < 0xa0 { return false }
+====
+>>>>
+
+<<<< scootbg/hours.blood  # hour_at
+    for day in [today - 1, today, today + 1] { for i in 0..4 {
+====
+    for day in [today - 1, today, today] { for i in 0..4 {
+>>>>
+
+<<<< scootbg/keep.blood  # Keeper.finish
+    let room = grace(k.queue.len() + 1)
+====
+    let room = grace(k.queue.len() - 1)
+>>>>
+
+<<<< scootbg/keep.blood  # Keeper.next
+    if k.child.pid != 0 || k.queue.len() == 0 { return }
+====
+    if k.child.pid != 0 && k.queue.len() == 0 { return }
+>>>>
+
+<<<< scootbg/keep.blood  # Keeper.save
+    if left.workspaces > 0 { words.push("the state file keeps at most ${MAX_WORKSPACES} workspace mappings (${MAX_STATE} bytes in all); the ${left.workspaces} least recently set are no longer saved") }
+====
+    if left.workspaces > 1 { words.push("the state file keeps at most ${MAX_WORKSPACES} workspace mappings (${MAX_STATE} bytes in all); the ${left.workspaces} least recently set are no longer saved") }
+>>>>
+
+<<<< scootbg/keep.blood  # write_whole
+    make_private(dir)?
+====
+>>>>
+
+<<<< scootbg/paint.blood  # Daemon.attach
+        b.d.wire.begin(h.viewport, 2)
+====
+        b.d.wire.begin(h.viewport, 3)
+>>>>
+
+<<<< scootbg/paint.blood  # Daemon.make_surface
+    b.d.wire.begin(b.compositor, 1)
+    b.d.wire.uint(nothing)
+    b.d.wire.end()
+====
+    b.d.wire.begin(b.compositor, 1)
+    b.d.wire.uint(nothing)
+>>>>
+
+<<<< scootbg/paint.blood  # Daemon.make_surface
+    b.d.wire.begin(surface, 5)
+    b.d.wire.uint(nothing)
+====
+    b.d.wire.begin(surface, 5)
+>>>>
+
+<<<< scootbg/paint.blood  # Daemon.pool_of
+    b.d.wire.uint(pool)
+====
+>>>>
+
+<<<< scootbg/paint.blood  # Daemon.unmake_surface
+    b.d.destroy(h.buffer, 0)
+====
+    b.d.destroy(h.buffer, 1)
+>>>>
+
+<<<< scootbg/play.blood  # Daemon.show_frame
+    b.heads[n].buffer = 0
+====
+>>>>
+
+<<<< scootbg/screen.blood  # Scale.falls_short
+        if length != 0 && drawn < full && (full - drawn).to_u64() * 120 >= n.to_u64() + 60 { return true }
+====
+        if length != 0 && drawn < full && (full - drawn).to_u64() * 120 > n.to_u64() + 60 { return true }
+>>>>
+
+<<<< scootbg/screen.blood  # Scale.logical
+            Size { w: std.num.max(s.w / by, std.num.min(s.w, 1)), h: std.num.max(s.h / by, std.num.min(s.h, 1)) }
+====
+            Size { w: std.num.min(s.w / by, std.num.min(s.w, 1)), h: std.num.max(s.h / by, std.num.min(s.h, 1)) }
+>>>>
+
+<<<< scootbg/screen.blood  # Screen.progress
+    if s.failed is .Some(_) { return .Failed }
+====
+>>>>
+
+<<<< scootbg/screen.blood  # Screen.size
+    if asked.w != 0 && asked.h != 0 { return .Some(asked) }
+====
+    if asked.w != 0 && asked.h == 0 { return .Some(asked) }
+>>>>
+
+<<<< scootbg/screen.blood  # Screen.whole
+priv fn Screen.whole(s: Screen) -> Scale { .Whole { n: std.num.max(s.factor ?? 1, std.num.max(s.facts.scale, 1)) } }
+====
+priv fn Screen.whole(s: Screen) -> Scale { .Whole { n: std.num.max(s.factor ?? 1, std.num.min(s.facts.scale, 1)) } }
+>>>>
+
+<<<< scootbg/settle.blood  # Daemon.adopt
+    b.keeper.save(mut b.choices, mut b.words)
+    for n in 0..b.heads.len() {
+====
+    b.keeper.save(mut b.choices, mut b.words)
+    for n in 0..1 + b.heads.len() {
+>>>>
+
+<<<< scootbg/settle.blood  # Daemon.adopt
+    b.keeper.save(mut b.choices, mut b.words)
+====
+>>>>
+
+<<<< scootbg/settle.blood  # Daemon.failed
+    b.heads[n].screen.failed = .Some(why)
+====
+>>>>
+
+<<<< scootbg/settle.blood  # Daemon.settle_trials
+        if sizes.len() == 0 { sizes.push(Size { w: 0, h: 0 }) }
+====
+        if sizes.len() == 1 { sizes.push(Size { w: 0, h: 0 }) }
+>>>>
+
+<<<< scootbg/settle.blood  # Daemon.settle_waiters
+        let (over, failed) = (true, false)
+====
+        let (over, failed) = (false, false)
+>>>>
+
+<<<< scootbg/times.blood  # slide
+        sum += line[std.num.min(k + radius + 1, n - 1)] - line[k - std.num.min(k, radius)]
+====
+        sum += line[std.num.min(k + radius + 1, n - 1)] + line[k - std.num.min(k, radius)]
+>>>>
+
+<<<< scootbg/times.blood  # times
+                .Grow => (std.f64.hypot(x - spot.x, y - spot.y) / far).to_f32()
+====
+                .Grow => (std.f64.hypot(x - spot.x, y + spot.y) / far).to_f32()
+>>>>
+
+# Drawn in the helpers alone.
+
+<<<< scootbg/art.blood  # Art.drop
+    a.file = -1
+====
+>>>>
+
+<<<< scootbg/art.blood  # draw_as_told
+    std.os.write_raw_all(1, std.bytes.of_str(said)) catch { std.os.Errno { .. } => return 1 }
+====
+    std.os.write_raw_all(2, std.bytes.of_str(said)) catch { std.os.Errno { .. } => return 1 }
+>>>>
+
+<<<< scootbg/art.blood  # drawn_as_told
+    if read_color(w[2]) is .Ok(c) { style.fill = c }
+====
+    if read_color(w[3]) is .Ok(c) { style.fill = c }
+>>>>
+
+<<<< scootbg/art.blood  # drawn_as_told
+    if w.len() != TOLD { fail corrupt("the words to draw by are wrong") }
+====
+>>>>
+
+<<<< scootbg/fetch.blood  # curl_failure
+        .Some(7) => "nothing answers there"
+====
+        .Some(8) => "nothing answers there"
+>>>>
+
+<<<< scootbg/fetch.blood  # download
+        if got <= 0 { break }
+====
+        if got < 0 { break }
+>>>>
+
+<<<< scootbg/fetch.blood  # download
+    if status == 0 { return }
+====
+    if status == 1 { return }
+>>>>
+
+<<<< scootbg/fetch.blood  # fetch
+        std.os.unlink_quiet(part)
+====
+>>>>
+
+<<<< scootbg/fetch.blood  # fetch_by
+        if said.len() < 65536 { said.push_bytes(some[0..got.to_u64()]) }
+====
+        if said.len() < 65536 { said.push_bytes(some[0..1 + got.to_u64()]) }
+>>>>
+
+<<<< scootbg/file.blood  # check_picture
+    if bytes > MAX_FILE { fail refuse("${shown} is ${bytes} bytes (over the ${MAX_FILE} byte cap): refusing it") }
+====
+>>>>
+
+<<<< scootbg/keep.blood  # Keeper.open
+            words.push("cannot read the state file ${file}: ${e.why}; nothing was restored, and saving is off until the daemon restarts (so as not to write over what it holds): fix or remove ${file}, then restart `scootbg daemon`, to save again (`scootbg query` says \"saving\":false meanwhile)")
+====
+>>>>
+
+<<<< scootbg/keep.blood  # Keeper.ready
+    k.said.clear()
+====
+>>>>
+
+<<<< scootbg/keep.blood  # Keeper.save
+    k.queue.push(Unsaved { file, text })
+    k.next(mut words)
+====
+    k.queue.push(Unsaved { file, text })
+>>>>
+
+<<<< scootbg/keep.blood  # keep_as_told
+    0
+====
+    1
+>>>>
+
+<<<< scootbg/keep.blood  # make_private
+        if i < bytes.len() && bytes[i] != '/' { continue }
+====
+>>>>
+
+<<<< scootbg/keep.blood  # state_dir
+    if absolute_env("XDG_STATE_HOME") is .Some(dir) { return .Some(join_parts("${dir}/scootbg")) }
+====
+>>>>
+
+<<<< scootkit/proc.blood  # Child.end
+pub fn Child.end(c: Child) needs { scootkit.sys.Sys } { if c.pid > 0 { let _ = scootkit.sys.Sys.kill(0 - c.pid, 9) ?? 0 } }
+====
+pub fn Child.end(c: Child) needs { scootkit.sys.Sys } { if c.pid > 0 { let _ = scootkit.sys.Sys.kill(1 - c.pid, 9) ?? 0 } }
+>>>>
+
+<<<< scootkit/proc.blood  # Launcher.full
+        if i > 0 { all.push(",") }
+====
+        if i > 1 { all.push(",") }
+>>>>
+
+<<<< scootkit/proc.blood  # Launcher.launch
+    l.reap()
+====
+>>>>
+
+<<<< scootkit/proc.blood  # age
+    let (big, small, a, b) = if seconds < 3600 { (seconds / 60, seconds % 60, "m", "s") } else { (seconds / 3600, seconds % 3600 / 60, "h", "m") }
+====
+    let (big, small, a, b) = if seconds <= 3600 { (seconds / 60, seconds % 60, "m", "s") } else { (seconds / 3600, seconds % 3600 / 60, "h", "m") }
+>>>>
+
+<<<< scootkit/proc.blood  # feed
+    spawn(argv, [], false, theirs, [], .Child, [], 0)?
+====
+    spawn(argv, [], true, theirs, [], .Child, [], 0)?
+>>>>
+
+<<<< scootkit/proc.blood  # guard
+        return 125
+====
+        return 126
+>>>>
+
+<<<< scootkit/proc.blood  # guard
+    let _ = scootkit.sys.Sys.prctl(1, 9, 0, 0, 0) ?? 0
+====
+    let _ = scootkit.sys.Sys.prctl(2, 9, 0, 0, 0) ?? 0
+>>>>
+
+<<<< scootkit/proc.blood  # guard
+    let bar = if args.len() < 2 { 0 } else { std.num.parse_i64(args[0]) ?? 0 }
+====
+    let bar = if args.len() <= 2 { 0 } else { std.num.parse_i64(args[0]) ?? 0 }
+>>>>
+
+<<<< scootkit/proc.blood  # guard
+    std.os.write_stderr(std.bytes.of_str("scoot: cannot run `${args[1]}`: ${std.os.Errno.message(std.os.Errno { code })}\n"))
+====
+>>>>
+
+<<<< scootkit/proc.blood  # how
+    let name = if signal < 32 { " (${SIGNALS[signal.to_u64()]})" } else { "" }
+====
+    let name = if signal <= 32 { " (${SIGNALS[signal.to_u64()]})" } else { "" }
+>>>>
+
+<<<< scootkit/proc.blood  # meaning
+    if code == 127 { ", command not found" } else if code == 126 { ", not executable" } else if code == 125 { ", the command's own or the guard's: any line above says why" } else { "" }
+====
+    if code != 127 { ", command not found" } else if code == 126 { ", not executable" } else if code == 125 { ", the command's own or the guard's: any line above says why" } else { "" }
+>>>>
+
+<<<< scootkit/proc.blood  # meaning
+    if code == 127 { ", command not found" } else if code == 126 { ", not executable" } else if code == 125 { ", the command's own or the guard's: any line above says why" } else { "" }
+====
+    if code == 127 { ", command not found" } else if code == 126 { ", not executable" } else if code == 126 { ", the command's own or the guard's: any line above says why" } else { "" }
+>>>>
+
+<<<< scootkit/proc.blood  # meaning
+    if status & 127 != 0 { return "" }
+====
+    if status & 127 != 1 { return "" }
+>>>>
+
+<<<< scootkit/proc.blood  # reap
+    let i = leaving.len()
+    while i > 0 {
+====
+    let i = leaving.len()
+    while i > 1 {
+>>>>
+
+<<<< scootkit/proc.blood  # serve
+pub fn serve(argv: [str], socket: i32) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, [], false, socket, [], .Child, [], 0)? }
+====
+pub fn serve(argv: [str], socket: i32) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, [], true, socket, [], .Child, [], 0)? }
+>>>>
+
+<<<< scootkit/proc.blood  # spawn
+        if ties == .Child || ties == .Alone { let _ = scootkit.sys.Sys.actions_open(mut actions, 2, nowhere, 1, 0) }
+====
+        if ties == .Child || ties != .Alone { let _ = scootkit.sys.Sys.actions_open(mut actions, 2, nowhere, 1, 0) }
+>>>>
+
+<<<< scootkit/proc.blood  # spawn
+    if piped { let _ = scootkit.sys.Sys.actions_dup(mut actions, theirs, 1) } else if fed < 0 && (ties == .Child || ties == .Apart || ties == .Alone) {
+====
+    if piped { let _ = scootkit.sys.Sys.actions_dup(mut actions, theirs, 1) } else if fed < 0 && (ties == .Child && ties == .Apart || ties == .Alone) {
+>>>>
+
+<<<< scootkit/proc.blood  # spawn
+    let _ = scootkit.sys.Sys.attrs_flags(mut attrs, (if ties == .Apart { 0x80 } else { 2 }) | 4 | 8)
+====
+    let _ = scootkit.sys.Sys.attrs_flags(mut attrs, (if ties != .Apart { 0x80 } else { 2 }) | 4 | 8)
+>>>>
+
+<<<< scootkit/proc.blood  # spawn
+    let pid: [u8; 8] = [0; 8]
+    scootkit.sys.any_pages()
+====
+    let pid: [u8; 8] = [0; 8]
+>>>>
+
+<<<< scootkit/proc.blood  # spawn
+    scootkit.sys.small_pages()
+====
+>>>>
+
+<<<< scootkit/proc.blood  # stage
+pub fn stage(argv: [str]) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, [], true, -1, [], .Apart, [], 0)? }
+====
+pub fn stage(argv: [str]) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, [], true, -1, [], .Apart, [], 1)? }
+>>>>
+
+<<<< scootnotify/picture.blood  # picture
+            let n = (rows.1 - rows.0) * (cols.1 - cols.0)
+====
+            let n = (rows.1 + rows.0) * (cols.1 - cols.0)
+>>>>
+
+<<<< scootnotify/picture.blood  # picture
+            let sum: [u64; 4] = [0; 4]
+====
+            let sum: [u64; 4] = [1; 4]
+>>>>
+
+<<<< scootnotify/picture.blood  # picture
+    if l.width < 1 || l.height < 1 || l.stride < 1 || l.bits != 8 { return .None }
+====
+    if l.width < 2 || l.height < 1 || l.stride < 1 || l.bits != 8 { return .None }
+>>>>
+
+<<<< scootnotify/picture.blood  # scaled
+priv fn scaled(side: u64, longest: u64) -> u64 { (side * PICTURE + longest - 1) / longest }
+====
+priv fn scaled(side: u64, longest: u64) -> u64 { (side * PICTURE + longest - 2) / longest }
+>>>>
+
+<<<< scootnotify/pictures.blood  # Screen.hang
+        if s.scene.art[i].tile_by.awaits == number {
+====
+        if s.scene.art[i].tile_by.awaits != number {
+>>>>
+
+<<<< scootnotify/pictures.blood  # see_to
+            return false
+====
+            return true
+>>>>
+
+<<<< scootnotify/reader.blood  # Reader.pump
+            r.finder.started()
+====
+>>>>
+
+<<<< scootnotify/reader.blood  # answer_all
+        let (number, wanted, theme) = query_in(told[0..got.to_u64()])
+====
+        let (number, wanted, theme) = query_in(told[0..1 + got.to_u64()])
+>>>>
+
+<<<< scootnotify/reader.blood  # read_icons
+    if scootkit.sys.Sys.getppid().to_i64() != daemon { return 1 }
+====
+>>>>

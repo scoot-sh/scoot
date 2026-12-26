@@ -1,0 +1,212 @@
+/// A person who wants in, and a greetd that keeps to its own rules: what each knows, by
+/// what was typed and said and not by what the login screen does. The storm puts the
+/// screen between them.
+namespace greet
+
+// The person.
+
+const PASSWORD: str = "hope"
+priv const CODE: str = "oi"
+const WORD: str = "aqua"
+
+/// A line that was finished with Enter.
+struct Entered { field: Field, text: str, ahead: bool }
+
+struct Guest {
+    me: str
+    /// Whom the login is for: who was named at once, or whose name was entered.
+    named: str
+    /// What stands in the field, and in which.
+    text: str = ""
+    field: Field = .Name
+    /// Something happened that may have emptied it.
+    loose: bool = true
+    key_at: u64 = 0
+    entered: Option<Entered> = .None
+    /// Whose answer greetd had when another was picked: a yes to it still counts.
+    before: str = ""
+    /// Whoever is named stood in the list, and typed no name.
+    listed: bool = true
+    /// What PAM had to say since the last Enter, and whether that was an error.
+    notes: Vec<str> = []
+    bad: bool = false
+    /// How often in a row it was wrong, and whether nothing was typed since.
+    refusals: u32 = 0
+    fresh: bool = false
+}
+
+/// They take `who` out of the list, or "" to type another name: a new login, whatever
+/// the last came to.
+fn Guest.picks(mut p: Guest, who: str, before: str) {
+    p.before = before.clone()
+    p.me = if who == "" { "pia" } else { who.clone() }
+    if who != "" { p.named = who.clone() }
+    p.listed = who != ""
+    p.entered = .None
+    p.notes = []
+    p.bad = false
+    p.refusals = 0
+    p.fresh = false
+    p.loose = true
+}
+
+/// The kernel's number of a letter's key.
+fn key_for(letter: u8) -> u32 {
+    match letter { 'q' => 16, 'e' => 18, 'u' => 22, 'i' => 23, 'o' => 24, 'p' => 25, 'a' => 30, 'h' => 35, _ => 57 }
+}
+
+/// What they type where the screen asks for `prompt`.
+fn Guest.wants(p: Guest, field: Field, prompt: str) -> str {
+    match field {
+        .Name => p.me.clone()
+        .Shown => CODE.clone()
+        .Hidden => if prompt.contains("card") { WORD.clone() } else { PASSWORD.clone() }
+    }
+}
+
+/// Holds the field's `there` against what they typed; what is wrong, or "".
+fn Guest.looks(mut p: Guest, field: Field, there: str) -> str {
+    if field != p.field {
+        p.text = if field == .Name { there.clone() } else { "" }
+        p.field = field
+        if there != p.text { return "${there.len()} letters that nobody typed here" }
+        return ""
+    }
+    if there == p.text { return "" }
+    let gone = p.loose && (there == "" || field == .Name)
+    let had = p.text.len()
+    p.text = there.clone()
+    if gone { "" } else { "${had} letters were typed and ${there.len()} are there, or others" }
+}
+
+/// What the card must say to them while greetd asks `q` and they typed `text`. What is
+/// wrong with `c`, or "". With no `title` the row of people names them, and leads to others.
+fn Guest.reads(p: Guest, c: scootui.draw.card.Card, q: u8, title: str) -> str {
+    let n = p.text.len()
+    if c.mask.chars != n { return "${c.mask.chars} letters are shown and ${n} are typed" }
+    if c.echoes != (q == 'c') || q == 'c' && !c.echo.view_of().eq(std.bytes.of_str(p.text)) || q != 'c' && c.echo.len() > 0 { return "a code is not shown, or a secret is" }
+    let asks = match q { 'c' => c.prompt == "One-time code", 'w' => c.prompt.starts_with("The word on the card"), _ => c.prompt == "" || c.prompt == "Password" }
+    if !asks { return "the field asks for ${c.prompt}" }
+    if title != c.name { return "the card names ${c.name}, and ${title} signs in" }
+    let refused = p.fresh && p.refusals > 0
+    let state: scootui.draw.card.State = if n > 0 { .Typing } else if refused && rest(p.refusals) <= 2000 && p.notes.len() == 0 { .Failed } else { .Idle }
+    if c.state != state { return "the card is ${c.state} and should be ${state}" }
+    let (kind, words): (scootui.draw.card.Kind, str) = if p.notes.len() > 0 { (if p.bad { .Error } else { .Info }, std.text.join(p.notes, " ")) } else if refused && rest(p.refusals) > 2000 { (.Info, "You can try again now.") } else if refused { (.Error, if p.listed { "That password didn't work. Try again." } else { "Wrong username or password. Try again." }) } else if n > 0 || title == "" && p.listed { (.Hint, "") } else { (.Hint, "Press Escape to use another username") }
+    let right = if words == "" { c.row is .Empty } else { c.row is .Line { kind: k, text } && k == kind && text == words }
+    if right { "" } else { "the card should read: ${words}, and has ${if c.row is .Line { text, .. } { text.clone() } else { "nothing" }}" }
+}
+
+/// What the card must say while greetd is not there, or has owed an answer for `owed` ms.
+fn Guest.waits_at(p: Guest, c: scootui.draw.card.Card, owed: Option<u64>) -> str {
+    let text = if c.row is .Line { text, .. } { text.clone() } else { "" }
+    let .Some(ms) = owed else { return if text.starts_with("Login service unavailable.") { "" } else { "nobody says that greetd is gone, but: ${text}" } }
+    // PAM's words stay while it goes on.
+    if p.notes.len() > 0 { return if p.notes.any({ n => text.contains(n) }) { "" } else { "PAM said ${p.notes[0]}, and it reads: ${text}" } }
+    if p.text.len() == 0 && c.state != .Checking { return "greetd thinks, and the card is ${c.state}" }
+    let right = if ms < 200 { "" } else if ms > 10_100 && ms < 44_000 { "Still checking…" } else if ms > 1000 && ms < 9900 { "Signing in…" } else { return "" }
+    if text == right { "" } else { "after ${ms} ms it should read ${right}, and has ${text}" }
+}
+
+/// What somebody who cannot see finds in `all`, for the same.
+fn Guest.hears(p: Guest, all: str, c: scootui.draw.card.Card, q: u8, title: str) -> str {
+    if title != "" && !all.contains("; ${title}; ") { return "a screen reader does not name ${title}: ${all}" }
+    let asks = match q { 'c' => "; One-time code", 'w' => "; The word on the card", _ => "; Password" }
+    if !all.contains(asks) { return "a screen reader does not say what is asked: ${all}" }
+    if q != 'c' && !all.contains(" ${p.text.len()} letters; ") { return "a screen reader does not have ${p.text.len()} letters: ${all}" }
+    if c.row is .Line { kind, text } && text != "" {
+        let there = if kind == .Hint { all.contains(" (${text})") } else { all.contains("; ${text}; ") }
+        if !there { return "a screen reader does not read ${text}: ${all}" }
+    }
+    ""
+}
+
+// greetd.
+
+/// The questions of one login after the other: a password, a word that is no password,
+/// a code, a message, an error, the finger, more rules than there is room for.
+priv const LOGINS: [str; 11] = ["p", "ip", "pc", "fp", "nnnnnp", "", "wp", "p", "cp", "ep", "pw"]
+
+@derive(Eq, Show)
+priv enum Standing { Idle, Asks, Settled, Refused, Started }
+
+/// The number of no session.
+const NOT_NAMED: u64 = 99
+
+struct Keeper {
+    stage: Standing = .Idle
+    user: str = ""
+    logins: u64 = 0
+    script: str = ""
+    at: u64 = 0
+    right: bool = true
+    /// What it says to the last request, and whether that was said.
+    reply: str = ""
+}
+
+/// The question that is out, 0 for none.
+fn Keeper.question(k: Keeper) -> u8 { if k.stage == .Asks && k.at < k.script.len() { std.bytes.of_str(k.script)[k.at] } else { 0 } }
+
+priv fn Keeper.goes_on(mut k: Keeper) {
+    k.reply = match k.question() {
+        'p' => SECRET_ASKED.clone()
+        'w' => WORD_ASKED.clone()
+        'c' => CODE_ASKED.clone()
+        'i' => r##"{"type":"auth_message","auth_message_type":"info","auth_message":"Your password ends in 3 days"}"##
+        'n' => "{\"type\":\"auth_message\",\"auth_message_type\":\"info\",\"auth_message\":\"Rule ${k.at + 1}\"}"
+        'e' => r##"{"type":"auth_message","auth_message_type":"error","auth_message":"The last login failed"}"##
+        'f' => r##"{"type":"auth_message","auth_message_type":"info","auth_message":"Place your finger on the fingerprint reader"}"##
+        _ => {
+            k.stage = if k.right { .Settled } else { .Refused }
+            if k.right { DONE.clone() } else { REFUSED.clone() }
+        }
+    }
+}
+
+/// A request comes. What is against greetd's rules in it, or not what `p` did, or "".
+/// `session`: the one that the screen names.
+fn Keeper.asked(mut k: Keeper, kind: str, answer: Option<str>, user: str, command: str, mut p: Guest, session: u64) -> str {
+    if k.stage == .Started { return "${kind} after the session was started" }
+    match kind {
+        "cancel_session" => {
+            k.stage = .Idle
+            k.reply = DONE.clone()
+        }
+        "create_session" => {
+            if k.stage != .Idle { return "a login is made while another is ${k.stage}" }
+            if user != p.named { return "${user} is signed in and ${p.named} was named" }
+            k.user = user.clone()
+            p.before = ""
+            k.script = LOGINS[k.logins % 11].clone()
+            k.logins += 1
+            k.at = 0
+            k.right = true
+            k.stage = .Asks
+            k.goes_on()
+        }
+        "post_auth_message_response" => {
+            let q = k.question()
+            if q == 0 { return "an answer to no question" }
+            let asks = q == 'p' || q == 'w' || q == 'c'
+            if asks != (answer is .Some(_)) { return if asks { "a question is passed over" } else { "an answer to what is no question" } }
+            if answer is .Some(said) {
+                let .Some(e) = p.entered.take() else { return "an answer that nobody entered" }
+                if e.text != said { return "${e.text.len()} letters were entered and ${said.len()} are sent, or others" }
+                if e.ahead && q != 'p' { return "what was typed ahead answers another question" }
+                if (e.field == .Shown) != (q == 'c') { return "a secret was typed where it shows, or a code where it does not" }
+                let right = match q { 'p' => PASSWORD, 'w' => WORD, _ => CODE }
+                if said != right { k.right = false }
+            }
+            k.at += 1
+            k.goes_on()
+        }
+        "start_session" => {
+            if k.stage != .Settled { return "a session is asked for while the login is ${k.stage}" }
+            if k.user != p.me && k.user != p.before && k.script != "" { return "${k.user} gets in on the word of ${p.me}" }
+            if session != NOT_NAMED && !command.ends_with(" ${session}") { return "${command} is started and session ${session} was named" }
+            k.stage = .Started
+            k.reply = DONE.clone()
+        }
+        _ => return "greetd does not know ${kind}"
+    }
+    ""
+}

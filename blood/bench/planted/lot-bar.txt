@@ -1,0 +1,265 @@
+<<<< scootbar/surfaces.blood  # Bar.unsurface
+    b.link.drop(b.screens[n].viewport, 0)
+====
+>>>>
+
+<<<< scootbar/pops.blood  # Pop.clear
+fn Pop.clear(p: Pop) -> bool { p.canvas.radius > 0 || p.canvas.cast.alpha > 0 || p.order.dress.alpha < 255 || p.order.dress.timing.moves() }
+====
+fn Pop.clear(p: Pop) -> bool { p.canvas.radius > 0 || p.canvas.cast.alpha > 0 || p.order.dress.alpha <= 255 || p.order.dress.timing.moves() }
+>>>>
+
+<<<< scootbar/surfaces.blood  # Bar.dress
+    b.link.wire.int(stand.margin[3] - beyond.left)
+====
+    b.link.wire.int(stand.margin[3] + beyond.left)
+>>>>
+
+<<<< scootbar/minimap.blood  # Minimap.draw
+        segments = std.num.max(std.num.min(segments, (tall + gap) / (2 + gap)), 1)
+====
+        segments = std.num.max(std.num.min(segments, (tall + gap) / (3 + gap)), 1)
+>>>>
+
+<<<< scootbar/surfaces.blood  # Bar.dress
+    b.screens[n].ask(stand.height + beyond.top + beyond.bottom, stand.margin[1] + stand.margin[3] - beyond.left - beyond.right)
+====
+    b.screens[n].ask(stand.height + beyond.top + beyond.bottom, stand.margin[1] - stand.margin[3] - beyond.left - beyond.right)
+>>>>
+
+<<<< scootbar/hands.blood  # Bar.act
+            if argv.len() > 0 { b.modules.launcher.launch(argv, [], std.sys.Clock.now()) } else { why }
+====
+            if argv.len() >= 0 { b.modules.launcher.launch(argv, [], std.sys.Clock.now()) } else { why }
+>>>>
+
+<<<< scootbar/minimap_feed.blood  # read
+    name.push_bytes(text[0..scootkit.text.whole(text, std.num.min(text.len(), if refused { 256 } else { 64 }), text.len())])
+====
+    name.push_bytes(text[0..scootkit.text.whole(text, std.num.min(text.len(), if refused { 257 } else { 64 }), text.len())])
+>>>>
+
+<<<< scootbar/popups.blood  # Bar.pop_enter
+    b.pops.all[i].pointer = .Some((b.link.wire.word(e, 2).to_i32().to_i64(), b.link.wire.word(e, 3).to_i32().to_i64()))
+====
+    b.pops.all[i].pointer = .Some((b.link.wire.word(e, 2).to_i32().to_i64(), b.link.wire.word(e, 4).to_i32().to_i64()))
+>>>>
+
+<<<< scootbar/wayland.blood  # Bar.event
+            if object.kind == .Windows { b.link.toplevels = 0 }
+====
+            if object.kind == .Windows { b.link.toplevels = 1 }
+>>>>
+
+<<<< scootbar/wayland.blood  # Bar.layer_event
+        b.screens[n].waits = false
+====
+>>>>
+
+<<<< scootbar/minimap.blood  # Plan.spot
+    if p.more_left && at < s.columns[p.blocks[0].column].x { return 0 }
+====
+    if p.more_left && at <= s.columns[p.blocks[0].column].x { return 0 }
+>>>>
+
+<<<< scootbar/popups.blood  # Bar.pump
+    b.keep_menu()
+====
+>>>>
+
+<<<< scootbar/minimap.blood  # plan
+    p.to = std.num.max(p.spot(s, s.view_x + std.num.max(s.view_width, 0), r.inner), p.from)
+====
+    p.to = std.num.max(p.spot(s, s.view_x + std.num.max(s.view_width, 1), r.inner), p.from)
+>>>>
+
+<<<< scootbar/minimap_feed.blood  # Minimap.ready
+    if failed != 0 { m.lose(std.os.Errno.message(std.os.Errno { code: failed }), now) }
+====
+    if failed != 1 { m.lose(std.os.Errno.message(std.os.Errno { code: failed }), now) }
+>>>>
+
+<<<< scootbar/pops.blood  # Pops.close
+    if x.keyboard != 0 { if p.seat_version >= 3 { l.drop(x.keyboard, 0) } else { l.turn(x.keyboard, .Dead) } }
+====
+    if x.keyboard != 0 { if p.seat_version >= 4 { l.drop(x.keyboard, 0) } else { l.turn(x.keyboard, .Dead) } }
+>>>>
+
+<<<< scootbar/pops.blood  # Pops.redress
+    if o.layer != was.layer || o.scale != was.scale || o.bottom != was.bottom || o.room() != was.room() || asks.0 > size.0 || asks.1 > size.1 || (canvas.radius > 0) != (p.all[i].canvas.radius > 0) { return false }
+====
+    if o.layer != was.layer || o.scale != was.scale || o.bottom != was.bottom || o.room() != was.room() || asks.0 > size.0 || asks.1 > size.1 || (canvas.radius >= 0) != (p.all[i].canvas.radius > 0) { return false }
+>>>>
+
+<<<< scootbar/popups.blood  # Bar.pop_pointer
+        3 => if b.link.wire.word(e, 2) == scootbar.pointer.LEFT {
+====
+        3 => if b.link.wire.word(e, 2) != scootbar.pointer.LEFT {
+>>>>
+
+<<<< scootbar/popups.blood  # Bar.keep_toast
+    if b.pops.all[i].life is .Going(_) || order.scale == was.scale && order.anchor == was.anchor { return }
+====
+    if b.pops.all[i].life is .Going(_) || order.scale == was.scale && order.anchor != was.anchor { return }
+>>>>
+
+<<<< scootbar/reload.blood  # Bar.adopt
+    let style = scope == .Look || b.modules.missing.empty() && config.only_style(b.config)
+====
+    let style = scope != .Look || b.modules.missing.empty() && config.only_style(b.config)
+>>>>
+
+<<<< scootbar/hands.blood  # Bar.light_up
+    if lit == b.screens[n].now.lit { return }
+====
+    if lit != b.screens[n].now.lit { return }
+>>>>
+
+<<<< scootbar/sheet_plan.blood  # of_tip
+    sized(Plan { width: widest + 2 * (pad + frame), frame, pad, tall: std.num.max((em * 1.4).ceil().to_i64(), 1), rows: s.rows.len().to_i64() })
+====
+    sized(Plan { width: widest + 2 * (pad - frame), frame, pad, tall: std.num.max((em * 1.4).ceil().to_i64(), 1), rows: s.rows.len().to_i64() })
+>>>>
+
+<<<< scootbar/minimap_feed.blood  # Retry.lost
+    r.worked = false
+====
+>>>>
+
+<<<< scootbar/pops.blood  # Pop.clear
+fn Pop.clear(p: Pop) -> bool { p.canvas.radius > 0 || p.canvas.cast.alpha > 0 || p.order.dress.alpha < 255 || p.order.dress.timing.moves() }
+====
+fn Pop.clear(p: Pop) -> bool { p.canvas.radius >= 0 || p.canvas.cast.alpha > 0 || p.order.dress.alpha < 255 || p.order.dress.timing.moves() }
+>>>>
+
+<<<< scootbar/hands.blood  # Bar.pointer_event
+            if b.under() is .Some(m) { b.fire(m, if steps < 0 { .ScrollUp } else { .ScrollDown }, std.num.max(steps, 0 - steps)) }
+====
+            if b.under() is .Some(m) { b.fire(m, if steps < 0 { .ScrollUp } else { .ScrollDown }, std.num.max(steps, 1 - steps)) }
+>>>>
+
+<<<< scootbar/tip.blood  # line_end
+        if wide.ceil().to_i64() > room { return if space > from { space } else if fits > from { fits } else { std.num.min(at, to) } }
+====
+        if wide.ceil().to_i64() > room { return if space > from { space } else if fits > from { fits } else { std.num.max(at, to) } }
+>>>>
+
+<<<< scootbar/surfaces.blood  # Bar.region
+    b.link.wire.begin(surface, opcode)
+    b.link.wire.uint(0)
+====
+    b.link.wire.begin(surface, opcode)
+>>>>
+
+<<<< scootbar/pops.blood  # Pop.configured
+    if x.told == x.size || width < 1 || height < 1 || width > MOST || height > MOST { return }
+====
+    if x.told != x.size || width < 1 || height < 1 || width > MOST || height > MOST { return }
+>>>>
+
+<<<< scootbar/hands.blood  # Bar.wheel
+        9 => if b.link.wire.word(e, 0) == 0 { b.pointer.turned(b.link.wire.word(e, 1).to_i32().to_i64()) }
+====
+        9 => if b.link.wire.word(e, 1) == 0 { b.pointer.turned(b.link.wire.word(e, 1).to_i32().to_i64()) }
+>>>>
+
+<<<< scootbar/popups.blood  # Bar.pump
+    b.keep_tip(now)
+====
+>>>>
+
+<<<< scootbar/minimap.blood  # Plan.hit
+        let far = if x < b.x { b.x - x } else { std.num.max(x - b.x - b.width + 1, 0) }
+====
+        let far = if x < b.x { b.x - x } else { std.num.max(x - b.x - b.width + 2, 0) }
+>>>>
+
+<<<< scootbar/minimap_feed.blood  # read
+    strip.truncated = false
+====
+>>>>
+
+<<<< scootbar/minimap.blood  # room
+        least: std.num.max(scootbar.layout.device(3, scale), 2),
+====
+        least: std.num.max(scootbar.layout.device(4, scale), 2),
+>>>>
+
+<<<< scootbar/wayland.blood  # Bar.start
+    if b.link.compositor == 0 { fail Stopped { why: "the compositor has no wl_compositor version 4" } }
+====
+    if b.link.compositor == 1 { fail Stopped { why: "the compositor has no wl_compositor version 4" } }
+>>>>
+
+<<<< scootbar/sheet_plan.blood  # Plan.hit
+    if x < p.frame || x >= p.width - p.frame || y < p.edge() { return .None }
+====
+>>>>
+
+<<<< scootbar/wayland.blood  # Bar.event
+            if object.kind == .Leaving || !b.windows.opened(b.link.wire.word(e, 0)) { b.link.wire.call(b.link.wire.word(e, 0), 7) }
+====
+            if object.kind == .Leaving || !b.windows.opened(b.link.wire.word(e, 0)) { b.link.wire.call(b.link.wire.word(e, 0), 8) }
+>>>>
+
+<<<< scootbar/popups.blood  # Bar.pressed
+        b.pops.close_all(mut b.link)
+====
+>>>>
+
+<<<< scootbar/popups.blood  # Bar.pressed
+    if !(b.config.binds[i].does is .Act(action, _) && action == POPUP) { return }
+====
+    if (b.config.binds[i].does is .Act(action, _) && action == POPUP) { return }
+>>>>
+
+<<<< scootbar/minimap.blood  # plan
+        let gaps = std.num.max(end.x + wide(end) - s.columns[0].x - sum, 0)
+====
+        let gaps = std.num.max(end.x - wide(end) - s.columns[0].x - sum, 0)
+>>>>
+
+<<<< scootbar/minimap_feed.blood  # Minimap.ready
+                if code == std.os.EAGAIN || code == std.os.EINTR { return }
+====
+>>>>
+
+<<<< scootbar/pops.blood  # Pops.open
+        if p.typing { x.keyboard = l.make(l.seat, 1, .Pop(.Keyboard), x.num, 0) }
+====
+        if p.typing { x.keyboard = l.make(l.seat, 2, .Pop(.Keyboard), x.num, 0) }
+>>>>
+
+<<<< scootbar/popups.blood  # Bar.show_tip
+            if b.pops.spare.rows.len() > 0 { return b.pops.open(mut b.link, order, std.mem.replace(mut b.pops.spare, scootbar.sheet.Sheet {}), mut b.painter.text, .None) }
+====
+>>>>
+
+<<<< scootbar/minimap.blood  # Minimap.value
+        if k > 0 { out.push_byte(',') }
+====
+        if k > 1 { out.push_byte(',') }
+>>>>
+
+<<<< scootbar/hands.blood  # Bar.pointed
+    if over == 0 { .None } else { b.screens.find_index { o => o.surface == over } }
+====
+    if over != 0 { .None } else { b.screens.find_index { o => o.surface == over } }
+>>>>
+
+<<<< scootbar/sheet_hand.blood  # Hand.scroll_to
+    if to == h.scroll { return }
+====
+>>>>
+
+<<<< scootbar/popups.blood  # Bar.pop_key
+        1 => return b.pops.close_all(mut b.link)
+====
+        2 => return b.pops.close_all(mut b.link)
+>>>>
+
+<<<< scootbar/link.blood  # Link.bind
+    l.bind_as(l.wire.word(e, 0), interface.view_range(0, std.num.max(interface.len(), 1) - 1), std.num.min(offered, version), kind)
+====
+    l.bind_as(l.wire.word(e, 0), interface.view_range(0, std.num.max(interface.len(), 1)), std.num.min(offered, version), kind)
+>>>>

@@ -1,0 +1,509 @@
+/// What the user sees of the lock, one thing at a time, on the storm's rig.
+namespace scootlock.lock
+
+/// Time goes by, and all that the compositor owes comes.
+fn Rig.go(mut r: Rig, ms: u64) needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } fails { scootui.shell.Lost } {
+    let left = ms
+    loop {
+        r.c.serve()
+        let why = r.pass()?
+        if why != "" { std.r#test.fail_msg(why) }
+        if left == 0 || r.l.end is .Some(_) { return }
+        let by = std.num.min(left, 16)
+        left -= by
+        std.sys.Clock.Test.advance(std.time.millis(by.to_i64()))
+    }
+}
+
+const Q: u32 = 16
+const ENTER: u32 = 28
+priv const ESCAPE: u32 = 1
+
+/// Locked, shown, and with the keyboard.
+fn locked(outputs: u64) -> Rig needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } fails { scoot_look.Bad, scootui.draw.font.Unusable, scootui.shell.Lost, std.os.Errno } {
+    let ends = scootkit.sys.pair()?
+    let c = scootui.pretend.Compositor.new(ends.1, 120)
+    if outputs > 1 { c.plug("two", 900, 600) }
+    let r = rig("", "", move c, ends)?
+    r.go(200)?
+    r.c.focus_on(r.c.faces[r.c.face("lock one") ?? 0].id)
+    r.go(600)?
+    r
+}
+
+priv fn Rig.on(r: Rig, output: str) -> Vec<u8> { r.c.whole(r.c.face("lock ${output}") ?? 0).picture.clone() }
+
+/// A wrong password is typed and refused with `words`.
+fn Rig.refused(mut r: Rig, words: str) needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } fails { scootui.shell.Lost } {
+    r.c.key(Q)
+    r.c.key(ENTER)
+    r.go(50)?
+    assert r.question()
+    r.asked = false
+    r.answer("N${words}")
+    r.go(600)?
+}
+
+test "Escape and Ctrl+U take back what was typed, and u alone is a letter" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = locked(1)?
+                let empty = r.on("one")
+                for (held, code) in [(scootui.pretend.NONE, 1u32), (scootui.pretend.CTRL, 22)] {
+                    r.c.key(Q)
+                    r.c.key(22)
+                    r.go(600)?
+                    assert r.l.line.mask().chars == 2 && r.on("one") != empty
+                    r.c.hold(held)
+                    r.c.key(code)
+                    r.c.hold(scootui.pretend.NONE)
+                    r.go(600)?
+                    assert r.l.line.is_empty() && r.on("one") == empty
+                    for b in r.l.line.memory() { assert b == 0 }
+                }
+                r.close()
+            }
+        }?
+    }
+}
+
+test "Ctrl with another letter types nothing and takes nothing back" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = locked(1)?
+                r.c.key(Q)
+                r.c.hold(scootui.pretend.CTRL)
+                r.c.key(Q)
+                r.c.hold(scootui.pretend.NONE)
+                r.go(100)?
+                assert r.l.line.mask().chars == 1
+                r.close()
+            }
+        }?
+    }
+}
+
+test "what was typed before the machine slept is gone, and Enter then asks nobody" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = locked(1)?
+                let empty = r.on("one")
+                r.c.key(Q)
+                r.go(600)?
+                assert r.on("one") != empty
+                r.l.rings(false)
+                assert r.l.line.mask().chars == 1
+                r.l.rings(true)
+                r.go(600)?
+                assert r.l.line.is_empty() && r.l.card.state == .Idle && r.l.rules.shown(std.sys.Clock.now()) == .Idle
+                for b in r.l.line.memory() { assert b == 0 }
+                r.c.key(ENTER)
+                r.go(100)?
+                assert !r.question()
+                r.close()
+            }
+        }?
+    }
+}
+
+test "why a password was refused does not come back with the machine" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = locked(1)?
+                for _ in 0..3 { r.refused("Come back tomorrow")? }
+                assert r.l.card.row is .Lockout { .. }
+                // Typed while they have to wait, and it sleeps when that is over.
+                r.c.key(Q)
+                r.go(3000)?
+                assert r.l.card.row is .Line { text, .. } && text == "You can try again now."
+                r.l.slept()
+                r.go(100)?
+                assert r.l.line.is_empty() && r.l.card.row is .Line { kind: .Hint, text } && text == "Type your password to unlock"
+                r.close()
+            }
+        }?
+    }
+}
+
+test "while a password is checked it wakes for the next picture and not before" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = locked(1)?
+                r.c.key(Q)
+                r.c.key(ENTER)
+                r.go(50)?
+                let (turns, end) = (0u64, std.sys.Clock.now() + 5_000_000_000)
+                while std.sys.Clock.now() < end {
+                    r.l.before()?
+                    r.c.obey()
+                    let ms = r.l.turn.timeout(std.sys.Clock.now())
+                    // The compositor's answers come in between.
+                    std.sys.Clock.Test.advance(std.time.millis(if ms < 0 || ms > 16 { 16 } else { ms.to_i64() }))
+                    r.l.turn.wake(.Ready, 0)
+                    r.l.turn.wait(0)
+                    r.l.after()?
+                    r.c.serve()
+                    turns += 1
+                    assert turns < 1_000
+                }
+                assert turns > 100
+                r.close()
+            }
+        }?
+    }
+}
+
+test "the field moves to a screen that is lit when its own goes dark, and back" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = locked(2)?
+                let (with, without) = (r.on("one"), r.on("two"))
+                r.c.light(0, false)
+                r.go(600)?
+                assert r.on("two") != without && r.on("one") != with
+                r.c.light(0, true)
+                r.go(600)?
+                assert r.on("two") == without && r.on("one") == with
+                r.close()
+            }
+        }?
+    }
+}
+
+test "why a password was refused is read under the field, until the next key" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = locked(1)?
+                r.refused("Come back tomorrow")?
+                assert r.l.card.row is .Line { kind: .Error, text } && text == "Come back tomorrow"
+                let one = r.on("one")
+                r.c.key(Q)
+                r.go(100)?
+                assert r.l.card.row is .Empty
+                r.c.key(ESCAPE)
+                r.refused("")?
+                assert r.l.card.row is .Line { kind: .Error, text } && text == "That password didn't work. Try again."
+                assert r.on("one") != one
+                r.c.key(Q)
+                r.go(100)?
+                assert r.l.card.row is .Empty
+                r.close()
+            }
+        }?
+    }
+}
+
+test "what was not refused is never called a wrong password, whatever is typed and erased after it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                for (said, words, after) in [
+                    ("", "The password could not be checked. Try again.", "Type your password to unlock"),
+                    ("?", "The password could not be checked. Try again.", "Type your password to unlock"),
+                    ("XThis account is closed", "This account is closed", "Type your password to unlock"),
+                    ("N", "That password didn't work. Try again.", "That password didn't work. Try again."),
+                ] {
+                    let r = locked(1)?
+                    r.c.key(Q)
+                    r.c.key(ENTER)
+                    r.go(50)?
+                    assert r.question()
+                    r.asked = false
+                    if said == "" { r.part() } else { r.answer(said) }
+                    r.go(600)?
+                    assert r.l.card.state == .Failed && r.l.card.row is .Line { kind: .Error, text } && text == words
+                    r.c.key(Q)
+                    r.go(100)?
+                    assert r.l.card.state == .Typing && r.l.card.row is .Empty
+                    r.c.key(14)
+                    r.go(600)?
+                    assert r.l.line.is_empty() && r.l.card.row is .Line { text, .. } && text == after
+                    assert (r.l.card.state == .Failed) == (said == "N")
+                    r.close()
+                }
+            }
+        }?
+    }
+}
+
+test "nobody is asked for a screen reader before the lock was seen" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let ends = scootkit.sys.pair()?
+                let r = rig("", "", scootui.pretend.Compositor.new(ends.1, 120), ends)?
+                assert r.pass()? == "" && r.l.hears.way.len() == 0
+                r.go(200)?
+                assert r.l.locked_at is .Some(_) && r.l.hears.way.len() == 1
+                r.close()
+            }
+        }?
+    }
+}
+
+/// What a program that stands for the screen reader did is there to be read.
+fn wait_for(fd: i32) -> bool needs { std.os.Libc } {
+    let fds = std.os.poll_batch(fd, 1)
+    (std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 60_000) ?? 0) == 1
+}
+
+test "a screen reader that cannot start is told of, and the keys start another; one that runs is kept" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = locked(1)?
+                assert r.l.aid.press(false, std.sys.Clock.now()) == .Start
+                r.l.reader = [scootkit.proc.stage(["sh", "-c", "printf '!'; exec sleep 60"])?]
+                assert wait_for(r.l.reader[0].out)
+                r.go(100)?
+                assert r.l.card.row is .Line { kind: .Info, text } && text == scootlock.hears.CANNOT_START
+                // It runs still, and its closed end does not wake the lock again and again.
+                assert r.l.reader[0].out == -1
+                r.l.reader_over(std.sys.Clock.now())
+                assert r.l.reader.len() == 1 && r.l.aid.press(false, std.sys.Clock.now()) == .Stop
+                r.l.signal(15)
+                assert wait_for(r.l.reader[0].ended)
+                r.go(100)?
+                assert r.l.reader.len() == 0 && r.l.aid.press(false, std.sys.Clock.now()) == .Start
+                r.close()
+            }
+        }?
+    }
+}
+
+test "what came from a screen reader that ended is not taken for the next one's" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = locked(1)?
+                let last = scootkit.proc.stage(["sh", "-c", "exit 3"])?
+                assert wait_for(last.ended) && wait_for(last.out)
+                r.l.reader = [move last]
+                r.l.before()?
+                r.l.turn.wait(std.sys.Clock.now())
+                // Its end is told first, and the next one is there before the rest.
+                let (reads, says) = scootkit.sys.pair()?
+                std.os.fcntl_nonblocking(reads, true)?
+                let ended: Vec<scootkit.proc.Child> = [scootkit.proc.Child { out: reads }]
+                std.mem.swap(mut r.l.reader, mut ended)
+                r.l.after()?
+                assert r.l.reader[0].out == reads
+                let _ = std.os.Libc.write(says, "!")?
+                r.go(100)?
+                assert r.l.card.row is .Line { kind: .Info, text } && text == scootlock.hears.CANNOT_START
+                assert r.l.reader[0].out == -1
+                // One that ended goes with its pipe, also when others still hold the other end.
+                let (left, held) = scootkit.sys.pair()?
+                std.os.fcntl_nonblocking(left, true)?
+                ended[0].shut()
+                ended[0].out = left
+                std.mem.swap(mut r.l.reader, mut ended)
+                r.l.reader_over(std.sys.Clock.now())
+                assert r.l.reader.len() == 0 && (std.os.Libc.fcntl(left, 1, 0) ?? -1) == -1
+                for fd in [says, held] { std.os.close_quiet(std.os.from_raw(fd)) }
+                r.close()
+            }
+        }?
+    }
+}
+
+test "all that came for an output is of no harm when that output goes in the same turn" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                for before in [true, false] { for first: u64 in 0..2 {
+                    let r = locked(2)?
+                    r.c.rescale(240)
+                    r.c.light(1 - first, false)
+                    r.c.focus_on(r.c.faces[r.c.face("lock two") ?? 0].id)
+                    r.c.key(Q)
+                    r.c.pull(first, before)
+                    r.c.pull(0, before)
+                    r.c.plug_more()
+                    r.go(600)?
+                    assert r.c.locked && r.l.views.len() == 1 && r.l.covers.list.len() == 1 && r.l.shell.outputs.len() == 1
+                    assert r.on("one").len() > 0
+                    r.close()
+                } }
+            }
+        }?
+    }
+}
+
+test "the clock goes on: its timer is set for the next minute" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?) } {
+                let ends = scootkit.sys.pair()?
+                let r = rig("", "", scootui.pretend.Compositor.new(ends.1, 120), ends)?
+                r.l.clock_timer = std.os.into_raw(scootkit.sys.timer()?)
+                let set = "it_value: (0, 0)"
+                assert std.sys.Fs.read_text("/proc/self/fdinfo/${r.l.clock_timer}")?.contains(set)
+                r.l.tick()
+                assert !std.sys.Fs.read_text("/proc/self/fdinfo/${r.l.clock_timer}")?.contains(set)
+                std.os.close_quiet(std.os.from_raw(r.l.clock_timer))
+                r.close()
+            }
+        }?
+    }
+}
+
+test "the field goes to the screen with the keyboard, and to one that is left when that one goes" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = locked(2)?
+                let (with, without) = (r.on("one"), r.on("two"))
+                r.c.focus_on(r.c.faces[r.c.face("lock two") ?? 0].id)
+                r.go(600)?
+                assert r.on("one") != with && r.on("two") != without
+                let there = r.on("two")
+                let _ = there
+                r.c.pull(1, false)
+                r.go(600)?
+                assert r.l.views.len() == 1 && r.on("one") == with
+                r.close()
+            }
+        }?
+    }
+}
+
+test "Enter shuts the field at once" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = locked(1)?
+                r.c.key(Q)
+                r.go(600)?
+                assert r.l.card.state == .Typing
+                r.c.key(ENTER)
+                r.go(50)?
+                assert r.question() && r.l.card.state == .Checking
+                r.close()
+            }
+        }?
+    }
+}
+
+test "it waits for each thing once, however long it runs" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = locked(1)?
+                r.go(1_000)?
+                r.l.before()?
+                r.c.key(Q)
+                r.c.flush()
+                r.l.turn.wait(0)
+                let calls: u64 = 0
+                while r.l.turn.next() is .Some((who, _)) { if who == .Wire { calls += 1 } }
+                assert calls == 1
+                r.close()
+            }
+        }?
+    }
+}
+
+test "whoever waits for the lock is told which screen does not show it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = locked(2)?
+                let ends: [u8; 8] = [0; 8]
+                let _ = scootkit.sys.Sys.pipe2(mut ends, 0x80800) ?? 0
+                let (from, to) = (std.bytes.load_u32_le(ends, 0).to_i32(), std.bytes.load_u32_le(ends, 4).to_i32())
+                r.l.ready = to
+                r.l.covers.list[1].shown = false
+                r.l.look_ready(r.l.locked_at ?? 0)
+                assert r.l.ready == to
+                let log = scootlock.said.listen(2)?
+                r.l.look_ready(std.sys.Clock.now() + scootlock.covers.GRACE)
+                let text = log.text()?
+                assert text.contains("output two has not") && !text.contains("output one") && r.l.ready == -1
+                let got: [u8; 4] = [0; 4]
+                assert (std.os.Libc.read(from, mut got) ?? 0) == 1
+                std.os.close_quiet(std.os.from_raw(from))
+                r.close()
+            }
+        }?
+    }
+}
+
+test "a password left half typed is forgotten after ten seconds" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = locked(1)?
+                let empty = r.on("one")
+                r.c.key(Q)
+                r.go(9_000)?
+                assert r.l.line.mask().chars == 1
+                r.go(2_000)?
+                assert r.l.line.is_empty() && r.on("one") == empty
+                for b in r.l.line.memory() { assert b == 0 }
+                r.close()
+            }
+        }?
+    }
+}
+
+test "what PAM said on the way stays when the password was wrong" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = locked(1)?
+                r.c.key(Q)
+                r.c.key(ENTER)
+                r.go(50)?
+                assert r.question()
+                r.answer("IYour password expires in 3 days.")
+                r.go(50)?
+                r.asked = false
+                r.answer("N")
+                r.go(600)?
+                assert r.l.card.row is .Line { text, .. } && text == "Your password expires in 3 days."
+                r.close()
+            }
+        }?
+    }
+}
+
+test "after too many wrong passwords the wait is shown in whole seconds, one by one" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = locked(1)?
+                for _ in 0..9 {
+                    if r.l.card.row is .Lockout { .. } { break }
+                    r.refused("")?
+                }
+                let left = if r.l.card.row is .Lockout { left_ms, .. } { left_ms } else { 0 }
+                assert left >= 2_000 && left % 1_000 == 0
+                r.go(1_000)?
+                assert r.l.card.row is .Lockout { left_ms, .. } && left_ms == left - 1_000
+                r.close()
+            }
+        }?
+    }
+}
+
+test "a checker that ends while nobody waits for it says nothing on the screen" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let r = locked(1)?
+                r.part()
+                r.go(600)?
+                assert r.l.checker.socket == -1 && r.l.card.row is .Line { kind: .Hint, .. }
+                r.close()
+            }
+        }?
+    }
+}

@@ -24,9 +24,16 @@ pub struct Tty {
     /// The seat is someone else's, and a window of ours may still be on a plane.
     lingers: bool = false
     /// The seat is ours and yet the card obeys someone else; it is taken anew
-    /// then, a few times.
+    /// then, and again, if ever more rarely.
     astray: Option<u64> = .None
     tries: u32 = 0
+    /// The card had no room for something that was plugged in; when it is asked
+    /// again, for that and for heads that are lost, and how often it was.
+    short: bool = false
+    /// The time at the last `mend`.
+    clock: u64 = 0
+    again_at: u64 = 0
+    asked: u32 = 0
     uevents: i32
     /// Which of the four descriptors are readable.
     ready: [bool; 4] = [false; 4]
@@ -44,12 +51,17 @@ pub struct NoScreen { pub why: str }
 
 /// Seats give the card to the wrong one for a moment when they are changed fast.
 priv const ASTRAY_NS: u64 = 300_000_000
-priv const TRIES: u32 = 5
+priv const SELDOM_NS: u64 = 30_000_000_000
 priv const ENODEV: i32 = 19
 
 fn say(what: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("scoot: ${what}") }
 
 fn spelled(code: i32) -> str { std.os.Errno.message(std.os.Errno { code }) }
+
+/// How long to wait after so many tries in vain. There is no last one: without
+/// its screens a session is as good as lost to its user.
+/// Bounded: 300 ms are moved by 7 bits at most.
+fn pause(tries: u32) -> u64 { std.num.min(ASTRAY_NS << std.num.min(tries, 7).to_u64(), SELDOM_NS) }
 
 /// The cards to try: the one named, or all, the one the machine started with
 /// first.
@@ -119,7 +131,7 @@ pub fn Tty.light(mut t: Tty, lit: i32) needs { scoot.seatd.Libs } { t.seat.light
 
 /// What happened next, of all that is in.
 /// Bounded: no more heads than controllers, and those are 32.
-pub fn Tty.next(mut t: Tty) -> Option<scoot.input.Input> needs { scoot.seatd.Libs, std.Unsafe, scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc, std.sys.Stdio } {
+pub fn Tty.next(mut t: Tty) -> Option<scoot.input.Input> needs { scoot.seatd.Libs, std.Unsafe, scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc, std.sys.Env, std.sys.Stdio } {
     for i in 0..t.heads.len() {
         let bit = 1u32 << i.to_u32()
         if t.lit & bit == 0 { continue }
@@ -134,11 +146,13 @@ pub fn Tty.next(mut t: Tty) -> Option<scoot.input.Input> needs { scoot.seatd.Lib
             t.astray = .None
             t.tries = 0
             t.lingers = false
+            scoot.log.info(if ours { "session activated" } else { "session paused; drm master released" })
             if ours {
                 t.seat.settle()
                 // Taken away while the card was fetched anew: that is first now.
                 if t.card.fd < 0 { t.astray = .Some(0) } else if !t.gone {
-                    for i in 0..t.heads.len() { t.heads[i].light_or_not(mut t.card) }
+                    for i in 0..t.heads.len() { t.heads[i].unsure = true; t.heads[i].light_or_not(mut t.card) }
+                    t.obeyed()
                     // Whatever was plugged meanwhile, nobody told.
                     t.look()
                 }
@@ -198,7 +212,7 @@ pub fn is_about_screens(event: [u8]) -> bool {
 /// Looks at what is plugged in, and follows it.
 priv fn Tty.look(mut t: Tty) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys, std.sys.Stdio } {
     let found = try { t.card.look(true)? } catch { std.os.Errno { code } => {
-        if code == ENODEV { t.give_up() } else { say("cannot ask what is plugged in: ${spelled(code)}") }
+        if code == ENODEV { t.give_up() } else { say("cannot ask what is plugged in: ${spelled(code)}"); t.short = true }
         return
     } }
     t.arrange(move found)
@@ -285,7 +299,7 @@ priv fn Tty.arrange(mut t: Tty, move found: Vec<scoot.drm.Found>) needs { scoot.
         let a = plan.add[n]
         if t.heads.len() == scoot.world.MAX_OUTPUTS { say("${found[a].name} stays dark: ${scoot.world.MAX_OUTPUTS} screens are the most"); continue }
         let .Some(k) = places[n] else { say("${found[a].name} stays dark: no controller is left for it"); continue }
-        let made: Option<Head> = try { .Some(Head.new(mut t.card, found[a].name, found[a].way(modes[a], t.card.controllers[k]))?) } catch { std.os.Errno { code } => { say("${found[a].name} stays dark: no buffers for it: ${spelled(code)}"); .None } }
+        let made: Option<Head> = try { .Some(Head.new(mut t.card, found[a].name, found[a].way(modes[a], t.card.controllers[k]))?) } catch { std.os.Errno { code } => { say("${found[a].name} stays dark for now: no buffers for it: ${spelled(code)}"); t.short = true; .None } }
         if made is .Some(h) {
             say("on ${h.name}, ${h.way.width} by ${h.way.height}")
             t.heads.push(move h)
@@ -299,7 +313,7 @@ priv fn Tty.arrange(mut t: Tty, move found: Vec<scoot.drm.Found>) needs { scoot.
 priv fn mask(n: u64) -> u32 { if n >= 32 { 0xffff_ffff } else { (1u32 << n.to_u32()) - 1 } }
 
 priv fn Tty.turn_to(mut t: Tty, i: u64, f: scoot.drm.Found, k: u64, controller: u32) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys, std.sys.Stdio } {
-    try { t.heads[i].turn_to(mut t.card, f.name, f.way(k, controller))? } catch { std.os.Errno { code } => { say("no buffers for ${f.name}: ${spelled(code)}"); return } }
+    try { t.heads[i].turn_to(mut t.card, f.name, f.way(k, controller))? } catch { std.os.Errno { code } => { say("no buffers for ${f.name}: ${spelled(code)}"); t.short = true; return } }
     t.changed = true
     say("now on ${f.name}, ${f.modes[k].width} by ${f.modes[k].height}")
 }
@@ -332,7 +346,7 @@ fn Tty.weigh(mut t: Tty, i: u64, gave: Gave, now: u64) -> Gave needs { scoot.drm
     if code == ENODEV { t.give_up(); return gave }
     if code == std.os.EACCES {
         // Also the first sign that the seat is being taken away.
-        if t.astray is .None && t.tries < TRIES { t.astray = .Some(now + ASTRAY_NS) }
+        if t.astray is .None { t.astray = .Some(now + pause(t.tries)) }
         return gave
     }
     if !t.heads[i].monitor.is_tired() { return gave }
@@ -360,14 +374,35 @@ priv fn Tty.lesser(mut t: Tty, i: u64, code: i32) -> bool needs { scoot.drm.Kern
 }
 
 /// When `mend` has something to do.
-pub fn Tty.mends(t: Tty) -> Option<u64> { if t.seat.awake && !t.gone { t.astray } else { .None } }
+pub fn Tty.mends(t: Tty) -> Option<u64> {
+    if !t.seat.awake || t.gone { return .None }
+    if t.astray is .Some(_) { return t.astray }
+    if t.short || t.heads.any({ h => h.lost }) { .Some(t.again_at) } else { .None }
+}
+
+/// Asks once more for what the card had no room for.
+priv fn Tty.refill(mut t: Tty, now: u64) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys, std.sys.Stdio } {
+    for i in 0..t.heads.len() {
+        if !t.heads[i].lost { continue }
+        let code: i32 = try { t.heads[i].start_over(mut t.card)?; 0 } catch { std.os.Errno { code } => code }
+        if code == ENODEV { t.give_up(); return }
+        if code != 0 { if t.asked == 0 { say("no buffers for ${t.heads[i].name} yet: ${spelled(code)}; asking again") }; continue }
+        t.heads[i].light_or_not(mut t.card)
+        t.changed = true
+    }
+    if std.mem.replace(mut t.short, false) { t.look() }
+    if t.gone { return }
+    if t.short || t.heads.any({ h => h.lost }) { t.again_at = now + pause(t.asked); t.asked = t.asked.saturating_add(1) } else { t.asked = 0; t.again_at = 0 }
+}
 
 /// Takes a card that obeys someone else anew: that is when a seat makes its
 /// user the card's master.
 pub fn Tty.mend(mut t: Tty, now: u64) needs { scoot.seatd.Libs, scoot.seatd.Close, std.Unsafe, scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys, std.sys.Stdio } {
+    t.clock = now
     if !(t.mends() is .Some(at) && at <= now) { return }
+    if t.astray is .None { t.refill(now); return }
     t.astray = .None
-    t.tries += 1
+    t.tries = t.tries.saturating_add(1)
     if t.tries == 1 { say("the seat is ours but ${t.path} obeys someone else; taking it anew") }
     if t.card.fd >= 0 {
         for i in 0..t.heads.len() {
@@ -381,15 +416,20 @@ pub fn Tty.mend(mut t: Tty, now: u64) needs { scoot.seatd.Libs, scoot.seatd.Clos
     if t.card.fd < 0 {
         // A seat that is just being taken away gives nothing: that is no lost card.
         t.card.fd = -1
-        if t.tries < TRIES { t.astray = .Some(now + ASTRAY_NS) } else { t.give_up() }
+        if t.tries == 5 { say("${t.path} cannot be had; asking for it now and then") }
+        t.astray = .Some(now + pause(t.tries))
         return
     }
     // What the GPU makes is still made on the first.
     t.card.apart = true
     for i in 0..t.heads.len() {
-        try { t.heads[i].start_over(mut t.card)? } catch { std.os.Errno { .. } => { t.give_up(); return } }
+        let code: i32 = try { t.heads[i].start_over(mut t.card)?; 0 } catch { std.os.Errno { code } => code }
+        if code == ENODEV { t.give_up(); return }
+        // One that has none yet is not to keep the others dark.
+        if code != 0 { say("no buffers for ${t.heads[i].name} yet: ${spelled(code)}; asking again"); t.again_at = now + pause(0); t.asked = 1 }
         t.heads[i].light_or_not(mut t.card)
     }
+    t.obeyed()
     t.look()
 }
 
@@ -399,8 +439,12 @@ pub fn Tty.power(mut t: Tty, output: u64, on: bool) needs { scoot.drm.Kernel, sc
     let .Some(i) = t.heads.find_index({ h => h.output == output }) else { return }
     if t.heads[i].on == on { return }
     t.heads[i].on = on
-    if t.is_awake() { t.heads[i].light_or_not(mut t.card) }
+    if t.is_awake() { t.heads[i].light_or_not(mut t.card); t.obeyed() }
 }
+
+/// A frame that is refused shows that the card obeys someone else; where all
+/// are dark there is none, and what he shows would stay.
+priv fn Tty.obeyed(mut t: Tty) { if t.astray is .None && t.heads.any({ h => h.barred }) { t.astray = .Some(t.clock + pause(t.tries)) } }
 
 /// Whether all that is lit has nothing of the session on it.
 pub fn Tty.is_covered(t: Tty) -> bool {

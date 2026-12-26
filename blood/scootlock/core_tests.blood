@@ -80,7 +80,7 @@ priv fn back(at: u64, now: u64) -> u64 { if at < now { START - SECOND } else { a
 priv fn World.settle(mut w: World, now: u64) {
     w.l.stage = match w.l.stage {
         .Checking { since } => .Checking { since: START - (if now >= since + SLOW { SLOW } else if now >= since + WORKING { WORKING } else { 0 }) }
-        .Failed { .. } => .Failed { since: START }
+        .Failed { refused, .. } => .Failed { since: START, refused }
         .Waiting { until } => .Waiting { until: back(until, now) }
         s => s
     }
@@ -207,9 +207,9 @@ priv fn walked(m: Desk) -> str {
     prove.walked(prove.walk<Desk, World, Act>(m))
 }
 
-test "every order of keys, answers, deaths and time: only a yes opens it" { assert walked(Desk { outputs: false }) == "806 states" }
+test "every order of keys, answers, deaths and time: only a yes opens it" { assert walked(Desk { outputs: false }) == "760 states" }
 
-test "outputs that come and go change nothing of that" { assert walked(Desk { outputs: true }) == "429 states" }
+test "outputs that come and go change nothing of that" { assert walked(Desk { outputs: true }) == "396 states" }
 
 /// The same with real durations and many wrong answers, at random.
 test "long evenings of guessing" {
@@ -273,6 +273,8 @@ test "what is shown while it checks, waits and rests" {
     }
     assert l.shown(at(12_001)) == .Lockout { seconds: 2 } && l.next(at(12_001)) == .Some(at(13_001))
     assert l.shown(at(13_001)) == .Lockout { seconds: 1 } && l.next(at(13_500)) == .Some(at(14_001))
+    // To the nanosecond when it ends: look again now.
+    assert l.next(at(14_001)) == .Some(at(14_001))
     let _ = l.step(.Typed { filled: true }, at(13_000))
     assert l.step(.Enter, at(13_900)) is .Nothing && !l.may_again(at(13_900))
     // The ten seconds count from the end of the wait.

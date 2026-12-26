@@ -1,0 +1,126 @@
+/// A seat in libseat's and libinput's place, for card_storm_tests.blood: it gives
+/// the card, takes it away and gives it back, and counts what it handed out.
+namespace scoot.seatd
+
+/// Where the pretended seat has its numbers; all are 64 bits, by these places.
+@derive(Copy)
+pub struct Room { pub at: u64 }
+
+/// The page of the seat under test, which its listeners get.
+priv const PAGE: u64 = 0
+/// What it will say next, two bits each: 1 it takes the seat, 2 it gives it.
+priv const SAYS: u64 = 1
+/// The card obeys us.
+pub const OURS: u64 = 2
+/// The descriptor that is handed out next; 0 refuses.
+pub const NEXT: u64 = 3
+pub const OPENED: u64 = 4
+pub const CLOSED: u64 = 5
+pub const LAST_CLOSED: u64 = 6
+/// How often we agreed that it was taken.
+pub const AGREED: u64 = 7
+pub const ENDED: u64 = 8
+/// A given seat's card obeys someone else until it is opened anew.
+pub const ASTRAY: u64 = 9
+
+priv fn place(at: u64, i: u64) -> u64 needs { std.Unsafe } { load(at + i * 8) }
+
+pub fn Room.get(r: Room, i: u64) -> u64 needs { std.Unsafe } { load(r.at + i * 8) }
+
+pub fn Room.set(r: Room, i: u64, v: u64) needs { std.Unsafe } { store(r.at + i * 8, v) }
+
+/// The seat has this to say, after all that it said before.
+pub fn Room.say(r: Room, what: u64) needs { std.Unsafe } {
+    let (all, n) = (r.get(SAYS), 0u64)
+    while all >> n != 0 { n += 2 }
+    r.set(SAYS, all | what << n)
+}
+
+@c_fn("scoot_pretend_dispatch")
+pub fn on_dispatch(seat: u64, _wait: i32) -> i32 {
+    provide { std.Unsafe } {
+        while place(seat, SAYS) != 0 {
+            let what = place(seat, SAYS) & 3
+            store(seat + SAYS * 8, place(seat, SAYS) >> 2)
+            let page = place(seat, PAGE)
+            if what == 1 { store(page + DISABLED, load(page + DISABLED) + 1) } else { store(page + ENABLED, load(page + ENABLED) + 1) }
+        }
+    }
+    0
+}
+
+@c_fn("scoot_pretend_disable")
+pub fn on_disable(seat: u64) -> i32 {
+    provide { std.Unsafe } { store(seat + AGREED * 8, place(seat, AGREED) + 1) }
+    0
+}
+
+@c_fn("scoot_pretend_end")
+pub fn on_end(seat: u64) -> i32 {
+    provide { std.Unsafe } { store(seat + ENDED * 8, place(seat, ENDED) + 1) }
+    0
+}
+
+@c_fn("scoot_pretend_open")
+pub fn on_open_card(seat: u64, _path: std.ffi.CStr, fd: u64) -> i32 {
+    provide { std.Unsafe } {
+        let next = place(seat, NEXT)
+        if next == 0 { return -1 }
+        std.ffi.MutPtr.from_raw<i32>(fd).write(next.to_i32())
+        store(seat + NEXT * 8, 0)
+        store(seat + OPENED * 8, place(seat, OPENED) + 1)
+        // Whoever opens it while the seat is his is the one that it obeys.
+        if place(seat, ASTRAY) == 1 { store(seat + ASTRAY * 8, 0); store(seat + OURS * 8, 1) }
+        next.to_i32()
+    }
+}
+
+@c_fn("scoot_pretend_close")
+pub fn on_close_card(seat: u64, id: i32) -> i32 {
+    provide { std.Unsafe } {
+        store(seat + CLOSED * 8, place(seat, CLOSED) + 1)
+        store(seat + LAST_CLOSED * 8, id.to_u32().to_u64())
+    }
+    0
+}
+
+@c_fn("scoot_pretend_number")
+pub fn on_number(_of: u64) -> i32 { 0 }
+
+@c_fn("scoot_pretend_nothing")
+pub fn on_nothing(_of: u64) -> u64 { 0 }
+
+pub extern service Pretends {
+    @c_symbol("scoot_pretend_dispatch")
+    fn dispatch() -> std.ffi.CFn<fn(u64, i32) -> i32>
+    @c_symbol("scoot_pretend_disable")
+    fn disable() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_end")
+    fn end() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_open")
+    fn open() -> std.ffi.CFn<fn(u64, std.ffi.CStr, u64) -> i32>
+    @c_symbol("scoot_pretend_close")
+    fn close() -> std.ffi.CFn<fn(u64, i32) -> i32>
+    @c_symbol("scoot_pretend_number")
+    fn number() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_nothing")
+    fn nothing() -> std.ffi.CFn<fn(u64) -> u64>
+}
+
+/// A seat that is ours, and where to steer it from.
+pub fn pretended() -> (Seat, Room) needs { Pretends, std.Unsafe, scoot.sys.Sys } fails { std.os.Errno } {
+    let r = Room { at: scoot.drm.Page.new(4096)?.at }
+    let page = scoot.drm.Page.new(4096)?
+    r.set(PAGE, page.at)
+    r.set(OURS, 1)
+    store(page.at + SEAT, r.at)
+    store(page.at + OPEN_DEVICE, Pretends.open().raw())
+    store(page.at + CLOSE_DEVICE, Pretends.close().raw())
+    store(page.at + ENABLED, 1)
+    let (number, nothing) = (Pretends.number().raw(), Pretends.nothing().raw())
+    let s = Seat {
+        calls: .{ close_seat: Pretends.end().raw(), disable: Pretends.disable().raw(), dispatch: Pretends.dispatch().raw(), fd: number, in_fd: number, in_dispatch: number, in_next: nothing, in_done: nothing, suspend: nothing, resume: number, unref: nothing }
+        more: .{ drop: nothing }, page: move page, seat: r.at, input: r.at, name: "seat0", awake: true
+    }
+    (move s, r)
+}

@@ -14,7 +14,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
             return 2
         } })
     }
-    if given.len() == 1 && given[0] == trial.WORD { return provide { std.Unsafe } { provide { scoot_gl.Loader, scoot_gl.Driver } { trial.run() } } }
+    if given.len() == 1 && given[0] == trial.WORD { return provide { std.Unsafe } { provide { scoot_gl.Linker, scoot_gl.Loader.Live, scoot_gl.Driver } { trial.run() } } }
     if given.len() > 0 && given[0] == herald.WORD { return provide { std.Unsafe } { provide { scootkit.sys.Sys, dbus.sys.Sys } { herald.run(given.view_of()[1..]) } } }
     // The client halves are in the same program, and a change of look runs one.
     if given.len() > 0 && (given[0] == "msg" || given[0] == "look") {
@@ -30,7 +30,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
         return 2
     } }
     let failed: str = try {
-        provide { std.Unsafe } { provide { sys.Sys, sys.Mine, keys.Xkb, scootkit.sys.Sys, scoot_gl.Loader, scoot_gl.Driver, seatd.Libs, seatd.Mine, seatd.Close, drm.Kernel, dbus.sys.Sys } { run(o)? } }
+        provide { std.Unsafe } { provide { sys.Sys, sys.Mine, keys.Xkb, scootkit.sys.Sys, scoot_gl.Linker, scoot_gl.Loader.Live, scoot_gl.Driver, seatd.Libs, seatd.Mine, seatd.Close, drm.Ioctl, drm.Kernel.Live, dbus.sys.Sys } { run(o)? } }
         ""
     } catch {
         server.Refused { why } => why

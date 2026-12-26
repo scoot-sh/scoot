@@ -89,6 +89,11 @@ test "an output that comes is given a wallpaper of its size, and leaves nothing 
         assert f.mode == .Some(Size { w: 800, h: 600 }) && f.scale == 2 && f.turn == 2 && f.name == .Some("A") && f.about == .Some("Maker's wide one")
         let layer = p.b.heads[0].layer
         assert p.b.heads[0].surface != 0 && layer != 0 && p.b.heads[0].viewport != 0
+        // Until it has a size nobody waits for it.
+        assert p.b.heads[0].screen.surface == .Pending { late: false }
+        p.done(.Asked { head: 1, layer })
+        p.go()?
+        assert p.b.heads[0].screen.surface == .Pending { late: true }
         p.says(layer, 0, [77, 400, 300])
         p.go()?
         assert p.b.heads[0].screen.is_coming()
@@ -203,6 +208,157 @@ test "a picture that is asked for counts once it is drawn at every size, and nev
     }? }
 }
 
+test "a drawing that nobody wants any more makes room in the same turn" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        // Whether another waits for a place: for an output, or to be tried.
+        for tried in [false, true] {
+            let b = red(dir)?
+            defer b.server.release()
+            let (old, own) = (b.next_made(), b.next_made())
+            b.wish(.None, .Some(.Plain { color: RED }))
+            let new = b.next_made()
+            let show = Option<Show>.Some(.Picture { picture: Picture { path: "/x" } })
+            for made in [old, own] { for h in 1u32..3 { if b.arts.len() < 3 { b.arts.push(Art { made, size: Size { w: 1, h }, stage: .Working, child: scootkit.proc.Child.none() }) } } }
+            if tried {
+                // What comes later in the list turns out to be too late.
+                b.trials.push(Trial { conn: 4, wish: Wish { show: show.clone(), made: new } })
+                for made in [old, own] { b.trials.push(Trial { conn: 5, wish: Wish { show: show.clone(), made } }) }
+            } else { let _ = b.choices.put(Wish { show: show.clone(), made: new }) }
+            b.settle()?
+            assert b.arts.len() == 1 && b.arts[0].made == new && b.arts[0].size == SCREEN
+            for a in mut b.arts { a.drop(mut b.leaving) }
+        }
+    }? }
+}
+
+test "the copies for others are written when something changes, and not again" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        let b = red(dir)?
+        defer b.server.release()
+        b.heads[0].screen.facts.name = .Some("A")
+        for (copies, name) in [(Copies.Lock, "lock"), (.Frost, "frost")] { b.folders.push(Folder.open(copies, "${dir}/${name}", mut b.words)) }
+        b.wish(.None, .Some(.Plain { color: RED }))
+        b.settle()?
+        let files = ["${dir}/lock/output-0.png", "${dir}/lock/index", "${dir}/frost/output-0.bgra", "${dir}/frost/index"]
+        for f in files { std.sys.Fs.write(f, b"mine")? }
+        b.settle()?
+        for f in files { assert std.sys.Fs.read(f)?.view_of().eq(b"mine") }
+        b.wish(.None, .Some(.Plain { color: BLUE }))
+        b.settle()?
+        for f in files { assert !std.sys.Fs.read(f)?.view_of().eq(b"mine") }
+    }? }
+}
+
+test "a picture that stands in for another and cannot be read is told of, and the other is drawn" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        std.sys.Fs.write("${dir}/good.png", lock_plain(BLUE, SCREEN))?
+        let words = ["${dir}/good.png", "fill", "#000000", "lanczos3", "still", "0x0", "${dir}/none.png", "", ""]
+        let (_, note) = drawn_as_told(words)?
+        assert note.contains("${dir}/none.png") && note.contains("showing") && note.contains("good.png")
+        words[6] = ""
+        let (_, none) = drawn_as_told(words)?
+        assert none == ""
+        words[0] = "${dir}/none.png"
+        assert (try drawn_as_told(words)) is .Err(_)
+    }? }
+}
+
+test "the drawing process draws what it is told, as it is told, into the memory it was given" {
+    // Two pixels beside each other, with nothing to add up for.
+    let (left, right) = (Color { r: 250, g: 10, b: 30 }, Color { r: 0, g: 90, b: 200 })
+    let gif = b"GIF89a\x02\x00\x01\x00\x80\x00\x00".to_vec()
+    for c in [left, right] { gif.push_bytes([c.r, c.g, c.b]) }
+    gif.push_bytes([0x2c, 0, 0, 0, 0, 2, 0, 1, 0, 0, 2, 2, 0x44, 0x0a, 0, 0x3b])
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        std.sys.Fs.write("${dir}/two.gif", gif)?
+        // Bands of rows, too.
+        for (w, h) in [(8u32, 2u32), (64, 200)] {
+            let bytes = w.to_u64() * h.to_u64() * 4
+            let (file, kept) = (std.os.into_raw(scootkit.sys.memfd(bytes)?), std.os.Libc.fcntl(0, 0, 10i32)?)
+            let drawn = std.os.Libc.fcntl(file, 0, 10i32)?
+            std.os.close_quiet(std.os.from_raw(0i32))
+            put_at(file, 0)?
+            let made = try drawn_as_told(["${dir}/two.gif", "stretch", "#000000", "nearest", "still", "${w}x${h}", "", "", ""])
+            std.os.close_quiet(std.os.from_raw(0i32))
+            put_at(kept, 0)?
+            let .Ok((copies, note)) = made else { std.r#test.fail_msg("it is not drawn"); return }
+            let all = std.Vec.zeroed_u8(bytes + copies.frost + copies.lock + 1)
+            assert note == "" && copies.frost > 0 && copies.lock > 0
+            assert (std.os.Libc.pread(drawn, mut all, 0)?).to_u64() == bytes + copies.frost + copies.lock
+            for i in 0..bytes / 4 { assert all[i * 4..i * 4 + 4].eq((if i % w.to_u64() < w.to_u64() / 2 { left } else { right }).pixel()) }
+            assert all[bytes + copies.frost..bytes + copies.frost + 4].eq(b"\x89PNG")
+            std.os.close_quiet(std.os.from_raw(drawn))
+        }
+    }? }
+}
+
+test "an output that is cleared makes room for the picture of another in the same turn" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        let b = red(dir)?
+        defer b.server.release()
+        let other = Head { id: 2, global: 2, version: 4, output: b.d.id(.Output { head: 2 }), surface: b.d.id(.Surface { head: 2 }), viewport: b.d.id(.Other), buffer: b.d.id(.Other), screen: b.heads[0].screen.clone() }
+        b.heads.push(other)
+        for n in 0..2u64 { b.heads[n].screen.facts.name = .Some(["A", "B"][n].clone()) }
+        let show = Option<Show>.Some(.Picture { picture: Picture { path: "/x" } })
+        // The first shows red still, which nobody wishes for, and is drawn for ahead.
+        for name in ["1", "2", "3"] {
+            let made = b.next_made()
+            let _ = b.choices.put(Wish { output: .Some("A"), workspace: .Some(name.clone()), show: show.clone(), made })
+            b.arts.push(Art { made, size: SCREEN, stage: .Working, child: scootkit.proc.Child.none() })
+        }
+        let new = b.next_made()
+        let _ = b.choices.put(Wish { output: .Some("B"), show: show.clone(), made: new })
+        b.settle()?
+        assert b.arts.len() == 1 && b.arts[0].made == new
+        for a in mut b.arts { a.drop(mut b.leaving) }
+    }? }
+}
+
+test "a picture that could not be drawn gives its memory back before it is tried again" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        let b = red(dir)?
+        defer b.server.release()
+        let files = [std.os.into_raw(scootkit.sys.memfd(8)?), std.os.into_raw(scootkit.sys.memfd(8)?)]
+        b.arts.push(Art { made: 1, size: SCREEN, stage: .Failed { why: "no" }, file: files[0], child: scootkit.proc.Child.none() })
+        b.arts.push(Art { made: 2, size: SCREEN, stage: .Ready, file: files[1], child: scootkit.proc.Child.none() })
+        b.forget_failures()
+        assert b.arts.len() == 1 && b.arts[0].made == 2
+        assert (std.os.Libc.fcntl(files[0], 1, 0i32) ?? -1) < 0 && (std.os.Libc.fcntl(files[1], 1, 0i32) ?? -1) >= 0
+        b.arts[0].drop(mut b.leaving)
+    }? }
+}
+
+test "a picture is drawn although one that failed is let go of in the same turn" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        let (ours, theirs) = streams()?
+        let (signal, rings) = streams()?
+        let (said, tells) = streams()?
+        let b = red(dir)?
+        defer b.server.release()
+        b.d = scootkit.display.Display.on(ours)
+        b.heads[0].layer = b.d.id(.Layer { head: 1 })
+        b.wish(.None, .Some(.Plain { color: RED }))
+        // Both are for workspaces that are not there now.
+        for (name, stage, out) in [("x", Stage.Failed { why: "no" }, -1i32), ("y", .Working, said)] {
+            let made = b.next_made()
+            let _ = b.choices.put(Wish { workspace: .Some(name.clone()), show: .Some(.Picture { picture: Picture { path: "/x" } }), made })
+            b.arts.push(Art { made, size: SCREEN, stage: stage.clone(), child: scootkit.proc.Child { pid: 0x3fffffff, ended: -1, out } })
+        }
+        // At once: a size, for which what failed is tried again, and a picture.
+        let w = scootkit.wire.Wire.new(theirs)
+        w.begin(b.heads[0].layer, 0)
+        for x in [7u32, SCREEN.w, SCREEN.h] { w.uint(x) }
+        w.end()
+        w.flush()?
+        std.os.write_raw_all(tells, b"ok 0 0")?
+        std.os.close_quiet(std.os.from_raw(tells))
+        std.os.write_raw_all(rings, b"!")?
+        b.run(signal)?
+        assert b.arts.len() == 1 && b.arts[0].stage is .Ready
+        for fd in [rings, signal, w.socket] { std.os.close_quiet(std.os.from_raw(fd)) }
+    }? }
+}
+
 test "a wallpaper that cannot be shown is told of, with the output it was for" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
         let b = red(dir)?
@@ -252,5 +408,55 @@ test "a directory is told of when others may write there, and who may" {
         std.sys.Fs.write("${dir}/abc", b"abc")?
         assert matches("${dir}/abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")?
         assert !matches("${dir}/abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ae")?
+    }? }
+}
+
+test "without what it cannot do without, it says what is missing" {
+    let needed = [("wl_compositor", 6u32), ("wl_shm", 1), ("zwlr_layer_shell_v1", 4)]
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        for lacks in 0..needed.len() {
+            let p = pair(dir)?
+            defer p.b.server.release()
+            for i in 0..needed.len() { if i != lacks { p.offers(i.to_u32() + 1, needed[i].0, needed[i].1) } }
+            let _ = p.b.d.sync(.Listed)
+            p.done(.Listed)
+            let why = try { p.go()?; "" } catch {
+                Refused { why } => why.clone()
+                scootkit.wire.Lost { .. } => "lost"
+            }
+            assert why.contains(needed[lacks].0) && !p.b.started
+        }
+    }? }
+}
+
+test "a wish is kept as soon as it is taken" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        let b = red(dir)?
+        defer b.server.release()
+        b.keeper.file = .Some("${dir}/state")
+        b.keeper.child = scootkit.proc.Child { pid: 0x3fffffff }
+        b.adopt(Wish { made: 77, show: .Some(.Plain { color: BLUE }) })
+        assert b.keeper.queue.len() == 1 && read_state(b.keeper.queue[0].text).wishes[0].show == .Some(.Plain { color: BLUE })
+    }? }
+}
+
+test "when many drawings hang on a disk, no more are started until one is gone" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        let b = red(dir)?
+        defer b.server.release()
+        let w = Wish { made: 5, show: .Some(.Picture { picture: Picture { path: "/x" } }) }
+        for _ in 0..STUCK { b.leaving.push(scootkit.proc.Child {}) }
+        assert b.art_of(w, Size { w: 1, h: 1 }) is .Some(i) && b.arts[i].child.pid == 0 && b.arts[i].stage is .Failed { why } && why.contains("a disk that does not answer")
+        b.arts.clear()
+        let _ = b.leaving.try_remove(0)
+        assert b.art_of(w, Size { w: 1, h: 1 }) is .Some(i) && b.arts[i].child.pid > 0
+        b.leaving.clear()
+        b.arts[0].drop(mut b.leaving)
+        for _ in 0..5000 {
+            if b.leaving.len() == 0 { break }
+            scootkit.proc.reap(mut b.leaving)
+            std.sys.Clock.sleep(std.time.Duration { ns: 1_000_000 })
+        }
+        assert b.leaving.len() == 0 && b.arts[0].child.pid == 0
     }? }
 }

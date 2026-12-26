@@ -19,7 +19,7 @@ priv fn Server.has_room(mut s: Server, c: u64) -> bool needs { scoot.sys.Sys } {
 }
 
 test "one that reads late gets every answer, whether the system has it among the others or not" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let h = house()?
         let before = open_files()
         let there = h.server.crowd.fd
@@ -54,7 +54,7 @@ test "one that reads late gets every answer, whether the system has it among the
 }
 
 test "one call waits when all is kept, and with a crowd that is ready the others are still asked for" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let h = house()?
         // A bar that listens to scoot is no reason for a second call.
         let bar = std.os.into_raw(std.os.unix_connect("${h.dir}/ipc")?)

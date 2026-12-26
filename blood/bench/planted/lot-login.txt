@@ -1,0 +1,55 @@
+# Bugs of the lock and the login screen that were drawn by lot or found by their walks.
+
+<<<< scoot-greet/flow.blood  # Flow.leave
+        f.ask(now)
+    } else { f.restart() }
+====
+        f.ask(f.heard)
+    } else { f.restart() }
+>>>>
+
+<<<< scoot-greet/flow.blood  # Flow.leave
+        f.ask(now)
+    } else { f.restart() }
+====
+        f.asked = now
+    } else { f.restart() }
+>>>>
+
+<<<< scootlock/lock.blood  # Locker.reader_said
+        std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { return } else { 0 }
+====
+        std.os.Errno { .. } => 0
+>>>>
+
+<<<< scootlock/lock.blood  # Locker.reader_over
+    l.reader[0].shut()
+    l.reader = []
+====
+    l.reader = []
+>>>>
+
+<<<< scootlock/core.blood  # Lock.step
+            if l.stage is .Again | .Failed { refused: false, .. } { l.stage = .Rest }
+====
+            if l.stage == .Again { l.stage = .Rest }
+>>>>
+
+<<<< scootlock/core.blood  # Lock.step
+        .Broke => { if l.checking() { l.stage = .Failed { since: now, refused: false } } }
+====
+        .Broke => { if l.checking() { l.stage = .Failed { since: now, refused: true } } }
+>>>>
+
+<<<< scootlock/core.blood  # Lock.step
+{ .Failed { since: now, refused: wrong } }
+====
+{ .Failed { since: now, refused: !wrong } }
+>>>>
+
+<<<< scootlock/lock.blood  # Locker.slept
+    l.edited(std.sys.Clock.now())
+====
+    l.tell(.Typed { filled: false }, std.sys.Clock.now())
+    l.recard()
+>>>>

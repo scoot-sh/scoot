@@ -34,7 +34,7 @@ pub enum Kind_ {
 }
 
 @derive(Copy, Eq)
-pub enum Who { Wire, Hour, Slide, Signal, Keeper, Listener, Stalled, Drawing { i: u64 }, Playing { head: u32 }, Client { i: u64 } }
+pub enum Who { Wire, Hour, Slide, Signal, Keeper, Listener, Stalled, Leaving, Drawing { made: u64, size: Size }, Playing { head: u32 }, Client { i: u64 } }
 
 pub struct Head {
     id: u32
@@ -95,6 +95,8 @@ pub struct Daemon {
     /// The number of the latest wish.
     pub made: u64 = 0
     pub arts: Vec<Art> = []
+    /// Processes that were ended, and may not be gone yet.
+    pub leaving: Vec<scootkit.proc.Child> = []
     pub trials: Vec<Trial> = []
     pub waiters: Vec<Waiter> = []
     pub keeper: Keeper
@@ -160,7 +162,7 @@ pub fn serve(start: Start) needs { std.sys.Random, std.sys.Stdio, std.sys.Clock,
     }
     b.keeper.finish(mut b.words)
     for n in 0..b.heads.len() { b.leave(n) }
-    for a in mut b.arts { a.drop() }
+    for a in mut b.arts { a.drop(mut b.leaving) }
     for f in mut b.folders { f.close() }
     b.say()
     signals.close() catch { _ => () }
@@ -186,7 +188,8 @@ pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Random, std.sys.St
         turn.on(b.keeper.fd(), scootkit.turn.IN, .Keeper)
         if b.clock >= 0 { turn.on(b.clock, scootkit.turn.IN, .Hour) }
         if b.slides is .Some(s) { turn.wake(.Slide, s.due) }
-        for i in 0..b.arts.len() { turn.on(b.arts[i].fd(), scootkit.turn.IN, .Drawing { i }) }
+        for c in b.leaving { turn.on(c.ended, scootkit.turn.IN, .Leaving) }
+        for a in b.arts { turn.on(a.fd(), scootkit.turn.IN, .Drawing { made: a.made, size: a.size }) }
         for h in b.heads { if h.play is .Some(p) { turn.on(p.child.out, scootkit.turn.IN, .Playing { head: h.id }) } }
         let (door, stalled) = b.server.expect(std.sys.Clock.now())
         if stalled is .Some(at) { turn.wake(.Stalled, at) } else { turn.still(.Stalled) }
@@ -208,9 +211,10 @@ pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Random, std.sys.St
                 .Signal => { b.stop = true }
                 .Keeper => b.keeper.ready(mut b.words)
                 .Hour => b.hour_came()
-                .Drawing { i } => {
+                // What came just before may have moved the others.
+                .Drawing { made, size } => if b.art(made, size) is .Some(i) {
                     let _ = b.arts[i].ready()
-                    let (made, note) = (b.arts[i].made, b.arts[i].note.clone())
+                    let note = b.arts[i].note.clone()
                     // Said once, however many sizes it is drawn at.
                     let said: u64 = 0
                     for a in b.arts { if a.made == made && a.note == note { said += 1 } }
@@ -219,12 +223,13 @@ pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Random, std.sys.St
                 .Playing { head } => if b.at(head) is .Some(n) { b.playing(n) }
                 .Client { i } => b.server.receive(i)
                 .Listener => b.server.accept()
-                .Slide | .Stalled => {}
+                .Leaving | .Slide | .Stalled => {}
             }
         }
         while turn.due(std.sys.Clock.now()) is .Some(who) { if who == .Slide { b.turn_slide(std.sys.Clock.now()) } }
         for i in 0..b.server.len() { b.serve_client(i) }
         b.server.reap()
+        scootkit.proc.reap(mut b.leaving)
     }
 }
 

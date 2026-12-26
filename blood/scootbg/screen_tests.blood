@@ -132,6 +132,20 @@ test "a surface covers the output at any scale, and a fraction for another is no
     s.facts.turn = 1
     s.surface = .Open { serial: 1, asked: Size { w: 0, h: 0 }, steady: true }
     assert s.size() == .Some(Size { w: 540, h: 960 })
+    // What it asks for goes before what the output would have.
+    s.surface = .Open { serial: 1, asked: Size { w: 500, h: 900 }, steady: true }
+    assert s.size() == .Some(Size { w: 500, h: 900 })
+    s.surface = .Open { serial: 1, asked: Size { w: 500, h: 0 }, steady: true }
+    assert s.size() == .Some(Size { w: 500, h: 960 })
+    for (n, text) in [(120u32, "1"), (150, "1.25"), (240, "2")] { assert (Scale.Part { n }).text() == text }
+    // 1277 at one and a half are 1916: one pixel is a matter of rounding, two are not.
+    s.facts = Facts { scale: 2 }
+    s.fraction = .Some(180)
+    s.surface = .Open { serial: 1, asked: Size { w: 1277, h: 0 }, steady: true }
+    s.facts.mode = .Some(Size { w: 1917, h: 9 })
+    assert s.scale() == .Part { n: 180 }
+    s.facts.mode = .Some(Size { w: 1918, h: 9 })
+    assert s.scale() == .Whole { n: 2 }
 }
 
 test "an output shows the active workspace of its own group" {
@@ -161,4 +175,11 @@ test "an output shows the active workspace of its own group" {
     s.output_gone(10)
     s.active(5, true)
     assert s.on(10) == .None
+}
+
+test "a scale of nothing is no scale" {
+    let s = Screen {}
+    s.rescaled(.Some(150), .Some(2))
+    s.rescaled(.Some(0), .Some(0))
+    assert s.fraction == .Some(150) && s.factor == .Some(2)
 }

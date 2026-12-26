@@ -234,7 +234,7 @@ test "damaged frames do no harm" {
 }
 
 test "space of any script goes from both ends, and none from between" {
-    for (raw, want) in [("", ""), (" \t ", ""), ("\u{2009}é b\u{a0}\u{3000}", "é b"), ("x", "x")] { assert bare(raw) == want }
+    for (raw, want) in [("", ""), (" \t ", ""), ("\u{2009}é b\u{a0}\u{3000}", "é b"), ("x", "x"), (" \u{1f600} ", "\u{1f600}")] { assert bare(raw) == want }
 }
 
 test "words for a terminal hold nothing that cannot be seen" {
@@ -264,4 +264,23 @@ test "the kernel protects an answer" {
         a.close()
         assert locked && undumped && unforked
     }
+}
+
+test "where the answers end there is none, and a last one needs no line end" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let ends: [u8; 8] = [0; 8]
+        let _ = scootkit.sys.Sys.pipe2(mut ends, 0x80800)?
+        let (from, to) = (std.bytes.load_u32_le(ends, 0).to_i32(), std.bytes.load_u32_le(ends, 4).to_i32())
+        std.os.write_raw_all(to, b"one\ntwo")?
+        std.os.close_quiet(std.os.from_raw(to))
+        let a = Answer.plain()
+        assert read_line(from, mut a) is .Answer && read_line(from, mut a) is .Answer && read_line(from, mut a) is .Nothing
+        a.close()
+        std.os.close_quiet(std.os.from_raw(from))
+    }
+}
+
+test "long words are cut where they pass 512 bytes, and a space there is not left out" {
+    let long = "a".repeat(511)
+    assert seen("${long}b") == "${long}b" && seen("${long}bc") == "${long}b…" && seen("${long} b") == "${long} …"
 }

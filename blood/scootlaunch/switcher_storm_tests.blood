@@ -159,6 +159,7 @@ priv fn blow(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.H
     let t = std.tape.fresh(seed)
     let ends = scootkit.sys.pair()?
     let r = rig(["afterglow", "linen", ""][seed % 3], scootui.pretend.Compositor.new(ends.1, [120i64, 180, 240][t.pick(3)]), ends)?
+    r.c.hoards = seed >= scootui.pretend.HOARDER
     let told = Told {}
     tale.push("look ${r.look}, scale ${r.c.scale}")
     for step in 0..steps {
@@ -169,7 +170,7 @@ priv fn blow(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.H
             r.turn()?
         }
         let why = r.c.wrong.clone()
-        if why == "" && step % 6 == 5 {
+        if why == "" && step % 6 == 5 && !r.c.hoards {
             tale.push("at rest: ${told.selected} of ${told.windows.len()}, ${told.visible}")
             why = if !r.rest()? { "it does not come to rest" } else if r.c.wrong != "" { r.c.wrong.clone() } else { r.compare(told)? }
         }
@@ -183,7 +184,7 @@ test "however it is stepped through, at rest every pixel is a fresh switcher's" 
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire } {
         std.r#test.with_temp_dir("storm") { dir =>
             provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?) } {
-                let plays = scootui.pretend.plays([7u64, 9, 18, 34, 70])
+                let plays = scootui.pretend.plays([7u64, 9, 18, 34, 70, 1_000_000_000])
                 for seed in plays.seeds {
                     let tale: Vec<str> = []
                     scootui.pretend.says("scootlaunch-switcher", seed)

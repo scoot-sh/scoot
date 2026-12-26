@@ -45,7 +45,7 @@ priv fn scootkit.control.Server.says(mut s: scootkit.control.Server, what: str, 
 test "a card goes when its time is up, though nobody says anything" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
-            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
                 dawn()
                 let r = opened(Config {})?
                 r.letters(1)?
@@ -61,7 +61,7 @@ test "a card goes when its time is up, though nobody says anything" {
 test "Escape closes the center" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
-            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
                 dawn()
                 let r = opened(Config {})?
                 r.show_center()?
@@ -77,7 +77,7 @@ test "Escape closes the center" {
 test "the bar shows every new count" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
-            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
                 dawn()
                 let r = opened(Config {})?
                 for n in 1..4u64 {
@@ -93,7 +93,7 @@ test "the bar shows every new count" {
 test "a press on a card is not the center's, though that is open" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
-            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
                 dawn()
                 let r = opened(Config { center: Center { left: true } })?
                 r.h.s.post(Arrival { note: Note { app: "mail", summary: "Letter" }, expire: 0 }, mut r.h.link.conn, r.now())
@@ -113,7 +113,7 @@ test "a press on a card is not the center's, though that is open" {
 test "the center says how large it is, and that it has no size when it is closed" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
-            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
                 dawn()
                 let r = opened(Config {}, "afterglow")?
                 let shut = r.ask("\"center\"")?
@@ -134,7 +134,7 @@ test "the center says how large it is, and that it has no size when it is closed
 test "an app hears of a click together with the token that lets it raise its window" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
-            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
                 dawn()
                 let r = opened(Config {})?
                 let call = passed_on(dbus.CALL, 101, 0, ":1.5", 0, PATH, NAME, "Notify", "susssasa{sv}i", body("mail", 0, "one", 0, 1))
@@ -164,7 +164,7 @@ test "an app hears of a click together with the token that lets it raise its win
 test "a card on its way is drawn until it is there, whatever arrives before it" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
-            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
                 dawn()
                 let r = opened(Config {}, "afterglow")?
                 for i in 0..2u64 { r.h.s.post(Arrival { note: Note { app: "mail", summary: "Letter ${i}" } }, mut r.h.link.conn, r.now()) }
@@ -192,7 +192,7 @@ test "a card on its way is drawn until it is there, whatever arrives before it" 
 test "a look that cannot be looked for is no look, and that is said" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
-            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
                 dawn()
                 let r = opened(Config {})?
                 r.h.looks = "${dir}/shut"
@@ -208,7 +208,7 @@ test "a look that cannot be looked for is no look, and that is said" {
 test "on its way every picture is as if all of it were drawn anew" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
-            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
                 dawn()
                 let r = opened(Config {}, "afterglow")?
                 let seen: u64 = 0
@@ -237,7 +237,7 @@ test "on its way every picture is as if all of it were drawn anew" {
 test "what the pointer is on is marked, and no longer once it has gone" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
-            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
                 dawn()
                 let r = opened(Config {})?
                 r.letters(2)?
@@ -258,10 +258,10 @@ test "what the pointer is on is marked, and no longer once it has gone" {
 test "the bar marks the window that the card under the pointer came from" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
-            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
                 dawn()
                 let r = opened(Config {})?
-                let scoot = scootkit.control.Server.claim("scoot", "${std.os.env("XDG_RUNTIME_DIR") ?? ""}/scoot.sock")?
+                let scoot = scootkit.control.Server.claim("scoot", std.os.env("SCOOT_SOCKET") ?? "")?
                 r.letters(1)?
                 r.hand_to(r.card(false, false))
                 for _ in 0..10u64 {
@@ -276,13 +276,16 @@ test "the bar marks the window that the card under the pointer came from" {
     }
 }
 
+/// A room where scoot's socket has a short name: a socket's path has 107 bytes at most.
+priv fn short(dir: str) -> std.sys.EnvPatch fails { std.Malformed } { scootui.pretend.room(dir)?.set("SCOOT_SOCKET", "${dir}/s")? }
+
 test "less transparency lasts as long as scoot asks for it" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
-            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
                 dawn()
                 let r = opened(Config {})?
-                let scoot = scootkit.control.Server.claim("scoot", "${std.os.env("XDG_RUNTIME_DIR") ?? ""}/scoot.sock")?
+                let scoot = scootkit.control.Server.claim("scoot", std.os.env("SCOOT_SOCKET") ?? "")?
                 r.h.listen()
                 scoot.says("", "{\"type\":\"accessibility\",\"reduce_transparency\":true}")
                 r.pass(48)?
@@ -299,7 +302,7 @@ test "less transparency lasts as long as scoot asks for it" {
 test "whoever asks learns where every card is" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
-            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
                 dawn()
                 let r = opened(Config {}, "afterglow")?
                 r.letters(2)?
@@ -320,7 +323,7 @@ test "whoever asks learns where every card is" {
 test "without an output no card is shown, whatever goes meanwhile" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
-            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
                 dawn()
                 let r = opened(Config {})?
                 r.letters(2)?
@@ -344,7 +347,7 @@ test "without an output no card is shown, whatever goes meanwhile" {
 test "a card in the hand is back in its place when another comes" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
-            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
                 dawn()
                 let r = opened(Config {})?
                 r.letters(1)?
@@ -365,7 +368,7 @@ test "a card in the hand is back in its place when another comes" {
 test "what drawing needs is kept a few seconds after the last card, and no longer" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
-            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
                 dawn()
                 let r = opened(Config {})?
                 r.letters(1)?
@@ -384,7 +387,7 @@ test "what drawing needs is kept a few seconds after the last card, and no longe
 test "a font that is another when the last card goes is read again for the next" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
-            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
                 dawn()
                 let r = opened(Config {})?
                 let path = "${dir}/font.ttf"
@@ -417,7 +420,7 @@ test "a font that is another when the last card goes is read again for the next"
 test "a second toast comes where the first one is" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
-            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
                 dawn()
                 let r = opened(Config {})?
                 for left in [true, false] {
@@ -434,7 +437,7 @@ test "a second toast comes where the first one is" {
 test "whoever asks learns what is in the center, and what is aimed at" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
-            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
                 dawn()
                 let r = opened(Config {})?
                 for (app, summary) in [("mail", "One"), ("chat", "Two"), ("mail", "Three")] { r.h.s.post(Arrival { note: Note { app: app.clone(), summary: summary.clone() }, actions: [Action { key: "a", label: "Reply" }], expire: 0 }, mut r.h.link.conn, r.now()) }
@@ -455,7 +458,7 @@ test "whoever asks learns what is in the center, and what is aimed at" {
 test "a center that opens again is shown once there is a picture of it" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
-            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
                 dawn()
                 let r = opened(Config {})?
                 r.show_center()?
@@ -480,7 +483,7 @@ test "a center that opens again is shown once there is a picture of it" {
 test "what came in a center that closed before it was shown is still new" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
-            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
                 dawn()
                 let r = opened(Config {})?
                 r.h.s.quiet.choose(true, (r.now().wall / 1000).to_i64())
@@ -502,7 +505,7 @@ test "what came in a center that closed before it was shown is still new" {
 test "settings that are read again count from the next notification on" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
-            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
                 dawn()
                 let r = opened(Config {})?
                 let path = "${dir}/notify.toml"
@@ -521,7 +524,7 @@ test "settings that are read again count from the next notification on" {
 test "that the wanted output is gone is said once" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
-            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
                 dawn()
                 let r = opened(Config { output: .Some("gone") })?
                 for _ in 0..3u64 { assert r.h.screen[0].output() == 0 }
@@ -535,7 +538,7 @@ test "that the wanted output is gone is said once" {
 test "the size that is told is the one that was asked for, at any scale" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
-            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
                 dawn()
                 let r = opened(Config {})?
                 r.h.s.post(Arrival { note: Note { app: "mail", summary: "Letter" }, expire: 0 }, mut r.h.link.conn, r.now())
@@ -556,7 +559,7 @@ test "the size that is told is the one that was asked for, at any scale" {
 test "the last card is seen on its way out" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
-            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+            provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
                 dawn()
                 let r = opened(Config {}, "afterglow")?
                 r.letters(1)?

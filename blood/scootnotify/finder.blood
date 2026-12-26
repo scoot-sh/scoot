@@ -19,8 +19,9 @@ priv enum Helper {
     None
     Rests
     Reads { number: u64, since: u64 }
-    /// It was told to end, and has not yet: no other starts beside it.
-    Ends
+    /// It was told to end, and has not yet: no other starts beside it, but for
+    /// one that cannot. When it was seen to be still there; 0 before.
+    Ends { since: u64 }
 }
 
 @derive(Copy, Eq, Show)
@@ -35,6 +36,10 @@ pub struct Finder {
 
 /// How long one picture may take, in nanoseconds: a disk that slept has to wake.
 pub const PICTURE_PATIENCE: u64 = 20_000_000_000
+
+/// How long one that was told to end may take for it. One that waits for a disk
+/// that is gone cannot be ended by anybody.
+const PARTING: u64 = 1_000_000_000
 
 /// Has `w` read. The number is never 0 and comes back with the picture.
 pub fn Finder.ask(mut f: Finder, move w: Wanted) -> u64 {
@@ -51,7 +56,7 @@ pub fn Finder.next(f: Finder) -> Next {
     match f.helper {
         .None => .Start
         .Rests => .Send
-        .Reads { .. } | .Ends => .Nothing
+        .Reads { .. } | .Ends { .. } => .Nothing
     }
 }
 
@@ -73,13 +78,34 @@ pub fn Finder.came(mut f: Finder, number: u64) -> bool {
     true
 }
 
-/// When the picture that is read now has taken too long.
-pub fn Finder.due(f: Finder) -> Option<u64> { if f.helper is .Reads { since, .. } { .Some(since + PICTURE_PATIENCE) } else { .None } }
+/// When the picture that is read now has taken too long, or a helper to end.
+pub fn Finder.due(f: Finder) -> Option<u64> {
+    match f.helper {
+        .Reads { since, .. } => .Some(since + PICTURE_PATIENCE)
+        .Ends { since } => if since == 0 { .None } else { .Some(since + PARTING) }
+        .None | .Rests => .None
+    }
+}
+
+/// Whether the picture that is read now has taken too long.
+pub fn Finder.is_late(f: Finder, now: u64) -> bool { f.helper is .Reads { since, .. } && now >= since + PICTURE_PATIENCE }
+
+/// The helper that is to end is still there. True if it is not waited for any
+/// longer: another may start.
+pub fn Finder.gives_up(mut f: Finder, now: u64) -> bool {
+    let .Ends { since } = f.helper else { return false }
+    if since != 0 && now >= since + PARTING {
+        f.helper = .None
+        return true
+    }
+    if since == 0 { f.helper = .Ends { since: std.num.max(now, 1) } }
+    false
+}
 
 /// The helper is to end, whatever it does. The number whose picture is lost by that.
 pub fn Finder.leave(mut f: Finder) -> Option<u64> {
     let lost: Option<u64> = if f.helper is .Reads { number, .. } { .Some(number) } else { .None }
-    if f.helper != .None { f.helper = .Ends }
+    if f.runs() { f.helper = .Ends { since: 0 } }
     lost
 }
 
@@ -89,4 +115,4 @@ pub fn Finder.ended(mut f: Finder) { f.helper = .None }
 /// Whether there is a helper that was not told to end.
 pub fn Finder.runs(f: Finder) -> bool { f.helper is .Rests | .Reads { .. } }
 
-pub fn Finder.ends(f: Finder) -> bool { f.helper is .Ends }
+pub fn Finder.ends(f: Finder) -> bool { f.helper is .Ends { .. } }

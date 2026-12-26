@@ -4,7 +4,7 @@ namespace scootbar.bar
 
 /// Puts a bar on output `n`, if it is to have one and has none.
 pub fn Bar.surface(mut b: Bar, n: u64) {
-    if b.screens[n].surface != 0 || b.hidden || !b.screens[n].chosen || !b.screens[n].fate.may() { return }
+    if b.screens[n].surface != 0 || b.hidden || !b.screens[n].known || !b.screens[n].chosen || !b.screens[n].fate.may() { return }
     let output = b.screens[n].id
     let surface = b.link.id(.Surface, output)
     b.link.wire.begin(b.link.compositor, 0)
