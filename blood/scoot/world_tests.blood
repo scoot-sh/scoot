@@ -451,6 +451,53 @@ test "a menu can be pressed open, dragged into and let go of" {
     assert e.go() == "" && e.w.seat.pointer.surface == slot_of(e.w, e.g, s) && e.w.menu() == .Some(0)
 }
 
+test "a part that goes while a menu is dragged through leaves the pointer to what is below, a menu that goes does not" {
+    let e = up()
+    e.w.point(1, 80.0, 20.0)
+    e.w.button(2, 0x110, true)
+    let (s, x, menu) = e.menu(e.w.clients[0].recent[0])
+    let (part, sub) = e.child()
+    scoot.ask.wl_subsurface_set_position(mut e.g.out, sub, 60, 0)
+    scoot.ask.wl_surface_attach(mut e.g.out, part, SMALL, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, part)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.w.seat.pointer.surface == slot_of(e.w, e.g, part)
+    scoot.ask.wl_subsurface_destroy(mut e.g.out, sub)
+    scoot.ask.wl_surface_destroy(mut e.g.out, part)
+    assert e.go() == "" && e.w.seat.pointer.surface == e.slot()
+    e.w.point(3, 30.0, 30.0)
+    assert e.go() == "" && e.w.seat.pointer.surface == slot_of(e.w, e.g, s)
+    scoot.ask.xdg_popup_destroy(mut e.g.out, menu)
+    scoot.ask.xdg_surface_destroy(mut e.g.out, x)
+    scoot.ask.wl_surface_destroy(mut e.g.out, s)
+    assert e.go() == "" && !e.w.seat.pointer.is_some()
+    e.w.point(4, 31.0, 31.0)
+    assert e.go() == "" && !e.w.seat.pointer.is_some()
+    e.w.button(5, 0x110, false)
+    assert e.go() == "" && e.w.seat.pointer.surface == e.slot() && e.g.times(POINTER, 3) == 0
+}
+
+test "a dialog that has become larger than the room there is hears so with its next picture" {
+    let e = up()
+    let (s, x, top) = (e.surface(), e.g.fresh(), 0u32)
+    scoot.ask.xdg_wm_base_get_xdg_surface(mut e.g.out, SHELL, x, s)
+    e.g.say(mut e.w)
+    top = e.g.fresh()
+    scoot.ask.xdg_surface_get_toplevel(mut e.g.out, x, top)
+    scoot.ask.xdg_toplevel_set_parent(mut e.g.out, top, e.top)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    assert e.go() == ""
+    e.g.show(mut e.w, s, x, BIG)
+    assert e.go() == "" && e.w.windows[1].floating
+    let _ = e.bar(2, 30, narrow(e.w.usable(0).h.to_i64() - 60), 0)
+    assert e.go() == "" && e.w.usable(0).h == 60 && e.g.times(top, 0) == 0
+    e.g.show(mut e.w, s, x, BIG)
+    assert e.go() == "" && e.g.times(top, 0) == 1 && e.g.told.any({ k => k.0 == top && k.1 == 100 && k.2 == 60 })
+    // Once: it may be one that cannot.
+    e.g.show(mut e.w, s, x, BIG)
+    assert e.go() == "" && e.g.times(top, 0) == 0
+}
+
 test "a menu nobody asked for, or over another's, is over at once" {
     let e = up()
     let (_, _, menu) = e.menu(999)

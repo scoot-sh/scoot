@@ -326,6 +326,15 @@ priv fn window_commit(mut w: World, c: u32, s: u32) {
     } else if has && w.windows[i].phase is .Asked {
         w.windows[i].phase = .Shown
         w.moved = true    }
+    // One that floats and draws itself larger than its output has room for is
+    // asked to fit it, also when it is the output that became smaller.
+    if has && w.windows[i].floating && w.windows[i].wanted == (Extent {}) && w.windows[i].learned is .Some(_) {
+        let room = w.usable(w.output_at(w.windows[i].output) ?? w.here())
+        if w.windows[i].geometry.width() > room.w.to_i64() || w.windows[i].geometry.height() > room.h.to_i64() {
+            w.windows[i].learned = .None
+            w.moved = true
+        }
+    }
     // The size it took for the one it was asked: the layout learns from it.
     if has && w.clients[c].surfaces[s].acked != w.clients[c].surfaces[s].drawn {
         w.clients[c].surfaces[s].drawn = w.clients[c].surfaces[s].acked

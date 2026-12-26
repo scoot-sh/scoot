@@ -47,6 +47,8 @@ pub struct Seat {
     /// A window that goes where the pointer goes.
     pub haul: Option<Haul> = .None
     pub press_client: u32 = NONE
+    /// What of its it went to.
+    pressed: Spot = Spot {}
 }
 
 @derive(Copy, Eq)
@@ -64,22 +66,26 @@ pub fn millis(ns: u64) -> u32 { (ns / 1_000_000 & 0xffffffff).to_u32() }
 
 pub fn Seat.forget_client(mut s: Seat, c: u32) {
     if s.keyboard.client == c { s.keyboard = Spot {} }
-    if s.pointer.client == c { s.lose_pointer() }
+    if s.pointer.client == c { s.lose_pointer(false) }
     if s.press_client == c { s.press_client = NONE }
 }
 
 pub fn Seat.forget(mut s: Seat, spot: Spot) {
     if s.keyboard == spot { s.keyboard = Spot {} }
-    if s.pointer == spot { s.lose_pointer() }
+    if s.pointer == spot {
+        // Lost on the way through a menu, not what was pressed.
+        let passing = s.press_client == spot.client && s.pressed != spot
+        s.lose_pointer(passing)
+    }
     if s.cursor is .Surface { spot: own, .. } && own == spot { s.cursor = ARROW }
 }
 
 /// Who has the pointer is gone. A button that is down was its own: until that is
 /// up nobody else gets the pointer, who would hear of a release without a press.
-priv fn Seat.lose_pointer(mut s: Seat) {
+priv fn Seat.lose_pointer(mut s: Seat, passing: bool) {
     s.pointer = Spot {}
     s.cursor = ARROW
-    if !s.buttons.is_empty() { s.press_bare = true }
+    if !s.buttons.is_empty() && !passing { s.press_bare = true }
 }
 
 pub fn Seat.unclick(mut s: Seat, layer: u64) { if s.clicked == layer { s.clicked = 0 } }
@@ -276,7 +282,8 @@ fn World.keeps_pointer(w: World) -> bool {
     // A program that opened a menu by the press has it on whatever of its is
     // below: a menu can be dragged through and let go of on a line.
     if !w.seat.press_bare && w.menu() is .Some(i) && w.popups[i].client == w.seat.press_client { return false }
-    if w.seat.press_bare { true } else { w.seat.press_client == w.seat.pointer.client && w.has_id(w.seat.pointer) }
+    // Lost with the menu it was on, it goes to nobody else before the button is up.
+    if w.seat.press_bare || w.seat.press_client != NONE && !w.has_id(w.seat.pointer) { true } else { w.seat.press_client == w.seat.pointer.client && w.has_id(w.seat.pointer) }
 }
 
 /// Where on its surface the pointer is.
@@ -390,7 +397,7 @@ pub fn World.button(mut w: World, time: u32, button: u32, down: bool) {
         }
         w.sent_input(at.client, serial)
         w.tokens.struck(at.client, serial, w.idle.now)
-        if first { w.seat.press = serial; w.seat.press_client = at.client; w.seat.press_x = w.seat.x; w.seat.press_y = w.seat.y; w.press_x(at) }
+        if first { w.seat.press = serial; w.seat.press_client = at.client; w.seat.pressed = at; w.seat.press_x = w.seat.x; w.seat.press_y = w.seat.y; w.press_x(at) }
     }
     if w.seat.buttons.is_empty() { if w.seat.drag is .Some(d) && d.x { w.x_drag_let_go(d) } else { w.drop_drag() } }
     // Let go: whatever is under it now gets it.
