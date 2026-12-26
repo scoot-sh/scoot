@@ -148,6 +148,11 @@ again with 0.0.23. So in these four a small mistake that matters still gets past
 three times: writing tests for the single bugs of a draw did not lower the share of the next. Most of what is left in
 `scoot` and `scootbg` needs a card, a seat, an X server or a second process.
 
+What do all the other checks see of those? The 58 real ones of the last draws were tried against the tests of the packages that
+use the code, the scenes and the comparisons with Rust, one by one until something failed. 55 were judged (2026-12-26), and
+29 of them were seen: 10 of 15 in `scoot`, 8 of 17 in `scootbg`, 6 of 14 in `scootbar` and 5 of 9 in `scootui`. So of the 159
+changes drawn last, about one in six matters and gets past everything. It took nine hours, so it is no check for every day.
+
 Three were not judged and are not counted: one of `scoot`'s fourth draw (`plight.blood`, `fold`) takes memory until it is
 killed, one of `scootbg`'s fourth (`copies.blood`) made the tests longer than their time, and with one of `scootbar`'s
 third (`exec.blood`, `close`) the test was killed.
