@@ -1,0 +1,149 @@
+/// What the storms found, each in as few steps as show it.
+namespace scoot.tty
+
+enum Do {
+    /// Another screen is in socket i, with one size.
+    Plug { i: u64, w: u32, h: u32, bad: bool }
+    Unplug { i: u64 }
+    /// scoot hears of the plugs, and serves.
+    Tell
+    Power { on: bool }
+    /// Colors for the first screen, or its own.
+    Tint { new: bool }
+    /// The next such request is refused.
+    Refuse { request: u64, code: i32 }
+    Leave { dice: u64 }
+    /// "astray": the card goes on obeying the other.
+    Back { astray: bool }
+    Rest
+    /// The card holds no more buffers than this now.
+    Most { buffers: u64 }
+    /// All screens are set in one change again.
+    Whole
+}
+
+fn Play.does(mut p: Play, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, x: Do) needs { Stage } {
+    match x {
+        .Plug { i, w, h, bad } => std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.sockets[i].plugged = true; b.sockets[i].sizes = [scoot.drm.Size { w, h, preferred: true, bad }] })
+        .Unplug { i } => std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.sockets[i].plugged = false })
+        .Tell => { p.ring(); p.serve(ledger, [false, false, false, true]) }
+        .Power { on } => { for i in 0..p.t.heads.len() { p.t.power(p.t.heads[i].output, on) }; p.serve(ledger, [false; 4]) }
+        .Tint { new } => p.colors(0, if new { [(i & 255).to_u8() for i in 0u64..p.t.heads[0].size_of_table.to_u64() * 6] } else { [] })
+        .Refuse { request, code } => std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.refuses.push((request, code)) })
+        .Leave { dice } => p.leave(ledger, true, true, dice)
+        .Back { astray } => p.come_back(ledger, astray)
+        .Rest => { let _ = p.rest(ledger) }
+        .Whole => if p.t.heads.any({ h => h.old_way || h.levers is .None }) { std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.fault("a screen stays with the old way") }) }
+        .Most { buffers } => std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => if b.memory.len() > buffers { b.fault("${b.memory.len()} buffers, where ${buffers} are enough") } })
+    }
+}
+
+/// He puts pictures, tables and matrices of his own on all of the card, on what
+/// is plugged in and unused too, and they stay.
+priv const HIS: u64 = 3071
+/// The same, but he shows them in the second socket alone.
+priv const HIS_ELSEWHERE: u64 = 536
+/// The same without tables and matrices.
+priv const HIS_PICTURES: u64 = 32
+
+priv fn good(i: u64, w: u32, h: u32) -> Do { .Plug { i, w, h, bad: false } }
+
+/// Does all of it on a card with so many controllers, whose sockets reach these.
+/// What is wrong at the end, or nothing.
+priv fn after(kind: scoot.drm.Kind, controllers: u32, reaches: [u32], all: Vec<Do>) -> str needs { Ground } {
+    try {
+        let r = setting(kind, 1)?
+        r.books.add(controllers, 0)
+        for i in 0..reaches.len() { r.books.wired(i.to_u32(), reaches[i]) }
+        play(move r, [Turn.These { all: all.clone() }], mut std.tape.fresh(1), false)?
+    } catch { std.os.Errno { code } => "error ${code}" }
+}
+
+priv const PLAIN: scoot.drm.Kind = scoot.drm.Kind { pointers: false }
+
+test "a screen that is off, or refuses all sizes, keeps no buffers of the sizes it had" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, scoot.seatd.Libs, scoot.seatd.Close, scoot.seatd.Pretends } {
+        assert after(PLAIN, 1, [1], [good(0, 24, 16), .Tell, .Rest, .Power { on: false }, good(0, 32, 20), .Tell, .Most { buffers: 2 }, good(0, 16, 12), .Tell, .Most { buffers: 2 }, good(0, 40, 24), .Tell]) == ""
+        let bad: Vec<Do> = [good(0, 24, 16), .Tell, .Rest]
+        for i in 0u64..6 { bad.push(.Plug { i: 0, w: if i % 2 == 0 { 32 } else { 40 }, h: 20, bad: true }); bad.push(.Tell); bad.push(.Most { buffers: 4 }) }
+        bad.push(good(0, 16, 12))
+        bad.push(.Tell)
+        assert after(PLAIN, 1, [1], bad) == ""
+    } }
+}
+
+test "whoever gets a controller gets it with colors of his own" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, scoot.seatd.Libs, scoot.seatd.Close, scoot.seatd.Pretends } {
+        // The night light ends while somebody else has the screens; or he leaves his.
+        assert after(PLAIN, 1, [1], [good(0, 24, 16), .Tell, .Rest, .Tint { new: true }, .Leave { dice: HIS_PICTURES }, .Tint { new: false }, .Back { astray: false }]) == ""
+        assert after(scoot.drm.Kind { matrix: true, ..PLAIN }, 1, [1], [good(0, 24, 16), .Tell, .Rest, .Leave { dice: HIS }, .Back { astray: false }]) == ""
+        assert after(scoot.drm.Kind { together: false, ..PLAIN }, 1, [1], [good(0, 24, 16), .Tell, .Rest, .Tint { new: true }, .Leave { dice: HIS }, .Back { astray: false }]) == ""
+        // Another screen has the controller next, and its night light has gone.
+        assert after(PLAIN, 2, [1, 2], [good(0, 24, 16), .Tell, .Rest, .Tint { new: true }, .Unplug { i: 0 }, good(1, 24, 16), .Tell, .Rest, .Unplug { i: 1 }, good(0, 24, 16), .Tell]) == ""
+    } }
+}
+
+test "a change that was refused once costs neither the matrix nor the new way" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, scoot.seatd.Libs, scoot.seatd.Close, scoot.seatd.Pretends } {
+        let kind = scoot.drm.Kind { steps: 0, matrix: true, overlays: true, ..PLAIN }
+        let all: Vec<Do> = [good(0, 24, 16), .Tell, .Rest, .Tint { new: true }, .Refuse { request: scoot.drm.ATOMIC, code: 22 }, good(0, 32, 20), .Tell, .Rest]
+        assert after(kind, 1, [1], all) == ""
+        all.push(.Leave { dice: HIS })
+        all.push(.Back { astray: false })
+        all.push(.Whole)
+        assert after(kind, 1, [1], all) == ""
+        // Refused just when his matrix is there: by a matrix, by a table.
+        for steps in [0u32, 256] { assert after(scoot.drm.Kind { steps, ..kind }, 1, [1], [good(0, 24, 16), .Tell, .Rest, .Tint { new: true }, .Leave { dice: HIS }, .Refuse { request: scoot.drm.ATOMIC, code: 22 }, .Back { astray: false }]) == "" }
+    } }
+}
+
+test "a moment without room for buffers ends no screen" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, scoot.seatd.Libs, scoot.seatd.Close, scoot.seatd.Pretends } {
+        let refuse = Do.Refuse { request: scoot.drm.CREATE_DUMB, code: 16 }
+        let start: Vec<Do> = [good(0, 24, 16), good(1, 32, 20), .Tell, .Rest]
+        // While the card is taken anew.
+        for refused in 1..5 {
+            let all = start.clone()
+            all.push(.Leave { dice: HIS })
+            for _ in 0..refused { all.push(refuse.clone()) }
+            all.push(.Back { astray: true })
+            assert after(PLAIN, 2, [1, 2], all) == ""
+        }
+        // While one is plugged in, or gets another size.
+        let all: Vec<Do> = [refuse.clone()]
+        all.append_move(start.clone())
+        all.push(refuse.clone())
+        all.push(good(0, 40, 24))
+        all.push(.Tell)
+        assert after(PLAIN, 2, [1, 2], all) == ""
+        // Soon, then more and more rarely, and for ever.
+        assert pause(0) == 300_000_000 && pause(1) == 600_000_000 && pause(7) == SELDOM_NS && pause(4_000_000_000) == SELDOM_NS
+    } }
+}
+
+test "what is off is dark, whatever somebody else left on it" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, scoot.seatd.Libs, scoot.seatd.Close, scoot.seatd.Pretends } {
+        let start: Vec<Do> = [good(0, 24, 16), .Tell, .Rest, .Power { on: false }]
+        let other = start.clone()
+        for x in [Do.Unplug { i: 0 }, good(1, 24, 16), .Leave { dice: HIS }, .Back { astray: false }] { other.push(x.clone()) }
+        assert after(PLAIN, 2, [1, 2], other) == ""
+        // He had its controller feed one that has no screen of ours.
+        assert after(PLAIN, 1, [1, 1], [good(0, 24, 16), good(1, 24, 16), .Tell, .Rest, .Power { on: false }, .Leave { dice: HIS_ELSEWHERE }, .Back { astray: false }]) == ""
+        // Its controller feeds the socket that nobody has now.
+        for astray in [false, true] {
+            let both = start.clone()
+            for x in [Do.Leave { dice: HIS }, .Unplug { i: 0 }, good(1, 24, 16), .Back { astray }, good(0, 24, 16), .Tell] { both.push(x.clone()) }
+            assert after(PLAIN, 1, [1, 1], both) == ""
+        }
+        // The card goes on obeying him, and no frame is refused that would show it.
+        start.push(.Leave { dice: HIS })
+        start.push(.Back { astray: true })
+        assert after(PLAIN, 1, [1], start) == ""
+    } }
+}
+
+test "a screen whose controller went to another keeps no picture" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, scoot.seatd.Libs, scoot.seatd.Close, scoot.seatd.Pretends } {
+        assert after(PLAIN, 1, [1, 1], [good(0, 24, 16), .Tell, .Rest, .Unplug { i: 0 }, .Plug { i: 1, w: 32, h: 20, bad: true }, .Tell, .Power { on: false }, good(0, 24, 16), .Tell]) == ""
+    } }
+}

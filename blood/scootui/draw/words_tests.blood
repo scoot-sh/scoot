@@ -54,6 +54,8 @@ fn initials(login: str, name: str) -> str { std.text.from_utf8_lossy(scootui.dra
 test "a person is known by the first and the last of their names" {
     assert initials("steve", "Steve Yackey") == "SY" && initials("steve", "") == "S" && initials("x", "ada king of lovelace") == "AL"
     assert initials("", "") == "?" && initials("x", "ßen") == "SS" && initials("x", "e\u{301}va") == "E\u{301}"
+    // A woman scientist is one sign made of two, and a flag of two halves.
+    assert initials("x", "\u{1f469}\u{200d}\u{1f52c} ada") == "\u{1f469}\u{200d}\u{1f52c}A" && initials("x", "\u{1f1e9}\u{1f1ea}\u{1f1e9}") == "\u{1f1e9}\u{1f1ea}"
 }
 
 test "motion starts at nothing and ends whole, and turns back from where it is" {

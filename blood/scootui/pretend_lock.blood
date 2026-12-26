@@ -81,7 +81,7 @@ fn Compositor.sub_asked(mut c: Compositor, id: u32, opcode: u32, w: [u32; 6]) {
     if opcode == 0 {
         c.subs.retain({ s => s.0 != id })
         c.freed(id)
-        if c.faces.find_index({ f => f.id == surface }) is .Some(n) { c.faces[n].place = .None; c.faces[n].parent = 0 }
+        if c.faces.find_index({ f => f.id == surface }) is .Some(n) { c.faces[n].at = .None; c.faces[n].parent = 0 }
         return
     }
     if opcode == 1 {
@@ -93,7 +93,7 @@ fn Compositor.sub_asked(mut c: Compositor, id: u32, opcode: u32, w: [u32; 6]) {
 
 /// A commit of `parent` puts its parts where they were asked to be.
 fn Compositor.settle_parts(mut c: Compositor, parent: u32) {
-    for f in mut c.faces { if f.parent == parent { f.place = .Some((f.next_x, f.next_y)) } }
+    for f in mut c.faces { if f.parent == parent { f.at = .Some((f.next_x, f.next_y)) } }
 }
 
 fn Compositor.power_made(mut c: Compositor, id: u32, output: u32) {
@@ -118,7 +118,7 @@ pub fn Compositor.whole(c: Compositor, n: u64) -> Face {
     let under = c.faces[n]
     let out = Face { id: under.id, name: under.name.clone(), width: under.width, height: under.height, picture: under.picture.clone(), wish: under.wish }
     for f in c.faces {
-        let .Some((px, py)) = f.place else { continue }
+        let .Some((px, py)) = f.at else { continue }
         if f.parent != under.id { continue }
         let (left, top) = (px * under.factor, py * under.factor)
         let seen = scootui.draw.geom.Rect { x: left, y: top, w: f.width, h: f.height }.meet(scootui.draw.geom.Rect { x: 0, y: 0, w: out.width, h: out.height })

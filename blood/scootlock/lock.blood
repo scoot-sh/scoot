@@ -70,6 +70,11 @@ pub fn run(options: scootlock.cli.Options, checker: [str]) -> u8 needs { std.sys
     }
     let (line, weak) = secret.line.Line.secret()
     if weak != "" { warn("the password field ${weak}") }
+    hold(options, checker, person, move line)
+}
+
+/// The same for `person`, once the process is fit to hold a password.
+fn hold(options: scootlock.cli.Options, checker: [str], person: secret.person.Person, move line: secret.line.Line) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, secret.line.Pages, scootui.keyboard.Xkb } {
     let judge = scootlock.checker.Checker.new(checker)
     let why = judge.start()
     if why != "" { warn("cannot start the password checker: ${why}; not locking"); return NOT_LOCKED }
@@ -81,7 +86,7 @@ pub fn run(options: scootlock.cli.Options, checker: [str]) -> u8 needs { std.sys
     if !shell.can_lock() { warn("the compositor does not offer ext-session-lock-v1; not locking"); return NOT_LOCKED }
     if !shell.can_draw() { warn("the compositor offers no wl_compositor, wl_subcompositor or wl_shm; not locking"); return NOT_LOCKED }
     // A locked session that nothing can open is the worst this could do.
-    if !judge.answers(5000) { warn("the password checker does not work; not locking"); return NOT_LOCKED }
+    if !judge.answers(5000) { warn("the password checker does not work; not locking"); judge.stop(); return NOT_LOCKED }
     let l = Locker.new(move shell, move judge, move line, person.login, person.name)
     l.covers.wanted = options.output.clone()
     l.ready = options.ready
@@ -153,7 +158,13 @@ priv fn Locker.dress(mut l: Locker, font: str) needs { std.sys.Clock, std.sys.En
 
 /// Reads the clock and has the timer go off with the next minute, or when
 /// the clock is set.
-priv fn Locker.tick(mut l: Locker) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+/// The clock's timer went off; `set`: someone set the clock, or the machine slept.
+fn Locker.rings(mut l: Locker, set: bool) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if set { l.slept() }
+    l.tick()
+}
+
+fn Locker.tick(mut l: Locker) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
     let (local, next) = scootui.draw.clock.Local.read()
     scootkit.sys.arm(l.clock_timer, next) ?? ()
     l.strike(local)
@@ -203,9 +214,9 @@ fn Locker.before(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, 
     l.turn.on(l.checker.socket, scootkit.turn.IN, .Checker)
     l.turn.on(l.clock_timer, scootkit.turn.IN, .Clock)
     if l.hears.way.len() > 0 { for (fd, events, part) in l.hears.way[0].link.sources() { l.turn.on(fd, events, .Ears(part)) } }
-    if l.reader.len() > 0 {
-        l.turn.on(l.reader[0].ended, scootkit.turn.IN, .Reader)
-        l.turn.on(l.reader[0].out, scootkit.turn.IN, .Report)
+    for r in l.reader {
+        l.turn.on(r.ended, scootkit.turn.IN, .Reader)
+        l.turn.on(r.out, scootkit.turn.IN, .Report)
     }
 }
 
@@ -222,10 +233,7 @@ fn Locker.after(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, s
                 l.hand_on()
             }
             .Checker => while l.checker.hear() is .Some(said) { l.said(said) }
-            .Clock => {
-                if scootkit.sys.was_cancelled(l.clock_timer) { l.slept() }
-                l.tick()
-            }
+            .Clock => l.rings(scootkit.sys.was_cancelled(l.clock_timer))
             .Ears(part) => l.hears.ready(part)
             .Report => l.reader_said()
             .Reader => l.reader_over(std.sys.Clock.now())
@@ -309,7 +317,12 @@ priv fn Locker.key(mut l: Locker, keysym: u32, held: bool, now: u64) needs { std
         l.line.clear()
         true
     } else { l.line.key(keysym, ctrl, l.shell.keyboard.typed()) }
-    if !edited { return }
+    if edited { l.edited(now) }
+}
+
+/// Something else stands in the field: what was said of the one before goes, unless
+/// they still have to wait for it.
+fn Locker.edited(mut l: Locker, now: u64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     l.tell(.Typed { filled: !l.line.is_empty() }, now)
     if !(l.rules.shown(now) is .Lockout { .. }) { l.message = "" }
     l.recard()
@@ -319,8 +332,7 @@ priv fn Locker.key(mut l: Locker, keysym: u32, held: bool, now: u64) needs { std
 fn Locker.slept(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     if l.line.is_empty() { return }
     l.line.clear()
-    l.tell(.Typed { filled: false }, std.sys.Clock.now())
-    l.recard()
+    l.edited(std.sys.Clock.now())
 }
 
 // The screen reader.
@@ -354,20 +366,24 @@ priv fn Locker.start_reader(mut l: Locker, now: u64) needs { std.sys.Env, std.os
 }
 
 /// It leads a group of its own.
-priv fn Locker.signal(l: Locker, what: i32) needs { scootkit.sys.Sys } { if l.reader.len() > 0 && l.reader[0].pid > 0 { let _ = scootkit.sys.Sys.kill(0 - l.reader[0].pid, what) ?? 0 } }
+fn Locker.signal(l: Locker, what: i32) needs { scootkit.sys.Sys } { if l.reader.len() > 0 && l.reader[0].pid > 0 { let _ = scootkit.sys.Sys.kill(0 - l.reader[0].pid, what) ?? 0 } }
 
 /// It printed that there is none, or became the reader, which has no such way.
 priv fn Locker.reader_said(mut l: Locker) needs { std.sys.Clock, std.os.Libc } {
     if l.reader.len() == 0 || l.reader[0].out < 0 { return }
     let one: [u8; 1] = [0]
-    let got = std.os.Libc.read(l.reader[0].out, mut one) ?? 0
+    let got: i64 = try { std.os.Libc.read(l.reader[0].out, mut one)? } catch {
+        // What came was the one's before it, which ended in this same turn.
+        std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { return } else { 0 }
+    }
     l.reader[0].shut()
     if got == 1 && one[0] == scootlock.stage.FAILED { l.no_reader(std.sys.Clock.now()) }
 }
 
-priv fn Locker.reader_over(mut l: Locker, now: u64) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+fn Locker.reader_over(mut l: Locker, now: u64) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     if l.reader.len() == 0 || l.reader[0].over(false) is .None { return }
     l.reader_said()
+    l.reader[0].shut()
     l.reader = []
     if l.aid.over(now) { l.start_reader(now) }
 }
@@ -444,7 +460,7 @@ priv fn Locker.broke(mut l: Locker, why: str, now: u64) needs { std.sys.Env, std
 }
 
 /// Tells who started this that the session is locked, once it is and shows.
-priv fn Locker.look_ready(mut l: Locker, now: u64) needs { std.os.Libc } {
+fn Locker.look_ready(mut l: Locker, now: u64) needs { std.os.Libc } {
     if l.ready < 0 { return }
     let .Some(since) = l.locked_at else { return }
     match l.covers.ready(since, now) {

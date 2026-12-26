@@ -20,6 +20,8 @@ test "a picture's layout is checked before a byte is read" {
         Layout { alpha: false, ..good }, Layout { bits: 16, ..good }, Layout { channels: 3, ..good }, Layout { height: 5, ..good }, Layout { width: 2049, ..good }, Layout { height: 0x7fffffff, stride: 0x7fffffff, ..good }] {
         assert picture(bad, px) is .None
     }
+    let wide = Vec.filled<u8>(8196, 7)
+    assert picture(Layout { width: 2048, height: 1, stride: 8196, ..good }, wide) is .Some(_) && picture(Layout { width: 2049, height: 1, stride: 8196, ..good }, wide) is .None
     // The last row may end where its pixels do.
     let p = picture(Layout { width: 3, height: 4, stride: 17, alpha: true, bits: 8, channels: 4 }, px[0..63]) ?? Picture { width: 0, height: 0, rgba: [] }
     assert p.width == 3 && p.height == 4 && p.rgba.len() == 48

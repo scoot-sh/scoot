@@ -14,6 +14,7 @@ pub fn Bar.event(mut b: Bar, e: scootkit.wire.Event) needs { std.sys.Clock, std.
         .Registry => if e.opcode == 0 { b.global(e) } else { b.global_gone(b.link.wire.word(e, 0)) }
         .Started => b.start()?
         .Retry => if b.find(object.owner) is .Some(n) {
+            b.screens[n].known = true
             if b.screens[n].fate == .Closed {
                 b.screens[n].fate = .Again
                 tell_closed("the compositor closed the bar on ${b.screens[n].label_of()}; creating it again (once)")
@@ -57,6 +58,7 @@ priv fn Bar.output_event(mut b: Bar, n: u64, e: scootkit.wire.Event) needs { std
         b.screens[n].scale = b.link.wire.word(e, 0)
         b.screens[n].dirty = true
     } else if e.opcode == 2 {
+        b.screens[n].known = true
         b.arrive(n)
         b.announce(n)
     } else if e.opcode == 0 {
@@ -67,21 +69,20 @@ priv fn Bar.output_event(mut b: Bar, n: u64, e: scootkit.wire.Event) needs { std
         b.screens[n].mode = [b.link.wire.word(e, 1).to_i64(), b.link.wire.word(e, 2).to_i64()]
     } else if e.opcode == 4 {
         let title = b.link.wire.bytes(e, 0).to_vec()
+        let name = title.view_range(0, std.num.max(title.len(), 1) - 1)
+        if b.screens[n].title.view_of().eq(name) { return }
         b.screens[n].title.clear()
-        b.screens[n].title.push_bytes(title.view_range(0, std.num.max(title.len(), 1) - 1))
-        // Another name may have another table; what is placed anew is measured.
-        b.screens[n].settle(b.config, b.modules.missing)
-        b.screens[n].now.layout += 1
-        b.screens[n].dirty = true
+        b.screens[n].title.push_bytes(name)
+        b.screens[n].renamed = true
     }
 }
 
 /// The compositor has said all it will of output `n` for now: it may have its
-/// bar.
-priv fn Bar.arrive(mut b: Bar, n: u64) {
-    if !b.started || b.screens[n].surface != 0 { return }
-    b.screens[n].settle(b.config, b.modules.missing)
-    b.surface(n)
+/// bar, or one by the table of its new name.
+priv fn Bar.arrive(mut b: Bar, n: u64) needs { std.os.Libc, scootkit.sys.Sys } {
+    if !b.started || b.screens[n].surface != 0 && !b.screens[n].renamed { return }
+    b.screens[n].renamed = false
+    b.settle(n)
 }
 
 priv fn Bar.layer_event(mut b: Bar, n: u64, e: scootkit.wire.Event) needs { std.os.Libc, scootkit.sys.Sys } {
@@ -130,6 +131,8 @@ priv fn Bar.global(mut b: Bar, e: scootkit.wire.Event) needs { std.os.Libc, scoo
         b.pops.seat_version = std.num.min(offered, 8)
     } else if name.eq(b"xdg_wm_base\x00") {
         b.link.shell_name = .Some(b.link.wire.word(e, 0))
+    } else if name.eq(b"wl_subcompositor\x00") {
+        b.link.pieces_name = .Some(b.link.wire.word(e, 0))
     } else if name.eq(b"wl_output\x00") {
         let id = b.link.bind(e, .Output, 4)
         b.screens.push(scootbar.screen.Screen.new(id, b.link.wire.word(e, 0), std.num.min(offered, 4)))

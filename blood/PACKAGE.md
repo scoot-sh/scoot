@@ -24,8 +24,13 @@ Run it:
     blood/bench/version.sh           # what a build is called
     blood/bench/package-plants.py    # the planted bugs
     nix build .#legacyPackages.x86_64-linux.scoot-blood-vm    # the login test, with KVM
+    nix build .#legacyPackages.x86_64-linux.scoot-vt-switch-vm    # terminal switches with Rust and Blood, with KVM
     nix build .#legacyPackages.aarch64-linux.scoot-blood-vm-slow    # the same without KVM, about 10 minutes
 
+
+**The site's pages** tell of the Rust programs until these take their place. What they have to say then is kept in
+`site-when-blood-ships.patch`: `git apply blood/site-when-blood-ships.patch` from the top of the repository. A change of ours that a user
+should read about, and that Rust does not have, goes there and not onto the site.
 
 ## The login test
 
@@ -33,13 +38,20 @@ A test machine with the real greetd, cage, PAM, logind and systemd, and a made-u
 login screen, has a wrong password refused, logs in, checks logind's session and the user's targets,
 finds the bar and a terminal on the screen, types into it, locks, has a wrong password refused again,
 unlocks, logs out, kills the login screen once and sees it come back, and looks for passwords and
-crashes in the journal. It takes seven pictures. It passed on GitHub's x86-64 runner on 7bda1fe7f, in two minutes. It counts
+crashes in the journal. Between them: another terminal by the keys and back, asleep and awake (all but the
+sleep itself), lockers that are killed or cannot open again, a session typed on a text terminal that is ended and one that
+is killed, and the bar's clock over a night and a new time zone. All 17 steps passed on GitHub's x86-64 runner (run 51894326577). It counts
 crashes from greetd's restart on: `cage` can abort in the first seconds, before the machine has a keyboard. One round needs 2 GB of memory and 45 MB of disk beyond what the build has.
 
 When greetd starts before the kernel has a screen, cage ends and
 the text login takes over, as it is meant to. On this slow machine the test therefore starts greetd
 once more when the devices are there.
 
+
+`nix/vt-switch-vm-test.nix` switches to a text terminal and back six times, with Rust's scoot and with Blood's, and
+types 26 letters in the moment the terminal is back. In that run both came back each time, and of the letters
+3, 6, 7, 7, 7 were missing with Blood, 3, 7, 9, 7, 17 with Rust: typed before logind gave the session its keyboard. It is no
+part of CI.
 
 ## What holds
 
@@ -66,7 +78,7 @@ A change here starts no Rust job, and a Rust change none of these, on main neith
 | each push to a pull request | `blood`, 4 jobs: arm64 and x86-64, 2 halves each | `blood check` and every test, from nothing; once: names, planted bugs still fit, the tools' own tests | 2.5 to 3 each, 11 in all |
 | merge queue and main, if something of Blood changed; a pull request that changes what packages are made of | `blood-packages`, 2 jobs | builds, inspects and starts the packages; hostile clients for 45 s; on x86-64 a login in a NixOS machine | 4 to 5 on arm64, 6 to 7 on x86-64 |
 | the same | `blood-distro`, 2 jobs | Debian 12 and Fedora 43 on arm64, Debian 12 and Arch on x86-64: installed, used, removed | 5.5 on arm64, 6.5 to 7 on x86-64 |
-| at night, if something changed since the last green night | `blood-nightly.yml` | every planted bug in 8 parts, and those of the deb and rpm packages; both provers, storms for 20 minutes, `scoot --tty` on a pretended machine (`bench/seat.py`), the tests that need OpenGL (`TESTS.md`), two builds with the same bytes, the age of the order lists, every system | about 6 hours, an estimate |
+| at night, if something changed since the last green night | `blood-nightly.yml` | every planted bug in 8 parts, and those of the deb and rpm packages; both provers, storms for 20 minutes, hostile clients, files and programs (`bench/hostile/run.sh`), `scoot --tty` on a pretended machine (`bench/seat.py`), the tests that need OpenGL (`TESTS.md`), two builds with the same bytes, the age of the order lists, every system | about 6 hours, an estimate |
 
 **Measured on GitHub's runners** on 2026-12-25, in up to three runs by hand of `ci.yml`. A pull request has its answer in 3 to 4
 minutes when runners are free, 10 seconds of them the `changes` job. Beside all Rust jobs it was 6, as two halves waited for a
@@ -95,14 +107,19 @@ first call. The lists are in `order/`, one for each program; `nix/blood-apps.nix
 
     blood/bench/order.sh RUST_DIR            # trace all again, or: order.sh RUST_DIR scootbar
 
-- **When to run it again:** when the build says so, before each release, and after a change to what a start or
-  a frame runs. Each build counts the names of a list that are not in the program (`link.sh`) and warns
-  above 1 of 100. For who builds a package that is all; `package.sh` fails by it, so a pull request does.
-- **What it is traced from** is in `bench/order.py`. An action that is not there has its functions strewn over the
+- **When to run it again:** before each release, when the night is red for it, and after a change to what a start
+  or a frame runs. Not for a rename: `link.sh` finds the function that took a name over (the same name with other
+  types, or the same name in another type of its module) and puts it in the old one's place.
+- **An old list is no reason to stop a change.** Each build counts the names that nobody took over and warns above
+  1 of 100. So does CI for a pull request and on main (`package.sh --once`, a warning in Actions). The night fails by it
+  (`package.sh`), and so must whoever makes a release: run `package.sh` before it.
+- **What it is traced from** is in `bench/order.py`, and with a program the helpers it starts from itself, such as those that read pictures. An action that is not there has its functions strewn over the
   file: before popups were, the bar's first one brought in 12 places of 64 KB.
 - **The warning comes late.** It sees functions that were renamed or removed, not new ones. Lists that
   were older by one merge, which changed how things are drawn, had 4 of 870 names gone for the launcher (no warning)
   and 13 of 685 for the notifications. They cost 131 to 513 KB in the switcher and 445 KB in the notifications.
+- **After each move to another Blood, run it for all.** 0.0.23 cut the code into other functions. The compositor's list
+  named only 4 that were gone, but 50 were missing in it, and it held 1 MB more than with 0.0.22; traced again, 0.3 MB.
 - **What an old list costs:** nothing breaks. Each function of a start that the list lacks may cost 64 KB: with
   a tenth of the launcher's names taken out, half of the gain was gone.
 - **Names are stable.** Between two versions of the launcher, 2542 of 2737 stayed. Three functions that
@@ -111,8 +128,8 @@ first call. The lists are in `order/`, one for each program; `nix/blood-apps.nix
   makes for a type is called otherwise, so it is not counted. Memory on x86 was not measured.
 - Two builds still give the same bytes. The size changes by less than 1 kB.
 - **A profile (`--pgo`) gives less**, for the launcher 3233 KB where the order gives 2042 (20 of 20 rounds),
-  and starts and keys are not to be told apart. Blood 0.0.22 also passes over a profile without a word when
-  `BLOOD_CC` is set, as it is here.
+  and starts and keys are not to be told apart. Blood 0.0.22 also passed over a profile without a word when
+  `BLOOD_CC` is set, as it is here; 0.0.23 was not asked.
 
 What it gives in memory: `SPEED.md`.
 

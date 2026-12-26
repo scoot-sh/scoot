@@ -593,6 +593,7 @@ def seat_gone():
     yield r
     r.machine.lose_seat_daemon()
     r.until(r.dead, "it ends", 10)
+    need(r.process.returncode == 1, f"it ends with {r.process.returncode}")
 
 
 @scene
@@ -822,6 +823,7 @@ def colors():
     r = Room(SCOOT, connectors=[dp(), hdmi()])
     yield r
     m, t = r.machine, Talk(r)
+    r.until(lambda: m.connector("DP-1").crtc and m.connector("HDMI-A-1").crtc, "both screens are lit")
     a, b = m.connector("DP-1").crtc, m.connector("HDMI-A-1").crtc
 
     def table(size, k=1.0):
@@ -845,6 +847,8 @@ def colors():
     r.until(lambda: a.table == table(256), "the screen has the colors")
     need(b.table is None, "the other screen has them too")
     r.foot("one")
+    # A screenshot is the picture as it was before the card colored it.
+    r.still_pictures()
     # Another session puts its own there, and ours are back with us.
     m.away()
     r.until(lambda: not m.owed, "it lets go")

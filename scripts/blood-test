@@ -5,7 +5,7 @@
 # runs only that half of the groups, for two machines that share the work.
 #
 # One `blood test` works through the packages one after the other. And Blood
-# 0.0.22 does not find again what it knew of a run when that is more than about
+# 0.0.23 does not find again what it knew of a run when that is more than about
 # 93 MB, which it is for all of scoot: then it checks all of it once more, however
 # small the edit (blood/TESTS.md). So scoot is two groups.
 #

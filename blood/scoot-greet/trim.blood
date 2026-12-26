@@ -198,7 +198,7 @@ priv fn Greeter.find_places(mut g: Greeter, i: u64) needs { std.sys.Env, std.sys
 
     if g.trim.row_paint is .Some(p) && p.scale == std.f32.clamp(zoomed, 1.0, 4.0) { } else {
         let p = scootui.draw.control.Paint.new(g.kit.look, zoomed)
-        g.trim.apart = fit_lines(mut g.trim.called, mut g.kit.text, scootui.draw.text.Run { em: p.px(12).to_f32(), weight: 400 }, std.num.min(p.px(NAME_ROOM), menu_room(p, p.px(360) - 2 * p.px(6), true)))
+        g.trim.apart = fit_lines(mut g.trim.called, mut g.kit.text, scootui.draw.text.Run { em: p.px(12).to_f32(), weight: 400 }, line_room(p))
         for f in mut g.trim.faces { f.large = .None; f.small = .None }
         g.trim.row_paint = .Some(move p)
     }

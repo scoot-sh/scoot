@@ -56,6 +56,9 @@ test "a long login is cut to where it differs from the others" {
     // Alone, and called like the last row: the first place that does not show.
     let lone = called([Person { login: "${"y".repeat(60)}\u{200b}${"z".repeat(10)}", uid: 1000, name: OTHER.clone(), shell: "/bin/sh" }])
     assert lone[0].cut == "yyyyyy…yy‹U+200B›zzz…"
+    // One character that is left out would be a mark of the same width.
+    let gap = same_name(["abcdefghi1${"z".repeat(30)}", "abcdefghi2${"z".repeat(30)}"])
+    assert gap[0].cut.starts_with("abcdefghi1") && gap[1].cut.starts_with("abcdefghi2")
     let short = same_name(["sam", "sokafor"])
     assert short[0].line == "sam" && short[0].cut == "sam" && short[1].cut == "sokafor"
     // With nothing in it that differs or hides, as much of its beginning as fits.
@@ -69,5 +72,23 @@ test "two lines that came out the same make no list" {
     for (lines, want) in cases {
         let all: Vec<Listed> = [Listed { title: "Same", line: l.clone(), cut: l.clone() } for l in lines]
         assert fit_lines(mut all, mut text, scootui.draw.text.Run { em: 13.0, weight: 400 }, 100) == want
+    }
+}
+
+test "a login that is cut keeps every place it differs at, as long as they fit" {
+    let login: Vec<u32> = [c.to_u32() for c in std.bytes.of_str("abcdefghijklmnopqrstuvwxyz0123456789")]
+    assert shorter(login, false, [10, 13, 16, 23]) == "abcdef…ijklmnopq…vwx…"
+}
+
+test "a line with no room is cut between letters, and never within one that is written out" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let text = scootui.draw.text.Text.open(scootui.test_fonts.dejavu(), true)?
+        let (line, run, cuts) = ("ab‹U+00AD›éé", scootui.draw.text.Run { em: 13.0, weight: 400 }, Vec<str>.new())
+        for room in 1i64..200 {
+            let cut = cut_end(line, mut text, run, room)
+            if cuts.len() == 0 || cuts[cuts.len() - 1] != cut { cuts.push(cut) }
+        }
+        text.close()
+        if std.text.join(cuts, " ") != " … a… ab… ab‹U+00AD›… ab‹U+00AD›éé" { std.r#test.fail_msg(std.text.join(cuts, " ")) }
     }
 }

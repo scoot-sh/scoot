@@ -40,6 +40,7 @@ pub enum Source {
     Pops
     /// Some client of the socket reads nothing.
     Stalled
+    /// By its number: one may go before it has its turn, and others move up.
     Client(u64)
     /// Somebody wants to become a client.
     Door
@@ -259,7 +260,8 @@ pub fn Modules.hear(mut m: Modules, part: Part, how: u32, c: scootbar.config.Con
             if m.home.refresh() && m.home.problem != "" { say("clock: ${m.home.problem}") }
             m.tick(c)
         }
-        .Script(i) => if m.scripts[i].ready(std.sys.Clock.now()) { m.look_at_scripts(c) }
+        // A reload brings other commands, and may bring fewer.
+        .Script(i) => if i < m.scripts.len() && m.scripts[i].ready(std.sys.Clock.now()) { m.look_at_scripts(c) }
         .Launched => m.launcher.reap()
         .Flash => {
             let now = std.sys.Clock.now()

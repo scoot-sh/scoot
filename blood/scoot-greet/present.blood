@@ -104,7 +104,7 @@ priv fn Greeter.compose(mut g: Greeter, now: u64) {
     if g.card.layout != layout && layout != "" { g.hint_ends = 0 }
     g.card.layout = layout.clone()
     if layout != "" && g.card.focused && g.hint_ends == 0 { g.hint_ends = now + HINT_MS }
-    g.card.hint = if layout == "" || now >= g.hint_ends { "" } else if g.switch == "" { "Layout: ${layout}" } else { "Layout: ${layout} · ${g.switch} to switch" }
+    g.card.hint = if layout == "" || now >= g.hint_ends { "" } else { layout_hint(layout, g.switch) }
     if g.card.hint != "" { g.turn.wake(.Hint, g.hint_ends * MILLI) } else { g.turn.still(.Hint) }
     // What does not show is not taken from where it lies.
     g.card.echoes = g.flow.field() != .Hidden
@@ -113,6 +113,9 @@ priv fn Greeter.compose(mut g: Greeter, now: u64) {
     let row = g.flow.row(now)
     g.card.row = if row is .Empty && g.flow.at_rest() { g.quiet_row() } else { move row }
 }
+
+/// Which layout types, and the keys that change it, if they are known.
+fn layout_hint(layout: str, keys: str) -> str { if keys == "" { "Layout: ${layout}" } else { "Layout: ${layout} · ${keys} to switch" } }
 
 /// What the row says while the card has nothing to.
 priv fn Greeter.quiet_row(mut g: Greeter) -> scootui.draw.card.Row {

@@ -1,0 +1,7 @@
+namespace scootui.draw.message
+
+test "words that say nothing are no message" {
+    let m = Message.new(scootui.draw.shape.Shape.new(1.0, false, false))
+    let none = scootui.draw.text.Text.none()
+    for text in ["", " ", "\n\t"] { assert m.say(mut none, .Line { kind: .Info, text: text.clone() }, false, 100) == (false, .None) && m.shown.voice is .None }
+}

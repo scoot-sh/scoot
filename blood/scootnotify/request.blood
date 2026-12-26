@@ -139,7 +139,7 @@ priv fn wrong<T>(move why: str) -> T fails { Wrong } { fail Wrong { why } }
 
 /// Reads one line.
 pub fn read_request(line: [u8]) -> Request fails { Wrong } {
-    let doc = try { std.json.Doc.parse_bytes(line)? } catch {
+    let doc = try { scootkit.strict.read(line)? } catch {
         std.json.Bad { at, .. } => return wrong("malformed request: not JSON at byte ${at}")?
     }
     let root = doc.root()

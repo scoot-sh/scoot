@@ -31,11 +31,11 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.En
 
 priv fn warn(why: str) needs { std.sys.Stdio } { std.sys.Stdio.write_err_bytes(std.bytes.of_str("scootlaunch: ${why}\n")) ?? () }
 
-/// Writes all at once. A reader that has gone is no fault of ours.
-fn say(text: [u8]) -> u8 needs { std.os.Libc } {
+/// Writes all at once, to standard output unless told otherwise. A reader that has gone is no fault of ours.
+fn say(text: [u8], to: i32 = 1) -> u8 needs { std.os.Libc } {
     let at: u64 = 0
     while at < text.len() {
-        let n: i64 = std.os.Libc.write(1, text[at..]) catch { std.os.Errno { code } => {
+        let n: i64 = std.os.Libc.write(to, text[at..]) catch { std.os.Errno { code } => {
             if code == std.os.EINTR { continue }
             if code == std.os.EPIPE { return 0 }
             std.os.write_stderr(std.bytes.of_str("scootlaunch: cannot write output: ${files.told(code)}\n"))
@@ -51,9 +51,13 @@ priv fn list(a: args.Args, query: Option<str>) -> u8 needs { std.sys.Env, std.sy
     let places = files.Places.of(a.has(.Lenient))
     let ix = files.index(places)
     for n in ix.notes { warn(n) }
+    say(listed(ix, a, query, start.past(places.state)))
+}
+
+fn listed(ix: files.Index, a: args.Args, query: Option<str>, past: history.History) -> Vec<u8> needs { std.sys.Clock } {
     let order: Vec<u64> = []
     if query is .Some(q) {
-        let table = rank.Table.of(ix.entries, start.past(places.state), now())
+        let table = rank.Table.of(ix.entries, past, now())
         let f = rank.Finder.new()
         f.find(std.bytes.of_str(q), table)
         order = f.entries(table)
@@ -68,12 +72,12 @@ priv fn list(a: args.Args, query: Option<str>) -> u8 needs { std.sys.Env, std.sy
         ix.entries[i].json(mut out)
     }
     if json { out.push_str("]\n") }
-    say(out)
+    out
 }
 
 /// Reads the config and says what is wrong with it.
 priv fn check(said: Option<str>) -> u8 needs { std.sys.Env, std.sys.Stdio, std.os.Libc } {
-    let (config, path, there) = files.settings(said) catch { files.Unread { why } => { warn(why); return 1 } }
+    let (config, path, there) = files.settings(said) catch { files.Unread { why, .. } => { warn(why); return 1 } }
     if !there { return say(std.bytes.of_str("${path}: no config, built-in defaults apply\n")) }
     let loaded = look.Loaded { look: look.Look {} }
     loaded.effects(config.effects, path)

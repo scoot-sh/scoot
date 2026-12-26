@@ -44,9 +44,9 @@ if !(l.stage is
 >>>>
 
 <<<< scootlock/core.blood  # a dead checker ends the wait
-if l.checking() { l.stage = .Failed { since: now } }
+if l.checking() { l.stage = .Failed { since: now, refused: false } }
 ====
-l.stage = .Failed { since: now }
+l.stage = .Failed { since: now, refused: false }
 >>>>
 
 <<<< scootlock/core.blood  # a lock taken away is called refused

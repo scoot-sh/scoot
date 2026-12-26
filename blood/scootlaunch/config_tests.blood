@@ -5,7 +5,7 @@ priv fn told(text: str) -> str { try { let c = read(std.bytes.of_str(text))?; "$
 test "what the file may say" {
     for (text, want) in [
         ("", " 40 10 0"), ("font = \"/f\"\nwidth_em = 10\nrows = 64\n[effects]\nfill = 1", "/f 10 64 1"), ("width_em = 200\nrows = 1", " 200 1 0")
-        ("width_em = 9", "config refused: width_em is 9 (10 to 200)"), ("width_em = 201", "config refused: width_em is 201 (10 to 200)"), ("rows = 0", "config refused: rows is 0 (1 to 64)"), ("rows = 65", "config refused: rows is 65 (1 to 64)")
+        ("width_em = 9", "config refused: width_em is 9 (10 to 200)"), ("width_em = 4294967295", "config refused: width_em is 4294967295 (10 to 200)"), ("width_em = 4294967296", "config refused: width_em is 4294967296"), ("width_em = 201", "config refused: width_em is 201 (10 to 200)"), ("rows = 0", "config refused: rows is 0 (1 to 64)"), ("rows = 65", "config refused: rows is 65 (1 to 64)")
         ("rows = -1", "config refused: rows is -1"), ("rows = 4.0", "config refused: rows is not a whole number"), ("font = \"\"", "config refused: font is a path of 1 to 4096 bytes"), ("font = \"a\\tb\"", "config refused: font must not contain control characters")
         ("font = 1", "config refused: font is not a text"), ("effects = 1", "config refused: effects is not a table"), ("[effects]\nblur = 1", "config refused: [effects] has no key `blur`"), ("color = 1", "config refused: unknown key `color`, expected one of `font`, `width_em`, `rows`, `effects`")
     ] { assert told(text) == want }

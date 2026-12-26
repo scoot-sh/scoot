@@ -207,12 +207,14 @@ pub fn Layer.stroke(mut l: Layer, r: Rounded, width: i64, ink: Ink) {
     let width = std.num.min(width, std.num.min((r.rect.w + 1) / 2, (r.rect.h + 1) / 2))
     let hole = r.inset(width)
     let (left, right) = (r.rect.x, r.rect.right())
+    // Both sides of a wide one may meet in the middle column.
+    let far = std.num.max(right - width, left + width)
     for y in std.num.max(r.rect.y, 0)..std.num.min(r.rect.bottom(), l.height) {
         let outer = y < r.rect.y + width || y >= r.rect.bottom() - width
         if r.bent(y) == 0 {
             if outer { l.run(left, right, y, ink) } else {
                 l.run(left, left + width, y, ink)
-                l.run(right - width, right, y, ink)
+                l.run(far, right, y, ink)
             }
             continue
         }

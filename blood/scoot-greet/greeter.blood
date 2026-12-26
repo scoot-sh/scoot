@@ -76,13 +76,25 @@ pub fn greet(config: str) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, 
     let path = std.os.env("GREETD_SOCK") ?? ""
     if path == "" { fail Useless { why: "GREETD_SOCK is not set; greetd starts this through scootgreet-greeter" } }
 
+    let answer = Answer.new()
+    defer answer.close()
+    let g = made(config, path, alive, -1, answer.locked && answer.undumped && answer.unforked)?
+    let code = try { g.run(mut answer)? } catch { scootui.shell.Lost { .. } => {
+        say(.Error, "lost the compositor")
+        FAILED
+    } }
+    g.close()
+    code
+}
+
+/// The login screen as the machine is set up. It talks over `socket`, or where the
+/// environment says if that is -1; `guarded`: an answer cannot get out of memory.
+fn made(config: str, path: str, alive: i32, socket: i32, guarded: bool) -> Greeter needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages, scootui.keyboard.Xkb } fails { Useless } {
     let notes: Vec<str> = []
     let said: Vec<str> = []
     let (settings, look) = dressed(config, mut notes)
     let (hidden, weak) = secret.line.Line.secret()
-    let answer = Answer.new()
-    defer answer.close()
-    if weak != "" || !(answer.locked && answer.undumped && answer.unforked) { warn("a typed password is not fully protected in memory; going on") }
+    if weak != "" || !guarded { warn("a typed password is not fully protected in memory; going on") }
     let roster = Roster.load(settings, mut said)
     for note in said { warn(note) }
     if roster.plan.setting != "" { notes.push(roster.plan.setting.clone()) }
@@ -90,19 +102,14 @@ pub fn greet(config: str) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, 
 
     let locale = scootui.keyboard.locale()
     let shell = try {
-        let socket = scootui.shell.connect()?
-        scootui.shell.Shell.new(socket, scootui.shell.Wants { toplevels: true, pointer: true, touch: true, shown: true, struck: true }, scootui.keyboard.Keyboard.waiting(locale, scootui.keyboard.has_own_table()))?
+        let line = if socket < 0 { scootui.shell.connect()? } else { socket }
+        scootui.shell.Shell.new(line, scootui.shell.Wants { toplevels: true, pointer: true, touch: true, shown: true, struck: true }, scootui.keyboard.Keyboard.waiting(locale, scootui.keyboard.has_own_table()))?
     } catch { scootui.shell.Lost { why } => fail Useless { why: "no compositor: ${why}" } }
     if !shell.can_window() || !shell.can_draw() { fail Useless { why: "the compositor lacks wl_compositor, wl_subcompositor, wl_shm or xdg_wm_base" } }
     let g = Greeter.new(settings, look, roster, move shell, move hidden, path)
     g.alive = alive
     if notes.len() > 0 { g.trouble = troubled(notes[0]) }
-    let code = try { g.run(mut answer)? } catch { scootui.shell.Lost { .. } => {
-        say(.Error, "lost the compositor")
-        FAILED
-    } }
-    g.close()
-    code
+    g
 }
 
 /// The screen as it begins: nobody was asked yet, and no window is there.
@@ -165,14 +172,19 @@ fn switch_keys(options: str) -> str {
     ""
 }
 
-/// Brings the screen up, and turns until a login is over.
-priv fn Greeter.run(mut g: Greeter, mut answer: Answer) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages, Kernel, scootui.keyboard.Xkb, dbus.sys.Sys } fails { scootui.shell.Lost } {
+/// Brings the screen up.
+fn Greeter.open(mut g: Greeter, mut answer: Answer) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { scootui.shell.Lost } {
     for i in 0..g.shell.outputs.len() { g.cover(g.shell.outputs[i].id) }
     g.shell.flush()?
     // greetd takes a while to ask; the font and the pictures are read meanwhile.
     if !g.flow.is_closed() { g.connect(ms()) }
     g.work(mut answer, ms())
     g.furnish()
+}
+
+/// Turns until a login is over.
+priv fn Greeter.run(mut g: Greeter, mut answer: Answer) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages, scootui.keyboard.Xkb, dbus.sys.Sys } fails { scootui.shell.Lost } {
+    g.open(mut answer)?
     loop {
         if g.flow.ending() is .Some(e) { return g.end(e) }
         g.before()?
@@ -209,6 +221,15 @@ priv fn Greeter.read_clock(mut g: Greeter) needs { std.sys.Clock, std.os.Libc, s
     let (local, next) = scootui.draw.clock.Local.read()
     scootkit.sys.arm(g.clock_timer, next) ?? ()
     if g.clock.set(local, g.cycle) { for v in mut g.covers { v.on.owes.clock = true } }
+}
+
+/// The clock's timer went off; `set`: someone set the clock, or the machine slept.
+fn Greeter.rings(mut g: Greeter, set: bool) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    if set {
+        g.flow.slept()
+        g.recard()
+    }
+    g.read_clock()
 }
 
 /// Now, in the milliseconds of `Flow` and `Controls`.
@@ -261,13 +282,7 @@ fn Greeter.after(mut g: Greeter, mut answer: Answer) needs { std.sys.Clock, std.
                 g.hand_on(g.flow.field() == .Hidden)
             }
             .Greetd => g.hear(mut answer)
-            .Clock => {
-                if scootkit.sys.was_cancelled(g.clock_timer) {
-                    g.flow.slept()
-                    g.recard()
-                }
-                g.read_clock()
-            }
+            .Clock => g.rings(scootkit.sys.was_cancelled(g.clock_timer))
             .Bus(part) => {
                 g.powers.ready(part, ms())
                 g.powers_changed()
@@ -468,7 +483,7 @@ priv fn Greeter.key(mut g: Greeter, keysym: u32, held: bool, now: u64) needs { s
 
 priv fn prints(typed: [u8]) -> bool { typed.len() > 0 && typed[0] >= 0x20 && typed[0] != 0x7f }
 
-priv fn key_of(keysym: u32, ctrl: bool, typed: [u8], letters: bool) -> Key {
+fn key_of(keysym: u32, ctrl: bool, typed: [u8], letters: bool) -> Key {
     match keysym {
         scootkit.keysyms.RETURN | scootkit.keysyms.KP_ENTER => .Enter
         scootkit.keysyms.ESCAPE => .Escape
@@ -543,7 +558,7 @@ fn Greeter.powers_changed(mut g: Greeter) {
 fn Greeter.pick_session(mut g: Greeter, i: u64) { if g.flow.takes_session() { g.roster.pick(i, g.flow.who()) } }
 
 /// It is over; the exit status.
-priv fn Greeter.end(mut g: Greeter, e: Ending) -> u8 needs { std.sys.Clock, std.sys.Fs, std.os.Libc, std.sys.Env } {
+fn Greeter.end(mut g: Greeter, e: Ending) -> u8 needs { std.sys.Clock, std.sys.Fs, std.os.Libc, std.sys.Env } {
     match e {
         .Accepted => {
             // Before the supervisor hears of it, which then stops all this.

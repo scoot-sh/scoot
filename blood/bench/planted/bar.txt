@@ -11,17 +11,22 @@
     if true { waits.on(
 >>>>
 
-<<<< scootkit/control.blood  # a door that stays shut
-else { s.tired = false; s.rests = 0 }
+<<<< scootkit/door.blood  # a door that stays shut
+        d.tired = false
 ====
 >>>>
 
-<<<< scootkit/control.blood  # the door asked for before the turn that opens it
-    let next = s.sweep(now)
-    (if s.tired { -1 } else { s.listener }, next)
+<<<< scootkit/door.blood  # the door is told of only in the turn after it opens
+        d.rests = 0
 ====
-    let door = if s.tired { -1 } else { s.listener }
-    (door, s.sweep(now))
+        d.rests = 0
+        return (-1, .None)
+>>>>
+
+<<<< scootkit/control.blood  # a client's patience hides when the door opens
+.Some(std.num.min(at, next ?? at))
+====
+.Some(next ?? at)
 >>>>
 
 <<<< scootbar/region.blood
@@ -250,4 +255,93 @@ e.name == own.name && e.told is .Some(_)
 ====
     p.at = at
     p.moved = true
+>>>>
+
+<<<< scootbar/worn.blood  # a wrong line ends the start
+        if strict || given is .Some(p) && !opens(p) { fail Refused { why } }
+====
+        if true { fail Refused { why } }
+>>>>
+
+<<<< scootbar/worn.blood  # --check takes a wrong line
+        if strict || given is .Some(p) && !opens(p) { fail Refused { why } }
+====
+        if given is .Some(p) && !opens(p) { fail Refused { why } }
+>>>>
+
+<<<< scootbar/worn.blood  # a named file that is not there is passed over
+        if strict || given is .Some(p) && !opens(p) { fail Refused { why } }
+====
+        if strict { fail Refused { why } }
+>>>>
+
+<<<< scootbar/worn.blood  # the line is not said
+${common.settings_line.placed(bytes, why)}" } }
+====
+${why}" } }
+>>>>
+
+<<<< scootbar/worn.blood  # the font that failed is kept
+        options.retain { o => !is_font("bar.${o.key}") }
+====
+>>>>
+
+<<<< scootbar/reload.blood  # a font of the file that is of no use ends the start
+        if why == "" || strict || !fresh.own_font() { return (move fresh, move text, why) }
+====
+        if true { return (move fresh, move text, why) }
+>>>>
+
+<<<< scootbar/reload.blood  # --check takes a font of no use
+        if why == "" || strict || !fresh.own_font()
+====
+        if why == "" || !fresh.own_font()
+>>>>
+
+<<<< scootbar/config_parse.blood  # a list of nothing is no table
+.Array { items } => if items.len() == 0
+====
+.Array { items } => if items.len() == 0 && items.len() == 1
+>>>>
+
+<<<< scootbar/popups.blood  # a wrong file is told again and again
+    b.owed = .None
+    let _ = b.show_toast
+====
+    let _ = b.show_toast
+>>>>
+
+<<<< scootbar/popups.blood  # a wrong file is told before there is a bar, and so to nobody
+o.width != 0 && o.device_width != 0 }) else { return }
+====
+o.width != 0 && o.device_width != 0 }) else { b.owed = .None; return }
+>>>>
+
+<<<< scootbar/payload.blood  # half a character is taken from a script
+scootkit.strict.read(line)
+====
+std.json.Doc.parse_bytes(line)
+>>>>
+
+<<<< scootbar/surfaces.blood  # a bar is put up by the settings of all outputs before its own has said its name
+b.hidden || !b.screens[n].known ||
+====
+b.hidden ||
+>>>>
+
+<<<< scootbar/wayland.blood  # an output that gets another name keeps the bar of its old one
+        b.screens[n].renamed = true
+====
+>>>>
+
+<<<< scootbar/bar.blood  # a client is remembered by its place among them
+.Client(b.server.id(i))
+====
+.Client(i)
+>>>>
+
+<<<< scootbar/modules.blood  # a command that a reload took away is asked for what it has to say
+if i < m.scripts.len() && m.scripts[i]
+====
+if m.scripts[i]
 >>>>

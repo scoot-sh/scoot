@@ -35,10 +35,33 @@ priv struct Rig {
     /// How often it broke off or made no sense, and how much it was asked.
     broken: u64 = 0
     asks: u64 = 0
+    /// One person wants in, and greetd keeps its own rules: one thing at a time, and
+    /// each is held against what they know.
+    told: bool = false
+    person: Guest = Guest { me: "", named: "" }
+    keeper: Keeper = Keeper {}
+    /// It has done all there was and waits.
+    waits: bool = false
+    /// When greetd was asked last, and when it said anything last.
+    asked_at: u64 = 0
+    spoke_at: u64 = 0
+    /// The end of what greetd has begun to say.
+    rest_of: Vec<u8> = []
+    wrong: str = ""
+    /// The way to a screen reader and the one to logind, or neither; and what logind is
+    /// to have been asked to do.
+    buses: Vec<dbus.Pretend> = []
+    deeds: str = ""
+    /// The session that was chosen by hand last, and for whom; "" for whoever comes.
+    chose: Option<(str, str)> = .None
+    /// Where its supervisor listens for signs of life, and when the last came.
+    signs: i32 = -1
+    signed_at: Option<u64> = .None
 }
 
 priv const LOOKS: [str; 3] = ["", "afterglow", "linen"]
-priv const DOOR: str = "greetd.sock"
+/// Short, as a socket's path has 107 bytes at most, and the folders' names have long numbers.
+priv const DOOR: str = "g"
 
 priv fn worn(name: str) -> scootui.draw.look.Look needs { std.sys.Env, std.sys.Fs, std.r#test.Asserts } fails { scoot_look.Bad } {
     if name == "" { return scootui.draw.look.Look.default() }
@@ -57,7 +80,7 @@ priv fn furnish(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     let names = ["Scoot", "Another desktop with a long name", "Shell"]
     for n in [1u64, 3] {
         std.sys.Fs.make_dir_all("${dir}/sessions-${n}/wayland-sessions")?
-        for i in 0..n { std.sys.Fs.write("${dir}/sessions-${n}/wayland-sessions/s${i}.desktop", std.bytes.of_str("[Desktop Entry]\nType=Application\nName=${names[i]}\nExec=/nowhere/at/all\n"))? }
+        for i in 0..n { std.sys.Fs.write("${dir}/sessions-${n}/wayland-sessions/s${i}.desktop", std.bytes.of_str("[Desktop Entry]\nType=Application\nName=${names[i]}\nExec=/nowhere/at/all ${i}\n"))? }
     }
 }
 
@@ -102,23 +125,45 @@ priv fn Rig.close(mut r: Rig) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scoo
     r.g.shell.learn_keymap()
     r.g.close()
     r.c.end()
-    for fd in [r.ends.0, r.ends.1, r.peer, r.door] { if fd >= 0 { std.os.close_quiet(std.os.from_raw(fd)) } }
+    for b in mut r.buses { b.close() }
+    for fd in [r.ends.0, r.ends.1, r.peer, r.door, r.signs, r.g.alive] { if fd >= 0 { std.os.close_quiet(std.os.from_raw(fd)) } }
 }
 
 /// One turn of the loop, which finds something due at once and so never sleeps.
 /// What is wrong, or "".
 priv fn Rig.pass(mut r: Rig, mut answer: Answer) -> str needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } fails { scootui.shell.Lost } {
-    r.g.before()?
+    if !r.waits { r.g.before()? }
     r.c.obey()
     let why = r.hear()
     if why != "" { return why }
-    r.g.turn.wake(.Ready, 0)
-    r.g.turn.wait(0)
+    if r.told {
+        // It is looked after only if something came, or it asked to be woken by now.
+        let now = std.sys.Clock.now()
+        let left = r.g.turn.timeout(now)
+        if left == -1 { r.g.turn.wake(.Ready, 0) }
+        r.g.turn.wait(0xffff_ffff_ffff_ffff)
+        let came = r.g.turn.next() is .Some(_)
+        if came { r.g.turn.wait(0xffff_ffff_ffff_ffff) }
+        if left == -1 { r.g.turn.still(.Ready) }
+        r.waits = left != 0 && !came
+        if r.waits { return r.c.wrong.clone() }
+    } else {
+        r.g.turn.wake(.Ready, 0)
+        r.g.turn.wait(0)
+    }
     r.g.after(mut answer)?
+    if has_news(r.signs) {
+        let into: [u8; 64] = [0; 64]
+        let _ = scootkit.sys.Sys.recv(r.signs, mut into, scootkit.sys.MSG_DONTWAIT) ?? 0
+        r.signed_at = .Some(ms())
+    }
     if r.c.wrong != "" { return r.c.wrong.clone() }
+    let early = ms() < std.num.max(r.asked_at, r.spoke_at) + QUIET
     match r.g.flow.ending() {
         .Some(.Accepted) if !r.yes => "it takes a session for started that greetd did not start"
         .Some(.GaveUp(why)) if why.starts_with("greetd keeps") && r.broken < MAX_LOSSES.to_u64() => "it gives up on a greetd that broke off ${r.broken} times"
+        .Some(.GaveUp(why)) if r.told && why.starts_with("greetd does not") && early => "it gives up on a greetd that is not late"
+        .Some(.Unknown) if r.told && r.keeper.stage != .Started => "it does not know of a session that was not asked for"
         _ => ""
     }
 }
@@ -131,7 +176,7 @@ priv fn has_news(fd: i32) -> bool needs { std.os.Libc } {
 }
 
 /// Takes in what greetd is asked. What is wrong with it, or "".
-priv fn Rig.hear(mut r: Rig) -> str needs { std.os.Libc, scootkit.sys.Sys } {
+priv fn Rig.hear(mut r: Rig) -> str needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
     let into: [u8; 4096] = [0; 4096]
     while has_news(r.peer) {
         let n = scootkit.sys.Sys.recv(r.peer, mut into, scootkit.sys.MSG_DONTWAIT) ?? 0
@@ -146,7 +191,21 @@ priv fn Rig.hear(mut r: Rig) -> str needs { std.os.Libc, scootkit.sys.Sys } {
         let kind = doc.str_or("type", "") ?? ""
         if r.asked != "" { return "greetd is asked ${kind} before it answered ${r.asked}" }
         r.asks += 1
-        r.asked = if kind == "post_auth_message_response" && (doc.str_or("response", "?") ?? "?") == "?" { "go on" } else { kind }
+        r.asked = if kind == "post_auth_message_response" && (doc.str_or("response", "?") ?? "?") == "?" { "go on" } else { kind.clone() }
+        if r.told {
+            r.asked_at = ms()
+            // A new login: what PAM said of the last is over.
+            if kind == "create_session" || kind == "post_auth_message_response" && r.asked != "go on" { r.person.notes = []; r.person.bad = false }
+            let text = r.came[HEADER..end].to_str() ?? ""
+            let said = doc.str_or("response", "?") ?? "?"
+            let command = if kind == "start_session" { text.split("\"cmd\":[\"")[1].split("\"")[0].clone() } else { "" }
+            let named = r.g.session_name()
+            // Without a window it names none.
+            let session: u64 = if !r.g.trim.is_live() || r.g.controls.sessions.count == 0 { NOT_NAMED } else if named.starts_with("Another") { 1 } else if named.starts_with("Shell") { 2 } else if named.starts_with("Scoot") { 0 } else { 0 }
+            let why = r.keeper.asked(kind, if kind.starts_with("post") && r.asked != "go on" { .Some(said) } else { .None }, doc.str_or("username", "") ?? "", command, mut r.person, session)
+            if why == "" && kind == "start_session" && session != NOT_NAMED { why = r.keeps_choice(r.keeper.user) }
+            if why != "" { return why }
+        }
         r.came = r.came[end..].to_vec()
     }
     ""
@@ -158,6 +217,12 @@ priv fn Rig.part(mut r: Rig) needs { std.os.Libc } {
     r.peer = -1
     r.came.clear()
     r.asked = ""
+    r.rest_of.clear()
+    r.person.loose = true
+    r.person.entered = .None
+    r.person.notes = []
+    r.person.bad = false
+    r.person.fresh = false
 }
 
 priv fn Rig.tell(mut r: Rig, text: str) needs { std.os.Libc, scootkit.sys.Sys } {
@@ -168,11 +233,11 @@ priv fn Rig.tell(mut r: Rig, text: str) needs { std.os.Libc, scootkit.sys.Sys } 
     let _ = scootkit.sys.Sys.send(r.peer, out, scootkit.sys.MSG_NOSIGNAL | scootkit.sys.MSG_DONTWAIT) ?? 0
 }
 
-priv const DONE: str = r##"{"type":"success"}"##
-priv const SECRET_ASKED: str = r##"{"type":"auth_message","auth_message_type":"secret","auth_message":"Password: "}"##
-priv const CODE_ASKED: str = r##"{"type":"auth_message","auth_message_type":"visible","auth_message":"One-time code: "}"##
-priv const WORD_ASKED: str = r##"{"type":"auth_message","auth_message_type":"secret","auth_message":"The word on the card that lies in the second drawer from above, please"}"##
-priv const REFUSED: str = r##"{"type":"error","error_type":"auth_error","description":"pam: no"}"##
+const DONE: str = r##"{"type":"success"}"##
+const SECRET_ASKED: str = r##"{"type":"auth_message","auth_message_type":"secret","auth_message":"Password: "}"##
+const CODE_ASKED: str = r##"{"type":"auth_message","auth_message_type":"visible","auth_message":"One-time code: "}"##
+const WORD_ASKED: str = r##"{"type":"auth_message","auth_message_type":"secret","auth_message":"The word on the card that lies in the second drawer from above, please"}"##
+const REFUSED: str = r##"{"type":"error","error_type":"auth_error","description":"pam: no"}"##
 priv const BROKEN: str = r##"{"type":"error","error_type":"error","description":"something of greetd's"}"##
 
 /// What greetd says to what it was asked when all goes its usual way.
@@ -263,7 +328,7 @@ priv fn Rig.rest(mut r: Rig, mut answer: Answer) -> str needs { std.sys.Host, st
     for _ in 0..1500 {
         r.c.serve()
         if r.c.focus == 0 { if r.c.faces.find_index({ f => f.name.starts_with("window") }) is .Some(n) { r.c.focus_on(r.c.faces[n].id) } }
-        if r.asked != "" {
+        if r.asked != "" && r.told { let _ = r.keeps(9) } else if r.asked != "" {
             r.tell(r.usual())
             r.asked = ""
         }
@@ -277,6 +342,312 @@ priv fn Rig.rest(mut r: Rig, mut answer: Answer) -> str needs { std.sys.Host, st
         std.sys.Clock.Test.advance(std.time.millis(if still > 9 || soon { 100 } else { 16 }))
     }
     "it does not come to rest: ${r.g.flow.wakes(ms())}, ${r.c.state()}"
+}
+
+// The person, and the greetd that keeps its rules.
+
+/// greetd does one thing of sixteen; from 6 on it answers as it should.
+priv fn Rig.keeps(mut r: Rig, roll: u64) -> str needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+    if r.peer < 0 { return "no greetd" }
+    r.person.loose = true
+    let flags = scootkit.sys.MSG_NOSIGNAL | scootkit.sys.MSG_DONTWAIT
+    if r.rest_of.len() == 0 || roll < 2 {
+        match roll {
+            0 => {
+                r.broken += 1
+                let half = [40u8, 0, 0, 0, '{', '"']
+                let _ = scootkit.sys.Sys.send(r.peer, half, flags) ?? 0
+                r.part()
+                return "greetd hangs up in the middle of a word"
+            }
+            1 => { r.broken += 1; r.part(); return "greetd hangs up" }
+            2 if r.asked == "" && r.keeper.reply != "" => {
+                r.broken += 1
+                r.tell(r.keeper.reply)
+                return "greetd says it again"
+            }
+            3 => { r.broken += 1; r.tell("{}"); r.part(); return "greetd makes no sense" }
+            4 => return "greetd thinks"
+            _ => {}
+        }
+        if r.asked == "" { return "no question" }
+        let out: Vec<u8> = []
+        out.push_u32_le(r.keeper.reply.len().to_u32())
+        out.push_str(r.keeper.reply)
+        if roll == 5 {
+            let n = 1 + out.len() * (r.asks % 4) / 4
+            let _ = scootkit.sys.Sys.send(r.peer, out[0..n], flags) ?? 0
+            r.rest_of = out[n..].to_vec()
+            return "greetd begins to say ${r.keeper.reply}"
+        }
+        r.rest_of = move out
+    }
+    if r.asked == "start_session" { r.yes = true }
+    if r.keeper.reply == REFUSED {
+        r.person.refusals += 1
+        r.person.fresh = true
+        r.person.notes = []
+        r.person.bad = false
+    }
+    match r.keeper.question() {
+        'i' => r.person.notes.push("Your password ends in 3 days")
+        'e' => { r.person.notes.push("The last login failed"); r.person.bad = true }
+        // The last four are read.
+        'n' => { r.person.notes.push("Rule ${r.keeper.at + 1}"); if r.person.notes.len() > 4 { let _ = r.person.notes.try_remove(0) } }
+        'f' => r.person.notes.push("Place your finger on the fingerprint reader")
+        // The sensor is not waited for any more.
+        'p' | 'w' | 'c' => r.person.notes.retain({ n => !n.contains("finger") })
+        _ => {}
+    }
+    let _ = scootkit.sys.Sys.send(r.peer, r.rest_of, flags) ?? 0
+    r.rest_of.clear()
+    r.asked = ""
+    r.spoke_at = ms()
+    "greetd says ${r.keeper.reply}"
+}
+
+/// What stands in the field.
+priv fn Rig.written(r: Rig) -> str {
+    let there = match r.g.flow.field() { .Name => r.g.flow.name.view(), .Shown => r.g.flow.shown.view(), .Hidden => r.g.flow.hidden.view() }
+    there.to_str() ?? "?"
+}
+
+/// They do the next thing that gets them in, by what the screen shows; `slip` is how
+/// often their finger slips, one time of so many.
+priv fn Rig.acts(mut r: Rig, mut t: std.Tape, slip: u64) -> str needs { std.sys.Clock } {
+    if r.c.focus == 0 { if r.c.faces.find_index({ f => f.name.starts_with("window") }) is .Some(n) { r.c.focus_on(r.c.faces[n].id) } }
+    if r.c.focus == 0 { return "no window to type in" }
+    // A question that is open, and a button that the keyboard is on, come first.
+    if r.g.controls.open != .Nothing { r.c.key(1); return "not now: escape" }
+    if r.g.controls.at != .Field { r.c.key(15); return "tab" }
+    if r.g.flow.chosen() == r.person.me && r.g.flow.field() == .Name { return "they wait for greetd to let go" }
+    if r.g.flow.names_someone() && r.g.flow.chosen() != r.person.me && r.g.flow.talk.user != r.person.me {
+        r.person.loose = true
+        r.person.entered = .None
+        r.c.key(1)
+        return "that is someone else: escape"
+    }
+    if !r.g.flow.is_open() { return "they wait" }
+    let field = r.g.flow.field()
+    // The pretended keyboard has not all of the letters of the others' names.
+    if field == .Name { r.person.me = "pia" }
+    r.wrong = r.person.looks(field, r.written())
+    let want = r.person.wants(field, r.g.flow.prompt())
+    // What went too early is often taken back.
+    let early = r.person.entered is .Some(e) && e.ahead
+    let slips = slip > 0 && t.pick(if early { 3 } else { slip }) == 0
+    if r.person.text == want && !slips {
+        r.c.key(28)
+        if field == .Name {
+            r.person.named = want
+            r.person.listed = false
+            r.person.refusals = 0
+            r.person.notes = []
+            r.person.bad = false
+            r.person.entered = .None
+        } else {
+            let q = r.keeper.question()
+            // What is typed ahead is no answer yet.
+            if r.asked == "" && (q == 'p' || q == 'w' || q == 'c') {
+                r.person.notes = []
+                r.person.bad = false
+                r.person.fresh = false
+            }
+            r.person.entered = .Some(Entered { field, text: want, ahead: r.asked != "" || !(q == 'p' || q == 'w' || q == 'c') })
+        }
+        r.person.loose = true
+        return "enter in ${field}"
+    }
+    if r.person.entered is .Some(e) && e.ahead { r.person.entered = .None }
+    r.person.key_at = ms()
+    r.person.loose = false
+    r.person.fresh = false
+    if !want.starts_with(r.person.text) || slips && t.pick(2) == 0 {
+        r.c.hold(scootui.pretend.CTRL)
+        r.c.key(22)
+        r.c.hold(scootui.pretend.NONE)
+        r.person.text = ""
+        return "all of it away"
+    }
+    let more = if slips { "e" } else { want[r.person.text.len()..std.num.min(r.person.text.len() + 1 + t.pick(4), want.len())].clone() }
+    for c in std.bytes.of_str(more) { r.c.key(key_for(c)) }
+    r.person.text.push(more)
+    "they type ${more} in ${field}"
+}
+
+/// Everything that is on its way arrives, and the screen is held against what the
+/// person and greetd know: what is wrong, or "".
+priv fn Rig.agree(mut r: Rig, mut answer: Answer) -> str needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } fails { scootui.shell.Lost, std.os.Errno } {
+    for i in 0..300 {
+        let more = false
+        for b in mut r.buses { more = b.serve()? || more }
+        if i > 2 && !more && r.waits { break }
+        if i == 299 { return "it turns without end" }
+        r.c.serve()
+        let why = r.pass(mut answer)?
+        if why != "" || r.g.flow.ending() is .Some(_) { return why }
+    }
+    if r.wrong != "" { return r.wrong.clone() }
+    if r.buses.len() > 0 && r.buses[1].deeds != r.deeds { return "the machine was told: ${r.buses[1].deeds}and not: ${r.deeds}" }
+    let now = ms()
+    match r.signed_at {
+        .None => if r.drawn() > 0 { return "its supervisor hears nothing of a screen that is there" }
+        .Some(at) => if now > at + 32_000 { return "its supervisor heard nothing for ${now - at} ms" }
+    }
+    if !answer.is_wiped() { return "an answer is left in memory" }
+    if r.g.flow.hidden.is_empty() { for b in r.g.flow.hidden.memory() { if b != 0 { return "a password that was sent or taken back is still there" } } }
+    let late = now >= r.person.key_at + FORGET
+    if late { r.person.loose = true }
+    if late && (!r.g.flow.hidden.is_empty() || !r.g.flow.shown.is_empty()) { return "half an answer is kept for ever" }
+    if r.g.flow.is_quiet(now) && now < std.num.max(r.asked_at, r.spoke_at) + QUIET { return "greetd is blamed for a silence that is not its own" }
+    if r.asked != "" && r.peer >= 0 && now >= std.num.max(r.asked_at, r.spoke_at) + 120_000 && !r.g.flow.is_quiet(now) { return "nobody says that greetd does not answer" }
+    if r.g.flow.is_open() && r.g.flow.field() == r.person.field {
+        let (field, there) = (r.person.field, r.written())
+        let why = r.person.looks(field, there)
+        if why != "" { return why }
+    }
+    if r.g.trim.sessions.len() > 0 {
+        let why = r.keeps_choice(r.g.flow.who())
+        if why != "" { return why }
+    }
+    let at = r.g.controls.person
+    if r.g.lists_people() && r.person.listed && r.g.flow.who() == r.person.me && (at >= r.g.roster.people.len() || r.g.roster.people[at].login != r.person.me) { return "the row does not name ${r.person.me}" }
+    let q = r.keeper.question()
+    // Why the machine would not go off has the same row where there is no other.
+    let shown = r.c.faces.len() > 0 && r.g.powers.refused == ""
+    if r.peer < 0 && r.door >= 0 && shown { return r.person.waits_at(r.g.card, .None) }
+    // Nobody went back or had typed ahead: then other things are said.
+    if r.asked == "post_auth_message_response" && r.rest_of.len() == 0 && shown && r.g.flow.talk.user == r.person.me && !r.person.fresh {
+        return r.person.waits_at(r.g.card, .Some(now - r.asked_at))
+    }
+    if r.peer < 0 || r.asked != "" || r.rest_of.len() > 0 || !(q == 'p' || q == 'w' || q == 'c') { return "" }
+    if r.person.entered is .Some(e) && !e.ahead { return "Enter sends nothing" }
+    if !r.g.flow.names_someone() { return "" }
+    if !r.g.flow.is_open() || (r.g.flow.field() == .Shown) != (q == 'c') { return "what greetd asks is not to be seen" }
+    if !shown || r.g.flow.talk.user != r.person.me { return "" }
+    let title = if r.g.lists_people() { "" } else if r.person.listed && r.person.me == "ada" { "Ada Lovelace" } else { r.person.me.clone() }
+    if r.person.field != r.g.flow.field() { r.person.text = ""; r.person.field = r.g.flow.field() }
+    let why = r.person.reads(r.g.card, q, title)
+    if why != "" || r.buses.len() == 0 { return why }
+    if !r.g.hears.way.any({ w => w.screen.listening() }) { return "nobody told the screen reader that listens" }
+    why = r.person.hears(r.g.hears.way[0].screen.said.found(), r.g.card, q, title)
+    if why == "" && (r.buses[0].heard.contains(PASSWORD) || r.buses[0].heard.contains(WORD)) { why = "a screen reader is told a password" }
+    r.buses[0].heard = ""
+    why
+}
+
+/// They press one of the three buttons, or answer what it asks: mostly with a yes, which
+/// counts only once they had the time to read.
+priv fn Rig.presses(mut r: Rig, mut t: std.Tape) -> str needs { std.sys.Clock } {
+    let u = r.g.trim
+    let .Some(s) = u.spots else { return "no buttons" }
+    if !r.c.faces.any({ f => f.id == u.parent }) || !r.g.controls.can[0] { return "no buttons" }
+    if r.g.controls.open is .Confirm { power, sure, since, .. } && r.c.focus != 0 && t.pick(2) == 0 {
+        if !sure { r.c.key(15); return "tab to yes" }
+        if ms() >= since + 400 { r.deeds.push("${power.deed()} false; ") }
+        r.c.key(57)
+        return "space on yes to ${power}"
+    }
+    let on = s.buttons[t.pick(3)]
+    let said = "a button is pressed"
+    if s.question is .Some((_, q)) && r.g.controls.open is .Confirm { power, since, .. } {
+        let sure = t.pick(3) != 0
+        on = if sure { q.sure } else { q.cancel }
+        said = if sure { "yes to ${power}" } else { "no to ${power}" }
+        if sure && ms() >= since + 400 { r.deeds.push("${power.deed()} false; ") }
+    }
+    let (x, y) = ((on.x + on.w / 2) / u.scale, (on.y + on.h / 2) / u.scale)
+    r.c.point(u.parent, x, y)
+    r.c.button(0x110, true)
+    r.c.button(0x110, false)
+    said
+}
+
+/// Whether the session that is named for `who` is the one that was chosen.
+priv fn Rig.keeps_choice(r: Rig, who: str) -> str {
+    let .Some((name, whose)) = r.chose else { return "" }
+    if whose != "" && whose != who || r.g.session_name() == name { "" } else { "${name} was chosen for ${whose}, and ${r.g.session_name()} is named for ${who}" }
+}
+
+/// They open the list of sessions or of people, or take something out of the one that
+/// is open: with the keys, row by row and round at the ends, or with a click.
+priv fn Rig.picks(mut r: Rig, mut t: std.Tape) -> str {
+    let u = r.g.trim
+    let c = r.g.controls
+    if !r.c.faces.any({ f => f.id == u.parent }) || r.c.focus == 0 || !r.g.flow.takes_choice() { return "nothing to choose from" }
+    let sessions = c.open == .Sessions
+    if c.open is .Nothing | .Confirm { .. } {
+        let on = if c.has_people && t.pick(2) == 0 { u.row_at } else if u.spots is .Some(s) && c.has_sessions && s.question is .None { s.chip } else { return "nothing to choose from" }
+        r.clicks((on.x + on.w / 2) / u.scale, (on.y + on.h / 2) / u.scale)
+        return "a list is opened"
+    }
+    let l = if sessions { c.sessions } else { c.people }
+    let i = l.chosen
+    if t.pick(2) == 0 {
+        let down = t.pick(3) != 0
+        for _ in 0..t.pick(4) {
+            r.c.key(if down { 108 } else { 103 })
+            i = (i + if down { 1 } else { l.count - 1 }) % l.count
+        }
+        r.c.key(if t.pick(2) == 0 { 28 } else { 57 })
+    } else {
+        let list = if sessions { u.listed_at } else { u.menu_at }
+        let rows = l.end() - l.first
+        let k = t.pick(rows)
+        i = l.first + k
+        r.clicks((list.x + list.w / 2) / u.scale, (list.y + list.h * (2 * k.to_i64() + 1) / (2 * rows.to_i64())) / u.scale)
+    }
+    if sessions {
+        if r.g.flow.takes_session() { r.chose = .Some((u.sessions[i].clone(), r.g.flow.who())) }
+        return "${u.sessions[i]} is chosen"
+    }
+    let who = if i < r.g.roster.people.len() { r.g.roster.people[i].login.clone() } else { "" }
+    if who == r.g.flow.chosen() { return "they stay with ${who}" }
+    r.person.picks(who, if r.asked != "" { r.keeper.user } else { "" })
+    "they are ${who}"
+}
+
+priv fn Rig.clicks(mut r: Rig, x: i64, y: i64) {
+    r.c.point(r.g.trim.parent, x, y)
+    r.c.button(0x110, true)
+    r.c.button(0x110, false)
+}
+
+/// One thing happens to the person, to greetd or to the machine.
+priv fn Rig.befalls(mut r: Rig, mut t: std.Tape) -> str needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    // One that stands there is mostly answered.
+    if r.g.controls.open is .Confirm { .. } && t.pick(2) == 0 { return r.presses(mut t) }
+    if r.g.controls.open is .Sessions | .People && t.pick(4) != 0 { return r.picks(mut t) }
+    match t.pick(32) {
+        29 | 30 | 31 => r.picks(mut t)
+        26 | 27 | 28 => r.presses(mut t)
+        0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 => r.acts(mut t, 9)
+        9 => { r.waits = false; r.g.rings(true); r.person.loose = true; r.person.key_at = 0; "it slept" }
+        10 => { if r.c.outputs.len() < 3 { r.c.plug_more() }; "an output comes" }
+        11 => { if r.c.outputs.len() > 0 { r.c.pull(t.pick(r.c.outputs.len()), t.pick(2) == 0) }; "an output goes" }
+        12 => { r.c.focus_on(0); "the focus goes" }
+        13 => { r.picks(mut t) }
+        _ => { let roll = t.pick(16); r.keeps(roll) }
+    }
+}
+
+/// From here on nobody slips and greetd does as it should: they get in, and soon.
+priv fn Rig.gets_in(mut r: Rig, mut answer: Answer, mut t: std.Tape, mut tale: Vec<str>) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } fails { scootui.shell.Lost, std.os.Errno } {
+    if r.c.outputs.len() == 0 { r.c.plug_more() }
+    for _ in 0..200 {
+        tale.push(if r.asked != "" { r.keeps(9) } else { r.acts(mut t, 0) })
+        let why = r.agree(mut answer)?
+        if why != "" { return why }
+        if r.g.flow.ending() is .Some(_) { break }
+        if r.asked == "" { why = r.wait(mut answer, mut t, 250)? }
+        if why != "" { return why }
+    }
+    match r.g.flow.ending() {
+        .Some(.Accepted) => if r.keeper.stage == .Started { "" } else { "a session that greetd does not have" }
+        .Some(.GaveUp(_)) if r.broken >= MAX_LOSSES.to_u64() => ""
+        .Some(e) => "it ends with ${e}"
+        .None => "${r.person.me} does not get in: ${r.g.flow.title()}, ${r.g.flow.field()}, greetd ${r.keeper.stage}"
+    }
 }
 
 // What happens.
@@ -448,10 +819,13 @@ priv fn blow(seed: u64, steps: u64, dir: str, mut answer: Answer, mut tale: Vec<
     let t = std.tape.fresh(seed)
     let done: u64 = 0
     while done < steps {
-        let kind = Kind { look: seed % 3, people: [0u64, 1, 4, 4][t.pick(4)], sessions: [1u64, 3, 3][t.pick(3)], wide: t.pick(4) == 0, powers: t.pick(4) != 0, second: t.pick(4) == 0, paper: if t.pick(4) == 0 { 1 } else { 0 } }
+        let told = seed != 3 && seed != 30 && seed % 4 != 0
+        let buses = told && t.pick(2) == 0
+        let kind = Kind { look: seed % 3, people: [0u64, 1, 4, 4][t.pick(4)], sessions: [1u64, 3, 3][t.pick(3)], wide: t.pick(4) == 0, powers: t.pick(4) != 0 && !buses, second: t.pick(4) == 0, paper: if t.pick(4) == 0 { 1 } else { 0 } }
         if kind.paper > 0 { scootui.pretend.paper(kind.paper)? }
         let ends = scootkit.sys.pair()?
         let c = scootui.pretend.Compositor.new(ends.1, [120i64, 120, 120, 240, 240, 360][t.pick(6)])
+        c.hoards = seed >= scootui.pretend.HOARDER
         // A smaller one has no room for the corner, and only a large one for all that it says.
         let size: (i64, i64) = [(1i64, 1i64), (1, 1), (1, 1), (1, 2), (1, 2), (2, 1), (2, 1), (4, 1)][t.pick(8)]
         c.shrink(size.0, if c.scale > 120 { 1 } else { size.1 })
@@ -464,24 +838,49 @@ priv fn blow(seed: u64, steps: u64, dir: str, mut answer: Answer, mut tale: Vec<
         r.g.work(mut answer, ms())
         tale.push("look ${LOOKS[kind.look]}, scale ${r.c.scale}, ${kind.people} people, ${kind.sessions} sessions, wide ${kind.wide}, powers ${kind.powers}, on the second ${kind.second}, wallpaper ${kind.paper}")
         let why = ""
+        // They want to be who is named at once, or another.
+        r.told = told && !r.g.flow.is_closed()
+        if r.told {
+            let (hears, says) = scootkit.sys.pair()?
+            r.signs = hears
+            r.g.alive = says
+        }
+        if buses { r.buses = [dbus.Pretend.open("${dir}/session")?, dbus.Pretend.open("${dir}/system")?] }
+        if r.told {
+            r.person.named = r.g.roster.first.clone()
+            r.person.me = if r.person.named != "" && t.pick(2) == 0 { r.person.named.clone() } else { "pia" }
+            tale.push("${r.person.me} wants in")
+            why = r.agree(mut answer)?
+        }
         let mood = t.pick(5)
         while why == "" && done < steps && r.g.flow.ending() is .None {
             done += 1
-            tale.push(if done % 6 != 5 { r.happen(mood, mut t) } else { match t.pick(5) {
+            tale.push(if r.told { r.befalls(mut t) } else if done % 6 != 5 { r.happen(mood, mut t) } else { match t.pick(5) {
                 0 | 1 => r.opens(mut t)
                 2 => r.refuse(mut t)
                 _ => r.happen(mood, mut t)
             } })
+            if r.told {
+                why = r.agree(mut answer)?
+                if why != "" || r.g.flow.ending() is .Some(_) { continue }
+            }
             if t.pick(3) == 0 { continue }
             let long = [0u64, 1, 16, 16, 40, 100, 250, 400, 2000, 11_000, 16, 60_000][t.pick(if t.pick(6) == 0 { 12 } else { 10 })]
             why = r.wait(mut answer, mut t, long)?
-            if done % 6 != 5 || why != "" || r.g.flow.ending() is .Some(_) { continue }
+            if r.told {
+                r.person.loose = true
+                if why == "" && r.g.flow.ending() is .None { why = r.agree(mut answer)? }
+            }
+            if done % 6 != 5 || why != "" || r.g.flow.ending() is .Some(_) || r.c.hoards { continue }
             why = r.rest(mut answer)?
             tale.push("at rest: ${r.g.flow.title()}, ${r.g.flow.field()}, ${r.g.controls.open}")
             if why == "" && r.g.flow.ending() is .None { why = r.compare(mut answer, dir)? }
             if r.c.wrong != "" { why = r.c.wrong.clone() }
         }
+        if why == "" && r.told && r.g.flow.ending() is .None { why = r.gets_in(mut answer, mut t, mut tale)? }
+        if why == "" && r.told && r.g.flow.ending() is .Some(_) && (!answer.is_wiped() || !r.g.flow.hidden.is_empty()) { why = "a password outlives the login" }
         r.close()
+        if buses { for name in ["session", "system"] { std.sys.Fs.remove("${dir}/${name}")? } }
         if why != "" { return why }
     }
     ""
@@ -489,14 +888,14 @@ priv fn blow(seed: u64, steps: u64, dir: str, mut answer: Answer, mut tale: Vec<
 
 test "whatever comes in whatever order, greetd alone lets in, and at rest every pixel is a fresh login screen's" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
-        std.r#test.with_temp_dir("storm") { dir =>
+        std.r#test.with_temp_dir("s") { dir =>
             // No bus of the machine's, whatever is asked for.
-            let room = scootui.pretend.room(dir)?.set("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=${dir}/no-bus")?.set("DBUS_SESSION_BUS_ADDRESS", "unix:path=${dir}/no-bus")?
+            let room = scootui.pretend.room(dir)?.set("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=${dir}/system")?.set("DBUS_SESSION_BUS_ADDRESS", "unix:path=${dir}/session")?
             provide { std.sys.Env.Overlay(room), std.sys.Clock.Test } {
                 furnish(dir)?
                 let answer = Answer.plain()
                 defer answer.close()
-                let plays = scootui.pretend.plays([3u64, 30])
+                let plays = scootui.pretend.plays([3u64, 30, 1, 2, 5, 1_000_000_000])
                 for seed in plays.seeds {
                     let tale: Vec<str> = []
                     scootui.pretend.says("scootgreet", seed)

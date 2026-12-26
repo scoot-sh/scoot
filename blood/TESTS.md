@@ -42,12 +42,14 @@ caused it.
 | `bench/red-test.sh [NAME...]` | The scripts here can end badly: each that gives a verdict is content with the programs in PROGRAMS, and not with programs that do nothing, or with none. `bench/red.txt` says how each is run; `--list` finds a script it does not know |
 | `bench/pretended-test.sh LOCKER...` | The scripts refuse a locker, and a login screen's greetd, that could reach the machine's PAM. LOCKER: the shipped ones, which must be refused |
 | `bench/hostile/run.sh BIN` | Clients, files and programs made to do harm neither end nor hold up the built scoot and apps in BIN. It prints its seed and `ok` or `BAD` for each case |
-| `bench/order-storms.sh FIRST COUNT` | Whatever is done in whatever order, the apps live, and at rest every pixel is a fresh program's. `scripts/blood-test` plays a few of these storms, always the same, and this as many as you like: the nightly takes new ones each time. Those that once found something it plays first. What it finds is fixed and joins the few; if it is too slow for them, `@storm NUMBER` at its bug in `bench/planted/` keeps it for the night. It prints the number of one that fails, and `STORM=NUMBER blood test FILE` plays it again. `STORM_STEPS` makes it shorter or longer, and `STORM_PICTURES=DIR` keeps what it showed and what it should have shown |
+| `bench/order-storms.sh FIRST COUNT` | Whatever is done in whatever order, the apps live, and at rest every pixel is a fresh program's. `scripts/blood-test` plays a few of these storms, always the same, and this as many as you like: the nightly takes new ones each time. Those that once found something it plays first. What it finds is fixed and joins the few; if it is too slow for them, `@storm NUMBER` at its bug in `bench/planted/` keeps it for the night. It prints the number of one that fails, and `STORM=NUMBER blood test FILE` plays it again. From `STORM=1000000000` on the compositor never gives a buffer back, and only what the app takes is watched; a tenth as many are of these. `STORM_STEPS` makes it shorter or longer, and `STORM_PICTURES=DIR` keeps what it showed and what it should have shown |
+| `STORM=FIRST-LAST blood test scoot/card_storm_tests.blood` | The same for the screens under `--tty`: plugs, modes, colors, another session, and calls that fail, in any order, on a card and a seat that keep books (`card_books_tests.blood`, `seat_books_tests.blood`, written from the kernel's rules). At rest every screen shows its output or is dark, its colors are the wanted ones, and every buffer, mapping and blob was given back once. `order-storms.sh` plays it too. `STORM_TRACE=FILE` keeps what the card was asked. What it found is in `card_faults_tests.blood`, each in a few steps |
 | `bench/bg-storm.py SCOOT SCOOTBG FIRST COUNT` | The same for the wallpaper, whose ways in are programs of their own: random commands to a packaged `scootbg` in a headless `scoot`, not waited for, then both screens against a daemon that starts anew. A seed takes 2 to 3 s; the one that fails is printed with its commands, and as FIRST with COUNT 1 it plays again. Needs `foot` |
 | `bench/stuck-disk.py SCOOT SCOOTBG SCOOTNOTIFY` | A picture on a disk that does not answer, as a network drive that is gone, costs that picture only: the wallpaper daemon still answers, shows the next and ends, and the notifier reads the next card's. Not even the kernel can end a process that waits for such a disk. Rust's two fail it. Takes half a minute; needs `unshare`, /dev/fuse and `dbus-daemon`, but no rights |
 | `bench/bar-storm.py SCOOT SCOOTBAR FIRST COUNT` | The same for the whole bar, on buses of its own with a played sound server, player, logind and tray programs: clicks, keys, popups, tooltips, toasts, looks, settings, scales and workspaces, then both screens, the popups and `query` against a bar that starts anew. A seed takes 4 to 8 s and is printed and played again as above. Needs `foot`, `dbus-daemon`, `perl`, and a .ttf file as `FONT` outside the dev shell |
+| `bench/wrong-start.py SCOOT PROGRAMS` | A wrong line in `bar.toml`, `launch.toml` or `notify.toml` keeps neither the bar, the launcher nor the notifier away: they start, say the file and the line once, the first two also on screen, and the bar takes the file when it is mended |
 
-CI runs all of these but `hostile/run.sh`, and from `walks.sh` on at night (`PACKAGE.md`, "CI"). By hand, `walks.sh`, `order-storms.sh` and `hostile/run.sh` take minutes:
+CI runs all of these, and from `walks.sh` on at night (`PACKAGE.md`, "CI"), `hostile/run.sh` with the icons of Adwaita. By hand, `walks.sh`, `order-storms.sh` and `hostile/run.sh` take minutes:
 
     blood/bench/walks.sh
     blood/bench/hostile/run.sh BIN                     # everything
@@ -168,6 +170,21 @@ by their own tests:
 Ours lie beside that, not above it: `scoot` 26 to 39 in 100 over its five draws, `scootbar` 26 to 41 over its three. One
 draw of 40 for each tells it only to within about 15 in 100.
 
+### What did lower the share
+
+In `scootnotify` it fell with each of six draws (the table above). What was done there:
+
+- The real gaps of a draw were first put together by why nothing saw them, and one test was written for each reason, not for
+  each bug. Most were of one kind: something kept from before was wrong after the next thing came.
+- For that kind there is a storm: anything that can come, in any order, and at rest every pixel and place must be what a
+  program that was started just now shows for the same state. It says nothing about how, so it also sees what nobody drew.
+- Where such a test was hard to write, the code was taken apart first (what is decided apart from what is sent).
+- Two tests hold numbers of today's pictures. They are the weak part: without them 8 of the last draw live, with them 5. They
+  only say that something is another, not that it was right.
+- For the drawing of `scootui` such a second painter is there (`draw/*walk_tests.blood`): it asks every pixel by itself
+  what lies on it, for random shapes, glyphs, programs and words. The real gaps fell from 31 of 90 to about 7 of 39, then
+  11 of 38 in a second draw, most of those in the field and its messages, which it does not know yet.
+
 ### Where the gaps are
 
 All draws from the eight packages that lived most often, put together: 777 changes, of which 373 lived and 290 are real gaps.
@@ -180,7 +197,7 @@ it gives the order of size, no more. The four packages that were drawn from once
 |---|---|---|---|---|---|---|
 | Wallpaper: from the wish to the screen | 67 | 36 | 54 | 2 | 900 | `daemon.blood` 9, `paint.blood` 7, `player.blood` 6, `settle.blood` 4 |
 | Letters, outlines and pictures | 90 | 31 | 34 | 3 | 2950 | `draw/outline.blood` 8, `draw/avatar.blood` 2, `draw/picture.blood` 2, `draw/pieces.blood` 2 |
-| Bar: popups, pointer, reload, its surfaces | 67 | 29 | 43 | 13 | 1780 | `minimap.blood` 5, `wayland.blood` 4, `popups.blood` 3, `reload.blood` 3 |
+| Bar: popups, pointer, reload, its surfaces | 67 | 29 | 43 | 3 | 1780 | `minimap.blood` 5, `wayland.blood` 4, `popups.blood` 3, `reload.blood` 3 |
 | Wallpaper: what it reads | 63 | 24 | 38 | 5 | 440 | `section.blood` 7, `cli.blood` 4, `deliver.blood` 4, `fetch.blood` 3 |
 | Lock: its round, its checker, what a reader hears | 33 | 18 | 55 | 2 | 360 | `lock.blood` 12, `hears.blood` 4, `stage.blood` 3, `checker.blood` 2 |
 | Card, GPU, planes and colors | 39 | 20 | 51 | 18 | 1650 | `glass.blood` 4, `glass_screen.blood` 2, `stage.blood` 2, `nested_gpu.blood` 2 |
@@ -232,6 +249,29 @@ files alone, each new to the tests:
 So the share fell from 47 to 21 in 100. Four are left: an open file when a helper cannot be started, the room that is
 asked for before a large picture is read, the words when the state file takes too long, and a picture of the center that
 nobody waits for any more.
+
+The bar's popups, pointer, reload and surfaces have `scootbar/storm_tests.blood`: the whole bar in one process with the strict
+compositor of `scootui/pretend.blood`, which now has popups, workspaces, windows, old seats, names that change and too little
+room for a menu. Three questions are asked at rest: is all as a bar shows it that starts just then (pictures, places, objects
+kept, the answer to `query`); is it where a plain reading of the settings puts it; and does a user get what is owed (a press
+opens the menu, Escape and the next press end it, the wheel, the tooltip, each workspace by a press). The third is there
+because the first cannot see what is broken in both bars. The walk found one fault: an output that had not said its name yet
+was given the bar of another table. Mended, and planted with the rest in `bench/planted/lot-bar.txt`.
+Of the 42 faults known to have lived or been planted here before, 14 still lived without the walk, and 5 do now: 2 make no
+difference, and the others are a size at a limit, a note at the start and one row of a slider.
+
+Shares in this area. Each draw is 40 new changes, judged before anything was written for it, but the tests grew between the draws:
+
+| Draw | Tests from before | With the walk as it was then |
+|---|---|---|
+| first | 13 of 40 lived, 11 real | |
+| second | | 9 of 40 |
+| third | | 15 of 39, for 13 of them with some tests written after the first 26 |
+| fourth | | 15 of 40 |
+| fifth, by both | 21 of 40 | 16 of 39 |
+
+So the walk alone lowers it little: from 21 to 16 in the one draw that both judged. What it lets through is what both bars do
+alike, and what no user is owed in so many words. Tests written for the draws catch those, not the next ones.
 
 | Kind of change | Judged | Real | In 100 |
 |---|---|---|---|

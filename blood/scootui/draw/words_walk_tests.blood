@@ -1,0 +1,139 @@
+/// Words of any size, weight and slant, one after another from the same font, against
+/// words laid letter by letter: what is kept of earlier ones must not show.
+namespace scootui.draw.text
+
+/// The face that a style sheet would take: heavier ones first for a heavy wish, lighter
+/// ones for a light, and between 400 and 500 those up to 500 first.
+priv fn meant(t: Text, want: i64) -> u64 {
+    let order: Vec<i64> = []
+    if want >= 400 && want <= 500 { for w in want..501 { order.push(w) } }
+    if want > 500 { for w in want..1001 { order.push(w) } }
+    for w in 0..want + 1 { order.push(want - w) }
+    for w in want..1001 { order.push(w) }
+    for w in order { for i in 0..t.faces.len() { if t.faces[i].weight == w { return i } } }
+    0
+}
+
+/// Whether `v` is so near to where it would be rounded the other way that nobody can say.
+priv fn is_close(v: f64, edge: f64) -> bool { ((v - edge) - (v - edge).round()).abs() < 0.002 }
+
+test "words are their letters side by side, whatever was written before" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let few: Vec<u64> = []
+        for seed in 1..13u64 { few.push(seed) }
+        for seed in scootui.pretend.plays(few).seeds {
+            let t = std.tape.fresh(seed)
+            let files = Files { regular: if seed % 2 == 0 { scootui.test_fonts.dejavu() } else { scootui.test_fonts.mono() } }
+            let (used, other) = (Text.of(files, [400, 600, 700])?, Text.of(files, [400, 600, 700])?)
+            for step in 0..30u64 {
+                let em = [9.0f32, 12.5, 13.0, 16.0, 20.25, 31.0, 47.0][t.pick(7)]
+                let run = Run { em, weight: [400i64, 450, 500, 600, 700, 300, 900][t.pick(7)], tabular: t.pick(2) == 0, italic: t.pick(4) == 0 }
+                let words: Vec<u8> = []
+                let letters: Vec<u32> = []
+                for _ in 0..t.pick(14) {
+                    let c = [32 + t.pick(95).to_u32(), '0' + t.pick(10).to_u32(), 0xc0 + t.pick(60).to_u32(), 0x410 + t.pick(60).to_u32(), 9, 0x9f][t.pick(6)]
+                    scootkit.text.push_char(mut words, c)
+                    if c != 9 && c != 0x9f { letters.push(c) }
+                }
+                let face = meant(other, run.weight)
+                let file = other.faces[face].file
+                let units = other.files[file].units.to_f64()
+                // Each letter's glyph, how wide it is, and what room it gets.
+                let digit: f64 = 0.0
+                for c: u32 in '0'..'9' + 1 { digit = std.f64.max(digit, other.files[file].advance(other.files[file].glyph(c)).to_f64() * em.to_f64() / units) }
+                let laid: Vec<(u64, f64, f64)> = []
+                let (wide, fits) = (0.0f64, true)
+                for c in letters {
+                    let id = other.files[file].glyph(c)
+                    if id == 0 || other.files[file].axes() > 0 { fits = false }
+                    let own = other.files[file].advance(id).to_f64() * em.to_f64() / units
+                    let room = if run.tabular && c >= '0' && c <= '9' { digit } else { own }
+                    laid.push((id, own, room))
+                    wide += room
+                }
+                if !fits { continue }
+                let where = "STORM=${seed}, step ${step}, ${em} at ${run.weight}"
+                if !is_close(wide, 0.0) && used.measure(words, run) != wide.ceil().to_i64() { std.r#test.fail_msg("${where}: ${used.measure(words, run)} wide and not ${wide}") }
+                // As much as fits, then the dots.
+                let room = t.pick(160).to_i64()
+                let (cut, want): (Vec<u8>, Vec<u8>) = ([], [])
+                used.cut(words, run, room, mut cut)
+                let dots = other.files[file].advance(other.files[file].glyph(0x2026)).to_f64() * em.to_f64() / units
+                let left = room - dots.ceil().to_i64()
+                if left >= 0 && !is_close(dots, 0.0) {
+                    let (pen, open, close) = (0.0f64, true, false)
+                    for i in 0..letters.len() {
+                        pen += laid[i].2
+                        if is_close(pen, 0.5) { close = true }
+                        if pen.round() > left.to_f64() { open = false }
+                        if open { scootkit.text.push_char(mut want, letters[i]) }
+                    }
+                    scootkit.text.push_char(mut want, 0x2026)
+                    if !close && cut != want { std.r#test.fail_msg("${where}: cut to ${room} it is ${cut.len()} bytes and not ${want.len()}") }
+                } else if left < 0 && cut.len() > 0 { std.r#test.fail_msg("${where}: dots where there is no room") }
+                // Drawn.
+                let (width, height) = (1 + t.pick(150).to_i64(), 1 + t.pick(50).to_i64())
+                let (fast, slow) = (scootui.draw.layer.blank(width, height), scootui.draw.layer.blank(width, height))
+                let ink = scootui.draw.layer.Ink { color: scootui.draw.geom.rgb(t.pick(256).to_u8(), 200, 90), alpha: [255u32, 255, 128, 0][t.pick(4)] }
+                let clip = if t.pick(2) == 0 { fast.all() } else { scootui.draw.geom.Rect { x: t.pick(60).to_i64() - 10, y: t.pick(30).to_i64() - 10, w: t.pick(90).to_i64(), h: t.pick(40).to_i64() } }
+                let (x, line, tracking) = (t.pick(60).to_i64() - 20, t.pick(60).to_i64(), [0.0f32, 0.0, 1.25, -0.5][t.pick(4)])
+                used.draw(mut fast, words, run, tracking, x, line, ink, clip)
+                // On a strip of a bar there is no room between the letters, and all ink is whole.
+                let (strip, strip_slow, whole) = (scootkit.tile.Tile.new(), scootkit.tile.Tile.new(), ink.alpha == 255 && tracking == 0.0)
+                let (from, seen) = (t.pick(40).to_i64() - 20, scootkit.tile.Span { lo: clip.x, hi: clip.right() })
+                strip.aim(scootkit.tile.Span { lo: from, hi: from + width }, height)
+                strip_slow.aim(scootkit.tile.Span { lo: from, hi: from + width }, height)
+                if whole { used.lay(mut strip, words, run, x, line, ink.color, seen) }
+                let (pen, close, wrong) = (x.to_f64(), false, "")
+                for l in laid {
+                    let origin = pen + (l.2 - l.1) / 2.0
+                    if is_close(origin, 0.5) { close = true }
+                    let p = scootui.draw.outline.Pen.new()
+                    let scale = em / units.to_f32()
+                    other.files[file].fetch(l.0)
+                    if p.read(other.files[file], l.0, [], scale, scale) is .Drawn(upright) {
+                        let b = upright
+                        let dark: Vec<u8> = []
+                        if run.italic { b = p.fill_leaning(b, scale, scale, mut dark) } else { p.fill(b, scale, scale, mut dark) }
+                        let left = origin.round().to_i64() + b.left
+                        slow.stamp(dark, b.width, left, line + b.top, ink, clip)
+                        for i in 0..dark.len().to_i64() {
+                            let at = left + i % b.width
+                            if whole && at >= seen.lo && at < seen.hi { strip_slow.blend(at, line + b.top + i / b.width, dark[i.to_u64()].to_u32(), ink.color) }
+                        }
+                    }
+                    pen += l.2 + tracking.to_f64()
+                }
+                if close { continue }
+                for i in 0..fast.pixels.len() { let (a, b) = (fast.pixels[i].to_i64(), slow.pixels[i].to_i64()); if (a - b).abs() > 10 && wrong == "" { wrong = "byte ${i % (width.to_u64() * 4)} of row ${i / (width.to_u64() * 4)} is ${a} and not ${b}" } }
+                for i in 0..strip.pixels.len() { let (a, b) = (strip.pixels[i].to_i64(), strip_slow.pixels[i].to_i64()); if (a - b).abs() > 10 && wrong == "" { wrong = "on a strip from ${from}, byte ${i % (width.to_u64() * 4)} of row ${i / (width.to_u64() * 4)} is ${a} and not ${b}" } }
+                if wrong != "" { std.r#test.fail_msg("${where}: ${wrong}") }
+            }
+            used.close()
+            other.close()
+        }
+    }
+}
+
+// A j reaches back below the letter before it.
+test "what is cut off at the right lacks nothing that was left of the cut" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let t = Text.of(Files { regular: scootui.test_fonts.dejavu() }, [400])?
+        let (run, ink) = (Run { em: 40.0, weight: 400 }, scootui.draw.layer.solid(scootui.draw.geom.rgb(255, 255, 255)))
+        let whole = scootui.draw.layer.blank(120, 50)
+        let all = whole.all()
+        t.draw(mut whole, b"ijij", run, 0.0, 10, 36, ink, all)
+        for right in 0..120i64 {
+            let part = scootui.draw.layer.blank(120, 50)
+            t.draw(mut part, b"ijij", run, 0.0, 10, 36, ink, scootui.draw.geom.Rect { w: right, ..all })
+            for y in 0..50i64 { for x in 0..right { let at = ((y * 120 + x) * 4).to_u64(); if part.pixels[at] != whole.pixels[at] { std.r#test.fail_msg("cut at ${right}: ${x},${y} is ${part.pixels[at]} and not ${whole.pixels[at]}") } } }
+        }
+    }
+}
+
+test "of a few weights the one is taken that a style sheet would take" {
+    for (want, have, at) in [
+        (400i64, [300i64, 600].to_vec(), 0u64), (400, [300i64, 450, 600].to_vec(), 1), (500, [400i64, 600].to_vec(), 0), (450, [400i64, 500, 600].to_vec(), 1), (501, [500i64, 900].to_vec(), 1),
+        (600, [400i64, 700, 900].to_vec(), 1), (900, [100i64, 700].to_vec(), 1), (300, [100i64, 200, 400].to_vec(), 1), (399, [400i64, 700].to_vec(), 0), (100, [900i64, 400].to_vec(), 1),
+    ] { assert nearest(want, have) == at }
+}

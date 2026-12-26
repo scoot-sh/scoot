@@ -1,0 +1,41 @@
+/// What a window opens with. A wrong line in the user's file costs what the file
+/// says, never the window: it is told and the built-in settings stand in.
+namespace scootlaunch.begin
+
+pub struct Begun {
+    pub config: scootlaunch.config.Config
+    pub path: str
+    /// What to say of the file; empty when nothing is wrong.
+    pub wrong: str = ""
+}
+
+/// The settings to open with. A file that was named and cannot be read is
+/// refused.
+pub fn settings(given: Option<str>) -> Begun needs { std.sys.Env, std.os.Libc } fails { scootlaunch.files.Unread } {
+    let path = scootlaunch.files.settings_path(given)
+    let (config, _, there) = scootlaunch.files.settings(given) catch { scootlaunch.files.Unread { why, refused } => {
+        if given is .Some(_) && !refused { fail scootlaunch.files.Unread { why } }
+        scootlaunch.start.warn("${if refused { "${path}: " } else { "" }}${why}; using the built-in settings")
+        return Begun { config: scootlaunch.config.Config {}, path: path.clone(), wrong: "${std.path.file_name(path) ?? path} is refused: ${why.replace("config refused: ", "")}" }
+    } }
+    if given is .Some(_) && !there { fail scootlaunch.files.Unread { why: "cannot read ${path}: ${scootlaunch.files.told(std.os.ENOENT)}" } }
+    Begun { config: move config, path }
+}
+
+/// What the empty field says: what is wrong, where the reader looks first and gone with
+/// the first letter. A `script`'s own hint stays.
+pub fn Begun.hint(b: Begun, usual: str, script: bool) -> str { if b.wrong != "" && !script { b.wrong.clone() } else { usual.clone() } }
+
+/// Opens the font `w` wishes for; `given` on the command line goes before the
+/// file's, and only the file's may turn out to be of no use.
+pub fn Begun.font(mut b: Begun, given: Option<str>, move w: scootui.fonts.Wish) -> (scootui.draw.text.Text, str) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.fonts.None } {
+    w.given = if given is .Some(f) { f.clone() } else { b.config.font.clone() }
+    try { scootui.fonts.open(w)? } catch { scootui.fonts.None { why } => {
+        if given is .Some(_) || w.given == "" { fail scootui.fonts.None { why } }
+        scootlaunch.start.warn("${b.path}: font: ${why}; running without it")
+        b.wrong = "${std.path.file_name(b.path) ?? b.path}: ${why}"
+        b.config.font = ""
+        w.given = ""
+        scootui.fonts.open(w)?
+    } }
+}

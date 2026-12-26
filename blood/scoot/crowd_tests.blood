@@ -254,3 +254,28 @@ test "what stays is not asked for again, and what the system will not have is sa
         c.close()
     }
 }
+
+test "one that was closed while another process has it too is not told of by a place that is gone" {
+    provide { scoot.sys.Sys, std.os.Libc } {
+        let c = Crowd<u32>.open()?
+        let (stays, near) = scoot.sys.pair()?
+        let (ours, theirs) = scoot.sys.pair()?
+        let other = scoot.sys.Sys.fcntl(ours, 1030, 3)?
+        c.begin()
+        assert c.keep(0, 0, stays, 1)
+        assert c.keep(1, 0, ours, 1)
+        c.end()
+        scoot.sys.close(ours)
+        let _ = std.os.Libc.write(theirs, b"x")?
+        let _ = std.os.Libc.write(near, b"x")?
+        c.begin()
+        assert c.keep(0, 0, stays, 1)
+        c.end()
+        c.look()
+        let heard: Vec<u32> = []
+        while c.next() is .Some(r) { heard.push(c.who(r) ?? 9) }
+        assert heard == [0u32]
+        for fd in [stays, near, other, theirs] { scoot.sys.close(fd) }
+        c.close()
+    }
+}

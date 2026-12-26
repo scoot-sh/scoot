@@ -1,0 +1,144 @@
+/// The lock between a pretended compositor and a checker that is the test itself.
+namespace scootlock.lock
+
+/// A lock with a compositor and a checker.
+struct Rig {
+    l: Locker
+    c: scootui.pretend.Compositor
+    look: str
+    ends: (i32, i32)
+    /// The checker's end, -1 while it is gone; whether it was asked, and whether it
+    /// said yes to that.
+    judge: i32
+    asked: bool = false
+    yes: bool = false
+    /// What it was asked about last, until that was looked at.
+    heard: Option<Vec<u8>> = .None
+    account: Account = Account {}
+    /// Whether what happens is told one by one, so that the account knows its order.
+    told: bool = false
+    /// It has done all there was and waits; only so does it show what it wakes up for.
+    waits: bool = false
+    /// Where it says that it is ready, -1 once it did.
+    ready: i32 = -1
+    /// The way to a screen reader, if there is one.
+    bus: Vec<dbus.Pretend> = []
+    /// What the reader is to have heard of the row under the field.
+    row: str = ""
+    /// Passwords that were asked about.
+    secrets: Vec<str> = []
+    /// Caps Lock, as far as it was told: a keyboard that is elsewhere says nothing.
+    caps: bool = false
+}
+
+fn worn(name: str) -> scootui.draw.look.Look needs { std.sys.Env, std.sys.Fs, std.r#test.Asserts } fails { scoot_look.Bad } {
+    if name == "" { return scootui.draw.look.Look.default() }
+    scootui.draw.look.Look.parse(std.bytes.of_str(scootui.test_looks.at(name)?.greet(scoot_look.Inputs {}))).look
+}
+
+/// Two ends that keep packets whole.
+fn packets() -> (i32, i32) needs { scootkit.sys.Sys } fails { std.os.Errno } {
+    let both: [u8; 8] = [0; 8]
+    let _ = scootkit.sys.Sys.socketpair(1, 5 | 0x80800, 0, mut both)?
+    (std.bytes.load_u32_le(both, 0).to_i32(), std.bytes.load_u32_le(both, 4).to_i32())
+}
+
+/// The lock as `run` makes it.
+fn rig(look: str, wanted: str, move c: scootui.pretend.Compositor, ends: (i32, i32)) -> Rig needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, std.r#test.Asserts } fails { scoot_look.Bad, scootui.draw.font.Unusable, scootui.shell.Lost, std.os.Errno } {
+    c.start()
+    let shell = scootui.shell.Shell.new(ends.0, scootui.shell.Wants { lock: true, power: true, shown: true, struck: true }, scootui.keyboard.Keyboard.waiting("C", scootui.keyboard.has_own_table()))?
+    let (mine, theirs) = packets()?
+    let judge = scootlock.checker.Checker.new(["/nowhere/at/all"])
+    judge.socket = mine
+    let (line, _) = secret.line.Line.secret()
+    let l = Locker.new(move shell, move judge, move line, "ada", "Ada Lovelace")
+    l.covers.wanted = wanted.clone()
+    l.shut()
+    l.shell.flush()?
+    c.obey()
+    l.kit.look = worn(look)?
+    l.kit.text = scootui.draw.text.Text.open(scootui.test_fonts.dejavu(), true)?
+    l.pictures = scootlock.backdrop.folder()
+    l.strike(scootui.draw.clock.Local { hour: 9, minute: 41, weekday: 2, month: 3, day: 14 })
+    Rig { l, c, look: look.clone(), ends, judge: theirs }
+}
+
+fn Rig.close(mut r: Rig) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages } {
+    for v in r.l.views { v.on.close(mut r.l.shell) }
+    r.l.line.clear()
+    r.l.kit.text.close()
+    r.l.hears.close()
+    r.l.checker.stop()
+    r.l.shell.learn_keymap()
+    r.l.shell.keyboard.close()
+    r.c.end()
+    for b in mut r.bus { b.close() }
+    for fd in [r.ends.0, r.ends.1, r.judge, r.ready] { if fd >= 0 { std.os.close_quiet(std.os.from_raw(fd)) } }
+}
+
+/// One turn of the loop, which finds something due at once and so never sleeps.
+/// What is wrong, or "".
+fn Rig.pass(mut r: Rig) -> str needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } fails { scootui.shell.Lost } {
+    if !r.waits { r.l.before()? }
+    r.c.obey()
+    if r.told {
+        // It is looked after only if something came, or it asked to be woken by now.
+        let now = std.sys.Clock.now()
+        let none = r.l.turn.timeout(now) == -1
+        let due = r.l.turn.timeout(now) == 0 || (if r.l.hears.wakes() is .Some(ms) { dbus.sys.now_ms() >= ms } else { false })
+        if none { r.l.turn.wake(.Ready, 0) }
+        r.l.turn.wait(0xffff_ffff_ffff_ffff)
+        let came = r.l.turn.next() is .Some(_)
+        if came { r.l.turn.wait(0xffff_ffff_ffff_ffff) }
+        if none { r.l.turn.still(.Ready) }
+        r.waits = !due && !came
+        if r.waits { return r.c.wrong.clone() }
+    } else {
+        r.l.turn.wake(.Ready, 0)
+        r.l.turn.wait(0)
+    }
+    r.l.after()?
+    if r.l.checker.socket < 0 { r.part() }
+    if r.l.end is .Some(_) {
+        r.l.shell.flush()?
+        r.c.obey()
+    }
+    if r.c.wrong != "" { return r.c.wrong.clone() }
+    if (r.c.opened || r.l.end == .Some(UNLOCKED)) && !r.yes { "it opened without a yes" } else if r.l.end == .Some(UNLOCKED) && !r.c.opened { "it ended and left the session locked" } else { "" }
+}
+
+/// The checker's end goes.
+fn Rig.part(mut r: Rig) needs { std.os.Libc } {
+    if r.judge >= 0 { std.os.close_quiet(std.os.from_raw(r.judge)) }
+    r.judge = -1
+    r.asked = false
+}
+
+/// Whether the checker owes an answer.
+fn Rig.question(mut r: Rig) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    let into: [u8; 600] = [0; 600]
+    let n = if r.judge < 0 { 0i64 } else { scootkit.sys.Sys.recv(r.judge, mut into, scootkit.sys.MSG_DONTWAIT) ?? 0 }
+    if n > 0 {
+        r.asked = into[0] == 'P'
+        r.heard = .Some(into[1..n.to_u64()].to_vec())
+    }
+    r.asked
+}
+
+/// Whether it says by now that the session is locked and covered.
+fn Rig.began(mut r: Rig) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    if r.ready < 0 { return true }
+    let into: [u8; 8] = [0; 8]
+    if (scootkit.sys.Sys.recv(r.ready, mut into, scootkit.sys.MSG_DONTWAIT) ?? 0) != 1 || into[0] != '\n' { return false }
+    std.os.close_quiet(std.os.from_raw(r.ready))
+    r.ready = -1
+    true
+}
+
+/// The processes that this one started and that are not gone.
+fn children() -> str needs { std.sys.Fs } { std.sys.Fs.read_text("/proc/thread-self/children") ?? "" }
+
+fn Rig.answer(mut r: Rig, text: str) needs { std.os.Libc, scootkit.sys.Sys } {
+    if r.judge < 0 { return }
+    let _ = scootkit.sys.Sys.send(r.judge, std.bytes.of_str(text), scootkit.sys.MSG_NOSIGNAL | scootkit.sys.MSG_DONTWAIT) ?? 0
+}

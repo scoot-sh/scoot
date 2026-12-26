@@ -1,0 +1,119 @@
+/// The login screen on a bus that is the test itself: logind, and a screen reader.
+namespace greet
+
+test "a yes to one question does that one thing, without asking for a password, and a refusal is told" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("logind") { dir =>
+            let b = dbus.Pretend.open("${dir}/bus")?
+            provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("DBUS_SYSTEM_BUS_ADDRESS", b.address())?) } {
+                let p = Powers.new(Settings.new())
+                assert !p.offers(.Suspend)
+                p.begin()
+                for _ in 0..8 {
+                    let _ = b.serve()?
+                    p.ready(.Socket, 1_000)
+                }
+                assert b.deeds == ""
+                for what in POWERS { assert p.offers(what) && !p.is_busy(what) }
+                for (what, deed) in [(Power.Suspend, "Suspend"), (.Restart, "Reboot"), (.ShutDown, "PowerOff")] {
+                    for (refuses, said) in [("", ""), ("org.freedesktop.DBus.Error.InteractiveAuthorizationRequired", what.refused(.Forbidden))] {
+                        b.refuses = refuses.clone()
+                        b.deeds = ""
+                        p.perform(what, 2_000)
+                        assert p.is_busy(what) && b.serve()? && b.deeds == "${deed} false; "
+                        p.ready(.Socket, 2_000)
+                        assert !p.is_busy(what) && p.refused == said
+                    }
+                }
+                // An endless word of the bus's does not fill the journal.
+                b.refuses = "org.${"x".repeat(200)}"
+                let kept = log_begins("${dir}/log")?
+                p.perform(.Suspend, 3_000)
+                let _ = b.serve()?
+                p.ready(.Socket, 3_000)
+                log_ends(kept)
+                assert std.sys.Fs.read_text("${dir}/log")? == "scootgreet: power: logind refused Suspend: org.${"x".repeat(124)}\n"
+                p.close()
+                b.close()
+            }
+        }?
+    }
+}
+
+/// Both go on until neither has anything for the other.
+priv fn Stand.talks(mut r: Stand, mut b: dbus.Pretend) needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } {
+    for _ in 0..40 {
+        let _ = b.serve() ?? false
+        r.go(16)
+    }
+}
+
+test "a screen reader hears what the screen shows, what was refused, and no letter of a password" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            let b = dbus.Pretend.open("${dir}/bus")?
+            provide { std.sys.Env.Overlay(house(dir, "", "[power]\nsuspend-command = [\"/bin/false\"]\n")?.set("DBUS_SESSION_BUS_ADDRESS", b.address())?), std.sys.Clock.Test } {
+                let r = up(dir)?
+                r.talks(mut b)
+                assert b.heard.contains("Activate") && b.heard.contains("Login")
+                b.heard = ""
+                r.begins([16, 18, 28])
+                let _ = r.asked()
+                r.talks(mut b)
+                // A name is no secret: its letters are handed on.
+                assert b.heard.contains(".e.")
+                r.told(message("secret", "Password: "))
+                r.talks(mut b)
+                b.heard = ""
+                r.types([18])
+                r.talks(mut b)
+                assert b.heard.contains("NotifyListenersSync") && b.heard.contains("TextChanged") && !b.heard.contains(".e.")
+                b.heard = ""
+                r.g.powers.refused = "Can't suspend right now."
+                r.g.recard()
+                r.talks(mut b)
+                assert b.heard.contains("Can't suspend right now.")
+                r.close()
+                b.close()
+            }
+        }?
+    }
+}
+
+test "a machine whose logind lets it sleep has the button, and it is logind that is asked" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            let b = dbus.Pretend.open("${dir}/bus")?
+            provide { std.sys.Env.Overlay(house(dir, "", "")?.set("DBUS_SYSTEM_BUS_ADDRESS", b.address())?), std.sys.Clock.Test } {
+                let r = up_on(dir, 1280, 800)?
+                r.talks(mut b)
+                assert r.g.controls.can[0] && r.g.controls.can[1] && r.g.controls.can[2]
+                // Tab to the button, open its question, Tab to the yes.
+                r.types([15, 57])
+                r.types([15, 57])
+                r.talks(mut b)
+                assert b.deeds == "Suspend false; " && !r.g.controls.busy[0]
+                r.close()
+                b.close()
+            }
+        }?
+    }
+}
+
+test "logind that comes late is asked at once, though someone pointed at a button before" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "[power]\nsuspend-command = [\"/bin/false\"]\n")?.set("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=${dir}/bus")?), std.sys.Clock.Test } {
+                let b = dbus.Pretend.open("${dir}/later")?
+                let r = up_on(dir, 1280, 800)?
+                r.points(if r.g.trim.spots is .Some(s) { s.buttons[0] } else { scootui.draw.geom.NONE })
+                assert r.g.controls.can[0] && !r.g.controls.can[1]
+                std.os.rename("${dir}/later", "${dir}/bus") catch { std.os.Errno { .. } => std.r#test.fail_msg("no bus") }
+                r.talks(mut b)
+                assert r.g.controls.can[1] && r.g.controls.can[2]
+                r.close()
+                b.close()
+            }
+        }?
+    }
+}

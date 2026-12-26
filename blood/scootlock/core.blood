@@ -56,7 +56,8 @@ priv enum Stage {
     /// The wait is over, and nothing was typed since.
     Again
     Checking { since: u64 }
-    Failed { since: u64 }
+    /// `refused`: the password was wrong; else nobody could say, or it is no matter of it.
+    Failed { since: u64, refused: bool }
     Waiting { until: u64 }
     Open
     Over
@@ -115,7 +116,8 @@ pub fn Lock.step(mut l: Lock, move e: Event, now: u64) -> Do {
         }
         .Typed { filled } => {
             if !l.types() { return .Nothing }
-            if l.stage == .Again { l.stage = .Rest }
+            // Why nothing opened is gone from the screen now, and with it that anything failed.
+            if l.stage is .Again | .Failed { refused: false, .. } { l.stage = .Rest }
             l.filled = filled
             l.idle = if filled { .Some(std.num.max(now, l.waited) + IDLE) } else { .None }
         }
@@ -135,10 +137,10 @@ pub fn Lock.step(mut l: Lock, move e: Event, now: u64) -> Do {
             if !l.checking() { return .Nothing }
             if wrong { l.failures += 1 }
             let wait = if wrong { cost(l.failures) } else { 0 }
-            l.stage = if wait > 0 { .Waiting { until: now + wait } } else { .Failed { since: now } }
+            l.stage = if wait > 0 { .Waiting { until: now + wait } } else { .Failed { since: now, refused: wrong } }
             if wait > 0 { l.waited = now + wait }
         }
-        .Broke => { if l.checking() { l.stage = .Failed { since: now } } }
+        .Broke => { if l.checking() { l.stage = .Failed { since: now, refused: false } } }
         .Time => {
             if l.idle is .Some(at) { if now >= at {
                 l.idle = .None
@@ -175,7 +177,7 @@ pub fn Lock.may_again(l: Lock, now: u64) -> bool {
 /// How long the check or the failure shown has lasted, in milliseconds.
 pub fn Lock.elapsed(l: Lock, now: u64) -> u32 {
     match l.stage {
-        .Checking { since } | .Failed { since } => std.num.min((now - std.num.min(since, now)) / 1_000_000, 0xffff_ffff).to_u32()
+        .Checking { since } | .Failed { since, .. } => std.num.min((now - std.num.min(since, now)) / 1_000_000, 0xffff_ffff).to_u32()
         _ => 0
     }
 }

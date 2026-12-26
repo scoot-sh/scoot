@@ -48,21 +48,37 @@ priv fn words(value: toml.Value) -> Vec<str> fails { Useless } {
 
 priv fn warn(text: str) needs { std.os.Libc } { std.os.write_stderr(std.bytes.of_str("scootlock: ${text}\n")) }
 
-priv fn load() -> Settings needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+/// What the user set, and what is wrong with the file, or "".
+fn load() -> (Settings, str) needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
     let base = std.os.env("XDG_CONFIG_HOME") ?? ""
     if !base.starts_with("/") {
         let home = std.os.env("HOME") ?? ""
-        if !home.starts_with("/") { return Settings { command: ["orca"] } }
+        if !home.starts_with("/") { return (Settings { command: ["orca"] }, "") }
         base = "${home}/.config"
     }
     let path = "${base}/scoot/lock.toml"
-    let why = try { return Settings.read(std.sys.Fs.read_regular_bounded(path, MAX_FILE)?.into_vec())? } catch {
+    let why = try { return (Settings.read(std.sys.Fs.read_regular_bounded(path, MAX_FILE)?.into_vec())?, "") } catch {
         std.sys.IoError { kind: .NotFound, .. } => ""
         std.sys.IoError { .. } => "not a readable file of at most ${MAX_FILE} bytes"
         Useless { why } => why
     }
-    if why != "" { warn("${path}: ${why}; using the defaults") }
-    Settings { command: ["orca"] }
+    (Settings { command: ["orca"] }, if why == "" { "" } else { "${path}: ${why}; using the defaults" })
+}
+
+enum Choice {
+    Run
+    /// Nothing is to run, and it was meant so.
+    Leave(str)
+    /// There should be one.
+    Miss(str)
+}
+
+/// `file` is where the program was found, or "".
+fn choose(s: Settings, file: str) -> Choice {
+    if s.key == .Some(false) { return .Leave("screen reader: Super+Alt+S is turned off (screen-reader.key = false)") }
+    if file != "" { return .Run }
+    let shown = scootkit.entry.clean(std.bytes.of_str(s.command[0]))
+    if s.key is .None { .Leave("screen reader: `${shown}` is not installed; Super+Alt+S does nothing") } else { .Miss("screen reader: `${shown}` is not installed (not on PATH)") }
 }
 
 /// The file to run for `program`, or "".
@@ -79,21 +95,13 @@ pub fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sy
     let report = std.os.Libc.fcntl(1, 1030, 3i32) ?? -1
     std.os.close_quiet(std.os.from_raw(1))
     let _ = std.os.Libc.fcntl(2, 0, 1i32) ?? -1
-    let s = load()
-    let program = s.command[0].clone()
-    if s.key == .Some(false) {
-        warn("screen reader: Super+Alt+S is turned off (screen-reader.key = false)")
-        return 0
-    }
-    let file = found(program)
-    if file == "" {
-        let shown = scootkit.entry.clean(std.bytes.of_str(program))
-        if s.key is .None {
-            warn("screen reader: `${shown}` is not installed; Super+Alt+S does nothing")
-            return 0
-        }
-        warn("screen reader: `${shown}` is not installed (not on PATH)")
-        return failed(report)
+    let (s, wrong) = load()
+    if wrong != "" { warn(wrong) }
+    let file = found(s.command[0])
+    match choose(s, file) {
+        .Leave(why) => { warn(why); return 0 }
+        .Miss(why) => { warn(why); return failed(report) }
+        .Run => {}
     }
     own_scope()
     let code = scootkit.proc.become(file, s.command)

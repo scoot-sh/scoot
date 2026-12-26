@@ -6,7 +6,7 @@ const MADE_THERE: u32 = 0xff000000
 priv const MAX_WINDOWS: u64 = 1024
 
 pub struct Window {
-    priv id: u32
+    pub id: u32
     pub title: str = ""
     pub app: str = ""
     pub open: bool = true

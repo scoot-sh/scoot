@@ -40,6 +40,9 @@ test "a change counts by the region it is of, however wide its numbers are" {
     let b = store()
     while b.len() < 16384 { b.push_byte(0) }
     put(mut b, [1, 1, 1, 0, 300])
+    let counts: Vec<f32> = []
+    assert scootui.draw.regions.shares(b, 0, 0, [8192], mut counts) && counts == [0.5f32, 1.0]
+    for past in [2u64, 3, 900] { assert !scootui.draw.regions.shares(b, 0, past, [8192], mut counts) && counts == [] }
     assert bare(move b).delta(0, 3, 0, [16384]) == 0.0
 }
 

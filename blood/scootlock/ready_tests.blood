@@ -1,0 +1,18 @@
+namespace scootlock.ready
+
+test "whoever waits is told once, and nothing else holds the line open" {
+    provide { std.os.Libc, scootkit.sys.Sys } {
+        let ends: [u8; 8] = [0; 8]
+        let _ = scootkit.sys.Sys.pipe2(mut ends, 0)?
+        let (from, to) = (std.bytes.load_u32_le(ends, 0).to_i32(), std.bytes.load_u32_le(ends, 4).to_i32())
+        assert take(from) == "--ready-fd ${from} is not open for writing"
+        assert take(to) == ""
+        // Closed in whatever is started from here.
+        assert std.os.Libc.fcntl(to, 1, 0)? & 1 == 1
+        tell(to)
+        let got: [u8; 4] = [0; 4]
+        assert std.os.Libc.read(from, mut got)? == 1 && got[0] == 10 && std.os.Libc.read(from, mut got)? == 0
+        assert take(1000).starts_with("--ready-fd 1000 is not open (")
+        std.os.close_quiet(std.os.from_raw(from))
+    }
+}

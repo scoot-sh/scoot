@@ -1,0 +1,19 @@
+namespace scootui.draw.field
+
+test "all that is typed, when selected, lies on a mark with round corners" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let (look, text) = (scootui.draw.look.Look.default(), scootui.draw.text.Text.open(scootui.test_fonts.dejavu(), true)?)
+        for scale in [1i64, 2] {
+            let shape = scootui.draw.shape.Shape.new(scale.to_f32(), false, false)
+            let card = scootui.draw.card.Card { name: "", state: .Typing, mask: secret.line.Mask { chars: 5, caret: 5, all: true }, caps_lock: false, layout: "", elapsed_ms: 0, row: .Empty, reduced_motion: true, echoes: true, echo: std.bytes.of_str("     ") }
+            let l = scootui.draw.layer.blank(shape.width, shape.height)
+            assert paint_echo(mut l, mut text, look, card, shape, false, 0, 0) is .None
+            let run = scootui.draw.text.Run { em: (16 * scale).to_f32(), weight: 400, tabular: true }
+            let (w, h) = ((text.measure(card.echo, run).to_f32() + run.em * 0.1).ceil().to_i64(), text.line(run.em).ceil().to_i64())
+            let mark = scootui.draw.layer.rounded(scootui.draw.geom.Rect { x: shape.lead, y: shape.height / 2 - h / 2, w, h }, 4 * scale)
+            let want = scootui.draw.layer.blank(shape.width, shape.height)
+            want.fill(mark, scootui.draw.layer.solid(look.accent))
+            assert l.pixels == want.pixels
+        }
+    }
+}

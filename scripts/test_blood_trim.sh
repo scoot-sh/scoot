@@ -19,21 +19,31 @@ origin() { mkdir -p "$1"; printf '{"version":1,"physical_path":"%s"}\n' "$2" >"$
 
 where=$("$trim" --where)
 ok "it names one folder for a checkout" '[ "$where" = "$("$trim" --where)" ] && [ -f "$where/origin" ]'
-mkdir -p "$dir/here" "$v1/pkgs/some" "$v1/objs/aa" "$where/proved" "$where/programs/bin"
+mkdir -p "$dir/here/blood" "$dir/here/scripts" "$dir/else/blood" "$v1/pkgs/some" "$v1/objs/aa" "$where/proved" "$where/programs/bin"
 touch "$v1/pkgs/some/file" "$v1/objs/aa/x" "$where/proved/scoot" "$where/programs/bin/scoot"
-origin "$v1/ws/gone" "$dir/not-there"; store "$v1/ws/gone/f36" 1
-origin "$v1/ws/here" "$dir/here"; store "$v1/ws/here/f36" 60
+# A checkout that was seen, by any run, and is gone now.
+mkdir -p "$dir/not-there/blood" "$dir/not-there/scripts"; touch "$dir/here/scripts/blood-trim" "$dir/not-there/scripts/blood-trim"
+origin "$v1/ws/gone" "$dir/not-there/blood"; store "$v1/ws/gone/f36" 1
+"$trim" >/dev/null; rm -r "$dir/not-there"
+origin "$v1/ws/here" "$dir/here/blood"; store "$v1/ws/here/f36" 60
+# Other projects: one that is there, one that is gone, and one that is called like ours.
+origin "$v1/ws/other" "$dir/else"; store "$v1/ws/other/f36" 90
+origin "$v1/ws/other-gone" "$dir/lost/blood"; store "$v1/ws/other-gone/f36" 90
+origin "$v1/ws/other-blood" "$dir/else/blood"; store "$v1/ws/other-blood/f36" 90
+others() { [ -e "$v1/ws/other/f36/k2-cache" ] && [ -e "$v1/ws/other-gone/f36/k2-cache" ] && [ -e "$v1/ws/other-blood/f36/k2-cache" ]; }
 store "$where/tests/bar" 90; store "$where/programs/kept-scoot" 30; store "$where/tests/ui" 2
-mkdir -p "$v1/ws/half.gone123" "$dir/blood-fresh.old" "$dir/blood-fresh.new"
+mkdir -p "$BLOOD_CACHE_DIR/scoot/half.gone123" "$dir/blood-fresh.old" "$dir/blood-fresh.new"
 touch -t 202001010000 "$dir/blood-fresh.old"
 "$trim" 1 >"$dir/said"
 ok "a store of a checkout that is gone goes" '[ ! -e "$v1/ws/gone" ]'
-ok "what was half deleted goes" '[ ! -e "$v1/ws/half.gone123" ]'
+ok "what was half deleted goes" '[ ! -e "$BLOOD_CACHE_DIR/scoot/half.gone123" ]'
 ok "what a killed run left goes, a fresh one stays" '[ ! -e "$dir/blood-fresh.old" ] && [ -e "$dir/blood-fresh.new" ]'
 ok "below the limit all others stay" '[ -e "$v1/ws/here/f36" ] && [ -e "$where/tests/bar" ] && [ -e "$where/programs/kept-scoot" ]'
 "$trim" 0 >"$dir/said"
 ok "over the limit what is not in use goes" '[ ! -e "$v1/ws/here/f36" ] && [ ! -e "$where/tests/bar" ] && [ ! -e "$where/programs/kept-scoot" ]'
 ok "one of the last ten minutes stays" '[ -e "$where/tests/ui/k2-cache/memo.pack" ]'
+ok "stores of other projects stay" others
+ok "and are not counted" 'grep -q "take 5 MB\|take 6 MB" "$dir/said"'
 ok "so do packages, notes and programs" '[ -e "$v1/pkgs/some/file" ] && [ -e "$where/proved/scoot" ] && [ -e "$where/programs/bin/scoot" ]'
 # The oldest goes first: two of 600 MB are over one gigabyte, and only one may go.
 rm -rf "$where/tests/ui"

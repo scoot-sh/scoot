@@ -50,4 +50,5 @@ test "the card names the file, the check and a short reason" {
     for _ in 0..90 { long.push("é") }
     let b = refused_card("/a b/it's.toml", .Some("/a b/it's.toml"), long)
     assert b.note.body.contains(" --config '/a b/it'\\''s.toml'; using") && b.note.body.ends_with("é…")
+    assert shell_word("/a-b/c+d_e.toml") == "/a-b/c+d_e.toml"
 }
