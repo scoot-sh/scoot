@@ -1278,3 +1278,83 @@ return m.goes(path[e.len() - 1..path.len()].clone()) } }
 return m.goes(path[e.len() - 1..path.len()].clone()) } }
     .Some("")
 >>>>
+
+<<<< scoot/disks.blood  # each question about a silent disk leaves another process that waits
+if !out[i] && f.waits.pid == 0 {
+====
+if !out[i] {
+>>>>
+
+<<<< scoot/disks.blood  # a disk that answers again stays silent for us
+    f.reach.forgive()
+====
+
+>>>>
+
+<<<< scoot/disks.blood  # a program is taken from a disk that does not answer
+if there[i] && (std
+====
+if (std
+>>>>
+
+<<<< scoot/disks.blood  # a program is always started by its whole path
+        if f.reach.has_silent() { out[0] = path }
+====
+        out[0] = path
+>>>>
+
+<<<< scoot/disks.blood  # a program on a silent disk is started all the same
+} else if f.reach.has_silent() { fail
+====
+} else if false { fail
+>>>>
+
+<<<< scoot/reload.blood  # a config that was not there at the start is never taken
+        far.missed = true
+====
+
+>>>>
+
+<<<< scoot/dress.blood  # a look that was not there at the start is never taken
+        far.missed = true
+        scoot.log.warn("could not read the look
+====
+        scoot.log.warn("could not read the look
+>>>>
+
+<<<< scoot/dress.blood  # a config that a reload could not read is never taken
+        s.far.missed = true
+        fail s.unread(path, SILENT)
+====
+        fail s.unread(path, SILENT)
+>>>>
+
+<<<< scoot/dress.blood  # a reload reads a look whose disk is silent
+if s.far.answer(look_files(d)) { return
+====
+if true { return
+>>>>
+
+<<<< scoot-cursor/theme.blood  # a shape is looked for on a silent disk
+if near[i] && kind_of("${ways
+====
+if kind_of("${ways
+>>>>
+
+<<<< scoot/keys.blood  # the home folder is gone from the environment after a start without it
+if kept[i] is .Some(value) { let _
+====
+if kept[i] is .Some(value) && i > 8 { let _
+>>>>
+
+<<<< scoot/compose.blood  # no sign takes two keys while the user's own table is away
+"include \"%L\"\n"
+====
+"\n"
+>>>>
+
+<<<< scootui/keyboard.blood  # a keymap with includes is refused
+let made = Xkb.keymap(wide,
+====
+let made = Xkb.keymap(context,
+>>>>

@@ -1,0 +1,15 @@
+# What only a whole home folder on a dead disk shows: libxkbcommon reads the real one, and the helper is the program itself.
+program: scoot
+by: timeout 100 $PYTHON bench/hostile/stuck-desktop.py $PROGRAM
+
+<<<< scoot/server.blood  # the keymap is looked for in a home folder that does not answer @desktop
+if away { scoot.keys.Keyboard.open_away()? }
+====
+if false { scoot.keys.Keyboard.open_away()? }
+>>>>
+
+<<<< scoot/main.blood  # scoot does not know its own helper @desktop
+{ scootkit.reach.helped(given) } is .Some(code)
+====
+{ scootkit.reach.helped([]) } is .Some(code)
+>>>>
