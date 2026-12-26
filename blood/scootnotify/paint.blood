@@ -219,7 +219,7 @@ priv fn Brush.sheet(mut b: Brush, mut on: scootui.draw.layer.Layer, mut f: scoot
 
 priv fn solid(c: scootkit.tile.Color) -> scootui.draw.layer.Ink { scootui.draw.layer.solid(c) }
 
-priv fn face(em: f32, weight: i64) -> scootui.draw.text.Run { scootui.draw.text.Run { em, weight } }
+fn face(em: f32, weight: i64) -> scootui.draw.text.Run { scootui.draw.text.Run { em, weight } }
 
 pub fn Brush.card(mut b: Brush, mut on: scootui.draw.layer.Layer, mut f: scootui.frost.Frost, s: Scene, i: u64, l: Look, lens: Lens) needs { std.os.Libc } {
     let c = s.stack.cards[i]

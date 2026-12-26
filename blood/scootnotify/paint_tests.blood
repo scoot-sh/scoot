@@ -3,14 +3,14 @@
 namespace scootnotify
 
 
-priv fn show_of(l: Look, mut b: Brush) -> (Scene, Closet) needs { Zone } {
+priv fn show_of(l: Look, mut b: Brush, visible: u64 = 2) -> (Scene, Closet) needs { Zone } {
     let cards: Vec<Card> = []
     for i: u32 in 1..5 {
         let n = Note { app: "Mail ${i}", summary: "Something new ${i}", body: "Some words that go on for more than one line of a card, surely, and a bit", urgency: if i == 2 { .Critical } else { .Normal }, value: if i == 3 { .Some(40) } else { Option<u8>.None } }
         cards.push(Card { id: i, note: n, sender: "", actions: [Action { key: "a", label: "Reply" }, Action { key: "b", label: "Later" }], ms: .None, created: 0 })
     }
     let c = Closet.new(l.clone())
-    let d = Dress { deck: true, visible: 2 }
+    let d = Dress { deck: visible == 2, visible }
     let s = Scene { stack: stack(cards, d, mut b.text, 1000), hover: .Card { id: 4, part: .Button(1) } }
     for shape in s.stack.cards {
         let k = cards.find_index({ c => c.id == shape.id }) ?? 0
@@ -105,5 +105,86 @@ test "painting again costs no memory" {
         b.chest(mut on, mut f, v, closet, lens, true)
         b.strips(mut on, mut veil, v, closet, lens, 0)
         again_center(mut b, mut on, mut f, mut veil, v, closet, lens)
+    }
+}
+
+priv fn pixel(on: scootui.draw.layer.Layer, x: i64, y: i64) -> (u8, u8, u8, u8) {
+    let i = ((y * on.width + x) * 4).to_u64()
+    (on.pixels[i + 2], on.pixels[i + 1], on.pixels[i], on.pixels[i + 3])
+}
+
+priv const GREEN: scootkit.tile.Color = scootkit.tile.Color { r: 10, g: 200, b: 30 }
+priv const RED: scootkit.tile.Color = scootkit.tile.Color { r: 200, g: 0, b: 0 }
+priv const BLUE: scootkit.tile.Color = scootkit.tile.Color { r: 0, g: 0, b: 250 }
+
+test "a card is filled inside its ring, and its badge stands apart from the tile" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Zone.Utc } {
+        let look = Look { shade: .None }
+        look.settle()
+        let b = Brush.new(scootui.draw.text.Text.of(scootui.draw.text.Files { regular: scootui.test_fonts.dejavu() }, [400, 600, 700]) ?? scootui.draw.text.Text.none())
+        let (scene, _) = show_of(look, mut b, 4)
+        scene.hover = .Nothing
+        for w in mut scene.wear {
+            w.ring = RED
+            w.fill = scootui.draw.layer.flat(GREEN)
+            w.accent = BLUE
+            w.wash = false
+            w.edge = 0
+        }
+        let blue = scootui.draw.layer.blank(TILE, TILE)
+        blue.fill(scootui.draw.layer.rounded(blue.all(), 0), scootui.draw.layer.solid(BLUE))
+        for c in scene.stack.cards { scene.art.push(Art { id: c.id, tile: .Some(scootui.draw.layer.Picture { side: TILE, pixels: blue.pixels.clone() }) }) }
+        let on = scootui.draw.layer.blank(460, scene.stack.height + 70)
+        b.scene(mut on, mut scootui.frost.Frost.none(), scene, look, Lens { left: 30, top: 30 }, 0)
+        let badges: u64 = 0
+        for c in scene.stack.cards {
+            let (x, y) = (30 + c.rect.x, 30 + c.rect.y)
+            assert pixel(on, x, y + c.rect.h / 2) == (200, 0, 0, 255)
+            assert pixel(on, x + 4, y + c.rect.h / 2) == (10, 200, 30, 255)
+            let .Full { badge: .Some(p), .. } = c.face else { continue }
+            badges += 1
+            let (mid, low) = (x + p.x + p.w / 2, y + p.y + p.h)
+            let below = (pixel(on, mid, low), pixel(on, mid, low + 4))
+            if below != ((10, 200, 30, 255), (0, 0, 250, 255)) { std.r#test.fail_msg("under the badge: ${below.0} ${below.1}") }
+        }
+        assert badges == 1
+        // Letters of the font's own weight are not made heavier.
+        assert strikes(b.text, face(13.0, 400), 1) == 1 && strikes(b.text, face(13.0, 700), 2) == 2
+        b.text.close()
+    }
+}
+
+/// The first and the last column that has something on it.
+priv fn columns(on: scootui.draw.layer.Layer) -> (i64, i64) {
+    let (first, last) = (on.width, -1i64)
+    for y in 0..on.height { for x in 0..on.width { if pixel(on, x, y).3 != 0 { first = std.num.min(first, x); last = std.num.max(last, x) } } }
+    (first, last)
+}
+
+test "what is cleared in the center slides as far to the left as it would to the right" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Zone.Utc } {
+        let look = Look { shade: .None, curve: .EaseOut, motion_ms: 200 }
+        look.settle()
+        let b = Brush.new(scootui.draw.text.Text.of(scootui.draw.text.Files { regular: scootui.test_fonts.dejavu() }, [400, 600, 700]) ?? scootui.draw.text.Text.none())
+        let (_, closet) = show_of(look, mut b)
+        let ends: Vec<(i64, i64)> = []
+        for (left, now) in [(false, 0u64), (false, 60_000_000), (true, 60_000_000)] {
+            let v = View { drawer: Drawer.new(), glide: Glide.new(look), left }
+            let old = laid([entry_of(1, "a")], mut v.drawer.order, [], Fit {})
+            v.drawer.lay(laid([entry_of(1, "a")], mut v.drawer.order, [], Fit {}))
+            v.drawer.panel.rows = []
+            v.drawer.panel.length = 0
+            v.glide.turn(old.rows, [], [true, true], 0)
+            // Room on both sides, so that nothing is cut off.
+            v.drawer.panel.window.x -= 80
+            v.drawer.panel.window.w += 160
+            let lens = Lens { left: 100, top: 30 }
+            let (on, veil) = (scootui.draw.layer.blank(700, 300), scootui.draw.layer.blank(700, 300))
+            b.strips(mut on, mut veil, v, closet, lens, now)
+            ends.push(columns(on))
+        }
+        let (still, right, left) = (ends[0], ends[1], ends[2])
+        assert right.0 > still.0 + 10 && right.0 - still.0 == still.0 - left.0 && right.1 - still.1 == still.1 - left.1
+        b.text.close()
     }
 }

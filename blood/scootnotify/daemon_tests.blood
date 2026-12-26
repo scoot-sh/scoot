@@ -1,0 +1,188 @@
+/// The daemon as a whole, turned as its loop turns it: with a compositor, a bar and
+/// callers at its socket.
+namespace scootnotify
+
+priv fn opened(config: Config, look: str = "") -> Rig needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, Kin, dbus.sys.Sys, std.r#test.Asserts } fails { scoot_look.Bad, Blind, std.os.Errno, scootkit.control.Unusable, Stopped } {
+    let ends = scootkit.sys.pair()?
+    rig(look, scootui.pretend.Compositor.new(ends.1, 120), ends, config)?
+}
+
+/// What it answers to one request.
+priv fn Rig.ask(mut r: Rig, line: str) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, Kin, dbus.sys.Sys, std.r#test.Asserts } fails { std.os.Errno, Stopped } {
+    let call = scootkit.control.Call.to(r.door, "{\"protocol\":3,\"type\":${line}}\n")?
+    r.pass(48)?
+    let said = call.next_line(0)? ?? ""
+    call.close()
+    said
+}
+
+priv fn Rig.show_center(mut r: Rig) needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, Kin, dbus.sys.Sys, std.r#test.Asserts } fails { Stopped } {
+    assert r.h.screen[0].open_center(CenterAsk {}) == ""
+    r.pass(496)?
+    r.c.focus_on(r.center().id)
+    r.pass(96)?
+}
+
+priv fn Rig.center(r: Rig) -> scootui.pretend.Face needs { std.r#test.Asserts } {
+    let f = r.c.face("scootnotify-center") ?? 99
+    assert f < r.c.faces.len()
+    r.c.faces[f].clone()
+}
+
+test "a card goes when its time is up, though nobody says anything" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                dawn()
+                let r = opened(Config {})?
+                r.letters(1)?
+                assert r.cards() == 1
+                r.pass(1600)?
+                assert r.cards() == 0 && r.c.face("scootnotify") is .None
+                r.close()
+            }
+        }?
+    }
+}
+
+test "Escape closes the center" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                dawn()
+                let r = opened(Config {})?
+                r.show_center()?
+                r.c.key(1)
+                r.pass(96)?
+                assert r.c.face("scootnotify-center") is .None
+                r.close()
+            }
+        }?
+    }
+}
+
+test "the bar shows every new count" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                dawn()
+                let r = opened(Config {})?
+                for n in 1..4u64 {
+                    r.letters(1)?
+                    if !r.bar.shows.contains("\"count\":${n},") { std.r#test.fail_msg("after ${n}: ${r.bar.shows}") }
+                }
+                r.close()
+            }
+        }?
+    }
+}
+
+test "a press on a card is not the center's, though that is open" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                dawn()
+                let r = opened(Config { center: Center { left: true } })?
+                r.letters(1)?
+                r.show_center()?
+                r.hand_to(r.card(false, false))
+                r.pass(96)?
+                r.dismiss_there()
+                r.pass(496)?
+                assert r.cards() == 0 && r.c.face("scootnotify-center") is .Some(_)
+                r.close()
+            }
+        }?
+    }
+}
+
+test "the center says how large it is, and that it has no size when it is closed" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                dawn()
+                let r = opened(Config {})?
+                let shut = r.ask("\"center\"")?
+                assert shut.contains("\"open\":false") && shut.contains("\"size\":null")
+                r.show_center()?
+                let said = r.ask("\"center\"")?
+                if !said.contains("\"size\":[${r.center().width},${r.center().height}]") { std.r#test.fail_msg(said) }
+                r.close()
+            }
+        }?
+    }
+}
+
+test "an app hears of a click together with the token that lets it raise its window" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                dawn()
+                let r = opened(Config {})?
+                let call = passed_on(dbus.CALL, 101, 0, ":1.5", 0, PATH, NAME, "Notify", "susssasa{sv}i", body("mail", 0, "one", 0, 1))
+                assert r.h.link.conn.feed(call)
+                r.pass(496)?
+                let room = r.h.screen[0].moves.room
+                let card = r.h.screen[0].scene.stack.cards[0].clone()
+                let b = card.buttons[0].rect
+                r.hand_to((room[3] + card.rect.x + b.x + b.w / 2, room[0] + card.rect.y + b.y + b.h / 2))
+                r.pass(96)?
+                r.c.button(0x110, true)
+                r.c.button(0x110, false)
+                r.sent.clear()
+                // The compositor thinks about the token.
+                r.c.flush()
+                for _ in 0..3u64 { r.turn()? }
+                assert !std.text.from_utf8_lossy(r.sent).contains("ActionInvoked")
+                r.pass(96)?
+                let told = std.text.from_utf8_lossy(r.sent)
+                assert told.contains("ActivationToken") && told.contains("ActionInvoked")
+                r.close()
+            }
+        }?
+    }
+}
+
+test "a card on its way is drawn until it is there, whatever arrives before it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                dawn()
+                let r = opened(Config {}, "afterglow")?
+                for i in 0..2u64 { r.h.s.post(Arrival { note: Note { app: "mail", summary: "Letter ${i}" } }, mut r.h.link.conn, r.now()) }
+                r.pass(1008)?
+                // One goes, and before it is gone another comes: they arrive at different times.
+                let alone = false
+                for i in 0..60u64 {
+                    if i == 0 { r.h.s.desk.close(0, .Dismissed); r.h.s.tell(mut r.h.link.conn, r.now()) }
+                    if i == 6 { r.h.s.post(Arrival { note: Note { app: "mail", summary: "Another" } }, mut r.h.link.conn, r.now()) }
+                    let leaving = r.h.screen[0].moves.leavers.len()
+                    later(16)
+                    r.c.serve()
+                    r.turn()?
+                    let s = r.h.screen[0]
+                    alone = alone || leaving > 0 && s.moves.leavers.len() == 0 && s.moves.movers.len() > 0
+                    for m in s.moves.movers { if !s.sprites.any({ p => p.picture == m.picture }) { std.r#test.fail_msg("step ${i}: card ${m.id} is not drawn") } }
+                }
+                assert alone
+                r.close()
+            }
+        }?
+    }
+}
+
+test "a look that cannot be looked for is no look, and that is said" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                dawn()
+                let r = opened(Config {})?
+                r.h.looks = "${dir}/shut"
+                std.sys.Fs.create_dir_mode(r.h.looks, 0)?
+                let said = r.ask("\"reload\",\"scope\":\"look\"")?
+                if !said.contains("no look layer is configured") { std.r#test.fail_msg(said) }
+                r.close()
+            }
+        }?
+    }
+}

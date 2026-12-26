@@ -133,6 +133,16 @@ test "a deck keeps every critical card in sight and the newest other one" {
     }
 }
 
+test "of two cards a deck shows one, and the edge of the other" {
+    provide { Zone.Utc } {
+        let cards = [Card { id: 1, note: Note { app: "a" }, sender: "", ms: .None, created: 0 }, Card { id: 2, note: Note { app: "a" }, sender: "", ms: .None, created: 0 }]
+        let s = stack(cards, Dress { deck: true, visible: 9 }, mut Typed {}, 0)
+        assert s.cards.len() == 1 && s.cards[0].id == 2 && s.sheets.len() == 1 && s.hidden == 1
+        let one = stack(cards[1..], Dress { deck: true, visible: 9 }, mut Typed {}, 0)
+        assert one.cards.len() == 1 && one.sheets.len() == 0
+    }
+}
+
 test "the map shows the window's column, or none" {
     for columns: i64 in 1..60 {
         for column in 1..=columns {

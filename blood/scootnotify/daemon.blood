@@ -8,7 +8,7 @@ pub struct Options {
 }
 
 /// Why the daemon cannot go on, and its exit status.
-priv struct Stopped { code: u8, why: str }
+struct Stopped { code: u8, why: str }
 
 /// The zone of this machine; UTC if it cannot be told.
 pub layer Zone.Here: Zone needs { std.sys.Clock } {
@@ -17,7 +17,7 @@ pub layer Zone.Here: Zone needs { std.sys.Clock } {
 
 /// What the loop waits for.
 @derive(Copy, Eq)
-priv enum Who { Bus, Wall, Door, Client(u64), Rule(u64), Bar, BarWatch, BarTime, Card, Hurry, Screen, Redraw, Center, Toast, Stalled, Scoot, Frost, Source, SourceTime, Icons, IconsTime }
+enum Who { Bus, Wall, Door, Client(u64), Rule(u64), Bar, BarWatch, BarTime, Card, Hurry, Screen, Redraw, Center, Toast, Stalled, Scoot, Frost, Source, SourceTime, Icons, IconsTime }
 
 /// Commands of rules running at once.
 priv const MAX_RUNNING: u64 = 4
@@ -26,7 +26,9 @@ priv const SEEK: u64 = 100_000_000
 /// The margin around the cards when no scoot says its gap.
 priv const USUAL_GAP: i64 = 12
 
-priv struct House {
+/// All of it but the loop. The tests turn it as the loop does, with a compositor,
+/// a bar and callers of their own and no bus.
+struct House {
     link: dbus.Link
     s: Service
     server: scootkit.control.Server
@@ -34,6 +36,8 @@ priv struct House {
     feed: Feed = Feed {}
     /// The call to the bar, while there is one.
     bar: Vec<scootkit.control.Call> = []
+    /// Where the bar listens; empty if there is no telling.
+    bar_at: str
     /// The bar's socket as it was before it was called.
     called: Published = Published {}
     /// Watches the directory of the bar's socket; -1 while there is no need.
@@ -78,9 +82,9 @@ priv fn warn(line: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("scootn
 
 priv fn stop<T>(code: u8, move why: str) -> T fails { Stopped } { fail Stopped { code, why } }
 
-priv fn now() -> Now needs { std.sys.Clock } {
+fn now() -> Now needs { std.sys.Clock } {
     let wall = std.sys.Clock.wall().ns
-    Now { at: std.perf.now_ns() / 1_000_000, wall: (std.num.max(wall, 0) / 1_000_000).to_u64() }
+    Now { at: std.sys.Clock.now() / 1_000_000, wall: (std.num.max(wall, 0) / 1_000_000).to_u64() }
 }
 
 /// The settings at `path`, or the built-in ones if there is no file.
@@ -104,32 +108,42 @@ priv fn run(o: Options) -> u8 needs { std.sys.Clock, std.sys.Stdio, std.sys.Fs, 
     let server = try { scootkit.control.Server.claim("scootnotify", scootkit.control.socket_path("scootnotify")?)? } catch {
         scootkit.control.Unusable { why } => return stop(1, why)?
     }
-    let h = House { link, s: Service {}, server, launcher: scootkit.proc.Launcher.new(), c: config.clone(), config: path.clone(), looks, ids: ids_path() }
+    let h = House.new(move link, move server, config, path, looks)?
+    try {
+        h.screen.push(Screen.open(config, look.look, o.font ?? "", scootkit.control.layout_gap() ?? USUAL_GAP)?)
+        h.s.headless = false
+        h.listen()
+    } catch { Blind { why } => warn(why) }
+    if refused != "" { h.s.post(refused_card(path, o.config, refused), mut h.link.conn, now()) }
+    let turn: scootkit.turn.Turn<Who> = scootkit.turn.Turn.new()
+    while h.settle()? {
+        h.expect(mut turn)
+        turn.wait(std.sys.Clock.now())
+        h.take(mut turn)
+    }
+    h.server.release()
+    h.link.close()
+    stop(1, "the bus went away")?
+}
+
+/// One that shows nothing yet.
+fn House.new(move link: dbus.Link, move server: scootkit.control.Server, c: Config, path: str, looks: str) -> House needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys, Zone } fails { Stopped } {
+    let h = House { link: move link, s: Service {}, server: move server, launcher: scootkit.proc.Launcher.new(), c: c.clone(), config: path.clone(), looks: looks.clone(), ids: ids_path(), bar_at: bar_path() }
     h.s.machine = scootkit.base.machine_id()
     if h.ids != "" {
         h.s.desk.ids = Ids.after(read_ids(std.sys.Fs.read(h.ids) ?? Vec<u8>.new()))
         h.write_ids()
     }
     h.wall = std.os.into_raw(scootkit.sys.timer() catch { _ => return stop(1, "no timer")? })
-    let start = now()
-    h.s.follow(config, start)
-    h.icons(config)
-    try {
-        h.screen.push(Screen.open(config, look.look, o.font ?? "", scootkit.control.layout_gap() ?? USUAL_GAP)?)
-        h.s.headless = false
-        h.listen()
-    } catch { Blind { why } => warn(why) }
-    if refused != "" { h.s.post(refused_card(path, o.config, refused), mut h.link.conn, start) }
-    let turn: scootkit.turn.Turn<Who> = scootkit.turn.Turn.new()
-    while h.settle()? {
-        h.expect(mut turn)
-        turn.wait(std.perf.now_ns())
-        while turn.next() is .Some((who, how)) { h.woke(who, how) }
-        while turn.due(std.perf.now_ns()) is .Some(who) { h.woke(who, 0) }
-    }
-    h.server.release()
-    h.link.close()
-    stop(1, "the bus went away")?
+    h.s.follow(c, now())
+    h.icons(c)
+    h
+}
+
+/// Hears whoever woke it.
+fn House.take(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone } {
+    while turn.next() is .Some((who, how)) { h.woke(who, how) }
+    while turn.due(std.sys.Clock.now()) is .Some(who) { h.woke(who, 0) }
 }
 
 priv fn House.icons(mut h: House, c: Config) {
@@ -139,7 +153,7 @@ priv fn House.icons(mut h: House, c: Config) {
 
 /// Takes in what came and sends what follows from it. False once the bus is
 /// gone.
-priv fn House.settle(mut h: House) -> bool needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, Kin } fails { Stopped } {
+fn House.settle(mut h: House) -> bool needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, Kin } fails { Stopped } {
     let t = now()
     while h.link.conn.next() is .Some(e) { h.s.hear(mut h.link.conn, e, t) }
     h.s.hurry(mut h.link.conn)
@@ -167,7 +181,7 @@ priv fn House.settle(mut h: House) -> bool needs { std.sys.Stdio, std.sys.Env, s
 /// Brings the screen up to the desk, and does what the user asked for there.
 priv fn House.show(mut h: House, t: Now) needs { std.sys.Stdio, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone } fails { scootui.shell.Lost } {
     if h.screen.len() == 0 { return }
-    let ns = std.perf.now_ns()
+    let ns = std.sys.Clock.now()
     if h.listening {
         h.listening = false
         h.screen[0].sh.read()?
@@ -247,7 +261,7 @@ priv fn House.mark(mut h: House, ns: u64) needs { std.sys.Env, std.os.Libc, scoo
     }
 }
 
-priv fn House.stop_seeking(mut h: House) needs { std.os.Libc } {
+fn House.stop_seeking(mut h: House) needs { std.os.Libc } {
     for c in h.seeking { c.close() }
     h.seeking.clear()
 }
@@ -282,7 +296,7 @@ priv fn House.listen(mut h: House) needs { std.sys.Stdio, std.sys.Env, std.os.Li
 }
 
 /// Reads what scoot tells.
-priv fn House.hear_scoot(mut h: House) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
+priv fn House.hear_scoot(mut h: House) needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
     while h.told.len() > 0 {
         let line = try { h.told[0].next_line(0)? } catch { std.os.Errno { code } => {
             if code == std.os.ETIMEDOUT { return }
@@ -291,7 +305,7 @@ priv fn House.hear_scoot(mut h: House) needs { std.sys.Fs, std.sys.Env, std.sys.
         let what: Told = if line is .Some(l) { if l.len() > MAX_TOLD { .Refused } else { read_told(l) } } else { .Refused }
         match what {
             .Toast(t) => {
-                let why = h.screen[0].pop(t.clone(), std.perf.now_ns())
+                let why = h.screen[0].pop(t.clone(), std.sys.Clock.now())
                 if why != "" { warn(why) }
             }
             .Reduce(on) => h.screen[0].reduce(on)
@@ -364,10 +378,10 @@ priv fn House.visit(mut h: House, id: u32, token: str, t: Now) needs { std.sys.E
 }
 
 /// Says what the next sleep is to end for.
-priv fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
     turn.clear()
     turn.on(h.link.socket, h.link.wants(), .Bus)
-    let (door, stalled) = h.server.expect(std.perf.now_ns())
+    let (door, stalled) = h.server.expect(std.sys.Clock.now())
     turn.on(door, scootkit.turn.IN, .Door)
     if stalled is .Some(ns) { turn.wake(.Stalled, ns) } else { turn.still(.Stalled) }
     for i in 0..h.server.len() {
@@ -380,9 +394,9 @@ priv fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { st
     turn.on(h.wall, scootkit.turn.IN, .Wall)
     if h.screen.len() > 0 {
         turn.on(h.screen[0].sh.wire.socket, scootkit.turn.IN, .Screen)
-        if h.screen[0].wakes(std.perf.now_ns(), now().wall) is .Some(ns) { turn.wake(.Redraw, ns) } else { turn.still(.Redraw) }
-        if h.screen[0].pane.wakes(std.perf.now_ns(), now().wall) is .Some(ns) { turn.wake(.Center, ns) } else { turn.still(.Center) }
-        if h.screen[0].toast_wakes(std.perf.now_ns()) is .Some(ns) { turn.wake(.Toast, ns) } else { turn.still(.Toast) }
+        if h.screen[0].wakes(std.sys.Clock.now(), now().wall) is .Some(ns) { turn.wake(.Redraw, ns) } else { turn.still(.Redraw) }
+        if h.screen[0].pane.wakes(std.sys.Clock.now(), now().wall) is .Some(ns) { turn.wake(.Center, ns) } else { turn.still(.Center) }
+        if h.screen[0].toast_wakes(std.sys.Clock.now()) is .Some(ns) { turn.wake(.Toast, ns) } else { turn.still(.Toast) }
         if h.told.len() > 0 { turn.on(h.told[0].socket(), scootkit.turn.IN, .Scoot) }
         turn.on(h.screen[0].frost.socket(), scootkit.turn.IN, .Frost)
         turn.on(h.screen[0].reader.socket(), scootkit.turn.IN, .Icons)
@@ -421,7 +435,7 @@ priv fn House.woke(mut h: House, who: Who, how: u32) needs { std.sys.Fs, std.sys
         }
         .Bar => h.hear_bar()
         // The one that is asked is no news.
-        .BarWatch => { if h.appeared() && !(h.feed.asking() && published(bar_path(), true) == h.called) { h.feed.appeared() } }
+        .BarWatch => { if h.appeared() && !(h.feed.asking() && published(h.bar_at, true) == h.called) { h.feed.appeared() } }
         // What these are for is done as the turn settles.
         .BarTime | .Card | .Hurry | .Redraw | .Center | .Toast | .Stalled | .Icons | .IconsTime => {}
         .Screen => h.listening = true
@@ -499,7 +513,7 @@ priv fn House.request(mut h: House, i: u64) needs { std.sys.Stdio, std.sys.Fs, s
                         h.screen[0].close_center()
                         ""
                     }
-                    .Some(.Toggle) => h.screen[0].toggle_center(ask, std.perf.now_ns())
+                    .Some(.Toggle) => h.screen[0].toggle_center(ask, std.sys.Clock.now())
                 }
                 if why == "" { h.screen[0].tell_center(mut h.said) } else { say_error(mut h.said, why) }
             }
@@ -527,7 +541,7 @@ priv fn ask_windows(wait: i32) -> Vec<Window> needs { std.sys.Env, std.os.Libc, 
 
 /// Reads the settings and the look again, or the look alone. What is refused
 /// leaves everything as it is.
-priv fn House.reload(mut h: House, look: bool, t: Now) needs { std.sys.Env, std.sys.Stdio, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Zone, secret.line.Pages } {
+priv fn House.reload(mut h: House, look: bool, t: Now) needs { std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Zone, secret.line.Pages } {
     let c = if look { h.c.clone() } else { try { settings(h.config)? } catch { Refused { why } => return say_error(mut h.said, why) } }
     if look && c.look && !(std.sys.Fs.exists("${h.looks}/look/notify.toml") ?? false) { return say_error(mut h.said, "no look layer is configured, refusing the look-scoped reload") }
     let d = try { dressed(c, h.config, h.looks, false)? } catch { Unread { why } => return say_error(mut h.said, why) }
@@ -540,19 +554,19 @@ priv fn House.reload(mut h: House, look: bool, t: Now) needs { std.sys.Env, std.
     }
     if h.screen.len() > 0 {
         let gap = if look { h.screen[0].gap } else { scootkit.control.layout_gap() ?? h.screen[0].gap }
-        h.screen[0].follow(c, .Some(d.look), gap, std.perf.now_ns())
+        h.screen[0].follow(c, .Some(d.look), gap, std.sys.Clock.now())
     }
     done(mut h.said)
     if look { h.said.clear(); h.said.push_str("{\"type\":\"ok\",\"scope\":\"look\"}\n") }
 }
 
 /// Runs what a rule asks for.
-priv fn House.start(mut h: House, j: Job) needs { std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
+priv fn House.start(mut h: House, j: Job) needs { std.sys.Clock, std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
     if j.argv.len() == 0 { return warn("a rule exec is empty") }
     h.launcher.reap()
     if h.launcher.len() >= MAX_RUNNING { return warn("not running `${j.argv[0]}`: ${MAX_RUNNING} rule children are still running") }
     let extra = ["SCOOTNOTIFY_APP=${j.app}", "SCOOTNOTIFY_SUMMARY=${j.summary}", "SCOOTNOTIFY_BODY=${j.body}", "SCOOTNOTIFY_URGENCY=${j.urgency.name()}", "SCOOTNOTIFY_CATEGORY=${j.category}", "SCOOTNOTIFY_DESKTOP_ENTRY=${j.entry}", "SCOOTNOTIFY_ID=${j.id}"]
-    let why = h.launcher.launch(j.argv, extra, std.perf.now_ns())
+    let why = h.launcher.launch(j.argv, extra, std.sys.Clock.now())
     if why != "" { warn(why) }
 }
 
@@ -570,7 +584,7 @@ priv fn House.dial(mut h: House, at: u64) -> bool needs { std.sys.Stdio, std.sys
     let calls = false
     while h.feed.call(at) is .Some(lines) {
         calls = true
-        let path = bar_path()
+        let path = h.bar_at.clone()
         h.called = published(path, true)
         if path == "" {
             h.bar_went(.Absent("no socket path"))
@@ -583,7 +597,7 @@ priv fn House.dial(mut h: House, at: u64) -> bool needs { std.sys.Stdio, std.sys
         if how is .Some(what) { h.bar_went(what) }
     }
     let wanted = h.feed.watches()
-    let dir = std.path.parent(bar_path()) ?? "/"
+    let dir = std.path.parent(h.bar_at) ?? "/"
     // One that was removed and made again is another: a watch hears nothing of
     // it, nor that the old one went, which our own socket in there keeps. While
     // a call is open the watch stays: a new one would look for the bar anew.
@@ -594,7 +608,7 @@ priv fn House.dial(mut h: House, at: u64) -> bool needs { std.sys.Stdio, std.sys
     if !wanted || h.watch >= 0 { return false }
     h.watches = published(dir, false)
     h.watch = scootkit.sys.watch(dir) ?? -1
-    if h.watch < 0 || !scootkit.sys.exists(bar_path()) { return false }
+    if h.watch < 0 || !scootkit.sys.exists(h.bar_at) { return false }
     h.feed.appeared()
     true
 }
@@ -622,7 +636,7 @@ priv fn House.hear_bar(mut h: House) needs { std.sys.Stdio, std.sys.Clock, std.s
             Reached.Lost(errno(code))
         } }
         // This one may be on its way out, and another in its place.
-        let there = published(bar_path(), true)
+        let there = published(h.bar_at, true)
         if there != h.called && (how is .Said(_) || there != Published {}) { h.feed.appeared() }
         h.bar_went(how)
     }
@@ -638,13 +652,12 @@ priv fn House.bar_went(mut h: House, how: Reached) needs { std.sys.Stdio, std.sy
 
 /// Whether the watch saw the bar's socket.
 priv fn House.appeared(mut h: House) -> bool needs { std.sys.Env, std.os.Libc } {
-    let path = bar_path()
     let d: [u8; 4096] = [0; 4096]
     let found = false
     loop {
         let got = std.os.Libc.read(h.watch, mut d) ?? 0
         if got <= 0 { break found }
-        if dbus.scan(d[0..got.to_u64()], base_name(path)) != .Nothing { found = true }
+        if dbus.scan(d[0..got.to_u64()], base_name(h.bar_at)) != .Nothing { found = true }
     }
 }
 

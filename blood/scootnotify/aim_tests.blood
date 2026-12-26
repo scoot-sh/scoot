@@ -1,0 +1,18 @@
+/// Where things are on the whole desk, beside where they are on their surface.
+namespace scootnotify
+
+priv const DESK: str = "{\"type\":\"outputs\",\"outputs\":[{\"name\":\"Z\",\"rect\":{\"x\":0,\"y\":0,\"width\":9,\"height\":9}},{\"name\":\"A\",\"rect\":{\"x\":100,\"y\":50,\"width\":1000,\"height\":800},\"usable\":{\"x\":100,\"y\":80,\"width\":1000,\"height\":770}}]}"
+
+priv fn stack_says(side: str, edge: str) -> str { "{\"type\":\"stack\",\"open\":true,\"output\":\"A\",\"side\":\"${side}\",\"edge\":\"${edge}\",\"margin\":[10,20,30,40],\"size\":[400,300],\"cards\":[{\"rect\":[1,2,30,40],\"id\":1}]}" }
+
+priv fn desk_says(side: str, edge: str, x: i64, y: i64) -> str { "{\"cards\":[{\"global\":[${x + 1},${y + 2},30,40],\"id\":1,\"rect\":[1,2,30,40]}],\"edge\":\"${edge}\",\"margin\":[10,20,30,40],\"open\":true,\"origin\":[${x},${y}],\"output\":\"A\",\"side\":\"${side}\",\"size\":[400,300],\"type\":\"stack\"}\n" }
+
+test "a card's place on the desk is told, from whichever corner its surface hangs" {
+    for (side, edge, x, y) in [("right", "top", 680i64, 90i64), ("left", "top", 140, 90), ("right", "bottom", 680, 520), ("left", "bottom", 140, 520)] {
+        let said = placed(stack_says(side, edge), DESK)
+        if said != desk_says(side, edge, x, y) { std.r#test.fail_msg(said) }
+    }
+    // scoot did not say: only what is known.
+    assert placed("{\"open\":true,\"cards\":[{\"rect\":[1,2,3,4],\"id\":1}]}", "") == "{\"cards\":[{\"id\":1,\"rect\":[1,2,3,4]}],\"open\":true}\n"
+    assert placed("no json", DESK) == "no json\n"
+}
