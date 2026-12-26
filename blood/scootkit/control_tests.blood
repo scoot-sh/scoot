@@ -62,10 +62,29 @@ test "a server that is out of files looks away from the door until it has rested
         // Each time for a second, and the door is there in the turn that opens it: nothing
         // would wake the next.
         for from in [5u64, 9] {
-            r.server.tired = true
+            r.server.door.tire()
             for at in [from * S, from * S + S / 2] { assert r.server.expect(at) == (-1, .Some((from + 1) * S)) }
-            assert r.server.expect((from + 1) * S) == (door, .None)
+            // And stays.
+            for at in [(from + 1) * S, (from + 1) * S + 1] { assert r.server.expect(at) == (door, .None) }
         }
+        r.close()
+    }
+}
+
+test "a door that rests and a client that takes nothing: the first of both wakes" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let r = room(move Limits { patience: 10 * S })?
+        let c = Call.to(r.path, "")?
+        r.server.accept()
+        r.owe(0)
+        let (door, end) = r.server.expect(5 * S)
+        assert door >= 0 && end == .Some(15 * S)
+        r.server.door.tire()
+        assert r.server.expect(6 * S) == (-1, .Some(7 * S)) && r.server.expect(7 * S) == (door, .Some(15 * S))
+        r.server.door.tire()
+        assert r.server.expect(14 * S + S / 2) == (-1, .Some(15 * S))
+        assert r.server.expect(15 * S) == (-1, .Some(15 * S + S / 2)) && r.server.len() == 0
+        c.close()
         r.close()
     }
 }

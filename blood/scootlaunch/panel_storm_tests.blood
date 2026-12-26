@@ -61,7 +61,7 @@ priv fn rig(p: Plan, move c: scootui.pretend.Compositor, ends: (i32, i32)) -> Ri
     let (beside, above) = scootlaunch.draw.room(look)
     let id = appear(mut sh, width + 2 * beside, height + 2 * above)?
     let ui = scootlaunch.ui.Ui.new(move entries, scootlaunch.history.History.new(), 0, rows, of, move line)
-    let app = App { kind: if bare { .Some(.Dmenu) } else { .None }, state: "", panel: scootlaunch.draw.Panel.new(move ui, look.clone(), scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [look.weight])?, kind, rows, width, height, if bare { "" } else { "Type to search" }) }
+    let app = App { kind: if bare { .Some(.Dmenu) } else { .None }, state: "", door: scootkit.door.Door.new(-1), panel: scootlaunch.draw.Panel.new(move ui, look.clone(), scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [look.weight])?, kind, rows, width, height, if bare { "" } else { "Type to search" }) }
     app.panel.nothing = if bare { "" } else { "No applications" }
     if bare { app.panel.prompt = .Some(scootlaunch.draw.Prompt { text: "> ", color: app.panel.look.foreground }) }
     Rig { plan: p.clone(), app, sh, id, turn: scootkit.turn.Turn.new(), c, ends }
@@ -80,11 +80,11 @@ priv fn Rig.close(mut r: Rig) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys,
 
 /// One turn of the loop, which finds something due at once and so never sleeps.
 priv fn Rig.pass(mut r: Rig) needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } fails { scootui.shell.Lost, No } {
-    r.app.before(mut r.sh, r.id, .None, mut r.turn)?
+    r.app.before(mut r.sh, r.id, mut r.turn)?
     r.c.obey()
     r.turn.wake(.Toggle, 0)
     r.turn.wait(0)
-    r.app.after(mut r.sh, r.id, .None, mut r.turn)?
+    r.app.after(mut r.sh, r.id, mut r.turn)?
 }
 
 /// The time goes by; the panel turns as often as it asks to.

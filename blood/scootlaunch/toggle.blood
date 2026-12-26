@@ -62,11 +62,13 @@ priv fn refusal(why: scootkit.claim.Why, path: str) -> str {
     }
 }
 
-/// Whether somebody of ours came and said to close.
-pub fn Claim.closed(c: Claim) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
-    let from = std.os.SockAddrIn { len: 0, family: 0, port: 0, addr: 0, zero: [0; 120] }
-    let len = std.os.SockLen { len: 128 }
-    let raw: i32 = std.os.Libc.accept(c.listener, mut from, mut len) catch { std.os.Errno { .. } => return false }
+/// Whether somebody of ours came to `door` and said to close.
+pub fn closed(mut door: scootkit.door.Door) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    let raw: i32 = match door.knock() {
+        .In(fd) => fd
+        .Nobody => return false
+        .Full => { door.tire(); return false }
+    }
     let fd = std.os.from_raw(raw)
     defer std.os.close_quiet(move fd)
     let ours = try { let who = std.os.unix_peer(fd)?.uid(); std.os.current_euid() is .Some(me) && me == who } catch { std.os.Errno { .. } => false }

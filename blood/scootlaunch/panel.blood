@@ -42,6 +42,8 @@ struct App {
     looks: u64 = 0
     /// What is to be started, while its token is on the way.
     job: Option<scootlaunch.start.Job> = .None
+    /// Where the next launcher says to close; nobody does for a list of lines.
+    door: scootkit.door.Door
 }
 
 pub fn open(a: scootlaunch.args.Args) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
@@ -123,10 +125,11 @@ priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, mut claim: Option<scootla
     let (text, note) = scootui.fonts.open(scootui.fonts.Wish { given: a.value(.Font) ?? config.font, file: look.font_file.clone(), family: look.font_family.clone(), weight: look.weight })?
     if note != "" { scootlaunch.start.warn(note) }
     let prompt: Option<scootlaunch.draw.Prompt> = if bare { .Some(scootlaunch.draw.Prompt { text: a.value(.PromptOnly) ?? a.value(.Prompt) ?? "> ", color: if scootlaunch.look.color(a, .PromptColor) is .Some((c, _)) { c } else { look.foreground } }) } else { .None }
-    let app = App { kind, state: places.state.clone(), panel: scootlaunch.draw.Panel.new(move ui, move look, move text, if bare { .Bare } else { .Rich }, rows, width, height, hint) }
+    let door = scootkit.door.Door.new(if claim is .Some(c) { c.listener } else { -1 })
+    let app = App { kind, door, state: places.state.clone(), panel: scootlaunch.draw.Panel.new(move ui, move look, move text, if bare { .Bare } else { .Rich }, rows, width, height, hint) }
     app.panel.nothing = if bare { "" } else { nothing }
     app.panel.prompt = move prompt
-    app.drive(mut sh, id, claim)?
+    app.drive(mut sh, id)?
     app.leave(mut sh, id, mut claim)
     // The panel goes before anything else is done, so that the focus is free.
     sh.close(id)
@@ -176,19 +179,19 @@ priv fn print(said: [u8], what: str) -> u8 needs { std.os.Libc } {
     0
 }
 
-priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, id: u32, claim: Option<scootlaunch.toggle.Claim>) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, dbus.sys.Sys } fails { No, scootui.shell.Lost } {
+priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, id: u32) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, dbus.sys.Sys } fails { No, scootui.shell.Lost } {
     let turn: scootkit.turn.Turn<Source> = scootkit.turn.Turn.new()
     // Until it has a size this is for the compositor to be slow.
     turn.wake(.Asking, std.sys.Clock.now() + PATIENCE_MS.to_u64() * 1_000_000)
     while a.end == .Not {
-        a.before(mut sh, id, claim, mut turn)?
+        a.before(mut sh, id, mut turn)?
         turn.wait(std.sys.Clock.now())
-        a.after(mut sh, id, claim, mut turn)?
+        a.after(mut sh, id, mut turn)?
     }
 }
 
 /// Draws, and says in `turn` what to wait for.
-fn App.before(mut a: App, mut sh: scootui.shell.Shell, id: u32, claim: Option<scootlaunch.toggle.Claim>, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+fn App.before(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
     let now = std.sys.Clock.now()
     // With the second time that it may draw, the first picture has been on screen.
     if a.looks < 2 && sh.may(id) { a.looks += 1 }
@@ -205,19 +208,21 @@ fn App.before(mut a: App, mut sh: scootui.shell.Shell, id: u32, claim: Option<sc
     turn.still(.Idle)
     if a.looks > 1 && sh.owes_keymap() { turn.wake(.Idle, now) }
     turn.on(sh.wire.socket, scootkit.turn.IN, .Wire)
-    if claim is .Some(c) { turn.on(c.listener, scootkit.turn.IN, .Toggle) }
+    let (door, opens) = a.door.expect(now)
+    turn.on(door, scootkit.turn.IN, .Toggle)
+    if opens is .Some(at) { turn.wake(.Toggle, at) } else { turn.still(.Toggle) }
     turn.still(.Repeat)
     if sh.wakes() is .Some(at) { turn.wake(.Repeat, at) }
 }
 
 /// Acts on what came, and on what is due.
-fn App.after(mut a: App, mut sh: scootui.shell.Shell, id: u32, claim: Option<scootlaunch.toggle.Claim>, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, dbus.sys.Sys } fails { No, scootui.shell.Lost } {
+fn App.after(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, dbus.sys.Sys } fails { No, scootui.shell.Lost } {
     let idle = true
     while turn.next() is .Some((who, _)) {
         idle = false
         match who {
             .Wire => sh.read()?
-            .Toggle => if claim is .Some(c) && c.closed() { a.end = .Gone(1); return }
+            .Toggle => if scootlaunch.toggle.closed(mut a.door) { a.end = .Gone(1); return }
             .Repeat | .Error | .Asking | .Frame | .Idle => {}
         }
     }

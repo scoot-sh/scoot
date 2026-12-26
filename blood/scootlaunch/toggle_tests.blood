@@ -6,16 +6,17 @@ test "the second closes the first, and the next has the display to itself" {
             // Short: `blood test` has a long folder of its own, and a socket's path ends at 107.
             let path = "${d}/w.sock"
             let .Some(first) = claim(path)? else { assert false; return }
-            assert !first.closed()
+            let door = scootkit.door.Door.new(first.listener)
+            assert !closed(mut door)
             assert claim(path)? is .None
-            assert first.closed() && !first.closed()
+            assert closed(mut door) && !closed(mut door)
             // A stranger's word, and none at all, close nothing.
             for word in ["open!\n", "close", ""] {
                 let fd = std.os.unix_connect(path)?
                 let raw = std.os.into_raw(move fd)
                 if word != "" { let _ = scootkit.sys.Sys.send(raw, std.bytes.of_str(word), 0)? }
                 std.os.close_quiet(std.os.from_raw(raw))
-                assert !first.closed()
+                assert !closed(mut door)
             }
             first.release()
             assert !(std.sys.Fs.exists(path)?)
@@ -45,6 +46,25 @@ test "what is in the way is not removed, and one who holds the lock and is silen
                 assert std.sys.Clock.now() == 2_000_000_000
             }
             std.os.close_quiet(move held)
+        }?
+    }
+}
+
+test "with no descriptor left the door rests, and who waited there still closes the panel" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("t") { d =>
+            let path = "${d}/w.sock"
+            let .Some(first) = claim(path)? else { assert false; return }
+            let door = scootkit.door.Door.new(first.listener)
+            assert claim(path)? is .None
+            // Numbers from 3 on are refused: 0 to 2 are always there.
+            let had = scootkit.sys.have_files(3)
+            let early = closed(mut door)
+            let _ = scootkit.sys.have_files(had)
+            assert had > 3 && !early
+            assert door.expect(5) == (-1, .Some(1_000_000_005)) && door.expect(1_000_000_005) == (first.listener, .None)
+            assert closed(mut door)
+            first.release()
         }?
     }
 }

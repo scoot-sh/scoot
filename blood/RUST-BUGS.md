@@ -187,6 +187,7 @@ in e1c2ab9c6, as `blood/*.md`.
 | L8 | The switcher shows fewer cards than there is room for at 1.5 | read | `switcher.rs` |
 | L9 | An empty `XDG_CONFIG_HOME` gives a path in the current folder | read | |
 | L10 | `a\\\\;b` in a list is read as an escaped semicolon. **Blood does the same** | read | |
+| L11 | With no descriptor left, a second launcher that says to close keeps the open panel busy: a whole processor core until there is one again | live (`bench/door.py`) | `socket.rs` `accept_close`: any error is "nobody there", and `poll` returns at once |
 
 ## scootnotify
 
