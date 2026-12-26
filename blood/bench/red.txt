@@ -101,6 +101,7 @@ needs compositor/far-tools.sh (nix, for wayvnc, wtype and wlrctl): bash composit
 needs card/gpu-absent.py (a compiler and Mesa): bash no-card.sh python3 $HERE/card/gpu-absent.py $OLD/scoot $IT/scoot
 needs card/gpu-outputs.py (REFUSE_SO and a GPU): bash no-card.sh python3 $HERE/card/gpu-outputs.py $OLD/scoot $IT/scoot
 needs card/seat.py (STANDIN_SO, which card/standin/make.sh builds): MSG=$PROGRAMS/scoot python3 card/seat.py $IT/scoot pointing two plugs
+needs card/seat-soak.py (STANDIN_SO, as for seat.py): MSG=$PROGRAMS/scoot python3 card/seat-soak.py $IT/scoot 2
 needs card/seat-talk.py (STANDIN_SO): python3 card/seat-talk.py $OLD/scoot $IT/scoot
 needs card/vkms-colors.py (vkms, root and REFUSE_SO): python3 card/vkms-colors.py $IT/scoot
 needs card/vkms-hostile.py (vkms, root and REFUSE_SO): python3 card/vkms-hostile.py $IT/scoot 1
@@ -125,6 +126,7 @@ verdict ctl/live.pl: perl ctl/live.pl --quick $OLD/scoot $IT/scoot $(command -v 
 verdict ctl/same.sh: PROBE_RUST=$RUST/ctl-probe bash ctl/same.sh 1 200 $PROGRAMS/ctl-probe $IT/ctl-probe
 # [several programs]
 verdict compositor/at-rest.py: ONLY=list python3 compositor/at-rest.py $PROGRAMS/scoot $IT/scootbar $IT/scootnotify $IT/scootlaunch
+verdict hostile/soak.py: python3 hostile/soak.py $IT $PROGRAMS/lock-check 1
 verdict hostile/wrong-start.py: python3 hostile/wrong-start.py $HOST/scoot $IT
 verdict hostile/wrong-settings.py: python3 hostile/wrong-settings.py $TREE $OLD $IT notify.toml
 verdict hostile/door.py: python3 hostile/door.py $PROGRAMS/scoot scoot=$IT/scoot bar=$IT/scootbar notify=$IT/scootnotify bg=$IT/scootbg looks=$IT/scootlaunch panel=$IT/scootlaunch
@@ -226,6 +228,7 @@ counts compositor/xwayland-cost.sh
 helps bar/air.py
 helps leaves.py
 helps stopped.py
+helps growth.py
 helps as-other.sh
 helps wallpaper/bg-any.pl
 helps wallpaper/bg-curl

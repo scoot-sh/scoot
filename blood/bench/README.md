@@ -7,7 +7,7 @@ touches your session, or asks this machine's PAM.
 | You changed | Look in | Begin with |
 |---|---|---|
 | the compositor | `compositor/` | `compositor-compare.sh` (pictures, answers), `compositor-talk.py` (what clients are told), `compositor-words.pl` (the control socket), `xwayland-compare.sh` |
-| screens, seat, GPU | `card/` | `seat.py` with `standin/`, a machine that is pretended; `vkms-screens.py`, a card that only the kernel pretends; `gpu-outputs.py` |
+| screens, seat, GPU | `card/` | `seat.py` and `seat-soak.py` with `standin/`, a machine that is pretended; `vkms-screens.py`, a card that only the kernel pretends; `gpu-outputs.py` |
 | the bar | `bar/` | `parity.sh` (pictures), `bar-words.pl` (command lines), `bus-modules.py`, `popups.py` |
 | notifications | `notify/` | `notify.sh`, `notify-center.sh`, `notify-look.sh` |
 | the launcher, icons | `launch/` | `launch.py` (what it finds), `launch-panel.py` (pictures), `launch-ends.py`, `svg-icons.py` |
@@ -17,7 +17,7 @@ touches your session, or asks this machine's PAM.
 | `scoot msg`, `scoot-ipc` | `ctl/` | `cli.pl`, `live.pl`, `codec.sh` |
 | packages, versions, the order of functions | `package/` | `package.sh`, `version.sh`, `distro.sh`, `order.py` |
 | D-Bus, the portal, or anything's speed | `speed/` | `all-speed.py` (the table of `../SPEED.md`), `speed.py` (time, memory and size of every program), `app-cost.py`, `blend.py` (a frame), `build-times.py` (building and testing, against Rust), `dbus.sh`, `portal.sh`, `ends.sh` (signals), `parity.py` (names of everything), `last-lines.py` (rows of `../PARITY.md` that no test holds) |
-| what files, clients and buses can do to a program | `hostile/` | `run.sh BIN`, `door.py` (a program with no descriptor left), `stuck-disk.py` (a disk that does not answer), `wrong-start.py` and `wrong-settings.py` (a wrong line in a settings file) |
+| what files, clients and buses can do to a program | `hostile/` | `run.sh BIN`, `soak.py` (does a desktop that is used for hours grow), `door.py` (a program with no descriptor left), `stuck-disk.py` (a disk that does not answer), `wrong-start.py` and `wrong-settings.py` (a wrong line in a settings file) |
 
 `probes/` has small programs, in Blood and Rust, that the scripts run where no whole program would do.
 
@@ -27,6 +27,6 @@ says which test notices, `mutants` makes new ones, `walks.sh` holds our prover a
 `pretended.sh` refuses a locker that would ask the real PAM, `soft-gl.sh` draws with the processor, `outside-numbers.py` finds arithmetic that a number from outside could make trap, `names.py` says whether a script or page is named that is not there.
 `red-test.sh` shows that each script with a verdict can end badly; `red.txt` says how each is run, and a new script needs its line there. With `--good` it holds Blood's programs (`good-programs.sh`) against Rust's (`rust-now.sh`)
 with all of them in one go; `wanted.txt` lists what differs on purpose.
-`verdict.sh`, `verdict.py` and `stopped.py` hold what they share: whether a program is there, how a comparison is told, and that
-nothing goes on when a script is ended. Run what draws with a GPU
+`verdict.sh`, `verdict.py`, `growth.py` and `stopped.py` hold what they share: whether a program is there, how a comparison is told,
+whether a count rises over hours, and that nothing goes on when a script is ended. Run what draws with a GPU
 through `no-card.sh` on a machine that somebody uses.
