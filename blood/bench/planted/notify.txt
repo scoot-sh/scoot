@@ -434,7 +434,7 @@ if y < 0 || y > on.height { return }
 >>>>
 
 <<<< scootui/draw/lean.blood  # the letters drawn are kept
-    t.glyphs = []
+    t.forget()
     scootui.draw.release.bytes(std.mem.take(mut t.coverage))
 ====
     scootui.draw.release.bytes(std.mem.take(mut t.coverage))
