@@ -90,8 +90,10 @@ pub struct Popup {
     /// surface takes it, and once its parent is gone.
     pub parent: u32
     pub plan: Positioner
-    /// Beside its parent's geometry.
+    /// Beside its parent's geometry, and the place it was told last: it goes
+    /// there with the commit that answers, so old content is never seen there.
     pub place: Rect = Rect {}
+    pub told: Rect = Rect {}
     pub geometry: Rect = Rect {}
     pub phase: Phase = .New
     pub grabs: bool = false
@@ -243,19 +245,20 @@ fn World.refit_popups(mut w: World) {
         let .Some(base) = base_of(w, i) else { continue }
         if !base.seen { continue }
         let place = fitted(w, i, base)
-        if place != w.popups[i].place { tell_place(mut w, i, place, .None) }
+        if place != w.popups[i].told { tell_place(mut w, i, place, .None) }
     }
 }
 
 priv fn tell_place(mut w: World, i: u64, place: Rect, token: Option<u32>) {
-    w.popups[i].place = place
+    w.popups[i].told = place
+    if !(w.popups[i].phase is .Shown) { w.popups[i].place = place }
     let (c, s) = (w.popups[i].client, w.popups[i].surface)
     let (to, xdg) = (w.to(c, w.popups[i].popup), w.to(c, w.clients[c].surfaces[s].xdg))
     if token is .Some(t) { scoot.xdg_popup.send_repositioned(mut w.clients[c].out, to, t) }
     scoot.xdg_popup.send_configure(mut w.clients[c].out, to, narrow(place.x0), narrow(place.y0), narrow(place.width()), narrow(place.height()))
     let serial = w.next_serial()
     scoot.xdg_surface.send_configure(mut w.clients[c].out, xdg, serial)
-    w.ask(c, s, Asked { serial, w: place.width(), h: place.height() })
+    w.ask(c, s, Asked { serial, x: place.x0, y: place.y0, w: place.width(), h: place.height() })
 }
 
 /// What was added up from clients' numbers is brought back to where a few more
@@ -274,6 +277,13 @@ pub fn World.popup_commit(mut w: World, c: u32, s: u32) {
         w.popups[i].phase = if has { .Shown } else { .New }
         w.moved = true
         if !has { w.start_over(c, s) }
+    }
+    if has && w.clients[c].surfaces[s].acked is .Some(a) {
+        let place = Rect.sized(a.x, a.y, a.w, a.h)
+        if place != w.popups[i].place {
+            w.popups[i].place = place
+            w.moved = true
+        }
     }
 }
 
