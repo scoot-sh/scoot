@@ -10,8 +10,10 @@ one of the functions of twin_wanted.py, each with its reason and never a whole k
 A session that fails is shortened to the fewest steps that still fail in the same place,
 and printed; KEEP=FILE keeps those as lines of JSON, and REPLAY=FILE plays such lines.
 SECONDS=N ends after that long, JOBS=N plays so many at once, WHOLE=1 does not shorten,
-SHOW=1 counts the wanted differences, PICTURES=DIR keeps both pictures of the last failure. Outputs come and go only when RUST is built
-with debug assertions ($SCOOT_TEST_HOTPLUG). Ends with 1 if any session differed."""
+SHOW=1 counts the wanted differences, TALLY=1 says in how many sessions each place differed,
+TRACE=WORDS prints what has one of these words in its name after each step, PICTURES=DIR keeps
+both pictures of the last failure. Outputs come and go only when RUST is built with debug
+assertions ($SCOOT_TEST_HOTPLUG); else those steps are left out. Ends with 1 if any session differed."""
 import base64, collections, concurrent.futures, hashlib, importlib.util, json, os, socket, struct, subprocess, sys, time, zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
@@ -175,7 +177,7 @@ shorten.end = 1e99
 
 
 def one(rust, blood, seed, session=None):
-    screens, steps = session or twin_steps.session(seed); count = collections.Counter(); idle = []; found = play(rust, blood, screens, steps, count, idle)
+    screens, steps = session or twin_steps.session(seed); steps = steps if one.plugs else [s for s in steps if s[1] != 'plug']; count = collections.Counter(); idle = []; found = play(rust, blood, screens, steps, count, idle)
     if found: steps = [s for i, s in enumerate(steps[:found[0]]) if i not in idle]; found = len(steps), found[1]
     if found and not session and not os.environ.get('WHOLE'): steps, found = shorten(rust, blood, screens, steps, found)
     return seed, screens, steps, found, count
@@ -187,7 +189,12 @@ def main():
     shorten.end = end + 15
     jobs = [(s, None) for s in range(first, first + n)]
     if 'REPLAY' in os.environ: jobs = [(x['seed'], (x['screens'], x['steps'])) for x in map(json.loads, open(os.environ['REPLAY']))]
+    # A Rust program that knows no plugs plays without them, and says so.
+    try: probe = Side(rust, 1); probe.plugged('+'); plugs = len(probe.w.ask(type='outputs')['outputs']) > 1; probe.end()
+    except Exception as e: sys.exit(f'BAD  {rust} does not play: {type(e).__name__} {e}')
+    if not plugs: print('without outputs that come and go: RUST was built without debug assertions')
     bad, done, wanted, tally = 0, 0, collections.Counter(), {}; keep = open(os.environ['KEEP'], 'a') if 'KEEP' in os.environ else None
+    one.plugs = plugs
     def work(job): return one(rust, blood, *job) if time.time() < end else None
     with concurrent.futures.ThreadPoolExecutor(int(os.environ.get('JOBS', 1))) as pool:
         for r in pool.map(work, jobs):

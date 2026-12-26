@@ -1,5 +1,5 @@
 <<<< scoot/seat.blood  # who had the pointer went with a button down, and the next one hears it go up
-    if !s.buttons.is_empty() { s.press_bare = true }
+    if !s.buttons.is_empty() && !passing { s.press_bare = true }
 ====
 >>>>
 
@@ -195,9 +195,9 @@ fn World.unpen(mut w: World, gone: Spot) { for i in 0..w.pens.len() { if w.pens[
 >>>>
 
 <<<< scoot/wheel.blood  # part of a click is told as none
-                if to.version >= 8 { scoot.wl_pointer.send_axis_value120(mut w.clients[at.client].out, to, axis, t.fine) } else if t.fine / 120 != 0 { scoot.wl_pointer.send_axis_discrete(mut w.clients[at.client].out, to, axis, t.fine / 120) }
+else if clicks[axis] != 0 {
 ====
-                if to.version >= 8 { scoot.wl_pointer.send_axis_value120(mut w.clients[at.client].out, to, axis, t.fine) } else if t.fine / 120 != 1 { scoot.wl_pointer.send_axis_discrete(mut w.clients[at.client].out, to, axis, t.fine / 120) }
+else if clicks[axis] != 1 {
 >>>>
 
 <<<< scoot/drag.blood  # what is said of a drag that went on reaches its source
@@ -227,4 +227,59 @@ fn World.unpen(mut w: World, gone: Spot) { for i in 0..w.pens.len() { if w.pens[
 <<<< scoot/window.blood  # a window that wants to cover another output sends the one with the keyboard there
     if w.layout.focused_window() != .Some(scoot_core.WindowId { n: w.windows[i].id }) || w.layout.focused_output() == .Some(to) { return }
 ====
+>>>>
+
+<<<< scoot/wheel.blood  # what is left of a click is lost
+.notches[axis] = n % 120
+====
+.notches[axis] = 0
+>>>>
+
+<<<< scoot/wheel.blood  # what is left of a click outlives the fingers
+        if wheel.turns[axis].stop { w.clients[at.client].surfaces[at.surface].notches[axis] = 0 }
+====
+>>>>
+
+<<<< scoot/popup.blood  # a menu of a window that is out of sight is pushed to an edge
+    if !base.seen { return w.popups[i].plan.place() }
+====
+>>>>
+
+<<<< scoot/popup.blood  # a fullscreen window beside the focused one has its menus over the panels
+ && w.layout.fullscreen_on(core_id(w.windows[k].output)) == .Some(scoot_core.WindowId { n: w.windows[k].id })
+====
+>>>>
+
+<<<< scoot/window.blood  # a window that shows nothing keeps the size it had
+        w.windows[i].geometry = Rect {}
+====
+>>>>
+
+<<<< scoot/window.blood  # a dialog larger than the room there is now is not asked to fit it
+            w.windows[i].learned = .None
+            w.moved = true
+====
+>>>>
+
+<<<< scoot/seat.blood  # a press on the window of a menu closes it
+h.spot.client == w.popups[i].client { if h.popup { return } } else {
+====
+h.popup && h.spot.client == w.popups[i].client { return } else {
+>>>>
+
+<<<< scoot/seat.blood  # a menu that was pressed open cannot be dragged into
+    if !w.seat.press_bare && w.menu() is .Some(i) && w.popups[i].client == w.seat.press_client { return false }
+====
+>>>>
+
+<<<< scoot/seat.blood  # a part that goes while a menu is dragged through takes the pointer from everybody
+        let passing = s.press_client == spot.client && s.pressed != spot
+====
+        let passing = false
+>>>>
+
+<<<< scoot/seat.blood  # a menu that goes under a pressed pointer hands the release to who is below
+ || w.seat.press_client != NONE && !w.has_id(w.seat.pointer) { true }
+====
+ { true }
 >>>>
