@@ -479,3 +479,13 @@ if !s.toasts.allows(source) { return .Ok { locked: s.world.guard.is_shut() } }
 ====
 if !s.toasts.allows(source) { return .Ok { locked: false } }
 >>>>
+
+<<<< scoot-greet/trim.blood  # the list of people is still where it was over the window before
+    g.trim.menu_at = scootui.draw.geom.NONE
+====
+>>>>
+
+<<<< scoot-greet/trim.blood  # so is the list of sessions
+    g.trim.listed_at = scootui.draw.geom.NONE
+====
+>>>>

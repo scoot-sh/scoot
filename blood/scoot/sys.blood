@@ -198,15 +198,21 @@ pub extern service Rescue {
     fn give_up(code: i32) = "_exit"
 }
 
+/// Bounded: `size` is 64 KB or more.
 @c_fn("scoot_sigbus", signal_safe: true)
 pub fn on_sigbus(_signal: i32, fault: Fault, _context: u64) needs { Rescue } {
     // Only BUS_ADRERR is a missing page; anything else, or anywhere else, is
     // our own mistake and would come back.
     if fault.code != 2 || fault.address < 0x2000_0000_0000 || fault.address >= 0x2900_0000_0000 { Rescue.give_up(135) }
-    // Private, anonymous, in place of what is there; 64 KB, which is whole
-    // pages whatever their size.
-    let page = Rescue.remap(fault.address & 0xffffffffffff0000, std.ffi.CSize.from_u64(65_536), 3, 0x32, -1, 0)
-    if page.raw() == 0xffffffffffffffff { Rescue.give_up(135) }
+    // Private, anonymous, in place of what is there, with no room set aside. 64 KB are whole
+    // pages, but of a file with huge ones the kernel gives up only a whole one, and its size
+    // is not told here: up to 1 GB, as a pool has 2.
+    let size: u64 = 65_536
+    while size <= 0x4000_0000 {
+        if Rescue.remap(fault.address / size * size, std.ffi.CSize.from_u64(size), 3, 0x4032, -1, 0).raw() != 0xffffffffffffffff { return }
+        size *= 2
+    }
+    Rescue.give_up(135)
 }
 
 pub extern service Mine {
@@ -247,8 +253,8 @@ priv fn Map.made(fd: i32, size: u64, place: u64, writes: bool) -> Map needs { Sy
 }
 
 pub fn Map.drop(m: Map) needs { Sys } {
-    // With what the handler may have put past its end.
-    if m.size > 0 { let _ = Sys.munmap(m.at, std.ffi.CSize.from_u64((m.size + 65_535) / 65_536 * 65_536)) }
+    // The whole place: the last page may be a huge one, and the handler may have put some past the end.
+    if m.size > 0 { let _ = Sys.munmap(m.at, std.ffi.CSize.from_u64(PLACE)) }
 }
 
 /// Fills `into` from `offset`. False when that is not all in the pool.

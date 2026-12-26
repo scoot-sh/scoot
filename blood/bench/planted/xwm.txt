@@ -117,3 +117,30 @@ if w.picks.held[j].pick == k {
 if false {
 >>>>
 
+<<<< scoot-xwm/pick.blood  # a large copy to the screen takes its events
+    if window == w.root { events = ON_ROOT } else if index(w, window)
+====
+    if index(w, window)
+>>>>
+
+<<<< scoot-xwm/pick.blood  # what was heard of a window is not given back after a large copy
+    if parts { watch(mut w, asker) }
+====
+>>>>
+
+<<<< scoot-xwm/wire.blood  # a client is believed about what the server did
+    if forged && kind != 18 && kind != 31 && kind != 33 { return .Other }
+====
+>>>>
+
+<<<< scoot-xwm/wm.blood  # this program's own windows are taken for a client's
+id == w.root || id & ~w.mask == w.base }
+====
+id == w.root }
+>>>>
+
+<<<< scoot-xwm/wm.blood  # the keys that are down count as a number when a client sent them
+if m[0] & 0x7f != KEYS_DOWN {
+====
+if m[0] != KEYS_DOWN {
+>>>>

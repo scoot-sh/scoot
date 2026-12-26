@@ -63,6 +63,8 @@ A list where `config.toml` has a table (`scroll = [60]`, `autostart = []`) costs
 by their order in its source.
 `bench/hostile/wrong-settings.py` gives every setting of the four files 28 wrong values each, in both programs: 16,652 in all, and in none
 does Blood use less of the file or say less than Rust, but for such lists.
+`launch.toml` has to be a file, as `bar.toml` has in both: a pipe is refused, also as `--config <(…)`, which Rust's reads
+(and waits for a FIFO for ever: RUST-BUGS.md, L13). `scoot look install` hands curl every address of a host, not the lowest alone (T18).
 Refusals name the line wherever the key stands in one place; Rust's do not for a wrong word or a number out of range.
 `notify.toml`'s and `launch.toml`'s name the file too.
 Where the scripts of `bench/` hold Blood against Rust, `bench/wanted.txt` has these differences line by line: any other is a fault, and so is none.

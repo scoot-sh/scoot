@@ -28,13 +28,16 @@ pub fn placed(reply: str, outputs: str) -> str {
     out.to_str() ?? reply.clone()
 }
 
+/// Whether a number can be a place: sums of such go nowhere near what 64 bits hold.
+priv fn near(x: i64) -> bool { x >= -1_000_000_000 && x <= 1_000_000_000 }
+
 priv fn quad(n: std.json.DocNode) -> Option<[i64; 4]> {
     if !n.is_array() || n.len() < 4 { return .None }
     let r: [i64; 4] = [0; 4]
     for i in 0..4 {
         let .Some(v) = n.at(i) else { return .None }
         let .Some(x) = v.as_i64() else { return .None }
-        if x > 1_000_000_000 || x < -1_000_000_000 { return .None }
+        if !near(x) { return .None }
         r[i] = x
     }
     .Some(r)
@@ -49,7 +52,7 @@ priv fn area(output: std.json.DocNode) -> Option<[i64; 4]> {
         let i: u64 = 0
         for side in ["x", "y", "width", "height"] {
             let n: Option<i64> = if v.get(side) is .Some(s) { s.as_i64() } else { Option<i64>.None }
-            if n is .Some(x) && x.abs() <= 1_000_000_000 { r[i] = x } else { whole = false }
+            if n is .Some(x) && near(x) { r[i] = x } else { whole = false }
             i += 1
         }
         if whole && (name == "rect" || r[2] > 0 && r[3] > 0) { return .Some(r) }
@@ -64,6 +67,7 @@ priv fn origin_of(reply: std.json.DocNode, outputs: std.json.DocNode) -> Option<
     let .Some(margin) = quad(m) else { return .None }
     let (.Some(w), .Some(h)) = (size.at(0), size.at(1)) else { return .None }
     let (width, height) = (w.as_i64() ?? 0, h.as_i64() ?? 0)
+    if !near(width) || !near(height) { return .None }
     let .Some(all) = outputs.get("outputs") else { return .None }
     let next = all.elems()
     while next.next(all) is .Some(o) {

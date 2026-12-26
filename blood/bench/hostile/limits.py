@@ -8,7 +8,7 @@ import atexit, ctypes, os, resource, select, shutil, signal, subprocess, sys, te
 ROOM = 1 << 30
 ONLY = os.environ.get('ONLY', '')
 SEED = int(os.environ.get('SEED') or 1)
-counts = {'ok': 0, 'BAD': 0}
+counts = {'ok': 0, 'BAD': 0, 'not run': 0}
 
 
 # Who is stopped cleans up too.
@@ -17,6 +17,10 @@ signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
 
 class Slow(str):
     """A fault that a busy machine may have made."""
+
+
+class NotRun(Exception):
+    """The machine lacks what a case needs, and why."""
 
 
 def hold():
@@ -82,6 +86,7 @@ def case(name, play):
     if ONLY and not any(o in name for o in ONLY.split(',')): return
     for again in (False, True):
         try: faults, said = play()
+        except NotRun as e: counts['not run'] += 1; print(f'not run {name}: {e}', flush=True); return
         except Exception as e: faults, said = [f'the case itself broke: {type(e).__name__}: {e}'], ''
         if again or not faults or not all(isinstance(f, Slow) for f in faults): break
     word = 'BAD' if faults else 'ok'
@@ -90,9 +95,9 @@ def case(name, play):
 
 
 def finish():
-    """The last line and the exit code. That nothing ran is a fault too."""
-    print(f'    {counts["ok"]} ok, {counts["BAD"]} BAD', flush=True)
-    sys.exit(1 if counts['BAD'] or not counts['ok'] else 0)
+    """The last line and the exit code. That nothing ran is a fault too, but 75 where the machine lacks what all of it needs."""
+    print(f'    {counts["ok"]} ok, {counts["BAD"]} BAD' + (f', {counts["not run"]} not run' if counts['not run'] else ''), flush=True)
+    sys.exit(1 if counts['BAD'] or not any(counts.values()) else 0 if counts['ok'] else 75)
 
 
 if __name__ == '__main__':
