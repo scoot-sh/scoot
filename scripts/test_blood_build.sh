@@ -62,4 +62,14 @@ try "mended" 0 "one third two third one third "
 ../scripts/blood-build --quick one >"$dir/out" 2>&1 || { bad=1; cat "$dir/out"; }
 [ "$("$dir/stores/quick/bin/one" 2>&1)" = "one third" ] && ! cmp -s "$dir/stores/quick/bin/one" "$dir/stores/programs/bin/one" && [ ! -e "$dir/stores/quick/bin/the-second" ] &&
     echo "ok: --quick, one of them, beside the shipped ones" || { bad=1; echo "FAILED: --quick"; }
+# With the store of this checkout Blood builds these sources for another one too, and ends with 0.
+mkdir "$dir/other"
+cp -r "$dir/blood" "$dir/nix" "$dir/scripts" "$dir/other/"
+cd "$dir/other/blood"
+sed -i.old 's/third/other/' both/word.blood
+try "a store made for another checkout, and what came of it is gone" 1 "two third one third " one
+grep -q "made for another checkout" "$dir/out" || { bad=1; echo "FAILED: it does not say whose store it is"; }
+try "the same for all of them" 1 ""
+rm -rf "$dir/stores"
+try "a store of its own" 0 "one other two other one other "
 exit $bad

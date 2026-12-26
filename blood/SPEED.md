@@ -158,15 +158,18 @@ logind and tray. Microseconds, Rust and then Blood; "win" where the sign test gi
 
 | | The first | The second | Closed or gone | From row to row |
 |---|---|---|---|---|
-| Volume | 358, 263 (35 of 50, win) | 269, 192 (40, win) | 170, 94 (43, win) | 162, 79 (49, win) |
-| Power | 713, 480 (42, win) | 325, 208 (38, win) | 170, 108 (42, win) | 168, 122 (43, win) |
-| Tray | 484, 413 (35, win) | 470, 339 (41, win) | 141, 71 (39, win) | 155, 127 (44, win) |
-| Tooltip | 552, 347 (42, win) | 458, 277 (39, win) | 92, 53 (78 of 100, win) | |
-| Toast | 213, 152 (45 of 60, win) | 194, 128 (46, win) | 93, 50 (99 of 120, win) | |
+| Volume | 409, 305 (36 of 50, win) | 276, 215 (35, win) | 179, 130 (34, win) | 164, 92 (48, win) |
+| Power | 477, 305 (37 of 40, win) | 197, 160 (30, win) | 122, 81 (36, win) | 100, 68 (33, win) |
+| Tray | 332, 280 (46 of 60, win) | 290, 262 (40, win) | 101, 66 (48, win) | 79, 60 (52, win) |
+| Tooltip | 593, 386 (39 of 50, win) | 422, 296 (42, win) | 88, 53 (73 of 100, win) | |
+| Toast | 254, 162 (50 of 60, win) | 203, 141 (47, win) | 100, 55 (87 of 120, win) | |
 | Networks | 377, 216 (18 of 20, win) | 265, 182 (15, win) | 175, 99 (15, win) | 146, 114 (17, win) |
 | Its tooltip | 400, 262 (19, win) | 342, 213 (16, win) | 75, 43 (30 of 40, win) | |
 
-The toast is timed with Blood 0.0.23 and its code of now, the other rows with 0.0.22. What the bar does from `scootbar msg toast` to the
+All but the last two rows are timed with Blood 0.0.23, its code of now and the order of functions below. Volume and tooltip are of a
+run of 50 rounds on a busier machine, in which three rows of others were level: the second power popup (30 of 50), the second of the
+tray (32) and the first toast (37 of 60). The power popup was then timed again with 40 rounds, and tray and toast with a list in which
+they lie next to the start, 60 rounds. What the bar does from `scootbar msg toast` to the
 drawn buffer of its first toast:
 
 | | Rust | Blood before | Blood now |
@@ -310,9 +313,42 @@ store drive each other out of it, and the same edit took 27 to 49 s.
 | A popup of the bar is painted in the bar's own strip and written to its file | faster: 4 page faults for the first popup, not 48 |
 | The checker that asks PAM is a process of its own | safer: when it dies, the session stays locked, and the lock asks another |
 
+### The order of functions, traced from what is shipped
+
+Two builds of the same code, in turns, with `order-cost.py`, 6 rounds: with the lists that were traced from builds with
+`--symbols` and from the start and a few actions, and with those traced from the shipped programs and a day's use. KB, each
+less in 6 of 6 but where it says level:
+
+| | At rest | After use |
+|---|---|---|
+| Compositor | 10,783, 9,949 | with a window 13,190, 12,229 |
+| Bar | 3,094, 1,819 | 3,095, 1,820 |
+| Wallpaper | 1,300, 764 | with a picture 1,684, 957 |
+| Launcher | 3,330, 2,156 | 3,622, 2,445 |
+| Lock | 4,499, 4,118 | 4,560, 4,557, level |
+| Notifications | 2,301, 1,094 | 2,482, 1,466 |
+| Shortcuts portal | 498, 348 | 498, 349 |
+| Login screen, 5 rounds | 4,044, 3,261 | |
+
+In a look, some merges earlier: compositor 12,545 and 12,037, bar 3,194 and 2,490, gallery 14,947 and 14,345, notifications 2,282
+and 1,521. The lock in a look is level: with the whole list it held 360 KB less there, but 35 KB more without a look, so
+the list is kept short (`SPARE` in `order.py`). A question by `scootctl` brings in 96 pages, not 124. The first picture (30
+rounds; the login 20) and every time that was measured are not to be told apart. The launcher without any list holds 3,786: so
+does what `scripts/blood-build` makes. Rust's held 4,271 to 6,309 beside it.
+
+**When the lists are older than the code.** With those from before a merge that renamed 18 of the wallpaper's 831 names and brought
+49 new functions, 6 rounds, against new lists: as `link.sh` was, the compositor held 3 % more at rest, the bar 10 %, the
+wallpaper 59 %; now that it places new functions itself, 2 %, 7 % and 25 % (194 KB). What stays are functions that were there and
+did not run at the start when the list was traced, and do now: only a new trace knows them. After the next merge eight programs were
+level and the compositor, with 295 new functions, held 10 % more until it was traced again. Placing takes 0.11 s of the link of
+the compositor, the largest, in packages only, and saves the second link that an old list took.
+
+**One program, two numbers:** the same bytes held 10,914 KB written by the linker and 11,918 moved there from another disk.
+`speed.py` and `order-cost.py` now have each program read from the disk again first; then copies agree to the KB.
+
 Two rules came out of it. A buffer that is drawn whole is asked for with one `madvise`, not page by page. And a list of the
-order of functions is as old as the code: after a merge the notifier lacked 83 functions and held 0.8 MB more. Whoever
-merges last runs `order.sh`.
+order of functions is as old as the code: after a merge the notifier lacked 83 functions and held 0.8 MB more. So the
+linker now places new functions itself, and the night says when the lists are due (`PACKAGE.md`).
 
 ## From the lock's start until the session is locked
 
@@ -364,6 +400,8 @@ They are in `RUST-BUGS.md`: L1, the launcher's index that can be out of date, is
 | `popup-kinds.py` | Each kind of the bar's popups, its tooltip and its toast: first, second, closed, from row to row |
 | `crowd-cost.py`, `rest-cost.py` | The compositor beside connections that say nothing; a commit and a motion with 1 and 8 windows |
 | `order.sh` | Writes the order of functions again |
+| `order-age.sh` | Whether the lists are as good as new ones |
+| `order-cost.py` | Two builds that differ in it, in turns: memory, page faults, the first picture |
 | `launch-index.sh`, `launch-kept.py` | The launcher with 2,000 programs; its index after random changes |
 | `notify-frost.sh`, `notify-frost-cost.sh` | Cards over a wallpaper that changes: pictures, and time |
 | `bg-copies.sh` | The wallpaper's pictures beside Rust's |

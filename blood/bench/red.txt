@@ -285,6 +285,9 @@ helps notify/notify-session.sh
 helps notify/notify-shapes.pl
 helps package/order.py
 helps package/order.sh
+needs package/order-age.sh (blood, clang and half an hour): bash package/order-age.sh $PROGRAMS
+helps package/order_list.py
+counts package/order-cost.py
 helps bar/popup_look_scene.py
 helps bar/popup_odd_scenes.py
 helps bar/popup_scenes.py

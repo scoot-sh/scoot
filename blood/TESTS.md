@@ -72,6 +72,8 @@ if `blood/` is copied away from the repository, set `SCOOT_TEST_LOOKS` to that f
 
 - `ROOM` is a folder for its copies, `/dev/shm` if there is one. In three minutes a job for `scoot`,
   the largest package, was at 1.6 GB there and 2.3 GB of memory; one for `scootnotify` at 0.4 and 0.8.
+- No program that it starts may ask for more than 4000 MB (`LEAVES_MB`): a bug that takes memory without end is caught
+  by its own test, where it once took GitHub's runner along. The compiler took up to 1.2 GB, test programs 40 MB.
 - `verdicts.jsonl` keeps each verdict for as long as the sources and Blood are the same. So a run that was
   stopped goes on where it was, and the files of several machines can be put into one with `cat`.
 - It ends with 0 when a test noticed every bug, 1 when some lived, did not compile or no longer fit, and 75 when

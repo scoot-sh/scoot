@@ -106,8 +106,8 @@ jobs:
       - name: Plant them
         run: python3 blood/bench/package/distro-plants.py
 
-  walks-and-storms:
-    name: Walks, storms, age of the order lists
+  walks:
+    name: Walks, packages, hostile programs, the login screen
     needs: changed
     if: ${{ needs.changed.outputs.run == 'true' }}
     runs-on: ubuntu-24.04-arm
@@ -124,6 +124,9 @@ jobs:
         run: |
           [ -e /dev/udmabuf ] || sudo modprobe udmabuf
           sudo chmod a+rw /dev/udmabuf
+      # A new runner has none, and only `blood pkg fetch` and Nix's build get them.
+      - name: Fetch the packages of Blood
+        run: nix develop .#blood-ci --command bash -c 'cd blood && blood pkg fetch'
       - name: Both provers find the same
         run: nix develop .#blood-ci --command blood/bench/walks.sh
       - name: The tests with the large walks and five times the draws, from new seeds
@@ -140,15 +143,6 @@ jobs:
       - name: The packages twice, the same bytes, and no old list in blood/order
         if: ${{ !cancelled() }}
         run: blood/bench/package/package.sh
-      - name: Numbers, requests and keymaps that nobody should send, 30 minutes
-        if: ${{ !cancelled() }}
-        env:
-          SEED: ${{ github.run_number }}
-        run: |
-          scoot=$(nix build --no-link --print-out-paths .#scoot-blood)/bin/scoot
-          python3 blood/bench/compositor/number-storm.py "$scoot" --seconds 1200 --seed "${SEED}000000"
-          python3 blood/bench/compositor/request-storm.py "$scoot" --seconds 600 --seed "${SEED}000000"
-          python3 blood/bench/compositor/far-hostile.py "$scoot" 20000
       - name: Hostile clients, files and programs, and damaged icons
         if: ${{ !cancelled() }}
         env:
@@ -168,14 +162,84 @@ jobs:
           SEED: ${{ github.run_number }}
         run: |
           greet=$(nix build --no-link --print-out-paths .#scootgreet-blood)/bin/scootgreet
+          SCOOT=$(nix build --no-link --print-out-paths .#scoot-blood)/bin/scoot
+          export SCOOT
           OUT="$RUNNER_TEMP/storm" AT_ONCE=4 nix develop .#blood-ci --command \
             nix shell --inputs-from . nixpkgs#dbus nixpkgs#foot nixpkgs#imagemagick nixpkgs#perl --command \
             bash blood/bench/lock/greet-storm.sh "$greet" "${SEED}000" "${SEED}119"
+      - name: A wrong line in a file keeps no program away
+        if: ${{ !cancelled() }}
+        run: |
+          scoot=$(nix build --no-link --print-out-paths .#scoot-blood)/bin/scoot
+          mkdir "$RUNNER_TEMP/apps"
+          for app in scootbar scootlaunch scootnotify; do ln -s "$(nix build --no-link --print-out-paths ".#$app-blood")/bin/$app" "$RUNNER_TEMP/apps/$app"; done
+          nix develop .#blood-ci --command nix shell --inputs-from . nixpkgs#dbus nixpkgs#imagemagick --command \
+            python3 blood/bench/hostile/wrong-start.py "$scoot" "$RUNNER_TEMP/apps"
+      - name: Locked before the machine sleeps, whatever logind does
+        if: ${{ !cancelled() }}
+        run: |
+          scoot=$(nix build --no-link --print-out-paths .#scoot-blood)/bin/scoot
+          nix shell --inputs-from . nixpkgs#dbus --command python3 blood/bench/compositor/sleep.py "$scoot"
+
+  storms:
+    name: Storms in the apps (${{ matrix.part }} of 3)
+    needs: changed
+    if: ${{ needs.changed.outputs.run == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7
+      - uses: DeterminateSystems/nix-installer-action@v23
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - name: Allow buffers as a GPU shares them, which scoot's tests make
+        run: |
+          [ -e /dev/udmabuf ] || sudo modprobe udmabuf
+          sudo chmod a+rw /dev/udmabuf
+      # A new runner has none, and only `blood pkg fetch` and Nix's build get them.
+      - name: Fetch the packages of Blood
+        run: nix develop .#blood-ci --command bash -c 'cd blood && blood pkg fetch'
       - name: Whatever happens on the desktop in whatever order, 1000 storms for each app
         if: ${{ !cancelled() }}
         env:
           SEED: ${{ github.run_number }}
+          PART: ${{ matrix.part }}/3
         run: nix develop .#blood-ci --command bash blood/bench/order-storms.sh "${SEED}000" 1000
+
+  machine:
+    name: Numbers, wallpaper, bar, OpenGL, a pretended machine
+    needs: changed
+    if: ${{ needs.changed.outputs.run == 'true' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7
+      - uses: DeterminateSystems/nix-installer-action@v23
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - name: Allow buffers as a GPU shares them, which scoot's tests make
+        run: |
+          [ -e /dev/udmabuf ] || sudo modprobe udmabuf
+          sudo chmod a+rw /dev/udmabuf
+      - name: Numbers, requests and keymaps that nobody should send, 30 minutes
+        if: ${{ !cancelled() }}
+        env:
+          SEED: ${{ github.run_number }}
+        run: |
+          scoot=$(nix build --no-link --print-out-paths .#scoot-blood)/bin/scoot
+          python3 blood/bench/compositor/number-storm.py "$scoot" --seconds 1200 --seed "${SEED}000000"
+          python3 blood/bench/compositor/request-storm.py "$scoot" --seconds 600 --seed "${SEED}000000"
+          python3 blood/bench/compositor/far-hostile.py "$scoot" 20000
       - name: Whatever is done with the wallpaper in whatever order, 200 storms
         if: ${{ !cancelled() }}
         env:
@@ -194,14 +258,6 @@ jobs:
           bar=$(nix build --no-link --print-out-paths .#scootbar-blood)/bin/scootbar
           nix develop .#blood-ci --command nix shell --inputs-from . nixpkgs#dbus nixpkgs#foot nixpkgs#perl --command \
             python3 blood/bench/bar/bar-storm.py "$scoot" "$bar" "${SEED}000" 100
-      - name: A wrong line in a file keeps no program away
-        if: ${{ !cancelled() }}
-        run: |
-          scoot=$(nix build --no-link --print-out-paths .#scoot-blood)/bin/scoot
-          mkdir "$RUNNER_TEMP/apps"
-          for app in scootbar scootlaunch scootnotify; do ln -s "$(nix build --no-link --print-out-paths ".#$app-blood")/bin/$app" "$RUNNER_TEMP/apps/$app"; done
-          nix develop .#blood-ci --command nix shell --inputs-from . nixpkgs#dbus nixpkgs#imagemagick --command \
-            python3 blood/bench/hostile/wrong-start.py "$scoot" "$RUNNER_TEMP/apps"
       # Mesa draws with the processor here, as a runner has no GPU. The tests that
       # want OpenGL run once without a bug first, scoot's and scoot-gl's.
       - name: The bugs that only a test with OpenGL sees
@@ -237,11 +293,6 @@ jobs:
               export FONTCONFIG_FILE="$RUNNER_TEMP/fonts.conf"
               blood/bench/card/standin/make.sh "$STANDIN_SO"
               python3 blood/bench/card/seat.py "$MSG" --all'
-      - name: Locked before the machine sleeps, whatever logind does
-        if: ${{ !cancelled() }}
-        run: |
-          scoot=$(nix build --no-link --print-out-paths .#scoot-blood)/bin/scoot
-          nix shell --inputs-from . nixpkgs#dbus --command python3 blood/bench/compositor/sleep.py "$scoot"
 
   distro:
     name: deb, rpm, arch on every system (${{ matrix.arch }})
@@ -286,3 +337,30 @@ jobs:
           name: blood-distro-${{ matrix.arch }}
           path: distro-out
           if-no-files-found: ignore
+
+  order-age:
+    name: The order of functions is as good as a new one
+    needs: changed
+    if: ${{ needs.changed.outputs.run == 'true' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: DeterminateSystems/nix-installer-action@v23
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - name: Fetch the packages of Blood
+        run: nix develop .#blood-ci --command bash -c 'cd blood && blood pkg fetch'
+      # Red: it names the program, and the command that writes the lists again.
+      - name: Trace anew, and hold both against each other at rest
+        run: |
+          programs=$(nix build --no-link --print-out-paths .#scoot-blood-all)/bin
+          # shellcheck disable=SC2016
+          nix develop .#blood-ci --command bash -c '
+            FONT=$(find "$SCOOT_TEST_FONTS" -name DejaVuSans.ttf | head -1)
+            export FONT
+            nix shell --inputs-from . nixpkgs#dbus nixpkgs#foot nixpkgs#imagemagick nixpkgs#perl nixpkgs#python3 nixpkgs#lld nixpkgs#util-linux --command \
+              blood/bench/package/order-age.sh "$1"' - "$programs"

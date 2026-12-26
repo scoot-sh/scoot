@@ -91,6 +91,7 @@ in e1c2ab9c6, as `blood/*.md`.
 | S37 | Themed pointers are squeezed without moving their hot spot; themes under `XDG_DATA_HOME` are looked for without `/icons` | read | `compositor/cursor/theme.rs` |
 | S38 | Headless, every change draws the whole output again | live | by design |
 | S39 | X programs do not start under Ubuntu 24.04's Xwayland where there is no `/dev/dri`: dma-bufs are announced for device 0. **Blood does the same** | live | `compositor/dmabuf.rs` |
+| S65 | Where the straight edge of an unfocused window's half-clear frame begins, one row of it is one level too bright (afterglow: 4 pixels at scale 1, 16 at 2). Blood has the exact blend: 71.35 is 71, not 72 | live | `compositor/rounded` |
 
 ### X programs
 
