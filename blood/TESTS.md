@@ -154,12 +154,21 @@ Four more were drawn from again, and here writing tests for each draw did lower 
 | fourth | 13 of 40 | 11 of 40 | about 17 of 39 | 7 of 39 |
 | fifth | 10 of 39 | 6 of 39 | 11 of 39 | |
 | sixth | 3 of 37 | 11 of 38 | 13 of 39 | |
-| seventh | | | 10 of 38 | |
+| seventh | | 9 of 39 | 10 of 38 | |
+| eighth | | | 10 of 39 | |
 
-The last draw of the lock and that of the login screen were judged before a test was written for them. Of their 21, 17 are
-closed since and planted in `bench/planted/lot-login.txt`. Three are left in the lock (the words when the compositor goes
-away, a start without the reader's stage, and where the stage's own output goes), and the width of the session's button in one
-rare place of the login screen. The scripts in `bench/` were not asked about those four.
+The last two draws of the lock and of the login screen were judged before a test was written for them: 21 of 76 were real,
+then 19 of 78, 24 in 100. A mistake that makes the tests turn without end counts as noticed, by time. Of these 40, 32 are
+closed since and planted in `bench/planted/lot-login.txt`. Eight are left:
+
+- in the lock five that lie between processes: the words when the compositor goes away, a start without the reader's stage,
+  where that stage's own output goes, that it gets a scope of its own, and that the program locks at all;
+- in the login screen the place of the session's button in two rare layouts, and a contrast of exactly 4.5.
+
+No test sees these; the scripts in `bench/` were not asked. What the walks of both know (`storm_tests.blood`): a person who
+types, picks and waits, a checker or greetd that keeps its own rules, screens that come, go and change their size. After each
+step what is shown must fit what was typed and said, at rest each pixel must be a fresh program's, and on the login screen a
+click must meet what is seen there and nothing else (`touch_tests.blood`).
 
 `scootui/draw` was drawn from twice more by itself, with a second painter to compare with: about 7 of 39 were real, then
 about 11 of 38. The last 11 are open, in `field.blood`, `message.blood` and `control.blood`.
