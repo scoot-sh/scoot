@@ -32,15 +32,17 @@ own, and what the caller sets: $RUST, the folder of Rust's programs, and what th
 scripts named there ask for. It must fail, and pass without the bug, which is tried
 first; with 75 it says that something it needs is not there.
 
-Every end is told apart: "caught by TEST", "caught by time", "does not compile", "does not
-fit", "left to SCENE", "NOT RUN" and "LIVED". Only the first two and "left to" are good;
+Every end is told apart: "caught by TEST", "caught by time", "caught by memory", "does not compile", "does not
+fit", "left to SCENE", "NOT RUN" and "LIVED". Only the first three and "left to" are good;
 exit 1 if any other, 75 if some were not run. When a test runs out of time, the same tests
 run again at once without the bug: "caught by time" is only what they then get through. What
 hangs is first shown to `blood check`, as `blood test` 0.0.23 can turn for ever on wrong
-code. A test program that is killed (signal 9: too much memory) has caught nothing: "NOT
-RUN". MOST is how many seconds one command may take (1200). TURN is a command that waits for a place on
+code. A test program that is killed (signal 9: too much memory) has caught nothing: it is
+tried once more at the end with nothing beside it, and "caught by memory" when it is killed
+again and the same tests get through without the bug. MOST is how many seconds one command may take (1200). TURN is a command that waits for a place on
 the machine and ends what it runs after 200 s; each job keeps a place for a few bugs. When
 it ends with 75, they were not run. ROOM is where the copies go (/dev/shm if there is one).
+LEAVES_MB is how much memory each program may ask for (4000): one without end fails there.
 
 Blood 0.0.22 took old code for new (cache-order.sh): then a bug goes unseen. So a bug
 first meets a copy of the store that knows the sources without it, where only the tests
@@ -52,7 +54,7 @@ import sys; sys.path.pop(0)  # A file beside this one has the name of a module.
 import argparse, collections, concurrent.futures, glob, hashlib, json, os, re, shlex, shutil, signal, subprocess, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.realpath(__file__)); TOP = os.path.dirname(HERE)
-GOOD = ("caught", "caught by time", "left to")
+GOOD = ("caught", "caught by time", "caught by memory", "left to")
 Plant = collections.namedtuple("Plant", "list line path old new what scene by program")
 MOST = float(os.environ.get("MOST") or 1200)  # Seconds for one command.
 # What was downloaded, checked by its hash each time.
@@ -88,6 +90,9 @@ def packages():
 
 class NotRun(Exception): pass
 class Cut(NotRun): pass
+class Shot(NotRun):
+    """Whoever ends a program by force, such as a machine short of memory, is no test that saw a bug."""
+    def __str__(self): return f"{self.args[0]} was killed from outside, as when it takes too much memory"
 
 
 class Memory:
@@ -158,6 +163,7 @@ class Place:
 
 
 def run(words, cwd, env):
+    env = dict(env, LEAVES_MB=os.environ.get("LEAVES_MB") or "4000")
     p = subprocess.Popen([sys.executable, HERE + "/leaves.py", *words], cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
     # A turn ends what never does; without TURN nobody else would.
     try: said = p.communicate(timeout=MOST)
@@ -170,10 +176,17 @@ def hand():
     for line in sys.stdin: print(json.dumps(run(*json.loads(line))), flush=True)
 
 
+def keep(old, new, **_):
+    """For copies of a store: its object files are most of it, and are
+    never changed once they are written."""
+    (os.link if "/k2-objects/" in old or "/.cache/blood/objs/" in old else shutil.copy2)(old, new)
+
+
 class Room:
     """A copy of the sources, for one bug at a time, and the stores to start from."""
-    def __init__(self, top, sources, seconds):
-        self.at, self.seconds, self.ready, self.played, self.cut, self.made, self.place = tempfile.mkdtemp(prefix="r", dir=top), seconds, {}, {}, {}, 0, Place()
+    def __init__(self, top, sources, seconds, last=False):
+        # last: nothing else runs beside it, and what is killed was tried before.
+        self.at, self.seconds, self.ready, self.played, self.cut, self.made, self.place, self.last = tempfile.mkdtemp(prefix="r", dir=top), seconds, {}, {}, {}, 0, Place(), last
         shutil.copytree(sources, self.at + "/blood", symlinks=True)
         # Tests draw with the shipped looks, "../looks".
         if os.path.isdir(top + "/looks"): os.symlink(top + "/looks", self.at + "/looks")
@@ -227,11 +240,13 @@ class Room:
         code, said = self.blood(home, "test", *which, "--timeout", str(seconds or self.seconds), whole=whole, more=more)
         ends = re.findall(r"^(\S.*?) \(depth \d+, \w+\)[^\n]*\n\s+(\w+)([^\n]*)", said, re.M)
         by = [(t, k + rest) for t, k, rest in ends if k in ("fail", "crash", "timeout", "killed", "signal")]
+        # An assert that failed says so; its line, or the name of its test, may hold any of the words below.
+        plain = [t for t, k in by if "blood failure:" in k]
+        if plain: return "caught", plain[0]
         hung = [t for t, k in by if re.match("timeout|.*timed out", k)]
-        # Whoever ends a program by force, such as a machine short of memory, is no test that saw a bug.
         shot = [t for t, k in by if re.search(r"\bkilled\b|\bSIGKILL\b|\bsignal:? 9\b|\b137\b", k)]
         if saw := [t for t, _ in by if t not in hung and t not in shot]: return "caught", saw[0]
-        if shot: raise NotRun(f"{shot[0]} was killed from outside, as when it takes too much memory")
+        if shot: raise Shot(shot[0])
         if hung: return "timed out", hung[0]
         # Refused is also what no test was found for, or what could not be tried: only
         # the compiler's own "[check] rejected" says that the code is wrong.
@@ -265,26 +280,35 @@ class Room:
             raise NotRun(f"without a bug: {how} {why}")
         return home
 
+    def trim(self, most=1 << 30):
+        """Before another store is filled: those that are kept go when they are large, and are made anew when they are asked for."""
+        size = sum(os.lstat(f"{at}/{f}").st_size for home, *_ in self.ready.values() for at, _, files in os.walk(home) for f in files)
+        while size > most and self.ready: shutil.rmtree(self.ready.popitem()[1][0], ignore_errors=True)
+
     def meet(self, p, which):
         """One bug and the tests of these packages, with what is known of the rest."""
         home = f"{self.at}/bug"; shutil.rmtree(home, ignore_errors=True)
-        clean = self.clean(which); shutil.copytree(clean, home, symlinks=True)
+        clean = self.clean(which); shutil.copytree(clean, home, symlinks=True, copy_function=keep)
         with Changed(self, p):
-            how, by = self.tests(home, which)
-        return self.in_time(by, clean, which) if how == "timed out" else (how, by)
+            try: how, by = self.tests(home, which)
+            except Shot as e:
+                if not self.last: raise
+                how, by = "shot", e.args[0]
+        return self.in_time(by, clean, which, how) if how in ("timed out", "shot") else (how, by)
 
-    def in_time(self, by, store, which):
-        """A test ran out of time: whether the bug did it, or a machine that is too busy."""
+    def in_time(self, by, store, which, end="timed out"):
+        """A test ran out of time or was killed: whether the bug did it, or a machine that is too busy or too small."""
+        ran, caught = ("ran out of time", "caught by time") if end == "timed out" else ("was killed", "caught by memory")
         home = f"{self.at}/again"; shutil.rmtree(home, ignore_errors=True)
-        if store: shutil.copytree(store, home, symlinks=True)
+        if store: shutil.copytree(store, home, symlinks=True, copy_function=keep)
         else: self.home("again")
         try: how, why = self.tests(home, which, more={"BLOOD_NO_VERDICT_CACHE": "1"})
         finally: shutil.rmtree(home, ignore_errors=True)
-        if how != "LIVED": raise NotRun(f"{by} ran out of time, and without the bug: {how} {why}")
-        return "caught by time", by
+        if how != "LIVED": raise NotRun(f"{by} {ran}, and without the bug: {how} {why}")
+        return caught, by
 
     def alone(self, p, which):
-        self.slow = which
+        self.slow = which; shutil.rmtree(f"{self.at}/bug", ignore_errors=True); self.trim()
         with Changed(self, p):
             try: how, by = self.tests(self.home("bug"), which, whole=True)
             finally: shutil.rmtree(f"{self.at}/bug", ignore_errors=True)
@@ -316,7 +340,7 @@ class Room:
         for c in p.by:
             code, said = self.place.run(["bash", "-c", c], self.at + "/blood", dict(os.environ, PROGRAM=program, SCENE=p.scene, PYTHON=sys.executable, HOME=home, BLOOD_DB=home + "/db"), True)
             if code == 75: raise NotRun(c[:80])
-            if code == 137: raise NotRun("killed from outside: " + c[:80])
+            if code == 137: raise Shot(p.scene or c[:80])
             if code: return "caught" if code != 124 else "timed out", f"{p.scene or c[:80]}: " + " ".join(said.split())[-160:]
         return "LIVED", ""
 
@@ -362,6 +386,9 @@ def judge(room, p, users, a, memory):
         if how == "LIVED": how, by = memory.ask(memory.key(p, everybody, "all"), widely)
         if how == "LIVED" and scenes and p.by: how, by = memory.ask(memory.key(p, [p.program or own[0]], "\n".join(["after the good one", p.scene, *p.by])), lambda: room.scenes(p))
         return how, by
+    except Shot as e:
+        if not room.last: return "AGAIN", str(e)
+        return "NOT RUN", str(e)
     except NotRun as e: return "NOT RUN", str(e)
 
 
@@ -396,16 +423,21 @@ def main():
     # Who ends it waits for the bug at hand; then the copies go.
     stop = threading.Event()
     for s in (signal.SIGINT, signal.SIGTERM): signal.signal(s, lambda *_: stop.set())
-    def work(some):
-        room = Room(top, sources, a.seconds)
+    again = []
+    def work(some, last=False):
+        room = Room(top, sources, a.seconds, last)
         for p in some:
             if stop.is_set(): break
-            since = time.time(); how, by = judge(room, p, [] if a.own else users.get(p.path.split("/")[0], []), a, memory); tell(p, how, by, time.time() - since)
-        room.place.leave()
+            since = time.time(); how, by = judge(room, p, [] if a.own else users.get(p.path.split("/")[0], []), a, memory)
+            if how == "AGAIN": again.append(p)
+            else: tell(p, how, by, time.time() - since)
+        room.place.leave(); shutil.rmtree(room.at, ignore_errors=True)
     jobs = min(a.jobs, len(fit)) or 1; shares = [fit[len(fit) * i // jobs:len(fit) * (i + 1) // jobs] for i in range(jobs)]
     try:
         with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
             for f in [pool.submit(work, s) for s in shares]: f.result()
+        # What was killed gets the whole machine.
+        if again and not stop.is_set(): work(again, True)
     finally: shutil.rmtree(top, ignore_errors=True)
     if stop.is_set(): print("stopped"); return 75
     if wrong: print("", *sorted(wrong), sep="\n")

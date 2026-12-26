@@ -83,9 +83,9 @@ flush_cache(mut w, c, s) }
 >>>>
 
 <<<< scoot/server.blood  # a single command that ended is not looked after
-    if s.children.len() > 0 { turn.wake(.Reap, now + 1_000_000_000) }
+    if s.children.is_empty() { s.bury_at = 0 } else if s.bury_at == 0 {
 ====
-    if s.children.len() > 1 { turn.wake(.Reap, now + 1_000_000_000) }
+    if s.children.len() < 2 { s.bury_at = 0 } else if s.bury_at == 0 {
 >>>>
 
 <<<< scoot/tablet.blood  # a seat's tablets that were let go of are kept

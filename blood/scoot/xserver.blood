@@ -38,6 +38,8 @@ pub struct Xserver {
     /// The socket with a name in the file system, and that without.
     priv doors: [i32; 2] = [-1; 2]
     priv child: scootkit.proc.Child = scootkit.proc.Child.none()
+    /// What is started; PATH says where it is, unless a test names a file.
+    priv program: str = "Xwayland"
     priv wire: i32 = -1
     /// Where it writes a line once it is up.
     priv ready: i32 = -1
@@ -160,7 +162,7 @@ fn Xserver.is_up(x: Xserver) -> bool { x.life.is_running() }
 
 /// Starts it, with ends of ours to talk to it by.
 priv fn Server.start_x(mut s: Server) needs { Machine, std.Unsafe } {
-    let at = try { s.far.startable(["Xwayland"])?[0].clone() } catch { scootkit.disks.Silent { why } => { s.end_x(why); return } }
+    let at = try { s.far.startable([s.xserver.program.clone()])?[0].clone() } catch { scootkit.disks.Silent { why } => { s.end_x(why); return } }
     let why: str = try {
         let (ours, theirs) = scoot.sys.pair()?
         let (wire, far) = scoot.sys.pair()?

@@ -1,27 +1,6 @@
 # What the walk of the wallpaper daemon found in it (scootbg/storm_tests.blood), put back, and
 # what was drawn by lot in the daemon alone.
 
-<<<< scootbg/settle.blood  # a drawing that nobody wants holds a place for another turn
-    for n in 0..b.heads.len() { if b.heads[n].screen.step(b.content(n), b.viewporter != 0) == .Clear { b.settle_head(n)? } }
-    b.drop_arts()
-====
->>>>
-
-<<<< scootbg/settle.blood  # an output is cleared after others were turned away
-    for n in 0..b.heads.len() { if b.heads[n].screen.step(b.content(n), b.viewporter != 0) == .Clear { b.settle_head(n)? } }
-====
->>>>
-
-<<<< scootbg/settle.blood  # one that comes too late gives its place back a turn later
-            b.waiters.push(Waiter { conn: t.conn, made: t.wish.made })
-            b.drop_arts()
-            i = 0
-            continue
-====
-            b.waiters.push(Waiter { conn: t.conn, made: t.wish.made })
-            continue
->>>>
-
 <<<< scootbg/settle.blood  # what could not be drawn keeps its memory
         b.d.destroy(a.pool, 1)
         a.drop(mut b.leaving)
@@ -1545,4 +1524,10 @@ f != ""
 let context = Xkb.context(1)
 ====
 let context = Xkb.context(0)
+>>>>
+
+<<<< scootbg/settle.blood  # a place that is free at the end of a turn waits for the next
+    if b.drop_arts() { return b.settle()? }
+====
+    let _ = b.drop_arts()
 >>>>

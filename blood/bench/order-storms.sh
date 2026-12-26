@@ -10,12 +10,14 @@
 # HOARDER): there only what the app takes is watched, and that it lives.
 # Prints the number of the first that fails in each: STORM=NUMBER with
 # `blood test FILE` plays that one again, STORM_PICTURES=DIR keeps what it showed
-# and what it should have shown.
+# and what it should have shown. PART=K/N: every Nth file from the Kth on, for machines
+# that share the work.
 set -euo pipefail
 [ $# -ge 2 ] || { sed -n '2,14s/^# //p' "$0" >&2; exit 2; }
 first=$1 count=$2; shift 2
 cd "$(dirname "$0")/.."
 [ $# -gt 0 ] || { mapfile -t all < <(find . -name '*storm_tests.blood' -o -name '*walk_tests.blood' | sed 's,^\./,,' | sort); set -- "${all[@]}"; }
+[ -z "${PART:-}" ] || { all=(); for ((i = ${PART%/*}; i <= $#; i += ${PART#*/})); do all+=("${!i}"); done; set -- ${all[@]+"${all[@]}"}; }
 [ $# -gt 0 ] || { echo "no storms" >&2; exit 1; }
 bad=0
 # known FILE: the numbers of those that once found something.

@@ -25,7 +25,9 @@ EOF
   both() { m key super+a > /dev/null; m key super+b > /dev/null; sleep .3; mark "$1"; }
   a=$(date +%s%N); m reload | tr -d ' \n'; echo; until_locked; b=$(date +%s%N); echo "idle after $(((b - a + 250000000) / 500000000)) half seconds"
   both locked; open; both unlocked
-  m output-power 1 off | tr -d ' \n'; mark "off at once"; until_locked; sleep .3; mark dark; m output-power 1 on > /dev/null; mark light; open
+  m output-power 1 off | tr -d ' \n'
+  # It is dark only when it is locked: so the dark first, then the lock.
+  for _ in $(seq 100); do m outputs | tr -d ' \n' | grep -q '"powered":false' && break; sleep .02; done; mark "off at once"; until_locked; sleep .3; mark dark; m output-power 1 on > /dev/null; mark light; open
   m key super+l > /dev/null; until_locked; mark key
   pkill -9 -P $SP; sleep .3; mark dead; both "nobody there"; m action focus-column left 2>&1; m key super+l > /dev/null; sleep 1; mark again; open
   m action lock > /dev/null; until_locked; mark asked; open
