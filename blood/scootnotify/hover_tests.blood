@@ -15,9 +15,11 @@ priv struct Case {
 
 priv fn Case.show(c: Case) -> str { "${if c.bottom { "bottom" } else { "top" }} ${if c.deck { "deck" } else { "list" }}${if c.still { ", still" } else { "" }}" }
 
+/// Every two of the three with each other. All eight took twice as long and found no more.
 priv fn all_cases() -> Vec<Case> {
     let out: Vec<Case> = []
-    for bottom in [false, true] { for deck in [false, true] { for still in [false, true] { out.push(Case { bottom, deck, still }) } } }
+    // night: for bottom in [false, true] { for deck in [false, true] { for still in [false, true] { out.push(Case { bottom, deck, still }) } } }
+    for bottom in [false, true] { for deck in [false, true] { out.push(Case { bottom, deck, still: bottom != deck }) } }
     out
 }
 

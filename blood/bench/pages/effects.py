@@ -143,6 +143,9 @@ def play(program, text, scene):
         w = talk().World(program, text.replace('DIR', room.at), getattr(scene, 'flags', ()), dict(PATH=f'{room.at}/bin:{os.environ["PATH"]}')); w.scoot, w.room = program, room.at
         try: scene(w)
         except Exception as e: w.lines.append(f'the scene broke: {type(e).__name__} {e}')
+        # One that has quit does not take what is left to write.
+        try: w.file.close()
+        except OSError: pass
         lines = w.end()
     # How a file is wrong each says in its own words (PARITY.md).
     return [re.sub(r'(Reload failed: could not reload config file).*?(","muted|$)', r'\1\2', re.sub(r'(?s)(refused: could not reload config file).*', r'\1', l.replace(room.at, 'DIR').replace(w.dir, 'RUN'))) for l in lines]

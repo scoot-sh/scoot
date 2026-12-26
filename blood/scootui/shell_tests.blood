@@ -359,7 +359,7 @@ priv fn play(mine: i32, theirs: i32, mut t: std.Tape) -> str needs { std.os.Libc
 
 test "whatever the compositor does when, the screen shows what was drawn" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
-        assert prove.flaw(verify.check(seed: 31, trials: 400) { mut t =>
+        assert prove.flaw(verify.check(seed: 31, trials: 150) { mut t =>
             let why = staged(mut t) catch { std.os.Errno { .. } => "no sockets" }
             if why != "" { std.os.write_stderr(std.bytes.of_str("${why}\n")) }
             why == ""

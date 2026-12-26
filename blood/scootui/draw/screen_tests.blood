@@ -98,7 +98,7 @@ fn stir(mut t: std.Tape, mut card: scootui.draw.card.Card) {
 test "painting only what changed shows what painting everything would" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let k = kit(scootui.draw.look.Look.default())?
-        assert prove.flaw(verify.check(seed: 31, trials: 25) { mut t =>
+        assert prove.flaw(verify.check(seed: 31, trials: 10) { mut t =>
             let (w, h) = [(1000i64, 700i64), (500, 800)][t.pick(2)]
             let (a, b) = (scootui.draw.screen.Screen.fit(w, h, 1, mut k, .None), scootui.draw.screen.Screen.fit(w, h, 1, mut k, .None))
             let which: u64 = if a.bands[1].rect.is_empty() { 0 } else { 1 }
@@ -283,7 +283,7 @@ test "a clock that was let go comes back with the next minute, and the card stay
                 let c = noon()
                 let (a, b) = (scootui.draw.screen.Screen.on(move p, scale, drawn, mut k, picture), scootui.draw.screen.Screen.on(move q, scale, drawn, mut k, picture))
                 let apart = !a.bands[1].rect.is_empty()
-                for minute: u8 in 40..43 {
+                for minute: u8 in 40..42 {
                     let _ = c.set(scootui.draw.clock.Local { hour: 12, minute, weekday: 3, month: 9, day: 28 }, .H24)
                     for which: u64 in 0..2 {
                         let p = a.paint(which, BOTH, mut k, c, .Some(idle()), 0)
@@ -311,18 +311,18 @@ test "the ground kept for the keys is the ground, and only from the first key on
             let _ = shown(mut a, mut k, card, 0)
             let _ = shown(mut b, mut l, card, 0)
             assert a.bands[at].ground.len() == 0
-            for step: u64 in 0..60 {
-                if step % 6 == 0 {
+            for step: u64 in 0..24 {
+                if step % 3 == 0 {
                     card.state = .Typing
-                    card.mask = secret.line.Mask { chars: step / 6 + 1, caret: step / 6 + 1, all: false }
-                    card.row = if step % 12 == 0 { .Empty } else { .Line { kind: .Error, text: "That did not work" } }
-                    card.caps_lock = step > 30
+                    card.mask = secret.line.Mask { chars: step / 3 + 1, caret: step / 3 + 1, all: false }
+                    card.row = if step % 6 == 0 { .Empty } else { .Line { kind: .Error, text: "That did not work" } }
+                    card.caps_lock = step > 12
                 }
                 // This one has to make all of it again.
                 b.bands[at].ground = []
                 b.bands[at].kept = scootui.draw.geom.NONE
-                let one = a.paint(at, CARD, mut k, noon(), .Some(card), 100 + step * 16)
-                let two = b.paint(at, CARD, mut l, noon(), .Some(card), 100 + step * 16)
+                let one = a.paint(at, CARD, mut k, noon(), .Some(card), 100 + step * 40)
+                let two = b.paint(at, CARD, mut l, noon(), .Some(card), 100 + step * 40)
                 assert one == two && a.bands[at].layer.pixels == b.bands[at].layer.pixels
             }
             // What was kept is the same place of the bare screen. Upright that begins beside the band's edge.

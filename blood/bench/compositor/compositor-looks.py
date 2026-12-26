@@ -8,6 +8,7 @@ LOOKS is a folder with the looks afterglow and linen. Nothing of the user's is
 read or written: each run has a home of its own and no session bus.
 """
 import base64, difflib, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, time
+sys.path.append(os.path.dirname(os.path.abspath(__file__)) + '/..'); import stopped
 
 
 class Run:
@@ -24,7 +25,7 @@ class Run:
         self.start()
 
     def start(self):
-        self.proc = subprocess.Popen([self.scoot, '--headless', '--width', '320', '--height', '200', '--socket', os.path.join(self.dir, 'ipc')], env=self.env, stdout=self.log, stderr=self.log, start_new_session=True)
+        self.proc = subprocess.Popen([self.scoot, '--headless', '--width', '320', '--height', '200', '--socket', os.path.join(self.dir, 'ipc')], env=self.env, stdout=self.log, stderr=self.log, start_new_session=True, preexec_fn=stopped.tied())
         for _ in range(200):
             try: return self.call('version')
             except OSError: time.sleep(0.02)

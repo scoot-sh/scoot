@@ -171,10 +171,8 @@ export BLOOD_JOBS=${BLOOD_JOBS:-$(((cores + share - 1) / share))}
 export BLOOD_TEST_TIMEOUT_MS=${BLOOD_TEST_TIMEOUT_MS:-120000}
 names=()
 options=$#
-# A group takes up to 1.2 GB when it starts from nothing. Too many at once, and the
-# kernel ends one of them, or somebody else's program.
-most=9
-if [ -r /proc/meminfo ]; then most=$(awk '/^MemAvailable/ {n = int($2 / 1300000); print n < 1 ? 1 : n}' /proc/meminfo); fi
+# A group takes up to 1.2 GB when it starts from nothing.
+most=$("$trim" --at-once)
 run() {
     local name=$1
     shift

@@ -90,6 +90,7 @@ verdict compositor/layer-try.sh: SCOOT=$PROGRAMS/scoot bash compositor/layer-try
 verdict compositor/nested-compare.sh: HOST= bash compositor/nested-compare.sh $IT/scoot $OLD/scoot $AT/out
 verdict compositor/nested-host.py: python3 compositor/nested-host.py $OLD/scoot $IT/scoot "gestures 3"
 verdict compositor/twin-storm.py: SECONDS=100 JOBS=4 python3 compositor/twin-storm.py $OLD/scoot $IT/scoot 100 24
+verdict compositor/twin-ends.py: python3 compositor/twin-ends.py $IT/scoot
 verdict compositor/request-storm.py: python3 compositor/request-storm.py $IT/scoot --rounds 1 --seconds 5
 verdict compositor/number-storm.py: python3 compositor/number-storm.py $IT/scoot --rounds 1 --seconds 5
 verdict compositor/record.pl: perl compositor/record.pl --only checks $OLD/scoot $IT/scoot $PROGRAMS/scoot $(command -v foot)
@@ -156,10 +157,12 @@ verdict speed/dbus.sh: bash speed/dbus.sh $IT/dbus-probe $OLD/dbus-probe $TREE/c
 verdict pages/pages.py (settings, messages, examples, looks): python3 pages/pages.py $OLD $IT config messages blocks looks
 verdict pages/pages.py (what a setting does): python3 pages/pages.py $OLD $IT effects
 verdict pages/pages.py (the bar's settings): python3 pages/pages.py $OLD $IT bar
-verdict pages/pages.py (the bar's modules): python3 pages/pages.py $OLD $IT modules
+verdict pages/pages.py (the bar's modules and clock): python3 pages/pages.py $OLD $IT modules clock
 verdict pages/pages.py (the notifier's and launcher's settings): python3 pages/pages.py $OLD $IT notify
 verdict pages/pages.py (keys): python3 pages/pages.py $OLD $IT keys
 verdict pages/pages.py (commands): python3 pages/pages.py $OLD $IT commands
+verdict pages/pages.py (window rules, the switcher, outputs, flags): python3 pages/pages.py $OLD $IT desk flags
+verdict pages/pages.py (the bar's icons, presses and flags; the wallpaper): python3 pages/pages.py $OLD $IT icons paper
 verdict speed/dbus-follow.sh: bash speed/dbus-follow.sh $IT/dbus-probe $OLD/dbus-probe
 verdict lock/font-bombs.py: python3 lock/font-bombs.py $IT/font-probe
 verdict speed/portal.sh: bash speed/portal.sh $IT/scoot-globalshortcuts-portal $OLD/scoot-globalshortcuts-portal $PROGRAMS/portal-probe $PROGRAMS/scoot 1
@@ -179,6 +182,7 @@ verdict plants-test.sh: QUICK=1 PLANTS=$IT/plants bash plants-test.sh
 verdict pretended-test.sh: ASK=$IT/pretended.sh bash pretended-test.sh
 verdict package/version.sh: bash package/version.sh $IT/label.sh
 verdict walks.sh: PATH=$IT:$BARE bash walks.sh scoot/grip_tests.blood
+verdict by-night.sh: PATH=$IT:$BARE bash by-night.sh 1 1 scoot-cursor
 verdict order-storms.sh: SCOOT_TEST_LOOKS=$LOOKS PATH=$IT:$BARE bash order-storms.sh 1 1 scootlaunch/looks/gallery_storm_tests.blood
 apart red-test.sh: it is this
 apart plants: plants-test.sh runs it on programs that are wrong
@@ -196,6 +200,7 @@ counts speed/app-cost.py
 counts wallpaper/bg-cost.sh
 counts wallpaper/bg-pace.sh
 counts speed/blend.py
+counts speed/others-wait.py
 counts speed/build-rounds.sh
 counts speed/build-times.py
 counts bar/popup-kinds.py
@@ -276,6 +281,11 @@ helps hostile/fontbomb.py
 helps hostile/fontfuzz.py
 helps hostile/limits.py
 helps pages/blocks.py
+helps pages/clock.py
+helps pages/desk.py
+helps pages/bar.py
+helps pages/paper.py
+helps pages/flags.py
 helps pages/commands.py
 helps pages/config.py
 helps pages/effects.py
