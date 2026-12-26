@@ -208,6 +208,30 @@ test "a lock is not shut on a key, and none gets behind it" {
     } }
 }
 
+test "a session that is shut with no locker has nothing down either, and none is down for the locker" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room(ON)?
+        let f = r.far()?
+        let _ = r.heard()
+        f.key(mut r, K, scoot.keys.CTRL, true)
+        f.key(mut r, K, X, true)
+        f.button(mut r, P, true)
+        assert r.heard() == 2 && r.house.server.world.seat.mods[0] != 0
+        r.house.server.shut("it was too slow")
+        assert r.is_at_rest() && r.heard() == 2
+        // It lets go only now.
+        f.key(mut r, K, X, false)
+        f.key(mut r, K, scoot.keys.CTRL, false)
+        r.says(locks())
+        r.says(unlocks())
+        assert !r.house.server.world.guard.is_shut() && r.is_at_rest()
+        r.tap(X)
+        assert r.heard() == 2
+        scoot.sys.close(f.fd)
+        r.close()
+    } }
+}
+
 test "what an input method gives back goes down and up with the application alone" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room(ON)?

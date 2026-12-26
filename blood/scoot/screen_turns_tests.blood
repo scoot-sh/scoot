@@ -13,6 +13,10 @@ priv enum Act {
     Goes
     /// A picture that fills the screen comes while it is locked: a locker's.
     Shut
+    /// Somebody films, and the lock is asked for in the same breath.
+    Films
+    /// The same where the GPU draws.
+    FilmsDrawn
 }
 
 /// How often a window was given to a plane above ours.
@@ -22,7 +26,7 @@ priv fn rode(ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>) -> u64 { 
 /// of a GPU's need a system that makes dma-bufs; without it they show nothing.
 priv fn playing(act: Act) -> str needs { Backdrop } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
     // Whatever has a screen may ask how the GPU does.
-    let drawn = act == .Cut || act == .Solid || act == .Goes || act == .Shut
+    let drawn = act == .Cut || act == .Solid || act == .Goes || act == .Shut || act == .FilmsDrawn
     let (file, memory) = scoot.sys.shared([0])?
     for x in [file, memory] { if x >= 0 { scoot.sys.close(x) } }
     if drawn && file < 0 { return "" }
@@ -119,6 +123,44 @@ priv fn playing(act: Act) -> str needs { Backdrop } fails { Refused, scootkit.co
                 }
                 if wrong.is_empty() && rode(ledger) == 0 { wrong = "a solid window is not on the plane that takes only what can be seen through" }
             }
+            .Films | .FilmsDrawn => {
+                let (ours, theirs) = scoot.sys.pair()?
+                let _ = c.s.take(theirs)
+                let (session, size) = (c.s.world.ground(), wide * high * 4)
+                let film = scoot.sys.sealed_not(size)?
+                let o = scoot.wire.Out {}
+                scoot.ask.wl_display_get_registry(mut o, 1, 2)
+                scoot.ask.wl_registry_bind(mut o, 2, 11, b"wl_shm", 1, 3)
+                scoot.ask.wl_registry_bind(mut o, 2, 15, b"wl_output", 4, 4)
+                scoot.ask.wl_registry_bind(mut o, 2, 24, b"ext_output_image_capture_source_manager_v1", 1, 5)
+                scoot.ask.wl_registry_bind(mut o, 2, 25, b"ext_image_copy_capture_manager_v1", 1, 6)
+                scoot.ask.wl_registry_bind(mut o, 2, 28, b"ext_session_lock_manager_v1", 1, 7)
+                scoot.ask.ext_output_image_capture_source_manager_v1_create_source(mut o, 5, 8, 4)
+                scoot.ask.ext_image_copy_capture_manager_v1_create_session(mut o, 6, 9, 8, 0)
+                scoot.ask.wl_shm_create_pool(mut o, 3, 10, 0, size.to_i32())
+                scoot.ask.wl_shm_pool_create_buffer(mut o, 10, 11, 0, wide.to_i32(), high.to_i32(), (wide * 4).to_i32(), 0)
+                scoot.ask.ext_image_copy_capture_session_v1_create_frame(mut o, 9, 12)
+                scoot.ask.ext_image_copy_capture_frame_v1_attach_buffer(mut o, 12, 11)
+                scoot.ask.ext_image_copy_capture_frame_v1_capture(mut o, 12)
+                scoot.ask.ext_session_lock_manager_v1_lock(mut o, 7, 13)
+                let m = scoot.sys.Message.new()
+                let _ = m.send(ours, o.bytes, film)?
+                let seen: Vec<u8> = Vec.zeroed_u8(size.to_u64())
+                for _ in 0..5 {
+                    std.sync.Shared.with_mutex<u64, ()>(clock, { mut n => n += 20_000_000 })
+                    c.answer(ledger, 7)
+                    scoot.easel.caught_up()
+                    c.turn(ledger)
+                    let _ = scoot.sys.Sys.pread(film, mut seen, 0)?
+                    if std.bytes.load_u32_le(seen, 0) != 0 { break }
+                }
+                let shut = c.s.world.ground()
+                let other: u64 = 0
+                for i in 0u64..seen.len() / 4 { if std.bytes.load_u32_le(seen, i * 4) != shut { other += 1 } }
+                if wrong.is_empty() && (session == shut || other > 0) { wrong = "${other} pixels of a film are not the lock's" }
+                scoot.sys.close(film)
+                scoot.sys.close(ours)
+            }
             .Shut => {
                 let tape = std.tape.fresh(1)
                 c.programs[0].fills(true)
@@ -202,5 +244,14 @@ test "behind a lock the screen reads only what was drawn for it" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot.easel.Doors, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.seatd.Pretends } {
         let wrong = playing(.Shut)?
         assert wrong == ""
+    } }
+}
+
+test "who films a screen gets nothing of the session once the lock was asked for, whoever draws" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot.easel.Doors, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.seatd.Pretends } {
+        for act in [Act.Films, .FilmsDrawn] {
+            let wrong = playing(act)?
+            assert wrong == ""
+        }
     } }
 }
