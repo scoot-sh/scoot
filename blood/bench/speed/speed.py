@@ -26,9 +26,15 @@ class Started(Exception): pass
 # A run that is ended from outside must still end what it started.
 stopped.on_term()
 
+def forget(path, done=set()):
+    """How a file came into the kernel's cache decides how much of it a page brings in: one program, written by the
+    linker or moved from another disk, held 10,914 or 11,918 KB. So each is read from the disk again, once."""
+    if path in done: return
+    done.add(path); fd = os.open(path, os.O_RDONLY); os.fsync(fd); os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED); os.close(fd)
 def program(who, name):
     path = DIRS[who] + "/" + OTHER.get(who, {}).get(name, name)
     if not os.access(path, os.X_OK): sys.exit("no program " + path)
+    forget(path)
     return path
 def children(pid):
     out = []
@@ -63,14 +69,14 @@ def png(path, seed, w=1920, h=1080):
 
 class World:
     """A headless scoot and a bus of its own; none of it is the person's."""
-    def __init__(self, who="rust", bus=False):
+    def __init__(self, who="rust", bus=False, config="", flags=()):
         self.dir = tempfile.mkdtemp(prefix="blood-speed-run-"); self.kids = []; atexit.register(self.close)
         d = self.dir; os.chmod(d, 0o700)
         for x in ("home", "cfg/scoot", "state/scoot/look", "cache", "data/applications"): os.makedirs(d + "/" + x)
-        open(d + "/cfg/scoot/config.toml", "w").close()
+        with open(d + "/cfg/scoot/config.toml", "w") as f: f.write(config)
         self.env = {"PATH": "/nowhere", "HOME": d + "/home", "USER": "nobody", "LANG": "C.UTF-8", "TZ": "UTC", "XDG_RUNTIME_DIR": d, "XDG_CONFIG_HOME": d + "/cfg", "XDG_STATE_HOME": d + "/state", "XDG_CACHE_HOME": d + "/cache", "XDG_DATA_HOME": d + "/data", "XDG_DATA_DIRS": d + "/none",
                     "SCOOT_SOCKET": d + "/ipc.sock", "DBUS_SESSION_BUS_ADDRESS": "unix:path=" + d + "/bus", "DBUS_SYSTEM_BUS_ADDRESS": "unix:path=" + d + "/nobus"}
-        self.scoot = self.start([program(who, "scoot"), "--headless", "--width", "1920", "--height", "1080", "--socket", d + "/ipc.sock"])
+        self.scoot = self.start([program(who, "scoot"), "--headless", "--width", "1920", "--height", "1080", "--socket", d + "/ipc.sock", *flags])
         self.until(lambda: os.path.exists(d + "/ipc.sock") and glob.glob(d + "/wayland-?"), "scoot")
         self.env["WAYLAND_DISPLAY"] = os.path.basename(glob.glob(d + "/wayland-?")[0])
         if bus:
