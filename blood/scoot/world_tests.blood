@@ -106,7 +106,8 @@ test "a hidden window keeps its place and is configured anew" {
 test "a hidden window forgets whose dialog it was, and how small it may be" {
     let e = up()
     let (s, x, top) = e.g.open(mut e.w)
-    assert e.go() == ""
+    e.g.show(mut e.w, s, x, BIG)
+    assert e.go() == "" && e.w.windows[1].phase is .Shown
     let column = e.w.windows[1].slot.width()
     scoot.ask.xdg_toplevel_set_parent(mut e.g.out, top, e.top)
     scoot.ask.xdg_toplevel_set_min_size(mut e.g.out, top, narrow(column + 20), 0)
