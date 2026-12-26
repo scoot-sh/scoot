@@ -223,7 +223,7 @@ else { w.spend(c, p, false) }
 >>>>
 
 <<<< scoot/fences.blood @node
-        scoot.sys.close(a.fd)
+        s.world.closing.push(a.fd)
     }
 ====
     }

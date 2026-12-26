@@ -29,6 +29,7 @@ pub extern service Sys {
     fn epoll_create1(flags: i32) -> i32 fails { std.os.Errno } = "epoll_create1"
     fn epoll_ctl(epoll: i32, what: i32, fd: i32, @ptr event: [u8]) -> i32 fails { std.os.Errno } = "epoll_ctl"
     fn epoll_wait(epoll: i32, @ptr mut events: [u8], most: i32, ms: i32) -> i32 fails { std.os.Errno } = "epoll_wait"
+    fn clone(work: u64, stack: u64, flags: i32, given: u64) -> i32 fails { std.os.Errno } = "clone"
 }
 
 /// The size of a large page where a page has 4 kB, on ARM and x86 alike.
@@ -65,8 +66,9 @@ pub struct Message {
     priv control: Vec<u8>
 }
 
-/// Room for 28 descriptors, libwayland's bound for one message.
-priv const CONTROL: u64 = 128
+/// Room for 253 descriptors, as many as the kernel passes in one message: it closes what
+/// does not fit, and we would wait for that. libwayland sends 28 at most.
+priv const CONTROL: u64 = 16 + 1016
 
 pub fn Message.new() -> Message { Message { header: Vec.zeroed_u8(56), iov: Vec.zeroed_u8(16), control: Vec.zeroed_u8(CONTROL) } }
 
@@ -133,6 +135,13 @@ pub fn Message.receive(mut m: Message, socket: i32, mut data: [u8], mut fds: Vec
         at += (len + 7) / 8 * 8
     }
     got.to_u64()
+}
+
+/// Whether what `receive` would read next brings descriptors. Takes nothing.
+pub fn Message.brings_files(mut m: Message, socket: i32, mut data: [u8]) -> bool needs { Sys } {
+    m.aim(data, 0)
+    // MSG_PEEK, MSG_DONTWAIT; MSG_CTRUNC.
+    (Sys.recvmsg(socket, mut m.header, 0x42) ?? 0) > 0 && std.bytes.load_u32_le(m.header, 48) & 8 != 0
 }
 
 /// Only memory files can be asked for their seals, so this keeps out pipes,
@@ -218,6 +227,8 @@ pub fn on_sigbus(_signal: i32, fault: Fault, _context: u64) needs { Rescue } {
 pub extern service Mine {
     @c_symbol("scoot_sigbus")
     fn handler() -> std.ffi.CFn<fn(i32, Fault, u64) -> ()>
+    @c_symbol("scoot_close_files")
+    fn closer() -> std.ffi.CFn<fn(u64) -> i32>
 }
 
 /// Must run before the first `Map.of`.
@@ -297,8 +308,15 @@ pub fn read_at(fd: i32, mut into: Vec<u8>, offset: u64) -> bool needs { Sys } {
 const AT_HAND: [u64; 8] = [0x0102_1994, 0xef53, 0x9123_683e, 0x5846_5342, 0x794c_7630, 0xf2f5_2010, 0xca45_1a4e, 0x2fc1_2fc1]
 
 /// Whether reading `fd` cannot make us wait for another program: a plain
-/// file, and not one served by a user's process or over a network.
+/// file, and not one served by a user's process or over a network. The kernel's list of
+/// mounts says so first, as to ask about the file itself may ask that process. One from a
+/// place that this program does not see counts as far.
 pub fn is_at_hand(fd: i32) -> bool needs { Sys, std.sys.Fs } {
+    // F_GET_SEALS: only memory has them.
+    if (Sys.fcntl(fd, 1034, 0) ?? -1) >= 0 { return true }
+    let mount = ""
+    for line in (std.sys.Fs.read_text("/proc/self/fdinfo/${fd}") ?? "").split("\n") { if line.starts_with("mnt_id:\t") { mount = line[8..].clone() } }
+    if mount.is_empty() || !scootkit.mounts.read().is_local(mount) { return false }
     let file = std.os.from_raw(fd)
     let plain = try { std.sys.Fs.stat_fd(file)?.kind is .File } catch { std.sys.IoError { .. } => false }
     let _ = std.os.into_raw(move file)

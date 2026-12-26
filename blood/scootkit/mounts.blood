@@ -111,6 +111,9 @@ priv fn Mounts.top(m: Mounts, from: u64, at: str) -> u64 {
     on
 }
 
+/// Whether the mount with this number is here, and of this machine's own.
+pub fn Mounts.is_local(m: Mounts, id: str) -> bool { m.all.any({ x => x.id == id && x.local }) }
+
 /// Whether `path` is on the disk of the root folder with all its way, by a question to
 /// the kernel that waits for no other disk: it goes over no mount. False also where the
 /// kernel cannot tell.

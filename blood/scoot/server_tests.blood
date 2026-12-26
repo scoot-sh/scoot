@@ -19,6 +19,9 @@ fn House.run(mut h: House) needs { Machine, std.Unsafe } {
         h.server.pace = scoot.pace.Pace.new()
         let _ = h.server.turn(mut h.turn, h.ready)
     }
+    // What the helpers close is counted, too.
+    for _ in 0..2000 { h.server.closer.mind(); if h.server.closer.late == 0 { break }; let none: [u8; 8] = [0; 8]; let _ = scoot.sys.Sys.poll(mut none, 0, 1) ?? 0 }
+    h.server.closer.leave()
 }
 
 fn House.close(move h: House) needs { Machine, std.Unsafe } {
@@ -31,7 +34,7 @@ fn House.close(move h: House) needs { Machine, std.Unsafe } {
 fn open_files() -> u64 needs { std.sys.Fs } { try { std.sys.Fs.list("/proc/self/fd")?.len() } catch { std.sys.IoError { .. } => 0 } }
 
 /// The client's end of a socket whose other end the server has.
-fn House.call(mut h: House) -> i32 needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
+fn House.call(mut h: House) -> i32 needs { scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc, std.sys.Fs } fails { std.os.Errno } {
     let (ours, theirs) = scoot.sys.pair()?
     let _ = h.server.take(theirs)
     ours

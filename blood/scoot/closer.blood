@@ -1,0 +1,145 @@
+/// Who closes what clients handed over. A file of a disk that its own owner plays (FUSE, for
+/// which nobody has to be root), or of a network drive, asks that disk at each close, and a
+/// connection may linger: whoever closes it waits for as long as that pleases, and cannot be
+/// killed meanwhile. So here only what is known to end at once is closed by the one who
+/// draws, and the rest by helpers: processes with the same open files, that this one can
+/// leave behind when it ends. A helper goes when there is nothing left to close.
+namespace scoot.sys
+
+/// So many helpers at most: each may be kept for ever.
+const HANDS: u64 = 4
+/// With more than this waiting, who hands over another has to go.
+const MOST_LATE: u64 = 256
+/// With this many, nobody's files are taken at all, but for the locker's.
+const MOST_HELD: u64 = 4096
+priv const STACK: u64 = 65_536
+
+pub extern service Hand {
+    fn read(fd: i32, @ptr mut into: [u8], n: std.ffi.CSize) -> i64 = "read"
+    fn write(fd: i32, @ptr from: [u8], n: std.ffi.CSize) -> i64 = "write"
+    fn close(fd: i32) -> i32 = "close"
+    fn prctl(option: i32, a: u64, b: u64, c: u64, d: u64) -> i32 = "prctl"
+}
+
+/// A helper: closes what it reads the number of, and says so. `ends` is where it reads,
+/// and above that where it says so.
+@c_fn("scoot_close_files", signal_safe: true)
+pub fn close_files(ends: u64) -> i32 needs { Hand } {
+    let (orders, done) = ((ends & 0x7fff_ffff).to_i32(), (ends >> 32 & 0x7fff_ffff).to_i32())
+    let one: [u8; 8] = [1, 0, 0, 0, 0, 0, 0, 0]
+    let which: [u8; 4] = [0; 4]
+    // PR_SET_PDEATHSIG, SIGKILL: however scoot ends, it ends too, and has no more of its files open.
+    let _ = Hand.prctl(1, 9, 0, 0, 0)
+    while Hand.read(orders, mut which, std.ffi.CSize.from_u64(4)) == 4 {
+        let _ = Hand.close(std.bytes.load_u32_le(which, 0).to_i32())
+        let _ = Hand.write(done, one, std.ffi.CSize.from_u64(8))
+    }
+    0
+}
+
+pub struct Closer {
+    /// Where `close_files` is; 0 has everything closed here.
+    priv work: u64 = 0
+    /// Where the helpers read, where we write, and where they count.
+    priv orders: i32 = -1
+    priv to: i32 = -1
+    priv done: i32 = -1
+    hands: Vec<i32> = []
+    /// So many are not closed yet.
+    late: u64 = 0
+}
+
+/// One without helpers.
+pub fn Closer.none() -> Closer { Closer {} }
+
+pub fn Closer.new() -> Closer needs { Mine } { Closer { work: Mine.closer().raw() } }
+
+/// Closes `fd`, now or soon.
+pub fn Closer.take(mut c: Closer, fd: i32) needs { Sys, scootkit.sys.Sys, std.os.Libc, std.sys.Fs } {
+    if fd < 0 { return }
+    if c.work == 0 || ends_at_once(fd) { close(fd); return }
+    if c.to < 0 && !c.open() { return }
+    let which: [u8; 4] = [0; 4]
+    std.bytes.store_u32_le_slice(mut which, 0, fd.to_u32())
+    // One that does not fit stays open: better than to wait here.
+    if (std.os.Libc.write(c.to, which) ?? -1) == 4 { c.late += 1 }
+    c.mind()
+}
+
+/// Sees that somebody closes what waits. Called now and then while something does: a
+/// helper may have gone just before the last came.
+pub fn Closer.mind(mut c: Closer) needs { Sys, scootkit.sys.Sys, std.os.Libc } {
+    if c.late == 0 { return }
+    c.count()
+    c.hands.retain { h => ended(h, 1) == 0 }
+    if c.late <= c.hands.len() || c.hands.len() >= HANDS { return }
+    // It gets a copy of our memory, this among it.
+    let stack = Vec.zeroed_u8(STACK)
+    let top = (address_of(stack) + STACK) / 16 * 16
+    // CLONE_FILES alone, so also no signal when it ends.
+    let pid = Sys.clone(c.work, top, 0x400, c.orders.to_u64() | c.done.to_u64() << 32) ?? -1
+    if pid > 0 { c.hands.push(pid) }
+}
+
+/// Closes a client's connection. What it sent and nobody read goes with it, and that may be files, too.
+pub fn Closer.hang_up(mut c: Closer, socket: i32) needs { Sys, scootkit.sys.Sys, std.os.Libc, std.sys.Fs } {
+    // First, so that nothing more comes.
+    let _ = std.os.Libc.shutdown(socket, 2) ?? 0
+    let left: [u8; 1] = [0]
+    // MSG_PEEK, MSG_DONTWAIT.
+    if (scootkit.sys.Sys.recv(socket, mut left, 0x42) ?? 0) <= 0 { close(socket) } else { c.take(socket) }
+}
+
+/// Whether so many are held that no more may come.
+pub fn Closer.is_stuffed(mut c: Closer) -> bool needs { std.os.Libc } { c.is_full() && c.late >= MOST_HELD }
+
+/// Whether another one that may take long is one too many.
+pub fn Closer.is_full(mut c: Closer) -> bool needs { std.os.Libc } {
+    if c.late < MOST_LATE { return false }
+    c.count()
+    c.late >= MOST_LATE
+}
+
+priv fn Closer.count(mut c: Closer) needs { std.os.Libc } {
+    let n: [u8; 8] = [0; 8]
+    if (std.os.Libc.read(c.done, mut n) ?? 0) == 8 { c.late = c.late.saturating_sub(std.bytes.load_u64_le(n, 0)) }
+}
+
+priv fn Closer.open(mut c: Closer) -> bool needs { Sys, scootkit.sys.Sys, std.os.Libc } {
+    let ends: [u8; 8] = [0; 8]
+    let done = Sys.eventfd(0, 0x80800) catch { std.os.Errno { .. } => return false }
+    let _ = scootkit.sys.Sys.pipe2(mut ends, 0x80800) catch { std.os.Errno { .. } => { close(done); return false } }
+    c.done = done
+    c.orders = std.bytes.load_u32_le(ends, 0).to_i32()
+    c.to = std.bytes.load_u32_le(ends, 4).to_i32()
+    true
+}
+
+/// The helper `h` if it has ended, or 0; `how` 1 does not wait. __WALL: it sends no signal.
+priv fn ended(h: i32, how: i32) -> i32 needs { scootkit.sys.Sys } {
+    let status: [u8; 4] = [0; 4]
+    scootkit.sys.Sys.waitpid(h, mut status, 0x4000_0000 | how) ?? -1
+}
+
+/// At the end. Helpers that are kept are killed, and nobody waits for that: one whose disk
+/// has the question already goes when that disk does.
+pub fn Closer.leave(mut c: Closer) needs { Sys, scootkit.sys.Sys, std.os.Libc } {
+    c.mind()
+    if c.late > 0 { for h in c.hands { let _ = scootkit.sys.Sys.kill(h, 9) ?? 0 } }
+    if c.to < 0 || c.late > 0 { return }
+    // These have nothing left to do.
+    for h in std.mem.take(mut c.hands) { let _ = ended(h, 0) }
+    for fd in [std.mem.replace(mut c.to, -1), std.mem.replace(mut c.orders, -1), std.mem.replace(mut c.done, -1)] { close(fd) }
+}
+
+/// Whether closing `fd` waits for nobody. Asks the kernel alone, never whoever plays its disk.
+fn ends_at_once(fd: i32) -> bool needs { Sys, std.sys.Fs } {
+    // F_GET_SEALS and F_GETPIPE_SZ: shared memory and pipes.
+    if (Sys.fcntl(fd, 1034, 0) ?? -1) >= 0 || (Sys.fcntl(fd, 1032, 0) ?? -1) >= 0 { return true }
+    let what = std.sys.Fs.read_link("/proc/self/fd/${fd}") ?? ""
+    // No path begins like this. A dma-buf's name does look like one.
+    what.starts_with("anon_inode:sync") || dma_size(fd) is .Some(_) || is_at_hand(fd)
+}
+
+/// Whether reading and writing `fd` waits for nobody, once it was told not to.
+pub fn is_prompt(fd: i32) -> bool needs { Sys, std.sys.Fs } { ends_at_once(fd) || (std.sys.Fs.read_link("/proc/self/fd/${fd}") ?? "").starts_with("socket:") }

@@ -42,7 +42,8 @@ class Disk:
     def __init__(self, at):
         os.mkdir(at)
         self.at = at
-        self.fd, self.asked = os.open("/dev/fuse", os.O_RDWR), set()
+        # Kinds of question that get no answer, by FUSE's numbers.
+        self.fd, self.asked, self.mute = os.open("/dev/fuse", os.O_RDWR), set(), ()
         libc = ctypes.CDLL(None, use_errno=True)
         if libc.mount(b"stuck", at.encode(), b"fuse", 0, f"fd={self.fd},rootmode=40000,user_id=0,group_id=0".encode()) != 0:
             sys.exit("cannot mount: " + os.strerror(ctypes.get_errno()))
@@ -58,6 +59,8 @@ class Disk:
                 return
             _, op, unique, node = struct.unpack_from("<IIQQ", data)
             answer, error = b"", 0
+            if op in self.mute:
+                continue
             if op == 26:
                 # Without FUSE_ASYNC_READ: a read is waited for where nothing can end it.
                 answer = struct.pack("<4I2H2I2H8I", 7, 31, 65536, 0, 12, 9, 65536, 1, 0, 0, *[0] * 8)
@@ -95,8 +98,11 @@ class Disk:
     def close(self):
         """Whoever still waits for it is let go."""
         self.over = True
-        # By force: to close it does nothing while the thread above still reads.
-        ctypes.CDLL(None).umount2(self.at.encode(), 1)
+        # By force: to close it does nothing while the thread above still reads. And also where
+        # files of it are open.
+        libc = ctypes.CDLL(None)
+        libc.umount2(self.at.encode(), 1)
+        libc.umount2(self.at.encode(), 2)
         os.close(self.fd)
 
 

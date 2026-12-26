@@ -1,0 +1,123 @@
+# Files whose close or first read never ends: a client has whoever closes or reads them wait.
+# Those marked @files need a disk that a program plays (/dev/fuse and `unshare`).
+program: scoot
+by: timeout 190 $PYTHON bench/hostile/stuck-files.py $PROGRAM
+
+<<<< scoot/server.blood  # what a request brought is closed by the one who draws
+        s.closer.take(fd)
+    }
+    s.world.closing.clear()
+    s.closer.mind()
+====
+        scoot.sys.close(fd)
+    }
+    s.world.closing.clear()
+    s.closer.mind()
+>>>>
+
+<<<< scoot/server.blood  # what a client that goes had sent is closed by the one who draws
+    for fd in line.fds { s.closer.take(scoot.wire.number(fd)) }
+====
+    for fd in line.fds { scoot.sys.close(scoot.wire.number(fd)) }
+>>>>
+
+<<<< scoot/server.blood  # what nobody read is closed with the connection
+    s.closer.hang_up(line.fd)
+====
+    scoot.sys.close(line.fd)
+>>>>
+
+<<<< scoot/server.blood  # files are taken without end
+    if s.closer.is_stuffed() &&
+====
+    if false &&
+>>>>
+
+<<<< scoot/server.blood  # who has no file goes for others' files
+ && s.message.brings_files(fd, mut s.lines[i].input.slice_mut(have, INPUT)) {
+====
+ {
+>>>>
+
+<<<< scoot/sys.blood  # the kernel closes what does not fit into a message, and we wait for it
+priv const CONTROL: u64 = 16 + 1016
+====
+priv const CONTROL: u64 = 128
+>>>>
+
+<<<< scoot/server.blood  # a client may have more and more files wait for their close
+    if s.closer.is_full() && s.lines[i]
+====
+    if false && s.lines[i]
+>>>>
+
+<<<< scoot/server.blood  # who hands over shared memory goes for others' files
+x < -1 && !scoot.sys.is_prompt(scoot.wire.number(x))
+====
+x != -1
+>>>>
+
+<<<< scoot/closer.blood  # one helper only
+const HANDS: u64 = 4
+====
+const HANDS: u64 = 1
+>>>>
+
+<<<< scoot/closer.blood  # as many helpers as files
+ || c.hands.len() >= HANDS { return }
+====
+ { return }
+>>>>
+
+<<<< scoot/closer.blood  # nobody sees that helpers have ended
+    c.hands.retain { h => ended(h, 1) == 0 }
+====
+>>>>
+
+<<<< scoot/closer.blood  # the end waits for a file that does not close
+    if c.to < 0 || c.late > 0 { return }
+====
+    if c.to < 0 { return }
+>>>>
+
+<<<< scoot/closer.blood  # a helper that is kept outlives the session
+    if c.late > 0 { for h in c.hands { let _ = scootkit.sys.Sys.kill(h, 9) ?? 0 } }
+====
+>>>>
+
+<<<< scoot/closer.blood  # a helper outlives a scoot that was killed @files
+    let _ = Hand.prctl(1, 9, 0, 0, 0)
+====
+>>>>
+
+<<<< scoot/closer.blood  # a connection counts as closed at once
+    what.starts_with("anon_inode:sync")
+====
+    what.starts_with("anon_inode:sync") || what.starts_with("socket:")
+>>>>
+
+<<<< scoot/sys.blood  # a file of any disk counts as at hand @files
+    if mount.is_empty() || !scootkit.mounts.read().is_local(mount) { return false }
+====
+>>>>
+
+<<<< scoot/gamma.blood  # a gamma table is read from any file @files
+    if !is_prompt(fd) { return .None }
+====
+>>>>
+
+<<<< scoot-dbus/link.blood  # what somebody on the bus sent is closed by the one who draws
+    if l.files { for fd in std.mem.take(mut l.conn.spent) { l.left.push(fd) } } else { sys.sweep(mut l.conn) }
+====
+    sys.sweep(mut l.conn)
+>>>>
+
+<<<< scoot/logind.blood  # what somebody on the bus sent is never closed
+    for fd in std.mem.take(mut l.link.left) { s.closer.take(fd) }
+====
+>>>>
+
+<<<< scootkit/control.blood  # files come over the control socket
+    let _ = std.os.Libc.setsockopt(raw, 1, 83, std.os.SockOpt { value: 0 }, 4) ?? 0
+====
+>>>>

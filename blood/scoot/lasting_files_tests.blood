@@ -1,0 +1,95 @@
+/// Files that take for ever to close, as a client hands them over: whatever it does with them,
+/// the others are served. Here they are connections that linger.
+namespace scoot.server
+
+bundle Yard = { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scootkit.proc.Grab, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live }
+
+/// Has `bytes` sent with `n` descriptors, of which the last is such a connection that nobody
+/// else has any more. Its reader.
+priv fn lend(fd: i32, bytes: [u8], n: u64) -> i32 needs { scoot.sys.Sys, scootkit.sys.Sys, scootkit.proc.Grab, std.os.Libc, std.sys.Net } fails { std.os.Errno } {
+    let x = scoot.sys.lingering()?
+    let quiet = scoot.sys.sealed_not(1)?
+    let all: Vec<i32> = []
+    while all.len() + 1 < n { all.push(quiet) }
+    all.push(x.fd)
+    assert scoot.sys.hand(fd, bytes, all)
+    scoot.sys.close(quiet)
+    scoot.sys.close(x.fd)
+    x.reader
+}
+
+/// A few turns, without waiting for the helpers.
+priv fn House.goes_on(mut h: House) -> bool needs { Machine, std.Unsafe } fails { std.os.Errno } {
+    let from = std.perf.now_ns()
+    let other = h.call()?
+    let o = scoot.wire.Out {}
+    scoot.ask.wl_display_sync(mut o, 1, 2)
+    say(other, o)
+    for _ in 0..5 { h.server.pace = scoot.pace.Pace.new(); let _ = h.server.turn(mut h.turn, h.ready) }
+    let served = heard(other) is .Some(x) && x.len() > 0
+    scoot.sys.close(other)
+    served && std.perf.now_ns() - from < 5_000_000_000
+}
+
+test "files that never close keep nobody waiting, whatever is asked with them" {
+    provide { std.Unsafe } { provide { Yard } {
+        let h = house()?
+        let before = open_files()
+        let readers: Vec<i32> = []
+        let sync = scoot.wire.Out {}
+        scoot.ask.wl_display_sync(mut sync, 1, 2)
+        // As a pool, unasked, more than libwayland sends in one message, and by one who goes.
+        let s = script()
+        let one = h.call()?
+        tell(mut h.server.message, one, s.bytes[..s.with_fd], 0, -1)
+        readers.push(lend(one, s.bytes[s.with_fd..], 1)?)
+        assert h.goes_on()? && heard(one) is .None
+        for n in [1u64, 60] {
+            let fd = h.call()?
+            readers.push(lend(fd, sync.bytes, n)?)
+            assert h.goes_on()?
+            scoot.sys.close(fd)
+            assert h.goes_on()?
+        }
+        // Behind a mistake, so that they are never read.
+        let bad = h.call()?
+        let wrong: Vec<u8> = Vec.zeroed_u8(INPUT + 100)
+        wrong.put_u32_le(0, 1)
+        wrong.put_u32_le(4, 0x90009)
+        tell(mut h.server.message, bad, wrong, 0, -1)
+        readers.push(lend(bad, sync.bytes, 1)?)
+        assert h.goes_on()? && heard(bad) is .None
+        assert h.server.closer.late == 4
+        for fd in readers { scoot.sys.close(fd) }
+        scoot.sys.close(one)
+        scoot.sys.close(bad)
+        assert h.is_clean(before)? == ""
+        h.close()
+    } }
+}
+
+test "while too many files do not close, who hands over another goes, and who has none stays" {
+    provide { std.Unsafe } { provide { Yard } {
+        let h = house()?
+        let sync = scoot.wire.Out {}
+        scoot.ask.wl_display_sync(mut sync, 1, 2)
+        let (good, bad, null) = (h.call()?, h.call()?, std.os.into_raw(std.os.open("/dev/null", 2, 0)?))
+        let memory = scoot.sys.sealed_not(1)?
+        h.server.closer.late = scoot.sys.MOST_LATE
+        tell(mut h.server.message, good, sync.bytes, 0, memory)
+        tell(mut h.server.message, bad, sync.bytes, 0, null)
+        for _ in 0..3 { let _ = h.server.turn(mut h.turn, h.ready) }
+        assert heard(good) is .Some(_) && heard(bad) is .None
+        // So many that nobody's are even looked at: who sends none still stays.
+        h.server.closer.late = scoot.sys.MOST_HELD
+        tell(mut h.server.message, good, sync.bytes, 0, -1)
+        for _ in 0..3 { let _ = h.server.turn(mut h.turn, h.ready) }
+        assert heard(good) is .Some(_)
+        tell(mut h.server.message, good, sync.bytes, 0, memory)
+        for _ in 0..3 { let _ = h.server.turn(mut h.turn, h.ready) }
+        assert heard(good) is .None
+        h.server.closer.late = 0
+        for fd in [good, bad, null, memory] { scoot.sys.close(fd) }
+        h.close()
+    } }
+}

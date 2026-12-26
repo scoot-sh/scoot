@@ -166,9 +166,9 @@ flush_cache(mut w, c, s) }
 >>>>
 
 <<<< scoot/server.blood  # a descriptor that went out is closed again
-            if s.world.clients[i].out.passed[next].given { scoot.sys.close(fd); s.world.clients[i].out.passed[next].given = false }
+            if s.world.clients[i].out.passed[next].given { s.world.closing.push(fd); s.world.clients[i].out.passed[next].given = false }
 ====
-            if s.world.clients[i].out.passed[next].given { scoot.sys.close(fd); s.world.clients[i].out.passed[next].given = true }
+            if s.world.clients[i].out.passed[next].given { s.world.closing.push(fd); s.world.clients[i].out.passed[next].given = true }
 >>>>
 
 <<<< scoot/server.blood  # who asks when to draw next is not told on a still screen

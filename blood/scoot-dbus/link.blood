@@ -16,6 +16,9 @@ pub struct Link {
     priv address: Address
     priv most: u64
     priv files: bool = false
+    /// Descriptors that came and nobody took, for the holder of one that takes them to
+    /// close: anyone on the bus may send some, and the close of a few takes long.
+    pub left: Vec<i32> = []
     /// How often the bus was called. A new connection may have the last one's
     /// descriptor: with this, whoever polls can tell.
     pub dials: u64 = 0
@@ -113,7 +116,7 @@ pub fn Link.turn(mut l: Link, socket: bool, watch: bool, timer: bool) needs { sy
 pub fn Link.finish(mut l: Link) -> bool needs { sys.Sys, std.os.Libc } {
     if l.socket < 0 { return false }
     sys.flush(l.socket, mut l.conn)
-    sys.sweep(mut l.conn)
+    if l.files { for fd in std.mem.take(mut l.conn.spent) { l.left.push(fd) } } else { sys.sweep(mut l.conn) }
     if l.conn.stage != .Dead { return false }
     sys.close(l.socket)
     l.socket = -1

@@ -33,6 +33,7 @@ pub struct Server {
     priv keyboard: scoot.keys.Keyboard
     priv lines: Vec<Line> = []
     priv message: scoot.sys.Message
+    closer: scoot.sys.Closer = scoot.sys.Closer.none()
     priv listener: i32
     priv pace: scoot.pace.Pace = scoot.pace.Pace.new()
     priv gauge: scoot.gauge.Gauge
@@ -175,7 +176,7 @@ pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str
     world.keymap_size = text.len().to_u32()
     let spare = Spare {}
     spare.hold()
-    Server { world, spare, crowd: scoot.crowd.Crowd.open()?, ears: [(-1, 0); 3], painter: scoot.paint.Painter.new(width, height), desk, keyboard, message: scoot.sys.Message.new(), listener, told, first_files: first, gauge: scoot.gauge.Gauge.new(files), most_loose: std.num.clamp(files / 8, 128, 1024), size: (width, height), shapes: scootcursor.Cursors.new([], "", 0xfffc_fcfc, scootkit.reach.patient(FAR_MS)), far }
+    Server { world, spare, crowd: scoot.crowd.Crowd.open()?, ears: [(-1, 0); 3], painter: scoot.paint.Painter.new(width, height), desk, keyboard, message: scoot.sys.Message.new(), closer: scoot.sys.Closer.new(), listener, told, first_files: first, gauge: scoot.gauge.Gauge.new(files), most_loose: std.num.clamp(files / 8, 128, 1024), size: (width, height), shapes: scootcursor.Cursors.new([], "", 0xfffc_fcfc, scootkit.reach.patient(FAR_MS)), far }
 }
 
 /// What wakes the compositor.
@@ -485,7 +486,7 @@ priv fn Server.let_in(mut s: Server, expects: bool) -> bool needs { Machine, std
     if locker { let _ = s.seat(fd, true); return false }
     // It got in on what is spare: that is not for others.
     if expects && fd >= 0 && s.spare.left() < had {
-        scoot.sys.close(fd)
+        s.closer.hang_up(fd)
         s.spare.hold()
         return true
     }
@@ -498,7 +499,7 @@ priv fn Server.let_in(mut s: Server, expects: bool) -> bool needs { Machine, std
     s.gauge.opened()
     if !s.gauge.has(scoot.gauge.FOR_CLIENTS) {
         scoot.log.warn("out of file descriptors; shed a pending wayland connection")
-        scoot.sys.close(fd)
+        s.closer.hang_up(fd)
         return true
     }
     // One program with a thousand idle connections must not keep the lock out.
@@ -513,11 +514,11 @@ priv fn Server.let_in(mut s: Server, expects: bool) -> bool needs { Machine, std
 
 /// Takes in a client on the connected socket `fd`; `NONE` when there is no
 /// room for it.
-pub fn Server.take(mut s: Server, fd: i32) -> u32 needs { scoot.sys.Sys, std.os.Libc } { s.seat(fd, false) }
+pub fn Server.take(mut s: Server, fd: i32) -> u32 needs { scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc, std.sys.Fs } { s.seat(fd, false) }
 
-priv fn Server.seat(mut s: Server, fd: i32, locker: bool) -> u32 needs { scoot.sys.Sys, std.os.Libc } {
+priv fn Server.seat(mut s: Server, fd: i32, locker: bool) -> u32 needs { scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc, std.sys.Fs } {
     let c = s.world.admit(scoot.sys.pid_of(fd), locker)
-    if c == scoot.world.NONE { scoot.sys.close(fd); return c }
+    if c == scoot.world.NONE { s.closer.hang_up(fd); return c }
     while s.lines.len() <= c.to_u64() { s.lines.push(Line {}) }
     s.lines[c] = Line { fd, input: Vec.zeroed_u8(INPUT) }
     // How many may be in one is counted by user, too.
@@ -538,6 +539,7 @@ fn Server.hear(mut s: Server, i: u64) needs { Machine, std.Unsafe } {
     let have = s.lines[i].have
     let fd = s.lines[i].fd
     if fd < 0 { return }
+    if s.closer.is_stuffed() && !s.world.clients[c].locker && s.message.brings_files(fd, mut s.lines[i].input.slice_mut(have, INPUT)) { s.world.fail(c, 1, scoot.wl_display.ERROR_NO_MEMORY, "too many files that do not close"); return }
     // The memory it draws in comes as a descriptor.
     let short = s.world.clients[c].locker && s.is_short()
     if short { s.spare.lend() }
@@ -547,6 +549,7 @@ fn Server.hear(mut s: Server, i: u64) needs { Machine, std.Unsafe } {
     if short { s.spare.hold() }
     if got < 0 { return }
     if got <= 0 { s.hang_up(i); return }
+    if s.closer.is_full() && s.lines[i].fds.any({ x => x < -1 && !scoot.sys.is_prompt(scoot.wire.number(x)) }) { s.world.fail(c, 1, scoot.wl_display.ERROR_INVALID_METHOD, "too many files that do not close"); return }
     have += got.to_u64()
     let at: u64 = 0
     while have - at >= 8 {
@@ -577,9 +580,10 @@ fn Server.settle(mut s: Server) needs { Machine, std.Unsafe } {
     if s.world.unused.len() > 0 { s.drop_unused() }
     for fd in s.world.closing {
         s.painter.forget(fd)
-        if fd >= 0 { scoot.sys.close(fd) }
+        s.closer.take(fd)
     }
     s.world.closing.clear()
+    s.closer.mind()
 }
 
 /// True when someone was cut off.
@@ -630,7 +634,7 @@ priv fn Server.flush(mut s: Server, i: u64) -> bool needs { scoot.sys.Sys, scoot
         }
         if fd >= 0 {
             // The client has its own copy now.
-            if s.world.clients[i].out.passed[next].given { scoot.sys.close(fd); s.world.clients[i].out.passed[next].given = false }
+            if s.world.clients[i].out.passed[next].given { s.world.closing.push(fd); s.world.clients[i].out.passed[next].given = false }
             next += 1
         }
         at += sent.to_u64()
@@ -662,9 +666,9 @@ priv fn Server.flush(mut s: Server, i: u64) -> bool needs { scoot.sys.Sys, scoot
 fn Server.hang_up(mut s: Server, i: u64) needs { Machine, std.Unsafe } {
     if s.lines[i].fd < 0 { return }
     if s.lines[i].apart { s.apart -= 1 } else { s.crowd.remove(s.lines[i].fd) }
-    scoot.sys.close(s.lines[i].fd)
-    for fd in s.lines[i].fds { if fd != -1 { scoot.sys.close(scoot.wire.number(fd)) } }
-    s.lines[i] = Line {}
+    let line = std.mem.replace(mut s.lines[i], Line {})
+    for fd in line.fds { s.closer.take(scoot.wire.number(fd)) }
+    s.closer.hang_up(line.fd)
     s.world.part(i.to_u32())
     s.oblige()
 }
@@ -682,9 +686,10 @@ pub fn Server.close(mut s: Server) needs { Machine, std.Unsafe } {
     s.close_fences()
     for fd in s.world.closing {
         s.painter.forget(fd)
-        if fd >= 0 { scoot.sys.close(fd) }
+        s.closer.take(fd)
     }
     s.world.closing.clear()
+    s.closer.leave()
     s.painter.close()
     scoot.sys.close(s.world.keymap)
     for fd in s.world.old_keymaps { scoot.sys.close(fd) }

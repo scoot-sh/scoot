@@ -174,6 +174,22 @@ test "the machine sleeps when the session is locked, and each night anew" {
     } } }
 }
 
+test "a file that never closes, from somebody on the bus, keeps nobody waiting" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scootkit.proc.Grab, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live, dbus.sys.Sys } {
+        let p = play("")?
+        let x = scoot.sys.lingering()?
+        p.b.say(dbus.SIGNAL, ":1.9", 0, PATH, MANAGER, "Hello", "h", dbus.Writer.new(), x.fd)
+        scoot.sys.close(x.fd)
+        let from = std.perf.now_ns()
+        for _ in 0..3 { p.house.server.heard[0] = true; p.l.mind(mut p.house.server) }
+        assert std.perf.now_ns() - from < 2_000_000_000 && p.house.server.closer.late == 1
+        scoot.sys.close(x.reader)
+        p.turn()
+        assert p.house.server.closer.late == 0 && p.l.link.conn.live()
+        p.close()
+    } }
+}
+
 /// How the trial of the locker ends while the night falls: it may not.
 priv enum Trial { Works, Fails, Hangs }
 

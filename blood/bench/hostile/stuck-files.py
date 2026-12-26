@@ -1,0 +1,229 @@
+#!/usr/bin/env python3
+"""stuck-files.py SCOOT: clients hand over files whose close or first read never ends: of a
+disk of their own (FUSE, for which a user namespace is enough), and network connections that
+linger. Everyone else must be answered meanwhile, by few helpers, and the session must end when asked. Each
+against a compositor of its own. It ends with 75 where nobody may mount."""
+import array, atexit, importlib.util, os, signal, socket, struct, sys, tempfile, threading, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location('stuck', HERE + '/stuck-disk.py')
+stuck = importlib.util.module_from_spec(spec); spec.loader.exec_module(stuck)
+if __name__ == '__main__': stuck.apart([os.path.abspath(p) for p in sys.argv[1:]])
+from limits import NotRun
+from storms import cases, refused, run
+
+GETATTR, READ, STATFS, FLUSH = 3, 15, 17, 25
+kept = []
+
+
+def disk():
+    """A disk that answers until `mute` says what not."""
+    leave(); at = tempfile.mkdtemp(prefix='stuck-files.'); d = stuck.Disk(at + '/d'); kept.append(d)
+    # Who is killed while it waits for the disk ends only when that is gone.
+    t = threading.Timer(15, let_go, [d]); t.daemon = True; t.start()
+    return d
+
+
+def let_go(d):
+    if not d.over: d.close()
+
+
+@atexit.register
+def leave():
+    while kept: d = kept.pop(); let_go(d); os.rmdir(d.at); os.rmdir(os.path.dirname(d.at))
+
+
+def file(d, mute=(GETATTR, READ, STATFS, FLUSH)):
+    """One of its files, open."""
+    d.mute = (); fd = os.open(d.at + '/read', os.O_RDWR); d.mute = mute
+    return fd
+
+
+def lingering():
+    """A connection whose last close waits for a reader that never reads."""
+    door = socket.create_server(('127.0.0.1', 0)); s = socket.create_connection(door.getsockname()); far, _ = door.accept()
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 600)); s.setblocking(False)
+    try:
+        while True: s.send(bytes(65536))
+    except BlockingIOError: pass
+    kept_ends.append((door, far)); return s
+
+
+kept_ends = []
+
+
+def hand(sock, data, fds):
+    try: sock.sendmsg([data], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array('i', fds))]); return True
+    except OSError: return False  # It was cut off, or takes none.
+
+
+def answered(w, o, why):
+    """Somebody else is, within a second."""
+    began = time.time(); o.sock.settimeout(1); o.log.clear()
+    o.sync(); took = time.time() - began
+    if took > 1 or 'no answer' in o.log or o.gone: w.faults.append(f'nobody is answered after {why}'); raise SystemError('it stands still')
+    w.worst = max(getattr(w, 'worst', 0), took)
+
+
+def rest(w, o, why):
+    time.sleep(.2); answered(w, o, why); w.still(); answered(w, o, why)
+    n = len(open(f'/proc/{w.proc.pid}/task/{w.proc.pid}/children').read().split())
+    if n > 4: w.faults.append(f'{n} helpers')
+    w.notes.append(f'others wait {w.worst * 1000:.0f} ms at worst, {n} helpers')
+
+
+def pool(w):
+    c, o = w.client('c'), w.client('o'); fd = file(disk()); shm = c.bind('wl_shm')
+    shm.create_pool(fd, 4096); rest(w, o, 'a pool'); c.sync(); w.notes.append(refused(c))
+
+
+def clipboard(w):
+    """Pasted into, from somebody who is there, and as a kind that nobody has."""
+    c, o = w.client('c'), w.client('o'); d = disk()
+    m = o.bind('zwlr_data_control_manager_v1'); src = m.create_data_source(); src.offer('text/plain'); m.get_data_device(o.bind('wl_seat')).set_selection(src); o.sync()
+    c.bind('zwlr_data_control_manager_v1').get_data_device(c.bind('wl_seat')); c.sync()
+    offer = c.last['zwlr_data_control_device_v1', 'selection'][0]
+    for kind in ('text/plain', 'image/none'): offer.receive(kind, file(d)); answered(w, o, f'a paste of {kind}')
+    rest(w, o, 'pastes')
+
+
+def gamma(w):
+    c, o = w.client('c'), w.client('o'); fd = file(disk())
+    c.bind('zwlr_gamma_control_manager_v1').get_gamma_control(c.bind('wl_output')).set_gamma(fd)
+    rest(w, o, 'a gamma table')
+
+
+def keymap(w):
+    c, o = w.client('c'), w.client('o'); fd = file(disk())
+    if 'zwp_virtual_keyboard_manager_v1' not in c.globals: raise NotRun('no virtual keyboard')
+    c.bind('zwp_virtual_keyboard_manager_v1').create_virtual_keyboard(c.bind('wl_seat')).keymap(1, fd, 200)
+    rest(w, o, 'a keymap')
+
+
+keymap.config = '[virtual_input]\nenabled = true\n'
+
+
+def planes(w):
+    """A picture of a GPU's that is none."""
+    c, o = w.client('c'), w.client('o'); d = disk()
+    if 'zwp_linux_dmabuf_v1' not in c.globals: raise NotRun('no dma-bufs')
+    m = c.bind('zwp_linux_dmabuf_v1', 3)
+    p = m.create_params(); p.add(file(d), 0, 0, 256, 0, 0); answered(w, o, 'a plane'); p.create(64, 64, 0x34325258, 0); answered(w, o, 'a picture'); p.destroy(); answered(w, o, 'planes that go')
+    m.create_params().add(file(d), 0, 0, 256, 0, 0); c.sync(); c.sock.close(); c.gone = True; rest(w, o, 'a client that goes with a plane')
+
+
+def timeline(w):
+    c, o = w.client('c'), w.client('o'); fd = file(disk())
+    if 'wp_linux_drm_syncobj_manager_v1' not in c.globals: raise NotRun('no explicit sync')
+    c.bind('wp_linux_drm_syncobj_manager_v1').import_timeline(fd); rest(w, o, 'a timeline')
+
+
+def unasked(w):
+    """Beside a request that takes none; then the client goes, with more on their way."""
+    c, o = w.client('c'), w.client('o'); d = disk(); fd = file(d); ask = struct.pack('=III', 1, 12 << 16, 900)
+    hand(c.sock, ask, [fd] * 5); answered(w, o, 'files that nobody asked for')
+    hand(c.sock, ask[:4], [fd] * 100); c.sock.close(); c.gone = True; rest(w, o, 'a client that goes')
+
+
+def many(w):
+    """A thousand files, by clients that come and go."""
+    o = w.client('o'); d = disk(); fd = file(d)
+    for k in range(40):
+        c = w.client('c')
+        hand(c.sock, struct.pack('=III', 1, 12 << 16, 900), [fd] * 25)
+        c.sock.close(); c.gone = True
+        if k % 8 == 7: answered(w, o, f'{k * 25} files')
+    c = w.client('late'); s = c.window('late')
+    if c.gone: w.faults.append('a client with nothing of the kind is not taken')
+    rest(w, o, '1000 files')
+
+
+def lend(w, sock, data, n):
+    """Hands over `n` lingering connections after `data`, so that the compositor has the last of each."""
+    s = [lingering() for _ in range(2)]; quiet = os.open('/dev/null', os.O_RDWR); os.kill(w.proc.pid, signal.SIGSTOP)
+    try: took = hand(sock, data, [quiet] * n + [x.fileno() for x in s])
+    finally:
+        os.close(quiet)
+        for x in s:
+            if not took: x.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, bytes(8))
+            x.close()
+        os.kill(w.proc.pid, signal.SIGCONT)
+    return took
+
+
+def connection(w):
+    """Unasked, more than libwayland sends in one message, and never read."""
+    o = w.client('o')
+    for n in (1, 60):
+        c = w.client('c'); lend(w, c.sock, struct.pack('=III', 1, 12 << 16, 900), n)
+        answered(w, o, f'connections after {n} files'); c.sock.close(); c.gone = True; answered(w, o, 'their client')
+    # What is wrong comes first, so the rest is never read.
+    c = w.client('c'); c.sock.sendall(struct.pack('=II', 1, 9 << 16 | 9) + bytes(20000)); lend(w, c.sock, bytes(8), 0)
+    rest(w, o, 'a connection that is never read')
+
+
+def stuffed(w):
+    """With all helpers kept and thousands of files come: what is held has an end, whoever brings none is served, and all is taken again when the disk goes."""
+    o = w.client('o'); s = o.window('o'); d = disk(); fd = file(d); most = 0; files = lambda: len(os.listdir(f'/proc/{w.proc.pid}/fd'))
+    for k in range(60):
+        cs = [w.client('c') for _ in range(4)]
+        for c in cs: hand(c.sock, struct.pack('=III', 1, 12 << 16, 900), [fd] * 250)
+        for c in cs: c.sock.close(); c.gone = True
+        w.clients = [o]; most = max(most, files())
+        if k % 10 == 9: answered(w, o, f'{(k + 1) * 1000} files')
+    if most > 4096 + 1000 + 250: w.faults.append(f'it holds {most} files')
+    s.damage(0, 0, 10, 10); s.commit(); rest(w, o, '60000 files')
+    let_go(d); end = time.time() + 5
+    try: os.close(fd)
+    except OSError: pass  # Its disk is gone.
+    while files() > 100 and time.time() < end: answered(w, o, 'the disk has gone'); time.sleep(.1)
+    c = w.client('late'); c.window('late')
+    if c.gone or files() > 100: w.faults.append(f'when the disk is gone it still holds {files()} files, and a new client is {refused(c)}')
+    w.notes.append(f'{most} files at most, {files()} after')
+
+
+def helpers(p): return [int(x) for x in open(f'/proc/{p}/task/{p}/children').read().split()]
+
+
+def alive(p):
+    try: return open(f'/proc/{p}/stat').read().rsplit(')', 1)[1].split()[0] != 'Z'
+    except OSError: return False
+
+
+def ending(w):
+    """Told to end, or killed, with all helpers kept: they go, and hold no file of the session's meanwhile."""
+    for how in (signal.SIGTERM, signal.SIGKILL):
+        for slow in ('connection', 'disk'):
+            x = type(w)(w.scoot)
+            try:
+                c = x.client('c')
+                if slow == 'disk': hand(c.sock, struct.pack('=III', 1, 12 << 16, 900), [file(disk())] * 9)
+                else:
+                    for k in range(4): lend(x, c.sock, struct.pack('=III', 1, 12 << 16, 900 + k), 0); x.still()
+                c.sock.close(); c.gone = True; o = x.client('o'); answered(x, o, 'its files'); time.sleep(.2); answered(x, o, 'its files'); all = helpers(x.proc.pid)
+                if len(all) != 4: w.faults.append(f'{len(all)} helpers for a {slow}, not 4')
+                began = time.time(); x.proc.send_signal(how); x.proc.wait(3); took = time.time() - began; time.sleep(.3)
+                left = [p for p in all if alive(p)]; held = set()
+                for p in left:
+                    try: held |= {os.readlink(f'/proc/{p}/fd/{f}') for f in os.listdir(f'/proc/{p}/fd')}
+                    except OSError: pass
+                held = {h for h in held if '/d/read' not in h}
+                if slow == 'connection' and left: w.faults.append(f'{len(left)} helpers outlive it')
+                # Its own pipes, and where it writes to.
+                if how == signal.SIGTERM and [h for h in held if not any(k in h for k in ('pipe:', 'eventfd', 'signalfd', '/dev/null', '/err'))]: w.faults.append(f'the session has ended, and these are open: {sorted(held)}')
+                w.notes.append(f'{slow}, {how.name}: ended in {took * 1000:.0f} ms, {len(left)} left')
+                if slow == 'disk':
+                    leave(); time.sleep(1)
+                    if [p for p in left if alive(p)]: w.faults.append('the disk is gone, and a helper is not')
+            finally: x.end()
+
+
+def caller(w):
+    """Beside a request to the control socket, which takes none."""
+    o = w.client('o'); s = socket.socket(socket.AF_UNIX); s.connect(w.dir + '/s')
+    w.notes.append('taken' if lend(w, s, b'{"type":"version"}\n', 0) else 'not to be sent')
+    time.sleep(.2); answered(w, o, 'a call'); s.close(); rest(w, o, 'a caller that goes')
+
+
+if __name__ == '__main__':
+    run(cases(globals()), sys.argv[1])

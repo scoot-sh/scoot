@@ -118,6 +118,9 @@ pub fn listen(path: str) -> i32 needs { std.os.Libc, scootkit.sys.Sys } fails { 
     name.push_byte(0)
     let _ = scootkit.sys.Sys.chmod(name, 0o600)?
     std.os.fcntl_nonblocking(raw, true)?
+    // SO_PASSRIGHTS, off: nobody hands us files here. Those that nobody takes are closed by
+    // whoever reads, and a connection that lingers keeps him. Kernels before 6.16 lack it.
+    let _ = std.os.Libc.setsockopt(raw, 1, 83, std.os.SockOpt { value: 0 }, 4) ?? 0
     let _ = std.os.Libc.rename(staged, path)?
     raw
 }

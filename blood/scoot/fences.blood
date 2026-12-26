@@ -41,7 +41,7 @@ pub fn Server.offer_card_points(mut s: Server) needs { Machine } {
 fn Server.mind_fences(mut s: Server) needs { scoot.sys.Sys, std.os.Libc, std.sys.Stdio } {
     if s.world.arrival.take() is .Some(a) {
         s.world.timeline_in(a, scoot.sys.take_timeline(s.fences.device, a.fd))
-        scoot.sys.close(a.fd)
+        s.world.closing.push(a.fd)
     }
     // An answer may bring new questions.
     while !s.world.asks.is_empty() {
