@@ -130,9 +130,12 @@ try:
         finally: os.environ.clear(); os.environ.update(kept)
     def dressed():
         """All the shell apps on one desktop, in two looks: cards, center, popup, launcher and gallery."""
-        for name in "scootctl", "scootbar", "scootbg", "scootlaunch", "scootnotify":
-            if not os.path.exists(top + "/" + name): os.symlink(FROM + "/" + name, top + "/" + name)
-        script("look/wear-live.sh", RUST, top, speed["LOOKS"], top + "/dressed", WEAR="linen afterglow")
+        lent = [n for n in ("scootctl", "scootbar", "scootbg", "scootlaunch", "scootnotify") if not os.path.exists(top + "/" + n)]
+        for n in lent: os.symlink(FROM + "/" + n, top + "/" + n)
+        try: script("look/wear-live.sh", RUST, top, speed["LOOKS"], top + "/dressed", WEAR="linen afterglow")
+        finally:
+            # Or wrap() would write the next program's wrapper through its link, over the program.
+            for n in lent: os.unlink(top + "/" + n)
     def windows(*flags):
         """A look, terminals that come, move, grow, float and go, workspaces, menus of the pointer and two screens."""
         w = speed["World"]("blood", config=CONFIG, flags=("--outputs", "2", *flags)); act = lambda *a: (w.msg("action", *map(str, a)), time.sleep(.12))

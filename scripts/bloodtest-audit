@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""bloodtest-audit BASE [PATH...]: runs every test below PATH (else OURS, below) from
+nothing, and says which of those that failed bloodtest would not have picked for what
+changed since the commit BASE. CI's "bloodtest audit (Blood)" job runs it, for no other
+reason than to learn whether bloodtest can be trusted: dev/ci.md.
+
+A table goes to $GITHUB_STEP_SUMMARY, or to the terminal, and OUT, a folder, gets it as
+audit.json with the whole log. BLOODTEST is another program than `bloodtest`. Exits 1 if a
+test failed that was not picked, 2 if bloodtest could not work, else 0: that a test failed
+is for the job that has to be green to say. Needs what the tests need, and pytest."""
+import json, os, re, subprocess, sys, time
+
+BAD = re.compile(r"^(failed|timed out|no result): (.+)$")
+# It has a manifest for a build beside a checkout of Rust's sources, and no test.
+NOT = "blood/bench/probes/lock-pixels-rust"
+# Of scripts/ only what is about Blood: the rest takes minutes, needs cargo, and has jobs of its own.
+OURS = ["blood/", "scripts/test_update_blood.py"]
+
+
+def ask(tool, *words):
+    r = subprocess.run([tool, "list", "--json", *words], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
+    if r.returncode: sys.exit(2)
+    return {x["key"]: x for x in json.loads(r.stdout)["run"] if not x["path"].startswith(NOT)}
+
+
+def table(base, picked, all, ends, wall):
+    """Lines of Markdown, and what was missed."""
+    failed = [k for k in all if k in ends]; missed = [k for k in failed if k not in picked]
+    part, whole = (round(sum(all[k]["ms"] or 0 for k in some if k in all) / 1000) for some in (picked, all))
+    lines = [f"### bloodtest, had it chosen since `{base[:12]}`", "", "| | |", "|---|---|",
+             f"| picked | {len(picked)} of {len(all)} |", f"| run | {len(all)} |", f"| failed | {len(failed)} |", f"| **failed, but not picked** | **{len(missed)}** |",
+             f"| seconds of the picked, added up | {part} of {whole} |", f"| seconds by the clock, all | {wall:.0f} |", ""]
+    if len(picked) == len(all): lines += ["Everything was picked, so this run says nothing about what picking would miss.", ""]
+    lines += [f"- failed{'' if k in picked else ', NOT PICKED'}: `{k}` ({ends[k]})" for k in failed]
+    lines += ["<details><summary>What was picked, and why</summary>", ""] + [f"- `{k}`: {x['why']}" for k, x in picked.items()] + ["", "</details>"]
+    return lines, missed
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1].startswith("-"): sys.exit(__doc__)
+    tool = os.environ.get("BLOODTEST") or "bloodtest"; out = os.environ.get("OUT")
+    base = subprocess.run(["git", "rev-parse", "--verify", sys.argv[1] + "^{commit}"], stdout=subprocess.PIPE, text=True)
+    if base.returncode: return 2
+    base = base.stdout.strip(); all = ask(tool, "--all", *(sys.argv[2:] or OURS))
+    # By name, or what is left out would run.
+    paths = sorted({x["path"] for x in all.values()}); picked = ask(tool, "--since", base, *paths); ends = {}; log = []; began = time.time()
+    p = subprocess.Popen([tool, "run", "--since", base, "--audit", "--fresh", *paths], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    for line in p.stdout:
+        print(line, end="", flush=True); log.append(line); m = BAD.match(line.rstrip("\n"))
+        if m and m[2] in all: ends[m[2]] = m[1]
+    code = p.wait(); wall = time.time() - began
+    # It knows now how long each took.
+    all = {k: x for k, x in ask(tool, "--all", *paths).items()}
+    lines, missed = table(base, picked, all, ends, wall)
+    if code not in (0, 1): lines.insert(1, f"bloodtest could not work: it ended with {code}.")
+    text = "\n".join(lines) + "\n"
+    if os.environ.get("GITHUB_STEP_SUMMARY"): open(os.environ["GITHUB_STEP_SUMMARY"], "a").write(text)
+    print(text)
+    if out:
+        os.makedirs(out, exist_ok=True); open(out + "/log.txt", "w").writelines(log)
+        json.dump(dict(base=base, picked=sorted(picked), all=sorted(all), ends=ends, missed=missed, seconds=round(wall), code=code), open(out + "/audit.json", "w"), indent=1)
+    return 2 if code not in (0, 1) else 1 if missed else 0
+
+
+if __name__ == "__main__": sys.exit(main())

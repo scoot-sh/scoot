@@ -37,6 +37,7 @@ caused it.
 | `bench/walks.sh` | `scoot-prove` and Blood's own `verify` find the same states, steps and faults in each model |
 | `bench/plants` | The tests notice each bug of `bench/planted/`. A green run alone does not show that |
 | `bench/outside-numbers.py` | No arithmetic that a number from outside could make trap stands without a reason (`ARCHITECTURE.md`, "Numbers from clients"); `numbers-test.sh` tests it |
+| `bench/bloodtest-plants.py` | bloodtest (`dev/ci.md`) would have run the test that notices each bug of `bench/planted/`; nothing is run |
 | `bench/plants-test.sh` | `bench/plants` tells each end of a planted bug from the others, and leaves no test program running |
 | `bench/compositor/twin-ends.py SCOOT` | `twin-storm.py`, cut off in the middle of its sessions (SIGTERM, SIGHUP, SIGINT, SIGKILL, a lost ssh), leaves no compositor running. `stopped.tied()` in `bench/stopped.py` has the kernel see to it: a script that starts a program passes it to `Popen` as `preexec_fn`. To do: some 25 more scripts that start a scoot, in `bar/`, `launch/`, `notify/`, `wallpaper/`, `hostile/`, `speed/` and `card/`, and `compositor/at-rest.py` and `log-lines.py`, have no tie yet; in CI `leaves.py` ends what they leave, unless it is killed itself |
 | `bench/leaves-test.sh` | `bench/leaves.py COMMAND` ends all that the command left behind, and nothing else |
