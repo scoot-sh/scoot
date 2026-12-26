@@ -129,6 +129,8 @@ priv fn enter_drag(mut w: World, d: Drag, over: Spot, key: u64, x: i32, y: i32) 
         scoot.wl_data_device.send_enter(mut w.clients[c].out, to, serial, surface, x, y, offer)
         w.clients[c].devices[i].over = true
     }
+    // Nobody took it: the place is free, and may soon be another offer's.
+    if next.offer != NONE && w.clients[c].offers[next.offer].objects == 0 { w.seat.drag = .Some(Drag { offer: NONE, ..next }) }
 }
 
 priv fn say_leave(mut w: World, c: u32) {

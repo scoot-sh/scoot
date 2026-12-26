@@ -308,3 +308,23 @@ fn usual_typing(mut p: Play, mut g: Guest, mut t: std.Tape) {
         }
     }
 }
+
+test "a key that is down as a grab ends goes up for nobody" {
+    for all in [false, true] {
+        let d = composing()
+        let grab = d.m.fresh()
+        scoot.ask.zwp_input_method_v2_grab_keyboard(mut d.m.out, d.method, grab)
+        assert d.go() == ""
+        d.e.w.key(1, 30, true)
+        assert d.go() == "" && said(d.m, grab) == [1u32]
+        if all { scoot.ask.zwp_input_method_v2_destroy(mut d.m.out, d.method) } else { scoot.ask.zwp_input_method_keyboard_grab_v2_release(mut d.m.out, grab) }
+        d.m.say(mut d.e.w)
+        assert d.e.g.hear(mut d.e.w) == ""
+        d.e.w.key(2, 30, false)
+        assert d.e.g.hear(mut d.e.w) == "" && d.e.g.times(KEYBOARD, 3) == 0
+        // And is a key as any other the next time.
+        d.e.w.key(3, 30, true)
+        d.e.w.key(4, 30, false)
+        assert d.e.g.hear(mut d.e.w) == "" && d.e.g.times(KEYBOARD, 3) == 2
+    }
+}

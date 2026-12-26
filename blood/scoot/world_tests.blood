@@ -1131,3 +1131,21 @@ test "a menu that was taken down is configured anew, and moves before it is up" 
     scoot.ask.xdg_popup_reposition(mut e.g.out, menu, q, 43)
     assert e.go() == "" && e.g.heard.contains((menu, 2, 43)) && e.g.times(menu, 0) == 1
 }
+
+test "a margin of less than nothing leaves windows the output, and settles" {
+    let e = up()
+    let (s, l) = e.bar(2, 20, 10, 0)
+    for (margin, top, high) in [(0i32, 10i32, 290i32), (-10, 0, 300), (-2_000_000_000, 0, 300), (290, 0, 0), (2_000_000_000, 0, 0)] {
+        scoot.ask.zwlr_layer_surface_v1_set_margin(mut e.g.out, l, margin, 0, 0, 0)
+        scoot.ask.wl_surface_commit(mut e.g.out, s)
+        assert e.go() == ""
+        let u = e.w.usable(0)
+        assert (u.x, u.y, u.w, u.h) == (0i32, top, 400i32, high)
+        // The next frame of the bar lays nothing out again.
+        scoot.ask.wl_surface_commit(mut e.g.out, s)
+        e.g.say(mut e.w)
+        arrange_layers(mut e.w)
+        assert !e.w.relayout
+        assert e.go() == ""
+    }
+}

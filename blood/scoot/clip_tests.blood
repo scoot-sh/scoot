@@ -371,3 +371,21 @@ test "a drag that both sides agreed on nothing for cannot be finished" {
 test "both sides' wishes make one action" {
     assert choose(3, 1) == 1 && choose(3, 2) == 2 && choose(3, 4) == 1 && choose(7, 0) == 4 && choose(2, 1) == 2 && choose(0, 1) == 0
 }
+
+test "a drag over who takes none keeps no place for an offer that another may get" {
+    let d = desk()
+    let (device, source) = d.gives(1, ["a"])
+    d.picks_up(device, source)
+    d.w.point(4, 30.0, 40.0)
+    assert d.go() == "" && d.w.seat.drag is .Some(g) && g.over.client == 0 && g.offer == NONE
+    // It takes them from now on, and what is copied is pasted there after the drag.
+    let clips = d.guests[0].fresh()
+    scoot.ask.ext_data_control_manager_v1_get_data_device(mut d.guests[0].out, MANAGER, clips, SEAT)
+    d.guests[0].say(mut d.w)
+    let (_, other) = d.gives(1, ["b"])
+    scoot.ask.wl_data_device_set_selection(mut d.guests[1].out, device, other, 1)
+    assert d.go() == "" && d.pastes(0, clips, 0) != 0
+    d.w.button(5, 0x110, false)
+    scoot.ask.ext_data_control_offer_v1_receive(mut d.guests[0].out, d.pastes(0, clips, 0), b"b", 77)
+    assert d.go() == "" && d.guests[1].asked == [77]
+}

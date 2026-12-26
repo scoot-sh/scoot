@@ -64,14 +64,22 @@ pub fn millis(ns: u64) -> u32 { (ns / 1_000_000 & 0xffffffff).to_u32() }
 
 pub fn Seat.forget_client(mut s: Seat, c: u32) {
     if s.keyboard.client == c { s.keyboard = Spot {} }
-    if s.pointer.client == c { s.pointer = Spot {}; s.cursor = ARROW }
+    if s.pointer.client == c { s.lose_pointer() }
     if s.press_client == c { s.press_client = NONE }
 }
 
 pub fn Seat.forget(mut s: Seat, spot: Spot) {
     if s.keyboard == spot { s.keyboard = Spot {} }
-    if s.pointer == spot { s.pointer = Spot {}; s.cursor = ARROW }
+    if s.pointer == spot { s.lose_pointer() }
     if s.cursor is .Surface { spot: own, .. } && own == spot { s.cursor = ARROW }
+}
+
+/// Who has the pointer is gone. A button that is down was its own: until that is
+/// up nobody else gets the pointer, who would hear of a release without a press.
+priv fn Seat.lose_pointer(mut s: Seat) {
+    s.pointer = Spot {}
+    s.cursor = ARROW
+    if !s.buttons.is_empty() { s.press_bare = true }
 }
 
 pub fn Seat.unclick(mut s: Seat, layer: u64) { if s.clicked == layer { s.clicked = 0 } }
