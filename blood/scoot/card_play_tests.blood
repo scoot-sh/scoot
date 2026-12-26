@@ -263,6 +263,9 @@ pub fn Tty.begins(mut t: Tty) -> (str, i64, i64) needs { Stage } {
 
 pub fn Tty.card_number(t: Tty) -> i32 { t.card.fd }
 
+/// It has buffers that nobody reads and that were not given back.
+pub fn Tty.hoards(t: Tty) -> bool { !t.returned.is_empty() || t.heads.any({ h => !h.returned.is_empty() }) }
+
 /// Nothing is under way, or wanted.
 pub fn Tty.rests(t: Tty) -> bool { t.mends() is .None && !t.heads.any({ h => h.monitor.awake && (h.monitor.swap.owed || h.monitor.is_asked()) }) }
 

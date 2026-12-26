@@ -40,7 +40,7 @@ pub fn Server.match_screens(mut s: Server) needs { Machine, std.Unsafe } {
         s.world.changed = true
     }
     // Lanes for heads that are new or have another size; and buffers come back.
-    if s.gpu.take() is .Some(g) { t.pave(mut g); t.tidy(mut g, mut s.world); s.gpu = .Some(g) }
+    if s.gpu.take() is .Some(g) { t.pave(mut g); t.tidy(mut g, mut s.world); s.gpu = .Some(g) } else { t.give_back(mut s.world) }
     s.tty = .Some(t)
 }
 
@@ -95,6 +95,8 @@ fn Server.play_screens(mut s: Server, now: u64) needs { Machine, std.Unsafe } {
             let laid = s.painter.lay(mut s.world, mut s.shapes)
             gave = t.show(i, s.painter.frame, now)
             s.painter.lift(laid)
+            // Now: no event of the card may follow, and the server sleeps until one does.
+            t.give_back(mut s.world)
         }
         if !(gave is .Nothing | .Refused { .. }) { t.heads[i].veiled = s.world.is_covered(); if !t.heads[i].veiled { t.heads[i].covered = false } }
         if gave is .Shown { t.heads[i].landed() }

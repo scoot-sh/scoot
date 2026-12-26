@@ -128,7 +128,7 @@ test "whatever programs, screens and seat do, a screen shows what the processor 
         let few = std.sys.Env.var("STORM") is .None
         let bad: Vec<str> = []
         let ways: [u64; 4] = [0; 4]
-        for seed in scoot.tty.plays([0u64, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 30, 44, 60, 115, 123, 225, 530, 920, 2738]) {
+        for seed in scoot.tty.plays([0u64, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 25, 30, 44, 60, 115, 123, 225, 530, 920, 2738]) {
             // A program that stops says nothing else of where.
             if std.sys.Env.var("STORM") is .Some(_) { std.sys.Stdio.eprintln("seed ${seed}") }
             let wrong = screen_storm(seed, turns, mut ways)?

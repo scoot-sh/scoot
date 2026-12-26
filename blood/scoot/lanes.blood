@@ -36,15 +36,23 @@ pub fn Tty.unpave(mut t: Tty) needs { Screen } { for i in 0..t.heads.len() { t.h
 
 /// Gives back what the screens are done with.
 pub fn Tty.tidy(mut t: Tty, mut g: scoot.glass.Gpu, mut w: scoot.world.World) needs { Screen } {
+    t.give_back(mut w)
     for i in 0..t.heads.len() {
-        t.heads[i].settle_loans(mut t.card)
         for x in t.heads[i].spent { g.glass.untarget(x) }
         t.heads[i].spent.clear()
-        for key in t.heads[i].returned { w.unlend(key) }
-        t.heads[i].returned.clear()
     }
     for x in t.spent { g.glass.untarget(x) }
     t.spent.clear()
+}
+
+/// Gives the clients back the buffers that no screen reads any more. Also when the
+/// GPU is gone: what it lent last is on the screens until something new is.
+pub fn Tty.give_back(mut t: Tty, mut w: scoot.world.World) needs { Screen } {
+    for i in 0..t.heads.len() {
+        t.heads[i].settle_loans(mut t.card)
+        for key in t.heads[i].returned { w.unlend(key) }
+        t.heads[i].returned.clear()
+    }
     for key in t.returned { w.unlend(key) }
     t.returned.clear()
 }

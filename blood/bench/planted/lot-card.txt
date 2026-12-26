@@ -205,10 +205,14 @@ ASTRAY_NS
 >>>>
 
 <<<< scoot/stage.blood  # Server.match_screens
-    if s.gpu.take() is .Some(g) { t.pave(mut g); t.tidy(mut g, mut s.world); s.gpu = .Some(g) }
     s.tty = .Some(t)
+}
+
+/// Whether something may be new on head `i`'s screen.
 ====
-    if s.gpu.take() is .Some(g) { t.pave(mut g); t.tidy(mut g, mut s.world); s.gpu = .Some(g) }
+}
+
+/// Whether something may be new on head `i`'s screen.
 >>>>
 
 <<<< scoot/glass.blood  # source
@@ -224,5 +228,15 @@ ASTRAY_NS
 
 <<<< scoot/lane.blood  # Head.try_ways
                     h.monitor = h.monitor.anew(whole(h.way))
+====
+>>>>
+
+<<<< scoot/stage.blood  # Server.play_screens, a loan kept while the server sleeps
+            t.give_back(mut s.world)
+====
+>>>>
+
+<<<< scoot/stage.blood  # Server.match_screens, no loan given back without a GPU @storm 4357
+ else { t.give_back(mut s.world) }
 ====
 >>>>

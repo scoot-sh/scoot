@@ -144,6 +144,9 @@ priv fn Program.lets_go(mut p: Program, i: u64) needs { scoot.sys.Sys, std.os.Li
     let _ = p.sheets.try_remove(i)
 }
 
+/// How many it has not been given back.
+fn Program.misses(p: Program) -> u64 { let n: u64 = 0; for x in p.sheets { if x.busy { n += 1 } }; n }
+
 fn Program.has_images(p: Program) -> u64 { if p.image { p.sheets.len() } else { 0 } }
 
 fn Program.leaves(mut p: Program) needs { std.os.Libc } {
