@@ -16,6 +16,13 @@ test "cards and history are a line each, and what is new has a star" {
     assert card_lines(cards.root())? == "4 [low] mail: x\n"
     let past = read_doc("{\"history\":[{\"key\":9,\"urgency\":\"normal\",\"app_name\":\"mail\",\"summary\":\"x\",\"seen\":false,\"open\":true},{\"key\":8,\"urgency\":\"critical\",\"app_name\":\"\",\"summary\":\"y\",\"seen\":true,\"open\":false}]}")?
     assert entry_lines(past.root())? == "* 9 [normal open] mail: x\n  8 [critical] : y\n"
+    // Of an entry that lacks anything nothing is told.
+    let entry = "{\"key\":9,\"urgency\":\"normal\",\"app_name\":\"mail\",\"summary\":\"x\",\"seen\":false,\"open\":true}"
+    for part in ["key", "urgency", "app_name", "summary", "seen", "open"] {
+        let doc = read_doc("{\"history\":[${entry.replace("\"${part}\"", "\"other\"")}]}")?
+        let said = card_or_why(doc.root())
+        if !said.ends_with("an entry is misshapen") { std.r#test.fail_msg("without ${part}: ${said}") }
+    }
 }
 
 test "who waits for a card gets the first that fits, or gives up in time" {
@@ -38,3 +45,5 @@ test "who waits for a card gets the first that fits, or gives up in time" {
         }?
     }
 }
+
+priv fn card_or_why(list: std.json.DocNode) -> str { entry_lines(list) catch { Unanswered { why } => why } }

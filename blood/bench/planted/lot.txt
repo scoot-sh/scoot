@@ -778,3 +778,54 @@ pub fn image_side(scale: i64) -> i64 { std.num.clamp(Lens { scale }.px(45), 44, 
 ====
     if d.hue == scootkit.hue.NONE { c.hue = .Some(d.hue) }
 >>>>
+<<<< scootnotify/client.blood  # entry_lines
+        if key is .None || urgency is .None || app is .None || summary is .None || e.get("seen") is .None || e.get("open") is .None { return sorry("unreadable reply from the daemon: an entry is misshapen")? }
+====
+        if key is .None || urgency is .None || app is .None || summary is .None && e.get("seen") is .None || e.get("open") is .None { return sorry("unreadable reply from the daemon: an entry is misshapen")? }
+>>>>
+<<<< scootnotify/rows.blood  # breaks_after
+priv fn breaks_after(c: u32) -> bool { c >= 0x2e80 && c <= 0x9fff || c >= 0xac00 && c <= 0xd7af || c >= 0xf900 && c <= 0xfaff || c >= 0xff00 && c <= 0xffef }
+====
+priv fn breaks_after(c: u32) -> bool { c >= 0x2e80 && c <= 0x9fff && c >= 0xac00 && c <= 0xd7af || c >= 0xf900 && c <= 0xfaff || c >= 0xff00 && c <= 0xffef }
+>>>>
+<<<< scootnotify/screen.blood  # Screen.output
+    s.lost_output = true
+====
+    s.lost_output = false
+>>>>
+<<<< scootnotify/shown.blood  # Screen.tell
+    let size: Option<(i64, i64)> = if s.sh.size(s.surface) is .Some(z) { .Some((s.place.width, std.num.min(s.place.height, (z.height * 120 + z.scale120 / 2) / z.scale120))) } else { Option<(i64, i64)>.None }
+====
+    let size: Option<(i64, i64)> = if s.sh.size(s.surface) is .Some(z) { .Some((s.place.width, std.num.min(s.place.height, (z.height * 120 + z.scale120 / 3) / z.scale120))) } else { Option<(i64, i64)>.None }
+>>>>
+<<<< scootnotify/stack.blood  # stack
+    for back in 1..=std.num.min(cards.len(), std.num.max(d.visible, 1)) {
+====
+    for back in 1..=std.num.min(cards.len(), std.num.max(d.visible, 2)) {
+>>>>
+<<<< scootnotify/stack.blood  # shaped
+            let r = Rect { x: right - IMAGE, y: std.num.max(top + std.num.max(at - top - IMAGE, 0) / 2, close.bottom() + 2), w: IMAGE, h: IMAGE }
+====
+            let r = Rect { x: right - IMAGE, y: std.num.max(top + std.num.max(at - top - IMAGE, 0) / 3, close.bottom() + 2), w: IMAGE, h: IMAGE }
+>>>>
+<<<< scootnotify/stow.blood  # bell_from
+pub fn bell_from(bells: [BellSpot], output: Option<str>, one_output: bool, corner: Corner, margin: [i64; 4], width: i64, height: i64) -> Option<Spot> {
+    let i = if output is .Some(name) { bells.find_index({ b => b.output == .Some(name.clone()) }) } else if one_output && bells.len() == 1 { Option<u64>.Some(0) } else { Option<u64>.None }
+====
+pub fn bell_from(bells: [BellSpot], output: Option<str>, one_output: bool, corner: Corner, margin: [i64; 4], width: i64, height: i64) -> Option<Spot> {
+    let i = if output is .Some(name) { bells.find_index({ b => b.output == .Some(name.clone()) }) } else if one_output && bells.len() == 2 { Option<u64>.Some(0) } else { Option<u64>.None }
+>>>>
+<<<< scootnotify/stow.blood  # bell_from
+    let left = if corner.left { margin[3] } else { w - margin[1] - width }
+====
+    let left = if corner.left { margin[3] } else { w - margin[2] - width }
+>>>>
+<<<< scootnotify/aim.blood  # area
+            if n is .Some(x) && x.abs() <= 1_000_000_000 { r[i] = x } else { whole = false }
+====
+            if n is .Some(x) && x.abs() <= 1_000_000_000 { r[i] = x } else { whole = true }
+>>>>
+<<<< scootnotify/daemon.blood  # House.reload
+        h.s.follow(c, t)
+====
+>>>>

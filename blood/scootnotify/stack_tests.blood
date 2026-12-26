@@ -34,6 +34,7 @@ test "rows break at spaces, in words too long, and where the sender did" {
         ("漢字仮名漢字仮名漢", 40, 9, "漢字仮名漢字仮名|漢|"),
         // As in Rust, a word that just fits goes to the next row if a space follows.
         ("one two   ", 35, 9, "one|two   |"),
+        ("a 漢字", 15, 9, "a 漢|字|"), ("a 한글", 15, 9, "a 한|글|"), ("a bc", 15, 9, "a|bc|"),
         ("abc", 5, 1, "|"), ("abc", 0, 2, "a||"), ("", 40, 2, ""), (" \n ", 40, 2, ""),
     ]
     for (text, room, most, want) in cases {
@@ -174,5 +175,28 @@ test "buttons that just fit keep the widths their words need" {
             if a.w == b.w { shrunk = .Some(std.num.min(shrunk ?? left, left)) } else if whole is .None { whole = .Some(left) }
         }
         assert shrunk is .Some(_) && whole == shrunk
+    }
+}
+
+test "only as many cards as wanted are shown, one at the least" {
+    provide { Zone.Utc } {
+        let cards: Vec<Card> = []
+        for id: u32 in 1..5 { cards.push(Card { id, note: Note { app: "a" }, sender: "", ms: .None, created: 0 }) }
+        for (visible, shown) in [(0u64, 1u64), (1, 1), (3, 3), (9, 4)] {
+            let s = stack(cards, Dress { visible }, mut Typed {}, 0)
+            assert s.cards.len() == shown && s.hidden == 4 - shown && s.cards[0].id == 4
+        }
+    }
+}
+
+test "a picture is in the middle of the words beside it, and under the cross" {
+    provide { Zone.Utc } {
+        let places: Vec<i64> = []
+        for lines in 0..6u64 {
+            let note = Note { app: "a", summary: "b", image: .Name("x"), body: "word\n".repeat(lines) }
+            let s = stack([Card { id: 1, note, sender: "", ms: .None, created: 0 }], Dress { body_lines: 6 }, mut Typed {}, 0)
+            if s.cards[0].face is .Full { image, .. } { if image is .Some(r) { places.push(r.y) } }
+        }
+        assert places == [37, 37, 37, 37, 45, 55]
     }
 }

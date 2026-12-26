@@ -496,3 +496,57 @@ test "what came in a center that closed before it was shown is still new" {
         }?
     }
 }
+
+test "settings that are read again count from the next notification on" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                dawn()
+                let r = opened(Config {})?
+                let path = "${dir}/notify.toml"
+                std.sys.Fs.write(path, b"max_live = 1\nlook = false\n")?
+                r.h.config = path
+                let said = r.ask("\"reload\"")?
+                if !said.starts_with("{\"type\":\"ok\"") { std.r#test.fail_msg(said) }
+                r.letters(2)?
+                assert r.cards() == 1
+                r.close()
+            }
+        }?
+    }
+}
+
+test "that the wanted output is gone is said once" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                dawn()
+                let r = opened(Config { output: .Some("gone") })?
+                for _ in 0..3u64 { assert r.h.screen[0].output() == 0 }
+                assert r.h.screen[0].warnings == ["output \"gone\" is gone; showing on the compositor's choice"]
+                r.close()
+            }
+        }?
+    }
+}
+
+test "the size that is told is the one that was asked for, at any scale" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                dawn()
+                let r = opened(Config {})?
+                r.h.s.post(Arrival { note: Note { app: "mail", summary: "Letter" }, expire: 0 }, mut r.h.link.conn, r.now())
+                for step in 0..15i64 {
+                    let scale = 120 + 4 * step
+                    r.c.rescale(scale)
+                    r.pass(96)?
+                    let s = r.h.screen[0].place
+                    let said = r.ask("\"stack\"")?
+                    if !said.contains("\"size\":[${s.width},${s.height}]") { std.r#test.fail_msg("${scale}: ${s.width} by ${s.height}, ${said}") }
+                }
+                r.close()
+            }
+        }?
+    }
+}

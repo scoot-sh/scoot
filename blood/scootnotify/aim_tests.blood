@@ -12,6 +12,8 @@ test "a card's place on the desk is told, from whichever corner its surface hang
         let said = placed(stack_says(side, edge), DESK)
         if said != desk_says(side, edge, x, y) { std.r#test.fail_msg(said) }
     }
+    // A place without a number is none.
+    assert placed(stack_says("right", "top"), DESK.replace("\"x\":100", "\"x\":null")) == placed(stack_says("right", "top"), "")
     // scoot did not say: only what is known.
     assert placed("{\"open\":true,\"cards\":[{\"rect\":[1,2,3,4],\"id\":1}]}", "") == "{\"cards\":[{\"id\":1,\"rect\":[1,2,3,4]}],\"open\":true}\n"
     assert placed("no json", DESK) == "no json\n"
