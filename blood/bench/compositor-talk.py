@@ -182,7 +182,7 @@ class Client:
         self.sync(); self.world.still()
         self.sync()
         w, h = size or self.last[t.label, 'configure'][:2]
-        x.ack_configure(self.value(x.label, 'configure'))
+        s.first = self.value(x.label, 'configure'); x.ack_configure(s.first)
         s.attach(self.buffer(w or 300, h or 200, color), 0, 0)
         s.commit()
         self.sync(); self.world.still(); self.sync()
@@ -316,9 +316,9 @@ def furthest(a, b):
 
 
 def main():
-    import difflib, compositor_scenes, compositor_motion_scenes, compositor_dmabuf_scenes, compositor_remote_scenes, compositor_desk_scenes
+    import difflib, compositor_scenes, compositor_motion_scenes, compositor_dmabuf_scenes, compositor_remote_scenes, compositor_desk_scenes, compositor_plug_scenes
     rust, blood = sys.argv[1:3]
-    scenes = {n: f for m in (compositor_scenes, compositor_motion_scenes, compositor_dmabuf_scenes, compositor_remote_scenes, compositor_desk_scenes) for n, f in vars(m).items() if callable(f) and getattr(f, '__module__', '') == m.__name__ and not n.startswith('_') and f.__code__.co_argcount == 1}
+    scenes = {n: f for m in (compositor_scenes, compositor_motion_scenes, compositor_dmabuf_scenes, compositor_remote_scenes, compositor_desk_scenes, compositor_plug_scenes) for n, f in vars(m).items() if callable(f) and getattr(f, '__module__', '') == m.__name__ and not n.startswith('_') and f.__code__.co_argcount == 1}
     bad = 0
     for n in sys.argv[3:] or scenes:
         (a, _, _), pa = run(rust, scenes[n]), run.shots

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""What programs hear of a touchpad and a drawing tablet, and what a swipe shows,
-on a pretended machine (see seat.py): Rust, Blood and Rust again.
+"""What programs hear of a touchpad and a drawing tablet, what a swipe shows, and
+what becomes of windows, menus and a lock when screens come, go and change, on a
+pretended machine (see seat.py): Rust, Blood and Rust again.
 
     STANDIN_SO=/tmp/standin.so seat-talk.py RUST_SCOOT BLOOD_SCOOT [SCENE ...]
 """
@@ -9,26 +10,40 @@ import hashlib
 import importlib.util
 import os
 import re
+import socket
 import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE + "/standin")
 import room
+from machine import Connector, modes
 
 spec = importlib.util.spec_from_file_location("talk", HERE + "/compositor-talk.py")
 talk = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(talk)
+import compositor_plug_scenes
+import seat_plug_scenes
+
+
+def three():
+    """A screen, and two connectors for more."""
+    return [Connector(94, "eDP", 1, 7, modes("1366x768*")), Connector(70, "DP", 1, 7, modes("1280x720* 1024x768 800x600"), False), Connector(82, "HDMI-A", 1, 7, modes("1024x768* 800x600"), False)]
 
 
 class World:
     """A room, as the clients of compositor-talk.py want it."""
 
-    def __init__(self, scoot, config):
-        self.room = room.Room(scoot, config=config)
+    def __init__(self, scoot, config, screens=None):
+        self.room = room.Room(scoot, config=config, **({"connectors": screens()} if screens else {}))
         self.machine = self.room.machine
         self.dir = self.room.dir + "/run"
-        self.clients, self.lines, self.knows = [], [], []
+        self.clients, self.lines, self.knows, self.scoot = [], [], [], room.MSG
+        # As the scenes of compositor-talk.py know it.
+        os.symlink("ipc.sock", self.dir + "/s")
+        self.ipc = socket.socket(socket.AF_UNIX)
+        self.ipc.connect(self.dir + "/s")
+        self.file = self.ipc.makefile("rw")
 
     still = lambda self: self.room.still()
     client = talk.World.client
@@ -36,6 +51,19 @@ class World:
     fresh = talk.World.fresh
     note = talk.World.note
     look = talk.World.look
+    ask, tell, act, move, button, key = (getattr(talk.World, n) for n in ("ask", "tell", "act", "move", "button", "key"))
+
+    def screens(self, what):
+        """What each connector shows is what a screenshot of its output has."""
+        for c in self.machine.connectors:
+            output = next((o["id"] for o in self.room.outputs() if o["name"] == c.name), None)
+            if c.plugged and output is None:
+                self.note(what, f"{c.name} is lit" if self.machine.picture(c.name) else f"{c.name} is dark")
+            elif c.plugged:
+                try:
+                    self.room.same(c.name, output)
+                except room.Failed as e:
+                    self.note(what, str(e))
 
     def shown(self, what):
         """What is on the screen, as a hash, and where the windows are."""
@@ -246,6 +274,8 @@ def swipe_ways(w):
 swipe_ways.config = "[gestures]\nswipe_fingers = 4\nvertical = 'focus-window'\nnatural = false\nsensitivity = 0.5\n"
 
 SCENES = {f.__name__: f for f in (pens, pen_cursor, pads, no_pads, swipes, swipe_ways)}
+PLUGS = {n: f for m in (compositor_plug_scenes, seat_plug_scenes) for n, f in vars(m).items() if n.startswith("plug_")}
+SCENES |= PLUGS
 
 
 def handed(lines):
@@ -261,7 +291,7 @@ def handed(lines):
 
 
 def run(scoot, scene):
-    w = World(scoot, getattr(scene, "config", ""))
+    w = World(scoot, getattr(scene, "config", ""), three if scene.__name__ in PLUGS else None)
     try:
         scene(w)
     except Exception as e:
