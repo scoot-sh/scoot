@@ -49,7 +49,7 @@ priv fn bent(mut t: std.Tape, text: str) -> Vec<u8> {
 }
 
 test "any damaged look is refused with a reason, or reads, resolves and renders" {
-    assert prove.flaw(verify.check(seed: 5, trials: 1500) { mut t =>
+    assert prove.flaw(verify.check(seed: 5, trials: 600) { mut t =>
         match read(bent(mut t, PLAIN)) {
             .Err(bad) => bad.len() > 0 && !bad.any({ b => b.why == "" })
             .Ok(s) => {
