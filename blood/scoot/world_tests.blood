@@ -572,6 +572,31 @@ test "a program that ends while its press is dragged off its menu leaves the rel
     assert g.hear(mut e.w) == "" && e.w.seat.pointer.client == g.c && g.times(POINTER, 3) == 0
 }
 
+test "a menu that goes while it is pressed leaves the button to nobody, not to the menu it came from" {
+    let e = up()
+    e.w.point(1, 20.0, 20.0)
+    e.w.button(2, 0x110, true)
+    let (s, x, _) = e.menu(e.w.clients[0].recent[0])
+    e.w.button(3, 0x110, false)
+    let _ = e.go()
+    let window = e.x
+    e.x = x
+    let (sub, sub_x, menu) = e.menu(e.w.clients[0].recent[0])
+    e.x = window
+    let _ = e.go()
+    e.w.point(4, 60.0, 50.0)
+    e.w.button(5, 0x110, true)
+    assert e.go() == "" && e.w.seat.pointer.surface == slot_of(e.w, e.g, sub)
+    scoot.ask.xdg_popup_destroy(mut e.g.out, menu)
+    scoot.ask.xdg_surface_destroy(mut e.g.out, sub_x)
+    scoot.ask.wl_surface_destroy(mut e.g.out, sub)
+    assert e.go() == "" && e.w.menu() == .Some(0) && !e.w.seat.pointer.is_some()
+    e.w.point(6, 30.0, 30.0)
+    assert e.go() == "" && !e.w.seat.pointer.is_some()
+    e.w.button(7, 0x110, false)
+    assert e.go() == "" && e.w.seat.pointer.surface == slot_of(e.w, e.g, s) && e.g.times(POINTER, 3) == 0
+}
+
 test "a dialog that has become larger than the room there is hears so with its next picture" {
     let e = up()
     let (s, x, top) = (e.surface(), e.g.fresh(), 0u32)
