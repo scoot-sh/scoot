@@ -1,0 +1,103 @@
+/// logind on a bus that is the test itself.
+namespace greet
+
+priv struct Logind { door: i32, line: i32 = -1, said: u32 = 0, got: Vec<u8> = [] }
+
+priv fn pad(mut out: Vec<u8>, to: u64) { while out.len() % to != 0 { out.push_byte(0) } }
+
+priv fn text(mut out: Vec<u8>, s: str) {
+    pad(mut out, 4)
+    out.push_u32_le(s.len().to_u32())
+    out.push_str(s)
+    out.push_byte(0)
+}
+
+/// An answer to call `serial`: with a word, with nothing, or an error by this name.
+priv fn Logind.answer(mut b: Logind, serial: u32, word: str, error: str) needs { std.os.Libc } fails { std.os.Errno } {
+    let (fields, body): (Vec<u8>, Vec<u8>) = ([], [])
+    fields.push_bytes([5, 1, 'u', 0])
+    fields.push_u32_le(serial)
+    if word != "" {
+        pad(mut fields, 8)
+        fields.push_bytes([8, 1, 'g', 0, 1, 's', 0])
+        text(mut body, word)
+    }
+    if error != "" {
+        pad(mut fields, 8)
+        fields.push_bytes([4, 1, 's', 0])
+        text(mut fields, error)
+    }
+    b.said += 1
+    let out: Vec<u8> = ['l', if error == "" { 2 } else { 3 }, 1, 1]
+    out.push_u32_le(body.len().to_u32())
+    out.push_u32_le(b.said)
+    out.push_u32_le(fields.len().to_u32())
+    out.push_bytes(fields)
+    pad(mut out, 8)
+    out.push_bytes(body)
+    std.os.write_raw_all(b.line, out)?
+}
+
+/// Hears what came. The deeds that were asked for, each with whether it may ask for a
+/// password; `error` is the answer to them.
+priv fn Logind.serve(mut b: Logind, error: str) -> str needs { std.os.Libc } fails { std.os.Errno } {
+    if b.line < 0 {
+        let door = std.os.from_raw(b.door)
+        b.line = try { std.os.into_raw(std.os.unix_accept(door)?) } catch { std.os.Errno { .. } => -1 }
+        let _ = std.os.into_raw(move door)
+        let _ = std.os.Libc.fcntl(b.line, 4, 0x800)?
+    }
+    let more = Vec.zeroed_u8(8192)
+    more.truncate((std.os.Libc.read(b.line, mut more) ?? 0).to_u64())
+    b.got.push_bytes(more)
+    let deeds = ""
+    loop {
+        let came = std.text.from_utf8_lossy(b.got)
+        if came.starts_with("\0AUTH") { std.os.write_raw_all(b.line, b"DATA\r\n")?; b.got.clear(); return "" }
+        if came.starts_with("DATA") { std.os.write_raw_all(b.line, b"OK 0123\r\n")?; b.got.clear(); return "" }
+        if came.starts_with("BEGIN\r\n") { b.got = b.got.view_range(7, b.got.len()).to_vec(); continue }
+        if b.got.len() < 16 { return deeds }
+        let (body, serial, fields) = (std.bytes.load_u32_le(b.got, 4).to_u64(), std.bytes.load_u32_le(b.got, 8), std.bytes.load_u32_le(b.got, 12).to_u64())
+        let head = (16 + fields + 7) / 8 * 8
+        if b.got.len() < head + body { return deeds }
+        let words = std.text.from_utf8_lossy(b.got.view_range(16, 16 + fields))
+        let asks = body == 4 && b.got[head] != 0
+        b.got = b.got.view_range(head + body, b.got.len()).to_vec()
+        if words.contains("Hello") { b.answer(serial, ":1.7", "")? }
+        else if words.contains("\0Can") { b.answer(serial, "yes", "")? }
+        else if words.contains("login1.Manager") {
+            for deed in ["Suspend", "Reboot", "PowerOff"] { if words.contains("\0${deed}\0") { deeds.push("${deed} ${asks}; ") } }
+            b.answer(serial, "", error)?
+        } else { b.answer(serial, "", "")? }
+    }
+}
+
+test "a yes to one question does that one thing, without asking for a password, and a refusal is told" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("logind") { dir =>
+            provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=${dir}/bus")?) } {
+                let b = Logind { door: std.os.into_raw(std.os.unix_listen("${dir}/bus", 1)?) }
+                let p = Powers.new(Settings.new())
+                assert !p.offers(.Suspend)
+                p.begin()
+                for _ in 0..8 {
+                    assert b.serve("")? == ""
+                    p.ready(.Socket, 1_000)
+                }
+                for what in POWERS { assert p.offers(what) && !p.is_busy(what) }
+                for (what, deed) in [(Power.Suspend, "Suspend"), (.Restart, "Reboot"), (.ShutDown, "PowerOff")] {
+                    p.perform(what, 2_000)
+                    assert p.is_busy(what) && b.serve("")? == "${deed} false; "
+                    p.ready(.Socket, 2_000)
+                    assert !p.is_busy(what) && p.refused == ""
+                    p.perform(what, 3_000)
+                    assert b.serve("org.freedesktop.DBus.Error.InteractiveAuthorizationRequired")? == "${deed} false; "
+                    p.ready(.Socket, 3_000)
+                    assert p.refused == what.refused(.Forbidden)
+                }
+                p.close()
+                for fd in [b.door, b.line] { std.os.close_quiet(std.os.from_raw(fd)) }
+            }
+        }?
+    }
+}

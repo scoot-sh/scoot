@@ -202,6 +202,9 @@ test "a setting that cannot be used is named and left" {
     let bad = Settings.read(std.bytes.of_str("output = ''\nsession = '../x'\nfallback-session = ' '\ntext-scale = 3\nuser-list = 1\nhigh-contrast = 'x'\n[wallpaper]\nimage = 'x'\n\"a\\tb\" = 1\n[power]\nsuspend-command = []\npoweroff-command = ['', 'x']\nz = 1\n[screen-reader]\ncommand = 'orca'\n"), mut notes)
     assert bad.user_list && bad.text_scale == 1.0 && notes.len() == 12
     assert notes[7] == "unknown setting `wallpaper.a\\tb`" && notes[8] == "`power.suspend-command` must be a list of words, the program first, like [\"/sbin/poweroff\"]"
+    let odd: Vec<str> = []
+    let _ = Settings.read(std.bytes.of_str("[power]\n'a\"b' = 1\n\"c'd\" = 1\n'e\\f' = 1\n"), mut odd)
+    assert odd[0] == "unknown setting `power.a\\\"b`" && odd[1] == "unknown setting `power.c\\'d`" && odd[2] == "unknown setting `power.e\\\\f`"
     let none: Vec<str> = []
     let _ = Settings.read(std.bytes.of_str("a = "), mut none)
     assert none.len() == 1 && none[0].starts_with("greet.toml is not TOML: ")

@@ -28,7 +28,7 @@ const BOB: str = "bob:x:1001:100:Bob:/people/bob:/bin/sh\n"
 fn up(dir: str) -> Rig needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } fails { std.os.Errno, scootui.shell.Lost } { up_on(dir, 640, 480)? }
 
 /// The same on a screen of that size.
-fn up_on(dir: str, width: i64, height: i64) -> Rig needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } fails { std.os.Errno, scootui.shell.Lost } {
+fn up_on(dir: str, width: i64, height: i64, alive: i32 = -1) -> Rig needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } fails { std.os.Errno, scootui.shell.Lost } {
     let ends = scootkit.sys.pair()?
     let c = scootui.pretend.Compositor.new(ends.1, 120)
     for o in mut c.outputs {
@@ -36,8 +36,9 @@ fn up_on(dir: str, width: i64, height: i64) -> Rig needs { std.sys.Host, std.sys
         o.height = height
     }
     c.start()
+    std.os.unlink_quiet("${dir}/greetd")
     let door = std.os.into_raw(std.os.unix_listen("${dir}/greetd", 4)?)
-    let g = try { Greeter.new("${dir}/etc/greet.toml", "${dir}/greetd", -1, ends.0, true)? } catch { Useless { why } => fail scootui.shell.Lost { why } }
+    let g = try { Greeter.new("${dir}/etc/greet.toml", "${dir}/greetd", alive, ends.0, true)? } catch { Useless { why } => fail scootui.shell.Lost { why } }
     let r = Rig { g, c, answer: Answer.plain(), ends, door }
     try { r.g.open(mut r.answer)? } catch { scootui.shell.Lost { why } => std.r#test.fail_msg(why) }
     r.go(400)
@@ -78,6 +79,36 @@ fn Rig.go(mut r: Rig, ms: u64) needs { std.sys.Host, std.sys.Clock.TestControl, 
         left -= by
         std.sys.Clock.Test.advance(std.time.millis(by.to_i64()))
     }
+}
+
+/// Whether the screen left greetd; it may call again.
+fn Rig.hung_up(mut r: Rig) -> bool needs { std.os.Libc } {
+    let one: [u8; 1] = [0]
+    if r.line < 0 || (std.os.Libc.read(r.line, mut one) ?? 1) != 0 { return false }
+    std.os.close_quiet(std.os.from_raw(r.line))
+    r.line = -1
+    true
+}
+
+/// The pointer goes to the middle of `at`, in the window's pixels.
+fn Rig.points(mut r: Rig, at: scootui.draw.geom.Rect) needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } {
+    r.c.point(r.c.faces[r.c.face("window one") ?? 0].id, at.x + at.w / 2, at.y + at.h / 2)
+    r.go(100)
+}
+
+fn Rig.clicks(mut r: Rig, at: scootui.draw.geom.Rect) needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } {
+    r.points(at)
+    r.c.button(0x110, true)
+    r.go(100)
+    r.c.button(0x110, false)
+    r.go(600)
+}
+
+/// A pixel of what is on the screen.
+fn Rig.pixel(r: Rig, x: i64, y: i64) -> [u8; 3] {
+    let all = r.c.whole(r.c.face("window one") ?? 0)
+    let at = ((y * all.width + x) * 4).to_u64()
+    [all.picture[at], all.picture[at + 1], all.picture[at + 2]]
 }
 
 /// What the screen asked greetd since the last time, a line for each.

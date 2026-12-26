@@ -449,7 +449,7 @@ priv fn Locker.broke(mut l: Locker, why: str, now: u64) needs { std.sys.Env, std
 }
 
 /// Tells who started this that the session is locked, once it is and shows.
-priv fn Locker.look_ready(mut l: Locker, now: u64) needs { std.os.Libc } {
+fn Locker.look_ready(mut l: Locker, now: u64) needs { std.os.Libc } {
     if l.ready < 0 { return }
     let .Some(since) = l.locked_at else { return }
     match l.covers.ready(since, now) {

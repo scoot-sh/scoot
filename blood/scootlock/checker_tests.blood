@@ -43,9 +43,18 @@ test "a checker that dies is gone, never a yes" {
         for b in line.memory() { assert b == 0 }
         let _ = scootkit.sys.Sys.kill(0 - slow.child.pid, 9) ?? 0
         assert await_word(mut slow) is .Some(.Broken(_)) && slow.socket == -1 && slow.child.pid == 0
+        // The next one can be asked, whatever the last still owed.
+        assert slow.start() == ""
+        let _ = line.insert(b"made up")
+        assert slow.ask(mut line)
+        slow.stop()
+        assert slow.start() == ""
+        let _ = line.insert(b"made up")
+        assert slow.ask(mut line)
+        slow.stop()
         c.stop()
         let none = Checker.new(["/nowhere/at/all"])
-        assert none.start() != ""
+        assert none.start() != "" && none.socket == -1
     }
 }
 

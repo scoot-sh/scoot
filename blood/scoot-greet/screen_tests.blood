@@ -8,6 +8,9 @@ priv const ENTER: u32 = 28
 priv const SPACE: u32 = 57
 priv const ESCAPE: u32 = 1
 priv const SHIFT_KEY: u32 = 42
+priv const S: u32 = 31
+/// The modifiers' bits.
+priv const SUPER_ALT: u32 = 72
 
 test "someone types a name and a password, and the session starts" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
@@ -131,6 +134,165 @@ test "a machine that would not go to sleep says so under the buttons, and the ca
                 // The buttons made room for a line below them.
                 assert r.g.trim.fit is .Some(c) && !c.on_card && r.g.trim.spots is .Some(s) && s.question is .None
                 assert r.g.trim.fit is .Some(c) && r.g.trim.spots is .Some(s) && s.bottom == c.height - c.inset - c.lift(1)
+                r.close()
+            }
+        }?
+    }
+}
+
+test "a greetd that makes no sense is left and called again, so that nothing half begun stays" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "")?), std.sys.Clock.Test } {
+                let r = up(dir)?
+                r.types([Q, ENTER])
+                assert r.asked() == "{\"type\":\"cancel_session\"}\n"
+                r.told(message("secret", "Password: "))
+                assert r.hung_up()
+                r.go(5_000)
+                assert r.asked() == "{\"type\":\"cancel_session\"}\n"
+                r.close()
+            }
+        }?
+    }
+}
+
+test "it tells its supervisor that it lives when it is seen, and every half minute" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "")?), std.sys.Clock.Test } {
+                let ends: [u8; 8] = [0; 8]
+                let _ = scootkit.sys.Sys.pipe2(mut ends, 0x80800)?
+                let (from, to) = (std.bytes.load_u32_le(ends, 0).to_i32(), std.bytes.load_u32_le(ends, 4).to_i32())
+                let r = up_on(dir, 640, 480, to)?
+                let got: [u8; 8] = [0; 8]
+                assert (std.os.Libc.read(from, mut got) ?? 0) == 1 && got[0] == HERE[0]
+                for _ in 0..2 {
+                    r.go(2_000)
+                    assert (std.os.Libc.read(from, mut got) ?? 0) == 0
+                    std.sys.Clock.Test.advance(std.time.seconds(29))
+                    r.go(16)
+                    assert (std.os.Libc.read(from, mut got) ?? 0) == 1
+                }
+                r.close()
+                for fd in [from, to] { std.os.close_quiet(std.os.from_raw(fd)) }
+                // Nobody to tell: it does not wake for that.
+                let alone = up(dir)?
+                assert alone.g.beat == 0
+                alone.close()
+            }
+        }?
+    }
+}
+
+test "Super+Alt+S sends the screen reader away, and types nothing" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "")?), std.sys.Clock.Test } {
+                let child = scootkit.proc.stage(["sh", "-c", "exec sleep 60"])?
+                let r = up(dir)?
+                r.g.reader.runs = [child]
+                r.c.hold(SUPER_ALT)
+                r.types([Q])
+                assert r.g.reader.runs.len() == 1
+                r.types([S])
+                r.c.hold(scootui.pretend.NONE)
+                r.go(100)
+                assert r.g.reader.runs.len() == 0 && r.g.flow.typed_name() == ""
+                r.close()
+            }
+        }?
+    }
+}
+
+test "while greetd says nothing only Escape leaves" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "")?), std.sys.Clock.Test } {
+                let r = up(dir)?
+                r.types([Q, ENTER])
+                assert r.asked() != ""
+                std.sys.Clock.Test.advance(std.time.millis(QUIET.to_i64()))
+                r.types([Q, SHIFT_KEY])
+                assert r.g.flow.ending() is .None && !r.hung_up()
+                r.types([ESCAPE])
+                assert r.g.flow.ending() is .Some(.GaveUp(_))
+                r.close()
+            }
+        }?
+    }
+}
+
+/// The names of all that a screen reader finds.
+priv fn Rig.found(mut r: Rig) -> str {
+    r.g.show_to_reader()
+    let out = ""
+    for i in 0..NODES { if r.g.hears.way[0].screen.next.is_shown(i.to_u16()) { out.push("${std.text.from_utf8_lossy(r.g.hears.way[0].screen.next.nodes[i].name)}; ") } }
+    out
+}
+
+test "a screen reader finds the people, the field, the session and the buttons" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "${ANN}${BOB}", "[power]\nsuspend-command = [\"/bin/false\"]\n")?), std.sys.Clock.Test } {
+                let r = up(dir)?
+                let all = r.found()
+                for part in ["scootgreet; Login; ", "User Other…; ", "Username; ", "Suspend; Restart; Shut down; "] { if !all.contains(part) { std.r#test.fail_msg("no ${part}in ${all}") } }
+                // Before there is a place for anything, the buttons are there for whoever only hears.
+                r.g.trim.fit = .None
+                r.g.follow()
+                assert r.g.controls.can[0] && r.found() == all
+                // Those of a list are there while it is open.
+                r.g.controls.open = .People
+                assert !all.contains("Bob; ") && r.found().contains("Users; ") && r.found().contains("Ann Example; Bob; Other…; ")
+                r.close()
+            }
+        }?
+    }
+}
+
+test "the pointer opens the list of people, and picks the one it is on" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "${ANN}${BOB}", "")?), std.sys.Clock.Test } {
+                let r = up_on(dir, 1280, 800)?
+                let closed = r.screen()
+                let row = r.g.trim.row_at
+                r.clicks(row)
+                assert r.g.controls.open == .People && r.screen() != closed
+                let p = scootui.draw.control.Paint.new(r.g.kit.look, 1.0)
+                let list = inside_of(p, r.g.trim.menu_at)
+                let second = scootui.draw.geom.Rect { x: list.x, y: list.y + p.px(MENU_ROW), w: list.w, h: p.px(MENU_ROW) }
+                // All are there: the rows at the ends are as strong as in their middle.
+                r.points(scootui.draw.geom.Rect { x: list.x, y: list.y, w: list.w, h: p.px(MENU_ROW) })
+                let x = list.right() - 60
+                assert r.g.controls.people.chosen == 0 && r.pixel(x, list.y + 1) == r.pixel(x, list.y + p.px(MENU_ROW) / 2)
+                r.clicks(second)
+                assert r.g.controls.open == .Nothing && r.g.flow.chosen() == "bob" && r.g.trim.called[r.g.controls.person].title == "Bob"
+                r.close()
+            }
+        }?
+    }
+}
+
+test "the pointer opens the list of sessions, and the one it picks is started" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "[power]\nsuspend-command = [\"/bin/false\"]\n")?), std.sys.Clock.Test } {
+                std.sys.Fs.write("${dir}/data/wayland-sessions/two.desktop", b"[Desktop Entry]\nName=Two\nExec=start-two\n")?
+                let r = up_on(dir, 1280, 800)?
+                assert r.g.session_name() == "One"
+                let chip = if r.g.trim.spots is .Some(s) { s.chip } else { scootui.draw.geom.NONE }
+                let closed = r.screen()
+                r.clicks(chip)
+                assert r.g.controls.open == .Sessions
+                let (at, open) = (r.g.trim.listed_at, r.screen())
+                // A row's height of the list was painted, with words on it.
+                let changed: u64 = 0
+                for x in at.x..at.right() { if open[(((at.y + at.h / 4) * 1280 + x) * 4).to_u64()] != closed[(((at.y + at.h / 4) * 1280 + x) * 4).to_u64()] { changed += 1 } }
+                assert changed > at.w.to_u64() / 2
+                r.clicks(scootui.draw.geom.Rect { x: at.x, y: at.y + at.h / 2, w: at.w, h: at.h / 2 })
+                assert r.g.controls.open == .Nothing && r.g.session_name() == "Two"
                 r.close()
             }
         }?

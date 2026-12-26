@@ -23,7 +23,7 @@ priv const FIRST_SESSION: u16 = 17
 priv const FIRST_PERSON: u16 = 49
 priv const MOST_PEOPLE: u64 = 64
 /// And one for "Other…".
-priv const NODES: u64 = 114
+const NODES: u64 = 114
 
 priv const TAKES: u64 = dbus.a11y.FOCUSABLE | dbus.a11y.USABLE
 priv const OPENS: u64 = TAKES | dbus.a11y.EXPANDABLE | dbus.a11y.HAS_POPUP
@@ -64,9 +64,7 @@ fn Greeter.hand_on(mut g: Greeter, secret: bool) {
 fn Greeter.tell_reader(mut g: Greeter) needs { std.sys.Env, std.sys.Fs, std.os.Libc, dbus.sys.Sys } {
     if g.hears.way.len() == 0 { return }
     if g.hears.way[0].screen.wanted() {
-        g.show_people_to_reader()
-        g.show_card_to_reader()
-        g.show_corner_to_reader()
+        g.show_to_reader()
         g.speak()
         g.hears.way[0].commit()
     }
@@ -76,6 +74,12 @@ fn Greeter.tell_reader(mut g: Greeter) needs { std.sys.Env, std.sys.Fs, std.os.L
         .Absent(why) => warn("screen reader: no session bus (${why}); waiting for one")
         .Off(why) => warn("screen reader: off, ${why}: a screen reader cannot read this screen")
     }
+}
+
+fn Greeter.show_to_reader(mut g: Greeter) {
+    g.show_people_to_reader()
+    g.show_card_to_reader()
+    g.show_corner_to_reader()
 }
 
 /// What the keyboard is on.

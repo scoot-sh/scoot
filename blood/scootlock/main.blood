@@ -6,7 +6,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.En
     provide { scootkit.sys.Sys } { scootkit.base.keep_own() }
     let args = std.os.args()
     // What the locker starts for its screen reader; in no help text.
-    if args.len() > 0 && args[0] == stage.NAME { return provide { scootkit.sys.Sys, dbus.sys.Sys } { stage.run() } }
+    if is_stage(args) { return provide { scootkit.sys.Sys, dbus.sys.Sys } { stage.run() } }
     match cli.parse(args) {
         .Help => std.sys.Stdio.write_out(cli.HELP) ?? ()
         .Version => std.sys.Stdio.write_out("scootlock ${scootkit.version.VERSION}\n") ?? ()
@@ -22,10 +22,15 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.En
     0
 }
 
+fn is_stage(args: [str]) -> bool { args.len() > 0 && args[0] == stage.NAME }
+
 /// The password checker, right beside this program: never one that the
 /// environment could name.
 priv fn beside() -> str needs { std.sys.Fs } {
-    let own = std.sys.Fs.read_link("/proc/self/exe") ?? ""
+    in_folder_of(std.sys.Fs.read_link("/proc/self/exe") ?? "")
+}
+
+fn in_folder_of(own: str) -> str {
     let end: u64 = 0
     for i in 0..own.len() { if std.bytes.of_str(own)[i] == '/' { end = i } }
     "${own[0..end]}/scootlock-check"

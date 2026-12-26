@@ -79,6 +79,19 @@ test "it locks, shows the time, opens for the right password, and leaves no chec
     }
 }
 
+test "it hides its memory before it does anything else" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, secret.person.Calls } {
+        // PR_GET_DUMPABLE
+        assert scootkit.sys.Sys.prctl(3, 0, 0, 0, 0)? == 1
+        let log = scootlock.said.listen(2)?
+        let code = run(scootlock.cli.Options { ready: 1000 }, ["/nowhere/at/all"])
+        let hidden = scootkit.sys.Sys.prctl(3, 0, 0, 0, 0)? == 0
+        let _ = scootkit.sys.Sys.prctl(4, 1, 0, 0, 0)?
+        assert log.text()?.contains("--ready-fd 1000 is not open") && code == USAGE && hidden
+        assert std.sys.Fs.read_text("/proc/self/limits")?.split("\n").any({ l => l.starts_with("Max core file size") && l.split(" ").filter({ w => w == "0" }).len() == 2 })
+    }
+}
+
 test "without a checker that works it does not ask for the lock" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.tasks.PoolTasks } {
         for judge in ["exit 0", "printf X >&0; exec cat > /dev/null"] {
@@ -97,8 +110,10 @@ test "a lock that another has, and a compositor that goes, are told apart and op
         for (how, ends) in [(Host.Refuses, REFUSED), (Host.Leaves, LEFT_LOCKED)] {
             std.r#test.with_temp_dir("program") { dir =>
                 provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?) } {
+                    let log = scootlock.said.listen(2)?
                     let (code, seen) = lock_with(dir, JUDGE, how)?
-                    assert code == ends && !seen.opened
+                    let text = log.text()?
+                    assert code == ends && !seen.opened && text.contains("scootlock: the compositor refused the lock (another locker holds it)\n") == (how == .Refuses)
                 }
             }?
         }

@@ -34,6 +34,17 @@ test "the line to the supervisor is a descriptor, no standard stream, and open" 
     }
 }
 
+test "the kernel ends the login screen when its parent goes, and at once" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let sig: [u8; 4] = [0; 4]
+        assert stay_with_parent()
+        let _ = scootkit.sys.Sys.prctl(2, scootkit.sys.address_of(sig), 0, 0, 0)?
+        // SIGKILL: nothing it holds needs an orderly end, and one that hangs ends too.
+        assert sig[0] == 9
+        let _ = scootkit.sys.Sys.prctl(1, 0, 0, 0, 0)?
+    }
+}
+
 test "a login screen that writes a pipe full is heard, and lives" {
     provide { std.os.Libc, scootkit.sys.Sys } {
         let ends: [u8; 8] = [0; 8]

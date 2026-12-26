@@ -1,5 +1,20 @@
 namespace scootlock.stage
 
+test "a reader that was asked for and is missing is told to the locker, in a byte, and to its log" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("stage") { dir =>
+            std.sys.Fs.create_dir("${dir}/scoot")?
+            for (key, byte, code) in [("true", "!", 1u8), ("false", "", 0)] {
+                std.sys.Fs.write("${dir}/scoot/lock.toml", std.bytes.of_str("[screen-reader]\nkey = ${key}\ncommand = [\"no-such-reader\"]\n"))?
+                let (out, log) = (scootlock.said.listen(1)?, scootlock.said.listen(2)?)
+                let ended = provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("XDG_CONFIG_HOME", dir)?) } { run() }
+                let (told, logged) = (out.text()?, log.text()?)
+                assert ended == code && told == byte && logged.starts_with("scootlock: screen reader: ") && !logged.contains("!")
+            }
+        }?
+    }
+}
+
 priv fn read_in(dir: str, text: str) -> (Settings, str) needs { std.sys.Host, std.os.Libc } fails { std.sys.IoError, std.Malformed } {
     if text != "" { std.sys.Fs.write("${dir}/scoot/lock.toml", std.bytes.of_str(text))? }
     provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("XDG_CONFIG_HOME", dir)?) } { load() }

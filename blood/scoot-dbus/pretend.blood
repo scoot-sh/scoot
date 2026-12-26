@@ -1,0 +1,10 @@
+/// For the tests of apps: a reader listens, though there is no bus.
+namespace dbus.a11y
+
+pub fn Screen.pretend_heard(mut s: Screen) {
+    s.embedded = true
+    s.untracked = true
+}
+
+/// What it would hear next, besides what changed on the screen.
+pub fn Screen.saying(s: Screen) -> str { std.text.from_utf8_lossy(s.words) }
