@@ -39,7 +39,7 @@ MAX_BUFFERS
 <<<< scoot/dmabuf.blood
 let place = w.place_for_buffer(c)
 ====
-let place = if w.clients[c].buffers.len() < MAX_BUFFERS { w.place_for_buffer(c) } else { .None }
+let place = if w.clients[c].buffers.len() < MAX_BUFFERS { w.place_for_buffer(c) } else { Option<u32>.None }
 >>>>
 
 <<<< scoot/sync.blood
