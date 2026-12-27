@@ -29,5 +29,5 @@ says which test notices, `mutants` makes new ones, `walks.sh` holds our prover a
 `red-test.sh` shows that each script with a verdict can end badly; `red.txt` says how each is run, and a new script needs its line there. With `--good` it holds Blood's programs (`good-programs.sh`) against Rust's (`rust-now.sh`)
 with all of them in one go; `wanted.txt` lists what differs on purpose.
 `verdict.sh`, `verdict.py`, `growth.py` and `stopped.py` hold what they share: whether a program is there, how a comparison is told,
-whether a count rises over hours, and that nothing goes on when a script is ended. Run what draws with a GPU
+whether a count rises over hours (`growth-test.py` tries it on runs with and without a leak), and that nothing goes on when a script is ended. Run what draws with a GPU
 through `no-card.sh` on a machine that somebody uses.

@@ -54,6 +54,25 @@ test "a client that takes nothing for too long goes, and one that reads slowly s
     }
 }
 
+test "the room of long answers is given back once they are out, and that of short ones is kept" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let r = room(move Limits {})?
+        let calls: Vec<Call> = []
+        for _ in 0..2 { calls.push(Call.to(r.path, "")?); r.server.accept() }
+        r.owe(0)
+        r.server.reply(1, Vec.zeroed_u8(100))
+        r.server.flush(1)
+        let short = r.server.conns[1].out.cap()
+        // The first has yet to take what it is owed.
+        assert !r.server.slim() && r.server.behind(0) && r.server.conns[0].out.cap() >= 1 << 20
+        for _ in 0..64 { drink(calls[0], 1 << 18); r.server.flush(0); if !r.server.behind(0) { break } }
+        assert !r.server.behind(0) && r.server.slim() && r.server.conns[0].out.cap() == 0
+        assert short >= 100 && r.server.conns[1].out.cap() == short
+        for c in calls { c.close() }
+        r.close()
+    }
+}
+
 test "a server that is out of files looks away from the door until it has rested" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let r = room(move Limits {})?
