@@ -63,3 +63,18 @@ if step.rect == r.solid { r.solid = Rect {} }
 ====
     if p.meta.max_v == 2 { p.meta.h = h / 4 * 4 + 4 }
 >>>>
+
+<<<< scootkit/base.blood  # a reader that has gone ends the program
+    std.sys.Process.ignore_sigpipe()
+    fill_std()
+====
+    fill_std()
+>>>>
+
+<<<< scootkit/proc.blood  # a program that could not become another dies of a closed pipe
+    let _ = scootkit.sys.Sys.signal(13, ours)
+
+====
+    let _ = ours
+
+>>>>

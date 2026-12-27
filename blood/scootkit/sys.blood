@@ -49,6 +49,8 @@ pub shareable extern service Sys {
     fn execvp(@ptr path: [u8], @ptr argv: [u8]) -> i32 fails { std.os.Errno } = "execvp"
     fn waitpid(pid: i32, @ptr mut status: [u8], options: i32) -> i32 fails { std.os.Errno } = "waitpid"
     fn kill(pid: i32, signal: i32) -> i32 fails { std.os.Errno } = "kill"
+    /// Sets what `which` does, and returns what it did: 0 is as every program starts, 1 is nothing.
+    fn signal(which: i32, how: u64) -> u64 = "signal"
     fn getpid() -> i32 = "getpid"
     fn fetch(@ptr mut into: [u8], from: u64, n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memcpy"
     fn fcntl(fd: i32, command: i32, ...arg: i32) -> i32 fails { std.os.Errno } = "fcntl"

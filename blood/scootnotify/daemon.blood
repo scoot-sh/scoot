@@ -70,7 +70,6 @@ struct House {
 }
 
 pub fn serve(o: Options) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages } {
-    std.sys.Process.ignore_sigpipe()
     scootkit.sys.small_pages()
     let why = try { provide { Zone.Here, Kin.Proc } { run(o)? } } catch { Stopped { code, why } => {
         warn(why)

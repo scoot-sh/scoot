@@ -1,7 +1,7 @@
 /// The screen locker.
 namespace scootlock
 
-pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc } {
+pub fn main() -> u8 needs { std.sys.Process, std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc } {
     scootkit.base.keep_std()
     provide { scootkit.sys.Sys } { scootkit.base.keep_own() }
     let args = std.os.args()

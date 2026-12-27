@@ -83,6 +83,7 @@ verdict compositor/compositor-probe.sh: bash compositor/compositor-probe.sh $IT/
 verdict compositor/compositor-talk.py: python3 compositor/compositor-talk.py $OLD/scoot $IT/scoot clipboard primary
 verdict compositor/compositor-words.pl: perl compositor/compositor-words.pl --only version $OLD/scoot $IT/scoot $(command -v foot)
 verdict hostile/closed.sh: bash hostile/closed.sh $IT
+verdict hostile/gone-reader.py: python3 hostile/gone-reader.py $PROGRAMS/scoot $IT
 verdict package/desktop.sh: SCOOT=$PROGRAMS/scoot bash package/desktop.sh $IT/ $AT/out
 verdict compositor/far-hostile.py: python3 compositor/far-hostile.py $IT/scoot 10
 verdict compositor/frames.sh: FRESH=1 QUICK=1 SCALES=1.25 bash compositor/frames.sh $IT/scoot $OLD/scoot $AT/out
