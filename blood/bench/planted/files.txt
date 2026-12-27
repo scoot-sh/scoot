@@ -235,6 +235,17 @@ const HANDS: u64 = 1
 ====
 >>>>
 
+<<<< scoot/closer.blood  # a helper says that it closed a file, and did not
+        let _ = Hand.close(std.bytes.load_u32_le(which, 0).to_i32())
+====
+>>>>
+
+<<<< scoot/closer.blood  # where the helpers count stays open at the end
+std.mem.replace(mut c.orders, -1), std.mem.replace(mut c.done, -1)] {
+====
+std.mem.replace(mut c.orders, -1)] {
+>>>>
+
 <<<< scoot/closer.blood  # a helper outlives a scoot that was killed @files
     let _ = Hand.prctl(1, 9, 0, 0, 0)
 ====

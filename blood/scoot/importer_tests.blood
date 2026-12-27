@@ -39,7 +39,7 @@ priv fn codes(all: Vec<u8>, id: u32) -> Vec<u32> {
 fn House.lets_go(mut h: House, before: u64) -> str needs { Machine, std.Unsafe } fails { std.os.Errno } {
     if h.server.gpu is .Some(_) {
         h.run()
-        if open_files() > before + 1 { return "${open_files()} descriptors, and there were ${before}" }
+        if open_files() > before + 1 { return surplus(before) }
         let (fd, file) = h.guest(0xff336699)?
         scoot.sys.close(fd)
         scoot.sys.close(file)

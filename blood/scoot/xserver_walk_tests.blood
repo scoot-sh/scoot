@@ -545,6 +545,9 @@ fn Street.does(mut s: Street, what: u64, clock: std.sync.Shared<std.sync.Mutex<u
 fn Street.ends(move s: Street, clock: std.sync.Shared<std.sync.Mutex<u64>>) -> str needs { Road } fails { std.os.Errno } {
     let (n, place) = (s.h.server.xserver.number, s.h.server.xserver.place.clone())
     defer { std.sys.Fs.remove_tree(place) ?? () }
+    // The server's end waits for no helper, as the program ends with it. This one goes on, and what a helper
+    // has not closed yet would count as left open.
+    if !s.h.server.closer.ends() && s.bad.is_empty() { s.wrong("the helpers do not close what they were given") }
     for p in s.pastes { scoot.sys.close(p.fd) }
     for p in s.pens { scoot.sys.close(p.fd) }
     for fd in s.knocks { scoot.sys.close(fd) }
@@ -638,7 +641,7 @@ test "whatever X programs, the X server and time do, copies arrive whole and a b
         let bad: Vec<str> = []
         for seed in scoot.tty.plays([0u64, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 22, 24, 25]) {
             let wrong = stroll(seed, [], steps)?
-            if wrong.is_empty() && open_files() != before { wrong = "${open_files()} descriptors, and there were ${before}" }
+            if wrong.is_empty() { wrong = surplus(before) }
             if !wrong.is_empty() { bad.push("STORM=${seed}: ${wrong}") }
             if bad.len() == 6 { break }
         }
@@ -662,7 +665,7 @@ test "what X copied is written to no file that may hold the writer up, and the n
         let before = open_files()
         for seed in 0u64..2 {
             let wrong = stroll(seed, [0, REST, 3, 3, REST, LONG, REST, FAR, REST, 10, REST], 0)?
-            if wrong.is_empty() && open_files() != before { wrong = "${open_files()} descriptors, and there were ${before}" }
+            if wrong.is_empty() { wrong = surplus(before) }
             if !wrong.is_empty() { std.r#test.fail_msg("seed ${seed}: ${wrong}") }
         }
     } }
