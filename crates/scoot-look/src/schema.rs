@@ -341,8 +341,8 @@ pub struct Wallpaper {
     /// first (`"16:9,16:10,21:9,9:16"`); each other is a file beside the
     /// image and beside each variant's, `<stem>.<W>x<H>.<ext>`, and scootbg
     /// shows each output the nearest (`crates/scootbg/src/aspect.rs`, whose
-    /// `cases.json` this grammar is tested against). Only beside a file
-    /// image.
+    /// `wallpaper-aspects.json` this grammar is tested against). Only
+    /// beside a file image.
     #[serde(default)]
     pub aspects: Option<String>,
 }

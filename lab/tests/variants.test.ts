@@ -24,7 +24,7 @@ const night = { name: "night", when: { time: "night" }, patch: { time: "night", 
 const errorsOf = (spec: unknown) => validateSpec(spec).errors
 
 describe("the selection rule, shared with scootbg", () => {
-  const { cases } = JSON.parse(read("../../crates/scootbg/src/variant/cases.json")) as {
+  const { cases } = JSON.parse(read("./fixtures/wallpaper-variants.json")) as {
     cases: { name: string; variants: { name: string; when: VariantWhen }[]; now: VariantNow; pick: string | null }[]
   }
   it("has cases to check", () => expect(cases.length).toBeGreaterThan(10))

@@ -233,13 +233,15 @@ fn the_viewport_follows_the_scroll() {
     assert_eq!(away.viewport.1, 50);
 }
 
-/// One plan pinned whole, from `plan-fixture.json`: the design lab's port
-/// (`lab/src/scene/layout.ts`, `minimap`) checks the same file in
+/// One plan pinned whole, from `lab/tests/fixtures/minimap-plan.json`:
+/// the design lab's port (`lab/src/scene/layout.ts`, `minimap`) checks the same file in
 /// `lab/tests/signature.test.ts`, so the two cannot drift apart.
 #[test]
 fn the_plan_is_pinned_for_the_lab() {
-    let fixture: serde_json::Value =
-        serde_json::from_str(include_str!("plan-fixture.json")).expect("the fixture parses");
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../lab/tests/fixtures/minimap-plan.json"
+    ))
+    .expect("the fixture parses");
     let int = |v: &serde_json::Value| v.as_i64().expect("a whole number");
     let metrics = Metrics {
         inner: int(&fixture["metrics"]["inner"]) as u32,

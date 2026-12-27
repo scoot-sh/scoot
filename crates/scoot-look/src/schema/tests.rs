@@ -675,8 +675,10 @@ fn wallpaper_aspects_follow_the_shared_grammar() {
         #[serde(default)]
         error: Option<String>,
     }
-    let cases: Cases =
-        serde_json::from_str(include_str!("../../../scootbg/src/aspect/cases.json")).unwrap();
+    let cases: Cases = serde_json::from_str(include_str!(
+        "../../../../lab/tests/fixtures/wallpaper-aspects.json"
+    ))
+    .unwrap();
     for case in cases.parse {
         let got = parse_look_toml(with_aspects(&case.text).as_bytes());
         match (&got, &case.error) {

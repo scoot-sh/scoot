@@ -9,7 +9,7 @@
 // output the nearest.
 //
 // The rule is shared with scootbg (crates/scootbg/src/aspect.rs), and both
-// test it against one file of cases (crates/scootbg/src/aspect/cases.json):
+// test it against one file of cases (lab/tests/fixtures/wallpaper-aspects.json):
 // an output shows the listed aspect with the smallest max(r, a) / min(r, a)
 // of its ratio r and the aspect's a, compared exactly in integers; on a tie
 // the one listed first; an output with no size takes the first. Pure.

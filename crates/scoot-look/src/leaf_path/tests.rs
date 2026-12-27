@@ -104,8 +104,8 @@ fn an_unreadable_directory_is_a_stat_error_not_absence() {
 }
 
 /// An aspect's file is named as scootbg names it: the `files` cases of
-/// scootbg's `aspect/cases.json`, which its `file_for` and the lab's
-/// `aspectFile` are tested against too.
+/// `lab/tests/fixtures/wallpaper-aspects.json`, which its
+/// `file_for` and the lab's `aspectFile` are tested against too.
 #[test]
 fn an_aspect_file_is_named_as_scootbg_names_it() {
     #[derive(serde::Deserialize)]
@@ -118,8 +118,10 @@ fn an_aspect_file_is_named_as_scootbg_names_it() {
         aspect: (u32, u32),
         file: String,
     }
-    let cases: Cases =
-        serde_json::from_str(include_str!("../../../scootbg/src/aspect/cases.json")).unwrap();
+    let cases: Cases = serde_json::from_str(include_str!(
+        "../../../../lab/tests/fixtures/wallpaper-aspects.json"
+    ))
+    .unwrap();
     assert!(!cases.files.is_empty());
     for case in cases.files {
         let (w, h) = case.aspect;

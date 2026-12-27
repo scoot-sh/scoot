@@ -47,7 +47,7 @@ describe("column minimap", () => {
 
   it("pins the same numbers as scootbar's plan", () => {
     // The fixture scootbar's own layout test reads (`the_plan_is_pinned_for_the_lab`).
-    const f = JSON.parse(readFileSync(fileURLToPath(new URL("../../crates/scootbar/src/modules/minimap/layout/plan-fixture.json", import.meta.url)), "utf8")) as {
+    const f = JSON.parse(readFileSync(fileURLToPath(new URL("./fixtures/minimap-plan.json", import.meta.url)), "utf8")) as {
       metrics: { inner: number; gap: number; min_block: number; hint: number }
       widths: number[]
       gap: number
@@ -119,7 +119,7 @@ describe("notification tether", () => {
   it("pins the same column plan as scootnotify's layout", () => {
     // The one fixture both the Rust test and this one read.
     const f = JSON.parse(
-      readFileSync(fileURLToPath(new URL("../../crates/scootnotify/src/view/layout/tether-fixture.json", import.meta.url)), "utf8"),
+      readFileSync(fileURLToPath(new URL("./fixtures/tether-plan.json", import.meta.url)), "utf8"),
     ) as {
       metrics: { cell: number; height: number; gap: number; min_cell: number; max_cells: number; hint: number; above: number; radius: number }
       cases: { columns: number; column: number; available: number; first: number; count: number; cell: number; more_left: boolean; more_right: boolean }[]
