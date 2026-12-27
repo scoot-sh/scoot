@@ -141,11 +141,16 @@ struct Git { bin: str, room: str, env: Vec<str>, watch: Sentry }
 
 /// What a shell of its own group does for as long as we live: it hears which group of
 /// processes git's is, or 0 for none. When we go, by a signal too, it ends that and removes
-/// the room: git would go on filling the disk with nobody to stop it.
+/// the room: git would go on filling the disk with nobody to stop it. The room goes last, as
+/// one that is not gone yet may still put something there; after 5 s it goes all the same.
 /// Not `kill -KILL`: dash does not take that with a group.
 const SENTRY: str = r#"last=0
 while read -r group; do last=$group; done
-if [ "$last" -gt 0 ] 2>/dev/null; then kill -s KILL -- "-$last" 2>/dev/null; fi
+if [ "$last" -gt 0 ] 2>/dev/null; then
+  kill -s KILL -- "-$last" 2>/dev/null
+  n=0
+  while [ $n -lt 100 ] && kill -s 0 -- "-$last" 2>/dev/null; do n=$((n+1)); sleep .05; done
+fi
 rm -rf -- "$1""#
 
 struct Sentry { shell: std.sys.IoChild }
