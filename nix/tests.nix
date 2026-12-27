@@ -1650,6 +1650,8 @@ let
   # --- the flake's wrappers, overlay and Darwin (only from flake.nix) ---
   withFlake = flake != null;
   built = flake.packages.${system} or { };
+  # What the flake's modules install: the program in Blood where there is one.
+  installed = name: built."${name}-blood" or built.${name};
   evalHomeWith =
     module: pkgs': cfg:
     lib.evalModules {
@@ -7970,7 +7972,7 @@ let
         assert
           sorted osFlake.config.environment.systemPackages == sorted [
             built.default
-            built.scootbg
+            (installed "scootbg")
           ];
         true
       )
@@ -7978,7 +7980,7 @@ let
         assert
           drvs hmFlake.config.home.packages == drvs [
             built.default
-            built.scootbg
+            (installed "scootbg")
           ];
         true
       )
@@ -7986,11 +7988,11 @@ let
       # both sides (the wrapper injects the same build the overlay
       # carries).
       (
-        assert osFlake.config.programs.scoot.lookPackage.drvPath == built.scoot-look.drvPath;
+        assert osFlake.config.programs.scoot.lookPackage.drvPath == (installed "scoot-look").drvPath;
         true
       )
       (
-        assert hmFlake.config.programs.scoot.lookPackage.drvPath == built.scoot-look.drvPath;
+        assert hmFlake.config.programs.scoot.lookPackage.drvPath == (installed "scoot-look").drvPath;
         true
       )
       # The overlay is the flake's own builds...
@@ -8145,12 +8147,14 @@ let
       )
       (
         assert
-          hmFlakeScootlock.config.programs.scoot.desktop.idle.lock.package.drvPath == built.scootlock.drvPath;
+          hmFlakeScootlock.config.programs.scoot.desktop.idle.lock.package.drvPath == (installed "scootlock")
+          .drvPath;
         true
       )
       (
         assert
-          osFlakeScootlock.config.programs.scoot.desktop.idle.lock.package.drvPath == built.scootlock.drvPath;
+          osFlakeScootlock.config.programs.scoot.desktop.idle.lock.package.drvPath == (installed "scootlock")
+          .drvPath;
         true
       )
       (
@@ -8164,7 +8168,8 @@ let
       )
       (
         assert
-          hmDocsDesktop.config.programs.scoot.desktop.idle.lock.package.drvPath == built.scootlock.drvPath;
+          hmDocsDesktop.config.programs.scoot.desktop.idle.lock.package.drvPath == (installed "scootlock")
+          .drvPath;
         true
       )
       (

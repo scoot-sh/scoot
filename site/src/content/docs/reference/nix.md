@@ -17,7 +17,8 @@ Packages (`packages.<system>.*` on `x86_64-linux`):
 | `scootbg` | the wallpaper daemon (Linux only) | `[wallpaper]` without the desktop profile |
 | `scootbar` | the status bar, no font in its closure (Linux only) | the bar with your own fonts |
 | `scootbar-demo` | the bar with a bundled font as its default | trying the bar on a box with no fonts |
-| `default` | `scoot` on every system (client-only on macOS) | `nix run` without choosing |
+| `default` | on Linux `scoot-blood`, what the modules install; on macOS `scoot`, client-only | `nix run` without choosing |
+| `scoot-blood`, `scootbar-blood` and so on | each program as written in [Blood](https://github.com/anomalyco/blood) (Linux only) | one of them by itself |
 
 The CPU-only [minimal build](./builds.md#the-smallest-build-cpu-only)
 has no Nix package.
@@ -37,14 +38,24 @@ Modules: `nixosModules` and `homeModules` both ship `default`,
 user half is `homeModules.scoot` plus `homeModules.scootbar` for the
 bar.
 
-## Blood instead of Rust (experimental)
+## Blood or Rust
 
-On Linux, `programs.scoot.blood.enable = true;` takes scoot and its apps as
-written in [Blood](https://github.com/anomalyco/blood) instead of the Rust
-ones. It is off by default, not everything is there yet, and it has had
-little use on real hardware: keep a second way into the machine. NixOS and
-home-manager each have the switch, so set both. A `package` you set yourself
-is kept.
+scoot and its apps exist twice, in [Blood](https://github.com/anomalyco/blood)
+and in Rust, with the same settings, commands and key bindings. On Linux the
+modules and `nix run` take the ones in Blood. To go back to Rust:
+
+```nix title="configuration.nix and home.nix"
+programs.scoot.blood.enable = false;
+```
+
+NixOS and home-manager each have the switch, so set both. A `package` you set
+yourself is kept. The packages named `scoot`, `scootbar` and so on, the
+overlay's too, are the Rust ones, as are the downloads and the packages for
+other distributions.
+
+One thing differs: with a bad config file the bar and the launcher in Blood
+start with their built-in settings and say what is wrong, where the Rust ones
+refuse to start.
 
 ## The overlay
 
@@ -56,9 +67,8 @@ nixpkgs.overlays = [ inputs.scoot.overlays.default ];
 ```
 
 They are the flake's own builds, not rebuilt against your nixpkgs, so
-they come from the binary cache. With the overlay applied, the modules'
-`package` and `wallpaper.package` default to them. On macOS it adds only
-the client-only `scoot`. It never adds `scootbar-demo`.
+they come from the binary cache. The modules install the programs in
+Blood with or without it. On macOS it adds only the client-only `scoot`. It never adds `scootbar-demo`.
 
 On every platform it also adds `pkgs.scoot-look-evergreen`, an
 [add-on look](../scoot/theming.md#add-on-looks). That one is built from
