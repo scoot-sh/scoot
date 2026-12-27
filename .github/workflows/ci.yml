@@ -4493,7 +4493,7 @@ jobs:
         shell: nix develop .#blood-ci --command bash -euo pipefail {0}
         run: scripts/test_blood_test.sh
 
-      - name: blood-build builds what was edited, and fails when it should
+      - name: blood-build builds what changed, and fails when it should
         if: ${{ matrix.arch == 'arm64' && matrix.half == 2 }}
         shell: nix develop .#blood-ci --command bash -euo pipefail {0}
         run: |
