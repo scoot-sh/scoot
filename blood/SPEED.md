@@ -258,49 +258,45 @@ then about 1 ms or a whole frame, for the same program. A night's "360 ms, Rust 
 
 ## Building and testing
 
-**These are first numbers**: a series of rounds with Rust and Blood in turns (`build-rounds.sh`) follows on the last code.
-Seconds by the clock. Rows with a * are one round, in turns, on nine cores that others used too; the rest was taken earlier
-with the whole machine, not in turns.
+Seconds by the clock, medians, both sides of `c0141e22f`, with the whole machine (12 cores) and Rust and Blood in turns
+(`build-rounds.sh`). All programs are built each time. In brackets the processor time.
 
-| | Rust | Blood |
+| After | Rust, for release | Blood, as it ships | Rust, set to build fast | Blood, `--quick` |
+|---|---|---|---|---|
+| no change | 0.10 (0.1) | 0.09 (0.1) | 0.087 (0.09) | 0.093 (0.17) |
+| an edit in the bar | 32.3 (32) | 1.2 (1.5) | 1.03 (1.2) | 0.81 (0.9) |
+| an edit in the compositor | 90.4 (90) | 1.3 (2.0) | 4.8 (6.9) | 1.1 (1.6) |
+| an edit in the fade of the compositor, the bar and the wallpaper | 105 (276) | 1.7 (8.3) | 2.9 (7.9) | 1.5 (6.1) |
+| an edit in what only the shell apps share | 42.1 (120) | 1.0 (4.2) | 1.4 (3.8) | 0.89 (3.2) |
+| nothing kept | 131 (442) | 61.8 (354) | 56.0 (492) | 28.0 (207) |
+
+The edits of the last two columns are twelve rounds, who begins changing by turns, with the `blood-build` of `4ba740226`; the
+others are three (Rust for release, nothing kept) or five.
+
+- **Lost: no change, set to build fast.** Rust took less in 11 of 12 rounds, 6 ms by the clock, and half the processor
+  time. cargo looks at the dates of files, `blood-build` reads what is in them and in the programs. The other four edits are
+  won in 12 of 12.
+- Blood as it ships beside Rust set to build fast, which is less optimized: the edit in the bar takes 1.2 s and not 1.0, from
+  nothing 62 s and not 56. The other edits are quicker there too.
+- Rust set to build fast is `release` with opt-level 2, 256 parts, no LTO, and all that makes an edit quick.
+  `scripts/blood-build --quick` is not optimized at all: its compositor starts in 8.5 ms and not 6.0, and takes 17.3 MB and
+  not 13.8. The wallpaper scales a picture in 85 ms and not 18.
+- `blood-build` leaves a program alone when its files, those of what it uses, the compiler and the settings are the same.
+  Before, Blood looked through all ten and linked each again. Of the 0.8 s after an edit in the bar nearly all is Blood's.
+
+All tests built and run, three rounds, the bar's five:
+
+| After | Rust (11,293 tests) | Blood (about 2,900 tests) |
 |---|---|---|
-| All tests built and run, from nothing * | 415 (11,257 tests) | 112 (2,172 tests) |
-| Again, without a change * | 311 | 22, for 601 of them run each time |
-| All tests, from nothing | 87 to build them, not run | 60 to build and run them |
-| After an edit in the bar | 8 to 9, not run | 10 to 12, run |
-| After an edit in what programs share | 21 to 26, not run | 11 to 22, run |
-| The bar's tests built and run after an edit in it * | 18.4 | 2.1 |
-| All programs as they ship, from nothing | the compositor alone is not done after 184 | 54 to 74 |
+| nothing kept | 302 (1,165) | 90 (475) |
+| no change | 234 (719) | 23 (73) |
+| an edit in the bar | 242 (737) | 25 (86) |
+| an edit in the shared fade | 297 (1,192) | 32 (72) |
+| an edit in the bar, the bar's tests alone | 16.7 (17) | 2.1 (3.3) |
 
-For trying an edit both can build all programs quicker than they ship. Five rounds in turns, on nine cores that others used
-too, so the clock is rough; seconds by the clock, and of processor time in brackets. From nothing is one round.
-
-| After | Rust, set to build fast | Blood, `--quick` | Blood as it ships |
-|---|---|---|---|
-| nothing kept | 162 (720) | 44 (285) | 144 (582) |
-| no change ** | 0.1 (0.1) | 0.1 (0.1) | not measured again |
-| an edit in the bar ** | 1.7 (1.8) | 0.9 (0.9) | not measured again |
-| an edit in what only the shell apps share | 2.2 (5.0) | 1.8 (2.8) | 1.8 (3.6) |
-| an edit in the fade of the compositor, the bar and the wallpaper | 5.3 (10.9) | 3.9 (5.0) | 5.6 (6.5) |
-| an edit in the compositor | 9.7 (10.1) | 1.8 (3.5) | 2.8 (4.4) |
-
-- Rust's is less optimized, in 256 parts and with all that makes an edit quick. `scripts/blood-build --quick` is not optimized
-  at all: its compositor starts in 8.5 ms and not 6.0, and takes 17.3 MB and not 13.8. The wallpaper scales a picture in
-  85 ms and not 18.
-- ** Taken later, five rounds on three quiet cores, one side after the other and not in turns, Rust's
-  files on the disk and Blood's in memory, for want of room. The next series takes both rows again. Without a change the two are
-  not told apart. Until then `blood-build` had Blood look through all ten programs and link each again, 0.2 to 0.9 s each,
-  where cargo builds none, or the bar alone. Now it leaves a program alone whose files, compiler and settings are the same,
-  as cargo does; cargo goes by the dates of files, `blood-build` by what is in them. Of the 0.9 s after an edit in the bar
-  nearly all is Blood's own.
-- By the clock the edits in the shell apps' code and in the shared fade are not proven to be quicker than Rust's.
-- An earlier table had 2.5 s for Rust and 2.7 s for Blood after a shared edit. Rust's was then in code that its compositor does
-  not use, Blood's in code that it does. Now both edit the same function.
-- Of an edit in the fade the compositor alone takes 1.6 s, side by side with the bar's 1.0; the other eight look for a tenth of a
-  second each and write nothing. The 1.6 s are Blood's own: 0.5 to compile the one part of 197 that changed, 0.4 to check, 0.3
-  to find and write that part, 0.1 to link. The script adds about 0.1 s.
 - The two suites are not of the same size: their rows are how long one waits to hear that all is well, not the cost of a
-  test. Three of Rust's tests failed on this machine; why was not looked into.
+  test. Blood runs again only what an edit reaches, and some that it always runs; nextest runs all.
+- Two tests of Rust's `scootnotify` fail on this machine in every round that was looked at, one of `scoot-dbus` in some; why was not looked into.
 
 An edit costs a second only with a store for each program, as `scripts/blood-build` has it: ten programs built in one
 store drive each other out of it, and the same edit took 27 to 49 s.
@@ -476,6 +472,7 @@ They are in `RUST-BUGS.md`: L1, the launcher's index that can be out of date, is
 | `speed.py` | Every program against Rust's: start, memory, use. `STARTS=1` only starts, `COLD=1` from the disk |
 | `app-cost.py` | Until the first picture and each step after it, for several builds at once |
 | `blend.py` | What a frame costs, and whether both draw the same |
+| `shots.py` | 200 screenshots in a row over one connection, at two sizes |
 | `others-wait.py` | How long a program waits while another keeps the heaviest frames coming |
 | `memory-parts.py` | Where the memory of the quietest programs lies |
 | `build-times.py`, `build-rounds.sh` | Building and testing: from nothing, after an edit, again; all rows in turns |
