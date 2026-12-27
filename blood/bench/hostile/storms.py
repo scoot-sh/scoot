@@ -73,18 +73,25 @@ def refused(c):
     return f'refused: {e[2]}' if e else 'cut off' if c.gone else 'taken'
 
 
-def waits(w, o, seconds, median=50, worst=500):
-    """How long somebody else, `o`, waits for an answer; what is over the limits (ms) is a fault."""
+def waited(w, o, seconds):
+    """How long somebody else, `o`, waits for each answer, the shortest first; nothing if it gets none."""
     start = time.time(); all = []
     while time.time() < start + seconds:
         t = time.time(); cb = o.display.sync(); o.syncs = {cb.label}
         while cb.label in o.syncs and not o.gone and time.time() < t + 30: o.hear(.5)
         all.append((time.time() - t) * 1000)
-        if w.proc.poll() is not None: return
-        if o.gone: w.faults.append('somebody else was cut off'); return
+        if w.proc.poll() is not None: return []
+        if o.gone: w.faults.append('somebody else was cut off'); return []
         if all[-1] > 29_000: break
         time.sleep(.005)
-    all.sort(); mid = all[len(all) // 2]
+    return sorted(all)
+
+
+def waits(w, o, seconds, median=50, worst=500):
+    """What is over the limits (ms) is a fault."""
+    all = waited(w, o, seconds)
+    if not all: return
+    mid = all[len(all) // 2]
     if mid > median: w.faults.append(Slow(f'others wait {mid:.1f} ms in the median, over {median}'))
     if all[-1] > worst: w.faults.append(Slow(f'others wait up to {all[-1]:.0f} ms, over {worst}'))
     w.notes.append(f'others wait {mid:.1f} ms, {all[-1]:.0f} at worst')

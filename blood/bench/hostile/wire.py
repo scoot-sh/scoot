@@ -2,8 +2,8 @@
 """wire.py SCOOT: Wayland clients made by hand to cost the compositor much, each against
 one of its own. `others` are clients that ask for nothing but an answer."""
 import collections, mmap, os, re, select, socket, sys, time
-from limits import NotRun
-from storms import apart, batch, cases, pile, pour, reap, refused, run, storm, waits
+from limits import NotRun, Slow
+from storms import apart, batch, cases, pile, pour, reap, refused, run, storm, waited, waits
 
 FAR = 2147483647
 
@@ -142,10 +142,18 @@ def regions_changed_and_set(w):
 
 
 def pointer_over_a_fine_region(w):
-    c, o, s, r = cut_finely(w); s.set_input_region(r); s.commit(); c.sync(); w.still()
+    """Beside the same over a plain window, by turns: a busy machine makes others wait for either."""
+    c, o, s, r = cut_finely(w)
     h = w.client('hand'); v = h.bind('zwlr_virtual_pointer_manager_v1').create_virtual_pointer(h.bind('wl_seat')); h.sync(); n = [0]
     def move(): n[0] += 1; v.motion_absolute(n[0], 200 + n[0] % 700, 300 + n[0] % 300, 1280, 800); v.frame()
-    p = storm(h, b''.join(batch(h, move) for _ in range(6000)), 6); waits(w, o, 5, 10, 50); reap(p)
+    p = storm(h, b''.join(batch(h, move) for _ in range(6000)), 9); plain, fine = [], []
+    for region, all in ((None, plain), (r, fine)) * 4: s.set_input_region(region); s.commit(); c.sync(); all += waited(w, o, 1)
+    reap(p); plain.sort(); fine.sort()
+    if not plain or not fine: return
+    at = lambda all, part: all[int(len(all) * part)]
+    for name, part in ('the median', .5), ('nine of ten', .9):
+        if at(fine, part) > at(plain, part) * 3 + 4: w.faults.append(Slow(f'others wait {at(fine, part):.1f} ms in {name}, and {at(plain, part):.1f} over a plain window'))
+    w.notes.append(f'others wait {at(fine, .5):.1f} ms, {fine[-1]:.0f} at worst, and {at(plain, .5):.1f} and {plain[-1]:.0f} over a plain window')
 pointer_over_a_fine_region.config = '[virtual_input]\nenabled = true\n'
 
 
