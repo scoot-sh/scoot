@@ -220,3 +220,24 @@ if b.spent && at.w == across
 ====
 if at.w == across
 >>>>
+
+<<<< scootlock/lock.blood  # the checker waits for the account list
+    let missing = judge.start()
+    let found = find()
+====
+    let found = find()
+    let missing = "${judge.start()}"
+>>>>
+
+<<<< scootlock/lock.blood  # a checker for nobody goes on
+    if found is .Err(_) { judge.stop() }
+====
+>>>>
+
+<<<< scootlock/lock.blood  # a checker is started before the descriptor was looked at
+    if options.ready >= 0 {
+====
+    let early = scootlock.checker.Checker.new(checker)
+    let _ = early.start()
+    if options.ready >= 0 {
+>>>>
