@@ -1,6 +1,6 @@
 # A generated bar (scoot design lab: lab.generateBar / lab.composeBar).
 # The structure below is the design; the module tables are scootbar's
-# built-in default's (crates/scootbar/default-bar.toml), so the icons match.
+# built-in default's (resources/default-bar.toml), so the icons match.
 left = [ "workspaces", "minimap", "window-title" ]
 center = []
 right = [ "network", "volume", "battery", "bluetooth", "media", "brightness", "tray", "notifications", "clock", "power" ]

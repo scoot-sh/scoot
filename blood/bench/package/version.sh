@@ -15,7 +15,7 @@ is() { # NAME WANTED(a pattern) ROOT
     # shellcheck disable=SC2053
     [[ $got == $2 ]] || { echo "FAILED $1: $got, not $2"; bad=$((bad + 1)); }
 }
-tree() { mkdir -p "$1"; printf '[package]\nname = "x"\n[workspace.package]\nversion = "%s"\n[dependencies]\nversion = "9.9.9"\n' "$2" >"$1/Cargo.toml"; }
+tree() { mkdir -p "$1"; echo "$2" >"$1/VERSION"; }
 repo() { tree "$1" "$2"; git -C "$1" init -q; git -C "$1" add -A; more "$1"; }
 more() { git -C "$1" commit -q --allow-empty -m c; }
 sha() { git -C "$1" rev-parse --short=7 HEAD; }

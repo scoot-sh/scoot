@@ -100,7 +100,7 @@
 # the lint job and only when the release tooling changes (this file,
 # release-pr.yml, the release scripts
 # and the downstream-bump script) or what a release
-# PR changes (Cargo.toml, Cargo.lock, CHANGELOG.md, packaging/); a
+# PR changes (VERSION, Cargo.toml, Cargo.lock, CHANGELOG.md, packaging/); a
 # dispatch with an empty `tag` runs only the lint job (by hand, on a
 # hand-cut release branch); a dispatch with `verify_only: true` and a tag runs only
 # resolve plus the verify job (read-only: no build, no publish); a
@@ -138,6 +138,7 @@ on:
       # What a release PR changes (the workspace version, the lockfile,
       # the changelog the notes come from, the packaging bump), so the
       # release tooling is checked against it.
+      - 'VERSION'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'CHANGELOG.md'

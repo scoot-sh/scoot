@@ -8,7 +8,7 @@
 # logind over D-Bus in pure Rust, so it links no PAM.
 #
 # Only the binary: the two scripts greetd runs
-# (crates/scootgreet/scripts) are filled in by whoever installs them. On
+# (resources/scootgreet) are filled in by whoever installs them. On
 # NixOS that is `programs.scootgreet` (nix/modules/scootgreet-nixos.nix),
 # which writes them with this package's absolute path.
 {

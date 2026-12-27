@@ -261,7 +261,7 @@ let
       builtins.unsafeDiscardStringContext haystack
     );
 
-  greeterTemplate = builtins.readFile ../crates/scootgreet/scripts/scootgreet-greeter;
+  greeterTemplate = builtins.readFile ../resources/scootgreet/scootgreet-greeter;
   withHole =
     hole:
     (generate {

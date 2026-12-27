@@ -1,5 +1,5 @@
 //! The bar with no config file: [`SOURCE`], the built-in default
-//! (`crates/scootbar/default-bar.toml`), parsed exactly as a user's file is,
+//! (`resources/default-bar.toml`), parsed exactly as a user's file is,
 //! so the look layer merges on top of it the same way.
 //!
 //! The file names modules this binary may not have (a build with some
@@ -18,7 +18,7 @@ use super::Config;
 mod tests;
 
 /// The built-in default, as shipped.
-pub const SOURCE: &str = include_str!("../../default-bar.toml");
+pub const SOURCE: &str = include_str!("../../../../resources/default-bar.toml");
 
 /// What a refusal of the built-in default would name as its path.
 pub const PATH: &str = "<built-in default>";

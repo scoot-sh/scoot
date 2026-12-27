@@ -13,7 +13,7 @@ step.
 
 | Package | Source | Version follows |
 |---|---|---|
-| `scoot` | tag `v$ver` | the workspace version (`Cargo.toml`) |
+| `scoot` | tag `v$ver` | the workspace version (`VERSION`) |
 | `scootbg` | tag `v$ver` | the same |
 | `scootbar` | tag `v$ver` | the same |
 | `scootlaunch` | tag `v$ver` | the same |
@@ -23,7 +23,7 @@ step.
 
 One tag releases every binary at the repository's one version
 (docs/versioning.md), and `deb-meta.py` reads it from the root
-`Cargo.toml`. There is no `scootctl` package: it is the client library
+`VERSION`. There is no `scootctl` package: it is the client library
 inside the `scoot` binary (`scoot msg`). `scoot` depends on exactly `scootbg (= $ver)`:
 the coupled pair installs at one version, and the bar, the launcher,
 the notification daemon and the portal backend depend on no compositor

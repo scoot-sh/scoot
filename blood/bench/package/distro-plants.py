@@ -88,9 +88,9 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / "copy"
         copy.mkdir()
-        for name in ("nix", "packaging", "resources", "blood", "scripts", "crates/scootgreet/scripts"):
+        for name in ("nix", "packaging", "resources", "blood", "scripts"):
             shutil.copytree(ROOT / name, copy / name, symlinks=True, ignore=shutil.ignore_patterns(".blood"))
-        for name in ("LICENSE", "NOTICE", "Cargo.toml", "flake.nix", "flake.lock"):
+        for name in ("LICENSE", "NOTICE", "VERSION", "flake.nix", "flake.lock"):
             shutil.copy2(ROOT / name, copy / name)
         env = dict(os.environ, BLOOD_DB=f"{tmp}/db", RUST=f"{tmp}/rust", **({"STORE": store} if store else {}))
         machine = {"aarch64": "arm64", "x86_64": "amd64"}[os.uname().machine]

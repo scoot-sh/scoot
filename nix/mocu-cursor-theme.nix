@@ -2,7 +2,7 @@
 #
 # The desktop profile's default cursor theme, so compositor-drawn, GTK,
 # Qt, XWayland and greeter cursors all agree on one family. Built FROM
-# THE VENDORED SVGs (`crates/scoot/src/compositor/cursor/shapes/mocu/`,
+# THE VENDORED SVGs (`blood/scoot-cursor/mocu/`,
 # Mocu release 1.1, CC0 -- see that directory's README.md): the same
 # single source of truth scoot's built-in cursors rasterise, so the
 # theme files and the built-in fallback are the same art. Nothing is
@@ -46,7 +46,7 @@ in
 pkgs.stdenvNoCC.mkDerivation {
   pname = "mocu-cursor-theme";
   # Mocu's own release, matching the vendored sources (see
-  # `crates/scoot/src/compositor/cursor/shapes/mocu/README.md`).
+  # `blood/scoot-cursor/mocu/README.md`).
   version = "1.1";
 
   outputs = [
@@ -61,7 +61,7 @@ pkgs.stdenvNoCC.mkDerivation {
     # script also skips dotfiles, so a stray sidecar fails loudly at
     # the alias check rather than parsing as XML.)
     builtins.path {
-      path = ../crates/scoot/src/compositor/cursor/shapes/mocu;
+      path = ../blood/scoot-cursor/mocu;
       filter =
         path: type:
         type != "directory"

@@ -8,7 +8,7 @@
 # links, so they are written as plain requirements.
 #
 # The two scripts greetd runs come from the crate's templates
-# (crates/scootgreet/scripts), filled in at build time by
+# (resources/scootgreet), filled in at build time by
 # packaging/scootgreet/fill-scripts with this distribution's greeter user,
 # agreety path and greetd console. The text login starts the scoot
 # session (/usr/bin/scoot-session), or what SCOOTGREET_SESSION names in
