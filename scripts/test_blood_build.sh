@@ -2,7 +2,7 @@
 # Whether scripts/blood-build builds what the package's table says, builds again what an
 # edit changed and nothing else, and fails when it should. A workspace of two small programs, the real
 # `blood`, which must be on PATH. About a minute. --plants instead puts a bug at a time into what
-# tells whether anything changed during a build, and fails if this test does not notice it: 4 minutes.
+# tells whether anything changed during a build, and fails if this test does not notice it: 5 minutes, 12 on a busy machine.
 set -euo pipefail
 script=${SCRIPT:-$(cd "$(dirname "$0")" && pwd)/blood-build}
 dir=$(mktemp -d)
@@ -21,8 +21,11 @@ if [ "${1-}" = --plants ]; then
     plant "no folders" "a file that was there for a while" "s/find -L \\. ! -path/find -L . -type f ! -path/"
     plant "not the packages" "a package that was another for a while" '/|| find -L "\$packages"/d'
     plant "not the files of variables" "a file that a variable names" 's/\[\[ \$p == .* \]\] && \[ -e "\$p" \]/false/'
+    plant "not the C libraries" "a C library that was another for a while" '/^    \[ .* named+=("${libs\[@\]}")$/d'
+    plant "what a killed run left stays" "what a run that was killed left" 's/ "\$made"\.\[0-9\]\*; do/; do/'
+    plant "nor may it be there" "    and one with the same number" '/^rm -rf "\$new"$/d'
     plant "whole seconds will do" "a disk that keeps whole seconds, again" 's/{ whole = 1 }/{ whole = 0 }/'
-    plant "built where another may write" "another's program, there before ours is" 's/^new=.*/new=$bin/; /^mkdir "\$new"$/d; s/ && mv -f "\$new[^;]*;/;/; s|\.new\.\$\$/\$name|$name|g'
+    plant "built where another may write" "another's program, there before ours is" 's/^new=.*/new=$bin/; /^mkdir "\$new"$/d; /^rm -rf "\$new"$/d; s/ && mv -f "\$new[^;]*;/;/; s|\.new\.\$\$/\$name|$name|g'
     plant "hashed when all are built" "    and there after ours" 's/^        mv "\$bin.*is"$/        (cd "$bin" \&\& $sum "$name") >"$made\/$name.is"/'
     exit $lived
 fi
@@ -209,6 +212,7 @@ meanwhile "a file that comes back as it was, with its date" "mv $word $dir/word;
 meanwhile "an edit that is taken back, and the date too" "sed 's/later/wrong/' $word >$dir/new; cp -p $word $dir/word; cat $dir/new >$word" "cat $dir/word >$word; touch -r $dir/word $word"
 meanwhile "a file that was there for a while" "echo 'namespace both' >$dir/blood/both/more.blood" "rm $dir/blood/both/more.blood"
 meanwhile "a package that was another for a while" "echo c >$dir/packages/abc/x.blood" "echo b >$dir/packages/abc/x.blood"
+meanwhile "a C library that was another for a while" "echo b >$dir/libs/libm.note" "echo a >$dir/libs/libm.note"
 echo a >"$dir/list"
 export BLOOD_ORDER=$dir/list
 changed "a list again" 0
@@ -243,6 +247,15 @@ if find . -maxdepth 0 -printf '' 2>/dev/null; then
     changed "and one that does not" 0
 fi
 [ -z "$(ls -d "$bin"/.new.* 2>/dev/null)" ] || { bad=1; echo "FAILED: a folder of a run is left"; }
+# What a killed run leaves, of a number that is free and of the next run's own.
+gone=$(sh -c 'echo $$')
+mkdir "$made.$gone" "$made.$gone.after" "$bin/.new.$gone"
+touch "$made.$gone.is" "$made.$gone.changes" "$made.$$.is"
+rm "$made/one"
+left "what a run that was killed left" 2
+if [ -z "$(ls -d "$made.$gone"* "$bin/.new.$gone" 2>/dev/null)" ] && [ -e "$made.$$.is" ]; then rm "$made.$$.is"; else bad=1; echo "FAILED: what a run that was killed left is there, or that of one that runs is not"; fi
+rm "$made/one"
+if bash -c 'mkdir "$1/.new.$$" && exec ../scripts/blood-build --quick' - "$bin" >"$dir/out" 2>&1; then echo "ok:     and one with the same number"; else bad=1; echo "FAILED:     and one with the same number"; cat "$dir/out"; fi
 # Two at once: whose program is there? Neither notes anything down.
 mkdir "$made.lock" && sleep 100 &
 other=$!
