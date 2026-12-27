@@ -52,10 +52,22 @@ if step.rect == r.solid { r.solid = Rect {} }
     if w.clients[c].cuts.free.is_empty() && w.clients[c].cuts.all.len() == 0 { let _ = w.count_steps(c) }
 >>>>
 
-<<<< scoot/region.blood  # a step below another counts for all of its width
-bitmask() == 15 {
+<<<< scoot/region.blood  # a step counts below where it ends
+<= at.y1)
 ====
-bitmask() & 13 == 13 {
+<= at.x1)
+>>>>
+
+<<<< scoot/region.blood  # a copy has the steps that came after it was made
+                let own = (1u32 << std.num.min(n - four * 4, 4).to_u32()) - 1
+====
+                let own = 15u32 >> (n - n).to_u32()
+>>>>
+
+<<<< scoot/region.blood  # of the steps that lie together an earlier one decides
+31 - hits.leading_zeros().to_u64()
+====
+hits.trailing_zeros().to_u64()
 >>>>
 
 <<<< scoot/surface.blood  # the next region in a place is solid where the last one was

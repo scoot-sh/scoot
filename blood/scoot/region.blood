@@ -73,6 +73,7 @@ pub fn Cut.step(k: Cut, i: u64) -> Step {
 }
 
 /// Steps for a region that has none.
+/// Bounded: a client has regions, surfaces and tethers of at most 4,096 each.
 priv fn Cuts.fresh(mut k: Cuts) -> u32 {
     if k.free.try_pop() is .Some(i) { return i }
     k.all.push(Cut {})
@@ -112,6 +113,7 @@ priv fn marked(so_far: u64, s: Step) -> u64 {
 }
 
 /// For each move of the pointer, more than once, and a region may have thousands of steps.
+/// Bounded: the shift is 1 to 4.
 pub fn Region.has(r: Region, k: Cuts, x: f64, y: f64) -> bool {
     if r.list == NONE { return false }
     let at = Place.of(x, y)
@@ -140,6 +142,7 @@ priv const MANY: u64 = 8
 /// A place, as the sides are.
 priv struct Place { x0: simd<i32, 4>, y0: simd<i32, 4>, x1: simd<i32, 4>, y1: simd<i32, 4> }
 
+/// Bounded: `edge` leaves room for one more.
 priv fn Place.of(x: f64, y: f64) -> Place {
     let (px, py) = (edge(std.f64.floor(x).to_i64()).to_i32(), edge(std.f64.floor(y).to_i64()).to_i32())
     Place { x0: std.simd.i32x4.splat(px), y0: std.simd.i32x4.splat(py), x1: std.simd.i32x4.splat(-px - 1), y1: std.simd.i32x4.splat(-py - 1) }
@@ -262,4 +265,5 @@ fn Cuts.rescale(mut k: Cuts, old: i64, new: i64) {
     }
 }
 
+/// Bounded: X's scale is 1 at least.
 priv fn Rect.scaled(r: Rect, old: i64, new: i64) -> Rect { Rect { x0: r.x0 * old / new, y0: r.y0 * old / new, x1: r.x1 * old / new, y1: r.y1 * old / new } }
