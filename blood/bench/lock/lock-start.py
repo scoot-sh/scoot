@@ -12,7 +12,8 @@ whatever it starts to check passwords is in the time, as it is for the user.
 
   OUTPUTS=2   screens (1)         PRELOAD_name=FILE  a library that this one loads too
                                   SCOOT_name=SCOOT   a compositor of its own for this one
-  SHOTS=DIR   a picture of each once it is ready, in the first round"""
+  SHOTS=DIR   a picture of each once it is ready, in the first round
+  SAVE=FILE   the rounds as JSON, and when each began in FILE.when"""
 import array, glob, json, math, os, random, select, shutil, socket, statistics, struct, subprocess, sys, tempfile, threading, time
 HERE = os.path.dirname(os.path.realpath(__file__)); sys.path.insert(0, HERE + "/.."); import shipped
 if len(sys.argv) < 4: sys.exit(__doc__)
@@ -108,6 +109,7 @@ def sign(wins, n): return min(1, 2 * sum(math.comb(n, i) for i in range(max(wins
 rows = []; names = list(WHO); first = names[0]
 for r in range(ROUNDS):
     turn = names[r % len(names):] + names[:r % len(names)]
+    if os.environ.get("SAVE"): print(time.time(), file=open(os.environ["SAVE"] + ".when", "a"))
     rows.append({w: start(w, os.environ.get("SHOTS") if r == 0 else None) for w in turn})
 print("%d rounds, ms: the median (the best)" % ROUNDS)
 for k in POINTS:

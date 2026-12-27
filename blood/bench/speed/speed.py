@@ -232,6 +232,8 @@ try:
     png(PICTURES + "/1.png", 7); png(PICTURES + "/2.png", 5); before = load(); save = os.environ.get("SAVE"); seen = {}
     if save and os.path.exists(save): seen = {tuple(k): v for k, v in json.load(open(save))}
     for r in range(ROUNDS):
+        # To set beside the load of a machine that has others on it.
+        if save: print(time.time(), file=open(save + ".when", "a"))
         for name in sys.argv[4:] or ALL:
             for who in ("rust", "blood") if r % 2 == 0 else ("blood", "rust"):
                 try: got = ALL[name](who)
