@@ -209,8 +209,9 @@ Neither command touches local tags; run `git tag -d "$TAG"` if you made one.
 > **Symptom:** a release PR merged but no release appeared.
 
 Open the "release PR and tag" workflow's "Tag a merged release PR" job and
-re-run it: it makes the tag if it is missing and starts the release. If the
-PR came from another branch than `release-next`, [tag by hand](#tag-a-release-by-hand).
+re-run it: it makes the tag if it is missing and starts the release. The job
+fails when GitHub does not name the merged PR within a minute. If the PR came
+from another branch than `release-next`, [tag by hand](#tag-a-release-by-hand).
 Either way the release runs once.
 
 > **Symptom:** the release PR exists but CI never ran on it.

@@ -77,12 +77,25 @@ decides it in the release PR.
 - "Breaking" means the public interface above: a removed or renamed flag,
   config key or request, a reply field that changes meaning, or a protocol
   bump an older peer cannot speak.
-- A commit counts only if it changes a program: a file under `crates/`, or one
-  under `blood/` that is not a test, a document or in `blood/bench/`. Its type
-  must be one a user would notice: `feat`, `fix`, `perf`, `refactor`. `test`,
-  `ci`, `build`, `chore`, `docs` and `style` count only when breaking.
-- A change only to `resources/`, `packaging/`, the flake or the site neither
-  moves the version nor appears in the generated changelog. Write a hand note under the
+- A commit counts only if it changes the programs that a release ships, which
+  `packaging/release-programs` names:
+  - `blood`: `blood/` without its tests, documents, `bench/` and `licenses/`; the
+    compiler and its settings (`nix/blood.nix`, `nix/blood-apps.nix`,
+    `nix/blood-portable-cc.nix`); `flake.lock`.
+  - `rust`: `crates/`, `Cargo.toml` and `Cargo.lock`.
+  - Either way, `packaging/release-programs` itself.
+- Its type must be one a user would notice: `feat`, `fix`, `perf`, `refactor`.
+  `test`, `ci`, `build`, `chore`, `docs` and `style` count only when breaking. So
+  a new compiler that users should get is a `fix` or `perf`, not a `build`.
+- Breaking is a `!` after the type or scope, or a line that begins with
+  `BREAKING CHANGE:`, in the title or in the list that a squash makes of a pull
+  request's commits.
+- A change and its revert since the last tag cancel each other, if the revert
+  takes back all of it and nothing else. The revert of a released change is
+  listed under that change's scope, and is breaking if the change was.
+- A change only to `resources/`, the rest of `packaging/` and the flake, the
+  site, or the programs that are not released neither moves the version nor
+  appears in the generated changelog. Write a hand note under the
   Unreleased heading in `CHANGELOG.md` when one of those matters to users.
 
 ## The release PR

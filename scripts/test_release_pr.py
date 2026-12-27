@@ -27,6 +27,11 @@ for start, answer in answers.items():
     if line.startswith(start):
         if answer is None:
             sys.exit("gh: refused")
+        if isinstance(answer, dict) and "turns" in answer:
+            # One answer after another; the last one stays.
+            turns = answer["turns"]
+            answer = turns.pop(0) if len(turns) > 1 else turns[0]
+            json.dump(answers, open(here + "/answers", "w"))
         print(answer if isinstance(answer, str) else json.dumps(answer))
         break
 '''
@@ -77,7 +82,7 @@ class ReleasePrTest(unittest.TestCase):
 
     def tool(self, *args, code=0):
         env = {**os.environ, "PATH": f"{self.tmp / 'bin'}:{os.environ['PATH']}", "GH_HERE": str(self.tmp), "GH_TOKEN": "secret-token",
-               "GITHUB_REPOSITORY": "scoot-sh/scoot", "RELEASE_PR_REMOTE": str(self.remote)}
+               "GITHUB_REPOSITORY": "scoot-sh/scoot", "RELEASE_PR_REMOTE": str(self.remote), "RELEASE_PR_APART": "0"}
         r = subprocess.run([sys.executable, str(SCRIPT), "--root", str(self.repo), *args], env=env, capture_output=True, text=True)
         self.assertEqual(r.returncode, code, r.stdout + r.stderr)
         self.assertNotIn("secret-token", r.stdout + r.stderr + json.dumps(self.calls()))
@@ -95,13 +100,27 @@ class ReleasePrTest(unittest.TestCase):
         self.assertEqual(self.planned(), (
             "0.9.1", "### scootbar\n\n- fixed: show the clock ([#12](https://github.com/scoot-sh/scoot/pull/12))"))
 
-    def test_a_fix_in_a_crate_still_is(self):
-        self.commit("fix(scoot): mend it", "crates/scoot/src/lib.rs")
-        self.assertEqual(self.planned()[0], "0.9.1")
+    def test_only_what_the_released_programs_are_made_of_counts(self):
+        blood = ("blood/scoot/a.blood", "blood/link.sh", "blood/order/scoot.txt", "nix/blood.nix", "nix/blood-apps.nix", "nix/blood-portable-cc.nix", "flake.lock")
+        rust = ("crates/scoot/src/lib.rs", "Cargo.lock")
+        for word, those, others in (("blood", blood, rust), ("rust", rust, blood)):
+            self.put("packaging/release-programs", word + "\n")
+            self.commit("chore: say whose")
+            self.git("tag", "-f", "v0.9.0")
+            for path in (*those, *others):
+                with self.subTest(word=word, path=path):
+                    self.commit("fix(scoot): mend it", path)
+                    self.assertEqual(self.planned()[0], "0.9.1" if path in those else None)
+                    self.git("reset", "-q", "--hard", "HEAD~1")
+
+    def test_whoever_changes_which_programs_are_released_releases(self):
+        self.put("packaging/release-programs", "rust\n")
+        self.commit("fix: release the programs in Rust again")
+        self.assertEqual(self.planned(), ("0.9.1", "### general\n\n- fixed: release the programs in Rust again"))
 
     def test_what_is_in_no_program_is_no_release(self):
-        for path in ("blood/bench/good-programs.sh", "blood/PORT.md", "blood/scoot/README.md", "blood/scoot/seat_tests.blood",
-                     "site/a.md", "nix/blood.nix", "packaging/x", "docs/x.md", "bloody/x", "scripts/x"):
+        for path in ("blood/bench/good-programs.sh", "blood/PORT.md", "blood/scoot/README.md", "blood/scoot/seat_tests.blood", "blood/licenses/x.txt",
+                     "site/a.md", "nix/blood-distro.nix", "packaging/x", "docs/x.md", "bloody/x", "scripts/x"):
             self.commit("fix(scoot): mend it", path)
         self.assertIn("no program has changed since v0.9.0", self.planned()[1])
 
@@ -123,7 +142,9 @@ class ReleasePrTest(unittest.TestCase):
         self.assertIn("no program has changed", self.planned()[1])
 
     def test_a_breaking_change_raises_the_minor_below_one(self):
-        for message in ("fix(scoot)!: x", "feat!: x", "chore(scoot)!: x", "fix(scoot): x\n\nBREAKING CHANGE: the key is gone"):
+        for message in ("fix(scoot)!: x", "feat!: x", "chore(scoot)!: x", "fix(scoot): x\n\nBREAKING CHANGE: the key is gone",
+                        "fix(scoot): x\n\nBREAKING CHANGE:\nthe key is gone", "fix(scoot): x\n\n* one\n\n* BREAKING CHANGE: the key is gone",
+                        "fix(scoot): x\n\n- BREAKING-CHANGE: the key is gone", "fix(scoot): x\n\n* fix(scoot): one\n\n* feat(scoot)!: two", "fix(scoot): x\n\n* feat!: two"):
             with self.subTest(message=message):
                 self.commit(message, "blood/scoot/a.blood")
                 version, text = self.planned()
@@ -132,8 +153,61 @@ class ReleasePrTest(unittest.TestCase):
                 self.git("reset", "-q", "--hard", "HEAD~1")
 
     def test_only_a_line_of_its_own_says_breaking(self):
-        self.commit("fix(scoot): x\n\nThis is no BREAKING CHANGE: nobody sees it", "blood/scoot/a.blood")
+        self.commit("fix(scoot): x\n\nThis is no BREAKING CHANGE: nobody sees it.\nNor is feat(scoot)!: here.\n* beware!: of this\n* fix(scoot): one", "blood/scoot/a.blood")
         self.assertEqual(self.planned()[0], "0.9.1")
+
+    # -- what was taken back ---------------------------------------------------------
+
+    def revert(self, commit="HEAD"):
+        self.git("revert", "--no-edit", commit)
+        return self.git("rev-parse", "HEAD").strip()
+
+    def test_a_change_and_its_revert_cancel_each_other(self):
+        self.commit("feat(scootbar)!: an odd clock (#1)", "blood/scootbar/clock.blood")
+        self.revert()
+        self.assertIn("no program has changed", self.planned()[1])
+        # As a squashed pull request says it, with a conflict solved by hand.
+        self.put("blood/scootbar/bar.blood", "solved")
+        self.git("add", "-A")
+        self.git("commit", "-q", "--amend", "-m", 'Revert "feat(scootbar)!: an odd clock (#1)" (#2)')
+        self.assertIn("no program has changed", self.planned()[1])
+        self.commit("fix(scoot): mend it (#3)", "blood/scoot/a.blood")
+        self.assertEqual(self.planned()[0], "0.9.1")
+        self.assertNotIn("clock", self.planned()[1])
+
+    def test_a_reverted_revert_leaves_the_change(self):
+        self.commit("feat(scootbar)!: an odd clock", "blood/scootbar/clock.blood")
+        self.revert(self.revert())
+        self.assertEqual(self.planned(), ("0.10.0", "### scootbar\n\n- added: [**breaking**] an odd clock"))
+        # As squashed pull requests, which name no commit.
+        self.git("reset", "-q", "--hard", "HEAD~2")
+        self.commit('Revert "feat(scootbar)!: an odd clock" (#2)', "blood/scootbar/clock.blood")
+        self.commit('Reapply "feat(scootbar)!: an odd clock" (#3)', "blood/scootbar/clock.blood")
+        self.assertEqual(self.planned(), ("0.10.0", "### scootbar\n\n- added: [**breaking**] an odd clock"))
+
+    def test_a_revert_by_a_pull_request_with_a_title_of_its_own_cancels_too(self):
+        self.commit("feat(scoot)!: odd (#12)", "blood/scoot/a.blood")
+        self.commit("fix(scoot): between (#13)", "blood/scoot/b.blood")
+        self.git("rm", "-q", "blood/scoot/a.blood")
+        self.commit("fix(scoot): take the odd one back (#14)\n\nReverts scoot-sh/scoot#12")
+        version, text = self.planned()
+        self.assertEqual((version, text.count("\n- ")), ("0.9.1", 1))
+        self.assertIn("between", text)
+
+    def test_one_that_does_more_than_take_back_stays_with_what_it_takes_back(self):
+        self.commit("feat(scoot)!: odd (#12)", "blood/scoot/a.blood")
+        self.git("rm", "-q", "blood/scoot/a.blood")
+        self.commit("fix(scoot): another way (#14)\n\nReverts #12", "blood/scoot/c.blood")
+        version, text = self.planned()
+        self.assertEqual((version, text.count("\n- ")), ("0.10.0", 2))
+
+    def test_the_revert_of_a_released_change_keeps_its_scope(self):
+        for title, version, word in (("fix(scootbar): a clock (#1)", "0.9.1", ""), ("feat(scootbar)!: a clock (#1)", "0.10.0", "[**breaking**] ")):
+            with self.subTest(title=title):
+                self.commit(title, "blood/scootbar/clock.blood")
+                self.git("tag", "-f", "v0.9.0")
+                self.revert()
+                self.assertEqual(self.planned(), (version, f'### scootbar\n\n- changed: {word}revert "a clock ([#1](https://github.com/scoot-sh/scoot/pull/1))"'))
 
     def test_a_feature_raises_the_patch_below_one(self):
         self.commit("feat(scoot): x", "blood/scoot/a.blood")
@@ -214,8 +288,8 @@ class ReleasePrTest(unittest.TestCase):
 
     def test_it_works_without_any_crate(self):
         self.git("rm", "-r", "-q", "crates", "Cargo.lock")
-        self.commit("refactor(scoot)!: without Rust")
-        self.commit("fix(scoot): mend it", "blood/scoot/a.blood")
+        self.commit("refactor(scoot): without Rust")
+        self.commit("fix(scoot)!: mend it", "blood/scoot/a.blood")
         self.tool("propose")
         shown = self.git("show", "release-next:Cargo.toml", cwd=self.remote)
         self.assertEqual(shown, CARGO % "0.10.0")
@@ -303,11 +377,31 @@ class ReleasePrTest(unittest.TestCase):
 
     def test_a_version_from_elsewhere_is_not_tagged(self):
         before, _, head = self.release()
-        for case in ({"ref": "by-hand"}, {"repo": "somebody/scoot"}, {"repo": None}, {"at": None}):
+        for case in ({"ref": "by-hand"}, {"repo": "somebody/scoot"}, {"repo": None}):
             with self.subTest(case=case):
                 self.merged(**case)
                 self.assertIn("tag it by hand", self.tool("tag", before, head))
                 self.assertFalse([c for c in self.calls() if "commits" not in c[1]])
+
+    def test_github_is_asked_again_until_it_knows_the_pr(self):
+        before, commit, head = self.release()
+        self.merged()
+        known = json.loads((self.tmp / "answers").read_text())["api repos/scoot-sh/scoot/commits/"]
+        unmerged = [{**known[0], "merged_at": None}]
+        self.answers({"api repos/scoot-sh/scoot/commits/": {"turns": [[], unmerged, known]}})
+        self.tool("tag", before, head)
+        self.assertEqual(len([c for c in self.calls() if "commits" in c[1]]), 3)
+        self.assertIn(f"sha={commit}", self.calls()[-2])
+
+    def test_a_version_without_a_merged_pr_is_red(self):
+        before, _, head = self.release()
+        self.merged()
+        unmerged = json.loads((self.tmp / "answers").read_text())["api repos/scoot-sh/scoot/commits/"]
+        unmerged[0]["merged_at"] = None
+        for answer in ([], unmerged):
+            self.answers({"api repos/scoot-sh/scoot/commits/": answer})
+            self.assertIn("names no merged pull request", self.tool("tag", before, head, code=1))
+        self.assertFalse([c for c in self.calls() if "commits" not in c[1]])
 
     def test_a_second_run_starts_the_release_and_makes_no_second_tag(self):
         before, commit, head = self.release()

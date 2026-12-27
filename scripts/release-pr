@@ -7,10 +7,15 @@ main; docs/versioning.md has the rules.
     scripts/release-pr propose [--dry-run]  # open or update the PR
     scripts/release-pr tag BEFORE AFTER     # tag a release PR merged in that push
 
-A commit counts when it changes a file of a program: anything under crates/, and
-under blood/ all but bench/, the tests and the documents. Its type says how: feat,
-fix, perf, refactor and unknown ones are listed; test, ci, build, chore, docs and
-style are not, unless they break something ("!", or a "BREAKING CHANGE:" line).
+A commit counts when it changes the programs that a release ships, which
+packaging/release-programs names. For blood: blood/ without bench/, licenses/, the
+tests and the documents, the compiler and its settings in nix/, and flake.lock. For
+rust: crates/ and the workspace's Cargo files. For both: packaging/release-programs.
+Its type says how: feat, fix, perf, refactor and unknown ones are listed; test, ci,
+build, chore, docs and style are not, unless they break something: "!" after the type,
+or a line that begins with "BREAKING CHANGE:", also in the list of a squashed commit.
+A change and its revert since the last release cancel each other. The revert of a
+released change is listed under that change's scope.
 Below 1.0 a breaking change raises the minor and anything else the patch; from
 1.0 on it is SemVer. With nothing to list there is no release.
 
@@ -32,6 +37,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -44,7 +50,11 @@ TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 SUBJECT = re.compile(r"^(\w+)(?:\(([^()]*)\))?(!)?: +(.+)$")
 KINDS = {"feat": "added", "fix": "fixed", "perf": "performance", "refactor": "changed"}
 UNLISTED = {"test", "ci", "build", "chore", "docs", "style"}
+BREAKING = re.compile(rf"(?m)^[ \t]*(?:[*-] +)?(?:BREAKING[ -]CHANGE:|(?:{'|'.join([*KINDS, *UNLISTED])})(?:\([^()\n]*\))?!: )")
+REVERT = re.compile(r'^(Revert|Reapply) "(.+)"(?: \(#\d+\))?$')
 UNRELEASED = "## Unreleased\n"
+# How often, and how many seconds apart, GitHub is asked for a new commit's pull request.
+ASKED, APART = 6, float(os.environ.get("RELEASE_PR_APART", "10"))
 
 BODY = """## Release v{version}
 
@@ -98,11 +108,36 @@ def notice(text, kind="notice"):
     print(f"::{kind} title=Release PR::{text}")
 
 
-def counts(path):
-    """Whether a program is made from this file."""
+def counts(path, programs):
+    """Whether the released programs are made from this file."""
+    if path == "packaging/release-programs":
+        return True
+    if programs == "rust":
+        return path.startswith("crates/") or path in ("Cargo.toml", "Cargo.lock")
     if path.startswith("blood/"):
-        return not (path.startswith("blood/bench/") or path.endswith((".md", "_tests.blood")))
-    return path.startswith("crates/")
+        return not (path.startswith(("blood/bench/", "blood/licenses/")) or path.endswith((".md", "_tests.blood")))
+    return path in ("nix/blood.nix", "nix/blood-apps.nix", "nix/blood-portable-cc.nix", "flake.lock")
+
+
+def undone(subject, body, commit, before):
+    """Which of the commits BEFORE (hash: subject) this one takes back whole, or None."""
+    named = re.findall(r"(?m)^This reverts commit ([0-9a-f]{7,40})\b", body)
+    pulls = re.findall(r"(?m)^Reverts (?:[\w.-]+/[\w.-]+)?#(\d+)\b", body)
+    inner = REVERT.match(subject)
+    # What git calls the revert of a revert.
+    whose = inner and (inner[2] if inner[1] == "Revert" else f'Revert "{inner[2]}"')
+    for other, its in before.items():
+        if not (any(other.startswith(n) for n in named) or any(its.endswith(f"(#{n})") for n in pulls) or whose == its):
+            continue
+        # One with a title of its own may do more than it takes back.
+        if inner or patch_id("-R", other) == patch_id(commit):
+            return other
+    return None
+
+
+def patch_id(*of):
+    shown = git("diff-tree", "--root", "--no-commit-id", "--no-ext-diff", "--no-renames", "--no-prefix", "--binary", "-r", "-p", *of)
+    return git("patch-id", "--stable", input=shown).split(" ")[0]
 
 
 def last_release():
@@ -118,15 +153,27 @@ def numbers(tag):
 
 def changes(since):
     """What to list, oldest first: (scope, kind, breaking, text) of each commit."""
-    found = []
-    for commit in git("rev-list", "--reverse", "--no-merges", f"{since}..HEAD").split():
+    named = ROOT / "packaging/release-programs"
+    programs = named.read_text().strip() if named.exists() else "rust"
+    commits, said, gone, found = git("rev-list", "--reverse", "--no-merges", f"{since}..HEAD").split(), {}, set(), []
+    for commit in commits:
+        said[commit] = git("show", "-s", "--format=%s%n%b", commit).partition("\n")[::2]
+    # Newest first: a revert that was itself reverted takes nothing back.
+    for n in range(len(commits) - 1, -1, -1):
+        if commits[n] not in gone and (other := undone(*said[commits[n]], commits[n], {c: said[c][0] for c in commits[:n]})):
+            gone |= {commits[n], other}
+    for commit in commits:
         paths = git("diff-tree", "--root", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", commit).split("\0")
-        if not any(counts(p) for p in paths):
+        if commit in gone or not any(counts(p, programs) for p in paths):
             continue
-        subject, _, body = git("show", "-s", "--format=%s%n%b", commit).partition("\n")
-        m = SUBJECT.match(subject)
+        subject, body = said[commit]
+        inner = REVERT.match(subject)
+        m = SUBJECT.match(inner[2] if inner else subject)
         kind, scope, mark, text = m.groups() if m else ("", None, None, subject)
-        breaking = bool(mark) or bool(re.search(r"(?m)^BREAKING[ -]CHANGE: ", body))
+        if inner and m and inner[1] == "Revert":
+            # Whoever got used to a breaking change is broken once more.
+            kind, text = "refactor", f"revert \"{text}\"" + subject[inner.end(2) + 1:]
+        breaking = bool(mark) or bool(BREAKING.search(body))
         if kind.lower() in UNLISTED and not breaking:
             continue
         text = re.sub(r"\(#(\d+)\)", lambda n: f"([#{n[1]}]({URL}/pull/{n[1]}))", text.strip())
@@ -250,9 +297,18 @@ def tag(before, after_):
         version = version_at(commit)
         if version == version_at(f"{commit}^"):
             continue
-        pulls = json.loads(run("gh", "api", f"repos/{repo}/commits/{commit}/pulls"))
-        if not any(p["merged_at"] and p["head"]["ref"] == BRANCH and p["base"]["ref"] == "main"
-                   and (p["head"]["repo"] or {}).get("full_name") == repo for p in pulls):
+        for turn in range(ASKED):
+            # For a commit of a moment ago GitHub may not know it yet.
+            pulls = json.loads(run("gh", "api", f"repos/{repo}/commits/{commit}/pulls"))
+            merged = [p for p in pulls if p["merged_at"]]
+            if merged:
+                break
+            time.sleep(APART if turn < ASKED - 1 else 0)
+        else:
+            raise Stop(f"{commit[:9]} makes the version {version}, and GitHub names no merged pull request for it. "
+                       "If it is the release PR, run this again; otherwise tag it by hand")
+        if not any(p["head"]["ref"] == BRANCH and p["base"]["ref"] == "main"
+                   and (p["head"]["repo"] or {}).get("full_name") == repo for p in merged):
             notice(f"{commit[:9]} makes the version {version}, but not through the release PR: tag it by hand", "warning")
             continue
         name = f"v{version}"
