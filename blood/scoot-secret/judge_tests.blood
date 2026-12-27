@@ -25,6 +25,11 @@ test "a password goes over whole, and each answer comes back in a packet that sa
         let typed = secret.line.Line.plain(40)
         assert typed.insert(b"p\xc3\xa4ss word") && typed.send('?', outside)
         assert j.next() && j.password().eq(b"p\xc3\xa4ss word")
+        // PR_GET_PDEATHSIG: whoever is in the middle of a question goes with the locker.
+        let parting = Vec.zeroed_u8(4)
+        let _ = scootkit.sys.Sys.prctl(2, scootkit.sys.address_of(parting), 0, 0, 0)?
+        let _ = scootkit.sys.Sys.prctl(1, 0, 0, 0, 0)?
+        assert parting[0] == 9
         j.note(b"wait")
         assert waiting(outside).eq(b"Iwait") && j.password().len() == 10
         j.refuse(true, b"")
@@ -44,6 +49,7 @@ test "a password goes over whole, and each answer comes back in a packet that sa
         assert waiting(outside).len() == 512
         let _ = scootkit.sys.Sys.close(outside)
         assert !j.next()
+        let _ = scootkit.sys.Sys.prctl(1, 0, 0, 0, 0)?
         // A module of PAM's that writes where nobody reads is told so, and we live on.
         let ends: [u8; 8] = [0; 8]
         let _ = scootkit.sys.Sys.pipe2(mut ends, 0x80000)?

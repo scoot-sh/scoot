@@ -232,3 +232,9 @@ if at.w == across
 ====
 
 >>>>
+
+<<<< scoot-secret/judge.blood  # a checker in the middle of a question outlives its locker, password and all
+    let _ = scootkit.sys.Sys.prctl(1, 9, 0, 0, 0) ?? 0
+====
+
+>>>>
