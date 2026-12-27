@@ -124,12 +124,10 @@ start runs last, ending where a window of 64 KB ends (`bench/package/order_list.
   in its log what ran there and is in no list. Put that in, on any machine that has the maps (`KEEP=DIR` of `order-age.sh`):
   `python3 blood/bench/package/order_list.py --also DIR/plain/scootbar.map scootbar LOG blood/order/scootbar.txt`.
   Then play both (`order-cost.py`): the locker held 128 KB more with what two machines had added, so its list stayed as it was.
-  **In the list is not yet among those that run:** `--also` puts a function behind the neighbor it had on the other machine, and that one may be
-  cold here. 6 of the notifier's from GitHub (`mounts.read` and what drops the old mounts) so came to lie where
-  nothing is in memory at rest. They were put behind `mounts.parse` by hand, which costs nothing. With 10 more it was 64 KB with cards. See where they lie in lld's map: what is
-  in memory at rest are the last windows of the list (6 of the notifier's 16). A new trace may move those that ran in it back.
-  Do not guess which: `order-age.sh` tells of each program that is over the limit, and of each that it is asked for by name, which windows
-  of code and data are in memory at rest with both lists, and which functions ran in those that are there for little (`order_rest.py`).
+  **In the list is not yet among those that run:** 36 of the notifier's were listed, but as late, and GitHub's start runs them: 3 windows, 192 KB.
+  `order-age.sh` tells of each program over its limit, and of each named to it, which windows of code and data are in memory
+  at rest with both lists, and what ran in those that are there for little (`order_rest.py`). `--also` takes that from the log too: these go into
+  the last window, and the list remembers them (`#+ NAME`), so that a new trace on another machine leaves them there.
   The night keeps the lists, the maps and the programs of that machine for five days (`blood-order`). For some programs only, in minutes:
   `gh workflow run blood-nightly.yml --ref BRANCH -f order="scootnotify scootbar"`.
   `order-age.sh` judges by the lowest round: on GitHub's machines scoot has 1.5 MB more at some starts, with fewer page faults.
@@ -143,7 +141,9 @@ start runs last, ending where a window of 64 KB ends (`bench/package/order_list.
   file: before popups were, the bar's first one brought in 12 places of 64 KB.
 - **Without the numbers the warning came late.** It saw functions that were gone, not new ones. Lists that
   were older by one merge had 4 of 870 names gone for the launcher (no warning) and cost it 131 to 513 KB.
-- **After each move to another Blood, run it for all.** 0.0.23 cut the code into other functions. The compositor's list
+- **After each move to another Blood, run it for all:** `order.sh PROGRAMS` (it keeps what the former lists knew, by name where the hash is new).
+  Then the job `order-age` on GitHub, and for each program that it finds bad `order_list.py --also MAP NAME LOG LIST` with its log and the map in `blood-order`.
+  0.0.23 cut the code into other functions. The compositor's list
   named only 4 that were gone, but 50 were missing in it, and it held 1 MB more than with 0.0.22; traced again, 0.3 MB.
 - **What an old list costs:** nothing breaks. Each function of a start that the list lacks may cost 64 KB: with
   a tenth of the launcher's names taken out, half of the gain was gone.

@@ -19,7 +19,7 @@ scenes ("a session" is the usual one), SAVE is a file that keeps what was found,
 short runs make one list, LOG one for what the scenes say, and HAD the folder of the former lists,
 blood/order if it is not set; empty: nothing is kept of them (order_list.py)."""
 import json, os, shutil, subprocess, sys, tempfile, time
-from order_list import lay, listed, read, write
+from order_list import heirs, lay, listed, marked, read, write
 if len(sys.argv) < 4: sys.exit(__doc__)
 HERE = os.path.dirname(os.path.realpath(__file__)); BENCH = os.path.dirname(HERE); sys.path.insert(1, BENCH + "/bar"); FROM, RUST, OUT = map(os.path.realpath, sys.argv[1:4]); wanted = sys.argv[4:]
 top = tempfile.mkdtemp(prefix="blood-order-"); SAYS = open(os.environ.get("LOG") or top + "/says", "a+")
@@ -245,8 +245,9 @@ try:
             print("%s: %4d functions more in %3.0f s of %s" % (name, len(its | helped) - had, time.time() - since, what), flush=True)
         if keep: json.dump([list(its), list(helped)], open(keep, "w"))
         had = os.environ.get("HAD", HERE + "/../../order"); had = had and had + "/" + name + ".txt"
-        lines = lay(its, helped, *LAID[name], SPARE.get(name, 0), listed(had) if had and os.path.exists(had) else ())
-        write(OUT + "/" + name + ".txt", lines, FROM + "/" + name + ".map")
+        known = had and os.path.exists(had); marks = [n for some in heirs(marked(had), LAID[name][1]).values() for n in some] if known else []
+        lines = lay(its, helped, *LAID[name], SPARE.get(name, 0), listed(had) if known else (), marks)
+        write(OUT + "/" + name + ".txt", lines, FROM + "/" + name + ".map", marks)
         print("%s: %d of %d functions" % (name, len(lines), len(names[name])), flush=True)
         # The next one's desktop has the plain programs.
         for n in all: os.unlink(top + "/" + n)

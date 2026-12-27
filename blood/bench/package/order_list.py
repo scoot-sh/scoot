@@ -7,6 +7,10 @@
 Which functions a start runs differs a little between machines: by the fonts' settings, the icons, the
 time that things take. One that is not listed lies alone among those that never run, and costs 64 KB.
 So a new list keeps what the former one had, and learns from each machine on which it is traced.
+One that is listed, but as late, costs as much on a machine whose start runs it. Such ones --also finds in
+what order_rest.py tells: they go into the last 64 KB of the list, which every start has in memory. "#+ NAME"
+in front remembers them, so that a new trace on a machine that runs them late leaves them there.
+When Blood gives a function another hash, the one with the same name takes over its place in all this.
 
 The kernel maps 64 KB around each page that is touched. So the functions of the start lie last,
 in as few such windows as they fit in: backwards, helpers first, and the start at the end. Right
@@ -52,10 +56,10 @@ def number(name):
     return name[-35:-33] + name[-32:-29] + str(len(name))
 
 
-def write(file, lines, map):
+def write(file, lines, map, marks=()):
     listed, parts = set(lines), read(map)[2]
     rest = [n for n in open(map + ".names").read().split() if n not in listed]
-    rows = []
+    rows = ["#+ " + n for n in marks]
     for mark, some in ("# ", [n for n in rest if n in parts]), ("#- ", [n for n in rest if n not in parts]):
         numbers = sorted(set(number(n) for n in some))
         rows += [mark + " ".join(numbers[i:i + 16]) for i in range(0, len(numbers), 16)]
@@ -82,6 +86,54 @@ def listed(file):
     return [n for n in open(file).read().split("\n") if n and n[0] != "#"]
 
 
+def marked(file):
+    """What some machine's start runs, though the trace may have it late."""
+    return [l[3:] for l in open(file).read().split("\n") if l[:3] == "#+ "]
+
+
+def told(said, name):
+    """What ran in a cold window of the list of `name`, as order_rest.py told it. A log may have the time in front."""
+    out, on = [], False
+    for l in open(said):
+        if " at rest, KB with its list and" in l:
+            on = l.split(" at rest, KB")[0].split()[-1] == name
+        elif "with a new one, " in l:
+            on = False
+        at = on and re.search(r" [0-9a-f]+ (\S+), (listed|in no list); in the other list ", l)
+        if at:
+            out.append(at[1])
+    return list(dict.fromkeys(out))
+
+
+def plain(name):
+    """As in blood/link.sh: a name without its hash and the one of its types."""
+    return re.sub("_[0-9a-f]{8,}$", "", re.sub("[$_][0-9a-f]+$", "", name))
+
+
+def heirs(some, parts):
+    """These, and for one that the code no longer has those with the same name and another hash, unless
+    these are many: a function of a library, made for each type."""
+    same, out = {}, {}
+    for n in parts:
+        if n.startswith(("blood$", "__blood_")):
+            same.setdefault(plain(n), []).append(n)
+    for n in some:
+        like = same.get(plain(n), [])
+        out[n] = [n] if n in parts or n.startswith(SOME) else like if len(like) < 4 else []
+    return out
+
+
+def early(lines, marks, parts):
+    """With the marked ones in the middle of the last window."""
+    some = [n for n in marks if n in parts]
+    rest = [n for n in lines if n not in set(some)]
+    at, size = len(rest), 0
+    while some and at and size < WINDOW // 2:
+        at -= 1
+        size += parts[rest[at]][1] if rest[at] in parts else 0
+    return rest[:at] + some + rest[at:]
+
+
 def lacks(lines, other):
     """What `other` has and these lack, each with the one that it stands behind there ("-": none)."""
     return [(before, n) for before, n in zip(["-", *other], other) if n not in set(lines)] if other else []
@@ -92,13 +144,16 @@ def join(lines, more, parts):
     lines = list(lines)
     first = next((i for i, n in enumerate(lines) if not re.match(TRAP, n)), 0)
     there, behind, gone = set(lines), {}, {}
-    for before, n in more:
+    now = heirs([n for _, n in more], parts)
+    for before, was in more:
         before = gone.get(before, before)
-        if n not in parts and not n.startswith(SOME):
-            gone[n] = before
-        elif n not in there and n not in ("_init", "_fini", *C):
-            there.add(n)
-            behind.setdefault(before if before in there and before not in C else "-", []).append(n)
+        for n in now[was]:
+            if n not in there and n not in ("_init", "_fini", *C):
+                there.add(n)
+                behind.setdefault(before if before in there and before not in C else "-", []).append(n)
+            before = n
+        if was not in now[was]:
+            gone[was] = before
     out = []
 
     def put(n):
@@ -116,16 +171,16 @@ def join(lines, more, parts):
     return out
 
 
-def lay(its, helped, start, parts, spare=0, former=()):
+def lay(its, helped, start, parts, spare=0, former=(), marks=()):
     """The list, of what the program itself ran and what its helpers ran, both in the order of
     their first call, and of what the `former` list had. With `spare`, so many more windows of the
-    coldest are left out."""
+    coldest are left out. `marks` lie at the start, whenever they ran here."""
     ran = dict.fromkeys([*its, *helped])
     # The runtime's traps would come between the last function and the nameless ones.
     traps = sorted(n for n in parts if re.match(TRAP, n) and n not in ran)
     # _init and _fini have sections of their own, which stay where they are.
     lines = [*traps, *(n for n in reversed(ran) if n not in ("_init", "_fini", *C)), *(n for n in C if n in parts)]
-    return cut(join(lines, lacks(lines, former), parts), start, parts, spare)
+    return cut(early(join(lines, lacks(lines, former), parts), marks, parts), start, parts, spare)
 
 
 def cut(lines, start, parts, spare=0):
@@ -150,9 +205,11 @@ if __name__ == "__main__":
         old = listed(file)
         # A log may have the time in front of each line.
         more = [tuple(w[-2:]) for w in (l.split() for l in open(said)) if w[-4:-2] == ["also", name]]
-        lines = cut(join(old, more, parts), start, parts)
-        write(file, lines, map)
-        print("%s: %d of %d functions are new in it" % (file, len(set(lines) - set(old)), len(more)))
+        late = told(said, name)
+        marks = list(dict.fromkeys(n for some in heirs(marked(file) + late, parts).values() for n in some))
+        lines = cut(early(join(old, more, parts), marks, parts), start, parts)
+        write(file, lines, map, marks)
+        print("%s: %d of %d functions are new in it, %d of %d that ran in cold windows lie at the start" % (file, len(set(lines) - set(old) - set(marks)), len(more), len(set(late) & set(marks)), len(late)))
         sys.exit()
     if len(sys.argv) not in (4, 5):
         sys.exit(__doc__)

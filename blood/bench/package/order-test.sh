@@ -68,7 +68,7 @@ E
 is "what only the former list has stands where it stood" "$(cat "$T/joined")" "g d a b c f e ('-', 'b') ('a', 'c')"
 python3 -B bench/package/order_list.py --also "$T/m" few "$T/log" "$T/few.txt" >"$T/said/also"
 is "what another machine ran is put in behind the same one" "$(grep -v '^#' "$T/few.txt" | tr '\n' ' ')" "g a __aarch64_cas4_acq b c d e "
-is "and counted" "$(cut -d: -f2 "$T/said/also")" " 3 of 4 functions are new in it"
+is "and counted" "$(cut -d: -f2 "$T/said/also")" " 3 of 4 functions are new in it, 0 of 0 that ran in cold windows lie at the start"
 # Of 40 functions of 4 KB some are cut, and then none.
 is "a list is cut to where a window ends, once" "$(python3 -B -c '
 import sys; sys.path.insert(0, "bench/package"); import order_list as o
@@ -93,6 +93,35 @@ is "a cold function that runs is named, with its window and its neighbor" "$(gre
 is "and the memory is told by what it is for" "$(sed -n 2,3p "$T/rest" | tr -s ' ')" " the program, r-x 192 128 +64
  all 292 228 +64"
 is "and data too" "$(grep -c '^with .*, rw-, window:pages in memory: 9:1$' "$T/rest")" 2
+# That account in a log puts the function to the start, and it stays there when another machine's trace has it late.
+python3 -B - "$T" <<'E'
+import sys; T = sys.argv[1]; sys.path.insert(0, "bench/package"); import order_list as o
+h = "0123456789abcdef" * 2; names = ["blood$m.f%d$%s" % (i, h) for i in range(40)]
+with open(T + "/m", "w") as f:
+    print("1000 1000 a0000 16 .text", file=f)
+    for i, n in enumerate(names): a = 4096 + i * 4096; print("%x %x 1000 4 x.o:(.text.%s)\n%x %x 1000 1 %s" % (a, a, n, a, a, n), file=f)
+open(T + "/early.txt", "w").write("\n".join(names) + "\n")
+one = "few at rest, KB with its list and with a new one, where they differ:\nwith its list, windows of code of which less than a quarter ran:\n"
+open(T + "/log", "w").write(("2026-12-27T00:00:00Z other" + one[3:] + "    1 %s, listed; in the other list behind x\n" + "2026-12-27T00:00:00Z " + one + "2026-12-27T00:00:00Z     1 %s, listed; in the other list behind x\nwith a new one, r-x, window:pages in memory: 1:1\n    1 %s, listed; in the other list behind x\n") % (names[11], names[12], names[13]))
+E
+python3 -B bench/package/order_list.py --also "$T/m" few "$T/log" "$T/early.txt" >"$T/said/also"
+is "what ran in a cold window is found for this program and this list only" "$(sed 's/.*new in it, //' "$T/said/also")" "1 of 1 that ran in cold windows lie at the start"
+python3 -B - "$T" >"$T/kept" <<'E'
+import sys; T = sys.argv[1]; sys.path.insert(0, "bench/package"); import order_list as o
+start, names, parts = o.read(T + "/m"); short = lambda n: n.split("$")[1][2:]
+lines, marks = o.listed(T + "/early.txt"), o.marked(T + "/early.txt"); at = lambda lines, n: (o.end_of(lines[:lines.index(n) + 1], start, parts) - 1) // o.WINDOW
+last = (o.end_of(lines, start, parts) - 1) // o.WINDOW
+print(*map(short, marks), len(lines), last - at(lines, marks[0]))
+# A trace of a machine where it ran last of all, and so stands first.
+every = [n for [n] in names.values()]; late = marks + [n for n in every if n not in marks]
+again = o.lay(late[::-1], [], start, parts, 0, lines, marks); print((o.end_of(again, start, parts) - 1) // o.WINDOW - at(again, marks[0]))
+# Another Blood, with other hashes.
+new = {n.replace("0123", "4567"): p for n, p in parts.items()}
+print(*(short(n) for some in o.heirs(marks, new).values() for n in some), len(o.join(["_start"], o.lacks([], lines), new)) - 1)
+E
+is "it lies in the last window, also after a trace that has it late, and with another hash" "$(cat "$T/kept")" "f12 30 0
+0
+f12 30"
 is "only programs that have a list" "$(bash bench/package/order-age.sh . scootbat 2>&1 | cut -d, -f1)" "order-age.sh: no list of scootbat"
 # The lists are traced from programs built with the very words of the package: with others, such as
 # --symbols or --dev, Blood makes other functions. Then every name is found, and many are missing.
