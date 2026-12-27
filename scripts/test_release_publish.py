@@ -23,7 +23,8 @@ with open(here + "/calls", "a") as f:
     f.write(" ".join(args[:2]) + " " + ("none" if state is None else "draft" if state["draft"] else "public") + "\\n")
 def save():
     json.dump(state, open(here + "/state", "w"))
-if os.path.exists(here + "/broken") and open(here + "/broken").read() == " ".join(args[:2]):
+if os.path.exists(here + "/broken") and open(here + "/broken").read() == " ".join(args[:2]) and (
+        not os.path.exists(here + "/once-draft") or state and state["draft"]):
     sys.exit("HTTP 502: broken")
 if args[:2] == ["release", "view"]:
     if state is None:
@@ -70,6 +71,8 @@ class PublishTest(unittest.TestCase):
         (self.tmp / "dist/SHA256SUMS").write_text(self.files["SHA256SUMS"])
         (self.tmp / "notes").write_text("notes")
 
+    HIDDEN = "::error title=v1.2.3 is hidden::"
+
     def there(self, draft, **files):
         (self.tmp / "release").mkdir()
         for name, text in files.items():
@@ -97,7 +100,7 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(self.released(), self.files)
         self.assertEqual(self.calls("release create"), ["none"])
         self.assertEqual(self.calls("release upload"), ["draft"])
-        self.assertEqual(self.calls("attestation verify"), ["draft"] * 3)
+        self.assertEqual(self.calls("attestation verify"), ["none"] * 3)
 
     def test_a_draft_is_taken_up_again(self):
         self.there(True, scoot="half of it")
@@ -108,7 +111,10 @@ class PublishTest(unittest.TestCase):
 
     def test_a_public_release_without_all_files_is_a_draft_while_they_come(self):
         self.there(False, scoot="an older one")
-        self.assertIn("is public and incomplete", self.publish())
+        said = self.publish()
+        self.assertIn("is public and incomplete", said)
+        self.assertNotIn(self.HIDDEN, said)
+        self.assertEqual(self.calls("attestation verify"), ["public"] * 3)
         self.assertEqual(self.calls("release upload"), ["draft"])
         self.assertFalse(self.draft())
         self.assertEqual(self.released(), self.files)
@@ -126,17 +132,44 @@ class PublishTest(unittest.TestCase):
     def test_one_that_stays_public_gets_no_file(self):
         self.there(False, scoot="an older one")
         (self.tmp / "fixed").touch()
-        self.assertIn("v1.2.3 is not a draft", self.publish(code=1))
+        said = self.publish(code=1)
+        self.assertIn("v1.2.3 is not a draft", said)
+        self.assertNotIn(self.HIDDEN, said)
         self.assertEqual(self.released(), {"scoot": "an older one"})
 
-    def test_nothing_is_public_with_a_file_that_nobody_attests(self):
+    def test_a_file_that_nobody_attests_changes_nothing(self):
         self.there(False, scoot="an older one")
-        self.assertIn("No build provenance for scootbar::v1.2.3 stays a draft", self.publish(code=1, UNATTESTED="scootbar"))
-        self.assertTrue(self.draft())
+        said = self.publish(code=1, UNATTESTED="scootbar")
+        self.assertIn("No build provenance for scootbar::v1.2.3 was not changed", said)
+        self.assertNotIn(self.HIDDEN, said)
+        self.assertEqual((self.draft(), self.released()), (False, {"scoot": "an older one"}))
+        self.assertEqual(self.calls("release"), [])
+
+    def test_a_run_that_fails_on_a_draft_ends_by_saying_that_it_is_hidden(self):
+        (self.tmp / "once-draft").touch()
+        for before in (None, True, False):
+            for broken in ("release view", "release upload", "release download", "release edit"):
+                if before is True and broken == "release view":
+                    continue  # That is the first question, asked before anything.
+                with self.subTest(before=before, broken=broken):
+                    for old in ("release", "back"):
+                        shutil.rmtree(self.tmp / old, ignore_errors=True)
+                    (self.tmp / "state").unlink(missing_ok=True)
+                    if before is not None:
+                        self.there(before, scoot="an older one")
+                    (self.tmp / "broken").write_text(broken)
+                    last = self.publish(code=1).splitlines()
+                    self.assertTrue(self.draft())
+                    self.assertTrue(any(x.startswith(self.HIDDEN) and "Run this job again" in x for x in last), last)
+                    (self.tmp / "broken").unlink()
+                    self.assertNotIn(self.HIDDEN, self.publish())
+                    self.assertEqual((self.draft(), self.released()), (False, self.files))
 
     def test_nothing_is_public_that_came_back_otherwise(self):
         (self.tmp / "spoil").touch()
-        self.assertIn("other files than were sent", self.publish(code=1))
+        said = self.publish(code=1)
+        self.assertIn("other files than were sent", said)
+        self.assertTrue(said.splitlines()[-1].startswith(self.HIDDEN), said)
         self.assertTrue(self.draft())
 
     def test_files_that_are_not_those_of_the_sums_are_not_sent(self):
@@ -148,7 +181,7 @@ class PublishTest(unittest.TestCase):
         self.there(False, scoot="an older one")
         for broken in ("release view", "release edit"):
             (self.tmp / "broken").write_text(broken)
-            self.publish(code=1)
+            self.assertNotIn(self.HIDDEN, self.publish(code=1))
             self.assertEqual((self.draft(), self.released()), (False, {"scoot": "an older one"}))
             self.assertEqual(self.calls("release create"), [])
 

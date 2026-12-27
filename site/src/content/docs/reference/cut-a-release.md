@@ -179,7 +179,8 @@ gh workflow run release --ref main -f tag=vX.Y.Z -f verify_only=true
 Re-run the failed jobs from the run's page. The run resumes an incomplete
 release (a draft counts as incomplete) and uploads its files again. One that is
 already public is a draft until it has them all: the install script takes the
-release before it meanwhile. A complete release stops green with "Already
+release before it meanwhile. If such a run fails too, it ends with "vX.Y.Z is
+hidden": re-run it to bring the release back. A complete release stops green with "Already
 released". A retry never duplicates a release.
 
 > **Symptom:** the publish job says the release has a file that is not
