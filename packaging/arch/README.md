@@ -1,5 +1,9 @@
 # Arch Linux packages
 
+**These build the programs in Rust: the way back.** What a release builds and
+tries are the packages of the programs in Blood, of the same names, which
+upgrade these in place ([blood/DISTRO.md](../../blood/DISTRO.md)).
+
 Fourteen PKGBUILDs, one per shipped binary in each of two lines: a release
 build from the tagged tarball, and a `-git` build tracking `main`. Nothing here is published anywhere: there is no AUR
 push, no tag, no release in CI or out of it. AUR submission stays a

@@ -1238,6 +1238,18 @@ missing=""
 if command -v ldd >/dev/null 2>&1; then
     missing=$(ldd "$ldd_target" 2>/dev/null | awk '/not found/ {print $1}' | tr '\n' ' ')
 fi
+# Newer releases open these by name when they start a session, so ldd says
+# nothing of them. The loader's own list does (not on PATH for a user of
+# Debian or openSUSE).
+for ldconfig in ldconfig /usr/sbin/ldconfig /sbin/ldconfig ""; do
+    if [ -n "$ldconfig" ] && command -v "$ldconfig" >/dev/null 2>&1; then break; fi
+done
+if [ -n "$ldconfig" ] && "$ldconfig" -p >"$tmp/libraries" 2>/dev/null; then
+    for lib in libseat.so.1 libinput.so.10 libudev.so.1; do
+        case " $missing " in *" $lib "*) continue ;; esac
+        if grep -Fq "$lib" "$ldd_target" && ! grep -Fq "$lib" "$tmp/libraries"; then missing="$missing$lib "; fi
+    done
+fi
 need_foot=0
 command -v foot >/dev/null 2>&1 || need_foot=1
 # An older foot (before 1.26) still gets the look: `scoot look apply`

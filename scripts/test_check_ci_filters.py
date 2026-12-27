@@ -126,9 +126,11 @@ CASES = {
     "docs/scootbar/README.md": set(),
     "dev/ci.md": set(),
     "site/src/content/docs/scoot/index.mdx": {"docs_site"},
-    "packaging/arch/PKGBUILD": set(),
-    "packaging/deb/control": set(),
-    "packaging/rpm/scoot.spec": set(),
+    "packaging/arch/PKGBUILD": {"blood_ship"},
+    "packaging/deb/control": {"blood_ship"},
+    "packaging/rpm/scoot.spec": {"blood_ship"},
+    "packaging/release-programs": set(),
+    "scripts/blood-sbom": set(),
     # read at flake evaluation by the shipped-looks agreement check
     "docs/examples/afterglow/scoot.toml": {"scoot", "lab"},
     "docs/examples/afterglow/bar.toml": {"scoot", "lab"},
@@ -2041,8 +2043,8 @@ class BloodJobsTest(unittest.TestCase):
 
     def test_what_the_packages_are_made_of_opens_their_gate(self):
         files = ["nix/blood.nix", "nix/blood-apps.nix", "nix/blood-distro.nix", "nix/blood-portable-cc.nix",
-                 "nix/blood-vm-test.nix", "nix/modules/blood.nix", "flake.nix", "blood/link.sh", "blood/label.sh",
-                 *(str(p.relative_to(ROOT)) for pattern in ("order/*", "bench/package/package.sh", "bench/package/order*", "bench/package/distro*")
+                 "nix/blood-rust-packages.nix", "nix/blood-upgrade-check.nix", "nix/blood-vm-test.nix", "nix/modules/blood.nix", "flake.nix", "blood/link.sh", "blood/label.sh",
+                 *(str(p.relative_to(ROOT)) for pattern in ("order/*", "bench/package/package.sh", "bench/package/order*", "bench/package/distro*", "bench/package/processor.sh")
                    for p in (ROOT / "blood").glob(pattern))]
         for f, flags in cf.run_classify(CI_YML, files).items():
             with self.subTest(file=f):
@@ -2281,6 +2283,11 @@ const LIB: &str = include_str!("../../../looks/afterglow/look.toml");
             errors = new_errors(files={at: text})
             self.assertTrue(any(f"{want} needs blood_ship=true ({at}" in e for e in errors), errors)
         self.assertEqual(new_errors(files={at: "  # ../site\n"}), [])
+        # A fileset without documents; with them they are asked for.
+        self.assertIn("packaging/rpm/scoot.spec", reads)
+        self.assertNotIn("packaging/rpm/README.md", reads)
+        errors = new_errors(files={at: "  a = ../packaging/rpm;\n"})
+        self.assertTrue(any("packaging/rpm/README.md needs blood_ship=true" in e for e in errors), errors)
         cut = CI_YML.replace("                  nix_flake=true\n                  blood_ship=true ;;\n                scripts/scoot-session-test.sh)",
                              "                  nix_flake=true ;;\n                scripts/scoot-session-test.sh)")
         self.assertNotEqual(cut, CI_YML)

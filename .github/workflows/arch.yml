@@ -3,6 +3,11 @@
 # scoot-globalshortcuts-portal
 # (https://linear.app/yackey-labs/issue/YAC-552).
 #
+# RUST ONLY: these packages hold the programs in Rust. What a release builds,
+# puts over these and removes again is Blood's (nix/blood-distro.nix, in
+# release.yml and ci.yml). Run this before going back to packages of the
+# programs in Rust; it proves nothing about Blood's.
+#
 # WHAT IT DOES: builds every PKGBUILD under `packaging/arch/` in an
 # Arch container with `makepkg`, lints each PKGBUILD and each built
 # package with `namcap`, installs the release set and the `-git` set

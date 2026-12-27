@@ -3,11 +3,27 @@ title: Package scoot offline
 description: "Build scoot from vendored sources with no network: toolchain, system libraries per feature, forks, licenses."
 ---
 
-Build scoot the way a distro builder does: from a source tree that
-needs no network, with a toolchain and system libraries you provide.
-The Arch, deb and rpm recipes live under
+Build the scoot written in Rust the way a distro builder does: from a
+source tree that needs no network, with a toolchain and system libraries
+you provide. The Arch, deb and rpm recipes live under
 [`packaging/`](https://github.com/scoot-sh/scoot/blob/main/packaging/arch/README.md)
 and build this way; no distro packages are published yet.
+
+## Packages of the programs in Blood
+
+Releases after v0.9.0 hold the programs written in
+[Blood](https://github.com/anomalyco/blood), whose compiler no
+distribution has. On Linux with Nix, one command makes their `.deb`,
+`.rpm` (Fedora's and openSUSE's) and `.pkg.tar.zst` packages; `amd64` or
+`arm64` at the end says for which machine, and either builds both:
+
+```sh
+nix build github:scoot-sh/scoot#legacyPackages.x86_64-linux.scoot-blood-distro.amd64
+```
+
+They are in `result/`. They have the names of the packages this page
+builds and upgrade those in place, with your package manager. There is one
+more, `scootlock`, the lock screen. Everything below is about Rust.
 
 ## Get the sources
 

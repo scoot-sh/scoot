@@ -200,6 +200,7 @@ apart mac-symbols.py: it compiles the sources and runs no program
 apart package/distro.sh: package/package-plants.py and package/distro-plants.py plant bugs for it
 apart package/distro-tests.sh: the tests are the programs, and plants breaks those
 apart package/distro-plants.py: it plants bugs, and a survivor ends it badly
+apart package/processor.sh: Nix's build asks it of what ships, and package/distro-plants.py plants a bug for it
 apart package/package.sh: package/package-plants.py plants bugs for it
 apart package/package-plants.py: it plants bugs, and a survivor ends it badly
 apart mutants: a list of survivors is what it is for

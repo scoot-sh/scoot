@@ -30,8 +30,8 @@
   # The repository's version; the build writes it into scootkit/version.blood.
   version,
   blood ? callPackage ./blood.nix { },
-  # What the compiler may assume of the processor (BLOOD_CPU), or null for the
-  # release's own choice. See "Which processors" in blood/PACKAGE.md.
+  # What the compiler may assume of the processor (BLOOD_CPU): "generic", or null
+  # for the release's own choice. See "Which processors" in blood/PACKAGE.md.
   cpu ? "generic",
 }:
 
@@ -216,6 +216,8 @@ let
       "LICENSE"
       "THIRD-PARTY-NOTICES.md"
       "UNICODE-LICENSE.txt"
+      # Ours: what the linker adds to every program.
+      "START-FILES.txt"
     ];
   notices = runCommand "scoot-blood-notices" { } ''
     mkdir $out
@@ -233,6 +235,25 @@ let
         sed -n '/<copyright>/,/<\/copyright>/{s/<[/]*copyright>//;p}' $xml
       done
     } >$out/THIRD-PARTY-LICENSES
+  '';
+
+  # Compiles these of `binaries` into built/; `target` may name another machine.
+  compile = list: ''
+    runHook preBuild
+    cp ${workspace} workspace.blood
+    substituteInPlace scootkit/version.blood \
+      --replace-fail 'VERSION: str = "0.0.0"' 'VERSION: str = "${version}"'
+    # Blood takes packages only from a folder that is its user's own.
+    cp -r --no-preserve=mode,ownership ${packages} $TMPDIR/packages
+    export HOME=$TMPDIR/home BLOOD_DB=$TMPDIR/store BLOOD_PKG_CACHE=$TMPDIR/packages
+    export BLOOD_JOBS=$NIX_BUILD_CORES LIBRARY_PATH=${lib.makeLibraryPath libraries}
+    ordered=$TMPDIR/ordered
+    mkdir -p $HOME built $ordered
+    ${lib.concatMapStringsSep "\n" (
+      b: "${order b.name}blood build ${b.entry} --release --opt=${b.opt} $target -o $PWD/built/${b.name}"
+    ) list}
+    ${lib.optionalString isLinux "${link} --told $ordered"}
+    runHook postBuild
   '';
 
   all = stdenv.mkDerivation {
@@ -264,24 +285,16 @@ let
         exec ${link} ${blood.cc}/bin/clang --ld-path=${llvmPackages.bintools}/bin/ld "$@"
       ''}/bin/clang";
     }
-    // lib.optionalAttrs (cpu != null) { BLOOD_CPU = cpu; };
-    buildPhase = ''
-      runHook preBuild
-      cp ${workspace} workspace.blood
-      substituteInPlace scootkit/version.blood \
-        --replace-fail 'VERSION: str = "0.0.0"' 'VERSION: str = "${version}"'
-      # Blood takes packages only from a folder that is its user's own.
-      cp -r --no-preserve=mode,ownership ${packages} $TMPDIR/packages
-      export HOME=$TMPDIR/home BLOOD_DB=$TMPDIR/store BLOOD_PKG_CACHE=$TMPDIR/packages
-      export BLOOD_JOBS=$NIX_BUILD_CORES LIBRARY_PATH=${lib.makeLibraryPath libraries}
-      ordered=$TMPDIR/ordered
-      mkdir -p $HOME built $ordered
-      ${lib.concatMapStringsSep "\n" (
-        b: "${order b.name}blood build ${b.entry} --release --opt=${b.opt} $target -o $PWD/built/${b.name}"
-      ) binaries}
-      ${lib.optionalString isLinux "${link} --told $ordered"}
-      runHook postBuild
-    '';
+    # On x86-64 Blood takes a name it does not know for one with AVX2, without a word.
+    //
+      lib.throwIfNot
+        (lib.elem cpu [
+          null
+          "generic"
+        ])
+        "cpu is ${toString cpu}: this build knows only \"generic\" and null"
+        (lib.optionalAttrs (cpu != null) { BLOOD_CPU = cpu; });
+    buildPhase = compile binaries;
     installPhase = ''
       runHook preInstall
       ${lib.concatMapStringsSep "\n" (
@@ -358,7 +371,12 @@ let
 in
 {
   # The table and what follows from it, for ./blood-distro.nix.
-  inherit all programs binaries;
+  inherit
+    all
+    compile
+    programs
+    binaries
+    ;
   inherit link notices testFonts;
   # To check, test and build blood/ by hand or in CI.
   shell = mkShell {

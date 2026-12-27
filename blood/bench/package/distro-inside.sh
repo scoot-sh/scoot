@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # distro-inside.sh KIND: what distro.sh runs in the clean system, as its root.
-# /p has the packages, /p/rust a stand-in for a Rust one, /out takes the pictures.
+# /p has the packages, /p/rust/old and /p/rust/new those of Rust, /out takes the pictures.
 set -euo pipefail
 kind=$1
 [ -f /run/.containerenv ] && [ -d /p ] || { echo "only for distro.sh's containers" >&2; exit 2; }
@@ -17,7 +17,8 @@ soon() { # SECONDS COMMAND...: until it succeeds
     until "$@" >/dev/null 2>&1; do [ $SECONDS -lt $end ] || return 1; sleep .2; done
 }
 
-names=()
+names=() docs=/usr/share/doc
+rust=(scoot scootbg scootbar scootlaunch scootnotify scoot-globalshortcuts-portal scootgreet)
 case $kind in
 deb)
     export DEBIAN_FRONTEND=noninteractive
@@ -50,6 +51,26 @@ rpm)
     installed() { rpm -q "$1"; }
     more="foot xorg-x11-server-Xwayland dejavu-sans-fonts xset curl"
     greet="--agreety /usr/bin/agreety --greeter-user greetd" vt=1 ;;
+suse)
+    # The image leaves documents out when it installs; the last such file counts.
+    mkdir -p /etc/zypp/zypp.conf.d
+    printf '[main]\nrpm.install.excludedocs = no\n' >/etc/zypp/zypp.conf.d/zz-docs.conf
+    zypper() { command zypper --non-interactive --no-gpg-checks "$@"; }
+    quiet zypper refresh
+    quiet zypper install --no-recommends systemd dbus-1 dbus-1-daemon dbus-1-tools util-linux procps findutils diffutils shadow gawk
+    has() { [ -n "$(zypper search --match-exact "$1" 2>/dev/null | grep -F "$1")" ] || [ -n "$(zypper search --provides --match-exact "$1" 2>/dev/null | grep '|')" ]; }
+    # systemd's trigger makes what is in tmpfiles.d, but only on a system that has started.
+    folders() { [ ! -f /usr/lib/tmpfiles.d/scootgreet.conf ] || systemd-tmpfiles --create scootgreet.conf; }
+    add() { zypper install --no-recommends --allow-unsigned-rpm "$@" && folders; }
+    remove() { zypper remove "$@"; }
+    for p in /p/*.rpm; do names+=("$(rpm -qp --qf '%{NAME}' "$p" 2>/dev/null)"); done
+    weak() { rpm -qp --recommends --suggests /p/*.rpm 2>/dev/null; }
+    files() { rpm -ql "$1"; }
+    needs() { rpm -qR "$1" | grep scootbg; }
+    installed() { rpm -q "$1"; }
+    docs=/usr/share/doc/packages
+    more="foot xwayland dejavu-fonts xset curl"
+    greet="--agreety /usr/bin/agreety --greeter-user greeter" vt=next ;;
 archlinux)
     # Under qemu the kernel's fences for the downloader do not work.
     sed -i '/^DisableSandbox/d; s/^\[options\]/[options]\nDisableSandbox/' /etc/pacman.conf
@@ -75,22 +96,31 @@ echo "$(. /etc/os-release; echo "$PRETTY_NAME"), $(uname -m), $(ldd --version 2>
 # Every name that is only recommended or suggested is one the system knows.
 weak | grep . | sort -u >/tmp/weak
 [ "$(wc -l </tmp/weak)" -ge 10 ] || wrong "only $(wc -l </tmp/weak) recommendations"
-while read -r name; do case $name in *-blood) case " ${names[*]} " in *" $name "*) ok ;; *) wrong "nobody has $name" ;; esac ;; *) want "$name is unknown here" has "$name" ;; esac; done </tmp/weak
+while read -r name; do case $name in scoot*) case " ${names[*]} " in *" $name "*) ok ;; *) wrong "nobody has $name" ;; esac ;; *) want "$name is unknown here" has "$name" ;; esac; done </tmp/weak
 
 # By itself, before others bring it: without the table of dead keys a password with an accent cannot be typed.
-want "the lock by itself" add /p/scootlock-blood*
+want "the lock by itself" add /p/scootlock[-_]*
 want "the lock does not bring the table of dead keys" test -s /usr/share/X11/locale/en_US.UTF-8/Compose
 # shellcheck disable=SC2086
-quiet add /p/*.* $more
+quiet add $more
+
+# Somebody has the packages of the programs in Rust, and gets these as an upgrade.
+want "the Rust packages" add /p/rust/old/*
+for name in "${rust[@]}"; do [[ $("$name") == "$name 0.0.1 in Rust" ]] && ok || wrong "$name is not Rust's at first"; done
+for name in "${rust[@]}"; do files "$name"; done | sort -u >/tmp/rust-files
+want "the upgrade from Rust" add /p/*.*
+for name in "${rust[@]}"; do ! grep -q 'in Rust' "/usr/bin/$name" && ok || wrong "$name is still Rust's"; done
 for name in "${names[@]}"; do want "$name is not installed" installed "$name"; done
 for name in "${names[@]}"; do files "$name" | grep -E 'NOTICE|THIRD-PARTY' | while read -r f; do [ -s "$f" ] || echo "$f"; done >/tmp/empty; [ ! -s /tmp/empty ] && ok || wrong "$name lacks $(cat /tmp/empty)"; done
 for name in "${names[@]}"; do files "$name"; done | sort -u >/tmp/files
 grep -c . /tmp/files >/dev/null || wrong "no files"
+comm -23 /tmp/rust-files /tmp/files | grep -vx -e /. -e '/var/lib/scootgreet/*' >/tmp/lost || true
+[ ! -s /tmp/lost ] && ok || wrong "the Rust packages have what these have not: $(tr '\n' ' ' </tmp/lost)"
 
 for name in "${names[@]}"; do f=$(files "$name" | grep THIRD-PARTY); want "$name lacks a license of what is compiled in" sh -c 'grep -q "UNICODE LICENSE" "$1" && grep -q "^wayland.xml:" "$1" && grep -q "Kristian H" "$1"' x "$f"; done
 # Every file of the desktop that the Rust packages bring.
 for f in /packaging/deb/*.{service,desktop} /resources/scoot-portals.conf /resources/systemd/user/*; do grep -q "/${f##*/}$" /tmp/files && ok || wrong "nobody brings ${f##*/}"; done
-want "scoot's package lets scootbg's have another version" sh -c "case \"$(needs scoot-blood)\" in *'scootbg-blood'*'='*) ;; *) exit 1 ;; esac"
+want "scoot's package lets scootbg's have another version" sh -c "case \"$(needs scoot)\" in *'scootbg'*'='*) ;; *) exit 1 ;; esac"
 
 grep '^/usr/bin/.' /tmp/files | while read -r f; do [ -x "$f" ] || echo "$f"; done >/tmp/dull
 [ -s /tmp/dull ] && wrong "cannot be started: $(cat /tmp/dull)" || ok
@@ -105,13 +135,13 @@ grep -E '\.(service|desktop)$' /tmp/files | while read -r f; do [ ! -f "$f" ] ||
 [ "$(wc -l </tmp/started)" -ge 4 ] || wrong "units start only $(cat /tmp/started)"
 while read -r p; do [ -x "$p" ] && ok || wrong "a unit starts $p, which is not there"; done </tmp/started
 want "the units are refused" env XDG_RUNTIME_DIR=/tmp systemd-analyze --user verify /usr/lib/systemd/user/scootbar.service /usr/lib/systemd/user/scootnotify.service /usr/lib/systemd/user/scoot.service
-want "bar.toml.example is refused" scootbar daemon --check --config /usr/share/doc/scootbar-blood/bar.toml.example
+want "bar.toml.example is refused" scootbar daemon --check --config $docs/scootbar/bar.toml.example
 scoot --print-default-config >/tmp/default.toml
-want "the example settings are not scoot's own" cmp /tmp/default.toml /usr/share/doc/scoot-blood/config.toml.example
+want "the example settings are not scoot's own" cmp /tmp/default.toml $docs/scoot/config.toml.example
 # shellcheck disable=SC2086
-want "the login screen's files" sh /packaging/scootgreet/check-installed --root / --doc-dir usr/share/doc/scootgreet-blood $greet --vt $vt
+want "the login screen's files" sh /packaging/scootgreet/check-installed --root / --doc-dir "${docs#/}/scootgreet" $greet --vt $vt
 # shellcheck disable=SC2086
-want "the login screen does not fit greetd here" sh /packaging/scootgreet/check-system $greet --doc-dir /usr/share/doc/scootgreet-blood
+want "the login screen does not fit greetd here" sh /packaging/scootgreet/check-system $greet --doc-dir $docs/scootgreet
 
 # A desktop, as a user with a password.
 useradd -m user; echo 'user:right-one' | chpasswd
@@ -133,10 +163,11 @@ soon 60 scootbar msg version || fail "the bar does not answer: $(cat /tmp/bar.lo
 soon 60 says foot scoot msg windows || fail "no terminal: $(cat /tmp/scoot.log)"
 soon 60 says '#335577' scootbg query || fail "scoot did not start scootbg"
 sleep 3
-scoot msg type 'echo typed $DISPLAY >/tmp/typed; xset q >/tmp/x11 2>&1' >/dev/null || fail "type"
+x11='; xset q >/tmp/x11 2>&1'; [ -z "${NO_X11:-}" ] || x11=
+scoot msg type 'echo typed $DISPLAY >/tmp/typed'"$x11" >/dev/null || fail "type"
 scoot msg key Return >/dev/null || fail "key"
 soon 60 grep -q '^typed :' /tmp/typed || fail "nothing was typed into the terminal, or X11 is off"
-soon 60 grep -q 'Keyboard Control' /tmp/x11 || fail "no X11: $(cat /tmp/x11)"
+[ -z "$x11" ] || soon 60 grep -q 'Keyboard Control' /tmp/x11 || fail "no X11: $(cat /tmp/x11)"
 scoot msg wait-idle --quiet-ms 500 --timeout-ms 20000 >/dev/null
 for p in "$scoot scoot" "$bar bar"; do kill -0 ${p% *} || fail "${p#* } has ended"; done
 pgrep -x foot >/dev/null || fail "foot has ended"
@@ -172,18 +203,25 @@ if timeout ${PATIENCE:-900} setpriv --reuid user --regid user --init-groups bash
 cp /tmp/*.png /tmp/*.log /out/ 2>/dev/null || true
 pkill -u user || true; sleep 1
 
-# The Rust package has the same program: the two are never there together.
-rust=$(ls /p/rust/*)
-add "$rust" >/tmp/rust 2>&1 || true
-if installed scoot >/dev/null 2>&1 && installed scoot-blood >/dev/null 2>&1; then wrong "both scoot and scoot-blood are installed"; else ok; fi
-grep -qi conflict /tmp/rust || { installed scoot >/dev/null 2>&1 && ! installed scoot-blood >/dev/null 2>&1; } || wrong "the Rust package was refused for another reason: $(tail -5 /tmp/rust)"
-! installed scoot >/dev/null 2>&1 || remove scoot >/dev/null 2>&1 || true
-
-here=(); for name in "${names[@]}"; do ! installed "$name" >/dev/null 2>&1 || here+=("$name"); done
-want "the packages cannot be removed" remove "${here[@]}"
 # What the packages brought, and anything else by that name, outside of the
 # package manager's own books and the user's home.
-while read -r f; do [ ! -f "$f" ] && [ ! -L "$f" ] || echo "$f"; done </tmp/files >/tmp/left
-find / -xdev \( -path /proc -o -path /sys -o -path /p -o -path /out -o -path /packaging -o -path /resources -o -path /crates -o -path /tmp -o -path /home/user \) -prune -o -iname '*scoot*' -print >>/tmp/left
-if [ -s /tmp/left ]; then wrong "left behind: $(sort -u /tmp/left | tr '\n' ' ')"; else ok; fi
+nothing_left() { # LIST OF FILES
+    while read -r f; do [ ! -f "$f" ] && [ ! -L "$f" ] || echo "$f"; done <"$1" >/tmp/left
+    find / -xdev \( -path /proc -o -path /sys -o -path /p -o -path /out -o -path /packaging -o -path /resources -o -path /crates -o -path /tmp -o -path /home/user \) -prune -o -iname '*scoot*' -print >>/tmp/left
+    if [ -s /tmp/left ]; then wrong "left behind: $(sort -u /tmp/left | tr '\n' ' ')"; else ok; fi
+}
+
+# The way back: a later version in Rust takes the place of these.
+want "back to Rust" add /p/rust/new/*
+for name in "${rust[@]}"; do [[ $("$name") == "$name 99.0.0 in Rust" ]] && ok || wrong "$name is not Rust's again"; done
+want "the packages of Rust cannot be removed" remove "${names[@]}"
+# Rust's package for Arch has no word for its removal, and leaves the greeter's folder, empty.
+[ $kind != archlinux ] || want "the greeter's folder is not empty" rmdir /var/lib/scootgreet
+nothing_left /tmp/files
+
+# And without Rust before or after.
+want "the packages alone" add /p/*.*
+want "scoot is not Blood's" sh -c '! grep -q "in Rust" /usr/bin/scoot && scoot --version'
+want "the packages cannot be removed" remove "${names[@]}"
+nothing_left /tmp/files
 echo "$((ran - bad)) of $ran as wanted"; [ $bad = 0 ]

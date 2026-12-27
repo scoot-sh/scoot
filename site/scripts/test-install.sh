@@ -702,6 +702,43 @@ for os in arch fedora ubuntu suse; do
 done
 ok "missing font names the distro package, with reason and note"
 
+# 7b. A scoot that opens its libraries by name: ldd is silent, so what the
+#     loader's list (ldconfig -p, shadowed too) lacks is named, once each. A
+#     scoot that names none (test 7's) is told nothing of them.
+cp -R "$f/dl" "$f/dl-by-name"
+(
+    cd "$f/dl-by-name/v0.3.0"
+    for a in scoot-0.3.0-*; do printf '# libseat.so.1 libinput.so.10 libudev.so.1\n' >>"$a"; done
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum scoot*; else shasum -a 256 scoot*; fi >SHA256SUMS
+)
+printf '#!/bin/sh\necho "	libseat.so.1 (libc6,AArch64) => /lib/libseat.so.1"\n' >"$work/bin/ldconfig"
+chmod +x "$work/bin/ldconfig"
+for silent in yes no; do
+    if [ "$silent" = yes ]; then printf '#!/bin/sh\n' >"$work/bin/ldd"; fi
+    export SCOOT_INSTALL_OS_RELEASE="$f/os-ubuntu" SCOOT_INSTALL_FONTS=/nonexistent/scoot-test-font.ttf
+    if ! SCOOT_INSTALL_DOWNLOAD_URL="file://$f/dl-by-name" releases=file://$f/tags-unified.json run_in "$work/h-by-name-$silent" --dry-run; then
+        cat "$work/out"
+        fail "dry run with libraries opened by name"
+    fi
+    unset SCOOT_INSTALL_OS_RELEASE SCOOT_INSTALL_FONTS
+    if ! grep -Fqx "  sudo apt install libinput10 libudev1 fonts-dejavu-core" "$work/out"; then
+        cat "$work/out"
+        fail "libraries opened by name (ldd silent: $silent)"
+    fi
+    printf '#!/bin/sh\necho "libinput.so.10 => not found"\n' >"$work/bin/ldd"
+done
+printf '#!/bin/sh\n' >"$work/bin/ldd"
+if ! SCOOT_INSTALL_OS_RELEASE="$f/os-ubuntu" SCOOT_INSTALL_FONTS=/nonexistent/scoot-test-font.ttf SCOOT_INSTALL_DOWNLOAD_URL="file://$f/dl" \
+    releases=file://$f/tags-unified.json run_in "$work/h-by-name-none" --dry-run; then
+    cat "$work/out"
+    fail "dry run with libraries that nothing opens"
+fi
+grep -Fqx "  sudo apt install fonts-dejavu-core" "$work/out" || { cat "$work/out"; fail "libraries that this scoot does not open are asked for"; }
+export SCOOT_INSTALL_DOWNLOAD_URL="file://$f/dl"
+printf '#!/bin/sh\necho "libinput.so.10 => not found"\n' >"$work/bin/ldd"
+rm "$work/bin/ldconfig"
+ok "libraries that are opened by name are named when they are missing"
+
 # 8. A usable font adds no package (and --no-bar needs none either),
 #    while a dry run still lists the missing libraries (N1).
 # (-s: an empty file is unusable, as the bar's own loader refuses it.)

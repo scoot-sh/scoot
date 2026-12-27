@@ -124,6 +124,8 @@ HAND_PROBES = (
     ("nix/blood-vm-test.nix", "blood_ship"),
     ("nix/blood-distro.nix", "blood_ship"),
     ("nix/blood-portable-cc.nix", "blood_ship"),
+    ("nix/blood-rust-packages.nix", "blood_ship"),
+    ("nix/blood-upgrade-check.nix", "blood_ship"),
     ("blood/link.sh", "blood_ship"),
     ("blood/order/scoot.txt", "blood_ship"),
     ("blood/licenses/LICENSE", "blood_ship"),
@@ -653,6 +655,8 @@ NIX_BUILT_ELSEWHERE = {
     # A check of aarch64-darwin alone, which no job builds: it is run by hand on
     # a Mac (blood/PACKAGE.md, "On a Mac").
     "nix/scoot-client-check.nix": None,
+    "nix/blood-rust-packages.nix": "blood-distro",
+    "nix/blood-upgrade-check.nix": "blood-distro",
 }
 
 
@@ -819,13 +823,15 @@ def blood_reads(root):
 
 # What their packages, and the machine that tries them, are made of beside blood/.
 _NIX_FOLDER = re.compile(r"(?m)^\s*(\w+) = (\.\./[\w./-]+);")
+_NIX_NO_DOCUMENTS = re.compile(r'fileFilter \(\w+: !\w+\.hasExt "md"\) (\.\./[\w./-]+)')
 
 
 def blood_package_reads(root):
     """[(nix file, repo path)] that nix/blood*.nix take from outside nix/ and
     blood/. A folder with a name (`resources = ../resources;`) counts by what is
-    taken from it, unless the name is used alone. Not the checks (*-tests.nix),
-    which nix-check evaluates."""
+    taken from it, unless the name is used alone. A fileset says how it leaves
+    the documents out, and its `root = ../.` is no read. Not the checks
+    (*-tests.nix), which nix-check evaluates."""
     reads = []
     for f in sorted(root.glob("nix/blood*.nix")):
         if f.stem.endswith("-tests"):
@@ -839,7 +845,11 @@ def blood_package_reads(root):
                 found = (found - {folder}) | {folder + use for use in uses}
         for lit in sorted(found):
             target = os.path.normpath(os.path.join("nix", lit))
-            if not target.startswith(("..", "blood", "nix")) and (root / target).exists():
+            if target.startswith(("..", "blood", "nix")) or target == "." or not (root / target).exists():
+                continue
+            if lit in _NIX_NO_DOCUMENTS.findall(text):
+                reads += [(rel, p) for p in expand(root, Path(target)) if not p.endswith(".md")]
+            else:
                 reads.append((rel, target))
     return reads
 

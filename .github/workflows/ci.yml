@@ -361,17 +361,16 @@ jobs:
   #                                           overlay pins in nix flake
   #                                           check); never lab_gl (an
   #                                           add-on photo is never baked).
-  #   packaging/rpm/*                        -> nothing here: the Fedora and
-  #                                           openSUSE container workflow
-  #                                           (rpm.yml) owns those files,
-  #                                           the way the session harness
-  #                                           owns its script above. A
-  #                                           spec-only change runs there
-  #                                           and nowhere else.
+  #   packaging/{deb,rpm,arch}/*             -> blood-ship: the recipes of the
+  #                                           Rust packages, from which
+  #                                           Blood's must upgrade. That
+  #                                           they build Rust is for
+  #                                           deb.yml, rpm.yml and arch.yml,
+  #                                           by hand.
   #   release.yml, release-plz.yml, release-plz.toml,
-  #   scripts/release-resolve,
-  #   scripts/release-notes, scripts/workspace-version,
-  #   scripts/sync-packaging-versions,
+  #   packaging/release-programs, scripts/release-resolve,
+  #   scripts/release-notes, scripts/blood-sbom,
+  #   scripts/test_blood_sbom.py,
   #   scripts/test_release_resolve.py,
   #   scripts/test_sync_packaging_versions.py,
   #   scripts/bump-downstream, scripts/test_bump_downstream.py
@@ -388,16 +387,6 @@ jobs:
   #                                           and tests the script filler
   #                                           the deb, rpm and Arch
   #                                           builds share.
-  #   packaging/deb/*                        -> nothing here: the Debian
-  #                                           container workflow
-  #                                           (deb.yml) owns those files,
-  #                                           the way the Arch and Fedora
-  #                                           container workflows own
-  #                                           theirs. A deb-only change
-  #                                           runs there and nowhere else.
-  #     but what Blood's packages bring     -> blood-ship: the services, the
-  #                                           portal and the desktop file,
-  #                                           and each system's *.toml.example
   #     except its Cargo.toml               -> scoot too, for the flake's
   #     read of its description, as scootbg's
   #   crates/scootbg-mem/                  -> scoot, scootbg, scootbar, scootlaunch,
@@ -729,7 +718,7 @@ jobs:
                 # After `*.md`: their documents run nothing. First what only
                 # their packages can prove; the rest of blood/ meets those in
                 # the merge queue (below).
-                blood/link.sh | blood/label.sh | blood/order/* | blood/licenses/* | blood/bench/package/package.sh | blood/bench/package/order* | blood/bench/package/distro* | blood/bench/compositor/number-storm.py | blood/bench/compositor/request-storm.py | blood/bench/compositor/far-hostile.py)
+                blood/link.sh | blood/label.sh | blood/order/* | blood/licenses/* | blood/bench/package/package.sh | blood/bench/package/order* | blood/bench/package/distro* | blood/bench/package/processor.sh | blood/bench/compositor/number-storm.py | blood/bench/compositor/request-storm.py | blood/bench/compositor/far-hostile.py)
                   blood=true
                   blood_ship=true ;;
                 blood/* | scripts/update-blood | scripts/test_update_blood.py | scripts/blood-fresh | scripts/blood-test | scripts/test_blood_test.sh | scripts/blood-build | scripts/test_blood_build.sh | scripts/test_blood_trim.sh | scripts/bloodtest-audit | bloodtest.rules)
@@ -746,7 +735,7 @@ jobs:
                   blood_ship=true ;;
                 # Their login VM and their Debian, Fedora and Arch packages
                 # (blood/PACKAGE.md, blood/DISTRO.md): no test reads these.
-                nix/blood-vm-test.nix | nix/blood-distro.nix | nix/blood-portable-cc.nix)
+                nix/blood-vm-test.nix | nix/blood-distro.nix | nix/blood-portable-cc.nix | nix/blood-rust-packages.nix | nix/blood-upgrade-check.nix)
                   nix_flake=true
                   blood_ship=true ;;
                 # The promo scripts and their tests, and the manual workflow
@@ -872,17 +861,17 @@ jobs:
                   scootgreet=true
                   blood_ship=true ;;
                 packaging/arch/scoot/scoot.desktop | packaging/rpm/scoot.desktop)
-                  scootgreet=true ;;
-                packaging/deb/*.service | packaging/deb/*.portal | packaging/*.toml.example)
+                  scootgreet=true
                   blood_ship=true ;;
-                # The Arch PKGBUILDs and their README: the Arch container
-                # workflow (arch.yml) owns them, so a change there alone
-                # runs nothing here.
-                packaging/arch/*) ;;
-                # The deb tooling and its README: the Debian container
-                # workflow (deb.yml) owns them, so a change there alone
-                # runs nothing here.
-                packaging/deb/*) ;;
+                # The recipes of the Rust packages, and what stands beside
+                # them. Blood's packages upgrade those, which their job tries
+                # with packages made from these very files
+                # (nix/blood-rust-packages.nix). That they build Rust is for
+                # deb.yml, rpm.yml and arch.yml, by hand.
+                packaging/arch/* | packaging/deb/* | packaging/rpm/*)
+                  blood_ship=true ;;
+                scripts/workspace-version | scripts/sync-packaging-versions)
+                  blood_ship=true ;;
                 # What the scootgreet packages install for greetd, shared
                 # by deb, rpm and Arch: its tests run in repo-rules, which
                 # runs on every change, and the container workflows run
@@ -892,8 +881,9 @@ jobs:
                   blood_ship=true ;;
                 # The release tooling: release.yml's lint job owns it
                 # (actionlint over the release workflows, the tools'
-                # tests), so a change there alone runs nothing here.
-                .github/workflows/release.yml | .github/workflows/release-plz.yml | scripts/release-resolve | scripts/release-notes | scripts/workspace-version | scripts/sync-fuzz-locks | scripts/sync-packaging-versions | scripts/test_release_resolve.py | scripts/test_sync_packaging_versions.py | scripts/bump-downstream | scripts/test_bump_downstream.py) ;;
+                # tests), so a change there alone runs nothing here; two of
+                # the tools are named above.
+                .github/workflows/release.yml | .github/workflows/release-plz.yml | packaging/release-programs | scripts/release-resolve | scripts/release-notes | scripts/blood-sbom | scripts/test_blood_sbom.py | scripts/sync-fuzz-locks | scripts/test_release_resolve.py | scripts/test_sync_packaging_versions.py | scripts/bump-downstream | scripts/test_bump_downstream.py) ;;
                 # release-plz's config and the check that every crate newer
                 # than the last tag has its entry there (its own job; a new
                 # crate's Cargo.toml reaches the catch-all below and runs it
@@ -914,10 +904,6 @@ jobs:
                   blood_ship=true ;;
                 scripts/scoot-session-test.sh)
                   session=true ;;
-                # The RPM specs and their support files: the Fedora and
-                # openSUSE container workflow (rpm.yml) owns them, so a
-                # change there alone runs nothing here.
-                packaging/rpm/*) ;;
                 # The window switcher's numbers and the config defaults the
                 # design lab's tests read (lab/tests/switcher.test.ts,
                 # fidelity.test.ts): a change runs its own jobs and the lab's.
@@ -4458,6 +4444,7 @@ jobs:
           bash blood/bench/numbers-test.sh
           bash blood/bench/red-test.sh --list
           python3 scripts/test_update_blood.py
+          python3 scripts/test_blood_sbom.py
           blood/bench/package/version.sh
           bash blood/bench/package/order-test.sh
 
@@ -4664,7 +4651,8 @@ jobs:
           path: result-blood-vm/*.png
           if-no-files-found: error
 
-  # The packages for Debian, Ubuntu, Fedora and Arch (blood/DISTRO.md), each
+  # The packages for Debian, Ubuntu, Fedora, openSUSE and Arch
+  # (blood/DISTRO.md): put over the Rust ones and back in every format, then
   # installed, used and removed in a clean system: here the oldest glibc and
   # one more format on each processor, all systems at night
   # (blood-nightly.yml). When: as blood-packages.
@@ -4706,6 +4694,7 @@ jobs:
           SYSTEMS: ${{ matrix.systems }}
         run: |
           nix build -L --out-link result-distro ".#legacyPackages.$(uname -m)-linux.scoot-blood-distro.$DEB"
+          nix build -L --no-link ".#legacyPackages.$(uname -m)-linux.scoot-blood-distro.$DEB.tests.upgrade"
           read -ra systems <<<"$SYSTEMS"
           blood/bench/package/distro.sh result-distro distro-out "${systems[@]}"
 

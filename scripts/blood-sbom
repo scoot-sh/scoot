@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""The bill of materials of the programs in Blood, as CycloneDX.
+
+    scripts/blood-sbom VERSION [--root DIR] >sbom.json
+
+Compiled into the programs are our own code, Blood's runtime and standard
+library with what those borrow (`blood/licenses/`), those of its packages that a
+program and not only a test needs, code made from the descriptions of the Wayland
+protocols, the Mocu cursors, and the start files of Debian's C library and compiler
+(nix/blood-portable-cc.nix). The libraries they load come from the system
+(nix/blood-distro.nix names them). Exit 1 when a source says less than that, or
+names a license that is not known here. Stdlib only; tests in
+`scripts/test_blood_sbom.py`.
+"""
+
+import argparse
+import hashlib
+import json
+import re
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+BLOOD = "https://github.com/anomalyco/blood"
+
+
+# The words of Blood's THIRD-PARTY-NOTICES.md, as SPDX has them.
+LICENSES = {
+    "MIT License": "MIT",
+    "Apache License 2.0": "Apache-2.0",
+    "BSD License": "BSD-3-Clause",
+    "BSD 3-Clause License": "BSD-3-Clause",
+    "Unicode License V3": "Unicode-3.0",
+    "HPND-sell-variant": "HPND-sell-variant",
+    "LicenseRef-FDLIBM": "LicenseRef-FDLIBM",
+    "MIT License or Apache License 2.0": "MIT OR Apache-2.0",
+    "Apache License 2.0 with LLVM Exceptions or Boost Software License 1.0": "Apache-2.0 WITH LLVM-exception OR BSL-1.0",
+}
+
+
+class Unknown(Exception):
+    """A source that is not written as this script reads it."""
+
+
+def wrong(message):
+    print(f"blood-sbom: {message}", file=sys.stderr)
+    return 1
+
+
+def licensed(spdx):
+    if " " in spdx or spdx.startswith("LicenseRef-"):
+        return [{"expression": spdx}]
+    return [{"license": {"id": spdx}}]
+
+
+def compiled(root):
+    """Which of Blood's packages a program is made of. Those that only tests ask
+    for, and what only such a package asks for, are in none."""
+    needs, asked = {}, set()
+    for file in (root / "blood").glob("*/package.blood"):
+        text = file.read_text()
+        name = re.search(r'^    name: "(\w+)"', text, re.M)
+        lists = {kind: re.findall(r'Dep \{ name: "(\w+)", source: \.(\w+)', "".join(re.findall(rf"^    {kind}: \[(.*)\]$", text, re.M)))
+                 for kind in ("deps", "test_deps")}
+        if not name or len(re.findall(r"\bDep \{", text)) != sum(map(len, lists.values())):
+            raise Unknown(f"{file.relative_to(root)} is not written as this script reads it")
+        needs[name[1]] = lists["deps"]
+        asked |= {n for each in lists.values() for n, _ in each}
+    found, todo = set(), [n for n in needs if n not in asked]
+    seen = set(todo)
+    while todo:
+        for name, source in needs[todo.pop()]:
+            if source == "Blood":
+                found.add(name)
+            elif name not in needs:
+                raise Unknown(f"no package under blood/ is called {name}")
+            elif name not in seen:
+                seen.add(name)
+                todo.append(name)
+    return found
+
+
+def borrowed(root, packages):
+    """What Blood's runtime, standard library and these packages took from others."""
+    text = (root / "blood/licenses/THIRD-PARTY-NOTICES.md").read_text()
+    parts = []
+    for title, body in re.findall(r"^## (.+)\n((?:(?!## ).*\n)*)", text, re.M):
+        # "NAME — LICENSE", but for Unicode's data; the last ones are the licenses' texts.
+        name, _, words = title.rpartition(" — ")
+        places = re.findall(r"`((?:std|pkg|bench|compiler)/[^`]*)`", body)
+        if not name:
+            if not places:
+                continue
+            name = words
+        files = re.findall(r"`([^`\s]+\.blood)`", body)
+        if files and all(f.endswith("_tests.blood") for f in files):
+            continue
+        # In a package, a tool or the compiler of Blood's, and in no program of ours.
+        if places and not any(p.startswith("std/") or p.startswith("pkg/") and p.split("/")[1] in packages for p in places):
+            continue
+        if words not in LICENSES:
+            raise Unknown(f"blood/licenses/THIRD-PARTY-NOTICES.md: {name} has a license this script does not know: {words}")
+        source = re.search(r"Source: <([^>]+)>", body)
+        parts.append({"type": "library", "bom-ref": f"blood-borrowed:{name}", "name": name,
+                      "licenses": licensed(LICENSES[words]),
+                      **({"externalReferences": [{"type": "website", "url": source[1]}]} if source else {})})
+    if not parts:
+        raise Unknown("blood/licenses/THIRD-PARTY-NOTICES.md is not written as this script reads it")
+    return parts
+
+
+def protocols(root):
+    """The descriptions that the compositor's and the apps' protocol code is made from."""
+    parts = []
+    for file in sorted((root / "blood/scoot-protocols/xml").glob("*.xml")):
+        text = " ".join(file.read_text().split())
+        if "Permission is hereby granted, free of charge" in text:
+            spdx = "MIT"
+        elif "Permission to use, copy, modify, distribute, and sell this" in text:
+            spdx = "HPND-sell-variant"
+        else:
+            raise Unknown(f"{file.name} has a license this script does not know")
+        parts.append({"type": "file", "bom-ref": f"wayland-protocol:{file.name}", "name": file.name,
+                      "hashes": [{"alg": "SHA-256", "content": hashlib.sha256(file.read_bytes()).hexdigest()}],
+                      "licenses": licensed(spdx)})
+    if not parts:
+        raise Unknown("blood/scoot-protocols/xml has no protocols")
+    return parts
+
+
+def start_files(root):
+    """Debian's packages whose object files every program begins and ends with."""
+    text = (root / "nix/blood-portable-cc.nix").read_text()
+    archive = re.search(r'^  archive = "([^"]+)";', text, re.M)
+    parts = []
+    for name, terms, what in (
+            ("libc6-dev", [{"license": {"name": "LGPL-2.1-or-later, with unlimited permission to link its start files"}}],
+             "crt1.o, crti.o, crtn.o and libc_nonshared.a"),
+            ("libgcc-12-dev", licensed("GPL-3.0-or-later WITH GCC-exception-3.1"), "crtbegin.o, crtend.o and libgcc.a")):
+        found = re.findall(rf'"([^"]*/{name})_([^"]+)" =\s*"([0-9a-f]{{64}})";', text)
+        if not archive or len(found) != 2 or found[0][1] != found[1][1]:
+            raise Unknown(f"nix/blood-portable-cc.nix does not pin one {name} for two processors")
+        version = found[0][1]
+        ref = f"pkg:deb/debian/{name}@{version}?distro=bookworm"
+        parts.append({"type": "library", "bom-ref": ref, "name": name, "version": version, "purl": ref,
+                      "description": what, "licenses": terms,
+                      "externalReferences": [{"type": "distribution", "url": f"{archive[1]}/{path}_{version}_{arch}.deb",
+                                              "hashes": [{"alg": "SHA-256", "content": digest}]}
+                                             for (path, _, digest), arch in zip(found, ("arm64", "amd64"))]})
+    return parts
+
+
+def cursors(root):
+    pin = re.search(r"\(commit ([0-9a-f]{40}), release ([\d.]+)\)", (root / "NOTICE").read_text())
+    if not pin or "CC0 1.0" not in (root / "blood/scoot-cursor/mocu/LICENSE.txt").read_text():
+        raise Unknown("NOTICE and blood/scoot-cursor/mocu do not say which Mocu this is as this script reads it")
+    ref = f"pkg:github/sevmeyer/mocu-xcursor@{pin[1]}"
+    return [{"type": "library", "bom-ref": ref, "name": "mocu-xcursor", "version": pin[2], "purl": ref,
+             "description": "The built-in cursors", "licenses": licensed("CC0-1.0")}]
+
+
+def locked(text):
+    """The packages of a package.lock: one dict of its text fields each."""
+    blocks = re.findall(r"LockedDep \{(.*?)\n    \}", text, re.S)
+    return [dict(re.findall(r'^\s+(\w+): "([^"]*)"$', b, re.M)) for b in blocks]
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("version", help="scoot's version, e.g. 0.10.0")
+    ap.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
+    a = ap.parse_args()
+
+    pin = (a.root / "nix/blood.nix").read_text()
+    blood = re.search(r'^  version = "([^"]+)";', pin, re.M)
+    archives = re.findall(r'host = "(linux-[^"]+)";\s*sha256 = "([0-9a-f]{64})";', pin)
+    if not blood or len(archives) != 2:
+        return wrong("nix/blood.nix does not pin Blood for two kinds of Linux as this script reads it")
+    blood = blood[1]
+    lock = (a.root / "blood/package.lock").read_text()
+    packages = locked(lock)
+    if not packages or len(packages) != lock.count("LockedDep {"):
+        return wrong("blood/package.lock is not written as this script reads it")
+
+    def part(name, version, purl, **more):
+        return {"type": "library", "bom-ref": purl, "name": name, "version": version,
+                "purl": purl, "licenses": [{"license": {"id": "MIT"}}], **more}
+
+    parts = [part("blood", blood, f"pkg:github/anomalyco/blood@v{blood}",
+                  description="Runtime and standard library",
+                  externalReferences=[{
+                      "type": "distribution",
+                      "url": f"{BLOOD}/releases/download/v{blood}/blood-{blood}-{host}.tar.gz",
+                      "hashes": [{"alg": "SHA-256", "content": digest}]}
+                      for host, digest in archives])]
+    try:
+        used = compiled(a.root)
+        parts[0]["components"] = borrowed(a.root, used)
+        parts += protocols(a.root) + cursors(a.root) + start_files(a.root)
+    except (Unknown, OSError) as e:
+        return wrong(e)
+    if missing := used - {p.get("name") for p in packages}:
+        return wrong(f"blood/package.lock lacks {', '.join(sorted(missing))}")
+    for p in packages:
+        missing = {"name", "url", "version", "commit", "hash", "path"} - set(p)
+        kind, _, digest = p.get("hash", "").partition(":")
+        if missing or kind != "blake3" or p["url"] != f"{BLOOD}.git":
+            return wrong(f"package {p.get('name')} is pinned in a way this script does not know")
+        if p["name"] not in used:
+            continue
+        parts.append(part(p["name"], p["version"],
+                          f"pkg:github/anomalyco/blood@{p['commit']}#{p['path']}",
+                          hashes=[{"alg": "BLAKE3", "content": digest}]))
+    parts.sort(key=lambda c: c["bom-ref"])
+
+    # The commit's time, so that the same commit gives the same file.
+    seconds = subprocess.run(["git", "log", "-1", "--format=%ct"], cwd=a.root,
+                             capture_output=True, text=True, check=True).stdout
+    scoot = f"pkg:github/scoot-sh/scoot@v{a.version}"
+    json.dump({
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "version": 1,
+        "metadata": {
+            "timestamp": datetime.fromtimestamp(int(seconds), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "component": {"type": "application", "bom-ref": scoot, "name": "scoot",
+                          "version": a.version, "purl": scoot,
+                          "licenses": [{"license": {"id": "MIT"}}]},
+        },
+        "components": parts,
+        "dependencies": [{"ref": scoot, "dependsOn": [c["bom-ref"] for c in parts]}],
+    }, sys.stdout, indent=2)
+    print()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
