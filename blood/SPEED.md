@@ -19,9 +19,12 @@ Blood `dc197ce6b` (0.0.23) and Rust `d82fd926c`, 27 December 2026; how, and all 
 
 **Where Rust still wins:**
 
-- Closing the switcher right after its first opening: 0.13 and 0.16 ms of processor time, in 32 of 40 rounds. To open it and to
-  step in it takes Blood less.
-- The lock asks for the session 0.1 to 0.17 ms later. Blood has the session locked and its first picture there sooner.
+- The lock asks for the session 0.1 to 0.17 ms later: first it starts the process that asks PAM, so that no screen is ever locked
+  with nothing behind it that could unlock it. Blood has the session locked and its first picture there sooner.
+
+Closing the switcher was lost until it kept up to 512 KB of its picture for the next opening. Now it is level or better: at the
+scales 1, 1.5 and 2 it takes 121, 156 and 210 us, Rust 129, 165 and 220 (sooner in 39, 31 and 37 of 60 rounds). The price is memory
+at rest, 100 KB at scale 1 and 400 at 2: 1.3 to 1.7 MB in all, where Rust has 3.2.
 
 Rows with (+) are of `f88b0faed`, built with Blood 0.0.24, and Rust in the same rounds; all others are of the two builds named above.
 

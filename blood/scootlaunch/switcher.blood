@@ -8,10 +8,10 @@ priv enum Source { Wire, Feed }
 priv const LEFT: u32 = 272
 /// How long the list of programs is believed.
 priv const FRESH_NS: u64 = 60_000_000_000
-/// A band of up to this size, enough at one and a half times the scale, stays for the next
-/// opening: giving it back is a fifth of the work of closing. A larger one would cost more
-/// memory at rest than that is worth.
-priv const KEPT: u64 = 262_144
+/// A band of up to this size, enough at twice the scale, stays for the next opening: giving
+/// it back is a fifth to a third of the work of closing. A larger one would cost more memory
+/// at rest than that is worth.
+priv const KEPT: u64 = 524_288
 
 struct App {
     look: scootlaunch.look.Look
