@@ -40,8 +40,10 @@ dma-bufs of 4 KB; `nix develop` makes socket paths too long for tests.
 - By its user's word: launcher, lock, alt-tab, bar, workspaces and animations work. The on-screen
   display no longer jiggles when brightness up is pressed again and again. Why was not looked into,
   and Rust 0.9 was not tried there, so this is no comparison of the two languages.
+- Sleep: the lid closed and opened again showed the lock screen, and the password opened it. The
+  kernel's log has the sleep and the waking; the same scoot and bar ran on, and nothing failed.
 
-**Never tried:** a second screen, unplugging, sleep and wake, a session
+**Never tried:** a second screen, unplugging, a night of sleep, a session
 of hours, switching terminals by hand; Orca, a browser's file dialog
 through xdg-desktop-portal, Intel, AMD and NVIDIA. The real PAM, greetd and logind were tried in a virtual machine,
 terminal switches and all of a night but the sleep itself too (`PACKAGE.md`).
