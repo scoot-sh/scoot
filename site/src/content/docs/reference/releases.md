@@ -35,7 +35,8 @@ A release holds one set of files per architecture (`x86_64-linux`,
 The binaries are the default build: GPU rendering on real hardware, CPU
 elsewhere, and X11 apps when `Xwayland` is on `PATH` (see [Builds and
 renderers](./builds.md)). They are linked against Debian 12's C library
-(glibc 2.36), so they run on any glibc distro at or past that.
+(glibc 2.36), so they run on any glibc distro at or past that. Any 64-bit x86
+or ARM processor will do: no AVX, and nothing past ARMv8.0.
 
 The easy way to get them: the [install
 script](../../start/install/#use-it-every-day) picks the right files

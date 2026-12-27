@@ -54,9 +54,22 @@ in, so the `features` lists count only for the Rust ones. The packages named `sc
 overlay's too, are the Rust ones. The [downloads](./releases.md) are the ones
 in Blood in every release after v0.9.0.
 
-One thing differs: with a bad config file the bar and the launcher in Blood
-start with their built-in settings and say what is wrong, where the Rust ones
-refuse to start.
+What differs with the ones in Blood:
+
+- **A bad config file** no longer keeps the bar or the launcher away. They
+  start with their built-in settings and say what is wrong; the Rust ones
+  refuse to start.
+- **A second scoot on a control socket in use** is refused. The Rust one takes
+  the socket away from the first.
+- **`launch.toml` must be a file.** A pipe, also as `--config <(…)`, is refused.
+- **A list where `config.toml` has a table**, such as `scroll = [60]`, is noted
+  in the log and ignored. The Rust one may fill in the settings by their order.
+- **Input methods** such as fcitx5 don't reach a lock screen's password field,
+  whichever locker you use. Layouts, dead keys and Compose work there.
+- **On a layout of another script**, such as Russian or Greek, the built-in key
+  bindings work. With the Rust one they do nothing there.
+- **The bar keeps** the text of a push module and the state of its bell through
+  a full reload.
 
 ## The overlay
 

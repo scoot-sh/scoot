@@ -27,6 +27,16 @@ the same file names. The install script updates to them in place.
 - Settings, commands and key bindings are unchanged. With a bad config file
   the bar and the launcher now start with their built-in settings and say what
   is wrong, where they refused to start before.
+- A second scoot on a control socket that is in use is refused. Before, it took
+  the socket away from the first.
+- `launch.toml` must be a file: a pipe, also as `--config <(…)`, is refused.
+- A list where `config.toml` has a table, such as `scroll = [60]`, is noted in the
+  log and ignored. Before, it could fill in the settings by their order.
+- Input methods such as fcitx5 no longer reach a lock screen's password field,
+  whichever locker you use. Layouts, dead keys and Compose work there.
+- With a Russian, Greek or other non-Latin layout the built-in key bindings
+  now work.
+- Any 64-bit x86 or ARM processor will do.
 - The bar and the notification daemon now need `libxkbcommon`; scoot no
   longer needs pixman. The install script names what is missing.
 - New in a release: `scoot-<version>-licenses.txt`, the licenses of what is
