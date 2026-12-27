@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """distro-plants.py: puts one bug at a time into a copy of what packages the
-programs in Blood for Debian, Fedora and Arch, and asks its check to notice.
+programs in Blood for Debian, Fedora, openSUSE and Arch, and asks its checks to notice.
 
 usage: distro-plants.py [--store FOLDER] [NAME..]   (STORE: see distro.sh)
-  build plants end the Nix build; the others have to fail distro.sh in a clean
-  Debian 12 or Fedora 43. What the tests of a package notice is in planted/distro.txt.
+  build plants end the Nix build, upgrade plants nix/blood-upgrade-check.nix; the
+  others have to fail distro.sh in a clean Debian 12 or Fedora 43. What the tests of a package notice is in planted/distro.txt.
 Needs Python 3.11, and Nix on Linux with user namespaces. About 25 minutes.
 """
 import os
@@ -34,7 +34,7 @@ PLANTS = [
     # What only a system shows.
     ("a dependency Debian does not have", NIX, 'deb = "libxkbcommon0";', 'deb = "libxkbcommon1";', "debian12"),
     ("a recommendation Fedora does not have", NIX, 'rpm = "dejavu-sans-fonts";', 'rpm = "dejavu-fonts";', "fedora43"),
-    ("no conflict with the Rust package", NIX, "conflicts = [ binary ];", "conflicts = [ ];", "debian12"),
+    ("a package has another name than Rust's", NIX, "            name = package;", '            name = package + "-blood";', "debian12"),
     ("every password opens the lock", NIX, "@include common-auth", "auth required pam_permit.so", "debian12"),
     ("no password opens the lock", NIX, "auth     include system-auth", "auth     required pam_deny.so", "fedora43"),
     ("a user service is left out", NIX, '        (unit "${packaging}/deb/scootnotify.service")\n', "", "debian12"),
@@ -48,8 +48,16 @@ PLANTS = [
      '{ dst = "/usr/bin/scootgreet-greeter"; src = "made/greet-${format}/scootgreet-greeter"; file_info.mode = 420; }', "debian12"),
     ("the greeter's user is another system's", NIX, "--greeter-user _greetd", "--greeter-user greeter", "debian12"),
     ("purging leaves the greeter's folder", NIX, 'if [ "$1" = purge ]', 'if [ "$1" = purged ]', "debian12"),
-    ("rpm keeps an empty folder", NIX, '([ (f.licenses package) ] ++', "([ ] ++", "fedora43"),
+    ("rpm keeps an empty folder", NIX, "([ licenses ] ++", "([ ] ++", "fedora43"),
     ("the session starts a script that is not there", NIX, '        (program "/usr/bin/scoot-session" "${resources}/scoot-session")\n', "", "debian12"),
+    # What an upgrade from the Rust packages shows, and the way back.
+    ("one package has another name than Rust's", NIX, "            name = package;", '            name = package + lib.optionalString (name == "scootbg") "-blood";', "upgrade"),
+    ("the upgrade takes the greeter's folder away", NIX, 'posttrans = "systemd-tmpfiles --create scootgreet.conf || :\\n";', 'posttrans = ":\\n";', "upgrade"),
+    ("a document of the Rust package is missing", NIX, '++ readme format doc "scootbar"', "", "upgrade"),
+    ("an upgrade takes the users' units off", NIX, 'if [ "$1" -eq 0 ] && [ -x', "if [ -x", "upgrade"),
+    ("nobody's session is asked to start the units", NIX, "${helper} install-user-units", ": install-user-units", "upgrade"),
+    ("only the owner may read the files", NIX, "file_info.mode = 420;", "file_info.mode = 384;", "upgrade"),
+    ("openSUSE's documents are where Fedora's are", NIX, 'docs = "/usr/share/doc/packages";', 'docs = "/usr/share/doc";', "upgrade"),
     # The first message to a daemon that the bus starts.
     ("the call that starts the notifications is dropped", DAEMON, "if e.what == .Call { l.conn.later(e) } else if", "if", "debian12"),
 ]
@@ -69,11 +77,11 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / "copy"
         copy.mkdir()
-        for name in ("nix", "packaging", "resources", "blood", "crates/scootgreet/scripts"):
+        for name in ("nix", "packaging", "resources", "blood", "scripts", "crates/scootgreet/scripts"):
             shutil.copytree(ROOT / name, copy / name, symlinks=True, ignore=shutil.ignore_patterns(".blood"))
         for name in ("LICENSE", "NOTICE", "Cargo.toml", "flake.nix", "flake.lock"):
             shutil.copy2(ROOT / name, copy / name)
-        env = dict(os.environ, BLOOD_DB=f"{tmp}/db", **({"STORE": store} if store else {}))
+        env = dict(os.environ, BLOOD_DB=f"{tmp}/db", RUST=f"{tmp}/rust", **({"STORE": store} if store else {}))
         machine = {"aarch64": "arm64", "x86_64": "amd64"}[os.uname().machine]
 
         def run(command, limit, cwd=copy):
@@ -83,11 +91,11 @@ def main():
                 return False, "it took too long"
             return done.returncode == 0, done.stdout
 
-        def build():
+        def build(of="", to="packages", limit=1500):
             packages = (f'(builtins.getFlake "path:{ROOT}").inputs.nixpkgs.legacyPackages.${{builtins.currentSystem}}'
                         f'.callPackage {copy}/nix/blood-distro.nix {{ version = "0.9.0"; }}')
             return run(["nix", "build", "--impure", "--option", "accept-flake-config", "false", "--cores", "4",
-                        "-L", "--out-link", f"{tmp}/packages", "--expr", f"({packages}).{machine}"], 1500)
+                        "-L", "--out-link", f"{tmp}/{to}", "--expr", f"({packages}).{machine}{of}"], limit)
 
         def passes(kind):
             """Whether it passes, and the first words of why not."""
@@ -100,12 +108,19 @@ def main():
                 return False, why[0]
             if kind == "build":
                 return True, ""
+            if kind == "upgrade":
+                good, said = build(".tests.upgrade", "upgrade")
+                return good, " / ".join([l.split("> ", 1)[-1] for l in said.splitlines() if "WRONG" in l][:3]) or said[-300:]
             good, said = run(["blood/bench/package/distro.sh", f"{tmp}/packages", f"{tmp}/out", kind], 1200)
             # "the desktop" is said of a whole script; which part of it failed comes after.
             why = [l for l in said.splitlines() if l.startswith(("FAILED ", "DESKTOP"))]
             return good, " / ".join(why[:3]) or said[-300:]
 
         kinds = {p[4] for p in plants}
+        (Path(tmp) / "rust").mkdir()
+        good, said = build(".rust", f"rust/{machine}")
+        if not good:
+            raise SystemExit("no Rust packages:\n" + said[-3000:])
         for kind in sorted(kinds):
             good, why = passes(kind)
             if not good:

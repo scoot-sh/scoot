@@ -210,6 +210,30 @@ let
     } >$out/THIRD-PARTY-LICENSES
   '';
 
+  # Compiles these of `binaries` into built/; `target` may name another machine.
+  compile = list: ''
+    runHook preBuild
+    cp ${workspace} workspace.blood
+    substituteInPlace scootkit/version.blood \
+      --replace-fail 'VERSION: str = "0.0.0"' 'VERSION: str = "${version}"'
+    # Blood takes packages only from a folder that is its user's own.
+    cp -r --no-preserve=mode,ownership ${packages} $TMPDIR/packages
+    export HOME=$TMPDIR/home BLOOD_DB=$TMPDIR/store BLOOD_PKG_CACHE=$TMPDIR/packages
+    export BLOOD_JOBS=$NIX_BUILD_CORES LIBRARY_PATH=${
+      lib.makeLibraryPath [
+        libxkbcommon
+        linux-pam
+      ]
+    }
+    ordered=$TMPDIR/ordered
+    mkdir -p $HOME built $ordered
+    ${lib.concatMapStringsSep "\n" (
+      b: "${order b.name}blood build ${b.entry} --release --opt=${b.opt} $target -o $PWD/built/${b.name}"
+    ) list}
+    ${link} --told $ordered
+    runHook postBuild
+  '';
+
   all = stdenv.mkDerivation {
     pname = "scoot-blood";
     inherit version;
@@ -237,28 +261,7 @@ let
       ''}/bin/clang";
     }
     // lib.optionalAttrs (cpu != null) { BLOOD_CPU = cpu; };
-    buildPhase = ''
-      runHook preBuild
-      cp ${workspace} workspace.blood
-      substituteInPlace scootkit/version.blood \
-        --replace-fail 'VERSION: str = "0.0.0"' 'VERSION: str = "${version}"'
-      # Blood takes packages only from a folder that is its user's own.
-      cp -r --no-preserve=mode,ownership ${packages} $TMPDIR/packages
-      export HOME=$TMPDIR/home BLOOD_DB=$TMPDIR/store BLOOD_PKG_CACHE=$TMPDIR/packages
-      export BLOOD_JOBS=$NIX_BUILD_CORES LIBRARY_PATH=${
-        lib.makeLibraryPath [
-          libxkbcommon
-          linux-pam
-        ]
-      }
-      ordered=$TMPDIR/ordered
-      mkdir -p $HOME built $ordered
-      ${lib.concatMapStringsSep "\n" (
-        b: "${order b.name}blood build ${b.entry} --release --opt=${b.opt} $target -o $PWD/built/${b.name}"
-      ) binaries}
-      ${link} --told $ordered
-      runHook postBuild
-    '';
+    buildPhase = compile binaries;
     installPhase = ''
       runHook preInstall
       ${lib.concatMapStringsSep "\n" (
@@ -330,7 +333,12 @@ let
 in
 {
   # The table and what follows from it, for ./blood-distro.nix.
-  inherit all programs binaries;
+  inherit
+    all
+    compile
+    programs
+    binaries
+    ;
   inherit link notices testFonts;
   # To check, test and build blood/ by hand or in CI.
   shell = mkShell {
