@@ -4560,7 +4560,7 @@ jobs:
         run: |
           # shellcheck disable=SC2016
           python=$(nix build --no-link --print-out-paths --impure --expr '
-            with (builtins.getFlake "git+file://${toString ./.}").inputs.nixpkgs.legacyPackages.${builtins.currentSystem};
+            with (builtins.getFlake "git+file://${toString ./.}?shallow=1").inputs.nixpkgs.legacyPackages.${builtins.currentSystem};
             python3.withPackages (p: [ p.pytest ])')
           PATH=$python/bin:$PATH
           export PATH
