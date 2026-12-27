@@ -87,22 +87,22 @@
 # redb667 redc767 ree4d71 rk09069 rk6eb76 rkd4d69 rn28874 ro18956 rr18963 rrd4157 rrd8c55 rs08e67 rs18c70 rs28369 rs5cf65 rs78977
 # rs8bf70 rsa7966 rt05e73 rt0d767 rt25659 rt2cc60 rt3d862 rt4d163 rt4e475 rt4f667 rt5ba56 rt5e775 rt7d067 rt8b162 rta1267 rtbad60
 # rtc0f63 rte0464 ry15e61 ry3de80 ry40e66 ry40e68 ry44061 ry49962 ry49964 ry53f55 ry63261 ry75266 ry75268 ry75269 ry79a56 ry79a58
-# ry8c758 ry92c63 ryb5757 ryc9b68 ryf9770 se3f665 se51559 se51575 se51765 seb4767 seb4c75 seb6260 secea64 see8f76 sef3676 sg51363
-# sh01965 sh05770 sh10977 sh1e764 sh43161 sh57f63 sh5fa63 sh62661 sh92358 sh98f65 shaa964 shcd255 shcdb65 she8358 skb0751 skd4578
-# skf4e51 ss68975 ss96455 ssa8462 st11768 st17c70 st18769 st21973 st2a380 st2d279 st2e369 st38865 st50d64 st5c567 st64b64 st77371
-# staf464 stbd953 stc0f75 stc6b58 std5962 ste7064 sy04360 t45f268 ta05175 ta27283 ta6f953 te16156 te3ef56 te5e778 te70671 te77057
-# te95b65 te97760 te9a559 tea6f69 tea8567 teb1763 tebfc66 tecb360 ted0968 teed669 tef9477 th2b465 th2eb61 th31676 th37b74 th3a765
-# th3f472 th44d56 th4a676 th5e071 th6ce77 th92d65 th9c960 th9e573 tha0161 tha4574 thbdb57 thd5762 thd5a60 thdb661 the5862 thed965
-# theeb70 to10366 to25a72 to3e767 to45780 to5b357 to73879 to78e67 to91473 tob1863 tobaf74 tobfd65 tocc076 tod0458 tod9072 toddc67
-# toefe63 tr01862 tr03564 tr1f268 tr20c60 tr20c62 tr24256 tr32b56 tr3ce64 tr55a62 tr5d763 tr67256 tr67f55 tr77559 tr82d61 tr9f457
-# traa063 trb3162 trb5255 trbe968 trd0365 trd2256 trd9655 trde354 trf8656 ts12b73 ts17366 ts31e57 ts4d962 ts67967 ts80565 ts8cd66
-# ts8de73 tsa0568 tsa2954 tsa9558 tsab369 tsb2e71 tse0b62 tse5d58 tsecb71 ty1fe61 ty4ad77 u81f070 u848156 u874672 u8b1b57 u8b7363
-# ub27466 ub84c56 ub9dc61 ubf2962 uc53769 uc7af69 uca7473 ue06760 ue26253 ue2a665 ue42f70 ue44e55 ue48760 ue4a064 ue4af56 ue4af58
-# ue5e172 ue5fb61 ue6be64 ue70a61 ue77054 ue85164 ue86563 ue96562 uec8457 uec8460 uef7777 un09265 un42361 un42372 un5e857 un78164
-# un7ae75 un85559 un9d779 una0675 unc2466 uneed56 unffb51 up4af81 upd0a71 us31861 us76f60 us90361 use4459 ut06c61 ut27972 ut59471
-# ut7c862 uta8e63 utada61 utece54 utece56 ux21664 uxca469 ve28d57 ve34d56 ve44461 vecbd71 vedfd67 vg37a68 w23bc62 w565857 wd01350
-# wn25c63 wn30675 wn5c961 wn5d673 wn8f253 wn9d860 wnc6779 ws92858 wsb6b62 xp80658 xpf2a57 xt54871 xt8fc60 xtaaa78 xtd7f66 xte2069
-# xte9760 ym02a79 yu7d255 ze30d60 ze71658
+# ry8c758 ry92c63 ryb5757 ryc9b68 ryf9770 se3f665 se51559 se51765 seb4767 seb4c75 seb6260 secea64 see8f76 sef3676 sg51363 sh01965
+# sh05770 sh10977 sh1e764 sh43161 sh57f63 sh5fa63 sh62661 sh92358 sh98f65 shaa964 shcd255 shcdb65 she8358 skb0751 skd4578 skf4e51
+# ss68975 ss96455 ssa8462 st11768 st17c70 st18769 st21973 st2a380 st2d279 st2e369 st38865 st50d64 st5c567 st64b64 st77371 staf464
+# stbd953 stc0f75 stc6b58 std5962 ste7064 sy04360 t45f268 ta05175 ta27283 ta6f953 te16156 te3ef56 te5e778 te70671 te77057 te95b65
+# te97760 te9a559 tea6f69 tea8567 teb1763 tebfc66 tecb360 ted0968 teed669 tef9477 th2b465 th2eb61 th31676 th37b74 th3a765 th3f472
+# th44d56 th4a676 th5e071 th6ce77 th92d65 th9c960 th9e573 tha0161 tha4574 thbdb57 thd5762 thd5a60 thdb661 the5862 thed965 theeb70
+# to10366 to25a72 to3e767 to45780 to5b357 to73879 to78e67 to91473 tob1863 tobaf74 tobfd65 tocc076 tod0458 tod9072 toddc67 toefe63
+# tr01862 tr03564 tr1f268 tr20c60 tr20c62 tr24256 tr32b56 tr3ce64 tr55a62 tr5d763 tr67256 tr67f55 tr77559 tr82d61 tr9f457 traa063
+# trb3162 trb5255 trbe968 trd0365 trd2256 trd9655 trde354 trf8656 ts12b73 ts17366 ts31e57 ts4d962 ts67967 ts80565 ts8cd66 ts8de73
+# tsa0568 tsa2954 tsa9558 tsab369 tsb2e71 tse0b62 tse5d58 tsecb71 ty1fe61 ty4ad77 u81f070 u848156 u874672 u8b1b57 u8b7363 ub27466
+# ub84c56 ub9dc61 ubf2962 uc53769 uc7af69 uca7473 ue06760 ue26253 ue2a665 ue42f70 ue44e55 ue48760 ue4a064 ue4af56 ue4af58 ue5e172
+# ue5fb61 ue6be64 ue70a61 ue77054 ue85164 ue86563 ue96562 uec8457 uec8460 uef7777 un09265 un42361 un42372 un5e857 un78164 un7ae75
+# un85559 un9d779 una0675 unc2466 uneed56 unffb51 up4af81 upd0a71 us31861 us76f60 us90361 use4459 ut06c61 ut27972 ut59471 ut7c862
+# uta8e63 utada61 utece54 utece56 ux21664 uxca469 ve28d57 ve34d56 ve44461 vecbd71 vedfd67 vg37a68 w23bc62 w565857 wd01350 wn25c63
+# wn30675 wn5c961 wn5d673 wn8f253 wn9d860 wnc6779 ws92858 wsb6b62 xp80658 xpf2a57 xt54871 xt8fc60 xtaaa78 xtd7f66 xte2069 xte9760
+# ym02a79 yu7d255 ze30d60 ze71658
 #- .x63164 .yfed64 001ef103 00dea103 01175103 01a37103 021a1103 02ac1103 0334a103 041a7103 0559c103 06bb3103 08774103 08a51103 0ab74103 0c196103
 #- 0c8ff103 0cc33103 0cef2103 0e67d103 0eb30103 0f06c103 0f969103 0f99e103 10222103 1079b103 1089263 11415103 114be79 11699103 1194767 1205c63
 #- 12b4372 13a4b103 13e3c103 147b8103 148d0103 148f0103 14973103 14bef103 1602d71 1608668 1610465 1610764 1616661 1617154 1618c55 1618c57
@@ -291,10 +291,6 @@ blood$std.finish_object_into$6392aa40c81550f9beb2d27b4d1e65e4
 blood$std.read_object_into$5567679bb0f3935ea6eb723fec7dfeb2
 blood$std.read_elem$ece574fd28e72c05924cffa009a7ea68
 blood$std.json.decode_bytes_45d9366e1bfb1369c000b855b055bff3cb63bbfb52$c8ff30de5e697534df67ddbe30e44202
-__blood_drop_t_Buf_Budget_f9173426983347b2530e1ba9c471ec3a
-__blood_drop_t_Vec_List_c6ba2b7ecca60982b0cc5dc6a63680d2
-__blood_drop_t_Cff_eb8fea2ac797e2fec4185d84c7976b21
-blood$scootui_scootui.draw.text.rank$319546f339cf446de35b09d79156f230
 __blood_drop_t_Shadow_a5cc9d447301e68e07c0fd81f710057b
 blood$scootui_scootui.draw.outline.Area.cubic$44c57c4309a659dd9a9c72dd1d839b38
 blood$scootui_scootui.draw.layer.laid$c65606e206d2401854d97a2a3732d229
@@ -304,6 +300,10 @@ blood$scootui_scootui.draw.layer.Rounded.covered$5bd6e587a06ed6da42bb135497b6eb4
 blood$scootui_scootui.draw.layer.Layer.shadow$3fb514f17d37756af60a32f20be26a05
 blood$scootui_scootui.draw.layer.strength$7c92c8b64f965fe53c0d516b157e6750
 blood$scootui_scootui.draw.layer.Shadow.new$5abdcd66b08d2e4045c5253466a3cee8
+__blood_drop_t_Buf_Budget_f9173426983347b2530e1ba9c471ec3a
+__blood_drop_t_Vec_List_c6ba2b7ecca60982b0cc5dc6a63680d2
+__blood_drop_t_Cff_eb8fea2ac797e2fec4185d84c7976b21
+blood$scootui_scootui.draw.text.rank$319546f339cf446de35b09d79156f230
 blood$scootui_scootui.draw.font.File.metric$a1d320c3aba1305aa11270a187db071b
 blood$scootui_scootui.draw.cff.Run.lines$0718d92615d37fe506dd73d34cacc743
 blood$scootui_scootui.draw.cff.Run.curves$121387934c052b799dc29c6cb7f9ee6e
@@ -416,6 +416,9 @@ blood$scoot_svg_scootsvg.Draw.window$7f86bc519aa6c00e24ff928cc61a7501
 blood$scoot_svg_scootsvg.Draw.filter$14c39dd78bda84dc28d8e87f4a548550
 blood$scoot_svg_scootsvg.Draw.measure$f9b888a2267992c3d356a3f128d3da29
 blood$scoot_svg_scootsvg.Draw.bounds$ae31b85d38f9e32af7b14eaa42344e60
+blood$scoot_svg_scootsvg.Draw.push$3c578520552453d3a63503a33a0f442e
+blood$scoot_svg_scootsvg.area$1d2f443ae1d9618d6e05aa336402974d
+blood$std.merge_u8_by_11675c05e634df518349ba0d4dff88e48f5a8501c5074d70$6b6ac2787e55bcff156b59973e308714
 blood$scoot_svg_scootsvg.Ink.at$78ed047a2bb4fdda19fd9c2d87f043c6
 blood$scoot_svg_scootsvg.blend$961ba5097e7f2af053ed3729a7ae8b62
 blood$scoot_svg_scootsvg.Doc.length$5a054b27973085d0e8772c677eedf4b1
@@ -427,9 +430,6 @@ blood$scoot_svg_scootsvg.Draw.gradient$565124e053553f7bf75913d539019087
 blood$std.f64.atan$9abdd5d869ea804161306d5e2fb89d68
 blood$scoot_svg_scootsvg.Pen.arc_to$fa19249de2c2f6704cc84dac3b954ee0
 blood$scoot_svg_scootsvg.named$1df049cdecc5972211d4364082de258c
-blood$scoot_svg_scootsvg.Draw.push$3c578520552453d3a63503a33a0f442e
-blood$scoot_svg_scootsvg.area$1d2f443ae1d9618d6e05aa336402974d
-blood$std.merge_u8_by_11675c05e634df518349ba0d4dff88e48f5a8501c5074d70$6b6ac2787e55bcff156b59973e308714
 __blood_drop_t_Vec_f64_81355af7d8a25623fbd02dcf7008543c
 __blood_drop_t_Canvas_0b5e351c72b6049b4f30921e4187e0c9
 __blood_drop_t_Buf_Canvas_5150d2f452a99bb4a743b225b71b223b
@@ -531,12 +531,12 @@ qfnthunk_e1c3adf3ea2868f02bc7385ac04c2537
 qfnthunk_bba840b81eb808623f5ae6493cea7f1d
 blood$std.list_into$9b1c25a3ea0a975cfddf546a2fd2b273
 blood$std.sort_runs_u8_small_d3c9fbd2d635ac12ab289d98037764c8cf23fcf1a$5ee4925fc3744a717cac80d644022af5
+blood$scootkit_scootkit.entry.Entry.enter$a03fac211cf4b07d57c67c5474fd264c
 blood$scootlaunch_scootlaunch.files.stat$9088c044dff876aa9420f65b08d1b76b
 blood$scootlaunch_scootlaunch.files.runnable$e1cf752b5709b8491d827d9c3e336af8
 blood$scootlaunch_scootlaunch.files.runs$392166eeccbd3cfbcbd79ab32acb8285
 blood$scootlaunch_scootlaunch.files.index_at_1751a24b46bbc842b9e41b881$556fb1ccc69f36a2bd03d83dc81ae1e5
 qfnthunk_556fb1ccc69f36a2bd03d83dc81ae1e5
-blood$scootkit_scootkit.entry.Entry.enter$a03fac211cf4b07d57c67c5474fd264c
 __blood_drop_t_Lines_3db9f612c7b3b69e74b1c02abc12e29c
 __blood_drop_t_Client_828b90fccc68b006ec25ca76767f3cd3
 __blood_drop_t_Action_0a39762ae0420216cc4a592070f9d355
@@ -593,8 +593,6 @@ blood$scoot_look_scoot_look.in_order_24ca062ea4ddaa0a3e15a76740556fd5b$895adff9a
 qfnthunk_895adff9af6d726c61ac50258843c748
 blood$std.sort_core_a99cacdcefd570cf810b260316d26044ac2ac866fcd9e84000$aa11b3ebdf252d58b25408fe8018a7d4
 __blood_retain_t_Entry_53f50051a1edf03509fad748d2c38f0e
-blood$scootui_scootui.shell.pointed$442c060d6ef58cd1d69cc9c82e29ed1f
-blood$scootui_scootui.shell.pointer_event$1bb89a578b1b96416f033067dbac195f
 __blood_drop_t_Report_47587bc548d0f0ee9bf1464728475a48
 blood$std.os.rename$b05947841154cd1b03d6cf3f434e5508
 blood$std.os.sync_as$a2cf7bb114207e36ea856a12a00d5270
@@ -796,7 +794,6 @@ blood$scootui_scootui.icons.Sizes.off$aba8161fb139f09779899d88b6967d6a
 blood$scootui_scootui.icons.Sizes.fit$a118d74d7be488bf381fc6f364aac79d
 blood$std.seek_slow_0465706d5ccde1bc7d546c5fa0c36b0ea46f4a5a15dd8d5c90$9e62c45f8946b3aa59041b6d903fb8ba
 blood$std.Eq_for_str_4b18ffb236dcc42c566d0ffbb9c0339ea3f5ab94bf9273561$3b06c47bd1744c23009f935cd68fc7c2
-blood$std.hash_short4$c6c08a2cfcb19c31a6862b2aba5d0fb8
 __blood_drop_t_Folder_7c83b0d7dac2c50b7c5efefc4ead156e
 __blood_drop_t_Map_Str_u64_650daef921e49a05e34e07277de0d9ed
 blood$std.num.parse_i64_bytes$1d94fae8a9bb8155b0bb62160f3063e4
@@ -805,7 +802,6 @@ blood$scootui_scootui.icons.Told.sizes$fd8b931344eb389bb364f29a7051002d
 blood$std.map_init_first_7f97d3de02119a90a4ed20bff31f379f4a3777b52e72b$14e7308aecbd0436391fd83644ae7cea
 blood$std.Map.put_slow_64120b930c5485b0f9190d2121c6306640b970cb03ade41$e86aa309c445bf01d46bc598d0aee654
 blood$std.hash_short8$324b53e83d21b9000334870d3c3a211a
-blood$std.Hash_for_str_a79c91d1043d3deb65556e85b334e518055287855976f40$846ce1d2901ff984beb95a69513da41c
 blood$std.Map.put_2b0f92041fdd442b356da27400515a1de993a609a657467d820c$fe48074541a54105af912072c5a33732
 blood$std.seek_ee1426a7f808095b449d741b70455c37ffd063474689ef0402764c4$a98e3fc1b9b575dad3b9079bb79b3ae8
 blood$std.text.split_once$abfd05c6322e6e4490cdd93bc6ce7323
@@ -938,12 +934,12 @@ blood$scootlaunch_scootlaunch.looks.Painter.px$32122d6386e267217492b021b4c5cf61
 blood$scootlaunch_scootlaunch.looks.Painter.paint_under$5b4cef85eff9071eabdb6a2524f98f02
 blood$scootlaunch_scootlaunch.looks.Painter.paint$20f93dfcb07d069054cda8056694c1d6
 blood$std.f64.max$8e13fb8297d5c2c8dcc49b8540e6a067
-blood$scootlaunch_scootlaunch.looks.App.ask_samples$955f7f3f0d928e71f7393fdbd9df689a
-blood$scootui_scootui.shell.Shell.given$22ce42d1b31c49562c3d68db7d30e2b5
-blood$scootlaunch_scootlaunch.looks.App.height$012e128d3f7e76edd5f64e56f5b08111
 blood$scootkit_scootkit.control.display_name$266a9d699be5d02dc631cfc70da2d494
 blood$std.env_name_ok$7b63d53c5e45578fb089f00a97b24454
 blood$scootlaunch_scootlaunch.looks.App.look_behind_9f1dc6d69e9fa0491f$b60824f3c35ce703e1a378fc8f7dc0de
+blood$scootlaunch_scootlaunch.looks.App.ask_samples$955f7f3f0d928e71f7393fdbd9df689a
+blood$scootui_scootui.shell.Shell.given$22ce42d1b31c49562c3d68db7d30e2b5
+blood$scootlaunch_scootlaunch.looks.App.height$012e128d3f7e76edd5f64e56f5b08111
 blood$scootkit_scootkit.turn.Turn.due_ae99e52f3cdfe3ff9052d16b1d2e8985$adf783e9f39146b5f9186fc78d865543
 blood$scootlaunch_scootlaunch.looks.column_height$52bf7916ee0987461a960811d97485c1
 blood$scootlaunch_scootlaunch.looks.Place.new$4889c43027b7d2523fb7850b42c60e0a
@@ -1200,6 +1196,8 @@ blood$std.Vec.push_u64$48fa951f19582c4e38e6c4e053e5e287
 blood$std.num.clamp_2747b7193c786331718906837b9712543d96267feb946efbab$5563fedc35d86f2a2b912b23b5173e13
 blood$std.map_init_first_3662a88799fd9462d345d8c9c3e6477e0981988f61215$517abbde02a531803543c00796b307b4
 blood$std.Map.put_slow_c3c9b77274f4fdc49f6348a020a33e3d25fae921b50118c$6e8c8ff05ca33b16a2a34146d06715a0
+blood$std.hash_short4$c6c08a2cfcb19c31a6862b2aba5d0fb8
+blood$std.Hash_for_str_a79c91d1043d3deb65556e85b334e518055287855976f40$846ce1d2901ff984beb95a69513da41c
 blood$std.Map.put_ff9e6202753b2e32cf276a06af244410ce135bc28d8839e830cf$d4e96d85af2e1463da9d3b733add7982
 blood$scootui_scootui.icons.load_77cb8f483afc6d9e1d13dcf1daf1453079f1f$500322034b7607db23b46858d898d20f
 blood$std.Vec.sort_by_2e79c6f14570888f3db52f89aef1df8a9de6f89510a6fff6$92ca1830105cb5016ddaf0b89b6e536d
@@ -1248,6 +1246,11 @@ blood$std.json.doc_learn_shape$4c83d113004f747e967491eb481df434
 blood$std.json.doc_parse_array_rest$3019c7ea7a6149aa9a3133626c163f18
 blood$std.find_byte_far$3f47520f0cfb046794362a173c34c28f
 blood$std.find_byte_wide$ad3c5dee830d7fea13ddc47b6a9fb242
+blood$scootkit_scootkit.turn.Turn.wait_e336c56d7e87605ff7b912bb87b116a$47caede5e0b68314bcabb41f7e30d9a0
+blood$scootkit_scootkit.turn.Turn.on_66344f4e86752d4211a5c5574a5d2dbc2$b662fcd5bab22398442823b3f6b4602c
+blood$scootkit_scootkit.turn.Turn.clear_86e8684fc693344f85fb89a5ccac64$f291e0068fb93207361864e4758217b5
+blood$scootlaunch_scootlaunch.switcher.App.show_c51f298fab77a2b01dbf6c$efdad4b698f36c2fa1f130c6e4e43712
+blood$scootlaunch_scootlaunch.switcher.App.see_bcda1a4e936e594b28f0c5c$73b698dc6ecb1afa2d39126655488aaa
 __blood_drop_t_Option_Vec_SwitcherWindow_8d9e1fada443ea78cfffc7ac4d9c6d3e
 __blood_drop_t_SwitcherState_869659a25169f8c6e5e0683fa5acde1d
 blood$scootlaunch_scootlaunch.cards.Cards.take$28b729a81aab44ef0c5be3076f35d4e0
@@ -1260,11 +1263,6 @@ blood$std.json.DocNode.raw_bytes$b5352bfd17f478a517af6e1aeeab5ba5
 blood$scoot_ipc_ipc.number$eec6debe642df05628b3363caf296063
 blood$scoot_ipc_ipc.under$e1406ef95636a8b54c782ca49fac4c84
 blood$scoot_ipc_ipc.Json_for_SwitcherState_ccc46b494d5f1815690e6d2ba0c$f6e5adc157fd6fc5d231bf2d5c2684ce
-blood$scootkit_scootkit.turn.Turn.wait_e336c56d7e87605ff7b912bb87b116a$47caede5e0b68314bcabb41f7e30d9a0
-blood$scootkit_scootkit.turn.Turn.on_66344f4e86752d4211a5c5574a5d2dbc2$b662fcd5bab22398442823b3f6b4602c
-blood$scootkit_scootkit.turn.Turn.clear_86e8684fc693344f85fb89a5ccac64$f291e0068fb93207361864e4758217b5
-blood$scootlaunch_scootlaunch.switcher.App.show_c51f298fab77a2b01dbf6c$efdad4b698f36c2fa1f130c6e4e43712
-blood$scootlaunch_scootlaunch.switcher.App.see_bcda1a4e936e594b28f0c5c$73b698dc6ecb1afa2d39126655488aaa
 blood$scootlaunch_scootlaunch.switcher.App.drive_5503a40c547d873f90b25$52b1c033523127cc022218979d8b280d
 blood$scootlaunch_scootlaunch.switcher.App.new_67d15a70ba2b7a8aa69efb5$288b61349bea1d50e6c69fcb6ba17033
 blood$scootui_scootui.shell.Shell.can_draw$b59a68144303188552b4dd4ca4d7322e
@@ -1382,8 +1380,11 @@ blood$scootui_scootui.shell.read_keymap$acb693036922dc8c2e69ffc7bf4b57b0
 blood$std.Vec.try_remove_58533ae5258d26925ea2fac3c6c9e9fc1d738b8dffb9a$7a0259e0a8b897ed12f4f37e36d03433
 blood$scootui_scootui.shell.seen$d7dec74ccd6343c11929859db2fe4c42
 blood$scootui_scootui.shell.frame_done$371ea7687d08e89d1e0a13686b345923
+blood$scootui_scootui.shell.pointed$442c060d6ef58cd1d69cc9c82e29ed1f
+blood$scootui_scootui.shell.pointer_event$1bb89a578b1b96416f033067dbac195f
 blood$scootui_scootui.keyboard.Keyboard.modifiers$9eaf4920fedd2f49b951d106a4a90a22
 blood$scootui_scootui.keyboard.Keyboard.forget_dead_key$93347338f84a68d920252ec1a8d89572
+blood$scootui_scootui.shell.stands$7abfe62cbf9a47cd23c2aa7b6fc56d2d
 blood$scootui_scootui.shell.Shell.show$736aaa38f4bae3961811faef3acb2de1
 blood$scootlaunch_scootlaunch.draw.own$f9ba9d1b5d76854cac8cb4815d28a151
 blood$std.is_alphanumeric_u32$b1e7420b5619ca3406a1ca443cdfbcd2
@@ -1483,7 +1484,6 @@ blood$scootui_scootui.draw.geom.Eq_for_Rect_aa2b5f10945a7b3741fddac1dc$6acec3eef
 blood$scootui_scootui.shell.resize$46239211f7935df9469425b61ef57505
 blood$scootui_scootui.shell.granted$7db7e793ac02b214388501788ca2266d
 blood$scootui_scootui.shell.configured$ac9511428af3bf2cbd8ab2824013f08d
-blood$scootui_scootui.shell.stands$7abfe62cbf9a47cd23c2aa7b6fc56d2d
 blood$scootui_scootui.shell.fraction$014a93238f4bc1d00a4ac229abea61dc
 blood$std.remove_in_bounds_4184d4785081b85e848a87f12ce2f6ca90ef89ce2e1$82ddc440fdb97b3ea4a21407e6787347
 blood$scootui_scootui.shell.keymap$87e3499fa9b564b7bd97662662526e22
@@ -1563,6 +1563,7 @@ blood$scootui_scootui.draw.cmap.u16$cbcfaea83dda38181c62594af807bc1d
 blood$scootui_scootui.draw.cmap.maps$b6b8b45b85cfebe97408e26bcd213702
 blood$scootui_scootui.draw.font.File.table$eb13707ba93d81156fe04f19329bb842
 blood$scootui_scootui.draw.font.File.of$7940b7743dbd7ed4b629fbd1450499ba
+blood$scootui_scootui.draw.font.File.parse$5159249e4d59409acbe707141881e660
 blood$scootui_scootui.draw.still.Stamp.of$153f962e78fabb1bceb91c7dd3b846b9
 blood$scootui_scootui.draw.font.put_u32$815b055193779f7c7863c7547c406e99
 blood$scootui_scootui.draw.font.outlines$6594b607a8344d70e81477942d19ae6d
@@ -1640,7 +1641,6 @@ blood$scootkit_scootkit.wire.Wire.end$55fa0f0925255c406e90dd85840264e5
 blood$scootkit_scootkit.wire.Wire.uint$a2bfedc94fa849538391c3aeb755b055
 blood$scootkit_scootkit.wire.Wire.begin$1710d428a7cd76fd46618665c9e87215
 blood$scootui_scootui.shell.Shell.round_trip_428db265b60aa3d672180a794$8ccc1f1e98df360751a43dc865b69b68
-blood$std.Vec.push_u32_le$1573f60325ff9f305be8d9f9e9b8d4d4
 blood$scootui_scootui.shell.object$26cbc9f402cacc3e80a27d0ad18e8acf
 blood$std.rt.buf_block_flags$af50ef993edf836e569e49104005d711
 blood$std.rt.buf_alloc_class_slow$0c1c0dd00805164af38968280a1bdeb3
@@ -1749,6 +1749,7 @@ blood$std.hash_bytes$2a5ae710559557d42954a50e76f4fe54
 blood$std.Map.put_9208601a0a080621a523a7479755da577c74d7b694574af7b69d$e1960268bff4da40000521e3a3200165
 blood$std.rt.buf_class_span_flags$25b0ac12d34a9090aa2d1916b99e2c2f
 blood$std.rt.buf_regrow_u8_val_slow$86dbf92f765a75f287c136663f1f1675
+blood$std.Vec.push_u32_le$1573f60325ff9f305be8d9f9e9b8d4d4
 blood$scootlaunch_scootlaunch.kept.put$eeed5c5f0f6d64367849a535205baf27
 blood$std.grow_spare$205845f03fdf390e407b0f2fdfeabc67
 blood$scootlaunch_scootlaunch.kept.Kept.of$b08ae63e02a8c21bb9e1e7d66de0280d
@@ -2012,6 +2013,7 @@ blood$std.rt.slab_chunk_mark$fdb3087ccf69a7e81c28ff78094cd4ba
 blood$std.rt.slab_range_widen$3966e8866e940ba9fba3e540bc22ae47
 blood$std.rt.map_table_once$1b5f632c04f6bbcc322facf721a76053
 blood$std.rt.slab_l2_make$ce301f9745fd7c8c25f4286db4ccccde
+__aarch64_ldadd8_acq_rel
 blood$std.rt.slab_chunk_new$6f8580b861bd3cf097f8d4cfee6bc972
 blood$std.rt.slab_chunk_claim$30ad69a661d38735a97ef52579fe3f6c
 blood$std.rt.slab_page$b3cdf299443c177f50f1533e93e67d43
@@ -2027,6 +2029,10 @@ blood$std.rt.block_new$1b1ae0cafe8b51fe90596ae7e6c25f57
 blood$std.rt.buf_regrow_empty_miss$486c0d074b02631d0161784296a207d8
 blood$std.rt.buf_regrow_u8_val$4ef43770e626996a578fa49f8855c20c
 blood$std.rt.arg_bytes_at$cbf4cfaf0b989c0052171627cc09f6fc
+__aarch64_swp4_rel
+__aarch64_cas4_acq
+__aarch64_cas8_acq_rel
+__aarch64_cas4_rel
 blood$std.rt.env_prefix_case$39c79d066ca9dfc06abbfe5f61f66691
 blood$std.rt.env_is_case$c7fabb0c8bedd59bd7b973125a37970e
 blood$std.rt.env_has_case$9301c8eaec7b8d913288c1686e201545
@@ -2041,6 +2047,7 @@ __blood_rt_state_get
 blood$std.rt.rt_sanitize_init_0914ef1c0f09e0d5f1f32d55c5d6e25cab6dc876$d5bf78fc101de325756a4d7872f53f31
 qfnthunk_d5bf78fc101de325756a4d7872f53f31
 blood_rt_run_job
+__aarch64_cas4_acq_rel
 blood$std.rt.rt_once_commit_u32$d91c3a422a41af975ddcb9ad8b71d5d2
 blood$std.rt.asan_nocache_flag$8b93abc68b68c886999ba6a593d3904e
 blood$std.rt.rt_dlsym_optional$d0da7aa845943da3d456d43b770fc6aa
@@ -2055,7 +2062,9 @@ blood$scootkit_scootkit.base.keep_std$a9d3a29800b97d5aae5c5bf1b397ca2a
 blood$scootlaunch_scootlaunch.main$7b7d6b712dfefff3562beec3c18b9332
 main
 __blood_rt_thread_init
+__aarch64_cas1_acq_rel
 __blood_rt_init
+init_have_lse_atomics
 __do_global_dtors_aux
 register_tm_clones
 deregister_tm_clones

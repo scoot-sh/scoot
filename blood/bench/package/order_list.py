@@ -73,6 +73,8 @@ def end_of(lines, start, parts):
     return at
 
 
+# Of the C compiler's library, and only in the programs of some build machines.
+SOME = ("__aarch64_", "init_have_lse_atomics")
 TRAP = "__blood_(trap_|rt_trap$|blame$)|blood_restore_"
 
 
@@ -92,7 +94,7 @@ def join(lines, more, parts):
     there, behind, gone = set(lines), {}, {}
     for before, n in more:
         before = gone.get(before, before)
-        if n not in parts:
+        if n not in parts and not n.startswith(SOME):
             gone[n] = before
         elif n not in there and n not in ("_init", "_fini", *C):
             there.add(n)
@@ -128,7 +130,11 @@ def lay(its, helped, start, parts, spare=0, former=()):
 
 def cut(lines, start, parts, spare=0):
     """Without so many of the coldest that the last function ends where a window ends."""
-    over = (end_of(lines, start, parts) + BEHIND) % WINDOW + spare * WINDOW
+    over = (end_of(lines, start, parts) + BEHIND) % WINDOW
+    # It ends there already, but for the last one that was left out.
+    if WINDOW - over < 8192:
+        over = 0
+    over += spare * WINDOW
     first = next((i for i, n in enumerate(lines) if not re.match(TRAP, n)), 0)
     left = first
     while left < len(lines) and end_of(lines[first:left], 0, parts) < over:

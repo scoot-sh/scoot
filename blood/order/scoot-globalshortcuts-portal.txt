@@ -599,7 +599,9 @@ blood$scootkit_scootkit.base.keep_std$a9d3a29800b97d5aae5c5bf1b397ca2a
 blood$portal_portal.main$efc27b2975992727e4cfc692cc1fd6be
 main
 __blood_rt_thread_init
+__aarch64_cas1_acq_rel
 __blood_rt_init
+init_have_lse_atomics
 __do_global_dtors_aux
 register_tm_clones
 deregister_tm_clones

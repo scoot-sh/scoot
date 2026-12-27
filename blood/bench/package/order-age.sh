@@ -26,13 +26,14 @@ LISTS=$D/lists BUILT=$D/new "$at/order.sh" "$on" "${names[@]}"
 scenes=(); for n in "${names[@]}"; do scenes+=("${n/scoot-globalshortcuts-portal/portal}"); done
 SAVE=$D/rounds.json unshare -rm "$(command -v python3)" "$at/order-cost.py" "$on" "$D/old" "$D/new" "${ROUNDS:-5}" "${scenes[@]}"
 python3 - "$D/rounds.json" "${BOUND:-10}" "${ROOM:-128}" "${#scenes[@]}" <<'E'
-import json, statistics, sys
+# The lowest of the rounds: GitHub's machines give scoot 1.5 MB more at some starts, whatever the list.
+import json, sys
 bound, room, want = map(int, sys.argv[2:]); bad = seen = 0
 for (scene, what), v in json.load(open(sys.argv[1])):
     if what != "memory, KB": continue
-    seen += 1; old, new = statistics.median(v["old"]), statistics.median(v["new"]); more = old - new
+    seen += 1; old, new = min(v["old"]), min(v["new"]); more = old - new
     late = more > room and more * 100 > bound * new; bad |= late
-    print("%s %s at rest: %d KB with its list, %d with a new one" % ("FAILED" if late else "ok    ", scene, old, new))
+    print("%s %s at rest: %d KB with its list, %d with a new one; each round: %s and %s" % ("FAILED" if late else "ok    ", scene, old, new, *(" ".join("%d" % n for n in v[k]) for k in ("old", "new"))))
 if seen != want: sys.exit("FAILED: %d of %d programs were measured" % (seen, want))
 if bad: sys.exit("blood/order is old, or this machine runs what it does not list. Few lines \"also\" above: put them in with order_list.py --also. Many: nix develop .#blood-ci --command blood/bench/package/order.sh PROGRAMS")
 E

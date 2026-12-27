@@ -123,6 +123,8 @@ start runs last, ending where a window of 64 KB ends (`bench/package/order_list.
   Known as cold, 9 of them lay in 6 places of their own: 0.2 MB. So a new list keeps what the former one had, and `order-age.sh` says
   in its log what ran there and is in no list. Put that in, on any machine that has the maps (`KEEP=DIR` of `order-age.sh`):
   `python3 blood/bench/package/order_list.py --also DIR/plain/scootbar.map scootbar LOG blood/order/scootbar.txt`.
+  Then play both (`order-cost.py`): the locker held 128 KB more with what two machines had added, so its list stayed as it was.
+  `order-age.sh` judges by the lowest round: on GitHub's machines scoot has 1.5 MB more at some starts, with fewer page faults.
 - **No release with old lists:** run `package.sh` and `order-age.sh` before it, on the very commit; both must be content.
 - **Did it help?** `bench/package/order-cost.py RUST_DIR OLD_DIR NEW_DIR ROUNDS SCENE...` plays two builds in turns: memory, page faults,
   time of the first picture and of each action, bare and in a look. Name the rounds before you look.

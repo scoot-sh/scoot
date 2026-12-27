@@ -59,7 +59,7 @@ is "a program cut anew gets the list as it was" "$(cat "$T/used")" "$(cat "$T/pl
 is "and all of its new ones are told" "$(cat "$T/said/few")" "0 4 26 26"
 # A new list keeps what the former one had, where it stood, and learns what a log of another machine says.
 { echo ' VMA LMA Size Align Out In Symbol'; printf '1000 1000 a0000 16 .text\n'; at=4096; for n in a b c d e f g; do printf '%x %x 5000 4 x.o:(.text.%s)\n%x %x 5000 1 %s\n' $at $at $n $at $at $n; at=$((at + 20480)); done; } >"$T/m"; : >"$T/m.names"
-printf '%s\n' '# 1' a b d e >"$T/few.txt"; printf '%s\n' 'also other d f' '2026-12-27T00:00:00Z also few b c' 'also few nobody g' 'also few d gone' >"$T/log"
+printf '%s\n' '# 1' a b d e >"$T/few.txt"; printf '%s\n' 'also few a __aarch64_cas4_acq' 'also other d f' '2026-12-27T00:00:00Z also few b c' 'also few nobody g' 'also few d gone' >"$T/log"
 python3 -B - >"$T/joined" <<E
 import sys; sys.path.insert(0, "bench/package"); import order_list as o
 parts = o.read("$T/m")[2]
@@ -67,8 +67,12 @@ print(*o.join(["d", "a", "e"], o.lacks(["d", "a", "e"], ["g", "a", "b", "c", "go
 E
 is "what only the former list has stands where it stood" "$(cat "$T/joined")" "g d a b c f e ('-', 'b') ('a', 'c')"
 python3 -B bench/package/order_list.py --also "$T/m" few "$T/log" "$T/few.txt" >"$T/said/also"
-is "what another machine ran is put in behind the same one" "$(grep -v '^#' "$T/few.txt" | tr '\n' ' ')" "g a b c d e "
-is "and counted" "$(cut -d: -f2 "$T/said/also")" " 2 of 3 functions are new in it"
+is "what another machine ran is put in behind the same one" "$(grep -v '^#' "$T/few.txt" | tr '\n' ' ')" "g a __aarch64_cas4_acq b c d e "
+is "and counted" "$(cut -d: -f2 "$T/said/also")" " 3 of 4 functions are new in it"
+# Of 40 functions of 4 KB some are cut, and then none.
+is "a list is cut to where a window ends, once" "$(python3 -B -c '
+import sys; sys.path.insert(0, "bench/package"); import order_list as o
+parts = {"f%d" % i: (i, 4096, 4) for i in range(40)}; once = o.cut(list(parts), 4096, parts); print(len(once), once[0], len(o.cut(once, 4096, parts)))')" "30 f10 30"
 # The lists are traced from programs built with the very words of the package: with others, such as
 # --symbols or --dev, Blood makes other functions. Then every name is found, and many are missing.
 words() { grep -oE 'blood build .*-o ' "$1" | grep -v bench/ | grep -oE -- '--[a-z]+' | sort -u | tr '\n' ' '; }
