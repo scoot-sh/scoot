@@ -124,7 +124,7 @@ pub fn Keeper.turn_to(mut k: Keeper, profile: str, mut disks: scootkit.disks.Dis
 }
 
 /// The newest text for `file` that may not be there yet.
-priv fn Keeper.unsaved(k: Keeper, file: str) -> Option<Vec<u8>> {
+fn Keeper.unsaved(k: Keeper, file: str) -> Option<Vec<u8>> {
     for u in k.queue { if u.file == file { return .Some(u.text.clone()) } }
     if k.now is .Some(u) { if u.file == file { return .Some(u.text.clone()) } }
     .None
@@ -206,18 +206,28 @@ pub fn Keeper.finish(mut k: Keeper, mut words: Vec<str>) needs { std.sys.Clock, 
 
 /// What the writing process does.
 pub fn keep_as_told(file: str) -> u8 needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
-    let text = std.bytes.Bytes.new()
+    let (text, from) = (std.bytes.Bytes.new(), std.sys.Clock.wall().ns)
     try {
         std.os.read_stdin(mut text)?
-        write_whole(file, text.view_of())?
+        write_whole(file, text.view_of(), from, 1)?
     } catch { std.os.Errno { code } => {
         std.os.write_raw_all(1, std.bytes.of_str("cannot save the wallpaper to ${file} (written through a temporary file beside it, then renamed): ${trouble(code)}")) catch { _ => return 1 }
     } }
     0
 }
 
-/// Writes a file whole or not at all, in a directory that is its user's own.
-pub fn write_whole(file: str, text: [u8]) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+/// Whether `file` was written after `from`, and who listens at `out` has gone. A disk may answer
+/// long after the daemon that this writes for was ended: what another chose since stays.
+priv fn is_overtaken(file: str, from: i64, out: i32) -> bool needs { std.os.Libc } {
+    // Asks for nothing, so it hears only that nobody is there.
+    let fds = std.os.poll_batch(out, 0)
+    if (std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 0) ?? 0) <= 0 { return false }
+    try { std.sys.stat_meta(std.os.stat_bytes(std.bytes.of_str(file))?).modified.ns > from } catch { std.os.Errno { .. } => false }
+}
+
+/// Writes a file whole or not at all, in a directory that is its user's own; nothing if it
+/// `is_overtaken`.
+pub fn write_whole(file: str, text: [u8], from: i64 = std.i64.MAX, out: i32 = -1) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
     let cut = scootkit.words.rfind(file, "/") ?? 0
     let dir = file[0..cut].clone()
     make_private(dir)?
@@ -227,7 +237,7 @@ pub fn write_whole(file: str, text: [u8]) needs { std.sys.Clock, std.os.Libc, sc
     let failed: Option<i32> = try {
         std.os.write_raw_all(raw, text)?
         let _ = std.os.Libc.fsync(raw)?
-        std.os.rename(temp, file)?
+        if is_overtaken(file, from, out) { std.os.unlink_quiet(temp) } else { std.os.rename(temp, file)? }
         .None
     } catch { std.os.Errno { code } => .Some(code) }
     std.os.close_quiet(std.os.from_raw(raw))

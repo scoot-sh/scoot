@@ -179,3 +179,41 @@ test "a disk that stands still holds up no change of the profile, and what was l
         }
     }? }
 }
+
+test "who writes for a daemon that has gone leaves what was chosen since" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        let file = "${dir}/p"
+        for (gone, from, left) in [(true, 0i64, "newer"), (true, std.i64.MAX, "mine"), (false, 0, "mine")] {
+            std.sys.Fs.write(file, b"newer")?
+            let ends: [u8; 8] = [0; 8]
+            let _ = scootkit.sys.Sys.pipe2(mut ends, 0x80000)?
+            let (reads, writes) = (std.bytes.load_u32_le(ends, 0).to_i32(), std.bytes.load_u32_le(ends, 4).to_i32())
+            if gone { std.os.close_quiet(std.os.from_raw(reads)) }
+            let done = try write_whole(file, b"mine", from, writes)
+            std.os.close_quiet(std.os.from_raw(writes))
+            if !gone { std.os.close_quiet(std.os.from_raw(reads)) }
+            assert done is .Ok(_) && std.sys.Fs.read_text(file)? == left && std.os.list_dir(dir)?.len() == 1
+        }
+        // Where there was nothing nobody chose anything.
+        std.sys.Fs.remove(file)?
+        write_whole(file, b"mine", 0, -1)?
+        assert std.sys.Fs.read_text(file)? == "mine"
+    }? }
+}
+
+test "of two texts for a file the newer is given back, and none once it is written" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let k = writing(-1)
+        k.child = scootkit.proc.start(["true"], [], true)?
+        k.now = .Some(Unsaved { file: "/f", text: b"older".to_vec() })
+        k.queue = [Unsaved { file: "/g", text: b"other".to_vec() }, Unsaved { file: "/f", text: b"newer".to_vec() }]
+        assert k.unsaved("/f") == .Some(b"newer".to_vec()) && k.unsaved("/h") is .None
+        k.queue.clear()
+        assert k.unsaved("/f") == .Some(b"older".to_vec())
+        let words: Vec<str> = []
+        k.finish(mut words)
+        // Else who comes back would have that in the place of what the disk holds.
+        assert !k.busy() && k.unsaved("/f") is .None
+    }
+}
+
