@@ -154,7 +154,7 @@ fi
 # The programs themselves too: nobody wrote over one, and none was left half written.
 is=
 if [ -n "$notes" ]; then
-    (cd "$bin" && $sum "${names[@]}" 2>/dev/null >"$now.is") &
+    (cd "$bin" && printf '%s\0' "${names[@]}" | xargs -0 -n 1 -P 8 $sum 2>/dev/null >"$now.is") &
     lists "$now" || rm -rf "$now"
     wait $! || true
     is=$(cat "$now.is")
