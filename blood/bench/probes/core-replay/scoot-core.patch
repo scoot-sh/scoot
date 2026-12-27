@@ -1,0 +1,239 @@
+diff -ru -x t a/crates/scoot-core/src/bin/replay.rs b/crates/scoot-core/src/bin/replay.rs
+--- a/crates/scoot-core/src/bin/replay.rs	1969-12-31 19:00:00
++++ b/crates/scoot-core/src/bin/replay.rs	2026-12-18 13:02:50
+@@ -0,0 +1,147 @@
++use scoot_core::*;
++use std::fmt::Write as _;
++use std::io::{Read, Write};
++fn a(s: &[u64], i: usize) -> u64 { s.get(i).copied().unwrap_or(0) }
++fn n(s: &[u64], i: usize) -> i32 { a(s, i) as i32 }
++fn size(s: &[u64], i: usize) -> Size { Size::new(n(s, i), n(s, i + 1)) }
++fn rect(s: &[u64], i: usize) -> Rect { Rect::new(n(s, i), n(s, i + 1), n(s, i + 2), n(s, i + 3)) }
++fn info(s: &[u64], i: usize) -> WindowInfo {
++    let k = a(s, i);
++    WindowInfo { app_id: if k == 0 { String::new() } else { format!("app.{k}") }, title: if k == 0 { String::new() } else { format!("window {k}") },
++        hints: SizeHints { min: size(s, i + 1), max: size(s, i + 3) }, parent: (a(s, i + 5) != 0).then(|| WindowId(a(s, i + 6))) }
++}
++fn config(s: &[u64]) -> Config {
++    Config { gap: n(s, 2), default_column_width: a(s, 3) as usize, column_widths: (0..a(s, 4).min(16) as usize).map(|i| f64::from_bits(a(s, 5 + i))).collect() }
++}
++fn event(s: &[u64]) -> Option<Event> {
++    let (id, out, on) = (WindowId(a(s, 1)), OutputId(a(s, 1)), a(s, 2) != 0);
++    Some(match a(s, 0) {
++        1 => Event::OutputAdded { id: out, area: rect(s, 2) },
++        2 => Event::OutputChanged { id: out, area: rect(s, 2) },
++        3 => Event::OutputUsableAreaChanged { id: out, area: rect(s, 2) },
++        4 => Event::OutputRemoved { id: out },
++        5 => Event::WindowOpened { id, info: info(s, 5), output: on.then(|| OutputId(a(s, 3))), focus: a(s, 4) != 0 },
++        6 => Event::WindowChanged { id, info: info(s, 2) },
++        7 => Event::WindowClosed { id },
++        8 => Event::FrameObserved { id, requested: size(s, 2), actual: size(s, 4) },
++        9 => Event::FocusObserved { id },
++        10 => Event::FullscreenRequested { id, fullscreen: on },
++        11 => Event::MaximizeRequested { id, maximized: on },
++        12 => Event::FloatingRequested { id, floating: on, size: (a(s, 3) != 0).then(|| size(s, 4)) },
++        _ => return None,
++    })
++}
++fn action(s: &[u64]) -> Action {
++    let v = a(s, 1); let i = v as usize; let (id, output, on) = (WindowId(v), OutputId(v), a(s, 2) != 0);
++    let h = if v == 0 { Horizontal::Left } else { Horizontal::Right };
++    let d = if v == 0 { Vertical::Up } else { Vertical::Down };
++    match a(s, 0) {
++        20 => Action::FocusColumn(h), 21 => Action::ScrollViewToColumn(i), 22 => Action::FocusWindow(d), 23 => Action::FocusWindowId(id),
++        24 => Action::MoveColumn(h), 25 => Action::MoveWindow(d), 26 => Action::ConsumeOrExpel(h), 27 => Action::CycleColumnWidth,
++        28 => Action::SetColumnWidth(i), 29 => Action::FocusWorkspace(d), 30 => Action::FocusWorkspaceIndex(i),
++        31 => Action::FocusOutputWorkspaceIndex { output, index: a(s, 2) as usize },
++        32 => Action::MoveWindowToWorkspace(d), 33 => Action::MoveWindowToWorkspaceIndex(i), 34 => Action::MoveFocusedWindowToOutput(output),
++        35 => Action::FocusOutput(output), 36 => Action::FocusOutputDirection(h), 37 => Action::MoveWindowToOutputDirection(h),
++        38 => Action::FocusOutputIndex(i), 39 => Action::MoveFocusedWindowToOutputIndex(i), 40 => Action::ToggleFullscreen,
++        41 => Action::SetFullscreen { id, fullscreen: on }, 42 => Action::ToggleMaximize, 43 => Action::SetMaximized { id, maximized: on },
++        44 => Action::ToggleFloating, 45 => Action::SetFloating { id, floating: on }, 46 => Action::ToggleFloatingFocus,
++        47 => Action::MoveFloating { id, x: n(s, 2), y: n(s, 3) },
++        48 => Action::ResizeFloating { id, size: size(s, 2), edges: Edges { left: a(s, 4) != 0, right: a(s, 5) != 0, top: a(s, 6) != 0, bottom: a(s, 7) != 0 } },
++        49 => Action::CloseFocused, 50 => Action::Spawn(vec!["run".into(), format!("{v}")]), 51 => Action::ShowKeymap, _ => Action::Quit,
++    }
++}
++fn apply(w: &mut World, gone: &mut Vec<EvictedOutput>, s: &[u64], b: &mut String, say: bool) {
++    match a(s, 0) {
++        0 => { if a(s, 1) == 0 { *w = World::new(config(s)); gone.clear(); } else { w.set_config(config(s)); } if say { b.push_str("= n\n"); } }
++        13 => {
++            let r = w.evict_output(OutputId(a(s, 1)));
++            if let Some(r) = &r { if gone.len() >= 8 { gone.remove(0); } gone.push(r.clone()); }
++            if !say { return; }
++            b.push('=');
++            match r {
++                None => b.push_str(" -"),
++                Some(r) => {
++                    let _ = write!(b, " {}", r.snapshot.active);
++                    match r.adopted_by { Some(o) => { let _ = write!(b, " {}", o.0); } None => b.push_str(" -") }
++                    let _ = write!(b, " {}", r.adopted_at);
++                    match r.origin { Some(o) => { let _ = write!(b, " {o}"); } None => b.push_str(" -") }
++                    match r.adopter_active { None => b.push_str(" -"), Some(AdopterView::Trailing) => b.push_str(" trailing"), Some(AdopterView::Marked(m)) => { let _ = write!(b, " {m}"); } }
++                    for ws in &r.snapshot.workspaces {
++                        let _ = write!(b, "\nr {} {}", ws.focused, if ws.floating_focused { "y" } else { "n" });
++                        columns(b, ws.columns.iter().map(|c| (c.focused, c.preset, c.windows.as_slice())));
++                        b.push_str(" |"); for i in &ws.floating { let _ = write!(b, " {}", i.0); }
++                    }
++                }
++            }
++            b.push('\n');
++        }
++        14 => {
++            let k = a(s, 1) as usize;
++            let c = match gone.get(k) { Some(r) => w.restore_output(OutputId(a(s, 2)), r.clone()), None => 0 };
++            if say { let _ = writeln!(b, "= {c}"); }
++        }
++        _ => {
++            if let Some(e) = event(s) { let y = w.handle_event(e); if say { b.push_str(if y { "= y\n" } else { "= n\n" }); } return; }
++            let e = w.handle_action(action(s));
++            if !say { std::hint::black_box(&e); return; }
++            b.push('=');
++            assert!(e.len() <= 1);
++            match e.first() {
++                None => b.push_str(" -"),
++                Some(Effect::Close(i)) => { let _ = write!(b, " close {}", i.0); }
++                Some(Effect::Spawn(c)) => { for p in c { let _ = write!(b, " {p}"); } }
++                Some(Effect::ShowKeymap) => b.push_str(" keymap"),
++                Some(Effect::Quit) => b.push_str(" quit"),
++            }
++            b.push('\n');
++        }
++    }
++}
++fn main() {
++    let args: Vec<String> = std::env::args().collect();
++    let mut text = String::new();
++    std::io::stdin().read_to_string(&mut text).unwrap();
++    if args[1] == "digest" {
++        // Sections "# name" + steps in; the same with an FNV-1a digest of the section's whole printed state after the name out.
++        for part in text.split("# ").skip(1) {
++            let (name, body) = part.split_once('\n').unwrap();
++            let (mut w, mut gone, mut b, mut h) = (World::new(Config::default()), Vec::new(), String::new(), 0xcbf29ce484222325u64);
++            for l in body.lines() {
++                let s: Vec<u64> = l.split_whitespace().map(|v| v.parse().unwrap()).collect();
++                apply(&mut w, &mut gone, &s, &mut b, true); w.dump(&mut b);
++                for c in b.bytes() { h = (h ^ c as u64).wrapping_mul(0x100000001b3); } b.clear();
++            }
++            print!("# {name} {h}\n{body}");
++        }
++        return;
++    }
++    let steps = text.lines().map(|l| l.split_whitespace().map(|v| v.parse::<u64>().unwrap()).collect::<Vec<_>>());
++    let (mut w, mut gone, mut b) = (World::new(Config::default()), Vec::new(), String::new());
++    if args[1] == "run" {
++        let mut out = std::io::stdout().lock();
++        for s in steps { apply(&mut w, &mut gone, &s, &mut b, true); w.dump(&mut b); if b.len() > 262_144 { if out.write_all(b.as_bytes()).is_err() { return; } b.clear(); } }
++        let _ = out.write_all(b.as_bytes());
++    } else if args[1] == "time" {
++        let steps: Vec<Vec<u64>> = steps.collect();
++        let (mut best, mut sum) = (u128::MAX, 0u64);
++        for _ in 0..args[2].parse::<u32>().unwrap() {
++            w = World::new(Config::default()); gone.clear(); sum = 0;
++            let from = std::time::Instant::now();
++            for s in &steps { apply(&mut w, &mut gone, s, &mut b, false); for p in &w.arrange().placements { sum = sum.wrapping_add(p.rect.x as u64 ^ p.id.0); } }
++            best = best.min(from.elapsed().as_nanos());
++        }
++        println!("steps {} ns-a-step {} sum {sum}", steps.len(), best / steps.len().max(1) as u128);
++    } else {
++        // panics: which steps stop a build with overflow checks on, one script at a time.
++        std::panic::set_hook(Box::new(|i| { let l = i.location().unwrap(); println!("PANIC {}:{} {}", l.file(), l.line(), i.payload().downcast_ref::<&str>().unwrap_or(&"")); }));
++        let mut dead = false; let mut line = 0;
++        for s in steps {
++            line += 1;
++            if a(&s, 0) == 0 && a(&s, 1) == 0 { dead = false; }
++            if dead { continue; }
++            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { apply(&mut w, &mut gone, &s, &mut b, false); w.dump(&mut b); }));
++            b.clear();
++            if r.is_err() { println!("  at line {line}: {s:?}"); dead = true; w = World::new(Config::default()); }
++        }
++    }
++}
+diff -ru -x t a/crates/scoot-core/src/lib.rs b/crates/scoot-core/src/lib.rs
+--- a/crates/scoot-core/src/lib.rs	2026-12-23 19:35:59
++++ b/crates/scoot-core/src/lib.rs	2026-12-18 13:58:13
+@@ -19,6 +19,7 @@
+ mod types;
+ mod world;
+ 
++pub use world::dump::columns;
+ pub use config::Config;
+ pub use geometry::{Point, Rect, Size};
+ pub use messages::{Action, Edges, Effect, Event, Horizontal, Vertical};
+diff -ru -x t a/crates/scoot-core/src/world/dump.rs b/crates/scoot-core/src/world/dump.rs
+--- a/crates/scoot-core/src/world/dump.rs	1969-12-31 19:00:00
++++ b/crates/scoot-core/src/world/dump.rs	2026-12-18 13:02:50
+@@ -0,0 +1,62 @@
++use super::tree::{Align, Slot};
++use super::*;
++use std::fmt::Write;
++fn o<T: std::fmt::Display>(b: &mut String, v: Option<T>) { match v { Some(v) => { let _ = write!(b, " {v}"); } None => b.push_str(" -") } }
++fn f(b: &mut String, v: bool) { b.push_str(if v { " y" } else { " n" }) }
++fn sz(b: &mut String, s: Option<crate::Size>) { match s { Some(s) => { let _ = write!(b, " {} {}", s.w, s.h); } None => b.push_str(" -") } }
++fn rc(b: &mut String, r: Rect) { let _ = write!(b, " {} {} {} {}", r.x, r.y, r.w, r.h); }
++fn al(a: Align) -> &'static str { match a { Align::Start => " start", Align::Middle => " middle", Align::End => " end" } }
++pub fn columns<'a>(b: &mut String, cols: impl Iterator<Item = (usize, usize, &'a [WindowId])>) {
++    for (fo, p, w) in cols { let _ = write!(b, " [ {fo} {p} :"); for i in w { let _ = write!(b, " {}", i.0); } b.push_str(" ]"); }
++}
++impl World {
++    pub fn dump(&self, b: &mut String) {
++        let _ = write!(b, "w {} {} {} {} {} {}", self.focused_output, self.next_origin, self.origin_revision, self.config.gap, self.config.default_column_width, self.config.column_widths.len());
++        match self.last_open { Some((i, x)) => { let _ = write!(b, " {} {x}", i.0); } None => b.push_str(" -") }
++        b.push_str(" |"); for i in &self.unplaced { let _ = write!(b, " {}", i.0); } b.push('\n');
++        for out in &self.outputs {
++            let _ = write!(b, "o {}", out.id.0); rc(b, out.area); rc(b, out.usable); let _ = writeln!(b, " {}", out.active);
++            for ws in &out.workspaces {
++                let _ = write!(b, "s {}", ws.focused); o(b, ws.origin);
++                match ws.adoption { Some(t) => { let _ = write!(b, " {} {}", t.origin, t.index); } None => b.push_str(" -") }
++                o(b, ws.view_mark); let _ = write!(b, " {}", ws.view_x); f(b, ws.floating_focused);
++                columns(b, ws.columns.iter().map(|c| (c.focused, c.preset, c.windows.as_slice())));
++                b.push_str(" |"); for i in &ws.floating { let _ = write!(b, " {}", i.0); } b.push('\n');
++            }
++        }
++        for (id, info) in self.windows() {
++            let w = &self.windows[&id];
++            let _ = write!(b, "n {} {} {}", id.0, info.app_id, info.title);
++            for s in [info.hints.min, info.hints.max, w.learned_min, w.drawn] { sz(b, Some(s)); }
++            o(b, info.parent.map(|p| p.0)); o(b, w.fullscreen.map(|x| x.view_x)); o(b, w.maximized.map(|x| x.view_x));
++            match w.floating {
++                Some(fl) => {
++                    match fl.anchor { Some(a) => { let _ = write!(b, " {} {}{}{}", a.point.x, a.point.y, al(a.x), al(a.y)); } None => b.push_str(" -") }
++                    sz(b, fl.request); o(b, fl.preset);
++                }
++                None => b.push_str(" -"),
++            }
++            if let Some(g) = self.floating_geometry(id) { let _ = write!(b, " {}", g.output.0); rc(b, g.rect); sz(b, g.requested); }
++            if let Some(a) = self.window_workspace(id) { let _ = write!(b, " {} {}", a.0.0, a.1); o(b, a.2); }
++            if let Some(a) = self.window_column(id) { o(b, a.0); let _ = write!(b, " {}", a.1); }
++            b.push('\n');
++        }
++        let a = self.arrange();
++        b.push('a'); o(b, a.focused.map(|i| i.0)); o(b, a.focused_output.map(|i| i.0)); b.push('\n');
++        for p in &a.placements {
++            let _ = write!(b, "p {} {}", p.id.0, p.output.0); rc(b, p.rect);
++            for v in [p.visible, p.fullscreen, p.maximized, p.floating] { f(b, v); }
++            sz(b, p.requested); b.push('\n');
++        }
++        let (mut cols, mut counts) = (Vec::new(), Vec::new());
++        for (id, _) in self.outputs() {
++            b.push('q'); o(b, self.fullscreen_on(id).map(|i| i.0)); o(b, self.maximized_on(id).map(|i| i.0));
++            if let Some(k) = self.workspaces(id) { let _ = write!(b, " {} {}", k.count, k.active); }
++            o(b, self.workspace_window_counts(id, &mut counts)); for n in &counts { let _ = write!(b, " {n}"); }
++            if let Some(s) = self.active_strip(id, &mut cols) { let _ = write!(b, " {}", s.workspace); o(b, s.focused); let _ = write!(b, " {} {}", s.view_x, s.view_width); }
++            for c in &cols { let _ = write!(b, " {} {} {} {}", c.x, c.width, c.windows, c.window.0); }
++            b.push('\n');
++        }
++        let _ = Slot::Floating { index: 0 };
++    }
++}
+diff -ru -x t a/crates/scoot-core/src/world/mod.rs b/crates/scoot-core/src/world/mod.rs
+--- a/crates/scoot-core/src/world/mod.rs	2026-12-23 19:35:59
++++ b/crates/scoot-core/src/world/mod.rs	2026-12-18 13:02:50
+@@ -12,6 +12,7 @@
+ mod actions;
+ mod arrange;
+ mod dialog_focus;
++pub mod dump;
+ mod events;
+ mod floating;
+ mod floating_move;

@@ -1,0 +1,15 @@
+namespace scoot.front
+
+priv fn wrong(words: Vec<str>) -> str needs { std.os.Libc, std.sys.Env, std.sys.Fs, scoot.keys.Xkb } {
+    try { let _ = asked(words)?; "" } catch { Failed { why, code } => "${code} ${why}" }
+}
+
+test "what follows a word of its own is named when it means nothing there" {
+    provide { std.sys.Host, std.os.Libc, scoot.keys.Xkb } {
+        // The first that is wrong, whatever stands behind it.
+        let first = wrong(["--print-default-config", "aaa", "bbb"])
+        assert first.starts_with("2 ") && first.contains("aaa") && !first.contains("bbb")
+        let second = wrong(["--print-default-config", "--write", "bbb"])
+        assert second.starts_with("2 ") && second.contains("bbb")
+    }
+}

@@ -1,0 +1,108 @@
+/// What libinput says of touchpads, tablets and keyboards beyond keys and
+/// pointers, and the lights we ask it for.
+namespace scoot.seatd
+
+struct More {
+    device: u64 = 0, has: u64 = 0, name: u64 = 0, vendor: u64 = 0, product: u64 = 0, node: u64 = 0, node_path: u64 = 0, node_done: u64 = 0, hold: u64 = 0, drop: u64 = 0, lights: u64 = 0
+    gesture: u64 = 0, time: u64 = 0, fingers: u64 = 0, cancelled: u64 = 0, dx: u64 = 0, dy: u64 = 0, scale: u64 = 0, turn: u64 = 0
+    pen: u64 = 0, tool: u64 = 0, x: u64 = 0, y: u64 = 0, near: u64 = 0, tip: u64 = 0, button: u64 = 0, button_state: u64 = 0
+    kind: u64 = 0, serial: u64 = 0, hardware: u64 = 0
+    // By the numbers of the tablet protocol's capabilities: tilt is 1.
+    can: [u64; 7] = [0; 7]
+    changed: [u64; 7] = [0; 7]
+    tilted_y: u64 = 0, pressure: u64 = 0, distance: u64 = 0, tilt_x: u64 = 0, tilt_y: u64 = 0, rotation: u64 = 0, slider: u64 = 0, wheel: u64 = 0, clicks: u64 = 0
+}
+
+// libinput's numbers.
+const KEYBOARD: i32 = 0
+const TABLET: i32 = 3
+
+fn More.of(i: u64, u: u64) -> More needs { scoot_gl.Loader, std.Unsafe } fails { NoSeat } {
+    More {
+        device: find(i, c"libinput_event_get_device")?, has: find(i, c"libinput_device_has_capability")?, name: find(i, c"libinput_device_get_name")?, vendor: find(i, c"libinput_device_get_id_vendor")?, product: find(i, c"libinput_device_get_id_product")?
+        node: find(i, c"libinput_device_get_udev_device")?, node_path: find(u, c"udev_device_get_syspath")?, node_done: find(u, c"udev_device_unref")?
+        hold: find(i, c"libinput_device_ref")?, drop: find(i, c"libinput_device_unref")?, lights: find(i, c"libinput_device_led_update")?
+        gesture: find(i, c"libinput_event_get_gesture_event")?, time: find(i, c"libinput_event_gesture_get_time_usec")?, fingers: find(i, c"libinput_event_gesture_get_finger_count")?, cancelled: find(i, c"libinput_event_gesture_get_cancelled")?
+        dx: find(i, c"libinput_event_gesture_get_dx")?, dy: find(i, c"libinput_event_gesture_get_dy")?, scale: find(i, c"libinput_event_gesture_get_scale")?, turn: find(i, c"libinput_event_gesture_get_angle_delta")?
+        pen: find(i, c"libinput_event_get_tablet_tool_event")?, tool: find(i, c"libinput_event_tablet_tool_get_tool")?, x: find(i, c"libinput_event_tablet_tool_get_x_transformed")?, y: find(i, c"libinput_event_tablet_tool_get_y_transformed")?
+        near: find(i, c"libinput_event_tablet_tool_get_proximity_state")?, tip: find(i, c"libinput_event_tablet_tool_get_tip_state")?, button: find(i, c"libinput_event_tablet_tool_get_button")?, button_state: find(i, c"libinput_event_tablet_tool_get_button_state")?
+        kind: find(i, c"libinput_tablet_tool_get_type")?, serial: find(i, c"libinput_tablet_tool_get_serial")?, hardware: find(i, c"libinput_tablet_tool_get_tool_id")?
+        can: [0, find(i, c"libinput_tablet_tool_has_tilt")?, find(i, c"libinput_tablet_tool_has_pressure")?, find(i, c"libinput_tablet_tool_has_distance")?, find(i, c"libinput_tablet_tool_has_rotation")?, find(i, c"libinput_tablet_tool_has_slider")?, find(i, c"libinput_tablet_tool_has_wheel")?]
+        changed: [0, find(i, c"libinput_event_tablet_tool_tilt_x_has_changed")?, find(i, c"libinput_event_tablet_tool_pressure_has_changed")?, find(i, c"libinput_event_tablet_tool_distance_has_changed")?, find(i, c"libinput_event_tablet_tool_rotation_has_changed")?, find(i, c"libinput_event_tablet_tool_slider_has_changed")?, find(i, c"libinput_event_tablet_tool_wheel_has_changed")?]
+        tilted_y: find(i, c"libinput_event_tablet_tool_tilt_y_has_changed")?, pressure: find(i, c"libinput_event_tablet_tool_get_pressure")?, distance: find(i, c"libinput_event_tablet_tool_get_distance")?
+        tilt_x: find(i, c"libinput_event_tablet_tool_get_tilt_x")?, tilt_y: find(i, c"libinput_event_tablet_tool_get_tilt_y")?, rotation: find(i, c"libinput_event_tablet_tool_get_rotation")?
+        slider: find(i, c"libinput_event_tablet_tool_get_slider_position")?, wheel: find(i, c"libinput_event_tablet_tool_get_wheel_delta")?, clicks: find(i, c"libinput_event_tablet_tool_get_wheel_delta_discrete")?
+    }
+}
+
+/// A device came or went. Keyboards are kept, for their lights.
+fn Seat.met(mut s: Seat, e: u64, came: bool) -> Option<scoot.input.Input> needs { Libs, std.Unsafe } {
+    let d = Libs.object(s.more.device, e)
+    if d == 0 { return .None }
+    if Libs.number_of(s.more.has, d, KEYBOARD) == 1 {
+        if came {
+            s.keyboards.push(Libs.object(s.more.hold, d))
+            let _ = Libs.number_of(s.more.lights, d, s.lit)
+        } else if s.keyboards.find_index({ k => k == d }) is .Some(i) {
+            let _ = s.keyboards.try_remove(i)
+            let _ = Libs.object(s.more.drop, d)
+        }
+    }
+    if Libs.number_of(s.more.has, d, TABLET) != 1 { return .None }
+    if !came { return .Some(.NoTablet { id: d }) }
+    let t = scoot.pen.Tablet { id: d, name: Libs.name(s.more.name, d).to_str() ?? "", vendor: Libs.code(s.more.vendor, d), product: Libs.code(s.more.product, d) }
+    let node = Libs.object(s.more.node, d)
+    if node != 0 {
+        t.path = Libs.name(s.more.node_path, node).to_str() ?? ""
+        let _ = Libs.object(s.more.node_done, node)
+    }
+    .Some(.Tablet { tablet: t })
+}
+
+/// Num, caps and scroll lock, as bits, on every keyboard; also on those that
+/// come later.
+pub fn Seat.light(mut s: Seat, lit: i32) needs { Libs } {
+    if s.lit == lit { return }
+    s.lit = lit
+    // Asleep they are not open. They come again with the seat.
+    if s.awake { for k in s.keyboards { let _ = Libs.number_of(s.more.lights, k, lit) } }
+}
+
+fn Seat.fingers(s: Seat, e: u64, what: i32) -> Option<scoot.input.Input> needs { Libs } {
+    let g = Libs.object(s.more.gesture, e)
+    let kind: scoot.gesture.What = if what <= 802 { .Swipe } else if what <= 805 { .Pinch } else { .Hold }
+    let step: scoot.gesture.Step = match what {
+        800 | 803 | 806 => .Begin { fingers: Libs.code(s.more.fingers, g) }
+        801 => .Move { dx: Libs.real(s.more.dx, g), dy: Libs.real(s.more.dy, g), scale: 1.0, turn: 0.0 }
+        804 => .Move { dx: Libs.real(s.more.dx, g), dy: Libs.real(s.more.dy, g), scale: Libs.real(s.more.scale, g), turn: Libs.real(s.more.turn, g) }
+        _ => .End { cancelled: Libs.number(s.more.cancelled, g) != 0 }
+    }
+    .Some(.Fingers { what: kind, step, time: (Libs.object(s.more.time, g) / 1000 & 0xffff_ffff).to_u32() })
+}
+
+fn Seat.pen(s: Seat, e: u64, what: i32, desk: scoot.world.Rect) -> Option<scoot.input.Input> needs { Libs } {
+    let p = Libs.object(s.more.pen, e)
+    let t = Libs.object(s.more.tool, p)
+    let tool = scoot.pen.Tool { kind: Libs.code(s.more.kind, t), serial: Libs.object(s.more.serial, t), hardware: Libs.object(s.more.hardware, t) }
+    for i in 1u32..7 { if Libs.number(s.more.can[i], t) != 0 { tool.can |= 1u32 << i } }
+    let how: scoot.pen.Act = match what {
+        601 => if Libs.number(s.more.near, p) == 1 { .Near { tablet: Libs.object(s.more.device, e), axes: s.axes(p) } } else { .Away }
+        602 => .Tip { down: Libs.number(s.more.tip, p) == 1 }
+        603 => .Button { button: Libs.code(s.more.button, p), down: Libs.number(s.more.button_state, p) == 1 }
+        _ => .Moved { axes: s.axes(p) }
+    }
+    .Some(.Pen { tool, x: desk.x0.to_f64() + Libs.real_of(s.more.x, p, desk.width().to_u32()), y: desk.y0.to_f64() + Libs.real_of(s.more.y, p, desk.height().to_u32()), how })
+}
+
+priv fn Seat.axes(s: Seat, p: u64) -> scoot.pen.Axes needs { Libs } {
+    let a = scoot.pen.Axes {}
+    for i in 1u32..7 { if Libs.number(s.more.changed[i], p) != 0 { a.which |= 1u32 << i } }
+    if Libs.number(s.more.tilted_y, p) != 0 { a.which |= scoot.pen.TILT }
+    if a.which & scoot.pen.PRESSURE != 0 { a.pressure = Libs.real(s.more.pressure, p) }
+    if a.which & scoot.pen.DISTANCE != 0 { a.distance = Libs.real(s.more.distance, p) }
+    if a.which & scoot.pen.TILT != 0 { a.tilt = [Libs.real(s.more.tilt_x, p), Libs.real(s.more.tilt_y, p)] }
+    if a.which & scoot.pen.ROTATION != 0 { a.rotation = Libs.real(s.more.rotation, p) }
+    if a.which & scoot.pen.SLIDER != 0 { a.slider = Libs.real(s.more.slider, p) }
+    if a.which & scoot.pen.WHEEL != 0 { a.wheel = Libs.real(s.more.wheel, p); a.clicks = Libs.number(s.more.clicks, p) }
+    a
+}

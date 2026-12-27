@@ -1,0 +1,50 @@
+/// Messages to greetd and from it, over a socket.
+namespace greet
+
+priv fn both_ends() -> (i32, i32) needs { scootkit.sys.Sys } fails { std.os.Errno } {
+    let both: [u8; 8] = [0; 8]
+    // SOCK_STREAM, not blocking, closed on exec.
+    let _ = scootkit.sys.Sys.socketpair(1, 1 | 0x80800, 0, mut both)?
+    (std.bytes.load_u32_le(both, 0).to_i32(), std.bytes.load_u32_le(both, 4).to_i32())
+}
+
+test "a request is its length and its words, however long" {
+    let out: Vec<u8> = []
+    for name in ["ann", "a\"\n".repeat(1000)] {
+        assert write(Talk.new(name.clone(), 1), .Create, mut out) && length(out)? == out.len() - HEADER
+        let doc = std.json.Cursor.new(out[HEADER..])
+        let _ = doc.next_field()?
+        assert doc.next_field()? is .Some(who) && who.value.as_str()? == name
+    }
+    assert !write(Talk.new("a".repeat(MAX_FRAME), 1), .Create, mut out)
+}
+
+test "what greetd says is put together from pieces, and its end is told from a cut" {
+    provide { std.os.Libc, scootkit.sys.Sys } {
+        let (us, greetd) = both_ends()?
+        let (inbox, frame) = (Inbox {}, Vec<u8>.new())
+        let body = r##"{"type":"success"}"##
+        frame.push_u32_le(body.len().to_u32())
+        frame.push_str(body)
+        assert inbox.take(us, 0) is .More
+        for i in 0..frame.len() {
+            assert send(greetd, frame[i..i + 1], 0) == ""
+            let got = inbox.take(us, 0)
+            assert if i + 1 < frame.len() { got is .More } else { got is .Reply(.Success) }
+        }
+        // Two at once are taken one by one.
+        assert send(greetd, frame, 0) == "" && send(greetd, frame, 0) == "" && send(greetd, frame[..7], 0) == ""
+        for _ in 0..2 {
+            assert inbox.take(us, 0) is .More
+            assert inbox.take(us, 0) is .Reply(.Success)
+        }
+        std.os.close_quiet(std.os.from_raw(greetd))
+        let _ = inbox.take(us, 0)
+        let _ = inbox.take(us, 0)
+        assert inbox.take(us, 0) is .Lost("greetd's connection ended inside a frame")
+        let fresh = Inbox {}
+        assert fresh.take(us, 0) is .Lost("greetd closed the connection")
+        assert send(us, frame, 0) != ""
+        std.os.close_quiet(std.os.from_raw(us))
+    }
+}

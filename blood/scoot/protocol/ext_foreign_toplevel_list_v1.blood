@@ -1,0 +1,84 @@
+// Made from xml/ext-foreign-toplevel-list-v1.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.ext_foreign_toplevel_list_v1
+
+pub const VERSION: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Stop
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Stop
+        1 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_toplevel(mut out: scoot.wire.Out, to: scoot.wire.To, toplevel: u32) {
+    out.begin(to.id, 0)
+    out.uint(toplevel)
+    out.end()
+}
+
+pub fn send_finished(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 1)
+    out.end()
+}
+
+namespace scoot.ext_foreign_toplevel_handle_v1
+
+pub const VERSION: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_closed(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 0)
+    out.end()
+}
+
+pub fn send_done(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 1)
+    out.end()
+}
+
+pub fn send_title(mut out: scoot.wire.Out, to: scoot.wire.To, title: [u8]) {
+    out.begin(to.id, 2)
+    out.text(title)
+    out.end()
+}
+
+pub fn send_app_id(mut out: scoot.wire.Out, to: scoot.wire.To, app_id: [u8]) {
+    out.begin(to.id, 3)
+    out.text(app_id)
+    out.end()
+}
+
+pub fn send_identifier(mut out: scoot.wire.Out, to: scoot.wire.To, identifier: [u8]) {
+    out.begin(to.id, 4)
+    out.text(identifier)
+    out.end()
+}

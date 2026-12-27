@@ -1,0 +1,307 @@
+/// The command line. No answer is ever taken from it: any user of the machine can
+/// read it. A word that may be one is not repeated either.
+namespace greet
+
+const HELP: str = r##"scootgreet: a greeter for greetd
+
+Usage:
+  scootgreet login --user USER [--session NAME] [--answers-fd N]
+                   [--max-attempts N]
+  scootgreet session [--cage PATH] [--greeter PATH] [--config FILE]
+                     [--log FILE] [--journal SOCKET] [--parent PID]
+  scootgreet greet [--config FILE]
+  scootgreet --help | --version
+
+login   Log USER in through greetd ($GREETD_SOCK), headless. Every PAM
+        prompt is answered with the next line of stdin, or of file
+        descriptor N with --answers-fd. Answers are never accepted on
+        the command line. After a refusal it waits (1 s, doubling to
+        16 s) and tries again with the next lines, until an attempt
+        succeeds, the answers run out, PAM refuses without asking
+        anything, or N attempts were made.
+
+session Run the graphical login screen under cage and watch it. When it
+        does not start, stops answering or exits without a login, stop
+        it, say why on the console and in the log, and exit non-zero.
+        The scootgreet-greeter script runs this, and a text login after
+        any failure: set that script as greetd's command, not this.
+
+greet   The login screen itself, a full-screen window on every output of
+        the compositor it is started in. session runs it; started by
+        hand it needs $GREETD_SOCK and $WAYLAND_DISPLAY, and shows how
+        a setting looks. A setting it cannot use keeps its default and
+        is named on the screen and in the log.
+
+Options for login:
+  --user USER        the account to log in (required)
+  --session NAME     the session to start: wayland-sessions/NAME.desktop
+                     under $XDG_DATA_DIRS (default: scoot)
+  --answers-fd N     read answers from inherited file descriptor N
+                     (a pipe, a socket or a file), not stdin
+  --max-attempts N   at most N login attempts, 1 to 100 (default: 3)
+
+Options for session (every PATH, FILE and SOCKET is absolute):
+  --cage PATH        the cage program (default: /usr/bin/cage)
+  --greeter PATH     the login screen (default: this program)
+  --config FILE      the settings, startup-timeout among them
+                     (default: /etc/scoot/greet.toml)
+  --log FILE         where each failure is noted
+                     (default: /var/lib/scootgreet/fallback.log)
+  --journal SOCKET   journald's stream socket: the login screen's stderr
+                     and each failure go there as `scootgreet` when it
+                     answers (default: /run/systemd/journal/stdout)
+  --parent PID       do nothing unless PID started this; the script's own
+                     pid, so that no login screen outlives it
+
+Options for greet:
+  --config FILE      the settings (default: /etc/scoot/greet.toml)
+
+  -h, --help         this text
+  -V, --version      the version
+
+Exit status of login:
+  0  greetd accepted the session; it starts when scootgreet exits
+  1  the login failed; nothing was started
+  2  a usage or setup error, no answer on input, or an unusable
+     answer (too long, not UTF-8, a NUL byte)
+  3  the connection broke after the session was requested; greetd may
+     or may not start it
+
+Exit status of session:
+  0  greetd accepted a session; it starts when scootgreet exits
+  1  the login screen failed; a text login should follow
+  2  a usage error
+
+Exit status of greet:
+  0  greetd accepted a session; it starts when scootgreet exits
+  1  the screen ended without a login
+  2  a usage or setup error: no compositor, no greetd, no session
+
+Docs: https://www.scoot.sh/scootgreet/login/
+"##
+
+@derive(Eq, Show)
+pub struct Asked {
+    pub user: str = ""
+    pub session: str = ""
+    pub answers: Option<u32> = .None
+    pub most: u32 = 3
+}
+
+@derive(Eq, Show)
+pub enum Command {
+    Help, Version
+    Login(Asked)
+    Session(Watched)
+    /// The settings' file.
+    Greet(str)
+    /// What `session` and `greet` start this program as; in no help text.
+    Cage(Hull)
+    /// Not for people: what the supervisor has a process of its own do.
+    Diary { path: str, text: str }
+    Reader { parent: i32, argv: Vec<str> }
+}
+
+
+priv const NO_COMMAND: str = "unknown command; the commands are `login`, `session` and `greet`"
+priv const LOGIN_TAKES: str = "login takes --user, --session, --answers-fd and --max-attempts"
+
+pub fn command(a: [str]) -> Command fails { Useless } {
+    try { command_of(a)? } catch {
+        Helped {} => .Help
+        Useless { why } => fail Useless { why }
+    }
+}
+
+priv fn command_of(a: [str]) -> Command fails { Useless, Helped } {
+    if a.len() == 0 { fail Useless { why: "no command; try `scootgreet --help`" } }
+    match a[0] {
+        "-h" | "--help" => .Help
+        "-V" | "--version" => .Version
+        "login" => .Login(asked(a[1..])?)
+        "session" => .Session(watched(a[1..])?)
+        "greet" => .Greet(settings_file(a[1..])?)
+        "run-cage" => .Cage(stage(a[1..])?)
+        "write-log" => {
+            if a.len() != 3 { fail Useless { why: NO_COMMAND } }
+            .Diary { path: a[1].clone(), text: a[2].clone() }
+        }
+        "run-screen-reader" => {
+            let parent = if a.len() > 2 && a[2] != "" { number(a[1]) ?? 0 } else { 0 }
+            if parent == 0 { fail Useless { why: NO_COMMAND } }
+            .Reader { parent: parent.to_i32(), argv: a[2..].to_vec() }
+        }
+        _ => fail if a[0].starts_with("-") { unknown(a[0], LOGIN_TAKES) } else { Useless { why: NO_COMMAND } }
+    }
+}
+
+@derive(std.FromName)
+priv enum ForLogin {
+    @std.Name(text: "--user") User
+    @std.Name(text: "--session") Session
+    @std.Name(text: "--answers-fd") AnswersFd
+    @std.Name(text: "--max-attempts") MaxAttempts
+}
+
+priv fn asked(a: [str]) -> Asked fails { Useless, Helped } {
+    let asked = Asked {}
+    let user: Option<str> = .None
+    let f = Flags { words: a.to_vec() }
+    while f.next<ForLogin>({ x => unknown(x, LOGIN_TAKES) })? is .Some((flag, value)) {
+        match flag {
+            .User => user = .Some(value)
+            .Session => asked.session = value
+            .AnswersFd => {
+                let n = number(value) ?? 0xffff_ffff
+                if n > 0x7fff_ffff { fail Useless { why: "--answers-fd `${value}` is not a file descriptor" } }
+                asked.answers = .Some(n)
+            }
+            .MaxAttempts => {
+                asked.most = number(value) ?? 0
+                if asked.most < 1 || asked.most > 100 { fail Useless { why: "--max-attempts `${value}` is not a number from 1 to 100" } }
+            }
+        }
+        f.once()?
+    }
+    asked.user = user ?? fail Useless { why: "login needs --user USER" }
+    if asked.user == "" { fail Useless { why: "--user is empty" } }
+    asked
+}
+
+/// What `session` watches over. Every path is absolute: the environment greetd
+/// gives is no place to look a program up in.
+@derive(Eq, Show)
+pub struct Watched {
+    pub cage: str = "/usr/bin/cage"
+    /// The login screen; "" is this program.
+    pub greeter: str = ""
+    pub config: str = CONFIG
+    pub log: str = "/var/lib/scootgreet/fallback.log"
+    pub journal: str = "/run/systemd/journal/stdout"
+    /// Whoever must have started this; 0 is anyone.
+    pub parent: i32 = 0
+}
+
+priv const CONFIG: str = "/etc/scoot/greet.toml"
+
+@derive(std.FromName)
+priv enum ForSession {
+    @std.Name(text: "--cage") Cage
+    @std.Name(text: "--greeter") Greeter
+    @std.Name(text: "--config") Config
+    @std.Name(text: "--log") Log
+    @std.Name(text: "--journal") Journal
+    @std.Name(text: "--parent") Parent
+}
+
+priv fn watched(a: [str]) -> Watched fails { Useless, Helped } {
+    let w = Watched {}
+    let f = Flags { words: a.to_vec() }
+    while f.next<ForSession>({ x => Useless { why: "unknown flag `${x}`; session takes --cage, --greeter, --config, --log and --parent" } })? is .Some((flag, value)) {
+        match flag {
+            .Cage => w.cage = absolute(value, f.flag)?
+            .Greeter => w.greeter = absolute(value, f.flag)?
+            .Config => w.config = absolute(value, f.flag)?
+            .Log => w.log = absolute(value, f.flag)?
+            .Journal => w.journal = absolute(value, f.flag)?
+            .Parent => {
+                let n = number(value) ?? 0
+                if n == 0 || n > 0x7fff_ffff { fail Useless { why: "--parent needs a process id" } }
+                w.parent = n.to_i32()
+            }
+        }
+        f.once()?
+    }
+    w
+}
+
+@derive(std.FromName)
+priv enum ForGreet { @std.Name(text: "--config") Config }
+
+priv fn settings_file(a: [str]) -> str fails { Useless, Helped } {
+    let config = CONFIG.clone()
+    let f = Flags { words: a.to_vec() }
+    while f.next<ForGreet>({ x => Useless { why: "unknown flag `${x}`; greet takes --config" } })? is .Some((flag, value)) {
+        match flag { .Config => config = absolute(value, f.flag)? }
+        f.once()?
+    }
+    config
+}
+
+/// `run-cage PARENT CAGE GREETER CONFIG`.
+@derive(Eq, Show)
+pub struct Hull {
+    pub parent: i32
+    pub cage: str
+    pub greeter: str
+    pub config: str
+}
+
+priv fn stage(a: [str]) -> Hull fails { Useless } {
+    if a.len() != 4 { fail Useless { why: NO_COMMAND } }
+    let parent = number(a[0]) ?? 0
+    if parent == 0 { fail Useless { why: NO_COMMAND } }
+    Hull { parent: parent.to_i32(), cage: absolute(a[1], "--cage")?, greeter: absolute(a[2], "--greeter")?, config: absolute(a[3], "--config")? }
+}
+
+// One flag after another, each with its value after `=` or as the next word.
+
+/// A number, if `d` is one and nothing else. Rust lets a plus stand before it.
+priv fn number(d: [u8]) -> Option<u32> {
+    let n: u64 = 0
+    let from: u64 = if d.len() > 0 && d[0] == '+' { 1 } else { 0 }
+    if d.len() == from { return .None }
+    for c in d[from..] {
+        if c < '0' || c > '9' { return .None }
+        n = n * 10 + (c - '0').to_u64()
+        if n > 0xffff_ffff { return .None }
+    }
+    .Some(n.to_u32())
+}
+
+/// `--help` was among the flags: no fault, but the end of reading.
+priv struct Helped {}
+
+/// The flags after a command, taken one by one.
+priv struct Flags {
+    words: Vec<str>
+    at: u64 = 0
+    /// The one taken last, and those before it.
+    flag: str = ""
+    given: Vec<str> = []
+}
+
+/// The next flag, by the names of `T`, with its value.
+priv fn Flags.next<T: std.FromName>(mut f: Flags, unknown: fn(str) -> Useless) -> Option<(T, str)> fails { Useless, Helped } {
+    if f.at == f.words.len() { return .None }
+    let word = f.words[f.at].clone()
+    f.at += 1
+    if !word.starts_with("-") { fail Useless { why: "unexpected argument (not shown); scootgreet takes only flags after the command, and answers go on stdin or --answers-fd" } }
+    let d: [u8] = word
+    f.flag = word[..if word.starts_with("--") { d.find_byte(0, d.len(), '=') } else { d.len() }].clone()
+    if f.flag == "-h" || f.flag == "--help" { fail Helped {} }
+    let .Some(flag) = T.from_name(f.flag) else { fail unknown(f.flag) }
+    if word.len() > f.flag.len() { return .Some((flag, word[f.flag.len() + 1..].clone())) }
+    if f.at == f.words.len() { fail Useless { why: "${f.flag} needs a value" } }
+    f.at += 1
+    .Some((flag, f.words[f.at - 1].clone()))
+}
+
+/// Refuses a second of the flag taken last. For after its value was looked at:
+/// what is wrong with that is told first.
+priv fn Flags.once(mut f: Flags) fails { Useless } {
+    if f.given.contains(f.flag) { fail Useless { why: "${f.flag} given twice" } }
+    f.given.push(f.flag.clone())
+}
+
+priv fn absolute(path: str, flag: str) -> str fails { Useless } { if path.starts_with("/") { path.clone() } else { fail Useless { why: "${flag} needs an absolute path" } } }
+
+/// Nothing after an `=` is repeated: it may be an answer.
+priv fn unknown(word: str, takes: str) -> Useless {
+    let d: [u8] = word
+    let flag = word[..d.find_byte(0, d.len(), '=')].clone()
+    for x in ANSWERS { if flag.starts_with(x) { return Useless { why: "`${flag}`: answers are never taken on the command line (any local user can read it); give them one per line on stdin or --answers-fd" } } }
+    Useless { why: "unknown flag `${flag}`; ${takes}" }
+}
+
+priv const ANSWERS: [str; 6] = ["--pass", "--answer", "--secret", "--otp", "--pin", "--token"]

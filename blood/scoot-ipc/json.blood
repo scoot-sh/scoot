@@ -1,0 +1,136 @@
+/// How a type of the protocol is JSON. A type says it once, by its fields and
+/// what stands beside them; `derive.blood` makes the rest: writing, reading and
+/// the words of a refusal, as serde does them on the Rust side.
+namespace ipc
+
+/// What a type's own text does not say of its JSON.
+///
+/// - `tag`: on an enum: it is an object, and this member names the variant.
+///   Without it an enum is the name alone.
+/// - `inner`: on an enum with a tag: it stands within another's object.
+/// - `null`: nothing is written as null, not left out.
+/// - `must`: has to be there, though it may be null.
+/// - `omit_empty`: left out while it is empty.
+/// - `says`: what a refusal calls it, where Rust has another name for it.
+pub struct JsonAttrs {
+    pub tag: str = ""
+    pub inner: bool = false
+    pub null: bool = false
+    pub must: bool = false
+    pub omit_empty: bool = false
+    pub says: str = ""
+}
+
+/// A field with a default may be left out, an `Option` too, any other must be
+/// there. A variant's payload with names is its members; one without a name is
+/// a struct whose members stand beside the tag.
+@deriver(
+    ipc.derive_json,
+    attrs: ipc.JsonAttrs,
+    uses: [
+        std.Option, ipc.Hit, ipc.Walk, ipc.walk_over, ipc.walk_next, ipc.walk_finish, ipc.taken, ipc.tagged, ipc.one_of, ipc.no_more,
+        ipc.put_text, ipc.put_member, ipc.put_unless_nothing, ipc.put_object, ipc.put_word,
+    ],
+)
+pub trait Json {
+    /// Appends the whole value.
+    fn put(x: Self, mut out: std.bytes.Bytes)
+    /// Appends its members to an object that is open.
+    fn members(_x: Self, mut _out: std.bytes.Bytes) {}
+    /// `skip` elements of an array are read already. `says` is what a refusal
+    /// calls the value, or empty for its own name.
+    fn read(node: std.json.DocNode, skip: u64, says: str) -> Self fails { Wrong }
+    /// Whether a member with this value can be left out.
+    fn nothing(_x: Self) -> bool { false }
+}
+
+/// The names of an enum's variants on the wire, in order.
+@deriver(ipc.derive_word, uses: [std.Option, ipc.same])
+pub trait Word {
+    fn name(x: Self) -> str from {}
+    fn words() -> Vec<str>
+    fn find(name: [u8]) -> Option<u64>
+    /// The variant at a place; nothing for one that holds something.
+    fn at(i: u64) -> Option<Self>
+}
+
+pub fn same(a: [u8], b: str) -> bool { a.eq(b) }
+
+/// The variant a word names.
+pub fn word_of<T: Word>(name: str) -> Option<T> {
+    let .Some(i) = Word.find<T>(std.bytes.of_str(name)) else { return .None }
+    Word.at<T>(i)
+}
+
+pub fn put_member<T: Json>(mut out: std.bytes.Bytes, name: str, x: T) {
+    key(mut out, name)
+    Json.put(x, mut out)
+}
+
+pub fn put_unless_nothing<T: Json>(mut out: std.bytes.Bytes, name: str, x: T) { if !Json.nothing(x) { put_member(mut out, name, x) } }
+
+pub fn put_object<T: Json>(mut out: std.bytes.Bytes, x: T) {
+    out.push_byte('{')
+    Json.members(x, mut out)
+    out.push_byte('}')
+}
+
+pub fn put_word<T: Word>(mut out: std.bytes.Bytes, x: T) { std.json.push_str(mut out, Word.name(x)) }
+
+impl Json for str {
+    fn put(x: str, mut out: std.bytes.Bytes) { std.json.push_str(mut out, x) }
+    fn read(node: std.json.DocNode, _skip: u64, _says: str) -> str fails { Wrong } { text(node)? }
+    fn nothing(x: str) -> bool { x.is_empty() }
+}
+
+impl Json for bool {
+    fn put(x: bool, mut out: std.bytes.Bytes) { out.push_str(if x { "true" } else { "false" }) }
+    fn read(node: std.json.DocNode, _skip: u64, _says: str) -> bool fails { Wrong } { truth(node)? }
+}
+
+/// Rust has two types for it, which a refusal tells apart: `says` is "usize"
+/// for a place or a number of things.
+impl Json for u64 {
+    fn put(x: u64, mut out: std.bytes.Bytes) { out.push_u64(x) }
+    fn read(node: std.json.DocNode, _skip: u64, says: str) -> u64 fails { Wrong } { under(node, std.u64.MAX, if says.is_empty() { "u64" } else { says })? }
+}
+
+impl Json for u32 {
+    fn put(x: u32, mut out: std.bytes.Bytes) { out.push_u64(x.to_u64()) }
+    fn read(node: std.json.DocNode, _skip: u64, _says: str) -> u32 fails { Wrong } { under(node, 0xffff_ffff, "u32")?.to_u32() }
+}
+
+impl Json for i32 {
+    fn put(x: i32, mut out: std.bytes.Bytes) { out.push_i64(x.to_i64()) }
+    fn read(node: std.json.DocNode, _skip: u64, _says: str) -> i32 fails { Wrong } { int(node)? }
+}
+
+impl Json for f64 {
+    fn put(x: f64, mut out: std.bytes.Bytes) { push_float(mut out, x) }
+    fn read(node: std.json.DocNode, _skip: u64, _says: str) -> f64 fails { Wrong } { float(node)? }
+}
+
+impl<T: Json> Json for Option<T> {
+    fn put(x: Option<T>, mut out: std.bytes.Bytes) { if x is .Some(v) { Json.put(v, mut out) } else { out.push_str("null") } }
+    fn read(node: std.json.DocNode, _skip: u64, says: str) -> Option<T> fails { Wrong } { if node.is_null() { .None } else { .Some(Json.read(node, 0, says)?) } }
+    fn nothing(x: Option<T>) -> bool { x is .None }
+}
+
+impl<T: Json> Json for Vec<T> {
+    fn put(x: Vec<T>, mut out: std.bytes.Bytes) {
+        out.push_byte('[')
+        for i in 0..x.len() {
+            if i > 0 { out.push_byte(',') }
+            Json.put(x[i], mut out)
+        }
+        out.push_byte(']')
+    }
+    fn read(node: std.json.DocNode, _skip: u64, says: str) -> Vec<T> fails { Wrong } {
+        if !node.is_array() { fail Wrong { why: "invalid type: ${found(node)}, expected a sequence" } }
+        let it = node.elems()
+        let out: Vec<T> = []
+        while it.next(node) is .Some(e) { out.push(Json.read(e, 0, says)?) }
+        out
+    }
+    fn nothing(x: Vec<T>) -> bool { x.is_empty() }
+}

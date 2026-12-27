@@ -1,0 +1,55 @@
+namespace scootbar.drawings
+
+const WHITE: scootkit.tile.Color = scootkit.tile.Color { r: 255, g: 255, b: 255 }
+const ALL: scootkit.tile.Span = scootkit.tile.Span { lo: 0, hi: 40 }
+
+priv fn blue(width: u32, height: u32) -> scootbar.tray_icon.Icon {
+    let pixels: Vec<u8> = []
+    for _ in 0..width * height { pixels.push_bytes([200, 0, 0, 255]) }
+    scootbar.tray_icon.Icon { width, height, pixels }
+}
+
+test "paths take the bar's color, pictures keep theirs" {
+    let a = Drawings.none()
+    let square = a.add("M0 0H24V24H0z")?
+    let photo = a.picture("clock.icon-image", "/a.png")
+    let t = scootkit.tile.Tile.new()
+    t.aim(ALL, 20)
+    scootkit.depth.clear(mut t)
+    a.draw(mut t, photo, 10, 2, 20, WHITE, ALL)
+    // It was never read.
+    assert t.pixel(5, 9) == 0
+    a.pictures[0].whole = .Some(blue(30, 15))
+    a.draw(mut t, photo, 10, 2, 20, WHITE, ALL)
+    a.draw(mut t, square, 10, 20, 20, WHITE, ALL)
+    // Twice as wide as high: half the rows, in the middle.
+    assert t.pixel(5, 9) == 0xff0000c8 && t.pixel(5, 6) == 0 && t.pixel(12, 9) == 0 && t.pixel(25, 6) == 0xffffffff
+    a.draw(mut t, 7, 10, 0, 20, WHITE, ALL)
+    a.draw(mut t, photo + 1, 10, 0, 20, WHITE, ALL)
+    assert t.pixel(0, 9) == 0
+}
+
+test "each size of each picture is fitted once, and not many are kept" {
+    let a = Drawings.none()
+    for n in 0..3u32 {
+        let _ = a.picture("k", "/${n}.png")
+        a.pictures[n.to_u64()].whole = .Some(blue(n + 1, 1))
+    }
+    let t = scootkit.tile.Tile.new()
+    t.aim(ALL, 20)
+    for side in 1..9i64 { for n in 0..3u32 { for _ in 0..2u32 { a.draw(mut t, PICTURES + n, side, 0, 20, WHITE, ALL) } } }
+    assert a.scaled.len() == 12 && a.scaled[0].1.width == 5
+}
+
+test "the same settings with another picture in the file are not the same" {
+    let a = Drawings.none()
+    let _ = a.picture("k", "/a.png")
+    let b = a.clone()
+    a.pictures[0].whole = .Some(blue(2, 2))
+    assert a != b
+    b.pictures[0].whole = .Some(blue(2, 2))
+    let t = scootkit.tile.Tile.new()
+    t.aim(ALL, 20)
+    b.draw(mut t, PICTURES, 5, 0, 20, WHITE, ALL)
+    assert a == b
+}

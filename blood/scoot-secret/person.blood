@@ -1,0 +1,68 @@
+/// Whose password it is, and that no one can look into the process that holds
+/// it.
+namespace secret.person
+
+pub extern service Calls {
+    fn setrlimit(what: i32, @ptr limits: [u64]) -> i32 fails { std.os.Errno } = "setrlimit"
+    fn getuid() -> u32 = "getuid"
+    fn getpwuid_r(uid: u32, @ptr mut entry: [u64], @ptr mut text: [u8], size: std.ffi.CSize, @ptr mut found: [u64]) -> i32 = "getpwuid_r"
+}
+
+priv fn warn(text: str) needs { std.os.Libc } { std.os.write_stderr(std.bytes.of_str("scootlock: ${text}\n")) }
+
+/// No core dump, and no other process of this user may read the memory.
+pub fn harden() needs { std.os.Libc, scootkit.sys.Sys, Calls } {
+    let hidden = try { scootkit.sys.Sys.prctl(4, 0, 0, 0, 0)?; "" } catch { std.os.Errno { code } => std.os.Errno.message(std.os.Errno { code }) }
+    if hidden != "" { warn("cannot make the process undumpable: ${hidden}") }
+    let none: [u64; 2] = [0, 0]
+    let capped = try { Calls.setrlimit(4, none)?; "" } catch { std.os.Errno { code } => std.os.Errno.message(std.os.Errno { code }) }
+    if capped != "" { warn("cannot turn core dumps off: ${capped}") }
+}
+
+pub struct Person {
+    pub login: str
+    /// The full name, or the login where there is none.
+    pub name: str
+}
+
+pub struct Nobody { pub why: str }
+
+/// Who this process runs as.
+pub fn Person.find() -> Person needs { scootkit.sys.Sys, Calls } fails { Nobody } { account(Calls.getuid(), 1024)? }
+
+/// The list is given `room` bytes, and more when it asks.
+priv fn account(uid: u32, room: u64) -> Person needs { scootkit.sys.Sys, Calls } fails { Nobody } {
+    let size = room
+    loop {
+        let text = Vec.zeroed_u8(size)
+        // struct passwd: name, password, uid and gid, full name, home, shell.
+        let entry: [u64; 8] = [0; 8]
+        let found: [u64; 1] = [0]
+        let code = Calls.getpwuid_r(uid, mut entry, mut text, std.ffi.CSize.from_u64(size), mut found)
+        if code == 34 && size < 1 << 20 { size *= 2; continue }
+        if code != 0 { fail Nobody { why: "getpwuid_r(${uid}) failed: ${std.os.Errno.message(std.os.Errno { code })}" } }
+        if found[0] == 0 { fail Nobody { why: "no account for uid ${uid}" } }
+        let base = scootkit.sys.address_of(text)
+        let .Some(p) = named(text_at(text, base, entry[0]), text_at(text, base, entry[3])) else { fail Nobody { why: "the account for uid ${uid} has no name" } }
+        return p
+    }
+}
+
+/// `full` is what the list has beside the login: the name, then other things.
+priv fn named(login: [u8], full: [u8]) -> Option<Person> {
+    if login.len() == 0 { return .None }
+    let end: u64 = 0
+    while end < full.len() && full[end] != ',' { end += 1 }
+    let shown = secret.words.name(full[0..end])
+    let login_text = std.text.from_utf8_lossy(login)
+    .Some(Person { login: login_text.clone(), name: if shown == "" { login_text } else { shown } })
+}
+
+/// The C string at `address`, inside `text` that lies at `base`.
+priv fn text_at(text: [u8], base: u64, address: u64) -> [u8] from { text } {
+    if address < base || address - base >= text.len() { return text[0..0] }
+    let from = address - base
+    let to = from
+    while to < text.len() && text[to] != 0 { to += 1 }
+    text[from..to]
+}

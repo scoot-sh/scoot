@@ -1,0 +1,63 @@
+/// The part of a surface that is the bar: where it takes clicks, and where
+/// nothing shows through. In logical pixels.
+namespace scootbar.region
+
+@derive(Copy, Eq)
+pub struct Area {
+    pub x: i64
+    pub y: i64
+    pub width: i64
+    pub height: i64
+}
+
+/// How far in row `y` of a corner the first pixel is that is drawn at all.
+priv fn cut(radius: i64, y: i64) -> i64 {
+    let r = radius.to_f64()
+    let dy = r - (y.to_f64() + 0.5)
+    let across = (r + 0.5) * (r + 0.5) - dy * dy
+    let inset = (r - (if across > 0.0 { across.sqrt() } else { 0.0 }) - 0.5).ceil()
+    std.num.max(std.num.min(inset.to_i64(), radius), 0)
+}
+
+/// Adds the areas that make up `whole` with its corners cut round.
+pub fn add_rounded(whole: Area, radius: i64, mut out: Vec<Area>) {
+    if whole.width <= 0 || whole.height <= 0 { return }
+    let r = std.num.min(radius, std.num.min(whole.width / 2, whole.height / 2))
+    if whole.height > 2 * r { out.push(Area { x: whole.x, y: whole.y + r, width: whole.width, height: whole.height - 2 * r }) }
+    let y: i64 = 0
+    while y < r {
+        let by = cut(r, y)
+        let rows: i64 = 1
+        while y + rows < r && cut(r, y + rows) == by { rows += 1 }
+        out.push(Area { x: whole.x + by, y: whole.y + y, width: whole.width - 2 * by, height: rows })
+        out.push(Area { x: whole.x + by, y: whole.y + whole.height - y - rows, width: whole.width - 2 * by, height: rows })
+        y += rows
+    }
+}
+
+/// Where the bar on `o` takes clicks: never its shadow, nor between capsules.
+/// Nothing is added where that is all of its surface.
+pub fn clicks(o: scootbar.screen.Screen, look: scootbar.style.Look, mut out: Vec<Area>) {
+    let beyond = o.beyond(look)
+    let tall = std.num.max(o.height - beyond.top - beyond.bottom, 1)
+    if look.form == .Span {
+        if look.radius == 0 && look.shadow == .None { return }
+        add_rounded(Area { x: beyond.left, y: beyond.top, width: std.num.max(o.width - beyond.left - beyond.right, 1), height: tall }, look.radius, mut out)
+        return
+    }
+    for g in o.grounds {
+        if g.hi <= g.lo { continue }
+        let x = g.lo * o.width / o.device_width
+        let end = std.num.min((g.hi * o.width + o.device_width - 1) / o.device_width, o.width)
+        add_rounded(Area { x, y: beyond.top, width: end - x, height: tall }, look.radius, mut out)
+    }
+}
+
+/// Where nothing shows through it: all but the corners, or nowhere.
+pub fn solid(o: scootbar.screen.Screen, look: scootbar.style.Look, mut out: Vec<Area>) {
+    if look.form != .Span || look.shadow != .None || look.alpha < 255 { return }
+    if look.radius == 0 { return out.push(Area { x: 0, y: 0, width: o.width, height: o.height }) }
+    let by = std.num.min(look.radius + 1, std.num.min(o.width / 2, o.height / 2))
+    out.push(Area { x: 0, y: by, width: o.width, height: o.height - 2 * by })
+    out.push(Area { x: by, y: 0, width: o.width - 2 * by, height: o.height })
+}

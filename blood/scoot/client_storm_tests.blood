@@ -1,0 +1,27 @@
+/// Longer walks of model_tests.blood, each drawn from a number, for the night:
+/// see bench/order-storms.sh.
+namespace scoot.world
+
+/// These, or with STORM=N or STORM=FROM-TO those.
+priv fn plays(few: [u64]) -> Vec<u64> needs { std.sys.Env } {
+    let said = std.sys.Env.var("STORM") ?? ""
+    if said == "" { return few.to_vec() }
+    let ends = said.split("-")
+    let from = std.text.parse_u64(ends[0]) ?? 0
+    let to = if ends.len() < 2 { from } else { std.text.parse_u64(ends[1]) ?? from }
+    [n for n in from..std.num.max(from, to) + 1]
+}
+
+test "clients that come, ask for anything and go leave everybody else what is theirs" {
+    provide { std.sys.Host } {
+        let steps = std.text.parse_u64(std.sys.Env.var("STORM_STEPS") ?? "") ?? 400
+        let bad: Vec<str> = []
+        for seed in plays([0u64, 1, 2, 3]) {
+            let t = std.tape.fresh(seed)
+            let why = walk(mut t, [Manners.Good, .Mixed, .Bad, .Far][seed % 4], steps)
+            if !why.is_empty() { bad.push("STORM=${seed}: ${why}") }
+            if bad.len() == 6 { break }
+        }
+        if !bad.is_empty() { std.r#test.fail_msg(std.text.join(bad, "\n")) }
+    }
+}

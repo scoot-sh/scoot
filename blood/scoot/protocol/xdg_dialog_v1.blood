@@ -1,0 +1,50 @@
+// Made from xml/xdg-dialog-v1.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.xdg_wm_dialog_v1
+
+pub const VERSION: u32 = 1
+pub const ERROR_ALREADY_USED: u32 = 0
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    GetXdgDialog { id: u32, toplevel: scoot.wire.Ref }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .GetXdgDialog { id: m.fresh(body, table)?, toplevel: m.object(body, table, .XdgToplevel)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+namespace scoot.xdg_dialog_v1
+
+pub const VERSION: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    SetModal
+    UnsetModal
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .SetModal
+        2 => .UnsetModal
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}

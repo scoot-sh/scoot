@@ -1,0 +1,43 @@
+/// Keys an input method takes and has no use for: it gives them back through a
+/// virtual keyboard of its own, and they go straight to the application. On
+/// the usual way they would come to the input method again.
+namespace scoot.world
+
+@derive(Copy)
+pub struct Passed { device: u64, at: u32, key: u32 }
+
+/// Whether keys of client `c` go that way.
+pub fn World.is_passing(w: World, c: u32) -> bool { w.ime.grab != 0 && w.ime.client == c }
+
+/// A device's key `at`, which is `key` here, goes down.
+pub fn World.pass_key(mut w: World, time: u32, device: u64, at: u32, key: u32) {
+    w.touch()
+    // An application hears of a key once.
+    if w.ime.passed.any({ p => p.key == key || p.device == device && p.at == at }) || w.seat.keys.contains(key) && !w.ime.keys.contains(key) { return }
+    w.ime.passed.push(Passed { device, at, key })
+    w.say_key(time, key, true)
+}
+
+/// And up; false when it did not go down that way.
+pub fn World.passed(mut w: World, time: u32, device: u64, at: u32) -> bool {
+    let .Some(i) = w.ime.passed.find_index({ p => p.device == device && p.at == at }) else { return false }
+    let .Some(p) = w.ime.passed.try_remove(i) else { return false }
+    w.touch()
+    w.say_key(time, p.key, false)
+    true
+}
+
+/// The modifiers as the input method has them. Only the first eight are the
+/// same in every keymap.
+pub fn World.pass_mods(mut w: World, m: [u32; 4]) { w.say_these([m[0] & 0xff, m[1] & 0xff, m[2] & 0xff, m[3]]) }
+
+/// Nobody will let go of these any more: those of one device, or all.
+pub fn World.unpass(mut w: World, device: Option<u64>) {
+    let i: u64 = 0
+    while i < w.ime.passed.len() {
+        let p = w.ime.passed[i]
+        if device is .Some(d) && p.device != d { i += 1; continue }
+        let _ = w.ime.passed.try_remove(i)
+        w.say_key(millis(w.idle.now), p.key, false)
+    }
+}

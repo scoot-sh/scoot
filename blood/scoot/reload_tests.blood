@@ -1,0 +1,209 @@
+/// The config file as it changes under a running server.
+namespace scoot.server
+
+fn Room.config(r: Room, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = "${r.house.dir}/config.toml"
+    // A new file: one that is emptied and written again, ext4 brings to the disk at once, in 5 ms.
+    std.sys.Fs.remove(file) ?? ()
+    std.sys.Fs.write(file, std.bytes.of_str(text))?
+}
+
+fn Room.reload(mut r: Room) -> str needs { Machine, std.Unsafe } {
+    let said = r.house.server.reload() catch { Refused { why } => return why }
+    r.house.run()
+    if said is .Reloaded(x) { "${scootctl.joined(x.applied, " ")}|${scootctl.joined(x.refused, " ")}" } else { "?" }
+}
+
+fn Room.corner(r: Room) -> u32 { std.bytes.load_u32_le(r.house.server.painter.frame, 0) }
+
+test "a reload changes what is on the screen, and a bad file nothing" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("")?
+        assert r.reload().starts_with("refused: this session started with no resolvable config path")
+        r.house.server.path = .Some("${r.house.dir}/config.toml")
+        assert r.reload().contains("config.toml`: No such file or directory (os error 2); keeping the running config")
+        r.config("[appearance]\nbackground_color = \"#ff0000\"\nfocus_ring_active_color = \"#0000ff\"\n")?
+        assert r.reload() == "appearance.focus_ring_active_color appearance.background_color|"
+        assert r.corner() == 0xffff_0000
+        assert r.reload() == "|"
+        r.config("[appearance]\nbackground_color = \"#00ff00\"\ncorner = 5\n")?
+        assert r.reload().contains("unknown field `appearance.corner`") && r.corner() == 0xffff_0000
+        // Not even a file, or one without end.
+        std.os.unlink_quiet("${r.house.dir}/config.toml")
+        std.sys.Fs.create_dir("${r.house.dir}/config.toml")?
+        assert r.reload().contains("not a regular file") && r.corner() == 0xffff_0000
+        r.close()
+    } }
+}
+
+test "a scale from the socket lasts until the file is read again" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("[output]\nscale = 1.5\n")?
+        r.house.server.path = .Some("${r.house.dir}/config.toml")
+        r.config("[output]\nscale = 1.5\n")?
+        assert r.house.server.world.outputs[0].scale == 180
+        r.house.server.rescale(.Id(1), .Some(2.0))?
+        assert r.house.server.world.outputs[0].scale == 240 && r.reload() == "outputs.headless.scale|" && r.house.server.world.outputs[0].scale == 180
+        r.house.server.rescale(.Id(1), .Some(3.0))?
+        r.house.server.rescale(.Id(1), .None)?
+        assert r.house.server.world.outputs[0].scale == 180 && r.reload() == "|"
+        r.close()
+    } }
+}
+
+test "only commands that are new to the file are run" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("[autostart]\ncommands = [\"spawn sleep 0\"]\n")?
+        r.house.server.path = .Some("${r.house.dir}/config.toml")
+        r.config("[autostart]\ncommands = [\"spawn sleep 0\", \"spawn sleep 0\", \"spawn /none/x\", \"quit\"]\n")?
+        let first = r.reload()
+        assert first.starts_with("autostart.commands|") && first.contains("(spawn /none/x failed to start; still pending") && first.contains("(quit is not a spawn entry")
+        // The one that failed is tried again; the others are not.
+        let second = r.reload()
+        assert second.starts_with("|") && second.contains("/none/x failed") && !second.contains("quit")
+        assert !r.house.server.quit
+        r.close()
+    } }
+}
+
+test "behind a lock a new file starts no command, and the next reload after it does" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("")?
+        r.house.server.path = .Some("${r.house.dir}/config.toml")
+        r.config("[autostart]\ncommands = [\"spawn sleep 30\"]\n")?
+        r.says(locks())
+        assert r.reload().contains("skipped while locked") && r.house.server.children.is_empty()
+        // Nor is what was there taken for done, or forgotten.
+        r.config("[appearance]\nbackground_color = \"#ff0000\"\n")?
+        assert r.reload() == "appearance.background_color|"
+        r.config("[autostart]\ncommands = [\"spawn sleep 30\"]\n")?
+        r.says(unlocks())
+        assert r.reload().contains("autostart.commands|") && r.house.server.children.len() == 1
+        r.close()
+        // A file that no longer names it, read behind the lock, does not have it run again later.
+        let r = room("[autostart]\ncommands = [\"spawn sleep 0\"]\n")?
+        r.house.server.path = .Some("${r.house.dir}/config.toml")
+        r.says(locks())
+        r.config("")?
+        assert r.reload() == "|" && r.house.server.world.guard.is_shut()
+        r.config("[autostart]\ncommands = [\"spawn sleep 0\"]\n")?
+        r.says(unlocks())
+        assert !r.house.server.world.guard.is_shut() && r.reload() == "|"
+        r.close()
+    } }
+}
+
+test "a shortcut has the key the file gives it, and loses to a binding" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("[global_shortcuts]\n\"a:b\" = \"F5\"\n")?
+        r.house.server.path = .Some("${r.house.dir}/config.toml")
+        let grab = r.house.server.config_grab("a", "b")
+        assert grab is .Some(_) && r.house.server.config_grab("a", "c") is .None
+        r.house.server.shortcuts.register("a", "b", .None, .None, 1, grab)?
+        r.house.server.press(63, true)
+        assert r.house.server.hands.taken.len() == 1
+        r.house.server.press(63, false)
+        assert r.house.server.hands.taken.is_empty() && r.heard() == 0
+        r.config("[global_shortcuts]\n\"a:b\" = \"none\"\n")?
+        assert r.reload() == "global_shortcuts|"
+        r.house.server.press(63, true)
+        r.house.server.press(63, false)
+        assert r.heard() == 2
+        r.close()
+    } }
+}
+
+test "a refused file is told with the line, and starts a desktop all the same" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("options") { d =>
+            let path = "${d}/config.toml"
+            for (text, line) in [("[layout]\ngap = 'x'\n", 2u64), ("[layout]\n\ngapp = 1\n", 3), ("layout = 3\n", 1), ("[layout\n", 1)] {
+                std.sys.Fs.write(path, std.bytes.of_str(text))?
+                assert (try { let _ = read_options(path, .None, scoot.options.usual_values())?; "" } catch { Refused { why } => why, std.os.Errno { .. } => "unread" }).contains("line ${line}")
+                let far = scootkit.disks.Disks.new(FAR_MS)
+                assert first_options(.Some(path.clone()), .None, mut far)?.layout.gap == 12 && !far.missed
+            }
+        }?
+    }
+}
+
+test "a word that nobody knows leaves the setting as it was" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("")?
+        r.house.server.path = .Some("${r.house.dir}/config.toml")
+        r.config("[switcher]\nscope = \"workspace\"\n")?
+        assert r.reload() == "switcher.scope|"
+        let kept = r.house.server.options.scope
+        r.config("[switcher]\nscope = \"galaxy\"\n")?
+        for _ in 0..2 { assert r.reload() == "|switcher.scope (`galaxy` is not one of all, workspace or output; kept workspace)" && r.house.server.options.scope == kept }
+        // It is told also where all else is as it was.
+        r.config("")?
+        assert r.reload() == "switcher.scope|"
+        r.config("[switcher]\nscope = \"galaxy\"\n")?
+        for _ in 0..2 { assert r.reload().starts_with("|switcher.scope (`galaxy` is not one of") }
+        r.close()
+    } }
+}
+
+test "the config is where the system says, or in the home folder" {
+    provide { std.sys.Env.Test } {
+        assert config_path() is .None
+        std.sys.Env.Test.set("HOME", "/home/me")
+        assert config_path() == .Some("/home/me/.config/scoot/config.toml")
+        std.sys.Env.Test.set("XDG_CONFIG_HOME", "")
+        assert config_path() == .Some("/home/me/.config/scoot/config.toml")
+        std.sys.Env.Test.set("XDG_CONFIG_HOME", "/etc/mine")
+        assert config_path() == .Some("/etc/mine/scoot/config.toml")
+    }
+}
+
+/// What a file or a look may say, the last of which does not fit; "" for none.
+priv const FILES: [str; 8] = [
+    "", "[layout]\ngap = 7\n", "[layout]\ngap = 7\n[appearance]\nfocus_ring_width = 9\n",
+    "[binds]\n\"super+h\" = \"none\"\n\"super+nokey\" = \"quit\"\n", "[binds]\n\"super+h\" = \"close\"\n", "[binds]\n\"super+h\" = { action = \"close\", allow_when_locked = true }\n",
+    "[appearance]\ncursor_size = 40\n[output]\nscale = 2.0\n[[window_rule]]\nmatch_title = \"a\"\nsize = [3, 4]\n", "[layout\n",
+]
+priv const LOOKS: [str; 5] = ["", "[appearance]\nbackground_color = \"#ff0000\"\n", "[appearance]\nbackground_color = \"#00ff00\"\nfocus_ring_width = 5\n", "[wallpaper]\ntransition = \"fade\"\n", "[appearance]\nprefer_no_csd = true\n"]
+
+/// Whether a server that has read many has what one has that read only the last.
+priv fn same_as_new(s: Server, new: Server) -> str {
+    for i in 0..s.options.values.len() { if s.options.values[i] != new.options.values[i] { return "${scoot.settings.ROWS[i].name}: ${s.options.values[i].spelled()}, not ${new.options.values[i].spelled()}" } }
+    if s.options.look != new.options.look || s.options.pointer != new.options.pointer || s.options.outputs != new.options.outputs || s.options.rules.all != new.options.rules.all { return "the look, the pointer, an output or a rule" }
+    if !s.binds.same(new.binds) || s.skipped != new.skipped || s.odd_binds != new.odd_binds { return "the binds" }
+    if s.world.layout_now().gap != new.world.layout_now().gap || s.world.pointer != new.world.pointer || s.world.look.ring != new.world.look.ring || s.world.outputs[0].scale != new.world.outputs[0].scale { return "the world" }
+    if (s.options.wallpaper is .Some(_)) != (new.options.wallpaper is .Some(_)) { return "the look that is worn" }
+    ""
+}
+
+/// Has the server read these two; whether it took them.
+priv fn Room.reads(mut r: Room, file: u64, look: u64) -> bool needs { Machine, std.Unsafe } fails { std.sys.IoError } {
+    r.house.server.path = .Some("${r.house.dir}/config.toml")
+    r.config(FILES[file])?
+    if look == 0 { std.os.unlink_quiet("${r.house.dir}/state/look") } else { r.dress("look${look}", LOOKS[look])? }
+    !r.reload().contains("keeping the running config")
+}
+
+test "after any files a reload leaves what reading the last ones alone gives" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let t = std.tape.fresh(5)
+        let r = room("")?
+        let (file, look, took, refused) = (0u64, 0u64, 0u64, 0u64)
+        for step in 0..60 {
+            // Both, one or none is another than before.
+            let (next_file, next_look) = (if t.pick(3) != 0 { t.pick(FILES.len()) } else { file }, if t.pick(2) == 0 { t.pick(LOOKS.len()) } else { look })
+            // One that is refused changes nothing.
+            let fits = next_file < FILES.len() - 1 && next_look < LOOKS.len() - 1
+            assert r.reads(next_file, next_look)? == fits
+            if fits { took += 1; file = next_file; look = next_look } else { refused += 1 }
+            // One that begins with them, as a reload could make the same mistake.
+            let new = house()?
+            let under: Option<scoot.worn.Sheet> = if look == 0 { .None } else { .Some(scoot.worn.sheet(std.bytes.of_str(LOOKS[look]))?) }
+            new.server.begin(scoot.options.parse_over(std.bytes.of_str(FILES[file]), under)?, .None, 1)
+            let why = same_as_new(r.house.server, new.server)
+            new.close()
+            if why != "" { std.r#test.fail_msg("step ${step}, file ${file}, look ${look}: ${why}") }
+        }
+        assert took > 20 && refused > 5
+        r.close()
+    } }
+}

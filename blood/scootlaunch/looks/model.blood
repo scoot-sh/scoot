@@ -1,0 +1,139 @@
+/// What the gallery stands on: the looks its filter leaves, the one in focus and
+/// the wallpaper that one wears. The wallpapers are the look's own first, then
+/// every other look's. Neither way does it wrap.
+namespace scootlaunch.looks
+
+pub const MAX_QUERY: u64 = 64
+
+/// A look and whose wallpaper it wears; none is its own.
+@derive(Eq)
+pub struct Choice {
+    pub look: str
+    pub paper: Option<str> = .None
+}
+
+pub struct Model {
+    pub cards: Vec<Card>
+    /// The filter's characters.
+    pub query: Vec<u8> = []
+    /// Which cards it leaves.
+    pub shown: Vec<u64> = []
+    /// Of those shown.
+    pub focus: u64 = 0
+    /// Of the wallpapers.
+    pub wall: u64 = 0
+    /// What was worn when it opened.
+    pub first: Option<Choice> = .None
+}
+
+pub struct No { pub why: str }
+
+/// Whether the letters of `wanted` are in `text` in that order; both are small.
+priv fn holds(text: str, wanted: str) -> bool {
+    let (t, w) = (std.bytes.of_str(text), std.bytes.of_str(wanted))
+    let (i, k): (u64, u64) = (0, 0)
+    while k < w.len() {
+        if i == t.len() { return false }
+        if scootkit.text.next_char(t, mut i) == { let at = k; scootkit.text.next_char(w, mut at) } { let _ = scootkit.text.next_char(w, mut k) }
+    }
+    true
+}
+
+pub fn Model.new(move cards: Vec<Card>, first: Option<Choice>) -> Model {
+    let m = Model { cards: move cards, first: first.clone() }
+    m.filter(.None)
+    if first is .Some(c) {
+        let _ = m.focus_on(c.look) catch { No { .. } => () }
+        if c.paper is .Some(p) { m.wear(p) catch { No { .. } => () } }
+    }
+    m
+}
+
+pub fn Model.focused(m: Model) -> Option<u64> { if m.focus < m.shown.len() { .Some(m.shown[m.focus]) } else { .None } }
+
+/// How many wallpapers the look in focus has to choose from.
+pub fn Model.walls(m: Model) -> u64 { if m.shown.len() == 0 { 0 } else { m.cards.len() } }
+
+/// The card whose wallpaper is the `k`th that card `card` may wear.
+pub fn wearer(card: u64, k: u64) -> u64 { if k == 0 { card } else if k <= card { k - 1 } else { k } }
+
+pub fn Model.choice(m: Model) -> Option<Choice> {
+    let .Some(i) = m.focused() else { return .None }
+    .Some(Choice { look: m.cards[i].name.clone(), paper: if m.wall > 0 { .Some(m.cards[wearer(i, m.wall)].name.clone()) } else { .None } })
+}
+
+/// Finds what the filter leaves. The focus stays on card `keep` while that is
+/// there, else it goes to the first, in its own wallpaper.
+priv fn Model.filter(mut m: Model, keep: Option<u64>) {
+    let wanted = std.text.lower(std.text.from_utf8_lossy(m.query)).trim().clone()
+    m.shown.clear()
+    for i in 0..m.cards.len() { if wanted == "" || holds(std.text.lower(m.cards[i].name), wanted) || holds(std.text.lower(m.cards[i].title), wanted) { m.shown.push(i) } }
+    if keep is .Some(k) && m.shown.find_index({ i => i == k }) is .Some(at) { m.focus = at; return }
+    m.focus = 0
+    m.wall = 0
+}
+
+/// Types into the filter; false when that changed nothing.
+pub fn Model.typed(mut m: Model, text: [u8]) -> bool {
+    let (at, had, keep): (u64, u64, Option<u64>) = (0, m.query.len(), m.focused())
+    let room = MAX_QUERY.to_i64() - scootui.draw.text.count(m.query)
+    while at < text.len() && room > 0 {
+        let c = scootkit.text.next_char(text, mut at)
+        if scootui.draw.text.is_control(c) { continue }
+        scootkit.text.push_char(mut m.query, c)
+        room -= 1
+    }
+    if m.query.len() == had { return false }
+    m.filter(keep)
+    true
+}
+
+pub fn Model.erase(mut m: Model) -> bool {
+    if m.query.len() == 0 { return false }
+    let keep = m.focused()
+    let n = m.query.len() - 1
+    while n > 0 && m.query[n] & 0xc0 == 0x80 { n -= 1 }
+    m.query.truncate(n)
+    m.filter(keep)
+    true
+}
+
+/// Has the filter say this instead.
+pub fn Model.ask(mut m: Model, text: str) {
+    let keep = m.focused()
+    m.query.clear()
+    if !m.typed(std.bytes.of_str(text)) { m.filter(keep) }
+}
+
+priv fn clamped(at: u64, by: i64, count: u64) -> u64 { std.num.clamp(at.to_i64() + by, 0, std.num.max(count.to_i64() - 1, 0)).to_u64() }
+
+/// Goes to a look beside this one; false when there is none.
+pub fn Model.aside(mut m: Model, by: i64) -> bool {
+    let to = clamped(m.focus, by, m.shown.len())
+    if to == m.focus { return false }
+    m.focus = to
+    m.wall = 0
+    true
+}
+
+/// Goes to another wallpaper of the look in focus.
+pub fn Model.down(mut m: Model, by: i64) -> bool {
+    let to = clamped(m.wall, by, m.walls())
+    if to == m.wall { return false }
+    m.wall = to
+    true
+}
+
+pub fn Model.focus_on(mut m: Model, name: str) fails { No } {
+    let .Some(at) = m.shown.find_index({ i => m.cards[i].name == name }) else { fail No { why: "no look named `${name}` is shown" } }
+    if at != m.focus { m.wall = 0 }
+    m.focus = at
+}
+
+/// Has the look in focus wear the wallpaper of another, or its `own`.
+pub fn Model.wear(mut m: Model, name: str) fails { No } {
+    let .Some(i) = m.focused() else { fail No { why: "no look is focused" } }
+    if name == "own" { m.wall = 0; return }
+    for k in 0..m.walls() { if m.cards[wearer(i, k)].name == name { m.wall = k; return } }
+    fail No { why: "no look named `${name}` has a wallpaper to wear" }
+}

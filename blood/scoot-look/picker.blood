@@ -1,0 +1,81 @@
+/// The list of looks a bar or a launcher offers, page by page: what its rows
+/// say and what a press on one does. It holds no file and no clock, so a bar
+/// that only shows the name of the look costs nothing.
+namespace scoot_look
+
+/// What a row does, by the name an agent may ask for it too.
+@derive(Copy, Eq, Show)
+pub enum Press { Apply { row: u64 }, Page { to: u64 } }
+
+pub struct PickRow {
+    pub text: str
+    pub press: Press
+    /// The look that is worn; a page row never is.
+    pub worn: bool = false
+}
+
+/// A popup holds 16 rows, and two of them may turn the page.
+pub const PAGE_ROWS: u64 = 14
+pub const MARKER: str = "●"
+/// As wide as the marker and its gap in the fonts scoot comes with.
+const NO_MARKER: str = "    "
+
+pub struct Picker {
+    pub page: u64 = 0
+    pub pages: u64 = 0
+    /// The looks of the page that was last shown: a press means one of these,
+    /// whatever has become of the catalog since.
+    pub shown: Vec<str> = []
+}
+
+/// The look worn now; none when no state says so or it cannot be read.
+pub fn worn(state: str) -> Option<str> needs { std.sys.Fs } { if read_record(state) is .Present { record } { .Some(record.name) } else { .None } }
+
+/// What the bar says for it.
+pub fn worn_text(name: Option<str>) -> (str, str) {
+    match name {
+        .Some(n) => (n.clone(), "Look: ${n}")
+        .None => ("no look", "Look: none applied yet")
+    }
+}
+
+/// The rows of the page it is on. None at all closes the popup.
+pub fn Picker.rows(mut p: Picker, names: [str], worn: Option<str>, marker: str) -> Vec<PickRow> {
+    let out: Vec<PickRow> = []
+    p.shown.clear()
+    p.pages = (names.len() + PAGE_ROWS - 1) / PAGE_ROWS
+    if p.page >= p.pages { p.page = if p.pages == 0 { 0 } else { p.pages - 1 } }
+    if p.page > 0 { out.push(PickRow { text: "‹ prev", press: .Page { to: p.page - 1 } }) }
+    let from = p.page * PAGE_ROWS
+    for i in from..std.num.min(from + PAGE_ROWS, names.len()) {
+        let name = names[i].clone()
+        let on = worn == .Some(name.clone())
+        out.push(PickRow { text: if on { "${marker} ${name}" } else { "${NO_MARKER}${name}" }, press: .Apply { row: i - from }, worn: on })
+        p.shown.push(name)
+    }
+    if p.page + 1 < p.pages { out.push(PickRow { text: "next ›", press: .Page { to: p.page + 1 } }) }
+    out
+}
+
+/// The command a press on a look's row runs, by the program found as `scoot`.
+pub fn Picker.command(p: Picker, row: i64, scoot: Option<str>) -> Result<Vec<str>, str> {
+    if row < 0 || row >= p.shown.len().to_i64() { return .Err("no such look row") }
+    let .Some(program) = scoot else { return .Err("no `scoot` on PATH to apply the look") }
+    .Ok([program.clone(), "look", "apply", p.shown[row.to_u64()].clone()])
+}
+
+/// Turns to a page; says whether that is another one.
+pub fn Picker.turn(mut p: Picker, to: i64) -> Result<bool, str> {
+    if to < 0 || to >= p.pages.to_i64() { return .Err("no such page") }
+    let new = to.to_u64() != p.page
+    p.page = to.to_u64()
+    .Ok(new)
+}
+
+/// What a bar's `query` answers for it.
+pub fn Picker.json(p: Picker, worn: Option<str>) -> str {
+    let all: Vec<str> = []
+    for n in p.shown { all.push(json_text(n)) }
+    let active = if worn is .Some(n) { json_text(n) } else { "null" }
+    "{\"active\":${active},\"looks\":[${std.text.join(all, ",")}],\"page\":${p.page},\"pages\":${p.pages}}"
+}

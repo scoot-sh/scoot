@@ -1,0 +1,134 @@
+/// The names this window manager uses, interned in one go when it starts. The
+/// low numbers are the protocol's own and need no asking.
+namespace xwm
+
+pub const PRIMARY: u32 = 1
+pub const ATOM: u32 = 4
+pub const CARDINAL: u32 = 6
+pub const INTEGER: u32 = 19
+pub const STRING: u32 = 31
+pub const WINDOW: u32 = 33
+pub const WM_HINTS: u32 = 35
+pub const WM_NAME: u32 = 39
+pub const WM_NORMAL_HINTS: u32 = 40
+pub const WM_CLASS: u32 = 67
+pub const WM_TRANSIENT_FOR: u32 = 68
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Name {
+    WmS0
+    CmS0
+    SettingsS0
+    Settings
+    Utf8
+    Text
+    Protocols
+    DeleteWindow
+    TakeFocus
+    State
+    Serial
+    AllowCommits
+    StartupId
+    Extents
+    Supported
+    WmCheck
+    NetName
+    ClientList
+    Stacking
+    ActiveWindow
+    ShowingDesktop
+    NetState
+    MoveResize
+    Kind
+    KindNormal
+    Horizontal
+    Vertical
+    Hidden
+    Fullscreen
+    Modal
+    Focused
+    Above
+    Below
+    Shaded
+    SkipTaskbar
+    SkipPager
+    Sticky
+    Attention
+    Opaque
+    Ping
+    SyncRequest
+    SyncCounter
+    Clipboard
+    ClipboardManager
+    Targets
+    Timestamp
+    Delete
+    Incr
+    Transfer
+    DndSelection
+    DndAware
+    DndEnter
+    DndPosition
+    DndStatus
+    DndLeave
+    DndDrop
+    DndFinished
+    DndTypes
+    DndProxy
+    DndCopy
+    DndMove
+    /// Any kind of window but the normal one. It has many names.
+    KindOther
+}
+
+/// Every name, in the enum's order: where one stands is its place in `Atoms`.
+pub const NAMES: [(Name, str); 74] = [
+    (.WmS0, "WM_S0"), (.CmS0, "_NET_WM_CM_S0"), (.SettingsS0, "_XSETTINGS_S0"), (.Settings, "_XSETTINGS_SETTINGS"),
+    (.Utf8, "UTF8_STRING"), (.Text, "TEXT"), (.Protocols, "WM_PROTOCOLS"), (.DeleteWindow, "WM_DELETE_WINDOW"),
+    (.TakeFocus, "WM_TAKE_FOCUS"), (.State, "WM_STATE"), (.Serial, "WL_SURFACE_SERIAL"), (.AllowCommits, "_XWAYLAND_ALLOW_COMMITS"),
+    (.StartupId, "_NET_STARTUP_ID"), (.Extents, "_GTK_FRAME_EXTENTS"), (.Supported, "_NET_SUPPORTED"), (.WmCheck, "_NET_SUPPORTING_WM_CHECK"),
+    (.NetName, "_NET_WM_NAME"), (.ClientList, "_NET_CLIENT_LIST"), (.Stacking, "_NET_CLIENT_LIST_STACKING"), (.ActiveWindow, "_NET_ACTIVE_WINDOW"),
+    (.ShowingDesktop, "_NET_SHOWING_DESKTOP"), (.NetState, "_NET_WM_STATE"), (.MoveResize, "_NET_WM_MOVERESIZE"), (.Kind, "_NET_WM_WINDOW_TYPE"),
+    (.KindNormal, "_NET_WM_WINDOW_TYPE_NORMAL"), (.Horizontal, "_NET_WM_STATE_MAXIMIZED_HORZ"), (.Vertical, "_NET_WM_STATE_MAXIMIZED_VERT"), (.Hidden, "_NET_WM_STATE_HIDDEN"),
+    (.Fullscreen, "_NET_WM_STATE_FULLSCREEN"), (.Modal, "_NET_WM_STATE_MODAL"), (.Focused, "_NET_WM_STATE_FOCUSED"), (.Above, "_NET_WM_STATE_ABOVE"),
+    (.Below, "_NET_WM_STATE_BELOW"), (.Shaded, "_NET_WM_STATE_SHADED"), (.SkipTaskbar, "_NET_WM_STATE_SKIP_TASKBAR"), (.SkipPager, "_NET_WM_STATE_SKIP_PAGER"),
+    (.Sticky, "_NET_WM_STATE_STICKY"), (.Attention, "_NET_WM_STATE_DEMANDS_ATTENTION"), (.Opaque, "_NET_WM_OPAQUE_REGION"), (.Ping, "_NET_WM_PING"),
+    (.SyncRequest, "_NET_WM_SYNC_REQUEST"), (.SyncCounter, "_NET_WM_SYNC_REQUEST_COUNTER"), (.Clipboard, "CLIPBOARD"), (.ClipboardManager, "CLIPBOARD_MANAGER"),
+    (.Targets, "TARGETS"), (.Timestamp, "TIMESTAMP"), (.Delete, "DELETE"), (.Incr, "INCR"),
+    (.Transfer, "_WL_SELECTION"), (.DndSelection, "XdndSelection"), (.DndAware, "XdndAware"), (.DndEnter, "XdndEnter"),
+    (.DndPosition, "XdndPosition"), (.DndStatus, "XdndStatus"), (.DndLeave, "XdndLeave"), (.DndDrop, "XdndDrop"),
+    (.DndFinished, "XdndFinished"), (.DndTypes, "XdndTypeList"), (.DndProxy, "XdndProxy"), (.DndCopy, "XdndActionCopy"),
+    (.DndMove, "XdndActionMove"), (.KindOther, "_NET_WM_WINDOW_TYPE_COMBO"), (.KindOther, "_NET_WM_WINDOW_TYPE_DESKTOP"), (.KindOther, "_NET_WM_WINDOW_TYPE_DND"),
+    (.KindOther, "_NET_WM_WINDOW_TYPE_DOCK"), (.KindOther, "_NET_WM_WINDOW_TYPE_DROPDOWN_MENU"), (.KindOther, "_NET_WM_WINDOW_TYPE_DIALOG"), (.KindOther, "_NET_WM_WINDOW_TYPE_MENU"),
+    (.KindOther, "_NET_WM_WINDOW_TYPE_NOTIFICATION"), (.KindOther, "_NET_WM_WINDOW_TYPE_POPUP_MENU"), (.KindOther, "_NET_WM_WINDOW_TYPE_SPLASH"), (.KindOther, "_NET_WM_WINDOW_TYPE_TOOLBAR"),
+    (.KindOther, "_NET_WM_WINDOW_TYPE_TOOLTIP"), (.KindOther, "_NET_WM_WINDOW_TYPE_UTILITY"),
+]
+
+/// What `_NET_SUPPORTED` lists, in the order the Rust compositor has.
+pub const SUPPORTED: [Name; 24] = [
+    .NetState, .Horizontal, .Vertical, .Hidden, .Fullscreen, .Modal, .Focused, .Above, .Below, .Shaded, .SkipTaskbar, .SkipPager,
+    .Sticky, .Attention, .ActiveWindow, .MoveResize, .ClientList, .Stacking, .ShowingDesktop, .Opaque, .Ping, .Extents, .SyncRequest, .SyncCounter,
+]
+
+/// The server's numbers for the names.
+@derive(Eq, Hash)
+pub struct Atoms { priv ids: Vec<u32> = [] }
+
+priv fn place(n: Name) -> u64 {
+    for i in 0..NAMES.len() { if NAMES[i].0 == n { return i } }
+    0
+}
+
+pub fn Atoms.of(a: Atoms, n: Name) -> u32 { if a.ids.is_empty() { 0 } else { a.ids[place(n)] } }
+
+pub fn Atoms.set(mut a: Atoms, i: u64, id: u32) {
+    if a.ids.is_empty() { a.ids = Vec.filled<u32>(NAMES.len(), 0) }
+    a.ids[i] = id
+}
+
+/// Which of the names this is.
+pub fn Atoms.name(a: Atoms, id: u32) -> Option<Name> {
+    if id == 0 { return .None }
+    for i in 0..a.ids.len() { if a.ids[i] == id { return .Some(NAMES[i].0) } }
+    .None
+}

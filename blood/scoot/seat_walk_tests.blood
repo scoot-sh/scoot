@@ -1,0 +1,309 @@
+/// The real seat and its devices with the pretended libraries of
+/// touch_tests.blood: hands do things, devices come and go, others take the
+/// seat, in an order drawn from a number. What scoot makes of it is compared
+/// with what those libraries' own words say that it means.
+namespace scoot.seatd
+
+const DESK: scoot.world.Rect = scoot.world.Rect { x0: -300, y0: 40, x1: 1620, y1: 1120 }
+
+bundle Table = { scoot_gl.Loader, Libs, Mine, Close, std.Unsafe, scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc }
+
+struct Walk {
+    s: Seat
+    /// The lights that were asked for last.
+    lit: i32 = 0
+    /// Files of devices that we have ourselves.
+    files: Vec<i32> = []
+    next: u64 = 1
+    did: str = ""
+}
+
+/// What is wrong, once.
+priv fn Walk.odd(w: Walk, what: str) -> str { "${what}; after${w.did}" }
+
+fn pressed(down: bool) -> str { if down { "down" } else { "up" } }
+
+/// An event as libinput's documentation has it, or nothing if we have no use for it.
+fn meant(e: u64) -> str needs { std.Unsafe } {
+    let what = scoot.touch.of(e, scoot.touch.TYPE)
+    let d = scoot.touch.of(e, scoot.touch.WHOSE)
+    let (width, height) = ((DESK.x1 - DESK.x0).to_f64(), (DESK.y1 - DESK.y0).to_f64())
+    match what {
+        1 | 2 => {
+            if scoot.touch.of(d, scoot.touch.CAN) & 8 == 0 { return "" }
+            if what == 2 { return "tablet ${d} left" }
+            let name = std.text.from_utf8(scoot.touch.words_at(d + scoot.touch.NAME * 8)) catch { std.Malformed { .. } => "" }
+            "tablet ${d} called '${name}' ${scoot.touch.of(d, scoot.touch.VENDOR)} ${scoot.touch.of(d, scoot.touch.PRODUCT)} at ${std.text.from_utf8_lossy(scoot.touch.words_at(d + scoot.touch.NODE_PATH * 8))}"
+        }
+        300 => "key ${scoot.touch.of(e, scoot.touch.KEY)} ${pressed(scoot.touch.of(e, scoot.touch.DOWN) == 1)}"
+        400 => "move ${scoot.touch.real(e, scoot.touch.DX)} ${scoot.touch.real(e, scoot.touch.DY)}, raw ${scoot.touch.real(e, scoot.touch.RAW_X)} ${scoot.touch.real(e, scoot.touch.RAW_Y)}"
+        401 => "point ${scoot.touch.real(e, scoot.touch.X) * width - 300.0} ${scoot.touch.real(e, scoot.touch.Y) * height + 40.0}"
+        402 => {
+            let b = scoot.touch.of(e, scoot.touch.KEY)
+            // Left, right, middle, back and forward; Rust passes on no others.
+            if !(b >= 0x110 && b <= 0x112 || b == 0x115 || b == 0x116) { return "" }
+            "button ${b} ${pressed(scoot.touch.of(e, scoot.touch.DOWN) == 1)}"
+        }
+        404 | 405 | 406 => {
+            let (all, any) = ("scroll by ${what - 404}", false)
+            for axis in 0u64..2 {
+                if scoot.touch.of(e, scoot.touch.AXES) >> axis & 1 == 0 { continue }
+                let by = (scoot.touch.real(e, scoot.touch.SCROLL + axis) * 256.0).to_i32()
+                let fine = if what == 404 { scoot.touch.real(e, scoot.touch.FINE + axis).to_i32() } else { 0 }
+                let stop = what == 405 && by == 0
+                if by == 0 && fine == 0 && !stop { continue }
+                any = true
+                all = "${all}, ${axis}: ${by} ${fine}${if stop { " stop" } else { "" }}"
+            }
+            if any { all } else { "" }
+        }
+        600 | 601 | 602 | 603 => {
+            let t = scoot.touch.of(e, scoot.touch.WITH)
+            let bits = scoot.touch.of(e, scoot.touch.CHANGED)
+            let axes = "axes"
+            if bits & 0x82 != 0 { axes = "${axes} tilt ${scoot.touch.real(e, scoot.touch.TILT_X)} ${scoot.touch.real(e, scoot.touch.TILT_Y)}" }
+            if bits & 4 != 0 { axes = "${axes} pressure ${scoot.touch.real(e, scoot.touch.PRESSURE)}" }
+            if bits & 8 != 0 { axes = "${axes} distance ${scoot.touch.real(e, scoot.touch.DISTANCE)}" }
+            if bits & 16 != 0 { axes = "${axes} rotation ${scoot.touch.real(e, scoot.touch.ROTATION)}" }
+            if bits & 32 != 0 { axes = "${axes} slider ${scoot.touch.real(e, scoot.touch.SLIDER)}" }
+            if bits & 64 != 0 { axes = "${axes} wheel ${scoot.touch.real(e, scoot.touch.WHEEL)} ${scoot.touch.of(e, scoot.touch.CLICKS).to_u32().to_i32()}" }
+            let how = match what {
+                600 => axes
+                601 => if scoot.touch.of(e, scoot.touch.NEAR) == 1 { "near ${d}, ${axes}" } else { "away" }
+                602 => "tip ${pressed(scoot.touch.of(e, scoot.touch.TIP) == 1)}"
+                _ => "button ${scoot.touch.of(e, scoot.touch.KEY)} ${pressed(scoot.touch.of(e, scoot.touch.DOWN) == 1)}"
+            }
+            "pen ${scoot.touch.of(t, scoot.touch.TOOL_KIND)} ${scoot.touch.of(t, scoot.touch.SERIAL)} ${scoot.touch.of(t, scoot.touch.HARDWARE)} ${scoot.touch.of(t, scoot.touch.TOOL_CAN)} at ${scoot.touch.real(e, scoot.touch.X) * width - 300.0} ${scoot.touch.real(e, scoot.touch.Y) * height + 40.0}: ${how}"
+        }
+        800 | 801 | 802 | 803 | 804 | 805 | 806 | 807 => {
+            let kind = if what < 803 { "swipe" } else if what < 806 { "pinch" } else { "hold" }
+            let step = match what {
+                800 | 803 | 806 => "of ${scoot.touch.of(e, scoot.touch.FINGERS)}"
+                801 => "by ${scoot.touch.real(e, scoot.touch.DX)} ${scoot.touch.real(e, scoot.touch.DY)} 1.0 0.0"
+                804 => "by ${scoot.touch.real(e, scoot.touch.DX)} ${scoot.touch.real(e, scoot.touch.DY)} ${scoot.touch.real(e, scoot.touch.SCALE)} ${scoot.touch.real(e, scoot.touch.TURN)}"
+                _ => if scoot.touch.of(e, scoot.touch.CANCELLED) == 1 { "cancelled" } else { "over" }
+            }
+            "${kind} ${step} at ${(scoot.touch.of(e, scoot.touch.TIME) / 1000 % 0x1_0000_0000)}"
+        }
+        _ => ""
+    }
+}
+
+/// The same words for what scoot made of it.
+fn spelled(i: scoot.input.Input) -> str {
+    match i {
+        .Key { key, down } => "key ${key} ${pressed(down)}"
+        .Move { dx, dy, raw_x, raw_y } => "move ${dx} ${dy}, raw ${raw_x} ${raw_y}"
+        .Point { x, y } => "point ${x} ${y}"
+        .Button { button, down } => "button ${button} ${pressed(down)}"
+        .Wheel { wheel } => {
+            let all = "scroll by ${wheel.source ?? 99}"
+            for axis in 0u64..2 {
+                let t = wheel.turns[axis]
+                if t.by is .None && t.fine == 0 && !t.stop { continue }
+                all = "${all}, ${axis}: ${t.by ?? 0} ${t.fine}${if t.stop { " stop" } else { "" }}"
+            }
+            all
+        }
+        .Tablet { tablet } => "tablet ${tablet.id} called '${tablet.name}' ${tablet.vendor} ${tablet.product} at ${tablet.path}"
+        .NoTablet { id } => "tablet ${id} left"
+        .Fingers { what, step, time } => {
+            let kind = match what { .Swipe => "swipe", .Pinch => "pinch", .Hold => "hold" }
+            let how = match step {
+                .Begin { fingers } => "of ${fingers}"
+                .Move { dx, dy, scale, turn } => "by ${dx} ${dy} ${scale} ${turn}"
+                .End { cancelled } => if cancelled { "cancelled" } else { "over" }
+            }
+            "${kind} ${how} at ${time}"
+        }
+        .Pen { tool, x, y, how } => {
+            let act = match how {
+                .Near { tablet, axes } => "near ${tablet}, ${held(axes)}"
+                .Away => "away"
+                .Moved { axes } => held(axes)
+                .Tip { down } => "tip ${pressed(down)}"
+                .Button { button, down } => "button ${button} ${pressed(down)}"
+            }
+            "pen ${tool.kind} ${tool.serial} ${tool.hardware} ${tool.can} at ${x} ${y}: ${act}"
+        }
+        _ => "something else"
+    }
+}
+
+fn held(a: scoot.pen.Axes) -> str {
+    let all = "axes"
+    if a.which & scoot.pen.TILT != 0 { all = "${all} tilt ${a.tilt[0]} ${a.tilt[1]}" }
+    if a.which & scoot.pen.PRESSURE != 0 { all = "${all} pressure ${a.pressure}" }
+    if a.which & scoot.pen.DISTANCE != 0 { all = "${all} distance ${a.distance}" }
+    if a.which & scoot.pen.ROTATION != 0 { all = "${all} rotation ${a.rotation}" }
+    if a.which & scoot.pen.SLIDER != 0 { all = "${all} slider ${a.slider}" }
+    if a.which & scoot.pen.WHEEL != 0 { all = "${all} wheel ${a.wheel} ${a.clicks}" }
+    all
+}
+
+/// Hands do something with one of the devices, if that can be done with it. All
+/// that an event has is another number each time.
+fn touch(mut tape: std.Tape) needs { std.Unsafe } {
+    let d = scoot.touch.device_at(tape.pick(scoot.touch.PLACES))
+    if d == 0 { return }
+    let kinds: Vec<u64> = [900]
+    let can = scoot.touch.of(d, scoot.touch.CAN)
+    if can & 1 != 0 { for k in [300u64, 300, 300] { kinds.push(k) } }
+    if can & 2 != 0 { for k in 400u64..407 { kinds.push(k) }; for k in 800u64..808 { kinds.push(k) } }
+    if can & 8 != 0 { for k in [600u64, 600, 601, 601, 602, 603, 700] { kinds.push(k) } }
+    let what = kinds[tape.pick(kinds.len())]
+    let e = scoot.touch.queue(what, d)
+    for place in [scoot.touch.DX, scoot.touch.DY, scoot.touch.RAW_X, scoot.touch.RAW_Y, scoot.touch.SCROLL, scoot.touch.SCROLL + 1, scoot.touch.SCALE, scoot.touch.TURN, scoot.touch.PRESSURE, scoot.touch.DISTANCE, scoot.touch.TILT_X, scoot.touch.TILT_Y, scoot.touch.ROTATION, scoot.touch.SLIDER, scoot.touch.WHEEL] { scoot.touch.put_real(e, place, if tape.pick(5) == 0 { 0.0 } else { tape.pick(4000).to_f64() / 16.0 - 125.0 }) }
+    for place in [scoot.touch.X, scoot.touch.Y] { scoot.touch.put_real(e, place, tape.pick(1025).to_f64() / 1024.0) }
+    for place in [scoot.touch.FINE, scoot.touch.FINE + 1] { scoot.touch.put_real(e, place, [0.0f64, 0.0, 120.0, -120.0, 15.0, -240.0][tape.pick(6)]) }
+    for place in [scoot.touch.DOWN, scoot.touch.CANCELLED, scoot.touch.NEAR, scoot.touch.TIP] { scoot.touch.put(e, place, tape.pick(2)) }
+    scoot.touch.put(e, scoot.touch.KEY, if what == 402 { 0x10f + tape.pick(9) } else { 1 + tape.pick(700) })
+    scoot.touch.put(e, scoot.touch.AXES, tape.pick(4))
+    scoot.touch.put(e, scoot.touch.CHANGED, tape.pick(256))
+    scoot.touch.put(e, scoot.touch.TIME, tape.pick(9_000_000_000_000))
+    scoot.touch.put(e, scoot.touch.FINGERS, 1 + tape.pick(5))
+    scoot.touch.put(e, scoot.touch.CLICKS, tape.pick(3))
+    if what >= 600 && what < 700 {
+        let t = scoot.touch.pen()
+        scoot.touch.put(t, scoot.touch.TOOL_KIND, 1 + tape.pick(8))
+        scoot.touch.put(t, scoot.touch.SERIAL, tape.pick(1 << 40))
+        scoot.touch.put(t, scoot.touch.HARDWARE, tape.pick(1 << 40))
+        scoot.touch.put(t, scoot.touch.TOOL_CAN, tape.pick(64) << 1)
+        scoot.touch.put(e, scoot.touch.WITH, t)
+    }
+}
+
+/// Hears the seat and fetches all, as Tty.next does.
+fn Walk.looks(mut w: Walk) -> str needs { Table } {
+    if !w.s.hear() { return w.odd("the seat was not heard") }
+    let ours = scoot.touch.get(scoot.touch.OURS) == 1
+    let owed = scoot.touch.get(scoot.touch.OWED) == 1
+    let was = w.s.awake
+    let news = w.s.changed()
+    if news is .Some(now) {
+        if now != ours { return w.odd("the seat is ${if ours { "ours" } else { "taken" }}, and scoot heard the other") }
+        w.s.settle()
+    }
+    if news is .None && was != ours { return w.odd("nobody was told that the seat is ${if ours { "ours again" } else { "taken" }}") }
+    if w.s.changed() is .Some(_) { return w.odd("the same news came twice") }
+    if !ours && owed && scoot.touch.get(scoot.touch.OWED) == 1 { return w.odd("the seat was taken, and scoot did not agree") }
+    w.s.read()
+    for e in scoot.touch.waiting() {
+        let x = meant(e)
+        if x.is_empty() { continue }
+        let got = if w.s.next(DESK) is .Some(i) { spelled(i) } else { "nothing" }
+        if got != x { return w.odd("'${x}' was heard as '${got}'") }
+    }
+    if w.s.next(DESK) is .Some(i) { return w.odd("'${spelled(i)}' was heard, which nobody did") }
+    if !scoot.touch.wrong().is_empty() { return w.odd(scoot.touch.wrong()) }
+    if scoot.touch.get(scoot.touch.LOOSE) != 0 { return w.odd("events or nodes were not given back") }
+    let there: u64 = 0
+    for i in 0..scoot.touch.PLACES {
+        let d = scoot.touch.device_at(i)
+        if ours && (d != 0) != (scoot.touch.plugged(i) != 0) { return w.odd("what is plugged in at ${i} is not open") }
+        if d == 0 { continue }
+        there += 1
+        if scoot.touch.of(d, scoot.touch.CAN) & 1 != 0 && scoot.touch.of(d, scoot.touch.LIGHTS) != w.lit.to_u32().to_u64() + 1 { return w.odd("keyboard ${i} has other lights than ${w.lit}") }
+    }
+    if scoot.touch.devices() != there { return w.odd("${scoot.touch.devices()} devices are held, and ${there} are there") }
+    if scoot.touch.get(scoot.touch.OPEN) != there + w.files.len() { return w.odd("${scoot.touch.get(scoot.touch.OPEN)} files are open for ${there} devices and ${w.files.len()} of ours") }
+    ""
+}
+
+fn Walk.step(mut w: Walk, mut tape: std.Tape) -> str needs { Table } {
+    let what = tape.pick(16)
+    w.did = "${w.did} ${what}"
+    match what {
+        0 | 1 | 2 | 3 | 4 | 5 => { for _ in 0..1 + tape.pick(4) { touch(mut tape) } }
+        6 | 7 | 8 => {
+            // Keyboards, mice, tablets, and what is several of them.
+            w.next += 1
+            scoot.touch.plug(tape.pick(scoot.touch.PLACES), if tape.pick(3) == 0 { 0 } else { [1u64, 1, 2, 3, 8, 9, 11][tape.pick(7)] | w.next << 8 })
+        }
+        9 | 10 => { w.lit = tape.pick(8).to_i32(); w.s.light(w.lit) }
+        11 => { scoot.touch.say(1) }
+        12 => { scoot.touch.say(2) }
+        13 => { scoot.touch.say(1); scoot.touch.say(2) }
+        14 => {
+            let ours = scoot.touch.get(scoot.touch.OURS) == 1
+            let fd = w.s.take("/dev/dri/card${w.next}")
+            if (fd >= 0) != ours { return w.odd("a device was ${if ours { "refused" } else { "had" }}") }
+            if fd >= 0 { w.files.push(fd) }
+        }
+        _ => if w.files.try_remove(tape.pick(3)) is .Some(fd) { w.s.give(fd) }
+    }
+    // Often more happens before anybody looks.
+    if tape.pick(3) == 0 { "" } else { w.looks() }
+}
+
+priv fn walk(seed: u64, steps: u64) -> str needs { Table } fails { std.os.Errno } {
+    if !scoot.touch.open() { return "no place for the libraries" }
+    defer scoot.touch.close()
+    let tape = std.tape.fresh(seed)
+    for i in 0..scoot.touch.PLACES { if tape.pick(2) == 0 { scoot.touch.plug(i, [1u64, 2, 9][tape.pick(3)] | (i + 100) << 8) } }
+    let w = Walk { s: Seat.open() catch { NoSeat { why } => return "no seat: ${why}", _ => ? } }
+    if w.s.name != "seat7" || w.s.descriptors() != (71, 72) { return "another seat: ${w.s.name}" }
+    let bad = ""
+    for _ in 0..steps { if bad.is_empty() { bad = w.step(mut tape) } }
+    if bad.is_empty() { bad = w.looks() }
+    // Half of them end with something unread.
+    if tape.pick(2) == 0 { touch(mut tape) }
+    for fd in w.files { w.s.give(fd) }
+    w.s.close()
+    if !bad.is_empty() { return bad }
+    if !scoot.touch.wrong().is_empty() { return w.odd("at the end ${scoot.touch.wrong()}") }
+    for (place, what) in [(scoot.touch.SEATS, "the seat"), (scoot.touch.INPUTS, "the input"), (scoot.touch.OPEN, "a device's file"), (scoot.touch.LOOSE, "an event")] { if scoot.touch.get(place) != 0 { return w.odd("${what} was not given back at the end") } }
+    if scoot.touch.devices() != 0 { return w.odd("${scoot.touch.devices()} devices were not given back at the end") }
+    ""
+}
+
+test "whatever hands do and whoever takes the seat, all of it is heard as it was and given back once" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, Libs, Mine, Close, scoot.touch.Doors } { provide { scoot_gl.Loader.Touch("") } {
+        let steps = std.text.parse_u64(std.sys.Env.var("STORM_STEPS") ?? "") ?? 60
+        let before = std.sys.Fs.list("/proc/self/fd")?.len()
+        let bad: Vec<str> = []
+        for seed in scoot.tty.plays([0u64, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]) {
+            let wrong = walk(seed, steps)?
+            if !wrong.is_empty() { bad.push("STORM=${seed}: ${wrong}") }
+            if bad.len() == 6 { break }
+        }
+        if !bad.is_empty() { std.r#test.fail_msg(std.text.join(bad, "\n")) }
+        assert std.sys.Fs.list("/proc/self/fd")?.len() == before
+    } } }
+}
+
+/// Why there is no seat, without that function or library and with that refusal.
+priv fn refused(without: str, how: u64) -> str needs { Libs, Mine, Close, scoot.touch.Doors, std.Unsafe, scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc } fails { std.os.Errno } {
+    if !scoot.touch.open() { return "no place for the libraries" }
+    defer scoot.touch.close()
+    scoot.touch.set(scoot.touch.REFUSED, how)
+    scoot.touch.plug(0, 1)
+    provide { scoot_gl.Loader.Touch(without) } {
+        let why = try { let s = Seat.open()?; s.close(); "" } catch { NoSeat { why } => why, _ => ? }
+        if !scoot.touch.wrong().is_empty() { return scoot.touch.wrong() }
+        for place in [scoot.touch.SEATS, scoot.touch.INPUTS, scoot.touch.OPEN, scoot.touch.LOOSE] { if scoot.touch.get(place) != 0 { return "${place} is left of it" } }
+        if scoot.touch.devices() != 0 { return "devices are left of it" }
+        why
+    }
+}
+
+test "without a seat all is given back, and it is said why" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, Libs, Mine, Close, scoot.touch.Doors } {
+        for (without, how, why) in [("libseat.so.1", 0u64, "libseat.so.1 is not installed"), ("libinput.so.10", 0, "libinput.so.10 is not installed"), ("libudev.so.1", 0, "libudev.so.1 is not installed"), ("libinput_device_led_update", 0, "a library lacks libinput_device_led_update"), ("libseat_open_device", 0, "a library lacks libseat_open_device"), ("", 1, "no seat: is seatd or logind running, and is this a terminal of its own?"), ("", 2, "the seat was never given to us: another session has this terminal"), ("", 3, "libinput will not have this seat"), ("", 4, "libinput will not have this seat"), ("", 0, "")] {
+            let said = refused(without, how)?
+            if said != why { std.r#test.fail_msg("${without} ${how}: ${said}") }
+        }
+    } }
+}
+
+test "another terminal is asked for by its number" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, Libs, Mine, Close, scoot.touch.Doors } { provide { scoot_gl.Loader.Touch("") } {
+        assert scoot.touch.open()
+        defer scoot.touch.close()
+        let s = Seat.open()?
+        assert s.switch_to(3) && scoot.touch.get(scoot.touch.SWITCHED) == 3
+        assert !s.switch_to(13)
+        s.close()
+        assert scoot.touch.wrong() == ""
+    } } }
+}

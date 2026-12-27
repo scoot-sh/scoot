@@ -1,0 +1,10 @@
+namespace scoot.nested
+
+test "a gesture has a beginning, and an end even when the host forgets it" {
+    let o = Open {}
+    let step: scoot.gesture.Step = .Move { dx: 1.0, dy: 0.0, scale: 1.0, turn: 0.0 }
+    assert !o.admits(0, step, 5) && !o.admits(1, .End { cancelled: false }, 5) && o == (Open {})
+    assert o.admits(0, .Begin { fingers: 3 }, 6) && o.admits(0, step, 7) && !o.admits(1, step, 8) && o.admits(2, .Begin { fingers: 2 }, 9)
+    assert o.admits(0, .End { cancelled: false }, 10) && !o.admits(0, step, 11)
+    assert o.cancel() is .Some(.Fingers { what: .Hold, step: .End { cancelled: true }, time: 10 }) && o.cancel() is .None
+}

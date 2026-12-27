@@ -1,0 +1,47 @@
+/// What a screen with a field says by itself: the row under the field when it
+/// changes, and that Caps Lock came on.
+namespace dbus.a11y
+
+pub const CAPS_LOCK_ON: str = "Caps Lock is on"
+
+@derive(Eq, Hash)
+pub struct Spoken {
+    priv row: Vec<u8> = []
+    priv counted: bool = false
+    priv caps: bool = false
+}
+
+pub fn Spoken.new() -> Spoken { Spoken {} }
+
+/// `row` is what the row says now, "" for nothing; a count down is said once.
+pub fn Spoken.row(mut p: Spoken, mut s: Screen, from: u16, row: [u8], urgent: bool, counts: bool) {
+    let news = row.len() > 0 && !(counts && p.counted) && (counts != p.counted || !p.row.view_of().eq(row))
+    if news { s.announce(from, row, if urgent { .Assertive } else { .Polite }) }
+    if news || row.len() == 0 {
+        p.row.clear()
+        p.row.push_bytes(row)
+    }
+    p.counted = counts && row.len() > 0
+}
+
+pub fn Spoken.caps(mut p: Spoken, mut s: Screen, from: u16, on: bool) {
+    if on && !p.caps { s.announce(from, CAPS_LOCK_ON, .Polite) }
+    p.caps = on
+}
+
+/// Says once on the way to a screen reader what stands in it, for the record.
+@derive(Eq)
+pub enum Trouble { None, Absent(str), Off(str) }
+
+/// What there is to tell of the way there that was not told yet.
+pub fn Bridge.trouble(mut b: Bridge) -> Trouble {
+    if b.screen.off != "" {
+        if b.told_off { return .None }
+        b.told_off = true
+        return .Off(b.screen.off.clone())
+    }
+    let absent = b.link.socket < 0
+    let new = absent && !b.told
+    b.told = absent
+    if new { .Absent(b.link.why.clone()) } else { .None }
+}

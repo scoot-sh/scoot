@@ -1,0 +1,151 @@
+/// What a user or an agent asks for.
+namespace scoot_core
+
+/// Does it, and answers what the platform has to do.
+pub fn World.handle_action(mut w: World, move action: Action) -> Option<Effect> {
+    let effect = act(mut w, move action)
+    settle_dialogs(mut w)
+    effect
+}
+
+priv fn act(mut w: World, move action: Action) -> Option<Effect> {
+    if floating_has_focus(w) {
+        // Left and right leave the floating layer, up and down stay in it, and nothing reaches the strip under it.
+        let done = match action {
+            .FocusColumn(dir) => {
+                leave_floating(mut w, dir)
+                true
+            }
+            .FocusWindow(dir) => {
+                vertical_from_floating(mut w, dir)
+                true
+            }
+            .MoveColumn(_) => true
+            .MoveWindow(_) => true
+            .ConsumeOrExpel(_) => true
+            .CycleColumnWidth => true
+            .SetColumnWidth(_) => true
+            _ => false
+        }
+        if done {
+            settle_covers(mut w)
+            return .None
+        }
+    }
+    match move action {
+        .FocusColumn(dir) => reshape(mut w) { mut ws => focus_column(mut ws, dir) }
+        .ScrollViewToColumn(index) => scroll_to_column(mut w, index)
+        .FocusWindow(dir) => reshape(mut w) { mut ws => focus_stacked(mut ws, dir) }
+        .FocusWindowId(id) => { if locate(w, id) is .Some(at) { focus_location(mut w, at) } }
+        .MoveColumn(dir) => reshape(mut w) { mut ws => move_column(mut ws, dir) }
+        .MoveWindow(dir) => reshape(mut w) { mut ws => move_stacked(mut ws, dir) }
+        .ConsumeOrExpel(dir) => consume(mut w, dir)
+        .CycleColumnWidth => set_width(mut w, .None)
+        .SetColumnWidth(index) => set_width(mut w, .Some(index))
+        .FocusWorkspace(dir) => { if beside(w, dir) is .Some(to) { show(mut w, w.focused, to) } }
+        .FocusWorkspaceIndex(index) => show(mut w, w.focused, index)
+        .FocusOutputWorkspaceIndex { output, index } => {
+            if output_index(w, output) is .Some(o) && index < w.outputs[o].workspaces.len() {
+                w.focused = o
+                show(mut w, o, index)
+            }
+        }
+        .MoveWindowToWorkspace(dir) => { if beside(w, dir) is .Some(to) { carry(mut w, to) } }
+        .MoveWindowToWorkspaceIndex(index) => carry(mut w, index)
+        .MoveFocusedWindowToOutput(output) => { if output_index(w, output) is .Some(o) { move_to_output(mut w, o) } }
+        .FocusOutput(output) => { if output_index(w, output) is .Some(o) { focus_output(mut w, o) } }
+        .MoveFocusedWindowToOutputIndex(index) => { if index < w.outputs.len() { move_to_output(mut w, index) } }
+        .FocusOutputIndex(index) => { if index < w.outputs.len() { focus_output(mut w, index) } }
+        .FocusOutputDirection(dir) => { if neighbour(w, dir) is .Some(o) { focus_output(mut w, o) } }
+        .MoveWindowToOutputDirection(dir) => { if neighbour(w, dir) is .Some(o) { move_to_output(mut w, o) } }
+        .ToggleFullscreen => toggle_cover(mut w, .Fullscreen)
+        .SetFullscreen { id, fullscreen } => set_cover(mut w, id, .Fullscreen, fullscreen)
+        .ToggleMaximize => toggle_cover(mut w, .Maximized)
+        .SetMaximized { id, maximized } => set_cover(mut w, id, .Maximized, maximized)
+        .ToggleFloating => { if w.focused_window() is .Some(id) { set_floating(mut w, id, !floating_in(w.windows, id), .None) } }
+        .SetFloating { id, floating } => set_floating(mut w, id, floating, .None)
+        .ToggleFloatingFocus => toggle_floating_focus(mut w)
+        .MoveFloating { id, x, y } => move_floating(mut w, id, x, y)
+        .ResizeFloating { id, size, edges } => resize_floating(mut w, id, size, edges)
+        .CloseFocused => { return if w.focused_window() is .Some(id) { .Some(.Close(id)) } else { .None } }
+        .Spawn(command) => { return .Some(.Spawn(move command)) }
+        .ShowKeymap => { return .Some(.ShowKeymap) }
+        .Quit => { return .Some(.Quit) }
+    }
+    settle_covers(mut w)
+    .None
+}
+
+/// Changes the focused workspace, then brings its focused column into view.
+priv fn reshape(mut w: World, change: (mut Workspace) -> ()) {
+    let o = w.focused
+    if o >= w.outputs.len() { return }
+    change(mut w.outputs[o].workspaces[w.outputs[o].active])
+    fix_view(mut w, o)
+}
+
+priv fn show(mut w: World, o: u64, index: u64) {
+    if o >= w.outputs.len() { return }
+    show_workspace(mut w.outputs[o], index)
+    fix_view(mut w, o)
+}
+
+/// The workspace one step from the active one, which is itself at an end.
+priv fn beside(w: World, dir: Vertical) -> Option<u64> {
+    if w.focused >= w.outputs.len() { return .None }
+    .Some(step(w.outputs[w.focused].active, w.outputs[w.focused].workspaces.len(), dir is .Down))
+}
+
+priv fn carry(mut w: World, to: u64) {
+    let o = w.focused
+    if o >= w.outputs.len() { return }
+    let moved = carry_to(mut w.outputs[o], to)
+    fix_view(mut w, o)
+    if moved is .Some(id) { uncover_moved(mut w, id) }
+}
+
+priv fn consume(mut w: World, dir: Horizontal) {
+    let o = w.focused
+    if o >= w.outputs.len() { return }
+    let focused = w.focused_window()
+    let moved = consume_or_expel(mut w.outputs[o].workspaces[w.outputs[o].active], dir)
+    fix_view(mut w, o)
+    if moved && focused is .Some(id) { uncover_moved(mut w, id) }
+}
+
+/// The focused column's width by its place in the config, or the next one. A
+/// maximized window keeps its own; a place past the end changes nothing.
+priv fn set_width(mut w: World, index: Option<u64>) {
+    let presets = w.config.column_widths.len()
+    if index is .Some(i) && i >= presets { return }
+    let .Some(id) = w.focused_window() else { return }
+    if maximized_in(w.windows, id) { return }
+    let o = w.focused
+    let a = w.outputs[o].active
+    let c = w.outputs[o].workspaces[a].focused
+    // The user has chosen: what its windows were seen to refuse is tried again.
+    for i in 0..w.outputs[o].workspaces[a].columns[c].windows.len() {
+        let _ = w.windows.modify(w.outputs[o].workspaces[a].columns[c].windows[i]) { mut win => win.learned.w = 0 }
+    }
+    w.outputs[o].workspaces[a].columns[c].preset = index ?? (w.outputs[o].workspaces[a].columns[c].preset + 1) % presets
+    fix_view(mut w, o)
+}
+
+/// Whether `a` is left of `b`, by corner; outputs at one corner go by age.
+priv fn left_of(w: World, a: u64, b: u64) -> bool {
+    let (p, q) = (w.outputs[a].area, w.outputs[b].area)
+    if p.x != q.x { p.x < q.x } else if p.y != q.y { p.y < q.y } else { a < b }
+}
+
+/// The next output on that side, or from the last one round to the first.
+priv fn neighbour(w: World, dir: Horizontal) -> Option<u64> {
+    let from = w.focused
+    let (near, far): (Option<u64>, Option<u64>) = (.None, .None)
+    for i in 0..w.outputs.len() {
+        if i == from { continue }
+        // Walking right, the first to come is the leftmost.
+        if left_of(w, from, i) == (dir is .Right) && (near is .None || near is .Some(n) && left_of(w, i, n) == (dir is .Right)) { near = .Some(i) }
+        if far is .None || far is .Some(f) && left_of(w, i, f) == (dir is .Right) { far = .Some(i) }
+    }
+    if near is .Some(_) { near } else { far }
+}

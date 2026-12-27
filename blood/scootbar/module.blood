@@ -1,0 +1,142 @@
+/// The modules there are: what each is called and what it can be told to do. A
+/// new one is a variant here, and `match` then names every place that must say
+/// what it means there.
+namespace scootbar.module
+
+@derive(Copy, Eq, std.Name, std.EnumTag)
+pub enum Module {
+    Workspaces
+    Clock
+    Battery
+    Volume
+    Microphone
+    Brightness
+    @std.Name(text: "window-title")
+    Title
+    Minimap
+    Network
+    Media
+    Bluetooth
+    Tray
+    /// The power menu, not the battery.
+    Power
+    /// The look that is worn.
+    Looks
+    /// One the config defines, by its place among those. Always the last here.
+    Custom(u64)
+}
+
+/// All but the config's own, as the help and the refused flags list them.
+pub const LISTED: [Module; 14] = [.Battery, .Clock, .Workspaces, .Title, .Minimap, .Volume, .Microphone, .Network, .Brightness, .Media, .Bluetooth, .Tray, .Power, .Looks]
+
+/// What the config calls it. The config's own are named there.
+pub fn Module.name(m: Module) -> str { if m is .Custom(_) { "" } else { std.Name.name(m) } }
+
+pub fn Module.of(name: str) -> Option<Module> {
+    for m in LISTED { if m.name() == name { return .Some(m) } }
+    .None
+}
+
+/// Its own actions; `#` marks one that takes a number.
+priv fn marked(m: Module) -> str {
+    match m {
+        .Workspaces => "activate# activate-position# previous next"
+        .Volume | .Microphone => "raise lower toggle-mute set# popup"
+        .Brightness => "raise lower set#"
+        .Title => "activate close"
+        .Minimap => "focus# previous next"
+        .Network => "menu connect# popup"
+        .Media => "play-pause next previous"
+        .Bluetooth => "toggle menu"
+        .Tray => "activate# secondary# wheel-up# wheel-down# menu# menu-select# menu-drill# menu-back"
+        .Power => "lock logout suspend reboot poweroff popup"
+        .Looks => "apply# page# popup"
+        .Clock | .Battery | .Custom(_) => ""
+    }
+}
+
+/// Its actions, as a list for people.
+pub fn Module.actions(m: Module) -> str { marked(m).replace("#", "") }
+
+/// Whether it has `action`, and then whether that takes a number.
+pub fn Module.takes(m: Module, action: str) -> Option<bool> {
+    // The mark is this list's own, no part of a name.
+    if action == "" || action.contains("#") { return .None }
+    for a in std.text.split(marked(m), " ") {
+        if a == action { return .Some(false) }
+        if a == "${action}#" { return .Some(true) }
+    }
+    .None
+}
+
+/// How many there can be.
+pub const COUNT: u64 = 14 + scootbar.custom.MAX
+
+/// Its row in a table of all, which only the tables here and in `modules` use.
+pub fn Module.row(m: Module) -> u64 { std.EnumTag.tag(m) + (if m is .Custom(i) { i } else { 0 }) }
+
+/// Something for each module. A type cannot take its size from `COUNT`; a test
+/// holds the two together.
+@derive(Copy, Eq)
+pub struct Each<T> { priv of: [T; 46] }
+
+pub fn Each.all<T: std.Copy>(x: T) -> Each<T> { Each { of: [x; 46] } }
+
+pub fn Each.at<T: std.Copy>(e: Each<T>, m: Module) -> T { e.of[m.row()] }
+
+pub fn Each.set<T: std.Copy>(mut e: Each<T>, m: Module, to: T) { e.of[m.row()] = to }
+
+pub fn Each.bump(mut e: Each<u64>, m: Module) { e.of[m.row()] += 1 }
+
+/// Some of the modules.
+@derive(Copy, Eq)
+pub struct Set { priv bits: u64 = 0 }
+
+pub fn Set.none() -> Set { Set {} }
+
+pub fn Set.has(s: Set, m: Module) -> bool { s.bits >> m.row() & 1 != 0 }
+
+pub fn Set.add(mut s: Set, m: Module) { s.bits |= 1 << m.row() }
+
+pub fn Set.drop(mut s: Set, m: Module) { if s.has(m) { s.bits ^= 1 << m.row() } }
+
+pub fn Set.empty(s: Set) -> bool { s.bits == 0 }
+
+/// What the pointer can do to a module.
+@derive(Copy, Eq)
+pub enum Trigger {
+    Click
+    RightClick
+    MiddleClick
+    ScrollUp
+    ScrollDown
+}
+
+pub const TRIGGERS: [Trigger; 5] = [Trigger.Click, Trigger.RightClick, Trigger.MiddleClick, Trigger.ScrollUp, Trigger.ScrollDown]
+
+pub fn Trigger.name(t: Trigger) -> str {
+    match t {
+        .Click => "click"
+        .RightClick => "right-click"
+        .MiddleClick => "middle-click"
+        .ScrollUp => "scroll-up"
+        .ScrollDown => "scroll-down"
+    }
+}
+
+pub fn Trigger.of(name: str) -> Option<Trigger> {
+    for t in TRIGGERS { if t.name() == name { return .Some(t) } }
+    .None
+}
+
+pub fn Trigger.scrolls(t: Trigger) -> bool { t is .ScrollUp | .ScrollDown }
+
+test "a set of modules" {
+    let s = Set.none()
+    for m in LISTED { s.add(m) }
+    s.drop(.Clock)
+    s.drop(.Clock)
+    for m in LISTED { assert s.has(m) == (m != .Clock) }
+    for m in LISTED { s.drop(m) }
+    assert s.empty()
+}

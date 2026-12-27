@@ -1,0 +1,45 @@
+# What only the built apps show of files on a disk that does not answer: that they take them once it does, and wait once.
+by: [ -n "$SCOOT" ] || exit 75; case $SCENE in bar) set -- $PROGRAM - - -;; notify) set -- - $PROGRAM - -;; paper) set -- - - $PROGRAM -;; *) set -- - - - $PROGRAM;; esac; timeout 100 $PYTHON bench/hostile/stuck-apps.py $SCOOT "$@"
+
+<<<< scootbar/bar.blood  # nobody hears that the disk of the config answers @bar
+        .Disk => b.hear_disks()
+====
+        .Disk => {}
+>>>>
+
+<<<< scootbar/main.blood  # the bar does not know its own helper @bar
+scootkit.reach.helped(args) }
+====
+scootkit.reach.helped([]) }
+>>>>
+
+<<<< scootbar/bar.blood  # the sound server's cookie is waited for anew @bar
+    b.modules.reopen(b.config, mut b.disks.reach)
+====
+    let anew = scootkit.reach.patient(500)
+    b.modules.reopen(b.config, mut anew)
+>>>>
+
+<<<< scootnotify/daemon.blood  # nobody hears that the disk of the config answers @notify
+        .Disk => if h.disks.heard() {
+====
+        .Disk => if false {
+>>>>
+
+<<<< scootnotify/main.blood  # the notifier does not know its own helper @notify
+scootkit.reach.helped(args) }
+====
+scootkit.reach.helped([]) }
+>>>>
+
+<<<< scootbg/daemon.blood  # nobody hears that the disk of the state file answers @paper
+                .Disk => b.hear_disks()
+====
+                .Disk => {}
+>>>>
+
+<<<< scootlaunch/main.blood  # the launcher does not know its own helper @launch
+scootkit.reach.helped(words) }
+====
+scootkit.reach.helped([]) }
+>>>>

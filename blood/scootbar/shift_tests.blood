@@ -1,0 +1,17 @@
+namespace scootbar.shift
+
+priv fn item(section: scootbar.layout.Section, lo: i64, hi: i64) -> scootbar.layout.Item { scootbar.layout.Item { section, width: hi - lo, span: scootkit.tile.Span { lo, hi } } }
+
+test "what moved is where it was and where it is, apart for each section" {
+    let was = [item(.Left, 0, 20), item(.Left, 25, 60), item(.Center, 90, 90), item(.Right, 180, 200)]
+    let now = [item(.Left, 0, 20), item(.Left, 25, 25), item(.Center, 80, 110), item(.Right, 180, 200)]
+    let s = Shift {}
+    assert !s.any()
+    s.follow(was, now)
+    assert s.any()
+    assert s.parts == [scootkit.tile.Span { lo: 25, hi: 60 }, scootkit.tile.Span { lo: 80, hi: 110 }, NOWHERE]
+    // Kept until it is painted, as the other buffer has to catch up later.
+    s.follow(now, was)
+    assert s.parts == [scootkit.tile.Span { lo: 25, hi: 60 }, scootkit.tile.Span { lo: 80, hi: 110 }, NOWHERE]
+    assert s.covers(scootkit.tile.Span { lo: 30, hi: 60 }) && !s.covers(scootkit.tile.Span { lo: 30, hi: 61 }) && !s.covers(scootkit.tile.Span { lo: 180, hi: 200 })
+}

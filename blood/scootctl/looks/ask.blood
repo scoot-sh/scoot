@@ -1,0 +1,67 @@
+/// What each `look` command asks for. `scootctl.read_look` makes one of a
+/// command line, so a command gets what it needs and nothing it has to look up.
+namespace looks
+
+/// So many seconds never end, and a clock can still count them.
+pub const FOREVER: u64 = 1_000_000_000
+
+/// How any of them was asked for.
+pub struct Ask {
+    pub json: bool = false
+    pub state: Option<str> = .None
+    pub socket: Option<str> = .None
+}
+
+@derive(Eq)
+pub enum Command {
+    List { names_only: bool }
+    Current
+    Show { name: str }
+    Validate(Judged)
+    Build { of: Judged, out: str }
+    Apply { name: str, how: Wish, keep: bool }
+    /// Keeps the look that is on trial.
+    Keep
+    Cycle(Step)
+    Pick
+    Sync { toolkit: bool }
+    /// Switches it, or tells how it stands.
+    Toolkit { to: Option<bool> }
+    New { name: str, base: str }
+    Draw(Drawing)
+    Watch { folder: str, origin: scoot_look.Origin, toolkit: bool }
+    /// Of the look that is worn, if none is named.
+    Preview { target: Option<str>, origin: scoot_look.Origin, shot: Option<Shot> }
+    Install { from: str, trust: bool }
+    AddTarget { from: str, trust: bool }
+    Export { name: str, out: Option<str> }
+    Save { name: str }
+    Wiring
+    Auto(Auto)
+    /// What a unit of `auto` runs.
+    Fire { plan: Plan }
+    /// What `apply --for` leaves behind.
+    Revert { since: u64, seconds: u64 }
+}
+
+/// A look by its name, or by the folder it lies in, and who it counts as from.
+@derive(Eq)
+pub struct Judged { pub target: str, pub origin: scoot_look.Origin = .User, pub trust: bool = false }
+
+@derive(Copy, Eq)
+pub enum Step { Next, Prev, Random }
+
+/// A look to be made of a picture.
+@derive(Eq)
+pub struct Drawing { pub name: str, pub picture: str, pub base: Base = .Usual, pub dark: Option<bool> = .None }
+
+/// What a drawn look stands on.
+@derive(Eq)
+pub enum Base { Usual, Nothing, Named(str) }
+
+/// A picture to be taken.
+@derive(Eq)
+pub struct Shot { pub out: Option<str> = .None, pub width: u64 = 1600, pub height: u64 = 1000, pub seconds: u64 = 60 }
+
+@derive(Eq)
+pub enum Auto { Tell, Off, On { plan: Plan } }

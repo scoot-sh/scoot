@@ -1,0 +1,71 @@
+/// Layout arithmetic over plain numbers: it knows no windows or outputs.
+namespace scoot_core.layout
+
+/// A column's width, such that shares adding up to 1 fill `available` exactly, gaps included.
+pub fn column_width(available: i32, gap: i32, share: f64, min: i32) -> i32 {
+    let width = (available.saturating_add(gap).to_f64() * share).round().to_i32()
+    std.num.max(std.num.max(width.saturating_sub(gap), min), 1)
+}
+
+/// The scroll offset nearest `view` that shows `len` pixels from `start`, within the strip.
+pub fn scroll_into_view(view: i32, view_len: i32, start: i32, len: i32, strip_len: i32) -> i32 {
+    let end = start.saturating_add(len)
+    let wanted = if start < view || len >= view_len {
+        start
+    } else if end > view.saturating_add(view_len) {
+        end.saturating_sub(view_len)
+    } else {
+        view
+    }
+    within_strip(wanted, view_len, strip_len)
+}
+
+pub fn within_strip(view: i32, view_len: i32, strip_len: i32) -> i32 {
+    std.num.clamp(view, 0, std.num.max(strip_len.saturating_sub(view_len), 0))
+}
+
+/// Splits `total` into one span per minimum, as evenly as they allow, into `out`.
+/// A minimum is capped so that the others can have 1 each; when even the
+/// capped ones do not fit, each span is its minimum and the result overflows.
+///
+/// Every span is raised to the highest level that fits, and what is left goes
+/// one pixel each to the first spans at that level.
+pub fn distribute(total: i32, mins: Vec<i32>, mut out: Vec<i32>) {
+    out.clear()
+    let n = mins.len()
+    let cap = std.num.max(total.saturating_sub(n.to_i32().saturating_sub(1)), 1)
+    let all = total.to_i64()
+    for m in mins { out.push(std.num.clamp(m, 1, cap)) }
+    if n == 0 || raised(out, 1) > all { return }
+    if n == 1 {
+        out[0] = total
+        return
+    }
+    let (lo, hi): (i32, i32) = (1, total / n.to_i32())
+    while lo < hi {
+        let mid = lo + (hi - lo + 1) / 2
+        if raised(out, mid) <= all { lo = mid } else { hi = mid - 1 }
+    }
+    let left = all - raised(out, lo)
+    for size in mut out {
+        if size > lo { continue }
+        size = lo
+        if left > 0 {
+            size += 1
+            left -= 1
+        }
+    }
+}
+
+/// The total once every span below `level` is raised to it.
+priv fn raised(sizes: Vec<i32>, level: i32) -> i64 {
+    let sum: i64 = 0
+    for s in sizes { sum += std.num.max(s, level).to_i64() }
+    sum
+}
+
+/// The gaps between `count` stacked windows. `MAX_GAP` bounds one gap, not their sum.
+pub fn gap_total(gap: i32, count: u64) -> i32 {
+    let between = std.num.min(count.saturating_sub(1), std.i64.MAX.to_u64()).to_i64()
+    std.num.clamp(gap.to_i64().saturating_mul(between), std.i32.MIN.to_i64(), std.i32.MAX.to_i64()).to_i32()
+}

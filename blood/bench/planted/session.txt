@@ -1,0 +1,233 @@
+<<<< scoot/guard.blood
+    if g.keeper is .Some(_) { return .Refused }
+====
+>>>>
+
+<<<< scoot/guard.blood
+if !(g.state is .Closed) || g.keeper != .Some(who) { return false }
+====
+if !(g.state is .Closed) { return false }
+>>>>
+
+<<<< scoot/guard.blood
+{ if g.keeper == .Some(who) { g.keeper = .None } }
+====
+{ if g.keeper == .Some(who) { g.keeper = .None; g.state = .Open } }
+>>>>
+
+<<<< scoot/guard.blood
+    if !g.out && now < g.since + PATIENCE_NS { return false }
+
+====
+>>>>
+
+<<<< scoot/guard.blood
+        g.covered.push(output)
+        g.out = false
+====
+        g.covered.push(output)
+>>>>
+
+<<<< scoot/ime.blood
+|| down && w.guard.is_shut() { return false }
+====
+{ return false }
+>>>>
+
+<<<< scoot/ime.blood
+|| down && w.guard.is_shut() { return false }
+====
+|| w.guard.is_shut() { return false }
+>>>>
+
+<<<< scoot/hands.blood
+is .Some(i) && s.may_fire(i) { return .Some(i) }
+====
+is .Some(i) { return .Some(i) }
+>>>>
+
+<<<< scoot/hands.blood
+            left.turns[1 - axis] = scoot.wheel.Turn {}
+
+====
+>>>>
+
+<<<< scoot/hands.blood
+    if s.awaits_lock() {
+        s.hands.kept.push(key)
+
+====
+    if s.awaits_lock() {
+
+>>>>
+
+<<<< scoot/lock.blood
+            if w.guard.state is .Closed && w.guard.keeper == .Some(who) {
+====
+            if false {
+>>>>
+
+<<<< scoot/lock.blood
+if !ours { return }
+====
+>>>>
+
+<<<< scoot/lock.blood
+w.output_at(w.panes[i].output) is .Some(o) { w.ask_pane(i, o) } else { w.panes[i].phase = .Over }
+====
+w.output_at(w.panes[i].output) is .Some(o) { w.ask_pane(i, o) }
+>>>>
+
+<<<< scoot/stack.blood
+        w.stack_panes()
+        tell_entered(mut w)
+        return
+====
+        w.stack_panes()
+        tell_entered(mut w)
+>>>>
+
+<<<< scoot/seat.blood
+    if w.guard.is_shut() { return w.pane_owner() }
+
+====
+>>>>
+
+<<<< scoot/state.blood
+    if w.guard.keeper is .Some(k) && k.client == c { w.lose_keeper(k) }
+
+====
+>>>>
+
+<<<< scoot/idle.blood
+    if w.idle.own is .Some(x) && all { w.idle.own = .Some(Watcher { idle: false, ..x }) }
+
+====
+>>>>
+
+<<<< scoot/obey.blood
+if s.world.guard.is_shut() && !(action is .Lock) { fail no(SHUT) }
+====
+>>>>
+
+<<<< scoot/locker.blood
+    s.hands.rest()
+
+====
+>>>>
+
+<<<< scoot/locker.blood
+    s.go_dark()
+}
+
+/// Lets
+====
+}
+
+/// Lets
+>>>>
+
+<<<< scoot/power.blood
+            if output == 0 { return }
+
+====
+>>>>
+
+<<<< scoot/power.blood
+            w.clients[c].switches[i].output = 0
+
+====
+>>>>
+
+<<<< scoot/outputs.blood
+        w.seat.x = w.outputs[o].x.to_f64() + dx * by
+====
+        w.seat.x = w.outputs[o].x.to_f64() + dx
+>>>>
+
+<<<< scoot/outputs.blood
+    w.stop_lenses(id)
+
+====
+>>>>
+
+<<<< scoot/outputs.blood
+if count > 0 { w.gone.push(
+====
+if count > 9 { w.gone.push(
+>>>>
+
+<<<< scoot/capture.blood
+            if held != NONE { w.fail_film(c, held, STOPPED) }
+====
+>>>>
+
+<<<< scoot/capture.blood
+        if w.clients[c].films[f].asked { w.fail_film(c, f, UNKNOWN) }
+====
+>>>>
+
+<<<< scoot/capture.blood
+have.width >= e.w && have.height >= e.h
+====
+have.width >= e.w
+>>>>
+
+<<<< scoot/ime.blood
+w.in_pane(at.client, at.surface) { return }
+====
+false { return }
+>>>>
+
+<<<< scoot/ime.blood
+    if w.ime.writer == c { stop_writing(mut w) }
+    for
+====
+    for
+>>>>
+
+<<<< scoot/ime.blood
+    if w.clients[c].inputs[i].inside == 0 { return }
+====
+>>>>
+
+<<<< scoot/drag.blood
+    if w.seat.press_client != c { w.cancel(from); return }
+====
+>>>>
+
+<<<< scoot/drag.blood
+    if d.offer != NONE {
+        w.clients[c].offers[d.offer].open = false
+====
+    if d.offer != NONE {
+>>>>
+
+<<<< scoot/clip.blood
+    if w.seat.drag is .Some(d) && d.from == was { w.stop_drag() }
+
+====
+>>>>
+
+<<<< scoot/hands.blood
+        if !s.may_fire(i) { return false }
+
+====
+>>>>
+
+<<<< scoot/idle.blood
+    if w.idle.held == 0 { w.idle.freed = w.idle.now }
+====
+>>>>
+
+<<<< scoot/steps.blood
+|| s.left[axis] * by < 0.0
+====
+>>>>
+
+<<<< scoot/rules.blood
+            t = after(text, stopped)
+====
+            t = after(text, t)
+>>>>
+

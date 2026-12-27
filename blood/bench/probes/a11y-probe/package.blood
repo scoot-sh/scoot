@@ -1,0 +1,7 @@
+/// A screen served to a pretended registry and reader: see bench/lock/a11y.sh.
+Package {
+    name: "a11y_probe"
+    entry: "a11y_probe.main"
+    ffi: Ffi { symbols: ["ioctl"] }
+    deps: [Dep { name: "scoot_dbus", source: .Path { path: "../../../scoot-dbus" }, allow_ffi: true }]
+}

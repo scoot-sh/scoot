@@ -1,0 +1,69 @@
+/// A sample on a card is what the arithmetic says for every pixel by itself.
+namespace scootlaunch.looks
+
+test "a sample or a look that never comes is given up, and its command left behind" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let s = Sampler { program: "/nowhere", folder: "", reach: scootkit.reach.patient(500) }
+        let t = Trials { scoot: "/nowhere" }
+        let want = Choice { look: "one" }
+        for i in 0..scootkit.proc.MOST_LEAVING {
+            assert !scootkit.proc.crowded(mut s.leaving) && !scootkit.proc.crowded(mut t.leaving)
+            // A pipe that nobody writes to.
+            let ends: [u8; 8] = [0; 8]
+            let _ = scootkit.sys.Sys.pipe2(mut ends, 0x80800)?
+            let c = scootkit.proc.undying(8)?
+            c.out = std.bytes.load_u32_le(ends, 0).to_i32()
+            if i % 2 == 0 {
+                s.now = .Some(Work { card: i, side: 9, keep: "", child: c, until: 100 })
+                assert s.turn(99) is .None && s.socket() >= 0
+                if i == 6 { s.stop() } else { assert s.turn(100) is .Some(made) && made.card == i && made.sample is .None }
+                assert s.idle() && s.leaving.len() == 1 && s.leaving[0].over(false) is .None
+                t.leaving.push(s.leaving.remove(0)?)
+            } else {
+                t.now = .Some(Run { want: want.clone(), child: c, until: 100 })
+                let far = scootkit.reach.patient(500)
+                assert t.ended(99, mut far) is .None && t.busy()
+                assert t.ended(100, mut far) is .Some(e) && e.want == want && e.why != ""
+                assert !t.busy()
+            }
+            assert t.leaving.len() == i + 1
+            std.os.close_quiet(std.os.from_raw(std.bytes.load_u32_le(ends, 4).to_i32()))
+        }
+        // With so many, no other starts.
+        let why = try { t.start(want, false, 0)?; "" } catch { No { why } => why }
+        assert why.contains("cannot end") && !t.busy()
+        s.leaving = std.mem.take(mut t.leaving)
+        s.program = "sleep"
+        s.ask(3, "/nowhere/a.png", 9)
+        assert s.turn(0) is .Some(made) && made.card == 3 && made.sample is .None && s.socket() == -1
+        for c in s.leaving { let _ = scootkit.sys.Sys.kill(c.pid, 9)? }
+        scootkit.proc.see_off(mut s.leaving)
+    }
+}
+
+test "a sample covers a card, whatever the sizes of both" {
+    assert prove.flaw(verify.check(seed: 12, trials: 200) { mut t =>
+        let (w, h) = (1 + t.pick(40).to_i64(), 1 + t.pick(30).to_i64())
+        let rgb: Vec<u8> = []
+        let kind = t.pick(3)
+        for _ in 0..w * h * 3 { rgb.push(if kind == 0 { 255 } else if kind == 1 { (t.pick(2) * 255).to_u8() } else { t.pick(256).to_u8() }) }
+        let on = scootui.draw.layer.blank(1 + t.pick(70).to_i64(), 1 + t.pick(50).to_i64())
+        let (sw, sh) = (w.to_f64(), h.to_f64())
+        let scale = std.f64.max(on.width.to_f64() / sw, on.height.to_f64() / sh)
+        let from = Sample { w, h, rgb: rgb.clone() }
+        cover(mut on, .Some(move from), scootui.draw.geom.rgb(0, 0, 0))
+        for y in 0..on.height { for x in 0..on.width {
+            let (l, r, along) = between((x.to_f64() + 0.5 + (sw * scale - on.width.to_f64()) / 2.0) / scale - 0.5, w)
+            let (a, b, down) = between((y.to_f64() + 0.5 + (sh * scale - on.height.to_f64()) / 2.0) / scale - 0.5, h)
+            let i = ((y * on.width + x) * 4).to_u64()
+            for k in 0..3i64 {
+                let of: [f64; 4] = [0.0; 4]
+                for (n, at) in [(0u64, a * w + l), (1, a * w + r), (2, b * w + l), (3, b * w + r)] { of[n] = rgb[(at * 3 + k).to_u64()].to_f64() }
+                let (up, low) = (of[0] + (of[1] - of[0]) * along, of[2] + (of[3] - of[2]) * along)
+                assert on.pixels[i + 2 - k.to_u64()].to_f64() == std.f64.clamp((up + (low - up) * down).round(), 0.0, 255.0)
+            }
+            assert on.pixels[i + 3] == 255
+        } }
+        true
+    }) == ""
+}

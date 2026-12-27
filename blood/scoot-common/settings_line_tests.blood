@@ -1,0 +1,60 @@
+namespace common.settings_line
+
+priv const FILE: str = r##"# gap = 1
+top = 1
+[layout]
+gap = 8 # not gap = 9
+  "column_widths" = [
+    "gap = 3",
+  ]
+[a.b]
+c.d = 1
+in = { gap = 2, x = 1 }
+text = """
+hidden = 1
+"""
+[[outputs]]
+scale = 1
+[[outputs]]
+scale = 2
+[exec . "my one"]
+"##
+
+priv fn at(key: str) -> u64 { line_of(std.bytes.of_str(FILE), key) }
+
+test "a key is found where it stands" {
+    assert at("top") == 2 && at("layout") == 3 && at("layout.gap") == 4 && at("layout.column_widths") == 5
+    assert at("a.b.c.d") == 9 && at("a.b.text") == 11 && at("exec.my one") == 18
+    // By its end alone, and in a table on one line or without it.
+    assert at("gap") == 4 && at("column_widths") == 5 && at("a.b.in.x") == 10 && at("exec.my one.command") == 18 && at("layout.zz") == 3
+}
+
+test "rather no line than a wrong one" {
+    for key in ["", "zz", "hidden", "outputs", "scale", "outputs.scale", "outputs.mode", "lay", "ap", "topmost"] { assert at(key) == 0 }
+}
+
+test "a refusal says the line of the key it names, once" {
+    let text = std.bytes.of_str(FILE)
+    assert placed(text, "`layout.gap` takes a whole number, not `top`") == "line 4: `layout.gap` takes a whole number, not `top`"
+    assert placed(text, "'top': takes a string") == "line 2: 'top': takes a string" && placed(text, "'exec.\"my one\".in': takes") == "line 18: 'exec.\"my one\".in': takes" && placed(text, "top is 9 (1 to 3)") == "line 2: top is 9 (1 to 3)"
+    for why in ["line 3: `top` is wrong", "the file is not UTF-8", "", "`", "missing field `top`"] { assert placed(text, why) == why }
+    assert placed(text, "[layout] gap is 0 (1 to 9)") == "line 4: [layout] gap is 0 (1 to 9)" && placed(text, "[a.b] has no key `c`") == "line 9: [a.b] has no key `c`"
+    assert placed(text, "missing field `name` in [[outputs]] #2") == "line 16: missing field `name` in [[outputs]] #2" && placed(text, "[[outputs]] #3: x") == "[[outputs]] #3: x"
+    assert placed(text, "refused: `top` is", "refused: ") == "refused: line 2: `top` is" && placed(text, "refused: line 3: x", "refused: ") == "refused: line 3: x"
+    assert placed(text, "`top` is", "refused: ") == "line 2: `top` is"
+}
+
+test "no text is too odd to be looked through" {
+    let some: [str; 12] = ["[", "]", "\"", "'", "=", ".", "a", " ", "\n", "\"\"\"", "é", "\r"]
+    let t = std.tape.fresh(7)
+    for _ in 0..2000 {
+        let text: Vec<u8> = []
+        let lines: u64 = 1
+        for _ in 0..t.pick(14) {
+            let next = some[t.pick(12)]
+            if next == "\n" { lines += 1 }
+            text.push_str(next)
+        }
+        assert line_of(text, "a") <= lines && line_of(text, "a.a") <= lines
+    }
+}

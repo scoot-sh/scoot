@@ -1,0 +1,91 @@
+/// The command line, with the Rust version's words for what is wrong with it.
+namespace scoot.args
+
+pub struct Args {
+    pub what: scoot.renderer.Use = .Headless
+    /// The card and the size, for a real screen.
+    pub card: str = ""
+    pub mode: Option<(u32, u32)> = .None
+    pub width: u64 = 1600
+    pub height: u64 = 1000
+    /// How many, without a screen.
+    pub outputs: u64 = 1
+    pub socket: str = ""
+    /// The settings, instead of the usual file.
+    pub config: Option<str> = .None
+    pub renderer: Option<scoot.renderer.Request> = .None
+    /// Look changes stay in this session.
+    pub private_look: bool = false
+    pub xwayland: bool = false
+    pub command: Vec<str> = []
+}
+
+pub struct Wrong { pub why: str }
+
+/// What `scoot.front` did not know.
+pub fn parse(args: [str]) -> Args fails { Wrong } {
+    let o = Args {}
+    match if args.is_empty() { "" } else { args[0].clone() } {
+        "--headless" => {}
+        "--nested" => { o.what = .Nested }
+        "--tty" => { o.what = .Tty }
+        _ => fail Wrong { why: scoot.help.unknown(if args.is_empty() { "" } else { args[0].clone() }) }
+    }
+    let i: u64 = 1
+    while i < args.len() {
+        let flag = args[i].clone()
+        if flag == "--" {
+            for k in i + 1..args.len() { o.command.push(args[k].clone()) }
+            return o
+        }
+        let .Some(at) = scoot.help.FLAGS.find_index({ f => f.name == flag }) else { fail Wrong { why: scoot.help.unknown_flag(flag) } }
+        let known = scoot.help.FLAGS[at]
+        i += 1
+        let value = ""
+        if known.takes != "" {
+            if i == args.len() { fail Wrong { why: "missing ${known.missing} (try --help)" } }
+            value = args[i].clone()
+            i += 1
+        }
+        match known.sets {
+            .Width => o.width = extent(flag, value)?
+            .Height => o.height = extent(flag, value)?
+            .Outputs => {
+                let n = std.num.parse_i64(value) ?? fail Wrong { why: "invalid --outputs: `${value}`" }
+                if n < 1 || n > 8 { fail Wrong { why: "invalid --outputs: `${value}` (expected 1-8)" } }
+                o.outputs = n.to_u64()
+            }
+            .Gpu => {
+                if value.is_empty() { fail Wrong { why: "`--gpu` names an empty device path; pass a DRM device (e.g. `--gpu /dev/dri/card1`) or drop the flag" } }
+                o.card = value
+            }
+            .Mode => {
+                o.mode = size(value)
+                if o.mode is .None { fail Wrong { why: "invalid --mode: `${value}`" } }
+            }
+            .Renderer => {
+                o.renderer = scoot.renderer.Request.of(value)
+                if o.renderer is .None { fail Wrong { why: scoot.renderer.refusal(value) } }
+            }
+            .Xwayland => o.xwayland = true
+            .PrivateLook => o.private_look = true
+            .Socket => o.socket = value
+            .Config => o.config = .Some(value)
+        }
+    }
+    o
+}
+
+/// `1920x1080`.
+fn size(value: str) -> Option<(u32, u32)> {
+    let x = value.find("x") ?? return .None
+    let (width, height) = (std.num.parse_u64(value[..x]) ?? 0, std.num.parse_u64(value[x + 1..]) ?? 0)
+    if width == 0 || width > 65_535 || height == 0 || height > 65_535 { return .None }
+    .Some((width.to_u32(), height.to_u32()))
+}
+
+fn extent(flag: str, value: str) -> u64 fails { Wrong } {
+    let n = std.num.parse_i64(value) ?? fail Wrong { why: "invalid ${flag}: `${value}`" }
+    if n < 1 || n > 65_535 { fail Wrong { why: "invalid ${flag}: `${value}` (expected 1-65535)" } }
+    n.to_u64()
+}

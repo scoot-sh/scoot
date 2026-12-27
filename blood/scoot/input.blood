@@ -1,0 +1,79 @@
+/// What hands, or a screen, did: from a host's window or real devices.
+namespace scoot.input
+
+pub enum Input {
+    Key { key: u32, down: bool }
+    /// The keyboard came here with these down.
+    Held { keys: Vec<u32> }
+    /// The keyboard went away: nothing is down any more.
+    LetGo
+    Point { x: f64, y: f64 }
+    /// The host has its pointer here now. That a hand moved it is said by a `Point`
+    /// after this; else our window came to it.
+    Came { x: f64, y: f64 }
+    /// By so much, and what that was before it was sped up.
+    Move { dx: f64, dy: f64, raw_x: f64, raw_y: f64 }
+    Button { button: u32, down: bool }
+    Wheel { wheel: scoot.wheel.Wheel }
+    /// Fingers on a touchpad, at a time in milliseconds.
+    Fingers { what: scoot.gesture.What, step: scoot.gesture.Step, time: u32 }
+    Tablet { tablet: scoot.pen.Tablet }
+    NoTablet { id: u64 }
+    Pen { tool: scoot.pen.Tool, x: f64, y: f64, how: scoot.pen.Act }
+    /// The last frame is on the screen.
+    Shown
+    /// The same of one of several screens, since `at`.
+    Lit { output: u64, at: u64 }
+    /// The screen no longer reads this buffer.
+    Returned { buffer: u64 }
+    /// The window was closed.
+    Close
+}
+
+/// Left, right, middle, back and forward.
+pub fn is_button(b: u32) -> bool { b >= 0x110 && b <= 0x112 || b == 0x115 || b == 0x116 }
+
+/// Control, shift, alt and super.
+const MODIFIERS: [u32; 8] = [29, 97, 42, 54, 56, 100, 125, 126]
+
+pub fn is_modifier(key: u32) -> bool {
+    for m in MODIFIERS { if m == key { return true } }
+    false
+}
+
+namespace scoot.server
+
+/// Does what `i` says.
+pub fn Server.feel(mut s: Server, i: scoot.input.Input) needs { Machine, std.Unsafe } { s.sense(.Hand, i) }
+
+/// The same, for whoever did it.
+fn Server.sense(mut s: Server, by: scoot.grip.Source, i: scoot.input.Input) needs { Machine, std.Unsafe } {
+    let now = std.sys.Clock.now()
+    let time = millis(now)
+    match i {
+        .Key { key, down } => if down { let _ = s.strike(by, key, key) } else { s.lift(by, key, false) }
+        // A letter that is down was typed elsewhere.
+        .Held { keys } => for k in keys { if scoot.input.is_modifier(k) { let _ = s.strike(by, k, k) } }
+        .LetGo => { s.stop_swipe(); s.let_go() }
+        .Point { x, y } => s.world.point(time, x, y)
+        .Came { x, y } => s.world.rest_at(x, y)
+        .Move { dx, dy, raw_x, raw_y } => s.world.nudge(time, s.world.seat.x + dx, s.world.seat.y + dy, [dx, dy, raw_x, raw_y])
+        .Button { button, down } => s.push(by, button, down)
+        .Wheel { wheel } => s.spin(by, wheel)
+        .Fingers { what, step, time: at } => s.touchpad(what, step, at)
+        .Tablet { tablet } => s.world.add_tablet(tablet.clone())
+        .NoTablet { id } => s.world.remove_tablet(id)
+        .Pen { tool, x, y, how } => s.world.pen(time, tool, x, y, how)
+        .Shown => if s.pace.shown() {
+            s.world.flash = scoot.world.Flash { at: now }
+            s.world.presented(time)
+        }
+        .Lit { output, at } => s.lit(output, at, now)
+        .Returned { buffer } => s.swap.back(buffer)
+        .Close => {
+            // Whoever minds us is to start a new one.
+            if s.tty is .Some(_) && s.lost.is_empty() { s.lost = "Lost the seat connection" }
+            s.quit = true
+        }
+    }
+}

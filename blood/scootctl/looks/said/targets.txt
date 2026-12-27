@@ -1,0 +1,154 @@
+< mkdir -p pack/reader; printf 'name = "reader"\noutput = "reader.conf"\ntemplate = "t"\n[reload]\nargv = ["reread", "now"]\n' > pack/reader/target.toml; printf 'color {{palette.accent}}\n' > pack/reader/t
+$ target add @/pack
+target reader
+  writes:   targets/reader.conf in the active look on every swap
+  RELOAD:   reread now (runs after every swap, up to 30s)
+  template: t (25 bytes)
+  ----
+  | color {{palette.accent}}
+  ----
+! scoot: nothing added: these templates render into your desktop's config and any reload runs on every swap; read the review above and rerun with --trust to add them
+= 1
+$ target add @/pack --trust
+target reader
+  writes:   targets/reader.conf in the active look on every swap
+  RELOAD:   reread now (runs after every swap, up to 30s)
+  template: t (25 bytes)
+  ----
+  | color {{palette.accent}}
+  ----
+added: reader to @/me/config/scoot/look-targets
+$ target add @/pack --trust --json
+! scoot: refused: a target named `reader` already exists in @/me/config/scoot/look-targets: remove it first, nothing was added
+= 1
+< mkdir -p more/other; printf 'name = "other"\noutput = "other.conf"\ntemplate = "t"\n' > more/other/target.toml; printf '{{polarity}}\n' > more/other/t; echo hi > more/README
+$ target add @/more/other --json
+{
+  "added": false,
+  "notes": [],
+  "targets": [
+    {
+      "name": "other",
+      "output": "other.conf",
+      "reload": null,
+      "template": "{{polarity}}\n",
+      "template_file": "t"
+    }
+  ]
+}
+! scoot: nothing added: these templates render into your desktop's config and any reload runs on every swap; read the review above and rerun with --trust to add them
+= 1
+% reread
+$ sync
+applied: one
+reloaded: target reader
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no recorded choice: starting on the declared default `one`
+! note: no `fc-match` on PATH: font files unchecked
+! note: user targets configured: rendering fresh instead of the catalog render
+! note: no `scootbar` found: bar fragment unchecked
+! note: no `dconf` on PATH: toolkit keys left alone
+! note: wrote gtk-3.0/gtk.css
+! note: wrote gtk-4.0/gtk.css
+! note: wrote gtk-3.0/settings.ini
+! note: wrote gtk-4.0/settings.ini
+! note: wrote qt6ct/qt6ct.conf
+! note: wrote fontconfig/conf.d/10-scoot-look.conf
+! note: mako not reloaded: no `makoctl` on PATH
+! note: scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped
+! note: fcitx5 not reloaded: no `busctl` on PATH
+! note: wob not restarted: no `systemctl` on PATH
+! note: the look names no night temperature: nightlight left alone
+! note: compositor not running: shadowed keys read from the config files, not the live session
+$ sync
+applied: one
+shadowed keys: none
+! note: no running bars found: skipped
+! note: keeping the live choice `one`: re-resolving it through the new catalog
+! note: no `fc-match` on PATH: font files unchecked
+! note: user targets configured: rendering fresh instead of the catalog render
+! note: reusing cached render @/cache/scoot/rendered/one-KEY
+! note: no `scootbar` found: bar fragment unchecked
+! note: `one` is already active: no reload
+$ apply two
+applied: two
+reloaded: target reader
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbar` found: bar fragment unchecked
+! note: no `dconf` on PATH: toolkit keys left alone
+! note: updated gtk-3.0/settings.ini
+! note: updated gtk-4.0/settings.ini
+! note: updated qt6ct/qt6ct.conf
+! note: updated fontconfig/conf.d/10-scoot-look.conf
+! note: mako not reloaded: no `makoctl` on PATH
+! note: scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped
+! note: fcitx5 not reloaded: no `busctl` on PATH
+! note: wob not restarted: no `systemctl` on PATH
+! note: the look names no night temperature: nightlight left alone
+! note: compositor not running: shadowed keys read from the config files, not the live session
+< cat state/scoot/look/targets/reader.conf state/scoot/look/reader.conf; find -L state/scoot/look -name '*.conf' | sort
+color #ff8844
+cat: state/scoot/look/reader.conf: No such file or directory
+state/scoot/look/fcitx5/theme.conf
+state/scoot/look/qt/scoot-look.conf
+state/scoot/look/targets/reader.conf
+? told
+reread now
+reread now
+$ apply two --no-leaves
+applied: two
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: reusing cached render @/cache/scoot/rendered/two-KEY
+! note: no `scootbar` found: bar fragment unchecked
+! note: no `dconf` on PATH: toolkit keys left alone
+! note: compositor not running: shadowed keys read from the config files, not the live session
+? told
+$ target add @/more/other --trust
+target other
+  writes:   targets/other.conf in the active look on every swap
+  reload:   none
+  template: t (13 bytes)
+  ----
+  | {{polarity}}
+  ----
+added: other to @/me/config/scoot/look-targets
+$ apply one
+applied: one
+reloaded: target reader
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbar` found: bar fragment unchecked
+! note: no `dconf` on PATH: toolkit keys left alone
+! note: updated gtk-3.0/settings.ini
+! note: updated gtk-4.0/settings.ini
+! note: updated qt6ct/qt6ct.conf
+! note: updated fontconfig/conf.d/10-scoot-look.conf
+! note: mako not reloaded: no `makoctl` on PATH
+! note: scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped
+! note: fcitx5 not reloaded: no `busctl` on PATH
+! note: wob not restarted: no `systemctl` on PATH
+! note: the look names no night temperature: nightlight left alone
+! note: compositor not running: shadowed keys read from the config files, not the live session
+< mkdir -p me/data/scoot/user-looks/zed me/data/scoot/user-looks/abc; for n in zed abc; do sed "s/\"one\"/\"$n\"/" looks/one/look.toml > me/data/scoot/user-looks/$n/look.toml; done; mkdir -p wrong/odd; printf 'name = "odd"\noutput = "odd.conf"\ntemplate = "t"\n' > wrong/odd/target.toml; printf '{{palette.no}}\n' > wrong/odd/t
+$ target add @/wrong --trust
+! scoot: target `odd`: template refuses: template: unknown token `palette.no`: no look token spells that
+= 1
+$ target add @/looks/one
+! scoot: refused: @/looks/one is a look, not a target pack: use `scoot look install` for looks
+= 1
+$ target add @/none
+! scoot: cannot stat @/none: No such file or directory
+= 1
+< ls me/config/scoot/look-targets
+other
+reader

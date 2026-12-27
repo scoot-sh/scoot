@@ -1,0 +1,11 @@
+/// JSON that others send, read as strictly as Rust's programs do.
+namespace scootkit.strict
+
+/// serde stops at 128 levels and takes half a surrogate pair for damage.
+const RULES: std.json.ParseOptions = std.json.ParseOptions { max_depth: 127, surrogates: .Reject }
+
+pub fn read(line: [u8]) -> std.json.Doc fails { std.json.Bad } {
+    let doc = std.json.Doc.new()
+    std.json.Doc.parse_bytes_into_with(mut doc, line, RULES)?
+    doc
+}

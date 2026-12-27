@@ -1,0 +1,88 @@
+/// The keys a screen reader is handed, to tie what was typed to them.
+///
+/// In a password field a key that types goes as the dot's key, without its
+/// hardware code, Shift or Caps Lock, and its release goes at once, so that how
+/// long it was held is not told. Keys that say how the next ones type are not
+/// handed on at all. The rest go as they are: they type nothing.
+namespace dbus.a11y
+
+pub const SHIFT: u32 = 0x1
+pub const SHIFT_LOCK: u32 = 0x2
+pub const CONTROL: u32 = 0x4
+pub const ALT: u32 = 0x8
+pub const SUPER: u32 = 0x40
+pub const NUM_LOCK: u32 = 0x4000
+
+/// The dot's keysym: Unicode's.
+pub const MASK_KEY: u32 = 0x100_25cf
+
+@derive(Copy, Eq, Hash, Show)
+pub struct Key {
+    /// A repeat is a press too.
+    pub pressed: bool
+    pub keysym: u32
+    /// X's, which is the kernel's and 8.
+    pub code: u32
+    pub modifiers: u32
+}
+
+/// Whether a key may type: all but the ISO and dead keys, the editing, function
+/// and modifier keys, and a vendor's own.
+priv fn may_type(sym: u32) -> bool {
+    if sym == 0xff80 || sym >= 0xffaa && sym <= 0xffb9 || sym == 0xffbd { return true }
+    !(sym >= 0xfe00 && sym <= 0xffff || sym >= 0x1008_0000 && sym <= 0x1008_ffff)
+}
+
+/// Whether a key says how the next ones type: the dead keys and the switches
+/// between groups, Compose and the input methods' keys, Shift and Caps Lock.
+priv fn says_how(sym: u32) -> bool {
+    sym >= 0xfe00 && sym <= 0xfeff || sym >= 0xff20 && sym <= 0xff3f || sym == 0xff7e || sym == 0xffe1 || sym == 0xffe2 || sym == 0xffe5 || sym == 0xffe6
+}
+
+/// What is handed on for a key, given whether it is a password's.
+pub fn handed_on(key: Key, secret: bool) -> Option<Key> {
+    if !secret { return .Some(key) }
+    if says_how(key.keysym) { return .None }
+    let modifiers = key.modifiers & ~(SHIFT | SHIFT_LOCK)
+    if !may_type(key.keysym) { return .Some(Key { pressed: key.pressed, keysym: key.keysym, code: key.code, modifiers }) }
+    // Its release went with its press.
+    if key.pressed { .Some(Key { pressed: true, keysym: MASK_KEY, code: 0, modifiers }) } else { .None }
+}
+
+/// The most codes a keyboard has: the kernel's last, and 8.
+const CODES: u64 = 776
+
+@derive(Copy, Eq, Hash)
+priv enum Press { Up, Plain, Secret }
+
+/// The keys held down. A release goes as its press did, wherever the focus went
+/// in between.
+@derive(Eq, Hash)
+pub struct Down { priv held: Vec<Press> }
+
+pub fn Down.new() -> Down { Down { held: Vec.filled<Press>(CODES, .Up) } }
+
+/// Whether `key` goes as a password's, when the field is one or not.
+pub fn Down.secret(mut d: Down, key: Key, secret: bool) -> bool {
+    let i = key.code.to_u64()
+    if i >= CODES { return secret }
+    let was = d.held[i]
+    d.held[i] = if !key.pressed { .Up } else if secret { .Secret } else { .Plain }
+    if key.pressed || was == .Up { secret } else { was == .Secret }
+}
+
+/// The registry reads the code and modifiers signed, whatever it says of itself.
+pub const KEY_SIGNATURE: str = "(uiiiisb)"
+
+priv fn put_key(mut w: dbus.Writer, key: Key) {
+    w.enter()
+    w.u32(if key.pressed { 0 } else { 1 })
+    w.u32(key.keysym)
+    w.u32(key.code)
+    w.u32(key.modifiers)
+    w.i32(0)
+    // No text: a reader names a key by its keysym.
+    w.text("")
+    w.bool(false)
+    w.leave()
+}

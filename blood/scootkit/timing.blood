@@ -1,0 +1,34 @@
+/// How a popup or a panel comes and goes, as a look or a config asks for it:
+/// at once, easing out, or with some of a spring's bounce.
+namespace scootkit.timing
+
+@derive(Copy, Eq, Show)
+pub enum Kind { None, EaseOut, Spring }
+
+/// The names it goes by, in the order of `KINDS`.
+pub const NAMES: [str; 3] = ["none", "ease-out", "spring"]
+pub const KINDS: [Kind; 3] = [Kind.None, Kind.EaseOut, Kind.Spring]
+
+pub const DEFAULT_MS: u32 = 250
+pub const MAX_MS: u32 = 1000
+
+@derive(Copy, Eq, Show)
+pub struct Timing {
+    pub kind: Kind = .None
+    pub ms: u32 = 250
+    /// How much of the spring's overshoot, 0 to 1.
+    pub bounce: f64 = 1.0
+}
+
+/// Whether anything moves at all.
+pub fn Timing.moves(t: Timing) -> bool { t.kind != .None && t.ms > 0 }
+
+/// How far along it is `elapsed` nanoseconds in. A spring goes past 1 on its
+/// way; over, it is 1 exactly.
+pub fn Timing.at(t: Timing, elapsed: u64) -> f64 {
+    if !t.moves() { return 1.0 }
+    let part = scootkit.ease.progress(elapsed, 0, t.ms.to_u64() * 1_000_000)
+    match t.kind { .Spring => scootkit.ease.bounce(part, t.bounce), _ => scootkit.ease.Curve.at(.EaseOut, part) }
+}
+
+pub fn Timing.over(t: Timing, elapsed: u64) -> bool { !t.moves() || elapsed >= t.ms.to_u64() * 1_000_000 }

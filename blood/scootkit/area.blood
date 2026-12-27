@@ -1,0 +1,86 @@
+/// Shapes made into coverage, for the icons.
+namespace scootkit.area
+
+/// Signed-area accumulation: each cell holds how coverage changes from the
+/// cell on its left, so a running sum along a row gives the coverage.
+@derive(Copy)
+pub struct Area {
+    pub stride: u64
+    pub height: i64
+}
+
+/// Adds an edge. The order of the sums is that of Rust's `icon/raster.rs`, so that
+/// both round alike and an icon is the same to the last step of 255.
+pub fn Area.line(a: Area, mut cells: Vec<f32>, x0: f32, y0: f32, x1: f32, y1: f32) {
+    let down = y0 < y1
+    let (ax, ay, bx, by) = if down { (x0, y0, x1, y1) } else { (x1, y1, x0, y0) }
+    let height = a.height.to_f32()
+    if by - ay < 0.0001 || by <= 0.0 || ay >= height { return }
+    let slope = (bx - ax) / (by - ay)
+    let top = std.f32.max(ay, 0.0)
+    let x = if ay < 0.0 { ax - ay * slope } else { ax }
+    let bottom = std.f32.min(by, height)
+    // What is beside the square counts as its edge: the winding it adds
+    // still reaches all to its right.
+    let width = (a.stride - 2).to_f32()
+    for row in top.to_u64()..std.num.min(bottom.ceil().to_u64(), a.height.to_u64()) {
+        let tall = std.f32.min((row + 1).to_f32(), bottom) - std.f32.max(row.to_f32(), top)
+        let next = x + slope * tall
+        let lo = std.f32.clamp(std.f32.min(x, next), 0.0, width)
+        let hi = std.f32.clamp(std.f32.max(x, next), 0.0, width)
+        a.across(mut cells, row * a.stride, lo, hi, if down { tall } else { -tall })
+        x = next
+    }
+}
+
+/// An edge within one row, from `lo` to `hi`, that winds by `d`.
+priv fn Area.across(a: Area, mut cells: Vec<f32>, base: u64, lo: f32, hi: f32, d: f32) {
+    let first = lo.floor().to_u64()
+    let end = hi.ceil().to_u64()
+    let into = lo - lo.floor()
+    if end <= first + 1 {
+        let share = 0.5 * (lo + hi) - lo.floor()
+        a.add(mut cells, base, first, d - d * share)
+        a.add(mut cells, base, first + 1, d * share)
+        return
+    }
+    let s = 1.0 / (hi - lo)
+    let left = 0.5 * s * (1.0 - into) * (1.0 - into)
+    let over = hi - hi.ceil() + 1.0
+    let right = 0.5 * s * over * over
+    a.add(mut cells, base, first, d * left)
+    if end == first + 2 {
+        a.add(mut cells, base, first + 1, d * (1.0 - left - right))
+    } else {
+        let second = s * (1.5 - into)
+        a.add(mut cells, base, first + 1, d * (second - left))
+        for x in first + 2..end - 1 { a.add(mut cells, base, x, d * s) }
+        let most = second + (end - first - 3).to_f32() * s
+        a.add(mut cells, base, end - 1, d * (1.0 - most - right))
+    }
+    a.add(mut cells, base, end, d * right)
+}
+
+priv fn Area.add(a: Area, mut cells: Vec<f32>, base: u64, cell: u64, x: f32) {
+    if cell < a.stride { cells[base + cell] += x }
+}
+
+/// A cubic, in as many lines as its bend needs.
+pub fn Area.cubic(a: Area, mut cells: Vec<f32>, x0: f32, y0: f32, x1: f32, y1: f32, x2: f32, y2: f32, x3: f32, y3: f32) {
+    let first = bend(x0 - 2.0 * x1 + x2, y0 - 2.0 * y1 + y2)
+    let second = bend(x1 - 2.0 * x2 + x3, y1 - 2.0 * y2 + y3)
+    let steps = std.num.min(std.num.max((30.0 * std.f32.max(first, second)).sqrt().ceil().to_u64(), 1), 48)
+    let (px, py) = (x0, y0)
+    for i in 1..steps + 1 {
+        let t = i.to_f32() / steps.to_f32()
+        let u = 1.0 - t
+        let (k0, k1, k2, k3) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t)
+        let nx = if i == steps { x3 } else { k0 * x0 + k1 * x1 + k2 * x2 + k3 * x3 }
+        let ny = if i == steps { y3 } else { k0 * y0 + k1 * y1 + k2 * y2 + k3 * y3 }
+        a.line(mut cells, px, py, nx, ny)
+        px = nx
+        py = ny
+    }
+}
+
+priv fn bend(x: f32, y: f32) -> f32 { (x.to_f64() * x.to_f64() + y.to_f64() * y.to_f64()).sqrt().to_f32() }

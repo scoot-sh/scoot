@@ -1,0 +1,74 @@
+/// Settings kept in the order they are written: by section, then by key, both
+/// as bytes. A look, one layer of a look, and every TOML file made from a look
+/// are all sheets, so laying one over another is the only way they combine.
+namespace scoot_look
+
+pub struct Row {
+    pub section: str
+    pub key: str
+    pub value: toml.Value
+}
+
+pub struct Sheet { pub rows: Vec<Row> = [] }
+
+/// Where a row stands, or would stand.
+priv fn Sheet.place(s: Sheet, section: str, key: str) -> u64 {
+    let (low, high): (u64, u64) = (0, s.rows.len())
+    while low < high {
+        let mid = low + (high - low) / 2
+        let order = std.text.cmp(s.rows[mid].section, section)
+        if order is .Equal { order = std.text.cmp(s.rows[mid].key, key) }
+        if order is .Less { low = mid + 1 } else { high = mid }
+    }
+    low
+}
+
+priv fn Sheet.holds(s: Sheet, at: u64, section: str, key: str) -> bool {
+    at < s.rows.len() && s.rows[at].section == section && s.rows[at].key == key
+}
+
+pub fn Sheet.has(s: Sheet, section: str, key: str) -> bool { s.holds(s.place(section, key), section, key) }
+
+pub fn Sheet.get(s: Sheet, section: str, key: str) -> Option<view toml.Value> {
+    let at = s.place(section, key)
+    if s.holds(at, section, key) { .Some(s.rows[at].value) } else { .None }
+}
+
+pub fn Sheet.put(mut s: Sheet, section: str, key: str, move value: toml.Value) {
+    let at = s.place(section, key)
+    if s.holds(at, section, key) {
+        s.rows[at].value = value
+        return
+    }
+    let _ = s.rows.insert(at, Row { section: section.clone(), key: key.clone(), value }) ?? ()
+}
+
+pub fn Sheet.put_text(mut s: Sheet, section: str, key: str, value: str) { s.put(section, key, .Str(value.clone())) }
+
+pub fn Sheet.put_whole(mut s: Sheet, section: str, key: str, value: i64) { s.put(section, key, .Int(value)) }
+
+pub fn Sheet.put_real(mut s: Sheet, section: str, key: str, value: f64) { s.put(section, key, .Float(value)) }
+
+pub fn Sheet.drop(mut s: Sheet, section: str, key: str) { s.rows.retain { r => !(r.section == section && r.key == key) } }
+
+pub fn Sheet.drop_section(mut s: Sheet, section: str) { s.rows.retain { r => r.section != section } }
+
+/// The text of a row; none when the row is missing or holds something else.
+pub fn Sheet.text(s: Sheet, section: str, key: str) -> Option<view str> {
+    let at = s.place(section, key)
+    if !s.holds(at, section, key) { return .None }
+    match s.rows[at].value { .Str { v } => .Some(v), _ => .None }
+}
+
+pub fn Sheet.whole(s: Sheet, section: str, key: str) -> Option<i64> {
+    match s.get(section, key) { .Some(.Int { v }) => .Some(v), _ => .None }
+}
+
+pub fn Sheet.real(s: Sheet, section: str, key: str) -> Option<f64> {
+    match s.get(section, key) { .Some(.Float { v }) => .Some(v), .Some(.Int { v }) => .Some(v.to_f64()), _ => .None }
+}
+
+/// Lays every row of `over`'s `from` section onto section `to`.
+pub fn Sheet.lay(mut s: Sheet, to: str, over: Sheet, from: str) {
+    for r in over.rows { if r.section == from { s.put(to, r.key, r.value.clone()) } }
+}

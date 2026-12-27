@@ -1,0 +1,20 @@
+/// For each size, color and shape: the hotspot, then the pixels.
+namespace cursor_shapes
+
+fn main() needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
+    let to = std.sys.Env.arg(0) ?? "/dev/null"
+    let out: Vec<u8> = []
+    let started = std.sys.Clock.now()
+    for size in [4i64, 7, 8, 11, 12, 16, 20, 24, 31, 32, 48, 64, 65, 96, 256] {
+        for color in [0xfffcfcfcu32, 0xff111111, 0x80ff4000] {
+            for which in 0u64..34 {
+                let p = scootcursor.draw(which, size, color)
+                out.push(p.hot_x.to_u8())
+                out.push(p.hot_y.to_u8())
+                out.push_bytes(p.pixels)
+            }
+        }
+    }
+    std.sys.Stdio.write_out("${(std.sys.Clock.now() - started) / 1000000} ms\n")?
+    std.sys.Fs.write(to, out)?
+}

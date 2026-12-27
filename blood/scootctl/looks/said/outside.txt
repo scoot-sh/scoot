@@ -1,0 +1,103 @@
+% dconf f=set-${2##*/}; case $1 in read) cat $f 2>/dev/null;; write) echo "$3" > $f;; reset) rm $f;; esac; exit 0
+$ apply day --no-leaves
+applied: day
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbar` found: bar fragment unchecked
+! note: color-scheme set to 'prefer-light'
+! note: gtk-theme set to 'Adwaita'
+! note: icon-theme set to 'Adwaita'
+! note: cursor-theme set to 'Mocu'
+! note: cursor-size set to 24
+! note: font-name set to 'Inter 12'
+! note: wrote gtk-3.0/gtk.css
+! note: wrote gtk-4.0/gtk.css
+! note: wrote gtk-3.0/settings.ini
+! note: wrote gtk-4.0/settings.ini
+! note: wrote qt6ct/qt6ct.conf
+! note: wrote fontconfig/conf.d/10-scoot-look.conf
+! note: compositor not running: shadowed keys read from the config files, not the live session
+< cat set-*; cat state/scoot/look.json; echo
+'prefer-light'
+24
+'Mocu'
+'Inter 12'
+'Adwaita'
+'Adwaita'
+{"chosen-by":"apply","dconf":{"color-scheme":"'prefer-light'","cursor-size":"24","cursor-theme":"'Mocu'","font-name":"'Inter 12'","gtk-theme":"'Adwaita'","icon-theme":"'Adwaita'"},"dconf-orig":{"color-scheme":"","cursor-size":"","cursor-theme":"","font-name":"","gtk-theme":"","icon-theme":""},"generation":1,"name":"day","rendered":"@/cache/scoot/rendered/day-KEY"}
+< echo "'prefer-dark'" > set-color-scheme; echo "'Mine'" > set-icon-theme
+$ apply one --no-leaves
+applied: one
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbar` found: bar fragment unchecked
+! note: gtk-theme set to 'Adwaita-dark'
+! note: icon-theme is 'Mine' (set outside `scoot look`): left alone
+! note: cursor-theme set to 'Mocu'
+! note: cursor-size set to 24
+! note: font-name set to 'Inter 12'
+! note: updated gtk-3.0/settings.ini
+! note: updated gtk-4.0/settings.ini
+! note: updated qt6ct/qt6ct.conf
+! note: updated fontconfig/conf.d/10-scoot-look.conf
+! note: compositor not running: shadowed keys read from the config files, not the live session
+< cat set-*; cat state/scoot/look.json; echo
+'prefer-dark'
+24
+'Mocu'
+'Inter 12'
+'Adwaita-dark'
+'Mine'
+{"chosen-by":"apply","dconf":{"color-scheme":"'prefer-light'","cursor-size":"24","cursor-theme":"'Mocu'","font-name":"'Inter 12'","gtk-theme":"'Adwaita-dark'","icon-theme":"'Adwaita'"},"dconf-adopted":{"color-scheme":"'prefer-dark'"},"dconf-orig":{"color-scheme":"","cursor-size":"","cursor-theme":"","font-name":"","gtk-theme":"","icon-theme":""},"generation":2,"name":"one","rendered":"@/cache/scoot/rendered/one-KEY"}
+$ apply day --no-leaves
+applied: day
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: reusing cached render @/cache/scoot/rendered/day-KEY
+! note: no `scootbar` found: bar fragment unchecked
+! note: color-scheme set to 'prefer-light'
+! note: gtk-theme set to 'Adwaita'
+! note: icon-theme is 'Mine' (set outside `scoot look`): left alone
+! note: cursor-theme set to 'Mocu'
+! note: cursor-size set to 24
+! note: font-name set to 'Inter 12'
+! note: updated gtk-3.0/settings.ini
+! note: updated gtk-4.0/settings.ini
+! note: updated qt6ct/qt6ct.conf
+! note: updated fontconfig/conf.d/10-scoot-look.conf
+! note: compositor not running: shadowed keys read from the config files, not the live session
+< rm set-cursor-size; printf "[appearance]\nfocus_ring_width = 5\ncorner_radius = 3\n" > me/config/scoot/config.toml
+$ apply one --no-leaves
+applied: one
+shadowed keys: appearance.corner_radius, appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: reusing cached render @/cache/scoot/rendered/one-KEY
+! note: no `scootbar` found: bar fragment unchecked
+! note: color-scheme set to 'prefer-dark'
+! note: gtk-theme set to 'Adwaita-dark'
+! note: icon-theme is 'Mine' (set outside `scoot look`): left alone
+! note: cursor-theme set to 'Mocu'
+! note: cursor-size set to 24
+! note: font-name set to 'Inter 12'
+! note: updated gtk-3.0/settings.ini
+! note: updated gtk-4.0/settings.ini
+! note: updated qt6ct/qt6ct.conf
+! note: updated fontconfig/conf.d/10-scoot-look.conf
+! note: compositor not running: shadowed keys read from the config files, not the live session
+< rm set-cursor-size set-icon-theme
+$ toolkit off
+toolkit writes: off
+no toolkit keys written yet
+! note: cursor-size already unset: nothing to restore
+! note: icon-theme already unset: nothing to restore
+< cat set-*; cat state/scoot/look.json; echo
+cat: 'set-*': No such file or directory
+{"chosen-by":"apply","generation":4,"name":"one","rendered":"@/cache/scoot/rendered/one-KEY","toolkit":false}

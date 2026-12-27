@@ -1,0 +1,289 @@
+/// The control socket, both ends of it: who gets in, who is let go, and clients that stop reading.
+namespace scootkit.control
+
+const S: u64 = 1_000_000_000
+
+priv struct Room { server: Server, path: str }
+
+priv fn room(move limits: Limits) -> Room needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { Unusable, std.sys.IoError } {
+    let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)}/s.sock"
+    let server = Server.claim("test", path)?
+    server.limits = limits
+    Room { server, path }
+}
+
+priv fn Room.close(mut r: Room) needs { std.os.Libc } { r.server.release() }
+
+/// Client `i` is owed more than its socket holds.
+priv fn Room.owe(mut r: Room, i: u64) needs { scootkit.sys.Sys } {
+    r.server.reply(i, Vec.zeroed_u8(1 << 20))
+    r.server.flush(i)
+}
+
+/// Takes at most `n` bytes out of the client's end.
+priv fn drink(c: Call, n: u64) needs { std.os.Libc } {
+    let cup: Vec<u8> = Vec.zeroed_u8(n)
+    let _ = std.os.Libc.read(c.socket(), mut cup) ?? 0
+}
+
+test "a client that takes nothing for too long goes, and one that reads slowly stays" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let r = room(move Limits { patience: 10 * S })?
+        let calls: Vec<Call> = []
+        for _ in 0..3 { calls.push(Call.to(r.path, "")?); r.server.accept() }
+        // Nobody is owed anything: nothing to wake up for.
+        assert r.server.sweep(1 * S) is .None && r.server.sweep(100 * S) is .None && r.server.len() == 3
+        r.owe(0)
+        r.owe(1)
+        let slow = r.server.id(1)
+        assert r.server.behind(0) && r.server.behind(1) && r.server.sweep(100 * S) == .Some(110 * S)
+        // The second reads a little now and then.
+        drink(calls[1], 1 << 18)
+        r.server.flush(1)
+        assert r.server.sweep(109 * S) == .Some(110 * S) && r.server.len() == 3
+        assert r.server.sweep(110 * S) == .Some(119 * S) && r.server.len() == 2 && r.server.id(0) == slow
+        for t in 1..8u64 {
+            drink(calls[1], 1 << 16)
+            r.server.flush(0)
+            assert r.server.len() == 2 && r.server.behind(0)
+            assert r.server.sweep((110 + 8 * t) * S) == .Some((120 + 8 * t) * S)
+        }
+        assert r.server.sweep(1000 * S) is .None && r.server.len() == 1 && r.server.find(slow) is .None
+        for c in calls { c.close() }
+        r.close()
+    }
+}
+
+test "the room of long answers is given back once they are out, and that of short ones is kept" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let r = room(move Limits {})?
+        let calls: Vec<Call> = []
+        for _ in 0..2 { calls.push(Call.to(r.path, "")?); r.server.accept() }
+        r.owe(0)
+        r.server.reply(1, Vec.zeroed_u8(100))
+        r.server.flush(1)
+        let short = r.server.conns[1].out.cap()
+        // The first has yet to take what it is owed.
+        assert !r.server.slim() && r.server.behind(0) && r.server.conns[0].out.cap() >= 1 << 20
+        for _ in 0..64 { drink(calls[0], 1 << 18); r.server.flush(0); if !r.server.behind(0) { break } }
+        assert !r.server.behind(0) && r.server.slim() && r.server.conns[0].out.cap() == 0
+        assert short >= 100 && r.server.conns[1].out.cap() == short
+        for c in calls { c.close() }
+        r.close()
+    }
+}
+
+test "a server that is out of files looks away from the door until it has rested" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let r = room(move Limits {})?
+        let (door, none) = r.server.expect(4 * S)
+        assert door >= 0 && none is .None
+        // Each time for a second, and the door is there in the turn that opens it: nothing
+        // would wake the next.
+        for from in [5u64, 9] {
+            r.server.door.tire()
+            for at in [from * S, from * S + S / 2] { assert r.server.expect(at) == (-1, .Some((from + 1) * S)) }
+            // And stays.
+            for at in [(from + 1) * S, (from + 1) * S + 1] { assert r.server.expect(at) == (door, .None) }
+        }
+        r.close()
+    }
+}
+
+test "a door that rests and a client that takes nothing: the first of both wakes" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let r = room(move Limits { patience: 10 * S })?
+        let c = Call.to(r.path, "")?
+        r.server.accept()
+        r.owe(0)
+        let (door, end) = r.server.expect(5 * S)
+        assert door >= 0 && end == .Some(15 * S)
+        r.server.door.tire()
+        assert r.server.expect(6 * S) == (-1, .Some(7 * S)) && r.server.expect(7 * S) == (door, .Some(15 * S))
+        r.server.door.tire()
+        assert r.server.expect(14 * S + S / 2) == (-1, .Some(15 * S))
+        assert r.server.expect(15 * S) == (-1, .Some(15 * S + S / 2)) && r.server.len() == 0
+        c.close()
+        r.close()
+    }
+}
+
+test "a queue that emptied and filled again is new" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let r = room(move Limits { patience: 10 * S })?
+        let c = Call.to(r.path, "")?
+        r.server.accept()
+        r.owe(0)
+        assert r.server.sweep(5 * S) == .Some(15 * S)
+        while r.server.behind(0) { drink(c, 1 << 18); r.server.flush(0) }
+        assert r.server.sweep(14 * S) is .None
+        r.owe(0)
+        assert r.server.sweep(30 * S) == .Some(40 * S) && r.server.len() == 1
+        c.close()
+        r.close()
+    }
+}
+
+test "whoever only waits for an answer does not keep poll awake, nor fills the memory" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let r = room(move Limits { line: 6000 })?
+        let c = Call.to(r.path, "wait\n")?
+        r.server.accept()
+        r.server.receive(0)
+        let line: Vec<u8> = []
+        assert r.server.next_line(0, mut line) && r.server.interest(0).fd >= 0 && r.server.interest(0).events == 1
+        // It says more than is kept, while nobody takes its lines.
+        let _ = scootkit.sys.Sys.send(c.socket(), Vec.zeroed_u8(20_000), scootkit.sys.MSG_NOSIGNAL)?
+        for _ in 0..8 { if r.server.interest(0).fd >= 0 { r.server.receive(0) } }
+        assert r.server.interest(0).fd < 0 && r.server.conns[0].input.len() == 8192
+        // What it is owed goes out all the same.
+        r.owe(0)
+        assert r.server.interest(0).fd >= 0 && r.server.interest(0).events == 4
+        let d = Call.to(r.path, "wait\n")?
+        r.server.accept()
+        d.close()
+        r.server.receive(1)
+        r.server.receive(1)
+        assert r.server.next_line(1, mut line) && r.server.interest(1).fd < 0
+        c.close()
+        r.close()
+    }
+}
+
+test "the display names the socket, whatever it holds" {
+    assert display_name("") == "wayland-0" && display_name("/run/x/wayland-7") == "wayland-7"
+    assert display_name("a b/c d") == "c_d" && display_name("/run/") == ""
+}
+
+test "the gap is the first output's" {
+    assert gap_of("{\"type\":\"outputs\",\"outputs\":[{\"gap\":9},{\"gap\":3}]}") is .Some(9)
+    assert gap_of("{\"outputs\":[]}") is .None && gap_of("nonsense") is .None && gap_of("[]") is .None
+    assert gap_of("{\"outputs\":[{\"gap\":-2}]}") is .None
+}
+
+test "a claimed socket answers, refuses a second daemon, and is gone after" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)}/s.sock"
+        let s = Server.claim("test", path)?
+        let again = try {
+            let _ = Server.claim("test", path)?
+            false
+        } catch { Unusable { .. } => true }
+        assert again
+        let call = Call.to(path, "one\ntwo\nthr")?
+        s.accept()
+        assert s.len() == 1
+        s.receive(0)
+        let line: Vec<u8> = []
+        assert s.next_line(0, mut line) && line.view_of().eq(b"one")
+        s.reply(0, b"yes\n")
+        assert s.next_line(0, mut line) && line.view_of().eq(b"two")
+        assert !s.next_line(0, mut line)
+        s.flush(0)
+        assert call.next_line(1000)? == Option<str>.Some("yes")
+        assert s.subscribe(0, 1) && s.wanted(1) && !s.wanted(2)
+        s.publish(2, b"no\n")
+        s.publish(1, b"event\n")
+        assert call.next_line(1000)? == Option<str>.Some("event")
+        // A subscriber that never reads is dropped, not waited for.
+        let big: Vec<u8> = Vec.zeroed_u8(1_000_000)
+        for _ in 0..8 { s.publish(1, big) }
+        s.reap()
+        assert s.len() == 0
+        call.close()
+        s.release()
+        assert !std.sys.Fs.exists(path)?
+    }
+}
+
+test "nobody passes a file over the control socket, where the kernel can refuse one" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let r = room(Limits {})?
+        let call = Call.to(r.path, "one\n")?
+        r.server.accept()
+        // Kernels before 6.16 cannot.
+        if (std.os.Libc.setsockopt(call.socket(), 1, 83, std.os.SockOpt { value: 0 }, 4) ?? -1) == 0 {
+            let m = scootkit.sys.Message.new()
+            assert (try { m.send(call.socket(), b"two\n", call.socket())?; 0 } catch { std.os.Errno { code } => code }) == std.os.EPERM
+        }
+        r.server.receive(0)
+        let line: Vec<u8> = []
+        assert r.server.next_line(0, mut line) && line.view_of().eq(b"one") && !r.server.next_line(0, mut line)
+        call.close()
+        r.close()
+    }
+}
+
+test "a subscriber with room to be behind gets every line in order, and is tried once more before it goes" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let r = room(move Limits { behind: 3 << 20 })?
+        let c = Call.to(r.path, "")?
+        r.server.accept()
+        assert r.server.subscribe(0, 1)
+        let first = Vec.zeroed_u8(1 << 20)
+        first[(1 << 20) - 1] = '\n'
+        r.server.publish(1, first)
+        let left = r.server.conns[0].out.len() - r.server.conns[0].sent
+        assert left > 0
+        // It may take more now, but nobody told of it yet: the next line waits.
+        drink(c, 1 << 17)
+        r.server.publish(1, b"next\n")
+        assert r.server.conns[0].out.len() - r.server.conns[0].sent == left + 5
+        // Too much with this one, if it had not made room.
+        let more = Vec.zeroed_u8((3 << 20) - left)
+        more[more.len() - 1] = '\n'
+        r.server.publish(1, more)
+        assert !r.server.conns[0].dead
+        let text: Vec<u8> = []
+        let cup = Vec.zeroed_u8(1 << 20)
+        while r.server.behind(0) {
+            r.server.flush(0)
+            let n = std.os.Libc.read(c.socket(), mut cup)?
+            text.push_bytes(cup.view_range(0, n.to_u64()))
+        }
+        let sent = (1 << 20) + 5 + more.len()
+        while text.len() + (1 << 17) < sent { text.push_bytes(cup.view_range(0, (std.os.Libc.read(c.socket(), mut cup)?).to_u64())) }
+        assert text.len() + (1 << 17) == sent
+        let at = (1 << 20) - (1 << 17)
+        assert text.view_range(at - 1, at + 5).eq(b"\nnext\n") && text.view_range(text.len() - 1, text.len()).eq(b"\n")
+        c.close()
+        r.close()
+    }
+}
+
+test "where all are subscribed the oldest goes, and is told" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)}/s.sock"
+        let s = Server.claim("test", path)?
+        assert !s.evict()
+        let (first, second, third) = (Call.to(path, "")?, Call.to(path, "")?, Call.to(path, "")?)
+        s.accept()
+        assert s.subscribe(0, 1) && s.subscribe(2, 1)
+        // Who is not subscribed goes first, without a word.
+        assert s.evict() && s.len() == 2 && second.next_line(1000)? is .None
+        assert s.evict() && s.len() == 1
+        assert first.next_line(1000)? == .Some(DROPPED.clone()) && first.next_line(1000)? is .None
+        s.publish(1, b"event\n")
+        assert third.next_line(1000)? == .Some("event")
+        s.release()
+    }
+}
+
+test "a full house drops its oldest client that is not subscribed" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)}/s.sock"
+        let s = Server.claim("test", path)?
+        let first = Call.to(path, "")?
+        let second = Call.to(path, "")?
+        s.accept()
+        assert s.subscribe(0, 1)
+        for _ in 0..MAX_CONNS - 1 {
+            let _ = Call.to(path, "")?
+            s.accept()
+        }
+        assert s.len() == MAX_CONNS && s.subscribed(0)
+        assert second.next_line(1000)? is .None
+        first.close()
+        s.release()
+    }
+}

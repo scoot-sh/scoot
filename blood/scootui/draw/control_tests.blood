@@ -1,0 +1,58 @@
+namespace scootui.draw.control
+
+test "a button's name stands over or under its middle, and stays where it may be" {
+    let at = scootui.draw.geom.Rect { x: 100, y: 50, w: 40, h: 40 }
+    for (width, above, span, x, y) in [
+        (60i64, false, (0i64, 400i64), 90i64, 100i64), (60, true, (0, 400), 90, 16), (20, false, (0, 400), 110, 100),
+        (60, false, (95, 400), 95, 100), (60, false, (0, 140), 80, 100), (60, false, (100, 130), 90, 100),
+    ] {
+        assert tip(1.0, width, at, above, span) == scootui.draw.geom.Rect { x, y, w: width, h: 24 }
+    }
+}
+
+priv fn at(l: scootui.draw.layer.Layer, x: i64, y: i64) -> u32 { std.bytes.load_u32_le(l.pixels, ((y * l.width + x) * 4).to_u64()) }
+
+/// What this leaves on nothing.
+priv fn laid(color: scootkit.tile.Color, alpha: u32) -> u32 {
+    let l = scootui.draw.layer.blank(1, 1)
+    l.blend(0, 0, color, alpha)
+    at(l, 0, 0)
+}
+
+test "the ring around a control is a gap, the accent and a dark edge, one within the other" {
+    for (contrast, scale, wide) in [(false, 1.0f32, 2i64), (false, 2.0, 4), (true, 1.0, 3)] {
+        let look = scootui.draw.look.Look.default()
+        if contrast { look = look.contrasted() }
+        let p = Paint.new(look, scale)
+        let one = scale.to_i64()
+        let l = scootui.draw.layer.blank(120, 80)
+        let body = scootui.draw.layer.rounded(scootui.draw.geom.Rect { x: 40, y: 30, w: 40, h: 20 }, 5)
+        p.ring(mut l, body, scootui.draw.layer.solid(scootui.draw.geom.rgb(1, 2, 3)))
+        let want: Vec<u32> = [0]
+        // From outside to the body, along its middle.
+        for _ in 0..one { want.push(laid(look.background, 153)) }
+        for _ in 0..wide { want.push(laid(look.accent, 255)) }
+        for _ in 0..2 * one { want.push(laid(scootui.draw.geom.rgb(1, 2, 3), 255)) }
+        want.push(0)
+        for i in 0..want.len() {
+            let far = want.len().to_i64() - 1 - i.to_i64()
+            for (x, y) in [(40 - far, 40i64), (79 + far, 40), (60, 30 - far), (60, 49 + far)] { assert at(l, x, y) == want[i] }
+        }
+    }
+}
+
+test "a button is as wide as its words and the room beside them, but never less than it is high" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let text = scootui.draw.text.Text.open(scootui.test_fonts.dejavu(), true)?
+        for scale in [1.0f32, 2.0] {
+            let (p, one) = (Paint.new(scootui.draw.look.Look.default(), scale), scale.to_i64())
+            for label in ["Restart", "Shut down now"] {
+                let words = text.measure(std.bytes.of_str(label), scootui.draw.text.Run { em: 14.0 * scale, weight: 500 })
+                // Its letters stand up to one pixel closer in all.
+                let wide = p.button_width(mut text, label)
+                assert wide <= words + 36 * one && wide >= words + 36 * one - 2 * one
+            }
+            assert p.button_width(mut text, "i") == 40 * one && p.button_width(mut text, "") == 40 * one
+        }
+    }
+}

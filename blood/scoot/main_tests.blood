@@ -1,0 +1,10 @@
+/// What scoot does before it is a compositor.
+namespace scoot
+
+test "who asks for the GPU gets no window or picture without one, but a screen all the same" {
+    provide { std.sys.Host } { provide { std.sys.Stdio.Null } {
+        for (request, what, starts) in [(renderer.Request.Gpu, renderer.Use.Headless, false), (.Gpu, .Nested, false), (.Gpu, .Tty, true), (.Auto, .Headless, true), (.Auto, .Nested, true), (.Auto, .Tty, true)] {
+            assert (try { without(request, what, "no GPU")?; true } catch { server.Refused { why } => { assert why == "no GPU; --renderer cpu needs no GPU at all"; false } }) == starts
+        }
+    } }
+}

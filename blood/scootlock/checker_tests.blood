@@ -1,0 +1,139 @@
+namespace scootlock.checker
+
+/// The one word that opens the lock, among everything a broken or hostile
+/// checker might say.
+test "only a yes that was asked for is a yes" {
+    assert understand(b"Y", true) is .Yes(_)
+    for other in ["Y", "YY", "y", "N", "X", "R", "I", "RY", "IY"] { assert !(understand(std.bytes.of_str(other), false) is .Yes(_)) }
+    assert understand(b"Y", false) is .Broken(_) && understand(b"YY", true) is .Broken(_) && understand(b"Nbad", false) is .Broken(_)
+    assert understand(b"Nbad", true) is .No { wrong: true, .. } && understand(b"Xold", true) is .No { wrong: false, .. }
+    assert understand(b"R", false) is .Ready && understand(b"Ihi", true) is .Note(_)
+    assert prove.flaw(verify.check(seed: 12, trials: 20000) { mut t =>
+        let packet: Vec<u8> = []
+        for _ in 0..1 + t.pick(4) { packet.push_byte(if t.pick(2) == 0 { b"YNXIRP"[t.pick(6)] } else { t.pick(256).to_u8() }) }
+        let asked = t.pick(2) == 0
+        let yes = understand(packet, asked) is .Yes(_)
+        yes == (asked && packet.view_of().eq(b"Y"))
+    }) == ""
+}
+
+/// A checker as a shell script: what it does with what it reads.
+priv fn script(body: str) -> Checker { Checker.new(["sh", "-c", body.clone()]) }
+
+priv fn await_word(mut c: Checker) -> Option<Said> needs { std.os.Libc, scootkit.sys.Sys } {
+    let fds = std.os.poll_batch(c.socket, 1)
+    let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 60_000) ?? 0
+    c.hear()
+}
+
+test "a checker that dies is gone, never a yes" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
+        let c = script("exit 0")
+        assert c.start() == ""
+        assert await_word(mut c) is .Some(.Broken(_)) && c.socket == -1
+        let line = secret.line.Line.plain(20)
+        let _ = line.insert(b"made up")
+        assert !c.ask(mut line) && line.is_empty()
+        // Killed with an answer due.
+        assert c.start() == ""
+        let slow = script("sleep 20")
+        assert slow.start() == ""
+        let _ = line.insert(b"made up")
+        assert slow.ask(mut line) && line.is_empty()
+        for b in line.memory() { assert b == 0 }
+        let _ = scootkit.sys.Sys.kill(0 - slow.child.pid, 9) ?? 0
+        assert await_word(mut slow) is .Some(.Broken(_)) && slow.socket == -1 && slow.child.pid == 0
+        // The next one can be asked, whatever the last still owed.
+        assert slow.start() == ""
+        let _ = line.insert(b"made up")
+        assert slow.ask(mut line)
+        slow.stop()
+        assert slow.start() == ""
+        let _ = line.insert(b"made up")
+        assert slow.ask(mut line)
+        slow.stop()
+        c.stop()
+        let none = Checker.new(["/nowhere/at/all"])
+        assert none.start() != "" && none.socket == -1
+    }
+}
+
+test "the password reaches the checker, whole and once" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
+        // Says yes to the right packet only; it speaks through its input.
+        let c = script("got=$$(dd bs=2000 count=1 2>/dev/null); if [ \"$$got\" = 'Pmade up' ]; then printf Y >&0; else printf N >&0; fi; sleep 5")
+        assert c.start() == ""
+        let line = secret.line.Line.plain(20)
+        let _ = line.insert(b"made up")
+        assert c.ask(mut line)
+        // One question at a time.
+        let _ = line.insert(b"again")
+        assert !c.ask(mut line) && line.is_empty()
+        assert await_word(mut c) is .Some(.Yes(_))
+        c.stop()
+    }
+}
+
+test "one that cannot be ended does not keep the lock, until there are too many" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let c = script("printf R >&0; exec sleep 60")
+        for i in 0..scootkit.proc.MOST_LEAVING {
+            assert c.start() == "" && c.answers(60_000)
+            c.stop()
+            // The script is gone soon; the one that is stuck stays.
+            scootkit.proc.see_off(mut c.leaving)
+            c.child = scootkit.proc.undying(4)?
+            let pid = c.child.pid
+            c.stop()
+            assert c.child.pid == 0 && c.leaving.len() == 1 && c.leaving[0].pid == pid && c.leaving[0].over(false) is .None
+            if i + 1 < scootkit.proc.MOST_LEAVING { let _ = scootkit.sys.Sys.kill(pid, 9)?; continue }
+            while c.leaving.len() < scootkit.proc.MOST_LEAVING { c.leaving.push(scootkit.proc.undying(4)?) }
+        }
+        assert c.start() != "" && c.socket == -1
+        for x in c.leaving { let _ = scootkit.sys.Sys.kill(x.pid, 9)? }
+        scootkit.proc.see_off(mut c.leaving)
+        assert c.start() == "" && c.answers(60_000)
+        c.stop()
+    }
+}
+
+test "one that takes its time is waited for, one that says something else is not used, and a new one ends the last" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let slow = script("sleep .2; printf R >&0; exec sleep 60")
+        assert slow.start() == "" && slow.answers(60_000)
+        let first = slow.child.pid
+        assert slow.start() == "" && slow.child.pid != first
+        scootkit.proc.see_off(mut slow.leaving)
+        assert !std.sys.Fs.exists("/proc/${first}")?
+        slow.stop()
+        let odd = script("printf N >&0; exec sleep 60")
+        assert odd.start() == "" && !odd.answers(60_000) && odd.socket == -1
+    }
+}
+
+/// Waits up to `ms` for each that was ended, as the lock itself never does. The one that
+/// is there even so, or "".
+pub fn Checker.see_off(mut c: Checker, ms: i32) -> str needs { std.os.Libc, scootkit.sys.Sys } {
+    for x in c.leaving {
+        let fds = std.os.poll_batch(x.ended, 1)
+        let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), ms) ?? 0
+    }
+    scootkit.proc.reap(mut c.leaving)
+    if c.leaving.len() == 0 { "" } else { "a password checker that was ended is still there: process ${c.leaving[0].pid}" }
+}
+
+test "one that was ended is waited for, and one that cannot be ended is named" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let c = script("printf R >&0; exec sleep 600")
+        assert c.start() == "" && c.answers(60_000)
+        let pid = c.child.pid
+        c.stop()
+        assert c.see_off(60_000) == "" && !std.sys.Fs.exists("/proc/${pid}")?
+        c.child = scootkit.proc.undying(60)?
+        let stuck = c.child.pid
+        c.stop()
+        assert c.see_off(1).ends_with(" ${stuck}")
+        let _ = scootkit.sys.Sys.kill(stuck, 9)?
+        assert c.see_off(60_000) == ""
+    }
+}

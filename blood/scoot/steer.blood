@@ -1,0 +1,106 @@
+/// Telling a window which layouts a screen could read as they are: one that
+/// draws in those need not be drawn again. The one that covers an output is
+/// told of the plane below, the one that may lie on the plane above of that.
+namespace scoot.world
+
+/// How long a window is still told after it was last seen fit: a lock, a menu
+/// or a fade should not make it change all of its buffers twice.
+const STEER_NS: u64 = 2_000_000_000
+
+@derive(Copy, Eq, Show)
+pub enum Side { Whole, Above }
+
+pub struct Steer {
+    output: u64
+    side: Side
+    spot: Spot
+    /// The surface's.
+    key: u64
+    /// Which lines of the menu's table, as they are sent.
+    lines: Vec<u8>
+    /// Never the same twice.
+    mark: u64
+    at: u64
+}
+
+/// The lines of `formats` that a plane reads, by its `IN_FORMATS`. What is
+/// see-through goes to it as its solid twin; with `own`, as what it is if the
+/// plane has no such twin. `named`: buffers go in with their layout. `lost`:
+/// layouts that were refused all the same.
+pub fn steered(formats: [Format], reads: [u8], named: bool, own: bool, lost: [u64]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let (last, takes): (u32, Vec<u64>) = (0, [])
+    for i in 0..formats.len() {
+        let f = formats[i]
+        if f.code != last {
+            last = f.code
+            takes = scoot.planes.layouts(reads, scoot.tty.solid_code(f.code))
+            if own && takes.is_empty() { takes = scoot.planes.layouts(reads, f.code) }
+        }
+        if f.modifier == IMPLIED || !named && f.modifier != LINEAR || lost.any({ x => x == f.modifier }) || !takes.contains(f.modifier) { continue }
+        out.push((i & 255).to_u8())
+        out.push((i >> 8).to_u8())
+    }
+    out
+}
+
+/// What surface `key` is told, by its place in `steers`.
+priv fn World.steer_of(w: World, key: u64) -> Option<u64> {
+    if w.steers.find_index({ x => x.key == key && x.side == .Whole }) is .Some(i) { return .Some(i) }
+    w.steers.find_index({ x => x.key == key })
+}
+
+priv fn World.mark_of(w: World, key: u64) -> u64 { if w.steer_of(key) is .Some(i) { w.steers[i].mark } else { 0 } }
+
+/// The surface at `spot` is the one that suits this side of an output now;
+/// none does when `spot` is nobody's.
+pub fn World.steer(mut w: World, output: u64, side: Side, spot: Spot, key: u64, lines: [u8], now: u64) {
+    let i = w.steers.find_index({ x => x.output == output && x.side == side })
+    let there = w.menu.screen != 0 && spot.is_some() && !lines.is_empty()
+    if i is .Some(k) {
+        if there && w.steers[k].key == key && w.steers[k].lines == lines { w.steers[k].at = now; return }
+        if !there && now.saturating_sub(w.steers[k].at) < STEER_NS { return }
+    } else if !there { return }
+    let before = if there { w.mark_of(key) } else { 0 }
+    if i is .Some(k) { w.unsteer_at(k, if there { key } else { 0 }) }
+    if !there { return }
+    w.last_steer += 1
+    w.steers.push(Steer { output, side, spot, key, lines: lines.to_vec(), mark: w.last_steer, at: now })
+    if w.mark_of(key) != before { w.tell_layouts(spot, key) }
+}
+
+/// Takes one away and says so, unless that is `but`.
+priv fn World.unsteer_at(mut w: World, k: u64, but: u64) {
+    let key = w.steers[k].key
+    let before = w.mark_of(key)
+    let .Some(old) = w.steers.try_remove(k) else { return }
+    if key != but && w.mark_of(key) != before { w.tell_layouts(old.spot, key) }
+}
+
+/// None suits this side of output `id` any more, at once.
+pub fn World.unsteer(mut w: World, id: u64, side: Side) { if w.steers.find_index({ x => x.output == id && x.side == side }) is .Some(k) { w.unsteer_at(k, 0) } }
+
+/// Output `id` reads no client's buffers any more.
+pub fn World.unsteer_all(mut w: World, id: u64) {
+    w.unsteer(id, .Above)
+    w.unsteer(id, .Whole)
+}
+
+priv fn World.tell_layouts(mut w: World, spot: Spot, key: u64) {
+    let (c, s) = (spot.client, spot.surface)
+    if c.to_u64() >= w.clients.len() || s.to_u64() >= w.clients[c].surfaces.len() || !w.clients[c].surfaces[s].live || w.clients[c].surfaces[s].key != key { return }
+    for i in 0..w.clients[c].asks.len() { if w.clients[c].asks[i].1 == s { w.send_feedback(c, w.clients[c].asks[i].0) } }
+}
+
+/// Surface `s` is gone.
+pub fn World.drop_asks(mut w: World, c: u32, s: u32) {
+    let key = w.clients[c].surfaces[s].key
+    w.clients[c].asks.retain { x => x.1 != s }
+    w.steers.retain { x => x.key != key }
+}
+
+/// What the surface that feedback `id` is about is told first, if anything.
+fn World.steer_for(w: World, c: u32, id: u32) -> Option<u64> {
+    let .Some(i) = w.clients[c].asks.find_index({ x => x.0 == id }) else { return .None }
+    w.steer_of(w.clients[c].surfaces[w.clients[c].asks[i].1].key)
+}

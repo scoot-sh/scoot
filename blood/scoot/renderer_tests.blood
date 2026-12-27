@@ -1,0 +1,20 @@
+namespace scoot.renderer
+
+test "the flag beats the variable, and a bad variable stops nobody" {
+    assert resolve(.Some(.Cpu), .Some("gpu"), .Some(.Gpu)) == (.Cpu, "")
+    assert resolve(.None, .Some("gpu"), .None) == (.Gpu, "") && resolve(.None, .None, .None) == (.Auto, "")
+    // It beats the file even when it says what nobody has to.
+    assert resolve(.None, .Some("auto"), .Some(.Gpu)) == (.Auto, "") && resolve(.None, .None, .Some(.Gpu)) == (.Gpu, "")
+    assert resolve(.None, .Some("foo"), .Some(.Cpu)) == (.Cpu, "ignoring SCOOT_RENDERER=foo: expected cpu, gpu or auto; using the config file or the default instead")
+    assert resolve(.None, .Some("gles"), .None) == (.Auto, "ignoring SCOOT_RENDERER=gles: gles was renamed to gpu; using the config file or the default instead")
+    assert refusal("gpuu") == "invalid --renderer: `gpuu`"
+    assert refusal("pixman") == "invalid --renderer: `pixman was renamed to cpu; use cpu, gpu or auto`"
+}
+
+test "without being asked, only a real GPU behind a real screen draws" {
+    for what in [Use.Headless, Use.Nested, Use.Tty] { assert choose(.Cpu, what, "amdgpu") == .Cpu { reason: .Requested } && choose(.Gpu, what, "vkms") == .Gpu }
+    assert choose(.Auto, .Headless, "") == .Cpu { reason: .HeadlessReadsBack } && choose(.Auto, .Nested, "") == .Cpu { reason: .NestedUnmeasured }
+    assert choose(.Auto, .Tty, "vkms") == .Cpu { reason: .DisplayOnly } && choose(.Auto, .Tty, "virtio_gpu") == .Cpu { reason: .VirtualGpu }
+    for driver in ["i915", "amdgpu", "nouveau", "asahi", ""] { assert choose(.Auto, .Tty, driver) == .Try }
+    assert judge("llvmpipe (LLVM 21.1.7, 128 bits)") == .SoftwareRenderer && judge("Software Rasterizer") == .SoftwareRenderer && judge("Mesa Intel(R) UHD Graphics 620 (KBL GT2)") == .HardwareRenderer
+}

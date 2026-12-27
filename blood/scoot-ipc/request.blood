@@ -1,0 +1,60 @@
+/// What a program can ask for, one request per line. Coordinates are global
+/// logical pixels, as window rectangles are.
+namespace ipc
+
+/// What a request that says nothing about the pointer gets in a screenshot:
+/// the pointer drawn in, whatever the backend.
+pub const SCREENSHOT_CURSOR_DEFAULT: bool = true
+
+/// An output by its id, or by its connector's name, which outlives a replug.
+@derive(Eq)
+pub enum OutputTarget { Id(u64), Name(str) }
+
+impl Json for OutputTarget {
+    fn put(x: OutputTarget, mut out: std.bytes.Bytes) { match x { .Id(id) => out.push_u64(id), .Name(name) => std.json.push_str(mut out, name) } }
+    fn read(node: std.json.DocNode, _skip: u64, _says: str) -> OutputTarget fails { Wrong } {
+        if node.as_str() is .Some(name) { return .Name(name) }
+        if node.is_number() && number(node) is .Whole(id) { return .Id(id) }
+        fail Wrong { why: "data did not match any variant of untagged enum OutputTarget" }
+    }
+}
+
+@derive(ipc.Word, ipc.Json)
+@ipc.Json(tag: "type")
+pub enum Request {
+    Version
+    Outputs
+    Windows
+    Action(Action)
+    Screenshot { output: Option<u64>, cursor: Option<bool> = .None }
+    PointerMove { x: f64, y: f64 }
+    PointerButton { button: PointerButton, pressed: bool }
+    /// Move, press and release in one step.
+    Click { x: f64, y: f64, button: PointerButton = .Left }
+    Scroll { dx: f64, dy: f64 }
+    Key { keys: KeyCombo }
+    Type { text: str }
+    WaitIdle { quiet_ms: u64, timeout_ms: u64 }
+    /// Three tags, not one with options: an older server would ignore an
+    /// option and reload what it was told to leave alone.
+    Reload
+    ReloadLook
+    ReloadWaitWallpaper
+    Subscribe { events: Vec<EventKind> }
+    /// `output` is `.None` for all of them.
+    OutputPower { output: Option<u64>, powered: bool }
+    /// `scale` is `.None` to go back to the config's.
+    OutputScale { output: OutputTarget, @ipc.Json(must, null) scale: Option<f64> }
+    Keyboard
+    Locked
+    Switcher
+    Binds
+    LookApply { name: str, for_ms: Option<u64> = .None }
+    Looks
+    ShortcutRegister { app_id: str, shortcut_id: str, preferred_trigger: Option<str> = .None, description: Option<str> = .None }
+    ShortcutUnregister { app_id: str, shortcut_id: str }
+    Shortcuts
+    /// `combo` is `.None` to unbind.
+    ShortcutBind { app_id: str, shortcut_id: str, @ipc.Json(must, null) combo: Option<KeyCombo> }
+    Toast { source: str, message: Option<str> = .None, value: Option<u32> = .None, max: Option<u32> = .None, muted: bool = false }
+}

@@ -1,0 +1,20 @@
+namespace scoot.refusal
+
+test "a seat that gives nothing is blamed itself, and no other card is advised" {
+    let said = unusable("seat0", .Nobody, [("/dev/dri/card1", .Seat), ("/dev/dri/card0", .Seat)])
+    assert said.contains("the session refused every DRM device on seat `seat0`") && said.contains("A seat takes one client at a time") && !said.contains("--gpu")
+    assert said.ends_with("Tried:\n  /dev/dri/card1 could not be opened through the session\n  /dev/dri/card0 could not be opened through the session")
+}
+
+test "one card that was opened means that another may do" {
+    for tried in [[("a", Refusal.Seat), ("b", .Dark)], [("a", .Dark), ("b", .Seat)], [("a", .Dark), ("b", .Dark)]] {
+        let said = unusable("seat1", .Nobody, tried)
+        assert said.starts_with("no usable DRM device on seat `seat1`; pass `--gpu PATH`") && !said.contains("one client") && said.contains("\n  a ") && said.contains("\n  b ")
+    }
+    assert unusable("seat0", .Nobody, []).starts_with("no DRM device on seat `seat0`")
+}
+
+test "a card that was named is answered for alone, by where it was named" {
+    assert unusable("seat0", .Flag("/dev/x y"), [("/dev/x y", .Seat)]) == "the device given by `--gpu /dev/x y` could not be opened through the session"
+    assert unusable("seat0", .Setting("/dev/x"), [("/dev/x", .Dark)]) == "the device named by `[tty] gpu = \"/dev/x\"` has no screen that can be driven"
+}

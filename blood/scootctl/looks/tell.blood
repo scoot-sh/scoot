@@ -1,0 +1,60 @@
+/// What the look commands print.
+namespace looks
+
+/// An object being written; its keys come out in order whatever order they
+/// went in, for that is how scoot has always printed them.
+pub struct Object { priv pairs: Vec<(str, str)> = [] }
+
+pub fn Object.raw(mut o: Object, key: str, move json: str) { o.pairs.push((key.clone(), json)) }
+
+pub fn Object.text(mut o: Object, key: str, value: str) { o.raw(key, scoot_look.json_text(value)) }
+
+pub fn Object.maybe(mut o: Object, key: str, value: Option<str>) { o.raw(key, if value is .Some(v) { scoot_look.json_text(v) } else { "null" }) }
+
+pub fn Object.flag(mut o: Object, key: str, value: bool) { o.raw(key, "${value}") }
+
+pub fn Object.list(mut o: Object, key: str, of: Vec<str>) {
+    let all: Vec<str> = []
+    for v in of { all.push(scoot_look.json_text(v)) }
+    o.raw(key, array(all))
+}
+
+/// Values that are JSON already, as a list.
+pub fn array(of: Vec<str>) -> str { "[${std.text.join(of, ",")}]" }
+
+pub fn Object.json(o: Object) -> str {
+    let order = o.pairs.clone()
+    order.sort_by({ a, b => std.text.cmp(a.0, b.0) })
+    let all: Vec<str> = []
+    for (key, value) in order { all.push("${scoot_look.json_text(key)}:${value}") }
+    "{${std.text.join(all, ",")}}"
+}
+
+/// Prints JSON for reading.
+pub fn show(json: str) needs { std.os.Libc } fails { scootctl.Failed } {
+    let out = scoot_look.pretty(std.bytes.of_str(json))
+    out.push_byte('\n')
+    scootctl.write(out.view_of())?
+}
+
+pub fn line(text: str) needs { std.os.Libc } fails { scootctl.Failed } { scootctl.say("${text}\n")? }
+
+/// Something the person should know, beside the answer.
+pub fn aside(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_err_bytes(std.bytes.of_str("${text}\n")) ?? () }
+
+/// Each once, in the order they first came.
+pub fn once_each(notes: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for n in notes { if !out.contains(n) { out.push(n.clone()) } }
+    out
+}
+
+pub fn tell_notes(notes: Vec<str>) needs { std.sys.Stdio } { for n in once_each(notes) { aside("note: ${n}") } }
+
+/// At most `max` bytes of a text, cut between letters, and `mark` if any is gone.
+pub fn cut(text: str, max: u64, mark: str) -> str {
+    if text.len() <= max { return text.clone() }
+    let end = max
+    while end > 0 && text.byte(end) & 0xc0 == 0x80 { end -= 1 }
+    "${text[0..end]}${mark}"
+}

@@ -1,0 +1,114 @@
+# Who is ready, told by one descriptor (scoot/crowd).
+
+<<<< scoot/crowd.blood
+    c.one.put_u32_le(c.at, place)
+====
+    c.one.put_u32_le(c.at, 1)
+>>>>
+
+<<<< scoot/crowd.blood
+    c.one.put_u32_le(0, events)
+====
+    c.one.put_u32_le(0, IN)
+>>>>
+
+<<<< scoot/crowd.blood
+if out { IN | OUT } else { IN })
+====
+if out { IN | OUT } else { IN | OUT })
+>>>>
+
+<<<< scoot/crowd.blood
+    let _ = c.tell(REMOVE, fd, 0, 0)
+====
+>>>>
+
+<<<< scoot/crowd.blood
+    let from = c.read * c.size
+====
+    let from = 0
+>>>>
+
+<<<< scoot/crowd.blood
+== 1 { c.at = 4; c.size = 12 }
+====
+== 0 { c.at = 4; c.size = 12 }
+>>>>
+
+<<<< scoot/server.blood
+    if stuck != s.lines[i].stuck && !s.lines[i].apart { s.crowd
+====
+    if false { s.crowd
+>>>>
+
+<<<< scoot/server.blood
+    if !s.crowd.add(fd, c) { s.lines[c].apart = true; s.apart += 1 }
+====
+    let _ = s.crowd.add(fd, c)
+>>>>
+
+<<<< scoot/server.blood
+    if s.lines[i].apart { s.apart -= 1 } else {
+====
+    if s.lines[i].apart {} else {
+>>>>
+
+<<<< scoot/crowd.blood
+&& c.kept[i].stamp == stamp && c.kept[i].fd == fd {
+====
+&& c.kept[i].fd == fd {
+>>>>
+
+<<<< scoot/crowd.blood
+&& c.kept[i].stamp == stamp && c.kept[i].fd == fd {
+====
+&& c.kept[i].stamp == stamp {
+>>>>
+
+<<<< scoot/crowd.blood
+!c.kept[i].apart && c.owner[fd.to_u64()] == KEPT + i.to_u32() {
+====
+!c.kept[i].apart {
+>>>>
+
+<<<< scoot/crowd.blood
+{ if c.named < c.kept.len() { c.forget(c.named) } }
+====
+{}
+>>>>
+
+<<<< scoot/crowd.blood
+            if !c.kept[i].apart { let _ = c.tell(CHANGE, fd, place, events.to_u32()) }
+====
+
+>>>>
+
+<<<< scoot/crowd.blood
+-> bool { c.count == MOST }
+====
+-> bool { false }
+>>>>
+
+<<<< scoot/crowd.blood
+    c.kept.push(Kept { who, stamp, fd, events, apart })
+====
+    c.kept.push(Kept { who, stamp, fd, events, apart: false })
+>>>>
+
+<<<< scoot/server.blood
+if !s.crowd.keep(who, stamp, fd, events) || s.crowd.is_full() {
+====
+if !s.crowd.keep(who, stamp, fd, events) {
+>>>>
+
+<<<< scoot/server.blood
+if turn.is_empty() { s.crowd
+====
+if false { s.crowd
+>>>>
+
+<<<< scoot-dbus/link.blood
+    l.dials += 1
+====
+
+>>>>

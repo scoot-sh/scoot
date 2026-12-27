@@ -1,0 +1,213 @@
+/// How the cards are dressed: the built-in look, `look/notify.toml` in scoot's
+/// state directory over it, and the user's own keys last. A value outside the
+/// grammar is refused by itself, with a note.
+namespace scootnotify
+
+@derive(Copy, Eq, Show)
+pub enum Shade { None, Soft, Deep, Glow }
+
+/// How a card comes and goes.
+@derive(Copy, Eq, Show)
+pub enum Going { Slide, Fade, Scale, Drop }
+
+@derive(Copy, Eq, Show)
+pub enum Curve { None, EaseOut, Spring }
+
+/// What shows the app's color besides the tile.
+@derive(Copy, Eq, Show)
+pub enum Sign { None, Stripe, Dot, Badge }
+
+/// A color and how much of 255 of it.
+@derive(Copy, Eq)
+pub struct Tint {
+    pub color: scootkit.tile.Color
+    pub alpha: u32
+}
+
+pub struct Look {
+    pub background: scootkit.tile.Color = hue(0x1e1e2e)
+    pub foreground: scootkit.tile.Color = hue(0xcdd6f4)
+    pub dim: scootkit.tile.Color = hue(0x6c7086)
+    pub accent: scootkit.tile.Color = hue(0xf9e2af)
+    pub urgent: scootkit.tile.Color = hue(0xf38ba8)
+    pub surface: scootkit.tile.Color = hue(0x1e1e2e)
+    pub focus: scootkit.tile.Color = hue(0xf9e2af)
+    pub border: scootkit.tile.Color = hue(0x6c7086)
+    /// Unset, a share of the foreground.
+    pub hover: Option<Tint> = .None
+    pub selected: Option<Tint> = .None
+    pub hairline: Option<Tint> = .None
+    pub font: str = ""
+    pub font_file: str = ""
+    pub font_size: i64 = 13
+    pub opacity: f32 = 1.0
+    pub radius: i64 = 8
+    pub icons: str = "Adwaita"
+    pub shade: Shade = .None
+    pub gradient: bool = false
+    pub curve: Curve = .None
+    pub motion_ms: i64 = 250
+    pub bounce: f32 = 1.0
+    pub enter: Going = .Slide
+    pub leave: Going = .Fade
+    pub mark: Sign = .None
+    pub pill: bool = false
+    pub app_accent: bool = true
+    pub title_weight: i64 = 600
+    pub title_spacing: i64 = 0
+    /// The wallpaper shows through, blurred.
+    pub frosted: bool = false
+    pub frost_tint: u32 = 204
+    pub frost_blur: i64 = 30
+}
+
+priv fn hue(rgb: u32) -> scootkit.tile.Color { scootui.draw.geom.rgb((rgb >> 16).to_u8(), (rgb >> 8 & 255).to_u8(), (rgb & 255).to_u8()) }
+
+priv const READS: f64 = 4.5
+
+pub fn Look.card_radius(l: Look, own: Option<u64>) -> i64 { if l.pill { PILL_RADIUS } else if own is .Some(r) { r.to_i64() } else { l.radius } }
+
+pub fn Look.strikes(l: Look) -> i64 { if l.title_weight <= 500 { 1 } else if l.title_weight <= 700 { 2 } else { 3 } }
+
+pub fn Look.over(l: Look, tint: Option<Tint>, share: u32) -> scootkit.tile.Color {
+    let t = tint ?? Tint { color: l.foreground, alpha: share }
+    scootui.draw.geom.mix(l.surface, t.color, t.alpha)
+}
+
+pub const HOVER: u32 = 20
+pub const PRESSED: u32 = 56
+pub const SELECTED: u32 = 46
+pub const HAIRLINE: u32 = 26
+
+pub fn Look.track(l: Look) -> scootkit.tile.Color {
+    if scootkit.hue.contrast(l.accent, l.dim) >= 3.0 { l.dim } else { scootui.draw.geom.mix(l.surface, l.foreground, 32) }
+}
+
+/// The darkest or lightest that a frosted fill can come to.
+pub fn Look.through(l: Look, fill: scootkit.tile.Color) -> scootkit.tile.Color {
+    let dark = scootkit.hue.luminance(l.surface) < scootkit.hue.luminance(l.foreground)
+    scootui.draw.geom.mix(hue(if dark { 0xffffff } else { 0 }), fill, l.frost_tint)
+}
+
+/// Moves the dim ink toward the foreground until it reads on any wallpaper.
+pub fn Look.settle(mut l: Look) {
+    if !l.frosted { return }
+    let h = l.hover ?? Tint { color: l.foreground, alpha: HOVER }
+    let worst: [scootkit.tile.Color; 2] = [l.through(l.surface), l.through(scootui.draw.geom.mix(l.surface, h.color, h.alpha))]
+    for toward: u32 in 0..256 {
+        let ink = scootui.draw.geom.mix(l.dim, l.foreground, toward)
+        if scootkit.hue.contrast(ink, worst[0]) >= READS && scootkit.hue.contrast(ink, worst[1]) >= READS {
+            l.dim = ink
+            return
+        }
+    }
+    l.dim = l.foreground
+}
+
+/// A look, and what was wrong with what it was read from.
+pub struct Dressed {
+    pub look: Look
+    pub notes: Vec<str> = []
+}
+
+/// Why the running look stays.
+pub struct Unread { pub why: str }
+
+/// Where scoot keeps its state.
+pub fn state_dir() -> str needs { std.sys.Env } { scoot_look.state_folder(.None) ?? "" }
+
+/// The session's look; none if there is no file for it.
+pub fn read_look(dir: str, mut disks: scootkit.disks.Disks) -> Option<Dressed> needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.os.Libc, std.sys.Fs } fails { Unread } {
+    if dir == "" { return .None }
+    let path = scoot_look.Reader.Notifications.path(dir)
+    if !disks.want([path.clone()]) { fail Unread { why: "cannot read ${path}: ${scootkit.disks.SILENT}" } }
+    match scoot_look.Reader.Notifications.follow(dir) {
+        .Absent | .Dangling => .None
+        .Broken { why } => fail Unread { why: if why.starts_with("cannot read ") { why.clone() } else { "${path} ${why}" } }
+        .Ready { settings, notes } => {
+            let d = Dressed { look: look_of(settings) }
+            for n in notes { d.notes.push("${path}: ${n}") }
+            .Some(d)
+        }
+    }
+}
+
+/// The look that these settings make, before it is settled.
+pub fn look_of(settings: [scoot_look.Setting]) -> Look {
+    let l = Look {}
+    for s in settings { l.set(s) }
+    l
+}
+
+/// The look that settings ask for, the user's own keys at `path` over it. At the
+/// `start` a file that cannot be used is passed over; later the running look
+/// stays.
+pub fn dressed(c: Config, path: str, dir: str, start: bool, mut disks: scootkit.disks.Disks) -> Dressed needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.os.Libc, std.sys.Fs } fails { Unread } {
+    let d = Dressed { look: Look {} }
+    if c.look {
+        let found = try { read_look(dir, mut disks)? } catch { Unread { why } => {
+            if !start { fail Unread { why } }
+            d.notes.push("${why}: no look layer")
+            .None
+        } }
+        if found is .Some(l) { d = l.clone() } else if !start { d.notes.push("no look layer: built-in defaults apply") } else if d.notes.len() == 0 {
+            d.notes.push(if dir == "" { "no look state dir: no look layer" } else { "no ${dir}/look/notify.toml: no look layer" })
+        }
+    }
+    d.own(c.styled, path)
+    d
+}
+
+/// The keys that a user may set in `notify.toml`, over the session's look.
+pub fn Dressed.own(mut d: Dressed, styled: [Styled], path: str) {
+    for s in styled {
+        let key = if s.table == "effects" { s.key.clone() } else { "${s.table}.${s.key}" }
+        if scoot_look.Reader.Notifications.refusal(key, s.value) is .Some(why) { d.notes.push("${path}: ${why}") } else { d.look.set(scoot_look.Setting { key, value: s.value.clone() }) }
+    }
+    d.look.settle()
+}
+
+/// Takes one setting, by its whole name.
+priv fn Look.set(mut l: Look, s: scoot_look.Setting) {
+    let paint = s.tint()
+    let color = scootui.draw.look.ink(paint.color)
+    let tint = Tint { color, alpha: paint.alpha.to_u32() }
+    match s.key {
+        "colors.background" | "colors.selection-text" => l.background = color
+        "colors.foreground" => l.foreground = color
+        "colors.dim" => l.dim = color
+        "colors.accent" => l.accent = color
+        "colors.urgent" => l.urgent = color
+        "colors.surface" => l.surface = color
+        "colors.focus" => l.focus = color
+        "colors.border" => l.border = color
+        "colors.hairline" => l.hairline = .Some(tint)
+        "colors.state-hover" => l.hover = .Some(tint)
+        "colors.state-selected" => l.selected = .Some(tint)
+        "font" => l.font = s.text()
+        "icons.theme" => l.icons = s.text()
+        "font-file" => l.font_file = s.text()
+        "font-size" => l.font_size = s.whole()
+        "radius" => l.radius = s.whole()
+        "opacity" => l.opacity = s.share().to_f32()
+        "motion-duration-ms" => l.motion_ms = s.whole()
+        "motion-bounce" => l.bounce = s.share().to_f32()
+        "backdrop-tint" => l.frost_tint = scootui.draw.layer.level(s.share().to_f32())
+        "backdrop-blur" => l.frost_blur = s.whole()
+        "title.weight" => l.title_weight = s.whole()
+        "title.spacing" => l.title_spacing = s.whole()
+        "card.app-accent" => l.app_accent = s.on()
+        "shadow" => l.shade = match s.text() { "soft" => .Soft, "deep" => .Deep, "glow" => .Glow, _ => .None }
+        "fill" => l.gradient = s.text() == "gradient"
+        "motion" => l.curve = match s.text() { "ease-out" => .EaseOut, "spring" => .Spring, _ => .None }
+        "backdrop" => l.frosted = s.text() == "frosted"
+        "card.enter" => l.enter = going(s.text())
+        "card.exit" => l.leave = going(s.text())
+        "card.mark" => l.mark = match s.text() { "stripe" => .Stripe, "dot" => .Dot, "badge" => .Badge, _ => .None }
+        "card.shape" => l.pill = s.text() == "pill"
+        // Lists elsewhere have more colors; no card does.
+        _ => {}
+    }
+}
+
+priv fn going(name: str) -> Going { match name { "fade" => .Fade, "scale" => .Scale, "drop" => .Drop, _ => .Slide } }

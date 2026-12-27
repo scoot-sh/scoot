@@ -1,0 +1,48 @@
+namespace scootkit.post
+
+/// A pretended system that takes some, is full, interrupted or short at random:
+/// what is wrong with what came out of it, "" if nothing.
+priv fn flaw(seed: u64) -> str {
+    let t = std.tape.fresh(seed)
+    let all: Vec<u8> = []
+    for i in 0..t.uint_span(1, 400) { all.push((i % 251).to_u8()) }
+    let from = t.pick(all.len())
+    let came: Vec<u8> = []
+    // The descriptor goes along until some of its bytes went.
+    let (along, files): (bool, u64) = (true, 0)
+    let (idle, tries): (i64, u64) = (0, 0)
+    // One in so many answers takes something; 0: none ever does.
+    let mood = t.pick(5)
+    let p = Post.new(from, all.len())
+    let next = p.start()
+    while true {
+        match next {
+            .Send => {}
+            .Room => {}
+            .Nap(ms) => { if ms < 1 || ms.to_i64() > LONGEST_MS { return "a nap of ${ms} ms" }; idle += ms.to_i64() }
+            .Done => return if files == 1 && came.view_of().eq(all[from..]) { "" } else { "not all of it, or some twice" }
+            .Lost => return if came.is_empty() && idle >= MOST_MS && idle < MOST_MS + LONGEST_MS { "" } else if mood == 0 { "gave up after ${idle} ms" } else if idle >= MOST_MS { "" } else { "lost" }
+        }
+        tries += 1
+        if tries > 5000 { return "it never ends" }
+        if mood > 0 && t.pick(mood) == 0 {
+            let n = t.uint_span(1, all.len() - p.at)
+            came.push_bytes(all[p.at..p.at + n])
+            if along { files += 1; along = false }
+            idle = 0
+            next = p.after(n.to_i64())
+        } else {
+            let codes = [ETOOMANYREFS, std.os.ENOBUFS, std.os.ENOMEM, std.os.EAGAIN, std.os.EINTR]
+            next = p.after(0 - codes[t.pick(if mood == 0 { 3 } else { 5 })].to_i64())
+        }
+    }
+    ""
+}
+
+test "whatever a system that is short answers, all goes once and in order, or it is given up in time" { for seed in 0u64..3000 { let why = flaw(seed); assert why == "" } }
+
+test "who hung up is not waited for" {
+    for code in [std.os.EPIPE, std.os.ECONNRESET, std.os.EBADF] { let p = Post.new(0, 9); assert p.after(0 - code.to_i64()) == .Lost }
+    let p = Post.new(0, 9)
+    assert p.after(0) == .Lost && Post.new(4, 4).start() == .Done
+}

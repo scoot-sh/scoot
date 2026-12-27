@@ -1,0 +1,43 @@
+/// Hands out ids. A daemon that starts again must not reuse the ids of the last
+/// one, whose senders may still hold them: numbers are set aside in blocks, and
+/// the end of the block is on disk before the first of it is used.
+namespace scootnotify
+
+pub const BLOCK: u64 = 1024
+
+@derive(Eq, Hash)
+pub struct Ids {
+    priv next: u64 = 1
+    /// The first number not set aside.
+    pub end: u64 = 0x1_0000_0000
+    /// `end` is to be written down.
+    pub owed: bool = false
+}
+
+/// Goes on from the number an earlier daemon left.
+pub fn Ids.after(end: u64) -> Ids {
+    let i = Ids { next: std.num.clamp(end, 1, 0xffff_ffff), end: 0 }
+    i.extend()
+    i
+}
+
+priv fn Ids.extend(mut i: Ids) {
+    i.end = i.next + BLOCK
+    i.owed = true
+}
+
+/// The next number, from 1 to the most 32 bits hold and then again.
+pub fn Ids.take(mut i: Ids) -> u32 {
+    let id = i.next
+    i.next = if id >= 0xffff_ffff { 1 } else { id + 1 }
+    if i.next == 1 || i.next >= i.end { i.extend() }
+    id.to_u32()
+}
+
+pub fn read_ids(text: [u8]) -> u64 {
+    let n: u64 = 0
+    for c in text {
+        if c >= '0' && c <= '9' && n < 0x1_0000_0000 { n = n * 10 + (c - '0').to_u64() } else if c != '\n' && c != ' ' { return 1 }
+    }
+    std.num.max(n, 1)
+}

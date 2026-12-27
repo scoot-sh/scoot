@@ -1,0 +1,50 @@
+/// When a picture is read, and when not.
+namespace scootnotify
+
+@budget(max_heap_allocs: 0)
+priv fn still(mut s: Slip, icon: Icon, entry: str) -> bool { s.turn(icon, entry, 72, true, true) == .Nothing }
+
+test "the same picture is read once, however often its notification comes again" {
+    let s = Slip {}
+    let name = Icon.Name("a-name-too-long-to-lie-in-the-value-itself")
+    let entry = "org.example.some-longer-name.Desktop"
+    assert s.turn(name, entry, 72, false, true) == .Read(Wanted { icon: name.clone(), entry: entry.clone(), side: 72 })
+    s.awaits = 5
+    assert s.turn(name, entry, 72, false, true) == .Nothing
+    s.awaits = 0
+    // A name that no theme has is not looked for again, and what is there costs nothing.
+    assert s.turn(name, entry, 72, false, true) == .Nothing && still(mut s, name, entry)
+    // Another name, entry or size is another picture, and the old number is forgotten.
+    s.awaits = 6
+    assert s.turn(name, "b", 72, true, false) is .Read(_) && s.awaits == 0
+    assert s.turn(.Name("c"), "b", 72, true, false) is .Read(_) && s.turn(.Name("c"), "b", 90, true, false) is .Read(_)
+    s.renew()
+    assert s.turn(.Name("c"), "b", 90, true, false) is .Read(_)
+}
+
+test "a file that was not there is looked for when its notification comes again" {
+    let s = Slip {}
+    let path = Icon.Path("/tmp/cover.png")
+    assert s.turn(path, "", 72, false, false) is .Read(_)
+    assert s.turn(path, "", 72, false, false) == .Nothing
+    assert s.turn(path, "", 72, false, true) is .Read(_)
+    // Not again while it is on its way.
+    s.awaits = 4
+    assert s.turn(path, "", 72, false, true) == .Nothing && s.awaits == 4
+    s.awaits = 0
+    assert s.turn(path, "", 72, true, true) == .Nothing
+}
+
+test "with nothing to look for the picture goes, and pixels are taken as they come" {
+    let s = Slip {}
+    assert s.turn(.None, "", 72, false, true) == .Nothing && s.turn(.None, "../x", 72, true, true) == .Drop
+    assert s.turn(.Gone, "mail", 72, false, true) is .Read(w) && w.icon == .None && w.entry == "mail"
+    assert s.turn(.None, "mail", 72, false, true) == .Nothing
+    s.awaits = 3
+    let pixels = Icon.Data(Picture { width: 1, height: 1, rgba: [1, 2, 3, 4] })
+    assert s.turn(pixels, "", 72, true, true) == .Pixels && s.awaits == 0
+    assert s.turn(pixels, "", 72, true, false) == .Nothing && s.turn(pixels, "", 72, true, true) == .Pixels && s.turn(pixels, "", 80, true, false) == .Pixels
+    let long = "/"
+    for _ in 0..4096 { long.push("a") }
+    assert s.turn(.Path(long), "", 72, false, true) == .Nothing
+}

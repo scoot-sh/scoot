@@ -1,0 +1,20 @@
+namespace scootkit.strict_tests
+
+priv fn good(line: str) -> bool { try { let _ = scootkit.strict.read(std.bytes.of_str(line))?; true } catch { std.json.Bad { .. } => false } }
+
+priv fn deep(n: u64) -> str {
+    let s = ""
+    for _ in 0..n { s.push("[") }
+    for _ in 0..n { s.push("]") }
+    s
+}
+
+test "half a character and a nest without end are damage, a whole pair is not" {
+    let slash = "\\"
+    assert good("\"${slash}ud83d${slash}ude00\"")
+    assert !good("\"${slash}ud83d\"")
+    assert !good("\"${slash}ude00${slash}ud83d\"")
+    assert !good("{\"text\":\"a${slash}ud83dz\"}")
+    assert good(deep(127))
+    assert !good(deep(128))
+}

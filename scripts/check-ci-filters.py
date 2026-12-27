@@ -22,6 +22,9 @@ Nothing here is a hand-kept job list:
   dir or the repo root (a root joined later, a `format!`, a list of paths).
   A read in a test file must run the jobs that test the crate; any other
   read must run every job that builds it.
+- What Blood's sources (blood/, bar its bench/) name outside blood/, as
+  "../looks", must run the blood job; what nix/blood*.nix take from outside,
+  as ../resources/scoot-session, the jobs of their packages.
 
 The real `case` block from ci.yml decides each probe path. Fail open
 (unknown path => everything) stays; this script only checks that required
@@ -108,6 +111,33 @@ LOCK_READERS = {
 # Inputs no Rust scan sees: files read at runtime or by non-crate tooling.
 # (path, the classify variable that must be true for it)
 HAND_PROBES = (
+    # The programs in Blood and what builds them: no crate or cargo command
+    # leads to them.
+    ("blood/scoot/main.blood", "blood"),
+    ("blood/scoot/server_tests.blood", "blood"),
+    ("blood/scootpam/converse.c", "blood"),
+    ("blood/package.lock", "blood"),
+    ("blood/workspace.blood", "blood"),
+    ("nix/blood.nix", "blood"),
+    ("nix/blood-apps.nix", "blood"),
+    ("nix/blood-apps.nix", "blood_ship"),
+    ("nix/blood-vm-test.nix", "blood_ship"),
+    ("nix/blood-distro.nix", "blood_ship"),
+    ("nix/blood-portable-cc.nix", "blood_ship"),
+    ("blood/link.sh", "blood_ship"),
+    ("blood/order/scoot.txt", "blood_ship"),
+    ("blood/licenses/LICENSE", "blood_ship"),
+    ("scripts/update-blood", "blood"),
+    ("scripts/test_update_blood.py", "blood"),
+    ("scripts/blood-fresh", "blood"),
+    ("scripts/blood-test", "blood"),
+    ("scripts/test_blood_test.sh", "blood"),
+    ("scripts/blood-build", "blood"),
+    ("scripts/test_blood_build.sh", "blood"),
+    ("scripts/blood-trim", "blood"),
+    ("scripts/test_blood_trim.sh", "blood"),
+    ("scripts/bloodtest-audit", "blood"),
+    ("bloodtest.rules", "blood"),
     ("scripts/promo-shots.sh", "promo"),
     ("scripts/test_promo_shots.py", "promo"),
     ("scripts/promo-nixos.sh", "promo"),
@@ -610,12 +640,16 @@ _FLAKE_SRC_OUT = re.compile(r"\./(crates/[\w-]+/fuzz)\b")
 # A path literal in Nix code (./x, ../x).
 _NIX_PATH = re.compile(r"(?<![\w/.-])(\.\.?/[\w./+-]+)")
 # Nix files nix-check only evaluates, never builds: the docs site's package,
-# which the docs-site job builds (`nix build .#docs-site`). Their path
+# which the docs-site job builds (`nix build .#docs-site`), and the programs in
+# Blood, which the blood-packages job builds (`nix build .#scoot-blood-all`). Their path
 # literals include what the bundle leaves out (lab/tests/, lab/scripts/),
 # so they name no read; the lab and site arms own those paths.
 NIX_BUILT_ELSEWHERE = {
     "nix/design-lab.nix": "docs-site",
     "nix/docs-site.nix": "docs-site",
+    "nix/blood-apps.nix": "blood-packages",
+    # Nothing in `nix flake check` names it: the blood-distro job builds it.
+    "nix/blood-distro.nix": "blood-distro",
 }
 
 
@@ -757,6 +791,54 @@ def lab_reads(root):
                                   "check-ci-filters.py can find; name the files it reads literally")
                 reads |= {(rel_f, p) for p in found}
     return reads, errors
+
+
+# --- the programs in Blood ----------------------------------------------------
+# `blood test` runs in blood/, so there a test finds what lies beside it as
+# "../looks", also inside a string's ${...}.
+_BLOOD_PATH = re.compile(r'"(\.\./[\w./-]+)')
+
+
+def blood_reads(root):
+    """[(source, repo path)] that Blood's sources name outside blood/ and
+    that is there. Not bench/: the blood job runs no scene of it."""
+    reads = []
+    for src in _walk(root / "blood", ".blood"):
+        rel_src = src.relative_to(root).as_posix()
+        if rel_src.startswith("blood/bench/"):
+            continue
+        for lit in _BLOOD_PATH.findall(src.read_text(errors="replace")):
+            rel = os.path.normpath(os.path.join("blood", lit))
+            if not rel.startswith(("..", "blood/")) and rel not in (".", "blood") and (root / rel).exists():
+                reads.append((rel_src, rel))
+    return reads
+
+
+# What their packages, and the machine that tries them, are made of beside blood/.
+_NIX_FOLDER = re.compile(r"(?m)^\s*(\w+) = (\.\./[\w./-]+);")
+
+
+def blood_package_reads(root):
+    """[(nix file, repo path)] that nix/blood*.nix take from outside nix/ and
+    blood/. A folder with a name (`resources = ../resources;`) counts by what is
+    taken from it, unless the name is used alone. Not the checks (*-tests.nix),
+    which nix-check evaluates."""
+    reads = []
+    for f in sorted(root.glob("nix/blood*.nix")):
+        if f.stem.endswith("-tests"):
+            continue
+        rel = f.relative_to(root).as_posix()
+        text = "\n".join(line for line in f.read_text().splitlines() if not line.lstrip().startswith("#"))
+        found = set(_NIX_PATH.findall(text))
+        for name, folder in _NIX_FOLDER.findall(text):
+            uses = re.findall(rf"(?<![\w./-]){name}(?![\w-])(?! =)(?:\}}(/[\w./-]+))?", text)
+            if uses and all(uses):
+                found = (found - {folder}) | {folder + use for use in uses}
+        for lit in sorted(found):
+            target = os.path.normpath(os.path.join("nix", lit))
+            if not target.startswith(("..", "blood", "nix")) and (root / target).exists():
+                reads.append((rel, target))
+    return reads
 
 
 # --- simulate the classify block --------------------------------------------
@@ -963,7 +1045,12 @@ def check(root, exemptions=None, read_exemptions=None, covered_by=None, subset_o
         reads, lab_errors = lab_reads(root)
         errors += lab_errors
         probes += [(p, LAB_JOB, f"{src} reads {p}") for src, p in sorted(reads)]
-    got = run_classify(ci_yml, [p for p, *_ in probes] + [p for p, _ in HAND_PROBES])
+    by_var = [(p, var, "hand probe") for p, var in HAND_PROBES]
+    by_var += [(p, "blood", f"{src} reads {target}")
+               for src, target in blood_reads(root) for p in expand(root, Path(target))]
+    by_var += [(p, "blood_ship", f"{src} packs {target}")
+               for src, target in blood_package_reads(root) for p in expand(root, Path(target))]
+    got = run_classify(ci_yml, [p for p, *_ in probes] + [p for p, *_ in by_var])
     errors += _workspace_lint_errors(all_jobs, outputs, ci_yml)
     errors += _unsafe_gate_errors(root, ci_yml, all_jobs, outputs, dir_to_pkg, graph, dev)
     if not has_lines(ci_yml, LOCK_RULE):
@@ -978,9 +1065,9 @@ def check(root, exemptions=None, read_exemptions=None, covered_by=None, subset_o
         reported.add((probe, name))
         errors.append(f"under-trigger: {probe} must run job {name} ({why}), "
                       f"but the classifier sets none of {sorted(gates)}")
-    for probe, var in HAND_PROBES:
+    for probe, var, why in by_var:
         if got[probe].get(var) != "true":
-            errors.append(f"under-trigger: {probe} needs {var}=true (hand probe), "
+            errors.append(f"under-trigger: {probe} needs {var}=true ({why}), "
                           f"the classifier says {var}={got[probe].get(var)}")
     return errors
 

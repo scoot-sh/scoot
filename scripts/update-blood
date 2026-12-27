@@ -1,0 +1,122 @@
+#!/bin/sh
+# Move this repository to another release of Blood.
+#
+#     scripts/update-blood            # the newest release
+#     scripts/update-blood 0.0.24     # this one
+#     scripts/update-blood --pin-only [VERSION]
+#
+# Writes the version and the hash of each system's archive into
+# nix/blood.nix, which `nix develop .#blood` and the agents' skill read. The
+# hashes are the ones in the release's SHA256SUMS.txt, and Nix refuses an
+# archive that has another. Then, unless --pin-only, it fetches and locks
+# Blood's packages (blood/package.lock) with the new compiler, brings
+# blood/licenses up to date and checks all of blood/. What the new release refuses stays for you to fix; the pin and the
+# lock are kept, and `git diff` shows them. On Linux it also writes the hash of
+# those packages into nix/blood-apps.nix.
+#
+# Tests are not run: `blood test` in blood/, on Linux. BLOOD_RELEASES is
+# another place to take releases from (scripts/test_update_blood.py).
+set -eu
+
+die() {
+    printf 'update-blood: %s\n' "$*" >&2
+    exit 1
+}
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+pin=$root/nix/blood.nix
+releases=${BLOOD_RELEASES:-https://github.com/anomalyco/blood/releases}
+
+check=yes
+if [ "${1:-}" = --pin-only ]; then
+    check=
+    shift
+fi
+[ $# -le 1 ] || die "usage: scripts/update-blood [--pin-only] [VERSION]"
+
+if [ $# = 1 ]; then
+    version=${1#v}
+else
+    # GitHub answers /latest with a redirect to the newest release's page.
+    latest=$(curl -fsSL -o /dev/null -w '%{url_effective}' "$releases/latest") || die "cannot reach $releases"
+    version=${latest##*/v}
+fi
+# It goes into a URL and into Nix code.
+printf '%s\n' "$version" | grep -Eqx '[0-9]+(\.[0-9]+)+' || die "not a version: $version"
+
+old=$(sed -n 's/^  version = "\(.*\)";$/\1/p' "$pin")
+[ -n "$old" ] || die "no version in nix/blood.nix"
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+trap 'exit 130' INT TERM HUP
+curl -fsSL -o "$work/sums" "$releases/download/v$version/SHA256SUMS.txt" || die "there is no Blood $version, or it names no hashes"
+
+# All of the new file is made before any of it is kept.
+cp "$pin" "$work/pin"
+sed -i.bak "s/^  version = \".*\";\$/  version = \"$version\";/" "$work/pin"
+hosts=$(sed -n 's/^ *host = "\(.*\)";$/\1/p' "$pin")
+[ -n "$hosts" ] || die "no hosts in nix/blood.nix"
+for host in $hosts; do
+    sum=$(awk -v f="blood-$version-$host.tar.gz" '{ sub(/^\*/, "", $2); if ($2 == f) print $1 }' "$work/sums")
+    printf '%s\n' "$sum" | grep -Eqx '[0-9a-f]{64}' || die "Blood $version has no archive for $host"
+    # The hash is on the line after its host.
+    sed -i.bak "/host = \"$host\";/{n;s/sha256 = \".*\";/sha256 = \"$sum\";/;}" "$work/pin"
+    grep -q "$sum" "$work/pin" || die "nix/blood.nix has no hash after the host $host"
+done
+
+if cmp -s "$work/pin" "$pin"; then echo "nix/blood.nix has Blood $version already"; else
+    cat "$work/pin" >"$pin"
+    echo "nix/blood.nix: Blood $old -> $version"
+fi
+[ -n "$check" ] || exit 0
+
+command -v nix >/dev/null 2>&1 || die "no nix here: the pin is written, but nothing was locked or checked"
+cd "$root"
+# What our packages must bring of Blood's licenses (nix/blood-apps.nix).
+for text in LICENSE THIRD-PARTY-NOTICES.md UNICODE-LICENSE.txt; do
+    curl -fsSL --retry 4 -o "$work/$text" "https://raw.githubusercontent.com/anomalyco/blood/v$version/$text" || die "Blood $version has no $text: look where its licenses are now"
+done
+for text in LICENSE THIRD-PARTY-NOTICES.md UNICODE-LICENSE.txt; do cat "$work/$text" >"blood/licenses/$text"; done
+printf '%s\n' "$version" >blood/licenses/VERSION
+# shellcheck disable=SC2016
+nix develop .#blood -c sh -euc '
+    cd blood
+    blood --version
+    # A lock names the release that its packages come from.
+    keep=$(mktemp); [ ! -f package.lock ] || cp package.lock "$keep"
+    rm -f package.lock
+    blood pkg lock && blood pkg fetch || { [ ! -s "$keep" ] || cp "$keep" package.lock; rm -f "$keep"; exit 1; }
+    rm -f "$keep"
+    blood check
+    # Two walks over edits: 0.0.22 fails the first and the second. They end with 1 when
+    # an answer was old, and otherwise when they could not ask: no python3, no room.
+    order=0 edits=0
+    bash bench/cache-order.sh >/dev/null 2>&1 || order=$?
+    python3 bench/cache-edits.py --steps 40 >/dev/null 2>&1 || edits=$?
+    if [ $order = 1 ] || [ $edits = 1 ]; then
+        echo "This release takes old code for new: believe only scripts/blood-fresh, and say so in blood/README.md."
+    elif [ $order != 0 ] || [ $edits != 0 ]; then
+        echo "Not known whether this release takes old code for new: blood/bench/cache-order.sh ended with $order, cache-edits.py with $edits (127: no python3). Run both by hand."
+    else
+        echo "This release was not seen to take old code for new. Go on testing and shipping with scripts/blood-fresh."
+    fi
+'
+# The packages' hash for `nix build` (nix/blood-apps.nix). Nix tells the right
+# one when it is given a wrong one; only Linux can fetch them that way.
+apps=$root/nix/blood-apps.nix
+if [ "$(uname -s)" = Linux ]; then
+    had=$(sed -n 's/^    outputHash = "\(.*\)";$/\1/p' "$apps")
+    [ -n "$had" ] || die "no outputHash in nix/blood-apps.nix"
+    pin_packages() { sed "s|^    outputHash = \".*\";\$|    outputHash = \"$1\";|" "$apps" >"$work/apps" && cat "$work/apps" >"$apps"; }
+    pin_packages sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    told=$(nix build --no-link "$root#scoot-blood-all.packages" 2>&1) || true
+    got=$(printf '%s\n' "$told" | sed -n 's/^ *got: *\(sha256-[A-Za-z0-9+/=]*\)$/\1/p' | head -1)
+    [ -n "$got" ] || { pin_packages "$had"; printf '%s\n' "$told" >&2; die "Nix did not say the packages' hash; nix/blood-apps.nix keeps the old one"; }
+    pin_packages "$got"
+    [ "$got" = "$had" ] || echo "nix/blood-apps.nix: the packages' hash is $got"
+else
+    echo "On Linux, run this again: only there it can write the packages' hash into nix/blood-apps.nix"
+fi
+echo "Checked. Next, on Linux: scripts/blood-fresh scripts/blood-test, then blood/bench/package/order.sh for all programs"
+echo "(another compiler makes other functions, and with an old list programs hold more memory: blood/PACKAGE.md)"

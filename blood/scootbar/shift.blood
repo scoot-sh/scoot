@@ -1,0 +1,31 @@
+/// Which stretches of a bar have to be painted again because modules moved.
+///
+/// One stretch for each section: a title that comes or goes moves its own
+/// neighbors, and the clock at the other end stays as it is.
+namespace scootbar.shift
+
+const NOWHERE: scootkit.tile.Span = scootkit.tile.Span { lo: 0, hi: 0 }
+
+@derive(Copy, Eq)
+pub struct Shift { pub parts: [scootkit.tile.Span; 3] = [NOWHERE; 3] }
+
+pub fn Shift.any(s: Shift) -> bool { s.parts != Shift {}.parts }
+
+pub fn Shift.add(mut s: Shift, section: scootbar.layout.Section, span: scootkit.tile.Span) {
+    if span.hi <= span.lo { return }
+    let n: u64 = match section { .Left => 0, .Center => 1, .Right => 2 }
+    let was = s.parts[n]
+    s.parts[n] = if was == NOWHERE { span } else { scootkit.tile.Span { lo: std.num.min(was.lo, span.lo), hi: std.num.max(was.hi, span.hi) } }
+}
+
+/// Adds where each item was and is, for those that moved.
+pub fn Shift.follow(mut s: Shift, was: [scootbar.layout.Item], now: [scootbar.layout.Item]) {
+    for i in 0..now.len() {
+        if was[i].span == now[i].span { continue }
+        s.add(now[i].section, was[i].span)
+        s.add(now[i].section, now[i].span)
+    }
+}
+
+/// Whether all of `span` is in one of the stretches.
+pub fn Shift.covers(s: Shift, span: scootkit.tile.Span) -> bool { s.parts.any({ p => span.lo >= p.lo && span.hi <= p.hi }) }

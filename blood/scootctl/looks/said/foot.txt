@@ -1,0 +1,31 @@
+< mkdir -p me/data/scoot/user-looks/mine; printf 'schema = 1\nname = "mine"\nextends = "one"\n[terminal]\ncolors = ["#25222b", "#f0846c", "#a7c98a", "#f2b35c", "#a9a3ff", "#e0a3f0", "#8fd0c4", "#d8d6d0", "#605b68", "#f6a088", "#bddb9f", "#f7c77f", "#c2bdff", "#ecbaf7", "#a7e0d5", "#f7f5f0"]\n' > me/data/scoot/user-looks/mine/look.toml
+% foot [ "$1" != --version ] || exit 0; echo "foot: unrecognized option '--check-config'" >&2; exit 1
+$ validate mine
+valid: mine
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbar` found: bar fragment unchecked
+! note: foot predates the themed fragment (needs 1.26 for initial-color-theme and [colors-dark]/[colors-light]): rendered the legacy [colors] fragment (unrecognized option '--check-config')
+! note: foot has no --check-config: foot fragment unchecked
+% foot [ "$1" != --version ] || exit 0; grep -q colors-dark "$3" || exit 0; echo "err: $3:1: [colors-dark]: invalid section name: colors-dark" >&2; exit 1
+$ validate mine
+valid: mine
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbar` found: bar fragment unchecked
+! note: foot predates the themed fragment (needs 1.26 for initial-color-theme and [colors-dark]/[colors-light]): rendered the legacy [colors] fragment (colors-dark)
+% foot [ "$1" != --version ] || exit 0; echo "usage: foot" >&2; exit 1
+$ validate mine
+valid: mine
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbar` found: bar fragment unchecked
+! note: foot predates the themed fragment (needs 1.26 for initial-color-theme and [colors-dark]/[colors-light]): rendered the legacy [colors] fragment (foot)
+! note: foot has no --check-config: foot fragment unchecked
+% foot [ "$1" != --version ] || exit 0; echo "check-config: line 3 is wrong" >&2; exit 1
+$ validate mine
+! error: foot fragment refused by foot --check-config: check-config: line 3 is wrong
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbar` found: bar fragment unchecked
+! scoot: invalid: mine
+= 1
+$ build mine --out @/built
+! scoot: foot fragment refused by foot --check-config: check-config: line 3 is wrong
+= 1

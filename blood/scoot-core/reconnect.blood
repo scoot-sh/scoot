@@ -1,0 +1,248 @@
+/// Monitors that go and come back: a record of what an unplugged one had, and putting it back.
+namespace scoot_core
+
+/// A workspace as it was when its output went.
+pub struct WorkspaceRecord {
+    pub columns: Vec<Column>
+    pub focused: u64
+    pub floating: Vec<WindowId>
+    pub floating_focused: bool
+}
+
+pub struct EvictedOutput {
+    /// Those with windows on them.
+    pub workspaces: Vec<WorkspaceRecord>
+    /// Counted with the empty ones.
+    pub active: u64
+    pub removal: Removal
+}
+
+/// Where a removed output's workspaces went.
+@derive(Copy, Eq)
+pub struct Removal {
+    /// None when it was the last output.
+    pub adopted_by: Option<OutputId> = .None
+    pub adopted_at: u64 = 0
+    /// The tag its workspaces carry there.
+    pub origin: Option<u64> = .None
+    /// What the adopter showed, when the focus came along and changed that.
+    pub adopter_active: Option<AdopterView> = .None
+}
+
+@derive(Copy, Eq)
+pub enum AdopterView {
+    Marked { mark: u64 }
+    /// Its last, empty workspace.
+    Trailing
+}
+
+/// Removes an output, and answers what `restore_output` needs when it is back.
+pub fn World.evict_output(mut w: World, id: OutputId) -> Option<EvictedOutput> {
+    let .Some(o) = output_index(w, id) else { return .None }
+    let workspaces: Vec<WorkspaceRecord> = []
+    for ws in w.outputs[o].workspaces {
+        if ws_empty(ws) { continue }
+        workspaces.push(WorkspaceRecord { columns: ws.columns.clone(), focused: ws.focused, floating: ws.floating.clone(), floating_focused: ws.floating_focused })
+    }
+    let active = w.outputs[o].active
+    let removal = remove_output(mut w, id)
+    settle_dialogs(mut w)
+    .Some(EvictedOutput { workspaces, active, removal })
+}
+
+/// The next output takes in what it had, or, with none left, its windows wait for one.
+priv fn remove_output(mut w: World, id: OutputId) -> Removal {
+    let .Some(o) = output_index(w, id) else { return Removal {} }
+    let focused_here = w.focused == o
+    let focused: Option<WindowId> = if focused_here { w.focused_window() } else { .None }
+    let floating = floating_on(w.outputs[o])
+    let .Some(gone) = w.outputs.try_remove(o) else { return Removal {} }
+    if w.focused > o { w.focused -= 1 }
+    w.focused = std.num.min(w.focused, w.outputs.len().saturating_sub(1))
+    let to = w.focused
+    let (before, total): (u64, u64) = (0, 0)
+    for i in 0..gone.workspaces.len() {
+        if ws_empty(gone.workspaces[i]) { continue }
+        total += 1
+        if i < gone.active { before += 1 }
+    }
+    let origin: Option<u64> = if total > 0 { .Some(w.next_origin) } else { .None }
+    if total > 0 {
+        w.next_origin = w.next_origin.wrapping_add(1)
+        w.revision = w.revision.wrapping_add(1)
+    }
+    if w.outputs.is_empty() {
+        for ws in gone.workspaces {
+            for c in ws.columns { w.unplaced.append_copy(c.windows) }
+            w.unplaced.append_copy(ws.floating)
+        }
+        return Removal {}
+    }
+    let at = w.outputs[to].workspaces.len() - 1
+    let was = w.outputs[to].active
+    let out = Removal { adopted_by: .Some(w.outputs[to].id), adopted_at: at, origin }
+    adopt(mut w.outputs[to], move gone.workspaces, origin ?? 0)
+    if focused_here && total > 0 {
+        // The user was on it: go where the work went, and note what that hides.
+        let view = if was == at { was + total } else { was }
+        if view == w.outputs[to].workspaces.len() - 1 {
+            out.adopter_active = .Some(.Trailing)
+        } else {
+            if origin is .Some(tag) && !ws_empty(w.outputs[to].workspaces[view]) {
+                let mark = w.outputs[to].workspaces[view].view_mark ?? tag
+                w.outputs[to].workspaces[view].view_mark = .Some(mark)
+                out.adopter_active = .Some(.Marked(mark))
+            }
+            // An empty workspace before them goes once it is left.
+            for i in 0..std.num.min(at, w.outputs[to].workspaces.len()) { if ws_empty(w.outputs[to].workspaces[i]) { out.adopted_at -= 1 } }
+        }
+        let there: Option<Location> = if focused is .Some(window) { locate(w, window) } else { .None }
+        if there is .Some(l) && l.output == to { focus_location(mut w, l) } else { show(mut w, to, at + std.num.min(before, total - 1)) }
+    }
+    fix_view(mut w, to)
+    recentre_on(mut w, to, floating)
+    out
+}
+
+/// Where a window of a record is, to be taken from.
+@derive(Copy)
+priv struct Found {
+    workspace: u64 = 0
+    /// Its column plus one, or 0 when it floats: floating ones sort first.
+    column: u64 = 0
+    index: u64 = 0
+}
+
+/// A window goes home only from where its workspace was taken in, or from
+/// having no output, and only as what it was: one the user moved since stays.
+priv fn find_home(w: World, adopter: Option<u64>, block: Option<u64>, id: WindowId, floats: bool) -> Option<Found> {
+    let .Some(a) = adopter else { return if index_of(w.unplaced, id) is .Some(_) { .Some(Found {}) } else { .None } }
+    let .Some(at) = locate(w, id) else { return .None }
+    if at.output != a || block != Option<u64>.Some(at.workspace) { return .None }
+    match at.slot {
+        .Tiled { column, index } => if floats { .None } else { .Some(Found { workspace: at.workspace, column: column + 1, index }) }
+        .Floating(index) => if floats { .Some(Found { workspace: at.workspace, index }) } else { .None }
+    }
+}
+
+priv fn column_with(columns: Vec<Column>, id: Option<WindowId>) -> Option<u64> {
+    let .Some(window) = id else { return .None }
+    for c in 0..columns.len() { if index_of(columns[c].windows, window) is .Some(_) { return .Some(c) } }
+    .None
+}
+
+/// Puts a record's workspaces on output `id`, with those of their windows that
+/// are still where they were taken in. Answers how many came. Whatever happened
+/// since, and however often it is done, no window is lost or doubled.
+pub fn World.restore_output(mut w: World, id: OutputId, record: EvictedOutput) -> u64 {
+    let moved = restore(mut w, id, record)
+    settle_dialogs(mut w)
+    moved
+}
+
+priv fn restore(mut w: World, id: OutputId, record: EvictedOutput) -> u64 {
+    if record.workspaces.is_empty() { return 0 }
+    let .Some(n) = output_index(w, id) else { return 0 }
+    let from = record.removal
+    if from.adopted_by == Option<OutputId>.Some(id) { return 0 }
+    let adopter: Option<u64> = if from.adopted_by is .Some(by) { output_index(w, by) } else { .None }
+    let focused = w.focused_window()
+    // Where the adopter has each workspace now, and whether it shows one of them.
+    let block: Vec<Option<u64>> = []
+    let shows_block = false
+    for i in 0..record.workspaces.len() {
+        let at: Option<u64> = .None
+        if adopter is .Some(a) && from.origin is .Some(origin) {
+            for k in 0..w.outputs[a].workspaces.len() {
+                if w.outputs[a].workspaces[k].adoption == Option<Adoption>.Some(Adoption { origin, index: i }) {
+                    at = .Some(k)
+                    break
+                }
+            }
+            if at == Option<u64>.Some(w.outputs[a].active) { shows_block = true }
+        }
+        block.push(at)
+    }
+    if adopter is .Some(a) && from.origin is .Some(origin) {
+        clear_origin(mut w.outputs[a], origin)
+        w.revision = w.revision.wrapping_add(1)
+    }
+    let found: Vec<Found> = []
+    let (homes, floating): (Vec<Workspace>, Vec<WindowId>) = ([], [])
+    let came = false
+    for i in 0..record.workspaces.len() {
+        let ws = rebuild(w, record.workspaces[i], adopter, block[i], focused, mut found)
+        if ws_empty(ws) { continue }
+        if focused is .Some(window) && slot_of(ws, window) is .Some(_) { came = true }
+        floating.append_copy(ws.floating)
+        homes.push(move ws)
+    }
+    if found.is_empty() { return 0 }
+    if adopter is .Some(a) {
+        // Last first, so that no place shifts before it is used.
+        found.sort_unstable_by { x, y => Ord.cmp((y.workspace, y.column, y.index), (x.workspace, x.column, x.index)) }
+        for f in found {
+            if f.column > 0 { take_tiled(mut w.outputs[a].workspaces[f.workspace], f.column - 1, f.index) } else { take_floating(mut w.outputs[a].workspaces[f.workspace], f.index) }
+        }
+    } else {
+        w.unplaced.retain { each => !homes.any({ ws => slot_of(ws, each) is .Some(_) }) }
+    }
+    // The adopter goes back to what it showed, if what covered that is gone.
+    let back = shows_block && (came || adopter is .Some(a) && ws_empty(w.outputs[a].workspaces[w.outputs[a].active]))
+    splice(mut w.outputs[n], move homes)
+    w.outputs[n].active = std.num.min(record.active, w.outputs[n].workspaces.len() - 1)
+    normalize(mut w.outputs[n])
+    fix_view(mut w, n)
+    if adopter is .Some(a) {
+        normalize(mut w.outputs[a])
+        if back && from.adopter_active is .Some(view) {
+            let last = w.outputs[a].workspaces.len() - 1
+            let to: Option<u64> = match view {
+                .Marked(mark) => w.outputs[a].workspaces.find_index({ ws => ws.view_mark == Option<u64>.Some(mark) })
+                .Trailing => .Some(last)
+            }
+            if to is .Some(index) { show_workspace(mut w.outputs[a], index) }
+        }
+        fix_view(mut w, a)
+    }
+    recentre_on(mut w, n, floating)
+    if came { w.focused = n }
+    found.len()
+}
+
+/// The recorded workspace with the windows that can come home, each noted in `found`.
+/// Focus is on `focused` if it is one of them, else where it was.
+priv fn rebuild(w: World, was: WorkspaceRecord, adopter: Option<u64>, block: Option<u64>, focused: Option<WindowId>, mut found: Vec<Found>) -> Workspace {
+    let ws = Workspace {}
+    // Which of the record's columns each kept one is.
+    let source: Vec<u64> = []
+    for i in 0..was.columns.len() {
+        let kept: Vec<WindowId> = []
+        for id in was.columns[i].windows {
+            if find_home(w, adopter, block, id, false) is .Some(f) {
+                found.push(f)
+                kept.push(id)
+            }
+        }
+        if kept.is_empty() { continue }
+        ws.columns.push(Column { windows: kept, preset: std.num.min(was.columns[i].preset, w.config.column_widths.len() - 1) })
+        source.push(i)
+    }
+    for id in was.floating {
+        if find_home(w, adopter, block, id, true) is .Some(f) {
+            found.push(f)
+            ws.floating.push(id)
+        }
+    }
+    let came: Option<WindowId> = if focused is .Some(id) && slot_of(ws, id) is .Some(_) { focused } else { .None }
+    for c in 0..ws.columns.len() {
+        let old: view Column = was.columns[source[c]]
+        let at: Option<u64> = if came is .Some(id) { index_of(ws.columns[c].windows, id) } else { .None }
+        if at is .None && old.windows.get_cloned(old.focused) is .Some(id) { at = index_of(ws.columns[c].windows, id) }
+        ws.columns[c].focused = at ?? std.num.min(old.focused, ws.columns[c].windows.len() - 1)
+    }
+    let last: Option<WindowId> = if was.focused < was.columns.len() { was.columns[was.focused].windows.get_cloned(was.columns[was.focused].focused) } else { .None }
+    if !ws.columns.is_empty() { ws.focused = column_with(ws.columns, if came is .Some(_) { came } else { last }) ?? std.num.min(was.focused, ws.columns.len() - 1) }
+    ws.floating_focused = !ws.floating.is_empty() && (was.floating_focused || came is .Some(id) && index_of(ws.floating, id) is .Some(_))
+    ws
+}

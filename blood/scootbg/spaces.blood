@@ -1,0 +1,46 @@
+/// Which workspace each output shows, as `ext-workspace-v1` tells it.
+namespace scootbg
+
+priv struct Group { id: u32, outputs: Vec<u32> = [] }
+
+priv struct Space { id: u32, name: Option<str> = .None, active: bool = false, group: u32 = 0 }
+
+pub struct Spaces {
+    priv groups: Vec<Group> = []
+    priv list: Vec<Space> = []
+}
+
+/// More than any compositor has; a broken one may not fill the memory.
+const MAX_SPACES: u64 = 4096
+
+pub fn Spaces.group(mut s: Spaces, id: u32) { if s.groups.len() < MAX_SPACES { s.groups.push(Group { id }) } }
+
+pub fn Spaces.space(mut s: Spaces, id: u32) { if s.list.len() < MAX_SPACES { s.list.push(Space { id }) } }
+
+pub fn Spaces.enter(mut s: Spaces, group: u32, output: u32) { for g in mut s.groups { if g.id == group && !g.outputs.contains(output) && g.outputs.len() < MAX_SPACES { g.outputs.push(output) } } }
+
+pub fn Spaces.leave(mut s: Spaces, group: u32, output: u32) { for i in 0..s.groups.len() { if s.groups[i].id == group { s.drop_output(i, output) } } }
+
+/// The workspace `id` is in `group` now, or with 0 in none.
+pub fn Spaces.belongs(mut s: Spaces, id: u32, group: u32) { for w in mut s.list { if w.id == id { w.group = group } } }
+
+pub fn Spaces.named(mut s: Spaces, id: u32, move name: str) { for w in mut s.list { if w.id == id { w.name = .Some(name.clone()) } } }
+
+pub fn Spaces.active(mut s: Spaces, id: u32, on: bool) { for w in mut s.list { if w.id == id { w.active = on } } }
+
+pub fn Spaces.group_gone(mut s: Spaces, id: u32) {
+    s.groups.retain({ g => g.id != id })
+    for w in mut s.list { if w.group == id { w.group = 0 } }
+}
+
+pub fn Spaces.space_gone(mut s: Spaces, id: u32) { s.list.retain({ w => w.id != id }) }
+
+pub fn Spaces.output_gone(mut s: Spaces, output: u32) { for i in 0..s.groups.len() { s.drop_output(i, output) } }
+
+priv fn Spaces.drop_output(mut s: Spaces, i: u64, output: u32) { if s.groups[i].outputs.find_index({ o => o == output }) is .Some(at) { let _ = s.groups[i].outputs.try_remove(at) } }
+
+/// The name of the workspace that `output` shows.
+pub fn Spaces.on(s: Spaces, output: u32) -> Option<str> {
+    for w in s.list { if w.active && w.group != 0 && w.name is .Some(_) && s.groups.any({ g => g.id == w.group && g.outputs.contains(output) }) { return w.name.clone() } }
+    .None
+}

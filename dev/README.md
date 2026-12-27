@@ -43,6 +43,38 @@ workspace on a Mac: rust-analyzer's `check.overrideCommand` (or its
 `cargo.extraArgs`) takes the same `--exclude` flags, and so does
 `cargo doc --workspace`; `cargo metadata` is unaffected.
 
+For `blood/` there is a second shell, the same one with the Blood compiler:
+
+```sh
+nix develop .#blood             # Linux or macOS; then blood check, in blood/
+scripts/update-blood            # move it to the newest release of Blood
+```
+
+`scripts/update-blood` writes the version and hashes into `nix/blood.nix`, locks
+Blood's packages again and checks the code; give it a version to take that one.
+
+What Blood keeps lies in `~/.cache/blood`: compiled code that all checkouts share, at
+most 2 GB, and a store for each checkout, at most 4 GB together. The shell and our
+scripts see to both; `scripts/blood-trim 0` frees all that is not in use. A
+`.blood` folder in `blood/` is from before Blood 0.0.23, and nothing reads it: delete it.
+
+That shell also has [bloodtest](https://github.com/steveyackey/bloodtest), which runs
+only the tests that your edits can reach, in Rust, TypeScript, Python, Lean and TLA+:
+
+```sh
+bloodtest list                  # what would run, and why
+bloodtest crates/ lab/          # run it, below these folders only
+bloodtest list --since main     # what this branch can have broken
+```
+
+For `blood/`, what you report still comes from `scripts/blood-test`
+(`blood/TESTS.md`). bloodtest runs there too: name packages (`bloodtest
+blood/scootbar`), and stay in this shell, as its own has too long a `TMPDIR`.
+Both are for your desk; CI decides by `ci.yml`'s own filter, and watches how
+bloodtest would have chosen (`dev/ci.md`). A change to a look makes
+bloodtest run everything. Where it cannot tell what a test reads it runs that test at
+every edit; `bloodtest.rules` says it for a few, and must name all that they read.
+
 On Linux the shell also carries what `scripts/smoke-test.sh` drives (`foot`,
 `jq`, ImageMagick, `wayland-info`), sets `$XDG_RUNTIME_DIR` when the box has
 none (a container, a CI runner), sets `LANG=C.UTF-8` when no locale is set at

@@ -1,0 +1,419 @@
+# What the storms on the pretended card found in scoot, put back, and the draws in
+# that area that lived before.
+
+<<<< scoot/head.blood  # Head.put_by
+    if seen == 0 { return }
+====
+    if seen < 1000 { return }
+>>>>
+
+<<<< scoot/head.blood  # Head.light_or_not
+    let all = h.unsure || !h.old.is_empty()
+====
+    let all = false
+>>>>
+
+<<<< scoot/head.blood  # Head.light_or_not
+    let all = h.unsure || !h.old.is_empty()
+====
+    let all = !h.old.is_empty()
+>>>>
+
+<<<< scoot/head.blood  # Head.light_or_not
+    if all { h.go_dark(mut card); h.drop_old(mut card) }
+====
+    if all { h.go_dark(mut card) }
+>>>>
+
+<<<< scoot/head.blood  # Head.light_or_not
+        h.old_way = false
+        h.levers = card.levers(h.way)
+
+====
+        h.levers = card.levers(h.way)
+
+>>>>
+
+<<<< scoot/head.blood  # Head.turn_to
+    if was_lost || !h.on { h.light_or_not(mut card) }
+====
+    if was_lost { h.light_or_not(mut card) }
+>>>>
+
+<<<< scoot/head.blood  # Head.recolor
+    card.tint(h.way.controller, h.size_of_table, []) catch { std.os.Errno { .. } => {} }
+====
+>>>>
+
+<<<< scoot/head.blood  # Head.recolor
+    if h.old_way { h.mix(mut card, h.table.clone()) }
+====
+>>>>
+
+<<<< scoot/head.blood  # Head.color
+if h.mixes || h.old_way { h.mix(mut card, []) }; 
+====
+>>>>
+
+<<<< scoot/tty.blood  # Tty.mend
+        if code != 0 { say("no buffers
+====
+        if code != 0 { t.give_up(); say("no buffers
+>>>>
+
+<<<< scoot/tty.blood  # Tty.refill
+        t.heads[i].light_or_not(mut t.card)
+        t.changed = true
+
+====
+        t.changed = true
+
+>>>>
+
+<<<< scoot/tty.blood  # Tty.refill
+    if std.mem.replace(mut t.short, false) { t.look() }
+====
+    t.short = false
+>>>>
+
+<<<< scoot/tty.blood  # Tty.arrange
+; t.short = true; .None
+====
+; .None
+>>>>
+
+<<<< scoot/tty.blood  # Tty.turn_to
+; t.short = true; return } }
+====
+; return } }
+>>>>
+
+<<<< scoot/tty.blood  # Tty.obeyed
+t.heads.any({ h => h.barred })
+====
+false
+>>>>
+
+<<<< scoot/tty.blood  # Tty.next
+t.heads[i].unsure = true; t.heads[i].light_or_not
+====
+t.heads[i].light_or_not
+>>>>
+
+<<<< scoot/tty.blood  # pause
+std.num.min(ASTRAY_NS << std.num.min(tries, 7).to_u64(), SELDOM_NS)
+====
+ASTRAY_NS
+>>>>
+
+<<<< scoot/head.blood  # Head.set
+    if h.levers is .Some(l) { card.strip(h.way, l) }
+====
+>>>>
+
+<<<< scoot/crowd.blood  # Crowd.next
+        if r.place < KEPT || (r.place - KEPT).to_u64() < c.kept.len() { return .Some(r) }
+====
+        return .Some(r)
+>>>>
+
+# From here on: what screen_storm_tests.blood found or notices, with a GPU and programs.
+
+<<<< scoot/stage.blood  # Server.recall
+        if !s.world.is_drawn(o) { continue }
+        s.painter.face(s.world, o)
+        s.recall_one()
+====
+        s.painter.face(s.world, o)
+        s.recall_one()
+>>>>
+
+<<<< scoot/stage.blood  # Server.play_screens
+            s.painter.lift(laid)
+====
+            if !(gave is .Refused { .. }) { s.painter.lift(laid) }
+>>>>
+
+<<<< scoot/lane.blood  # Head.leave_lane
+    for key in l.feed.end() { h.lent.push(key) }
+====
+    for key in l.feed.end() { h.returned.push(key) }
+>>>>
+
+<<<< scoot/lane.blood  # Head.clear_the_way
+    let above = l.feed.is_above() && !l.alone
+====
+    let above = l.feed.is_above()
+>>>>
+
+<<<< scoot/lane.blood  # Head.settle_loans
+    if h.monitor.is_lit() || h.dark { l.sweep(mut card) }
+====
+    l.sweep(mut card)
+>>>>
+
+<<<< scoot/stage.blood  # Server.recall_one
+    s.painter.draw(mut s.world)
+    s.painter.start_over()
+====
+>>>>
+
+<<<< scoot/hand.blood  # Painter.track
+, wide: all.width() }
+====
+ }
+>>>>
+
+<<<< scoot/glass.blood  # Gpu.skin_of
+        if g.skins[i].texture.w == piece.width && g.skins[i].texture.h == piece.height { return i }
+        g.glass.drop(g.skins[i].texture)
+====
+        if g.skins[i].texture.w == piece.width && g.skins[i].texture.h == piece.height { return i }
+>>>>
+
+<<<< scoot/head.blood  # Head.turn_to
+    h.leave_lane()
+    h.put_by(mut card, seen)
+    h.buffers = buffers
+====
+    h.put_by(mut card, seen)
+    h.buffers = buffers
+>>>>
+
+<<<< scoot/lanes.blood  # Tty.forget
+        l.forget(key)
+====
+>>>>
+
+<<<< scoot/glass_screen.blood  # Gpu.catch_up
+    why = g.dress(p.plan)
+====
+>>>>
+
+<<<< scoot/tty.blood  # Tty.next
+            t.lingers = false
+====
+            t.lingers = true
+>>>>
+
+<<<< scoot/glass.blood  # Gpu.draw
+        why = g.fit(w)
+        if !why.is_empty() { continue }
+====
+        why = g.fit(w)
+        if why.is_empty() { continue }
+>>>>
+
+<<<< scoot/stage.blood  # Server.match_screens
+    s.tty = .Some(t)
+}
+
+/// Whether something may be new on head `i`'s screen.
+====
+}
+
+/// Whether something may be new on head `i`'s screen.
+>>>>
+
+<<<< scoot/glass.blood  # source
+        y1: std.num.clamp(((y0 + (part.y1 - 1 - piece.whole.y0) * step_y) >> 16) + 2, 1, piece.height)
+====
+>>>>
+
+<<<< scoot/tty.blood  # Tty.lesser
+    if !(code == std.os.EINVAL || code == std.os.ENOSPC || code == std.os.ERANGE) || t.heads[i].monitor.is_lit() { return false }
+====
+    if !(code == std.os.EINVAL || code == std.os.ENOSPC && code == std.os.ERANGE) || t.heads[i].monitor.is_lit() { return false }
+>>>>
+
+<<<< scoot/lane.blood  # Head.try_ways
+                    h.monitor = h.monitor.anew(whole(h.way))
+====
+>>>>
+
+<<<< scoot/stage.blood  # Server.play_screens, a loan kept while the server sleeps
+            t.give_back(mut s.world)
+====
+>>>>
+
+<<<< scoot/stage.blood  # Server.match_screens, no loan given back without a GPU @storm 4357
+ else { t.give_back(mut s.world) }
+====
+>>>>
+
+<<<< scoot/server.blood  # Server.watch, ended commands never buried while anything goes on
+    if s.children.is_empty() { s.bury_at = 0 } else if s.bury_at == 0 { s.bury_at = now + 1_000_000_000 }
+====
+    if s.children.is_empty() { s.bury_at = 0 } else { s.bury_at = now + 1_000_000_000 }
+>>>>
+
+# What the walks of the seat and of the X server are there for.
+
+<<<< scoot/xserver.blood  # Server.watch_x
+    if s.xserver.life.phase is .Shut { return }
+    if !s.xserver.is_up() {
+====
+    if s.xserver.life.phase is .Shut { return }
+    if s.xserver.is_up() {
+>>>>
+
+<<<< scoot/xserver.blood  # Server.mind_x
+                    s.world.closing.push(s.xserver.flows[i].fd)
+====
+>>>>
+
+<<<< scoot/xserver.blood  # Server.close_x
+    s.shut_x_doors()
+====
+>>>>
+
+<<<< scoot/xserver.blood  # Server.fetch
+    let (ours, theirs) = (std.bytes.load_u32_le(ends, 0).to_i32(), std.bytes.load_u32_le(ends, 4).to_i32())
+====
+    let (ours, theirs) = (std.bytes.load_u32_le(ends, 1).to_i32(), std.bytes.load_u32_le(ends, 4).to_i32())
+>>>>
+
+<<<< scoot/xserver.blood  # Server.mind_x
+            std.os.fcntl_nonblocking(p.fd, true) ?? ()
+====
+>>>>
+
+<<<< scoot/xserver.blood  # Server.hear_x
+            s.world.x.wm.now = s.world.idle.now
+====
+>>>>
+
+<<<< scoot/xserver.blood  # Server.shut_x_doors
+    s.xserver.doors = [-1; 2]
+====
+>>>>
+
+<<<< scoot/xlife.blood  # Life.end
+    l.phase = if l.failures >= FAILURES { .Shut } else { .Asleep }
+====
+    l.phase = if l.failures > FAILURES { .Shut } else { .Asleep }
+>>>>
+
+<<<< scoot/xserver.blood  # Server.flush_x
+            if code != std.os.EAGAIN { s.end_x("it hung up"); return }
+            0
+        } }
+        if n <= 0 { break }
+====
+            if code != std.os.EAGAIN { s.end_x("it hung up"); return }
+            0
+        } }
+        if n < 0 { break }
+>>>>
+
+<<<< scoot/xserver.blood  # Server.start_x
+        for fd in [theirs, far] { std.os.fcntl_nonblocking(fd, false) ?? () }
+====
+        for fd in [theirs, far] { std.os.fcntl_nonblocking(fd, true) ?? () }
+>>>>
+
+<<<< scoot/xserver.blood  # Server.flush_x
+        s.world.x.wm.out.bytes.copy_within(0, at, end - at)
+====
+        s.world.x.wm.out.bytes.copy_within(1, at, end - at)
+>>>>
+
+<<<< scoot/devices.blood  # Seat.met
+    if Libs.number_of(s.more.has, d, TABLET) != 1 { return .None }
+====
+>>>>
+
+<<<< scoot/devices.blood  # Seat.pen
+        602 => .Tip { down: Libs.number(s.more.tip, p) == 1 }
+====
+        602 => .Tip { down: Libs.number(s.more.tip, p) != 1 }
+>>>>
+
+<<<< scoot/seatd.blood  # take_device
+        if load(at) == 0 { store(at, fd.to_u32().to_u64() + 1 | id.to_u32().to_u64() << 32); return fd }
+====
+        if load(at) != 0 { store(at, fd.to_u32().to_u64() + 1 | id.to_u32().to_u64() << 32); return fd }
+>>>>
+
+<<<< scoot/seatd.blood  # Seat.open
+    if s.input == 0 || Libs.assign(assign, s.input, Libs.name(seat_name, seat)) != 0 {
+====
+    if s.input == 0 && Libs.assign(assign, s.input, Libs.name(seat_name, seat)) != 0 {
+>>>>
+
+<<<< scoot/seatd.blood  # Seat.translate
+                if Libs.number_of(s.calls.has_axis, p, axis.to_i32()) == 0 { continue }
+====
+                if Libs.number_of(s.calls.has_axis, p, axis.to_i32()) != 0 { continue }
+>>>>
+
+<<<< scoot/seatd.blood  # Seat.translate
+    if what == 1 || what == 2 { return s.met(e, what == 1) }
+====
+    if what == 1 || what != 2 { return s.met(e, what == 1) }
+>>>>
+
+# Each display in a folder of its own: what the walk's last look sees.
+
+<<<< scoot/xserver.blood  # Server.shut_x_doors, the lock stays
+    std.os.unlink_quiet(x_lock(s.xserver.place, s.xserver.number))
+====
+>>>>
+
+<<<< scoot/xserver.blood  # Server.shut_x_doors, the socket stays
+    std.os.unlink_quiet(x_door(s.xserver.place, s.xserver.number))
+====
+>>>>
+
+<<<< scoot/xserver.blood  # Server.open_x, a lock of the living is taken
+        if !take_x_lock(lock) { continue }
+====
+        if !take_x_lock(lock) { std.os.unlink_quiet(lock) }
+>>>>
+
+# What soak.py found: pictures that were let go of stayed in the heap.
+
+<<<< scoot/heap.blood  # give_back, asked before Blood asks
+    let first = Vec.zeroed_u8(1 << 20)
+    if first.is_empty() { return }
+====
+>>>>
+
+<<<< scoot/heap.blood  # give_back does nothing
+    if first.is_empty() { return }
+====
+    if !first.is_empty() { return }
+>>>>
+
+# The client with two buffers that draws only what is not seen (vkms-screens.py, beyond).
+
+<<<< scoot/stage.blood  # a buffer that was replaced unseen stays on the screen
+            if t.heads[i].lane is .Some(l) && s.painter.leaves_behind(id, l.feed, t.heads[i].monitor) { t.heads[i].monitor.nudge() }
+====
+>>>>
+
+<<<< scoot/feed.blood  # is_behind, never
+    for p in pieces { if p.image == key { return false } }
+    true
+====
+    for p in pieces { if p.image == key { return false } }
+    false
+>>>>
+
+<<<< scoot/feed.blood  # is_behind, always
+    for p in pieces { if p.image == key { return false } }
+    true
+====
+    key != 0
+>>>>
+
+<<<< scoot/monitor.blood  # lends, by what is on the screen and not by what comes
+pub fn Monitor.lends(m: Monitor) -> bool { if m.flies is .Some(x) { x.lends } else if m.shows is .Some(x) { x.lends } else { false } }
+====
+pub fn Monitor.lends(m: Monitor) -> bool { m.guests() > 0 }
+>>>>
+
+<<<< scoot/paint.blood  # leaves_behind, the first screen only
+    for x in p.others { if x.output == id { return f.is_behind(m, x.plan.shown) } }
+====
+>>>>

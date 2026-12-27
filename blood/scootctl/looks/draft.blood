@@ -1,0 +1,396 @@
+/// One look on its way to the desktop: all it extends laid under it, and what
+/// a look cannot know by itself found out: where its fonts and pictures are.
+namespace looks
+
+pub struct Draft {
+    pub name: str
+    pub origin: scoot_look.Origin
+    /// What it is made of, from the look that extends nothing up to itself.
+    pub chain: Vec<scoot_look.Entry>
+    pub look: scoot_look.Look
+    pub trust: bool = false
+    pub inputs: scoot_look.Inputs = scoot_look.Inputs { popup: true }
+    pub has_mono: bool = false
+    /// Whose wallpaper is worn instead of its own, and a mark of that look.
+    pub worn: str = ""
+    /// The ready-made themes, and the files of the person's own targets.
+    pub ready: Vec<scoot_look.File> = []
+    pub targets: Vec<scoot_look.File> = []
+}
+
+/// What was found out about a look on the way.
+pub struct Findings {
+    pub errors: Vec<str> = []
+    pub warnings: Vec<str> = []
+    pub notes: Vec<str> = []
+    /// Where each font and picture is.
+    pub details: Vec<str> = []
+}
+
+pub const NO_LOOKS: str = "the catalog is empty (no user, installed, declared or shipped looks found: set SCOOT_LOOKS_DIR to a looks/ directory, or `scoot look install` a handed-over tarball)"
+
+pub fn available(c: scoot_look.Catalog) -> str {
+    if c.entries.len() == 0 { return "" }
+    let names: Vec<str> = []
+    for e in c.entries { names.push(e.name.clone()) }
+    names.sort()
+    "available: ${std.text.join(names, ", ")}"
+}
+
+pub fn unknown_look(c: scoot_look.Catalog, name: str) -> scootctl.Failed {
+    let all = available(c)
+    no(if all == "" { "unknown look `${name}`: ${NO_LOOKS}" } else { "unknown look `${name}` (${all})" })
+}
+
+pub fn entry_of(c: scoot_look.Catalog, name: str) -> scoot_look.Entry fails { scootctl.Failed } {
+    let .Some(at) = c.at(name) else { fail unknown_look(c, name) }
+    c.entries[at].clone()
+}
+
+pub fn Draft.named(c: scoot_look.Catalog, name: str, trust: bool) -> Draft fails { scootctl.Failed } { Draft.of(c, entry_of(c, name)?, trust)? }
+
+/// The draft of a look that is in the catalog, or of a folder that is not.
+pub fn Draft.of(c: scoot_look.Catalog, e: scoot_look.Entry, trust: bool) -> Draft fails { scootctl.Failed } {
+    let sources = c.sources()
+    sources.insert(e.name.clone(), scoot_look.Source { t: e.t.clone(), origin: e.origin })
+    let look = try { scoot_look.resolve(sources, e.name)? } catch {
+        scoot_look.Bad { at, why } => fail no(if at == "extends" { why } else { "cannot resolve `${e.name}`: ${at}: ${why}" })
+    }
+    let chain: Vec<scoot_look.Entry> = [e.clone()]
+    // It resolved, so this ends.
+    while chain[chain.len() - 1].t.text("", "extends") is .Some(base) {
+        let name = c.instead(base) ?? base.to_owned()
+        let .Some(at) = c.at(name) else { break }
+        chain.push(c.entries[at].clone())
+    }
+    chain.reverse()
+    Draft { name: e.name.clone(), origin: e.origin, chain, look, trust }
+}
+
+/// A look of the chain that extends one scoot no longer ships.
+pub fn Draft.retired(d: Draft, c: scoot_look.Catalog, mut notes: Vec<str>) {
+    for e in d.chain {
+        let .Some(base) = e.t.text("", "extends") else { continue }
+        let .Some(new) = c.instead(base) else { continue }
+        notes.push("`${e.name}` extends `${base}`, which is retired from scoot's shipped looks: it now extends `${new}` (set `extends = \"${new}\"` in ${std.path.join(e.home, "look.toml")} to stop this note)")
+    }
+}
+
+/// The colors that cannot be read: those that refuse the look, and the rest.
+pub fn Draft.unread(d: Draft) -> (Vec<str>, Vec<str>) {
+    let (refused, warned): (Vec<str>, Vec<str>) = ([], [])
+    for p in d.look.pairs(d.origin) {
+        if !p.low() { continue }
+        let hint = if p.fix == "" { "" } else { ": ${p.fix}" }
+        let say = "${p.name} is ${scoot_look.ratio_text(p.ratio)} (needs ${scoot_look.plain_text(p.least)})${hint}"
+        if p.refuses { refused.push(say) } else { warned.push(say) }
+    }
+    (refused, warned)
+}
+
+/// A file a look brings, which has to be a real one in its own folder.
+pub fn contained(folder: str, rel: str) -> str needs { std.sys.Fs } fails { scootctl.Failed } {
+    let home = whole_path(folder)?
+    let joined = std.path.join(home, rel)
+    let real = whole_path(joined)?
+    if !real.starts_with("${home}/") { fail no("${joined} escapes the look directory: refusing it") }
+    if !is_file(real) { fail no("${real} is not a regular file") }
+    real
+}
+
+pub fn whole_path(path: str) -> str needs { std.sys.Fs } fails { scootctl.Failed } {
+    try {
+        let _ = std.sys.Fs.stat(path)?
+        std.sys.Fs.resolve(path)?
+    } catch { std.sys.IoError { kind, .. } => fail no("cannot resolve ${path}: ${kind.message()}") }
+}
+
+/// Finds what the look needs of this machine. Whatever is in `errors`
+/// afterwards keeps the look from being used.
+pub fn Draft.find_out(mut d: Draft, fonts: bool, mut f: Findings) needs { std.sys.Fs, std.sys.Env, Helpers } {
+    d.find_fonts(fonts, mut f)
+    d.inputs.wallpaper = d.find_wallpaper(mut f) ?? ""
+    d.find_own_image(mut f)
+    d.inputs.subject = d.subject()
+    if f.errors.len() > 0 { return }
+    let version = foot_version()
+    if version is .Some(v) && v.old() {
+        d.inputs.old_foot = true
+        f.notes.push("foot ${v.major}.${v.minor}.${v.patch} predates the themed fragment (needs 1.26 for initial-color-theme and [colors-dark]/[colors-light]): rendered the legacy [colors] fragment")
+    }
+}
+
+const FONTS: [str; 3] = ["ui", "sans", "mono"]
+pub const INSTALL_A_FONT: str = "install or reinstall DejaVu Sans (`fonts-dejavu-core` on Debian and Ubuntu, `dejavu-sans-fonts` on Fedora, `dejavu-fonts` on openSUSE, `ttf-dejavu` on Arch), or on NixOS set `fonts.packages = [ pkgs.dejavu_fonts ];` and `fonts.fontDir.enable = true;`"
+
+priv enum Font { Here { path: str }, Unknown { note: str }, Gone { why: str } }
+
+/// Whether fontconfig has exactly this family. One question answers both what
+/// it would use and whether that is what was asked for.
+priv fn font_file(family: str) -> Font needs { Helpers } {
+    let .Some(tool) = Helpers.find("fc-match") else { return .Unknown { note: "no `fc-match` on PATH: font files unchecked" } }
+    let ran = try { asked(tool, ["--format=%{file}\n%{family}\n", family.clone()])? } catch { scootctl.Failed { why } => return .Gone { why } }
+    if !ran.ok { return .Gone { why: "font `${family}` resolves to nothing (fc-match failed)" } }
+    let lines = std.text.split_views(ran.out, "\n")
+    let path = lines[0].trim()
+    if path == "" { return .Gone { why: "font `${family}` resolves to nothing (fc-match answered empty)" } }
+    let matched = if lines.len() > 1 { lines[1].trim() } else { "" }
+    let want = std.text.ascii_lower_str(family.trim())
+    for part in std.text.split_views(matched, ",") { if std.text.ascii_lower_str(part.trim()) == want { return .Here { path: path.clone() } } }
+    .Gone { why: "font `${family}` is not installed (fc-match resolves it to `${matched}`)" }
+}
+
+/// Any font at all.
+priv fn some_font() -> Option<str> needs { Helpers } {
+    let .Some(tool) = Helpers.find("fc-match") else { return .None }
+    for family in ["sans-serif", "monospace"] {
+        let ran = try { asked(tool, ["--format=%{file}\n", family.clone()])? } catch { scootctl.Failed { .. } => return .None }
+        if ran.ok && ran.out.trim() != "" { return .Some(ran.out.trim().clone()) }
+    }
+    .None
+}
+
+priv fn Draft.find_fonts(mut d: Draft, look_for: bool, mut f: Findings) needs { std.sys.Fs, Helpers } {
+    let found: [Option<str>; 3] = [.None, .None, .None]
+    // The families asked for, so none is asked for twice.
+    let known: Vec<(str, Font)> = []
+    let missing: Vec<u64> = []
+    let gone: Vec<str> = []
+    for i in 0..3u64 {
+        let (key, family) = (FONTS[i].clone(), d.look.text("fonts", FONTS[i]).to_owned())
+        let carried: Option<(str, str)> = .None
+        for e in d.chain { if e.t.text("fonts", "files.${key}") is .Some(rel) { carried = .Some((e.home.clone(), rel.to_owned())) } }
+        if carried is .Some((home, rel)) {
+            try {
+                let path = contained(home, rel)?
+                f.details.push("font ${key} `${family}`: ${path}")
+                found[i] = .Some(path)
+            } catch { scootctl.Failed { why } => f.errors.push("font `${family}` (${key}): ${why}") }
+            continue
+        }
+        let font = Font.Unknown { note: "font `${family}` unchecked: the fonts target is off" }
+        if look_for {
+            let old: Option<u64> = .None
+            for k in 0..known.len() { if known[k].0 == family { old = .Some(k) } }
+            if old is .Some(k) { font = known[k].1.clone() } else {
+                font = font_file(family)
+                known.push((family.clone(), font.clone()))
+            }
+        }
+        match font {
+            .Here { path } => {
+                if key == "mono" { d.has_mono = true }
+                f.details.push("font ${key} `${family}`: ${path}")
+                found[i] = .Some(path.clone())
+            }
+            .Unknown { note } => {
+                f.notes.push(note.clone())
+                missing.push(i)
+            }
+            .Gone { why } => {
+                gone.push("${why} (falling back)")
+                f.notes.push("${why} (falling back)")
+                missing.push(i)
+            }
+        }
+    }
+    // One of the look's own families stands in for another before any other font does.
+    let own: Option<str> = .None
+    for x in found { if own is .None { own = x.clone() } }
+    let other: Option<str> = if missing.len() > 0 && own is .None && look_for { some_font() } else { .None }
+    let lost: Vec<str> = []
+    for i in missing {
+        let (key, family) = (FONTS[i].clone(), d.look.text("fonts", FONTS[i]).to_owned())
+        if own is .Some(path) {
+            f.details.push("font ${key} `${family}`: ${path} (fallback from the look's other families)")
+            f.notes.push("font ${key} `${family}` is not installed: using another of the look's families (${path}) instead")
+            found[i] = .Some(path.clone())
+        } else if other is .Some(path) {
+            f.details.push("font ${key} `${family}`: ${path} (fontconfig fallback)")
+            f.notes.push("font ${key} `${family}` is not installed: using ${path} instead")
+            found[i] = .Some(path.clone())
+        } else if gone.len() > 0 && !lost.contains("`${family}`") {
+            lost.push("`${family}`")
+        }
+    }
+    if lost.len() > 0 {
+        f.notes.retain { n => !gone.contains(n) }
+        f.errors.push("no usable font file was found: ${std.text.join(lost, ", ")} ${if lost.len() == 1 { "is" } else { "are" }} not installed and no fallback font file exists; ${INSTALL_A_FONT}")
+    }
+    d.inputs.ui_font = found[0].clone() ?? ""
+}
+
+/// The picture the chain shows, the folder it is in, and its pin.
+priv fn Draft.image(d: Draft) -> Option<(str, str, Option<str>)> {
+    let out: Option<(str, str, Option<str>)> = .None
+    for e in d.chain {
+        let .Some(image) = e.t.text("wallpaper", "image") else { continue }
+        let pin: Option<str> = if e.t.text("wallpaper", "sha256") is .Some(p) { .Some(p.to_owned()) } else { .None }
+        out = .Some((e.home.clone(), image.to_owned(), pin))
+    }
+    out
+}
+
+pub const MOST_IMAGE: u64 = 33_554_432
+
+priv fn Draft.find_wallpaper(d: Draft, mut f: Findings) -> Option<str> needs { std.sys.Fs, std.sys.Env, Helpers } {
+    let .Some((home, image, pin)) = d.image() else { return .None }
+    if image.starts_with("https://") {
+        return try {
+            let path = downloaded(image, pin)?
+            f.details.push("wallpaper: ${image} (cached)")
+            .Some(path)
+        } catch { scootctl.Failed { why } => {
+            f.errors.push(why)
+            .None
+        } }
+    }
+    let path = try { contained(home, image)? } catch { scootctl.Failed { why } => {
+        f.errors.push("wallpaper `${image}`: ${why}")
+        return .None
+    } }
+    try {
+        if check_image(path)? is .Some(note) { f.notes.push(note) }
+        f.details.push("wallpaper: ${path}")
+    } catch { scootctl.Failed { why } => f.errors.push(why) }
+    .Some(path)
+}
+
+/// Refuses a picture scootbg cannot show; a note says that it was not asked.
+pub fn check_image(path: str) -> Option<str> needs { std.sys.Fs, Helpers } fails { scootctl.Failed } {
+    if Helpers.find("scootbg") is .Some(tool) {
+        let ran = asked(tool, ["check-image", path.clone()])?
+        if ran.ok { return .None }
+        let why = first_line(ran.err)
+        fail no("wallpaper ${path} refused by scootbg check-image${if why == "" { "" } else { ": ${why}" }}")
+    }
+    let size = try { std.sys.Fs.stat(path)?.len } catch { std.sys.IoError { kind, .. } => fail no("cannot stat ${path}: ${kind.message()}") }
+    if size > MOST_IMAGE { fail no("${path} is ${size} bytes (over the ${MOST_IMAGE} byte cap): refusing it") }
+    let head = std.bytes.Bytes.new()
+    try {
+        let fd = std.sys.Fs.open(path, .Read)?
+        defer std.sys.Fs.close_quiet(fd)
+        let _ = std.sys.Fs.read_at(fd, 0, 12, mut head)?
+    } catch { std.sys.IoError { .. } => {} }
+    let .Some(kind) = image_kind(head.view_of()) else { fail no("${path} is not an image scootbg reads (PNG, JPEG, GIF or WebP)") }
+    .Some("no `scootbg` found: ${kind} wallpaper bytes capped, decode unchecked")
+}
+
+pub fn image_kind(head: [u8]) -> Option<str> {
+    let png: [u8] = [0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n']
+    if head.starts_with(png) { return .Some("PNG") }
+    let jpeg: [u8] = [0xff, 0xd8, 0xff]
+    if head.starts_with(jpeg) { return .Some("JPEG") }
+    if head.starts_with(std.bytes.of_str("GIF87a")) || head.starts_with(std.bytes.of_str("GIF89a")) { return .Some("GIF") }
+    if head.len() >= 12 && head.starts_with(std.bytes.of_str("RIFF")) && head[8..12].starts_with(std.bytes.of_str("WEBP")) { return .Some("WebP") }
+    .None
+}
+
+/// A picture from the web, which only `look install` ever fetches.
+priv fn downloaded(url: str, pin: Option<str>) -> str needs { std.sys.Fs, std.sys.Env } fails { scootctl.Failed } {
+    let .Some(cache) = scoot_look.cache_home() else { fail no("no home resolves: set XDG_CACHE_HOME or HOME") }
+    let path = std.path.join(std.path.join(cache, "scootbg"), std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(url))))
+    if !is_file(path) { fail no("wallpaper `${url}` is not in the download cache: reinstall the look so its URL wallpaper is fetched and verified") }
+    let .Some(want) = pin else { return path }
+    if !scoot_look.is_sha256(want) { fail no("a URL wallpaper requires a sha256 pin of exactly 64 hex digits") }
+    let bytes = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { kind, .. } => fail no("cannot read ${path}: ${kind.message()}") }
+    if std.enc.hex_str(std.crypto.sha256(bytes)) != std.text.ascii_lower_str(want) { fail no("wallpaper `${url}`: the cached download no longer matches its sha256 pin: reinstall the look") }
+    path
+}
+
+const OWN_IMAGE: str = "[apps.scoot] \"wallpaper.image\""
+
+/// The picture a look sets for scoot alone.
+priv fn Draft.find_own_image(mut d: Draft, mut f: Findings) needs { std.sys.Fs } {
+    let from: Option<(str, str)> = .None
+    for e in d.chain { if e.t.text("apps.scoot", "wallpaper.image") is .Some(image) { from = .Some((e.home.clone(), image.to_owned())) } }
+    let .Some((home, image)) = from else { return }
+    try {
+        d.inputs.scoot_image = contained(home, image)?
+        f.details.push("[apps.scoot] wallpaper.image: ${d.inputs.scoot_image}")
+    } catch { scootctl.Failed { why } => f.details.push("${OWN_IMAGE} `${image}` left out (${why}): the look's own wallpaper shows") }
+}
+
+priv fn Draft.subject(d: Draft) -> Option<scoot_look.Subject> needs { std.sys.Fs } {
+    let .Some((home, image, _)) = d.image() else { return .None }
+    if image.starts_with("https://") { return .None }
+    let path = try { contained(home, image)? } catch { scootctl.Failed { .. } => return .None }
+    scoot_look.subject_beside(path)
+}
+
+/// Dresses the look in another's wallpaper. How pictures change stays its own.
+pub fn Draft.wear(mut d: Draft, c: scoot_look.Catalog, from: str, mut f: Findings) needs { std.sys.Fs, std.sys.Env, Helpers } fails { scootctl.Failed } {
+    if !scoot_look.is_name(from) { fail no("`${from}` is not a look name ([a-z0-9-]{1,32})") }
+    let name = c.instead(from) ?? from.clone()
+    let other = try { Draft.named(c, name, false)? } catch { scootctl.Failed { why } => fail no("--wallpaper: ${why}") }
+    if !other.look.t.has("wallpaper", "") { fail no("--wallpaper: `${name}` has no wallpaper to wear") }
+    let g = Findings {}
+    let path = other.find_wallpaper(mut g)
+    if g.errors.len() > 0 { fail no("--wallpaper `${name}`: ${g.errors[0]}") }
+    if other.look.t.has("wallpaper", "image") && path is .None { fail no("--wallpaper: `${name}`'s wallpaper did not resolve") }
+    f.details.append_cloned(g.details)
+    f.details.append_cloned(g.notes)
+    wear_paper(mut d.look.t, other.look.t)
+    d.inputs.wallpaper = path ?? ""
+    d.inputs.scoot_image = ""
+    for i in 0..f.details.len() {
+        let said = f.details[i].clone()
+        if scootctl.after(said, "[apps.scoot] wallpaper.image: ") is .Some(own) { f.details[i] = "${OWN_IMAGE} `${own}` set aside: `${name}`'s wallpaper shows" }
+        else if said.starts_with(OWN_IMAGE) && said.ends_with("the look's own wallpaper shows") { f.details[i] = std.text.replace(said, "the look's own wallpaper shows", "`${name}`'s wallpaper shows") }
+    }
+    d.inputs.subject = other.subject()
+    let bytes: Vec<u8> = []
+    for e in other.chain {
+        put(mut bytes, e.name)
+        bytes.push_bytes(e.bytes)
+        bytes.push(0)
+    }
+    d.worn = "${name}:${scoot_look.source_hash(bytes)}"
+    f.details.push("wallpaper worn from `${name}`")
+}
+
+/// Adds a word and the zero that ends it.
+pub fn put(mut to: Vec<u8>, word: str) {
+    to.push_bytes(std.bytes.of_str(word))
+    to.push(0)
+}
+
+/// What says how one picture becomes the next, not which picture it is.
+const PAPER_MOTION: str = "transition duration-ms feather glow"
+
+pub fn wear_paper(mut t: scoot_look.Sheet, from: scoot_look.Sheet) {
+    let rows: Vec<scoot_look.Row> = []
+    for r in from.rows { if (r.section == "wallpaper" || r.section.starts_with("wallpaper.")) && !(r.section == "wallpaper" && scoot_look.is_word(PAPER_MOTION, r.key)) { rows.push(r.clone()) } }
+    t.rows.retain { r => !(r.section == "wallpaper" || r.section.starts_with("wallpaper.")) || (r.section == "wallpaper" && scoot_look.is_word(PAPER_MOTION, r.key)) }
+    let moves = (t.text("wallpaper", "transition") ?? "none") != "none"
+    for r in rows { if moves || r.key != "position" { t.put(r.section, r.key, r.value.clone()) } }
+}
+
+/// The ready-made themes and the person's own targets.
+pub fn Draft.gather(mut d: Draft, targets: Vec<Target>, verb: str, mut notes: Vec<str>) needs { std.sys.Fs } fails { scootctl.Failed } {
+    d.take_ready(mut notes)?
+    d.targets = try { filled(targets, d.look)? } catch { scootctl.Failed { why } => fail no("cannot ${verb} ${d.name}: ${why}") }
+}
+
+pub fn Draft.take_ready(mut d: Draft, mut notes: Vec<str>) needs { std.sys.Fs } fails { scootctl.Failed } {
+    let folders: Vec<str> = []
+    for e in d.chain { folders.push(e.home.clone()) }
+    folders.reverse()
+    d.ready = try { scoot_look.ready_made(folders, d.name, d.origin, d.trust, mut notes)? } catch { scoot_look.Bad { at, why } => fail no("cannot render ${d.name}: ${at}: ${why}") }
+}
+
+pub fn Draft.hash(d: Draft) -> str { scoot_look.source_hash(d.chain[d.chain.len() - 1].bytes) }
+
+/// All its files. `session` adds foot's settings for a session of ours.
+pub fn Draft.files(d: Draft, session: bool) -> Vec<scoot_look.File> fails { scootctl.Failed } {
+    let out = try { d.look.files(d.inputs, d.hash())? } catch { scoot_look.Bad { at, why } => fail no("cannot render ${d.name}: ${at}: ${why}") }
+    if session && d.foot_default() is .Some(text) { out.push(scoot_look.File { name: scoot_look.FOOT_DEFAULT, bytes: std.bytes.of_str(text) }) }
+    out.append_cloned(d.ready)
+    for t in d.targets { out.push(scoot_look.File { name: "targets/${t.name}", bytes: t.bytes.clone() }) }
+    out
+}
+
+pub fn Draft.foot_default(d: Draft) -> Option<str> {
+    let .Some(colors) = d.look.foot_for(d.inputs) else { return .None }
+    .Some(d.look.foot_whole(colors, d.has_mono))
+}

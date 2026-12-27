@@ -1,0 +1,84 @@
+/// What a window asks of the compositor, as that reads it.
+namespace scootui.shell
+
+test "a window is asked for in the order that every compositor takes, and an output has the mode that is on" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        let (ours, theirs) = scootkit.sys.pair()?
+        let w = scootkit.wire.Wire.new(theirs)
+        let name = 0u32
+        for (what, version) in [("wl_compositor", 6u32), ("wl_shm", 1), ("xdg_wm_base", 6), ("wl_output", 4)] {
+            name += 1
+            w.begin(2, 0)
+            w.uint(name)
+            w.text(std.bytes.of_str(what))
+            w.uint(version)
+            w.end()
+        }
+        w.begin(3, 0)
+        w.uint(0)
+        w.end()
+        w.flush()?
+        let sh = Shell.new(ours, Wants { toplevels: true }, scootui.keyboard.Keyboard.none())?
+        assert sh.can_window() && sh.outputs.len() == 1
+        w.fill()?
+        while w.next()? is .Some(_) {}
+        let output = sh.outputs[0].id
+        for mode in [[0u32, 1024, 768], [1, 800, 600], [2, 640, 480]] {
+            w.begin(output, 1)
+            for x in [mode[0], mode[1], mode[2], 60000] { w.uint(x) }
+            w.end()
+        }
+        w.flush()?
+        sh.read()?
+        while sh.next()? is .Some(_) {}
+        assert sh.outputs[0].width == 800 && sh.outputs[0].height == 600
+        let id = sh.toplevel(output, "door")
+        sh.flush()?
+        w.fill()?
+        let asked: Vec<(u32, u32)> = []
+        while w.next()? is .Some(e) { asked.push((e.object, e.opcode)) }
+        let (surface, role) = (sh.surfaces[0].part, sh.surfaces[0].toplevel)
+        // Named, then committed once with nothing on it, and only then made fullscreen.
+        let from = asked.find_index({ a => a == (sh.have.window_base, 2) }) ?? 0
+        let (said, want) = ("", "${sh.have.window_base}.2 ${surface}.1 ${role}.2 ${role}.3 ${id}.6 ${role}.11 ")
+        for a in asked[from..] { said.push("${a.0}.${a.1} ") }
+        assert said == want
+        for fd in [ours, theirs] { scootkit.sys.close(fd) }
+    }
+}
+
+test "a layer surface is asked for as it is wished, and shown only then" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        let (ours, theirs) = scootkit.sys.pair()?
+        let w = scootkit.wire.Wire.new(theirs)
+        let name = 0u32
+        for (what, version) in [("wl_compositor", 6u32), ("wl_shm", 1), ("zwlr_layer_shell_v1", 4)] {
+            name += 1
+            w.begin(2, 0)
+            w.uint(name)
+            w.text(std.bytes.of_str(what))
+            w.uint(version)
+            w.end()
+        }
+        w.begin(3, 0)
+        w.uint(0)
+        w.end()
+        w.flush()?
+        let sh = Shell.new(ours, Wants { layers: true }, scootui.keyboard.Keyboard.none())?
+        sh.flush()?
+        // Each flush comes by itself.
+        for _ in 0..2 { w.fill()?; while w.next()? is .Some(_) {} }
+        let id = sh.layer(0, Layer { name: "bar", layer: 2, anchor: 13, width: 300, height: 40, margin: [1, 2, 3, 4], exclusive: 44, keyboard: 1 })
+        sh.flush()?
+        w.fill()?
+        let (said, role) = ("", sh.surfaces[0].part)
+        while w.next()? is .Some(e) {
+            if e.object != role && !(e.object == id && e.opcode == 6) { continue }
+            said.push("${if e.object == id { "shown" } else { "${e.opcode}" }}:")
+            for i in 0..(e.to - e.from) / 4 { said.push(" ${w.word(e, i)}") }
+            said.push(";")
+        }
+        assert said == "0: 300 40;1: 13;2: 44;3: 1 2 3 4;4: 1;shown:;"
+        for fd in [ours, theirs] { scootkit.sys.close(fd) }
+    }
+}

@@ -1,0 +1,122 @@
+namespace scootlaunch.draw
+
+fn panel(kind: scootlaunch.layout.Kind, names: [str], of: scootlaunch.ui.Of) -> Panel needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, std.r#test.Asserts } fails { scootui.draw.font.Unusable } {
+    let all: Vec<scootlaunch.entry.Entry> = []
+    for n in names { all.push(scootlaunch.entry.Entry { id: "${n}.desktop", name: n.clone(), exec: ["x"] }) }
+    let look = scootlaunch.look.Look {}
+    let ui = scootlaunch.ui.Ui.new(move all, scootlaunch.history.History.new(), 0, 5, of, secret.line.Line.plain(scootlaunch.ui.MAX_TYPED))
+    let (width, tall) = scootlaunch.layout.wanted(kind, look.font_size, look.radius, 30, 5)
+    let p = Panel.new(move ui, move look, scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [400])?, kind, 5, width, tall, "Search", scootkit.reach.patient(500))
+    p.resize(scootui.shell.Size { width, height: tall, scale120: 120 })
+    p
+}
+
+/// Every part as it is now, one below the other.
+fn Panel.whole(mut p: Panel) -> Vec<u8> needs { std.sys.Clock, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } {
+    let out: Vec<u8> = []
+    p.plan(0)
+    for i in 0..p.now.len() {
+        let at = p.place(i)
+        if at.is_empty() { continue }
+        p.paint(i, at)
+        out.push_bytes(p.band.pixels[..(at.w * at.h * 4).to_u64()])
+    }
+    out
+}
+
+@budget(max_heap_allocs: 0)
+fn again(mut p: Panel, k: u32) needs { std.sys.Clock, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } {
+    let _ = p.ui.key(k, false, b"")
+    p.plan(0)
+    for i in 1..p.now.len() { p.paint(i, p.place(i)) }
+}
+
+test "going through the rows takes no memory once their letters are known" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        for kind in [scootlaunch.layout.Kind.Rich, scootlaunch.layout.Kind.Bare] {
+            let p = panel(kind, ["Files", "Firefox", "Terminal", "Text Editor", "Fire", "Tetris", "X", "Extra", "Frost"], if kind == .Rich { .Entries } else { .Lines { only: false } })?
+            for _ in 0..12 { let _ = p.ui.key(scootkit.keysyms.DOWN, false, b""); let _ = p.whole() }
+            for k in [scootkit.keysyms.DOWN, scootkit.keysyms.DOWN, scootkit.keysyms.UP, scootkit.keysyms.PAGE_DOWN, scootkit.keysyms.END, scootkit.keysyms.HOME, scootkit.keysyms.DOWN] { again(mut p, k) }
+        }
+    }
+}
+
+/// How dark the panel's first pixel is, outside its round corner, on a surface with `more` room around it.
+fn Panel.corner(mut p: Panel, more: i64) -> u8 needs { std.sys.Clock, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } {
+    p.resize(scootui.shell.Size { width: p.broad + more, height: p.tall + more, scale120: 120 })
+    p.plan(0)
+    p.paint(1, p.place(1))
+    p.under.pixels[(p.at.x * 4 + 3).to_u64()]
+}
+
+test "a panel that is the whole surface casts no shadow into its own corners" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        // Six programs, or the panel is lower than its surface.
+        let p = panel(.Rich, ["Files", "Firefox", "Terminal", "Text Editor", "Fire", "Tetris"], .Entries)?
+        p.look.shadow = scoot_look.shadow("deep")
+        assert p.corner(80) > 0
+        assert p.corner(0) == 0
+        assert p.corner(80) > 0
+    }
+}
+
+/// A part that is told to be the same must look the same.
+test "whatever is pressed, a part that is not repainted would look as before" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        for kind in [scootlaunch.layout.Kind.Rich, scootlaunch.layout.Kind.Bare] {
+            assert prove.flaw(verify.check(seed: 11, trials: 6) { mut t =>
+                let p = panel(kind, ["Files", "Firefox", "Terminal", "Text\tEditor", "Fire", "Tetris", "X"], if kind == .Rich { .Entries } else { .Lines { only: false } }) catch { scootui.draw.font.Unusable { .. } => return false }
+                let looks: Map<u64, Vec<u8>> = Map.new()
+                for _ in 0..25 {
+                    match t.pick(6) {
+                        0 => { let _ = p.ui.key('e', false, b"e") }
+                        1 => { let _ = p.ui.key('f', false, b"f") }
+                        2 => { let _ = p.ui.key(scootkit.keysyms.BACKSPACE, false, b"") }
+                        3 => { let _ = p.ui.key('a', true, b"") }
+                        4 => p.error = if p.error == "" { "It failed" } else { "" }
+                        _ => { let _ = p.ui.key(scootkit.keysyms.DOWN, false, b"") }
+                    }
+                    p.plan(0)
+                    for i in 2..p.now.len() - 1 {
+                        if i == 3 { continue }
+                        let at = p.place(i)
+                        p.paint(i, at)
+                        // The panel's ground differs from row to row at its corners only.
+                        let key = p.now[i].wrapping_mul(1009) ^ (i * 64 + p.now.len())
+                        let seen = p.band.pixels[..(at.w * at.h * 4).to_u64()]
+                        if looks.get_view(key) is .Some(old) { if !old.view_of().eq(seen) { return false } } else { looks.insert(key, seen.to_vec()) }
+                    }
+                }
+                true
+            }) == ""
+        }
+    }
+}
+
+test "a name that the font has not the letters for is drawn with another at once" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("fonts") { d =>
+            std.sys.Fs.make_dir_all("${d}/.local/share/fonts")?
+            std.sys.Fs.write("${d}/.local/share/fonts/Spare.ttf", std.sys.Fs.read(scootui.test_fonts.dejavu())?)?
+            let (p, named) = (panel(.Rich, ["Ա", "Ab"], .Entries)?, panel(.Rich, ["Ա", "Ab"], .Entries)?)
+            p.text = scootui.draw.text.Text.lean(scootui.test_fonts.mono(), [400])?
+            named.text = scootui.draw.text.Text.lean(scootui.test_fonts.mono(), [400])?
+            named.text.behind_too(scootui.test_fonts.dejavu(), 0)?
+            provide { std.sys.Env.Test } {
+                std.sys.Env.Test.set("HOME", d)
+                std.sys.Env.Test.set("FONTCONFIG_FILE", "/nowhere")
+                assert p.whole() == named.whole() && p.text.spares == 1
+            }
+        }?
+    }
+}
+
+test "a mark that moves is drawn in each row that it touches" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let ui = scootlaunch.ui.Ui.new([], scootlaunch.history.History.new(), 0, 3, .Entries, secret.line.Line.plain(8))
+        let p = Panel.new(move ui, scootlaunch.look.Look {}, scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [400])?, .Rich, 3, 300, 200, "", scootkit.reach.patient(500))
+        p.layout.row_h = 30
+        for (at, seen) in [(30i64, Option<i64>.None), (31, .Some(-29)), (60, .Some(0)), (89, .Some(29)), (90, .None)] { assert p.marked(2, scootlaunch.motion.Mark { at, row: 2 }) == seen }
+        p.text.close()
+    }
+}

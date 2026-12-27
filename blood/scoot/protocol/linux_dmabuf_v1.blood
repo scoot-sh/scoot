@@ -1,0 +1,169 @@
+// Made from xml/linux-dmabuf-v1.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.zwp_linux_dmabuf_v1
+
+pub const VERSION: u32 = 6
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    CreateParams { params_id: u32 }
+    GetDefaultFeedback { id: u32 }
+    GetSurfaceFeedback { id: u32, surface: scoot.wire.Ref }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let since: u32 = match opcode {
+        2 => 4
+        3 => 4
+        _ => 1
+    }
+    if version < since { fail .NoSuchRequest }
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .CreateParams { params_id: m.fresh(body, table)? }
+        2 => .GetDefaultFeedback { id: m.fresh(body, table)? }
+        3 => .GetSurfaceFeedback { id: m.fresh(body, table)?, surface: m.object(body, table, .WlSurface)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_format(mut out: scoot.wire.Out, to: scoot.wire.To, format: u32) {
+    out.begin(to.id, 0)
+    out.uint(format)
+    out.end()
+}
+
+pub fn send_modifier(mut out: scoot.wire.Out, to: scoot.wire.To, format: u32, modifier_hi: u32, modifier_lo: u32) {
+    if to.version < 3 { return }
+    out.begin(to.id, 1)
+    out.uint(format)
+    out.uint(modifier_hi)
+    out.uint(modifier_lo)
+    out.end()
+}
+
+namespace scoot.zwp_linux_buffer_params_v1
+
+pub const VERSION: u32 = 6
+pub const ERROR_ALREADY_USED: u32 = 0
+pub const ERROR_PLANE_IDX: u32 = 1
+pub const ERROR_PLANE_SET: u32 = 2
+pub const ERROR_INCOMPLETE: u32 = 3
+pub const ERROR_INVALID_FORMAT: u32 = 4
+pub const ERROR_INVALID_DIMENSIONS: u32 = 5
+pub const ERROR_OUT_OF_BOUNDS: u32 = 6
+pub const ERROR_INVALID_WL_BUFFER: u32 = 7
+pub const ERROR_INVALID_DEV_T_SIZE: u32 = 8
+pub const FLAGS_Y_INVERT: u32 = 1
+pub const FLAGS_INTERLACED: u32 = 2
+pub const FLAGS_BOTTOM_FIRST: u32 = 4
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    Add { fd: i32, plane_idx: u32, offset: u32, stride: u32, modifier_hi: u32, modifier_lo: u32 }
+    Create { width: i32, height: i32, format: u32, flags: u32 }
+    CreateImmed { buffer_id: u32, width: i32, height: i32, format: u32, flags: u32 }
+    SetSamplingDevice { device: scoot.wire.Span }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let since: u32 = match opcode {
+        3 => 2
+        4 => 6
+        _ => 1
+    }
+    if version < since { fail .NoSuchRequest }
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .Add { fd: m.descriptor(fds)?, plane_idx: m.uint(body)?, offset: m.uint(body)?, stride: m.uint(body)?, modifier_hi: m.uint(body)?, modifier_lo: m.uint(body)? }
+        2 => .Create { width: m.int(body)?, height: m.int(body)?, format: m.uint(body)?, flags: m.uint(body)? }
+        3 => .CreateImmed { buffer_id: m.fresh(body, table)?, width: m.int(body)?, height: m.int(body)?, format: m.uint(body)?, flags: m.uint(body)? }
+        4 => .SetSamplingDevice { device: m.array(body)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_created(mut out: scoot.wire.Out, to: scoot.wire.To, buffer: u32) {
+    out.begin(to.id, 0)
+    out.uint(buffer)
+    out.end()
+}
+
+pub fn send_failed(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 1)
+    out.end()
+}
+
+namespace scoot.zwp_linux_dmabuf_feedback_v1
+
+pub const VERSION: u32 = 6
+pub const TRANCHE_FLAGS_SCANOUT: u32 = 1
+pub const TRANCHE_FLAGS_SAMPLING: u32 = 2
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_done(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 0)
+    out.end()
+}
+
+pub fn send_format_table(mut out: scoot.wire.Out, to: scoot.wire.To, fd: i32, size: u32) {
+    out.begin(to.id, 1)
+    out.descriptor(fd)
+    out.uint(size)
+    out.end()
+}
+
+pub fn send_main_device(mut out: scoot.wire.Out, to: scoot.wire.To, device: [u32]) {
+    out.begin(to.id, 2)
+    out.words(device)
+    out.end()
+}
+
+pub fn send_tranche_done(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 3)
+    out.end()
+}
+
+pub fn send_tranche_target_device(mut out: scoot.wire.Out, to: scoot.wire.To, device: [u32]) {
+    out.begin(to.id, 4)
+    out.words(device)
+    out.end()
+}
+
+pub fn send_tranche_formats(mut out: scoot.wire.Out, to: scoot.wire.To, indices: [u8]) {
+    out.begin(to.id, 5)
+    out.array(indices)
+    out.end()
+}
+
+pub fn send_tranche_flags(mut out: scoot.wire.Out, to: scoot.wire.To, flags: u32) {
+    out.begin(to.id, 6)
+    out.uint(flags)
+    out.end()
+}

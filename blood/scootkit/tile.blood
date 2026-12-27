@@ -1,0 +1,312 @@
+/// A strip of the bar being painted: premultiplied BGRA, in private memory,
+/// so a stopped or hostile compositor cannot fault it. A strip holds only
+/// what is being redrawn; its pixels go to the shared file with `pwrite`.
+namespace scootkit.tile
+
+@derive(Copy, Eq)
+pub struct Color {
+    pub r: u8
+    pub g: u8
+    pub b: u8
+}
+
+/// Device pixels, `lo..hi`.
+@derive(Copy, Eq)
+pub struct Span {
+    pub lo: i64
+    pub hi: i64
+}
+
+pub struct Tile {
+    pub pixels: Vec<u8>
+    pub span: Span
+    pub height: i64
+}
+
+pub fn Tile.new() -> Tile { Tile { pixels: [], span: Span { lo: 0, hi: 0 }, height: 0 } }
+
+/// Aims the tile at `span`. Its pixels are stale until `background`.
+pub fn Tile.aim(mut t: Tile, span: Span, height: i64) {
+    t.span = span
+    t.height = height
+    t.pixels.resize_u8(((span.hi - span.lo) * height * 4).to_u64(), 0)
+}
+
+priv fn div255(x: u32) -> u32 { (x + 127) / 255 }
+
+/// How much of a pixel a quarter circle covers, 0 to 255: `dx` and `dy` run
+/// from the circle's centre to the pixel's.
+pub fn corner(radius: i64, dx: f64, dy: f64) -> u32 {
+    let inside = radius.to_f64() + 0.5 - (dx * dx + dy * dy).sqrt()
+    if inside <= 0.0 { 0 } else if inside >= 1.0 { 255 } else { (inside * 255.0 + 0.5).to_u32() }
+}
+
+/// The distance from the corner circle's centre along one axis, or a
+/// negative number between the corners.
+priv fn reach(at: i64, length: i64, radius: i64) -> f64 {
+    if at < radius {
+        radius.to_f64() - (at.to_f64() + 0.5)
+    } else if at >= length - radius {
+        at.to_f64() + 0.5 - (length - radius).to_f64()
+    } else {
+        -1.0
+    }
+}
+
+/// The bar's own ground: a rounded rectangle `width` wide at `alpha`, and
+/// nothing outside its corners.
+@derive(Copy)
+pub struct Ground {
+    pub width: i64
+    pub radius: i64
+    pub color: Color
+    pub alpha: u32
+}
+
+priv fn Ground.pixel(g: Ground, x: i64, y: i64, height: i64) -> u32 {
+    let dy = reach(y, height, g.radius)
+    if dy >= 0.0 && (x < g.radius || x >= g.width - g.radius) {
+        let c = corner(g.radius, reach(x, g.width, g.radius), dy)
+        if c < 255 { return shade(g.color, div255(g.alpha * c)) }
+    }
+    shade(g.color, g.alpha)
+}
+
+/// Lays the ground under everything.
+pub fn Tile.background(mut t: Tile, g: Ground) {
+    t.fill(shade(g.color, g.alpha))
+    // Then the corners, where the strip has any.
+    let wide = t.span.hi - t.span.lo
+    for (lo, hi) in [(t.span.lo, std.num.min(g.radius, t.span.hi)), (std.num.max(g.width - g.radius, t.span.lo), t.span.hi)] {
+        if hi <= lo { continue }
+        for y in 0..t.height {
+            if reach(y, t.height, g.radius) < 0.0 { continue }
+            for x in lo..hi { t.pixels.put_u32_le(((y * wide + x - t.span.lo) * 4).to_u64(), g.pixel(x, y, t.height)) }
+        }
+    }
+}
+
+/// Makes every pixel `pixel`: most of what a bar paints, so four at a time.
+pub fn Tile.fill(mut t: Tile, pixel: u32) {
+    let four = std.simd.u32x4.splat(pixel)
+    let size = t.pixels.len()
+    let at: u64 = 0
+    while size - at >= 16 {
+        std.simd.u32x4.store(four, mut t.pixels, at)
+        at += 16
+    }
+    while size - at >= 4 {
+        t.pixels.put_u32_le(at, pixel)
+        at += 4
+    }
+}
+
+priv fn shade(c: Color, alpha: u32) -> u32 {
+    div255(c.b.to_u32() * alpha) | div255(c.g.to_u32() * alpha) << 8 | div255(c.r.to_u32() * alpha) << 16 | alpha << 24
+}
+
+/// Mixes `color` over the pixel at `x`, `y`; outside the tile, nothing.
+pub fn Tile.blend(mut t: Tile, x: i64, y: i64, coverage: u32, color: Color) {
+    if coverage == 0 || x < t.span.lo || x >= t.span.hi || y < 0 || y >= t.height { return }
+    let at = ((y * (t.span.hi - t.span.lo) + x - t.span.lo) * 4).to_u64()
+    t.pixels.put_u32_le(at, color.over(std.bytes.load_u32_le(t.pixels, at), coverage))
+}
+
+/// `c` over the premultiplied pixel `under`, two channels at a time.
+priv fn Color.over(c: Color, under: u32, coverage: u32) -> u32 {
+    let keep = 255 - coverage
+    let blue_red = (c.b.to_u32() | c.r.to_u32() << 16) * coverage + (under & 0x00ff_00ff) * keep
+    let green_alpha = (c.g.to_u32() | 0x00ff_0000) * coverage + (under >> 8 & 0x00ff_00ff) * keep
+    both255(blue_red) | both255(green_alpha) << 8
+}
+
+/// `div255` of each half of `x`, neither of them more than 255 * 255.
+priv fn both255(x: u32) -> u32 {
+    let near = x + 0x0080_0080
+    near + (near >> 8 & 0x00ff_00ff) >> 8 & 0x00ff_00ff
+}
+
+/// Mixes `color` over a row of pixels from `x`, `y` on, each as far as `coverage` says.
+pub fn Tile.stamp(mut t: Tile, x: i64, y: i64, coverage: [u8], color: Color) {
+    let n = coverage.len().to_i64()
+    if n == 0 || y < 0 || y >= t.height { return }
+    assert x >= t.span.lo && x + n <= t.span.hi
+    let at = ((y * (t.span.hi - t.span.lo) + x - t.span.lo) * 4).to_u64()
+    for c in coverage {
+        if c > 0 { t.pixels.put_u32_le(at, color.over(std.bytes.load_u32_le(t.pixels, at), c.to_u32())) }
+        at += 4
+    }
+}
+
+/// The same for all pixels of row `y` from `x.lo` to `x.hi`.
+pub fn Tile.run(mut t: Tile, x: Span, y: i64, coverage: u32, color: Color) {
+    let (from, to) = (std.num.max(x.lo, t.span.lo), std.num.min(x.hi, t.span.hi))
+    if coverage == 0 || from >= to || y < 0 || y >= t.height { return }
+    let row = y * (t.span.hi - t.span.lo) - t.span.lo
+    let (at, end) = (((row + from) * 4).to_u64(), ((row + to) * 4).to_u64())
+    if coverage >= 255 {
+        let pixel = color.b.to_u32() | color.g.to_u32() << 8 | color.r.to_u32() << 16 | 0xff00_0000
+        let four = std.simd.u32x4.splat(pixel)
+        while end - at >= 16 {
+            std.simd.u32x4.store(four, mut t.pixels, at)
+            at += 16
+        }
+        while at < end {
+            t.pixels.put_u32_le(at, pixel)
+            at += 4
+        }
+        return
+    }
+    // What is under a fill is mostly one color: it is worked out once, and then
+    // taken two pixels at a time.
+    let keep = 255 - coverage
+    let (b, g, r) = (color.b.to_u32() * coverage, color.g.to_u32() * coverage, color.r.to_u32() * coverage)
+    let (last, mixed): (u32, u32) = (0, div255(b) | div255(g) << 8 | div255(r) << 16 | div255(255 * coverage) << 24)
+    while at < end {
+        let under = std.bytes.load_u32_le(t.pixels, at)
+        if under != last {
+            last = under
+            mixed = div255(b + (under & 0xff) * keep) | div255(g + (under >> 8 & 0xff) * keep) << 8 | div255(r + (under >> 16 & 0xff) * keep) << 16 | div255(255 * coverage + (under >> 24) * keep) << 24
+        }
+        t.pixels.put_u32_le(at, mixed)
+        at += 4
+        let (two, both) = (twice(last), twice(mixed))
+        while end - at >= 8 && std.bytes.load_u64_le(t.pixels, at) == two {
+            t.pixels.put_u64_le(at, both)
+            at += 8
+        }
+    }
+}
+
+priv fn twice(p: u32) -> u64 { p.to_u64() << 32 | p.to_u64() }
+
+/// The columns of row `py` that a rounded shape covers whole.
+pub fn whole(py: i64, x: Span, y: Span, radius: i64) -> Span {
+    if py < y.lo || py >= y.hi { return Span { lo: x.lo, hi: x.lo } }
+    let into = std.num.min(py - y.lo, y.hi - 1 - py)
+    if into >= radius { return x }
+    let r = radius.to_f64()
+    let dy = r - (into.to_f64() + 0.5)
+    let across = (r - 0.5) * (r - 0.5) - dy * dy
+    let inset = (r - 0.5 - (if across > 0.0 { across.sqrt() } else { 0.0 })).ceil()
+    let by = std.num.max(std.num.min(inset.to_i64(), radius), 0)
+    Span { lo: x.lo + by, hi: std.num.max(x.hi - by, x.lo + by) }
+}
+
+/// A filled shape `x` by `y`, its corners rounded by up to `radius`.
+pub fn Tile.pill(mut t: Tile, x: Span, y: Span, radius: i64, color: Color) { t.round(x, y, radius, color, 255) }
+
+priv fn round_by(x: Span, y: Span, radius: i64) -> i64 { std.num.max(std.num.min(radius, std.num.min((x.hi - x.lo) / 2, (y.hi - y.lo) / 2)), 0) }
+
+/// How much of pixel `px`, `py` a rounded shape covers.
+pub fn covered(px: i64, py: i64, x: Span, y: Span, r: i64) -> u32 {
+    if px < x.lo || px >= x.hi || py < y.lo || py >= y.hi { return 0 }
+    if r == 0 { return 255 }
+    let (dx, dy) = (reach(px - x.lo, x.hi - x.lo, r), reach(py - y.lo, y.hi - y.lo, r))
+    if dx >= 0.0 && dy >= 0.0 { corner(r, dx, dy) } else { 255 }
+}
+
+/// The same at `alpha` of 255.
+pub fn Tile.round(mut t: Tile, x: Span, y: Span, radius: i64, color: Color, alpha: u32) {
+    let r = round_by(x, y, radius)
+    for py in y.lo..y.hi {
+        let inner = whole(py, x, y, r)
+        for px in std.num.max(x.lo, t.span.lo)..std.num.min(inner.lo, t.span.hi) { t.blend(px, py, div255(covered(px, py, x, y, r) * alpha), color) }
+        t.run(inner, py, div255(255 * alpha), color)
+        for px in std.num.max(inner.hi, t.span.lo)..std.num.min(x.hi, t.span.hi) { t.blend(px, py, div255(covered(px, py, x, y, r) * alpha), color) }
+    }
+}
+
+/// The outline of such a shape, `width` wide and inside it.
+pub fn Tile.ring(mut t: Tile, x: Span, y: Span, radius: i64, width: i64, color: Color) {
+    let r = round_by(x, y, radius)
+    let wide = std.num.min(width, std.num.min((x.hi - x.lo + 1) / 2, (y.hi - y.lo + 1) / 2))
+    let (ix, iy) = (Span { lo: x.lo + wide, hi: x.hi - wide }, Span { lo: y.lo + wide, hi: y.hi - wide })
+    let ir = round_by(ix, iy, r - wide)
+    for py in y.lo..y.hi {
+        let inner = whole(py, ix, iy, ir)
+        let px = std.num.max(x.lo, t.span.lo)
+        while px < std.num.min(x.hi, t.span.hi) {
+            if px >= inner.lo && px < inner.hi { px = inner.hi; continue }
+            let (all, hole) = (covered(px, py, x, y, r), covered(px, py, ix, iy, ir))
+            if all > hole { t.blend(px, py, all - hole, color) }
+            px += 1
+        }
+    }
+}
+
+pub fn Tile.pixel(t: Tile, x: i64, y: i64) -> u32 {
+    std.bytes.load_u32_le(t.pixels, ((y * (t.span.hi - t.span.lo) + x - t.span.lo) * 4).to_u64())
+}
+
+test "the ground is premultiplied and its corners are clear" {
+    let t = Tile.new()
+    t.aim(Span { lo: 0, hi: 100 }, 28)
+    t.background(Ground { width: 100, radius: 14, color: Color { r: 0x1e, g: 0x1e, b: 0x2e }, alpha: 219 })
+    assert t.pixel(0, 0) == 0 && t.pixel(99, 27) == 0
+    assert t.pixel(50, 0) >> 24 == 219
+    assert t.pixel(50, 14) & 0xff == 40
+}
+
+test "two halves are divided as each alone" {
+    for x in 0..255 * 255 + 1u32 { assert both255(x | (255 * 255 - x) << 16) == (div255(x) | div255(255 * 255 - x) << 16) }
+}
+
+test "a row of coverages is mixed as pixel by pixel, and only where the strip is" {
+    let (row, ink) = (Vec.zeroed_u8(256), Color { r: 249, g: 26, b: 175 })
+    for i in 0..256u64 { row[i] = i.to_u8() }
+    let a = Tile.new()
+    a.aim(Span { lo: 5, hi: 300 }, 3)
+    a.background(Ground { width: 400, radius: 0, color: Color { r: 30, g: 200, b: 46 }, alpha: 119 })
+    let b = a.clone()
+    for y in -1..4i64 {
+        a.stamp(5 + y + 1, y, row, ink)
+        for i in 0..256i64 { b.blend(5 + y + 1 + i, y, i.to_u32(), ink) }
+    }
+    a.stamp(300, 0, [], ink)
+    assert a.pixels == b.pixels
+}
+
+test "a strip paints what the whole bar would have there" {
+    let whole = Tile.new()
+    whole.aim(Span { lo: 0, hi: 60 }, 20)
+    let part = Tile.new()
+    part.aim(Span { lo: 7, hi: 31 }, 20)
+    let ink = Color { r: 249, g: 226, b: 175 }
+    whole.background(Ground { width: 60, radius: 9, color: Color { r: 30, g: 30, b: 46 }, alpha: 219 })
+    part.background(Ground { width: 60, radius: 9, color: Color { r: 30, g: 30, b: 46 }, alpha: 219 })
+    whole.pill(Span { lo: 3, hi: 25 }, Span { lo: 4, hi: 16 }, 99, ink)
+    part.pill(Span { lo: 3, hi: 25 }, Span { lo: 4, hi: 16 }, 99, ink)
+    let same = true
+    for y: i64 in 0..20 {
+        for x: i64 in 7..31 { if whole.pixel(x, y) != part.pixel(x, y) { same = false } }
+    }
+    assert same
+}
+
+test "a ground is the same pixel by pixel, whatever strip it is laid in" {
+    for (width, height, radius) in [(41i64, 9i64, 4i64), (30, 8, 0), (13, 20, 6), (7, 7, 3), (9, 10, 9)] {
+        let g = Ground { width, radius, color: Color { r: 200, g: 30, b: 46 }, alpha: 219 }
+        for (lo, hi) in [(0i64, width), (1, width - 1), (2, 3), (width - 2, width)] {
+            let t = Tile.new()
+            t.aim(Span { lo, hi }, height)
+            t.background(g)
+            for y in 0..height { for x in lo..hi { assert t.pixel(x, y) == g.pixel(x, y, height) } }
+        }
+    }
+}
+
+test "a ring is its shape less a smaller one" {
+    let t = Tile.new()
+    t.aim(Span { lo: 0, hi: 30 }, 20)
+    t.ring(Span { lo: 5, hi: 25 }, Span { lo: 2, hi: 18 }, 5, 2, Color { r: 255, g: 255, b: 255 })
+    assert t.pixel(5, 2) == 0 && t.pixel(15, 2) == 0xffffffff && t.pixel(15, 3) == 0xffffffff && t.pixel(15, 4) == 0
+    assert t.pixel(5, 10) == 0xffffffff && t.pixel(7, 10) == 0 && t.pixel(24, 10) == 0xffffffff && t.pixel(25, 10) == 0
+    // The hole's own corner is as smooth as the outside.
+    assert t.pixel(8, 4) >> 24 > 90 && t.pixel(8, 4) >> 24 < 120
+    // Thicker than it is tall: filled, and no hole turned inside out.
+    t.aim(Span { lo: 0, hi: 30 }, 20)
+    for x: i64 in 0..30 { for y: i64 in 0..20 { t.pixels.put_u32_le(((y * 30 + x) * 4).to_u64(), 0) } }
+    t.ring(Span { lo: 5, hi: 25 }, Span { lo: 2, hi: 5 }, 0, 9, Color { r: 255, g: 255, b: 255 })
+    assert t.pixel(5, 2) == 0xffffffff && t.pixel(15, 3) == 0xffffffff && t.pixel(15, 5) == 0
+}

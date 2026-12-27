@@ -1,0 +1,191 @@
+/// Random programs that draw, each step told in one of the ways there are for it, against
+/// a plain reckoning from the points that were meant.
+namespace scootui.draw.cff
+
+/// What is drawn so far: the program's bytes, and what they should mean.
+priv struct Sketch {
+    code: Vec<u8> = []
+    x: f64 = 0.0
+    y: f64 = 0.0
+    whole: Vec<Vec<(f64, f64)>> = []
+}
+
+/// A number in whichever way it can be told.
+priv fn spoken(mut b: Vec<u8>, v: i64, mut t: std.Tape) {
+    let way = t.pick(4)
+    if way == 0 { b.push_byte(28); b.push_byte((v >> 8 & 255).to_u8()); b.push_byte((v & 255).to_u8()) } else if way == 1 {
+        b.push_byte(255)
+        for k in [24i64, 16, 8, 0] { b.push_byte((v * 65536 >> k & 255).to_u8()) }
+    } else if v >= -107 && v <= 107 { b.push_byte((v + 139).to_u8()) } else if v > 0 {
+        b.push_byte(((v - 108) / 256 + 247).to_u8())
+        b.push_byte(((v - 108) % 256).to_u8())
+    } else {
+        b.push_byte(((0 - v - 108) / 256 + 251).to_u8())
+        b.push_byte(((0 - v - 108) % 256).to_u8())
+    }
+}
+
+priv fn put(mut all: Vec<i64>, more: [i64]) { for v in more { all.push(v) } }
+
+priv fn Sketch.say(mut s: Sketch, all: [i64], mut t: std.Tape) { for v in all { spoken(mut s.code, v, mut t) } }
+
+priv fn Sketch.step(mut s: Sketch, dx: i64, dy: i64) -> (f64, f64) {
+    s.x += dx.to_f64()
+    s.y += dy.to_f64()
+    (s.x, s.y)
+}
+
+priv fn Sketch.line(mut s: Sketch, dx: i64, dy: i64) {
+    let to = s.step(dx, dy)
+    s.whole[s.whole.len() - 1].push(to)
+}
+
+/// A curve by steps from point to point.
+priv fn Sketch.curve(mut s: Sketch, d: [i64; 6]) {
+    let a = (s.x, s.y)
+    let (b, c, z) = (s.step(d[0], d[1]), s.step(d[2], d[3]), s.step(d[4], d[5]))
+    for j in 1..41u64 {
+        let k = j.to_f64() / 40.0
+        let (w, u, v, e) = ((1.0 - k) * (1.0 - k) * (1.0 - k), 3.0 * k * (1.0 - k) * (1.0 - k), 3.0 * k * k * (1.0 - k), k * k * k)
+        s.whole[s.whole.len() - 1].push((a.0 * w + b.0 * u + c.0 * v + z.0 * e, a.1 * w + b.1 * u + c.1 * v + z.1 * e))
+    }
+}
+
+priv fn some(mut t: std.Tape) -> i64 { let far = [100u64, 700][t.pick(2)]; t.pick(far).to_i64() - far.to_i64() / 2 }
+
+/// The pen is put down elsewhere, the first time perhaps after the glyph's width.
+priv fn Sketch.go(mut s: Sketch, first: bool, mut t: std.Tape) {
+    if first && t.pick(2) == 0 { s.say([77], mut t) }
+    let (dx, dy, way) = (some(mut t), some(mut t), t.pick(3))
+    if way == 0 { s.say([dx, dy], mut t); s.code.push_byte(21) } else if way == 1 { s.say([dx], mut t); s.code.push_byte(22); dy = 0 } else { s.say([dy], mut t); s.code.push_byte(4); dx = 0 }
+    s.whole.push([])
+    s.line(dx, dy)
+}
+
+/// Some lines or curves in one of the ways.
+priv fn Sketch.goes(mut s: Sketch, mut t: std.Tape) {
+    let n = 1 + t.pick(3)
+    let (all, op): (Vec<i64>, u8) = ([], [5u8, 6, 7, 8, 24, 25, 26, 27, 30, 31, 34, 35, 36, 37][t.pick(14)])
+    let six: Vec<[i64; 6]> = []
+    for _ in 0..n { six.push([some(mut t), some(mut t), some(mut t), some(mut t), some(mut t), some(mut t)]) }
+    let two = (some(mut t), some(mut t))
+    match op {
+        5 => for d in six { put(mut all, [d[0], d[1]]); s.line(d[0], d[1]) }
+        6 | 7 => for i in 0..n { let v = six[i][0]; all.push(v); if (op == 6) == (i % 2 == 0) { s.line(v, 0) } else { s.line(0, v) } }
+        8 => for d in six { put(mut all, d); s.curve(d) }
+        24 => { for d in six { put(mut all, d); s.curve(d) }; put(mut all, [two.0, two.1]); s.line(two.0, two.1) }
+        25 => { for d in six { put(mut all, [d[0], d[1]]); s.line(d[0], d[1]) }; let d = [two.0, two.1, six[0][2], six[0][3], six[0][4], six[0][5]]; put(mut all, d); s.curve(d) }
+        26 | 27 => {
+            let aside = if t.pick(2) == 0 { 0 } else { two.0 }
+            if aside != 0 { all.push(aside) }
+            for i in 0..n {
+                let (d, off) = (six[i], if i == 0 { aside } else { 0 })
+                put(mut all, [d[0], d[2], d[3], d[4]])
+                s.curve(if op == 26 { [off, d[0], d[2], d[3], 0, d[4]] } else { [d[0], off, d[2], d[3], d[4], 0] })
+            }
+        }
+        30 | 31 => {
+            let last = if t.pick(2) == 0 { 0 } else { two.0 }
+            for i in 0..n {
+                let (d, off) = (six[i], if i + 1 == n { last } else { 0 })
+                put(mut all, [d[0], d[2], d[3], d[4]])
+                s.curve(if (op == 31) == (i % 2 == 0) { [d[0], 0, d[2], d[3], off, d[4]] } else { [0, d[0], d[2], d[3], d[4], off] })
+            }
+            if last != 0 { all.push(last) }
+        }
+        34 => {
+            let (a, b) = (six[0], some(mut t))
+            put(mut all, [a[0], a[1], a[2], a[3], a[4], a[5], b])
+            s.curve([a[0], 0, a[1], a[2], a[3], 0])
+            s.curve([a[4], 0, a[5], 0 - a[2], b, 0])
+        }
+        35 => {
+            let (a, b) = (six[0], six[n - 1])
+            put(mut all, a)
+            put(mut all, b)
+            all.push(50)
+            s.curve(a)
+            s.curve(b)
+        }
+        36 => {
+            let (a, b, c, e) = (six[0], some(mut t), some(mut t), some(mut t))
+            put(mut all, [a[0], a[1], a[2], a[3], a[4], a[5], b, c, e])
+            s.curve([a[0], a[1], a[2], a[3], a[4], 0])
+            s.curve([a[5], 0, b, c, e, 0 - a[1] - a[3] - c])
+        }
+        _ => {
+            let (a, b) = (six[0], [some(mut t), some(mut t), some(mut t), some(mut t)])
+            put(mut all, a)
+            put(mut all, b)
+            all.push(two.0)
+            s.curve(a)
+            // The further of the two ways is told; the other goes back to where it began.
+            let (dx, dy) = (a[0] + a[2] + a[4] + b[0] + b[2], a[1] + a[3] + a[5] + b[1] + b[3])
+            s.curve(if dx.abs() > dy.abs() { [b[0], b[1], b[2], b[3], two.0, 0 - dy] } else { [b[0], b[1], b[2], b[3], 0 - dx, two.0] })
+        }
+    }
+    s.say(all, mut t)
+    if op >= 34 { s.code.push_byte(12) }
+    s.code.push_byte(op)
+}
+
+/// A list as it lies in a font, appended to `data`.
+priv fn packed(all: [Vec<u8>], mut data: Vec<u8>) -> List {
+    let (at, count, end) = (data.len(), all.len(), 1u64)
+    for i in 0..count + 1 {
+        data.push_byte((end >> 8).to_u8())
+        data.push_byte((end & 255).to_u8())
+        if i < count { end += all[i].len() }
+    }
+    // Places are counted from one byte before the first.
+    let body = data.len() - 1
+    for r in all { data.push_bytes(r) }
+    List { at, count, size: 2, body, end: body + end }
+}
+
+test "whatever a program draws, each pixel is as dark as the points it means make it" {
+    provide { std.sys.Host } {
+        let few: Vec<u64> = []
+        for seed in 1..301u64 { few.push(seed) }
+        for seed in scootui.pretend.plays(few).seeds {
+            let t = std.tape.fresh(seed)
+            let (s, routines): (Sketch, [Vec<Vec<u8>>; 2]) = (Sketch {}, [[], []])
+            // Marks for hints come first, and may bring the width.
+            let marked = t.pick(3) == 0
+            if marked {
+                if t.pick(2) == 0 { s.say([5], mut t) }
+                s.say([1, 2, 3, 4], mut t)
+                s.code.push_byte(1)
+                for _ in 0..7u64 { s.say([1, 2], mut t) }
+                s.code.push_bytes([19u8, 255, 14])
+            }
+            for i in 0..1 + t.pick(3) {
+                s.go(i == 0 && !marked, mut t)
+                for _ in 0..1 + t.pick(4) {
+                    let before = s.code.len()
+                    s.goes(mut t)
+                    // Some of it is kept apart, in a routine of this part or of the font.
+                    if t.pick(3) == 0 {
+                        let own = t.pick(2)
+                        let routine = s.code[before..].to_vec()
+                        routine.push_byte(11)
+                        routines[own].push(routine)
+                        s.code.truncate(before)
+                        spoken(mut s.code, routines[own].len().to_i64() - 1 - 107, mut t)
+                        s.code.push_byte(if own == 0 { 10 } else { 29 })
+                    }
+                }
+            }
+            s.code.push_byte(14)
+            let c = Cff { glyphs: NO_LIST, global: NO_LIST }
+            let local = packed(routines[0], mut c.data)
+            c.local.push(local)
+            c.global = packed(routines[1], mut c.data)
+            let pen = scootui.draw.outline.Pen.new()
+            pen.empty()
+            let (across, down) = ((8 + t.pick(24)).to_f32() / 1000.0, (8 + t.pick(24)).to_f32() / 1000.0)
+            let why = if c.draw(0, s.code, [], mut pen) { pen.judge(pen.bounds(across, down), s.whole, across, down, scootui.draw.outline.BENT) } else { "it does not run" }
+            if why != "" { std.r#test.fail_msg("STORM=${seed}, ${across} by ${down}: ${why}") }
+        }
+    }
+}

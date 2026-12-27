@@ -1,0 +1,359 @@
+/// An app's control socket: one JSON object per line each way, in the Rust
+/// apps' protocol, so either one's `msg` talks to either daemon. Everything a
+/// client can make this hold is bounded, and no client is ever waited for.
+namespace scootkit.control
+
+/// The socket cannot be had, or the daemon cannot be reached.
+pub struct Unusable { pub why: str }
+
+/// Connections at once, as the Rust apps have it.
+pub const MAX_CONNS: u64 = 16
+const MAX_SUBSCRIBERS: u64 = 4
+/// The last line of a subscriber that is let go, where it can still be told.
+pub const DROPPED: str = "{\"type\":\"dropped\"}"
+const MAX_LINE: u64 = 65_536
+/// Requests wait while this much is queued for a client that does not read.
+const SOFT: u64 = 4096
+/// Room for messages that is kept for the next. A picture takes many times that, and few ask for one.
+pub const KEPT: u64 = 65_536
+
+/// How much the clients may have of the app, all together and each.
+pub struct Limits {
+    pub conns: u64 = MAX_CONNS
+    pub subscribers: u64 = MAX_SUBSCRIBERS
+    pub line: u64 = MAX_LINE
+    /// What a subscriber may leave unread before it is dropped.
+    pub behind: u64 = 0
+    /// How long a client may take nothing of what waits for it, in nanoseconds.
+    pub patience: u64 = 30_000_000_000
+    /// How long nobody is let in after accepting failed for want of descriptors.
+    pub rest: u64 = 1_000_000_000
+    /// What one more client than there may be is told. Nothing: the oldest
+    /// that is not subscribed goes instead.
+    pub full: str = ""
+    pub long: str = "request line longer than 65536 bytes"
+}
+
+priv struct Conn {
+    fd: i32
+    /// Its number, which no other client ever has.
+    id: u64
+    input: Vec<u8> = []
+    /// Looked through for a line's end so far.
+    seen: u64 = 0
+    out: Vec<u8> = []
+    sent: u64 = 0
+    /// All that it ever took, and how much that was when `sweep` last saw it
+    /// take something, and when.
+    took: u64 = 0
+    stood: u64 = 0
+    since: Option<u64> = .None
+    /// The event kinds it subscribed to; it then carries nothing else.
+    kinds: u32 = 0
+    /// Nothing more will be read: close once the answers are out.
+    ended: bool = false
+    dead: bool = false
+}
+
+pub struct Server {
+    priv door: scootkit.door.Door
+    priv held: scootkit.claim.Held
+    priv conns: Vec<Conn>
+    priv came: u64 = 0
+    pub limits: Limits = Limits {}
+}
+
+/// `$XDG_RUNTIME_DIR/APP-DISPLAY.sock`.
+pub fn socket_path(app: str) -> str needs { std.sys.Env } fails { Unusable } {
+    let dir = std.os.env("XDG_RUNTIME_DIR") ?? ""
+    if dir == "" { fail Unusable { why: "XDG_RUNTIME_DIR is not set" } }
+    if !dir.starts_with("/") { fail Unusable { why: "XDG_RUNTIME_DIR is not absolute: ${dir}" } }
+    let given = std.os.env("WAYLAND_DISPLAY") ?? ""
+    let display = display_name(given)
+    if display == "" { fail Unusable { why: "WAYLAND_DISPLAY `${given}` has no name to derive a socket from" } }
+    "${dir}/${app}-${display}.sock"
+}
+
+/// The last part of `WAYLAND_DISPLAY`, safe in a file name.
+fn display_name(value: str) -> str {
+    if value == "" { return "wayland-0" }
+    let name: Vec<u8> = []
+    for c in std.bytes.of_str(value) {
+        if c == '/' {
+            name.clear()
+        } else {
+            let plain = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '-'
+            name.push_byte(if plain { c } else { '_' })
+        }
+    }
+    name.to_str() ?? ""
+}
+
+/// Takes the socket at `path` for this process. The lock beside it settles
+/// who is running; a dead daemon's socket is replaced, a live one's or
+/// anything that is no socket never is.
+pub fn Server.claim(app: str, path: str) -> Server needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { Unusable } {
+    let held = scootkit.claim.take(.Daemon, path, "", || false) catch { scootkit.claim.Refused { why } => fail Unusable { why: refusal(why, app, path) } }
+    // A daemon is never sent to somebody else's.
+    let .Some(held) = held else { fail Unusable { why: refusal(.Listened, app, path) } }
+    Server { door: scootkit.door.Door.new(held.listener), held, conns: [] }
+}
+
+priv fn refusal(why: scootkit.claim.Why, app: str, path: str) -> str {
+    match why {
+        .Held | .Silent => "a ${app} is already running for this display (it holds ${scootkit.claim.lock_path(path)})"
+        .Listened => "something already listens on ${path}"
+        .NotSocket => "${path} exists and is not a socket"
+        .Failed { step: .Lock, code } => "cannot lock ${scootkit.claim.lock_path(path)}: ${std.os.Errno.message(std.os.Errno { code })}"
+        .Failed { code, .. } => "cannot listen on ${path}: ${std.os.Errno.message(std.os.Errno { code })}"
+    }
+}
+
+/// Listens at `path`, for this user alone. Made private under another name,
+/// then moved into place whole.
+pub fn listen(path: str) -> i32 needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let staged = "${path}.new"
+    std.os.unlink_quiet(staged)
+    let raw = std.os.into_raw(std.os.unix_listen(staged, 128)?)
+    errdefer std.os.close_quiet(std.os.from_raw(raw))
+    let name = std.bytes.of_str(staged)
+    name.push_byte(0)
+    let _ = scootkit.sys.Sys.chmod(name, 0o600)?
+    std.os.fcntl_nonblocking(raw, true)?
+    // SO_PASSRIGHTS, off: nobody hands us files here. Those that nobody takes are closed by
+    // whoever reads, and a connection that lingers keeps him. Kernels before 6.16 lack it.
+    let _ = std.os.Libc.setsockopt(raw, 1, 83, std.os.SockOpt { value: 0 }, 4) ?? 0
+    let _ = std.os.Libc.rename(staged, path)?
+    raw
+}
+
+/// Stops listening: the socket file goes first, while the lock still keeps
+/// another daemon from having bound the name, and the clients last.
+pub fn Server.release(mut s: Server) needs { std.os.Libc } {
+    s.held.release()
+    for c in mut s.conns { c.dead = true }
+    s.reap()
+}
+
+pub fn Server.len(s: Server) -> u64 { s.conns.len() }
+
+/// A client's number, by which it is found again when its answer is late.
+pub fn Server.id(s: Server, i: u64) -> u64 { s.conns[i].id }
+
+pub fn Server.find(s: Server, id: u64) -> Option<u64> { s.conns.find_index { c => c.id == id } }
+
+/// For before each sleep, and before clients are counted: lets go of those that take
+/// nothing, and says what to poll for who comes next (-1: the door rests) and when to
+/// ask again.
+pub fn Server.expect(mut s: Server, now: u64) -> (i32, Option<u64>) needs { std.os.Libc } {
+    let (door, opens) = s.door.expect(now, s.limits.rest)
+    let next = s.sweep(now)
+    let .Some(at) = opens else { return (door, next) }
+    (door, .Some(std.num.min(at, next ?? at)))
+}
+
+/// What to poll client `i` for. Nothing (-1) when it only waits for an answer
+/// and has said all it will, or more than is kept: `poll` would not rest. From one
+/// that is `held` nothing is read; `poll` still tells when it hangs up.
+pub fn Server.interest(s: Server, i: u64, held: bool = false) -> std.os.PollFd {
+    let waiting = s.behind(i)
+    if held && !waiting { return std.os.PollFd { fd: s.conns[i].fd, events: 0, revents: 0 } }
+    let deaf = !waiting && (s.conns[i].ended || s.conns[i].input.len() > s.limits.line)
+    std.os.PollFd { fd: if deaf { -1 } else { s.conns[i].fd }, events: if waiting { 4 } else { 1 }, revents: 0 }
+}
+
+/// Lets go of the clients that have taken nothing for longer than `patience`
+/// while something waited for them, and says when to look again. One that went makes others move up.
+fn Server.sweep(mut s: Server, now: u64) -> Option<u64> needs { std.os.Libc } {
+    let next: Option<u64> = .None
+    for i in 0..s.conns.len() {
+        if !s.behind(i) { s.conns[i].since = .None; continue }
+        if s.conns[i].since is .None || s.conns[i].took != s.conns[i].stood {
+            s.conns[i].since = .Some(now)
+            s.conns[i].stood = s.conns[i].took
+        }
+        let end = (s.conns[i].since ?? now).saturating_add(s.limits.patience)
+        if end <= now { s.conns[i].dead = true } else if next is .None || end < (next ?? 0) { next = .Some(end) }
+    }
+    s.reap()
+    next
+}
+
+/// Takes in whoever is waiting. A full house drops its oldest client that
+/// is not subscribed.
+///
+/// With a `refusal` nobody gets in, and hears that.
+pub fn Server.accept(mut s: Server, refusal: str = "") needs { std.os.Libc, scootkit.sys.Sys } { let _ = s.admit(refusal, false) }
+
+/// The same for one who has descriptors to let go of, with `spares`: false when
+/// there is none for somebody who waits, and nobody was made to go for that.
+pub fn Server.admit(mut s: Server, refusal: str, spares: bool) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    for _ in 0..s.limits.conns {
+        let fd: i32 = match s.door.knock() {
+            .In(fd) => fd
+            .Nobody => return true
+            .Full => {
+                if spares { return false }
+                // Someone must go for the new one to come in.
+                if s.evict() { continue }
+                s.door.tire()
+                return true
+            }
+        }
+        let why = if !refusal.is_empty() { refusal } else if s.conns.len() >= s.limits.conns { s.limits.full } else { "" }
+        if !why.is_empty() {
+            let _ = scootkit.sys.Sys.send(fd, std.bytes.of_str("{\"type\":\"error\",\"message\":${std.json.encode(why)}}\n"), scootkit.sys.MSG_NOSIGNAL) ?? 0
+            std.os.close_quiet(std.os.from_raw(fd))
+            continue
+        }
+        if s.conns.len() == s.limits.conns { let _ = s.evict() }
+        s.came += 1
+        s.conns.push(Conn { fd, id: s.came })
+    }
+    true
+}
+
+/// Closes the oldest client, one that is subscribed only if all are, and tells
+/// that one. False if there is none.
+fn Server.evict(mut s: Server) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    if s.conns.len() == 0 { return false }
+    let oldest = s.conns.find_index({ c => c.kinds == 0 }) ?? 0
+    // Nothing of a line is on its way: an event is sent whole, or its reader dropped.
+    if s.conns[oldest].kinds != 0 { let _ = scootkit.sys.Sys.send(s.conns[oldest].fd, std.bytes.of_str("${DROPPED}\n"), scootkit.sys.MSG_NOSIGNAL) ?? 0 }
+    s.conns[oldest].dead = true
+    s.reap()
+    true
+}
+
+/// Reads what client `i` sent, unless it has answers still to take.
+pub fn Server.receive(mut s: Server, i: u64) needs { std.os.Libc } {
+    if s.conns[i].sent < s.conns[i].out.len() || s.conns[i].ended { return }
+    let chunk: [u8; 4096] = [0; 4096]
+    let got: i64 = try { std.os.Libc.read(s.conns[i].fd, mut chunk)? } catch {
+        std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { -1 } else { 0 }
+    }
+    if got > 0 { s.conns[i].input.push_bytes(chunk[0..got.to_u64()]) }
+    if got == 0 { s.conns[i].ended = true }
+}
+
+/// Whether something that client `i` sent can be taken with `next_line`: a whole
+/// line, or all there is of one that sends no more.
+pub fn Server.has_line(s: Server, i: u64) -> bool {
+    let c = s.conns[i]
+    c.ended && c.input.len() > 0 || c.input.view_range(c.seen, c.input.len()).find_byte_opt('\n') is .Some(_)
+}
+
+/// Ends client `i` if it has hung up. One that only sends no more has not.
+pub fn Server.miss(mut s: Server, i: u64) needs { std.os.Libc } {
+    let fds = std.os.poll_batch(s.conns[i].fd, 0)
+    // Asked for nothing, it tells of nothing else.
+    if (std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 0) ?? 0) > 0 { s.conns[i].dead = true }
+}
+
+/// Takes client `i`'s next whole line into `line`, unless it is behind on
+/// reading its answers.
+pub fn Server.next_line(mut s: Server, i: u64, mut line: Vec<u8>) -> bool {
+    if s.conns[i].out.len() - s.conns[i].sent >= SOFT { return false }
+    // What it sent last counts, even without an end.
+    if s.conns[i].ended && s.conns[i].input.len() > 0 && s.conns[i].input[s.conns[i].input.len() - 1] != '\n' { s.conns[i].input.push_byte('\n') }
+    let .Some(past) = s.conns[i].input.view_range(s.conns[i].seen, s.conns[i].input.len()).find_byte_opt('\n') else {
+        s.conns[i].seen = s.conns[i].input.len()
+        if s.conns[i].input.len() > s.limits.line {
+            s.conns[i].input.clear()
+            s.conns[i].seen = 0
+            s.conns[i].ended = true
+            s.conns[i].out.push_str("{\"type\":\"error\",\"message\":${std.json.encode(s.limits.long)}}\n")
+        }
+        return false
+    }
+    let end = s.conns[i].seen + past
+    s.conns[i].seen = 0
+    line.clear()
+    line.push_bytes(s.conns[i].input.view_range(0, end))
+    let rest = s.conns[i].input.len() - end - 1
+    s.conns[i].input.copy_within(0, end + 1, rest)
+    s.conns[i].input.truncate(rest)
+    true
+}
+
+pub fn Server.subscribed(s: Server, i: u64) -> bool { s.conns[i].kinds != 0 }
+
+/// Dedicates client `i` to events of `kinds`; false when enough are.
+pub fn Server.subscribe(mut s: Server, i: u64, kinds: u32) -> bool {
+    let count: u64 = 0
+    for c in s.conns { if c.kinds != 0 { count += 1 } }
+    if count >= s.limits.subscribers { return false }
+    s.conns[i].kinds = kinds
+    true
+}
+
+/// Queues `text`, a whole line, for client `i`.
+pub fn Server.reply(mut s: Server, i: u64, text: [u8]) { s.conns[i].out.push_bytes(text) }
+
+/// Queues `text` as `reply` does, for a `flush` soon: the answers to what came together
+/// go out together. Sends at once when there is much.
+pub fn Server.pile(mut s: Server, i: u64, text: [u8]) needs { scootkit.sys.Sys } {
+    s.reply(i, text)
+    if s.conns[i].out.len() - s.conns[i].sent >= SOFT { s.flush(i) }
+}
+
+/// Sends what client `i` will take now.
+pub fn Server.flush(mut s: Server, i: u64) needs { scootkit.sys.Sys } {
+    while s.conns[i].sent < s.conns[i].out.len() {
+        let sent: i64 = try {
+            scootkit.sys.Sys.send(s.conns[i].fd, s.conns[i].out.view_range(s.conns[i].sent, s.conns[i].out.len()), scootkit.sys.MSG_NOSIGNAL)?
+        } catch { std.os.Errno { code } => 0 - code.to_i64() }
+        if sent > 0 {
+            s.conns[i].sent += sent.to_u64()
+            s.conns[i].took += sent.to_u64()
+        } else if sent == 0 - std.os.EAGAIN.to_i64() {
+            return
+        } else if sent != 0 - std.os.EINTR.to_i64() {
+            s.conns[i].dead = true
+            return
+        }
+    }
+    s.conns[i].out.clear()
+    s.conns[i].sent = 0
+}
+
+/// Gives back the room of long answers that are out; false when a client has yet to take one.
+pub fn Server.slim(mut s: Server) -> bool {
+    let all = true
+    for i in 0..s.conns.len() { if s.conns[i].out.cap() > KEPT { if s.behind(i) { all = false } else { s.conns[i].out = [] } } }
+    all
+}
+
+/// Whether client `i` still has answers to take.
+pub fn Server.behind(s: Server, i: u64) -> bool { s.conns[i].sent < s.conns[i].out.len() }
+
+/// Ends client `i` once it has sent and been sent everything.
+pub fn Server.settle(mut s: Server, i: u64) { if s.conns[i].ended && !s.behind(i) { s.conns[i].dead = true } }
+
+/// Whether anyone subscribed to `kind`.
+pub fn Server.wanted(s: Server, kind: u32) -> bool { s.conns.any { c => c.kinds & kind != 0 } }
+
+/// Sends `text` to every subscriber of `kind`. One that leaves more than
+/// `limits.behind` unread is dropped, and knows to ask again.
+pub fn Server.publish(mut s: Server, kind: u32, text: [u8]) needs { scootkit.sys.Sys } {
+    for i in 0..s.conns.len() {
+        if s.conns[i].kinds & kind == 0 || s.conns[i].dead { continue }
+        let full = s.behind(i)
+        s.reply(i, text)
+        // A full socket is tried again when `poll` says so, or before its reader is dropped.
+        if !full || s.conns[i].out.len() - s.conns[i].sent > s.limits.behind { s.flush(i) }
+        if s.conns[i].out.len() - s.conns[i].sent > s.limits.behind { s.conns[i].dead = true }
+    }
+}
+
+/// Closes the finished.
+pub fn Server.reap(mut s: Server) needs { std.os.Libc } {
+    let i = s.conns.len()
+    while i > 0 {
+        i -= 1
+        if s.conns[i].dead {
+            std.os.close_quiet(std.os.from_raw(s.conns[i].fd))
+            let _ = s.conns.try_remove(i)
+        }
+    }
+}

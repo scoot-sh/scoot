@@ -1,0 +1,49 @@
+/// The shapes a program can ask for: cursor-shape-v1's, by its numbers less 1.
+namespace scootcursor
+
+/// Which of Mocu's drawings it is, and what a theme may call it: its CSS name,
+/// then what X11's themes called it.
+struct Shape { drawing: u64, names: str }
+
+pub const COUNT: u32 = 36
+/// The arrow.
+pub const ARROW: u32 = 0
+
+const SHAPES: [Shape; 36] = [
+    Shape { drawing: 0, names: "default left_ptr arrow top_left_arrow left_arrow" },
+    Shape { drawing: 1, names: "context-menu" },
+    Shape { drawing: 2, names: "help question_arrow whats_this" },
+    Shape { drawing: 3, names: "pointer hand2 hand1 hand pointing_hand" },
+    Shape { drawing: 4, names: "progress left_ptr_watch half-busy" },
+    Shape { drawing: 5, names: "wait watch" },
+    Shape { drawing: 6, names: "cell plus" },
+    Shape { drawing: 7, names: "crosshair cross" },
+    Shape { drawing: 8, names: "text xterm ibeam" },
+    Shape { drawing: 9, names: "vertical-text" },
+    Shape { drawing: 10, names: "alias link" },
+    Shape { drawing: 11, names: "copy" },
+    Shape { drawing: 15, names: "move" },
+    Shape { drawing: 12, names: "no-drop circle" },
+    Shape { drawing: 13, names: "not-allowed crossed_circle forbidden" },
+    Shape { drawing: 14, names: "grab openhand fleur" },
+    Shape { drawing: 15, names: "grabbing closedhand" },
+    Shape { drawing: 16, names: "e-resize right_side" },
+    Shape { drawing: 17, names: "n-resize top_side" },
+    Shape { drawing: 18, names: "ne-resize top_right_corner" },
+    Shape { drawing: 19, names: "nw-resize top_left_corner" },
+    Shape { drawing: 20, names: "s-resize bottom_side" },
+    Shape { drawing: 21, names: "se-resize bottom_right_corner" },
+    Shape { drawing: 22, names: "sw-resize bottom_left_corner" },
+    Shape { drawing: 23, names: "w-resize left_side" },
+    Shape { drawing: 24, names: "ew-resize h_double_arrow size_hor" },
+    Shape { drawing: 25, names: "ns-resize v_double_arrow size_ver" },
+    Shape { drawing: 26, names: "nesw-resize fd_double_arrow size_bdiag" },
+    Shape { drawing: 27, names: "nwse-resize bd_double_arrow size_fdiag" },
+    Shape { drawing: 28, names: "col-resize split_h h_double_arrow sb_h_double_arrow" },
+    Shape { drawing: 29, names: "row-resize split_v v_double_arrow sb_v_double_arrow" },
+    Shape { drawing: 30, names: "all-scroll size_all" },
+    Shape { drawing: 31, names: "zoom-in" },
+    Shape { drawing: 32, names: "zoom-out" },
+    Shape { drawing: 33, names: "dnd-ask copy" },
+    Shape { drawing: 30, names: "all-resize move" },
+]

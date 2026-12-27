@@ -1,0 +1,80 @@
+// Made from xml/linux-drm-syncobj-v1.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.wp_linux_drm_syncobj_manager_v1
+
+pub const VERSION: u32 = 1
+pub const ERROR_SURFACE_EXISTS: u32 = 0
+pub const ERROR_INVALID_TIMELINE: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    GetSurface { id: u32, surface: scoot.wire.Ref }
+    ImportTimeline { id: u32, fd: i32 }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .GetSurface { id: m.fresh(body, table)?, surface: m.object(body, table, .WlSurface)? }
+        2 => .ImportTimeline { id: m.fresh(body, table)?, fd: m.descriptor(fds)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+namespace scoot.wp_linux_drm_syncobj_timeline_v1
+
+pub const VERSION: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+namespace scoot.wp_linux_drm_syncobj_surface_v1
+
+pub const VERSION: u32 = 1
+pub const ERROR_NO_SURFACE: u32 = 1
+pub const ERROR_UNSUPPORTED_BUFFER: u32 = 2
+pub const ERROR_NO_BUFFER: u32 = 3
+pub const ERROR_NO_ACQUIRE_POINT: u32 = 4
+pub const ERROR_NO_RELEASE_POINT: u32 = 5
+pub const ERROR_CONFLICTING_POINTS: u32 = 6
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    SetAcquirePoint { timeline: scoot.wire.Ref, point_hi: u32, point_lo: u32 }
+    SetReleasePoint { timeline: scoot.wire.Ref, point_hi: u32, point_lo: u32 }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .SetAcquirePoint { timeline: m.object(body, table, .WpLinuxDrmSyncobjTimelineV1)?, point_hi: m.uint(body)?, point_lo: m.uint(body)? }
+        2 => .SetReleasePoint { timeline: m.object(body, table, .WpLinuxDrmSyncobjTimelineV1)?, point_hi: m.uint(body)?, point_lo: m.uint(body)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}

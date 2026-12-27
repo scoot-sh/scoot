@@ -1,0 +1,120 @@
+/// How the tray opens an icon's menu, keeps it up to date and acts on its rows.
+/// See `tray.blood`, and `tray_menu.blood` for the menu itself.
+namespace scootbar.tray
+
+/// What is wanted to know of a row.
+const PROPERTIES: [str; 8] = ["type", "label", "enabled", "visible", "toggle-type", "toggle-state", "children-display", "icon-name"]
+
+/// Opens the menu of item `i`. False if it has none, or if it is not known who
+/// the item is.
+pub fn Tray.open_menu(mut t: Tray, mut c: dbus.Conn, i: u64) -> bool {
+    if t.items[i].menu.len() == 0 || t.items[i].owner.len() == 0 { return false }
+    t.menu = scootbar.tray_menu.Menu { open: true, item: t.items[i].num, service: t.items[i].service.clone(), path: t.items[i].menu.clone(), owner: t.items[i].owner.clone() }
+    t.about_to_show(mut c, 0)
+    t.ask_layout(mut c, 0)
+    t.changed(true)
+    true
+}
+
+/// Lets the program fill the submenu of row `id`.
+priv fn Tray.about_to_show(t: Tray, mut c: dbus.Conn, id: i32) {
+    if !t.menu.open { return }
+    c.call(t.menu.service, t.menu.path, scootbar.tray_menu.INTERFACE, "AboutToShow", "i", .None)
+    c.out.i32(id)
+    let _ = c.end()
+}
+
+pub fn Tray.ask_layout(mut t: Tray, mut c: dbus.Conn, parent: i32) {
+    if !t.menu.open { return }
+    c.call(t.menu.service, t.menu.path, scootbar.tray_menu.INTERFACE, "GetLayout", "iias", .Some(Ask.Layout(t.menu.item).token()))
+    c.out.i32(parent)
+    c.out.i32(dbus.menu.MAX_LEVELS.to_i32())
+    let names = c.out.array(4)
+    for p in PROPERTIES { c.out.text(p) }
+    c.out.close(names)
+    t.menu.parent = parent
+    // A submenu asked for leaves the whole menu still to be read.
+    let owed = parent != 0 && t.menu.asking.due() is .Some(_)
+    t.menu.asking.tried(c.now, c.end())
+    if owed { t.menu.asking.mark() }
+}
+
+/// The menu of item `num` was not sent, or cannot be read: one that never was
+/// there closes.
+pub fn Tray.menu_failed(mut t: Tray, num: u64) {
+    if !t.menu.open { return }
+    if t.menu.item != num { return }
+    t.menu.asking.failed()
+    if t.menu.rows.len() == 0 {
+        t.menu.open = false
+        t.changed(true)
+    }
+}
+
+pub fn Tray.laid_out(mut t: Tray, c: dbus.Conn, num: u64, e: dbus.Event) {
+    let d = c.text(e.m.body)
+    if !t.menu.open { return }
+    if t.menu.item != num || !c.is(e.m.sender, t.menu.owner) { return }
+    if dbus.menu.read(c.text(e.m.signature), d, mut t.rows) is .None { return t.menu_failed(num) }
+    t.menu.asking.answered()
+    let first = t.menu.rows.len() == 0
+    if t.menu.fill(t.menu.parent, t.rows, d) { t.changed(first) }
+}
+
+pub fn Tray.menu_signal(mut t: Tray, c: dbus.Conn, e: dbus.Event) {
+    if !t.menu.open { return }
+    if !c.is(e.m.sender, t.menu.owner) { return }
+    let laid = c.is(e.m.member, "LayoutUpdated") && dbus.menu.read_updated(c.text(e.m.signature), c.text(e.m.body)) is .Some(_)
+    if laid || c.is(e.m.member, "ItemsPropertiesUpdated") && c.is(e.m.signature, "a(ia{sv})a(ias)") { t.menu.asking.mark() }
+}
+
+/// Item `old` has another owner, and with it another number.
+pub fn Tray.moved_menu(mut t: Tray, old: u64, num: u64, owner: [u8]) {
+    if !t.menu.open { return }
+    if t.menu.item != old { return }
+    t.menu.item = num
+    t.menu.owner = owner.to_vec()
+    t.menu.asking = t.menu.asking.anew()
+}
+
+/// Clicks the row `id` of those shown, which closes the menu.
+pub fn Tray.menu_select(mut t: Tray, mut c: dbus.Conn, id: i64) -> bool {
+    if !t.menu.open { return false }
+    let .Some(i) = t.menu.find(id) else { return false }
+    if !t.menu.alive(i) || t.menu.opens(i) { return false }
+    c.call(t.menu.service, t.menu.path, scootbar.tray_menu.INTERFACE, "Event", "isvu", .None)
+    c.out.i32(t.menu.rows[i].id)
+    c.out.text("clicked")
+    c.out.variant("i")
+    c.out.i32(0)
+    c.out.u32(0)
+    let _ = c.end()
+    t.menu.open = false
+    t.changed(true)
+    true
+}
+
+/// Goes into the submenu of row `id`, or asks for it if it was not sent.
+pub fn Tray.menu_drill(mut t: Tray, mut c: dbus.Conn, id: i64) -> bool {
+    if !t.menu.open { return false }
+    let .Some(i) = t.menu.find(id) else { return false }
+    if !t.menu.alive(i) || !t.menu.opens(i) { return false }
+    let row = t.menu.rows[i].id
+    if t.menu.filled(i) {
+        t.menu.trail.push(row)
+        t.changed(true)
+        return true
+    }
+    if t.menu.asking.is_out() { return false }
+    t.about_to_show(mut c, row)
+    t.ask_layout(mut c, row)
+    true
+}
+
+/// Leaves a submenu, or closes the menu.
+pub fn Tray.menu_back(mut t: Tray) -> bool {
+    if !t.menu.open { return false }
+    if t.menu.trail.try_pop() is .None { t.menu.open = false }
+    t.changed(true)
+    true
+}

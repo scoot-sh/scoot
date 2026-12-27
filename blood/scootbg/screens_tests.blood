@@ -1,0 +1,623 @@
+/// A compositor for the tests of the daemon: outputs that come and go, workspaces,
+/// and surfaces. It says in `wrong` what no app may ask of it, and keeps what each
+/// output shows as a screen would: only what is said to have changed does.
+namespace scootbg
+
+@derive(Copy, Eq)
+enum Is { Free, Display, Registry, Compositor, Shm, Layers, Viewporter, Pixels, Fractions, Spaces, Output, Surface, Region, Pool, Buffer, Layer, Viewport, Fraction, Frame, Quiet }
+
+priv const OFFERS: [(str, u32, Is); 7] = [("wl_compositor", 6, .Compositor), ("wl_shm", 1, .Shm), ("zwlr_layer_shell_v1", 4, .Layers), ("wp_viewporter", 1, .Viewporter), ("wp_single_pixel_buffer_manager_v1", 1, .Pixels), ("wp_fractional_scale_manager_v1", 1, .Fractions), ("ext_workspace_manager_v1", 1, .Spaces)]
+/// The registry's name for the workspaces, and where outputs' names begin.
+priv const SPACES: u32 = 7
+priv const OUTPUTS: u32 = 100
+
+struct Desk {
+    number: u32
+    name: str
+    object: u32 = 0
+    size: Size
+    /// In 120ths.
+    part: u32
+    turned: bool = false
+    /// How often its surface was closed.
+    closed: u64 = 0
+    /// The sizes and scales it had before.
+    past: Vec<(Size, u32)> = []
+}
+
+struct Glass {
+    /// The sizes that were agreed to before.
+    were: Vec<Size> = []
+    /// What it shows is as large as it is.
+    fits: bool = true
+    desk: u32
+    surface: u32
+    layer: u32 = 0
+    viewport: u32 = 0
+    fraction: u32 = 0
+    /// Its anchor, zone and keys were said, and that it takes no clicks.
+    said: [bool; 4] = [false; 4]
+    begun: bool = false
+    owed: bool = false
+    told: Vec<(u32, Size)> = []
+    agreed: Option<Size> = .None
+    /// For the next commit.
+    next: Option<u32> = .None
+    stretch: Option<Size> = .None
+    factor: u32 = 1
+    areas: Vec<Area> = []
+    asked: Vec<u32> = []
+    frames: Vec<u32> = []
+    /// The buffer on it, and what it shows.
+    paper: u32 = 0
+    size: Size = Size { w: 0, h: 0 }
+    px: Vec<u8> = []
+}
+
+@derive(Copy)
+priv struct Paper { id: u32, file: i32, at: u64, size: Size, pixel: [u8; 4] }
+
+@derive(Copy)
+priv struct Pool { id: u32, file: i32, bytes: u64, gone: bool }
+
+struct Room { id: u32 = 0, name: str, on: bool }
+
+struct Bunch { id: u32 = 0, desk: u32, list: Vec<Room> }
+
+struct Screens {
+    wire: scootkit.wire.Wire
+    things: Vec<Is>
+    /// What it has, of `OFFERS`, and the version of its outputs.
+    has: [bool; 7]
+    version: u32
+    desks: Vec<Desk> = []
+    glasses: Vec<Glass> = []
+    groups: Vec<Bunch> = []
+    manager: u32 = 0
+    /// There were workspaces once.
+    lost: bool = false
+    /// Workspaces and groups that are gone, and not let go of yet.
+    leaving: Vec<u32> = []
+    /// Surfaces that were closed.
+    closing: Vec<u32> = []
+    /// The output whose closed surface went last, with nothing asked since; or 0.
+    crossed: u32 = 0
+    papers: Vec<Paper> = []
+    pools: Vec<Pool> = []
+    came: u32 = OUTPUTS
+    serial: u32 = 10
+    theirs: u32 = 0xff000000
+    /// How many requests came.
+    asked: u64 = 0
+    wrong: str = ""
+}
+
+fn Screens.new(socket: i32, has: [bool; 7], version: u32) -> Screens {
+    let c = Screens { wire: scootkit.wire.Wire.new(socket), things: [.Free, .Display], has, version }
+    c.wire.keep()
+    c
+}
+
+fn Screens.fail(mut c: Screens, why: str) { if c.wrong == "" { c.wrong = why.clone() } }
+
+fn Screens.say(mut c: Screens, object: u32, opcode: u32, words: [u32]) {
+    c.wire.begin(object, opcode)
+    for x in words { c.wire.uint(x) }
+    c.wire.end()
+}
+
+priv fn Screens.name(mut c: Screens, object: u32, opcode: u32, text: str) {
+    c.wire.begin(object, opcode)
+    c.wire.text(std.bytes.of_str(text))
+    c.wire.end()
+}
+
+priv fn Screens.offer(mut c: Screens, number: u32, what: str, version: u32) {
+    c.wire.begin(2, 0)
+    c.wire.uint(number)
+    c.wire.text(std.bytes.of_str(what))
+    c.wire.uint(version)
+    c.wire.end()
+}
+
+fn Screens.is(c: Screens, id: u32) -> Is { if id.to_u64() < c.things.len() { c.things[id.to_u64()] } else { .Free } }
+
+fn Screens.count(c: Screens, what: Is) -> u64 {
+    let n: u64 = 0
+    for x in c.things { if x == what { n += 1 } }
+    n
+}
+
+priv fn Screens.made(mut c: Screens, id: u32, what: Is) {
+    while c.things.len() <= id.to_u64() { c.things.push(.Free) }
+    if c.things[id.to_u64()] != .Free { c.fail("${id} is used twice") }
+    c.things[id.to_u64()] = what
+}
+
+priv fn Screens.freed(mut c: Screens, id: u32) {
+    c.things[id.to_u64()] = .Free
+    c.say(1, 1, [id])
+}
+
+fn Screens.flush(mut c: Screens) needs { std.os.Libc, scootkit.sys.Sys } { c.wire.flush() catch { scootkit.wire.Lost { why } => c.fail(why) } }
+
+/// Does what was asked.
+fn Screens.obey(mut c: Screens) needs { std.os.Libc, scootkit.sys.Sys } {
+    while c.wrong == "" {
+        let ready = std.os.poll_batch(c.wire.socket, 1)
+        if (std.os.Libc.poll(mut ready, std.ffi.CNfds.from_u64(1), 0) ?? 0) != 1 { break }
+        c.wire.fill() catch { scootkit.wire.Lost { why } => { c.fail(why); return } }
+        loop {
+            let found = c.wire.next() catch { scootkit.wire.Lost { why } => { c.fail(why); return } }
+            let .Some(e) = found else { break }
+            c.asked += 1
+            c.request(e)
+        }
+    }
+    c.flush()
+}
+
+fn Screens.glass(c: Screens, desk: u32) -> Option<u64> { c.glasses.find_index({ g => g.desk == desk }) }
+priv fn Screens.of(c: Screens, surface: u32) -> Option<u64> { c.glasses.find_index({ g => g.surface == surface }) }
+
+priv fn Screens.request(mut c: Screens, e: scootkit.wire.Event) needs { std.os.Libc, scootkit.sys.Sys } {
+    let w: [u32; 6] = [0; 6]
+    for i: u64 in 0..6 { w[i] = c.wire.word(e, i) }
+    let (id, op) = (e.object, e.opcode)
+    if id >= 0xff000000 {
+        // Of a manager that is gone all may be let go of.
+        if c.lost { return }
+        let .Some(i) = c.leaving.find_index({ x => x == id }) else { return c.fail("a workspace or group is let go of that is there") }
+        let _ = c.leaving.try_remove(i)
+        return
+    }
+    match c.is(id) {
+        .Display => if op == 0 {
+            c.crossed = 0
+            c.made(w[0], .Quiet)
+            c.say(w[0], 0, [0])
+            c.freed(w[0])
+        } else {
+            c.made(w[0], .Registry)
+            for i in 0..OFFERS.len() { if c.has[i] { c.offer(i.to_u32() + 1, OFFERS[i].0, OFFERS[i].1) } }
+            for i in 0..c.desks.len() { c.offer(c.desks[i].number, "wl_output", c.version) }
+        }
+        .Registry => c.bind(e)
+        .Compositor => if op == 0 {
+            c.made(w[0], .Surface)
+            c.glasses.push(Glass { desk: 0, surface: w[0] })
+        } else { c.made(w[0], .Region) }
+        .Region => if op == 0 { c.freed(id) } else { c.fail("a region is not empty") }
+        .Shm => {
+            c.made(w[0], .Pool)
+            let file = c.wire.descriptor()
+            if file < 0 { c.fail("no memory came with a pool") }
+            c.pools.push(Pool { id: w[0], file, bytes: w[1].to_u64(), gone: false })
+        }
+        .Pool => {
+            let .Some(i) = c.pools.find_index({ p => p.id == id && !p.gone }) else { return c.fail("a pool is not known") }
+            if op == 0 {
+                c.made(w[0], .Buffer)
+                let p = c.pools[i]
+                if w[4] != w[2] * 4 || w[5] != 1 { c.fail("a buffer has a wrong stride or format") }
+                if w[2] == 0 || w[3] == 0 || w[1].to_u64() + w[4].to_u64() * w[3].to_u64() > p.bytes { c.fail("a buffer does not lie in its pool") }
+                c.papers.push(Paper { id: w[0], file: p.file, at: w[1].to_u64(), size: Size { w: w[2], h: w[3] }, pixel: [0; 4] })
+            } else if op == 1 {
+                c.pools[i].gone = true
+                c.freed(id)
+                c.tidy()
+            } else { c.fail("a pool is asked for something else") }
+        }
+        .Buffer => {
+            if op != 0 { c.fail("a buffer is asked for something else") }
+            c.papers.retain({ p => p.id != id })
+            for g in mut c.glasses {
+                if g.paper == id { g.paper = 0 }
+                if g.next == .Some(id) { g.next = .Some(0xffffffff) }
+            }
+            c.freed(id)
+            c.tidy()
+        }
+        .Pixels => {
+            c.made(w[0], .Buffer)
+            c.papers.push(Paper { id: w[0], file: -1, at: 0, size: Size { w: 1, h: 1 }, pixel: [top(w[3]), top(w[2]), top(w[1]), top(w[4])] })
+        }
+        .Viewporter => {
+            c.made(w[0], .Viewport)
+            if c.of(w[1]) is .Some(i) { c.glasses[i].viewport = w[0] } else { c.fail("a viewport of no surface") }
+        }
+        .Fractions => {
+            c.made(w[0], .Fraction)
+            if c.of(w[1]) is .Some(i) { c.glasses[i].fraction = w[0] } else { c.fail("a scale of no surface") }
+        }
+        .Viewport => {
+            let .Some(i) = c.glasses.find_index({ g => g.viewport == id }) else { return c.fail("a viewport outlives its surface") }
+            if op == 0 {
+                c.glasses[i].viewport = 0
+                c.freed(id)
+            } else if op == 2 { c.glasses[i].stretch = .Some(Size { w: w[0], h: w[1] }) } else { c.fail("a viewport is asked for something else") }
+        }
+        .Fraction => {
+            if op != 0 { c.fail("a scale is asked for something else") }
+            for g in mut c.glasses { if g.fraction == id { g.fraction = 0 } }
+            c.freed(id)
+        }
+        .Layers => c.layer_made(e, w[0], w[1], w[2], w[3])
+        .Layer => c.layer(id, op, w)
+        .Surface => c.surface(id, op, w)
+        .Output => {
+            for d in mut c.desks { if d.object == id { d.object = 0 } }
+            c.freed(id)
+        }
+        _ => c.fail("request ${op} of nothing, number ${id}")
+    }
+}
+
+/// The highest byte of a color's part.
+priv fn top(x: u32) -> u8 { (x >> 24).to_u8() }
+
+/// Lets go of the memory that nobody uses.
+priv fn Screens.tidy(mut c: Screens) needs { std.os.Libc } {
+    let i = c.pools.len()
+    while i > 0 {
+        i -= 1
+        let p = c.pools[i]
+        if !p.gone || c.papers.any({ x => x.file == p.file }) { continue }
+        std.os.close_quiet(std.os.from_raw(p.file))
+        let _ = c.pools.try_remove(i)
+    }
+}
+
+/// Lets go of all of it.
+fn Screens.end(mut c: Screens) needs { std.os.Libc } {
+    c.papers.clear()
+    for p in mut c.pools { p.gone = true }
+    c.tidy()
+    std.os.close_quiet(std.os.from_raw(c.wire.socket))
+}
+
+priv fn Screens.bind(mut c: Screens, e: scootkit.wire.Event) {
+    let number = c.wire.word(e, 0)
+    let at = c.wire.after(e, 1)
+    let (version, id) = (c.wire.word(e, at), c.wire.word(e, at + 1))
+    if number <= OUTPUTS {
+        let (_, most, what) = OFFERS[number.to_u64() - 1]
+        if number == SPACES && c.lost {
+            // It was asked for before that was heard.
+            c.made(id, .Quiet)
+            return
+        }
+        if version > most || !c.has[number.to_u64() - 1] { c.fail("something is asked for that is not offered") }
+        c.made(id, what)
+        if what == .Spaces { c.manager = id; c.tell_spaces() }
+        return
+    }
+    if version != c.version { c.fail("an output is asked for in another version") }
+    c.made(id, .Output)
+    let .Some(i) = c.desks.find_index({ d => d.number == number }) else { return }
+    c.desks[i].object = id
+    c.describe(i)
+    if c.version >= 4 {
+        let name = c.desks[i].name.clone()
+        c.name(id, 4, name)
+    }
+    if c.version >= 2 { c.say(id, 2, []) }
+    // Which workspace it shows can only be said now.
+    if c.manager != 0 { for g in c.groups.clone() { if g.desk == number { c.say(g.id, 1, [id]) } }; c.say(c.manager, 2, []) }
+}
+
+/// The scale that windows are told, whole.
+fn Desk.whole(d: Desk) -> u32 { (d.part + 119) / 120 }
+
+/// Its size as the desktop has it.
+fn Desk.logical(d: Desk) -> Size { Size { w: (d.size.w * 120 + d.part / 2) / d.part, h: (d.size.h * 120 + d.part / 2) / d.part } }
+
+/// What an output is, but for its name.
+priv fn Screens.describe(mut c: Screens, i: u64) {
+    let d = c.desks[i].clone()
+    c.wire.begin(d.object, 0)
+    for x in [0u32, 0, 300, 200, 0] { c.wire.uint(x) }
+    c.wire.text(b"maker")
+    c.wire.text(b"model")
+    c.wire.uint(if d.turned { 1 } else { 0 })
+    c.wire.end()
+    let (w, h) = if d.turned { (d.size.h, d.size.w) } else { (d.size.w, d.size.h) }
+    c.say(d.object, 1, [1, w, h, 60000])
+    c.say(d.object, 1, [2, 9, 9, 60000])
+    if c.version >= 2 { c.say(d.object, 3, [d.whole()]) }
+}
+
+fn Screens.plug(mut c: Screens, name: str, size: Size, part: u32, turned: bool) -> u32 {
+    c.came += 1
+    let number = c.came
+    c.desks.push(Desk { number, name: name.clone(), size, part, turned })
+    let version = c.version
+    if c.things.len() > 2 { c.offer(number, "wl_output", version) }
+    number
+}
+
+fn Screens.unplug(mut c: Screens, i: u64) {
+    let number = c.desks[i].number
+    if c.manager != 0 { for g in c.groups.clone() { if g.desk == number && c.desks[i].object != 0 { c.say(g.id, 2, [c.desks[i].object]) } } }
+    for g in mut c.groups { if g.desk == number { g.desk = 0 } }
+    c.say(2, 1, [number])
+    let _ = c.desks.try_remove(i)
+    if c.manager != 0 { c.say(c.manager, 2, []) }
+}
+
+/// The output has another size or scale, and its surface is told.
+fn Screens.resize(mut c: Screens, i: u64, size: Size, part: u32) {
+    c.desks[i].past.push((c.desks[i].size, c.desks[i].part))
+    c.desks[i].size = size
+    c.desks[i].part = part
+    let d = c.desks[i].clone()
+    if d.object != 0 {
+        c.describe(i)
+        if c.version >= 2 { c.say(d.object, 2, []) }
+    }
+    if c.glass(d.number) is .Some(g) {
+        c.tell_scale(g)
+        if c.glasses[g].begun { c.glasses[g].owed = true }
+    }
+}
+
+priv fn Screens.tell_scale(mut c: Screens, g: u64) {
+    let .Some(d) = c.desks.find_index({ d => d.number == c.glasses[g].desk }) else { return }
+    let (part, whole) = (c.desks[d].part, c.desks[d].whole())
+    if c.glasses[g].fraction != 0 { c.say(c.glasses[g].fraction, 0, [part]) }
+    c.say(c.glasses[g].surface, 2, [whole])
+}
+
+/// Tells a surface its size.
+fn Screens.configure(mut c: Screens, g: u64) {
+    c.glasses[g].owed = false
+    let .Some(d) = c.desks.find_index({ d => d.number == c.glasses[g].desk }) else { return }
+    let size = c.desks[d].logical()
+    c.serial += 1
+    let serial = c.serial
+    c.glasses[g].told.push((serial, size))
+    c.say(c.glasses[g].layer, 0, [serial, size.w, size.h])
+}
+
+/// Closes the surface of an output.
+fn Screens.shut(mut c: Screens, g: u64) {
+    for d in mut c.desks { if d.number == c.glasses[g].desk { d.closed += 1 } }
+    c.glasses[g].owed = false
+    c.closing.push(c.glasses[g].surface)
+    c.say(c.glasses[g].layer, 1, [])
+}
+
+/// Says that every frame was shown.
+fn Screens.show_frames(mut c: Screens) {
+    for i in 0..c.glasses.len() {
+        let frames = std.mem.take(mut c.glasses[i].frames)
+        for f in frames {
+            c.say(f, 0, [5])
+            c.freed(f)
+        }
+    }
+}
+
+priv fn Screens.layer_made(mut c: Screens, e: scootkit.wire.Event, id: u32, surface: u32, output: u32, layer: u32) {
+    c.made(id, .Layer)
+    let .Some(i) = c.of(surface) else { return c.fail("a layer of no surface") }
+    if layer != 0 { c.fail("the wallpaper is not in the background") }
+    if !c.wire.bytes(e, 4).eq(b"wallpaper\x00") { c.fail("the wallpaper has another name") }
+    c.glasses[i].layer = id
+    // An output that has just gone may still be asked for.
+    if c.desks.find_index({ d => d.object == output }) is .Some(d) {
+        if c.glass(c.desks[d].number) is .Some(_) { c.fail("two surfaces on an output") }
+        c.glasses[i].desk = c.desks[d].number
+        if c.crossed == c.desks[d].number {
+            // It was cleared before the closing was heard of, which then counts for nothing.
+            c.desks[d].closed -= 1
+            c.crossed = 0
+        }
+        c.tell_scale(i)
+    }
+}
+
+priv fn Screens.layer(mut c: Screens, id: u32, op: u32, w: [u32]) {
+    let .Some(i) = c.glasses.find_index({ g => g.layer == id }) else { return c.fail("a layer outlives its surface") }
+    match op {
+        1 => { c.glasses[i].said[0] = w[0] == 15 }
+        2 => { c.glasses[i].said[1] = w[0] == 0xffffffff }
+        4 => { c.glasses[i].said[2] = w[0] == 0 }
+        6 => {
+            let .Some(k) = c.glasses[i].told.find_index({ t => t.0 == w[0] }) else { return c.fail("a size is agreed to that was not told") }
+            if c.glasses[i].agreed is .Some(before) { c.glasses[i].were.push(before) }
+            c.glasses[i].agreed = .Some(c.glasses[i].told[k].1)
+            for _ in 0..k + 1 { let _ = c.glasses[i].told.try_remove(0) }
+        }
+        7 => {
+            c.glasses[i].layer = 0
+            c.freed(id)
+        }
+        _ => c.fail("a layer is asked for something else")
+    }
+}
+
+priv fn Screens.surface(mut c: Screens, id: u32, op: u32, w: [u32]) needs { std.os.Libc } {
+    let .Some(i) = c.of(id) else { return c.fail("no such surface") }
+    match op {
+        0 => {
+            let g = c.glasses[i].clone()
+            if g.layer != 0 || g.viewport != 0 || g.fraction != 0 { c.fail("a surface goes before what is part of it") }
+            for f in g.frames { c.freed(f) }
+            for f in g.asked { c.freed(f) }
+            let _ = c.glasses.try_remove(i)
+            if c.closing.contains(id) { c.crossed = g.desk }
+            c.closing.retain({ x => x != id })
+            c.freed(id)
+        }
+        1 => { c.glasses[i].next = .Some(w[0]) }
+        3 => {
+            c.made(w[0], .Frame)
+            c.glasses[i].asked.push(w[0])
+        }
+        5 => {
+            if c.is(w[0]) != .Region { c.fail("what takes clicks is no region") }
+            c.glasses[i].said[3] = true
+        }
+        6 => c.commit(i)
+        8 => { c.glasses[i].factor = w[0] }
+        9 => c.glasses[i].areas.push(Area { x: w[0], y: w[1], w: w[2], h: w[3] })
+        _ => c.fail("a surface is asked for something else")
+    }
+}
+
+priv fn Screens.commit(mut c: Screens, i: u64) needs { std.os.Libc } {
+    let g = c.glasses[i].clone()
+    if g.layer == 0 { return c.fail("a surface without a layer is shown") }
+    let asked = std.mem.take(mut c.glasses[i].asked)
+    for f in asked { c.glasses[i].frames.push(f) }
+    if !g.begun {
+        if g.said != [true; 4] { c.fail("the first commit comes before all is said: ${g.said[0]} ${g.said[1]} ${g.said[2]} ${g.said[3]}") }
+        if g.next is .Some(_) { c.fail("something is shown before there is a size") }
+        c.glasses[i].begun = true
+        c.glasses[i].owed = true
+        return
+    }
+    let .Some(next) = g.next else { return }
+    c.glasses[i].next = .None
+    c.glasses[i].areas.clear()
+    let .Some(size) = g.agreed else { return c.fail("something is shown before a size is agreed to") }
+    let .Some(k) = c.papers.find_index({ p => p.id == next }) else { return c.fail("a buffer is shown that is gone") }
+    let p = c.papers[k]
+    let fits = if g.viewport != 0 { g.stretch == .Some(size) } else { p.size == Size { w: size.w * g.factor, h: size.h * g.factor } }
+    // A frame of a way in may still be of a size it had: it was drawn before.
+    let late = g.asked.len() > 0 && g.were.any({ s => if g.viewport != 0 { g.stretch == .Some(s) } else { p.size == Size { w: s.w * g.factor, h: s.h * g.factor } } })
+    if !fits && !late { c.fail("a picture has another size than the surface") }
+    c.glasses[i].fits = fits
+    let px: Vec<u8> = if p.file < 0 { p.pixel.to_vec() } else {
+        let all = std.Vec.zeroed_u8(p.size.w.to_u64() * p.size.h.to_u64() * 4)
+        let _ = std.os.Libc.pread(p.file, mut all, p.at.to_i64()) ?? 0
+        all
+    }
+    // Of a picture of another size nothing stays.
+    let seen = if g.size == p.size { g.px.clone() } else { px.clone() }
+    let wide = p.size.w.to_u64()
+    for a in g.areas {
+        let (right, low) = (std.num.min(a.x.to_u64() + a.w.to_u64(), wide), std.num.min(a.y.to_u64() + a.h.to_u64(), p.size.h.to_u64()))
+        for y in a.y.to_u64()..std.num.max(low, a.y.to_u64()) { for at in (y * wide + a.x.to_u64()) * 4..(y * wide + std.num.max(right, a.x.to_u64())) * 4 { seen[at] = px[at] } }
+    }
+    if g.areas.len() == 0 { c.fail("nothing is said to have changed") }
+    if !seen.view_of().eq(px) { c.fail("something changed that was not said") }
+    if g.paper != 0 && g.paper != next { if c.papers.any({ x => x.id == g.paper && x.file >= 0 }) { c.say(g.paper, 0, []) } }
+    c.glasses[i].paper = next
+    c.glasses[i].size = p.size
+    c.glasses[i].px = px
+}
+
+priv fn Screens.their(mut c: Screens) -> u32 {
+    c.theirs += 1
+    c.theirs - 1
+}
+
+/// A group of workspaces, told if there is somebody to tell.
+fn Screens.group(mut c: Screens, desk: u32, names: [str]) {
+    let g = Bunch { desk, list: [] }
+    for i in 0..names.len() { g.list.push(Room { name: names[i].clone(), on: i == 0 }) }
+    c.groups.push(g)
+    if c.manager != 0 {
+        c.tell_group(c.groups.len() - 1)
+        c.say(c.manager, 2, [])
+    }
+}
+
+priv fn Screens.tell_spaces(mut c: Screens) {
+    for i in 0..c.groups.len() { c.tell_group(i) }
+    c.say(c.manager, 2, [])
+}
+
+priv fn Screens.tell_group(mut c: Screens, i: u64) {
+    let group = c.their()
+    c.groups[i].id = group
+    c.say(c.manager, 0, [group])
+    c.say(group, 0, [0])
+    for d in c.desks.clone() { if d.number == c.groups[i].desk && d.object != 0 { c.say(group, 1, [d.object]) } }
+    for k in 0..c.groups[i].list.len() {
+        let id = c.their()
+        c.groups[i].list[k].id = id
+        let s = c.groups[i].list[k].clone()
+        c.say(c.manager, 1, [id])
+        c.name(id, 1, s.name)
+        c.say(id, 3, [if s.on { 1 } else { 0 }])
+        c.say(group, 3, [id])
+    }
+}
+
+/// Goes to workspace `to` of group `i`; to none, if that is not one.
+fn Screens.go(mut c: Screens, i: u64, to: u64) {
+    for k in 0..c.groups[i].list.len() {
+        let on = k == to
+        if c.groups[i].list[k].on == on { continue }
+        c.groups[i].list[k].on = on
+        // Another bit is none of the wallpaper's business.
+        if c.manager != 0 { c.say(c.groups[i].list[k].id, 3, [if on { 1 } else { 4 }]) }
+    }
+    if c.manager != 0 { c.say(c.manager, 2, []) }
+}
+
+/// Moves a workspace to another group, where it is not shown.
+fn Screens.carry(mut c: Screens, from: u64, k: u64, to: u64) {
+    let s = c.groups[from].list[k].clone()
+    let _ = c.groups[from].list.try_remove(k)
+    if c.manager != 0 {
+        c.say(c.groups[from].id, 4, [s.id])
+        c.say(c.groups[to].id, 3, [s.id])
+        c.say(s.id, 3, [0])
+        c.say(c.manager, 2, [])
+    }
+    s.on = false
+    c.groups[to].list.push(s)
+}
+
+/// Two groups change places.
+fn Screens.swap(mut c: Screens, a: u64, b: u64) {
+    let (x, y) = (c.groups[a].desk, c.groups[b].desk)
+    c.groups[a].desk = y
+    c.groups[b].desk = x
+    if c.manager == 0 { return }
+    for d in c.desks.clone() {
+        if d.object == 0 { continue }
+        if d.number == x { c.say(c.groups[a].id, 2, [d.object]); c.say(c.groups[b].id, 1, [d.object]) }
+        if d.number == y { c.say(c.groups[b].id, 2, [d.object]); c.say(c.groups[a].id, 1, [d.object]) }
+    }
+    c.say(c.manager, 2, [])
+}
+
+/// Workspace `k` of group `i` is gone; with none left, so is the group.
+fn Screens.drop_space(mut c: Screens, i: u64, k: u64) {
+    let s = c.groups[i].list[k].clone()
+    let _ = c.groups[i].list.try_remove(k)
+    if c.manager != 0 {
+        c.say(s.id, 5, [])
+        c.leaving.push(s.id)
+    }
+    if c.groups[i].list.len() == 0 {
+        if c.manager != 0 {
+            c.say(c.groups[i].id, 5, [])
+            c.leaving.push(c.groups[i].id)
+        }
+        let _ = c.groups.try_remove(i)
+    }
+    if c.manager != 0 { c.say(c.manager, 2, []) }
+}
+
+/// There are no workspaces any more.
+fn Screens.lose_spaces(mut c: Screens) {
+    if !c.has[SPACES.to_u64() - 1] { return }
+    c.has[SPACES.to_u64() - 1] = false
+    c.lost = true
+    c.manager = 0
+    c.leaving.clear()
+    c.say(2, 1, [SPACES])
+}
+
+/// The workspace that an output shows, as the daemon was told.
+fn Screens.shown_space(c: Screens, desk: u32) -> Option<str> {
+    if c.manager == 0 { return .None }
+    for g in c.groups { if g.desk == desk { for s in g.list { if s.on { return .Some(s.name.clone()) } } } }
+    .None
+}

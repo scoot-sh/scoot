@@ -1,0 +1,225 @@
+/// Makes `Json` and `Word` for a type while it is compiled.
+namespace ipc
+
+@budget(max_steps: 8_000_000)
+pub fn derive_word(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try { word_plan(s)? } catch { std.meta.Refused { field, reason } => .Refuse { field, reason } }
+}
+
+@budget(max_steps: 40_000_000)
+pub fn derive_json(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try { json_plan(s)? } catch { std.meta.Refused { field, reason } => .Refuse { field, reason } }
+}
+
+/// FocusColumn is focus_column.
+priv fn snake(name: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for c in std.bytes.of_str(name) {
+        let big = c >= 'A' && c <= 'Z'
+        if big && out.len() > 0 { out.push_byte('_') }
+        out.push_byte(if big { c + 32 } else { c })
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+priv fn plain(name: str, body: std.meta.Expr) -> std.meta.ImplFn { std.meta.ImplFn { name: name.clone(), overflow: .Default, body } }
+
+priv fn word_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let b = std.meta.builder(s)
+    let (opt, same) = (std.meta.declared_use(s, "std.Option")?, std.meta.declared_use(s, "ipc.same")?)
+    let x = std.meta.param(mut b, 0)
+    let all = s.variants()
+    if all.len() == 0 { fail std.meta.Refused { field: "", reason: "only an enum has words" } }
+    let words: Vec<std.meta.Expr> = []
+    let names: Vec<std.meta.MatchArm> = []
+    let places: Vec<std.meta.MatchArm> = []
+    let found = quote { $(opt).None {} }
+    // The first is asked for first, so the last is wrapped first.
+    for back in 0..all.len() {
+        let i = all.len() - 1 - back
+        let word = snake(all[i].name)
+        let place = std.meta.u64_lit(mut b, i)
+        found = quote { if $same($x, $word) { $(opt).Some { value: $place } } else { $found } }
+    }
+    for i in 0..all.len() {
+        let word = snake(all[i].name)
+        words.push(quote { $word })
+        let pat = std.meta.variant_bind_pat(mut b, s.target, all[i].name, "", [])
+        names.push(std.meta.arm(mut b, pat, quote { $word }))
+        if all[i].fields.len() == 0 {
+            let made = std.meta.enum_unit(mut b, s.target, all[i].name)
+            let at = std.meta.push_pat(mut b, .U64 { value: i })
+            places.push(std.meta.arm(mut b, at, quote { $(opt).Some { value: $made } }))
+        }
+    }
+    let rest = std.meta.wild_pat(mut b)
+    places.push(std.meta.arm(mut b, rest, quote { $(opt).None {} }))
+    let bodies = [quote { match $x { ..$names } }, quote { [..$words] }, found, quote { match $x { ..$places } }]
+    std.meta.emit(b, [plain("name", bodies[0]), plain("words", bodies[1]), plain("find", bodies[2]), plain("at", bodies[3])])
+}
+
+/// What the makers below share.
+priv struct Kit {
+    trait_def: std.meta.Def
+    target: std.meta.Def
+    opt: std.meta.Def
+    /// The type's name as Rust knows it.
+    name: str
+}
+
+/// What is built: the type itself, or one variant of it.
+priv enum Made { Struct, Variant(str) }
+
+priv fn json_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    std.meta.check_target_non_linear(s)?
+    let b = std.meta.builder(s)
+    let info = std.meta.def_info(s, s.target)
+    let parts = info.name.split(".")
+    let k = Kit { trait_def: s.trait_def, target: s.target, opt: std.meta.declared_use(s, "std.Option")?, name: parts[parts.len() - 1].clone() }
+    let header = std.meta.def_attrs(s, s.target)
+    let tag = std.meta.attr_str(header, "tag", "")?
+    let (x, out) = (std.meta.param(mut b, 0), std.meta.param(mut b, 1))
+    let (node, skip, says) = (std.meta.param(mut b, 0), std.meta.param(mut b, 1), std.meta.param(mut b, 2))
+    match info.shape {
+        .Struct { fields, .. } => {
+            let read = reader(mut b, s, k, .Struct, fields, "struct ${k.name}", quote { $skip })?
+            let values: Vec<std.meta.Expr> = []
+            for f in fields { values.push(quote { $x.$(f.name) }) }
+            let members = writer(mut b, s, fields, values, out)?
+            std.meta.emit(b, [whole(mut b, s, x, out)?, plain("members", members), plain("read", read)])
+        }
+        .Enum { variants, .. } => {
+            if tag == "" {
+                for v in variants { if v.fields.len() > 0 { fail std.meta.Refused { field: v.name.clone(), reason: "a variant that holds something needs a `tag` on the enum" } } }
+                let (put_word, one_of) = (std.meta.declared_use(s, "ipc.put_word")?, std.meta.declared_use(s, "ipc.one_of")?)
+                return std.meta.emit(b, [plain("put", quote { $put_word(mut $out, $x) }), plain("read", quote { $one_of($node)? })])
+            }
+            let inner = std.meta.attr_bool(header, "inner")?
+            let (put_text, tagged, no_more) = (std.meta.declared_use(s, "ipc.put_text")?, std.meta.declared_use(s, "ipc.tagged")?, std.meta.declared_use(s, "ipc.no_more")?)
+            let writes: Vec<std.meta.MatchArm> = []
+            let reads: Vec<std.meta.MatchArm> = []
+            for i in 0..variants.len() {
+                let v = variants[i]
+                let word = snake(v.name)
+                let past = quote { $skip + 1 }
+                let values: Vec<std.meta.Expr> = []
+                for f in v.fields { values.push(std.meta.local(mut b, "v_${f.name}")) }
+                let (written, read) = if v.fields.len() == 0 {
+                    let made = std.meta.enum_unit(mut b, k.target, v.name)
+                    (std.meta.unit(mut b), quote { { $no_more($node, $past)?; $made } })
+                } else if v.positional {
+                    // Another type's members, beside the tag.
+                    let calls = std.meta.attr_str(v.attrs, "says", "")?
+                    let value = quote { $(k.trait_def).read::<$(v.fields[0].ty)>($node, $past, $calls)? }
+                    (quote { $(k.trait_def).members($(values[0]), mut $out) }, std.meta.positional_variant(mut b, k.target, v.name, [std.meta.FieldInit { name: v.fields[0].name.clone(), value }]))
+                } else {
+                    (writer(mut b, s, v.fields, values, out)?, reader(mut b, s, k, .Variant(v.name.clone()), v.fields, "struct variant ${k.name}::${v.name}", past)?)
+                }
+                let pat = std.meta.variant_bind_pat(mut b, k.target, v.name, "v_", v.fields)
+                writes.push(std.meta.arm(mut b, pat, quote { { $put_text(mut $out, $tag, $word); $written } }))
+                let at = if i + 1 == variants.len() { std.meta.wild_pat(mut b) } else { std.meta.push_pat(mut b, .U64 { value: i }) }
+                reads.push(std.meta.arm(mut b, at, read))
+            }
+            let self_ty = std.meta.push_ty(mut b, .SelfType)
+            let name = k.name
+            let which = quote { $tagged::<$(self_ty)>($node, $skip, $tag, $name, $inner)? }
+            std.meta.emit(b, [whole(mut b, s, x, out)?, plain("members", quote { match $x { ..$writes } }), plain("read", quote { match $which { ..$reads } })])
+        }
+        _ => fail std.meta.Refused { field: "", reason: "only a struct or an enum is a message" }
+    }
+}
+
+priv fn whole(mut b: std.meta.Builder, s: std.meta.Schema, x: std.meta.Expr, out: std.meta.Expr) -> std.meta.ImplFn fails { std.meta.Refused } {
+    let put_object = std.meta.declared_use(s, "ipc.put_object")?
+    plain("put", quote { $put_object(mut $out, $x) })
+}
+
+priv fn optional(s: std.meta.Schema, f: std.meta.Field) -> bool { std.meta.instance_item(s, f.ty, "std.Option").is_some() }
+
+/// Appends each of the fields as a member.
+priv fn writer(mut b: std.meta.Builder, s: std.meta.Schema, fields: Vec<std.meta.Field>, values: Vec<std.meta.Expr>, out: std.meta.Expr) -> std.meta.Expr fails { std.meta.Refused } {
+    let (always, unless) = (std.meta.declared_use(s, "ipc.put_member")?, std.meta.declared_use(s, "ipc.put_unless_nothing")?)
+    let puts: Vec<std.meta.Expr> = []
+    for i in 0..fields.len() {
+        let f = fields[i]
+        let word = f.name
+        let value = values[i]
+        let omits = if optional(s, f) { !std.meta.attr_bool(f.attrs, "null")? } else { std.meta.attr_bool(f.attrs, "omit_empty")? }
+        puts.push(if omits { quote { $unless(mut $out, $word, $value) } } else { quote { $always(mut $out, $word, $value) } })
+    }
+    std.meta.block_stmts(mut b, puts)
+}
+
+/// Reads the members into one `Option` each, then builds the value. What was
+/// left out keeps the default its declaration has.
+priv fn reader(mut b: std.meta.Builder, s: std.meta.Schema, k: Kit, made: Made, fields: Vec<std.meta.Field>, own: str, skip: std.meta.Expr) -> std.meta.Expr fails { std.meta.Refused } {
+    let (over, next) = (std.meta.declared_use(s, "ipc.walk_over")?, std.meta.declared_use(s, "ipc.walk_next")?)
+    let (finish, taken) = (std.meta.declared_use(s, "ipc.walk_finish")?, std.meta.declared_use(s, "ipc.taken")?)
+    let (node, says) = (std.meta.param(mut b, 0), std.meta.param(mut b, 2))
+    let (walk, hit, built) = (std.meta.local(mut b, "walk"), std.meta.local(mut b, "hit"), std.meta.local(mut b, "built"))
+    let (opt, tr) = (k.opt, k.trait_def)
+    let words: Vec<std.meta.Expr> = []
+    let kinds = ""
+    let arms: Vec<std.meta.MatchArm> = []
+    let inits: Vec<std.meta.FieldInit> = []
+    let later: Vec<std.meta.Expr> = []
+    let patched: Vec<std.meta.FieldInit> = []
+    for i in 0..fields.len() {
+        let f = fields[i]
+        let word = f.name
+        words.push(quote { $word })
+        let calls = std.meta.attr_str(f.attrs, "says", "")?
+        let slot = std.meta.local(mut b, "f_${f.name}")
+        let at = std.meta.push_pat(mut b, .U64 { value: i })
+        arms.push(std.meta.arm(mut b, at, quote { $slot = $(opt).Some { value: $tr.read::<$(f.ty)>($hit.value, 0u64, $calls)? } }))
+        if !(f.default is .Required) {
+            kinds.push("~")
+            if made is .Variant(_) {
+                let default = std.meta.local(mut b, "d_${f.name}")
+                patched.push(std.meta.FieldInit { name: f.name.clone(), value: quote { match move $slot { $(opt).Some { value } => value, _ => $default } } })
+                continue
+            }
+            later.push(quote { match move $slot { $(opt).Some { value } => { $built.$(f.name) = value }, _ => {} } })
+        } else if optional(s, f) && !std.meta.attr_bool(f.attrs, "must")? {
+            kinds.push("?")
+            inits.push(std.meta.FieldInit { name: f.name.clone(), value: quote { match move $slot { $(opt).Some { value } => value, _ => $(opt).None {} } } })
+        } else {
+            kinds.push("!")
+            inits.push(std.meta.FieldInit { name: f.name.clone(), value: quote { $taken(move $slot, $word)? } })
+        }
+    }
+    let none = std.meta.wild_pat(mut b)
+    arms.push(std.meta.arm(mut b, none, std.meta.unit(mut b)))
+    let target = k.target
+    let value = match made {
+        .Struct => quote { $target { ..$inits } }
+        .Variant(name) => {
+            let first = inits.clone()
+            let bare = quote { $target.$name { ..$first } }
+            if patched.len() == 0 {
+                bare
+            } else {
+                // A variant's defaults show only in a value that was built.
+                for init in inits { patched.push(std.meta.FieldInit { name: init.name.clone(), value: std.meta.local(mut b, "d_${init.name}") }) }
+                let pat = std.meta.variant_bind_pat(mut b, target, name, "d_", fields)
+                let (any, same) = (std.meta.bind_pat(mut b, "same"), std.meta.local(mut b, "same"))
+                quote { match move $bare { $pat => $target.$name { ..$patched }, $any => $same } }
+            }
+        }
+    }
+    let self_ty = std.meta.push_ty(mut b, .SelfType)
+    let last = if later.len() == 0 { value } else { std.meta.let_expr(mut b, "built", self_ty, value, std.meta.block_tail(mut b, later, built)) }
+    let bind = std.meta.bind_pat(mut b, "hit")
+    let rest = quote {
+        while true { match $next(mut $walk)? { $(opt).Some { value: $bind } => match $(hit).at { ..$arms }, _ => break } }
+        $finish(mut $walk)?
+        $last
+    }
+    let walk_ty = std.meta.push_ty(mut b, .Named { def: std.meta.declared_use(s, "ipc.Walk")?, args: [] })
+    let body = std.meta.let_expr(mut b, "walk", walk_ty, quote { $over($node, $skip, $own, $says, [..$words], $kinds)? }, rest)
+    for f in fields {
+        let ty = std.meta.push_ty(mut b, .Named { def: opt, args: [f.ty] })
+        body = std.meta.let_expr(mut b, "f_${f.name}", ty, quote { $(opt).None {} }, body)
+    }
+    body
+}

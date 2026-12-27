@@ -1,0 +1,33 @@
+namespace scootlaunch
+
+test "the list has every entry that is not hidden, and all with --all" {
+    provide { std.sys.Host } {
+        let ix = files.Index { entries: [entry.Entry { id: "a.desktop", name: "Able", exec: ["a"] }, entry.Entry { id: "b.desktop", name: "Baker", exec: ["b"], hidden: .Some(.NoDisplay) }] }
+        for (words, query, want) in [("--list", Option<str>.None, "a.desktop\tAble\n"), ("--list --all", .None, "a.desktop\tAble\nb.desktop\tBaker [hidden: NoDisplay]\n"), ("--list", .Some("zz"), "")] {
+            let .Do(a) = args.read(std.text.split(words, " ").map({ w => w.clone() }))? else { assert false }
+            let said = std.text.from_utf8_lossy(listed(ix, a, query, history.History.new()))
+            if said != want { std.r#test.fail_msg(said) }
+        }
+    }
+}
+
+/// An end to write to that nobody reads any more.
+priv fn deaf() -> i32 needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let both = Vec.zeroed_u8(8)
+    let _ = scootkit.sys.Sys.pipe2(mut both, 0x80000)?
+    let (from, to) = (std.bytes.load_u32_le(both, 0).to_i32(), std.bytes.load_u32_le(both, 4).to_i32())
+    std.os.close_quiet(std.os.from_raw(from))
+    to
+}
+
+test "a reader that has gone is no fault of what is listed, but the pick is lost; a full disk is one for both" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.sys.Process.ignore_sigpipe()
+        let full = std.os.into_raw(std.os.open("/dev/full", std.os.O_WRONLY | std.os.O_CLOEXEC, 0)?)
+        for (to, said, picked) in [(deaf()?, 0u8, 1u8), (full, 1, 1)] {
+            assert say(b"a.desktop\tAble\n", to) == said
+            assert panel.print(b"Able", "pick", to) == picked
+            std.os.close_quiet(std.os.from_raw(to))
+        }
+    }
+}

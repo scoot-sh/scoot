@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# bg-curl: stands in for curl in bg-daemon.sh, so that no test uses the
+# network. http://pics/NAME is $PICS/NAME; http://exit/N/WORDS fails with N.
+[ "$1" = --stands-in ] && exit 99
+[ -n "$CURL_LOG" ] && echo "$*" | sed -E 's/--stderr - //; s/part-[0-9]+/part/' >> $CURL_LOG
+while [ $# -gt 1 ]; do case $1 in --output) out=$2 ;; --stderr) exec 2>&1 ;; esac; shift; done
+case $1 in
+  http://pics/*) cp "$PICS/${1#http://pics/}" "$out" ;;
+  http://exit/*) rest=${1#http://exit/}; [ "$rest" = "${rest#*/}" ] || echo "curl: ${rest#*/}" >&2; echo part > "$out"; exit ${rest%%/*} ;;
+esac

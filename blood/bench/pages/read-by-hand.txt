@@ -1,0 +1,167 @@
+cards.py | scootnotify/center.md | 00839ae75e57 | Keys and the pointer: Enter, Space
+cards.py | scootnotify/center.md | 0ab1d91f5028 | Keys and the pointer: Escape
+cards.py | scootnotify/center.md | 1e2c3a6470c1 | Keys and the pointer: Right / Left
+cards.py | scootnotify/center.md | 49da6e7ae956 | Keys and the pointer: Tab / Shift+Tab
+cards.py | scootnotify/center.md | 4dd532ca52a5 | Keys and the pointer: Down / Up
+cards.py | scootnotify/center.md | a943d81bfb65 | Keys and the pointer: Delete, Backspace
+cards.py | scootnotify/center.md | d14f06ed700e | Keys and the pointer: Home / End
+cards.py | scootnotify/center.md | ffe4fe75897d | Keys and the pointer: Page Down / Page Up
+cards.py | scootnotify/configure.md | 0fce0f0a52bd | Timeouts and urgency: normal
+cards.py | scootnotify/configure.md | 1f8545635009 | Timeouts and urgency: low
+cards.py | scootnotify/configure.md | bc0944c93fe5 | Timeouts and urgency: critical
+cards.py | scootnotify/index.md | 251139a7413b | Spec conformance: Hints (§8)
+cards.py | scootnotify/index.md | 2905f8052e2c | Spec conformance: `GetServerInformation` (§9.1.4)
+cards.py | scootnotify/index.md | 2aaa132eaa49 | Spec conformance: `expire_timeout` (§9.1.2)
+cards.py | scootnotify/index.md | 2eeec22a5a02 | Spec conformance: `NotificationClosed` (§9.2.1)
+cards.py | scootnotify/index.md | 316accb147ed | Spec conformance: `ActivationToken` (§9.2.3)
+cards.py | scootnotify/index.md | 582498d303c9 | Spec conformance: `transient` (§8)
+cards.py | scootnotify/index.md | 6a2548326386 | Spec conformance: `GetCapabilities` (§9.1.1)
+cards.py | scootnotify/index.md | 752c6f406a92 | Spec conformance: `ActionInvoked` (§9.2.2)
+cards.py | scootnotify/index.md | 7c17d0e086be | Spec conformance: Actions (§2)
+cards.py | scootnotify/index.md | 812ecb8d65ca | Spec conformance: Urgency (§7)
+cards.py | scootnotify/index.md | 85d52bab2126 | Spec conformance: Icons and images (§5.1)
+cards.py | scootnotify/index.md | 8699d2c81b16 | Spec conformance: `Notify` (§9.1.2)
+cards.py | scootnotify/index.md | 86a707253e0e | Spec conformance: Ids (§9.1.2)
+cards.py | scootnotify/index.md | 960925489171 | Spec conformance: `image-data` (§5.2)
+cards.py | scootnotify/index.md | aca34ec47fe4 | Spec conformance: Bus name, object, interface (§2)
+cards.py | scootnotify/index.md | b0db5a0dae76 | Spec conformance: `CloseNotification` (§9.1.3)
+cards.py | scootnotify/index.md | cbad1e4b1522 | Spec conformance: `replaces_id` (§9.1.2)
+cards.py | scootnotify/index.md | ccb1593b15c5 | Spec conformance: Categories (§6), `desktop-entry` (§8)
+cards.py | scootnotify/index.md | daeb01b7e7e5 | Spec conformance: Body markup (§4)
+desk.py | scoot/outputs.md | 615e4682762f | : `[[outputs]] position`
+desk.py | scoot/outputs.md | 71a35d110b57 | : `[[outputs]] scale`
+desk.py | scoot/outputs.md | 8654ae0d0085 | : `[[outputs]] mode`
+desk.py | scoot/outputs.md | dfd94527c524 | : `[[outputs]] name`
+desk.py | scoot/outputs.md | fd22a2cc17fd | : `[output] scale`
+desk.py | scoot/windows.md | 0572aec8965a | Window rules: `match_title`
+desk.py | scoot/windows.md | 3c27305720fc | Window switcher: <kbd>Escape</kbd>
+desk.py | scoot/windows.md | 612982c5e99e | Window switcher: arrow keys
+desk.py | scoot/windows.md | 695419aeb7e4 | Window rules: `size`
+desk.py | scoot/windows.md | 7de8529ff6e4 | : `[floating] auto`
+desk.py | scoot/windows.md | 9750072fa68c | Window switcher: <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd>
+desk.py | scoot/windows.md | b98a5b5f832a | Window switcher: any other key
+desk.py | scoot/windows.md | de5172bfac58 | Window switcher: <kbd>Return</kbd>
+desk.py | scoot/windows.md | e7e94634b845 | Window rules: `match_app_id`
+desk.py | scoot/windows.md | fcab87ac9805 | Window rules: `float`
+flags.py | msg/screenshots.md | 08718eb7bced | Take one: `--no-cursor`
+flags.py | msg/screenshots.md | 51c098f3c53e | Take one: `--output ID`
+flags.py | msg/screenshots.md | bb384e9f63b7 | Take one: `--out FILE`
+flags.py | reference/cli.md | 283f23388105 | Topics and JSON per binary: `scoot`
+flags.py | reference/cli.md | 426f603ad52e | Exit codes and environment: `scoot`, `scoot msg`
+flags.py | reference/cli.md | 4e8a4e487f25 | Topics and JSON per binary: `scoot msg`
+flags.py | reference/cli.md | 67efa335d7d8 | Topics and JSON per binary: `scootbar`
+flags.py | reference/cli.md | 77de9f0ca854 | Exit codes and environment: `scoot`
+flags.py | reference/cli.md | 89639af8dd7b | Exit codes and environment: `scootbar`
+flags.py | reference/cli.md | bbe487a83fe4 | Topics and JSON per binary: `scootbg`
+flags.py | reference/cli.md | fc5c02360839 | Exit codes and environment: `scootbg`
+flags.py | scoot/index.md | 00c9720b48f8 | Launch it three ways: `--xwayland`
+flags.py | scoot/index.md | 03525a4b17c9 | Launch it three ways: `--socket PATH`
+flags.py | scoot/index.md | 0d48bc931667 | Launch it three ways: `--width N`, `--height N`
+flags.py | scoot/index.md | 18f7cf1acf6f | Launch it three ways: `--renderer cpu|gpu|auto`
+flags.py | scoot/index.md | 1c7f4728eaf3 | Launch it three ways: `--gpu PATH`
+flags.py | scoot/index.md | 1d10361bba7d | Launch it three ways: `--version`
+flags.py | scoot/index.md | 6df51322b3b6 | Launch it three ways: `--mode WxH`
+flags.py | scoot/index.md | 7a53c840c649 | Launch it three ways: `--outputs N`
+flags.py | scoot/index.md | ce0ba1423fb3 | Launch it three ways: `--headless`
+flags.py | scoot/index.md | ed93ee24c350 | Launch it three ways: `--help`
+flags.py | scoot/index.md | faa378ffb8f7 | Launch it three ways: `--config PATH`
+panel.py | scootlaunch/cli.md | 12ed9aa63b9b | Dmenu mode: `--only-match`
+panel.py | scootlaunch/cli.md | 25009a580cf6 | Per-invocation colors: `--background-color`
+panel.py | scootlaunch/cli.md | 37cf5f385b0c | Dmenu mode: `--prompt-only TEXT`
+panel.py | scootlaunch/cli.md | 534221ff18d4 | Per-invocation colors: `--selection-text-color`
+panel.py | scootlaunch/cli.md | 85d26d770df1 | Dmenu mode: `--index`
+panel.py | scootlaunch/cli.md | 87e98da813ea | Run one entry headlessly: `unknown-action`
+panel.py | scootlaunch/cli.md | 8f98ef8de312 | Run one entry headlessly: `invalid-action`
+panel.py | scootlaunch/cli.md | 96976f9c5b40 | Run one entry headlessly: `invalid-id`
+panel.py | scootlaunch/cli.md | 9e76b04318de | Run one entry headlessly: `ok`
+panel.py | scootlaunch/cli.md | b2c2946be94a | Per-invocation colors: `--selection-color`
+panel.py | scootlaunch/cli.md | b428d51207d3 | Per-invocation colors: `--prompt-color`
+panel.py | scootlaunch/cli.md | bb3abf270fbf | Per-invocation colors: `--text-color`
+panel.py | scootlaunch/cli.md | cfefb2febb13 | Per-invocation colors: `--border-color`
+panel.py | scootlaunch/cli.md | d878cca7e3ac | Run one entry headlessly: `launch-failed`
+panel.py | scootlaunch/cli.md | dae2d45928d5 | Run one entry headlessly: `detached`
+panel.py | scootlaunch/cli.md | db0735f3ac7a | Per-invocation colors: `--match-color`
+panel.py | scootlaunch/cli.md | e21e5104b185 | Dmenu mode: `--no-run-if-empty`
+panel.py | scootlaunch/cli.md | e4b0c4274045 | Dmenu mode: `--password`
+panel.py | scootlaunch/cli.md | f5b3c8f782d6 | Run one entry headlessly: `unknown-id`
+panel.py | scootlaunch/cli.md | f6a8d2fcc55a | Dmenu mode: `--layer overlay`
+panel.py | scootlaunch/looks.md | 0ff8ee378383 | Drive it from a script or an agent: `focus NAME`
+panel.py | scootlaunch/looks.md | 28898735509f | Drive it from a script or an agent: `open`, `shown`, `keyboard`
+panel.py | scootlaunch/looks.md | 40575d214512 | Drive it from a script or an agent: `wallpapers[]`
+panel.py | scootlaunch/looks.md | 453db618f088 | Drive it from a script or an agent: `watch`
+panel.py | scootlaunch/looks.md | 48a78ec0204a | Drive it from a script or an agent: `focus`, `original`, `applied`
+panel.py | scootlaunch/looks.md | 4eba14a3aea5 | Keys: <kbd>↑</kbd> <kbd>↓</kbd>, <kbd>Ctrl</kbd>+<kbd>k</kbd> / <kbd>j</kbd>, <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd>
+panel.py | scootlaunch/looks.md | 569172a3c34b | Drive it from a script or an agent: `looks[]`
+panel.py | scootlaunch/looks.md | 60abc3509601 | Drive it from a script or an agent: `wallpaper NAME`, `wallpaper own`
+panel.py | scootlaunch/looks.md | 67717c0a9a72 | Drive it from a script or an agent: `output`, `size`, `margin`
+panel.py | scootlaunch/looks.md | 7b5f306f0c55 | Keys: <kbd>←</kbd> <kbd>→</kbd>, <kbd>Ctrl</kbd>+<kbd>h</kbd> / <kbd>l</kbd>
+panel.py | scootlaunch/looks.md | 810dab0f7b8f | Drive it from a script or an agent: `keep`
+panel.py | scootlaunch/looks.md | 9535dd9e52c2 | Drive it from a script or an agent: `move left`, `right`, `up`, `down`
+panel.py | scootlaunch/looks.md | 99dc8a27a2d2 | Keys: <kbd>Escape</kbd>
+panel.py | scootlaunch/looks.md | a1c533e8efca | Drive it from a script or an agent: `query`, `live`, `previewing`, `error`
+panel.py | scootlaunch/looks.md | a269a04dce1b | Keys: letters, digits, space
+panel.py | scootlaunch/looks.md | a8ba1132a3d6 | Drive it from a script or an agent: `cancel`, `close`
+panel.py | scootlaunch/looks.md | aa851dd537cf | Drive it from a script or an agent: `query TEXT`
+panel.py | scootlaunch/looks.md | b125da087ffe | What the preview changes: Runs
+panel.py | scootlaunch/looks.md | c039847fc4fc | Keys: <kbd>Backspace</kbd>
+panel.py | scootlaunch/looks.md | c45c54e189bd | Keys: <kbd>Enter</kbd>
+panel.py | scootlaunch/looks.md | d08f862df3c0 | Drive it from a script or an agent: `thumbs_pending`, `thumbs_drawn`
+panel.py | scootlaunch/looks.md | e23094538e9d | Drive it from a script or an agent: `pane`, `field`
+panel.py | scootlaunch/looks.md | e5207b51d8e9 | Drive it from a script or an agent: `state`
+panel.py | scootlaunch/panel.md | 24c70ea3e666 | Keys: Page Up / Page Down, Ctrl+Home / Ctrl+End
+panel.py | scootlaunch/panel.md | 24da1e8bb7eb | Keys: Escape, or a click outside the panel (below a short one included)
+panel.py | scootlaunch/panel.md | 75ab548d3a6a | Keys: Enter
+panel.py | scootlaunch/panel.md | 8e479f5e5588 | Keys: Ctrl+Enter
+panel.py | scootlaunch/panel.md | 9f8b2f0cd54d | Keys: typing
+panel.py | scootlaunch/panel.md | abdbdbce0d00 | Config: `rows`
+panel.py | scootlaunch/panel.md | dc64fa48ebd3 | Config: `width_em`
+panel.py | scootlaunch/panel.md | fe2db8df5f2c | Keys: Up / Down, Ctrl+P / Ctrl+N, Shift+Tab / Tab
+paper.py | scootbg/cli.md | 05e92e62def1 | When a command returns, and its exit status: 2
+paper.py | scootbg/cli.md | a75105fc7c79 | When a command returns, and its exit status: 1
+paper.py | scootbg/cli.md | b4eb1ffeb340 | When a command returns, and its exit status: 0
+paper.py | scootbg/images.md | 33730725773b | Colors and images: `fit`
+paper.py | scootbg/images.md | 556d23d127bc | Colors and images: `center`
+paper.py | scootbg/images.md | 58a0a36de7cf | Colors and images: `stretch`
+paper.py | scootbg/images.md | b9c6507dcb79 | Colors and images: `tile`
+paper.py | scootbg/images.md | d84e70638b4f | Colors and images: `fill` (default)
+paper.py | scootbg/index.md | 0da5d98b9402 | The `[wallpaper]` section: `position`
+paper.py | scootbg/index.md | 211525fc7a3e | The `[wallpaper]` section: `angle`
+paper.py | scootbg/index.md | 21c92c469e3c | The `[wallpaper]` section: `image`
+paper.py | scootbg/index.md | 25987726d996 | The `[wallpaper]` section: `fill`
+paper.py | scootbg/index.md | 2a235d2d1352 | The `[wallpaper]` section: `transition`
+paper.py | scootbg/index.md | 330155dfc942 | The `[wallpaper]` section: `times`
+paper.py | scootbg/index.md | 3d463ef8145e | The `[wallpaper]` section: `mode`
+paper.py | scootbg/index.md | 652a6ade47f6 | The `[wallpaper]` section: `easing`
+paper.py | scootbg/index.md | 6c7742161f4a | The `[wallpaper]` section: `variant."NAME"`
+paper.py | scootbg/index.md | 7017345b4670 | The `[wallpaper]` section: `glow`
+paper.py | scootbg/index.md | 7ce7390ef99c | The `[wallpaper]` section: `duration-ms`
+paper.py | scootbg/index.md | 7ee0a6f47aac | The `[wallpaper]` section: `sha256`
+paper.py | scootbg/index.md | 8e4c96bfd46e | The `[wallpaper]` section: `aspects`
+paper.py | scootbg/index.md | 98897fa91c23 | The `[wallpaper]` section: `scheme`
+paper.py | scootbg/index.md | a24e6eadd922 | The `[wallpaper]` section: `color`
+paper.py | scootbg/index.md | a27967e4a323 | The `[wallpaper]` section: `output."NAME".workspace."WS"`
+paper.py | scootbg/index.md | b260bcb9606d | The `[wallpaper]` section: `output."NAME"`
+paper.py | scootbg/index.md | bc9da055e7f7 | The `[wallpaper]` section: `filter`
+paper.py | scootbg/index.md | d82187fd9b59 | The `[wallpaper]` section: `feather`
+paper.py | scootbg/index.md | fed86f1c0b47 | The `[wallpaper]` section: `workspace."NAME"`
+reference.py | looks/index.md | bc5b65919f22 | Another look's wallpaper: `own` (or the look's own name)
+reference.py | looks/index.md | d585c3c8d8ee | Another look's wallpaper: `LOOK`
+reference.py | reference/look-format.md | 0b965e29fdf1 | look.toml: `fonts.files`
+reference.py | reference/look-format.md | 37f6fc573c6f | look.toml: `palette`
+reference.py | reference/look-format.md | 3b264674f899 | look.toml: `targets.<name>`
+reference.py | reference/look-format.md | 4e84a8dfd94d | look.toml: `apps.<app>`
+reference.py | reference/look-format.md | 8ce065b93a3f | look.toml: `terminal`
+reference.py | reference/look-format.md | ef332e269862 | look.toml: `fonts.nix`
+reference.py | reference/look-targets.md | 0a0a6c8e424e | target.toml: `template`
+reference.py | reference/look-targets.md | 3028d3ec0195 | Overrides from a look: `"fonts.ui"`, `"fonts.sans"`, `"fonts.mono"`
+reference.py | reference/look-targets.md | 44891c83692b | Add a pack: Limits
+reference.py | reference/look-targets.md | 7720f508da7e | Add a pack: Each target
+reference.py | reference/look-targets.md | 8cd18ff39174 | Add a pack: Collisions
+reference.py | reference/look-targets.md | 9996c65ca24e | Overrides from a look: `"terminal.color0"` to `"terminal.color15"`
+reference.py | reference/look-targets.md | a444a7248ff7 | Overrides from a look: `"palette.<role>"`
+reference.py | reference/look-targets.md | ad0a8d530933 | Add a pack: Source shape
+reference.py | reference/look-targets.md | d0a92622427c | target.toml: `output`
+reference.py | reference/look-targets.md | d4bb237b3d6d | target.toml: `reload.argv`
+reference.py | reference/look-targets.md | d6ecbdc49512 | target.toml: `reload.timeout_secs`
+reference.py | reference/look-targets.md | e786a5ca48a0 | target.toml: `name`
+reference.py | reference/look-targets.md | eb6d77873ed4 | Overrides from a look: `"fonts.size"`, `"fonts.popup-size"`, `"fonts.app-size"`, `"fonts.terminal-size"`

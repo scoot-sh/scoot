@@ -1,0 +1,50 @@
+namespace scootui.draw.decode
+
+test "a backdrop is the middle of its picture, blurred, and as light as that" {
+    // Its left third is black, the middle gray, the right white.
+    let pixels: Vec<u8> = []
+    for _ in 0u64..60 { for x in 0u64..180 { let v: u8 = if x < 60 { 0 } else if x < 120 { 100 } else { 255 }; for b in [v, v, v, 255] { pixels.push_byte(b) } } }
+    let from = image.Image { w: 180, h: 60, pixels }
+    // Of one color all through, it is that color in every place.
+    let middle = soft(from, 50, 50)
+    assert middle.width == middle.height && middle.pixels.len() == (middle.width * middle.height).to_u64()
+    for p in middle.pixels { assert p == 0xff646464 }
+    // However narrow the part of it, it has a column.
+    let narrow = soft(from, 1, 500)
+    assert narrow.width == 1 && narrow.height > 1
+    // Half of three is nearer to two than to one.
+    let thin: Vec<u8> = Vec.zeroed_u8(3 * 640 * 4)
+    let upright = soft(image.Image { w: 3, h: 640, pixels: thin.clone() }, 3, 640)
+    let flat = soft(image.Image { w: 640, h: 3, pixels: thin }, 640, 3)
+    assert (upright.width, upright.height, flat.width, flat.height) == (2, 320, 320, 2)
+    // Whole, it goes from dark to light and no row is another.
+    let whole = soft(from, 180, 60)
+    let (w, h) = (whole.width.to_u64(), whole.height.to_u64())
+    assert w > h && whole.pixels[0] & 0xff < 30 && whole.pixels[w - 1] & 0xff > 225
+    for y in 0..h { for x in 1..w { assert whole.pixels[y * w + x] & 0xff >= whole.pixels[y * w + x - 1] & 0xff && whole.pixels[y * w + x] == whole.pixels[x] } }
+}
+
+test "each pixel of a small backdrop is the mean of those it stands for, before it is blurred" {
+    assert prove.flaw(verify.check(seed: 31, trials: 40) { mut t =>
+        // From one row to the next all is the same, so it does not matter which are looked at.
+        let (iw, ih, w, h) = (1 + t.pick(900), 1 + t.pick(60), 1 + t.pick(900), 1 + t.pick(200))
+        let row: Vec<u8> = []
+        for _ in 0..iw { for _ in 0..3u64 { row.push_byte(t.pick(256).to_u8()) }; row.push_byte([255u8, 255, 128, 0][t.pick(4)]) }
+        let pixels: Vec<u8> = []
+        for _ in 0..ih { pixels.push_bytes(row) }
+        let got = soft(image.Image { w: iw.to_u32(), h: ih.to_u32(), pixels }, w, h)
+        // The largest middle part that is shaped like the output.
+        let (cw, ch) = if iw * h > ih * w { (std.num.max(ih * w / h, 1), ih) } else { (iw, std.num.max(iw * h / w, 1)) }
+        let (sw, sh) = (got.width.to_u64(), got.height.to_u64())
+        if std.num.max(sw, sh) != std.num.min(std.num.max(cw, ch), 320) || (sw * ch).to_i64() - (sh * cw).to_i64() > std.num.max(cw, ch).to_i64() || (sh * cw).to_i64() - (sw * ch).to_i64() > std.num.max(cw, ch).to_i64() { return false }
+        let rgb: Vec<u8> = []
+        for _ in 0..sh { for x in 0..sw { for k in 0..3u64 {
+            let (sum, n) = (0u64, 0u64)
+            for sx in x * cw / sw..(x + 1) * cw / sw { let at = ((iw - cw) / 2 + sx) * 4; sum += (row[at + k].to_u64() * row[at + 3].to_u64() + 127) / 255; n += 1 }
+            rgb.push_byte(((sum + n / 2) / std.num.max(n, 1)).to_u8())
+        } } }
+        scootkit.blur.soften(mut rgb, sw, sh)
+        for i in 0..sw * sh { if got.pixels[i] != 0xff000000 | rgb[i * 3].to_u32() << 16 | rgb[i * 3 + 1].to_u32() << 8 | rgb[i * 3 + 2].to_u32() { return false } }
+        true
+    }) == ""
+}

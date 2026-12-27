@@ -1,0 +1,76 @@
+/// What a screen reader hears of the lock, on a bus that is the test itself.
+namespace scootlock.lock
+
+/// Both go on until neither has anything for the other.
+priv fn Rig.talks(mut r: Rig, mut b: dbus.Pretend) needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } fails { scootui.shell.Lost, std.os.Errno } {
+    for _ in 0..40 {
+        let _ = b.serve()?
+        r.go(16)?
+    }
+}
+
+test "a screen reader hears why a password was refused, that it runs already, and no letter" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("reader") { dir =>
+            let b = dbus.Pretend.open("${dir}/bus")?
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?.set("DBUS_SESSION_BUS_ADDRESS", b.address())?), std.sys.Clock.Test } {
+                let r = locked(1)?
+                r.talks(mut b)?
+                assert r.l.hears.heard() && b.heard.contains("Activate") && b.heard.contains("Lock screen")
+                b.heard = ""
+                r.refused("Come back tomorrow")?
+                r.talks(mut b)?
+                assert b.heard.contains("Come back tomorrow") && b.heard.contains("NotifyListenersSync") && !b.heard.contains(".q.")
+                b.heard = ""
+                r.c.hold(72)
+                r.c.key(31)
+                r.c.hold(scootui.pretend.NONE)
+                r.talks(mut b)?
+                assert b.heard.contains(scootlock.hears.RUNNING) && r.l.reader.len() == 0
+                // The row has other words while a password is checked.
+                r.c.key(Q)
+                r.c.key(ENTER)
+                r.go(50)?
+                assert r.question()
+                r.talks(mut b)?
+                b.heard = ""
+                r.l.reader = [scootkit.proc.stage(["sh", "-c", "printf '!'; exec sleep 60"])?]
+                assert wait_for(r.l.reader[0].out)
+                r.talks(mut b)?
+                assert b.heard.contains(scootlock.hears.CANNOT_START) && !(r.l.card.row is .Line { text, .. } && text == scootlock.hears.CANNOT_START)
+                r.l.signal(15)
+                r.close()
+                b.close()
+            }
+        }?
+    }
+}
+
+test "a bus that comes late is found, one that turns callers away is called again, and a reader that hangs holds nothing up" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("reader") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?.set("DBUS_SESSION_BUS_ADDRESS", "unix:path=${dir}/bus")?), std.sys.Clock.Test } {
+                let r = locked(1)?
+                assert !r.l.hears.heard()
+                let b = dbus.Pretend.open("${dir}/bus")?
+                assert wait_for(r.l.hears.way[0].link.watch)
+                r.talks(mut b)?
+                assert r.l.hears.heard()
+                b.hangs = true
+                r.c.key(Q)
+                r.go(16)?
+                // What the key changed waits for the reader, but not for ever.
+                assert r.l.hears.wakes() is .Some(_)
+                r.close()
+                b.close()
+                // Now its socket is there and nobody listens on it.
+                let lone = locked(1)?
+                let dials = lone.l.hears.way[0].link.dials
+                assert wait_for(lone.l.hears.way[0].link.timer)
+                lone.go(16)?
+                assert lone.l.hears.way[0].link.dials == dials + 1
+                lone.close()
+            }
+        }?
+    }
+}

@@ -1,0 +1,47 @@
+/// How things move: curves from 0 to 1, and switches that take their time.
+namespace scootui.draw.ease
+
+/// Fast at first, slow at the end.
+pub fn out(progress: f32) -> f32 { common.curve.out32(std.f32.clamp(progress, 0.0, 1.0)) }
+
+priv fn spring(progress: f32) -> f32 { common.curve.spring32(std.f32.clamp(progress, 0.0, 1.0)) }
+
+/// The look's own curve.
+pub fn along(motion: scootui.draw.look.Motion, progress: f32) -> f32 {
+    let eased = out(progress)
+    match motion {
+        .Spring { bounce } => eased + std.f32.clamp(bounce, 0.0, 1.0) * (spring(progress) - eased)
+        _ => eased
+    }
+}
+
+/// The time from `at` to `now`; none when the clock was set back.
+pub fn since(at: u64, now: u64) -> u64 { if now > at { now - at } else { 0 } }
+
+/// Something that is on or off and takes `ms` to change over. `lively` ones
+/// move by the look's curve.
+@derive(Copy, Eq)
+pub struct Flip {
+    pub on: bool
+    from: f32 = 0.0
+    at: u64 = 0
+    ms: u64 = 0
+    lively: bool = false
+}
+
+pub fn Flip.still(on: bool) -> Flip { Flip { on } }
+
+pub fn Flip.moving(f: Flip, now: u64) -> bool { since(f.at, now) < f.ms }
+
+/// How far on it is: 0 to 1, or past them where a spring overshoots.
+pub fn Flip.level(f: Flip, now: u64, motion: scootui.draw.look.Motion) -> f32 {
+    let end: f32 = if f.on { 1.0 } else { 0.0 }
+    if !f.moving(now) { return end }
+    let progress = since(f.at, now).to_f32() / f.ms.to_f32()
+    f.from + (end - f.from) * (if f.lively { along(motion, progress) } else { out(progress) })
+}
+
+/// Turns it `on` or off, from wherever it is.
+pub fn Flip.turn(mut f: Flip, on: bool, now: u64, ms: u64, lively: bool, motion: scootui.draw.look.Motion) {
+    if on != f.on { f = Flip { on, from: f.level(now, motion), at: now, ms, lively } }
+}

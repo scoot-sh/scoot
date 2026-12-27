@@ -1,0 +1,43 @@
+/// A screenshot's PNG, base64 on the wire.
+namespace ipc
+
+pub struct Screenshot { pub width: u32, pub height: u32, pub png: Vec<u8> }
+
+/// By hand: no other message holds bytes.
+impl Json for Screenshot {
+    fn put(x: Screenshot, mut out: std.bytes.Bytes) { put_object(mut out, x) }
+    fn members(x: Screenshot, mut out: std.bytes.Bytes) {
+        put_member(mut out, "width", x.width)
+        put_member(mut out, "height", x.height)
+        key(mut out, "png")
+        out.push_byte('"')
+        push_base64(mut out, x.png)
+        out.push_byte('"')
+    }
+    fn read(node: std.json.DocNode, skip: u64, says: str) -> Screenshot fails { Wrong } {
+        let v = Screenshot { width: 0, height: 0, png: [] }
+        let w = walk_over(node, skip, "struct Screenshot", says, ["width", "height", "png"], "!!!")?
+        while walk_next(mut w)? is .Some(h) {
+            match h.at {
+                0 => v.width = Json.read(h.value, 0, "")?
+                1 => v.height = Json.read(h.value, 0, "")?
+                _ => v.png = image(h.value)?
+            }
+        }
+        walk_finish(mut w)?
+        v
+    }
+}
+
+priv fn image(node: std.json.DocNode) -> Vec<u8> fails { Wrong } {
+    let .Some(encoded) = node.as_str_bytes() else { fail Wrong { why: "invalid type: ${found(node)}, expected a string" } }
+    std.enc.base64_decode_vec(encoded, .Standard) catch { std.Malformed { .. } => fail Wrong { why: "the image is not base64" } }
+}
+
+/// Straight into the message: an image is far too big to encode aside first.
+priv fn push_base64(mut out: std.bytes.Bytes, bytes: [u8]) {
+    let from = out.len()
+    let n = std.enc.base64_encoded_len(bytes.len(), .Standard)
+    out.resize(from + n, 0)
+    let _ = std.enc.base64_encode_into(bytes, .Standard, mut out.slice_mut(from, from + n))
+}

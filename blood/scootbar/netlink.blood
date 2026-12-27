@@ -1,0 +1,341 @@
+/// The kernel's netlink messages, as far as a network indicator needs them:
+/// links, addresses and routes, and nl80211's of WiFi. Reading never fails: a
+/// length that cannot be ends the walk.
+namespace scootbar.netlink
+
+pub const DONE: u32 = 3
+pub const ERROR: u32 = 2
+/// On a message: what was listed changed meanwhile. On a new route: it takes
+/// the place of the one before.
+pub const INTERRUPTED: u32 = 0x10
+pub const REPLACE: u32 = 0x100
+
+pub const NEW_LINK: u32 = 16
+pub const GONE_LINK: u32 = 17
+pub const GET_LINK: u32 = 18
+pub const NEW_ADDRESS: u32 = 20
+pub const GONE_ADDRESS: u32 = 21
+pub const GET_ADDRESS: u32 = 22
+pub const NEW_ROUTE: u32 = 24
+pub const GONE_ROUTE: u32 = 25
+pub const GET_ROUTE: u32 = 26
+
+/// The message group that answers what families there are.
+pub const CONTROL: u32 = 16
+
+/// One message: its body is bytes[lo..hi].
+@derive(Copy)
+pub struct Message {
+    pub kind: u32
+    pub flags: u32
+    pub seq: u32
+    pub lo: u64
+    pub hi: u64
+}
+
+@derive(Copy)
+pub struct Attr {
+    pub kind: u32
+    pub lo: u64
+    pub hi: u64
+}
+
+pub fn half_at(b: [u8], at: u64) -> u32 { b[at].to_u32() | b[at + 1].to_u32() << 8 }
+
+pub fn word_at(b: [u8], at: u64) -> u32 { std.bytes.load_u32_le(b, at) }
+
+priv fn padded(n: u64) -> u64 { (n + 3) / 4 * 4 }
+
+/// The message at `at`, which moves on to the next.
+pub fn next_message(b: [u8], mut at: u64) -> Option<Message> {
+    if at + 16 > b.len() { return .None }
+    let n = word_at(b, at).to_u64()
+    if n < 16 || at + n > b.len() { return .None }
+    let m = Message { kind: half_at(b, at + 4), flags: half_at(b, at + 6), seq: word_at(b, at + 8), lo: at + 16, hi: at + n }
+    at += padded(n)
+    .Some(m)
+}
+
+/// The attribute at `at`, before `end`.
+pub fn next_attr(b: [u8], mut at: u64, end: u64) -> Option<Attr> {
+    if at + 4 > end || end > b.len() { return .None }
+    let n = half_at(b, at).to_u64()
+    if n < 4 || at + n > end { return .None }
+    let a = Attr { kind: half_at(b, at + 2) & 0x3fff, lo: at + 4, hi: at + n }
+    at += padded(n)
+    .Some(a)
+}
+
+/// The number attribute `a` holds; 0 if it is too short for one.
+pub fn Attr.word(a: Attr, b: [u8]) -> u32 { if a.hi - a.lo < 4 { 0 } else { word_at(b, a.lo) } }
+
+/// The first attribute `kind` from `lo` to `hi`, as a number, or 0.
+pub fn find(b: [u8], lo: u64, hi: u64, kind: u32) -> u32 {
+    let at = lo
+    while next_attr(b, mut at, hi) is .Some(a) { if a.kind == kind && a.hi - a.lo >= 4 { return a.word(b) } }
+    0
+}
+
+/// The error an ERROR message tells, 0 for an acknowledgement.
+pub fn Message.error(m: Message, b: [u8]) -> i32 { if m.hi - m.lo < 4 { 0 } else { word_at(b, m.lo).to_i32() } }
+
+/// `bytes` as text to show, its control characters replaced.
+pub fn clean(bytes: [u8]) -> str {
+    let lossy = std.text.from_utf8_lossy(bytes)
+    let text = std.bytes.of_str(lossy)
+    let out: Vec<u8> = []
+    let at: u64 = 0
+    while at < text.len() {
+        let c = scootkit.text.next_char(text, mut at)
+        scootkit.text.push_char(mut out, if c < 0x20 || c >= 0x7f && c < 0xa0 { 0xfffd } else { c })
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn to_nul(b: [u8], a: Attr) -> str {
+    let end = a.lo
+    while end < a.hi && b[end] != 0 { end += 1 }
+    clean(b[a.lo..end])
+}
+
+@derive(Eq)
+pub struct Link {
+    pub index: u32 = 0
+    pub name: str = ""
+    /// What hardware it is, and whether it says it is WireGuard's.
+    pub hardware: u32 = 0
+    pub wireguard: bool = false
+    pub flags: u32 = 0
+    pub oper: u32 = 0
+}
+
+pub fn Link.loopback(l: Link) -> bool { l.flags & 8 != 0 || l.hardware == 772 }
+
+pub fn Link.up(l: Link) -> bool { l.flags & 1 != 0 && l.oper != 2 }
+
+/// WireGuard, or a device with no hardware address: tun, PPP, SIT.
+pub fn Link.tunnel(l: Link) -> bool { l.wireguard || l.hardware == 0xfffe || l.hardware == 512 || l.hardware == 776 }
+
+pub fn read_link(b: [u8], m: Message) -> Link {
+    let l = Link {}
+    if m.hi - m.lo < 16 { return l }
+    l.hardware = half_at(b, m.lo + 2)
+    l.index = word_at(b, m.lo + 4)
+    l.flags = word_at(b, m.lo + 8)
+    let at = m.lo + 16
+    while next_attr(b, mut at, m.hi) is .Some(a) {
+        if a.kind == 3 { l.name = to_nul(b, a) }
+        if a.kind == 16 && a.hi > a.lo { l.oper = b[a.lo].to_u32() }
+        if a.kind == 18 {
+            let inner = a.lo
+            while next_attr(b, mut inner, a.hi) is .Some(i) { if i.kind == 1 { l.wireguard = to_nul(b, i) == "wireguard" } }
+        }
+    }
+    l
+}
+
+@derive(Copy, Eq)
+pub struct Address {
+    pub index: u32
+    pub family: u32
+    pub bytes: [u8; 16]
+}
+
+pub fn read_address(b: [u8], m: Message) -> Option<Address> {
+    if m.hi - m.lo < 8 { return .None }
+    let a = Address { index: word_at(b, m.lo + 4), family: b[m.lo].to_u32(), bytes: [0; 16] }
+    // This end's own (2) says more than the address (1), which on a
+    // point-to-point link is the other end's.
+    let at = m.lo + 8
+    let own = false
+    while next_attr(b, mut at, m.hi) is .Some(x) {
+        if x.kind != 2 && (x.kind != 1 || own) { continue }
+        own = x.kind == 2
+        for i in 0..16u64 { a.bytes[i] = if x.lo + i < x.hi { b[x.lo + i] } else { 0 } }
+    }
+    .Some(a)
+}
+
+/// A route to everywhere.
+@derive(Copy, Eq)
+pub struct Route {
+    pub family: u32
+    pub index: u32
+    pub table: u32
+    pub metric: u32
+}
+
+/// `None` for a route to somewhere in particular, or through no link.
+pub fn read_route(b: [u8], m: Message) -> Option<Route> {
+    if m.hi - m.lo < 12 || b[m.lo + 1] != 0 { return .None }
+    let r = Route { family: b[m.lo].to_u32(), index: 0, table: b[m.lo + 4].to_u32(), metric: 0 }
+    let at = m.lo + 12
+    while next_attr(b, mut at, m.hi) is .Some(a) {
+        if a.hi - a.lo < 4 { continue }
+        if a.kind == 4 { r.index = a.word(b) }
+        if a.kind == 6 { r.metric = a.word(b) }
+        if a.kind == 15 { r.table = a.word(b) }
+    }
+    if r.index == 0 { .None } else { .Some(r) }
+}
+
+/// Starts a request; `list` asks for all there are.
+pub fn begin(mut out: Vec<u8>, kind: u32, seq: u32, list: bool) {
+    out.clear()
+    out.push_u32_le(0)
+    push_half(mut out, kind)
+    push_half(mut out, if list { 0x301 } else { 0x5 })
+    out.push_u32_le(seq)
+    out.push_u32_le(0)
+}
+
+pub fn end(mut out: Vec<u8>) { out.put_u32_le(0, out.len().to_u32()) }
+
+pub fn push_half(mut out: Vec<u8>, x: u32) {
+    out.push_byte((x & 0xff).to_u8())
+    out.push_byte((x >> 8 & 0xff).to_u8())
+}
+
+/// Asks rtnetlink for all of `kind`, one of the GET ones.
+pub fn ask_all(mut out: Vec<u8>, kind: u32, seq: u32, family: u32) {
+    begin(mut out, kind, seq, true)
+    out.push_byte(family.to_u8())
+    let rest: u64 = if kind == GET_LINK { 15 } else if kind == GET_ADDRESS { 7 } else { 11 }
+    for _ in 0..rest { out.push_byte(0) }
+    end(mut out)
+}
+
+// nl80211, over generic netlink.
+
+pub const GET_INTERFACE: u32 = 5
+pub const NEW_INTERFACE: u32 = 7
+pub const GONE_INTERFACE: u32 = 8
+pub const GET_STATION: u32 = 17
+pub const NEW_STATION: u32 = 19
+pub const GET_SCAN: u32 = 32
+pub const NEW_SCAN: u32 = 34
+
+/// WiFi's own number for a link.
+const INDEX: u32 = 3
+
+/// Asks nl80211 (`family`) for `command`; `index` 0 is every interface.
+pub fn ask_wifi(mut out: Vec<u8>, family: u32, command: u32, seq: u32, index: u32) {
+    begin(mut out, family, seq, command != GET_INTERFACE || index == 0)
+    out.push_u32_le(command | 0x100)
+    if index != 0 {
+        push_half(mut out, 8)
+        push_half(mut out, INDEX)
+        out.push_u32_le(index)
+    }
+    end(mut out)
+}
+
+/// Asks what number nl80211 goes by.
+pub fn ask_family(mut out: Vec<u8>, seq: u32) {
+    begin(mut out, CONTROL, seq, false)
+    out.push_u32_le(3 | 0x100)
+    push_half(mut out, 12)
+    push_half(mut out, 2)
+    out.push_bytes(b"nl80211\x00")
+    end(mut out)
+}
+
+/// nl80211's number, and that of the group which tells of connections; 0 for
+/// what it has not.
+pub fn read_family(b: [u8], m: Message) -> (u32, u32) {
+    let id: u32 = 0
+    let group: u32 = 0
+    let at = m.lo + 4
+    while next_attr(b, mut at, m.hi) is .Some(a) {
+        if a.kind == 1 && a.hi - a.lo >= 2 { id = half_at(b, a.lo) }
+        if a.kind != 7 { continue }
+        let entry = a.lo
+        while next_attr(b, mut entry, a.hi) is .Some(g) {
+            let inner = g.lo
+            let (name, number) = ("", 0u32)
+            while next_attr(b, mut inner, g.hi) is .Some(i) {
+                if i.kind == 1 { name = to_nul(b, i) }
+                if i.kind == 2 { number = i.word(b) }
+            }
+            if name == "mlme" { group = number }
+        }
+    }
+    (id, group)
+}
+
+/// What a generic message is about, and where its attributes start.
+pub fn Message.command(m: Message, b: [u8]) -> u32 { if m.hi - m.lo < 4 { 0 } else { b[m.lo].to_u32() } }
+
+pub struct Wireless {
+    pub index: u32 = 0
+    pub ssid: str = ""
+    /// It serves a network rather than using one.
+    pub serves: bool = false
+}
+
+pub fn read_wireless(b: [u8], m: Message) -> Wireless {
+    let w = Wireless {}
+    let at = m.lo + 4
+    while next_attr(b, mut at, m.hi) is .Some(a) {
+        if a.kind == INDEX { w.index = a.word(b) }
+        if a.kind == 5 {
+            let kind = a.word(b)
+            w.serves = kind == 3 || kind == 4 || kind == 9
+        }
+        if a.kind == 52 { w.ssid = clean(b[a.lo..std.num.min(a.hi, a.lo + 32)]) }
+    }
+    w
+}
+
+pub fn wireless_index(b: [u8], m: Message) -> u32 { find(b, m.lo + 4, m.hi, INDEX) }
+
+/// A network in the air: its raw name, how strong, and whether it is the
+/// one in use.
+pub struct Heard {
+    pub ssid: Vec<u8> = []
+    pub signal: Option<i64> = .None
+    pub ours: bool = false
+}
+
+pub fn read_heard(b: [u8], m: Message) -> Option<Heard> {
+    let h = Heard {}
+    let at = m.lo + 4
+    let some = false
+    while next_attr(b, mut at, m.hi) is .Some(a) {
+        if a.kind != 47 { continue }
+        some = true
+        let inner = a.lo
+        while next_attr(b, mut inner, a.hi) is .Some(i) {
+            if i.kind == 6 && h.ssid.len() == 0 { h.ssid.push_bytes(name_in(b[i.lo..i.hi])) }
+            if i.kind == 7 && i.hi - i.lo >= 4 { h.signal = .Some(std.num.max(std.num.min(i.word(b).to_i32().to_i64() / 100, 127), -128)) }
+            if i.kind == 9 { h.ours = i.word(b) == 1 }
+        }
+    }
+    if some { .Some(h) } else { .None }
+}
+
+/// The network's name in what a beacon says: its first element 0.
+priv fn name_in(said: [u8]) -> [u8] {
+    let at: u64 = 0
+    while at + 2 <= said.len() {
+        let n = said[at + 1].to_u64()
+        if at + 2 + n > said.len() { break }
+        if said[at] == 0 { return said[at + 2..at + 2 + std.num.min(n, 32)] }
+        at += 2 + n
+    }
+    said[0..0]
+}
+
+/// The strength a station is heard at.
+pub fn read_station(b: [u8], m: Message) -> Option<i64> {
+    let at = m.lo + 4
+    while next_attr(b, mut at, m.hi) is .Some(a) {
+        if a.kind != 21 { continue }
+        let inner = a.lo
+        while next_attr(b, mut inner, a.hi) is .Some(i) { if i.kind == 7 && i.hi > i.lo {
+            let raw = b[i.lo].to_i64()
+            return .Some(if raw > 127 { raw - 256 } else { raw })
+        } }
+    }
+    .None
+}

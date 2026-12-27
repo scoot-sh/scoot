@@ -1,0 +1,308 @@
+// Made from xml/xdg-shell.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.xdg_wm_base
+
+pub const VERSION: u32 = 7
+pub const ERROR_ROLE: u32 = 0
+pub const ERROR_DEFUNCT_SURFACES: u32 = 1
+pub const ERROR_NOT_THE_TOPMOST_POPUP: u32 = 2
+pub const ERROR_INVALID_POPUP_PARENT: u32 = 3
+pub const ERROR_INVALID_SURFACE_STATE: u32 = 4
+pub const ERROR_INVALID_POSITIONER: u32 = 5
+pub const ERROR_UNRESPONSIVE: u32 = 6
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    CreatePositioner { id: u32 }
+    GetXdgSurface { id: u32, surface: scoot.wire.Ref }
+    Pong { serial: u32 }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .CreatePositioner { id: m.fresh(body, table)? }
+        2 => .GetXdgSurface { id: m.fresh(body, table)?, surface: m.object(body, table, .WlSurface)? }
+        3 => .Pong { serial: m.uint(body)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_ping(mut out: scoot.wire.Out, to: scoot.wire.To, serial: u32) {
+    out.begin(to.id, 0)
+    out.uint(serial)
+    out.end()
+}
+
+namespace scoot.xdg_positioner
+
+pub const VERSION: u32 = 7
+pub const ERROR_INVALID_INPUT: u32 = 0
+pub const ANCHOR_NONE: u32 = 0
+pub const ANCHOR_TOP: u32 = 1
+pub const ANCHOR_BOTTOM: u32 = 2
+pub const ANCHOR_LEFT: u32 = 3
+pub const ANCHOR_RIGHT: u32 = 4
+pub const ANCHOR_TOP_LEFT: u32 = 5
+pub const ANCHOR_BOTTOM_LEFT: u32 = 6
+pub const ANCHOR_TOP_RIGHT: u32 = 7
+pub const ANCHOR_BOTTOM_RIGHT: u32 = 8
+pub const GRAVITY_NONE: u32 = 0
+pub const GRAVITY_TOP: u32 = 1
+pub const GRAVITY_BOTTOM: u32 = 2
+pub const GRAVITY_LEFT: u32 = 3
+pub const GRAVITY_RIGHT: u32 = 4
+pub const GRAVITY_TOP_LEFT: u32 = 5
+pub const GRAVITY_BOTTOM_LEFT: u32 = 6
+pub const GRAVITY_TOP_RIGHT: u32 = 7
+pub const GRAVITY_BOTTOM_RIGHT: u32 = 8
+pub const CONSTRAINT_ADJUSTMENT_NONE: u32 = 0
+pub const CONSTRAINT_ADJUSTMENT_SLIDE_X: u32 = 1
+pub const CONSTRAINT_ADJUSTMENT_SLIDE_Y: u32 = 2
+pub const CONSTRAINT_ADJUSTMENT_FLIP_X: u32 = 4
+pub const CONSTRAINT_ADJUSTMENT_FLIP_Y: u32 = 8
+pub const CONSTRAINT_ADJUSTMENT_RESIZE_X: u32 = 16
+pub const CONSTRAINT_ADJUSTMENT_RESIZE_Y: u32 = 32
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    SetSize { width: i32, height: i32 }
+    SetAnchorRect { x: i32, y: i32, width: i32, height: i32 }
+    SetAnchor { anchor: u32 }
+    SetGravity { gravity: u32 }
+    SetConstraintAdjustment { constraint_adjustment: u32 }
+    SetOffset { x: i32, y: i32 }
+    SetReactive
+    SetParentSize { parent_width: i32, parent_height: i32 }
+    SetParentConfigure { serial: u32 }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let since: u32 = match opcode {
+        7 => 3
+        8 => 3
+        9 => 3
+        _ => 1
+    }
+    if version < since { fail .NoSuchRequest }
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .SetSize { width: m.int(body)?, height: m.int(body)? }
+        2 => .SetAnchorRect { x: m.int(body)?, y: m.int(body)?, width: m.int(body)?, height: m.int(body)? }
+        3 => .SetAnchor { anchor: m.uint(body)? }
+        4 => .SetGravity { gravity: m.uint(body)? }
+        5 => .SetConstraintAdjustment { constraint_adjustment: m.uint(body)? }
+        6 => .SetOffset { x: m.int(body)?, y: m.int(body)? }
+        7 => .SetReactive
+        8 => .SetParentSize { parent_width: m.int(body)?, parent_height: m.int(body)? }
+        9 => .SetParentConfigure { serial: m.uint(body)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+namespace scoot.xdg_surface
+
+pub const VERSION: u32 = 7
+pub const ERROR_NOT_CONSTRUCTED: u32 = 1
+pub const ERROR_ALREADY_CONSTRUCTED: u32 = 2
+pub const ERROR_UNCONFIGURED_BUFFER: u32 = 3
+pub const ERROR_INVALID_SERIAL: u32 = 4
+pub const ERROR_INVALID_SIZE: u32 = 5
+pub const ERROR_DEFUNCT_ROLE_OBJECT: u32 = 6
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    GetToplevel { id: u32 }
+    GetPopup { id: u32, parent: scoot.wire.Ref, positioner: scoot.wire.Ref }
+    SetWindowGeometry { x: i32, y: i32, width: i32, height: i32 }
+    AckConfigure { serial: u32 }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .GetToplevel { id: m.fresh(body, table)? }
+        2 => .GetPopup { id: m.fresh(body, table)?, parent: m.maybe(body, table, .XdgSurface)?, positioner: m.object(body, table, .XdgPositioner)? }
+        3 => .SetWindowGeometry { x: m.int(body)?, y: m.int(body)?, width: m.int(body)?, height: m.int(body)? }
+        4 => .AckConfigure { serial: m.uint(body)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_configure(mut out: scoot.wire.Out, to: scoot.wire.To, serial: u32) {
+    out.begin(to.id, 0)
+    out.uint(serial)
+    out.end()
+}
+
+namespace scoot.xdg_toplevel
+
+pub const VERSION: u32 = 7
+pub const ERROR_INVALID_RESIZE_EDGE: u32 = 0
+pub const ERROR_INVALID_PARENT: u32 = 1
+pub const ERROR_INVALID_SIZE: u32 = 2
+pub const RESIZE_EDGE_NONE: u32 = 0
+pub const RESIZE_EDGE_TOP: u32 = 1
+pub const RESIZE_EDGE_BOTTOM: u32 = 2
+pub const RESIZE_EDGE_LEFT: u32 = 4
+pub const RESIZE_EDGE_TOP_LEFT: u32 = 5
+pub const RESIZE_EDGE_BOTTOM_LEFT: u32 = 6
+pub const RESIZE_EDGE_RIGHT: u32 = 8
+pub const RESIZE_EDGE_TOP_RIGHT: u32 = 9
+pub const RESIZE_EDGE_BOTTOM_RIGHT: u32 = 10
+pub const STATE_MAXIMIZED: u32 = 1
+pub const STATE_FULLSCREEN: u32 = 2
+pub const STATE_RESIZING: u32 = 3
+pub const STATE_ACTIVATED: u32 = 4
+pub const STATE_TILED_LEFT: u32 = 5
+pub const STATE_TILED_RIGHT: u32 = 6
+pub const STATE_TILED_TOP: u32 = 7
+pub const STATE_TILED_BOTTOM: u32 = 8
+pub const STATE_SUSPENDED: u32 = 9
+pub const STATE_CONSTRAINED_LEFT: u32 = 10
+pub const STATE_CONSTRAINED_RIGHT: u32 = 11
+pub const STATE_CONSTRAINED_TOP: u32 = 12
+pub const STATE_CONSTRAINED_BOTTOM: u32 = 13
+pub const WM_CAPABILITIES_WINDOW_MENU: u32 = 1
+pub const WM_CAPABILITIES_MAXIMIZE: u32 = 2
+pub const WM_CAPABILITIES_FULLSCREEN: u32 = 3
+pub const WM_CAPABILITIES_MINIMIZE: u32 = 4
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    SetParent { parent: scoot.wire.Ref }
+    SetTitle { title: scoot.wire.Span }
+    SetAppId { app_id: scoot.wire.Span }
+    ShowWindowMenu { seat: scoot.wire.Ref, serial: u32, x: i32, y: i32 }
+    Move { seat: scoot.wire.Ref, serial: u32 }
+    Resize { seat: scoot.wire.Ref, serial: u32, edges: u32 }
+    SetMaxSize { width: i32, height: i32 }
+    SetMinSize { width: i32, height: i32 }
+    SetMaximized
+    UnsetMaximized
+    SetFullscreen { output: scoot.wire.Ref }
+    UnsetFullscreen
+    SetMinimized
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .SetParent { parent: m.maybe(body, table, .XdgToplevel)? }
+        2 => .SetTitle { title: m.text(body)? }
+        3 => .SetAppId { app_id: m.text(body)? }
+        4 => .ShowWindowMenu { seat: m.object(body, table, .WlSeat)?, serial: m.uint(body)?, x: m.int(body)?, y: m.int(body)? }
+        5 => .Move { seat: m.object(body, table, .WlSeat)?, serial: m.uint(body)? }
+        6 => .Resize { seat: m.object(body, table, .WlSeat)?, serial: m.uint(body)?, edges: m.uint(body)? }
+        7 => .SetMaxSize { width: m.int(body)?, height: m.int(body)? }
+        8 => .SetMinSize { width: m.int(body)?, height: m.int(body)? }
+        9 => .SetMaximized
+        10 => .UnsetMaximized
+        11 => .SetFullscreen { output: m.maybe(body, table, .WlOutput)? }
+        12 => .UnsetFullscreen
+        13 => .SetMinimized
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_configure(mut out: scoot.wire.Out, to: scoot.wire.To, width: i32, height: i32, states: [u32]) {
+    out.begin(to.id, 0)
+    out.int(width)
+    out.int(height)
+    out.words(states)
+    out.end()
+}
+
+pub fn send_close(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 1)
+    out.end()
+}
+
+pub fn send_configure_bounds(mut out: scoot.wire.Out, to: scoot.wire.To, width: i32, height: i32) {
+    if to.version < 4 { return }
+    out.begin(to.id, 2)
+    out.int(width)
+    out.int(height)
+    out.end()
+}
+
+pub fn send_wm_capabilities(mut out: scoot.wire.Out, to: scoot.wire.To, capabilities: [u32]) {
+    if to.version < 5 { return }
+    out.begin(to.id, 3)
+    out.words(capabilities)
+    out.end()
+}
+
+namespace scoot.xdg_popup
+
+pub const VERSION: u32 = 7
+pub const ERROR_INVALID_GRAB: u32 = 0
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    Grab { seat: scoot.wire.Ref, serial: u32 }
+    Reposition { positioner: scoot.wire.Ref, token: u32 }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let since: u32 = match opcode {
+        2 => 3
+        _ => 1
+    }
+    if version < since { fail .NoSuchRequest }
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .Grab { seat: m.object(body, table, .WlSeat)?, serial: m.uint(body)? }
+        2 => .Reposition { positioner: m.object(body, table, .XdgPositioner)?, token: m.uint(body)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_configure(mut out: scoot.wire.Out, to: scoot.wire.To, x: i32, y: i32, width: i32, height: i32) {
+    out.begin(to.id, 0)
+    out.int(x)
+    out.int(y)
+    out.int(width)
+    out.int(height)
+    out.end()
+}
+
+pub fn send_popup_done(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 1)
+    out.end()
+}
+
+pub fn send_repositioned(mut out: scoot.wire.Out, to: scoot.wire.To, token: u32) {
+    if to.version < 3 { return }
+    out.begin(to.id, 2)
+    out.uint(token)
+    out.end()
+}

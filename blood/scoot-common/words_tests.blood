@@ -1,0 +1,30 @@
+namespace common.words
+
+test "a slip of the pen is seen through, a guess is not made" {
+    let names: [str; 3] = ["daemon", "query", "version"]
+    assert suggest("qurey", names) == .Some("query") && suggest("deamon", names) == .Some("daemon")
+    assert suggest("versoin", names) == .Some("version")
+    assert suggest("--bogus", names) == .None && suggest("query", names) == .None
+    assert distance("kitten", "sitting") == 3 && distance("", "abc") == 3 && distance("abc", "") == 3
+}
+
+test "HH:MM is read, and nothing that only looks like it" {
+    for m in 0u32..1440 {
+        let (h, min) = (m / 60, m % 60)
+        assert minutes(std.bytes.of_str("${h / 10}${h % 10}:${min / 10}${min % 10}")) == .Some(m)
+    }
+    for bad in ["", "7:00", "7:30", "07:3", "24:00", "12:60", "1:00", "12.00", "07-00", "12:0x", "0a:00", "ab:cd", "+7:00", "012:00", "07:000", "é:00", "/0:00", "0::00"] { assert minutes(std.bytes.of_str(bad)) is .None }
+}
+
+priv fn guess(word: str) -> str { suggest(word, ["windows", "window", "outputs", "key"]) ?? "none" }
+
+test "a near word is guessed, a far one is not" {
+    assert guess("windws") == "windows" && guess("outptus") == "outputs" && guess("kez") == "key"
+    // The first of the nearest, and never the word itself.
+    assert guess("windowz") == "windows" && guess("window") == "windows"
+    assert guess("zebra") == "none" && guess("") == "none" && guess("k") == "none" && guess("wndsoutp") == "none"
+    // One letter for another is no guess.
+    assert suggest("a", ["b"]) is .None
+    // Characters, not bytes.
+    assert (suggest("éé", ["éa"]) ?? "none") == "éa"
+}

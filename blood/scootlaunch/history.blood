@@ -1,0 +1,85 @@
+/// How often and how lately each entry was started. The file has a line for
+/// each: the id, the count and the time, with tabs between.
+namespace scootlaunch.history
+
+pub const MAX: u64 = 512
+/// The most bytes that are written, and that are read.
+pub const MAX_FILE: u64 = 32 * 1024
+pub const MAX_READ: u64 = 1024 * 1024
+priv const MAX_ID: u64 = 512
+priv const DAY: u64 = 86400
+
+priv struct Record { count: u64, last: u64 }
+
+pub struct History { priv known: Map<str, Record> = Map.new() }
+
+pub fn History.new() -> History { History {} }
+
+priv fn number(b: [u8]) -> Option<u64> {
+    let from: u64 = if b.len() > 0 && b[0] == '+' { 1 } else { 0 }
+    if from == b.len() { return .None }
+    let n: u64 = 0
+    for c in b[from..] {
+        if !std.text.is_ascii_digit(c) { return .None }
+        let d = (c - '0').to_u64()
+        if n > (u64.MAX - d) / 10 { return .None }
+        n = n * 10 + d
+    }
+    .Some(n)
+}
+
+/// Reads what it can: a line that is not one is passed over.
+pub fn read(bytes: [u8]) -> History {
+    let h = History {}
+    let at: u64 = 0
+    while at < bytes.len() && h.known.len() < MAX {
+        let end = at
+        while end < bytes.len() && bytes[end] != '\n' { end += 1 }
+        let line = bytes[at..end]
+        at = end + 1
+        // The last two tabs: an id may have some of its own.
+        let last = line.len()
+        while last > 0 && line[last - 1] != '\t' { last -= 1 }
+        if last == 0 { continue }
+        let count = last - 1
+        while count > 0 && line[count - 1] != '\t' { count -= 1 }
+        if count < 2 || count - 1 > MAX_ID { continue }
+        let (.Some(n), .Some(t)) = (number(line[count..last - 1]), number(line[last..])) else { continue }
+        let id = std.text.from_utf8_slice(line[..count - 1]) catch { std.Malformed { .. } => continue }
+        if !h.known.contains(id) { h.known.insert(id, Record { count: n, last: t }) }
+    }
+    h
+}
+
+/// What starting it so often and so lately is worth.
+pub fn History.weight(h: History, id: str, now: u64) -> u64 {
+    let .Some(r) = h.known.get_view(id) else { return 0 }
+    // A clock that went back makes it new, not wrong.
+    let days = if now > r.last { now - r.last } else { 0 }
+    let worth: u64 = if days <= 4 * DAY { 100 } else if days <= 14 * DAY { 70 } else if days <= 31 * DAY { 50 } else if days <= 90 * DAY { 30 } else { 10 }
+    if r.count > u64.MAX / worth { u64.MAX } else { r.count * worth }
+}
+
+/// Counts one more start. False for an id a line cannot hold.
+pub fn History.started(mut h: History, id: str, now: u64) -> bool {
+    if id == "" || id.len > MAX_ID || id.contains("\n") || id.contains("\r") { return false }
+    let count = if h.known.get_view(id) is .Some(r) { r.count } else { 0 }
+    h.known.insert(id.clone(), Record { count: if count == u64.MAX { count } else { count + 1 }, last: now })
+    true
+}
+
+/// The file's bytes, the latest first, as many whole lines as may be.
+pub fn History.bytes(h: History) -> Vec<u8> {
+    let ids = h.known.keys()
+    ids.sort_by { a, b => h.last(b).cmp(h.last(a)).then(std.text.cmp(a, b)) }
+    let out: Vec<u8> = []
+    for i in 0..std.num.min(ids.len(), MAX) {
+        let .Some(r) = h.known.get_view(ids[i]) else { continue }
+        let line = "${ids[i]}\t${r.count}\t${r.last}\n"
+        if out.len() + line.len > MAX_FILE { break }
+        out.push_str(line)
+    }
+    out
+}
+
+priv fn History.last(h: History, id: str) -> u64 { if h.known.get_view(id) is .Some(r) { r.last } else { 0 } }

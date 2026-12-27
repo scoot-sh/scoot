@@ -1,0 +1,206 @@
+/// The whole server with screens, a GPU, a card and a seat that keep books, and
+/// programs that draw: how it is played with, and what must be seen when all is at
+/// rest. That is drawn anew by the processor, from nothing.
+namespace scoot.server
+
+/// Time goes by when the test says so.
+layer std.sys.Clock.Hand(at: std.sync.Shared<std.sync.Mutex<u64>>): std.sys.Clock {
+    fn now() -> u64 { std.sync.Shared.with_mutex<u64, u64>(at, { mut n => n }) }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 0 } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+    fn sleep(_d: std.time.Duration) { () }
+}
+
+bundle Boards = { Machine, std.Unsafe, scoot.sys.Mine, scoot.seatd.Pretends, scoot_gl.Loader, scoot.drm.Kernel }
+
+struct Scene {
+    s: Server
+    wires: scoot.tty.Wires
+    programs: Vec<Program> = []
+    asleep: bool = false
+    unread: bool = false
+    did: str = ""
+    has_images: bool
+    /// What was wrong in a picture that somebody took.
+    odd: str = ""
+}
+
+fn Scene.now(_c: Scene) -> u64 needs { std.sys.Clock } { std.sys.Clock.now() }
+
+/// The hardware has something to say.
+fn Scene.touch(mut c: Scene, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, ready: [bool; 4]) needs { Boards } {
+    let before = c.wires.room.get(scoot.seatd.CLOSED)
+    let answers = ready[2] || c.unread
+    c.s.touch([ready[0], ready[1], answers, ready[3]])
+    c.unread = answers && c.wires.is_behind(c.card())
+    c.wires.files(ledger, before)
+}
+
+fn Scene.card(c: Scene) -> i32 { if c.s.tty is .Some(t) { t.card_number() } else { -1 } }
+
+/// What the server does in a turn, but for asking the system who has something.
+fn Scene.turn(mut c: Scene, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>) needs { Boards } {
+    c.s.world.idle.now = std.sys.Clock.now()
+    c.s.world.settle()
+    c.s.settle()
+    c.s.world.tidings.clear()
+    for i in 0..c.s.world.clients.len() { c.s.hear(i) }
+    c.touch(ledger, [false; 4])
+    c.s.world.settle()
+    c.s.tick()
+    c.s.world.settle()
+    c.s.settle()
+    // The server sleeps now, until somebody has something to say.
+    if c.odd.is_empty() && c.s.tty is .Some(t) && t.hoards() { c.odd = "a buffer that no screen reads was kept over the end of a turn; ${c.said()}" }
+    for i in 0..c.programs.len() { c.programs[i].hears() }
+}
+
+fn Scene.answer(mut c: Scene, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, which: u32) needs { Boards } { if c.wires.refresh(ledger, c.card(), which) { c.touch(ledger, [false, false, true, false]) } }
+
+fn Scene.opens(mut c: Scene, image: bool, bare: bool) needs { Boards } fails { std.os.Errno } {
+    let (ours, theirs) = scoot.sys.pair()?
+    let _ = c.s.take(theirs)
+    c.programs.push(Program.start(ours, image && c.has_images, bare))
+}
+
+fn Scene.leave(mut c: Scene, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, first: bool, dice: u64) needs { Boards } {
+    c.wires.room.say(1)
+    if first { c.wires.room.set(scoot.seatd.OURS, 0) }
+    c.touch(ledger, [true, false, false, false])
+    c.wires.room.set(scoot.seatd.OURS, 0)
+    c.answer(ledger, 7)
+    std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.stranger(dice) })
+    c.asleep = true
+}
+
+fn Scene.come_back(mut c: Scene, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>) needs { Boards } {
+    c.wires.room.say(2)
+    c.wires.room.set(scoot.seatd.OURS, 1)
+    std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b => b.strangers_go() })
+    c.asleep = false
+    c.touch(ledger, [true, false, false, false])
+}
+
+/// Lets everything come to rest. Programs answer what they are asked, and draw no
+/// more besides.
+fn Scene.rest(mut c: Scene, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, clock: std.sync.Shared<std.sync.Mutex<u64>>, mut tape: std.Tape) -> str needs { Boards } fails { std.os.Errno } {
+    let still: u32 = 0
+    for _ in 0..200 {
+        c.answer(ledger, 7)
+        let later = c.now() + 20_000_000
+        if c.s.tty is .Some(t) && t.mends() is .Some(at) { later = std.num.max(later, at) }
+        std.sync.Shared.with_mutex<u64, ()>(clock, { mut n => n = later })
+        for i in 0..c.programs.len() { if c.programs[i].owes() { c.programs[i].draws(mut tape)?; still = 0 } }
+        scoot.easel.caught_up()
+        c.turn(ledger)
+        // A screen that was pulled out while it was refused is asked for ever.
+        // Where every screen is off nobody draws what is new.
+        let quiet = !(c.s.world.changed && c.is_seen()) && !c.programs.any({ p => p.owes() }) && !(c.s.tty is .Some(t) && !t.rests() && std.sync.Shared.with_mutex<scoot.drm.Books, bool>(ledger, { mut b => b.has_screen() }))
+        if std.sync.Shared.with_mutex<scoot.drm.Books, bool>(ledger, { mut b => b.crtcs_wait() }) { quiet = false }
+        still = if quiet { still + 1 } else { 0 }
+        if still > 3 { return "" }
+    }
+    "it does not come to rest: changed ${c.s.world.changed}, programs that owe ${c.programs.any({ p => p.owes() })}, the screens: ${if c.s.tty is .Some(t) { t.told() } else { "" }}; plugged ${std.sync.Shared.with_mutex<scoot.drm.Books, str>(ledger, { mut b => b.told_plugs() })}"
+}
+
+/// Whether any screen is on.
+fn Scene.is_seen(c: Scene) -> bool { if c.s.tty is .Some(t) { t.on_what().any({ x => x.2 }) } else { false } }
+
+/// How things are, for whoever has to find out.
+fn Scene.said(c: Scene) -> str { "the pointer at ${c.s.world.seat.x}, ${c.s.world.seat.y}; ${if c.s.tty is .Some(t) { t.told() } else { "" }}" }
+
+/// How two pictures differ: how many pixels, and the first. What cannot be seen
+/// through is said by nobody.
+fn unlike(a: Vec<u8>, b: Vec<u8>, wide: i64) -> str {
+    if a.len() != b.len() { return "${a.len()} bytes, not ${b.len()}" }
+    let (n, first): (u64, u64) = (0, 0)
+    let all = scoot.world.Rect {}
+    for i in 0..a.len() / 4 {
+        if (std.bytes.load_u32_le(a, i * 4) ^ std.bytes.load_u32_le(b, i * 4)) & 0xff_ffff == 0 { continue }
+        if n == 0 { first = i }
+        n += 1
+        all = all.around(scoot.world.Rect.sized(i.to_i64() % wide, i.to_i64() / wide, 1, 1))
+    }
+    if n == 0 { "" } else { "${n} pixels differ, from ${all.x0}, ${all.y0} to ${all.x1}, ${all.y1}, the first ${std.bytes.load_u32_le(a, first * 4) & 0xff_ffff}, not ${std.bytes.load_u32_le(b, first * 4) & 0xff_ffff}" }
+}
+
+/// Somebody takes a picture of all outputs, and gets what is there now.
+fn Scene.looked_at(mut c: Scene) -> str needs { Boards } {
+    if c.s.world.changed { c.s.paint() }
+    c.s.recall()
+    let changed = c.s.world.changed
+    c.s.painter.close()
+    let slow = scoot.paint.Painter.new(1, 1)
+    slow.draw(mut c.s.world)
+    c.s.world.changed = changed
+    let odd = ""
+    for o in 0..c.s.world.outputs.len() {
+        if !c.s.world.is_drawn(o) { continue }
+        slow.face(c.s.world, o)
+        c.s.painter.face(c.s.world, o)
+        let kept = unlike(c.s.painter.frame, slow.frame, slow.width)
+        if !kept.is_empty() { odd = "${c.s.world.outputs[o].name} in a picture: ${kept}; ${c.said()}" }
+    }
+    slow.close()
+    odd
+}
+
+/// What is wrong, now that nothing is under way.
+fn Scene.judge(mut c: Scene, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>) -> str needs { Boards } {
+    for i in 0..c.programs.len() { if c.programs[i].cut_off { return "program ${i} was cut off: ${c.programs[i].why}" } }
+    // As for somebody who takes a picture of the screens.
+    c.s.recall()
+    // Both would have a program's memory at the same place.
+    c.s.painter.close()
+    let slow = scoot.paint.Painter.new(1, 1)
+    let changed = c.s.world.changed
+    slow.draw(mut c.s.world)
+    c.s.world.changed = changed
+    let odd = c.compare(ledger, mut slow)
+    slow.close()
+    if !odd.is_empty() { return odd }
+    // What it shows may be kept, and nothing before that.
+    if c.s.tty is .Some(t) && t.is_lit_all_over() { for i in 0..c.programs.len() { if c.programs[i].misses() > 1 { return "program ${i} was not given back ${c.programs[i].misses() - 1} of its buffers; ${c.said()}" } } }
+    let orphans = std.sync.Shared.with_mutex<scoot.drm.Books, u64>(ledger, { mut b => b.orphans() })
+    if orphans > 0 && c.s.tty is .Some(t) && t.is_lit_all_over() { "${orphans} frames of buffers that are gone; ${c.said()}" } else { c.reckon() }
+}
+
+/// What a screen shows that the processor would not.
+priv fn Scene.compare(mut c: Scene, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, mut slow: scoot.paint.Painter) -> str needs { Boards } {
+    let screens = if c.s.tty is .Some(t) { t.on_what() } else { [] }
+    for (output, connector, on) in screens {
+        let .Some(o) = c.s.world.output_at(output) else { return "a screen without an output" }
+        let name = c.s.world.outputs[o].name.clone()
+        let seen = std.sync.Shared.with_mutex<scoot.drm.Books, Option<(u32, u32, Vec<u8>)>>(ledger, { mut b => b.seen_on(connector) })
+        if !on { if seen is .Some(_) { return "${name} is to be dark and is lit" }; continue }
+        if !std.sync.Shared.with_mutex<scoot.drm.Books, bool>(ledger, { mut b => b.is_plugged(connector) }) { continue }
+        let .Some((w, h, pixels)) = seen else { return "${name} is to be lit and is dark" }
+        slow.face(c.s.world, o)
+        c.s.painter.face(c.s.world, o)
+        let kept = unlike(c.s.painter.frame, slow.frame, slow.width)
+        if !kept.is_empty() { return "${name} in memory: ${kept}; ${c.said()}" }
+        let laid = slow.lay(mut c.s.world, mut c.s.shapes)
+        if (w.to_i64(), h.to_i64()) != (slow.width, slow.height) { return "${name} has another size than its output" }
+        let odd = unlike(pixels, slow.frame, slow.width)
+        slow.lift(laid)
+        if !odd.is_empty() { return "${name}: ${odd}; ${c.said()}" }
+    }
+    ""
+}
+
+/// The GPU has what is shown, and nothing of what was.
+priv fn Scene.reckon(c: Scene) -> str needs { Boards } {
+    if c.s.gpu is .Some(g) {
+        let (textures, frames, images, buffers) = scoot.easel.count()
+        let lanes = if c.s.tty is .Some(t) { t.lanes() } else { 0 }
+        let theirs: u64 = 0
+        for p in c.programs { theirs += p.has_images() }
+        // The canvas, two for each screen, one for each buffer and each surface.
+        if textures != 1 + lanes * 2 + theirs + g.textures() { return "${textures} textures in the GPU for ${lanes} screens, ${theirs} buffers of programs and ${g.textures()} of our own" }
+        if frames != 1 + lanes * 2 { return "${frames} frames in the GPU for ${lanes} screens" }
+        if images != lanes * 2 + theirs { return "${images} images in the GPU for ${lanes} screens and ${theirs} buffers of programs" }
+        if buffers != 0 { return "${buffers} buffers were not given back" }
+        if g.screens.len() != lanes { return "${g.screens.len()} screens are said to be fed by the GPU, and ${lanes} are" }
+    }
+    ""
+}

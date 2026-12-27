@@ -1,0 +1,13 @@
+namespace scootui.draw.shape
+
+test "a field shows as many dots as have room between its ends" {
+    for scale in [1.0f32, 1.5, 2.0] { for compact in [false, true] { for badge in [false, true] {
+        let s = Shape.new(scale, compact, badge)
+        let n: i64 = 0
+        while s.lead + n * s.step + s.dot <= s.right { n += 1 }
+        assert s.fit == n && s.dots(n) == Dots { shown: n, x: s.lead, scrolled: false } && s.dots(n + 1).scrolled
+        // The last of more dots than that ends where the room does.
+        let more = s.dots(n + 40)
+        assert more.x + (more.shown - 1) * s.step + s.dot == s.right && more.x >= 0
+    } } }
+}

@@ -1,0 +1,61 @@
+/// Waits for something to be saved in a folder, asleep until then.
+namespace looks
+
+pub extern service Notes {
+    fn inotify_init1(flags: i32) -> i32 fails { std.os.Errno } = "inotify_init1"
+    fn inotify_add_watch(fd: i32, @ptr path: [u8], mask: u32) -> i32 fails { std.os.Errno } = "inotify_add_watch"
+}
+
+/// A file written to its end, one moved in, and the folder itself moved or gone.
+const SAVED: u32 = 0x8 | 0x80
+const LOST: u32 = 0x400 | 0x800 | 0x8000
+/// More happened than there was room to tell.
+const FLOOD: u32 = 0x4000
+/// Without waiting, and not for our children.
+const FLAGS: i32 = 0x80800
+
+pub linear struct Saves { priv fd: std.os.Fd }
+
+@derive(Eq)
+pub enum Said { Nothing, Saved, Gone }
+
+pub fn Saves.of(folder: str) -> Saves needs { Notes, std.os.Libc } fails { std.os.Errno } {
+    let fd = std.os.from_raw(Notes.inotify_init1(FLAGS)?)
+    let name = std.bytes.of_str(folder)
+    name.push(0)
+    try { let _ = Notes.inotify_add_watch(fd.borrow().raw_fd(), name, SAVED | 0x400 | 0x800)? } catch { std.os.Errno { code } => {
+        std.os.close_quiet(move fd)
+        fail std.os.Errno { code }
+    } }
+    Saves { fd }
+}
+
+pub fn Saves.close(move s: Saves) needs { std.os.Libc } {
+    let Saves { fd } = move s
+    std.os.close_quiet(move fd)
+}
+
+/// What was said within so many milliseconds; for ever with -1.
+pub fn Saves.wait(s: Saves, ms: i32) -> Said needs { std.os.Libc } fails { std.os.Errno } {
+    let raw = s.fd.borrow().raw_fd()
+    let one = std.os.poll_batch(raw, 1)
+    let n = std.os.Libc.poll(mut one, std.ffi.CNfds.from_u64(1), ms) catch { std.os.Errno { code } => if code == std.os.EINTR { return .Nothing } else { fail std.os.Errno { code } } }
+    if n == 0 { return .Nothing }
+    let room: [u8; 4096] = [0; 4096]
+    let got = std.os.Libc.read(raw, mut room) catch { std.os.Errno { code } => if code == std.os.EINTR || code == std.os.EAGAIN { return .Nothing } else { fail std.os.Errno { code } } }
+    read_notes(room[..got.to_u64()])
+}
+
+/// What the records come to: four numbers and a name each, the last of the
+/// numbers being the name's length.
+pub fn read_notes(bytes: [u8]) -> Said {
+    let out: Said = .Nothing
+    let at: u64 = 0
+    while at + 16 <= bytes.len() {
+        let mask = std.bytes.load_u32_le(bytes, at + 4)
+        if mask & LOST != 0 { return .Gone }
+        if mask & (SAVED | FLOOD) != 0 { out = .Saved }
+        at += 16 + std.bytes.load_u32_le(bytes, at + 12).to_u64()
+    }
+    out
+}

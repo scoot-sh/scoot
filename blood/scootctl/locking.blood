@@ -1,0 +1,44 @@
+/// The order of `lock --wait`, with no socket and no clock in it: what was
+/// heard goes in, what to do comes out. The tests walk every order in which a
+/// session can lock, unlock and answer.
+namespace scootctl
+
+/// What is waited for. The subscription comes first and on a connection of its
+/// own: a lock taken after it arrives as an event, one taken before it shows in
+/// the probe, so none is missed.
+@derive(Copy, Eq, std.Show)
+pub enum Locking { Subscribing, Commanding, Probing, Watching }
+
+pub enum Verdict { Go(Locking), Locked, Failed(str) }
+
+/// What to say on entering a stage; nothing once there are only events.
+pub fn Locking.request(l: Locking) -> Option<ipc.Request> {
+    match l {
+        .Subscribing => .Some(.Subscribe([.Lock]))
+        .Commanding => .Some(.Action(.Lock))
+        .Probing => .Some(.Locked)
+        .Watching => .None
+    }
+}
+
+/// `.None`: the compositor closed the connection.
+pub fn Locking.hear(l: Locking, heard: Option<ipc.Response>) -> Verdict {
+    let .Some(r) = heard else {
+        return .Failed(if l == .Watching { "the compositor closed the connection before the session locked" } else { "server closed the connection" })
+    }
+    match l {
+        .Subscribing => match r {
+            .Subscribed(_) => .Go(.Commanding)
+            .Error { message } => .Failed(message.clone())
+            _ => .Failed(unfit("a subscription answer", r))
+        }
+        .Commanding => if r is .Error { message } { .Failed(message.clone()) } else { .Go(.Probing) }
+        .Probing => match r {
+            .Locked { locked } => if locked { .Locked } else { .Go(.Watching) }
+            _ => .Failed(unfit("a lock state", r))
+        }
+        .Watching => if r is .LockChanged { locked } && locked { .Locked } else { .Go(.Watching) }
+    }
+}
+
+pub fn unfit(wanted: str, got: ipc.Response) -> str { "expected ${wanted}, got ${ipc.encode_response(got).trim()}" }

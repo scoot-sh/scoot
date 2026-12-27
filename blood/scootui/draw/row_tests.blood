@@ -1,0 +1,77 @@
+/// Letters that are read from a font's file in one go.
+namespace scootui.draw.font
+
+/// The outline of `id` as it lies in memory.
+priv fn bytes(f: File, id: u64) -> Vec<u8> {
+    let t = f.outline(id)
+    f.data[t.at..t.at + t.len].to_vec()
+}
+
+test "letters read at once are the font's own" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        for path in [scootui.test_fonts.dejavu(), scootui.test_fonts.mono()] {
+            let whole = File.parse(std.sys.Fs.read(path)?.view_of().to_vec())?
+            let f = File.open(path)?
+            assert f.shelf is .Some(_)
+            for c: u32 in '!'..'z' + 1 {
+                let id = whole.glyph(c)
+                f.fetch(id)
+                assert !f.lacks(id) && bytes(f, id) == bytes(whole, id)
+                // One that is made up of others has those too.
+                let t = f.outline(id)
+                if t.len > 0 && f.i16(t.at) < 0 {
+                    let parts = scootui.draw.budget.Parts.of(t)
+                    while parts.next(f) is .Some(part) { assert !f.lacks(part) && bytes(f, part) == bytes(whole, part) }
+                }
+            }
+            f.close()
+        }
+    }
+}
+
+test "a letter made up of others is read with them, wherever they are" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let f = File.open(scootui.test_fonts.dejavu())?
+        // The letters A with their accents, but neither A nor an accent.
+        assert f.fetch_row(0xc0, 0xc4)
+        for c: u32 in 0xc0..0xc4 + 1 {
+            let id = f.glyph(c)
+            f.fetch(id)
+            let t = f.outline(id)
+            assert t.len > 0 && f.i16(t.at) < 0
+            let (parts, n) = (scootui.draw.budget.Parts.of(t), 0u64)
+            while parts.next(f) is .Some(part) {
+                assert !f.lacks(part) && f.outline(part).len > 0
+                n += 1
+            }
+            assert n >= 2
+        }
+        f.close()
+    }
+}
+
+test "letters are read at once only where they lie side by side, and are few" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let f = File.open(scootui.test_fonts.dejavu())?
+        assert f.rows.len() > 0
+        let (rows, held) = (f.rows.len(), f.data.len())
+        // Not in the font, not one after another, and nothing but a blank.
+        for (first, last) in [(0xe000u32, 0xe003u32), (0x7e, 0xa1), (0x20, 0x20)] {
+            assert !f.fetch_row(first, last) && f.rows.len() == rows && f.data.len() == held
+        }
+        // Past the end of the outlines.
+        let glyf = f.glyf.len
+        f.glyf.len = f.start(f.glyph('9') + 1) - 1
+        assert !f.fetch_row('0', '9')
+        f.glyf.len += 1
+        assert f.fetch_row('0', '9') && f.rows.len() == rows + 1
+        f.glyf.len = glyf
+        f.close()
+        // A file that ends sooner than it says gives nothing.
+        let g = File.open(scootui.test_fonts.dejavu())?
+        let had = g.data.len()
+        if g.shelf is .Some(s) { g.shelf = .Some(Shelf { file: s.file, glyf: 1 << 40 }) }
+        assert !g.fetch_row('0', '9') && g.data.len() == had
+        g.close()
+    }
+}

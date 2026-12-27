@@ -1,0 +1,21 @@
+# What compositor-compare.sh draws with when CONFIG names it: every setting
+# that changes the picture so far.
+[layout]
+gap = 21
+column_widths = [0.35, 0.6]
+default_column_width = 0
+
+[appearance]
+focus_ring_width = 7
+focus_ring_inactive_width = 2
+focus_ring_active_color = "#ff880099"
+focus_ring_inactive_color = "#20c040"
+background_color = "#203040"
+
+[output]
+scale = 1.25
+
+[[window_rule]]
+match_app_id = "two"
+float = true
+size = [500, 333]

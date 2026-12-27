@@ -1,0 +1,63 @@
+/// Which glyph a font has for a character.
+namespace scootui.draw.cmap
+
+/// The most character maps looked at.
+priv const MAX_MAPS: u64 = 32
+
+fn u16(d: [u8], at: u64) -> u64 { if at + 2 <= d.len() { std.bytes.load_u16_be(d, at).to_u64() } else { 0 } }
+
+fn u32(d: [u8], at: u64) -> u64 { if at + 4 <= d.len() { std.bytes.load_u32_be(d, at).to_u64() } else { 0 } }
+
+/// Where the maps for Unicode are, of the table that begins at `cmap`, in the
+/// file's order.
+pub fn maps(d: [u8], cmap: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..u16(d, cmap + 2) {
+        let entry = cmap + 4 + i * 8
+        let (platform, encoding) = (u16(d, entry), u16(d, entry + 2))
+        let map = cmap + u32(d, entry + 4)
+        let format = u16(d, map)
+        let unicode = platform == 0 || platform == 3 && (encoding == 1 || encoding == 10)
+        if unicode && (format == 4 || format == 12) && out.len() < MAX_MAPS { out.push(map) }
+    }
+    out
+}
+
+/// The glyph drawn for `c`; 0 when no map has one.
+pub fn glyph(d: [u8], maps: [u64], c: u32) -> u64 {
+    for map in maps {
+        let id = if u16(d, map) == 12 { grouped(d, map, c.to_u64()) } else { segmented(d, map, c.to_u64()) }
+        if id != 0 { return id }
+    }
+    0
+}
+
+priv fn grouped(d: [u8], map: u64, c: u64) -> u64 {
+    let (lo, hi): (u64, u64) = (0, u32(d, map + 12))
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        let at = map + 16 + mid * 12
+        if c < u32(d, at) { hi = mid } else if c > u32(d, at + 4) { lo = mid + 1 } else { return (u32(d, at + 8) + c - u32(d, at)) & 0xffff }
+    }
+    0
+}
+
+priv fn segmented(d: [u8], map: u64, c: u64) -> u64 {
+    if c > 0xffff { return 0 }
+    let twice = u16(d, map + 6) & 0xfffe
+    let (lo, hi): (u64, u64) = (0, twice / 2)
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if u16(d, map + 14 + mid * 2) < c { lo = mid + 1 } else { hi = mid }
+    }
+    if lo * 2 >= twice { return 0 }
+    let at = map + 16 + twice + lo * 2
+    let start = u16(d, at)
+    if start > c { return 0 }
+    let delta = u16(d, at + twice)
+    let slot = at + twice * 2
+    let range = u16(d, slot)
+    if range == 0 { return (c + delta) & 0xffff }
+    let id = u16(d, slot + range + 2 * (c - start))
+    if id == 0 { 0 } else { (id + delta) & 0xffff }
+}

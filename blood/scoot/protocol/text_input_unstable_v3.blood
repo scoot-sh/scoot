@@ -1,0 +1,174 @@
+// Made from xml/text-input-unstable-v3.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.zwp_text_input_v3
+
+pub const VERSION: u32 = 2
+pub const CHANGE_CAUSE_INPUT_METHOD: u32 = 0
+pub const CHANGE_CAUSE_OTHER: u32 = 1
+pub const CONTENT_HINT_NONE: u32 = 0x0
+pub const CONTENT_HINT_COMPLETION: u32 = 0x1
+pub const CONTENT_HINT_SPELLCHECK: u32 = 0x2
+pub const CONTENT_HINT_AUTO_CAPITALIZATION: u32 = 0x4
+pub const CONTENT_HINT_LOWERCASE: u32 = 0x8
+pub const CONTENT_HINT_UPPERCASE: u32 = 0x10
+pub const CONTENT_HINT_TITLECASE: u32 = 0x20
+pub const CONTENT_HINT_HIDDEN_TEXT: u32 = 0x40
+pub const CONTENT_HINT_SENSITIVE_DATA: u32 = 0x80
+pub const CONTENT_HINT_LATIN: u32 = 0x100
+pub const CONTENT_HINT_MULTILINE: u32 = 0x200
+pub const CONTENT_HINT_ON_SCREEN_INPUT_PROVIDED: u32 = 0x400
+pub const CONTENT_HINT_NO_EMOJI: u32 = 0x800
+pub const CONTENT_HINT_PREEDIT_SHOWN: u32 = 0x1000
+pub const CONTENT_PURPOSE_NORMAL: u32 = 0
+pub const CONTENT_PURPOSE_ALPHA: u32 = 1
+pub const CONTENT_PURPOSE_DIGITS: u32 = 2
+pub const CONTENT_PURPOSE_NUMBER: u32 = 3
+pub const CONTENT_PURPOSE_PHONE: u32 = 4
+pub const CONTENT_PURPOSE_URL: u32 = 5
+pub const CONTENT_PURPOSE_EMAIL: u32 = 6
+pub const CONTENT_PURPOSE_NAME: u32 = 7
+pub const CONTENT_PURPOSE_PASSWORD: u32 = 8
+pub const CONTENT_PURPOSE_PIN: u32 = 9
+pub const CONTENT_PURPOSE_DATE: u32 = 10
+pub const CONTENT_PURPOSE_TIME: u32 = 11
+pub const CONTENT_PURPOSE_DATETIME: u32 = 12
+pub const CONTENT_PURPOSE_TERMINAL: u32 = 13
+pub const ERROR_INVALID_ACTION: u32 = 0
+pub const ACTION_NONE: u32 = 0
+pub const ACTION_SUBMIT: u32 = 1
+pub const PREEDIT_HINT_WHOLE: u32 = 1
+pub const PREEDIT_HINT_SELECTION: u32 = 2
+pub const PREEDIT_HINT_PREDICTION: u32 = 3
+pub const PREEDIT_HINT_PREFIX: u32 = 4
+pub const PREEDIT_HINT_SUFFIX: u32 = 5
+pub const PREEDIT_HINT_SPELLING_ERROR: u32 = 6
+pub const PREEDIT_HINT_COMPOSE_ERROR: u32 = 7
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    Enable
+    Disable
+    SetSurroundingText { text: scoot.wire.Span, cursor: i32, anchor: i32 }
+    SetTextChangeCause { cause: u32 }
+    SetContentType { hint: u32, purpose: u32 }
+    SetCursorRectangle { x: i32, y: i32, width: i32, height: i32 }
+    Commit
+    SetAvailableActions { available_actions: scoot.wire.Span }
+    ShowInputPanel
+    HideInputPanel
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let since: u32 = match opcode {
+        8 => 2
+        9 => 2
+        10 => 2
+        _ => 1
+    }
+    if version < since { fail .NoSuchRequest }
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .Enable
+        2 => .Disable
+        3 => .SetSurroundingText { text: m.text(body)?, cursor: m.int(body)?, anchor: m.int(body)? }
+        4 => .SetTextChangeCause { cause: m.uint(body)? }
+        5 => .SetContentType { hint: m.uint(body)?, purpose: m.uint(body)? }
+        6 => .SetCursorRectangle { x: m.int(body)?, y: m.int(body)?, width: m.int(body)?, height: m.int(body)? }
+        7 => .Commit
+        8 => .SetAvailableActions { available_actions: m.array(body)? }
+        9 => .ShowInputPanel
+        10 => .HideInputPanel
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_enter(mut out: scoot.wire.Out, to: scoot.wire.To, surface: u32) {
+    out.begin(to.id, 0)
+    out.uint(surface)
+    out.end()
+}
+
+pub fn send_leave(mut out: scoot.wire.Out, to: scoot.wire.To, surface: u32) {
+    out.begin(to.id, 1)
+    out.uint(surface)
+    out.end()
+}
+
+pub fn send_preedit_string(mut out: scoot.wire.Out, to: scoot.wire.To, text: [u8], cursor_begin: i32, cursor_end: i32) {
+    out.begin(to.id, 2)
+    out.maybe_text(text)
+    out.int(cursor_begin)
+    out.int(cursor_end)
+    out.end()
+}
+
+pub fn send_commit_string(mut out: scoot.wire.Out, to: scoot.wire.To, text: [u8]) {
+    out.begin(to.id, 3)
+    out.maybe_text(text)
+    out.end()
+}
+
+pub fn send_delete_surrounding_text(mut out: scoot.wire.Out, to: scoot.wire.To, before_length: u32, after_length: u32) {
+    out.begin(to.id, 4)
+    out.uint(before_length)
+    out.uint(after_length)
+    out.end()
+}
+
+pub fn send_done(mut out: scoot.wire.Out, to: scoot.wire.To, serial: u32) {
+    out.begin(to.id, 5)
+    out.uint(serial)
+    out.end()
+}
+
+pub fn send_action(mut out: scoot.wire.Out, to: scoot.wire.To, action: u32, serial: u32) {
+    if to.version < 2 { return }
+    out.begin(to.id, 6)
+    out.uint(action)
+    out.uint(serial)
+    out.end()
+}
+
+pub fn send_language(mut out: scoot.wire.Out, to: scoot.wire.To, language: [u8]) {
+    if to.version < 2 { return }
+    out.begin(to.id, 7)
+    out.text(language)
+    out.end()
+}
+
+pub fn send_preedit_hint(mut out: scoot.wire.Out, to: scoot.wire.To, start: u32, end: u32, hint: u32) {
+    if to.version < 2 { return }
+    out.begin(to.id, 8)
+    out.uint(start)
+    out.uint(end)
+    out.uint(hint)
+    out.end()
+}
+
+namespace scoot.zwp_text_input_manager_v3
+
+pub const VERSION: u32 = 2
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    GetTextInput { id: u32, seat: scoot.wire.Ref }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .GetTextInput { id: m.fresh(body, table)?, seat: m.object(body, table, .WlSeat)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}

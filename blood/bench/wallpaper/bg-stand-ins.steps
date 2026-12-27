@@ -1,0 +1,23 @@
+@run rm -rf $HOME/look
+@run mkdir -p $HOME/look
+@run cp $PICS/d.png $HOME/look/sea.png
+@run cp $PICS/a8.png $HOME/look/sea.16x9.png
+@run cp $PICS/e.png $HOME/look/night.png
+@run cp $PICS/alpha.png $HOME/look/dark.png
+apply-config '{"image":"'$HOME'/look/sea.png","aspects":"4:3,16:9"}'
+@scale 1 1.5
+set $HOME/look/sea.png --mode fit
+set $HOME/look/dark.png
+apply-config '{"image":"'$HOME'/look/sea.png","aspects":"4:3,16:9, 21:9"}'
+@run rm $HOME/look/sea.16x9.png
+apply-config '{"image":"'$HOME'/look/sea.png","aspects":"4:3,16:9","fill":"#010101"}'
+apply-config '{"image":"'$HOME'/look/sea.png","scheme":"dark","variant":{"d":{"image":"'$HOME'/look/dark.png","scheme":"dark"},"l":{"image":"'$HOME'/look/night.png","scheme":"light"}}}'
+@state
+set '#334455'
+apply-config '{"image":"'$HOME'/look/sea.png","scheme":"dark","variant":{"d":{"image":"'$HOME'/look/dark.png","scheme":"dark"},"l":{"image":"'$HOME'/look/night.png","scheme":"light"}}}'
+set $HOME/look/sea.png
+apply-config '{"image":"'$HOME'/look/sea.png","scheme":"dark","variant":{"d":{"image":"'$HOME'/look/dark.png","scheme":"dark"},"l":{"image":"'$HOME'/look/night.png","scheme":"light"}}}'
+@restart
+apply-config '{"image":"'$HOME'/look/sea.png","scheme":"light","variant":{"d":{"image":"'$HOME'/look/gone.png","scheme":"light"}}}'
+apply-config '{"image":"'$HOME'/look/sea.png","times":{"dawn":"'$(date -d '-1 min' +%H:%M)'","day":"'$(date -d '+1 min' +%H:%M)'","dusk":"23:58","night":"23:59"},"variant":{"d":{"image":"'$HOME'/look/dark.png","time":"dawn"},"l":{"image":"'$HOME'/look/night.png","time":"day"}}}'
+@sleep 61

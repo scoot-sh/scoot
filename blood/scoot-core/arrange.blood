@@ -1,0 +1,206 @@
+/// Where every window goes: a projection of the tree, worked out for each frame.
+namespace scoot_core
+
+@derive(Copy, Eq, Show)
+pub struct Placement {
+    pub id: WindowId
+    pub output: OutputId
+    /// In global coordinates; at least one pixel each way.
+    pub rect: Rect
+    pub visible: bool
+    pub fullscreen: bool = false
+    /// Not set for one that is fullscreen too.
+    pub maximized: bool = false
+    pub floating: bool = false
+    /// The size to ask the window for; none leaves it to the window.
+    pub requested: Option<Size>
+}
+
+pub struct Arrangement {
+    /// Bottom to top within a workspace.
+    pub placements: Vec<Placement> = []
+    pub focused: Option<WindowId> = .None
+    pub focused_output: Option<OutputId> = .None
+}
+
+pub fn Arrangement.get(a: Arrangement, id: WindowId) -> Option<Placement> { a.placements.find { p => p.id == id } }
+
+/// Buffers kept from one arrangement to the next, so that a warm one allocates nothing.
+@derive(Default)
+pub struct Scratch {
+    priv mins: Vec<i32> = []
+    priv heights: Vec<i32> = []
+    priv order: Order = Order {}
+}
+
+/// Where everything goes, in a list of its own.
+pub fn World.arrange(w: World) -> Arrangement {
+    let (out, s): (Arrangement, Scratch) = (Arrangement {}, Scratch {})
+    w.arrange_into(mut out, mut s)
+    out
+}
+
+/// As `arrange`, into buffers the caller keeps: for every frame.
+pub fn World.arrange_into(w: World, mut out: Arrangement, mut s: Scratch) {
+    out.placements.clear()
+    for o in w.outputs {
+        for i in 0..o.workspaces.len() { place_workspace(w, o, o.workspaces[i], i == o.active, mut s, mut out.placements) }
+    }
+    out.focused = w.focused_window()
+    out.focused_output = w.focused_output()
+}
+
+priv fn place_workspace(w: World, o: Output, ws: Workspace, active: bool, mut s: Scratch, mut out: Vec<Placement>) {
+    let floats = floats_focused(ws)
+    let veil = if active { veil_of(w.windows, ws) } else { Veil {} }
+    let hides_strip = floats && veil.under is .Some(_) || veil.shown is .Some(_)
+    place_strip(w, o, ws, active && !hides_strip, mut s, mut out)
+    // A tiled cover stays under the floating layer unless it is fullscreen.
+    if veil.under is .Some(id) && !floats && !fullscreen_in(w.windows, id) { veil.under = .None }
+    place_floating(w, o, ws, active, veil, mut s.order, mut out)
+}
+
+priv fn place_strip(w: World, o: Output, ws: Workspace, active: bool, mut s: Scratch, mut out: Vec<Placement>) {
+    let gap = w.config.gap
+    let usable = o.usable.inset(gap)
+    let start: i32 = 0
+    for index in 0..ws.columns.len() {
+        let c: view Column = ws.columns[index]
+        let span = column_span(w, c, usable.w, o.area.w)
+        if index > 0 { start = start.saturating_add(gap) }
+        let x = usable.x.saturating_add(start).saturating_sub(ws.view_x)
+        start = start.saturating_add(span.width)
+        if span.cover is .Some(cover) {
+            // The covering window keeps its full size when another column has the
+            // focus, so it is never resized for that: it only moves to its slot.
+            let frame = cover_frame(w, o, cover)
+            let covering = index == ws.focused
+            let on_screen = covering || x < usable.right() && x.saturating_add(frame.w) > usable.x
+            let rect = if covering { frame } else { Rect { x, ..frame } }
+            for i in 0..c.windows.len() {
+                let it = i == c.focused
+                out.push(Placement { id: c.windows[i], output: o.id, rect, visible: it && active && on_screen, fullscreen: it && cover is .Fullscreen, maximized: it && cover is .Maximized, requested: .Some(rect.size()) })
+            }
+            continue
+        }
+        let visible = active && x < usable.right() && x.saturating_add(span.width) > usable.x
+        column_heights(w, c, usable.h, mut s.mins, mut s.heights)
+        let y = usable.y
+        for i in 0..c.windows.len() {
+            let rect = Rect { x, y, w: span.width, h: s.heights[i] }
+            out.push(Placement { id: c.windows[i], output: o.id, rect, visible, requested: .Some(rect.size()) })
+            // Wraps on an output at i32's end, as the Rust one does in release builds.
+            y = y.wrapping_add(rect.h.wrapping_add(gap))
+        }
+    }
+}
+
+/// What a covering window fills.
+priv fn cover_frame(w: World, o: Output, cover: Cover) -> Rect {
+    let r = if cover is .Fullscreen { o.area } else { o.usable.inset(w.config.gap) }
+    Rect { w: std.num.max(r.w, 1), h: std.num.max(r.h, 1), ..r }
+}
+
+@derive(Copy)
+priv struct ColumnSpan {
+    width: i32
+    /// What its focused window covers with.
+    cover: Option<Cover> = .None
+}
+
+priv fn column_span(w: World, c: Column, available: i32, full: i32) -> ColumnSpan {
+    let min: i32 = 0
+    for i in 0..c.windows.len() {
+        let .Some(win) = w.windows.get_view(c.windows[i]) else { continue }
+        if i == c.focused {
+            if win.fullscreen is .Some(_) { return ColumnSpan { width: std.num.max(full, 1), cover: .Some(.Fullscreen) } }
+            if win.maximized is .Some(_) { return ColumnSpan { width: std.num.max(available, 1), cover: .Some(.Maximized) } }
+        }
+        min = std.num.max(min, least(win).w)
+    }
+    ColumnSpan { width: layout.column_width(available, w.config.gap, w.config.column_widths[c.preset], min) }
+}
+
+priv fn column_heights(w: World, c: Column, available: i32, mut mins: Vec<i32>, mut heights: Vec<i32>) {
+    mins.clear()
+    for id in c.windows { mins.push(if w.windows.get_view(id) is .Some(win) { least(win).h } else { 0 }) }
+    layout.distribute(available.saturating_sub(layout.gap_total(w.config.gap, c.windows.len())), mins, mut heights)
+}
+
+/// Where column `at` of a workspace starts and how wide it is, and the strip's length.
+priv fn measure(w: World, o: Output, ws: Workspace, at: u64) -> (i32, ColumnSpan, i32) {
+    let available = o.usable.inset(w.config.gap).w
+    let (end, start): (i32, i32) = (0, 0)
+    let span = ColumnSpan { width: 0 }
+    for i in 0..ws.columns.len() {
+        if i > 0 { end = end.saturating_add(w.config.gap) }
+        let one = column_span(w, ws.columns[i], available, o.area.w)
+        if i == at {
+            start = end
+            span = one
+        }
+        end = end.saturating_add(one.width)
+    }
+    (start, span, end)
+}
+
+/// Scrolls output `o`'s active workspace, no further than needed, to show its focused column.
+priv fn fix_view(mut w: World, o: u64) { if o < w.outputs.len() { fix_workspace_view(mut w, o, w.outputs[o].active) } }
+
+priv fn fix_workspace_view(mut w: World, o: u64, i: u64) {
+    let view: i32 = 0
+    if !w.outputs[o].workspaces[i].columns.is_empty() {
+        let (start, span, strip) = measure(w, w.outputs[o], w.outputs[o].workspaces[i], w.outputs[o].workspaces[i].focused)
+        view = layout.scroll_into_view(w.outputs[o].workspaces[i].view_x, w.outputs[o].usable.inset(w.config.gap).w, start, span.width, strip)
+    }
+    w.outputs[o].workspaces[i].view_x = view
+}
+
+priv fn fix_all_views(mut w: World) { for o in 0..w.outputs.len() { fix_view(mut w, o) } }
+
+/// Focuses a column and lines its left edge up with the view's, where `fix_view` would leave one in view alone.
+priv fn scroll_to_column(mut w: World, index: u64) {
+    let o = w.focused
+    if o >= w.outputs.len() { return }
+    let a = w.outputs[o].active
+    if index >= w.outputs[o].workspaces[a].columns.len() { return }
+    w.outputs[o].workspaces[a].focused = index
+    w.outputs[o].workspaces[a].floating_focused = false
+    let (start, _, strip) = measure(w, w.outputs[o], w.outputs[o].workspaces[a], index)
+    w.outputs[o].workspaces[a].view_x = layout.within_strip(start, w.outputs[o].usable.inset(w.config.gap).w, strip)
+}
+
+/// One column of a strip, for a bar's minimap.
+@derive(Copy, Eq, Show)
+pub struct StripColumn {
+    pub x: i32
+    pub width: i32
+    pub windows: u64
+    /// The focused one of them.
+    pub window: WindowId
+}
+
+@derive(Copy, Eq, Show)
+pub struct Strip {
+    pub workspace: u64
+    pub focused: Option<u64>
+    pub view_x: i32
+    pub view_width: i32
+}
+
+/// The columns of `output`'s active workspace, into `columns`, and the part of them on screen.
+pub fn World.active_strip(w: World, output: OutputId, mut columns: Vec<StripColumn>) -> Option<Strip> {
+    columns.clear()
+    let .Some(i) = output_index(w, output) else { return .None }
+    let o: view Output = w.outputs[i]
+    let ws: view Workspace = o.workspaces[o.active]
+    let available = o.usable.inset(w.config.gap).w
+    let x: i32 = 0
+    for c in ws.columns {
+        if columns.len() > 0 { x = x.saturating_add(w.config.gap) }
+        let width = column_span(w, c, available, o.area.w).width
+        columns.push(StripColumn { x, width, windows: c.windows.len(), window: c.windows[c.focused] })
+        x = x.saturating_add(width)
+    }
+    .Some(Strip { workspace: o.active, focused: if ws.columns.is_empty() { .None } else { .Some(ws.focused) }, view_x: ws.view_x, view_width: available })
+}

@@ -1,0 +1,196 @@
+/// What is said on the bus: reads the calls of the desktop portal, and writes
+/// what they are answered.
+namespace portal
+
+pub const NAME: str = "org.freedesktop.impl.portal.desktop.scoot"
+const OBJECT: str = "/org/freedesktop/portal/desktop"
+const SHORTCUTS: str = "org.freedesktop.impl.portal.GlobalShortcuts"
+const SESSION: str = "org.freedesktop.impl.portal.Session"
+const REQUEST: str = "org.freedesktop.impl.portal.Request"
+const VERSION: u32 = 2
+const INVALID: str = "org.freedesktop.DBus.Error.InvalidArgs"
+const MAX_WISHES: u64 = 512
+
+/// What a message from the bus wants.
+priv enum Heard {
+    Call(Call)
+    Ping
+    Machine
+    Describe
+    Version
+    /// An error's name, and its words if it has any.
+    Wrong { error: str, why: str }
+}
+
+priv fn invalid(why: str) -> Heard { .Wrong { error: INVALID, why: why.clone() } }
+
+priv fn heard(c: dbus.Conn, e: dbus.Event) -> Heard {
+    let (path, sig, d) = (c.text(e.m.path), c.text(e.m.signature), c.text(e.m.body))
+    if !path.eq(OBJECT) {
+        let close = (c.names(e, SESSION, "Close") || c.names(e, REQUEST, "Close")) && sig.len() == 0
+        return if close { .Call(.Close { path: std.text.from_utf8_lossy(path) }) } else { .Wrong { error: "org.freedesktop.DBus.Error.UnknownObject", why: "" } }
+    }
+    for (member, needs_, wrong) in [
+        ("CreateSession", "oosa{sv}", "CreateSession needs (oos a{sv})"), ("BindShortcuts", "ooa(sa{sv})sa{sv}", "BindShortcuts needs (oo a(sa{sv}) s a{sv})"),
+        ("ListShortcuts", "oo", "ListShortcuts needs (oo)"), ("ConfigureShortcuts", "osa{sv}", "ConfigureShortcuts needs (os a{sv})"),
+    ] {
+        if !c.names(e, SHORTCUTS, member) { continue }
+        if !sig.eq(needs_) { return invalid("bad arguments") }
+        return if read_call(member, d) is .Some(call) { .Call(call) } else { invalid(wrong) }
+    }
+    if sig.len() == 0 {
+        if c.names(e, "org.freedesktop.DBus.Peer", "Ping") { return .Ping }
+        if c.names(e, "org.freedesktop.DBus.Peer", "GetMachineId") { return .Machine }
+        if c.names(e, "org.freedesktop.DBus.Introspectable", "Introspect") { return .Describe }
+    }
+    if c.names(e, dbus.PROPERTIES, "Get") && sig.eq("ss") {
+        let r = dbus.Reader.new()
+        let (interface, property) = (r.text(d), r.text(d))
+        if !r.done(d) { return invalid("Get needs (ss)") }
+        return if interface.of(d).eq(SHORTCUTS) && property.of(d).eq("version") { .Version } else { .Wrong { error: "org.freedesktop.DBus.Error.UnknownProperty", why: "" } }
+    }
+    .Wrong { error: "org.freedesktop.DBus.Error.UnknownMethod", why: "" }
+}
+
+/// Text as it is kept: whole characters, and no more than `most` bytes.
+priv fn text_of(d: [u8], s: dbus.Span, most: u64) -> str {
+    let t = s.of(d)
+    std.text.from_utf8_lossy(t[0..std.bytes.utf8_safe_prefix_len(t, std.num.min(most, t.len()))])
+}
+
+priv fn read_call(member: str, d: [u8]) -> Option<Call> {
+    let r = dbus.Reader.new()
+    // A handle too long to keep is cut to one that is refused for its length.
+    let first = text_of(d, r.text(d), 1024)
+    if member == "ConfigureShortcuts" {
+        r.skip(d, "sa{sv}")
+        return if r.done(d) { .Some(.Configure { session: first }) } else { .None }
+    }
+    let session = text_of(d, r.text(d), 1024)
+    if member == "ListShortcuts" { return if r.done(d) { .Some(.List { session }) } else { .None } }
+    if member == "CreateSession" {
+        let app = text_of(d, r.text(d), 1024)
+        r.skip(d, "a{sv}")
+        return if r.done(d) { .Some(.Create { request: first, session, app }) } else { .None }
+    }
+    let wishes: Vec<Wish> = []
+    let end = r.array(d, 8)
+    while r.more(end) {
+        if wishes.len() >= MAX_WISHES { return .None }
+        r.enter(d)
+        let w = Wish { id: text_of(d, r.text(d), 128) }
+        let inner = r.array(d, 8)
+        while r.more(inner) {
+            let (key, sig) = r.entry(d)
+            if sig.of(d).eq("s") && key.of(d).eq("description") {
+                w.description = .Some(text_of(d, r.text(d), 1024))
+            } else if sig.of(d).eq("s") && key.of(d).eq("preferred_trigger") {
+                w.trigger = .Some(text_of(d, r.text(d), 256))
+            } else {
+                r.skip(d, sig.of(d))
+            }
+            r.leave()
+        }
+        r.leave()
+        if w.id == "" { return .None }
+        wishes.push(w)
+    }
+    r.skip(d, "sa{sv}")
+    if r.done(d) { .Some(.Bind { request: first, session, wishes }) } else { .None }
+}
+
+/// `a(sa{sv})`
+priv fn put_rows(mut w: dbus.Writer, rows: Vec<Row>) {
+    let all = w.array(8)
+    for row in rows {
+        w.enter()
+        w.text(row.id)
+        let about = w.array(8)
+        if row.description is .Some(s) { w.text_entry("description", s) }
+        if row.bound is .Some(s) { w.text_entry("trigger_description", s) }
+        w.close(about)
+        w.leave()
+    }
+    w.close(all)
+}
+
+/// Says the deeds that are said on the bus.
+priv fn tell(mut c: dbus.Conn, deed: Deed) {
+    match deed {
+        .Dial | .Ask(_) => return
+        .Done(to) => c.answer_later(whom(to), "")
+        .Created(to) => {
+            c.answer_later(whom(to), "ua{sv}")
+            c.out.u32(0)
+            let none = c.out.array(8)
+            c.out.close(none)
+        }
+        .Listed { to, rows } => {
+            c.answer_later(whom(to), "ua{sv}")
+            c.out.u32(0)
+            let results = c.out.array(8)
+            c.out.entry("shortcuts", "a(sa{sv})")
+            put_rows(mut c.out, rows)
+            c.out.leave()
+            c.out.close(results)
+        }
+        .Refused { to, why } => refuse(mut c, to, INVALID, why)
+        .Failed(to) => refuse(mut c, to, "org.freedesktop.DBus.Error.Failed", "")
+        .Unknown(to) => refuse(mut c, to, "org.freedesktop.DBus.Error.UnknownObject", "")
+        .Changed { session, rows } => {
+            c.signal("", OBJECT, SHORTCUTS, "ShortcutsChanged", "oa(sa{sv})")
+            c.out.text(session)
+            put_rows(mut c.out, rows)
+        }
+        .Pressed { session, id, at, down } => {
+            c.signal("", OBJECT, SHORTCUTS, if down { "Activated" } else { "Deactivated" }, "osta{sv}")
+            c.out.text(session)
+            c.out.text(id)
+            c.out.u64(at.to_u64())
+            let none = c.out.array(8)
+            c.out.close(none)
+        }
+        .Closed { session } => c.signal("", session, SESSION, "Closed", "")
+    }
+    let _ = c.end()
+}
+
+priv fn whom(to: Caller) -> dbus.Caller { dbus.Caller { name: std.bytes.of_str(to.name), serial: to.serial } }
+
+/// Leaves the message for `end` to finish.
+priv fn refuse(mut c: dbus.Conn, to: Caller, error: str, why: str) {
+    c.refuse_later(whom(to), error, if why == "" { "" } else { "s" })
+    if why != "" { c.out.text(why) }
+}
+
+const DESCRIPTION: str = r##"<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<node>
+<interface name="org.freedesktop.impl.portal.GlobalShortcuts">
+<property name="version" type="u" access="read"/>
+<method name="CreateSession"><arg direction="in" type="o"/><arg direction="in" type="o"/><arg direction="in" type="s"/><arg direction="in" type="a{sv}"/><arg direction="out" type="u"/><arg direction="out" type="a{sv}"/></method>
+<method name="BindShortcuts"><arg direction="in" type="o"/><arg direction="in" type="o"/><arg direction="in" type="a(sa{sv})"/><arg direction="in" type="s"/><arg direction="in" type="a{sv}"/><arg direction="out" type="u"/><arg direction="out" type="a{sv}"/></method>
+<method name="ListShortcuts"><arg direction="in" type="o"/><arg direction="in" type="o"/><arg direction="out" type="u"/><arg direction="out" type="a{sv}"/></method>
+<method name="ConfigureShortcuts"><arg direction="in" type="o"/><arg direction="in" type="s"/><arg direction="in" type="a{sv}"/></method>
+<signal name="Activated"><arg type="o"/><arg type="s"/><arg type="t"/><arg type="a{sv}"/></signal>
+<signal name="Deactivated"><arg type="o"/><arg type="s"/><arg type="t"/><arg type="a{sv}"/></signal>
+<signal name="ShortcutsChanged"><arg type="o"/><arg type="a(sa{sv})"/></signal>
+</interface>
+<interface name="org.freedesktop.DBus.Properties">
+<method name="Get"><arg direction="in" type="s"/><arg direction="in" type="s"/><arg direction="out" type="v"/></method>
+</interface>
+<interface name="org.freedesktop.DBus.Peer">
+<method name="Ping"/>
+<method name="GetMachineId"><arg direction="out" type="s"/></method>
+</interface>
+<interface name="org.freedesktop.DBus.Introspectable">
+<method name="Introspect"><arg direction="out" type="s"/></method>
+</interface>
+<interface name="org.freedesktop.impl.portal.Request">
+<method name="Close"/>
+</interface>
+<interface name="org.freedesktop.impl.portal.Session">
+<method name="Close"/>
+<signal name="Closed"/>
+</interface>
+</node>
+"##

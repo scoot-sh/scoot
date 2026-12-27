@@ -1,0 +1,482 @@
+/// The picture: redrawing only what changed gives what redrawing it all does.
+namespace scoot.world
+
+/// 48,000 bytes of see-through noise, solid here and clear there, in a file.
+priv fn noise(seed: u32) -> i32 needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
+    let fd = scoot.sys.Sys.memfd_create(c"noise", 1)?
+    let pixels: Vec<u8> = []
+    for i in 0u32..12_000 {
+        let k = i.wrapping_mul(2654435761).wrapping_add(seed)
+        let a = if k % 5 < 3 { 255 } else if k % 7 == 0 { 0 } else { k >> 7 & 255 }
+        let g = if a == 0 { 0 } else { (k >> 15 & 255) * a / 255 }
+        pixels.push_u32_le(a << 24 | g << 16 | (a - g) << 8 | g / 2)
+    }
+    let _ = std.os.Libc.write(fd, pixels)?
+    fd
+}
+
+/// Where two pictures differ, or nothing.
+priv fn difference(a: Vec<u8>, b: Vec<u8>, width: u64) -> str {
+    if std.bytes.eq(a, b) { return "" }
+    for i in 0..a.len() { if a[i] != b[i] { return "pixel ${i / 4 % width}, ${i / 4 / width}" } }
+    ""
+}
+
+/// Clients do as they like, and the frame is checked whenever it is drawn.
+priv fn draws_well(seed: u64) -> str needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
+    let t = std.tape.fresh(seed)
+    let p = Play { w: World.new(400, 300), honest: true }
+    p.w.keymap = -1
+    for i in 0u32..2 { p.guests.push(greet(mut p.w, noise(i)?)) }
+    let painter = scoot.paint.Painter.new(400, 300)
+    let why = ""
+    for step in 0..70 {
+        let k = t.pick(2)
+        if p.w.clients[p.guests[k].c].failed { break }
+        if t.pick(4) == 0 { outside(mut p, mut t) } else if t.pick(3) == 0 { let _ = tricks(mut p, k, mut t) } else { usual(mut p, k, mut t) }
+        for i in 0..2 { let _ = p.guests[i].hear(mut p.w) }
+        if t.pick(3) != 0 { continue }
+        p.w.settle()
+        painter.draw(mut p.w)
+        // Both map at the same place.
+        painter.close()
+        let whole = scoot.paint.Painter.new(400, 300)
+        whole.draw(mut p.w)
+        for o in 0..p.w.outputs.len() {
+            if !why.is_empty() || !p.w.outputs[o].powered { continue }
+            painter.face(p.w, o)
+            whole.face(p.w, o)
+            why = difference(painter.frame, whole.frame, whole.width.to_u64())
+        }
+        whole.close()
+        if !why.is_empty() { why = "seed ${seed}, step ${step}: ${why}"; break }
+    }
+    painter.close()
+    for g in p.guests { p.w.part(g.c) }
+    for fd in p.w.closing { scoot.sys.close(fd) }
+    why
+}
+
+/// What foot and the bar never do: turned, scaled and cropped buffers.
+priv fn tricks(mut p: Play, i: u64, mut t: std.Tape) -> bool {
+    let ids = p.guests[i].ids(.WlSurface)
+    if ids.is_empty() { return false }
+    let s = ids[t.pick(ids.len())]
+    let slot = slot_of(p.w, p.guests[i], s)
+    let c = p.guests[i].c
+    match t.pick(4) {
+        0 => scoot.ask.wl_surface_set_buffer_transform(mut p.guests[i].out, s, t.pick(8).to_i32())
+        1 => {
+            let v = p.w.clients[c].surfaces[slot].viewport
+            if v == 0 { v = p.guests[i].fresh(); scoot.ask.wp_viewporter_get_viewport(mut p.guests[i].out, VIEWPORTS, v, s) }
+            scoot.ask.wp_viewport_set_destination(mut p.guests[i].out, v, 1 + t.pick(150).to_i32(), 1 + t.pick(150).to_i32())
+            if t.bool() { scoot.ask.wp_viewport_set_source(mut p.guests[i].out, v, t.pick(2000).to_i32(), t.pick(2000).to_i32(), 256 + t.pick(3000).to_i32(), 256 + t.pick(3000).to_i32()) }
+        }
+        2 => scoot.ask.wl_surface_damage(mut p.guests[i].out, s, small(mut t), small(mut t), small(mut t), small(mut t))
+        _ => {
+            let r = p.guests[i].fresh()
+            scoot.ask.wl_compositor_create_region(mut p.guests[i].out, COMPOSITOR, r)
+            // Lies about what is solid are drawn as they are told, but the
+            // same each time only when nothing under it changes: so say none.
+            scoot.ask.wl_surface_set_opaque_region(mut p.guests[i].out, s, r)
+            scoot.ask.wl_region_destroy(mut p.guests[i].out, r)
+        }
+    }
+    scoot.ask.wl_surface_commit(mut p.guests[i].out, s)
+    p.guests[i].say(mut p.w)
+    true
+}
+
+test "redrawing what changed gives the whole picture" {
+    provide { std.os.Libc, scoot.sys.Sys } {
+        let bad: Vec<str> = []
+        for seed in 0u64..12 {
+            let why = draws_well(seed)?
+            if !why.is_empty() { bad.push(why) }
+        }
+        assert std.text.join(bad, "; ") == ""
+    }
+}
+
+/// A world of 8 by 6 whose one client shows `colors`, `width` in a row, as a
+/// wallpaper over all of it unless a viewport says otherwise.
+priv fn wall(colors: [u32], width: i32, transform: i32, size: Option<(i32, i32)>, format: u32 = 0) -> (World, i32) needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
+    let fd = scoot.sys.Sys.memfd_create(c"wall", 1)?
+    let pixels: Vec<u8> = Vec.zeroed_u8(48_000)
+    for i in 0..colors.len() { pixels.put_u32_le(i * 4, colors[i]) }
+    let _ = std.os.Libc.write(fd, pixels)?
+    let w = World.new(8, 6)
+    let g = greet(mut w, fd)
+    let height = colors.len().to_i32() / width
+    let (s, l, b, v) = (NEXT, NEXT + 1, NEXT + 2, NEXT + 3)
+    scoot.ask.wl_compositor_create_surface(mut g.out, COMPOSITOR, s)
+    scoot.ask.zwlr_layer_shell_v1_get_layer_surface(mut g.out, LAYERS, l, s, 0, 0, b"wall")
+    scoot.ask.zwlr_layer_surface_v1_set_size(mut g.out, l, 8, 6)
+    scoot.ask.wl_surface_commit(mut g.out, s)
+    scoot.ask.wl_shm_pool_create_buffer(mut g.out, POOL, b, 0, width, height, width * 4, format)
+    g.say(mut w)
+    w.settle()
+    scoot.ask.zwlr_layer_surface_v1_ack_configure(mut g.out, l, last_asked(w, g, s))
+    scoot.ask.wl_surface_attach(mut g.out, s, b, 0, 0)
+    scoot.ask.wl_surface_set_buffer_transform(mut g.out, s, transform)
+    if size is .Some(e) {
+        scoot.ask.wp_viewporter_get_viewport(mut g.out, VIEWPORTS, v, s)
+        scoot.ask.wp_viewport_set_destination(mut g.out, v, e.0, e.1)
+    }
+    scoot.ask.wl_surface_commit(mut g.out, s)
+    g.say(mut w)
+    w.settle()
+    (w, fd)
+}
+
+priv fn pixel(p: scoot.paint.Painter, x: u64, y: u64) -> u32 { std.bytes.load_u32_le(p.frame, (y * p.width.to_u64() + x) * 4) & 0xffffff }
+
+test "one pixel over another is what the eye expects" {
+    provide { std.os.Libc, scoot.sys.Sys } {
+        // Solid, clear, half red, more color than its alpha allows; and four
+        // solid ones, which take another way.
+        let (w, fd) = wall([0xff102030, 0, 0x80800000, 0x10ffffff, 0xff000001, 0xff000002, 0xff000003, 0xff000004], 8, 0, .None)?
+        let p = scoot.paint.Painter.new(8, 6)
+        p.draw(mut w)
+        // The background is 141419: just under half of it is 0a0a0c.
+        assert [pixel(p, 0, 0), pixel(p, 1, 0), pixel(p, 2, 0), pixel(p, 3, 0)] == [0x102030, 0x141419, 0x8a0a0c, 0xffffff]
+        assert [pixel(p, 4, 0), pixel(p, 5, 0), pixel(p, 6, 0), pixel(p, 7, 0), pixel(p, 0, 1)] == [1, 2, 3, 4, 0x141419]
+        assert w.clients[0].failed == false
+        p.close()
+        scoot.sys.close(fd)
+    }
+}
+
+test "a turned buffer comes out upright" {
+    provide { std.os.Libc, scoot.sys.Sys } {
+        // The corners of a buffer 3 wide and 2 high: a b at the top, c d
+        // below; where each is on the surface for every transform.
+        let (a, b, c, d) = (0xff0000aau32, 0xff0000bbu32, 0xff0000ccu32, 0xff0000ddu32)
+        let corners: [[u32; 4]; 8] = [[a, b, c, d], [c, a, d, b], [d, c, b, a], [b, d, a, c], [b, a, d, c], [a, c, b, d], [c, d, a, b], [d, b, c, a]]
+        for n in 0u64..8 {
+            let (w, fd) = wall([a, 0xff000000, b, c, 0xff000000, d], 3, n.to_i32(), .None)?
+            let p = scoot.paint.Painter.new(8, 6)
+            p.draw(mut w)
+            let (x, y): (u64, u64) = if n % 2 == 1 { (1, 2) } else { (2, 1) }
+            let got = [pixel(p, 0, 0), pixel(p, x, 0), pixel(p, 0, y), pixel(p, x, y)]
+            for i in 0..4 { assert got[i] == corners[n][i] & 0xffffff }
+            p.close()
+            scoot.sys.close(fd)
+        }
+    }
+}
+
+test "a stretched buffer keeps its corners and mixes between them" {
+    provide { std.os.Libc, scoot.sys.Sys } {
+        let (w, fd) = wall([0xff000000, 0xff0000ff], 2, 0, .Some((8, 6)))?
+        let p = scoot.paint.Painter.new(8, 6)
+        p.draw(mut w)
+        assert pixel(p, 0, 0) == 0 && pixel(p, 7, 5) == 0xff
+        for x in 1u64..8 { assert pixel(p, x, 3) >= pixel(p, x - 1, 3) && pixel(p, x, 3) == pixel(p, x, 0) }
+        assert pixel(p, 3, 0) > 0x40 && pixel(p, 3, 0) < 0x80
+        p.close()
+        scoot.sys.close(fd)
+    }
+}
+
+/// A wall with `n` see-through surfaces of its client over it, all from one buffer.
+priv fn pile(n: u32) -> (World, i32) needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
+    let (w, fd) = wall([0x80000000, 0x80000000], 2, 0, .Some((8, 6)))?
+    let g = Guest { c: 0 }
+    for i in 0..n {
+        let (s, sub, view) = (NEXT + 4 + i * 3, NEXT + 5 + i * 3, NEXT + 6 + i * 3)
+        scoot.ask.wl_compositor_create_surface(mut g.out, COMPOSITOR, s)
+        scoot.ask.wl_subcompositor_get_subsurface(mut g.out, SUBCOMPOSITOR, sub, s, NEXT)
+        scoot.ask.wp_viewporter_get_viewport(mut g.out, VIEWPORTS, view, s)
+        scoot.ask.wp_viewport_set_destination(mut g.out, view, 8, 6)
+        scoot.ask.wl_surface_attach(mut g.out, s, NEXT + 2, 0, 0)
+        scoot.ask.wl_surface_commit(mut g.out, s)
+    }
+    scoot.ask.wl_surface_commit(mut g.out, NEXT)
+    g.say(mut w)
+    w.settle()
+    (w, fd)
+}
+
+test "a client that piles up see-through screens is stopped" {
+    provide { std.os.Libc, scoot.sys.Sys } {
+        let (w, fd) = pile(70)?
+        assert !w.clients[0].failed
+        let p = scoot.paint.Painter.new(8, 6)
+        p.draw(mut w)
+        assert w.clients[0].failed && w.changed
+        p.close()
+        scoot.sys.close(fd)
+    }
+}
+
+test "a client whose file is too short for its pile of surfaces is found out" {
+    provide { std.os.Libc, scoot.sys.Sys } {
+        for cut in [false, true] {
+            let (w, fd) = pile(9)?
+            // Half of its two pixels.
+            if cut { let _ = scoot.sys.Sys.ftruncate(fd, 4)? }
+            let p = scoot.paint.Painter.new(8, 6)
+            // Two rows at a time.
+            p.near = 64
+            p.draw(mut w)
+            assert w.clients[0].failed == cut
+            p.close()
+            scoot.sys.close(fd)
+        }
+    }
+}
+
+/// A terminal's frame, from its requests to the picture, with the user
+/// typing and moving the pointer meanwhile.
+@budget(max_heap_allocs: 0)
+fn warm_frame(mut w: World, mut p: scoot.paint.Painter, surface: u32, bodies: Vec<Vec<u8>>, mut fds: Vec<i32>, turn: u64) needs { scoot.sys.Sys } {
+    w.key(1, 30, true)
+    w.key(1, 30, false)
+    w.point(1, 40.0 + turn.to_f64(), 40.0)
+    w.request(0, surface, 3, bodies[2], mut fds)
+    w.request(0, surface, 1, bodies[turn % 2], mut fds)
+    w.request(0, surface, 9, bodies[3], mut fds)
+    w.request(0, surface, 6, [], mut fds)
+    w.settle()
+    p.draw(mut w)
+    w.presented(7)
+    w.clients[0].out.bytes.clear()
+}
+
+test "a warm frame takes no memory" {
+    provide { std.os.Libc, scoot.sys.Sys } {
+        let fd = noise(1)?
+        let w = World.new(400, 300)
+        w.keymap = -1
+        let g = greet(mut w, fd)
+        let (s, x, _) = g.open(mut w)
+        g.show(mut w, s, x, BIG)
+        g.show(mut w, s, x, SMALL)
+        let p = scoot.paint.Painter.new(400, 300)
+        let bodies: Vec<Vec<u8>> = [[], [], [], []]
+        for (i, word) in [(0u64, BIG), (0, 0), (0, 0), (1, SMALL), (1, 0), (1, 0), (2, NEXT + 3), (3, 3), (3, 4), (3, 20), (3, 20)] { bodies[i].push_u32_le(word) }
+        let fds: Vec<i32> = []
+        // By hand first, so that every buffer has grown.
+        for turn in 0u64..6 {
+            w.key(1, 30, true)
+            w.key(1, 30, false)
+            w.point(1, 60.0 - turn.to_f64(), 40.0)
+            w.request(0, s, 3, bodies[2], mut fds)
+            w.request(0, s, 1, bodies[turn % 2], mut fds)
+            w.request(0, s, 9, bodies[3], mut fds)
+            w.request(0, s, 6, [], mut fds)
+            w.settle()
+            p.draw(mut w)
+            w.presented(7)
+            if turn > 2 { w.clients[0].out.bytes.clear() }
+        }
+        let before = p.pixels
+        for turn in 0u64..6 { warm_frame(mut w, mut p, s, bodies, mut fds, turn) }
+        assert !w.clients[0].failed && p.pixels > before && w.waiting.is_empty()
+        p.close()
+        scoot.sys.close(fd)
+    }
+}
+
+test "of a picture as wide as the screen only the part that is said to have changed is drawn anew" {
+    provide { std.os.Libc, scoot.sys.Sys } {
+        let first: Vec<u32> = []
+        for _ in 0..48 { first.push(0xff000001) }
+        let (w, fd) = wall(first, 8, 0, .None, 1)?
+        let p = scoot.paint.Painter.new(8, 6)
+        p.draw(mut w)
+        let pixels: Vec<u8> = []
+        for _ in 0..48 { pixels.push_u32_le(0xff000002) }
+        assert scoot.sys.write_at(fd, pixels, 0)
+        let none: Vec<i32> = []
+        let (attach, change): (Vec<u8>, Vec<u8>) = ([], [])
+        for n in [NEXT + 2, 0, 0] { attach.push_u32_le(n) }
+        for n in [2u32, 1, 3, 2] { change.push_u32_le(n) }
+        w.request(0, NEXT, 1, attach, mut none)
+        w.request(0, NEXT, 9, change, mut none)
+        w.request(0, NEXT, 6, [], mut none)
+        w.settle()
+        p.draw(mut w)
+        for y in 0u64..6 { for x in 0u64..8 { assert pixel(p, x, y) == (if x >= 2 && x < 5 && y >= 1 && y < 3 { 2 } else { 1 }) } }
+        p.close()
+        scoot.sys.close(fd)
+    }
+}
+
+test "a frame made from nothing is followed by one of what changed" {
+    provide { std.os.Libc, scoot.sys.Sys } {
+        let colors: Vec<u32> = []
+        for i in 0u32..48 { colors.push(0xff112233) }
+        let (w, fd) = wall(colors, 8, 0, .None)?
+        let p = scoot.paint.Painter.new(8, 6)
+        p.draw(mut w)
+        p.plan.forget()
+        p.draw(mut w)
+        assert p.plan.damage.n == 1 && p.plan.damage.rects[0].area() == 48
+        p.draw(mut w)
+        assert p.plan.damage.n == 0
+        p.close()
+        scoot.sys.close(fd)
+    }
+}
+
+test "a pointer may be one pixel of a color, as large as its client says" {
+    provide { std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, std.sys.Host } {
+        let w = World.new(400, 300)
+        w.keymap = -1
+        let fd = noise(1)?
+        let g = greet(mut w, fd)
+        let (s, x, _) = g.open(mut w)
+        g.show(mut w, s, x, BIG)
+        w.point(1, 60.0, 40.0)
+        let (b, own, v) = (g.fresh(), g.fresh() + 1, g.fresh() + 2)
+        scoot.ask.wp_single_pixel_buffer_manager_v1_create_u32_rgba_buffer(mut g.out, PIXELS, b, std.u32.MAX, 0, 0, std.u32.MAX)
+        scoot.ask.wl_compositor_create_surface(mut g.out, COMPOSITOR, own)
+        scoot.ask.wp_viewporter_get_viewport(mut g.out, VIEWPORTS, v, own)
+        scoot.ask.wp_viewport_set_destination(mut g.out, v, 3, 2)
+        scoot.ask.wl_surface_attach(mut g.out, own, b, 0, 0)
+        scoot.ask.wl_surface_commit(mut g.out, own)
+        scoot.ask.wl_pointer_set_cursor(mut g.out, POINTER, w.seat.entered, own, 0, 0)
+        g.say(mut w)
+        let p = scoot.paint.Painter.new(400, 300)
+        let shapes = scootcursor.Cursors.new([], "", 0xfffc_fcfc, scootkit.reach.new())
+        p.draw(mut w)
+        let before = p.frame.clone()
+        let _ = p.stamp(mut w, mut shapes)
+        assert !w.clients[0].failed
+        let red: u64 = 0
+        for i in 0u64..120_000 {
+            let now = std.bytes.load_u32_le(p.frame, i * 4)
+            if now & 0xffffff == 0xff0000 { red += 1 } else { assert now == std.bytes.load_u32_le(before, i * 4) }
+        }
+        assert red == 6
+        p.close()
+        scoot.sys.close(fd)
+    }
+}
+
+/// Two buffers of a screen that gives them back when it likes: each it is
+/// given must be the frame as it is, with the pointer on it.
+priv fn points_well(seed: u64) -> str needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, scoot.sys.Sys, std.os.Libc, std.sys.Fs } fails { std.os.Errno } {
+    let t = std.tape.fresh(seed)
+    let p = Play { w: World.new(400, 300), honest: true, fixed: true }
+    p.w.keymap = -1
+    for i in 0u32..2 { p.guests.push(greet(mut p.w, noise(i)?)) }
+    let painter = scoot.paint.Painter.new(400, 300)
+    let hand = scoot.paint.Hand.new()
+    let shapes = scootcursor.Cursors.new([], "", 0xfffc_fcfc, scootkit.reach.new())
+    let swap = scoot.swap.Swap.new(2, Rect.sized(0, 0, 400, 300))
+    let buffers: Vec<Vec<u8>> = [Vec.zeroed_u8(480_000), Vec.zeroed_u8(480_000)]
+    let own: Vec<u32> = [0, 0]
+    let why = ""
+    for step in 0..80 {
+        let k = t.pick(2)
+        if p.w.clients[p.guests[k].c].failed { break }
+        match t.pick(5) {
+            0 | 1 => outside(mut p, mut t)
+            2 => {
+                // A picture of its own, or none.
+                let s = own[k]
+                if s == 0 {
+                    s = p.guests[k].fresh()
+                    own[k] = s
+                    scoot.ask.wl_compositor_create_surface(mut p.guests[k].out, COMPOSITOR, s)
+                }
+                scoot.ask.wl_surface_attach(mut p.guests[k].out, s, if t.bool() { SMALL } else { BIG }, 0, 0)
+                scoot.ask.wl_surface_commit(mut p.guests[k].out, s)
+                scoot.ask.wl_pointer_set_cursor(mut p.guests[k].out, POINTER, p.w.seat.entered, if t.pick(4) == 0 { 0 } else { s }, t.pick(9).to_i32(), t.pick(9).to_i32())
+                p.guests[k].say(mut p.w)
+            }
+            3 => p.w.point(1, t.pick(400).to_f64(), t.pick(300).to_f64())
+            _ => usual(mut p, k, mut t)
+        }
+        for i in 0..2 { let _ = p.guests[i].hear(mut p.w) }
+        swap.back(t.pick(2))
+        p.w.settle()
+        if p.w.changed {
+            painter.draw(mut p.w)
+            swap.drew(painter.plan.damage)
+        }
+        let moved = painter.hand_moved(hand, p.w, mut shapes)
+        let news = painter.follow(mut hand, p.w, mut shapes)
+        if moved != (news.n > 0) || painter.hand_moved(hand, p.w, mut shapes) { why = "seed ${seed}, step ${step}: moved or not"; break }
+        swap.drew(news)
+        let .Some((i, stale)) = swap.take() else { continue }
+        let clean = painter.frame.clone()
+        let laid = painter.lay(mut p.w, mut shapes)
+        for r in 0..stale.n {
+            let part = stale.rects[r]
+            for y in part.y0..part.y1 {
+                let (from, to) = (((y * 400 + part.x0) * 4).to_u64(), ((y * 400 + part.x1) * 4).to_u64())
+                buffers[i].copy_from_slice(from, painter.frame, from, to - from)
+            }
+        }
+        painter.lift(laid)
+        why = difference(painter.frame, clean, 400)
+        // Both map at the same place.
+        painter.close()
+        let whole = scoot.paint.Painter.new(400, 300)
+        whole.draw(mut p.w)
+        let _ = whole.stamp(mut p.w, mut shapes)
+        if why.is_empty() { why = difference(buffers[i], whole.frame, 400) }
+        whole.close()
+        if !why.is_empty() { why = "seed ${seed}, step ${step}: ${why}"; break }
+    }
+    painter.close()
+    for g in p.guests { p.w.part(g.c) }
+    for fd in p.w.closing { scoot.sys.close(fd) }
+    why
+}
+
+test "a screen's buffers have the pointer where it is, and the frame never does" {
+    provide { std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, std.sys.Host } {
+        for seed in 0u64..12 { assert points_well(seed)? == "" }
+    }
+}
+
+@budget(max_heap_allocs: 0)
+fn warm_hand(mut w: World, mut p: scoot.paint.Painter, mut h: scoot.paint.Hand, mut shapes: scootcursor.Cursors, x: f64) -> u64 needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.os.Libc, scoot.sys.Sys, std.sys.Fs } {
+    w.point(1, x, 40.0)
+    let news = p.follow(mut h, w, mut shapes)
+    let laid = p.lay(mut w, mut shapes)
+    p.lift(laid)
+    w.clients[0].out.bytes.clear()
+    news.n
+}
+
+test "a warm move of the pointer takes no memory, and a new picture is noticed" {
+    provide { std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, std.sys.Host } {
+        let fd = noise(1)?
+        let w = World.new(400, 300)
+        w.keymap = -1
+        let g = greet(mut w, fd)
+        let (s, x, _) = g.open(mut w)
+        g.show(mut w, s, x, BIG)
+        let p = scoot.paint.Painter.new(400, 300)
+        let h = scoot.paint.Hand.new()
+        let shapes = scootcursor.Cursors.new([], "", 0xfffc_fcfc, scootkit.reach.new())
+        w.point(1, 60.0, 40.0)
+        let own = g.fresh()
+        scoot.ask.wl_compositor_create_surface(mut g.out, COMPOSITOR, own)
+        scoot.ask.wl_surface_attach(mut g.out, own, SMALL, 0, 0)
+        scoot.ask.wl_surface_commit(mut g.out, own)
+        scoot.ask.wl_pointer_set_cursor(mut g.out, POINTER, w.seat.entered, own, 0, 0)
+        g.say(mut w)
+        assert w.seat.cursor is .Surface
+        w.point(1, 60.2, 40.0)
+        let _ = p.follow(mut h, w, mut shapes)
+        let laid = p.lay(mut w, mut shapes)
+        p.lift(laid)
+        for i in 0u64..4 { assert warm_hand(mut w, mut p, mut h, mut shapes, 61.0 + i.to_f64()) == 2 }
+        // The same picture drawn again is another one, wherever it is.
+        assert !p.hand_moved(h, w, mut shapes)
+        scoot.ask.wl_surface_attach(mut g.out, own, SMALL, 0, 0)
+        scoot.ask.wl_surface_damage(mut g.out, own, 0, 0, 50, 40)
+        scoot.ask.wl_surface_commit(mut g.out, own)
+        g.say(mut w)
+        assert p.hand_moved(h, w, mut shapes) && p.follow(mut h, w, mut shapes).n == 1 && !p.hand_moved(h, w, mut shapes)
+        p.close()
+        scoot.sys.close(fd)
+    }
+}

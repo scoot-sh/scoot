@@ -1,0 +1,65 @@
+// Made from xml/xdg-toplevel-icon-v1.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.xdg_toplevel_icon_manager_v1
+
+pub const VERSION: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    CreateIcon { id: u32 }
+    SetIcon { toplevel: scoot.wire.Ref, icon: scoot.wire.Ref }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .CreateIcon { id: m.fresh(body, table)? }
+        2 => .SetIcon { toplevel: m.object(body, table, .XdgToplevel)?, icon: m.maybe(body, table, .XdgToplevelIconV1)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_icon_size(mut out: scoot.wire.Out, to: scoot.wire.To, size: i32) {
+    out.begin(to.id, 0)
+    out.int(size)
+    out.end()
+}
+
+pub fn send_done(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 1)
+    out.end()
+}
+
+namespace scoot.xdg_toplevel_icon_v1
+
+pub const VERSION: u32 = 1
+pub const ERROR_INVALID_BUFFER: u32 = 1
+pub const ERROR_IMMUTABLE: u32 = 2
+pub const ERROR_NO_BUFFER: u32 = 3
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    SetName { icon_name: scoot.wire.Span }
+    AddBuffer { buffer: scoot.wire.Ref, scale: i32 }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .SetName { icon_name: m.text(body)? }
+        2 => .AddBuffer { buffer: m.object(body, table, .WlBuffer)?, scale: m.int(body)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}

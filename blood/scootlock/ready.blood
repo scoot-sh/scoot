@@ -1,0 +1,21 @@
+/// `--ready-fd`: tells whoever started the locker that the session is locked.
+namespace scootlock.ready
+
+/// Takes the descriptor of `--ready-fd`: what is wrong with it, or "".
+pub fn take(fd: i32) -> str needs { std.os.Libc } {
+    let flags = try { std.os.Libc.fcntl(fd, 1, 0)? } catch { std.os.Errno { code } => return "--ready-fd ${fd} is not open (${std.os.Errno.message(std.os.Errno { code })} (os error ${code}))" }
+    let mode = std.os.Libc.fcntl(fd, 3, 0) ?? 0
+    if mode & 3 == 0 { return "--ready-fd ${fd} is not open for writing" }
+    // Nothing started from here may hold it open.
+    let _ = std.os.Libc.fcntl(fd, 2, flags | 1) ?? 0
+    ""
+}
+
+/// The one word `--ready-fd` gets: the session is locked.
+pub fn tell(fd: i32) needs { std.os.Libc } {
+    loop {
+        let again = try { std.os.Libc.write(fd, b"\n")?; false } catch { std.os.Errno { code } => code == std.os.EINTR }
+        if !again { break }
+    }
+    std.os.close_quiet(std.os.from_raw(fd))
+}

@@ -1,0 +1,62 @@
+namespace scoot_look
+
+priv fn named(n: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..n { out.push("look-${i}") }
+    out
+}
+
+test "every look is on one page, in order, and no page is too long" {
+    for n in 0..60u64 {
+        let names = named(n)
+        let p = Picker {}
+        let seen: Vec<str> = []
+        let turns: u64 = 0
+        loop {
+            let rows = p.rows(names, .Some("look-20"), MARKER)
+            assert rows.len() <= 16 && (rows.len() == 0) == (n == 0)
+            seen.append_cloned(p.shown)
+            for r in rows {
+                match r.press {
+                    .Apply { row } => {
+                        assert r.text.ends_with(p.shown[row])
+                        assert r.worn == (p.shown[row] == "look-20") && r.worn == r.text.starts_with("● ")
+                        assert p.command(row.to_i64(), .Some("/s")) is .Ok(c) && std.text.join(c, " ") == "/s look apply ${p.shown[row]}"
+                    }
+                    .Page { to } => assert to + 1 == p.page || to == p.page + 1
+                }
+            }
+            if n == 0 || !(rows[rows.len() - 1].press is .Page { to } && to > p.page) { break }
+            assert p.turn(p.page.to_i64() + 1) is .Ok(true)
+            turns += 1
+        }
+        assert seen == names && turns + 1 == std.num.max(p.pages, 1)
+        // Fewer looks than when the page was turned.
+        let left = p.rows(named(3), .None, MARKER)
+        assert p.page == 0 && left.len() == 3
+    }
+}
+
+test "a press on nothing is refused" {
+    let p = Picker {}
+    assert p.command(0, .Some("/s")) == .Err("no such look row")
+    assert p.turn(0) == .Err("no such page")
+    let _ = p.rows(named(20), .None, MARKER)
+    for row in [-1i64, 14, 1 << 40] { assert p.command(row, .Some("/s")) == .Err("no such look row") }
+    assert p.command(2, .None) == .Err("no `scoot` on PATH to apply the look")
+    assert p.turn(1) == .Ok(true) && p.turn(1) == .Ok(false) && p.turn(2) == .Err("no such page") && p.turn(-1) == .Err("no such page")
+    let _ = p.rows(named(20), .None, "x")
+    assert p.json(.Some("a\"")) == "{\"active\":\"a\\\"\",\"looks\":[\"look-14\",\"look-15\",\"look-16\",\"look-17\",\"look-18\",\"look-19\"],\"page\":1,\"pages\":2}"
+}
+
+test "the bar's text is the recorded look, whatever is there" {
+    provide { std.sim.SimDisk(), std.sys.SimFs } {
+        std.sys.Fs.make_dir_all("/s")?
+        assert worn("/s") is .None && worn("/none") is .None
+        Record { name: "linen", rendered: "/r", generation: 1 }.write("/s")?
+        assert worn("/s") == .Some("linen")
+        std.sys.Fs.write("/s/look.json", std.bytes.of_str("{nope"))?
+        assert worn("/s") is .None
+        assert worn_text(.None) == ("no look", "Look: none applied yet") && worn_text(.Some("a")) == ("a", "Look: a")
+    }
+}

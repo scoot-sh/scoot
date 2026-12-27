@@ -1,0 +1,5 @@
+/// What the tests of all packages say about a proof.
+Package {
+    name: "scoot_prove"
+    deps: [Dep { name: "verify", source: .Blood }]
+}

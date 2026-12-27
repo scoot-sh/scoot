@@ -1,0 +1,442 @@
+/// Whatever is typed, clicked, scrolled and asked in the gallery while looks are
+/// tried on the desktop, and in whatever order: it lives, no compositor could
+/// object, and at rest every pixel is as one shows it that opened just now in the
+/// same look with the same focus. `scoot` and `scootbg` are played by scripts.
+namespace scootlaunch.looks
+
+priv const MS: u64 = 1_000_000
+
+priv struct Rig {
+    app: App
+    sh: scootui.shell.Shell
+    id: u32
+    turn: scootkit.turn.Turn<Source>
+    server: scootkit.control.Server
+    c: scootui.pretend.Compositor
+    ends: (i32, i32)
+}
+
+priv const OFFERED: [(str, str); 6] = [("afterglow", "Afterglow"), ("linen", "Linen"), ("night", "Été Night"), ("nine", "A name that is longer than a column of the gallery is wide"), ("opal", "Opal"), ("zone", "Zone")]
+
+/// The programs that the gallery starts, the looks they put on, and the pictures.
+priv fn stage(dir: str) needs { std.sys.Env, std.sys.Fs, scootkit.sys.Sys, std.r#test.Asserts } fails { std.sys.IoError, std.os.Errno, scoot_look.Bad } {
+    let state = scoot_look.state_folder(.None) ?? dir
+    let layer = scoot_look.Reader.Launcher.path(state)
+    std.sys.Fs.make_dir_all(std.path.parent(layer) ?? dir)?
+    for d in ["bin", "made", "papers"] { std.sys.Fs.make_dir_all("${dir}/${d}")? }
+    for i in 0..OFFERED.len() {
+        let name = OFFERED[i].0
+        std.sys.Fs.write("${dir}/made/${name}", std.bytes.of_str(if i == 4 { "" } else { scootui.test_looks.at(if i % 2 == 0 { "afterglow" } else { "linen" })?.launch(scoot_look.Inputs {}) }))?
+        let sample = b"P6 16 10 255\n".to_vec()
+        for k in 0..160u64 { sample.push((k * 7 + i * 40 & 255).to_u8()); sample.push((k * 3 & 255).to_u8()); sample.push((255 - k + i & 255).to_u8()) }
+        std.sys.Fs.write("${dir}/papers/${name}", sample)?
+    }
+    // One look cannot be put on.
+    std.sys.Fs.write("${dir}/bin/scoot", std.bytes.of_str("#!/bin/sh\n[ \"$$3\" != night ] || { echo it is dark >&2; exit 1; }\ncp '${dir}/made/'\"$$3\" '${layer}.new' && mv '${layer}.new' '${layer}'\n"))?
+    std.sys.Fs.write("${dir}/bin/scootbg", std.bytes.of_str("#!/bin/sh\nexec cat \"$$2\"\n"))?
+    for p in ["scoot", "scootbg"] { let _ = scootkit.sys.Sys.chmod(std.bytes.of_str("${dir}/bin/${p}\0"), 0x1c0)? }
+}
+
+priv fn some_looks(dir: str) -> Vec<Card> needs { std.sys.Env, std.sys.Fs, std.r#test.Asserts } fails { scoot_look.Bad } {
+    let out: Vec<Card> = []
+    for i in 0..OFFERED.len() {
+        let k = card(OFFERED[i].0, scootui.test_looks.at(if i % 2 == 0 { "afterglow" } else { "linen" })?)
+        k.title = OFFERED[i].1.clone()
+        k.paper = if i == 5 { "" } else { "${dir}/papers/${OFFERED[i].0}" }
+        out.push(k)
+    }
+    out
+}
+
+/// The gallery as `run` makes it, in the look that is worn. Only one that is
+/// `live` tries looks on.
+priv fn rig(dir: str, live: bool, move c: scootui.pretend.Compositor, ends: (i32, i32)) -> Rig needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, std.r#test.Asserts } fails { scoot_look.Bad, scootui.shell.Lost, scootui.fonts.None, scootkit.control.Unusable } {
+    c.start()
+    let sh = scootui.shell.Shell.new(ends.0, scootui.shell.Wants { layers: true, pointer: true, patience_ms: 1000 }, scootui.keyboard.Keyboard.sparing("C", scootui.keyboard.has_own_table()))?
+    sh.flush()?
+    c.obey()
+    c.serve()
+    sh.read()?
+    while sh.next()? is .Some(_) {}
+    let reach = scootkit.reach.patient(500)
+    let loaded = scootlaunch.look.load(mut reach)
+    let font = wish(scootui.test_fonts.dejavu(), loaded.look)
+    let (text, _) = scootui.fonts.open(font, mut reach)?
+    let first = Choice { look: "linen", paper: .None }
+    let all = some_looks(dir)?
+    let count = all.len()
+    let app = App {
+        m: Model.new(move all, .Some(first.clone())), p: Painter.new(Skin.of(loaded.look), move text, count), config: scootlaunch.config.Config {}, config_path: "", font,
+        sampler: Sampler { program: "${dir}/bin/scootbg", folder: "", reach: reach.twin() },
+        trials: Trials { scoot: "${dir}/bin/scoot" }, wish: Wish { worn: .Some(first.clone()) }, free: (0, 0), live,
+    }
+    let id = sh.layer(0, layer(0, 15))
+    let server = scootkit.control.Server.claim("look picker", "${dir}/${if live { "a" } else { "b" }}")?
+    Rig { app, sh, id, turn: scootkit.turn.Turn.new(), server, c, ends }
+}
+
+priv fn Rig.close(mut r: Rig) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+    r.app.sampler.stop()
+    let _ = r.app.trials.wait(mut r.app.sampler.reach)
+    for f in r.c.faces { r.sh.close(f.id) }
+    r.app.p.text.close()
+    r.sh.learn_keymap()
+    r.sh.keyboard.close()
+    r.server.release()
+    r.c.end()
+    std.os.close_quiet(std.os.from_raw(r.ends.0))
+    std.os.close_quiet(std.os.from_raw(r.ends.1))
+}
+
+/// One turn of the loop. It waits for no more than a program that runs, for `real`
+/// milliseconds of the machine's own time.
+priv fn Rig.pass(mut r: Rig, real: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost } {
+    r.app.before(mut r.sh, r.id, mut r.server, mut r.turn)?
+    r.c.obey()
+    r.turn.wake(.Stalled, real * MS)
+    r.turn.wait(0)
+    r.app.after(mut r.sh, r.id, mut r.server, mut r.turn)?
+}
+
+priv fn Rig.works(r: Rig) -> bool { r.app.trials.busy() || !r.app.sampler.idle() }
+
+priv fn Rig.rest(mut r: Rig) -> bool needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost } {
+    r.c.let_go()
+    r.c.point(0, 0, 0)
+    let still: u64 = 0
+    for _ in 0..3000 {
+        r.c.serve()
+        let works = r.works()
+        if !works { std.sys.Clock.Test.advance(std.time.millis(if still == 0 { 16 } else { 200 })) }
+        r.pass(if works { 200 } else { 0 })?
+        if r.app.end != .Not { return true }
+        still = if r.works() || r.app.dirty || r.app.wish.at() is .Some(_) || r.app.again.len() > 0 || !r.c.is_quiet() { 0 } else { still + 1 }
+        if still > 3 { return true }
+    }
+    false
+}
+
+priv const STRUCK: [u32; 16] = [105, 106, 105, 106, 103, 108, 103, 108, 15, 14, 14, 18, 49, 23, 38, 57]
+
+priv fn Rig.happen(mut r: Rig, mut t: std.Tape) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, std.r#test.Asserts } {
+    match t.pick(18) {
+        0 | 1 | 2 | 3 | 4 | 5 => {
+            r.c.focus_on(r.id)
+            r.c.hold([0u32, 0, 0, 0, scootui.pretend.SHIFT, scootui.pretend.CTRL][t.pick(6)])
+            for _ in 0..1 + t.pick(3) { r.c.key(STRUCK[t.pick(16)]) }
+            if t.pick(8) == 0 { r.c.press(STRUCK[t.pick(16)], true); return "keys, the last held" }
+            r.c.hold(scootui.pretend.NONE)
+            "keys"
+        }
+        6 | 7 => { r.c.point(if t.pick(6) == 0 { 0 } else { r.id }, t.pick(640).to_i64(), t.pick(400).to_i64()); "point" }
+        8 => { r.c.wheel(t.pick(960).to_i64() - 480); "scroll" }
+        9 => { r.c.button(0x110, true); r.c.button(0x110, false); "press" }
+        10 | 11 => { r.c.rescale([120i64, 180, 240][t.pick(3)]); "another scale" }
+        12 => { scootui.pretend.paper(t.pick(3)) ?? (); r.app.again.push(std.sys.Clock.now() + 100 * MS); "another wallpaper" }
+        13 | 14 | 15 => {
+            let ask = match t.pick(4) { 0 => Ask.Query(["", "n", "ni", "zz", "e"][t.pick(5)].clone()), 1 => Ask.Wallpaper(["own", "linen", "zone"][t.pick(3)].clone()), _ => Ask.Focus(OFFERED[t.pick(6)].0.clone()) }
+            r.app.act(ask, r.sh) catch { No { .. } => () }
+            "an agent asks"
+        }
+        16 => { r.c.focus_on(r.id); r.c.key([1u32, 1, 28][t.pick(3)]); "escape or enter" }
+        _ => { if r.c.outputs.len() > 0 && t.pick(4) == 0 { r.c.pull(0, t.pick(2) == 0); "the output goes" } else { "nothing" } }
+    }
+}
+
+/// What is wrong with the picture of `r`, which is at rest; "" if nothing.
+priv fn Rig.compare(mut r: Rig, dir: str) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, std.r#test.Asserts } fails { scoot_look.Bad, scootui.shell.Lost, scootui.fonts.None, scootkit.control.Unusable, std.os.Errno } {
+    let ends = scootkit.sys.pair()?
+    let f = rig(dir, false, r.c.like(ends.1), ends)?
+    std.mem.swap(mut f.app.m, mut r.app.m)
+    let why = if !f.rest()? { "the fresh one does not come to rest" } else { f.c.wrong.clone() }
+    if why == "" {
+        why = match (r.c.face("scootlaunch"), f.c.face("scootlaunch")) {
+            (.Some(a), .Some(b)) => {
+                let d = scootui.pretend.differ("the gallery", r.c.faces[a], f.c.faces[b])
+                if d != "" {
+                    r.c.faces[a].keep("gallery-was")
+                    f.c.faces[b].keep("gallery-fresh")
+                }
+                d
+            }
+            _ => "a gallery is not there"
+        }
+    }
+    std.mem.swap(mut f.app.m, mut r.app.m)
+    f.close()
+    why
+}
+
+priv fn storm(seed: u64, steps: u64, dir: str, mut tale: Vec<str>) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, std.r#test.Asserts } fails { scoot_look.Bad, scootui.fonts.None, std.os.Errno } {
+    try { blow(seed, steps, dir, mut tale)? } catch { scootui.shell.Lost { why } => "the connection ended: ${why}", scootkit.control.Unusable { why } => "no socket: ${why}", _ => ? }
+}
+
+priv fn blow(seed: u64, steps: u64, dir: str, mut tale: Vec<str>) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, std.r#test.Asserts } fails { scoot_look.Bad, scootui.shell.Lost, scootui.fonts.None, scootkit.control.Unusable, std.os.Errno } {
+    let t = std.tape.fresh(seed)
+    let done: u64 = 0
+    while done < steps {
+        let ends = scootkit.sys.pair()?
+        let r = rig(dir, true, scootui.pretend.Compositor.new(ends.1, [120i64, 180, 240][t.pick(3)]), ends)?
+        r.c.hoards = seed >= scootui.pretend.HOARDER
+        tale.push("it opens, scale ${r.c.scale}")
+        let why = ""
+        while why == "" && done < steps && r.app.end == .Not {
+            done += 1
+            tale.push(r.happen(mut t))
+            if t.pick(3) == 0 { continue }
+            let left = [0u64, 1, 16, 16, 40, 100, 250, 400][t.pick(8)]
+            loop {
+                r.c.play(mut t)
+                r.pass(0)?
+                if left == 0 || r.app.end != .Not || r.c.wrong != "" { break }
+                let by = std.num.min(left, 16)
+                left -= by
+                std.sys.Clock.Test.advance(std.time.millis(by.to_i64()))
+            }
+            why = r.c.wrong.clone()
+            if done % 6 != 5 || why != "" || r.app.end != .Not || r.c.hoards { continue }
+            tale.push("at rest: focus ${r.app.m.focus} of ${r.app.m.shown.len()}, wall ${r.app.m.wall}")
+            why = if !r.rest()? { "it does not come to rest" } else if r.app.end != .Not { "" } else { r.compare(dir)? }
+            if r.c.wrong != "" { why = r.c.wrong.clone() }
+        }
+        r.close()
+        if why != "" { return why }
+    }
+    ""
+}
+
+test "whatever comes in whatever order, at rest every pixel is a fresh gallery's" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("s") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                stage(dir)?
+                let plays = scootui.pretend.plays([9u64, 1_000_000_000], 6)
+                for seed in plays.seeds {
+                    let tale: Vec<str> = []
+                    scootui.pretend.says("the gallery", seed)
+                    scootui.pretend.paper(seed % 3)?
+                    std.sys.Fs.write(scoot_look.Reader.Launcher.path(scoot_look.state_folder(.None) ?? dir), std.sys.Fs.read("${dir}/made/${OFFERED[seed % 6].0}")?)?
+                    let why = storm(seed, plays.steps, dir, mut tale)?
+                    if why != "" {
+                        for line in tale { std.sys.Stdio.eprintln(line) }
+                        std.r#test.fail_msg("STORM=${seed}: ${why}")
+                    }
+                }
+            }
+        }?
+    }
+}
+
+/// The bench holds these pictures against Rust's, with real fonts; this says that they
+/// are still the same.
+test "a gallery looks as it always did, and puts on what it is asked for" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("s") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                stage(dir)?
+                scootui.pretend.paper(1)?
+                let layer = scoot_look.Reader.Launcher.path(scoot_look.state_folder(.None) ?? dir)
+                std.sys.Fs.write(layer, std.sys.Fs.read("${dir}/made/linen")?)?
+                let marks = ""
+                for scale in [120i64, 180] {
+                    let ends = scootkit.sys.pair()?
+                    let r = rig(dir, true, scootui.pretend.Compositor.new(ends.1, scale), ends)?
+                    for ask in [Ask.State, .Focus("nine"), .Focus("afterglow"), .Down(1), .Wallpaper("zone"), .Query("n"), .Query("zz")] {
+                        r.app.act(ask, r.sh) catch { No { why } => std.r#test.fail_msg(why) }
+                        assert r.rest()? && r.c.wrong == "" && r.app.end == .Not
+                        marks.push(" ${r.c.faces[0].mark()}")
+                        if ask == .Focus("afterglow") { assert std.sys.Fs.read(layer)? == std.sys.Fs.read("${dir}/made/afterglow")? && r.app.error is .None }
+                    }
+                    r.close()
+                }
+                assert marks == " 3522194717133558641 659641981226379025 10314253129579657628 633327464663956001 1019178704104478892 18121922283124694591 17828951350691820678 16357666911113818876 336175526710295755 11991560836049013024 13836937566621211796 9510965465573473090 7941918368059341031 2059573696874336058"
+            }
+        }?
+    }
+}
+
+test "agents ask and watch, only so many, and what they are told is passed on" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("s") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                stage(dir)?
+                let ends = scootkit.sys.pair()?
+                let r = rig(dir, true, scootui.pretend.Compositor.new(ends.1, 120), ends)?
+                r.server.limits = scootkit.control.Limits { subscribers: 2 }
+                assert r.rest()?
+                // The only output is its own before the compositor says so.
+                r.app.output = .None
+                assert r.app.out(r.sh) == .Some(0)
+                let out = "${dir}/said"
+                for (ask, good, want) in [("state", true, "{\"ok\":true,"), ("watch", true, "{\"ok\":true,"), ("watch", true, "{\"ok\":true,"), ("watch", false, "{\"error\":\"too many watchers\",\"ok\":false}\n"), ("dance", false, "{\"error\":\"unknown request")] {
+                    let call = scootkit.control.Call.to("${dir}/a", "${ask}\n")?
+                    for _ in 0..4 { r.pass(0)? }
+                    let file = std.os.into_raw(std.os.open(out, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_TRUNC | std.os.O_CLOEXEC, 0x180)?)
+                    assert hear(mut call, false, file) == (if good { 0u8 } else { 1 })
+                    std.os.close_quiet(std.os.from_raw(file))
+                    let said = std.sys.Fs.read_text(out)?
+                    if !said.starts_with(want) || !said.ends_with("\n") { std.r#test.fail_msg("${ask}: ${said}") }
+                    if ask != "watch" { call.close() }
+                }
+                r.close()
+            }
+        }?
+    }
+}
+
+test "a card is picked on every pixel of it and on none beside it, and the wheel goes one on with each notch" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("s") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                stage(dir)?
+                let ends = scootkit.sys.pair()?
+                let r = rig(dir, false, scootui.pretend.Compositor.new(ends.1, 180), ends)?
+                assert r.rest()?
+                let (last, seen) = (r.app.m.shown.len().to_i64() - 1, 0u64)
+                for i in 0..last + 1 {
+                    for (right, by) in [(false, -1i64), (false, 0), (true, -1), (true, 0)] {
+                        r.app.m.focus = (if i == last { 0 } else { i + 1 }).to_u64()
+                        r.app.settle(r.sh)
+                        let c = if r.app.place is .Some(g) { g.card(i) } else { scootui.draw.geom.NONE }
+                        if c.is_empty() { continue }
+                        let x = (if right { c.right() } else { c.x }) + by
+                        r.c.point(r.id, x + GAP, c.y + 5)
+                        r.c.button(0x110, true)
+                        r.c.button(0x110, false)
+                        r.c.serve()
+                        r.pass(0)?
+                        r.pass(0)?
+                        if (r.app.m.focus.to_i64() == i) != c.holds(x, c.y + 5) { std.r#test.fail_msg("card ${i}, at ${x}: focus ${r.app.m.focus}") }
+                        if c.holds(x, c.y + 5) && x > 256 { seen += 1 }
+                    }
+                }
+                assert seen > 0
+                r.app.m.focus = 2
+                r.c.point(r.id, 60, 60)
+                for (by, focus) in [(60i64, 2u64), (60, 3), (240, 5), (-119, 5), (-1, 4), (-360, 1)] {
+                    r.c.wheel(by)
+                    r.c.serve()
+                    r.pass(0)?
+                    r.pass(0)?
+                    if r.app.m.focus != focus { std.r#test.fail_msg("after ${by}: ${r.app.m.focus}") }
+                }
+                r.close()
+            }
+        }?
+    }
+}
+
+test "the gallery reads the keymap once it has the keyboard, and not with the first key" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("s") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                stage(dir)?
+                let ends = scootkit.sys.pair()?
+                let r = rig(dir, false, scootui.pretend.Compositor.new(ends.1, 120), ends)?
+                assert r.rest()?
+                r.c.focus_on(r.id)
+                assert r.rest()? && r.sh.hears_keys() && !r.sh.owes_keymap()
+                r.close()
+            }
+        }?
+    }
+}
+
+test "beside a second output the cards have the shape of the output they are on" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("s") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                stage(dir)?
+                let places: Vec<Place> = []
+                for more in [false, true] {
+                    let ends = scootkit.sys.pair()?
+                    let c = scootui.pretend.Compositor.new(ends.1, 120)
+                    if more { c.plug("two", 900, 300) }
+                    let r = rig(dir, false, move c, ends)?
+                    assert r.rest()?
+                    if r.app.place is .Some(g) { places.push(g) }
+                    r.close()
+                }
+                assert places.len() == 2 && places[0] == places[1]
+            }
+        }?
+    }
+}
+
+test "a look's own font comes with the look, unless one was asked for" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("s") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                stage(dir)?
+                let layer = scoot_look.Reader.Launcher.path(scoot_look.state_folder(.None) ?? dir)
+                for (name, says) in [("afterglow", "font = \"No Such\""), ("nine", "font = \"No Such\"\nfont-file = \"/no/such\""), ("linen", "font = \"Nor This\"\nfont-file = \"/no/such\"")] { std.sys.Fs.write("${dir}/made/${name}", std.bytes.of_str("${says}\nfont-weight = 500\n"))? }
+                for given in [false, true] {
+                    std.sys.Fs.write(layer, std.sys.Fs.read("${dir}/made/linen")?)?
+                    let ends = scootkit.sys.pair()?
+                    let r = rig(dir, true, scootui.pretend.Compositor.new(ends.1, 120), ends)?
+                    if !given { r.app.font.given = "" }
+                    for (name, family, at) in [("nine", "No Such", "/no/such"), ("afterglow", "No Such", ""), ("linen", "Nor This", "/no/such")] {
+                        r.app.act(.Focus(name.clone()), r.sh) catch { No { why } => std.r#test.fail_msg(why) }
+                        assert r.rest()? && r.app.error is .None && r.app.p.text.is_open()
+                        let want = if given { ("Nor This".clone(), "/no/such".clone()) } else { (family.clone(), at.clone()) }
+                        assert r.app.font.weight == 500 && r.app.font.family == want.0 && r.app.font.file == want.1
+                    }
+                    r.close()
+                }
+            }
+        }?
+    }
+}
+
+/// `many` who have come and said nothing yet.
+priv fn callers(door: str, many: u64) -> Vec<i32> needs { std.os.Libc } fails { std.os.Errno } {
+    let all: Vec<i32> = []
+    for _ in 0..many {
+        let fd = std.os.into_raw(std.os.unix_connect(door)?)
+        std.os.fcntl_nonblocking(fd, true)?
+        all.push(fd)
+    }
+    all
+}
+
+/// What there is to read, "" if nothing or the end.
+priv fn heard(fd: i32) -> str needs { std.os.Libc } {
+    let room: [u8; 512] = [0; 512]
+    let n: i64 = std.os.Libc.read(fd, mut room) ?? 0
+    std.text.from_utf8_lossy(room[..n.to_u64()])
+}
+
+test "each who asks the gallery has its own answer in the same turn, whoever hangs up or comes in it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("s") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                stage(dir)?
+                let ends = scootkit.sys.pair()?
+                let r = rig(dir, true, scootui.pretend.Compositor.new(ends.1, 120), ends)?
+                assert r.rest()?
+                for gone in [0u64, 1, 7, 14] {
+                    let all = callers("${dir}/a", 16)?
+                    r.pass(0)?
+                    // All in one turn: some hang up, and another comes, for whom the oldest has to go.
+                    for i in 0..16u64 { if i != gone && i != 15 { let _ = scootkit.sys.Sys.send(all[i], std.bytes.of_str("dance${i}\n"), 0)? } }
+                    std.os.close_quiet(std.os.from_raw(all[gone]))
+                    std.os.close_quiet(std.os.from_raw(all[15]))
+                    let late = callers("${dir}/a", if gone % 2 == 0 { 0 } else { 1 })?
+                    r.pass(0)?
+                    let left: u64 = 0
+                    for i in 0..15u64 {
+                        if i == gone { continue }
+                        let said = heard(all[i])
+                        if said == "" { left += 1 } else if !said.contains("`dance${i}`") { std.r#test.fail_msg("${i}: ${said}") }
+                        std.os.close_quiet(std.os.from_raw(all[i]))
+                    }
+                    if left != late.len() { std.r#test.fail_msg("${left} heard nothing, with ${late.len()} more at the door") }
+                    for fd in late { std.os.close_quiet(std.os.from_raw(fd)) }
+                    r.pass(0)?
+                    r.pass(0)?
+                }
+                r.close()
+            }
+        }?
+    }
+}

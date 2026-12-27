@@ -1,0 +1,74 @@
+/// Super+Alt+S on the lock screen: one screen reader at the most, started, told
+/// to stop, and killed if it does not. Decides, and runs nothing itself.
+namespace scootlock.reader
+
+/// Told to stop, it has this long.
+pub const PATIENCE: u64 = 2_000_000_000
+/// The bus may still name one that ended this long ago.
+pub const LINGER: u64 = 2_000_000_000
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Phase {
+    Rests
+    Runs
+    /// Told to stop; killed at a time, once. `again`: another is to follow.
+    Goes { kill_at: Option<u64>, again: bool }
+}
+
+@derive(Copy, Eq, Hash)
+pub struct Reader {
+    phase: Phase = .Rests
+    ended: Option<u64> = .None
+}
+
+@derive(Copy, Eq, Show)
+pub enum Do {
+    Start
+    /// Tell the one that runs to stop.
+    Stop
+    /// One is to start when the last has ended, or is not after all.
+    Wait
+    Forgo
+    /// Someone listens already, and it is none of ours.
+    Decline
+}
+
+pub fn Reader.new() -> Reader { Reader {} }
+
+/// The keys were pressed; `heard` if anyone listens on the bus.
+pub fn Reader.press(mut r: Reader, heard: bool, now: u64) -> Do {
+    match r.phase {
+        .Runs => {
+            r.phase = .Goes { kill_at: .Some(now + PATIENCE), again: false }
+            .Stop
+        }
+        .Goes { kill_at, again } => {
+            r.phase = .Goes { kill_at, again: !again }
+            if again { .Forgo } else { .Wait }
+        }
+        .Rests => {
+            let ours = if r.ended is .Some(at) { now < at + LINGER } else { false }
+            if heard && !ours { return .Decline }
+            r.phase = .Runs
+            .Start
+        }
+    }
+}
+
+/// It is gone, or never came. True if the next one is to start now.
+pub fn Reader.over(mut r: Reader, now: u64) -> bool {
+    let next = if r.phase is .Goes { again, .. } { again } else { false }
+    r.phase = if next { .Runs } else { .Rests }
+    r.ended = .Some(now)
+    next
+}
+
+pub fn Reader.wakes(r: Reader) -> Option<u64> { if r.phase is .Goes { kill_at, .. } { kill_at } else { .None } }
+
+/// True once, when it had its time and is to be killed.
+pub fn Reader.tick(mut r: Reader, now: u64) -> bool {
+    let .Goes { kill_at: .Some(at), again } = r.phase else { return false }
+    if now < at { return false }
+    r.phase = .Goes { kill_at: .None, again }
+    true
+}

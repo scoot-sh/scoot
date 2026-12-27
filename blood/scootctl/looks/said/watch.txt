@@ -1,0 +1,45 @@
+% scootbar n=$(wc -l < told); case $n in 1) echo 'schema = ' > looks/one/look.toml; (until grep -q 'refused\|"error"' out err; do sleep .02; done; cp mended looks/one/look.toml) > /dev/null 2>&1 & ;; *) rm -r looks/one;; esac
+$ watch @/looks/one
+applied: one (generation 1)
+shadowed keys: appearance.focus_ring_width
+applied: one (generation 2)
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `fc-match` on PATH: font files unchecked
+! note: rendered watched save into @/cache/scoot/rendered/one-watch
+! note: no `dconf` on PATH: toolkit keys left alone
+! note: wrote gtk-3.0/gtk.css
+! note: wrote gtk-4.0/gtk.css
+! note: wrote gtk-3.0/settings.ini
+! note: wrote gtk-4.0/settings.ini
+! note: wrote qt6ct/qt6ct.conf
+! note: wrote fontconfig/conf.d/10-scoot-look.conf
+! note: mako not reloaded: no `makoctl` on PATH
+! note: scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped
+! note: fcitx5 not reloaded: no `busctl` on PATH
+! note: wob not restarted: no `systemctl` on PATH
+! note: the look names no night temperature: nightlight left alone
+! note: compositor not running: shadowed keys read from the config files, not the live session
+! refused: invalid save: @/looks/one/look.toml: look.toml: line 1: expected a value (keeping one)
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `fc-match` on PATH: font files unchecked
+! note: rendered watched save into @/cache/scoot/rendered/one-watch-2
+! note: no `dconf` on PATH: toolkit keys left alone
+! note: mako not reloaded: no `makoctl` on PATH
+! note: scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped
+! note: fcitx5 not reloaded: no `busctl` on PATH
+! note: wob not restarted: no `systemctl` on PATH
+! note: the look names no night temperature: nightlight left alone
+! note: compositor not running: shadowed keys read from the config files, not the live session
+! scoot: cannot watch @/looks/one: the directory is gone
+= 1
+$ watch @/looks/one
+! scoot: cannot watch @/looks/one: No such file or directory
+= 1
+$ watch @/mended
+! scoot: cannot watch @/mended: not a directory
+= 1

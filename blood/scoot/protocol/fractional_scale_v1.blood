@@ -1,0 +1,52 @@
+// Made from xml/fractional-scale-v1.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.wp_fractional_scale_manager_v1
+
+pub const VERSION: u32 = 1
+pub const ERROR_FRACTIONAL_SCALE_EXISTS: u32 = 0
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    GetFractionalScale { id: u32, surface: scoot.wire.Ref }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .GetFractionalScale { id: m.fresh(body, table)?, surface: m.object(body, table, .WlSurface)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+namespace scoot.wp_fractional_scale_v1
+
+pub const VERSION: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_preferred_scale(mut out: scoot.wire.Out, to: scoot.wire.To, scale: u32) {
+    out.begin(to.id, 0)
+    out.uint(scale)
+    out.end()
+}

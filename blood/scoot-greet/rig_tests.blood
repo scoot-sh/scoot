@@ -1,0 +1,175 @@
+/// The login screen between a pretended compositor and a greetd that is the test itself.
+/// The people, the sessions and the passwords are made up, and there is no bus.
+namespace greet
+
+linear struct Stand {
+    g: Greeter
+    c: scootui.pretend.Compositor
+    answer: Answer
+    ends: (i32, i32)
+    door: i32
+    /// The line to the screen, -1 until it called.
+    line: i32 = -1
+}
+
+/// What the screen finds: a folder of its own, with `people` as in a passwd file.
+fn house(dir: str, people: str, settings: str) -> std.sys.EnvPatch needs { std.sys.Host, std.r#test.Asserts } fails { std.sys.IoError, std.Malformed } {
+    for d in ["root/etc", "root/var/lib/scootgreet", "data/wayland-sessions", "etc"] { std.sys.Fs.make_dir_all("${dir}/${d}")? }
+    std.sys.Fs.write("${dir}/root/etc/passwd", std.bytes.of_str(people))?
+    std.sys.Fs.write("${dir}/data/wayland-sessions/one.desktop", b"[Desktop Entry]\nName=One\nExec=start-one\n")?
+    std.sys.Fs.write("${dir}/etc/greet.toml", std.bytes.of_str("font-file = \"${scootui.test_fonts.dejavu()}\"\n${settings}"))?
+    scootui.pretend.room(dir)?.set("SCOOTGREET_TEST_ROOT", "${dir}/root")?.set("XDG_DATA_DIRS", "${dir}/data")?.set("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=${dir}/no-bus")?.set("DBUS_SESSION_BUS_ADDRESS", "unix:path=${dir}/no-bus")?
+}
+
+const ANN: str = "ann:x:1000:100:Ann Example:/people/ann:/bin/sh\n"
+const BOB: str = "bob:x:1001:100:Bob:/people/bob:/bin/sh\n"
+
+/// Up, seen, and with the keyboard.
+fn up(dir: str) -> Stand needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } fails { std.os.Errno, scootui.shell.Lost } { up_on(dir, 640, 480)? }
+
+/// The same on a screen of that size.
+fn up_on(dir: str, width: i64, height: i64, alive: i32 = -1) -> Stand needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } fails { std.os.Errno, scootui.shell.Lost } {
+    let ends = scootkit.sys.pair()?
+    let c = scootui.pretend.Compositor.new(ends.1, 120)
+    for o in mut c.outputs {
+        o.width = width
+        o.height = height
+    }
+    c.start()
+    std.os.unlink_quiet("${dir}/greetd")
+    let door = std.os.into_raw(std.os.unix_listen("${dir}/greetd", 4)?)
+    let _ = std.os.Libc.fcntl(door, 4, 0x800)?
+    let g = try { made("${dir}/etc/greet.toml", "${dir}/greetd", alive, ends.0, true)? } catch { Useless { why } => fail scootui.shell.Lost { why } }
+    let r = Stand { g, c, answer: Answer.plain(), ends, door }
+    try { r.g.open(mut r.answer)? } catch { scootui.shell.Lost { why } => std.r#test.fail_msg(why) }
+    r.go(400)
+    r.c.focus_on(r.c.faces[r.c.face("window one") ?? 0].id)
+    r.go(200)
+    r
+}
+
+fn Stand.close(move r: Stand) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+    let Stand { g, c, answer, ends, door, line } = move r
+    g.untrim()
+    for v in mut g.covers { v.on.close(mut g.shell) }
+    g.hang_up()
+    g.kit.text.close()
+    g.shell.learn_keymap()
+    g.close()
+    answer.close()
+    c.end()
+    for fd in [ends.0, ends.1, door, line] { if fd >= 0 { std.os.close_quiet(std.os.from_raw(fd)) } }
+}
+
+/// Time goes by, and all that the compositor owes comes.
+fn Stand.go(mut r: Stand, ms: u64) needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } {
+    let left = ms
+    loop {
+        try {
+            r.c.serve()
+            r.g.before()?
+            r.c.obey()
+            // Something due at once, so that no turn sleeps.
+            r.g.turn.wake(.Paint, 0)
+            r.g.turn.wait(0)
+            r.g.after(mut r.answer)?
+        } catch { scootui.shell.Lost { why } => std.r#test.fail_msg(why) }
+        if r.c.wrong != "" { std.r#test.fail_msg(r.c.wrong) }
+        if left == 0 || r.g.flow.ending() is .Some(_) { return }
+        let by = std.num.min(left, 16)
+        left -= by
+        std.sys.Clock.Test.advance(std.time.millis(by.to_i64()))
+    }
+}
+
+/// Whether the screen left greetd; it may call again.
+fn Stand.hung_up(mut r: Stand) -> bool needs { std.os.Libc } {
+    let one: [u8; 1] = [0]
+    if r.line < 0 || (std.os.Libc.read(r.line, mut one) ?? 1) != 0 { return false }
+    std.os.close_quiet(std.os.from_raw(r.line))
+    r.line = -1
+    true
+}
+
+/// The pointer goes to the middle of `at`, in the window's pixels.
+fn Stand.points(mut r: Stand, at: scootui.draw.geom.Rect) needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } {
+    r.c.point(r.c.faces[r.c.face("window one") ?? 0].id, at.x + at.w / 2, at.y + at.h / 2)
+    r.go(100)
+}
+
+fn Stand.clicks(mut r: Stand, at: scootui.draw.geom.Rect) needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } {
+    r.points(at)
+    r.c.button(0x110, true)
+    r.go(100)
+    r.c.button(0x110, false)
+    r.go(600)
+}
+
+/// A pixel of what is on the screen.
+fn Stand.pixel(r: Stand, x: i64, y: i64) -> [u8; 3] {
+    let all = r.c.whole(r.c.face("window one") ?? 0)
+    let at = ((y * all.width + x) * 4).to_u64()
+    [all.picture[at], all.picture[at + 1], all.picture[at + 2]]
+}
+
+/// What the screen asked greetd since the last time, a line for each.
+fn Stand.asked(mut r: Stand) -> str needs { std.os.Libc, std.r#test.Asserts } {
+    if r.line < 0 {
+        let d = std.os.from_raw(r.door)
+        r.line = try { std.os.into_raw(std.os.unix_accept(d)?) } catch { std.os.Errno { .. } => -1 }
+        let _ = std.os.into_raw(move d)
+        if r.line < 0 { std.r#test.fail_msg("nobody calls greetd") }
+        let _ = std.os.Libc.fcntl(r.line, 4, 0x800) ?? 0
+    }
+    let got = Vec.zeroed_u8(16_384)
+    let n = (std.os.Libc.read(r.line, mut got) ?? 0).to_u64()
+    let (out, at) = ("", 0u64)
+    while at + 4 <= n {
+        let size = std.bytes.load_u32_le(got, at).to_u64()
+        out.push(std.text.from_utf8_lossy(got[at + 4..std.num.min(at + 4 + size, n)]))
+        out.push("\n")
+        at += 4 + size
+    }
+    out
+}
+
+/// greetd answers.
+fn Stand.told(mut r: Stand, json: str) needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } {
+    let frame: Vec<u8> = []
+    frame.push_u32_le(json.len().to_u32())
+    frame.push_str(json)
+    let why = send(r.line, frame, scootkit.sys.MSG_DONTWAIT)
+    if why != "" { std.r#test.fail_msg(why) }
+    r.go(600)
+}
+
+fn message(kind: str, text: str) -> str { "{\"type\":\"auth_message\",\"auth_message_type\":\"${kind}\",\"auth_message\":\"${text}\"}" }
+
+/// Keys are struck, by the kernel's numbers.
+fn Stand.types(mut r: Stand, codes: [u32]) needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } {
+    for code in codes { r.c.key(code) }
+    r.go(600)
+}
+
+fn Stand.screen(r: Stand) -> Vec<u8> { r.c.whole(r.c.face("window one") ?? 0).picture.clone() }
+
+/// Someone types who they are; greetd begins with nothing left over.
+fn Stand.begins(mut r: Stand, codes: [u32]) needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } {
+    r.types(codes)
+    assert r.asked() == "{\"type\":\"cancel_session\"}\n"
+    r.told("{\"type\":\"success\"}")
+}
+
+/// What the program says goes to a new file at `path` until `log_ends`.
+fn log_begins(path: str) -> i32 needs { std.os.Libc, std.r#test.Asserts } fails { std.os.Errno } {
+    let kept = std.os.Libc.fcntl(2, 0, 10i32)?
+    std.os.close_quiet(std.os.from_raw(2))
+    assert std.os.into_raw(std.os.open(path, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_APPEND | std.os.O_CLOEXEC, 0o600)?) == 2
+    kept
+}
+
+fn log_ends(kept: i32) needs { std.os.Libc } {
+    std.os.close_quiet(std.os.from_raw(2))
+    let _ = std.os.Libc.fcntl(kept, 0, 2i32) ?? 0
+    std.os.close_quiet(std.os.from_raw(kept))
+}

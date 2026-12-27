@@ -1,0 +1,264 @@
+<<<< scoot/record/slots.blood
+stamp - std.num.min(stamp, begins(1) / 2)
+====
+stamp
+>>>>
+
+<<<< scoot/record/slots.blood
+if begins(n + 1) <= since { n + 1 } else { n }
+====
+n
+>>>>
+
+<<<< scoot/record/slots.blood
+std.num.max(slot_of(stamp - std.num.min(stamp, r.start)), r.next)
+====
+slot_of(stamp - std.num.min(stamp, r.start))
+>>>>
+
+<<<< scoot/record/slots.blood
+if over <= r.next + 1 { return 0 }
+====
+if over <= r.next + 2 { return 0 }
+>>>>
+
+<<<< scoot/record/slots.blood
+gap > 1 && gap <= MOTION
+====
+gap > 1
+>>>>
+
+<<<< scoot/record/slots.blood
+if r.next > r.held { 0 } else { 1 }
+====
+1
+>>>>
+
+<<<< scoot/record/slots.blood
+begins(r.next + 2)
+====
+begins(r.next + 1)
+>>>>
+
+<<<< scoot/record/reel.blood
+if !r.over { r.owed += times }
+====
+r.owed += times
+>>>>
+
+<<<< scoot/record/reel.blood
+if r.until is .None { r.until = .Some(now + GRACE) }
+====
+r.until = .Some(now + GRACE)
+>>>>
+
+<<<< scoot/record/reel.blood
+    if r.patience(now) == 0 { r.end() }
+
+====
+>>>>
+
+<<<< scoot/record/reel.blood
+    r.new = false
+}
+====
+}
+>>>>
+
+<<<< scoot/record/ppm.blood
+while i + 6 <= n {
+====
+while i + 4 <= n {
+>>>>
+
+<<<< scoot/record/ppm.blood
+pixels[i * 4 + 2]
+
+====
+pixels[i * 4]
+
+>>>>
+
+<<<< scoot/record/ppm.blood
+[2, 1, 0, 6, 5, 4, 10,
+====
+[2, 1, 0, 6, 5, 4, 8,
+>>>>
+
+<<<< scoot/record/camera.blood
+(width != r.width || height != r.height)
+====
+(width > r.width || height > r.height)
+>>>>
+
+<<<< scoot/record/camera.blood
+if formats.any({ f => f == XRGB }) {
+====
+if !formats.any({ f => f == ARGB }) && formats.any({ f => f == XRGB }) {
+>>>>
+
+<<<< scoot/record/camera.blood
+formats.len() > 0 && !formats.any
+====
+!formats.any
+>>>>
+
+<<<< scoot/record/camera.blood
+seconds * 1_000_000_000 +
+====
+seconds * 1_000_000 +
+>>>>
+
+<<<< scoot/record/spout.blood
+if s.stop { -1 } else { s.signals }
+====
+s.signals
+>>>>
+
+<<<< scoot/record/run.blood
+if f.out.stop { f.reel.hurry(now) }
+
+====
+>>>>
+
+<<<< scoot/record/run.blood
+scootctl.after(word, "--output=") is .Some(name)
+====
+scootctl.after(word, "--output") is .Some(name)
+>>>>
+
+<<<< scootbar/flags.blood
+if seen.contains(row)
+====
+if false
+>>>>
+
+<<<< scootbar/flags.blood
+if bare && equals is .Some(_)
+====
+if false
+>>>>
+
+<<<< scootbar/flags.blood
+arg[at + 1..].clone() } else if bare
+====
+arg[at..].clone() } else if bare
+>>>>
+
+<<<< scootbar/flags.blood
+n >= lo && n <= hi
+====
+n >= lo && n < hi
+>>>>
+
+<<<< scootbar/flags.blood
+"bottom, top or overlay"), value
+====
+"bottom, top"), value
+>>>>
+
+<<<< scootbar/flags.blood
+if i < 4 { whole(parts[i]) }
+====
+if i < 5 { whole(parts[i]) }
+>>>>
+
+<<<< scootbar/flags.blood
+key: "bar.padding"
+====
+key: "bar.spacing"
+>>>>
+
+<<<< scootbar/flags.blood
+if r.flag != "--check" { known
+====
+if true { known
+>>>>
+
+<<<< scootbar/flags.blood
+    scootbar.config.fit(d.given)?
+
+====
+>>>>
+
+<<<< scootbar/config_flags.blood
+} else if kept {
+====
+} else if true {
+>>>>
+
+<<<< scootbar/config_flags.blood
+if chosen is .Some(i) { c.outputs.select(given[i].value)? } else if file
+====
+if file
+>>>>
+
+<<<< scootbar/config_flags.blood
+    c.outputs = scootbar.outputs.Outputs.all()
+
+====
+>>>>
+
+<<<< scootbar/config_flags.blood
+if file.get("output") is .Some(v) { scootbar.outputs.read(mut c, v)? }
+====
+>>>>
+
+<<<< scootbar/config_flags.blood
+        c.finish()
+
+====
+>>>>
+
+<<<< scootbar/config_flags.blood
+why[at + 3..].clone()
+====
+why.clone()
+>>>>
+
+<<<< scootbar/clock.blood
+ >= 127 &&
+====
+ > 127 &&
+>>>>
+
+<<<< scootbar/help.blood
+used + 2 + name.len() >= WIDTH
+====
+used + 2 + name.len() >= WIDTH + 10
+>>>>
+
+<<<< scootbar/help.blood
+if !s.first { s.out.push(",") }
+====
+if s.first { s.out.push(",") }
+>>>>
+
+<<<< scootbar/msg.blood
+if output { fail twice(word) }
+====
+>>>>
+
+<<<< scootbar/msg.blood
+lo < 0 && said.starts_with("-")
+====
+said.starts_with("-")
+>>>>
+
+<<<< scootbar/msg.blood
+    if kinds.len() == 0 { kinds = [e.clone() for e in EVENTS] }
+
+====
+>>>>
+
+<<<< scootbar/msg.blood
+if !kinds.contains(kind) { kinds.push(kind) }
+====
+kinds.push(kind)
+>>>>
+
+<<<< scootbar/cli.blood
+if rest.len() > 1 { fail scootbar.flags.extra(word, rest[1]) }
+====
+>>>>
+

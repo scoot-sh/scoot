@@ -1,0 +1,69 @@
+/// Whom the login screen offers first, and what each person gets.
+///
+/// First comes who signed in last, if the list still has them, or the only one
+/// there is; else nobody, since the screen does not guess. Each gets the session
+/// they had last, if it is still there, or the machine's: the one set, scoot, the
+/// first found, or the command for when there is none.
+namespace greet
+
+/// Sessions are places in the list.
+@derive(Eq, Show)
+pub enum Offer {
+    Session(u64)
+    Command(str)
+    /// Nothing can be started, and what the screen says of it.
+    Nothing(str)
+}
+
+@derive(Eq, Show)
+pub struct Plan {
+    /// For whoever has no session of their own.
+    pub offer: Offer
+    /// Whom to name at once: a place in the list.
+    pub first: Option<u64> = .None
+    /// About a setting: for the screen too.
+    pub setting: str = ""
+}
+
+pub fn plan(people: [Person], sessions: Sessions, m: Memory, s: Settings, mut notes: Vec<str>) -> Plan {
+    let p = Plan { offer: .Nothing("") }
+    let wanted = s.session.clone()
+    if !s.user_list && sessions.find(m.last_session) is .Some(_) { wanted = m.last_session.clone() }
+    if wanted != "" && sessions.all.len() > 0 && sessions.find(wanted) is .None { p.setting = "session \"${wanted}\" is not installed" }
+    p.offer = if sessions.all.len() > 0 { .Session(sessions.find(wanted) ?? sessions.find(DEFAULT) ?? 0) } else if s.fallback != "" {
+        notes.push("no session installed; starting fallback-session")
+        .Command(s.fallback.clone())
+    } else {
+        notes.push("no session installed; looked in ${listed(sessions.searched, " and ")}")
+        .Nothing(nothing(sessions.searched))
+    }
+    if s.user_list && !(p.offer is .Nothing(_)) {
+        p.first = people.find_index({ x => x.login == m.last_user })
+        if p.first is .None && people.len() == 1 { p.first = .Some(0) }
+    }
+    p
+}
+
+/// The session `login` had last, else the plan's. With a hidden list everyone gets
+/// the same, or it would tell who there is.
+pub fn Plan.offer_for(p: Plan, login: str, sessions: Sessions, m: Memory, s: Settings) -> Offer {
+    if s.user_list && p.offer is .Session(_) {
+        for h in m.habits { if h.login == login && sessions.find(h.session) is .Some(i) { return .Session(i) } }
+    }
+    p.offer.clone()
+}
+
+/// Directories for a person: `a, b and c`.
+priv fn listed(dirs: [str], last: str) -> str {
+    let out = ""
+    for i in 0..dirs.len() { out = "${out}${if i == 0 { "" } else if i + 1 == dirs.len() { last } else { ", " }}${dirs[i]}" }
+    out
+}
+
+/// Two lines of the card: the first two directories, and how many more.
+priv fn nothing(searched: [str]) -> str {
+    let data: Vec<str> = []
+    for dir in searched { data.push(dir.replace("/wayland-sessions", "")) }
+    let where = if data.len() <= 2 { listed(data, " or ") } else { "${data[0]}, ${data[1]} or ${data.len() - 2} more" }
+    "No session installed in ${where}. Press Escape for a text login."
+}

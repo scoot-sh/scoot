@@ -1,0 +1,22 @@
+query
+set '#1e1e2e'
+set '#ff0000' --output headless-2
+set '#00ff00' --output nope
+set ~/none.png
+set $PICS/a.png
+set $PICS/a.jpg --output headless --mode fit --fill '#203040'
+@scale 1 1.5
+@scale 2 2
+set $PICS/b.webp --mode center
+set $PICS/b.webp --mode tile --filter nearest
+set $PICS/c.gif --mode stretch --filter bilinear
+@state
+@restart
+@restart --no-restore
+query
+clear --output headless
+set '#abcdef'
+clear
+@state
+set --help
+version

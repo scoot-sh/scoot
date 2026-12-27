@@ -1,0 +1,72 @@
+namespace scootui.fontconfig
+
+priv fn From.name(f: From) -> str { match f { .Nothing => "Nothing", .Xdg => "Xdg", .Relative => "Relative" } }
+
+priv fn all(text: str) -> str {
+    let out = ""
+    for t in told(std.bytes.of_str(text)) { out.push("${if t.include { "include" } else { "dir" }} ${t.from.name()} ${t.path}|") }
+    out
+}
+
+test "folders and files are told in order, with their prefix" {
+    assert all("<?xml version=\"1.0\"?><!DOCTYPE fontconfig SYSTEM \"urn:x\"><fontconfig><description>x</description><dir>/a</dir>\n<dir prefix=\"xdg\">fonts</dir><dir prefix = 'relative' > b </dir><include ignore_missing=\"yes\" prefix=\"xdg\">c</include></fontconfig>") == "dir Nothing /a|dir Xdg fonts|dir Relative b|include Xdg c|"
+    assert all("<!-- <dir>/no</dir> --><dir>/a&amp;b&#233;&#x20ac;&nope;</dir><directory>/no</directory><dir/><dir>/z</dir>") == "dir Nothing /a&b\u{e9}\u{20ac}&nope;|dir Nothing /z|"
+    assert all("<![CDATA[<dir>/no</dir>]]><dir salt=\">\">/a</dir><dir>/b") != "" && all("<dir>/b") == "" && all("<dir") == "" && all("<") == "" && all("<!--") == ""
+}
+
+test "damage is read without harm" {
+    let good = std.bytes.of_str("<?xml?><!-- a --><dir prefix=\"xdg\">/a&#233;</dir><include ignore_missing='yes'>~/b</include><![CDATA[x]]>")
+    assert prove.flaw(verify.check(seed: 14, trials: 40_000) { mut t =>
+        let b: Vec<u8> = []
+        b.push_bytes(good)
+        for _ in 0..t.pick(5) { let at = t.pick(b.len()); b[at] = if t.pick(2) == 0 { b"<>&;#/'\"!-="[t.pick(11)] } else { t.pick(256).to_u8() } }
+        told(b[..t.pick(b.len() + 1)]).len() <= 2
+    }) == ""
+}
+
+test "files are read once, in order, from where they say" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("fontconfig") { d =>
+            std.sys.Fs.create_dir("${d}/conf.d")?
+            let put: str = "<fontconfig><dir>/first</dir><include>${d}/conf.d</include><include>${d}/main</include><dir prefix=\"relative\">own</dir><dir prefix=\"xdg\">fonts</dir><dir>~/.fonts</dir><dir>bare</dir></fontconfig>"
+            std.sys.Fs.write_atomic("${d}/main", std.bytes.of_str(put))?
+            for (name, dir) in [("20-b.conf", "/twenty"), ("10-a.conf", "/ten"), ("x.conf", "/no"), ("30-c", "/no")] { std.sys.Fs.write_atomic("${d}/conf.d/${name}", std.bytes.of_str("<dir>${dir}</dir><dir>/first</dir>"))? }
+            let s = Scan { home: "/h", data: "/data", config: "/config", path: [] }
+            let reach = scootkit.reach.new()
+            s.file("${d}/main", 0, mut reach)
+            assert s.read.len() == 3
+            assert s.folders == ["/first", "/ten", "/twenty", "${d}/own", "/data/fonts", "/h/.fonts"]
+            // Files on a disk that does not answer say nothing.
+            let less = Scan { home: "/h", data: "/data", config: "/config", path: [] }
+            let silent = scootkit.reach.pretend("${d}/conf.d", "")
+            less.file("${d}/main", 0, mut silent)
+            assert less.folders == ["/first", "${d}/own", "/data/fonts", "/h/.fonts"]
+            let mute = scootkit.reach.pretend("${d}/main", "")
+            less.read.clear()
+            less.folders.clear()
+            less.file("${d}/main", 0, mut mute)
+            assert less.folders.is_empty() && less.read.is_empty()
+        }?
+    }
+}
+
+test "a file that may not be read hides none in the next folder" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("fontconfig") { d =>
+            for f in ["shut", "open"] {
+                std.sys.Fs.create_dir("${d}/${f}")?
+                std.sys.Fs.write_atomic("${d}/${f}/fonts.conf", std.bytes.of_str("<dir>/${f}</dir>"))?
+            }
+            let _ = scootkit.sys.Sys.chmod(std.bytes.of_str("${d}/shut/fonts.conf\0"), 0)?
+            let s = Scan { home: "/h", data: "/data", config: "/config", path: ["${d}/none", "${d}/shut", "${d}/open"] }
+            // Root may read everything.
+            let first = if std.os.current_euid() == .Some(0) { "shut" } else { "open" }
+            let reach = scootkit.reach.new()
+            assert s.place(true, .Nothing, "fonts.conf", "/", mut reach) == "${d}/${first}/fonts.conf"
+            assert s.place(true, .Relative, "gone.conf", "/", mut reach) == ""
+            // Nor does one whose disk does not answer.
+            let silent = scootkit.reach.pretend("${d}/open", "")
+            assert s.place(true, .Nothing, "fonts.conf", "/", mut silent) == if first == "shut" { "${d}/shut/fonts.conf" } else { "" }
+        }?
+    }
+}

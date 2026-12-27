@@ -1,0 +1,54 @@
+/// What the command line asks for, before anything is done about it.
+namespace scootbar.cli
+
+pub enum Command {
+    /// Print this and be done.
+    Say(str)
+    Daemon(scootbar.flags.Daemon)
+    /// Send this line, the request of this name, to the running daemon.
+    Msg(str, str)
+}
+
+const WORDS: [str; 7] = ["daemon", "msg", "--help", "-h", "help", "--version", "-V"]
+const TOPICS: [str; 3] = ["daemon", "msg", "--json"]
+
+priv fn asks_help(word: str) -> bool { word == "--help" || word == "-h" || word == "help" }
+
+pub fn read(args: [str]) -> Command fails { scootbar.flags.Usage } {
+    if args.len() == 0 { fail scootbar.flags.Usage { why: "missing command (try --help)" } }
+    let word = args[0]
+    let rest = args[1..]
+    if asks_help(word) { return .Say(help(rest)?) }
+    match word {
+        "--version" | "-V" => {
+            if rest.len() > 0 { fail scootbar.flags.extra("--version", rest[0]) }
+            .Say("scootbar ${scootkit.version.VERSION}\n")
+        }
+        "daemon" | "msg" => {
+            if rest.len() > 0 && asks_help(rest[0]) {
+                if rest.len() > 1 { fail scootbar.flags.extra(word, rest[1]) }
+                return .Say(help([word.clone()])?)
+            }
+            if word == "daemon" { .Daemon(scootbar.flags.read(rest)?) } else {
+                let line = scootbar.msg.request(rest)?
+                .Msg(rest[0].clone(), line)
+            }
+        }
+        _ => fail scootbar.flags.hinted("scootbar", word, WORDS, "scootbar --help", unknown(word))
+    }
+}
+
+priv fn unknown(word: str) -> scootbar.flags.Usage { scootbar.flags.Usage { why: "unknown command `${word}` (try --help)" } }
+
+priv fn help(rest: [str]) -> str fails { scootbar.flags.Usage } {
+    let topic = if rest.len() == 0 { "help" } else { rest[0].clone() }
+    let page = match topic {
+        "help" => scootbar.help.MAIN.clone()
+        "daemon" => scootbar.help.daemon()
+        "msg" => scootbar.help.MSG.clone()
+        "--json" => scootbar.help.json()
+        _ => fail scootbar.flags.hinted("help", topic, TOPICS, "scootbar help", unknown(topic))
+    }
+    if rest.len() > 1 { fail scootbar.flags.extra("help", rest[1]) }
+    page
+}

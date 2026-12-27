@@ -1,0 +1,122 @@
+/// Markers: small drawings at the corners of a line, turned as it runs.
+namespace scootsvg
+
+/// A place where one may be, and the direction of the line there, in radians.
+@derive(Copy)
+struct Corner { at: Dot, turn: f64 }
+
+/// Draws those of the line that the pen has just drawn, whose stroke is `width` wide.
+fn Draw.markers(mut w: Draw, f: File, s: Style, m: Matrix, width: f64, depth: u64) fails { Bad } {
+    let all = w.pen.corners(mut w.cost)?
+    if all.len() == 0 { return }
+    let (first, between, last) = (f.doc.find(s.first, .Marker, mut w.cost)?, f.doc.find(s.between, .Marker, mut w.cost)?, f.doc.find(s.last, .Marker, mut w.cost)?)
+    if first is .Some(n) { w.marker(f, n, all[0], true, m, width, depth)? }
+    if between is .Some(n) && all.len() > 2 { for c in all[1..all.len() - 1] { w.marker(f, n, c, false, m, width, depth)? } }
+    if last is .Some(n) { w.marker(f, n, all[all.len() - 1], false, m, width, depth)? }
+}
+
+priv fn Draw.marker(mut w: Draw, f: File, n: u64, c: Corner, first: bool, m: Matrix, width: f64, depth: u64) fails { Bad } {
+    // One cannot be a part of itself.
+    if w.busy.contains(n) { return }
+    if depth > MOST_DEPTH { fail Bad { why: "too deep" } }
+    w.toil(3000)?
+    let d = f.doc
+    let s = w.style_at(f, n)?
+    let three = Size { n: 3.0 }
+    let place = Area { x: 0.0, y: 0.0, w: (d.size(n, .MarkerWidth, s.font) ?? three).of(w.wide), h: (d.size(n, .MarkerHeight, s.font) ?? three).of(w.high) }
+    if !(place.w > 0.0 && place.h > 0.0) { return }
+    let (into, wide, high, seen) = (Matrix {}, w.wide, w.high, place)
+    if d.get(n, .ViewBox) is .Some(v) && area(d.of(v)) is .Some(view) {
+        into = fit(view, place, d.of(d.get(n, .PreserveAspectRatio) ?? Span {}))
+        w.wide = view.w
+        w.high = view.h
+        seen = view
+    }
+    let hold = into.dot(Dot { x: (d.size(n, .RefX, s.font) ?? Size {}).of(w.wide), y: (d.size(n, .RefY, s.font) ?? Size {}).of(w.high) })
+    let how = trim(d.of(d.get(n, .Orient) ?? Span {}))
+    let turn = if how.eq(b"auto") { c.turn } else if how.eq(b"auto-start-reverse") { if first { c.turn + PI } else { c.turn } } else { degrees(how) * PI / 180.0 }
+    let (sin, cos) = std.f64.sin_cos(turn)
+    let k = if d.of(d.get(n, .MarkerUnits) ?? Span {}).eq(b"userSpaceOnUse") { 1.0 } else { width }
+    let to = m.on(moved(c.at.x, c.at.y)).on(Matrix { a: cos * k, b: sin * k, c: -sin * k, d: cos * k }).on(moved(-hold.x, -hold.y))
+    let inner = to.on(into)
+    if inner.back() is .Some(_) {
+        w.busy.push(n)
+        if s.cut { w.push()? }
+        w.children(f, n, s, inner, depth + 1)?
+        if s.cut { w.only_in(seen, inner, 255)? }
+        w.busy.truncate(w.busy.len() - 1)
+    }
+    w.wide = wide
+    w.high = high
+}
+
+priv fn degrees(t: [u8]) -> f64 {
+    let r = Reader {}
+    let n = r.number(t) ?? 0.0
+    let unit = t[r.at..t.len()]
+    if unit.eq(b"rad") { n * 180.0 / PI } else if unit.eq(b"grad") { n * 0.9 } else if unit.eq(b"turn") { n * 360.0 } else { n }
+}
+
+/// Lays the last layer on the one below, but only what lies in `place`.
+fn Draw.only_in(mut w: Draw, place: Area, m: Matrix, alpha: u32) fails { Bad } {
+    w.push()?
+    w.pen.clear(mut w.cost)
+    w.pen.rect(place.x, place.y, place.w, place.h, 0.0, 0.0, mut w.cost)?
+    w.enclose(m)?
+    let at = w.layers.len() - 1
+    w.edges.hard = false
+    w.edges.fill(false, Ink { plain: 0xffffffff }, mut w.layers[at], mut w.cost)?
+    let by = w.pop()
+    let c = w.pop()
+    c.cut(by, false)
+    w.layers[at - 2].lay(c, alpha)
+    w.drop(by)?
+    w.drop(c)?
+}
+
+/// The corners of what the pen drew: where each piece of it starts or ends.
+priv fn Pen.corners(p: Pen, mut cost: Budget) -> Vec<Corner> fails { Bad } {
+    // Room for twice as many as there are: it is short-lived, and not held against the file.
+    cost.toil(p.knots.len() * 8)?
+    let out: Vec<Corner> = []
+    let e: u64 = 0
+    for part in p.parts {
+        let (a, z) = (part.at, part.end)
+        if z - a < 2 { continue }
+        // Where a closed part begins and ends, the first is turned as the line leaves
+        // and the last as it comes back.
+        let start = Dot { x: p.knots[a].x, y: p.knots[a].y }
+        if part.begun { out.push(Corner { at: start, turn: turned(Dot {}, p.way(a, a, z, part.closed, true, mut cost)?) }) }
+        while e < p.ends.len() && p.ends[e] < z {
+            let k = p.ends[e]
+            e += 1
+            if k <= a || e > 1 && p.ends[e - 2] == k { continue }
+            out.push(Corner { at: Dot { x: p.knots[k].x, y: p.knots[k].y }, turn: turned(p.way(k, a, z, part.closed, false, mut cost)?, p.way(k, a, z, part.closed, true, mut cost)?) })
+        }
+        if part.closed && z == p.knots.len() { out.push(Corner { at: start, turn: turned(p.way(a, a, z, true, false, mut cost)?, Dot {}) }) }
+    }
+    out
+}
+
+/// The way the line comes to knot `k`, or goes on from it, in the part from `a` to
+/// `z`; none at its ends.
+priv fn Pen.way(p: Pen, k: u64, a: u64, z: u64, closed: bool, on: bool, mut cost: Budget) -> Dot fails { Bad } {
+    let i = k
+    for _ in a + 1..z {
+        cost.toil(6)?
+        if on { if i + 1 < z { i += 1 } else if closed { i = a } else { break } }
+        else if i > a { i -= 1 } else if closed { i = z - 1 } else { break }
+        let (x, y): (f64, f64) = (p.knots[i].x - p.knots[k].x, p.knots[i].y - p.knots[k].y)
+        let far = length(x, y)
+        if far > 0.0 { return if on { Dot { x: x / far, y: y / far } } else { Dot { x: -x / far, y: -y / far } } }
+    }
+    Dot {}
+}
+
+/// The direction in the middle between the way in and the way out.
+priv fn turned(a: Dot, b: Dot) -> f64 {
+    let (x, y): (f64, f64) = (a.x + b.x, a.y + b.y)
+    // Back the way it came: across, downwards or to the left.
+    if length(x, y) < 0.000001 { return if a.y < 0.0 || a.y == 0.0 && a.x < 0.0 { std.f64.atan2(-a.x, a.y) } else { std.f64.atan2(a.x, -a.y) } }
+    std.f64.atan2(y, x)
+}

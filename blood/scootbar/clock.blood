@@ -1,0 +1,163 @@
+/// The local time in a `strftime`-like format, and when it next reads
+/// differently.
+namespace scootbar.clock
+
+pub const DEFAULT: str = "%-I:%M %P"
+const MAX_FORMAT: u64 = 256
+
+pub struct Clock {
+    now: i64
+    /// Seconds east of UTC, and the letters the zone goes by.
+    offset: i64
+    letters: str
+    /// The Unix seconds at which the shown minute (or second) began and ends.
+    pub start: i64
+    pub next: i64
+}
+
+/// The clock at Unix second `now` in a zone `offset` seconds east of UTC,
+/// good for `period` seconds.
+pub fn Clock.at(now: i64, offset: i64, move letters: str, period: i64) -> Clock {
+    let start = now - (now + offset).rem_floor(period)
+    Clock { now, offset, letters, start, next: start + period }
+}
+
+pub fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns.div_floor(1_000_000_000) }
+
+/// Reads the clock in `home` and arms `timer` (a raw descriptor) for when
+/// `format` next reads differently. A step between the two is caught by reading
+/// again.
+pub fn Clock.read(timer: i32, format: str, home: zone.Zone) -> Clock needs { std.sys.Clock, scootkit.sys.Sys } {
+    let period: i64 = if seconds(format) { 1 } else { 60 }
+    let shown = Clock.at(0, 0, "", period)
+    for _ in 0..4 {
+        let seen = now()
+        let there = home.at(seen)
+        shown = Clock.at(seen, there.offset_secs.to_i64(), there.abbrev.clone(), period)
+        scootkit.sys.arm(timer, shown.next) ?? ()
+        let after = now()
+        if after >= shown.start && after < shown.next { break }
+    }
+    shown
+}
+
+/// Whether `format` shows seconds.
+priv fn seconds(format: str) -> bool {
+    let i: u64 = 0
+    while i < format.len() {
+        if format.byte(i) == '%' {
+            i += 1
+            if i < format.len() && flag(format.byte(i)) { i += 1 }
+            if i < format.len() && (format.byte(i) == 'S' || format.byte(i) == 'T') { return true }
+        }
+        i += 1
+    }
+    false
+}
+
+priv fn flag(c: u8) -> bool { c == '-' || c == '_' || c == '0' }
+
+/// What is wrong with `format`, if anything. Checked when it is read, so
+/// writing it cannot fail.
+pub fn wrong(format: str) -> Option<str> {
+    if format == "" { return .Some("the format is empty") }
+    if format.len() > MAX_FORMAT { return .Some("a format is at most ${MAX_FORMAT} bytes") }
+    for c in format.chars() { if c.to_u64() < 32 || c.to_u64() >= 127 && c.to_u64() < 160 { return .Some("the format has a control character (a newline or a tab); the bar is one line") } }
+    let i: u64 = 0
+    while i < format.len() {
+        if format.byte(i) == '%' {
+            i += 1
+            let flagged = i < format.len() && flag(format.byte(i))
+            if flagged { i += 1 }
+            if i == format.len() { return .Some("the format ends in a lone `%`") }
+            let s = format.byte(i)
+            let known = false
+            for k in b"HIklMSpPaAbhBdemjyYuwzZ" { if k == s { known = true } }
+            for k in b"%RTFD" { if k == s && !flagged { known = true } }
+            if !known {
+                let said = ""
+                for c in format[i..].chars() { if said == "" { said.push_scalar(c) } }
+                return .Some("`%${scootkit.words.escaped(said)}` is not a specifier (see `scootbar daemon --help` for the list)")
+            }
+        }
+        i += 1
+    }
+    .None
+}
+
+priv fn put(mut out: Vec<u8>, value: i64, width: i64, pad: u8) {
+    // The smallest number that needs no pad: 10 for two digits.
+    let limit: i64 = 1
+    for _ in 1..width { limit *= 10 }
+    while pad != 0 && limit > 1 && value < limit {
+        out.push_byte(pad)
+        limit /= 10
+    }
+    out.push_i64(value)
+}
+
+/// Appends the time in `format`.
+pub fn Clock.write(c: Clock, format: str, mut out: Vec<u8>) {
+    let first = out.len()
+    let i: u64 = 0
+    while i < format.len() {
+        let b = format.byte(i)
+        i += 1
+        if b != '%' || i >= format.len() {
+            out.push_byte(b)
+            continue
+        }
+        let pad: Option<u8> = .None
+        if flag(format.byte(i)) {
+            pad = .Some(if format.byte(i) == '-' { 0 } else if format.byte(i) == '_' { ' ' } else { '0' })
+            i += 1
+        }
+        if i >= format.len() { return }
+        c.field(format.byte(i), pad, out.len() == first, mut out)
+        i += 1
+    }
+}
+
+/// One field. A space-padded one that opens the label drops its pad.
+priv fn Clock.field(c: Clock, spec: u8, pad: Option<u8>, leading: bool, mut out: Vec<u8>) {
+    let t = std.time.at_offset(std.time.Timestamp { ns: c.now * 1_000_000_000 }, c.offset)
+    let hour = t.time.hour.to_i64()
+    let twelve = if hour % 12 == 0 { 12 } else { hour % 12 }
+    let zero = pad ?? '0'
+    let blank = pad ?? (if leading { 0 } else { ' ' })
+    // Days from Sunday, 1970-01-01 having been a Thursday.
+    let day = (c.now + c.offset).div_floor(86_400)
+    let week = (day + 4).rem_floor(7)
+    if spec == 'H' { put(mut out, hour, 2, zero) }
+    else if spec == 'I' { put(mut out, twelve, 2, zero) }
+    else if spec == 'k' { put(mut out, hour, 2, blank) }
+    else if spec == 'l' { put(mut out, twelve, 2, blank) }
+    else if spec == 'M' { put(mut out, t.time.minute.to_i64(), 2, zero) }
+    else if spec == 'S' { put(mut out, t.time.second.to_i64(), 2, zero) }
+    else if spec == 'p' { out.push_str(if hour < 12 { "AM" } else { "PM" }) }
+    else if spec == 'P' { out.push_str(if hour < 12 { "am" } else { "pm" }) }
+    else if spec == 'a' { out.push_str(std.time.weekday_short(std.time.weekday(t.date))) }
+    else if spec == 'A' { out.push_str(std.time.weekday_long(std.time.weekday(t.date))) }
+    else if spec == 'b' || spec == 'h' { out.push_str(std.time.month_short(t.date.month)) }
+    else if spec == 'B' { out.push_str(std.time.month_long(t.date.month)) }
+    else if spec == 'd' { put(mut out, t.date.day.to_i64(), 2, zero) }
+    else if spec == 'e' { put(mut out, t.date.day.to_i64(), 2, blank) }
+    else if spec == 'm' { put(mut out, t.date.month.to_i64(), 2, zero) }
+    else if spec == 'j' { put(mut out, day - std.time.days_from_civil(std.time.Date { year: t.date.year, month: 1, day: 1 }) + 1, 3, zero) }
+    else if spec == 'y' { put(mut out, t.date.year.to_i64().rem_floor(100), 2, zero) }
+    else if spec == 'Y' { out.push_i64(t.date.year.to_i64()) }
+    else if spec == 'u' { out.push_i64(if week == 0 { 7 } else { week }) }
+    else if spec == 'w' { out.push_i64(week) }
+    else if spec == 'z' {
+        let minutes = (if c.offset < 0 { -c.offset } else { c.offset }) / 60
+        out.push_byte(if c.offset < 0 { '-' } else { '+' })
+        put(mut out, minutes / 60, 2, '0')
+        put(mut out, minutes % 60, 2, '0')
+    }
+    else if spec == 'Z' { out.push_str(c.letters) }
+    else if spec == 'R' { c.write("%H:%M", mut out) }
+    else if spec == 'T' { c.write("%H:%M:%S", mut out) }
+    else if spec == 'F' { c.write("%Y-%m-%d", mut out) }
+    else if spec == 'D' { c.write("%m/%d/%y", mut out) }
+    else { out.push_byte('%') }
+}

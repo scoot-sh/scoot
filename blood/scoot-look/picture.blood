@@ -1,0 +1,159 @@
+/// A look's colors out of a picture: read small, summed up as a few colors, and
+/// turned into roles that can be read.
+namespace scoot_look
+
+/// Pixels as red, green and blue, row by row.
+pub struct Picture { pub w: u32, pub h: u32, pub rgb: Vec<u8> }
+
+/// A header and the pixels of the largest picture.
+pub const PPM_MAX: u64 = 196_640
+
+pub fn Picture.new(w: u32, h: u32, move rgb: Vec<u8>) -> Picture fails { Bad } {
+    if w == 0 || h == 0 || w > SIDE_MAX || h > SIDE_MAX {
+        fail Bad { at: "", why: "a ${w}x${h} image: each side must be 1 to ${SIDE_MAX} pixels (downsample it first)" }
+    }
+    let want = (w * h * 3).to_u64()
+    if rgb.len() != want { fail Bad { at: "", why: "a ${w}x${h} image needs ${want} bytes of RGB, not ${rgb.len()}" } }
+    Picture { w, h, rgb }
+}
+
+/// Rust's idea of blank: a vertical tab is not.
+priv fn is_blank(b: u8) -> bool { b == ' ' || (b >= 9 && b <= 13 && b != 11) }
+
+priv fn ppm_number(bytes: [u8], mut at: u64, what: str) -> u32 fails { Bad } {
+    let start = at
+    while at < bytes.len() && is_blank(bytes[at]) { at += 1 }
+    if at == start { fail Bad { at: "", why: "pixel map: no whitespace before the ${what}" } }
+    let (v, digits): (u32, u32) = (0, 0)
+    while at < bytes.len() && std.text.is_ascii_digit(bytes[at]) && digits < 6 {
+        v = v * 10 + (bytes[at] - '0').to_u32()
+        digits += 1
+        at += 1
+    }
+    if digits == 0 { fail Bad { at: "", why: "pixel map: the ${what} is not a number" } }
+    v
+}
+
+/// A binary pixel map, which any picture program can make.
+pub fn read_ppm(bytes: [u8]) -> Picture fails { Bad } {
+    if bytes.len() < 2 || bytes[0] != 'P' || bytes[1] != '6' { fail Bad { at: "", why: "not a binary pixel map (no `P6` header)" } }
+    let at: u64 = 2
+    let w = ppm_number(bytes, mut at, "width")?
+    let h = ppm_number(bytes, mut at, "height")?
+    let most = ppm_number(bytes, mut at, "maximum value")?
+    if most != 255 { fail Bad { at: "", why: "pixel map: maximum value ${most}, not 255" } }
+    if at >= bytes.len() || !is_blank(bytes[at]) { fail Bad { at: "", why: "pixel map: no whitespace after the header" } }
+    Picture.new(w, h, bytes[at + 1..bytes.len()].to_vec())?
+}
+
+/// The strip a bar lies over, and how uneven it is there.
+pub struct Strip { pub rows: u32, pub spread: f64, pub local: f64 }
+
+pub fn Strip.busy(s: Strip) -> bool { s.local > 0.06 }
+
+@derive(Copy, Eq)
+priv struct Tally { n: i64, sum: i64, squares: i64 }
+
+priv fn Tally.add(mut t: Tally, v: i64) {
+    t.n += 1
+    t.sum += v
+    t.squares += v * v
+}
+
+priv fn Tally.variance(t: Tally) -> f64 { if t.n == 0 { 0.0 } else { (t.n * t.squares - t.sum * t.sum).to_f64() / (t.n * t.n).to_f64() } }
+
+/// Columns this wide are judged apart, so a slow gradient is not called busy.
+const COLUMN: u32 = 8
+
+priv fn strip(dots: Vec<Dot>, w: u32, h: u32) -> Strip {
+    let rows = share_of(h, 4)
+    let columns: Vec<Tally> = Vec.filled(((w + COLUMN - 1) / COLUMN).to_u64(), Tally { n: 0, sum: 0, squares: 0 })
+    let whole = Tally { n: 0, sum: 0, squares: 0 }
+    for y in 0..rows { for x in 0..w {
+        let l = dots[(y * w + x).to_u64()].at[0].to_i64()
+        whole.add(l)
+        columns[(x / COLUMN).to_u64()].add(l)
+    } }
+    let sum: f64 = 0.0
+    for c in columns { sum += c.variance() }
+    Strip { rows, spread: whole.variance().sqrt() / PARTS, local: (sum / columns.len().to_f64()).sqrt() / PARTS }
+}
+
+/// All a picture says about a look.
+pub struct Drawn {
+    pub dark: bool
+    /// The picture chose between dark and light, not the caller.
+    pub chosen: bool
+    pub lightness: f64
+    pub roles: Roles
+    pub terminal: [Rgb; 16]
+    pub strip: Strip
+    pub clusters: Vec<Cluster>
+}
+
+/// A picture is light when its weighted lightness is at least this.
+const LIGHT: i64 = 6600
+
+pub fn Picture.draw(p: Picture, dark: Option<bool>) -> Drawn {
+    let linear: [f64; 256] = [0.0; 256]
+    for i in 0..256u64 { linear[i] = linear_of(i.to_f64() / 255.0) }
+    let dots: Vec<Dot> = Vec.with_capacity((p.w * p.h).to_u64())
+    let (light, total): (i64, i64) = (0, 0)
+    let at: u64 = 0
+    // Pictures repeat colors side by side, and a cube root is dear.
+    let (last, seen): (Rgb, [i32; 3]) = (BLACK, [0; 3])
+    for y in 0..p.h { for x in 0..p.w {
+        let c = Rgb { r: p.rgb[at], g: p.rgb[at + 1], b: p.rgb[at + 2] }
+        at += 3
+        if c != last {
+            let v = lab_of(linear[c.r.to_u64()], linear[c.g.to_u64()], linear[c.b.to_u64()])
+            seen = [part(v.l), part(v.a), part(v.b)]
+            last = c
+        }
+        let weight = weight_at(x, y, p.w, p.h)
+        light += (weight * seen[0]).to_i64()
+        total += weight.to_i64()
+        dots.push(Dot { at: seen, weight })
+    } }
+    let is_dark = dark ?? (light < total * LIGHT)
+    let strip = strip(dots, p.w, p.h)
+    let all = clusters(dots)
+    let roles = roles_of(all, is_dark)
+    let terminal = terminal_of(all, roles, is_dark)
+    Drawn { dark: is_dark, chosen: dark is .None, lightness: light.to_f64() / total.to_f64() / PARTS, roles, terminal, strip, clusters: all }
+}
+
+priv fn part(v: f64) -> i32 { (v * PARTS + 0.5).floor().to_i32() }
+
+/// What the picture gave, for a program to read: names in order, and JSON.
+pub fn Drawn.parts(d: Drawn) -> Vec<(str, str)> {
+    let r = d.roles
+    let from = match r.from {
+        .Cluster { at } => "{\"cluster\":${at}}"
+        .Hue { degrees } => "{\"hue\":${real_text(degrees)}}"
+        .Foreground => "\"foreground\""
+    }
+    let bar = "{\"busy\":${d.strip.busy()},\"local\":${real_text(d.strip.local)},\"rows\":${d.strip.rows},\"stdev\":${real_text(d.strip.spread)}}"
+    let total: i64 = 0
+    for c in d.clusters { total += c.weight }
+    let shares: Vec<str> = []
+    for c in d.clusters { shares.push("{\"color\":\"${c.lch().shown().color.hex()}\",\"share\":${real_text(c.weight.to_f64() / total.to_f64())}}") }
+    let palette: Vec<str> = []
+    for (name, c) in [("accent", r.accent), ("accent-fg", r.accent_ink), ("background", r.background), ("border", r.border), ("dim", r.dim), ("foreground", r.foreground), ("surface", r.surface), ("urgent", r.urgent)] { palette.push("\"${name}\":\"${c.hex()}\"") }
+    let terminal: Vec<str> = []
+    for c in d.terminal { terminal.push("\"${c.hex()}\"") }
+    [
+        ("accent_source", from), ("bar", bar), ("clusters", "[${std.text.join(shares, ",")}]"), ("mean_lightness", real_text(d.lightness)),
+        ("palette", "{${std.text.join(palette, ",")}}"), ("polarity", if d.dark { "\"dark\"" } else { "\"light\"" }), ("polarity_from_image", "${d.chosen}"),
+        ("terminal", "[${std.text.join(terminal, ",")}]"),
+    ]
+}
+
+pub fn Drawn.json(d: Drawn, warnings: Vec<str>) -> str {
+    let all: Vec<str> = []
+    for (name, value) in d.parts() { all.push("\"${name}\":${value}") }
+    let told: Vec<str> = []
+    for w in warnings { told.push(quoted(w)) }
+    all.push("\"warnings\":[${std.text.join(told, ",")}]")
+    std.bytes.Bytes.into_str_lossy(pretty(std.bytes.of_str("{${std.text.join(all, ",")}}")))
+}

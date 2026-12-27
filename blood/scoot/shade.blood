@@ -1,0 +1,124 @@
+/// How much shadow or glow falls how far from a window.
+namespace scoot.shade
+
+@derive(Copy, Eq, Show)
+pub enum Style { None, Soft, Deep, Glow }
+
+/// A corner's picture, or a strip one pixel wide that a whole side is made of.
+@derive(Copy, Eq, Show)
+pub enum Side { Corner, Across, Along }
+
+/// In logical pixels, as looks define their words for it.
+priv struct Preset { y: f64, blur: f64, alpha: f64 }
+
+priv fn Style.preset(s: Style) -> Preset {
+    match s {
+        .None => Preset { y: 0.0, blur: 0.0, alpha: 0.0 }
+        .Soft => Preset { y: 4.0, blur: 12.0, alpha: 92.0 }
+        .Deep => Preset { y: 10.0, blur: 28.0, alpha: 140.0 }
+        .Glow => Preset { y: 0.0, blur: 16.0, alpha: 130.0 }
+    }
+}
+
+/// One window's shadow in the output's pixels.
+@derive(Copy)
+pub struct Cast {
+    priv radius: i64
+    /// How far down it lies.
+    priv down: i64
+    priv blur: f64
+    priv most: f64
+    /// How far it reaches out of the window: above, beside and below.
+    pub above: i64
+    pub beside: i64
+    pub below: i64
+}
+
+priv fn scaled(v: f64, scale: i64) -> f64 { v * (scale.to_f64() / 120.0) }
+
+pub fn Cast.new(style: Style, scale: i64, radius: i64) -> Cast {
+    let p = style.preset()
+    let blur = scaled(p.blur, scale)
+    let (down, reach) = (scoot.world.round(scaled(p.y, scale)), std.f64.to_i64(std.f64.ceil(blur)))
+    Cast { radius, down, blur, most: p.alpha / 255.0, above: std.num.max(reach - down, 0), beside: reach, below: reach + down }
+}
+
+/// How far into the window a corner's picture goes, sideways and up or down.
+pub fn Cast.into(c: Cast, low: bool) -> (i64, i64) { (c.radius, c.radius + if low { 0 } else { c.down }) }
+
+pub fn Cast.size(c: Cast, side: Side, flip: u32) -> (i64, i64) {
+    let low = flip & 2 != 0
+    let tall = if low { c.below } else { c.above }
+    match side {
+        .Corner => (c.beside + c.radius, tall + c.into(low).1)
+        .Across => (1, tall)
+        .Along => (c.beside, 1)
+    }
+}
+
+/// The share of full color at a pixel of the picture, as it lies there.
+pub fn Cast.share(c: Cast, m: scoot.corner.Mask, side: Side, flip: u32, x: i64, y: i64) -> f64 {
+    let (right, low) = (flip & 1 != 0, flip & 2 != 0)
+    match side {
+        .Corner => {
+            let (w, h) = c.size(side, flip)
+            // From the window's own corner, inward.
+            let (ix, iy) = ((if right { w - 1 - x } else { x }) - c.beside, if low { h - 1 - y - c.below } else { y - c.above })
+            let r = c.radius.to_f64()
+            let (ax, ay) = (r - (ix.to_f64() + 0.5), (if low { 0 - c.down } else { c.down }).to_f64() + r - (iy.to_f64() + 0.5))
+            let far = std.f64.hypot(std.f64.max(ax, 0.0), std.f64.max(ay, 0.0)) + std.f64.min(std.f64.max(ax, ay), 0.0) - r
+            // None under the window: it may be see-through.
+            let covered = if ix < 0 || iy < 0 { 0 } else { m.covered(ix, iy) }
+            c.most * c.at(far) * (1.0 - covered.to_f64() / 255.0)
+        }
+        .Across => c.most * c.at((if low { y } else { c.above - 1 - y }).to_f64() + 0.5 + (if low { 0 - c.down } else { c.down }).to_f64())
+        .Along => c.most * c.at((if right { x } else { c.beside - 1 - x }).to_f64() + 0.5)
+    }
+}
+
+priv fn Cast.at(c: Cast, far: f64) -> f64 { gone(far, c.blur) }
+
+/// 1 well inside, 0 well outside, half on the edge.
+priv fn gone(far: f64, blur: f64) -> f64 {
+    let x = std.f64.clamp((far + blur) / (2.0 * blur), 0.0, 1.0)
+    1.0 - x * x * (3.0 - 2.0 * x)
+}
+
+/// Colors are premultiplied: every channel is scaled.
+pub fn shaded(color: u32, share: f64) -> u32 {
+    let out: u32 = 0
+    for i in 0u32..4 { out |= std.f64.to_u32(std.f64.clamp(std.f64.round((color >> i * 8 & 255).to_f64() * share), 0.0, 255.0)) << i * 8 }
+    out
+}
+
+// The glow around the window in focus.
+
+const BLUR: f64 = 12.0
+const SPREAD: f64 = 1.0
+const PEAK: f64 = 0.55
+
+priv fn glow_at(far: f64, scale: i64) -> f64 { gone(far - scaled(SPREAD, scale), scaled(BLUR, scale)) * (1.0 - std.f64.clamp(0.5 - far, 0.0, 1.0)) }
+
+/// How far out the glow of a color is seen at all.
+pub fn glow_reach(color: u32, scale: i64, strength: f32) -> i64 {
+    let most = std.f64.to_i64(std.f64.ceil(scaled(SPREAD + BLUR, scale)))
+    let peak = (color >> 24).to_f64() * PEAK * strength.to_f64()
+    for step in 0..most { if std.f64.round(peak * glow_at(step.to_f64() + 0.5, scale)) <= 0.0 { return step } }
+    most
+}
+
+pub fn glow_share(radius: i64, scale: i64, strength: f32, reach: i64, side: Side, flip: u32, x: i64, y: i64) -> f64 {
+    let (right, low) = (flip & 1 != 0, flip & 2 != 0)
+    let last = reach + radius - 1
+    let far = match side {
+        .Corner => {
+            let r = radius.to_f64()
+            let (ix, iy) = ((if right { last - x } else { x }) - reach, (if low { last - y } else { y }) - reach)
+            let (ax, ay) = (r - (ix.to_f64() + 0.5), r - (iy.to_f64() + 0.5))
+            std.f64.sqrt(ax * ax + ay * ay) - r
+        }
+        .Across => (if low { y } else { reach - 1 - y }).to_f64() + 0.5
+        .Along => (if right { x } else { reach - 1 - x }).to_f64() + 0.5
+    }
+    PEAK * strength.to_f64() * glow_at(far, scale)
+}

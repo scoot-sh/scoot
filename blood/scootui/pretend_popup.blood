@@ -1,0 +1,121 @@
+/// What the pretended compositor has for popups that hang from a layer surface.
+/// It puts them where they ask to be, and never needs to turn or push one, but may
+/// have less room than they want.
+namespace scootui.pretend
+
+fn Compositor.placed(mut c: Compositor, id: u32, opcode: u32, w: [u32; 6]) {
+    let n = c.hung.find_index({ p => p.id == id }) ?? 0
+    match opcode {
+        0 => { let _ = c.hung.try_remove(n); c.freed(id) }
+        1 => { c.hung[n].width = w[0].to_i32().to_i64(); c.hung[n].height = w[1].to_i32().to_i64() }
+        2 => { for k: u64 in 0..4 { c.hung[n].from[k] = w[k].to_i32().to_i64() } }
+        3 => { c.hung[n].anchor = w[0] }
+        4 => { c.hung[n].gravity = w[0] }
+        5 => { c.hung[n].ways = w[0] }
+        _ => c.fail("request ${opcode} of a popup's place")
+    }
+}
+
+fn Compositor.pop_surface(mut c: Compositor, id: u32, opcode: u32, w: [u32; 6]) {
+    let n = c.faces.find_index({ f => f.pop == id }) ?? 0
+    match opcode {
+        0 => {
+            if c.faces[n].part != 0 { c.fail("a popup's surface role goes before the popup") }
+            c.faces[n].pop = 0
+            c.freed(id)
+        }
+        4 => c.agree(n, w[0])
+        _ => {}
+    }
+}
+
+/// The surface of window object `id` becomes a popup, `part`, that stands as `place` says.
+fn Compositor.pop_made(mut c: Compositor, id: u32, part: u32, place: u32) {
+    let n = c.faces.find_index({ f => f.window == id }) ?? 0
+    c.things[id.to_u64()] = .PopSurface
+    c.made(part, .Popup)
+    let .Some(p) = c.hung.find_index({ p => p.id == place }) else { return c.fail("a popup without a place") }
+    c.faces[n].place = c.hung[p]
+    c.faces[n].place.id = 0
+    if c.hung[p].width < 1 || c.hung[p].height < 1 || c.hung[p].from[2] < 1 || c.hung[p].from[3] < 1 { c.fail("a popup of nothing, or that hangs from nothing") }
+    c.faces[n].window = 0
+    c.faces[n].pop = id
+    c.faces[n].part = part
+    c.faces[n].name = "popup"
+}
+
+fn Compositor.pop_asked(mut c: Compositor, id: u32, opcode: u32) {
+    if opcode != 0 { return }
+    for f in mut c.faces { if f.part == id { f.part = 0 } }
+    c.freed(id)
+}
+
+fn Compositor.tell_pop(mut c: Compositor, n: u64) {
+    let p = c.faces[n].place
+    let (width, height) = c.fits(n)
+    c.faces[n].told.push((c.serial, width, height))
+    c.say(c.faces[n].part, 0, [p.from[0].to_i32().to_u32(), (p.from[1] + p.from[3]).to_i32().to_u32(), width.to_u32(), height.to_u32()])
+    c.say(c.faces[n].pop, 0, [c.serial])
+}
+
+/// The user clicked elsewhere: popup `n` is over, and has to go.
+pub fn Compositor.dismiss(mut c: Compositor, n: u64) { if c.faces[n].pop != 0 { c.close(n) } }
+
+/// How many objects of each kind the app has: what it forgot to let go shows here.
+/// Without `buffers` those are left out: a surface may have one or two.
+pub fn Compositor.census(c: Compositor, buffers: bool) -> str {
+    let kinds: [(str, Is); 10] = [("surfaces", .Surface), ("viewports", .Viewport), ("scales", .Fraction), ("layers", .Layer), ("regions", .Region), ("pools", .Pool), ("buffers", .Buffer), ("places", .Place), ("outputs", .Output), ("keyboards", .Keyboard)]
+    let out = ""
+    // An old seat takes no keyboard back.
+    for (name, kind) in kinds { if (buffers || kind != .Pool && kind != .Buffer && kind != .Keyboard) && (kind != .Keyboard || c.seat >= 3) { out = "${out} ${c.things.count({ t => t == kind })} ${name}" } }
+    out
+}
+
+/// The number that output `number` has in `o`, which has the same ones in the same order.
+pub fn Compositor.same_in(c: Compositor, o: Compositor, number: u32) -> u32 { if c.outputs.find_index({ x => x.number == number }) is .Some(i) { o.outputs[i].number } else { 0 } }
+
+/// The output that it is on.
+pub fn Face.number(f: Face) -> u32 { f.output }
+/// The size that it was given.
+pub fn Face.logical(f: Face) -> (i64, i64) { (f.given_width, f.given_height) }
+/// What the places where it takes the pointer cover together.
+pub fn Face.bounds(f: Face) -> scootui.draw.geom.Rect {
+    let .Some(all) = f.area else { return scootui.draw.geom.Rect { x: 0, y: 0, w: f.given_width, h: f.given_height } }
+    let sum = scootui.draw.geom.NONE
+    for x in all { sum = sum.union(x) }
+    sum
+}
+/// Whether nothing shines through where it says that it hides all, at `scale`.
+pub fn Face.hides_what_it_says(f: Face, scale: i64) -> bool {
+    for a in f.opaque {
+        for y in (a.y * scale + 119) / 120..a.bottom() * scale / 120 { for x in (a.x * scale + 119) / 120..a.right() * scale / 120 {
+            if x < f.width && y < f.height && f.picture[((y * f.width + x) * 4 + 3).to_u64()] != 255 { return false }
+        } }
+    }
+    true
+}
+
+/// Of what surface it is a piece, and where on that; nothing if it is none.
+pub fn Face.piece(f: Face) -> Option<(u32, i64, i64)> { if f.parent != 0 && f.at is .Some((x, y)) { .Some((f.parent, x, y)) } else { .None } }
+
+/// Whether the picture fills the size that the surface was given, by the size it is
+/// stretched to or by its whole scale.
+pub fn Face.fills_its_size(f: Face) -> bool {
+    if f.stretch[0] > 0 { return f.stretch == [f.given_width, f.given_height] && f.factor == 1 }
+    f.width == f.given_width * f.factor && f.height == f.given_height * f.factor
+}
+
+/// Whether all of it can hide what is behind, and whether it said so.
+pub fn Face.is_full(f: Face) -> bool {
+    for i in 0..f.picture.len() / 4 { if f.picture[i * 4 + 3] != 255 { return false } }
+    true
+}
+pub fn Face.says_full(f: Face) -> bool { f.solid }
+
+/// Says an event of the server's own objects, those from 0xff000000 on, or of any other.
+pub fn Compositor.tell(mut c: Compositor, object: u32, opcode: u32, words: [u32]) { c.say(object, opcode, words) }
+pub fn Compositor.name(mut c: Compositor, object: u32, opcode: u32, text: str) {
+    c.wire.begin(object, opcode)
+    c.wire.text(std.bytes.of_str(text))
+    c.wire.end()
+}

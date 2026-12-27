@@ -1,0 +1,32 @@
+/// What the network module reads, and shows of it.
+namespace scootbar.network
+
+test "nothing to read is no loss, and an error is" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let (ours, theirs) = scootkit.sys.pair()?
+        let room = Vec.zeroed_u8(64)
+        assert heard(ours, mut room) == 0
+        let _ = std.os.Libc.write(theirs, b"abc")?
+        assert heard(ours, mut room) == 3 && room[0..3].eq(b"abc") && heard(-1, mut room) == -1
+        for fd in [ours, theirs] { std.os.close_quiet(std.os.from_raw(fd)) }
+    }
+}
+
+test "each state has its words and its icon" {
+    let s = Settings { icon: Icon { glyph: 1 }, wired: Icon { glyph: 2 }, tunnel: Icon { glyph: 3 }, offline: Icon { glyph: 4 }, wifi: [5, 6, 7, 8] }
+    let (w, v) = (Network.off(), scootbar.view.View {})
+    v.text.push_str("old")
+    w.show(s, mut v)
+    assert v.text.len() == 0 && v.tip.len() == 0 && v.icon == 0
+    let cases: [(scootbar.nets.State, str, str, u32); 4] = [(.Offline, "offline", "No network", 4), (.Wired, "n0", "n0", 2), (.Tunnel, "VPN", "VPN on n0", 3), (.Wifi, "Home", "Home · no signal on n0", 6)]
+    for (state, text, tip, icon) in cases {
+        w.print = Print { state, name: "n0", ssid: "Home", bars: 2, settled: true }
+        w.show(s, mut v)
+        assert v.text.to_str()? == text && v.tip.to_str()? == tip && v.icon == icon && (v.class == .Warn) == (state == .Offline)
+    }
+    w.print.tunnel = true
+    w.show(Settings { show_ssid: false, wifi: [9] }, mut v)
+    assert v.text.to_str()? == "WiFi · VPN" && v.icon == 9
+    w.show(Settings { show_text: false, icon: Icon { glyph: 1 } }, mut v)
+    assert v.text.len() == 0 && v.tip.to_str()? == "Home · no signal on n0 · VPN" && v.icon == 1
+}

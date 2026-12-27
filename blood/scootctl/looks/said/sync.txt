@@ -1,0 +1,273 @@
+$ sync
+applied: one
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no recorded choice: starting on the declared default `one`
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbar` found: bar fragment unchecked
+! note: no `dconf` on PATH: toolkit keys left alone
+! note: wrote gtk-3.0/gtk.css
+! note: wrote gtk-4.0/gtk.css
+! note: wrote gtk-3.0/settings.ini
+! note: wrote gtk-4.0/settings.ini
+! note: wrote qt6ct/qt6ct.conf
+! note: wrote fontconfig/conf.d/10-scoot-look.conf
+! note: mako not reloaded: no `makoctl` on PATH
+! note: scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped
+! note: fcitx5 not reloaded: no `busctl` on PATH
+! note: wob not restarted: no `systemctl` on PATH
+! note: the look names no night temperature: nightlight left alone
+! note: compositor not running: shadowed keys read from the config files, not the live session
+< echo day > me/config/scoot/look-default
+$ sync --json
+{
+  "applied": "day",
+  "generation": 2,
+  "invalid": [],
+  "notes": [
+    "no running bars found: skipped",
+    "the declared default changed to `day`: the declaration wins",
+    "no `fc-match` on PATH: font files unchecked",
+    "no `scootbar` found: bar fragment unchecked",
+    "no `dconf` on PATH: toolkit keys left alone",
+    "updated gtk-3.0/settings.ini",
+    "updated gtk-4.0/settings.ini",
+    "updated qt6ct/qt6ct.conf",
+    "updated fontconfig/conf.d/10-scoot-look.conf",
+    "mako not reloaded: no `makoctl` on PATH",
+    "scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped",
+    "fcitx5 not reloaded: no `busctl` on PATH",
+    "wob not restarted: no `systemctl` on PATH",
+    "the look names no night temperature: nightlight left alone",
+    "compositor not running: shadowed keys read from the config files, not the live session"
+  ],
+  "reloaded": [],
+  "removed": false,
+  "rendered": "@/cache/scoot/rendered/day-KEY",
+  "shadowed": [
+    "appearance.focus_ring_width"
+  ],
+  "skipped": [
+    "compositor: no compositor answers: No such file or directory (os error 2)"
+  ],
+  "target": "day"
+}
+$ apply two --no-toolkit
+applied: two
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbar` found: bar fragment unchecked
+! note: toolkit step off for this apply (--no-toolkit)
+! note: mako not reloaded: no `makoctl` on PATH
+! note: scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped
+! note: fcitx5 not reloaded: no `busctl` on PATH
+! note: wob not restarted: no `systemctl` on PATH
+! note: the look names no night temperature: nightlight left alone
+! note: compositor not running: shadowed keys read from the config files, not the live session
+$ sync
+applied: two
+shadowed keys: none
+! note: no running bars found: skipped
+! note: keeping the live choice `two`: re-resolving it through the new catalog
+! note: no `fc-match` on PATH: font files unchecked
+! note: reusing cached render @/cache/scoot/rendered/two-KEY
+! note: no `scootbar` found: bar fragment unchecked
+! note: `two` is already active: no reload
+< mkdir -p me/data/scoot/user-looks/mine; printf 'schema = 1\nname = "mine"\nextends = "one"\n[wallpaper]\nimage = "wall.png"\n' > me/data/scoot/user-looks/mine/look.toml; printf '\211PNG\r\n\032\nrest' > me/data/scoot/user-looks/mine/wall.png
+$ apply two --wallpaper mine --no-toolkit
+applied: two
+wallpaper: mine's
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: wallpaper: @/me/data/scoot/user-looks/mine/wall.png
+! note: no `scootbg` found: PNG wallpaper bytes capped, decode unchecked
+! note: wallpaper worn from `mine`
+! note: no `scootbar` found: bar fragment unchecked
+! note: toolkit step off for this apply (--no-toolkit)
+! note: mako not reloaded: no `makoctl` on PATH
+! note: scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped
+! note: fcitx5 not reloaded: no `busctl` on PATH
+! note: wob not restarted: no `systemctl` on PATH
+! note: the look names no night temperature: nightlight left alone
+! note: compositor not running: shadowed keys read from the config files, not the live session
+$ sync
+applied: two
+shadowed keys: none
+! note: no running bars found: skipped
+! note: keeping the live choice `two`: re-resolving it through the new catalog
+! note: no `fc-match` on PATH: font files unchecked
+! note: wallpaper: @/me/data/scoot/user-looks/mine/wall.png
+! note: no `scootbg` found: PNG wallpaper bytes capped, decode unchecked
+! note: wallpaper worn from `mine`
+! note: reusing cached render @/cache/scoot/rendered/two-KEY
+! note: no `scootbar` found: bar fragment unchecked
+! note: `two` is already active: no reload
+< rm me/data/scoot/user-looks/mine/wall.png
+$ sync
+applied: two
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: keeping the live choice `two`: re-resolving it through the new catalog
+! note: --wallpaper `mine`: wallpaper `wall.png`: cannot resolve @/me/data/scoot/user-looks/mine/wall.png: No such file or directory: `two` wears its own wallpaper again
+! note: no `fc-match` on PATH: font files unchecked
+! note: reusing cached render @/cache/scoot/rendered/two-KEY
+! note: no `scootbar` found: bar fragment unchecked
+! note: no `dconf` on PATH: toolkit keys left alone
+! note: updated gtk-3.0/settings.ini
+! note: updated gtk-4.0/settings.ini
+! note: updated qt6ct/qt6ct.conf
+! note: updated fontconfig/conf.d/10-scoot-look.conf
+! note: mako not reloaded: no `makoctl` on PATH
+! note: scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped
+! note: fcitx5 not reloaded: no `busctl` on PATH
+! note: wob not restarted: no `systemctl` on PATH
+! note: the look names no night temperature: nightlight left alone
+! note: compositor not running: shadowed keys read from the config files, not the live session
+$ current
+two (generation 5)
+rendered: @/cache/scoot/rendered/two-KEY
+shadowed keys: appearance.focus_ring_width
+< rm -r looks/two
+$ sync
+applied: day
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: the live choice `two` is no longer in the catalog: falling back to `day`
+! note: no `fc-match` on PATH: font files unchecked
+! note: reusing cached render @/cache/scoot/rendered/day-KEY
+! note: no `scootbar` found: bar fragment unchecked
+! note: no `dconf` on PATH: toolkit keys left alone
+! note: updated gtk-3.0/settings.ini
+! note: updated gtk-4.0/settings.ini
+! note: updated qt6ct/qt6ct.conf
+! note: updated fontconfig/conf.d/10-scoot-look.conf
+! note: mako not reloaded: no `makoctl` on PATH
+! note: scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped
+! note: fcitx5 not reloaded: no `busctl` on PATH
+! note: wob not restarted: no `systemctl` on PATH
+! note: the look names no night temperature: nightlight left alone
+! note: compositor not running: shadowed keys read from the config files, not the live session
+< printf 'cursor\nfonts\n' > me/config/scoot/look-nix-targets
+$ sync
+applied: day
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: keeping the live choice `day`: re-resolving it through the new catalog
+! note: the cursor target is off: rendering without the cursor keys
+! note: the fonts target is off: resolving no font, rendering without the bar font
+! note: font `Inter` unchecked: the fonts target is off
+! note: font `Mono` unchecked: the fonts target is off
+! note: no `scootbar` found: bar fragment unchecked
+! note: no `dconf` on PATH: toolkit keys left alone
+! note: updated gtk-3.0/settings.ini
+! note: updated gtk-4.0/settings.ini
+! note: fontconfig/conf.d/10-scoot-look.conf left alone: the fonts target is off
+! note: mako not reloaded: no `makoctl` on PATH
+! note: scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped
+! note: fcitx5 not reloaded: no `busctl` on PATH
+! note: wob not restarted: no `systemctl` on PATH
+! note: the look names no night temperature: nightlight left alone
+! note: compositor not running: shadowed keys read from the config files, not the live session
+$ sync --no-toolkit
+applied: day
+shadowed keys: none
+! note: no running bars found: skipped
+! note: keeping the live choice `day`: re-resolving it through the new catalog
+! note: the cursor target is off: rendering without the cursor keys
+! note: the fonts target is off: resolving no font, rendering without the bar font
+! note: font `Inter` unchecked: the fonts target is off
+! note: font `Mono` unchecked: the fonts target is off
+! note: reusing cached render @/cache/scoot/rendered/day-KEY
+! note: no `scootbar` found: bar fragment unchecked
+! note: `day` is already active: no reload
+< echo none > me/config/scoot/look-default
+$ sync
+! scoot: the declared default `none` is not in the catalog (available: day, mine, one)
+= 1
+< : > me/config/scoot/look-default; ls state/scoot
+look
+look.json
+look.lock
+$ sync
+removed: day
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: the declared default is null: removing the layer
+! note: no `dconf` on PATH: toolkit keys left alone
+! note: look layer removed: the declared default is null
+$ current
+no look applied yet
+shadowed keys: none
+< cat state/scoot/look.json; echo; ls state/scoot
+cat: state/scoot/look.json: No such file or directory
+
+look.lock
+$ sync --json
+{
+  "applied": "",
+  "generation": 0,
+  "invalid": [],
+  "notes": [
+    "no running bars found: skipped",
+    "the declared default is null and no choice is recorded: nothing to do"
+  ],
+  "reloaded": [],
+  "removed": false,
+  "rendered": "",
+  "shadowed": [],
+  "skipped": [],
+  "target": "(no declared default)"
+}
+< rm me/config/scoot/look-default; echo one > me/config/scoot/look-default
+$ sync
+applied: one
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no recorded choice: starting on the declared default `one`
+! note: the cursor target is off: rendering without the cursor keys
+! note: the fonts target is off: resolving no font, rendering without the bar font
+! note: font `Inter` unchecked: the fonts target is off
+! note: font `Mono` unchecked: the fonts target is off
+! note: no `scootbar` found: bar fragment unchecked
+! note: no `dconf` on PATH: toolkit keys left alone
+! note: updated gtk-3.0/settings.ini
+! note: updated gtk-4.0/settings.ini
+! note: updated qt6ct/qt6ct.conf
+! note: fontconfig/conf.d/10-scoot-look.conf left alone: the fonts target is off
+! note: mako not reloaded: no `makoctl` on PATH
+! note: scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped
+! note: fcitx5 not reloaded: no `busctl` on PATH
+! note: wob not restarted: no `systemctl` on PATH
+! note: the look names no night temperature: nightlight left alone
+! note: compositor not running: shadowed keys read from the config files, not the live session
+! note: pruned cached render @/cache/scoot/rendered/one-KEY
+< : > me/config/scoot/look-default
+$ sync --json
+{
+  "applied": "one",
+  "generation": 2,
+  "invalid": [],
+  "notes": [
+    "no running bars found: skipped",
+    "the declared default is null: removing the layer",
+    "no `dconf` on PATH: toolkit keys left alone",
+    "look layer removed: the declared default is null"
+  ],
+  "reloaded": [],
+  "removed": true,
+  "rendered": "",
+  "shadowed": [],
+  "skipped": [
+    "compositor: no compositor answers: No such file or directory (os error 2)"
+  ],
+  "target": "(no declared default)"
+}

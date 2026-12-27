@@ -1,0 +1,7 @@
+/// What every scoot command says when it is lost.
+namespace ipc
+
+pub const DOCS_URL: str = "https://www.scoot.sh"
+
+/// The end of a help page.
+pub fn docs_tail(page: str) -> str { "    docs: ${DOCS_URL}/${page}\n    agents start at ${DOCS_URL}/llms.txt\n" }

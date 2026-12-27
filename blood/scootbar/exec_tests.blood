@@ -1,0 +1,195 @@
+namespace scootbar.exec
+
+test "lines come out the same however they are cut into chunks" {
+    assert prove.flaw(verify.check(seed: 21, trials: 2000) { mut t =>
+        // Mostly short lines; now and then one near the bound.
+        let all: Vec<u8> = []
+        let want: Vec<u8> = []
+        let dropped: u64 = 0
+        for _ in 0..t.pick(6) {
+            let n = if t.pick(4) == 0 { scootbar.payload.MAX - 2 + t.pick(5) } else { t.pick(20) }
+            for i in 0..n { all.push_byte('a' + (i % 26).to_u8()) }
+            if n > scootbar.payload.MAX { dropped += 1 } else {
+                want.push_bytes(all.view_range(all.len() - n, all.len()))
+                want.push_byte('|')
+            }
+            all.push_byte('\n')
+        }
+        let tail = t.pick(9)
+        for _ in 0..tail { all.push_byte('z') }
+        let l = Lines.new()
+        let got: Vec<u8> = []
+        let line: Vec<u8> = []
+        let from: u64 = 0
+        while from < all.len() {
+            let to = std.num.min(from + 1 + t.pick(3000), all.len())
+            let at: u64 = 0
+            while l.next(all.view_range(from, to), mut at, mut line) {
+                got.push_bytes(line)
+                got.push_byte('|')
+            }
+            from = to
+        }
+        let more = l.last(mut line)
+        got.view_of().eq(want) && l.dropped == dropped && more == (tail > 0) && line.len() == tail
+    }) == ""
+}
+
+test "each early end doubles the wait to a minute, and a long run resets it" {
+    let b = Backoff.new()
+    for want in [1u64, 2, 4, 8, 16, 32, 60, 60] { assert b.after(STABLE - 1) == want * SECOND }
+    assert b.after(STABLE) == SECOND && b.after(0) == 2 * SECOND
+}
+
+test "a line too long does not take the next command's first" {
+    let (l, line, at): (Lines, Vec<u8>, u64) = (Lines.new(), [], 0)
+    assert !l.next(Vec.zeroed_u8(scootbar.payload.MAX + 1), mut at, mut line) && !l.last(mut line)
+    at = 0
+    assert l.next(b"new\n", mut at, mut line) && line.view_of().eq(b"new")
+}
+
+/// Runs a script's module until it shows `want`, for at most a minute.
+priv fn Exec.until(mut e: Exec, want: str) -> bool needs { std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+    let end = std.sys.Clock.now() + 60 * SECOND
+    while std.sys.Clock.now() < end {
+        if std.text.from_utf8_lossy(e.shown.text) == want { return true }
+        e.turn()
+    }
+    false
+}
+
+/// What its loop does once: waits, at most 5 ms, and listens.
+priv fn Exec.turn(mut e: Exec) needs { std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+    let (waits, (a, b)) = (scootkit.sys.Waits.new(), e.fds())
+    let _ = waits.add(a, 1)
+    let _ = waits.add(b, 1)
+    waits.wait(5)
+    if waits.ready(0) | waits.ready(1) != 0 { let _ = e.ready(std.sys.Clock.now()) }
+}
+
+priv fn script(text: str, json: bool) -> Exec needs { scootkit.sys.Sys } { Exec.open("t", "-", ["sh", "-c", text.clone()], json, false) }
+
+test "a command's lines are shown, its last without a newline too" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        // It says the second only once the first was seen.
+        let gate = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("exec")?)}/gate"
+        let e = script("echo one; n=0; until [ -e ${gate} ] || [ $$n = 3000 ]; do n=$$((n+1)); sleep 0.01; done; printf two", false)
+        assert e.until("-") && e.until("one")
+        std.sys.write_text(gate, "")?
+        assert e.until("two")
+        // It ended: what is waited for is the timer alone.
+        let end = std.sys.Clock.now() + 60 * SECOND
+        while e.child.pid != 0 && std.sys.Clock.now() < end { e.turn() }
+        assert e.child.pid == 0 && e.child.out == -1 && e.fds() == (e.timer, -1)
+        let leaving: Vec<scootkit.proc.Child> = []
+        e.close(mut leaving)
+    }
+}
+
+test "a line that cannot be read leaves what is shown" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let e = script("echo '{\"text\":\"a\"}'; echo junk; echo '{\"text\":3}'", true)
+        assert e.until("a")
+        let end = std.sys.Clock.now() + 60 * SECOND
+        while e.child.pid != 0 && std.sys.Clock.now() < end { e.turn() }
+        assert e.child.pid == 0 && std.text.from_utf8_lossy(e.shown.text) == "a"
+        let leaving: Vec<scootkit.proc.Child> = []
+        e.close(mut leaving)
+    }
+}
+
+test "one that writes without pause is read once a frame and killed when closed" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let e = script("yes", false)
+        assert e.until("y")
+        assert e.started > 0 && e.next_read >= e.started + FRAME
+        let now = e.next_read - 1
+        assert !e.ready(now) && e.held && e.fds() == (e.timer, e.child.ended)
+        let pid = e.child.pid
+        let leaving: Vec<scootkit.proc.Child> = []
+        e.close(mut leaving)
+        scootkit.proc.see_off(mut leaving)
+        assert !std.sys.Fs.exists("/proc/${pid}")?
+    }
+}
+
+test "one that cannot be ended is left behind when closed" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let e = script("true", false)
+        let leaving: Vec<scootkit.proc.Child> = []
+        e.child = scootkit.proc.undying(5)?
+        let pid = e.child.pid
+        e.close(mut leaving)
+        assert e.child.pid == 0 && leaving.len() == 1 && leaving[0].pid == pid && leaving[0].over(false) is .None
+        let _ = scootkit.sys.Sys.kill(pid, 9)?
+        scootkit.proc.see_off(mut leaving)
+    }
+}
+
+test "one that is put off does not start, and asks again" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let e = script("exec sleep 50", false)
+        e.put_off(SECOND)
+        assert !e.runs() && e.due == SECOND + PUT_OFF && !e.ready(e.due - 1) && !e.runs()
+        assert !e.ready(e.due) && e.runs()
+        let leaving: Vec<scootkit.proc.Child> = []
+        e.close(mut leaving)
+        scootkit.proc.see_off(mut leaving)
+    }
+}
+
+test "one that cannot start is tried again later" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let e = Exec.open("t", "", ["/no/such/program"], false, false)
+        assert !e.ready(1000) && e.child.pid == 0 && e.due == 1000 + SECOND
+        assert !e.ready(e.due) && e.due == 1000 + 3 * SECOND
+        let leaving: Vec<scootkit.proc.Child> = []
+        e.close(mut leaving)
+    }
+}
+
+test "a reload does not wait for a command that cannot end, and with too many of them none starts" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        let near = scootkit.reach.new()
+        let m = scootbar.modules.Modules.new(-1)
+        let none = scootbar.config.parse(b"left = ['looks']\n")?
+        let one = scootbar.config.parse(b"left = ['own']\n[exec.own]\ncommand = ['sleep', '100']\n")?
+        for i in 0..scootkit.proc.MOST_LEAVING {
+            m.reopen(one, mut near)
+            m.hear(.Script(0), 1, one)
+            assert m.scripts[0].started > 0 && m.leaving.len() == i
+            // It is one that the config started before.
+            let leaving: Vec<scootkit.proc.Child> = []
+            m.scripts[0].close(mut leaving)
+            scootkit.proc.see_off(mut leaving)
+            m.scripts[0].child = scootkit.proc.undying(8)?
+            m.reopen(none, mut near)
+            assert m.leaving.len() == i + 1 && m.scripts.len() == 0
+        }
+        m.reopen(one, mut near)
+        m.hear(.Script(0), 1, one)
+        assert m.scripts[0].started == 0
+        // The bar hears that one is gone, and goes on.
+        let _ = scootkit.sys.Sys.kill(m.leaving[0].pid, 9)?
+        let waits: scootkit.turn.Turn<scootbar.modules.Source> = scootkit.turn.Turn.new()
+        let heard = false
+        for _ in 0..100 {
+            waits.clear()
+            m.listen(mut waits)
+            waits.wake(.Titles, std.sys.Clock.now() + 100_000_000)
+            waits.wait(std.sys.Clock.now())
+            while waits.next() is .Some((who, how)) { if who == .Module(.Left) { heard = true; m.hear(.Left, how, one) } }
+            if heard { break }
+        }
+        assert heard && m.leaving.len() == scootkit.proc.MOST_LEAVING - 1
+        m.hear(.Script(0), 1, one)
+        assert m.scripts[0].started == 0
+        m.reopen(none, mut near)
+        m.reopen(one, mut near)
+        m.hear(.Script(0), 1, one)
+        assert m.scripts[0].started > 0
+        for c in m.leaving { let _ = scootkit.sys.Sys.kill(c.pid, 9)? }
+        m.close()
+        scootkit.proc.see_off(mut m.leaving)
+    }
+}

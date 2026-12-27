@@ -1,0 +1,103 @@
+namespace scoot.bind
+
+priv fn binds(text: str) -> Vec<toml.Entry> {
+    let o = scoot.options.parse(std.bytes.of_str("[binds]\n${text}")) catch { scoot.options.Refused { .. } => return [] }
+    o.binds
+}
+
+/// The table with these on top, and why some were left out.
+priv fn read(text: str) -> (Table, Vec<ipc.SkippedBind>, Vec<str>) needs { scoot.keys.Xkb } fails { Refused } { read_on(false, text)? }
+
+priv fn read_on(screen: bool, text: str) -> (Table, Vec<ipc.SkippedBind>, Vec<str>) needs { scoot.keys.Xkb } fails { Refused } {
+    let t = Table.built_in()?
+    let (skipped, notes): (Vec<ipc.SkippedBind>, Vec<str>) = ([], [])
+    t.apply(binds(text), screen, mut skipped, mut notes)
+    (t, skipped, notes)
+}
+
+test "every action can be written, read back and is the same" {
+    let all = [
+        "focus-column left", "move-column right", "consume-or-expel left", "focus-window up", "move-window down", "focus-window-id 7", "focus-recent 1", "switcher next", "switcher commit 4",
+        "focus-workspace down", "focus-workspace-index 3", "focus-workspace-index 3 --output 2", "move-window-to-workspace up", "move-window-to-workspace-index 0", "move-window-to-output 2",
+        "focus-output 1", "move-window-to-output-index 0", "focus-output-index 1", "focus-output-left", "move-window-to-output-right", "cycle-column-width", "set-column-width 2",
+        "scroll-view-to-column 3", "toggle-fullscreen", "set-fullscreen 3 on", "toggle-maximize", "set-maximized 3 off", "toggle-floating", "set-floating 3 on", "toggle-floating-focus",
+        "move-floating 3 -5 10", "resize-floating 3 300 200", "close", "spawn foot -e top", "show-keymap", "lock", "quit",
+    ]
+    for a in all { assert written(action(a)?) == a }
+}
+
+test "the config's bindings go over the built-in ones" {
+    provide { scoot.keys.Xkb } {
+        let (t, skipped, _) = read("\"super+Return\" = \"spawn kitty\"\n\"super+q\" = \"none\"\n\"Super+X\" = \"close\"\n\"super+h\" = \"focus-column left\"\n")?
+        assert skipped.is_empty() && t.len() == 52
+        let .Binds { bindings, .. } = t.list(skipped, false) else { assert false; return }
+        assert bindings.len() == 53 && bindings[0].combo == "super+h" && bindings[0].source == "default"
+        assert bindings[50].combo == "super+Return" && bindings[50].source == "config (replaces default: spawn foot)"
+        assert bindings[51].combo == "super+x" && bindings[51].source == "config"
+        assert bindings[52].combo == "super+q" && bindings[52].source == "config (unbinds default: close)"
+        assert t.same(read("\"super+x\" = \"close\"\n\"super+Return\" = \"spawn kitty\"\n\"super+q\" = \"none\"\n")?.0) && !t.same(Table.built_in()?)
+    }
+}
+
+test "two names for one key bind nothing, and say so" {
+    provide { scoot.keys.Xkb } {
+        let (t, skipped, _) = read("\"super+q\" = \"quit\"\n\"Super+Q\" = \"none\"\n")?
+        assert skipped.len() == 2 && skipped[0].bind == "Super+Q" && skipped[1].reason == "resolves to the same key combination as `Super+Q`; none of the group applies -- remove all but one"
+        assert t.same(Table.built_in()?)
+    }
+}
+
+test "flags count only where they mean something" {
+    provide { scoot.keys.Xkb } {
+        let (t, skipped, notes) = read("\"super+a\" = { action = \"quit\", repeat = true }\n\"super+b\" = { action = \"spawn x\", repeat = true, allow_when_locked = true }\n\"super+c\" = { action = \"close\", allow_when_locked = true }\n\"super+scroll-up\" = { action = \"focus-column left\", repeat = true }\n")?
+        assert skipped.is_empty() && notes.len() == 3
+        let at = t.len() - 4
+        assert !t.at(at).repeat && t.at(at + 1).repeat && t.at(at + 1).when_locked && !t.at(at + 2).when_locked && !t.at(at + 3).repeat
+        assert t.find(8, .Scroll { toward: .Up }) == .Some(at + 3) && t.find(8, .Scroll { toward: .Down }) is .None
+        assert t.remove(8, .Scroll { toward: .Up }) && t.find(8, .Scroll { toward: .Up }) is .None && !t.remove(8, .Scroll { toward: .Up })
+    }
+}
+
+test "on a screen the keys to other terminals are listed, and nobody's to take" {
+    provide { scoot.keys.Xkb } {
+        let text = "\"ctrl+alt+F2\" = \"close\"\n\"alt+control+f12\" = \"none\"\n\"ctrl+alt+shift+F2\" = \"close\"\n\"ctrl+alt+F13\" = \"close\"\n"
+        let (t, skipped, notes) = read_on(true, text)?
+        assert t.len() == 54 && notes.len() == 1 && notes[0].contains("ctrl+alt+F2:") && skipped.len() == 1 && skipped[0].reason.contains("cannot be unbound")
+        let .Binds { bindings, .. } = t.list(skipped, true) else { assert false; return }
+        let ours = bindings.filter({ r => r.source == "session (VT switch)" })
+        assert ours.len() == 12 && ours[0].combo == "ctrl+alt+F1" && ours[0].action == "change-vt 1" && ours[11].combo == "ctrl+alt+F12" && ours[11].action == "change-vt 12"
+        assert bindings.count({ r => r.combo == "ctrl+alt+F2" }) == 1
+        // Without one they are keys like any other.
+        let (u, left, _) = read_on(false, text)?
+        assert u.len() == 55 && left.len() == 1 && left[0].reason.contains("unbinds nothing")
+        let .Binds { bindings, .. } = u.list(left, false) else { assert false; return }
+        assert !bindings.any({ r => r.source.starts_with("session") }) && bindings.any({ r => r.combo == "ctrl+alt+F2" && r.action == "close" })
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn look_up(t: Table) -> u64 {
+    let n: u64 = 0
+    for symbol in 0u32..256 { if t.find(scoot.keys.M_SUPER, .Key { symbol }) is .Some(_) { n += 1 } }
+    if t.find(0, .Scroll { toward: .Up }) is .Some(_) { n += 1 }
+    n
+}
+
+test "finding what a key does takes no memory" { provide { scoot.keys.Xkb } { assert look_up(Table.built_in()?) > 15 } }
+
+test "a table with one binding more is another" {
+    provide { scoot.keys.Xkb } {
+        let (all, less) = (Table.built_in()?, Table.built_in()?)
+        assert all.same(less)
+        less.all.truncate(less.all.len() - 1)
+        assert !all.same(less) && !less.same(all)
+    }
+}
+
+test "shortcuts are the same only when each key and all it does are" {
+    let all: Vec<Vec<toml.Entry>> = []
+    for text in ["", "a = \"close\"", "a = \"quit\"", "b = \"close\"", "a = true", "a = false", "a = { action = \"close\" }", "a = { action = \"quit\" }", "a = { action = \"close\", repeat = true }", "a = \"close\"\nb = \"quit\""] { all.push(binds(text)) }
+    for i in 0..all.len() { for k in 0..all.len() { if same_entries(all[i], all[k]) != (i == k) { std.r#test.fail_msg("${i} and ${k}") } } }
+    // What no shortcut is made of is looked at each time.
+    assert binds("a = 1").len() == 1 && !same_entries(binds("a = 1"), binds("a = 1"))
+}

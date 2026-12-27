@@ -1,0 +1,84 @@
+/// Which picture fills each sixtieth of a second of a recording. Times are
+/// nanoseconds of the monotonic clock.
+///
+/// Slot n is a sixtieth long and begins n sixtieths after the recording does,
+/// which is half a slot before the first picture's time: so a picture drawn on
+/// time lies in the middle of its slot, and one drawn up to 8 ms off does not
+/// slip into the next. A slot shows the newest picture there was in it. It is
+/// written once a later picture is there, or one slot after its end: a still
+/// screen is written as time passes, and a picture that was missed shows as the
+/// one before it once more, never as a recording that runs fast.
+namespace scoot.record
+
+const SECOND: u64 = 1_000_000_000
+const RATE: u64 = 60
+
+/// Pictures up to this many slots apart are motion, and one that came later
+/// than the next slot in it stutters.
+const MOTION: u64 = 4
+
+/// Nothing to say before there is a picture.
+pub struct Slots { priv run: Option<Run> = .None, pub hitches: u64 = 0 }
+
+@derive(Copy)
+priv struct Run {
+    /// When slot 0 began.
+    start: u64
+    /// The slot of the picture held.
+    held: u64 = 0
+    /// The first slot not written.
+    next: u64 = 0
+    /// How many slots there were between the last two pictures.
+    gap: Option<u64> = .None
+}
+
+/// When slot `n` begins, from the recording's start on.
+priv fn begins(n: u64) -> u64 { n / RATE * SECOND + n % RATE * SECOND / RATE }
+
+/// The slot in which `since` lies.
+priv fn slot_of(since: u64) -> u64 {
+    let n = since / SECOND * RATE + since % SECOND * RATE / SECOND
+    // A slot begins at a whole nanosecond, a little before its sixtieth.
+    if begins(n + 1) <= since { n + 1 } else { n }
+}
+
+/// When a picture that is in by `now` was drawn. The time of another clock
+/// could lie years ahead, and all of them would be written.
+pub fn drawn(stamp: Option<u64>, now: u64) -> u64 { if stamp is .Some(at) && at <= now + SECOND { at } else { now } }
+
+/// A picture drawn at `stamp` came: how often to write the one before it.
+pub fn Slots.arrive(mut s: Slots, stamp: u64) -> u64 {
+    let .Some(r) = s.run else {
+        s.run = .Some(Run { start: stamp - std.num.min(stamp, begins(1) / 2) })
+        return 0
+    }
+    // One that comes for a slot that is written goes to the first that is not.
+    let slot = std.num.max(slot_of(stamp - std.num.min(stamp, r.start)), r.next)
+    // Two in one slot: the newer is shown.
+    if slot <= r.held { return 0 }
+    let gap = slot - r.held
+    if r.gap is .Some(last) && last <= MOTION && gap > 1 && gap <= MOTION { s.hitches += 1 }
+    let owed = slot - r.next
+    s.run = .Some(Run { start: r.start, held: slot, next: slot, gap: .Some(gap) })
+    owed
+}
+
+/// It is `now`: how often to write the picture held, for slots that are over
+/// with nothing newer.
+pub fn Slots.tick(mut s: Slots, now: u64) -> u64 {
+    let .Some(r) = s.run else { return 0 }
+    let over = slot_of(now - std.num.min(now, r.start))
+    if over <= r.next + 1 { return 0 }
+    let owed = over - 1 - r.next
+    s.run = .Some(Run { start: r.start, held: r.held, next: over - 1, gap: r.gap })
+    owed
+}
+
+/// When `tick` has something to say.
+pub fn Slots.due(s: Slots) -> Option<u64> { if s.run is .Some(r) { .Some(r.start + begins(r.next + 2)) } else { .None } }
+
+/// The recording ends: whether the picture held was never written.
+pub fn Slots.finish(mut s: Slots) -> u64 {
+    let .Some(r) = s.run else { return 0 }
+    if r.next > r.held { 0 } else { 1 }
+}

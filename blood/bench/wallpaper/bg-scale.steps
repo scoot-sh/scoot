@@ -1,0 +1,15 @@
+set $PICS/a.png
+set $PICS/a8.png
+set $PICS/a8.png --filter catmull-rom
+set $PICS/a8.png --filter bilinear
+set $PICS/a8.png --filter nearest
+set $PICS/a8.png --mode fit
+set $PICS/a8.png --mode stretch
+set $PICS/d.png --mode fill
+set $PICS/d.png --mode fit --filter catmull-rom
+set $PICS/d.png --mode stretch --filter bilinear
+set $PICS/e.png --mode fill
+set $PICS/e.png --mode fit --filter nearest
+set $PICS/e.png --mode stretch --filter catmull-rom
+set $PICS/alpha.png --mode fit --fill '#336699'
+set $PICS/turned.jpg --mode fill --filter nearest

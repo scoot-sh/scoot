@@ -1,0 +1,1488 @@
+/// What the protocols say, by hand: one small scene for each rule.
+namespace scoot.world
+
+struct Stage { w: World, g: Guest, s: u32 = 0, x: u32 = 0, top: u32 = 0 }
+
+/// One client, greeted, on an output of 400 by 300.
+fn stage() -> Stage {
+    let w = World.new(400, 300)
+    w.keymap = 7
+    let g = greet(mut w, 50)
+    let _ = g.hear(mut w)
+    Stage { w, g }
+}
+
+/// And with a window of 100 by 100 that is up.
+fn up() -> Stage {
+    let e = stage()
+    let (s, x, top) = e.g.open(mut e.w)
+    e.g.show(mut e.w, s, x, BIG)
+    e.s = s
+    e.x = x
+    e.top = top
+    let _ = e.g.hear(mut e.w)
+    e
+}
+
+/// Sends what is written, settles, and listens; what was wrong with it.
+fn Stage.go(mut e: Stage) -> str {
+    e.g.say(mut e.w)
+    e.w.settle()
+    let why = e.g.hear(mut e.w)
+    if why.is_empty() { why = fault(e.w) }
+    if why.is_empty() { why = mistaken(e.w, e.g) }
+    if why.is_empty() { why = misinformed(e.w, e.g) }
+    why
+}
+
+/// The object and code of the error the client was sent off with.
+fn Stage.verdict(mut e: Stage) -> (u32, u32) {
+    e.g.say(mut e.w)
+    if !e.w.clients[e.g.c].failed { return (0, 0) }
+    let out = e.w.clients[e.g.c].out.bytes.clone()
+    let at: u64 = 0
+    while at + 16 <= out.len() {
+        let head = std.bytes.load_u32_le(out, at + 4)
+        if std.bytes.load_u32_le(out, at) == 1 && head & 0xffff == 0 { return (std.bytes.load_u32_le(out, at + 8), std.bytes.load_u32_le(out, at + 12)) }
+        at += (head >> 16).to_u64()
+    }
+    (0, 0)
+}
+
+fn Stage.slot(e: Stage) -> u32 { slot_of(e.w, e.g, e.s) }
+
+/// A bare surface with a new id.
+fn Stage.surface(mut e: Stage) -> u32 {
+    let s = e.g.fresh()
+    scoot.ask.wl_compositor_create_surface(mut e.g.out, COMPOSITOR, s)
+    e.g.say(mut e.w)
+    s
+}
+
+test "a window is configured, shown and focused, and gives its buffers back" {
+    let e = stage()
+    let (s, x, top) = e.g.open(mut e.w)
+    assert e.g.hear(mut e.w) == ""
+    assert e.g.times(top, 0) == 1 && e.g.times(x, 0) == 1 && e.g.times(KEYBOARD, 1) == 1
+    let slot = e.w.windows[0].slot
+    assert e.g.told[0].1 == slot.width() && e.g.told[0].2 == slot.height() && slot.x0 == 12 && slot.y0 == 12
+    // Nothing is up before it draws.
+    assert e.w.stack.len() == 0
+    e.g.show(mut e.w, s, x, BIG)
+    assert e.g.hear(mut e.w) == "" && e.w.stack.len() == 2 && e.g.shown == [(s, SCREEN)]
+    // The next buffer lets the first go, and only then.
+    assert e.g.released.is_empty()
+    e.g.show(mut e.w, s, x, SMALL)
+    assert e.g.hear(mut e.w) == "" && e.g.released == [BIG]
+    // The same one again is let go of and held at once: nothing is said.
+    e.g.show(mut e.w, s, x, SMALL)
+    assert e.g.hear(mut e.w) == "" && e.g.released.is_empty()
+    assert fault(e.w) == "" && unsettled(e.w) == ""
+}
+
+test "a buffer destroyed while shown stays until it is replaced" {
+    let e = up()
+    scoot.ask.wl_buffer_destroy(mut e.g.out, BIG)
+    scoot.ask.wl_shm_pool_destroy(mut e.g.out, POOL)
+    assert e.go() == "" && e.w.pools == 1 && e.w.closing.is_empty()
+    scoot.ask.wl_buffer_destroy(mut e.g.out, SMALL)
+    assert e.go() == "" && e.w.pools == 1
+    scoot.ask.wl_surface_attach(mut e.g.out, e.s, 0, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.w.pools == 0 && e.w.closing == [50] && e.w.stack.is_empty()
+}
+
+test "a hidden window keeps its place and is configured anew" {
+    let e = up()
+    scoot.ask.wl_surface_attach(mut e.g.out, e.s, 0, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.w.windows.len() == 1 && !(e.w.windows[0].phase is .Shown) && e.g.times(e.top, 0) == 0
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.g.times(e.top, 0) == 1
+    e.g.show(mut e.w, e.s, e.x, BIG)
+    assert e.go() == "" && e.w.windows[0].phase is .Shown
+}
+
+test "a press on nothing is no older press, so none can drag by it" {
+    let e = up()
+    e.w.point(1, 20.0, 20.0)
+    e.w.button(2, 0x110, true)
+    assert e.w.seat.press != 0
+    e.w.button(3, 0x110, false)
+    e.w.point(4, 0.0, 0.0)
+    e.w.button(5, 0x110, true)
+    assert e.go() == "" && e.w.seat.press == 0
+}
+
+test "a hidden window forgets whose dialog it was, and how small it may be" {
+    let e = up()
+    let (s, x, top) = e.g.open(mut e.w)
+    e.g.show(mut e.w, s, x, BIG)
+    assert e.go() == "" && e.w.windows[1].phase is .Shown
+    let column = e.w.windows[1].slot.width()
+    scoot.ask.xdg_toplevel_set_parent(mut e.g.out, top, e.top)
+    scoot.ask.xdg_toplevel_set_min_size(mut e.g.out, top, narrow(column + 20), 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    assert e.go() == "" && e.w.windows[1].parent != 0 && e.w.windows[1].slot.width() == column + 20
+    scoot.ask.wl_surface_attach(mut e.g.out, s, 0, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    assert e.go() == "" && e.w.windows[1].parent == 0
+    e.g.show(mut e.w, s, x, BIG)
+    assert e.go() == "" && e.w.windows[1].slot.width() == column
+}
+
+test "a window that covered the output and unmaps comes back as a column" {
+    for wide in [false, true] {
+        let e = up()
+        let column = e.w.windows[0].slot
+        if wide { scoot.ask.xdg_toplevel_set_maximized(mut e.g.out, e.top) } else { scoot.ask.xdg_toplevel_set_fullscreen(mut e.g.out, e.top, 0) }
+        assert e.go() == "" && e.w.windows[0].slot != column
+        scoot.ask.wl_surface_attach(mut e.g.out, e.s, 0, 0, 0)
+        scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+        assert e.go() == "" && !e.w.windows[0].fullscreen && !e.w.windows[0].maximized && e.w.windows[0].geometry == Rect {}
+        scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+        assert e.go() == "" && e.g.times(e.top, 0) == 1 && e.g.told[0].1 == column.width() && e.g.told[0].2 == column.height()
+    }
+}
+
+test "a frame callback comes once the frame is out, and only on the output" {
+    let e = up()
+    let id = e.g.fresh()
+    scoot.ask.wl_surface_frame(mut e.g.out, e.s, id)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.g.times(id, 0) == 0
+    e.w.presented(77)
+    assert e.g.hear(mut e.w) == "" && e.g.heard == [(id, 0, 77), (1, 1, id)]
+    // Off to another workspace: it waits until it is back.
+    let _ = e.w.act(.FocusWorkspace { dir: .Down })
+    assert e.go() == ""
+    scoot.ask.wl_surface_frame(mut e.g.out, e.s, id)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == ""
+    e.w.presented(88)
+    assert e.g.hear(mut e.w) == "" && e.g.heard.is_empty() && fault(e.w) == ""
+    let _ = e.w.act(.FocusWorkspace { dir: .Up })
+    assert e.go() == ""
+    e.w.presented(99)
+    assert e.g.hear(mut e.w) == "" && e.g.times(id, 0) == 1
+}
+
+/// A subsurface of the window: its ids.
+fn Stage.child(mut e: Stage) -> (u32, u32) {
+    let s = e.surface()
+    let sub = e.g.fresh()
+    scoot.ask.wl_subcompositor_get_subsurface(mut e.g.out, SUBCOMPOSITOR, sub, s, e.s)
+    e.g.say(mut e.w)
+    (s, sub)
+}
+
+test "a synchronized subsurface waits for its parent, a free one does not" {
+    let e = up()
+    let (s, sub) = e.child()
+    let at = slot_of(e.w, e.g, s)
+    scoot.ask.wl_subsurface_set_position(mut e.g.out, sub, 30, -5)
+    scoot.ask.wl_surface_attach(mut e.g.out, s, SMALL, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    assert e.go() == "" && e.w.clients[0].surfaces[at].buffer == NONE && e.w.clients[0].surfaces[at].x == 0
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.w.clients[0].surfaces[at].buffer != NONE && e.w.clients[0].surfaces[at].x == 30 && e.w.clients[0].surfaces[at].y == -5
+    // The window is as large as all of it.
+    assert e.w.windows[0].geometry == (Rect { x0: 0, y0: -5, x1: 100, y1: 100 })
+    scoot.ask.wl_subsurface_set_desync(mut e.g.out, sub)
+    scoot.ask.wl_surface_attach(mut e.g.out, s, 0, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    assert e.go() == "" && e.w.clients[0].surfaces[at].buffer == NONE && e.g.released == [SMALL]
+    // Free, but under a synchronized one, it waits still.
+    let below = e.surface()
+    let deep = e.g.fresh()
+    scoot.ask.wl_subcompositor_get_subsurface(mut e.g.out, SUBCOMPOSITOR, deep, below, s)
+    scoot.ask.wl_subsurface_set_desync(mut e.g.out, deep)
+    scoot.ask.wl_subsurface_set_sync(mut e.g.out, sub)
+    scoot.ask.wl_surface_attach(mut e.g.out, below, SMALL, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, below)
+    assert e.go() == "" && e.w.clients[0].surfaces[slot_of(e.w, e.g, below)].buffer == NONE
+    // Let go of, what it held takes effect.
+    scoot.ask.wl_subsurface_set_desync(mut e.g.out, sub)
+    scoot.ask.wl_subsurface_set_desync(mut e.g.out, deep)
+    assert e.go() == "" && e.w.clients[0].surfaces[slot_of(e.w, e.g, below)].buffer != NONE
+}
+
+test "a part of a part of a part shows when its window commits, though none between has anything new" {
+    let e = up()
+    let over = e.s
+    for n in 0..3 {
+        let (s, sub) = (e.surface(), e.g.fresh())
+        scoot.ask.wl_subcompositor_get_subsurface(mut e.g.out, SUBCOMPOSITOR, sub, s, over)
+        scoot.ask.wl_surface_attach(mut e.g.out, s, SMALL, 0, 0)
+        scoot.ask.wl_surface_commit(mut e.g.out, s)
+        scoot.ask.wl_surface_commit(mut e.g.out, over)
+        // The last one's window has nothing between them to pass on.
+        if n == 1 { scoot.ask.wl_surface_commit(mut e.g.out, e.s) }
+        e.g.say(mut e.w)
+        over = s
+    }
+    assert e.go() == ""
+    let at = slot_of(e.w, e.g, over)
+    assert e.w.clients[0].surfaces[at].buffer == NONE
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.w.clients[0].surfaces[at].buffer != NONE
+}
+
+test "subsurfaces stack as asked, from the parent's commit on" {
+    let e = up()
+    let (a, sub_a) = e.child()
+    let (b, sub_b) = e.child()
+    let (c, sub_c) = e.child()
+    let (ia, ib, ic) = (slot_of(e.w, e.g, a), slot_of(e.w, e.g, b), slot_of(e.w, e.g, c))
+    let at = e.slot()
+    assert e.w.clients[0].surfaces[at].children.is_empty()
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.w.clients[0].surfaces[at].children == [ia, ib, ic]
+    scoot.ask.wl_subsurface_place_below(mut e.g.out, sub_c, a)
+    assert e.go() == "" && e.w.clients[0].surfaces[at].children == [ia, ib, ic]
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.w.clients[0].surfaces[at].children == [ic, ia, ib] && e.w.clients[0].surfaces[at].below == 0
+    scoot.ask.wl_subsurface_place_below(mut e.g.out, sub_b, e.s)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.w.clients[0].surfaces[at].children == [ib, ic, ia] && e.w.clients[0].surfaces[at].below == 1
+    scoot.ask.wl_subsurface_place_above(mut e.g.out, sub_a, b)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.w.clients[0].surfaces[at].children == [ib, ia, ic] && e.w.clients[0].surfaces[at].below == 2
+    scoot.ask.wl_subsurface_place_above(mut e.g.out, sub_b, e.s)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.w.clients[0].surfaces[at].children == [ia, ib, ic] && e.w.clients[0].surfaces[at].below == 1
+    // One that goes takes its place with it.
+    scoot.ask.wl_surface_destroy(mut e.g.out, a)
+    assert e.go() == "" && e.w.clients[0].surfaces[at].children == [ib, ic] && e.w.clients[0].surfaces[at].below == 0
+}
+
+test "a viewport sets the size and must fit the buffer" {
+    let e = up()
+    let v = e.g.fresh()
+    scoot.ask.wp_viewporter_get_viewport(mut e.g.out, VIEWPORTS, v, e.s)
+    scoot.ask.wp_viewport_set_source(mut e.g.out, v, 256, 256, 25_600 - 256, 5120)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.w.size(0, e.slot()) == (Extent { w: 99, h: 20 })
+    scoot.ask.wp_viewport_set_destination(mut e.g.out, v, 200, 30)
+    assert e.go() == "" && e.w.size(0, e.slot()) == (Extent { w: 99, h: 20 })
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.w.size(0, e.slot()) == (Extent { w: 200, h: 30 })
+    scoot.ask.wp_viewport_destroy(mut e.g.out, v)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.w.size(0, e.slot()) == (Extent { w: 100, h: 100 })
+    scoot.ask.wp_viewporter_get_viewport(mut e.g.out, VIEWPORTS, v, e.s)
+    scoot.ask.wp_viewport_set_source(mut e.g.out, v, 512, 0, 25_600 - 256, 256)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.verdict() == (v, 2)
+}
+
+test "a viewport's source is unset by four times -1 only, and must be whole in both directions to set the size" {
+    for (x, y, w, h, code) in [(0i32, 0i32, 2560i32 + 128, 2560i32, 1u32), (0, 0, 2560, 2560 + 1, 1), (-256, 0, 2560, 2560, 0), (0, -256, -256, -256, 0), (-256, -256, 2560, -256, 0)] {
+        let e = up()
+        let v = e.g.fresh()
+        scoot.ask.wp_viewporter_get_viewport(mut e.g.out, VIEWPORTS, v, e.s)
+        scoot.ask.wp_viewport_set_source(mut e.g.out, v, x, y, w, h)
+        scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+        assert e.verdict() == (v, code)
+    }
+    let e = up()
+    let v = e.g.fresh()
+    scoot.ask.wp_viewporter_get_viewport(mut e.g.out, VIEWPORTS, v, e.s)
+    for x in [2560i32, -256] {
+        scoot.ask.wp_viewport_set_source(mut e.g.out, v, if x > 0 { 0 } else { x }, if x > 0 { 0 } else { x }, x, x)
+        scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+        assert e.go() == "" && e.w.size(0, e.slot()) == (if x > 0 { Extent { w: 10, h: 10 } } else { Extent { w: 100, h: 100 } })
+    }
+}
+
+test "what changed in a stretched picture is redrawn to its last pixel, and what is mixed beside it" {
+    let from = Rect.sized(0, 0, 10, 10)
+    for (w, h) in [(40i64, 30i64), (10, 10), (7, 3)] {
+        let to = Rect.sized(100, 200, w, h)
+        for x in 0i64..10 {
+            for y in 0i64..10 {
+                let r = stretched(Rect { x0: x, y0: y, x1: 10, y1: 10 }, from, to, true)
+                assert r.x1 > to.x1 && r.y1 > to.y1 && r.x0 < 100 + x * w / 10 && r.y0 < 200 + y * h / 10
+                let near = stretched(Rect { x0: 0, y0: 0, x1: x + 1, y1: y + 1 }, from, to, true)
+                // The pixel after it takes some of its color.
+                assert near.x1 > 100 + (x + 1) * w / 10 + w / 20 && near.y1 > 200 + (y + 1) * h / 10 + h / 20
+            }
+        }
+    }
+}
+
+test "scale and turning change a surface's size" {
+    let e = up()
+    scoot.ask.wl_surface_set_buffer_scale(mut e.g.out, e.s, 2)
+    scoot.ask.wl_surface_set_buffer_transform(mut e.g.out, e.s, 1)
+    scoot.ask.wl_surface_attach(mut e.g.out, e.s, SMALL, 0, 0)
+    assert e.go() == "" && e.w.size(0, e.slot()) == (Extent { w: 100, h: 100 })
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.w.size(0, e.slot()) == (Extent { w: 20, h: 25 })
+    // And back.
+    scoot.ask.wl_surface_set_buffer_transform(mut e.g.out, e.s, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.w.size(0, e.slot()) == (Extent { w: 25, h: 20 })
+}
+
+test "wrong uses of a surface have their errors" {
+    { let e = up(); scoot.ask.wl_surface_attach(mut e.g.out, e.s, BIG, 1, 0); assert e.verdict() == (e.s, 3) }
+    { let e = up(); scoot.ask.wl_surface_set_buffer_scale(mut e.g.out, e.s, 0); assert e.verdict() == (e.s, 0) }
+    { let e = up(); scoot.ask.wl_surface_set_buffer_transform(mut e.g.out, e.s, 8); assert e.verdict() == (e.s, 1) }
+    { let e = up(); scoot.ask.wl_surface_destroy(mut e.g.out, e.s); assert e.verdict() == (e.s, 4) }
+    { let e = up(); scoot.ask.wl_surface_attach(mut e.g.out, e.s, e.s, 0, 0); assert e.verdict() == (1, 0) }
+    { let e = up(); scoot.ask.wl_surface_frame(mut e.g.out, e.s, e.s); assert e.verdict() == (1, 0) }
+    { let e = up(); scoot.ask.wl_surface_frame(mut e.g.out, e.s, 60_000); assert e.verdict() == (1, 0) }
+    { let e = up(); e.g.out.begin(e.s, 99); e.g.out.end(); assert e.verdict() == (e.s, 1) }
+    { let e = up(); e.g.out.begin(e.s, 1); e.g.out.end(); assert e.verdict() == (1, 1) }
+    { let e = up(); e.g.out.begin(9999, 0); e.g.out.end(); assert e.verdict() == (1, 0) }
+    { let e = up(); let s = e.g.fresh(); scoot.ask.wl_subcompositor_get_subsurface(mut e.g.out, SUBCOMPOSITOR, s, e.s, e.s); assert e.verdict() == (SUBCOMPOSITOR, 0) }
+    { let e = up(); let s = e.surface(); let sub = e.g.fresh(); scoot.ask.wl_subcompositor_get_subsurface(mut e.g.out, SUBCOMPOSITOR, sub, s, s); assert e.verdict() == (SUBCOMPOSITOR, 1) }
+    { let e = up(); let (a, sub) = e.child(); let _ = a; scoot.ask.wl_subsurface_place_above(mut e.g.out, sub, a); assert e.verdict() == (sub, 0) }
+}
+
+test "wrong uses of memory have their errors" {
+    let bad: Vec<(i32, i32, i32, i32, u32, u32)> = [(1, 100, 200, 400, 1, 1), (0, 0x7fffffff, 0x7fffffff, 0x7ffffffc, 1, 1), (0, 101, 10, 400, 1, 1), (0, 120, 101, 480, 1, 1), (-4, 10, 10, 400, 1, 1), (0, 0, 10, 400, 1, 1), (0, 10, 10, -400, 1, 1), (0, 10, 10, 40, 9, 0)]
+    for (offset, width, height, stride, format, code) in bad {
+        let e = stage()
+        let id = e.g.fresh()
+        scoot.ask.wl_shm_pool_create_buffer(mut e.g.out, POOL, id, offset, width, height, stride, format)
+        assert e.verdict() == (POOL, code)
+    }
+    // To the last byte is fine.
+    { let e = stage(); let id = e.g.fresh(); scoot.ask.wl_shm_pool_create_buffer(mut e.g.out, POOL, id, 0, 120, 100, 480, 0); assert e.verdict() == (0, 0) }
+    { let e = stage(); scoot.ask.wl_shm_pool_resize(mut e.g.out, POOL, 47_999); assert e.verdict() == (POOL, 2) }
+    { let e = stage(); let id = e.g.fresh(); scoot.ask.wl_shm_create_pool(mut e.g.out, SHM, id, -1, 4096); assert e.verdict() == (SHM, 2) }
+    { let e = stage(); let id = e.g.fresh(); scoot.ask.wl_shm_create_pool(mut e.g.out, SHM, id, 60, 0); assert e.verdict() == (SHM, 1) && e.w.closing == [60] }
+    { let e = stage(); let id = e.g.fresh(); e.g.out.begin(SHM, 0); e.g.out.uint(id); e.g.out.int(4096); e.g.out.end(); assert e.verdict() == (1, 1) }
+}
+
+test "wrong uses of a window have their errors" {
+    { let e = up(); scoot.ask.xdg_surface_ack_configure(mut e.g.out, e.x, 12_345); assert e.verdict() == (e.x, 4) }
+    { let e = up(); scoot.ask.xdg_surface_set_window_geometry(mut e.g.out, e.x, 0, 0, 0, 5); assert e.verdict() == (e.x, 5) }
+    { let e = up(); scoot.ask.xdg_surface_destroy(mut e.g.out, e.x); assert e.verdict() == (e.x, 6) }
+    { let e = up(); let id = e.g.fresh(); scoot.ask.xdg_surface_get_toplevel(mut e.g.out, e.x, id); assert e.verdict() == (e.x, 2) }
+    { let e = up(); let id = e.g.fresh(); scoot.ask.xdg_wm_base_get_xdg_surface(mut e.g.out, SHELL, id, e.s); assert e.verdict() == (SHELL, 0) }
+    { let e = up(); scoot.ask.xdg_toplevel_set_min_size(mut e.g.out, e.top, -1, 0); assert e.verdict() == (e.top, 2) }
+    { let e = up(); scoot.ask.xdg_toplevel_set_parent(mut e.g.out, e.top, e.top); assert e.verdict() == (e.top, 1) }
+    { let e = up(); scoot.ask.xdg_toplevel_resize(mut e.g.out, e.top, SEAT, 0, 11); assert e.verdict() == (e.top, 0) }
+    // A size of 0 is no size at all: none is wished for.
+    for (width, height) in [(0i32, 0i32), (0, 50), (50, 0)] {
+        let e = up()
+        scoot.ask.xdg_toplevel_set_min_size(mut e.g.out, e.top, width, height)
+        scoot.ask.xdg_toplevel_set_max_size(mut e.g.out, e.top, width, height)
+        scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+        assert e.go() == "" && !e.w.clients[e.g.c].failed
+    }
+    // A buffer before the handshake.
+    let e = stage()
+    let (s, x, _) = e.g.open(mut e.w)
+    scoot.ask.wl_surface_attach(mut e.g.out, s, BIG, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    assert e.verdict() == (x, 3)
+    // An answer counts once.
+    let f = up()
+    let serial = f.w.serial
+    let _ = f.w.act(.ToggleFullscreen)
+    f.w.settle()
+    assert f.w.serial != serial
+    let new = last_asked(f.w, f.g, f.s)
+    scoot.ask.xdg_surface_ack_configure(mut f.g.out, f.x, new)
+    assert f.verdict() == (0, 0)
+    scoot.ask.xdg_surface_ack_configure(mut f.g.out, f.x, new)
+    assert f.verdict() == (f.x, 4)
+}
+
+test "a decoration is the compositor's, and asked anew each time" {
+    let e = stage()
+    let s = e.surface()
+    let x = e.g.fresh()
+    scoot.ask.xdg_wm_base_get_xdg_surface(mut e.g.out, SHELL, x, s)
+    e.g.say(mut e.w)
+    let top = e.g.fresh()
+    scoot.ask.xdg_surface_get_toplevel(mut e.g.out, x, top)
+    e.g.say(mut e.w)
+    let d = e.g.fresh()
+    scoot.ask.zxdg_decoration_manager_v1_get_toplevel_decoration(mut e.g.out, DECORATIONS, d, top)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    assert e.go() == "" && e.g.heard.contains((d, 0, 2))
+    scoot.ask.zxdg_toplevel_decoration_v1_set_mode(mut e.g.out, d, 1)
+    assert e.go() == "" && e.g.heard.contains((d, 0, 2)) && e.g.times(x, 0) == 1
+    scoot.ask.xdg_toplevel_destroy(mut e.g.out, top)
+    assert e.verdict() == (d, 2)
+}
+
+test "a decoration that is asked for after the first picture is answered, and ends nobody" {
+    let e = up()
+    let d = e.g.fresh()
+    scoot.ask.zxdg_decoration_manager_v1_get_toplevel_decoration(mut e.g.out, DECORATIONS, d, e.top)
+    assert e.go() == "" && e.g.times(d, 0) == 1 && e.g.heard.contains((d, 0, 2))
+    scoot.ask.zxdg_toplevel_decoration_v1_set_mode(mut e.g.out, d, 1)
+    assert e.go() == "" && e.g.times(d, 0) == 1
+    let again = e.g.fresh()
+    scoot.ask.zxdg_decoration_manager_v1_get_toplevel_decoration(mut e.g.out, DECORATIONS, again, e.top)
+    assert e.verdict() == (DECORATIONS, 1)
+}
+
+test "what lies under a window's corners follows its decoration, also a late one" {
+    let e = up()
+    assert e.w.stack.any({ r => r.frames_itself })
+    let d = e.g.fresh()
+    scoot.ask.zxdg_decoration_manager_v1_get_toplevel_decoration(mut e.g.out, DECORATIONS, d, e.top)
+    assert e.go() == "" && !e.w.stack.any({ r => r.frames_itself })
+    scoot.ask.zxdg_toplevel_decoration_v1_destroy(mut e.g.out, d)
+    assert e.go() == "" && e.w.stack.any({ r => r.frames_itself })
+}
+
+test "popups flip, slide and shrink as far as they are allowed" {
+    let room = Rect.sized(0, 0, 100, 100)
+    // Below the lower left corner of (80, 80, 10, 10), growing right and down.
+    let p = Positioner { size: Extent { w: 30, h: 20 }, anchor: Rect.sized(80, 80, 10, 10), anchored: true, at: BOTTOM | LEFT, gravity: BOTTOM | RIGHT }
+    assert p.fit(room) == Rect.sized(80, 90, 30, 20)
+    p.adjust = 4
+    assert p.fit(room) == Rect.sized(60, 90, 30, 20)
+    p.adjust = 8
+    assert p.fit(room) == Rect.sized(80, 60, 30, 20)
+    p.adjust = 3
+    assert p.fit(room) == Rect.sized(70, 80, 30, 20)
+    p.adjust = 48
+    assert p.fit(room) == (Rect { x0: 80, y0: 90, x1: 100, y1: 100 })
+    // Flipping that does not help is not done; sliding is tried after it.
+    p.size = Extent { w: 95, h: 20 }
+    p.adjust = 4 | 1
+    assert p.fit(room) == Rect.sized(5, 90, 95, 20)
+    // Too large for the room, it begins where the room does.
+    p.size = Extent { w: 150, h: 20 }
+    assert p.fit(room).x0 == 0
+    // In the middle of everything, with an offset.
+    let q = Positioner { size: Extent { w: 10, h: 10 }, anchor: Rect.sized(40, 40, 20, 20), anchored: true, dx: 3, dy: -4 }
+    assert q.fit(room) == Rect.sized(48, 41, 10, 10)
+}
+
+/// A menu of 40 by 30 under the window's corner, up if it may be.
+fn Stage.menu(mut e: Stage, serial: u32) -> (u32, u32, u32) {
+    let s = e.surface()
+    let q = e.g.fresh()
+    scoot.ask.xdg_wm_base_create_positioner(mut e.g.out, SHELL, q)
+    scoot.ask.xdg_positioner_set_size(mut e.g.out, q, 40, 30)
+    scoot.ask.xdg_positioner_set_anchor_rect(mut e.g.out, q, 10, 10, 1, 1)
+    scoot.ask.xdg_positioner_set_anchor(mut e.g.out, q, 8)
+    scoot.ask.xdg_positioner_set_gravity(mut e.g.out, q, 8)
+    e.g.say(mut e.w)
+    let x = e.g.fresh()
+    scoot.ask.xdg_wm_base_get_xdg_surface(mut e.g.out, SHELL, x, s)
+    e.g.say(mut e.w)
+    let menu = e.g.fresh()
+    scoot.ask.xdg_surface_get_popup(mut e.g.out, x, menu, e.x, q)
+    scoot.ask.xdg_popup_grab(mut e.g.out, menu, SEAT, serial)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    scoot.ask.xdg_positioner_destroy(mut e.g.out, q)
+    e.g.say(mut e.w)
+    e.w.settle()
+    if last_asked(e.w, e.g, s) != 0 { e.g.show(mut e.w, s, x, SMALL) }
+    (s, x, menu)
+}
+
+test "a menu that answers a click has the keyboard until a click elsewhere" {
+    let e = up()
+    e.w.point(1, 20.0, 20.0)
+    e.w.button(2, 0x110, true)
+    e.w.button(3, 0x110, false)
+    assert e.go() == ""
+    let (s, _, menu) = e.menu(e.w.clients[0].recent[1])
+    assert e.go() == "" && e.w.popups.len() == 1 && e.w.popups[0].place == Rect.sized(11, 11, 40, 30)
+    assert e.w.seat.keyboard.surface == slot_of(e.w, e.g, s) && e.w.menu() == .Some(0)
+    // Inside it stays; the pointer is on it.
+    e.w.point(4, 30.0, 30.0)
+    e.w.button(5, 0x110, true)
+    e.w.button(6, 0x110, false)
+    assert e.go() == "" && e.g.times(menu, 1) == 0 && e.w.seat.pointer.surface == slot_of(e.w, e.g, s)
+    // Its window hears of the press and closes it itself, or not: a button
+    // that opened a menu closes it.
+    e.w.point(7, 100.0, 100.0)
+    e.w.button(8, 0x110, true)
+    e.w.button(9, 0x110, false)
+    assert e.go() == "" && e.g.times(menu, 1) == 0 && e.w.seat.pointer.surface == e.slot() && e.w.seat.keyboard.surface == slot_of(e.w, e.g, s)
+    // Where nothing of that program's is.
+    e.w.point(10, 700.0, 500.0)
+    e.w.button(11, 0x110, true)
+    assert e.go() == "" && e.g.times(menu, 1) == 1 && e.w.seat.keyboard.surface == e.slot()
+}
+
+test "a menu can be pressed open, dragged into and let go of" {
+    let e = up()
+    e.w.point(1, 20.0, 20.0)
+    e.w.button(2, 0x110, true)
+    let (s, _, _) = e.menu(e.w.clients[0].recent[0])
+    assert e.go() == "" && e.w.menu() == .Some(0)
+    e.w.point(3, 30.0, 30.0)
+    assert e.go() == "" && e.w.seat.pointer.surface == slot_of(e.w, e.g, s)
+    e.w.button(4, 0x110, false)
+    assert e.go() == "" && e.w.seat.pointer.surface == slot_of(e.w, e.g, s) && e.w.menu() == .Some(0)
+}
+
+test "a part that goes while a menu is dragged through leaves the pointer to what is below, a menu that goes does not" {
+    let e = up()
+    e.w.point(1, 80.0, 20.0)
+    e.w.button(2, 0x110, true)
+    let (s, x, menu) = e.menu(e.w.clients[0].recent[0])
+    let (part, sub) = e.child()
+    scoot.ask.wl_subsurface_set_position(mut e.g.out, sub, 60, 0)
+    scoot.ask.wl_surface_attach(mut e.g.out, part, SMALL, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, part)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    // To what has come below it goes when a hand moves it.
+    assert e.go() == "" && e.w.seat.pointer.surface == e.slot()
+    e.w.point(2, 81.0, 20.0)
+    assert e.go() == "" && e.w.seat.pointer.surface == slot_of(e.w, e.g, part)
+    scoot.ask.wl_subsurface_destroy(mut e.g.out, sub)
+    scoot.ask.wl_surface_destroy(mut e.g.out, part)
+    assert e.go() == "" && e.w.seat.pointer.surface == e.slot()
+    e.w.point(3, 30.0, 30.0)
+    assert e.go() == "" && e.w.seat.pointer.surface == slot_of(e.w, e.g, s)
+    scoot.ask.xdg_popup_destroy(mut e.g.out, menu)
+    scoot.ask.xdg_surface_destroy(mut e.g.out, x)
+    scoot.ask.wl_surface_destroy(mut e.g.out, s)
+    assert e.go() == "" && !e.w.seat.pointer.is_some()
+    e.w.point(4, 31.0, 31.0)
+    assert e.go() == "" && !e.w.seat.pointer.is_some()
+    e.w.button(5, 0x110, false)
+    assert e.go() == "" && e.w.seat.pointer.surface == e.slot() && e.g.times(POINTER, 3) == 0
+}
+
+test "a program that ends while its press is dragged off its menu leaves the release to nobody" {
+    let e = up()
+    let g = greet(mut e.w, 51)
+    let (s, x, _) = g.open(mut e.w)
+    g.show(mut e.w, s, x, BIG)
+    let _ = e.go()
+    let next = e.w.windows[1].slot
+    e.w.point(1, 20.0, 20.0)
+    e.w.button(2, 0x110, true)
+    let _ = e.menu(e.w.clients[0].recent[0])
+    e.w.point(3, 399.0, 299.0)
+    assert e.go() == "" && e.w.menu().is_some() && !e.w.seat.pointer.is_some()
+    e.w.part(e.g.c)
+    e.w.settle()
+    e.w.point(4, e.w.windows[0].slot.x0.to_f64() + 5.0, next.y0.to_f64() + 5.0)
+    assert !e.w.seat.pointer.is_some()
+    e.w.button(5, 0x110, false)
+    e.w.settle()
+    assert g.hear(mut e.w) == "" && e.w.seat.pointer.client == g.c && g.times(POINTER, 3) == 0
+}
+
+test "a menu that goes while it is pressed leaves the button to nobody, not to the menu it came from" {
+    let e = up()
+    e.w.point(1, 20.0, 20.0)
+    e.w.button(2, 0x110, true)
+    let (s, x, _) = e.menu(e.w.clients[0].recent[0])
+    e.w.button(3, 0x110, false)
+    let _ = e.go()
+    let window = e.x
+    e.x = x
+    let (sub, sub_x, menu) = e.menu(e.w.clients[0].recent[0])
+    e.x = window
+    let _ = e.go()
+    e.w.point(4, 60.0, 50.0)
+    e.w.button(5, 0x110, true)
+    assert e.go() == "" && e.w.seat.pointer.surface == slot_of(e.w, e.g, sub)
+    scoot.ask.xdg_popup_destroy(mut e.g.out, menu)
+    scoot.ask.xdg_surface_destroy(mut e.g.out, sub_x)
+    scoot.ask.wl_surface_destroy(mut e.g.out, sub)
+    assert e.go() == "" && e.w.menu() == .Some(0) && !e.w.seat.pointer.is_some()
+    e.w.point(6, 30.0, 30.0)
+    assert e.go() == "" && !e.w.seat.pointer.is_some()
+    e.w.button(7, 0x110, false)
+    assert e.go() == "" && e.w.seat.pointer.surface == slot_of(e.w, e.g, s) && e.g.times(POINTER, 3) == 0
+}
+
+test "a dialog that has become larger than the room there is hears so with its next picture" {
+    let e = up()
+    let (s, x, top) = (e.surface(), e.g.fresh(), 0u32)
+    scoot.ask.xdg_wm_base_get_xdg_surface(mut e.g.out, SHELL, x, s)
+    e.g.say(mut e.w)
+    top = e.g.fresh()
+    scoot.ask.xdg_surface_get_toplevel(mut e.g.out, x, top)
+    scoot.ask.xdg_toplevel_set_parent(mut e.g.out, top, e.top)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    assert e.go() == ""
+    e.g.show(mut e.w, s, x, BIG)
+    assert e.go() == "" && e.w.windows[1].floating
+    let _ = e.bar(2, 30, narrow(e.w.usable(0).h.to_i64() - 60), 0)
+    assert e.go() == "" && e.w.usable(0).h == 60 && e.g.times(top, 0) == 0
+    e.g.show(mut e.w, s, x, BIG)
+    assert e.go() == "" && e.g.times(top, 0) == 1 && e.g.told.any({ k => k.0 == top && k.1 == 100 && k.2 == 60 })
+    // Once: it may be one that cannot.
+    e.g.show(mut e.w, s, x, BIG)
+    assert e.go() == "" && e.g.times(top, 0) == 0
+}
+
+test "a menu nobody asked for, or over another's, is over at once" {
+    let e = up()
+    let (_, _, menu) = e.menu(999)
+    assert e.go() == "" && e.w.popups[0].phase is .Over && e.w.stack.len() == 2
+    let _ = menu
+    // Once it is up it is too late to grab.
+    let f = up()
+    f.w.point(1, 20.0, 20.0)
+    f.w.button(2, 0x110, true)
+    let (_, _, up) = f.menu(f.w.clients[0].recent[0])
+    scoot.ask.xdg_popup_grab(mut f.g.out, up, SEAT, f.w.clients[0].recent[0])
+    assert f.verdict() == (up, 0)
+}
+
+test "a menu goes when its window does, and can be moved" {
+    let e = up()
+    e.w.point(1, 20.0, 20.0)
+    e.w.button(2, 0x110, true)
+    e.w.button(3, 0x110, false)
+    let (s, x, menu) = e.menu(e.w.clients[0].recent[1])
+    let q = e.g.fresh()
+    scoot.ask.xdg_wm_base_create_positioner(mut e.g.out, SHELL, q)
+    scoot.ask.xdg_positioner_set_size(mut e.g.out, q, 20, 20)
+    scoot.ask.xdg_positioner_set_anchor_rect(mut e.g.out, q, 0, 0, 1, 1)
+    scoot.ask.xdg_popup_reposition(mut e.g.out, menu, q, 42)
+    assert e.go() == "" && e.g.heard.contains((menu, 2, 42)) && e.w.popups[0].place == Rect.sized(11, 11, 40, 30)
+    e.g.show(mut e.w, s, x, SMALL)
+    assert e.w.popups[0].place == Rect.sized(-10, -10, 20, 20)
+    scoot.ask.xdg_toplevel_destroy(mut e.g.out, e.top)
+    assert e.go() == "" && e.g.times(menu, 1) == 1 && e.w.popups[0].parent == NONE && e.w.stack.is_empty() && !e.w.seat.keyboard.is_some()
+    let _ = s
+}
+
+/// A layer surface `size` high along the top, up if it may be.
+fn Stage.bar(mut e: Stage, level: u32, height: u32, zone: i32, keyboard: u32) -> (u32, u32) { e.panel(level, height, zone, keyboard, b"bar") }
+
+fn Stage.panel(mut e: Stage, level: u32, height: u32, zone: i32, keyboard: u32, name: [u8]) -> (u32, u32) {
+    let s = e.surface()
+    let l = e.g.fresh()
+    scoot.ask.zwlr_layer_shell_v1_get_layer_surface(mut e.g.out, LAYERS, l, s, 0, level, name)
+    scoot.ask.zwlr_layer_surface_v1_set_size(mut e.g.out, l, 0, height)
+    scoot.ask.zwlr_layer_surface_v1_set_anchor(mut e.g.out, l, 13)
+    scoot.ask.zwlr_layer_surface_v1_set_exclusive_zone(mut e.g.out, l, zone)
+    scoot.ask.zwlr_layer_surface_v1_set_keyboard_interactivity(mut e.g.out, l, keyboard)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    e.g.say(mut e.w)
+    e.w.settle()
+    scoot.ask.zwlr_layer_surface_v1_ack_configure(mut e.g.out, l, last_asked(e.w, e.g, s))
+    scoot.ask.wl_surface_attach(mut e.g.out, s, BIG, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    e.g.say(mut e.w)
+    e.w.settle()
+    (s, l)
+}
+
+test "a panel in a corner makes way for a bar, whichever came first" {
+    let e = up()
+    let (_, corner) = e.bar(3, 30, 30, 0)
+    scoot.ask.zwlr_layer_surface_v1_set_size(mut e.g.out, corner, 40, 30)
+    scoot.ask.zwlr_layer_surface_v1_set_anchor(mut e.g.out, corner, 5)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.w.clients[0].surfaces[e.w.layers[0].surface].id)
+    assert e.go() == "" && e.w.layers[0].place == Rect.sized(0, 0, 40, 30) && e.w.windows[0].slot.y0 == 12
+    let _ = e.bar(3, 20, 20, 0)
+    assert e.go() == "" && e.w.layers[1].place.y0 == 0 && e.w.layers[0].place == Rect.sized(0, 20, 40, 30) && e.w.windows[0].slot.y0 == 32
+}
+
+test "a bar keeps its room from windows, and gives it back" {
+    let e = up()
+    let before = e.w.windows[0].slot
+    let (s, l) = e.bar(2, 30, 30, 0)
+    assert e.go() == "" && e.w.layers[0].place == Rect.sized(0, 0, 400, 30)
+    assert e.w.windows[0].slot == (Rect { y0: before.y0 + 30, ..before }) && e.g.told[0].2 == before.height() - 30
+    // The next bar goes under it, one that wants all the output does not.
+    let (_, _) = e.bar(2, 10, 10, 0)
+    assert e.go() == "" && e.w.layers[1].place == Rect.sized(0, 30, 400, 10)
+    let (_, _) = e.bar(0, 10, -1, 0)
+    assert e.go() == "" && e.w.layers[2].place == Rect.sized(0, 0, 400, 10)
+    // Taken down, then away.
+    scoot.ask.wl_surface_attach(mut e.g.out, s, 0, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    assert e.go() == "" && e.w.windows[0].slot.y0 == before.y0 + 10
+    scoot.ask.zwlr_layer_surface_v1_destroy(mut e.g.out, l)
+    assert e.go() == "" && e.w.layers.len() == 2
+}
+
+test "a sync asked with a first commit is answered after the configure" {
+    let e = stage()
+    let s = e.surface()
+    let l = e.g.fresh()
+    scoot.ask.zwlr_layer_shell_v1_get_layer_surface(mut e.g.out, LAYERS, l, s, 0, 0, b"wallpaper")
+    scoot.ask.zwlr_layer_surface_v1_set_anchor(mut e.g.out, l, 15)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    let asked = l + 1
+    scoot.ask.wl_display_sync(mut e.g.out, 1, asked)
+    assert e.go() == ""
+    let told = e.g.heard.find_index({ k => k.0 == l && k.1 == 0 }) ?? 99
+    let done = e.g.heard.find_index({ k => k.0 == asked }) ?? 0
+    assert told < done
+}
+
+test "layer surfaces go where they are anchored" {
+    let room = Rect.sized(0, 0, 100, 80)
+    let k = Wish { size: Extent { w: 20, h: 10 } }
+    assert k.place(room) == Rect.sized(40, 35, 20, 10)
+    // A margin beside an edge it is not anchored to moves nothing.
+    k.margin = [9, 0, 30, 0]
+    assert k.place(room) == Rect.sized(40, 35, 20, 10)
+    k.margin = [0, 30, 0, 9]
+    assert k.place(room) == Rect.sized(40, 35, 20, 10)
+    k.anchor = 1 | 8
+    k.margin = [5, 6, 7, 8]
+    assert k.place(room) == Rect.sized(74, 5, 20, 10)
+    k.anchor = 2 | 4
+    assert k.place(room) == Rect.sized(8, 63, 20, 10)
+    k.anchor = 1 | 4 | 8
+    assert k.place(room) == Rect.sized(8, 5, 86, 10)
+    k.zone = 12
+    assert k.keep(room) == (Rect { y0: 17, ..room })
+    k.anchor = 2
+    assert k.keep(room) == (Rect { y1: 61, ..room })
+    k.anchor = 1 | 2 | 4
+    assert k.keep(room) == (Rect { x0: 20, ..room })
+    k.anchor = 8
+    assert k.keep(room) == (Rect { x1: 82, ..room })
+    // In a corner it keeps nothing, unless it says for which edge.
+    k.anchor = 1 | 4
+    assert k.keep(room) == room
+    k.edge = 4
+    assert k.keep(room) == (Rect { x0: 20, ..room })
+}
+
+test "wrong uses of a layer surface have their errors" {
+    { let e = up(); let l = e.g.fresh(); scoot.ask.zwlr_layer_shell_v1_get_layer_surface(mut e.g.out, LAYERS, l, e.s, 0, 2, b""); assert e.verdict() == (LAYERS, 0) }
+    { let e = stage(); let s = e.surface(); let l = e.g.fresh(); scoot.ask.zwlr_layer_shell_v1_get_layer_surface(mut e.g.out, LAYERS, l, s, 0, 4, b""); assert e.verdict() == (LAYERS, 1) }
+    { let e = stage(); let (_, l) = e.bar(2, 30, 30, 0); scoot.ask.zwlr_layer_surface_v1_set_anchor(mut e.g.out, l, 16); assert e.verdict() == (l, 2) }
+    { let e = stage(); let (_, l) = e.bar(2, 30, 30, 0); scoot.ask.zwlr_layer_surface_v1_set_keyboard_interactivity(mut e.g.out, l, 3); assert e.verdict() == (l, 3) }
+    { let e = stage(); let (_, l) = e.bar(2, 30, 30, 0); scoot.ask.zwlr_layer_surface_v1_ack_configure(mut e.g.out, l, 9999); assert e.verdict() == (l, 0) }
+    { let e = stage(); let (_, l) = e.bar(2, 30, 30, 0); scoot.ask.zwlr_layer_surface_v1_set_exclusive_edge(mut e.g.out, l, 3); assert e.verdict() == (l, 4) }
+    // No height, and only one edge to hang from.
+    let e = stage()
+    let (s, l) = e.bar(2, 30, 30, 0)
+    scoot.ask.zwlr_layer_surface_v1_set_size(mut e.g.out, l, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    assert e.verdict() == (l, 1)
+}
+
+test "a launcher takes the keyboard, a bar only when clicked" {
+    let e = up()
+    let (bar, _) = e.bar(2, 30, 30, 2)
+    assert e.go() == "" && e.w.seat.keyboard.surface == e.slot()
+    e.w.point(1, 50.0, 5.0)
+    e.w.button(2, 0x110, true)
+    assert e.go() == "" && e.w.seat.keyboard.surface == slot_of(e.w, e.g, bar)
+    e.w.button(3, 0x110, false)
+    // A binding leaves it there, a program gives it back to the windows.
+    let _ = e.w.act(.FocusWorkspace { dir: .Up })
+    assert e.go() == "" && e.w.seat.keyboard.surface == slot_of(e.w, e.g, bar)
+    e.w.spend_click(.ToggleFullscreen)
+    e.w.spend_click(.FocusWindowId { id: scoot_core.WindowId { n: 99 } })
+    assert e.go() == "" && e.w.seat.keyboard.surface == slot_of(e.w, e.g, bar)
+    e.w.spend_click(.FocusWorkspace { dir: .Up })
+    let _ = e.w.act(.FocusWorkspace { dir: .Up })
+    assert e.go() == "" && e.w.seat.keyboard.surface == e.slot()
+    let (launcher, _) = e.bar(3, 40, 0, 1)
+    assert e.go() == "" && e.w.seat.keyboard.surface == slot_of(e.w, e.g, launcher)
+    // So does a click on one.
+    let g = up()
+    let _ = g.bar(2, 30, 30, 2)
+    let clicks: Vec<(f64, bool)> = [(5.0, false), (100.0, true)]
+    for (y, on_window) in clicks {
+        g.w.point(1, 50.0, y)
+        g.w.button(2, 0x110, true)
+        g.w.button(3, 0x110, false)
+        assert g.go() == "" && (g.w.seat.keyboard.surface == g.slot()) == on_window
+    }
+    // One that gives the keyboard up has to be clicked again.
+    let h = up()
+    let (s, l) = h.bar(2, 30, 30, 2)
+    h.w.point(1, 50.0, 5.0)
+    h.w.button(2, 0x110, true)
+    h.w.button(3, 0x110, false)
+    assert h.go() == "" && h.w.seat.keyboard.surface == slot_of(h.w, h.g, s)
+    let wants: Vec<u32> = [0, 2]
+    for k in wants {
+        scoot.ask.zwlr_layer_surface_v1_set_keyboard_interactivity(mut h.g.out, l, k)
+        scoot.ask.wl_surface_commit(mut h.g.out, s)
+        assert h.go() == "" && h.w.seat.keyboard.surface == h.slot()
+    }
+    // Behind the windows it cannot insist.
+    let f = up()
+    let _ = f.bar(1, 40, 0, 1)
+    assert f.go() == "" && f.w.seat.keyboard.surface == f.slot()
+}
+
+test "a fullscreen window covers the bar, which loses the keyboard" {
+    let e = up()
+    let _ = e.bar(2, 30, 30, 1)
+    assert e.w.seat.keyboard.surface != e.slot()
+    let _ = e.w.act(.ToggleFullscreen)
+    assert e.go() == "" && unsettled(e.w) == "" && e.w.seat.keyboard.surface == e.slot()
+    assert e.w.stack.len() == 1 && e.w.windows[0].slot == Rect.sized(0, 0, 400, 300)
+}
+
+test "the pointer goes to what is under it, in its own coordinates" {
+    let e = up()
+    e.w.point(5, 40.0, 50.5)
+    assert e.g.hear(mut e.w) == "" && e.g.times(POINTER, 0) == 1 && e.g.times(POINTER, 2) == 1
+    e.w.point(6, 41.0, 50.5)
+    assert e.g.hear(mut e.w) == "" && e.g.heard[0] == (POINTER, 2, 6)
+    // Over the ring there is nobody.
+    e.w.point(7, 5.0, 5.0)
+    assert e.g.hear(mut e.w) == "" && e.g.times(POINTER, 1) == 1 && !e.w.seat.pointer.is_some()
+    // Beyond every edge is the edge.
+    e.w.point(8, 9.0e9, -5.0)
+    assert e.w.seat.x == 399.0 && e.w.seat.y == 0.0
+    // A hole in the input region lets it through.
+    let r = e.g.fresh()
+    scoot.ask.wl_compositor_create_region(mut e.g.out, COMPOSITOR, r)
+    scoot.ask.wl_region_add(mut e.g.out, r, 0, 0, 100, 100)
+    scoot.ask.wl_region_subtract(mut e.g.out, r, 10, 10, 20, 20)
+    scoot.ask.wl_surface_set_input_region(mut e.g.out, e.s, r)
+    scoot.ask.wl_region_destroy(mut e.g.out, r)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == ""
+    e.w.point(9, 32.0, 32.0)
+    assert !e.w.seat.pointer.is_some()
+    e.w.point(10, 13.0, 13.0)
+    assert e.w.seat.pointer.is_some()
+}
+
+test "a region that takes the place of one that is gone is nobody else's" {
+    let e = up()
+    let r = e.g.fresh()
+    scoot.ask.wl_compositor_create_region(mut e.g.out, COMPOSITOR, r)
+    scoot.ask.wl_region_destroy(mut e.g.out, r)
+    assert e.go() == ""
+    let (all, none) = (e.g.fresh(), e.g.fresh() + 1)
+    scoot.ask.wl_compositor_create_region(mut e.g.out, COMPOSITOR, all)
+    scoot.ask.wl_compositor_create_region(mut e.g.out, COMPOSITOR, none)
+    scoot.ask.wl_region_add(mut e.g.out, all, 0, 0, 100, 100)
+    scoot.ask.wl_surface_set_input_region(mut e.g.out, e.s, none)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == ""
+    e.w.point(1, 40.0, 40.0)
+    assert !e.w.seat.pointer.is_some()
+}
+
+test "a window whose picture has a border of its own is drawn, and pointed at, from where its frame begins" {
+    let e = up()
+    scoot.ask.xdg_surface_set_window_geometry(mut e.g.out, e.x, 10, 20, 60, 70)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == ""
+    let at = e.w.windows[0].slot
+    e.w.point(1, at.x0.to_f64() + 1.0, at.y0.to_f64() + 2.0)
+    assert e.w.seat.pointer.is_some() && (e.w.seat.told_x, e.w.seat.told_y) == (11.0, 22.0)
+}
+
+test "a held button keeps the pointer with its window" {
+    let e = up()
+    e.w.point(1, 40.0, 40.0)
+    e.w.button(2, 0x110, true)
+    e.w.button(2, 0x110, true)
+    e.w.point(3, 5.0, 5.0)
+    assert e.g.hear(mut e.w) == "" && e.g.times(POINTER, 3) == 1 && e.g.times(POINTER, 1) == 0 && e.g.times(POINTER, 2) == 2
+    e.w.button(4, 0x110, false)
+    assert e.g.hear(mut e.w) == "" && e.g.times(POINTER, 3) == 1 && e.g.times(POINTER, 1) == 1
+    e.w.button(5, 0x110, false)
+    assert e.g.hear(mut e.w) == "" && e.g.heard.is_empty()
+}
+
+test "keys, modifiers and the wheel go where they should" {
+    let e = up()
+    e.w.key(1, 30, true)
+    e.w.key(1, 30, true)
+    e.w.set_mods([1, 0, 0, 0])
+    assert e.g.hear(mut e.w) == "" && e.g.times(KEYBOARD, 3) == 1 && e.g.times(KEYBOARD, 4) == 1
+    // One that is not down cannot come up.
+    e.w.key(1, 31, false)
+    assert e.g.hear(mut e.w) == "" && e.g.heard.is_empty()
+    e.w.key(1, 30, false)
+    assert e.g.hear(mut e.w) == "" && e.g.times(KEYBOARD, 3) == 1
+    // A new keyboard is told where it is.
+    let k = e.g.fresh()
+    scoot.ask.wl_seat_get_keyboard(mut e.g.out, SEAT, k)
+    assert e.go() == "" && e.g.times(k, 0) == 1 && e.g.times(k, 1) == 1 && e.g.times(k, 5) == 1
+    e.w.point(1, 40.0, 40.0)
+    let _ = e.g.hear(mut e.w)
+    e.w.scroll(9, 0.0, 15.0)
+    // Source, direction, 120ths, distance, frame; nothing sideways.
+    assert e.g.hear(mut e.w) == "" && e.g.heard.map { x => x.1 } == [6, 10, 9, 4, 5]
+    // The older protocol's whole clicks.
+    let seat = e.g.fresh()
+    scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, 14, b"wl_seat", 5, seat)
+    e.g.say(mut e.w)
+    let p = e.g.fresh()
+    scoot.ask.wl_seat_get_pointer(mut e.g.out, seat, p)
+    e.g.say(mut e.w)
+    let _ = e.g.hear(mut e.w)
+    e.w.scroll(9, 0.0, 30.0)
+    assert e.g.hear(mut e.w) == "" && e.g.times(p, 8) == 1 && e.g.times(p, 4) == 1 && e.g.times(p, 9) == 0
+    // A finer wheel's parts of a click add up to one, for either way of saying them.
+    for by in 0..2 {
+        for i in 0..6 {
+            if by == 0 { e.w.scroll(9, 0.0, 5.0) } else { e.w.roll(9, scoot.wheel.Wheel { turns: [scoot.wheel.Turn { by: .Some(9), fine: 40 }, scoot.wheel.Turn {}] }) }
+            assert e.g.hear(mut e.w) == "" && e.g.times(p, 4) == 1 && e.g.times(p, 8) == (if i % 3 == 2 { 1 } else { 0 })
+        }
+    }
+    // What is left of one is forgotten when the fingers are lifted.
+    e.w.scroll(9, 0.0, 10.0)
+    e.w.roll(9, scoot.wheel.Wheel { turns: [scoot.wheel.Turn { stop: true }, scoot.wheel.Turn {}] })
+    e.w.scroll(9, 0.0, 5.0)
+    assert e.g.hear(mut e.w) == "" && e.g.times(p, 8) == 0
+    // And when the pointer goes elsewhere.
+    e.w.scroll(9, 0.0, 9.0)
+    let (x, y) = (e.w.seat.x, e.w.seat.y)
+    e.w.point(9, 0.0, 0.0)
+    e.w.point(9, x, y)
+    e.w.scroll(9, 0.0, 5.0)
+    assert e.g.hear(mut e.w) == "" && e.g.times(p, 0) == 1 && e.g.times(p, 8) == 0
+}
+
+test "a wheel's frame reaches each pointer in the words of its version" {
+    let e = up()
+    e.w.point(1, 40.0, 40.0)
+    // A pointer of each version that has other words.
+    let all: Vec<(u32, Vec<u32>)> = [(5, [6, 8, 4, 4, 7, 5]), (7, [6, 8, 4, 4, 7, 5]), (8, [6, 9, 4, 4, 7, 5]), (9, [6, 10, 9, 4, 10, 4, 7, 5])]
+    let pointers: Vec<u32> = []
+    for one in all {
+        let seat = e.g.fresh()
+        scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, 14, b"wl_seat", one.0, seat)
+        e.g.say(mut e.w)
+        let p = e.g.fresh()
+        scoot.ask.wl_seat_get_pointer(mut e.g.out, seat, p)
+        e.g.say(mut e.w)
+        pointers.push(p)
+    }
+    let _ = e.g.hear(mut e.w)
+    // Two clicks across, and down a little and let go: across comes first.
+    e.w.roll(9, scoot.wheel.Wheel { source: .Some(1), turns: [scoot.wheel.Turn { by: .Some(256), stop: true }, scoot.wheel.Turn { by: .Some(512), fine: 240 }] })
+    assert e.g.hear(mut e.w) == ""
+    for i in 0..all.len() {
+        let said = e.g.heard.filter { k => k.0 == pointers[i] }.map { k => k.1 }
+        assert said == all[i].1
+    }
+}
+
+test "a client's own pointer picture is only for its own windows" {
+    let e = up()
+    let s = e.surface()
+    scoot.ask.wl_pointer_set_cursor(mut e.g.out, POINTER, 0, s, 3, 4)
+    assert e.go() == "" && e.w.seat.cursor == ARROW
+    e.w.point(1, 40.0, 40.0)
+    // One it knew the last time the pointer was here.
+    scoot.ask.wl_pointer_set_cursor(mut e.g.out, POINTER, e.w.seat.entered - 1, s, 3, 4)
+    assert e.go() == "" && e.w.seat.cursor == ARROW
+    // A button that is held is as good as the number.
+    e.w.button(1, 0x110, true)
+    scoot.ask.wl_pointer_set_cursor(mut e.g.out, POINTER, 0, 0, 0, 0)
+    assert e.go() == "" && e.w.seat.cursor == .Hidden
+    e.w.button(1, 0x110, false)
+    scoot.ask.wl_pointer_set_cursor(mut e.g.out, POINTER, e.w.seat.entered, s, 3, 4)
+    assert e.go() == "" && e.w.seat.cursor == .Surface { spot: Spot { client: 0, surface: slot_of(e.w, e.g, s) }, x: 3, y: 4 }
+    scoot.ask.wl_surface_destroy(mut e.g.out, s)
+    assert e.go() == "" && e.w.seat.cursor == ARROW
+    scoot.ask.wl_pointer_set_cursor(mut e.g.out, POINTER, e.w.seat.entered, 0, 0, 0)
+    assert e.go() == "" && e.w.seat.cursor == .Hidden
+    e.w.point(1, 5.0, 5.0)
+    assert e.w.seat.cursor == ARROW
+    scoot.ask.wl_pointer_set_cursor(mut e.g.out, POINTER, 1, e.s, 0, 0)
+    assert e.verdict() == (POINTER, 0)
+}
+
+test "a bar changes the workspace when it commits, and sees it change" {
+    let e = up()
+    assert e.g.spaces.len() == 2 && e.g.spaces[0].active
+    let second = e.g.spaces[1].id
+    scoot.ask.ext_workspace_handle_v1_activate(mut e.g.out, second)
+    assert e.go() == "" && e.g.spaces[0].active
+    scoot.ask.ext_workspace_manager_v1_commit(mut e.g.out, SPACES)
+    assert e.go() == "" && e.g.spaces[1].active && e.w.stack.is_empty() && e.g.times(SPACES, 2) == 1
+    // Only once.
+    let _ = e.w.act(.FocusWorkspace { dir: .Up })
+    scoot.ask.ext_workspace_manager_v1_commit(mut e.g.out, SPACES)
+    assert e.go() == "" && e.g.spaces[0].active
+    scoot.ask.ext_workspace_manager_v1_stop(mut e.g.out, SPACES)
+    assert e.go() == "" && e.g.times(SPACES, 3) == 1 && e.w.clients[0].boards.is_empty()
+}
+
+test "a dock sees titles, and can focus, cover and close windows" {
+    let e = up()
+    scoot.ask.xdg_toplevel_set_title(mut e.g.out, e.top, b"one")
+    scoot.ask.xdg_toplevel_set_app_id(mut e.g.out, e.top, b"app")
+    assert e.go() == "" && e.g.tops.len() == 2 && e.g.tops.all({ t => t.title.view_of().eq("one") && t.app.view_of().eq("app") })
+    let (s, x, _) = e.g.open(mut e.w)
+    e.g.show(mut e.w, s, x, BIG)
+    assert e.go() == "" && e.g.tops.len() == 4 && e.w.focused() == .Some(1)
+    let dock = e.g.tops.find_index({ t => !t.plain }) ?? 0
+    let id = e.g.tops[dock].id
+    scoot.ask.zwlr_foreign_toplevel_handle_v1_activate(mut e.g.out, id, SEAT)
+    assert e.go() == "" && e.w.focused() == .Some(0) && e.g.tops[dock].state == 4
+    scoot.ask.zwlr_foreign_toplevel_handle_v1_set_fullscreen(mut e.g.out, id, 0)
+    assert e.go() == "" && e.g.tops[dock].state == 12
+    scoot.ask.zwlr_foreign_toplevel_handle_v1_unset_fullscreen(mut e.g.out, id)
+    scoot.ask.zwlr_foreign_toplevel_handle_v1_set_maximized(mut e.g.out, id)
+    assert e.go() == "" && e.g.tops[dock].state == 5
+    // What changes nothing is not told.
+    scoot.ask.zwlr_foreign_toplevel_handle_v1_set_maximized(mut e.g.out, id)
+    scoot.ask.zwlr_foreign_toplevel_handle_v1_unset_fullscreen(mut e.g.out, id)
+    assert e.go() == "" && e.g.times(e.top, 0) == 0
+    scoot.ask.zwlr_foreign_toplevel_handle_v1_close(mut e.g.out, id)
+    assert e.go() == "" && e.g.times(e.top, 1) == 1 && !e.g.tops[dock].closed
+    scoot.ask.xdg_toplevel_destroy(mut e.g.out, e.top)
+    assert e.go() == "" && e.g.tops[dock].closed
+    // Stopped, it hears of no new window.
+    scoot.ask.zwlr_foreign_toplevel_manager_v1_stop(mut e.g.out, DOCK)
+    scoot.ask.ext_foreign_toplevel_list_v1_stop(mut e.g.out, LIST)
+    let _ = e.g.open(mut e.w)
+    assert e.go() == "" && e.g.times(LIST, 0) == 0 && e.g.tops.count({ t => !t.closed }) == 2
+}
+
+test "a title is text and has an end" {
+    let e = up()
+    let long: Vec<u8> = []
+    for _ in 0..300 { long.push_str("é") }
+    scoot.ask.xdg_toplevel_set_title(mut e.g.out, e.top, long)
+    assert e.go() == "" && e.w.windows[0].title.len() == 512
+    long.push_byte('x')
+    let odd: Vec<u8> = ['x']
+    odd.push_bytes(long)
+    scoot.ask.xdg_toplevel_set_title(mut e.g.out, e.top, odd)
+    assert e.go() == "" && e.w.windows[0].title.len() == 511
+    scoot.ask.xdg_toplevel_set_title(mut e.g.out, e.top, b"a\xffb")
+    assert e.go() == "" && e.w.windows[0].title.view_of().eq("a\u{fffd}b")
+}
+
+test "a fractional scale is told in 120ths, and rounded up for the rest" {
+    let e = up()
+    let f = e.g.fresh()
+    scoot.ask.wp_fractional_scale_manager_v1_get_fractional_scale(mut e.g.out, FRACTIONS, f, e.s)
+    let z = f + 1
+    e.g.say(mut e.w)
+    scoot.ask.zxdg_output_manager_v1_get_xdg_output(mut e.g.out, SIZES, z, SCREEN)
+    assert e.go() == "" && e.g.heard.contains((f, 0, 120))
+    e.w.point(1, 300.0, 150.0)
+    e.w.set_scale(1, 180)
+    assert e.go() == "" && e.g.heard.contains((f, 0, 180)) && e.g.heard.contains((SCREEN, 3, 2)) && e.g.heard.contains((e.s, 2, 2))
+    // 400 / 1.5 is 266.7: windows get 267 and so do clients; 300 / 1.5 is 200.
+    assert e.w.logical(0) == (Extent { w: 267, h: 200 }) && e.g.heard.contains((z, 1, 267))
+    // The pointer stays on the same pixel.
+    assert e.w.seat.x == 200.0 && e.w.seat.y == 100.0
+    // 400 / 1.25 is 320, 300 / 1.75 is 171.4: up for windows, down for clients.
+    e.w.set_scale(1, 210)
+    assert e.w.logical(0).h == 172 && e.w.rounded(0).h == 171
+    // Once it is gone, the window may ask for another.
+    scoot.ask.wp_fractional_scale_v1_destroy(mut e.g.out, f)
+    assert e.go() == ""
+    let again = e.g.fresh()
+    scoot.ask.wp_fractional_scale_manager_v1_get_fractional_scale(mut e.g.out, FRACTIONS, again, e.s)
+    assert e.go() == "" && !e.w.clients[e.g.c].failed && e.g.heard.contains((again, 0, 210))
+}
+
+test "a dialog cannot be its own grandparent" {
+    let e = up()
+    let (_, _, second) = e.g.open(mut e.w)
+    scoot.ask.xdg_toplevel_set_parent(mut e.g.out, second, e.top)
+    assert e.go() == "" && e.w.windows[1].parent == e.w.windows[0].id
+    scoot.ask.xdg_toplevel_set_parent(mut e.g.out, e.top, second)
+    assert e.verdict() == (e.top, 1)
+}
+
+test "a region is what its steps make it, and never costs much" {
+    let r = Region {}
+    r.take(Step { rect: Rect.sized(0, 0, 10, 10), adds: true })
+    r.take(Step { rect: Rect.sized(4, 4, 2, 2), adds: false })
+    r.take(Step { rect: Rect.sized(5, 5, 1, 1), adds: true })
+    assert r.has(1.0, 1.0) && !r.has(4.5, 4.5) && r.has(5.0, 5.9) && !r.has(10.0, 1.0)
+    assert r.solid() == Rect.sized(5, 5, 1, 1)
+    for i in 0i64..5000 { r.take(Step { rect: Rect.sized(i, 0, 1, 1), adds: true }) }
+    assert r.steps.len() <= 32 && r.has(4999.0, 0.5) && r.has(0.0, 0.0)
+}
+
+test "damage joins what it cannot keep apart, and loses nothing" {
+    assert prove.flaw(verify.check(seed: 21, trials: 500) { mut t =>
+        let d = Damage {}
+        let all: Vec<Rect> = []
+        for _ in 0..t.pick(30) {
+            let r = Rect.sized(t.pick(50).to_i64(), t.pick(50).to_i64(), t.pick(9).to_i64(), t.pick(9).to_i64())
+            all.push(r)
+            d.add(r)
+        }
+        all.all({ r => is_kept(d, r) }) && d.n <= 8
+    }) == ""
+}
+
+/// Whether each pixel of `r` is in one of the rectangles.
+priv fn is_kept(d: Damage, r: Rect) -> bool {
+    for y in r.y0..r.y1 { for x in r.x0..r.x1 {
+        let found = false
+        for i in 0..d.n { if d.rects[i].covers(Rect.sized(x, y, 1, 1)) { found = true } }
+        if !found { return false }
+    } }
+    true
+}
+
+test "a thousand surfaces are fine, four thousand and more are not" {
+    let e = up()
+    let from = e.g.fresh()
+    for i in 0u32..1000 {
+        scoot.ask.wl_compositor_create_surface(mut e.g.out, COMPOSITOR, from + i * 2)
+        scoot.ask.wl_subcompositor_get_subsurface(mut e.g.out, SUBCOMPOSITOR, from + i * 2 + 1, from + i * 2, e.s)
+        scoot.ask.wl_surface_attach(mut e.g.out, from + i * 2, SMALL, 0, 0)
+        scoot.ask.wl_surface_commit(mut e.g.out, from + i * 2)
+    }
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == ""
+    for i in 0u32..3095 { scoot.ask.wl_compositor_create_surface(mut e.g.out, COMPOSITOR, from + 2000 + i) }
+    e.g.say(mut e.w)
+    assert !e.w.clients[0].failed
+    scoot.ask.wl_compositor_create_surface(mut e.g.out, COMPOSITOR, from + 5095)
+    assert e.verdict() == (1, 2)
+    e.w.part(0)
+    e.w.settle()
+    assert fault(e.w) == "" && e.w.stack.is_empty()
+}
+
+test "a client has only so many keyboards, and the house is full at some time" {
+    let f = stage()
+    for _ in 0..20 {
+        if f.w.clients[0].failed { break }
+        let k = f.g.fresh()
+        scoot.ask.wl_seat_get_keyboard(mut f.g.out, SEAT, k)
+        f.g.say(mut f.w)
+    }
+    assert f.w.clients[0].failed && f.w.clients[0].keyboards.len() == 8
+    // The house is full.
+    let w = World.new(10, 10)
+    for _ in 0..64 { assert w.join(1) != NONE }
+    assert w.join(1) == NONE
+    w.part(5)
+    assert w.join(1) == 5
+}
+
+test "a full house takes room from who has the most, but no window" {
+    let w = World.new(100, 100)
+    let g = greet(mut w, 60)
+    let _ = g.open(mut w)
+    for i in 0i32..63 { assert w.who_yields() == NONE && w.join(100 + i % 8) != NONE }
+    // Eight programs have eight each at most: none has too many.
+    assert w.join(9) == NONE && w.who_yields() == NONE
+    w.part(20)
+    w.part(21)
+    assert w.join(105) == 20 && w.who_yields() == NONE && w.join(105) == 21
+    assert w.who_yields() != NONE && w.clients[w.who_yields()].pid == 105
+    // With a window on each, all of them stay.
+    let v = World.new(100, 100)
+    for i in 0..64 { let h = greet(mut v, 60); let s = h.fresh(); if i != 7 { scoot.ask.wl_compositor_create_surface(mut h.out, COMPOSITOR, s); h.say(mut v) } }
+    assert v.who_yields() == 7
+    v.part(7)
+    assert v.who_yields() == NONE
+    let h = greet(mut v, 60)
+    scoot.ask.wl_compositor_create_surface(mut h.out, COMPOSITOR, h.fresh())
+    h.say(mut v)
+    assert v.who_yields() == NONE && v.join(3) == NONE
+}
+
+test "a window that draws its own frame has the ring's color in its corners, others do not" {
+    for asks in [true, false] {
+        let w = World.new(400, 300)
+        w.keymap = 7
+        let g = greet(mut w, 50)
+        let (s, x, top) = g.open(mut w)
+        if asks { scoot.ask.zxdg_decoration_manager_v1_get_toplevel_decoration(mut g.out, DECORATIONS, g.fresh(), top) }
+        g.show(mut w, s, x, BIG)
+        let pieces: Vec<Piece> = []
+        w.scene(0, mut pieces)
+        let corners: u64 = 0
+        for p in pieces { if p.color == w.look.active && p.whole.width() == 24 && p.whole.height() == 24 { corners += 1 } }
+        assert corners == if asks { 0 } else { 4 }
+    }
+}
+
+test "a surface hears the scale when it is made and when the whole number changes" {
+    let w = World.new(400, 300)
+    w.keymap = 7
+    let g = greet(mut w, 50)
+    let (s, _, _) = g.open(mut w)
+    assert g.times(s, 2) == 0
+    for step in [(150i64, 1u64), (180, 0), (300, 1), (120, 1)] {
+        w.set_scale(1, step.0)
+        w.settle()
+        assert g.hear(mut w) == ""
+        assert g.times(s, 2) == step.1
+    }
+    w.set_scale(1, 240)
+    let (late, _, _) = g.open(mut w)
+    assert g.hear(mut w) == "" && g.times(late, 2) == 1
+}
+
+test "a window has the icon it was given, from its next commit" {
+    let e = up()
+    let icon = e.g.fresh()
+    scoot.ask.xdg_toplevel_icon_manager_v1_create_icon(mut e.g.out, ICONS, icon)
+    scoot.ask.xdg_toplevel_icon_v1_set_name(mut e.g.out, icon, b"foot")
+    scoot.ask.xdg_toplevel_icon_manager_v1_set_icon(mut e.g.out, ICONS, e.top, icon)
+    e.g.say(mut e.w)
+    assert e.w.windows[0].icon.is_empty()
+    // It stays when the object goes.
+    scoot.ask.xdg_toplevel_icon_v1_destroy(mut e.g.out, icon)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    e.g.say(mut e.w)
+    assert e.w.windows[0].icon.view_of().eq("foot")
+    scoot.ask.xdg_toplevel_icon_manager_v1_set_icon(mut e.g.out, ICONS, e.top, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    e.g.say(mut e.w)
+    assert e.w.windows[0].icon.is_empty()
+}
+
+test "an icon is square, keeps its pictures, and does not change once given" {
+    for wrong in 0..4 {
+        let e = up()
+        let icon = e.g.fresh()
+        scoot.ask.xdg_toplevel_icon_manager_v1_create_icon(mut e.g.out, ICONS, icon)
+        match wrong {
+            0 => scoot.ask.xdg_toplevel_icon_v1_add_buffer(mut e.g.out, icon, SMALL, 1)
+            1 => {
+                scoot.ask.xdg_toplevel_icon_manager_v1_set_icon(mut e.g.out, ICONS, e.top, icon)
+                scoot.ask.xdg_toplevel_icon_v1_set_name(mut e.g.out, icon, b"late")
+            }
+            2 => {
+                scoot.ask.xdg_toplevel_icon_v1_add_buffer(mut e.g.out, icon, BIG, 1)
+                scoot.ask.wl_buffer_destroy(mut e.g.out, BIG)
+            }
+            _ => for _ in 0..33 { scoot.ask.xdg_toplevel_icon_v1_add_buffer(mut e.g.out, icon, BIG, 1) }
+        }
+        let codes = [(icon, 1u32), (icon, 2), (icon, 3), (1, 2)]
+        assert e.verdict() == codes[wrong]
+    }
+}
+
+test "a menu keeps the pointer from other clients" {
+    let e = up()
+    let other = greet(mut e.w, 51)
+    let (s, x, _) = other.open(mut e.w)
+    other.show(mut e.w, s, x, BIG)
+    let (mine, its) = (e.w.windows[0].slot, e.w.windows[1].slot)
+    let there = (its.x0.to_f64() + 20.0, its.y0.to_f64() + 20.0)
+    e.w.point(1, there.0, there.1)
+    assert e.w.seat.pointer.client == 1
+    e.w.point(2, mine.x0.to_f64() + 20.0, mine.y0.to_f64() + 20.0)
+    e.w.button(3, 0x110, true)
+    e.w.button(4, 0x110, false)
+    let _ = e.menu(e.w.clients[0].recent[1])
+    assert e.w.menu() == .Some(0)
+    e.w.point(5, there.0, there.1)
+    assert !e.w.seat.pointer.is_some()
+}
+
+test "nothing is said to a client after its error" {
+    let e = up()
+    e.w.point(1, 40.0, 40.0)
+    scoot.ask.wl_surface_frame(mut e.g.out, e.s, e.g.fresh())
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    e.g.say(mut e.w)
+    e.w.fail(0, 1, 3, "enough")
+    let n = e.w.clients[0].out.bytes.len()
+    e.w.point(2, 41.0, 41.0)
+    e.w.key(3, 30, true)
+    e.w.presented(4)
+    let _ = e.w.act(.ToggleFullscreen)
+    e.w.settle()
+    assert e.w.clients[0].out.bytes.len() == n
+}
+
+test "the nine edges are the protocol's" {
+    let names = [0u32, TOP, BOTTOM, LEFT, RIGHT, TOP | LEFT, BOTTOM | LEFT, TOP | RIGHT, BOTTOM | RIGHT]
+    for n in 0u32..9 { assert edges_of(n) == names[n] }
+}
+
+test "a crop inside a pixel takes all of that pixel" {
+    let e = up()
+    let v = e.g.fresh()
+    scoot.ask.wp_viewporter_get_viewport(mut e.g.out, VIEWPORTS, v, e.s)
+    // From 1.5 to 4.25, in 256ths.
+    scoot.ask.wp_viewport_set_source(mut e.g.out, v, 384, 384, 704, 704)
+    scoot.ask.wp_viewport_set_destination(mut e.g.out, v, 100, 100)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == ""
+    let pieces: Vec<Piece> = []
+    e.w.scene(0, mut pieces)
+    let from = Rect {}
+    for p in pieces { if p.spot.is_some() { from = p.from } }
+    assert from == (Rect { x0: 1, y0: 1, x1: 5, y1: 5 })
+}
+
+test "what a synchronized subsurface committed adds up until its parent's commit" {
+    let e = up()
+    let (s, _) = e.child()
+    let v = e.g.fresh()
+    scoot.ask.wp_viewporter_get_viewport(mut e.g.out, VIEWPORTS, v, s)
+    scoot.ask.wl_surface_attach(mut e.g.out, s, BIG, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    scoot.ask.wl_surface_set_buffer_scale(mut e.g.out, s, 2)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.w.size(0, slot_of(e.w, e.g, s)) == (Extent { w: 50, h: 50 })
+    scoot.ask.wp_viewport_set_source(mut e.g.out, v, 0, 0, 5120, 2560)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    scoot.ask.wl_surface_damage(mut e.g.out, s, 0, 0, 1, 1)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.w.size(0, slot_of(e.w, e.g, s)) == (Extent { w: 20, h: 10 })
+}
+
+test "a menu that was taken down is configured anew, and moves before it is up" {
+    let e = up()
+    e.w.point(1, 20.0, 20.0)
+    e.w.button(2, 0x110, true)
+    e.w.button(3, 0x110, false)
+    let (s, _, menu) = e.menu(e.w.clients[0].recent[1])
+    assert e.go() == "" && e.w.popups[0].phase is .Shown
+    scoot.ask.wl_surface_attach(mut e.g.out, s, 0, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    assert e.go() == "" && e.w.popups[0].phase is .New && e.g.times(menu, 0) == 0
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    assert e.go() == "" && e.w.popups[0].phase is .Asked && e.g.times(menu, 0) == 1
+    let q = e.g.fresh()
+    scoot.ask.xdg_wm_base_create_positioner(mut e.g.out, SHELL, q)
+    scoot.ask.xdg_positioner_set_size(mut e.g.out, q, 20, 20)
+    scoot.ask.xdg_positioner_set_anchor_rect(mut e.g.out, q, 0, 0, 1, 1)
+    scoot.ask.xdg_popup_reposition(mut e.g.out, menu, q, 43)
+    assert e.go() == "" && e.g.heard.contains((menu, 2, 43)) && e.g.times(menu, 0) == 1
+}
+
+test "a margin of less than nothing leaves windows the output, and settles" {
+    let e = up()
+    let (s, l) = e.bar(2, 20, 10, 0)
+    for (margin, top, high) in [(0i32, 10i32, 290i32), (-10, 0, 300), (-2_000_000_000, 0, 300), (290, 0, 0), (2_000_000_000, 0, 0)] {
+        scoot.ask.zwlr_layer_surface_v1_set_margin(mut e.g.out, l, margin, 0, 0, 0)
+        scoot.ask.wl_surface_commit(mut e.g.out, s)
+        assert e.go() == ""
+        let u = e.w.usable(0)
+        assert (u.x, u.y, u.w, u.h) == (0i32, top, 400i32, high)
+        // The next frame of the bar lays nothing out again.
+        scoot.ask.wl_surface_commit(mut e.g.out, s)
+        e.g.say(mut e.w)
+        arrange_layers(mut e.w)
+        assert !e.w.relayout
+        assert e.go() == ""
+    }
+}
+
+test "part of a click, and a wheel that is tilted, are told to those who have words for them" {
+    let e = up()
+    e.w.point(1, 40.0, 40.0)
+    let all: Vec<(u32, Vec<u32>)> = [(5, [4, 5]), (6, [6, 4, 5]), (7, [6, 4, 5]), (8, [6, 9, 4, 5])]
+    let pointers: Vec<u32> = []
+    for one in all {
+        let seat = e.g.fresh()
+        scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, 14, b"wl_seat", one.0, seat)
+        e.g.say(mut e.w)
+        let p = e.g.fresh()
+        scoot.ask.wl_seat_get_pointer(mut e.g.out, seat, p)
+        e.g.say(mut e.w)
+        pointers.push(p)
+    }
+    let _ = e.g.hear(mut e.w)
+    e.w.roll(9, scoot.wheel.Wheel { source: .Some(scoot.wl_pointer.AXIS_SOURCE_WHEEL_TILT), turns: [scoot.wheel.Turn { by: .Some(256), fine: 60 }, scoot.wheel.Turn {}] })
+    assert e.g.hear(mut e.w) == ""
+    for i in 0..all.len() { assert e.g.heard.filter { k => k.0 == pointers[i] }.map { k => k.1 } == all[i].1 }
+}
+
+test "windows are counted by when they were last used, and those that never were by age" {
+    let e = up()
+    for _ in 0..3 { let (s, x, _) = e.g.open(mut e.w); e.g.show(mut e.w, s, x, SMALL) }
+    assert e.go() == ""
+    for (used, ranks) in [([4u64, 3, 2, 1], [0u64, 1, 2, 3]), ([1, 2, 3, 4], [3, 2, 1, 0]), ([0, 5, 0, 0], [1, 0, 2, 3])] {
+        for i in 0..4 { e.w.windows[i].used = used[i] }
+        for i in 0..4 { assert e.w.rank(i) == ranks[i] }
+    }
+}
+
+test "a bar that was clicked gives the keyboard back when it changes the workspace" {
+    let e = up()
+    let _ = e.bar(2, 30, 30, 2)
+    e.w.point(1, 20.0, 5.0)
+    e.w.button(1, 0x110, true)
+    e.w.button(1, 0x110, false)
+    assert e.go() == "" && e.w.seat.clicked != 0
+    scoot.ask.ext_workspace_handle_v1_activate(mut e.g.out, e.g.spaces[1].id)
+    scoot.ask.ext_workspace_manager_v1_commit(mut e.g.out, SPACES)
+    assert e.go() == "" && e.g.spaces[1].active && e.w.seat.clicked == 0
+}
+
+test "under a part that shows nothing, nothing is shown" {
+    let e = up()
+    let (s, _) = e.child()
+    let (below, deep) = (e.surface(), e.g.fresh())
+    scoot.ask.wl_subcompositor_get_subsurface(mut e.g.out, SUBCOMPOSITOR, deep, below, s)
+    let there = [false, true]
+    for shows in there {
+        scoot.ask.wl_surface_attach(mut e.g.out, below, SMALL, 0, 0)
+        scoot.ask.wl_surface_commit(mut e.g.out, below)
+        if shows { scoot.ask.wl_surface_attach(mut e.g.out, s, SMALL, 0, 0) }
+        scoot.ask.wl_surface_commit(mut e.g.out, s)
+        scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+        assert e.go() == ""
+        let pieces: Vec<Piece> = []
+        e.w.scene(0, mut pieces)
+        let at = Spot { client: 0, surface: slot_of(e.w, e.g, below) }
+        assert e.w.clients[0].surfaces[at.surface].buffer != NONE && pieces.any({ p => p.spot == at }) == shows
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn warm_part(mut w: World, child: u32, parent: u32, call: [u8], none: [u8], mut fds: Vec<i32>) {
+    // It asks when to draw next, then both commits.
+    w.request(0, child, 3, call, mut fds)
+    w.request(0, child, 6, none, mut fds)
+    w.request(0, parent, 6, none, mut fds)
+    w.settle()
+    w.presented(5)
+    w.clients[0].out.bytes.clear()
+}
+
+test "a part that changes with its window takes no memory" {
+    let e = up()
+    let (s, _) = e.child()
+    scoot.ask.wl_surface_attach(mut e.g.out, s, SMALL, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == ""
+    let (call, fds): (Vec<u8>, Vec<i32>) = ([], [])
+    call.push_u32_le(e.g.fresh())
+    for _ in 0..3 { e.w.request(0, s, 3, call, mut fds); e.w.request(0, s, 6, b"", mut fds); e.w.request(0, e.s, 6, b"", mut fds); e.w.settle(); e.w.presented(5); assert e.w.clients[0].out.bytes.len() > 0; e.w.clients[0].out.bytes.clear() }
+    warm_part(mut e.w, s, e.s, call, b"", mut fds)
+}
+
+test "an answer to an older size leaves the newer one to be answered" {
+    let e = up()
+    for _ in 0..2 { let _ = e.w.act(.ToggleFullscreen); e.w.settle() }
+    let waiting = e.w.clients[0].surfaces[e.slot()].asked.map { a => a.serial }
+    assert waiting.len() == 2
+    for serial in waiting { scoot.ask.xdg_surface_ack_configure(mut e.g.out, e.x, serial) }
+    assert e.verdict() == (0, 0)
+}
+
+test "a surface that is a window once more waits for its answer once more" {
+    let e = up()
+    scoot.ask.wl_surface_attach(mut e.g.out, e.s, 0, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == ""
+    // It answers, and is no window any more before it draws.
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == ""
+    scoot.ask.xdg_surface_ack_configure(mut e.g.out, e.x, last_asked(e.w, e.g, e.s))
+    scoot.ask.xdg_toplevel_destroy(mut e.g.out, e.top)
+    scoot.ask.xdg_surface_destroy(mut e.g.out, e.x)
+    assert e.go() == ""
+    let x = e.g.fresh()
+    scoot.ask.xdg_wm_base_get_xdg_surface(mut e.g.out, SHELL, x, e.s)
+    e.g.say(mut e.w)
+    scoot.ask.xdg_surface_get_toplevel(mut e.g.out, x, e.g.fresh())
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == ""
+    scoot.ask.wl_surface_attach(mut e.g.out, e.s, BIG, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.verdict() == (x, 3)
+}

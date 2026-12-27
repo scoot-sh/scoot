@@ -1,0 +1,55 @@
+/// The small parts: keys, the socket's path, guesses.
+namespace ipc
+
+test "a combination is read in any case and written in one" {
+    for pair in [("Return", "Return"), ("CTRL + Shift+t", "ctrl+shift+t"), ("logo+x", "super+x"), ("control+meta+cmd+alt+é", "ctrl+super+super+alt+é")] {
+        assert KeyCombo.parse(pair.0)?.show() == pair.1
+    }
+}
+
+priv fn combo_refusal(text: str) -> str {
+    try {
+        let _ = KeyCombo.parse(text)?
+        "taken"
+    } catch { Wrong { why, .. } => why }
+}
+
+test "a combination needs a key and modifiers that exist" {
+    assert combo_refusal("") == "key combination has no key" && combo_refusal("super+") == "key combination has no key"
+    assert combo_refusal("hyper+a") == "unknown modifier `hyper`" && combo_refusal("+a") == "unknown modifier ``"
+}
+
+priv fn as_bytes(s: Option<str>) -> Option<std.bytes.Bytes> {
+    let .Some(t) = s else { return .None }
+    let b = std.bytes.Bytes.new()
+    b.push_str(t)
+    .Some(b)
+}
+
+priv fn resolved(explicit: Option<str>, dir: Option<str>) -> str {
+    if resolve(as_bytes(explicit), as_bytes(dir)) is .Some(p) { std.text.from_utf8_lossy(p.view_of()) } else { "none" }
+}
+
+test "the socket is the one named, or the usual one, and an empty name is none" {
+    assert resolved(.Some("/a/b"), .Some("/run")) == "/a/b" && resolved(.Some(""), .Some("/run")) == "/run/scoot.sock"
+    assert resolved(.None, .Some("/run/")) == "/run/scoot.sock"
+    assert resolved(.None, .None) == "none" && resolved(.Some(""), .Some("")) == "none"
+}
+
+test "a wrong tag is placed behind it, but before one that is an array or an object" {
+    for (value, column) in [("7", 9u64), ("\"no\"", 12), ("[{}]", 8), ("{\"a\":1}", 8), ("{}", 8)] {
+        assert spot(std.bytes.of_str("{\"type\":${value},\"b\":2}"), "type", .Tag) == " at line 1 column ${column}"
+    }
+}
+
+test "a toast's bar is as full as its value says, and none where there is nothing to fill" {
+    for (value, max, full) in [(Option<u32>.Some(30), Option<u32>.Some(60), 50u32), (.Some(0), .Some(5), 0), (.Some(7), .Some(5), 100), (.Some(0xffff_ffff), .Some(0xffff_ffff), 100), (.Some(1), .Some(0), 0), (.Some(1), .None, 0), (.None, .Some(1), 0)] {
+        let t = Toast { source: "s", message: "m", value, max, position: .TopLeft, duration_ms: 1 }
+        assert t.percent() == full
+        assert t.bar() is .Some(_) == (value is .Some(_) && max is .Some(m) && m > 0)
+    }
+}
+
+test "toast places are known by both spellings" {
+    assert ToastPosition.parse("top_left") is .Some(.TopLeft) && ToastPosition.parse("bottom-right") is .Some(.BottomRight) && ToastPosition.parse("middle") is .None
+}

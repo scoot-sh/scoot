@@ -1,0 +1,64 @@
+/// When a bus is called again, and what its directory's watch says.
+namespace dbus
+
+test "a bus that is not there is waited for, not asked for" {
+    let p = Plan { watched: true }
+    assert p.failed(.Absent) is .None
+    p.watched = false
+    assert p.failed(.Absent) == .Some(30_000)
+}
+
+test "a socket no one listens on yet is tried again soon, then less" {
+    let p = Plan { watched: true }
+    let waits: Vec<u64> = []
+    for _ in 0..12 { waits.push(p.failed(.Refused) ?? 0) }
+    assert waits == [50, 100, 200, 400, 800, 1600, 3200, 6400, 12_800, 25_600, 30_000, 30_000]
+    p.appeared()
+    assert p.failed(.Refused) == .Some(50)
+    for _ in 0..12 { let _ = p.failed(.Busy) }
+    assert p.failed(.Busy) == .Some(5000)
+    let _ = p.failed(.Absent)
+    assert p.failed(.Busy) == .Some(50)
+}
+
+test "the third quick end has us leave the bus alone" {
+    let p = Plan { watched: true }
+    assert p.ended(10) == 0 && p.ended(4999) == 0 && p.ended(10) == 30_000
+    // Then each further one, until one lasts.
+    assert p.ended(10) == 30_000
+    assert p.ended(5000) == 0 && p.ended(10) == 0 && p.ended(10) == 0 && p.ended(10) == 30_000
+    p.appeared()
+    assert p.ended(10) == 0
+    // And the waits for one that refuses start over.
+    let _ = p.failed(.Refused)
+    let _ = p.ended(10_000)
+    assert p.failed(.Refused) == .Some(50)
+}
+
+/// One of inotify's events.
+priv fn event(mask: u32, name: str, room: u64) -> Vec<u8> {
+    let d = Vec.zeroed_u8(16 + room)
+    d.put_u32_le(4, mask)
+    d.put_u32_le(12, room.to_u32())
+    d.copy_from_str(16, name, 0, name.len())
+    d
+}
+
+test "the watch tells when the socket appears" {
+    assert scan(event(0x100, "bus", 16), b"bus") == .Appeared
+    assert scan(event(0x80, "bus", 3), b"bus") == .Appeared
+    assert scan(event(0x100, "bus2", 16), b"bus") == .Nothing && scan(event(0x100, "bu", 16), b"bus") == .Nothing
+    let two = event(0x100, "x", 16)
+    two.push_bytes(event(0x100, "bus", 16))
+    assert scan(two, b"bus") == .Appeared
+    two.push_bytes(event(0x8000, "", 0))
+    assert scan(two, b"bus") == .Gone
+    for mask in [0x400u32, 0x800, 0x2000] { assert scan(event(mask, "", 0), b"bus") == .Gone }
+    assert scan(event(0x4000, "", 0), b"bus") == .Appeared && scan(b"", b"bus") == .Nothing
+    // Cut short, it may have been it.
+    assert scan(event(0x100, "x", 16).view_range(0, 20), b"bus") == .Appeared && scan(b"abc", b"bus") == .Appeared
+}
+
+test "the directory of a socket" {
+    for (path, want) in [("/run/user/1000/bus", "/run/user/1000"), ("/bus", "/"), ("bus", "")] { assert directory(std.bytes.of_str(path)).eq(want) }
+}

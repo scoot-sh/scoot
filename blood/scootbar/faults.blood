@@ -1,0 +1,37 @@
+/// How often the bar says that something failed: each kind once a second at
+/// most, with how many it kept to itself. A kind that fails fast hides no other.
+namespace scootbar.faults
+
+@derive(Copy, Eq)
+pub enum Fault {
+    /// A click or a scroll on a module.
+    Action
+    /// A row of a popup.
+    Row
+    /// Something open cannot be drawn.
+    Draw
+    Tip
+    /// A popup that a click asked for.
+    Open
+}
+
+const PAUSE: u64 = 1_000_000_000
+
+@derive(Copy)
+priv struct Told { last: Option<u64> = .None, unsaid: u64 = 0 }
+
+pub struct Faults { priv told: [Told; 5] = [Told {}; 5] }
+
+pub fn Faults.new() -> Faults { Faults {} }
+
+/// Whether to say one that happened `now`: if so, how many were left unsaid.
+pub fn Faults.tell(mut f: Faults, fault: Fault, now: u64) -> Option<u64> {
+    let i: u64 = match fault { .Action => 0, .Row => 1, .Draw => 2, .Tip => 3, .Open => 4 }
+    let t = f.told[i]
+    if t.last is .Some(last) && now < last + PAUSE {
+        f.told[i].unsaid = t.unsaid + 1
+        return .None
+    }
+    f.told[i] = Told { last: .Some(now) }
+    .Some(t.unsaid)
+}

@@ -1,0 +1,117 @@
+namespace scootlaunch
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.sys.Process, std.os.Libc } {
+    scootkit.base.keep_std()
+    // Or a reader that has gone would end us with a signal.
+    std.sys.Process.ignore_sigpipe()
+    let words: Vec<str> = []
+    for a in std.os.args_bytes() {
+        let word = std.text.from_utf8_slice(a.view_of()) catch { std.Malformed { .. } => { warn("an argument is not UTF-8"); return 2 } }
+        words.push(word)
+    }
+    if provide { scootkit.sys.Sys } { scootkit.reach.helped(words) } is .Some(code) { return code }
+    let ask = args.read(words) catch { args.Wrong { why } => { warn(why); return 2 } }
+    provide { scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire } {
+        scootkit.sys.small_pages()
+        match move ask {
+            .Help => say(std.bytes.of_str("${help.HELP}\n"))
+            .Version => say(std.bytes.of_str("scootlaunch ${scootkit.version.VERSION}\n"))
+            .Do(a) => match a.command() {
+                .Some(.List) => list(a, .None)
+                .Some(.Query) => list(a, a.value(.Query))
+                .Some(.Check) => check(a.value(.Config))
+                .Some(.RunId) => run(a)
+                .Some(.Looks) => looks.open(a)
+                .Some(.LooksMsg) => looks.send(a.value(.LooksMsg) ?? "")
+                .Some(.Switcher) => switcher.open(a)
+                _ => panel.open(a)
+            }
+        }
+    }
+}
+
+priv fn warn(why: str) needs { std.sys.Stdio } { std.sys.Stdio.write_err_bytes(std.bytes.of_str("scootlaunch: ${why}\n")) ?? () }
+
+/// Writes all at once, to standard output unless told otherwise. A reader that has gone is no fault of ours.
+fn say(text: [u8], to: i32 = 1) -> u8 needs { std.os.Libc } {
+    let at: u64 = 0
+    while at < text.len() {
+        let n: i64 = std.os.Libc.write(to, text[at..]) catch { std.os.Errno { code } => {
+            if code == std.os.EINTR { continue }
+            if code == std.os.EPIPE { return 0 }
+            std.os.write_stderr(std.bytes.of_str("scootlaunch: cannot write output: ${files.told(code)}\n"))
+            return 1
+        } }
+        at += n.to_u64()
+    }
+    0
+}
+
+/// For so long a window may be late, once for each disk that does not answer.
+const FAR_MS: u64 = 500
+
+/// The entries, or those a text finds, best first.
+priv fn list(a: args.Args, query: Option<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
+    let places = files.Places.of(a.has(.Lenient))
+    let reach = scootkit.reach.patient(FAR_MS)
+    for n in places.leave_silent(mut reach) { warn(n) }
+    let ix = files.index(places)
+    for n in ix.notes { warn(n) }
+    say(listed(ix, a, query, start.past(places.state)))
+}
+
+fn listed(ix: files.Index, a: args.Args, query: Option<str>, past: history.History) -> Vec<u8> needs { std.sys.Clock } {
+    let order: Vec<u64> = []
+    if query is .Some(q) {
+        let table = rank.Table.of(ix.entries, past, now())
+        let f = rank.Finder.new()
+        f.find(std.bytes.of_str(q), table)
+        order = f.entries(table)
+    } else { for i in 0..ix.entries.len() { order.push(i) } }
+    let out: Vec<u8> = []
+    let json = a.has(.Json)
+    if json { out.push_str("[") }
+    for i in order {
+        if ix.entries[i].hidden is .Some(_) && !a.has(.All) { continue }
+        if !json { ix.entries[i].line(mut out); continue }
+        if out.len() > 1 { out.push_str(",") }
+        ix.entries[i].json(mut out)
+    }
+    if json { out.push_str("]\n") }
+    out
+}
+
+/// Reads the config and says what is wrong with it.
+priv fn check(said: Option<str>) -> u8 needs { scootkit.sys.Sys, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc } {
+    let reach = scootkit.reach.patient(FAR_MS)
+    let (config, path, there) = files.settings(said, mut reach) catch { files.Unread { why, .. } => { warn(why); return 1 } }
+    if !there { return say(std.bytes.of_str("${path}: no config, built-in defaults apply\n")) }
+    let loaded = look.Loaded { look: look.Look {} }
+    loaded.effects(config.effects, path)
+    for n in loaded.notes { warn(n) }
+    say(std.bytes.of_str("${path}: valid\n"))
+}
+
+/// Starts what `--run-id` names, and says how that went.
+priv fn run(a: args.Args) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    let places = files.Places.of(a.has(.Lenient))
+    let reach = scootkit.reach.patient(FAR_MS)
+    for n in places.leave_silent(mut reach) { warn(n) }
+    let ix = files.index(places)
+    for n in ix.notes { warn(n) }
+    let disks = scootkit.disks.with(reach)
+    let no = try {
+        let c = choose.choose(ix.entries, a.value(.RunId) ?? "", a.value(.Action))?
+        let r = try {
+            let j = start.Job.entry(ix.entries[c.entry], c.action)
+            j.leave_silent(mut disks)?
+            j.start("")?
+        } catch { start.Failed { why } => fail choose.No { code: "launch-failed", why } }
+        let _ = start.remember(places.state, r.key, now())
+        return say(std.bytes.of_str(r.json()))
+    } catch { choose.No { code, why } => choose.No { code, why } }
+    let _ = say(std.bytes.of_str(no.json()))
+    1
+}
+
+priv fn now() -> u64 needs { std.sys.Clock } { std.sys.Clock.wall().ns.to_u64() / 1_000_000_000 }

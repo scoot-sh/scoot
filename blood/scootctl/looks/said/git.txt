@@ -1,0 +1,96 @@
+$ install https://h.test/far
+! scoot: cannot install from a git URL: no `git` on PATH (install git, or clone the repository yourself and run `scoot look install DIRECTORY`)
+= 1
+% git case "$*" in --version) echo 'git version 2.40.1';; *' clone '*) ;; *ls-tree*) printf '100644 blob 1111111111111111111111111111111111111111     500\tlook.toml\0';; *cat-file*) sed 's/"one"/"far"/' looks/one/look.toml;; esac
+$ install https://h.test/far.git
+installed: far
+! cloning https://h.test/far.git (depth 1)
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbar` found: bar fragment unchecked
+< cat told; cat me/data/scoot/installed-looks/far/look.toml | head -2; ls tmp; : > told
+git --version
+git --no-replace-objects -c protocol.allow=never -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.askPass= -c credential.helper= -c transfer.fsckObjects=true -c http.followRedirects=false -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 -c submodule.recurse=false -c gc.auto=0 -c protocol.https.allow=always -c protocol.ssh.allow=always clone --quiet --bare --depth 1 --single-branch --no-tags --no-recurse-submodules --template= -- https://h.test/far.git @/tmp/scoot-look-clone.N/repo
+git --no-replace-objects -c protocol.allow=never -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.askPass= -c credential.helper= -c transfer.fsckObjects=true -c http.followRedirects=false -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 -c submodule.recurse=false -c gc.auto=0 -c protocol.https.allow=always -c protocol.ssh.allow=always --git-dir=@/tmp/scoot-look-clone.N/repo ls-tree -r -z -l --full-tree HEAD
+git --no-replace-objects -c protocol.allow=never -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.askPass= -c credential.helper= -c transfer.fsckObjects=true -c http.followRedirects=false -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 -c submodule.recurse=false -c gc.auto=0 -c protocol.https.allow=always -c protocol.ssh.allow=always --git-dir=@/tmp/scoot-look-clone.N/repo cat-file blob 1111111111111111111111111111111111111111
+schema = 1
+name = "far"
+< rm -r me/data/scoot/installed-looks/far
+$ install ssh://git@h.test/far.git --json
+{
+  "dir": "@/me/data/scoot/installed-looks/far",
+  "dropped": [],
+  "fetched": null,
+  "installed": "far",
+  "kept": [],
+  "notes": [
+    "no `fc-match` on PATH: font files unchecked",
+    "no `fc-match` on PATH: font files unchecked",
+    "no `fc-match` on PATH: font files unchecked",
+    "no `scootbar` found: bar fragment unchecked"
+  ]
+}
+! cloning ssh://h.test/far.git (depth 1)
+< tail -n 1 told | sed "s/.* -c //"; grep -o "ssh://.*" told; : > told
+protocol.ssh.allow=always --git-dir=@/tmp/scoot-look-clone.N/repo cat-file blob 1111111111111111111111111111111111111111
+ssh://git@h.test/far.git @/tmp/scoot-look-clone.N/repo
+% git case "$*" in --version) echo 'git version 2.40.1';; *' clone '*) ;; *ls-tree*) printf '120000 blob 1111111111111111111111111111111111111111     500\tlook.toml\0';; *cat-file*) sed 's/"one"/"far"/' looks/one/look.toml;; esac
+$ install https://h.test/far
+! cloning https://h.test/far (depth 1)
+! scoot: https://h.test/far: refused: look.toml is a symlink: installed looks carry regular files only
+= 1
+% git case "$*" in --version) echo 'git version 2.40.1';; *' clone '*) ;; *ls-tree*) printf '100644 blob 1111111111111111111111111111111111111111     500\trun.sh\0';; *cat-file*) sed 's/"one"/"far"/' looks/one/look.toml;; esac
+$ install https://h.test/far
+! cloning https://h.test/far (depth 1)
+! scoot: https://h.test/far: refused: run.sh is not a file a look uses (only look.toml, preview.png, image wallpapers, fonts/*.ttf|otf, the six apps/ leaves, LICENSE*, COPYING*, README.md install)
+= 1
+% git case "$*" in --version) echo 'git version 2.40.1';; *' clone '*) ;; *ls-tree*) printf '100644 blob 1111111111111111111111111111111111111111     90000000\tlook.toml\0';; *cat-file*) sed 's/"one"/"far"/' looks/one/look.toml;; esac
+$ install https://h.test/far
+! cloning https://h.test/far (depth 1)
+! scoot: https://h.test/far: refused: look.toml is 90000000 bytes (over the 65536 byte cap)
+= 1
+% git case "$*" in --version) echo 'git version 2.40.1';; *' clone '*) ;; *ls-tree*) echo 'fatal: Not a valid object name HEAD' >&2; exit 128;; *cat-file*) sed 's/"one"/"far"/' looks/one/look.toml;; esac
+$ install https://h.test/far
+! cloning https://h.test/far (depth 1)
+! scoot: https://h.test/far: git failed (exit status: 128): fatal: Not a valid object name HEAD (an empty repository has no look to install)
+= 1
+% git echo 'git version 2.31.9'
+$ install https://h.test/far
+! cloning https://h.test/far (depth 1)
+! scoot: https://h.test/far: git 2.31 is too old: `scoot look install GIT-URL` needs git 2.32 or later (or clone the repository yourself and install the directory)
+= 1
+% git echo hello
+$ install https://h.test/far
+! cloning https://h.test/far (depth 1)
+! scoot: https://h.test/far: cannot tell which git this is (`git --version` said `hello`): needs git 2.32 or later
+= 1
+% git case "$*" in --version) echo 'git version 3.0';; *) echo 'fatal: no such host' >&2; exit 128;; esac
+$ install https://h.test/far --json
+! cloning https://h.test/far (depth 1)
+! scoot: https://h.test/far: git failed (exit status: 128): fatal: no such host
+= 1
+$ install git@h.test:far
+! scoot: refused: `git@h.test` is a git remote shorthand (host:path or a transport helper such as ext::): only https:// and ssh:// URLs install from git; spell a local path ./a:b
+= 1
+$ install aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:far
+! scoot: refused: `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...` is a git remote shorthand (host:path or a transport helper such as ext::): only https:// and ssh:// URLs install from git; spell a local path ./a:b
+= 1
+$ install aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:far
+! scoot: refused: `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` is a git remote shorthand (host:path or a transport helper such as ext::): only https:// and ssh:// URLs install from git; spell a local path ./a:b
+= 1
+< ls tmp; cut -c1-60 told
+git --version
+git --no-replace-objects -c protocol.allow=never -c core.hoo
+git --no-replace-objects -c protocol.allow=never -c core.hoo
+git --version
+git --no-replace-objects -c protocol.allow=never -c core.hoo
+git --no-replace-objects -c protocol.allow=never -c core.hoo
+git --version
+git --no-replace-objects -c protocol.allow=never -c core.hoo
+git --no-replace-objects -c protocol.allow=never -c core.hoo
+git --version
+git --no-replace-objects -c protocol.allow=never -c core.hoo
+git --no-replace-objects -c protocol.allow=never -c core.hoo
+git --version
+git --version
+git --version
+git --no-replace-objects -c protocol.allow=never -c core.hoo

@@ -1,0 +1,86 @@
+/// The command line, without a daemon.
+namespace scootbg
+
+priv fn read_words(line: str) -> Result<Command, Refused> needs { std.sys.Fs, std.os.Libc } {
+    let list: Vec<Vec<u8>> = []
+    for w in line.split(" ") { if w != "" { list.push(std.bytes.of_str(w)) } }
+    let words = Words.new(list)
+    try { read_command(mut words)? }
+}
+
+priv fn asked(line: str) -> str needs { std.sys.Fs, std.os.Libc } {
+    match read_words(line) {
+        .Ok(.Ask { request }) => request.line().trim_end().clone()
+        .Ok(.Help) => "help"
+        .Ok(.Version) => "version"
+        .Ok(.Daemon { profile, restore }) => "daemon ${profile} ${restore}"
+        .Ok(.Check) => "check"
+        .Ok(.Sample { max, .. }) => "sample ${max}"
+        .Ok(.Apply { profile, serve, .. }) => "apply ${profile} ${serve}"
+        .Err(e) => "no: ${e.why}"
+    }
+}
+
+test "a path loses what leads nowhere, and keeps the slash that says it is a folder" {
+    for (path, want) in [("/", "/"), ("//", "//"), ("/.", "/"), ("/a//b/./c", "/a/b/c"), ("/a/", "/a/"), ("//a", "//a"), ("///a/", "/a/")] { assert join_parts(path) == want }
+}
+
+test "the words mean what they say" {
+    provide { std.sys.Host, std.os.Libc } {
+        let cases: [(str, str); 19] = [
+            ("check-image --help", "help"), ("sample-image -h", "help"), ("query", "{\"protocol\":1,\"type\":\"query\"}"), ("--help", "help"), ("set --help", "help"), ("-V", "version"),
+            ("daemon", "daemon default true"), ("daemon --profile x --no-restore", "daemon x false"),
+            ("set #112233 --output A", "{\"protocol\":1,\"type\":\"set\",\"color\":\"#112233\",\"output\":\"A\"}"),
+            ("clear --workspace 3", "{\"protocol\":1,\"type\":\"clear-workspace\",\"workspace\":\"3\"}"),
+            ("set http://h/a.png", "{\"protocol\":1,\"type\":\"set\",\"image\":\"http://h/a.png\",\"mode\":\"fill\",\"fill\":\"#000000\",\"filter\":\"lanczos3\"}"),
+            ("set /tmp --every 5m", "{\"protocol\":1,\"type\":\"set\",\"directory\":\"/tmp\",\"every\":\"300s\",\"mode\":\"fill\",\"fill\":\"#000000\",\"filter\":\"lanczos3\"}"),
+            ("qurey", "no: unexpected `qurey`"), ("", "no: "), ("set", "no: "), ("set #11223", "no: "), ("query more", "no: unexpected"), ("set #112233 --outptu A", "no: "), ("daemon --profile a/b", "no: "),
+        ]
+        for (line, means) in cases {
+            let is = asked(line)
+            if !is.starts_with(means) { assert "${line}: ${is}" == means }
+        }
+    }
+}
+
+priv fn page(line: str) -> Option<Page> needs { std.sys.Fs, std.os.Libc } { if read_words(line) is .Ok(.Help { page }) { .Some(page) } else { .None } }
+
+test "help is for the command that was asked about" {
+    provide { std.sys.Host, std.os.Libc } {
+        for name in COMMANDS { assert page("help ${name}") == page_of(name) && page("${name} --help") == page_of(name) && page_of(name) is .Some(_) }
+        for line in ["help", "help help", "--help"] { assert page(line) == .Some(.All) }
+        assert page("help --json") == .Some(.Json) && page("set --help --json") == .Some(.Json)
+        assert page("help dance") is .None && page("help set clear") is .None
+    }
+}
+
+test "no words break it" {
+    let pool = ["set", "clear", "query", "daemon", "apply-config", "check-image", "sample-image", "--output", "--workspace", "--mode", "fit", "--fill", "#112233", "#12", "--transition", "wipe", "--every", "1m", "/tmp", "http://h/x", "--sha256", "--profile", "{}", "--help", "--json", "--shuffle", "--no-animate", "--max", "9", "--", "--angle", "nan", "é", "--glow"]
+    provide { std.sys.Host, std.os.Libc } {
+        assert prove.flaw(verify.check(seed: 91, trials: 5000) { mut t =>
+            let line = ""
+            for _ in 0..t.pick(7) { line.push(" ${pool[t.pick(pool.len())]}") }
+            asked(line) != "no: "
+        }) == ""
+    }
+}
+
+test "each flag reaches what it is for, and is wrong in its place" {
+    provide { std.sys.Host, std.os.Libc } {
+        let see = "(try `scootbg set --help`)"
+        let cases: [(str, str); 17] = [
+            ("daemon --no-restore --profile=x", "daemon x false"), ("daemon --profile x --profile y", "no: `--profile` given twice (try `scootbg daemon --help`)")
+            ("daemon --no-restore=x", "no: unexpected `--no-restore=x` for `daemon` (did you mean"), ("daemon --no-restore --help", "no: unexpected argument `--help` for `daemon`")
+            ("daemon --profile", "no: `--profile` needs a value (try `scootbg daemon --help`)"), ("apply-config --serve {} --profile q", "apply q true"), ("apply-config {}", "apply default false")
+            ("apply-config --serv {}", "no: unexpected argument `--serv` for `apply-config`"), ("apply-config {} {}", "no: unexpected argument `{}`")
+            ("clear --output A --workspace 3", "{\"protocol\":1,\"type\":\"clear-workspace\",\"output\":\"A\",\"workspace\":\"3\"}")
+            ("clear --output=", "{\"protocol\":1,\"type\":\"clear\",\"output\":\"\"}"), ("clear 3", "no: unexpected argument `3` for `clear`")
+            ("set --shuffle #112233", "no: `--shuffle` shuffles a slideshow"), ("set #112233 --no-animate", "no: `--no-animate` applies to an image"), ("set #112233 --fill #000 --fill #111", "no: `--fill` given twice ${see}")
+            ("set #112233 --every 5m", "no: `--every` rotates through a directory"), ("set --shufle x", "no: unexpected argument `--shufle` for `set`")
+        ]
+        for (line, means) in cases {
+            let is = asked(line)
+            if !is.starts_with(means) { assert "${line}: ${is}" == means }
+        }
+    }
+}

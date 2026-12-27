@@ -1,0 +1,56 @@
+/// What the compositor says on its standard error, and how much of it:
+/// `RUST_LOG`, as in the Rust version, since people have it in their units.
+/// Without it everything from `info` up is said. What ends the program is said
+/// by `main`, whatever this holds.
+namespace scoot.log
+
+@derive(Copy, Eq, Ord, Show)
+pub enum Level { Off, Error, Warn, Info, Debug, Trace }
+
+/// The part of the Rust version that would say what we do; a line in
+/// `RUST_LOG` is for all whose names begin with its own.
+priv const NAME: str = "scoot::compositor"
+
+priv fn level(word: str) -> Option<Level> {
+    match std.text.ascii_lower_str(word) {
+        "off" | "0" => .Some(.Off)
+        "error" | "1" => .Some(.Error)
+        "warn" | "2" => .Some(.Warn)
+        "info" | "3" => .Some(.Info)
+        "debug" | "4" => .Some(.Debug)
+        "trace" | "5" => .Some(.Trace)
+        _ => .None
+    }
+}
+
+/// The least that is still said. One word that means nothing and all of it is
+/// as if it were not there.
+pub fn least(asked: Option<str>) -> Level {
+    let .Some(all) = asked else { return .Info }
+    let (found, by): (Option<Level>, u64) = (.None, 0)
+    for x in std.text.split(all, ",") {
+        if x.is_empty() { continue }
+        // We are never inside what a line in brackets is for.
+        if x.contains("[") { continue }
+        let (name, at): (str, Level) = ("", .Trace)
+        if scootkit.words.find(x, "=") is .Some(i) {
+            name = x[0..i].clone()
+            at = level(x[i + 1..x.len()].clone()) ?? return .Info
+        } else if level(x) is .Some(l) { at = l } else { name = x.clone() }
+        for b in std.bytes.of_str(name) { if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' || b == '-' || b == ':') { return .Info } }
+        // The closest name decides, and of two alike the last.
+        if NAME.starts_with(name) && (found is .None || name.len() >= by) {
+            found = .Some(at)
+            by = name.len()
+        }
+    }
+    found ?? .Off
+}
+
+priv fn say(at: Level, text: str) needs { std.sys.Env, std.sys.Stdio } { if at <= least(std.sys.Env.var("RUST_LOG")) { std.sys.Stdio.eprintln("scoot: ${text}") } }
+
+pub fn error(text: str) needs { std.sys.Env, std.sys.Stdio } { say(.Error, text) }
+
+pub fn warn(text: str) needs { std.sys.Env, std.sys.Stdio } { say(.Warn, text) }
+
+pub fn info(text: str) needs { std.sys.Env, std.sys.Stdio } { say(.Info, text) }

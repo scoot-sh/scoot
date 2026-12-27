@@ -1,0 +1,113 @@
+/// Which layouts a window is told to draw in, and when it is told.
+namespace scoot.world
+
+priv const TILED: u64 = 0x0100_0000_0000_0002
+priv const PACKED: u64 = 0x0100_0000_0000_0004
+
+/// An `IN_FORMATS` of one word a layout: which of `codes` it goes with.
+priv fn blob(codes: [u32], kinds: [(u64, u64)]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for x in [1u32, 0, codes.len().to_u32(), 24, kinds.len().to_u32(), 24 + codes.len().to_u32() * 4] { out.push_u32_le(x) }
+    for c in codes { out.push_u32_le(c) }
+    for (mask, modifier) in kinds { out.push_u64_le(mask); out.push_u64_le(0); out.push_u64_le(modifier) }
+    out
+}
+
+priv fn table() -> Vec<Format> {
+    [Format { code: XRGB, modifier: LINEAR }, Format { code: XRGB, modifier: TILED }, Format { code: XRGB, modifier: IMPLIED }, Format { code: ARGB, modifier: LINEAR }, Format { code: ARGB, modifier: TILED }, Format { code: ARGB, modifier: PACKED }]
+}
+
+test "a plane is offered what it reads" {
+    let solid = blob([XRGB], [(1, LINEAR), (1, TILED)])
+    // What is see-through fills the screen as its solid twin.
+    assert steered(table(), solid, true, false, []) == [0u8, 0, 1, 0, 3, 0, 4, 0]
+    // A layout the card refused, and a card that takes none by name.
+    assert steered(table(), solid, true, false, [TILED]) == [0u8, 0, 3, 0]
+    assert steered(table(), solid, false, false, []) == [0u8, 0, 3, 0]
+    // A plane for what is see-through only.
+    let clear = blob([ARGB], [(1, TILED), (1, PACKED)])
+    assert steered(table(), clear, true, false, []).is_empty()
+    assert steered(table(), clear, true, true, []) == [4u8, 0, 5, 0]
+    // One that says nothing is asked for nothing.
+    assert steered(table(), [], true, true, []).is_empty()
+}
+
+priv struct Steered { e: Stage, a: (Spot, u64, u32), b: (Spot, u64, u32) }
+
+priv fn told(version: u32) -> Steered {
+    let e = stage()
+    e.w.menu.screen = 0x0000_0002_0000_00e2
+    let m = e.g.fresh()
+    scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, 43, b"zwp_linux_dmabuf_v1", version, m)
+    e.g.say(mut e.w)
+    let out: Vec<(Spot, u64, u32)> = []
+    for _ in 0..2 {
+        let s = e.surface()
+        let id = e.g.fresh()
+        scoot.ask.zwp_linux_dmabuf_v1_get_surface_feedback(mut e.g.out, m, id, s)
+        assert e.go() == ""
+        let slot = e.w.clients[e.g.c].table.get(s).slot
+        out.push((Spot { client: e.g.c, surface: slot }, e.w.clients[e.g.c].surfaces[slot].key, id))
+    }
+    Steered { e, a: out[0], b: out[1] }
+}
+
+/// The flags of the groups that both were told since the last look.
+priv fn Steered.both(mut t: Steered) -> (Vec<u32>, Vec<u32>) {
+    assert t.e.go() == ""
+    let (a, b): (Vec<u32>, Vec<u32>) = ([], [])
+    for h in t.e.g.heard { if h.1 == 6 { if h.0 == t.a.2 { a.push(h.2) } else if h.0 == t.b.2 { b.push(h.2) } } }
+    (a, b)
+}
+
+priv const S: u64 = 1_000_000_000
+
+test "a window that suits a screen is told so, once, and when it no longer does" {
+    for v in 4u32..7 {
+        let rest: u32 = if v < 6 { 0 } else { 2 }
+        let t = told(v)
+        let (a, b) = (t.a, t.b)
+        let o = t.e.w.outputs[0].id
+        t.e.w.steer(o, .Whole, a.0, a.1, [1, 0], S)
+        assert t.both() == ([1u32, rest], [])
+        t.e.w.steer(o, .Whole, a.0, a.1, [1, 0], 2 * S)
+        assert t.both().0.is_empty()
+        // A lock or a menu for a while does not count.
+        t.e.w.steer(o, .Whole, Spot {}, 0, [], 3 * S)
+        assert t.both().0.is_empty()
+        t.e.w.steer(o, .Whole, Spot {}, 0, [], 4 * S)
+        assert t.both().0 == [rest] && t.e.w.steers.is_empty()
+        // Another window takes the place at once.
+        t.e.w.steer(o, .Whole, a.0, a.1, [1, 0], 5 * S)
+        t.e.w.steer(o, .Whole, b.0, b.1, [1, 0], 5 * S)
+        assert t.both() == ([1u32, rest, rest], [1u32, rest])
+        // The screen reads no client's buffers any more.
+        t.e.w.unsteer_all(o)
+        assert t.both() == ([], [rest])
+    }
+}
+
+test "one that grows to cover the screen is told of the plane below only" {
+    let t = told(5)
+    let a = t.a
+    let o = t.e.w.outputs[0].id
+    t.e.w.steer(o, .Above, a.0, a.1, [2, 0], S)
+    assert t.both().0 == [1u32, 0]
+    t.e.w.steer(o, .Whole, a.0, a.1, [1, 0], S)
+    assert t.both().0 == [1u32, 0]
+    // What it was before goes without a word.
+    t.e.w.unsteer(o, .Above)
+    assert t.both().0.is_empty() && t.e.w.steers.len() == 1
+}
+
+test "who asks late is told, and a surface that is gone is nobody" {
+    let t = told(5)
+    let a = t.a
+    let o = t.e.w.outputs[0].id
+    t.e.w.steer(o, .Whole, a.0, a.1, [1, 0], S)
+    assert t.both().0 == [1u32, 0]
+    scoot.ask.zwp_linux_dmabuf_feedback_v1_destroy(mut t.e.g.out, a.2)
+    assert t.e.go() == "" && t.e.w.clients[a.0.client].asks.len() == 1
+    t.e.w.drop_asks(a.0.client, a.0.surface)
+    assert t.e.w.steers.is_empty()
+}

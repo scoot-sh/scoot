@@ -1,0 +1,17 @@
+namespace scoot.shade
+
+test "no shadow falls under the window itself, which may be see-through" {
+    let m = scoot.corner.Mask.new(10, 0, .Circular)
+    for style in [Style.Soft, .Deep] {
+        let c = Cast.new(style, 120, 10)
+        for flip in 0u32..4 {
+            let (w, h) = c.size(.Corner, flip)
+            // From the picture's outer corner to the window's inside.
+            let x = if flip & 1 != 0 { 0 } else { w - 1 }
+            let y = if flip & 2 != 0 { 0 } else { h - 1 }
+            assert c.share(m, .Corner, flip, x, y) == 0.0
+            // Beside the window it does.
+            assert c.share(m, .Corner, flip, if flip & 1 != 0 { w - c.beside } else { c.beside - 1 }, y) > 0.0
+        }
+    }
+}

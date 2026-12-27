@@ -1,0 +1,43 @@
+/// Reads lines, `Q` or `R` and then a request or a response, and prints for
+/// each `=` and the message encoded again, or `!` and why not.
+namespace ctl_probe
+
+pub fn main() needs { std.sys.Host } fails { std.sys.IoError } {
+    let input = std.sys.Stdio.read_all_bytes(1_073_741_824)?
+    let out = std.bytes.Bytes.new()
+    let line = std.bytes.Bytes.new()
+    let doc = std.json.Doc.new()
+    let from: u64 = 0
+    while from < input.len() {
+        let end = input.view_of().find_byte(from, input.len(), '\n')
+        let row = input.view_range(from, end)
+        let failed: Option<str> = try {
+            std.bytes.validate_utf8(row[1..])?
+            if row[0] == 'Q' {
+                let q = ipc.decode_request_with(mut doc, row[1..])?
+                ipc.encode_request_into(mut line, q)
+            } else {
+                let r = ipc.decode_response_with(mut doc, row[1..])?
+                ipc.encode_response_into(mut line, r)
+            }
+            .None
+        } catch {
+            ipc.Wrong { why } => .Some(why)
+            std.Malformed { .. } => .Some("not UTF-8")
+        }
+        if failed is .Some(why) {
+            out.push_byte('!')
+            out.push_str(why.replace("\n", " "))
+            out.push_byte('\n')
+        } else {
+            out.push_byte('=')
+            out.push_bytes(line.view_of())
+        }
+        if out.len() > 65_536 {
+            std.sys.Stdio.write_out(out.view_of())?
+            out.clear()
+        }
+        from = end + 1
+    }
+    std.sys.Stdio.write_out(out.view_of())?
+}

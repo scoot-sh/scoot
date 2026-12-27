@@ -133,7 +133,9 @@ let
   # `[bluetooth]` key in a build without it is refused at startup.
   appsProfile = desktopProfile.apps or { };
   appsScripts = appsProfile.scripts or { };
-  builtIn = feature: cfg.features == null || builtins.elem feature cfg.features;
+  builtIn =
+    feature:
+    cfg.features == null || cfg.package.hasEveryFeature or false || builtins.elem feature cfg.features;
 
   # A built-in layout entry is kept only when this build has the module it
   # names and, for `notifications`, when the profile defines the table
@@ -308,7 +310,7 @@ in
     {
       programs.scootbar = {
         finalPackage =
-          if cfg.package == null || cfg.features == null then
+          if cfg.package == null || cfg.features == null || cfg.package.hasEveryFeature or false then
             cfg.package
           else
             cfg.package.override {
@@ -332,7 +334,11 @@ in
           '';
         }
         {
-          assertion = cfg.features == null || cfg.package == null || cfg.package ? override;
+          assertion =
+            cfg.features == null
+            || cfg.package == null
+            || cfg.package ? override
+            || cfg.package.hasEveryFeature or false;
           message = ''
             programs.scootbar.features needs a package with `.override`
             (the flake's `scootbar`, which takes buildFeatures); the given
@@ -396,9 +402,11 @@ in
       # and only while no look layer covers the font (the bar-only layer
       # carries its own face, which a default in the file would shadow
       # per key at runtime; see the precedence note up top).
-      programs.scootbar.settings = lib.mkIf (cfg.features != [ ] && !barOnly.active) {
-        bar.font = lib.mkOverride 1600 fallbackFont;
-      };
+      programs.scootbar.settings =
+        lib.mkIf ((cfg.features != [ ] || cfg.package.hasEveryFeature or false) && !barOnly.active)
+          {
+            bar.font = lib.mkOverride 1600 fallbackFont;
+          };
     })
 
     # The bar-only Stylix layer (see `../lib/scootbar-stylix-layer.nix`):

@@ -1,0 +1,182 @@
+/// A look from somebody else, read out of a folder, a tar file or a repository
+/// and put nowhere yet. Only plain files that a look uses come in, so many and so
+/// large at most; the first thing that is anything else refuses all of it.
+namespace looks
+
+const ONLY: str = "installed looks carry regular files only"
+
+pub struct Parcel { pub files: Vec<scoot_look.File> = [], priv total: u64 = 0 }
+
+/// Whether a file may come in, by its name, and by the size it is said to have.
+pub fn Parcel.admit(p: Parcel, rel: str, size: u64) fails { scootctl.Failed } {
+    if scoot_look.path_problem(rel) is .Some(why) { fail no("refused: ${rel}: file: ${why}") }
+    if !belongs(rel) { fail unused(rel) }
+    if p.files.any({ f => f.name == rel }) { fail no("refused: ${rel} appears twice in the tarball") }
+    p.room(rel, size)?
+}
+
+pub fn Parcel.room(p: Parcel, rel: str, size: u64) fails { scootctl.Failed } {
+    if p.files.len() >= MOST_FILES { fail no("refused: more than ${MOST_FILES} files: ${rel} does not fit") }
+    if size > cap(rel) { fail no("refused: ${rel} is ${size} bytes (over the ${cap(rel)} byte cap)") }
+}
+
+pub fn Parcel.take(mut p: Parcel, rel: str, move bytes: Vec<u8>) fails { scootctl.Failed } {
+    p.total += bytes.len()
+    if p.total > MOST_BYTES { fail no("refused: the look is larger than ${MOST_BYTES} bytes in total") }
+    p.files.push(scoot_look.File { name: rel.clone(), bytes: move bytes })
+}
+
+pub fn unused(rel: str) -> scootctl.Failed { no("refused: ${rel} is not a file a look uses (only look.toml, preview.png, image wallpapers, fonts/*.ttf|otf, the six apps/ leaves, LICENSE*, COPYING*, README.md install)") }
+
+/// A plain file with one name, whole. What is checked is what was opened, so
+/// nothing put in its place meanwhile is read.
+pub fn read_single(path: str, most: u64) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } fails { scootctl.Failed } {
+    let kind = try { std.sys.Fs.lstat(path)?.kind } catch { std.sys.IoError { kind, .. } => fail no("cannot stat ${path}: ${kind.message()}") }
+    if kind is .Symlink { fail no("refused: ${path} is a symlink") }
+    if !(kind is .File) { fail no("refused: ${path} is not a regular file") }
+    let fd = std.sys.Fs.open(path, .ReadNonBlockNoFollow) catch { std.sys.IoError { kind, .. } => fail no("cannot read ${path}: ${kind.message()}") }
+    defer std.sys.Fs.close_quiet(fd)
+    let st = fd.fstat() catch { std.os.Errno { code } => fail no("cannot read ${path}: ${ipc.os_error(code)}") }
+    if std.sys.stat_mode(st) & 0xf000 != 0x8000 { fail no("refused: ${path} is not a regular file") }
+    if std.sys.stat_nlink(st) != 1 { fail no("refused: ${path} is a hard link: ${ONLY}") }
+    let out = std.bytes.Bytes.new()
+    while out.len() <= most {
+        let got = std.sys.Fs.read_some(fd, mut out) catch { std.sys.IoError { kind, .. } => fail no("cannot read ${path}: ${kind.message()}") }
+        if got == 0 { return out.view_of().to_vec() }
+    }
+    fail no("refused: ${path} is larger than ${most} bytes")
+}
+
+pub fn Parcel.of_folder(root: str) -> Parcel needs { std.sys.Fs, std.os.Libc } fails { scootctl.Failed } {
+    let p = Parcel {}
+    p.gather(root, "")?
+    p.files.sort_by({ x, y => std.text.cmp(x.name, y.name) })
+    p
+}
+
+priv fn Parcel.gather(mut p: Parcel, root: str, part: str) needs { std.sys.Fs, std.os.Libc } fails { scootctl.Failed } {
+    let folder = if part == "" { root.clone() } else { std.path.join(root, part[..part.len() - 1].clone()) }
+    let all = try { std.sys.Fs.list(folder)? } catch { std.sys.IoError { kind, .. } => fail no("cannot list ${folder}: ${kind.message()}") }
+    all.sort_by({ x, y => std.text.cmp(x.name, y.name) })
+    for e in all {
+        let rel = "${part}${e.name}".replace("\\", "/")
+        let path = std.path.join(folder, e.name)
+        let st = std.os.lstat(path) catch { std.os.Errno { code } => fail no("cannot stat ${path}: ${ipc.os_error(code)}") }
+        match std.sys.stat_mode(st) & 0xf000 {
+            0xa000 => fail no("refused: ${rel} is a symlink: ${ONLY}")
+            0x4000 => {
+                if part != "" || (rel != "fonts" && rel != "apps") { fail unused("${rel}/") }
+                p.gather(root, "${rel}/")?
+                continue
+            }
+            0x8000 => {}
+            _ => fail no("refused: ${rel} is not a regular file: ${ONLY}")
+        }
+        if std.sys.stat_nlink(st) != 1 { fail no("refused: ${rel} is a hard link: ${ONLY}") }
+        p.admit(rel, std.sys.stat_size(st).to_u64())?
+        p.take(rel, read_single(path, cap(rel))?)?
+    }
+}
+
+priv struct Member { name: str, kind: tar.Kind, bytes: Vec<u8> = [] }
+
+/// The look in a tar file. It is never unpacked: each member is judged by the
+/// name it would have, and one too large is refused before it is kept.
+pub fn Parcel.of_tar(path: str) -> Parcel needs { std.sys.Fs } fails { scootctl.Failed } {
+    // All it may hold, and what tar puts around that.
+    let bytes = try { std.sys.Fs.read_regular_bounded(path, MOST_BYTES + (4 << 20))? } catch { std.sys.IoError { kind, .. } => {
+        let size = try { std.sys.Fs.stat(path)?.len } catch { std.sys.IoError { .. } => 0 }
+        fail no(if size > MOST_BYTES { "refused: the look is larger than ${MOST_BYTES} bytes in total" } else { "cannot read ${path}: ${kind.message()}" })
+    } }
+    Parcel.unpack(bytes.view_of(), path)?
+}
+
+pub fn Parcel.unpack(bytes: [u8], path: str) -> Parcel fails { scootctl.Failed } {
+    if bytes.len() >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b { fail no("refused: ${path} is gzip-compressed: `export` writes plain .tar, install takes plain .tar") }
+    if bytes.len() < 262 || bytes[257..262] != b"ustar" { fail no("refused: ${path} is not a tarball: install takes a look directory or a plain .tar (`export` writes one)") }
+    let members: Vec<Member> = []
+    let inside = false
+    let r = tar.Reader.with_options(tar.Options.raw())
+    r.push(bytes)
+    r.finish()
+    try {
+        loop {
+            match r.next()? {
+                .Entry { header } => {
+                    inside = true
+                    // Room for the folders too; past that it is no look.
+                    if members.len() > 4 * MOST_FILES { fail no("refused: more than ${MOST_FILES} files: ${header.path} does not fit") }
+                    // The reader passes over two things: a folder that says it has
+                    // bytes, and a file whose name alone, by its slash, calls it one.
+                    let raw = r.buffer()[r.offset() - 512..r.offset()]
+                    let folder = header.kind is .Directory
+                    if folder && raw[156] == '5' && raw[124..136].any({ b => b != '0' && b != ' ' && b != 0 }) { fail no("cannot read the tarball: the folder ${header.path} says that it has bytes") }
+                    members.push(Member { name: header.path.replace("\\", "/"), kind: if folder && raw[156] != '5' { .Regular } else { header.kind } })
+                    if header.kind is .Regular && header.size > MOST_IMAGE { fail no("refused: ${header.path} is ${header.size} bytes (over the ${MOST_IMAGE} byte cap)") }
+                }
+                .Data { at, len } => {
+                    let last = members.len() - 1
+                    if members[last].kind is .Regular { members[last].bytes.push_bytes(r.buffer()[at..at + len]) }
+                }
+                .EntryEnd => inside = false
+                .End => break
+                .NeedMore => fail no("cannot read the tarball: it ends too soon")
+            }
+        }
+    } catch {
+        // Some leave out the empty blocks that end a tar file.
+        tar.Error.Truncated { .. } => if inside || bytes.len() % 512 != 0 { fail no("cannot read the tarball: it ends too soon") }
+        tar.Error.UnsupportedType { at, .. } => fail no("refused: ${name_at(bytes, at)} is not a regular file: ${ONLY}")
+        // Without this line the next would hide what was refused above.
+        scootctl.Failed { why } => fail no(why)
+        _ => fail no("cannot read the tarball: it is damaged")
+    }
+    let p = Parcel {}
+    let within = shared_folder(members)
+    for m in members {
+        let rel = plain_name(m.name)
+        if within != "" { rel = if rel.starts_with(within) { rel[within.len()..].clone() } else { rel } }
+        while within != "" && rel.starts_with("/") { rel = rel[1..].clone() }
+        if within != "" && rel == "" { continue }
+        match m.kind {
+            .Directory => {
+                if rel.ends_with("/") { rel = rel[..rel.len() - 1].clone() }
+                if rel != "" && rel != "." && rel != "fonts" && rel != "apps" { fail no("refused: ${rel}/ is not a directory a look uses (only fonts/ and apps/ install)") }
+                continue
+            }
+            .Symlink => fail no("refused: ${rel} is a symlink: ${ONLY}")
+            .Hardlink => fail no("refused: ${rel} is a hard link: ${ONLY}")
+            .Regular => {}
+        }
+        p.admit(rel, m.bytes.len())?
+        p.take(rel, m.bytes.clone())?
+    }
+    p.files.sort_by({ x, y => std.text.cmp(x.name, y.name) })
+    p
+}
+
+/// Tar writers like to begin a name with this, which means nothing.
+priv fn plain_name(name: str) -> str {
+    let out = name.clone()
+    while out.starts_with("./") { out = out[2..].clone() }
+    out
+}
+
+/// The one folder that all of it is in, with its slash; or nothing.
+priv fn shared_folder(members: Vec<Member>) -> str {
+    let one = ""
+    for m in members {
+        let name = plain_name(m.name)
+        let cut = scoot_look.find(name, "/") ?? 0
+        if cut == 0 || one != "" && name[..cut + 1] != one { return "" }
+        one = name[..cut + 1].clone()
+    }
+    one
+}
+
+/// The name in a header the reader does not take.
+priv fn name_at(bytes: [u8], at: u64) -> str {
+    if at + 512 > bytes.len() { return "a member" }
+    let end = bytes[at..at + 100].find_index({ b => b == 0 }) ?? 100
+    std.text.from_utf8_lossy(bytes[at..at + end])
+}

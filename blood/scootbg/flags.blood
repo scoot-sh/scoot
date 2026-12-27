@@ -1,0 +1,86 @@
+/// The flags of every command, read in one place. A command says which it has
+/// and is given what was typed; what is wrong is told in the order it stands.
+namespace scootbg
+
+@derive(Copy, Eq)
+pub enum Flag { Profile, NoRestore, Serve, Output, Workspace, Every, Shuffle, NoAnimate, Setting(Key) }
+
+/// What the daemon's own start gives itself; nobody else needs it.
+pub const SERVE: str = "--serve"
+
+const DAEMON: [Flag; 2] = [.Profile, .NoRestore]
+const APPLY: [Flag; 2] = [.Profile, .Serve]
+const CLEAR: [Flag; 2] = [.Output, .Workspace]
+const SET: [Flag; 16] = [
+    .Output, .Workspace, .Setting(.Mode), .Setting(.Fill), .Setting(.Filter), .Setting(.Sha256), .Every, .Setting(.Transition)
+    .Setting(.Duration), .Setting(.Easing), .Setting(.Angle), .Setting(.Position), .Setting(.Feather), .Setting(.Glow), .NoAnimate, .Shuffle
+]
+
+pub fn Flag.name(f: Flag) -> str {
+    match f {
+        .Profile => "--profile"
+        .NoRestore => "--no-restore"
+        .Serve => SERVE
+        .Output => "--output"
+        .Workspace => "--workspace"
+        .Every => "--every"
+        .Shuffle => "--shuffle"
+        .NoAnimate => "--no-animate"
+        .Setting(key) => "--${key.name()}"
+    }
+}
+
+/// Whether it stands alone, with no value after it.
+priv fn Flag.is_switch(f: Flag) -> bool { f is .NoRestore | .Serve | .Shuffle | .NoAnimate }
+
+/// What a mistyped word may be told it was meant for.
+priv fn hints(known: [Flag]) -> Vec<str> { [f.name() for f in known if f != .Serve && f != .Shuffle] }
+
+/// What the one word that is no flag is, if there may be one.
+@derive(Copy, Eq)
+pub enum Plain { No, Json, Target }
+
+/// What a command was given.
+pub struct Line {
+    pub plain: Option<str> = .None
+    flags: Vec<(Flag, str)> = []
+}
+
+pub fn Line.value(l: Line, flag: Flag) -> Option<str> {
+    for f in l.flags { if f.0 == flag { return .Some(f.1.clone()) } }
+    .None
+}
+
+pub fn Line.has(l: Line, flag: Flag) -> bool { l.flags.any({ f => f.0 == flag }) }
+
+/// The first word was `--help`: no fault, but the end of reading.
+pub struct Helped { page: Page }
+
+/// Reads the rest of `command`.
+pub fn read_flags(command: str, page: Page, known: [Flag], plain: Plain, mut w: Words) -> Line fails { Refused, Helped } {
+    let l = Line {}
+    let first = true
+    while w.next() is .Some(word) {
+        let may = plain != .No && l.plain is .None && !word.text.starts_with("-")
+        if word.broken {
+            fail if !may { stray(command, word.text, hints(known)) } else if plain == .Json { refuse("`${command}`: the JSON is not valid UTF-8") } else { no_utf8(word.text) }
+        }
+        if first && asks_help(word) { fail Helped { page: helped(command, page, mut w)? } }
+        first = false
+        let name = word.text[..std.bytes.of_str(word.text).find_index({ c => c == '=' }) ?? word.text.len()].clone()
+        let at = known.find_index({ f => f.name() == name && (!f.is_switch() || name == word.text) })
+        if at is .Some(i) {
+            let value = if known[i].is_switch() { "" } else if name != word.text { word.text[name.len() + 1..].clone() } else { w.after(name, command, known)? }
+            if l.has(known[i]) { fail refuse("`${name}` given twice (try `scootbg ${command} --help`)") }
+            l.flags.push((known[i], value))
+        } else if may { l.plain = .Some(word.text.clone()) } else { fail stray(command, word.text, hints(known)) }
+    }
+    l
+}
+
+/// The value that is the next word.
+priv fn Words.after(mut w: Words, flag: str, command: str, known: [Flag]) -> str fails { Refused } {
+    let .Some(next) = w.next() else { fail refuse("`${flag}` needs a value (try `scootbg ${command} --help`)") }
+    if next.broken { fail stray(command, next.text, hints(known)) }
+    next.text
+}

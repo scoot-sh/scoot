@@ -1,0 +1,251 @@
+/// Waiting against the kernel's own timelines, on a render node.
+namespace scoot.server
+
+/// A timeline of a client's own: its handle and a descriptor to hand over.
+priv fn timeline(device: i32) -> (u32, i32) needs { scoot.sys.Sys } {
+    let ask: [u8; 24] = [0; 24]
+    let _ = scoot.sys.Sys.ioctl(device, 0xc008_64bf, scoot.sys.address_of(ask)) ?? -1
+    let handle = std.bytes.load_u32_le(ask, 0)
+    let out: [u8; 24] = [0; 24]
+    std.bytes.store_u32_le_slice(mut out, 0, handle)
+    std.bytes.store_u32_le_slice(mut out, 8, 0xffff_ffff)
+    let _ = scoot.sys.Sys.ioctl(device, 0xc010_64c1, scoot.sys.address_of(out)) ?? -1
+    (handle, std.bytes.load_u32_le(out, 8).to_i32())
+}
+
+priv fn node() -> i32 needs { std.os.Libc } { try { std.os.into_raw(std.os.open("/dev/dri/renderD128", 2, 0)?) } catch { std.os.Errno { .. } => -1 } }
+
+/// Without such a device a test passes unplayed, which scripts/blood-test says; with
+/// SCOOT_TEST_ALL it fails.
+priv fn can_wait(device: i32) -> bool needs { std.os.Libc, std.sys.Env, scoot.sys.Sys, std.r#test.Asserts } {
+    if device >= 0 && scoot.sys.has_timelines(device) { return true }
+    scoot.sys.close(device)
+    if std.sys.Env.var("SCOOT_TEST_ALL") is .Some(_) { std.r#test.fail_msg("there is no GPU with timelines at /dev/dri/renderD128") }
+    false
+}
+
+/// A window whose first picture waits; the client's socket.
+priv fn waits(mut h: House, ready: i32, done: i32) -> i32 needs { Machine, std.Unsafe } fails { std.os.Errno } {
+    let pixels: Vec<u8> = []
+    for _ in 0..10_000 { pixels.push_u32_le(0xff123456) }
+    let (file, memory) = scoot.sys.shared(pixels)?
+    scoot.sys.close(memory)
+    let fd = h.call()?
+    let m = scoot.sys.Message.new()
+    let all = opening()
+    scoot.ask.wl_registry_bind(mut all, 2, 44, b"wp_linux_drm_syncobj_manager_v1", 1, 6)
+    tell(mut m, fd, all.bytes, 0, -1)
+    for (id, t) in [(7u32, ready), (8, done)] {
+        let o = scoot.wire.Out {}
+        scoot.ask.wp_linux_drm_syncobj_manager_v1_import_timeline(mut o, 6, id, 0)
+        tell(mut m, fd, o.bytes, 0, t)
+    }
+    plane(mut m, fd, 9, file, 0, 400)
+    scoot.sys.close(file)
+    let o = scoot.wire.Out {}
+    scoot.ask.zwp_linux_buffer_params_v1_create_immed(mut o, 9, 10, 100, 100, scoot.world.XRGB, 0)
+    scoot.ask.wl_compositor_create_surface(mut o, 3, 11)
+    scoot.ask.xdg_wm_base_get_xdg_surface(mut o, 4, 12, 11)
+    scoot.ask.xdg_surface_get_toplevel(mut o, 12, 13)
+    scoot.ask.wl_surface_commit(mut o, 11)
+    scoot.ask.wp_linux_drm_syncobj_manager_v1_get_surface(mut o, 6, 14, 11)
+    say(fd, o)
+    h.run()
+    let next = scoot.wire.Out {}
+    scoot.ask.xdg_surface_ack_configure(mut next, 12, h.server.world.clients[0].surfaces[0].asked[0].serial)
+    scoot.ask.wp_linux_drm_syncobj_surface_v1_set_acquire_point(mut next, 14, 7, 0, 5)
+    scoot.ask.wp_linux_drm_syncobj_surface_v1_set_release_point(mut next, 14, 8, 1, 7)
+    scoot.ask.wl_surface_attach(mut next, 11, 10, 0, 0)
+    scoot.ask.wl_surface_commit(mut next, 11)
+    say(fd, next)
+    h.run()
+    fd
+}
+
+test "a client's timeline is waited for without a pause, and told when we are done" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let theirs = node()
+        if !can_wait(theirs) { return }
+        let h = house()?
+        h.server.offer_images()
+        // The first is none, and is closed.
+        h.server.offer_points([scoot.sys.sealed_not(1)?, node(), node()])
+        assert h.server.world.explicit
+        let before = open_files()
+        // The kernel gives the lowest number that is free.
+        let (_, probe) = timeline(theirs)
+        let lowest = scoot.sys.take_timeline(h.server.fences.device, probe)
+        scoot.sys.drop_timeline(h.server.fences.device, lowest)
+        scoot.sys.close(probe)
+        for early in [true, false] {
+            let (ready, a) = timeline(theirs)
+            let (done, b) = timeline(theirs)
+            if early { assert scoot.sys.reach(theirs, ready, 6) }
+            let from = std.perf.now_ns()
+            let fd = waits(mut h, a, b)?
+            assert std.perf.now_ns() - from < 30_000_000_000
+            assert h.pixel(12, 12) == (if early { 0x123456 } else { 0x141419 })
+            // Before the point is not enough.
+            assert scoot.sys.reach(theirs, ready, if early { 7 } else { 4 })
+            h.run()
+            assert h.pixel(12, 12) == (if early { 0x123456 } else { 0x141419 })
+            if !early { assert scoot.sys.reach(theirs, ready, 5) }
+            h.run()
+            assert h.pixel(12, 12) == 0x123456 && h.server.fences.waits.is_empty()
+            let value = (1u64 << 32) + 7
+            assert !scoot.sys.has_reached(theirs, done, value)
+            let o = scoot.wire.Out {}
+            scoot.ask.wl_surface_attach(mut o, 11, 0, 0, 0)
+            scoot.ask.wl_surface_commit(mut o, 11)
+            say(fd, o)
+            h.run()
+            assert scoot.sys.has_reached(theirs, done, value) && !scoot.sys.has_reached(theirs, done, value + 1)
+            for x in [fd, a, b] { scoot.sys.close(x) }
+            for x in [ready, done] { scoot.sys.drop_timeline(theirs, x) }
+            assert h.is_clean(before)? == ""
+        }
+        // One that is never ready: its client may go, and nothing stays.
+        let (_, a) = timeline(theirs)
+        let (done, b) = timeline(theirs)
+        let fd = waits(mut h, a, b)?
+        assert h.server.fences.waits.len() == 1
+        for x in [fd, a, b] { scoot.sys.close(x) }
+        h.run()
+        assert scoot.sys.has_reached(theirs, done, 1 << 32) && h.is_clean(before)? == ""
+        // And what is no timeline is refused.
+        let bad = waits_not(mut h)?
+        assert bad == [101] && h.is_clean(before)? == ""
+        let (_, last) = timeline(theirs)
+        assert lowest != 0 && scoot.sys.take_timeline(h.server.fences.device, last) == lowest
+        scoot.sys.close(last)
+        scoot.sys.close(theirs)
+        h.close()
+    } }
+}
+
+priv fn waits_not(mut h: House) -> Vec<u32> needs { Machine, std.Unsafe } fails { std.os.Errno } {
+    let fd = h.call()?
+    let m = scoot.sys.Message.new()
+    let all = opening()
+    scoot.ask.wl_registry_bind(mut all, 2, 44, b"wp_linux_drm_syncobj_manager_v1", 1, 6)
+    tell(mut m, fd, all.bytes, 0, -1)
+    let file = scoot.sys.sealed_not(4096)?
+    let o = scoot.wire.Out {}
+    scoot.ask.wp_linux_drm_syncobj_manager_v1_import_timeline(mut o, 6, 7, 0)
+    tell(mut m, fd, o.bytes, 0, file)
+    scoot.sys.close(file)
+    h.run()
+    let said = codes(raw_heard(fd), 6)
+    scoot.sys.close(fd)
+    said
+}
+
+/// Asks `device`, and gives back the words as they were answered.
+priv fn asked(device: i32, request: u64, words: [u32]) -> Vec<u32> needs { scoot.sys.Sys } {
+    let bytes: [u8; 32] = [0; 32]
+    for i in 0..words.len() { std.bytes.store_u32_le_slice(mut bytes, i * 4, words[i]) }
+    assert (scoot.sys.Sys.ioctl(device, request, scoot.sys.address_of(bytes)) ?? -1) == 0
+    let out: Vec<u32> = []
+    for i in 0..words.len() { out.push(std.bytes.load_u32_le(bytes, i * 4)) }
+    out
+}
+
+/// Of vgem: a fence that nobody has signaled yet, the buffer it is about, and its file.
+priv fn undrawn(vgem: i32) -> (u32, i32, i32) needs { scoot.sys.Sys } {
+    let made = asked(vgem, 0xc020_64b2, [16, 16, 32, 0, 0, 0, 0, 0])
+    let fence = asked(vgem, 0xc010_6441, [made[4], 1, 0, 0])[2]
+    let buffer = asked(vgem, 0xc00c_642d, [made[4], 0x80002, 0])[2].to_i32()
+    (fence, buffer, asked(buffer, 0xc008_6202, [3, 0])[1].to_i32())
+}
+
+test "a client may draw in its buffer again once the drawing for the screen has read it, and not before" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Linker, scoot_gl.Loader.Live, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        // Of vkms and vgem ("sudo modprobe vkms vgem"), as in lane_tests.blood.
+        let .Some(card) = std.sys.Env.var("SCOOT_TEST_CARD") else { return }
+        let .Some(path) = std.sys.Env.var("SCOOT_TEST_VGEM") else { return }
+        let vgem = std.os.into_raw(std.os.open(path, 0x80002, 0)?)
+        let h = house()?
+        h.server.offer_points([node()])
+        let (device, g) = (h.server.fences.device, scoot.glass.Gpu.open_on(std.os.into_raw(std.os.open(card, 0x80002, 0)?))?)
+        let (fence, buffer, file) = undrawn(vgem)
+        let (handle, fd) = timeline(device)
+        g.keep_fence(file)
+        h.server.gpu = .Some(g)
+        h.server.world.signals.push((handle, 5))
+        h.server.mind_fences()
+        assert h.server.world.signals.is_empty() && !scoot.sys.has_reached(device, handle, 5)
+        let _ = asked(vgem, 0x4008_6442, [fence, 0])
+        assert scoot.sys.has_reached(device, handle, 5)
+        // It is drawn: the next is told at once.
+        h.server.world.signals.push((handle, 6))
+        h.server.mind_fences()
+        assert scoot.sys.has_reached(device, handle, 6)
+        if h.server.gpu.take() is .Some(g) { g.keep_fence(-1); g.close(); scoot.sys.close(g.card) }
+        for x in [buffer, fd, vgem] { scoot.sys.close(x) }
+        scoot.sys.drop_timeline(device, handle)
+        h.close()
+    } }
+}
+
+test "a point is not reached before the drawing that it waits for" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys } {
+        // vgem has fences that a test may signal ("sudo modprobe vgem").
+        let .Some(path) = std.sys.Env.var("SCOOT_TEST_VGEM") else { return }
+        let vgem = std.os.into_raw(std.os.open(path, 0x80002, 0)?)
+        let (device, before) = (node(), open_files())
+        let (fence, buffer, file) = undrawn(vgem)
+        let (handle, fd) = timeline(device)
+        assert !scoot.sys.is_drawn(file) && scoot.sys.reach_after(device, handle, 5, file)
+        assert !scoot.sys.has_reached(device, handle, 5)
+        let _ = asked(vgem, 0x4008_6442, [fence, 0])
+        assert scoot.sys.is_drawn(file) && scoot.sys.has_reached(device, handle, 5) && !scoot.sys.has_reached(device, handle, 6)
+        // No fence at all is told, for the caller to do it another way.
+        assert !scoot.sys.reach_after(device, handle, 7, buffer)
+        for x in [buffer, file, fd] { scoot.sys.close(x) }
+        scoot.sys.drop_timeline(device, handle)
+        assert open_files() == before
+        scoot.sys.close(device)
+        scoot.sys.close(vgem)
+    } }
+}
+
+test "a picture of several files waits for the last of them, in any order" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let h = house()?
+        // Pipes, which are "drawn" once something is written.
+        for order in [[0u64, 1], [1, 0]] {
+            let all: Vec<(i32, i32)> = []
+            for _ in 0..2 {
+                let ends: [u8; 8] = [0; 8]
+                let _ = scootkit.sys.Sys.pipe2(mut ends, 0x80000)?
+                all.push((std.bytes.load_u32_le(ends, 0).to_i32(), std.bytes.load_u32_le(ends, 4).to_i32()))
+            }
+            // The first lies in two planes.
+            h.server.world.asks.push(scoot.world.Ask { key: 77, until: .Drawn { fds: [all[0].0, all[1].0, all[0].0, -1] } })
+            h.run()
+            for i in 0..2 {
+                assert h.server.fences.waits.len() == 1 && h.server.fences.waits[0].key == 77
+                let _ = std.os.Libc.write(all[order[i]].1, b"x")?
+                h.run()
+            }
+            assert h.server.fences.waits.is_empty() && h.server.world.asks.is_empty()
+            for x in all { scoot.sys.close(x.0); scoot.sys.close(x.1) }
+        }
+        h.close()
+    } }
+}
+
+test "a point that waits for the GPU is reached with its fence, and no later point is" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys } {
+        let device = node()
+        if !can_wait(device) { return }
+        // A fence that is through: of a timeline that was made so.
+        let done = asked(device, 0xc008_64bf, [0, 1])[0]
+        let fence = asked(device, 0xc010_64c1, [done, 1, 0xffff_ffff, 0])[2].to_i32()
+        let (point, fd) = timeline(device)
+        assert fence >= 0 && scoot.sys.reach_after(device, point, 5, fence)
+        assert scoot.sys.has_reached(device, point, 5) && !scoot.sys.has_reached(device, point, 6)
+        for x in [done, point] { scoot.sys.drop_timeline(device, x) }
+        for x in [fence, fd, device] { scoot.sys.close(x) }
+    } }
+}

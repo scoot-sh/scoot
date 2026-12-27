@@ -1,0 +1,89 @@
+/// A disk that does not answer costs what is on it, and never the desktop.
+namespace scoot.server
+
+test "a config on a silent disk changes nothing, and is taken when the disk answers" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        for look in [false, true] {
+            let r = room("[layout]\ngap = 5\n")?
+            let dir = r.house.dir.clone()
+            r.house.server.path = .Some("${dir}/config.toml")
+            r.config("[layout]\ngap = 7\n")?
+            std.sys.Fs.make_dir_all("${dir}/state")?
+            r.house.server.state = .Some("${dir}/state")
+            r.house.server.far = scootkit.disks.with(scootkit.reach.returning(dir, if look { "${dir}/state" } else { "${dir}/config.toml" })?)
+            for _ in 0..2 {
+                let said = r.reload()
+                assert said.contains("its disk does not answer") && said.contains("keeping the running config") && r.house.server.options.layout.gap == 5
+            }
+            for _ in 0..2 { r.house.run() }
+            assert r.house.server.options.layout.gap == 5
+            std.sys.Fs.write("${dir}/played.back", b"")?
+            let until = std.sys.Clock.now() + 20_000_000_000
+            while r.house.server.options.layout.gap == 5 && std.sys.Clock.now() < until {
+                std.sys.Clock.sleep(std.time.millis(5))
+                r.house.run()
+            }
+            assert r.house.server.options.layout.gap == 7 && !r.house.server.far.waits()
+            // One waited, however often it was asked.
+            assert std.text.split(std.sys.Fs.read_text("${dir}/played.waits")?, "\n").len() == 2
+            // It answers from now on, and nothing is missed.
+            assert r.reload() == "|" && !r.house.server.far.waits() && !r.house.server.far.missed
+            r.close()
+        }
+    } }
+}
+
+test "a session begins without the settings on a silent disk" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("far") { d =>
+            std.sys.Fs.write("${d}/config.toml", b"[layout]\ngap = 7\n")?
+            std.sys.Fs.make_dir_all("${d}/state/scoot/look")?
+            std.sys.Fs.write("${d}/state/scoot/look/scoot.toml", b"[appearance]\nbackground_color = \"#ff0000\"\n")?
+            provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("XDG_STATE_HOME", "${d}/state")?) } {
+                for (at, gap, look) in [("none", 7i32, true), ("config.toml", 12, true), ("state", 7, false)] {
+                    let far = scootkit.disks.with(scootkit.reach.pretend("${d}/${at}", ""))
+                    let (sheet, _) = first_look(true, mut far)
+                    assert sheet is .Some(_) == look
+                    assert first_options(.Some("${d}/config.toml"), sheet, mut far)?.layout.gap == gap && far.missed == (at != "none")
+                }
+            }
+        }?
+    }
+}
+
+test "a keyboard without the user's own places is the same, and the environment stays" {
+    provide { std.sys.Host, scoot.keys.Xkb } {
+        let before = (std.sys.Env.var("HOME"), std.sys.Env.var("XDG_CONFIG_HOME"))
+        let (near, away) = (scoot.keys.Keyboard.open()?, scoot.keys.Keyboard.open_away()?)
+        assert near.text == away.text && !near.away && away.away && (std.sys.Env.var("HOME"), std.sys.Env.var("XDG_CONFIG_HOME")) == before && before.0 is .Some(_)
+    }
+}
+
+test "the user's own keymap comes when its disk answers and no key is down, and the locks stay" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let r = room("")?
+        let (caps, a) = (58u32, 30u32)
+        r.house.server.press(caps, true)
+        r.house.server.press(caps, false)
+        let mods = r.house.server.world.seat.mods
+        assert mods[2] == 2
+        // As if it had begun with another.
+        r.house.server.keyboard.text = "another"
+        r.house.server.keyboard.bare = true
+        let old = r.house.server.world.keymap
+        r.house.server.press(a, true)
+        r.house.run()
+        assert r.house.server.keyboard.bare && r.house.server.world.keymap == old
+        r.house.server.press(a, false)
+        r.house.run()
+        assert r.counts(7, [0, 99])[0] == 1
+        let s = r.house.server.keyboard
+        assert !s.bare && s.text != "another" && r.house.server.world.old_keymaps == [old] && r.house.server.world.keymap != old
+        assert r.house.server.world.keymap_size.to_u64() == s.text.len() + 1 && r.house.server.world.seat.mods == mods && s.lights() == 2
+        // The same again is no news.
+        r.house.server.keyboard.bare = true
+        r.house.run()
+        assert !r.house.server.keyboard.bare && r.house.server.world.old_keymaps == [old]
+        r.close()
+    } }
+}

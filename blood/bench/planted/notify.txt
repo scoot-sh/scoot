@@ -1,0 +1,585 @@
+<<<< scootnotify/desk.blood
+d.out.push(.Closed { id: c.id, reason })
+
+====
+if c.keep { d.out.push(.Closed { id: c.id, reason }) }
+
+>>>>
+
+<<<< scootnotify/desk.blood
+if e.open() { d.out.push(.Closed { id: e.id, reason }) }
+====
+d.out.push(.Closed { id: e.id, reason })
+>>>>
+
+<<<< scootnotify/desk.blood
+.Expired => 1, .Dismissed => 2
+====
+.Expired => 2, .Dismissed => 1
+>>>>
+
+<<<< scootnotify/desk.blood
+if open { let _ = d.past.try_remove(i) }
+    let id
+====
+let id
+>>>>
+
+<<<< scootnotify/desk.blood
+if !d.cards[i].resident { d.close(i, .Dismissed) }
+====
+d.close(i, .Dismissed)
+>>>>
+
+<<<< scootnotify/desk.blood
+c => c.note.urgency != .Critical
+====
+c => c.note.urgency == .Critical
+>>>>
+
+<<<< scootnotify/desk.blood
+.Until(t) if on => c.stay = .Held(t - std.num.min(t, at))
+====
+.Until(t) if on => c.stay = .Held(t)
+>>>>
+
+<<<< scootnotify/desk.blood
+d.busy[i].left -= 1000
+
+====
+>>>>
+
+<<<< scootnotify/desk.blood
+if expire == 0 { return .None }
+====
+if expire == 0 { return .Some(1) }
+>>>>
+
+<<<< scootnotify/ids.blood
+if i.next == 1 || i.next >= i.end { i.extend() }
+====
+if i.next == 1 || i.next > i.end { i.extend() }
+>>>>
+
+<<<< scootnotify/quiet.blood
+at <= now { q.choice = .None }
+====
+at < now { q.choice = .None }
+>>>>
+
+<<<< scootnotify/arrival.blood
+if !r.done(d) { return .None }
+
+====
+>>>>
+
+<<<< scootnotify/arrival.blood
+if a.actions.len() < MAX_ACTIONS {
+====
+if a.actions.len() <= MAX_ACTIONS {
+>>>>
+
+<<<< scootnotify/service.blood
+if o.told { continue }
+
+====
+>>>>
+
+<<<< scootnotify/service.blood
+s.settle_owed(mut c)
+                c.signal("", PATH, NAME, "NotificationClosed"
+====
+c.signal("", PATH, NAME, "NotificationClosed"
+>>>>
+
+<<<< scootnotify/service.blood
+if !o.told { give(mut c, o.to, o.id) }
+====
+give(mut c, o.to, o.id)
+>>>>
+
+<<<< scootnotify/service.blood
+if s.headless { s.desk.presented(id, now) }
+    if s.known
+====
+if s.known
+>>>>
+
+<<<< scootnotify/service.blood
+if s.wanted & INVOKE == 0
+====
+if s.wanted & CLOSE == 0
+>>>>
+
+<<<< scootnotify/request.blood
+n == 0 || n > 0xffff_ffff) { return
+====
+n > 0xffff_ffff) { return
+>>>>
+
+<<<< scootnotify/request.blood
+if all && !entry && app is .None { return .ClearAll }
+====
+if all { return .ClearAll }
+>>>>
+
+<<<< scootnotify/feed.blood
+f.tries += 1
+
+====
+>>>>
+
+<<<< scootnotify/feed.blood
+f.owes = f.owes || value || f.count != (Count {})
+====
+f.owes = f.owes || value
+>>>>
+
+<<<< scootnotify/feed.blood
+    if f.wire is .Waiting { f.wire = .Idle }
+    if f.wire is .Asking
+====
+    if f.wire is .Asking
+>>>>
+
+<<<< scootnotify/origin.blood
+lefts.contains(w.x)
+====
+lefts.contains(0)
+>>>>
+
+<<<< scootnotify/origin.blood
+if a && !b || a == b &&
+====
+if a == b &&
+>>>>
+
+<<<< scootnotify/origin.blood
+while at > 0 && stat[at - 1] != ')' { at -= 1 }
+====
+while at > 0 && stat[at - 1] != '(' { at -= 1 }
+>>>>
+
+<<<< scootnotify/words.blood
+n > (most - digit) / 10
+====
+n > most / 10
+>>>>
+
+<<<< scootnotify/words.blood
+"`msg dismiss` takes an id
+====
+"`msg dismiss` takes some id
+>>>>
+
+<<<< scootnotify/say.blood
+now.wall + t - std.num.min(t, now.at)
+====
+now.wall + t
+>>>>
+
+<<<< scootnotify/rules.blood
+v.keep = v.keep && r.history
+====
+v.keep = r.history
+>>>>
+
+<<<< scootnotify/rows.blood
+if start > 0 { while
+====
+if start > 9 { while
+>>>>
+
+<<<< scootnotify/rows.blood
+{ return (good ?? (if here == from { at } else { here }), true) }
+====
+{ return (good ?? here, true) }
+>>>>
+
+<<<< scootnotify/stack.blood
+std.num.max(top + std.num.max(at - top - IMAGE, 0) / 2, close.bottom() + 2)
+====
+top + std.num.max(at - top - IMAGE, 0) / 2
+>>>>
+
+<<<< scootnotify/stack.blood
+if c.critical { kept.push(c.clone()) } else if front.len() == 0
+====
+if front.len() == 0
+>>>>
+
+<<<< scootnotify/stack.blood
+if total > room { b.rect.w
+====
+if total > room + 99 { b.rect.w
+>>>>
+
+<<<< scootnotify/ages.blood
+if minutes >= 60
+====
+if minutes > 60
+>>>>
+
+<<<< scootnotify/tether.blood
+count >= map.columns { 0 }
+====
+count >= map.columns - 1 { 0 }
+>>>>
+
+<<<< scootnotify/drawer.blood
+.GroupClear(app) => .Some(.ForgetApp(app.clone()))
+====
+.GroupClear(app) => .Some(.ForgetAll)
+>>>>
+
+<<<< scootnotify/drawer.blood
+d.scroll = std.num.min(d.scroll, d.panel.reach())
+
+====
+>>>>
+
+<<<< scootnotify/drawer.blood
+    d.nav.keep(d.panel.lines())
+
+====
+>>>>
+
+<<<< scootnotify/drawer.blood
+d.rest = all % PER_PIXEL
+====
+d.rest = 0
+>>>>
+
+<<<< scootnotify/drawer.blood
+if d.nav.at is .Some(t) { d.scroll = d.panel.toward(t, d.scroll) }
+====
+{}
+>>>>
+
+<<<< scootnotify/nav.blood
+n.line = std.num.min(n.line, lines.len() - 1)
+====
+n.line = 0
+>>>>
+
+<<<< scootnotify/nav.blood
+.Some((to, lines[to].len() - 1))
+====
+.Some((to, 0))
+>>>>
+
+<<<< scootnotify/glide.blood
+s.dy = drawn[k].0 - r.rect.y
+====
+s.dy = old[k].rect.y - r.rect.y
+>>>>
+
+<<<< scootnotify/glide.blood
+if cleared.any({ c => c }) { now + g.length / 2 } else { now }
+====
+now
+>>>>
+
+<<<< scootnotify/glide.blood
+while g.ghosts.len() > MAX_GHOSTS { let _ = g.ghosts.try_remove(0) }
+====
+>>>>
+
+<<<< scootnotify/motion.blood
+            t.off = seen - e.to_f64() + held.to_f64()
+====
+            t.off = t.e.to_f64() - e.to_f64()
+>>>>
+
+<<<< scootnotify/motion.blood
+        if m.leavers[i].way is .Bell(_) { m.landed.push(m.leavers[i].id) }
+====
+>>>>
+
+<<<< scootnotify/motion.blood
+            if m.leavers[0].way is .Bell(_) { m.landed.push(m.leavers[0].id) }
+
+====
+>>>>
+
+<<<< scootnotify/motion.blood
+if low > high { off } else { std.num.clamp(off, low, high) }
+====
+off
+>>>>
+
+<<<< scootnotify/motion.blood
+if m.left { 0.0 - SLIDE } else { SLIDE }
+====
+SLIDE
+>>>>
+
+<<<< scootnotify/grip.blood
+priv const LATELY: u32 = 50
+====
+priv const LATELY: u32 = 5000
+>>>>
+
+<<<< scootnotify/grip.blood
+std.u32.wrapping_sub(released, last.time)
+====
+std.num.max(released, last.time) - last.time
+>>>>
+
+<<<< scootnotify/grip.blood
+&& by.abs() > SLOP
+====
+&& by.abs() >= SLOP
+>>>>
+
+<<<< scootnotify/panel.blood
+let down = y - p.window.y + scroll
+====
+let down = y - p.window.y
+>>>>
+
+<<<< scootnotify/feed.blood
+if now.unread == 0 { f.receipt = .None }
+====
+>>>>
+
+<<<< scootnotify/feed.blood
+let bells = f.owes || f.seeks
+====
+let bells = f.seeks
+>>>>
+
+<<<< scootnotify/bells.blood
+if r.w < 0 || r.h < 0 { .None } else { .Some(r) }
+====
+.Some(r)
+>>>>
+
+<<<< scootnotify/toast.blood
+std.num.min(v * 100 / m, 100)
+====
+(v * 100 / m)
+>>>>
+
+<<<< scootnotify/toast.blood
+if kind == "error" { return .Refused }
+====
+>>>>
+
+<<<< scootnotify/marker.blood
+if m.asking is .Some(_) && m.asking != spot { m.asking = .None }
+====
+>>>>
+
+<<<< scootnotify/marker.blood
+if m.asking is .Some(_) { return .None }
+    let .Some(.Card
+====
+let .Some(.Card
+>>>>
+
+<<<< scootnotify/paint.blood
+y - (h.em * 2.0).to_i64() > on.height { return }
+====
+y > on.height { return }
+>>>>
+
+<<<< scootnotify/paint.blood
+let y = lens.row(y)
+
+====
+let y = lens.row(y)
+    let _keep: Vec<u8> = [1]
+
+>>>>
+
+<<<< scootnotify/panel_paint.blood
+if y < 0 || y - (em * 2.0).to_i64() > on.height { if y < 0 - (em * 2.0).to_i64() || y > on.height + (em * 2.0).to_i64() { return } }
+====
+if y < 0 || y > on.height { return }
+>>>>
+
+<<<< scootui/draw/pieces.blood
+{ l.width == width && l.pixels.len() >=
+====
+{ l.pixels.len() >=
+>>>>
+
+<<<< scootui/draw/pieces.blood
+>= (width * rows * 4).to_u64() }
+====
+>= (width * l.height * 4).to_u64() }
+>>>>
+
+<<<< scootui/draw/text.blood  # what was not needed before is not read
+    t.files[file].fetch(letter.id)
+====
+>>>>
+
+<<<< scootui/draw/text.blood  # the italic is read each time
+    t.slanted = true
+====
+>>>>
+
+<<<< scootui/draw/lean.blood  # a font of any size stays open
+{ t.held() <= most && !t.turned() }
+====
+{ !t.turned() }
+>>>>
+
+<<<< scootui/draw/lean.blood  # a font that is another stays open
+{ t.held() <= most && !t.turned() }
+====
+{ t.held() <= most }
+>>>>
+
+<<<< scootui/draw/lean.blood  # the letters drawn are kept
+    t.forget()
+    scootui.draw.release.bytes(std.mem.take(mut t.coverage))
+====
+    scootui.draw.release.bytes(std.mem.take(mut t.coverage))
+>>>>
+
+<<<< scootui/draw/text.blood  # a weight is added twice
+        if t.has(weights[i]) { continue }
+====
+>>>>
+
+<<<< scootui/draw/font.blood  # only the first table is looked at
+if std.bytes.load_u32_be(entries, i * 16) == tag { return true }
+====
+return std.bytes.load_u32_be(entries, i * 16) == tag
+>>>>
+
+<<<< scootkit/sys_shared.blood  # nothing is filled
+priv const POPULATE_WRITE: i32 = 23
+====
+priv const POPULATE_WRITE: i32 = 0
+>>>>
+
+<<<< scootnotify/pane.blood
+    s.size_band(area.w, std.num.min(BAND, area.h))
+    let y = area.y
+====
+    let y = area.y
+>>>>
+
+<<<< scootnotify/pane.blood
+    s.pane.dirty = EVERYTHING
+    s.pane.stale = true
+}
+====
+    s.pane.stale = true
+}
+>>>>
+
+<<<< scootnotify/pane.blood
+    if !p.view.glide.on() { p.came = .None }
+====
+
+>>>>
+
+<<<< scootnotify/pane.blood
+        s.pane.stands = s.sh.stands_on(id)
+        s.pane.stale = true
+====
+        s.pane.stands = s.sh.stands_on(id)
+>>>>
+
+<<<< scootnotify/pane.blood
+s.pane.most - margin[0] - margin[2] - room[0]
+====
+s.pane.most - s.pane.place.margin[0] - s.pane.place.margin[2] - room[0]
+>>>>
+
+<<<< scootnotify/drawer.blood
+        if o != t { continue }
+        let (x, y)
+====
+        if o != t || o == t { continue }
+        let (x, y)
+>>>>
+
+<<<< scootnotify/screen.blood
+    // What was on its way is where it belongs at once.
+    s.dirty = EVERYTHING
+====
+
+>>>>
+
+<<<< scootnotify/screen.blood
+ && s.corner == .Some(s.c.corner) { return }
+====
+ { return }
+>>>>
+
+<<<< scootnotify/screen.blood
+s.refused = s.turned_away > AGAIN || s.sh.outputs.len() == 0
+====
+s.refused = true
+>>>>
+
+<<<< scootnotify/screen.blood  # clicks not given back
+    s.retake = true
+====
+>>>>
+
+<<<< scootnotify/screen.blood  # the wallpaper behind a stack held high is another place's
+s.frost.from(owed.x, owed.y + y - lens.y)
+====
+s.frost.from(owed.x, owed.y + y)
+>>>>
+
+<<<< scootnotify/screen.blood  # the frost goes the wrong way
+s.frost.from(owed.x, owed.y + y - lens.y)
+====
+s.frost.from(owed.x, owed.y + y + lens.y)
+>>>>
+
+<<<< scootnotify/config.blood  # the line is not said
+common.settings_line.placed(bytes, why, "config refused: ")
+====
+why
+>>>>
+
+<<<< scootui/surface.blood  # a picture that is still shown is drawn over
+        if !b.spent || b.busy { continue }
+====
+        if !b.spent { continue }
+>>>>
+
+<<<< scootui/surface.blood  # the memory put by is taken twice
+    sh.surfaces[n].spare = -1
+    sh.surfaces[n].spare_size = 0
+    if long >= size
+====
+    if long >= size
+>>>>
+
+<<<< scootui/asks.blood  # another size counts as a look at the last picture
+s.id == id && s.untaken != 0
+====
+s.id == id && s.frame != 0
+>>>>
+
+<<<< scootui/surface.blood  # what was looked at still counts as not taken
+    if sh.surfaces[n].untaken == frame { sh.surfaces[n].untaken = 0 }
+====
+>>>>
+
+<<<< scootkit/strict.blood  # half a character is taken from strangers
+, surrogates: .Reject
+====
+>>>>
+
+<<<< scootkit/strict.blood  # a nest may be one level deeper than in Rust
+max_depth: 127
+====
+max_depth: 128
+>>>>
+
+<<<< scootnotify/request.blood  # half a character is taken in a request
+scootkit.strict.read(line)
+====
+std.json.Doc.parse_bytes(line)
+>>>>

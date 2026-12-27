@@ -1,0 +1,56 @@
+/// How a popup comes and a toast goes: a short slide away from the bar and back.
+/// `scootkit.timing` says how: the settings `motion`, `motion-duration-ms` and `motion-bounce`.
+namespace scootbar.slide
+
+/// How far it slides, and the room its surface has for that, in logical pixels.
+const WAY: f64 = 12.0
+pub const ROOM: i64 = 16
+
+/// Where in its life a popup is.
+@derive(Copy, Eq)
+pub enum Life {
+    /// Not drawn yet.
+    New
+    Coming(u64)
+    Here
+    Going(u64)
+    /// It has gone all the way.
+    Gone
+}
+
+priv fn since(start: u64, now: u64) -> u64 { now - std.num.min(start, now) }
+
+/// It is drawn at `now`: what that makes of its life.
+pub fn Life.at(l: Life, t: scootkit.timing.Timing, now: u64) -> Life {
+    match l {
+        .New => if t.moves() { .Coming(now) } else { .Here }
+        .Coming(start) => if t.over(since(start, now)) { .Here } else { l }
+        .Going(start) => if t.over(since(start, now)) { .Gone } else { l }
+        .Here | .Gone => l
+    }
+}
+
+/// Its time is up. One that never slid in does not slide out.
+pub fn Life.leave(l: Life, t: scootkit.timing.Timing, now: u64) -> Life {
+    match l {
+        .Going(_) | .Gone => l
+        .New => .Gone
+        .Coming(_) | .Here => if t.moves() { .Going(now) } else { .Gone }
+    }
+}
+
+/// Whether the next frame will be another.
+pub fn Life.moves(l: Life) -> bool { l is .Coming(_) | .Going(_) }
+
+/// How many device pixels below its place it is, at `scale` in 120ths; the bar
+/// is at the top or the `bottom`.
+pub fn Life.offset(l: Life, t: scootkit.timing.Timing, now: u64, bottom: bool, scale: i64) -> i64 {
+    let away = match l {
+        .New | .Here => 0.0
+        .Coming(start) => 1.0 - t.at(since(start, now))
+        .Going(start) => t.at(since(start, now))
+        .Gone => 1.0
+    }
+    let down = WAY * away * scale.to_f64() / 120.0
+    (if bottom { down } else { 0.0 - down }).round().to_i64()
+}

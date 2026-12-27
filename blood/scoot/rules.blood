@@ -1,0 +1,87 @@
+/// Which windows float when they open: dialogs, and what the config's
+/// [[window_rule]]s say.
+namespace scoot.rules
+
+/// A pattern of `*` (anything) and `?` (one character); all else is itself.
+@derive(Eq)
+pub struct Glob { priv pattern: Vec<u8> }
+
+const LONGEST: u64 = 512
+pub const MAX_SIZE: i64 = 65_535
+
+pub struct Refused { pub why: str }
+
+pub fn Glob.new(pattern: str) -> Glob fails { Refused } {
+    if pattern.len() > LONGEST { fail Refused { why: "a pattern is ${pattern.len()} bytes long, past the ${LONGEST}-byte limit" } }
+    Glob { pattern: std.bytes.of_str(pattern) }
+}
+
+/// The end of the character that starts at `at`.
+priv fn after(text: [u8], at: u64) -> u64 {
+    let next = at + 1
+    while next < text.len() && text[next] & 0xc0 == 0x80 { next += 1 }
+    next
+}
+
+/// Goes back only to the last `*`, so a long title costs its length times the
+/// pattern's and no more.
+pub fn Glob.matches(g: Glob, text: [u8]) -> bool {
+    let (p, t): (u64, u64) = (0, 0)
+    let star: Option<(u64, u64)> = .None
+    while t < text.len() {
+        if p < g.pattern.len() && g.pattern[p] == '*' {
+            star = .Some((p + 1, t))
+            p += 1
+        } else if p < g.pattern.len() && g.pattern[p] == '?' {
+            p += 1
+            t = after(text, t)
+        } else if p < g.pattern.len() && g.pattern[p] == text[t] {
+            p += 1
+            t += 1
+        } else if star is .Some((then, stopped)) {
+            p = then
+            t = after(text, stopped)
+            star = .Some((then, t))
+        } else { return false }
+    }
+    while p < g.pattern.len() && g.pattern[p] == '*' { p += 1 }
+    p == g.pattern.len()
+}
+
+@derive(Eq)
+pub struct Rule {
+    pub app: Option<Glob> = .None
+    pub title: Option<Glob> = .None
+    pub float: Option<bool> = .None
+    pub size: Option<scoot_core.Size> = .None
+}
+
+/// Refuses a rule that names no window or changes nothing.
+pub fn Rule.new(app: Option<str>, title: Option<str>, float: Option<bool>, size: Option<(i64, i64)>) -> Rule fails { Refused } {
+    if app is .None && title is .None { fail Refused { why: "names neither match_app_id nor match_title; use match_app_id = \"*\" to match every window" } }
+    if float is .None && size is .None { fail Refused { why: "sets neither float nor size" } }
+    let r = Rule { float }
+    if size is .Some((w, h)) {
+        if w < 1 || h < 1 || w > MAX_SIZE || h > MAX_SIZE { fail Refused { why: "size [${w}, ${h}] must be positive and at most ${MAX_SIZE} on each axis" } }
+        r.size = .Some(scoot_core.Size { w: w.to_i32(), h: h.to_i32() })
+    }
+    if app is .Some(a) { r.app = .Some(Glob.new(a)?) }
+    if title is .Some(a) { r.title = .Some(Glob.new(a)?) }
+    r
+}
+
+@derive(Eq)
+pub struct Rules { pub auto: bool = true, pub all: Vec<Rule> = [] }
+
+/// Whether a window that opens floats, and how large. Later rules win, each
+/// for what it says.
+pub fn Rules.decide(r: Rules, app: [u8], title: [u8], dialog: bool) -> (bool, Option<scoot_core.Size>) {
+    let float = r.auto && dialog
+    let size: Option<scoot_core.Size> = .None
+    for x in r.all {
+        if x.app is .Some(g) && !g.matches(app) || x.title is .Some(g) && !g.matches(title) { continue }
+        if x.float is .Some(f) { float = f }
+        if x.size is .Some(s) { size = .Some(s) }
+    }
+    (float, if float { size } else { .None })
+}

@@ -1,0 +1,35 @@
+/// Whether a font's file stays as it is. Only then may its outlines be left in it:
+/// a copy over a font in use writes into that same file, and an outline read where
+/// one of the old font was is no letter.
+namespace scootui.draw.still
+
+/// Which file it is and how it was left, to tell when it is another.
+@derive(Copy, Eq)
+pub struct Stamp { dev: u64 = 0, inode: u64 = 0, len: u64 = 0, modified: i64 = 0, changed: i64 = 0 }
+
+pub fn Stamp.of(s: std.sys.CStat) -> Stamp {
+    let m = std.sys.stat_meta(s)
+    Stamp { dev: m.dev, inode: m.inode, len: m.len, modified: m.modified.ns, changed: m.changed.ns }
+}
+
+/// What is at `path` now; all zero for nothing.
+pub fn Stamp.at(path: str) -> Stamp needs { std.os.Libc } { try { Stamp.of(std.os.stat_bytes(std.bytes.of_str(path))?) } catch { std.os.Errno { .. } => Stamp {} } }
+
+/// Whether `file` is root's, writable by nobody, and open on a read-only mount, as
+/// all of the Nix store is. The mount alone does not say it: the same file may be
+/// writable at another place. In a sandbox root goes by the number of nobody.
+pub fn stays(file: i32, s: std.sys.CStat) -> bool needs { scootkit.sys.Sys } {
+    is_roots(std.sys.stat_uid(s), std.sys.stat_meta(s).mode.to_u32()) && scootkit.sys.is_read_only(file)
+}
+
+priv fn is_roots(owner: u32, mode: u32) -> bool { (owner == 0 || owner == NOBODY) && mode & 0o222 == 0 }
+
+/// Whether `s` is root's alone to write. A package puts a new file in the place of an old one,
+/// which whoever has it open keeps: good enough for a font that only stands in,
+/// where a copy written over it would cost a garbled letter.
+pub fn is_kept(s: std.sys.CStat) -> bool {
+    let owner = std.sys.stat_uid(s)
+    (owner == 0 || owner == NOBODY) && std.sys.stat_meta(s).mode.to_u32() & 0o022 == 0
+}
+
+priv const NOBODY: u32 = 65534

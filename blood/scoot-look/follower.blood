@@ -1,0 +1,85 @@
+/// The colors a running app has on, and how they follow the look: the same for
+/// the bar, the launcher, the notifications and the login screen. The app
+/// says which colors it has and what they are without a look; it keeps the
+/// clock and draws.
+namespace scoot_look
+
+/// What became of an order to read the look again.
+pub enum Followed {
+    /// The app goes on as it was, and tells whoever asked why.
+    Stands { why: str }
+    /// `rest` is every setting but the app's own colors.
+    Taken { rest: Vec<Setting>, notes: Vec<str> }
+}
+
+pub struct Follower {
+    reader: Reader
+    state: str
+    keys: Vec<str>
+    /// The colors without a look, the user's own among them.
+    plain: Vec<Paint>
+    /// Where the colors go, and what they are now.
+    goal: Vec<Paint>
+    now: Vec<Paint>
+    shift: Option<Shift>
+}
+
+/// `keys` are names as in a look, such as `colors.background`, which comes
+/// first: the others stand on it.
+pub fn Follower.new(reader: Reader, state: str, move keys: Vec<str>, move plain: Vec<Paint>) -> Follower {
+    assert keys.len() == plain.len()
+    Follower { reader, state: state.clone(), keys, goal: plain.clone(), now: plain.clone(), plain, shift: .None }
+}
+
+pub fn Follower.colors(f: Follower) -> view Vec<Paint> { f.now }
+
+pub fn Follower.moving(f: Follower) -> bool { f.shift is .Some(_) }
+
+/// Reads the look that is worn. `users` says which settings are the user's own.
+pub fn Follower.follow(mut f: Follower, users: |str| -> bool) -> Followed needs { std.sys.Fs } {
+    let layer = f.reader.follow(f.state)
+    f.take(layer, users)
+}
+
+/// Heads for the colors of `layer`. The app calls `step` from here on: with 1
+/// at once when it starts or nothing should fade.
+pub fn Follower.take(mut f: Follower, layer: Layer, users: |str| -> bool) -> Followed {
+    match layer {
+        .Absent => .Stands { why: "no look is worn" }
+        .Dangling => .Stands { why: "the look that was worn is gone" }
+        .Broken { why } => .Stands { why: why.clone() }
+        .Ready { settings, notes } => {
+            let goal = f.plain.clone()
+            let rest: Vec<Setting> = []
+            for s in under(settings.clone(), users) {
+                let mine: Option<u64> = .None
+                for i in 0..f.keys.len() { if f.keys[i] == s.key { mine = .Some(i) } }
+                if mine is .Some(i) && s.value is .Str { v } {
+                    if paint(v) is .Some(p) { goal[i] = p }
+                } else { rest.push(Setting { key: s.key.clone(), value: s.value.clone() }) }
+            }
+            // One that comes in the middle of another starts from there.
+            f.shift = Shift.new(f.now, goal)
+            f.goal = goal
+            .Taken { rest, notes: notes.clone() }
+        }
+    }
+}
+
+/// Goes `part` (0 to 1) of the way; whether there is something to draw.
+@budget(max_heap_allocs: 0)
+pub fn Follower.step(mut f: Follower, part: f64) -> bool {
+    let .Some(s) = f.shift else { return false }
+    s.at(part, mut f.now)
+    if part >= 1.0 { f.shift = .None }
+    true
+}
+
+/// `#rrggbb`, or `#rrggbbaa` for one that is seen through.
+pub fn paint(text: str) -> Option<Paint> {
+    if !is_tint(text) { return .None }
+    let .Some(color) = rgb(text[0..7]) else { return .None }
+    let alpha: u8 = 255
+    if text.len() == 9 { alpha = ((rgb("#0000${text[7..]}") ?? BLACK).b) }
+    .Some(Paint { color, alpha })
+}

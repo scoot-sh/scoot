@@ -1,0 +1,58 @@
+$ pick
+! scoot: needs `fuzzel` on PATH to pick a look: No such file or directory
+= 1
+% fuzzel cat > asked; echo one
+$ pick --json
+{
+  "applied": "one",
+  "generation": 1,
+  "invalid": [],
+  "notes": [
+    "no bar on wayland-9: skipped",
+    "no `fc-match` on PATH: font files unchecked",
+    "no `scootbar` found: bar fragment unchecked",
+    "no `dconf` on PATH: toolkit keys left alone",
+    "wrote gtk-3.0/gtk.css",
+    "wrote gtk-4.0/gtk.css",
+    "wrote gtk-3.0/settings.ini",
+    "wrote gtk-4.0/settings.ini",
+    "wrote qt6ct/qt6ct.conf",
+    "wrote fontconfig/conf.d/10-scoot-look.conf",
+    "mako not reloaded: no `makoctl` on PATH",
+    "scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-9.sock: skipped",
+    "fcitx5 not reloaded: no `busctl` on PATH",
+    "wob not restarted: no `systemctl` on PATH",
+    "the look names no night temperature: nightlight left alone",
+    "compositor not running: shadowed keys read from the config files, not the live session"
+  ],
+  "preview": null,
+  "reloaded": [],
+  "rendered": "@/cache/scoot/rendered/one-KEY",
+  "shadowed": [
+    "appearance.focus_ring_width"
+  ],
+  "skipped": [
+    "compositor: no compositor answers: No such file or directory (os error 2)"
+  ],
+  "wallpaper": null
+}
+? asked
+day
+one
+two
+% fuzzel exit 2
+$ pick
+$ pick --json
+{
+  "applied": null,
+  "cancelled": true
+}
+% fuzzel echo one; exit 2
+$ pick
+! scoot: the look menu failed while choosing
+= 1
+? told
+fuzzel --dmenu --prompt=Look: 
+fuzzel --dmenu --prompt=Look: 
+fuzzel --dmenu --prompt=Look: 
+fuzzel --dmenu --prompt=Look: 

@@ -1,0 +1,90 @@
+/// Every small case, against rules that are slower and plainer than the code.
+namespace scoot.connectors
+
+/// The best that can be done, by trying all: bit `k` for each connector that
+/// gets a controller, the first ones worth the most.
+priv fn best(k: u64, reaches: [u32], used: u32) -> u32 {
+    if k == reaches.len() { return 0 }
+    let most = best(k + 1, reaches, used)
+    for i in 0u32..3 {
+        if reaches[k] >> i & 1 == 0 || used >> i & 1 != 0 { continue }
+        most = std.num.max(most, 8u32 >> k.to_u32() | best(k + 1, reaches, used | 1 << i))
+    }
+    most
+}
+
+priv fn ones(x: u32) -> u32 {
+    let n: u32 = 0
+    for i in 0u32..32 { n += x >> i & 1 }
+    n
+}
+
+test "as many screens as can be are lit, and the first ones first" {
+    for all in 0u32..4096 {
+        let reaches = [all & 7, all >> 3 & 7, all >> 6 & 7, all >> 9 & 7]
+        for busy in 0u32..8 {
+            let got = route(reaches, busy)
+            let (lit, used) = (0u32, busy)
+            for k in 0u64..4 {
+                let .Some(i) = got[k] else { continue }
+                assert reaches[k] >> i & 1 == 1 && used >> i & 1 == 0
+                used |= 1u32 << i
+                lit |= 8u32 >> k.to_u32()
+            }
+            let most = best(0, reaches, busy)
+            assert lit == most && ones(lit) == ones(most)
+        }
+    }
+}
+
+test "a controller may be any of the 32, and there may be none" {
+    assert route([1u32 << 31, 0xffff_ffff, 0], 0x7fff_fffe) == [.Some(31u32), .Some(0u32), .None]
+    assert route([], 0).is_empty()
+}
+
+priv const NAMES: [u32; 3] = [52, 70, 82]
+
+/// Of three connectors, each empty or with one of two sizes.
+priv fn some(n: u64, from: u64) -> Vec<Plugged> {
+    let all: Vec<Plugged> = []
+    let left = n
+    for i in 0u64..3 {
+        let (c, what) = ((i + from) % 3, left % 3)
+        left /= 3
+        if what != 0 { all.push(Plugged { connector: NAMES[c], width: 100 * what.to_u32(), height: 100 }) }
+    }
+    all
+}
+
+test "whatever is plugged and pulled, each screen has one head and there is always a head" {
+    for a in 1u64..27 { for turned in 0u64..3 { for b in 0u64..27 { for held in [false, true] {
+        let (now, found) = (some(a, turned), some(b, 0))
+        // Only a lone screen can have been pulled last.
+        if held && now.len() != 1 { continue }
+        let p = replan(now, held, found)
+        assert p.steps.len() == now.len()
+        let driven: Vec<u64> = p.add.clone()
+        let left: u64 = 0
+        let any = now.any({ h => found.any({ f => f.connector == h.connector }) })
+        for i in 0..now.len() {
+            let at = found.find_index({ f => f.connector == now[i].connector })
+            if !(p.steps[i] is .Remove) { left += 1 }
+            match p.steps[i] {
+                .Keep => { let .Some(k) = at else { std.r#test.fail_msg("kept what is gone"); return }; driven.push(k); assert found[k] == now[i] && !(held && i == 0) }
+                .Relight => { let .Some(k) = at else { std.r#test.fail_msg("lit what is gone"); return }; driven.push(k); assert found[k] == now[i] && held && i == 0 }
+                .Resize { to } => { driven.push(to); assert at == .Some(to) && found[to] != now[i] }
+                .Move { to } => { driven.push(to); assert at is .None && i == 0 && !any }
+                .Hold => assert found.is_empty() && i == 0
+                .Remove => assert at is .None && (any || i > 0)
+            }
+        }
+        driven.sort()
+        assert left > 0 && driven.len() == found.len()
+        for k in 0..driven.len() { assert driven[k] == k }
+    } } } }
+}
+
+test "with no head at all every screen gets one" {
+    let p = replan([], false, some(26, 0))
+    assert p.steps.is_empty() && p.add == [0u64, 1, 2]
+}

@@ -1,0 +1,183 @@
+// Made from xml/input-method-unstable-v2.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.zwp_input_method_v2
+
+pub const VERSION: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    CommitString { text: scoot.wire.Span }
+    SetPreeditString { text: scoot.wire.Span, cursor_begin: i32, cursor_end: i32 }
+    DeleteSurroundingText { before_length: u32, after_length: u32 }
+    Commit { serial: u32 }
+    GetInputPopupSurface { id: u32, surface: scoot.wire.Ref }
+    GrabKeyboard { keyboard: u32 }
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .CommitString { text: m.text(body)? }
+        1 => .SetPreeditString { text: m.text(body)?, cursor_begin: m.int(body)?, cursor_end: m.int(body)? }
+        2 => .DeleteSurroundingText { before_length: m.uint(body)?, after_length: m.uint(body)? }
+        3 => .Commit { serial: m.uint(body)? }
+        4 => .GetInputPopupSurface { id: m.fresh(body, table)?, surface: m.object(body, table, .WlSurface)? }
+        5 => .GrabKeyboard { keyboard: m.fresh(body, table)? }
+        6 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_activate(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 0)
+    out.end()
+}
+
+pub fn send_deactivate(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 1)
+    out.end()
+}
+
+pub fn send_surrounding_text(mut out: scoot.wire.Out, to: scoot.wire.To, text: [u8], cursor: u32, anchor: u32) {
+    out.begin(to.id, 2)
+    out.text(text)
+    out.uint(cursor)
+    out.uint(anchor)
+    out.end()
+}
+
+pub fn send_text_change_cause(mut out: scoot.wire.Out, to: scoot.wire.To, cause: u32) {
+    out.begin(to.id, 3)
+    out.uint(cause)
+    out.end()
+}
+
+pub fn send_content_type(mut out: scoot.wire.Out, to: scoot.wire.To, hint: u32, purpose: u32) {
+    out.begin(to.id, 4)
+    out.uint(hint)
+    out.uint(purpose)
+    out.end()
+}
+
+pub fn send_done(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 5)
+    out.end()
+}
+
+pub fn send_unavailable(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 6)
+    out.end()
+}
+
+namespace scoot.zwp_input_popup_surface_v2
+
+pub const VERSION: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_text_input_rectangle(mut out: scoot.wire.Out, to: scoot.wire.To, x: i32, y: i32, width: i32, height: i32) {
+    out.begin(to.id, 0)
+    out.int(x)
+    out.int(y)
+    out.int(width)
+    out.int(height)
+    out.end()
+}
+
+namespace scoot.zwp_input_method_keyboard_grab_v2
+
+pub const VERSION: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Release
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Release
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_keymap(mut out: scoot.wire.Out, to: scoot.wire.To, format: u32, fd: i32, size: u32) {
+    out.begin(to.id, 0)
+    out.uint(format)
+    out.descriptor(fd)
+    out.uint(size)
+    out.end()
+}
+
+pub fn send_key(mut out: scoot.wire.Out, to: scoot.wire.To, serial: u32, time: u32, key: u32, state: u32) {
+    out.begin(to.id, 1)
+    out.uint(serial)
+    out.uint(time)
+    out.uint(key)
+    out.uint(state)
+    out.end()
+}
+
+pub fn send_modifiers(mut out: scoot.wire.Out, to: scoot.wire.To, serial: u32, mods_depressed: u32, mods_latched: u32, mods_locked: u32, group: u32) {
+    out.begin(to.id, 2)
+    out.uint(serial)
+    out.uint(mods_depressed)
+    out.uint(mods_latched)
+    out.uint(mods_locked)
+    out.uint(group)
+    out.end()
+}
+
+pub fn send_repeat_info(mut out: scoot.wire.Out, to: scoot.wire.To, rate: i32, delay: i32) {
+    out.begin(to.id, 3)
+    out.int(rate)
+    out.int(delay)
+    out.end()
+}
+
+namespace scoot.zwp_input_method_manager_v2
+
+pub const VERSION: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    GetInputMethod { seat: scoot.wire.Ref, input_method: u32 }
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .GetInputMethod { seat: m.object(body, table, .WlSeat)?, input_method: m.fresh(body, table)? }
+        1 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}

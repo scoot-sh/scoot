@@ -1,0 +1,47 @@
+/// Messages as this side writes them, in hex.
+namespace probe.frames
+
+priv fn show(w: dbus.Writer) needs { std.sys.Stdio } { probe.say(if w.bad { "refused" } else { probe.hex(w.out) }) }
+
+pub fn print() needs { std.sys.Stdio } {
+    let base = dbus.Head { kind: dbus.CALL, serial: 7, path: "/a/b", interface: "a.b.C", member: "Do", error: "", to: ":1.42", signature: "" }
+    // Every length of name, for every gap.
+    for name in ["D", "Do", "Doi", "Doin", "Doing", "DoingI", "DoingIt", "DoingItN"] {
+        let w = dbus.Writer.new()
+        w.begin(dbus.Head { member: name, ..base })
+        let _ = w.end()
+        w.begin(dbus.Head { member: name, signature: "su", flags: dbus.NO_REPLY, ..base })
+        w.text(name)
+        w.u32(9)
+        let _ = w.end()
+        w.begin(dbus.Head { kind: dbus.RETURN, path: "", interface: "", member: "", answers: 77, signature: "as", ..base })
+        let a = w.array(4)
+        for _ in 0..name.len() { w.text(name) }
+        w.close(a)
+        let _ = w.end()
+        w.begin(dbus.Head { kind: dbus.ERROR, path: "", interface: "", member: "", answers: 77, error: "a.b.${name}", signature: "s", ..base })
+        w.text("why")
+        let _ = w.end()
+        w.begin(dbus.Head { kind: dbus.SIGNAL, to: "", member: name, signature: "a{sv}", ..base })
+        let d = w.array(8)
+        w.text_entry("k", name)
+        w.entry("n", "(ybnqiuxt)")
+        w.enter()
+        w.u8(1)
+        w.bool(true)
+        w.i16(-2)
+        w.u16(3)
+        w.i32(-4)
+        w.u32(5)
+        w.u64(std.u64.MAX - 5)
+        w.u64(7)
+        w.leave()
+        w.leave()
+        w.close(d)
+        let _ = w.end()
+        show(w)
+    }
+    let scope = dbus.Writer.new()
+    dbus.scope_body(mut scope, "app-scoot-foot-12.scope", 4242, "foot", "app.slice")
+    show(scope)
+}

@@ -1,0 +1,9 @@
+namespace scootlaunch.picture
+
+test "a tile's letter is the first there is, a capital if it can be" {
+    let out: Vec<u8> = []
+    for (name, want) in [("firefox", "F"), ("  .9x", "9"), ("(\u{e9}t", "\u{e9}"), ("", "?"), ("-- ", "?"), ("Z", "Z")] {
+        initial(std.bytes.of_str(name), mut out)
+        assert std.text.from_utf8_lossy(out) == want
+    }
+}

@@ -1,0 +1,12 @@
+namespace scootlock.words
+
+test "only the last two notes are kept" {
+    let n = Notes.new()
+    assert n.joined() == ""
+    n.add(b"one")
+    n.add(b" ")
+    assert n.joined() == "one"
+    n.add(b"two")
+    n.add(b"three")
+    assert n.joined() == "two three"
+}

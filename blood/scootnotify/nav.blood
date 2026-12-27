@@ -1,0 +1,144 @@
+/// The keyboard's way through the center: what can be aimed at stands in lines,
+/// and a key goes to another of them or does something with the one it is on.
+namespace scootnotify
+
+@derive(Eq, Show, Hash)
+pub enum Target {
+    ClearAll
+    Dnd
+    Group(str)
+    GroupClear(str)
+    Entry(u64)
+    Action { key: u64, action: str }
+    Dismiss(u64)
+}
+
+/// The entry it belongs to.
+pub fn Target.entry(t: Target) -> Option<u64> {
+    match t {
+        .Entry(key) | .Action { key, .. } | .Dismiss(key) => .Some(key)
+        .ClearAll | .Dnd | .Group(_) | .GroupClear(_) => .None
+    }
+}
+
+/// The app whose group it heads.
+pub fn Target.app(t: Target) -> Option<str> { match t { .Group(app) | .GroupClear(app) => .Some(app.clone()), _ => .None } }
+
+@derive(Copy, Eq, Show, Hash)
+pub enum Step { Down, Up, Left, Right, Next, Back, First, Last, PageDown, PageUp, Do, Clear, Leave }
+
+/// What a key does, by the kernel's number for it: these are the same on every
+/// layout.
+pub fn step_of(code: u32, shift: bool) -> Option<Step> {
+    match code {
+        108 => .Some(.Down)
+        103 => .Some(.Up)
+        105 => .Some(.Left)
+        106 => .Some(.Right)
+        15 => .Some(if shift { .Back } else { .Next })
+        102 => .Some(.First)
+        107 => .Some(.Last)
+        109 => .Some(.PageDown)
+        104 => .Some(.PageUp)
+        28 | 96 | 57 => .Some(.Do)
+        111 | 14 => .Some(.Clear)
+        1 => .Some(.Leave)
+        _ => .None
+    }
+}
+
+/// How many lines a page is.
+priv const PAGE: u64 = 5
+
+/// Where the keyboard is, and in which line that was.
+@derive(Eq, Hash)
+pub struct Nav {
+    pub at: Option<Target> = .None
+    priv line: u64 = 0
+}
+
+/// The place of a target: its line, and where in that.
+priv fn place_of(lines: [Vec<Target>], t: Target) -> Option<(u64, u64)> {
+    for i in 0..lines.len() { if lines[i].find_index({ o => o == t }) is .Some(k) { return .Some((i, k)) } }
+    .None
+}
+
+/// Goes to `t`, if that is there.
+pub fn Nav.set(mut n: Nav, lines: [Vec<Target>], t: Target) {
+    let .Some((line, _)) = place_of(lines, t) else { return }
+    n.line = line
+    n.at = .Some(t.clone())
+}
+
+/// The lines changed: stays with what it was on, or else in the same line.
+pub fn Nav.keep(mut n: Nav, lines: [Vec<Target>]) {
+    let .Some(t) = n.at else { return }
+    if place_of(lines, t) is .Some((line, _)) {
+        n.line = line
+        return
+    }
+    n.at = .None
+    if lines.len() == 0 { return }
+    n.line = std.num.min(n.line, lines.len() - 1)
+    if lines[n.line].len() > 0 { n.at = .Some(lines[n.line][0].clone()) }
+}
+
+/// Moves by a key. False if it was there already, or the key does not move.
+pub fn Nav.go(mut n: Nav, lines: [Vec<Target>], step: Step) -> bool {
+    let here: Option<(u64, u64)> = if n.at is .Some(t) { place_of(lines, t) } else { .None }
+    let to = if here is .Some((line, k)) { from_here(lines, step, line, k) } else { from_nowhere(lines, step) }
+    let .Some((line, k)) = to else { return false }
+    let t = lines[line][k].clone()
+    if n.at == .Some(t.clone()) { return false }
+    n.line = line
+    n.at = .Some(t)
+    true
+}
+
+priv fn from_nowhere(lines: [Vec<Target>], step: Step) -> Option<(u64, u64)> {
+    match step {
+        .First => down(lines, 0)
+        // The rows come before the header.
+        .Down | .Next | .PageDown => either(down(lines, 1), down(lines, 0))
+        .Left | .Right => down(lines, 1)
+        .Up | .Back | .Last | .PageUp => up(lines, lines.len())
+        .Do | .Clear | .Leave => .None
+    }
+}
+
+priv fn from_here(lines: [Vec<Target>], step: Step, line: u64, k: u64) -> Option<(u64, u64)> {
+    match step {
+        .Down => either(down(lines, line + 1), .Some((line, 0)))
+        .Up => up(lines, line)
+        .PageDown => either(down(lines, line + PAGE), up(lines, lines.len()))
+        .PageUp => up(lines, line - std.num.min(line, PAGE) + 1)
+        .First => down(lines, 0)
+        .Last => up(lines, lines.len())
+        .Right => .Some((line, std.num.min(k + 1, lines[line].len() - 1)))
+        .Left => .Some((line, k - std.num.min(k, 1)))
+        .Next => if k + 1 < lines[line].len() { .Some((line, k + 1)) } else { either(down(lines, line + 1), down(lines, 0)) }
+        .Back => if k > 0 { .Some((line, k - 1)) } else {
+            let .Some((to, _)) = either(up(lines, line), up(lines, lines.len())) else { return .None }
+            .Some((to, lines[to].len() - 1))
+        }
+        .Do | .Clear | .Leave => .None
+    }
+}
+
+priv fn either(a: Option<(u64, u64)>, b: Option<(u64, u64)>) -> Option<(u64, u64)> { if a is .Some(_) { a } else { b } }
+
+/// The start of the first line at `from` or after it that has something.
+priv fn down(lines: [Vec<Target>], from: u64) -> Option<(u64, u64)> {
+    for i in from..std.num.max(lines.len(), from) { if lines[i].len() > 0 { return .Some((i, 0)) } }
+    .None
+}
+
+/// The start of the last line before `end` that has something.
+priv fn up(lines: [Vec<Target>], end: u64) -> Option<(u64, u64)> {
+    let i = end
+    while i > 0 {
+        i -= 1
+        if lines[i].len() > 0 { return .Some((i, 0)) }
+    }
+    .None
+}

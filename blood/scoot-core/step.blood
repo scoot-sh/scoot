@@ -1,0 +1,291 @@
+/// One step of a script as plain numbers: an operation, then what it takes. Tests
+/// and the replay program draw them at random, and the Rust side reads the same.
+namespace scoot_core
+
+priv struct Session {
+    world: World
+    /// Outputs that went, up to eight, oldest first.
+    gone: Vec<EvictedOutput> = []
+    next_id: u64 = 0
+}
+
+priv enum Said {
+    Changed { yes: bool }
+    Asked { effect: Option<Effect> }
+    Evicted { record: Option<EvictedOutput> }
+    Restored { windows: u64 }
+}
+
+priv fn new_session() -> Session { Session { world: World.new(Config {}) } }
+
+/// Past the end is zero.
+priv fn arg(s: Vec<u64>, i: u64) -> u64 { if i < s.len() { s[i] } else { 0 } }
+
+priv fn arg32(s: Vec<u64>, i: u64) -> i32 { arg(s, i).to_i32() }
+
+priv fn arg_size(s: Vec<u64>, i: u64) -> Size { Size { w: arg32(s, i), h: arg32(s, i + 1) } }
+
+priv fn arg_rect(s: Vec<u64>, i: u64) -> Rect { Rect { x: arg32(s, i), y: arg32(s, i + 1), w: arg32(s, i + 2), h: arg32(s, i + 3) } }
+
+priv fn arg_info(s: Vec<u64>, i: u64) -> WindowInfo {
+    let k = arg(s, i)
+    WindowInfo { app_id: if k == 0 { "" } else { "app.${k}" }, title: if k == 0 { "" } else { "window ${k}" }, min: arg_size(s, i + 1), max: arg_size(s, i + 3), parent: if arg(s, i + 5) == 0 { .None } else { .Some(WindowId { n: arg(s, i + 6) }) } }
+}
+
+priv fn arg_config(s: Vec<u64>) -> Config {
+    let widths: Vec<f64> = []
+    for i in 0..std.num.min(arg(s, 4), 16) { widths.push(f64.from_bits(arg(s, 5 + i))) }
+    Config { gap: arg32(s, 2), default_column_width: arg(s, 3), column_widths: widths }
+}
+
+priv fn arg_event(s: Vec<u64>) -> Option<Event> {
+    let (id, output, on) = (WindowId { n: arg(s, 1) }, OutputId { n: arg(s, 1) }, arg(s, 2) != 0)
+    match arg(s, 0) {
+        1 => .Some(.OutputAdded { id: output, area: arg_rect(s, 2) })
+        2 => .Some(.OutputChanged { id: output, area: arg_rect(s, 2) })
+        3 => .Some(.OutputUsableAreaChanged { id: output, area: arg_rect(s, 2) })
+        4 => .Some(.OutputRemoved(output))
+        5 => .Some(.WindowOpened { id, info: arg_info(s, 5), output: if on { .Some(OutputId { n: arg(s, 3) }) } else { .None }, focus: arg(s, 4) != 0 })
+        6 => .Some(.WindowChanged { id, info: arg_info(s, 2) })
+        7 => .Some(.WindowClosed(id))
+        8 => .Some(.FrameObserved { id, requested: arg_size(s, 2), actual: arg_size(s, 4) })
+        9 => .Some(.FocusObserved(id))
+        10 => .Some(.FullscreenRequested { id, fullscreen: on })
+        11 => .Some(.MaximizeRequested { id, maximized: on })
+        12 => .Some(.FloatingRequested { id, floating: on, size: if arg(s, 3) != 0 { .Some(arg_size(s, 4)) } else { .None } })
+        _ => .None
+    }
+}
+
+priv fn arg_action(s: Vec<u64>) -> Action {
+    let index = arg(s, 1)
+    let (id, output, on) = (WindowId { n: index }, OutputId { n: index }, arg(s, 2) != 0)
+    let across: Horizontal = if index == 0 { .Left } else { .Right }
+    let along: Vertical = if index == 0 { .Up } else { .Down }
+    match arg(s, 0) {
+        20 => .FocusColumn(across)
+        21 => .ScrollViewToColumn(index)
+        22 => .FocusWindow(along)
+        23 => .FocusWindowId(id)
+        24 => .MoveColumn(across)
+        25 => .MoveWindow(along)
+        26 => .ConsumeOrExpel(across)
+        27 => .CycleColumnWidth
+        28 => .SetColumnWidth(index)
+        29 => .FocusWorkspace(along)
+        30 => .FocusWorkspaceIndex(index)
+        31 => .FocusOutputWorkspaceIndex { output, index: arg(s, 2) }
+        32 => .MoveWindowToWorkspace(along)
+        33 => .MoveWindowToWorkspaceIndex(index)
+        34 => .MoveFocusedWindowToOutput(output)
+        35 => .FocusOutput(output)
+        36 => .FocusOutputDirection(across)
+        37 => .MoveWindowToOutputDirection(across)
+        38 => .FocusOutputIndex(index)
+        39 => .MoveFocusedWindowToOutputIndex(index)
+        40 => .ToggleFullscreen
+        41 => .SetFullscreen { id, fullscreen: on }
+        42 => .ToggleMaximize
+        43 => .SetMaximized { id, maximized: on }
+        44 => .ToggleFloating
+        45 => .SetFloating { id, floating: on }
+        46 => .ToggleFloatingFocus
+        47 => .MoveFloating { id, x: arg32(s, 2), y: arg32(s, 3) }
+        48 => .ResizeFloating { id, size: arg_size(s, 2), edges: Edges { left: arg(s, 4) != 0, right: arg(s, 5) != 0, top: arg(s, 6) != 0, bottom: arg(s, 7) != 0 } }
+        49 => .CloseFocused
+        50 => .Spawn(["run", "${index}"])
+        51 => .ShowKeymap
+        _ => .Quit
+    }
+}
+
+priv fn take_step(mut e: Session, s: Vec<u64>) -> Said {
+    match arg(s, 0) {
+        0 => {
+            if arg(s, 1) == 0 {
+                e.world = World.new(arg_config(s))
+                e.gone.clear()
+            } else {
+                e.world.set_config(arg_config(s))
+            }
+            return .Changed(false)
+        }
+        13 => {
+            let record = e.world.evict_output(OutputId { n: arg(s, 1) })
+            if record is .Some(r) {
+                if e.gone.len() >= 8 { let _ = e.gone.try_remove(0) }
+                e.gone.push(r.clone())
+            }
+            return .Evicted(move record)
+        }
+        14 => {
+            // It stays: a restore has to be safe however often it is done.
+            let k = arg(s, 1)
+            return .Restored(if k < e.gone.len() { e.world.restore_output(OutputId { n: arg(s, 2) }, e.gone[k]) } else { 0 })
+        }
+        _ => {}
+    }
+    if arg_event(s) is .Some(event) { return .Changed(e.world.handle_event(event.clone())) }
+    .Asked(e.world.handle_action(arg_action(s)))
+}
+
+/// What a script is about.
+@derive(Copy, Eq)
+priv enum Mood {
+    /// What real platforms and users do, wild ids and indexes included.
+    Plain
+    /// Numbers at i32's ends, empty areas, unusable configs.
+    Hostile
+    /// Windows that are mostly dialogs of each other, floating and covering.
+    Dialogs
+    /// Hardly any windows, and outputs that come and go.
+    Bare
+    /// Monitors unplugged and put back, a little after or much later.
+    Replug
+}
+
+const WILD: [i64; 12] = [0, 1, -1, 2, -2147483648, -2147483647, 2147483647, 2147483646, 1073741824, -1073741824, 2147483600, 100000]
+
+priv fn wild(mut t: std.Tape) -> u64 { WILD[t.pick(12)].to_u64() }
+
+priv fn number(mut t: std.Tape, m: Mood, lo: i64, hi: i64) -> u64 { if m is .Hostile && t.pick(3) == 0 { wild(mut t) } else { t.int_span(lo, hi).to_u64() } }
+
+priv fn some_window(mut t: std.Tape, all: Vec<WindowId>) -> u64 {
+    let k = t.pick(16)
+    if k == 0 { std.u64.MAX } else if k == 1 { 9_000_000 } else if all.is_empty() { 1 } else { all[t.pick(all.len())].n }
+}
+
+priv fn some_output(mut t: std.Tape, w: World) -> u64 {
+    let k = t.pick(16)
+    if k == 0 { std.u64.MAX } else if k == 1 || w.outputs.is_empty() { 999 } else { w.outputs[t.pick(w.outputs.len())].id.n }
+}
+
+priv fn some_index(mut t: std.Tape) -> u64 {
+    let k = t.pick(10)
+    if k == 8 { std.u64.MAX } else if k == 9 { std.i64.MAX.to_u64() } else { k }
+}
+
+priv fn put_area(mut t: std.Tape, m: Mood, mut s: Vec<u64>) {
+    for (lo, hi) in [(0i64, 4000i64), (0, 1200), (300, 2000), (200, 1200)] { s.push(number(mut t, m, lo, hi)) }
+}
+
+priv fn put_info(mut t: std.Tape, m: Mood, all: Vec<WindowId>, mut s: Vec<u64>) {
+    s.push(t.pick(5))
+    for hi in [1200i64, 900] { s.push(if t.pick(3) == 0 { number(mut t, m, 0, hi) } else { 0 }) }
+    let k = t.pick(6)
+    for hi in [1500i64, 1000] { s.push(if k == 0 { number(mut t, m, 0, hi) } else if k == 1 { wild(mut t) } else { 0 }) }
+    s.push(if t.pick(10) < (if m is .Dialogs { 8 } else { 3 }) { 1 } else { 0 })
+    s.push(some_window(mut t, all))
+}
+
+priv fn put_config(mut t: std.Tape, m: Mood, fresh: bool, mut s: Vec<u64>) {
+    s.push(0)
+    s.push(if fresh { 0 } else { 1 })
+    s.push(number(mut t, m, 0, 40))
+    s.push(if m is .Hostile { some_index(mut t) } else { t.pick(3) })
+    let n = if m is .Hostile { t.pick(6) } else { t.uint_span(1, 5) }
+    s.push(n)
+    for _ in 0..n {
+        let share = t.uint_span(1, 20).to_f64() / 20.0
+        if m is .Hostile { share = [0.0f64, -1.0, 0.0 / 0.0, 1.0 / 0.0, 1.0e300, 1.0e-300, 1.0, 1.0 / 3.0][t.pick(8)] }
+        s.push(share.to_bits())
+    }
+}
+
+/// The first step of a script.
+priv fn draw_start(mut t: std.Tape, m: Mood) -> Vec<u64> {
+    let s: Vec<u64> = []
+    put_config(mut t, m, true, mut s)
+    s
+}
+
+/// A next step that has something to act on, mostly.
+priv fn draw_step(mut t: std.Tape, m: Mood, mut e: Session) -> Vec<u64> {
+    let s: Vec<u64> = []
+    let all = e.world.windows()
+    let bare = m is .Bare
+    let few = all.len() < (if bare { 2 } else { 4 })
+    let k = t.pick(100)
+    if m is .Replug && t.pick(6) == 0 && !e.world.outputs.is_empty() {
+        let last = e.world.outputs[e.world.outputs.len() - 1].id.n
+        if e.gone.is_empty() || t.pick(3) == 0 { s.append_copy([13u64, some_output(mut t, e.world)]) } else if t.pick(3) == 0 && e.world.outputs.len() < 5 {
+            e.next_id += 1
+            s.append_copy([1u64, e.next_id])
+            put_area(mut t, m, mut s)
+        } else { s.append_copy([14u64, if t.pick(4) == 0 { t.pick(5) } else { e.gone.len() - 1 }, last]) }
+        return s
+    }
+    if e.world.outputs.is_empty() && k < 40 || k < (if bare { 6 } else { 2 }) && e.world.outputs.len() < 5 {
+        e.next_id += 1
+        s.push(1)
+        s.push(e.next_id)
+        put_area(mut t, m, mut s)
+    } else if k < (if bare { 4 } else { 14 }) || few && k < (if bare { 12 } else { 40 }) {
+        e.next_id += 1
+        s.push(5)
+        s.push(if t.pick(20) == 0 { some_window(mut t, all) } else { e.next_id })
+        s.push(t.pick(2))
+        s.push(some_output(mut t, e.world))
+        s.push(if t.pick(5) > 0 { 1 } else { 0 })
+        put_info(mut t, m, all, mut s)
+    } else if k < 44 {
+        put_event(mut t, m, e, all, mut s)
+    } else {
+        put_action(mut t, m, e.world, all, mut s)
+    }
+    s
+}
+
+priv fn put_event(mut t: std.Tape, m: Mood, e: Session, all: Vec<WindowId>, mut s: Vec<u64>) {
+    let window = some_window(mut t, all)
+    match t.pick(24) {
+        0 | 1 => s.append_copy([7u64, window])
+        2 => s.append_copy([4u64, some_output(mut t, e.world)])
+        3 => s.append_copy([13u64, some_output(mut t, e.world)])
+        4 | 5 => s.append_copy([14u64, t.pick(5), some_output(mut t, e.world)])
+        6 | 7 => {
+            s.append_copy([2u64, some_output(mut t, e.world)])
+            put_area(mut t, m, mut s)
+        }
+        8 | 9 => {
+            let id = some_output(mut t, e.world)
+            s.append_copy([3u64, id])
+            if t.pick(2) == 0 && e.world.usable_area(OutputId { n: id }) is .Some(_) {
+                for o in e.world.outputs { if o.id.n == id { s.append_copy([o.area.x.to_u64(), o.area.y.to_u64(), o.area.w.to_u64(), o.area.h.to_u64()]) } }
+            } else if t.pick(5) == 0 {
+                for _ in 0..4 { s.push(wild(mut t)) }
+            } else {
+                put_area(mut t, m, mut s)
+            }
+        }
+        10 | 11 | 12 => s.append_copy([8u64, window, number(mut t, m, 0, 2000), number(mut t, m, 0, 1200), number(mut t, m, 0, 3000), number(mut t, m, 0, 2000)])
+        13 | 14 => s.append_copy([9u64, window])
+        15 => {
+            s.append_copy([6u64, window])
+            put_info(mut t, m, all, mut s)
+        }
+        16 | 17 => s.append_copy([10u64, window, t.pick(3)])
+        18 | 19 => s.append_copy([11u64, window, t.pick(3)])
+        20 => { if t.pick(3) == 0 { put_config(mut t, m, false, mut s) } else { s.append_copy([9u64, window]) } }
+        _ => s.append_copy([12u64, if t.pick(2) == 0 { e.next_id } else { window }, t.pick(5), t.pick(3), number(mut t, m, 0, 2500), number(mut t, m, 0, 1500)])
+    }
+}
+
+priv fn put_action(mut t: std.Tape, m: Mood, w: World, all: Vec<WindowId>, mut s: Vec<u64>) {
+    let op = t.uint_span(20, 52)
+    // Moves and resizes name a floating window, mostly; the rest is ignored.
+    let window = some_window(mut t, all)
+    if op == 47 || op == 48 { for _ in 0..3 { if !w.is_floating(WindowId { n: window }) { window = some_window(mut t, all) } } }
+    s.push(op)
+    match op {
+        20 | 22 | 24 | 25 | 26 | 29 | 32 | 36 | 37 => s.push(t.pick(2))
+        21 | 28 | 30 | 33 | 38 | 39 | 50 => s.push(some_index(mut t))
+        23 => s.push(window)
+        31 => s.append_copy([some_output(mut t, w), some_index(mut t)])
+        34 | 35 => s.push(some_output(mut t, w))
+        41 | 43 | 45 => s.append_copy([window, t.pick(3)])
+        47 => s.append_copy([window, number(mut t, m, -500, 6000), number(mut t, m, -200, 2000)])
+        48 => s.append_copy([window, number(mut t, m, 0, 2500), number(mut t, m, 0, 1500), t.pick(2), t.pick(2), t.pick(2), t.pick(2)])
+        _ => {}
+    }
+}

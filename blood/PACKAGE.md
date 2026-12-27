@@ -1,0 +1,183 @@
+# Packages, the switch and CI
+
+How the programs in Blood are built, named, installed and checked. Packages for other distributions: `DISTRO.md`; sizes: `SPEED.md`.
+
+## What is there
+
+| | Where |
+|---|---|
+| A true version, made at build time from Cargo.toml, the tag and the commit | `label.sh`, `scootkit/version.blood` |
+| One package for each of the nine programs, and all under one roof | `nix/blood-apps.nix`: `.#scoot-blood`, `.#scootbar-blood` and so on, `.#scoot-blood-all` |
+| The same names in the overlay and the flake's apps | `nix run .#scoot-blood -- --headless -- foot` |
+| The switch, on by default, for NixOS and home-manager; off takes the Rust programs | `programs.scoot.blood.enable`, `nix/modules/blood.nix`; test: `nix/blood-tests.nix` |
+| A login in a machine of its own | `nix/blood-vm-test.nix` |
+| CI ("CI", below) and its shell | `.github/workflows/ci.yml`, `.github/workflows/blood-nightly.yml`, `nix develop .#blood-ci` |
+| The compiler, with only the parts of clang that it calls | `nix/blood.nix` |
+
+A package is built offline: Blood checks its dependencies against `package.lock`, Nix against the
+hash in `nix/blood-apps.nix`. `scripts/update-blood`, run on Linux, writes that hash, and brings `licenses/`, the texts of Blood's
+own licenses, up to date.
+
+Run it:
+
+    blood/bench/package/package.sh           # build twice, compare, versions, closures; --once builds once
+    blood/bench/package/order-test.sh        # that old lists are counted; package.sh runs it too
+    blood/bench/package/version.sh           # what a build is called
+    blood/bench/package/package-plants.py    # the planted bugs
+    nix build .#legacyPackages.x86_64-linux.scoot-blood-vm    # the login test, with KVM
+    nix build .#legacyPackages.x86_64-linux.scoot-vt-switch-vm    # terminal switches with Rust and Blood, with KVM
+    nix build .#legacyPackages.aarch64-linux.scoot-blood-vm-slow    # the same without KVM, about 10 minutes
+
+
+**The site's pages** tell of the Rust programs until these take their place. What they have to say then is kept in
+`site-when-blood-ships.patch`: `git apply blood/site-when-blood-ships.patch` from the top of the repository. A change of ours that a user
+should read about, and that Rust does not have, goes there and not onto the site.
+
+## The login test
+
+A test machine with the real greetd, cage, PAM, logind and systemd, and a made-up user. It shows the
+login screen, has a wrong password refused, logs in, checks logind's session and the user's targets,
+finds the bar and a terminal on the screen, types into it, locks, has a wrong password refused again,
+unlocks, logs out, kills the login screen once and sees it come back, and looks for passwords and
+crashes in the journal. Between them: another terminal by the keys and back, asleep and awake (all but the
+sleep itself), lockers that are killed or cannot open again, a session typed on a text terminal that is ended and one that
+is killed, and the bar's clock over a night and a new time zone. All 17 steps passed on GitHub's x86-64 runner (run 51894326577). It counts
+crashes from greetd's restart on: `cage` can abort in the first seconds, before the machine has a keyboard. One round needs 2 GB of memory and 45 MB of disk beyond what the build has.
+
+When greetd starts before the kernel has a screen, cage ends and
+the text login takes over, as it is meant to. On this slow machine the test therefore starts greetd
+once more when the devices are there.
+
+
+`nix/vt-switch-vm-test.nix` switches to a text terminal and back six times, with Rust's scoot and with Blood's, and
+types 26 letters in the moment the terminal is back. In that run both came back each time, and of the letters
+3, 6, 7, 7, 7 were missing with Blood, 3, 7, 9, 7, 17 with Rust: typed before logind gave the session its keyboard. It is no
+part of CI.
+
+## What holds
+
+- Two builds of all programs give the same bytes, and no package holds the compiler or clang: `bench/package/package.sh` looks.
+- A program's level (`--opt`) is in `nix/blood-apps.nix`: `2` for scootbg and the launcher, `s` for the login screen, `3` for the others.
+  `s` reads PNGs slower, and for the lock no level wins everywhere. `--lto` changes nothing.
+- **Licenses.** Each package, Nix's too, brings `LICENSE`, `NOTICE` and `THIRD-PARTY-LICENSES`: those of Blood's runtime and
+  libraries, and of each Wayland protocol, taken from its XML file. `bench/package/package.sh` looks. Under Nix they lie in
+  `share/licenses/scoot-blood`; the Rust packages for Nix bring none.
+- An edit builds all programs again under Nix, where Rust's packages are built one by one.
+- The compiler knows itself by its own file, so it runs under bwrap with a loader where it expects one. CI must allow
+  user namespaces for that.
+- The lock and the login screen say in one line that no screen reader is there, also when nobody asked for one.
+
+## CI
+
+A change here starts no Rust job, and a Rust change none of these, on main neither. Three things outside `blood/` and
+`nix/blood*.nix` do: a shipped look (`looks/`), with which the tests draw, starts `blood`; what the packages bring from
+`resources/`, `packaging/` and `crates/scootgreet/scripts/` starts their two jobs; and what starts everything (`flake.lock`,
+`Cargo.toml`, `NOTICE`). `scripts/check-ci-filters.py` reads from the sources what that is.
+
+| When | Job | Does | Runner minutes |
+|---|---|---|---|
+| each push to a pull request | `blood`, 4 jobs: arm64 and x86-64, 2 halves each | `blood check` and every test, from nothing; once: names, planted bugs still fit, the tools' own tests | 2.5 to 3 each, 11 in all |
+| merge queue and main, if something of Blood changed; a pull request that changes what packages are made of | `blood-packages`, 2 jobs | builds, inspects and starts the packages; hostile clients for 45 s; on x86-64 a login in a NixOS machine | 4 to 5 on arm64, 6 to 7 on x86-64 |
+| the same | `blood-distro`, 2 jobs | Debian 12 and Fedora 43 on arm64, Debian 12 and Arch on x86-64: installed, used, removed | 5.5 on arm64, 6.5 to 7 on x86-64 |
+| at night, if something changed since the last green night | `blood-nightly.yml` | every planted bug in 8 parts, and those of the deb and rpm packages; in five more jobs both provers, storms in every app, hostile clients, files and programs (`bench/hostile/run.sh`), `scoot --tty` on a pretended machine (`bench/card/seat.py`), the tests that need OpenGL (`TESTS.md`), two builds with the same bytes, the age of the order lists, every system | about 6 hours, an estimate |
+
+**Measured on GitHub's runners** on 2026-12-25, in up to three runs by hand of `ci.yml`. A pull request has its answer in 3 to 4
+minutes when runners are free, 10 seconds of them the `changes` job. Beside all Rust jobs it was 6, as two halves waited for a
+runner. Once a checkout alone took 5. `blood-nightly.yml` has not run there yet.
+
+- **The merge queue catches what a push does not:** a change of the programs meets the packages, the login machine and the
+  other systems there.
+- **A push to main** is compared with what main was before it. When that cannot be told, everything runs, as in `ci.yml`'s
+  own nightly.
+- **`nix-build.yml`** also runs for a change here alone. It builds no Rust package then: `blood/` is not part of their source,
+  so they come from the cache. It has to run, as it publishes the flake, and it builds the programs here for the binary
+  cache, from nothing, so that whoever updates does not have to.
+- **A red night** is a red run under Actions, for which GitHub writes a mail, as with `ci.yml`'s own nightly. It runs again each
+  night until it is green.
+- **Cached: only Blood's downloads** (`~/.cache/blood/v1/pkgs`), written on main. **Never** a store or a verdict: Blood
+  0.0.22 took old code for new, and that 0.0.24 was not seen to is no proof. Fonts, the compiler and the Debian files are fetched again, each checked by its hash.
+- **Before a push**, `scripts/pre-push` checks names and planted bugs, and runs the tests in `nix develop .#blood-ci`. Elsewhere
+  it says that it skipped them.
+- No job has a secret, so a pull request from outside runs them all.
+
+## The order of functions
+
+The kernel maps 64 KB around every page of a program that is touched. A start runs a tenth of the
+functions, but they lay all over the file, so nearly all of it was in memory. The linker now lays
+those that a program runs at its start and in a day's use side by side. The lists are in `order/`, one for each
+program; `nix/blood-apps.nix` hands them to lld. They run backwards: what only helpers run comes first, what the
+start runs last, ending where a window of 64 KB ends (`bench/package/order_list.py` says why).
+
+    blood/bench/package/order.sh PROGRAMS            # trace all again, or: order.sh PROGRAMS scootbar
+
+- **When to run it again:** before each release, when the night is red for it, and after a change to what a start
+  or a frame runs. Nobody has to think of it in between: `link.sh` holds the list against the functions that the object
+  files have. A renamed one gives its place to the function that took it over (the same name with other types, or the same
+  name in another type of its module). A new one is laid beside the listed ones of its module. A function that was there
+  and did not run when the list was traced stays away: the comments in a list are short numbers of those.
+- **An old list is no reason to stop a change.** Each build counts the names that are gone and the new functions without a
+  place, and warns above 1 of 100. So does CI for a pull request and on main (`package.sh --once`, a warning in Actions).
+  The night traces anew and fails when a program at rest holds more with its old list by 10 percent and 128 KB
+  (`bench/package/order-age.sh PROGRAMS`); it says the command that mends it.
+- **Machines differ in what a start runs:** the fonts' settings, the icons, the timing. With lists traced on one arm64 machine and
+  played on another, no name was gone and 10 functions of the bar's 1,855 were not listed, such as the reader of an `include` in the fonts' settings.
+  Known as cold, 9 of them lay in 6 places of their own: 0.2 MB. So a new list keeps what the former one had, and `order-age.sh` says
+  in its log what ran there and is in no list. Put that in, on any machine that has the maps (`KEEP=DIR` of `order-age.sh`):
+  `python3 blood/bench/package/order_list.py --also DIR/plain/scootbar.map scootbar LOG blood/order/scootbar.txt`.
+  Then play both (`order-cost.py`): the locker held 128 KB more with what two machines had added, so its list stayed as it was.
+  **In the list is not yet among those that run:** 36 of the notifier's were listed, but as late, and GitHub's start runs them: 3 windows, 192 KB.
+  `order-age.sh` tells of each program over its limit, and of each named to it, which windows of code and data are in memory
+  at rest with both lists, and what ran in those that are there for little (`order_rest.py`). `--also` takes that from the log too: these go into
+  the last window, and the list remembers them (`#+ NAME`), so that a new trace on another machine leaves them there.
+  The night keeps the lists, the maps and the programs of that machine for five days (`blood-order`). For some programs only, in minutes:
+  `gh workflow run blood-nightly.yml --ref BRANCH -f order="scootnotify scootbar"`. GitHub refuses that until the file is on the default branch.
+  `order-age.sh` judges by the lowest round: on GitHub's machines scoot has 1.5 MB more at some starts, with fewer page faults.
+- **No release with old lists:** run `package.sh` and `order-age.sh` before it, on the very commit; both must be content.
+- **Did it help?** `bench/package/order-cost.py RUST_DIR OLD_DIR NEW_DIR ROUNDS SCENE...` plays two builds in turns: memory, page faults,
+  time of the first picture and of each action, bare and in a look. Name the rounds before you look.
+- **It is traced from the programs as they are shipped**, and lld's map says which function lies where (`BLOOD_MAP`, `link.sh`).
+  A build with `--symbols`, `--dev` or another level has other functions: from such a one, 440 KB of the compositor's start
+  were in no list, though every name in it was found. `order-test.sh` fails when `order.sh` builds in another way than the package.
+- **What it is traced from** is in `bench/package/order.py`, and with a program the helpers it starts from itself, such as those that read pictures. An action that is not there has its functions strewn over the
+  file: before popups were, the bar's first one brought in 12 places of 64 KB.
+- **Without the numbers the warning came late.** It saw functions that were gone, not new ones. Lists that
+  were older by one merge had 4 of 870 names gone for the launcher (no warning) and cost it 131 to 513 KB.
+- **After each move to another Blood, run it for all:** `order.sh PROGRAMS` (it keeps what the former lists knew, by name where the hash is new).
+  Then the job `order-age` on GitHub, and for each program that it finds bad `order_list.py --also MAP NAME LOG LIST` with its log and the map in `blood-order`.
+  0.0.23 cut the code into other functions. The compositor's list
+  named only 4 that were gone, but 50 were missing in it, and it held 1 MB more than with 0.0.22; traced again, 0.3 MB.
+  With 0.0.24 the locker held 128 KB more at rest with the list of 0.0.23 than with its new one (20 of 20 rounds).
+- **Trace where a start is like everybody's:** `PROGRAMS` a package's folder, `$(nix build --print-out-paths .#scoot-blood-all)/bin`, and `TMPDIR` on the disk of `/`. The launcher's list
+  was traced on Rust's scoot, which tells a new window of no pointer above it, and in `/dev/shm`, where a program asks otherwise
+  whether its files answer. What every start runs came late in it or among the cold: 380 KB more at rest, in 12 of 12 rounds. `order.sh` now refuses a desktop that is not in Blood, before it builds, and takes `/var/tmp` when `TMPDIR` is on another disk.
+  All other lists were traced again so: 128 KB less at rest for scootbg, 64 for scoot and scootnotify, the rest level or a little less.
+- **The same code is cut in two ways at `--opt=3`,** by what the C compiler answers to `-v --target=...`. If it ends with 0, Blood 0.0.24
+  links the standard library as an archive, as in our shell: the portal has 735 functions. If not, it compiles that anew inside the program:
+  555. With a list or a map `link.sh` hands lld's words on, clang tries to link and fails, so what we ship is the second, and
+  the lists are traced from that. Blood keeps a good answer in its cache, also for a new store, so `order.sh` builds with a cache
+  of its own, as the package does. A `link.sh` that answers well needs new lists for scoot, scootbar, scootnotify, the portal and scootctl.
+  Neither held old code: each came out the same to the byte after other programs, levels and an older revision, in the same cache.
+- **What an old list costs:** nothing breaks. Each function of a start that the list lacks may cost 64 KB: with
+  a tenth of the launcher's names taken out, half of the gain was gone.
+- **Names are stable.** Between two versions of the launcher, 2542 of 2737 stayed. Three functions that
+  were in both had another hash, since their types had changed.
+- **On x86** the names of functions are the same: at most 4 of a list's are gone there. Only what the compiler
+  makes for a type is called otherwise, so it is not counted. Memory on x86 was not measured.
+- Two builds still give the same bytes. The size changes by less than 1 kB.
+- **A profile (`--pgo`) gives less**, for the launcher 3233 KB where the order gives 2042 (20 of 20 rounds),
+  and starts and keys are not to be told apart. Blood 0.0.22 also passed over a profile without a word when
+  `BLOOD_CC` is set, as it is here; 0.0.23 was not asked.
+
+What it gives in memory: `SPEED.md`.
+
+## Which processors
+
+`BLOOD_CPU` decides. Blood's own default asks for more than Rust's build does:
+
+| | Default | Here (`generic`) |
+|---|---|---|
+| x86-64 | `x86-64-v3`, AVX2: Intel from 2013 on, not older Atoms and Celerons | any x86-64 |
+| arm64 | ARMv8.2 with dot product and LSE, so no Raspberry Pi 4 | any ARMv8 |
+
+The packages take `generic`. What that costs in speed, and what it is for: `DISTRO.md`. On x86-64 a name that Blood
+does not know becomes v3 without a word; on arm64 it is an error.

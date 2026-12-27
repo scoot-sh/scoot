@@ -1,0 +1,81 @@
+/// A font that is written over while it is in use.
+namespace scootui.draw.still
+
+priv fn is_ro(options: str) -> bool { options == "ro" || options.starts_with("ro,") }
+
+/// What /proc says of the mount that `file` is on.
+priv fn is_ro_by_proc(file: i32) -> bool needs { std.sys.Fs } {
+    let id = ""
+    for line in (std.sys.Fs.read_text("/proc/self/fdinfo/${file}") ?? "").lines() { if line.starts_with("mnt_id:") { id = line[7..line.len()].trim() } }
+    for line in (std.sys.Fs.read_text("/proc/self/mountinfo") ?? "").lines() {
+        if id == "" || !line.starts_with("${id} ") { continue }
+        // ID PARENT DEVICE ROOT PLACE OPTIONS [TAGS...] - TYPE SOURCE OPTIONS
+        let words = line.split(" ")
+        return words.len() > 6 && (is_ro(words[5]) || is_ro(words[words.len() - 1]))
+    }
+    false
+}
+
+test "a file is on a read-only mount when /proc says so" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        for path in [scootui.test_fonts.dejavu(), "/proc/self/stat", "/dev/null", "/sys/kernel/uevent_seqnum", "/tmp"] {
+            let file = std.os.into_raw(std.os.open(path, std.os.O_RDONLY | std.os.O_CLOEXEC, 0) catch { std.os.Errno { .. } => continue })
+            defer std.os.close_quiet(std.os.from_raw(file))
+            assert scootkit.sys.is_read_only(file) == is_ro_by_proc(file)
+        }
+        assert !scootkit.sys.is_read_only(-1)
+    }
+}
+
+test "a file stays only where its mount is read-only" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        // Both are root's, and writable by nobody.
+        for path in ["/proc/version", scootui.test_fonts.dejavu()] {
+            let file = std.os.into_raw(std.os.open(path, std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?)
+            defer std.os.close_quiet(std.os.from_raw(file))
+            let s = std.os.stat_bytes(std.bytes.of_str(path))?
+            assert stays(file, s) == (is_ro_by_proc(file) && is_roots(std.sys.stat_uid(s), std.sys.stat_meta(s).mode.to_u32()))
+        }
+    }
+}
+
+test "only a file of root's that nobody may write is taken to stay" {
+    assert is_roots(0, 0o100444) && is_roots(0, 0o100555) && is_roots(65534, 0o100444)
+    for (owner, mode) in [(1000u32, 0o100444u32), (0, 0o100644), (0, 0o100464), (0, 0o100446)] { assert !is_roots(owner, mode) }
+}
+
+/// As `cp` does: the file stays, its bytes are others.
+priv fn put_over(path: str, bytes: [u8]) needs { std.os.Libc } fails { std.os.Errno } {
+    let raw = std.os.into_raw(std.os.open(path, std.os.O_WRONLY | std.os.O_TRUNC, 0)?)
+    defer std.os.close_quiet(std.os.from_raw(raw))
+    std.os.write_raw_all(raw, bytes)?
+}
+
+priv fn drawn(mut t: scootui.draw.text.Text, words: str) -> Vec<u8> needs { std.os.Libc } {
+    let on = scootui.draw.layer.Layer { pixels: Vec.zeroed_u8(200 * 30 * 4), width: 200, height: 30 }
+    t.draw(mut on, std.bytes.of_str(words), scootui.draw.text.Run { em: 15.0, weight: 400 }, 0.0, 4, 20, scootui.draw.layer.solid(scootui.draw.geom.rgb(255, 255, 255)), on.all())
+    on.pixels.clone()
+}
+
+test "a font written over in place goes on drawing its own letters, and says that the file is another" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("still") { d =>
+            // Both kinds of outlines.
+            for (own, other) in [(scootui.test_fonts.dejavu(), scootui.test_fonts.mono()), (scootui.test_fonts.mono_otf(), scootui.test_fonts.dejavu())] {
+                let path = "${d}/font.ttf"
+                std.sys.Fs.write(path, std.sys.Fs.read(own)?)?
+                let (want, mine) = (scootui.draw.text.Text.lean(own, [400])?, scootui.draw.text.Text.lean(path, [400])?)
+                assert drawn(mut want, "First") == drawn(mut mine, "First") && !mine.turned()
+                // Not a new file: the old one, with other bytes in it.
+                put_over(path, std.sys.Fs.read(other)?)?
+                assert mine.turned()
+                let words = "Zebra \u{1e69}"
+                assert drawn(mut want, words) == drawn(mut mine, words)
+                put_over(path, [])?
+                assert drawn(mut want, "Quite") == drawn(mut mine, "Quite")
+                mine.close()
+                want.close()
+            }
+        }?
+    }
+}

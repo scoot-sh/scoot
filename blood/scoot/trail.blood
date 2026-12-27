@@ -1,0 +1,33 @@
+/// Where the last few frames of an output differ, each from the one before, for
+/// who has an older one and wants no more than it lacks.
+namespace scoot.trail
+
+/// Who is further behind has little to gain.
+const KEPT: u64 = 8
+
+pub struct Trail {
+    /// A ring; the frame of version `v` is at `v % KEPT`.
+    priv steps: Vec<scoot.world.Damage> = []
+    /// The version of the last frame, and how many before it are known.
+    priv last: u64 = 0
+    priv n: u64 = 0
+}
+
+pub fn Trail.new() -> Trail { Trail {} }
+
+/// The frame of `version` is drawn, and differs from the one before there.
+pub fn Trail.add(mut t: Trail, version: u64, damage: scoot.world.Damage) {
+    if t.steps.is_empty() { for _ in 0..KEPT { t.steps.push(scoot.world.Damage {}) } }
+    t.n = if version == t.last + 1 { std.num.min(t.n + 1, KEPT) } else { 1 }
+    t.last = version
+    t.steps[version % KEPT] = damage
+}
+
+/// All that changed after `version`; `.None` when that is too long ago, and
+/// all of the frame may have.
+pub fn Trail.since(t: Trail, version: u64) -> Option<scoot.world.Damage> {
+    if version > t.last || t.last - version > t.n { return .None }
+    let all = scoot.world.Damage {}
+    for v in version + 1..t.last + 1 { all.append(t.steps[v % KEPT]) }
+    .Some(all)
+}

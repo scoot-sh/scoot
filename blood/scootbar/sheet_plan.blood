@@ -1,0 +1,84 @@
+/// Where the rows of a popup are, in device pixels from its own corner. All rows
+/// are as tall, so nothing has to be kept of any one of them.
+namespace scootbar.sheet_plan
+
+/// The widest label and the widest tooltip, in letters' heights.
+const LABEL: f32 = 40.0
+const TIP: f32 = 30.0
+
+@derive(Copy, Eq)
+pub struct Plan {
+    pub width: i64 = 0
+    pub height: i64 = 0
+    pub frame: i64 = 0
+    pub pad: i64 = 0
+    pub tall: i64 = 0
+    pub rows: i64 = 0
+}
+
+/// The plan that shows all of `s`.
+pub fn of(s: scootbar.sheet.Sheet, mut t: scootbar.letters.Letters, em: f32, pad: i64, frame: i64) -> Plan {
+    let widest = (em * 13.0).ceil().to_i64()
+    let most = (em * LABEL).to_i64()
+    for i in 0..s.rows.len() {
+        let text = s.text(i)
+        if text.len() > 0 { widest = std.num.max(widest, std.num.min(t.measure(text, em, false), most) + 2 * pad) }
+    }
+    sized(Plan { width: widest + 2 * frame, frame, pad, tall: std.num.max((em * 1.9).ceil().to_i64(), 1), rows: s.rows.len().to_i64() })
+}
+
+/// The same for a tooltip, whose lines stand closer.
+pub fn of_tip(s: scootbar.sheet.Sheet, mut t: scootbar.letters.Letters, em: f32, pad: i64, frame: i64) -> Plan {
+    let widest: i64 = 0
+    for i in 0..s.rows.len() { widest = std.num.max(widest, t.measure(s.text(i), em, false)) }
+    sized(Plan { width: widest + 2 * (pad + frame), frame, pad, tall: std.num.max((em * 1.4).ceil().to_i64(), 1), rows: s.rows.len().to_i64() })
+}
+
+/// How wide a tooltip's lines may be under a bar `bar` wide.
+pub fn tip_room(em: f32, bar: i64, pad: i64, frame: i64) -> i64 { std.num.max(std.num.min((em * TIP).to_i64(), bar - 2 * (pad + frame)), 1) }
+
+priv fn sized(p: Plan) -> Plan {
+    let all = p
+    all.height = p.whole()
+    all
+}
+
+/// Clear above the first row and below the last.
+pub fn Plan.edge(p: Plan) -> i64 { p.frame + p.pad / 2 }
+
+/// How tall it is with every row in sight.
+pub fn Plan.whole(p: Plan) -> i64 { 2 * p.edge() + p.rows * p.tall }
+
+/// How far it can be scrolled.
+pub fn Plan.slack(p: Plan) -> i64 { std.num.max(p.whole() - p.height, 0) }
+
+pub fn Plan.top(p: Plan, row: u64) -> i64 { p.edge() + row.to_i64() * p.tall }
+
+/// The row at `x`, `y`, scrolling included in `y`.
+pub fn Plan.hit(p: Plan, x: i64, y: i64) -> Option<u64> {
+    if x < p.frame || x >= p.width - p.frame || y < p.edge() { return .None }
+    let row = (y - p.edge()) / p.tall
+    if row < p.rows { .Some(row.to_u64()) } else { .None }
+}
+
+/// What a knob's middle moves along.
+pub fn Plan.track(p: Plan) -> scootkit.tile.Span {
+    let half = p.tall * 3 / 5 / 2
+    let lo = p.frame + p.pad + half
+    scootkit.tile.Span { lo, hi: std.num.max(p.width - lo, lo) }
+}
+
+/// The value a knob at `x` stands for.
+pub fn Plan.value(p: Plan, x: i64, most: i64) -> i64 {
+    let track = p.track()
+    let wide = track.hi - track.lo
+    if wide == 0 { return 0 }
+    let along = std.num.max(std.num.min(x - track.lo, wide), 0)
+    (along * most + wide / 2) / wide
+}
+
+/// Where the knob is for `value`.
+pub fn Plan.knob(p: Plan, value: i64, most: i64) -> i64 {
+    let track = p.track()
+    track.lo + (track.hi - track.lo) * std.num.min(value, most) / most
+}

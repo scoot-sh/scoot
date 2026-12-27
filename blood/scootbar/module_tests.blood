@@ -1,0 +1,32 @@
+namespace scootbar.module
+
+test "every module has a name, a row and its actions to itself" {
+    let rows: [bool; 46] = [false; 46]
+    assert rows.len() == COUNT
+    // One that is not listed would have the row of the config's first.
+    assert Module.Custom(0).row() == LISTED.len()
+    for m in LISTED {
+        assert Module.of(m.name()) == Option<Module>.Some(m) && !rows[m.row()]
+        rows[m.row()] = true
+        for a in m.actions().split(" ") { if a != "" { assert m.takes(a) is .Some(_) } }
+    }
+    for i in 0..scootbar.custom.MAX {
+        let row = Module.Custom(i).row()
+        assert row < COUNT && !rows[row]
+        rows[row] = true
+    }
+    for r in rows { assert r }
+    assert Module.of("") is .None && Module.of("lookz") is .None && Module.Custom(3).name() == ""
+}
+
+test "a trigger is its name" {
+    for t in TRIGGERS { assert Trigger.of(t.name()) == Option<Trigger>.Some(t) }
+    assert Trigger.of("hover") is .None && Trigger.ScrollUp.scrolls() && !Trigger.MiddleClick.scrolls()
+}
+
+test "a mark is one module's" {
+    let k = Each<u64>.all(1)
+    k.bump(.Custom(31))
+    for m in LISTED { assert k.at(m) == 1 }
+    assert k.at(.Custom(31)) == 2 && k.at(.Custom(30)) == 1
+}

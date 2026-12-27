@@ -1,0 +1,193 @@
+/// The seat: its keyboard and pointer, as news.
+namespace scootui.shell
+
+priv fn seat_has(mut sh: Shell, capabilities: u32) needs { scootui.keyboard.Xkb } {
+    if capabilities & 2 != 0 && sh.keys == 0 {
+        sh.keys = object(mut sh, .Keyboard)
+        sh.wire.begin(sh.have.seat, 1)
+        sh.wire.uint(sh.keys)
+        sh.wire.end()
+    } else if capabilities & 2 == 0 && sh.keys != 0 {
+        end_object(mut sh, sh.keys, 0)
+        sh.objects[sh.keys.to_u64()] = .LateKeyboard
+        sh.keys = 0
+        unfocus(mut sh)
+    }
+    if sh.wants.touch { touch_has(mut sh, capabilities & 4 != 0) }
+    if !sh.wants.pointer { return }
+    if capabilities & 1 != 0 && sh.pointer == 0 {
+        sh.pointer = object(mut sh, .Pointer)
+        sh.wire.begin(sh.have.seat, 0)
+        sh.wire.uint(sh.pointer)
+        sh.wire.end()
+        if sh.have.shapes != 0 {
+            sh.shape = object(mut sh, .Quiet)
+            sh.wire.begin(sh.have.shapes, 1)
+            sh.wire.uint(sh.shape)
+            sh.wire.uint(sh.pointer)
+            sh.wire.end()
+        }
+    } else if capabilities & 1 == 0 && sh.pointer != 0 {
+        end_object(mut sh, sh.shape, 0)
+        end_object(mut sh, sh.pointer, 1)
+        sh.shape = 0
+        sh.pointer = 0
+        if sh.over != 0 { sh.news.push(.PointerLeft) }
+        sh.over = 0
+    }
+}
+
+priv fn unfocus(mut sh: Shell) needs { scootui.keyboard.Xkb } {
+    sh.repeat.stop()
+    sh.keyboard.leave()
+    if sh.focus != 0 { sh.news.push(.Focus(0)) }
+    sh.focus = 0
+}
+
+priv fn drop_descriptor(mut sh: Shell) needs { std.os.Libc } {
+    let fd = sh.wire.descriptor()
+    if fd >= 0 { std.os.close_quiet(std.os.from_raw(fd)) }
+}
+
+priv fn keyboard_event(mut sh: Shell, e: scootkit.wire.Event) needs { std.os.Libc, std.sys.Clock, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+    match e.opcode {
+        0 => if sh.wants.codes { drop_descriptor(mut sh) } else { keymap(mut sh, sh.wire.word(e, 0), sh.wire.word(e, 1).to_u64()) }
+        1 => {
+            sh.repeat.stop()
+            sh.keyboard.leave()
+            let surface = sh.wire.word(e, 1)
+            if surface != sh.focus {
+                sh.focus = surface
+                sh.news.push(.Focus(surface))
+            }
+        }
+        2 => unfocus(mut sh)
+        3 => {
+            let (code, state) = (sh.wire.word(e, 2), sh.wire.word(e, 3))
+            if state == 1 {
+                sh.asks.typed = sh.wire.word(e, 0)
+                sh.asks.last = sh.asks.typed
+            }
+            if sh.wants.codes { if state == 1 { sh.news.push(.Key { keysym: code, held: false }) }; return sh.wire.scrub() }
+            if sh.unread.file >= 0 { read_keymap(mut sh) }
+            if state == 0 {
+                sh.repeat.release(code)
+                if sh.wants.struck { strike(mut sh, code, sh.keyboard.keysym(code), false) }
+            } else if state == 1 || state == 2 {
+                if state == 1 { sh.repeat.press(code, sh.keyboard.repeats(code), std.sys.Clock.now()) }
+                let keysym = sh.keyboard.press(code, state == 2)
+                strike(mut sh, code, keysym, true)
+                if keysym != 0 { sh.news.push(.Key { keysym, held: state == 2 }) }
+            }
+            sh.wire.scrub()
+        }
+        4 => if sh.keyboard.modifiers(sh.wire.word(e, 1), sh.wire.word(e, 2), sh.wire.word(e, 3), sh.wire.word(e, 4)) { sh.news.push(.Lights) }
+        5 => sh.repeat.pace(sh.wire.word(e, 0).to_i32(), sh.wire.word(e, 1).to_i32(), std.sys.Clock.now())
+        _ => {}
+    }
+}
+
+/// A keymap that came as a file, not read yet.
+@derive(Copy)
+pub struct Unread {
+    file: i32 = -1
+    format: u32 = 0
+    size: u64 = 0
+}
+
+priv fn keymap(mut sh: Shell, format: u32, size: u64) needs { std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+    let file = sh.wire.descriptor()
+    if file < 0 { return }
+    // What was held means something else now.
+    sh.repeat.stop()
+    if sh.unread.file >= 0 { std.os.close_quiet(std.os.from_raw(sh.unread.file)) }
+    sh.unread = Unread { file, format, size }
+    if !sh.keyboard.is_sparing() { read_keymap(mut sh) }
+    sh.news.push(.Lights)
+}
+
+/// Whether there is a keymap that no key has had read yet: about as much work as
+/// everything else a small panel does to appear.
+pub fn Shell.owes_keymap(sh: Shell) -> bool { sh.unread.file >= 0 }
+
+/// Reads it before a key has to wait for it. For a moment in which there is nothing
+/// else to do.
+pub fn Shell.learn_keymap(mut sh: Shell) needs { std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } { if sh.owes_keymap() { read_keymap(mut sh) } }
+
+priv fn read_keymap(mut sh: Shell) needs { std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+    let (format, size) = (sh.unread.format, sh.unread.size)
+    let file = std.os.from_raw(sh.unread.file)
+    sh.unread = Unread {}
+    let why: Option<str> = .Some("its file ends early")
+    if size == 0 || size > scootui.keyboard.MAX_KEYMAP { why = .Some("it is ${size} bytes long") } else {
+        let text = Vec.zeroed_u8(size)
+        let have: u64 = 0
+        while have < size {
+            let n = file.pread(mut text.slice_mut(have, size), have) ?? 0
+            if n == 0 { break }
+            have += n
+        }
+        if have == size {
+            let refused = if sh.keyboard.is_sparing() { sh.keyboard.learn_late(format, text) } else { sh.keyboard.learn(format, text) }
+            why = match refused {
+                .None => .None
+                .Some(.Format) => .Some("format ${format} is not xkb_v1")
+                .Some(.Size) => .Some("it is empty")
+                .Some(.Text) => .Some("libxkbcommon cannot read it")
+            }
+        }
+    }
+    std.os.close_quiet(move file)
+    if why is .Some(said) { std.os.write_stderr(std.bytes.of_str("scootui: the compositor's keymap is not used: ${said}\n")) }
+}
+
+/// A wheel's notch in `wl_pointer.axis`'s own length.
+const NOTCH: i64 = 15
+
+priv fn pointer_event(mut sh: Shell, e: scootkit.wire.Event) {
+    match e.opcode {
+        0 => {
+            sh.over = sh.wire.word(e, 1)
+            if sh.shape != 0 {
+                // The usual arrow.
+                sh.wire.begin(sh.shape, 1)
+                sh.wire.uint(sh.wire.word(e, 0))
+                sh.wire.uint(1)
+                sh.wire.end()
+            }
+            pointed(mut sh, e, 2, false)
+        }
+        1 => {
+            if sh.over != 0 { sh.news.push(.PointerLeft) }
+            sh.over = 0
+        }
+        2 => {
+            sh.asks.at = sh.wire.word(e, 0)
+            pointed(mut sh, e, 1, true)
+        }
+        3 => {
+            let down = sh.wire.word(e, 3) == 1
+            sh.asks.pressed = sh.wire.word(e, 0)
+            if down { sh.asks.last = sh.asks.pressed }
+            sh.asks.at = sh.wire.word(e, 1)
+            sh.news.push(.Button { button: sh.wire.word(e, 2), down })
+        }
+        4 => if sh.wire.word(e, 1) == 0 { sh.slide += signed(sh, e, 2) * 120 }
+        8 => if sh.wire.word(e, 0) == 0 { sh.notches += signed(sh, e, 1) * 120 }
+        9 => if sh.wire.word(e, 0) == 0 { sh.notches += signed(sh, e, 1) }
+        5 => {
+            // Of a slow slide the rest is kept for the next time.
+            let by = if sh.notches != 0 { sh.notches } else { sh.slide / (NOTCH * 256) }
+            sh.slide = if sh.notches != 0 { 0 } else { sh.slide - by * NOTCH * 256 }
+            sh.notches = 0
+            if by != 0 && sh.over != 0 { sh.news.push(.Wheel(by)) }
+        }
+        _ => {}
+    }
+}
+
+priv fn signed(sh: Shell, e: scootkit.wire.Event, n: u64) -> i64 { sh.wire.word(e, n).to_i32().to_i64() }
+
+priv fn pointed(mut sh: Shell, e: scootkit.wire.Event, n: u64, moved: bool) {
+    if sh.over != 0 { sh.news.push(.Pointer { surface: sh.over, x: signed(sh, e, n), y: signed(sh, e, n + 1), moved }) }
+}

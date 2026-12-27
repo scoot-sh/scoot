@@ -1,0 +1,12 @@
+namespace scoot.art
+
+test "a frame has its hole up to the window's edges, from the first row and column on" {
+    let a = Art.new()
+    let (inner, outer) = (a.mask(10, 0, .Circular), a.mask(10, 3, .Circular))
+    for color in [0xff11_2233u32, 0x8011_2233] {
+        // Beside its corner of 10 the window begins 3 pixels in.
+        for (x, y, hole) in [(13i64, 3i64, true), (13, 2, false), (3, 13, true), (2, 13, false), (20, 20, true)] {
+            assert (frame_at(a.masks[inner], a.masks[outer], color, 3, 3, 10, x, y) == 0) == hole
+        }
+    }
+}

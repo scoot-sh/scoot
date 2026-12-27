@@ -1,0 +1,67 @@
+/// The outputs the lock covers: which one shows the field, and when the whole
+/// session may be called locked and shown.
+namespace scootlock.covers
+
+/// The longest output name that is kept, in characters.
+pub const MAX_NAME: u64 = 64
+
+/// One output, by the number the registry gave it.
+@derive(Eq, Hash)
+pub struct Cover {
+    pub id: u32
+    pub name: str = ""
+    /// It has a size, so there is a picture to put on it.
+    pub sized: bool = false
+    /// Its screen is on.
+    pub lit: bool = true
+    /// The lock was seen on it.
+    pub shown: bool = false
+}
+
+@derive(Eq, Hash)
+pub struct Covers {
+    pub list: Vec<Cover> = []
+    /// The output the keyboard is on.
+    pub focus: Option<u32> = .None
+    /// The output asked for on the command line, or "".
+    pub wanted: str = ""
+}
+
+pub fn Covers.gone(mut c: Covers, id: u32) {
+    c.list.retain(|o| o.id != id)
+    if c.focus == .Some(id) { c.focus = .None }
+}
+
+/// The output that shows the field: a lit one before a dark one; the one
+/// asked for, then the keyboard's, then the first.
+pub fn Covers.card(c: Covers) -> Option<u32> {
+    let lit = c.among(true)
+    if lit is .Some(_) { lit } else { c.among(false) }
+}
+
+priv fn Covers.among(c: Covers, lit: bool) -> Option<u32> {
+    let named: Option<u32> = .None
+    let focused: Option<u32> = .None
+    let first: Option<u32> = .None
+    for o in c.list {
+        if lit && !o.lit { continue }
+        if c.focus == .Some(o.id) { focused = .Some(o.id) }
+        if !o.sized { continue }
+        if named is .None && !c.wanted.is_empty() && o.name == c.wanted { named = .Some(o.id) }
+        if first is .None { first = .Some(o.id) }
+    }
+    if named is .Some(_) { named } else if focused is .Some(_) { focused } else { first }
+}
+
+/// How long the caller of `--ready-fd` is kept waiting for an output that
+/// shows nothing.
+pub const GRACE: u64 = 2_000_000_000
+
+@derive(Copy, Eq, Show)
+pub enum Ready { Now, Late, At(u64) }
+
+/// Whether to say so, for a session locked at `since`.
+pub fn Covers.ready(c: Covers, since: u64, now: u64) -> Ready {
+    for o in c.list { if !o.shown { return if now >= since + GRACE { .Late } else { .At(since + GRACE) } } }
+    .Now
+}

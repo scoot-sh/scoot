@@ -1,0 +1,76 @@
+/// What else than programs' own entries can be listed: the commands on PATH and
+/// the open windows.
+namespace scootlaunch.others
+
+const MAX_COMMANDS: u64 = 65536
+
+/// Each command on PATH, once, by the first folder that has it.
+pub fn commands(folders: [str]) -> Vec<scootlaunch.entry.Entry> needs { std.os.Libc } {
+    let out: Vec<scootlaunch.entry.Entry> = []
+    let seen: Map<str, bool> = Map.new()
+    for d in folders {
+        let inside = std.os.list_dir(d) catch { std.os.Errno { .. } => continue }
+        for i in inside {
+            if out.len() >= MAX_COMMANDS { return out }
+            if i.kind == .Dir || seen.contains(i.name) { continue }
+            let s = try { std.sys.stat_meta(std.os.stat_bytes(std.bytes.of_str(scootlaunch.files.join(d, i.name)))?) } catch { std.os.Errno { .. } => continue }
+            if s.kind != .File || s.mode & 0o111 == 0 { continue }
+            seen.insert(i.name.clone(), true)
+            out.push(scootlaunch.entry.Entry { id: "run:${i.name}", name: i.name.clone(), exec: [i.name.clone()] })
+        }
+    }
+    out
+}
+
+/// The open windows as entries, their names and pictures from `apps`.
+pub fn windows(all: Vec<scootui.shell.Window>, apps: Vec<scootlaunch.entry.Entry>) -> Vec<scootlaunch.entry.Entry> {
+    let out: Vec<scootlaunch.entry.Entry> = []
+    for i in 0..all.len() {
+        if !all[i].open { continue }
+        let e = window(clean(all[i].title), clean(all[i].app), apps)
+        e.id = "win:${if i < 10 { "000" } else if i < 100 { "00" } else if i < 1000 { "0" } else { "" }}${i}"
+        out.push(move e)
+    }
+    out
+}
+
+/// What is known of a window by its title and what its app calls itself.
+pub fn window(title: str, app: str, apps: Vec<scootlaunch.entry.Entry>) -> scootlaunch.entry.Entry {
+    let e = scootlaunch.entry.Entry { id: "", name: if title != "" { title.clone() } else if app != "" { app.clone() } else { "Untitled" }, generic: app.clone(), window: app.clone() }
+    if app == "" { return e }
+    if find(app, apps) is .Some(k) {
+        e.icon = apps[k].icon.clone()
+        e.window = scootlaunch.launch.app_id(apps[k].id)
+    } else if scootui.icons.is_name(app) { e.icon = app.clone() }
+    e
+}
+
+/// The number in the id of a window's entry.
+pub fn number(id: str) -> u64 { std.text.parse_u64(id[4..]) ?? 0 }
+
+/// The program whose windows call themselves `app`: by its id, then by what it
+/// says its windows are called, and last whatever the case of the letters.
+pub fn find(app: str, apps: Vec<scootlaunch.entry.Entry>) -> Option<u64> {
+    for exact in [true, false] {
+        for by_id in [true, false] {
+            for i in 0..apps.len() {
+                let name = if by_id { scootlaunch.launch.app_id(apps[i].id) } else { apps[i].window.clone() }
+                if name == "" || by_id && !apps[i].id.ends_with(".desktop") { continue }
+                if name == app || !exact && std.text.eq_ignore_ascii_case(name, app) { return .Some(i) }
+            }
+        }
+    }
+    .None
+}
+
+/// Text from another program, its control characters as spaces.
+fn clean(said: str) -> str {
+    let out: Vec<u8> = []
+    let b = std.bytes.of_str(said)
+    let at: u64 = 0
+    while at < b.len() {
+        let from = at
+        if scootui.draw.text.is_control(scootkit.text.next_char(b, mut at)) { out.push(' ') } else { out.push_bytes(b[from..at]) }
+    }
+    std.text.trim(std.text.from_utf8_lossy(out))
+}

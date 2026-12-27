@@ -1,0 +1,54 @@
+namespace scoot.trail
+
+/// A frame of one row, and what `since` says of it.
+test "whatever was drawn, what an older frame lacks is told or it is told to take all" {
+    verify.property(seed: 31, trials: 600) { mut t =>
+        let (trail, version) = (Trail {}, t.pick(3))
+        // When each of sixteen pixels was drawn last.
+        let drawn: [u64; 16] = [0; 16]
+        let first = version + 1
+        for _ in 0..1 + t.pick(20) {
+            // Now and then a frame is lost from sight.
+            version += if t.pick(12) == 0 { 2 } else { 1 }
+            let d = scoot.world.Damage {}
+            for _ in 0..1 + t.pick(3) {
+                let (x, n) = (t.pick(16).to_i64(), 1 + t.pick(4).to_i64())
+                d.add(scoot.world.Rect.sized(x, 0, n, 1))
+                for k in x..std.num.min(x + n, 16) { drawn[k.to_u64()] = version }
+            }
+            trail.add(version, d)
+        }
+        let ok = trail.since(version) is .Some(d) && d.n == 0 && trail.since(version + 1) is .None
+        for old in first..version {
+            let .Some(d) = trail.since(old) else { continue }
+            for x in 0i64..16 { if drawn[x.to_u64()] > old && !d.touches(scoot.world.Rect.sized(x, 0, 1, 1)) { ok = false } }
+        }
+        ok
+    }
+}
+
+@budget(max_heap_allocs: 0)
+fn one_more(mut t: Trail, version: u64, d: scoot.world.Damage) -> u64 {
+    t.add(version, d)
+    if t.since(version - 1) is .Some(news) { news.n } else { 0 }
+}
+
+test "a frame more allocates nothing" {
+    let (t, d) = (Trail {}, scoot.world.Damage {})
+    d.add(scoot.world.Rect.sized(1, 1, 5, 5))
+    t.add(1, d)
+    for v in 2u64..40 { assert one_more(mut t, v, d) == 1 }
+}
+
+test "eight frames back are known, a ninth is not, nor one across a gap" {
+    let (t, d) = (Trail {}, scoot.world.Damage {})
+    assert t.since(0) is .Some(_) && t.since(1) is .None
+    for v in 1u64..13 {
+        d.clear()
+        d.add(scoot.world.Rect.sized(v.to_i64() * 10, 0, 1, 1))
+        t.add(v, d)
+    }
+    assert t.since(4) is .Some(x) && x.n == 8 && t.since(3) is .None && t.since(11) is .Some(y) && y == d
+    t.add(14, d)
+    assert t.since(13) is .Some(z) && z == d && t.since(12) is .None
+}

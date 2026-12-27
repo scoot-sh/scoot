@@ -1,5 +1,6 @@
-Apart from the cursor art credited at the end of this file and Linux-PAM's
-lockout message translations credited after Smithay, scoot includes no
+Apart from the cursor art credited at the end of this file, Linux-PAM's
+lockout message translations credited after Smithay and the Wayland
+protocols credited after those, scoot includes no
 third-party source files, but parts of the Wayland
 compositor in crates/scoot/src/compositor follow the structure of
 Smithay's example compositors (smallvil and anvil): the protocol state
@@ -32,10 +33,10 @@ SOFTWARE.
 
 ----------------------------------------------------------------------------
 
-crates/scootgreet/src/greetd/lockout/translations.txt holds pam_faillock's
-and pam_tally2's account lockout messages and their translations, copied
-from the po/ files of Linux-PAM -- https://github.com/linux-pam/linux-pam --
-by its authors and translators, so scootgreet can recognize them in any
+crates/scootgreet/src/greetd/lockout/translations.txt and
+blood/scoot-greet/lockout_words.blood hold pam_faillock's and pam_tally2's
+account lockout messages and their translations, copied from the po/ files of
+Linux-PAM -- https://github.com/linux-pam/linux-pam -- by its authors and translators, so scootgreet can recognize them in any
 language. They are used under Linux-PAM's licence, reproduced below.
 
 Unless otherwise *explicitly* stated the following text describes the
@@ -78,6 +79,17 @@ TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE
 USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH
 DAMAGE.
 -------------------------------------------------------------------------
+
+----------------------------------------------------------------------------
+
+blood/scoot-protocols/xml/ holds the descriptions of the Wayland protocols
+that the programs in Blood speak, unchanged from wayland, wayland-protocols,
+wlr-protocols and the projects those took them from. The code in
+blood/scoot/protocol/ is made from them. Each file starts with its authors
+and its license: the MIT license, or the older one of the X Window System
+("Permission to use, copy, modify, distribute, and sell this software"),
+which asks for the same. The packages of the programs in Blood carry all of
+these texts in THIRD-PARTY-LICENSES.
 
 ----------------------------------------------------------------------------
 
@@ -142,7 +154,8 @@ The built-in cursors are Mocu, "a modest xcursor theme" by Severin Meyer:
 Mocu is dedicated to the public domain under CC0 1.0 Universal, which asks
 for no attribution; it is credited here anyway. The SVG sources scoot draws
 are vendored unchanged, with Mocu's LICENSE.txt, under
-crates/scoot/src/compositor/cursor/shapes/mocu/, compiled into scoot and
+crates/scoot/src/compositor/cursor/shapes/mocu/ and
+blood/scoot-cursor/mocu/, compiled into scoot and
 rasterised by it in Mocu's own colors. The docs image
 site/src/assets/cursor-family.png shows the result. The desktop profile
 ships the same art as a real XCursor theme too (`Mocu` white plus

@@ -1,0 +1,5 @@
+/// What `--version` says: `blood/label.sh` writes the build's own label here for
+/// as long as a build takes.
+namespace scootkit.version
+
+pub const VERSION: str = "0.0.0"

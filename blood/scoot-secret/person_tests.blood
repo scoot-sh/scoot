@@ -1,0 +1,27 @@
+/// Whose name stands over the password.
+namespace secret.person
+
+priv fn who(login: str, full: str) -> str { if named(std.bytes.of_str(login), std.bytes.of_str(full)) is .Some(p) { "${p.login}: ${p.name}" } else { "nobody" } }
+
+test "a person is known by the full name, else by the login" {
+    assert who("ada", "Ada Lovelace,Room 1,,") == "ada: Ada Lovelace"
+    assert who("ada", "Ada") == "ada: Ada"
+    for none in ["", ",Room 1", " ,", "\t"] { assert who("ada", none) == "ada: ada" }
+    assert who("", "Ada") == "nobody"
+}
+
+test "a text of the account list ends at its zero and lies in the list" {
+    let text = b"ada\0x\0Ada"
+    assert text_at(text, 100, 100).eq(b"ada") && text_at(text, 100, 104).eq(b"x") && text_at(text, 100, 105).eq(b"")
+    // The last has no end of its own.
+    assert text_at(text, 100, 106).eq(b"Ada") && text_at(text, 100, 108).eq(b"a")
+    for far in [0u64, 99, 109, std.u64.MAX] { assert text_at(text, 100, far).eq(b"") }
+}
+
+test "an account list that wants more room gets it" {
+    provide { Calls, scootkit.sys.Sys } {
+        let p = account(0, 1)?
+        assert p.login == "root" && p.name != ""
+        assert (try { account(4_000_000_001, 1)?.login } catch { Nobody { why } => why }) == "no account for uid 4000000001"
+    }
+}

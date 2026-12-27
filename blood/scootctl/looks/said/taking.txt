@@ -1,0 +1,44 @@
+$ preview one --capture --timeout 5
+! scoot: cannot start a headless session: no `scoot` beside this program or on PATH
+= 1
+% scoot for i in $(seq 21); do echo "line $i" >&2; done; exit 3
+$ preview one --capture --timeout 5
+! scoot: the headless session exited during startup (no session yet: No such file or directory (os error 2)); log:
+! line 2
+! line 3
+! line 4
+! line 5
+! line 6
+! line 7
+! line 8
+! line 9
+! line 10
+! line 11
+! line 12
+! line 13
+! line 14
+! line 15
+! line 16
+! line 17
+! line 18
+! line 19
+! line 20
+! line 21
+= 1
+% scoot echo short >&2; exit 0
+$ preview one --capture --timeout 5 --json
+! scoot: the headless session exited during startup (no session yet: No such file or directory (os error 2)); log:
+! short
+= 1
+$ preview nope --capture
+! scoot: unknown look `nope` (available: day, one, two)
+= 1
+$ msg windows
+! scoot: No such file or directory (os error 2)
+= 1
+$ msg nonsense
+! scoot: unknown argument `nonsense` (try --help)
+= 2
+$ msg
+! scoot: missing a request (try --help)
+= 2

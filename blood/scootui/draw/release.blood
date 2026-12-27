@@ -1,0 +1,54 @@
+/// Gives memory that drawing needed back to the kernel. What is only let go stays
+/// with the C heap, which is slow to shrink: a program that draws now and then
+/// would be as large as if it always drew.
+namespace scootui.draw.release
+
+priv const DONTNEED: i32 = 4
+/// Less than this is not worth asking for.
+priv const LEAST: u64 = 65536
+
+/// Forgets a buffer.
+pub fn bytes(move old: Vec<u8>) needs { secret.line.Pages, scootkit.sys.Sys } {
+    if old.len() < LEAST { return }
+    // The kernel would forget whole pages, so a wrong size here would be a crash.
+    let page = scootkit.sys.page_size()
+    let from = scootkit.sys.address_of(old)
+    let first = from + scootkit.sys.to_page(from, page)
+    let end = (from + old.len()) / page * page
+    // Pages that are this buffer's alone read as zeros from here on, and nothing
+    // reads them.
+    if end > first { let _ = secret.line.Pages.madvise(first, std.ffi.CSize.from_u64(end - first), DONTNEED) }
+    // A value ends at its last use, and an address is no use of it. Without this
+    // the buffer would be the heap's again before its pages are wiped, and the
+    // wipe would hit whatever the heap keeps there: that crashed.
+    old.clear()
+}
+
+pub fn layer(move l: scootui.draw.layer.Layer) needs { secret.line.Pages, scootkit.sys.Sys } { bytes(move l.pixels) }
+
+/// Forgets a font file.
+pub fn file(move f: scootui.draw.font.File) needs { secret.line.Pages, std.os.Libc, scootkit.sys.Sys } {
+    f.close()
+    bytes(move f.data)
+}
+
+/// Forgets a text's fonts and letters.
+pub fn text(move t: scootui.draw.text.Text) needs { secret.line.Pages, std.os.Libc, scootkit.sys.Sys } {
+    for f in move t.files { file(move f) }
+    bytes(move t.coverage)
+}
+
+// Of sizes that lie side by side in the heap, some of them with a page in common.
+test "what is given back is gone, and what is beside it stays" {
+    provide { secret.line.Pages, scootkit.sys.Sys } {
+        let all: Vec<Vec<u8>> = []
+        for i: u8 in 1..42 {
+            let v: Vec<u8> = Vec.zeroed_u8(66_000 + i.to_u64() * 1_531)
+            for k in 0..v.len() { v[k] = i }
+            all.push(v)
+        }
+        for i in 0..20u64 { if all.try_remove(39 - i * 2) is .Some(v) { bytes(move v) } }
+        assert all.len() == 21
+        for v in all { assert !v.any({ b => b != v[0] }) && v[0] % 2 == 1 }
+    }
+}

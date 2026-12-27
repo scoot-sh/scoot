@@ -1,0 +1,69 @@
+/// Whether the GPU's libraries answer at all. One of them may never return from
+/// being loaded, and nothing in this process could end that; so a second one
+/// loads them first, is given a while, and takes their memory with it.
+namespace scoot.trial
+
+/// The command line of that other process.
+pub const WORD: str = "--load-gpu-libraries"
+/// Many times what they need; also from a slow disk.
+const LIMIT_MS: i32 = 2000
+
+@derive(Copy, Eq, Show)
+pub enum Found { Well, NoEgl, NoGbm, Silent, Crashed }
+
+/// What the other process does; the number is for `told`.
+pub fn run() -> u8 needs { scoot_gl.Loader, scoot_gl.Driver } {
+    let (egl, gbm) = scoot_gl.touch()
+    if !egl { 3 } else if !gbm { 4 } else { 0 }
+}
+
+/// What its end says: a status as the kernel has it.
+pub fn told(status: i32) -> Found {
+    if status & 127 != 0 { return .Crashed }
+    match status >> 8 & 255 {
+        3 => .NoEgl
+        4 => .NoGbm
+        _ => .Well
+    }
+}
+
+/// Why nothing is to be drawn with them, for `what`; "" when all is well.
+pub fn Found.fault(f: Found, what: scoot.renderer.Use) -> (scoot.renderer.Reason, str) {
+    match f {
+        .Well => (.Requested, "")
+        .NoEgl => (.NoEgl, "there is no libEGL.so.1 that can be loaded")
+        // Only buffers for a screen come from there.
+        .NoGbm => if what == .Tty { (.NoGpu, "there is no libgbm.so.1 that can be loaded") } else { (.Requested, "") }
+        .Silent => (.BuildFailed, "the GPU's libraries do not answer")
+        .Crashed => (.BuildFailed, "the GPU's libraries end the program that loads them")
+    }
+}
+
+pub fn ask() -> Found needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } { ask_of(["/proc/self/exe", WORD], LIMIT_MS) }
+
+/// When it cannot be asked, that says nothing about them.
+fn ask_of(command: [str], limit_ms: i32) -> Found needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let c = scootkit.proc.start(command, [], false) ?? return .Well
+    if ends(c, limit_ms) { return told(c.over(true) ?? 0) }
+    c.end()
+    // One that the kernel itself holds is left to be: waiting for it would be
+    // what this is there to prevent.
+    if ends(c, 200) { let _ = c.over(true) }
+    .Silent
+}
+
+priv fn ends(c: scootkit.proc.Child, limit_ms: i32) -> bool needs { scootkit.sys.Sys } {
+    // A kernel without such descriptors has none of these drivers either.
+    if c.ended < 0 { return true }
+    let waits = scootkit.sys.Waits.new()
+    let until = std.perf.now_ns() + limit_ms.to_u64() * 1_000_000
+    while true {
+        let now = std.perf.now_ns()
+        if now >= until { return false }
+        waits.clear()
+        let _ = waits.add(c.ended, 1)
+        waits.wait(((until - now) / 1_000_000 + 1).to_i32())
+        if waits.ready(0) != 0 { return true }
+    }
+    false
+}

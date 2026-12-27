@@ -1,0 +1,54 @@
+/// A session that is shut with nobody to open it: when another locker is
+/// started. At once, then after growing waits, and sooner when a key is pressed
+/// or the machine wakes. It never gives up, and never opens anything.
+namespace scoot.relock
+
+const FIRST_NS: u64 = 1_000_000_000
+const MOST_NS: u64 = 60_000_000_000
+/// Keys and wakings do not start them any faster than this.
+const GAP_NS: u64 = 500_000_000
+/// A locker that held for so long was well; one that did not begins no new
+/// count, or one that always crashes would be started without a pause.
+const STEADY_NS: u64 = 10_000_000_000
+
+@derive(Copy, Eq, Hash)
+pub struct Relock {
+    /// Nobody is there to open the session.
+    pub on: bool = false
+    priv due: u64 = 0
+    priv wait: u64 = FIRST_NS
+    /// When the last one was started, and when one last took over.
+    priv last: u64 = 0
+    priv held: u64 = 0
+    /// One is starting, and has until then.
+    priv busy: Option<u64> = .None
+}
+
+pub fn Relock.new() -> Relock { Relock {} }
+
+/// Whether to start a locker now; ask in each turn. `alone`: the session is
+/// shut and nobody has it. `busy`: as the field.
+pub fn Relock.next(mut r: Relock, alone: bool, busy: Option<u64>, now: u64) -> bool {
+    if !alone {
+        if r.on { r.on = false; r.held = now }
+        return false
+    }
+    if !r.on {
+        r.on = true
+        let steady = now >= r.held + STEADY_NS
+        if steady { r.wait = FIRST_NS }
+        r.due = if steady { now } else { r.last + r.wait }
+    }
+    r.busy = busy
+    if busy is .Some(_) || now < r.due { return false }
+    r.last = now
+    r.due = now + r.wait
+    r.wait = std.num.min(r.wait * 2, MOST_NS)
+    true
+}
+
+/// Somebody is there: not later than now, but for the pause.
+pub fn Relock.nudge(mut r: Relock, now: u64) { if r.on { r.due = std.num.min(r.due, std.num.max(now, r.last + GAP_NS)) } }
+
+/// When `next` may say yes though nothing happens.
+pub fn Relock.wakes(r: Relock) -> Option<u64> { if r.on { .Some(r.busy ?? r.due) } else { .None } }

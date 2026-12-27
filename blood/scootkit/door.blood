@@ -1,0 +1,53 @@
+/// The socket that others come to. While no descriptor is left for who waits
+/// there it stays readable, and `poll` would not sleep: the door then rests.
+namespace scootkit.door
+
+pub struct Door {
+    /// -1: nobody can come.
+    priv listener: i32 = -1
+    priv tired: bool = false
+    /// Until when, once `expect` has seen that it is tired.
+    priv rests: u64 = 0
+}
+
+pub enum Came {
+    /// Closed in what is started, and never waited for.
+    In(i32)
+    Nobody
+    /// Somebody waits, and there is no descriptor for them.
+    Full
+}
+
+pub fn Door.new(listener: i32) -> Door { Door { listener } }
+
+pub fn Door.knock(d: Door) -> Came needs { std.os.Libc, scootkit.sys.Sys } {
+    let fd: i32 = scootkit.sys.Sys.accept4(d.listener, .None, .None, 0x80800) catch {
+        std.os.Errno { code } => {
+            let short = code == std.os.EMFILE || code == std.os.ENFILE || code == std.os.ENOMEM || code == std.os.ENOBUFS
+            // This is also said with nobody at the door.
+            return if short && is_readable(d.listener) { .Full } else { .Nobody }
+        }
+    }
+    .In(fd)
+}
+
+priv fn is_readable(fd: i32) -> bool needs { std.os.Libc } {
+    let fds = std.os.poll_batch(fd, 1)
+    (std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 0) ?? 0) > 0
+}
+
+/// It was full, and nobody can go for the one who waits.
+pub fn Door.tire(mut d: Door) { d.tired = true }
+
+/// For before each sleep: what to poll for who comes next (-1: it rests), and when
+/// to ask again. Both at once, as a door asked for earlier would be missed when it
+/// opens now.
+pub fn Door.expect(mut d: Door, now: u64, rest: u64 = 1_000_000_000) -> (i32, Option<u64>) {
+    if d.tired {
+        if d.rests == 0 { d.rests = now + rest }
+        if now < d.rests { return (-1, .Some(d.rests)) }
+        d.tired = false
+        d.rests = 0
+    }
+    (d.listener, .None)
+}

@@ -1,0 +1,32 @@
+namespace lock_check
+
+extern service Fake { fn faults() -> i32 = "fake_faults" }
+
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    let args = std.os.args()
+    provide { scootkit.sys.Sys, dbus.sys.Sys, secret.person.Calls, secret.line.Pages, scootui.keyboard.Xkb, scootpam.Pam, scootpam.Memory } {
+        if args.len() == 1 && args[0] == "check" { return scootpam.serve("scootlock") }
+        // For bench/pretended.sh: this program holds no other PAM than fakepam.c.
+        if args.len() == 1 && args[0] == "--pretended" { std.sys.Stdio.write_out("pretended checker\n") ?? (); return 0 }
+        match scootlock.cli.parse(args) {
+            .Lock(options) => scootlock.lock.run(options, ["/proc/self/exe", "check"])
+            // Its PAM needs no files; a test names a folder of its own.
+            .Check(options) => scootlock.checks.run(options, ["/proc/self/exe", "check"], [std.os.env("LOCK_CHECK_PAM") ?? "/nowhere"], scootlock.checks.READY_MS)
+            _ => 2
+        }
+    }
+}
+
+/// What PAM said to `secret`, then what the locker would be told meanwhile.
+priv fn said(service: str, login: str, secret: [u8]) -> str needs { std.os.Libc, scootkit.sys.Sys, scootpam.Pam, scootpam.Memory } fails { std.os.Errno } {
+    let (mine, theirs) = std.os.unix_pair_nonblocking()?
+    let out = match scootpam.check(service, login, secret, theirs.borrow().raw_fd()) {
+        .Yes => "yes"
+        .No { wrong, why } => "${if wrong { "wrong" } else { "refused" }}: ${why}"
+    }
+    let heard = Vec.zeroed_u8(4096)
+    let n: i64 = std.os.Libc.read(mine.borrow().raw_fd(), mut heard) ?? 0
+    std.os.close_quiet(move mine)
+    std.os.close_quiet(move theirs)
+    "${out}|${std.text.from_utf8_lossy(heard[0..n.to_u64()])}"
+}

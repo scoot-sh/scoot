@@ -1,0 +1,252 @@
+/// SVG path data and circles as straight lines, fine enough for the size they
+/// are drawn at.
+namespace scootcursor
+
+const PI: f64 = std.f64.PI
+const TAU: f64 = std.f64.TAU
+
+@derive(Copy, Eq)
+struct Dot { x: f64 = 0.0, y: f64 = 0.0 }
+
+/// Closed lines, one after the other. Where they overlap is a hole.
+struct Outline {
+    dots: Vec<Dot> = []
+    /// Where each line's points end.
+    ends: Vec<u64> = []
+}
+
+fn Outline.close(mut o: Outline) {
+    let from: u64 = if o.ends.len() == 0 { 0 } else { o.ends[o.ends.len() - 1] }
+    // Two points enclose nothing.
+    if o.dots.len() - from < 3 { o.dots.truncate(from) } else { o.ends.push(o.dots.len()) }
+}
+
+fn Outline.circle(mut o: Outline, x: f64, y: f64, r: f64, tol: f64) {
+    let n = std.num.clamp((TAU / arc_step(r, tol)).ceil().to_u64(), 8, 512)
+    for i in 0..n {
+        let (s, c) = std.f64.sin_cos(TAU * i.to_f64() / n.to_f64())
+        o.dots.push(Dot { x: x + r * c, y: y + r * s })
+    }
+    o.close()
+}
+
+/// The angle whose chord leaves a circle by no more than `tol`.
+fn arc_step(r: f64, tol: f64) -> f64 {
+    let step = if tol >= r { PI / 2.0 } else { 2.0 * std.f64.acos(1.0 - tol / r) }
+    std.f64.max(step, 0.001)
+}
+
+struct Pen {
+    at: u64 = 0
+    x: f64 = 0.0
+    y: f64 = 0.0
+    from: Dot = Dot {}
+}
+
+fn Pen.skip(mut p: Pen, d: [u8]) {
+    while p.at < d.len() && (d[p.at] == ' ' || d[p.at] == ',' || d[p.at] == 9 || d[p.at] == 10 || d[p.at] == 13) { p.at += 1 }
+}
+
+fn Pen.number(mut p: Pen, d: [u8]) -> Option<f64> {
+    p.skip(d)
+    let from = p.at
+    if p.at < d.len() && (d[p.at] == '-' || d[p.at] == '+') { p.at += 1 }
+    let (dot, digits) = (false, false)
+    while p.at < d.len() {
+        let c = d[p.at]
+        if c == '.' && !dot { dot = true } else if c >= '0' && c <= '9' { digits = true } else { break }
+        p.at += 1
+    }
+    if !digits { return .None }
+    let text = std.text.from_utf8_lossy(d[from..p.at])
+    let n = std.num.parse_f64(text) catch { _ => return .None }
+    .Some(n)
+}
+
+/// An arc's two flags may stand right against what follows.
+fn Pen.flag(mut p: Pen, d: [u8]) -> Option<bool> {
+    p.skip(d)
+    if p.at >= d.len() || d[p.at] != '0' && d[p.at] != '1' { return .None }
+    p.at += 1
+    .Some(d[p.at - 1] == '1')
+}
+
+/// Adds the lines of `d`. False where it stops making sense; what came
+/// before stays.
+fn Outline.path(mut o: Outline, d: [u8], tol: f64) -> bool {
+    let p = Pen {}
+    let letter: u8 = 0
+    while true {
+        p.skip(d)
+        if p.at >= d.len() { break }
+        if d[p.at] >= 'A' {
+            letter = d[p.at]
+            p.at += 1
+        } else if letter == 0 { return false }
+        let low = letter >= 'a'
+        let (ox, oy): (f64, f64) = if low { (p.x, p.y) } else { (0.0, 0.0) }
+        match if low { letter - 32 } else { letter } {
+            'M' => {
+                let .Some(x) = p.number(d) else { return false }
+                let .Some(y) = p.number(d) else { return false }
+                o.close()
+                p.x = ox + x
+                p.y = oy + y
+                p.from = Dot { x: p.x, y: p.y }
+                o.dots.push(p.from)
+                // More pairs after a move are lines.
+                letter = if low { 'l' } else { 'L' }
+            }
+            'L' => {
+                let .Some(x) = p.number(d) else { return false }
+                let .Some(y) = p.number(d) else { return false }
+                p.x = ox + x
+                p.y = oy + y
+                o.dots.push(Dot { x: p.x, y: p.y })
+            }
+            'H' => {
+                let .Some(x) = p.number(d) else { return false }
+                p.x = ox + x
+                o.dots.push(Dot { x: p.x, y: p.y })
+            }
+            'V' => {
+                let .Some(y) = p.number(d) else { return false }
+                p.y = oy + y
+                o.dots.push(Dot { x: p.x, y: p.y })
+            }
+            'C' => {
+                let v: [f64; 6] = [0.0; 6]
+                for i in 0..6 {
+                    let .Some(n) = p.number(d) else { return false }
+                    v[i] = n
+                }
+                let (b, c, e) = (Dot { x: ox + v[0], y: oy + v[1] }, Dot { x: ox + v[2], y: oy + v[3] }, Dot { x: ox + v[4], y: oy + v[5] })
+                o.cubic(Dot { x: p.x, y: p.y }, b, c, e, tol)
+                p.x = e.x
+                p.y = e.y
+            }
+            'A' => {
+                let v: [f64; 3] = [0.0; 3]
+                for i in 0..3 {
+                    let .Some(n) = p.number(d) else { return false }
+                    v[i] = n
+                }
+                let .Some(large) = p.flag(d) else { return false }
+                let .Some(sweep) = p.flag(d) else { return false }
+                let .Some(x) = p.number(d) else { return false }
+                let .Some(y) = p.number(d) else { return false }
+                let to = Dot { x: ox + x, y: oy + y }
+                o.arc(Dot { x: p.x, y: p.y }, v[0], v[1], v[2], large, sweep, to, tol)
+                p.x = to.x
+                p.y = to.y
+            }
+            'Z' => {
+                o.close()
+                p.x = p.from.x
+                p.y = p.from.y
+                o.dots.push(p.from)
+                letter = 0
+            }
+            _ => return false
+        }
+    }
+    o.close()
+    true
+}
+
+fn apart(a: Dot, b: Dot) -> f64 { ((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)).sqrt() }
+
+fn Outline.cubic(mut o: Outline, a: Dot, b: Dot, c: Dot, e: Dot, tol: f64) {
+    let long = apart(a, b) + apart(b, c) + apart(c, e)
+    let n = std.num.clamp((long / tol).sqrt().ceil().to_u64(), 2, 64)
+    for i in 1..n + 1 {
+        let t = i.to_f64() / n.to_f64()
+        let m = 1.0 - t
+        let (ka, kb, kc, ke) = (m * m * m, 3.0 * m * m * t, 3.0 * m * t * t, t * t * t)
+        o.dots.push(Dot { x: ka * a.x + kb * b.x + kc * c.x + ke * e.x, y: ka * a.y + kb * b.y + kc * c.y + ke * e.y })
+    }
+}
+
+/// An arc of an ellipse from `a` to `b`, its middle found as SVG 1.1 says in
+/// F.6.5.
+fn Outline.arc(mut o: Outline, a: Dot, wide: f64, high: f64, degrees: f64, large: bool, sweep: bool, b: Dot, tol: f64) {
+    let (rx, ry) = (wide.abs(), high.abs())
+    if rx == 0.0 || ry == 0.0 || a == b { o.dots.push(b); return }
+    let (sin, cos) = std.f64.sin_cos(degrees * PI / 180.0)
+    let (dx, dy) = ((a.x - b.x) / 2.0, (a.y - b.y) / 2.0)
+    let (x, y) = (cos * dx + sin * dy, cos * dy - sin * dx)
+    // Too small to reach: as large as it must be.
+    let short = x * x / (rx * rx) + y * y / (ry * ry)
+    if short > 1.0 {
+        rx *= short.sqrt()
+        ry *= short.sqrt()
+    }
+    let under = rx * rx * y * y + ry * ry * x * x
+    let k = std.f64.max((rx * rx * ry * ry - under) / under, 0.0).sqrt()
+    if large == sweep { k = -k }
+    let (mx, my) = (k * rx * y / ry, -k * ry * x / rx)
+    let (cx, cy) = (cos * mx - sin * my + (a.x + b.x) / 2.0, sin * mx + cos * my + (a.y + b.y) / 2.0)
+    let (ux, uy, vx, vy) = ((x - mx) / rx, (y - my) / ry, (-x - mx) / rx, (-y - my) / ry)
+    let start = std.f64.atan2(uy, ux)
+    let turn = std.f64.atan2(ux * vy - uy * vx, ux * vx + uy * vy)
+    if !sweep && turn > 0.0 { turn -= TAU } else if sweep && turn < 0.0 { turn += TAU }
+    let n = std.num.clamp((turn.abs() / arc_step(std.f64.max(rx, ry), tol)).ceil().to_u64(), 1, 512)
+    for i in 1..n {
+        let (s, c) = std.f64.sin_cos(start + turn * i.to_f64() / n.to_f64())
+        o.dots.push(Dot { x: cos * rx * c - sin * ry * s + cx, y: sin * rx * c + cos * ry * s + cy })
+    }
+    o.dots.push(b)
+}
+
+fn Outline.turn(mut o: Outline, degrees: f64, x: f64, y: f64) {
+    let (s, c) = std.f64.sin_cos(degrees * PI / 180.0)
+    for i in 0..o.dots.len() {
+        let (dx, dy) = (o.dots[i].x - x, o.dots[i].y - y)
+        o.dots[i] = Dot { x: x + dx * c - dy * s, y: y + dx * s + dy * c }
+    }
+}
+
+@inline
+fn crosses(x: f64, y: f64, a: Dot, b: Dot) -> bool {
+    (a.y > y) != (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x
+}
+
+fn Outline.holds(o: Outline, x: f64, y: f64) -> bool {
+    let inside = false
+    let from: u64 = 0
+    for end in o.ends {
+        let a = o.dots[end - 1]
+        for i in from..end {
+            let b = o.dots[i]
+            if crosses(x, y, a, b) { inside = !inside }
+            a = b
+        }
+        from = end
+    }
+    inside
+}
+
+/// How far `x`, `y` is from the nearest line; less than 0 inside.
+@inline
+fn Outline.far(o: Outline, x: f64, y: f64) -> f64 {
+    let nearest = std.f64.INFINITY
+    let inside = false
+    let from: u64 = 0
+    for end in o.ends {
+        let a = o.dots[end - 1]
+        for i in from..end {
+            let b = o.dots[i]
+            let (abx, aby) = (b.x - a.x, b.y - a.y)
+            let long = abx * abx + aby * aby
+            let t = if long == 0.0 { 0.0 } else { ((x - a.x) * abx + (y - a.y) * aby) / long }
+            if t < 0.0 { t = 0.0 } else if t > 1.0 { t = 1.0 }
+            let (dx, dy) = (x - (a.x + abx * t), y - (a.y + aby * t))
+            let square = dx * dx + dy * dy
+            if square < nearest { nearest = square }
+            if crosses(x, y, a, b) { inside = !inside }
+            a = b
+        }
+        from = end
+    }
+    if inside { -nearest.sqrt() } else { nearest.sqrt() }
+}

@@ -1,0 +1,337 @@
+/// Runs scripts of steps and prints the whole state after each, for comparing with the Rust crate.
+namespace scoot_core
+
+priv fn say(mut b: std.bytes.Bytes, n: u64) {
+    b.push_byte(' ')
+    b.push_u64(n)
+}
+
+priv fn say32(mut b: std.bytes.Bytes, n: i32) {
+    b.push_byte(' ')
+    b.push_i64(n.to_i64())
+}
+
+priv fn say_flag(mut b: std.bytes.Bytes, f: bool) { b.push_str(if f { " y" } else { " n" }) }
+
+priv fn say_opt(mut b: std.bytes.Bytes, n: Option<u64>) { if n is .Some(v) { say(mut b, v) } else { b.push_str(" -") } }
+
+priv fn say_window(mut b: std.bytes.Bytes, id: Option<WindowId>) { if id is .Some(v) { say(mut b, v.n) } else { b.push_str(" -") } }
+
+priv fn say_output(mut b: std.bytes.Bytes, id: Option<OutputId>) { if id is .Some(v) { say(mut b, v.n) } else { b.push_str(" -") } }
+
+priv fn say_i32(mut b: std.bytes.Bytes, n: Option<i32>) { if n is .Some(v) { say32(mut b, v) } else { b.push_str(" -") } }
+
+priv fn say_size(mut b: std.bytes.Bytes, s: Size) {
+    say32(mut b, s.w)
+    say32(mut b, s.h)
+}
+
+priv fn say_opt_size(mut b: std.bytes.Bytes, s: Option<Size>) { if s is .Some(v) { say_size(mut b, v) } else { b.push_str(" -") } }
+
+priv fn say_rect(mut b: std.bytes.Bytes, r: Rect) {
+    say32(mut b, r.x)
+    say32(mut b, r.y)
+    say_size(mut b, r.size())
+}
+
+priv fn say_ids(mut b: std.bytes.Bytes, ids: Vec<WindowId>) { for id in ids { say(mut b, id.n) } }
+
+priv fn say_columns(mut b: std.bytes.Bytes, columns: Vec<Column>) {
+    for c in columns {
+        b.push_str(" [")
+        say(mut b, c.focused)
+        say(mut b, c.preset)
+        b.push_str(" :")
+        say_ids(mut b, c.windows)
+        b.push_str(" ]")
+    }
+}
+
+priv fn say_said(mut b: std.bytes.Bytes, s: Said) {
+    b.push_byte('=')
+    match s {
+        .Changed(yes) => say_flag(mut b, yes)
+        .Restored(windows) => say(mut b, windows)
+        .Asked(effect) => {
+            match effect {
+                .None => b.push_str(" -")
+                .Some(.Close(id)) => {
+                    b.push_str(" close")
+                    say(mut b, id.n)
+                }
+                .Some(.Spawn(command)) => { for part in command {
+                    b.push_byte(' ')
+                    b.push_str(part)
+                } }
+                .Some(.ShowKeymap) => b.push_str(" keymap")
+                .Some(.Quit) => b.push_str(" quit")
+            }
+        }
+        .Evicted(record) => {
+            if record is .Some(r) {
+                say(mut b, r.active)
+                say_output(mut b, r.removal.adopted_by)
+                say(mut b, r.removal.adopted_at)
+                say_opt(mut b, r.removal.origin)
+                match r.removal.adopter_active {
+                    .None => b.push_str(" -")
+                    .Some(.Trailing) => b.push_str(" trailing")
+                    .Some(.Marked(mark)) => say(mut b, mark)
+                }
+                for ws in r.workspaces {
+                    b.push_str("\nr")
+                    say(mut b, ws.focused)
+                    say_flag(mut b, ws.floating_focused)
+                    say_columns(mut b, ws.columns)
+                    b.push_str(" |")
+                    say_ids(mut b, ws.floating)
+                }
+            } else {
+                b.push_str(" -")
+            }
+        }
+    }
+    b.push_byte('\n')
+}
+
+/// Every field, private ones too, then what every query answers.
+priv fn say_world(mut b: std.bytes.Bytes, w: World, mut a: Arrangement, mut s: Scratch) {
+    b.push_byte('w')
+    say(mut b, w.focused)
+    say(mut b, w.next_origin)
+    say(mut b, w.revision)
+    say32(mut b, w.config.gap)
+    say(mut b, w.config.default_column_width)
+    say(mut b, w.config.column_widths.len())
+    if w.last_open is .Some(open) {
+        say(mut b, open.0.n)
+        say32(mut b, open.1)
+    } else {
+        b.push_str(" -")
+    }
+    b.push_str(" |")
+    say_ids(mut b, w.unplaced)
+    b.push_byte('\n')
+    for o in w.outputs {
+        b.push_byte('o')
+        say(mut b, o.id.n)
+        say_rect(mut b, o.area)
+        say_rect(mut b, o.usable)
+        say(mut b, o.active)
+        b.push_byte('\n')
+        for ws in o.workspaces {
+            b.push_byte('s')
+            say(mut b, ws.focused)
+            say_opt(mut b, ws.origin)
+            if ws.adoption is .Some(tag) {
+                say(mut b, tag.origin)
+                say(mut b, tag.index)
+            } else {
+                b.push_str(" -")
+            }
+            say_opt(mut b, ws.view_mark)
+            say32(mut b, ws.view_x)
+            say_flag(mut b, ws.floating_focused)
+            say_columns(mut b, ws.columns)
+            b.push_str(" |")
+            say_ids(mut b, ws.floating)
+            b.push_byte('\n')
+        }
+    }
+    for id in w.windows() { say_state(mut b, w, id) }
+    w.arrange_into(mut a, mut s)
+    b.push_byte('a')
+    say_window(mut b, a.focused)
+    say_output(mut b, a.focused_output)
+    b.push_byte('\n')
+    for p in a.placements {
+        b.push_byte('p')
+        say(mut b, p.id.n)
+        say(mut b, p.output.n)
+        say_rect(mut b, p.rect)
+        for f in [p.visible, p.fullscreen, p.maximized, p.floating] { say_flag(mut b, f) }
+        say_opt_size(mut b, p.requested)
+        b.push_byte('\n')
+    }
+    let (columns, counts): (Vec<StripColumn>, Vec<u64>) = ([], [])
+    for o in w.outputs {
+        b.push_byte('q')
+        say_window(mut b, w.fullscreen_on(o.id))
+        say_window(mut b, w.maximized_on(o.id))
+        if w.workspaces(o.id) is .Some(k) {
+            say(mut b, k.count)
+            say(mut b, k.active)
+        }
+        say_opt(mut b, w.workspace_window_counts(o.id, mut counts))
+        for n in counts { say(mut b, n) }
+        if w.active_strip(o.id, mut columns) is .Some(strip) {
+            say(mut b, strip.workspace)
+            say_opt(mut b, strip.focused)
+            say32(mut b, strip.view_x)
+            say32(mut b, strip.view_width)
+        }
+        for c in columns {
+            say32(mut b, c.x)
+            say32(mut b, c.width)
+            say(mut b, c.windows)
+            say(mut b, c.window.n)
+        }
+        b.push_byte('\n')
+    }
+}
+
+priv fn say_state(mut b: std.bytes.Bytes, w: World, id: WindowId) {
+    let .Some(win) = w.windows.get_view(id) else { return }
+    b.push_byte('n')
+    say(mut b, id.n)
+    b.push_byte(' ')
+    b.push_str(win.info.app_id)
+    b.push_byte(' ')
+    b.push_str(win.info.title)
+    for size in [win.info.min, win.info.max, win.learned, win.drawn] { say_size(mut b, size) }
+    say_window(mut b, win.info.parent)
+    say_i32(mut b, win.fullscreen)
+    say_i32(mut b, win.maximized)
+    if win.floating is .Some(f) {
+        if f.anchor is .Some(at) {
+            say32(mut b, at.point.x)
+            say32(mut b, at.point.y)
+            for part in [at.x, at.y] { b.push_str(match part {
+                .Start => " start"
+                .Middle => " middle"
+                .End => " end"
+            }) }
+        } else {
+            b.push_str(" -")
+        }
+        say_opt_size(mut b, f.request)
+        say_opt(mut b, f.preset)
+    } else {
+        b.push_str(" -")
+    }
+    if w.floating_geometry(id) is .Some(g) {
+        say(mut b, g.output.n)
+        say_rect(mut b, g.rect)
+        say_opt_size(mut b, g.requested)
+    }
+    if w.window_workspace(id) is .Some(at) {
+        say(mut b, at.0.n)
+        say(mut b, at.1)
+        say_opt(mut b, at.2)
+    }
+    if w.window_column(id) is .Some(at) {
+        say_opt(mut b, at.0)
+        say(mut b, at.1)
+    }
+    b.push_byte('\n')
+}
+
+/// The next line's numbers, or false at the end.
+priv fn read_step(text: [u8], mut at: u64, mut s: Vec<u64>) -> bool {
+    s.clear()
+    let any = false
+    let n: u64 = 0
+    while at < text.len() {
+        let c = text[at]
+        at += 1
+        if c >= '0' && c <= '9' {
+            n = n.wrapping_mul(10).wrapping_add((c - '0').to_u64())
+            any = true
+            continue
+        }
+        if any { s.push(n) }
+        any = false
+        n = 0
+        if c == '\n' && !s.is_empty() { return true }
+    }
+    if any { s.push(n) }
+    !s.is_empty()
+}
+
+priv fn mood_of(seed: u64) -> Mood {
+    match seed % 6 {
+        0 | 1 => .Plain
+        2 => .Hostile
+        3 => .Dialogs
+        4 => .Replug
+        _ => .Bare
+    }
+}
+
+/// `count` scripts of `steps` steps each.
+priv fn generate(seed: u64, count: u64, steps: u64) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let b = std.bytes.Bytes.new()
+    for i in 0..count {
+        let t = std.tape.fresh(seed + i)
+        let e = new_session()
+        let m = mood_of(seed + i)
+        for k in 0..steps {
+            let s = if k == 0 { draw_start(mut t, m) } else { draw_step(mut t, m, mut e) }
+            let _ = take_step(mut e, s)
+            for n in s { say(mut b, n) }
+            b.push_byte('\n')
+        }
+        std.sys.Stdio.write_out(b.view_of())?
+        b.clear()
+    }
+}
+
+priv fn replay(text: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let (e, at, s, b): (Session, u64, Vec<u64>, std.bytes.Bytes) = (new_session(), 0, [], std.bytes.Bytes.new())
+    let (a, scratch) = (Arrangement {}, Scratch {})
+    while read_step(text, mut at, mut s) {
+        say_said(mut b, take_step(mut e, s))
+        say_world(mut b, e.world, mut a, mut scratch)
+        if b.len() > 262_144 {
+            std.sys.Stdio.write_out(b.view_of())?
+            b.clear()
+        }
+    }
+    std.sys.Stdio.write_out(b.view_of())?
+}
+
+/// The steps alone, each followed by an arrangement as a compositor's frame is: nanoseconds a step, best of `rounds`.
+priv fn time(text: [u8], rounds: u64) -> str {
+    let steps: Vec<Vec<u64>> = []
+    let (at, s): (u64, Vec<u64>) = (0, [])
+    while read_step(text, mut at, mut s) { steps.push(s.clone()) }
+    let (best, sum): (u64, u64) = (std.u64.MAX, 0)
+    let (a, scratch) = (Arrangement {}, Scratch {})
+    for _ in 0..rounds {
+        let e = new_session()
+        sum = 0
+        let from = std.perf.now_ns()
+        for step in steps {
+            let _ = take_step(mut e, step)
+            e.world.arrange_into(mut a, mut scratch)
+            for p in a.placements { sum = sum.wrapping_add(p.rect.x.to_u64() ^ p.id.n) }
+        }
+        best = std.num.min(best, std.perf.now_ns() - from)
+    }
+    "steps ${steps.len()} ns-a-step ${best / std.num.max(steps.len(), 1)} sum $sum\n"
+}
+
+const USAGE: str = """
+    usage: replay gen SEED SCRIPTS STEPS   random scripts, one step a line
+           replay run < SCRIPTS            the whole state after each step
+           replay time ROUNDS < SCRIPTS    nanoseconds a step
+    """
+
+priv fn count_arg(args: Vec<str>, i: u64) -> u64 { if i < args.len() { std.num.parse_u64(args[i]) ?? 1 } else { 1 } }
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    let args = std.os.args()
+    let mode = if args.len() > 0 { args[0].clone() } else { "" }
+    let ok = try {
+        if mode == "gen" {
+            generate(count_arg(args, 1), count_arg(args, 2), count_arg(args, 3))?
+        } else if mode == "run" || mode == "time" {
+            let text = std.sys.Stdio.read_all_bytes(4_000_000_000)?
+            if mode == "run" { replay(text.view_of())? } else { std.sys.Stdio.write_out(time(text.view_of(), count_arg(args, 1)))? }
+        } else {
+            std.sys.Stdio.write_out(USAGE)?
+        }
+        true
+    } catch { std.sys.IoError { .. } => false }
+    if ok { 0 } else { 1 }
+}

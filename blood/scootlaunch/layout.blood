@@ -1,0 +1,137 @@
+/// Where everything in the panel is, in device pixels. The panel's size is
+/// asked for once, at scale 1, and what is in it then fits whatever number of
+/// device pixels that comes to.
+namespace scootlaunch.layout
+
+pub const BORDER: i64 = 2
+/// Room is kept for this many rows, however few there are.
+priv const LEAST: i64 = 3
+priv const MAX_SIDE: i64 = 256
+
+/// A bare list and one with icons differ in how much air there is.
+@derive(Copy, Eq, Show)
+pub enum Kind { Rich, Bare }
+
+@derive(Copy, Eq, Show)
+pub struct Layout {
+    pub em: f32
+    pub border: i64
+    pub pad: i64
+    pub gap: i64
+    pub row_h: i64
+    /// Of an icon.
+    pub side: i64
+    pub icon_gap: i64
+    /// From a row's end to what is in it.
+    pub lead: i64
+    pub radius: i64
+    /// What the rows leave over, above and below them.
+    pub extra: i64
+}
+
+/// The rows to show for `count` entries.
+pub fn shown(count: u64, rows: i64) -> i64 { std.num.max(std.num.min(count.to_i64(), rows), std.num.min(LEAST, rows)) }
+
+/// A length of the app's at a scale in 120ths; what is there at all stays.
+pub fn scaled(length: i64, scale120: i64) -> i64 { if length == 0 { 0 } else { std.num.max((length * scale120 + 60) / 120, 1) } }
+
+priv fn whole(v: f32) -> i64 { std.num.clamp(v.round().to_i64(), 0, 4096) }
+
+/// What the panel must fit: its height, and the rows with the field's.
+@derive(Copy)
+priv struct Fit { height: i64, rows: i64 }
+
+/// A row's height, and what is left over.
+priv fn fit_rows(natural: i64, inner: i64, gap: i64, em: f32, to: Option<Fit>) -> (i64, i64) {
+    let .Some(f) = to else { return (natural, 0) }
+    let fixed = 2 * inner + gap
+    let spare = f.height - fixed - natural * (f.rows + 1)
+    // Much more room than was asked for is not ours to fill.
+    if spare >= 0 { return (natural, if spare < natural { spare } else { 0 }) }
+    let each = scootui.draw.geom.less(f.height, fixed) / (f.rows + 1)
+    let row = std.num.min(natural, std.num.max(each, em.ceil().to_i64()))
+    (row, scootui.draw.geom.less(f.height, fixed + row * (f.rows + 1)))
+}
+
+priv fn make(kind: Kind, em: f32, radius: i64, scale120: i64, fit: Option<Fit>) -> Layout {
+    let border = std.num.max(scaled(BORDER, scale120), 1)
+    if kind == .Bare {
+        let (pad, gap) = (scaled(8, scale120), scaled(4, scale120))
+        let (row_h, extra) = fit_rows(em.ceil().to_i64() + scaled(8, scale120), border + pad, gap, em, fit)
+        return Layout { em, border, pad, gap, row_h, side: 0, icon_gap: 0, lead: 0, radius: 0, extra }
+    }
+    let pad = std.num.max(std.num.max(whole(em * 0.75), (radius * 3 + 9) / 10), 1)
+    let gap = std.num.max(whole(em * 0.4), 1)
+    let (row_h, extra) = fit_rows((em * 1.75).ceil().to_i64(), border + pad, gap, em, fit)
+    let round = std.num.min(radius, row_h / 2)
+    Layout {
+        em, border, pad, gap, row_h, extra, radius: round,
+        side: std.num.min(std.num.clamp(whole(em * 1.2), 1, std.num.max(row_h - 4, 1)), MAX_SIDE),
+        icon_gap: std.num.max(whole(em * 0.5), 1),
+        lead: std.num.max(std.num.max(whole(em * 0.6), (round + 1) / 2), 1),
+    }
+}
+
+/// The size to ask for: what the panel takes at scale 1.
+pub fn wanted(kind: Kind, font_size: f32, radius: i64, width_em: i64, rows: i64) -> (i64, i64) {
+    let em = std.f32.clamp(font_size, 1.0, 256.0)
+    ((width_em.to_f32() * em).to_i64(), make(kind, em, radius, 120, .None).height(rows))
+}
+
+/// The panel of that height at a scale.
+pub fn at(kind: Kind, font_size: f32, radius: i64, scale120: i64, height: i64, rows: i64) -> Layout {
+    let em = std.f32.clamp((font_size.to_f64() * std.f64.max(scale120.to_f64() / 120.0, 0.25)).to_f32(), 1.0, 512.0)
+    make(kind, em, scaled(radius, scale120), scale120, .Some(Fit { height: scaled(height, scale120), rows }))
+}
+
+pub fn Layout.inner(l: Layout) -> i64 { l.border + l.pad }
+
+/// With `rows` below the field.
+pub fn Layout.height(l: Layout, rows: i64) -> i64 { 2 * l.inner() + l.row_h * (rows + 1) + l.gap + l.extra }
+
+pub fn Layout.list_y(l: Layout) -> i64 { l.field_y() + l.row_h + l.gap }
+
+pub fn Layout.field_y(l: Layout) -> i64 { l.inner() + l.extra / 2 }
+
+/// Across the panel at `y`, a row high.
+pub fn Layout.bar(l: Layout, width: i64, y: i64) -> scootui.draw.geom.Rect {
+    scootui.draw.geom.Rect { x: l.inner(), y, w: scootui.draw.geom.less(width, 2 * l.inner()), h: l.row_h }
+}
+
+pub fn Layout.icon(l: Layout, row: scootui.draw.geom.Rect) -> scootui.draw.geom.Rect {
+    scootui.draw.geom.Rect { x: row.x + l.lead, y: row.y + scootui.draw.geom.less(l.row_h, l.side) / 2, w: l.side, h: l.side }
+}
+
+pub fn Layout.text_x(l: Layout, row: scootui.draw.geom.Rect) -> i64 { l.icon(row).right() + l.icon_gap }
+
+/// The box of a row's words, which keep from its sides by `panel.inset`.
+pub fn Layout.words(l: Layout, row: scootui.draw.geom.Rect) -> scootui.draw.panel.Slot {
+    let (by, x) = (scootui.draw.panel.inset(l.em), l.text_x(row))
+    let from = scootui.draw.geom.less(x, by)
+    scootui.draw.panel.Slot { rect: scootui.draw.geom.Rect { x: from, y: row.y, w: scootui.draw.geom.less(row.right() - l.lead, x) + 2 * by, h: l.row_h }, em: l.em, radius: l.radius }
+}
+
+/// The row in sight at `y` of the app's own pixels, of `count`.
+pub fn Layout.row_at(l: Layout, scale120: i64, y: i64, count: u64) -> Option<u64> {
+    let at = ((y.to_f64() + 0.5) * scale120.to_f64() / 120.0).to_i64()
+    if at < l.list_y() || l.row_h == 0 { return .None }
+    let row = ((at - l.list_y()) / l.row_h).to_u64()
+    if row < count { .Some(row) } else { .None }
+}
+
+/// The parts the panel is painted in, from the top down; each is whole rows of
+/// pixels.
+@derive(Copy, Eq, Show)
+pub enum Part { Top, Field, Gap, Row(i64), Bottom }
+
+/// Where part `p` of a panel with `rows` rows starts, and its height. The
+/// bottom's goes on to the end of the surface.
+pub fn Layout.part(l: Layout, p: Part, rows: i64, surface: i64) -> (i64, i64) {
+    match p {
+        .Top => (0, l.field_y())
+        .Field => (l.field_y(), l.row_h)
+        .Gap => (l.field_y() + l.row_h, l.gap)
+        .Row(i) => (l.list_y() + i * l.row_h, l.row_h)
+        .Bottom => (l.list_y() + rows * l.row_h, surface - l.list_y() - rows * l.row_h)
+    }
+}

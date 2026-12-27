@@ -1,0 +1,22 @@
+namespace scootkit.words
+
+test "what would not show is spelled out" {
+    assert debug("a\"b\\c\n\t\r\0é") == "\"a\\\"b\\\\c\\n\\t\\r\\0é\""
+    assert debug("\x1b[") == "\"\\u{1b}[\""
+}
+
+test "a number has no exponent and no idle zero" {
+    let tiny: f64 = 0.000001234
+    assert plain(tiny) == "0.000001234"
+    assert plain(45.0) == "45" && plain(0.5) == "0.5" && plain(-0.25) == "-0.25"
+    assert plain(1e21) == "1000000000000000000000" && plain(1.5e17) == "150000000000000000"
+    assert plain(-1.5e-7) == "-0.00000015"
+}
+
+test "text from outside shows what a terminal would act on, and what nobody sees" {
+    for (text, want) in [("plain é", "plain é"), ("a\nb\rc\td\0", "a\\nb\\rc\\td\\0"), ("\"'\\", "\\\"\\'\\\\"), ("\x1b[31m\x01\x7f\u{85}", "\\u{1b}[31m\\u{1}\\u{7f}\\u{85}"), ("a\u{202e}b\u{200b}", "a\\u{202e}b\\u{200b}")] { assert escaped(text) == want }
+}
+
+test "the last of several is found" {
+    assert rfind("a/bc/d", "/") == .Some(4) && rfind("aaa", "aa") == .Some(1) && rfind("abc", "/") is .None && rfind("", "a") is .None
+}

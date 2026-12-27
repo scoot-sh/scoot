@@ -1,0 +1,39 @@
+/// The Linux calls that keep a secret in, and nowhere else.
+namespace greet
+
+pub extern service Kernel {
+    fn mlock(at: u64, n: std.ffi.CSize) -> i32 = "mlock"
+    fn madvise(at: u64, n: std.ffi.CSize, advice: i32) -> i32 = "madvise"
+    fn setrlimit(what: i32, @ptr limit: [u8]) -> i32 fails { std.os.Errno } = "setrlimit"
+}
+
+const DONT_DUMP: i32 = 16
+const WIPE_ON_FORK: i32 = 18
+priv const SET_DUMPABLE: i32 = 4
+priv const LIMIT_CORE: i32 = 4
+
+/// No other program of this user may look into this one, and it leaves no core,
+/// whatever becomes of it.
+pub fn refuse_dumps() needs { scootkit.sys.Sys, Kernel } fails { std.os.Errno } {
+    let _ = scootkit.sys.Sys.prctl(SET_DUMPABLE, 0, 0, 0, 0)?
+    let _ = Kernel.setrlimit(LIMIT_CORE, [0u8; 16])?
+}
+
+/// An error as every Unix program words it.
+pub fn worded(e: std.os.Errno) -> str { "${e.message()} (os error ${e.code})" }
+
+/// The whole of a regular file, up to `most` bytes, and whether there was more.
+/// Opened without waiting, so that a pipe with its name holds nothing up.
+pub fn read_file(path: str, most: u64) -> (Vec<u8>, bool) needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, NotAFile } {
+    let fd = std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0)?
+    defer std.os.close_quiet(move fd)
+    let regular = try { std.sys.Fs.stat_fd(fd)?.kind is .File } catch { std.sys.IoError { .. } => false }
+    if !regular { fail NotAFile {} }
+    let bytes: Vec<u8> = []
+    while bytes.len() <= most && bytes.read_from_fd_upto(fd, std.num.min(65_536, most + 1 - bytes.len()))? > 0 {}
+    let more = bytes.len() > most
+    if more { bytes.truncate(most) }
+    (bytes, more)
+}
+
+pub struct NotAFile {}

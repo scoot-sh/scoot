@@ -1,0 +1,115 @@
+/// The few Linux calls Blood's std does not wrap: fd passing over a Unix
+/// socket, sealed-free memfds and the realtime timer. Everything else goes
+/// through `std.os`.
+namespace scootkit.sys
+
+pub shareable extern service Sys {
+    /// Called with a length of 0, for the address it returns: the one way to
+    /// put a buffer's address in a `msghdr` without C of our own.
+    fn address(@ptr dst: [u8], @ptr src: [u8], n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memmove"
+    fn sendmsg(fd: i32, @ptr header: [u8], flags: i32) -> i64 fails { std.os.Errno } = "sendmsg"
+    fn recvmsg(fd: i32, @ptr mut header: [u8], flags: i32) -> i64 fails { std.os.Errno } = "recvmsg"
+    fn memfd_create(name: std.ffi.CStr, flags: u32) -> i32 fails { std.os.Errno } = "memfd_create"
+    fn timerfd_create(clock: i32, flags: i32) -> i32 fails { std.os.Errno } = "timerfd_create"
+    fn timerfd_settime(fd: i32, flags: i32, @ptr spec: [u8], @ptr old: Option<[u8]>) -> i32 fails { std.os.Errno } = "timerfd_settime"
+    fn pwrite(fd: i32, data: [u8], offset: i64) -> i64 fails { std.os.Errno } = "pwrite"
+    fn close(fd: i32) -> i32 = "close"
+    fn mmap(at: u64, n: std.ffi.CSize, prot: i32, flags: i32, fd: i32, offset: i64) -> std.ffi.MutPtr<u8> = "mmap"
+    fn munmap(at: u64, n: std.ffi.CSize) -> i32 = "munmap"
+    fn madvise(at: u64, n: std.ffi.CSize, advice: i32) -> i32 = "madvise"
+    fn fstatvfs(fd: i32, @ptr mut out: [u8]) -> i32 fails { std.os.Errno } = "fstatvfs"
+    fn memcpy(to: u64, data: [u8]) -> u64 = "memcpy"
+    fn recv(fd: i32, mut into: [u8], flags: i32) -> i64 fails { std.os.Errno } = "recv"
+    fn send(fd: i32, data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "send"
+    fn poll(@ptr mut fds: [u8], n: std.ffi.CNfds, timeout: i32) -> i32 fails { std.os.Errno } = "poll"
+    fn accept4(fd: i32, @ptr from: Option<[u8]>, @ptr size: Option<[u8]>, flags: i32) -> i32 fails { std.os.Errno } = "accept4"
+    fn prctl(option: i32, a: u64, b: u64, c: u64, d: u64) -> i32 fails { std.os.Errno } = "prctl"
+    fn bind(fd: i32, @ptr address: [u8], n: u32) -> i32 fails { std.os.Errno } = "bind"
+    fn socketpair(domain: i32, kind: i32, protocol: i32, @ptr mut pair: [u8]) -> i32 fails { std.os.Errno } = "socketpair"
+    fn inotify_init1(flags: i32) -> i32 fails { std.os.Errno } = "inotify_init1"
+    /// `path` ends in a NUL.
+    fn inotify_add_watch(fd: i32, @ptr path: [u8], mask: u32) -> i32 fails { std.os.Errno } = "inotify_add_watch"
+    /// `path` ends in a NUL.
+    fn chmod(@ptr path: [u8], mode: u32) -> i32 fails { std.os.Errno } = "chmod"
+    /// `path` ends in a NUL.
+    fn access(@ptr path: [u8], mode: i32) -> i32 fails { std.os.Errno } = "access"
+    // These return the error itself.
+    fn actions_init(@ptr mut actions: [u64]) -> i32 = "posix_spawn_file_actions_init"
+    fn actions_open(@ptr mut actions: [u64], fd: i32, @ptr path: [u8], flags: i32, mode: u32) -> i32 = "posix_spawn_file_actions_addopen"
+    fn actions_dup(@ptr mut actions: [u64], from: i32, to: i32) -> i32 = "posix_spawn_file_actions_adddup2"
+    /// `path` ends in a NUL. In glibc and musl alike, though named as if not.
+    fn actions_folder(@ptr mut actions: [u64], @ptr path: [u8]) -> i32 = "posix_spawn_file_actions_addchdir_np"
+    fn actions_destroy(@ptr mut actions: [u64]) -> i32 = "posix_spawn_file_actions_destroy"
+    fn attrs_init(@ptr mut attrs: [u64]) -> i32 = "posix_spawnattr_init"
+    fn attrs_flags(@ptr mut attrs: [u64], flags: i16) -> i32 = "posix_spawnattr_setflags"
+    fn attrs_defaults(@ptr mut attrs: [u64], @ptr signals: [u64]) -> i32 = "posix_spawnattr_setsigdefault"
+    fn attrs_mask(@ptr mut attrs: [u64], @ptr signals: [u64]) -> i32 = "posix_spawnattr_setsigmask"
+    fn attrs_destroy(@ptr mut attrs: [u64]) -> i32 = "posix_spawnattr_destroy"
+    fn posix_spawnp(@ptr mut pid: [u8], @ptr path: [u8], @ptr actions: [u64], @ptr attrs: [u64], @ptr argv: [u8], @ptr env: [u8]) -> i32 = "posix_spawnp"
+    fn execvp(@ptr path: [u8], @ptr argv: [u8]) -> i32 fails { std.os.Errno } = "execvp"
+    fn waitpid(pid: i32, @ptr mut status: [u8], options: i32) -> i32 fails { std.os.Errno } = "waitpid"
+    fn kill(pid: i32, signal: i32) -> i32 fails { std.os.Errno } = "kill"
+    fn getpid() -> i32 = "getpid"
+    fn fetch(@ptr mut into: [u8], from: u64, n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memcpy"
+    fn fcntl(fd: i32, command: i32, ...arg: i32) -> i32 fails { std.os.Errno } = "fcntl"
+    fn dup3(from: i32, to: i32, flags: i32) -> i32 fails { std.os.Errno } = "dup3"
+    fn clone(work: u64, stack: u64, flags: i32, given: u64) -> i32 fails { std.os.Errno } = "clone"
+    @c_symbol("scoot_begin")
+    fn beginner() -> std.ffi.CFn<fn(u64) -> i32>
+    fn getppid() -> i32 = "getppid"
+    fn getauxval(what: u64) -> u64 = "getauxval"
+    /// `path` ends in a NUL. A libc has no name for it yet, but every machine the same number: 437.
+    fn openat2(number: i64, folder: i64, @ptr path: [u8], @ptr how: [u8], size: u64) -> i64 fails { std.os.Errno } = "syscall"
+    fn pidfd_open(pid: i32, flags: u32) -> i32 fails { std.os.Errno } = "pidfd_open"
+    fn pipe2(@ptr mut both: [u8], flags: i32) -> i32 fails { std.os.Errno } = "pipe2"
+    fn close_range(first: u32, last: u32, flags: i32) -> i32 fails { std.os.Errno } = "close_range"
+    fn setrlimit(what: i32, @ptr limits: [u8]) -> i32 fails { std.os.Errno } = "setrlimit"
+    fn getrlimit(what: i32, @ptr mut limits: [u8]) -> i32 fails { std.os.Errno } = "getrlimit"
+}
+
+/// The largest page any arm64 kernel uses.
+pub const LARGEST_PAGE: u64 = 65536
+
+/// The size of this kernel's pages. The largest there is, if what the kernel says is
+/// none: it refuses, or takes whole pages of, what is asked for by a wrong one.
+pub fn page_size() -> u64 needs { Sys } { page_of(Sys.getauxval(6)) }
+
+fn page_of(told: u64) -> u64 { if told >= 4096 && told <= LARGEST_PAGE && told.popcount() == 1 { told } else { LARGEST_PAGE } }
+
+/// How far from address `at` the next page starts.
+pub fn to_page(at: u64, page: u64) -> u64 { (page - at % page) % page }
+
+pub fn address_of(bytes: [u8]) -> u64 needs { Sys } {
+    Sys.address(bytes, bytes, std.ffi.CSize.from_u64(0)).raw()
+}
+
+/// Zeros that the compiler may not leave out.
+pub fn wipe(mut d: [u8]) { std.mem.volatile_zero(mut d) }
+
+/// Whether `file` was opened where nobody can write: its mount is read-only, or the
+/// file system on that.
+pub fn is_read_only(file: i32) -> bool needs { Sys } {
+    let about = Vec.zeroed_u8(256)
+    // ST_RDONLY of f_flag, which lies there in glibc and musl.
+    try { let _ = Sys.fstatvfs(file, mut about)?; std.bytes.load_u64_le(about, 72) & 1 != 0 } catch { std.os.Errno { .. } => false }
+}
+
+/// Whether there is something at `path`.
+pub fn exists(path: str) -> bool needs { Sys } {
+    let name = std.bytes.of_str("${path}\0")
+    try { Sys.access(name, 0)? == 0 } catch { std.os.Errno { .. } => false }
+}
+
+/// Keeps the kernel from backing a few kilobytes of heap with a 2 MB page.
+pub fn small_pages() needs { Sys } { let _ = Sys.prctl(41, 1, 0, 0, 0) ?? 0 }
+
+/// What a command started from here should have: the kernel's own ways.
+pub fn any_pages() needs { Sys } { let _ = Sys.prctl(41, 0, 0, 0, 0) ?? 0 }
+
+/// Writes `data` at `offset` of the raw descriptor `file`.
+pub fn pwrite(file: i32, data: [u8], offset: u64) -> u64 needs { Sys } fails { std.os.Errno } {
+    Sys.pwrite(file, data, offset.to_i64())?.to_u64()
+}
+
+/// Closes a raw descriptor that nothing uses any more.
+pub fn close(file: i32) needs { Sys } { let _ = Sys.close(file) }

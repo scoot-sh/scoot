@@ -33,11 +33,19 @@
   # lock gains exactly this one node. `devenv.yaml`/vm revs untouched.
   inputs.crane.url = "github:ipetkov/crane/32daa78aa882b7a43c508d1d5a5ad18a7968d731";
 
+  # Picks the tests that an edit can reach, for `nix develop .#blood` only.
+  # Pinned by rev like the others.
+  inputs.bloodtest = {
+    url = "github:steveyackey/bloodtest/031963bff286741d717215f1dba83b43e739757d";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
+
   outputs =
     {
       self,
       nixpkgs,
       crane,
+      bloodtest,
     }:
     let
       systems = [
@@ -55,6 +63,27 @@
         # an Intel Mac -- it is just outside what this flake provides.
       ];
       forEach = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+      # scoot and its apps in Blood, with the version of the Rust ones.
+      bloodApps =
+        pkgs:
+        pkgs.callPackage ./nix/blood-apps.nix {
+          version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
+        };
+      # What the module wrappers below fill the `package` options from: this
+      # flake's programs in Blood where it has them, and its Rust builds for
+      # the rest, or for all with `programs.scoot.blood.enable = false`.
+      builtFor =
+        { pkgs, config }:
+        let
+          built = self.packages.${pkgs.stdenv.hostPlatform.system} or { };
+          blood = nixpkgs.lib.filterAttrs (_: p: p != null) (
+            nixpkgs.lib.mapAttrs (name: _: built."${name}-blood" or null) built
+          );
+        in
+        if config.programs.scoot.blood.enable or true then
+          built // blood
+        else
+          built // nixpkgs.lib.optionalAttrs (built ? scoot) { default = built.scoot; };
       # The Linux `meta.description` below reads the compositor crate's own
       # metadata (same `readFile`/`fromTOML` shape as `version`), and the
       # client's reads its crate's the same way, so no description can drift
@@ -731,9 +760,10 @@
           # `PATH` via the wrapper above.
         in
         {
-          # `scoot` everywhere: on Linux the compositor, on Darwin the
-          # client-only build (`scoot msg` drives a compositor elsewhere).
-          default = scoot;
+          # On Linux the compositor, written in Blood; `scoot` is the one in
+          # Rust. On Darwin the client-only build (`scoot msg` drives a
+          # compositor elsewhere).
+          default = if pkgs.stdenv.hostPlatform.isLinux then (bloodApps pkgs).packages.scoot else scoot;
           inherit scoot scoot-look;
         }
         // pkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
@@ -796,7 +826,14 @@
               scootlock
             ];
           };
+          # The programs written in Blood: every one under one roof here, and
+          # each by itself below, as `scoot-blood`, `scootbar-blood` and so on
+          # (nix/blood-apps.nix, blood/PACKAGE.md).
+          scoot-blood-all = (bloodApps pkgs).all;
         }
+        // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux (
+          pkgs.lib.mapAttrs' (name: pkgs.lib.nameValuePair "${name}-blood") (bloodApps pkgs).packages
+        )
       );
 
       # So `nix run . -- --headless -- foot` and `nix run . -- msg windows`
@@ -814,6 +851,18 @@
             program = pkgs.lib.getExe self.packages.${pkgs.stdenv.hostPlatform.system}.default;
           };
         }
+        # `nix run .#scoot-blood -- --headless -- foot`: each program in Blood.
+        //
+          nixpkgs.lib.mapAttrs
+            (_: p: {
+              type = "app";
+              program = pkgs.lib.getExe p;
+            })
+            (
+              nixpkgs.lib.filterAttrs (
+                name: _: nixpkgs.lib.hasSuffix "-blood" name
+              ) self.packages.${pkgs.stdenv.hostPlatform.system}
+            )
         // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           scootbar = {
             type = "app";
@@ -842,7 +891,7 @@
         let
           dev = import ./nix/dev-shell.nix pkgs;
         in
-        {
+        rec {
           default = pkgs.mkShell {
             nativeBuildInputs =
               dev.toolchain
@@ -908,6 +957,36 @@
               # Opt-in, every platform kache builds on (nix/dev-shell.nix).
               + dev.kacheHook;
           };
+
+          # `nix develop .#blood`: the same shell with the Blood compiler, for
+          # `blood/`. A shell of its own, so that nobody who builds the Rust,
+          # CI included, fetches a compiler for it. `scripts/update-blood` moves
+          # it to a newer release.
+          blood = pkgs.mkShell {
+            inputsFrom = [ default ];
+            nativeBuildInputs = [
+              (pkgs.callPackage ./nix/blood.nix { })
+              bloodtest.packages.${pkgs.stdenv.hostPlatform.system}.default
+              # Its sha256sum uses the processor's own instructions, the
+              # shell's plain one does not: a third of `blood-build`'s time.
+              pkgs.coreutils-full
+            ];
+            SCOOT_TEST_FONTS = (bloodApps pkgs).testFonts;
+            # /tmp, as a socket's path has 107 bytes at most: nix develop's own
+            # folder is too long for the tests'.
+            # What Blood compiled is shared by all checkouts, and Blood keeps it
+            # to this many GB. Each checkout's store is trimmed by the script.
+            BLOOD_CACHE_MAX_GB = "2";
+            shellHook = ''
+              export TMPDIR=/tmp
+              bash ${./scripts/blood-trim} > /dev/null 2>&1 || true
+            '';
+          };
+        }
+        # Only what Blood's programs and their tests take, for CI's blood job:
+        # a tenth of the shell above.
+        // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          blood-ci = (bloodApps pkgs).shell;
         }
       );
 
@@ -949,6 +1028,9 @@
           "scootgreet"
           "scoot-globalshortcuts-portal"
         ]) built
+        # `pkgs.scoot-blood` and so on: the same programs written in Blood,
+        # which take the place of none of the above (blood/PACKAGE.md).
+        // nixpkgs.lib.filterAttrs (name: _: nixpkgs.lib.hasSuffix "-blood" name) built
         # The add-on looks (addons/looks/, nix/look-addon.nix): looks whose
         # wallpaper is not free, outside scoot's own catalog. Built from the
         # consumer's package set, so their `allowUnfree` decides; never in
@@ -974,7 +1056,7 @@
           hmWrapper =
             { pkgs, config, ... }:
             let
-              built = self.packages.${pkgs.stdenv.hostPlatform.system} or { };
+              built = builtFor { inherit pkgs config; };
               # The launcher's menu behind `desktop.launcher.daemon`,
               # but only while it names scootlaunch (the default): the
               # flake's own build on every menu default that follows the
@@ -1009,7 +1091,10 @@
               );
             in
             {
-              imports = [ ./nix/modules/home.nix ];
+              imports = [
+                ./nix/modules/home.nix
+                ./nix/modules/blood.nix
+              ];
               # The flake's own `scoot` build: on Darwin that package is
               # client-only (`scoot msg` drives a remote session), so the
               # default is honest there too. The macOS use in
@@ -1043,11 +1128,14 @@
           # above; null where it does not build (Darwin), where enabling
           # the option is then refused by name.
           scootbar =
-            { pkgs, ... }:
+            { pkgs, config, ... }:
             {
-              imports = [ ./nix/modules/scootbar-home.nix ];
+              imports = [
+                ./nix/modules/scootbar-home.nix
+                ./nix/modules/blood.nix
+              ];
               programs.scootbar.package = nixpkgs.lib.mkDefault (
-                (self.packages.${pkgs.stdenv.hostPlatform.system} or { }).scootbar or null
+                (builtFor { inherit pkgs config; }).scootbar or null
               );
             };
           # `programs.scootlaunch` (nix/modules/scootlaunch-home.nix):
@@ -1056,11 +1144,14 @@
           # `mkDefault`, as above; null where it does not build
           # (Darwin), where enabling the option is then refused by name.
           scootlaunch =
-            { pkgs, ... }:
+            { pkgs, config, ... }:
             {
-              imports = [ ./nix/modules/scootlaunch-home.nix ];
+              imports = [
+                ./nix/modules/scootlaunch-home.nix
+                ./nix/modules/blood.nix
+              ];
               programs.scootlaunch.package = nixpkgs.lib.mkDefault (
-                (self.packages.${pkgs.stdenv.hostPlatform.system} or { }).scootlaunch or null
+                (builtFor { inherit pkgs config; }).scootlaunch or null
               );
             };
           # `programs.scootnotify` (nix/modules/scootnotify-home.nix):
@@ -1070,11 +1161,14 @@
           # build (Darwin), where enabling the option is then refused
           # by name.
           scootnotify =
-            { pkgs, ... }:
+            { pkgs, config, ... }:
             {
-              imports = [ ./nix/modules/scootnotify-home.nix ];
+              imports = [
+                ./nix/modules/scootnotify-home.nix
+                ./nix/modules/blood.nix
+              ];
               programs.scootnotify.package = nixpkgs.lib.mkDefault (
-                (self.packages.${pkgs.stdenv.hostPlatform.system} or { }).scootnotify or null
+                (builtFor { inherit pkgs config; }).scootnotify or null
               );
             };
           # `programs.scoot-globalshortcuts-portal`
@@ -1083,11 +1177,14 @@
           # `mkDefault`, as above; null where it does not build
           # (Darwin), where enabling the option is then refused by name.
           scoot-globalshortcuts-portal =
-            { pkgs, ... }:
+            { pkgs, config, ... }:
             {
-              imports = [ ./nix/modules/scoot-globalshortcuts-portal-home.nix ];
+              imports = [
+                ./nix/modules/scoot-globalshortcuts-portal-home.nix
+                ./nix/modules/blood.nix
+              ];
               programs.scoot-globalshortcuts-portal.package = nixpkgs.lib.mkDefault (
-                (self.packages.${pkgs.stdenv.hostPlatform.system} or { }).scoot-globalshortcuts-portal or null
+                (builtFor { inherit pkgs config; }).scoot-globalshortcuts-portal or null
               );
             };
         };
@@ -1100,7 +1197,7 @@
           osWrapper =
             { pkgs, config, ... }:
             let
-              built = self.packages.${pkgs.stdenv.hostPlatform.system} or { };
+              built = builtFor { inherit pkgs config; };
               # The launcher's menu behind `desktop.launcher.daemon`,
               # but only while it names scootlaunch (the default): the
               # flake's own build on every menu default that follows the
@@ -1124,7 +1221,10 @@
               );
             in
             {
-              imports = [ ./nix/modules/nixos.nix ];
+              imports = [
+                ./nix/modules/nixos.nix
+                ./nix/modules/blood.nix
+              ];
               programs.scoot.package = nixpkgs.lib.mkDefault (built.default or null);
               # The login screen behind `greeter.enable` (the profile
               # imports `programs.scootgreet`): the flake's
@@ -1150,53 +1250,68 @@
           # `programs.scootbar` (nix/modules/scootbar-nixos.nix), as the
           # home-manager one: separate from `default`.
           scootbar =
-            { pkgs, ... }:
+            { pkgs, config, ... }:
             {
-              imports = [ ./nix/modules/scootbar-nixos.nix ];
+              imports = [
+                ./nix/modules/scootbar-nixos.nix
+                ./nix/modules/blood.nix
+              ];
               programs.scootbar.package = nixpkgs.lib.mkDefault (
-                (self.packages.${pkgs.stdenv.hostPlatform.system} or { }).scootbar or null
+                (builtFor { inherit pkgs config; }).scootbar or null
               );
             };
           # `programs.scootlaunch` (nix/modules/scootlaunch-nixos.nix),
           # as the home-manager one: separate from `default`.
           scootlaunch =
-            { pkgs, ... }:
+            { pkgs, config, ... }:
             {
-              imports = [ ./nix/modules/scootlaunch-nixos.nix ];
+              imports = [
+                ./nix/modules/scootlaunch-nixos.nix
+                ./nix/modules/blood.nix
+              ];
               programs.scootlaunch.package = nixpkgs.lib.mkDefault (
-                (self.packages.${pkgs.stdenv.hostPlatform.system} or { }).scootlaunch or null
+                (builtFor { inherit pkgs config; }).scootlaunch or null
               );
             };
           # `programs.scootnotify` (nix/modules/scootnotify-nixos.nix),
           # as the home-manager one: also imported by the profile.
           scootnotify =
-            { pkgs, ... }:
+            { pkgs, config, ... }:
             {
-              imports = [ ./nix/modules/scootnotify-nixos.nix ];
+              imports = [
+                ./nix/modules/scootnotify-nixos.nix
+                ./nix/modules/blood.nix
+              ];
               programs.scootnotify.package = nixpkgs.lib.mkDefault (
-                (self.packages.${pkgs.stdenv.hostPlatform.system} or { }).scootnotify or null
+                (builtFor { inherit pkgs config; }).scootnotify or null
               );
             };
           # `programs.scootgreet` (nix/modules/scootgreet-nixos.nix): the
           # greeter on its own, without the scoot profile (which imports
           # it too). NixOS only: a login screen is system-wide.
           scootgreet =
-            { pkgs, ... }:
+            { pkgs, config, ... }:
             {
-              imports = [ ./nix/modules/scootgreet-nixos.nix ];
+              imports = [
+                ./nix/modules/scootgreet-nixos.nix
+                ./nix/modules/blood.nix
+              ];
               programs.scootgreet.package = nixpkgs.lib.mkDefault (
-                (self.packages.${pkgs.stdenv.hostPlatform.system} or { }).scootgreet or null
+                (builtFor { inherit pkgs config; }).scootgreet or null
               );
             };
           # `programs.scoot-globalshortcuts-portal`
           # (nix/modules/scoot-globalshortcuts-portal-nixos.nix), as the
           # home-manager one: separate from `default`.
           scoot-globalshortcuts-portal =
-            { pkgs, ... }:
+            { pkgs, config, ... }:
             {
-              imports = [ ./nix/modules/scoot-globalshortcuts-portal-nixos.nix ];
+              imports = [
+                ./nix/modules/scoot-globalshortcuts-portal-nixos.nix
+                ./nix/modules/blood.nix
+              ];
               programs.scoot-globalshortcuts-portal.package = nixpkgs.lib.mkDefault (
-                (self.packages.${pkgs.stdenv.hostPlatform.system} or { }).scoot-globalshortcuts-portal or null
+                (builtFor { inherit pkgs config; }).scoot-globalshortcuts-portal or null
               );
             };
         };
@@ -1241,6 +1356,13 @@
             scootLook = self.packages.${pkgs.stdenv.hostPlatform.system}.scoot-look;
             homeModule = self.homeModules.scootbar;
             nixosModule = self.nixosModules.scootbar;
+          };
+          # The switch to the programs in Blood (nix/blood-tests.nix), evaluated.
+          blood-switch = pkgs.callPackage ./nix/blood-tests.nix {
+            packages = self.packages.${pkgs.stdenv.hostPlatform.system};
+            nixosModule = self.nixosModules.scoot;
+            homeModule = self.homeModules.scoot;
+            inherit (self) homeModules;
           };
           # A stock NixOS's fonts, found with no `--font` and no look
           # (nix/scootui-nixos-fonts-check.nix): the real bar's font check
@@ -1317,6 +1439,46 @@
         nixpkgs.legacyPackages.x86_64-linux.callPackage ./nix/scootlock-vm-test.nix
           {
             inherit (self.packages.x86_64-linux) scoot scootlock;
+          };
+
+      # A whole login with the programs written in Blood
+      # (nix/blood-vm-test.nix): greetd, PAM, logind, the session, the lock.
+      # The `-slow` one is for a host without KVM. Run it with
+      # `nix build -L .#legacyPackages.x86_64-linux.scoot-blood-vm`.
+      legacyPackages.x86_64-linux.scoot-blood-vm =
+        nixpkgs.legacyPackages.x86_64-linux.callPackage ./nix/blood-vm-test.nix
+          { inherit (self) nixosModules packages; };
+      legacyPackages.aarch64-linux.scoot-blood-vm =
+        nixpkgs.legacyPackages.aarch64-linux.callPackage ./nix/blood-vm-test.nix
+          { inherit (self) nixosModules packages; };
+      legacyPackages.aarch64-linux.scoot-blood-vm-slow =
+        nixpkgs.legacyPackages.aarch64-linux.callPackage ./nix/blood-vm-test.nix
+          {
+            inherit (self) nixosModules packages;
+            slow = true;
+          };
+
+      # To another terminal and back while typing, in Rust and in Blood
+      # (nix/vt-switch-vm-test.nix). By hand:
+      # `nix build -L .#legacyPackages.x86_64-linux.scoot-vt-switch-vm`.
+      legacyPackages.x86_64-linux.scoot-vt-switch-vm =
+        nixpkgs.legacyPackages.x86_64-linux.callPackage ./nix/vt-switch-vm-test.nix
+          { inherit (self) packages; };
+
+      # The programs in Blood as packages for Debian, Fedora and Arch
+      # (nix/blood-distro.nix, blood/DISTRO.md); either machine builds both:
+      # `nix build .#legacyPackages.x86_64-linux.scoot-blood-distro.amd64`.
+      legacyPackages.x86_64-linux.scoot-blood-distro =
+        nixpkgs.legacyPackages.x86_64-linux.callPackage ./nix/blood-distro.nix
+          {
+            version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
+            date = self.lastModified or 315532800;
+          };
+      legacyPackages.aarch64-linux.scoot-blood-distro =
+        nixpkgs.legacyPackages.aarch64-linux.callPackage ./nix/blood-distro.nix
+          {
+            version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
+            date = self.lastModified or 315532800;
           };
 
       formatter = forEach (pkgs: pkgs.nixfmt);

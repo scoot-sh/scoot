@@ -1,0 +1,50 @@
+// Made from xml/xwayland-shell-v1.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.xwayland_shell_v1
+
+pub const VERSION: u32 = 1
+pub const ERROR_ROLE: u32 = 0
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    GetXwaylandSurface { id: u32, surface: scoot.wire.Ref }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .GetXwaylandSurface { id: m.fresh(body, table)?, surface: m.object(body, table, .WlSurface)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+namespace scoot.xwayland_surface_v1
+
+pub const VERSION: u32 = 1
+pub const ERROR_ALREADY_ASSOCIATED: u32 = 0
+pub const ERROR_INVALID_SERIAL: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    SetSerial { serial_lo: u32, serial_hi: u32 }
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .SetSerial { serial_lo: m.uint(body)?, serial_hi: m.uint(body)? }
+        1 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}

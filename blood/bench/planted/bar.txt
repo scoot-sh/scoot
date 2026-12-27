@@ -1,0 +1,344 @@
+<<<< scootbar/modules.blood  # a wake each minute for a clock that nobody sees
+    if !c.placed(.Clock) { return }
+
+====
+
+>>>>
+
+<<<< scootbar/modules.blood  # the timer that a reload left set
+    if m.runs(.Clock) { waits.on(
+====
+    if true { waits.on(
+>>>>
+
+<<<< scootkit/door.blood  # a door that stays shut
+        d.tired = false
+====
+>>>>
+
+<<<< scootkit/door.blood  # the door is told of only in the turn after it opens
+        d.rests = 0
+====
+        d.rests = 0
+        return (-1, .None)
+>>>>
+
+<<<< scootkit/control.blood  # a client's patience hides when the door opens
+.Some(std.num.min(at, next ?? at))
+====
+.Some(next ?? at)
+>>>>
+
+<<<< scootbar/region.blood
+while y + rows < r && cut(r, y + rows) == by
+====
+while y + rows < r && cut(r, y + rows) <= by + 1
+>>>>
+
+<<<< scootbar/region.blood
+(g.hi * o.width + o.device_width - 1) / o.device_width
+====
+(g.hi * o.width) / o.device_width
+>>>>
+
+<<<< scootbar/region.blood
+if look.form != .Span || look.shadow != .None || look.alpha < 255 { return }
+====
+if look.form != .Span || look.shadow != .None { return }
+>>>>
+
+<<<< scootbar/chrome.blood
+down: if bottom { 0 - down } else { down }
+====
+down
+>>>>
+
+<<<< scootbar/chrome.blood
+top: if bottom { up } else { std.num.min(up, margin[0]) }
+====
+top: up
+>>>>
+
+<<<< scootbar/chrome.blood
+.Chips => std.num.max(spacing, CHIP_GAP)
+====
+.Chips => spacing
+>>>>
+
+<<<< scootbar/layout.blood
+right - wide[1]), left)
+====
+right - wide[1]), 0)
+>>>>
+
+<<<< scootbar/layout.blood
+if was == item.section { plan.spacing } else { plan.apart }
+====
+plan.spacing
+>>>>
+
+<<<< scootbar/layout.blood
+marked = marked || item.marked
+====
+marked = item.marked
+>>>>
+
+<<<< scootbar/layout.blood
+for g in mut grounds { if g.hi > g.lo {
+====
+for g in mut grounds { if g.hi > g.lo + plan.width {
+>>>>
+
+<<<< scootbar/outputs.blood
+!all.any({ q => q.module == p.module })
+====
+true
+>>>>
+
+<<<< scootbar/outputs.blood
+for t in mut c.outputs.own { if t.stand.follow_gap { t.stand.margin = [gap; 4] } }
+====
+>>>>
+
+<<<< scootbar/outputs.blood
+if listed { own.places = .Some(places) }
+====
+if places.len() > 0 { own.places = .Some(places) }
+>>>>
+
+<<<< scootbar/clock.blood
+let there = home.at(seen)
+====
+let there = home.at(0)
+>>>>
+
+<<<< scootbar/painter.blood
+        scootkit.depth.clear(mut p.tile)
+
+====
+>>>>
+
+<<<< scootbar/painter.blood
+if at.place.hi <= at.place.lo || at.place.hi <= span.lo || at.place.lo >= span.hi { continue }
+====
+if at.place.lo < span.lo || at.place.hi > span.hi { continue }
+>>>>
+
+<<<< scootbar/painter.blood  # a bell without room draws its badge
+if at.place.hi <= at.place.lo || at.place.hi <= span.lo
+====
+if at.place.hi <= span.lo
+>>>>
+
+<<<< scootkit/tile.blood
+    while size - at >= 4 {
+        t.pixels.put_u32_le(at, pixel)
+        at += 4
+    }
+
+====
+>>>>
+
+<<<< scootkit/tile.blood
+std.num.max(g.width - g.radius, t.span.lo)
+====
+g.width - g.radius
+>>>>
+
+<<<< scootkit/depth.blood
+if u >= radius || v >= radius {
+====
+if u >= radius && v >= radius {
+>>>>
+
+<<<< scootkit/depth.blood
+if all > gone { t.blend(x, y, share(all - gone, alpha), color) }
+====
+t.blend(x, y, share(all, alpha), color)
+>>>>
+
+<<<< scootkit/depth.blood
+< 11.0 {
+====
+< 21.0 {
+>>>>
+
+<<<< scootkit/arc.blood
+    if short > 1.0 {
+====
+    if short > 9.0 {
+>>>>
+
+<<<< scootkit/arc.blood
+if s.large == s.clockwise {
+====
+if s.large != s.clockwise {
+>>>>
+
+<<<< scootkit/arc.blood
+s.turn.to_f64() * (std.f64.PI / 180.0)
+====
+s.turn.to_f64()
+>>>>
+
+<<<< scootkit/path.blood
+scan.blanks(d, i > 0)
+====
+scan.blanks(d, false)
+>>>>
+
+<<<< scootbar/png.blood
+|| w > most || h > most
+====
+|| w > most
+>>>>
+
+# Not here: the second look at MAX_FILE in png.blood. It is for a file that grows while
+# it is read, after its size was told; no test can have that happen just then.
+
+<<<< scootbar/drawings.blood
+s.0 == n && s.1.width == side
+====
+s.0 == n
+>>>>
+
+<<<< scootbar/config_icons.blood
+.Microphone => c.microphone.art = art
+====
+.Microphone => c.volume.art = art
+>>>>
+
+
+<<<< scootbar/volume.blood  # a sound server that does not listen yet is never tried again
+let there = code == std.os.ECONNREFUSED || code == std.os.EAGAIN
+====
+let there = code == std.os.EAGAIN
+>>>>
+
+<<<< scootbar/volume.blood  # the socket of a dead sound server is tried for ever
+|| v.pause >= LAST_PAUSE { 0 }
+====
+{ 0 }
+>>>>
+
+<<<< scootbar/modules.blood  # what was said goes to a module of another kind
+e.name == own.name && e.told == Option<scootbar.custom.Kind>.Some(own.kind)
+====
+e.name == own.name && e.told is .Some(_)
+>>>>
+
+<<<< scootbar/modules.blood  # the bell's count goes with a reload
+    m.kept_bells = std.mem.take(mut m.bells)
+
+====
+>>>>
+
+<<<< scootbar/modules.blood  # a module that was cleared shows its placeholder again
+    m.scripts[i].told = .Some(c.customs[i].kind)
+====
+    if m.scripts[i].shown.text.len() > 0 { m.scripts[i].told = .Some(c.customs[i].kind) }
+>>>>
+
+<<<< scootbar/screen.blood  # letting go below a module clicks it
+    if at < 0 || at >= o.width || row < 0 || row >= o.height { return .None }
+====
+    if at < 0 || at >= o.width { return .None }
+>>>>
+
+<<<< scootbar/pointer.blood  # how far the pointer went down is not kept
+    p.at = at
+    p.row = row
+    p.moved = true
+====
+    p.at = at
+    p.moved = true
+>>>>
+
+<<<< scootbar/worn.blood  # a wrong line ends the start
+        if strict || given is .Some(p) && disks.answer([p.clone()]) && !opens(p) { fail Refused { why } }
+====
+        if true { fail Refused { why } }
+>>>>
+
+<<<< scootbar/worn.blood  # --check takes a wrong line
+        if strict || given is .Some(p) && disks.answer([p.clone()]) && !opens(p) { fail Refused { why } }
+====
+        if given is .Some(p) && !opens(p) { fail Refused { why } }
+>>>>
+
+<<<< scootbar/worn.blood  # a named file that is not there is passed over
+        if strict || given is .Some(p) && disks.answer([p.clone()]) && !opens(p) { fail Refused { why } }
+====
+        if strict { fail Refused { why } }
+>>>>
+
+<<<< scootbar/worn.blood  # the line is not said
+${common.settings_line.placed(bytes, why)}" } }
+====
+${why}" } }
+>>>>
+
+<<<< scootbar/worn.blood  # the font that failed is kept
+        options.retain { o => !is_font("bar.${o.key}") }
+====
+>>>>
+
+<<<< scootbar/reload.blood  # a font of the file that is of no use ends the start
+        if why == "" || strict || !fresh.own_font() { return (move fresh, move text, why) }
+====
+        if true { return (move fresh, move text, why) }
+>>>>
+
+<<<< scootbar/reload.blood  # --check takes a font of no use
+        if why == "" || strict || !fresh.own_font()
+====
+        if why == "" || !fresh.own_font()
+>>>>
+
+<<<< scootbar/config_parse.blood  # a list of nothing is no table
+.Array { items } => if items.len() == 0
+====
+.Array { items } => if items.len() == 0 && items.len() == 1
+>>>>
+
+<<<< scootbar/popups.blood  # a wrong file is told again and again
+    b.owed = .None
+    let _ = b.show_toast
+====
+    let _ = b.show_toast
+>>>>
+
+<<<< scootbar/popups.blood  # a wrong file is told before there is a bar, and so to nobody
+o.width != 0 && o.device_width != 0 }) else { return }
+====
+o.width != 0 && o.device_width != 0 }) else { b.owed = .None; return }
+>>>>
+
+<<<< scootbar/payload.blood  # half a character is taken from a script
+scootkit.strict.read(line)
+====
+std.json.Doc.parse_bytes(line)
+>>>>
+
+<<<< scootbar/surfaces.blood  # a bar is put up by the settings of all outputs before its own has said its name
+b.hidden || !b.screens[n].known ||
+====
+b.hidden ||
+>>>>
+
+<<<< scootbar/wayland.blood  # an output that gets another name keeps the bar of its old one
+        b.screens[n].renamed = true
+====
+>>>>
+
+<<<< scootbar/bar.blood  # a client is remembered by its place among them
+.Client(b.server.id(i))
+====
+.Client(i)
+>>>>
+
+<<<< scootbar/modules.blood  # a command that a reload took away is asked for what it has to say
+if i < m.scripts.len() {
+====
+if true {
+>>>>

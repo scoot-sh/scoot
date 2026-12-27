@@ -1,0 +1,43 @@
+/// Where the bar says its bells are.
+namespace scootnotify
+
+/// The bells in the bar's answer to `layout`; none for any other line.
+pub fn read_bells(line: str) -> Option<Vec<BellSpot>> {
+    let doc = std.json.Doc.parse(line) catch { std.json.Bad { .. } => return .None }
+    if text_in(doc.root(), "type") != "layout" { return .None }
+    let .Some(outputs) = doc.root().get("outputs") else { return .None }
+    let all: Vec<BellSpot> = []
+    for i in 0..outputs.len() {
+        let .Some(o) = outputs.at(i) else { continue }
+        let .Some(bar) = (if o.get("bar") is .Some(b) { place(b) } else { Option<Rect>.None }) else { continue }
+        let .Some(modules) = o.get("modules") else { continue }
+        let bell: Option<Rect> = .None
+        for k in 0..modules.len() {
+            let .Some(m) = modules.at(k) else { continue }
+            if text_in(m, "id") != "notifications" { continue }
+            bell = place(m)
+            break
+        }
+        let .Some(there) = bell else { continue }
+        let spot = BellSpot { origin: (0, 0), bar, bell: there }
+        if o.get("origin") is .Some(at) { if int_in(at, "x") is .Some(x) { if int_in(at, "y") is .Some(y) { spot.origin = (x, y) } } }
+        if o.get("size") is .Some(s) { if int_in(s, "width") is .Some(w) { if int_in(s, "height") is .Some(h) { if w >= 0 && h >= 0 { spot.size = .Some((w, h)) } } } }
+        if o.get("output") is .Some(name) { spot.output = name.as_str() }
+        all.push(spot)
+    }
+    .Some(all)
+}
+
+/// No screen is further away than this.
+priv const FARTHEST: i64 = 0x7fff_ffff
+
+priv fn int_in(w: std.json.DocNode, name: str) -> Option<i64> {
+    let .Some(v) = w.get(name) else { return .None }
+    let .Some(n) = v.as_i64() else { return .None }
+    if n > FARTHEST || n < 0 - FARTHEST { .None } else { .Some(n) }
+}
+
+priv fn place(v: std.json.DocNode) -> Option<Rect> {
+    let r = Rect { x: int_in(v, "x")?, y: int_in(v, "y")?, w: int_in(v, "width")?, h: int_in(v, "height")? }
+    if r.w < 0 || r.h < 0 { .None } else { .Some(r) }
+}

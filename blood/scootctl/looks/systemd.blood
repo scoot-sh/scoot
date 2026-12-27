@@ -1,0 +1,92 @@
+/// The user's own systemd: what it says of a unit, and the files of ours in its folders.
+namespace looks
+
+/// A file where a unit of ours would be.
+pub enum Unit { Absent, Ours { text: str }, Foreign }
+
+fn look_at(path: str) -> Unit needs { std.sys.Fs } fails { scootctl.Failed } {
+    let kind = try { std.sys.Fs.lstat(path)?.kind } catch {
+        std.sys.IoError { kind: .NotFound, .. } => return .Absent
+        std.sys.IoError { kind, .. } => fail no("cannot look at ${path}: ${kind.message()}")
+    }
+    if kind is .Symlink { return .Foreign }
+    let bytes = try { std.bytes.Bytes.into_vec(std.sys.Fs.read_regular_bounded(path, scoot_look.MAX_FILE)?) } catch { std.sys.IoError { kind, .. } => fail no("cannot read ${path}: ${scoot_look.unread(path, kind)}") }
+    let text = std.text.from_utf8_lossy(bytes)
+    if is_our_unit(text) { .Ours { text } } else { .Foreign }
+}
+
+fn foreign(path: str) -> scootctl.Failed { no("${path} exists and was not written by `scoot look auto` (a home-manager link or a unit of your own): move it aside, then run `scoot look auto` again") }
+
+fn systemctl(words: Vec<str>) -> str needs { Helpers } fails { scootctl.Failed } {
+    let args: Vec<str> = ["--user"]
+    args.append_cloned(words)
+    let said = "`systemctl ${std.text.join(args, " ")}`"
+    let r = match Helpers.run("systemctl", args, 15) {
+        .Ok(r) => r.clone()
+        .Err(.NotStarted { kind }) => fail no("${said}: ${kind.message()}")
+        .Err(e) => fail no("${said}: ${e.text("systemctl", MOST_OUTPUT)}")
+    }
+    if !r.ok { fail no("${said} failed (${r.end}): ${r.err.trim()}") }
+    r.out
+}
+
+fn reload_units() needs { Helpers } fails { scootctl.Failed } { let _ = systemctl(["daemon-reload"])? }
+
+/// Whether the person's own systemd is there at all.
+fn has_manager() needs { Helpers } fails { scootctl.Failed } {
+    try { let _ = systemctl(["show-environment"])? } catch { scootctl.Failed { why } => fail no("no systemd user manager answers (${why}): `scoot look auto` runs as a user timer and needs one; inside a container or a session started without systemd, apply looks with `scoot look apply` instead") }
+}
+
+fn manager_there() -> bool needs { Helpers } { try {
+    has_manager()?
+    true
+} catch { scootctl.Failed { .. } => false } }
+
+struct Stand { active: str = "", enabled: str = "", next: str = "" }
+
+fn stand_of(unit: str) -> Stand needs { Helpers } fails { scootctl.Failed } {
+    let s = Stand {}
+    for l in std.text.lines(systemctl(["show", unit.clone(), "-p", "ActiveState", "-p", "UnitFileState", "-p", "NextElapseUSecRealtime"])?) {
+        if scootctl.after(l, "ActiveState=") is .Some(v) { s.active = v.clone() }
+        if scootctl.after(l, "UnitFileState=") is .Some(v) { s.enabled = v.clone() }
+        if scootctl.after(l, "NextElapseUSecRealtime=") is .Some(v) { s.next = v.clone() }
+    }
+    s
+}
+
+fn Stand.json(s: Stand, enabled: bool) -> str {
+    let o = Object {}
+    o.text("active", s.active)
+    if enabled { o.text("enabled", s.enabled) }
+    o.text("next", s.next)
+    o.json()
+}
+
+fn write_unit(folder: str, name: str, text: str) needs { std.sys.Fs } fails { scootctl.Failed } {
+    try { std.sys.Fs.make_dir_all(folder)? } catch { std.sys.IoError { kind, .. } => fail no("cannot create ${folder}: ${kind.message()}") }
+    try { scoot_look.write_whole(folder, name, std.bytes.of_str(text))? } catch { scoot_look.Bad { at, why } => fail no("${at}: ${why}") }
+}
+
+fn remove_unit(path: str) needs { std.sys.Fs } fails { scootctl.Failed } {
+    try { std.sys.Fs.remove(path)? } catch {
+        std.sys.IoError { kind: .NotFound, .. } => {}
+        std.sys.IoError { kind, .. } => fail no("cannot remove ${path}: ${kind.message()}")
+    }
+}
+
+fn unit_folder() -> str needs { std.sys.Env } fails { scootctl.Failed } {
+    let .Some(home) = config_folder() else { fail no("no home resolves: set XDG_CONFIG_HOME or HOME") }
+    std.path.join(home, "systemd/user")
+}
+
+/// systemd takes only a whole path for it.
+fn config_folder() -> Option<str> needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("XDG_CONFIG_HOME") is .Some(d) && d.starts_with("/") { return .Some(d) }
+    if std.sys.Env.var_non_empty("HOME") is .Some(h) { .Some(std.path.join(h, ".config")) } else { .None }
+}
+
+/// Where the timer of the next change lives: it need not outlast the session.
+fn running_units() -> str needs { std.sys.Env } fails { scootctl.Failed } {
+    if std.sys.Env.var("XDG_RUNTIME_DIR") is .Some(d) && d.starts_with("/") { return std.path.join(d, "systemd/user") }
+    fail no("XDG_RUNTIME_DIR is not set to an absolute path: --sun keeps its next-boundary timer there (log in through a systemd user session)")
+}

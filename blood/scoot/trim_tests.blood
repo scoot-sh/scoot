@@ -1,0 +1,248 @@
+/// Frames, shadows and glows around windows.
+namespace scoot.world
+
+priv fn fine() -> Look { Look { radius: 10, shadow: .Deep, glow: 1.0f32, profile: .Continuous } }
+
+priv fn count(w: World, from: u64, to: u64) -> u64 {
+    let pieces: Vec<Piece> = []
+    w.scene(0, mut pieces)
+    let n: u64 = 0
+    for p in pieces { if !p.spot.is_some() && p.key & 63 >= from && p.key & 63 < to { n += 1 } }
+    n
+}
+
+test "only the window in focus glows, and a fullscreen one has nothing around it" {
+    let e = up()
+    let (s, x, _) = e.g.open(mut e.w)
+    e.g.show(mut e.w, s, x, SMALL)
+    e.w.set_look(fine())
+    assert e.go() == ""
+    // Shadows: four corners and four sides each. Fringes: four corners.
+    assert count(e.w, 24, 32) == 8 && count(e.w, 16, 24) >= 8 && count(e.w, 40, 44) == 8
+    let _ = e.w.act(.ToggleFullscreen)
+    assert e.go() == ""
+    assert count(e.w, 24, 32) == 0 && count(e.w, 40, 44) == 0 && count(e.w, 0, 8) == 0
+}
+
+test "a window with cut corners is there on the second output too" {
+    let e = up()
+    e.w.set_look(fine())
+    let two = e.w.add_output("two", 400, 300, WHOLE, .None)
+    let id = e.w.windows[0].id
+    let _ = e.w.act(.MoveFocusedWindowToOutputIndex { index: 1 })
+    assert e.go() == ""
+    let i = e.w.window_at(id) ?? 99
+    assert e.w.windows[i].output == two
+    let pieces: Vec<Piece> = []
+    e.w.scene(e.w.output_at(two) ?? 99, mut pieces)
+    let at = pieces.find_index({ p => p.spot.is_some() }) ?? 99
+    let slot = e.w.windows[i].slot
+    assert pieces[at].round.radius > 0 && pieces[at].seen.x0 == slot.x0 - 400 && pieces[at].seen.width() == 100
+}
+
+test "a ring is told of when it does not fit the gap, and none is no mistake" {
+    for (ring, idle, notes, want) in [(0i64, 0i64, 0u64, 0i64), (4, 4, 0, 4), (5, 4, 1, 4), (-1, 4, 1, 0), (4, 5, 1, 4), (0, -1, 1, 0)] {
+        let l = Look { ring, ring_idle: .Some(idle) }
+        let said: Vec<str> = []
+        l.fit(4, mut said)
+        assert said.len() == notes && l.ring == want
+    }
+}
+
+test "one line about a lock that is gone is on the screen as well as many" {
+    let e = up()
+    let _ = e.g.locks(mut e.w)
+    e.w.part(e.g.c)
+    e.w.settle()
+    assert e.w.guard.is_abandoned()
+    let pieces: Vec<Piece> = []
+    for (lines, there) in [(0u64, false), (1, true), (3, true)] {
+        let all: Vec<str> = []
+        for _ in 0..lines { all.push("LOCKED") }
+        e.w.changed = false
+        e.w.tell_plight(all)
+        assert e.w.changed == there
+        e.w.scene(0, mut pieces)
+        assert pieces.any({ p => p.art != 0 }) == there
+    }
+}
+
+test "a frame nobody can see cuts no corner smooth and casts no glow" {
+    let e = up()
+    e.w.set_look(Look { own: [0x00ff_ffff, 0xff11_2233], ..fine() })
+    assert e.go() == "" && count(e.w, 0, 8) == 0 && count(e.w, 24, 32) == 0 && count(e.w, 40, 44) == 0
+    let pieces: Vec<Piece> = []
+    e.w.scene(0, mut pieces)
+    let at = pieces.find_index({ p => p.spot.is_some() }) ?? 0
+    assert pieces[at].round.edge is .Stair && pieces[at].round.radius > 0
+}
+
+test "a window that draws its own frame casts a shadow only where its corners are cut" {
+    let e = up()
+    e.w.set_look(Look { shadow: .Soft })
+    assert e.go() == "" && count(e.w, 16, 24) == 0
+    e.w.set_look(Look { shadow: .Soft, radius: 1 })
+    assert e.go() == "" && count(e.w, 16, 24) == 8
+}
+
+test "a window without focus has a frame of its own width, or else the same" {
+    let e = up()
+    e.w.set_look(Look { ring: 4, ring_idle: .Some(1) })
+    assert e.w.frame_of(true).1 == 4 && e.w.frame_of(false).1 == 1
+    e.w.set_look(Look { ring: 4 })
+    assert e.w.frame_of(false).1 == 4
+}
+
+test "who draws the frame is the client's choice when the settings say so" {
+    let e = stage()
+    e.w.set_look(Look { bare_windows: false })
+    let (s, x, top) = e.g.open(mut e.w)
+    let d = e.g.fresh()
+    scoot.ask.zxdg_decoration_manager_v1_get_toplevel_decoration(mut e.g.out, DECORATIONS, d, top)
+    scoot.ask.zxdg_toplevel_decoration_v1_set_mode(mut e.g.out, d, 1)
+    assert e.go() == "" && e.g.heard.contains((d, 0, 1)) && e.w.windows[0].framer == .Client
+    scoot.ask.zxdg_toplevel_decoration_v1_set_mode(mut e.g.out, d, 2)
+    assert e.go() == "" && e.g.heard.contains((d, 0, 2))
+    scoot.ask.zxdg_toplevel_decoration_v1_unset_mode(mut e.g.out, d)
+    assert e.go() == "" && e.g.heard.contains((d, 0, 1)) && e.w.windows[0].framer == .Unsettled
+    let _ = (s, x)
+    scoot.ask.zxdg_toplevel_decoration_v1_set_mode(mut e.g.out, d, 3)
+    assert e.verdict() == (d, scoot.zxdg_toplevel_decoration_v1.ERROR_INVALID_MODE)
+}
+
+test "the frame in focus takes on the color of its app, and gives it back" {
+    let e = up()
+    scoot.ask.xdg_toplevel_set_app_id(mut e.g.out, e.top, b"firefox")
+    e.w.set_look(Look { tint: 1.0f32 })
+    assert e.go() == ""
+    let .Some(c) = e.w.tint else { std.r#test.fail_msg("no color"); return }
+    assert c != e.w.look.own[0] && c >> 24 == 255
+    // One without a name has no color of its own.
+    scoot.ask.xdg_toplevel_set_app_id(mut e.g.out, e.top, b" ")
+    assert e.go() == "" && e.w.tint is .None
+}
+
+test "colors are multiplied by their alpha as each way of painting has it" {
+    assert painted(0xff88_0080) == 0xff88_0080 && filled(0xff88_0080) == 0xff88_0080
+    assert painted(0x80ff_8800) == 0x8080_4400 && filled(0x80ff_8800) == 0x8080_4400
+    assert painted(0x00ff_ffff) == 0
+}
+
+test "a frame drawn again takes no memory, whatever is around the windows" {
+    let e = up()
+    e.w.set_look(fine())
+    assert e.go() == ""
+    let plan = scoot.plan.Plan.new()
+    for _ in 0..3 { plan.next(mut e.w, 0); plan.drawn() }
+    warm(mut plan, mut e.w)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn warm(mut plan: scoot.plan.Plan, mut w: World) { plan.next(mut w, 0); plan.drawn() }
+
+@budget(max_heap_allocs: 0)
+priv fn go_over(mut plan: scoot.plan.Plan, mut w: World, from: u64) {
+    for i in 1u64..30 {
+        w.advance(from + i * 16_000_000)
+        w.settle()
+        plan.next(mut w, 0)
+        plan.drawn()
+        w.clients[0].out.bytes.clear()
+    }
+}
+
+test "frames whose colors are on their way take no memory" {
+    let e = up()
+    let cold = Look { own: [0xff10_2030, 0xff40_4040], radius: 12, shadow: .Soft, glow: 0.5f32, background: 0xff00_0000 }
+    let hot = Look { own: [0xffff_c080, 0xff80_a0c0], ..cold }
+    e.w.set_look(cold)
+    assert e.go() == ""
+    let plan = scoot.plan.Plan.new()
+    let fade = scootkit.ease.Fade.new(480, .Linear)
+    // Enough frames that the pictures of frames make room for each other.
+    for i in 1u64..5 {
+        e.w.advance(i * 1_000_000_000)
+        e.w.wear(if i % 2 == 1 { hot } else { cold }, fade)
+        assert e.w.animates()
+        for k in 1u64..31 { e.w.advance(i * 1_000_000_000 + k * 16_000_000); e.w.settle(); plan.next(mut e.w, 0); plan.drawn(); e.w.clients[0].out.bytes.clear() }
+    }
+    e.w.wear(hot, fade)
+    go_over(mut plan, mut e.w, 4_480_000_000)
+    assert e.w.animates()
+}
+
+test "pictures of old looks make room for new ones" {
+    let e = up()
+    for i in 1i64..60 {
+        e.w.set_look(Look { radius: i, ..fine() })
+        assert e.go() == ""
+        let plan = scoot.plan.Plan.new()
+        plan.next(mut e.w, 0)
+        assert e.w.art.images.len() <= 48 && e.w.art.masks.len() <= 8
+    }
+    e.w.set_look(Look {})
+    let plan = scoot.plan.Plan.new()
+    plan.next(mut e.w, 0)
+    assert e.w.art.images.is_empty() && e.w.art.masks.is_empty()
+}
+
+test "what is drawn part by part is each pixel once" {
+    assert prove.flaw(verify.check(seed: 5, trials: 400) { mut t =>
+        let plan = scoot.plan.Plan.new()
+        for _ in 0..t.pick(6) {
+            let r = Rect.sized(t.pick(300).to_i64(), t.pick(200).to_i64(), 1 + t.pick(300).to_i64(), 1 + t.pick(200).to_i64())
+            plan.pieces.push(Piece { key: 1, whole: r, seen: r, solid: if t.pick(4) == 0 { Rect {} } else { r } })
+        }
+        let all = Rect.sized(t.pick(100).to_i64(), t.pick(100).to_i64(), 1 + t.pick(400).to_i64(), 1 + t.pick(300).to_i64())
+        plan.split(all)
+        let area: i64 = 0
+        for i in 0..plan.parts.len() {
+            area += plan.parts[i].area()
+            if !all.covers(plan.parts[i]) { return false }
+            for k in 0..i { if !plan.parts[i].both(plan.parts[k]).is_empty() { return false } }
+        }
+        area == all.area()
+    }) == ""
+}
+
+test "each window of the switcher comes with the frame it would have" {
+    let e = up()
+    scoot.ask.xdg_toplevel_set_app_id(mut e.g.out, e.top, b"firefox")
+    e.w.set_look(Look { tint: 1.0f32 })
+    assert e.go() == ""
+    let .Some(c) = e.w.tint else { std.r#test.fail_msg("no color"); return }
+    assert e.w.look.tint_for(b"firefox") == .Some(c) && e.w.look.tint_for(b"") is .None && Look {}.tint_for(b"firefox") is .None
+    let .Some(f) = e.w.layout.focused_window() else { std.r#test.fail_msg("no window"); return }
+    let .Switcher(s) = scoot.report.switcher(e.w, scoot.switcher.Cycle { windows: [f.n] }, true) else { std.r#test.fail_msg("no switcher"); return }
+    let .Some(all) = s.windows else { std.r#test.fail_msg("no windows"); return }
+    assert all[0].ring == scoot.options.hex(c) && all[0].ring != scoot.options.hex(e.w.look.own[0])
+}
+
+test "corners as round as can be said are no larger than the output" {
+    for floats in [false, true] {
+        let e = up()
+        if floats { let _ = e.w.act(.ToggleFloating) }
+        e.w.set_look(Look { ring: 5, radius: 2_147_483_647, ..fine() })
+        scoot.ask.xdg_surface_set_window_geometry(mut e.g.out, e.x, -268_435_456, -268_435_456, 2_147_483_647, 2_147_483_647)
+        scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+        assert e.go() == ""
+        let plan = scoot.plan.Plan.new()
+        plan.next(mut e.w, 0)
+        let o = e.w.outputs[0]
+        assert e.w.art.images.len() == 12 && e.w.art.masks.len() == 2
+        for m in e.w.art.masks { assert m.radius * 2 <= o.height }
+        for i in e.w.art.images { assert i.w <= o.width && i.h <= o.height }
+    }
+}
+
+test "pictures are kept from frame to frame as long as the look has a use for them" {
+    let e = up()
+    let plan = scoot.plan.Plan.new()
+    for (look, kept) in [(Look { radius: 0, glow: 1.0f32, shadow: .None }, true), (Look { radius: 0, glow: 0.0f32, shadow: .Soft }, true), (Look { radius: 0, glow: 0.0f32, shadow: .None }, false)] {
+        e.w.set_look(look)
+        assert e.go() == ""
+        plan.next(mut e.w, 0)
+        plan.drawn()
+        assert e.w.art.images.is_empty() != kept
+    }
+}

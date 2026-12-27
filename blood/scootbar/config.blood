@@ -1,0 +1,135 @@
+/// What the config file says: `~/.config/scoot/bar.toml`, or the built-in bar.
+/// How it is read is in `config_parse`, each module's own table in
+/// `config_modules`, and how things look in `style`.
+namespace scootbar.config
+
+/// What a binding does.
+@derive(Eq)
+pub enum Does {
+    /// An action of the module, and its number.
+    Act(str, Option<i64>)
+    /// Starts a command.
+    Run(Vec<str>)
+    /// Ends the scoot session.
+    Quit
+}
+
+@derive(Eq)
+pub struct Bind {
+    pub module: scootbar.module.Module
+    pub trigger: scootbar.module.Trigger
+    pub does: Does
+}
+
+@derive(Copy, Eq)
+pub struct Place {
+    pub module: scootbar.module.Module
+    pub section: scootbar.layout.Section
+    /// A `"|"` stands before it.
+    pub marked: bool = false
+}
+
+@derive(Eq)
+pub struct Config {
+    pub look: scootbar.style.Look = scootbar.style.Look {}
+    /// Where the bar stands and what is in it, on an output with no table of
+    /// its own.
+    pub stand: scootbar.style.Stand = scootbar.style.Stand {}
+    pub places: Vec<Place>
+    pub outputs: scootbar.outputs.Outputs = scootbar.outputs.Outputs.all()
+    /// Extra room on each side of each module.
+    pub around: scootbar.module.Each<i64> = scootbar.module.Each.all(0)
+    /// The font file; empty looks in the usual places.
+    pub font: str = ""
+    /// From 100 to 900: the nearest there is.
+    pub font_weight: i64 = 400
+    /// Font files for letters the first one lacks.
+    pub behind: Vec<str> = []
+    pub format: str
+    /// The clock's icon: a glyph or a drawing.
+    pub clock_icon: u32 = 0
+    pub clock_art: u32 = 0xffffffff
+    pub battery: scootbar.battery.Settings = scootbar.battery.Settings {}
+    pub volume: scootbar.volume.Settings = scootbar.volume.Settings {}
+    pub microphone: scootbar.volume.Settings = scootbar.volume.Settings {}
+    pub light: scootbar.light.Settings = scootbar.light.Settings {}
+    pub title: scootbar.windows.Settings = scootbar.windows.Settings {}
+    pub map: scootbar.minimap.Settings = scootbar.minimap.Settings {}
+    pub network: scootbar.network.Settings = scootbar.network.Settings {}
+    pub power: scootbar.power.Settings = scootbar.power.Settings {}
+    pub media: scootbar.media.Settings = scootbar.media.Settings {}
+    pub bluetooth: scootbar.bluetooth.Settings = scootbar.bluetooth.Settings {}
+    pub tray: scootbar.tray.Settings = scootbar.tray.Settings {}
+    pub looks: scootbar.looks.Settings = scootbar.looks.Settings {}
+    pub customs: Vec<scootbar.custom.Custom> = []
+    pub binds: Vec<Bind> = []
+    /// What to run when the battery gets low.
+    pub on_low: Vec<str> = []
+    /// The file it came from, to tell a reload that changes nothing.
+    pub source: Vec<u8> = []
+    /// Every drawing of the bar; the first four are the speakers.
+    pub arts: scootbar.drawings.Drawings = scootbar.drawings.Drawings.none()
+    pub bell: u32 = 0xffffffff
+    pub moon: u32 = 0xffffffff
+}
+
+/// Whether no more than colors, sizes and letters differ, so that every module
+/// can go on as it is. What counts as such is listed here; anything else, and
+/// so every setting there will ever be, starts the modules anew.
+pub fn Config.only_style(c: Config, d: Config) -> bool {
+    let e = d.clone()
+    e.source = c.source.clone()
+    e.font = c.font.clone()
+    e.font_weight = c.font_weight
+    e.behind = c.behind.clone()
+    e.around = c.around
+    e.stand.follow_gap = c.stand.follow_gap
+    e.stand.font_size = c.stand.font_size
+    e.look = scootbar.style.Look {
+        pill: d.look.pill, pill_radius: d.look.pill_radius, pill_inset: d.look.pill_inset, item_gap: d.look.item_gap, disc: d.look.disc, dots: d.look.dots, active: d.look.active, inactive: d.look.inactive
+        ..c.look.clone()
+    }
+    e == c
+}
+
+/// Whether every module can go on as it is: also when the workspaces are drawn
+/// in another way, as nothing runs for them.
+pub fn Config.same_work(c: Config, d: Config) -> bool {
+    let e = d.clone()
+    e.look = c.look.clone()
+    c.only_style(e)
+}
+
+pub fn Config.name(c: Config, m: scootbar.module.Module) -> str { if m is .Custom(i) { c.customs[i].name.clone() } else { m.name() } }
+
+pub fn Config.find(c: Config, name: str) -> Option<scootbar.module.Module> {
+    if scootbar.module.Module.of(name) is .Some(m) { return .Some(m) }
+    let .Some(i) = c.customs.find_index({ u => u.name == name }) else { return .None }
+    .Some(.Custom(i))
+}
+
+/// Which binding `trigger` on `m` has.
+pub fn Config.bound(c: Config, m: scootbar.module.Module, trigger: scootbar.module.Trigger) -> Option<u64> { c.binds.find_index { b => b.module == m && b.trigger == trigger } }
+
+/// Whether the config binds anything to `m`.
+pub fn Config.tinted(c: Config, m: scootbar.module.Module) -> bool { m != .Minimap && c.binds.any { b => b.module == m } }
+
+/// Whether any output has `m`.
+pub fn Config.placed(c: Config, m: scootbar.module.Module) -> bool { c.places.any({ p => p.module == m }) || c.outputs.place(m) }
+
+/// The place in `customs` of a bell.
+pub fn Config.bell_of(c: Config, m: scootbar.module.Module) -> Option<u64> { if m is .Custom(i) && c.customs[i].kind == .Bell { .Some(i) } else { .None } }
+
+/// The speakers come first, so a level is a number.
+priv fn Config.icons(mut c: Config) {
+    for d in scootbar.volume.ICONS { let _ = c.arts.add(d) ?? 0 }
+    c.bell = c.arts.add(scootbar.bell.BELL) ?? scootbar.view.NO_ART
+    c.moon = c.arts.add(scootkit.art.MOON) ?? scootbar.view.NO_ART
+}
+
+/// What a file that sets nothing gives: a square, opaque bar with a clock.
+fn plain() -> Config {
+    let c = Config { places: [Place { module: .Clock, section: .Center }], format: scootbar.clock.DEFAULT.clone() }
+    c.icons()
+    c
+}

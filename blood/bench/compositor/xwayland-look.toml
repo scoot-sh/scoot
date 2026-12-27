@@ -1,0 +1,19 @@
+[layout]
+gap = 16
+[appearance]
+focus_ring_width = 4
+focus_ring_active_color = "#ff8800"
+focus_ring_inactive_width = 2
+window_shadow = "deep"
+corner_radius = 14
+corner_profile = "continuous"
+focus_ring_app_tint = 0.5
+[output]
+scale = 1.5
+[[window_rule]]
+match_app_id = "ruled"
+float = true
+size = [500, 300]
+[xwayland]
+enabled = true
+fractional = "light"

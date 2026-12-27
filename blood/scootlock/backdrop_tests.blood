@@ -1,0 +1,61 @@
+namespace scootlock.backdrop
+
+test "the index names files right beside it, and nothing else" {
+    let index = "DP-1\t/r/l/a.png\nDP-2\t/r/l/../b.png\nDP-3\t/r/l/.png\nDP-4\t/etc/x.png\nDP-5\t/r/l/.h.png\nDP-6\t/r/l/c.jpg\nDP-7 /r/l/a.png\nDP-8\t/r/l/ok 1.png\nDA\t/r/l/a\u{1}.png\nDB\t/r/l/a\u{7f}.png\nDC\t/r/l/a/b.png"
+    assert pick(index, "/r/l", "DP-1") == "/r/l/a.png" && pick(index, "/r/l", "DP-8") == "/r/l/ok 1.png"
+    for bad in ["DP-2", "DP-3", "DP-4", "DP-5", "DP-6", "DP-7", "DP-9", "DA", "DB", "DC", ""] { assert pick(index, "/r/l", bad) == "" }
+}
+
+test "a display's name is made a file's" {
+    assert tame("wayland-1") == "wayland-1" && tame("/run/x/way land") == "way_land" && tame("a/") == "" && tame("AZaz09._-") == "AZaz09._-" && tame("@[`{:") == "_____"
+}
+
+test "a picture is read only where scootbg would put one" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("backdrop")?)
+        assert load(dir, "A").why == ""
+        std.sys.Fs.write("${dir}/bad.png", b"not a picture")?
+        std.sys.Fs.write("${dir}/index", std.bytes.of_str("A\t${dir}/bad.png\nB\t${dir}/gone.png\nC\t${dir}/link.png"))?
+        std.sys.Fs.symlink("${dir}/bad.png", "${dir}/link.png")?
+        assert load(dir, "A").why == "the backdrop for A: ${dir}/bad.png: not a PNG or a JPEG; using the look's color"
+        assert load(dir, "B").why == "the backdrop for B: ${dir}/gone.png: cannot be read; using the look's color"
+        assert load(dir, "C").why == "the backdrop for C: ${dir}/link.png: cannot be read; using the look's color"
+        assert load(dir, "D").why == ""
+        // One that is empty, and one of many pieces.
+        std.sys.Fs.write("${dir}/index", b"")?
+        assert load(dir, "A").why == ""
+        std.sys.Fs.write("${dir}/index", std.bytes.of_str("B\t${"x".repeat(60_000)}\nA\t${dir}/bad.png\n"))?
+        assert load(dir, "A").why != ""
+    }
+}
+
+test "the index is read as far as scootbg may write it, and what is more or no file is told of" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("backdrop")?)
+        // The 64th line is the last.
+        let line = "A\t${dir}/a.png"
+        assert pick("${"x\n".repeat(63)}${line}", dir, "A") != "" && pick("${"x\n".repeat(64)}${line}", dir, "A") == ""
+        let first = "A\t${dir}/gone.png\n"
+        let most: u64 = 64 * 1024
+        for (size, fits) in [(most, true), (most + 1, false)] {
+            std.sys.Fs.write("${dir}/index", std.bytes.of_str("${first}${"x".repeat(size - first.len())}"))?
+            assert load(dir, "A").why.starts_with(if fits { "the backdrop for A: " } else { "the backdrop index: cannot read" })
+        }
+        std.sys.Fs.create_dir("${dir}/other")?
+        std.sys.Fs.create_dir("${dir}/other/index")?
+        assert load("${dir}/other", "A").why == "the backdrop index: cannot read ${dir}/other/index; using the look's color"
+    }
+}
+
+test "no damage to the index names a file elsewhere" {
+    let whole = std.bytes.of_str("DP-1\t/r/l/a.png\nDP-2\t/r/l/b.png\n")
+    assert prove.flaw(verify.check(seed: 77, trials: 5000) { mut t =>
+        let bytes: Vec<u8> = []
+        bytes.push_bytes(whole)
+        for _ in 0..1 + t.pick(6) { let at = t.pick(bytes.len()); bytes[at] = if t.pick(2) == 0 { whole[t.pick(whole.len())] } else { t.pick(256).to_u8() } }
+        let found = pick(std.text.from_utf8_lossy(bytes), "/r/l", if t.pick(2) == 0 { "DP-1" } else { "DP-2" })
+        if found == "" { return true }
+        let name = found[5..].clone()
+        found.starts_with("/r/l/") && !name.starts_with(".") && name.split("/").len() == 1 && found.ends_with(".png")
+    }) == ""
+}

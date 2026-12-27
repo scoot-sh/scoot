@@ -1,0 +1,202 @@
+% dconf exit 1
+% makoctl exit 1
+% busctl exit 1
+% systemctl exit 1
+$ apply one
+applied: one
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbar` found: bar fragment unchecked
+! note: color-scheme unreadable (`dconf read /org/gnome/desktop/interface/color-scheme` failed): left alone
+! note: gtk-theme unreadable (`dconf read /org/gnome/desktop/interface/gtk-theme` failed): left alone
+! note: icon-theme unreadable (`dconf read /org/gnome/desktop/interface/icon-theme` failed): left alone
+! note: cursor-theme unreadable (`dconf read /org/gnome/desktop/interface/cursor-theme` failed): left alone
+! note: cursor-size unreadable (`dconf read /org/gnome/desktop/interface/cursor-size` failed): left alone
+! note: font-name unreadable (`dconf read /org/gnome/desktop/interface/font-name` failed): left alone
+! note: wrote gtk-3.0/gtk.css
+! note: wrote gtk-4.0/gtk.css
+! note: wrote gtk-3.0/settings.ini
+! note: wrote gtk-4.0/settings.ini
+! note: wrote qt6ct/qt6ct.conf
+! note: wrote fontconfig/conf.d/10-scoot-look.conf
+! note: mako not reloaded: `busctl` Reload call failed (mako not running?)
+! note: scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped
+! note: fcitx5 not reloaded: fcitx5 `ReloadAddonConfig` failed (fcitx5 not running?)
+! note: wob not restarted: `systemctl --user try-restart scoot-osd` failed
+! note: the look names no night temperature: nightlight left alone
+! note: compositor not running: shadowed keys read from the config files, not the live session
+$ toolkit
+toolkit writes: on
+no toolkit keys written yet
+% dconf head -c 70000 /dev/zero | tr '\0' x
+$ apply two
+applied: two
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbar` found: bar fragment unchecked
+! note: color-scheme unreadable (cannot read /org/gnome/desktop/interface/color-scheme: `@/bin/dconf` wrote past 65536 bytes of output: truncated and killed): left alone
+! note: gtk-theme unreadable (cannot read /org/gnome/desktop/interface/gtk-theme: `@/bin/dconf` wrote past 65536 bytes of output: truncated and killed): left alone
+! note: icon-theme unreadable (cannot read /org/gnome/desktop/interface/icon-theme: `@/bin/dconf` wrote past 65536 bytes of output: truncated and killed): left alone
+! note: cursor-theme unreadable (cannot read /org/gnome/desktop/interface/cursor-theme: `@/bin/dconf` wrote past 65536 bytes of output: truncated and killed): left alone
+! note: cursor-size unreadable (cannot read /org/gnome/desktop/interface/cursor-size: `@/bin/dconf` wrote past 65536 bytes of output: truncated and killed): left alone
+! note: font-name unreadable (cannot read /org/gnome/desktop/interface/font-name: `@/bin/dconf` wrote past 65536 bytes of output: truncated and killed): left alone
+! note: updated gtk-3.0/settings.ini
+! note: updated gtk-4.0/settings.ini
+! note: updated qt6ct/qt6ct.conf
+! note: updated fontconfig/conf.d/10-scoot-look.conf
+! note: mako not reloaded: `busctl` Reload call failed (mako not running?)
+! note: scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped
+! note: fcitx5 not reloaded: fcitx5 `ReloadAddonConfig` failed (fcitx5 not running?)
+! note: wob not restarted: `systemctl --user try-restart scoot-osd` failed
+! note: the look names no night temperature: nightlight left alone
+! note: compositor not running: shadowed keys read from the config files, not the live session
+$ toolkit off
+toolkit writes: off
+no toolkit keys written yet
+! note: no toolkit keys written by `scoot look`: left alone
+% dconf [ $1 = read ] || { head -c 70000 /dev/zero | tr '\0' x; }
+$ toolkit on
+toolkit writes: on
+no toolkit keys written yet
+$ apply one
+applied: one
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: reusing cached render @/cache/scoot/rendered/one-KEY
+! note: no `scootbar` found: bar fragment unchecked
+! note: color-scheme not written: `@/bin/dconf` wrote past 65536 bytes of output: truncated and killed
+! note: gtk-theme not written: `@/bin/dconf` wrote past 65536 bytes of output: truncated and killed
+! note: icon-theme not written: `@/bin/dconf` wrote past 65536 bytes of output: truncated and killed
+! note: cursor-theme not written: `@/bin/dconf` wrote past 65536 bytes of output: truncated and killed
+! note: cursor-size not written: `@/bin/dconf` wrote past 65536 bytes of output: truncated and killed
+! note: font-name not written: `@/bin/dconf` wrote past 65536 bytes of output: truncated and killed
+! note: updated gtk-3.0/settings.ini
+! note: updated gtk-4.0/settings.ini
+! note: updated qt6ct/qt6ct.conf
+! note: updated fontconfig/conf.d/10-scoot-look.conf
+! note: mako not reloaded: `busctl` Reload call failed (mako not running?)
+! note: scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped
+! note: fcitx5 not reloaded: fcitx5 `ReloadAddonConfig` failed (fcitx5 not running?)
+! note: wob not restarted: `systemctl --user try-restart scoot-osd` failed
+! note: the look names no night temperature: nightlight left alone
+! note: compositor not running: shadowed keys read from the config files, not the live session
+% dconf [ $1 = read ] || exit 1
+$ apply two
+applied: two
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: reusing cached render @/cache/scoot/rendered/two-KEY
+! note: no `scootbar` found: bar fragment unchecked
+! note: color-scheme not written: `dconf write /org/gnome/desktop/interface/color-scheme` failed
+! note: gtk-theme not written: `dconf write /org/gnome/desktop/interface/gtk-theme` failed
+! note: icon-theme not written: `dconf write /org/gnome/desktop/interface/icon-theme` failed
+! note: cursor-theme not written: `dconf write /org/gnome/desktop/interface/cursor-theme` failed
+! note: cursor-size not written: `dconf write /org/gnome/desktop/interface/cursor-size` failed
+! note: font-name not written: `dconf write /org/gnome/desktop/interface/font-name` failed
+! note: updated gtk-3.0/settings.ini
+! note: updated gtk-4.0/settings.ini
+! note: updated qt6ct/qt6ct.conf
+! note: updated fontconfig/conf.d/10-scoot-look.conf
+! note: mako not reloaded: `busctl` Reload call failed (mako not running?)
+! note: scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped
+! note: fcitx5 not reloaded: fcitx5 `ReloadAddonConfig` failed (fcitx5 not running?)
+! note: wob not restarted: `systemctl --user try-restart scoot-osd` failed
+! note: the look names no night temperature: nightlight left alone
+! note: compositor not running: shadowed keys read from the config files, not the live session
+% dconf
+% makoctl
+% busctl
+% systemctl
+$ apply one
+applied: one
+reloaded: mako, fcitx5, scoot-osd unit
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: reusing cached render @/cache/scoot/rendered/one-KEY
+! note: no `scootbar` found: bar fragment unchecked
+! note: color-scheme set to 'prefer-dark'
+! note: gtk-theme set to 'Adwaita-dark'
+! note: icon-theme set to 'Adwaita'
+! note: cursor-theme set to 'Mocu'
+! note: cursor-size set to 24
+! note: font-name set to 'Inter 12'
+! note: updated gtk-3.0/settings.ini
+! note: updated gtk-4.0/settings.ini
+! note: updated qt6ct/qt6ct.conf
+! note: updated fontconfig/conf.d/10-scoot-look.conf
+! note: the look names no night temperature: nightlight left alone
+! note: compositor not running: shadowed keys read from the config files, not the live session
+? told
+dconf read /org/gnome/desktop/interface/color-scheme
+dconf read /org/gnome/desktop/interface/gtk-theme
+dconf read /org/gnome/desktop/interface/icon-theme
+dconf read /org/gnome/desktop/interface/cursor-theme
+dconf read /org/gnome/desktop/interface/cursor-size
+dconf read /org/gnome/desktop/interface/font-name
+busctl --user --auto-start=no call org.freedesktop.Notifications /fr/emersion/Mako fr.emersion.Mako Reload
+busctl --user --auto-start=no call org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1 ReloadAddonConfig s classicui
+systemctl --user try-restart scoot-osd
+dconf read /org/gnome/desktop/interface/color-scheme
+dconf read /org/gnome/desktop/interface/gtk-theme
+dconf read /org/gnome/desktop/interface/icon-theme
+dconf read /org/gnome/desktop/interface/cursor-theme
+dconf read /org/gnome/desktop/interface/cursor-size
+dconf read /org/gnome/desktop/interface/font-name
+busctl --user --auto-start=no call org.freedesktop.Notifications /fr/emersion/Mako fr.emersion.Mako Reload
+busctl --user --auto-start=no call org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1 ReloadAddonConfig s classicui
+systemctl --user try-restart scoot-osd
+dconf read /org/gnome/desktop/interface/color-scheme
+dconf write /org/gnome/desktop/interface/color-scheme 'prefer-dark'
+dconf read /org/gnome/desktop/interface/gtk-theme
+dconf write /org/gnome/desktop/interface/gtk-theme 'Adwaita-dark'
+dconf read /org/gnome/desktop/interface/icon-theme
+dconf write /org/gnome/desktop/interface/icon-theme 'Adwaita'
+dconf read /org/gnome/desktop/interface/cursor-theme
+dconf write /org/gnome/desktop/interface/cursor-theme 'Mocu'
+dconf read /org/gnome/desktop/interface/cursor-size
+dconf write /org/gnome/desktop/interface/cursor-size 24
+dconf read /org/gnome/desktop/interface/font-name
+dconf write /org/gnome/desktop/interface/font-name 'Inter 12'
+busctl --user --auto-start=no call org.freedesktop.Notifications /fr/emersion/Mako fr.emersion.Mako Reload
+busctl --user --auto-start=no call org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1 ReloadAddonConfig s classicui
+systemctl --user try-restart scoot-osd
+dconf read /org/gnome/desktop/interface/color-scheme
+dconf write /org/gnome/desktop/interface/color-scheme 'prefer-dark'
+dconf read /org/gnome/desktop/interface/gtk-theme
+dconf write /org/gnome/desktop/interface/gtk-theme 'Adwaita-dark'
+dconf read /org/gnome/desktop/interface/icon-theme
+dconf write /org/gnome/desktop/interface/icon-theme 'Adwaita'
+dconf read /org/gnome/desktop/interface/cursor-theme
+dconf write /org/gnome/desktop/interface/cursor-theme 'Mocu'
+dconf read /org/gnome/desktop/interface/cursor-size
+dconf write /org/gnome/desktop/interface/cursor-size 24
+dconf read /org/gnome/desktop/interface/font-name
+dconf write /org/gnome/desktop/interface/font-name 'Inter 12'
+busctl --user --auto-start=no call org.freedesktop.Notifications /fr/emersion/Mako fr.emersion.Mako Reload
+busctl --user --auto-start=no call org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1 ReloadAddonConfig s classicui
+systemctl --user try-restart scoot-osd
+dconf read /org/gnome/desktop/interface/color-scheme
+dconf write /org/gnome/desktop/interface/color-scheme 'prefer-dark'
+dconf read /org/gnome/desktop/interface/gtk-theme
+dconf write /org/gnome/desktop/interface/gtk-theme 'Adwaita-dark'
+dconf read /org/gnome/desktop/interface/icon-theme
+dconf write /org/gnome/desktop/interface/icon-theme 'Adwaita'
+dconf read /org/gnome/desktop/interface/cursor-theme
+dconf write /org/gnome/desktop/interface/cursor-theme 'Mocu'
+dconf read /org/gnome/desktop/interface/cursor-size
+dconf write /org/gnome/desktop/interface/cursor-size 24
+dconf read /org/gnome/desktop/interface/font-name
+dconf write /org/gnome/desktop/interface/font-name 'Inter 12'
+busctl --user --auto-start=no call org.freedesktop.Notifications /fr/emersion/Mako fr.emersion.Mako Reload
+busctl --user --auto-start=no call org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1 ReloadAddonConfig s classicui
+systemctl --user try-restart scoot-osd

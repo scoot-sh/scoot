@@ -1,0 +1,94 @@
+/// Rectangles in device pixels, and the arithmetic of colors.
+namespace scootui.draw.geom
+
+@derive(Copy, Eq)
+pub struct Rect {
+    pub x: i64
+    pub y: i64
+    pub w: i64
+    pub h: i64
+}
+
+pub const NONE: Rect = Rect { x: 0, y: 0, w: 0, h: 0 }
+
+pub fn Rect.right(r: Rect) -> i64 { r.x + r.w }
+
+pub fn Rect.bottom(r: Rect) -> i64 { r.y + r.h }
+
+pub fn Rect.is_empty(r: Rect) -> bool { r.w <= 0 || r.h <= 0 }
+
+pub fn Rect.holds(r: Rect, x: i64, y: i64) -> bool { x >= r.x && x < r.right() && y >= r.y && y < r.bottom() }
+
+/// The smallest rectangle around both.
+pub fn Rect.union(a: Rect, b: Rect) -> Rect {
+    if a.is_empty() { return b }
+    if b.is_empty() { return a }
+    let (x, y) = (std.num.min(a.x, b.x), std.num.min(a.y, b.y))
+    Rect { x, y, w: std.num.max(a.right(), b.right()) - x, h: std.num.max(a.bottom(), b.bottom()) - y }
+}
+
+pub fn Rect.meet(a: Rect, b: Rect) -> Rect {
+    let (x, y) = (std.num.max(a.x, b.x), std.num.max(a.y, b.y))
+    let (right, bottom) = (std.num.min(a.right(), b.right()), std.num.min(a.bottom(), b.bottom()))
+    if right <= x || bottom <= y { NONE } else { Rect { x, y, w: right - x, h: bottom - y } }
+}
+
+/// What of it is on a surface `width` by `height`.
+pub fn Rect.clip(r: Rect, width: i64, height: i64) -> Rect {
+    let (x, y) = (std.num.min(r.x, width), std.num.min(r.y, height))
+    Rect { x, y, w: std.num.min(r.right(), width) - x, h: std.num.min(r.bottom(), height) - y }
+}
+
+/// Larger by `by` on every side, but never past the left or top edge.
+pub fn Rect.grow(r: Rect, by: i64) -> Rect { Rect { x: less(r.x, by), y: less(r.y, by), w: r.w + 2 * by, h: r.h + 2 * by } }
+
+/// The same place counted from `origin`.
+pub fn Rect.within(r: Rect, origin: Rect) -> Rect { Rect { x: less(r.x, origin.x), y: less(r.y, origin.y), w: r.w, h: r.h } }
+
+/// Out to whole multiples of `scale`, which a buffer's damage is counted in.
+pub fn Rect.aligned(r: Rect, scale: i64, width: i64, height: i64) -> Rect {
+    let c = r.clip(width, height)
+    if c.is_empty() { return NONE }
+    let (x, y) = (c.x / scale * scale, c.y / scale * scale)
+    let (right, bottom) = ((c.right() + scale - 1) / scale * scale, (c.bottom() + scale - 1) / scale * scale)
+    Rect { x, y, w: right - x, h: bottom - y }.clip(width, height)
+}
+
+/// `a - b`, or 0 when that is negative.
+pub fn less(a: i64, b: i64) -> i64 { std.num.max(a - b, 0) }
+
+pub fn rgb(r: u8, g: u8, b: u8) -> scootkit.tile.Color { scootkit.tile.Color { r, g, b } }
+
+/// `a` moved `toward` of 255 of the way to `b`.
+pub fn mix(a: scootkit.tile.Color, b: scootkit.tile.Color, toward: u32) -> scootkit.tile.Color {
+    rgb(mixed(a.r, b.r, toward), mixed(a.g, b.g, toward), mixed(a.b, b.b, toward))
+}
+
+priv fn mixed(a: u8, b: u8, toward: u32) -> u8 { ((a.to_u32() * (255 - toward) + b.to_u32() * toward + 127) / 255).to_u8() }
+
+/// `ink` over `under` at `alpha` of 1.
+pub fn over(under: scootkit.tile.Color, ink: scootkit.tile.Color, alpha: f32) -> scootkit.tile.Color {
+    rgb(laid(under.r, ink.r, alpha), laid(under.g, ink.g, alpha), laid(under.b, ink.b, alpha))
+}
+
+priv fn laid(under: u8, ink: u8, a: f32) -> u8 { (under.to_f32() * (1.0 - a) + ink.to_f32() * a).round().to_u8() }
+
+/// What each channel value gives in light, as WCAG counts it.
+pub struct Light { priv linear: Vec<f64> }
+
+pub fn Light.new() -> Light {
+    let linear: Vec<f64> = Vec.with_capacity(256)
+    for i: u32 in 0..256 {
+        let c = i.to_f64() / 255.0
+        linear.push(if c <= 0.03928 { c / 12.92 } else { std.f64.pow((c + 0.055) / 1.055, 2.4) })
+    }
+    Light { linear }
+}
+
+pub fn Light.of(l: Light, c: scootkit.tile.Color) -> f64 { 0.2126 * l.linear[c.r] + 0.7152 * l.linear[c.g] + 0.0722 * l.linear[c.b] }
+
+/// The contrast of two lights, 1 to 21.
+pub fn contrast(a: f64, b: f64) -> f64 { (std.f64.max(a, b) + 0.05) / (std.f64.min(a, b) + 0.05) }
+
+/// Whether light text belongs on `background`.
+pub fn Light.is_dark(l: Light, background: scootkit.tile.Color) -> bool { l.of(background) < 0.5 }

@@ -1,0 +1,388 @@
+/// The names under which easel_tests.blood is found: C functions, each of which
+/// asks the books in its place.
+namespace scoot.easel
+
+/// Where a driver's function is, as its library or EGL would say; 0 for one that is not here.
+fn named(name: str) -> u64 needs { Doors } {
+    match name {
+        "eglGetPlatformDisplay" => Doors.display().raw()
+        "eglInitialize" => Doors.initialize().raw()
+        "eglBindAPI" => Doors.yes().raw()
+        "eglCreateContext" => Doors.context().raw()
+        "eglMakeCurrent" => Doors.current().raw()
+        "eglDestroyContext" => Doors.end_context().raw()
+        "eglTerminate" => Doors.terminate().raw()
+        "eglQueryString" => Doors.extensions().raw()
+        "eglGetError" => Doors.egl_error().raw()
+        "glGetString" => Doors.words().raw()
+        "glGetIntegerv" => Doors.integer().raw()
+        "glGetError" => Doors.error().raw()
+        "glCreateShader" => Doors.shader().raw()
+        "glGetShaderiv" | "glGetProgramiv" => Doors.all_well().raw()
+        "glCreateProgram" => Doors.program().raw()
+        "glUseProgram" => Doors.use().raw()
+        "glGetUniformLocation" => Doors.location().raw()
+        "glUniform2i" => Doors.uniform2().raw()
+        "glUniform4i" => Doors.uniform4().raw()
+        "glGenTextures" => Doors.new_textures().raw()
+        "glDeleteTextures" => Doors.old_textures().raw()
+        "glBindTexture" => Doors.bind_texture().raw()
+        "glTexImage2D" => Doors.texture_size().raw()
+        "glTexSubImage2D" => Doors.texture_part().raw()
+        "glPixelStorei" => Doors.rows().raw()
+        "glGenFramebuffers" => Doors.new_frames().raw()
+        "glDeleteFramebuffers" => Doors.old_frames().raw()
+        "glBindFramebuffer" => Doors.bind_frame().raw()
+        "glFramebufferTexture2D" => Doors.frame_texture().raw()
+        "glCheckFramebufferStatus" => Doors.frame_status().raw()
+        "glViewport" => Doors.viewport().raw()
+        "glScissor" => Doors.scissor().raw()
+        "glEnable" => Doors.enable().raw()
+        "glDisable" => Doors.disable().raw()
+        "glClearColor" => Doors.clear_color().raw()
+        "glClear" => Doors.clear().raw()
+        "glDrawArrays" => Doors.draw().raw()
+        "glReadPixels" => Doors.read_pixels().raw()
+        "glFinish" => Doors.finish().raw()
+        "eglCreateImageKHR" => Doors.new_image().raw()
+        "eglDestroyImageKHR" => Doors.old_image().raw()
+        "glEGLImageTargetTexture2DOES" => Doors.image_target().raw()
+        "eglQueryDmaBufFormatsEXT" => Doors.formats().raw()
+        "eglQueryDmaBufModifiersEXT" => Doors.modifiers().raw()
+        "eglCreateSyncKHR" => Doors.new_sync().raw()
+        "eglDestroySyncKHR" => Doors.old_sync().raw()
+        "eglDupNativeFenceFDANDROID" => Doors.fence().raw()
+        "gbm_create_device" => Doors.new_device().raw()
+        "gbm_device_destroy" => Doors.old_device().raw()
+        "gbm_bo_create" => Doors.new_buffer().raw()
+        "gbm_bo_create_with_modifiers2" => Doors.new_buffer_as().raw()
+        "gbm_bo_import" => Doors.adopt().raw()
+        "gbm_bo_destroy" => Doors.old_buffer().raw()
+        "gbm_bo_get_plane_count" => Doors.buffer_planes().raw()
+        "gbm_bo_get_handle_for_plane" => Doors.buffer_handle().raw()
+        "gbm_bo_get_offset" => Doors.buffer_offset().raw()
+        "gbm_bo_get_stride_for_plane" => Doors.buffer_stride().raw()
+        "gbm_bo_get_modifier" => Doors.buffer_modifier().raw()
+        "gbm_bo_get_fd" => Doors.buffer_file().raw()
+        "glShaderSource" | "glCompileShader" | "glGetShaderInfoLog" | "glAttachShader" | "glLinkProgram" | "glGetProgramInfoLog" | "glDeleteShader" | "glUniform1i" | "glTexParameteri" | "glBlendFunc" | "glFlush" => Doors.nothing().raw()
+        "eglGetProcAddress" => Doors.proc().raw()
+        _ => 0
+    }
+}
+
+/// The libraries as they would be on a machine with a GPU.
+layer scoot_gl.Loader.Easel: scoot_gl.Loader needs { Doors, scoot.sys.Sys, std.Unsafe } {
+    fn dlopen(name: std.ffi.CStr, _flags: i32) -> u64 { match name.to_str() ?? "" { "libEGL.so.1" | "libGLESv2.so.2" | "libgbm.so.1" => 1, _ => 0 } }
+    fn dlsym(_library: u64, name: std.ffi.CStr) -> u64 { named(name.to_str() ?? "") }
+    fn address(bytes: [u8]) -> u64 { scoot.sys.address_of(bytes) }
+    fn copy(mut dst: [u8], src: u64) { let n = dst.len(); let _ = scoot.sys.Sys.move_bytes(mut dst, src, std.ffi.CSize.from_u64(n)) }
+    fn length(text: u64, most: u64) -> u64 { let n: u64 = 0; while n < most && std.ffi.MutPtr.from_raw<u8>(text + n).read() != 0 { n += 1 }; n }
+}
+
+pub extern service Doors {
+    @c_symbol("scoot_pretend_gl_display")
+    fn display() -> std.ffi.CFn<fn(u32, u64, u64) -> u64>
+    @c_symbol("scoot_pretend_gl_initialize")
+    fn initialize() -> std.ffi.CFn<fn(u64, u64, u64) -> u32>
+    @c_symbol("scoot_pretend_gl_yes")
+    fn yes() -> std.ffi.CFn<fn(u32) -> u32>
+    @c_symbol("scoot_pretend_gl_context")
+    fn context() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> u64>
+    @c_symbol("scoot_pretend_gl_current")
+    fn current() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> u32>
+    @c_symbol("scoot_pretend_gl_end_context")
+    fn end_context() -> std.ffi.CFn<fn(u64, u64) -> u32>
+    @c_symbol("scoot_pretend_gl_terminate")
+    fn terminate() -> std.ffi.CFn<fn(u64) -> u32>
+    @c_symbol("scoot_pretend_gl_extensions")
+    fn extensions() -> std.ffi.CFn<fn(u64, i32) -> u64>
+    @c_symbol("scoot_pretend_gl_egl_error")
+    fn egl_error() -> std.ffi.CFn<fn() -> u32>
+    @c_symbol("scoot_pretend_gl_words")
+    fn words() -> std.ffi.CFn<fn(u32) -> u64>
+    @c_symbol("scoot_pretend_gl_integer")
+    fn integer() -> std.ffi.CFn<fn(u32, u64) -> u64>
+    @c_symbol("scoot_pretend_gl_error")
+    fn error() -> std.ffi.CFn<fn() -> u32>
+    @c_symbol("scoot_pretend_gl_shader")
+    fn shader() -> std.ffi.CFn<fn(u32) -> u32>
+    @c_symbol("scoot_pretend_gl_all_well")
+    fn all_well() -> std.ffi.CFn<fn(u32, u32, u64) -> u64>
+    @c_symbol("scoot_pretend_gl_program")
+    fn program() -> std.ffi.CFn<fn() -> u32>
+    @c_symbol("scoot_pretend_gl_use")
+    fn use() -> std.ffi.CFn<fn(u32) -> u64>
+    @c_symbol("scoot_pretend_gl_location")
+    fn location() -> std.ffi.CFn<fn(u32, std.ffi.CStr) -> i32>
+    @c_symbol("scoot_pretend_gl_uniform2")
+    fn uniform2() -> std.ffi.CFn<fn(u32, i32, i32) -> u64>
+    @c_symbol("scoot_pretend_gl_uniform4")
+    fn uniform4() -> std.ffi.CFn<fn(u32, i32, i32, i32, i32) -> u64>
+    @c_symbol("scoot_pretend_gl_new_textures")
+    fn new_textures() -> std.ffi.CFn<fn(i32, u64) -> u64>
+    @c_symbol("scoot_pretend_gl_old_textures")
+    fn old_textures() -> std.ffi.CFn<fn(i32, u64) -> u64>
+    @c_symbol("scoot_pretend_gl_bind_texture")
+    fn bind_texture() -> std.ffi.CFn<fn(u32, u32) -> u64>
+    @c_symbol("scoot_pretend_gl_texture_size")
+    fn texture_size() -> std.ffi.CFn<fn(u32, i32, i32, i32, i32, i32, u32, u32, u64) -> u64>
+    @c_symbol("scoot_pretend_gl_texture_part")
+    fn texture_part() -> std.ffi.CFn<fn(u32, i32, i32, i32, i32, i32, u32, u32, u64) -> u64>
+    @c_symbol("scoot_pretend_gl_rows")
+    fn rows() -> std.ffi.CFn<fn(u32, u32) -> u64>
+    @c_symbol("scoot_pretend_gl_new_frames")
+    fn new_frames() -> std.ffi.CFn<fn(i32, u64) -> u64>
+    @c_symbol("scoot_pretend_gl_old_frames")
+    fn old_frames() -> std.ffi.CFn<fn(i32, u64) -> u64>
+    @c_symbol("scoot_pretend_gl_bind_frame")
+    fn bind_frame() -> std.ffi.CFn<fn(u32, u32) -> u64>
+    @c_symbol("scoot_pretend_gl_frame_texture")
+    fn frame_texture() -> std.ffi.CFn<fn(u32, u32, u32, u32, u32) -> u64>
+    @c_symbol("scoot_pretend_gl_frame_status")
+    fn frame_status() -> std.ffi.CFn<fn(u32) -> u32>
+    @c_symbol("scoot_pretend_gl_viewport")
+    fn viewport() -> std.ffi.CFn<fn(i32, i32, i32, i32) -> u64>
+    @c_symbol("scoot_pretend_gl_scissor")
+    fn scissor() -> std.ffi.CFn<fn(i32, i32, i32, i32) -> u64>
+    @c_symbol("scoot_pretend_gl_enable")
+    fn enable() -> std.ffi.CFn<fn(u32) -> u64>
+    @c_symbol("scoot_pretend_gl_disable")
+    fn disable() -> std.ffi.CFn<fn(u32) -> u64>
+    @c_symbol("scoot_pretend_gl_clear_color")
+    fn clear_color() -> std.ffi.CFn<fn(f32, f32, f32, f32) -> u64>
+    @c_symbol("scoot_pretend_gl_clear")
+    fn clear() -> std.ffi.CFn<fn(u32) -> u64>
+    @c_symbol("scoot_pretend_gl_draw")
+    fn draw() -> std.ffi.CFn<fn(u32, u32, u32) -> u64>
+    @c_symbol("scoot_pretend_gl_read_pixels")
+    fn read_pixels() -> std.ffi.CFn<fn(i32, i32, i32, i32, u32, u32, u64) -> u64>
+    @c_symbol("scoot_pretend_gl_finish")
+    fn finish() -> std.ffi.CFn<fn() -> u64>
+    @c_symbol("scoot_pretend_gl_new_image")
+    fn new_image() -> std.ffi.CFn<fn(u64, u64, u32, u64, u64) -> u64>
+    @c_symbol("scoot_pretend_gl_old_image")
+    fn old_image() -> std.ffi.CFn<fn(u64, u64) -> u32>
+    @c_symbol("scoot_pretend_gl_image_target")
+    fn image_target() -> std.ffi.CFn<fn(u32, u64) -> u64>
+    @c_symbol("scoot_pretend_gl_formats")
+    fn formats() -> std.ffi.CFn<fn(u64, i32, u64, u64) -> u32>
+    @c_symbol("scoot_pretend_gl_modifiers")
+    fn modifiers() -> std.ffi.CFn<fn(u64, u32, i32, u64, u64, u64) -> u32>
+    @c_symbol("scoot_pretend_gl_new_sync")
+    fn new_sync() -> std.ffi.CFn<fn(u64, u32, u64) -> u64>
+    @c_symbol("scoot_pretend_gl_old_sync")
+    fn old_sync() -> std.ffi.CFn<fn(u64, u64) -> u32>
+    @c_symbol("scoot_pretend_gl_fence")
+    fn fence() -> std.ffi.CFn<fn(u64, u64) -> i32>
+    @c_symbol("scoot_pretend_gl_new_device")
+    fn new_device() -> std.ffi.CFn<fn(i32) -> u64>
+    @c_symbol("scoot_pretend_gl_old_device")
+    fn old_device() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("scoot_pretend_gl_new_buffer")
+    fn new_buffer() -> std.ffi.CFn<fn(u64, u32, u32, u32, u32) -> u64>
+    @c_symbol("scoot_pretend_gl_new_buffer_as")
+    fn new_buffer_as() -> std.ffi.CFn<fn(u64, u32, u32, u32, u64, u32, u32) -> u64>
+    @c_symbol("scoot_pretend_gl_adopt")
+    fn adopt() -> std.ffi.CFn<fn(u64, u32, u64, u32) -> u64>
+    @c_symbol("scoot_pretend_gl_old_buffer")
+    fn old_buffer() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("scoot_pretend_gl_buffer_planes")
+    fn buffer_planes() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_gl_buffer_handle")
+    fn buffer_handle() -> std.ffi.CFn<fn(u64, i32) -> u64>
+    @c_symbol("scoot_pretend_gl_buffer_offset")
+    fn buffer_offset() -> std.ffi.CFn<fn(u64, i32) -> u32>
+    @c_symbol("scoot_pretend_gl_buffer_stride")
+    fn buffer_stride() -> std.ffi.CFn<fn(u64, i32) -> u32>
+    @c_symbol("scoot_pretend_gl_buffer_modifier")
+    fn buffer_modifier() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("scoot_pretend_gl_buffer_file")
+    fn buffer_file() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("scoot_pretend_gl_nothing")
+    fn nothing() -> std.ffi.CFn<fn() -> u64>
+    @c_symbol("scoot_pretend_gl_proc")
+    fn proc() -> std.ffi.CFn<fn(std.ffi.CStr) -> u64>
+}
+
+@c_fn("scoot_pretend_gl_proc")
+pub fn gl_proc(name: std.ffi.CStr) -> u64 { provide { Doors } { named(name.to_str() ?? "") } }
+
+@c_fn("scoot_pretend_gl_display")
+pub fn gl_display(_platform: u32, native: u64, _attributes: u64) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); if s.fails() { return 0 }; s.displays += 1; s.keep(); if native == 0 { AT + 1 } else { native } } } }
+
+@c_fn("scoot_pretend_gl_initialize")
+pub fn gl_initialize(_display: u64, _major: u64, _minor: u64) -> u32 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { 1 } } }
+
+@c_fn("scoot_pretend_gl_yes")
+pub fn gl_yes(_a: u32) -> u32 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { 1 } } }
+
+@c_fn("scoot_pretend_gl_context")
+pub fn gl_context(_display: u64, _config: u64, _share: u64, _attributes: u64) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); if s.fails() { return 0 }; s.contexts += 1; s.keep(); AT + 2 } } }
+
+@c_fn("scoot_pretend_gl_current")
+pub fn gl_current(_display: u64, _draw: u64, _read: u64, _context: u64) -> u32 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { 1 } } }
+
+@c_fn("scoot_pretend_gl_end_context")
+pub fn gl_end_context(_display: u64, _context: u64) -> u32 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.end_context(); 1 } } }
+
+@c_fn("scoot_pretend_gl_terminate")
+pub fn gl_terminate(_display: u64) -> u32 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.terminate(); 1 } } }
+
+@c_fn("scoot_pretend_gl_extensions")
+pub fn gl_extensions(_display: u64, _what: i32) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { WORDS + 1024 } } }
+
+@c_fn("scoot_pretend_gl_egl_error")
+pub fn gl_egl_error() -> u32 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { 0x3000 } } }
+
+@c_fn("scoot_pretend_gl_words")
+pub fn gl_words(what: u32) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { if what == 0x1f01 { WORDS } else { WORDS + 512 } } } }
+
+@c_fn("scoot_pretend_gl_integer")
+pub fn gl_integer(_what: u32, to: u64) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { write(to, SIDE.to_u32()); 0 } } }
+
+@c_fn("scoot_pretend_gl_error")
+pub fn gl_error() -> u32 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); let code = s.error; s.error = 0; s.keep(); code } } }
+
+@c_fn("scoot_pretend_gl_shader")
+pub fn gl_shader(_kind: u32) -> u32 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { 1 } } }
+
+@c_fn("scoot_pretend_gl_all_well")
+pub fn gl_all_well(_object: u32, _what: u32, to: u64) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { write(to, 1); 0 } } }
+
+@c_fn("scoot_pretend_gl_program")
+pub fn gl_program() -> u32 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.programs += 1; s.keep(); s.programs } } }
+
+@c_fn("scoot_pretend_gl_use")
+pub fn gl_use(program: u32) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.program = program; s.keep(); 0 } } }
+
+@c_fn("scoot_pretend_gl_location")
+pub fn gl_location(program: u32, name: std.ffi.CStr) -> i32 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { (program * 10 + (["corner", "walk", "bounds", "turn"].find_index({ x => x == (name.to_str() ?? "") }) ?? 9).to_u32()).to_i32() } } }
+
+@c_fn("scoot_pretend_gl_uniform2")
+pub fn gl_uniform2(place: u32, a: i32, b: i32) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.uniform(place, [a, b, 0, 0]); 0 } } }
+
+@c_fn("scoot_pretend_gl_uniform4")
+pub fn gl_uniform4(place: u32, a: i32, b: i32, c: i32, d: i32) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.uniform(place, [a, b, c, d]); 0 } } }
+
+@c_fn("scoot_pretend_gl_new_textures")
+pub fn gl_new_textures(_n: i32, names: u64) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.new_texture(names); 0 } } }
+
+@c_fn("scoot_pretend_gl_old_textures")
+pub fn gl_old_textures(_n: i32, names: u64) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.old_texture(read(names)); 0 } } }
+
+@c_fn("scoot_pretend_gl_bind_texture")
+pub fn gl_bind_texture(target: u32, name: u32) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.bind(target, name); 0 } } }
+
+@c_fn("scoot_pretend_gl_texture_size")
+pub fn gl_texture_size(_target: u32, _level: i32, _inside: i32, w: i32, h: i32, _border: i32, _format: u32, _kind: u32, _data: u64) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.size(w.to_i64(), h.to_i64()); 0 } } }
+
+@c_fn("scoot_pretend_gl_texture_part")
+pub fn gl_texture_part(_target: u32, _level: i32, x: i32, y: i32, w: i32, h: i32, _format: u32, _kind: u32, data: u64) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.part(x.to_i64(), y.to_i64(), w.to_i64(), h.to_i64(), data); 0 } } }
+
+@c_fn("scoot_pretend_gl_rows")
+pub fn gl_rows(what: u32, n: u32) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); if what == 0x0cf2 { s.unpack = n.to_i64() } else { s.pack = n.to_i64() }; s.keep(); 0 } } }
+
+@c_fn("scoot_pretend_gl_new_frames")
+pub fn gl_new_frames(_n: i32, names: u64) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.new_frame(names); 0 } } }
+
+@c_fn("scoot_pretend_gl_old_frames")
+pub fn gl_old_frames(_n: i32, names: u64) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.old_frame(read(names)); 0 } } }
+
+@c_fn("scoot_pretend_gl_bind_frame")
+pub fn gl_bind_frame(_target: u32, name: u32) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.frame = name; s.keep(); 0 } } }
+
+@c_fn("scoot_pretend_gl_frame_texture")
+pub fn gl_frame_texture(_target: u32, _at: u32, _kind: u32, name: u32, _level: u32) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.attach(name); 0 } } }
+
+@c_fn("scoot_pretend_gl_frame_status")
+pub fn gl_frame_status(_target: u32) -> u32 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); if s.canvas() is .None || s.fails() { 0x8cdd } else { 0x8cd5 } } } }
+
+@c_fn("scoot_pretend_gl_viewport")
+pub fn gl_viewport(x: i32, y: i32, w: i32, h: i32) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.view = [x, y, w, h]; s.keep(); 0 } } }
+
+@c_fn("scoot_pretend_gl_scissor")
+pub fn gl_scissor(x: i32, y: i32, w: i32, h: i32) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.cut = [x, y, w, h]; s.keep(); 0 } } }
+
+@c_fn("scoot_pretend_gl_enable")
+pub fn gl_enable(what: u32) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.turn(what, true); 0 } } }
+
+@c_fn("scoot_pretend_gl_disable")
+pub fn gl_disable(what: u32) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.turn(what, false); 0 } } }
+
+@c_fn("scoot_pretend_gl_clear_color")
+pub fn gl_clear_color(r: f32, g: f32, b: f32, a: f32) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.clear = level(a) << 24 | level(r) << 16 | level(g) << 8 | level(b); s.keep(); 0 } } }
+
+@c_fn("scoot_pretend_gl_clear")
+pub fn gl_clear(_what: u32) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.wipe(); 0 } } }
+
+@c_fn("scoot_pretend_gl_draw")
+pub fn gl_draw(_kind: u32, _first: u32, _n: u32) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.draw(); 0 } } }
+
+@c_fn("scoot_pretend_gl_read_pixels")
+pub fn gl_read_pixels(x: i32, y: i32, w: i32, h: i32, _format: u32, _kind: u32, to: u64) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.copy_out(x.to_i64(), y.to_i64(), w.to_i64(), h.to_i64(), to); 0 } } }
+
+@c_fn("scoot_pretend_gl_finish")
+pub fn gl_finish() -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.dry(); 0 } } }
+
+@c_fn("scoot_pretend_gl_new_image")
+pub fn gl_new_image(_display: u64, _context: u64, _target: u32, _buffer: u64, words: u64) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.new_image(words) } } }
+
+@c_fn("scoot_pretend_gl_old_image")
+pub fn gl_old_image(_display: u64, image: u64) -> u32 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.old_image(image); 1 } } }
+
+@c_fn("scoot_pretend_gl_image_target")
+pub fn gl_image_target(target: u32, image: u64) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.show_image(target, image); 0 } } }
+
+@c_fn("scoot_pretend_gl_formats")
+pub fn gl_formats(_display: u64, _most: i32, out: u64, n: u64) -> u32 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { write(out, XRGB); write(out + 4, ARGB); write(n, 2); 1 } } }
+
+@c_fn("scoot_pretend_gl_modifiers")
+pub fn gl_modifiers(_display: u64, _code: u32, _most: i32, out: u64, outside: u64, n: u64) -> u32 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { store(out, LINEAR); store(out + 8, WOVEN); write(outside, 0); write(outside + 4, 0); write(n, 2); 1 } } }
+
+@c_fn("scoot_pretend_gl_new_sync")
+pub fn gl_new_sync(_display: u64, _kind: u32, _attributes: u64) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); if s.fails() { return 0 }; s.syncs += 1; s.keep(); AT + 3 } } }
+
+@c_fn("scoot_pretend_gl_old_sync")
+pub fn gl_old_sync(_display: u64, _sync: u64) -> u32 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.syncs -= 1; s.keep(); 1 } } }
+
+@c_fn("scoot_pretend_gl_fence")
+pub fn gl_fence(_display: u64, _sync: u64) -> i32 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.fence() } } }
+
+@c_fn("scoot_pretend_gl_new_device")
+pub fn gl_new_device(_card: i32) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); if s.fails() { return 0 }; s.devices += 1; s.keep(); AT + 4 } } }
+
+@c_fn("scoot_pretend_gl_old_device")
+pub fn gl_old_device(_device: u64) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.old_device(); 0 } } }
+
+@c_fn("scoot_pretend_gl_new_buffer")
+pub fn gl_new_buffer(_device: u64, w: u32, h: u32, _code: u32, _flags: u32) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.new_buffer(w, h, NAMELESS) } } }
+
+@c_fn("scoot_pretend_gl_new_buffer_as")
+pub fn gl_new_buffer_as(_device: u64, w: u32, h: u32, _code: u32, layouts: u64, n: u32, _flags: u32) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.new_buffer(w, h, best(layouts, n)) } } }
+
+@c_fn("scoot_pretend_gl_adopt")
+pub fn gl_adopt(_device: u64, _kind: u32, words: u64, _flags: u32) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.adopt(words) } } }
+
+@c_fn("scoot_pretend_gl_old_buffer")
+pub fn gl_old_buffer(buffer: u64) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.old_buffer(buffer); 0 } } }
+
+@c_fn("scoot_pretend_gl_buffer_planes")
+pub fn gl_buffer_planes(_buffer: u64) -> i32 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { 1 } } }
+
+@c_fn("scoot_pretend_gl_buffer_handle")
+pub fn gl_buffer_handle(buffer: u64, _plane: i32) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.buffer(buffer).handle.to_u64() } } }
+
+@c_fn("scoot_pretend_gl_buffer_offset")
+pub fn gl_buffer_offset(buffer: u64, _plane: i32) -> u32 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.buffer(buffer).offset } } }
+
+@c_fn("scoot_pretend_gl_buffer_stride")
+pub fn gl_buffer_stride(buffer: u64, _plane: i32) -> u32 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.buffer(buffer).stride } } }
+
+@c_fn("scoot_pretend_gl_buffer_modifier")
+pub fn gl_buffer_modifier(buffer: u64) -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.buffer(buffer).modifier } } }
+
+@c_fn("scoot_pretend_gl_buffer_file")
+pub fn gl_buffer_file(buffer: u64) -> i32 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { let s = shop(); s.file_of(buffer) } } }
+
+@c_fn("scoot_pretend_gl_nothing")
+pub fn gl_nothing() -> u64 { provide { std.Unsafe } { provide { scoot.sys.Sys, std.os.Libc } { 0 } } }

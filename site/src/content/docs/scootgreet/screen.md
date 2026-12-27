@@ -214,7 +214,8 @@ switch back.
   While a password is being checked, or the screen waits for a finger,
   it goes back as soon as that is over: the login service takes nothing
   else until then. The line under the field says so meanwhile, and Enter
-  cancels the going back. While the login service is unreachable, Shift+Tab
+  cancels the going back. If the password turns out to be right, that
+  person's session starts all the same. While the login service is unreachable, Shift+Tab
   still goes back, and Enter starts the new login once the service is back.
 - **Tab** on a typed username enters it, as Enter does. Anywhere else it
   moves on in the order the screen draws: the session, the power buttons,

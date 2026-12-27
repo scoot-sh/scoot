@@ -1,0 +1,501 @@
+# What a font may ask for.
+
+<<<< scootui/draw/budget.blood
+l.parts <= MAX_PARTS
+====
+l.parts < MAX_PARTS
+>>>>
+
+<<<< scootui/draw/budget.blood
+l.moves += variations * (points + EACH)
+====
+l.moves += variations * points
+>>>>
+
+<<<< scootui/draw/budget.blood
+    if !l.takes(own, variations) { return false }
+====
+>>>>
+
+<<<< scootui/draw/budget.blood
+if d.at == BEYOND.at { return false }
+====
+>>>>
+
+<<<< scootui/draw/budget.blood
+if r.bytes > MAX_BYTES { r.over = true }
+====
+>>>>
+
+<<<< scootui/draw/font.blood
+for part in room.brought { let _ = f.have.remove(part) }
+====
+>>>>
+
+<<<< scootui/draw/font.blood
+    f.data.truncate(start)
+====
+>>>>
+
+<<<< scootui/draw/font.blood
+if data.len() + t.len > s.len + 4096 {
+====
+if false {
+>>>>
+
+<<<< scootui/draw/font.blood
+        if depth > 0 { room.brought.push(id) }
+====
+>>>>
+
+<<<< scootui/draw/outline.blood
+ || !p.is_short(b, across, down)
+====
+>>>>
+
+<<<< scootui/draw/outline.blood
+if p.is_full() { .Refused } else { .Blank }
+====
+.Blank
+>>>>
+
+<<<< scootui/draw/text.blood
+        t.boxed = true
+====
+>>>>
+
+<<<< scootui/draw/cff.blood
+if r.steps > MAX_STEPS { pen.give_up() }
+====
+>>>>
+
+<<<< scootui/draw/cff.blood
+sum += r.stack[from + regions - 1 - k] * r.shares[regions - 1 - k]
+====
+sum += r.stack[from + regions - 1 - k] * r.shares[0]
+>>>>
+
+<<<< scootui/draw/cff.blood
+if r.n < all { return false }
+====
+if r.n <= values { return false }
+>>>>
+
+<<<< scootui/draw/cff.blood
+if r.chosen || r.n != 1
+====
+if r.n != 1
+>>>>
+
+<<<< scootui/draw/cff.blood
+    if r.open { pen.close() }
+    true
+====
+    true
+>>>>
+
+<<<< scootui/draw/cff.blood
+number(d[from..from + wide]) <= id { lo = mid }
+====
+number(d[from..from + wide]) < id { lo = mid }
+>>>>
+
+<<<< scootui/draw/cff.blood
+{ set = n.to_u64() }
+====
+{ set = 0 }
+>>>>
+
+<<<< scootui/draw/cff.blood
+const MAX_VARIED: u64 = 513
+====
+const MAX_VARIED: u64 = 512
+>>>>
+
+<<<< scootui/draw/cff.blood
+11 if !c.varies => return true
+====
+11 => return true
+>>>>
+
+<<<< scootui/draw/regions.blood
+{ (v - start).to_f32() / (peak - start).to_f32() } else
+====
+{ 1.0 } else
+>>>>
+
+<<<< scootui/draw/collection.blood
+if !display && !name.view_of().eq(family) { continue }
+====
+if name.len() == 0 { continue }
+>>>>
+
+<<<< scootui/draw/collection.blood
+for wanted in [16u16, 1] {
+====
+for wanted in [1u16, 16] {
+>>>>
+
+<<<< scootui/draw/collection.blood
+ || std.bytes.load_u16_be(os2, 0) >= 4 && style & 0x200 != 0
+====
+>>>>
+
+<<<< scootui/draw/text.blood
+m.display != italic })
+====
+true })
+>>>>
+
+<<<< scootui/draw/font.blood
+            f.data.truncate(at)
+        }
+        if !room
+====
+        }
+        if !room
+>>>>
+
+<<<< scootui/spare.blood
+{ n += 16 }
+====
+{ n += 0 }
+>>>>
+
+<<<< scootui/spare.blood
+{ n += 2 }
+====
+{ n += 0 }
+>>>>
+
+<<<< scootui/spare.blood
+t.wanting.len() == 0 { return false }
+====
+t.wanting.len() < 2 { return false }
+>>>>
+
+<<<< scootui/spare.blood
+else { t.searches += 1 }
+====
+else { t.searches += 0 }
+>>>>
+
+<<<< scootui/spare.blood
+{ t.lost.push(c) }
+====
+{ }
+>>>>
+
+<<<< scootui/spare.blood
+if has_pictures(entries) || 
+====
+if 
+>>>>
+
+<<<< scootui/spare.blood
+c >= 0xe000 && c <= 0xf8ff || 
+====
+>>>>
+
+<<<< scootui/draw/collection.blood
+.view_of().ends_with(wide) { return start }
+====
+.len() > 0 { return start }
+>>>>
+
+<<<< scootui/draw/strip.blood
+if weight != REGULAR && axis is .None { break }
+====
+if weight != REGULAR { break }
+>>>>
+
+<<<< scootui/draw/strip.blood
+{ best = .Some(Letter { face: i, id: b.id }) }
+====
+{ }
+>>>>
+
+<<<< scootui/draw/text.blood
+ && !t.lost.contains(c)
+====
+>>>>
+
+<<<< scootui/cover.blood
+                screen.recard()
+====
+>>>>
+
+<<<< scootui/fonts.blood
+{ gather(path, depth + 1, mut left, mut out) }
+====
+{ }
+>>>>
+
+<<<< scootlaunch/draw.blood
+while scootui.spare.mend(mut p.text) { p.paint_part
+====
+while false { p.paint_part
+>>>>
+
+<<<< scootui/draw/lean.blood
+{ t.faces[i].file = places[t.faces[i].file] }
+====
+{ }
+>>>>
+
+<<<< scootui/spare.blood
+    let again = recall(mut t)
+====
+    let again = false
+>>>>
+
+<<<< scootui/spare.blood
+    t.searches = 0
+    t.lost.clear()
+====
+    t.lost.clear()
+>>>>
+
+<<<< scootui/spare.blood
+    if now < t.since + MINUTE { return }
+====
+>>>>
+
+<<<< scootui/draw/strip.blood  # no bar for whoever names an emoji font
+    if scootui.spare.is_colored(path) { return }
+====
+>>>>
+
+<<<< scootui/draw/font.blood  # a font without its count of glyphs is taken
+ || counts.len == 0
+====
+ 
+>>>>
+
+<<<< scootui/draw/font.blood  # any table before CFF is taken for it
+if (tag == CFF || tag == CFF2) && cff.len == 0
+====
+if tag != GLYF && cff.len == 0
+>>>>
+
+<<<< scootui/draw/font.blood  # glyphs after the last width have none of their own
+std.num.min(id, f.advances - 1)
+====
+std.num.min(id, f.advances)
+>>>>
+
+<<<< scootui/draw/font.blood  # an outline that ends with its table is not drawn
+return if at + size > f.glyf.len
+====
+return if at + size >= f.glyf.len
+>>>>
+
+<<<< scootui/draw/font.blood  # a glyph as deep as it may be is not fetched
+f.bring(part, depth + 1, mut room)
+====
+f.bring(part, depth + 2, mut room)
+>>>>
+
+<<<< scootui/draw/cff.blood  # numbers below zero are one off
+(c.to_i64() - 251) * 256 - low - 108 }
+            at += 1
+====
+(c.to_i64() - 251) * 256 - low - 109 }
+            at += 1
+>>>>
+
+<<<< scootui/draw/cff.blood  # a number of a dictionary before the last operator counts
+            before = 0
+            continue
+====
+            continue
+>>>>
+
+<<<< scootui/draw/cmap.blood  # a run of characters is passed over
+{ lo = mid + 1 } else { hi = mid }
+    }
+    if lo * 2
+====
+{ lo = mid + 2 } else { hi = mid }
+    }
+    if lo * 2
+>>>>
+
+<<<< scootui/draw/collection.blood  # a Macintosh's name is taken for Unicode
+platform == 0 || platform == 3 &&
+====
+platform == 0 || platform == 3 ||
+>>>>
+
+<<<< scootui/draw/budget.blood  # one part fewer may be fetched
+if r.parts > MAX_PARTS
+====
+if r.parts >= MAX_PARTS
+>>>>
+
+<<<< scootui/draw/cff.blood  # a width is taken off after stems
+priv fn Run.stem(mut r: Run) {
+    r.begun = true
+====
+priv fn Run.stem(mut r: Run) {
+>>>>
+
+<<<< scootui/draw/cff.blood  # CFF2 has widths
+    // No width stands before the first numbers.
+    r.begun = true
+====
+    // No width stands before the first numbers.
+>>>>
+
+<<<< scootui/draw/cff.blood  # the second value is moved by what is of the first
+first + values + i * regions
+====
+first + values - i * regions
+>>>>
+
+<<<< scootui/draw/cff.blood  # a blend of less than nothing is one of nothing
+    if !(count >= 0.0 && count <= 512.0) { return false }
+====
+>>>>
+
+<<<< scootui/draw/cff.blood  # a set is chosen where there is none
+let .Some(at) = c.store else { return false }
+====
+let .Some(at) = c.store else { return true }
+>>>>
+
+<<<< scootui/draw/font.blood  # a map of widths begins a byte late
+        let entry = at + (if long { 6 } else { 4 }) + std.num.min(id, count - 1) * size
+====
+        let entry = at + (if long { 6 } else { 5 }) + std.num.min(id, count - 1) * size
+>>>>
+
+<<<< scootui/draw/font.blood  # the second row of changes lies before the first
+    let at = set + 6 + count * 2 + inner * (long + count) * wide
+====
+    let at = set + 6 + count * 2 - inner * (long + count) * wide
+>>>>
+
+<<<< scootui/draw/font.blood  # Windows' depth is read a byte late
+        descent: f.line(coords, f.i16(f.hhea.at + 6), 70, 0x68647363, 0 - f.i16(f.os2.at + 76), 0x68636c64),
+====
+        descent: f.line(coords, f.i16(f.hhea.at + 6), 70, 0x68647363, 0 - f.i16(f.os2.at + 77), 0x68636c64),
+>>>>
+
+<<<< scootui/draw/font.blood  # every font asks for its own lines
+    let asks = f.u16(f.os2.at) >= 4 && f.u16(f.os2.at + 62) & 128 != 0
+====
+    let asks = f.u16(f.os2.at) >= 4 && f.u16(f.os2.at + 62) & 128 != 1
+>>>>
+
+<<<< scootui/draw/font.blood  # a line moves the wrong way
+        if f.u32(at) == tag { return (value.to_f32() + f.delta(store, f.u16(at + 4), f.u16(at + 6), coords)).trunc() }
+====
+        if f.u32(at) == tag { return (value.to_f32() - f.delta(store, f.u16(at + 4), f.u16(at + 6), coords)).trunc() }
+>>>>
+
+<<<< scootui/draw/font.blood  # a font has at least 32 axes
+    if f.fvar.len == 0 { 0 } else { std.num.min(f.u16(f.fvar.at + 8), MAX_AXES) }
+====
+    if f.fvar.len == 0 { 0 } else { std.num.max(f.u16(f.fvar.at + 8), MAX_AXES) }
+>>>>
+
+<<<< scootui/draw/font.blood  # pairs of a correction are read backward
+    while i + 1 < count && value > f.i16(pairs + i * 4) { i += 1 }
+====
+    while i + 1 < count && value > f.i16(pairs - i * 4) { i += 1 }
+>>>>
+
+<<<< scootui/draw/font.blood  # half a step of a correction goes down
+    std.num.clamp(low + ((to - low) * (value - old) + span / 2) / span, -16384, 16384)
+====
+    std.num.clamp(low + ((to - low) * (value - old) + span / 3) / span, -16384, 16384)
+>>>>
+
+<<<< scootui/draw/cff.blood  # curves that turn may lack numbers
+        if r.n - i < 4 { return false }
+====
+>>>>
+
+<<<< scootui/draw/cff.blood  # the first half of a level bow ends elsewhere
+            let (ax, ay) = (r.x + s[5], r.y)
+====
+            let (ax, ay) = (r.x + s[6], r.y)
+>>>>
+
+<<<< scootui/draw/cff.blood  # nine stems fit in a byte
+            19 | 20 => { r.stem(); at += (r.stems + 7) / 8 }
+====
+            19 | 20 => { r.stem(); at += (r.stems + 7) / 9 }
+>>>>
+
+<<<< scootui/draw/cff.blood  # a routine that is not there is a glyph
+                let .Some(routine) = c.routine(all, r.stack[r.n].to_i64() + base) else { return false }
+====
+                let .Some(routine) = c.routine(all, r.stack[r.n].to_i64() + base) else { return true }
+>>>>
+
+<<<< scootui/draw/cff.blood  # a curve is drawn before the pen is down
+        if (op >= 5 && op <= 8 || op >= 24 && op <= 27 || op == 30 || op == 31 || op == 12) && !r.open { return false }
+====
+        if (op >= 5 && op <= 8 || op >= 25 && op <= 27 || op == 30 || op == 31 || op == 12) && !r.open { return false }
+>>>>
+
+<<<< scootui/draw/cff.blood  # a routine past the last is taken
+    if index < 0 || index.to_u64() >= l.count { return .None }
+====
+    if index < 0 && index.to_u64() >= l.count { return .None }
+>>>>
+
+<<<< scootui/draw/font.blood  # a letter made up of others is taken without them
+return if f.i16(at) >= 0 { .Some(Table { at, len: t.len }) } else { .None }
+====
+return .Some(Table { at, len: t.len })
+>>>>
+
+<<<< scootui/draw/font.blood  # letters that do not follow each other are read at once
+ || hi != lo + (last - first).to_u64() ||
+====
+ || hi < lo ||
+>>>>
+
+<<<< scootui/draw/font.blood  # half a row is taken for whole
+    if f.data.len() - at != to - from { f.data.truncate(at); return false }
+====
+>>>>
+
+<<<< scootui/draw/font.blood  # a row may end past the outlines
+ || to > f.glyf.len { return false }
+====
+ { return false }
+>>>>
+
+<<<< scootui/draw/text.blood  # a letter kept at one size is taken for another
+k.id.to_u64() == l.id && k.em == em &&
+====
+k.id.to_u64() == l.id &&
+>>>>
+
+<<<< scootui/draw/text.blood  # a leaning letter is taken for an upright one
+ && k.leans == l.leans {
+====
+ {
+>>>>
+
+<<<< scootui/draw/text.blood  # a full store keeps its chains
+        t.glyphs.clear()
+        t.chains = [0; 128]
+====
+        t.glyphs.clear()
+>>>>
+
+<<<< scootui/draw/outline.blood  # what a pixel had is left for the next letter
+    for c in mut p.cells { c = 0.0 }
+====
+>>>>
+
+<<<< scootkit/depth.blood  # the line's solid part reaches into the corners
+{ c.whole(y) } else
+====
+{ c.x } else
+>>>>

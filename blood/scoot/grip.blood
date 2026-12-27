@@ -1,0 +1,79 @@
+/// What is held down, and by whom. Keys and buttons come from hands, from the
+/// control socket and from clients' virtual devices, and clients are told of
+/// one keyboard and one pointer: only the first to press a thing and the last
+/// to let go of it count.
+namespace scoot.grip
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Source {
+    /// A real keyboard or mouse, or the host's.
+    Hand
+    /// Keys typed over the control socket. Its buttons are the hand's, so that
+    /// a click ends a press a script forgot.
+    Socket
+    /// A client's virtual device, by a number that never comes back.
+    Device(u64)
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum What { Key(u32), Button(u32) }
+
+/// `by` holds `at`, which is `what` for the seat: a virtual keyboard has a
+/// keymap of its own, and a key goes up as what it went down as, whatever the
+/// keymap says by then.
+@derive(Copy, Eq, Hash, Show)
+struct Grip { by: Source, at: What, what: What }
+
+@derive(Eq, Hash)
+pub struct Grips { priv all: Vec<Grip> = [] }
+
+pub fn Grips.new() -> Grips { Grips {} }
+
+pub fn Grips.is_empty(g: Grips) -> bool { g.all.is_empty() }
+
+pub fn Grips.is_held(g: Grips, what: What) -> bool {
+    for x in g.all { if x.what == what { return true } }
+    false
+}
+
+/// What `by` holds with its `at`.
+pub fn Grips.held_by(g: Grips, by: Source, at: What) -> Option<What> {
+    for x in g.all { if x.by == by && x.at == at { return .Some(x.what) } }
+    .None
+}
+
+/// Something `by` holds.
+pub fn Grips.any_of(g: Grips, by: Source) -> Option<What> {
+    for x in g.all { if x.by == by { return .Some(x.at) } }
+    .None
+}
+
+/// A key `by` holds.
+pub fn Grips.key_of(g: Grips, by: Source) -> Option<u32> {
+    for x in g.all { if x.by == by && x.at is .Key(k) { return .Some(k) } }
+    .None
+}
+
+/// A virtual device that holds something.
+pub fn Grips.any_device(g: Grips) -> Option<u64> {
+    for x in g.all { if x.by is .Device(d) { return .Some(d) } }
+    .None
+}
+
+/// True when that is news: nobody held `what`.
+pub fn Grips.down(mut g: Grips, by: Source, at: What, what: What) -> bool {
+    if g.held_by(by, at) is .Some(_) { return false }
+    let news = !g.is_held(what)
+    g.all.push(Grip { by, at, what })
+    news
+}
+
+/// What goes up now that `by` lets go of `at`; nothing while another holds
+/// it too. A hand has the last word on a button: a remote pointer that hangs
+/// must not take the mouse's clicks away.
+pub fn Grips.up(mut g: Grips, by: Source, at: What) -> Option<What> {
+    let .Some(what) = g.held_by(by, at) else { return .None }
+    let all = by is .Hand && what is .Button(_)
+    g.all.retain { x => if all { x.what != what } else { x.by != by || x.at != at } }
+    if g.is_held(what) { .None } else { .Some(what) }
+}

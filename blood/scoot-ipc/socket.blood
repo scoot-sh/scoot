@@ -1,0 +1,18 @@
+/// Where the compositor listens.
+namespace ipc
+
+pub const SOCKET_ENV: str = "SCOOT_SOCKET"
+
+/// `$$SCOOT_SOCKET`, else `scoot.sock` in `$$XDG_RUNTIME_DIR`; an empty one
+/// counts as unset. Bytes, for a path need not be UTF-8.
+pub fn socket_path() -> Option<std.bytes.Bytes> needs { std.sys.Env } { resolve(std.os.env_bytes(SOCKET_ENV), std.os.env_bytes("XDG_RUNTIME_DIR")) }
+
+pub fn resolve(explicit: Option<std.bytes.Bytes>, runtime_dir: Option<std.bytes.Bytes>) -> Option<std.bytes.Bytes> {
+    if explicit is .Some(path) && !path.is_empty() { return .Some(path.clone()) }
+    let .Some(dir) = runtime_dir else { return .None }
+    if dir.is_empty() { return .None }
+    let path = dir.clone()
+    if path.view_of()[path.len() - 1] != '/' { path.push_byte('/') }
+    path.push_str("scoot.sock")
+    .Some(path)
+}

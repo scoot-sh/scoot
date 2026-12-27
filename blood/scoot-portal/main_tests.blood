@@ -1,0 +1,211 @@
+/// The whole program but its loop, between a bus and a scoot whose ends the
+/// test holds.
+namespace portal
+
+priv struct Room { p: Portal, bus: i32 = -1, door: i32 = -1, news: i32 = -1, asks: i32 = -1 }
+
+priv fn call_at(door: i32) -> i32 needs { std.os.Libc } fails { std.os.Errno } {
+    let d = std.os.from_raw(door)
+    let line: i32 = try { std.os.into_raw(std.os.unix_accept(d)?) } catch { std.os.Errno { .. } => -1 }
+    let _ = std.os.into_raw(move d)
+    // Not to wait for what does not come.
+    let _ = std.os.Libc.fcntl(line, 4, 0x800)?
+    line
+}
+
+priv fn heard_at(line: i32) -> Vec<u8> needs { std.os.Libc } {
+    let got = Vec.zeroed_u8(16_384)
+    let n = std.os.Libc.read(line, mut got) ?? 0
+    got.truncate(n.to_u64())
+    got
+}
+
+priv fn line_at(fd: i32) -> str needs { std.os.Libc } { std.text.from_utf8_lossy(heard_at(fd)) }
+
+priv fn say(line: i32, text: str) needs { std.os.Libc } fails { std.os.Errno } { std.os.write_raw_all(line, std.bytes.of_str(text))? }
+
+/// As the bus passes it on: with its sender, which the writer writes as field
+/// 6, a receiver.
+priv fn passed(kind: u8, answers: u32, from: str, words: (str, str, str), error: str, signature: str, body: Vec<u8>) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    w.begin(dbus.Head { kind, serial: 9, path: words.0, interface: words.1, member: words.2, error, answers, to: from, signature })
+    let at = w.out.view_of().find(0, w.out.len(), b"\x06\x01s\x00")
+    w.out[at] = 7
+    w.raw(body)
+    let _ = w.end()
+    w.out.clone()
+}
+
+priv fn texts(all: [str]) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    for t in all { w.text(t) }
+    w.out.clone()
+}
+
+priv fn number(n: u32) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    w.u32(n)
+    w.out.clone()
+}
+
+/// What the bus was sent, a line for each message: what it answers or calls,
+/// its shape and its body, where a dot is a zero.
+priv fn Room.said(r: Room) -> str needs { std.os.Libc } {
+    let d = heard_at(r.bus)
+    let out = ""
+    let at: u64 = 0
+    while at < d.len() {
+        let n = dbus.message_len(d.view_range(at, d.len()))
+        if n <= 0 { return "${out}no message" }
+        let one = d.view_range(at, at + n.to_u64())
+        at += n.to_u64()
+        let .Some(m) = dbus.parse(one, false) else { return "${out}nothing to read" }
+        out.push(if m.answers > 0 { "${m.answers}" } else { std.text.from_utf8_lossy(m.path.of(one)) })
+        for s in [m.member, m.error, m.signature] { if s.len() > 0 { out.push(" ${std.text.from_utf8_lossy(s.of(one))}") } }
+        out.push(" ")
+        for b in m.body.of(one) { out.push(if b == 0 { "." } else if b >= 32 && b < 127 { std.text.from_utf8_lossy([b]) } else { "<${b}>" }) }
+        out.push("\n")
+    }
+    out
+}
+
+/// An app's call, and what it is answered.
+priv fn Room.asks(mut r: Room, words: (str, str, str), signature: str, body: Vec<u8>) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { std.os.Errno } {
+    std.os.write_raw_all(r.bus, passed(dbus.CALL, 0, ":1.5", words, "", signature, body))?
+    r.p.step()
+    r.said()
+}
+
+/// The portal, let in by the bus and asking for its name; scoot is at `path`.
+priv fn enter(dir: str) -> Room needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { std.os.Errno } {
+    let door = std.os.into_raw(std.os.unix_listen("${dir}/bus", 4)?)
+    let r = Room { p: Portal { bus: dbus.Link.open(.Path(std.bytes.of_str("${dir}/bus")), MOST), turn: scootkit.turn.Turn.new(), path: "${dir}/scoot" } }
+    r.bus = call_at(door)?
+    let _ = scootkit.sys.Sys.close(door)
+    for answer in ["DATA\r\n", "OK 0123\r\n"] {
+        say(r.bus, answer)?
+        r.p.step()
+    }
+    let _ = heard_at(r.bus)
+    std.os.write_raw_all(r.bus, passed(dbus.RETURN, 1, dbus.BUS, ("", "", ""), "", "s", texts([":1.7"])))?
+    r.p.step()
+    r
+}
+
+priv fn Room.leave(move r: Room) needs { std.os.Libc, scootkit.sys.Sys } {
+    let Room { p, bus, door, news, asks } = move r
+    p.scoot.close()
+    p.events.close()
+    p.bus.close()
+    for fd in [bus, door, news, asks] { if fd >= 0 { let _ = scootkit.sys.Sys.close(fd) } }
+}
+
+priv const PEER: str = "org.freedesktop.DBus.Peer"
+
+test "a shortcut from an app's first call to its end" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        let dir = std.r#test.TempDir.with_prefix("portal")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let r = enter(dir.path())?
+        r.door = std.os.into_raw(std.os.unix_listen("${dir.path()}/scoot", 4)?)
+        let first = r.said()
+        assert first.contains("AddMatch s ") && first.contains("arg2=''") && first.contains("RequestName su ") && first.contains(NAME) && first.ends_with("<4>...\n")
+        std.os.write_raw_all(r.bus, passed(dbus.RETURN, 3, dbus.BUS, ("", "", ""), "", "u", number(1)))?
+        r.p.step()
+        assert r.p.end is .None && r.said() == ""
+
+        // What needs no scoot.
+        assert r.asks((OBJECT, PEER, "Ping"), "", [])? == "9 \n"
+        assert r.asks((OBJECT, PEER, "Ping"), "s", texts(["x"]))? == "9 org.freedesktop.DBus.Error.UnknownMethod \n"
+        let id = scootkit.base.machine_id()
+        assert r.asks((OBJECT, PEER, "GetMachineId"), "", [])?.contains(if id == "" { "no machine id" } else { id })
+        assert r.asks((OBJECT, "org.freedesktop.DBus.Introspectable", "Introspect"), "", [])?.contains("<interface name=\"${SHORTCUTS}\">")
+        assert r.asks((OBJECT, dbus.PROPERTIES, "Get"), "ss", texts([SHORTCUTS, "version"]))? == "9 v <1>u..<2>...\n"
+        assert r.asks((OBJECT, dbus.PROPERTIES, "Get"), "ss", texts([SHORTCUTS, "other"]))? == "9 org.freedesktop.DBus.Error.UnknownProperty \n"
+        assert r.asks((OBJECT, dbus.PROPERTIES, "Get"), "s", texts([SHORTCUTS]))? == "9 org.freedesktop.DBus.Error.UnknownMethod \n"
+        assert r.asks((OBJECT, dbus.PROPERTIES, "Set"), "ss", texts([SHORTCUTS, "version"]))? == "9 org.freedesktop.DBus.Error.UnknownMethod \n"
+        assert r.asks(("/other", PEER, "Ping"), "", [])? == "9 org.freedesktop.DBus.Error.UnknownObject \n"
+        assert r.asks((OBJECT, SHORTCUTS, "ListShortcuts"), "o", texts(["/r"]))?.contains("InvalidArgs s <13>...bad arguments.")
+        assert r.p.events.fd < 0
+
+        // A session, and with it scoot's events.
+        let create = dbus.Writer.new()
+        for t in ["/r0", "/s", "org.a"] { create.text(t) }
+        let none = create.array(8)
+        create.close(none)
+        assert r.asks((OBJECT, SHORTCUTS, "CreateSession"), "oosa{sv}", create.out.clone())? == "9 ua{sv} ........\n"
+        r.news = call_at(r.door)?
+        assert line_at(r.news) == SUBSCRIBE
+        say(r.news, "{\"type\":\"subscribed\"}\n")?
+        r.p.step()
+        r.asks = call_at(r.door)?
+        assert line_at(r.asks) == "{\"type\":\"shortcuts\"}\n"
+        say(r.asks, "{\"type\":\"shortcuts\",\"shortcuts\":[]}\n")?
+        r.p.step()
+
+        // Its shortcut, which waits for scoot's word.
+        let _ = r.said()
+        assert r.asks((OBJECT, SHORTCUTS, "BindShortcuts"), "ooa(sa{sv})sa{sv}", bind_body(["x"], "why"))? == ""
+        assert line_at(r.asks) == "{\"type\":\"shortcut_register\",\"app_id\":\"org.a\",\"shortcut_id\":\"x\",\"preferred_trigger\":\"why\",\"description\":\"why\"}\n"
+        say(r.asks, "{\"type\":\"shortcuts\",\"shortcuts\":[{\"app_id\":\"org.a\",\"shortcut_id\":\"x\",\"bound\":\"super+x\"}]}\n")?
+        r.p.step()
+        let bound = r.said()
+        assert bound.starts_with("${OBJECT} ShortcutsChanged oa(sa{sv}) ") && bound.contains("\n9 ua{sv} ") && bound.contains("super+x")
+        assert r.asks(("/r", REQUEST, "Close"), "", [])? == "9 \n"
+        say(r.news, "{\"type\":\"shortcut_activated\",\"app_id\":\"org.a\",\"shortcut_id\":\"x\",\"timestamp_ms\":5}\n")?
+        r.p.step()
+        assert r.said() == "${OBJECT} Activated osta{sv} <2>.../s..<1>...x...<5>...............\n"
+
+        // Its app goes, and so does all that was for it.
+        std.os.write_raw_all(r.bus, passed(dbus.SIGNAL, 0, ":1.6", ("/org/freedesktop/DBus", dbus.BUS, "NameOwnerChanged"), "", "sss", texts([":1.5", ":1.5", ""])))?
+        r.p.step()
+        assert !r.p.desk.empty()
+        std.os.write_raw_all(r.bus, passed(dbus.SIGNAL, 0, dbus.BUS, ("/org/freedesktop/DBus", dbus.BUS, "NameOwnerChanged"), "", "sss", texts([":1.5", ":1.5", ""])))?
+        r.p.step()
+        assert r.p.desk.empty() && r.p.events.fd < 0
+        assert line_at(r.asks) == "{\"type\":\"shortcut_unregister\",\"app_id\":\"org.a\",\"shortcut_id\":\"x\"}\n"
+        say(r.asks, "{\"type\":\"shortcuts\",\"shortcuts\":[]}\n")?
+        r.p.step()
+        let _ = scootkit.sys.Sys.close(r.bus)
+        r.bus = -1
+        r.p.step()
+        assert r.p.end == .Some((1, "the bus went away"))
+        r.leave()
+    }
+}
+
+test "a name that is taken, or a bus that refuses, ends it and says why" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        // The match is the second call, the name the third, who has it the fourth.
+        for (taken, answers, error, code, why) in [
+            (true, 4u32, "", 3u8, "${NAME} is owned by :1.4; stop that daemon first"), (true, 4, "a.b.No", 3, "${NAME} is owned; stop that daemon first"),
+            (false, 3, "a.b.No", 1, "the bus refuses the name ${NAME}"), (false, 2, "a.b.No", 1, "the bus does not say who leaves it"),
+        ] {
+            let dir = std.r#test.TempDir.with_prefix("portal")?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let r = enter(dir.path())?
+            if taken {
+                std.os.write_raw_all(r.bus, passed(dbus.RETURN, 3, dbus.BUS, ("", "", ""), "", "u", number(3)))?
+                r.p.step()
+                assert r.said().contains("GetNameOwner s ") && r.p.end is .None
+            }
+            let last = if error == "" { passed(dbus.RETURN, answers, dbus.BUS, ("", "", ""), "", "s", texts([":1.4"])) } else { passed(dbus.ERROR, answers, dbus.BUS, ("", "", ""), error, "", []) }
+            std.os.write_raw_all(r.bus, last)?
+            r.p.step()
+            assert r.p.end is .Some((c, w)) && "${c} ${w}" == "${code} ${why}"
+            r.leave()
+        }
+    }
+}
+
+test "a scoot that is not there is called again later, and ever later" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        let p = Portal { bus: dbus.Link.open(.Unusable, MOST), turn: scootkit.turn.Turn.new(), path: "/none/of/this" }
+        for ms in [200i32, 400, 800, 1600, 3200, 5000, 5000] {
+            p.subscribe()
+            let left = p.turn.timeout(std.perf.now_ns())
+            assert p.calling && p.events.fd < 0 && left > ms - 100 && left <= ms + 1
+        }
+        p.bus.close()
+    }
+}

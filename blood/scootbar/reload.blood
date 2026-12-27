@@ -1,0 +1,179 @@
+/// The settings the bar runs by, and how it takes on new ones.
+namespace scootbar.bar
+
+/// For so long the bar may stand still, once for each disk that does not answer.
+const FAR_MS: u64 = 500
+
+/// What the command line says.
+pub struct Options {
+    pub config: Option<str> = .None
+    pub given: Vec<scootbar.flags.Given> = []
+}
+
+/// Has the command line amend what was read, look and all. `last` is the gap to
+/// keep when the compositor does not say.
+priv fn amend(mut f: scootbar.config.Fresh, options: Options, last: i64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { scootbar.flags.Usage } {
+    f.over(options.given)?
+    if scootbar.outputs.follow_gap(f.config) { scootbar.outputs.set_gap(mut f.config, scootkit.control.layout_gap() ?? last) }
+}
+
+/// What a bar starts with, its font, and why it has none: whether one is needed
+/// is known when its modules run. A look whose font cannot be used is worn without
+/// it, and unless `strict` the user's own file is lived by without its fonts.
+pub fn beginning(options: Options, strict: bool, mut disks: scootkit.disks.Disks) -> (scootbar.config.Fresh, scootbar.letters.Letters, str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { Stopped, scootbar.flags.Usage } {
+    try {
+        let (fresh, text, why) = lettered(scootbar.config.start(options.config, mut disks, strict)?, options, mut disks)?
+        if why == "" || strict || !fresh.own_font() { return (move fresh, move text, why) }
+        text.close()
+        lettered(fresh.without_own_font(why, mut disks)?, options, mut disks)?
+    } catch {
+        scootbar.config.Refused { why } => fail Stopped { why }
+        scootbar.flags.Usage { why } => fail scootbar.flags.Usage { why }
+    }
+}
+
+priv fn lettered(move read: scootbar.config.Fresh, options: Options, mut disks: scootkit.disks.Disks) -> (scootbar.config.Fresh, scootbar.letters.Letters, str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootbar.config.Refused, scootbar.flags.Usage } {
+    let fresh = move read
+    amend(mut fresh, options, scootbar.style.GAP)?
+    let (text, why) = font_for(fresh.config, mut disks.reach)
+    if why != "" && fresh.lent_font() {
+        fresh = fresh.without_font(why, mut disks)?
+        amend(mut fresh, options, scootbar.style.GAP)?
+        let (plain, still) = font_for(fresh.config, mut disks.reach)
+        text = move plain
+        why = still
+    }
+    (move fresh, move text, why)
+}
+
+/// Does what a start does before it knocks at the compositor, modules and all, and
+/// says "ok".
+pub fn check(options: Options) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootbar.flags.Usage } {
+    let disks = scootkit.disks.Disks.new(FAR_MS)
+    let (fresh, text, blind) = beginning(options, true, mut disks)?
+    text.close()
+    tell(fresh.notes)
+    let modules = scootbar.modules.Modules.new(-1)
+    modules.open(fresh.config, mut disks.reach)
+    let draws = modules.placed.len() > 0
+    modules.close()
+    if blind != "" && draws { fail Stopped { why: blind } }
+    std.sys.Stdio.write_out("ok\n") ?? ()
+}
+
+pub fn tell(notes: [str]) needs { std.os.Libc } { for n in notes { std.os.write_stderr(std.bytes.of_str("scootbar: note: ${n}\n")) } }
+
+pub fn open_font(c: scootbar.config.Config, mut reach: scootkit.reach.Reach) -> scootbar.letters.Letters needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { Stopped } {
+    scootbar.letters.open(c.font, c.font_weight, c.behind, mut reach) catch { scootui.fonts.None { why } => fail Stopped { why } }
+}
+
+/// The font for what `c` places, or why there is none. A bar of no modules draws no
+/// letter and opens none.
+priv fn font_for(c: scootbar.config.Config, mut reach: scootkit.reach.Reach) -> (scootbar.letters.Letters, str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    if scootbar.outputs.all_places(c).len() == 0 { return (scootbar.letters.none(), "") }
+    try { (open_font(c, mut reach)?, "") } catch { Stopped { why } => (scootbar.letters.none(), why) }
+}
+
+/// Reads the config and the look again and lives by them. Refused, nothing
+/// changes.
+pub fn Bar.reload(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped } {
+    let fresh = scootbar.config.again(b.options.config, b.basis, mut b.disks) catch { scootbar.config.Refused { why } => fail Stopped { why } }
+    b.adopt(fresh, .All, .None)?
+}
+
+/// Reads the look alone again; its colors take `fade` to come.
+pub fn Bar.reload_look(mut b: Bar, fade: Option<scootkit.ease.Fade>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped } {
+    let fresh = scootbar.config.relook(b.basis, mut b.disks) catch { scootbar.config.Refused { why } => fail Stopped { why } }
+    b.adopt(fresh, .Look, fade)?
+}
+
+/// Reads what was missed at the start or a reload, once its disk answers.
+fn Bar.hear_disks(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    if !b.disks.heard() { return }
+    try { b.reload()? } catch { Stopped { why } => { std.os.write_stderr(std.bytes.of_str("scootbar: ${why}\n")) } }
+}
+
+/// Whether the user's own fonts can be looked at. What a disk keeps silent about is drawn as before.
+priv fn Bar.fonts_answer(mut b: Bar, c: scootbar.config.Config) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    let own = c.behind.clone()
+    if c.font != "" { own.push(c.font.clone()) }
+    b.disks.answer(own)
+}
+
+/// What was read again.
+@derive(Copy, Eq)
+priv enum Scope { All, Look }
+
+priv fn Bar.adopt(mut b: Bar, move fresh: scootbar.config.Fresh, scope: Scope, fade: Option<scootkit.ease.Fade>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped } {
+    amend(mut fresh, b.options, if b.config.stand.follow_gap { b.config.stand.margin[0] } else { scootbar.style.GAP }) catch { scootbar.flags.Usage { why } => fail Stopped { why } }
+    let config = fresh.config.clone()
+    // The same name may be another font by now.
+    if !b.painter.text.is_open() || config.font != b.config.font || config.font_weight != b.config.font_weight || config.behind != b.config.behind || b.fonts_answer(config) && b.painter.text.turned() {
+        let (text, why) = font_for(config, mut b.disks.reach)
+        // Modules that could not start need none either.
+        let missing = b.modules.missing
+        if why != "" && scootbar.outputs.all_places(config).any({ p => !missing.has(p.module) }) { fail Stopped { why } }
+        b.painter.text.close()
+        b.painter.text = move text
+    }
+    // Nothing is refused from here on.
+    if scope == .All { b.owed = .None }
+    b.basis = fresh.basis.clone()
+    // A look gives no module other work. A config may, and one left out may be
+    // there by now.
+    let style = scope == .Look || b.modules.missing.empty() && config.only_style(b.config)
+    let same = style || b.modules.missing.empty() && config.same_work(b.config)
+    let shown = b.config.look.theme()
+    b.config = config
+    // With no bar to be seen there is nobody to fade for.
+    let first = b.glide.turn(shown, b.config.look.theme(), if b.hidden { .None } else { fade }, std.sys.Clock.now())
+    b.config.look.wear(first)
+    if same {
+        b.painter.follow(b.config)
+        b.modules.wear(b.config)
+        b.pace.changed(true)
+    } else {
+        b.open_modules()
+        b.modules.tick(b.config)
+    }
+    b.spread()
+    b.settle_pops(same)
+    for n in 0..b.screens.len() {
+        b.settle(n)
+        // Subscribers hear of every module again.
+        if !style { for i in 0..b.screens[n].places.len() { b.screens[n].changed(b.screens[n].places[i].module) } }
+    }
+    b.pace_fade()
+    tell(fresh.notes)
+}
+
+/// Gives output `n` the bar that the settings have for it, by its name as it is now.
+pub fn Bar.settle(mut b: Bar, n: u64) needs { std.os.Libc, scootkit.sys.Sys } {
+    let old = b.screens[n].stand
+    b.screens[n].settle(b.config, b.modules.missing)
+    b.spaces_changed(n)
+    b.screens[n].now.layout += 1
+    b.screens[n].dirty = true
+    let stand = b.screens[n].stand
+    if !b.screens[n].chosen { b.screens[n].fate = .Fresh }
+    if !b.screens[n].chosen || stand.layer != old.layer || stand.bottom != old.bottom { b.unsurface(n) }
+    if b.screens[n].surface != 0 { b.dress(n) } else if b.started { b.surface(n) }
+}
+
+/// Has the loop wake for the next step, or not at all.
+priv fn Bar.pace_fade(mut b: Bar) needs { std.sys.Clock } {
+    if b.glide.next(std.sys.Clock.now()) is .Some(at) { b.waits.wake(.Fade, at) } else { b.waits.still(.Fade) }
+}
+
+/// Shows the next colors of a fade.
+pub fn Bar.fade(mut b: Bar) needs { std.sys.Clock } {
+    let .Some(theme) = b.glide.step(std.sys.Clock.now()) else { return }
+    b.config.look.wear(theme)
+    b.painter.recolor(b.config.look)
+    b.pops.undressed = true
+    for o in mut b.screens {
+        o.now.layout += 1
+        o.dirty = true
+    }
+    b.pace_fade()
+}

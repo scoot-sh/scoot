@@ -1,0 +1,129 @@
+# What a reload leaves out because it is as it was, and what is no longer asked of each file.
+
+<<<< scoot/dress.blood  # sheet-of-another-text
+if s.sheet is .Some(_) && s.sheet_text == text { return }
+====
+if s.sheet is .Some(_) { return }
+>>>>
+
+<<<< scoot/dress.blood  # sheet-text-not-kept
+    s.sheet_text = text.to_vec()
+====
+    if s.sheet_text.is_empty() { s.sheet_text = text.to_vec() }
+>>>>
+
+<<<< scoot/dress.blood  # sheet-kept-when-taken-off
+.Absent => { s.sheet = .None }
+====
+.Absent => {}
+>>>>
+
+<<<< scoot/reload.blood  # binds-never-new
+if s.began && scoot.bind.same_entries(o.binds, was.binds) {
+====
+if s.began && !o.binds.is_empty() {
+>>>>
+
+<<<< scoot/reload.blood  # pointer-only-by-theme
+o.pointer == s.options.pointer &&
+====
+o.pointer.theme == s.options.pointer.theme &&
+>>>>
+
+<<<< scoot/reload.blood  # strays-count-as-same
+same: o.strays.is_empty() && o.values
+====
+same: o.values
+>>>>
+
+<<<< scoot/bind.blood  # entries-by-key-alone
+.Str { v } => b[i].value is .Str { v: w } && w == v
+====
+.Str { v } => b[i].value is .Str { v: w } && w.len() > 0 && v.len() > 0
+>>>>
+
+<<<< scoot/bind.blood  # tables-alike
+if b[i].value is .Table { entries: others } { same_entries(entries, others) } else { false }
+====
+b[i].value is .Table { entries: others } && others.len() == entries.len()
+>>>>
+
+<<<< scoot/paint.blood  # row-short
+while at + 4 <= row.len() {
+        std.bytes
+====
+while at + 4 < row.len() {
+        std.bytes
+>>>>
+
+<<<< scoot/paint.blood  # row-gap
+std.simd.u32x8.store(wide, mut row, at + 32)
+====
+std.simd.u32x8.store(wide, mut row, at + 24)
+>>>>
+
+<<<< scoot/sys.blood  # large-before
+(at + LARGE - 1) / LARGE * LARGE
+====
+at / LARGE * LARGE
+>>>>
+
+<<<< scoot/sys.blood  # large-for-all
+if none != 0 { let _ = Sys.prctl(41, 1, 0, 0, 0) ?? 0 }
+====
+if none > 1 { let _ = Sys.prctl(41, 1, 0, 0, 0) ?? 0 }
+>>>>
+
+<<<< scootkit/mounts.blood  # near-over-mounts
+std.bytes.store_u64_le_slice(mut how, 16, 1)
+====
+std.bytes.store_u64_le_slice(mut how, 16, 0)
+>>>>
+
+<<<< scootkit/mounts.blood  # near-by-itself-mounted
+m.near = !waits && m.hangs_at
+====
+m.near = m.hangs_at
+>>>>
+
+<<<< scootkit/mounts.blood  # near-far-root
+if !m.near || !path.starts_with("/")
+====
+if !path.starts_with("/")
+>>>>
+
+<<<< scootkit/mounts.blood  # folder-of-another
+m.all.find_index({ x => x.at == at
+====
+m.all.find_index({ x => x.at.len() == at.len()
+>>>>
+
+<<<< scootkit/mounts.blood  # step-seen-as-another
+seen.find_index({ x => x.at == next })
+====
+seen.find_index({ x => x.at.len() == next.len() })
+>>>>
+
+<<<< scootkit/mounts.blood  # deaf-to-mounts
+(mut fds, std.ffi.CNfds.from_u64(1), 0) ?? 1) != 0
+====
+(mut fds, std.ffi.CNfds.from_u64(1), 0) ?? 1) < 0
+>>>>
+
+<<<< scootkit/reach.blood  # near-if-alike
+&& x[paths[k].len()..].starts_with("/")
+====
+&& x.len() > 1
+>>>>
+
+<<<< scootkit/reach.blood  # near-all-if-last
+if !out[k] { break }
+====
+if !out[k] { continue }
+>>>>
+
+<<<< scootkit/reach.blood  # twin-takes-descriptor
+ms: r.ms, fixed: r.fixed }
+====
+ms: r.ms, fixed: r.fixed, news: r.news }
+>>>>

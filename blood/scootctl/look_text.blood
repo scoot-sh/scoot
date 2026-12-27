@@ -1,0 +1,203 @@
+/// `look --help`, word for word: the Rust and the Blood program must not teach
+/// different things.
+namespace scootctl
+
+pub const LOOK_HELP: str = """
+    scoot look -- list, inspect and atomically swap looks
+
+    USAGE:
+    look list [--names] [--json]
+        look current [--json]
+        look show NAME [--json]
+        look validate DIR|NAME [--origin shipped|declared|user|installed] [--trust] [--json]
+        look build DIR|NAME --out DIR [--origin shipped|declared|user|installed] [--trust] [--json]
+        look apply [NAME] [--wallpaper LOOK|own] [--for SECONDS] [--keep] [--no-toolkit] [--trust] [--no-helix] [--no-btop] [--no-leaves] [--from-compositor] [--only-if-generation N] [--json]
+        look next|prev|random [--json]
+        look pick [--json]
+        look sync [--no-toolkit] [--json]
+        look toolkit [on|off] [--json]
+        look new NAME (--from BASE | --from-image PATH [--dark | --light] [--base LOOK | --no-base]) [--json]
+        look watch DIR [--no-toolkit] [--origin shipped|declared|user|installed] [--json]
+        look preview [NAME] [--capture] [--out FILE] [--width N] [--height N] [--timeout SECS] [--origin shipped|declared|user|installed] [--json]
+        look install PATH|GIT-URL [--trust] [--json]
+        look target add PATH [--trust] [--json]
+        look export NAME [--out FILE] [--json]
+        look save NAME [--json]
+        look wiring [--json]
+        look auto [--light NAME --dark NAME (--schedule HH:MM/HH:MM | --sun --latitude N --longitude E | --follow-portal) | --off] [--json]
+
+        --state DIR takes the look state (default: $$SCOOT_LOOK_STATE, then
+        $$XDG_STATE_HOME/scoot, then ~/.local/state/scoot); --socket PATH takes
+        the compositor socket (default: $$SCOOT_SOCKET, then
+        $$XDG_RUNTIME_DIR/scoot.sock); shipped looks come from $$SCOOT_LOOKS_DIR,
+        then share/scoot/looks beside the binary, then /usr/local and /usr
+
+    COMMANDS:
+        list        the catalog in search order (user, installed, home-manager,
+                    system, shipped), with shadowed names marked. --names
+                    prints one name per line, for scripting
+        current     the active look, the link, and every shadowed key
+        show        one look's tokens, wallpaper, fonts and contrast
+        validate    resolve and check a look without touching anything (a
+                    directory or a catalog name: paths need a slash, `./name`
+                    for the working directory; --origin sets the origin a
+                    directory validates as; --trust keeps an installed look's
+                    apps/ leaves)
+        build       render a look into --out without applying it (same target
+                    and flags as validate; --out is required)
+        apply       render, validate, record, repoint, then reload each app's
+                    look layer in order (the compositor, then every bar),
+                    signal the third-party daemons (mako, fcitx5, the OSD and
+                    night-light units, best-effort) and the terminal leaves
+                    (SIGUSR1 to your own hx, SIGUSR2 to your own btop,
+                    best-effort; starship follows on the next prompt),
+                    rolling back on a refusal. NAME is required, except for
+                    bare `apply --keep`, which keeps the previewed look.
+                    --wallpaper LOOK wears that catalog look's wallpaper
+                    instead of NAME's own (`own` goes back to its own): the
+                    lender's picture and transition position, with NAME's own
+                    transition, duration, feather and glow; the choice is
+                    recorded with NAME, so applying NAME again keeps it and any
+                    other look starts on its own
+                    --no-toolkit skips the toolkit step (dconf keys and
+                    toolkit files, including the color-scheme write) for this
+                    apply (the first apply with no record adopts each key
+                    whatever it holds); --trust keeps an installed look's
+                    Helix, btop, starship and Neovim leaves (printing them first)
+                    instead of dropping them; --no-helix and --no-btop skip
+                    that app's signal for this apply (the leaf still renders);
+                    --no-leaves skips the daemons' reloads (mako, scootnotify,
+                    fcitx5, the OSD and night-light units) and the look
+                    targets' reload commands, as a live preview does (the
+                    files still render);
+                    --from-compositor marks the choice as compositor-driven
+                    (internal: the compositor's own IPC child passes it;
+                    `current` shows it); --for SECONDS previews the look and
+                    reverts after the delay (a detached child, so closing the
+                    terminal never strands it; SECONDS is 1 or more); --keep
+                    with a name applies for good and cancels any pending
+                    preview, bare cancels a pending preview and stays on the
+                    current look (refuses when none is pending);
+                    --only-if-generation
+                    N applies only while the recorded generation still equals
+                    N (internal: the compositor's timed-preview revert passes
+                    the generation its preview wrote, so the revert stands
+                    down instead of undoing a newer choice)
+        next        the next catalog look after the active one, wrapping
+        prev        the previous catalog look before the active one, wrapping
+        random      a random catalog look other than the active one
+        pick        choose a look and its wallpaper in scootlaunch's look
+                    picker (live preview, Enter keeps, Esc restores), or,
+                    without scootlaunch on PATH, through
+                    fuzzel's dmenu: needs a live Wayland display (a stale
+                    display with no socket refuses like none at all); a cancel
+                    applies nothing
+        sync        the home-manager rule: start on the declared default with
+                    no state, switch when it changed, fall back when the live
+                    choice left the catalog, else keep the live choice and
+                    re-resolve it; a null default removes the layer; opted-out
+                    theme targets (`look-nix-targets` beside the default)
+                    render without their pieces
+        toolkit     show whether the toolkit step is on, or persist
+                    `toolkit on|off` in look.json
+        new         start a user-authored look under `user-looks/`: extending a
+                    catalog base (`--from`, shipped, declared or user, never
+                    installed), or generated from an image (`--from-image`:
+                    palette, terminal colors and wallpaper from the picture,
+                    every contrast pair held to the shipped bars; polarity
+                    from the image unless --dark or --light; the look extends
+                    afterglow (dark) or linen (light) and overrides only its
+                    colors; --base LOOK names another base, --no-base makes
+                    a complete look)
+        watch       validate and apply a source directory on every save,
+                    debounced, rendering into one reused cache slot; an invalid
+                    save is refused loudly and the last good look stays; runs
+                    until interrupted. --no-toolkit skips the toolkit step per
+                    save; --origin sets the origin the directory validates as
+        preview     show a look's preview image, or `--capture` it from a
+                    private headless session (the active look when unnamed;
+                    Linux only: the headless session is the compositor).
+                    --out FILE moves the PNG (default: beside the look's
+                    look.toml); --width/--height size the output (default
+                    1600x1000); --timeout SECS bounds the wait (default 60);
+                    --origin sets the origin a directory validates as
+        install     install someone else's look from a directory, a tarball or
+                    an https:// or ssh:// git URL (the repository root is the
+                    look; read without a checkout) into `installed-looks/`:
+                    regular files only, only the file
+                    kinds a look uses, `license` required, never under another
+                    look's name; `apps/` leaves drop unless `--trust` (which
+                    prints them first); a URL wallpaper is fetched, verified
+                    and cached now, so a later swap makes no network request
+        target add  add a pack of look targets (a target directory, or a
+                    directory of them) to your `look-targets/`: prints each
+                    target's output, its reload command and its whole template,
+                    and adds nothing without `--trust`; a pack is never part
+                    of a look, and installed looks still cannot carry targets
+        export      write a source look as a tarball (plain ustar `.tar`,
+                    `--out FILE`, else `<name>.tar` here) for handing over;
+                    installs back unchanged
+        save        snapshot your own appearance and color values (the
+                    compositor's `[appearance]` and `[wallpaper]`, the bar's
+                    `[colors]`) as a source look in `user-looks/`, extending
+                    the recorded live look (apply one first)
+        auto        opt-in light/dark switching by a systemd user unit (never a
+                    daemon). `auto --light A --dark B --schedule 07:00/19:00`
+                    installs a timer that applies A from 07:00 and B from 19:00
+                    (the system's local time zone; a boundary missed while the
+                    machine was off runs at the next start). `auto --light A
+                    --dark B --sun --latitude 51.5074 --longitude -0.1278`
+                    applies A while the Sun is up there and B after it sets
+                    (sunrise and sunset computed from the place, in decimal
+                    degrees, north and east positive; no network, no time zone
+                    to give; a polar day or night keeps the side it has). A
+                    daily and login-time timer arms a one-shot timer for the
+                    next sunrise or sunset, kept in $$XDG_RUNTIME_DIR. `auto
+                    --light A --dark B --follow-portal` installs a path unit on the dconf
+                    database instead: when the desktop's light/dark setting
+                    (`color-scheme`) disagrees with the active look's polarity,
+                    it applies A (light) or B (dark); A must be a light look
+                    and B a dark one. Either form applies what is due now;
+                    naming a look that does not exist refuses at once. One
+                    trigger at a time: setting up one removes the others. Bare
+                    `auto` shows what is installed; `auto --off` disables the
+                    trigger and removes the unit files it wrote
+                    (`scoot-look-auto.service` and `.timer` or `.path` in
+                    ~/.config/systemd/user), leaving any file it did not write.
+                    Needs a systemd user manager (and `dconf` for
+                    --follow-portal)
+        wiring      check the one-time non-Nix setup the active look still
+                    needs (foot include, mako include, wob command, fcitx5
+                    theme link, Helix/btop/starship/nvim pointers, launcher flags,
+                    lock merger): each step reported wired, missing (with the
+                    exact fix), manual (the command to run) or absent (the
+                    look carries no leaf for it). Read-only; needs an applied
+                    look first
+
+    There are no per-command help pages: `scoot look apply --help` refuses
+    (NAME-shaped words starting with `-` never name a look). This page
+    lists every command and flag.
+
+    The catalog is the union of the source directories, in fixed order:
+    your own looks, installed looks, home-manager looks, system looks,
+    then the shipped ones (see the --state/--socket/SCOOT_LOOKS_DIR lines
+    above for where each half comes from). A name that exists twice
+    resolves to the earliest; `list` marks the later one shadowed. An
+    empty catalog is never an error in itself: `list` prints `no looks
+    found`, and every other command names the fix (set SCOOT_LOOKS_DIR
+    to a looks/ directory, or `scoot look install` a handed-over
+    tarball).
+
+    A look is presentation only (colors, fonts, opacity, shape, cursor, the
+    wallpaper): a swap never applies pending edits to your own files, and a
+    refusal keeps the running look. On a home-manager machine the catalog is
+    `~/.local/share/scoot/looks` (sources) and
+    `~/.local/share/scoot/rendered` (renders), the declared default is
+    `~/.config/scoot/look-default`, and each activation runs `scoot look
+    sync` after the links and dconf land.
+
+    EXIT CODES:
+        0  success: the reply is on stdout (help counts)
+        1  the run failed: an unknown look, a refused value, a refused reload
+        2  usage error: an unknown command, flag or value (the error names it)
+    """

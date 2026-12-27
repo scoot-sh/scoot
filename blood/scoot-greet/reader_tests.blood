@@ -1,0 +1,17 @@
+namespace greet
+
+test "the next screen reader does not wait for one that cannot end" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let r = Reader { command: ["true"], starts: false }
+        r.ends = [scootkit.proc.undying(5)?]
+        let pid = r.ends[0].pid
+        r.toggle()
+        assert r.ends.len() == 0 && r.runs.len() == 1 && r.leaving.len() == 1 && r.leaving[0].pid == pid && r.leaving[0].over(false) is .None
+        scootkit.proc.see_off(mut r.runs)
+        while r.leaving.len() < scootkit.proc.MOST_LEAVING { r.leaving.push(scootkit.proc.undying(5)?) }
+        r.toggle()
+        assert r.runs.len() == 0
+        for c in r.leaving { let _ = scootkit.sys.Sys.kill(c.pid, 9)? }
+        scootkit.proc.see_off(mut r.leaving)
+    }
+}

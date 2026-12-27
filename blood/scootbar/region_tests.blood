@@ -1,0 +1,69 @@
+namespace scootbar.region
+
+/// Whether `x`, `y` is in any of `all`.
+priv fn inside(all: [Area], x: i64, y: i64) -> bool { all.any { a => x >= a.x && x < a.x + a.width && y >= a.y && y < a.y + a.height } }
+
+/// A click lands exactly where the bar draws anything.
+test "the bar takes clicks where it is drawn and nowhere else" {
+    for (width, height, radius) in [(60i64, 28i64, 14i64), (60, 28, 0), (60, 28, 5), (40, 9, 30), (3, 3, 1), (21, 28, 14)] {
+        let out: Vec<Area> = []
+        add_rounded(Area { x: 5, y: 2, width, height }, radius, mut out)
+        let t = scootkit.tile.Tile.new()
+        t.aim(scootkit.tile.Span { lo: 0, hi: width + 10 }, height + 4)
+        scootkit.depth.clear(mut t)
+        let white = scootkit.tile.Color { r: 255, g: 255, b: 255 }
+        scootkit.depth.lay(mut t, scootkit.depth.card(scootkit.tile.Span { lo: 5, hi: 5 + width }, scootkit.tile.Span { lo: 2, hi: 2 + height }, radius), scootkit.depth.even(white), 255)
+        for y in 0..height + 4 { for x in 0..width + 10 { assert inside(out, x, y) == (t.pixel(x, y) != 0) } }
+        // Each pixel is in one area only.
+        let sum: i64 = 0
+        for a in out { sum += a.width * a.height }
+        let drawn: i64 = 0
+        for y in 0..height + 4 { for x in 0..width + 10 { if t.pixel(x, y) != 0 { drawn += 1 } } }
+        assert sum == drawn
+    }
+}
+
+priv fn screen(margin: i64) -> scootbar.screen.Screen {
+    let o = scootbar.screen.Screen.new(3, 1, 4)
+    o.stand.margin = [margin; 4]
+    o.width = 300
+    o.height = 28
+    o.device_width = 450
+    o
+}
+
+test "a square bar takes clicks by default, a shadow never does" {
+    let out: Vec<Area> = []
+    let look = scootbar.style.Look {}
+    clicks(screen(0), look, mut out)
+    assert out.len() == 0
+    solid(screen(0), look, mut out)
+    assert out.len() == 1 && out[0].width == 300
+    out.clear()
+    look.shadow = .Soft
+    let o = screen(5)
+    o.height = 28 + 5 + 16
+    clicks(o, look, mut out)
+    // The soft shadow: 8 up but 5 is all the margin has, 16 down, 5 to each side.
+    assert out.len() == 1 && out[0] == Area { x: 5, y: 5, width: 290, height: 28 }
+    out.clear()
+    solid(o, look, mut out)
+    assert out.len() == 0
+}
+
+test "only the capsules take clicks" {
+    let out: Vec<Area> = []
+    let o = screen(0)
+    o.grounds = [scootkit.tile.Span { lo: 0, hi: 100 }, scootkit.tile.Span { lo: 0, hi: 0 }, scootkit.tile.Span { lo: 301, hi: 450 }]
+    clicks(o, scootbar.style.Look { form: .Islands }, mut out)
+    assert out.len() == 2 && out[0] == Area { x: 0, y: 0, width: 67, height: 28 } && out[1] == Area { x: 200, y: 0, width: 100, height: 28 }
+}
+
+test "a bar that shows anything through hides nothing" {
+    let out: Vec<Area> = []
+    solid(screen(0), scootbar.style.Look { alpha: 254 }, mut out)
+    solid(screen(0), scootbar.style.Look { form: .Island }, mut out)
+    assert out.len() == 0
+    solid(screen(0), scootbar.style.Look { radius: 9 }, mut out)
+    assert out.len() == 2 && out[0] == Area { x: 0, y: 10, width: 300, height: 8 } && out[1] == Area { x: 10, y: 0, width: 280, height: 28 }
+}

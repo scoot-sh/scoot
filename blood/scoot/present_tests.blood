@@ -1,0 +1,47 @@
+/// What presentation feedback says of frames that a display read itself.
+namespace scoot.world
+
+/// The flags and the count of the feedback `f`, once it came.
+priv fn feedback_of(e: Stage, f: u32) -> Option<(u32, u32)> {
+    let at: u64 = 0
+    while at < e.w.clients[e.g.c].out.bytes.len() {
+        if word(e.w.clients[e.g.c].out.bytes, at) == f && word(e.w.clients[e.g.c].out.bytes, at + 4) & 0xffff == 1 { return .Some((word(e.w.clients[e.g.c].out.bytes, at + 32), word(e.w.clients[e.g.c].out.bytes, at + 28))) }
+        at += (word(e.w.clients[e.g.c].out.bytes, at + 4) >> 16).to_u64()
+    }
+    .None
+}
+
+test "only the window whose buffer the display read hears of no copy" {
+    let made = tried(Try {}, false)
+    assert made.made
+    let (e, image) = (made.e, made.buffer)
+    let (s, x, _) = e.g.open(mut e.w)
+    e.g.show(mut e.w, s, x, image)
+    assert e.go() == ""
+    let key = e.w.image_of(e.g.c, slot_of(e.w, e.g, s))
+    assert key != 0
+    let present = e.g.fresh()
+    let name: u32 = 0
+    for k in 1u32..GLOBALS + 1 { if global(k).2 is .WpPresentation { name = k } }
+    scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, name, b"wp_presentation", 1, present)
+    assert e.go() == ""
+    // Read by the display; drawn like all others; another's was read.
+    for (direct, flags, count) in [(key, 9u32, 1u32), (0u64, 1, 2), (key + 1, 1, 3)] {
+        let f = e.g.fresh()
+        scoot.ask.wp_presentation_feedback(mut e.g.out, present, s, f)
+        scoot.ask.wl_surface_commit(mut e.g.out, s)
+        assert e.go() == ""
+        e.w.flash = Flash { at: 1, vsync: true, direct }
+        e.w.presented_on(1, 1)
+        assert feedback_of(e, f) == .Some((flags, count))
+        assert e.go() == ""
+    }
+    // Without a display nothing is counted.
+    let f = e.g.fresh()
+    scoot.ask.wp_presentation_feedback(mut e.g.out, present, s, f)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    assert e.go() == ""
+    e.w.flash = Flash { at: 1 }
+    e.w.presented(1)
+    assert feedback_of(e, f) == .Some((0, 0)) && e.w.outputs[0].shown == 3
+}

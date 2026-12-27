@@ -1,0 +1,78 @@
+/// `look build`: a look's files in a folder of the person's choosing.
+namespace looks
+
+/// What a build may leave there, besides `targets/`.
+const OURS: str = "scoot.toml bar.toml foot.ini fuzzel.ini swaylock greet.toml launch.toml notify.toml render.json gtk/gtk-3.0.css gtk/gtk-4.0.css qt/scoot-look.conf mako wob.ini nightlight apps/helix.toml apps/btop.theme apps/starship.toml apps/nvim.lua fcitx5/theme.conf"
+const FOLDERS: str = "apps fcitx5 gtk qt"
+
+priv struct Item { name: str, kind: std.sys.FileKind }
+
+/// Everything below a folder, by its path from there; links are not followed.
+priv fn below(root: str, from: str, mut out: Vec<Item>) needs { std.sys.Fs } fails { scootctl.Failed } {
+    let folder = if from == "" { root.clone() } else { std.path.join(root, from) }
+    let all = try { std.sys.Fs.list(folder)? } catch { std.sys.IoError { kind, .. } => fail no("cannot list ${folder}: ${kind.message()}") }
+    for e in all {
+        let name = if from == "" { e.name.clone() } else { "${from}/${e.name}" }
+        out.push(Item { name: name.clone(), kind: e.kind })
+        let deeper = from != "" || e.name == "targets" || scoot_look.is_word(FOLDERS, e.name)
+        if e.kind is .Dir && deeper && (from == "" || name.starts_with("targets/")) { below(root, name, mut out)? }
+    }
+}
+
+/// Refuses a folder with anything in it that a build did not put there.
+pub fn check_out(out: str) -> Vec<str> needs { std.sys.Fs } fails { scootctl.Failed } {
+    let link = try { std.sys.Fs.lstat(out)?.kind is .Symlink } catch { std.sys.IoError { .. } => false }
+    if link { fail no("refusing to build into ${out}: it is a symlink") }
+    if !is_there(out) {
+        try { std.sys.Fs.make_dir_all(out)? } catch { std.sys.IoError { kind, .. } => fail no("cannot create ${out}: ${kind.message()}") }
+        return []
+    }
+    if !is_folder(out) { fail no("refusing to build into ${out}: not a directory") }
+    let all: Vec<Item> = []
+    below(out, "", mut all)?
+    let (old, foreign): (Vec<str>, Vec<str>) = ([], [])
+    for i in all {
+        let top = !i.name.contains("/")
+        if i.kind is .Symlink && top { fail no("refusing to build into ${out}: ${std.path.join(out, i.name)} is a symlink") }
+        let folder = i.kind is .Dir
+        let fine = if scoot_look.is_word(OURS, i.name) { !(i.kind is .Symlink) }
+            else if top { folder && (i.name == "targets" || scoot_look.is_word(FOLDERS, i.name)) }
+            else { i.name.starts_with("targets/") && !(i.kind is .Symlink) }
+        if !fine { foreign.push(i.name.clone()) } else if !folder { old.push(i.name.clone()) }
+    }
+    foreign.sort()
+    if foreign.len() > 0 { fail no("refusing to build into ${out}: it holds files this build did not write (${std.text.join(foreign, ", ")})") }
+    old
+}
+
+/// Writes the files, each whole or not at all, and removes those of a build
+/// before that this one has not.
+pub fn put_all(out: str, files: Vec<scoot_look.File>) needs { std.sys.Fs } fails { scootctl.Failed } {
+    let old = check_out(out)?
+    for f in files {
+        let path = std.path.join(out, f.name)
+        let at = scoot_look.rfind(path, "/") ?? 0
+        try {
+            std.sys.Fs.make_dir_all(path[0..at])?
+            let w = std.sys.AtomicFile.create(path, 0o644)?
+            try { w.write_all(f.bytes)? } catch { std.sys.IoError { kind, path: p } => {
+                w.abort()
+                fail std.sys.IoError { kind, path: p }
+            } }
+            w.commit_durable(.Stable)?
+        } catch { std.sys.IoError { kind, .. } => fail no("cannot write ${path}: ${kind.message()}") }
+    }
+    for name in old {
+        if files.any({ f => f.name == name }) || !(name.contains("/") || name == "foot.ini" || name == "nightlight") { continue }
+        let path = std.path.join(out, name)
+        try { std.sys.Fs.remove(path)? } catch { std.sys.IoError { kind, .. } => fail no("cannot clear ${path}: ${kind.message()}") }
+        // Folders of targets that are gone go with their last file.
+        let at = scoot_look.rfind(path, "/") ?? 0
+        while path[out.len()..at].starts_with("/targets") {
+            let folder = path[0..at].clone()
+            if (std.sys.Fs.list(folder) ?? [std.sys.DirEntry { name: "", kind: .Other }]).len() > 0 { break }
+            let _ = std.sys.Fs.remove_tree(folder) ?? ()
+            at = scoot_look.rfind(folder, "/") ?? 0
+        }
+    }
+}

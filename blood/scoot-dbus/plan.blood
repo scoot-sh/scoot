@@ -1,0 +1,61 @@
+/// When to call a bus again that is not there, will not have us or went away.
+/// Only decides: `Link` does it.
+namespace dbus
+
+/// A connection that ends sooner than this was not wanted.
+const QUICK_MS: u64 = 5000
+const MAX_QUICK: u64 = 3
+/// How long a bus that keeps dropping us is left alone, and how often one is
+/// looked for that nothing would tell of.
+pub const AWAY_MS: u64 = 30_000
+const FIRST_MS: u64 = 50
+const BUSY_MS: u64 = 5000
+
+@derive(Copy, Eq, Show)
+pub enum Fault {
+    /// No socket is there.
+    Absent
+    /// One is, and no one listens: not yet, or no more.
+    Refused
+    /// Its queue is full.
+    Busy
+}
+
+@derive(Copy, Eq, Hash)
+pub struct Plan {
+    /// Whether we will be told when the socket appears.
+    pub watched: bool
+    /// Connections in a row that ended quickly.
+    pub quick: u64 = 0
+    /// The last wait for one that would not take us.
+    pub pause: u64 = 0
+}
+
+/// The call failed. In how many milliseconds to try again; never if a watch
+/// will tell.
+pub fn Plan.failed(mut p: Plan, fault: Fault) -> Option<u64> {
+    if fault == .Absent {
+        p.pause = 0
+        return if p.watched { .None } else { .Some(AWAY_MS) }
+    }
+    // A socket appears before anyone listens on it, and nothing tells of that.
+    let most = if fault == .Busy { BUSY_MS } else { AWAY_MS }
+    p.pause = if p.pause == 0 { FIRST_MS } else { std.num.min(p.pause * 2, most) }
+    .Some(p.pause)
+}
+
+/// The connection ended after `age` milliseconds. In how many to try again.
+pub fn Plan.ended(mut p: Plan, age: u64) -> u64 {
+    p.pause = 0
+    p.quick = if age < QUICK_MS { p.quick + 1 } else { 0 }
+    if p.quick < MAX_QUICK { return 0 }
+    // One quick end more and it is left alone again.
+    p.quick = MAX_QUICK - 1
+    AWAY_MS
+}
+
+/// The socket was made anew, so what went before says nothing.
+pub fn Plan.appeared(mut p: Plan) {
+    p.quick = 0
+    p.pause = 0
+}

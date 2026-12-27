@@ -1,0 +1,55 @@
+namespace scootlock.hears
+
+priv fn card(state: scootui.draw.card.State, move row: scootui.draw.card.Row) -> scootui.draw.card.Card {
+    scootui.draw.card.Card { name: "Ada Lovelace", state, mask: secret.line.Mask { chars: 3, caret: 3 }, caps_lock: false, layout: "", elapsed_ms: 0, row: move row, reduced_motion: false }
+}
+
+/// What a reader finds on the screen: a line for each thing that is shown.
+priv fn found(c: scootui.draw.card.Card, clock: scootui.draw.clock.Clock) -> str {
+    let s = dbus.a11y.Screen.new(NODES, dbus.a11y.App { toolkit: "scootlock", version: "1", locale: "C" })
+    let words: Vec<u8> = []
+    show(mut s, mut dbus.a11y.Spoken.new(), mut words, c, clock, true, scootui.draw.bound.MESSAGE)
+    let out = ""
+    for i in 0..NODES { if s.next.is_shown(i.to_u16()) {
+        let n = s.next.nodes[i]
+        out.push(std.text.from_utf8_lossy(n.name))
+        if n.about.len() > 0 { out.push(" (${std.text.from_utf8_lossy(n.about)})") }
+        if n.text.kind == .Masked { out.push(" ${n.text.chars} letters") }
+        out.push("; ")
+    } }
+    out
+}
+
+test "what comes up under the field is said once, a hint is not, and Caps Lock is" {
+    let s = dbus.a11y.Screen.new(NODES, dbus.a11y.App { toolkit: "scootlock", version: "1", locale: "C" })
+    s.pretend_heard()
+    let (spoken, words, clock) = (dbus.a11y.Spoken.new(), Vec<u8>.new(), scootui.draw.clock.Clock.new())
+    let hint: scootui.draw.card.Row = .Line { kind: .Hint, text: "Type your password to unlock" }
+    show(mut s, mut spoken, mut words, card(.Idle, move hint), clock, true, scootui.draw.bound.MESSAGE)
+    assert s.saying() == ""
+    for _ in 0..2 {
+        let line: scootui.draw.card.Row = .Line { kind: .Error, text: "Come back tomorrow" }
+        let c = card(.Failed, move line)
+        c.caps_lock = true
+        show(mut s, mut spoken, mut words, c, clock, true, scootui.draw.bound.MESSAGE)
+        assert s.saying() == "Come back tomorrow. Caps Lock is on" || s.saying() == "Caps Lock is on. Come back tomorrow"
+    }
+}
+
+test "a reader finds what the screen shows, a password as a number of letters, and nothing that is empty" {
+    let clock = scootui.draw.clock.Clock.new()
+    let line: scootui.draw.card.Row = .Line { kind: .Error, text: "Come back tomorrow" }
+    assert found(card(.Failed, move line), clock) == "scootlock; Lock screen; Ada Lovelace; Password 3 letters; Come back tomorrow; "
+    assert found(card(.Idle, .Empty), clock) == "scootlock; Lock screen; Ada Lovelace; Password 3 letters; "
+    // PAM's words may be as short as this.
+    let short: scootui.draw.card.Row = .Line { kind: .Info, text: "?" }
+    assert found(card(.Idle, move short), clock).ends_with(" 3 letters; ?; ")
+    let _ = clock.set(scootui.draw.clock.Local { hour: 9, minute: 41, weekday: 2, month: 3, day: 14 }, .H24)
+    let hint: scootui.draw.card.Row = .Line { kind: .Hint, text: "Type your password to unlock" }
+    let c = card(.Idle, move hint)
+    c.caps_lock = true
+    c.layout = "German"
+    let all = found(c, clock)
+    assert all.starts_with("scootlock; Lock screen; 9:41, ") || all.starts_with("scootlock; Lock screen; 09:41, ")
+    assert all.ends_with("; Ada Lovelace; Password (Type your password to unlock) 3 letters; Caps Lock is on; Keyboard layout German; ")
+}

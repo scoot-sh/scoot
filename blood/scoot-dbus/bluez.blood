@@ -1,0 +1,168 @@
+/// What BlueZ says of Bluetooth: its adapters, devices and their batteries.
+/// Spans are into the body read; what it does not send, or sends as another
+/// type, stays empty.
+namespace dbus.bluez
+
+pub const NAME: str = "org.bluez"
+pub const ROOT: str = "/org/bluez"
+pub const MANAGER: str = "org.freedesktop.DBus.ObjectManager"
+pub const ADAPTER: str = "org.bluez.Adapter1"
+pub const DEVICE: str = "org.bluez.Device1"
+pub const BATTERY: str = "org.bluez.Battery1"
+
+/// An object has about six interfaces.
+pub const MAX_INTERFACES: u64 = 32
+pub const MAX_ENTRIES: u64 = 128
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Other, Adapter, Device, Battery }
+
+pub fn kind_of(interface: [u8]) -> Kind {
+    if interface.eq(ADAPTER) { .Adapter } else if interface.eq(DEVICE) { .Device } else if interface.eq(BATTERY) { .Battery } else { .Other }
+}
+
+@derive(Copy, Eq)
+pub struct Object {
+    pub path: dbus.Span = dbus.Span {}
+    pub adapter: bool = false
+    pub powered: Option<bool> = .None
+    pub device: bool = false
+    pub connected: Option<bool> = .None
+    pub name: Option<dbus.Span> = .None
+    pub alias: Option<dbus.Span> = .None
+    pub battery: bool = false
+    pub percentage: Option<u8> = .None
+}
+
+/// Reads `GetManagedObjects`'s answer; false if it is malformed.
+pub fn read_objects(d: [u8], mut into: Vec<Object>) -> bool {
+    into.clear()
+    let r = dbus.Reader.new()
+    let end = r.array(d, 8)
+    while r.more(end) {
+        r.enter(d)
+        into.push(read_object(mut r, d))
+        r.leave()
+    }
+    r.done(d)
+}
+
+/// Reads an `InterfacesAdded` signal: only the interfaces that came are set.
+pub fn read_added(d: [u8]) -> Option<Object> {
+    let r = dbus.Reader.new()
+    let o = read_object(mut r, d)
+    if r.done(d) { .Some(o) } else { .None }
+}
+
+/// Reads an `InterfacesRemoved` signal: the interfaces that went are set.
+pub fn read_removed(d: [u8]) -> Option<Object> {
+    let r = dbus.Reader.new()
+    let o = Object { path: read_path(mut r, d) }
+    let end = r.array(d, 4)
+    let seen: u64 = 0
+    while r.more(end) {
+        seen += 1
+        let name = r.text(d)
+        if seen > MAX_ENTRIES || name.len() == 0 || name.len() > dbus.MAX_NAME { return .None }
+        o.mark(kind_of(name.of(d)))
+    }
+    if r.done(d) { .Some(o) } else { .None }
+}
+
+/// Reads `GetAll`'s answer for an interface of one `kind`.
+pub fn read_all(d: [u8], kind: Kind) -> Option<Object> {
+    let r = dbus.Reader.new()
+    let o = Object {}
+    o.walk(mut r, d, kind)
+    if r.done(d) { .Some(o) } else { .None }
+}
+
+@derive(Copy, Eq)
+pub struct Change {
+    pub kind: Kind
+    pub object: Object = Object {}
+    /// Something changed without BlueZ saying to what: ask it.
+    pub stale: bool = false
+}
+
+/// Reads a `PropertiesChanged` signal: only what changed is set.
+pub fn read_change(d: [u8]) -> Option<Change> {
+    let r = dbus.Reader.new()
+    let c = Change { kind: kind_of(r.text(d).of(d)) }
+    if r.bad { return .None }
+    if c.kind == .Other { return .Some(c) }
+    c.object.walk(mut r, d, c.kind)
+    let end = r.array(d, 4)
+    let seen: u64 = 0
+    while r.more(end) {
+        seen += 1
+        if seen > MAX_ENTRIES { return .None }
+        let k = r.text(d).of(d)
+        let ours = match c.kind {
+            .Adapter => k.eq(b"Powered")
+            .Device => k.eq(b"Connected") || k.eq(b"Name") || k.eq(b"Alias")
+            .Battery => k.eq(b"Percentage")
+            .Other => false
+        }
+        if ours { c.stale = true }
+    }
+    if r.done(d) { .Some(c) } else { .None }
+}
+
+priv fn read_path(mut r: dbus.Reader, d: [u8]) -> dbus.Span {
+    let path = r.text(d)
+    if !dbus.is_path(path.of(d)) { r.bad = true }
+    path
+}
+
+priv fn read_object(mut r: dbus.Reader, d: [u8]) -> Object {
+    let o = Object { path: read_path(mut r, d) }
+    let end = r.array(d, 8)
+    let seen: u64 = 0
+    while r.more(end) {
+        seen += 1
+        if seen > MAX_INTERFACES { r.bad = true }
+        r.enter(d)
+        let kind = kind_of(r.text(d).of(d))
+        o.mark(kind)
+        o.walk(mut r, d, kind)
+        r.leave()
+    }
+    o
+}
+
+priv fn Object.mark(mut o: Object, kind: Kind) {
+    match kind {
+        .Adapter => o.adapter = true
+        .Device => o.device = true
+        .Battery => o.battery = true
+        .Other => {}
+    }
+}
+
+/// One interface's properties.
+priv fn Object.walk(mut o: Object, mut r: dbus.Reader, d: [u8], kind: Kind) {
+    let end = r.array(d, 8)
+    let seen: u64 = 0
+    while r.more(end) {
+        seen += 1
+        if seen > MAX_ENTRIES { r.bad = true; return }
+        let (key, type) = r.entry(d)
+        let k = key.of(d)
+        let t = type.of(d)
+        if kind == .Adapter && t.eq(b"b") && k.eq(b"Powered") {
+            o.powered = .Some(r.bool(d))
+        } else if kind == .Device && t.eq(b"b") && k.eq(b"Connected") {
+            o.connected = .Some(r.bool(d))
+        } else if kind == .Device && t.eq(b"s") && k.eq(b"Name") {
+            o.name = .Some(r.text(d))
+        } else if kind == .Device && t.eq(b"s") && k.eq(b"Alias") {
+            o.alias = .Some(r.text(d))
+        } else if kind == .Battery && t.eq(b"y") && k.eq(b"Percentage") {
+            o.percentage = .Some(r.u8(d))
+        } else {
+            r.skip(d, t)
+        }
+        r.leave()
+    }
+}

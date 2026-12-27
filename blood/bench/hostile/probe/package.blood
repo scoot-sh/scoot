@@ -1,0 +1,7 @@
+/// Reads a font, a picture or a key file as the apps do, to try hostile ones.
+Package {
+    name: "hostile_probe"
+    entry: "hostile_probe.main"
+    ffi: Ffi { linux: Link { libs: ["xkbcommon"] } }
+    deps: [Dep { name: "scootkit", source: .Path { path: "../../../scootkit" }, allow_ffi: true }, Dep { name: "scootui", source: .Path { path: "../../../scootui" }, allow_ffi: true }]
+}

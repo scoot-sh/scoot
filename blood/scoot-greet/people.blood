@@ -1,0 +1,166 @@
+/// Whom the login screen lists: the accounts of `/etc/passwd` that are a person's
+/// by `/etc/login.defs` and whose shell lets them in. Whoever is not on it, an
+/// account of a directory say, still signs in by typing the name.
+namespace greet
+
+/// Linux takes no longer login.
+pub const MAX_LOGIN: u64 = 256
+/// The longest full name kept.
+pub const MAX_NAME: u64 = 256
+pub const MAX_PASSWD_LINE: u64 = 4096
+pub const MAX_PEOPLE: u64 = 256
+pub const MAX_PASSWD: u64 = 4_194_304
+pub const MAX_LOGIN_DEFS: u64 = 262_144
+
+@derive(Eq, Show)
+pub struct Person {
+    pub login: str
+    pub uid: u32
+    /// The full name, or nothing.
+    pub name: str
+    pub shell: str
+}
+
+/// The numbers of people's accounts.
+@derive(Copy, Eq, Show)
+pub struct Numbers { pub min: u32 = 1000, pub max: u32 = 60_000 }
+
+/// What login.defs says of them, and what is wrong with that: then it is as if it
+/// said nothing.
+pub fn numbers(defs: [u8]) -> (Numbers, str) {
+    let n = Numbers {}
+    let wrong = ""
+    let from: u64 = 0
+    while from <= defs.len() {
+        let end = defs.find_byte(from, defs.len(), '\n')
+        let line = defs[from..end]
+        from = end + 1
+        let text = line.to_str() ?? { continue }
+        let words = ascii_words(text)
+        if words.len() < 2 || words[0] != "UID_MIN" && words[0] != "UID_MAX" { continue }
+        let .Some(v) = c_number(words[1]) else {
+            wrong = "login.defs: ${words[0]} is not a number"
+            continue
+        }
+        if words[0] == "UID_MIN" { n.min = v } else { n.max = v }
+    }
+    if n.min > n.max { (Numbers {}, "login.defs: UID_MIN is above UID_MAX") } else { (n, wrong) }
+}
+
+priv fn ascii_words(text: str) -> Vec<str> {
+    let words: Vec<str> = []
+    let d: [u8] = text
+    let at: u64 = 0
+    while at < d.len() {
+        while at < d.len() && is_ascii_blank(d[at]) { at += 1 }
+        let from = at
+        while at < d.len() && !is_ascii_blank(d[at]) { at += 1 }
+        if at > from { words.push(text[from..at].clone()) }
+    }
+    words
+}
+
+priv fn is_ascii_blank(c: u8) -> bool { c == ' ' || c >= 9 && c <= 13 && c != 11 }
+
+/// As C reads one: `0x10` and `020` are 16.
+priv fn c_number(word: str) -> Option<u32> {
+    let d: [u8] = word
+    let (from, radix) = if word.starts_with("0x") || word.starts_with("0X") { (2u64, 16u64) } else if d.len() > 1 && d[0] == '0' { (1u64, 8u64) } else { (0u64, 10u64) }
+    digits(d[from..], radix)
+}
+
+priv fn digits(d: [u8], radix: u64) -> Option<u32> {
+    if d.len() == 0 { return .None }
+    let n: u64 = 0
+    for c in d {
+        let low = c | 0x20
+        let v: u64 = if c >= '0' && c <= '9' { (c - '0').to_u64() } else if low >= 'a' && low <= 'f' { (low - 'a').to_u64() + 10 } else { return .None }
+        if v >= radix { return .None }
+        n = n * radix + v
+        if n > 0xffff_ffff { return .None }
+    }
+    .Some(n.to_u32())
+}
+
+pub fn people(passwd: [u8], n: Numbers) -> Vec<Person> {
+    let all: Vec<Person> = []
+    let from: u64 = 0
+    while from <= passwd.len() && all.len() < MAX_PEOPLE {
+        let end = passwd.find_byte(from, passwd.len(), '\n')
+        if person(passwd[from..end]) is .Some(p) {
+            if p.uid >= n.min && p.uid <= n.max && lets_in(p.shell) && !all.any({ q => q.login == p.login }) { all.push(p) }
+        }
+        from = end + 1
+    }
+    all
+}
+
+/// One line, if it is an account.
+priv fn person(line: [u8]) -> Option<Person> {
+    if line.len() > MAX_PASSWD_LINE { return .None }
+    let end = if line.len() > 0 && line[line.len() - 1] == '\r' { line.len() - 1 } else { line.len() }
+    // Login, password, number, group, name, home, shell.
+    let fields: [(u64, u64); 7] = [(0, 0); 7]
+    let (n, from) = (0u64, 0u64)
+    while from <= end {
+        let to = line.find_byte(from, end, ':')
+        if n == 7 { return .None }
+        fields[n] = (from, to)
+        n += 1
+        from = to + 1
+    }
+    if n != 7 { return .None }
+    let login = line[fields[0].0..fields[0].1].to_str() ?? { return .None }
+    if !is_login(login) { return .None }
+    let uid = digits(line[fields[2].0..fields[2].1], 10) ?? { return .None }
+    let about = line[fields[4].0..fields[4].1]
+    let name = std.text.from_utf8_lossy(about[0..about.find_byte(0, about.len(), ',')])
+    if name.len() > MAX_NAME { name = name[..std.bytes.utf8_safe_prefix_len(name, MAX_NAME)].clone() }
+    let shell = line[fields[6].0..fields[6].1].to_str() ?? { return .None }
+    .Some(Person { login: login.clone(), uid, name, shell: if shell == "" { "/bin/sh" } else { shell.clone() } })
+}
+
+/// A name a person can type and greetd can carry. Lines that start with a sign are
+/// not accounts.
+pub fn is_login(name: str) -> bool {
+    if name == "" || name.len() > MAX_LOGIN || name.starts_with("+") || name.starts_with("-") { return false }
+    for c in name.chars() { if std.text.is_whitespace(c) || c < 0x20 || c >= 0x7f && c < 0xa0 { return false } }
+    true
+}
+
+priv fn lets_in(shell: str) -> bool {
+    let d: [u8] = shell
+    let from = d.len()
+    while from > 0 && d[from - 1] != '/' { from -= 1 }
+    let program = shell[from..]
+    !program.ends_with("nologin") && program != "false"
+}
+
+/// The people of the machine under `root`, and what could not be read.
+pub fn read_people(root: str, mut notes: Vec<str>) -> Vec<Person> needs { std.sys.Fs, std.os.Libc } {
+    let (defs, _) = read_or_note("${root}/etc/login.defs", MAX_LOGIN_DEFS, mut notes)
+    let (n, wrong) = numbers(defs)
+    if wrong != "" { notes.push(wrong) }
+    let path = "${root}/etc/passwd"
+    let (passwd, more) = read_or_note(path, MAX_PASSWD, mut notes)
+    if more {
+        // The last line may be cut in its shell.
+        while passwd.len() > 0 && passwd[passwd.len() - 1] != '\n' { let _ = passwd.pop() ?? 0 }
+        notes.push("${path}: larger than ${MAX_PASSWD} bytes; read that far")
+    }
+    people(passwd, n)
+}
+
+/// A file, or nothing. One that is not there is nothing to speak of.
+priv fn read_or_note(path: str, most: u64, mut notes: Vec<str>) -> (Vec<u8>, bool) needs { std.sys.Fs, std.os.Libc } {
+    try { read_file(path, most)? } catch {
+        std.os.Errno { code } => {
+            if code != std.os.ENOENT { notes.push("${path}: ${worded(std.os.Errno { code })}") }
+            ([], false)
+        }
+        NotAFile { .. } => {
+            notes.push("${path}: not a regular file")
+            ([], false)
+        }
+    }
+}

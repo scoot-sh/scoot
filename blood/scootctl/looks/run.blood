@@ -1,0 +1,34 @@
+/// Every look command.
+namespace looks
+
+pub fn run(a: Ask, c: Command) needs { std.sys.Host, std.os.Libc, Notes, Helpers, ipc.Wire } fails { scootctl.Failed } {
+    provide { Sockets } {
+        match c {
+            .List { names_only } => list(a, names_only)?
+            .Current => current(a)?
+            .Show { name } => describe(a, name)?
+            .Validate(of) => validate(a, of)?
+            .Build { of, out } => build(a, of, out)?
+            .Apply { name, how, keep } => apply(a, name, how, keep)?
+            .Keep => keep(a)?
+            .Cycle(step) => cycle(a, step)?
+            .Pick => pick(a)?
+            .Sync { toolkit: on } => sync(a, on)?
+            .Toolkit { to } => toolkit(a, to)?
+            .New { name, base } => new_look(a, name, base)?
+            .Draw(d) => draw_look(a, d)?
+            .Watch { folder, origin, toolkit: on } => watch_look(a, folder, origin, on)?
+            .Preview { target, origin, shot } => preview(a, target, origin, shot)?
+            .Install { from, trust } => install(a, from, trust)?
+            .AddTarget { from, trust } => add_target(a, from, trust)?
+            .Export { name, out } => export(a, name, out)?
+            .Save { name } => save(a, name)?
+            .Wiring => tell_wiring(a)?
+            .Auto(.Tell) => tell_auto(a)?
+            .Auto(.Off) => turn_off(a)?
+            .Auto(.On { plan }) => turn_on(a, plan)?
+            .Fire { plan } => bring(a, plan)?
+            .Revert { since, seconds } => revert(a, since, seconds)?
+        }
+    }
+}

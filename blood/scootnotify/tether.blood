@@ -1,0 +1,41 @@
+/// The little map on a card of where its window is among the desk's columns.
+namespace scootnotify
+
+pub const TETHER_ABOVE: i64 = 12
+pub const TETHER: i64 = 14
+priv const CELL: i64 = 22
+priv const CELL_LEAST: i64 = 4
+priv const CELL_GAP: i64 = 4
+/// The dot that stands for the columns there is no room for.
+priv const HINT: i64 = 3
+priv const MAX_CELLS: i64 = 24
+
+/// The map with its top at `y` in `room` pixels from `x`; none if it does not
+/// fit or there is no such column.
+pub fn tethered(map: Map, x: i64, y: i64, room: i64) -> Option<Tether> {
+    if map.column < 1 || map.column > map.columns || room < 1 { return .None }
+    let (count, cell) = (map.columns, std.num.min(CELL, room))
+    if map.columns > most_cells(CELL, room) {
+        let left = room - 2 * (HINT + CELL_GAP)
+        if left < CELL_LEAST { return .None }
+        count = std.num.min(map.columns, most_cells(CELL_LEAST, left))
+        cell = std.num.clamp((left - CELL_GAP * (count - 1)) / count, CELL_LEAST, CELL)
+    }
+    // The window's own column is in the middle where it can be.
+    let first = if count >= map.columns { 0 } else { std.num.clamp(map.column - 1 - count / 2, 0, map.columns - count) }
+    let t = Tether { lit: (map.column - 1 - first).to_u64() }
+    let at = x
+    let hint = y + (TETHER - HINT) / 2
+    if first > 0 {
+        t.left = .Some(Rect { x: at, y: hint, w: HINT, h: HINT })
+        at += HINT + CELL_GAP
+    }
+    for _ in 0..count {
+        t.cells.push(Rect { x: at, y, w: cell, h: TETHER })
+        at += cell + CELL_GAP
+    }
+    if first + count < map.columns { t.right = .Some(Rect { x: at, y: hint, w: HINT, h: HINT }) }
+    .Some(t)
+}
+
+priv fn most_cells(cell: i64, room: i64) -> i64 { std.num.clamp((room + CELL_GAP) / (cell + CELL_GAP), 1, MAX_CELLS) }

@@ -1,0 +1,256 @@
+/// Path icons: SVG path data on a 24 by 24 square, filled, rasterized once
+/// for each size it is drawn at.
+namespace scootkit.art
+
+/// The part of the plane a path is drawn in, fitted into the icon's square.
+@derive(Copy, Eq)
+pub struct View {
+    x: f32 = 0.0
+    y: f32 = 0.0
+    width: f32 = 24.0
+    height: f32 = 24.0
+}
+
+@derive(Copy)
+priv struct Mask {
+    art: u32
+    side: i64
+    at: u64
+}
+
+pub struct Arts {
+    priv segs: Vec<Seg>
+    /// Where each icon's segments end.
+    priv ends: Vec<u64>
+    priv views: Vec<View>
+    priv masks: Vec<Mask>
+    priv coverage: Vec<u8>
+    priv cells: Vec<f32>
+}
+
+const MAX_SIDE: i64 = 512
+const MAX_COVERAGE: u64 = 1_048_576
+
+pub fn Arts.new() -> Arts { Arts { segs: [], ends: [], views: [], masks: [], coverage: [], cells: [] } }
+
+/// Equal when both hold the same icons in the same order; what was drawn of
+/// them so far does not count.
+impl std.Eq for Arts {
+    fn eq(a: Arts, b: Arts) -> bool { a.ends == b.ends && a.views == b.views && a.segs == b.segs }
+}
+
+/// Forgets every icon.
+pub fn Arts.clear(mut a: Arts) {
+    a.segs.clear()
+    a.ends.clear()
+    a.views.clear()
+    a.masks.clear()
+    a.coverage.clear()
+}
+
+/// Reads `d` and returns the icon's number.
+pub fn Arts.add(mut a: Arts, d: str) -> u32 fails { Bad } { a.add_in(d, View {})? }
+
+/// The same for a path drawn in `view`.
+pub fn Arts.add_in(mut a: Arts, d: str, view: View) -> u32 fails { Bad } {
+    let start = a.segs.len()
+    let bytes = std.bytes.of_str(d)
+    if bytes.len() > MAX_BYTES { fail Bad { at: MAX_BYTES, why: "path data too long (at most ${MAX_BYTES} bytes)" } }
+    let scan = Scan {}
+    let failed: Option<Bad> = try {
+        scan.path(bytes, mut a.segs)?
+        .None
+    } catch { Bad { at, why } => .Some(Bad { at, why }) }
+    if move failed is .Some(bad) {
+        a.segs.truncate(start)
+        fail bad
+    }
+    a.ends.push(a.segs.len())
+    a.views.push(view)
+    (a.ends.len() - 1).to_u32()
+}
+
+/// The side of an icon beside text at `em` pixels.
+pub fn side(em: f32) -> i64 { std.num.max(em.round().to_i64(), 1) }
+
+/// Draws icon `art`, `side` square with its left edge at `x`, centred in
+/// `height`; only what falls in `clip`.
+pub fn Arts.draw(mut a: Arts, mut tile: scootkit.tile.Tile, art: u32, side: i64, x: i64, height: i64, color: scootkit.tile.Color, clip: scootkit.tile.Span) {
+    if art.to_u64() >= a.ends.len() || side <= 0 || side > MAX_SIDE { return }
+    let at = a.mask(art, side)
+    let top = (height - side) / 2
+    let lo = std.num.max(clip.lo, tile.span.lo)
+    let hi = std.num.min(clip.hi, tile.span.hi)
+    for y in 0..side {
+        if top + y < 0 || top + y >= height { continue }
+        for gx in 0..side {
+            let px = x + gx
+            if px >= lo && px < hi { tile.blend(px, top + y, a.coverage[at + (y * side + gx).to_u64()].to_u32(), color) }
+        }
+    }
+}
+
+/// A crescent: do not disturb.
+pub const MOON: str = "M13.5 2.6C8.4 2.9 4.5 7 4.5 12C4.5 17.2 8.8 21.5 14 21.5C16.9 21.5 19.5 20.1 21.2 18C15.9 18.4 11.5 14.4 11.5 9C11.5 6.5 12.2 4.3 13.5 2.6Z"
+
+/// How much of each pixel `art` covers, `side` a row; empty if there is none.
+pub fn Arts.stencil(mut a: Arts, art: u32, side: i64) -> [u8] from { a } {
+    if art.to_u64() >= a.ends.len() || side <= 0 || side > MAX_SIDE { return a.coverage[0..0] }
+    let at = a.mask(art, side)
+    a.coverage[at..at + (side * side).to_u64()]
+}
+
+/// Where the coverage of `art` at `side` starts.
+priv fn Arts.mask(mut a: Arts, art: u32, side: i64) -> u64 {
+    for m in a.masks { if m.art == art && m.side == side { return m.at } }
+    if a.coverage.len() > MAX_COVERAGE {
+        a.coverage.clear()
+        a.masks.clear()
+    }
+    let area = scootkit.area.Area { stride: side.to_u64() + 2, height: side }
+    a.cells.clear()
+    for _ in 0..area.stride * side.to_u64() { a.cells.push(0.0) }
+    let view = a.views[art.to_u64()]
+    let across = side.to_f32()
+    let k = std.f32.min(across / view.width, across / view.height)
+    // The view stands in the middle of the square.
+    let ox = (across - view.width * k) / 2.0 - view.x * k
+    let oy = (across - view.height * k) / 2.0 - view.y * k
+    let (x, y): (f32, f32) = (0.0, 0.0)
+    let (sx, sy): (f32, f32) = (0.0, 0.0)
+    let from: u64 = if art == 0 { 0 } else { a.ends[art.to_u64() - 1] }
+    for i in from..a.ends[art.to_u64()] {
+        let s = a.segs[i]
+        match s.step {
+            .Move => {
+                area.line(mut a.cells, x, y, sx, sy)
+                x = s.x * k + ox
+                y = s.y * k + oy
+                sx = x
+                sy = y
+            }
+            .Line => {
+                area.line(mut a.cells, x, y, s.x * k + ox, s.y * k + oy)
+                x = s.x * k + ox
+                y = s.y * k + oy
+            }
+            .Cubic => {
+                area.cubic(mut a.cells, x, y, s.ax * k + ox, s.ay * k + oy, s.bx * k + ox, s.by * k + oy, s.x * k + ox, s.y * k + oy)
+                x = s.x * k + ox
+                y = s.y * k + oy
+            }
+            .Close => {
+                area.line(mut a.cells, x, y, sx, sy)
+                x = sx
+                y = sy
+            }
+        }
+    }
+    area.line(mut a.cells, x, y, sx, sy)
+    let at = a.coverage.len()
+    for row in 0..side.to_u64() {
+        let sum: f32 = 0.0
+        for col in 0..side.to_u64() {
+            sum += a.cells[row * area.stride + col]
+            a.coverage.push((std.f32.min(std.f32.abs(sum), 1.0) * 255.0 + 0.5).to_u8())
+        }
+    }
+    a.masks.push(Mask { art, side, at })
+    at
+}
+
+priv fn why(d: str) -> str {
+    let a = Arts.new()
+    try { let _ = a.add(d)?; "" } catch { Bad { why, .. } => why }
+}
+
+/// The covered pixels, in whole pixels, of `d` drawn 24 wide.
+priv fn covered(d: str) -> f32 fails { Bad } {
+    let a = Arts.new()
+    let art = a.add(d)?
+    let at = a.mask(art, 24)
+    let sum: f32 = 0.0
+    for i in 0..576 { sum += a.coverage[at + i].to_f32() / 255.0 }
+    sum
+}
+
+test "a square is its area, however it is written" {
+    for d in ["M2 3H12V13H2Z", "m2,3 10,0 0,10 -10,0z", "M2 3L12 3 12 13 2 13", "M2 3h10v10h-10z"] {
+        let got = covered(d)?
+        assert got > 99.9 && got < 100.1
+    }
+}
+
+test "each size of each icon is drawn for itself" {
+    let a = Arts.new()
+    let (one, two) = (a.add("M0 0H24V24H0Z")?, a.add("M0 0H12V24H0Z")?)
+    let first = a.mask(one, 24)
+    let sizes: [(u32, i64, u64); 5] = [(one, 12, 144), (two, 24, 288), (two, 12, 72), (one, 24, 576), (one, 12, 144)]
+    for (art, side, full) in sizes {
+        let at = a.mask(art, side)
+        let sum: u64 = 0
+        for i in 0..(side * side).to_u64() { if a.coverage[at + i] == 255 { sum += 1 } }
+        assert sum == full
+    }
+    assert a.masks.len() == 4 && a.mask(one, 24) == first
+}
+
+test "after an arc its end is where the next command starts" {
+    // The lower half of a circle, down its middle and back.
+    let got = covered("M4 12a8 8 0 0 0 16 0v-8h-16z")?
+    assert got > 227.5 && got < 229.5
+    // And after a curve of one control point.
+    let hill = covered("M0 20Q12 0 24 12v8z")?
+    assert hill > 222.0 && hill < 226.0
+}
+
+test "a hole drawn the other way is not filled" {
+    let got = covered("M0 0H20V20H0zM5 5V15H15V5z")?
+    assert got > 299.9 && got < 300.1
+}
+
+test "curves close to their area" {
+    // A circle of radius 8 from four cubics; the same by S.
+    let round = covered("M12 4C16.42 4 20 7.58 20 12C20 16.42 16.42 20 12 20C7.58 20 4 16.42 4 12C4 7.58 7.58 4 12 4z")?
+    assert round > 200.0 && round < 202.0
+    let short = covered("M12 4C16.42 4 20 7.58 20 12S16.42 20 12 20S4 16.42 4 12S7.58 4 12 4z")?
+    assert std.f32.abs(round - short) < 0.5
+    let hill = covered("M0 20Q12 0 24 20z")?
+    assert hill > 158.0 && hill < 162.0
+}
+
+test "a view is fitted into the middle of the square" {
+    let a = Arts.new()
+    // Twice as wide as high: half the square's rows, in its middle.
+    let art = a.add_in("M10 10H58V34H10Z", View.read("10,10 48 24")?)?
+    let at = a.mask(art, 24)
+    for y in 0..24u64 { for x in 0..24u64 { assert a.coverage[at + y * 24 + x] == (if y >= 6 && y < 18 { 255 } else { 0 }) } }
+    for (text, want) in [("0 0 24", "expected a number"), ("0 0 24 24 1", "expected four"), ("0 0 0 24", "the width and height"), ("", "expected a number")] {
+        assert (try { let _ = View.read(text)?; "" } catch { Bad { why, .. } => why }).starts_with(want)
+    }
+}
+
+test "a circle of two arcs is its area, whatever way it is written" {
+    for d in ["M4 12A8 8 0 0 1 20 12A8 8 0 0 1 4 12Z", "M4 12a8 8 0 1116 0a8 8 0 11-16 0z", "M4 12a8,8 30 1,1 16,0 8,8 30 1,1 -16,0z", "M4 12A1 1 0 0 1 20 12A1 1 0 0 1 4 12Z"] {
+        let got = covered(d)?
+        assert got > 200.0 && got < 202.0
+    }
+    // Without a radius it is a line, and to where it is nothing.
+    assert covered("M2 3A0 5 0 0 1 12 3L12 13A4 4 0 0 1 12 13L2 13Z")? > 99.9
+    assert why("M1 1A2 2 0 2 1 3 3") == "an arc flag is 0 or 1"
+}
+
+test "bad path data says what is wrong" {
+    let cases: [(str, str); 6] = [
+        ("", "path data starts"), ("L1 1", "path data starts"), ("M1", "expected a number"),
+        ("M1 1", "the path draws nothing"), ("M1 1 X", "not a path command"), ("M1 1L1e 2", "an exponent"),
+    ]
+    for (d, want) in cases { assert why(d).starts_with(want) }
+}
+
+test "a path has 1024 commands at most, repeated ones and ends counted" {
+    let d = "M0 0"
+    for _ in 0..1022 { d.push(" 1 1") }
+    assert why("${d}Z") == ""
+    assert why("${d}ZZ") == "too many commands (at most 1024)" && why("${d} 1 1Z") == "too many commands (at most 1024)"
+}

@@ -1,0 +1,51 @@
+/// The gallery's colors. Any wallpaper may be behind it, so how much of that
+/// shows through, and how faint the small print is, are measured: text can be
+/// read over the worst of them. Worked out once for each look that is worn.
+namespace scootlaunch.looks
+
+@derive(Copy, Eq)
+pub struct Inks {
+    /// How much of the pane is its own fill, of 255.
+    pub tint: u32
+    pub field: scootkit.tile.Color
+    pub chosen: scootkit.tile.Color
+    pub quiet: scootkit.tile.Color
+}
+
+/// The lift of the column in focus, and the pane's edge, of the words' color.
+pub const LIFT: u32 = 18
+pub const HAIR: u32 = 26
+priv const FROSTED: u32 = 204
+priv const READABLE: f64 = 4.5
+
+/// The least alpha of `fill` over which both can be read, whatever is behind.
+priv fn least(fill: scoot_look.Rgb, a: scoot_look.Rgb, b: scoot_look.Rgb) -> Option<u32> {
+    for alpha in 0..256u32 {
+        let t = alpha.to_u8()
+        if scoot_look.worst_over(a, fill, t).ratio >= READABLE && scoot_look.worst_over(b, fill, t).ratio >= READABLE { return .Some(alpha) }
+    }
+    .None
+}
+
+priv fn rgb(c: scootkit.tile.Color) -> scoot_look.Rgb { scoot_look.Rgb { r: c.r, g: c.g, b: c.b } }
+
+pub fn inks(surface: scootkit.tile.Color, words: scootkit.tile.Color, dim: scootkit.tile.Color) -> Inks {
+    let (fill, w) = (rgb(surface), rgb(words))
+    let floor = least(fill, w, rgb(dim)) ?? (least(fill, w, w) ?? 255)
+    let tint = std.num.clamp(floor, FROSTED, 255)
+    let (field, chosen) = (scootui.draw.geom.mix(surface, words, 24), scootui.draw.geom.mix(surface, words, 40))
+    let quiet = dim
+    let step: u32 = 0
+    while !reads(quiet, surface, words, field, tint) && step <= 255 {
+        step += 8
+        quiet = scootui.draw.geom.mix(dim, words, std.num.min(step, 255))
+    }
+    Inks { tint, field, chosen, quiet }
+}
+
+/// Whether an ink can be read on all that the gallery puts it on.
+priv fn reads(ink: scootkit.tile.Color, surface: scootkit.tile.Color, words: scootkit.tile.Color, field: scootkit.tile.Color, tint: u32) -> bool {
+    let worst = scoot_look.worst_over(rgb(ink), rgb(surface), tint.to_u8())
+    let lifted = scootui.draw.geom.mix(scootui.draw.look.ink(worst.ground), words, LIFT)
+    worst.ratio >= READABLE && scoot_look.contrast(rgb(ink), rgb(field)) >= READABLE && scoot_look.contrast(rgb(ink), rgb(lifted)) >= READABLE
+}

@@ -1,0 +1,11 @@
+namespace scootui.draw.text
+
+test "the other weights of a font are looked for by its name, wherever it lies" {
+    for (path, base, tail) in [
+        ("/f/A-Regular.ttf", "/f/A", ".ttf"), ("/f/A.ttf", "/f/A", ".ttf"), ("/f/A_Regular.otf", "/f/A", ".otf"), ("/f/A[wght].ttf", "/f/A", "[wght].ttf"), ("A", "A", ""),
+        ("/f.d/A", "/f.d/A", ""), ("/f.d/A-Regular", "/f.d/A", ""), ("/f/A.b.ttf", "/f/A.b", ".ttf"),
+    ] {
+        assert stem(path) == .Some((base.clone(), tail.clone()))
+    }
+    for path in ["/f/A-Bold.ttf", "/f/A-Italic.ttf", "/f/A-BoldOblique.ttf", "/f/A-Thin.ttf", "/f/", "/f/.ttf", ""] { assert stem(path) is .None }
+}

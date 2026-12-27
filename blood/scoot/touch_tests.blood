@@ -1,0 +1,286 @@
+/// A libseat, a libudev and a libinput in the machine's place, by the words of
+/// their own headers: what they hand out is used while it is there and given back
+/// once, only what an event has is asked of it, and nothing is asked of devices
+/// that the seat has taken. As C functions know their arguments only, all of it
+/// lies at one place of the memory, which one test at a time has.
+namespace scoot.touch
+
+const AT: u64 = 0x5d00_0000_0000
+priv const SIZE: u64 = 0x40_0000
+priv const FAULT: u64 = 0x5d00_0000_0400
+const SEAT_NAME: u64 = 0x5d00_0000_0600
+priv const PATH: u64 = 0x5d00_0000_0700
+/// Things begin here, each at so many bytes; none is where another was.
+priv const THINGS: u64 = 0x5d00_0000_1000
+const EACH: u64 = 512
+priv const QUEUE: u64 = 0x5d00_0030_0000
+
+// Of all of it, in words from the start.
+const MADE: u64 = 0
+const FIRST: u64 = 1
+const LAST: u64 = 2
+const LISTENER: u64 = 3
+const DATA: u64 = 4
+const INTERFACE: u64 = 5
+/// What the seat says next, two bits each: 1 it takes, 2 it gives.
+const SAYS: u64 = 6
+pub const OURS: u64 = 7
+/// The seat was taken and nobody agreed to it yet.
+pub const OWED: u64 = 8
+/// The input devices are open.
+pub const RUNS: u64 = 9
+/// Files of devices, events and nodes that are not given back.
+pub const OPEN: u64 = 10
+pub const LOOSE: u64 = 11
+/// Seats and inputs that are there.
+pub const SEATS: u64 = 12
+pub const INPUTS: u64 = 13
+pub const SWITCHED: u64 = 14
+/// Which call says no: 1 the seat is not had, 2 not given, 3 the input is not had,
+/// 4 it does not have the seat.
+pub const REFUSED: u64 = 15
+/// What is plugged in, by place: what it can do, as bits, and above these which
+/// one it is; and the device that it is here, or 0.
+const PLUGS: u64 = 16
+const HERE: u64 = 24
+pub const PLACES: u64 = 4
+
+// Of a thing: what it is, whether it is gone, and who holds it.
+const KIND: u64 = 0
+const GONE: u64 = 1
+const HOLDS: u64 = 2
+
+pub const EVENT: u64 = 1
+const DEVICE: u64 = 2
+const TOOL: u64 = 3
+const NODE: u64 = 4
+const FILE: u64 = 5
+const INPUT: u64 = 6
+
+// Of a device.
+pub const CAN: u64 = 3
+pub const VENDOR: u64 = 4
+pub const PRODUCT: u64 = 5
+priv const DEVICE_FILE: u64 = 6
+pub const LIGHTS: u64 = 7
+pub const NAME: u64 = 8
+pub const NODE_PATH: u64 = 24
+
+// Of a tool.
+pub const TOOL_KIND: u64 = 3
+pub const SERIAL: u64 = 4
+pub const HARDWARE: u64 = 5
+pub const TOOL_CAN: u64 = 6
+
+// Of an event.
+pub const TYPE: u64 = 3
+pub const WHOSE: u64 = 4
+pub const WITH: u64 = 5
+pub const KEY: u64 = 6
+pub const DOWN: u64 = 7
+pub const DX: u64 = 8
+pub const DY: u64 = 9
+pub const RAW_X: u64 = 10
+pub const RAW_Y: u64 = 11
+/// As shares of the whole.
+pub const X: u64 = 12
+pub const Y: u64 = 13
+pub const AXES: u64 = 14
+pub const SCROLL: u64 = 15
+pub const FINE: u64 = 17
+pub const TIME: u64 = 19
+pub const FINGERS: u64 = 20
+pub const CANCELLED: u64 = 21
+pub const SCALE: u64 = 22
+pub const TURN: u64 = 23
+pub const NEAR: u64 = 24
+pub const TIP: u64 = 25
+/// Bits as the tablet protocol has them; 7 is the other tilt.
+pub const CHANGED: u64 = 26
+pub const PRESSURE: u64 = 27
+pub const DISTANCE: u64 = 28
+pub const TILT_X: u64 = 29
+pub const TILT_Y: u64 = 30
+pub const ROTATION: u64 = 31
+pub const SLIDER: u64 = 32
+pub const WHEEL: u64 = 33
+pub const CLICKS: u64 = 34
+
+// The same event as one of a kind has an address of its own.
+const OF_KEYS: u64 = 1
+const OF_POINTER: u64 = 2
+const OF_FINGERS: u64 = 3
+const OF_PEN: u64 = 4
+
+extern service Back {
+    @indirect
+    fn seat(fp: u64, seat: u64, data: u64)
+    @indirect
+    fn opens(fp: u64, path: u64, flags: i32, data: u64) -> i32
+    @indirect
+    fn closes(fp: u64, fd: i32, data: u64)
+    fn eventfd(from: u32, flags: i32) -> i32 = "eventfd"
+}
+
+bundle Shelf = { std.Unsafe, Back }
+
+fn load(at: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(at).read() }
+
+fn store(at: u64, x: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(at).write(x) }
+
+pub fn get(place: u64) -> u64 needs { std.Unsafe } { load(AT + place * 8) }
+
+pub fn set(place: u64, x: u64) needs { std.Unsafe } { store(AT + place * 8, x) }
+
+/// Of the thing at that address.
+pub fn of(at: u64, place: u64) -> u64 needs { std.Unsafe } { load(at + place * 8) }
+
+pub fn put(at: u64, place: u64, x: u64) needs { std.Unsafe } { store(at + place * 8, x) }
+
+pub fn real(at: u64, place: u64) -> f64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<f64>(at + place * 8).read() }
+
+pub fn put_real(at: u64, place: u64, x: f64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<f64>(at + place * 8).write(x) }
+
+pub fn put_bytes(at: u64, what: [u8]) needs { std.Unsafe } {
+    for i in 0..what.len() { std.ffi.MutPtr.from_raw<u8>(at + i).write(what[i]) }
+    std.ffi.MutPtr.from_raw<u8>(at + what.len()).write(0)
+}
+
+pub fn words_at(at: u64) -> Vec<u8> needs { std.Unsafe } {
+    let all: Vec<u8> = []
+    while true {
+        let b = std.ffi.MutPtr.from_raw<u8>(at + all.len()).read()
+        if b == 0 { return all }
+        all.push(b)
+    }
+    all
+}
+
+/// The first thing that was wrong, or nothing.
+pub fn wrong() -> str needs { std.Unsafe } { std.text.from_utf8_lossy(words_at(FAULT)) }
+
+fn fault(what: str) needs { std.Unsafe } { if words_at(FAULT).is_empty() { put_bytes(FAULT, std.bytes.of_str(what)) } }
+
+/// Sets it up, with nothing plugged in and no seat.
+pub fn open() -> bool needs { std.Unsafe, scoot.sys.Sys } {
+    // As in easel_tests.blood: not in the place of another test's.
+    for _ in 0..6000 {
+        if scoot.sys.Sys.mmap(AT, std.ffi.CSize.from_u64(SIZE), 3, 0x10_4022, -1, 0).raw() == AT { put_bytes(SEAT_NAME, b"seat7"); return true }
+        let none: [u8; 8] = [0; 8]
+        let _ = scoot.sys.Sys.poll(mut none, 0, 10) ?? 0
+    }
+    false
+}
+
+pub fn close() needs { std.Unsafe, scoot.sys.Sys } { let _ = scoot.sys.Sys.munmap(AT, std.ffi.CSize.from_u64(SIZE)) }
+
+fn make(kind: u64) -> u64 needs { std.Unsafe } {
+    let n = get(MADE)
+    let at = THINGS + n * EACH
+    if at + EACH > QUEUE { fault("the test made too many things"); return THINGS }
+    set(MADE, n + 1)
+    put(at, KIND, kind)
+    put(at, HOLDS, 1)
+    at
+}
+
+/// The thing itself, if it is one of that kind and there.
+fn there(at: u64, kind: u64) -> bool needs { std.Unsafe } {
+    if at < THINGS || at >= THINGS + get(MADE) * EACH || (at - THINGS) % EACH != 0 || of(at, KIND) != kind { fault("something else was asked as if it were of kind ${kind}"); return false }
+    if of(at, GONE) != 0 { fault("a thing of kind ${kind} was used after it was given back"); return false }
+    true
+}
+
+/// A number of an event, seen as one of a kind, of the types that have it.
+fn told(view: u64, kind: u64, from: u64, to: u64, place: u64) -> u64 needs { std.Unsafe } {
+    let at = view - view % EACH
+    if view % EACH != kind { fault("an event was asked for ${place} as if it were of another kind"); return AT }
+    if !there(at, EVENT) { return AT }
+    let what = of(at, TYPE)
+    if what < from || what > to { fault("an event of type ${what} was asked for ${place}, which it does not have"); return AT }
+    at + place * 8
+}
+
+fn let_go(at: u64) needs { std.Unsafe } {
+    let n = of(at, HOLDS)
+    if n <= 1 { put(at, GONE, 1) }
+    put(at, HOLDS, if n == 0 { 0 } else { n - 1 })
+}
+
+/// A pen or what else lies on a tablet.
+pub fn pen() -> u64 needs { std.Unsafe } { make(TOOL) }
+
+/// An event of that type at the end of the line.
+pub fn queue(what: u64, device: u64) -> u64 needs { std.Unsafe } {
+    let e = make(EVENT)
+    put(e, TYPE, what)
+    put(e, WHOSE, device)
+    put(device, HOLDS, of(device, HOLDS) + 1)
+    store(QUEUE + get(LAST) * 8, e)
+    set(LAST, get(LAST) + 1)
+    e
+}
+
+/// Those that nobody has fetched yet.
+pub fn waiting() -> Vec<u64> needs { std.Unsafe } { [load(QUEUE + i * 8) for i in get(FIRST)..get(LAST)] }
+
+/// Things of that kind that somebody still holds.
+pub fn held(kind: u64) -> u64 needs { std.Unsafe } {
+    let n: u64 = 0
+    for i in 0..get(MADE) { if of(THINGS + i * EACH, KIND) == kind && of(THINGS + i * EACH, GONE) == 0 { n += 1 } }
+    n
+}
+
+pub fn devices() -> u64 needs { std.Unsafe } { held(DEVICE) }
+
+pub fn device_at(place: u64) -> u64 needs { std.Unsafe } { get(HERE + place) }
+
+/// From now on that is plugged in there; 0 is nothing.
+pub fn plug(place: u64, what: u64) needs { std.Unsafe } { set(PLUGS + place, what) }
+
+pub fn plugged(place: u64) -> u64 needs { std.Unsafe } { get(PLUGS + place) }
+
+/// The seat has this to say, after all that it said before.
+pub fn say(what: u64) needs { std.Unsafe } {
+    let (all, n) = (get(SAYS), 0u64)
+    while all >> n != 0 { n += 2 }
+    set(SAYS, all | what << n)
+}
+
+fn leave(place: u64) needs { Shelf } {
+    let d = get(HERE + place)
+    if d == 0 { return }
+    set(HERE + place, 0)
+    let _ = queue(2, d)
+    Back.closes(load(get(INTERFACE) + 8), of(d, DEVICE_FILE).to_i32(), get(DATA))
+    let_go(d)
+}
+
+fn come(place: u64) needs { Shelf } {
+    let what = get(PLUGS + place)
+    if what == 0 { return }
+    put_bytes(PATH, std.bytes.of_str("/dev/input/event${place}"))
+    let fd = Back.opens(load(get(INTERFACE)), PATH, 0x802, get(DATA))
+    if fd < 0 { return }
+    let d = make(DEVICE)
+    put(d, CAN, what & 0xff)
+    put(d, DEVICE_FILE, fd.to_u32().to_u64())
+    put(d, VENDOR, 0x1000 + what)
+    put(d, PRODUCT, 0x8000_0000 + what * 3)
+    // One in four has a name that is no text.
+    put_bytes(d + NAME * 8, std.bytes.of_str("Pen ${what}"))
+    if what >> 8 & 3 == 3 { put(d, NAME, 0xff50) }
+    put_bytes(d + NODE_PATH * 8, std.bytes.of_str("/sys/devices/${place}/${what}"))
+    set(HERE + place, d)
+    let _ = queue(1, d)
+}
+
+/// Follows what is plugged in, while the devices are open.
+fn tend() needs { Shelf } {
+    if get(RUNS) == 0 { return }
+    for i in 0..PLACES {
+        let d = get(HERE + i)
+        if d != 0 && of(d, VENDOR) != 0x1000 + get(PLUGS + i) { leave(i) }
+        if get(HERE + i) == 0 { come(i) }
+    }
+}

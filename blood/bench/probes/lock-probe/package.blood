@@ -1,0 +1,7 @@
+/// The screen locker with a pretended password checker, for tests.
+Package {
+    name: "lock_probe"
+    entry: "lock_probe.main"
+    ffi: Ffi {}
+    deps: [Dep { name: "scoot_secret", source: .Path { path: "../../../scoot-secret" }, allow_ffi: true }, Dep { name: "scoot_dbus", source: .Path { path: "../../../scoot-dbus" }, allow_ffi: true }, Dep { name: "scootkit", source: .Path { path: "../../../scootkit" }, allow_ffi: true }, Dep { name: "scootui", source: .Path { path: "../../../scootui" }, allow_ffi: true }, Dep { name: "scootlock", source: .Path { path: "../../../scootlock" }, allow_ffi: true }]
+}

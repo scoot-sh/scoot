@@ -1,0 +1,52 @@
+// Made from xml/content-type-v1.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.wp_content_type_manager_v1
+
+pub const VERSION: u32 = 1
+pub const ERROR_ALREADY_CONSTRUCTED: u32 = 0
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    GetSurfaceContentType { id: u32, surface: scoot.wire.Ref }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .GetSurfaceContentType { id: m.fresh(body, table)?, surface: m.object(body, table, .WlSurface)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+namespace scoot.wp_content_type_v1
+
+pub const VERSION: u32 = 1
+pub const TYPE_NONE: u32 = 0
+pub const TYPE_PHOTO: u32 = 1
+pub const TYPE_VIDEO: u32 = 2
+pub const TYPE_GAME: u32 = 3
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    SetContentType { content_type: u32 }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .SetContentType { content_type: m.uint(body)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}

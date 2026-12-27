@@ -1,0 +1,51 @@
+/// What a window in somebody else's compositor is told about its size, and
+/// when that is acted on. Dragging an edge says a new size many times a frame.
+namespace scoot.host
+
+/// No output is larger.
+pub const MOST: i64 = 65_535
+
+@derive(Copy, Eq, Hash, Show)
+pub struct Window {
+    pub width: i64
+    pub height: i64
+    /// Something may be attached: the host has said its first word.
+    pub up: bool = false
+    /// Heard, and not yet meant: the word that it is all comes separately.
+    priv said: Option<(i64, i64)> = .None
+    priv next: Option<(i64, i64)> = .None
+    priv met: bool = false
+}
+
+pub fn Window.new(width: i64, height: i64) -> Window { Window { width, height } }
+
+/// The host would like this size; 0 is "as you like".
+pub fn Window.propose(mut w: Window, width: i64, height: i64) {
+    w.said = if width >= 1 && width <= MOST && height >= 1 && height <= MOST { .Some((width, height)) } else { .None }
+}
+
+/// That was all of it.
+pub fn Window.configured(mut w: Window) {
+    if w.said is .Some(size) { w.next = w.said }
+    w.said = .None
+    if !w.met && w.next is .None { w.next = .Some((w.width, w.height)) }
+    w.met = true
+}
+
+/// Whether `turn` has something.
+pub fn Window.due(w: Window) -> bool { if w.next is .Some(size) { !w.up || size != (w.width, w.height) } else { false } }
+
+/// Once a frame: the size to make buffers for, when it is another one or the
+/// first. Say `became` when they are there.
+pub fn Window.turn(mut w: Window) -> Option<(i64, i64)> {
+    let due = w.due()
+    let next = w.next
+    w.next = .None
+    if due { next } else { .None }
+}
+
+pub fn Window.became(mut w: Window, width: i64, height: i64) {
+    w.width = width
+    w.height = height
+    w.up = true
+}

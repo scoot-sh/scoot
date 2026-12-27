@@ -1,0 +1,17 @@
+/// Where the clock, the person and the field stand.
+namespace scootui.draw.place
+
+test "a person's name stands beside the picture, on the side that looks to the middle" {
+    for scale in [1i64, 2] {
+        let (left, right) = (Place.new(1920 * scale, 1080 * scale, scale, .Left), Place.new(1920 * scale, 1080 * scale, scale, .Right))
+        let (a, b) = (left.card, right.card)
+        assert a.avatar.x == 152 * scale && a.name.rect.x == a.avatar.right() + 12 * scale && a.field.x == a.avatar.x
+        assert b.avatar.right() == (1920 - 152) * scale && b.name.rect.right() == b.avatar.x - 12 * scale && b.field.right() == b.avatar.right()
+        // One is the other in a mirror.
+        for (l, r) in [(a.avatar, b.avatar), (a.field, b.field), (a.name.rect, b.name.rect), (left.time.rect, right.time.rect), (left.date.rect, right.date.rect), (left.column, right.column)] {
+            assert r.w == l.w && r.h == l.h && r.y == l.y && r.right() == 1920 * scale - l.x
+        }
+    }
+}
+
+test "a line is one pixel at the first scale and as many more at each other" { for scale in 1i64..5 { assert Place.new(1920 * scale, 1080 * scale, scale, .Left).card.px == scale } }

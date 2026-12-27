@@ -1,0 +1,6 @@
+namespace scootlock.lock
+
+test "a missing compositor is told as such, whatever the reason" {
+    assert alone("no Wayland compositor at /run/x") == "no Wayland compositor at /run/x"
+    assert alone("XDG_RUNTIME_DIR is not set") == "no Wayland compositor: XDG_RUNTIME_DIR is not set"
+}

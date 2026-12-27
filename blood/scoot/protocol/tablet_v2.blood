@@ -1,0 +1,554 @@
+// Made from xml/tablet-v2.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.zwp_tablet_manager_v2
+
+pub const VERSION: u32 = 2
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    GetTabletSeat { tablet_seat: u32, seat: scoot.wire.Ref }
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .GetTabletSeat { tablet_seat: m.fresh(body, table)?, seat: m.object(body, table, .WlSeat)? }
+        1 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+namespace scoot.zwp_tablet_seat_v2
+
+pub const VERSION: u32 = 2
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_tablet_added(mut out: scoot.wire.Out, to: scoot.wire.To, id: u32) {
+    out.begin(to.id, 0)
+    out.uint(id)
+    out.end()
+}
+
+pub fn send_tool_added(mut out: scoot.wire.Out, to: scoot.wire.To, id: u32) {
+    out.begin(to.id, 1)
+    out.uint(id)
+    out.end()
+}
+
+pub fn send_pad_added(mut out: scoot.wire.Out, to: scoot.wire.To, id: u32) {
+    out.begin(to.id, 2)
+    out.uint(id)
+    out.end()
+}
+
+namespace scoot.zwp_tablet_tool_v2
+
+pub const VERSION: u32 = 2
+pub const TYPE_PEN: u32 = 0x140
+pub const TYPE_ERASER: u32 = 0x141
+pub const TYPE_BRUSH: u32 = 0x142
+pub const TYPE_PENCIL: u32 = 0x143
+pub const TYPE_AIRBRUSH: u32 = 0x144
+pub const TYPE_FINGER: u32 = 0x145
+pub const TYPE_MOUSE: u32 = 0x146
+pub const TYPE_LENS: u32 = 0x147
+pub const CAPABILITY_TILT: u32 = 1
+pub const CAPABILITY_PRESSURE: u32 = 2
+pub const CAPABILITY_DISTANCE: u32 = 3
+pub const CAPABILITY_ROTATION: u32 = 4
+pub const CAPABILITY_SLIDER: u32 = 5
+pub const CAPABILITY_WHEEL: u32 = 6
+pub const BUTTON_STATE_RELEASED: u32 = 0
+pub const BUTTON_STATE_PRESSED: u32 = 1
+pub const ERROR_ROLE: u32 = 0
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    SetCursor { serial: u32, surface: scoot.wire.Ref, hotspot_x: i32, hotspot_y: i32 }
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .SetCursor { serial: m.uint(body)?, surface: m.maybe(body, table, .WlSurface)?, hotspot_x: m.int(body)?, hotspot_y: m.int(body)? }
+        1 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_type(mut out: scoot.wire.Out, to: scoot.wire.To, tool_type: u32) {
+    out.begin(to.id, 0)
+    out.uint(tool_type)
+    out.end()
+}
+
+pub fn send_hardware_serial(mut out: scoot.wire.Out, to: scoot.wire.To, hardware_serial_hi: u32, hardware_serial_lo: u32) {
+    out.begin(to.id, 1)
+    out.uint(hardware_serial_hi)
+    out.uint(hardware_serial_lo)
+    out.end()
+}
+
+pub fn send_hardware_id_wacom(mut out: scoot.wire.Out, to: scoot.wire.To, hardware_id_hi: u32, hardware_id_lo: u32) {
+    out.begin(to.id, 2)
+    out.uint(hardware_id_hi)
+    out.uint(hardware_id_lo)
+    out.end()
+}
+
+pub fn send_capability(mut out: scoot.wire.Out, to: scoot.wire.To, capability: u32) {
+    out.begin(to.id, 3)
+    out.uint(capability)
+    out.end()
+}
+
+pub fn send_done(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 4)
+    out.end()
+}
+
+pub fn send_removed(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 5)
+    out.end()
+}
+
+pub fn send_proximity_in(mut out: scoot.wire.Out, to: scoot.wire.To, serial: u32, tablet: u32, surface: u32) {
+    out.begin(to.id, 6)
+    out.uint(serial)
+    out.uint(tablet)
+    out.uint(surface)
+    out.end()
+}
+
+pub fn send_proximity_out(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 7)
+    out.end()
+}
+
+pub fn send_down(mut out: scoot.wire.Out, to: scoot.wire.To, serial: u32) {
+    out.begin(to.id, 8)
+    out.uint(serial)
+    out.end()
+}
+
+pub fn send_up(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 9)
+    out.end()
+}
+
+pub fn send_motion(mut out: scoot.wire.Out, to: scoot.wire.To, x: i32, y: i32) {
+    out.begin(to.id, 10)
+    out.int(x)
+    out.int(y)
+    out.end()
+}
+
+pub fn send_pressure(mut out: scoot.wire.Out, to: scoot.wire.To, pressure: u32) {
+    out.begin(to.id, 11)
+    out.uint(pressure)
+    out.end()
+}
+
+pub fn send_distance(mut out: scoot.wire.Out, to: scoot.wire.To, distance: u32) {
+    out.begin(to.id, 12)
+    out.uint(distance)
+    out.end()
+}
+
+pub fn send_tilt(mut out: scoot.wire.Out, to: scoot.wire.To, tilt_x: i32, tilt_y: i32) {
+    out.begin(to.id, 13)
+    out.int(tilt_x)
+    out.int(tilt_y)
+    out.end()
+}
+
+pub fn send_rotation(mut out: scoot.wire.Out, to: scoot.wire.To, degrees: i32) {
+    out.begin(to.id, 14)
+    out.int(degrees)
+    out.end()
+}
+
+pub fn send_slider(mut out: scoot.wire.Out, to: scoot.wire.To, position: i32) {
+    out.begin(to.id, 15)
+    out.int(position)
+    out.end()
+}
+
+pub fn send_wheel(mut out: scoot.wire.Out, to: scoot.wire.To, degrees: i32, clicks: i32) {
+    out.begin(to.id, 16)
+    out.int(degrees)
+    out.int(clicks)
+    out.end()
+}
+
+pub fn send_button(mut out: scoot.wire.Out, to: scoot.wire.To, serial: u32, button: u32, state: u32) {
+    out.begin(to.id, 17)
+    out.uint(serial)
+    out.uint(button)
+    out.uint(state)
+    out.end()
+}
+
+pub fn send_frame(mut out: scoot.wire.Out, to: scoot.wire.To, time: u32) {
+    out.begin(to.id, 18)
+    out.uint(time)
+    out.end()
+}
+
+namespace scoot.zwp_tablet_v2
+
+pub const VERSION: u32 = 2
+pub const BUSTYPE_USB: u32 = 3
+pub const BUSTYPE_BLUETOOTH: u32 = 5
+pub const BUSTYPE_VIRTUAL: u32 = 6
+pub const BUSTYPE_SERIAL: u32 = 17
+pub const BUSTYPE_I2C: u32 = 24
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_name(mut out: scoot.wire.Out, to: scoot.wire.To, name: [u8]) {
+    out.begin(to.id, 0)
+    out.text(name)
+    out.end()
+}
+
+pub fn send_id(mut out: scoot.wire.Out, to: scoot.wire.To, vid: u32, pid: u32) {
+    out.begin(to.id, 1)
+    out.uint(vid)
+    out.uint(pid)
+    out.end()
+}
+
+pub fn send_path(mut out: scoot.wire.Out, to: scoot.wire.To, path: [u8]) {
+    out.begin(to.id, 2)
+    out.text(path)
+    out.end()
+}
+
+pub fn send_done(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 3)
+    out.end()
+}
+
+pub fn send_removed(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 4)
+    out.end()
+}
+
+pub fn send_bustype(mut out: scoot.wire.Out, to: scoot.wire.To, bustype: u32) {
+    if to.version < 2 { return }
+    out.begin(to.id, 5)
+    out.uint(bustype)
+    out.end()
+}
+
+namespace scoot.zwp_tablet_pad_ring_v2
+
+pub const VERSION: u32 = 2
+pub const SOURCE_FINGER: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    SetFeedback { description: scoot.wire.Span, serial: u32 }
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .SetFeedback { description: m.text(body)?, serial: m.uint(body)? }
+        1 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_source(mut out: scoot.wire.Out, to: scoot.wire.To, source: u32) {
+    out.begin(to.id, 0)
+    out.uint(source)
+    out.end()
+}
+
+pub fn send_angle(mut out: scoot.wire.Out, to: scoot.wire.To, degrees: i32) {
+    out.begin(to.id, 1)
+    out.int(degrees)
+    out.end()
+}
+
+pub fn send_stop(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 2)
+    out.end()
+}
+
+pub fn send_frame(mut out: scoot.wire.Out, to: scoot.wire.To, time: u32) {
+    out.begin(to.id, 3)
+    out.uint(time)
+    out.end()
+}
+
+namespace scoot.zwp_tablet_pad_strip_v2
+
+pub const VERSION: u32 = 2
+pub const SOURCE_FINGER: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    SetFeedback { description: scoot.wire.Span, serial: u32 }
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .SetFeedback { description: m.text(body)?, serial: m.uint(body)? }
+        1 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_source(mut out: scoot.wire.Out, to: scoot.wire.To, source: u32) {
+    out.begin(to.id, 0)
+    out.uint(source)
+    out.end()
+}
+
+pub fn send_position(mut out: scoot.wire.Out, to: scoot.wire.To, position: u32) {
+    out.begin(to.id, 1)
+    out.uint(position)
+    out.end()
+}
+
+pub fn send_stop(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 2)
+    out.end()
+}
+
+pub fn send_frame(mut out: scoot.wire.Out, to: scoot.wire.To, time: u32) {
+    out.begin(to.id, 3)
+    out.uint(time)
+    out.end()
+}
+
+namespace scoot.zwp_tablet_pad_group_v2
+
+pub const VERSION: u32 = 2
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_buttons(mut out: scoot.wire.Out, to: scoot.wire.To, buttons: [u32]) {
+    out.begin(to.id, 0)
+    out.words(buttons)
+    out.end()
+}
+
+pub fn send_ring(mut out: scoot.wire.Out, to: scoot.wire.To, ring: u32) {
+    out.begin(to.id, 1)
+    out.uint(ring)
+    out.end()
+}
+
+pub fn send_strip(mut out: scoot.wire.Out, to: scoot.wire.To, strip: u32) {
+    out.begin(to.id, 2)
+    out.uint(strip)
+    out.end()
+}
+
+pub fn send_modes(mut out: scoot.wire.Out, to: scoot.wire.To, modes: u32) {
+    out.begin(to.id, 3)
+    out.uint(modes)
+    out.end()
+}
+
+pub fn send_done(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 4)
+    out.end()
+}
+
+pub fn send_mode_switch(mut out: scoot.wire.Out, to: scoot.wire.To, time: u32, serial: u32, mode: u32) {
+    out.begin(to.id, 5)
+    out.uint(time)
+    out.uint(serial)
+    out.uint(mode)
+    out.end()
+}
+
+pub fn send_dial(mut out: scoot.wire.Out, to: scoot.wire.To, dial: u32) {
+    if to.version < 2 { return }
+    out.begin(to.id, 6)
+    out.uint(dial)
+    out.end()
+}
+
+namespace scoot.zwp_tablet_pad_v2
+
+pub const VERSION: u32 = 2
+pub const BUTTON_STATE_RELEASED: u32 = 0
+pub const BUTTON_STATE_PRESSED: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    SetFeedback { button: u32, description: scoot.wire.Span, serial: u32 }
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .SetFeedback { button: m.uint(body)?, description: m.text(body)?, serial: m.uint(body)? }
+        1 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_group(mut out: scoot.wire.Out, to: scoot.wire.To, pad_group: u32) {
+    out.begin(to.id, 0)
+    out.uint(pad_group)
+    out.end()
+}
+
+pub fn send_path(mut out: scoot.wire.Out, to: scoot.wire.To, path: [u8]) {
+    out.begin(to.id, 1)
+    out.text(path)
+    out.end()
+}
+
+pub fn send_buttons(mut out: scoot.wire.Out, to: scoot.wire.To, buttons: u32) {
+    out.begin(to.id, 2)
+    out.uint(buttons)
+    out.end()
+}
+
+pub fn send_done(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 3)
+    out.end()
+}
+
+pub fn send_button(mut out: scoot.wire.Out, to: scoot.wire.To, time: u32, button: u32, state: u32) {
+    out.begin(to.id, 4)
+    out.uint(time)
+    out.uint(button)
+    out.uint(state)
+    out.end()
+}
+
+pub fn send_enter(mut out: scoot.wire.Out, to: scoot.wire.To, serial: u32, tablet: u32, surface: u32) {
+    out.begin(to.id, 5)
+    out.uint(serial)
+    out.uint(tablet)
+    out.uint(surface)
+    out.end()
+}
+
+pub fn send_leave(mut out: scoot.wire.Out, to: scoot.wire.To, serial: u32, surface: u32) {
+    out.begin(to.id, 6)
+    out.uint(serial)
+    out.uint(surface)
+    out.end()
+}
+
+pub fn send_removed(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 7)
+    out.end()
+}
+
+namespace scoot.zwp_tablet_pad_dial_v2
+
+pub const VERSION: u32 = 2
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    SetFeedback { description: scoot.wire.Span, serial: u32 }
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .SetFeedback { description: m.text(body)?, serial: m.uint(body)? }
+        1 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_delta(mut out: scoot.wire.Out, to: scoot.wire.To, value120: i32) {
+    out.begin(to.id, 0)
+    out.int(value120)
+    out.end()
+}
+
+pub fn send_frame(mut out: scoot.wire.Out, to: scoot.wire.To, time: u32) {
+    out.begin(to.id, 1)
+    out.uint(time)
+    out.end()
+}

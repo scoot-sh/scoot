@@ -1,0 +1,78 @@
+// Made from xml/xdg-output-unstable-v1.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.zxdg_output_manager_v1
+
+pub const VERSION: u32 = 3
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    GetXdgOutput { id: u32, output: scoot.wire.Ref }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .GetXdgOutput { id: m.fresh(body, table)?, output: m.object(body, table, .WlOutput)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+namespace scoot.zxdg_output_v1
+
+pub const VERSION: u32 = 3
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_logical_position(mut out: scoot.wire.Out, to: scoot.wire.To, x: i32, y: i32) {
+    out.begin(to.id, 0)
+    out.int(x)
+    out.int(y)
+    out.end()
+}
+
+pub fn send_logical_size(mut out: scoot.wire.Out, to: scoot.wire.To, width: i32, height: i32) {
+    out.begin(to.id, 1)
+    out.int(width)
+    out.int(height)
+    out.end()
+}
+
+pub fn send_done(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 2)
+    out.end()
+}
+
+pub fn send_name(mut out: scoot.wire.Out, to: scoot.wire.To, name: [u8]) {
+    if to.version < 2 { return }
+    out.begin(to.id, 3)
+    out.text(name)
+    out.end()
+}
+
+pub fn send_description(mut out: scoot.wire.Out, to: scoot.wire.To, description: [u8]) {
+    if to.version < 2 { return }
+    out.begin(to.id, 4)
+    out.text(description)
+    out.end()
+}

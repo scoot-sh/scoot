@@ -1,0 +1,20 @@
+/// What PAM said while the locker waited for its answer.
+namespace scootlock.words
+
+/// The last two things PAM said of an attempt.
+pub struct Notes {
+    priv before: str = ""
+    priv last: str = ""
+}
+
+pub fn Notes.new() -> Notes { Notes {} }
+
+pub fn Notes.add(mut n: Notes, text: [u8]) {
+    let said = secret.words.message(text)
+    if said == "" { return }
+    n.before = n.last.clone()
+    n.last = said
+}
+
+/// Both together, or "".
+pub fn Notes.joined(n: Notes) -> str { if n.before == "" { n.last.clone() } else { "${n.before} ${n.last}" } }

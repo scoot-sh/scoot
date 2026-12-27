@@ -1,0 +1,45 @@
+/// The regions of a variable font: where along its axes a change counts, and how
+/// much. Advances, line heights and outlines are all varied by them.
+namespace scootui.draw.regions
+
+/// The most regions that one value may depend on.
+pub const MAX_REGIONS: u64 = 1024
+
+fn u16(d: [u8], at: u64) -> u64 { if at + 2 <= d.len() { std.bytes.load_u16_be(d, at).to_u64() } else { 0 } }
+
+fn u32(d: [u8], at: u64) -> u64 { if at + 4 <= d.len() { std.bytes.load_u32_be(d, at).to_u64() } else { 0 } }
+
+fn i16(d: [u8], at: u64) -> i64 { if at + 2 <= d.len() { std.bytes.load_i16_be(d, at).to_i64() } else { 0 } }
+
+/// How much each region of set `index` of the store at `store` counts at `coords`,
+/// into `out`; false when there is no such set.
+pub fn shares(d: [u8], store: u64, index: u64, coords: [i64], mut out: Vec<f32>) -> bool {
+    out.clear()
+    if index >= u16(d, store + 6) { return false }
+    let regions = store + u32(d, store + 2)
+    let set = store + u32(d, store + 8 + index * 4)
+    let count = u16(d, set + 4)
+    if count > MAX_REGIONS { return false }
+    for i in 0..count { out.push(share(d, regions, u16(d, set + 6 + i * 2), coords)) }
+    true
+}
+
+/// How much region `index` of the list at `regions` counts at `coords`, 0 to 1.
+pub fn share(d: [u8], regions: u64, index: u64, coords: [i64]) -> f32 {
+    let axes = u16(d, regions)
+    if index >= u16(d, regions + 2) { return 0.0 }
+    let whole: f32 = 1.0
+    for i in 0..coords.len() {
+        let at = regions + 4 + (index * axes + i) * 6
+        let part = tent(coords[i], i16(d, at), i16(d, at + 2), i16(d, at + 4))
+        if part == 0.0 { return 0.0 }
+        whole = whole * part
+    }
+    whole
+}
+
+priv fn tent(v: i64, start: i64, peak: i64, end: i64) -> f32 {
+    if start > peak || peak > end || start < 0 && end > 0 || peak == 0 || v == peak { return 1.0 }
+    if v <= start || v >= end { return 0.0 }
+    if v < peak { (v - start).to_f32() / (peak - start).to_f32() } else { (end - v).to_f32() / (end - peak).to_f32() }
+}

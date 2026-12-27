@@ -1,0 +1,42 @@
+# What compositor-words.pl runs its keys with.
+[layout]
+gap = 20
+column_widths = [0.3, 0.45, 0.8]
+default_column_width = 1
+
+[appearance]
+focus_ring_width = 6
+focus_ring_inactive_width = 2
+focus_ring_active_color = "#ff8800"
+focus_ring_inactive_color = "#2040c080"
+background_color = "#203040"
+
+[toast]
+position = "bottom-left"
+duration = 900
+volume = false
+
+[switcher]
+scope = "workspace"
+command = []
+
+[floating]
+auto = false
+
+[[window_rule]]
+match_app_id = "*t2"
+float = true
+size = [500, 333]
+
+[binds]
+"super+x" = "toggle-floating"
+"x" = "cycle-column-width"
+"F5" = { action = "set-column-width 0", repeat = true }
+"F6" = "switcher commit"
+"F7" = "focus-recent 1"
+"super+m" = "none"
+"scroll-down" = "focus-column right"
+"scroll-up" = { action = "cycle-column-width", repeat = true }
+
+[global_shortcuts]
+"a.b:one" = "F8"

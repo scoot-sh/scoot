@@ -1,0 +1,98 @@
+< mkdir -p me/data/scoot/user-looks/mine; printf 'schema = 1\nname = "mine"\nextends = "one"\n[terminal]\ncolors = ["#25222b", "#f0846c", "#a7c98a", "#f2b35c", "#a9a3ff", "#e0a3f0", "#8fd0c4", "#d8d6d0", "#605b68", "#f6a088", "#bddb9f", "#f7c77f", "#c2bdff", "#ecbaf7", "#a7e0d5", "#f7f5f0"]\n' > me/data/scoot/user-looks/mine/look.toml
+% notify-send
+% fc-match case "$2" in Inter) printf '/f/inter.ttf\nInter,Inter Display\n';; *) printf '/f/other.ttf\nOther\n';; esac
+% scootbar
+% foot [ "$1" != --version ] || echo 'foot version: 1.30.0'
+$ validate mine
+valid: mine
+! note: font `Mono` is not installed (fc-match resolves it to `Other`) (falling back)
+! note: font mono `Mono` is not installed: using another of the look's families (/f/inter.ttf) instead
+$ apply mine --no-toolkit
+applied: mine
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: font `Mono` is not installed (fc-match resolves it to `Other`) (falling back)
+! note: font mono `Mono` is not installed: using another of the look's families (/f/inter.ttf) instead
+! note: font ui `Inter`: /f/inter.ttf
+! note: font sans `Inter`: /f/inter.ttf
+! note: font mono `Mono`: /f/inter.ttf (fallback from the look's other families)
+! note: toolkit step off for this apply (--no-toolkit)
+! note: mako not reloaded: no `makoctl` on PATH
+! note: scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped
+! note: fcitx5 not reloaded: no `busctl` on PATH
+! note: wob not restarted: no `systemctl` on PATH
+! note: the look names no night temperature: nightlight left alone
+! note: foot: new terminals in a scoot session take the look's colors, font and padding (you have no foot.ini; a foot.ini of your own that includes `@/state/scoot/look/foot.ini` keeps the colors); running terminals keep their palette until restart
+! note: compositor not running: shadowed keys read from the config files, not the live session
+$ show mine
+mine — A look
+d
+polarity dark, origin user, source @/me/data/scoot/user-looks/mine
+palette: background #101014 foreground #f0f0f0 dim #a8a8b4 accent #ff8844 urgent #ff7777
+         surface #202028 hover #ff8844 focus #ff8844 border #a8a8b4 accent-fg #101014
+         selection #ff8844 selection-text #101014 match #ff8844
+fonts: Inter / Inter / Mono (10.5pt, popup 10.5pt, app 12pt, terminal 10.5pt)
+shape: radius 0 ring 2 inactive 2; opacity: bar 1 popups 1 terminal 1
+cursor: Mocu 24 accent #ff8844; icons Adwaita; night None
+wallpaper: none
+< sed 's/trial[^/]*/trial/; s/^\(notify.\{60\}\).*/\1/' told
+fc-match --format=%{file}
+%{family}
+ Inter
+fc-match --format=%{file}
+%{family}
+ Mono
+foot --version
+scootbar daemon --check --config @/tmp/scoot-look-trial/bar.toml
+foot --check-config --config @/tmp/scoot-look-trial/foot.ini
+foot --check-config --config @/tmp/scoot-look-trial/foot-default.ini
+fc-match --format=%{file}
+%{family}
+ Inter
+fc-match --format=%{file}
+%{family}
+ Mono
+foot --version
+scootbar daemon --check --config @/tmp/scoot-look-trial/bar.toml
+foot --check-config --config @/tmp/scoot-look-trial/foot.ini
+foot --check-config --config @/tmp/scoot-look-trial/foot-default.ini
+notify-send --app-name=scoot look: applied mine skipped: composito
+% foot if [ "$1" = --version ]; then echo 'foot version: 1.20.0'; else echo 'bad color' >&2; exit 1; fi
+$ validate mine
+! error: foot fragment refused by foot --check-config: bad color
+! note: font `Mono` is not installed (fc-match resolves it to `Other`) (falling back)
+! note: font mono `Mono` is not installed: using another of the look's families (/f/inter.ttf) instead
+! note: foot 1.20.0 predates the themed fragment (needs 1.26 for initial-color-theme and [colors-dark]/[colors-light]): rendered the legacy [colors] fragment
+! scoot: invalid: mine
+= 1
+% foot
+% scootbar echo 'no such key' >&2; exit 1
+$ validate mine --json
+{
+  "errors": [
+    "bar fragment refused by scootbar daemon --check: no such key"
+  ],
+  "notes": [
+    "font `Mono` is not installed (fc-match resolves it to `Other`) (falling back)",
+    "font mono `Mono` is not installed: using another of the look's families (/f/inter.ttf) instead"
+  ],
+  "target": "mine",
+  "valid": false,
+  "warnings": []
+}
+! scoot: invalid: mine
+= 1
+$ apply mine
+! scoot: cannot apply `mine`: bar fragment refused by scootbar daemon --check: no such key
+= 1
+$ current
+mine (generation 1)
+rendered: @/cache/scoot/rendered/mine-KEY
+shadowed keys: appearance.focus_ring_width
+% scootbar
+% fc-match exit 1
+$ validate mine
+! error: no usable font file was found: `Inter`, `Mono` are not installed and no fallback font file exists; install or reinstall DejaVu Sans (`fonts-dejavu-core` on Debian and Ubuntu, `dejavu-sans-fonts` on Fedora, `dejavu-fonts` on openSUSE, `ttf-dejavu` on Arch), or on NixOS set `fonts.packages = [ pkgs.dejavu_fonts ];` and `fonts.fontDir.enable = true;`
+! scoot: invalid: mine
+= 1

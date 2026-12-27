@@ -1,0 +1,83 @@
+/// What a surface is given to show and be touched on, made on the connection.
+namespace scootbar.link
+
+/// Binds the global popups come from, by the `name` it was offered under.
+pub fn Link.bind_shell(mut l: Link, name: u32) -> u32 { l.bind_as(name, b"xdg_wm_base", 1, .Pop(.Shell)) }
+
+/// Binds the global by which a surface has pieces, by the `name` it was offered under.
+pub fn Link.bind_pieces(mut l: Link, name: u32) -> u32 { l.bind_as(name, b"wl_subcompositor", 1, .Other) }
+
+/// Has `factory` make an object by request `opcode`, for `about` if that is one.
+pub fn Link.make(mut l: Link, factory: u32, opcode: u32, kind: Kind, owner: u32, about: u32) -> u32 {
+    let id = l.id(kind, owner)
+    l.wire.begin(factory, opcode)
+    l.wire.uint(id)
+    if about != 0 { l.wire.uint(about) }
+    l.wire.end()
+    id
+}
+
+/// Gives `surface` a region by request `opcode`, of `areas`.
+pub fn Link.region(mut l: Link, surface: u32, opcode: u32, areas: [scootbar.region.Area]) {
+    let id = l.make(l.compositor, 1, .Other, 0, 0)
+    for a in areas {
+        l.wire.begin(id, 1)
+        for side in [a.x, a.y, a.width, a.height] { l.wire.int(side) }
+        l.wire.end()
+    }
+    l.wire.begin(surface, opcode)
+    l.wire.uint(id)
+    l.wire.end()
+    l.drop(id, 0)
+}
+
+/// A `wl_buffer` of `width` by `height` pixels and its memory, in `format`: 0 has
+/// an alpha, 1 has none. No object, if there is no memory.
+pub fn Link.canvas(mut l: Link, kind: Kind, owner: u32, width: i64, height: i64, format: u32) -> (u32, scootkit.sys.Shared) needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+    let size = width * height * 4
+    let file = std.os.into_raw(scootkit.sys.memfd(size.to_u64()) catch { std.os.Errno { .. } => return (0, scootkit.sys.UNSHARED) })
+    let shared = scootkit.sys.Shared.map(file, size.to_u64()) ?? scootkit.sys.UNSHARED
+    if !shared.mapped() {
+        std.os.close_quiet(std.os.from_raw(file))
+        return (0, shared)
+    }
+    let (id, pool) = l.offer(file, kind, owner, width, height, format)
+    l.drop(pool, 1)
+    (id, shared)
+}
+
+/// The same with a file of its own to write to, for what is drawn once or twice:
+/// that costs less than mapping it, and a file cut short by the other end does no harm.
+/// It is empty: all of it is to be written before anything is sent. Its pool is the
+/// caller's to destroy, with the buffer: the compositor's word for that alone would wake us.
+pub fn Link.paper(mut l: Link, kind: Kind, owner: u32, width: i64, height: i64, format: u32) -> (u32, u32, i32) needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+    let file = std.os.into_raw(scootkit.sys.memfd(0) catch { std.os.Errno { .. } => return (0, 0, -1) })
+    let ours = try { std.os.Libc.fcntl(file, F_DUPFD_CLOEXEC, 3i32)? } catch { std.os.Errno { .. } => -1 }
+    if ours < 0 {
+        std.os.close_quiet(std.os.from_raw(file))
+        return (0, 0, -1)
+    }
+    let (id, pool) = l.offer(file, kind, owner, width, height, format)
+    (id, pool, ours)
+}
+
+const F_DUPFD_CLOEXEC: i32 = 1030
+
+/// Gives `file` away as a buffer; that and its pool.
+priv fn Link.offer(mut l: Link, file: i32, kind: Kind, owner: u32, width: i64, height: i64, format: u32) -> (u32, u32) {
+    let pool = l.id(.Other, 0)
+    l.wire.begin(l.shm, 0)
+    l.wire.uint(pool)
+    l.wire.int(width * height * 4)
+    l.wire.end_giving(move std.os.from_raw(file))
+    let id = l.id(kind, owner)
+    l.wire.begin(pool, 0)
+    l.wire.uint(id)
+    l.wire.uint(0)
+    l.wire.int(width)
+    l.wire.int(height)
+    l.wire.int(width * 4)
+    l.wire.uint(format)
+    l.wire.end()
+    (id, pool)
+}

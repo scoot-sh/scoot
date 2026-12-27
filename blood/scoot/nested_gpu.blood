@@ -1,0 +1,182 @@
+/// Frames that go to the host as the GPU drew them. The GPU is the host's own:
+/// it says which one it shows with, and that one is opened here.
+namespace scoot.nested
+
+/// One buffer: where the GPU draws, and what is asked of the host for it.
+@derive(Copy)
+struct Sheet { target: scoot_gl.Target, asked: u32 }
+
+/// The way to a host that takes them.
+pub struct Straight {
+    dmabuf: u32
+    feedback: u32
+    offer: scoot.offer.Offer = scoot.offer.Offer.new()
+    sheets: Vec<Sheet> = []
+    /// Asked for buffers of a size that is no more.
+    late: Vec<u32> = []
+    /// The host refused one.
+    refused: bool = false
+}
+
+/// Asks the host what it takes, and waits a second for that at most: frames can
+/// go through memory as well.
+fn Nested.ask_offer(mut n: Nested) needs { scootkit.sys.Sys, scoot.sys.Sys, std.os.Libc } fails { scootkit.wire.Lost } {
+    if n.dmabuf.version < 4 { return }
+    let s = Straight { dmabuf: n.fresh(), feedback: 0 }
+    n.bind(n.dmabuf.name, b"zwp_linux_dmabuf_v1", 4, s.dmabuf)
+    s.feedback = n.fresh()
+    n.answer(s.dmabuf, 2, s.feedback)
+    n.wire.keep()
+    n.wire.flush()?
+    let until = std.perf.now_ns() + 1_000_000_000
+    let waits = scootkit.sys.Waits.new()
+    while !s.offer.done {
+        let now = std.perf.now_ns()
+        if now >= until { break }
+        waits.clear()
+        let _ = waits.add(n.wire.socket, 1)
+        waits.wait(((until - now) / 1_000_000 + 1).to_i32())
+        if waits.ready(0) == 0 { continue }
+        n.wire.fill()?
+        while n.wire.next()? is .Some(e) {
+            if e.object != s.feedback { if n.hear(e)? is .Some(i) { n.early.push(i) }; continue }
+            if e.opcode != 1 { s.offer.hear(e.opcode, n.wire.bytes(e, 0), scoot_gl.SOLID); continue }
+            let (fd, size) = (n.wire.descriptor(), n.wire.word(e, 0).to_u64())
+            if fd < 0 || size > scoot.offer.MOST { continue }
+            let table = Vec.zeroed_u8(size)
+            if scoot.sys.read_at(fd, mut table, 0) { s.offer.hear(1, table, scoot_gl.SOLID) }
+            scoot.sys.close(fd)
+        }
+    }
+    // Keymaps come with one too, and nobody reads those.
+    n.wire.keep(false)
+    while true { let fd = n.wire.descriptor(); if fd < 0 { break }; scoot.sys.close(fd) }
+    n.wire.call(s.feedback, 0)
+    n.straight = .Some(s)
+}
+
+/// The files to try for the GPU that the host shows with: itself, then the
+/// other file of the same card, as some make buffers only on one of them.
+pub fn Nested.cards(n: Nested) -> Vec<str> needs { std.sys.Fs } {
+    let .Some(s) = n.straight else { return [] }
+    if s.offer.layouts.is_empty() { return [] }
+    let all: Vec<str> = []
+    let folder = "/sys/dev/char/${scoot.offer.spelled(s.offer.device)}"
+    if scoot.offer.node(std.sys.Fs.read_text("${folder}/uevent") ?? "") is .Some(path) { all.push(path) }
+    for entry in std.sys.Fs.list("${folder}/device/drm") ?? [] {
+        let name = entry.name
+        let path = "/dev/dri/${name}"
+        if (name.starts_with("card") || name.starts_with("renderD")) && !all.contains(path) { all.push(path) }
+    }
+    all
+}
+
+/// Whether `g` makes buffers that this host says it takes.
+pub fn Nested.suits(n: Nested, mut g: scoot.glass.Gpu) -> bool needs { scoot_gl.Driver, std.os.Libc } {
+    let .Some(s) = n.straight else { return false }
+    let .Some((made, target, fd)) = sheet(s.offer.layouts, 64, 64, mut g) else { return false }
+    scoot.sys.close(fd)
+    g.glass.untarget(target)
+    true
+}
+
+/// A buffer in a layout that both know, its memory's descriptor for the caller
+/// to close.
+priv fn sheet(offered: Vec<u64>, w: i64, h: i64, mut g: scoot.glass.Gpu) -> Option<(scoot_gl.Slab, scoot_gl.Target, i32)> needs { scoot_gl.Driver, std.os.Libc } {
+    let .Some(m) = g.maker.take() else { return .None }
+    let out: Option<(scoot_gl.Slab, scoot_gl.Target, i32)> = .None
+    for layouts in scoot.planes.ladder(offered, g.glass.drawable(scoot_gl.SOLID)) {
+        // The driver's own choice would have no name for the host.
+        if layouts.is_empty() { continue }
+        let .Some(s) = m.make(w, h, layouts) else { continue }
+        let fd = if offered.contains(s.modifier) { m.descriptor(s) } else { -1 }
+        let planes: Vec<(i32, u32, u32)> = []
+        for i in 0..s.n { planes.push((fd, s.parts[i].offset, s.parts[i].stride)) }
+        let target: Option<scoot_gl.Target> = if fd >= 0 { g.glass.target(scoot_gl.Picture { code: scoot_gl.SOLID, modifier: s.modifier, w, h, planes }) } else { .None }
+        m.free(s)
+        if target is .Some(t) { out = .Some((s, t, fd)); break }
+        if fd >= 0 { scoot.sys.close(fd) }
+    }
+    g.maker = .Some(m)
+    out
+}
+
+/// As `build`, with buffers of the GPU's. False when it makes none; there are
+/// those of before then.
+pub fn Nested.build_straight(mut n: Nested, width: i64, height: i64, mut g: scoot.glass.Gpu) -> bool needs { scootkit.sys.Sys, std.os.Libc, scoot_gl.Driver } fails { scootkit.wire.Lost } {
+    let .Some(s) = n.straight.take() else { return false }
+    let made: Vec<(scoot_gl.Slab, scoot_gl.Target, i32)> = []
+    for _ in 0..BUFFERS { if sheet(s.offer.layouts, width, height, mut g) is .Some(x) { made.push(x) } }
+    if made.len() != BUFFERS {
+        for x in made { scoot.sys.close(x.2); g.glass.untarget(x.1) }
+        n.straight = .Some(s)
+        return false
+    }
+    s.leave(mut g)
+    n.drop_buffers()
+    for (slab, target, fd) in made {
+        let asked = n.fresh()
+        n.answer(s.dmabuf, 1, asked)
+        let lost = ""
+        for i in 0..slab.n {
+            n.wire.begin(asked, 1)
+            n.wire.uint(i.to_u32())
+            n.wire.uint(slab.parts[i].offset)
+            n.wire.uint(slab.parts[i].stride)
+            n.wire.uint((slab.modifier >> 32).to_u32())
+            n.wire.uint((slab.modifier & 0xffff_ffff).to_u32())
+            if lost.is_empty() { lost = try { n.wire.end_with(fd)?; "" } catch { scootkit.wire.Lost { why } => why } }
+        }
+        scoot.sys.close(fd)
+        s.sheets.push(Sheet { target, asked })
+        if !lost.is_empty() { n.straight = .Some(s); fail scootkit.wire.Lost { why: lost } }
+        n.wire.begin(asked, 2)
+        n.wire.int(width)
+        n.wire.int(height)
+        n.wire.uint(scoot_gl.SOLID)
+        n.wire.uint(0)
+        n.wire.end()
+    }
+    n.straight = .Some(s)
+    n.window.became(width, height)
+    true
+}
+
+/// The buffers go; what the host still answers for them is thrown away.
+priv fn Straight.leave(mut s: Straight, mut g: scoot.glass.Gpu) needs { scoot_gl.Driver } {
+    for x in s.sheets { g.glass.untarget(x.target); if x.asked != 0 { s.late.push(x.asked) } }
+    s.sheets.clear()
+}
+
+/// Frames go through memory from now on.
+pub fn Nested.leave_gpu(mut n: Nested, mut g: scoot.glass.Gpu) needs { scoot_gl.Driver } {
+    let .Some(s) = n.straight.take() else { return }
+    s.leave(mut g)
+    s.offer.layouts.clear()
+    s.refused = false
+    n.straight = .Some(s)
+}
+
+/// Where the GPU draws for buffer `i`; `.None` when that one is memory.
+pub fn Nested.target(n: Nested, i: u64) -> Option<scoot_gl.Target> { if n.straight is .Some(s) && i < s.sheets.len() { .Some(s.sheets[i].target) } else { .None } }
+
+pub fn Nested.is_straight(n: Nested) -> bool { n.straight is .Some(s) && !s.sheets.is_empty() }
+
+pub fn Nested.is_refused(n: Nested) -> bool { n.straight is .Some(s) && s.refused }
+
+/// The host's answer to a buffer that it was asked to take.
+fn Nested.answered(mut n: Nested, e: scootkit.wire.Event) -> Option<scoot.input.Input> {
+    let .Some(s) = n.straight.take() else { return .None }
+    let news: Option<scoot.input.Input> = .None
+    if s.late.find_index({ x => x == e.object }) is .Some(k) {
+        let _ = s.late.try_remove(k)
+        if e.opcode == 0 { n.wire.call(n.wire.word(e, 0), 0) }
+        n.wire.call(e.object, 0)
+    } else if s.sheets.find_index({ x => x.asked == e.object }) is .Some(i) {
+        s.sheets[i].asked = 0
+        n.wire.call(e.object, 0)
+        if e.opcode == 0 { n.buffers[i] = n.wire.word(e, 0); news = .Some(.Returned { buffer: i }) } else { s.refused = true }
+    }
+    n.straight = .Some(s)
+    news
+}

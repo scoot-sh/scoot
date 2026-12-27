@@ -1,0 +1,239 @@
+namespace scoot.sys
+
+/// A connection whose last close waits until `reader` reads or goes: a file that takes very
+/// long to close, without a disk that somebody plays (`bench/hostile/stuck-files.py` has one).
+struct Lingering { fd: i32, reader: i32 }
+
+fn lingering() -> Lingering needs { Sys, scootkit.proc.Grab, std.os.Libc, std.sys.Net } fails { std.os.Errno } {
+    let door = std.os.tcp_listen(0x7f00_0001, 0, 1)?
+    defer std.os.close_quiet(door)
+    let fd = std.os.into_raw(std.os.tcp_connect(0x7f00_0001, std.sys.Net.local_port(door) catch { std.sys.IoError { .. } => 0 }, .None)?)
+    let reader = std.os.into_raw(std.os.accept(door)?)
+    // SOL_SOCKET, SO_LINGER: on, for 30 s, which is more than any test here lets pass.
+    let _ = scootkit.proc.Grab.setsockopt(fd, 1, 13, [1u8, 0, 0, 0, 30, 0, 0, 0], 8)?
+    std.os.fcntl_nonblocking(fd, true)?
+    let much = Vec.zeroed_u8(1 << 20)
+    while (std.os.Libc.write(fd, much) ?? 0) > 0 {}
+    Lingering { fd, reader }
+}
+
+fn pipe() -> (i32, i32) needs { scootkit.sys.Sys } fails { std.os.Errno } {
+    let ends: [u8; 8] = [0; 8]
+    let _ = scootkit.sys.Sys.pipe2(mut ends, 0x80000)?
+    (std.bytes.load_u32_le(ends, 0).to_i32(), std.bytes.load_u32_le(ends, 4).to_i32())
+}
+
+fn nap() needs { Sys } { let none: [u8; 8] = [0; 8]; let _ = Sys.poll(mut none, 0, 1) ?? 0 }
+
+/// Sends `bytes` with all of `files`; false when it did not go. 1 has the last byte be urgent.
+fn hand(socket: i32, bytes: [u8], files: [i32], how: i32 = 0) -> bool needs { Sys } {
+    let n = 16 + files.len() * 4
+    let control = Vec.zeroed_u8((n + 7) / 8 * 8)
+    control.put_u64_le(0, n)
+    control.put_u32_le(8, 1)
+    control.put_u32_le(12, 1)
+    for i in 0..files.len() { control.put_u32_le(16 + i * 4, files[i].to_u32()) }
+    let iov = Vec.zeroed_u8(16)
+    iov.put_u64_le(0, address_of(bytes))
+    iov.put_u64_le(8, bytes.len())
+    let header = Vec.zeroed_u8(56)
+    header.put_u64_le(16, address_of(iov))
+    header.put_u64_le(24, 1)
+    header.put_u64_le(32, address_of(control))
+    header.put_u64_le(40, control.len())
+    let sent = Sys.sendmsg(socket, header, 0x4040 | how) ?? -1
+    // All of it was still there.
+    sent > 0 && control.len() + iov.len() > 0
+}
+
+/// Whether all is closed, as soon as it is; false when it still is not after half a minute.
+fn Closer.ends(mut c: Closer) -> bool needs { Sys, scootkit.sys.Sys, std.os.Libc } {
+    let from = std.perf.now_ns()
+    while std.perf.now_ns() - from < 30_000_000_000 {
+        c.mind()
+        if c.late == 0 { return true }
+        // Each that is closed ends the wait. Else it looks again: the last helper may have been leaving when one came.
+        let fds = std.os.poll_batch(c.done, 1)
+        let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 50) ?? 0
+    }
+    false
+}
+
+fn is_open(fd: i32) -> bool needs { Sys } { (Sys.fcntl(fd, 1, 0) ?? -1) >= 0 }
+
+test "what takes long to close is closed by few others, and what does not at once" {
+    provide { std.sys.Host, Sys, Mine, scootkit.sys.Sys, scootkit.proc.Grab, std.os.Libc } {
+        let c = Closer.new()
+        let from = std.perf.now_ns()
+        // Memory, a pipe and a file on this machine's disk need no helper.
+        let (one, two) = pipe()?
+        let disk = std.os.into_raw(std.os.open("/proc/self/exe", std.os.O_RDONLY, 0)?)
+        for fd in [sealed_not(4096)?, one, two] { c.take(fd); assert !is_open(fd) && c.late == 0 }
+        c.take(disk)
+        assert c.ends()
+        let all: Vec<Lingering> = []
+        for i in 0u64..6 {
+            let x = lingering()?
+            c.take(x.fd)
+            // The one before may just have been leaving.
+            for _ in 0..2000 { c.mind(); if c.hands.len() == std.num.min(i + 1, 4) { break }; nap() }
+            assert c.late == i + 1 && c.hands.len() == std.num.min(i + 1, 4)
+            all.push(x)
+        }
+        assert std.perf.now_ns() - from < 5_000_000_000
+        // Their readers go, and so does everything.
+        for x in all { close(x.reader) }
+        assert c.ends()
+        for x in all { assert !is_open(x.fd) }
+        c.leave()
+        assert c.hands.is_empty()
+    }
+}
+
+test "who hands over too much that does not close is one too many, until it is closed" {
+    provide { std.sys.Host, Sys, Mine, scootkit.sys.Sys, scootkit.proc.Grab, std.os.Libc } {
+        let c = Closer.new()
+        let all: Vec<Lingering> = []
+        for _ in 0..HANDS { let x = lingering()?; c.take(x.fd); all.push(x) }
+        let n = HANDS
+        while n < MOST_LATE { assert !c.is_full(); c.take(std.os.into_raw(std.os.open("/dev/null", std.os.O_RDONLY, 0)?)); n += 1 }
+        assert c.is_full() && c.hands.len() == HANDS
+        for x in all { close(x.reader) }
+        assert c.ends() && !c.is_full()
+        c.leave()
+    }
+}
+
+test "at the end nobody waits for what does not close" {
+    provide { std.sys.Host, Sys, Mine, scootkit.sys.Sys, scootkit.proc.Grab, std.os.Libc } {
+        let c = Closer.new()
+        let x = lingering()?
+        c.take(x.fd)
+        let from = std.perf.now_ns()
+        c.leave()
+        assert std.perf.now_ns() - from < 1_000_000_000 && c.hands.len() == 1
+        // Its helper goes too, though the reader never reads.
+        let gone = false
+        for _ in 0..2000 { if ended(c.hands[0], 1) != 0 { gone = true; break }; nap() }
+        assert gone
+        close(x.reader)
+    }
+}
+
+test "only what cannot keep us waiting is read or written" {
+    provide { std.sys.Host, Sys, Mine, scootkit.sys.Sys, scootkit.proc.Grab, std.os.Libc } {
+        let (one, two) = pipe()?
+        let (three, four) = pair()?
+        let map = sealed_not(4096)?
+        for fd in [one, two, three, four, map] { assert is_prompt(fd); close(fd) }
+        for path in ["/dev/zero", "/proc/self/maps"] {
+            let fd = std.os.into_raw(std.os.open(path, std.os.O_RDONLY, 0)?)
+            assert !is_prompt(fd) && !is_at_hand(fd)
+            close(fd)
+        }
+        let x = lingering()?
+        assert !ends_at_once(x.fd)
+        close(x.reader)
+        close(x.fd)
+    }
+}
+
+test "of many files in one turn only the first are looked at" {
+    provide { std.sys.Host, Sys, Mine, scootkit.sys.Sys, std.os.Libc } {
+        let c = Closer.new()
+        for i in 0..MOST_ASKED + 1 {
+            c.take(std.os.into_raw(std.os.open("/proc/self/exe", std.os.O_RDONLY, 0)?))
+            assert c.late == i / MOST_ASKED
+        }
+        assert c.ends() && c.asked == 0
+        c.leave()
+    }
+}
+
+test "what no helper can be told of is kept until one can" {
+    provide { std.sys.Host, Sys, Mine, scootkit.sys.Sys, std.os.Libc } {
+        let c = Closer { work: Mine.closer().raw() }
+        let null = std.os.into_raw(std.os.open("/dev/null", std.os.O_RDONLY, 0)?)
+        // Not a descriptor more.
+        let had = scootkit.sys.have_files(1)
+        c.take(null)
+        let _ = scootkit.sys.have_files(had)
+        assert c.late == 1 && c.untold == [null] && c.hands.is_empty() && c.unsure
+        assert c.ends() && c.untold.is_empty() && !is_open(null)
+        c.leave()
+    }
+}
+
+test "a listener that somebody waits at is closed by a helper" {
+    provide { std.sys.Host, Sys, Mine, scootkit.sys.Sys, std.os.Libc } {
+        let c = Closer.new()
+        for waits in [false, true] {
+            let door = std.os.tcp_listen(0x7f00_0001, 0, 1)?
+            let port = std.sys.Net.local_port(door) catch { std.sys.IoError { .. } => 0 }
+            let fd = std.os.into_raw(door)
+            let who = if waits { std.os.into_raw(std.os.tcp_connect(0x7f00_0001, port, .None)?) } else { -1 }
+            c.hand_on(fd)
+            assert c.hands.is_empty() != waits
+            assert c.ends() && !is_open(fd)
+            close(who)
+        }
+        c.leave()
+    }
+}
+
+test "a helper whose scoot has ended already closes nothing" {
+    provide { std.sys.Host, Sys, Hand, scootkit.sys.Sys, std.os.Libc } {
+        let null = std.os.into_raw(std.os.open("/dev/null", std.os.O_RDONLY, 0)?)
+        let (orders, to) = pipe()?
+        let done = Sys.eventfd(0, 0x80800)?
+        std.os.fcntl_nonblocking(orders, true)?
+        let which: [u8; 4] = [0; 4]
+        std.bytes.store_u32_le_slice(mut which, 0, null.to_u32())
+        assert std.os.Libc.write(to, which)? == 4
+        let ends = orders.to_u64() | done.to_u64() << 21
+        let whose = Hand.getppid().to_u64()
+        assert close_files(ends | (whose + 1) << 42) == 0 && is_open(null)
+        assert close_files(ends | whose << 42) == 0 && !is_open(null)
+        for fd in [orders, to, done] { close(fd) }
+    }
+}
+
+test "a file that comes with an urgent byte is taken like any other" {
+    provide { std.sys.Host, Sys, Mine, scootkit.sys.Sys, std.os.Libc } {
+        let null = std.os.into_raw(std.os.open("/dev/null", std.os.O_RDONLY, 0)?)
+        let (ours, theirs) = pair()?
+        take_in_turn(ours)
+        assert hand(theirs, b"ab", [null], 1)
+        let (m, into, fds): (Message, Vec<u8>, Vec<i32>) = (Message.new(), Vec.zeroed_u8(9), [])
+        let n: u64 = 0
+        while n < 2 { n += m.receive(ours, mut into.slice_mut(n, 9), mut fds)? }
+        assert into[..2] == b"ab" && fds.len() == 1
+        close(scoot.wire.number(fds[0]))
+        close(ours)
+        close(theirs)
+        // Nor is one missed that nobody read.
+        let (ours, theirs) = pair()?
+        let c = Closer.new()
+        assert hand(theirs, b"c", [null], 1)
+        c.hang_up(ours)
+        assert c.hands.len() == 1 && c.ends() && !is_open(ours)
+        c.leave()
+        close(theirs)
+        close(null)
+    }
+}
+
+test "what does not fit on the way to the helpers waits its turn" {
+    provide { std.sys.Host, Sys, Mine, scootkit.sys.Sys, std.os.Libc } {
+        let c = Closer.new()
+        // Numbers of nothing, until no more go.
+        let nothing: Vec<u8> = Vec.zeroed_u8(4096)
+        for i in 0..4096u64 { nothing[i] = 0xff }
+        while (std.os.Libc.write(c.to, nothing) ?? 0) > 0 { c.late += 1024 }
+        let null = std.os.into_raw(std.os.open("/dev/null", std.os.O_RDONLY, 0)?)
+        c.take(null)
+        assert c.untold == [null] && c.unsure
+        assert c.ends() && !is_open(null)
+        c.leave()
+    }
+}

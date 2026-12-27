@@ -1,0 +1,56 @@
+/// The settings for shapes, shadows and colors, and what they may not say.
+namespace scootbar.config
+
+test "shapes, shadows and colors of states land where they should" {
+    let l = parse(std.bytes.of_str("""
+        [effects]
+        shadow = "glow"
+        [bar]
+        spacing = 4
+        separator = 3
+        shape = "island"
+        chrome = "chips"
+        shadow = "soft"
+        fill = "gradient"
+        popup-radius = 3
+        tooltip-delay = 0
+        [colors]
+        state-hover = "#01020304"
+        state-pressed = "#010203"
+        hairline = "#0a0B0cFf"
+        [workspaces]
+        display = "dots"
+        pill-shape = "underline"
+        active-color = "#111111"
+        inactive-color = "#222222"
+        """))?.look
+    // Said twice, the effects table has it, wherever it stands.
+    assert l.shadow == .Glow && l.slope && l.form == .Island && l.dress == .Chips && l.separator == 3 && l.dots && l.pill == .Underline
+    assert l.active is .Some(a) && a.r == 0x11 && l.inactive is .Some(b) && b.r == 0x22
+    assert l.state.hover is .Some(h) && h.alpha == 4 && h.color.b == 3 && l.state.pressed is .Some(p) && p.alpha == 255 && l.state.hairline is .Some(e) && e.alpha == 255 && e.color.g == 11
+    assert l.state.selected is .None && l.state.any()
+}
+
+test "a mark stands between two modules of a section" {
+    let c = parse(std.bytes.of_str("left = ['clock', '|', 'volume', 'battery']\nright = ['tray', 'media']"))?
+    let marks = ""
+    for p in c.places { marks.push(if p.marked { "|" } else { "." }) }
+    // With no mark at all, a line may stand in every gap.
+    assert marks == ".|..|"
+    for (list, why) in [("['|', 'clock']", "no module before it"), ("['clock', '|']", "no module after it"), ("['clock', '|', '|', 'volume']", "two `|` marks"), ("['|']", "no module before it")] {
+        let said = why_not("center = ${list}")
+        assert said.starts_with("'center'") && said.contains(why)
+    }
+}
+
+test "what no two settings may say together" {
+    let cases: [(str, str); 11] = [
+        ("[bar]\nspacing = 2\nseparator = 3", "bar.separator"), ("[bar]\nshape = 'round'", "bar.shape"), ("[bar]\nchrome = 1", "bar.chrome"),
+        ("[effects]\nglow = true", "effects.glow"), ("[workspaces]\npill-shape = 'pill'\npill-radius = 3", "workspaces.pill-radius"),
+        ("[workspaces]\npill-radius = 3\npill-shape = 'underline'", "workspaces.pill-radius"), ("[workspaces]\npill-shape = 'rect'\ndisc = true", "workspaces.disc"),
+        ("[workspaces]\ndisplay = 'dots'\ndisc = true", "workspaces.disc"), ("[colors]\nstate-hover = '#0102030'", "colors.state-hover"), ("[colors]\nhover = '#01020304'", "colors.hover"),
+        ("[bar]\ntooltip-delay = -1", "bar.tooltip-delay"),
+    ]
+    for (text, key) in cases { assert why_not(text).starts_with("'${key}'") }
+    assert why_not("[workspaces]\ndisplay = 'dots'\ndisc = false\npill-shape = 'pill'") == ""
+}

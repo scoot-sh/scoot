@@ -1,0 +1,104 @@
+/// Where all of the gallery is, in the app's own pixels: what is painted, what a
+/// click hits and what an agent is told all come from here. Every column is as
+/// high as the one in focus, so the pane has no empty end.
+namespace scootlaunch.looks
+
+pub const GAP: i64 = 12
+pub const PAD: i64 = 16
+pub const HEAD: i64 = 32
+priv const UNDER_HEAD: i64 = 12
+pub const INSET: i64 = 6
+priv const LEAST: i64 = 176
+priv const MOST: i64 = 264
+pub const NAME: i64 = 20
+pub const LINE: i64 = 16
+pub const WORD_LINES: i64 = 2
+pub const ROW: i64 = 36
+priv const ROW_GAP: i64 = 4
+pub const ROWS: i64 = 3
+pub const MINI_W: i64 = 48
+pub const MINI_H: i64 = 27
+
+/// What it is laid out for.
+@derive(Copy)
+pub struct Room {
+    pub width: i64
+    /// The output's shape, in any measure.
+    pub wide: i64 = 16
+    pub high: i64 = 9
+    pub most: i64
+    pub shown: i64
+    pub focus: i64
+    pub walls: i64
+    pub wall: i64
+}
+
+@derive(Copy, Eq)
+pub struct Place {
+    pub width: i64
+    pub height: i64
+    pub column: i64
+    pub tall: i64
+    pub thumb_w: i64
+    pub thumb_h: i64
+    /// Rows of wallpapers.
+    pub rows: i64
+    /// Where the first column begins, left of the pane when scrolled.
+    pub left: i64
+    pub top: i64
+    /// The first wallpaper that the column in focus shows.
+    pub first: i64
+}
+
+priv fn column_height(thumb: i64, rows: i64) -> i64 { INSET + thumb + 8 + NAME + 4 + WORD_LINES * LINE + 8 + (if rows == 0 { 0 } else { rows * (ROW + ROW_GAP) - ROW_GAP }) + INSET }
+
+pub fn Place.new(r: Room) -> Place {
+    let width = std.num.max(r.width, 2 * PAD + LEAST)
+    let column = std.num.clamp(width * 135 / 1000, LEAST, MOST)
+    let thumb_w = column - 2 * INSET
+    let (w, h): (i64, i64) = if r.wide <= 0 || r.high <= 0 { (16, 9) } else { (r.wide, r.high) }
+    // Of an odd output it is no sliver and no tower.
+    let thumb_h = std.num.clamp((thumb_w * h + w / 2) / w, thumb_w * 2 / 5, thumb_w)
+    let around = 2 * PAD + HEAD + UNDER_HEAD
+    let rows = std.num.min(ROWS, r.walls)
+    while rows > 1 && around + column_height(thumb_h, rows) > r.most { rows -= 1 }
+    let tall = column_height(thumb_h, rows)
+    let (inner, step) = (width - 2 * PAD, column + GAP)
+    let all = if r.shown == 0 { 0 } else { r.shown * step - GAP }
+    let off = if all <= inner { (inner - all) / 2 } else { 0 - std.num.clamp(std.num.min(r.focus, r.shown - 1) * step + column / 2 - inner / 2, 0, all - inner) }
+    let first = if rows == 0 { 0 } else { std.num.clamp(r.wall - rows / 2, 0, r.walls - rows) }
+    Place { width, height: around + tall, column, tall, thumb_w, thumb_h, rows, left: PAD + off, top: PAD + HEAD + UNDER_HEAD, first }
+}
+
+pub fn Place.column_x(p: Place, i: i64) -> i64 { p.left + i * (p.column + GAP) }
+
+/// As much of a box as is between the pane's sides; NONE when nothing is.
+priv fn Place.seen(p: Place, x: i64, y: i64, w: i64, h: i64) -> scootui.draw.geom.Rect {
+    let (from, to) = (std.num.max(x, PAD), std.num.min(x + w, p.width - PAD))
+    if to > from { scootui.draw.geom.Rect { x: from, y, w: to - from, h } } else { scootui.draw.geom.NONE }
+}
+
+pub fn Place.card(p: Place, i: i64) -> scootui.draw.geom.Rect { p.seen(p.column_x(i), p.top, p.column, p.tall) }
+
+pub fn Place.name_y(p: Place) -> i64 { p.top + INSET + p.thumb_h + 8 }
+pub fn Place.words_y(p: Place) -> i64 { p.name_y() + NAME + 4 }
+pub fn Place.row_y(p: Place, r: i64) -> i64 { p.words_y() + WORD_LINES * LINE + 8 + r * (ROW + ROW_GAP) }
+
+/// Wallpaper `k` in column `i`, which shows them from `first` on.
+pub fn Place.row(p: Place, i: i64, first: i64, k: i64) -> scootui.draw.geom.Rect {
+    if k < first || k >= first + p.rows { return scootui.draw.geom.NONE }
+    p.seen(p.column_x(i) + INSET, p.row_y(k - first), p.column - 2 * INSET, ROW)
+}
+
+pub fn Place.field(p: Place) -> scootui.draw.geom.Rect { scootui.draw.geom.Rect { x: PAD + 124, y: PAD + 1, w: std.num.min(240, std.num.max(p.width - 2 * PAD - 124, 0)), h: 30 } }
+
+/// The column at a point of the pane, and its wallpaper if one is there.
+pub fn Place.hit(p: Place, x: i64, y: i64, shown: i64, focus: i64) -> Option<(i64, Option<i64>)> {
+    for i in 0..shown {
+        if !p.card(i).holds(x, y) { continue }
+        let first = if i == focus { p.first } else { 0 }
+        for k in first..first + p.rows { if p.row(i, first, k).holds(x, y) { return .Some((i, .Some(k))) } }
+        return .Some((i, .None))
+    }
+    .None
+}

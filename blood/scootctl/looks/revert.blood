@@ -1,0 +1,141 @@
+/// The end of a trial: what `apply --for` left behind to go back.
+namespace looks
+
+/// How often a change that is under way is waited for, and for how long.
+const TRIES: u64 = 12
+const BETWEEN: i64 = 5
+
+pub enum Went { Back { name: Option<str> }, Overtaken }
+
+/// Whether the trial that began with this change is still on.
+priv fn still_on(state: str, since: u64) -> Option<Pending> needs { std.sys.Fs } fails { scootctl.Failed } {
+    let on = match read_pending(state) {
+        .Missing => return .None
+        .Broken { why } => {
+            forget(state, scoot_look.PREVIEW)
+            fail no("the pending preview is corrupt (${why}): dropped")
+        }
+        .Present { pending, .. } => pending
+    }
+    if on.since != since { return .None }
+    match scoot_look.read_record(state) {
+        .Broken { why } => fail no("cannot revert the preview: the recorded choice is corrupt (${why})")
+        .Present { record } if record.generation == since => .Some(on)
+        _ => {
+            forget(state, scoot_look.PREVIEW)
+            .None
+        }
+    }
+}
+
+/// Forgets the trial that began with this change and will not end by itself. One
+/// that began since then keeps its mark; if the folder is never free, this one
+/// does too, for `--keep` or the next change.
+fn forget_trial(state: str, since: u64) needs { std.sys.Fs, std.sys.Clock } {
+    let lock = hold_state(state) catch { _ => return }
+    if read_pending(state) is .Present { pending, .. } && pending.since == since { forget(state, scoot_look.PREVIEW) }
+    lock.release()
+}
+
+/// Goes back once. One hold covers it, from the look whether the trial is still
+/// on to its end, so that who keeps the look or chooses another is heard before
+/// or after, never between.
+fn go_back_once(c: scoot_look.Catalog, at: Desk, since: u64) -> Went needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, Helpers, Peers } fails { scootctl.Failed, Busy } {
+    let lock = try { hold_state(at.state)? } catch { Busy { why } => fail Busy { why: "cannot lock the state dir: ${why}" }, _ => ? }
+    let went: Result<Went, str> = try { .Ok(go_back_held(c, at, since)?) } catch { scootctl.Failed { why } => .Err(why) }
+    lock.release()
+    match went { .Ok(w) => w.clone(), .Err(why) => fail no(why.clone()) }
+}
+
+priv fn go_back_held(c: scoot_look.Catalog, at: Desk, since: u64) -> Went needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, Helpers, Peers } fails { scootctl.Failed } {
+    let .Some(on) = still_on(at.state, since)? else { return .Overtaken }
+    let .Some(name) = on.back_to else {
+        let bad = end_look(at)
+        if bad != "" { fail no(bad) }
+        forget(at.state, scoot_look.PREVIEW)
+        return .Back { name: .None }
+    }
+    let paper = if on.wallpaper is .Some(from) { Paper.From { name: from.clone() } } else { Paper.Own }
+    // The change itself ends the trial that was on.
+    try { let _ = apply_held(c, name, Wish { paper, since: .Some(since) }, at)? } catch {
+        Overtaken { .. } => return .Overtaken
+        Undone { why, back_to, wrong } => fail no("the preview could not revert: ${Undone { why, back_to, wrong }.text()}")
+        scootctl.Failed { why } => fail no("the preview could not revert: ${why}")
+    }
+    .Back { name: .Some(name.clone()) }
+}
+
+/// To having no look, as before the trial. What went wrong, or nothing.
+priv fn end_look(at: Desk) -> str needs { std.sys.Fs, std.sys.Env, Helpers, Peers } {
+    if scoot_look.read_record(at.state) is .Present { record } {
+        let r = record.clone()
+        let notes: Vec<str> = []
+        restore_settings(at.state, mut r, [], mut notes)
+    }
+    try {
+        drop_look(at.state, at.to)?
+        ""
+    } catch { scootctl.Failed { why } => why }
+}
+
+pub fn revert(a: Ask, since: u64, seconds: u64) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Random, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
+    std.sys.Clock.sleep(std.time.seconds(std.num.min(seconds, FOREVER).to_i64()))
+    let c = scoot_look.discover(scoot_look.look_folders())
+    let at = try { desk(a)? } catch { scootctl.Failed { why } => {
+        announce(UNDONE_TITLE, cut(why, MOST_WHY, "…"))
+        fail no(why)
+    } }
+    let id = pending_id(at.state, since)
+    let tries: u64 = 0
+    let went = loop {
+        let bad = try { break go_back_once(c, at, since)? } catch {
+            scootctl.Failed { why } => why
+            Busy { why } => {
+                if tries < TRIES {
+                    tries += 1
+                    std.sys.Clock.sleep(std.time.seconds(BETWEEN))
+                    continue
+                }
+                why
+            }
+        }
+        tell_stuck(at.state, since, id, bad)
+        fail no(bad)
+    }
+    match went {
+        .Back { name } => {
+            if a.json { return show(back_object(name, since, false))? }
+            line(if name is .Some(n) { "reverted to ${n}" } else { "reverted: no look active" })?
+        }
+        .Overtaken => if a.json { show(back_object(.None, since, true))? }
+    }
+}
+
+const UNDONE_TITLE: str = "look: the preview did not revert"
+
+priv fn back_object(name: Option<str>, since: u64, late: bool) -> str {
+    let o = Object {}
+    o.maybe("reverted_to", name)
+    o.raw("from_generation", "${since}")
+    if late { o.flag("superseded", true) }
+    o.json()
+}
+
+/// No one watches when a trial ends, so what went wrong is kept for `look
+/// current` and said on the desktop.
+priv fn tell_stuck(state: str, since: u64, id: str, why: str) needs { std.sys.Fs, Helpers } {
+    let plain = scootctl.after(why, "the preview could not revert: ") ?? (scootctl.after(why, "cannot revert the preview: ") ?? why)
+    let short = cut(plain, MOST_WHY, "…")
+    if id != "" {
+        let o = Object {}
+        o.text("preview-id", id)
+        o.text("message", short)
+        scoot_look.write_whole(state, UNREVERTED, std.bytes.of_str(o.json())) ?? ()
+    }
+    let next = match scoot_look.read_record(state) {
+        .Present { record } => if id != "" && pending_id(state, since) == id && record.generation == since { "${record.name} stays: `scoot look apply --keep` keeps it, or apply another look" } else { "${record.name} stays until another look is applied" }
+        .Missing => "no look is recorded now: apply one to set it everywhere"
+        .Broken => "apply a look to replace it"
+    }
+    announce(UNDONE_TITLE, "${short}. ${next}")
+}

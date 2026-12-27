@@ -1,0 +1,158 @@
+/// What the login screen remembers: who of its list signed in last, and each
+/// person's last session. The file is text, a line each:
+///
+///     last-user alice
+///     session alice scoot
+///     last-session scoot
+///
+/// The last is the machine's, whoever started it: all that a screen with a hidden
+/// list goes by, since a session of a person's own would tell that the name is an
+/// account.
+///
+/// Every seat's screen may write it. `change` holds the directory locked while it
+/// reads, changes and replaces the file, so that nobody's change is lost; and as
+/// only one can be writing, the new file has one name, which a crash may leave
+/// behind and the next change writes over.
+namespace greet
+
+pub const MAX_MEMORY: u64 = 16_384
+priv const TITLE: str = "# scootgreet: the last user, and each user's last session\n"
+
+@derive(Eq, Hash, Show)
+pub struct Habit { pub login: str, pub session: str }
+
+@derive(Eq, Hash, Show)
+pub struct Memory {
+    pub last_user: str = ""
+    pub last_session: str = ""
+    /// The newest last.
+    pub habits: Vec<Habit> = []
+}
+
+/// `login` signed in to `session`, which is "" for a command that is none.
+/// `listed`: the screen names them, and may offer them first next time. False if
+/// that is no news.
+pub fn Memory.signed_in(mut m: Memory, login: str, session: str, listed: bool) -> bool {
+    if !is_login(login) { return false }
+    let old = m.clone()
+    if listed { m.last_user = login.clone() }
+    if is_session_name(session) {
+        m.habits.retain({ h => h.login != login })
+        m.habits.push(Habit { login: login.clone(), session: session.clone() })
+    }
+    m != old
+}
+
+/// Someone signed in to `session` on a screen that does not say who there is.
+pub fn Memory.started(mut m: Memory, session: str) -> bool {
+    if !is_session_name(session) || m.last_session == session { return false }
+    m.last_session = session.clone()
+    true
+}
+
+/// What the file says, and what is wrong with it.
+pub fn Memory.read(bytes: [u8]) -> (Memory, str) {
+    let m = Memory {}
+    if bytes.len() > MAX_MEMORY { return (m, "larger than ${MAX_MEMORY} bytes; starting afresh") }
+    let (from, skipped) = (0u64, 0u64)
+    while from < bytes.len() {
+        let end = bytes.find_byte(from, bytes.len(), '\n')
+        // A line without an end may be cut short.
+        if end == bytes.len() || !m.read_line(bytes[from..end]) { skipped += 1 }
+        from = end + 1
+    }
+    (m, if skipped > 0 { "${skipped} unreadable line(s) left out" } else { "" })
+}
+
+priv fn Memory.read_line(mut m: Memory, line: [u8]) -> bool {
+    let text = line.to_str() ?? { return false }
+    if text == "" || text.starts_with("#") { return true }
+    let words = text.split(" ")
+    if words.len() == 2 && words[0] == "last-user" && is_login(words[1]) { m.last_user = words[1].clone() }
+    else if words.len() == 2 && words[0] == "last-session" && is_session_name(words[1]) { m.last_session = words[1].clone() }
+    else if words.len() == 3 && words[0] == "session" && is_login(words[1]) && is_session_name(words[2]) {
+        let login = words[1].clone()
+        m.habits.retain({ h => h.login != login })
+        m.habits.push(Habit { login, session: words[2].clone() })
+    } else { return false }
+    true
+}
+
+/// The file. Who signed in longest ago is left out if it would get too long.
+pub fn Memory.write(m: Memory) -> str {
+    let head = TITLE.clone()
+    if m.last_user != "" { head = "${head}last-user ${m.last_user}\n" }
+    if m.last_session != "" { head = "${head}last-session ${m.last_session}\n" }
+    let lines: Vec<str> = []
+    let (n, first) = (head.len(), m.habits.len())
+    while first > 0 {
+        let line = "session ${m.habits[first - 1].login} ${m.habits[first - 1].session}\n"
+        if n + line.len() > MAX_MEMORY { break }
+        n += line.len()
+        lines.push(line)
+        first -= 1
+    }
+    while lines.len() > 0 { head.push(lines.pop() ?? "") }
+    head
+}
+
+/// The file at `path`; one that is not there remembers nothing. Fails if it is
+/// there and cannot be read.
+pub fn recall(path: str) -> (Memory, str) needs { std.sys.Fs, std.os.Libc } fails { Useless } {
+    let (bytes, more) = try { read_file(path, MAX_MEMORY)? } catch {
+        std.os.Errno { code } => {
+            if code == std.os.ENOENT { return (Memory {}, "") }
+            fail Useless { why: "${path}: ${worded(std.os.Errno { code })}" }
+        }
+        NotAFile { .. } => fail Useless { why: "${path}: not a regular file" }
+    }
+    if more { bytes.push_byte('\n') }
+    let (m, wrong) = Memory.read(bytes)
+    (m, if wrong == "" { "" } else { "${path}: ${wrong}" })
+}
+
+/// Who signed in.
+@derive(Eq)
+pub struct News {
+    pub login: str
+    /// "" for one that is no session of the list.
+    pub session: str
+    pub listed: bool
+    /// The screen does not say who there is.
+    pub hidden: bool
+}
+
+/// Remembers it; what is wrong with what the file said. A file that is there and
+/// cannot be read is left alone.
+pub fn remember(path: str, news: News) -> str needs { std.sys.Fs, std.sys.Clock, std.os.Libc } fails { Useless } {
+    let slash = path.len()
+    while slash > 0 && std.bytes.of_str(path)[slash - 1] != '/' { slash -= 1 }
+    let dir = if slash == 0 { "." } else { path[..slash].clone() }
+    let lock = try { std.os.open(dir, std.os.O_RDONLY | std.os.O_CLOEXEC, 0)? } catch { std.os.Errno { code } => fail Useless { why: "${dir}: ${worded(std.os.Errno { code })}" } }
+    defer std.os.close_quiet(move lock)
+    // Another's change takes milliseconds. One that hangs is not waited for.
+    let tries: u64 = 0
+    while (try std.os.flock(lock, .ExclusiveNonBlocking)).err() is .Some(_) {
+        tries += 1
+        if tries == 100 { fail Useless { why: "${dir}: another screen is writing there and does not end" } }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    let (m, wrong) = recall(path)?
+    let changed = if news.hidden { m.started(news.session) } else { m.signed_in(news.login, news.session, news.listed) }
+    if changed { replace(path, dir, m.write())? }
+    wrong
+}
+
+/// The old file or the new one, whenever the power goes.
+priv fn replace(path: str, dir: str, text: str) needs { std.os.Libc } fails { Useless } {
+    let new = "${path}.new"
+    try {
+        let fd = std.os.open(new, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_TRUNC | std.os.O_CLOEXEC, 0o600)?
+        defer std.os.close_quiet(move fd)
+        std.os.write_all(fd, text)?
+        let _ = std.os.Libc.fsync(fd.borrow().raw_fd())?
+        std.os.rename(new, path)?
+    } catch { std.os.Errno { code } => fail Useless { why: "${path}: ${worded(std.os.Errno { code })}" } }
+    // In place already, if not yet for good.
+    let _ = try std.os.sync_dir(dir)
+}

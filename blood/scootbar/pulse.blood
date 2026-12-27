@@ -1,0 +1,304 @@
+/// The client side of the PulseAudio native protocol, for one device: what to
+/// send for what came. It does no input or output of its own, so the tests
+/// can put it through every order of events.
+namespace scootbar.pulse
+
+pub const NORM: u32 = 65_536
+pub const NONE: u32 = 0xffffffff
+
+pub const ERROR: u32 = 0
+pub const REPLY: u32 = 2
+pub const AUTH: u32 = 8
+pub const SET_NAME: u32 = 9
+pub const SERVER_INFO: u32 = 20
+pub const SINK_INFO: u32 = 21
+pub const SOURCE_INFO: u32 = 23
+pub const SUBSCRIBE: u32 = 35
+pub const SINK_VOLUME: u32 = 36
+pub const SOURCE_VOLUME: u32 = 38
+pub const SINK_MUTE: u32 = 39
+pub const SOURCE_MUTE: u32 = 40
+pub const EVENT: u32 = 66
+
+@derive(Copy, Eq, Hash)
+pub enum Expect { Auth, Name, Server, Device, Subscribed, Volume, Mute }
+
+@derive(Copy, Eq)
+priv enum Next { Nothing, Name, Server, Subscribe, Device }
+
+@derive(Eq, Hash)
+pub struct Device {
+    pub index: u32 = 0
+    pub name: Vec<u8> = []
+    pub description: Vec<u8> = []
+    pub channels: u64 = 0
+    pub level: u32 = 0
+    pub muted: bool = false
+}
+
+/// What the user asked of a device, until the server has answered. It names the
+/// device: another may be shown by the time it goes.
+@derive(Eq, Hash)
+pub enum Wish<T> {
+    Nothing
+    /// Goes as soon as the request before it is answered.
+    Waiting { of: Vec<u8>, to: T }
+    Sent { of: Vec<u8>, to: T }
+}
+
+/// What `device` was asked for and has not confirmed.
+pub fn Wish.of_device<T: std.Copy>(w: Wish<T>, device: [u8]) -> Option<T> {
+    match w {
+        .Waiting { of, to } | .Sent { of, to } => if of.view_of().eq(device) { .Some(to) } else { .None }
+        .Nothing => .None
+    }
+}
+
+/// The server has answered what was sent. A later wish for the same is not
+/// confirmed by this.
+priv fn Wish.answered<T>(mut w: Wish<T>) { if w is .Sent { w = .Nothing } }
+
+/// A level for each of a device's channels.
+@derive(Copy, Eq, Hash)
+pub struct Loudness { pub level: u32, pub channels: u64 }
+
+@derive(Eq, Hash)
+pub struct Talk {
+    /// The default source, a microphone, not the default sink.
+    pub source: bool
+    pub step: i64
+    pub most: i64
+    /// Bytes to send; the caller takes them.
+    pub out: Vec<u8> = []
+    /// The device shown, once `shown`.
+    pub shown: bool = false
+    pub device: Device = Device {}
+    /// What is shown is not what it was; the caller clears it.
+    pub changed: bool = false
+    pub subscribed: bool = false
+    pub input: Vec<u8> = []
+    pub frame: Vec<u8> = []
+    pub body: Vec<u8> = []
+    pub tag: u32 = 0
+    /// One request at a time.
+    pub waiting: Option<Expect> = .None
+    pub loudness: Wish<Loudness> = .Nothing
+    pub mute: Wish<bool> = .Nothing
+    /// Something changed since the last look.
+    pub stale: bool = false
+    pub default: Vec<u8> = []
+}
+
+/// Greets a server just connected to.
+pub fn Talk.start(mut v: Talk, cookie: [u8]) {
+    put_u32(mut v.body, 35)
+    v.body.push_byte('x')
+    v.body.push_u32_be(256)
+    v.body.push_bytes(cookie)
+    v.request(AUTH, .Auth)
+}
+
+/// Takes in what the server sent; false if it makes no sense, and the
+/// connection is to be dropped.
+pub fn Talk.feed(mut v: Talk, bytes: [u8]) -> bool {
+    v.input.push_bytes(bytes)
+    let at: u64 = 0
+    let good = true
+    while good {
+        let whole = frame_len(v.input.view_range(at, v.input.len()))
+        if whole == 0 { break }
+        if whole < 0 {
+            good = false
+            break
+        }
+        v.frame.clear()
+        v.frame.push_bytes(v.input.view_range(at + 20, at + whole.to_u64()))
+        at += whole.to_u64()
+        good = v.handle()
+    }
+    let rest = v.input.len() - at
+    v.input.copy_within(0, at, rest)
+    v.input.truncate(rest)
+    good
+}
+
+/// Acts on the frame in `frame`.
+priv fn Talk.handle(mut v: Talk) -> bool {
+    let r = Reader {}
+    let command = r.u32(v.frame)
+    let tag = r.u32(v.frame)
+    if command == EVENT {
+        let event = r.u32(v.frame)
+        let index = r.u32(v.frame)
+        return tag == NONE && !r.bad && v.event(event, index)
+    }
+    let .Some(expect) = v.waiting else { return false }
+    if tag != v.tag - 1 { return false }
+    if command == ERROR {
+        let _ = r.u32(v.frame)
+        return !r.bad && v.refused(expect)
+    }
+    if command != REPLY { return false }
+    let next: Next = .Nothing
+    match expect {
+        .Auth => {
+            let version = r.u32(v.frame)
+            if r.bad || version & 0xffff < 8 { return false }
+            next = .Name
+        }
+        .Name => {
+            let _ = r.u32(v.frame)
+            if r.bad { return false }
+            next = .Server
+        }
+        .Server => {
+            let (sink, source): (Vec<u8>, Vec<u8>) = ([], [])
+            if !server_info(v.frame, mut r, mut sink, mut source) { return false }
+            v.default = if v.source { source } else { sink }
+            if v.default.len() == 0 { v.hide() }
+            next = if v.subscribed { .Device } else { .Subscribe }
+        }
+        .Device => {
+            let .Some(device) = device_info(v.frame, mut r) else { return false }
+            if !v.shown || device != v.device { v.changed = true }
+            v.device = device
+            v.shown = true
+        }
+        .Subscribed | .Volume | .Mute => {
+            if r.at != v.frame.len() { return false }
+            if expect == .Subscribed { v.subscribed = true } else { v.answered(expect) }
+            next = if expect == .Subscribed { .Device } else { .Server }
+        }
+    }
+    v.waiting = .None
+    v.after(next)
+    true
+}
+
+/// Yes or no, the wish is no longer on its way.
+priv fn Talk.answered(mut v: Talk, expect: Expect) { if expect == .Volume { v.loudness.answered() } else { v.mute.answered() } }
+
+priv fn Talk.hide(mut v: Talk) {
+    if v.shown { v.changed = true }
+    v.shown = false
+}
+
+/// The server said no to `expect`. No such device is no failure.
+priv fn Talk.refused(mut v: Talk, expect: Expect) -> bool {
+    v.waiting = .None
+    if expect == .Device {
+        v.hide()
+        v.after(.Nothing)
+    } else if expect == .Volume || expect == .Mute {
+        v.answered(expect)
+        v.after(.Server)
+    } else {
+        return false
+    }
+    true
+}
+
+/// Sends the next request: what the user wants, else a new look if
+/// something changed, else `next`.
+priv fn Talk.after(mut v: Talk, next: Next) {
+    if v.waiting is .Some(_) { return }
+    if !v.shown {
+        v.loudness = .Nothing
+        v.mute = .Nothing
+    }
+    v.body.clear()
+    if v.loudness is .Waiting { of, to } {
+        put_u32(mut v.body, NONE)
+        put_text(mut v.body, of)
+        v.body.push_byte('v')
+        v.body.push_byte(to.channels.to_u8())
+        for _ in 0..to.channels { v.body.push_u32_be(to.level) }
+        v.loudness = .Sent { of: of.clone(), to }
+        return v.request(if v.source { SOURCE_VOLUME } else { SINK_VOLUME }, .Volume)
+    }
+    if v.mute is .Waiting { of, to } {
+        put_u32(mut v.body, NONE)
+        put_text(mut v.body, of)
+        v.body.push_byte(if to { '1' } else { '0' })
+        v.mute = .Sent { of: of.clone(), to }
+        return v.request(if v.source { SOURCE_MUTE } else { SINK_MUTE }, .Mute)
+    }
+    match if v.stale && v.subscribed { Next.Server } else { next } {
+        .Nothing => {}
+        .Name => {
+            v.body.push_bytes(b"Ptapplication.name\x00L")
+            v.body.push_u32_be(9)
+            v.body.push_byte('x')
+            v.body.push_u32_be(9)
+            v.body.push_bytes(b"scootbar\x00N")
+            v.request(SET_NAME, .Name)
+        }
+        .Server => {
+            v.stale = false
+            v.request(SERVER_INFO, .Server)
+        }
+        .Subscribe => {
+            put_u32(mut v.body, if v.source { 0x82 } else { 0x81 })
+            v.request(SUBSCRIBE, .Subscribed)
+        }
+        .Device => if v.default.len() > 0 {
+            put_u32(mut v.body, NONE)
+            put_text(mut v.body, v.default)
+            v.request(if v.source { SOURCE_INFO } else { SINK_INFO }, .Device)
+        }
+    }
+}
+
+priv fn Talk.request(mut v: Talk, command: u32, expect: Expect) {
+    put_frame(mut v.out, command, v.tag, v.body)
+    v.tag += 1
+    v.waiting = .Some(expect)
+}
+
+fn Talk.event(mut v: Talk, event: u32, index: u32) -> bool {
+    let kind = event & 0xf0
+    let about = event & 0x0f
+    if kind != 0 && kind != 0x10 && kind != 0x20 { return false }
+    if about != 0 && about != 1 && about != 7 { return false }
+    if about == 7 {
+        v.stale = true
+    } else if about == (if v.source { 1 } else { 0 }) && v.shown && v.device.index == index && kind != 0 {
+        if kind == 0x20 { v.hide() }
+        v.stale = true
+    }
+    v.after(.Nothing)
+    true
+}
+
+pub fn percent(raw: u32) -> i64 { (raw.to_i64() * 100 + 32_768) / 65_536 }
+
+pub fn raw(percent: i64) -> u32 { std.num.min((percent * 65_536 + 50) / 100, 0xffffffff).to_u32() }
+
+/// Runs `action`, `steps` times over for a scroll. Returns why not.
+pub fn Talk.act(mut v: Talk, action: str, arg: Option<i64>, steps: i64) -> str {
+    if action == "set" {
+        if arg is .None { return "takes a whole number" }
+    } else if action == "raise" || action == "lower" || action == "toggle-mute" {
+        if arg is .Some(_) { return "takes no number" }
+    } else {
+        return "no such action"
+    }
+    if !v.shown { return if v.source { "no default source to change" } else { "no default sink to change" } }
+    if action == "toggle-mute" {
+        v.mute = .Waiting { of: v.device.name.clone(), to: !(v.mute.of_device(v.device.name) ?? v.device.muted) }
+        v.after(.Nothing)
+        return ""
+    }
+    let from = (if v.loudness.of_device(v.device.name) is .Some(asked) { asked.level } else { v.device.level }).to_i64()
+    let step = raw(v.step).to_i64() * std.num.min(steps, 1000)
+    let most = raw(v.most).to_i64()
+    let to = if action == "raise" { std.num.min(from + step, most) } else if action == "lower" { std.num.max(from - step, 0) } else {
+        let given = std.num.min(std.num.max(arg ?? 0, 0), 1000)
+        std.num.min(raw(given).to_i64(), most)
+    }
+    if to != from {
+        v.loudness = .Waiting { of: v.device.name.clone(), to: Loudness { level: to.to_u32(), channels: v.device.channels } }
+        v.after(.Nothing)
+    }
+    ""
+}

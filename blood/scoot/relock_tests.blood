@@ -1,0 +1,148 @@
+/// Every order in which lockers can fail, die, hang and be put right.
+namespace scoot.relock
+
+/// What the locker does that is started now.
+@derive(Copy, Eq, Hash, Show)
+priv enum Does { Works, Fails, Hangs, Crashes }
+
+@derive(Eq, Hash)
+priv struct Siege {
+    r: Relock = Relock.new()
+    g: scoot.guard.Guard = scoot.guard.Guard.new()
+    now: u64 = START
+    does: Does = .Fails
+    /// Ours that is starting, since when, and what it will do.
+    starting: Option<(u64, Does)> = .None
+    /// The next client, so none is taken for another.
+    next: u32 = 1
+    keeper: u32 = 0
+    /// The person with the password opened it.
+    opened: bool = false
+    steps: u8 = 0
+    wrong: str = ""
+}
+
+@derive(Copy, Show)
+priv enum Act { Shut, OtherLocks, Set(Does), Settles, KeeperDies, Opens, Key, Tick, Later }
+
+priv struct Order {}
+
+priv const START: u64 = 100_000_000_000
+priv const STARTS: u64 = 10_000_000_000
+
+/// What the server does in a turn.
+priv fn Siege.turn(mut s: Siege) {
+    let busy: Option<u64> = if s.starting is .Some((since, _)) && s.now < since + STARTS { .Some(since + STARTS) } else { .None }
+    let was = s.r.last
+    if s.r.next(s.g.is_abandoned(), busy, s.now) {
+        if !s.g.is_abandoned() || busy is .Some(_) { s.wrong = "a second locker" }
+        if s.now < was + GAP_NS { s.wrong = "one right after another" }
+        s.starting = .Some((s.now, s.does))
+    }
+    if s.r.on != s.g.is_abandoned() { s.wrong = "does not know that nobody is there" }
+}
+
+priv fn Siege.locks(mut s: Siege) {
+    let who = scoot.guard.Keeper { client: s.next, id: 1 }
+    s.next += 1
+    if s.g.ask(who, s.now) is .Refused { return }
+    s.keeper = who.client
+    // Drawn, and on the screens.
+    s.g.cover(1)
+    s.g.shown()
+    let _ = s.g.close([1], false, s.now)
+}
+
+/// The started one does what it does; false when there is none.
+priv fn Siege.settles(mut s: Siege) -> bool {
+    let .Some((_, does)) = s.starting else { return false }
+    match does {
+        .Hangs => { return false }
+        .Fails => { s.starting = .None }
+        .Works => { s.starting = .None; s.locks() }
+        .Crashes => { s.starting = .None; s.locks(); s.g.lose(scoot.guard.Keeper { client: s.keeper, id: 1 }) }
+    }
+    true
+}
+
+/// From here on lockers work, and nobody touches anything: is there one?
+priv fn Siege.ends_locked(from: Siege) -> bool {
+    let s = from.clone()
+    s.does = .Works
+    let end = s.now + MOST_NS + STARTS
+    for _ in 0..40 {
+        s.turn()
+        if s.g.is_shut() && !s.g.is_abandoned() { return true }
+        if s.settles() { continue }
+        let .Some(at) = s.r.wakes() else { return false }
+        if at > end { return false }
+        s.now = std.num.max(at, s.now)
+    }
+    false
+}
+
+impl verify.Model<Siege, Act> for Order {
+    fn init(_m: Order, mut out: Vec<Siege>) { out.push(Siege {}) }
+
+    fn actions(_m: Order, _s: Siege, mut out: Vec<Act>) {
+        for a in [Act.Shut, .OtherLocks, .Set(.Works), .Set(.Fails), .Set(.Hangs), .Set(.Crashes), .Settles, .KeeperDies, .Opens, .Key, .Tick, .Later] { out.push(a) }
+    }
+
+    fn step(_m: Order, from: Siege, a: Act) -> Option<Siege> {
+        if from.steps == 8 { return .None }
+        let s = from.clone()
+        s.steps += 1
+        s.opened = false
+        match a {
+            .Shut => if !s.g.shut(s.now) { return .None }
+            .OtherLocks => { if s.g.keeper is .Some(_) { return .None }; s.locks() }
+            .Set(does) => { if s.does == does { return .None }; s.does = does }
+            .Settles => if !s.settles() { return .None }
+            .KeeperDies => { if s.g.keeper is .None { return .None }; s.g.lose(scoot.guard.Keeper { client: s.keeper, id: 1 }) }
+            .Opens => { if !s.g.open(scoot.guard.Keeper { client: s.keeper, id: 1 }) { return .None }; s.opened = true }
+            .Key => { if !s.r.on { return .None }; s.r.nudge(s.now) }
+            .Tick => { let .Some(at) = s.r.wakes() else { return .None }; if at <= s.now { return .None }; s.now = at }
+            .Later => { s.now += 300_000_000 }
+        }
+        s.turn()
+        if from.g.is_shut() && !s.g.is_shut() && !s.opened { s.wrong = "open, and nobody opened it" }
+        .Some(s)
+    }
+
+    fn check(_m: Order, s: Siege, mut broken: Vec<verify.FailureId>) {
+        let why = s.wrong.clone()
+        if s.g.is_abandoned() && !s.ends_locked() { why = "red for ever" }
+        if !s.g.is_abandoned() && s.r.wakes() is .Some(_) { why = "does not rest" }
+        if s.r.wakes() is .Some(at) && at > s.now + MOST_NS { why = "sleeps too long" }
+        if !why.is_empty() { broken.push(verify.FailureId.invariant(why, .Custom("relock"))) }
+    }
+}
+
+impl verify.Named<Act> for Order { fn action_name(_m: Order, a: Act) -> str { "${a}" } }
+
+test "whatever failed before, a locker that works gets the session, and nothing else opens it" {
+    assert prove.walked(prove.walk<Order, Siege, Act>(Order {})) == "95687 states"
+}
+
+test "it is tried at once, then less and less often, and a key asks for one now" {
+    let r = Relock.new()
+    let now = START
+    let gaps: Vec<u64> = []
+    assert r.wakes() is .None && r.next(true, .None, now) && !r.next(true, .None, now)
+    for _ in 0..8 {
+        let .Some(at) = r.wakes() else { break }
+        assert !r.next(true, .None, at - 1) && r.next(true, .None, at)
+        gaps.push((at - now) / 1_000_000_000)
+        now = at
+    }
+    assert gaps == [1, 2, 4, 8, 16, 32, 60, 60]
+    r.nudge(now + 1)
+    assert !r.next(true, .None, now + 1) && r.wakes() == .Some(now + GAP_NS) && r.next(true, .None, now + GAP_NS)
+    now += 20_000_000_000
+    r.nudge(now)
+    assert r.next(true, .None, now)
+    // One that holds only for a moment does not begin it anew.
+    assert !r.next(false, .None, now + 1) && r.wakes() is .None
+    assert !r.next(true, .None, now + 2) && r.wakes() == .Some(now + MOST_NS)
+    assert !r.next(false, .None, now + 3) && r.next(true, .None, now + 3 + STEADY_NS) && r.wakes() == .Some(now + 3 + STEADY_NS + FIRST_NS)
+}

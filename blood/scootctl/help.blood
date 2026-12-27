@@ -1,0 +1,182 @@
+/// The help pages of `msg`, made from the tables.
+namespace scootctl
+
+pub const EXIT_CODES: [str; 3] = ["success: the reply is on stdout (help and --version count)",
+    "the request failed: no daemon, a refused request, a failed write",
+    "usage error: an unknown verb, flag or value (the error names it)"]
+
+pub const SCHEMA: u64 = 1
+
+struct Named { name: str, about: str }
+
+const ENVIRONMENT: [Named; 2] = [
+    Named { name: "SCOOT_SOCKET", about: "the IPC socket's path; the default is $$XDG_RUNTIME_DIR/scoot.sock" },
+    Named { name: "XDG_RUNTIME_DIR", about: "where the default socket lives; missing is a one-line startup error" }
+]
+
+pub const TOPICS: [str; 4] = ["requests", "actions", "exit-codes", "environment"]
+
+/// The page `help WORDS` asks for.
+pub fn help_page(words: [str]) -> str fails { Usage } {
+    if words.len() == 0 { return usage() }
+    if words.len() > 1 { fail unknown(words[1]) }
+    let word = words[0]
+    if word == "--json" { return help_json() }
+    if page_of(word) is .Some(page) { return page }
+    let known = known_pages()
+    known.push("--json")
+    fail hinted("help topic", word, known, "scoot msg help")
+}
+
+/// The page of a topic or a request.
+pub fn page_of(word: str) -> Option<str> {
+    if topic(word) is .Some(page) { return .Some(page) }
+    let v = spoken<Verb>(word) ?? return .None
+    .Some(verb_page(word, v.doc()))
+}
+
+/// What a request does, in a line.
+pub fn about(verb: str) -> Option<str> {
+    let v = spoken<Verb>(verb) ?? return .None
+    .Some(v.doc().description.clone())
+}
+
+pub fn known_pages() -> Vec<str> {
+    let known = [ t.clone() for t in TOPICS ]
+    for name in names_of<Verb>() { known.push(name.clone()) }
+    known
+}
+
+pub fn usage() -> str {
+    let out = "scoot msg -- remote-control client for the scoot Wayland compositor\n\nUSAGE:\n    scoot msg REQUEST\n    scoot msg --help [--json]\n    scoot msg help [TOPIC|VERB|--json]\n\nREQUESTS:\n"
+    out.push(REQUEST_GRAMMAR)
+    out.push("\n\nACTIONS:\n")
+    out.push(ACTION_GRAMMAR)
+    out.push("\n\nEXAMPLES:\n")
+    let verbs = every<Verb>()
+    for i in 0..6 {
+        let d = verbs[i].0.doc()
+        out.push("    ${d.example}\n        ${d.reply}\n")
+    }
+    out.push("    -- and `help <verb>` (e.g. `help screenshot`) prints one verb's row\n\n")
+    out.push(exit_codes())
+    out.push("\n")
+    out.push(environment())
+    out.push("\nSEE ALSO:\n    `help requests`, `help actions`, `help exit-codes`, `help environment`\n")
+    out.push(ipc.docs_tail("msg/"))
+    out
+}
+
+priv fn topic(name: str) -> Option<str> {
+    match name {
+        "requests" => .Some(requests())
+        "actions" => .Some(actions())
+        "exit-codes" => .Some(exit_codes())
+        "environment" => .Some(environment())
+        _ => .None
+    }
+}
+
+priv fn requests() -> str {
+    let out = "REQUESTS:\n"
+    for (v, _) in every<Verb>() {
+        let d = v.doc()
+        out.push("    ${d.syntax}\n        ${d.description}\n        e.g. `${d.example}`\n")
+    }
+    out
+}
+
+priv fn actions() -> str {
+    let out = "ACTIONS:\n"
+    for (deed, name) in every<Deed>() {
+        let d = deed.doc()
+        out.push("    ${name} ${d.args}\n        ${d.description}\n")
+    }
+    out
+}
+
+priv fn exit_codes() -> str {
+    let out = "EXIT CODES:\n"
+    for i in 0..3 { out.push("    ${i}  ${EXIT_CODES[i]}\n") }
+    out
+}
+
+priv fn environment() -> str {
+    let out = "ENVIRONMENT:\n"
+    for e in ENVIRONMENT { out.push("    ${e.name}  ${e.about}\n") }
+    out
+}
+
+priv fn verb_page(verb: str, d: RequestDoc) -> str {
+    "${verb}:\n    ${d.syntax}\n    ${d.description} -- e.g. `${d.example}`\n    Reply: ${d.reply}\n"
+}
+
+priv fn help_json() -> str {
+    let out = std.bytes.Bytes.new()
+    put_help(mut out)
+    // No newline at the end: Rust prints none.
+    std.bytes.Bytes.into_str_lossy(scoot_look.pretty(out.view_of()))
+}
+
+/// The same for a program. The members are in the order of their names.
+pub fn put_help(mut out: std.bytes.Bytes) {
+    out.push_byte('{')
+    ipc.put_text(mut out, "about", "remote-control client for the scoot Wayland compositor")
+    ipc.key(mut out, "actions")
+    out.push_byte('[')
+    let deeds = every<Deed>()
+    for i in 0..deeds.len() {
+        let d = deeds[i].0.doc()
+        open(mut out, i)
+        ipc.put_text(mut out, "args", d.args)
+        ipc.put_text(mut out, "description", d.description)
+        ipc.put_text(mut out, "name", deeds[i].1)
+        out.push_byte('}')
+    }
+    out.push_byte(']')
+    ipc.put_text(mut out, "binary", "scoot msg")
+    ipc.put_text(mut out, "docs", "${ipc.DOCS_URL}/msg/")
+    ipc.key(mut out, "environment")
+    out.push_byte('[')
+    for i in 0..ENVIRONMENT.len() {
+        open(mut out, i)
+        ipc.put_text(mut out, "description", ENVIRONMENT[i].about)
+        ipc.put_text(mut out, "name", ENVIRONMENT[i].name)
+        out.push_byte('}')
+    }
+    out.push_byte(']')
+    ipc.key(mut out, "exit_codes")
+    out.push_byte('[')
+    for i in 0..EXIT_CODES.len() {
+        open(mut out, i)
+        ipc.put_whole(mut out, "code", i)
+        ipc.put_text(mut out, "meaning", EXIT_CODES[i])
+        out.push_byte('}')
+    }
+    out.push_byte(']')
+    ipc.key(mut out, "requests")
+    out.push_byte('[')
+    let verbs = every<Verb>()
+    for i in 0..verbs.len() {
+        let d = verbs[i].0.doc()
+        open(mut out, i)
+        ipc.put_text(mut out, "description", d.description)
+        ipc.put_text(mut out, "example", d.example)
+        ipc.put_text(mut out, "name", verbs[i].1)
+        ipc.put_text(mut out, "reply", d.reply)
+        ipc.put_text(mut out, "syntax", d.syntax)
+        out.push_byte('}')
+    }
+    out.push_byte(']')
+    // Of this document: a script can refuse one it does not know.
+    ipc.put_whole(mut out, "schema_version", SCHEMA)
+    ipc.put_texts(mut out, "topics", ["requests", "actions", "exit-codes", "environment"])
+    ipc.put_texts(mut out, "usage", ["scoot msg REQUEST", "scoot msg --help [--json]", "scoot msg help [TOPIC|VERB|--json]"])
+    out.push_byte('}')
+}
+
+/// Begins an object in a list.
+pub fn open(mut out: std.bytes.Bytes, i: u64) {
+    if i > 0 { out.push_byte(',') }
+    out.push_byte('{')
+}

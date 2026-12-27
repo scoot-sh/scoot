@@ -1,0 +1,60 @@
+namespace scootkit.ease
+
+const ALL: [Curve; 6] = [.Linear, .EaseIn, .EaseOut, .EaseInOut, .Smooth, .Spring]
+
+test "every curve starts at 0 and ends on 1" {
+    for c in ALL {
+        assert c.at(0.0) == 0.0 && c.at(1.0) == 1.0 && c.at(-3.0) == 0.0 && c.at(9.0) == 1.0 && c.at(0.0 / 0.0) == 0.0
+        assert fade_curve(c.name()) == (if c == .Spring { .None } else { .Some(c) })
+    }
+    assert slide_curve(" spring ") == .Some(.Spring) && slide_curve("ease-in") is .None && fade_curve(" linear") is .None
+}
+
+test "all but the spring go forward only" {
+    for c in ALL {
+        let last = 0.0
+        let most = 0.0
+        for i in 0..1001 {
+            let x = c.at(i.to_f64() / 1000.0)
+            if c != .Spring { assert x >= last && x <= 1.0 }
+            last = x
+            most = std.num.max(most, x)
+        }
+        assert if c == .Spring { most > 1.09 && most < 1.1 } else { most == 1.0 }
+    }
+}
+
+test "the curves halfway" {
+    let want: [f64; 6] = [0.5, 0.125, 0.875, 0.5, 0.5, 1.084615]
+    for i in 0..6 { assert ALL[i].at(0.5) == want[i] }
+    assert Curve.at(.EaseInOut, 0.25) == 0.0625 && Curve.at(.Smooth, 0.25) == 0.15625
+    assert bounce(0.5, 0.0) == 0.875 && bounce(0.5, 1.0) == 1.084615 && bounce(0.5, 0.0 / 0.0) == 0.875 && bounce(1.0, 0.4) == 1.0
+}
+
+test "progress ends, and a length of nothing is over" {
+    assert progress(5, 9, 10) == 0.0 && progress(14, 9, 10) == 0.5 && progress(99, 9, 10) == 1.0 && progress(9, 9, 0) == 1.0
+}
+
+test "a look's keys make a fade" {
+    let of: [(Option<str>, Option<str>, Option<str>, u32); 9] = [
+        (.None, .Some("5"), .None, 0), (.Some(" none "), .None, .None, 0), (.Some(""), .None, .None, 0), (.Some("wipe"), .Some("0"), .None, 0),
+        (.Some("wipe"), .Some("60000"), .None, 60_000), (.Some("wipe"), .Some("60001"), .None, 500), (.Some("x"), .Some("+5"), .None, 500),
+        (.Some("x"), .Some("99999999999999999999999"), .None, 500), (.Some("x"), .None, .None, 500),
+    ]
+    for (kind, ms, easing, want) in of {
+        let f = Fade.of_wallpaper(kind, ms, easing)
+        assert (if f is .Some(x) { x.ms() } else { 0 }) == want
+    }
+    assert Fade.of_wallpaper(.Some("fade"), .Some("200"), .Some("smooth")) == Fade.new(200, .Smooth)
+    assert Fade.of_wallpaper(.Some("fade"), .Some("200"), .Some("new")) == Fade.new(200, .EaseOut)
+    let .Some(f) = Fade.new(90_000, .Linear) else { return }
+    assert f.ms() == MAX_FADE_MS && f.at(30_000_000_000) == 0.5 && f.at(60_000_000_000) == 1.0
+}
+
+@budget(max_heap_allocs: 0)
+priv fn frame(f: Fade) -> f64 { f.at(7) + bounce(0.3, 0.5) }
+
+test "a frame allocates nothing" {
+    let .Some(f) = Fade.new(200, .EaseInOut) else { return }
+    assert frame(f) > 0.0
+}

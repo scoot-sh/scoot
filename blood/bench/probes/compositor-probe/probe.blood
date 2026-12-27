@@ -1,0 +1,345 @@
+/// A client that shows what foot and the bar never do, one scene at a time,
+/// and writes down every event it hears: for comparing two compositors.
+/// usage: probe SCENE
+namespace scoot.probe
+
+struct Probe {
+    fd: i32
+    out: scoot.wire.Out = scoot.wire.Out {}
+    message: scoot.sys.Message
+    next: u32 = 3
+    kinds: Vec<scoot.wire.Kind> = [.Nothing, .WlDisplay, .WlRegistry]
+    globals: Vec<(u32, Vec<u8>, u32)> = []
+    input: Vec<u8> = []
+    pool: i32
+    shm: u32 = 0
+    compositor: u32 = 0
+    sub: u32 = 0
+    shell: u32 = 0
+    layers: u32 = 0
+    viewports: u32 = 0
+    memory: u32 = 0
+    synced: bool = false
+    /// The last configure of each xdg or layer surface: id and serial.
+    asked: Vec<(u32, u32)> = []
+    quiet: bool = true
+}
+
+/// One line of what was heard; a pipe closed at the other end is no matter.
+fn say(line: str) needs { std.sys.Stdio } {
+    let _ = std.sys.Stdio.write_out(std.bytes.of_str("${line}\n")) ?? ()
+}
+
+fn Probe.id(mut p: Probe, kind: scoot.wire.Kind) -> u32 {
+    p.kinds.push(kind)
+    p.next += 1
+    p.next - 1
+}
+
+fn Probe.flush(mut p: Probe) needs { scoot.sys.Sys } {
+    let from: u64 = 0
+    let passed = if p.out.passed.len() > 0 { p.out.passed[0].fd } else { -1 }
+    while from < p.out.bytes.len() {
+        let n = p.message.send(p.fd, p.out.bytes[from..], passed) ?? 0
+        if n == 0 { break }
+        passed = -1
+        from += n
+    }
+    p.out = scoot.wire.Out {}
+}
+
+/// Words at the start of an event that no two runs share: serials and times.
+fn unlike(kind: scoot.wire.Kind, opcode: u32) -> u64 {
+    match (kind, opcode) {
+        (.WlKeyboard, 3) | (.WlPointer, 3) => 2
+        (.WlKeyboard, 1) | (.WlKeyboard, 2) | (.WlKeyboard, 4) | (.WlPointer, 0) | (.WlPointer, 1) | (.WlPointer, 2) | (.WlPointer, 4) | (.XdgSurface, 0) | (.ZwlrLayerSurfaceV1, 0) => 1
+        _ => 0
+    }
+}
+
+fn Probe.take(mut p: Probe, id: u32, opcode: u32, body: Vec<u8>) needs { std.sys.Stdio } {
+    let kind = if id.to_u64() < p.kinds.len() { p.kinds[id] } else { scoot.wire.Kind.Nothing }
+    if kind is .WlRegistry && opcode == 0 {
+        let n = std.bytes.load_u32_le(body, 4).to_u64()
+        let name: Vec<u8> = []
+        name.push_bytes(body[8..8 + n - 1])
+        p.globals.push((std.bytes.load_u32_le(body, 0), name, std.bytes.load_u32_le(body, body.len() - 4)))
+        return
+    }
+    if kind is .WlCallback { p.synced = true; return }
+    if kind is .XdgSurface | .ZwlrLayerSurfaceV1 && opcode == 0 { p.asked.push((id, std.bytes.load_u32_le(body, 0))) }
+    // Deleted ids, the keymap and what is said once of shm and the seat.
+    if kind is .WlDisplay && opcode == 1 || kind is .WlKeyboard && opcode == 0 || kind is .WlShm | .WlSeat || p.quiet { return }
+    let line = "${kind} ${id} ${opcode}:"
+    let at = unlike(kind, opcode) * 4
+    let words: Vec<i32> = []
+    while at + 4 <= body.len() {
+        words.push(std.bytes.load_u32_le(body, at).to_i32())
+        at += 4
+    }
+    // Window states and the like have no order.
+    if kind is .XdgToplevel { words.sort() }
+    for n in words { line.push(" ${n}") }
+    say(line)
+}
+
+/// Hears what there is; false when the compositor hung up.
+fn Probe.hear(mut p: Probe) -> bool needs { std.os.Libc, std.sys.Stdio } {
+    let chunk: [u8; 8192] = [0; 8192]
+    let got = std.os.Libc.read(p.fd, mut chunk) ?? 0
+    if got <= 0 { return false }
+    p.input.push_bytes(chunk[..got.to_u64()])
+    let at: u64 = 0
+    while p.input.len() - at >= 8 {
+        let head = std.bytes.load_u32_le(p.input, at + 4)
+        let size = (head >> 16).to_u64()
+        if p.input.len() - at < size { break }
+        let body: Vec<u8> = []
+        body.push_bytes(p.input.view_range(at + 8, at + size))
+        p.take(std.bytes.load_u32_le(p.input, at), head & 0xffff, body)
+        at += size
+    }
+    p.input.drop_front(at)
+    true
+}
+
+/// Waits until the compositor has done all that was asked.
+fn Probe.sync(mut p: Probe) needs { std.os.Libc, std.sys.Stdio, scoot.sys.Sys } {
+    let id = p.id(.WlCallback)
+    scoot.ask.wl_display_sync(mut p.out, 1, id)
+    p.flush()
+    p.synced = false
+    while !p.synced { if !p.hear() { say("hung up"); return } }
+}
+
+fn Probe.bind(mut p: Probe, name: str, version: u32, kind: scoot.wire.Kind) -> u32 {
+    let id = p.id(kind)
+    for g in p.globals { if g.1.view_of().eq(name) { scoot.ask.wl_registry_bind(mut p.out, 2, g.0, std.bytes.of_str(name), std.num.min(version, g.2), id) } }
+    id
+}
+
+/// A part of the pool as a buffer: `w` by `h` pixels from `at` on, lines 256
+/// pixels apart. Solid from pixel 65,536 on, see-through before.
+fn Probe.buffer(mut p: Probe, at: i32, w: i32, h: i32) -> u32 {
+    let id = p.id(.WlBuffer)
+    scoot.ask.wl_shm_pool_create_buffer(mut p.out, p.memory, id, at * 4, w, h, 1024, 0)
+    id
+}
+
+fn Probe.surface(mut p: Probe) -> u32 {
+    let id = p.id(.WlSurface)
+    scoot.ask.wl_compositor_create_surface(mut p.out, p.compositor, id)
+    id
+}
+
+fn Probe.put(mut p: Probe, s: u32, buffer: u32) {
+    scoot.ask.wl_surface_attach(mut p.out, s, buffer, 0, 0)
+    scoot.ask.wl_surface_damage(mut p.out, s, 0, 0, 4000, 4000)
+    scoot.ask.wl_surface_commit(mut p.out, s)
+}
+
+fn Probe.answer(mut p: Probe, id: u32) {
+    let serial: u32 = 0
+    for a in p.asked { if a.0 == id { serial = a.1 } }
+    if serial == 0 { return }
+    if p.kinds[id] is .XdgSurface { scoot.ask.xdg_surface_ack_configure(mut p.out, id, serial) } else { scoot.ask.zwlr_layer_surface_v1_ack_configure(mut p.out, id, serial) }
+}
+
+/// A window with `buffer` in it: its surface and xdg surface.
+fn Probe.window(mut p: Probe, title: str, buffer: u32, geometry: Option<(i32, i32, i32, i32)>) -> (u32, u32) needs { std.os.Libc, std.sys.Stdio, scoot.sys.Sys } {
+    let s = p.surface()
+    let x = p.id(.XdgSurface)
+    scoot.ask.xdg_wm_base_get_xdg_surface(mut p.out, p.shell, x, s)
+    let top = p.id(.XdgToplevel)
+    scoot.ask.xdg_surface_get_toplevel(mut p.out, x, top)
+    scoot.ask.xdg_toplevel_set_title(mut p.out, top, std.bytes.of_str(title))
+    scoot.ask.wl_surface_commit(mut p.out, s)
+    p.sync()
+    p.sync()
+    p.answer(x)
+    if geometry is .Some(g) { scoot.ask.xdg_surface_set_window_geometry(mut p.out, x, g.0, g.1, g.2, g.3) }
+    p.put(s, buffer)
+    p.sync()
+    (s, x)
+}
+
+fn Probe.child(mut p: Probe, over: u32, buffer: u32, x: i32, y: i32, transform: i32) -> (u32, u32) {
+    let s = p.surface()
+    let sub = p.id(.WlSubsurface)
+    scoot.ask.wl_subcompositor_get_subsurface(mut p.out, p.sub, sub, s, over)
+    scoot.ask.wl_subsurface_set_position(mut p.out, sub, x, y)
+    scoot.ask.wl_surface_set_buffer_transform(mut p.out, s, transform)
+    p.put(s, buffer)
+    (s, sub)
+}
+
+fn Probe.popup(mut p: Probe, parent: u32, size: (i32, i32), anchor: (i32, i32, i32, i32), at: u32, gravity: u32, adjust: u32, buffer: u32) -> (u32, u32) needs { std.os.Libc, std.sys.Stdio, scoot.sys.Sys } {
+    let q = p.id(.XdgPositioner)
+    scoot.ask.xdg_wm_base_create_positioner(mut p.out, p.shell, q)
+    scoot.ask.xdg_positioner_set_size(mut p.out, q, size.0, size.1)
+    scoot.ask.xdg_positioner_set_anchor_rect(mut p.out, q, anchor.0, anchor.1, anchor.2, anchor.3)
+    scoot.ask.xdg_positioner_set_anchor(mut p.out, q, at)
+    scoot.ask.xdg_positioner_set_gravity(mut p.out, q, gravity)
+    scoot.ask.xdg_positioner_set_constraint_adjustment(mut p.out, q, adjust)
+    let s = p.surface()
+    let x = p.id(.XdgSurface)
+    scoot.ask.xdg_wm_base_get_xdg_surface(mut p.out, p.shell, x, s)
+    let menu = p.id(.XdgPopup)
+    scoot.ask.xdg_surface_get_popup(mut p.out, x, menu, parent, q)
+    scoot.ask.wl_surface_commit(mut p.out, s)
+    p.sync()
+    p.sync()
+    p.answer(x)
+    p.put(s, buffer)
+    p.sync()
+    (s, x)
+}
+
+fn Probe.layer(mut p: Probe, level: u32, size: (u32, u32), anchor: u32, zone: i32, margin: (i32, i32, i32, i32), keyboard: u32, buffer: u32) -> u32 needs { std.os.Libc, std.sys.Stdio, scoot.sys.Sys } {
+    let s = p.surface()
+    let l = p.id(.ZwlrLayerSurfaceV1)
+    scoot.ask.zwlr_layer_shell_v1_get_layer_surface(mut p.out, p.layers, l, s, 0, level, b"probe")
+    scoot.ask.zwlr_layer_surface_v1_set_size(mut p.out, l, size.0, size.1)
+    scoot.ask.zwlr_layer_surface_v1_set_anchor(mut p.out, l, anchor)
+    scoot.ask.zwlr_layer_surface_v1_set_exclusive_zone(mut p.out, l, zone)
+    scoot.ask.zwlr_layer_surface_v1_set_margin(mut p.out, l, margin.0, margin.1, margin.2, margin.3)
+    scoot.ask.zwlr_layer_surface_v1_set_keyboard_interactivity(mut p.out, l, keyboard)
+    scoot.ask.wl_surface_commit(mut p.out, s)
+    p.sync()
+    p.sync()
+    p.answer(l)
+    p.put(s, buffer)
+    p.sync()
+    s
+}
+
+/// Gives a surface another size than its buffer's, or shows a part of it.
+fn Probe.view(mut p: Probe, s: u32, source: Option<(i32, i32, i32, i32)>, size: Option<(i32, i32)>) {
+    let v = p.id(.WpViewport)
+    scoot.ask.wp_viewporter_get_viewport(mut p.out, p.viewports, v, s)
+    if source is .Some(r) { scoot.ask.wp_viewport_set_source(mut p.out, v, r.0, r.1, r.2, r.3) }
+    if size is .Some(e) { scoot.ask.wp_viewport_set_destination(mut p.out, v, e.0, e.1) }
+    scoot.ask.wl_surface_commit(mut p.out, s)
+}
+
+const SOLID: i32 = 65_536
+
+fn Probe.scene(mut p: Probe, name: str) -> bool needs { std.os.Libc, std.sys.Stdio, scoot.sys.Sys } {
+    let none: Option<(i32, i32, i32, i32)> = .None
+    match name {
+        "turned" => {
+            let (big, small, clear) = (p.buffer(SOLID, 250, 250), p.buffer(SOLID + 300, 60, 40), p.buffer(300, 60, 40))
+            let (s, _) = p.window("turned", big, none)
+            for n in 0i32..8 {
+                let _ = p.child(s, small, 5 + n % 4 * 62, 5 + n / 4 * 62, n)
+                let _ = p.child(s, clear, 5 + n % 4 * 62, 130 + n / 4 * 62, n)
+            }
+            scoot.ask.wl_surface_commit(mut p.out, s)
+        }
+        "viewed" => {
+            let (big, small, clear) = (p.buffer(SOLID, 250, 250), p.buffer(SOLID + 300, 60, 40), p.buffer(300, 60, 40))
+            let (s, _) = p.window("viewed", big, none)
+            let places: Vec<(i32, i32)> = [(5, 5), (90, 5), (5, 90), (90, 90), (170, 90)]
+            for n in 0u64..5 {
+                let (child, _) = p.child(s, if n % 2 == 0 { small } else { clear }, places[n].0, places[n].1, if n == 4 { 1 } else { 0 })
+                match n {
+                    0 => p.view(child, none, .Some((77, 33)))
+                    1 => p.view(child, none, .Some((30, 20)))
+                    2 => p.view(child, .Some((256 * 10, 256 * 5, 256 * 20, 256 * 20)), .None)
+                    3 => p.view(child, .Some((256 * 10 + 100, 256 * 5 + 30, 256 * 20 + 77, 256 * 20 + 9)), .Some((75, 71)))
+                    _ => p.view(child, .Some((256 * 10, 256 * 5, 256 * 20, 256 * 30)), .Some((60, 90)))
+                }
+            }
+            let (twice, _) = p.child(s, small, 5, 180, 0)
+            scoot.ask.wl_surface_set_buffer_scale(mut p.out, twice, 2)
+            scoot.ask.wl_surface_commit(mut p.out, twice)
+            scoot.ask.wl_surface_commit(mut p.out, s)
+        }
+        "stacked" => {
+            let (big, small, clear) = (p.buffer(0, 200, 200), p.buffer(SOLID + 300, 60, 40), p.buffer(300, 60, 40))
+            let (s, _) = p.window("stacked", big, none)
+            let (_, a) = p.child(s, small, -20, 40, 0)
+            scoot.ask.wl_subsurface_place_below(mut p.out, a, s)
+            let (b, _) = p.child(s, small, 30, -15, 0)
+            let _ = p.child(b, clear, 20, 20, 0)
+            let _ = p.child(s, clear, 180, 190, 0)
+            scoot.ask.wl_surface_commit(mut p.out, b)
+            scoot.ask.wl_surface_commit(mut p.out, s)
+        }
+        "popups" => {
+            let (big, small) = (p.buffer(SOLID, 250, 250), p.buffer(SOLID + 300, 60, 40))
+            let clear = p.buffer(300, 60, 40)
+            let (_, x) = p.window("popups", big, .Some((10, 20, 230, 220)))
+            let _ = p.popup(x, (60, 40), (0, 0, 10, 10), 5, 5, 0, small)
+            let _ = p.popup(x, (60, 40), (0, 100, 10, 10), 3, 3, 1, small)
+            let _ = p.popup(x, (60, 40), (100, 0, 20, 10), 1, 1, 8, clear)
+            let (_, menu) = p.popup(x, (60, 40), (200, 100, 20, 10), 8, 8, 63, clear)
+            let _ = p.popup(menu, (60, 40), (0, 30, 60, 5), 2, 2, 63, small)
+        }
+        "layers" => {
+            let (big, small, clear) = (p.buffer(SOLID, 250, 250), p.buffer(SOLID + 300, 60, 40), p.buffer(300, 60, 40))
+            let _ = p.layer(0, (250, 250), 5, -1, (0, 0, 0, 0), 0, big)
+            let _ = p.layer(2, (60, 40), 7, 50, (5, 6, 7, 8), 0, small)
+            let _ = p.layer(2, (60, 40), 2, 30, (0, 0, 10, 0), 0, clear)
+            let _ = p.layer(1, (60, 40), 10, 0, (0, 11, 12, 0), 0, small)
+            let _ = p.layer(3, (60, 40), 0, 0, (9, 9, 9, 9), 2, clear)
+            let _ = p.window("layers", big, none)
+        }
+        "stubborn" => {
+            // Larger than it was told, and one with a shadow around it.
+            let (big, clear) = (p.buffer(SOLID, 250, 250), p.buffer(0, 250, 250))
+            let _ = p.window("one", big, none)
+            let _ = p.window("two", clear, .Some((25, 25, 200, 200)))
+            let _ = p.window("three", big, none)
+        }
+        _ => return false
+    }
+    p.sync()
+    p.sync()
+    true
+}
+
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    provide { scoot.sys.Sys } {
+        let name = std.os.args()[0].clone()
+        let path = "${std.os.env("XDG_RUNTIME_DIR") ?? ""}/${std.os.env("WAYLAND_DISPLAY") ?? ""}"
+        let done = try {
+            let fd = std.os.into_raw(std.os.unix_connect(path)?)
+            let pool = scoot.sys.Sys.memfd_create(c"probe", 1)?
+            let pixels: Vec<u8> = []
+            for i in 0u32..131_072 {
+                let (x, y) = (i % 256, i / 256 % 256)
+                let a = if i >= 65_536 { 255 } else { (x * 3 + y * 2) % 256 }
+                let (r, g, b) = (x * a / 255, y * a / 255, (if x / 8 % 2 == y / 8 % 2 { 200 } else { 40 }) * a / 255)
+                pixels.push_u32_le(a << 24 | r << 16 | g << 8 | b)
+            }
+            let at: u64 = 0
+            while at < pixels.len() { at += std.os.Libc.write(pool, pixels[at..])?.to_u64() }
+            let p = Probe { fd, pool, message: scoot.sys.Message.new() }
+            scoot.ask.wl_display_get_registry(mut p.out, 1, 2)
+            p.sync()
+            p.compositor = p.bind("wl_compositor", 6, .WlCompositor)
+            p.sub = p.bind("wl_subcompositor", 1, .WlSubcompositor)
+            p.shell = p.bind("xdg_wm_base", 7, .XdgWmBase)
+            p.layers = p.bind("zwlr_layer_shell_v1", 5, .ZwlrLayerShellV1)
+            p.viewports = p.bind("wp_viewporter", 1, .WpViewporter)
+            p.shm = p.bind("wl_shm", 1, .WlShm)
+            let seat = p.bind("wl_seat", 9, .WlSeat)
+            let _ = p.bind("wl_output", 4, .WlOutput)
+            let keyboard = p.id(.WlKeyboard)
+            scoot.ask.wl_seat_get_keyboard(mut p.out, seat, keyboard)
+            let pointer = p.id(.WlPointer)
+            scoot.ask.wl_seat_get_pointer(mut p.out, seat, pointer)
+            p.memory = p.id(.WlShmPool)
+            p.flush()
+            scoot.ask.wl_shm_create_pool(mut p.out, p.shm, p.memory, pool, 524_288)
+            p.flush()
+            p.sync()
+            p.quiet = false
+            if !p.scene(name) { std.sys.Stdio.eprintln("no such scene"); return 2 }
+            while p.hear() {}
+            true
+        } catch { std.os.Errno { code } => { std.sys.Stdio.eprintln("probe: ${std.os.Errno.message(std.os.Errno { code })}"); false } }
+        if done { 0 } else { 1 }
+    }
+}

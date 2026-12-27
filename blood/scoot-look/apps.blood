@@ -1,0 +1,145 @@
+/// What a look may set in one app alone. Nothing outside this list passes:
+/// a look colors and shapes an app, it never changes what the app does.
+namespace scoot_look
+
+pub struct AppKey {
+    /// The apps that read it.
+    pub apps: str
+    /// The keys, a space between each.
+    pub keys: str
+    pub rule: Rule
+}
+
+const PAPER_MODE: str = "color mode fill transition"
+const CARDS: str = "scootnotify scootlaunch scootgreet"
+const MOVING: str = "scootnotify scootlaunch"
+
+pub const APP_KEYS: [AppKey; 48] = [
+    AppKey { apps: "scoot", keys: "appearance.focus_ring_width appearance.focus_ring_inactive_width appearance.corner_radius", rule: .Whole { low: 0, high: 64 } },
+    AppKey { apps: "scoot", keys: "appearance.focus_ring_active_color appearance.focus_ring_inactive_color", rule: .Tint },
+    AppKey { apps: "scoot", keys: "appearance.background_color appearance.cursor_color wallpaper.color wallpaper.fill wallpaper.glow", rule: .Color },
+    AppKey { apps: "scoot", keys: "appearance.focus_ring_app_tint appearance.focus_ring_glow", rule: UNIT },
+    AppKey { apps: "scoot", keys: "appearance.window_shadow", rule: .OneOf { of: SHADOWS } },
+    AppKey { apps: "scoot", keys: "appearance.cursor_size", rule: .Whole { low: 4, high: 256 } },
+    AppKey { apps: "scoot", keys: "appearance.cursor_theme", rule: .Family },
+    AppKey { apps: "scoot", keys: "wallpaper.image", rule: .Image },
+    AppKey { apps: "scoot", keys: "wallpaper.mode", rule: .OneOf { of: MODES } },
+    AppKey { apps: "scoot", keys: "wallpaper.transition", rule: .OneOf { of: TRANSITIONS } },
+    AppKey { apps: "scoot", keys: "wallpaper.duration-ms", rule: .Digits { max: 60_000 } },
+    AppKey { apps: "scoot", keys: "wallpaper.feather", rule: .Digits { max: 8192 } },
+    AppKey { apps: "scoot", keys: "wallpaper.position", rule: .Pair },
+    AppKey { apps: "scootbar", keys: "colors.background colors.foreground colors.accent colors.hover colors.dim colors.urgent workspaces.active-color workspaces.inactive-color", rule: .Color },
+    AppKey { apps: "scootbar", keys: "bar.radius bar.popup-radius", rule: .Whole { low: 0, high: 512 } },
+    AppKey { apps: "scootbar", keys: "bar.opacity", rule: UNIT },
+    AppKey { apps: "scootbar", keys: "bar.font-size", rule: .Whole { low: 1, high: 256 } },
+    AppKey { apps: "scootbar", keys: "bar.font-weight", rule: .Whole { low: 100, high: 900 } },
+    AppKey { apps: "scootbar", keys: "bar.padding bar.spacing bar.separator workspaces.item-gap workspaces.pill-radius workspaces.pill-inset", rule: .Whole { low: 0, high: 1024 } },
+    AppKey { apps: "scootbar", keys: "bar.shadow", rule: .OneOf { of: SHADOWS } },
+    AppKey { apps: "scootbar", keys: "bar.fill", rule: .OneOf { of: FILLS } },
+    AppKey { apps: "scootbar", keys: "bar.shape", rule: .OneOf { of: "span islands island" } },
+    AppKey { apps: "scootbar", keys: "bar.chrome", rule: .OneOf { of: "none chips separators" } },
+    AppKey { apps: "scootbar", keys: "bar.motion", rule: .OneOf { of: MOTIONS } },
+    AppKey { apps: "scootbar", keys: "bar.motion-duration-ms", rule: .Whole { low: 0, high: MOTION_MAX_MS } },
+    AppKey { apps: "scootbar", keys: "bar.motion-bounce", rule: UNIT },
+    AppKey { apps: "scootbar", keys: "workspaces.display", rule: .OneOf { of: "numbers dots" } },
+    AppKey { apps: "scootbar", keys: "workspaces.pill-shape", rule: .OneOf { of: "rect pill circle square underline" } },
+    AppKey { apps: "scootbar", keys: "workspaces.disc window-title.app-dot minimap.app-colors", rule: .Flag },
+    AppKey { apps: "scootbar", keys: "window-title.icon clock.icon volume.icon microphone.icon network.icon network.icon-ethernet network.icon-vpn network.icon-offline media.icon media.icon-playing media.icon-paused bluetooth.icon bluetooth.icon-off bluetooth.icon-on bluetooth.icon-connected power.icon power.icon-lock power.icon-logout power.icon-suspend power.icon-reboot power.icon-poweroff battery.icon-charging battery.icon-full", rule: .Glyph },
+    AppKey { apps: CARDS, keys: "colors.background colors.foreground colors.dim colors.accent colors.urgent colors.surface colors.hover colors.focus colors.border colors.accent-fg colors.selection colors.selection-text colors.match", rule: .Color },
+    AppKey { apps: CARDS, keys: "font icons.theme", rule: .Family },
+    AppKey { apps: CARDS, keys: "font-size", rule: .Whole { low: 1, high: 256 } },
+    AppKey { apps: CARDS, keys: "opacity", rule: UNIT },
+    AppKey { apps: CARDS, keys: "radius", rule: .Whole { low: 0, high: 64 } },
+    AppKey { apps: MOVING, keys: "shadow", rule: .OneOf { of: SHADOWS } },
+    AppKey { apps: MOVING, keys: "fill", rule: .OneOf { of: FILLS } },
+    AppKey { apps: MOVING, keys: "motion", rule: .OneOf { of: MOTIONS } },
+    AppKey { apps: MOVING, keys: "motion-duration-ms", rule: .Whole { low: 0, high: MOTION_MAX_MS } },
+    AppKey { apps: MOVING, keys: "motion-bounce", rule: UNIT },
+    AppKey { apps: "scootnotify", keys: "backdrop", rule: .OneOf { of: BACKDROPS } },
+    AppKey { apps: "scootnotify", keys: "backdrop-tint", rule: UNIT },
+    AppKey { apps: "scootnotify", keys: "backdrop-blur", rule: .Whole { low: 0, high: BLUR_MAX } },
+    AppKey { apps: "scootnotify", keys: "card.enter card.exit", rule: .OneOf { of: "slide fade scale drop" } },
+    AppKey { apps: "scootnotify", keys: "card.mark", rule: .OneOf { of: "none stripe dot badge" } },
+    AppKey { apps: "scootnotify", keys: "card.shape", rule: .OneOf { of: "rounded pill" } },
+    AppKey { apps: "scootnotify", keys: "title.spacing", rule: .Whole { low: -2, high: 8 } },
+    AppKey { apps: "scootlock", keys: "text-side", rule: .OneOf { of: SIDES } },
+]
+
+/// The rule for `key` of `app`; none when a look may not set it.
+pub fn app_rule(app: str, key: str) -> Option<Rule> {
+    if key == "" || key.contains(" ") { return per_place(app, key) }
+    if (app == "scootnotify" && key == "card.app-accent") || (app == "scootlaunch" && key == "app-accent") { return .Some(.Flag) }
+    if (app == "scootnotify" && key == "title.weight") || (app == "scootlaunch" && key == "font-weight") { return .Some(.Whole { low: 100, high: 900 }) }
+    for k in APP_KEYS { if is_word(k.apps, app) && is_word(k.keys, key) { return .Some(k.rule.clone()) } }
+    per_place(app, key)
+}
+
+/// `wallpaper.output.NAME.KEY`, `wallpaper.workspace.NAME.KEY` or both.
+priv fn per_place(app: str, key: str) -> Option<Rule> {
+    if app != "scoot" { return .None }
+    let rest = ""
+    if key.starts_with("wallpaper.workspace.") {
+        rest = key[20..key.len()].clone()
+    } else if key.starts_with("wallpaper.output.") {
+        rest = key[17..key.len()].clone()
+        if find(rest, ".workspace.") is .Some(at) {
+            if !is_place(rest[0..at]) { return .None }
+            rest = rest[at + 11..rest.len()].clone()
+        }
+    } else {
+        return .None
+    }
+    let .Some(dot) = rfind(rest, ".") else { return .None }
+    let name: view str = rest[0..dot]
+    if name.contains(".") || !is_place(name) { return .None }
+    let leaf: view str = rest[dot + 1..rest.len()]
+    if leaf == "color" || leaf == "fill" { return .Some(.Color) }
+    if leaf == "mode" { return .Some(.OneOf { of: MODES.clone() }) }
+    if leaf == "transition" { .Some(.OneOf { of: TRANSITIONS.clone() }) } else { .None }
+}
+
+/// The name of an output or a workspace.
+priv fn is_place(name: str) -> bool {
+    if name == "" || name.len() > 64 || name == "." || name == ".." { return false }
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if !std.text.is_ascii_alnum(b) && b != ' ' && b != '_' && b != '.' && b != '+' && b != '-' { return false }
+    }
+    true
+}
+
+/// Why `app` may not be given this, or none.
+pub fn app_problem(app: str, key: str, v: toml.Value) -> Option<str> {
+    let .Some(rule) = app_rule(app, key) else {
+        if app == "scootnotify" && is_word("colors.hairline colors.state-hover colors.state-selected", key) {
+            return .Some("`${key}` is a card state tint: set it with the look's `[state]` table, which renders it")
+        }
+        if app == "scootbar" && is_word("colors.state-hover colors.state-pressed colors.state-selected colors.hairline colors.highlight", key) {
+            return .Some("`${key}` is a popup state tint: set it with the look's `[state]` table, which renders it and checks its contrast")
+        }
+        return .Some("key `${key}` is not in the `${app}` look allowlist")
+    }
+    let .Some(why) = rule.problem(v) else { return .None }
+    if key == "opacity" || key == "bar.opacity" || key == "backdrop-tint" { return .Some("must be a number from 0 (transparent) to 1 (opaque)") }
+    .Some(why)
+}
+
+priv fn check_apps(s: Sheet, mut bad: Vec<Bad>) {
+    for app in s.rows {
+        if app.section != "apps" { continue }
+        if !is_name(app.key) {
+            bad.push(Bad { at: "apps.${app.key}", why: "app name must match [a-z0-9-]{1,32}" })
+            continue
+        }
+        for r in s.rows {
+            if r.section != "apps.${app.key}" { continue }
+            let at = "apps.${app.key}[${r.key}]"
+            if r.key == "" || r.key.len() > 128 { bad.push(Bad { at, why: "key must be 1 to 128 bytes" }) }
+            else if app_problem(app.key, r.key, r.value) is .Some(why) { bad.push(Bad { at, why }) }
+            else if r.value is .Str { v } {
+                if has_control(v) { bad.push(Bad { at, why: "must not contain control characters" }) }
+                else if v.len() > 512 { bad.push(Bad { at, why: "must be at most 512 bytes" }) }
+            }
+        }
+    }
+}

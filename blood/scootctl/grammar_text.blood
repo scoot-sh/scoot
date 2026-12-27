@@ -1,0 +1,85 @@
+/// The grammar as the help pages print it. The tests hold it to the tables.
+namespace scootctl
+
+pub const REQUEST_GRAMMAR: str = """
+        version | outputs | windows
+        action ACTION [ARGUMENT...]
+        reload [--look] [--wait-wallpaper]
+            re-read the config file and re-apply it live (--look: look layer only)
+            (`--look`: only the look layer, under the file's snapshot -- a swap
+            applies no pending edits; `--wait-wallpaper`: park the reply until
+            the wallpaper run lands, or 30 s passes)
+        keyboard                        the active keyboard layout's name and
+                                        index -- what a layout indicator shows
+        locked                          whether the session is locked -- the
+                                        side-effect-free lock probe
+        lock [--wait]                   lock the session: run the [lock] command
+                                        (--wait: answer once it is locked, or
+                                        fail after 10 s)
+        switcher                        the window switcher's state: open or
+                                        not, its windows and the selection
+        binds [--json]                  the live keymap: every combo, its action,
+                                        where it came from, its flags, plus the
+                                        config binds that were skipped (JSON
+                                        with --json, for agents)
+        output-power ID|all on|off        switch an output's panel off or on --
+                                         what an idle daemon drives at idle and
+                                         resume (`outputs` reports the state)
+        output-scale ID|NAME SCALE|reset  set an output's scale live (0.5 to 4),
+                                         or reset it to the config's -- runtime
+                                         state: a reload or a restart restores
+                                         the config's scale
+        screenshot [--output ID] [--out FILE] [--no-cursor]
+                                        the pointer is drawn in unless
+                                        --no-cursor
+        toast SOURCE [MESSAGE...] [--value N] [--max N] [--muted]
+                                        a brief, history-free confirmation on a
+                                        corner (the [toast] config gates it) --
+                                        what a script says after copying a
+                                        screenshot; no MESSAGE derives one for
+                                        screenshot, clipboard, reload, look,
+                                        volume, brightness and microphone
+        pointer move X Y | pointer click X Y [left|right|middle|back|forward]
+        pointer button left|right|middle|back|forward press|release | pointer scroll DX DY
+        key COMBO                       e.g. Return, ctrl+shift+t -- name the key
+                                        as it is unmodified plus the modifiers to
+                                        hold (shift+1, not exclam)
+        type TEXT                       types text, working out each character's
+                                        own modifiers from the active layout
+        wait-idle [--quiet-ms N] [--timeout-ms N]
+        subscribe [EVENT...]          stream events until killed (default: output;
+                                        known events: output, keyboard, workspace,
+                                        lock, look, global-shortcut, columns,
+                                        switcher, accessibility, toast)
+        look-apply NAME                   swap the active look and wait for the
+                                        swap to land (answered when the swap's
+                                        child exits: `look_applied`, or `error`)
+        looks                             the catalog, the active look and the
+                                        session's state dir
+        shortcut-register APP_ID SHORTCUT_ID [--trigger COMBO] [--description TEXT]
+                                        register a portal global shortcut (the
+                                        trigger is a hint only; the user binds it)
+        shortcut-unregister APP_ID SHORTCUT_ID
+                                        remove one global-shortcut registration
+        shortcuts                         list every registered global shortcut
+        shortcut-bind APP_ID SHORTCUT_ID COMBO|reset
+                                        bind a registered shortcut (or reset it)
+    """
+
+pub const ACTION_GRAMMAR: str = """
+        focus-column|move-column|consume-or-expel   left|right
+        focus-window|move-window                    up|down
+        focus-workspace|move-window-to-workspace    up|down
+        focus-window-id ID | focus-workspace-index N [--output ID]
+        focus-recent N | switcher next|prev|cancel | switcher commit [ID]
+        move-window-to-workspace-index N | focus-output ID
+        move-window-to-output ID | focus-output-index N
+        move-window-to-output-index N | focus-output-left | focus-output-right
+        move-window-to-output-left | move-window-to-output-right
+        cycle-column-width | set-column-width N | scroll-view-to-column N
+        toggle-fullscreen
+        set-fullscreen ID on|off | toggle-maximize | set-maximized ID on|off
+        close | spawn COMMAND... | show-keymap | lock | quit
+        toggle-floating | set-floating ID on|off | toggle-floating-focus
+        move-floating ID X Y | resize-floating ID WIDTH HEIGHT
+    """

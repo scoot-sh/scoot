@@ -1,0 +1,207 @@
+< mkdir -p me/data/scoot/user-looks/mine; printf 'schema = 1\nname = "mine"\nextends = "one"\n[wallpaper]\nimage = "wall.png"\n' > me/data/scoot/user-looks/mine/look.toml; printf '\211PNG\r\n\032\nrest' > me/data/scoot/user-looks/mine/wall.png
+$ apply mine --no-toolkit --no-leaves
+applied: mine
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbg` found: PNG wallpaper bytes capped, decode unchecked
+! note: wallpaper: @/me/data/scoot/user-looks/mine/wall.png
+! note: no `scootbar` found: bar fragment unchecked
+! note: toolkit step off for this apply (--no-toolkit)
+! note: compositor not running: shadowed keys read from the config files, not the live session
+< printf '{"composition":"left"}' > me/data/scoot/user-looks/mine/wallpaper.scene.json
+$ apply mine --no-toolkit --no-leaves
+applied: mine
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbg` found: PNG wallpaper bytes capped, decode unchecked
+! note: wallpaper: @/me/data/scoot/user-looks/mine/wall.png
+! note: no `scootbar` found: bar fragment unchecked
+! note: toolkit step off for this apply (--no-toolkit)
+! note: compositor not running: shadowed keys read from the config files, not the live session
+< ls cache/scoot/rendered | wc -l; grep -rhi 'composition\|side\|align\|position' state/scoot/look/ | sort -u
+2
+  --sidebar-backdrop-color: #101014;
+  --sidebar-bg-color: #101014;
+  --sidebar-fg-color: #f0f0f0;
+@define-color sidebar_bg_color #101014;
+@define-color sidebar_fg_color #f0f0f0;
+inside-clear-color=ff8844
+inside-color=101014
+inside-ver-color=ff8844
+inside-wrong-color=ff7777
+text-side = "right"
+< printf '{"composition":"right"}' > me/data/scoot/user-looks/mine/wallpaper.scene.json
+$ apply mine --no-toolkit --no-leaves
+applied: mine
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbg` found: PNG wallpaper bytes capped, decode unchecked
+! note: wallpaper: @/me/data/scoot/user-looks/mine/wall.png
+! note: no `scootbar` found: bar fragment unchecked
+! note: toolkit step off for this apply (--no-toolkit)
+! note: compositor not running: shadowed keys read from the config files, not the live session
+< ls cache/scoot/rendered | wc -l; grep -rhi 'composition\|side\|align\|position' state/scoot/look/ | sort -u
+3
+  --sidebar-backdrop-color: #101014;
+  --sidebar-bg-color: #101014;
+  --sidebar-fg-color: #f0f0f0;
+@define-color sidebar_bg_color #101014;
+@define-color sidebar_fg_color #f0f0f0;
+inside-clear-color=ff8844
+inside-color=101014
+inside-ver-color=ff8844
+inside-wrong-color=ff7777
+text-side = "left"
+< printf '{"composition":"center"}' > me/data/scoot/user-looks/mine/wallpaper.scene.json
+$ apply mine --no-toolkit --no-leaves
+applied: mine
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbg` found: PNG wallpaper bytes capped, decode unchecked
+! note: wallpaper: @/me/data/scoot/user-looks/mine/wall.png
+! note: no `scootbar` found: bar fragment unchecked
+! note: toolkit step off for this apply (--no-toolkit)
+! note: compositor not running: shadowed keys read from the config files, not the live session
+< ls cache/scoot/rendered | wc -l; grep -rhi 'composition\|side\|align\|position' state/scoot/look/ | sort -u
+4
+  --sidebar-backdrop-color: #101014;
+  --sidebar-bg-color: #101014;
+  --sidebar-fg-color: #f0f0f0;
+@define-color sidebar_bg_color #101014;
+@define-color sidebar_fg_color #f0f0f0;
+inside-clear-color=ff8844
+inside-color=101014
+inside-ver-color=ff8844
+inside-wrong-color=ff7777
+text-side = "center"
+$ apply two --wallpaper mine --json
+{
+  "applied": "two",
+  "generation": 5,
+  "invalid": [],
+  "notes": [
+    "no running bars found: skipped",
+    "no `fc-match` on PATH: font files unchecked",
+    "wallpaper: @/me/data/scoot/user-looks/mine/wall.png",
+    "no `scootbg` found: PNG wallpaper bytes capped, decode unchecked",
+    "wallpaper worn from `mine`",
+    "no `scootbar` found: bar fragment unchecked",
+    "no `dconf` on PATH: toolkit keys left alone",
+    "wrote gtk-3.0/gtk.css",
+    "wrote gtk-4.0/gtk.css",
+    "wrote gtk-3.0/settings.ini",
+    "wrote gtk-4.0/settings.ini",
+    "wrote qt6ct/qt6ct.conf",
+    "wrote fontconfig/conf.d/10-scoot-look.conf",
+    "mako not reloaded: no `makoctl` on PATH",
+    "scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped",
+    "fcitx5 not reloaded: no `busctl` on PATH",
+    "wob not restarted: no `systemctl` on PATH",
+    "the look names no night temperature: nightlight left alone",
+    "compositor not running: shadowed keys read from the config files, not the live session"
+  ],
+  "preview": null,
+  "reloaded": [],
+  "rendered": "@/cache/scoot/rendered/two-KEY",
+  "shadowed": [
+    "appearance.focus_ring_width"
+  ],
+  "skipped": [
+    "compositor: no compositor answers: No such file or directory (os error 2)"
+  ],
+  "wallpaper": "mine"
+}
+$ current
+two (generation 5)
+wallpaper: mine's
+rendered: @/cache/scoot/rendered/two-KEY
+shadowed keys: appearance.focus_ring_width
+$ show mine
+mine — A look
+d
+polarity dark, origin user, source @/me/data/scoot/user-looks/mine
+palette: background #101014 foreground #f0f0f0 dim #a8a8b4 accent #ff8844 urgent #ff7777
+         surface #202028 hover #ff8844 focus #ff8844 border #a8a8b4 accent-fg #101014
+         selection #ff8844 selection-text #101014 match #ff8844
+fonts: Inter / Inter / Mono (10.5pt, popup 10.5pt, app 12pt, terminal 10.5pt)
+shape: radius 0 ring 2 inactive 2; opacity: bar 1 popups 1 terminal 1
+cursor: Mocu 24 accent #ff8844; icons Adwaita; night None
+wallpaper: wall.png
+$ apply two --no-toolkit --no-leaves
+applied: two
+wallpaper: mine's
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: wallpaper: @/me/data/scoot/user-looks/mine/wall.png
+! note: no `scootbg` found: PNG wallpaper bytes capped, decode unchecked
+! note: wallpaper worn from `mine`
+! note: reusing cached render @/cache/scoot/rendered/two-KEY
+! note: no `scootbar` found: bar fragment unchecked
+! note: toolkit step off for this apply (--no-toolkit)
+! note: compositor not running: shadowed keys read from the config files, not the live session
+$ apply two --wallpaper own --no-toolkit --no-leaves
+applied: two
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbar` found: bar fragment unchecked
+! note: toolkit step off for this apply (--no-toolkit)
+! note: compositor not running: shadowed keys read from the config files, not the live session
+< sed -i 's/^\[wallpaper\]/&\ntransition = "fade"/' me/data/scoot/user-looks/mine/look.toml
+$ apply two --wallpaper mine --no-toolkit --no-leaves
+applied: two
+wallpaper: mine's
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: wallpaper: @/me/data/scoot/user-looks/mine/wall.png
+! note: no `scootbg` found: PNG wallpaper bytes capped, decode unchecked
+! note: wallpaper worn from `mine`
+! note: no `scootbar` found: bar fragment unchecked
+! note: toolkit step off for this apply (--no-toolkit)
+! note: compositor not running: shadowed keys read from the config files, not the live session
+! note: pruned cached render @/cache/scoot/rendered/mine-KEY
+< grep -A9 '^.wallpaper' state/scoot/look/scoot.toml
+[wallpaper]
+fill = "#101014"
+image = "@/me/data/scoot/user-looks/mine/wall.png"
+mode = "fill"
+transition = "none"
+% scootbg echo "cannot decode it" >&2; exit 1
+$ validate mine
+! error: wallpaper @/me/data/scoot/user-looks/mine/wall.png refused by scootbg check-image: cannot decode it
+! note: no `fc-match` on PATH: font files unchecked
+! scoot: invalid: mine
+= 1
+$ apply mine
+! scoot: cannot apply `mine`: wallpaper @/me/data/scoot/user-looks/mine/wall.png refused by scootbg check-image: cannot decode it
+= 1
+< rm me/data/scoot/user-looks/mine/wall.png
+$ validate mine
+! error: wallpaper.image: `wall.png` is missing from the look directory
+! scoot: invalid: mine
+= 1
+$ apply mine
+! scoot: cannot apply `mine`: wallpaper `wall.png`: cannot resolve @/me/data/scoot/user-looks/mine/wall.png: No such file or directory
+= 1
+< printf 'schema = 1\nname = "mine"\nextends = "one"\n[wallpaper]\nimage = "https://h.test/a.png"\nsha256 = "abababababababababababababababababababababababababababababababab"\n' > me/data/scoot/user-looks/mine/look.toml
+$ validate mine
+! error: wallpaper `https://h.test/a.png` is not in the download cache: reinstall the look so its URL wallpaper is fetched and verified
+! note: no `fc-match` on PATH: font files unchecked
+! scoot: invalid: mine
+= 1
+$ apply mine
+! scoot: cannot apply `mine`: wallpaper `https://h.test/a.png` is not in the download cache: reinstall the look so its URL wallpaper is fetched and verified
+= 1

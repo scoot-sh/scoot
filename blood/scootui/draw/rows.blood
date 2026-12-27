@@ -1,0 +1,57 @@
+/// What a panel full of rows is made of: blocks that show a part of the panel's
+/// own fill, a switch, an arrow that says folded or open, and layers laid down in
+/// part.
+namespace scootui.draw.layer
+
+/// Fills `r` with what the graded fill `g` of a larger shape shows there, with
+/// `tint` over it. The larger one begins at row `from` and has `rows`.
+pub fn Layer.fill_part(mut l: Layer, r: Rounded, g: Grade, from: i64, rows: i64, tint: Ink) {
+    if g.top == g.bottom { return l.fill(r, solid(scootui.draw.geom.mix(g.top, tint.color, tint.alpha))) }
+    let rows = std.num.max(rows, 1)
+    for y in std.num.max(r.rect.y, 0)..std.num.min(r.rect.bottom(), l.height) {
+        let bent = r.bent(y)
+        let ink = solid(scootui.draw.geom.mix(g.row(std.num.clamp(y - from, 0, rows - 1), rows), tint.color, tint.alpha))
+        l.ends(r, y, bent, ink)
+        l.run(r.rect.x + bent, r.rect.right() - bent, y, ink)
+    }
+}
+
+/// A switch as wide as `track`; says where its knob is, `side` square.
+pub fn Layer.switch(mut l: Layer, track: scootui.draw.geom.Rect, side: i64, on: bool, fill: scootkit.tile.Color, knob: scootkit.tile.Color) -> scootui.draw.geom.Rect {
+    l.fill(rounded(track, track.h / 2), solid(fill))
+    let gap = scootui.draw.geom.less(track.h, side) / 2
+    let r = scootui.draw.geom.Rect { x: if on { track.x + scootui.draw.geom.less(track.w, side + gap) } else { track.x + gap }, y: track.y + gap, w: side, h: side }
+    l.fill(rounded(r, side / 2), solid(knob))
+    r
+}
+
+/// An arrow that points down, or right when what it heads is folded.
+pub fn Layer.chevron(mut l: Layer, box: scootui.draw.geom.Rect, folded: bool, color: scootkit.tile.Color) {
+    let side = std.num.min(box.w, box.h).to_f32()
+    if side < 3.0 { return }
+    let half = std.f32.max(side / 7.0, 0.75)
+    let (near, middle, far) = (side * 0.35, side * 0.5, side * 0.65)
+    let (low, high) = (side * 0.2, side * 0.8)
+    for v in 0..box.h {
+        for u in 0..box.w {
+            let (x, y) = (u.to_f32() + 0.5, v.to_f32() + 0.5)
+            let away = if folded { std.f32.min(from_line(x, y, near, low, far, middle), from_line(x, y, far, middle, near, high)) } else { std.f32.min(from_line(x, y, low, near, middle, far), from_line(x, y, middle, far, high, near)) }
+            l.blend(box.x + u, box.y + v, color, level(half + 0.5 - away))
+        }
+    }
+}
+
+/// Lays `part` of a layer of the same size over this one, `alpha` of 255 of it.
+pub fn Layer.lay_part(mut l: Layer, from: Layer, part: scootui.draw.geom.Rect, alpha: u32) {
+    let seen = part.meet(l.all()).meet(from.all())
+    for y in seen.y..seen.bottom() {
+        let (s, d) = ((y * from.width + seen.x) * 4, (y * l.width + seen.x) * 4)
+        l.lay_row(d, from.pixels, s, seen.w, alpha)
+    }
+}
+
+/// Leaves `alpha` of 255 of everything.
+pub fn Layer.dim(mut l: Layer, alpha: u32) {
+    if alpha >= 255 { return }
+    l.dim_row(0, std.num.min((l.width * l.height * 4).to_u64(), l.pixels.len()), alpha)
+}

@@ -1,0 +1,224 @@
+/// Reads SVG path data into the few steps that art.blood draws.
+namespace scootkit.art
+
+pub struct Bad { pub at: u64, pub why: str }
+
+@derive(Copy, Eq)
+enum Step { Move, Line, Cubic, Close }
+
+@derive(Copy, Eq)
+struct Seg {
+    step: Step
+    ax: f32 = 0.0
+    ay: f32 = 0.0
+    bx: f32 = 0.0
+    by: f32 = 0.0
+    x: f32 = 0.0
+    y: f32 = 0.0
+}
+
+const MAX_BYTES: u64 = 16_384
+/// An arc is four curves at most, the other commands one each.
+const MAX_COMMANDS: u64 = 1024
+
+/// Reads `min-x min-y width height`.
+pub fn View.read(text: str) -> View fails { Bad } {
+    let d = std.bytes.of_str(text)
+    if d.len() > 128 { fail Bad { at: 128, why: "too long for a viewbox" } }
+    let scan = Scan {}
+    let n: [f32; 4] = [0.0; 4]
+    for i in 0..4u64 {
+        scan.blanks(d, i > 0)
+        n[i] = scan.number(d)?
+    }
+    scan.blanks(d, false)
+    if scan.at < d.len() { fail Bad { at: scan.at, why: "expected four numbers and nothing more" } }
+    if n[2] < 0.001 || n[3] < 0.001 { fail Bad { at: 0, why: "the width and height must be positive (at least 0.001)" } }
+    View { x: n[0], y: n[1], width: n[2], height: n[3] }
+}
+
+struct Scan {
+    at: u64 = 0
+    x: f32 = 0.0
+    y: f32 = 0.0
+    start_x: f32 = 0.0
+    start_y: f32 = 0.0
+    /// The last curve's second control point, which S and T mirror.
+    hand_x: f32 = 0.0
+    hand_y: f32 = 0.0
+    /// The command the hand belongs to: C or Q, else 0.
+    hand: u8 = 0
+}
+
+priv fn space(c: u8) -> bool { c == ' ' || c == 9 || c == 10 || c == 12 || c == 13 }
+
+priv fn digit(d: [u8], at: u64) -> bool { at < d.len() && d[at] >= '0' && d[at] <= '9' }
+
+/// Passes blanks, and one comma where `comma`.
+priv fn Scan.blanks(mut s: Scan, d: [u8], comma: bool) {
+    while s.at < d.len() && space(d[s.at]) { s.at += 1 }
+    if comma && s.at < d.len() && d[s.at] == ',' {
+        s.at += 1
+        while s.at < d.len() && space(d[s.at]) { s.at += 1 }
+    }
+}
+
+priv fn Scan.number(mut s: Scan, d: [u8]) -> f32 fails { Bad } {
+    let from = s.at
+    if s.at < d.len() && (d[s.at] == '-' || d[s.at] == '+') { s.at += 1 }
+    let digits: u64 = 0
+    while digit(d, s.at) {
+        s.at += 1
+        digits += 1
+    }
+    if s.at < d.len() && d[s.at] == '.' {
+        s.at += 1
+        while digit(d, s.at) {
+            s.at += 1
+            digits += 1
+        }
+    }
+    if digits == 0 { fail Bad { at: from, why: "expected a number" } }
+    if s.at < d.len() && (d[s.at] == 'e' || d[s.at] == 'E') {
+        s.at += 1
+        if s.at < d.len() && (d[s.at] == '-' || d[s.at] == '+') { s.at += 1 }
+        if !digit(d, s.at) { fail Bad { at: s.at, why: "an exponent needs digits" } }
+        while digit(d, s.at) { s.at += 1 }
+    }
+    let skip: u64 = if d[from] == '+' { 1 } else { 0 }
+    let text = std.text.from_utf8_lossy(d[from + skip..s.at])
+    let value = std.num.parse_f64(text) catch { _ => fail Bad { at: from, why: "expected a number" } }
+    if !(value >= -1000000.0 && value <= 1000000.0) { fail Bad { at: from, why: "a number out of range (at most 1000000)" } }
+    value.to_f32()
+}
+
+priv fn Scan.pair(mut s: Scan, d: [u8], ox: f32, oy: f32, comma: bool) -> (f32, f32) fails { Bad } {
+    s.blanks(d, comma)
+    let x = s.number(d)? + ox
+    s.blanks(d, true)
+    let y = s.number(d)? + oy
+    (x, y)
+}
+
+fn Scan.path(mut s: Scan, d: [u8], mut out: Vec<Seg>) fails { Bad } {
+    s.blanks(d, false)
+    if s.at >= d.len() || d[s.at] != 'M' && d[s.at] != 'm' { fail Bad { at: s.at, why: "path data starts with M or m" } }
+    let (draws, commands): (bool, u64) = (false, 0)
+    while true {
+        s.blanks(d, false)
+        if s.at >= d.len() { break }
+        let letter = d[s.at]
+        s.at += 1
+        if letter == 'Z' || letter == 'z' {
+            one_more(mut commands, s.at - 1)?
+            out.push(Seg { step: .Close })
+            out.push(Seg { step: .Move, x: s.start_x, y: s.start_y })
+            s.x = s.start_x
+            s.y = s.start_y
+            s.hand = 0
+            continue
+        }
+        while true {
+            s.blanks(d, false)
+            one_more(mut commands, s.at)?
+            s.command(d, letter, mut out)?
+            if letter != 'M' && letter != 'm' { draws = true }
+            // More numbers repeat the command; after a move they are lines.
+            let back = s.at
+            s.blanks(d, true)
+            let more = digit(d, s.at) || s.at < d.len() && (d[s.at] == '.' || d[s.at] == '-' || d[s.at] == '+')
+            if !more {
+                s.at = back
+                break
+            }
+            if letter == 'M' { letter = 'L' }
+            if letter == 'm' { letter = 'l' }
+        }
+    }
+    if !draws { fail Bad { at: d.len(), why: "the path draws nothing" } }
+}
+
+priv fn one_more(mut commands: u64, at: u64) fails { Bad } {
+    commands += 1
+    if commands > MAX_COMMANDS { fail Bad { at, why: "too many commands (at most ${MAX_COMMANDS})" } }
+}
+
+priv fn Scan.command(mut s: Scan, d: [u8], letter: u8, mut out: Vec<Seg>) fails { Bad } {
+    let relative = letter >= 'a'
+    let upper = if relative { letter - 32 } else { letter }
+    let ox = if relative { s.x } else { 0.0 }
+    let oy = if relative { s.y } else { 0.0 }
+    let hand: u8 = 0
+    if upper == 'M' || upper == 'L' || upper == 'H' || upper == 'V' {
+        if upper == 'H' {
+            s.blanks(d, false)
+            s.x = s.number(d)? + ox
+        } else if upper == 'V' {
+            s.blanks(d, false)
+            s.y = s.number(d)? + oy
+        } else {
+            let (x, y) = s.pair(d, ox, oy, false)?
+            s.x = x
+            s.y = y
+        }
+        if upper == 'M' {
+            s.start_x = s.x
+            s.start_y = s.y
+        }
+        out.push(Seg { step: if upper == 'M' { .Move } else { .Line }, x: s.x, y: s.y })
+    } else if upper == 'C' || upper == 'S' {
+        let first = if upper == 'C' { s.pair(d, ox, oy, false)? } else if s.hand == 'C' { (2.0 * s.x - s.hand_x, 2.0 * s.y - s.hand_y) } else { (s.x, s.y) }
+        let (ax, ay) = first
+        let (bx, by) = s.pair(d, ox, oy, upper == 'C')?
+        let (x, y) = s.pair(d, ox, oy, true)?
+        out.push(Seg { step: .Cubic, ax, ay, bx, by, x, y })
+        s.hand_x = bx
+        s.hand_y = by
+        s.x = x
+        s.y = y
+        hand = 'C'
+    } else if upper == 'Q' || upper == 'T' {
+        let control = if upper == 'Q' { s.pair(d, ox, oy, false)? } else if s.hand == 'Q' { (2.0 * s.x - s.hand_x, 2.0 * s.y - s.hand_y) } else { (s.x, s.y) }
+        let (qx, qy) = control
+        let (x, y) = s.pair(d, ox, oy, upper == 'Q')?
+        let two: f32 = 2.0 / 3.0
+        out.push(Seg { step: .Cubic, ax: s.x + two * (qx - s.x), ay: s.y + two * (qy - s.y), bx: x + two * (qx - x), by: y + two * (qy - y), x, y })
+        s.hand_x = qx
+        s.hand_y = qy
+        s.x = x
+        s.y = y
+        hand = 'Q'
+    } else if upper == 'A' {
+        s.arc(d, ox, oy, mut out)?
+    } else {
+        fail Bad { at: s.at - 1, why: "not a path command" }
+    }
+    s.hand = hand
+}
+
+priv fn Scan.arc(mut s: Scan, d: [u8], ox: f32, oy: f32, mut out: Vec<Seg>) fails { Bad } {
+    let from = s.at
+    s.blanks(d, false)
+    let rx = s.number(d)?
+    s.blanks(d, true)
+    let ry = s.number(d)?
+    s.blanks(d, true)
+    let turn = s.number(d)?
+    s.blanks(d, true)
+    let large = s.flag(d)?
+    s.blanks(d, true)
+    let clockwise = s.flag(d)?
+    let (x, y) = s.pair(d, ox, oy, true)?
+    let curves: Vec<scootkit.arc.Cubic> = []
+    if !scootkit.arc.cubics(s.x, s.y, scootkit.arc.Sweep { rx, ry, turn, large, clockwise }, x, y, mut curves) { fail Bad { at: from, why: "an arc that cannot be drawn" } }
+    for c in curves { out.push(Seg { step: .Cubic, ax: c.ax, ay: c.ay, bx: c.bx, by: c.by, x: c.x, y: c.y }) }
+    s.x = x
+    s.y = y
+}
+
+/// A flag needs nothing between it and what follows.
+priv fn Scan.flag(mut s: Scan, d: [u8]) -> bool fails { Bad } {
+    if s.at >= d.len() || d[s.at] != '0' && d[s.at] != '1' { fail Bad { at: s.at, why: "an arc flag is 0 or 1" } }
+    s.at += 1
+    d[s.at - 1] == '1'
+}

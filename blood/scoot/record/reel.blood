@@ -1,0 +1,64 @@
+/// The stream of pictures and who reads it: what to write next, how much of it
+/// is out, and when to give up. It writes nothing itself.
+namespace scoot.record
+
+/// How long a picture that is half out may take once a stop was asked for. A
+/// reader that stalls must not keep the recorder.
+pub const GRACE: u64 = 1_000_000_000
+
+pub struct Reel {
+    pub picture: Ppm
+    /// The picture has not been out whole yet.
+    priv new: bool = false
+    /// How often it still goes out, and how much of the first of them is.
+    priv owed: u64 = 0
+    priv at: u64 = 0
+    /// Until when it goes on, once a stop was asked for.
+    priv until: Option<u64> = .None
+    /// No more: the reader has gone, or did not take the last in time.
+    pub over: bool = false
+    /// Whole pictures out: for the first time, and once more.
+    pub fresh: u64 = 0
+    pub repeated: u64 = 0
+}
+
+/// The picture is another now. Only between two of them.
+pub fn Reel.renew(mut r: Reel) {
+    assert r.at == 0
+    r.new = true
+}
+
+pub fn Reel.owe(mut r: Reel, times: u64) { if !r.over { r.owed += times } }
+
+/// A stop was asked for. The first word of it counts.
+pub fn Reel.hurry(mut r: Reel, now: u64) { if r.until is .None { r.until = .Some(now + GRACE) } }
+
+/// What to write now, if anything.
+pub fn Reel.next(mut r: Reel, now: u64) -> Option<[u8]> from { r } {
+    if r.patience(now) == 0 { r.end() }
+    if r.owed == 0 { return .None }
+    .Some(r.picture.bytes.view_range(r.at, r.picture.bytes.len()))
+}
+
+/// The reader took `n` bytes.
+pub fn Reel.took(mut r: Reel, n: u64) {
+    r.at += n
+    if r.at < r.picture.bytes.len() { return }
+    r.at = 0
+    r.owed -= 1
+    if r.new { r.fresh += 1 } else { r.repeated += 1 }
+    r.new = false
+}
+
+/// Nothing more goes out.
+pub fn Reel.end(mut r: Reel) {
+    r.over = true
+    r.owed = 0
+    r.at = 0
+}
+
+/// How long a write may wait for room, in milliseconds; -1 for ever.
+pub fn Reel.patience(r: Reel, now: u64) -> i32 {
+    let .Some(until) = r.until else { return -1 }
+    if now >= until { 0 } else { ((until - now - 1) / 1_000_000 + 1).to_i32() }
+}

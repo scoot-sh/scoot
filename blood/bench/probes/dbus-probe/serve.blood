@@ -1,0 +1,48 @@
+/// A service that answers: `Echo` with what came, `Fail` with an error, `Emit`
+/// with a signal first, `Big` with more than a client takes, until `Quit`.
+namespace probe.serve
+
+pub fn run(socket: str, name: str) -> u8 needs { std.sys.Host, dbus.sys.Sys, std.os.Libc } {
+    let l = dbus.Link.open(.Path(std.bytes.of_str(socket)), 4_000_000)
+    let going = true
+    let body: Vec<u8> = []
+    while going && l.socket >= 0 {
+        dbus.sys.wait(l.socket, l.wants(), 60_000)
+        l.turn(true, false, false)
+        while l.conn.next() is .Some(e) {
+            if e.what == .Ready { let _ = l.conn.request_name(name, dbus.NO_QUEUE, 1) }
+            if e.what == .Reply { probe.say("serving ${l.conn.granted(e)}") }
+            if e.what != .Call { continue }
+            if l.conn.is(e.m.member, "Echo") {
+                body.clear()
+                body.push_bytes(l.conn.text(e.m.body))
+                l.conn.answer(e, l.conn.text(e.m.signature).to_vec())
+                l.conn.out.raw(body)
+                let _ = l.conn.end()
+            } else if l.conn.is(e.m.member, "Emit") {
+                l.conn.signal("", "/probe", "org.scoot.Probe", "Did", "u")
+                l.conn.out.u32(42)
+                let _ = l.conn.end()
+                l.conn.answer(e, "")
+                let _ = l.conn.end()
+            } else if l.conn.is(e.m.member, "Big") {
+                l.conn.answer(e, "ay")
+                l.conn.out.bytes(Vec.filled<u8>(2_000_000, 5))
+                let _ = l.conn.end()
+            } else if l.conn.is(e.m.member, "Quit") {
+                l.conn.answer(e, "")
+                let _ = l.conn.end()
+                going = false
+            } else {
+                l.conn.refuse(e, "org.scoot.Probe.No", "no such thing")
+            }
+        }
+        let _ = l.finish()
+    }
+    while l.conn.out.out.len() > 0 && l.conn.live() {
+        dbus.sys.wait(l.socket, dbus.sys.OUT, 1000)
+        dbus.sys.flush(l.socket, mut l.conn)
+    }
+    l.close()
+    0
+}

@@ -1,0 +1,52 @@
+/// What drawing one file may cost. A drawing has one budget, and whatever adds to a list
+/// or walks one asks it first: an icon is a file of a stranger.
+namespace scootsvg
+
+/// Steps, of about a nanosecond, and bytes that are held at once.
+@derive(Copy, Eq, Hash)
+struct Budget {
+    priv work: u64 = 0
+    priv most: u64
+    priv held: u64 = 0
+    priv top: u64 = 0
+    priv room: u64
+}
+
+/// What a file may cost at any size, and for each pixel of the picture.
+priv const WORK: u64 = 34_000_000
+priv const WORK_PIXEL: u64 = 3500
+priv const ROOM: u64 = 16_777_216
+priv const ROOM_PIXEL: u64 = 64
+
+fn Budget.of(side: u64) -> Budget { Budget.make(WORK + side * side * WORK_PIXEL, ROOM + side * side * ROOM_PIXEL) }
+
+fn Budget.make(most: u64, room: u64) -> Budget { Budget { most, room } }
+
+/// Spends `much` before it is done. Once it was too much, nothing more is allowed.
+@inline(always)
+fn Budget.toil(mut b: Budget, much: u64) fails { Bad } {
+    if much > b.most - b.work { b.work = b.most; fail Bad { why: "too much work" } }
+    b.work += much
+}
+
+/// Asks for memory before it is taken.
+@inline(always)
+fn Budget.hold(mut b: Budget, bytes: u64) fails { Bad } {
+    if bytes > b.room - b.held { b.work = b.most; fail Bad { why: "too much memory" } }
+    b.held += bytes
+    if b.held > b.top { b.top = b.held }
+}
+
+/// Gives memory back.
+@inline(always)
+fn Budget.free(mut b: Budget, bytes: u64) { b.held -= std.num.min(bytes, b.held) }
+
+fn Budget.held(b: Budget) -> u64 { b.held }
+
+/// Gives back what was taken since `held` was so much.
+fn Budget.back(mut b: Budget, held: u64) { b.held = std.num.min(b.held, held) }
+
+/// What a drawing took: steps, and the most bytes at once.
+pub struct Cost { pub work: u64 = 0, pub memory: u64 = 0 }
+
+fn Budget.cost(b: Budget) -> Cost { Cost { work: b.work, memory: b.top } }

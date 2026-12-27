@@ -1,0 +1,29 @@
+/// What the login screen has to say to whoever runs the machine: on stderr, which
+/// is the journal's when the supervisor could have it so.
+namespace greet
+
+@derive(Copy, Eq, Show)
+pub enum Level { Error, Warning, Info }
+
+pub fn say(level: Level, text: str) needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    let n: u8 = match level { .Error => 3, .Warning => 4, .Info => 6 }
+    let line = if is_journal() { "<${n}>scootgreet: ${text}\n" } else { "scootgreet: ${text}\n" }
+    std.os.write_stderr(std.bytes.of_str(line))
+}
+
+/// How systemd names the stream behind a descriptor.
+fn stream_of(fd: i32) -> str needs { std.sys.Fs } {
+    let file = std.os.from_raw(fd)
+    let name = try {
+        let s = std.sys.Fs.stat_fd(file)?
+        "${s.dev}:${s.inode}"
+    } catch { std.sys.IoError { .. } => "?" }
+    let _ = std.os.into_raw(move file)
+    name
+}
+
+/// Whether stderr is the stream that systemd names, and so takes a level.
+priv fn is_journal() -> bool needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    let named = std.os.env("JOURNAL_STREAM") ?? ""
+    named != "" && named == stream_of(2)
+}

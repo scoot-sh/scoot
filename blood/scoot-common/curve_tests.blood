@@ -1,0 +1,8 @@
+namespace common.curve
+
+test "both curves begin at 0, end at 1, and a spring overshoots by a tenth" {
+    assert out32(0.0f32) == 0.0f32 && out32(1.0f32) == 1.0f32 && out32(0.5f32) == 0.875f32
+    assert spring32(0.0f32) == 0.0f32 && spring32(1.0f32) == 1.0f32 && spring32(0.5f32) == 1.084615f32
+    // Halfway between two of its places.
+    assert spring32(0.0078125f32) == 0.002861f32
+}

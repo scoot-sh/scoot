@@ -1,0 +1,77 @@
+/// Asking a program for its state again and again, as it says that it changed:
+/// one question at a time, none too soon after the last, and none when nothing
+/// changed. One of these for each thing that is read over the bus.
+namespace scootbar.asking
+
+/// Milliseconds from one question to the next about the same thing.
+pub const GAP: u64 = 50
+
+/// Each knows when it was last asked, if ever.
+@derive(Copy, Eq, Hash, Show)
+pub enum Asking {
+    /// What it said still holds.
+    Known(Option<u64>)
+    /// It would not say. Asked again at its next word, not before: the same
+    /// question would only fail again.
+    Failed(u64)
+    /// To be asked, once the gap is over.
+    Due(Option<u64>)
+    /// Asked, and not answered yet; and it changed since.
+    Out(u64)
+    OutAgain(u64)
+}
+
+/// It changed, and did not say how.
+pub fn Asking.mark(mut a: Asking) {
+    a = match a {
+        .Known(at) => .Due(at)
+        .Failed(at) => .Due(.Some(at))
+        .Out(at) | .OutAgain(at) => .OutAgain(at)
+        .Due(at) => .Due(at)
+    }
+}
+
+/// It changed, and said how. That will do unless it owes us the rest.
+pub fn Asking.told(mut a: Asking) { if a is .Failed(at) { a = .Due(.Some(at)) } }
+
+/// The answer came.
+pub fn Asking.answered(mut a: Asking) {
+    if a is .Out(at) { a = .Known(.Some(at)) } else if a is .OutAgain(at) { a = .Due(.Some(at)) }
+}
+
+/// It will not come, or cannot be read.
+pub fn Asking.failed(mut a: Asking) {
+    if a is .Out(at) { a = .Failed(at) } else if a is .OutAgain(at) { a = .Due(.Some(at)) }
+}
+
+/// Someone else is there now, who was asked nothing yet.
+pub fn Asking.anew(a: Asking) -> Asking {
+    match a {
+        .Known(at) | .Due(at) => .Due(at)
+        .Failed(at) | .Out(at) | .OutAgain(at) => .Due(.Some(at))
+    }
+}
+
+/// When to ask, if at all.
+pub fn Asking.due(a: Asking) -> Option<u64> {
+    match a {
+        .Due(at) => .Some(if at is .Some(t) { t + GAP } else { 0 })
+        .Known(_) | .Failed(_) | .Out(_) | .OutAgain(_) => .None
+    }
+}
+
+pub fn Asking.ready(a: Asking, now: u64) -> bool { a.due() is .Some(at) && now >= at }
+
+/// The question was written, or there was no room for it.
+pub fn Asking.tried(mut a: Asking, now: u64, sent: bool) { a = if sent { .Out(now) } else { .Due(.Some(now)) } }
+
+pub fn Asking.is_out(a: Asking) -> bool { a is .Out(_) || a is .OutAgain(_) }
+
+/// A call's token says what it was for, and of whom.
+const KINDS: u64 = 0x1_0000_0000_0000
+
+pub fn token(kind: u64, whom: u64) -> u64 { kind * KINDS + whom }
+
+pub fn kind(token: u64) -> u64 { token / KINDS }
+
+pub fn whom(token: u64) -> u64 { token % KINDS }

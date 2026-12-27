@@ -1,0 +1,37 @@
+namespace scootnotify
+
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    scootkit.base.keep_std()
+    let args = std.os.args()
+    // A rule's command, on its way to becoming one.
+    if args.len() > 0 && args[0] == scootkit.proc.GUARD { return provide { scootkit.sys.Sys } { scootkit.proc.guard(args.view_of()[1..]) } }
+    if provide { scootkit.sys.Sys } { scootkit.reach.helped(args) } is .Some(code) { return code }
+    if args.len() > 0 && args[0] == READER { return provide { scootkit.sys.Sys } { read_icons(args.view_of()[1..]) } }
+    let errand = try { read_words(args)? } catch { Wrong { why } => {
+        std.sys.Stdio.eprintln("scootnotify: ${why}")
+        return 2
+    } }
+    match errand {
+        .Help => scootkit.base.print("${HELP}\n")
+        .Version => scootkit.base.print("scootnotify ${scootkit.version.VERSION}\n")
+        .Check { config } => check(config ?? default_path())
+        .Daemon { config, font } => provide { scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages } {
+            serve(Options { config: config.clone(), font: font.clone() })
+        }
+        .Ask | .Wait => provide { scootkit.sys.Sys } { ask(errand) }
+    }
+}
+
+/// Says whether the file at `path` would be taken.
+priv fn check(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
+    let found = try {
+        let .Some(bytes) = read_config(path)? else { return scootkit.base.print("${path}: no config, built-in defaults apply\n") }
+        let d = Dressed { look: Look {} }
+        d.own(parse_config(bytes)?.styled, path)
+        for n in d.notes { std.sys.Stdio.eprintln("scootnotify: ${n}") }
+        ""
+    } catch { Refused { why } => why }
+    if found == "" { return scootkit.base.print("${path}: valid\n") }
+    std.sys.Stdio.eprintln("scootnotify: ${found}")
+    1
+}

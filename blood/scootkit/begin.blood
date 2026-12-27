@@ -1,0 +1,222 @@
+/// Starting a program from one that holds other programs' files. The usual way gives the
+/// child a copy of every descriptor, and it closes them as it becomes the program, while we
+/// wait for that: a file of a disk that its own owner plays (FUSE), or a connection that
+/// lingers, then holds up both for as long as it pleases.
+///
+/// So the numbers below `LOW` are taken at the start, before anybody hands over a file.
+/// What the program is to get is put there, the child shares our table instead of copying
+/// it, and its first step is a table of its own without the numbers from `LOW` on: nothing
+/// in it was ever anyone else's. The kernel copies tables in blocks of 64, and would take
+/// what lies in the rest of the last block along, to close it: `LOW` is a whole block.
+namespace scootkit.proc
+
+const LOW: i32 = 64
+/// The numbers for what a program is to get.
+priv const FROM: i32 = 32
+priv const TO: i32 = 62
+/// The seals by which our own placeholders are known: also no further execution. Nobody
+/// hands over a file with a number below `LOW` once those are taken.
+priv const SEALS: i32 = 31
+
+/// What the child may call: it runs in our memory, on a stack of its own, while we wait.
+pub extern service Begin {
+    fn load(@ptr mut into: [u64], from: u64, n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memcpy"
+    fn save(to: u64, @ptr from: [u8], n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memcpy"
+    fn error() -> u64 = "__errno_location"
+    fn number(@ptr mut into: [u8], from: u64, n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memcpy"
+    fn close_range(first: u32, last: u32, flags: i32) -> i32 = "close_range"
+    fn dup2(from: i32, to: i32) -> i32 = "dup2"
+    fn open(path: u64, flags: i32) -> i32 = "open"
+    fn close(fd: i32) -> i32 = "close"
+    fn chdir(path: u64) -> i32 = "chdir"
+    fn setsid() -> i32 = "setsid"
+    fn setpgid(pid: i32, group: i32) -> i32 = "setpgid"
+    fn signal(which: i32, how: u64) -> u64 = "signal"
+    fn sigprocmask(how: i32, @ptr mask: [u64], old: u64) -> i32 = "sigprocmask"
+    fn execve(program: u64, argv: u64, env: u64) -> i32 = "execve"
+}
+
+/// The words of a plan: where the error goes, the places where the program may be, its arguments, its environment,
+/// "/dev/null", the folder or 0, 1 for a session of its own, how many steps; then each
+/// step, a number to be given (or -1 and how to open "/dev/null") and the one it gets.
+priv const HEAD: u64 = 8
+/// No error's number: the kernel is older than 5.9, or a filter knows no such call.
+const NO_WAY: i32 = 0x7fff_ffff
+/// Where a process may have fewer files than this, too few would be left beside those kept.
+priv const LEAST_FILES: u64 = 256
+priv const STEPS: u64 = 40
+priv const WORDS: u64 = HEAD + STEPS * 2
+
+/// The child's part. Returns only when it cannot become the program.
+@c_fn("scoot_begin", signal_safe: true)
+pub fn begin(plan: u64) -> i32 needs { Begin } {
+    let p: [u64; 88] = [0; 88]
+    let _ = Begin.load(mut p, plan, std.ffi.CSize.from_u64(WORDS * 8))
+    // CLOSE_RANGE_UNSHARE. Nothing before it may touch a descriptor: they are the parent's.
+    if Begin.close_range(LOW.to_u32(), 0xffff_ffff, 2) != 0 { return tell(plan, NO_WAY) }
+    let ok = true
+    if ok { ok = if p[6] == 1 { Begin.setsid() >= 0 } else { Begin.setpgid(0, 0) == 0 } }
+    let i: u64 = 0
+    while ok && i < p[7] && i < STEPS {
+        let (given, gets) = (p[HEAD + i * 2], p[HEAD + i * 2 + 1].to_i32())
+        if given >= 0x1_0000_0000 {
+            let fd = Begin.open(p[4], (given - 0x1_0000_0000).to_i32())
+            ok = fd >= 0 && Begin.dup2(fd, gets) >= 0
+            let _ = Begin.close(fd)
+        } else { ok = Begin.dup2(given.to_i32(), gets) >= 0 }
+        i += 1
+    }
+    if ok && p[5] != 0 { ok = Begin.chdir(p[5]) == 0 }
+    if ok {
+        // SIGPIPE, which we may ignore; and none is held back.
+        let _ = Begin.signal(13, 0)
+        let none: [u64; 16] = [0; 16]
+        let _ = Begin.sigprocmask(2, none, 0)
+        let place: [u64; 2] = [0; 2]
+        let next = p[1]
+        // As a shell looks for it. One that may not be run is told of if no other can be.
+        let barred = false
+        // Bounded: the list ends with 0.
+        while ok {
+            let _ = Begin.load(mut place, next, std.ffi.CSize.from_u64(8))
+            if place[0] == 0 { break }
+            let _ = Begin.execve(place[0], p[2], p[3])
+            let why = error()
+            if why == 13 { barred = true } else if why != 2 && why != 20 { ok = false }
+            next += 8
+        }
+        if ok { return tell(plan, if barred { 13 } else { 2 }) }
+    }
+    tell(plan, error())
+}
+
+priv fn error() -> i32 needs { Begin } {
+    let code: [u8; 8] = [0; 8]
+    let _ = Begin.number(mut code, Begin.error(), std.ffi.CSize.from_u64(4))
+    std.bytes.load_u32_le(code, 0).to_i32()
+}
+
+/// Both ways: where the parent reads it, and as how the child ends.
+priv fn tell(to: u64, why: i32) -> i32 needs { Begin } {
+    let code: [u8; 8] = [0; 8]
+    std.bytes.store_u32_le_slice(mut code, 0, why.to_u32())
+    let _ = Begin.save(to, code, std.ffi.CSize.from_u64(4))
+    if why < 127 { why } else { 127 }
+}
+
+/// Where `program` may be: there, if it says so, else in each folder of PATH.
+fn places_of(program: str, path: str) -> Vec<str> {
+    if program.contains("/") { return [program.clone()] }
+    let all: Vec<str> = []
+    if !program.is_empty() { for folder in path.split(":") { all.push(if folder.is_empty() { program.clone() } else { "${folder}/${program}" }) } }
+    all
+}
+
+/// Takes the numbers below `LOW` that are free. To be called once, before anything of
+/// another program's can come. Where few files may be open at all, or the kernel does
+/// not give the child a table of its own, it leaves that be, and programs are started in
+/// the usual way.
+pub fn keep_low() needs { scootkit.sys.Sys } {
+    let limits: [u8; 16] = [0; 16]
+    if (scootkit.sys.Sys.getrlimit(7, mut limits) ?? -1) != 0 || std.bytes.load_u64_le(limits, 0) < 128 || std.bytes.load_u64_le(limits, 8) < LEAST_FILES { return }
+    // Close on exec, may be sealed.
+    let mark = scootkit.sys.Sys.memfd_create(c"low", 3) ?? -1
+    if mark < 0 { return }
+    let _ = scootkit.sys.Sys.fcntl(mark, 1033, SEALS) ?? 0
+    // F_DUPFD_CLOEXEC: the lowest that is free.
+    loop {
+        let fd = scootkit.sys.Sys.fcntl(mark, 1030, 0) ?? break
+        if fd >= LOW {
+            let able = is_able(fd)
+            scootkit.sys.close(fd)
+            if !able { let_low_go() }
+            break
+        }
+    }
+    if mark >= LOW { scootkit.sys.close(mark) }
+}
+
+/// Lets go of the numbers that were kept.
+fn let_low_go() needs { scootkit.sys.Sys } { for fd in 0..LOW { if is_kept(fd) { scootkit.sys.close(fd) } } }
+
+/// Whether a child gets a table without the numbers from `LOW` on, of which `far` is one. The one
+/// that is asked has a copy of our table: one that is told yes, and nothing is done, would go on
+/// to work on ours.
+priv fn is_able(far: i32) -> bool needs { scootkit.sys.Sys } {
+    let plan: Vec<u8> = Vec.zeroed_u8(WORDS * 8)
+    // One step: to take `far`, which is to be gone.
+    plan.put_u64_le(56, 1)
+    plan.put_u64_le(HEAD * 8, far.to_u64())
+    let child: i32 = 0
+    if run(mut child, plan, 0x4011) != 0 { return false }
+    let status: [u8; 4] = [0; 4]
+    let _ = scootkit.sys.Sys.waitpid(child, mut status, 0) ?? 0
+    std.bytes.load_u32_le(status, 0).to_i32() == std.os.EBADF << 8
+}
+
+/// Runs `begin` on `plan` in a child, until it is the program (0, and `child` is it) or has
+/// ended with an error, whose number this is.
+priv fn run(mut child: i32, plan: Vec<u8>, how: i32) -> i32 needs { scootkit.sys.Sys } {
+    let stack = Vec.zeroed_u8(STACK)
+    let top = (scootkit.sys.address_of(stack) + STACK) / 16 * 16
+    let pid = scootkit.sys.Sys.clone(scootkit.sys.Sys.beginner().raw(), top, how, scootkit.sys.address_of(plan)) catch { std.os.Errno { code } => return code }
+    // The child wrote it, behind the compiler's back.
+    let why: [u8; 4] = [0; 4]
+    let _ = scootkit.sys.Sys.fetch(mut why, scootkit.sys.address_of(plan), std.ffi.CSize.from_u64(4))
+    let code = std.bytes.load_u32_le(why, 0).to_i32()
+    if code == 0 { child = pid } else {
+        let status: [u8; 4] = [0; 4]
+        let _ = scootkit.sys.Sys.waitpid(pid, mut status, 0) ?? 0
+    }
+    // A value goes after its last use here.
+    let _ = scootkit.sys.address_of(stack)
+    code
+}
+
+/// Whether number `fd` is only being kept.
+priv fn is_kept(fd: i32) -> bool needs { scootkit.sys.Sys } { (scootkit.sys.Sys.fcntl(fd, 1034, 0) ?? -1) == SEALS }
+
+/// What a child gets: one of our files, or "/dev/null" opened with `how`, as `gets`.
+@derive(Copy)
+struct Step { file: i32, gets: i32, how: i32 = 0 }
+
+/// Whether a program can be started with the numbers below `LOW` alone.
+fn has_low(steps: [Step]) -> bool needs { scootkit.sys.Sys } {
+    if !is_kept(TO + 1) { return false }
+    let at = FROM
+    for s in steps { if s.file >= 0 { if at > TO || !is_kept(at) { return false }; at += 1 } }
+    steps.len() <= STEPS
+}
+
+/// Starts `program`; an error's number, or 0 and the child in `pid`. `NO_WAY`: nothing was done.
+fn begin_low(mut pid: i32, program: str, argv: [u8], env: [u8], steps: [Step], folder: [u8], session: bool) -> i32 needs { scootkit.sys.Sys, std.sys.Env } {
+    let places = words(places_of(program, std.os.env("PATH") ?? "/bin:/usr/bin"))
+    let nowhere: [u8] = b"/dev/null\x00"
+    let plan: Vec<u8> = Vec.zeroed_u8(WORDS * 8)
+    // The first word is where the error goes, 0 till then.
+    plan.put_u64_le(8, scootkit.sys.address_of(places.raw))
+    plan.put_u64_le(16, scootkit.sys.address_of(argv))
+    plan.put_u64_le(24, scootkit.sys.address_of(env))
+    plan.put_u64_le(32, scootkit.sys.address_of(nowhere))
+    plan.put_u64_le(40, if folder.is_empty() { 0 } else { scootkit.sys.address_of(folder) })
+    plan.put_u64_le(48, if session { 1 } else { 0 })
+    plan.put_u64_le(56, steps.len())
+    let at = FROM
+    let code: i32 = 0
+    for i in 0..steps.len() {
+        let place = (HEAD + i * 2) * 8
+        plan.put_u64_le(place + 8, steps[i].gets.to_u64())
+        if steps[i].file < 0 { plan.put_u64_le(place, 0x1_0000_0000 + steps[i].how.to_u64()); continue }
+        let _ = scootkit.sys.Sys.dup3(steps[i].file, at, 0x80000) catch { std.os.Errno { code: why } => { code = why; 0i32 } }
+        plan.put_u64_le(place, at.to_u64())
+        at += 1
+    }
+    // CLONE_VM, CLONE_FILES, CLONE_VFORK: we stand still until it is the program or gone. SIGCHLD.
+    if code == 0 { code = run(mut pid, plan, 0x4511) }
+    // A value goes after its last use here, and the child had only their addresses.
+    for x in [plan.view_of(), places.text.view_of(), places.raw.view_of()] { let _ = scootkit.sys.address_of(x) }
+    while at > FROM { at -= 1; let _ = scootkit.sys.Sys.dup3(TO + 1, at, 0x80000) ?? 0 }
+    code
+}
+
+priv const STACK: u64 = 65_536

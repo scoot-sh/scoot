@@ -1,0 +1,80 @@
+/// The words after `action`, which are also what a keybinding in the config
+/// says.
+namespace scootctl
+
+pub fn action(mut w: Words) -> ipc.Action fails { Usage } {
+    let name = w.need("an action")?
+    let .Some(deed) = spoken<Deed>(name) else { fail hinted("action", name, names_of<Deed>(), "help actions") }
+    match deed {
+        .FocusColumn => .FocusColumn { direction: across(mut w)? }
+        .MoveColumn => .MoveColumn { direction: across(mut w)? }
+        .ConsumeOrExpel => .ConsumeOrExpel { direction: across(mut w)? }
+        .FocusWindow => .FocusWindow { direction: along(mut w)? }
+        .MoveWindow => .MoveWindow { direction: along(mut w)? }
+        .FocusWorkspace => .FocusWorkspace { direction: along(mut w)? }
+        .MoveWindowToWorkspace => .MoveWindowToWorkspace { direction: along(mut w)? }
+        .FocusWindowId => .FocusWindowId { id: w.whole("a window id")? }
+        .FocusRecent => .FocusRecent { n: w.whole("a history rank")? }
+        .Switcher => switcher(mut w)?
+        .FocusWorkspaceIndex => workspace_index(mut w)?
+        .MoveWindowToWorkspaceIndex => .MoveWindowToWorkspaceIndex { index: w.whole("a workspace index")? }
+        .FocusOutput => .FocusOutput { output: w.whole("an output id")? }
+        .MoveWindowToOutput => .MoveFocusedWindowToOutput { output: w.whole("an output id")? }
+        .FocusOutputIndex => .FocusOutputIndex { index: w.whole("an output index")? }
+        .MoveWindowToOutputIndex => .MoveFocusedWindowToOutputIndex { index: w.whole("an output index")? }
+        .FocusOutputLeft => .FocusOutputDirection { direction: .Left }
+        .FocusOutputRight => .FocusOutputDirection { direction: .Right }
+        .MoveWindowToOutputLeft => .MoveWindowToOutputDirection { direction: .Left }
+        .MoveWindowToOutputRight => .MoveWindowToOutputDirection { direction: .Right }
+        .CycleColumnWidth => .CycleColumnWidth
+        .SetColumnWidth => .SetColumnWidth { index: w.whole("a column width index")? }
+        .ScrollViewToColumn => .ScrollViewToColumn { index: w.whole("a column index")? }
+        .ToggleFullscreen => .ToggleFullscreen
+        .SetFullscreen => .SetFullscreen { id: w.whole("a window id")?, fullscreen: w.on_off("fullscreen state")? }
+        .ToggleMaximize => .ToggleMaximize
+        .SetMaximized => .SetMaximized { id: w.whole("a window id")?, maximized: w.on_off("maximized state")? }
+        .ToggleFloating => .ToggleFloating
+        .SetFloating => .SetFloating { id: w.whole("a window id")?, floating: w.on_off("floating state")? }
+        .ToggleFloatingFocus => .ToggleFloatingFocus
+        .MoveFloating => .MoveFloating { id: w.whole("a window id")?, x: w.int("an x coordinate")?, y: w.int("a y coordinate")? }
+        .ResizeFloating => .ResizeFloating { id: w.whole("a window id")?, width: w.small("a width")?, height: w.small("a height")? }
+        .Close => .CloseFocused
+        .Spawn => {
+            let command = w.rest()
+            if command.len() == 0 { fail missing("a command to spawn") }
+            .Spawn { command }
+        }
+        .ShowKeymap => .ShowKeymap
+        .Lock => .Lock
+        .Quit => .Quit
+    }
+}
+
+priv fn across(mut w: Words) -> ipc.Horizontal fails { Usage } {
+    let word = w.need("left or right")?
+    match word { "left" => .Left, "right" => .Right, _ => fail invalid("direction", word) }
+}
+
+priv fn along(mut w: Words) -> ipc.Vertical fails { Usage } {
+    let word = w.need("up or down")?
+    match word { "up" => .Up, "down" => .Down, _ => fail invalid("direction", word) }
+}
+
+/// Only `commit` takes a window, and need not.
+priv fn switcher(mut w: Words) -> ipc.Action fails { Usage } {
+    let word = w.need("next, prev, commit or cancel")?
+    let .Some(step) = ipc.word_of<ipc.SwitcherStep>(word) else { fail invalid("switcher step (next, prev, commit or cancel)", word) }
+    let window: Option<u64> = .None
+    if step == .Commit && w.next() is .Some(id) { window = .Some(whole_word(id, "a window id")?) }
+    .Switcher { step, window }
+}
+
+priv fn workspace_index(mut w: Words) -> ipc.Action fails { Usage } {
+    let index = w.whole("a workspace index")?
+    let output: Option<u64> = .None
+    while w.next() is .Some(word) {
+        if word != "--output" { fail hinted("flag", word, ["--output"], "help actions") }
+        output = .Some(w.whole("an output id")?)
+    }
+    if output is .Some(id) { .FocusOutputWorkspaceIndex { output: id, index } } else { .FocusWorkspaceIndex { index } }
+}

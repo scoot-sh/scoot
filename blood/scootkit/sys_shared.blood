@@ -1,0 +1,116 @@
+/// Files in memory, and memory shared with the compositor.
+namespace scootkit.sys
+
+/// A close-on-exec memfd `size` bytes long. One of none grows by what is written to it.
+pub fn memfd(size: u64) -> std.os.Fd needs { Sys, std.os.Libc } fails { std.os.Errno } {
+    let raw = Sys.memfd_create(c"scoot", 1)?
+    let fd = std.os.from_raw(raw)
+    if size == 0 { return fd }
+    let failed: Option<i32> = try {
+        std.os.ftruncate(mut fd, size)?
+        .None
+    } catch { std.os.Errno { code } => .Some(code) }
+    if failed is .Some(code) {
+        std.os.close_quiet(move fd)
+        fail std.os.Errno { code }
+    }
+    fd
+}
+
+/// Makes a file longer that is only lent here; whether it is.
+pub fn lengthen(file: i32, size: u64) -> bool needs { std.os.Libc } {
+    let fd = std.os.from_raw(file)
+    let done = try { std.os.ftruncate(mut fd, size)?; true } catch { std.os.Errno { .. } => false }
+    let _ = std.os.into_raw(move fd)
+    done
+}
+
+/// Memory shared with the compositor. Only `put` writes to it, and only
+/// inside it.
+@derive(Copy)
+pub struct Shared {
+    priv at: u64 = 0
+    priv size: u64 = 0
+}
+
+/// No memory at all.
+pub const UNSHARED: Shared = Shared {}
+
+/// Maps the first `size` bytes of `file`, which has them; the descriptor may
+/// be closed afterwards.
+pub fn Shared.map(file: i32, size: u64) -> Shared needs { Sys } fails { std.os.Errno } {
+    let at = Sys.mmap(0, std.ffi.CSize.from_u64(size), 3, 1, file, 0).raw()
+    // MAP_FAILED is -1.
+    if at == 0 || at == 0xffff_ffff_ffff_ffff { fail std.os.Errno { code: std.os.ENOMEM } }
+    Shared { at, size }
+}
+
+/// Gets all its pages at once, for memory that is about to be written whole: one call
+/// costs less than a fault for each page. A kernel that cannot (before 5.14) does not.
+pub fn Shared.fill(s: Shared) needs { Sys } { if s.size > 0 { let _ = Sys.madvise(s.at, std.ffi.CSize.from_u64(s.size), POPULATE_WRITE) } }
+
+priv const POPULATE_WRITE: i32 = 23
+
+pub fn Shared.mapped(s: Shared) -> bool { s.size > 0 }
+
+priv fn Shared.fits(s: Shared, at: u64, length: u64) -> bool { at <= s.size && length <= s.size - at }
+
+/// `length` bytes of it, from `at` on.
+pub fn Shared.part(s: Shared, at: u64, length: u64) -> Shared {
+    assert s.fits(at, length)
+    Shared { at: s.at + at, size: length }
+}
+
+pub fn Shared.put(s: Shared, at: u64, data: [u8]) needs { Sys } {
+    assert s.fits(at, data.len())
+    let _ = Sys.memcpy(s.at + at, data)
+}
+
+/// Writes to shared memory straight from the processor: what is worked out for
+/// it needs no row of its own to be copied from. Only a program's `main` can
+/// provide it, with `Straight.Live` and `std.Unsafe`.
+pub service Straight {
+    /// Puts eight pixels at `at`, which must be inside.
+    fn put_eight(out: Shared, at: u64, pixels: simd<u16, 16>);
+}
+
+pub layer Straight.Live: Straight needs { std.Unsafe } {
+    fn put_eight(out: Shared, at: u64, pixels: simd<u16, 16>) {
+        assert out.fits(at, 32)
+        let to = out.at + at
+        if to & 31 == 0 {
+            std.ffi.MutPtr.from_raw<simd<u16, 16>>(to).write(pixels)
+            return
+        }
+        let bytes: [u8; 32] = [0; 32]
+        std.simd.u16x16.store(pixels, mut bytes, 0)
+        for i in 0..32u64 { std.ffi.MutPtr.from_raw<u8>(to + i).write(bytes[i]) }
+    }
+}
+
+/// Gives the memory back. Nothing may be put in any copy of `s` after this.
+pub fn Shared.unmap(s: Shared) needs { Sys } { if s.size > 0 { let _ = Sys.munmap(s.at, std.ffi.CSize.from_u64(s.size)) } }
+
+test "what is put in shared memory is in the file, and nothing goes outside it" {
+    provide { std.os.Libc, Sys } {
+        let file = memfd(8)?
+        let raw = std.os.into_raw(move file)
+        let s = Shared.map(raw, 8)?
+        defer s.unmap()
+        s.put(3, b"abc")
+        s.put(8, b"")
+        s.put(7, b"z")
+        let back: [u8; 9] = [9; 9]
+        let file = std.os.from_raw(raw)
+        let got = file.pread(mut back, 0) ?? 0
+        std.os.close_quiet(move file)
+        assert got == 8
+        assert back[0..8].eq(b"\0\0\0abc\0z")
+    }
+}
+
+test "only what lies inside shared memory fits it" {
+    let s = Shared { at: 4096, size: 8 }
+    assert s.fits(0, 8) && s.fits(8, 0) && s.fits(5, 3)
+    assert !s.fits(0, 9) && !s.fits(6, 3) && !s.fits(9, 0) && !s.fits(0xffff_ffff_ffff_ffff, 1)
+}

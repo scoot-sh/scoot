@@ -1,0 +1,41 @@
+/// A notification from scoot itself. Another process sends it, as whoever shows
+/// them may have to be started first, or not be there: the session waits for
+/// neither.
+namespace scoot.herald
+
+/// The command line of that process; a title and a text follow.
+pub const WORD: str = "--notify-the-user"
+const TRIES: u32 = 15
+
+pub fn run(words: [str]) -> u8 needs { std.sys.Env, std.sys.Clock, std.os.Libc, dbus.sys.Sys } {
+    if words.len() != 2 { return 2 }
+    let w = dbus.Writer.new()
+    compose(mut w, words[0], words[1])
+    for i in 0..TRIES {
+        if i > 0 { std.sys.Clock.sleep(std.time.millis(2000)) }
+        let bus = dbus.session_bus(std.bytes.of_str(std.os.env("DBUS_SESSION_BUS_ADDRESS") ?? ""), std.bytes.of_str(std.os.env("XDG_RUNTIME_DIR") ?? ""))
+        let sent = try {
+            let _ = dbus.call_once(bus, dbus.Request { to: "org.freedesktop.Notifications", path: "/org/freedesktop/Notifications", interface: "org.freedesktop.Notifications", member: "Notify", signature: "susssasa{sv}i", body: w.out }, 5000)?
+            true
+        } catch { dbus.Unanswered { .. } => false }
+        if sent { return 0 }
+    }
+    1
+}
+
+/// What `Notify` takes. Critical, so it stays until it was read.
+fn compose(mut w: dbus.Writer, title: str, text: str) {
+    w.text("scoot")
+    w.u32(0)
+    w.text("system-lock-screen")
+    w.text(title)
+    w.text(text)
+    let actions = w.array(4)
+    w.close(actions)
+    let hints = w.array(8)
+    w.entry("urgency", "y")
+    w.u8(2)
+    w.leave()
+    w.close(hints)
+    w.i32(0 - 1)
+}

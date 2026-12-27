@@ -1,0 +1,258 @@
+$ auto --off
+auto switching is off: nothing to remove
+$ auto --off --json
+{
+  "enabled": false,
+  "left": [],
+  "manager_skipped": false,
+  "next_timer_removed": false,
+  "notes": [],
+  "removed": []
+}
+$ auto --light day --dark one --schedule 07:00/19:00
+! scoot: no systemd user manager answers (`systemctl --user show-environment`: No such file or directory): `scoot look auto` runs as a user timer and needs one; inside a container or a session started without systemd, apply looks with `scoot look apply` instead
+= 1
+% systemctl [ "$2" != show ] || printf 'ActiveState=active\nUnitFileState=enabled\nNextElapseUSecRealtime=soon\n'
+% date echo 12:00
+$ auto --light day --dark one --schedule 07:00/19:00
+auto switching on: day from 07:00, one from 19:00 (local time)
+wrote scoot-look-auto.service, scoot-look-auto.timer in @/me/config/systemd/user
+applied: day
+reloaded: scoot-osd unit
+shadowed keys: appearance.focus_ring_width
+! note: `one` is the look your Nix configuration declares: auto switching swaps the live choice, and the declaration wins again only when you change it there
+! note: SCOOT_LOOKS_DIR is set in this shell, but the service runs in the user manager's environment and will not see it
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbar` found: bar fragment unchecked
+! note: no `dconf` on PATH: toolkit keys left alone
+! note: wrote gtk-3.0/gtk.css
+! note: wrote gtk-4.0/gtk.css
+! note: wrote gtk-3.0/settings.ini
+! note: wrote gtk-4.0/settings.ini
+! note: wrote qt6ct/qt6ct.conf
+! note: wrote fontconfig/conf.d/10-scoot-look.conf
+! note: mako not reloaded: no `makoctl` on PATH
+! note: scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped
+! note: fcitx5 not reloaded: no `busctl` on PATH
+! note: the look names no night temperature: nightlight left alone
+! note: compositor not running: shadowed keys read from the config files, not the live session
+? told
+systemctl --user show-environment
+systemctl --user daemon-reload
+systemctl --user enable --now scoot-look-auto.timer
+systemctl --user restart scoot-look-auto.timer
+date +%H:%M
+systemctl --user try-restart scoot-osd
+$ auto
+auto switching: on
+light: day from 07:00
+dark:  one from 19:00
+due now (12:00): light (day); active: day
+runs: "SCOOT" look --state "@/state/scoot" _auto-fire --light day --dark one --schedule 07:00/19:00
+scoot-look-auto.timer: active (enabled), next: soon
+$ auto --json
+{
+  "active": "day",
+  "dark": "one",
+  "dark_from": "19:00",
+  "due": "light",
+  "enabled": true,
+  "exe": "SCOOT",
+  "exe_exists": true,
+  "light": "day",
+  "light_from": "07:00",
+  "notes": [],
+  "timer": {
+    "active": "active",
+    "enabled": "enabled",
+    "next": "soon"
+  },
+  "trigger": "schedule"
+}
+% date echo 23:10
+$ auto
+auto switching: on
+light: day from 07:00
+dark:  one from 19:00
+due now (23:10): dark (one); active: day
+runs: "SCOOT" look --state "@/state/scoot" _auto-fire --light day --dark one --schedule 07:00/19:00
+scoot-look-auto.timer: active (enabled), next: soon
+$ auto --light day --dark one --follow-portal
+! scoot: no `dconf` on PATH: --follow-portal reads the desktop's setting with it
+= 1
+% dconf [ $1 = read ] || exit 0; echo "'prefer-dark'"
+$ auto --light one --dark day --follow-portal
+! scoot: `one` is a dark look: --follow-portal needs a light look there
+= 1
+$ auto --light day --dark one --follow-portal --json
+{
+  "applied": "one",
+  "generation": 2,
+  "invalid": [],
+  "notes": [
+    "no running bars found: skipped",
+    "no `fc-match` on PATH: font files unchecked",
+    "no `scootbar` found: bar fragment unchecked",
+    "color-scheme had no scoot record: adopting it (use `apply --no-toolkit` to opt out)",
+    "color-scheme set to 'prefer-dark'",
+    "gtk-theme had no scoot record: adopting it (use `apply --no-toolkit` to opt out)",
+    "gtk-theme set to 'Adwaita-dark'",
+    "icon-theme had no scoot record: adopting it (use `apply --no-toolkit` to opt out)",
+    "icon-theme set to 'Adwaita'",
+    "cursor-theme had no scoot record: adopting it (use `apply --no-toolkit` to opt out)",
+    "cursor-theme set to 'Mocu'",
+    "cursor-size had no scoot record: adopting it (use `apply --no-toolkit` to opt out)",
+    "cursor-size set to 24",
+    "font-name had no scoot record: adopting it (use `apply --no-toolkit` to opt out)",
+    "font-name set to 'Inter 12'",
+    "updated gtk-3.0/settings.ini",
+    "updated gtk-4.0/settings.ini",
+    "updated qt6ct/qt6ct.conf",
+    "updated fontconfig/conf.d/10-scoot-look.conf",
+    "mako not reloaded: no `makoctl` on PATH",
+    "scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped",
+    "fcitx5 not reloaded: no `busctl` on PATH",
+    "the look names no night temperature: nightlight left alone",
+    "compositor not running: shadowed keys read from the config files, not the live session"
+  ],
+  "preview": null,
+  "reloaded": [
+    "scoot-osd unit"
+  ],
+  "rendered": "@/cache/scoot/rendered/one-KEY",
+  "shadowed": [
+    "appearance.focus_ring_width"
+  ],
+  "skipped": [
+    "compositor: no compositor answers: No such file or directory (os error 2)"
+  ],
+  "wallpaper": null
+}
+{
+  "apply_error": null,
+  "dark": "one",
+  "enabled": true,
+  "light": "day",
+  "notes": [
+    "`one` is the look your Nix configuration declares: auto switching swaps the live choice, and the declaration wins again only when you change it there",
+    "SCOOT_LOOKS_DIR is set in this shell, but the service runs in the user manager's environment and will not see it"
+  ],
+  "replaced": "scoot-look-auto.timer",
+  "trigger": "portal",
+  "unit_dir": "@/me/config/systemd/user",
+  "watch": "@/me/config/dconf/user",
+  "wrote": [
+    "scoot-look-auto.service",
+    "scoot-look-auto.path"
+  ]
+}
+! follow-portal: color-scheme asks for dark: applied one
+? told
+date +%H:%M
+systemctl --user show scoot-look-auto.timer -p ActiveState -p UnitFileState -p NextElapseUSecRealtime
+date +%H:%M
+systemctl --user show scoot-look-auto.timer -p ActiveState -p UnitFileState -p NextElapseUSecRealtime
+date +%H:%M
+systemctl --user show scoot-look-auto.timer -p ActiveState -p UnitFileState -p NextElapseUSecRealtime
+systemctl --user show-environment
+systemctl --user disable --now scoot-look-auto.timer
+systemctl --user daemon-reload
+systemctl --user enable --now scoot-look-auto.path
+systemctl --user restart scoot-look-auto.path
+dconf read /org/gnome/desktop/interface/color-scheme
+dconf read /org/gnome/desktop/interface/color-scheme
+dconf read /org/gnome/desktop/interface/gtk-theme
+dconf write /org/gnome/desktop/interface/gtk-theme 'Adwaita-dark'
+dconf read /org/gnome/desktop/interface/icon-theme
+dconf write /org/gnome/desktop/interface/icon-theme 'Adwaita'
+dconf read /org/gnome/desktop/interface/cursor-theme
+dconf write /org/gnome/desktop/interface/cursor-theme 'Mocu'
+dconf read /org/gnome/desktop/interface/cursor-size
+dconf write /org/gnome/desktop/interface/cursor-size 24
+dconf read /org/gnome/desktop/interface/font-name
+dconf write /org/gnome/desktop/interface/font-name 'Inter 12'
+systemctl --user try-restart scoot-osd
+dconf read /org/gnome/desktop/interface/color-scheme
+$ auto
+auto switching: on
+light: day
+dark:  one
+follows: the desktop's light/dark setting
+watching: @/me/config/dconf/user
+color-scheme: 'prefer-dark'; active: one
+runs: "SCOOT" look --state "@/state/scoot" _auto-fire --light day --dark one --follow-portal
+scoot-look-auto.path: active (enabled)
+$ auto --off
+auto switching off: removed scoot-look-auto.path, scoot-look-auto.service from @/me/config/systemd/user
+? told
+dconf read /org/gnome/desktop/interface/color-scheme
+systemctl --user show scoot-look-auto.path -p ActiveState -p UnitFileState -p NextElapseUSecRealtime
+systemctl --user show-environment
+systemctl --user disable --now scoot-look-auto.path
+systemctl --user daemon-reload
+$ auto --light day --dark one --schedule 07:00/19:00 --json
+{
+  "apply_error": null,
+  "dark": "one",
+  "dark_from": "19:00",
+  "enabled": true,
+  "light": "day",
+  "light_from": "07:00",
+  "notes": [
+    "`one` is the look your Nix configuration declares: auto switching swaps the live choice, and the declaration wins again only when you change it there",
+    "SCOOT_LOOKS_DIR is set in this shell, but the service runs in the user manager's environment and will not see it"
+  ],
+  "replaced": null,
+  "trigger": "schedule",
+  "unit_dir": "@/me/config/systemd/user",
+  "wrote": [
+    "scoot-look-auto.service",
+    "scoot-look-auto.timer"
+  ]
+}
+% systemctl echo no bus >&2; exit 1
+$ auto
+auto switching: on
+light: day from 07:00
+dark:  one from 19:00
+due now (23:10): dark (one); active: one
+runs: "SCOOT" look --state "@/state/scoot" _auto-fire --light day --dark one --schedule 07:00/19:00
+! note: the trigger's state is unknown: `systemctl --user show scoot-look-auto.timer -p ActiveState -p UnitFileState -p NextElapseUSecRealtime` failed (exit status: 1): no bus
+$ auto --off --json
+{
+  "enabled": false,
+  "left": [],
+  "manager_skipped": true,
+  "next_timer_removed": false,
+  "notes": [
+    "no systemd user manager answers: removed the files only"
+  ],
+  "removed": [
+    "scoot-look-auto.timer",
+    "scoot-look-auto.service"
+  ]
+}
+$ auto
+auto switching: off
+< echo mine > me/config/systemd/user/scoot-look-auto.timer
+$ auto --off
+! note: left @/me/config/systemd/user/scoot-look-auto.timer: it is not ours
+$ auto --off --json
+{
+  "enabled": false,
+  "left": [
+    "@/me/config/systemd/user/scoot-look-auto.timer"
+  ],
+  "manager_skipped": false,
+  "next_timer_removed": false,
+  "notes": [
+    "left @/me/config/systemd/user/scoot-look-auto.timer: it is not ours"
+  ],
+  "removed": []
+}
+$ auto --light day --dark one --schedule 07:00/19:00
+! scoot: no systemd user manager answers (`systemctl --user show-environment` failed (exit status: 1): no bus): `scoot look auto` runs as a user timer and needs one; inside a container or a session started without systemd, apply looks with `scoot look apply` instead
+= 1
+< rm me/config/systemd/user/scoot-look-auto.timer

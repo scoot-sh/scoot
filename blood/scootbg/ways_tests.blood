@@ -1,0 +1,145 @@
+/// Ways in: from all of the old to all of the new, and no more said to have
+/// changed or drawn than is. The sums are of frames that bench/wallpaper/bg-ways.sh
+/// found the same as Rust's.
+namespace scootbg
+
+const HERE: Size = Size { w: 75, h: 46 }
+/// An edge that goes a hundredth further each time lies right on its pixels.
+const EVEN: Size = Size { w: 98, h: 48 }
+
+priv fn xrgb(size: Size) -> Vec<u8> { made_up(size) }
+
+test "a way in starts with the old, ends with the new, and never goes back" {
+    for e in [scootkit.ease.Curve.Linear, .EaseIn, .EaseOut, .EaseInOut] {
+        assert e.at(0.0) == 0.0 && e.at(1.0) == 1.0 && e.at(-1.0) == 0.0 && e.at(7.0) == 1.0
+        for i in 0..100 { assert e.at(i.to_f64() / 100.0) <= e.at((i + 1).to_f64() / 100.0) }
+    }
+    let e = Entrance { kind: .Fade, ms: 100 }
+    assert e.steps() == 7 && e.at(0) == 0.0 && e.at(96) < 1.0 && e.at(112) == 1.0
+    assert Entrance { kind: .Fade, ms: 0 }.at(0) == 1.0
+}
+
+test "a fade goes from none to all of the new in steps too fine to see" {
+    assert fade_part(0.0) == 0 && fade_part(1.0) == scootkit.mix.WHOLE
+    for i in 0..4097 {
+        let at = i.to_f64() / 4096.0
+        let part = fade_part(at)
+        assert part % 256 == 0
+        let off = part.to_f64() / 65536.0 - at
+        assert off <= 1.0 / 512.0 && off >= -1.0 / 512.0
+    }
+}
+
+test "a hard edge changes no pixel outside of what it says" {
+    let (old, new) = (even(BLACK, EVEN), even(Color { r: 1, g: 1, b: 1 }, EVEN))
+    assert prove.flaw(verify.check(seed: 71, trials: 300) { mut t =>
+        let e = any_entrance(mut t)
+        e.kind = if t.pick(2) == 0 { .Wipe } else { .Grow }
+        if t.pick(2) == 0 { e.angle = (t.pick(4) * 90).to_f64() }
+        let a = t.pick(100).to_f64() / 100.0
+        let b = std.num.min(a + t.pick(20).to_f64() / 100.0, 1.0)
+        let .Some(area) = e.swept(a, b, EVEN) else { return true }
+        let (one, two) = (std.Vec.zeroed_u8(392), std.Vec.zeroed_u8(392))
+        let ok = true
+        for y in 0..EVEN.h {
+            cut_row(e.edge(a, EVEN), y, old.view_of()[0..392], new.view_of()[0..392], mut one.view_of_mut())
+            cut_row(e.edge(b, EVEN), y, old.view_of()[0..392], new.view_of()[0..392], mut two.view_of_mut())
+            for x in 0..EVEN.w {
+                let inside = x >= area.x && x < area.x + area.w && y >= area.y && y < area.y + area.h
+                let i = x.to_u64() * 4
+                ok = ok && (inside || one[i] == two[i]) && one[i] <= two[i]
+                if a == 0.0 { ok = ok && one[i] == 0 }
+                if b == 1.0 { ok = ok && two[i] == 1 }
+            }
+        }
+        ok
+    }) == ""
+}
+
+/// Draws the front at `now`, on top of itself at `since`.
+priv fn drawn_at(mut f: Field, now: i32, since: Option<i32>, old: [u8], new: [u8], out: scootkit.sys.Shared) needs { scootkit.sys.Sys } {
+    let line = std.Vec.zeroed_u8(HERE.w.to_u64() * 4)
+    let skip = HERE.w.to_u64() * 4
+    f.draw(now, since, Rows { px: old, skip }, Rows { px: new, skip }, mut line.view_of_mut(), out)
+}
+
+priv fn held(file: i32, n: u64) -> Vec<u8> needs { std.os.Libc } {
+    let out = std.Vec.zeroed_u8(n)
+    assert (std.os.Libc.pread(file, mut out, 0) ?? 0).to_u64() == n
+    out
+}
+
+test "a front drawn step by step is as if drawn at once, and changes only what it says" {
+    let (old, new) = (xrgb(HERE), even(Color { r: 200, g: 30, b: 90 }, HERE))
+    let n = old.len()
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let (a, b) = (std.os.into_raw(scootkit.sys.memfd(n) catch { _ => return }), std.os.into_raw(scootkit.sys.memfd(n) catch { _ => return }))
+        let (step, whole) = (scootkit.sys.Shared.map(a, n) catch { _ => return }, scootkit.sys.Shared.map(b, n) catch { _ => return })
+        let all = ""
+        let areas: Vec<Area> = []
+        for kind in [Kind.Wipe, .Grow, .Bloom, .Curtain, .Dawn, .Dusk] {
+            let e = Entrance { kind, angle: 30.0, feather: .Some(20), glow: .Some(Color { r: 255, g: 200, b: 0 }) }
+            let light = light_of(new, HERE)
+            let f = Field.new(e, HERE, light)
+            drawn_at(mut f, f.front(0.0), .None, old, new, step)
+            assert held(a, n).view_of().eq(old)
+            let (last, before) = (f.front(0.0), held(a, n))
+            for i in 1..12 {
+                let now = f.front(i.to_f64() / 11.0)
+                drawn_at(mut f, now, .Some(last), old, new, step)
+                drawn_at(mut f, now, .None, old, new, whole)
+                let (x, y) = (held(a, n), held(b, n))
+                assert x.view_of().eq(y)
+                f.changed(last, now, 16, mut areas)
+                assert areas.len() <= 16
+                for p in 0..n / 4 {
+                    if x[p * 4] == before[p * 4] && x[p * 4 + 1] == before[p * 4 + 1] && x[p * 4 + 2] == before[p * 4 + 2] { continue }
+                    let (px, py) = ((p % HERE.w.to_u64()).to_u32(), (p / HERE.w.to_u64()).to_u32())
+                    assert areas.any({ r => px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h })
+                }
+                if i == 5 { all.push("${kind.name()} ${sum_of(x)}\n") }
+                last = now
+                before = x
+            }
+            assert before.view_of().eq(new)
+        }
+        step.unmap()
+        whole.unmap()
+        if sum_of(std.bytes.of_str(all)) != "b35f0017afcb" { std.r#test.fail_msg("${sum_of(std.bytes.of_str(all))}\n${all}") }
+    }
+}
+
+test "with no light to follow, each place's turn comes as far as it lies from where the way in begins" {
+    let (size, across, down) = (Size { w: 160, h: 80 }, 20u64, 10u64)
+    for (kind, angle, spot) in [(Kind.Curtain, 0.0f64, Option<Spot>.None), (.Curtain, 90.0, .None), (.Curtain, 180.0, .None), (.Bloom, 0.0, .Some(Spot { x: 0.0, y: 0.0 })), (.Bloom, 0.0, .Some(Spot { x: 0.5, y: 0.5 }))] {
+        let (at, _) = times(Entrance { kind, ms: 200, angle, spot }, size, across, down, [])
+        let far: Vec<f64> = []
+        // Which way it goes, down being more.
+        let (right, down_) = if angle == 0.0 { (1.0f64, 0.0f64) } else if angle == 90.0 { (0.0f64, 1.0f64) } else { (-1.0f64, 0.0f64) }
+        for j in 0..down { for i in 0..across {
+            let (x, y) = ((i.to_f64() + 0.5) * 8.0, (j.to_f64() + 0.5) * 8.0)
+            far.push(if spot is .Some(s) { std.f64.hypot(x - s.x * 160.0, y - s.y * 80.0) } else { x * right + y * down_ })
+        } }
+        let (low, high) = (far[0], far[0])
+        for f in far {
+            low = std.num.min(low, f)
+            high = std.num.max(high, f)
+        }
+        for n in 0..far.len() {
+            let off = at[n].to_f64() - (far[n] - low) / (high - low)
+            assert off < 0.001 && off > -0.001
+        }
+    }
+}
+
+test "a curtain and a bloom follow the light only as far as it differs" {
+    let light: Vec<u8> = []
+    for n in 0u64..200 { light.push(if n % 20 < 10 { 100 } else { 110 }) }
+    let size = Size { w: 160, h: 80 }
+    for e in [Entrance { kind: .Curtain, ms: 200 }, Entrance { kind: .Bloom, ms: 200, spot: .Some(Spot { x: 0.0, y: 0.0 }) }] {
+        let ((even, _), (at, _)) = (times(e, size, 20, 10, []), times(e, size, 20, 10, light))
+        let most = 0.0f32
+        for n in 0..at.len() { most = std.num.max(most, std.num.max(at[n] - even[n], even[n] - at[n])) }
+        assert most > 0.0f32 && most < 0.02f32
+    }
+}

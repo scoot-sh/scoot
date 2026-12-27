@@ -1,0 +1,59 @@
+/// How often a module that others drive may be redrawn: a change after a quiet
+/// spell at once, those that follow together, a tenth of a second apart.
+namespace scootbar.gate
+
+/// Milliseconds between two redraws.
+const GAP: u64 = 100
+
+@derive(Copy, Eq, Hash)
+pub struct Gate {
+    drawn: Option<u64> = .None
+    /// When a change held back is due.
+    pub held: Option<u64> = .None
+    /// How often it was redrawn: what a view is marked with.
+    pub count: u32 = 0
+}
+
+/// Whether to redraw at `now`: `force` holds nothing back, `changed` is news
+/// that may wait.
+pub fn Gate.pass(mut g: Gate, now: u64, force: bool, changed: bool) -> bool {
+    let due = g.held is .Some(at) && now >= at
+    if !force && !due {
+        if !changed || g.held is .Some(_) { return false }
+        if g.drawn is .Some(at) && now - at < GAP {
+            g.held = .Some(at + GAP)
+            return false
+        }
+    }
+    g.held = .None
+    g.drawn = .Some(now)
+    g.count += 1
+    true
+}
+
+pub fn sooner(a: Option<u64>, b: Option<u64>) -> Option<u64> {
+    let .Some(x) = a else { return b }
+    let .Some(y) = b else { return a }
+    .Some(std.num.min(x, y))
+}
+
+/// Whether `a` sorts before `b`, byte by byte.
+pub fn before(a: [u8], b: [u8]) -> bool {
+    for i in 0..std.num.min(a.len(), b.len()) { if a[i] != b[i] { return a[i] < b[i] } }
+    a.len() < b.len()
+}
+
+test "the first change goes through, the next wait for each other" {
+    let g = Gate {}
+    assert g.pass(1000, false, true) && !g.pass(1001, false, false)
+    assert !g.pass(1010, false, true) && g.held is .Some(1100) && !g.pass(1050, false, true)
+    // Due, whether or not more came.
+    assert !g.pass(1099, false, false) && g.pass(1100, false, false) && g.held is .None
+    assert !g.pass(1199, false, true) && g.pass(1200, true, false) && g.held is .None && g.count == 3
+    assert g.pass(1300, false, true)
+}
+
+test "the sooner of two, and the first by name" {
+    assert sooner(.None, .None) is .None && sooner(.Some(3), .None) is .Some(3) && sooner(.Some(3), .Some(2)) is .Some(2) && sooner(.None, .Some(9)) is .Some(9)
+    assert before(b"a", b"b") && !before(b"b", b"a") && before(b"a", b"ab") && !before(b"ab", b"a") && !before(b"a", b"a") && before(b"a\x7f", b"a\xc3")
+}

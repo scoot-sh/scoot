@@ -1,0 +1,138 @@
+/// How the panel looks: what is built in, `look/launch.toml` in scoot's state
+/// directory over it, then the reader's own effects and the color options. A
+/// value that is refused is told of and the rest still counts.
+namespace scootlaunch.look
+
+pub struct Look {
+    pub background: scootkit.tile.Color = scootui.draw.geom.rgb(0x1e, 0x1e, 0x2e)
+    pub foreground: scootkit.tile.Color = scootui.draw.geom.rgb(0xcd, 0xd6, 0xf4)
+    pub dim: scootkit.tile.Color = scootui.draw.geom.rgb(0x6c, 0x70, 0x86)
+    pub accent: scootkit.tile.Color = scootui.draw.geom.rgb(0xf9, 0xe2, 0xaf)
+    pub urgent: scootkit.tile.Color = scootui.draw.geom.rgb(0xf3, 0x8b, 0xa8)
+    pub found: scootkit.tile.Color = scootui.draw.geom.rgb(0xf9, 0xe2, 0xaf)
+    pub surface: scootkit.tile.Color = scootui.draw.geom.rgb(0x1e, 0x1e, 0x2e)
+    pub focus: scootkit.tile.Color = scootui.draw.geom.rgb(0xf9, 0xe2, 0xaf)
+    pub selection: Option<scootkit.tile.Color> = .None
+    pub accent_fg: Option<scootkit.tile.Color> = .None
+    pub font_size: f32 = 13.0
+    pub weight: i64 = 400
+    pub opacity: f32 = 1.0
+    pub radius: i64 = 8
+    pub font_family: str = ""
+    pub font_file: str = ""
+    pub icon_theme: str = "Adwaita"
+    /// In the app's own pixels.
+    pub shadow: Option<scoot_look.Shadow> = .None
+    /// It is a light in the color of the edge.
+    pub glows: bool = false
+    pub gradient: bool = false
+    pub motion: scootkit.timing.Timing = scootkit.timing.Timing { kind: .None, ms: 160, bounce: 1.0 }
+    pub app_accent: bool = true
+}
+
+/// What the painters go by.
+pub fn Look.skin(l: Look) -> scootui.draw.panel.Skin {
+    let (top, bottom) = (l.surface, l.surface)
+    if l.gradient {
+        if scootui.draw.geom.Light.new().is_dark(l.surface) { top = scootui.draw.geom.mix(l.surface, scootui.draw.geom.rgb(255, 255, 255), 26) }
+        else { bottom = scootui.draw.geom.mix(l.surface, scootui.draw.geom.rgb(0, 0, 0), 20) }
+    }
+    scootui.draw.panel.Skin {
+        top, bottom, opacity: scootui.draw.layer.level(l.opacity), edge: l.focus, words: l.foreground, dim: l.dim,
+        accent: l.accent, on_accent: l.accent_fg ?? l.background, selection: l.selection ?? l.accent, on_selection: l.background, found: l.found, weight: l.weight,
+    }
+}
+
+pub struct Loaded { pub look: Look, pub notes: Vec<str> = [] }
+
+/// The look that is worn. The panel is up for a moment, so it is read when that
+/// opens and not followed after.
+pub fn load(mut reach: scootkit.reach.Reach) -> Loaded needs { scootkit.sys.Sys, std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Fs } {
+    let reader = scoot_look.Reader.Launcher
+    let .Some(dir) = scoot_look.state_folder(.None) else { return Loaded { look: Look {}, notes: ["no look state dir: no look layer"] } }
+    let path = reader.path(dir)
+    if !reach.answers(path) { return Loaded { look: Look {}, notes: ["${path}: ${scootkit.disks.SILENT}: no look layer"] } }
+    match reader.follow(dir) {
+        .Absent | .Dangling => Loaded { look: Look {}, notes: ["no ${path}: no look layer"] }
+        .Broken { why } if why.starts_with("cannot read ") => Loaded { look: Look {}, notes: ["${why}: no look layer"] }
+        layer => {
+            let r = wear(layer)
+            for i in 0..r.notes.len() { r.notes[i] = "${path}: ${r.notes[i]}" }
+            r
+        }
+    }
+}
+
+pub fn parse(text: [u8]) -> Loaded { wear(scoot_look.Reader.Launcher.settings(text)) }
+
+priv fn wear(layer: scoot_look.Layer) -> Loaded {
+    let r = Loaded { look: Look {} }
+    match layer {
+        .Ready { settings, notes } => { r.notes = notes.clone(); r.lay(settings) }
+        .Broken { why } => r.notes.push("${why}: built-in defaults apply")
+        .Absent | .Dangling => {}
+    }
+    r
+}
+
+/// The reader's own effects, which are the last word on them.
+pub fn Loaded.effects(mut r: Loaded, effects: [toml.Entry], path: str) {
+    if scoot_look.Reader.Launcher.entries(effects) is .Ready { settings, notes } {
+        for n in notes { r.notes.push("${path}: ${n}") }
+        r.lay(settings)
+    }
+}
+
+priv fn Loaded.lay(mut r: Loaded, settings: [scoot_look.Setting]) {
+    for s in settings {
+        if s.key == "icons.theme" && s.text().contains(" ") { r.notes.push("`icons.theme` is not an icon theme: value ignored") } else { r.look.set(s) }
+    }
+}
+
+priv fn Look.set(mut l: Look, s: scoot_look.Setting) {
+    let color = scootui.draw.look.ink(s.tint().color)
+    match s.key {
+        "colors.background" | "colors.selection-text" => l.background = color
+        "colors.foreground" => l.foreground = color
+        "colors.dim" => l.dim = color
+        "colors.accent" => l.accent = color
+        "colors.urgent" => l.urgent = color
+        "colors.surface" => l.surface = color
+        "colors.hover" | "colors.match" => l.found = color
+        "colors.focus" => l.focus = color
+        "colors.accent-fg" => l.accent_fg = .Some(color)
+        "colors.selection" => l.selection = .Some(color)
+        "font" => l.font_family = s.text()
+        "font-file" => l.font_file = s.text()
+        "font-size" => l.font_size = s.whole().to_f32()
+        "font-weight" => l.weight = s.whole()
+        "icons.theme" => l.icon_theme = s.text()
+        "opacity" => l.opacity = s.share().to_f32()
+        "radius" => l.radius = s.whole()
+        "shadow" => { l.shadow = scoot_look.shadow(s.text()); l.glows = s.text() == "glow" }
+        "fill" => l.gradient = s.text() == "gradient"
+        "motion" => l.motion.kind = match s.text() { "ease-out" => .EaseOut, "spring" => .Spring, _ => .None }
+        "motion-duration-ms" => l.motion.ms = s.whole().to_u32()
+        "motion-bounce" => l.motion.bounce = s.share()
+        "app-accent" => l.app_accent = s.on()
+        // The panel's border is the focus color.
+        _ => {}
+    }
+}
+
+/// The colors given as options.
+pub fn Look.options(mut l: Look, a: scootlaunch.args.Args) {
+    if color(a, .Background) is .Some((c, alpha)) { l.surface = c; l.opacity = alpha.to_f32() / 255.0 }
+    if color(a, .Text) is .Some((c, _)) { l.foreground = c }
+    if color(a, .Border) is .Some((c, _)) { l.focus = c }
+    if color(a, .Selection) is .Some((c, _)) { l.selection = .Some(c) }
+    if color(a, .SelectionText) is .Some((c, _)) { l.background = c }
+    if color(a, .Match) is .Some((c, _)) { l.found = c }
+}
+
+/// An option's color and alpha. `args` let only these forms through.
+pub fn color(a: scootlaunch.args.Args, f: scootlaunch.args.Flag) -> Option<(scootkit.tile.Color, u32)> {
+    let .Some(said) = a.value(f) else { return .None }
+    let .Some(p) = scoot_look.paint("#${said}") else { return .None }
+    .Some((scootui.draw.look.ink(p.color), p.alpha.to_u32()))
+}

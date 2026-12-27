@@ -1,0 +1,12 @@
+# Built outside the workspace, against the same sources and lock file.
+[package]
+name = "ctl-probe"
+version = "0.0.0"
+edition = "2024"
+
+[workspace]
+
+[dependencies]
+scoot-ipc = { path = "../../../../crates/scoot-ipc" }
+scootctl = { path = "../../../../crates/scootctl" }
+serde_json = "1"

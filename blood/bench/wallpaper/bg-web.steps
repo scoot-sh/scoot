@@ -1,0 +1,18 @@
+set http://pics/d.png
+@state
+set http://pics/d.png --mode fit
+@run cat $CURL_LOG
+@run ls $XDG_CACHE_HOME/scootbg
+set http://exit/22/22-The-requested-URL-returned-error:-404
+set http://exit/6
+set http://exit/63
+set http://exit/1
+set http://pics/none.png
+set http://pics/d.png --sha256 0000000000000000000000000000000000000000000000000000000000000000
+@run ls $XDG_CACHE_HOME/scootbg
+set http://pics/a8.png --sha256 $(sha256sum $PICS/a8.png | cut -d' ' -f1)
+@restart
+@run rm -r $XDG_CACHE_HOME/scootbg
+@restart
+apply-config '{"image":"http://pics/e.png","output":{"headless-2":{"color":"#abcdef"}}}'
+@state

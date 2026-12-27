@@ -1,0 +1,252 @@
+/// The columns of the workspace on each output, drawn as blocks in a capsule with
+/// the part on screen outlined, and what a press on them does.
+namespace scootbar.minimap
+
+@derive(Eq)
+pub struct Settings {
+    pub width: i64 = 56
+    pub show_empty: bool = true
+    /// Stacked windows are drawn as segments.
+    pub stack: bool = true
+    pub active: Option<scootkit.tile.Color> = .None
+    /// Clear rows above and below; -1 is as the workspaces' pill has it.
+    pub inset: i64 = -1
+    pub app_colors: bool = true
+}
+
+const MAX_SEGMENTS: i64 = 4
+
+const LOW: i64 = -2147483648
+const HIGH: i64 = 2147483647
+
+@derive(Copy)
+pub struct Block {
+    x: i64
+    width: i64
+    column: u64
+}
+
+/// Where each block goes, from the capsule's inner edge.
+pub struct Plan {
+    blocks: Vec<Block> = []
+    /// The part on screen.
+    from: i64 = 0
+    to: i64 = 0
+    more_left: bool = false
+    more_right: bool = false
+}
+
+@derive(Copy)
+priv struct Room {
+    inner: i64
+    gap: i64
+    least: i64
+}
+
+const MAX_BLOCKS: i64 = 128
+
+priv fn wide(c: Column) -> i64 { std.num.max(c.width, 1) }
+
+/// Lays `s` out: every column when each can have `least` pixels, else those
+/// around the focused one with a dot where more are left out. What is over is
+/// shared by width, so a full screen of columns fills the capsule.
+fn plan(s: Strip, r: Room, mut p: Plan) {
+    p.blocks.clear()
+    p.from = 0
+    p.to = r.inner
+    p.more_left = false
+    p.more_right = s.truncated
+    let n = s.columns.len().to_i64()
+    if n == 0 || r.inner <= 0 { return }
+    let hint = r.least + r.gap
+    let per = r.least + r.gap
+    let first: i64 = 0
+    let last = n
+    if s.truncated || n > std.num.min((r.inner + r.gap) / per, MAX_BLOCKS) {
+        let room = std.num.max(r.inner - 2 * hint, r.least)
+        let shown = std.num.min(std.num.max(std.num.min((room + r.gap) / per, MAX_BLOCKS), 1), n)
+        first = std.num.min(std.num.max(std.num.max(s.focused, 0) - shown / 2, 0), n - shown)
+        last = first + shown
+    }
+    p.more_left = first > 0
+    p.more_right = last < n || s.truncated
+    let lo = if p.more_left { hint } else { 0 }
+    let hi = if p.more_right { r.inner - hint } else { r.inner }
+    let count = last - first
+    let all = std.num.max(hi - lo - r.gap * (count - 1), count * r.least)
+    let sum: i64 = 0
+    for i in first..last { sum += wide(s.columns[i.to_u64()]) }
+    if !p.more_left && !p.more_right {
+        // Columns that leave part of the screen empty leave it here too.
+        let end = s.columns[(n - 1).to_u64()]
+        let gaps = std.num.max(end.x + wide(end) - s.columns[0].x - sum, 0)
+        all = std.num.max(all * sum / std.num.max(s.view_width - gaps, sum), count * r.least)
+    }
+    let extra = all - count * r.least
+    let (x, before, seen): (i64, i64, i64) = (lo, 0, 0)
+    for i in first..last {
+        seen += wide(s.columns[i.to_u64()])
+        let edge = extra * seen / sum
+        let width = r.least + edge - before
+        before = edge
+        if x >= r.inner { break }
+        p.blocks.push(Block { x: std.num.max(x, 0), width: std.num.min(width, r.inner - x), column: i.to_u64() })
+        x += width + r.gap
+    }
+    p.from = std.num.max(p.spot(s, s.view_x, r.inner), 0)
+    p.to = std.num.max(p.spot(s, s.view_x + std.num.max(s.view_width, 0), r.inner), p.from)
+}
+
+/// Where the strip's position `at` is in the capsule.
+priv fn Plan.spot(p: Plan, s: Strip, at: i64, inner: i64) -> i64 {
+    if p.blocks.len() == 0 { return 0 }
+    if p.more_left && at < s.columns[p.blocks[0].column].x { return 0 }
+    for b in p.blocks {
+        let c = s.columns[b.column]
+        if at <= c.x { return b.x }
+        if at < c.x + wide(c) { return b.x + (at - c.x) * b.width / wide(c) }
+    }
+    inner
+}
+
+/// The column nearest `x`.
+pub fn Plan.hit(p: Plan, x: i64) -> Option<u64> {
+    let best: Option<u64> = .None
+    let least = HIGH
+    for b in p.blocks {
+        let far = if x < b.x { b.x - x } else { std.num.max(x - b.x - b.width + 1, 0) }
+        if far < least {
+            least = far
+            best = .Some(b.column)
+        }
+    }
+    best
+}
+
+const SECOND: u64 = 1_000_000_000
+
+/// How wide it is on `output`, in device pixels; 0 shows nothing.
+pub fn Minimap.width(m: Minimap, s: Settings, output: [u8], scale: i64) -> i64 {
+    let .Some(i) = m.at(output) else { return 0 }
+    if m.outputs[i].strip.columns.len() == 0 && !s.show_empty { 0 } else { scootbar.layout.device(s.width, scale) }
+}
+
+priv fn pad_of(scale: i64) -> i64 { scootbar.layout.device(3, scale) }
+
+priv fn Minimap.lay(mut m: Minimap, s: Settings, i: u64, scale: i64) {
+    plan(m.outputs[i].strip, room(s.width, scale), mut m.plan)
+}
+
+fn room(width: i64, scale: i64) -> Room {
+    Room {
+        inner: scootbar.layout.device(width, scale) - 2 * pad_of(scale),
+        gap: scootbar.layout.device(2, scale),
+        least: std.num.max(scootbar.layout.device(3, scale), 2),
+    }
+}
+
+/// What `draw` needs of the bar.
+@derive(Copy)
+pub struct Ink {
+    pub accent: scootkit.tile.Color
+    pub plain: scootkit.tile.Color
+    pub dim: scootkit.tile.Color
+    pub hues: scootkit.hue.Palette
+}
+
+/// Draws the capsule of `output` from `x`, between the rows `y`.
+pub fn Minimap.draw(mut m: Minimap, s: Settings, output: [u8], mut tile: scootkit.tile.Tile, x: i64, y: scootkit.tile.Span, scale: i64, mut ink: Ink) {
+    let .Some(at) = m.at(output) else { return }
+    let height = y.hi - y.lo
+    if height <= 0 { return }
+    m.lay(s, at, scale)
+    let pad = pad_of(scale)
+    let width = scootbar.layout.device(s.width, scale)
+    let radius = std.num.min(scootbar.layout.device(5, scale), height / 2)
+    let (left, top, tall) = (x + pad, y.lo + pad, std.num.max(height - 2 * pad, 0))
+    if m.outputs[at].strip.columns.len() > 0 {
+        let wide = std.num.min(m.plan.to - m.plan.from + 2 * pad, width)
+        tile.ring(scootkit.tile.Span { lo: x + m.plan.from, hi: x + m.plan.from + wide }, y, radius, scootbar.layout.device(1, scale), ink.dim)
+    }
+    let gap = scootbar.layout.device(1, scale)
+    for b in m.plan.blocks {
+        let column = m.outputs[at].strip.columns[b.column]
+        let focused = m.outputs[at].strip.focused == b.column.to_i64()
+        let app = if s.app_colors && column.hue != scootkit.hue.NONE { Option<scootkit.tile.Color>.Some(ink.hues.take(column.hue)) } else { Option<scootkit.tile.Color>.None }
+        let color = app ?? ink.plain
+        let alpha: u32 = if app is .None { 56 } else { 128 }
+        if focused {
+            color = s.active ?? (app ?? ink.accent)
+            alpha = 255
+        } else if m.marked != 0 && m.marked == column.window {
+            color = if !s.app_colors { ink.accent } else if m.marked_hue != scootkit.hue.NONE { ink.hues.take(m.marked_hue) } else { app ?? ink.accent }
+            alpha = 255
+        }
+        let segments = if s.stack { std.num.max(std.num.min(column.windows, MAX_SEGMENTS), 1) } else { 1 }
+        segments = std.num.max(std.num.min(segments, (tall + gap) / (2 + gap)), 1)
+        let each = std.num.max(tall - gap * (segments - 1), 0) / segments
+        for i in 0..segments {
+            let from = top + i * (each + gap)
+            let to = if i + 1 == segments { top + tall } else { from + each }
+            tile.round(scootkit.tile.Span { lo: left + b.x, hi: left + b.x + b.width }, scootkit.tile.Span { lo: from, hi: to }, std.num.max(radius - pad, 1), color, alpha)
+        }
+    }
+    let dot = std.num.min(std.num.max(scootbar.layout.device(3, scale), 2), tall)
+    let row = scootkit.tile.Span { lo: top + (tall - dot) / 2, hi: top + (tall - dot) / 2 + dot }
+    if m.plan.more_left { tile.pill(scootkit.tile.Span { lo: left, hi: left + dot }, row, dot / 2, ink.dim) }
+    let right = left + width - 2 * pad
+    if m.plan.more_right { tile.pill(scootkit.tile.Span { lo: right - dot, hi: right }, row, dot / 2, ink.dim) }
+}
+
+/// The column under `x`, from the capsule's left, counted from 1; 0 for none.
+pub fn Minimap.hit(mut m: Minimap, s: Settings, output: [u8], x: i64, scale: i64) -> i64 {
+    let .Some(i) = m.at(output) else { return 0 }
+    if x < pad_of(scale) { return 0 }
+    m.lay(s, i, scale)
+    let .Some(column) = m.plan.hit(x - pad_of(scale)) else { return 0 }
+    column.to_i64() + 1
+}
+
+/// Runs an action on `output`. Returns why not.
+pub fn Minimap.act(m: Minimap, output: [u8], action: str, arg: Option<i64>, steps: i64) -> str needs { std.os.Libc, scootkit.sys.Sys } {
+    let (why, window) = m.target(output, action, arg, steps)
+    if why != "" { return why }
+    let said = scootkit.control.tell_scoot(m.path, "{\"type\":\"action\",\"action\":\"focus_window_id\",\"id\":${window}}\n")
+    if said == "" { return "" }
+    say("scoot refused focus-window-id: ${said}")
+    "scoot did not take the focus request"
+}
+
+/// The window to focus for an action.
+fn Minimap.target(m: Minimap, output: [u8], action: str, arg: Option<i64>, steps: i64) -> (str, u64) {
+    let .Some(i) = m.at(output) else { return ("no columns known for this output", 0) }
+    let count = m.outputs[i].strip.columns.len().to_i64()
+    let focused = m.outputs[i].strip.focused
+    let to: i64 = 0
+    if action == "focus" {
+        let .Some(n) = arg else { return ("takes a whole number", 0) }
+        if n < 1 || n > count { return ("no such column on this output", 0) }
+        to = n - 1
+    } else if action == "previous" || action == "next" {
+        if arg is .Some(_) { return ("takes no number", 0) }
+        if focused < 0 { return ("no columns on this output", 0) }
+        to = if action == "next" { std.num.min(focused + steps, count - 1) } else { std.num.max(focused - steps, 0) }
+    } else {
+        return ("no such action", 0)
+    }
+    ("", m.outputs[i].strip.columns[to.to_u64()].window)
+}
+
+pub fn Minimap.value(m: Minimap, output: [u8], mut out: Vec<u8>) {
+    let .Some(i) = m.at(output) else { return }
+    out.push_str(",\"value\":{\"columns\":[")
+    for k in 0..m.outputs[i].strip.columns.len() {
+        let c = m.outputs[i].strip.columns[k]
+        if k > 0 { out.push_byte(',') }
+        out.push_str("{\"width\":${c.width},\"window\":${c.window},\"windows\":${c.windows},\"x\":${c.x}}")
+    }
+    let focused = m.outputs[i].strip.focused
+    out.push_str("],\"focused\":")
+    if focused < 0 { out.push_str("null") } else { out.push_i64(focused) }
+    out.push_str(",\"truncated\":${m.outputs[i].strip.truncated},\"view_width\":${m.outputs[i].strip.view_width},\"view_x\":${m.outputs[i].strip.view_x},\"workspace\":${m.outputs[i].strip.workspace}}")
+}

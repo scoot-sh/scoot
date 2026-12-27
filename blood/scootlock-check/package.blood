@@ -1,0 +1,8 @@
+/// The lock's password checker, a process of its own so that no PAM module ever
+/// runs inside the locker.
+Package {
+    name: "scootlock_check"
+    entry: "scootlock_check.main"
+    ffi: Ffi { linux: Link { libs: ["pam"] } }
+    deps: [Dep { name: "scootkit", source: .Path { path: "../scootkit" }, allow_ffi: true }, Dep { name: "scoot_secret", source: .Path { path: "../scoot-secret" }, allow_ffi: true }, Dep { name: "scootpam", source: .Path { path: "../scootpam" }, allow_ffi: true }]
+}

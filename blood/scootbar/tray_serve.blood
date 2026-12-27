@@ -1,0 +1,263 @@
+/// The tray's other half: what it answers when programs register their icons,
+/// what the signals say, and the actions. See `tray.blood`.
+namespace scootbar.tray
+
+const UNKNOWN: str = "org.freedesktop.DBus.Error.UnknownMethod"
+const BAD: str = "org.freedesktop.DBus.Error.InvalidArgs"
+/// Programs that show icons; more than this is no desktop.
+const MAX_HOSTS: u64 = 64
+/// A fling of the wheel is one call, and of no more steps than this.
+const MAX_STEPS: u32 = 64
+
+const INTRODUCTION: str = r#"<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<node>
+  <interface name="org.kde.StatusNotifierWatcher">
+    <method name="RegisterStatusNotifierItem"><arg name="service" type="s" direction="in"/></method>
+    <method name="RegisterStatusNotifierHost"><arg name="service" type="s" direction="in"/></method>
+    <property name="RegisteredStatusNotifierItems" type="as" access="read"/>
+    <property name="IsStatusNotifierHostRegistered" type="b" access="read"/>
+    <property name="ProtocolVersion" type="i" access="read"/>
+    <signal name="StatusNotifierItemRegistered"><arg type="s"/></signal>
+    <signal name="StatusNotifierItemUnregistered"><arg type="s"/></signal>
+    <signal name="StatusNotifierHostRegistered"/>
+    <signal name="StatusNotifierHostUnregistered"/>
+  </interface>
+  <interface name="org.freedesktop.StatusNotifierWatcher">
+    <method name="RegisterStatusNotifierItem"><arg name="service" type="s" direction="in"/></method>
+    <method name="RegisterStatusNotifierHost"><arg name="service" type="s" direction="in"/></method>
+    <property name="RegisteredStatusNotifierItems" type="as" access="read"/>
+    <property name="IsStatusNotifierHostRegistered" type="b" access="read"/>
+    <property name="ProtocolVersion" type="i" access="read"/>
+    <signal name="StatusNotifierItemRegistered"><arg type="s"/></signal>
+    <signal name="StatusNotifierItemUnregistered"><arg type="s"/></signal>
+    <signal name="StatusNotifierHostRegistered"/>
+    <signal name="StatusNotifierHostUnregistered"/>
+  </interface>
+  <interface name="org.freedesktop.DBus.Properties">
+    <method name="Get"><arg name="interface" type="s" direction="in"/><arg name="property" type="s" direction="in"/><arg name="value" type="v" direction="out"/></method>
+    <method name="GetAll"><arg name="interface" type="s" direction="in"/><arg name="properties" type="a{sv}" direction="out"/></method>
+  </interface>
+  <interface name="org.freedesktop.DBus.Introspectable">
+    <method name="Introspect"><arg name="data" type="s" direction="out"/></method>
+  </interface>
+  <interface name="org.freedesktop.DBus.Peer">
+    <method name="Ping"/>
+  </interface>
+</node>"#
+
+/// Answers a call made to us.
+pub fn Tray.serve(mut t: Tray, mut c: dbus.Conn, e: dbus.Event) {
+    if !c.is(e.m.path, WATCHER_PATH) { return c.refuse(e, "org.freedesktop.DBus.Error.UnknownObject", "") }
+    if c.is(e.m.interface, dbus.PROPERTIES) { return t.tell(mut c, e) }
+    if c.names(e, "org.freedesktop.DBus.Introspectable", "Introspect") {
+        c.answer(e, "s")
+        c.out.text(INTRODUCTION)
+        let _ = c.end()
+        return
+    }
+    if c.names(e, "org.freedesktop.DBus.Peer", "Ping") {
+        c.answer(e, "")
+        let _ = c.end()
+        return
+    }
+    if !c.is(e.m.interface, WATCHER) && !c.is(e.m.interface, WATCHER_FDO) { return c.refuse(e, UNKNOWN, "") }
+    let sender = c.text(e.m.sender).to_vec()
+    if c.is(e.m.member, "RegisterStatusNotifierItem") {
+        let d = c.text(e.m.body)
+        let .Some(s) = dbus.read_text(c.text(e.m.signature), d) else { return c.refuse(e, BAD, "") }
+        let said = s.of(d).to_vec()
+        // A name, or only a path: then the item is the caller's own.
+        let path = said.len() > 0 && said[0] == '/'
+        if !(if path { dbus.is_path(said) } else { dbus.is_bus_name(said) }) { return c.refuse(e, BAD, "") }
+        c.answer(e, "")
+        let _ = c.end()
+        if path { t.add(mut c, sender, said, sender) } else { t.add(mut c, said, ITEM_PATH, sender) }
+    } else if c.is(e.m.member, "RegisterStatusNotifierHost") {
+        c.answer(e, "")
+        let _ = c.end()
+        if t.hosts.len() >= MAX_HOSTS || t.hosts.any({ h => h.view_of().eq(sender) }) { return }
+        t.hosts.push(sender)
+        c.signal("", WATCHER_PATH, WATCHER, "StatusNotifierHostRegistered", "")
+        let _ = c.end()
+    } else { c.refuse(e, UNKNOWN, "") }
+}
+
+/// Answers a question for the watcher's properties.
+priv fn Tray.tell(t: Tray, mut c: dbus.Conn, e: dbus.Event) {
+    let d = c.text(e.m.body)
+    let r = dbus.Reader.new()
+    let interface = r.text(d)
+    let all = c.is(e.m.member, "GetAll")
+    let which = if all { interface } else { r.text(d) }
+    if r.bad { return c.refuse(e, BAD, "") }
+    if !interface.of(d).eq(WATCHER) && !interface.of(d).eq(WATCHER_FDO) { return c.refuse(e, UNKNOWN, "") }
+    if all {
+        c.answer(e, "a{sv}")
+        let entries = c.out.array(8)
+        c.out.entry("RegisteredStatusNotifierItems", "as")
+        t.write_ids(mut c.out)
+        c.out.leave()
+        c.out.entry("IsStatusNotifierHostRegistered", "b")
+        c.out.bool(t.hosts.len() > 0)
+        c.out.leave()
+        c.out.entry("ProtocolVersion", "i")
+        c.out.i32(0)
+        c.out.leave()
+        c.out.close(entries)
+        let _ = c.end()
+        return
+    }
+    let name = which.of(d).to_vec()
+    let known = name.view_of().eq(b"RegisteredStatusNotifierItems") || name.view_of().eq(b"IsStatusNotifierHostRegistered") || name.view_of().eq(b"ProtocolVersion")
+    if !c.is(e.m.member, "Get") || !known { return c.refuse(e, UNKNOWN, "") }
+    c.answer(e, "v")
+    if name[0] == 'R' {
+        c.out.variant("as")
+        t.write_ids(mut c.out)
+    } else if name[0] == 'I' {
+        c.out.variant("b")
+        c.out.bool(t.hosts.len() > 0)
+    } else {
+        c.out.variant("i")
+        c.out.i32(0)
+    }
+    let _ = c.end()
+}
+
+priv fn Tray.write_ids(t: Tray, mut w: dbus.Writer) {
+    let ids = w.array(4)
+    for i in t.items { w.text(i.id) }
+    w.close(ids)
+}
+
+pub fn Tray.signal(mut t: Tray, mut c: dbus.Conn, e: dbus.Event) {
+    let d = c.text(e.m.body)
+    if c.names(e, dbus.BUS, "NameOwnerChanged") {
+        // Only the bus knows who owns what; a peer may send us this too.
+        if !c.is(e.m.sender, dbus.BUS) || !c.is(e.m.signature, "sss") { return }
+        let .Some(x) = dbus.read_owner_change(d) else { return }
+        let (name, new) = (x.name.of(d).to_vec(), x.new.of(d).to_vec())
+        return if name.view_of().eq(WATCHER) { t.kept_by(mut c, new) } else { t.owned(mut c, name, new) }
+    }
+    let sender = c.text(e.m.sender).to_vec()
+    if c.is(e.m.interface, WATCHER) || c.is(e.m.interface, WATCHER_FDO) {
+        if t.keeping || t.keeper.len() == 0 || !t.keeper.view_of().eq(sender) { return }
+        let .Some(s) = dbus.read_text(c.text(e.m.signature), d) else { return }
+        let said = s.of(d).to_vec()
+        if c.is(e.m.member, "StatusNotifierItemRegistered") { t.announced(mut c, sender, said) }
+        else if c.is(e.m.member, "StatusNotifierItemUnregistered") { t.drop_all(mut c, said) }
+    } else if c.is(e.m.interface, ITEM) || c.is(e.m.interface, ITEM_FDO) {
+        for member in ["NewTitle", "NewIcon", "NewAttentionIcon", "NewOverlayIcon", "NewToolTip", "NewStatus"] {
+            if !c.is(e.m.member, member) { continue }
+            let path = c.text(e.m.path).to_vec()
+            return t.spoke(sender, path)
+        }
+    } else if c.is(e.m.interface, scootbar.tray_menu.INTERFACE) { t.menu_signal(c, e) }
+}
+
+/// Reads the item at `path` again, or all of the sender's if none is there.
+priv fn Tray.spoke(mut t: Tray, owner: [u8], path: [u8]) {
+    let exact = t.items.any { i => i.owner.view_of().eq(owner) && i.path.view_of().eq(path) }
+    for i in 0..t.items.len() {
+        if t.items[i].owner.view_of().eq(owner) && (!exact || t.items[i].path.view_of().eq(path)) { t.items[i].asking.mark() }
+    }
+}
+
+/// The other watcher says that an item came: `service/path`, or what a
+/// program may register.
+priv fn Tray.announced(mut t: Tray, mut c: dbus.Conn, sender: [u8], said: [u8]) {
+    let slash = said.find_byte(0, said.len(), '/')
+    let service = if slash == 0 { sender } else { said[0..slash] }
+    let path = if slash == said.len() { std.bytes.of_str(ITEM_PATH) } else { said[slash..].to_vec() }
+    if dbus.is_bus_name(service) && dbus.is_path(path) { t.add(mut c, service, path, service) }
+}
+
+priv fn Tray.drop_all(mut t: Tray, mut c: dbus.Conn, said: [u8]) {
+    let i = t.items.len()
+    while i > 0 {
+        i -= 1
+        if t.items[i].id.view_of().eq(said) || t.items[i].service.view_of().eq(said) { t.drop(mut c, i) }
+    }
+}
+
+/// The watcher's name has a new owner, or none.
+priv fn Tray.kept_by(mut t: Tray, mut c: dbus.Conn, new: [u8]) {
+    if new.len() == 0 {
+        t.keeper.clear()
+        let _ = c.request_name(WATCHER, dbus.LET_REPLACE | dbus.NO_QUEUE, Ask.Name.token())
+    } else if new.eq(c.name) {
+        if t.keeping { return }
+        t.keeping = true
+        t.find_items(mut c)
+    } else {
+        t.keeping = false
+        t.follow(mut c, new)
+    }
+    t.changed(true)
+}
+
+/// The bus says that `name` has a new owner, or none.
+priv fn Tray.owned(mut t: Tray, mut c: dbus.Conn, name: [u8], new: [u8]) {
+    if new.len() == 0 { t.hosts.retain { h => !h.view_of().eq(name) } }
+    let i = t.items.len()
+    while i > 0 {
+        i -= 1
+        if !t.items[i].service.view_of().eq(name) && !t.items[i].owner.view_of().eq(name) { continue }
+        if new.len() == 0 {
+            t.drop(mut c, i)
+        } else if !t.items[i].owner.view_of().eq(new) {
+            t.nums += 1
+            let old = std.mem.replace(mut t.items[i].num, t.nums)
+            t.items[i].owner = new.to_vec()
+            t.items[i].asking = t.items[i].asking.anew()
+            t.moved_menu(old, t.nums, new)
+        }
+    }
+}
+
+/// The item under pixel `x` of what the module draws: its place in `items`.
+/// `side` is an icon's, and the gaps between them belong to nobody.
+pub fn Tray.at(t: Tray, x: i64, side: i64) -> Option<u64> {
+    let wide = side + scootbar.tray_icon.gap(side)
+    if x < 0 || side <= 0 || x % wide >= side { return .None }
+    let n = x / wide
+    for i in 0..t.items.len() {
+        if !t.items[i].shown() { continue }
+        if n == 0 { return .Some(i) }
+        n -= 1
+    }
+    .None
+}
+
+/// Runs an action of item `arg`, or of the open menu's row with that number.
+/// `steps` is how far a wheel turned; `popups` whether a menu can be shown.
+/// Returns why not.
+pub fn Tray.act(mut t: Tray, mut c: dbus.Conn, action: str, arg: Option<i64>, steps: u32, s: Settings, popups: bool) -> str {
+    if action == "menu-back" && arg is .Some(_) { return "takes no number" }
+    if !c.live() { return "no bus to call on" }
+    if action == "menu-back" { return if t.menu_back() { "" } else { "no menu is open" } }
+    let .Some(n) = arg else { return "needs a number" }
+    if action == "menu-select" { return if t.menu_select(mut c, n) { "" } else { "no such menu row" } }
+    if action == "menu-drill" { return if t.menu_drill(mut c, n) { "" } else { "no such submenu" } }
+    if n < 0 || n >= t.items.len().to_i64() { return "no such tray item" }
+    let i = n.to_u64()
+    let member = if action == "activate" { "Activate" } else if action == "secondary" { "SecondaryActivate" } else if action == "menu" { "ContextMenu" } else if action == "wheel-up" || action == "wheel-down" { "Scroll" } else { return "no such action" }
+    if member == "ContextMenu" && t.items[i].menu.len() > 0 {
+        if !popups { return "tray menus need the popup feature" }
+        return if t.open_menu(mut c, i) { "" } else { "the item is not verified yet" }
+    }
+    if member == "Scroll" {
+        if steps == 0 { return "" }
+        let turned = std.num.min(steps, MAX_STEPS).to_i32() * (if s.qt { 120 } else { -1 })
+        c.call(t.items[i].service, t.items[i].path, ITEM, member, "is", .None)
+        c.out.i32(if action == "wheel-up" { turned } else { 0 - turned })
+        c.out.text("vertical")
+    } else {
+        // Where on the screen: a bar cannot know.
+        c.call(t.items[i].service, t.items[i].path, ITEM, member, "ii", .None)
+        c.out.i32(0)
+        c.out.i32(0)
+    }
+    let _ = c.end()
+    ""
+}

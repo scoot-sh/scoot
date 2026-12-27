@@ -1,0 +1,106 @@
+/// What one notification says, once everything about it has been read: the part
+/// a card on screen and an entry in the history have in common.
+namespace scootnotify
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Urgency { Low, Normal, Critical }
+
+pub fn Urgency.name(u: Urgency) -> str {
+    match u { .Low => "low", .Normal => "normal", .Critical => "critical" }
+}
+
+/// Something the sender offers to do.
+@derive(Eq, Hash)
+pub struct Action {
+    pub key: str
+    pub label: str
+}
+
+@derive(Eq, Hash)
+pub enum Icon {
+    None
+    Name(str)
+    Path(str)
+    /// Pixels the sender sent along.
+    Data(Picture)
+    /// Pixels were sent, and only the card kept them.
+    Gone
+}
+
+@derive(Eq, Hash)
+pub struct Note {
+    pub app: str = ""
+    /// The desktop entry's name.
+    pub entry: str = ""
+    pub category: str = ""
+    pub summary: str = ""
+    /// The body without its markup, and where that said bold and the like.
+    pub body: str = ""
+    pub runs: Vec<Run> = []
+    pub urgency: Urgency = .Normal
+    /// Who sent it, and what it shows; the first is often all there is.
+    pub icon: Icon = .None
+    pub image: Icon = .None
+    /// A progress in percent.
+    pub value: Option<u8> = .None
+}
+
+/// The picture that stands for the notification.
+pub fn Note.shown(n: Note) -> view Icon from { n } { if n.image is .None { n.icon } else { n.image } }
+
+/// The name that says which app this is from; empty if nothing does.
+pub fn Note.identity(n: Note) -> view str from { n } { if blank(n.entry) { n.app } else { n.entry } }
+
+pub fn blank(text: [u8]) -> bool {
+    for c in text { if c != ' ' && (c < 9 || c > 13) { return false } }
+    true
+}
+
+/// The app's hue in degrees, or `scootkit.hue.NONE`.
+pub fn Note.hue(n: Note) -> u32 {
+    let app = n.identity()
+    if blank(app) { scootkit.hue.NONE } else { scootkit.hue.of(app) }
+}
+
+/// Lets go of what the history does not keep: pixels and styles.
+pub fn Note.settle(mut n: Note) {
+    if n.icon is .Data(_) { n.icon = .Gone }
+    if n.image is .Data(_) { n.image = .Gone }
+    n.runs = []
+}
+
+/// What a sender's icon text names: a theme icon, a file, or nothing usable.
+pub fn icon_of(t: [u8]) -> Icon {
+    if t.starts_with("file://") {
+        let path = unescaped(t[7..])
+        return if path.len() > 0 && path[0] == '/' && std.bytes.is_valid_utf8(path) { path_of(path) } else { .None }
+    }
+    if t.starts_with("/") { return path_of(t) }
+    if t.len() == 0 || t.len() > 128 || t[0] == '.' { return .None }
+    for c in t { if c == ':' || c == '/' || c == 0 { return .None } }
+    .Name(std.text.from_utf8_lossy(t))
+}
+
+priv fn path_of(t: [u8]) -> Icon { .Path(std.text.from_utf8_lossy(t)) }
+
+/// Undoes a URL's %XX.
+priv fn unescaped(t: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let at: u64 = 0
+    while at < t.len() {
+        if t[at] == '%' && at + 2 < t.len() && digit(t[at + 1], 16) is .Some(high) && digit(t[at + 2], 16) is .Some(low) {
+            out.push_byte((high * 16 + low).to_u8())
+            at += 3
+        } else {
+            out.push_byte(t[at])
+            at += 1
+        }
+    }
+    out
+}
+
+/// The value of a digit.
+pub fn digit(c: u8, base: u32) -> Option<u32> {
+    let v: u32 = if c >= '0' && c <= '9' { (c - '0').to_u32() } else if c >= 'a' && c <= 'f' { (c - 'a').to_u32() + 10 } else if c >= 'A' && c <= 'F' { (c - 'A').to_u32() + 10 } else { return .None }
+    if v < base { .Some(v) } else { .None }
+}

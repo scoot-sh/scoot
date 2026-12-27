@@ -1,0 +1,167 @@
+# Callers of the control socket that ask for much, or go while they wait.
+
+<<<< scoot/desk.blood  # one caller has the whole round
+now - d.since < TURN && 
+====
+>>>>
+
+<<<< scoot/desk.blood  # windows wait until every caller had his turn
+if now - d.began < ROUND { d.left - 1 } else { 0 }
+====
+d.left - 1
+>>>>
+
+<<<< scoot/desk.blood  # the first caller is served first in each round
+        d.turn += 1
+        d.since = now
+====
+        d.turn = if d.left == 1 || now - d.began >= ROUND { 0 } else { d.turn + 1 }
+        d.since = now
+>>>>
+
+<<<< scoot/desk.blood  # what is left of a round waits for something else to happen
+    for i in 0..d.server.len() { if d.is_ready(i) { return now } }
+====
+>>>>
+
+<<<< scoot/desk.blood  # no rest while a caller waits for his answer
+ && !d.waits_for(d.server.id(i)) }
+====
+ }
+>>>>
+
+<<<< scoot/desk.blood  # no rest while a caller does not read
+ && !d.server.behind(i) && 
+====
+ && 
+>>>>
+
+<<<< scoot/desk.blood  # all that is sent behind a wait is taken in
+if d.waits_for(from) { d.server.miss(i) } else if !d.server.has_line(i) { d.server.receive(i) }
+====
+if !d.server.has_line(i) { d.server.receive(i) }
+>>>>
+
+<<<< scoot/desk.blood  # more is taken in while there is enough to serve
+else if !d.server.has_line(i) { d.server.receive(i) }
+====
+else { d.server.receive(i) }
+>>>>
+
+<<<< scoot/desk.blood  # who sends no more loses what is not served yet
+ && !d.server.has_line(k) { d.server.settle(k) }
+====
+ { d.server.settle(k) }
+>>>>
+
+<<<< scoot/desk.blood  # poll finds a waiting caller's lines at once, again and again
+interest(i, d.waits_for(d.server.id(i)))
+====
+interest(i)
+>>>>
+
+<<<< scootkit/control.blood  # nobody notices that a waiting caller is gone
+    if held && !waiting { return std.os.PollFd { fd: s.conns[i].fd, events: 0, revents: 0 } }
+====
+    if held && !waiting { return std.os.PollFd { fd: -1, events: 0, revents: 0 } }
+>>>>
+
+<<<< scootkit/control.blood  # who hangs up keeps his place until his answer
+CNfds.from_u64(1), 0) ?? 0) > 0 { s.conns[i].dead = true }
+====
+CNfds.from_u64(1), 0) ?? 0) > 1 { s.conns[i].dead = true }
+>>>>
+
+<<<< scootkit/control.blood  # who only sends no more is taken for gone
+poll_batch(s.conns[i].fd, 0)
+====
+poll_batch(s.conns[i].fd, 1)
+>>>>
+
+<<<< scootkit/control.blood  # a last line without an end is never served
+    c.ended && c.input.len() > 0 || 
+====
+    
+>>>>
+
+<<<< scootkit/control.blood  # a full socket is tried again for each event
+        if !full || 
+====
+        if true || 
+>>>>
+
+<<<< scootkit/control.blood  # a subscriber goes without a last try
+        if !full || s.conns[i].out.len() - s.conns[i].sent > s.limits.behind { s.flush(i) }
+====
+        if !full { s.flush(i) }
+>>>>
+
+<<<< scoot/toast.blood  # two spaces in a note stay two
+ || c == ' ' && last == ' ' { return false }
+====
+ { return false }
+>>>>
+
+<<<< scoot/toast.blood  # a space at a note's end stays
+    last != ' '
+====
+    true
+>>>>
+
+<<<< scoot/desk.blood  # each answer goes out by itself
+    if d.serving == .Some(from) { d.server.pile(i, d.reply.view_of()) } else {
+====
+    {
+>>>>
+
+<<<< scoot/desk.blood  # answers stay behind when a turn ends
+        if std.mem.replace(mut d.serving, .None) is .Some(_) { d.server.flush(d.turn) }
+====
+        d.serving = .None
+>>>>
+
+<<<< scoot/desk.blood  # an answer after the turn waits for the next
+        if std.mem.replace(mut d.serving, .None) is .Some(_) { d.server.flush(d.turn) }
+====
+        if d.serving is .Some(_) { d.server.flush(d.turn) }
+>>>>
+
+<<<< scootkit/control.blood  # much is not sent before the turn ends
+    if s.conns[i].out.len() - s.conns[i].sent >= SOFT { s.flush(i) }
+====
+>>>>
+
+<<<< scoot/desk.blood  # the room for the largest picture is kept
+        d.reply = std.bytes.Bytes.new()
+====
+>>>>
+
+<<<< scoot/desk.blood  # a caller that stays keeps the room of his largest answer
+        d.slim_at = if d.server.slim() { .None } else { .Some(now + SPARE) }
+====
+        d.slim_at = .None
+>>>>
+
+<<<< scoot/desk.blood  # room is asked for anew for every picture
+if std.mem.replace(mut d.large, false) { d.slim_at = .Some(now + SPARE) }
+====
+if std.mem.replace(mut d.large, false) { d.slim_at = .Some(now) }
+>>>>
+
+<<<< scoot/desk.blood  # who asks for small things all the time never lets the room go
+d.reply.len() > scootkit.control.KEPT
+====
+d.reply.cap() > scootkit.control.KEPT
+>>>>
+
+<<<< scoot/desk.blood  # nobody wakes up to give the room back
+    let at = std.num.min(d.stalled ?? std.u64.MAX, d.slim_at ?? std.u64.MAX)
+====
+    let at = d.stalled ?? std.u64.MAX
+>>>>
+
+<<<< scootkit/control.blood  # an answer that is only half out is thrown away with its room
+if s.behind(i) { all = false } else { s.conns[i].out = [] }
+====
+s.conns[i].out = []
+>>>>

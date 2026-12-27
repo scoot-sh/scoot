@@ -1,0 +1,11 @@
+namespace common.color
+
+priv fn near(v: [f64; 3], want: [f64; 3]) -> bool {
+    for i in 0..3 { if std.f64.abs(v[i] - want[i]) > 0.0005 { return false } }
+    true
+}
+
+test "white, black and the red of a screen are where Oklab puts them" {
+    assert near(linear(1.0, 0.0, 0.0), [1.0, 1.0, 1.0]) && near(linear(0.0, 0.0, 0.0), [0.0, 0.0, 0.0])
+    assert near(linear(0.627955, 0.224863, 0.125846), [1.0, 0.0, 0.0])
+}

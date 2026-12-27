@@ -1,0 +1,100 @@
+/// One window of an X client's, and how far it is on its way to the screen.
+namespace xwm
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Stand {
+    /// It asked to be shown, and what it is is being read.
+    Asked
+    /// All is read: the compositor's to grant or to refuse.
+    Read
+    /// Granted, and has no place yet.
+    Granted
+    /// Shown, in this frame.
+    Framed(u32)
+    /// It places itself, and where is being read.
+    Drifting
+    /// It places itself, above all others: a menu, a tooltip.
+    Loose
+    /// One of too many that place themselves: it is not shown.
+    Spare
+}
+
+@derive(Eq, Hash)
+pub struct XWindow {
+    pub id: u32
+    /// Unlike its id, no other window's, ever.
+    pub key: u32
+    pub stand: Stand = .Asked
+    pub facts: Facts = Facts {}
+    pub at: Box4 = Box4 {}
+    /// Its place is known from an event, newer than any answer still to come.
+    priv placed: bool = false
+    priv depth: u8 = 0
+    priv visual: u32 = 0
+    /// What the client was last told its place is.
+    pub told: Option<Box4> = .None
+    /// The states written on it.
+    pub states: u32 = 0
+    /// Properties being read, and those that changed meanwhile, as bits.
+    priv reading: u32 = 0
+    priv stale: u32 = 0
+}
+
+/// Which of the compositor's lists it is in.
+pub fn XWindow.is_managed(x: XWindow) -> bool { x.stand is .Granted | .Framed(_) }
+
+pub fn XWindow.is_loose(x: XWindow) -> bool { x.stand is .Drifting | .Loose | .Spare }
+
+pub fn XWindow.frame(x: XWindow) -> u32 { if x.stand is .Framed(f) { f } else { 0 } }
+
+/// What the compositor hears.
+@derive(Copy, Eq, Hash, Show)
+pub enum News {
+    /// The server lets clients in.
+    Ready
+    /// A window asks to be shown.
+    Wants(u32)
+    /// One granted before is gone.
+    Gone(u32)
+    /// Its client has too many.
+    TooMany(u32)
+    /// Something it says of itself changed.
+    Changed { window: u32, what: Prop }
+    /// Its picture is in the surface that names itself by this number.
+    Paired { window: u32, serial: u64 }
+    /// One that places itself came, moved, or went.
+    Loose(u32)
+    Drifted(u32)
+    Left(u32)
+    /// It wants another size: `mask` says of 4, the width, and 8, the height.
+    Resize { window: u32, mask: u32, w: u32, h: u32 }
+    /// It wants states: 0 off, 1 on, 2 the other way.
+    State { window: u32, act: u32, fullscreen: bool, maximized: bool }
+    Activate(u32)
+    /// It wants to be moved (8) or sized by a side (0 to 7, from the top left on), by the pointer.
+    Haul { window: u32, side: u32, button: u32 }
+    /// A client had far too many windows and was cut off.
+    Killed(u32)
+    /// A selection has another owner, or its types are known.
+    Picked(u64)
+    /// A piece of a copy is there to be passed on.
+    Piece(u32)
+    /// An X client wants what a Wayland one has.
+    Send(u32)
+    /// A copy is over, whole or not.
+    Ended(u32)
+    /// An X client began to drag something.
+    DragBegins(u32)
+    /// What it drags is of these types: the third selection's.
+    DragTypes
+    /// It wants this done with it where the pointer is.
+    DragOver(DndAction)
+    DragOut
+    DragDrops
+    /// It ended without a drop.
+    DragEnds
+    /// What an X window under a Wayland client's drag would do with it.
+    Welcome(DndAction)
+    /// It took what was dropped, or did not.
+    Took { good: bool, action: DndAction }
+}

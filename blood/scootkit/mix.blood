@@ -1,0 +1,53 @@
+/// Two rows of pixels mixed into one, as a fade does.
+namespace scootkit.mix
+
+/// All of the new one, for `row`.
+pub const WHOLE: u32 = 65536
+
+/// How much of each row there is, a part of 65536 in two halves: a whole one
+/// times a byte does not fit 16 bits.
+@derive(Copy)
+struct Shares { old_high: simd<u16, 16>, old_low: simd<u16, 16>, new_high: simd<u16, 16>, new_low: simd<u16, 16> }
+
+priv fn shares(part: u32) -> Shares {
+    let rest = WHOLE - part
+    Shares { old_high: std.simd.u16x16.splat((rest >> 8).to_u16()), old_low: std.simd.u16x16.splat((rest & 255).to_u16()), new_high: std.simd.u16x16.splat((part >> 8).to_u16()), new_low: std.simd.u16x16.splat((part & 255).to_u16()) }
+}
+
+/// Mixes 32 bytes. Those at even and at odd places go apart, each in 16 bits,
+/// so nothing has to be spread out and packed again.
+@inline(always)
+@overflow(wrap)
+priv fn Shares.mix(s: Shares, a: simd<u16, 16>, b: simd<u16, 16>, coarse: bool) -> simd<u16, 16> {
+    let (low, half, by) = (std.simd.u16x16.splat(255), std.simd.u16x16.splat(128), std.simd.u16x16.splat(8))
+    let (a0, a1, b0, b1) = (a & low, a >> by, b & low, b >> by)
+    let even = a0 * s.old_high + b0 * s.new_high + half
+    let odd = a1 * s.old_high + b1 * s.new_high + half
+    if !coarse {
+        even = even + ((a0 * s.old_low + b0 * s.new_low) >> by)
+        odd = odd + ((a1 * s.old_low + b1 * s.new_low) >> by)
+    }
+    (even >> by) | (odd & std.simd.u16x16.splat(65280))
+}
+
+@inline(always)
+priv fn mix_one(part: u32, a: u8, b: u8) -> u8 { ((a.to_u32() * (WHOLE - part) + b.to_u32() * part + 32768) >> 16).to_u8() }
+
+/// Writes to `out`, from `at` on, the bytes that lie `part` of 65536 on the way
+/// from `old` to `new`, each to the nearest. Parts that are a whole number of
+/// 256ths cost less, and no more than those can be told apart in bytes.
+pub fn row(part: u32, old: [u8], new: [u8], out: scootkit.sys.Shared, at: u64) needs { scootkit.sys.Sys, scootkit.sys.Straight } {
+    let n = old.len()
+    assert new.len() == n && part <= WHOLE
+    let s = shares(part)
+    let coarse = part & 255 == 0
+    let x: u64 = 0
+    while x + 32 <= n {
+        scootkit.sys.Straight.put_eight(out, at + x, s.mix(std.simd.u16x16.load(old, x), std.simd.u16x16.load(new, x), coarse))
+        x += 32
+    }
+    if x == n { return }
+    let rest: [u8; 32] = [0; 32]
+    for i in 0..n - x { rest[i] = mix_one(part, old[x + i], new[x + i]) }
+    out.put(at + x, rest[0..n - x])
+}

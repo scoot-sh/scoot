@@ -1,0 +1,95 @@
+$ apply one --no-toolkit --no-leaves
+applied: one
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbar` found: bar fragment unchecked
+! note: toolkit step off for this apply (--no-toolkit)
+! note: compositor not running: shadowed keys read from the config files, not the live session
+< printf '\211PNG\r\n\032\nrest' > me/config/scoot/a.png; printf '[appearance]\n[wallpaper]\nimage = "a.png"\nmode = "fit"\ncommand = "x"\n' > me/config/scoot/config.toml
+$ save pictured
+saved: @/me/data/scoot/user-looks/pictured
+extends: one
+! note: edit @/me/data/scoot/user-looks/pictured/look.toml, then `scoot look watch @/me/data/scoot/user-looks/pictured` to try it live
+! note: wallpaper `a.png` copied in as `a.png`
+! note: wallpaper.command is not a look key and was not saved
+< cd me/data/scoot/user-looks/pictured; ls; cat look.toml
+a.png
+look.toml
+schema = 1
+name = "pictured"
+title = "pictured"
+extends = "one"
+
+[palette]
+
+[wallpaper]
+image = "a.png"
+mode = "fit"
+< printf '[wallpaper]\ncolor = "#102030"\n' > me/config/scoot/config.toml
+$ save plain
+saved: @/me/data/scoot/user-looks/plain
+extends: one
+! note: edit @/me/data/scoot/user-looks/plain/look.toml, then `scoot look watch @/me/data/scoot/user-looks/plain` to try it live
+< printf '[appearance]\n' > me/config/scoot/config.toml
+$ save empty
+! scoot: nothing to save: no appearance or color values in @/me/config/scoot/config.toml or @/me/config/scoot/bar.toml
+= 1
+< rm me/config/scoot/config.toml
+$ save none
+! scoot: nothing to save: neither @/me/config/scoot/config.toml nor @/me/config/scoot/bar.toml exists
+= 1
+< printf '[appearance]\nfocus_ring_active_color = "#ff0000"\ncorner_radius = 7\ncursor_theme = "Mocu"\n' > me/config/scoot/config.toml; printf '[colors]\naccent = "#ff8800"\nbackground = "no"\n' > me/config/scoot/bar.toml
+$ save colored --json
+{
+  "dir": "@/me/data/scoot/user-looks/colored",
+  "extends": "one",
+  "notes": [],
+  "saved": "colored",
+  "tokens": [
+    "palette",
+    "shape",
+    "cursor"
+  ]
+}
+< cat me/data/scoot/user-looks/colored/look.toml
+schema = 1
+name = "colored"
+title = "colored"
+extends = "one"
+
+[palette]
+accent = "#ff8800"
+focus = "#ff0000"
+
+[shape]
+radius = 7
+
+[cursor]
+theme = "Mocu"
+
+[apps.scoot]
+"appearance.focus_ring_active_color" = "#ff0000"
+< printf '[appearance]\n[wallpaper]\nimage = "none.png"\n' > me/config/scoot/config.toml
+$ save bad
+! scoot: cannot save wallpaper `none.png`: cannot read @/me/config/scoot/none.png: No such file or directory
+= 1
+< printf '[appearance]\n[wallpaper]\nimage = "config.toml"\n' > me/config/scoot/config.toml
+$ save bad
+! scoot: cannot save wallpaper `config.toml`: not a .png, .jpg, .jpeg, .webp or .gif file
+= 1
+< printf x > me/config/scoot/b.png; printf '[appearance]\n[wallpaper]\nimage = "b.png"\n' > me/config/scoot/config.toml
+$ save bad
+! scoot: cannot save wallpaper `b.png`: not a PNG, JPEG, GIF or WebP image
+= 1
+< printf '[appearance]\n[wallpaper]\nimage = "https://h/a.png"\n' > me/config/scoot/config.toml
+$ save bad
+! scoot: cannot save a URL wallpaper without its sha256 pin
+= 1
+< ls -a me/data/scoot/user-looks
+.
+..
+colored
+pictured
+plain

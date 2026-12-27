@@ -1,0 +1,15 @@
+# The Rust half of look-parts.pl. SCOOT_LOOK is where scoot-look's sources are.
+[package]
+name = "look-probe"
+version = "0.0.0"
+edition = "2024"
+
+[workspace]
+
+[[bin]]
+name = "look-probe"
+path = "main.rs"
+
+[dependencies]
+serde_json = "1"
+scoot-look = { path = "SCOOT_LOOK" }

@@ -1,0 +1,46 @@
+/// What every program here does on its way in and out.
+namespace scootkit.base
+
+/// Prints `text`; the exit status that goes with it. A reader that left early,
+/// as `head` does, is no failure.
+pub fn print(text: str) -> u8 needs { std.sys.Stdio } {
+    try {
+        let _ = std.sys.Stdio.write_out_or_broken_pipe(text)?
+        0
+    } catch { std.sys.IoError { .. } => 1 }
+}
+
+/// Where the session's sockets are, set or not.
+pub fn runtime_dir() -> str needs { std.sys.Env } {
+    let dir = std.os.env("XDG_RUNTIME_DIR") ?? ""
+    if dir != "" { return dir }
+    "/run/user/${std.os.current_euid() ?? 0}"
+}
+
+/// Fills the places of the standard input, output and error that whoever
+/// started us left closed. Else the first files we open land there, and what
+/// we print goes into a client's socket. Before all else in `main`.
+pub fn keep_std() needs { std.os.Libc } {
+    while true {
+        let fd = try { std.os.into_raw(std.os.open("/dev/null", std.os.O_RDWR, 0)?) } catch { std.os.Errno { .. } => return }
+        if fd > 2 { std.os.close_quiet(std.os.from_raw(fd)); return }
+    }
+}
+
+/// What whoever started us left open past those three goes to nobody that we
+/// start. Not for a program that is to hand such a one on, as scootgreet does
+/// between its own processes.
+pub fn keep_own() needs { scootkit.sys.Sys } {
+    // CLOSE_RANGE_CLOEXEC, which no kernel before 5.11 has.
+    let _ = scootkit.sys.Sys.close_range(3, 0xffff_ffff, 4) ?? 0
+}
+
+/// What D-Bus calls this machine; empty if it has no name.
+pub fn machine_id() -> str needs { std.sys.Fs } {
+    for path in ["/etc/machine-id", "/var/lib/dbus/machine-id"] {
+        let text = std.sys.Fs.read_text(path) catch { _ => continue }
+        let id = text.lines()
+        if id.len() > 0 && id[0].trim() != "" { return id[0].trim() }
+    }
+    ""
+}

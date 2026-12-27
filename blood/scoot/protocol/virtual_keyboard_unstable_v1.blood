@@ -1,0 +1,51 @@
+// Made from xml/virtual-keyboard-unstable-v1.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.zwp_virtual_keyboard_v1
+
+pub const VERSION: u32 = 1
+pub const ERROR_NO_KEYMAP: u32 = 0
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Keymap { format: u32, fd: i32, size: u32 }
+    Key { time: u32, key: u32, state: u32 }
+    Modifiers { mods_depressed: u32, mods_latched: u32, mods_locked: u32, group: u32 }
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Keymap { format: m.uint(body)?, fd: m.descriptor(fds)?, size: m.uint(body)? }
+        1 => .Key { time: m.uint(body)?, key: m.uint(body)?, state: m.uint(body)? }
+        2 => .Modifiers { mods_depressed: m.uint(body)?, mods_latched: m.uint(body)?, mods_locked: m.uint(body)?, group: m.uint(body)? }
+        3 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+namespace scoot.zwp_virtual_keyboard_manager_v1
+
+pub const VERSION: u32 = 1
+pub const ERROR_UNAUTHORIZED: u32 = 0
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    CreateVirtualKeyboard { seat: scoot.wire.Ref, id: u32 }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .CreateVirtualKeyboard { seat: m.object(body, table, .WlSeat)?, id: m.fresh(body, table)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}

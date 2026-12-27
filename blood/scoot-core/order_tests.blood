@@ -1,0 +1,52 @@
+namespace scoot_core
+
+/// The order as the top of order.blood puts it, slowly: of what is left, always the least.
+priv fn told_order(stack: Vec<WindowId>, parent: Map<u64, u64>) -> Vec<u64> {
+    let left: Vec<(u64, u64, u64)> = []
+    for i in 0..stack.len() {
+        let (level, depth, up) = (i, 0u64, stack[i].n)
+        while parent.lookup(up) is .Some(p) {
+            up = p
+            depth += 1
+            level = std.num.max(level, index_of(stack, WindowId { n: p }) ?? 0)
+        }
+        left.push((level, depth, i))
+    }
+    let out: Vec<u64> = []
+    while left.len() > 0 {
+        let least: u64 = 0
+        for i in 1..left.len() { if left[i] < left[least] { least = i } }
+        out.push(stack[left[least].2].n)
+        let _ = left.try_remove(least)
+    }
+    out
+}
+
+test "dialogs of dialogs are drawn in their order, however many windows float" {
+    assert prove.flaw(verify.check(seed: 11, trials: 300) { mut t =>
+        let w = desk()
+        let n = 1 + t.pick(70)
+        let parent: Map<u64, u64> = Map.new()
+        let ids: Vec<u64> = []
+        for i in 0..n {
+            // Ids that say nothing of who came first.
+            let id = (i + 1) * 7919 % 10_007
+            let info = WindowInfo {}
+            if i > 0 && t.pick(3) > 0 {
+                let p = ids[if t.pick(2) == 0 { i - 1 } else { t.pick(i) }]
+                parent.insert(id, p)
+                info.parent = .Some(WindowId { n: p })
+            }
+            let _ = w.handle_event(.WindowOpened { id: WindowId { n: id }, info, output: .None, focus: true })
+            let _ = w.handle_event(.FloatingRequested { id: WindowId { n: id }, floating: true, size: .None })
+            ids.push(id)
+        }
+        let good = true
+        for _ in 0..3 {
+            let _ = w.handle_action(.FocusWindowId(WindowId { n: ids[t.pick(n)] }))
+            let drawn = w.arrange().placements.map({ p => p.id.n })
+            if drawn != told_order(w.outputs[0].workspaces[w.outputs[0].active].floating, parent) { good = false }
+        }
+        good
+    }) == ""
+}

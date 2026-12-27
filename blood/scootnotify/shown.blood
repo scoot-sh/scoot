@@ -1,0 +1,58 @@
+/// The stack as the control socket shows it, so that an agent can aim at it.
+namespace scootnotify
+
+pub fn say_rect(mut o: Vec<u8>, name: str, r: Rect) { say_raw(mut o, name, "[${r.x},${r.y},${r.w},${r.h}]") }
+
+/// Places are at rest and counted from the surface's corner. What the output is
+/// too small for is left out: no pointer gets there.
+pub fn Screen.tell(s: Screen, mut o: Vec<u8>) {
+    let room = s.moves.room
+    let size: Option<(i64, i64)> = if s.sh.size(s.surface) is .Some(z) { .Some((s.place.width, std.num.min(s.place.height, (z.height * 120 + z.scale120 / 2) / z.scale120))) } else { Option<(i64, i64)>.None }
+    let (width, height) = size ?? (s.place.width, s.place.height)
+    say(mut o, "stack")
+    say_flag(mut o, "open", s.surface != 0)
+    say_text(mut o, "edge", s.c.corner.edge.name())
+    say_text(mut o, "side", if s.c.corner.left { "left" } else { "right" })
+    let name: Option<str> = s.c.output.clone()
+    if s.sh.stands_on(s.surface) is .Some(id) { for out in s.sh.outputs { if out.id == id && out.name != "" { name = .Some(out.name.clone()) } } }
+    if name is .Some(n) { say_text(mut o, "output", n) } else { say_raw(mut o, "output", "null") }
+    let m = s.place.margin
+    say_raw(mut o, "margin", "[${m[0]},${m[1]},${m[2]},${m[3]}]")
+    say_raw(mut o, "size", if size is .Some(_) { "[${width},${height}]" } else { "null" })
+    member(mut o, "cards")
+    o.push_byte('[')
+    let first = true
+    for c in s.scene.stack.cards {
+        let r = c.rect.moved(room[3], room[0])
+        if r.x + r.w > width || r.bottom() > height { continue }
+        o.push_str(if first { "{" } else { ",{" })
+        first = false
+        say_number(mut o, "id", c.id.to_u64())
+        say_rect(mut o, "rect", r)
+        member(mut o, "close")
+        o.push_byte('{')
+        say_rect(mut o, "rect", c.close.moved(r.x, r.y))
+        o.push_byte('}')
+        member(mut o, "buttons")
+        o.push_byte('[')
+        for i in 0..c.buttons.len() {
+            o.push_str(if i > 0 { ",{" } else { "{" })
+            say_text(mut o, "key", c.buttons[i].key)
+            say_text(mut o, "label", c.buttons[i].label)
+            say_rect(mut o, "rect", c.buttons[i].rect.moved(r.x, r.y))
+            o.push_byte('}')
+        }
+        o.push_str("]}")
+    }
+    o.push_byte(']')
+    if s.scene.stack.pill is .Some(p) {
+        let r = p.rect.moved(room[3], room[0])
+        if r.x + r.w <= width && r.bottom() <= height {
+            member(mut o, "pill")
+            o.push_byte('{')
+            say_rect(mut o, "rect", r)
+            o.push_byte('}')
+        }
+    }
+    close(mut o)
+}

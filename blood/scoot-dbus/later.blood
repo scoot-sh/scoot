@@ -1,0 +1,25 @@
+/// Calls that come before the answer someone waits for. A bus that starts a
+/// service hands it the call that started it *before* it says that the name is
+/// granted, so whoever waits for that answer alone would lose the call.
+namespace dbus
+
+/// Puts off the event just taken, until `again`. More than one message may
+/// hold is refused, as a too long one is.
+pub fn Conn.later(mut c: Conn, e: Event) {
+    if c.kept.len() + c.at - e.from > c.most {
+        if e.what == .Call && e.m.flags & NO_REPLY == 0 { c.refuse(e, TOO_LONG, "") }
+        c.skipped += 1
+        return
+    }
+    c.kept.push_bytes(c.input.view_range(e.from, c.at))
+}
+
+/// `next` gives what was put off once more, in its order, before all else.
+pub fn Conn.again(mut c: Conn) {
+    if c.kept.len() == 0 { return }
+    let all = std.mem.take(mut c.kept)
+    all.push_bytes(c.input.view_range(c.at, c.have))
+    c.at = 0
+    c.have = all.len()
+    c.input = all
+}

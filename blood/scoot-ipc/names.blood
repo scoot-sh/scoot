@@ -1,0 +1,31 @@
+/// The small sets of names the protocol uses, in the order Rust declares them:
+/// a refusal lists them in that order.
+namespace ipc
+
+@derive(Copy, Eq, ipc.Word, ipc.Json)
+pub enum Horizontal { Left, Right }
+
+@derive(Copy, Eq, ipc.Word, ipc.Json)
+pub enum Vertical { Up, Down }
+
+/// What a step of the window switcher does: open it or move on, take the
+/// selection, or close it.
+@derive(Copy, Eq, ipc.Word, ipc.Json)
+pub enum SwitcherStep { Next, Prev, Commit, Cancel }
+
+@derive(Copy, Eq, ipc.Word, ipc.Json)
+pub enum PointerButton { Left, Right, Middle, Back, Forward }
+
+/// What a client can subscribe to.
+@derive(Copy, Eq, ipc.Word, ipc.Json)
+pub enum EventKind { Output, Keyboard, Workspace, Lock, Look, GlobalShortcut, Columns, Switcher, Accessibility, Toast }
+
+@derive(Copy, Eq, ipc.Word, ipc.Json)
+pub enum ToastPosition { TopRight, TopLeft, BottomRight, BottomLeft }
+
+/// Reads either spelling: the config file's has a hyphen.
+pub fn ToastPosition.parse(name: str) -> Option<ToastPosition> { word_of(name.replace("-", "_")) }
+
+/// What a reload read, where it was not everything.
+@derive(Copy, Eq, ipc.Word, ipc.Json)
+pub enum ReloadScope { Look }

@@ -1,0 +1,157 @@
+/// Reads one call of Notify. Senders are strangers: everything has a longest
+/// length, and what makes no sense in a hint is passed over.
+namespace scootnotify
+
+pub struct Arrival {
+    pub note: Note
+    /// The notification it takes the place of; 0 for none.
+    pub replaces: u32 = 0
+    /// How long it asks to stay: milliseconds, 0 for ever, less for the usual.
+    pub expire: i32 = -1
+    pub actions: Vec<Action> = []
+    /// It asks to leave no trace in the history.
+    pub transient: bool = false
+    /// It stays when one of its actions is used.
+    pub resident: bool = false
+}
+
+pub const MAX_APP: u64 = 128
+pub const MAX_ICON: u64 = 1024
+pub const MAX_SUMMARY: u64 = 1024
+pub const MAX_BODY: u64 = 8192
+pub const MAX_ACTIONS: u64 = 16
+pub const MAX_KEY: u64 = 64
+/// The longest action label, category and desktop entry.
+pub const MAX_LABEL: u64 = 128
+priv const MAX_PATH: u64 = 4096
+/// How many hints that mean something are read.
+priv const MAX_HINTS: u64 = 64
+
+/// Reads a body of type `susssasa{sv}i`; none if it is not one.
+pub fn read_notify(d: [u8]) -> Option<Arrival> {
+    let r = dbus.Reader.new()
+    let a = Arrival { note: Note {} }
+    a.note.app = one_line(cut(r.text(d).of(d), MAX_APP), MAX_APP)
+    a.replaces = r.u32(d)
+    let icon = one_line(cut(r.text(d).of(d), MAX_ICON), MAX_ICON)
+    a.note.summary = lines(cut(r.text(d).of(d), MAX_SUMMARY))
+    let body = lines(cut(r.text(d).of(d), MAX_BODY))
+    let (text, runs) = read_markup(body)
+    a.note.body = text
+    a.note.runs = runs
+    a.read_actions(mut r, d)
+    let path = a.read_hints(mut r, d)
+    a.expire = r.i32(d)
+    if !r.done(d) { return .None }
+    a.pictures(icon, path)
+    .Some(a)
+}
+
+priv fn Arrival.read_actions(mut a: Arrival, mut r: dbus.Reader, d: [u8]) {
+    let end = r.array(d, 4)
+    while r.more(end) {
+        let key = r.text(d)
+        // A key without a label is no action.
+        if !r.more(end) { break }
+        let label = r.text(d)
+        if a.actions.len() < MAX_ACTIONS { a.actions.push(Action { key: one_line(key.of(d), MAX_KEY), label: one_line(label.of(d), MAX_LABEL) }) }
+    }
+}
+
+/// Reads the hints, and returns the picture's path.
+priv fn Arrival.read_hints(mut a: Arrival, mut r: dbus.Reader, d: [u8]) -> str {
+    let path = ""
+    let known: u64 = 0
+    let end = r.array(d, 8)
+    while r.more(end) {
+        let (key, type) = r.entry(d)
+        if r.bad { break }
+        let (name, sig) = (key.of(d), type.of(d))
+        let hint = if known < MAX_HINTS { Hint.named(name) } else { Hint.Unknown }
+        if hint != .Unknown { known += 1 }
+        let text = sig.eq("s")
+        let flag = sig.eq("b")
+        match hint {
+            .Urgency if sig.eq("y") => a.note.urgency = urgency(r.u8(d))
+            .Category if text => a.note.category = one_line(r.text(d).of(d), MAX_LABEL)
+            .Entry if text => a.note.entry = one_line(r.text(d).of(d), MAX_LABEL)
+            .Path if text => path = one_line(r.text(d).of(d), MAX_PATH)
+            .Transient if flag => a.transient = r.bool(d)
+            .Resident if flag => a.resident = r.bool(d)
+            .Pixels if sig.eq("(iiibiiay)") => {
+                if read_picture(mut r, d) is .Some(p) { a.note.image = .Data(p) }
+            }
+            .Value if sig.eq("y") => a.note.value = .Some(std.num.min(r.u8(d), 100))
+            .Value if sig.eq("u") => a.note.value = .Some(std.num.min(r.u32(d), 100).to_u8())
+            .Value if sig.eq("i") => a.note.value = .Some(std.num.clamp(r.i32(d), 0, 100).to_u8())
+            _ => r.skip(d, sig)
+        }
+        r.leave()
+    }
+    path
+}
+
+@derive(Copy, Eq)
+priv enum Hint { Urgency, Category, Entry, Path, Pixels, Transient, Resident, Value, Sound, Unknown }
+
+priv fn Hint.named(name: [u8]) -> Hint {
+    if name.eq("urgency") { return .Urgency }
+    if name.eq("category") { return .Category }
+    if name.eq("desktop-entry") { return .Entry }
+    if name.eq("image-path") || name.eq("image_path") { return .Path }
+    if name.eq("image-data") || name.eq("image_data") { return .Pixels }
+    if name.eq("transient") { return .Transient }
+    if name.eq("resident") { return .Resident }
+    if name.eq("value") { return .Value }
+    if name.eq("suppress-sound") { return .Sound }
+    .Unknown
+}
+
+priv fn urgency(level: u8) -> Urgency { if level == 0 { .Low } else if level == 2 { .Critical } else { .Normal } }
+
+priv fn read_picture(mut r: dbus.Reader, d: [u8]) -> Option<Picture> {
+    r.enter(d)
+    let width = r.i32(d)
+    let height = r.i32(d)
+    let stride = r.i32(d)
+    let alpha = r.bool(d)
+    let bits = r.i32(d)
+    let channels = r.i32(d)
+    let pixels = r.bytes(d)
+    r.leave()
+    if r.bad { return .None }
+    picture(Layout { width, height, stride, alpha, bits, channels }, pixels.of(d))
+}
+
+/// Settles which picture says who sent it and which is what it shows.
+priv fn Arrival.pictures(mut a: Arrival, icon: str, path: str) {
+    a.note.icon = icon_of(icon)
+    if path == icon { return }
+    let other = icon_of(path)
+    if a.note.icon is .None && other is .Name(_) { a.note.icon = other } else if a.note.image is .None { a.note.image = other }
+}
+
+/// At most `max` bytes of `text`, no character cut in two.
+pub fn cut(text: [u8], max: u64) -> [u8] from { text } {
+    if text.len() <= max { return text }
+    text[0..scootkit.text.whole(text, max, text.len())]
+}
+
+/// A text without control characters, at most `max` bytes long.
+pub fn one_line(text: [u8], max: u64) -> str {
+    let out: Vec<u8> = Vec.with_capacity(std.num.min(text.len(), max + 4))
+    for c in text {
+        if c < 0x20 && c != '\n' && c != '\t' || c == 0x7f { continue }
+        out.push_byte(c)
+        // Enough to see whether the cut goes through a character.
+        if out.len() > max + 4 { break }
+    }
+    std.text.from_utf8_lossy(cut(out, max))
+}
+
+/// A text of several lines, without other control characters.
+priv fn lines(text: [u8]) -> str {
+    let out: Vec<u8> = Vec.with_capacity(text.len())
+    put(mut out, text)
+    std.text.from_utf8_lossy(out)
+}

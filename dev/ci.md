@@ -21,6 +21,14 @@ side so a run costs the longest job, not the sum:
   their files start it only through their manifests and the cursor
   shapes. `check-ci-filters.py` derives what the checks build from
   `flake.nix` and fails on a file that must start the job and doesn't.
+- `blood`, `blood-packages` and `blood-distro` are all that a change in
+  `blood/` starts, and a Rust change starts none of them, on main neither:
+  a push to main runs every other job, and these only for what the push
+  changed. The nightly runs them all.
+  `blood/PACKAGE.md`, "CI", has what runs when, what each costs, and what
+  may be cached. `blood-nightly.yml` runs what takes hours.
+- `bloodtest-audit` runs beside them on a pull request and by hand, and only
+  informs ("bloodtest's audit", below).
 - `linux-minimal` restores the `linux` cargo cache read-only and rebuilds
   Smithay under its own feature unification. It does not save: a
   feature-rebuilt `target/` is useless to the default build and would only
@@ -136,11 +144,13 @@ side so a run costs the longest job, not the sum:
   own cargo caches (no Smithay inside) and run only when their paths or
   shared dependencies change; the `-integration` jobs restore the `linux`
   cache read-only and add the live-compositor runs.
-- The `changes` job runs its own filter tests
+- `ci-filters` runs the `changes` job's filter tests
   (`scripts/test_check_ci_filters.py` and `scripts/check-ci-filters.py`),
-  so the filters cannot rot. An unknown path runs everything. CI's own
+  so the filters cannot rot. Not `changes` itself: every job waits for
+  that one, and the tests take a minute. It is ungated, as they read nearly
+  every source, manifest, Nix file and workflow. An unknown path runs everything. CI's own
   check scripts and their tests, and `.claude/`, run nothing beyond the
-  always-run `changes`, `repo-rules` and `pr-title` jobs, the only ones
+  always-run `changes`, `ci-filters`, `repo-rules` and `pr-title` jobs, the only ones
   that run them. No code under `lab/`, `site/`, `crates/`, `nix/` or `vm/`
   reads them (`ScriptsReadByNoJobTest`). That no doc, workflow or lab
   file names the retired wallpaper bake is a repo rule
@@ -334,7 +344,9 @@ side so a run costs the longest job, not the sum:
 
 The one-process `cargo test` pass
 (`scripts/ci-cargo-test`, gated by `SCOOT_CI_ONE_PROCESS_TESTS`) runs in
-the merge queue, on pushes to main, nightly (04:23 UTC) and on dispatch.
+the merge queue, on pushes to main, nightly (04:23 UTC) and on dispatch
+(all but `gh workflow run ci.yml --ref BRANCH -f only=blood`, which starts
+the jobs of the programs in Blood and none of Rust's).
 PRs skip it, because it was several minutes of each Linux job on the PR
 critical path. Every job takes it through the script, `linux` too, whose
 step also carries the gate. In the queue it runs only in the jobs the `changes` job
@@ -400,3 +412,28 @@ scheduled or dispatched run that passes closes it. PRs and pushes only
 show the red job. The logic is `scripts/advisory-issue`; its tests
 (`scripts/test_advisory_issue.py`, run by repo-rules) use recorded
 cargo-deny output and a stubbed `gh`.
+
+## bloodtest's audit
+
+[bloodtest](https://github.com/steveyackey/bloodtest) runs only the tests that a
+change can reach. Before it may choose for CI, the "bloodtest audit (Blood)" job
+watches it: it runs all of Blood's tests, from nothing, and says which of those that
+failed bloodtest would have passed over (`scripts/bloodtest-audit`). It stops nobody:
+it is not in `ci-ok`, and it may fail.
+
+- **When:** when `blood/` or what builds it changes, on a pull request against its
+  base, and by hand (`gh workflow run ci.yml --ref BRANCH -f only=blood`) against
+  `origin/main`. In the queue, on main and at night it starts and does nothing.
+- **What it says:** a table in the run's summary: how many were picked, run and
+  failed, how many **failed, but were not picked**, and the seconds that the picked
+  ones alone took. The artifact `bloodtest-audit` has the same as JSON, and the log.
+- **How to read it:** red means that a failure was not picked, or that bloodtest could
+  not work. A green run in which nothing failed proves nothing; one in which
+  everything was picked neither, and while `blood/` is not on main that is each run.
+  The stronger proof is `blood/bench/bloodtest-plants.py`: it plants every bug of
+  `blood/bench/planted` and asks whether the test that notices it is picked.
+- **Nothing is kept between runs** but downloads, as in the `blood` job.
+- **The same for Rust** needs a job that builds every crate's tests at once, or an
+  audit in each of today's jobs with only its own crates. All of them want the
+  compositor's libraries, and `bloodtest list` does not say which job would run a
+  crate. It is not done.

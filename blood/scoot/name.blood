@@ -1,0 +1,75 @@
+/// The name programs find this compositor by: the first free `wayland-N`, held
+/// by its lock file as libwayland does.
+namespace scoot.name
+
+pub struct Name {
+    pub word: str
+    pub path: str
+    pub listener: i32
+    priv lock: i32
+}
+
+priv fn answers(path: str) -> bool needs { std.os.Libc } {
+    try {
+        std.os.close_quiet(std.os.unix_connect_nonblocking(path)?)
+        true
+    } catch { std.os.Errno { code } => code == std.os.EAGAIN || code == std.os.EINPROGRESS }
+}
+
+/// Inside another compositor its name, `host`, is not ours to take, nor is one
+/// that someone who keeps no lock listens on.
+pub fn take(dir: str, host: str) -> Name needs { std.sys.Fs, std.os.Libc } fails { scoot.server.Refused, std.os.Errno } {
+    for n in 1..33 {
+        let word = "wayland-${n}"
+        let path = "${dir}/${word}"
+        if host == path || host == word { continue }
+        let lock = hold("${path}.lock", |p| locked(p))?
+        if lock < 0 { continue }
+        if answers(path) { let_go(lock); continue }
+        // Whoever left it there is gone.
+        std.os.unlink_quiet(path)
+        let listener = std.os.unix_listen(path, 64) catch { std.os.Errno { code } => { let_go(lock); fail std.os.Errno { code } } }
+        return Name { word, path, listener: std.os.into_raw(listener), lock }
+    }
+    fail scoot.server.Refused { why: "wayland-1 to wayland-32 are all taken" }
+}
+
+priv fn locked(path: str) -> Result<i32, i32> needs { std.os.Libc } { try { .Ok(std.os.into_raw(std.os.lock_file(path)?)) } catch { std.os.Errno { code } => .Err(code) } }
+
+/// Holds the lock file at `path`, which `lock` opens and locks; -1 if somebody
+/// else does.
+priv fn hold(path: str, lock: (str) -> Result<i32, i32>) -> i32 needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno } {
+    loop {
+        let lock = match lock(path) { .Ok(fd) => fd, .Err(code) => if code == std.os.EAGAIN { return -1 } else { fail std.os.Errno { code } } }
+        if is_at(lock, path) { return lock }
+        // Whoever had it removed it in the meantime: it keeps nobody out.
+        let_go(lock)
+    }
+}
+
+/// Whether `path` still leads to the file that is open here.
+priv fn is_at(file: i32, path: str) -> bool needs { std.sys.Fs } {
+    let fd = std.os.from_raw(file)
+    let same = try {
+        let (ours, there) = (std.sys.Fs.stat_fd(fd)?, std.sys.Fs.stat(path)?)
+        ours.dev == there.dev && ours.inode == there.inode
+    } catch { std.sys.IoError { .. } => false }
+    let _ = std.os.into_raw(fd)
+    same
+}
+
+/// A program that is just starting may still have a copy: closing ours would not
+/// free it. LOCK_UN.
+priv fn let_go(lock: i32) needs { std.os.Libc } {
+    let _ = std.os.Libc.flock(lock, 8) ?? 0
+    std.os.close_quiet(std.os.from_raw(lock))
+}
+
+/// Nobody is to come here any more.
+pub fn Name.hide(n: Name) needs { std.os.Libc } { std.os.unlink_quiet(n.path) }
+
+/// The name may be another's.
+pub fn Name.leave(n: Name) needs { std.os.Libc } {
+    std.os.unlink_quiet("${n.path}.lock")
+    let_go(n.lock)
+}

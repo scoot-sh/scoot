@@ -1,0 +1,12 @@
+/// Which desktop this is, for the programs it starts: portals choose by it, and
+/// so do toolkits.
+namespace scoot.session
+
+/// The first names who a program talks to, so it is ours even in another's
+/// window. The others belong to the login, if there was one.
+pub fn told(kind: str, desktop: str) -> Vec<str> {
+    let out: Vec<str> = ["XDG_CURRENT_DESKTOP=scoot"]
+    if kind.is_empty() { out.push("XDG_SESSION_TYPE=wayland") }
+    if desktop.is_empty() { out.push("XDG_SESSION_DESKTOP=scoot") }
+    out
+}

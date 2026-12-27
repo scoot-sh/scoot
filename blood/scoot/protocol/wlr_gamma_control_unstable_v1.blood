@@ -1,0 +1,59 @@
+// Made from xml/wlr-gamma-control-unstable-v1.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.zwlr_gamma_control_manager_v1
+
+pub const VERSION: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    GetGammaControl { id: u32, output: scoot.wire.Ref }
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .GetGammaControl { id: m.fresh(body, table)?, output: m.object(body, table, .WlOutput)? }
+        1 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+namespace scoot.zwlr_gamma_control_v1
+
+pub const VERSION: u32 = 1
+pub const ERROR_INVALID_GAMMA: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    SetGamma { fd: i32 }
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .SetGamma { fd: m.descriptor(fds)? }
+        1 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_gamma_size(mut out: scoot.wire.Out, to: scoot.wire.To, size: u32) {
+    out.begin(to.id, 0)
+    out.uint(size)
+    out.end()
+}
+
+pub fn send_failed(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 1)
+    out.end()
+}

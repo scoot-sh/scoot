@@ -1,0 +1,60 @@
+/// What is said to scoot: lines of JSON, one for each request and each answer.
+namespace portal
+
+priv enum News {
+    Rows(Vec<Row>)
+    Denied(str)
+    Subscribed
+    Pressed { app: str, id: str, at: u32, down: bool }
+    Stirred
+    /// Nothing for us, or nothing that makes sense.
+    Other
+}
+
+const SUBSCRIBE: str = "{\"type\":\"subscribe\",\"events\":[\"global_shortcut\"]}\n"
+
+priv fn put(mut out: Vec<u8>, key: str, value: str) {
+    out.push_str(",\"${key}\":")
+    scootkit.text.quote(mut out, value)
+}
+
+priv fn line_of(ask: Ask) -> str {
+    let out: Vec<u8> = []
+    match ask {
+        .List => out.push_str("{\"type\":\"shortcuts\"")
+        .Register { app, wish } => {
+            out.push_str("{\"type\":\"shortcut_register\"")
+            put(mut out, "app_id", app)
+            put(mut out, "shortcut_id", wish.id)
+            if wish.trigger is .Some(s) { put(mut out, "preferred_trigger", s) }
+            if wish.description is .Some(s) { put(mut out, "description", s) }
+        }
+        .Unregister { app, id } => {
+            out.push_str("{\"type\":\"shortcut_unregister\"")
+            put(mut out, "app_id", app)
+            put(mut out, "shortcut_id", id)
+        }
+    }
+    out.push_str("}\n")
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn read_news(line: [u8]) -> News { (try news(std.json.Cursor.new(line))).ok() ?? .Other }
+
+priv fn news(c: std.json.Cursor) -> News fails { std.json.Bad } {
+    let kind = c.field("type")?.as_str()?
+    if kind == "subscribed" { return .Subscribed }
+    if kind == "shortcuts_changed" { return .Stirred }
+    if kind == "error" { return .Denied(c.str_or("message", "")?) }
+    if kind == "shortcut_activated" || kind == "shortcut_deactivated" {
+        let at = std.num.min(c.u64_or("timestamp_ms", 0)?, 0xffff_ffff).to_u32()
+        return .Pressed { app: c.field("app_id")?.as_str()?, id: c.field("shortcut_id")?.as_str()?, at, down: kind == "shortcut_activated" }
+    }
+    if kind != "shortcuts" { return .Other }
+    let rows: Vec<Row> = []
+    let list = c.field("shortcuts")?
+    while list.next_elem()? is .Some(x) {
+        rows.push(Row { app: x.field("app_id")?.as_str()?, id: x.field("shortcut_id")?.as_str()?, description: x.opt_str("description")?, bound: x.opt_str("bound")? })
+    }
+    .Rows(rows)
+}

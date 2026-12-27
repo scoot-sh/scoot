@@ -1,0 +1,132 @@
+/// What a program sleeps on: a set of descriptors, timers, and the kernel's own news.
+namespace scootkit.sys
+
+/// A non-blocking realtime timer.
+pub fn timer() -> std.os.Fd needs { Sys } fails { std.os.Errno } {
+    std.os.from_raw(Sys.timerfd_create(0, 0x80800)?)
+}
+
+/// Arms `timer` (a raw descriptor) for the Unix second `at`: absolute, and cancelled (readable,
+/// `ECANCELED`) when the wall clock is set.
+pub fn arm(timer: i32, at: i64) needs { Sys } fails { std.os.Errno } {
+    // struct itimerspec: no interval, then the seconds and nanoseconds.
+    let spec: [u8; 32] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    // A zero time would disarm it.
+    std.bytes.store_u64_le_slice(mut spec, 16, std.num.max(at, 1).to_u64())
+    let _ = Sys.timerfd_settime(timer, 3, spec, .None)?
+}
+
+/// Reads `timer` once it is readable: whether it was cancelled. The clock was
+/// set then, or the machine slept, during which what counts from the start of
+/// the system stood still.
+pub fn was_cancelled(timer: i32) -> bool needs { std.os.Libc } {
+    let expired: [u8; 8] = [0; 8]
+    try { let _ = std.os.Libc.read(timer, mut expired)?; false } catch { std.os.Errno { code } => is_cancel(code) }
+}
+
+/// Linux's ECANCELED.
+priv fn is_cancel(code: i32) -> bool { code == 125 }
+
+/// A set of descriptors to poll, rebuilt each turn in the same memory.
+pub struct Waits { priv raw: Vec<u8> }
+
+pub fn Waits.new() -> Waits { Waits { raw: [] } }
+
+pub fn Waits.clear(mut w: Waits) { w.raw.clear() }
+
+/// Adds `fd` (-1 waits for nothing) and returns its place.
+pub fn Waits.add(mut w: Waits, fd: i32, events: i16) -> u64 {
+    w.raw.push_u32_le(fd.to_u32())
+    w.raw.push_u32_le(events.to_u32())
+    w.raw.len() / 8 - 1
+}
+
+/// Sleeps until one is ready, or `timeout` milliseconds pass (-1: never).
+pub fn Waits.wait(mut w: Waits, timeout: i32) needs { Sys } {
+    let n = w.raw.len() / 8
+    // Interrupted: nothing is ready, and the next turn asks again.
+    let failed = try { Sys.poll(mut w.raw, std.ffi.CNfds.from_u64(n), timeout)? < 0 } catch { std.os.Errno { .. } => true }
+    if failed { for i in 0..n { w.raw.put_u32_le(i * 8 + 4, std.bytes.load_u32_le(w.raw, i * 8 + 4) & 0xffff) } }
+}
+
+/// What place `i` is ready for.
+pub fn Waits.ready(w: Waits, i: u64) -> u32 { std.bytes.load_u32_le(w.raw, i * 8 + 4) >> 16 }
+
+/// A monotonic timer that fires every `seconds`.
+pub fn every(seconds: u64) -> i32 needs { Sys } fails { std.os.Errno } {
+    let timer = Sys.timerfd_create(1, 0x80800)?
+    let spec: [u8; 32] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    std.bytes.store_u64_le_slice(mut spec, 0, seconds)
+    std.bytes.store_u64_le_slice(mut spec, 16, seconds)
+    let _ = Sys.timerfd_settime(timer, 0, spec, .None)?
+    timer
+}
+
+/// A monotonic timer, not set.
+pub fn alarm() -> i32 needs { Sys } fails { std.os.Errno } { Sys.timerfd_create(1, 0x80800)? }
+
+/// Has `timer` go off once, `ns` nanoseconds from now.
+pub fn ring(timer: i32, ns: u64) needs { Sys } fails { std.os.Errno } {
+    let spec: [u8; 32] = [0; 32]
+    std.bytes.store_u64_le_slice(mut spec, 16, ns / 1_000_000_000)
+    // All zero would disarm it.
+    std.bytes.store_u64_le_slice(mut spec, 24, std.num.max(ns % 1_000_000_000, 1))
+    let _ = Sys.timerfd_settime(timer, 0, spec, .None)?
+}
+
+/// The kernel's device events: a netlink socket on its broadcast group.
+pub fn uevents() -> i32 needs { std.os.Libc, Sys } fails { std.os.Errno } {
+    let fd = std.os.Libc.socket(16, 2 | 0x80800, 15)?
+    let address: [u8; 12] = [16, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]
+    let bound = try { Sys.bind(fd, address, 12)? } catch {
+        std.os.Errno { code } => {
+            std.os.close_quiet(std.os.from_raw(fd))
+            fail std.os.Errno { code }
+        }
+    }
+    let _ = bound
+    fd
+}
+
+/// A netlink socket that does not block: `protocol` 0 is routes, 16 generic;
+/// `groups` those to join, a bit each.
+pub fn netlink(protocol: i32, groups: u32) -> i32 needs { std.os.Libc, Sys } fails { std.os.Errno } {
+    let fd = std.os.Libc.socket(16, 3 | 0x80800, protocol)?
+    let address: [u8; 12] = [16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    std.bytes.store_u32_le_slice(mut address, 8, groups)
+    let _ = try { Sys.bind(fd, address, 12)? } catch {
+        std.os.Errno { code } => {
+            std.os.close_quiet(std.os.from_raw(fd))
+            fail std.os.Errno { code }
+        }
+    }
+    fd
+}
+
+/// Tells when something appears in `dir`, or `dir` itself goes.
+pub fn watch(dir: str) -> i32 needs { std.os.Libc, Sys } fails { std.os.Errno } {
+    let fd = Sys.inotify_init1(0x80800)?
+    let name = std.bytes.of_str(dir)
+    name.push_byte(0)
+    let added = try { Sys.inotify_add_watch(fd, name, 0x100 | 0x80 | 0x400 | 0x800)? } catch {
+        std.os.Errno { code } => {
+            std.os.close_quiet(std.os.from_raw(fd))
+            fail std.os.Errno { code }
+        }
+    }
+    let _ = added
+    fd
+}
+
+test "a timer armed in the past fires, one in the future waits" {
+    provide { std.os.Libc, Sys } {
+        let fd = timer()?
+        defer std.os.close_quiet(move fd)
+        let raw = fd.borrow().raw_fd()
+        arm(raw, 1)?
+        let fds = std.os.poll_batch(raw, 1)
+        assert std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 1000)? == 1
+        arm(raw, 4_000_000_000)?
+        assert std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 0)? == 0
+    }
+}

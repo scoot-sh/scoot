@@ -1,0 +1,386 @@
+/// The seat's keyboard: the compositor's keymap through libxkbcommon, what a
+/// key means under it, dead keys, and the lock lights.
+namespace scootui.keyboard
+
+/// Of a context: without the folders that keymaps are put together from. A compositor's
+/// come whole, and one of the folders is the user's, whose disk may not answer.
+priv const BARE: i32 = 1
+
+/// Where C may answer NULL the type says so: a plain `Ptr` traps on one.
+pub extern service Xkb {
+    fn context(flags: i32) -> Option<std.ffi.Ptr<u8>> = "xkb_context_new"
+    fn drop_context(c: std.ffi.Ptr<u8>) = "xkb_context_unref"
+    fn keymap(c: std.ffi.Ptr<u8>, text: [u8], format: i32, flags: i32) -> Option<std.ffi.Ptr<u8>> = "xkb_keymap_new_from_buffer"
+    fn drop_keymap(m: std.ffi.Ptr<u8>) = "xkb_keymap_unref"
+    fn repeats(m: std.ffi.Ptr<u8>, key: u32) -> i32 = "xkb_keymap_key_repeats"
+    fn layouts(m: std.ffi.Ptr<u8>) -> u32 = "xkb_keymap_num_layouts"
+    fn layout_name(m: std.ffi.Ptr<u8>, i: u32) -> Option<std.ffi.CStr> = "xkb_keymap_layout_get_name"
+    fn modifier(m: std.ffi.Ptr<u8>, name: std.ffi.CStr) -> u32 = "xkb_keymap_mod_get_index"
+    fn state(m: std.ffi.Ptr<u8>) -> Option<std.ffi.Ptr<u8>> = "xkb_state_new"
+    fn drop_state(s: std.ffi.Ptr<u8>) = "xkb_state_unref"
+    fn update(s: std.ffi.Ptr<u8>, held: u32, latched: u32, locked: u32, a: u32, b: u32, group: u32) -> i32 = "xkb_state_update_mask"
+    fn keysym(s: std.ffi.Ptr<u8>, key: u32) -> u32 = "xkb_state_key_get_one_sym"
+    fn character(s: std.ffi.Ptr<u8>, key: u32) -> u32 = "xkb_state_key_get_utf32"
+    fn compose_table(c: std.ffi.Ptr<u8>, @ptr locale: [u8], flags: i32) -> Option<std.ffi.Ptr<u8>> = "xkb_compose_table_new_from_locale"
+    fn compose_text(c: std.ffi.Ptr<u8>, table: [u8], @ptr locale: [u8], format: i32, flags: i32) -> Option<std.ffi.Ptr<u8>> = "xkb_compose_table_new_from_buffer"
+    fn drop_table(t: std.ffi.Ptr<u8>) = "xkb_compose_table_unref"
+    fn compose(t: std.ffi.Ptr<u8>, flags: i32) -> Option<std.ffi.Ptr<u8>> = "xkb_compose_state_new"
+    fn drop_compose(c: std.ffi.Ptr<u8>) = "xkb_compose_state_unref"
+    fn feed(c: std.ffi.Ptr<u8>, keysym: u32) -> i32 = "xkb_compose_state_feed"
+    fn status(c: std.ffi.Ptr<u8>) -> i32 = "xkb_compose_state_get_status"
+    fn composed(c: std.ffi.Ptr<u8>, mut out: [u8]) -> i32 = "xkb_compose_state_get_utf8"
+    fn reset(c: std.ffi.Ptr<u8>) = "xkb_compose_state_reset"
+}
+
+/// The largest keymap taken.
+pub const MAX_KEYMAP: u64 = 1 << 20
+priv const MAX_LAYOUTS: u32 = 8
+priv const MAX_NAME: u64 = 48
+priv const NO_MODIFIER: u32 = 0xffff_ffff
+/// XKB counts keys from 8, the kernel from 0.
+priv const FIRST_KEY: u32 = 8
+
+/// Why a keymap was not taken; the one before it stays.
+@derive(Eq, Show)
+pub enum Refused { Format, Size, Text }
+
+/// Bits of a modifier mask, as this keymap has them.
+@derive(Copy)
+priv struct Bits {
+    shift: u32 = 1
+    caps: u32 = 2
+    ctrl: u32 = 4
+    alt: u32 = 8
+    num: u32 = 16
+    logo: u32 = 64
+}
+
+/// What libxkbcommon holds for one keymap.
+@derive(Copy)
+priv struct Loaded {
+    keymap: std.ffi.Ptr<u8>
+    state: std.ffi.Ptr<u8>
+    bits: Bits
+}
+
+/// The table of dead keys, still to be read: half a megabyte of text, for
+/// which most openings of a panel have no use.
+@derive(Eq)
+priv enum Later {
+    Done
+    /// Of this locale, by the first key that could be in it.
+    At { locale: str, any: bool }
+}
+
+pub struct Keyboard {
+    /// None when there was no memory for one: no key means anything then.
+    priv context: Option<std.ffi.Ptr<u8>>
+    priv loaded: Option<Loaded> = .None
+    /// None where the locale has no dead keys.
+    priv compose: Option<std.ffi.Ptr<u8>> = .None
+    priv later: Later = .Done
+    priv sparing: bool = false
+    priv layouts: Vec<str> = []
+    /// The first layout has no Latin letters.
+    priv foreign: bool = false
+    priv group: u32 = 0
+    priv held: u32 = 0
+    priv latched: u32 = 0
+    priv locked: u32 = 0
+    /// What the last key typed. Of a password, so it is wiped by `forget`.
+    priv text: [u8; 64] = [0; 64]
+    priv typed: u64 = 0
+}
+
+/// `locale` says which dead keys there are, as `setlocale` names it.
+pub fn Keyboard.new(locale: str) -> Keyboard needs { Xkb } {
+    let context = Xkb.context(BARE)
+    let k = Keyboard { context }
+    let .Some(c) = context else { return k }
+    if locale.contains("\0") { return k }
+    let name = std.bytes.of_str("${locale}\0")
+    use_table(mut k, Xkb.compose_table(c, name, 0))
+    k
+}
+
+/// As `new`, but the keymap is read when the first key is pressed, or before that
+/// by `Shell.learn_keymap`, and the dead keys when the first of them is. `own` says
+/// that the user has a table, in which any key may begin a sequence.
+pub fn Keyboard.sparing(locale: str, own: bool) -> Keyboard needs { Xkb } {
+    // Amharic's sequences begin with a plain backslash.
+    Keyboard { context: Xkb.context(BARE), sparing: true, later: .At { locale: locale.clone(), any: own || locale.starts_with("am") } }
+}
+
+/// As `new`, but the dead keys are read as by `sparing`: for a screen that shows the
+/// state of Caps Lock, and so needs the keymap at once.
+pub fn Keyboard.waiting(locale: str, own: bool) -> Keyboard needs { Xkb } {
+    let k = Keyboard.sparing(locale, own)
+    k.sparing = false
+    k
+}
+
+/// The same, for one whose table's disk may not answer. The dead keys are the system's then.
+pub fn Keyboard.sparing_near(locale: str, mut reach: scootkit.reach.Reach) -> Keyboard needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Xkb } {
+    let k = Keyboard.sparing(locale, false)
+    let _ = k.heed_own(mut reach)
+    k
+}
+
+/// Whether the user wrote a table of dead keys, where libxkbcommon looks.
+pub fn has_own_table() -> bool needs { std.sys.Env, std.sys.Fs } { std.sys.Env.var("XCOMPOSEFILE") is .Some(_) || own_tables().any({ p => is_there(p) }) }
+
+/// The places where it may be.
+priv fn own_tables() -> Vec<str> needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let config = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
+    let out = ["${if config == "" { "${home}/.config" } else { config }}/XCompose", "${home}/.XCompose"].to_vec()
+    if std.sys.Env.var("XCOMPOSEFILE") is .Some(p) { out.push(p) }
+    out
+}
+
+/// All a table of one's own is replaced by when it cannot be read: the system's.
+priv const SYSTEMS: str = "include \"%L\"\n"
+
+/// Minds the user's own table. One on a disk that may stop answering is read now, for
+/// later it could keep whoever is typing; if it is silent already, the system's is
+/// taken without asking for the own. Says whether that is so.
+pub fn Keyboard.heed_own(mut k: Keyboard, mut reach: scootkit.reach.Reach) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Xkb } {
+    let .At { locale, any } = k.later.clone() else { return false }
+    let places = own_tables().filter({ p => p.starts_with("/") })
+    if !places.any({ p => reach.is_far(p) }) {
+        k.later = .At { locale: locale.clone(), any: any || has_own_table() }
+        return false
+    }
+    let silent = reach.all(places).any({ a => !a })
+    k.later = .Done
+    let .Some(c) = k.context else { return silent }
+    if locale.contains("\0") { return silent }
+    let name = std.bytes.of_str("${locale}\0")
+    use_table(mut k, if silent { Xkb.compose_text(c, std.bytes.of_str(SYSTEMS), name, 1, 0) } else { Xkb.compose_table(c, name, 0) })
+    silent
+}
+
+priv fn is_there(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => false } }
+
+/// Reads the table if `keysym` could begin a sequence in it.
+priv fn Keyboard.catch_up(mut k: Keyboard, keysym: u32) needs { Xkb } {
+    let named = ""
+    match k.later {
+        .Done => return
+        .At { locale, any } => {
+            let function = keysym >= 0xff00 && keysym != MULTI_KEY
+            if !any && (keysym < 0x80 || function) { return }
+            named = locale.clone()
+        }
+    }
+    k.later = .Done
+    let .Some(c) = k.context else { return }
+    if named.contains("\0") { return }
+    use_table(mut k, Xkb.compose_table(c, std.bytes.of_str("${named}\0"), 0))
+}
+
+priv const MULTI_KEY: u32 = 0xff20
+
+/// A keyboard whose keys mean nothing, for an app that goes by their numbers: it
+/// holds no memory.
+pub fn Keyboard.none() -> Keyboard { Keyboard { context: .None } }
+
+pub fn Keyboard.shift(k: Keyboard) -> bool { k.held & k.bits().shift != 0 }
+
+priv fn use_table(mut k: Keyboard, table: Option<std.ffi.Ptr<u8>>) needs { Xkb } {
+    let .Some(t) = table else { return }
+    if k.compose is .Some(old) { Xkb.drop_compose(old) }
+    k.compose = Xkb.compose(t, 0)
+    Xkb.drop_table(t)
+}
+
+/// The locale programs are to speak, by the environment.
+pub fn locale() -> str needs { std.sys.Env } { locale_of("LC_CTYPE") }
+
+/// The one for a matter that may have its own: `LC_TIME`.
+pub fn locale_of(matter: str) -> str needs { std.sys.Env } {
+    for name in ["LC_ALL", matter.clone(), "LANG"] {
+        if std.sys.Env.var(name) is .Some(v) { if !v.is_empty() { return v.clone() } }
+    }
+    "C"
+}
+
+/// Takes the keymap in `text`. A NUL at its end is not part of it.
+pub fn Keyboard.learn(mut k: Keyboard, format: u32, text: [u8]) -> Option<Refused> needs { Xkb } {
+    if format != 1 { return .Some(.Format) }
+    let end = text.len()
+    while end > 0 && text[end - 1] == 0 { end -= 1 }
+    if end == 0 || end > MAX_KEYMAP { return .Some(.Size) }
+    let .Some(context) = k.context else { return .Some(.Text) }
+    let keymap = Xkb.keymap(context, text[0..end], 1, 0) ?? {
+        // One that is not whole after all: then the folders are needed.
+        let .Some(wide) = Xkb.context(0) else { return .Some(.Text) }
+        let made = Xkb.keymap(wide, text[0..end], 1, 0)
+        Xkb.drop_context(wide)
+        made ?? { return .Some(.Text) }
+    }
+    let .Some(state) = Xkb.state(keymap) else {
+        Xkb.drop_keymap(keymap)
+        return .Some(.Text)
+    }
+    k.unload()
+    k.loaded = .Some(Loaded { keymap, state, bits: Bits {
+        shift: bit(keymap, c"Shift"),
+        caps: bit(keymap, c"Lock"),
+        ctrl: bit(keymap, c"Control"),
+        alt: bit(keymap, c"Mod1"),
+        num: bit(keymap, c"Mod2"),
+        logo: bit(keymap, c"Mod4"),
+    } })
+    k.layouts.clear()
+    for i in 0..std.num.min(Xkb.layouts(keymap), MAX_LAYOUTS) { k.layouts.push(name(Xkb.layout_name(keymap, i))) }
+    k.foreign = true
+    // The three rows of letters, with nothing held yet.
+    for code in 16u32..51 { let keysym = Xkb.keysym(state, code + FIRST_KEY); if keysym >= 'a' && keysym <= 'z' { k.foreign = false } }
+    // The compositor sends the modifiers again after a keymap.
+    k.held = 0
+    k.latched = 0
+    k.locked = 0
+    k.group = 0
+    k.forget_dead_key()
+    .None
+}
+
+priv fn bit(keymap: std.ffi.Ptr<u8>, modifier: std.ffi.CStr) -> u32 needs { Xkb } {
+    let i = Xkb.modifier(keymap, modifier)
+    if i < 32 { 1 << i } else { 0 }
+}
+
+priv fn name(given: Option<std.ffi.CStr>) -> str {
+    let .Some(c) = given else { return "" }
+    let out: Vec<u8> = []
+    scootkit.text.push_clean(mut out, std.bytes.of_str(c.to_str() ?? ""), MAX_NAME)
+    out.to_str() ?? ""
+}
+
+priv fn Keyboard.unload(mut k: Keyboard) needs { Xkb } {
+    let .Some(l) = k.loaded else { return }
+    Xkb.drop_state(l.state)
+    Xkb.drop_keymap(l.keymap)
+    k.loaded = .None
+}
+
+pub fn Keyboard.close(mut k: Keyboard) needs { Xkb } {
+    k.unload()
+    if k.compose is .Some(c) { Xkb.drop_compose(c) }
+    if k.context is .Some(c) { Xkb.drop_context(c) }
+    k.compose = .None
+    k.context = .None
+}
+
+/// Whether a keymap may wait for a key.
+pub fn Keyboard.is_sparing(k: Keyboard) -> bool { k.sparing }
+
+/// Takes a keymap late: the modifiers already told of are its own.
+pub fn Keyboard.learn_late(mut k: Keyboard, format: u32, text: [u8]) -> Option<Refused> needs { Xkb } {
+    let (held, latched, locked, group) = (k.held, k.latched, k.locked, k.group)
+    let refused = k.learn(format, text)
+    let _ = k.modifiers(held, latched, locked, group)
+    refused
+}
+
+/// The modifiers changed; whether something shown of them did.
+pub fn Keyboard.modifiers(mut k: Keyboard, held: u32, latched: u32, locked: u32, group: u32) -> bool needs { Xkb } {
+    let (caps, num, layout) = (k.caps(), k.num(), k.group)
+    k.held = held
+    k.latched = latched
+    k.locked = locked
+    k.group = group
+    if k.loaded is .Some(l) { let _ = Xkb.update(l.state, held, latched, locked, 0, 0, group) }
+    caps != k.caps() || num != k.num() || layout != group && k.layouts.len() > 1
+}
+
+priv fn Keyboard.bits(k: Keyboard) -> Bits { if k.loaded is .Some(l) { l.bits } else { Bits {} } }
+
+pub fn Keyboard.caps(k: Keyboard) -> bool { k.locked & k.bits().caps != 0 }
+pub fn Keyboard.num(k: Keyboard) -> bool { k.locked & k.bits().num != 0 }
+pub fn Keyboard.ctrl(k: Keyboard) -> bool { k.held & k.bits().ctrl != 0 }
+/// Super or Alt, which make no text of a key.
+pub fn Keyboard.chord(k: Keyboard) -> bool { k.held & (k.bits().logo | k.bits().alt) != 0 }
+/// Super and Alt together: the desktop's own chords.
+pub fn Keyboard.super_alt(k: Keyboard) -> bool { k.held & k.bits().logo != 0 && k.held & k.bits().alt != 0 }
+
+/// The modifiers in effect, by X's bits: what a screen reader takes.
+pub fn Keyboard.for_reader(k: Keyboard) -> u32 {
+    let (on, b, out) = (k.held | k.latched | k.locked, k.bits(), 0u32)
+    for (bit, x) in [(b.shift, 0x1u32), (b.caps, 0x2u32), (b.ctrl, 0x4u32), (b.alt, 0x8u32), (b.logo, 0x40u32), (b.num, 0x4000u32)] { if on & bit != 0 { out |= x } }
+    out
+}
+
+/// What key `code` is now, 0 for nothing.
+pub fn Keyboard.keysym(k: Keyboard, code: u32) -> u32 needs { Xkb } { if k.loaded is .Some(l) && code <= MAX_CODE { Xkb.keysym(l.state, code + FIRST_KEY) } else { 0 } }
+
+/// The layout in use, where there is a choice of them, or where it types no
+/// Latin letters: who has only that one must see why nothing fits.
+pub fn Keyboard.layout(k: Keyboard) -> str {
+    if k.layouts.len() < 2 && !k.foreign || k.group.to_u64() >= k.layouts.len() { return "" }
+    k.layouts[k.group].clone()
+}
+
+/// The keyboard left: a dead key does not wait for its return.
+pub fn Keyboard.leave(mut k: Keyboard) needs { Xkb } {
+    k.held = 0
+    k.forget_dead_key()
+}
+
+priv fn Keyboard.forget_dead_key(k: Keyboard) needs { Xkb } { if k.compose is .Some(c) { Xkb.reset(c) } }
+
+/// Whether holding key `code` types it over and over.
+pub fn Keyboard.repeats(k: Keyboard, code: u32) -> bool needs { Xkb } {
+    if k.loaded is .Some(l) { code <= MAX_CODE && Xkb.repeats(l.keymap, code + FIRST_KEY) != 0 } else { false }
+}
+
+/// Past any key there is, and far from wrapping round.
+priv const MAX_CODE: u32 = 0xffff
+
+/// Key `code` went down, or is `held` and typed again: its keysym, 0 if it
+/// has none. What it types is in `typed` until `forget`.
+pub fn Keyboard.press(mut k: Keyboard, code: u32, held: bool) -> u32 needs { Xkb } {
+    k.forget()
+    let .Some(l) = k.loaded else { return 0 }
+    if code > MAX_CODE { return 0 }
+    let key = code + FIRST_KEY
+    let keysym = Xkb.keysym(l.state, key)
+    if keysym == 0 { return 0 }
+    k.catch_up(keysym)
+    // Dead keys: a held key is past them.
+    if k.compose is .Some(c) { if !held && Xkb.feed(c, keysym) == 1 {
+        match Xkb.status(c) {
+            1 => return keysym
+            2 => {
+                let n = Xkb.composed(c, mut k.text)
+                Xkb.reset(c)
+                k.typed = if n > 0 && n.to_u64() < k.text.len() { n.to_u64() } else { 0 }
+                return keysym
+            }
+            3 => Xkb.reset(c)
+            _ => {}
+        }
+    } }
+    k.put(Xkb.character(l.state, key))
+    keysym
+}
+
+/// Puts one character in `text`, as UTF-8.
+priv fn Keyboard.put(mut k: Keyboard, c: u32) {
+    if c == 0 || std.text.Char.check(c) is .None { return }
+    let lead: [u32; 5] = [0, 0, 0xc0, 0xe0, 0xf0]
+    let n: u32 = if c < 0x80 { 1 } else if c < 0x800 { 2 } else if c < 0x10000 { 3 } else { 4 }
+    for i in 0..n {
+        let bits = c >> (6 * (n - 1 - i))
+        k.text[i] = (if n == 1 { c } else if i == 0 { lead[n] | bits } else { 0x80 | bits & 0x3f }).to_u8()
+    }
+    k.typed = n.to_u64()
+}
+
+pub fn Keyboard.typed(k: Keyboard) -> [u8] from { k } { k.text[0..k.typed] }
+
+pub fn Keyboard.forget(mut k: Keyboard) {
+    scootkit.sys.wipe(mut k.text)
+    k.typed = 0
+}

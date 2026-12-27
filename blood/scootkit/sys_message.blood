@@ -1,0 +1,140 @@
+/// Bytes and descriptors over a Unix socket, and how many descriptors a process may have.
+namespace scootkit.sys
+
+/// Lets this process, and what it starts from now on, have `most` descriptors,
+/// or as many as it ever may. Returns how many it could have before, 0 if the
+/// system does not say.
+pub fn have_files(most: u64) -> u64 needs { Sys } {
+    let limits: [u8; 16] = [0; 16]
+    if (Sys.getrlimit(7, mut limits) ?? -1) != 0 { return 0 }
+    let (before, ever) = (std.bytes.load_u64_le(limits, 0), std.bytes.load_u64_le(limits, 8))
+    std.bytes.store_u64_le_slice(mut limits, 0, std.num.min(most, ever))
+    let _ = Sys.setrlimit(7, limits) ?? 0
+    before
+}
+
+/// `sendmsg`: the bytes taken, or an error's number below 0. The system counts
+/// all descriptors that are on their way between this user's programs against
+/// the limit of the one that sends, so any program can use up the usual 1024.
+/// Ours is then as high as it may be, for one more try alone: what we start must
+/// not get that, which may use `select` or close every number there is.
+pub fn post(socket: i32, header: [u8]) -> i64 needs { Sys } {
+    let sent = post_once(socket, header)
+    if sent != 0 - scootkit.post.ETOOMANYREFS.to_i64() { return sent }
+    let own = have_files(0xffff_ffff_ffff_ffff)
+    sent = post_once(socket, header)
+    if own > 0 { let _ = have_files(own) }
+    sent
+}
+
+priv fn post_once(socket: i32, header: [u8]) -> i64 needs { Sys } {
+    try { Sys.sendmsg(socket, header, MSG_NOSIGNAL | MSG_DONTWAIT)? } catch { std.os.Errno { code } => 0 - code.to_i64() }
+}
+
+pub const MSG_NOSIGNAL: i32 = 0x4000
+pub const MSG_DONTWAIT: i32 = 0x40
+pub const MSG_CMSG_CLOEXEC: i32 = 0x40000000
+
+/// Reusable `msghdr`, `iovec` and control buffers (64-bit Linux layouts), so
+/// a flush allocates nothing.
+pub struct Message {
+    priv header: Vec<u8>
+    priv iov: Vec<u8>
+    priv control: Vec<u8>
+    /// Whether descriptors that come are wanted, and those not asked for yet.
+    priv keeps: bool = false
+    priv kept: Vec<i32> = []
+}
+
+pub fn Message.new() -> Message {
+    Message { header: zeros(56), iov: zeros(16), control: zeros(CONTROL) }
+}
+
+/// Room for 28 received descriptors, libwayland's own bound for one message.
+priv const CONTROL: u64 = 128
+
+priv fn zeros(n: u64) -> Vec<u8> {
+    let v = Vec.with_capacity<u8>(n)
+    for _ in 0..n { v.push(0) }
+    v
+}
+
+priv fn Message.aim(mut m: Message, data: [u8], control_len: u64) needs { Sys } {
+    m.iov.put_u64_le(0, address_of(data))
+    m.iov.put_u64_le(8, data.len())
+    let iov = address_of(m.iov)
+    let control = if control_len > 0 { address_of(m.control) } else { 0 }
+    m.header.put_u64_le(0, 0)
+    m.header.put_u64_le(8, 0)
+    m.header.put_u64_le(16, iov)
+    m.header.put_u64_le(24, 1)
+    m.header.put_u64_le(32, control)
+    m.header.put_u64_le(40, control_len)
+    m.header.put_u64_le(48, 0)
+}
+
+/// Sends `data`, with `passed` attached when it is a descriptor (>= 0).
+/// Returns the bytes taken.
+pub fn Message.send(mut m: Message, socket: i32, data: [u8], passed: i32) -> u64 needs { Sys } fails { std.os.Errno } {
+    let one: [i32; 1] = [passed]
+    let n: u64 = if passed >= 0 { 1 } else { 0 }
+    m.send_all(socket, data, one[..n])?
+}
+
+/// How many descriptors go along with one message at most. Far below what a
+/// compositor lets wait (28), so that two messages' worth may.
+pub const MOST_PASSED: u64 = 8
+
+/// Sends `data` with `passed` attached, at most `MOST_PASSED`. Returns the
+/// bytes taken; if that is any, all of `passed` went.
+pub fn Message.send_all(mut m: Message, socket: i32, data: [u8], passed: [i32]) -> u64 needs { Sys } fails { std.os.Errno } {
+    let n = passed.len()
+    assert n <= MOST_PASSED
+    // Room is counted in whole words of eight bytes.
+    let control_len: u64 = if n > 0 { 16 + (n + 1) / 2 * 8 } else { 0 }
+    if n > 0 {
+        // struct cmsghdr { size_t len; int level = SOL_SOCKET; int type = SCM_RIGHTS }
+        m.control.put_u64_le(0, 16 + n * 4)
+        m.control.put_u32_le(8, 1)
+        m.control.put_u32_le(12, 1)
+        for i in 0..n { m.control.put_u32_le(16 + i * 4, passed[i].to_u32()) }
+        if n % 2 == 1 { m.control.put_u32_le(16 + n * 4, 0) }
+    }
+    m.aim(data, control_len)
+    let sent = post(socket, m.header)
+    if sent < 0 { fail std.os.Errno { code: (0 - sent).to_i32() } }
+    sent.to_u64()
+}
+
+/// Keeps descriptors that come from now on, for `Message.descriptor`, or no
+/// longer does.
+pub fn Message.keep(mut m: Message, on: bool = true) { m.keeps = on }
+
+/// The descriptor that came first of those kept, now the caller's; -1 when
+/// there is none.
+pub fn Message.descriptor(mut m: Message) -> i32 { if m.kept.is_empty() { -1 } else { m.kept.try_remove(0) ?? -1 } }
+
+/// Reads into `data`. Descriptors that came along are closed, unless
+/// `Message.keep` said that this client binds something that sends them.
+pub fn Message.receive(mut m: Message, socket: i32, mut data: [u8]) -> u64 needs { Sys, std.os.Libc } fails { std.os.Errno } {
+    m.aim(data, CONTROL)
+    let got = Sys.recvmsg(socket, mut m.header, MSG_DONTWAIT | MSG_CMSG_CLOEXEC)?
+    let filled = std.bytes.load_u64_le(m.header, 40)
+    if filled >= 20 && filled <= CONTROL && std.bytes.load_u32_le(m.control, 8) == 1 && std.bytes.load_u32_le(m.control, 12) == 1 {
+        let len = std.bytes.load_u64_le(m.control, 0)
+        let at: u64 = 16
+        while at + 4 <= len && at + 4 <= CONTROL {
+            let fd = std.bytes.load_u32_le(m.control, at).to_i32()
+            if m.keeps { m.kept.push(fd) } else { std.os.close_quiet(std.os.from_raw(fd)) }
+            at += 4
+        }
+    }
+    got.to_u64()
+}
+
+/// Two connected datagram sockets, for tests.
+pub fn pair() -> (i32, i32) needs { Sys } fails { std.os.Errno } {
+    let both: [u8; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    let _ = Sys.socketpair(1, 2 | 0x80800, 0, mut both)?
+    (std.bytes.load_u32_le(both, 0).to_i32(), std.bytes.load_u32_le(both, 4).to_i32())
+}

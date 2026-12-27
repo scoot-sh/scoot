@@ -1,0 +1,51 @@
+/// What a picture on the screen was looked for by, so that nothing is read twice
+/// and the old picture stays until the new one is there.
+namespace scootnotify
+
+pub struct Slip {
+    priv icon: Icon = .None
+    priv entry: str = ""
+    /// 0 when it is to be looked for again whatever it was.
+    priv side: i64 = 0
+    /// The number that its picture will come with; 0 for none on its way.
+    pub awaits: u64 = 0
+}
+
+/// What is to be done for a picture.
+@derive(Eq)
+pub enum Quest {
+    /// It is as it should be, or on its way.
+    Nothing
+    /// There is none to be had.
+    Drop
+    /// The notification brought its pixels.
+    Pixels
+    Read(Wanted)
+}
+
+/// Has it be looked for again, in other themes or at another size.
+pub fn Slip.renew(mut s: Slip) { s.side = 0 }
+
+/// What `icon`, else the icon of desktop entry `entry`, asks for at `side`
+/// pixels. `has` says that there is a picture, `again` that the notification came
+/// anew: a file that was not there may be by now.
+pub fn Slip.turn(mut s: Slip, icon: Icon, entry: str, side: i64, has: bool, again: bool) -> Quest {
+    if icon is .Data(_) {
+        if s.icon is .Gone && s.side == side && !again { return .Nothing }
+        s = Slip { icon: .Gone, side }
+        return .Pixels
+    }
+    let bare = icon is .None | .Gone
+    // Names and paths beyond what a file can have lead nowhere.
+    let entry = if entry == s.entry || scootui.draw.theme.is_name(std.bytes.of_str(entry)) { entry } else { "" }
+    if bare && entry == "" || icon is .Path(p) && p.len() > LONGEST_PATH {
+        s = Slip {}
+        return if has { .Drop } else { .Nothing }
+    }
+    let same = s.side == side && s.entry == entry && (if bare { s.icon is .None } else { s.icon == icon })
+    if same && (s.awaits != 0 || has || !again || !(icon is .Path(_))) { return .Nothing }
+    s = Slip { icon: if bare { Icon.None } else { icon.clone() }, entry: entry.clone(), side }
+    .Read(Wanted { icon: s.icon.clone(), entry: s.entry.clone(), side })
+}
+
+priv const LONGEST_PATH: u64 = 4096

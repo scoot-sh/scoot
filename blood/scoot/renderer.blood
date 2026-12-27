@@ -1,0 +1,99 @@
+/// Who draws: the CPU, which always can, or the GPU. Asked for with
+/// `--renderer` or SCOOT_RENDERER, and otherwise chosen.
+namespace scoot.renderer
+
+@derive(Copy, Eq, Show)
+pub enum Request { Cpu, Gpu, Auto }
+
+/// What the frames are for.
+@derive(Copy, Eq, Show)
+pub enum Use { Headless, Nested, Tty }
+
+@derive(Copy, Eq, Show)
+pub enum Reason { Requested, HeadlessReadsBack, NestedUnmeasured, DisplayOnly, VirtualGpu, NoGpu, NoEgl, BuildFailed, SoftwareRenderer, HardwareRenderer }
+
+/// `Try`: if it turns out to be a real one; see `judge`.
+@derive(Copy, Eq, Show)
+pub enum Choice { Cpu { reason: Reason }, Gpu, Try }
+
+/// As the log has it, in the Rust compositor's words.
+pub fn Reason.word(r: Reason) -> str {
+    match r {
+        .Requested => "requested"
+        .HeadlessReadsBack => "headless-reads-back"
+        .NestedUnmeasured => "nested-unmeasured"
+        .DisplayOnly => "display-only"
+        .VirtualGpu => "virtual-gpu"
+        .NoGpu => "no-gbm"
+        .NoEgl => "no-egl"
+        .BuildFailed => "gpu-build-failed"
+        .SoftwareRenderer => "software-renderer"
+        .HardwareRenderer => "hardware-renderer"
+    }
+}
+
+/// Drivers of cards that only show, and those of a virtual machine, where the
+/// host does the work a second time.
+const SHOWING: [str; 14] = ["simpledrm", "efidrm", "vesadrm", "ofdrm", "bochs-drm", "cirrus-qemu", "qxl", "vboxvideo", "hyperv_drm", "vkms", "udl", "gm12u320", "ast", "mgag200"]
+const VIRTUAL: [str; 2] = ["virtio_gpu", "vmwgfx"]
+
+/// Whether a renderer that was only tried is kept: the CPU itself is faster
+/// than a GPU that it pretends to be.
+pub fn judge(gl_renderer: str) -> Reason {
+    let bytes: Vec<u8> = []
+    for b in std.bytes.of_str(gl_renderer) { bytes.push(if b >= 65 && b <= 90 { b + 32 } else { b }) }
+    let name = std.text.from_utf8_lossy(bytes)
+    for word in ["llvmpipe", "softpipe", "swrast", "software rasterizer"] { if name.contains(word) { return .SoftwareRenderer } }
+    .HardwareRenderer
+}
+
+/// `.None` when it is none of the three.
+pub fn Request.of(word: str) -> Option<Request> {
+    match word {
+        "cpu" => .Some(.Cpu)
+        "gpu" => .Some(.Gpu)
+        "auto" => .Some(.Auto)
+        _ => .None
+    }
+}
+
+/// What a name of old is called now.
+pub fn renamed(word: str) -> Option<str> {
+    match word {
+        "pixman" => .Some("cpu")
+        "gles" => .Some("gpu")
+        _ => .None
+    }
+}
+
+/// Why `--renderer word` is refused.
+pub fn refusal(word: str) -> str {
+    if renamed(word) is .Some(new) { return "invalid --renderer: `${word} was renamed to ${new}; use cpu, gpu or auto`" }
+    "invalid --renderer: `${word}`"
+}
+
+/// The flag beats the variable. The text is a warning, when there is one: a
+/// variable may be meant for another version, so it does not stop anyone.
+pub fn resolve(flag: Option<Request>, variable: Option<str>, file: Option<Request>) -> (Request, str) {
+    if flag is .Some(r) { return (r, "") }
+    let usual = file ?? .Auto
+    let .Some(word) = variable else { return (usual, "") }
+    if Request.of(word) is .Some(r) { return (r, "") }
+    let why = if renamed(word) is .Some(new) { "${word} was renamed to ${new}" } else { "expected cpu, gpu or auto" }
+    (usual, "ignoring SCOOT_RENDERER=${word}: ${why}; using the config file or the default instead")
+}
+
+/// `driver`: of the card that shows the frames, if there is one.
+pub fn choose(r: Request, what: Use, driver: str) -> Choice {
+    match (r, what) {
+        (.Cpu, _) => .Cpu { reason: .Requested }
+        (.Gpu, _) => .Gpu
+        (.Auto, .Headless) => .Cpu { reason: .HeadlessReadsBack }
+        (.Auto, .Nested) => .Cpu { reason: .NestedUnmeasured }
+        (.Auto, .Tty) => {
+            for d in SHOWING { if d == driver { return .Cpu { reason: .DisplayOnly } } }
+            for d in VIRTUAL { if d == driver { return .Cpu { reason: .VirtualGpu } } }
+            .Try
+        }
+    }
+}

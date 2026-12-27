@@ -1,0 +1,160 @@
+/// What clients ask, read from a line of JSON into one of the things there are
+/// to ask. Nothing is done about it here.
+namespace scootbar.request
+
+/// Why a line asks nothing.
+pub struct Wrong { pub why: str }
+
+@derive(Eq)
+pub enum Request {
+    Query(Option<str>)
+    Layout
+    Version
+    Hide
+    Show
+    Toggle
+    Kill
+    Reload
+    /// Only the look, and how long the colors take to change.
+    ReloadLook(Option<scootkit.ease.Fade>)
+    /// A window's id and the hue to mark it with; 0 and NONE for neither.
+    Highlight(u64, u32)
+    /// The kinds of events, a bit each.
+    Subscribe(u32)
+    /// A module, whose value is the request's `value`.
+    Set(str)
+    Invoke(Invoke)
+    Toast(Toast)
+}
+
+@derive(Eq)
+pub struct Invoke {
+    pub id: str
+    pub action: str
+    pub arg: Option<i64>
+    pub output: Option<str>
+}
+
+@derive(Eq)
+pub struct Toast {
+    pub source: str
+    pub value: u32
+    pub max: u32
+    pub muted: bool
+}
+
+const MOST_TOAST: u64 = 1000
+
+/// The member `key`, unless it is not there or null.
+priv fn given(root: std.json.DocNode, key: str) -> Option<std.json.DocNode> {
+    let .Some(node) = root.get(key) else { return .None }
+    if node.is_null() { .None } else { .Some(node) }
+}
+
+priv fn word(root: std.json.DocNode, key: str) -> Option<str> fails { Wrong } {
+    let .Some(node) = given(root, key) else { return .None }
+    let .Some(text) = node.as_str() else { fail Wrong { why: "malformed request: `${key}` takes a string" } }
+    .Some(text)
+}
+
+/// A whole number up to `most`, or nothing.
+priv fn count(node: std.json.DocNode, most: u64) -> Option<u64> { if node.as_u64() is .Some(n) && n <= most { .Some(n) } else { .None } }
+
+pub fn read(root: std.json.DocNode) -> Request fails { Wrong } {
+    if !root.is_object() { fail Wrong { why: "a request is one JSON object" } }
+    let .Some(spoken) = given(root, "protocol") else { fail Wrong { why: "request has no `protocol` field" } }
+    let .Some(protocol) = count(spoken, 0xffff_ffff) else { fail Wrong { why: "malformed request: `protocol` takes a whole number" } }
+    if protocol != 1 { fail Wrong { why: "protocol mismatch: the request speaks ${protocol}, this daemon speaks 1" } }
+    let .Some(kind) = word(root, "type")? else { fail Wrong { why: "request has no `type` field" } }
+    match kind {
+        "query" => .Query(word(root, "id")?)
+        "layout" => .Layout
+        "version" => .Version
+        "hide" => .Hide
+        "show" => .Show
+        "toggle" => .Toggle
+        "kill" => .Kill
+        "reload" => {
+            let .Some(scope) = word(root, "scope")? else { return .Reload }
+            if scope != "look" { fail Wrong { why: "unknown reload scope `${scope}` (the scopes are: look)" } }
+            .ReloadLook(.None)
+        }
+        "reload-look" => .ReloadLook(fade(root)?)
+        "highlight-window" => highlight(root)?
+        "subscribe" => .Subscribe(events(root)?)
+        "set" => {
+            let id = module(root)?
+            if root.get("value") is .None { fail Wrong { why: "`set` needs a `value` (a JSON value for the module)" } }
+            .Set(id)
+        }
+        "invoke" => .Invoke(invoke(root)?)
+        "toast" => .Toast(toast(root)?)
+        _ => fail Wrong { why: "unknown request `${kind}`" }
+    }
+}
+
+priv fn module(root: std.json.DocNode) -> str fails { Wrong } {
+    let .Some(id) = word(root, "id")? else { fail Wrong { why: "`set` and `invoke` need an `id` (a module id, as `query` lists them)" } }
+    id
+}
+
+priv fn invoke(root: std.json.DocNode) -> Invoke fails { Wrong } {
+    let id = module(root)?
+    let .Some(action) = word(root, "action")? else { fail Wrong { why: "`invoke` needs an `action` (a module's action, or click, right-click, middle-click, scroll-up or scroll-down)" } }
+    let arg: Option<i64> = .None
+    if given(root, "arg") is .Some(node) {
+        arg = node.as_i64()
+        if !(arg is .Some(n) && n >= -2_147_483_648 && n <= 2_147_483_647) { fail Wrong { why: "`arg` takes a whole number" } }
+    }
+    Invoke { id, action, arg, output: word(root, "output")? }
+}
+
+priv fn toast(root: std.json.DocNode) -> Toast fails { Wrong } {
+    let .Some(source) = word(root, "source")? else { fail Wrong { why: "`toast` needs a `source` (the module id it emerges from)" } }
+    let value: Option<u64> = if given(root, "value") is .Some(node) { count(node, 0xffff_ffff) } else { .None }
+    let .Some(shown) = value else { fail Wrong { why: "`toast`'s `value` takes a whole number" } }
+    let max: u64 = 100
+    if given(root, "max") is .Some(node) {
+        max = count(node, MOST_TOAST) ?? 0
+        if max == 0 { fail Wrong { why: "`toast`'s `max` takes a whole number, 1 to ${MOST_TOAST}" } }
+    }
+    let muted = if given(root, "muted") is .Some(node) { node.as_bool() ?? false } else { false }
+    Toast { source, value: shown.to_u32(), max: max.to_u32(), muted }
+}
+
+priv fn highlight(root: std.json.DocNode) -> Request fails { Wrong } {
+    let (window, hue): (u64, u32) = (0, scootkit.hue.NONE)
+    if given(root, "window") is .Some(node) {
+        let .Some(id) = node.as_u64() else { fail Wrong { why: "`highlight-window`'s `window` takes a whole window id" } }
+        window = id
+    }
+    if given(root, "hue") is .Some(node) {
+        let .Some(degrees) = count(node, 0xffff_ffff) else { fail Wrong { why: "`highlight-window`'s `hue` takes a whole number of degrees" } }
+        hue = (degrees % 360).to_u32()
+    }
+    .Highlight(window, hue)
+}
+
+/// Nothing named is all of them.
+priv fn events(root: std.json.DocNode) -> u32 fails { Wrong } {
+    let kinds: u32 = 0
+    if given(root, "events") is .Some(list) {
+        for i in 0..list.len() {
+            let .Some(event) = list.at(i) else { break }
+            let name = event.as_str() ?? "?"
+            match name {
+                "module" => kinds |= scootbar.bar.MODULE
+                "output" => kinds |= scootbar.bar.OUTPUT
+                _ => fail Wrong { why: "unknown event kind `${name}` (they are: module, output)" }
+            }
+        }
+    }
+    if kinds == 0 { scootbar.bar.MODULE | scootbar.bar.OUTPUT } else { kinds }
+}
+
+priv fn fade(root: std.json.DocNode) -> Option<scootkit.ease.Fade> fails { Wrong } {
+    let .Some(node) = given(root, "fade-ms") else { return .None }
+    let .Some(ms) = count(node, scootkit.ease.MAX_FADE_MS.to_u64()) else { fail Wrong { why: "`fade-ms` takes a whole number of milliseconds, 0 to ${scootkit.ease.MAX_FADE_MS}" } }
+    let named = scootkit.ease.fade_curve(word(root, "easing")? ?? "")
+    scootkit.ease.Fade.new(ms.to_u32(), named ?? .EaseOut)
+}

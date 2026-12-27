@@ -1,0 +1,143 @@
+namespace greet
+
+/// logind on the other end: it has the calls it was sent, answers them in any
+/// order, twice or never, and may go.
+priv struct Bus {}
+
+@derive(Eq, Hash)
+priv struct Call {
+    m: Manager = Manager {}
+    now: u64 = 0
+    /// Sent and not answered, and what was truly said last to each question.
+    sent: [bool; 6] = [false; 6]
+    truth: [bool; 3] = [false; 3]
+    good: bool = true
+}
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Event { Look, Later, Answer(u64, Word), Go, Do(u64) }
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Word { Yes, Challenge, No, Nonsense, Nothing, Error }
+
+priv fn Word.verdict(w: Word) -> Verdict { match w { .Yes => .Yes("yes"), .Challenge => .Yes("challenge"), .No => .Yes("no"), .Nonsense => .Yes("YES"), .Nothing => .Yes(""), .Error => .No("org.freedesktop.DBus.Error.AccessDenied") } }
+
+impl verify.Model<Call, Event> for Bus {
+    fn init(m: Bus, mut out: Vec<Call>) { out.push(Call {}) }
+    fn actions(m: Bus, s: Call, mut out: Vec<Event>) {
+        out.push(.Look)
+        if s.now < 2 { out.push(.Later) }
+        out.push(.Go)
+        // One question and one deed stand for all.
+        for t: u64 in [1u64, 4] { for w in [Word.Yes, .Challenge, .No, .Nonsense, .Nothing, .Error] { out.push(.Answer(t, w)) } }
+        if !s.m.waits[4] { out.push(.Do(4)) }
+    }
+    fn step(m: Bus, s: Call, a: Event) -> Option<Call> {
+        let n = s.clone()
+        match a {
+            .Look => {
+                let calls = n.m.ask(s.now * STALE)
+                for i: u64 in 0..3 {
+                    if calls[i] && s.sent[i] { n.good = false }
+                    if calls[i] { n.sent[i] = true }
+                }
+            }
+            .Later => { n.now += 1 }
+            .Go => { n.m.gone(); n.sent = [false; 6]; n.truth = [false; 3] }
+            .Do(t) => { n.m.waits[t] = true; n.sent[t] = true }
+            .Answer(t, w) => {
+                let out = n.m.answered(t, w.verdict())
+                let expected: Outcome = if !s.sent[t] || t < 3 { .Nothing } else { match w { .Nothing => .Done, .Error => .Refused(.Restart, "org.freedesktop.DBus.Error.AccessDenied"), _ => .Senseless(.Restart) } }
+                if out != expected { n.good = false }
+                if s.sent[t] && t < 3 { n.truth[t] = w == .Yes || w == .Challenge }
+                n.sent[t] = false
+            }
+        }
+        .Some(n)
+    }
+    fn check(_m: Bus, s: Call, mut broken: Vec<verify.FailureId>) {
+        if !s.good || s.m.would != s.truth || s.m.waits != s.sent { broken.push(verify.FailureId.invariant("a button does what logind last said, and nothing is asked twice", .Custom("wrong"))) }
+    }
+}
+
+impl verify.Named<Event> for Bus {
+    fn action_name(_m: Bus, a: Event) -> str { "${a}" }
+}
+
+test "logind in every order: what it said last counts, and only what it was asked" {
+    assert prove.walked(prove.walk<Bus, Call, Event>(Bus {})) == "48 states"
+}
+
+test "each refusal has its words" {
+    assert refusal_of("org.freedesktop.login1.BlockedByInhibitorLock") == .Blocked && refusal_of("org.freedesktop.login1.OperationInhibited") == .Blocked
+    assert refusal_of("org.freedesktop.DBus.Error.InteractiveAuthorizationRequired") == .Forbidden && refusal_of("org.freedesktop.DBus.Error.AccessDenied") == .Forbidden && refusal_of("x.AuthFailed") == .Forbidden
+    assert refusal_of("") == .Failed && refusal_of("AccessDenied.x") == .Failed && refusal_of("org.freedesktop.DBus.Error.NoReply") == .Failed
+    assert Power.Suspend.refused(.Blocked) == "Can't suspend right now. Another session is blocking it."
+    assert Power.Restart.refused(.Forbidden) == "Can't restart from the login screen on this system."
+    assert Power.ShutDown.refused(.Hung) == "Can't shut down: its command did not finish."
+    assert Power.Suspend.deed() == "Suspend" && Power.Restart.deed() == "Reboot" && Power.ShutDown.deed() == "PowerOff"
+}
+
+priv fn with_suspend(move command: Vec<str>) -> Powers {
+    let s = Settings.new()
+    s.suspend = command
+    Powers.new(s)
+}
+
+priv fn until_over(mut p: Powers, now: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+    p.tick(now)
+    // Not by the clock: a slow machine may take long to end it.
+    let fds = std.os.poll_batch(p.errand(0), 1)
+    if p.is_busy(.Suspend) { let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 60_000) ?? 0 }
+    p.tick(now)
+}
+
+test "a command of the machine's is run once at a time, and what became of it is said" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        let cases: [(str, u64, str); 3] = [("exit 0", 1_000, ""), ("exit 3", 1_000, "Can't suspend: its command failed."), ("sleep 9", 1_000 + TOO_SLOW, "Can't suspend: its command did not finish.")]
+        for (line, later, want) in cases {
+            let p = with_suspend(["sh", "-c", line.clone()])
+            assert p.offers(.Suspend) && !p.offers(.Restart) && p.wakes() is .None
+            p.perform(.Suspend, 1_000)
+            assert p.is_busy(.Suspend) && !p.is_busy(.Restart) && p.errand(0) >= 0 && p.wakes() == .Some(1_000 + TOO_SLOW)
+            until_over(mut p, later)
+            assert p.refused == want && p.errand(0) == -1
+        }
+        let p = with_suspend(["/nowhere/to/be/found"])
+        p.perform(.Suspend, 1_000)
+        until_over(mut p, 1_000)
+        assert p.refused == "Can't suspend: its command failed." && !p.is_busy(.Suspend)
+        // Without one, and without logind.
+        std.r#test.with_temp_dir("log") { dir =>
+            let kept = log_begins("${dir}/log")?
+            p.perform(.Restart, 1_000)
+            log_ends(kept)
+            assert std.sys.Fs.read_text("${dir}/log")? == "scootgreet: power: no logind to call Reboot on\n"
+        }?
+        assert p.refused == "Can't restart right now. Try again." && !p.is_busy(.Restart)
+    }
+}
+
+test "a logind that never answers keeps its button busy for so long, and no longer" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("mute") { dir =>
+            let door = std.os.unix_listen("${dir}/bus", 4)?
+            let p = Powers.new(Settings.new())
+            p.link.push(dbus.Link.open(.Path(std.bytes.of_str("${dir}/bus")), MOST_SAID))
+            p.link[0].conn.stage = .Live
+            p.perform(.Suspend, dbus.sys.now_ms())
+            assert p.is_busy(.Suspend)
+            let until = p.wakes() ?? 0
+            assert until > PATIENT
+            // However often it is asked meanwhile.
+            std.time.sleep(std.time.millis(3))
+            assert p.wakes() == .Some(until)
+            p.tick(until - 1)
+            assert p.is_busy(.Suspend)
+            p.tick(until)
+            assert !p.is_busy(.Suspend) && p.wakes() is .None
+            for l in mut p.link { l.close() }
+            std.os.close_quiet(move door)
+        }?
+    }
+}
