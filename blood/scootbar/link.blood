@@ -19,6 +19,8 @@ pub enum Kind {
     Seat
     Pointer
     Manager
+    /// The same, once told to stop: until it says so, it still tells.
+    Parting
     Windows
     /// The window list, once told to stop: until it says so, it still tells.
     Leaving
@@ -49,7 +51,9 @@ pub struct Link {
     pub viewporter: u32 = 0
     pub fractions: u32 = 0
     pub seat: u32 = 0
+    /// The workspaces, and the global they are bound from when they are wanted.
     pub manager: u32 = 0
+    pub spaces_name: Option<u32> = .None
     /// The window list, and the global it is bound from when it is wanted.
     pub toplevels: u32 = 0
     pub offered: u32 = 0
@@ -123,6 +127,18 @@ fn Link.bind_as(mut l: Link, name: u32, interface: [u8], version: u32, kind: Kin
     // An output is its own owner.
     if kind == .Output { l.objects[id.to_u64()].owner = id }
     id
+}
+
+/// Binds the workspaces if they are `wanted`, or tells their manager to stop: bound, every
+/// change of one wakes the bar.
+pub fn Link.follow_spaces(mut l: Link, wanted: bool) {
+    if wanted && l.manager == 0 && l.spaces_name is .Some(name) {
+        l.manager = l.bind_as(name, b"ext_workspace_manager_v1", 1, .Manager)
+    } else if !wanted && l.manager != 0 {
+        l.wire.call(l.manager, 1)
+        l.turn(l.manager, .Parting)
+        l.manager = 0
+    }
 }
 
 /// Binds the window list if it is `wanted`, or tells it to stop. True if it

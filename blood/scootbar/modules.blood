@@ -48,6 +48,8 @@ pub enum Source {
     Door
     /// A disk that did not answer does.
     Disk
+    /// Notches of the wheel had to wait.
+    Roll
 }
 
 pub struct Modules {

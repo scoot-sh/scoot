@@ -46,10 +46,18 @@ pub fn Spaces.output_removed(mut s: Spaces, output: u32) {
     for g in mut s.groups { if g.output == output { g.output = 0 } }
 }
 
-pub fn Spaces.space(mut s: Spaces, handle: u32) {
-    if s.staged.len() < MAX_SPACES {
-        s.staged.push(Space { handle, group: 0, number: 0, order: 0, active: false, gone: false })
-    }
+/// Takes a new workspace in; false past the bound, for the caller to let it go.
+pub fn Spaces.space(mut s: Spaces, handle: u32) -> bool {
+    if s.staged.len() == MAX_SPACES { return false }
+    s.staged.push(Space { handle, group: 0, number: 0, order: 0, active: false, gone: false })
+    true
+}
+
+/// Any handle left, and whether it is a group's, for the caller to destroy. None shows any more.
+pub fn Spaces.take(mut s: Spaces) -> Option<(u32, bool)> {
+    s.shown.clear()
+    if s.staged.try_pop() is .Some(last) { return .Some((last.handle, false)) }
+    if s.groups.try_pop() is .Some(last) { .Some((last.handle, true)) } else { .None }
 }
 
 pub fn Spaces.space_group(mut s: Spaces, handle: u32, group: u32) {
@@ -153,7 +161,7 @@ test "nothing shows before done, then in the compositor's order" {
     s.group_output(90, 5)
     let given: [(u32, str, u32); 3] = [(91, "2: mail", 1), (92, "1", 0), (93, "10", 2)]
     for (handle, name, order) in given {
-        s.space(handle)
+        assert s.space(handle)
         s.space_group(handle, 90)
         s.name(handle, name)
         let at: Vec<u8> = []
@@ -176,7 +184,7 @@ test "a removed workspace leaves at done" {
     let s = Spaces.new()
     s.group(90)
     s.group_output(90, 5)
-    s.space(91)
+    assert s.space(91)
     s.space_group(91, 90)
     s.done()
     s.removed(91)

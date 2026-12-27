@@ -722,6 +722,8 @@ test "a toast goes along with what it is about, and a menu puts new colors on wh
                     r.b.modules.volume.talk.loudness = .Nothing
                     r.c.point(bar.id, at - bar.wish.margin[3] + 3, bar.logical().1 / 2)
                     r.c.wheel(by)
+                    // A frame after the one before.
+                    std.sys.Clock.Test.advance(std.time.millis(17))
                     r.turn()?
                     let said = if r.b.modules.volume.talk.loudness.of_device(b"sink") is .Some(to) { to.level } else { 0 }
                     if said != level { std.r#test.fail_msg("a turn by ${by} asks for ${said}, not ${level}") }

@@ -8,6 +8,9 @@ const NOTCH: i64 = 15
 pub const LEFT: u32 = 0x110
 /// The most notches one frame's scroll counts for.
 pub const MAX_STEPS: i64 = 32
+/// The least time between two scrolls, in nanoseconds: a frame at 60 Hz. A wheel that
+/// spins freely tells of a thousand a second, and each may run a command.
+pub const BEAT: u64 = 16_000_000
 
 pub struct Pointer {
     /// The surface it is on, and where, in surface pixels.
@@ -27,6 +30,9 @@ pub struct Pointer {
     priv notches: i64 = 0
     priv slide: i64 = 0
     priv rolled: i64 = 0
+    /// Whole notches that wait for their turn, and when the last had theirs.
+    priv waiting: i64 = 0
+    priv had: Option<u64> = .None
 }
 
 pub fn Pointer.new() -> Pointer { Pointer {} }
@@ -43,6 +49,7 @@ pub fn Pointer.enter(mut p: Pointer, surface: u32, at: i64, row: i64) {
     p.rolled = 0
     p.notches = 0
     p.slide = 0
+    p.waiting = 0
 }
 
 pub fn Pointer.move_to(mut p: Pointer, at: i64, row: i64) {
@@ -90,6 +97,20 @@ pub fn Pointer.slid(mut p: Pointer, by: i32) { p.slide += by.to_i64() * 120 / (N
 
 /// A wheel turned `by` 120ths of a notch.
 pub fn Pointer.turned(mut p: Pointer, by: i64) { p.notches += by }
+
+/// `steps` more notches are to be acted on. A flood is cut short, not queued.
+pub fn Pointer.gather(mut p: Pointer, steps: i64) { p.waiting = std.num.max(std.num.min(p.waiting + steps, MAX_STEPS), 0 - MAX_STEPS) }
+
+/// When those that wait may be had; none if none do.
+pub fn Pointer.due(p: Pointer) -> Option<u64> { if p.waiting == 0 { .None } else if p.had is .Some(at) { .Some(at + BEAT) } else { .Some(0) } }
+
+/// The notches to act on now, all at once.
+pub fn Pointer.take(mut p: Pointer, now: u64) -> i64 {
+    let .Some(at) = p.due() else { return 0 }
+    if now < at { return 0 }
+    p.had = .Some(now)
+    std.mem.replace(mut p.waiting, 0)
+}
 
 /// The finger was lifted.
 pub fn Pointer.lifted(mut p: Pointer) { p.rolled = 0 }

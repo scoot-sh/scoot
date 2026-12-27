@@ -22,12 +22,20 @@ pub fn Bar.pointer_event(mut b: Bar, e: scootkit.wire.Event) needs { std.sys.Clo
         5 => {
             let steps = b.pointer.scrolled()
             if steps == 0 { return }
-            b.untip()
-            if b.under() is .Some(m) { b.fire(m, if steps < 0 { .ScrollUp } else { .ScrollDown }, std.num.max(steps, 0 - steps)) }
+            b.pointer.gather(steps)
+            b.roll()
         }
         _ => b.wheel(e)
     }
     if e.opcode < 3 { for n in 0..b.screens.len() { b.light_up(n) } }
+}
+
+/// Acts on the notches that wait, if it is time; else `listen` sets an alarm.
+pub fn Bar.roll(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    let steps = b.pointer.take(std.sys.Clock.now())
+    if steps == 0 { return }
+    b.untip()
+    if b.under() is .Some(m) { b.fire(m, if steps < 0 { .ScrollUp } else { .ScrollDown }, std.num.max(steps, 0 - steps)) }
 }
 
 /// A wheel or a finger scrolls, until the frame is over.
