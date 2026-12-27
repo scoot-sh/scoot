@@ -94,6 +94,39 @@ fn mix(src: [u8], mut dst: [u8]) {
     }
 }
 
+/// Lays `src` over `dst`, or over the color `on`, whatever `dst` has.
+fn lay(src: [u8], mut dst: [u8], on: Option<u32>) { if on is .Some(color) { mix_on(src, mut dst, color) } else { mix(src, mut dst) } }
+
+/// Puts `src`, laid over `color`, into `dst`.
+@budget(max_heap_allocs: 0)
+fn mix_on(src: [u8], mut dst: [u8], color: u32) {
+    let under = all_of(color)
+    // Most of a window is one color: what came out is kept for as long as it goes on.
+    let (last, known, again) = (0u64, false, std.simd.u8x32.splat(0))
+    let i: u64 = 0
+    while i + STEP <= dst.len() {
+        let a = src[i..i + STEP]
+        let two = std.bytes.load_u64_le(a, 0)
+        if known && two == last && (std.bytes.load_u64_le(a, 8) ^ two) | (std.bytes.load_u64_le(a, 16) ^ two) | (std.bytes.load_u64_le(a, 24) ^ two) == 0 {
+            std.simd.u8x32.store(again, mut dst, i)
+            i += STEP
+            continue
+        }
+        let out = over8(std.simd.u8x32.load(a, 0), under)
+        known = (std.bytes.load_u64_le(a, 8) ^ two) | (std.bytes.load_u64_le(a, 16) ^ two) | (std.bytes.load_u64_le(a, 24) ^ two) == 0
+        if known {
+            last = two
+            again = out
+        }
+        std.simd.u8x32.store(out, mut dst, i)
+        i += STEP
+    }
+    while i < dst.len() {
+        std.bytes.store_u32_le_slice(mut dst, i, over(std.bytes.load_u32_le(src, i), color))
+        i += 4
+    }
+}
+
 /// Lays one color over the row.
 @budget(max_heap_allocs: 0)
 fn wash_row(mut dst: [u8], color: u32) {
@@ -151,6 +184,39 @@ fn Mixed.fit(mut m: Mixed, width: i64) {
 @inline(always)
 priv fn pixel_at(src: [u8], at: i64) -> u32 { std.bytes.load_u32_le(src, at.to_u64() * 4) }
 
+/// Four pixels from `one` on, and four from `two` on: a swizzle takes from its own half only.
+@inline(always)
+priv fn fours(src: [u8], one: i64, two: i64) -> simd<u8, 32> {
+    let b: [u8; 32] = [0; 32]
+    let (one, two) = (one.to_u64() * 4, two.to_u64() * 4)
+    std.bytes.store_u64_le_slice(mut b, 0, std.bytes.load_u64_le(src, one))
+    std.bytes.store_u64_le_slice(mut b, 8, std.bytes.load_u64_le(src, one + 8))
+    std.bytes.store_u64_le_slice(mut b, 16, std.bytes.load_u64_le(src, two))
+    std.bytes.store_u64_le_slice(mut b, 24, std.bytes.load_u64_le(src, two + 8))
+    std.simd.u8x32.load(b, 0)
+}
+
+/// A step that is all `color`.
+@inline(always) @overflow(wrap)
+priv fn Mixed.put_flat(mut m: Mixed, i: u64, color: u32) {
+    m.flat[i / STEP] = .Some(color)
+    std.simd.u16x16.store(all_of(color) << std.simd.u16x16.splat(8), mut m.even, i)
+    std.simd.u16x16.store(all_of(color) & std.simd.u16x16.splat(65280), mut m.odd, i)
+}
+
+/// A step mixed from the pixels `a` and those right of them, `b`, by where between them it is.
+@inline(always) @overflow(wrap)
+priv fn Mixed.put_mixed(mut m: Mixed, i: u64, a: simd<u16, 16>, b: simd<u16, 16>, places: simd<u32, 8>) {
+    m.flat[i / STEP] = .None
+    let (low, by) = (std.simd.u16x16.splat(255), std.simd.u16x16.splat(8))
+    // `weight` of each.
+    let r = places >> std.simd.u32x8.splat(8) & std.simd.u32x8.splat(254)
+    let right = halves_of(r | r << std.simd.u32x8.splat(16))
+    let left = std.simd.u16x16.splat(256) - right
+    std.simd.u16x16.store((a & low) * left + (b & low) * right, mut m.even, i)
+    std.simd.u16x16.store((a >> by) * left + (b >> by) * right, mut m.odd, i)
+}
+
 /// Mixes `src` for `width` pixels, the first at `start` and each `step` after the last.
 /// Past the ends of `src` its last pixels go on.
 @budget(max_heap_allocs: 0) @overflow(wrap)
@@ -160,31 +226,38 @@ fn Mixed.fill(mut m: Mixed, src: [u8], width: i64, start: i64, step: i64) {
     let n = whole_steps(width)
     let s = step.to_u32()
     let steps = std.simd.u32x8.from_array([0, s, 2 * s, 3 * s, 4 * s, 5 * s, 6 * s, 7 * s])
-    let (low, by) = (std.simd.u16x16.splat(255), std.simd.u16x16.splat(8))
     let (v, i) = (start, 0u64)
     while i < n {
+        let places = std.simd.u32x8.splat((v & 0xffff).to_u32()) + steps
+        let from = v >> 16
+        // Not made smaller, four pixels are among four in a row, and those right of them
+        // among the four that start one later: whole loads, not one for each pixel.
+        if step <= 65536 && from >= 0 && from + 8 <= most {
+            let (one, half) = (pixel_at(src, from), (v + 4 * step) >> 16)
+            let (l, r) = (fours(src, from, half), fours(src, from + 1, half + 1))
+            if is_nothing((halves(l) ^ all_of(one)) | (halves(r) ^ all_of(one))) { m.put_flat(i, one) } else {
+                let k = (half - from).to_u32()
+                let of = bytes(halves_of(((places >> std.simd.u32x8.splat(16)) - std.simd.u32x8.from_array([0, 0, 0, 0, k, k, k, k])) * std.simd.u32x8.splat(0x04040404) + std.simd.u32x8.splat(0x03020100)))
+                m.put_mixed(i, halves(std.simd.u8x32.swizzle(l, of)), halves(std.simd.u8x32.swizzle(r, of)), places)
+            }
+            v += 8 * step
+            i += STEP
+            continue
+        }
         let at: [i64; 8] = [v >> 16, (v + step) >> 16, (v + 2 * step) >> 16, (v + 3 * step) >> 16, (v + 4 * step) >> 16, (v + 5 * step) >> 16, (v + 6 * step) >> 16, (v + 7 * step) >> 16]
         let next: [i64; 8] = [at[0] + 1, at[1] + 1, at[2] + 1, at[3] + 1, at[4] + 1, at[5] + 1, at[6] + 1, at[7] + 1]
         if at[0] < 0 || at[7] >= most { for k in 0..8u64 { at[k] = std.num.clamp(at[k], 0, most); next[k] = std.num.clamp(next[k], 0, most) } }
         let one = pixel_at(src, at[0])
         // The pixels in use lie within two loads, unless the picture is made much smaller.
         if next[7] >= 7 && at[0] + 7 <= most && next[7] - at[0] < 16 && is_nothing((halves(std.simd.u8x32.load(src, at[0].to_u64() * 4)) ^ all_of(one)) | (halves(std.simd.u8x32.load(src, (next[7] - 7).to_u64() * 4)) ^ all_of(one))) {
-            m.flat[i / STEP] = .Some(one)
-            std.simd.u16x16.store(all_of(one) << by, mut m.even, i)
-            std.simd.u16x16.store(all_of(one) & std.simd.u16x16.splat(65280), mut m.odd, i)
+            m.put_flat(i, one)
             v += 8 * step
             i += STEP
             continue
         }
-        m.flat[i / STEP] = .None
         let a = halves_of(std.simd.u32x8.from_array([pixel_at(src, at[0]), pixel_at(src, at[1]), pixel_at(src, at[2]), pixel_at(src, at[3]), pixel_at(src, at[4]), pixel_at(src, at[5]), pixel_at(src, at[6]), pixel_at(src, at[7])]))
         let b = halves_of(std.simd.u32x8.from_array([pixel_at(src, next[0]), pixel_at(src, next[1]), pixel_at(src, next[2]), pixel_at(src, next[3]), pixel_at(src, next[4]), pixel_at(src, next[5]), pixel_at(src, next[6]), pixel_at(src, next[7])]))
-        // `weight` of each.
-        let r = (std.simd.u32x8.splat((v & 0xffff).to_u32()) + steps) >> std.simd.u32x8.splat(8) & std.simd.u32x8.splat(254)
-        let right = halves_of(r | r << std.simd.u32x8.splat(16))
-        let left = std.simd.u16x16.splat(256) - right
-        std.simd.u16x16.store((a & low) * left + (b & low) * right, mut m.even, i)
-        std.simd.u16x16.store((a >> by) * left + (b >> by) * right, mut m.odd, i)
+        m.put_mixed(i, a, b, places)
         v += 8 * step
         i += STEP
     }
@@ -199,15 +272,17 @@ priv fn down(upper: simd<u16, 16>, lower: simd<u16, 16>, rest: simd<u16, 16>, pa
 }
 
 /// Puts the mix of two rows, `part` 256ths of it the lower one's, into `dst`, or lays
-/// it over what is there.
+/// it over what is there, or over the color `on`.
 @budget(max_heap_allocs: 0)
-fn lay_mixed(upper: Mixed, lower: Mixed, part: u64, mut dst: [u8], alpha: bool) {
+fn lay_mixed(upper: Mixed, lower: Mixed, part: u64, mut dst: [u8], alpha: bool, on: Option<u32>) {
+    let (bare, ground) = (on is .Some(_), on ?? 0)
+    let under = all_of(ground)
     let (rest, part) = (std.simd.u16x16.splat((256 - part).to_u16()), std.simd.u16x16.splat(part.to_u16()))
     let i: u64 = 0
     while i < dst.len() {
         if i + STEP <= dst.len() && upper.flat[i / STEP] is .Some(c) && lower.flat[i / STEP] == .Some(c) {
             let s = bytes(halves_of(std.simd.u32x8.splat(c)))
-            if !alpha || c >> 24 == 255 { std.simd.u8x32.store(s, mut dst, i) } else if c != 0 { std.simd.u8x32.store(over8(s, std.simd.u16x16.load(dst, i)), mut dst, i) }
+            if !alpha || c >> 24 == 255 { std.simd.u8x32.store(s, mut dst, i) } else if bare { std.simd.u8x32.store(over8(s, under), mut dst, i) } else if c != 0 { std.simd.u8x32.store(over8(s, std.simd.u16x16.load(dst, i)), mut dst, i) }
             i += STEP
             continue
         }
@@ -215,12 +290,12 @@ fn lay_mixed(upper: Mixed, lower: Mixed, part: u64, mut dst: [u8], alpha: bool) 
         let o = down(std.simd.u16x16.load(upper.odd, i), std.simd.u16x16.load(lower.odd, i), rest, part)
         let s = bytes((e >> std.simd.u16x16.splat(8)) | (o & std.simd.u16x16.splat(65280)))
         if i + STEP <= dst.len() {
-            std.simd.u8x32.store(if alpha { over8(s, std.simd.u16x16.load(dst, i)) } else { s }, mut dst, i)
+            std.simd.u8x32.store(if !alpha { s } else if bare { over8(s, under) } else { over8(s, std.simd.u16x16.load(dst, i)) }, mut dst, i)
         } else {
             let last: [u8; 32] = std.simd.u8x32.to_array(s)
             for k in 0..(dst.len() - i) / 4 {
                 let c = std.bytes.load_u32_le(last, k * 4)
-                std.bytes.store_u32_le_slice(mut dst, i + k * 4, if alpha { over(c, std.bytes.load_u32_le(dst, i + k * 4)) } else { c })
+                std.bytes.store_u32_le_slice(mut dst, i + k * 4, if !alpha { c } else if bare { over(c, ground) } else { over(c, std.bytes.load_u32_le(dst, i + k * 4)) })
             }
         }
         i += STEP
