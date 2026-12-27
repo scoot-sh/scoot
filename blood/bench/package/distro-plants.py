@@ -62,6 +62,7 @@ PLANTS = [
     ("what the greeter remembers goes with apt remove", NIX, 'if [ "$1" = purge ]; then', 'if [ "$1" = purge ] || [ "$1" = remove ]; then', "upgrade"),
     ("Arch keeps the greeter's folder", NIX, 'arch.postremove = "rmdir /var/lib/scootgreet 2>/dev/null || :\\n";', "", "upgrade"),
     ("an upgrade writes over the lock's PAM rules", NIX, '          type = "config|noreplace";\n', "", "upgrade"),
+    ("an upgrade lays the user's PAM rules aside", NIX, '          type = "config|noreplace";\n', '          type = "config";\n', "upgrade"),
     ("an upgrade takes the users' units off", NIX, 'if [ "$1" -eq 0 ] && [ -x', "if [ -x", "upgrade"),
     ("nobody's session is asked to start the units", NIX, "${helper} install-user-units", ": install-user-units", "upgrade"),
     ("only the owner may read the files", NIX, "file_info.mode = 420;", "file_info.mode = 384;", "upgrade"),
