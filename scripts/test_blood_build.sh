@@ -23,6 +23,7 @@ if [ "${1-}" = --plants ]; then
     plant "not the files of variables" "a file that a variable names" 's/\[\[ \$p == .* \]\] && \[ -e "\$p" \]/false/'
     plant "not the C libraries" "a C library that was another for a while" '/^    \[ .* named+=("${libs\[@\]}")$/d'
     plant "what a killed run left stays" "what a run that was killed left" 's/ "\$made"\.\[0-9\]\*; do/; do/'
+    plant "what has no number goes too" "somebody's own folder is gone" 's/^    \[\[ \$pid =~ .* \]\] || continue$/    [ -e "$old" ] || continue/'
     plant "nor may it be there" "    and one with the same number" '/^rm -rf "\$new"$/d'
     plant "whole seconds will do" "a disk that keeps whole seconds, again" 's/{ whole = 1 }/{ whole = 0 }/'
     plant "built where another may write" "another's program, there before ours is" 's/^new=.*/new=$bin/; /^mkdir "\$new"$/d; /^rm -rf "\$new"$/d; s/ && mv -f "\$new[^;]*;/;/; s|\.new\.\$\$/\$name|$name|g'
@@ -212,7 +213,9 @@ meanwhile "a file that comes back as it was, with its date" "mv $word $dir/word;
 meanwhile "an edit that is taken back, and the date too" "sed 's/later/wrong/' $word >$dir/new; cp -p $word $dir/word; cat $dir/new >$word" "cat $dir/word >$word; touch -r $dir/word $word"
 meanwhile "a file that was there for a while" "echo 'namespace both' >$dir/blood/both/more.blood" "rm $dir/blood/both/more.blood"
 meanwhile "a package that was another for a while" "echo c >$dir/packages/abc/x.blood" "echo b >$dir/packages/abc/x.blood"
-meanwhile "a C library that was another for a while" "echo b >$dir/libs/libm.note" "echo a >$dir/libs/libm.note"
+# With its date as before: these are listed by date and size too, to the minute, and a new minute would build all again.
+note=$dir/libs/libm.note
+meanwhile "a C library that was another for a while" "cp -p $note $dir/note; echo b >$note" "cat $dir/note >$note; touch -r $dir/note $note"
 echo a >"$dir/list"
 export BLOOD_ORDER=$dir/list
 changed "a list again" 0
@@ -250,10 +253,14 @@ fi
 # What a killed run leaves, of a number that is free and of the next run's own.
 gone=$(sh -c 'echo $$')
 mkdir "$made.$gone" "$made.$gone.after" "$bin/.new.$gone"
+# Names that are not ours stay.
+mkdir "$bin/.new.config" "$bin/.new.a b" "$bin/.new.$gone.mine"
 touch "$made.$gone.is" "$made.$gone.changes" "$made.$$.is"
 rm "$made/one"
 left "what a run that was killed left" 2
 if [ -z "$(ls -d "$made.$gone"* "$bin/.new.$gone" 2>/dev/null)" ] && [ -e "$made.$$.is" ]; then rm "$made.$$.is"; else bad=1; echo "FAILED: what a run that was killed left is there, or that of one that runs is not"; fi
+if [ -d "$bin/.new.config" ] && [ -d "$bin/.new.a b" ] && [ -d "$bin/.new.$gone.mine" ]; then echo "ok:     and what is not ours stays"; else bad=1; echo "FAILED: somebody's own folder is gone"; fi
+rm -rf "$bin/.new.config" "$bin/.new.a b" "$bin/.new.$gone.mine"
 rm "$made/one"
 if bash -c 'mkdir "$1/.new.$$" && exec ../scripts/blood-build --quick' - "$bin" >"$dir/out" 2>&1; then echo "ok:     and one with the same number"; else bad=1; echo "FAILED:     and one with the same number"; cat "$dir/out"; fi
 # Two at once: whose program is there? Neither notes anything down.

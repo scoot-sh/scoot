@@ -247,10 +247,13 @@ note() {
 # Each is built and hashed in a folder of this run, and then moved to its place. Another run, one
 # from nothing too, may write its program there at any time: ours is noted, not what lies there.
 new=$bin/.new.$$
-# What a run that was killed left behind; one with this run's number too.
+# What a run that was killed left behind; one with this run's number too. The folder may be somebody's own: only
+# what is named by a number and belongs to us goes, as another user's run cannot be asked whether it lives.
 for old in "$bin"/.new.* "$made".[0-9]*; do
-    pid=${old##*/.new.} pid=${pid##*/made.}
-    [ ! -e "$old" ] || kill -0 "${pid%%.*}" 2>/dev/null || rm -rf "$old"
+    pid=${old##*/.new.} pid=${pid#"$made."}
+    [ "$old" = "$bin/.new.$pid" ] || pid=${pid%%.*}
+    [[ $pid =~ ^[0-9]+$ && -O $old ]] || continue
+    kill -0 "$pid" 2>/dev/null || rm -rf "$old"
 done
 rm -rf "$new"
 mkdir "$new"
