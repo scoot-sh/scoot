@@ -3,13 +3,13 @@
 error has gone. It must end by itself, with a code, when it is asked for what it does not know and
 when its compositor goes; scoot, the compositor there, must stay. A signal (13, SIGPIPE) would show as a crash and,
 where it is the compositor or the locker, take the session. What scootbar runs for its user must still
-end so, as in any shell. scootlock and scootgreet are only given wrong words: they are never started
-here. SCOOT, a good one, shows the others. Ends with 1 if one is wrong."""
+end so, as in any shell. scootlock and scootgreet are not started here, for they could ask this
+machine's PAM: `scootkit/base_tests.blood` has what they share with the others. SCOOT, a good one, shows the others. Ends with 1 if one is wrong."""
 import os, shutil, signal, subprocess, sys, tempfile, time
 
 NONE = "unix:path=/nowhere"
-WRONG = [("scoot", "--no-such"), ("scoot", "msg", "no-such"), ("scoot", "look", "no-such"), ("scootbar", "--no-such"), ("scootbg", "no-such"), ("scootnotify", "no-such"), ("scootlock", "--no-such"),
-         ("scootlaunch", "--no-such"), ("scootgreet", "no-such"), ("scoot-look", "no-such"), ("scoot-globalshortcuts-portal", "--no-such")]
+WRONG = [("scoot", "--no-such"), ("scoot", "msg", "no-such"), ("scoot", "look", "no-such"), ("scootbar", "--no-such"), ("scootbg", "no-such"), ("scootnotify", "no-such"),
+         ("scootlaunch", "--no-such"), ("scoot-look", "no-such"), ("scoot-globalshortcuts-portal", "--no-such")]
 RUN = [("scootbar", "daemon", "--font", os.environ.get("FONT", "")), ("scootbg", "daemon"), ("scootnotify", "daemon", "--font", os.environ.get("FONT", "")), ("scootlaunch", "--font", os.environ.get("FONT", ""))]
 bad, top, kids = 0, tempfile.mkdtemp(prefix="gone"), []
 
