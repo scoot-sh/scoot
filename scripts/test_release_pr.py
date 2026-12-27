@@ -166,8 +166,8 @@ class ReleasePrTest(unittest.TestCase):
         self.commit("feat(scootbar)!: an odd clock (#1)", "blood/scootbar/clock.blood")
         self.revert()
         self.assertIn("no program has changed", self.planned()[1])
-        # As a squashed pull request says it, with a conflict solved by hand.
-        self.put("blood/scootbar/bar.blood", "solved")
+        # As a squashed pull request says it, with what is in no program besides.
+        self.put("CHANGELOG.md", "# Changelog\n\n## Unreleased\n\nNo odd clock.\n")
         self.git("add", "-A")
         self.git("commit", "-q", "--amend", "-m", 'Revert "feat(scootbar)!: an odd clock (#1)" (#2)')
         self.assertIn("no program has changed", self.planned()[1])
@@ -181,9 +181,80 @@ class ReleasePrTest(unittest.TestCase):
         self.assertEqual(self.planned(), ("0.10.0", "### scootbar\n\n- added: [**breaking**] an odd clock"))
         # As squashed pull requests, which name no commit.
         self.git("reset", "-q", "--hard", "HEAD~2")
-        self.commit('Revert "feat(scootbar)!: an odd clock" (#2)', "blood/scootbar/clock.blood")
-        self.commit('Reapply "feat(scootbar)!: an odd clock" (#3)', "blood/scootbar/clock.blood")
+        self.revert()
+        self.git("commit", "-q", "--amend", "-m", 'Revert "feat(scootbar)!: an odd clock" (#2)')
+        self.revert()
+        self.git("commit", "-q", "--amend", "-m", 'Reapply "feat(scootbar)!: an odd clock" (#3)')
         self.assertEqual(self.planned(), ("0.10.0", "### scootbar\n\n- added: [**breaking**] an odd clock"))
+
+    def test_a_revert_of_the_revert_leaves_the_change_under_githubs_title_too(self):
+        self.commit("feat(scootbar)!: an odd clock (#1)", "blood/scootbar/clock.blood")
+        self.revert()
+        self.git("commit", "-q", "--amend", "-m", 'Revert "feat(scootbar)!: an odd clock (#1)" (#2)')
+        self.revert()
+        self.git("commit", "-q", "--amend", "-m", 'Revert "Revert "feat(scootbar)!: an odd clock (#1)" (#2)" (#3)')
+        self.assertEqual(self.planned(), ("0.10.0", "### scootbar\n\n- added: [**breaking**] an odd clock ([#1](https://github.com/scoot-sh/scoot/pull/1))"))
+
+    def test_two_reverts_do_not_take_back_one_change(self):
+        change = self.commit("feat(scootbar): an odd clock", "blood/scootbar/clock.blood")
+        self.revert()
+        self.git("checkout", "-q", change, "--", ".")
+        self.git("commit", "-q", "-m", "feat(scootbar): the clock again")
+        self.revert(change)
+        self.assertEqual(self.planned()[1], '### scootbar\n\n- changed: revert "an odd clock"\n- added: the clock again')
+
+    def test_a_change_that_came_and_went_twice_is_gone(self):
+        for _ in range(2):
+            self.commit("feat(scootbar)!: an odd clock", "blood/scootbar/clock.blood")
+            self.revert()
+            self.git("commit", "-q", "--amend", "-m", 'Revert "feat(scootbar)!: an odd clock"')
+        self.assertIn("no program has changed", self.planned()[1])
+
+    def test_a_revert_that_is_not_the_whole_change_hides_nothing(self):
+        lines = [f"line {n}" for n in range(30)]
+        clock, hands = "blood/scootbar/clock.blood", "blood/scootbar/hands.blood"
+        self.put(clock, "\n".join(lines))
+        self.commit("chore: a clock", hands)
+        self.git("tag", "-f", "v0.9.0")
+        self.put(clock, "\n".join(["odd", *lines[1:29], "  odd"]))
+        change = self.commit("feat(scootbar)!: an odd clock (#1)", hands)
+        old = self.git("show", "v0.9.0:" + hands)
+        for what, text, hand, more in (("a part of a file", ["odd", *lines[1:]], old, {}),
+                                       ("a file too few", lines, None, {}),
+                                       ("something new in it", ["new", *lines[1:]], old, {}),
+                                       ("spaces only", [*lines[:29], "  " + lines[29]], old, {}),
+                                       ("a new file", lines, old, {"blood/scoot/new.blood": "new"})):
+            for body in ("", f"\n\nThis reverts commit {change}.", "\n\nReverts scoot-sh/scoot#1"):
+                with self.subTest(what=what, body=body):
+                    self.git("reset", "-q", "--hard", change)
+                    self.put(clock, "\n".join(text))
+                    for name, its in {hands: hand, **more}.items():
+                        if its is not None:
+                            self.put(name, its)
+                    self.commit('Revert "feat(scootbar)!: an odd clock (#1)" (#2)' + body)
+                    version, said = self.planned()
+                    self.assertEqual((version, said.count("\n- "), said.count("[**breaking**]")), ("0.10.0", 2, 2), said)
+
+    def test_a_revert_after_other_changes_of_the_same_file_cancels(self):
+        lines = [f"line {n}" for n in range(30)]
+        clock = "blood/scootbar/clock.blood"
+        self.put(clock, "\n".join(lines))
+        self.commit("chore: a clock")
+        self.git("tag", "-f", "v0.9.0")
+        self.put(clock, "\n".join([*lines[:20], "odd", *lines[21:]]))
+        self.commit("feat(scootbar)!: an odd clock (#1)")
+        self.put(clock, "\n".join(["mended", *lines[:20], "odd", *lines[21:23], "mended", *lines[24:]]))
+        self.commit("fix(scootbar): mend it (#2)")
+        self.revert("HEAD~1")
+        self.assertEqual(self.planned()[0], "0.9.1")
+        self.assertNotIn("odd clock", self.planned()[1])
+
+    def test_a_revert_that_needed_a_hand_is_listed_with_its_change(self):
+        self.commit("feat(scootbar)!: an odd clock (#1)", "blood/scootbar/clock.blood")
+        self.commit("fix(scootbar): mend it (#2)", "blood/scootbar/clock.blood")
+        self.put("blood/scootbar/clock.blood", "solved")
+        self.commit('Revert "feat(scootbar)!: an odd clock (#1)" (#3)')
+        self.assertEqual((self.planned()[0], self.planned()[1].count("\n- ")), ("0.10.0", 3))
 
     def test_a_revert_by_a_pull_request_with_a_title_of_its_own_cancels_too(self):
         self.commit("feat(scoot)!: odd (#12)", "blood/scoot/a.blood")
@@ -342,6 +413,37 @@ class ReleasePrTest(unittest.TestCase):
         self.answers({"pr list": []})
         self.tool("propose")
         self.assertNotEqual(self.git("rev-parse", "release-next", cwd=self.remote), tip)
+
+    def test_an_open_pr_with_nothing_left_is_closed_with_the_reason(self):
+        self.commit("fix(scoot): one", "blood/scoot/a.blood")
+        self.tool("propose")
+        self.revert()
+        self.answers({"pr list": [{"number": 5, "isCrossRepository": True}, {"number": 7, "isCrossRepository": False}]})
+        said = self.tool("propose")
+        self.assertIn("#7 is closed: nothing is left to release since v0.9.0", said)
+        last = self.calls()[-1]
+        self.assertEqual(last[:6], ["api", "-X", "PATCH", "repos/scoot-sh/scoot/pulls/7", "-f", "state=closed"])
+        self.assertIn("every change this release was for has been taken back", last[-1])
+        self.assertFalse([c for c in self.calls() if "repos/scoot-sh/scoot/pulls/5" in c])
+        # Closed once: afterwards there is no open one, and none is made.
+        calls = len(self.calls())
+        self.answers({"pr list": []})
+        self.tool("propose")
+        self.assertEqual([c[:2] for c in self.calls()[calls:]], [["pr", "list"]])
+        self.assertEqual(self.tool("propose", "--dry-run").count("\n"), 1)
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_one_changed_by_hand_stays_open_with_nothing_left(self):
+        self.commit("fix(scoot): one", "blood/scoot/a.blood")
+        self.tool("propose")
+        hand = self.tmp / "hand"
+        self.git("clone", "-q", "-b", "release-next", str(self.remote), str(hand), cwd=self.tmp)
+        self.git("commit", "-q", "--allow-empty", "-m", "a note", cwd=hand)
+        self.git("push", "-q", "origin", "release-next", cwd=hand)
+        self.revert()
+        self.answers({"pr list": [{"number": 7, "isCrossRepository": False}]})
+        self.assertIn("#7 has commits made by hand", self.tool("propose"))
+        self.assertEqual(self.calls()[-1][:2], ["pr", "list"])
 
     def test_gh_that_fails_is_red(self):
         self.commit("fix(scoot): one", "blood/scoot/a.blood")

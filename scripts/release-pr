@@ -14,8 +14,9 @@ rust: crates/ and the workspace's Cargo files. For both: packaging/release-progr
 Its type says how: feat, fix, perf, refactor and unknown ones are listed; test, ci,
 build, chore, docs and style are not, unless they break something: "!" after the type,
 or a line that begins with "BREAKING CHANGE:", also in the list of a squashed commit.
-A change and its revert since the last release cancel each other. The revert of a
-released change is listed under that change's scope.
+A change and its revert since the last release cancel each other, if git's own
+revert of the change does the same to the programs. If not, both are listed. The
+revert of a released change is listed under that change's scope.
 Below 1.0 a breaking change raises the minor and anything else the patch; from
 1.0 on it is SemVer. With nothing to list there is no release.
 
@@ -24,7 +25,8 @@ the lockfiles into the work tree and stops there. propose and tag need gh, its
 token in GH_TOKEN, and GITHUB_REPOSITORY.
 
 A commit made by hand on the PR's branch is never thrown away: propose then
-leaves the PR as it is and says so. Close the PR to have it made anew.
+leaves the PR as it is and says so. Close the PR to have it made anew. Otherwise a
+PR with nothing left to release is closed, and its text says why.
 Stdlib only; tests in scripts/test_release_pr.py.
 """
 
@@ -119,25 +121,30 @@ def counts(path, programs):
     return path in ("nix/blood.nix", "nix/blood-apps.nix", "nix/blood-portable-cc.nix", "flake.lock")
 
 
-def undone(subject, body, commit, before):
+def undone(subject, body, commit, before, programs):
     """Which of the commits BEFORE (hash: subject) this one takes back whole, or None."""
     named = re.findall(r"(?m)^This reverts commit ([0-9a-f]{7,40})\b", body)
     pulls = re.findall(r"(?m)^Reverts (?:[\w.-]+/[\w.-]+)?#(\d+)\b", body)
     inner = REVERT.match(subject)
     # What git calls the revert of a revert.
     whose = inner and (inner[2] if inner[1] == "Revert" else f'Revert "{inner[2]}"')
-    for other, its in before.items():
+    # The same change can have come twice: the latest is the one taken back.
+    for other, its in reversed(before.items()):
         if not (any(other.startswith(n) for n in named) or any(its.endswith(f"(#{n})") for n in pulls) or whose == its):
             continue
-        # One with a title of its own may do more than it takes back.
-        if inner or patch_id("-R", other) == patch_id(commit):
+        if not any(counts(p, programs) for p in beyond_revert(commit, other)):
             return other
     return None
 
 
-def patch_id(*of):
-    shown = git("diff-tree", "--root", "--no-commit-id", "--no-ext-diff", "--no-renames", "--no-prefix", "--binary", "-r", "-p", *of)
-    return git("patch-id", "--stable", input=shown).split(" ")[0]
+def beyond_revert(commit, other):
+    """The files that COMMIT leaves otherwise than a plain `git revert` of OTHER in its place."""
+    # A conflict (1) still gives a tree, with the marks in the file: another one than anybody commits.
+    r = subprocess.run(["git", "merge-tree", "--write-tree", "--name-only", "--no-messages", f"--merge-base={other}", f"{commit}^", f"{other}^"],
+                       cwd=ROOT, capture_output=True, text=True)
+    if r.returncode not in (0, 1):
+        raise Stop(f"git merge-tree: {r.stderr.strip()}")
+    return git("diff-tree", "--name-only", "--no-renames", "-r", "-z", r.stdout.split("\n")[0], commit).split("\0")
 
 
 def last_release():
@@ -160,7 +167,7 @@ def changes(since):
         said[commit] = git("show", "-s", "--format=%s%n%b", commit).partition("\n")[::2]
     # Newest first: a revert that was itself reverted takes nothing back.
     for n in range(len(commits) - 1, -1, -1):
-        if commits[n] not in gone and (other := undone(*said[commits[n]], commits[n], {c: said[c][0] for c in commits[:n]})):
+        if commits[n] not in gone and (other := undone(*said[commits[n]], commits[n], {c: said[c][0] for c in commits[:n] if c not in gone}, programs)):
             gone |= {commits[n], other}
     for commit in commits:
         paths = git("diff-tree", "--root", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", commit).split("\0")
@@ -201,7 +208,8 @@ def listed(found):
 
 
 def plan():
-    """(last tag, next version, changelog), or None when there is nothing to release."""
+    """(last tag, next version, changelog), the last two None when there is nothing
+    to release; None while a release waits for its tag."""
     last = last_release()
     now = versions.workspace_version(ROOT)
     if f"v{now}" != last:
@@ -210,7 +218,7 @@ def plan():
     found = changes(last)
     if not found:
         notice(f"no program has changed since {last}")
-        return None
+        return last, None, None
     return last, ".".join(map(str, after(numbers(last), found))), listed(found)
 
 
@@ -254,8 +262,9 @@ def propose(dry_run):
     last, version, changelog = planned
     title = f"chore: release v{version}"
     if dry_run:
-        write(*planned)
-        print(title)
+        if version:
+            write(*planned)
+            print(title)
         return
     repo = ["--repo", os.environ["GITHUB_REPOSITORY"]]
     # A fork's branch can have this name too.
@@ -269,6 +278,13 @@ def propose(dry_run):
             notice(f"#{ours[0]} has commits made by hand, so it stays as it is: what has been merged since is not in it. "
                    "Close it to have it made anew", "warning")
             return
+    if not version:
+        for number in ours:
+            run("gh", "api", "-X", "PATCH", f"repos/{repo[1]}/pulls/{number}", "-f", "state=closed", "-f", "body="
+                f"Closed by `release-pr.yml`: every change this release was for has been taken back, so since {last} no program "
+                "has changed. The next change to one opens a new release PR.")
+            notice(f"#{number} is closed: nothing is left to release since {last}")
+        return
     main = git("rev-parse", "HEAD").strip()
     write(*planned)
     git("-c", f"user.name={BOT[0]}", "-c", f"user.email={BOT[1]}", "-c", "commit.gpgsign=false",
@@ -339,7 +355,7 @@ def main():
     try:
         if a.what == "plan":
             planned = plan()
-            if planned:
+            if planned and planned[1]:
                 print(f"{planned[0]} -> v{planned[1]}\n\n{planned[2]}")
         elif a.what == "propose":
             propose(a.dry_run)

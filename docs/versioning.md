@@ -91,7 +91,8 @@ decides it in the release PR.
   `BREAKING CHANGE:`, in the title or in the list that a squash makes of a pull
   request's commits.
 - A change and its revert since the last tag cancel each other, if the revert
-  takes back all of it and nothing else. The revert of a released change is
+  does to the programs exactly what `git revert` would. If it takes back a part,
+  or adds something, both are listed. The revert of a released change is
   listed under that change's scope, and is breaking if the change was.
 - A change only to `resources/`, the rest of `packaging/` and the flake, the
   site, or the programs that are not released neither moves the version nor
@@ -116,6 +117,9 @@ The script is Python and reads only git, so it needs neither cargo nor a crate:
 without `crates/`, the version stays where it is, in `Cargo.toml`'s
 `[workspace.package]`, until `scripts/workspace-version` reads it elsewhere.
 `scripts/release-pr plan` prints what it would propose.
+
+If every change since the last tag is taken back, the PR is closed and its text
+says why; the next change opens a new one.
 
 The maintainer reviews the PR and may change the version in `Cargo.toml` and
 the heading in `CHANGELOG.md` before merging. From the first commit by hand on,
