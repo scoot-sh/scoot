@@ -79,11 +79,13 @@ how() {
         if [ -f "$p" ]; then $sum "$p"; elif [ -d "$p" ] && [ "$p" != "$packages" ] && [ "$p" != "$bin" ] && [ "$p" != "${BLOOD_DB-}" ]; then ls -lniL "$p"; fi
     done
 }
+# library_files [but-nix]: puts them into libs; with but-nix without those in the Nix store.
+names_of_libs=
 library_files() {
-    local d p name names_of_libs path=${LIBRARY_PATH-}
-    names_of_libs=$(sed -n 's/.*[^a-z_]libs: \[\([^]]*\)\].*/\1/p' ./*/package.blood | tr -d '",')
+    local d p name path=${LIBRARY_PATH-}
+    [ -n "$names_of_libs" ] || names_of_libs=$(sed -n 's/.*[^a-z_]libs: \[\([^]]*\)\].*/\1/p' ./*/package.blood | tr -d '",')
     for d in ${path//:/ } /lib /lib64 /usr/lib /usr/lib64 /usr/lib/*-linux-gnu /usr/local/lib /opt/homebrew/lib; do
-        [ -d "$d" ] || continue
+        [[ ${1-} != but-nix || $d != /nix/store/* ]] && [ -d "$d" ] || continue
         for name in c m $names_of_libs; do for p in "$d/lib$name."*; do [ ! -e "$p" ] || libs+=("$p"); done; done
         [ ! -e "$d/crt1.o" ] || libs+=("$d/crt1.o")
     done
@@ -104,7 +106,8 @@ downloads() {
 # file of the last hour whose disk keeps whole seconds only: two edits could then look like one.
 changes() {
     local name p libs=() named=("$self" "$trim" ../nix/blood-apps.nix) show=(-printf '%i %C@ %p\n')
-    library_files
+    # What lies in the Nix store never changes.
+    library_files but-nix
     [ ${#libs[@]} -eq 0 ] || named+=("${libs[@]}")
     for name in blood clang cc gcc lld ld ld.lld ld.gold ld.mold mold ar llvm-ar; do
         p=$(command -v "$name") && named+=("$p")
