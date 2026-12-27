@@ -18,7 +18,7 @@ SMALL = [0, 1, -1, 2, 3, 7, 8, 16, 100, 255, 256, 300, 1000, 1280, -100, 5]
 TAKEN = {}  # How often each request was taken, by interface and name.
 SKIP = {('wl_display', 'get_registry'), ('wl_registry', 'bind'), ('wl_display', 'sync')}
 R = random.Random(SEED)
-import resource; resource.setrlimit(resource.RLIMIT_NOFILE, (4096, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
+import resource; most = resource.getrlimit(resource.RLIMIT_NOFILE)[1]; resource.setrlimit(resource.RLIMIT_NOFILE, (min(4096, most), most))
 def number(r, name):
     if name == 'version': return 1
     k = r.random()
