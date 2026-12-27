@@ -3,6 +3,7 @@
     order_list.py MAP SAVED OUT [SPARE]    writes OUT, a list for blood/link.sh
     order_list.py --also MAP NAME SAID LIST    puts into LIST what order-age.sh said of NAME in SAID,
                                                a log of it from any machine
+    order_list.py --fits DESKTOP    fails when a trace on it would not have what a real start runs
 
 Which functions a start runs differs a little between machines: by the fonts' settings, the icons, the
 time that things take. One that is not listed lies alone among those that never run, and costs 64 KB.
@@ -20,7 +21,7 @@ otherwise the start may touch one window more. For that the coldest functions, l
 them, are left out. When the code changes this grows inexact, and is then as good as chance.
 In front, as comments, are the numbers of all functions that the object files had and that are not listed: by
 them blood/link.sh tells later which ones are new."""
-import json, re, sys
+import json, os, re, sys, tempfile
 
 WINDOW = 65536
 # The nameless ones, and what is put between by the alignment.
@@ -123,6 +124,27 @@ def heirs(some, parts):
     return out
 
 
+def compositor(desktop):
+    """The program itself: a package has a wrapper in front of it."""
+    at = os.path.realpath(desktop + "/scoot")
+    bare = os.path.dirname(at) + "/.scoot-wrapped"
+    return bare if os.path.exists(bare) else at
+
+
+def misfit(desktop, tmp, root="/"):
+    """Why a start runs other functions on this desktop, or with this temporary folder, than on
+    everybody's; "" if it does not."""
+    try:
+        if b"BLOOD_RT_" not in open(compositor(desktop), "rb").read():
+            return desktop + "/scoot is not in Blood: Rust's tells a new window of no pointer above it. Take the folder of a package, such as $(nix build --print-out-paths .#scoot-blood-all)/bin"
+    except OSError as e:
+        return "no desktop to trace on: %s" % e
+    # There a program asks otherwise whether its files answer (scootkit/reach.blood).
+    if os.stat(tmp).st_dev != os.stat(root).st_dev:
+        return "%s is on another disk than %s: set TMPDIR" % (tmp, root)
+    return ""
+
+
 def early(lines, marks, parts):
     """With the marked ones in the middle of the last window."""
     some = [n for n in marks if n in parts]
@@ -199,6 +221,8 @@ def cut(lines, start, parts, spare=0):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--fits":
+        sys.exit(misfit(sys.argv[2], tempfile.gettempdir()) or 0)
     if len(sys.argv) == 6 and sys.argv[1] == "--also":
         map, name, said, file = sys.argv[2:]
         start, _, parts = read(map)

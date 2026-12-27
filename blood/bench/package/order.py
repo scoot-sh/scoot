@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""order.py BUILT_DIR RUST_DIR OUT_DIR [PROGRAM...]: writes OUT_DIR/PROGRAM.txt, the
+"""order.py BUILT_DIR DESKTOP OUT_DIR [PROGRAM...]: writes OUT_DIR/PROGRAM.txt, the
 functions that a program runs at its start and in its common actions, in the order of
 their first call. The linker lays them side by side (nix/blood-apps.nix), so a program
 that rests has less of itself in memory: the kernel maps 64 KB around every page touched.
@@ -14,18 +14,16 @@ a pretended machine for "scoot --tty" (seat.py), MESA Mesa's folder, for its GPU
 (soft-gl.sh), and X11_TOOLS the X programs that xwayland-scenes.sh names; what lacks its tool is
 left out, which is said. Needs cc, on 64-bit ARM; on x86 nearly all names are the same (124 of
 the portal's 134). Run it under "unshare -rm": the login and the lock hide their memory from
-their own user, and greet-scenes.sh hides the system's bus. RUST_DIR has the desktop that the program
-is played on: take the folder of a package in Blood, as Rust's scoot does not tell a new window of the
-pointer above it, and what a start does with that would be missing in it. ONLY=NAME,... plays only these
-scenes ("a session" is the usual one), SAVE is a file that keeps what was found, so that several
+their own user, and greet-scenes.sh hides the system's bus. DESKTOP is the folder of the package in Blood
+that the program is played on; whether it is one, and TMPDIR on the disk of "/", is asked first (misfit()
+in order_list.py). ONLY=NAME,... plays only these scenes ("a session" is the usual one), SAVE is a file that keeps what was found, so that several
 short runs make one list, LOG one for what the scenes say, and HAD the folder of the former lists,
 blood/order if it is not set; empty: nothing is kept of them (order_list.py)."""
 import json, os, shutil, subprocess, sys, tempfile, time
-from order_list import heirs, lay, listed, marked, read, write
+from order_list import compositor, heirs, lay, listed, marked, misfit, read, write
 if len(sys.argv) < 4: sys.exit(__doc__)
 HERE = os.path.dirname(os.path.realpath(__file__)); BENCH = os.path.dirname(HERE); sys.path.insert(1, BENCH + "/bar"); FROM, RUST, OUT = map(os.path.realpath, sys.argv[1:4]); wanted = sys.argv[4:]
-# On another disk than the root folder's a program asks otherwise whether its files answer (scootkit/reach.blood).
-if os.stat(tempfile.gettempdir()).st_dev != os.stat("/").st_dev: sys.exit("order.py: %s is on another disk than /, where a start runs other functions: set TMPDIR" % tempfile.gettempdir())
+if misfit(RUST, tempfile.gettempdir()): sys.exit("order.py: " + misfit(RUST, tempfile.gettempdir()))
 top = tempfile.mkdtemp(prefix="blood-order-"); SAYS = open(os.environ.get("LOG") or top + "/says", "a+")
 CONFIG = """[layout]
 gap = 12
@@ -186,8 +184,7 @@ try:
         script("launch/launch-switcher.py", RUST + "/scootlaunch", top + "/scootlaunch")
         # SIZE is a program's name in `nix develop`. The bench copies the compositor beside looks of its own: a package's
         # wrapper would go back to the package's looks.
-        bare = os.path.dirname(os.path.realpath(RUST + "/scoot")) + "/.scoot-wrapped"
-        script("launch/launch-looks.py", RUST + "/scootlaunch", top + "/scootlaunch", "filter", "keep", "click", SCOOT=bare if os.path.exists(bare) else RUST + "/scoot", LOOKS=speed["LOOKS"], SIZE="1280x800", ONCE="1", SLOW=".5", SCOOTBG=RUST + "/scootbg")
+        script("launch/launch-looks.py", RUST + "/scootlaunch", top + "/scootlaunch", "filter", "keep", "click", SCOOT=compositor(RUST), LOOKS=speed["LOOKS"], SIZE="1280x800", ONCE="1", SLOW=".5", SCOOTBG=RUST + "/scootbg")
     def locked():
         """Wrong passwords, a wait, Caps Lock, a look, a picture behind it, layouts and a second screen."""
         script("lock/lock-scenes.sh", top + "/lock-check", top + "/locked", "basic", "capslock", "again", "picture", "layouts", "outputs", "scale2")

@@ -123,6 +123,14 @@ is "it lies in the last window, also after a trace that has it late, and with an
 0
 f12 30"
 is "only programs that have a list" "$(bash bench/package/order-age.sh . scootbat 2>&1 | cut -d, -f1)" "order-age.sh: no list of scootbat"
+# A trace on Rust's desktop, or in a folder on another disk, has not what a start runs (order_list.py).
+mkdir -p "$T/rust" "$T/pack/real" "$T/none"; echo /rustc/ >"$T/rust/scoot"; echo wrapper >"$T/pack/real/scoot"; echo BLOOD_RT_LOCKDEP= >"$T/pack/real/.scoot-wrapped"; ln -s real/scoot "$T/pack/scoot"
+fits() { python3 -B -c 'import sys; sys.path.insert(0, "bench/package"); import order_list as o; print(o.misfit(*sys.argv[1:4])[len(sys.argv[4]):].split(":")[0])' "$@"; }
+is "a package in Blood is a desktop to trace on" "$(fits "$T/pack" "$T" "$T" "")" ""
+is "Rust's is not" "$(fits "$T/rust" "$T" "$T" "$T/")" "rust/scoot is not in Blood"
+is "nor a folder with none" "$(fits "$T/none" "$T" "$T" "")" "no desktop to trace on"
+is "nor one on another disk" "$(fits "$T/pack" "$T" /dev "$T")" " is on another disk than /dev"
+is "order.sh asks that before it builds" "$(BUILT=$T/built bash bench/package/order.sh "$T/rust" scootbar 2>&1 | grep -o 'is not in Blood'; ls "$T/built" 2>&1 | wc -l | tr -d ' ')" $'is not in Blood\n1'
 # The lists are traced from programs built with the very words of the package: with others, such as
 # --symbols or --dev, Blood makes other functions. Then every name is found, and many are missing.
 words() { grep -oE 'blood build .*-o ' "$1" | grep -v bench/ | grep -oE -- '--[a-z]+' | sort -u | tr '\n' ' '; }

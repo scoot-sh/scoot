@@ -107,7 +107,7 @@ those that a program runs at its start and in a day's use side by side. The list
 program; `nix/blood-apps.nix` hands them to lld. They run backwards: what only helpers run comes first, what the
 start runs last, ending where a window of 64 KB ends (`bench/package/order_list.py` says why).
 
-    blood/bench/package/order.sh RUST_DIR            # trace all again, or: order.sh RUST_DIR scootbar
+    blood/bench/package/order.sh PROGRAMS            # trace all again, or: order.sh PROGRAMS scootbar
 
 - **When to run it again:** before each release, when the night is red for it, and after a change to what a start
   or a frame runs. Nobody has to think of it in between: `link.sh` holds the list against the functions that the object
@@ -146,9 +146,12 @@ start runs last, ending where a window of 64 KB ends (`bench/package/order_list.
   0.0.23 cut the code into other functions. The compositor's list
   named only 4 that were gone, but 50 were missing in it, and it held 1 MB more than with 0.0.22; traced again, 0.3 MB.
   With 0.0.24 the locker held 128 KB more at rest with the list of 0.0.23 than with its new one (20 of 20 rounds).
-- **Trace where a start is like everybody's:** `RUST_DIR` a package's folder, and `TMPDIR` on the disk of `/`. The launcher's list
+- **Trace where a start is like everybody's:** `PROGRAMS` a package's folder, `$(nix build --print-out-paths .#scoot-blood-all)/bin`, and `TMPDIR` on the disk of `/`. The launcher's list
   was traced on Rust's scoot, which tells a new window of no pointer above it, and in `/dev/shm`, where a program asks otherwise
-  whether its files answer. What every start runs came late in it or among the cold: 380 KB more at rest, in 12 of 12 rounds. `order.py` now ends when `TMPDIR` is on another disk.
+  whether its files answer. What every start runs came late in it or among the cold: 380 KB more at rest, in 12 of 12 rounds. `order.sh` now refuses a desktop that is not in Blood, before it builds, and takes `/var/tmp` when `TMPDIR` is on another disk.
+  All other lists were traced again so: 128 KB less at rest for scootbg, 64 for scoot and scootnotify, the rest level or a little less.
+- **It builds with a cache of its own,** as the package does. With what other builds had left in this machine's cache the portal had
+  735 functions, not 555, and a list traced from that one names what the package does not have.
 - **What an old list costs:** nothing breaks. Each function of a start that the list lacks may cost 64 KB: with
   a tenth of the launcher's names taken out, half of the gain was gone.
 - **Names are stable.** Between two versions of the launcher, 2542 of 2737 stayed. Three functions that
