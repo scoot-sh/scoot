@@ -288,27 +288,105 @@ test "a full house drops its oldest client that is not subscribed" {
     }
 }
 
+/// From now on this process opens nothing more; what it was allowed before.
+priv fn run_out() -> Vec<u8> needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let limits: Vec<u8> = Vec.zeroed_u8(16)
+    let _ = scootkit.sys.Sys.getrlimit(7, mut limits)?
+    let had = limits.clone()
+    let free = scootkit.sys.Sys.memfd_create(c"free", 1)?
+    std.os.close_quiet(std.os.from_raw(free))
+    std.bytes.store_u32_le_slice(mut limits, 0, free.to_u32())
+    std.bytes.store_u32_le_slice(mut limits, 4, 0)
+    let _ = scootkit.sys.Sys.setrlimit(7, limits)?
+    had
+}
+
 test "with no descriptor left the next one still gets in, and the one before goes" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let r = room(Limits {})?
         let _ = r.server.expect(1)
         let (idle, asks) = (Call.to(r.path, "")?, Call.to(r.path, "")?)
-        let limits: Vec<u8> = Vec.zeroed_u8(16)
-        let _ = scootkit.sys.Sys.getrlimit(7, mut limits)?
-        let had = limits.clone()
-        let free = scootkit.sys.Sys.memfd_create(c"free", 1)?
-        std.os.close_quiet(std.os.from_raw(free))
-        std.bytes.store_u32_le_slice(mut limits, 0, free.to_u32())
-        std.bytes.store_u32_le_slice(mut limits, 4, 0)
-        let _ = scootkit.sys.Sys.setrlimit(7, limits)?
+        let had = run_out()?
         r.server.accept()
         let n = r.server.len()
-        let _ = r.server.expect(2)
         let _ = scootkit.sys.Sys.setrlimit(7, had)?
         assert n == 1 && idle.next_line(1000)? is .None
         r.server.reply(0, b"here\n")
         r.server.flush(0)
         assert asks.next_line(1000)? == .Some("here")
+        r.close()
+    }
+}
+
+test "the descriptor that is kept is kept again once it was used" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let r = room(Limits {})?
+        for turn in 1..4u64 {
+            let _ = r.server.expect(turn)
+            let call = Call.to(r.path, "")?
+            let had = run_out()?
+            r.server.accept()
+            let n = r.server.len()
+            let _ = scootkit.sys.Sys.setrlimit(7, had)?
+            if n != 1 { std.r#test.fail_msg("turn ${turn}: ${n} got in") }
+            call.close()
+            assert r.server.evict()
+        }
+        r.close()
+    }
+}
+
+test "what a client asked is heard before it has to go for another" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let r = room(Limits {})?
+        let _ = r.server.expect(1)
+        let (kills, next) = (Call.to(r.path, "kill\n")?, Call.to(r.path, "")?)
+        let had = run_out()?
+        r.server.accept()
+        let first = r.server.id(0)
+        // An app may look at the door before it looks at those that are in.
+        r.server.accept()
+        let line: Vec<u8> = []
+        let heard = r.server.len() == 1 && r.server.id(0) == first
+        if heard { r.server.receive(0); heard = r.server.next_line(0, mut line) }
+        r.server.accept()
+        let _ = scootkit.sys.Sys.setrlimit(7, had)?
+        assert heard && line.view_of().eq(b"kill") && r.server.len() == 1 && r.server.id(0) != first
+        assert kills.next_line(1000)? is .None
+        // Whoever goes on asking keeps nobody out for long.
+        let more = Call.to(r.path, "")?
+        std.os.write_raw_all(next.socket(), b"again\n")?
+        had = run_out()?
+        for _ in 0..3 { r.server.accept() }
+        let last = r.server.id(0)
+        let _ = scootkit.sys.Sys.setrlimit(7, had)?
+        assert r.server.len() == 1 && last == first + 2
+        more.close()
+        r.close()
+    }
+}
+
+test "in a full house one that asked nothing goes before one who is still to be heard" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let r = room(Limits { conns: 2 })?
+        let (asks, idle) = (Call.to(r.path, "one\n")?, Call.to(r.path, "")?)
+        r.server.accept()
+        let first = r.server.id(0)
+        assert r.server.len() == 2
+        let third = Call.to(r.path, "two\n")?
+        r.server.accept()
+        assert r.server.len() == 2 && r.server.id(0) == first && idle.next_line(1000)? is .None
+        // Both have asked now: they are heard first.
+        let fourth = Call.to(r.path, "")?
+        r.server.accept()
+        assert r.server.len() == 2 && r.server.id(0) == first
+        r.server.receive(0)
+        let line: Vec<u8> = []
+        assert r.server.next_line(0, mut line) && line.view_of().eq(b"one")
+        r.server.accept()
+        assert r.server.len() == 2 && r.server.id(0) == first + 2 && asks.next_line(1000)? is .None
+        third.close()
+        fourth.close()
         r.close()
     }
 }
