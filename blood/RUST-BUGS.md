@@ -165,6 +165,7 @@ steps and rules (`twin_steps.py`, `twin_wanted.py`) name the row where they are 
 | S58 | `scoot record` could repeat a picture without end if a stamp is from another clock; loses more pictures than Blood's when busy (42 against 55 a second) | read; live | `scoot/src/record.rs` |
 | S59 | When the scale of a screen changes, the pointer jumps to another pixel, and off the screen if it was far enough right or down: it keeps its logical place | live | `compositor/outputs.rs`; Blood keeps it on its pixel |
 | S60 | **The session ends**: `scoot` in a container (a process namespace of its own) is ended by a program from outside it, whose process number reads as 0 there | live | wayland-rs `server_impl/client.rs`, `get_credentials`: "getsockopt failed!?" |
+| S61 | A large screenshot is sent in pieces of what the socket holds, one for each frame: a picture of 3840x2160 with text takes 0.5 to 0.9 s to arrive, 0.07 s of it work (Blood 0.03 s) | live, also with `scoot msg screenshot` | `compositor/state.rs`, `pending_shots`: "by the frame tick" |
 
 ## scoot-core
 
