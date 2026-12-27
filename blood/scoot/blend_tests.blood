@@ -257,6 +257,13 @@ test "the lowest window is laid on the ground as if that had been painted first"
                 let one_for_one = t.pick(3) == 0
                 let from = scoot.world.Rect.sized(0, 0, if one_for_one { std.num.min(whole.width(), 60) } else { 60 }, if one_for_one { std.num.min(whole.height(), 60) } else { 60 })
                 let piece = scoot.world.Piece { key: i + 1, whole, seen, spot: scoot.world.Spot { client: 0, surface: 0 }, fd, size: pixels.len().to_i64(), stride: 240, width: 60, height: 60, from, transform: if t.bool() { t.pick(8).to_i32() } else { 0 }, alpha: worn || t.bool(), weight: if worn { t.pick(255).to_u32() } else { 255 } }
+                // All of one color, as a buffer of one pixel is: that is mixed with what is there.
+                if t.pick(4) == 0 {
+                    let c = some_pixel(mut t)
+                    piece.color = c
+                    piece.flat = .Some([(c >> 16 & 255) * 0x01010101, (c >> 8 & 255) * 0x01010101, (c & 255) * 0x01010101, (c >> 24) * 0x01010101])
+                    piece.alpha = true
+                }
                 if t.bool() { piece.round = scoot.corner.Round { clip: whole, radius: 9, edge: if t.bool() { .Mixed } else { .Stair } } }
                 p.plan.pieces.push(piece)
                 q.plan.pieces.push(piece)

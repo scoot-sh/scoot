@@ -679,6 +679,12 @@ p.flat is .None && p.seen.covers(r)
 p.flat is .None && !p.seen.both(r).is_empty()
 >>>>
 
+<<<< scoot/wear.blood  # bare-flat
+p.flat is .None && p.seen.covers(r)
+====
+p.seen.covers(r)
+>>>>
+
 <<<< scoot/paint.blood  # bare-corners
         if k > 0 {
             for rows
