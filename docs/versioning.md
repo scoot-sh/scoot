@@ -84,7 +84,8 @@ decides it in the release PR.
   - `blood`: `blood/` without its tests, documents, `bench/` and `licenses/`; the
     compiler and its settings (`nix/blood.nix`, `nix/blood-apps.nix`,
     `nix/blood-portable-cc.nix`); `flake.lock`.
-  - `rust`: `crates/`, `Cargo.toml` and `Cargo.lock`.
+  - `rust`: `crates/`, `Cargo.toml`, `Cargo.lock` and
+    `resources/default-bar.toml`, the built-in bar, which is compiled in.
   - Either way, `packaging/release-programs` itself.
 - Its type must be one a user would notice: `feat`, `fix`, `perf`, `refactor`.
   `test`, `ci`, `build`, `chore`, `docs` and `style` count only when breaking. So
@@ -96,7 +97,7 @@ decides it in the release PR.
   does to the programs exactly what `git revert` would. If it takes back a part,
   or adds something, both are listed. The revert of a released change is
   listed under that change's scope, and is breaking if the change was.
-- A change only to `resources/`, the rest of `packaging/` and the flake, the
+- A change only to the rest of `resources/` or `packaging/`, the flake, the
   site, or the programs that are not released neither moves the version nor
   appears in the generated changelog. Write a hand note under the
   Unreleased heading in `CHANGELOG.md` when one of those matters to users.
@@ -108,8 +109,8 @@ main, keeps one pull request open, titled `chore: release vX.Y.Z`, from the
 branch `release-next`. Its one commit:
 
 1. bumps `VERSION`, `[workspace.package] version` in `Cargo.toml`, the
-   workspace entries in `Cargo.lock` and in the fuzz crates' own lockfiles (`scripts/sync-fuzz-locks`), and the
-   recipes in `packaging/` (`scripts/sync-packaging-versions`);
+   workspace entries in `Cargo.lock` and in the fuzz crates' own lockfiles
+   (`scripts/sync-fuzz-locks`), and the recipes in `packaging/` (`scripts/sync-packaging-versions`);
 2. inserts `## [X.Y.Z] - <date>` directly under `## Unreleased` in the root
    `CHANGELOG.md`, with a list generated from the commits since the last tag,
    grouped by scope (component) and labeled by kind. The hand-written notes

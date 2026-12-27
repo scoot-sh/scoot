@@ -106,7 +106,7 @@ class ReleasePrTest(unittest.TestCase):
 
     def test_only_what_the_released_programs_are_made_of_counts(self):
         blood = ("blood/scoot/a.blood", "blood/link.sh", "blood/order/scoot.txt", "nix/blood.nix", "nix/blood-apps.nix", "nix/blood-portable-cc.nix", "flake.lock")
-        rust = ("crates/scoot/src/lib.rs", "Cargo.lock")
+        rust = ("crates/scoot/src/lib.rs", "Cargo.lock", "resources/default-bar.toml")
         for word, those, others in (("blood", blood, rust), ("rust", rust, blood)):
             self.put("packaging/release-programs", word + "\n")
             self.commit("chore: say whose")

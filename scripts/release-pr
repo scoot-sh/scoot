@@ -10,7 +10,7 @@ main; docs/versioning.md has the rules.
 A commit counts when it changes the programs that a release ships, which
 packaging/release-programs names. For blood: blood/ without bench/, licenses/, the
 tests and the documents, the compiler and its settings in nix/, and flake.lock. For
-rust: crates/ and the workspace's Cargo files. For both: packaging/release-programs.
+rust: crates/, the workspace's Cargo files and the built-in bar, which is compiled in. For both: packaging/release-programs.
 Its type says how: feat, fix, perf, refactor and unknown ones are listed; test, ci,
 build, chore, docs and style are not, unless they break something: "!" after the type,
 or a line that begins with "BREAKING CHANGE:", also in the list of a squashed commit.
@@ -115,7 +115,7 @@ def counts(path, programs):
     if path == "packaging/release-programs":
         return True
     if programs == "rust":
-        return path.startswith("crates/") or path in ("Cargo.toml", "Cargo.lock")
+        return path.startswith("crates/") or path in ("Cargo.toml", "Cargo.lock", "resources/default-bar.toml")
     if path.startswith("blood/"):
         return not (path.startswith(("blood/bench/", "blood/licenses/")) or path.endswith((".md", "_tests.blood")))
     return path in ("nix/blood.nix", "nix/blood-apps.nix", "nix/blood-portable-cc.nix", "flake.lock")
