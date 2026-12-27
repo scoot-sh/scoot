@@ -32,7 +32,7 @@ PARTS["switcher"] = Part("Switcher", "memory-parts.py", ["switcher"], 10, 40)
 PARTS["text-login"] = Part("Text login", "memory-parts.py", ["login"], 10, 40, before=("unshare", "-r"))
 for key, label in (("launcher", "Launcher"), ("gallery", "Gallery"), ("cards", "Notifications"), ("lock", "Lock"), ("login", "Login screen")):
     PARTS["use-" + key] = Part(label, "app-cost.py", [key], 10, 40, EACH="1")
-for i, scenes in enumerate(("one three rounded faded", "at_125 at_150 at_200 stretched", "turned_90 turned_180 turned_270", "film film_stretched many dragged", "layers_plain", "layers_stretched", "layers_turned")):
+for i, scenes in enumerate(("one three rounded faded", "at_125 at_150 at_200 stretched", "turned_90 turned_180 turned_270", "film film_stretched many dragged", "layers_plain", "layers_stretched", "layers_turned", "one_on_paper three_on_paper")):
     PARTS["frames-%d" % (i + 1)] = Part("A frame, ms", "blend.py", scenes.split(), 10 if i < 4 else 8, 20 if i < 4 else 16)
 
 

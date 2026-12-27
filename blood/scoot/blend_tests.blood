@@ -57,7 +57,7 @@ test "a row made much smaller is not taken for one color by its ends" {
     let (step, start) = walk(0, 64, 8)
     m.fill(src, 8, start, step)
     let got = std.Vec.zeroed_u8(32)
-    lay_mixed(m, m, 0, mut got.slice_mut(0, 32), false)
+    lay_mixed(m, m, 0, mut got.slice_mut(0, 32), false, .None)
     for i in 0u64..8 {
         let v = start + i.to_i64() * step
         let k = (v >> 16).to_u64()
@@ -210,5 +210,75 @@ test "what is drawn band by band is what is drawn at once" {
             assert p.pixels == q.pixels
             scoot.sys.close(fd)
         }
+    }
+}
+
+test "a row laid on a color is what it is over a row of that color" {
+    assert prove.flaw(verify.check(seed: 12, trials: 3000) { mut t =>
+        let n = t.pick(70)
+        let (src, color) = (some_row(mut t, n), some_pixel(mut t))
+        // What was there before is not looked at.
+        let got = some_row(mut t, n)
+        lay(src, mut got.slice_mut(0, n * 4), .Some(color))
+        let same = true
+        for i in 0..n { same = same && std.bytes.load_u32_le(got, i * 4) == over(std.bytes.load_u32_le(src, i * 4), color) }
+        same
+    }) == ""
+}
+
+test "the lowest window is laid on the ground as if that had been painted first" {
+    provide { std.os.Libc, scoot.sys.Sys } {
+        let t = std.tape.fresh(6)
+        let why = ""
+        let bare: u64 = 0
+        // night: for round in 0..3000 {
+        for round in 0..300 {
+            let w = scoot.world.World.new(120, 90)
+            w.art.masks.push(scoot.corner.Mask.new(9, 0, .Circular))
+            let (p, q) = (Painter.new(120, 90), Painter.new(120, 90))
+            p.frame = some_row(mut t, 120 * 90)
+            q.frame = p.frame.clone()
+            p.plan.ground = if t.pick(3) == 0 { some_pixel(mut t) } else { 0xff000000 | t.pick(1 << 24).to_u32() }
+            q.plan.ground = p.plan.ground
+            p.near = 120 * 4 * (1 + t.pick(100).to_i64())
+            p.deep = p.plan.deep()
+            q.deep = p.deep
+            // Nothing is laid bare over this one, which looks like the ground.
+            let all = scoot.world.Rect.sized(0, 0, 120, 90)
+            for y in 0i64..90 { for x in 0i64..120 { std.bytes.store_u32_le_slice(mut q.frame, ((y * 120 + x) * 4).to_u64(), p.plan.ground) } }
+            q.plan.pieces.push(scoot.world.Piece { key: 99, whole: all, seen: all, color: 0, alpha: true })
+            let pixels = some_row(mut t, 60 * 60)
+            let fd = scoot.sys.Sys.memfd_create(c"bare", 1)?
+            let _ = std.os.Libc.write(fd, pixels)?
+            for i in 0..1 + t.pick(3) {
+                let whole = scoot.world.Rect.sized(t.pick(30).to_i64() - 10, t.pick(30).to_i64() - 10, 50 + t.pick(90).to_i64(), 30 + t.pick(90).to_i64())
+                let seen = whole.both(all)
+                let worn = t.pick(3) == 0
+                let one_for_one = t.pick(3) == 0
+                let from = scoot.world.Rect.sized(0, 0, if one_for_one { std.num.min(whole.width(), 60) } else { 60 }, if one_for_one { std.num.min(whole.height(), 60) } else { 60 })
+                let piece = scoot.world.Piece { key: i + 1, whole, seen, spot: scoot.world.Spot { client: 0, surface: 0 }, fd, size: pixels.len().to_i64(), stride: 240, width: 60, height: 60, from, transform: if t.bool() { t.pick(8).to_i32() } else { 0 }, alpha: worn || t.bool(), weight: if worn { t.pick(255).to_u32() } else { 255 } }
+                if t.bool() { piece.round = scoot.corner.Round { clip: whole, radius: 9, edge: if t.bool() { .Mixed } else { .Stair } } }
+                p.plan.pieces.push(piece)
+                q.plan.pieces.push(piece)
+            }
+            let r = scoot.world.Rect.sized(t.pick(40).to_i64(), t.pick(40).to_i64(), 1 + t.pick(80).to_i64(), 1 + t.pick(50).to_i64())
+            // Often all of the lowest one, with its corners.
+            if t.bool() { r = p.plan.pieces[0].seen }
+            if p.plan.pieces[0].lies_bare(r) { bare += 1 }
+            p.redraw_all(mut w, r)
+            // The pointer is drawn next, over what is there.
+            assert p.bare is .None
+            // Both map at the same place.
+            p.close()
+            q.redraw_all(mut w, r)
+            q.close()
+            for y in r.y0..r.y1 { for x in r.x0..r.x1 {
+                let at = ((y * 120 + x) * 4).to_u64()
+                if std.bytes.load_u32_le(p.frame, at) != std.bytes.load_u32_le(q.frame, at) && why.is_empty() { why = "round ${round}, pixel ${x}, ${y}" }
+            } }
+            scoot.sys.close(fd)
+        }
+        assert why == ""
+        assert bare > 60
     }
 }

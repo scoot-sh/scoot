@@ -635,6 +635,77 @@ if at[0] < 0 || at[7] >= most {
 if at[0] < 0 || at[7] > most {
 >>>>
 
+<<<< scoot/blend.blood  # blend-larger-right
+fours(src, from + 1, half + 1)
+====
+fours(src, from + 1, half)
+>>>>
+
+<<<< scoot/blend.blood  # blend-larger-end
+from >= 0 && from + 8 <= most {
+====
+from >= 0 && from + 7 <= most {
+>>>>
+
+<<<< scoot/blend.blood  # blend-larger-step
+if step <= 65536 && from
+====
+if step <= 98304 && from
+>>>>
+
+<<<< scoot/blend.blood  # bare-kept
+if known && two == last && (std
+====
+if known && (std
+>>>>
+
+<<<< scoot/blend.blood  # bare-kept-end
+^ two) | (std.bytes.load_u64_le(a, 24) ^ two) == 0
+        if known {
+====
+^ two) == 0
+        if known {
+>>>>
+
+<<<< scoot/blend.blood  # bare-clear
+else if bare { std.simd.u8x32.store(over8(s, under), mut dst, i) } else if c != 0
+====
+else if c != 0
+>>>>
+
+<<<< scoot/wear.blood  # bare-part
+p.flat is .None && p.seen.covers(r)
+====
+p.flat is .None && !p.seen.both(r).is_empty()
+>>>>
+
+<<<< scoot/paint.blood  # bare-corners
+        if k > 0 {
+            for rows
+====
+        if k > 99 {
+            for rows
+>>>>
+
+<<<< scoot/paint.blood  # bare-low-corners
+y0: std.num.max(r.y0, c.y1 - k), ..r }] {
+====
+y0: std.num.max(r.y0, c.y1), ..r }] {
+>>>>
+
+<<<< scoot/paint.blood  # bare-second
+if on_ground == .Some(i) { .Some
+====
+if on_ground is .Some(_) { .Some
+>>>>
+
+<<<< scoot/paint.blood  # bare-stays
+        p.bare = .None
+        if told
+====
+        if told
+>>>>
+
 <<<< scoot/blend.blood  # blend-back
 if back { one.len() - 8 - i } else { i }
 ====
