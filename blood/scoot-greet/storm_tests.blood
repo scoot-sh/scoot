@@ -109,6 +109,7 @@ priv fn rig(k: Kind, dir: str, path: str, move c: scootui.pretend.Compositor, en
     let roster = provide { std.sys.Env.Overlay(machine) } { Roster.load(s, mut notes) }
     let (hidden, _) = secret.line.Line.secret()
     let g = Greeter.new(move s, worn(LOOKS[k.look])?, move roster, move shell, move hidden, path)
+    g.home.by.asks = []
     for i in 0..g.shell.outputs.len() { g.cover(g.shell.outputs[i].id) }
     g.shell.flush()?
     c.obey()

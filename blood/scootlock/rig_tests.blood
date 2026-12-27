@@ -53,6 +53,7 @@ fn rig(look: str, wanted: str, move c: scootui.pretend.Compositor, ends: (i32, i
     let (line, _) = secret.line.Line.secret()
     let l = Locker.new(move shell, move judge, move line, "ada", "Ada Lovelace")
     l.covers.wanted = wanted.clone()
+    l.home.by.asks = []
     l.shut()
     l.shell.flush()?
     c.obey()

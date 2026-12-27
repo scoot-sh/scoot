@@ -1,0 +1,55 @@
+namespace scootkit.tell
+
+test "what is in a file is told by another process, and one that is known is not told again" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("tell") { dir =>
+        let path = "${dir}/f"
+        std.sys.Fs.write(path, b"two\nlines\n")?
+        // Plays the other process: this program is no use for that here.
+        let t = Teller { asks: ["sh", "-c", "printf '7:%s\\n\\n' \"$$2\"; cat \"$$1\"", "sh"] }
+        assert t.fd() == -1 && t.hear() is .None && t.wait(0) is .None
+        t.ask(path, "3")
+        assert t.fd() >= 0
+        assert t.wait(20_000) == .Some(Told { stamp: "7:3", bytes: b"two\nlines\n".to_vec() })
+        assert t.fd() == -1 && t.hear() is .None
+        // What it says is what is in the file.
+        let here = read(look(path, ""))
+        assert here.stamp != "" && here.why == "" && here.bytes == b"two\nlines\n"
+        assert read(look(path, here.stamp)) == Told { stamp: here.stamp.clone() }
+        assert tell([path]) == 2
+    }? }
+}
+
+test "one that hangs is asked nothing more, and is neither waited for nor followed by another" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("tell") { dir =>
+        let t = Teller { asks: ["sh", "-c", "echo >> \"$$1\"; exec sleep 100", "sh"] }
+        let from = std.sys.Clock.now()
+        for _ in 0..3 { t.ask("${dir}/n", ""); assert t.hear() is .None }
+        assert t.wait(300) is .None
+        while (std.sys.Fs.read("${dir}/n") ?? Vec<u8>.new()).is_empty() && std.sys.Clock.now() - from < 20_000_000_000 { std.sys.Clock.sleep(std.time.millis(5)) }
+        assert std.sys.Fs.read("${dir}/n")? == b"\n"
+        assert (std.sys.Clock.now() - from) / 1_000_000 < 40_000
+        t.close()
+        assert t.fd() == -1 && t.hear() is .None
+    }? }
+}
+
+test "what cannot be read says why, and keeps nobody" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("tell") { dir =>
+        for (n, why) in [(MOST, ""), (MOST + 1, "larger than 65536 bytes")] {
+            std.sys.Fs.write("${dir}/f", Vec.filled<u8>(n, 1))?
+            let told = read(look("${dir}/f", ""))
+            assert told.stamp != "" && told.why == why && told.bytes.len() == if why == "" { n } else { 0 }
+        }
+        for path in ["/etc", "/dev/zero", "/proc/self/fd/0"] { assert read(look(path, "")).why != "" || path == "/proc/self/fd/0" }
+        let gone = read(look("${dir}/none", ""))
+        assert gone.stamp == "" && gone.why.contains("No such file")
+        assert read(b"") == read(b"half") && read(b"half").stamp == "" && read(b"half").why != ""
+        // Nobody can be started, or he says too much.
+        for asks in ["/nowhere/at/all", "cat"] {
+            let t = Teller { asks: [asks.clone()] }
+            t.ask("/dev/zero", "")
+            assert t.wait(20_000) is .Some(_) && t.fd() == -1
+        }
+    }? }
+}
+

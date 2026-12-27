@@ -886,3 +886,8 @@ pub fn set_zone(path: str, offset: i32) needs { std.sys.Fs } fails { std.sys.IoE
     std.sys.Fs.write("${path}.next", b)?
     std.sys.Fs.rename("${path}.next", path)?
 }
+
+/// Who reads such a file for a clock, on a disk that does not answer until there is a file
+/// PATH.go beside it.
+pub fn late_reader() -> Vec<str> { ["sh", "-c", "while [ ! -e \"$$1.go\" ]; do sleep .02; done; printf '1\\n\\n'; cat \"$$1\"", "sh"] }
+

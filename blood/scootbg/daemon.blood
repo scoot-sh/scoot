@@ -37,7 +37,7 @@ pub enum Kind_ {
 const FAR_MS: u64 = 500
 
 @derive(Copy, Eq)
-pub enum Who { Wire, Disk, Hour, Slide, Signal, Keeper, Listener, Stalled, Leaving, Listing, Drawing { made: u64, size: Size }, Playing { head: u32 }, Client { i: u64 } }
+pub enum Who { Wire, Disk, Hour, Zone, Slide, Signal, Keeper, Listener, Stalled, Leaving, Listing, Drawing { made: u64, size: Size }, Playing { head: u32 }, Client { i: u64 } }
 
 pub struct Head {
     id: u32
@@ -122,6 +122,8 @@ pub struct Daemon {
     pub section: Option<Section> = .None
     /// Goes off when the hour changes.
     pub clock: i32 = -1
+    /// The zone the hours go by; none until some picture has an hour.
+    pub home: Vec<zone.Zone> = []
     /// The copies for the lock screen and for panels.
     pub folders: Vec<Folder> = []
     pub server: scootkit.control.Server
@@ -167,7 +169,10 @@ pub fn serve(start: Start) needs { std.sys.Random, std.sys.Stdio, std.sys.Clock,
         fail refuse("cannot listen for signals")
     } }
     let signal = if std.sys.Signals.poll_fd(signals) is .Some(fd) { fd.raw_fd() } else { -1 }
-    if start.section is .Some(section) { b.start_with(kept, section) } else if start.restore { b.take_in(kept.wishes, "cannot restore") } else { b.keep_only(kept.wishes) }
+    if start.section is .Some(section) {
+        b.await_zone(section)
+        b.start_with(kept, section)
+    } else if start.restore { b.take_in(kept.wishes, "cannot restore") } else { b.keep_only(kept.wishes) }
     if b.keeper.late { b.leave_room() }
     b.say()
     b.registry = b.d.registry(.Registry)
@@ -180,6 +185,7 @@ pub fn serve(start: Start) needs { std.sys.Random, std.sys.Stdio, std.sys.Clock,
         scootkit.wire.Lost { why } => .Some("lost the connection to the compositor: ${why}")
     }
     b.disks.close()
+    for z in mut b.home { z.close() }
     b.keeper.finish(mut b.words)
     for n in 0..b.heads.len() { b.leave(n) }
     for a in mut b.arts { a.drop(mut b.leaving) }
@@ -210,6 +216,7 @@ pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Fs, std.sys.Random
         if b.disks.waits() && b.disks.bell() >= 0 { turn.on(b.disks.bell(), scootkit.turn.IN, .Disk) }
         if b.disks.waits() && b.disks.bell() < 0 { turn.wake(.Disk, std.sys.Clock.now() + 1_000_000_000) } else { turn.still(.Disk) }
         if b.clock >= 0 { turn.on(b.clock, scootkit.turn.IN, .Hour) }
+        for z in b.home { turn.on(z.by.fd(), scootkit.turn.IN, .Zone) }
         if b.slides is .Some(s) && s.waits == 0 { turn.wake(.Slide, s.due) } else { turn.still(.Slide) }
         for l in b.listings { turn.on(l.child.out, scootkit.turn.IN, .Listing) }
         if b.listings.len() > 0 { turn.wake(.Listing, b.listings.fold(std.u64.MAX, { least, l => std.num.min(least, l.until) })) } else { turn.still(.Listing) }
@@ -237,6 +244,7 @@ pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Fs, std.sys.Random
                 .Keeper => b.keeper.ready(mut b.words)
                 .Disk => b.hear_disks()
                 .Hour => b.hour_came()
+                .Zone => if b.home[0].heard() { b.show_chosen() }
                 // What came just before may have moved the others.
                 .Drawing { made, size } => if b.art(made, size) is .Some(i) {
                     let _ = b.arts[i].ready()

@@ -845,3 +845,33 @@ test "the clock goes by the zone of now, not of when the machine started" {
         }?
     }
 }
+
+test "a zone on a disk that does not answer does not keep the login screen, and is gone by once it is told" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            scootui.pretend.set_zone("${dir}/zone", 19_800)?
+            provide { std.sys.Env.Overlay(house(dir, "", "")?.set("TZ", ":${dir}/nozone")?.set("LC_ALL", "C")?), std.sys.Clock.Test } {
+                let r = up(dir)?
+                // By the clock of this test the next minute is long gone: it would go off at once.
+                std.os.close_quiet(std.os.from_raw(r.g.clock_timer))
+                r.g.clock_timer = -1
+                let first: i64 = scootui.pretend.minutes(r.g.clock.time)
+                std.sys.Fs.rename("${dir}/zone", "${dir}/nozone") ?? ()
+                r.g.home.by.asks = scootui.pretend.late_reader()
+                r.g.rings(false)
+                r.g.rings(false)
+                assert r.g.home.by.fd() >= 0 && scootui.pretend.minutes(r.g.clock.time) - first <= 1
+                std.sys.Fs.write("${dir}/nozone.go", b"") ?? ()
+                let fds = std.os.poll_batch(r.g.home.by.fd(), 1)
+                while r.g.home.by.fd() >= 0 {
+                    let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 20_000) ?? 0
+                    r.go(1)
+                }
+                assert (scootui.pretend.minutes(r.g.clock.time) - 330 - first).rem_floor(1440) <= 1
+                r.close()
+            }
+        }?
+    }
+}
+
+

@@ -1,0 +1,125 @@
+/// What is in a small file that may be on a disk that never answers: another process of
+/// this program reads it and says it on. Nobody waits for that one, and at most one of
+/// them hangs: as long as it does, no other is started.
+namespace scootkit.tell
+
+/// The word that has a program of ours do that; `reach.helped` heeds it.
+pub const WORD: str = "--tell-file"
+/// What is larger is not told.
+const MOST: u64 = 65_536
+/// A stamp and a reason are not longer.
+priv const HEAD: u64 = 512
+
+/// `stamp` is which version of the file it is; "" where there is none, and also where
+/// nobody could look. `why`: it cannot be read.
+@derive(Eq)
+pub struct Told {
+    pub stamp: str = ""
+    pub why: str = ""
+    pub bytes: Vec<u8> = []
+}
+
+pub fn new() -> Teller { Teller {} }
+
+pub struct Teller {
+    /// Who looks. A test may have nobody here, and is then told at once.
+    pub asks: Vec<str> = ["/proc/self/exe", WORD]
+    priv child: scootkit.proc.Child = scootkit.proc.Child {}
+    priv said: Vec<u8> = []
+    priv whole: bool = false
+}
+
+/// Asks what is in `path`; one that is `known` by its stamp need not be told again.
+/// Does nothing while the last question has no answer.
+pub fn Teller.ask(mut t: Teller, path: str, known: str) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if t.child.pid != 0 || t.whole { return }
+    t.said.clear()
+    if t.asks.is_empty() {
+        t.said = look(path, known)
+        t.whole = true
+        return
+    }
+    let argv = t.asks.clone()
+    argv.push(path.clone())
+    argv.push(known.clone())
+    t.child = scootkit.proc.start(argv, [], true) catch { std.os.Errno { .. } => scootkit.proc.Child {} }
+    t.whole = t.child.pid == 0
+}
+
+/// Readable when there is more of the answer; -1 while nothing is asked.
+pub fn Teller.fd(t: Teller) -> i32 { t.child.out }
+
+/// The answer, once all of it is there.
+pub fn Teller.hear(mut t: Teller) -> Option<Told> needs { std.os.Libc, scootkit.sys.Sys } {
+    let part: [u8; 4096] = [0; 4096]
+    while !t.whole && t.child.pid != 0 {
+        let got: i64 = try { std.os.Libc.read(t.child.out, mut part)? } catch {
+            std.os.Errno { code } if code == std.os.EINTR => continue
+            std.os.Errno { code } if code == std.os.EAGAIN => return .None
+            std.os.Errno { .. } => 0
+        }
+        t.said.push_bytes(part[0..std.num.max(got, 0).to_u64()])
+        // Its end is where it ended, so to wait for that takes no time.
+        if got <= 0 || t.said.len() > HEAD + MOST {
+            t.child.kill()
+            t.whole = true
+        }
+    }
+    if !t.whole { return .None }
+    t.whole = false
+    .Some(read(t.said))
+}
+
+/// The same for one who has nothing else to do yet, but no longer than `ms`.
+pub fn Teller.wait(mut t: Teller, ms: u64) -> Option<Told> needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+    let until = std.sys.Clock.now() + ms * 1_000_000
+    loop {
+        if t.hear() is .Some(told) { return .Some(told) }
+        let now = std.sys.Clock.now()
+        if t.child.out < 0 || now >= until { return .None }
+        let fds = std.os.poll_batch(t.child.out, 1)
+        let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), ((until - now) / 1_000_000 + 1).to_i32()) ?? 0
+    }
+}
+
+/// Lets go of it. One that hangs cannot be ended, and is not waited for.
+pub fn Teller.close(mut t: Teller) needs { std.os.Libc, scootkit.sys.Sys } { t.child.dismiss(mut []) }
+
+priv fn read(said: [u8]) -> Told {
+    let ends: Vec<u64> = []
+    for i in 0..said.len() { if said[i] == '\n' && ends.len() < 2 { ends.push(i) } }
+    // Nobody could look, or broke off.
+    if ends.len() < 2 { return Told { why: "nobody can read it" } }
+    Told { stamp: std.text.from_utf8_lossy(said[0..ends[0]]), why: std.text.from_utf8_lossy(said[ends[0] + 1..ends[1]]), bytes: said[ends[1] + 1..].to_vec() }
+}
+
+/// What the other process does.
+pub fn tell(args: [str]) -> u8 needs { std.os.Libc } {
+    if args.len() < 2 { return 2 }
+    std.os.write_raw_all(1, look(args[0], args[1])) catch { std.os.Errno { .. } => return 1 }
+    0
+}
+
+/// The stamp, the reason, and what is in the file. Of a `known` one the stamp alone.
+/// Never waits for a pipe, nor reads without end.
+priv fn look(path: str, known: str) -> Vec<u8> needs { std.os.Libc } {
+    let out: Vec<u8> = []
+    let s = try { std.sys.stat_meta(std.os.stat_bytes(std.bytes.of_str(path))?) } catch { std.os.Errno { code } => {
+        out.push_str("\n${std.os.Errno.message(std.os.Errno { code })}\n")
+        return out
+    } }
+    let stamp = "${s.dev}:${s.inode}:${s.modified.ns}:${s.len}"
+    let bytes: Vec<u8> = []
+    let why = if stamp == known { "" } else if s.kind != .File { "not a regular file" } else if s.len > MOST { "larger than ${MOST} bytes" } else { try {
+        let fd = std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0)?
+        defer std.os.close_quiet(move fd)
+        while bytes.len() <= MOST && bytes.read_from_fd_upto(fd, 4096)? > 0 {}
+        ""
+    } catch { std.os.Errno { code } => std.os.Errno.message(std.os.Errno { code }) } }
+    // It grew since.
+    if bytes.len() > MOST { why = "larger than ${MOST} bytes" }
+    out.push_str("${stamp}\n${why}\n")
+    if why == "" { out.push_bytes(bytes) }
+    out
+}
+

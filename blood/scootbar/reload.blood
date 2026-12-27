@@ -55,6 +55,8 @@ pub fn check(options: Options) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, s
     tell(fresh.notes)
     let modules = scootbar.modules.Modules.new(-1)
     modules.open(fresh.config, mut disks.reach)
+    modules.await_zone(FAR_MS, fresh.config)
+    modules.home.close()
     let draws = modules.placed.len() > 0
     modules.close()
     if blind != "" && draws { fail Stopped { why: blind } }

@@ -6,32 +6,26 @@
 namespace zone
 
 const LOCALTIME: str = "/etc/localtime"
-const MAX_FILE: u64 = 65_536
-
-/// Which version of the file was read.
-@derive(Copy, Eq)
-priv struct Seen {
-    device: u64
-    inode: u64
-    modified: i64
-    size: u64
-}
 
 pub struct Zone {
     /// Where the zone is from; empty when that is no file.
     priv file: str
     /// What to take it for if the file will not do; empty for none.
     priv rule: str
-    priv seen: Option<Seen> = .None
+    /// Which version of the file was read; "" for none.
+    priv seen: str = ""
     priv zone: time.TimeZone
     pub problem: str = ""
+    /// Who reads the file: its disk may never answer, and nobody here waits for that.
+    pub by: scootkit.tell.Teller = scootkit.tell.new()
 }
 
-/// The zone this process was told to use.
-pub fn Zone.open() -> Zone needs { std.sys.Env, std.sys.Fs } {
+/// The zone this process was told to use: UTC until its file was `ask`ed for and `heard`.
+pub fn Zone.here() -> Zone needs { std.sys.Env } {
     let named: Option<str> = try { .Some(std.os.env("TZ")?) } catch { std.NotFound { .. } => .None }
     let z = resolve(named, std.os.env("TZDIR") ?? "")
-    reread(mut z)
+    // A rule of its own is known without a file.
+    if z.file == "" { z.take(scootkit.tell.Told {}) }
     z
 }
 
@@ -44,57 +38,42 @@ priv fn resolve(named: Option<str>, dir: str) -> Zone {
     Zone { file, rule, zone: utc }
 }
 
-priv fn look(file: str) -> Option<Seen> needs { std.sys.Fs } {
-    let s = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(file))? } catch { std.sys.IoError { .. } => return .None }
-    .Some(Seen { device: s.dev, inode: s.inode, modified: s.modified.ns, size: s.len })
-}
+/// Asks whether it is another by now. `by.fd()` is readable when `heard` has more to hear.
+pub fn Zone.ask(mut z: Zone) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } { if z.file != "" { z.by.ask(z.file, z.seen) } }
 
-/// Reads the zone again if its file is another by now: one system call when it
-/// is not. A file that went leaves the zone as it was. True if it was read.
-pub fn Zone.refresh(mut z: Zone) -> bool needs { std.sys.Fs } {
-    if z.file == "" { return false }
-    let now = look(z.file)
-    if now is .None || now == z.seen { return false }
-    reread(mut z)
+/// Hears the answer. True if the zone was read again. A file that went leaves it as it was.
+pub fn Zone.heard(mut z: Zone) -> bool needs { std.os.Libc, scootkit.sys.Sys } { if z.by.hear() is .Some(told) { z.learn(told) } else { false } }
+
+/// The same for one who has nothing else to do yet, but no longer than `ms`.
+pub fn Zone.wait(mut z: Zone, ms: u64) -> bool needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } { if z.by.wait(ms) is .Some(told) { z.learn(told) } else { false } }
+
+pub fn Zone.close(mut z: Zone) needs { std.os.Libc, scootkit.sys.Sys } { z.by.close() }
+
+priv fn Zone.learn(mut z: Zone, told: scootkit.tell.Told) -> bool {
+    // Nothing was ever read: then that is worth a word.
+    if told.stamp == z.seen && told.stamp != "" || told.stamp == "" && (z.seen != "" || z.problem != "") { return false }
+    z.take(told)
     true
 }
 
-priv fn reread(mut z: Zone) needs { std.sys.Fs } {
+priv fn Zone.take(mut z: Zone, told: scootkit.tell.Told) {
     z.problem = ""
     z.zone = time.TimeZone.utc()
     if z.file == "" { return }
-    z.seen = look(z.file)
-    let why = ""
-    let read: Option<time.TimeZone> = try {
-        .Some(time.TimeZone.parse(contents(z.file)?)?)
-    } catch {
-        Unreadable { why: said } => {
-            why = said
-            .None
-        }
-        time.TzError { kind, .. } => {
-            why = "it is no zone (${kind})"
-            .None
-        }
-    }
+    z.seen = told.stamp.clone()
+    let why = told.why.clone()
+    let read: Option<time.TimeZone> = if why != "" { .None } else { try { .Some(time.TimeZone.parse(told.bytes)?) } catch { time.TzError { kind, .. } => {
+        why = "it is no zone (${kind})"
+        .None
+    } } }
     if read is .None && z.rule != "" { read = parse_rule(z.rule) }
     if read is .Some(zone) {
         z.zone = zone.clone()
         return
     }
     // A machine without zone files still knows what UTC is.
-    if z.seen is .None && (z.rule == "" || is_utc(z.rule)) { return }
+    if z.seen == "" && (z.rule == "" || is_utc(z.rule)) { return }
     z.problem = "cannot read the time zone ${z.file}: ${why}; showing UTC"
-}
-
-priv struct Unreadable { why: str }
-
-/// A regular file's bytes: never waits for a pipe, nor reads without end.
-priv fn contents(file: str) -> Vec<u8> needs { std.sys.Fs } fails { Unreadable } {
-    let stat = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(file))? } catch { std.sys.IoError { kind, .. } => fail Unreadable { why: "${kind}" } }
-    if stat.kind != .File { fail Unreadable { why: "not a regular file" } }
-    if stat.len > MAX_FILE { fail Unreadable { why: "larger than ${MAX_FILE} bytes" } }
-    try { std.sys.Fs.read(file)? } catch { std.sys.IoError { kind, .. } => fail Unreadable { why: "${kind}" } }
 }
 
 priv fn is_utc(name: str) -> bool {
@@ -146,3 +125,4 @@ pub fn Zone.reach(z: Zone, day: i64, minute: u32) -> i64 {
         }
     }
 }
+

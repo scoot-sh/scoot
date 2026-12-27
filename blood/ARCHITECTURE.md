@@ -19,8 +19,9 @@ An arrow is "is built on". There is no circle, and an edit reaches only what sta
     shared     scootui    -> scoot-svg, scoot-look, scoot-secret, scootkit    surfaces, keyboard, drawing with fonts
                scoot-secret -> scootkit                                   what stands beside a password
                scootkit   -> scoot-common                                 Wayland's client side, the loop, processes, shapes
+               scoot-zone -> scootkit                                     the time zone, read by a process of its own
                scoot-ipc, scoot-look, scoot-core, scoot-cursor -> scoot-common
-    alone      scoot-common, scoot-dbus, scoot-xwm, scoot-gl, scoot-svg, scoot-zone
+    alone      scoot-common, scoot-dbus, scoot-xwm, scoot-gl, scoot-svg
     tools      scoot-protocols (writes scoot/protocol from XML), scoot-prove (for tests)
 
 - **`scoot-common` is pure functions**, so whoever uses it grants no C calls. What two packages need goes there, or

@@ -1,38 +1,87 @@
-# The time zone may be another while a program runs.
+# The time zone may be another while a program runs, and its file on a disk that never answers.
 
 <<<< scootlock/lock.blood  # the lock's clock stays in the zone it began in
-    let _ = l.home.refresh()
+    l.home.ask()
+    let _ = l.home.heard()
 ====
 
 >>>>
 
 <<<< scoot-greet/greeter.blood  # the login screen's clock stays in the zone it began in
-    let _ = g.home.refresh()
+    g.home.ask()
+    let _ = g.home.heard()
 ====
 
 >>>>
 
 <<<< scootnotify/daemon.blood  # quiet hours stay in the zone they began in
-        if Zone.renew() {
+    if Zone.heard() {
 ====
-        if false {
+    if false {
 >>>>
 
 <<<< scootnotify/daemon.blood  # what the zone moved is not worked out again
-            h.s.quiet.moved()
-            // The times
+        h.s.quiet.moved()
+        // The times
 ====
-            // The times
+        // The times
 >>>>
 
-<<<< scootnotify/daemon.blood  # the zone's file is looked at in every turn, so for every picture
-    if t.at >= h.zoned + ZONE_EVERY {
+<<<< scootnotify/daemon.blood  # every turn, so every picture, asks for the zone's file
+t.at >= (h.zoned ?? 0) + ZONE_EVERY {
 ====
-    if true {
+true {
 >>>>
 
 <<<< scootbg/hours.blood  # the hour of the wallpaper is Greenwich's
-{ t => home.at(t).offset_secs.to_i64() }
+{ t => b.home[0].at(t).offset_secs.to_i64() }
 ====
 { _ => 0 }
 >>>>
+
+<<<< scootlock/lock.blood  # the clock waits for a zone that does not come
+    let _ = l.home.heard()
+====
+    let _ = l.home.wait(100_000)
+>>>>
+
+<<<< scootlock/lock.blood  # a zone that comes late shows with the next minute only
+.Zone => if l.home.heard() { l.read_clock() }
+====
+.Zone => { let _ = l.home.heard() }
+>>>>
+
+<<<< scootkit/tell.blood  # each minute another process hangs
+if t.child.pid != 0 || t.whole { return }
+====
+if t.whole { return }
+>>>>
+
+<<<< scoot-greet/greeter.blood  # nobody hears the zone of the login screen
+    g.turn.on(g.home.by.fd(), scootkit.turn.IN, .Zone)
+====
+>>>>
+
+<<<< scootnotify/daemon.blood  # nobody hears the zone of the notifications
+    turn.on(Zone.fd(), scootkit.turn.IN, .Zone)
+====
+>>>>
+
+<<<< scootbar/modules.blood  # nobody hears the zone of the bar
+    waits.on(m.home.by.fd(), read, .Module(.Zone))
+====
+>>>>
+
+<<<< scootbg/hours.blood  # the zone is asked for once
+        b.home[0].ask()
+        let _ = b.home[0].heard()
+====
+        let _ = b.home[0].heard()
+>>>>
+
+<<<< scootbg/hours.blood  # a start shows the picture of UTC's hour first
+    let _ = b.home[0].wait(FAR_MS)
+====
+>>>>
+
+

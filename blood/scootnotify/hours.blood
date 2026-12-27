@@ -5,8 +5,12 @@ namespace scootnotify
 /// How far the wall clock is ahead of UTC, in seconds.
 pub service Zone {
     fn offset(at: i64) -> i64;
-    /// Looks whether it is another zone by now, and goes by that. True if it is.
-    fn renew() -> bool { false }
+    /// Asks whether it is another zone by now.
+    fn ask() {}
+    /// Goes by the answer, once it is there. True if it is another.
+    fn heard() -> bool { false }
+    /// Readable when there is more of the answer; -1 while there is no question.
+    fn fd() -> i32 { -1 }
 }
 
 priv const DAY: i64 = 86_400
