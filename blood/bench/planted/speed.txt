@@ -200,8 +200,36 @@ if many &&
 >>>>
 
 <<<< scootlaunch/files.blood  # kept-too-soon
- && mark.settled(began)
+ && mark.settled(began, near.exact)
 ====
+>>>>
+
+<<<< scootlaunch/files.blood  # kept-any-disk
+is .Some(_) }
+====
+is .Some(_) || true }
+>>>>
+
+<<<< scootlaunch/kept.blood  # kept-whole-seconds
+m.changed % 1_000_000 != 0 && 
+====
+>>>>
+
+<<<< scootlaunch/kept.blood  # kept-same-tick
+m.modified < began && m.changed < began }
+====
+m.modified <= began && m.changed <= began }
+>>>>
+
+<<<< scootlaunch/kept.blood  # kept-young-for-good
+ || !was.old(read) && (k.began < read || was.old(k.began))
+====
+>>>>
+
+<<<< scootlaunch/kept.blood  # kept-clock-back
+(k.began < read || was.old(k.began))
+====
+was.old(k.began)
 >>>>
 
 <<<< scootlaunch/files.blood  # kept-about
@@ -222,9 +250,9 @@ changed: 0 }
 >>>>
 
 <<<< scootlaunch/kept.blood  # kept-mark
-if was != mark { return .None }
+if was != mark ||
 ====
-if was.size != mark.size { return .None }
+if was.size != mark.size ||
 >>>>
 
 <<<< scootlaunch/kept.blood  # kept-hash

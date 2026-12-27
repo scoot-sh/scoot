@@ -17,6 +17,8 @@ pub shareable extern service Sys {
     fn mmap(at: u64, n: std.ffi.CSize, prot: i32, flags: i32, fd: i32, offset: i64) -> std.ffi.MutPtr<u8> = "mmap"
     fn munmap(at: u64, n: std.ffi.CSize) -> i32 = "munmap"
     fn madvise(at: u64, n: std.ffi.CSize, advice: i32) -> i32 = "madvise"
+    fn fstatfs(fd: i32, @ptr mut out: [u8]) -> i32 fails { std.os.Errno } = "fstatfs"
+    fn clock_gettime(clock: i32, @ptr mut out: [u8]) -> i32 fails { std.os.Errno } = "clock_gettime"
     fn fstatvfs(fd: i32, @ptr mut out: [u8]) -> i32 fails { std.os.Errno } = "fstatvfs"
     fn memcpy(to: u64, data: [u8]) -> u64 = "memcpy"
     fn recv(fd: i32, mut into: [u8], flags: i32) -> i64 fails { std.os.Errno } = "recv"
@@ -58,6 +60,8 @@ pub shareable extern service Sys {
     fn beginner() -> std.ffi.CFn<fn(u64) -> i32>
     fn getppid() -> i32 = "getppid"
     fn getauxval(what: u64) -> u64 = "getauxval"
+    /// `path` ends in a NUL.
+    fn openat(folder: i32, @ptr path: [u8], flags: i32) -> i32 fails { std.os.Errno } = "openat"
     /// `path` ends in a NUL. A libc has no name for it yet, but every machine the same number: 437.
     fn openat2(number: i64, folder: i64, @ptr path: [u8], @ptr how: [u8], size: u64) -> i64 fails { std.os.Errno } = "syscall"
     fn pidfd_open(pid: i32, flags: u32) -> i32 fails { std.os.Errno } = "pidfd_open"

@@ -19,9 +19,44 @@ priv fn whole(e: scootlaunch.entry.Entry) -> str {
     "${std.text.from_utf8_lossy(out)} ${e.workdir} ${e.window}"
 }
 
+/// When every file of the tests is old.
+priv const LATE: i64 = 1 << 61
+priv const READ: i64 = 1_700_000_000_123_456_789
+
+test "what was read of a young file holds until it is old, and is then read again" {
+    let (tick, read) = (scootlaunch.kept.TICK_NS, READ)
+    let young = changed_at(read - 5)
+    assert held(young, read) && held(young, read + tick - 5)
+    assert !held(young, read + tick - 4) && !held(young, read + 9 * tick)
+    // The clock was set back: nobody knows how old it is.
+    assert !held(young, read - 1)
+    // One that was old when it was read holds for good.
+    assert held(changed_at(read - tick - 1), read + 9 * tick) && held(changed_at(read - tick - 1), read - 1)
+    assert !held(changed_at(read - tick), read + 9 * tick)
+    // Whether it may be kept at all.
+    assert young.settled(read, true) && !young.settled(read, false) && !changed_at(read).settled(read, true)
+    let copied = changed_at(read - 5)
+    copied.modified = read
+    assert !copied.settled(read, true)
+    let whole_seconds = changed_at(1_700_000_000_000_000_000)
+    assert !whole_seconds.settled(read, true) && whole_seconds.settled(read + tick, false)
+}
+
+priv fn changed_at(ns: i64) -> scootlaunch.kept.Mark { scootlaunch.kept.Mark { inode: 1, changed: ns } }
+
+/// Whether what was kept of such a file at `READ` is still used at `now`.
+priv fn held(m: scootlaunch.kept.Mark, now: i64) -> bool {
+    let e = scootlaunch.entry.Entry { id: "i", name: "a", path: "/a.desktop" }
+    let k = scootlaunch.kept.Kept.of([], "x", READ)
+    k.keep(m, e)
+    let .Some(bytes) = k.bytes() else { return false }
+    let next = scootlaunch.kept.Kept.of(move bytes, "x", now)
+    next.find(e.path, m, "i") is .Some(_)
+}
+
 test "an entry that was kept is the same, and only for its file and mark" {
     assert prove.flaw(verify.check(seed: 3, trials: 300) { mut t =>
-        let first = scootlaunch.kept.Kept.of([], "x")
+        let first = scootlaunch.kept.Kept.of([], "x", LATE)
         let all: Vec<(scootlaunch.kept.Mark, scootlaunch.entry.Entry)> = []
         for i in 0..1 + t.pick(5) {
             let m = scootlaunch.kept.Mark { dev: t.pick(3), inode: t.pick(1 << 40), size: t.pick(9), modified: 0 - t.pick(1 << 40).to_i64(), changed: t.pick(1 << 60).to_i64() }
@@ -30,13 +65,13 @@ test "an entry that was kept is the same, and only for its file and mark" {
             all.push((m, move e))
         }
         let .Some(bytes) = first.bytes() else { assert false }
-        let again = scootlaunch.kept.Kept.of(bytes.clone(), "x")
+        let again = scootlaunch.kept.Kept.of(bytes.clone(), "x", LATE)
         // One is new, and what was found is kept once more.
-        let third = scootlaunch.kept.Kept.of(bytes.clone(), "x")
+        let third = scootlaunch.kept.Kept.of(bytes.clone(), "x", LATE)
         for a in all { assert third.find(a.1.path, a.0, "i") is .Some(_) }
         third.keep(all[0].0, any_entry(mut t, "/b"))
         let .Some(more) = third.bytes() else { assert false }
-        let fourth = scootlaunch.kept.Kept.of(move more, "x")
+        let fourth = scootlaunch.kept.Kept.of(move more, "x", LATE)
         for a in all { assert fourth.find(a.1.path, a.0, "i") is .Some(_) }
         assert fourth.find("/b", all[0].0, "i") is .Some(_)
         // Some of the files went, and one changed.
@@ -59,7 +94,7 @@ test "an entry that was kept is the same, and only for its file and mark" {
         let at = t.pick(bad.len())
         bad[at] = bad[at] ^ (1 + t.pick(255)).to_u8()
         if t.pick(2) == 0 { bad.truncate(at) }
-        let (broken, other) = (scootlaunch.kept.Kept.of(move bad, "x"), scootlaunch.kept.Kept.of(move bytes, "y"))
+        let (broken, other) = (scootlaunch.kept.Kept.of(move bad, "x", LATE), scootlaunch.kept.Kept.of(move bytes, "y", LATE))
         assert broken.find(all[0].1.path, all[0].0, "i") is .None
         assert other.find(all[0].1.path, all[0].0, "i") is .None
         true
@@ -76,11 +111,24 @@ priv fn seen(p: Places, began: i64) -> str needs { std.os.Libc, scootkit.sys.Sys
     out
 }
 
+priv fn exact(path: str) -> bool needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let near = Near {}
+    let fd = std.os.open(path, std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?
+    defer std.os.close_quiet(move fd)
+    near.ask(fd, 1)
+    near.exact
+}
+
+test "only the times of a disk of this machine are taken for exact" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { assert !exact("/proc/version")? && exact("/dev")? }
+}
+
 test "a start that has something kept finds what one without it finds" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         std.r#test.with_temp_dir("launch") { d =>
             let apps = "${d}/applications"
             std.sys.Fs.create_dir(apps)?
+            let early = stamp()
             for i in 0..scootlaunch.kept.WORTH + 20 { put("${apps}/${i}.desktop", "Name ${i}")? }
             std.sys.Fs.write("${apps}/hangs.desktop", std.bytes.of_str("[Desktop Entry]\nType=Application\nName=Hangs\nExec=x\nTryExec=${d}/tool\n"))?
             // One command that only a lenient reading takes, and one of which it tells something.
@@ -94,13 +142,22 @@ test "a start that has something kept finds what one without it finds" {
             p.taste.lenient = true
             let file = "${d}/cache/scootlaunch/entries"
             // Just made: any of them may change yet without a sign of it.
-            let now = std.sys.Clock.wall().ns
-            assert seen(p, now) == seen(bare, now)
+            assert early > 0 && seen(p, early) == seen(bare, early)
             assert !there(file)
+            // The clock of the files went on, and all that is told by its mark is kept.
+            let now = stamp()
+            while stamp() == now {}
+            now = stamp()
+            assert seen(p, now) == seen(bare, now)
+            // Only a disk that this cannot be said of keeps nothing yet.
+            let young = if exact(apps)? { std.sys.Fs.read(file)? } else { [] }
+            assert there(file) == (young.len() > 20_000)
+            assert seen(p, now) == seen(bare, now) && (young.len() == 0 || std.sys.Fs.read(file)? == young)
             let later = now + 60_000_000_000
             assert seen(p, later) == seen(bare, later)
-            let size = std.sys.Fs.stat(file)?.len
-            assert size > 20_000
+            // All were read again, now that they are old.
+            let old = std.sys.Fs.read(file)?
+            assert old.len() > 20_000 && old != young && (young.len() == 0 || old.len() == young.len())
             let before = seen(p, later)
             assert before == seen(bare, later) && !before.contains("\"hidden\":\"TryExec\"")
             // An edit of the same length that hides its time, one that went, one that came.
