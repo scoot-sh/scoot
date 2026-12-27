@@ -966,6 +966,9 @@
             nativeBuildInputs = [
               (pkgs.callPackage ./nix/blood.nix { })
               bloodtest.packages.${pkgs.stdenv.hostPlatform.system}.default
+              # Its sha256sum uses the processor's own instructions, the
+              # shell's plain one does not: a third of `blood-build`'s time.
+              pkgs.coreutils-full
             ];
             SCOOT_TEST_FONTS = (bloodApps pkgs).testFonts;
             # /tmp, as a socket's path has 107 bytes at most: nix develop's own

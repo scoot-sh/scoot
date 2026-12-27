@@ -22,11 +22,13 @@
 set -euo pipefail
 case ${1-} in -h | --help) sed -n '2,23s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
 quick=; [ "${1-}" != --quick ] || { quick=1; shift; }
-trim=$(cd "$(dirname "$0")" && pwd)/blood-trim self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
-cd "$(dirname "$0")/../blood"
+here=$(cd "$(dirname "$0")" && pwd)
+trim=$here/blood-trim self=$here/${0##*/}
+cd "$here/../blood"
 to=${BLOOD_DB:-$("$trim" --where)}/$([ -n "$quick" ] && echo quick || echo programs)
 bin=${BLOOD_PROGRAMS:-$to/bin}
-mkdir -p "$bin" "$to/log"
+made=$to/made lock=$to/made.lock now=$to/made.$$
+mkdir -p "$bin" "$to/log" "$made"
 
 # The table of the package: a name, where it starts, and how it is optimized.
 table() {
@@ -63,21 +65,22 @@ packages=${BLOOD_PKG_CACHE:-${BLOOD_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/b
 # All but the sources: this script, the compiler, the C compiler and linker, the C
 # libraries, the variables that they read and the files those name, the downloaded packages.
 how() {
-    local p d name tools=() libs=()
+    local p d name tools=()
     pwd -P
     uname -sm
     $sum "$self" "$trim"
-    for name in blood clang cc gcc lld ld ld.lld ld.gold ld.mold mold ar llvm-ar; do
-        p=$(command -v "$name") || continue
-        tools+=("$p")
-    done
+    while IFS= read -r p; do tools+=("$p"); done < <(command -v blood clang cc gcc lld ld ld.lld ld.gold ld.mold mold ar llvm-ar)
     readlink -f "${tools[@]}"
     ls -lniL "${tools[@]}"
     env | LC_ALL=C sort | grep -E '^(BLOOD_|NIX_[A-Z_]*FLAGS|[A-Z]*FLAGS=|PATH=|CC=|CXX=|LD=|AR=|[A-Z_]*LIBRARY_PATH=|[A-Z_]*INCLUDE_PATH=|CPATH=|LD_[A-Z_]*=|SDKROOT=|MACOSX_DEPLOYMENT_TARGET=|SOURCE_DATE_EPOCH=|PKG_CONFIG)' | grep -vE '^BLOOD_(DB|PROGRAMS)='
-    env | sed -n 's/^BLOOD_[A-Z_]*=\(\/.*\)$/\1/p' | LC_ALL=C sort | while IFS= read -r p; do
+    for name in "${!BLOOD_@}"; do
+        p=${!name}
+        [[ $p == /* ]] || continue
         if [ -f "$p" ]; then $sum "$p"; elif [ -d "$p" ] && [ "$p" != "$packages" ] && [ "$p" != "$bin" ] && [ "$p" != "${BLOOD_DB-}" ]; then ls -lniL "$p"; fi
     done
-    local names_of_libs
+}
+c_libraries() {
+    local d name names_of_libs libs=()
     names_of_libs=$(sed -n 's/.*[^a-z_]libs: \[\([^]]*\)\].*/\1/p' ./*/package.blood | tr -d '",')
     for d in ${LIBRARY_PATH//:/ } /lib /lib64 /usr/lib /usr/lib64 /usr/lib/*-linux-gnu /usr/local/lib /opt/homebrew/lib; do
         for name in c m $names_of_libs; do libs+=("$d/lib$name."*); done
@@ -95,10 +98,10 @@ downloads() {
 # blood/ that belongs to no package. bench/ is not in any program. Nothing is written for a
 # program whose package takes something in a way that this does not understand.
 lists() {
-    rm -rf "$1"
-    mkdir -p "$1"
+    [ ! -e "$1" ] || rm -rf "$1"
+    mkdir "$1"
     # Side by side, and in this order. Each says that it came to its end.
-    cat <(blood --version | sed 's/^/how /' && echo end) <(how | sed 's/^/how /' && echo end) <(downloads "$packages" | sed 's/^/how /' && echo end) <(
+    cat <(blood --version | sed 's/^/how /' && echo end) <(how | sed 's/^/how /' && echo end) <(c_libraries | sed 's/^/how /' && echo end) <(downloads "$packages" | sed 's/^/how /' && echo end) <(
         for i in "${!names[@]}"; do echo "program ${names[$i]} ${entries[$i]} ${opts[$i]}"; done
         find . -name package.blood ! -path './bench/*' ! -path '*/.*/*' -exec awk '
             FNR == 1 { at = FILENAME; sub(/\/package.blood$/, "", at) }
@@ -126,7 +129,7 @@ lists() {
             for (i = 1; i <= k; i++) take(near(folder, w[i]))
         }
         END {
-            if (ends != 5) exit 1
+            if (ends != 6) exit 1
             for (f = 1; f <= files; f++) {
                 owner[f] = path[f]
                 while (sub(/\/[^\/]*$/, "", owner[f]) && !(owner[f] in is)) {}
@@ -142,9 +145,13 @@ lists() {
             }
         }'
 }
-made=$to/made lock=$to/made.lock now=$to/made.$$
-mkdir -p "$made"
-trap 'rm -rf "$now" "$now.after" "$now.is"; [ "$(cat "$lock/pid" 2>/dev/null)" != $$ ] || rm -rf "$lock"' EXIT
+leave() {
+    local gone=("$now" "$now.after" "$now.is") who=
+    { read -r who <"$lock/pid"; } 2>/dev/null || true
+    [ "$who" != $$ ] || gone+=("$lock")
+    rm -rf "${gone[@]}"
+}
+trap leave EXIT
 # Two runs at once write the same programs. Then neither knows whose is there.
 if [ -n "$notes" ]; then
     if [ -d "$lock" ] && ! kill -0 "$(cat "$lock/pid" 2>/dev/null || echo 0)" 2>/dev/null; then rm -rf "$lock"; fi
@@ -157,19 +164,29 @@ if [ -n "$notes" ]; then
     (cd "$bin" && printf '%s\0' "${names[@]}" | xargs -0 -n 1 -P 8 $sum 2>/dev/null >"$now.is") &
     lists "$now" || rm -rf "$now"
     wait $! || true
-    is=$(cat "$now.is")
+    is=$(<"$now.is")
 fi
-todo=()
+# A process for each file would take a fifth of the time of a run that builds nothing.
+same=
+if [ -n "$notes" ]; then
+    same=$(cd "$to" && $sum "made.$$"/* made/* 2>/dev/null | awk '
+        { split($2, w, "/"); hash[w[1], w[2]] = $1; if (w[1] != "made") name[++n] = w[2]; else old[w[2]] = 1 }
+        END { for (i = 1; i <= n; i++) if (name[i] in old && hash["made.'$$'", name[i]] == hash["made", name[i]]) printf " %s ", name[i] }
+    ') || same=
+fi
+todo=() used=()
 for i in "${!names[@]}"; do
-    name=${names[$i]}
-    if [ -n "$notes" ] && cmp -s "$now/$name" "$made/$name" 2>/dev/null && [ -x "$bin/$name" ] && [ -s "$made/$name.is" ] && grep -qxF -f "$made/$name.is" <<<"$is"; then
-        # So that blood-trim sees that it is in use.
-        [ ! -d "$to/kept-$name/k2-cache" ] || touch "$to/kept-$name/k2-cache"
+    name=${names[$i]} was=
+    [ -z "$notes" ] || [ ! -s "$made/$name.is" ] || read -r was <"$made/$name.is" || was=
+    if [ -n "$was" ] && [ -x "$bin/$name" ] && [[ $same == *" $name "* && $'\n'$is$'\n' == *$'\n'"$was"$'\n'* ]]; then
+        [ ! -d "$to/kept-$name/k2-cache" ] || used+=("$to/kept-$name/k2-cache")
     else
         todo+=("$i")
         rm -f "$made/$name" "$made/$name.is"
     fi
 done
+# So that blood-trim sees that they are in use.
+[ ${#used[@]} -eq 0 ] || touch "${used[@]}"
 [ ${#todo[@]} -eq ${#names[@]} ] || echo "$((${#names[@]} - ${#todo[@]})) of ${#names[@]}: nothing changed since they were built"
 if [ ${#todo[@]} -eq 0 ]; then echo "in $bin"; exit 0; fi
 all_names=("${names[@]}") all_entries=("${entries[@]}") all_opts=("${opts[@]}")
