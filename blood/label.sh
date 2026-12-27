@@ -9,7 +9,7 @@ root=${LABEL_ROOT:-$(dirname "$here")}
 
 label() {
     local version top told count
-    version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$root/Cargo.toml" | head -1)
+    version=$(<"$root/VERSION")
     # A tree inside someone else's repository has no history of its own.
     top=$(git -C "$root" rev-parse --show-toplevel 2>/dev/null) || top=
     if [ -z "$top" ] || [ ! "$top" -ef "$root" ]; then echo "$version"; return; fi

@@ -39,7 +39,7 @@ echo "zones: $n, each day of 237 years and 160 times of day, $odd differ"
 # The label, in repositories made for it.
 g() { git -c user.name=x -c user.email=x@x -C repo "$@" >/dev/null 2>&1; }
 says() { local got; got=$(LABEL_ROOT=$dir/${3:-repo} "$here/../../label.sh"); [[ $got =~ ^$2$ ]] && echo "label $1: $got" || { wrong=1; echo "WRONG label $1: $got, not $2"; }; }
-mkdir -p repo/in; printf '[workspace.package]\nversion = "0.9.0"\n' | tee repo/Cargo.toml >repo/in/Cargo.toml
+mkdir -p repo/in; echo 0.9.0 | tee repo/VERSION >repo/in/VERSION
 says "without git" 0\\.9\\.0
 g init; g add .; g commit -m a; says "without a tag" '0\.9\.0\+1\.g[0-9a-f]{7}'
 g tag v0.9.0; says "at its tag" 0\\.9\\.0

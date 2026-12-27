@@ -50,7 +50,7 @@ class ReleasePrTest(unittest.TestCase):
         self.git("init", "-q", "-b", "main")
         subprocess.run(["git", "init", "-q", "--bare", str(self.remote)], check=True)
         shutil.copytree(ROOT / "packaging", self.repo / "packaging")
-        self.put("Cargo.toml", CARGO % "0.9.0")
+        self.version("0.9.0")
         self.put("Cargo.lock", LOCK)
         self.put("crates/scoot/Cargo.toml", '[package]\nname = "scoot"\nversion.workspace = true\n')
         self.put("CHANGELOG.md", "# Changelog\n\nthe heading `## Unreleased` is for notes\n\n## Unreleased\n\n### A note by hand\n\nSo it is.\n\n## [0.9.0] - 2026-01-01\n\nold\n")
@@ -65,6 +65,10 @@ class ReleasePrTest(unittest.TestCase):
         file = self.repo / name
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(text)
+
+    def version(self, version):
+        self.put("VERSION", version + "\n")
+        self.put("Cargo.toml", CARGO % version)
 
     def commit(self, message, *paths):
         for n, path in enumerate(paths):
@@ -131,7 +135,7 @@ class ReleasePrTest(unittest.TestCase):
     def test_a_deleted_file_counts(self):
         self.commit("feat(scoot): a", "blood/scoot/old.blood")
         self.git("tag", "v0.9.1")
-        self.put("Cargo.toml", CARGO % "0.9.1")
+        self.version("0.9.1")
         self.git("rm", "-q", "blood/scoot/old.blood")
         self.commit("refactor(scoot): without it")
         self.assertEqual(self.planned(), ("0.9.2", "### scoot\n\n- changed: without it"))
@@ -285,7 +289,7 @@ class ReleasePrTest(unittest.TestCase):
         self.assertEqual(self.planned()[0], "0.9.1")
 
     def test_from_one_on_it_is_semver(self):
-        self.put("Cargo.toml", CARGO % "1.2.3")
+        self.version("1.2.3")
         self.commit("chore: release v1.2.3")
         self.git("tag", "v1.2.3")
         for message, version in (("fix(scoot): x", "1.2.4"), ("feat(scoot): x", "1.3.0"), ("fix(scoot)!: x", "2.0.0")):
@@ -303,7 +307,7 @@ class ReleasePrTest(unittest.TestCase):
 
     def test_the_last_release_is_the_highest_tag_on_this_branch(self):
         self.commit("fix(scoot): in 0.10", "blood/scoot/a.blood")
-        self.put("Cargo.toml", CARGO % "0.10.0")
+        self.version("0.10.0")
         self.commit("chore: release v0.10.0")
         self.git("tag", "v0.10.0")
         self.git("tag", "scoot-v3.0.0")
@@ -316,7 +320,7 @@ class ReleasePrTest(unittest.TestCase):
         self.assertEqual(self.planned(), ("0.10.1", "### scoot\n\n- fixed: after"))
 
     def test_a_version_that_waits_for_its_tag_is_not_overtaken(self):
-        self.put("Cargo.toml", CARGO % "0.9.1")
+        self.version("0.9.1")
         self.commit("fix(scoot): x", "blood/scoot/a.blood")
         self.assertIn("a release waits for its tag", self.planned()[1])
         self.tool("propose")
@@ -327,6 +331,7 @@ class ReleasePrTest(unittest.TestCase):
     def test_the_version_the_lock_the_recipes_and_the_changelog_are_written(self):
         self.commit("fix(scoot): mend it", "blood/scoot/a.blood")
         self.tool("propose", "--dry-run")
+        self.assertEqual((self.repo / "VERSION").read_text(), "0.9.1\n")
         self.assertEqual((self.repo / "Cargo.toml").read_text(), CARGO % "0.9.1")
         self.assertEqual((self.repo / "Cargo.lock").read_text(), LOCK.replace("0.9.0", "0.9.1", 1))
         self.assertIn("\npkgver=0.9.1\n", (self.repo / "packaging/arch/scoot/PKGBUILD").read_text())
@@ -358,12 +363,12 @@ class ReleasePrTest(unittest.TestCase):
         self.assertNotIn("old", notes)
 
     def test_it_works_without_any_crate(self):
-        self.git("rm", "-r", "-q", "crates", "Cargo.lock")
+        self.git("rm", "-r", "-q", "crates", "Cargo.lock", "Cargo.toml")
         self.commit("refactor(scoot): without Rust")
         self.commit("fix(scoot)!: mend it", "blood/scoot/a.blood")
         self.tool("propose")
-        shown = self.git("show", "release-next:Cargo.toml", cwd=self.remote)
-        self.assertEqual(shown, CARGO % "0.10.0")
+        self.assertEqual(self.git("show", "release-next:VERSION", cwd=self.remote), "0.10.0\n")
+        self.assertEqual(self.git("ls-tree", "--name-only", "release-next", "Cargo.toml", "crates", cwd=self.remote), "")
 
     def test_a_changelog_without_its_heading_is_refused(self):
         self.put("CHANGELOG.md", "# Changelog\n")
@@ -393,7 +398,7 @@ class ReleasePrTest(unittest.TestCase):
         head = self.commit("feat(scoot)!: two", "blood/scoot/b.blood")
         self.tool("propose")
         self.assertEqual(self.git("rev-parse", "release-next^", cwd=self.remote).strip(), head)
-        self.assertEqual(self.git("show", "release-next:Cargo.toml", cwd=self.remote), CARGO % "0.10.0")
+        self.assertEqual(self.git("show", "release-next:VERSION", cwd=self.remote), "0.10.0\n")
         last = self.calls()[-1]
         self.assertEqual(last[:4], ["api", "-X", "PATCH", "repos/scoot-sh/scoot/pulls/7"])
         self.assertIn("title=chore: release v0.10.0", last)
@@ -458,7 +463,7 @@ class ReleasePrTest(unittest.TestCase):
 
     def release(self):
         before = self.git("rev-parse", "HEAD").strip()
-        self.put("Cargo.toml", CARGO % "0.9.1")
+        self.version("0.9.1")
         commit = self.commit("chore: release v0.9.1 (#7)")
         self.commit("fix(scoot): merged in the same push", "blood/scoot/z.blood")
         self.git("push", "-q", str(self.remote), "main")
@@ -475,6 +480,13 @@ class ReleasePrTest(unittest.TestCase):
     def test_a_push_that_moves_no_version_asks_nothing(self):
         before = self.git("rev-parse", "HEAD").strip()
         self.tool("tag", before, self.commit("fix(scoot): x", "blood/scoot/a.blood"))
+        self.assertEqual(self.calls(), [])
+
+    def test_the_commit_that_brings_the_file_makes_no_version(self):
+        self.git("rm", "-q", "VERSION")
+        before = self.commit("fix(scoot): the version is in Cargo.toml alone")
+        self.put("VERSION", "0.9.0\n")
+        self.tool("tag", before, self.commit("ci: keep the version in a file of its own"))
         self.assertEqual(self.calls(), [])
 
     def test_a_version_from_elsewhere_is_not_tagged(self):

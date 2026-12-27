@@ -58,7 +58,7 @@ for system in "$@"; do
     echo "== $name $arch"
     pod pull -q --arch "$arch" "$image" >/dev/null
     start "$arch" 3000 --shm-size 256m --stop-timeout 5 \
-        -v "$work/in:/p:ro" -v "$root/packaging:/packaging:ro" -v "$root/resources:/resources:ro" -v "$root/crates/scootgreet/scripts:/crates/scootgreet/scripts:ro" \
+        -v "$work/in:/p:ro" -v "$root/packaging:/packaging:ro" -v "$root/resources:/resources:ro" \
         -v "$here/distro-inside.sh:/inside.sh:ro" -v "$out/$name-$arch:/out" "${device[@]}" "$image" bash /inside.sh "$kind" || bad=1
 done
 [ $bad = 0 ] || { echo "FAILED"; exit 1; }

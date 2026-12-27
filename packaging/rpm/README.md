@@ -12,7 +12,7 @@ tag, no release in CI or out of it.
 
 | Spec | Package | Source tag | Version follows |
 |---|---|---|---|
-| `scoot.spec` | `scoot` | `v$Version` | the workspace version (`Cargo.toml`) |
+| `scoot.spec` | `scoot` | `v$Version` | the workspace version (`VERSION`) |
 | `scootbg.spec` | `scootbg` | `v$Version` | the same |
 | `scootbar.spec` | `scootbar` | `v$Version` | the same |
 | `scootlaunch.spec` | `scootlaunch` | `v$Version` | the same |

@@ -1,8 +1,10 @@
 # Versioning: one version for the whole repository
 
-scoot has one version. `[workspace.package] version` in the root
-`Cargo.toml` is it, and every crate inherits it with
-`version.workspace = true`: the binaries (`scoot`, which carries
+scoot has one version: the line in the root file `VERSION`. The programs in
+Blood take it from there. Cargo cannot, so the root `Cargo.toml` repeats it in
+`[workspace.package] version`, which every crate inherits with
+`version.workspace = true`; `scripts/workspace-version --check` holds the two
+equal. It is the version of the binaries (`scoot`, which carries
 `scoot msg`; `scootbg`; `scootbar`; `scootnotify`; `scootlaunch`;
 later `scootgreet`) and the libraries (`scootctl`, `scoot-core`, `scoot-ipc`,
 `scootbg-mem`). A release is one tag, `vX.Y.Z`, that releases every binary
@@ -105,8 +107,8 @@ decides it in the release PR.
 main, keeps one pull request open, titled `chore: release vX.Y.Z`, from the
 branch `release-next`. Its one commit:
 
-1. bumps `[workspace.package] version`, the workspace entries in `Cargo.lock`
-   and in the fuzz crates' own lockfiles (`scripts/sync-fuzz-locks`), and the
+1. bumps `VERSION`, `[workspace.package] version` in `Cargo.toml`, the
+   workspace entries in `Cargo.lock` and in the fuzz crates' own lockfiles (`scripts/sync-fuzz-locks`), and the
    recipes in `packaging/` (`scripts/sync-packaging-versions`);
 2. inserts `## [X.Y.Z] - <date>` directly under `## Unreleased` in the root
    `CHANGELOG.md`, with a list generated from the commits since the last tag,
@@ -114,16 +116,15 @@ branch `release-next`. Its one commit:
    that were under Unreleased now sit inside that version's section.
 
 The script is Python and reads only git, so it needs neither cargo nor a crate:
-without `crates/`, the version stays where it is, in `Cargo.toml`'s
-`[workspace.package]`, until `scripts/workspace-version` reads it elsewhere.
+without `Cargo.toml` and `crates/` it writes `VERSION` and the rest.
 `scripts/release-pr plan` prints what it would propose.
 
 If every change since the last tag is taken back, the PR is closed and its text
 says why; the next change opens a new one.
 
-The maintainer reviews the PR and may change the version in `Cargo.toml` and
-the heading in `CHANGELOG.md` before merging. From the first commit by hand on,
-the PR is left as it is; close it to have it made anew. Merging it is the release:
+The maintainer reviews the PR and may change the version in `VERSION` and
+`Cargo.toml`, and the heading in `CHANGELOG.md`, before merging. From the first
+commit by hand on, the PR is left as it is; close it to have it made anew. Merging it is the release:
 the workflow creates the `vX.Y.Z` tag and then starts
 `.github/workflows/release.yml` on that tag. That workflow checks the tag
 (`scripts/release-resolve`), builds every binary, from Blood or from Rust as
@@ -226,7 +227,7 @@ an older main.
 ```sh
 scripts/workspace-version            # 0.2.1
 scripts/workspace-version --rolling  # 0.3, the FlakeHub rolling prefix
-scripts/workspace-version --check    # fails if a crate sets its own version
+scripts/workspace-version --check    # fails if a Rust manifest has another version
 scripts/release-pr plan              # the next version and its changelog
 scripts/release-resolve v0.2.1 --no-github   # the release gate, run locally
 scripts/release-resolve --rehearse   # the plan for the commit checked out

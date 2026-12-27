@@ -2,7 +2,7 @@
 """Tests for scripts/sync-packaging-versions.
 Run: python3 scripts/test_sync_packaging_versions.py
 
-Each test builds a throwaway root (a workspace Cargo.toml, one release
+Each test builds a throwaway root (a VERSION, one release
 plus one -git PKGBUILD with .SRCINFO, one RPM spec) and drives the real
 script with `--root`, so the edits under test are the ones that ship.
 Nothing touches the real repo.
@@ -61,8 +61,7 @@ class World:
     def __init__(self, workspace="0.3.1", packaged="0.2.1"):
         self.tmp = tempfile.TemporaryDirectory(prefix="sync-packaging-")
         self.root = Path(self.tmp.name)
-        (self.root / "Cargo.toml").write_text(
-            '[workspace.package]\nversion = "%s"\n' % workspace)
+        (self.root / "VERSION").write_text(workspace + "\n")
         arch = self.root / "packaging" / "arch"
         for pkg in ("scoot", "scootbg", "scootbar", "scootlaunch", "scootnotify", "scoot-globalshortcuts-portal", "scootgreet"):
             depends = ("depends=('glibc' \"scootbg=$pkgver\")"
@@ -147,7 +146,7 @@ class SyncPackagingVersionsTests(unittest.TestCase):
         r = self.w.run()
         self.assertEqual(r.returncode, 0, r.stderr)
         before = {p: p.read_bytes() for p in self.w.root.rglob("*")
-                  if p.is_file() and p.name != "Cargo.toml"}
+                  if p.is_file() and p.name != "VERSION"}
         r = self.w.run()
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("nothing to do", r.stdout)

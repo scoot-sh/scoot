@@ -63,11 +63,13 @@
         # an Intel Mac -- it is just outside what this flake provides.
       ];
       forEach = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+      # The repository's one version (docs/versioning.md).
+      repoVersion = nixpkgs.lib.trim (builtins.readFile ./VERSION);
       # scoot and its apps in Blood, with the version of the Rust ones.
       bloodApps =
         pkgs:
         pkgs.callPackage ./nix/blood-apps.nix {
-          version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
+          version = repoVersion;
         };
       # What the module wrappers below fill the `package` options from: this
       # flake's programs in Blood where it has them, and its Rust builds for
@@ -160,8 +162,8 @@
           # descriptions, ./Cargo.lock for crane's vendor step,
           # ./vm/compositor-deps.nix for buildInputs) resolves against
           # the flake tree, not `src`, so it stays out of the filter.
-          # Verified to cover the build: no build.rs outside crates/, no
-          # include_str!/include_bytes! of a root-level file, no
+          # Verified to cover the build: no build.rs outside crates/, one
+          # include_str! of a file outside it (the built-in bar), no
           # .cargo/config or toolchain file, and `license.workspace`
           # is a string, not a file read. scootbg's, scootbar's,
           # scootlaunch's, scootnotify's and scootgreet's fuzz crates are
@@ -172,6 +174,7 @@
             fileset = pkgs.lib.fileset.unions [
               ./Cargo.toml
               ./Cargo.lock
+              ./resources/default-bar.toml
               (pkgs.lib.fileset.difference ./crates (
                 pkgs.lib.fileset.unions [
                   ./crates/scootbg/fuzz
@@ -1480,13 +1483,13 @@
       legacyPackages.x86_64-linux.scoot-blood-distro =
         nixpkgs.legacyPackages.x86_64-linux.callPackage ./nix/blood-distro.nix
           {
-            version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
+            version = repoVersion;
             date = self.lastModified or 315532800;
           };
       legacyPackages.aarch64-linux.scoot-blood-distro =
         nixpkgs.legacyPackages.aarch64-linux.callPackage ./nix/blood-distro.nix
           {
-            version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
+            version = repoVersion;
             date = self.lastModified or 315532800;
           };
 

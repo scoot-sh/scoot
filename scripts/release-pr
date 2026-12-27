@@ -64,8 +64,8 @@ Merging this PR is the release: `release-pr.yml` then pushes the `v{version}` ta
 and `release.yml` builds and publishes every program at that version.
 
 The version follows the commits since {last} ([versioning]({url}/blob/main/docs/versioning.md)).
-To release another one, change `version` under `[workspace.package]` in `Cargo.toml` and
-the heading in `CHANGELOG.md`, and run `scripts/sync-packaging-versions` and
+To release another one, change `VERSION`, `version` under `[workspace.package]` in `Cargo.toml`
+and the heading in `CHANGELOG.md`, and run `scripts/sync-packaging-versions` and
 `scripts/sync-fuzz-locks`. Do that last: from the first commit by hand on, this
 PR is no longer updated. Close it to have it made anew.
 
@@ -232,8 +232,10 @@ def change(name, old, new):
 
 def write(last, version, changelog):
     """The version and its changelog, into the work tree."""
-    manifest = (ROOT / "Cargo.toml").read_text()
-    (ROOT / "Cargo.toml").write_text(versions.with_version(manifest, version))
+    (ROOT / "VERSION").write_text(f"{version}\n")
+    manifest = ROOT / "Cargo.toml"
+    if manifest.exists():
+        manifest.write_text(versions.with_version(manifest.read_text(), version))
     lock = ROOT / "Cargo.lock"
     if lock.exists():
         lock.write_text(locks.synced(lock.read_text(), locks.crate_names(ROOT), version))
@@ -303,6 +305,9 @@ def propose(dry_run):
 
 
 def version_at(commit):
+    # The commit that brings VERSION follows one that has it only in Cargo.toml.
+    if git("ls-tree", "--name-only", commit, "VERSION").strip():
+        return versions.numbered(git("show", f"{commit}:VERSION").removesuffix("\n"))
     return versions.version_in(git("show", f"{commit}:Cargo.toml"))
 
 

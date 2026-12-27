@@ -28,7 +28,7 @@ on:
       - 'lab/**'
       - '!lab/**/*.md'
       - 'looks/**'
-      - 'crates/scootbar/default-bar.toml'
+      - 'resources/default-bar.toml'
       - 'docs/examples/*/scoot.toml'
       - 'docs/examples/*/bar.toml'
       - 'docs/examples/*/foot.ini'
