@@ -211,8 +211,6 @@ pub fn Desk.finish(mut d: Desk, now: u64, last_commit: u64) needs { std.os.Libc,
     d.server.reap()
     if std.mem.replace(mut d.large, false) { d.slim_at = .Some(now + SPARE) } else if d.slim_at is .Some(at) && now >= at {
         d.reply = std.bytes.Bytes.new()
-        // Nor does the heap keep what it had for them, 2 MB of it.
-        let _ = std.mem.trim_heap()
         d.slim_at = if d.server.slim() { .None } else { .Some(now + SPARE) }
     }
 }

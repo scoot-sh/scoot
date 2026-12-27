@@ -165,8 +165,3 @@ if s.behind(i) { all = false } else { s.conns[i].out = [] }
 ====
 s.conns[i].out = []
 >>>>
-
-<<<< scoot/desk.blood  # what the heap has free after a picture stays with it
-        let _ = std.mem.trim_heap()
-====
->>>>
