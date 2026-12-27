@@ -124,7 +124,7 @@ fn screen_storm(seed: u64, turns: u64, mut ways: [u64; 4]) -> str needs { Backdr
     if room.get(scoot.seatd.NEXT) != 0 { scoot.sys.close(room.get(scoot.seatd.NEXT).to_i32()) }
     scoot.sys.close(bell)
     scoot.easel.close()
-    if wrong.is_empty() && open_files() != before { wrong = "${open_files()} descriptors, and there were ${before}" }
+    if wrong.is_empty() { wrong = surplus(before) }
     wrong
 }
 

@@ -20,7 +20,7 @@ fn House.run(mut h: House) needs { Machine, std.Unsafe } {
         let _ = h.server.turn(mut h.turn, h.ready)
     }
     // What the helpers close is counted, too.
-    for _ in 0..2000 { h.server.closer.mind(); if h.server.closer.late == 0 { break }; let none: [u8; 8] = [0; 8]; let _ = scoot.sys.Sys.poll(mut none, 0, 1) ?? 0 }
+    let _ = h.server.closer.ends()
     // The idle helpers are seen off, and all is as at the start.
     h.server.closer.leave()
     let _ = h.server.closer.open()
@@ -34,6 +34,16 @@ fn House.close(move h: House) needs { Machine, std.Unsafe } {
 
 /// How many descriptors this process has.
 fn open_files() -> u64 needs { std.sys.Fs } { try { std.sys.Fs.list("/proc/self/fd")?.len() } catch { std.sys.IoError { .. } => 0 } }
+
+/// Nothing when that many are open, else how many are and what each is.
+fn surplus(before: u64) -> str needs { std.sys.Fs } {
+    let all = try { std.sys.Fs.list("/proc/self/fd")? } catch { std.sys.IoError { .. } => return "nobody can say what is open" }
+    if all.len() == before { return "" }
+    let named: Vec<str> = []
+    // The folder itself, which was open for the look, is gone by now.
+    for e in all { named.push("${e.name} ${std.sys.Fs.read_link("/proc/self/fd/${e.name}") ?? "(gone)"}") }
+    "${all.len()} descriptors, and there were ${before}: ${std.text.join(named, ", ")}"
+}
 
 /// The client's end of a socket whose other end the server has.
 fn House.call(mut h: House) -> i32 needs { scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc, std.sys.Fs } fails { std.os.Errno } {
@@ -128,14 +138,16 @@ fn House.is_clean(mut h: House, before: u64) -> str needs { Machine, std.Unsafe 
     let why = scoot.world.fault(h.server.world)
     if !why.is_empty() { return why }
     if h.server.world.windows.len() + h.server.world.pools.to_u64() > 0 { return "a window or pool of someone gone" }
-    if open_files() != before { return "${open_files()} descriptors, and there were ${before}" }
+    let more = surplus(before)
+    if !more.is_empty() { return more }
     let (fd, file) = h.guest(0xff336699)?
     let shown = h.pixel(20, 20)
     scoot.sys.close(fd)
     scoot.sys.close(file)
     h.run()
     if shown != 0x336699 { return "the next client's window is not there" }
-    if open_files() != before { return "the next client left something" }
+    let more = surplus(before)
+    if !more.is_empty() { return "the next client left something: ${more}" }
     ""
 }
 
