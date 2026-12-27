@@ -93,6 +93,27 @@ downloads() {
     local packages=$1
     [ ! -d "$packages" ] || (cd "$packages" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 $sum)
 }
+# When each file that how() and lists() read was last changed, and which one it is, as the system
+# keeps it: an edit that is taken back leaves the hash as it was, but not this. No date that
+# a program can set. Folders too, for what was renamed, added or removed. It fails for a
+# file of the last hour whose disk keeps whole seconds only: two edits could then look like one.
+changes() {
+    local name p named=("$self" "$trim" ../nix/blood-apps.nix) show=(-printf '%i %C@ %p\n')
+    for name in blood clang cc gcc lld ld ld.lld ld.gold ld.mold mold ar llvm-ar; do
+        p=$(command -v "$name") && named+=("$p")
+    done
+    for name in "${!BLOOD_@}"; do
+        p=${!name}
+        [[ $p == /* ]] && [ -e "$p" ] && [ "$p" != "$packages" ] && [ "$p" != "$bin" ] && [ "$p" != "${BLOOD_DB-}" ] && named+=("$p")
+    done
+    # The find and the stat of macOS.
+    find . -maxdepth 0 -printf '' 2>/dev/null || show=(-exec /usr/bin/stat -L -f '%i %Fc %N' {} +)
+    {
+        find -L . ! -path './bench/*' ! -path '*/.*/*' "${show[@]}"
+        [ ! -d "$packages" ] || find -L "$packages" "${show[@]}"
+        find -L "${named[@]}" -maxdepth 0 "${show[@]}"
+    } | LC_ALL=C sort | awk -v now="$(date +%s)" '{ print } $2 !~ /\.[0-9]*[1-9]/ && $2 > now - 3600 { whole = 1 } END { exit whole }'
+}
 # lists FOLDER: writes there, for each program, all that it is made of: how, and a line with
 # the hash of each file of its package, of all packages that one names by a path, and of
 # blood/ that belongs to no package. bench/ is not in any program. Nothing is written for a
@@ -146,7 +167,7 @@ lists() {
         }'
 }
 leave() {
-    local gone=("$now" "$now.after" "$now.is") who=
+    local gone=("$now" "$now.after" "$now.is" "$now.changes" "$bin/.new.$$") who=
     { read -r who <"$lock/pid"; } 2>/dev/null || true
     [ "$who" != $$ ] || gone+=("$lock")
     rm -rf "${gone[@]}"
@@ -192,28 +213,43 @@ if [ ${#todo[@]} -eq 0 ]; then echo "in $bin"; exit 0; fi
 all_names=("${names[@]}") all_entries=("${entries[@]}") all_opts=("${opts[@]}")
 names=() entries=() opts=()
 for i in "${todo[@]}"; do names+=("${all_names[$i]}") entries+=("${all_entries[$i]}") opts+=("${all_opts[$i]}"); done
-# Notes down what was built, unless something changed meanwhile: nobody knows if Blood saw it.
+# From here on nothing may change, or nobody knows if Blood saw it. The pause is longer than the
+# system's clock for files takes from one time to the next: a later edit has another time.
+if [ -n "$notes" ]; then
+    changes >"$now.changes" || rm -f "$now.changes"
+    sleep 0.01
+fi
+# Notes down what was built, unless something changed meanwhile. The hashes first: what is
+# edited after they were read has a new time.
 note() {
     local name
+    [ -e "$now.changes" ] || return 0
     lists "$now.after" || return 0
+    changes 2>/dev/null | cmp -s "$now.changes" - || return 0
     for name in "$@"; do
-        cmp -s "$now/$name" "$now.after/$name" 2>/dev/null || continue
-        (cd "$bin" && $sum "$name") >"$made/$name.is"
+        cmp -s "$now/$name" "$now.after/$name" 2>/dev/null && [ -s "$bin/.new.$$/$name.is" ] || continue
+        mv "$bin/.new.$$/$name.is" "$made/$name.is"
         mv "$now.after/$name" "$made/$name"
     done
     [ ! -e "$lock/other" ] || rm -f "$made"/*
 }
 
+# Each is built and hashed in a folder of this run, and then moved to its place. Another run, one
+# from nothing too, may write its program there at any time: ours is noted, not what lies there.
+new=$bin/.new.$$
+for old in "$bin"/.new.*; do [ ! -d "$old" ] || kill -0 "${old##*.}" 2>/dev/null || rm -rf "$old"; done
+mkdir "$new"
 build() {
     local s=$SECONDS r=0 how=(--release --opt "${opts[$1]}")
     [ -z "$quick" ] || how=(--dev)
-    BLOOD_DB=$to/kept-${names[$1]} blood build "${entries[$1]}" "${how[@]}" -o "$bin/${names[$1]}" >"$to/log/${names[$1]}" 2>&1 || r=$?
+    BLOOD_DB=$to/kept-${names[$1]} blood build "${entries[$1]}" "${how[@]}" -o "$new/${names[$1]}" >"$to/log/${names[$1]}" 2>&1 || r=$?
     # Then Blood built that one's sources, and ends with 0. What came out is not ours.
     if grep -qE '^warning: .* belongs to workspace ' "$to/log/${names[$1]}"; then
         r=3
-        rm -f "$bin/${names[$1]}"
+        rm -f "$bin/${names[$1]}" "$new/${names[$1]}"
         echo "blood-build: this store was made for another checkout, whose sources Blood took: give BLOOD_DB a folder of its own" >&2
     fi
+    [ $r != 0 ] || { (cd "$new" && $sum "${names[$1]}" >"${names[$1]}.is") && mv -f "$new/${names[$1]}" "$bin/"; } || r=$?
     [ $r = 0 ] || cat "$to/log/${names[$1]}"
     echo "${names[$1]}: $([ $r = 0 ] && echo built || echo "failed with $r"), $((SECONDS - s)) s"
     return $r

@@ -1,7 +1,7 @@
 /// A picture of the screen as a PNG file, made fast. Screens are mostly
 /// rows like the one above, runs of one color, and letters in few colors. So
 /// it looks at the pixels above and before, and where each color was last, in
-/// one pass and without memory of its own but the file.
+/// one pass. Beside the file it needs a table of 256 places.
 namespace scoot.png
 
 struct Bits { out: Vec<u8>, word: u64 = 0, n: u64 = 0 }
