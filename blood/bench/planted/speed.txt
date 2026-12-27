@@ -812,3 +812,15 @@ if kind_of("${d}/${theme}/index.theme") is .Some(.File) {
 ====
 if true {
 >>>>
+
+<<<< scoot/png.blood  # shot-other-row
+if back <= at - from && back
+====
+if back <= at && back
+>>>>
+
+<<<< scoot/png.blood  # shot-too-far
+back > 4 && back <= 32768
+====
+back > 4 && back <= 33000
+>>>>

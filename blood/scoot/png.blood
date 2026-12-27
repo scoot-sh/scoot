@@ -1,6 +1,7 @@
 /// A picture of the screen as a PNG file, made fast. Screens are mostly
-/// rows like the one above and runs of one color, so those two are all it
-/// looks for, in one pass and without memory of its own but the file.
+/// rows like the one above, runs of one color, and letters in few colors. So
+/// it looks at the pixels above and before, and where each color was last, in
+/// one pass and without memory of its own but the file.
 namespace scoot.png
 
 struct Bits { out: Vec<u8>, word: u64 = 0, n: u64 = 0 }
@@ -66,8 +67,7 @@ priv fn codes() -> Codes {
 /// Bounded: 5 or more here, so its highest bit is the third at least.
 priv fn distance(far: u32) -> (u32, u64) {
     if far < 5 { return (flipped(far - 1, 5), 5) }
-    let top: u32 = 31
-    while (far - 1) >> top == 0 { top -= 1 }
+    let top = 31 - (far - 1).leading_zeros()
     let class = top * 2 + ((far - 1) >> (top - 1) & 1)
     (flipped(class, 5) | ((far - 1) & (1 << (top - 1)) - 1) << 5, (5 + top - 1).to_u64())
 }
@@ -84,6 +84,9 @@ priv fn Bits.byte(mut b: Bits, codes: Codes, x: u32) {
     let c = codes.bytes[x]
     b.put(c & 0xffff, (c >> 16).to_u64())
 }
+
+@inline @overflow(wrap)
+priv fn slot(pixel: u32) -> u64 { (pixel * 0x9e3779b1 >> 24).to_u64() }
 
 /// How many pixels from `x` on are the same as those `back` bytes before.
 @inline @overflow(wrap)
@@ -133,6 +136,8 @@ pub fn encode(frame: [u8], width: u64, height: u64, deep: bool) -> Vec<u8> {
     // Deflate looks back 32 KiB at most.
     let above = if line + 1 <= 32768 { distance((line + 1).to_u32()) } else { (0u32, 0u64) }
     let left = distance(4)
+    // Where in the frame a pixel of some color was last: letters have few colors, which come back.
+    let seen: [u32; 256] = [0; 256]
     let (one, two) = (1u64, 0u64)
     let s = Sums {}
     for y in 0..height {
@@ -157,6 +162,17 @@ pub fn encode(frame: [u8], width: u64, height: u64, deep: bool) -> Vec<u8> {
                 if n == 0 && at > from {
                     n = run(frame, at, end, 4)
                     far = left
+                }
+                if n == 0 {
+                    let raw = std.bytes.load_u32_le(frame, at)
+                    let slot = slot(raw)
+                    let back = at - seen[slot].to_u64()
+                    seen[slot] = at.to_u32()
+                    // In this row, so that no row's first byte lies between.
+                    if back <= at - from && back > 4 && back <= 32768 {
+                        n = run(frame, at, end, back)
+                        if n > 0 { far = distance(back.to_u32()) }
+                    }
                 }
                 if n == 0 {
                     let x = std.bytes.load_u32_le(frame, at) | solid
