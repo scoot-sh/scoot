@@ -287,3 +287,28 @@ test "a full house drops its oldest client that is not subscribed" {
         s.release()
     }
 }
+
+test "with no descriptor left the next one still gets in, and the one before goes" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let r = room(Limits {})?
+        let _ = r.server.expect(1)
+        let (idle, asks) = (Call.to(r.path, "")?, Call.to(r.path, "")?)
+        let limits: Vec<u8> = Vec.zeroed_u8(16)
+        let _ = scootkit.sys.Sys.getrlimit(7, mut limits)?
+        let had = limits.clone()
+        let free = scootkit.sys.Sys.memfd_create(c"free", 1)?
+        std.os.close_quiet(std.os.from_raw(free))
+        std.bytes.store_u32_le_slice(mut limits, 0, free.to_u32())
+        std.bytes.store_u32_le_slice(mut limits, 4, 0)
+        let _ = scootkit.sys.Sys.setrlimit(7, limits)?
+        r.server.accept()
+        let n = r.server.len()
+        let _ = r.server.expect(2)
+        let _ = scootkit.sys.Sys.setrlimit(7, had)?
+        assert n == 1 && idle.next_line(1000)? is .None
+        r.server.reply(0, b"here\n")
+        r.server.flush(0)
+        assert asks.next_line(1000)? == .Some("here")
+        r.close()
+    }
+}

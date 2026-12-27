@@ -118,7 +118,7 @@ fn Bar.hear_all(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.
 
 /// Names all there is to wait for. Clients come after the modules: a request
 /// may reload the config, and with it replace them.
-priv fn Bar.listen(mut b: Bar) needs { std.sys.Clock, std.os.Libc } {
+priv fn Bar.listen(mut b: Bar) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
     b.waits.clear()
     let (door, stalled) = b.server.expect(std.sys.Clock.now())
     if stalled is .Some(at) { b.waits.wake(.Stalled, at) } else { b.waits.still(.Stalled) }

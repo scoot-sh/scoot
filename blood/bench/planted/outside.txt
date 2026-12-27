@@ -78,3 +78,9 @@ if step.rect == r.solid { r.solid = Rect {} }
     let _ = ours
 
 >>>>
+
+<<<< scootkit/control.blood  # with no descriptor left nobody gets in
+                if s.evict() || s.lend() { continue }
+====
+                if s.evict() { continue }
+>>>>

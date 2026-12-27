@@ -69,6 +69,8 @@ pub fn Desk.open(path: str) -> Desk needs { std.sys.Fs, std.os.Libc, scootkit.sy
         patience: 10_000_000_000
         // At once again it would be the same: nobody here lets go of any that soon.
         rest: 100_000_000
+        // It has its own: see berth.blood.
+        spare: false
         full: "refused: scoot serves at most ${MOST} ipc connections at once, and every slot is in use. Close one, or send this request on a connection that is already open -- requests pipeline, so one connection is enough for any number of them"
         long: "request line exceeds the 1048576-byte limit; connection closed"
     }
@@ -79,7 +81,7 @@ pub fn Desk.close(mut d: Desk) needs { std.os.Libc } { d.server.release() }
 
 /// Lets go of who takes nothing, and gives what to poll for the next caller (-1: not
 /// now); before each turn, and before `wants`.
-pub fn Desk.mind(mut d: Desk, now: u64) -> i32 needs { std.os.Libc } {
+pub fn Desk.mind(mut d: Desk, now: u64) -> i32 needs { std.os.Libc, scootkit.sys.Sys } {
     let (door, at) = d.server.expect(now)
     d.stalled = at
     door

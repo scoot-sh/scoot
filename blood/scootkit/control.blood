@@ -28,6 +28,8 @@ pub struct Limits {
     pub patience: u64 = 30_000_000_000
     /// How long nobody is let in after accepting failed for want of descriptors.
     pub rest: u64 = 1_000_000_000
+    /// Whether one is kept for who comes when there are none, who may want to end the app.
+    pub spare: bool = true
     /// What one more client than there may be is told. Nothing: the oldest
     /// that is not subscribed goes instead.
     pub full: str = ""
@@ -60,6 +62,8 @@ pub struct Server {
     priv held: scootkit.claim.Held
     priv conns: Vec<Conn>
     priv came: u64 = 0
+    /// The descriptor that is kept; -1: none.
+    priv spare: i32 = -1
     pub limits: Limits = Limits {}
 }
 
@@ -131,6 +135,7 @@ pub fn listen(path: str) -> i32 needs { std.os.Libc, scootkit.sys.Sys } fails { 
 /// another daemon from having bound the name, and the clients last.
 pub fn Server.release(mut s: Server) needs { std.os.Libc } {
     s.held.release()
+    let _ = s.lend()
     for c in mut s.conns { c.dead = true }
     s.reap()
 }
@@ -145,7 +150,8 @@ pub fn Server.find(s: Server, id: u64) -> Option<u64> { s.conns.find_index { c =
 /// For before each sleep, and before clients are counted: lets go of those that take
 /// nothing, and says what to poll for who comes next (-1: the door rests) and when to
 /// ask again.
-pub fn Server.expect(mut s: Server, now: u64) -> (i32, Option<u64>) needs { std.os.Libc } {
+pub fn Server.expect(mut s: Server, now: u64) -> (i32, Option<u64>) needs { std.os.Libc, scootkit.sys.Sys } {
+    if s.limits.spare && s.spare < 0 { s.spare = scootkit.sys.Sys.memfd_create(c"spare", 1) ?? -1 }
     let (door, opens) = s.door.expect(now, s.limits.rest)
     let next = s.sweep(now)
     let .Some(at) = opens else { return (door, next) }
@@ -195,7 +201,7 @@ pub fn Server.admit(mut s: Server, refusal: str, spares: bool) -> bool needs { s
             .Full => {
                 if spares { return false }
                 // Someone must go for the new one to come in.
-                if s.evict() { continue }
+                if s.evict() || s.lend() { continue }
                 s.door.tire()
                 return true
             }
@@ -210,6 +216,14 @@ pub fn Server.admit(mut s: Server, refusal: str, spares: bool) -> bool needs { s
         s.came += 1
         s.conns.push(Conn { fd, id: s.came })
     }
+    true
+}
+
+/// Lets go of the descriptor that is kept, for the one who waits. False if there is none.
+priv fn Server.lend(mut s: Server) -> bool needs { std.os.Libc } {
+    if s.spare < 0 { return false }
+    std.os.close_quiet(std.os.from_raw(s.spare))
+    s.spare = -1
     true
 }
 
