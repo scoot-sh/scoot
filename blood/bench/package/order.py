@@ -178,9 +178,10 @@ try:
         for name in "notify-look.sh", "notify-hands.sh", "notify-center.sh": script("notify/" + name, top + "/" + name, top + "/scootnotify", "1")
     def panel():
         """A look, icons, a search with results, programs that start, menus of other programs, windows."""
-        script("launch/launch-panel.py", RUST + "/scootlaunch", top + "/scootlaunch", "walk", "type", "start", "action", "click", "wheel", "look-light", "dmenu", "dmenu-password", "windows", "move-start", "wears-")
+        script("launch/launch-panel.py", RUST + "/scootlaunch", top + "/scootlaunch", "walk", "type", "start", "action", "click", "wheel", "look-light", "dmenu", "dmenu-password", "windows", "move-start", LOOKS="") # There: files.
         script("launch/launch-switcher.py", RUST + "/scootlaunch", top + "/scootlaunch")
-        script("launch/launch-looks.py", RUST + "/scootlaunch", top + "/scootlaunch", "filter", "keep", "click", ONCE="1", SLOW=".5", SCOOTBG=RUST + "/scootbg")
+        # SIZE is a program's name in `nix develop`.
+        script("launch/launch-looks.py", RUST + "/scootlaunch", top + "/scootlaunch", "filter", "keep", "click", LOOKS=speed["LOOKS"], SIZE="1280x800", ONCE="1", SLOW=".5", SCOOTBG=RUST + "/scootbg")
     def locked():
         """Wrong passwords, a wait, Caps Lock, a look, a picture behind it, layouts and a second screen."""
         script("lock/lock-scenes.sh", top + "/lock-check", top + "/locked", "basic", "capslock", "again", "picture", "layouts", "outputs", "scale2")

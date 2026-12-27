@@ -27,7 +27,7 @@ caused it.
 
 | Command | What a pass says |
 |---|---|
-| `scripts/blood-test` | Nothing you changed is seen to break a test. What passed from nothing and is as it was then is left out ("What is left out"). Of the rest, verdicts are kept. Blood 0.0.22 kept wrong ones after an edit that swaps two things of a kind; 0.0.23 did in none of 150 steps of `bench/cache-edits.py` (0.0.22: 9 of 30) and none of 39 edits of our own code. That is no proof, so only a pass from nothing is noted. **For your desk only** |
+| `scripts/blood-test` | Nothing you changed is seen to break a test. What passed from nothing and is as it was then is left out ("What is left out"). Of the rest, verdicts are kept. Blood 0.0.22 kept wrong ones after an edit that swaps two things of a kind; 0.0.24 did in none of 160 steps of `bench/cache-edits.py` (0.0.22: 9 of 30), and 0.0.23 in none of 39 edits of our own code. That is no proof, so only a pass from nothing is noted. **For your desk only** |
 | `scripts/blood-fresh scripts/blood-test` | Every test passes with this code: nothing is kept from before, and nothing is left out. What is reported or merged rests on this, and CI starts from nothing too |
 | `blood check` | All of it compiles, also what no test reaches, such as a `main` |
 | `scripts/test_blood_test.sh` | `blood-test` itself fails when it should, and counts every test |
@@ -75,7 +75,7 @@ The planted bugs take hours, so machines share it. This is part 1 of 8, from the
 
     nix develop .#blood-ci --command python3 blood/bench/plants --part 1/8 --jobs 2 --memory verdicts.jsonl
 
-That shell has Blood and the fonts the tests draw with. Without Nix: `blood` 0.0.23, `python3` and
+That shell has Blood and the fonts the tests draw with. Without Nix: `blood` 0.0.24, `python3` and
 `git` on `PATH`, and `SCOOT_TEST_FONTS` set to that folder of fonts. Tests that draw in the shipped looks read `../looks`;
 if `blood/` is copied away from the repository, set `SCOOT_TEST_LOOKS` to that folder, or they fail with "no look". 12 tests of `scoot` fail where they may not
 open `/dev/udmabuf` (`sudo chmod a+rw /dev/udmabuf`). Nothing else is needed:

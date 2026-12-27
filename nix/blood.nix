@@ -27,19 +27,19 @@
   libxml2,
 }:
 let
-  version = "0.0.23";
+  version = "0.0.24";
   archives = {
     aarch64-linux = {
       host = "linux-arm64";
-      sha256 = "d91624e00ac7560d213b17b6e0e44bd147710971a15a4fbd6985bf6efb506d7e";
+      sha256 = "668b100fa33ad18a6ecd06977bf758c0c24eccdcdf2ea8f813d37d83c7f483d9";
     };
     x86_64-linux = {
       host = "linux-x86_64";
-      sha256 = "22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a";
+      sha256 = "e17a873659d8efbc8b772a50fdfda5d4caa34918f03d69b7bbc519028aceda94";
     };
     aarch64-darwin = {
       host = "macos-arm64";
-      sha256 = "f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355";
+      sha256 = "092cfc0b1a1b47b59e237d0ccf419a0c39ccc57e2f88b348fea947490574fac7";
     };
   };
   archive = archives.${stdenv.hostPlatform.system};
@@ -131,17 +131,24 @@ let
         done
         cat > $out/bin/clang <<'END'
         #!${runtimeShell}
+        file=
         for word in "$@"; do
-          if [ "$word" = -c ]; then
-            exec @out@/libexec/clang -resource-dir @out@/lib/clang/${lib.versions.major clang.version} -idirafter ${lib.getDev libc}/include -Wno-unused-command-line-argument "$@"
-          fi
+          case $word in
+            -c) exec @out@/libexec/clang -resource-dir @out@/lib/clang/${lib.versions.major clang.version} -idirafter ${lib.getDev libc}/include -Wno-unused-command-line-argument "$@" ;;
+            -*) ;;
+            *) file=1 ;;
+          esac
         done
+        # Only asked something, as by Blood's `clang -v --target=...`. -Wl, below counts as a file: clang would
+        # link, fail, and Blood would keep no verdict of a test that links a library (0.0.24).
+        [ -n "$file" ] || exec @out@/libexec/clang "$@"
         exec @out@/libexec/clang -B@out@/gcc -B${libc}/lib -L@out@/gcc -L${lib.getLib gcc}/lib -L${libc}/lib \
           --ld-path=${stdenv.cc.bintools}/bin/ld \
           -Wl,-dynamic-linker=${stdenv.cc.bintools.dynamicLinker} "$@"
         END
         substituteInPlace $out/bin/clang --replace-fail @out@ $out
         chmod +x $out/bin/clang
+        $out/bin/clang -v
         # Its own headers and glibc's, as a package's C asks for them.
         printf '#include <stddef.h>\n#include <stdlib.h>\nint main(void) { return 0; }\n' > probe.c
         $out/bin/clang -c probe.c -o probe.o

@@ -175,7 +175,7 @@ let
     dontInstall = true;
     dontFixup = true;
     outputHashMode = "recursive";
-    outputHash = "sha256-MMpAbsCZgJC5Zx/u922B4vg/zT9wBvb5f5KoYlA7oQI=";
+    outputHash = "sha256-nj3HbBADcBgIo3NXgEGYFFHAC1zHlp2+N0ycpvcuLnE=";
   };
 
   # What whoever gets a program must get with it: our license, what we took from
