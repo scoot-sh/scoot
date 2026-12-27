@@ -140,6 +140,8 @@ try:
     # Two folders for speed.py, three for order-cost.py: rounds of nothing, twice into the same file.
     keep = T + "/order.json"; cost = [sys.executable, HERE + "/package/order-cost.py", A, B, B, "1"]
     for how in "first", "more": said(0, "taken: the %s rounds of order-cost.py" % how, subprocess.run(cost, capture_output=True, text=True, env={**ENV, "SHIPPED": everything, "SAVE": keep})); open(keep, "w").write("[]")
+    os.remove(keep); os.remove(keep + ".programs"); said(0, "taken: order-cost.py with the stand-in", subprocess.run(cost, capture_output=True, text=True, env={**ENV, "SHIPPED": everything, "SAVE": keep, "STAND_IN": OURS}))
+    there = os.path.exists(keep + ".programs"); print("%s and it still knows where its rounds are kept" % ("ok  " if there else "BAD ")); bad |= not there
 finally:
     for p in kids: p.kill()
     shutil.rmtree(T, ignore_errors=True)
