@@ -144,7 +144,8 @@ let
         cat > $out/bin/clang <<'END'
         #!${runtimeShell}
         # Blood asks these two with every link, the second before and after it: 8 ms each. All that
-        # the answers name is fixed here, but for LIBRARY_PATH. What else clang heeds, it answers itself.
+        # we link with is fixed here, but for LIBRARY_PATH. Clang would also name folders of the machine, such as
+        # /lib, if they are there; the answers leave them out. What else clang heeds, it answers itself.
         asked=
         case "$*" in
           "-v --target=${stdenv.hostPlatform.config}") asked=version ;;

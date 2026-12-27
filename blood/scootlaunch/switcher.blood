@@ -1,5 +1,5 @@
 /// Shows scoot's window switcher while it is open: a program that stays, and
-/// takes no memory for pictures in between.
+/// keeps at most 512 KB of picture memory in between.
 namespace scootlaunch.switcher
 
 @derive(Copy, Eq)
