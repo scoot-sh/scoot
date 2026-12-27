@@ -146,6 +146,9 @@ start runs last, ending where a window of 64 KB ends (`bench/package/order_list.
   0.0.23 cut the code into other functions. The compositor's list
   named only 4 that were gone, but 50 were missing in it, and it held 1 MB more than with 0.0.22; traced again, 0.3 MB.
   With 0.0.24 the locker held 128 KB more at rest with the list of 0.0.23 than with its new one (20 of 20 rounds).
+- **Trace where a start is like everybody's:** `RUST_DIR` a package's folder, and `TMPDIR` on the disk of `/`. The launcher's list
+  was traced on Rust's scoot, which tells a new window of no pointer above it, and in `/dev/shm`, where a program asks otherwise
+  whether its files answer. What every start runs came late in it or among the cold: 380 KB more at rest, in 12 of 12 rounds. `order.py` now ends when `TMPDIR` is on another disk.
 - **What an old list costs:** nothing breaks. Each function of a start that the list lacks may cost 64 KB: with
   a tenth of the launcher's names taken out, half of the gain was gone.
 - **Names are stable.** Between two versions of the launcher, 2542 of 2737 stayed. Three functions that
