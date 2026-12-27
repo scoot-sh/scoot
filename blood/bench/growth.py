@@ -1,6 +1,6 @@
 """Whether a program grows: what is counted of it, and the line drawn through the counts.
 For hostile/soak.py and card/seat-soak.py."""
-import collections, math, os, statistics, time
+import collections, math, os, statistics, struct, time
 
 def task(p, what, pick):
     n = 0
@@ -8,13 +8,42 @@ def task(p, what, pick):
         try: n += pick(open(f"/proc/{p}/task/{t}/{what}").read())
         except OSError: pass
     return n
+def heap(memory):
+    """How many bytes of a heap of glibc's are in use, block by block; None when it changes meanwhile."""
+    at = used = 0; size = lambda at: struct.unpack_from("<Q", memory, at + 8)[0]
+    while at + 32 <= len(memory):
+        n = size(at) & ~7
+        if n < 32 or at + n > len(memory): return None
+        if at + n + 16 > len(memory): return used # What is free at the top.
+        if size(at + n) & 1: used += n
+        at += n
+    return used
+def spare(p):
+    """KB of its heap that a program has free and will use again: 2 MB of scoot's, in which a leak
+    of 1 MB an hour would hide for two. 0 where its memory may not be read: only its parent's may."""
+    for _ in range(5):
+        here, room, dirty = False, [], 0
+        for l in open(f"/proc/{p}/smaps"):
+            w = l.split()
+            if not w[0].endswith(":"):
+                here = w[-1] == "[heap]"
+                if here: room += [int(x, 16) for x in w[0].split("-")]
+            elif here and w[0] in ("Private_Dirty:", "Swap:"): dirty += int(w[1])
+        if not room: return 0
+        try:
+            with open(f"/proc/{p}/mem", "rb", 0) as f: f.seek(min(room)); used = heap(f.read(max(room) - min(room)))
+        except OSError: return 0
+        if used is not None: return max(dirty - used // 1024, 0)
+        time.sleep(.1)
+    return 0
 def count(p):
     roll = dict(l.split(":")[:2] for l in open(f"/proc/{p}/smaps_rollup") if ":" in l and "kB" in l); kb = lambda k: int(roll.get(k, "0 kB").split()[0])
+    own = kb("Private_Dirty") + kb("Swap"); own -= spare(p)
     kids = [int(k) for t in os.listdir(f"/proc/{p}/task") for k in open(f"/proc/{p}/task/{t}/children").read().split()]; dead = 0
     for k in kids:
         try: dead += open(f"/proc/{k}/stat").read().rsplit(")", 1)[1].split()[0] == "Z"
         except OSError: pass
-    return {"own KB": kb("Private_Dirty") + kb("Swap"), "files": len(os.listdir(f"/proc/{p}/fd")), "threads": len(os.listdir(f"/proc/{p}/task")), "children": len(kids), "dead children": dead}
+    return {"own KB": own, "files": len(os.listdir(f"/proc/{p}/fd")), "threads": len(os.listdir(f"/proc/{p}/task")), "children": len(kids), "dead children": dead}
 def work(p): return task(p, "schedstat", lambda s: int(s.split()[0])) / 1e6, task(p, "status", lambda s: int(s.split("\nvoluntary_ctxt_switches:")[1].split()[0]))
 def counted(them, seconds=10, also=None):
     """Each of the programs NAME: PID, after so many seconds in which nothing is done."""

@@ -56,7 +56,7 @@ const MOST: u64 = 64
 /// their turn again; and those of one caller, before the next has his.
 const ROUND: u64 = 8_000_000
 const TURN: u64 = 2_000_000
-/// The room of a picture is kept this long for the next: anew each time it costs a tenth more.
+/// The room of a picture is kept this long for the next: to get it anew each time costs 1 ms and more.
 const SPARE: u64 = 1_000_000_000
 
 pub fn Desk.open(path: str) -> Desk needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootkit.control.Unusable } {
