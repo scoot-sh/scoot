@@ -138,13 +138,13 @@ pub fn World.button
 pub fn World.button
 >>>>
 
-<<<< scoot/geometry.blood
+<<<< scoot/region.blood
 { a.steps == b.steps }
 ====
 { false }
 >>>>
 
-<<<< scoot/geometry.blood
+<<<< scoot/region.blood
 { a.steps == b.steps }
 ====
 { true }
