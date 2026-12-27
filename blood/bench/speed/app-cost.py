@@ -102,7 +102,7 @@ class World:
         self.display = glob.glob(d + "/wayland-?")[0]
         if APP == "launcher":
             for i in range(200): self.write("data/applications/app%d.desktop" % i, "[Desktop Entry]\nType=Application\nName=Program %d\nComment=Does thing %d\nExec=app%d %%U\nKeywords=a;b%d;\n" % (i, i, i, i))
-            # Files as new as these are read again at each start, by Blood's launcher.
+            # What Blood's launcher read of files younger than two seconds it reads once more when they are older.
             time.sleep(float(os.environ.get("AGE", "3")))
         if APP == "cards":
             self.write("bus.conf", '<busconfig><type>session</type><auth>EXTERNAL</auth><listen>unix:path=%s/bus</listen><policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>' % d)
