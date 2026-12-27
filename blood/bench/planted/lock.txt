@@ -238,3 +238,32 @@ if at.w == across
 ====
 
 >>>>
+
+<<<< scoot-secret/judge.blood  # the checker asks once to go with its locker, and a module may undo that
+    j.say('R', b"")
+    j
+}
+
+/// Waits for the next password; false when the locker is gone. From here on the kernel
+/// ends us with the locker, also while PAM waits for a finger or a server: nobody else
+/// would, and a password would stay in memory. Asked for each time, as the kernel forgets
+/// it when a module changes who we are.
+pub fn Judge.next(mut j: Judge) -> bool needs { std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
+    // PR_SET_PDEATHSIG, SIGKILL. If the locker went before this, its end of the socket did too.
+    let _ = scootkit.sys.Sys.prctl(1, 9, 0, 0, 0) ?? 0
+    loop {
+====
+    let _ = scootkit.sys.Sys.prctl(1, 9, 0, 0, 0) ?? 0
+    j.say('R', b"")
+    j
+}
+
+/// Waits for the next password; false when the locker is gone. From here on the kernel
+/// ends us with the locker, also while PAM waits for a finger or a server: nobody else
+/// would, and a password would stay in memory. Asked for each time, as the kernel forgets
+/// it when a module changes who we are.
+pub fn Judge.next(mut j: Judge) -> bool needs { std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
+    // PR_SET_PDEATHSIG, SIGKILL. If the locker went before this, its end of the socket did too.
+    loop {
+>>>>
+

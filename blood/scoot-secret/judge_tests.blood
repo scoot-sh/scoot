@@ -9,6 +9,14 @@ priv fn waiting(fd: i32) -> Vec<u8> needs { scootkit.sys.Sys } {
     room
 }
 
+/// The signal that ends us with the one who started us.
+priv fn parting() -> u8 needs { scootkit.sys.Sys } fails { std.os.Errno } {
+    let which = Vec.zeroed_u8(4)
+    // PR_GET_PDEATHSIG.
+    let _ = scootkit.sys.Sys.prctl(2, scootkit.sys.address_of(which), 0, 0, 0)?
+    which[0]
+}
+
 test "a password goes over whole, and each answer comes back in a packet that says what it is" {
     provide { std.os.Libc, scootkit.sys.Sys, secret.person.Calls, secret.line.Pages } {
         // What is closed is given out again first: standard input and error are ours now.
@@ -26,17 +34,16 @@ test "a password goes over whole, and each answer comes back in a packet that sa
         assert typed.insert(b"p\xc3\xa4ss word") && typed.send('?', outside)
         assert j.next() && j.password().eq(b"p\xc3\xa4ss word")
         // PR_GET_PDEATHSIG: whoever is in the middle of a question goes with the locker.
-        let parting = Vec.zeroed_u8(4)
-        let _ = scootkit.sys.Sys.prctl(2, scootkit.sys.address_of(parting), 0, 0, 0)?
-        let _ = scootkit.sys.Sys.prctl(1, 0, 0, 0, 0)?
-        assert parting[0] == 9
+        assert parting()? == 9
         j.note(b"wait")
         assert waiting(outside).eq(b"Iwait") && j.password().len() == 10
         j.refuse(true, b"")
         assert waiting(outside).eq(b"N") && j.password().len() == 0
         // The byte before it says what a packet is.
         assert typed.send('!', outside) && waiting(SOCKET).eq(b"!p\xc3\xa4ss word")
-        assert typed.send('?', outside) && j.next()
+        // The kernel forgot it, as when a module changes who we are.
+        let _ = scootkit.sys.Sys.prctl(1, 0, 0, 0, 0)?
+        assert typed.send('?', outside) && j.next() && parting()? == 9
         j.refuse(false, b"gone")
         assert waiting(outside).eq(b"Xgone") && j.password().len() == 0
         assert typed.send('?', outside) && j.next()
