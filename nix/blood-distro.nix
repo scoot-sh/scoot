@@ -15,6 +15,7 @@
   binutils-unwrapped,
   file,
   libxkbcommon,
+  llvmPackages,
   nfpm,
   runCommand,
   writeText,
@@ -563,6 +564,8 @@ let
         mkdir -p made $out
         # What each package says it brings, against what its programs use.
         bad=0; wrong() { echo "WRONG: $*" >&2; bad=1; }
+        PATH=$PATH:${llvmPackages.bintools-unwrapped}/bin \
+          bash ${../blood/bench/package/processor.sh} ${arch} ${built}/bin/* >&2 || bad=1
         holds() { # PACKAGE PROGRAM LIBRARIES
           local binary=${built}/bin/$2 has newest
           grep -qaE '/nix/store/[a-z0-9]{32}-' "$binary" && wrong "$2 names a path in /nix"

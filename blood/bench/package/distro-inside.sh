@@ -215,6 +215,8 @@ nothing_left() { # LIST OF FILES
 want "back to Rust" add /p/rust/new/*
 for name in "${rust[@]}"; do [[ $("$name") == "$name 99.0.0 in Rust" ]] && ok || wrong "$name is not Rust's again"; done
 want "the packages of Rust cannot be removed" remove "${names[@]}"
+# Rust's package for Arch has no word for its removal, and leaves the greeter's folder, empty.
+[ $kind != archlinux ] || want "the greeter's folder is not empty" rmdir /var/lib/scootgreet
 nothing_left /tmp/files
 
 # And without Rust before or after.

@@ -30,6 +30,7 @@ PLANTS = [
     ("a program nobody starts is named", NIX, 'run = "curl";', 'run = "wget";', "build"),
     ("the programs ask for a newer glibc than is said", CC, 'glibc = "2.36";', 'glibc = "2.35";', "build"),
     ("the loader is another system's", CC, 'loader = "/lib/ld-linux-aarch64.so.1";', 'loader = "/lib64/ld-linux-aarch64.so.1";', "debian12"),
+    ("the programs need a newer processor", "nix/blood-apps.nix", 'cpu ? "generic",', "cpu ? null,", "build"),
     ("a version suffix no package manager orders", NIX, 'suffix ? "",', 'suffix ? "-git",', "build"),
     # What only a system shows.
     ("a dependency Debian does not have", NIX, 'deb = "libxkbcommon0";', 'deb = "libxkbcommon1";', "debian12"),
@@ -54,6 +55,9 @@ PLANTS = [
     ("one package has another name than Rust's", NIX, "            name = package;", '            name = package + lib.optionalString (name == "scootbg") "-blood";', "upgrade"),
     ("the upgrade takes the greeter's folder away", NIX, 'posttrans = "systemd-tmpfiles --create scootgreet.conf || :\\n";', 'posttrans = ":\\n";', "upgrade"),
     ("a document of the Rust package is missing", NIX, '++ readme format doc "scootbar"', "", "upgrade"),
+    ("what the greeter remembers goes with apt remove", NIX, 'if [ "$1" = purge ]; then', 'if [ "$1" = purge ] || [ "$1" = remove ]; then', "upgrade"),
+    ("Arch keeps the greeter's folder", NIX, 'arch.postremove = "rmdir /var/lib/scootgreet 2>/dev/null || :\\n";', "", "upgrade"),
+    ("an upgrade writes over the lock's PAM rules", NIX, '          type = "config|noreplace";\n', "", "upgrade"),
     ("an upgrade takes the users' units off", NIX, 'if [ "$1" -eq 0 ] && [ -x', "if [ -x", "upgrade"),
     ("nobody's session is asked to start the units", NIX, "${helper} install-user-units", ": install-user-units", "upgrade"),
     ("only the owner may read the files", NIX, "file_info.mode = 420;", "file_info.mode = 384;", "upgrade"),

@@ -139,6 +139,8 @@ let
         end=.deb
         add() { dpkg --install "$@"; }
         remove() { dpkg --purge "$@"; }
+        # What "apt remove" does: the settings and what was gathered stay.
+        take_off() { dpkg --remove "$@"; }
         version() { dpkg-query -W -f '${"$"}{Version}' "$1"; }
         files() { dpkg-query -L "$1"; }
         intact() { [ -z "$(dpkg --verify "$1")" ]; }
@@ -146,8 +148,9 @@ let
       rpm | suse)
         end=.rpm
         rpm() { command rpm --dbpath /var/lib/rpm --define '_pkgverify_level none' "$@"; }
-        add() { rpm --upgrade --oldpackage "$@" && folders; }
+        add() { rpm --upgrade --oldpackage --replacepkgs "$@" && folders; }
         remove() { rpm --erase "$@"; }
+        take_off() { remove "$@"; }
         version() { rpm -q --qf '%{VERSION}-%{RELEASE}' "$1"; }
         files() { rpm -ql "$1"; }
         # Who owns the greeter's folder is not to be seen here: this root has one user.
@@ -158,6 +161,7 @@ let
         pacman() { command pacman --config /etc/pacman.conf --noconfirm "$@"; }
         add() { pacman -U "$@" && folders; }
         remove() { pacman -R "$@"; }
+        take_off() { remove "$@"; }
         version() { pacman -Q "$1" | cut -d' ' -f2; }
         files() { pacman -Qlq "$1" | sed 's,/$,,'; }
         intact() { pacman -Qk "$1"; }
@@ -179,6 +183,8 @@ let
     }
     # What lies in the root that no part of this test put there.
     ours() { find /usr /etc /var/lib/scootgreet ! -type d 2>/dev/null | sort || true; }
+    # Files and folders by our name, in the whole root.
+    named() { find / -xdev \( -path /nix -o -path /proc -o -path /dev -o -path /tmp -o -path /build \) -prune -o -iname '*scoot*' -print; }
     is_rust() { [[ $("/usr/bin/$1") == "$1 $2 in Rust" ]]; }
     is_blood() { cmp "/usr/bin/$1" "$BUILT/bin/$1"; }
     # rpm: what systemd was asked for the users' units since the last time.
@@ -238,17 +244,35 @@ let
     grep -q alice /var/lib/scootgreet/last || wrong "what the greeter remembers is gone"
     rm -f /var/lib/scootgreet/last
     want "Rust is removed" remove $seven scootlock scoot-look
+    # Rust's package for Arch has no word for its removal, so pacman leaves the
+    # folder that systemd made for it. It is empty, and all that is left.
+    if [ $format = arch ]; then want "the greeter's folder is empty" rmdir /var/lib/scootgreet; fi
+    [ -z "$(named)" ] || wrong "left behind by Rust's: $(named)"
     ours >/tmp/after; cmp -s /tmp/before /tmp/after || wrong "left behind: $(comm -13 /tmp/before /tmp/after | tr '\n' ' ')"
 
     # Into an empty system, and out of it.
     rm -f /tmp/units
     want "a first installation" add $(from "$PACKAGES" $seven scootlock scoot-look)
     units 1 0
+
+    # Whoever wrote in the lock's PAM rules keeps that when the package comes again.
+    cp /etc/pam.d/scootlock /tmp/rules
+    echo '# mine' >>/etc/pam.d/scootlock
+    want "the lock again" add $(from "$PACKAGES" scootlock)
+    grep -q mine /etc/pam.d/scootlock || wrong "the lock's PAM rules were written over"
+    cp /tmp/rules /etc/pam.d/scootlock
+    # And what the greeter remembers outlives its package, unless it is purged.
+    echo alice >/var/lib/scootgreet/last
+    want "the greeter is taken off" take_off scootgreet
+    [ ! -e /usr/bin/scootgreet ] || wrong "the greeter is still there"
+    grep -q alice /var/lib/scootgreet/last || wrong "what the greeter remembers went with its package"
+    want "the greeter again" add $(from "$PACKAGES" scootgreet)
+    grep -q alice /var/lib/scootgreet/last || wrong "what the greeter remembers is gone when it comes again"
+    rm -f /var/lib/scootgreet/last /tmp/units
     want "the packages are removed" remove $seven scootlock scoot-look
     units 0 1
     ours >/tmp/after; cmp -s /tmp/before /tmp/after || wrong "left behind: $(comm -13 /tmp/before /tmp/after | tr '\n' ' ')"
-    left=$(find / -xdev \( -path /nix -o -path /proc -o -path /dev -o -path /tmp -o -path /build \) -prune -o -iname '*scoot*' -print)
-    [ -z "$left" ] || wrong "left behind: $left"
+    [ -z "$(named)" ] || wrong "left behind: $(named)"
     echo "$format: $ran steps, $bad wrong"
     [ $bad = 0 ]
   '';

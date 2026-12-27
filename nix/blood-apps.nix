@@ -29,8 +29,8 @@
   # The repository's version; the build writes it into scootkit/version.blood.
   version,
   blood ? callPackage ./blood.nix { },
-  # What the compiler may assume of the processor (BLOOD_CPU), or null for the
-  # release's own choice. See "Which processors" in blood/PACKAGE.md.
+  # What the compiler may assume of the processor (BLOOD_CPU): "generic", or null
+  # for the release's own choice. See "Which processors" in blood/PACKAGE.md.
   cpu ? "generic",
 }:
 
@@ -191,6 +191,8 @@ let
       "LICENSE"
       "THIRD-PARTY-NOTICES.md"
       "UNICODE-LICENSE.txt"
+      # Ours: what the linker adds to every program.
+      "START-FILES.txt"
     ];
   notices = runCommand "scoot-blood-notices" { } ''
     mkdir $out
@@ -260,7 +262,15 @@ let
         exec ${link} ${blood.cc}/bin/clang --ld-path=${llvmPackages.bintools}/bin/ld "$@"
       ''}/bin/clang";
     }
-    // lib.optionalAttrs (cpu != null) { BLOOD_CPU = cpu; };
+    # On x86-64 Blood takes a name it does not know for one with AVX2, without a word.
+    //
+      lib.throwIfNot
+        (lib.elem cpu [
+          null
+          "generic"
+        ])
+        "cpu is ${toString cpu}: this build knows only \"generic\" and null"
+        (lib.optionalAttrs (cpu != null) { BLOOD_CPU = cpu; });
     buildPhase = compile binaries;
     installPhase = ''
       runHook preInstall

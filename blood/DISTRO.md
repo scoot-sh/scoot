@@ -44,7 +44,8 @@ Units, D-Bus files, session entry and login files are those of `packaging/` and 
 (`nix/blood-upgrade-check.nix`, arm64): the seven Rust packages at 0.0.1, these over them, the seven at 99.0.0 over these,
 removal, and these alone, installed and removed. After each step it looks whose program answers, that every file belongs to
 somebody, that the settings and the login screen's folder are as they were, which services were told what, and at the end that
-nothing is left. 44 steps in each of deb, rpm, openSUSE's rpm and Arch, none wrong. Seven planted bugs, all caught. One of them was
+nothing is left. Then once more: a changed PAM rule of the lock outlives the package's next version, and what the login screen
+remembers outlives `apt remove`. 47 steps in each of deb, rpm and openSUSE's rpm, 48 in Arch's, none wrong. Ten planted bugs, all caught. One of them was
 real: on Fedora the login screen's folder went with the old package, until a script after the upgrade made it again.
 
 **Whole systems.** In a clean system each (rootless containers), `bench/package/distro.sh` installs the lock by itself, then all nine, checks every
@@ -54,18 +55,18 @@ the launcher, and the lock with that system's own PAM (a wrong password refused,
 accepted). The bus starts notifications and the portal by their files. `--tty` gets as far as asking for
 the seat. Nothing is left after removal.
 
-The table is from before the packages took Rust's names. The script since installs Rust's first, puts these over
-them, and goes back; so it has not run yet in whole systems, nor on openSUSE.
+Before that it installs Rust's packages, puts these over them, and goes back. On GitHub's runners, at ad715ee28 (run 52143402068):
 
-| System | glibc | arm64 | x86-64, under qemu |
+| System | glibc | arm64 | x86-64 |
 |---|---|---|---|
-| Debian 12 | 2.36 | 78 of 78 checks | 78 of 78 |
-| Ubuntu 24.04 | 2.39 | 78 of 78 | not run |
-| Debian 13 | 2.41 | 78 of 78 | not run |
-| Fedora 43 | 2.42 | 78 of 78 | not run |
-| Arch | 2.44 | no such image | 77 of 77 |
+| Debian 12 | 2.36 | 106 of 106 checks | 106 of 106 |
+| Ubuntu 24.04 | 2.39 | 106 of 106 | 106 of 106 |
+| Debian 13 | 2.41 | 106 of 106 | 106 of 106 |
+| Fedora 43 | 2.42 | 106 of 106 | 106 of 106 |
+| openSUSE Tumbleweed | 2.44 | 106 of 106 | 106 of 106 |
+| Arch | 2.44 | no such image | 104 of 105 |
 
-All on 928f0c9a9 with the dead keys' table added; the code after it was only built.
+The one on Arch was the check's fault: Rust's package leaves the login screen's empty folder when it is removed, and Blood's does not.
 
 **The tests as x86-64 programs**, compiled by the x86-64 Blood compiler, all of it under qemu-user in Debian 13
 (`bench/package/distro-tests.sh`): 1771 of 1789 pass. The 18 others say nothing about our programs:
@@ -81,13 +82,14 @@ a unit that is missing, a script that cannot start, files left behind, and so on
 
 **What x86-64 under qemu-user proves**: that the programs link, start, talk to each other and draw the
 same there, and that the structures they hand to the kernel and to libraries fit x86-64 too. **What it does not**:
-speed, graphics drivers, a seat, a login, races that only a real processor shows. No real x86-64
-machine has run them.
+speed, races that only a real processor shows. GitHub's runners are real x86-64 machines, but have no graphics
+driver, seat or login to try.
 
 **Old processors.** With `generic`, scoot, the bar, scootbg and scootnotify start on an emulated Cortex-A72
 (Raspberry Pi 4), and scoot draws; built with Blood's default, all four end there with an illegal instruction.
 On an emulated `qemu64`, which has no AVX, the eight packaged programs that were asked answer `--version`
-and scoot draws.
+and scoot draws. Each build of the packages reads the machine code (`bench/package/processor.sh`) and ends if it takes a
+newer processor for granted.
 
 
 **What `generic` costs**: nothing that could be measured on arm64 (`bench/package/processor-cost.sh`, 928f0c9a9, whose runs differ by a quarter).
@@ -100,7 +102,6 @@ The job `blood-distro` builds them, tries the upgrade and two systems on each pr
 
 - **Ubuntu 24.04 tries no X program there:** that needs `/dev/dri/renderD128` (below), which a runner does not have. Try it by hand
   before a release.
-- The x86-64 jobs are the first time a real x86-64 processor runs any of this. The 14 tests that only qemu fails should pass.
 - Container images and the Debian files are fetched each time.
 - `bench/package/distro-plants.py` runs at night, on arm64.
 
@@ -124,7 +125,6 @@ device 0, and that Xwayland aborts. Debian 12's, Debian 13's and Fedora's do not
   from source; for Blood there is none, only the finished Arch package.
 - The source file of a release has what Rust needs to be built offline. For Blood it has our source, not the compiler and
   the packages.
-- openSUSE was tried with its package manager alone, not as a system with a desktop.
 - A real GPU, a seat of its own and a login were not tried on these systems.
 - That a program *started* by name is in the table is only checked one way: a new one that nobody wrote
   down is not noticed. For libraries it is checked both ways.
