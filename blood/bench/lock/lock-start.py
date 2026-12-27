@@ -13,7 +13,7 @@ whatever it starts to check passwords is in the time, as it is for the user.
   OUTPUTS=2   screens (1)         PRELOAD_name=FILE  a library that this one loads too
                                   SCOOT_name=SCOOT   a compositor of its own for this one
   SHOTS=DIR   a picture of each once it is ready, in the first round"""
-import array, glob, json, math, os, select, shutil, socket, statistics, struct, subprocess, sys, tempfile, threading, time
+import array, glob, json, math, os, random, select, shutil, socket, statistics, struct, subprocess, sys, tempfile, threading, time
 HERE = os.path.dirname(os.path.realpath(__file__)); sys.path.insert(0, HERE + "/.."); import shipped
 if len(sys.argv) < 4: sys.exit(__doc__)
 ROUNDS, SCOOT = int(sys.argv[1]), os.path.realpath(sys.argv[2]); WHO = {a.split("=", 1)[0]: os.path.realpath(a.split("=", 1)[1]) for a in sys.argv[3:]}
@@ -78,7 +78,9 @@ def start(name, shot):
         while not (os.path.exists(d + "/ipc.sock") and glob.glob(d + "/wayland-?")):
             if time.time() > end or kids[0].poll() is not None: sys.exit("scoot does not come up: " + said())
             time.sleep(.01)
-        time.sleep(.1)
+        # Blood's headless scoot draws on the beats of the clock, and a round ends on one: without
+        # this the next would meet the beat at the same place each time, and "ready" with it.
+        time.sleep(.1 + random.random() / 60)
         r = Relay(d + "/relay", glob.glob(d + "/wayland-?")[0]); r.start(); mine, theirs = os.pipe()
         more = {"WAYLAND_DISPLAY": "relay"}; load = os.environ.get("PRELOAD_" + name)
         if load: more["LD_PRELOAD"] = load
