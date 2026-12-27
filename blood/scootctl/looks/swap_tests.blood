@@ -202,6 +202,7 @@ layer Changing: std.sim.CutSweepTarget needs { std.sys.Fs, std.sys.Random, Peers
     fn setup() fails { std.sys.IoError } {
         try { start(true)? } catch { scoot_look.Bad { .. } => fail std.sys.IoError { kind: .Invalid, path: "/s" }, _ => ? }
         for who in ["c", "1", "2"] { put_text("/${who}", "t") }
+        if !(std.os.target() is .Linux) { std.sys.Fs.sync_dir_os(std.path.OsPath.from_str("/s"))? }
         std.sys.Fs.sync_dir_os(std.path.OsPath.from_str("/"))?
     }
     fn run() fails { std.sys.IoError } {

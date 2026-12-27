@@ -17,6 +17,13 @@ release, entries were dated.
 
 ## Unreleased
 
+### The macOS client needs macOS 15
+
+On Apple silicon the flake's default package is now the client written in
+Blood, and it needs macOS 15. On macOS 14, or to go back, use the package
+`scoot`, or set `programs.scoot.blood.enable = false` in the module: both
+give the client in Rust.
+
 ## [0.9.0](https://github.com/scoot-sh/scoot/compare/v0.8.1...v0.9.0) - 2026-12-21
 
 ### lab,scootbg,scoot,scoot-look,scootctl,scoot-rt,scootnotify

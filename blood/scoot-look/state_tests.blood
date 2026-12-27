@@ -27,6 +27,8 @@ layer Choosing: std.sim.CutSweepTarget needs { std.sys.Fs } {
         std.sys.Fs.make_dir_all("/s")?
         std.sys.Fs.sync_dir_os(std.path.OsPath.from_str("/"))?
         try { choose(chosen("linen", 1))? } catch { Bad { .. } => fail std.sys.IoError { kind: .Invalid, path: "/s" } }
+        // The look before is on the disk; on Linux because of how it was chosen.
+        if !(std.os.target() is .Linux) { std.sys.Fs.sync_dir_os(std.path.OsPath.from_str("/s"))? }
     }
     fn run() fails { std.sys.IoError } { try { choose(chosen("abyss", 2))? } catch { Bad { .. } => fail std.sys.IoError { kind: .Invalid, path: "/s" } } }
     fn verify() -> bool fails { std.sys.IoError } { is_one_of(chosen("linen", 1), chosen("abyss", 2)) }

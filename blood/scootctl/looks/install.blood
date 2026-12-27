@@ -123,7 +123,7 @@ priv fn named_files(t: scoot_look.Sheet) -> Vec<str> {
 priv fn settle_in(files: Vec<scoot_look.File>, t: scoot_look.Sheet, stage: str, c: scoot_look.Catalog, trust: bool, mut done: Landed) needs { std.sys.Fs, std.sys.Env, std.sys.Dns, std.os.Libc, Helpers } fails { scootctl.Failed } {
     let folder = std.path.join(stage, done.name)
     try { for part in ["fonts", "apps"] { std.sys.Fs.make_dir_all(std.path.join(folder, part))? } } catch { std.sys.IoError { kind, .. } => fail no("cannot stage the install: ${kind.message()}") }
-    for f in files { try { std.sys.Fs.write(std.path.join(folder, f.name), f.bytes.clone())? } catch { std.sys.IoError { kind, .. } => fail no("cannot stage ${f.name}: ${kind.message()}") } }
+    for f in files { try { scoot_look.write_early(std.path.join(folder, f.name), f.bytes)? } catch { std.sys.IoError { kind, .. } => fail no("cannot stage ${f.name}: ${kind.message()}") } }
     // Now, so that wearing it never waits for the web.
     if t.text("wallpaper", "image") is .Some(image) && image.starts_with("https://") {
         done.fetched = .Some(try { fetched(image, t.text("wallpaper", "sha256") ?? "")? } catch { scootctl.Failed { why } => fail no("refused: wallpaper ${image}: ${why}") })

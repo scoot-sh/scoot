@@ -152,7 +152,7 @@ priv fn now_unix() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 10
 >>>>
 
 <<<< scootctl/looks/built.blood  # put_all @a_build_over
-            w.commit_durable(.Stable)?
+            scoot_look.put_in_place(w, path, scoot_look.EARLIER)?
 ====
             w.abort()
 >>>>

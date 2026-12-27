@@ -59,6 +59,8 @@ runCommandCC "scoot-client-check"
     needs=$(otool -L "$blood" | sed 1d)
     echo "$needs"
     [ "$(echo "$needs" | grep -vc '/usr/lib/libSystem\.B\.dylib')" = 0 ] || { echo "it needs more than that"; exit 1; }
+    # Nor larger than Rust's.
+    [ $(wc -c <$blood) -le $(wc -c <$rust) ] || { echo "it is larger: $(wc -c <$blood) bytes and not $(wc -c <$rust)"; exit 1; }
     cp -r ${../blood/bench} bench
     perl bench/ctl/cli.pl --seed 1 --count 1000 "$rust" "$blood"
     python3 bench/ctl/stuck.py "$rust" "$blood"

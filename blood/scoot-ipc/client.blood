@@ -112,7 +112,16 @@ priv fn Client.await_line(mut c: Client) -> Option<common.lines.Span> needs { st
 
 /// Reads some more; false at the end.
 priv fn Client.fill(mut c: Client) -> bool needs { std.os.Libc, std.sys.Clock } fails { Lost } {
-    let chunk: [u8; 65_536] = [0; 65_536]
+    if std.os.target() is .Linux {
+        let chunk: [u8; 65_536] = [0; 65_536]
+        return c.fill_by(mut chunk)?
+    }
+    // A socket of macOS never holds more than this, and what a stack once held stays in memory.
+    let chunk: [u8; 8192] = [0; 8192]
+    c.fill_by(mut chunk)?
+}
+
+priv fn Client.fill_by(mut c: Client, mut chunk: [u8]) -> bool needs { std.os.Libc, std.sys.Clock } fails { Lost } {
     loop {
         if !(std.os.target() is .Linux) || c.deadline is .Some(_) { c.wait(1)? }
         let got: u64 = try { c.fd.read(mut chunk)? } catch {

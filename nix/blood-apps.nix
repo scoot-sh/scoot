@@ -51,6 +51,8 @@ let
   programs = lib.filterAttrs (name: _: isLinux || name == "scoot") {
     scoot = {
       entry = "scoot.main";
+      # The client alone waits for the socket and for files, not for its own code.
+      optOnMac = "s";
       description =
         if isLinux then
           "Scrolling-tiling Wayland compositor"
@@ -121,17 +123,24 @@ let
   binaries = lib.concatLists (
     lib.mapAttrsToList (
       output: p:
+      let
+        opt = if isLinux then p.opt or "3" else p.optOnMac;
+      in
       [
         {
           inherit output;
           inherit (p) entry;
-          opt = p.opt or "3";
+          inherit opt;
           name = binaryOf output;
         }
       ]
       ++ lib.mapAttrsToList (name: entry: {
-        inherit output name entry;
-        opt = p.opt or "3";
+        inherit
+          output
+          name
+          entry
+          opt
+          ;
       }) (p.also or { })
     ) programs
   );
@@ -238,8 +247,13 @@ let
       # `out` links to every program, so none may name `out`, not even as a
       # place to look for libraries.
       NIX_NO_SELF_RPATH = "1";
-      # Apple's own linker does well by itself.
-      BLOOD_CC = "${stdenv.cc}/bin/clang";
+      # Apple's own linker does well by itself, but for the order (bench/package/order-mac.py).
+      BLOOD_CC = "${writeShellScriptBin "clang" ''
+        for word in "$@"; do
+          if [ "$word" = -c ]; then exec ${stdenv.cc}/bin/clang "$@"; fi
+        done
+        exec ${stdenv.cc}/bin/clang "$@" -Wl,-order_file,${root + "/order/mac/scoot.txt"}
+      ''}/bin/clang";
     }
     // lib.optionalAttrs isLinux {
       # lld joins equal strings and pads less: 65 to 393 kB a program.

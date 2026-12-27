@@ -35,6 +35,14 @@ help are the same code as on Linux; the compositor and `record` say that they ru
 as all that Blood 0.0.24 builds there, and Rust's 14. It links with Apple's libSystem alone and holds no path of Nix but its licenses.
 
 What only Linux has stands behind `std.os.target() is .Linux`, written out in each place: only by that the compiler leaves it out.
+It is built for size (`optOnMac` in `nix/blood-apps.nix`): it waits for the socket and for files, not for its own code. And its
+functions lie in the order of `order/mac/scoot.txt`, as macOS reads a program by pages of 16 KB: built
+for speed and without the list a command had 55 of them in memory, now 22. `bench/package/order-mac.py` writes the list again on a Mac, from a client that notes each function it enters.
+`bench/mac-symbols.py` says how many names are gone, and warns above a tenth.
+
+A full flush of a Mac's disk takes 4 ms, so a file that is saved gets one and its folder none, as with Rust's: after a
+power cut the old one or the new one is there, whole. Linux flushes the folder too, so there it is the new one.
+
 Otherwise there: a socket's path has 103 bytes; the socket itself never waits, as `send` heeds no flag for that; `look watch` looks
 at the files five times a second, as there is no inotify; and a program that runs is found by `ps`.
 
@@ -42,10 +50,10 @@ No CI job runs on a Mac (`dev/ci.md`). What holds the client instead:
 
 | | Where | Proves |
 |---|---|---|
-| `bench/mac-symbols.py` | in `blood`, one job of four, under a minute | all of it still compiles for macOS and asks for no function that was not there when it was last linked on a Mac (`mac-symbols.txt`) |
+| `bench/mac-symbols.py` | in `blood`, one job of four, 2 min 35 s from an empty store on a machine of 6 cores | all of it still compiles for macOS and asks for no function that was not there when it was last linked on a Mac (`mac-symbols.txt`) |
 | `nix/blood-tests.nix` | in `nix-check` | the flake and the switch give a Mac this package |
 | `scripts/blood-test` | on a Mac, by hand, 25 s | the client's own tests |
-| `nix build .#checks.aarch64-darwin.scoot-client` | on a Mac, by hand, about a minute | it says, sends and ends as Rust's does, also with a compositor that is stuck or gone |
+| `nix build .#checks.aarch64-darwin.scoot-client` | on a Mac, by hand, about a minute | it is no larger than Rust's, and says, sends and ends as that does, also with a compositor that is stuck or gone |
 | `bench/look/terminals.py RUST BLOOD LOOKS` | on a Mac, by hand | `scoot look apply` finds a running helix and btop by `ps`, and sends the signal of macOS: 30 and 31, where Linux has 10 and 12 |
 
 After a change in `scoot-ipc`, `scootctl` or `scoot/main.blood`, run the last three on a Mac if you have one. When `mac-symbols.py`
