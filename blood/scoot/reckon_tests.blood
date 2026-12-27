@@ -109,10 +109,13 @@ fn tiles(w: World, a: scoot_core.Arrangement) -> Vec<Tile> {
 }
 
 /// Whether a surface takes the pointer at a place of its own.
-priv fn takes(x: Surface, px: f64, py: f64) -> bool {
+priv fn takes(w: World, c: u32, x: Surface, px: f64, py: f64) -> bool {
     if x.everywhere { return true }
     let taken = false
-    for s in x.input.steps { if px >= s.rect.x0.to_f64() && px < s.rect.x1.to_f64() && py >= s.rect.y0.to_f64() && py < s.rect.y1.to_f64() { taken = s.adds } }
+    for i in 0..x.input.n.to_u64() {
+        let s = w.clients[c].cuts.all[x.input.list].step(i)
+        if px >= s.rect.x0.to_f64() && px < s.rect.x1.to_f64() && py >= s.rect.y0.to_f64() && py < s.rect.y1.to_f64() { taken = s.adds }
+    }
     taken
 }
 
@@ -132,7 +135,7 @@ fn top_at(w: World, all: Vec<Tile>, x: f64, y: f64) -> Option<Tile> {
     for t in all {
         let (px, py) = (x - t.x.to_f64(), y - t.y.to_f64())
         if t.output != id || px < 0.0 || py < 0.0 || px >= t.size.w.to_f64() || py >= t.size.h.to_f64() { continue }
-        if takes(w.clients[t.spot.client].surfaces[t.spot.surface], px, py) { found = .Some(t) }
+        if takes(w, t.spot.client, w.clients[t.spot.client].surfaces[t.spot.surface], px, py) { found = .Some(t) }
     }
     found
 }

@@ -117,6 +117,38 @@ def region_of_20000(w):
     p = storm(c, batch(c, lambda: s.set_input_region(r)) * 8000, 6); waits(w, o, 5); reap(p)
 
 
+def cut_finely(w):
+    """A window whose region has 8000 steps, as many as a client may have it have."""
+    c, o = w.client('h'), w.client('o'); s = c.window('h'); r = c.compositor.create_region()
+    pour(c, batch(c, lambda: [r.add(i % 640 * 2, i // 640 * 2, 1, 1) for i in range(8000)])); c.sync(); w.notes.append(refused(c))
+    return c, o, s, r
+
+
+def regions_set(w):
+    """Each time all its steps were copied: others waited 368 ms at worst, and with commits 473."""
+    c, o, s, r = cut_finely(w); p = storm(c, batch(c, lambda: s.set_input_region(r)) * 20000, 6); waits(w, o, 5, 10, 50); reap(p)
+
+
+def regions_set_with_commits(w):
+    c, o, s, r = cut_finely(w); p = storm(c, batch(c, lambda: (s.set_input_region(r), s.commit())) * 10000, 6); waits(w, o, 5, 10, 50); reap(p)
+
+
+def regions_said_to_be_solid(w):
+    c, o, s, r = cut_finely(w); p = storm(c, batch(c, lambda: (s.set_opaque_region(r), s.commit())) * 10000, 6); waits(w, o, 5, 10, 50); reap(p)
+
+
+def regions_changed_and_set(w):
+    c, o, s, r = cut_finely(w); p = storm(c, batch(c, lambda: (r.add(5000, 5000, 1, 1), s.set_input_region(r), s.commit())) * 8000, 6); waits(w, o, 5, 10, 50); reap(p)
+
+
+def pointer_over_a_fine_region(w):
+    c, o, s, r = cut_finely(w); s.set_input_region(r); s.commit(); c.sync(); w.still()
+    h = w.client('hand'); v = h.bind('zwlr_virtual_pointer_manager_v1').create_virtual_pointer(h.bind('wl_seat')); h.sync(); n = [0]
+    def move(): n[0] += 1; v.motion_absolute(n[0], 200 + n[0] % 700, 300 + n[0] % 300, 1280, 800); v.frame()
+    p = storm(h, b''.join(batch(h, move) for _ in range(6000)), 6); waits(w, o, 5, 10, 50); reap(p)
+pointer_over_a_fine_region.config = '[virtual_input]\nenabled = true\n'
+
+
 def titles(w):
     """120 windows change their titles without end; a bar that always reads must stay."""
     c, o = w.client('h'), w.client('o'); wins = []; c.window('first')

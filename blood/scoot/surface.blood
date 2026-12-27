@@ -13,7 +13,7 @@ pub fn Change.reset(mut x: Change) {
     x.opaque = .None
     x.reached = false
     x.everywhere = false
-    x.input.empty()
+    x.input = Region {}
     x.crop = .None
     x.size = .None
     x.acquire = .None
@@ -34,7 +34,7 @@ priv fn Change.absorb(mut x: Change, more: Change) {
     if more.reached {
         x.reached = true
         x.everywhere = more.everywhere
-        x.input.become(more.input)
+        x.input = more.input
     }
     if more.crop is .Some(_) { x.crop = more.crop }
     if more.size is .Some(_) { x.size = more.size }
@@ -76,8 +76,7 @@ pub fn World.region_request(mut w: World, c: u32, id: u32, r: u32, request: scoo
 priv fn World.reshape(mut w: World, c: u32, r: u32, given: Rect, adds: bool) {
     let rect = w.shrunk(c, given)
     if rect.is_empty() { return }
-    let room = w.may_grow(c, r)
-    w.clients[c].regions[r].take(Step { rect, adds }, room)
+    w.cut(c, r, Step { rect, adds })
 }
 
 /// A client's rectangle in logical pixels: all it touches.
@@ -114,9 +113,7 @@ pub fn World.surface_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.wl_
         .SetInputRegion { region_ } => {
             w.clients[c].surfaces[s].pending.reached = true
             w.clients[c].surfaces[s].pending.everywhere = region_.id == 0
-            if region_.id == 0 { w.clients[c].surfaces[s].pending.input.empty(); return }
-            let room = w.may_copy(c, region_.slot, 1)
-            w.clients[c].surfaces[s].pending.input.follow(w.clients[c].regions[region_.slot], room)
+            w.clients[c].surfaces[s].pending.input = if region_.id == 0 { Region {} } else { w.clients[c].regions[region_.slot] }
         }
         .Commit => commit(mut w, c, s)
         .SetBufferTransform { transform } => if transform < 0 || transform > 7 { w.fail(c, id, scoot.wl_surface.ERROR_INVALID_TRANSFORM, "no such transform") } else { w.clients[c].surfaces[s].pending.transform = .Some(transform) }
@@ -223,7 +220,7 @@ priv fn apply(mut w: World, c: u32, s: u32, change: Change) {
     let reached = change.reached && (change.everywhere != w.clients[c].surfaces[s].everywhere || !w.clients[c].surfaces[s].input.same(change.input))
     if reached {
         w.clients[c].surfaces[s].everywhere = change.everywhere
-        w.clients[c].surfaces[s].input.become(change.input)
+        w.clients[c].surfaces[s].input = change.input
     }
     if change.crop is .Some(k) { w.clients[c].surfaces[s].crop = k }
     if change.size is .Some(e) { w.clients[c].surfaces[s].size = e }

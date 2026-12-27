@@ -59,13 +59,15 @@ The log says which way is in use, and at the end how many frames went each way:
 - An X server may have 4,096 timelines, and 512 commits that wait for a GPU (fewer where few files may be open); any other
   client 128 and 64, as with Rust.
 - The regions of a client that have more than 32 steps have 16,384 together. Past that a region becomes its bounds, and no
-  client is cut off for it. An X server takes 128 windows and 128 menus a client, and a copy
+  client is cut off for it. A surface shares the steps of the region it was given, so to give it one costs nothing, and
+  the pointer finds its place among 8,000 steps in about 1 us. An X server takes 128 windows and 128 menus a client, and a copy
   waits 30 s for a silent partner; past that the X client is cut off, not the server.
 - Xwayland starts with the first X program. After three early deaths it stays off.
 
 ## Otherwise than Rust, on purpose
 
 - A popup of an input method stands beside the caret, only while somebody types. Keys it gives back reach the application.
+- `scoot msg subscribe` ends with 0 at the next event once nobody reads it any more; Rust's goes on for ever.
 - `reload --wait-wallpaper` leaves the connection open. The log is `scoot: TEXT` on stderr; `RUST_LOG` chooses the levels.
 - A window that is resized hears the next size when it has taken the last. States are told once.
 - What comes under a resting pointer has it at once, as in Rust, also when a `wl_subsurface` goes without a commit. Inside
