@@ -108,6 +108,8 @@ or a fault of Rust's in `RUST-BUGS.md`, "scoot", from S66 on. In each of these b
 
 On a Mac, where scoot is its client alone: Rust's needs macOS 14, Blood's 15; and `look watch`, which looks at the files again and again
 in both, ends in Rust's after a day in which nothing was saved, in Blood's never. Rust's also tells of a file that is only half written, Blood's waits for the rest.
+Of a look with two files whose names differ only in case, which are one name on most Macs' disks, Rust's installs one and says nothing; Blood's refuses
+the look and names both.
 
 ## Asked of both programs
 

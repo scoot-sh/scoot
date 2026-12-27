@@ -351,6 +351,25 @@ test "the next install takes away what killed ones left, and nothing of one that
     }
 }
 
+test "two files whose names are one on this disk are both named" {
+    provide { std.sys.Host } {
+        std.r#test.with_temp_dir("clash") { dir =>
+            std.sys.Fs.write("${dir}/case", b"")?
+            let one = is_there("${dir}/CASE")
+            let files: Vec<scoot_look.File> = []
+            for name in ["Wallpaper.webp", "look.toml", "wallpaper.webp"] { files.push(scoot_look.File { name: name.clone(), bytes: std.bytes.of_str(name) }) }
+            let said = try { write_all_in(dir, files)?; "" } catch { scootctl.Failed { why } => why }
+            assert said == if one { "refused: Wallpaper.webp and wallpaper.webp are one name on this disk: rename one of them" } else { "" }
+            assert std.sys.Fs.read("${dir}/Wallpaper.webp")? == b"Wallpaper.webp"
+            // What is in the way is none of the look's.
+            let _ = files.remove(0)?
+            std.sys.Fs.remove("${dir}/look.toml")?
+            let other = try { write_all_in(dir, files)?; "" } catch { scootctl.Failed { why } => why }
+            assert other.starts_with("cannot stage wallpaper.webp: ")
+        }?
+    }
+}
+
 test "adding targets takes away what a killed one left, and holds its own folder" {
     provide { std.sys.Host, std.os.Libc } {
         std.r#test.with_temp_dir("home") { dir =>
