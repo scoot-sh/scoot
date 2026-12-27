@@ -1,0 +1,19 @@
+# Files that clients leave open in scoot when they go: counted exactly by the scenes of a crowd and of descriptors nobody takes.
+program: scoot
+by: ONLY="${SCENE//-/_}" timeout 100 $PYTHON bench/hostile/wire.py $PROGRAM
+
+<<<< scoot/server.blood  # one socket of a whole crowd stays open @connections-6000
+    s.closer.hang_up(line.fd)
+    s.world.part(i.to_u32())
+====
+    if line.fd != 500 { s.closer.hang_up(line.fd) }
+    s.world.part(i.to_u32())
+>>>>
+
+<<<< scoot/server.blood  # one file that a client sent and nobody took stays open @descriptors-nobody-takes
+    for fd in line.fds { s.closer.take(scoot.wire.number(fd)) }
+    s.closer.hang_up(line.fd)
+====
+    for fd in line.fds { if fd != line.fds[0] { s.closer.take(scoot.wire.number(fd)) } }
+    s.closer.hang_up(line.fd)
+>>>>
