@@ -245,6 +245,8 @@ blood$scoot_dbus_dbus.unescape$175bdca73588f19186d568f884ab0bd6
 blood$std.bytes.eq$4f1f1326a05240e70c3d2ab15f50d4ff
 blood$std.rt.slab_check_listed$fbeeaacfd20c6bf3a293ae3e8d1b020a
 blood$std.rt.slab_range_widen$3966e8866e940ba9fba3e540bc22ae47
+__aarch64_cas8_acq_rel
+__aarch64_ldadd8_acq_rel
 blood$std.rt.slab_chunk_new$6f8580b861bd3cf097f8d4cfee6bc972
 blood$std.rt.slab_chunk_claim$30ad69a661d38735a97ef52579fe3f6c
 blood$std.rt.slab_page$b3cdf299443c177f50f1533e93e67d43
@@ -261,6 +263,7 @@ blood$std.rt.cache_take$8e52d12c9bfa2ecdfb1c2d1011ea2565
 blood$std.rt.buf_alloc_checked_aligned$2c2d630a4516f7f4d2d98027f62c7d5f
 __blood_arena_thread_attach
 blood$std.rt.sanitize_word$202249bcbe13a3ba4e6269d84d961034
+__aarch64_cas4_rel
 blood$std.rt.lockdep_capture_env$7076c83350f8e55097b5cb87729876fe
 blood$std.rt.prof_env_u64$a4c95c36e29a10cef1aa128223eefa88
 blood$std.rt.rt_prof_init_env_with$a54a558dac06a033349159bf12ef6d4e
@@ -270,6 +273,7 @@ __blood_rt_state_get
 blood$std.rt.rt_sanitize_init_0914ef1c0f09e0d5f1f32d55c5d6e25cab6dc876$d5bf78fc101de325756a4d7872f53f31
 qfnthunk_d5bf78fc101de325756a4d7872f53f31
 blood_rt_run_job
+__aarch64_cas4_acq_rel
 blood$std.rt.rt_once_commit_u32$d91c3a422a41af975ddcb9ad8b71d5d2
 blood$std.rt.asan_nocache_flag$8b93abc68b68c886999ba6a593d3904e
 blood$std.rt.rt_dlsym_optional$d0da7aa845943da3d456d43b770fc6aa

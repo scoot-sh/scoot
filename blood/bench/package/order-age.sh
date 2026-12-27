@@ -7,7 +7,7 @@
 # FUNCTION": those lines, from the log of any machine, are what order_list.py --also puts in. Of a
 # program that is bad, and of each that is named, it tells window by window what it has in memory at rest
 # and what ran there (order_rest.py), also into DIR/rest.txt. PROGRAMS has the desktop to play them on:
-# scoot, scootbar and the others, of Rust or of Blood. ROUNDS, and what order.sh needs. The login screen is not among them: lock/greet-cost.sh.
+# scoot, scootbar and the others, of a package in Blood. ROUNDS, and what order.sh needs. The login screen is not among them: lock/greet-cost.sh.
 set -euo pipefail
 [ $# -gt 0 ] || { sed -n '2,12s/^# //p' "$0"; exit 2; }
 on=$(realpath "$1"); shift; cd "$(dirname "$0")/../.."; names=("$@"); every=(scoot scootbar scootbg scootlaunch scootlock scootnotify scoot-globalshortcuts-portal)
