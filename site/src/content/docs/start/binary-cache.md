@@ -71,6 +71,7 @@ Cachix holds the signing key; the project holds none.
 
 ## What the cache holds
 
+What the modules install, the programs in Blood, and of the Rust ones
 `scoot`, `scootbg`, `scootbar` and `scootbar-demo`, for `x86_64-linux` and
 `aarch64-linux`, as of `main`. Each is at most a few MB to download. Not cached:
 the minimal `cargo build --no-default-features` build, the docs site, the

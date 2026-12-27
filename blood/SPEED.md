@@ -283,8 +283,9 @@ then about 1 ms or a whole frame, for the same program. A night's "360 ms, Rust 
 | Notifications | 2,309 | 2,145 | win |
 | Portal | 773 | 362 | win |
 | Login screen | 2,069 | 1,742 | win |
+| Look tool | 1,285 | 1,179 | win |
 
-All programs of Blood together are 19,648,792 bytes.
+All programs of Blood together are 19,648,792 bytes, those of Rust 28,748,928.
 
 ## Building and testing
 

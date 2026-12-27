@@ -49,7 +49,8 @@ programs.scoot.blood.enable = false;
 ```
 
 NixOS and home-manager each have the switch, so set both. A `package` you set
-yourself is kept. The packages named `scoot`, `scootbar` and so on, the
+yourself is kept. The programs in Blood have every module and feature built
+in, so the `features` lists count only for the Rust ones. The packages named `scoot`, `scootbar` and so on, the
 overlay's too, are the Rust ones, as are the downloads and the packages for
 other distributions.
 

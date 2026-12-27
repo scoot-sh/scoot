@@ -82,7 +82,7 @@ in
     {
       programs.scoot-globalshortcuts-portal = {
         finalPackage =
-          if cfg.package == null || cfg.features == null then
+          if cfg.package == null || cfg.features == null || cfg.package.hasEveryFeature or false then
             cfg.package
           else
             cfg.package.override {
@@ -104,7 +104,11 @@ in
           '';
         }
         {
-          assertion = cfg.features == null || cfg.package == null || cfg.package ? override;
+          assertion =
+            cfg.features == null
+            || cfg.package == null
+            || cfg.package ? override
+            || cfg.package.hasEveryFeature or false;
           message = ''
             programs.scoot-globalshortcuts-portal.features needs a package with `.override`
             (the flake's `scoot-globalshortcuts-portal`, which takes buildFeatures); the given

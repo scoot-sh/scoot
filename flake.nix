@@ -1130,7 +1130,10 @@
           scootbar =
             { pkgs, config, ... }:
             {
-              imports = [ ./nix/modules/scootbar-home.nix ];
+              imports = [
+                ./nix/modules/scootbar-home.nix
+                ./nix/modules/blood.nix
+              ];
               programs.scootbar.package = nixpkgs.lib.mkDefault (
                 (builtFor { inherit pkgs config; }).scootbar or null
               );
@@ -1143,7 +1146,10 @@
           scootlaunch =
             { pkgs, config, ... }:
             {
-              imports = [ ./nix/modules/scootlaunch-home.nix ];
+              imports = [
+                ./nix/modules/scootlaunch-home.nix
+                ./nix/modules/blood.nix
+              ];
               programs.scootlaunch.package = nixpkgs.lib.mkDefault (
                 (builtFor { inherit pkgs config; }).scootlaunch or null
               );
@@ -1157,7 +1163,10 @@
           scootnotify =
             { pkgs, config, ... }:
             {
-              imports = [ ./nix/modules/scootnotify-home.nix ];
+              imports = [
+                ./nix/modules/scootnotify-home.nix
+                ./nix/modules/blood.nix
+              ];
               programs.scootnotify.package = nixpkgs.lib.mkDefault (
                 (builtFor { inherit pkgs config; }).scootnotify or null
               );
@@ -1170,7 +1179,10 @@
           scoot-globalshortcuts-portal =
             { pkgs, config, ... }:
             {
-              imports = [ ./nix/modules/scoot-globalshortcuts-portal-home.nix ];
+              imports = [
+                ./nix/modules/scoot-globalshortcuts-portal-home.nix
+                ./nix/modules/blood.nix
+              ];
               programs.scoot-globalshortcuts-portal.package = nixpkgs.lib.mkDefault (
                 (builtFor { inherit pkgs config; }).scoot-globalshortcuts-portal or null
               );
@@ -1240,7 +1252,10 @@
           scootbar =
             { pkgs, config, ... }:
             {
-              imports = [ ./nix/modules/scootbar-nixos.nix ];
+              imports = [
+                ./nix/modules/scootbar-nixos.nix
+                ./nix/modules/blood.nix
+              ];
               programs.scootbar.package = nixpkgs.lib.mkDefault (
                 (builtFor { inherit pkgs config; }).scootbar or null
               );
@@ -1250,7 +1265,10 @@
           scootlaunch =
             { pkgs, config, ... }:
             {
-              imports = [ ./nix/modules/scootlaunch-nixos.nix ];
+              imports = [
+                ./nix/modules/scootlaunch-nixos.nix
+                ./nix/modules/blood.nix
+              ];
               programs.scootlaunch.package = nixpkgs.lib.mkDefault (
                 (builtFor { inherit pkgs config; }).scootlaunch or null
               );
@@ -1260,7 +1278,10 @@
           scootnotify =
             { pkgs, config, ... }:
             {
-              imports = [ ./nix/modules/scootnotify-nixos.nix ];
+              imports = [
+                ./nix/modules/scootnotify-nixos.nix
+                ./nix/modules/blood.nix
+              ];
               programs.scootnotify.package = nixpkgs.lib.mkDefault (
                 (builtFor { inherit pkgs config; }).scootnotify or null
               );
@@ -1271,7 +1292,10 @@
           scootgreet =
             { pkgs, config, ... }:
             {
-              imports = [ ./nix/modules/scootgreet-nixos.nix ];
+              imports = [
+                ./nix/modules/scootgreet-nixos.nix
+                ./nix/modules/blood.nix
+              ];
               programs.scootgreet.package = nixpkgs.lib.mkDefault (
                 (builtFor { inherit pkgs config; }).scootgreet or null
               );
@@ -1282,7 +1306,10 @@
           scoot-globalshortcuts-portal =
             { pkgs, config, ... }:
             {
-              imports = [ ./nix/modules/scoot-globalshortcuts-portal-nixos.nix ];
+              imports = [
+                ./nix/modules/scoot-globalshortcuts-portal-nixos.nix
+                ./nix/modules/blood.nix
+              ];
               programs.scoot-globalshortcuts-portal.package = nixpkgs.lib.mkDefault (
                 (builtFor { inherit pkgs config; }).scoot-globalshortcuts-portal or null
               );
@@ -1335,6 +1362,7 @@
             packages = self.packages.${pkgs.stdenv.hostPlatform.system};
             nixosModule = self.nixosModules.scoot;
             homeModule = self.homeModules.scoot;
+            inherit (self) homeModules;
           };
           # A stock NixOS's fonts, found with no `--font` and no look
           # (nix/scootui-nixos-fonts-check.nix): the real bar's font check

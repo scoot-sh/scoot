@@ -310,6 +310,9 @@ let
     all.${output}
     // {
       pname = binaryOf output;
+      # The modules' `features` choose what Rust's programs are built with.
+      # Here all is built in, so they take this one for any list.
+      hasEveryFeature = true;
       meta = all.meta // {
         inherit (p) description;
         mainProgram = binaryOf output;

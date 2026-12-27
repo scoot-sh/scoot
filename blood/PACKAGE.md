@@ -90,7 +90,8 @@ runner. Once a checkout alone took 5. `blood-nightly.yml` has not run there yet.
 - **A push to main** is compared with what main was before it. When that cannot be told, everything runs, as in `ci.yml`'s
   own nightly.
 - **`nix-build.yml`** also runs for a change here alone. It builds no Rust package then: `blood/` is not part of their source,
-  so they come from the cache. It has to run, as it publishes the flake.
+  so they come from the cache. It has to run, as it publishes the flake, and it builds the programs here for the binary
+  cache, from nothing, so that whoever updates does not have to.
 - **A red night** is a red run under Actions, for which GitHub writes a mail, as with `ci.yml`'s own nightly. It runs again each
   night until it is green.
 - **Cached: only Blood's downloads** (`~/.cache/blood/v1/pkgs`), written on main. **Never** a store or a verdict: Blood

@@ -133,7 +133,9 @@ let
   # `[bluetooth]` key in a build without it is refused at startup.
   appsProfile = desktopProfile.apps or { };
   appsScripts = appsProfile.scripts or { };
-  builtIn = feature: cfg.features == null || builtins.elem feature cfg.features;
+  builtIn =
+    feature:
+    cfg.features == null || cfg.package.hasEveryFeature or false || builtins.elem feature cfg.features;
 
   # A built-in layout entry is kept only when this build has the module it
   # names and, for `notifications`, when the profile defines the table
@@ -308,7 +310,7 @@ in
     {
       programs.scootbar = {
         finalPackage =
-          if cfg.package == null || cfg.features == null then
+          if cfg.package == null || cfg.features == null || cfg.package.hasEveryFeature or false then
             cfg.package
           else
             cfg.package.override {
@@ -332,7 +334,11 @@ in
           '';
         }
         {
-          assertion = cfg.features == null || cfg.package == null || cfg.package ? override;
+          assertion =
+            cfg.features == null
+            || cfg.package == null
+            || cfg.package ? override
+            || cfg.package.hasEveryFeature or false;
           message = ''
             programs.scootbar.features needs a package with `.override`
             (the flake's `scootbar`, which takes buildFeatures); the given

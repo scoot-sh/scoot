@@ -131,7 +131,7 @@ in
     {
       programs.scootlaunch = {
         finalPackage =
-          if cfg.package == null || cfg.features == null then
+          if cfg.package == null || cfg.features == null || cfg.package.hasEveryFeature or false then
             cfg.package
           else
             cfg.package.override {
@@ -154,7 +154,11 @@ in
           '';
         }
         {
-          assertion = cfg.features == null || cfg.package == null || cfg.package ? override;
+          assertion =
+            cfg.features == null
+            || cfg.package == null
+            || cfg.package ? override
+            || cfg.package.hasEveryFeature or false;
           message = ''
             programs.scootlaunch.features needs a package with `.override`
             (the flake's `scootlaunch`, which takes buildFeatures); the given

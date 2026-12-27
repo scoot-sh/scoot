@@ -250,6 +250,19 @@ jobs:
           echo "ok: packaged scoot references no libgbm, carries the run-time stub, and can reach libgbm.so.1 through its RUNPATH"
           ./result-scootbg/bin/scootbg --version | grep -qF "scootbg $ver (protocol "
 
+      # What the flake's modules install (nix/modules/blood.nix), so that
+      # nobody who updates builds it. `default` is one of them.
+      - name: nix build the programs in Blood, and run them
+        run: |
+          nix build .#scoot-blood-all --out-link result-blood --print-out-paths
+          for name in $(nix eval --raw ".#packages.${{ matrix.system }}" --apply 'p: toString (builtins.filter (n: builtins.match ".*-blood" n != null) (builtins.attrNames p))'); do
+            nix build ".#$name" --no-link --print-out-paths
+          done
+          ver=$(scripts/workspace-version)
+          ./result-blood/bin/scoot --version | grep -F "scoot $ver"
+          ./result-blood/bin/scootbar --version | grep -F "scootbar $ver"
+          ./result-blood/bin/scootlock --version | grep -F "scootlock $ver"
+
       - name: nix build .#scootbar .#scootbar-demo, what it links, its closure, a feature override
         run: |
           nix build .#scootbar --out-link result-scootbar --print-out-paths
