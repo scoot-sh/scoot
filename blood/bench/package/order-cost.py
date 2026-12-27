@@ -17,7 +17,7 @@ RUST, OLD, NEW = map(os.path.realpath, sys.argv[1:4]); ROUNDS = int(sys.argv[4])
 file = os.path.dirname(os.path.realpath(__file__)) + "/../speed/speed.py"; speed = {"__file__": file, "__name__": "speed"}
 sys.argv = [file, RUST, NEW, "1"]; exec(compile(open(file).read().partition("ALL = collections")[0], file, "exec"), speed)
 import importlib.util; _s = importlib.util.spec_from_file_location("stuck", os.path.dirname(file) + "/../hostile/stuck-disk.py"); _m = importlib.util.module_from_spec(_s); _s.loader.exec_module(_m); CONN = _m.Conn
-speed["OTHER"].clear(); speed["DIRS"].update(old=OLD, new=NEW); speed["PICTURES"] = top = tempfile.mkdtemp(prefix="blood-order-cost-")
+speed["shipped"].start(RUST, OLD, NEW); speed["OTHER"].clear(); speed["DIRS"].update(old=OLD, new=NEW); speed["PICTURES"] = top = tempfile.mkdtemp(prefix="blood-order-cost-")
 DRESSED = False
 
 def faults(pid):
@@ -25,7 +25,7 @@ def faults(pid):
     for p in [pid] + speed["children"](pid): n += sum(int(x) for x in open("/proc/%d/stat" % p).read().rsplit(")", 1)[1].split()[7:11])
     return n
 class Watch(speed["Watch"]):
-    def __init__(self, w, p, settle): super().__init__(w, p, settle); self.got["page faults of the start"] = faults(p.pid)
+    def __init__(self, w, p, settle, right=None): super().__init__(w, p, settle, right); self.got["page faults of the start"] = faults(p.pid)
     def end(self): got = super().end(); got["page faults in the end"] = faults(self.p.pid); return got
 class World(speed["World"]):
     def __init__(self, *a, **k):

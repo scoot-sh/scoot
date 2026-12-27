@@ -7,16 +7,20 @@ notes when these pass: the locker asks for the lock (from there on nothing of th
 shows); scoot says that it is locked; the locker commits its first picture. "ready" is the line
 of --ready-fd, which says that the field is on every screen: it is read, and a locker
 that ends without it fails the run. Every locker must have a pretended checker (probes/lock-probe,
-lock-probe-rust); whatever it starts to check passwords is in the time, as it is for the user.
+lock-probe-rust), or STAND_IN and SHIPPED say how the shipped ones run without PAM (../shipped.py);
+whatever it starts to check passwords is in the time, as it is for the user.
 
   OUTPUTS=2   screens (1)         PRELOAD_name=FILE  a library that this one loads too
                                   SCOOT_name=SCOOT   a compositor of its own for this one
   SHOTS=DIR   a picture of each once it is ready, in the first round"""
 import array, glob, json, math, os, select, shutil, socket, statistics, struct, subprocess, sys, tempfile, threading, time
-HERE = os.path.dirname(os.path.realpath(__file__))
+HERE = os.path.dirname(os.path.realpath(__file__)); sys.path.insert(0, HERE + "/.."); import shipped
 if len(sys.argv) < 4: sys.exit(__doc__)
 ROUNDS, SCOOT = int(sys.argv[1]), os.path.realpath(sys.argv[2]); WHO = {a.split("=", 1)[0]: os.path.realpath(a.split("=", 1)[1]) for a in sys.argv[3:]}
-if subprocess.run([HERE + "/../pretended.sh", *WHO.values()]).returncode: sys.exit(9)
+# STAND_IN: the shipped lockers with a stand-in for libpam, as in ../shipped.py. Else each has a pretended checker.
+STAND_IN = shipped.stand_in(*WHO.values())
+if not STAND_IN and subprocess.run([HERE + "/../pretended.sh", *WHO.values()]).returncode: sys.exit(9)
+shipped.start(SCOOT, *WHO.values(), *(os.environ[k] for k in sorted(os.environ) if k.startswith("SCOOT_") and k[6:] in WHO))
 FONT = os.environ.get("FONT") or subprocess.run(["fc-match", "-f", "%{file}", "DejaVu Sans"], capture_output=True, text=True).stdout
 if not os.path.exists(FONT): sys.exit("no font: name one as FONT")
 POINTS = ("asked for the lock", "locked", "the first picture", "ready")
@@ -79,10 +83,12 @@ def start(name, shot):
         r = Relay(d + "/relay", glob.glob(d + "/wayland-?")[0]); r.start(); mine, theirs = os.pipe()
         more = {"WAYLAND_DISPLAY": "relay"}; load = os.environ.get("PRELOAD_" + name)
         if load: more["LD_PRELOAD"] = load
+        if STAND_IN: more["LD_LIBRARY_PATH"] = os.path.dirname(STAND_IN)
         t = time.perf_counter(); p = run([WHO[name], "--font", FONT, "--ready-fd", str(theirs)], more, pass_fds=[theirs]); os.close(theirs)
         came = select.select([mine], [], [], 10)[0]; now = time.perf_counter(); line = os.read(mine, 64) if came else b""; os.close(mine)
         if not line: sys.exit("%s is never ready (%s): %s" % (name, "ended with %s" % p.poll() if p.poll() is not None else "still runs", said()))
         r.at["ready"] = now
+        if STAND_IN: shipped.mapped(p.pid, STAND_IN)
         if set(r.at) != set(POINTS): sys.exit("%s: not all was seen: %s" % (name, sorted(r.at)))
         ask = lambda *words: subprocess.run([SCOOT, "msg", *words], env=env, cwd=d, check=True, capture_output=True, text=True, timeout=30).stdout
         if "true" not in ask("locked"): sys.exit(name + " did not lock: " + said())

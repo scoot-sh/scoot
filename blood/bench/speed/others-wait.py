@@ -12,8 +12,9 @@ if len(sys.argv) < 3 or not sys.argv[1].isdigit(): sys.exit(__doc__)
 ROUNDS = int(sys.argv[1]); WHO = {a.split("=", 1)[0]: os.path.realpath(a.split("=", 1)[1]) for a in sys.argv[2:]}
 for path in WHO.values():
     if not os.access(path, os.X_OK): sys.exit(f"no program: {path}")
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hostile"))
-import storms, wire
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hostile")); sys.path.insert(0, sys.path[0] + "/..")
+import shipped, storms, wire
+shipped.start(*WHO.values())
 SCENES = ("layers_plain", "layers_stretched", "layers_turned"); took = []
 
 

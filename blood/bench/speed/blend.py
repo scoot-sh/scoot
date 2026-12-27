@@ -8,7 +8,7 @@ as a terminal that scrolls has it."""
 import importlib.util, json, math, os, random, statistics, struct, subprocess, sys, time
 if len(sys.argv) < 3: sys.exit(__doc__)
 HERE = os.path.dirname(os.path.abspath(__file__)); RUST, BLOOD = map(os.path.realpath, sys.argv[1:3]); ROUNDS = int((sys.argv + ['5'])[3]) if len(sys.argv) > 3 else 5; WANT = sys.argv[4:]
-sys.path.insert(0, HERE); sys.argv = ['blend', RUST]
+sys.path[:0] = [HERE, HERE + '/..']; import shipped; shipped.start(RUST, BLOOD); sys.argv = ['blend', RUST]
 spec = importlib.util.spec_from_file_location('talk', HERE + '/../compositor/compositor-talk.py'); talk = importlib.util.module_from_spec(spec); spec.loader.exec_module(talk)
 
 def spent(pid): return sum(int(open('/proc/%d/task/%s/schedstat' % (pid, t)).read().split()[0]) for t in os.listdir('/proc/%d/task' % pid)) / 1e6

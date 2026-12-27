@@ -4,11 +4,12 @@ closing, the second opening, and the pointer from row to row; the same for a too
 a toast. By wifi.sh, on made-up WiFi: the list of networks, and that module's tooltip. The bars take turns, ROUNDS times. What was measured is kept in DIR/kinds.json
 and added to, so that many short runs make one long one."""
 import json, math, os, statistics, sys, time
-import popups
+import popups, shipped
 from popup_scenes import HERE, ITEM, KEEPER, SOUND, WATCHER, Logind, config, entry, item
 from popup_wifi import air
 
 BARS = dict([("rust", popups.RUST), ("blood", popups.BLOOD)] + [("old", x) for x in popups.ONLY[:1]])
+shipped.start(*BARS.values(), popups.SCOOT, save=popups.DIR + "/kinds.json")
 
 
 def cpu(pid):
