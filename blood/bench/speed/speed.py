@@ -9,7 +9,7 @@ memory.sh). Each program runs in a headless scoot and on a bus of its own; the
 login screen is in greet-cost.sh. BLOOD_DIR's lock-check is bench/probes/lock-check, the
 locker with a pretended PAM. FONT, LOOKS (the folder of shipped looks); SAVE, a file that
 keeps the rounds, so that several short runs make one table. STARTS=1 measures only
-the start, which varies most and needs 40 rounds; COLD=1 has the program and the font
+the start, which varies most and needs 40 rounds; OLD=1 has the launcher's programs installed for a while; COLD=1 has the program and the font
 read from the disk again. A row is won or lost when a sign test on the pairs says so
 (p < 0.05), else the two are not to be told apart. The clock of a machine
 that has no room lies, also about processor time: run it when nothing else does."""
@@ -170,7 +170,9 @@ def launcher(who, count=200):
     try:
         for i in range(count): open(w.dir + "/data/applications/app%d.desktop" % i, "w").write("[Desktop Entry]\nType=Application\nName=Program %d\nComment=Does thing %d\nExec=app%d %%U\nKeywords=a;b%d;\n" % (i, i, i, i))
         got = {}
-        # The first run leaves Rust's index on the disk; it is how it starts from then on.
+        # The first run leaves an index on the disk; it is how it starts from then on. Blood keeps none of files
+        # that were written less than two seconds before, as these: OLD=1 waits until they are older.
+        if os.environ.get("OLD"): time.sleep(3)
         for turn in ("first start, ms", "start, ms"):
             p = w.start([me, "--font", FONT]); s = Watch(w, p, 1.2); got[turn] = s.got["start, ms"]
             if turn == "start, ms": break

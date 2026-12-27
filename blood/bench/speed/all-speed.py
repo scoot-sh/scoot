@@ -26,6 +26,7 @@ for key, label, name in PROGRAMS:
     if key == "ctl": continue
     PARTS[key + "-start"] = Part(label, "speed.py", [name], 5 if key == "gallery" else 10, 40, ", files in memory", STARTS="1")
     PARTS[key + "-cold"] = Part(label, "speed.py", [name], 5 if key == "gallery" else 10, 40, ", files on disk", STARTS="1", COLD="1")
+PARTS["launcher-old"] = Part("Launcher", "speed.py", ["scootlaunch"], 4, 60, ", programs installed before", OLD="1")
 PARTS["switcher"] = Part("Switcher", "memory-parts.py", ["switcher"], 10, 40)
 # It hides its memory from its own user.
 PARTS["text-login"] = Part("Text login", "memory-parts.py", ["login"], 10, 40, before=("unshare", "-r"))
