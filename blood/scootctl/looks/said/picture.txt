@@ -22,7 +22,7 @@ shadowed keys: appearance.focus_ring_width
 ! note: no `scootbar` found: bar fragment unchecked
 ! note: toolkit step off for this apply (--no-toolkit)
 ! note: compositor not running: shadowed keys read from the config files, not the live session
-< ls cache/scoot/rendered | wc -l; grep -rhi 'composition\|side\|align\|position' state/scoot/look/ | sort -u
+< ls cache/scoot/rendered | grep -c ''; grep -rhi 'composition\|side\|align\|position' state/scoot/look/ | sort -u
 2
   --sidebar-backdrop-color: #101014;
   --sidebar-bg-color: #101014;
@@ -46,7 +46,7 @@ shadowed keys: appearance.focus_ring_width
 ! note: no `scootbar` found: bar fragment unchecked
 ! note: toolkit step off for this apply (--no-toolkit)
 ! note: compositor not running: shadowed keys read from the config files, not the live session
-< ls cache/scoot/rendered | wc -l; grep -rhi 'composition\|side\|align\|position' state/scoot/look/ | sort -u
+< ls cache/scoot/rendered | grep -c ''; grep -rhi 'composition\|side\|align\|position' state/scoot/look/ | sort -u
 3
   --sidebar-backdrop-color: #101014;
   --sidebar-bg-color: #101014;
@@ -70,7 +70,7 @@ shadowed keys: appearance.focus_ring_width
 ! note: no `scootbar` found: bar fragment unchecked
 ! note: toolkit step off for this apply (--no-toolkit)
 ! note: compositor not running: shadowed keys read from the config files, not the live session
-< ls cache/scoot/rendered | wc -l; grep -rhi 'composition\|side\|align\|position' state/scoot/look/ | sort -u
+< ls cache/scoot/rendered | grep -c ''; grep -rhi 'composition\|side\|align\|position' state/scoot/look/ | sort -u
 4
   --sidebar-backdrop-color: #101014;
   --sidebar-bg-color: #101014;
@@ -158,7 +158,7 @@ shadowed keys: appearance.focus_ring_width
 ! note: no `scootbar` found: bar fragment unchecked
 ! note: toolkit step off for this apply (--no-toolkit)
 ! note: compositor not running: shadowed keys read from the config files, not the live session
-< sed -i 's/^\[wallpaper\]/&\ntransition = "fade"/' me/data/scoot/user-looks/mine/look.toml
+< cd me/data/scoot/user-looks/mine; awk '{ print } /^\[wallpaper\]/ { print "transition = \"fade\"" }' look.toml > new; mv new look.toml
 $ apply two --wallpaper mine --no-toolkit --no-leaves
 applied: two
 wallpaper: mine's

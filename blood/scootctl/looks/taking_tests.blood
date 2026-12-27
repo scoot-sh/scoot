@@ -248,6 +248,7 @@ test "a save is a file written to its end or moved in" {
     assert read_notes(one(0x8, 16)[..15]) == .Nothing
 }
 
+@target(os: "linux")
 test "a folder that cannot be waited for is no quiet one" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Notes, Setting } {
         let folder = std.os.into_raw(std.os.open("/", std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?)
@@ -263,6 +264,63 @@ test "a folder that cannot be waited for is no quiet one" {
         let code = try { let _ = s.wait(0)?; 0 } catch { std.os.Errno { code } => code }
         s.close()
         assert quiet && code == 21  // EISDIR
+    }
+}
+
+test "a process that runs is told from one that does not" {
+    provide { std.sys.Host } {
+        // The first one is not ours to signal.
+        assert is_running(std.sys.Process.pid().to_u64()) && is_running(1)
+        for none in [0u64, 4_194_305, 1 << 32, 1 << 63] { assert !is_running(none) }
+    }
+}
+
+test "ps tells which programs are this user's" {
+    let table = "    1     0 /sbin/launchd\n  70   501 /opt/a b/bin/hx\n  71   501 hx\n 72 501 /nix/store/x/bin/.hx-wrapped\n  73   502 /bin/hx\n  74   501 /bin/hx-more\n  75   501 /hx/bin/sh\n  76   501 /bin/hx\n  77 501\nPID USER hx\n"
+    assert in_table(table, "hx", 76) == [70u64, 71, 72]
+    // Whose they are is not known without a line of our own.
+    assert in_table(table, "hx", 99) == [] && in_table("", "hx", 1) == []
+}
+
+@target(os: "macos")
+test "a program is told to read its theme by the number this system has for that" {
+    assert SIGUSR1 == 30 && SIGUSR2 == 31
+    provide { std.sys.Host, Programs } {
+        // The first is another's.
+        assert Helpers.running("launchd") is .Ok(all) && !all.contains(1)
+        assert user_id() > 0 || std.sys.Env.var("USER") is .Some("root")
+    }
+    provide { std.sys.Host } {
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("PATH", "/nowhere")?), Programs } {
+            assert Helpers.running("hx") is .Err("no `ps` on PATH")
+            let d = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("told")?)
+            std.sys.Fs.make_dir_all("${d}/apps")?
+            let _ = std.sys.Fs.write("${d}/apps/helix.toml", [])?
+            let (done, notes): (Vec<str>, Vec<str>) = ([], [])
+            tell_terminals(d, d, [], mut done, mut notes)
+            assert done == [] && notes[0] == "helix not reloaded: no `ps` on PATH"
+            std.sys.Fs.remove_tree(d)?
+        }
+    }
+}
+
+test "without a word from the system a save is found by looking" {
+    provide { std.sys.Host } {
+        std.r#test.with_temp_dir("looks") { d =>
+            std.sys.Fs.create_dir("${d}/a")?
+            let were = seen("${d}/a")
+            assert look_again("${d}/a", mut were, 1) == .Nothing
+            std.sys.Fs.write("${d}/a/look.toml", b"x")?
+            assert look_again("${d}/a", mut were, 1) == .Saved && look_again("${d}/a", mut were, 1) == .Nothing
+            // As long as it takes, and it was not told of yet.
+            std.sys.Fs.write("${d}/a/look.toml", b"longer")?
+            assert look_again("${d}/a", mut were, -1) == .Saved
+            // Empty, as it is seen when it is gone.
+            std.sys.Fs.remove("${d}/a/look.toml")?
+            assert look_again("${d}/a", mut were, 1) == .Saved
+            std.sys.Fs.remove_tree("${d}/a")?
+            assert look_again("${d}/a", mut were, -1) == .Gone
+        }?
     }
 }
 
@@ -289,6 +347,25 @@ test "the next install takes away what killed ones left, and nothing of one that
             sweep_ended(dir, INSTALLING)
             assert !is_there("${dir}/.install-held-4194307") && is_there("${dir}/gift/fonts/a.ttf") && is_there("${dir}/.install-first-1/fonts/a.ttf")
             sweep_ended("${dir}/none", INSTALLING)
+        }?
+    }
+}
+
+test "two files whose names are one on this disk are both named" {
+    provide { std.sys.Host } {
+        std.r#test.with_temp_dir("clash") { dir =>
+            std.sys.Fs.write("${dir}/case", b"")?
+            let one = is_there("${dir}/CASE")
+            let files: Vec<scoot_look.File> = []
+            for name in ["Wallpaper.webp", "look.toml", "wallpaper.webp"] { files.push(scoot_look.File { name: name.clone(), bytes: std.bytes.of_str(name) }) }
+            let said = try { write_all_in(dir, files)?; "" } catch { scootctl.Failed { why } => why }
+            assert said == if one { "refused: Wallpaper.webp and wallpaper.webp are one name on this disk: rename one of them" } else { "" }
+            assert std.sys.Fs.read("${dir}/Wallpaper.webp")? == b"Wallpaper.webp"
+            // What is in the way is none of the look's.
+            let _ = files.remove(0)?
+            std.sys.Fs.remove("${dir}/look.toml")?
+            let other = try { write_all_in(dir, files)?; "" } catch { scootctl.Failed { why } => why }
+            assert other.starts_with("cannot stage wallpaper.webp: ")
         }?
     }
 }

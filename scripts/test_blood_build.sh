@@ -27,6 +27,7 @@ if [ "${1-}" = --plants ]; then
     plant "nor may it be there" "    and one with the same number" '/^rm -rf "\$new"$/d'
     plant "whole seconds will do" "a disk that keeps whole seconds, again" 's/{ whole = 1 }/{ whole = 0 }/'
     plant "built where another may write" "another's program, there before ours is" 's/^new=.*/new=$bin/; /^mkdir "\$new"$/d; /^rm -rf "\$new"$/d; s/ && mv -f "\$new[^;]*;/;/; s|\.new\.\$\$/\$name|$name|g'
+    [ "$(uname)" = Darwin ] || plant "a Mac's level is everybody's" "how one of them is optimized on a Mac" 's/{ if (os .*) opt = /{ opt = /'
     plant "hashed when all are built" "    and there after ours" 's/^        mv "\$bin.*is"$/        (cd "$bin" \&\& $sum "$name") >"$made\/$name.is"/'
     exit $lived
 fi
@@ -41,6 +42,7 @@ cat >../nix/blood-apps.nix <<'E'
   programs = {
     one = {
       entry = "one.main";
+      optOnMac = "s";
       description = "One";
     };
     second = {
@@ -167,13 +169,17 @@ echo b >"$dir/packages/abc/x.blood"
 changed "what is in a package, under the same name" 0
 sed -i.old 's/opt = "s"/opt = "2"/' ../nix/blood-apps.nix
 changed "how two of them are optimized" 1
+sed -i.old 's/optOnMac = "s"/optOnMac = "2"/' ../nix/blood-apps.nix
+if [ "$(uname)" = Darwin ]; then left "how one of them is optimized on a Mac" 2; else left "how one of them is optimized on a Mac" 3; fi
 echo '# A note.' >>../scripts/blood-build
 changed "the script" 0
 # The program.
 rm "$bin/one"
 changed "a program that is gone" 2
 touch -r "$bin/one" "$dir/date"
-tr 'a' 'b' <"$bin/one" >"$dir/new" && cat "$dir/new" >"$bin/one" && touch -r "$dir/date" "$bin/one"
+# Bytes, not letters: the tr of macOS stops at what is no text.
+LC_ALL=C tr 'a' 'b' <"$bin/one" >"$dir/new"
+cat "$dir/new" >"$bin/one" && touch -r "$dir/date" "$bin/one"
 changed "one of the same size and date with other bytes" 2
 head -c 1000 "$bin/one" >"$dir/new" && cat "$dir/new" >"$bin/one"
 changed "one half written" 2

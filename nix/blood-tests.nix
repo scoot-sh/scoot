@@ -4,6 +4,9 @@
   lib,
   pkgs,
   runCommand,
+  # The package set of a Mac, and what the flake has for one.
+  darwinPkgs,
+  darwinPackages,
   packages,
   nixosModule,
   homeModule,
@@ -28,8 +31,9 @@ let
       ];
     }).config;
   # home-manager's own options are not here, so what sets them goes unchecked.
-  home =
-    cfg:
+  home = homeOn pkgs;
+  homeOn =
+    pkgs: cfg:
     (lib.evalModules {
       modules = [
         homeModule
@@ -81,6 +85,14 @@ assert lib.assertMsg (
   same (nixos { package = own; }).programs.scoot.package own
   && same (home { package = own; }).programs.scoot.package own
 ) "a package that is set by hand is kept";
+# On a Mac there is scoot alone, which is only the client there.
+assert lib.assertMsg (
+  same darwinPackages.default darwinPackages.scoot-blood
+  && same (homeOn darwinPkgs { }).programs.scoot.package darwinPackages.scoot-blood
+  && same (homeOn darwinPkgs off).programs.scoot.package darwinPackages.scoot
+  && !(same darwinPackages.scoot darwinPackages.scoot-blood)
+  && lib.filter (lib.hasSuffix "-blood") (lib.attrNames darwinPackages) == [ "scoot-blood" ]
+) "a Mac has the client in Blood, or in Rust with the switch off";
 # Each app's own module by itself, with the switch and with a list of features.
 assert lib.assertMsg (lib.all
   (

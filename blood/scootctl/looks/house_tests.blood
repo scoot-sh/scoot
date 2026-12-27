@@ -24,7 +24,7 @@ layer Alone: Helpers needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
         .None
     }
     fn signal(pid: u64, number: i32) -> Option<str> { .None }
-    fn running(name: str) -> Vec<u64> { [] }
+    fn running(name: str) -> Result<Vec<u64>, str> { .Ok([]) }
 }
 
 fn cname(text: str) -> Vec<u8> {
@@ -61,14 +61,35 @@ fn unusable(path: str) -> str needs { std.sys.Host, std.os.Libc } {
 /// `tools` is the PATH of its shell and its programs.
 struct House { dir: str, whole: str, tools: str }
 
+/// A short way to `whole`, where there is no /proc to go through: a link in the folder that
+/// `blood test` made for this run, and removes.
+fn short_link(whole: str) -> str needs { std.sys.Fs } {
+    let parts = whole.split("/")
+    let at: u64 = 0
+    while at + 2 < parts.len() && !parts[at].starts_with(".bt-") { at += 1 }
+    let run = std.text.join(parts[0..at + 1].to_vec(), "/")
+    for n in 0..999u64 {
+        let link = "${run}/${n}"
+        // Another test may have that one.
+        if try { std.sys.Fs.symlink(whole, link)?; true } catch { std.sys.IoError { .. } => false } { return link }
+    }
+    whole.clone()
+}
+
 /// Three looks, `day` a light one, and a config that says one thing itself.
 fn house() -> House needs { std.sys.Host, std.os.Libc, Setting, std.test.Asserts } fails { std.sys.IoError, std.os.Errno } {
     let tools = tools()
     let lacking = unusable(tools)
     if lacking != "" { std.r#test.fail_msg("these programs do not start here, and the scenes need them:${lacking} (PATH=${tools})") }
     let whole = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("h")?)
-    let fd = std.os.into_raw(std.os.open(whole, std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?)
-    let h = House { dir: "/proc/${std.sys.Process.pid()}/fd/${fd}", whole, tools }
+    // Short, for the sockets in it.
+    let dir = if std.os.target() is .Linux {
+        let fd = std.os.into_raw(std.os.open(whole, std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?)
+        "/proc/${std.sys.Process.pid()}/fd/${fd}"
+    } else {
+        short_link(whole)
+    }
+    let h = House { dir, whole, tools }
     for (name, at) in [("HOME", "me"), ("PATH", "bin"), ("TMPDIR", "tmp"), ("XDG_RUNTIME_DIR", "run"), ("XDG_CONFIG_HOME", "me/config"), ("XDG_DATA_HOME", "me/data"), ("XDG_STATE_HOME", "state"), ("XDG_CACHE_HOME", "cache"), ("SCOOT_LOOKS_DIR", "looks")] {
         std.sys.Fs.make_dir_all("${h.dir}/${at}")?
         let _ = Setting.setenv(cname(name), cname("${h.dir}/${at}"), 1)?
@@ -94,7 +115,7 @@ fn House.put(h: House, at: str, text: str) needs { std.sys.Fs } fails { std.sys.
 fn House.get(h: House, at: str) -> str needs { std.sys.Fs, std.sys.Process } { h.plain(std.sys.Fs.read_text("${h.dir}/${at}") ?? "") }
 
 fn House.plain(h: House, said: str) -> str needs { std.sys.Process } {
-    let text = said.replace(h.dir, "@").replace(h.whole, "@").replace(std.sys.Process.self_path() ?? "-", "SCOOT")
+    let text = said.replace(h.dir, "@").replace("/private${h.whole}", "@").replace(h.whole, "@").replace(std.sys.Process.self_path() ?? "-", "SCOOT")
     let out = ""
     let from: u64 = 0
     // The mark that a render's name ends in.

@@ -1,9 +1,12 @@
-/// scoot, the Wayland compositor.
+/// scoot, the Wayland compositor. Not on Linux, where there is none, it is what
+/// drives one elsewhere: `msg`, `look` and the help. What only Linux has stands
+/// behind `std.os.target() is .Linux`, written out each time: by that the
+/// compiler leaves it out.
 namespace scoot
 
 pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     scootkit.base.keep_std()
-    provide { scootkit.sys.Sys } { scootkit.base.keep_own() }
+    if std.os.target() is .Linux { provide { scootkit.sys.Sys } { scootkit.base.keep_own() } }
     // A reader that has had enough is no reason to die.
     std.sys.Process.ignore_sigpipe()
     let given: Vec<str> = []
@@ -14,9 +17,11 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
             return 2
         } })
     }
-    if provide { scootkit.sys.Sys } { scootkit.reach.helped(given) } is .Some(code) { return code }
-    if given.len() == 1 && given[0] == trial.WORD { return provide { std.Unsafe } { provide { scoot_gl.Linker, scoot_gl.Loader.Live, scoot_gl.Driver } { trial.run() } } }
-    if given.len() > 0 && given[0] == herald.WORD { return provide { std.Unsafe } { provide { scootkit.sys.Sys, dbus.sys.Sys } { herald.run(given.view_of()[1..]) } } }
+    if std.os.target() is .Linux {
+        if provide { scootkit.sys.Sys } { scootkit.reach.helped(given) } is .Some(code) { return code }
+        if given.len() == 1 && given[0] == trial.WORD { return provide { std.Unsafe } { provide { scoot_gl.Linker, scoot_gl.Loader.Live, scoot_gl.Driver } { trial.run() } } }
+        if given.len() > 0 && given[0] == herald.WORD { return provide { std.Unsafe } { provide { scootkit.sys.Sys, dbus.sys.Sys } { herald.run(given.view_of()[1..]) } } }
+    }
     // The client halves are in the same program, and a change of look runs one.
     if given.len() > 0 && (given[0] == "msg" || given[0] == "look") {
         return provide { looks.Programs, looks.Notes, ipc.Wire } { scootctl.halves(given) }
@@ -30,6 +35,10 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
         std.sys.Stdio.eprintln("scoot: ${why}")
         return 2
     } }
+    if !(std.os.target() is .Linux) {
+        std.sys.Stdio.eprintln("scoot: the compositor only runs on Linux; `scoot msg` works everywhere")
+        return 1
+    }
     let failed: str = try {
         provide { std.Unsafe } { provide { sys.Sys, sys.Mine, keys.Xkb, scootkit.sys.Sys, scoot_gl.Linker, scoot_gl.Loader.Live, scoot_gl.Driver, seatd.Libs, seatd.Mine, seatd.Close, drm.Ioctl, drm.Kernel.Live, dbus.sys.Sys } { run(o)? } }
         ""
@@ -49,7 +58,7 @@ fn recorded(words: [str]) -> u8 needs { sys.Sys, scootkit.sys.Sys, std.sys.Host,
     let (why, code): (str, u8) = try {
         match record.parse(words)? {
             .Help => { std.sys.Stdio.write_out(help.page([])?) ?? () }
-            .Record { output } => record.run(output)?
+            .Record { output } => if std.os.target() is .Linux { record.run(output)? } else { fail record.Refused { why: "scoot record runs only on Linux, inside the session it records" } }
         }
         ("", 0)
     } catch {

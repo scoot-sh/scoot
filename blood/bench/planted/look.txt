@@ -1,13 +1,13 @@
 <<<< scoot-look/state.blood
-f.commit_durable(.Stable)?
+    if std.os.target() is .Linux { return f.commit_durable(how)? }
 ====
-f.commit()?
+    if std.os.target() is .Linux { return f.commit()? }
 >>>>
 
 <<<< scoot-look/state.blood
-std.sys.AtomicFile.create(std.path.join(folder, name), 0o600)
+std.sys.AtomicFile.create(path, 0o600)
 ====
-std.sys.AtomicFile.create(std.path.join(folder, name), 0o644)
+std.sys.AtomicFile.create(path, 0o644)
 >>>>
 
 <<<< scoot-look/state.blood
@@ -303,8 +303,8 @@ if section == "colors" || section == "bar" { return .None }
 ====
 >>>>
 
-<<<< scootctl/looks/publish.blood
-std.sys.Fs.sync(fd, .Stable)?
+<<<< scoot-look/state.blood
+    std.sys.Fs.sync(fd, EARLIER)?
 ====
 >>>>
 

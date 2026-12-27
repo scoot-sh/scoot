@@ -121,10 +121,7 @@ priv fn write_files(folder: str, files: Vec<scoot_look.File>) needs { std.sys.Fs
             std.sys.Fs.make_dir_all(home)?
             made.push(home)
         }
-        let fd = std.sys.Fs.open(path, .CreateNew)?
-        defer std.sys.Fs.close_quiet(fd)
-        std.sys.Fs.write_all(fd, f.bytes)?
-        std.sys.Fs.sync(fd, .Stable)?
+        scoot_look.write_early(path, f.bytes)?
     }
 }
 

@@ -169,17 +169,51 @@ pub fn unread(path: str, kind: std.sys.IoKind) -> str needs { std.sys.Fs } {
 
 pub fn Record.write(r: Record, folder: str) needs { std.sys.Fs } fails { Bad } { write_whole(folder, RECORD, std.bytes.of_str(r.json()))? }
 
+/// How the files of a folder are flushed before something leads to it. A full flush on macOS
+/// empties the whole drive's cache and takes 4 ms: the one that comes last covers all before it,
+/// and until then a barrier keeps the order.
+pub const EARLIER: std.os.SyncMode = if std.os.target() is .Linux { .Stable } else { .Ordered }
+
+/// Keeps what a folder's names lead to now. Not on macOS, where it would be one more full flush:
+/// a power cut there may bring back what the name led to before, whole.
+pub fn sync_names(folder: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.os.target() is .Linux { std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(folder))? }
+}
+
+/// A new file, flushed before anything leads to it.
+pub fn write_early(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .CreateNew)?
+    defer std.sys.Fs.close_quiet(fd)
+    std.sys.Fs.write_all(fd, bytes)?
+    std.sys.Fs.sync(fd, EARLIER)?
+}
+
+/// Puts a written file in its place, flushed before anyone can find it there.
+pub fn put_in_place(move f: std.sys.AtomicFile, path: str, how: std.os.SyncMode) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.os.target() is .Linux { return f.commit_durable(how)? }
+    let (next, fd) = f.into_parts()
+    try {
+        defer std.sys.Fs.close_quiet(fd)
+        std.sys.Fs.sync(fd, how)?
+        std.sys.Fs.rename_os(next, std.path.OsPath.from_str(path))?
+    } catch { std.sys.IoError { kind, path: at } => {
+        std.sys.Fs.remove_os(next) ?? ()
+        fail std.sys.IoError { kind, path: at }
+    } }
+}
+
 /// Writes a file so that a reader, or a crash, finds the old one or the new
 /// one and never a part. Only its owner can read it.
 pub fn write_whole(folder: str, name: str, bytes: [u8]) needs { std.sys.Fs } fails { Bad } {
     if name == "" || name.contains("/") || name.contains("\0") || name == "." || name == ".." { fail Bad { at: "refusing to write outside the state dir", why: "`${name}`" } }
     try {
-        let f = std.sys.AtomicFile.create(std.path.join(folder, name), 0o600)?
+        let path = std.path.join(folder, name)
+        let f = std.sys.AtomicFile.create(path, 0o600)?
         try { f.write_all(bytes)? } catch { std.sys.IoError { kind, path } => {
             f.abort()
             fail std.sys.IoError { kind, path }
         } }
-        f.commit_durable(.Stable)?
+        put_in_place(f, path, .Stable)?
     } catch { std.sys.IoError { kind, .. } => fail Bad { at: "cannot write ${name}", why: told(kind) } }
 }
 
@@ -199,7 +233,7 @@ pub fn point(folder: str, name: str, to: str) needs { std.sys.Fs } fails { Bad }
             fail Bad { at: "cannot point ${link} at ${to}", why: told(kind) }
         }
     }
-    try { std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(folder))? } catch { std.sys.IoError { kind, .. } => fail Bad { at: "cannot sync ${folder}", why: told(kind) } }
+    try { sync_names(folder)? } catch { std.sys.IoError { kind, .. } => fail Bad { at: "cannot sync ${folder}", why: told(kind) } }
 }
 
 pub enum Mended { Right, Healed { say: str }, Left { say: str } }

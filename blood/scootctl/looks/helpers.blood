@@ -33,8 +33,8 @@ pub service Helpers {
     /// Starts one that outlives this program.
     fn leave(program: str, args: Vec<str>) -> Option<str> from {}
     fn signal(pid: u64, number: i32) -> Option<str> from {}
-    /// This user's programs of that name, but not this one.
-    fn running(name: str) -> Vec<u64> from {}
+    /// This user's programs of that name, but not this one, or why nobody knows.
+    fn running(name: str) -> Result<Vec<u64>, str> from {}
 }
 
 pub layer Programs: Helpers needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
@@ -83,10 +83,11 @@ pub layer Programs: Helpers needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
             .None
         } catch { std.os.Errno { code } => if code == std.os.ESRCH { .None } else { .Some(ipc.os_error(code)) } }
     }
-    fn running(name: str) -> Vec<u64> {
+    fn running(name: str) -> Result<Vec<u64>, str> {
+        if !(std.os.target() is .Linux) { return listed_running(name) }
         let out: Vec<u64> = []
-        let .Some(me) = status_of("self") else { return out }
-        let all = try { std.sys.Fs.list("/proc")? } catch { std.sys.IoError { .. } => return out }
+        let .Some(me) = status_of("self") else { return .Ok(out) }
+        let all = try { std.sys.Fs.list("/proc")? } catch { std.sys.IoError { .. } => return .Ok(out) }
         for e in all {
             if !scoot_look.all_digits(e.name) { continue }
             let .Some(s) = status_of(e.name) else { continue }
@@ -94,8 +95,42 @@ pub layer Programs: Helpers needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
             // Nix starts many a program through a wrapper.
             if s.user == me.user && pid != std.sys.Process.pid().to_u64() && (s.name == name || s.name == ".${name}-wrapped") { out.push(pid) }
         }
-        out
+        .Ok(out)
     }
+}
+
+const MOST_LISTED: u64 = 16_777_216
+
+/// The same where there is no `/proc`: `ps` tells.
+priv fn listed_running(name: str) -> Result<Vec<u64>, str> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let .Some(ps) = on_the_path("ps") else { return .Err("no `ps` on PATH") }
+    match started(ps, ["-e", "-o", "pid=", "-o", "uid=", "-o", "comm="], PATIENCE, MOST_LISTED) {
+        .Ok(got) => {
+            let (ran, table) = got
+            if !ran.ok { return .Err("`${ps}` failed") }
+            .Ok(in_table(std.text.from_utf8_lossy(table), name, std.sys.Process.pid().to_u64()))
+        }
+        .Err(e) => .Err(e.text(ps, MOST_LISTED))
+    }
+}
+
+/// Those of that name in what `ps` printed, a process, its user and its path to a line,
+/// that belong to the user of `me`, and not `me`.
+pub fn in_table(table: str, name: str, me: u64) -> Vec<u64> {
+    let all: Vec<(u64, str, bool)> = []
+    let user = ""
+    for l in std.text.lines(table) {
+        let words = std.text.split_whitespace(l)
+        if words.len() < 3 { continue }
+        let pid = std.text.parse_u64(words[0]) ?? 0
+        if pid == me { user = words[1].clone() }
+        let leaf = scoot_look.leaf_of(std.text.join(words[2..].to_vec(), " "))
+        // Nix starts many a program through a wrapper.
+        all.push((pid, words[1].clone(), leaf == name || leaf == ".${name}-wrapped"))
+    }
+    let out: Vec<u64> = []
+    for (pid, owner, named) in all { if named && owner == user && pid != me && pid > 0 { out.push(pid) } }
+    out
 }
 
 priv fn started(program: str, args: Vec<str>, seconds: u64, most: u64) -> Result<(Ran, Vec<u8>), Unrun> needs { std.sys.Process } {
@@ -149,6 +184,15 @@ priv fn ended(status: std.sys.Exit) -> (bool, str) {
         .Signal { number } => (false, "signal: ${number}")
         .Unknown => (false, "an unknown end")
     }
+}
+
+/// Whether there is a process of that number. macOS has no `/proc`: there a signal that is
+/// none asks, and only that it reaches nobody says no.
+pub fn is_running(pid: u64) -> bool needs { std.sys.Fs, std.sys.Process } {
+    if std.os.target() is .Linux { return is_there("/proc/${pid}") }
+    // 0 is every process of this group, and a larger number is cut off.
+    if pid == 0 || pid > std.i32.MAX.to_u64() { return false }
+    try { std.sys.Process.kill(pid, 0)?; true } catch { std.os.Errno { code } => code != std.os.ESRCH }
 }
 
 /// What the system says of a running program.

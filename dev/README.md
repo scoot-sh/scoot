@@ -37,8 +37,9 @@ cargo check --workspace --exclude scootbar --exclude scootbg --exclude scootbg-m
 
 That checks the compositor crate with its Linux halves cfg'd out, the
 `scootctl` client library, `scoot-ipc` and `scoot-core`. CI does not run
-it (no CI job runs on a Mac), so the Mac client build can break unnoticed
-between releases. The same applies to anything else that walks the whole
+it (no CI job runs on a Mac), so the Rust Mac client build can break unnoticed
+between releases. The one in Blood, which the flake installs there, is
+compiled in CI all but the last step (`blood/PACKAGE.md`, "On a Mac"). The same applies to anything else that walks the whole
 workspace on a Mac: rust-analyzer's `check.overrideCommand` (or its
 `cargo.extraArgs`) takes the same `--exclude` flags, and so does
 `cargo doc --workspace`; `cargo metadata` is unaffected.
