@@ -177,6 +177,10 @@ pub struct Client {
     pub spare: Vec<Change> = []
     pub surfaces: Vec<Surface> = []
     pub regions: Vec<Region> = []
+    /// What its long regions have together, or more, and what was asked for and given
+    /// back since that was counted; see `World.has_room`.
+    pub steps: u64 = 0
+    pub steps_asked: u64 = 0
     pub positioners: Vec<Option<Positioner>> = []
     pub icons: Vec<Option<Icon>> = []
     pub keyboards: Vec<u32> = []

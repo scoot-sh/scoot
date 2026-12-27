@@ -1,0 +1,26 @@
+# What Rust's own integration tests found in the programs: regions, how often a bar draws,
+# large pictures, readers that have gone, and the last descriptor.
+
+<<<< scoot/region.blood  # a finely cut window takes clicks in its corners
+    if room { r.steps.push(step); return }
+====
+    if room && r.steps.len() < 32 { r.steps.push(step); return }
+>>>>
+
+<<<< scoot/region.blood  # a client keeps as many as it likes
+    if w.clients[c].steps + n > MOST_STEPS { return false }
+====
+    if n > MOST_STEPS { return false }
+>>>>
+
+<<<< scoot/region.blood  # what is given back is never seen
+fn World.give_back(mut w: World, c: u32, gone: Region) { w.clients[c].steps_asked += gone.cost() }
+====
+fn World.give_back(mut w: World, c: u32, gone: Region) { let _ = (w.clients[c].steps_asked, gone.cost()) }
+>>>>
+
+<<<< scoot/region.blood  # what is cut out is still said to be solid
+if !step.rect.both(r.solid).is_empty() { r.solid = Rect {} }
+====
+if step.rect == r.solid { r.solid = Rect {} }
+>>>>

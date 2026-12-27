@@ -1,0 +1,111 @@
+/// Regions: where a window takes the pointer, and where it is surely solid.
+namespace scoot.world
+
+/// One step in making a region: a rectangle put in or taken out.
+@derive(Copy, Eq)
+pub struct Step { pub rect: Rect, pub adds: bool }
+
+/// A client's region, as it was made: the last step a point lies in decides.
+pub struct Region {
+    pub steps: Vec<Step> = []
+    pub live: bool = false
+    /// The largest of its rectangles that is surely all inside, for drawing less.
+    pub solid: Rect = Rect {}
+}
+
+/// A region has this many steps for nothing: most have one or two. What has more
+/// is counted, and gives its memory back when it is emptied.
+const FEW_STEPS: u64 = 32
+/// The steps that a client's longer regions have together: a round window as tall
+/// as eight screens. Beyond them a region counts as the bounds of all that was
+/// added, so what a client can make each move of the pointer cost has an end.
+pub const MOST_STEPS: u64 = 16_384
+
+/// `room` is whether it may have more steps than now.
+pub fn Region.take(mut r: Region, step: Step, room: bool) {
+    if step.rect.is_empty() { return }
+    // Said of what the client made, not of what we keep of it.
+    if !step.adds { if !step.rect.both(r.solid).is_empty() { r.solid = Rect {} } } else if step.rect.area() > r.solid.area() { r.solid = step.rect }
+    if room { r.steps.push(step); return }
+    let all = r.bounds()
+    if step.adds { all = all.around(step.rect) }
+    r.empty()
+    r.steps.push(Step { rect: all, adds: true })
+}
+
+/// Around all that was ever added.
+fn Region.bounds(r: Region) -> Rect {
+    let all = Rect {}
+    for s in r.steps { if s.adds { all = all.around(s.rect) } }
+    all
+}
+
+pub fn Region.has(r: Region, x: f64, y: f64) -> bool {
+    let i = r.steps.len()
+    while i > 0 {
+        i -= 1
+        if r.steps[i].rect.has(x, y) { return r.steps[i].adds }
+    }
+    false
+}
+
+/// Whether both take the pointer in the same places, as far as can be said soon.
+pub fn Region.same(a: Region, b: Region) -> bool { a.steps == b.steps }
+
+pub fn Region.become(mut r: Region, from: Region) {
+    r.empty()
+    r.steps.append_copy(from.steps)
+}
+
+/// Takes the steps of `from`, or only its bounds if there is no `room` for them.
+fn Region.follow(mut r: Region, from: Region, room: bool) {
+    if room { r.become(from); return }
+    r.empty()
+    r.steps.push(Step { rect: from.bounds(), adds: true })
+}
+
+/// A client that empties thousands of long ones must not keep their memory.
+pub fn Region.empty(mut r: Region) { if r.steps.cap() > FEW_STEPS { r.steps = [] } else { r.steps.clear() } }
+
+/// What it counts for.
+priv fn Region.cost(r: Region) -> u64 { if r.steps.cap() > FEW_STEPS { r.steps.cap() } else { 0 } }
+
+/// Whether region `r` of client `c` may have one step more. Its memory doubles when
+/// it is full, so that is when to ask.
+fn World.may_grow(mut w: World, c: u32, r: u32) -> bool {
+    let n = w.clients[c].regions[r].steps.len()
+    n < FEW_STEPS || n & (n - 1) != 0 || w.has_room(c, n)
+}
+
+/// Whether there may be so many copies of region `r`.
+fn World.may_copy(mut w: World, c: u32, r: u32, copies: u64) -> bool {
+    let n = w.clients[c].regions[r].steps.len()
+    n <= FEW_STEPS || w.has_room(c, n * copies)
+}
+
+/// Books `n` more steps. What is given back is not taken off: all is counted anew,
+/// but only after so many that were asked for or given back, so no request costs
+/// much more for it.
+priv fn World.has_room(mut w: World, c: u32, n: u64) -> bool {
+    w.clients[c].steps_asked += n
+    if w.clients[c].steps + n > MOST_STEPS && w.clients[c].steps_asked >= MOST_STEPS / 4 {
+        w.clients[c].steps_asked = 0
+        w.clients[c].steps = w.count_steps(c)
+    }
+    if w.clients[c].steps + n > MOST_STEPS { return false }
+    w.clients[c].steps += n
+    true
+}
+
+/// A region of `c` is gone, and its memory with it.
+fn World.give_back(mut w: World, c: u32, gone: Region) { w.clients[c].steps_asked += gone.cost() }
+
+fn World.count_steps(w: World, c: u32) -> u64 {
+    let k: view Client = w.clients[c]
+    let all: u64 = 0
+    for i in 0..k.regions.len() { all += k.regions[i].cost() }
+    for i in 0..k.surfaces.len() { all += k.surfaces[i].input.cost() + k.surfaces[i].pending.input.cost() + k.surfaces[i].cached.input.cost() }
+    for i in 0..k.tethers.len() { all += k.tethers[i].area.cost() + k.tethers[i].next.cost() }
+    for i in 0..k.line.len() { all += k.line[i].change.input.cost() }
+    all
+}
