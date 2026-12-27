@@ -1,0 +1,33 @@
+/// `msg subscribe` against a socket of our own.
+namespace scootctl
+
+/// What `relay` did with a subscription and two events, for a compositor that then stays there and is silent.
+priv fn relayed(read: bool) -> str needs { std.sys.Host, std.os.Libc, ipc.Wire } fails { std.os.Errno, std.sys.IoError, ipc.Lost } {
+    let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)}/s"
+    let listener = std.os.unix_listen(path, 4)?
+    defer std.os.close_quiet(move listener)
+    let c = ipc.Client.connect(std.bytes.of_str(path), .Some(std.sys.Clock.now() + 1_000_000_000))?
+    defer c.close()
+    let peer = std.os.unix_accept(listener)?
+    defer std.os.close_quiet(move peer)
+    let said: Vec<ipc.Response> = [.Subscribed([.Lock]), .LockChanged { locked: true }, .LockChanged { locked: false }]
+    for r in said { std.os.write_raw_all(peer.borrow().raw_fd(), std.bytes.of_str("${ipc.encode_response(r).trim()}\n"))? }
+    let (ours, theirs) = std.os.unix_pair_nonblocking()?
+    let out = std.os.into_raw(move theirs)
+    let reader = std.os.into_raw(move ours)
+    let text: Vec<u8> = Vec.zeroed_u8(4096)
+    let n: i64 = 0
+    if !read { std.os.close_quiet(std.os.from_raw(reader)) }
+    let end = try { relay(mut c, [.Lock], out)?; "ended" } catch { Failed { why } => why }
+    if read { n = std.os.Libc.read(reader, mut text) ?? 0; std.os.close_quiet(std.os.from_raw(reader)) }
+    std.os.close_quiet(std.os.from_raw(out))
+    "${end}: ${std.text.from_utf8_lossy(text.view_range(0, n.to_u64())).lines().len()} lines"
+}
+
+test "a subscription goes on while somebody reads it, and ends with its reader" {
+    provide { std.sys.Host, std.os.Libc, ipc.Wire } {
+        std.sys.Process.ignore_sigpipe()
+        let (reads, gone) = (relayed(true)?, relayed(false)?)
+        if !(reads.contains("temporarily unavailable") && reads.ends_with(": 3 lines")) || gone != "ended: 0 lines" { std.r#test.fail_msg("${reads}; ${gone}") }
+    }
+}
