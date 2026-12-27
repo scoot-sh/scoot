@@ -24,6 +24,8 @@ ROOT = Path(__file__).resolve().parent.parent
 GATE = ROOT / "scripts" / "pre-push"
 CHECKS = ("check-repo-rules", "check-pr-title", "check-fuzz-locks")
 PY_CHECKS = ("check-ci-filters.py", "test_check_ci_filters.py")
+PLANTS = ("package-plants.py", "distro-plants.py")
+
 
 def executable(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -77,9 +79,10 @@ class Gate(unittest.TestCase):
         self.log.touch()
         for name in CHECKS:
             executable(self.repo / "scripts" / name, stub(self.log))
-        for name in PY_CHECKS:
+        (self.repo / "blood" / "bench" / "package").mkdir(parents=True)
+        for name in (*PY_CHECKS, *PLANTS):
             # Run by the gate's own Python, so they are Python that logs.
-            (self.repo / "scripts" / name).write_text(
+            (self.repo / ("scripts" if name in PY_CHECKS else "blood/bench/package") / name).write_text(
                 "import os, sys\n"
                 f"open({str(self.log)!r}, 'a').write({name!r} + '\\n')\n"
                 f"sys.exit(1 if os.path.exists({str(self.state / (name + '.fail'))!r}) else 0)\n")
@@ -418,6 +421,17 @@ class Gate(unittest.TestCase):
         result = self.gate()
         self.assertIn("Blood names", result.stdout)
         self.assertNotIn("Blood tests", result.stdout)
+
+    def test_a_planted_bug_of_the_packages_without_its_place_fails(self):
+        self.change("nix/thing.nix", "{ }\n", subject="build(nix): x")
+        self.assertIn("planted bugs of the packages", self.gate().stdout)
+        for name in PLANTS:
+            self.plant(name)
+            self.assertEqual(self.gate().returncode, 1, name)
+            (self.state / f"{name}.fail").unlink()
+        self.change("README.md", "more\n", subject="docs: x")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD~1")
+        self.assertNotIn("planted bugs", self.gate().stdout)
 
     def test_quick_skips_the_check_scripts_own_tests_but_runs_the_checks(self):
         for test in ("test_check_repo_rules.py", "test_check_fuzz_locks.py"):

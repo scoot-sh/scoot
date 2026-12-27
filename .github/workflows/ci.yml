@@ -1552,6 +1552,12 @@ jobs:
         run: python3 scripts/test_clippy_features.py
       - name: The libc gate's own tests (stand-in crates, nothing built)
         run: python3 scripts/test_check_libc_via_xkbcommon.py
+      # The bugs that blood-nightly.yml plants in this file, the flake and the
+      # recipes: whoever moves their text is told here, and not a night later.
+      - name: Planted bugs of the packages have their place
+        run: |
+          python3 blood/bench/package/package-plants.py --check
+          python3 blood/bench/package/distro-plants.py --check
       - name: The scootgreet packages' script filler and its check (sh on stand-ins)
         run: python3 packaging/scootgreet/test_fill_scripts.py
       # actionlint over every workflow, with shellcheck on each run: script,

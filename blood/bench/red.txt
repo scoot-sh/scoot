@@ -252,6 +252,7 @@ counts bar/writes.py
 counts compositor/xwayland-cost.sh
 # [for others]
 helps bar/air.py
+helps package/planting.py
 helps leaves.py
 helps stopped.py
 helps growth.py

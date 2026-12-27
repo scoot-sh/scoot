@@ -31,6 +31,10 @@ seconds:
   arithmetic that a number from outside could make trap, no script that
   red.txt does not know), when anything under blood/ changed. Seconds, without
   Blood.
+- Planted bugs of the packages: whether the bugs that package-plants.py and
+  distro-plants.py (blood/bench/package) plant at night still have their
+  place, when blood/, nix/, packaging/, scripts/, flake.nix, NOTICE or ci.yml
+  changed.
 - Blood tests: scripts/blood-test, when a file under blood/ that is not
   Markdown changed: seconds after an edit, a minute or two from nothing.
   Skipped outside `nix develop .#blood-ci` (Linux), which has the
@@ -347,6 +351,14 @@ def plan(root, paths, title, title_is_a_guess=False, quick=False):
                     break
             return status, output
         steps.append(Step("Blood names", blood_names))
+    if any(p.startswith(("blood/", "nix/", "packaging/", "scripts/")) or p in (".github/workflows/ci.yml", "flake.nix", "NOTICE") for p in paths):
+        def package_plants():
+            for script in ("package-plants.py", "distro-plants.py"):
+                status, output = run([sys.executable, f"blood/bench/package/{script}", "--check"], root)
+                if status != PASS:
+                    break
+            return status, output
+        steps.append(Step("planted bugs of the packages", package_plants))
     if any(not p.endswith(".md") for p in blood):
         def blood_tests():
             gone = missing("blood") or (None if os.environ.get("SCOOT_TEST_FONTS") else "SCOOT_TEST_FONTS is not set")
