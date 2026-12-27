@@ -1660,7 +1660,8 @@ jobs:
           BODY: ${{ github.event.pull_request.body }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          # The token is for the fetch alone: no script of the pull request gets it.
+          # This token is for the fetch alone: the pull request's scripts do not get it in their
+          # environment. The checkout may keep a read-only one for git.
           token=${GH_TOKEN-}
           unset GH_TOKEN
           if [ "$GITHUB_EVENT_NAME" = merge_group ]; then

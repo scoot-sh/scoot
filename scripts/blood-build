@@ -79,14 +79,19 @@ how() {
         if [ -f "$p" ]; then $sum "$p"; elif [ -d "$p" ] && [ "$p" != "$packages" ] && [ "$p" != "$bin" ] && [ "$p" != "${BLOOD_DB-}" ]; then ls -lniL "$p"; fi
     done
 }
-c_libraries() {
-    local d name names_of_libs libs=()
+library_files() {
+    local d p name names_of_libs path=${LIBRARY_PATH-}
     names_of_libs=$(sed -n 's/.*[^a-z_]libs: \[\([^]]*\)\].*/\1/p' ./*/package.blood | tr -d '",')
-    for d in ${LIBRARY_PATH//:/ } /lib /lib64 /usr/lib /usr/lib64 /usr/lib/*-linux-gnu /usr/local/lib /opt/homebrew/lib; do
-        for name in c m $names_of_libs; do libs+=("$d/lib$name."*); done
-        libs+=("$d/crt1.o")
+    for d in ${path//:/ } /lib /lib64 /usr/lib /usr/lib64 /usr/lib/*-linux-gnu /usr/local/lib /opt/homebrew/lib; do
+        [ -d "$d" ] || continue
+        for name in c m $names_of_libs; do for p in "$d/lib$name."*; do [ ! -e "$p" ] || libs+=("$p"); done; done
+        [ ! -e "$d/crt1.o" ] || libs+=("$d/crt1.o")
     done
-    ls -lniL "${libs[@]}" 2>/dev/null || true
+}
+c_libraries() {
+    local libs=()
+    library_files
+    [ ${#libs[@]} -eq 0 ] || ls -lniL "${libs[@]}"
 }
 # The downloaded packages lie there by a hash, which says nothing of a later change.
 downloads() {
@@ -98,7 +103,9 @@ downloads() {
 # a program can set. Folders too, for what was renamed, added or removed. It fails for a
 # file of the last hour whose disk keeps whole seconds only: two edits could then look like one.
 changes() {
-    local name p named=("$self" "$trim" ../nix/blood-apps.nix) show=(-printf '%i %C@ %p\n')
+    local name p libs=() named=("$self" "$trim" ../nix/blood-apps.nix) show=(-printf '%i %C@ %p\n')
+    library_files
+    [ ${#libs[@]} -eq 0 ] || named+=("${libs[@]}")
     for name in blood clang cc gcc lld ld ld.lld ld.gold ld.mold mold ar llvm-ar; do
         p=$(command -v "$name") && named+=("$p")
     done
@@ -190,9 +197,9 @@ fi
 # A process for each file would take a fifth of the time of a run that builds nothing.
 same=
 if [ -n "$notes" ]; then
-    same=$(cd "$to" && $sum "made.$$"/* made/* 2>/dev/null | awk '
+    same=$(cd "$to" && $sum "made.$$"/* made/* 2>/dev/null | awk -v now="made.$$" '
         { split($2, w, "/"); hash[w[1], w[2]] = $1; if (w[1] != "made") name[++n] = w[2]; else old[w[2]] = 1 }
-        END { for (i = 1; i <= n; i++) if (name[i] in old && hash["made.'$$'", name[i]] == hash["made", name[i]]) printf " %s ", name[i] }
+        END { for (i = 1; i <= n; i++) if (name[i] in old && hash[now, name[i]] == hash["made", name[i]]) printf " %s ", name[i] }
     ') || same=
 fi
 todo=() used=()
@@ -237,7 +244,12 @@ note() {
 # Each is built and hashed in a folder of this run, and then moved to its place. Another run, one
 # from nothing too, may write its program there at any time: ours is noted, not what lies there.
 new=$bin/.new.$$
-for old in "$bin"/.new.*; do [ ! -d "$old" ] || kill -0 "${old##*.}" 2>/dev/null || rm -rf "$old"; done
+# What a run that was killed left behind; one with this run's number too.
+for old in "$bin"/.new.* "$made".[0-9]*; do
+    pid=${old##*/.new.} pid=${pid##*/made.}
+    [ ! -e "$old" ] || kill -0 "${pid%%.*}" 2>/dev/null || rm -rf "$old"
+done
+rm -rf "$new"
 mkdir "$new"
 build() {
     local s=$SECONDS r=0 how=(--release --opt "${opts[$1]}")
