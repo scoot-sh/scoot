@@ -15,7 +15,9 @@ import json, os, resource, select, shutil, socket, statistics, struct, sys, temp
 if len(sys.argv) < 4: sys.exit(__doc__)
 RUST, OLD, NEW = map(os.path.realpath, sys.argv[1:4]); ROUNDS = int(sys.argv[4]) if len(sys.argv) > 4 else 10; WANT = sys.argv[5:]
 file = os.path.dirname(os.path.realpath(__file__)) + "/../speed/speed.py"; speed = {"__file__": file, "__name__": "speed"}
-sys.argv = [file, RUST, NEW, "1"]; exec(compile(open(file).read().partition("ALL = collections")[0], file, "exec"), speed)
+# The rounds are of three folders, and speed.py knows of two.
+keep = os.environ.pop("SAVE", None); sys.argv = [file, RUST, NEW, "1"]; exec(compile(open(file).read().partition("ALL = collections")[0], file, "exec"), speed)
+if keep: os.environ["SAVE"] = keep
 import importlib.util; _s = importlib.util.spec_from_file_location("stuck", os.path.dirname(file) + "/../hostile/stuck-disk.py"); _m = importlib.util.module_from_spec(_s); _s.loader.exec_module(_m); CONN = _m.Conn
 shipped = speed["shipped"]; shipped.start({"rust": RUST, "old": OLD, "new": NEW}); speed["OTHER"].clear(); speed["DIRS"].update(old=OLD, new=NEW); speed["PICTURES"] = top = tempfile.mkdtemp(prefix="blood-order-cost-")
 # STAND_IN: the shipped lockers with a stand-in for libpam (../shipped.py). Else they are of order.sh, with a checker that asks no PAM.

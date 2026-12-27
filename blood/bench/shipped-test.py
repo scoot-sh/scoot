@@ -137,6 +137,9 @@ try:
     everything = listed("sets-all", ("blood", blood), ("rust", rust), ("rust", TRUE)); A, B = T + "/sets/rust", T + "/sets/blood"
     for name, words in ("speed/speed.py", [A, B, "1", "scootlock"]), ("speed/app-cost.py", ["lock", "1", "rust=" + A, "blood=" + B]), ("lock/lock-start.py", ["1", A + "/scoot", "rust=" + A + "/scootlock", "blood=" + B + "/scootlock"]):
         said(9, "refused: %s without the stand-in" % name, subprocess.run([sys.executable, HERE + "/" + name, *words], capture_output=True, text=True, env={**ENV, "SHIPPED": everything}), "could ask the real PAM")
+    # Two folders for speed.py, three for order-cost.py: rounds of nothing, twice into the same file.
+    keep = T + "/order.json"; cost = [sys.executable, HERE + "/package/order-cost.py", A, B, B, "1"]
+    for how in "first", "more": said(0, "taken: the %s rounds of order-cost.py" % how, subprocess.run(cost, capture_output=True, text=True, env={**ENV, "SHIPPED": everything, "SAVE": keep})); open(keep, "w").write("[]")
 finally:
     for p in kids: p.kill()
     shutil.rmtree(T, ignore_errors=True)
