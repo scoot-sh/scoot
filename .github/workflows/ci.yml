@@ -64,7 +64,7 @@ on:
       - '**.md'
       - 'docs/**'
       - 'dev/**'
-  # By hand, on any branch. (release-plz.yml no longer dispatches it on
+  # By hand, on any branch. (release-pr.yml does not dispatch it on
   # the release PR: that PR's held `pull_request` runs start when a
   # maintainer approves them.) A dispatch is classified like a push:
   # everything runs, unless it is started for the programs in Blood alone:
@@ -320,7 +320,7 @@ jobs:
   #                                           {scoot.toml,bar.toml,foot.ini,
   #                                           launch.toml,notify.toml}
   #                                           (their desktops),
-  #                                           crates/scootbar/default-bar.toml
+  #                                           resources/default-bar.toml
   #                                           and the scootui files its twins
   #                                           pin (src/surface.rs,
   #                                           src/surface/*,
@@ -361,17 +361,18 @@ jobs:
   #                                           overlay pins in nix flake
   #                                           check); never lab_gl (an
   #                                           add-on photo is never baked).
-  #   packaging/rpm/*                        -> nothing here: the Fedora and
-  #                                           openSUSE container workflow
-  #                                           (rpm.yml) owns those files,
-  #                                           the way the session harness
-  #                                           owns its script above. A
-  #                                           spec-only change runs there
-  #                                           and nowhere else.
-  #   release.yml, release-plz.yml, release-plz.toml,
-  #   scripts/release-resolve,
-  #   scripts/release-notes, scripts/workspace-version,
-  #   scripts/sync-packaging-versions,
+  #   packaging/{deb,rpm,arch}/*             -> blood-ship: the recipes of the
+  #                                           Rust packages, from which
+  #                                           Blood's must upgrade. That
+  #                                           they build Rust is for
+  #                                           deb.yml, rpm.yml and arch.yml,
+  #                                           by hand.
+  #   release.yml, release-pr.yml, scripts/release-pr,
+  #   scripts/test_release_pr.py, scripts/release-publish,
+  #   scripts/test_release_publish.py,
+  #   packaging/release-programs, scripts/release-resolve,
+  #   scripts/release-notes, scripts/blood-sbom,
+  #   scripts/test_blood_sbom.py,
   #   scripts/test_release_resolve.py,
   #   scripts/test_sync_packaging_versions.py,
   #   scripts/bump-downstream, scripts/test_bump_downstream.py
@@ -388,16 +389,6 @@ jobs:
   #                                           and tests the script filler
   #                                           the deb, rpm and Arch
   #                                           builds share.
-  #   packaging/deb/*                        -> nothing here: the Debian
-  #                                           container workflow
-  #                                           (deb.yml) owns those files,
-  #                                           the way the Arch and Fedora
-  #                                           container workflows own
-  #                                           theirs. A deb-only change
-  #                                           runs there and nowhere else.
-  #     but what Blood's packages bring     -> blood-ship: the services, the
-  #                                           portal and the desktop file,
-  #                                           and each system's *.toml.example
   #     except its Cargo.toml               -> scoot too, for the flake's
   #     read of its description, as scootbg's
   #   crates/scootbg-mem/                  -> scoot, scootbg, scootbar, scootlaunch,
@@ -453,7 +444,6 @@ jobs:
       scootlock: ${{ steps.classify.outputs.scootlock }}
       portal: ${{ steps.classify.outputs.portal }}
       look: ${{ steps.classify.outputs.look }}
-      release-config: ${{ steps.classify.outputs.release_config }}
       docs-site: ${{ steps.classify.outputs.docs_site }}
       session: ${{ steps.classify.outputs.session }}
       lab: ${{ steps.classify.outputs.lab }}
@@ -505,7 +495,6 @@ jobs:
           scootlock=true
           portal=true
           look=true
-          release_config=true
           docs_site=true
           session=true
           lab=true
@@ -534,7 +523,6 @@ jobs:
             scootlock=false
             portal=false
             look=false
-            release_config=false
             docs_site=false
             session=false
             lab=false
@@ -661,17 +649,20 @@ jobs:
                   docs_site=true
                   nix_flake=true ;;
                 # The cursor shapes' licence notes, which a scoot test reads
-                # (cursor/shapes/tests_mocu.rs): the crates/scoot/* jobs, and
-                # the greeter's VMs, which install the theme built from this
-                # directory (nix/mocu-cursor-theme.nix). Before `*.md`,
-                # which runs nothing.
+                # (cursor/shapes/tests_mocu.rs): the crates/scoot/* jobs.
+                # Before `*.md`, which runs nothing.
                 crates/scoot/src/compositor/cursor/shapes/mocu/README.md)
-                  greeter_vm=true
                   scoot=true
                   scootlaunch=true
                   scootnotify=true
                   scootgreet=true
-                  scootlock=true
+                  scootlock=true ;;
+                # Blood's copy of them, which the cursor theme is built from
+                # as well (nix/mocu-cursor-theme.nix): nix-check, and the
+                # greeter's VMs, which install it.
+                blood/scoot-cursor/mocu/*)
+                  blood=true
+                  greeter_vm=true
                   nix_flake=true ;;
                 # The example target packs scootctl's tests read and render
                 # (look/apply/tests.rs, look/target_add/tests.rs: the linux
@@ -729,7 +720,7 @@ jobs:
                 # After `*.md`: their documents run nothing. First what only
                 # their packages can prove; the rest of blood/ meets those in
                 # the merge queue (below).
-                blood/link.sh | blood/label.sh | blood/order/* | blood/licenses/* | blood/bench/package/package.sh | blood/bench/package/order* | blood/bench/package/distro* | blood/bench/compositor/number-storm.py | blood/bench/compositor/request-storm.py | blood/bench/compositor/far-hostile.py)
+                blood/link.sh | blood/label.sh | blood/order/* | blood/licenses/* | blood/bench/package/package.sh | blood/bench/package/order* | blood/bench/package/distro* | blood/bench/package/processor.sh | blood/bench/compositor/number-storm.py | blood/bench/compositor/request-storm.py | blood/bench/compositor/far-hostile.py)
                   blood=true
                   blood_ship=true ;;
                 blood/* | scripts/update-blood | scripts/test_update_blood.py | scripts/blood-fresh | scripts/blood-test | scripts/test_blood_test.sh | scripts/blood-build | scripts/test_blood_build.sh | scripts/test_blood_trim.sh | scripts/bloodtest-audit | bloodtest.rules)
@@ -746,7 +737,7 @@ jobs:
                   blood_ship=true ;;
                 # Their login VM and their Debian, Fedora and Arch packages
                 # (blood/PACKAGE.md, blood/DISTRO.md): no test reads these.
-                nix/blood-vm-test.nix | nix/blood-distro.nix | nix/blood-portable-cc.nix)
+                nix/blood-vm-test.nix | nix/blood-distro.nix | nix/blood-portable-cc.nix | nix/blood-rust-packages.nix | nix/blood-upgrade-check.nix)
                   nix_flake=true
                   blood_ship=true ;;
                 # The promo scripts and their tests, and the manual workflow
@@ -872,17 +863,17 @@ jobs:
                   scootgreet=true
                   blood_ship=true ;;
                 packaging/arch/scoot/scoot.desktop | packaging/rpm/scoot.desktop)
-                  scootgreet=true ;;
-                packaging/deb/*.service | packaging/deb/*.portal | packaging/*.toml.example)
+                  scootgreet=true
                   blood_ship=true ;;
-                # The Arch PKGBUILDs and their README: the Arch container
-                # workflow (arch.yml) owns them, so a change there alone
-                # runs nothing here.
-                packaging/arch/*) ;;
-                # The deb tooling and its README: the Debian container
-                # workflow (deb.yml) owns them, so a change there alone
-                # runs nothing here.
-                packaging/deb/*) ;;
+                # The recipes of the Rust packages, and what stands beside
+                # them. Blood's packages upgrade those, which their job tries
+                # with packages made from these very files
+                # (nix/blood-rust-packages.nix). That they build Rust is for
+                # deb.yml, rpm.yml and arch.yml, by hand.
+                packaging/arch/* | packaging/deb/* | packaging/rpm/*)
+                  blood_ship=true ;;
+                scripts/workspace-version | scripts/sync-packaging-versions)
+                  blood_ship=true ;;
                 # What the scootgreet packages install for greetd, shared
                 # by deb, rpm and Arch: its tests run in repo-rules, which
                 # runs on every change, and the container workflows run
@@ -892,14 +883,9 @@ jobs:
                   blood_ship=true ;;
                 # The release tooling: release.yml's lint job owns it
                 # (actionlint over the release workflows, the tools'
-                # tests), so a change there alone runs nothing here.
-                .github/workflows/release.yml | .github/workflows/release-plz.yml | scripts/release-resolve | scripts/release-notes | scripts/workspace-version | scripts/sync-fuzz-locks | scripts/sync-packaging-versions | scripts/test_release_resolve.py | scripts/test_sync_packaging_versions.py | scripts/bump-downstream | scripts/test_bump_downstream.py) ;;
-                # release-plz's config and the check that every crate newer
-                # than the last tag has its entry there (its own job; a new
-                # crate's Cargo.toml reaches the catch-all below and runs it
-                # too).
-                release-plz.toml | scripts/check-release-plz-crates | scripts/test_check_release_plz_crates.py)
-                  release_config=true ;;
+                # tests), so a change there alone runs nothing here; two of
+                # the tools are named above.
+                .github/workflows/release.yml | .github/workflows/release-pr.yml | packaging/release-programs | scripts/release-pr | scripts/test_release_pr.py | scripts/release-publish | scripts/test_release_publish.py | scripts/release-resolve | scripts/release-notes | scripts/blood-sbom | scripts/test_blood_sbom.py | scripts/sync-fuzz-locks | scripts/test_release_resolve.py | scripts/test_sync_packaging_versions.py | scripts/bump-downstream | scripts/test_bump_downstream.py) ;;
                 # The session launcher and its harness: their own job.
                 # The harness fakes `systemctl`/`busctl`, so it needs just
                 # sh and python3 -- no seat, no user manager, no nix. The
@@ -914,10 +900,6 @@ jobs:
                   blood_ship=true ;;
                 scripts/scoot-session-test.sh)
                   session=true ;;
-                # The RPM specs and their support files: the Fedora and
-                # openSUSE container workflow (rpm.yml) owns them, so a
-                # change there alone runs nothing here.
-                packaging/rpm/*) ;;
                 # The window switcher's numbers and the config defaults the
                 # design lab's tests read (lab/tests/switcher.test.ts,
                 # fidelity.test.ts): a change runs its own jobs and the lab's.
@@ -948,17 +930,6 @@ jobs:
                 # scootgreet and scootlock build the scoot binary and run
                 # their live tests on it (REQUIRE_SCOOT), so a compositor
                 # change runs them.
-                # The cursor theme's shapes: the same, and the greeter's VMs,
-                # which install the theme built from them
-                # (nix/mocu-cursor-theme.nix).
-                crates/scoot/src/compositor/cursor/shapes/mocu/*)
-                  greeter_vm=true
-                  scoot=true
-                  scootlaunch=true
-                  scootnotify=true
-                  scootgreet=true
-                  scootlock=true
-                  nix_flake=true ;;
                 # Their manifests: the same, and nix-check, whose crane builds
                 # read every manifest in the packages' source (the dummy
                 # workspace of the shared dependency build, and cargo's
@@ -1104,7 +1075,7 @@ jobs:
                 # it for presets without a bar.toml
                 # (lab/src/tokens/default-bar.ts, pinned by its
                 # default-bar test), and its bundle at /lab/ carries it.
-                crates/scootbar/default-bar.toml)
+                resources/default-bar.toml)
                   scoot_goldens=true
                   scootbar=true
                   scootnotify=true
@@ -1183,7 +1154,7 @@ jobs:
                 # login): nix-check too, whose scootgreet-modules check runs
                 # them against stand-ins, and the packages of the programs in
                 # Blood, which bring them.
-                crates/scootgreet/scripts/*)
+                resources/scootgreet/*)
                   blood_ship=true
                   unsafe_gate_tests=true
                   greeter_vm=true
@@ -1443,7 +1414,6 @@ jobs:
                   scootlock=true
                   portal=true
                   look=true
-                  release_config=true
                   docs_site=true
                   session=true
                   lab=true
@@ -1486,14 +1456,14 @@ jobs:
           # above lowers them: each is a name from the changes job's outputs.
           for v in ${forced:-}; do
             case "$v" in
-              scoot | scoot_goldens | scootbg | scootbar | scootlaunch | scootnotify | scootgreet | greeter_vm | scootlock | portal | look | release_config | docs_site | session | lab | lab_gl | promo | nix_flake | workspace_lint | unsafe_gate_tests | blood | blood_ship)
+              scoot | scoot_goldens | scootbg | scootbar | scootlaunch | scootnotify | scootgreet | greeter_vm | scootlock | portal | look | docs_site | session | lab | lab_gl | promo | nix_flake | workspace_lint | unsafe_gate_tests | blood | blood_ship)
                 printf -v "$v" true ;;
               *)
                 echo "::error title=ci-workflow-jobs::unknown classify variable $v"
                 exit 1 ;;
             esac
           done
-          echo "scoot=$scoot scoot_goldens=$scoot_goldens scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet greeter_vm=$greeter_vm scootlock=$scootlock portal=$portal look=$look release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl promo=$promo nix_flake=$nix_flake workspace_lint=$workspace_lint unsafe_gate_tests=$unsafe_gate_tests blood=$blood blood_ship=$blood_ship"
+          echo "scoot=$scoot scoot_goldens=$scoot_goldens scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet greeter_vm=$greeter_vm scootlock=$scootlock portal=$portal look=$look docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl promo=$promo nix_flake=$nix_flake workspace_lint=$workspace_lint unsafe_gate_tests=$unsafe_gate_tests blood=$blood blood_ship=$blood_ship"
           {
             echo "scoot=$scoot"
             echo "scoot_goldens=$scoot_goldens"
@@ -1506,7 +1476,6 @@ jobs:
             echo "scootlock=$scootlock"
             echo "portal=$portal"
             echo "look=$look"
-            echo "release_config=$release_config"
             echo "docs_site=$docs_site"
             echo "session=$session"
             echo "lab=$lab"
@@ -1518,26 +1487,6 @@ jobs:
             echo "blood=$blood"
             echo "blood_ship=$blood_ship"
           } >>"$GITHUB_OUTPUT"
-
-  # release-plz fails on any crate newer than the last tag unless
-  # release-plz.toml gives it a tag template of its own (see the script's
-  # header); that left main's release-plz workflow red for 15 hours once.
-  # Needs the tags. Fail open like the other jobs.
-  release-plz-crates:
-    name: release-plz covers every crate
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.release-config != 'false' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Check release-plz.toml against the last tag
-        run: scripts/check-release-plz-crates
-      - name: The check's own tests
-        run: python3 scripts/test_check_release_plz_crates.py
 
   # The `changes` job's filter and its tests, which take a minute: beside
   # `changes`, for which every other job waits, and beside repo-rules. On
@@ -1596,6 +1545,12 @@ jobs:
         run: python3 scripts/test_clippy_features.py
       - name: The libc gate's own tests (stand-in crates, nothing built)
         run: python3 scripts/test_check_libc_via_xkbcommon.py
+      # The bugs that blood-nightly.yml plants in this file, the flake and the
+      # recipes: whoever moves their text is told here, and not a night later.
+      - name: Planted bugs of the packages have their place
+        run: |
+          python3 blood/bench/package/package-plants.py --check
+          python3 blood/bench/package/distro-plants.py --check
       - name: The scootgreet packages' script filler and its check (sh on stand-ins)
         run: python3 packaging/scootgreet/test_fill_scripts.py
       # actionlint over every workflow, with shellcheck on each run: script,
@@ -1911,12 +1866,12 @@ jobs:
   # `nix flake check`.
   # On its own gate, `greeter-vm`, set only by what the VMs boot from
   # this tree: every crate the scootgreet binary is built from
-  # (crates/scootgreet/, its scripts included, scootui, scoot-xdg,
+  # (crates/scootgreet/, scootui, scoot-xdg,
   # scoot-look, scoot-rt, scoot-dbus and scootbg-mem), looks/ (the rendered
   # look the screen reads), every file the VMs' Nix reads (the NixOS
   # module files they import, docs/examples/ through the shipped looks'
-  # records, the session's launcher and units under resources/, the
-  # cursor theme's shapes under crates/scoot/.../mocu/; all
+  # records, the session's launcher and units and the greeter's scripts under resources/, the
+  # cursor theme's shapes under blood/scoot-cursor/mocu/; all
   # pinned by GreeterVmTest in scripts/test_check_ci_filters.py) and the
   # catch-all (other nix/ files, flake.*, ...). Not by compositor paths (crates/scoot/, scootctl, scoot-core,
   # scoot-ipc, ...): the desktop VMs run stand-ins for scoot and the
@@ -4458,6 +4413,7 @@ jobs:
           bash blood/bench/numbers-test.sh
           bash blood/bench/red-test.sh --list
           python3 scripts/test_update_blood.py
+          python3 scripts/test_blood_sbom.py
           blood/bench/package/version.sh
           bash blood/bench/package/order-test.sh
 
@@ -4499,6 +4455,13 @@ jobs:
         run: |
           blood pkg fetch
           blood check
+
+      # On a Mac scoot is a client, and no job runs on one. Everything but the
+      # last step of its build is done here (blood/PACKAGE.md, "On a Mac").
+      - name: The client still builds for macOS
+        if: ${{ matrix.arch == 'arm64' && matrix.half == 1 }}
+        shell: nix develop .#blood-ci --command bash -euo pipefail {0}
+        run: python3 blood/bench/mac-symbols.py
 
       - name: The tests
         shell: nix develop .#blood-ci --command bash -euo pipefail {0}
@@ -4657,7 +4620,8 @@ jobs:
           path: result-blood-vm/*.png
           if-no-files-found: error
 
-  # The packages for Debian, Ubuntu, Fedora and Arch (blood/DISTRO.md), each
+  # The packages for Debian, Ubuntu, Fedora, openSUSE and Arch
+  # (blood/DISTRO.md): put over the Rust ones and back in every format, then
   # installed, used and removed in a clean system: here the oldest glibc and
   # one more format on each processor, all systems at night
   # (blood-nightly.yml). When: as blood-packages.
@@ -4699,6 +4663,7 @@ jobs:
           SYSTEMS: ${{ matrix.systems }}
         run: |
           nix build -L --out-link result-distro ".#legacyPackages.$(uname -m)-linux.scoot-blood-distro.$DEB"
+          nix build -L --no-link ".#legacyPackages.$(uname -m)-linux.scoot-blood-distro.$DEB.tests.upgrade"
           read -ra systems <<<"$SYSTEMS"
           blood/bench/package/distro.sh result-distro distro-out "${systems[@]}"
 
@@ -4723,7 +4688,6 @@ jobs:
     if: always()
     needs:
       - changes
-      - release-plz-crates
       - ci-filters
       - repo-rules
       - pr-title

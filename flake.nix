@@ -1,7 +1,7 @@
 {
   # On Linux this flake builds the whole compositor; on macOS the same
-  # `scoot` package is client-only (the compositor is cfg'd out, `scoot msg`
-  # is the remote-control client) -- so the top level names both, and
+  # `scoot` and `scoot-blood` are client-only (the compositor is left out,
+  # `scoot msg` is the remote-control client) -- so the top level names both, and
   # each package's `meta.description` below comes from its own crate. (The
   # flake-level `description` here has to stay a string literal: the flake
   # loader rejects anything else.)
@@ -63,11 +63,13 @@
         # an Intel Mac -- it is just outside what this flake provides.
       ];
       forEach = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+      # The repository's one version (docs/versioning.md).
+      repoVersion = nixpkgs.lib.trim (builtins.readFile ./VERSION);
       # scoot and its apps in Blood, with the version of the Rust ones.
       bloodApps =
         pkgs:
         pkgs.callPackage ./nix/blood-apps.nix {
-          version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
+          version = repoVersion;
         };
       # What the module wrappers below fill the `package` options from: this
       # flake's programs in Blood where it has them, and its Rust builds for
@@ -160,8 +162,8 @@
           # descriptions, ./Cargo.lock for crane's vendor step,
           # ./vm/compositor-deps.nix for buildInputs) resolves against
           # the flake tree, not `src`, so it stays out of the filter.
-          # Verified to cover the build: no build.rs outside crates/, no
-          # include_str!/include_bytes! of a root-level file, no
+          # Verified to cover the build: no build.rs outside crates/, one
+          # include_str! of a file outside it (the built-in bar), no
           # .cargo/config or toolchain file, and `license.workspace`
           # is a string, not a file read. scootbg's, scootbar's,
           # scootlaunch's, scootnotify's and scootgreet's fuzz crates are
@@ -172,6 +174,7 @@
             fileset = pkgs.lib.fileset.unions [
               ./Cargo.toml
               ./Cargo.lock
+              ./resources/default-bar.toml
               (pkgs.lib.fileset.difference ./crates (
                 pkgs.lib.fileset.unions [
                   ./crates/scootbg/fuzz
@@ -760,10 +763,10 @@
           # `PATH` via the wrapper above.
         in
         {
-          # On Linux the compositor, written in Blood; `scoot` is the one in
-          # Rust. On Darwin the client-only build (`scoot msg` drives a
+          # Written in Blood; `scoot` is the one in Rust. On Linux the
+          # compositor, on Darwin the client-only build (`scoot msg` drives a
           # compositor elsewhere).
-          default = if pkgs.stdenv.hostPlatform.isLinux then (bloodApps pkgs).packages.scoot else scoot;
+          default = (bloodApps pkgs).packages.scoot;
           inherit scoot scoot-look;
         }
         // pkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
@@ -831,9 +834,8 @@
           # (nix/blood-apps.nix, blood/PACKAGE.md).
           scoot-blood-all = (bloodApps pkgs).all;
         }
-        // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux (
-          pkgs.lib.mapAttrs' (name: pkgs.lib.nameValuePair "${name}-blood") (bloodApps pkgs).packages
-        )
+        # On Darwin this is `scoot-blood` alone.
+        // pkgs.lib.mapAttrs' (name: pkgs.lib.nameValuePair "${name}-blood") (bloodApps pkgs).packages
       );
 
       # So `nix run . -- --headless -- foot` and `nix run . -- msg windows`
@@ -1348,6 +1350,13 @@
           # (nix/kache-config-check.nix): kache ignores unknown keys silently.
           kache-config = pkgs.callPackage ./nix/kache-config-check.nix { };
         }
+        // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
+          # The client in Blood against the one in Rust (nix/scoot-client-check.nix).
+          scoot-client = pkgs.callPackage ./nix/scoot-client-check.nix {
+            rust = self.packages.aarch64-darwin.scoot;
+            blood = self.packages.aarch64-darwin.scoot-blood;
+          };
+        }
         // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           # The scootbar modules (nix/scootbar-tests.nix): evaluated with and
           # without Stylix, and the rendered file run through the real bar.
@@ -1357,8 +1366,11 @@
             homeModule = self.homeModules.scootbar;
             nixosModule = self.nixosModules.scootbar;
           };
-          # The switch to the programs in Blood (nix/blood-tests.nix), evaluated.
+          # The switch to the programs in Blood (nix/blood-tests.nix), evaluated,
+          # also as a Mac has it.
           blood-switch = pkgs.callPackage ./nix/blood-tests.nix {
+            darwinPkgs = nixpkgs.legacyPackages.aarch64-darwin;
+            darwinPackages = self.packages.aarch64-darwin;
             packages = self.packages.${pkgs.stdenv.hostPlatform.system};
             nixosModule = self.nixosModules.scoot;
             homeModule = self.homeModules.scoot;
@@ -1465,19 +1477,19 @@
         nixpkgs.legacyPackages.x86_64-linux.callPackage ./nix/vt-switch-vm-test.nix
           { inherit (self) packages; };
 
-      # The programs in Blood as packages for Debian, Fedora and Arch
+      # The programs in Blood as packages for Debian, Fedora, openSUSE and Arch
       # (nix/blood-distro.nix, blood/DISTRO.md); either machine builds both:
       # `nix build .#legacyPackages.x86_64-linux.scoot-blood-distro.amd64`.
       legacyPackages.x86_64-linux.scoot-blood-distro =
         nixpkgs.legacyPackages.x86_64-linux.callPackage ./nix/blood-distro.nix
           {
-            version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
+            version = repoVersion;
             date = self.lastModified or 315532800;
           };
       legacyPackages.aarch64-linux.scoot-blood-distro =
         nixpkgs.legacyPackages.aarch64-linux.callPackage ./nix/blood-distro.nix
           {
-            version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
+            version = repoVersion;
             date = self.lastModified or 315532800;
           };
 

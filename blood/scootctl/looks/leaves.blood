@@ -80,8 +80,9 @@ pub fn tell_programs(state: str, l: scoot_look.Look, mut done: Vec<str>, mut not
 /// Programs in a terminal that read their theme again on a signal.
 priv struct Themed { app: str, program: str, file: str, signal: i32, hint: str }
 
-const SIGUSR1: i32 = 10
-const SIGUSR2: i32 = 12
+// Of another number on macOS, where 10 and 12 end a program that does not expect them.
+pub const SIGUSR1: i32 = if std.os.target() is .Linux { 10 } else { 30 }
+pub const SIGUSR2: i32 = if std.os.target() is .Linux { 12 } else { 31 }
 const THEMED: [Themed; 4] = [
     Themed { app: "helix", program: "hx", file: "apps/helix.toml", signal: SIGUSR1, hint: "new hx windows follow the look once {config}/helix/themes/scoot-look.toml points at {file} with theme = \"scoot-look\" in config.toml" },
     Themed { app: "btop", program: "btop", file: "apps/btop.theme", signal: SIGUSR2, hint: "new btop runs follow the look once {config}/btop/themes/scoot-look.theme points at {file} with color_theme = \"scoot-look\" in btop.conf" },
@@ -100,7 +101,10 @@ pub fn tell_terminals(state: str, rendered: str, spared: Vec<str>, mut done: Vec
         if !is_file(std.path.join(rendered, t.file)) { continue }
         if spared.contains(t.app) { notes.push("${t.app} left alone for this swap (--no-${t.app})") } else if t.program != "" {
             let (told, bad): (u64, Vec<str>) = (0, [])
-            for pid in Helpers.running(t.program) { if Helpers.signal(pid, t.signal) is .Some(why) { bad.push("pid ${pid}: ${why}") } else { told += 1 } }
+            match Helpers.running(t.program) {
+                .Ok(all) => for pid in all { if Helpers.signal(pid, t.signal) is .Some(why) { bad.push("pid ${pid}: ${why}") } else { told += 1 } }
+                .Err(why) => bad.push(why.clone())
+            }
             if bad.len() > 0 { notes.push("${t.app} not reloaded: ${std.text.join(bad, "; ")}") }
             else if told == 0 { notes.push("${t.app} not reloaded: no ${t.program} running") }
             else { done.push(t.app.clone()) }

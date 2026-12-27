@@ -58,11 +58,18 @@ test "a wrong line is refused and the next one read" {
 }
 
 test "a long line comes whole" {
-    provide { std.sys.Host, std.os.Libc, Wire } {
+    provide { std.sys.Host, std.os.Libc, Wire, std.tasks.PoolTasks } {
         let p = pair(.Some(60_000))?
         defer p.end()
-        std.os.write_raw_all(p.peer, std.bytes.of_str("{\"type\":\"error\",\"message\":\"${"x".repeat(150_000)}\"}\n"))?
-        assert heard(mut p.client).len() == 150_000 + 29
+        let line = "{\"type\":\"error\",\"message\":\"${"x".repeat(150_000)}\"}\n"
+        let (peer, got): (i32, u64) = (p.peer, 0)
+        scope {
+            // A socket of macOS holds 8 KB: whoever writes has to be read meanwhile.
+            let writer = fork { std.os.write_raw_all(peer, std.bytes.of_str(line)) ?? () }
+            got = heard(mut p.client).len()
+            std.tasks.Task.join_ok(move writer)
+        }
+        assert got == 150_000 + 29
     }
 }
 
@@ -120,25 +127,28 @@ priv fn differ(fd: i32, want: [u8]) -> u64 needs { std.os.Libc } {
 
 test "a long request arrives whole at a compositor that reads slowly" {
     provide { std.sys.Host, std.os.Libc, Wire, std.tasks.PoolTasks } {
-        let p = pair(.Some(60_000))?
-        defer p.end()
         let words = ""
         for i in 0..200_000u64 { words.push("${i} ") }
         let request: Request = .Type(words)
         let line = encode_request(request)
-        let peer = p.peer
-        let wrong: u64 = 99
-        scope {
-            let reader = fork { differ(peer, std.bytes.of_str(line)) }
-            let sent = try {
-                p.client.send(request)?
-                true
-            } catch { Lost { .. } => false }
-            // Or the reader would wait for the rest.
-            if !sent { let _ = std.os.Libc.shutdown(peer, 2) ?? 0 }
-            wrong = std.tasks.Task.join_ok(move reader)
+        // Also for one that waits as long as it takes.
+        for ms in [60_000u64, 0] {
+            let p = pair(if ms == 0 { .None } else { .Some(ms) })?
+            defer p.end()
+            let peer = p.peer
+            let wrong: u64 = 99
+            scope {
+                let reader = fork { differ(peer, std.bytes.of_str(line)) }
+                let sent = try {
+                    p.client.send(request)?
+                    true
+                } catch { Lost { .. } => false }
+                // Or the reader would wait for the rest.
+                if !sent { let _ = std.os.Libc.shutdown(peer, 2) ?? 0 }
+                wrong = std.tasks.Task.join_ok(move reader)
+            }
+            assert wrong == 0
         }
-        assert wrong == 0
     }
 }
 
@@ -166,7 +176,9 @@ priv fn connecting(path: str) -> str needs { std.os.Libc } {
 test "a socket that is not there says so as Rust does" {
     provide { std.os.Libc } {
         assert connecting("/none/of/this") == "No such file or directory (os error 2)"
-        assert connecting("/${"a".repeat(107)}") == "path must be shorter than SUN_LEN"
-        assert connecting("/${"a".repeat(106)}") == "No such file or directory (os error 2)"
+        // 107 bytes on Linux, 103 on macOS.
+        let most = std.os.UNIX_PATH_MAX
+        assert connecting("/${"a".repeat(most)}") == "path must be shorter than SUN_LEN"
+        assert connecting("/${"a".repeat(most - 1)}") == "No such file or directory (os error 2)"
     }
 }

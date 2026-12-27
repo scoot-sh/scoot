@@ -2,7 +2,8 @@
 # their place. Everything is one derivation with an output for each program: the
 # programs share most of their code, so one build compiles it once (a package on
 # its own would compile scootkit ten times), and an install still fetches only
-# the program it asks for. See blood/PACKAGE.md.
+# the program it asks for. On macOS there is one program: scoot, which is only the
+# client there. See blood/PACKAGE.md.
 {
   lib,
   stdenv,
@@ -29,23 +30,36 @@
   # The repository's version; the build writes it into scootkit/version.blood.
   version,
   blood ? callPackage ./blood.nix { },
-  # What the compiler may assume of the processor (BLOOD_CPU), or null for the
-  # release's own choice. See "Which processors" in blood/PACKAGE.md.
+  # What the compiler may assume of the processor (BLOOD_CPU): "generic", or null
+  # for the release's own choice. See "Which processors" in blood/PACKAGE.md.
   cpu ? "generic",
 }:
 
 let
   inherit (lib) fileset;
+  inherit (stdenv.hostPlatform) isLinux;
   root = ../blood;
+
+  # What programs link with.
+  libraries = lib.optionals isLinux [
+    libxkbcommon
+    linux-pam
+  ];
 
   # The program, its entry, and what else its output holds. One table: the
   # outputs, the build, the install and the flake's names all follow it.
-  programs = {
+  programs = lib.filterAttrs (name: _: isLinux || name == "scoot") {
     scoot = {
       entry = "scoot.main";
-      description = "Scrolling-tiling Wayland compositor";
+      # The client alone waits for the socket and for files, not for its own code.
+      optOnMac = "s";
+      description =
+        if isLinux then
+          "Scrolling-tiling Wayland compositor"
+        else
+          "Remote-control client (`scoot msg`) for the scoot scrolling-tiling Wayland compositor";
       # Opened by name while it runs, so that --headless needs none of them.
-      opens = [
+      opens = lib.optionals isLinux [
         libgbm
         libglvnd
         libinput
@@ -55,6 +69,8 @@ let
       # Xwayland is started by its name on PATH; one that is there already wins.
       install = ''
         install -m755 ${../resources/scoot-session} $scoot/bin/scoot-session
+      ''
+      + lib.optionalString isLinux ''
         wrapProgram $scoot/bin/scoot --suffix PATH : ${lib.makeBinPath [ xwayland ]}
       '';
     };
@@ -107,17 +123,24 @@ let
   binaries = lib.concatLists (
     lib.mapAttrsToList (
       output: p:
+      let
+        opt = if isLinux then p.opt or "3" else p.optOnMac;
+      in
       [
         {
           inherit output;
           inherit (p) entry;
-          opt = p.opt or "3";
+          inherit opt;
           name = binaryOf output;
         }
       ]
       ++ lib.mapAttrsToList (name: entry: {
-        inherit output name entry;
-        opt = p.opt or "3";
+        inherit
+          output
+          name
+          entry
+          opt
+          ;
       }) (p.also or { })
     ) programs
   );
@@ -149,7 +172,9 @@ let
     let
       list = root + "/order/${name}.txt";
     in
-    lib.optionalString (builtins.pathExists list) "BLOOD_ORDER=${list} BLOOD_ORDER_SAID=$ordered/${name} ";
+    lib.optionalString (
+      isLinux && builtins.pathExists list
+    ) "BLOOD_ORDER=${list} BLOOD_ORDER_SAID=$ordered/${name} ";
   # What links, given the C compiler and its words: it takes the list and counts
   # the names in it that are gone.
   link = "${stdenv.shell} ${root + "/link.sh"}";
@@ -191,6 +216,8 @@ let
       "LICENSE"
       "THIRD-PARTY-NOTICES.md"
       "UNICODE-LICENSE.txt"
+      # Ours: what the linker adds to every program.
+      "START-FILES.txt"
     ];
   notices = runCommand "scoot-blood-notices" { } ''
     mkdir $out
@@ -210,24 +237,46 @@ let
     } >$out/THIRD-PARTY-LICENSES
   '';
 
+  # Compiles these of `binaries` into built/; `target` may name another machine.
+  compile = list: ''
+    runHook preBuild
+    cp ${workspace} workspace.blood
+    substituteInPlace scootkit/version.blood \
+      --replace-fail 'VERSION: str = "0.0.0"' 'VERSION: str = "${version}"'
+    # Blood takes packages only from a folder that is its user's own.
+    cp -r --no-preserve=mode,ownership ${packages} $TMPDIR/packages
+    export HOME=$TMPDIR/home BLOOD_DB=$TMPDIR/store BLOOD_PKG_CACHE=$TMPDIR/packages
+    export BLOOD_JOBS=$NIX_BUILD_CORES LIBRARY_PATH=${lib.makeLibraryPath libraries}
+    ordered=$TMPDIR/ordered
+    mkdir -p $HOME built $ordered
+    ${lib.concatMapStringsSep "\n" (
+      b: "${order b.name}blood build ${b.entry} --release --opt=${b.opt} $target -o $PWD/built/${b.name}"
+    ) list}
+    ${lib.optionalString isLinux "${link} --told $ordered"}
+    runHook postBuild
+  '';
+
   all = stdenv.mkDerivation {
     pname = "scoot-blood";
     inherit version;
     src = sources (f: (f.hasExt "blood" || f.hasExt "c") && !(lib.hasSuffix "_tests.blood" f.name));
     outputs = [ "out" ] ++ lib.attrNames programs;
-    nativeBuildInputs = [
-      blood
-      makeBinaryWrapper
-    ];
-    buildInputs = [
-      libxkbcommon
-      linux-pam
-    ];
+    nativeBuildInputs = [ blood ] ++ lib.optional isLinux makeBinaryWrapper;
+    buildInputs = libraries;
     env = {
       BLOOD_OFFLINE = "1";
       # `out` links to every program, so none may name `out`, not even as a
       # place to look for libraries.
       NIX_NO_SELF_RPATH = "1";
+      # Apple's own linker does well by itself, but for the order (bench/package/order-mac.py).
+      BLOOD_CC = "${writeShellScriptBin "clang" ''
+        for word in "$@"; do
+          if [ "$word" = -c ]; then exec ${stdenv.cc}/bin/clang "$@"; fi
+        done
+        exec ${stdenv.cc}/bin/clang "$@" -Wl,-order_file,${root + "/order/mac/scoot.txt"}
+      ''}/bin/clang";
+    }
+    // lib.optionalAttrs isLinux {
       # lld joins equal strings and pads less: 65 to 393 kB a program.
       BLOOD_CC = "${writeShellScriptBin "clang" ''
         for word in "$@"; do
@@ -236,29 +285,16 @@ let
         exec ${link} ${blood.cc}/bin/clang --ld-path=${llvmPackages.bintools}/bin/ld "$@"
       ''}/bin/clang";
     }
-    // lib.optionalAttrs (cpu != null) { BLOOD_CPU = cpu; };
-    buildPhase = ''
-      runHook preBuild
-      cp ${workspace} workspace.blood
-      substituteInPlace scootkit/version.blood \
-        --replace-fail 'VERSION: str = "0.0.0"' 'VERSION: str = "${version}"'
-      # Blood takes packages only from a folder that is its user's own.
-      cp -r --no-preserve=mode,ownership ${packages} $TMPDIR/packages
-      export HOME=$TMPDIR/home BLOOD_DB=$TMPDIR/store BLOOD_PKG_CACHE=$TMPDIR/packages
-      export BLOOD_JOBS=$NIX_BUILD_CORES LIBRARY_PATH=${
-        lib.makeLibraryPath [
-          libxkbcommon
-          linux-pam
-        ]
-      }
-      ordered=$TMPDIR/ordered
-      mkdir -p $HOME built $ordered
-      ${lib.concatMapStringsSep "\n" (
-        b: "${order b.name}blood build ${b.entry} --release --opt=${b.opt} $target -o $PWD/built/${b.name}"
-      ) binaries}
-      ${link} --told $ordered
-      runHook postBuild
-    '';
+    # On x86-64 Blood takes a name it does not know for one with AVX2, without a word.
+    //
+      lib.throwIfNot
+        (lib.elem cpu [
+          null
+          "generic"
+        ])
+        "cpu is ${toString cpu}: this build knows only \"generic\" and null"
+        (lib.optionalAttrs (cpu != null) { BLOOD_CPU = cpu; });
+    buildPhase = compile binaries;
     installPhase = ''
       runHook preInstall
       ${lib.concatMapStringsSep "\n" (
@@ -277,7 +313,7 @@ let
     postFixup = lib.concatStringsSep "\n" (
       lib.mapAttrsToList (
         output: p:
-        lib.optionalString (p ? opens) ''
+        lib.optionalString ((p.opens or [ ]) != [ ]) ''
           patchelf --add-rpath ${lib.makeLibraryPath p.opens} ${placeholder output}/bin/${binaryOf output}
         ''
         + p.install or ""
@@ -286,10 +322,12 @@ let
     # Neither the compiler nor its clang belongs on a user's disk.
     disallowedReferences = [
       blood
+    ]
+    ++ lib.optionals isLinux [
       blood.cc
       blood.toolchain
-      packages
-    ];
+    ]
+    ++ [ packages ];
     meta = {
       description = "scoot and its apps, written in Blood";
       homepage = "https://github.com/scoot-sh/scoot";
@@ -297,10 +335,13 @@ let
       platforms = [
         "aarch64-linux"
         "x86_64-linux"
+        "aarch64-darwin"
       ];
     };
     passthru = {
       inherit blood packages;
+    }
+    // lib.optionalAttrs isLinux {
       # The bar finds a font on a stock NixOS, as Rust's must.
       tests.fonts = callPackage ./scootui-nixos-fonts-check.nix { inherit (all) scootbar; };
     };
@@ -330,7 +371,12 @@ let
 in
 {
   # The table and what follows from it, for ./blood-distro.nix.
-  inherit all programs binaries;
+  inherit
+    all
+    compile
+    programs
+    binaries
+    ;
   inherit link notices testFonts;
   # To check, test and build blood/ by hand or in CI.
   shell = mkShell {

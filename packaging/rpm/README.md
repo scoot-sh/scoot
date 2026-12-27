@@ -1,5 +1,9 @@
 # RPM packages (Fedora and openSUSE)
 
+**These build the programs in Rust: the way back.** What a release builds and
+tries are the packages of the programs in Blood, of the same names, which
+upgrade these in place ([blood/DISTRO.md](../../blood/DISTRO.md)).
+
 Five spec files, one per shipped binary, built from the vendored-sources
 tarball (`scripts/vendor-release.sh`: the tagged tree plus `vendor/`,
 `.cargo/config.toml` and `THIRD-PARTY-LICENSES`, so the build is offline).
@@ -8,7 +12,7 @@ tag, no release in CI or out of it.
 
 | Spec | Package | Source tag | Version follows |
 |---|---|---|---|
-| `scoot.spec` | `scoot` | `v$Version` | the workspace version (`Cargo.toml`) |
+| `scoot.spec` | `scoot` | `v$Version` | the workspace version (`VERSION`) |
 | `scootbg.spec` | `scootbg` | `v$Version` | the same |
 | `scootbar.spec` | `scootbar` | `v$Version` | the same |
 | `scootlaunch.spec` | `scootlaunch` | `v$Version` | the same |
@@ -237,9 +241,8 @@ and what stays manual:
 
 ## Cutting a release (maintainer)
 
-`release-plz.yml` already bumped `Version` on the release PR
-(`scripts/sync-packaging-versions`, committed right after release-plz
-opens or updates the PR); the steps below are the manual fallback when
+`release-pr.yml` already bumped `Version` on the release PR
+(`scripts/sync-packaging-versions`); the steps below are the manual fallback when
 that sync is missing or wrong.
 
 1. Nothing to rename: every release publishes

@@ -32,12 +32,13 @@ mkdir -p "$bin" "$to/log" "$made"
 
 # The table of the package: a name, where it starts, and how it is optimized.
 table() {
-    awk -F'"' '
+    awk -F'"' -v os="$OSTYPE" '
         function tell() { if (entry != "") print name, entry, opt; for (n in also) print n, also[n], opt; entry = ""; split("", also) }
         /^  binaryOf/ { tell(); exit }
         /^    [a-z]+ = \{/ { tell(); split($0, w, " "); name = w[1]; opt = 3 }
         /^      entry = / { entry = $2 }
         /^      opt = / { opt = $2 }
+        /^      optOnMac = / { if (os ~ /^darwin/) opt = $2 }
         /^      binary = / { name = $2 }
         /^      also\./ { split($0, w, /[. ]+/); also[w[3]] = $2 }
     ' ../nix/blood-apps.nix

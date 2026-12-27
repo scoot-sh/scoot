@@ -124,11 +124,13 @@ verdict look/look-hold.py: python3 look/look-hold.py $LOOKS $IT/scootctl
 verdict look/look-make.pl: perl look/look-make.pl $OLD/scoot-look $IT/scoot-look $AT/out 20
 verdict look/look-parts.pl: perl look/look-parts.pl $OLD/look-probe $IT/look-probe $LOOKS $AT/out 20
 verdict look/look-take.py: PART=1/8 python3 look/look-take.py $OLD/scoot $IT/scootctl $LOOKS
+verdict look/terminals.py: python3 look/terminals.py $OLD/scoot $IT/scootctl $LOOKS
 verdict look/look-watch.py: python3 look/look-watch.py $OLD/scoot $IT/scootctl $LOOKS linked
 verdict ctl/cli.pl: perl ctl/cli.pl --count 40 $OLD/scoot $IT/scootctl
 verdict ctl/codec.sh: PROBE_RUST=$OLD/ctl-probe PROBE_BLOOD=$IT/ctl-probe bash ctl/codec.sh 1 200
 verdict ctl/edges.sh: bash ctl/edges.sh $OLD/scoot $IT/scootctl
 verdict ctl/live.pl: perl ctl/live.pl --quick $OLD/scoot $IT/scoot $(command -v foot)
+verdict ctl/stuck.py: python3 ctl/stuck.py $OLD/scoot $IT/scoot
 verdict ctl/same.sh: PROBE_RUST=$RUST/ctl-probe bash ctl/same.sh 1 200 $PROGRAMS/ctl-probe $IT/ctl-probe
 # [several programs]
 verdict compositor/at-rest.py: ONLY=list python3 compositor/at-rest.py $PROGRAMS/scoot $IT/scootbar $IT/scootnotify $IT/scootlaunch
@@ -195,9 +197,11 @@ apart red-test.sh: it is this
 apart bloodtest-plants.py: with --blind it plants nothing, and then it says of every bug that it was passed over
 apart plants: plants-test.sh runs it on programs that are wrong
 apart names.py: it looks at names in the sources
+apart mac-symbols.py: it compiles the sources and runs no program
 apart package/distro.sh: package/package-plants.py and package/distro-plants.py plant bugs for it
 apart package/distro-tests.sh: the tests are the programs, and plants breaks those
 apart package/distro-plants.py: it plants bugs, and a survivor ends it badly
+apart package/processor.sh: Nix's build asks it of what ships, and package/distro-plants.py plants a bug for it
 apart package/package.sh: package/package-plants.py plants bugs for it
 apart package/package-plants.py: it plants bugs, and a survivor ends it badly
 apart mutants: a list of survivors is what it is for
@@ -253,6 +257,7 @@ counts bar/writes.py
 counts compositor/xwayland-cost.sh
 # [for others]
 helps bar/air.py
+helps package/planting.py
 helps leaves.py
 helps stopped.py
 helps shipped.py
@@ -337,6 +342,7 @@ helps notify/notify-peer.pl
 helps notify/notify-session.sh
 helps notify/notify-shapes.pl
 helps package/order.py
+helps package/order-mac.py
 helps package/order.sh
 needs package/order-age.sh (blood, clang and half an hour): bash package/order-age.sh $PROGRAMS
 helps package/order_list.py

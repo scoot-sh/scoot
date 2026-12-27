@@ -17,6 +17,38 @@ release, entries were dated.
 
 ## Unreleased
 
+### The release downloads are the programs written in Blood
+
+scoot, scootbg, scootbar, scootlaunch, scootnotify and
+scoot-globalshortcuts-portal in a release are now the ones written in
+[Blood](https://github.com/anomalyco/blood), for x86_64 and aarch64, under
+the same file names. The install script updates to them in place.
+
+- Settings, commands and key bindings are unchanged. With a bad config file
+  the bar and the launcher now start with their built-in settings and say what
+  is wrong, where they refused to start before.
+- A second scoot on a control socket that is in use is refused. Before, it took
+  the socket away from the first.
+- `launch.toml` must be a file: a pipe, also as `--config <(…)`, is refused.
+- A list where `config.toml` has a table, such as `scroll = [60]`, is noted in the
+  log and ignored. Before, it could fill in the settings by their order.
+- Input methods such as fcitx5 no longer reach a lock screen's password field,
+  whichever locker you use. Layouts, dead keys and Compose work there.
+- With a Russian, Greek or other non-Latin layout the built-in key bindings
+  now work.
+- Any 64-bit x86 or ARM processor will do.
+- The bar and the notification daemon now need `libxkbcommon`; scoot no
+  longer needs pixman. The install script names what is missing.
+- New in a release: `scoot-<version>-licenses.txt`, the licenses of what is
+  compiled into the binaries.
+
+### The macOS client needs macOS 15
+
+On Apple silicon the flake's default package is now the client written in
+Blood, and it needs macOS 15. On macOS 14, or to go back, use the package
+`scoot`, or set `programs.scoot.blood.enable = false` in the module: both
+give the client in Rust.
+
 ## [0.9.0](https://github.com/scoot-sh/scoot/compare/v0.8.1...v0.9.0) - 2026-12-21
 
 ### lab,scootbg,scoot,scoot-look,scootctl,scoot-rt,scootnotify

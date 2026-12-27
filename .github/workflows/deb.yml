@@ -2,6 +2,11 @@
 # scootlaunch, scootnotify, scoot-globalshortcuts-portal and scootgreet
 # (https://linear.app/yackey-labs/issue/YAC-589).
 #
+# RUST ONLY: these packages hold the programs in Rust. What a release builds,
+# puts over these and removes again is Blood's (nix/blood-distro.nix, in
+# release.yml and ci.yml). Run this before going back to packages of the
+# programs in Rust; it proves nothing about Blood's.
+#
 # WHAT IT DOES: stages the vendored tree (`scripts/vendor-release.sh`,
 # the same entry point the release job uses), builds every .deb
 # with `packaging/deb/build-deb.sh` --release --locked --offline inside
@@ -140,7 +145,7 @@ jobs:
           path: ${{ runner.temp }}/vendor
 
       # Every .deb carries the repository's one version (the root
-      # Cargo.toml's [workspace.package] version); the scoot control
+      # VERSION); the scoot control
       # must pin the scootbg version the same run builds.
       - name: deb versions track the workspace version
         env:

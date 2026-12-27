@@ -48,7 +48,8 @@ pub fn known_pages() -> Vec<str> {
 }
 
 pub fn usage() -> str {
-    let out = "scoot msg -- remote-control client for the scoot Wayland compositor\n\nUSAGE:\n    scoot msg REQUEST\n    scoot msg --help [--json]\n    scoot msg help [TOPIC|VERB|--json]\n\nREQUESTS:\n"
+    let out = std.text.with_capacity(7_000)
+    out.push("scoot msg -- remote-control client for the scoot Wayland compositor\n\nUSAGE:\n    scoot msg REQUEST\n    scoot msg --help [--json]\n    scoot msg help [TOPIC|VERB|--json]\n\nREQUESTS:\n")
     out.push(REQUEST_GRAMMAR)
     out.push("\n\nACTIONS:\n")
     out.push(ACTION_GRAMMAR)
@@ -112,7 +113,8 @@ priv fn verb_page(verb: str, d: RequestDoc) -> str {
 }
 
 priv fn help_json() -> str {
-    let out = std.bytes.Bytes.new()
+    // It has 11 kB: each time that it outgrew its place, it would be there twice.
+    let out = std.bytes.Bytes.with_capacity(16_000)
     put_help(mut out)
     // No newline at the end: Rust prints none.
     std.bytes.Bytes.into_str_lossy(scoot_look.pretty(out.view_of()))

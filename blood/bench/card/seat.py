@@ -1069,6 +1069,33 @@ def gpu():
     print(f"     {len(seen[0])} steps, no pixel differs")
 
 
+@scene
+def no_gpu_libraries():
+    """Without libgbm, or any library of a GPU, the CPU shows the same on the card, whoever was asked for."""
+    shown = []
+    for renderer, gone in (("cpu", []), ("auto", ["libgbm.so.1"]), ("auto", ["libEGL.so.1", "libGLESv2.so.2", "libgbm.so.1"]), ("gpu", ["libEGL.so.1", "libGLESv2.so.2", "libgbm.so.1"])):
+        r = Room(SCOOT, args=["--renderer", renderer], start=False)
+        yield r
+        # Looked in first, and an empty file is no library: as good as gone.
+        os.makedirs(r.dir + "/lib")
+        for name in gone:
+            open(f"{r.dir}/lib/{name}", "w").close()
+        r.start()
+        r.foot("one")
+        r.still_pictures()
+        shown.append([r.machine.picture(c.name)[2] for c in r.machine.connectors if c.plugged])
+        said = r.log()
+        need("tier=cpu" in said, f"{renderer} without {gone}: who drew? {said}")
+        if gone:
+            # libEGL is asked for first, and not every machine has one.
+            words = ["libgbm.so.1"] if len(gone) == 1 and DRIVER else ["libgbm.so.1", "libEGL.so.1"]
+            need(any(f"there is no {w} that can be loaded" in said for w in words), f"{renderer} without {gone}: it does not say what is missing: {said}")
+            need(shown[-1] == shown[0], f"{renderer} without {gone}: another picture")
+        if renderer != "gpu":
+            need(r.stop() == 0, "it does not end well")
+            r.clear()
+
+
 @blood_only("the script is the same for both")
 def tried():
     """seat-try.sh, for real machines, ends scoot in time and tells what it saw."""

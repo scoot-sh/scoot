@@ -3,11 +3,27 @@ title: Package scoot offline
 description: "Build scoot from vendored sources with no network: toolchain, system libraries per feature, forks, licenses."
 ---
 
-Build scoot the way a distro builder does: from a source tree that
-needs no network, with a toolchain and system libraries you provide.
-The Arch, deb and rpm recipes live under
+Build the scoot written in Rust the way a distro builder does: from a
+source tree that needs no network, with a toolchain and system libraries
+you provide. The Arch, deb and rpm recipes live under
 [`packaging/`](https://github.com/scoot-sh/scoot/blob/main/packaging/arch/README.md)
 and build this way; no distro packages are published yet.
+
+## Packages of the programs in Blood
+
+Releases after v0.9.0 hold the programs written in
+[Blood](https://github.com/anomalyco/blood), whose compiler no
+distribution has. On Linux with Nix, one command makes their `.deb`,
+`.rpm` (Fedora's and openSUSE's) and `.pkg.tar.zst` packages; `amd64` or
+`arm64` at the end says for which machine, and either builds both:
+
+```sh
+nix build github:scoot-sh/scoot#legacyPackages.x86_64-linux.scoot-blood-distro.amd64
+```
+
+They are in `result/`. They have the names of the packages this page
+builds and upgrade those in place, with your package manager. There is one
+more, `scootlock`, the lock screen. Everything below is about Rust.
 
 ## Get the sources
 
@@ -72,6 +88,10 @@ On Debian 13 the sonames resolve to `libinput10`, `libseat1`,
 `--tty` presents through DRM dumb buffers (see
 [Backends](../scoot/backends.md#which-renderer-draws-the-frames)).
 
+The small build is for Rust from source, on machines that never have a GPU:
+less to compile, no C compiler and a smaller file. The scoot in Blood is one
+program for all of them; it needs no GPU library to start.
+
 `scootlaunch` also links `libxkbcommon.so.0` (`libxkbcommon0` on
 Debian, Ubuntu and openSUSE; `libxkbcommon` on Fedora and Arch), plus
 `libm.so.6` from the C library. The loader needs it even for the
@@ -82,7 +102,7 @@ runs programs it does not link: greetd (whose `agreety` is its text
 login) and cage, so a package depends on both by name, and recommends
 scoot, the session its text login starts. Its two scripts,
 `scootgreet-greeter` and `scootgreet-fallback`, are templates in
-`crates/scootgreet/scripts`: fill them in with
+`resources/scootgreet`: fill them in with
 `packaging/scootgreet/fill-scripts`, which takes your distribution's
 `agreety` path, greetd's greeter user and the vt your greetd config uses,
 and also writes the `tmpfiles.d` entry for `/var/lib/scootgreet` and a

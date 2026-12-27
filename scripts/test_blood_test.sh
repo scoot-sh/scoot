@@ -3,6 +3,7 @@
 # code did not compile and no test ran. A workspace of three small packages, the
 # real `blood`, which must be on PATH. About ten seconds.
 set -euo pipefail
+[ "$(uname)" != Darwin ] || { echo "not run: on a Mac blood-test runs the client's tests alone"; exit 0; }
 script=$(cd "$(dirname "$0")" && pwd)/blood-test
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT

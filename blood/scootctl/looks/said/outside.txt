@@ -98,6 +98,5 @@ toolkit writes: off
 no toolkit keys written yet
 ! note: cursor-size already unset: nothing to restore
 ! note: icon-theme already unset: nothing to restore
-< cat set-*; cat state/scoot/look.json; echo
-cat: 'set-*': No such file or directory
+< ls | grep set-; cat state/scoot/look.json; echo
 {"chosen-by":"apply","generation":4,"name":"one","rendered":"@/cache/scoot/rendered/one-KEY","toolkit":false}

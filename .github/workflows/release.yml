@@ -4,36 +4,42 @@
 # WHAT IT DOES: pushing a release tag (`v0.2.0`: one tag, the
 # repository's one version) builds every binary -- scoot (with `scoot
 # msg`), scootbg, scootbar, scootlaunch, scootnotify and
-# scoot-globalshortcuts-portal -- and publishes a GitHub Release holding the vendored source
-# tarball (`scripts/vendor-release.sh`), portable glibc binaries for
-# `x86_64-linux` and `aarch64-linux`, an SBOM (CycloneDX, cargo-cyclonedx),
-# `SHA256SUMS`, a keyless build-provenance attestation, and that
-# version's CHANGELOG.md section (`scripts/release-notes`) as the notes. No
-# manual uploads, no long-lived signing keys, no extra secrets: release
-# creation and attestation run on `GITHUB_TOKEN` alone.
+# scoot-globalshortcuts-portal -- and publishes a GitHub Release holding
+# portable glibc binaries for `x86_64-linux` and `aarch64-linux`, the
+# licenses of what is compiled into them, the vendored source tarball
+# (`scripts/vendor-release.sh`), an SBOM (CycloneDX), `SHA256SUMS`, a
+# keyless build-provenance attestation, and that version's CHANGELOG.md
+# section (`scripts/release-notes`) as the notes. No manual uploads, no
+# long-lived signing keys, no extra secrets: release creation and
+# attestation run on `GITHUB_TOKEN` alone.
 #
-# WHY THE BINARIES COME FROM CARGO IN A DISTRO CONTAINER, NOT `nix
-# build`: a `nix build` binary carries a `/nix/store/...` interpreter and
-# RUNPATH, so it runs only where that store exists (measured: the
-# packaged `scootbar` fails on plain bookworm with "no such file or
-# directory", while the container build prints its `--version` on
-# bookworm, trixie and fedora 43 alike; see the ticket's record). The
-# release binary must run on a stock distro, so it is built with cargo
-# `--locked --offline` from the vendored tree inside
-# `debian:bookworm-slim` (glibc floor 2.36, stated and asserted below),
-# with the stock toolchain of that base plus a pinned rustup toolchain
-# (bookworm's rustc is far below the workspace `rust-version` floor of
-# 1.88, which the tree's let-chains need). Nix
-# stays the reproducible path for Nix users: every tag is on main, and
-# main's binaries are already on Cachix with the flake on FlakeHub
-# (`.github/workflows/nix-build.yml`).
+# BLOOD OR RUST: `packaging/release-programs`, one word at the tagged
+# commit, says whose programs a release ships. `blood`: the `build-blood`
+# job, which also makes the .deb, .rpm and .pkg.tar.zst packages, puts
+# them over the Rust ones in clean systems, and keeps them with the run
+# (`SHIP_PACKAGES` in `scripts/release-resolve` puts them into the
+# release). `rust`: the `build` job, as before. The asset names are the
+# same, so the installer and everybody's scripts find either. To go back to
+# Rust, change the word and release (the site's "cut a release" page).
+#
+# WHY THE BINARIES ARE NOT THE FLAKE'S: a `nix build` binary carries a
+# `/nix/store/...` interpreter and RUNPATH, so it runs only where that
+# store exists. A release binary must run on a stock distro. Blood's are
+# linked by Nix against Debian 12's own C library
+# (`nix/blood-distro.nix`); Rust's are built with cargo `--locked
+# --offline` from the vendored tree inside `debian:bookworm-slim`, with a
+# pinned rustup toolchain (bookworm's rustc is far below the workspace
+# `rust-version` floor of 1.88). Either way the glibc floor is 2.36, and
+# both are started on that bare base below. Nix stays the reproducible path
+# for Nix users: every tag is on main, and main's binaries are already on
+# Cachix with the flake on FlakeHub (`.github/workflows/nix-build.yml`).
 #
 # WHO TAGS, AND HOW A RUN STARTS: two paths, one gate.
-# - The release PR. release-plz (`release-plz.yml`) keeps a PR open that
-#   bumps the workspace version and CHANGELOG.md; merging it makes
-#   release-plz create `vX.Y.Z` with GITHUB_TOKEN. A tag made that way
+# - The release PR. `release-pr.yml` (`scripts/release-pr`) keeps a PR open
+#   that bumps the workspace version and CHANGELOG.md; merging it makes it
+#   create `vX.Y.Z` with GITHUB_TOKEN. A tag made that way
 #   starts no `push` run (GitHub starts no workflow for GITHUB_TOKEN
-#   events), so release-plz.yml then dispatches this workflow ON the tag
+#   events), so release-pr.yml then dispatches this workflow ON the tag
 #   (`gh workflow run release.yml --ref vX.Y.Z -f tag=vX.Y.Z -f
 #   dry_run=false`): workflow_dispatch is the documented exception that
 #   always starts a run.
@@ -50,43 +56,51 @@
 # GATES (all in `scripts/release-resolve`, unit-tested in
 # `scripts/test_release_resolve.py`): the tag is `vX.Y.Z`; its version
 # equals the `[workspace.package] version` at the tagged commit, and
-# every crate there inherits it; the tag exists and its commit is on
+# every crate there inherits it; `packaging/release-programs` there says
+# `blood` or `rust`; the tag exists and its commit is on
 # `origin/main`; a release holding every expected
 # asset refuses a re-publish, while an incomplete one resumes, so a
 # re-run of a failed run converges instead of duplicating. Dispatch
 # takes the same gates: `tag` must exist and point at main.
 #
-# DRY RUN: `workflow_dispatch` with `dry_run: true` (the default, from any
-# ref) runs
-# resolve, vendor, both arch builds, SBOM, checksums and the changelog,
-# then prints what it would publish and stops. A dry run attests nothing
-# and creates no release; it still uploads the run's own build artifacts
-# (7-day retention). New workflows cannot be
-# dispatched until they are on main, so the first dry run happens after
-# merge; until then the lint job below plus local runs are the proof.
+# DRY RUN: `workflow_dispatch` with a `tag` and `dry_run: true` (the
+# default, from any ref) builds what that tag releases, assembles the file
+# set and runs the `verify` job on it, as a release does, and ends there. It
+# attests nothing and creates no release; it still uploads
+# the run's own build artifacts (7-day retention).
 #
-# POST-PUBLISH VERIFICATION (`verify` job): after a real publish, each
-# arch downloads the release's own assets from GitHub, checks every file
-# against the published SHA256SUMS and its keyless build-provenance
-# attestation, and runs each binary (`--version` names the release, the
-# bar's and the launcher's `--check`, the compositor's default-config
-# render) on bare Ubuntu and Debian containers. It never runs on
-# pull requests or dry runs. `workflow_dispatch` with `verify_only:
-# true` and a `tag` runs only resolve plus this job, from any ref, to
-# test it read-only against an existing release (e.g. v0.4.0); it
-# publishes and builds nothing.
+# REHEARSAL: `rehearse: true` does the same for the dispatched commit
+# itself, which needs no tag and need not be on main: how a change to the
+# release is proven before it is merged.
+#
+#   gh workflow run release.yml --ref BRANCH -f rehearse=true
+#
+# With `-f programs=rust` or `blood` it does so for those, whatever
+# packaging/release-programs says: the way back can be tried at any time.
+#
+# VERIFICATION (`verify` job): BEFORE anything is public, each arch takes
+# the assembled files, checks every one against SHA256SUMS, runs each binary
+# (`--version` names the release, the bar's and the launcher's `--check`, the
+# compositor's default-config render) on bare Ubuntu and Debian containers,
+# and installs the release there with the site's `install.sh`. Only then does
+# the `publish` job attest them and make the release, a draft until every
+# file came back from GitHub as it was sent, with its attestation.
+# `workflow_dispatch` with `verify_only: true` and a `tag` runs only resolve
+# plus this job, from any ref, read-only against the assets and attestations
+# of an existing release (e.g. v0.4.0); it publishes and builds nothing.
 #
 # RECOVERY: re-run the failed workflow run (same tag): the gates resume
-# an incomplete release and skip a complete one. If a published
+# an incomplete release, as a draft (`scripts/release-publish`), and skip a
+# complete one. If a published
 # release is wrong, the maintainer deletes the release and the tag and
 # re-cuts (`docs/versioning.md` plus the site's "cut a release" page).
 #
 # TRIGGERS (the CLAUDE.md rule: no always-run job; docs-only pushes
 # start nothing): tag pushes run the pipeline; `pull_request` runs only
 # the lint job and only when the release tooling changes (this file,
-# release-plz.yml and its config, the release scripts
+# release-pr.yml, the release scripts
 # and the downstream-bump script) or what a release
-# PR changes (Cargo.toml, Cargo.lock, CHANGELOG.md, packaging/); a
+# PR changes (VERSION, Cargo.toml, Cargo.lock, CHANGELOG.md, packaging/); a
 # dispatch with an empty `tag` runs only the lint job (by hand, on a
 # hand-cut release branch); a dispatch with `verify_only: true` and a tag runs only
 # resolve plus the verify job (read-only: no build, no publish); a
@@ -97,7 +111,7 @@
 # PINS: every third-party action is pinned by commit SHA (tag in a
 # trailing comment), the publishing-workflow convention (`nix-build.yml`
 # says why: these runs mint the artifacts users trust). The distro base
-# (`debian:bookworm-slim`) and the rustup toolchain (`1.97.0`) are
+# (`debian:bookworm-slim`) and Rust's toolchain (`1.97.0`) are
 # pinned by tag and version in the build steps; the glibc they produce
 # is asserted, not assumed. `nix shell --inputs-from .` tools
 # (cargo-cyclonedx, actionlint) resolve through this repo's own
@@ -116,11 +130,15 @@ on:
   pull_request:
     paths:
       - '.github/workflows/release.yml'
-      - '.github/workflows/release-plz.yml'
-      - 'release-plz.toml'
+      - '.github/workflows/release-pr.yml'
+      - 'scripts/release-pr'
+      - 'scripts/test_release_pr.py'
+      - 'scripts/release-publish'
+      - 'scripts/test_release_publish.py'
       # What a release PR changes (the workspace version, the lockfile,
       # the changelog the notes come from, the packaging bump), so the
       # release tooling is checked against it.
+      - 'VERSION'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'CHANGELOG.md'
@@ -128,6 +146,13 @@ on:
       - 'scripts/release-resolve'
       - 'scripts/release-notes'
       - 'scripts/workspace-version'
+      - 'scripts/blood-sbom'
+      - 'scripts/test_blood_sbom.py'
+      # What the SBOM is read from.
+      - 'nix/blood.nix'
+      - 'blood/package.lock'
+      - 'nix/blood-portable-cc.nix'
+      - 'blood/licenses/**'
       - 'scripts/sync-fuzz-locks'
       - 'scripts/sync-packaging-versions'
       - 'scripts/test_sync_packaging_versions.py'
@@ -145,6 +170,17 @@ on:
         required: true
         default: true
         type: boolean
+      rehearse:
+        description: 'Build and verify the dispatched commit as if it were released, publish nothing. Without a tag; runs from any ref.'
+        required: false
+        default: false
+        type: boolean
+      programs:
+        description: 'Only for a rehearsal: whose programs, instead of what packaging/release-programs says.'
+        required: false
+        default: as-committed
+        type: choice
+        options: [as-committed, blood, rust]
       verify_only:
         description: 'Read-only: download the tag release and verify it (checksums, attestations, binary runs). Publishes nothing, builds nothing. Needs tag; runs from any ref.'
         required: false
@@ -158,7 +194,7 @@ permissions:
 # as complete by nothing: the gates resume them, but do not leave them).
 #
 # One group per TAG, not per ref: the tag push and a dispatch on the same
-# tag (release-plz's path) land in one queue, whichever ref started them.
+# tag (the release PR's path) land in one queue, whichever ref started them.
 # Pull request runs (lint only) keep a group per PR.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || inputs.tag || github.ref_name }}
@@ -171,7 +207,7 @@ jobs:
   lint:
     name: Release tooling (actionlint + resolve tests)
     # Also on a dispatch without a tag, run by hand on a release branch.
-    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.tag == '')
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.tag == '' && !inputs.rehearse)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -180,7 +216,7 @@ jobs:
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
 
       - name: actionlint (pinned through this repo's flake.lock)
-        run: nix shell --inputs-from . nixpkgs#actionlint --command actionlint .github/workflows/release.yml .github/workflows/release-plz.yml
+        run: nix shell --inputs-from . nixpkgs#actionlint --command actionlint .github/workflows/release.yml .github/workflows/release-pr.yml
 
       - name: Release workflow guards (single-path artifacts, no inline context)
         run: |
@@ -239,9 +275,12 @@ jobs:
           print("guards ok: single-path uploads, hidden files included, no inline github/inputs/steps in run")
           EOF
 
-      - name: release tool tests (release-resolve, workspace-version, release-notes, packaging sync, bump-downstream)
+      - name: release tool tests (release-resolve, workspace-version, release-notes, blood-sbom, packaging sync, bump-downstream)
         run: |
           python3 scripts/test_release_resolve.py
+          python3 scripts/test_release_pr.py
+          python3 scripts/test_release_publish.py
+          python3 scripts/test_blood_sbom.py
           python3 scripts/test_sync_packaging_versions.py
           python3 scripts/test_bump_downstream.py
 
@@ -249,13 +288,16 @@ jobs:
   # of the pipeline; a refusal fails the run before anything builds.
   resolve:
     name: Resolve and gate the tag
-    # A tag push, or a dispatch that names a tag (an empty one is lint only).
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
+    # A tag push, or a dispatch that names a tag or rehearses (else it is lint only).
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.tag != '' || inputs.rehearse))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
       tag: ${{ steps.resolve.outputs.tag }}
       version: ${{ steps.resolve.outputs.version }}
+      commit: ${{ steps.resolve.outputs.commit }}
+      programs: ${{ steps.resolve.outputs.programs }}
+      packages: ${{ steps.resolve.outputs.packages }}
       binaries: ${{ steps.resolve.outputs.binaries }}
       assets: ${{ steps.resolve.outputs.assets }}
       dry_run: ${{ steps.resolve.outputs.dry_run }}
@@ -274,8 +316,23 @@ jobs:
           INPUT_TAG: ${{ inputs.tag || '' }}
           EVENT_NAME: ${{ github.event_name }}
           DRY_RUN_INPUT: ${{ inputs.dry_run }}
+          REHEARSE_INPUT: ${{ inputs.rehearse }}
+          VERIFY_ONLY_INPUT: ${{ inputs.verify_only }}
+          PROGRAMS_INPUT: ${{ inputs.programs || 'as-committed' }}
         run: |
           tag="${PUSH_TAG:-$INPUT_TAG}"
+          if [ "$PROGRAMS_INPUT" != as-committed ] && [ "$REHEARSE_INPUT" != true ]; then
+            echo "::error title=Programs are for a rehearsal::a release ships what packaging/release-programs says at its tag."
+            exit 1
+          fi
+          if [ "$REHEARSE_INPUT" = true ]; then
+            if [ -n "$tag" ] || [ "$DRY_RUN_INPUT" != true ] || [ "$VERIFY_ONLY_INPUT" = true ]; then
+              echo "::error title=A rehearsal stands alone::rehearse takes no tag, publishes nothing (dry_run stays true) and is not verify_only."
+              exit 1
+            fi
+            echo "value=--rehearse" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
           test -n "$tag" || { echo "::error title=No tag to release::dispatch needs the 'tag' input."; exit 1; }
           # A dispatch that publishes runs on the tag itself, so the
           # workflow, the scripts and the gates are the tag's own: from a
@@ -293,6 +350,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_TO_RESOLVE: ${{ steps.tag.outputs.value }}
+          PROGRAMS_INPUT: ${{ inputs.programs || 'as-committed' }}
           EVENT_NAME: ${{ github.event_name }}
           DRY_RUN_INPUT: ${{ inputs.dry_run }}
           # A dispatch input arrives as a string ("true", not true), and
@@ -301,17 +359,20 @@ jobs:
           VERIFY_ONLY_INPUT: ${{ inputs.verify_only }}
         run: |
           # --complete-ok: a release that already holds every asset is not
-          # an error here but a finished job (the tag push and release-plz's
+          # an error here but a finished job (the tag push and release-pr.yml's
           # dispatch can both reach the same tag); the plan says so and the
           # jobs below skip.
-          plan=$(scripts/release-resolve --json --complete-ok "$TAG_TO_RESOLVE")
+          programs=()
+          [ "$PROGRAMS_INPUT" = as-committed ] || programs=(--programs "$PROGRAMS_INPUT")
+          plan=$(scripts/release-resolve --json --complete-ok "${programs[@]}" "$TAG_TO_RESOLVE")
           echo "$plan"
           {
-            echo "tag=$(printf '%s' "$plan" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag"])')"
-            echo "version=$(printf '%s' "$plan" | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')"
-            echo "binaries=$(printf '%s' "$plan" | python3 -c 'import json,sys; print(" ".join(json.load(sys.stdin)["binaries"]))')"
-            echo "assets=$(printf '%s' "$plan" | python3 -c 'import json,sys; print(" ".join(json.load(sys.stdin)["assets"]))')"
-            echo "complete=$(printf '%s' "$plan" | python3 -c 'import json,sys; print(str(json.load(sys.stdin)["complete"]).lower())')"
+            # Each as one word or a list of words; true and false in small letters.
+            printf '%s' "$plan" | python3 -c '
+          import json, sys
+          for name, value in json.load(sys.stdin).items():
+              value = " ".join(value) if isinstance(value, list) else value
+              print(name, str(value).lower() if isinstance(value, bool) else value, sep="=")'
             if [ "$EVENT_NAME" = push ]; then echo "dry_run=false"; else echo "dry_run=$DRY_RUN_INPUT"; fi
             if [ "$VERIFY_ONLY_INPUT" = true ]; then echo "verify_only=true"; else echo "verify_only=false"; fi
           } >>"$GITHUB_OUTPUT"
@@ -320,9 +381,11 @@ jobs:
           fi
 
   # The vendored source tarball plus the SBOM: arch-independent, staged
-  # once from the tag. The portable builds below compile this exact
-  # tree, so the tarball users unpack is the tree the binaries came
-  # from. (The staging compile check `--check-offline` does not run
+  # once from the tag. It holds the whole tagged tree, the programs in Blood
+  # too, but `vendor/` has the crates of the Rust ones alone: with it, those
+  # build without a network, for packagers and for the way back (Blood's
+  # need the compiler and its packages, which Nix fetches by hash). The Rust
+  # builds below compile this exact tree. (The staging compile check `--check-offline` does not run
   # here: both arch builds below already build this tree offline, which
   # is the same proof without a third compile.)
   vendor:
@@ -334,7 +397,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.resolve.outputs.tag }}
+          ref: ${{ needs.resolve.outputs.commit }}
           fetch-depth: 0
           fetch-tags: true
 
@@ -352,7 +415,24 @@ jobs:
           scripts/vendor-release.sh --out "$RUNNER_TEMP/vendor-release" --label "$RESOLVE_VERSION"
           ls -l "$RUNNER_TEMP/vendor-release"
 
-      - name: SBOM (CycloneDX from the lockfile, cargo-cyclonedx)
+      - name: SBOM and licenses of the programs in Blood
+        if: needs.resolve.outputs.programs == 'blood'
+        env:
+          RESOLVE_VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          scripts/blood-sbom "$RESOLVE_VERSION" >"$RUNNER_TEMP/sbom-scoot-$RESOLVE_VERSION.cyclonedx.json"
+          # What every package of the programs carries, as one file beside the bare binaries.
+          notices=$(nix build --no-link --print-out-paths .#legacyPackages.x86_64-linux.scoot-blood-distro.amd64.notices)
+          for f in LICENSE NOTICE THIRD-PARTY-LICENSES; do
+            test -s "$notices/$f"
+            printf '%s\n\n' "===== $f"
+            cat "$notices/$f"
+            echo
+          done >"$RUNNER_TEMP/scoot-$RESOLVE_VERSION-licenses.txt"
+          ls -l "$RUNNER_TEMP"/sbom-*.cyclonedx.json "$RUNNER_TEMP"/scoot-*-licenses.txt
+
+      - name: SBOM of the programs in Rust (CycloneDX from the lockfile, cargo-cyclonedx)
+        if: needs.resolve.outputs.programs == 'rust'
         env:
           RESOLVE_VERSION: ${{ needs.resolve.outputs.version }}
           RESOLVE_BINARIES: ${{ needs.resolve.outputs.binaries }}
@@ -407,6 +487,7 @@ jobs:
           test -f "$STAGE/source/.cargo/config.toml" || { echo "::error title=Staged source has no .cargo/config.toml::vendor-release.sh did not stage intact."; exit 1; }
           cp "$RUNNER_TEMP"/vendor-release/*.tar.gz "$STAGE/"
           cp "$RUNNER_TEMP"/sbom-*.cyclonedx.json "$STAGE/"
+          for f in "$RUNNER_TEMP"/scoot-*-licenses.txt; do [ ! -e "$f" ] || cp "$f" "$STAGE/"; done
           ls -l "$STAGE"
 
       - name: Upload the staged source, tarball and SBOM
@@ -420,14 +501,137 @@ jobs:
           include-hidden-files: true
           retention-days: 7
 
+  # The programs in Blood, per architecture on its native runner: built and
+  # packaged by Nix (nix/blood-distro.nix, blood/DISTRO.md), then put to use.
+  build-blood:
+    name: Programs in Blood and their packages (${{ matrix.arch }})
+    needs: resolve
+    if: >-
+      github.event_name != 'pull_request' && needs.resolve.outputs.complete != 'true' &&
+      needs.resolve.outputs.verify_only != 'true' && needs.resolve.outputs.programs == 'blood'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64-linux
+            deb: amd64
+            machine: x86_64
+            systems: debian12 debian13 ubuntu24 fedora43 tumbleweed arch
+          # Arch Linux has no image for arm64.
+          - runner: ubuntu-24.04-arm
+            arch: aarch64-linux
+            deb: arm64
+            machine: aarch64
+            systems: debian12 debian13 ubuntu24 fedora43 tumbleweed
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      RELEASE_VERSION: ${{ needs.resolve.outputs.version }}
+      RELEASE_ARCH: ${{ matrix.arch }}
+      DEB: ${{ matrix.deb }}
+      MACHINE: ${{ matrix.machine }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.commit }}
+
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+
+      # The compiler looks for its loader under /lib, which bubblewrap puts
+      # there (nix/blood.nix), in Nix's build sandbox too. Ubuntu 24.04 refuses
+      # that to an unprivileged process; this runner is a throwaway VM.
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
+      # The upgrade check needs no network and no images: from the Rust
+      # packages, back to them, and removal, by dpkg, rpm and pacman.
+      - name: Build, package and upgrade
+        env:
+          BINARIES: ${{ needs.resolve.outputs.binaries }}
+          PACKAGES: ${{ needs.resolve.outputs.packages }}
+        run: |
+          distro=".#legacyPackages.$(uname -m)-linux.scoot-blood-distro.$DEB"
+          nix build -L --out-link "$RUNNER_TEMP/packages" "$distro"
+          nix build -L --no-link "$distro.tests.upgrade"
+          nix build --out-link "$RUNNER_TEMP/programs" "$distro.built"
+          mkdir -p "$RUNNER_TEMP/dist"
+          read -ra binaries <<<"$BINARIES"
+          for bin in "${binaries[@]}"; do
+            install -m755 "$RUNNER_TEMP/programs/bin/$bin" "$RUNNER_TEMP/dist/$bin-$RELEASE_VERSION-$RELEASE_ARCH"
+          done
+          ls -l "$RUNNER_TEMP/dist"
+          # The packages the plan names for this machine, and no others.
+          diff <(tr ' ' '\n' <<<"$PACKAGES" | grep -E "[_.-]($DEB|$MACHINE)\." | LC_ALL=C sort) <(find "$RUNNER_TEMP/packages/" -type f -printf '%f\n' | LC_ALL=C sort)
+
+      # The floor the release promises: Debian 12, with nothing but the one
+      # library that some are linked to. What scoot opens later (libinput,
+      # libseat, libudev) is tried below, where whole desktops are started.
+      - name: The binaries start on the bare base
+        run: |
+          docker run --rm -v "$RUNNER_TEMP/dist:/dist:ro" -e RELEASE_VERSION debian:bookworm-slim bash -euo pipefail -c '
+            for bin in /dist/scootbg-* /dist/scoot-globalshortcuts-portal-*; do "$bin" --version; done
+            apt-get update -qq
+            apt-get install -y -qq libxkbcommon0 >/dev/null
+            for bin in /dist/*; do
+              said=$("$bin" --version)
+              echo "$said"
+              case "$said" in *"$RELEASE_VERSION"*) ;; *) echo "::error title=$bin is not $RELEASE_VERSION::got: $said"; exit 1 ;; esac
+            done
+          '
+
+      - name: Upgrade, use and remove the packages on whole systems
+        env:
+          SYSTEMS: ${{ matrix.systems }}
+        run: |
+          read -ra systems <<<"$SYSTEMS"
+          blood/bench/package/distro.sh "$RUNNER_TEMP/packages" "$RUNNER_TEMP/distro-out" "${systems[@]}"
+
+      - name: Keep what the systems said and showed
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: systems-${{ matrix.arch }}
+          path: ${{ runner.temp }}/distro-out
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Checksums and stage (single directory)
+        run: |
+          (cd "$RUNNER_TEMP/dist" && sha256sum -- * > "SHA256SUMS-$RELEASE_ARCH")
+          cat "$RUNNER_TEMP/dist/SHA256SUMS-$RELEASE_ARCH"
+          mkdir -p "$RUNNER_TEMP/stage-packages"
+          cp -L "$RUNNER_TEMP/packages/"* "$RUNNER_TEMP/stage-packages/"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: binaries-${{ matrix.arch }}
+          path: ${{ runner.temp }}/dist
+          include-hidden-files: true
+          retention-days: 7
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: packages-${{ matrix.arch }}
+          path: ${{ runner.temp }}/stage-packages
+          include-hidden-files: true
+          retention-days: 7
+
+  # The programs in Rust, when packaging/release-programs says so.
   # One portable glibc build per architecture, on that architecture's
   # native runner (no cross, no emulation): cargo `--locked --offline`
   # from the staged source inside `debian:bookworm-slim`, so the glibc
   # floor is the base's (2.36), stated, not accidental.
   build:
-    name: Portable binaries (${{ matrix.arch }})
+    name: Portable binaries in Rust (${{ matrix.arch }})
     needs: [resolve, vendor]
-    if: github.event_name != 'pull_request' && needs.resolve.outputs.complete != 'true' && needs.resolve.outputs.verify_only != 'true'
+    if: >-
+      github.event_name != 'pull_request' && needs.resolve.outputs.complete != 'true' &&
+      needs.resolve.outputs.verify_only != 'true' && needs.resolve.outputs.programs == 'rust'
     strategy:
       matrix:
         include:
@@ -525,34 +729,33 @@ jobs:
           include-hidden-files: true
           retention-days: 7
 
-  # Assemble, attest and publish (or print the dry-run summary). Runs
-  # after both arch builds and the vendor job, so a red build never
-  # reaches a release.
-  publish:
-    name: Publish the GitHub Release (or dry-run it)
-    needs: [resolve, vendor, build]
-    if: github.event_name != 'pull_request' && needs.resolve.outputs.complete != 'true' && needs.resolve.outputs.verify_only != 'true'
+  # Assemble the files of the release and its notes. Runs after both arch
+  # builds and the vendor job, so a red build never reaches a release. One of the two build jobs is skipped, which would
+  # skip this one as well without a status function in its condition; so
+  # the condition asks for each result by name.
+  assemble:
+    name: Assemble the release
+    needs: [resolve, vendor, build, build-blood]
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' &&
+      needs.resolve.result == 'success' && needs.resolve.outputs.complete != 'true' &&
+      needs.resolve.outputs.verify_only != 'true' && needs.vendor.result == 'success' &&
+      (needs.resolve.outputs.programs == 'blood' && needs.build-blood.result == 'success' ||
+        needs.resolve.outputs.programs == 'rust' && needs.build.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     outputs:
-      # Set only by a real publish below (the dry run exits before it):
-      # the verify job's gate, which cannot use needs.publish.result
+      # The verify job's gate, which cannot use needs.assemble.result
       # (referencing a skipped job's result fails its whole condition).
-      published: ${{ steps.publish.outputs.published }}
+      staged: ${{ steps.staged.outputs.staged }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.resolve.outputs.tag }}
+          ref: ${{ needs.resolve.outputs.commit }}
           fetch-depth: 0
           fetch-tags: true
 
-      - name: Download every artifact
+      - name: Download the tarball, the SBOM and the licenses
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: vendor
@@ -570,19 +773,30 @@ jobs:
           name: binaries-aarch64-linux
           path: ${{ runner.temp }}/rel/aarch64
 
+      # Copied into the release only when it plans them (SHIP_PACKAGES in
+      # scripts/release-resolve).
+      - name: Download the packages
+        if: needs.resolve.outputs.programs == 'blood'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: packages-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/rel/packages
+
       # Every file the resolve planned must be present exactly once, and
       # every binary must still match the checksum its own arch build
       # recorded. Only then is SHA256SUMS written (sorted: deterministic).
       - name: Assemble and verify the file set
         run: |
           mkdir -p dist
-          cp "${{ runner.temp }}/rel/vendor/"*.tar.gz dist/
-          cp "${{ runner.temp }}/rel/vendor/"*.cyclonedx.json dist/
           cp "${{ runner.temp }}/rel/x86_64/"scoot* "${{ runner.temp }}/rel/aarch64/"scoot* dist/
           # SHA256SUMS is planned too, but written below from the files
           # checked here, so it is the one asset checked afterwards.
           for asset in ${{ needs.resolve.outputs.assets }}; do
             [ "$asset" = SHA256SUMS ] && continue
+            for from in vendor packages; do
+              if [ -f "${{ runner.temp }}/rel/$from/$asset" ]; then cp "${{ runner.temp }}/rel/$from/$asset" dist/; fi
+            done
             test -f "dist/$asset" || { echo "::error title=Missing release asset::$asset was planned but not assembled."; exit 1; }
           done
           (cd dist && sha256sum -c "${{ runner.temp }}/rel/x86_64/SHA256SUMS-x86_64-linux")
@@ -597,55 +811,52 @@ jobs:
             echo "## scoot ${{ needs.resolve.outputs.version }}"
             echo
             echo "Every binary at one version: scoot (with \`scoot msg\`), scootbg, scootbar, scootlaunch, scootnotify and scoot-globalshortcuts-portal."
+            if [ '${{ needs.resolve.outputs.programs }}' = blood ]; then
+              echo
+              echo "The binaries are the programs written in Blood; the licenses of what is compiled into them are in \`scoot-${{ needs.resolve.outputs.version }}-licenses.txt\`."
+            fi
             echo
             scripts/release-notes '${{ needs.resolve.outputs.version }}'
             echo
             echo "Built from \`$(
-              git rev-parse --short '${{ needs.resolve.outputs.tag }}^{commit}')\` on main;"
+              git rev-parse --short '${{ needs.resolve.outputs.commit }}')\` on main;"
             echo "verify a download on the site's [releases page](https://www.scoot.sh/reference/releases/)."
           } >"$RUNNER_TEMP/NOTES.md"
           cat "$RUNNER_TEMP/NOTES.md"
 
-      # Keyless build provenance over every file (no signing key in
-      # secrets, nothing for the maintainer to rotate): users check it
-      # with `gh attestation verify <file> --owner scoot-sh
-      # --signer-workflow scoot-sh/scoot/.github/workflows/release.yml`.
-      # Pinning the signer workflow matters: --owner alone accepts a
-      # provenance attestation minted by any workflow in the org.
-      # Skipped in dry runs (an attestation is a public claim; a dry run makes
-      # none).
-      - name: Attest the file set
-        if: needs.resolve.outputs.dry_run != 'true'
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      - name: The files of the release
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          subject-path: 'dist/*'
+          name: release-files
+          path: dist
+          include-hidden-files: true
+          retention-days: 7
 
-      - name: Publish (or print the dry-run summary)
-        id: publish
+      - name: The notes of the release
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/NOTES.md
+          include-hidden-files: true
+          retention-days: 7
+
+      - name: Hand them over
+        id: staged
+        env:
+          RESOLVE_TAG: ${{ needs.resolve.outputs.tag }}
+          RESOLVE_DRY_RUN: ${{ needs.resolve.outputs.dry_run }}
         run: |
-          if [ '${{ needs.resolve.outputs.dry_run }}' = true ]; then
-            echo "dry run: would publish '${{ needs.resolve.outputs.tag }}' with these files:"
-            (cd dist && sha256sum -- *)
-            echo "dry run: no release created, nothing attested (the run's own artifacts were uploaded)."
-            exit 0
+          if [ "$RESOLVE_DRY_RUN" = true ]; then
+            echo "::notice title=Dry run::would publish $RESOLVE_TAG with $(find dist -type f | wc -l) files, once they are verified. No release is made and nothing is attested."
           fi
-          tag='${{ needs.resolve.outputs.tag }}'
-          if ! gh release view "$tag" --json name >/dev/null 2>&1; then
-            gh release create "$tag" --draft --title "$tag" --notes-file "$RUNNER_TEMP/NOTES.md"
-          fi
-          gh release upload "$tag" dist/* --clobber
-          gh release edit "$tag" --draft=false
-          gh release view "$tag" --json tagName,assets --jq '{tag: .tagName, assets: [.assets[].name]}'
-          echo "published=true" >>"$GITHUB_OUTPUT"
+          echo "staged=true" >>"$GITHUB_OUTPUT"
 
-  # Post-publish proof: download the release's own assets from GitHub,
-  # check every file against the published SHA256SUMS and its keyless
-  # build-provenance attestation, and run each binary on bare distro
-  # containers. Runs after a real publish (a tag push, or a dispatch
-  # with dry_run=false on the tag itself), and on an explicit
-  # verify-only dispatch (read-only: it downloads and checks from any
-  # ref, and builds and publishes nothing). Never on pull requests and
-  # never on dry runs: there is nothing published to check.
+  # The proof before anything is public: the assembled files, checked against
+  # their SHA256SUMS, run on bare distro containers and installed with
+  # install.sh. Only then does the publish job below make a release of the same
+  # files. On an explicit verify-only dispatch (read-only, from any ref) it takes
+  # a published release's own assets from GitHub instead, and checks the
+  # attestation of each too. Never on pull requests.
   #
   # A missing or tampered file, a file with no attestation from this
   # workflow, a --version that does not name the release version, or a
@@ -653,18 +864,16 @@ jobs:
   # The release ships six binaries (scoot, scootbg, scootbar,
   # scootlaunch, scootnotify and scoot-globalshortcuts-portal), each covered below.
   verify:
-    name: Verify the published release (${{ matrix.arch }})
-    needs: [resolve, publish]
-    # `always()` because publish is skipped in verify-only mode, and a
+    name: Verify the release (${{ matrix.arch }})
+    needs: [resolve, assemble]
+    # `always()` because assemble is skipped in verify-only mode, and a
     # skipped need auto-skips the dependent job without evaluating its
-    # condition. The outputs still decide: only a fresh publish (its
-    # `published` output below), or an explicit verify-only dispatch on
+    # condition. The outputs still decide: only files that were assembled
+    # (its `staged` output), or an explicit verify-only dispatch on
     # a resolved tag, runs this job. (On pull requests resolve never
-    # runs, so its outputs are empty and both sides are false; on a dry
-    # run publish exits before setting `published`.)
+    # runs, so its outputs are empty and both sides are false.)
     if: >-
-      always() && (needs.resolve.outputs.verify_only == 'true' ||
-        needs.publish.outputs.published == 'true')
+      always() && (needs.resolve.outputs.verify_only == 'true' || needs.assemble.outputs.staged == 'true')
     strategy:
       fail-fast: false
       matrix:
@@ -684,28 +893,42 @@ jobs:
       # (no git history is used here).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # The session files that the installer takes from the release's commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.commit }}
+          path: released
+
+      - name: Download the assembled files
+        if: needs.assemble.outputs.staged == 'true'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/verify
+
       - name: Download the release's assets
+        if: needs.assemble.outputs.staged != 'true'
         env:
           VERIFY_TAG: ${{ needs.resolve.outputs.tag }}
         run: |
           mkdir -p "$RUNNER_TEMP/verify"
           gh release download "$VERIFY_TAG" --dir "$RUNNER_TEMP/verify"
-          # Release assets carry no mode: make the binaries executable
-          # (content untouched, so the checksums below still prove them).
-          chmod +x "$RUNNER_TEMP"/verify/scoot*-*-linux
-          ls -l "$RUNNER_TEMP/verify"
 
       # SHA256SUMS lists every published file, so this also proves the
       # set is complete: a missing file fails the check by name.
-      - name: Every file matches the published SHA256SUMS
+      - name: Every file matches SHA256SUMS
         run: |
           (cd "$RUNNER_TEMP/verify" && sha256sum -c SHA256SUMS)
+          # Neither assets nor artifacts carry a mode: make the binaries executable.
+          chmod +x "$RUNNER_TEMP"/verify/scoot*-*-linux
+          ls -l "$RUNNER_TEMP/verify"
 
-      # Keyless build provenance over every file (what the publish job
-      # attested): users check the same with `gh attestation verify
+      # Keyless build provenance over every file of a release that is out
+      # (what the publish job attested): users check the same with `gh attestation verify
       # <file> --owner <owner> --signer-workflow
       # <owner>/<repo>/.github/workflows/release.yml`.
       - name: Every file carries this workflow's attestation
+        if: needs.assemble.outputs.staged != 'true'
         env:
           VERIFY_REPO: ${{ github.repository }}
         run: |
@@ -797,3 +1020,101 @@ jobs:
               echo "ok: every --version names $VERIFY_VERSION ($count binaries on $IMAGE)"
               '
           done
+
+      # What the site tells people to run, against these files: on a bare
+      # system it names every library that is missing, those that scoot
+      # only opens later too, and with those the programs start. An old
+      # release has no launcher or no notification daemon to ask for.
+      - name: install.sh installs it, and removes it
+        env:
+          VERIFY_TAG: ${{ needs.resolve.outputs.tag }}
+          VERIFY_VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          printf '[{"tag_name": "%s"}]' "$VERIFY_TAG" >"$RUNNER_TEMP/releases.json"
+          flags="" bins="scoot scootbg scootbar"
+          for also in launch notify; do
+            if ls "$RUNNER_TEMP"/verify/scoot"$also"-*-linux >/dev/null 2>&1; then
+              flags="$flags --$also" bins="$bins scoot$also"
+            fi
+          done
+          echo "install.sh$flags: $bins"
+          for image in ubuntu:24.04 debian:bookworm-slim; do
+            echo "--- $image ---"
+            docker run --rm \
+              -v "$RUNNER_TEMP/verify:/dl/$VERIFY_TAG:ro" -v "$GITHUB_WORKSPACE/released:/raw/$VERIFY_TAG:ro" \
+              -v "$RUNNER_TEMP/releases.json:/releases.json:ro" -v "$GITHUB_WORKSPACE/site/public/install.sh:/install.sh:ro" \
+              -e SCOOT_INSTALL_RELEASES_URL=file:///releases.json -e SCOOT_INSTALL_DOWNLOAD_URL=file:///dl \
+              -e SCOOT_INSTALL_RAW_URL=file:///raw -e VERIFY_VERSION -e flags="$flags" -e bins="$bins" \
+              "$image" bash -euo pipefail -c '
+              apt-get update -qq
+              apt-get install -y -qq curl >/dev/null
+              # Unquoted on purpose, here and below: lists of words.
+              sh /install.sh $flags | tee /tmp/said
+              packages=$(sed -n "s/^  sudo apt install //p" /tmp/said)
+              for package in libseat1 libinput10 libxkbcommon0; do
+                case " $packages " in *" $package "*) ;; *) echo "::error title=install.sh does not name $package::it is missing here and scoot needs it."; exit 1 ;; esac
+              done
+              DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $packages >/dev/null
+              for bin in $bins; do
+                said=$("$HOME/.local/bin/$bin" --version)
+                echo "$said"
+                case "$said" in *"$VERIFY_VERSION"*) ;; *) echo "::error title=The installed $bin is not $VERIFY_VERSION::got: $said"; exit 1 ;; esac
+              done
+              sh /install.sh $flags --force >/tmp/said
+              if grep -q "system libraries" /tmp/said; then cat /tmp/said; echo "::error title=install.sh still misses a library::after what it named was installed."; exit 1; fi
+              sh /install.sh --uninstall >/dev/null
+              left=$(ls "$HOME/.local/bin")
+              [ -z "$left" ] || { echo "::error title=install.sh --uninstall leaves programs::$left"; exit 1; }
+              '
+          done
+
+  # Only what the verify job has seen work becomes a release. It is a draft,
+  # which nobody else sees, until every file came back from GitHub as it was
+  # sent, with this workflow's attestation.
+  publish:
+    name: Publish the GitHub Release
+    needs: [resolve, assemble, verify]
+    # A status function, since the build job of the other programs is skipped.
+    if: >-
+      !cancelled() && needs.resolve.outputs.dry_run == 'false' && needs.resolve.outputs.verify_only != 'true' &&
+      needs.assemble.outputs.staged == 'true' && needs.verify.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      RESOLVE_TAG: ${{ needs.resolve.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the verified files
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release-files
+          path: dist
+
+      - name: Download the notes
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release-notes
+          path: notes
+
+      # Keyless build provenance over every file (no signing key in
+      # secrets, nothing for the maintainer to rotate): users check it
+      # with `gh attestation verify <file> --owner scoot-sh
+      # --signer-workflow scoot-sh/scoot/.github/workflows/release.yml`.
+      # Pinning the signer workflow matters: --owner alone accepts a
+      # provenance attestation minted by any workflow in the org.
+      - name: Attest the file set
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: 'dist/*'
+
+      - name: Upload into a draft, check it, publish it
+        run: scripts/release-publish "$RESOLVE_TAG" dist notes/NOTES.md

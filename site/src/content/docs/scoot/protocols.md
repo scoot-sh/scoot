@@ -918,7 +918,8 @@ will be disabled".
 
 The focused text field follows keyboard focus, so it works in a layer
 surface's search field too. The input method's candidate window follows the
-text cursor and works on the lock screen's password field. An input method
+text cursor. It never gets to a lock screen's password field, whose text would
+pass through it (the scoot written in Rust lets it). An input method
 can grab the keyboard and type into the focused client, and there is no
 client filter (see the trust model at the top). See
 [Input method](../desktop/input-method.md) for setting one up.

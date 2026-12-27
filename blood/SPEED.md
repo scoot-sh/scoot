@@ -461,6 +461,31 @@ then about 1 ms or a whole frame, for the same program. A night's "360 ms, Rust 
 
 All programs of Blood together are 19,650,080 bytes, those of Rust 28,748,928.
 
+On a Mac scoot is its client alone: 2,457 KB, and Rust's 2,638. That one brings a library of Nix along, and with all it needs
+takes 46.3 MB on the disk, Blood's 2.5. A program that does nothing takes 136 KB in Blood, and 1.47 MB of memory where C's takes 1.39.
+
+| On an Apple silicon Mac that others used too, medians, in turns | Rust | Blood | Quicker in |
+|---|---|---|---|
+| Built from nothing, s | 28.0 | 6.8 | 5 of 5 |
+| after an edit in `scoot-ipc`, s | 24.6 | 1.1 | 8 of 8 |
+| after an edit in `scoot/main`, s | 13.6 | 0.91 | 8 of 8 |
+| with no change, s | 0.062 | 0.070 | 1 of 8 |
+| `--version`, ms | 1.44 | 1.16 | 40 of 40 |
+| `msg help`, ms | 1.47 | 1.19 | 40 of 40 |
+| `look list`, ms | 1.73 | 1.44 | 40 of 40 |
+| `look validate linen`, ms | 4.30 | 2.31 | 40 of 40 |
+| `look new`, ms | 4.86 | 3.52 | 40 of 40 |
+| `look build linen`, ms | 79.5 | 28.0 | 40 of 40 |
+| `look apply linen`, for the first time, ms | 112 | 54 | 40 of 40 |
+| `look apply linen`, again, ms | 11.0 | 6.5 | 40 of 40 |
+| `look toolkit off`, one flush of the disk in both, ms | 6.00 | 5.93 | 31 of 40 |
+| Memory at most, `msg version`, MB | 1.97 | 1.88 | 7 of 7 |
+| Memory at most, `look apply linen`, MB | 4.59 | 3.82 | 7 of 7 |
+
+With no change Rust is ahead by 8 ms: Blood reads again what it noted of the last build. These builds are for the desk, with plain `clang`:
+with a script in its place, as the package has for the order of functions, Blood does not find the work of the C compiler again, and
+each build takes 3 s.
+
 ## Building and testing
 
 Seconds by the clock, medians, with the whole machine (12 cores) and Rust and Blood in turns

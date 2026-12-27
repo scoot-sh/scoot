@@ -15,6 +15,7 @@ pub fn asked(words: [str]) -> bool needs { std.os.Libc, std.sys.Env, std.sys.Fs,
             let odd = [ w.clone() for w in rest ]
             if rest.len() > 0 && rest[0] == "--write" { let _ = odd.try_remove(0) }
             if odd.len() > 0 { fail Failed { why: scootctl.hinted("flag", odd[0], ["--write"], "scoot --help").why, code: 2 } }
+            if !(std.os.target() is .Linux) { fail no("`--print-default-config` needs the compositor's defaults, which only exist on Linux") }
             if rest.is_empty() { say(scoot.settings.default_file())? } else { say("wrote ${place_default()?}\n")? }
         }
         _ => return false

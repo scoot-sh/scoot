@@ -2,8 +2,7 @@
 
 `ci.yml` gates every PR by path (the `changes` job); a docs-only push runs
 nothing. The main-only workflows skip docs-only pushes too:
-`release-plz.yml` ignores `docs/**` and `dev/**` (not `**.md`, since a
-crate's README is a crate file to release-plz), and `docs-site-deploy.yml`
+`release-pr.yml` ignores `docs/**` and `dev/**`, and `docs-site-deploy.yml`
 runs only on `site/**`, its Nix file and itself. The heavy jobs run side by
 side so a run costs the longest job, not the sum:
 
@@ -12,7 +11,8 @@ side so a run costs the longest job, not the sum:
 - `nix-check` evaluates the flake once (`nix fmt`, `nix flake check`,
   `nix flake show --all-systems`) in parallel with `linux`, for the Linux
   systems. No job runs on a Mac: scoot is a Linux compositor, so the
-  Darwin client build and the Darwin flake checks are local-only. It runs
+  Darwin client build and the Darwin flake checks are local-only.
+  `blood/PACKAGE.md`, "On a Mac", has what Linux jobs prove of them. It runs
   on the `scootbar` and `nix-flake` gates: the flake check builds the
   scootbar module check (`checks.x86_64-linux.scootbar-modules`), which a
   separate job used to build a second time, and `nix-flake` is set by
@@ -267,7 +267,7 @@ side so a run costs the longest job, not the sum:
   `NixFlakeOnlyTest` fails if that changes, if another Nix file imports
   one of these files, or if code outside `nix/` reads one without being
   listed with its job. `flake.nix`, `flake.lock` and the rest of `nix/`
-  still run everything: every job but `release-plz-crates`, `promo`,
+  still run everything: every job but `promo`,
   `session-harness` and the always-run ones evaluates the flake. The check
   keeps no job list of its own; it reads it from `ci.yml`:
   - A job's crates are the `-p` arguments of its cargo commands, plus

@@ -3,7 +3,7 @@
 
     scripts/release-notes X.Y.Z [--changelog PATH]
 
-The release PR (release-plz, `release-plz.toml`) writes a `## [X.Y.Z]`
+The release PR (`scripts/release-pr`) writes a `## [X.Y.Z]`
 section into the root CHANGELOG.md, above the hand-written notes that
 were under `## Unreleased`; `.github/workflows/release.yml` publishes that
 section as the release's notes. A heading counts whether or not it

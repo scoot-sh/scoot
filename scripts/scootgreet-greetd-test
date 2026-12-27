@@ -4,7 +4,7 @@
     sudo scripts/scootgreet-greetd-test --scootgreet BIN --greetd BIN \\
         --agreety BIN --cage BIN --wtype BIN
 
-The shipped scripts (crates/scootgreet/scripts), the real `scootgreet
+The shipped scripts (resources/scootgreet), the real `scootgreet
 session`, greetd, agreety, PAM with a password, and cage on wlroots'
 headless backend. Each scenario starts its own greetd and breaks one thing;
 what has to come out is a session of the test account, from the login
@@ -40,7 +40,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SCRIPTS = ROOT / "crates/scootgreet/scripts"
+SCRIPTS = ROOT / "resources/scootgreet"
 T = Path("/run/scootgreet-test")
 PASSWORD = "correct-horse"
 # crypt(3) of it, SHA-512.

@@ -4,6 +4,16 @@ priv fn wrong(words: Vec<str>) -> str needs { std.os.Libc, std.sys.Env, std.sys.
     try { let _ = asked(words)?; "" } catch { Failed { why, code } => "${code} ${why}" }
 }
 
+@target(os: "macos")
+test "the compositor's defaults are not to be had where it does not run" {
+    provide { std.sys.Host, std.os.Libc, scoot.keys.Xkb } {
+        let none = "1 `--print-default-config` needs the compositor's defaults, which only exist on Linux"
+        assert wrong(["--print-default-config"]) == none && wrong(["--print-default-config", "--write"]) == none
+        // That one has asked for something else is said on every system.
+        assert asked(["--version"])? && asked(["--help"])? && !asked(["--headless"])?
+    }
+}
+
 test "what follows a word of its own is named when it means nothing there" {
     provide { std.sys.Host, std.os.Libc, scoot.keys.Xkb } {
         // The first that is wrong, whatever stands behind it.

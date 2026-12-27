@@ -1,8 +1,8 @@
-# The programs in Blood as packages for Debian and Ubuntu, Fedora and Arch,
-# beside the Rust ones in packaging/ (blood/DISTRO.md). One build for each
-# architecture, linked against Debian 12 (./blood-portable-cc.nix), goes into all
-# three formats; nfpm writes them, so no container and no other system is
-# needed, and either architecture can build both.
+# The programs in Blood as packages for Debian and Ubuntu, Fedora, openSUSE and
+# Arch, under the names of the Rust ones in packaging/, which they upgrade
+# (blood/DISTRO.md). One build for each architecture, linked against Debian 12
+# (./blood-portable-cc.nix), goes into all of them; nfpm writes them, so no
+# container and no other system is needed, and either architecture can build both.
 #
 # What a program takes from the system is said once, below, and held against the
 # programs themselves: a library that one is linked to or opens, and that its
@@ -15,7 +15,9 @@
   binutils-unwrapped,
   file,
   libxkbcommon,
+  llvmPackages,
   nfpm,
+  runCommand,
   writeText,
   version,
   # For a build that is no release (docs/versioning.md): +git20261224.7717b29
@@ -38,101 +40,118 @@ let
   packaging = ../packaging;
 
   # What a program links to, opens or starts, and who has it. `so` are the
-  # names it is found by, `run` the program that is started.
+  # names it is found by, `run` the program that is started. openSUSE's
+  # libraries are asked for by those names, as rpm itself would write it down.
   from = {
     xkbcommon = {
       so = [ "libxkbcommon.so.0" ];
       deb = "libxkbcommon0";
       rpm = "libxkbcommon";
+      suse = "libxkbcommon.so.0()(64bit)";
       arch = "libxkbcommon";
     };
     pam = {
       so = [ "libpam.so.0" ];
       deb = "libpam0g";
       rpm = "pam-libs";
+      suse = "libpam.so.0()(64bit)";
       arch = "pam";
     };
     input = {
       so = [ "libinput.so.10" ];
       deb = "libinput10";
       rpm = "libinput";
+      suse = "libinput.so.10()(64bit)";
       arch = "libinput";
     };
     seat = {
       so = [ "libseat.so.1" ];
       deb = "libseat1";
       rpm = "libseat";
+      suse = "libseat.so.1()(64bit)";
       arch = "seatd";
     };
     udev = {
       so = [ "libudev.so.1" ];
       deb = "libudev1";
       rpm = "systemd-libs";
+      suse = "libudev.so.1()(64bit)";
       arch = "systemd-libs";
     };
     gbm = {
       so = [ "libgbm.so.1" ];
       deb = "libgbm1";
       rpm = "mesa-libgbm";
+      suse = "libgbm.so.1()(64bit)";
       arch = "mesa";
     };
     egl = {
       so = [ "libEGL.so.1" ];
       deb = "libegl1";
       rpm = "libglvnd-egl";
+      suse = "libEGL.so.1()(64bit)";
       arch = "libglvnd";
     };
     gles = {
       so = [ "libGLESv2.so.2" ];
       deb = "libgles2";
       rpm = "libglvnd-gles";
+      suse = "libGLESv2.so.2()(64bit)";
       arch = "libglvnd";
     };
     xwayland = {
       run = "Xwayland";
       deb = "xwayland";
       rpm = "xorg-x11-server-Xwayland";
+      suse = "xwayland";
       arch = "xorg-xwayland";
     };
     curl = {
       run = "curl";
       deb = "curl";
       rpm = "curl";
+      suse = "curl";
       arch = "curl";
     };
     foot = {
       run = "foot";
       deb = "foot";
       rpm = "foot";
+      suse = "foot";
       arch = "foot";
     };
     dconf = {
       run = "dconf";
       deb = "dconf-cli";
       rpm = "dconf";
+      suse = "dconf";
       arch = "dconf";
     };
     orca = {
       run = "orca";
       deb = "orca";
       rpm = "orca";
+      suse = "orca";
       arch = "orca";
     };
     greetd = {
       deb = "greetd";
       rpm = "greetd";
+      suse = "greetd";
       arch = "greetd";
     };
     agreety = {
       run = "agreety";
       deb = "greetd";
       rpm = "greetd";
+      suse = "greetd-agreety";
       arch = "greetd-agreety";
     };
     cage = {
       run = "cage";
       deb = "cage";
       rpm = "cage";
+      suse = "cage";
       arch = "cage";
     };
     # The table that says what a dead key and a letter make. Without it such a
@@ -140,35 +159,71 @@ let
     compose = {
       deb = "libx11-data";
       rpm = "libX11-common";
+      suse = "libX11-data";
       arch = "libx11";
     };
     # Its user service waits for the bus of the user's systemd.
     bus = {
       deb = "dbus-user-session";
       rpm = "dbus";
+      suse = "dbus-1";
       arch = "dbus";
     };
     # Without one there is no text to draw.
     font = {
       deb = "fonts-dejavu-core";
       rpm = "dejavu-sans-fonts";
+      suse = "dejavu-fonts";
       arch = "ttf-dejavu";
     };
   };
   # Another of these packages, started by its name.
   ours = name: {
     run = name;
-    deb = "${name}-blood";
-    rpm = "${name}-blood";
-    arch = "${name}-blood";
+    deb = name;
+    rpm = name;
+    suse = name;
+    arch = name;
   };
 
-  text = dst: src: { inherit dst src; };
+  # Nix's own copies have 0444.
+  text = dst: src: {
+    inherit dst src;
+    file_info.mode = 420; # 0644
+  };
   program = dst: src: {
     inherit dst src;
     file_info.mode = 493; # 0755
   };
   unit = src: text "/usr/lib/systemd/user/${baseNameOf src}" src;
+  readme =
+    format: doc: name:
+    lib.optional (format == "deb") (
+      text "${doc}/README.Debian" "${packaging}/deb/README.Debian.${name}"
+    );
+  # rpm's %systemd_user_post and %systemd_user_preun, which the Rust packages
+  # have: whether a user's session starts it is the system's preset to say, and
+  # nobody's session goes on asking for it when it is gone.
+  userUnit =
+    name:
+    let
+      helper = "/usr/lib/systemd/systemd-update-helper";
+    in
+    rec {
+      rpm = {
+        postinstall = ''
+          if [ "$1" -eq 1 ] && [ -x ${helper} ]; then
+              ${helper} install-user-units ${name} || :
+          fi
+        '';
+        preremove = ''
+          if [ "$1" -eq 0 ] && [ -x ${helper} ]; then
+              ${helper} remove-user-units ${name} || :
+          fi
+        '';
+      };
+      suse = rpm;
+    };
 
   # needs: it does not do its work without. wants: installed along unless the
   # user says no (on Arch, which has no such thing, named to them). likes: named.
@@ -194,15 +249,18 @@ let
       likes = [ from.dconf ];
       # One version, always: scoot tells it which wallpaper to show.
       together = [ "scootbg" ];
-      files = _: doc: [
-        (program "/usr/bin/scoot-session" "${resources}/scoot-session")
-        (text "/usr/share/wayland-sessions/scoot.desktop" "${packaging}/deb/scoot.desktop")
-        (unit "${resources}/systemd/user/scoot-session.target")
-        (unit "${resources}/systemd/user/scoot-shutdown.target")
-        (text "/usr/lib/systemd/user/scoot.service" "made/scoot.service")
-        (text "/usr/share/xdg-desktop-portal/scoot-portals.conf" "${resources}/scoot-portals.conf")
-        (text "${doc}/config.toml.example" "made/config.toml.example")
-      ];
+      files =
+        format: doc:
+        [
+          (program "/usr/bin/scoot-session" "${resources}/scoot-session")
+          (text "/usr/share/wayland-sessions/scoot.desktop" "${packaging}/deb/scoot.desktop")
+          (unit "${resources}/systemd/user/scoot-session.target")
+          (unit "${resources}/systemd/user/scoot-shutdown.target")
+          (text "/usr/lib/systemd/user/scoot.service" "made/scoot.service")
+          (text "/usr/share/xdg-desktop-portal/scoot-portals.conf" "${resources}/scoot-portals.conf")
+          (text "${doc}/config.toml.example" "made/config.toml.example")
+        ]
+        ++ readme format doc "scoot";
     };
     scootbar = {
       needs = [ from.xkbcommon ];
@@ -210,18 +268,23 @@ let
         from.font
         (ours "scootnotify")
       ];
-      files = format: doc: [
-        (unit "${packaging}/deb/scootbar.service")
-        # Its font package has another name in each.
-        (text "${doc}/bar.toml.example"
-          {
-            deb = "${packaging}/deb/bar.toml.example";
-            rpm = "${packaging}/rpm/bar.toml.example";
-            arch = "${packaging}/arch/scootbar/bar.toml.example";
-          }
-          .${format}
-        )
-      ];
+      files =
+        format: doc:
+        [
+          (unit "${packaging}/deb/scootbar.service")
+          # Its font package has another name in each.
+          (text "${doc}/bar.toml.example"
+            {
+              deb = "${packaging}/deb/bar.toml.example";
+              rpm = "${packaging}/rpm/bar.toml.example";
+              suse = "${packaging}/rpm/bar.toml.example";
+              arch = "${packaging}/arch/scootbar/bar.toml.example";
+            }
+            .${format}
+          )
+        ]
+        ++ readme format doc "scootbar";
+      scripts = userUnit "scootbar.service";
     };
     scootbg.wants = [ from.curl ];
     scootlaunch = {
@@ -247,11 +310,13 @@ let
           {
             deb = "${packaging}/deb/notify.toml.example";
             rpm = "${packaging}/rpm/notify.toml.example";
+            suse = "${packaging}/rpm/notify.toml.example";
             arch = "${packaging}/arch/scootnotify/notify.toml.example";
           }
           .${format}
         )
       ];
+      scripts = userUnit "scootnotify.service";
     };
     scootlock = {
       needs = [
@@ -291,7 +356,7 @@ let
       ];
       # /var/lib/scootgreet now, not at the next start; pacman makes it by itself.
       # It goes as with the Rust packages: on purge, or when it is empty.
-      scripts = {
+      scripts = rec {
         deb = {
           postinstall = ''
             #!/bin/sh
@@ -308,13 +373,18 @@ let
         };
         rpm = {
           postinstall = "systemd-tmpfiles --create scootgreet.conf || :\n";
+          # After an upgrade from Rust's, whose list of files has the folder: rpm
+          # takes it away with the old package when it is empty.
+          posttrans = "systemd-tmpfiles --create scootgreet.conf || :\n";
           postremove = "[ \"$1\" != 0 ] || rmdir /var/lib/scootgreet 2>/dev/null || :\n";
         };
+        suse = rpm;
         arch.postremove = "rmdir /var/lib/scootgreet 2>/dev/null || :\n";
       };
     };
     scootlook = { };
     scootportal.wants = [ from.bus ];
+    scootportal.scripts = userUnit "scoot-globalshortcuts-portal.service";
     scootportal.files = _: _: [
       (unit "${packaging}/deb/scoot-globalshortcuts-portal.service")
       (text "/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.scoot.service" "${packaging}/deb/org.freedesktop.impl.portal.desktop.scoot.service")
@@ -335,6 +405,12 @@ let
       auth     include system-auth
       account  include system-auth
     '';
+    suse = ''
+      #%PAM-1.0
+      # What scootlock asks: the passwords that open a login here.
+      auth     include common-auth
+      account  include common-account
+    '';
     arch = ''
       #%PAM-1.0
       # What scootlock asks: the passwords that open a login here.
@@ -349,21 +425,34 @@ let
       packager = "deb";
       glibc = floor: "libc6 (>= ${floor})";
       exactly = name: "${name} (= ${full}-${revision})";
-      licenses = name: "/usr/share/doc/${name}";
+      docs = "/usr/share/doc";
+      licenses = "/usr/share/doc";
       greetd = "--agreety /usr/sbin/agreety --greeter-user _greetd --vt 7";
     };
     rpm = {
       packager = "rpm";
       glibc = floor: "glibc >= ${floor}";
       exactly = name: "${name} = ${full}-${revision}";
-      licenses = name: "/usr/share/licenses/${name}";
+      docs = "/usr/share/doc";
+      licenses = "/usr/share/licenses";
       greetd = "--agreety /usr/bin/agreety --greeter-user greetd --vt 1";
+    };
+    suse = {
+      packager = "rpm";
+      # Beside Fedora's, which has the same file name otherwise.
+      release = "${revision}.suse";
+      glibc = floor: "glibc >= ${floor}";
+      exactly = name: "${name} = ${full}-${revision}.suse";
+      docs = "/usr/share/doc/packages";
+      licenses = "/usr/share/licenses";
+      greetd = "--agreety /usr/bin/agreety --greeter-user greeter --vt next";
     };
     arch = {
       packager = "archlinux";
       glibc = floor: "glibc>=${floor}";
       exactly = name: "${name}=${full}";
-      licenses = name: "/usr/share/licenses/${name}";
+      docs = "/usr/share/doc";
+      licenses = "/usr/share/licenses";
       greetd = "--agreety /usr/bin/agreety --greeter-user greeter --vt 1";
     };
   };
@@ -382,12 +471,15 @@ let
         let
           p = own.${name};
           f = formats.${format};
-          binary = programs.${name}.binary or name;
-          package = "${binary}-blood";
-          doc = "/usr/share/doc/${package}";
+          package = programs.${name}.binary or name;
+          isRpm = f.packager == "rpm";
+          doc = "${f.docs}/${package}";
+          licenses = "${f.licenses}/${package}";
           names = list: lib.unique (map (x: x.${format}) list);
-          licenseType = lib.optionalAttrs (format == "rpm") { type = "license"; };
-          scripts = p.scripts.${format} or { };
+          licenseType = lib.optionalAttrs isRpm { type = "license"; };
+          scripts = lib.mapAttrs (kind: body: "${writeText "${package}-${kind}" body}") (
+            p.scripts.${format} or { }
+          );
           documents = lib.any (x: lib.hasPrefix doc x.dst) ((p.files or (_: _: [ ])) format doc);
         in
         writeText "${package}.${format}.json" (
@@ -397,49 +489,45 @@ let
             platform = "linux";
             version = full;
             version_schema = "none";
-            release = revision;
+            release = f.release or revision;
             maintainer = "Steve Yackey <steveyackey@gmail.com>";
             homepage = "https://github.com/scoot-sh/scoot";
             license = "MIT";
             section = "x11";
             priority = "optional";
-            description = "${programs.${name}.description} (scoot, written in Blood)\nThe same commands, settings and files as the package ${binary}, whose place it takes.";
+            description = "${programs.${name}.description} (part of the scoot desktop)\nhttps://www.scoot.sh";
             disable_globbing = true;
-            # The Rust package has the same files.
-            conflicts = [ binary ];
-            provides = [ (f.exactly binary) ];
             depends = [
               (f.glibc cc.glibc)
             ]
             ++ names (p.needs or [ ])
-            ++ map (n: f.exactly "${n}-blood") (p.together or [ ]);
+            ++ map (n: f.exactly n) (p.together or [ ]);
             recommends = names (p.wants or [ ]);
             suggests = names (p.likes or [ ]);
             rpm = {
               buildhost = "nix";
-              summary = "${programs.${name}.description}, written in Blood";
-              requires.post = lib.optional (scripts ? postinstall) "greetd";
+              summary = programs.${name}.description;
+              # Whose user owns the folder that its script makes.
+              requires.post = lib.optional (name == "scootgreet") "greetd";
+              scripts = lib.filterAttrs (kind: _: kind == "posttrans") scripts;
             };
             archlinux.packager = "scoot-sh <packages@scoot.sh>";
-            scripts = lib.mapAttrs (kind: body: "${writeText "${package}-${kind}" body}") scripts;
+            scripts = removeAttrs scripts [ "posttrans" ];
             contents =
               map (b: program "/usr/bin/${b.name}" "${built}/bin/${b.name}") (
                 lib.filter (b: b.output == name) apps.binaries
               )
               ++ (p.files or (_: _: [ ])) format doc
               ++ [
-                (text "${f.licenses package}/NOTICE" "${apps.notices}/NOTICE" // licenseType)
-                (
-                  text "${f.licenses package}/THIRD-PARTY-LICENSES" "${apps.notices}/THIRD-PARTY-LICENSES"
-                  // licenseType
-                )
+                (text "${licenses}/NOTICE" "${apps.notices}/NOTICE" // licenseType)
+                (text "${licenses}/THIRD-PARTY-LICENSES" "${apps.notices}/THIRD-PARTY-LICENSES" // licenseType)
               ]
               # rpm leaves a folder behind that no package says is its own.
-              ++ lib.optionals (format == "rpm") (
+              ++ lib.optionals isRpm (
                 map (dst: {
                   inherit dst;
                   type = "dir";
-                }) ([ (f.licenses package) ] ++ lib.optional documents doc)
+                }) ([ licenses ] ++ lib.optional documents doc)
               )
               ++ (
                 if format == "deb" then
@@ -448,7 +536,7 @@ let
                     (text "${doc}/changelog.Debian.gz" "made/${package}.changelog.gz")
                   ]
                 else
-                  [ (text "${f.licenses package}/LICENSE" "${apps.notices}/LICENSE" // licenseType) ]
+                  [ (text "${licenses}/LICENSE" "${apps.notices}/LICENSE" // licenseType) ]
               );
           }
         );
@@ -461,11 +549,23 @@ let
         file
       ];
       SOURCE_DATE_EPOCH = toString date;
-      passthru = { inherit built cc; };
+      passthru = {
+        inherit built cc;
+        inherit (apps) notices;
+        # The Rust packages, to upgrade from and to go back to.
+        rust = callPackage ./blood-rust-packages.nix { inherit arch; };
+        tests.upgrade = callPackage ./blood-upgrade-check.nix {
+          inherit arch built;
+          packages = packagesFor arch;
+          inherit (packagesFor arch) rust;
+        };
+      };
       buildCommand = ''
         mkdir -p made $out
         # What each package says it brings, against what its programs use.
         bad=0; wrong() { echo "WRONG: $*" >&2; bad=1; }
+        PATH=$PATH:${llvmPackages.bintools-unwrapped}/bin \
+          bash ${../blood/bench/package/processor.sh} ${arch} ${built}/bin/* >&2 || bad=1
         holds() { # PACKAGE PROGRAM LIBRARIES
           local binary=${built}/bin/$2 has newest
           grep -qaE '/nix/store/[a-z0-9]{32}-' "$binary" && wrong "$2 names a path in /nix"
@@ -504,7 +604,7 @@ let
         ${lib.concatStrings (
           lib.mapAttrsToList (format: f: ''
             sh ${packaging}/scootgreet/fill-scripts --out made/greet-${format} ${f.greetd} \
-              --templates ${../crates/scootgreet/scripts} --session /usr/bin/scoot-session
+              --templates ${../resources/scootgreet} --session /usr/bin/scoot-session
           '') formats
         )}
         {
@@ -524,7 +624,7 @@ let
           lib.mapAttrsToList (
             name: p:
             let
-              package = "${programs.${name}.binary or name}-blood";
+              package = programs.${name}.binary or name;
               all = (p.needs or [ ]) ++ (p.wants or [ ]) ++ (p.likes or [ ]);
               libraries = lib.concatMapStringsSep " " (x: toString (x.so or [ ])) all;
               mine = lib.filter (b: b.output == name) apps.binaries;
@@ -560,20 +660,30 @@ let
 
   binariesFor =
     arch: cc:
-    apps.all.overrideAttrs (old: {
-      name = "scoot-blood-portable-${arch}-${full}";
-      outputs = [ "out" ];
-      env = old.env // {
-        BLOOD_CC = "${cc}/bin/clang";
-        target = "--target=${cc.triple}";
-      };
-      installPhase = "install -Dm755 -t $out/bin built/*";
-      # Neither stripped nor given paths of Nix: what was linked is what ships.
-      dontFixup = true;
-      postFixup = "";
-      disallowedReferences = [ ];
-      allowedReferences = [ ];
-    });
+    let
+      # Each for itself, so that a change to one builds one.
+      one =
+        b:
+        apps.all.overrideAttrs (old: {
+          name = "${b.name}-portable-${arch}-${full}";
+          outputs = [ "out" ];
+          env = old.env // {
+            BLOOD_CC = "${cc}/bin/clang";
+            target = "--target=${cc.triple}";
+          };
+          buildPhase = apps.compile [ b ];
+          installPhase = "install -Dm755 -t $out/bin built/*";
+          # Neither stripped nor given paths of Nix: what was linked is what ships.
+          dontFixup = true;
+          postFixup = "";
+          disallowedReferences = [ ];
+          allowedReferences = [ ];
+        });
+    in
+    runCommand "scoot-blood-portable-${arch}-${full}" { allowedReferences = [ ]; } ''
+      mkdir -p $out/bin
+      cp ${lib.concatMapStringsSep " " (b: "${one b}/bin/${b.name}") apps.binaries} $out/bin/
+    '';
   here =
     {
       aarch64-linux = "arm64";

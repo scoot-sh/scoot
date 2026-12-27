@@ -27,6 +27,8 @@ layer Choosing: std.sim.CutSweepTarget needs { std.sys.Fs } {
         std.sys.Fs.make_dir_all("/s")?
         std.sys.Fs.sync_dir_os(std.path.OsPath.from_str("/"))?
         try { choose(chosen("linen", 1))? } catch { Bad { .. } => fail std.sys.IoError { kind: .Invalid, path: "/s" } }
+        // The look before is on the disk; on Linux because of how it was chosen.
+        if !(std.os.target() is .Linux) { std.sys.Fs.sync_dir_os(std.path.OsPath.from_str("/s"))? }
     }
     fn run() fails { std.sys.IoError } { try { choose(chosen("abyss", 2))? } catch { Bad { .. } => fail std.sys.IoError { kind: .Invalid, path: "/s" } } }
     fn verify() -> bool fails { std.sys.IoError } { is_one_of(chosen("linen", 1), chosen("abyss", 2)) }
@@ -39,6 +41,33 @@ test "the power may go at every step of a change" {
         assert "${s.baseline()} ${s.passed()} at ${at} ${before}" == "true true at 0 false"
         assert s.edges() >= 4
     }
+}
+
+/// Notes each flush of a file and each new name for one.
+layer std.sys.Fs.Noting(notes: std.sync.Shared<std.sync.Mutex<Vec<str>>>): std.sys.Fs needs { std.sys.Fs } {
+    fn sync(fd: std.os.Fd, how: std.os.SyncMode) fails { std.sys.IoError } {
+        std.sync.Shared.with_mutex<Vec<str>, ()>(notes, { mut n => n.push(if how is .Stable { "whole" } else { "order" }) })
+        std.sys.Fs.sync(fd, how)?
+    }
+    fn rename_os(from: std.path.OsPath, to: std.path.OsPath) fails { std.sys.IoError } {
+        std.sync.Shared.with_mutex<Vec<str>, ()>(notes, { mut n => n.push("name") })
+        std.sys.Fs.rename_os(from, to)?
+    }
+    ..
+}
+
+test "the record's flush is a whole one, for those before it only keep the order" {
+    let notes = std.sync.Shared.new_mutex<Vec<str>>([])
+    defer std.sync.Shared.release_mutex(move notes)
+    provide { std.sim.SimDisk(), std.sys.SimFs } {
+        std.sys.Fs.make_dir_all("/s")?
+        provide { std.sys.Fs.Noting(notes) } {
+            write_early("/s/early", b"x")?
+            chosen("linen", 1).write("/s")?
+        }
+    }
+    let said = std.sync.Shared.with_mutex<Vec<str>, str>(notes, { mut n => std.text.join(n, " ") })
+    assert said == if std.os.target() is .Linux { "whole whole name" } else { "order whole name" }
 }
 
 test "a disk that fails at every step in turn says so and keeps a look" {

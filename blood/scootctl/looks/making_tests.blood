@@ -97,3 +97,15 @@ test "what a wallpaper comes from is told apart by the names in it, too" {
     put(mut bytes, "")
     assert bytes.view_of().eq(b"one\0\0"[..])
 }
+
+test "what a build wrote outlives a power cut once it is done" {
+    for seed: u64 in 0..8 {
+        provide { std.sim.SimDisk(), std.sys.SimFs } {
+            std.sys.Fs.make_dir_all("/out")?
+            std.sys.Fs.sync_dir_os(std.path.OsPath.from_str("/"))?
+            put_all("/out", two())?
+            std.sim.Disk.crash(seed)
+            for f in two() { assert (std.sys.Fs.read(std.path.join("/out", f.name)) ?? []) == f.bytes }
+        }
+    }
+}

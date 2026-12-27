@@ -1,8 +1,10 @@
 # Versioning: one version for the whole repository
 
-scoot has one version. `[workspace.package] version` in the root
-`Cargo.toml` is it, and every crate inherits it with
-`version.workspace = true`: the binaries (`scoot`, which carries
+scoot has one version: the line in the root file `VERSION`. The programs in
+Blood take it from there. Cargo cannot, so the root `Cargo.toml` repeats it in
+`[workspace.package] version`, which every crate inherits with
+`version.workspace = true`; `scripts/workspace-version --check` holds the two
+equal. It is the version of the binaries (`scoot`, which carries
 `scoot msg`; `scootbg`; `scootbar`; `scootnotify`; `scootlaunch`;
 later `scootgreet`) and the libraries (`scootctl`, `scoot-core`, `scoot-ipc`,
 `scootbg-mem`). A release is one tag, `vX.Y.Z`, that releases every binary
@@ -77,73 +79,87 @@ decides it in the release PR.
 - "Breaking" means the public interface above: a removed or renamed flag,
   config key or request, a reply field that changes meaning, or a protocol
   bump an older peer cannot speak.
-- A commit counts only if it touches a crate under `crates/`. A change only to
-  `resources/`, `packaging/`, the flake or the site neither moves the version
-  nor appears in the generated changelog. Write a hand note under the
+- A commit counts only if it changes the programs that a release ships, which
+  `packaging/release-programs` names:
+  - `blood`: `blood/` without its tests, documents, `bench/` and `licenses/`; the
+    compiler and its settings (`nix/blood.nix`, `nix/blood-apps.nix`,
+    `nix/blood-portable-cc.nix`); `flake.lock`.
+  - `rust`: `crates/`, `Cargo.toml`, `Cargo.lock` and
+    `resources/default-bar.toml`, the built-in bar, which is compiled in.
+  - Either way, `packaging/release-programs` itself.
+- Its type must be one a user would notice: `feat`, `fix`, `perf`, `refactor`.
+  `test`, `ci`, `build`, `chore`, `docs` and `style` count only when breaking. So
+  a new compiler that users should get is a `fix` or `perf`, not a `build`.
+- Breaking is a `!` after the type or scope, or a line that begins with
+  `BREAKING CHANGE:`, in the title or in the list that a squash makes of a pull
+  request's commits.
+- A change and its revert since the last tag cancel each other, if the revert
+  does to the programs exactly what `git revert` would. If it takes back a part,
+  or adds something, both are listed. The revert of a released change is
+  listed under that change's scope, and is breaking if the change was.
+- A change only to the rest of `resources/` or `packaging/`, the flake, the
+  site, or the programs that are not released neither moves the version nor
+  appears in the generated changelog. Write a hand note under the
   Unreleased heading in `CHANGELOG.md` when one of those matters to users.
 
 ## The release PR
 
-[release-plz](https://release-plz.dev) (`release-plz.toml`,
-`.github/workflows/release-plz.yml`) keeps one pull request open on main,
-titled `chore: release vX.Y.Z`. It:
+`scripts/release-pr`, run by `.github/workflows/release-pr.yml` on every push to
+main, keeps one pull request open, titled `chore: release vX.Y.Z`, from the
+branch `release-next`. Its one commit:
 
-1. bumps `[workspace.package] version` (and the workspace entries in
-   `Cargo.lock`), then commits `scripts/sync-fuzz-locks` to the branch so the
-   fuzz crates' own lockfiles (`crates/*/fuzz/Cargo.lock`, not in the
-   workspace) follow;
+1. bumps `VERSION`, `[workspace.package] version` in `Cargo.toml`, the
+   workspace entries in `Cargo.lock` and in the fuzz crates' own lockfiles
+   (`scripts/sync-fuzz-locks`), and the recipes in `packaging/` (`scripts/sync-packaging-versions`);
 2. inserts `## [X.Y.Z] - <date>` directly under `## Unreleased` in the root
    `CHANGELOG.md`, with a list generated from the commits since the last tag,
    grouped by scope (component) and labeled by kind. The hand-written notes
    that were under Unreleased now sit inside that version's section.
 
-A new crate under `crates/` needs a `[[package]]` entry in `release-plz.toml`
-with its own `git_tag_name` (for example `<crate>-v{{ version }}`) the first
-release after it lands. All packages share the `v{{ version }}` tag, so
-without it release-plz looks for the crate in the previous release's checkout,
-where it does not exist, and the release PR job fails. A crate whose changes
-are user-visible also goes in the `scoot` package's `changelog_include`. CI enforces the entry:
-`scripts/check-release-plz-crates` fails a change that adds a crate without
-one, and warns about an entry whose crate is already in the last tag (drop it
-in the next release PR).
+The script is Python and reads only git, so it needs neither cargo nor a crate:
+without `Cargo.toml` and `crates/` it writes `VERSION` and the rest.
+`scripts/release-pr plan` prints what it would propose.
 
-The maintainer reviews the PR and may change the version in `Cargo.toml` and
-the heading in `CHANGELOG.md` before merging. Merging it is the release:
-release-plz creates the `vX.Y.Z` tag and then starts
+If every change since the last tag is taken back, the PR is closed and its text
+says why; the next change opens a new one.
+
+The maintainer reviews the PR and may change the version in `VERSION` and
+`Cargo.toml`, and the heading in `CHANGELOG.md`, before merging. From the first
+commit by hand on, the PR is left as it is; close it to have it made anew. Merging it is the release:
+the workflow creates the `vX.Y.Z` tag and then starts
 `.github/workflows/release.yml` on that tag. That workflow checks the tag
-(`scripts/release-resolve`), builds every binary, and publishes the one
+(`scripts/release-resolve`), builds every binary, from Blood or from Rust as
+`packaging/release-programs` says at that commit, and publishes the one
 GitHub Release with the vendored source tarball, portable binaries for both
-architectures, an SBOM, checksums, provenance, and the version's
-`CHANGELOG.md` section as its notes (`scripts/release-notes`). After
-publishing, the same workflow's verify job downloads the release's own
-assets and proves them (checksums, attestations, every binary runs on
-bare Ubuntu and Debian containers).
+architectures, their licenses, an SBOM, checksums, provenance, and the version's
+`CHANGELOG.md` section as its notes (`scripts/release-notes`). Before
+anything is public, the same workflow's verify job proves the files
+(checksums, every binary runs on bare Ubuntu and Debian containers,
+`install.sh` installs and removes them). They are then attested and put in a
+draft, which is published once GitHub gives back the same files.
 
-**No secret is involved.** release-plz runs on the workflow's own
+**No secret is involved.** `release-pr.yml` runs on the workflow's own
 `GITHUB_TOKEN`, and GitHub starts no workflow for an event that token
 causes, except `workflow_dispatch` and `repository_dispatch`
 ([Triggering a workflow from a
 workflow](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow)).
-So `release-plz.yml` dispatches the release itself, and leaves the release
+So `release-pr.yml` dispatches the release itself, and leaves the release
 PR's checks to the maintainer:
 
 - After creating the tag, `release.yml` on it (`--ref vX.Y.Z`,
   `dry_run=false`).
-- After opening or updating the release PR, it commits
-  `scripts/sync-fuzz-locks` and `scripts/sync-packaging-versions` onto the
-  PR's branch (both idempotent; the debs need no sync because
-  `packaging/deb/deb-meta.py` reads the workspace version at build time),
-  and dispatches nothing. The branch moves on every push to main, and a
-  dispatched run never satisfied the merge queue anyway, so CI runs only
-  when you're ready to release.
+- After opening or updating the release PR, nothing: the branch moves on every
+  push to main, and a dispatched run would not satisfy the merge queue, so CI
+  runs only when you're ready to release.
 - The PR's own `pull_request` runs (`ci.yml`, `packaging.yml` and
   `release.yml`'s lint job) are held until a maintainer approves them, and
   the merge queue won't take the PR until `ci-ok` passes (the one required
   check; read the other two before merging). Then the queue runs
   CI once more before merging. Approve them on the PR or with
   `gh api -X POST repos/<owner>/<repo>/actions/runs/<id>/approve`.
-- The distro packaging builds (`deb.yml`, `rpm.yml`, `arch.yml`) run
-  only by hand: nothing publishes those packages yet.
+- The builds of the Rust packages (`deb.yml`, `rpm.yml`, `arch.yml`) run
+  only by hand. Blood's packages are built and tried in the release run
+  itself; nothing publishes either yet.
 
 One repository setting lets `GITHUB_TOKEN` open the PR: Settings > Actions
 > General > Workflow permissions > "Allow GitHub Actions to create and
@@ -154,8 +170,8 @@ A maintainer can still push a `v*` tag by hand. Both paths share one
 concurrency group per tag, and `release-resolve --complete-ok` turns an
 already-complete release into a green no-op, so a tag releases once. A
 dispatch that would publish must run on the tag itself; from a branch only
-a dry run is allowed. The Arch, Debian and RPM workflows are otherwise
-manual-only: run each by hand before shipping a package. The steps are on
+a dry run is allowed. Run the Arch, Debian and RPM workflows by hand before
+going back to packages of the programs in Rust. The steps are on
 the site's [cut a release](https://www.scoot.sh/reference/cut-a-release/)
 page.
 
@@ -212,11 +228,14 @@ an older main.
 ```sh
 scripts/workspace-version            # 0.2.1
 scripts/workspace-version --rolling  # 0.3, the FlakeHub rolling prefix
-scripts/workspace-version --check    # fails if a crate sets its own version
+scripts/workspace-version --check    # fails if a Rust manifest has another version
+scripts/release-pr plan              # the next version and its changelog
 scripts/release-resolve v0.2.1 --no-github   # the release gate, run locally
+scripts/release-resolve --rehearse   # the plan for the commit checked out
 scripts/release-notes 0.2.1          # that version's CHANGELOG.md section
+scripts/blood-sbom                   # what is compiled into Blood's programs
 ```
 
-All are stdlib Python with tests in `scripts/test_release_resolve.py`, which
-`release.yml`'s lint job runs on every pull request that touches the release
+All are stdlib Python with tests in `scripts/test_release_resolve.py`,
+`scripts/test_release_pr.py` and `scripts/test_blood_sbom.py`, which `release.yml`'s lint job runs on every pull request that touches the release
 tooling.

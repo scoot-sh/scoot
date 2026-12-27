@@ -1,5 +1,5 @@
 # The two scripts greetd runs for scootgreet, filled in from the crate's
-# own templates (crates/scootgreet/scripts): `scootgreet-greeter`, greetd's
+# own templates (resources/scootgreet): `scootgreet-greeter`, greetd's
 # `default_session.command`, and `scootgreet-fallback`, the text login it
 # `exec`s when the login screen fails. Shared by the NixOS module
 # (nix/modules/scootgreet-nixos.nix) and its checks
@@ -42,8 +42,8 @@
   env ? { },
   path ? null,
   restarts ? true,
-  greeterTemplate ? builtins.readFile ../../crates/scootgreet/scripts/scootgreet-greeter,
-  fallbackTemplate ? builtins.readFile ../../crates/scootgreet/scripts/scootgreet-fallback,
+  greeterTemplate ? builtins.readFile ../../resources/scootgreet/scootgreet-greeter,
+  fallbackTemplate ? builtins.readFile ../../resources/scootgreet/scootgreet-fallback,
 }:
 let
   absolute =
@@ -65,7 +65,7 @@ let
       );
     in
     if missing != [ ] then
-      throw "scootgreet scripts: ${script} has no `${lib.removePrefix "\n" (line (lib.head missing))}` line to fill in (crates/scootgreet/scripts/${script})"
+      throw "scootgreet scripts: ${script} has no `${lib.removePrefix "\n" (line (lib.head missing))}` line to fill in (resources/scootgreet/${script})"
     else if holes != [ ] then
       throw "scootgreet scripts: ${script} still has a hole after filling it in: ${lib.head holes}"
     else

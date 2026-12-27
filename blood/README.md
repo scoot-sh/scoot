@@ -9,7 +9,7 @@ scoot and its apps, written again in [Blood](https://github.com/anomalyco/blood)
 | what a test run proves, how to write a fast test | `TESTS.md` |
 | whether something of Rust's is there, or otherwise | `PARITY.md`; what is missing: `GAPS.md` |
 | time, memory and size beside Rust's | `SPEED.md` |
-| packages, the NixOS switch, CI | `PACKAGE.md`; Debian, Ubuntu, Fedora, Arch: `DISTRO.md` |
+| packages, the NixOS switch, CI | `PACKAGE.md`; Debian, Ubuntu, Fedora, openSUSE, Arch, and releases: `DISTRO.md` |
 | what ran on real machines, what to try there | `HARDWARE.md` |
 | faults found in the Rust programs | `RUST-BUGS.md` |
 
@@ -26,7 +26,7 @@ the skill `find-blood-skill`.
 `nix develop .#blood` has the compiler, on Linux and macOS. `scripts/update-blood`
 moves the repository to the newest release: it writes the pin, locks the
 packages again and checks the code, which takes under a minute. Then run the tests
-on Linux. On a Mac `blood check` works, and tests that need Linux do not.
+on Linux. On a Mac scoot is its client alone (`PACKAGE.md`, "On a Mac"), and `scripts/blood-test` runs the tests of that.
 
 The shells `.#blood` and `.#blood-ci` (Linux, smaller) also set what tests need: `TMPDIR=/tmp`,
 since a socket's path has 107 bytes at most, and `SCOOT_TEST_FONTS`, a folder with the fonts they

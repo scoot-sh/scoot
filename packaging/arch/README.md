@@ -1,5 +1,9 @@
 # Arch Linux packages
 
+**These build the programs in Rust: the way back.** What a release builds and
+tries are the packages of the programs in Blood, of the same names, which
+upgrade these in place ([blood/DISTRO.md](../../blood/DISTRO.md)).
+
 Fourteen PKGBUILDs, one per shipped binary in each of two lines: a release
 build from the tagged tarball, and a `-git` build tracking `main`. Nothing here is published anywhere: there is no AUR
 push, no tag, no release in CI or out of it. AUR submission stays a
@@ -7,7 +11,7 @@ manual maintainer step (below).
 
 | Directory | Package | Source | Version follows |
 |---|---|---|---|
-| `scoot/` | `scoot` | tag `v$pkgver` | the workspace version (`Cargo.toml`) |
+| `scoot/` | `scoot` | tag `v$pkgver` | the workspace version (`VERSION`) |
 | `scootbg/` | `scootbg` | tag `v$pkgver` | the same |
 | `scootbar/` | `scootbar` | tag `v$pkgver` | the same |
 | `scootlaunch/` | `scootlaunch` | tag `v$pkgver` | the same |
@@ -144,9 +148,8 @@ container image ships no ARM variant).
 
 ## Cutting a release (maintainer)
 
-`release-plz.yml` already bumped `pkgver` on the release PR
-(`scripts/sync-packaging-versions`, committed right after release-plz
-opens or updates the PR); the steps below are the manual fallback when
+`release-pr.yml` already bumped `pkgver` on the release PR
+(`scripts/sync-packaging-versions`); the steps below are the manual fallback when
 that sync is missing or wrong.
 
 1. In the release PR, before it merges, bump `pkgver` in all six

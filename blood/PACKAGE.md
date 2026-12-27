@@ -6,8 +6,8 @@ How the programs in Blood are built, named, installed and checked. Packages for 
 
 | | Where |
 |---|---|
-| A true version, made at build time from Cargo.toml, the tag and the commit | `label.sh`, `scootkit/version.blood` |
-| One package for each of the nine programs, and all under one roof | `nix/blood-apps.nix`: `.#scoot-blood`, `.#scootbar-blood` and so on, `.#scoot-blood-all` |
+| A true version, made at build time from `VERSION`, the tag and the commit | `label.sh`, `scootkit/version.blood` |
+| One package for each of the nine programs, and all under one roof; on a Mac only the client ("On a Mac", below) | `nix/blood-apps.nix`: `.#scoot-blood`, `.#scootbar-blood` and so on, `.#scoot-blood-all` |
 | The same names in the overlay and the flake's apps | `nix run .#scoot-blood -- --headless -- foot` |
 | The switch, on by default, for NixOS and home-manager; off takes the Rust programs | `programs.scoot.blood.enable`, `nix/modules/blood.nix`; test: `nix/blood-tests.nix` |
 | A login in a machine of its own | `nix/blood-vm-test.nix` |
@@ -28,10 +28,38 @@ Run it:
     nix build .#legacyPackages.x86_64-linux.scoot-vt-switch-vm    # terminal switches with Rust and Blood, with KVM
     nix build .#legacyPackages.aarch64-linux.scoot-blood-vm-slow    # the same without KVM, about 10 minutes
 
+## On a Mac
 
-**The site's pages** tell of the Rust programs until these take their place. What they have to say then is kept in
-`site-when-blood-ships.patch`: `git apply blood/site-when-blood-ships.patch` from the top of the repository. A change of ours that a user
-should read about, and that Rust does not have, goes there and not onto the site.
+`.#scoot-blood` is there too, and is what the flake installs on aarch64-darwin: the client. `scoot msg`, `scoot look` and the
+help are the same code as on Linux; the compositor and `record` say that they run only there, as Rust's do. It needs macOS 15,
+as all that Blood 0.0.24 builds there, and Rust's 14. It links with Apple's libSystem alone and holds no path of Nix but its licenses.
+
+What only Linux has stands behind `std.os.target() is .Linux`, written out in each place: only by that the compiler leaves it out.
+It is built for size (`optOnMac` in `nix/blood-apps.nix`): it waits for the socket and for files, not for its own code. And its
+functions lie in the order of `order/mac/scoot.txt`, as macOS reads a program by pages of 16 KB: built
+for speed and without the list a command had 55 of them in memory, now 22. `bench/package/order-mac.py` writes the list again on a Mac, from a client that notes each function it enters.
+`bench/mac-symbols.py` says how many names are gone, and warns above a tenth.
+
+A full flush of a Mac's disk takes 4 ms, so a file that is saved gets one and its folder none, as with Rust's: after a
+power cut the old one or the new one is there, whole. Linux flushes the folder too, so there it is the new one.
+
+Otherwise there: a socket's path has 103 bytes; the socket itself never waits, as `send` heeds no flag for that; `look watch` looks
+at the files five times a second, as there is no inotify; and a program that runs is found by `ps`.
+
+No CI job runs on a Mac (`dev/ci.md`). What holds the client instead:
+
+| | Where | Proves |
+|---|---|---|
+| `bench/mac-symbols.py` | in `blood`, one job of four, 2 min 35 s from an empty store on a machine of 6 cores | all of it still compiles for macOS and asks for no function that was not there when it was last linked on a Mac (`mac-symbols.txt`) |
+| `nix/blood-tests.nix` | in `nix-check` | the flake and the switch give a Mac this package |
+| `scripts/blood-test` | on a Mac, by hand, 25 s | the client's own tests |
+| `nix build .#checks.aarch64-darwin.scoot-client` | on a Mac, by hand, about a minute | it is no larger than Rust's, and says, sends and ends as that does, also with a compositor that is stuck or gone |
+| `bench/look/terminals.py RUST BLOOD LOOKS` | on a Mac, by hand | `scoot look apply` finds a running helix and btop by `ps`, and sends the signal of macOS: 30 and 31, where Linux has 10 and 12 |
+
+After a change in `scoot-ipc`, `scootctl` or `scoot/main.blood`, run the last three on a Mac if you have one. When `mac-symbols.py`
+names a new function that macOS does have, `mac-symbols.py --write` there takes it in.
+
+**The site's pages** tell of these programs. Where Rust's differ, `reference/nix.md` says so.
 
 ## The login test
 
@@ -60,8 +88,12 @@ part of CI.
 - A program's level (`--opt`) is in `nix/blood-apps.nix`: `2` for scootbg and the launcher, `s` for the login screen, `3` for the others.
   `s` reads PNGs slower, and for the lock no level wins everywhere. `--lto` changes nothing.
 - **Licenses.** Each package, Nix's too, brings `LICENSE`, `NOTICE` and `THIRD-PARTY-LICENSES`: those of Blood's runtime and
-  libraries, and of each Wayland protocol, taken from its XML file. `bench/package/package.sh` looks. Under Nix they lie in
+  libraries, of the start files of Debian's C compiler that the portable programs begin with (`licenses/START-FILES.txt`), and of each Wayland protocol, taken from its XML file. `bench/package/package.sh` looks.
+  `scripts/blood-sbom` lists the same for a release and refuses a license it does not know. Under Nix they lie in
   `share/licenses/scoot-blood`; the Rust packages for Nix bring none.
+- **No second build without the GPU.** Rust has `--no-default-features`: less to compile, and 1.6 MB less. For who has no GPU ours is
+  the same program: without libEGL, libGLESv2 and libgbm it starts, says what is missing and draws with the CPU, headless and on a card
+  (`bench/card/seat.py no_gpu_libraries`, at night; the card is pretended).
 - An edit builds all programs again under Nix, where Rust's packages are built one by one.
 - The compiler knows itself by its own file, so it runs under bwrap with a loader where it expects one. CI must allow
   user namespaces for that.
@@ -69,16 +101,17 @@ part of CI.
 
 ## CI
 
-A change here starts no Rust job, and a Rust change none of these, on main neither. Three things outside `blood/` and
+A change here starts no Rust job, and a Rust change none of these, on main neither. (`scoot-cursor/mocu/` also starts
+`nix-check` and the login screen's VMs, for the cursor theme is built from it.) Nothing here is read from `crates/` or
+`Cargo.toml`, but by the comparisons with Rust in `bench/`. Three things outside `blood/` and
 `nix/blood*.nix` do: a shipped look (`looks/`), with which the tests draw, starts `blood`; what the packages bring from
-`resources/`, `packaging/` and `crates/scootgreet/scripts/` starts their two jobs; and what starts everything (`flake.lock`,
-`Cargo.toml`, `NOTICE`). `scripts/check-ci-filters.py` reads from the sources what that is.
+`resources/` and `packaging/` starts their two jobs; and what starts everything (`flake.lock`, `VERSION`, `NOTICE`). `scripts/check-ci-filters.py` reads from the sources what that is.
 
 | When | Job | Does | Runner minutes |
 |---|---|---|---|
 | each push to a pull request | `blood`, 4 jobs: arm64 and x86-64, 2 halves each | `blood check` and every test, from nothing; once: names, planted bugs still fit, the tools' own tests | 2.5 to 3 each, 11 in all |
 | merge queue and main, if something of Blood changed; a pull request that changes what packages are made of | `blood-packages`, 2 jobs | builds, inspects and starts the packages; hostile clients for 45 s; on x86-64 a login in a NixOS machine | 4 to 5 on arm64, 6 to 7 on x86-64 |
-| the same | `blood-distro`, 2 jobs | Debian 12 and Fedora 43 on arm64, Debian 12 and Arch on x86-64: installed, used, removed | 5.5 on arm64, 6.5 to 7 on x86-64 |
+| the same | `blood-distro`, 2 jobs | over the Rust packages and back in all four formats (`nix/blood-upgrade-check.nix`); Debian 12 and Fedora 43 on arm64, Debian 12 and Arch on x86-64: the same, and used | 5.5 on arm64, 6.5 to 7 on x86-64 |
 | at night, if something changed since the last green night | `blood-nightly.yml` | every planted bug in 8 parts, and those of the deb and rpm packages; in five more jobs both provers, storms in every app, hostile clients, files and programs (`bench/hostile/run.sh`), `scoot --tty` on a pretended machine (`bench/card/seat.py`), the tests that need OpenGL (`TESTS.md`), two builds with the same bytes, the age of the order lists, every system | about 6 hours, an estimate |
 
 **Measured on GitHub's runners** on 2026-12-25, in up to three runs by hand of `ci.yml`. A pull request has its answer in 3 to 4
@@ -180,4 +213,5 @@ What it gives in memory: `SPEED.md`.
 | arm64 | ARMv8.2 with dot product and LSE, so no Raspberry Pi 4 | any ARMv8 |
 
 The packages take `generic`. What that costs in speed, and what it is for: `DISTRO.md`. On x86-64 a name that Blood
-does not know becomes v3 without a word; on arm64 it is an error.
+does not know becomes v3 without a word; on arm64 it is an error. So `nix/blood-apps.nix` refuses any other name, and
+`bench/package/processor.sh` reads the machine code of what ships: a build for newer processors ends the packages' build.

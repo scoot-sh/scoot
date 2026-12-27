@@ -91,7 +91,7 @@ stdenv.mkDerivation (finalAttrs: {
       looks
       examples
       addons
-      ../crates/scootbar/default-bar.toml
+      ../resources/default-bar.toml
     ];
   };
 
