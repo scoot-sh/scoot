@@ -44,5 +44,10 @@ test "a password goes over whole, and each answer comes back in a packet that sa
         assert waiting(outside).len() == 512
         let _ = scootkit.sys.Sys.close(outside)
         assert !j.next()
+        // A module of PAM's that writes where nobody reads is told so, and we live on.
+        let ends: [u8; 8] = [0; 8]
+        let _ = scootkit.sys.Sys.pipe2(mut ends, 0x80000)?
+        let _ = scootkit.sys.Sys.close(std.bytes.load_u32_le(ends, 0).to_i32())
+        assert (try { std.os.Libc.write(std.bytes.load_u32_le(ends, 4).to_i32(), b"x")? } catch { std.os.Errno { code } => 0 - code.to_i64() }) == -32
     }
 }

@@ -302,7 +302,11 @@ pub fn become(file: str, argv: [str]) -> i32 needs { std.os.Libc, scootkit.sys.S
     let all = words(argv)
     let program = std.bytes.of_str(file)
     program.push_byte(0)
-    try { scootkit.sys.Sys.execvp(program, all.raw)? } catch { std.os.Errno { code } => code }
+    // What becomes another program does not hand on that we ignore SIGPIPE.
+    let ours = scootkit.sys.Sys.signal(13, 0)
+    let code = try { scootkit.sys.Sys.execvp(program, all.raw)? } catch { std.os.Errno { code } => code }
+    let _ = scootkit.sys.Sys.signal(13, ours)
+    code
 }
 
 /// The guard: this program, started in a command's stead, asks to die with

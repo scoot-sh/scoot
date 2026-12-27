@@ -49,6 +49,8 @@ pub shareable extern service Sys {
     fn execvp(@ptr path: [u8], @ptr argv: [u8]) -> i32 fails { std.os.Errno } = "execvp"
     fn waitpid(pid: i32, @ptr mut status: [u8], options: i32) -> i32 fails { std.os.Errno } = "waitpid"
     fn kill(pid: i32, signal: i32) -> i32 fails { std.os.Errno } = "kill"
+    /// How it was before.
+    fn signal(which: i32, how: u64) -> u64 = "signal"
     fn getpid() -> i32 = "getpid"
     fn fetch(@ptr mut into: [u8], from: u64, n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memcpy"
     fn fcntl(fd: i32, command: i32, ...arg: i32) -> i32 fails { std.os.Errno } = "fcntl"
@@ -102,6 +104,9 @@ pub fn exists(path: str) -> bool needs { Sys } {
 
 /// Keeps the kernel from backing a few kilobytes of heap with a 2 MB page.
 pub fn small_pages() needs { Sys } { let _ = Sys.prctl(41, 1, 0, 0, 0) ?? 0 }
+
+/// From here on a write to a reader that has gone fails, and does not end the process.
+pub fn outlive_readers() needs { Sys } { let _ = Sys.signal(13, 1) }
 
 /// What a command started from here should have: the kernel's own ways.
 pub fn any_pages() needs { Sys } { let _ = Sys.prctl(41, 0, 0, 0, 0) ?? 0 }

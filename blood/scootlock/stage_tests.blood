@@ -11,6 +11,13 @@ test "a reader that was asked for and is missing is told to the locker, in a byt
                 let (told, logged) = (out.text()?, log.text()?)
                 assert ended == code && told == byte && logged.starts_with("scootlock: screen reader: ") && !logged.contains("!")
             }
+            // A log that nobody reads any more keeps nothing from the locker.
+            std.sys.Fs.write("${dir}/scoot/lock.toml", b"[screen-reader]\nkey = true\ncommand = [\"no-such-reader\"]\n")?
+            let (out, log) = (scootlock.said.listen(1)?, scootlock.said.listen(2)?)
+            std.os.close_quiet(std.os.from_raw(log.from))
+            let ended = provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("XDG_CONFIG_HOME", dir)?) } { run() }
+            let _ = scootkit.sys.Sys.dup3(log.saved, 2, 0)?
+            assert ended == 1 && out.text()? == "!"
         }?
     }
 }

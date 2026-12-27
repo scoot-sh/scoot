@@ -220,3 +220,15 @@ if b.spent && at.w == across
 ====
 if at.w == across
 >>>>
+
+<<<< scoot-secret/person.blood  # a reader that has gone ends the locker, or its checker with a yes in hand
+    scootkit.sys.outlive_readers()
+====
+
+>>>>
+
+<<<< scootlock/stage.blood  # a log that nobody reads keeps a missing screen reader from being told
+    scootkit.sys.outlive_readers()
+====
+
+>>>>
