@@ -210,6 +210,18 @@ is .Some(_) }
 is .Some(_) || true }
 >>>>
 
+<<<< scootlaunch/files.blood  # kept-one-disk
+if n.dev == dev { return }
+====
+if n.dev != 0 { return }
+>>>>
+
+<<<< scootlaunch/kept.blood  # kept-fuse
+pub const EXACT: [u64; 5] = [0xef53,
+====
+pub const EXACT: [u64; 5] = [0x65735546,
+>>>>
+
 <<<< scootlaunch/kept.blood  # kept-whole-seconds
 m.changed % 1_000_000 != 0 && 
 ====

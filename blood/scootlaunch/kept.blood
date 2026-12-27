@@ -1,7 +1,7 @@
 /// What was made of the desktop files, for the next start: with many of them it is
 /// much quicker to ask whether a file changed than to read it.
 ///
-/// It is never stale. A file counts as unchanged only if its device, inode, size,
+/// It is not stale, but for what `Mark.old` says. A file counts as unchanged only if its device, inode, size,
 /// time and time of change are as they were; the last is the kernel's own, and
 /// nobody can set it back. One that changed just before it was read is not kept, for
 /// it could change once more within the same tick, see `Mark.settled`. Neither is one of which there is
@@ -36,8 +36,11 @@ pub fn Mark.of(s: std.sys.Stat) -> Mark { Mark { dev: s.dev, inode: s.inode, siz
 /// only those.
 pub fn Mark.settled(m: Mark, began: i64, exact: bool) -> bool { m.old(began) || exact && m.changed % 1_000_000 != 0 && m.modified < began && m.changed < began }
 
-/// A write sets the time first and the bytes after it. One that was held up between the
-/// two leaves no other sign, so what is younger is read again once it is this old.
+/// Two ways to overwrite a file in place, with as many bytes, can leave no other sign. A
+/// write sets the time before it copies, and a busy disk can hold it up between the two
+/// (7 to 32 ms were seen). What is stored through mmap has the time of the first store, and
+/// later ones no new time. So what is younger is read again once it is this old: until
+/// then the old text may show. A store through mmap later than that stays unseen.
 priv fn Mark.old(m: Mark, began: i64) -> bool { m.modified < began - TICK_NS && m.changed < began - TICK_NS }
 
 pub struct Kept {

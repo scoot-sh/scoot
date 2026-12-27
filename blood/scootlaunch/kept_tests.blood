@@ -121,6 +121,26 @@ priv fn exact(path: str) -> bool needs { std.os.Libc, scootkit.sys.Sys } fails {
 
 test "only the times of a disk of this machine are taken for exact" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { assert !exact("/proc/version")? && exact("/dev")? }
+    // FUSE, NFS, SMB, 9p and FAT.
+    for kind in [0x65735546u64, 0x6969, 0xfe534d42, 0xff534d42, 0x01021997, 0x4d44] { assert scootlaunch.kept.EXACT.find_index({ k => k == kind }) is .None }
+}
+
+test "each disk is asked, not only that of the first file" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("launch") { d =>
+            put("${d}/a.desktop", "A")?
+            let near = Near {}
+            defer near.leave()
+            let bytes = Vec.zeroed_u8(100)
+            let _ = load(mut near, named(d, "a.desktop"), mut bytes)?
+            // Whatever disk the tests are on, as if it were one with exact times.
+            near.exact = true
+            let _ = load(mut near, named(d, "a.desktop"), mut bytes)?
+            assert near.exact
+            let _ = load(mut near, named("/proc", "version"), mut bytes)?
+            assert !near.exact
+        }?
+    }
 }
 
 test "a start that has something kept finds what one without it finds" {
