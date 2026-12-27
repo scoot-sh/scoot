@@ -19,7 +19,7 @@ scenes ("a session" is the usual one), SAVE is a file that keeps what was found,
 short runs make one list, LOG one for what the scenes say, and HAD the folder of the former lists,
 blood/order if it is not set; empty: nothing is kept of them (order_list.py)."""
 import json, os, shutil, subprocess, sys, tempfile, time
-from order_list import lay, read, write
+from order_list import lay, listed, read, write
 if len(sys.argv) < 4: sys.exit(__doc__)
 HERE = os.path.dirname(os.path.realpath(__file__)); BENCH = os.path.dirname(HERE); sys.path.insert(1, BENCH + "/bar"); FROM, RUST, OUT = map(os.path.realpath, sys.argv[1:4]); wanted = sys.argv[4:]
 top = tempfile.mkdtemp(prefix="blood-order-"); SAYS = open(os.environ.get("LOG") or top + "/says", "a+")
