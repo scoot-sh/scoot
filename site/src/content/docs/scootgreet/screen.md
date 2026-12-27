@@ -96,7 +96,7 @@ You need greetd with its `agreety`, and cage.
    sudo install -m 755 target/release/scootgreet /usr/local/bin/
    ```
 
-2. Both scripts in `crates/scootgreet/scripts` start with lines such as
+2. Both scripts in `resources/scootgreet` start with lines such as
    `cage=@cage@`. Replace each `@name@` with an absolute path:
 
    | Name | Value |

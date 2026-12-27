@@ -62,20 +62,24 @@ test "all files together have a bound" {
     }
 }
 
+priv fn named(d: str, name: str) -> Named { Named { id: name.clone(), path: "${d}/${name}", folder: d.len } }
+
 test "a pipe holds nobody up, and a file has a bound" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         std.r#test.with_temp_dir("launch") { d =>
             let _ = std.sys.run_argvs([["mkfifo", "${d}/pipe"]], 1)?
             let bytes = Vec.zeroed_u8(100)
-            assert (try { let _ = load("${d}/pipe", mut bytes)?; "" } catch { Unread { why, .. } => why }) == "not a regular file"
+            let near = Near {}
+            defer near.leave()
+            assert (try { let _ = load(mut near, named(d, "pipe"), mut bytes)?; "" } catch { Unread { why, .. } => why }) == "not a regular file"
             // Nor does one in the place of what was kept from the last start.
             std.sys.Fs.create_dir("${d}/scootlaunch")?
             let _ = std.sys.run_argvs([["mkfifo", "${d}/${KEPT}"]], 1)?
             assert std.sys.Fs.exists("${d}/${KEPT}")? && remembered(d).len() == 0
             std.sys.Fs.write_atomic("${d}/most", Vec.zeroed_u8(MAX_FILE))?
             std.sys.Fs.write_atomic("${d}/more", Vec.zeroed_u8(MAX_FILE + 1))?
-            assert load("${d}/most", mut bytes)?.0 == MAX_FILE
-            assert (try { let _ = load("${d}/more", mut bytes)?; "" } catch { Unread { why, .. } => why }) == "larger than 64 KiB"
+            assert load(mut near, named(d, "most"), mut bytes)?.0 == MAX_FILE
+            assert (try { let _ = load(mut near, named(d, "more"), mut bytes)?; "" } catch { Unread { why, .. } => why }) == "larger than 64 KiB"
         }?
     }
 }

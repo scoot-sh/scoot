@@ -17,12 +17,13 @@ the login, which are never sent.
   SAVE=FILE keeps the rounds, so that several short runs make one table
   LOOKS     the folder of shipped looks; FONT the font file, else fc-match's DejaVu Sans"""
 import array, glob, json, math, os, shutil, socket, statistics, struct, subprocess, sys, tempfile, threading, time
-HERE = os.path.dirname(os.path.realpath(__file__))
+HERE = os.path.dirname(os.path.realpath(__file__)); sys.path.insert(0, HERE + "/.."); import shipped
 if len(sys.argv) < 4 or sys.argv[1] not in ("launcher", "gallery", "cards", "lock", "login"): sys.exit(__doc__)
 APP, ROUNDS = sys.argv[1], int(sys.argv[2]); WHO = {a.split("=", 1)[0]: os.path.realpath(a.split("=", 1)[1]) for a in sys.argv[3:]}; FIRST = next(iter(WHO))
 if APP == "login" and os.path.exists("/run/dbus/system_bus_socket"):
     # The machine's own bus is hidden: no button there may reach it.
     os.execvp("unshare", ["unshare", "-rm", "sh", "-c", 'mount -t tmpfs none /run/dbus && [ ! -e /run/dbus/system_bus_socket ] && exec "$@"', "sh", sys.executable, os.path.realpath(__file__)] + sys.argv[1:])
+shipped.start(WHO)
 FONT = os.environ.get("FONT") or subprocess.run(["fc-match", "-f", "%{file}", "DejaVu Sans"], capture_output=True, text=True).stdout
 LOOKS = os.path.realpath(os.environ.get("LOOKS", HERE + "/../../../looks"))
 SCOOT = WHO[FIRST] + "/scoot"
@@ -30,6 +31,9 @@ FRESH, KEYS = os.environ.get("FRESH") == "1" or APP in ("lock", "login"), os.env
 
 
 def program(who, *names): return next((p for p in (WHO[who] + "/" + n for n in names) if os.access(p, os.X_OK)), None) or sys.exit("no %s in %s" % (names[-1], WHO[who]))
+# STAND_IN: the shipped lockers with a stand-in for libpam (../shipped.py). Else each has a pretended checker.
+def locker(who): return program(who, *([] if os.environ.get("STAND_IN") else ["lock-check", "lock-probe"]), "scootlock")
+SAFE = shipped.guard(*map(locker, WHO)) if APP == "lock" else None
 def children(pid):
     out = []
     for f in glob.glob("/proc/%d/task/*/children" % pid):
@@ -98,7 +102,7 @@ class World:
         self.display = glob.glob(d + "/wayland-?")[0]
         if APP == "launcher":
             for i in range(200): self.write("data/applications/app%d.desktop" % i, "[Desktop Entry]\nType=Application\nName=Program %d\nComment=Does thing %d\nExec=app%d %%U\nKeywords=a;b%d;\n" % (i, i, i, i))
-            # Files as new as these are read again at each start, by Blood's launcher.
+            # What Blood's launcher read of files younger than two seconds it reads once more when they are older.
             time.sleep(float(os.environ.get("AGE", "3")))
         if APP == "cards":
             self.write("bus.conf", '<busconfig><type>session</type><auth>EXTERNAL</auth><listen>unix:path=%s/bus</listen><policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>' % d)
@@ -126,8 +130,9 @@ class World:
         """Starts it, uses it and ends it; what each step took."""
         self.n += 1; r = Relay("%s/relay-%d" % (self.dir, self.n), self.display); r.start(); env = {"WAYLAND_DISPLAY": os.path.basename(r.path)}
         argv = {"launcher": lambda: [program(who, "scootlaunch"), "--font", FONT], "gallery": lambda: [program(who, "scootlaunch"), "--looks", "--font", FONT], "cards": lambda: [program(who, "scootnotify"), "daemon", "--font", FONT],
-                "lock": lambda: [program(who, "lock-check", "scootlock"), "--font", FONT], "login": lambda: [program(who, "scootgreet"), "greet", "--config", self.dir + "/greet.toml"]}[APP]()
+                "lock": lambda: [locker(who), "--font", FONT], "login": lambda: [program(who, "scootgreet"), "greet", "--config", self.dir + "/greet.toml"]}[APP]()
         if APP == "gallery": env.update(SCOOT_LOOKS_DIR=LOOKS, PATH=WHO[who])
+        env.update(shipped.with_(SAFE))
         t = time.perf_counter(); p = self.start(argv, **env); got = {}
         def drawn():
             while r.drawn is None:
@@ -138,6 +143,7 @@ class World:
             else: drawn(); got["until the first picture, us"] = r.drawn[1]; got["the same by the clock, us"] = (r.drawn[0] - t) * 1e6; time.sleep({"gallery": 2.0}.get(APP, 1.0))
             if APP == "lock" and "true" not in self.run(SCOOT, "msg", "locked"): sys.exit("it did not lock: " + self.said())
             last = got["until rest, us"] = cpu(p.pid); got["memory at rest, KB"] = memory(p.pid)
+            if SAFE: shipped.mapped(p.pid, SAFE, argv[0]); last = cpu(p.pid)
             if use:
                 each = []; act, wait, steps = {"launcher": (self.key, .04, list("program1") + ["BackSpace"] * 8 + list("program1")), "gallery": (self.key, .4, ["Right", "Left"] * 3), "cards": (self.notify, .4, list(range(6)))}.get(APP, (self.key, .04, list("abcdefghijklmnopqrst")))
                 for k in steps: act(k); time.sleep(wait); now = cpu(p.pid); each.append(now - last); last = now

@@ -145,7 +145,7 @@ jobs:
           path: ${{ runner.temp }}/vendor
 
       # Every .deb carries the repository's one version (the root
-      # Cargo.toml's [workspace.package] version); the scoot control
+      # VERSION); the scoot control
       # must pin the scootbg version the same run builds.
       - name: deb versions track the workspace version
         env:

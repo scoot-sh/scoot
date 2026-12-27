@@ -14,13 +14,18 @@ read from the disk again. A row is won or lost when a sign test on the pairs say
 (p < 0.05), else the two are not to be told apart. The clock of a machine
 that has no room lies, also about processor time: run it when nothing else does."""
 import os, sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-import atexit, collections, glob, json, math, os, resource, shutil, socket, statistics, stopped, struct, subprocess, sys, tempfile, time, zlib
+import atexit, collections, glob, json, math, os, resource, shutil, socket, statistics, stopped, struct, subprocess, sys, tempfile, time, zlib, shipped
 if len(sys.argv) < 3: sys.exit(__doc__)
 DIRS = {"rust": os.path.realpath(sys.argv[1]), "blood": os.path.realpath(sys.argv[2])}
 ROUNDS = int(sys.argv[3]) if len(sys.argv) > 3 else 9
 FONT = os.environ.get("FONT") or subprocess.run(["fc-match", "-f", "%{file}", "DejaVu Sans"], capture_output=True, text=True).stdout
 LOOKS = os.path.realpath(os.environ.get("LOOKS", os.path.dirname(os.path.realpath(__file__)) + "/../../../looks"))
 OTHER = {"blood": {"scootgreet": "scoot-greet", "scoot-globalshortcuts-portal": "scoot-portal", "scootlock": "lock-check"}}
+shipped.start(DIRS)
+# STAND_IN: the shipped lockers with a stand-in for libpam (../shipped.py). Else each has a pretended checker.
+if os.environ.get("STAND_IN"): del OTHER["blood"]["scootlock"]
+else: OTHER["rust"] = {"scootlock": "lock-probe"}
+guard = shipped.guard
 STARTS, COLD = bool(os.environ.get("STARTS")), bool(os.environ.get("COLD"))
 class Started(Exception): pass
 # A run that is ended from outside must still end what it started.
@@ -82,11 +87,11 @@ class World:
         if bus:
             open(d + "/bus.conf", "w").write('<busconfig><type>session</type><auth>EXTERNAL</auth><listen>unix:path=%s/bus</listen><policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>' % d)
             self.start([shutil.which("dbus-daemon"), "--nofork", "--config-file", d + "/bus.conf"]); self.until(lambda: os.path.exists(d + "/bus"), "the bus")
-    def start(self, argv):
+    def start(self, argv, **more):
         if COLD:
             for f in (argv[0], FONT):
                 fd = os.open(f, os.O_RDONLY); os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED); os.close(fd)
-        p = subprocess.Popen(argv, env=self.env, cwd=self.dir, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=open(self.dir + "/log", "a")); self.kids.append(p); return p
+        p = subprocess.Popen(argv, env={**self.env, **more}, cwd=self.dir, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=open(self.dir + "/log", "a")); self.kids.append(p); return p
     def until(self, ready, what):
         end = time.time() + 15
         while not ready():
@@ -109,8 +114,9 @@ def peak(pid): return next(int(l.split()[1]) for l in open("/proc/%d/status" % p
 
 class Watch:
     """What a process has used since it was last asked."""
-    def __init__(self, w, p, settle):
+    def __init__(self, w, p, settle, right=None):
         self.w, self.p, self.got = w, p, {}; time.sleep(settle); self.alive(); self.last = cpu(p.pid); self.got["start, ms"] = self.last / 1000
+        if right: right()
         if STARTS: raise Started(self.got)
     def alive(self):
         if self.p.poll() is not None: raise SystemExit("it ended: " + open(self.w.dir + "/log").read()[-800:])
@@ -191,10 +197,10 @@ def gallery(who):
         s.mark("a look further, ms", 6, 1000); return s.end()
     finally: w.close()
 def lock(who):
-    # Only letters are typed and never sent: no try of a password, no PAM.
-    w = World()
+    # Only letters are typed and never sent: no try of a password.
+    me = program(who, "scootlock"); safe = guard(me); w = World()
     try:
-        s = Watch(w, w.start([program(who, "scootlock"), "--font", FONT]), 2)
+        p = w.start([me, "--font", FONT], **shipped.with_(safe)); s = Watch(w, p, 2, (lambda: shipped.mapped(p.pid, safe, me)) if safe else None)
         if "true" not in w.msg("locked"): raise SystemExit("it did not lock: " + open(w.dir + "/log").read()[-500:])
         s.last = cpu(s.p.pid); s.rest()
         for c in "abcdefghijklmnopqrst": w.msg("key", c); time.sleep(.03)
@@ -226,6 +232,8 @@ try:
     png(PICTURES + "/1.png", 7); png(PICTURES + "/2.png", 5); before = load(); save = os.environ.get("SAVE"); seen = {}
     if save and os.path.exists(save): seen = {tuple(k): v for k, v in json.load(open(save))}
     for r in range(ROUNDS):
+        # To set beside the load of a machine that has others on it.
+        if save: print(time.time(), file=open(save + ".when", "a"))
         for name in sys.argv[4:] or ALL:
             for who in ("rust", "blood") if r % 2 == 0 else ("blood", "rust"):
                 try: got = ALL[name](who)

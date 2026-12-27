@@ -102,7 +102,7 @@ runs programs it does not link: greetd (whose `agreety` is its text
 login) and cage, so a package depends on both by name, and recommends
 scoot, the session its text login starts. Its two scripts,
 `scootgreet-greeter` and `scootgreet-fallback`, are templates in
-`crates/scootgreet/scripts`: fill them in with
+`resources/scootgreet`: fill them in with
 `packaging/scootgreet/fill-scripts`, which takes your distribution's
 `agreety` path, greetd's greeter user and the vt your greetd config uses,
 and also writes the `tmpfiles.d` entry for `/var/lib/scootgreet` and a

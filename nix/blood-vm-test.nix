@@ -199,7 +199,7 @@ pkgs.testers.runNixOSTest {
             sessions = json.loads(machine.succeed("loginctl list-sessions --json=short"))
             mine = [s for s in sessions if s["user"] == "alice" and s["seat"] == "seat0"]
             assert len(mine) == 1, sessions
-            assert ask("version")["version"] == "${(builtins.fromTOML (builtins.readFile ../Cargo.toml)).workspace.package.version}"
+            assert ask("version")["version"] == "${lib.trim (builtins.readFile ../VERSION)}"
 
         with subtest("the bar and a terminal are on the screen"):
             until("pgrep -u alice -f 'scootbar daemon'")

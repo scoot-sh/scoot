@@ -30,6 +30,8 @@ pub struct Painter {
     priv ends: Vec<(i32, i64)> = []
     /// A row as it is before it is laid over the frame.
     priv line: Vec<u8> = []
+    /// What is drawn now lies on this color, which is not painted: see `lies_bare`.
+    bare: Option<u32> = .None
     priv runs: Vec<scoot.corner.Run> = []
     /// By place in `sys`' range; one of size 0 is free.
     priv maps: Vec<scoot.sys.Map> = []
@@ -153,7 +155,7 @@ fn Painter.redraw_all(mut p: Painter, mut w: scoot.world.World, r: scoot.world.R
 
 fn Painter.redraw(mut p: Painter, mut w: scoot.world.World, r: scoot.world.Rect) needs { scoot.sys.Sys } {
     let first = p.plan.first(r)
-    if first is .None { fill(mut p.frame, p.width, r, p.plan.ground) }
+    let on_ground: Option<u64> = if first is .None { p.lay_ground(r) } else { .None }
     for i in (first ?? 0)..p.plan.pieces.len() {
         let piece = p.plan.pieces[i]
         let part = piece.seen.both(r)
@@ -161,7 +163,9 @@ fn Painter.redraw(mut p: Painter, mut w: scoot.world.World, r: scoot.world.Rect)
         if piece.art != 0 { if w.art.find(piece.art) is .Some(k) { p.lay_art(w.art.images[k], piece, part) }; continue }
         if !piece.spot.is_some() { p.wash(part, piece.color); continue }
         let told = piece.image != 0 && scoot.sys.start_reading(piece.fd)
+        p.bare = if on_ground == .Some(i) { .Some(p.plan.ground) } else { .None }
         let whole = if piece.round.radius > 0 { p.cut(w.art, piece, part) } else { p.show(piece, part) }
+        p.bare = .None
         if told { scoot.sys.stop_reading(piece.fd) }
         if whole { continue }
         fill(mut p.frame, p.width, part, p.plan.ground)
@@ -172,6 +176,22 @@ fn Painter.redraw(mut p: Painter, mut w: scoot.world.World, r: scoot.world.Rect)
         w.fail(c, buffer, scoot.wl_shm.ERROR_INVALID_FD, "the pool is shorter than it said")
     }
     p.pixels += r.area().to_u64()
+}
+
+/// Paints the ground of `r`, but for what the lowest picture there covers whole: that one is
+/// laid on the color as it is drawn, which writes each pixel once and reads none. Says which.
+priv fn Painter.lay_ground(mut p: Painter, r: scoot.world.Rect) -> Option<u64> {
+    let lowest = p.plan.pieces.find_index({ x => !x.seen.both(r).is_empty() })
+    if lowest is .Some(i) && p.plan.pieces[i].lies_bare(r) {
+        // Where its corners are cut the ground stays.
+        let (c, k) = (p.plan.pieces[i].round.clip, p.plan.pieces[i].round.radius)
+        if k > 0 {
+            for rows in [scoot.world.Rect { y1: std.num.min(r.y1, c.y0 + k), ..r }, scoot.world.Rect { y0: std.num.max(r.y0, c.y1 - k), ..r }] { if !rows.is_empty() { fill(mut p.frame, p.width, rows, p.plan.ground) } }
+        }
+        return lowest
+    }
+    fill(mut p.frame, p.width, r, p.plan.ground)
+    .None
 }
 
 /// The pool behind `piece`, mapped at least as large as it is now.
@@ -319,7 +339,7 @@ fn Painter.blit(mut p: Painter, piece: scoot.world.Piece, part: scoot.world.Rect
             continue
         }
         if !map.read(mut p.row.slice_mut(0, bytes), from) { return false }
-        mix(p.row.view_range(0, bytes), mut p.frame.slice_mut(at, at + bytes))
+        lay(p.row.view_range(0, bytes), mut p.frame.slice_mut(at, at + bytes), p.bare)
     }
     p.holds(piece, last)
 }
@@ -377,7 +397,7 @@ priv fn Painter.blend_scaled(mut p: Painter, map: scoot.sys.Map, piece: scoot.wo
             if piece.is_worn() {
                 if sideways { p.line.copy_from_slice(0, p.band, k, wide) } else { p.line.copy_from_slice(0, p.row, 0, wide) }
                 p.wear(piece, part, y)
-            } else if piece.alpha { mix(row, mut p.frame.slice_mut(at, at + wide)) } else if sideways { p.frame.copy_from_slice(at, p.band, k, wide) } else { p.frame.copy_from_slice(at, p.row, 0, wide) }
+            } else if piece.alpha { lay(row, mut p.frame.slice_mut(at, at + wide), p.bare) } else if sideways { p.frame.copy_from_slice(at, p.band, k, wide) } else { p.frame.copy_from_slice(at, p.row, 0, wide) }
             continue
         }
         if p.upper.row != upper {
@@ -394,9 +414,9 @@ priv fn Painter.blend_scaled(mut p: Painter, map: scoot.sys.Map, piece: scoot.wo
         }
         deepest = std.num.max(deepest, lower)
         if piece.is_worn() {
-            lay_mixed(p.upper, p.lower, weight(v), mut p.line.slice_mut(0, wide), false)
+            lay_mixed(p.upper, p.lower, weight(v), mut p.line.slice_mut(0, wide), false, .None)
             p.wear(piece, part, y)
-        } else { lay_mixed(p.upper, p.lower, weight(v), mut p.frame.slice_mut(at, at + wide), piece.alpha) }
+        } else { lay_mixed(p.upper, p.lower, weight(v), mut p.frame.slice_mut(at, at + wide), piece.alpha, p.bare) }
     }
     if piece.transform == 0 { p.holds(piece, piece.offset + deepest * piece.stride + last * 4 + 3) } else { p.holds(piece, piece.offset + (piece.from.y1 - 1) * piece.stride + piece.from.x1 * 4 - 1) }
 }

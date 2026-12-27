@@ -604,7 +604,7 @@ let
         ${lib.concatStrings (
           lib.mapAttrsToList (format: f: ''
             sh ${packaging}/scootgreet/fill-scripts --out made/greet-${format} ${f.greetd} \
-              --templates ${../crates/scootgreet/scripts} --session /usr/bin/scoot-session
+              --templates ${../resources/scootgreet} --session /usr/bin/scoot-session
           '') formats
         )}
         {

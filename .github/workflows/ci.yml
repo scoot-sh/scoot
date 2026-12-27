@@ -320,7 +320,7 @@ jobs:
   #                                           {scoot.toml,bar.toml,foot.ini,
   #                                           launch.toml,notify.toml}
   #                                           (their desktops),
-  #                                           crates/scootbar/default-bar.toml
+  #                                           resources/default-bar.toml
   #                                           and the scootui files its twins
   #                                           pin (src/surface.rs,
   #                                           src/surface/*,
@@ -649,17 +649,20 @@ jobs:
                   docs_site=true
                   nix_flake=true ;;
                 # The cursor shapes' licence notes, which a scoot test reads
-                # (cursor/shapes/tests_mocu.rs): the crates/scoot/* jobs, and
-                # the greeter's VMs, which install the theme built from this
-                # directory (nix/mocu-cursor-theme.nix). Before `*.md`,
-                # which runs nothing.
+                # (cursor/shapes/tests_mocu.rs): the crates/scoot/* jobs.
+                # Before `*.md`, which runs nothing.
                 crates/scoot/src/compositor/cursor/shapes/mocu/README.md)
-                  greeter_vm=true
                   scoot=true
                   scootlaunch=true
                   scootnotify=true
                   scootgreet=true
-                  scootlock=true
+                  scootlock=true ;;
+                # Blood's copy of them, which the cursor theme is built from
+                # as well (nix/mocu-cursor-theme.nix): nix-check, and the
+                # greeter's VMs, which install it.
+                blood/scoot-cursor/mocu/*)
+                  blood=true
+                  greeter_vm=true
                   nix_flake=true ;;
                 # The example target packs scootctl's tests read and render
                 # (look/apply/tests.rs, look/target_add/tests.rs: the linux
@@ -927,17 +930,6 @@ jobs:
                 # scootgreet and scootlock build the scoot binary and run
                 # their live tests on it (REQUIRE_SCOOT), so a compositor
                 # change runs them.
-                # The cursor theme's shapes: the same, and the greeter's VMs,
-                # which install the theme built from them
-                # (nix/mocu-cursor-theme.nix).
-                crates/scoot/src/compositor/cursor/shapes/mocu/*)
-                  greeter_vm=true
-                  scoot=true
-                  scootlaunch=true
-                  scootnotify=true
-                  scootgreet=true
-                  scootlock=true
-                  nix_flake=true ;;
                 # Their manifests: the same, and nix-check, whose crane builds
                 # read every manifest in the packages' source (the dummy
                 # workspace of the shared dependency build, and cargo's
@@ -1083,7 +1075,7 @@ jobs:
                 # it for presets without a bar.toml
                 # (lab/src/tokens/default-bar.ts, pinned by its
                 # default-bar test), and its bundle at /lab/ carries it.
-                crates/scootbar/default-bar.toml)
+                resources/default-bar.toml)
                   scoot_goldens=true
                   scootbar=true
                   scootnotify=true
@@ -1162,7 +1154,7 @@ jobs:
                 # login): nix-check too, whose scootgreet-modules check runs
                 # them against stand-ins, and the packages of the programs in
                 # Blood, which bring them.
-                crates/scootgreet/scripts/*)
+                resources/scootgreet/*)
                   blood_ship=true
                   unsafe_gate_tests=true
                   greeter_vm=true
@@ -1874,12 +1866,12 @@ jobs:
   # `nix flake check`.
   # On its own gate, `greeter-vm`, set only by what the VMs boot from
   # this tree: every crate the scootgreet binary is built from
-  # (crates/scootgreet/, its scripts included, scootui, scoot-xdg,
+  # (crates/scootgreet/, scootui, scoot-xdg,
   # scoot-look, scoot-rt, scoot-dbus and scootbg-mem), looks/ (the rendered
   # look the screen reads), every file the VMs' Nix reads (the NixOS
   # module files they import, docs/examples/ through the shipped looks'
-  # records, the session's launcher and units under resources/, the
-  # cursor theme's shapes under crates/scoot/.../mocu/; all
+  # records, the session's launcher and units and the greeter's scripts under resources/, the
+  # cursor theme's shapes under blood/scoot-cursor/mocu/; all
   # pinned by GreeterVmTest in scripts/test_check_ci_filters.py) and the
   # catch-all (other nix/ files, flake.*, ...). Not by compositor paths (crates/scoot/, scootctl, scoot-core,
   # scoot-ipc, ...): the desktop VMs run stand-ins for scoot and the

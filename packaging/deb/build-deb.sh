@@ -146,7 +146,7 @@ for pkg in scoot scootbg scootbar scootlaunch scootnotify scoot-globalshortcuts-
             # session. Nothing touches greetd's config: picking scootgreet
             # is the admin's step.
             sh "$HERE/../scootgreet/fill-scripts" --out "$OUT/scootgreet-files" \
-                --templates "$SOURCE/crates/scootgreet/scripts" \
+                --templates "$SOURCE/resources/scootgreet" \
                 --agreety /usr/sbin/agreety --greeter-user _greetd --vt 7 \
                 --session /usr/bin/scoot-session
             install -m755 "$OUT/scootgreet-files/scootgreet-greeter" "$STAGE/usr/bin/scootgreet-greeter"

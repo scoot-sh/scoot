@@ -16,6 +16,9 @@ pub fn Piece.at_level(p: Piece, level: u32) -> Option<Piece> {
     if weight == 0 { .None } else { .Some(Piece { weight, alpha: true, ..p }) }
 }
 
+/// Whether it is a client's picture that has something for every pixel of `r`.
+pub fn Piece.lies_bare(p: Piece, r: Rect) -> bool { p.art == 0 && p.spot.is_some() && p.flat is .None && p.seen.covers(r) }
+
 namespace scoot.paint
 
 fn Painter.show(mut p: Painter, piece: scoot.world.Piece, part: scoot.world.Rect) -> bool needs { scoot.sys.Sys } {
@@ -60,7 +63,7 @@ fn Painter.wear(mut p: Painter, piece: scoot.world.Piece, part: scoot.world.Rect
     let bytes = (part.width() * 4).to_u64()
     let at = ((y * p.width + part.x0) * 4).to_u64()
     thin(mut p.line.slice_mut(0, bytes), if piece.bare { 0xff00_0000 } else { 0 }, piece.weight)
-    mix(p.line.view_range(0, bytes), mut p.frame.slice_mut(at, at + bytes))
+    lay(p.line.view_range(0, bytes), mut p.frame.slice_mut(at, at + bytes), p.bare)
 }
 
 /// So many 255ths of a color, rounded.
