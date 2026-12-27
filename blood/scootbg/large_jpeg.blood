@@ -13,7 +13,8 @@ priv struct Plan {
 }
 
 /// The pixels of a JPEG that is told from its top to its end in one go; none of another.
-fn jpeg_in_one(d: [u8]) -> Option<Vec<u8>> fails { Undrawn, image.Error } {
+/// `says` is what the library read of its size.
+fn jpeg_in_one(d: [u8], says: Size) -> Option<Vec<u8>> fails { Undrawn, image.Error } {
     let p = Plan {
         meta: image.jpeg.Metadata { w: 0, h: 0, max_h: 1, max_v: 1, restart_interval: 0, adobe_transform: 1, has_adobe: false, has_jfif: false, rgb_component_ids: false, scanned: 0, progressive: false },
         dc: [image.jpeg.Huffman.empty() for _ in 0..4], ac: [image.jpeg.Huffman.empty() for _ in 0..4],
@@ -21,11 +22,16 @@ fn jpeg_in_one(d: [u8]) -> Option<Vec<u8>> fails { Undrawn, image.Error } {
     let at: u64 = 2
     loop {
         while at + 1 < d.len() && d[at] == 0xff && d[at + 1] == 0xff { at += 1 }
+        // These marks stand alone.
+        if at + 1 < d.len() && d[at] == 0xff && (d[at + 1] == 1 || d[at + 1] >= 0xd0 && d[at + 1] <= 0xd7) { at += 2; continue }
         let .Some(len) = BIG.short(d, at + 2) else { fail broken() }
         let (mark, from, to) = (d[at + 1], at + 4, at + 2 + len.to_u64())
         if d[at] != 0xff || len < 2 || to > d.len() { fail broken() }
         match mark {
-            0xc0 | 0xc1 => if !p.sizes(d[from..to])? { return .None }
+            0xc0 | 0xc1 => {
+                if !p.sizes(d[from..to])? { return .None }
+                if p.meta.w != says.w || p.meta.h != says.h { fail broken() }
+            }
             0xc4 => p.codes(d[from..to])?
             0xdb => p.numbers(d[from..to])?
             0xdd => if BIG.short(d, from) != .Some(0) { return .None }

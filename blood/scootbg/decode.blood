@@ -199,11 +199,15 @@ pub fn read_bitmap(d: [u8], fill: Color) -> Bitmap fails { Undrawn } {
 priv fn read_large(d: [u8], f: Format, head: image.Header) -> Vec<u8> fails { Undrawn } {
     let (px, what): (Option<Vec<u8>>, str) = match f {
         .Png => (png_by_rows(d)?, "an interlaced PNG")
-        .Jpeg => (try { jpeg_in_one(d)? } catch { Undrawn { why } => fail Undrawn { why }, e => fail undrawn(e) }, "a JPEG of this kind")
+        .Jpeg => (try { jpeg_in_one(d, Size { w: head.w, h: head.h })? } catch { Undrawn { why } => fail Undrawn { why }, e => fail undrawn(e) }, "a JPEG of this kind")
         .Gif => (.None, "a GIF")
         .Webp => (.None, "a WebP")
     }
-    if px is .Some(all) { return all }
+    if px is .Some(all) {
+        // Who draws takes the size for granted.
+        if all.len() != head.w.to_u64() * head.h.to_u64() * 4 { fail broken() }
+        return all
+    }
     fail Undrawn { why: .TooLargeFor { w: head.w, h: head.h, what } }
 }
 
