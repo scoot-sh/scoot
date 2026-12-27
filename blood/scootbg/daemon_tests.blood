@@ -209,6 +209,25 @@ test "a picture that is asked for counts once it is drawn at every size, and nev
     }? }
 }
 
+test "clients that hang up leave no endless line of pictures" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        let b = red(dir)?
+        defer b.server.release()
+        let picture = Option<Show>.Some(.Picture { picture: Picture { path: "/x" } })
+        for conn in 0..MOST_TRIALS { b.change(conn, Wish { show: picture.clone() })? }
+        let made = b.made
+        for show in [picture.clone(), .Some(.Slides { slides: Slides { dir: dir.clone(), every: 60, shuffle: false, style: Style {} } })] {
+            let why = try { b.change(99, Wish { show: show.clone() })?; "" } catch { Refused { why } => why }
+            assert why == BUSY && b.trials.len() == MOST_TRIALS && b.listings.is_empty() && b.made == made
+        }
+        // A color waits for nothing.
+        b.change(99, Wish { show: .Some(.Plain { color: RED }) })?
+        assert b.made == made + 1
+        b.settle_trials()
+        assert b.trials.is_empty()
+    }? }
+}
+
 test "a drawing that nobody wants any more makes room in the same turn" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
         // Whether another waits for a place: for an output, or to be tried.
