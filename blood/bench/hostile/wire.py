@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """wire.py SCOOT: Wayland clients made by hand to cost the compositor much, each against
 one of its own. `others` are clients that ask for nothing but an answer."""
-import mmap, os, select, socket, sys, time
+import collections, mmap, os, re, select, socket, sys, time
 from limits import NotRun
 from storms import apart, batch, cases, pile, pour, reap, refused, run, storm, waits
 
@@ -9,6 +9,32 @@ FAR = 2147483647
 
 
 def flat(c, *color): return c.bind('wp_single_pixel_buffer_manager_v1').create_u32_rgba_buffer(*(color or (0, 0, 0, 0xffffffff)))
+
+
+def open_files(w):
+    """What the compositor has open, by name; numbers of sockets and pipes left out."""
+    at = f'/proc/{w.proc.pid}/fd/'; out = collections.Counter()
+    for n in os.listdir(at):
+        try: out[re.sub(r'\d{2,}', '', os.readlink(at + n))] += 1
+        except FileNotFoundError: pass  # Closed just now.
+    return out
+
+
+def at_rest(w):
+    """The same, once it stays so: who asked it something hangs up a moment later."""
+    w.still(); now = open_files(w)
+    for _ in range(50):
+        time.sleep(.1); then, now = now, open_files(w)
+        if then == now: return now
+    raise NotRun(f'what it has open never rests: {now}')
+
+
+def as_before(w, had):
+    """Soon it has open what it had, not one file more or less: helpers close some of them."""
+    end = time.time() + 5
+    while (now := open_files(w)) != had and time.time() < end: time.sleep(.05)
+    more = {k: now[k] - had[k] for k in now | had if now[k] != had[k]}
+    if more: w.faults.append(f'{had.total()} files were open before they came, {now.total()} after they left: ' + ', '.join(f'{n:+} {k}' for k, n in more.items()))
 
 
 def fullscreen(w, c):
@@ -161,16 +187,17 @@ def pool_shrinks_while_read(w):
 
 
 def descriptors_nobody_takes(w):
-    c, o = w.client('h'), w.client('o'); fd = os.open('/dev/null', os.O_RDONLY); n = 0; c.sock.settimeout(1); msg = batch(c, lambda: c.display.sync()); end = time.time() + 5
+    o = w.client('o'); o.sync(); had = at_rest(w); c = w.client('h'); fd = os.open('/dev/null', os.O_RDONLY); n = 0; c.sock.settimeout(1); msg = batch(c, lambda: c.display.sync()); end = time.time() + 5
     try:
         while time.time() < end:
             socket.send_fds(c.sock, [msg], [fd] * 250); n += 250
             while select.select([c.sock], [], [], 0)[0]:
                 if not c.sock.recv(1 << 16): break
     except OSError: pass
-    os.close(fd); held = len(os.listdir(f'/proc/{w.proc.pid}/fd')); w.notes.append(f'{n} sent')
-    if held > 600: w.faults.append(f'it holds {held} files')
-    waits(w, o, .5)
+    os.close(fd); most = open_files(w).total(); w.notes.append(f'{n} sent, {most} files at most')
+    # As many as one client may leave lying there, and one message more.
+    if most > had.total() + 1024 + 253: w.faults.append(f'it holds {most} files')
+    waits(w, o, .5); c.sock.close(); as_before(w, had)
 
 
 # Comings and goings.
@@ -191,20 +218,21 @@ def selections(w):
 
 
 def connections_6000(w):
-    """Held open without a word."""
+    """Held open without a word; fewer where this script may not have as many."""
     import resource
     resource.setrlimit(resource.RLIMIT_NOFILE, (resource.getrlimit(resource.RLIMIT_NOFILE)[1],) * 2)
-    o = w.client('o'); held = []
-    for i in range(6000):
+    o = w.client('o'); early = w.client('early'); early.window('early'); early.sync(); w.ask(type='version'); held = []
+    # All that a client has it open is open now, so one file more at the end is one that stays.
+    had = at_rest(w)
+    for i in range(min(6000, resource.getrlimit(resource.RLIMIT_NOFILE)[0] - 100)):
         s = socket.socket(socket.AF_UNIX); s.setblocking(False)
         try: s.connect(w.dir + '/wayland-1'); held.append(s)
         except OSError: s.close(); time.sleep(.001)
     w.notes.append(f'{len(held)} came'); waits(w, o, 1); w.ask(type='version')
     for s in held: s.close()
-    time.sleep(1); late = w.client('late'); late.window('late'); late.sync()
+    as_before(w, had)
+    late = w.client('late'); late.window('late'); late.sync()
     if late.gone: w.faults.append('a program that comes after they left is refused')
-    left = len(os.listdir(f'/proc/{w.proc.pid}/fd'))
-    if left > 100: w.faults.append(f'it still holds {left} files after they left')
 
 
 def programs_come_and_go(w):
