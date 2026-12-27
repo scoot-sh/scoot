@@ -65,8 +65,8 @@
 #
 # DRY RUN: `workflow_dispatch` with a `tag` and `dry_run: true` (the
 # default, from any ref) builds what that tag releases, assembles the file
-# set, prints it, and runs the `verify` job on those files instead of the
-# release's. It attests nothing and creates no release; it still uploads
+# set and runs the `verify` job on it, as a release does, and ends there. It
+# attests nothing and creates no release; it still uploads
 # the run's own build artifacts (7-day retention).
 #
 # REHEARSAL: `rehearse: true` does the same for the dispatched commit
@@ -75,17 +75,19 @@
 #
 #   gh workflow run release.yml --ref BRANCH -f rehearse=true
 #
-# VERIFICATION (`verify` job): after a real publish, each
-# arch downloads the release's own assets from GitHub, checks every file
-# against the published SHA256SUMS and its keyless build-provenance
-# attestation, runs each binary (`--version` names the release, the
-# bar's and the launcher's `--check`, the compositor's default-config
-# render) on bare Ubuntu and Debian containers, and installs the release
-# there with the site's `install.sh`. After a dry run it does the same
-# with the files that would have been published, attestations aside. `workflow_dispatch` with `verify_only:
-# true` and a `tag` runs only resolve plus this job, from any ref, to
-# test it read-only against an existing release (e.g. v0.4.0); it
-# publishes and builds nothing.
+# With `-f programs=rust` or `blood` it does so for those, whatever
+# packaging/release-programs says: the way back can be tried at any time.
+#
+# VERIFICATION (`verify` job): BEFORE anything is public, each arch takes
+# the assembled files, checks every one against SHA256SUMS, runs each binary
+# (`--version` names the release, the bar's and the launcher's `--check`, the
+# compositor's default-config render) on bare Ubuntu and Debian containers,
+# and installs the release there with the site's `install.sh`. Only then does
+# the `publish` job attest them and make the release, a draft until every
+# file came back from GitHub as it was sent, with its attestation.
+# `workflow_dispatch` with `verify_only: true` and a `tag` runs only resolve
+# plus this job, from any ref, read-only against the assets and attestations
+# of an existing release (e.g. v0.4.0); it publishes and builds nothing.
 #
 # RECOVERY: re-run the failed workflow run (same tag): the gates resume
 # an incomplete release and skip a complete one. If a published
@@ -144,6 +146,8 @@ on:
       # What the SBOM is read from.
       - 'nix/blood.nix'
       - 'blood/package.lock'
+      - 'nix/blood-portable-cc.nix'
+      - 'blood/licenses/**'
       - 'scripts/sync-fuzz-locks'
       - 'scripts/sync-packaging-versions'
       - 'scripts/test_sync_packaging_versions.py'
@@ -166,6 +170,12 @@ on:
         required: false
         default: false
         type: boolean
+      programs:
+        description: 'Only for a rehearsal: whose programs, instead of what packaging/release-programs says.'
+        required: false
+        default: as-committed
+        type: choice
+        options: [as-committed, blood, rust]
       verify_only:
         description: 'Read-only: download the tag release and verify it (checksums, attestations, binary runs). Publishes nothing, builds nothing. Needs tag; runs from any ref.'
         required: false
@@ -301,8 +311,13 @@ jobs:
           DRY_RUN_INPUT: ${{ inputs.dry_run }}
           REHEARSE_INPUT: ${{ inputs.rehearse }}
           VERIFY_ONLY_INPUT: ${{ inputs.verify_only }}
+          PROGRAMS_INPUT: ${{ inputs.programs || 'as-committed' }}
         run: |
           tag="${PUSH_TAG:-$INPUT_TAG}"
+          if [ "$PROGRAMS_INPUT" != as-committed ] && [ "$REHEARSE_INPUT" != true ]; then
+            echo "::error title=Programs are for a rehearsal::a release ships what packaging/release-programs says at its tag."
+            exit 1
+          fi
           if [ "$REHEARSE_INPUT" = true ]; then
             if [ -n "$tag" ] || [ "$DRY_RUN_INPUT" != true ] || [ "$VERIFY_ONLY_INPUT" = true ]; then
               echo "::error title=A rehearsal stands alone::rehearse takes no tag, publishes nothing (dry_run stays true) and is not verify_only."
@@ -328,6 +343,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_TO_RESOLVE: ${{ steps.tag.outputs.value }}
+          PROGRAMS_INPUT: ${{ inputs.programs || 'as-committed' }}
           EVENT_NAME: ${{ github.event_name }}
           DRY_RUN_INPUT: ${{ inputs.dry_run }}
           # A dispatch input arrives as a string ("true", not true), and
@@ -339,7 +355,9 @@ jobs:
           # an error here but a finished job (the tag push and release-plz's
           # dispatch can both reach the same tag); the plan says so and the
           # jobs below skip.
-          plan=$(scripts/release-resolve --json --complete-ok "$TAG_TO_RESOLVE")
+          programs=()
+          [ "$PROGRAMS_INPUT" = as-committed ] || programs=(--programs "$PROGRAMS_INPUT")
+          plan=$(scripts/release-resolve --json --complete-ok "${programs[@]}" "$TAG_TO_RESOLVE")
           echo "$plan"
           {
             # Each as one word or a list of words; true and false in small letters.
@@ -704,13 +722,12 @@ jobs:
           include-hidden-files: true
           retention-days: 7
 
-  # Assemble, attest and publish (or print the dry-run summary). Runs
-  # after both arch builds and the vendor job, so a red build never
-  # reaches a release. One of the two build jobs is skipped, which would
+  # Assemble the files of the release and its notes. Runs after both arch
+  # builds and the vendor job, so a red build never reaches a release. One of the two build jobs is skipped, which would
   # skip this one as well without a status function in its condition; so
   # the condition asks for each result by name.
-  publish:
-    name: Publish the GitHub Release (or dry-run it)
+  assemble:
+    name: Assemble the release
     needs: [resolve, vendor, build, build-blood]
     if: >-
       !cancelled() && github.event_name != 'pull_request' &&
@@ -720,19 +737,10 @@ jobs:
         needs.resolve.outputs.programs == 'rust' && needs.build.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     outputs:
-      # Set only by a real publish below (the dry run exits before it):
-      # the verify job's gate, which cannot use needs.publish.result
+      # The verify job's gate, which cannot use needs.assemble.result
       # (referencing a skipped job's result fails its whole condition).
-      published: ${{ steps.publish.outputs.published }}
-      # Set by a dry run, whose files the verify job then takes instead.
-      staged: ${{ steps.publish.outputs.staged }}
+      staged: ${{ steps.staged.outputs.staged }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -809,41 +817,7 @@ jobs:
           } >"$RUNNER_TEMP/NOTES.md"
           cat "$RUNNER_TEMP/NOTES.md"
 
-      # Keyless build provenance over every file (no signing key in
-      # secrets, nothing for the maintainer to rotate): users check it
-      # with `gh attestation verify <file> --owner scoot-sh
-      # --signer-workflow scoot-sh/scoot/.github/workflows/release.yml`.
-      # Pinning the signer workflow matters: --owner alone accepts a
-      # provenance attestation minted by any workflow in the org.
-      # Skipped in dry runs (an attestation is a public claim; a dry run makes
-      # none).
-      - name: Attest the file set
-        if: needs.resolve.outputs.dry_run != 'true'
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: 'dist/*'
-
-      - name: Publish (or print the dry-run summary)
-        id: publish
-        run: |
-          if [ '${{ needs.resolve.outputs.dry_run }}' = true ]; then
-            echo "dry run: would publish '${{ needs.resolve.outputs.tag }}' with these files:"
-            (cd dist && sha256sum -- *)
-            echo "dry run: no release created, nothing attested (the run's own artifacts were uploaded)."
-            echo "staged=true" >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-          tag='${{ needs.resolve.outputs.tag }}'
-          if ! gh release view "$tag" --json name >/dev/null 2>&1; then
-            gh release create "$tag" --draft --title "$tag" --notes-file "$RUNNER_TEMP/NOTES.md"
-          fi
-          gh release upload "$tag" dist/* --clobber
-          gh release edit "$tag" --draft=false
-          gh release view "$tag" --json tagName,assets --jq '{tag: .tagName, assets: [.assets[].name]}'
-          echo "published=true" >>"$GITHUB_OUTPUT"
-
-      - name: Keep the files of a dry run for the verify job
-        if: steps.publish.outputs.staged == 'true'
+      - name: The files of the release
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: release-files
@@ -851,15 +825,31 @@ jobs:
           include-hidden-files: true
           retention-days: 7
 
-  # Post-publish proof: download the release's own assets from GitHub,
-  # check every file against the published SHA256SUMS and its keyless
-  # build-provenance attestation, and run each binary on bare distro
-  # containers. Runs after a real publish (a tag push, or a dispatch
-  # with dry_run=false on the tag itself), and on an explicit
-  # verify-only dispatch (read-only: it downloads and checks from any
-  # ref, and builds and publishes nothing). A dry run hands over its own
-  # files instead, which have no attestation to check. Never on pull
-  # requests.
+      - name: The notes of the release
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/NOTES.md
+          include-hidden-files: true
+          retention-days: 7
+
+      - name: Hand them over
+        id: staged
+        env:
+          RESOLVE_TAG: ${{ needs.resolve.outputs.tag }}
+          RESOLVE_DRY_RUN: ${{ needs.resolve.outputs.dry_run }}
+        run: |
+          if [ "$RESOLVE_DRY_RUN" = true ]; then
+            echo "::notice title=Dry run::would publish $RESOLVE_TAG with $(find dist -type f | wc -l) files, once they are verified. No release is made and nothing is attested."
+          fi
+          echo "staged=true" >>"$GITHUB_OUTPUT"
+
+  # The proof before anything is public: the assembled files, checked against
+  # their SHA256SUMS, run on bare distro containers and installed with
+  # install.sh. Only then does the publish job below make a release of the same
+  # files. On an explicit verify-only dispatch (read-only, from any ref) it takes
+  # a published release's own assets from GitHub instead, and checks the
+  # attestation of each too. Never on pull requests.
   #
   # A missing or tampered file, a file with no attestation from this
   # workflow, a --version that does not name the release version, or a
@@ -868,17 +858,15 @@ jobs:
   # scootlaunch, scootnotify and scoot-globalshortcuts-portal), each covered below.
   verify:
     name: Verify the release (${{ matrix.arch }})
-    needs: [resolve, publish]
-    # `always()` because publish is skipped in verify-only mode, and a
+    needs: [resolve, assemble]
+    # `always()` because assemble is skipped in verify-only mode, and a
     # skipped need auto-skips the dependent job without evaluating its
-    # condition. The outputs still decide: only a fresh publish (its
-    # `published` output below), or an explicit verify-only dispatch on
+    # condition. The outputs still decide: only files that were assembled
+    # (its `staged` output), or an explicit verify-only dispatch on
     # a resolved tag, runs this job. (On pull requests resolve never
-    # runs, so its outputs are empty and every side is false; a dry run
-    # sets `staged` instead.)
+    # runs, so its outputs are empty and both sides are false.)
     if: >-
-      always() && (needs.resolve.outputs.verify_only == 'true' ||
-        needs.publish.outputs.published == 'true' || needs.publish.outputs.staged == 'true')
+      always() && (needs.resolve.outputs.verify_only == 'true' || needs.assemble.outputs.staged == 'true')
     strategy:
       fail-fast: false
       matrix:
@@ -904,15 +892,15 @@ jobs:
           ref: ${{ needs.resolve.outputs.commit }}
           path: released
 
-      - name: Download the files of the dry run
-        if: needs.publish.outputs.staged == 'true'
+      - name: Download the assembled files
+        if: needs.assemble.outputs.staged == 'true'
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: release-files
           path: ${{ runner.temp }}/verify
 
       - name: Download the release's assets
-        if: needs.publish.outputs.staged != 'true'
+        if: needs.assemble.outputs.staged != 'true'
         env:
           VERIFY_TAG: ${{ needs.resolve.outputs.tag }}
         run: |
@@ -921,19 +909,19 @@ jobs:
 
       # SHA256SUMS lists every published file, so this also proves the
       # set is complete: a missing file fails the check by name.
-      - name: Every file matches the published SHA256SUMS
+      - name: Every file matches SHA256SUMS
         run: |
           (cd "$RUNNER_TEMP/verify" && sha256sum -c SHA256SUMS)
           # Neither assets nor artifacts carry a mode: make the binaries executable.
           chmod +x "$RUNNER_TEMP"/verify/scoot*-*-linux
           ls -l "$RUNNER_TEMP/verify"
 
-      # Keyless build provenance over every file (what the publish job
-      # attested): users check the same with `gh attestation verify
+      # Keyless build provenance over every file of a release that is out
+      # (what the publish job attested): users check the same with `gh attestation verify
       # <file> --owner <owner> --signer-workflow
       # <owner>/<repo>/.github/workflows/release.yml`.
       - name: Every file carries this workflow's attestation
-        if: needs.publish.outputs.staged != 'true'
+        if: needs.assemble.outputs.staged != 'true'
         env:
           VERIFY_REPO: ${{ github.repository }}
         run: |
@@ -1028,39 +1016,108 @@ jobs:
 
       # What the site tells people to run, against these files: on a bare
       # system it names every library that is missing, those that scoot
-      # only opens later too, and with those the programs start.
+      # only opens later too, and with those the programs start. An old
+      # release has no launcher or no notification daemon to ask for.
       - name: install.sh installs it, and removes it
         env:
           VERIFY_TAG: ${{ needs.resolve.outputs.tag }}
           VERIFY_VERSION: ${{ needs.resolve.outputs.version }}
         run: |
           printf '[{"tag_name": "%s"}]' "$VERIFY_TAG" >"$RUNNER_TEMP/releases.json"
+          flags="" bins="scoot scootbg scootbar"
+          for also in launch notify; do
+            if ls "$RUNNER_TEMP"/verify/scoot"$also"-*-linux >/dev/null 2>&1; then
+              flags="$flags --$also" bins="$bins scoot$also"
+            fi
+          done
+          echo "install.sh$flags: $bins"
           for image in ubuntu:24.04 debian:bookworm-slim; do
             echo "--- $image ---"
             docker run --rm \
               -v "$RUNNER_TEMP/verify:/dl/$VERIFY_TAG:ro" -v "$GITHUB_WORKSPACE/released:/raw/$VERIFY_TAG:ro" \
               -v "$RUNNER_TEMP/releases.json:/releases.json:ro" -v "$GITHUB_WORKSPACE/site/public/install.sh:/install.sh:ro" \
               -e SCOOT_INSTALL_RELEASES_URL=file:///releases.json -e SCOOT_INSTALL_DOWNLOAD_URL=file:///dl \
-              -e SCOOT_INSTALL_RAW_URL=file:///raw -e VERIFY_VERSION \
+              -e SCOOT_INSTALL_RAW_URL=file:///raw -e VERIFY_VERSION -e flags="$flags" -e bins="$bins" \
               "$image" bash -euo pipefail -c '
               apt-get update -qq
               apt-get install -y -qq curl >/dev/null
-              sh /install.sh --launch --notify | tee /tmp/said
+              # Unquoted on purpose, here and below: lists of words.
+              sh /install.sh $flags | tee /tmp/said
               packages=$(sed -n "s/^  sudo apt install //p" /tmp/said)
               for package in libseat1 libinput10 libxkbcommon0; do
                 case " $packages " in *" $package "*) ;; *) echo "::error title=install.sh does not name $package::it is missing here and scoot needs it."; exit 1 ;; esac
               done
-              # Unquoted on purpose: a list of packages.
               DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $packages >/dev/null
-              for bin in scoot scootbg scootbar scootlaunch scootnotify; do
+              for bin in $bins; do
                 said=$("$HOME/.local/bin/$bin" --version)
                 echo "$said"
                 case "$said" in *"$VERIFY_VERSION"*) ;; *) echo "::error title=The installed $bin is not $VERIFY_VERSION::got: $said"; exit 1 ;; esac
               done
-              sh /install.sh --launch --notify --force >/tmp/said
+              sh /install.sh $flags --force >/tmp/said
               if grep -q "system libraries" /tmp/said; then cat /tmp/said; echo "::error title=install.sh still misses a library::after what it named was installed."; exit 1; fi
               sh /install.sh --uninstall >/dev/null
               left=$(ls "$HOME/.local/bin")
               [ -z "$left" ] || { echo "::error title=install.sh --uninstall leaves programs::$left"; exit 1; }
               '
           done
+
+  # Only what the verify job has seen work becomes a release. It is a draft,
+  # which nobody else sees, until every file came back from GitHub as it was
+  # sent, with this workflow's attestation.
+  publish:
+    name: Publish the GitHub Release
+    needs: [resolve, assemble, verify]
+    # A status function, since the build job of the other programs is skipped.
+    if: >-
+      !cancelled() && needs.resolve.outputs.dry_run == 'false' && needs.resolve.outputs.verify_only != 'true' &&
+      needs.assemble.outputs.staged == 'true' && needs.verify.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      RESOLVE_TAG: ${{ needs.resolve.outputs.tag }}
+    steps:
+      - name: Download the verified files
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release-files
+          path: dist
+
+      - name: Download the notes
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release-notes
+          path: notes
+
+      # Keyless build provenance over every file (no signing key in
+      # secrets, nothing for the maintainer to rotate): users check it
+      # with `gh attestation verify <file> --owner scoot-sh
+      # --signer-workflow scoot-sh/scoot/.github/workflows/release.yml`.
+      # Pinning the signer workflow matters: --owner alone accepts a
+      # provenance attestation minted by any workflow in the org.
+      - name: Attest the file set
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: 'dist/*'
+
+      - name: Upload into a draft, check it, publish it
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          if ! gh release view "$RESOLVE_TAG" --json name >/dev/null 2>&1; then
+            gh release create "$RESOLVE_TAG" --draft --verify-tag --title "$RESOLVE_TAG" --notes-file notes/NOTES.md
+          fi
+          gh release upload "$RESOLVE_TAG" dist/* --clobber
+          gh release download "$RESOLVE_TAG" --dir back
+          diff -r dist back
+          for f in back/*; do
+            gh attestation verify "$f" --owner "${GITHUB_REPOSITORY%%/*}" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" >/dev/null \
+              || { echo "::error title=No build provenance for $(basename "$f")::the release stays a draft."; exit 1; }
+          done
+          gh release edit "$RESOLVE_TAG" --draft=false
+          gh release view "$RESOLVE_TAG" --json tagName,assets --jq '{tag: .tagName, assets: [.assets[].name]}'

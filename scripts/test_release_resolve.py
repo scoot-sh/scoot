@@ -14,6 +14,7 @@ import json
 import os
 import stat
 import subprocess
+import re
 import sys
 import tempfile
 import unittest
@@ -273,6 +274,30 @@ class ResolveTests(unittest.TestCase):
             r = w.resolve(*args, gh_stub=GH_ABSENT)
             self.assertEqual(r.returncode, 2, args)
             self.assertIn("name a tag, or --rehearse", r.stderr)
+
+    def test_a_rehearsal_takes_the_other_programs_and_a_release_does_not(self):
+        w = World()
+        w.release_programs("blood")
+        for programs in ("rust", "blood"):
+            got = self.plan(w, "--rehearse", "--programs", programs)
+            self.assertEqual(got["programs"], programs)
+            self.assertEqual("scoot-0.2.0-licenses.txt" in got["assets"], programs == "blood")
+        w.tag("v0.2.0")
+        w.push_main()
+        r = w.resolve("v0.2.0", "--programs", "rust", gh_stub=GH_ABSENT)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("--programs is for a rehearsal", r.stderr)
+
+    def test_nothing_is_public_before_it_was_verified(self):
+        text = (Path(__file__).resolve().parent.parent
+                / ".github/workflows/release.yml").read_text()
+        jobs = dict(re.findall(r"(?ms)^  ([a-z-]+):\n(.*?)(?=^  (?:#.*\n  )*[a-z-]+:\n|\Z)",
+                               text[text.index("\njobs:\n"):]))
+        out = [n for n, body in jobs.items() if "--draft=false" in body
+               or "contents: write" in body or "attest-build-provenance@" in body]
+        self.assertEqual(out, ["publish"])
+        self.assertRegex(jobs["publish"], r"needs: \[.*\bverify\b.*\]")
+        self.assertIn("needs.verify.result == 'success'", jobs["publish"])
 
     def test_bad_tag_shape_refused(self):
         w = World()

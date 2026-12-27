@@ -37,8 +37,14 @@ either way, so the install script and links keep working.
 
 **To go back to Rust** after a bad release:
 
-1. Change the word to `rust` in a pull request and merge it.
-2. Release the next patch version ([below](#every-release), or [by
+1. Rehearse it, from `main` as it is. Nothing is published:
+
+   ```sh
+   gh workflow run release.yml --ref main -f rehearse=true -f programs=rust
+   ```
+
+2. Change the word to `rust` in a pull request and merge it.
+3. Release the next patch version ([below](#every-release), or [by
    hand](#tag-a-release-by-hand)). Never reuse the bad version: the install
    script and package managers offer only a higher one.
 
@@ -115,13 +121,14 @@ or that is not on main. The push starts the release workflow.
    the Rust ones, used and removed in clean containers; the packages stay
    with the run and are not published. In Rust, `cargo --locked --offline`
    builds them in a Debian 12 container.
-4. Assemble `SHA256SUMS`, attest every file with keyless build provenance,
-   take the version's `CHANGELOG.md` section as the release notes
-   (`scripts/release-notes`), and publish the GitHub Release.
-5. Verify: download the release's own assets, check each against
-   `SHA256SUMS` and its attestation, run each binary on bare Ubuntu and
+4. Assemble the files and `SHA256SUMS`, and take the version's
+   `CHANGELOG.md` section as the release notes (`scripts/release-notes`).
+5. Verify them before anything is public: run each binary on bare Ubuntu and
    Debian containers, and install and remove the release there with
    `install.sh`.
+6. Publish: attest every file with keyless build provenance, upload into a
+   draft, compare what GitHub gives back and its attestations, and only then
+   publish the draft.
 
 Verify a download yourself with the `--signer-workflow` pin on the
 [releases](./releases.md) page.
@@ -135,6 +142,9 @@ release and no attestation. The files it would publish are the run's
 ```sh
 gh workflow run release.yml --ref <branch> -f rehearse=true
 ```
+
+`-f programs=rust` or `-f programs=blood` rehearses those, whatever
+`packaging/release-programs` says.
 
 ## Dry-run a tag
 

@@ -79,7 +79,7 @@ decides it in the release PR.
   bump an older peer cannot speak.
 - A commit counts only if it touches a crate under `crates/`. A change only to
   `blood/`, `resources/`, `packaging/`, the flake or the site neither moves the
-  version nor appears in the generated changelog, though since v0.9.0 the
+  version nor appears in the generated changelog, though after v0.9.0 the
   released programs are those in `blood/`. Write a hand note under the
   Unreleased heading in `CHANGELOG.md` when one of those matters to users.
 
@@ -116,10 +116,11 @@ release-plz creates the `vX.Y.Z` tag and then starts
 `packaging/release-programs` says at that commit, and publishes the one
 GitHub Release with the vendored source tarball, portable binaries for both
 architectures, their licenses, an SBOM, checksums, provenance, and the version's
-`CHANGELOG.md` section as its notes (`scripts/release-notes`). After
-publishing, the same workflow's verify job downloads the release's own
-assets and proves them (checksums, attestations, every binary runs on
-bare Ubuntu and Debian containers, `install.sh` installs and removes them).
+`CHANGELOG.md` section as its notes (`scripts/release-notes`). Before
+anything is public, the same workflow's verify job proves the files
+(checksums, every binary runs on bare Ubuntu and Debian containers,
+`install.sh` installs and removes them). They are then attested and put in a
+draft, which is published once GitHub gives back the same files.
 
 **No secret is involved.** release-plz runs on the workflow's own
 `GITHUB_TOKEN`, and GitHub starts no workflow for an event that token

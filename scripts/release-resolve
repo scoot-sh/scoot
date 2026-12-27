@@ -31,7 +31,8 @@ nothing published -- when:
 `--rehearse` plans a release of the commit that is checked out, as if it
 were tagged with the workspace version: no tag, no main line and no GitHub
 release are looked for, and the plan says `"rehearsal": true`. The
-workflow publishes nothing from such a plan.
+workflow publishes nothing from such a plan. `--programs rust` rehearses
+the way back without a changed file.
 
 On success it prints the release plan (or `--json`: the same for the
 workflow) and exits 0. The GitHub check needs `gh`; `--no-github`
@@ -146,6 +147,9 @@ def main():
     ap.add_argument("tag", nargs="?", help="release tag, e.g. v0.2.0")
     ap.add_argument("--rehearse", action="store_true",
                     help="plan the commit that is checked out, without a tag")
+    ap.add_argument("--programs", choices=("blood", "rust"),
+                    help="with --rehearse: these, whatever "
+                         f"{PROGRAMS_FILE} says")
     ap.add_argument("--root", default=None,
                     help="repo root (default: the checkout holding this script)")
     ap.add_argument("--main-ref", default="origin/main",
@@ -165,6 +169,9 @@ def main():
 
     if a.rehearse == bool(a.tag):
         return refuse("name a tag, or --rehearse without one")
+    if a.programs and not a.rehearse:
+        return refuse(f"--programs is for a rehearsal: a release ships what "
+                      f"{PROGRAMS_FILE} says at its tag")
     if a.rehearse:
         r = git("rev-parse", "--verify", "HEAD^{commit}")
         if r.returncode != 0:
@@ -189,7 +196,7 @@ def main():
     # version of its own would ship a binary that disagrees with the tag.
     try:
         manifest, bad = manifests_at(commit, load_workspace_version())
-        programs = programs_at(commit)
+        programs = a.programs or programs_at(commit)
     except ValueError as e:
         return refuse(f"{a.tag or 'HEAD'}: {e}")
     if a.rehearse:
