@@ -263,15 +263,15 @@ e.bus = flags & 1 != 0
 >>>>
 
 <<<< scootui/draw/bake.blood  # glow-dots
-sixteenths(row, x + 3)]
+sixteenths(row, from_x + 3)]
 ====
-sixteenths(row, x + 2)]
+sixteenths(row, from_x + 2)]
 >>>>
 
 <<<< scootui/draw/bake.blood  # glow-green
-(c >> 12 & 0xff00)
+(c >> ten & low)
 ====
-(c >> 13 & 0xff00)
+(c >> twenty & low)
 >>>>
 
 <<<< scootui/draw/bake.blood  # glow-stride

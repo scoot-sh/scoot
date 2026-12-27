@@ -30,5 +30,5 @@ test "a glow whose light falls just short of a half is rounded as each pixel is"
     let b = Vec.with_capacity<u32>(16)
     let a = 28.0f32 / 255.0 * falloff((324.0f32 / 4096.0).sqrt())
     for k in 0..16u64 { b.push(lift(0, 3, a, k.to_f32() / 16.0 - 0.5)) }
-    for k in 0..16u64 { assert (in_sixteenths(0, 3, a) + k) >> 4 == b[k].to_u64() }
+    for k in 0..16u64 { assert (in_sixteenths(0, 3, a) + k.to_u32()) >> 4 == b[k] }
 }
