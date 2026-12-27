@@ -18,7 +18,7 @@ use scootui::test_support::Reaper;
 use support::fake_greetd::{FakeGreetd, Pam};
 
 const BIN: &str = env!("CARGO_BIN_EXE_scootgreet");
-const SCRIPTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/scripts");
+const SCRIPTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../resources/scootgreet");
 const SESSION: &str = "/run/it's a \"session\" --flag=$HOME";
 
 /// What cage 0.3.1 does with its status: the greeter's, or 128 + N.

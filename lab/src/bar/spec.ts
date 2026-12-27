@@ -5,7 +5,7 @@
 // lab == native without a Rust change.
 //
 // `barToml` writes the design over scootbar's built-in default
-// (crates/scootbar/default-bar.toml), keeping its module tables (the icon
+// (resources/default-bar.toml), keeping its module tables (the icon
 // paths, `[bell.notifications]`), so only the structure changes.
 
 import { parse, stringify } from "smol-toml"
@@ -216,7 +216,7 @@ export const BAR_TOML_PATH = "~/.config/scoot/bar.toml ($XDG_CONFIG_HOME/scoot/b
 
 const HEADER = `# A generated bar (scoot design lab: lab.generateBar / lab.composeBar).
 # The structure below is the design; the module tables are scootbar's
-# built-in default's (crates/scootbar/default-bar.toml), so the icons match.
+# built-in default's (resources/default-bar.toml), so the icons match.
 `
 
 /** The design as bar.toml: the built-in default with the design's keys over it. */

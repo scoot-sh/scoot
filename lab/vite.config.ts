@@ -11,7 +11,7 @@ import { trialMetaTags } from "./origin-trial.mjs"
 // the presets can never drift from the files scoot ships. `fs.allow` lets
 // the dev server serve those and the lab itself, and nothing else in the
 // repository.
-const allow = ["./", "../looks", "../docs/examples", "../addons/looks", "../addons/examples", "../crates/scootbar/default-bar.toml"].map((p) => fileURLToPath(new URL(p, import.meta.url)))
+const allow = ["./", "../looks", "../docs/examples", "../addons/looks", "../addons/examples", "../resources/default-bar.toml"].map((p) => fileURLToPath(new URL(p, import.meta.url)))
 
 // The add-on looks' photos are not free, so the lab shows them only in a
 // local run that asks: with SCOOT_LAB_UNFREE=1, src/tokens/presets.ts's

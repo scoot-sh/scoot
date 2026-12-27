@@ -3,6 +3,7 @@
 programs in Blood for Debian, Fedora, openSUSE and Arch, and asks its checks to notice.
 
 usage: distro-plants.py [--store FOLDER] [NAME..]   (STORE: see distro.sh)
+       distro-plants.py --check   only sees that each bug still has its place, anywhere
   build plants end the Nix build, upgrade plants nix/blood-upgrade-check.nix; the
   others have to fail distro.sh in a clean Debian 12 or Fedora 43. What the tests of a package notice is in planted/distro.txt.
 Needs Python 3.11, and Nix on Linux with user namespaces. About 25 minutes.
@@ -13,6 +14,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+import planting
 
 ROOT = Path(__file__).resolve().parents[3]
 NIX, CC = "nix/blood-distro.nix", "nix/blood-portable-cc.nix"
@@ -37,7 +40,8 @@ PLANTS = [
     ("a recommendation Fedora does not have", NIX, 'rpm = "dejavu-sans-fonts";', 'rpm = "dejavu-fonts";', "fedora43"),
     ("a package has another name than Rust's", NIX, "            name = package;", '            name = package + "-blood";', "debian12"),
     ("every password opens the lock", NIX, "@include common-auth", "auth required pam_permit.so", "debian12"),
-    ("no password opens the lock", NIX, "auth     include system-auth", "auth     required pam_deny.so", "fedora43"),
+    ("no password opens the lock", NIX, "rpm = ''\n      #%PAM-1.0\n      # What scootlock asks: the passwords that open a login here.\n      auth     include system-auth",
+     "rpm = ''\n      #%PAM-1.0\n      auth     required pam_deny.so", "fedora43"),
     ("a user service is left out", NIX, '        (unit "${packaging}/deb/scootnotify.service")\n', "", "debian12"),
     ("the bus cannot start the notifications", NIX,
      '        (text "/usr/share/dbus-1/services/org.freedesktop.Notifications.service" "${packaging}/deb/org.freedesktop.Notifications.service")\n',
@@ -58,6 +62,7 @@ PLANTS = [
     ("what the greeter remembers goes with apt remove", NIX, 'if [ "$1" = purge ]; then', 'if [ "$1" = purge ] || [ "$1" = remove ]; then', "upgrade"),
     ("Arch keeps the greeter's folder", NIX, 'arch.postremove = "rmdir /var/lib/scootgreet 2>/dev/null || :\\n";', "", "upgrade"),
     ("an upgrade writes over the lock's PAM rules", NIX, '          type = "config|noreplace";\n', "", "upgrade"),
+    ("an upgrade lays the user's PAM rules aside", NIX, '          type = "config|noreplace";\n', '          type = "config";\n', "upgrade"),
     ("an upgrade takes the users' units off", NIX, 'if [ "$1" -eq 0 ] && [ -x', "if [ -x", "upgrade"),
     ("nobody's session is asked to start the units", NIX, "${helper} install-user-units", ": install-user-units", "upgrade"),
     ("only the owner may read the files", NIX, "file_info.mode = 420;", "file_info.mode = 384;", "upgrade"),
@@ -69,6 +74,8 @@ PLANTS = [
 
 def main():
     args = sys.argv[1:]
+    if args == ["--check"]:
+        return planting.check(ROOT, PLANTS)
     store = None
     if args[:1] == ["--store"]:
         store, args = args[1], args[2:]
@@ -81,9 +88,9 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / "copy"
         copy.mkdir()
-        for name in ("nix", "packaging", "resources", "blood", "scripts", "crates/scootgreet/scripts"):
+        for name in ("nix", "packaging", "resources", "blood", "scripts"):
             shutil.copytree(ROOT / name, copy / name, symlinks=True, ignore=shutil.ignore_patterns(".blood"))
-        for name in ("LICENSE", "NOTICE", "Cargo.toml", "flake.nix", "flake.lock"):
+        for name in ("LICENSE", "NOTICE", "VERSION", "flake.nix", "flake.lock"):
             shutil.copy2(ROOT / name, copy / name)
         env = dict(os.environ, BLOOD_DB=f"{tmp}/db", RUST=f"{tmp}/rust", **({"STORE": store} if store else {}))
         machine = {"aarch64": "arm64", "x86_64": "amd64"}[os.uname().machine]
@@ -131,12 +138,12 @@ def main():
                 print(f"already failing without a bug: {kind}: {why}")
                 return 2
         for name, path, old, new, kind in plants:
-            file = copy / path
-            before = file.read_text()
-            if before.count(old) < 1:
-                print(f"NO PLACE  {name}", flush=True)
+            if why := planting.misfit(copy, (name, path, old, new, kind)):
+                print(f"NO PLACE  {name}: {why}", flush=True)
                 missed.append(name)
                 continue
+            file = copy / path
+            before = file.read_text()
             file.write_text(before.replace(old, new, 1))
             good, why = passes(kind)
             file.write_text(before)

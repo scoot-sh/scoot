@@ -44,8 +44,8 @@ Units, D-Bus files, session entry and login files are those of `packaging/` and 
 (`nix/blood-upgrade-check.nix`, arm64): the seven Rust packages at 0.0.1, these over them, the seven at 99.0.0 over these,
 removal, and these alone, installed and removed. After each step it looks whose program answers, that every file belongs to
 somebody, that the settings and the login screen's folder are as they were, which services were told what, and at the end that
-nothing is left. Then once more: a changed PAM rule of the lock outlives the package's next version, and what the login screen
-remembers outlives `apt remove`. 47 steps in each of deb, rpm and openSUSE's rpm, 48 in Arch's, none wrong. Ten planted bugs, all caught. One of them was
+nothing is left. Then once more: a changed PAM rule of the lock outlives a new version that brings other rules, and what the login screen
+remembers outlives `apt remove`. 50 steps in each of deb, rpm and openSUSE's rpm, 51 in Arch's, none wrong. Eleven planted bugs, all caught. One of them was
 real: on Fedora the login screen's folder went with the old package, until a script after the upgrade made it again.
 
 **Whole systems.** In a clean system each (rootless containers), `bench/package/distro.sh` installs the lock by itself, then all nine, checks every
@@ -55,7 +55,7 @@ the launcher, and the lock with that system's own PAM (a wrong password refused,
 accepted). The bus starts notifications and the portal by their files. `--tty` gets as far as asking for
 the seat. Nothing is left after removal.
 
-Before that it installs Rust's packages, puts these over them, and goes back. On GitHub's runners, at ad715ee28 (run 52143402068):
+Before that it installs Rust's packages, puts these over them, and goes back. On GitHub's runners, at 1e9c2a3ce (run 52148228679):
 
 | System | glibc | arm64 | x86-64 |
 |---|---|---|---|
@@ -64,9 +64,7 @@ Before that it installs Rust's packages, puts these over them, and goes back. On
 | Debian 13 | 2.41 | 106 of 106 | 106 of 106 |
 | Fedora 43 | 2.42 | 106 of 106 | 106 of 106 |
 | openSUSE Tumbleweed | 2.44 | 106 of 106 | 106 of 106 |
-| Arch | 2.44 | no such image | 104 of 105 |
-
-The one on Arch was the check's fault: Rust's package leaves the login screen's empty folder when it is removed, and Blood's does not.
+| Arch | 2.44 | no such image | 106 of 106 |
 
 **The tests as x86-64 programs**, compiled by the x86-64 Blood compiler, all of it under qemu-user in Debian 13
 (`bench/package/distro-tests.sh`): 1771 of 1789 pass. The 18 others say nothing about our programs:

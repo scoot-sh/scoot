@@ -5,7 +5,7 @@ members = ["crates/*"]
 [workspace.package]
 # One version for the whole repository: every crate inherits it
 # (`version.workspace = true`) and one `vX.Y.Z` tag releases every binary
-# at it. The release PR (release-plz, `release-plz.toml`) is the only thing
+# at it. The release PR (`scripts/release-pr`) is the only thing
 # that moves it. What a version means, and the protocol numbers that carry
 # compatibility instead: docs/versioning.md.
 version = "0.9.0"

@@ -12,7 +12,7 @@ tag, no release in CI or out of it.
 
 | Spec | Package | Source tag | Version follows |
 |---|---|---|---|
-| `scoot.spec` | `scoot` | `v$Version` | the workspace version (`Cargo.toml`) |
+| `scoot.spec` | `scoot` | `v$Version` | the workspace version (`VERSION`) |
 | `scootbg.spec` | `scootbg` | `v$Version` | the same |
 | `scootbar.spec` | `scootbar` | `v$Version` | the same |
 | `scootlaunch.spec` | `scootlaunch` | `v$Version` | the same |
@@ -241,9 +241,8 @@ and what stays manual:
 
 ## Cutting a release (maintainer)
 
-`release-plz.yml` already bumped `Version` on the release PR
-(`scripts/sync-packaging-versions`, committed right after release-plz
-opens or updates the PR); the steps below are the manual fallback when
+`release-pr.yml` already bumped `Version` on the release PR
+(`scripts/sync-packaging-versions`); the steps below are the manual fallback when
 that sync is missing or wrong.
 
 1. Nothing to rename: every release publishes

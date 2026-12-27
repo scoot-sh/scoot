@@ -41,7 +41,7 @@ let
     while [ $# -gt 0 ]; do case $1 in -p) name=$2; shift ;; esac; shift; done
     at=''${CARGO_TARGET_DIR:-target}/release
     mkdir -p "$at"
-    version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)
+    version=$(cat VERSION)
     printf '#!/bin/sh\necho "%s %s in Rust"\n' "$name" "$version" >"$at/$name"
     chmod +x "$at/$name"
   '';
@@ -71,10 +71,10 @@ stdenvNoCC.mkDerivation {
         ../resources/scoot-session
         ../resources/scoot-portals.conf
         ../resources/systemd/user
-        ../crates/scootgreet/scripts
+        ../resources/scootgreet
         ../scripts/sync-packaging-versions
         ../scripts/workspace-version
-        ../Cargo.toml
+        ../VERSION
         ../LICENSE
         ../NOTICE
       ];
@@ -128,7 +128,7 @@ stdenvNoCC.mkDerivation {
       local own=$TMPDIR/$1 tree=$TMPDIR/$1/scoot-$2
       mkdir -p $own $out/$1
       cp -r . $tree
-      sed -i '/^\[workspace\.package\]/,/^\[/s/^version = ".*"/version = "'$2'"/' $tree/Cargo.toml
+      echo $2 >$tree/VERSION
       python3 $tree/scripts/sync-packaging-versions --root $tree --date "Thu Dec 31 2099" >/dev/null
 
       sh $tree/packaging/deb/build-deb.sh --source $tree --out $own/deb >$own/deb.log 2>&1 || { cat $own/deb.log; exit 1; }

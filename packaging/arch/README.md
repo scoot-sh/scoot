@@ -11,7 +11,7 @@ manual maintainer step (below).
 
 | Directory | Package | Source | Version follows |
 |---|---|---|---|
-| `scoot/` | `scoot` | tag `v$pkgver` | the workspace version (`Cargo.toml`) |
+| `scoot/` | `scoot` | tag `v$pkgver` | the workspace version (`VERSION`) |
 | `scootbg/` | `scootbg` | tag `v$pkgver` | the same |
 | `scootbar/` | `scootbar` | tag `v$pkgver` | the same |
 | `scootlaunch/` | `scootlaunch` | tag `v$pkgver` | the same |
@@ -148,9 +148,8 @@ container image ships no ARM variant).
 
 ## Cutting a release (maintainer)
 
-`release-plz.yml` already bumped `pkgver` on the release PR
-(`scripts/sync-packaging-versions`, committed right after release-plz
-opens or updates the PR); the steps below are the manual fallback when
+`release-pr.yml` already bumped `pkgver` on the release PR
+(`scripts/sync-packaging-versions`); the steps below are the manual fallback when
 that sync is missing or wrong.
 
 1. In the release PR, before it merges, bump `pkgver` in all six

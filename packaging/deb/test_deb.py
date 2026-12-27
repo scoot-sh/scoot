@@ -24,17 +24,9 @@ def run_meta(*args):
 
 
 def fake_source(version):
-    """A source tree with the one workspace version every crate inherits."""
+    """A source tree with the one version."""
     d = Path(tempfile.mkdtemp(prefix="deb-test-"))
-    (d / "Cargo.toml").write_text(
-        '[workspace]\nmembers = ["crates/*"]\n\n'
-        f'[workspace.package]\nversion = "{version}"\nedition = "2024"\n\n'
-        '[workspace.dependencies]\nserde = { version = "1" }\n')
-    for crate in ("scoot", "scootbg", "scootbar", "scootlaunch", "scootnotify", "scoot-globalshortcuts-portal", "scootgreet"):
-        cdir = d / "crates" / crate
-        cdir.mkdir(parents=True)
-        (cdir / "Cargo.toml").write_text(
-            f'[package]\nname = "{crate}"\nversion.workspace = true\n')
+    (d / "VERSION").write_text(version + "\n")
     return d
 
 
@@ -51,11 +43,10 @@ class ControlTest(unittest.TestCase):
         self.assertEqual(len(versions), 1, p.stdout)
 
     def test_a_tree_without_a_workspace_version_is_refused(self):
-        d = fake_source("0.2.0")
-        (d / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/*"]\n')
+        d = fake_source("soon")
         p = run_meta("versions", "--source", str(d))
         self.assertNotEqual(p.returncode, 0)
-        self.assertIn("[workspace.package] version", p.stderr)
+        self.assertIn("no version in", p.stderr)
 
     def test_scoot_control_pins_its_scootbg(self):
         src = fake_source("0.2.0")
