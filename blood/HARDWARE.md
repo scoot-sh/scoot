@@ -30,8 +30,19 @@ frame, so the driver sends its work once, and the pointer has a plane of its own
 Found by it: a login answer was kept out of dumps only on kernels with 4 KB pages; tests made
 dma-bufs of 4 KB; `nix develop` makes socket paths too long for tests.
 
-**Never tried:** a second screen, unplugging, sleep and wake, touchpad and keys by hand, a session
-of hours, switching terminals by hand, login and lock with real PAM on that machine; Orca, a browser's file dialog
+## As the daily desktop
+
+26 December 2026, the same laptop: all of the desktop is Blood `e40d56ca7`, through
+`programs.scoot.blood.enable`, from the login screen on. It had Rust 0.8.1 before.
+
+- By its log: login and unlock with the real PAM, drawing with the GPU, the pointer on a plane
+  of its own, no failed unit and no crash in the first minutes.
+- By its user's word: launcher, lock, alt-tab, bar, workspaces and animations work. The on-screen
+  display no longer jiggles when brightness up is pressed again and again. Why was not looked into,
+  and Rust 0.9 was not tried there, so this is no comparison of the two languages.
+
+**Never tried:** a second screen, unplugging, sleep and wake, a session
+of hours, switching terminals by hand; Orca, a browser's file dialog
 through xdg-desktop-portal, Intel, AMD and NVIDIA. The real PAM, greetd and logind were tried in a virtual machine,
 terminal switches and all of a night but the sleep itself too (`PACKAGE.md`).
 
