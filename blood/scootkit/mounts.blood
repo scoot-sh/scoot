@@ -25,11 +25,23 @@ pub struct Mounts {
 
 priv const LIST: str = "/proc/self/mountinfo"
 priv const POLLPRI: i16 = 2
+/// More than most lists are long.
+priv const MUCH: u64 = 16384
 
 pub fn read() -> Mounts needs { std.sys.Fs } { parse(std.text.from_utf8_lossy(std.sys.Fs.read(LIST) ?? [])) }
 
 /// A descriptor by which `changed` hears of news from now on; -1 where there is none.
 pub fn follow() -> i32 needs { std.os.Libc } { try { std.os.into_raw(std.os.open(LIST, std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?) } catch { std.os.Errno { .. } => -1 } }
+
+/// What the list says that `fd` has open, of which nothing was read yet.
+pub fn read_from(fd: i32) -> Mounts needs { std.sys.Fs, std.os.Libc } {
+    if fd < 0 { return read() }
+    let (list, text) = (std.os.from_raw(fd), Vec.with_capacity<u8>(MUCH))
+    let whole = try { while text.read_from_fd_upto(list, MUCH)? > 0 {}; true } catch { std.os.Errno { .. } => false }
+    // It stays open: whoever has it asks for news by it.
+    let _ = std.os.into_raw(move list)
+    if whole { parse(std.text.from_utf8_lossy(text)) } else { read() }
+}
 
 /// Whether something was mounted or taken away since this was last asked. The kernel
 /// keeps that for each who has the list open, and says it once.

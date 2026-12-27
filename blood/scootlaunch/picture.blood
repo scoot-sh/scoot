@@ -12,6 +12,14 @@ pub struct Pictures {
 
 pub fn Pictures.new(theme: str, move reach: scootkit.reach.Reach) -> Pictures needs { std.sys.Env } { Pictures { icons: scootui.icons.Icons.new(theme, move reach) } }
 
+/// Leaves out of `places` what is on a disk that does not answer now; what to say of
+/// that. One `reach` serves this and the icons: the list of mounts is long.
+pub fn Pictures.leave_silent(mut p: Pictures, mut places: scootlaunch.files.Places) -> Vec<str> needs { std.sys.Env, scootkit.sys.Sys, std.sys.Clock, std.os.Libc, std.sys.Fs } {
+    p.icons.reach.look()
+    p.icons.reach.forgive()
+    places.leave_silent(mut p.icons.reach)
+}
+
 /// The color of a hue on this look's ground, if apps have theirs.
 pub fn Pictures.color(mut p: Pictures, look: scootlaunch.look.Look, hue: u32) -> Option<scootkit.tile.Color> {
     if hue == scootkit.hue.NONE || !look.app_accent { return .None }
