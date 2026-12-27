@@ -3,7 +3,7 @@ namespace scoot.world
 
 /// Asks for a region of its own: a disc as wide as the window, a rectangle for each
 /// row, as a client with round corners says it.
-priv fn Stage.disc(mut e: Stage) -> u32 {
+fn Stage.disc(mut e: Stage) -> u32 {
     let r = e.g.fresh()
     scoot.ask.wl_compositor_create_region(mut e.g.out, COMPOSITOR, r)
     for y in 0i32..100 {
@@ -182,4 +182,70 @@ test "copies of a region cost nothing, and a client that makes thousands of shor
         scoot.ask.wl_region_destroy(mut e.g.out, own)
     }
     assert e.go() == "" && e.w.count_steps(c) == had && e.w.clients[c].cuts.all.len() <= 70
+}
+
+/// Has the client look for what nobody has any more, and make others of it.
+fn Stage.makes_others(mut e: Stage) needs { std.test.Asserts } {
+    assert e.w.count_steps(e.g.c) > 0
+    for _ in 0..5 {
+        let r = e.g.fresh()
+        scoot.ask.wl_compositor_create_region(mut e.g.out, COMPOSITOR, r)
+        scoot.ask.wl_region_add(mut e.g.out, r, 0, 0, 1, 1)
+        let why = e.go()
+        if why != "" { std.r#test.fail_msg(why) }
+    }
+}
+
+/// A disc that only its copy is left of, which `give` hands on.
+priv fn Stage.lend(mut e: Stage, give: (mut Stage, u32) -> ()) {
+    let r = e.disc()
+    give(mut e, r)
+    scoot.ask.wl_region_destroy(mut e.g.out, r)
+    e.g.say(mut e.w)
+}
+
+test "a region that a surface has only from its next commit on is not given to others" {
+    let e = up()
+    let s = e.slot()
+    e.lend({ mut e, r => scoot.ask.wl_surface_set_input_region(mut e.g.out, e.s, r) })
+    e.makes_others()
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.takes_at(s, 50.5, 50.5) && !e.takes_at(s, 0.5, 0.5)
+}
+
+test "a region that waits for a parent's commit is not given to others" {
+    let e = up()
+    let (s, _) = e.child()
+    let at = slot_of(e.w, e.g, s)
+    let r = e.disc()
+    scoot.ask.wl_surface_set_input_region(mut e.g.out, s, r)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    // Its next commit is another matter, and has none.
+    scoot.ask.wl_region_destroy(mut e.g.out, r)
+    e.g.say(mut e.w)
+    e.makes_others()
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.takes_at(at, 50.5, 50.5) && !e.takes_at(at, 0.5, 0.5)
+}
+
+test "where a pointer is held, now and from the next commit on, is not given to others" {
+    let e = up()
+    let c = e.g.c
+    let first = e.disc()
+    assert e.go() == ""
+    let l = e.g.fresh()
+    scoot.ask.zwp_pointer_constraints_v1_confine_pointer(mut e.g.out, HOLDS, l, e.s, POINTER, first, 2)
+    scoot.ask.wl_region_destroy(mut e.g.out, first)
+    assert e.go() == ""
+    // Each is all that is left of one: of the next nothing holds as yet.
+    let next = e.g.fresh()
+    scoot.ask.wl_compositor_create_region(mut e.g.out, COMPOSITOR, next)
+    for x in 0i32..50 { scoot.ask.wl_region_add(mut e.g.out, next, 200 + x * 2, 0, 1, 9) }
+    scoot.ask.zwp_confined_pointer_v1_set_region(mut e.g.out, l, next)
+    scoot.ask.wl_region_destroy(mut e.g.out, next)
+    assert e.go() == ""
+    e.makes_others()
+    let k: view Client = e.w.clients[c]
+    assert k.tethers[0].area.has(k.cuts, 50.5, 50.5) && !k.tethers[0].area.has(k.cuts, 0.5, 0.5)
+    assert k.tethers[0].next.has(k.cuts, 298.5, 5.5) && !k.tethers[0].next.has(k.cuts, 0.5, 0.5)
 }

@@ -40,6 +40,48 @@ if step.rect == r.solid { r.solid = Rect {} }
         let _ = k.surfaces[i].input.n
 >>>>
 
+<<<< scoot/region.blood  # what a surface's next commit has is given to others
+cuts.see(k.surfaces[i].pending.input)
+====
+let _ = k.surfaces[i].pending.input.n
+>>>>
+
+<<<< scoot/region.blood  # what waits for a parent's commit is given to others
+cuts.see(k.surfaces[i].cached.input)
+====
+let _ = k.surfaces[i].cached.input.n
+>>>>
+
+<<<< scoot/region.blood  # where a pointer is held is given to others
+cuts.see(k.tethers[i].area)
+====
+let _ = k.tethers[i].area.n
+>>>>
+
+<<<< scoot/region.blood  # where a pointer is held from the next commit on is given to others
+cuts.see(k.tethers[i].next)
+====
+let _ = k.tethers[i].next.n
+>>>>
+
+<<<< scoot/region.blood  # what waits in line with its commit is given to others
+cuts.see(k.line[i].change.input)
+====
+let _ = k.line[i].change.input.n
+>>>>
+
+<<<< scoot/region.blood  # the same steps are the same region at any scale
+    k.sizes += 1
+====
+    k.sizes += 0
+>>>>
+
+<<<< scoot/xscale.blood  # what was cut out of X's windows stays as many pixels
+    w.clients[c].cuts.rescale(old, new)
+====
+    let _ = new
+>>>>
+
 <<<< scoot/region.blood  # what only surfaces have does not count
             all += k.all[i].cost()
 ====

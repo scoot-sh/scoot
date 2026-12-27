@@ -41,6 +41,9 @@ pub struct Cuts {
     priv free: Vec<u32> = []
     /// How many there may be until that is found out.
     priv due: u64 = 64
+    /// How often all of them were made larger or smaller. The same steps mark another
+    /// region after it: those from before are not what their client said any more.
+    priv sizes: u64 = 0
 }
 
 /// A region has this many steps for nothing: most have one or two. What has more
@@ -99,12 +102,12 @@ pub fn Region.take(mut r: Region, mut k: Cuts, step: Step, room: bool) {
     k.all[r.list].put(last)
     k.all[r.list].around = around
     r.n += 1
-    r.mark = marked(r.mark, last)
+    r.mark = marked(r.mark, last, k.sizes)
 }
 
 @overflow(wrap)
-priv fn marked(so_far: u64, s: Step) -> u64 {
-    let m = so_far + if s.adds { 1 } else { 2 }
+priv fn marked(so_far: u64, s: Step, sizes: u64) -> u64 {
+    let m = so_far + sizes * 4 + if s.adds { 1 } else { 2 }
     for x in [s.rect.x0, s.rect.y0, s.rect.x1, s.rect.y1] {
         m = (m ^ x.to_u64()) * 0x9e37_79b9_7f4a_7c15
         m ^= m >> 29
@@ -255,6 +258,7 @@ priv fn Cuts.sweep(mut k: Cuts, held: u64) -> u64 {
 
 /// X's scale is another: what was cut out of windows is as many of its pixels as before.
 fn Cuts.rescale(mut k: Cuts, old: i64, new: i64) {
+    k.sizes += 1
     for i in 0..k.all.len() {
         let was = std.mem.replace(mut k.all[i], Cut {})
         for j in 0..was.adds.len() {

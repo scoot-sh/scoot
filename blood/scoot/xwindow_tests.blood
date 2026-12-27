@@ -573,6 +573,39 @@ test "a scale that changes keeps every X window as large as it was" {
     assert b.place(b.seen[menu].x).x == 30 && b.w.x.loose[0].at.x0 == 15
 }
 
+/// Has the surface take the pointer in its first `w` by `h` pixels only.
+priv fn Both.cut(mut b: Both, s: u32, w: i32, h: i32) -> u32 {
+    let r = b.g.fresh()
+    scoot.ask.wl_compositor_create_region(mut b.g.out, COMPOSITOR, r)
+    scoot.ask.wl_region_add(mut b.g.out, r, 0, 0, w, h)
+    scoot.ask.wl_surface_set_input_region(mut b.g.out, s, r)
+    scoot.ask.wl_surface_commit(mut b.g.out, s)
+    r
+}
+
+priv fn Both.takes_at(b: Both, i: u64, x: f64, y: f64) -> bool { b.w.clients[b.g.c].surfaces[b.slot(b.seen[i])].input.has(b.w.clients[b.g.c].cuts, x, y) }
+
+test "an X window takes the pointer where its program last said, at each scale" {
+    let b = two_servers(120)
+    let i = b.open(false)
+    assert b.run() == ""
+    let first = b.cut(b.seen[i].surface, 100, 50)
+    assert b.run() == "" && b.takes_at(i, 80.0, 40.0) && !b.takes_at(i, 80.0, 60.0)
+    // As many pixels as before are half of it now.
+    b.w.set_scale(1, 240)
+    assert b.run() == "" && b.w.x.scale == 2 && b.takes_at(i, 40.0, 20.0) && !b.takes_at(i, 80.0, 40.0)
+    // Twice as many are the same place as at first, and yet it is news.
+    let _ = b.cut(b.seen[i].surface, 200, 100)
+    assert b.run() == "" && b.takes_at(i, 80.0, 40.0) && !b.takes_at(i, 80.0, 60.0)
+    // The first one was made smaller, and what is put to it now is not.
+    scoot.ask.wl_region_add(mut b.g.out, first, 0, 0, 10, 100)
+    scoot.ask.wl_surface_set_input_region(mut b.g.out, b.seen[i].surface, first)
+    scoot.ask.wl_surface_commit(mut b.g.out, b.seen[i].surface)
+    assert b.run() == "" && b.takes_at(i, 4.0, 40.0) && b.takes_at(i, 40.0, 20.0) && !b.takes_at(i, 80.0, 40.0)
+    b.w.set_scale(1, 120)
+    assert b.run() == "" && b.w.x.scale == 1 && b.takes_at(i, 8.0, 80.0) && b.takes_at(i, 80.0, 40.0) && !b.takes_at(i, 80.0, 60.0)
+}
+
 test "a copy goes from X to a Wayland client, and back" {
     let b = two_servers(120)
     let i = b.open(false)
