@@ -15,6 +15,8 @@ pub struct Keeper {
     pub late: bool = false
     priv child: scootkit.proc.Child
     priv said: Vec<u8> = []
+    /// What the writing process writes.
+    priv now: Option<Unsaved> = .None
     /// At most one text for each file.
     priv queue: Vec<Unsaved> = []
 }
@@ -100,6 +102,34 @@ pub fn Keeper.open(profile: str, mut disks: scootkit.disks.Disks, mut words: Vec
     (k, kept)
 }
 
+/// Keeps the choices of `profile` from now on; what that has. What is still to be written
+/// for another is written all the same, and nobody waits for it here.
+pub fn Keeper.turn_to(mut k: Keeper, profile: str, mut disks: scootkit.disks.Disks, mut words: Vec<str>) -> Kept needs { std.sys.Fs, scootkit.sys.Sys, std.sys.Clock, std.sys.Env, std.os.Libc } {
+    let file = if state_dir() is .Some(dir) { "${dir}/${profile}" } else { "" }
+    // Its file does not have yet what was last chosen there.
+    if k.unsaved(file) is .Some(text) {
+        let kept = read_state(text)
+        k.profile = profile.clone()
+        k.fingerprint = kept.fingerprint.clone()
+        k.file = .Some(file)
+        k.late = false
+        return kept
+    }
+    let (next, kept) = Keeper.open(profile, mut disks, mut words)
+    k.profile = next.profile.clone()
+    k.fingerprint = next.fingerprint.clone()
+    k.file = next.file.clone()
+    k.late = next.late
+    kept
+}
+
+/// The newest text for `file` that may not be there yet.
+priv fn Keeper.unsaved(k: Keeper, file: str) -> Option<Vec<u8>> {
+    for u in k.queue { if u.file == file { return .Some(u.text.clone()) } }
+    if k.now is .Some(u) { if u.file == file { return .Some(u.text.clone()) } }
+    .None
+}
+
 /// Keeps `c` as it is now.
 pub fn Keeper.save(mut k: Keeper, mut c: Choices, mut words: Vec<str>) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let .Some(file) = k.file.clone() else { return }
@@ -117,6 +147,7 @@ priv fn Keeper.next(mut k: Keeper, mut words: Vec<str>) needs { std.sys.Env, std
     if k.child.pid != 0 || k.queue.len() == 0 { return }
     let u = k.queue[0].clone()
     let _ = k.queue.try_remove(0)
+    k.now = .Some(u.clone())
     let file: i32 = -1
     try {
         file = std.os.into_raw(scootkit.sys.memfd(u.text.len())?)
@@ -144,6 +175,7 @@ pub fn Keeper.ready(mut k: Keeper, mut words: Vec<str>) needs { std.sys.Env, std
     }
     let ended = k.child.over(true) ?? 0
     k.child.shut()
+    k.now = .None
     if ended != 0 && k.said.len() == 0 { words.push("cannot save the wallpaper: writing it ended early (${scootkit.proc.how(ended)})") }
     if k.said.len() > 0 { words.push(std.text.from_utf8_lossy(k.said)) }
     k.said.clear()

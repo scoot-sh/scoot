@@ -144,3 +144,38 @@ test "choices whose disk is late come in once it answers, under those made since
         }
     }? }
 }
+
+test "a disk that stands still holds up no change of the profile, and what was last chosen in each is still written" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?) } {
+            let words: Vec<str> = []
+            let disks = scootkit.disks.Disks.new(FAR_MS)
+            let (keeper, _) = Keeper.open("one", mut disks, mut words)
+            // Its writing never ends.
+            keeper.child = scootkit.proc.start(["sleep", "1000"], [], true)?
+            let writer = keeper.child.pid
+            let (ours, theirs) = scootkit.sys.pair()?
+            let b = Daemon { d: scootkit.display.Display.on(ours), server: scootkit.control.Server.claim("test", "${dir}/s")?, keeper, disks }
+            let _ = b.choices.put(Wish { show: .Some(.Plain { color: BLUE }), made: b.next_made() })
+            b.keeper.save(mut b.choices, mut b.words)
+            let print = b.keeper.fingerprint.clone()
+            for (profile, queued) in [("two", 2u64), ("three", 3)] {
+                b.apply(1, profile, Section { canonical: "black", tables: [Table { output: .None, workspace: .None, show: .Some(.Plain { color: BLACK }), entrance: AT_ONCE }] })?
+                assert b.keeper.profile == profile && b.keeper.file == .Some("${dir}/state/scootbg/${profile}")
+                assert b.keeper.child.pid == writer && b.keeper.queue.len() == queued
+            }
+            assert !b.words.any({ w => w.contains("still being written") })
+            assert read_state(b.keeper.queue[0].text).wishes[0].show == .Some(.Plain { color: BLUE })
+            // And who comes back finds it, though the disk does not have it: waiting, or half written.
+            for halfway in [false, true] {
+                if halfway { b.keeper.now = .Some(b.keeper.queue[0].clone()); let _ = b.keeper.queue.try_remove(0) }
+                let kept = b.keeper.turn_to("one", mut b.disks, mut b.words)
+                assert kept.wishes.len() == 1 && kept.wishes[0].show == .Some(.Plain { color: BLUE }) && b.keeper.fingerprint == print && b.keeper.file == .Some("${dir}/state/scootbg/one")
+                let _ = b.keeper.turn_to("three", mut b.disks, mut b.words)
+            }
+            b.keeper.child.kill()
+            b.server.release()
+            std.os.close_quiet(std.os.from_raw(theirs))
+        }
+    }? }
+}
