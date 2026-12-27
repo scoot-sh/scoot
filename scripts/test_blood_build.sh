@@ -1,13 +1,34 @@
 #!/usr/bin/env bash
 # Whether scripts/blood-build builds what the package's table says, builds again what an
 # edit changed and nothing else, and fails when it should. A workspace of two small programs, the real
-# `blood`, which must be on PATH. About a minute.
+# `blood`, which must be on PATH. About a minute. --plants instead puts a bug at a time into what
+# tells whether anything changed during a build, and fails if this test does not notice it: 4 minutes.
 set -euo pipefail
-script=$(cd "$(dirname "$0")" && pwd)/blood-build
+script=${SCRIPT:-$(cd "$(dirname "$0")" && pwd)/blood-build}
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
+if [ "${1-}" = --plants ]; then
+    lived=0
+    # plant WHAT TEST SED: the test whose name begins with TEST fails.
+    plant() {
+        sed "$3" "$script" >"$dir/blood-build" && chmod +x "$dir/blood-build"
+        if cmp -s "$script" "$dir/blood-build"; then lived=1; echo "DOES NOT FIT: $1"; return; fi
+        if SCRIPT=$dir/blood-build bash "$0" >"$dir/said" 2>&1; then lived=1; echo "LIVED: $1"; return; fi
+        if grep -q "^FAILED: *$2" "$dir/said"; then echo "caught: $1"; else lived=1; echo "NOT BY ITS TEST: $1"; grep FAILED "$dir/said" || tail -3 "$dir/said"; fi
+    }
+    plant "no look at the times" "an edit that is taken back" '/^    changes .*cmp -s/d'
+    plant "the date that programs can set" "an edit that is taken back, and the date too" 's/%i %C@ %p/%T@ %T@ %p/; s/%i %Fc %N/%Fm %Fm %N/; s/{ whole = 1 }/{ whole = 0 }/'
+    plant "no folders" "a file that was there for a while" "s/find -L \\. ! -path/find -L . -type f ! -path/"
+    plant "not the packages" "a package that was another for a while" '/|| find -L "\$packages"/d'
+    plant "not the files of variables" "a file that a variable names" 's/\[\[ \$p == .* \]\] && \[ -e "\$p" \]/false/'
+    plant "whole seconds will do" "a disk that keeps whole seconds, again" 's/{ whole = 1 }/{ whole = 0 }/'
+    plant "built where another may write" "another's program, there before ours is" 's/^new=.*/new=$bin/; /^mkdir "\$new"$/d; s/ && mv -f "\$new[^;]*;/;/; s|\.new\.\$\$/\$name|$name|g'
+    plant "hashed when all are built" "    and there after ours" 's/^        mv "\$bin.*is"$/        (cd "$bin" \&\& $sum "$name") >"$made\/$name.is"/'
+    exit $lived
+fi
 mkdir -p "$dir/scripts" "$dir/nix" "$dir/blood"/{one,two,both}
-cp "$script" "${script%/*}/blood-trim" "$dir/scripts/"
+cp "$script" "$dir/scripts/blood-build"
+cp "$(dirname "$0")/blood-trim" "$dir/scripts/"
 cd "$dir/blood"
 export BLOOD_DB=$dir/stores TMPDIR=$dir
 # In CI nothing is left alone; this tests the desk.
@@ -166,6 +187,62 @@ kill $run 2>/dev/null || true
 wait $run 2>/dev/null || true
 cp "$dir/word" both/word.blood
 changed "after a build that was stopped" 0
+# While Blood builds: what is in $dir/before is done as it begins, and $dir/after as it ends.
+printf '#!/bin/sh\n[ "$1" != build ] || [ ! -e "%s/before" ] || . "%s/before"\n"%s" "$@"; r=$?\n[ "$1" != build ] || [ ! -e "%s/after" ] || . "%s/after"\nexit $r\n' "$dir" "$dir" "$real" "$dir" "$dir" >"$dir/path/blood"
+chmod +x "$dir/path/blood"
+changed "a Blood that is slow" 0
+# meanwhile WHAT BEFORE AFTER: done during a build of one program and taken back, so that all
+# hashes are as before. Nobody knows what Blood read: the next run builds it again.
+meanwhile() {
+    echo "$2" >"$dir/before"
+    echo "$3" >"$dir/after"
+    rm "$made/one"
+    ../scripts/blood-build --quick one >"$dir/out" 2>&1 || { bad=1; cat "$dir/out"; }
+    rm "$dir/before" "$dir/after"
+    ../scripts/blood-build --quick one >>"$dir/out" 2>&1 || bad=1
+    if [ "$(grep -c '^one: built' "$dir/out")" = 2 ] && [ "$("$bin/one")" = "one later" ]; then echo "ok: $1"; else bad=1; echo "FAILED: $1: $("$bin/one")"; cat "$dir/out"; fi
+    left "    and then nothing is" 3
+}
+word=$dir/blood/both/word.blood
+meanwhile "an edit that is taken back" "sed 's/later/wrong/' $word >$dir/new; cp $word $dir/word; cat $dir/new >$word" "cat $dir/word >$word"
+meanwhile "a file that comes back as it was, with its date" "mv $word $dir/word; sed 's/later/wrong/' $dir/word >$word" "mv $dir/word $word"
+meanwhile "an edit that is taken back, and the date too" "sed 's/later/wrong/' $word >$dir/new; cp -p $word $dir/word; cat $dir/new >$word" "cat $dir/word >$word; touch -r $dir/word $word"
+meanwhile "a file that was there for a while" "echo 'namespace both' >$dir/blood/both/more.blood" "rm $dir/blood/both/more.blood"
+meanwhile "a package that was another for a while" "echo c >$dir/packages/abc/x.blood" "echo b >$dir/packages/abc/x.blood"
+echo a >"$dir/list"
+export BLOOD_ORDER=$dir/list
+changed "a list again" 0
+meanwhile "a file that a variable names" "echo b >$dir/list" "echo a >$dir/list"
+unset BLOOD_ORDER
+changed "and without it" 0
+# others WHAT AFTER: another run, which keeps no notes, writes its old program in the place of ours.
+others() {
+    cp "$bin/one" "$dir/one.old"
+    sed -i.old "s/$from/$to/" "$word" && rm "$word.old"
+    echo "$2" >"$dir/after"
+    ../scripts/blood-build --quick >"$dir/out" 2>&1 || { bad=1; cat "$dir/out"; }
+    rm "$dir/after"
+    ../scripts/blood-build --quick >"$dir/out" 2>&1 || { bad=1; cat "$dir/out"; }
+    if [ "$("$bin/one")" = "one $to" ]; then echo "ok: $1"; else bad=1; echo "FAILED: $1: $("$bin/one")"; cat "$dir/out"; fi
+}
+from=later to=other
+others "another's program, there before ours is" "case \"\$*\" in *' one.main '*'/one'*) cp $dir/one.old $bin/one ;; esac"
+from=other to=later
+others "    and there after ours" "case \"\$*\" in *' two.main '*) for i in \$(seq 100); do [ \"\$($bin/one)\" != 'one later' ] || break; sleep 0.1; done; cp $dir/one.old $bin/one ;; esac"
+rm "$dir/path/blood"
+changed "the real Blood again" 0
+# macOS asks its stat, not find.
+if find . -maxdepth 0 -printf '' 2>/dev/null; then
+    printf '#!/bin/sh\ncase "$*" in *%%C@*) "%s" "$@" | sed "s/\\.[0-9]* /.0000000000 /" ;; *) exec "%s" "$@" ;; esac\n' "$(command -v find)" "$(command -v find)" >"$dir/path/find"
+    chmod +x "$dir/path/find"
+    sed -i.old 's/later/later /' "$word" && rm "$word.old"
+    left "a disk that keeps whole seconds" 0
+    left "a disk that keeps whole seconds, again" 0
+    rm "$dir/path/find"
+    sed -i.old 's/later /later/' "$word" && rm "$word.old"
+    changed "and one that does not" 0
+fi
+[ -z "$(ls -d "$bin"/.new.* 2>/dev/null)" ] || { bad=1; echo "FAILED: a folder of a run is left"; }
 # Two at once: whose program is there? Neither notes anything down.
 mkdir "$made.lock" && sleep 100 &
 other=$!

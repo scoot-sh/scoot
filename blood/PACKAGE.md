@@ -129,7 +129,7 @@ start runs last, ending where a window of 64 KB ends (`bench/package/order_list.
   at rest with both lists, and what ran in those that are there for little (`order_rest.py`). `--also` takes that from the log too: these go into
   the last window, and the list remembers them (`#+ NAME`), so that a new trace on another machine leaves them there.
   The night keeps the lists, the maps and the programs of that machine for five days (`blood-order`). For some programs only, in minutes:
-  `gh workflow run blood-nightly.yml --ref BRANCH -f order="scootnotify scootbar"`.
+  `gh workflow run blood-nightly.yml --ref BRANCH -f order="scootnotify scootbar"`. GitHub refuses that until the file is on the default branch.
   `order-age.sh` judges by the lowest round: on GitHub's machines scoot has 1.5 MB more at some starts, with fewer page faults.
 - **No release with old lists:** run `package.sh` and `order-age.sh` before it, on the very commit; both must be content.
 - **Did it help?** `bench/package/order-cost.py RUST_DIR OLD_DIR NEW_DIR ROUNDS SCENE...` plays two builds in turns: memory, page faults,

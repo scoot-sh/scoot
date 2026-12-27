@@ -10,7 +10,7 @@ Blood `dc197ce6b` (0.0.23) and Rust `d82fd926c`, 27 December 2026; how, and all 
 | All tests, built and run from nothing | 302 s | 90 s |
 | The compositor starts | 12.8 ms | 3.53 ms |
 | A letter in a terminal | 188 us | 60.0 us |
-| A screenshot of 3840x2160 with text, asked for in a row | 925 ms | 30 ms |
+| A screenshot of 3840x2160 with text, asked for in a row (+) | 932 ms | 12 ms |
 | The launcher's first picture, by the clock | 2.6 ms | 1.8 ms |
 | The session is locked, by the clock | 12.2 ms | 4.0 ms |
 | Memory of the compositor with a window | 21.6 MB | 12.8 MB |
@@ -19,11 +19,11 @@ Blood `dc197ce6b` (0.0.23) and Rust `d82fd926c`, 27 December 2026; how, and all 
 
 **Where Rust still wins:**
 
-- Building with no change, both set to build fast: 0.087 and 0.093 s, in 11 of 12 rounds.
-- Opening the switcher: 0.81 and 0.99 ms of processor time, in 34 of 40 rounds; again in 33 of 40. The rest that the
-  switcher does is won or level.
-- The lock's first picture on one screen: 13.4 and 13.9 ms, in 41 of 60 rounds. Blood has the session locked and the field on the screen sooner.
-- The size of a screenshot: its file is 1 to 2 % larger.
+- Closing the switcher right after its first opening: 0.13 and 0.16 ms of processor time, in 32 of 40 rounds. To open it and to
+  step in it takes Blood less.
+- The lock asks for the session 0.1 to 0.8 ms later. Blood has the session locked and its first picture there sooner.
+
+Rows with (+) are of `f88b0faed`, built with Blood 0.0.24, and Rust in the same rounds; all others are of the two builds named above.
 
 ## How it was measured
 
@@ -131,7 +131,7 @@ columns of a row, not one row with another. One program's start is played three 
 | Switcher | fresh, KB | 2,819 | 1,250 | 40 of 40 |
 |  | fresh, us | 2,133 | 1,883 | 33 of 40 |
 |  | open, KB | 3,289 | 1,688 | 40 of 40 |
-|  | open, us | 809 | 985 | 6 of 40, **lost** |
+|  | open, us (+) | 618 | 575 | 28 of 40 |
 |  | at rest, KB | 3,143 | 1,438 | 40 of 40 |
 |  | at rest, us | 2,886 | 2,808 | 27 of 40 |
 | Text login | waits, KB | 1,617 | 924 | 36 of 40 |
@@ -297,7 +297,7 @@ Seconds by the clock, medians, both sides of `c0141e22f`, with the whole machine
 
 | After | Rust, for release | Blood, as it ships | Rust, set to build fast | Blood, `--quick` |
 |---|---|---|---|---|
-| no change | 0.10 (0.1) | 0.09 (0.1) | 0.087 (0.09) | 0.093 (0.17) |
+| no change | 0.10 (0.1) | 0.09 (0.1) | 0.084 (0.08) | 0.045 (0.06) |
 | an edit in the bar | 32.3 (32) | 1.2 (1.5) | 1.03 (1.2) | 0.81 (0.9) |
 | an edit in the compositor | 90.4 (90) | 1.3 (2.0) | 4.8 (6.9) | 1.1 (1.6) |
 | an edit in the fade of the compositor, the bar and the wallpaper | 105 (276) | 1.7 (8.3) | 2.9 (7.9) | 1.5 (6.1) |
@@ -307,9 +307,11 @@ Seconds by the clock, medians, both sides of `c0141e22f`, with the whole machine
 The edits of the last two columns are twelve rounds, who begins changing by turns, with the `blood-build` that hashes the programs side by side; the
 others are three (Rust for release, nothing kept) or five.
 
-- **Lost: no change, set to build fast.** Rust took less in 11 of 12 rounds, 6 ms by the clock, and half the processor
-  time. cargo looks at the dates of files, `blood-build` reads what is in them and in the programs. The other four edits are
-  won in 12 of 12.
+- No change, set to build fast, is a series of its own of 45 rounds, all won, in `nix develop .#blood`. cargo looks at the dates of
+  files, `blood-build` reads what is in them and in the programs. It took 0.104 s: the shell's plain `sha256sum` does not use the
+  processor's own instructions, so the shell now has one that does. With the plain one it takes 0.086 s, and cargo 0.084. The other four
+  edits are won in 12 of 12. They are of before `blood-build` looked when each file was last changed, which adds 0.04 s to a build after an edit
+  (0.60 and 0.63 s in the bar, longer in 27 of 40 rounds) and nothing where nothing changed.
 - Blood as it ships beside Rust set to build fast, which is less optimized: the edit in the bar takes 1.2 s and not 1.0, from
   nothing 62 s and not 56. The other edits are quicker there too.
 - Rust set to build fast is `release` with opt-level 2, 256 parts, no LTO, and all that makes an edit quick.
@@ -415,22 +417,23 @@ linker now places new functions itself, and the night says when the lists are du
 
 `bench/lock/lock-start.py`, 60 rounds in turns on three quiet cores; ms by the clock, medians. Both lockers have a pretended
 checker. Blood's is its real one on a pretended PAM (`lock-check`), linked with the shipped list of functions: a process that has to be there before it locks, and its start is
-in the time. Blood is `dc197ce6b` with `--opt s`, Rust `d82fd926c`.
+in the time. Blood is `f88b0faed` (+) with `--opt s`, Rust `d82fd926c`.
 
 | Screens | Point | Rust | Blood | Blood sooner in |
 |---|---|---|---|---|
-| 1 | asks for the lock | 2.79 | 3.39 | 11 of 60, **lost** |
-|  | locked | 12.2 | 4.01 | 60 of 60 |
-|  | the first picture | 13.4 | 13.9 | 19 of 60, **lost** |
-|  | the field is on the screen (`--ready-fd`) | 30.2 | 20.6 | 40 of 60 |
-| 2 | asks for the lock | 2.31 | 2.48 | 18 of 60, **lost** |
-|  | locked | 27.8 | 20.9 | 57 of 60 |
-|  | the first picture | 19.4 | 19.4 | 29 of 60, level |
-|  | the field is on both screens | 28.3 | 25.6 | 44 of 60 |
+| 1 | asks for the lock | 2.08 | 2.25 | 23 of 60, level |
+|  | locked | 11.1 | 2.64 | 60 of 60 |
+|  | the first picture | 11.3 | 8.11 | 55 of 60 |
+|  | the field is on the screen (`--ready-fd`) | 26.1 | 25.1 | 28 of 60, level |
+| 2 | asks for the lock | 1.77 | 1.87 | 18 of 60, **lost** |
+|  | locked | 27.6 | 10.9 | 60 of 60 |
+|  | the first picture | 16.8 | 10.8 | 59 of 60 |
+|  | the field is on both screens | 28.1 | 21.3 | 46 of 60 |
 
-The lost points are 0.2 to 0.6 ms, and nobody sees them: what counts is when the session is locked and when the field shows. An earlier
-series on a busier machine had the first picture won (52 of 60); built again, the code of then is no quicker than that of now, so the load of the machine is the likely reason.
-Each locker is on the compositor of its own language here. In that series, with both on Rust's compositor "locked" is level (30 and 29 of 60), as it
+The lost point is 0.1 ms, and nobody sees it: what counts is when the session is locked and when the field shows. The first picture was
+lost on one screen (19 of 60) until the glow behind the clock was painted in a third of the time. The field shows with a later frame of the
+compositor, so it comes no sooner for that: of 200 rounds against the locker before, on one screen, it was sooner in 109, level.
+Each locker is on the compositor of its own language here. In an earlier series, with both on Rust's compositor "locked" is level (30 and 29 of 60), as it
 waits for the compositor; Blood's first picture is sooner there too (48 and 57 of 60). With `libpam` loaded into both of Blood's
 processes, as only its checker has it when shipped, each row that is won is still won.
 
@@ -483,19 +486,20 @@ and the last step of that use is a screenshot. Beside five connections, at the s
 
 ## Many screenshots in a row
 
-`shots.py`, 200 over one connection, with two terminals full of text; six rounds at each size:
+`shots.py`, 60 over one connection, with two terminals full of text; six rounds at each size, all (+):
 
 | | Rust, 1920x1080 | Blood | Rust, 3840x2160 | Blood |
 |---|---|---|---|---|
-| Until it is there, ms | 233 | 7.3 | 925 | 30 |
-| The slowest of 20, ms | 235 | 7.9 | 968 | 31 |
-| Work for it, ms | 23 | 7.0 | 71 | 30 (5 of 6, level) |
-| Memory before, KB | 27,658 | 20,378 | 76,080 | 67,672 |
-| Memory at most, KB | 65,064 | 37,636 | 210,858 | 133,788 |
-| Memory 2.5 s after, KB | 37,900 | 20,442 | 174,004 | 67,762 |
-| The picture's size, KB (**lost**) | 2,128 | 2,152 | 8,736 | 8,894 |
+| Until it is there, ms | 216 | 3.2 | 932 | 12 |
+| The slowest of 20, ms | 235 | 5.0 | 968 | 15 |
+| Work for it, ms | 21 | 3.2 | 72 | 12 |
+| Memory before, KB | 27,575 | 19,657 | 75,995 | 67,337 |
+| Memory at most, KB | 64,940 | 29,872 | 210,666 | 105,736 |
+| Memory 2.5 s after, KB | 37,819 | 19,819 | 173,670 | 67,593 |
+| The picture's size, KB | 2,128 | 377 | 8,736 | 1,343 |
 
-Blood took less in 6 of 6 where nothing else is said. No request was refused.
+Medians of three series of two rounds. Blood took less in 6 of 6. Letters have few colors, which come back a few pixels later: the
+file says where, which is shorter than the color and sooner written. Before that it was 1 to 2 % larger than Rust's and took 30 ms.
 
 Rust sends a large answer in pieces of what the socket takes, one for each frame (`RUST-BUGS.md`, S61), so most of its time is waiting. Its own `scoot msg screenshot` waits as long.
 

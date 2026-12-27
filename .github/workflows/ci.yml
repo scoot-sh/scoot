@@ -1660,6 +1660,9 @@ jobs:
           BODY: ${{ github.event.pull_request.body }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          # The token is for the fetch alone: no script of the pull request gets it.
+          token=${GH_TOKEN-}
+          unset GH_TOKEN
           if [ "$GITHUB_EVENT_NAME" = merge_group ]; then
             git log -1 --format=%B HEAD | scripts/check-repo-rules --skip-ci-text
           else
@@ -1669,7 +1672,7 @@ jobs:
             # the checkout, which has files already, a partial one.
             commits="$(mktemp -d)"
             git init -q --bare "$commits"
-            git -C "$commits" -c credential.helper='!gh auth git-credential' \
+            GH_TOKEN=$token git -C "$commits" -c credential.helper='!gh auth git-credential' \
               fetch -q --no-tags --filter=tree:0 \
               "$(git remote get-url origin)" "$GITHUB_SHA"
             range="$GITHUB_SHA^1..$GITHUB_SHA^2"

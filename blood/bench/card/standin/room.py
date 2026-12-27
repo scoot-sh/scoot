@@ -152,6 +152,22 @@ class Room:
             todo += children(p)
         return None
 
+    def kept_waiting(self):
+        """For how many seconds the program and the card had work and got no processor, and
+        that with all threads of the windows. Asleep with work to do is not in it."""
+        def waited(p):
+            return sum(int(open(f"/proc/{p}/task/{t}/schedstat").read().split()[1]) for t in os.listdir(f"/proc/{p}/task")) / 1e9
+        todo, windows = [p.pid for p in self.others], 0
+        while todo:
+            p = todo.pop()
+            try:
+                windows += waited(p)
+                todo += [int(x) for t in os.listdir(f"/proc/{p}/task") for x in open(f"/proc/{p}/task/{t}/children").read().split()]
+            except (OSError, IndexError):
+                pass
+        own = waited(self.pid()) + self.machine.behind
+        return own, own + windows
+
     def waits(self):
         """Where each thread of the program is, for one that does not answer."""
         p = self.pid()
