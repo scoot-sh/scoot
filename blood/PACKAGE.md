@@ -9,7 +9,7 @@ How the programs in Blood are built, named, installed and checked. Packages for 
 | A true version, made at build time from Cargo.toml, the tag and the commit | `label.sh`, `scootkit/version.blood` |
 | One package for each of the nine programs, and all under one roof | `nix/blood-apps.nix`: `.#scoot-blood`, `.#scootbar-blood` and so on, `.#scoot-blood-all` |
 | The same names in the overlay and the flake's apps | `nix run .#scoot-blood -- --headless -- foot` |
-| The switch, off by default, for NixOS and home-manager | `programs.scoot.blood.enable`, `nix/modules/blood.nix`; test: `nix/blood-tests.nix` |
+| The switch, on by default, for NixOS and home-manager; off takes the Rust programs | `programs.scoot.blood.enable`, `nix/modules/blood.nix`; test: `nix/blood-tests.nix` |
 | A login in a machine of its own | `nix/blood-vm-test.nix` |
 | CI ("CI", below) and its shell | `.github/workflows/ci.yml`, `.github/workflows/blood-nightly.yml`, `nix develop .#blood-ci` |
 | The compiler, with only the parts of clang that it calls | `nix/blood.nix` |

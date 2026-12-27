@@ -43,31 +43,32 @@ let
     desktop.enable = true;
     greeter.enable = true;
   };
-  on.blood.enable = true;
+  off.blood.enable = false;
   same = a: b: a.outPath == b.outPath;
   own = pkgs.hello;
 
-  rust = nixos greeter;
-  blood = nixos (greeter // on);
+  rust = nixos (greeter // off);
+  blood = nixos greeter;
 in
 assert lib.assertMsg (
-  !(nixos { }).programs.scoot.blood.enable && !(home { }).programs.scoot.blood.enable
-) "the switch must be off until someone turns it on";
+  (nixos { }).programs.scoot.blood.enable && (home { }).programs.scoot.blood.enable
+) "the programs in Blood are the default";
+assert lib.assertMsg (same packages.default packages.scoot-blood) "nix run starts Blood's scoot";
 assert lib.assertMsg (
   same rust.programs.scoot.package packages.scoot
   && same rust.programs.scoot.wallpaper.package packages.scootbg
   && same rust.programs.scootgreet.package packages.scootgreet
-  && same (home { }).programs.scoot.package packages.default
-) "without the switch the programs are Rust's";
+  && same (home off).programs.scoot.package packages.scoot
+) "with the switch off the programs are Rust's";
 assert lib.assertMsg (
   same blood.programs.scoot.package packages.scoot-blood
   && same blood.programs.scoot.wallpaper.package packages.scootbg-blood
   && same blood.programs.scootgreet.package packages.scootgreet-blood
-  && same (home on).programs.scoot.package packages.scoot-blood
-) "with the switch each program is Blood's";
+  && same (home { }).programs.scoot.package packages.scoot-blood
+) "without a word each program is Blood's";
 assert lib.assertMsg (
-  same (nixos (on // { package = own; })).programs.scoot.package own
-  && same (home (on // { package = own; })).programs.scoot.package own
+  same (nixos { package = own; }).programs.scoot.package own
+  && same (home { package = own; }).programs.scoot.package own
 ) "a package that is set by hand is kept";
 assert lib.assertMsg (
   lib.sort lib.lessThan (

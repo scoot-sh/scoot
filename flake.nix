@@ -70,8 +70,8 @@
           version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
         };
       # What the module wrappers below fill the `package` options from: this
-      # flake's Rust builds, and with `programs.scoot.blood.enable` Blood's in
-      # the place of each that has one.
+      # flake's programs in Blood where it has them, and its Rust builds for
+      # the rest, or for all with `programs.scoot.blood.enable = false`.
       builtFor =
         { pkgs, config }:
         let
@@ -80,10 +80,10 @@
             nixpkgs.lib.mapAttrs (name: _: built."${name}-blood" or null) built
           );
         in
-        if config.programs.scoot.blood.enable or false then
-          built // blood // nixpkgs.lib.optionalAttrs (blood ? scoot) { default = blood.scoot; }
+        if config.programs.scoot.blood.enable or true then
+          built // blood
         else
-          built;
+          built // nixpkgs.lib.optionalAttrs (built ? scoot) { default = built.scoot; };
       # The Linux `meta.description` below reads the compositor crate's own
       # metadata (same `readFile`/`fromTOML` shape as `version`), and the
       # client's reads its crate's the same way, so no description can drift
@@ -760,9 +760,10 @@
           # `PATH` via the wrapper above.
         in
         {
-          # `scoot` everywhere: on Linux the compositor, on Darwin the
-          # client-only build (`scoot msg` drives a compositor elsewhere).
-          default = scoot;
+          # On Linux the compositor, written in Blood; `scoot` is the one in
+          # Rust. On Darwin the client-only build (`scoot msg` drives a
+          # compositor elsewhere).
+          default = if pkgs.stdenv.hostPlatform.isLinux then (bloodApps pkgs).packages.scoot else scoot;
           inherit scoot scoot-look;
         }
         // pkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
