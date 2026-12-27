@@ -401,3 +401,28 @@ for s in under(settings.clone(), users) {
 for s in settings {
 >>>>
 
+<<<< scootctl/looks/repository.blood  # git goes on when who asked for it has gone
+    g.watch.tell(git.pid())
+====
+
+>>>>
+
+<<<< scootctl/looks/repository.blood  # another that has the number of a git that ended is ended
+    // Another could have its number from now on.
+    g.watch.tell(0)
+====
+
+>>>>
+
+<<<< scootctl/looks/repository.blood  # who watches does not know that git was stopped
+            git.abort()
+            g.watch.tell(0)
+====
+            git.abort()
+>>>>
+
+<<<< scootctl/looks/repository.blood  # who watches ends git alone and not its helpers, or in dash nothing
+if [ "$last" -gt 0 ] 2>/dev/null; then kill -s KILL -- "-$last" 2>/dev/null; fi
+====
+:
+>>>>

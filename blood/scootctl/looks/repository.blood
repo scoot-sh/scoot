@@ -137,16 +137,56 @@ priv fn check_version(said: str) fails { scootctl.Failed } {
     if a < 2 || a == 2 && b < 32 { fail no("git ${a}.${b} is too old: `scoot look install GIT-URL` needs git 2.32 or later (or clone the repository yourself and install the directory)") }
 }
 
-priv struct Git { bin: str, room: str, env: Vec<str> }
+struct Git { bin: str, room: str, env: Vec<str>, watch: Sentry }
+
+/// What a shell of its own group does for as long as we live: it hears which group of
+/// processes git's is, or 0 for none. When we go, by a signal too, it ends that and removes
+/// the room: git would go on filling the disk with nobody to stop it.
+/// Not `kill -KILL`: dash does not take that with a group.
+const SENTRY: str = r#"last=0
+while read -r group; do last=$group; done
+if [ "$last" -gt 0 ] 2>/dev/null; then kill -s KILL -- "-$last" 2>/dev/null; fi
+rm -rf -- "$1""#
+
+struct Sentry { shell: std.sys.IoChild }
+
+/// Without a shell or a place for one nothing is fetched.
+fn Sentry.over(room: str, does: str) -> Sentry needs { std.sys.Env, std.sys.Process } fails { scootctl.Failed } {
+    let c = std.sys.command("/bin/sh")
+    for a in ["-c", does.clone(), "scoot-look-watch", room.clone()] { std.sys.arg(mut c, a) }
+    std.sys.in_dir(mut c, "/")
+    c.env = .Some(["PATH=${std.sys.Env.var("PATH") ?? ""}"])
+    let how = std.sys.SpawnOptions.piped()
+    how.stdout = .Null
+    how.stderr = .Null
+    // Ctrl-C is for us, not for it.
+    how.own_group = true
+    try { Sentry { shell: std.sys.spawn_io(c, how)? } } catch { std.sys.IoError { kind, .. } => fail no("cannot run `/bin/sh`, which ends git if this is interrupted: ${kind.message()}") }
+}
+
+fn Sentry.tell(mut w: Sentry, group: u32) needs { std.sys.Process } { w.shell.write_all(std.bytes.of_str("${group}\n")) catch { std.sys.IoError { .. } => () } }
+
+/// As when we go, and it is done.
+fn Sentry.end(move w: Sentry) needs { std.sys.Process } {
+    w.shell.close_stdin()
+    let _ = try { w.shell.wait()?; true } catch { std.sys.IoError { .. } => false }
+}
 
 pub fn cloned(bin: str, url: str) -> Parcel needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.os.Libc } fails { scootctl.Failed } {
     let room = scratch("clone")?
     defer { let _ = std.sys.Fs.remove_tree(room) ?? () }
+    let watch = Sentry.over(room, SENTRY)?
     let env: Vec<str> = ["GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_ALLOW_PROTOCOL=https:ssh", "GIT_SSH_COMMAND=${LINK_WAY}"]
     for name in PASSED.split(" ") { if std.sys.Env.var(name) is .Some(value) { env.push("${name}=${value}") } }
-    let g = Git { bin: bin.clone(), room: room.clone(), env }
+    let g = Git { bin: bin.clone(), room: room.clone(), env, watch }
+    let got = try g.fetch(url)
+    g.watch.end()
+    match got { .Ok(p) => move p, .Err(e) => fail e }
+}
+
+fn Git.fetch(mut g: Git, url: str) -> Parcel needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { scootctl.Failed } {
     check_version(std.text.from_utf8_lossy(g.run(["--version"], READ, 4096)?))?
-    let repo = std.path.join(room, "repo")
+    let repo = std.path.join(g.room, "repo")
     let _ = g.run(["clone", "--quiet", "--bare", "--depth", "1", "--single-branch", "--no-tags", "--no-recurse-submodules", "--template=", "--", url.clone(), repo.clone()], CLONE, 4096)?
     let at = "--git-dir=${repo}"
     let listing = try { g.run([at.clone(), "ls-tree", "-r", "-z", "-l", "--full-tree", "HEAD"], READ, MOST_LISTING)? } catch { scootctl.Failed { why } => fail no(if why == TOO_MUCH { "refused: more than ${MOST_FILES} files: a look is look.toml plus a few images, fonts and apps/ leaves" } else if why.contains("Not a valid object name") { "${why} (an empty repository has no look to install)" } else { why }) }
@@ -171,7 +211,7 @@ priv fn guard(mut c: std.sys.Command) {
 }
 
 /// Runs git until it ends, its time is up, or it has filled its room.
-priv fn Git.run(g: Git, args: Vec<str>, seconds: u64, most: u64) -> Vec<u8> needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { scootctl.Failed } {
+fn Git.run(mut g: Git, args: Vec<str>, seconds: u64, most: u64) -> Vec<u8> needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { scootctl.Failed } {
     let c = std.sys.command(g.bin)
     if args[0] != "--version" { guard(mut c) }
     for a in args { std.sys.arg(mut c, a) }
@@ -184,6 +224,7 @@ priv fn Git.run(g: Git, args: Vec<str>, seconds: u64, most: u64) -> Vec<u8> need
     // Its own helpers go with it.
     how.own_group = true
     let git = try { std.sys.spawn_io(c, how)? } catch { std.sys.IoError { kind, .. } => fail no("cannot run `${g.bin}`: ${kind.message()}") }
+    g.watch.tell(git.pid())
     let until = std.sys.Clock.now() + seconds * 1_000_000_000
     let out = std.bytes.Bytes.new()
     let wrong = ""
@@ -195,11 +236,14 @@ priv fn Git.run(g: Git, args: Vec<str>, seconds: u64, most: u64) -> Vec<u8> need
         else if too_large(g.room) { wrong = "refused: the repository is larger than ${MOST_CLONED} bytes and was stopped" }
         if wrong != "" {
             git.abort()
+            g.watch.tell(0)
             fail no(wrong)
         }
         if !more { break }
     }
     let status = try { git.wait()? } catch { std.sys.IoError { kind, .. } => fail no("cannot wait on git: ${kind.message()}") }
+    // Another could have its number from now on.
+    g.watch.tell(0)
     let (ok, end) = ended(status)
     if ok { return out.view_of().to_vec() }
     let why = git_said(std.sys.Fs.read(said) ?? [])

@@ -422,3 +422,45 @@ test "of a session's log only the end is read, however long it is" {
         }?
     }
 }
+
+@target(os: "linux")
+test "whoever watches ends git and removes the room when we go, but no group that git left" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("watch") { dir =>
+        for left in [false, true] {
+            let room = "${dir}/room"
+            std.sys.Fs.make_dir_all("${room}/half")?
+            // It leads its own group, as git does.
+            let git = scootkit.proc.start(["sleep", "20"], [], false)?
+            let w = Sentry.over(room, SENTRY)?
+            w.tell(git.pid.to_u32())
+            if left { w.tell(0) }
+            let before = std.sys.Fs.exists(room) ?? false
+            w.end()
+            assert before && !std.sys.Fs.exists(room)?
+            // WNOHANG where it is to be there still.
+            let status: [u8; 4] = [0; 4]
+            let ended = scootkit.sys.Sys.waitpid(git.pid, mut status, if left { 1 } else { 0 })?
+            if left {
+                let _ = scootkit.sys.Sys.kill(git.pid, 9)?
+                let _ = scootkit.sys.Sys.waitpid(git.pid, mut status, 0)?
+            }
+            assert ended == (if left { 0 } else { git.pid }) && status[0] == 9
+        }
+    }? }
+}
+
+test "whoever watches knows of git from its start to its end" {
+    provide { std.sys.Host, Setting } { std.r#test.with_temp_dir("watch") { dir =>
+        for (does, seconds) in [("true", 20u64), ("exec sleep 20", 0)] {
+            std.sys.Fs.write("${dir}/git", std.bytes.of_str("#!/bin/sh\necho $$$$ > pid\n${does}\n"))?
+            let _ = Setting.chmod(cname("${dir}/git"), 0o755)?
+            // It writes down what it hears.
+            let g = Git { bin: "${dir}/git", room: dir.clone(), env: ["PATH=${std.sys.Env.var("PATH") ?? ""}"], watch: Sentry.over("${dir}/heard", "cat > \"$$1\"")? }
+            let _ = try g.run(["x"], seconds, 4096)
+            g.watch.end()
+            let heard = std.sys.Fs.read_text("${dir}/heard")?.split("\n")
+            assert heard.len() == 3 && (std.num.parse_i64(heard[0]) ?? 0) > 1 && heard[1] == "0" && heard[2] == ""
+            if seconds > 0 { assert std.sys.Fs.read_text("${dir}/pid")? == "${heard[0]}\n" }
+        }
+    }? }
+}
