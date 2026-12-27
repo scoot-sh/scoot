@@ -1,5 +1,6 @@
 /* A pretended PAM. The made-up password picks what its "modules" do. */
 #include <malloc.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -39,6 +40,9 @@ int pam_start(const char *service, const char *user, const struct conv *conv, vo
 
 static int authenticate(void *h, int flags) {
   if (h != &now || flags != 1) fake_broken++;
+  /* A reader that has gone ends what a module starts, and not the checker. */
+  raise(SIGPIPE);
+  if (system("kill -13 $$") != SIGPIPE) fake_broken++;
   int code = ask(1, "Password: ");
   if (code) return code;
   if (!strcmp(now.got, "twice")) { if (ask(1, "Again: ") || strcmp(now.got, "twice")) fake_broken++; return 0; }
