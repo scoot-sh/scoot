@@ -54,6 +54,7 @@ test "the first picture is in both buffers, so that the next needs only what cha
         // The compositor still shows the first when a button changes.
         let shown = b.screens[0].places[0].module
         b.screens[0].changed(shown)
+        b.screens[0].drawn = .None
         b.draw_all()?
         assert b.screens[0].buffers[1].busy && !b.screens[0].dirty && pixels(files[1]) == first
         b.link.wire.flush()?

@@ -24,3 +24,15 @@ if !step.rect.both(r.solid).is_empty() { r.solid = Rect {} }
 ====
 if step.rect == r.solid { r.solid = Rect {} }
 >>>>
+
+<<<< scootbar/surfaces.blood  # every change is drawn and told
+        if b.screens[n].held(now) is .Some(at) {
+====
+        if b.screens[n].held(now) is .Some(at) && at == 0 {
+>>>>
+
+<<<< scootbar/surfaces.blood  # the last of many changes waits for another
+    if next is .Some(at) { b.waits.wake(.Frame, at) } else { b.waits.still(.Frame) }
+====
+    if next is .Some(_) || next is .None { b.waits.still(.Frame) }
+>>>>

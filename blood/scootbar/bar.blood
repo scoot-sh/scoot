@@ -147,7 +147,7 @@ fn Bar.hear(mut b: Bar, who: scootbar.modules.Source, how: u32) needs { std.sys.
         .Fade => b.fade()
         .Titles => if b.pace.armed { b.pace.rang() }
         // Nothing but to look, which every turn does.
-        .Pops | .Stalled => {}
+        .Pops | .Frame | .Stalled => {}
         .Client(id) => if b.server.find(id) is .Some(i) { b.serve(i) }
         .Door => b.server.accept()
         .Disk => b.hear_disks()

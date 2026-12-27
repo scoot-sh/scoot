@@ -111,15 +111,22 @@ pub fn Bar.follow_wish(mut b: Bar) needs { std.os.Libc, scootkit.sys.Sys } {
     }
 }
 
-/// Redraws each output that changed and has a buffer free. One without
-/// stays marked, and its buffer's release brings the loop back here.
+/// Redraws each output that changed and has a buffer free, once a frame. One without
+/// stays marked, and its buffer's release brings the loop back here; an alarm does for
+/// one that was drawn just now. A change after a rest is drawn at once.
 pub fn Bar.draw_all(mut b: Bar) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, std.sys.Env, std.sys.Fs } fails { Stopped, scootkit.wire.Lost } {
-    for n in 0..b.screens.len() { if b.screens[n].dirty && b.screens[n].width > 0 { b.draw(n)? } }
+    let next: Option<u64> = .None
+    let now = std.sys.Clock.now()
+    for n in 0..b.screens.len() {
+        if !b.screens[n].dirty || b.screens[n].width <= 0 { continue }
+        if b.screens[n].held(now) is .Some(at) { next = .Some(std.num.min(next ?? at, at)) } else { b.draw(n, now)? }
+    }
+    if next is .Some(at) { b.waits.wake(.Frame, at) } else { b.waits.still(.Frame) }
 }
 
 /// Has all that shows be drawn anew, by the letters as they are now.
 pub fn Bar.reletter(mut b: Bar) {
-    for o in mut b.screens { o.now.layout += 1; o.dirty = true }
+    for o in mut b.screens { o.now.layout += 1; o.dirty = true; o.drawn = .None }
     b.pops.undressed = true
 }
 
@@ -186,7 +193,7 @@ priv fn Bar.paint(mut b: Bar, n: u64, slot: u64, span: scootkit.tile.Span) needs
     }
 }
 
-priv fn Bar.draw(mut b: Bar, n: u64) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, std.sys.Env, std.sys.Fs } fails { Stopped, scootkit.wire.Lost } {
+priv fn Bar.draw(mut b: Bar, n: u64, at: u64) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, std.sys.Env, std.sys.Fs } fails { Stopped, scootkit.wire.Lost } {
     b.place(n)
     while b.painter.text.mend() { b.place(n); b.reletter() }
     b.light_up(n)
@@ -249,6 +256,7 @@ priv fn Bar.draw(mut b: Bar, n: u64) needs { std.sys.Clock, std.os.Libc, scootki
     b.screens[n].moved = scootbar.shift.Shift {}
     b.screens[n].seen = now
     b.screens[n].dirty = false
+    b.screens[n].drawn = .Some(at)
     b.tell(n)
 }
 
