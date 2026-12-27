@@ -402,9 +402,11 @@ in
       # and only while no look layer covers the font (the bar-only layer
       # carries its own face, which a default in the file would shadow
       # per key at runtime; see the precedence note up top).
-      programs.scootbar.settings = lib.mkIf (cfg.features != [ ] && !barOnly.active) {
-        bar.font = lib.mkOverride 1600 fallbackFont;
-      };
+      programs.scootbar.settings =
+        lib.mkIf ((cfg.features != [ ] || cfg.package.hasEveryFeature or false) && !barOnly.active)
+          {
+            bar.font = lib.mkOverride 1600 fallbackFont;
+          };
     })
 
     # The bar-only Stylix layer (see `../lib/scootbar-stylix-layer.nix`):
