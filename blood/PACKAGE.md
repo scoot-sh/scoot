@@ -124,6 +124,10 @@ start runs last, ending where a window of 64 KB ends (`bench/package/order_list.
   in its log what ran there and is in no list. Put that in, on any machine that has the maps (`KEEP=DIR` of `order-age.sh`):
   `python3 blood/bench/package/order_list.py --also DIR/plain/scootbar.map scootbar LOG blood/order/scootbar.txt`.
   Then play both (`order-cost.py`): the locker held 128 KB more with what two machines had added, so its list stayed as it was.
+  **In the list is not yet among those that run:** `--also` puts a function behind the neighbor it had on the other machine, and that one may be
+  cold here. 6 of the notifier's from GitHub (`mounts.read` and what drops the old mounts) so came to lie where
+  nothing is in memory at rest. They were put behind `mounts.parse` by hand, which costs nothing. With 10 more it was 64 KB with cards. See where they lie in lld's map: what is
+  in memory at rest are the last windows of the list (6 of the notifier's 16). A new trace may move those that ran in it back.
   `order-age.sh` judges by the lowest round: on GitHub's machines scoot has 1.5 MB more at some starts, with fewer page faults.
 - **No release with old lists:** run `package.sh` and `order-age.sh` before it, on the very commit; both must be content.
 - **Did it help?** `bench/package/order-cost.py RUST_DIR OLD_DIR NEW_DIR ROUNDS SCENE...` plays two builds in turns: memory, page faults,
