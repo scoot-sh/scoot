@@ -75,6 +75,7 @@ uses about a quarter of the CPU time.
 
 ## The smallest build: CPU only
 
+The scoot in Rust can be built smaller.
 `cargo build --release -p scoot --no-default-features` builds the CPU
 renderer alone, with no GPU or X11 code, no libgbm, and no C compiler
 needed. There `--renderer gpu` warns and keeps the CPU renderer, and

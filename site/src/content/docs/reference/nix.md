@@ -51,8 +51,8 @@ programs.scoot.blood.enable = false;
 NixOS and home-manager each have the switch, so set both. A `package` you set
 yourself is kept. The programs in Blood have every module and feature built
 in, so the `features` lists count only for the Rust ones. The packages named `scoot`, `scootbar` and so on, the
-overlay's too, are the Rust ones, as are the downloads and the packages for
-other distributions.
+overlay's too, are the Rust ones. The [downloads](./releases.md) are the ones
+in Blood in every release after v0.9.0.
 
 One thing differs: with a bad config file the bar and the launcher in Blood
 start with their built-in settings and say what is wrong, where the Rust ones

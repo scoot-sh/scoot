@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""The bill of materials of the programs in Blood, as CycloneDX.
+
+    scripts/blood-sbom VERSION [--root DIR] >sbom.json
+
+Compiled into the programs are our own code, Blood's runtime and standard
+library (what those borrow is in `blood/licenses/`), and the packages that
+`blood/package.lock` pins. The libraries they load come from the system (nix/blood-distro.nix names
+them). Exit 1 when the pins say less than that. Stdlib only; tests in
+`scripts/test_blood_sbom.py`.
+"""
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+BLOOD = "https://github.com/anomalyco/blood"
+
+
+def wrong(message):
+    print(f"blood-sbom: {message}", file=sys.stderr)
+    return 1
+
+
+def locked(text):
+    """The packages of a package.lock: one dict of its text fields each."""
+    blocks = re.findall(r"LockedDep \{(.*?)\n    \}", text, re.S)
+    return [dict(re.findall(r'^\s+(\w+): "([^"]*)"$', b, re.M)) for b in blocks]
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("version", help="scoot's version, e.g. 0.10.0")
+    ap.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
+    a = ap.parse_args()
+
+    pin = (a.root / "nix/blood.nix").read_text()
+    blood = re.search(r'^  version = "([^"]+)";', pin, re.M)
+    archives = re.findall(r'host = "(linux-[^"]+)";\s*sha256 = "([0-9a-f]{64})";', pin)
+    if not blood or len(archives) != 2:
+        return wrong("nix/blood.nix does not pin Blood for two kinds of Linux as this script reads it")
+    blood = blood[1]
+    lock = (a.root / "blood/package.lock").read_text()
+    packages = locked(lock)
+    if not packages or len(packages) != lock.count("LockedDep {"):
+        return wrong("blood/package.lock is not written as this script reads it")
+
+    def part(name, version, purl, **more):
+        return {"type": "library", "bom-ref": purl, "name": name, "version": version,
+                "purl": purl, "licenses": [{"license": {"id": "MIT"}}], **more}
+
+    parts = [part("blood", blood, f"pkg:github/anomalyco/blood@v{blood}",
+                  description="Runtime and standard library",
+                  externalReferences=[{
+                      "type": "distribution",
+                      "url": f"{BLOOD}/releases/download/v{blood}/blood-{blood}-{host}.tar.gz",
+                      "hashes": [{"alg": "SHA-256", "content": digest}]}
+                      for host, digest in archives])]
+    for p in packages:
+        missing = {"name", "url", "version", "commit", "hash", "path"} - set(p)
+        kind, _, digest = p.get("hash", "").partition(":")
+        if missing or kind != "blake3" or p["url"] != f"{BLOOD}.git":
+            return wrong(f"package {p.get('name')} is pinned in a way this script does not know")
+        parts.append(part(p["name"], p["version"],
+                          f"pkg:github/anomalyco/blood@{p['commit']}#{p['path']}",
+                          hashes=[{"alg": "BLAKE3", "content": digest}]))
+    parts.sort(key=lambda c: c["bom-ref"])
+
+    # The commit's time, so that the same commit gives the same file.
+    seconds = subprocess.run(["git", "log", "-1", "--format=%ct"], cwd=a.root,
+                             capture_output=True, text=True, check=True).stdout
+    scoot = f"pkg:github/scoot-sh/scoot@v{a.version}"
+    json.dump({
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "version": 1,
+        "metadata": {
+            "timestamp": datetime.fromtimestamp(int(seconds), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "component": {"type": "application", "bom-ref": scoot, "name": "scoot",
+                          "version": a.version, "purl": scoot,
+                          "licenses": [{"license": {"id": "MIT"}}]},
+        },
+        "components": parts,
+        "dependencies": [{"ref": scoot, "dependsOn": [c["bom-ref"] for c in parts]}],
+    }, sys.stdout, indent=2)
+    print()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

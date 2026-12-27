@@ -92,6 +92,14 @@ class World:
         sh("git", "update-ref", "refs/remotes/origin/main", "main",
            cwd=self.root)
 
+    def release_programs(self, word):
+        """What packaging/release-programs says from the next commit on."""
+        d = self.root / "packaging"
+        d.mkdir(exist_ok=True)
+        (d / "release-programs").write_text(word + "\n")
+        sh("git", "add", "packaging", cwd=self.root)
+        self.commit(f"chore: release {word}")
+
     def resolve(self, *args, gh_stub=None):
         env = {}
         if gh_stub is not None:
@@ -167,6 +175,104 @@ class ResolveTests(unittest.TestCase):
                         got["assets"])
         # 6 binaries x 2 arches, the tarball, the SBOM, the checksums.
         self.assertEqual(len(got["assets"]), 15, got["assets"])
+
+    def plan(self, w, *args, **kw):
+        r = w.resolve(*args, "--json", **kw)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def test_the_tagged_commit_says_which_programs_it_ships(self):
+        # Before the file was there, all were Rust's; the word at the tag
+        # counts, not the one in the work tree.
+        w = World()
+        w.tag("v0.2.0")
+        w.release_programs("blood")
+        w.set_workspace_version("0.3.0")
+        w.commit("chore: release v0.3.0")
+        w.tag("v0.3.0")
+        w.release_programs("rust")
+        w.set_workspace_version("0.4.0")
+        w.commit("chore: release v0.4.0")
+        w.tag("v0.4.0")
+        w.push_main()
+        got = {t: self.plan(w, t, gh_stub=GH_ABSENT)
+               for t in ("v0.2.0", "v0.3.0", "v0.4.0")}
+        self.assertEqual([p["programs"] for p in got.values()],
+                         ["rust", "blood", "rust"])
+        # Blood's bring the licenses of what is compiled in as a file.
+        self.assertIn("scoot-0.3.0-licenses.txt", got["v0.3.0"]["assets"])
+        self.assertEqual(len(got["v0.3.0"]["assets"]), 16)
+        for t in ("v0.2.0", "v0.4.0"):
+            self.assertEqual(len(got[t]["assets"]), 15)
+            self.assertEqual(got[t]["packages"], [])
+
+    def test_the_binaries_keep_their_names(self):
+        # The installer and whoever else downloads one asks for this name.
+        w = World()
+        w.tag("v0.2.0")
+        w.release_programs("blood")
+        w.set_workspace_version("0.2.1")
+        w.commit("chore: release v0.2.1")
+        w.tag("v0.2.1")
+        w.push_main()
+        rust, blood = (self.plan(w, t, gh_stub=GH_ABSENT)["assets"]
+                       for t in ("v0.2.0", "v0.2.1"))
+        self.assertLessEqual({a.replace("0.2.0", "0.2.1") for a in rust}, set(blood))
+
+    def test_another_word_than_blood_or_rust_refused(self):
+        w = World()
+        w.release_programs("bloood")
+        w.tag("v0.2.0")
+        w.push_main()
+        r = w.resolve("v0.2.0", gh_stub=GH_ABSENT)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("not blood or rust", r.stderr)
+
+    def test_the_packages_are_planned_but_not_released(self):
+        w = World()
+        w.release_programs("blood")
+        w.tag("v0.2.0")
+        w.push_main()
+        got = self.plan(w, "v0.2.0", gh_stub=GH_ABSENT)
+        # Nine packages, four formats, two architectures.
+        self.assertEqual(len(set(got["packages"])), 72)
+        for name in ("scoot_0.2.0-1_arm64.deb", "scootlock-0.2.0-1.x86_64.rpm",
+                     "scoot-look-0.2.0-1.suse.aarch64.rpm",
+                     "scootgreet-0.2.0-1-x86_64.pkg.tar.zst"):
+            self.assertIn(name, got["packages"])
+        self.assertEqual(set(got["packages"]) & set(got["assets"]), set())
+
+    def test_a_rehearsal_needs_no_tag_and_no_main_and_no_github(self):
+        w = World()
+        w.release_programs("blood")
+        head = sh("git", "rev-parse", "HEAD", cwd=w.root).stdout.strip()
+        got = self.plan(w, "--rehearse", gh_stub=GH_BROKEN)
+        self.assertEqual((got["commit"], got["version"], got["programs"]),
+                         (head, "0.2.0", "blood"))
+        self.assertTrue(got["rehearsal"])
+        self.assertFalse(got["complete"])
+        w.tag("v0.2.0")
+        w.push_main()
+        real = self.plan(w, "v0.2.0", gh_stub=GH_ABSENT)
+        self.assertFalse(real["rehearsal"])
+        self.assertEqual(real["assets"], got["assets"])
+
+    def test_a_rehearsal_keeps_the_other_gates(self):
+        w = World()
+        w.set_manifest("scootbar", "0.2.0")
+        w.commit("chore(scootbar): pin its own version")
+        r = w.resolve("--rehearse")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("crates/scootbar/Cargo.toml", r.stderr)
+
+    def test_a_rehearsal_of_a_tag_refused(self):
+        w = World()
+        w.tag("v0.2.0")
+        w.push_main()
+        for args in (("v0.2.0", "--rehearse"), ()):
+            r = w.resolve(*args, gh_stub=GH_ABSENT)
+            self.assertEqual(r.returncode, 2, args)
+            self.assertIn("name a tag, or --rehearse", r.stderr)
 
     def test_bad_tag_shape_refused(self):
         w = World()

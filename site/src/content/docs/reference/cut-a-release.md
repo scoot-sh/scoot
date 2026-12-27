@@ -28,6 +28,27 @@ While it is off, the "Open or update the release PR" job fails with
 "not permitted to create or approve pull requests". Tagging a merged
 release PR does not need it.
 
+## Blood or Rust
+
+[`packaging/release-programs`](https://github.com/scoot-sh/scoot/blob/main/packaging/release-programs)
+holds one word, `blood` or `rust`: whose programs a release ships. The
+workflow reads it at the tagged commit. The names of the files are the same
+either way, so the install script and links keep working.
+
+**To go back to Rust** after a bad release:
+
+1. Change the word to `rust` in a pull request and merge it.
+2. Release the next patch version ([below](#every-release), or [by
+   hand](#tag-a-release-by-hand)). Never reuse the bad version: the install
+   script and package managers offer only a higher one.
+
+Until that is out, make the bad release a draft again. The install script
+then takes the one before it:
+
+```sh
+gh release edit vX.Y.Z --draft
+```
+
 ## Every release
 
 On every push to main, release-plz keeps one PR open titled
@@ -45,18 +66,22 @@ under Unreleased.
    `.SRCINFO`, `Version` plus a `%changelog` entry in the five RPM specs;
    the debs read the workspace version at build time). If one is missing
    or wrong, run the script by hand on the PR branch.
-3. Tidy the changelog section if needed.
+3. Tidy the changelog section if needed. release-plz reads only commits
+   that touch `crates/`: it opens no PR for a change to `blood/` alone and
+   lists none, so write those under Unreleased yourself, and [tag by
+   hand](#tag-a-release-by-hand) when there is nothing else.
 4. Approve the PR's held `pull_request` runs ("Approve workflows to run"
    on the PR). This is when CI first runs on the release PR: release-plz
    dispatches nothing, because the branch moves on every push to main.
    Until `ci-ok` finishes green the PR cannot enter the merge queue; it
    is the one required check, so read the packaging and release lint
    results too before merging. The
-   distro packaging builds (`deb.yml`, `rpm.yml`, `arch.yml`) don't run
-   on their own, because nothing publishes those packages yet; to check
-   the packaging, run them on the PR's `release-plz-…` branch
-   (`gh workflow run deb.yml --ref <branch>`, likewise the others).
-5. Merge. release-plz pushes `vX.Y.Z` and dispatches the release workflow.
+   builds of the Rust packages (`deb.yml`, `rpm.yml`, `arch.yml`) don't
+   run on their own; a release of Blood needs none of them.
+5. Check that the last night run is green
+   (`gh run list --workflow blood-nightly.yml`), and [rehearse](#rehearse-a-release)
+   the release on the PR's `release-plz-…` branch.
+6. Merge. release-plz pushes `vX.Y.Z` and dispatches the release workflow.
 
 ## Tag a release by hand
 
@@ -79,28 +104,42 @@ or that is not on main. The push starts the release workflow.
 
 1. Resolve the tag (`scripts/release-resolve`): the `vX.Y.Z` shape, the
    workspace version at the tagged commit, every crate inheriting it, on
-   main. A release that is already complete is a green no-op.
-2. Stage the vendored tarball and the SBOM once.
-3. Build `scoot`, `scootbg`, `scootbar`, `scootlaunch` and `scootnotify` as
-   portable glibc binaries for `x86_64-linux` and `aarch64-linux`, with
-   `cargo --locked --offline` in a Debian 12 container (glibc floor 2.36),
-   and check that every binary starts on the bare base. `scootctl` is a
-   library inside `scoot msg` and ships no binary.
+   main, `blood` or `rust`. A release that is already complete is a green
+   no-op.
+2. Stage the vendored tarball, the SBOM and the licenses once.
+3. Build `scoot`, `scootbg`, `scootbar`, `scootlaunch`, `scootnotify` and
+   `scoot-globalshortcuts-portal` as portable glibc binaries for
+   `x86_64-linux` and `aarch64-linux` (glibc floor 2.36), and check that
+   every binary starts on a bare Debian 12. In Blood, Nix builds them and
+   the `.deb`, `.rpm` and `.pkg.tar.zst` packages, which are then put over
+   the Rust ones, used and removed in clean containers; the packages stay
+   with the run and are not published. In Rust, `cargo --locked --offline`
+   builds them in a Debian 12 container.
 4. Assemble `SHA256SUMS`, attest every file with keyless build provenance,
    take the version's `CHANGELOG.md` section as the release notes
    (`scripts/release-notes`), and publish the GitHub Release.
 5. Verify: download the release's own assets, check each against
-   `SHA256SUMS` and its attestation, and run each binary on bare Ubuntu and
-   Debian containers.
+   `SHA256SUMS` and its attestation, run each binary on bare Ubuntu and
+   Debian containers, and install and remove the release there with
+   `install.sh`.
 
 Verify a download yourself with the `--signer-workflow` pin on the
 [releases](./releases.md) page.
 
+## Rehearse a release
+
+Builds and verifies any branch as if it were released, with no tag, no
+release and no attestation. The files it would publish are the run's
+`release-files` artifact, kept for seven days:
+
+```sh
+gh workflow run release.yml --ref <branch> -f rehearse=true
+```
+
 ## Dry-run a tag
 
-Dispatch the workflow with dry-run on (the default) against a tag that
-exists on main. It runs every step up to publishing, prints what it would
-publish and stops, with no release and no attestation:
+The same for a tag that exists on main. Dry-run is the default; it creates
+no release and no attestation, and verifies the files it built:
 
 ```sh
 gh workflow run release --ref main -f tag=vX.Y.Z -f dry_run=true
@@ -190,7 +229,9 @@ lock diff and merge once they are green.
 ## Pins to bump over time
 
 Release creation and provenance need no signing key and no environment
-approval. A human bumps two pins: the distro base
-(`debian:bookworm-slim`, which sets the glibc floor) and the Rust
-toolchain in `.github/workflows/release.yml`, which must stay new enough to
-compile the tree. The workflow asserts both on every run.
+approval. For Blood, a human bumps the compiler (`scripts/update-blood`) and
+the Debian 12 files that set the glibc floor
+(`nix/blood-portable-cc.nix`). For Rust, the distro base
+(`debian:bookworm-slim`) and the toolchain in
+`.github/workflows/release.yml`, which must stay new enough to compile the
+tree. The workflow asserts the floor on every run.

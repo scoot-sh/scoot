@@ -1,6 +1,11 @@
 # scoot RPM packages: the spec files for scoot, scootbg, scootbar,
 # scootlaunch and scootnotify (https://linear.app/yackey-labs/issue/YAC-825).
 #
+# RUST ONLY: these packages hold the programs in Rust. What a release builds,
+# puts over these and removes again is Blood's (nix/blood-distro.nix, in
+# release.yml and ci.yml). Run this before going back to packages of the
+# programs in Rust; it proves nothing about Blood's.
+#
 # WHAT IT DOES: stages the vendored-sources tarball with
 # scripts/vendor-release.sh, builds every spec under `packaging/rpm/`
 # with `rpmbuild -ba` in a Fedora 43 and an openSUSE Tumbleweed container,

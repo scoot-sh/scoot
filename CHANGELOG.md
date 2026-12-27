@@ -17,6 +17,21 @@ release, entries were dated.
 
 ## Unreleased
 
+### The release downloads are the programs written in Blood
+
+scoot, scootbg, scootbar, scootlaunch, scootnotify and
+scoot-globalshortcuts-portal in a release are now the ones written in
+[Blood](https://github.com/anomalyco/blood), for x86_64 and aarch64, under
+the same file names. The install script updates to them in place.
+
+- Settings, commands and key bindings are unchanged. With a bad config file
+  the bar and the launcher now start with their built-in settings and say what
+  is wrong, where they refused to start before.
+- The bar and the notification daemon now need `libxkbcommon`; scoot no
+  longer needs pixman. The install script names what is missing.
+- New in a release: `scoot-<version>-licenses.txt`, the licenses of what is
+  compiled into the binaries.
+
 ## [0.9.0](https://github.com/scoot-sh/scoot/compare/v0.8.1...v0.9.0) - 2026-12-21
 
 ### lab,scootbg,scoot,scoot-look,scootctl,scoot-rt,scootnotify

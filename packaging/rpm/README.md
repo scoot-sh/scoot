@@ -1,5 +1,9 @@
 # RPM packages (Fedora and openSUSE)
 
+**These build the programs in Rust: the way back.** What a release builds and
+tries are the packages of the programs in Blood, of the same names, which
+upgrade these in place ([blood/DISTRO.md](../../blood/DISTRO.md)).
+
 Five spec files, one per shipped binary, built from the vendored-sources
 tarball (`scripts/vendor-release.sh`: the tagged tree plus `vendor/`,
 `.cargo/config.toml` and `THIRD-PARTY-LICENSES`, so the build is offline).
