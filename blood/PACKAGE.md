@@ -145,6 +145,7 @@ start runs last, ending where a window of 64 KB ends (`bench/package/order_list.
   Then the job `order-age` on GitHub, and for each program that it finds bad `order_list.py --also MAP NAME LOG LIST` with its log and the map in `blood-order`.
   0.0.23 cut the code into other functions. The compositor's list
   named only 4 that were gone, but 50 were missing in it, and it held 1 MB more than with 0.0.22; traced again, 0.3 MB.
+  With 0.0.24 the locker held 128 KB more at rest with the list of 0.0.23 than with its new one (20 of 20 rounds).
 - **What an old list costs:** nothing breaks. Each function of a start that the list lacks may cost 64 KB: with
   a tenth of the launcher's names taken out, half of the gain was gone.
 - **Names are stable.** Between two versions of the launcher, 2542 of 2737 stayed. Three functions that
