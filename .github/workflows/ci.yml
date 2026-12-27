@@ -1873,7 +1873,7 @@ jobs:
     # Fail open, as above.
     if: ${{ !cancelled() && (needs.changes.outputs.scootbar != 'false' || needs.changes.outputs.nix-flake != 'false') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
 
@@ -1887,6 +1887,14 @@ jobs:
       # the gate only skips `nix fmt` there. Here it must fail a bad file.
       - name: The pre-push gate's nix fmt check fails an unformatted file
         run: python3 scripts/test_pre_push.py -v -k nix_file_fails PlantedViolations
+
+      # The modules install the programs in Blood, whose compiler runs in
+      # bubblewrap, which Ubuntu 24.04 refuses.
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
 
       - name: nix flake check
         run: nix flake check -L
