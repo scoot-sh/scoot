@@ -14,7 +14,7 @@ priv layer Systemd: Helpers needs { std.sys.Fs } {
     fn choose(program: str, args: Vec<str>, told: Vec<(str, str)>, input: str) -> Result<Ran, Unrun> { .Err(Unrun.Endless) }
     fn leave(program: str, args: Vec<str>) -> Option<str> { .None }
     fn signal(pid: u64, number: i32) -> Option<str> { .None }
-    fn running(name: str) -> Vec<u64> { [] }
+    fn running(name: str) -> Result<Vec<u64>, str> { .Ok([]) }
 }
 
 /// What systemd was told since it was last asked for.

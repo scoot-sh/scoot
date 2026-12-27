@@ -94,7 +94,7 @@ priv fn sweep_ended(home: str, begins: str) needs { std.sys.Fs, std.sys.Process 
         if !e.name.starts_with(begins) { continue }
         let parts = e.name.split("-")
         let pid: u64 = std.text.parse_u64(parts[parts.len() - 1]) catch { _ => continue }
-        if pid != std.sys.Process.pid().to_u64() && is_there("/proc/${pid}") { continue }
+        if pid != std.sys.Process.pid().to_u64() && is_running(pid) { continue }
         let path = std.path.join(home, e.name)
         let fd = std.sys.Fs.open(path, .ReadNonBlockNoFollow) catch { std.sys.IoError { .. } => continue }
         if locked(fd) { let _ = std.sys.Fs.remove_tree(path) ?? () }
@@ -119,11 +119,31 @@ priv fn named_files(t: scoot_look.Sheet) -> Vec<str> {
     out
 }
 
+/// Writes the files of a look where there are none yet.
+priv fn write_all_in(folder: str, files: Vec<scoot_look.File>) needs { std.sys.Fs } fails { scootctl.Failed } {
+    for f in files { try { scoot_look.write_early(std.path.join(folder, f.name), f.bytes)? } catch { std.sys.IoError { kind, .. } => {
+        if taken_by(folder, files, f.name) is .Some(other) { fail no("refused: ${other} and ${f.name} are one name on this disk: rename one of them") }
+        fail no("cannot stage ${f.name}: ${kind.message()}")
+    } } }
+}
+
+/// The file written before that this disk finds under `name` too, as a Mac's does when only
+/// the case of a letter differs.
+priv fn taken_by(folder: str, files: Vec<scoot_look.File>, name: str) -> Option<str> needs { std.sys.Fs } {
+    let there = std.sys.Fs.lstat(std.path.join(folder, name)) catch { std.sys.IoError { .. } => return .None }
+    for f in files {
+        if f.name == name { return .None }
+        let other = std.sys.Fs.lstat(std.path.join(folder, f.name)) catch { std.sys.IoError { .. } => continue }
+        if other.file_id() == there.file_id() { return .Some(f.name.clone()) }
+    }
+    .None
+}
+
 /// Has the look whole in `stage`, checks it as it will be, and moves it home.
 priv fn settle_in(files: Vec<scoot_look.File>, t: scoot_look.Sheet, stage: str, c: scoot_look.Catalog, trust: bool, mut done: Landed) needs { std.sys.Fs, std.sys.Env, std.sys.Dns, std.os.Libc, Helpers } fails { scootctl.Failed } {
     let folder = std.path.join(stage, done.name)
     try { for part in ["fonts", "apps"] { std.sys.Fs.make_dir_all(std.path.join(folder, part))? } } catch { std.sys.IoError { kind, .. } => fail no("cannot stage the install: ${kind.message()}") }
-    for f in files { try { std.sys.Fs.write(std.path.join(folder, f.name), f.bytes.clone())? } catch { std.sys.IoError { kind, .. } => fail no("cannot stage ${f.name}: ${kind.message()}") } }
+    write_all_in(folder, files)?
     // Now, so that wearing it never waits for the web.
     if t.text("wallpaper", "image") is .Some(image) && image.starts_with("https://") {
         done.fetched = .Some(try { fetched(image, t.text("wallpaper", "sha256") ?? "")? } catch { scootctl.Failed { why } => fail no("refused: wallpaper ${image}: ${why}") })

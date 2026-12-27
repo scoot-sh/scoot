@@ -8,9 +8,10 @@ pub extern service Wire {
 }
 
 /// A write to a compositor that is gone is an error, not a signal; and no
-/// write waits here, but in `poll`, which knows the deadline.
-const MSG_NOSIGNAL: i32 = 0x4000
-const MSG_DONTWAIT: i32 = 0x40
+/// write waits here, but in `poll`, which knows the deadline: MSG_NOSIGNAL and
+/// MSG_DONTWAIT. On macOS no flag does either: whoever uses this ignores SIGPIPE,
+/// and the socket itself is one that never waits.
+const HOW: i32 = if std.os.target() is .Linux { 0x4040 } else { 0 }
 
 /// More than the picture of any screen takes.
 pub const MAX_LINE: u64 = 1 << 30
@@ -30,10 +31,11 @@ pub struct Client {
 pub fn os_error(code: i32) -> str { "${std.os.Errno.message(std.os.Errno { code })} (os error ${code})" }
 
 pub fn Client.connect(path: [u8], deadline: Option<u64>) -> Client needs { std.os.Libc } fails { Lost } {
-    // The room a socket's address has, with the NUL at its end.
-    if path.len() >= 108 { fail Lost { why: "path must be shorter than SUN_LEN" } }
+    // The room a socket's address has, but for the NUL at its end.
+    if path.len() > std.os.UNIX_PATH_MAX { fail Lost { why: "path must be shorter than SUN_LEN" } }
     let name = try { std.text.from_utf8_slice(path)? } catch { std.Malformed { .. } => fail Lost { why: "the socket's path is not UTF-8" } }
     let fd = try { std.os.unix_connect(name)? } catch { std.os.Errno { code } => fail Lost { why: os_error(code) } }
+    if !(std.os.target() is .Linux) { std.os.set_nonblocking(fd) ?? () }
     Client { fd, lines: common.lines.Lines.new(MAX_LINE), deadline }
 }
 
@@ -66,7 +68,7 @@ pub fn Client.send_bytes(mut c: Client, line: [u8]) needs { Wire, std.os.Libc, s
     let at: u64 = 0
     while at < line.len() {
         let code: i32 = try {
-            at += Wire.send(c.fd.borrow().raw_fd(), line[at..], MSG_NOSIGNAL | MSG_DONTWAIT)?.to_u64()
+            at += Wire.send(c.fd.borrow().raw_fd(), line[at..], HOW)?.to_u64()
             0
         } catch { std.os.Errno { code } => code }
         if code == std.os.EAGAIN {
@@ -110,9 +112,18 @@ priv fn Client.await_line(mut c: Client) -> Option<common.lines.Span> needs { st
 
 /// Reads some more; false at the end.
 priv fn Client.fill(mut c: Client) -> bool needs { std.os.Libc, std.sys.Clock } fails { Lost } {
-    let chunk: [u8; 65_536] = [0; 65_536]
+    if std.os.target() is .Linux {
+        let chunk: [u8; 65_536] = [0; 65_536]
+        return c.fill_by(mut chunk)?
+    }
+    // A socket of macOS never holds more than this, and what a stack once held stays in memory.
+    let chunk: [u8; 8192] = [0; 8192]
+    c.fill_by(mut chunk)?
+}
+
+priv fn Client.fill_by(mut c: Client, mut chunk: [u8]) -> bool needs { std.os.Libc, std.sys.Clock } fails { Lost } {
     loop {
-        if c.deadline is .Some(_) { c.wait(1)? }
+        if !(std.os.target() is .Linux) || c.deadline is .Some(_) { c.wait(1)? }
         let got: u64 = try { c.fd.read(mut chunk)? } catch {
             std.os.Errno { code } => {
                 if code == std.os.EINTR || code == std.os.EAGAIN { continue }

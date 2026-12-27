@@ -1,0 +1,371 @@
+#!/usr/bin/env python3
+"""The release PR: what the next version is, the PR that proposes it, and the
+tag once it is merged. Run by .github/workflows/release-pr.yml on every push to
+main; docs/versioning.md has the rules.
+
+    scripts/release-pr plan                 # the version and its changelog
+    scripts/release-pr propose [--dry-run]  # open or update the PR
+    scripts/release-pr tag BEFORE AFTER     # tag a release PR merged in that push
+
+A commit counts when it changes the programs that a release ships, which
+packaging/release-programs names. For blood: blood/ without bench/, licenses/, the
+tests and the documents, the compiler and its settings in nix/, and flake.lock. For
+rust: crates/ and the workspace's Cargo files. For both: packaging/release-programs.
+Its type says how: feat, fix, perf, refactor and unknown ones are listed; test, ci,
+build, chore, docs and style are not, unless they break something: "!" after the type,
+or a line that begins with "BREAKING CHANGE:", also in the list of a squashed commit.
+A change and its revert since the last release cancel each other, if git's own
+revert of the change does the same to the programs. If not, both are listed. The
+revert of a released change is listed under that change's scope.
+Below 1.0 a breaking change raises the minor and anything else the patch; from
+1.0 on it is SemVer. With nothing to list there is no release.
+
+plan changes nothing. propose --dry-run writes the version, the changelog and
+the lockfiles into the work tree and stops there. propose and tag need gh, its
+token in GH_TOKEN, and GITHUB_REPOSITORY.
+
+A commit made by hand on the PR's branch is never thrown away: propose then
+leaves the PR as it is and says so. Close the PR to have it made anew. Otherwise a
+PR with nothing left to release is closed, and its text says why.
+Stdlib only; tests in scripts/test_release_pr.py.
+"""
+
+import argparse
+import base64
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+URL = "https://github.com/scoot-sh/scoot"
+BRANCH = "release-next"
+BOT = ("github-actions[bot]", "41898282+github-actions[bot]@users.noreply.github.com")
+TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+SUBJECT = re.compile(r"^(\w+)(?:\(([^()]*)\))?(!)?: +(.+)$")
+KINDS = {"feat": "added", "fix": "fixed", "perf": "performance", "refactor": "changed"}
+UNLISTED = {"test", "ci", "build", "chore", "docs", "style"}
+BREAKING = re.compile(rf"(?m)^[ \t]*(?:[*-] +)?(?:BREAKING[ -]CHANGE:|(?:{'|'.join([*KINDS, *UNLISTED])})(?:\([^()\n]*\))?!: )")
+REVERT = re.compile(r'^(Revert|Reapply) "(.+)"(?: \(#\d+\))?$')
+UNRELEASED = "## Unreleased\n"
+# How often, and how many seconds apart, GitHub is asked for a new commit's pull request.
+ASKED, APART = 6, float(os.environ.get("RELEASE_PR_APART", "10"))
+
+BODY = """## Release v{version}
+
+Merging this PR is the release: `release-pr.yml` then pushes the `v{version}` tag
+and `release.yml` builds and publishes every program at that version.
+
+The version follows the commits since {last} ([versioning]({url}/blob/main/docs/versioning.md)).
+To release another one, change `version` under `[workspace.package]` in `Cargo.toml` and
+the heading in `CHANGELOG.md`, and run `scripts/sync-packaging-versions` and
+`scripts/sync-fuzz-locks`. Do that last: from the first commit by hand on, this
+PR is no longer updated. Close it to have it made anew.
+
+CI starts when you press "Approve workflows to run". The steps are on the site's
+[cut a release](https://www.scoot.sh/reference/cut-a-release/) page.
+
+### Changes
+
+{changes}
+"""
+
+
+def script(name):
+    """A neighbouring script as a module."""
+    module = name.replace("-", "_")
+    loader = importlib.machinery.SourceFileLoader(module, str(HERE / name))
+    made = importlib.util.module_from_spec(importlib.util.spec_from_loader(module, loader))
+    loader.exec_module(made)
+    return made
+
+
+versions = script("workspace-version")
+locks = script("sync-fuzz-locks")
+
+
+class Stop(Exception):
+    """Something is not as it must be; its text says what."""
+
+
+def run(*command, **more):
+    r = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, **more)
+    if r.returncode != 0:
+        raise Stop(f"{command[0]} {command[1]}: {r.stderr.strip() or r.stdout.strip()}")
+    return r.stdout
+
+
+def git(*args, **more):
+    return run("git", *args, **more)
+
+
+def notice(text, kind="notice"):
+    print(f"::{kind} title=Release PR::{text}")
+
+
+def counts(path, programs):
+    """Whether the released programs are made from this file."""
+    if path == "packaging/release-programs":
+        return True
+    if programs == "rust":
+        return path.startswith("crates/") or path in ("Cargo.toml", "Cargo.lock")
+    if path.startswith("blood/"):
+        return not (path.startswith(("blood/bench/", "blood/licenses/")) or path.endswith((".md", "_tests.blood")))
+    return path in ("nix/blood.nix", "nix/blood-apps.nix", "nix/blood-portable-cc.nix", "flake.lock")
+
+
+def undone(subject, body, commit, before, programs):
+    """Which of the commits BEFORE (hash: subject) this one takes back whole, or None."""
+    named = re.findall(r"(?m)^This reverts commit ([0-9a-f]{7,40})\b", body)
+    pulls = re.findall(r"(?m)^Reverts (?:[\w.-]+/[\w.-]+)?#(\d+)\b", body)
+    inner = REVERT.match(subject)
+    # What git calls the revert of a revert.
+    whose = inner and (inner[2] if inner[1] == "Revert" else f'Revert "{inner[2]}"')
+    # The same change can have come twice: the latest is the one taken back.
+    for other, its in reversed(before.items()):
+        if not (any(other.startswith(n) for n in named) or any(its.endswith(f"(#{n})") for n in pulls) or whose == its):
+            continue
+        if not any(counts(p, programs) for p in beyond_revert(commit, other)):
+            return other
+    return None
+
+
+def beyond_revert(commit, other):
+    """The files that COMMIT leaves otherwise than a plain `git revert` of OTHER in its place."""
+    # A conflict (1) still gives a tree, with the marks in the file: another one than anybody commits.
+    r = subprocess.run(["git", "merge-tree", "--write-tree", "--name-only", "--no-messages", f"--merge-base={other}", f"{commit}^", f"{other}^"],
+                       cwd=ROOT, capture_output=True, text=True)
+    if r.returncode not in (0, 1):
+        raise Stop(f"git merge-tree: {r.stderr.strip()}")
+    return git("diff-tree", "--name-only", "--no-renames", "-r", "-z", r.stdout.split("\n")[0], commit).split("\0")
+
+
+def last_release():
+    tags = [t for t in git("tag", "--list", "v*", "--merged", "HEAD").split() if TAG.match(t)]
+    if not tags:
+        raise Stop("no vX.Y.Z tag on this branch: the first release is tagged by hand")
+    return max(tags, key=numbers)
+
+
+def numbers(tag):
+    return tuple(int(n) for n in TAG.match(tag).groups())
+
+
+def changes(since):
+    """What to list, oldest first: (scope, kind, breaking, text) of each commit."""
+    named = ROOT / "packaging/release-programs"
+    programs = named.read_text().strip() if named.exists() else "rust"
+    commits, said, gone, found = git("rev-list", "--reverse", "--no-merges", f"{since}..HEAD").split(), {}, set(), []
+    for commit in commits:
+        said[commit] = git("show", "-s", "--format=%s%n%b", commit).partition("\n")[::2]
+    # Newest first: a revert that was itself reverted takes nothing back.
+    for n in range(len(commits) - 1, -1, -1):
+        if commits[n] not in gone and (other := undone(*said[commits[n]], commits[n], {c: said[c][0] for c in commits[:n] if c not in gone}, programs)):
+            gone |= {commits[n], other}
+    for commit in commits:
+        paths = git("diff-tree", "--root", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", commit).split("\0")
+        if commit in gone or not any(counts(p, programs) for p in paths):
+            continue
+        subject, body = said[commit]
+        inner = REVERT.match(subject)
+        m = SUBJECT.match(inner[2] if inner else subject)
+        kind, scope, mark, text = m.groups() if m else ("", None, None, subject)
+        if inner and m and inner[1] == "Revert":
+            # Whoever got used to a breaking change is broken once more.
+            kind, text = "refactor", f"revert \"{text}\"" + subject[inner.end(2) + 1:]
+        breaking = bool(mark) or bool(BREAKING.search(body))
+        if kind.lower() in UNLISTED and not breaking:
+            continue
+        text = re.sub(r"\(#(\d+)\)", lambda n: f"([#{n[1]}]({URL}/pull/{n[1]}))", text.strip())
+        found.append((scope or "general", KINDS.get(kind.lower(), "other"), breaking, text))
+    return found
+
+
+def after(version, found):
+    major, minor, patch = version
+    breaking = any(c[2] for c in found)
+    if major and breaking:
+        return major + 1, 0, 0
+    if breaking or major and any(c[1] == "added" for c in found):
+        return major, minor + 1, 0
+    return major, minor, patch + 1
+
+
+def listed(found):
+    parts = []
+    for scope in sorted({c[0] for c in found}):
+        lines = [f"- {kind}: {'[**breaking**] ' if breaking else ''}{text}"
+                 for s, kind, breaking, text in found if s == scope]
+        parts.append(f"### {scope}\n\n" + "\n".join(lines))
+    return "\n\n".join(parts)
+
+
+def plan():
+    """(last tag, next version, changelog), the last two None when there is nothing
+    to release; None while a release waits for its tag."""
+    last = last_release()
+    now = versions.workspace_version(ROOT)
+    if f"v{now}" != last:
+        notice(f"the version is {now} and the last tag {last}: a release waits for its tag, so none is proposed", "warning")
+        return None
+    found = changes(last)
+    if not found:
+        notice(f"no program has changed since {last}")
+        return last, None, None
+    return last, ".".join(map(str, after(numbers(last), found))), listed(found)
+
+
+def change(name, old, new):
+    file = ROOT / name
+    text = file.read_text()
+    if text.count(old) != 1:
+        raise Stop(f"{name} has {old.strip()!r} {text.count(old)} times, not once")
+    file.write_text(text.replace(old, new))
+
+
+def write(last, version, changelog):
+    """The version and its changelog, into the work tree."""
+    manifest = (ROOT / "Cargo.toml").read_text()
+    (ROOT / "Cargo.toml").write_text(versions.with_version(manifest, version))
+    lock = ROOT / "Cargo.lock"
+    if lock.exists():
+        lock.write_text(locks.synced(lock.read_text(), locks.crate_names(ROOT), version))
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    change("CHANGELOG.md", UNRELEASED,
+           f"{UNRELEASED}\n## [{version}]({URL}/compare/{last}...v{version}) - {today}\n\n{changelog}\n")
+    for name in ("sync-fuzz-locks", "sync-packaging-versions"):
+        run(str(HERE / name), "--root", str(ROOT))
+
+
+def remote():
+    """Where to fetch and push, and the options that carry the token: never on
+    a command line, where other processes could read it."""
+    url = os.environ.get("RELEASE_PR_REMOTE") or f"https://github.com/{os.environ['GITHUB_REPOSITORY']}"
+    token = base64.b64encode(f"x-access-token:{os.environ.get('GH_TOKEN', '')}".encode()).decode()
+    return url, {**os.environ, "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+                 "GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {token}"}
+
+
+def propose(dry_run):
+    if git("status", "--porcelain", "--untracked-files=no").strip():
+        raise Stop("the work tree has changes")
+    planned = plan()
+    if not planned:
+        return
+    last, version, changelog = planned
+    title = f"chore: release v{version}"
+    if dry_run:
+        if version:
+            write(*planned)
+            print(title)
+        return
+    repo = ["--repo", os.environ["GITHUB_REPOSITORY"]]
+    # A fork's branch can have this name too.
+    ours = [p["number"] for p in json.loads(run("gh", "pr", "list", *repo, "--head", BRANCH, "--base", "main", "--state", "open",
+                                                "--json", "number,isCrossRepository")) if not p["isCrossRepository"]]
+    url, env = remote()
+    if ours:
+        git("fetch", "--quiet", url, f"refs/heads/{BRANCH}", env=env)
+        by_hand = set(git("log", "--format=%ae%n%ce", "HEAD..FETCH_HEAD").split("\n")) - {"", BOT[1]}
+        if by_hand:
+            notice(f"#{ours[0]} has commits made by hand, so it stays as it is: what has been merged since is not in it. "
+                   "Close it to have it made anew", "warning")
+            return
+    if not version:
+        for number in ours:
+            run("gh", "api", "-X", "PATCH", f"repos/{repo[1]}/pulls/{number}", "-f", "state=closed", "-f", "body="
+                f"Closed by `release-pr.yml`: every change this release was for has been taken back, so since {last} no program "
+                "has changed. The next change to one opens a new release PR.")
+            notice(f"#{number} is closed: nothing is left to release since {last}")
+        return
+    main = git("rev-parse", "HEAD").strip()
+    write(*planned)
+    git("-c", f"user.name={BOT[0]}", "-c", f"user.email={BOT[1]}", "-c", "commit.gpgsign=false",
+        "commit", "--quiet", "--all", "-m", title)
+    made = git("rev-parse", "HEAD").strip()
+    git("reset", "--quiet", "--hard", main)
+    git("push", "--quiet", "--force", url, f"{made}:refs/heads/{BRANCH}", env=env)
+    text = ["--title", title, "--body", BODY.format(version=version, last=last, url=URL, changes=changelog)]
+    if ours:
+        # Not `gh pr edit`: it asks for the PR's projects, which this token may not read.
+        run("gh", "api", "-X", "PATCH", f"repos/{repo[1]}/pulls/{ours[0]}", "-f", f"title={text[1]}", "-f", f"body={text[3]}")
+        notice(f"#{ours[0]} now proposes v{version}")
+    else:
+        said = run("gh", "pr", "create", *repo, "--base", "main", "--head", BRANCH, "--label", "release", *text)
+        notice(f"{said.strip()} proposes v{version}")
+
+
+def version_at(commit):
+    return versions.version_in(git("show", f"{commit}:Cargo.toml"))
+
+
+def tag(before, after_):
+    """A push can carry several merged PRs, so every commit of it is looked at."""
+    repo = os.environ["GITHUB_REPOSITORY"]
+    for commit in git("rev-list", "--reverse", "--first-parent", f"{before}..{after_}").split():
+        version = version_at(commit)
+        if version == version_at(f"{commit}^"):
+            continue
+        for turn in range(ASKED):
+            # For a commit of a moment ago GitHub may not know it yet.
+            pulls = json.loads(run("gh", "api", f"repos/{repo}/commits/{commit}/pulls"))
+            merged = [p for p in pulls if p["merged_at"]]
+            if merged:
+                break
+            time.sleep(APART if turn < ASKED - 1 else 0)
+        else:
+            raise Stop(f"{commit[:9]} makes the version {version}, and GitHub names no merged pull request for it. "
+                       "If it is the release PR, run this again; otherwise tag it by hand")
+        if not any(p["head"]["ref"] == BRANCH and p["base"]["ref"] == "main"
+                   and (p["head"]["repo"] or {}).get("full_name") == repo for p in merged):
+            notice(f"{commit[:9]} makes the version {version}, but not through the release PR: tag it by hand", "warning")
+            continue
+        name = f"v{version}"
+        url, env = remote()
+        there = git("ls-remote", url, f"refs/tags/{name}", f"refs/tags/{name}^{{}}", env=env).split()[::2]
+        if there and commit not in there:
+            raise Stop(f"{name} is already there, on another commit than {commit[:9]}")
+        if not there:
+            run("gh", "api", f"repos/{repo}/git/refs", "-f", f"ref=refs/tags/{name}", "-f", f"sha={commit}")
+        # GitHub starts nothing for a tag made with this token. A second start
+        # for the same tag finds the release complete and does nothing.
+        run("gh", "workflow", "run", "release.yml", "--repo", repo, "--ref", name, "-f", f"tag={name}", "-f", "dry_run=false")
+        notice(f"{name} is tagged on {commit[:9]}, and release.yml started")
+
+
+def main():
+    global ROOT
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--root", type=Path, default=ROOT)
+    sub = ap.add_subparsers(dest="what", required=True)
+    sub.add_parser("plan")
+    sub.add_parser("propose").add_argument("--dry-run", action="store_true")
+    t = sub.add_parser("tag")
+    t.add_argument("before")
+    t.add_argument("after")
+    a = ap.parse_args()
+    ROOT = a.root.resolve()
+    try:
+        if a.what == "plan":
+            planned = plan()
+            if planned and planned[1]:
+                print(f"{planned[0]} -> v{planned[1]}\n\n{planned[2]}")
+        elif a.what == "propose":
+            propose(a.dry_run)
+        else:
+            tag(a.before, a.after)
+    except (Stop, ValueError) as e:
+        print(f"::error title=Release PR::{e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

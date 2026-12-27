@@ -48,7 +48,9 @@ test "whoever takes a folder for a while first sweeps away what a killed one lef
                 // No process has this number.
                 std.sys.Fs.create_dir("${d}/scoot-look-trial.999999999-1")?
                 let own = scratch("trial")?
-                assert own.starts_with("${d}/scoot-look-trial.") && is_there(own) && std.sys.Fs.list(d)?.len() == 1
+                // Without `/proc` nobody says who still runs: all is left, as by Rust's.
+                let left: u64 = if std.os.target() is .Linux { 1 } else { 2 }
+                assert own.starts_with("${d}/scoot-look-trial.") && is_there(own) && std.sys.Fs.list(d)?.len() == left
             }
         }?
     }

@@ -4,7 +4,7 @@ namespace scoot_look
 /// `json`, which has no spaces, over many lines, two spaces a level. What is
 /// empty stays on its line.
 pub fn pretty(json: [u8]) -> std.bytes.Bytes {
-    let out = std.bytes.Bytes.new()
+    let out = std.bytes.Bytes.with_capacity(json.len() + json.len() / 2)
     let depth: u64 = 0
     let quoted = false
     let i: u64 = 0

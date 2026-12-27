@@ -17,8 +17,10 @@
 # So for what did change this is FOR YOUR DESK ONLY. What you report, merge or ship
 # is `scripts/blood-fresh scripts/blood-test`, which starts from nothing, runs all,
 # and makes the next runs short. scripts/blood-trim keeps the folders small.
+#
+# On a Mac: the tests of what scoot is there, the client. No CI job runs them there.
 set -euo pipefail
-case ${1-} in -h | --help) sed -n '2,20s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
+case ${1-} in -h | --help) sed -n '2,22s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
 half=
 if [ "${1-}" = --half ]; then
     half=${2-}
@@ -41,6 +43,10 @@ pids=()
 # that is only this run's, so what still names it at the end is ended. Without /proc, on
 # a Mac, nothing is found. A socket's path has 107 bytes at most, and Blood's two folders
 # below this one take up to 84 with their numbers, so three letters are all there is room for.
+# A Mac's path has 103, and its TMPDIR is a long one.
+mac=
+[ "$(uname)" != Darwin ] || mac=1
+[ -z "$mac" ] || TMPDIR=/tmp
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/XXX")
 end_left() {
     local left
@@ -78,6 +84,11 @@ first=() second=()
 while read -r f; do
     case ${f#scoot/} in [a-m]*) first+=("$f") ;; *) second+=("$f") ;; esac
 done < <(grep -rlE "$is_test" scoot --include='*.blood' | LC_ALL=C sort)
+# There scoot is its client alone, and the other programs are not to be had.
+if [ -n "$mac" ]; then
+    first=(scoot/args_tests.blood scoot/front_tests.blood scoot/help_tests.blood) second=()
+    bar="" ui="" apps="scootctl scoot-look" kept="scoot-common" rest="scoot-ipc"
+fi
 
 # made_of DIR: a file for each package, with the hash of every file that it and what
 # it uses are made of, and with all else that a test could see change.
@@ -238,7 +249,7 @@ if [ $plain = 1 ] && [ -n "${BLOOD_FRESH-}" ] && [ -d "$out/now" ]; then
 fi
 [ $any = 1 ] || echo "blood-test: no test ran" >&2
 # Nothing else passes unplayed for want of a device; those that a variable asks for: blood/TESTS.md.
-if [ -f scoot/fences_tests.blood ] && [ ! -c /dev/dri/renderD128 ]; then
+if [ -z "$mac" ] && [ -f scoot/fences_tests.blood ] && [ ! -c /dev/dri/renderD128 ]; then
     echo "blood-test: NOT PLAYED: 2 tests of scoot/fences_tests.blood, as there is no GPU at /dev/dri/renderD128. SCOOT_TEST_ALL=1 has them fail" >&2
 fi
 [ -n "${BLOOD_DB-}" ] || "$trim"

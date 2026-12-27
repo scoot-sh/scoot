@@ -1,4 +1,5 @@
-/// Waits for something to be saved in a folder, asleep until then.
+/// Waits for something to be saved in a folder, asleep until then. By inotify, so on
+/// Linux: elsewhere `watch_look` looks at the files again and again.
 namespace looks
 
 pub extern service Notes {
@@ -14,12 +15,14 @@ const FLOOD: u32 = 0x4000
 /// Without waiting, and not for our children.
 const FLAGS: i32 = 0x80800
 
+/// Where there is no inotify it is only the folder, held open.
 pub linear struct Saves { priv fd: std.os.Fd }
 
 @derive(Eq)
 pub enum Said { Nothing, Saved, Gone }
 
 pub fn Saves.of(folder: str) -> Saves needs { Notes, std.os.Libc } fails { std.os.Errno } {
+    if !(std.os.target() is .Linux) { return Saves { fd: std.os.open(folder, std.os.O_RDONLY | std.os.O_CLOEXEC, 0)? } }
     let fd = std.os.from_raw(Notes.inotify_init1(FLAGS)?)
     let name = std.bytes.of_str(folder)
     name.push(0)

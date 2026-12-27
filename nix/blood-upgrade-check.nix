@@ -107,6 +107,24 @@ let
         provides = provided.${format};
       }
     );
+  # A lock from before these, with other PAM rules.
+  older = builtins.toFile "older.json" (
+    builtins.toJSON {
+      name = "scootlock";
+      inherit arch;
+      version = "0.0.1";
+      release = "1";
+      maintainer = "nobody <nobody@localhost>";
+      description = "An older scootlock";
+      contents = [
+        {
+          dst = "/etc/pam.d/scootlock";
+          src = "${builtins.toFile "older.pam" "# the rules of before\n"}";
+          type = "config|noreplace";
+        }
+      ];
+    }
+  );
   tools = lib.makeBinPath [
     bash
     coreutils
@@ -141,6 +159,8 @@ let
         remove() { dpkg --purge "$@"; }
         # What "apt remove" does: the settings and what was gathered stay.
         take_off() { dpkg --remove "$@"; }
+        # Without a person to ask, dpkg wants to know what to do with a file that both changed.
+        renew() { dpkg --force-confold --install "$@"; }
         version() { dpkg-query -W -f '${"$"}{Version}' "$1"; }
         files() { dpkg-query -L "$1"; }
         intact() { [ -z "$(dpkg --verify "$1")" ]; }
@@ -148,9 +168,10 @@ let
       rpm | suse)
         end=.rpm
         rpm() { command rpm --dbpath /var/lib/rpm --define '_pkgverify_level none' "$@"; }
-        add() { rpm --upgrade --oldpackage --replacepkgs "$@" && folders; }
+        add() { rpm --upgrade --oldpackage "$@" && folders; }
         remove() { rpm --erase "$@"; }
         take_off() { remove "$@"; }
+        renew() { add "$@"; }
         version() { rpm -q --qf '%{VERSION}-%{RELEASE}' "$1"; }
         files() { rpm -ql "$1"; }
         # Who owns the greeter's folder is not to be seen here: this root has one user.
@@ -162,6 +183,7 @@ let
         add() { pacman -U "$@" && folders; }
         remove() { pacman -R "$@"; }
         take_off() { remove "$@"; }
+        renew() { add "$@"; }
         version() { pacman -Q "$1" | cut -d' ' -f2; }
         files() { pacman -Qlq "$1" | sed 's,/$,,'; }
         intact() { pacman -Qk "$1"; }
@@ -250,18 +272,22 @@ let
     [ -z "$(named)" ] || wrong "left behind by Rust's: $(named)"
     ours >/tmp/after; cmp -s /tmp/before /tmp/after || wrong "left behind: $(comm -13 /tmp/before /tmp/after | tr '\n' ' ')"
 
+    # Whoever wrote in the lock's PAM rules keeps that, also when a new version brings others.
+    want "an older lock" add /older$end
+    echo '# mine' >>/etc/pam.d/scootlock
+    want "the lock's upgrade" renew $(from "$PACKAGES" scootlock)
+    want "scootlock is Blood's after its upgrade" is_blood scootlock
+    grep -q mine /etc/pam.d/scootlock || wrong "the lock's PAM rules were written over"
+    want "the lock is removed" remove scootlock
+    # The rules of the new version and those of the user, which rpm and pacman lay beside them.
+    rm -f /etc/pam.d/scootlock.{rpmnew,rpmsave,pacnew,pacsave}
+
     # Into an empty system, and out of it.
     rm -f /tmp/units
     want "a first installation" add $(from "$PACKAGES" $seven scootlock scoot-look)
     units 1 0
 
-    # Whoever wrote in the lock's PAM rules keeps that when the package comes again.
-    cp /etc/pam.d/scootlock /tmp/rules
-    echo '# mine' >>/etc/pam.d/scootlock
-    want "the lock again" add $(from "$PACKAGES" scootlock)
-    grep -q mine /etc/pam.d/scootlock || wrong "the lock's PAM rules were written over"
-    cp /tmp/rules /etc/pam.d/scootlock
-    # And what the greeter remembers outlives its package, unless it is purged.
+    # What the greeter remembers outlives its package, unless it is purged.
     echo alice >/var/lib/scootgreet/last
     want "the greeter is taken off" take_off scootgreet
     [ ! -e /usr/bin/scootgreet ] || wrong "the greeter is still there"
@@ -313,6 +339,7 @@ runCommand "scoot-blood-upgrade-${arch}"
         .${arch}
       }\nSigLevel = Never\nLocalFileSigLevel = Never\nDisableSandbox\n' >$root/etc/pacman.conf
       nfpm package --config $4 --packager $2 --target $root/system$3 >/dev/null
+      nfpm package --config ${older} --packager $2 --target $root/older$3 >/dev/null
       bwrap --unshare-user --unshare-pid --uid 0 --gid 0 --cap-add ALL --bind $root / --ro-bind /nix/store /nix/store --proc /proc --dev /dev \
         --clearenv --setenv PATH ${tools}:/usr/bin --setenv HOME / --setenv LC_ALL C \
         --setenv BUILT $BUILT --setenv PACKAGES $PACKAGES --setenv RUST $RUST \

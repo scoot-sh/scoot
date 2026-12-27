@@ -88,6 +88,10 @@ On Debian 13 the sonames resolve to `libinput10`, `libseat1`,
 `--tty` presents through DRM dumb buffers (see
 [Backends](../scoot/backends.md#which-renderer-draws-the-frames)).
 
+The small build is for Rust from source, on machines that never have a GPU:
+less to compile, no C compiler and a smaller file. The scoot in Blood is one
+program for all of them; it needs no GPU library to start.
+
 `scootlaunch` also links `libxkbcommon.so.0` (`libxkbcommon0` on
 Debian, Ubuntu and openSUSE; `libxkbcommon` on Fedora and Arch), plus
 `libm.so.6` from the C library. The loader needs it even for the

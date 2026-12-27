@@ -45,7 +45,7 @@ priv fn absolute(path: str) -> str needs { std.sys.Fs } fails { scootctl.Failed 
     std.path.normalize(if path.starts_with("/") { path.clone() } else { std.path.join(whole_path(".")?, path) })
 }
 
-pub fn desk(a: Ask) -> Desk needs { std.sys.Fs, std.sys.Env } fails { scootctl.Failed } {
+pub fn desk(a: Ask) -> Desk needs { std.sys.Fs, std.sys.Env, Helpers } fails { scootctl.Failed } {
     let store = absolute(store_folder()?)?
     let state = absolute(state_of(a)?)?
     let notes: Vec<str> = []
@@ -214,4 +214,10 @@ pub fn tidy(at: Desk, move keep: Vec<str>, mut r: Report) needs { std.sys.Fs, st
 }
 
 /// Who runs this, by the number the system knows them by.
-pub fn user_id() -> u32 needs { std.sys.Fs } { if status_of("self") is .Some(s) { s.user } else { 0 } }
+pub fn user_id() -> u32 needs { std.sys.Fs, Helpers } {
+    if !(std.os.target() is .Linux) {
+        let said = if Helpers.on_path("id") is .Some(id) && Helpers.run(id, ["-u"], PATIENCE) is .Ok(ran) { ran.out.trim() } else { "" }
+        return (std.text.parse_u64(said) ?? 0).to_u32()
+    }
+    if status_of("self") is .Some(s) { s.user } else { 0 }
+}

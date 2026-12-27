@@ -2,7 +2,8 @@
 """package-plants.py: puts one bug at a time into a copy of what packages and
 checks the programs in Blood, and asks the named test to notice it.
 
-usage: package-plants.py [NAME..]     needs Python 3.11, git and nix; any folder
+usage: package-plants.py [NAME..]     needs Python 3.11, git, cargo and nix; any folder
+       package-plants.py --check      only sees that each bug still has its place
 """
 import os
 import shutil
@@ -10,6 +11,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+import planting
 
 ROOT = Path(__file__).resolve().parents[3]
 CI = ".github/workflows/ci.yml"
@@ -22,14 +25,14 @@ RULES = [sys.executable, "scripts/check-repo-rules"]
 
 PLANTS = [
     # The CI job and what starts it.
-    ("a blood change runs nothing", CI, "test_blood_test.sh)\n                  blood=true ;;",
-     "test_blood_test.sh) ;;", FILTERS),
+    ("a blood change runs nothing", CI, "bloodtest.rules)\n                  blood=true ;;",
+     "bloodtest.rules) ;;", FILTERS),
     ("the compiler's pin does not run blood", CI, "nix/blood.nix | nix/blood-apps.nix |", "nix/blood-apps.nix |", FILTER_TESTS),
     ("blood's documents run the job", CI, "                *.md | docs/* | dev/*) ;;\n", "", FILTER_TESTS),
-    ("a blood change runs the compositor's jobs too", CI, "test_blood_test.sh)\n                  blood=true",
-     "test_blood_test.sh)\n                  scoot=true\n                  blood=true", FILTER_TESTS),
+    ("a blood change runs the compositor's jobs too", CI, "bloodtest.rules)\n                  blood=true",
+     "bloodtest.rules)\n                  scoot=true\n                  blood=true", FILTER_TESTS),
     ("ci-ok does not wait for blood", CI, "      - portal\n      - blood\n", "      - portal\n", RULES),
-    ("the job always runs", CI, "    if: ${{ !cancelled() && needs.changes.outputs.blood != 'false' }}\n", "", RULES),
+    ("the job always runs", CI, "    if: ${{ !cancelled() && needs.changes.outputs.blood != 'false' }}\n    strategy:\n", "    strategy:\n", RULES),
     ("an unknown path leaves blood out", CI, "                  promo=true\n                  blood=true\n",
      "                  promo=true\n", FILTER_TESTS),
     ("the gate is not handed on", CI, '            echo "blood=$blood"\n', "", FILTER_TESTS),
@@ -48,11 +51,17 @@ PLANTS = [
     ("version.blood stays changed", "blood/label.sh", "trap 'cp \"$kept\" \"$file\"; rm", "trap 'rm", LABEL),
     ("a failed build passes", "blood/label.sh", '\n"$@"\n', '\n"$@" || true\n', LABEL),
     # The switch in the modules.
-    ("on by default", "nix/modules/blood.nix", "default = false;", "default = true;", SWITCH),
-    ("the switch does nothing", "flake.nix", "if config.programs.scoot.blood.enable or false then", "if false then", SWITCH),
-    ("scoot itself stays Rust's", "flake.nix", " // nixpkgs.lib.optionalAttrs (blood ? scoot) { default = blood.scoot; }", "", SWITCH),
-    ("it overrules a package set by hand", "flake.nix", "programs.scoot.package = nixpkgs.lib.mkDefault (built.default or null);",
-     "programs.scoot.package = nixpkgs.lib.mkForce (built.default or null);", SWITCH),
+    ("off by default", "nix/modules/blood.nix", "default = true;", "default = false;", SWITCH),
+    ("the switch does nothing", "flake.nix", "if config.programs.scoot.blood.enable or true then", "if true then", SWITCH),
+    ("scoot itself stays Blood's with the switch off", "flake.nix",
+     " // nixpkgs.lib.optionalAttrs (built ? scoot) { default = built.scoot; }", "", SWITCH),
+    ("nix run starts Rust's scoot", "flake.nix", "default = (bloodApps pkgs).packages.scoot;", "default = scoot;", SWITCH),
+    ("home-manager overrules a package set by hand", "flake.nix",
+     "mkDefault (built.default or null);\n              # The look catalog's render binary",
+     "mkForce (built.default or null);\n              # The look catalog's render binary", SWITCH),
+    ("NixOS overrules a package set by hand", "flake.nix",
+     "mkDefault (built.default or null);\n              # The login screen behind",
+     "mkForce (built.default or null);\n              # The login screen behind", SWITCH),
     ("a package under a name no Rust one has", "nix/blood-apps.nix", 'binary = "scoot-look";', 'binary = "scootlook";', SWITCH),
     ("the greeter is left out", "nix/blood-apps.nix", "    scootgreet = {", "    scootgreeter = {", SWITCH),
     # Moving to another release of the compiler.
@@ -65,6 +74,8 @@ PLANTS = [
 
 def main():
     wanted = sys.argv[1:]
+    if wanted == ["--check"]:
+        return planting.check(ROOT, PLANTS)
     plants = [p for p in PLANTS if not wanted or p[0] in wanted]
     strange = set(wanted) - {p[0] for p in PLANTS}
     if strange:
@@ -93,12 +104,12 @@ def main():
                 print("already failing without a bug:", *command)
                 return 2
         for name, path, old, new, command in plants:
-            file = copy / path
-            before = file.read_text()
-            if before.count(old) < 1:
-                print(f"NO PLACE  {name}")
+            if why := planting.misfit(copy, (name, path, old, new, command)):
+                print(f"NO PLACE  {name}: {why}")
                 missed.append(name)
                 continue
+            file = copy / path
+            before = file.read_text()
             file.write_text(before.replace(old, new, 1))
             seen = not passes(command)
             file.write_text(before)
