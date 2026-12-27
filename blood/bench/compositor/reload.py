@@ -16,7 +16,7 @@ if len(sys.argv) < 3 or not sys.argv[1].isdigit(): sys.exit(__doc__)
 ROUNDS = int(sys.argv[1]); WHO = {a.split("=", 1)[0]: os.path.realpath(a.split("=", 1)[1]) for a in sys.argv[2:]}
 for path in WHO.values():
     if not os.access(path, os.X_OK): sys.exit(f"no program: {path}")
-shipped.start(*WHO.values())
+shipped.start(WHO)
 CASES = ("the same", "a gap", "a look")
 WANT = {"the same": [], "a gap": ["layout.gap"], "a look": ["appearance.background_color", "appearance.focus_ring_active_color"]}
 TIMES = 15

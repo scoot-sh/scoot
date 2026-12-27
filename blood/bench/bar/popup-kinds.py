@@ -9,7 +9,7 @@ from popup_scenes import HERE, ITEM, KEEPER, SOUND, WATCHER, Logind, config, ent
 from popup_wifi import air
 
 BARS = dict([("rust", popups.RUST), ("blood", popups.BLOOD)] + [("old", x) for x in popups.ONLY[:1]])
-shipped.start(*BARS.values(), popups.SCOOT, save=popups.DIR + "/kinds.json")
+shipped.start({**BARS, "scoot": popups.SCOOT}, save=popups.DIR + "/kinds.json")
 
 
 def cpu(pid):

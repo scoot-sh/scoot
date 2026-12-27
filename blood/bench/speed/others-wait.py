@@ -14,7 +14,7 @@ for path in WHO.values():
     if not os.access(path, os.X_OK): sys.exit(f"no program: {path}")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hostile")); sys.path.insert(0, sys.path[0] + "/..")
 import shipped, storms, wire
-shipped.start(*WHO.values())
+shipped.start(WHO)
 SCENES = ("layers_plain", "layers_stretched", "layers_turned"); took = []
 
 

@@ -21,10 +21,11 @@ ROUNDS = int(sys.argv[3]) if len(sys.argv) > 3 else 9
 FONT = os.environ.get("FONT") or subprocess.run(["fc-match", "-f", "%{file}", "DejaVu Sans"], capture_output=True, text=True).stdout
 LOOKS = os.path.realpath(os.environ.get("LOOKS", os.path.dirname(os.path.realpath(__file__)) + "/../../../looks"))
 OTHER = {"blood": {"scootgreet": "scoot-greet", "scoot-globalshortcuts-portal": "scoot-portal", "scootlock": "lock-check"}}
-shipped.start(*DIRS.values())
-# The shipped lockers with a stand-in for libpam, where STAND_IN names it (../shipped.py).
-STAND_IN = shipped.stand_in(*(d + "/scootlock" for d in DIRS.values())) if "scootlock" in sys.argv[4:] else None
-if STAND_IN: del OTHER["blood"]["scootlock"]
+shipped.start(DIRS)
+# STAND_IN: the shipped lockers with a stand-in for libpam (../shipped.py). Else each has a pretended checker.
+if os.environ.get("STAND_IN"): del OTHER["blood"]["scootlock"]
+else: OTHER["rust"] = {"scootlock": "lock-probe"}
+guard = shipped.guard
 STARTS, COLD = bool(os.environ.get("STARTS")), bool(os.environ.get("COLD"))
 class Started(Exception): pass
 # A run that is ended from outside must still end what it started.
@@ -196,11 +197,10 @@ def gallery(who):
         s.mark("a look further, ms", 6, 1000); return s.end()
     finally: w.close()
 def lock(who):
-    # Only letters are typed and never sent: no try of a password, no PAM.
-    w = World()
+    # Only letters are typed and never sent: no try of a password.
+    me = program(who, "scootlock"); safe = guard(me); w = World()
     try:
-        p = w.start([program(who, "scootlock"), "--font", FONT], **({"LD_LIBRARY_PATH": os.path.dirname(STAND_IN)} if STAND_IN else {}))
-        s = Watch(w, p, 2, (lambda: shipped.mapped(p.pid, STAND_IN)) if STAND_IN else None)
+        p = w.start([me, "--font", FONT], **shipped.with_(safe)); s = Watch(w, p, 2, (lambda: shipped.mapped(p.pid, safe, me)) if safe else None)
         if "true" not in w.msg("locked"): raise SystemExit("it did not lock: " + open(w.dir + "/log").read()[-500:])
         s.last = cpu(s.p.pid); s.rest()
         for c in "abcdefghijklmnopqrst": w.msg("key", c); time.sleep(.03)

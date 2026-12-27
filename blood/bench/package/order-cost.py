@@ -17,7 +17,9 @@ RUST, OLD, NEW = map(os.path.realpath, sys.argv[1:4]); ROUNDS = int(sys.argv[4])
 file = os.path.dirname(os.path.realpath(__file__)) + "/../speed/speed.py"; speed = {"__file__": file, "__name__": "speed"}
 sys.argv = [file, RUST, NEW, "1"]; exec(compile(open(file).read().partition("ALL = collections")[0], file, "exec"), speed)
 import importlib.util; _s = importlib.util.spec_from_file_location("stuck", os.path.dirname(file) + "/../hostile/stuck-disk.py"); _m = importlib.util.module_from_spec(_s); _s.loader.exec_module(_m); CONN = _m.Conn
-speed["shipped"].start(RUST, OLD, NEW); speed["OTHER"].clear(); speed["DIRS"].update(old=OLD, new=NEW); speed["PICTURES"] = top = tempfile.mkdtemp(prefix="blood-order-cost-")
+shipped = speed["shipped"]; shipped.start({"rust": RUST, "old": OLD, "new": NEW}); speed["OTHER"].clear(); speed["DIRS"].update(old=OLD, new=NEW); speed["PICTURES"] = top = tempfile.mkdtemp(prefix="blood-order-cost-")
+# STAND_IN: the shipped lockers with a stand-in for libpam (../shipped.py). Else they are of order.sh, with a checker that asks no PAM.
+if not os.environ.get("STAND_IN"): speed["guard"] = shipped.made_up
 DRESSED = False
 
 def faults(pid):
@@ -101,10 +103,12 @@ def first(who, name):
             return {"the first answer, ms by the clock": (time.monotonic() - begun) * 1000}
         # What it shows at its start is what it was told in an earlier life.
         if name == "scootbg": p = w.start([me, "daemon"]); time.sleep(.4); w.run(me, "set", "#224466"); p.terminate(); p.wait(5); w.kids.remove(p)
-        tap = Tap(w); begun = time.monotonic(); p = w.start([me, *SHOWS[name]])
+        safe = speed["guard"](me) if name == "scootlock" else None
+        tap = Tap(w); begun = time.monotonic(); p = w.start([me, *SHOWS[name]], **shipped.with_(safe))
         while tap.at is None:
             if time.monotonic() > begun + 9 or p.poll() is not None: sys.exit("%s showed nothing: %s" % (name, open(w.dir + "/log").read()[-600:]))
             time.sleep(.001)
+        if safe: time.sleep(1); shipped.mapped(p.pid, safe, me)
         tap.door.close(); return {"the first picture, ms by the clock": (tap.at - begun) * 1000}
     finally: w.close()
 def control(who):
