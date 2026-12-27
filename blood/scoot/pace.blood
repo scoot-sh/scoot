@@ -60,9 +60,10 @@ pub fn next_beat(now: u64) -> u64 {
 /// The frame begun at `from` is done by `now`. The next is for the next beat; a
 /// slow one leaves out those it missed. The first after a rest was drawn at
 /// once, off the beat, and what answers it soon would cost a frame of its own:
-/// there the next is for the beat that is closest to a whole interval later.
-pub fn Pace.keep_time(mut p: Pace, from: u64, now: u64) {
-    let rested = from >= p.kept.saturating_add(FRAME_NS)
+/// there the next is for the beat that is closest to a whole interval later. Not so
+/// when it only covers the session (`covers`): the lock's own picture is waited for.
+pub fn Pace.keep_time(mut p: Pace, from: u64, now: u64, covers: bool) {
+    let rested = !covers && from >= p.kept.saturating_add(FRAME_NS)
     p.kept = next_beat(now)
     if rested { p.kept = std.num.max(p.kept, beat(from + FRAME_NS + FRAME_NS / 2)) }
     p.next = p.kept

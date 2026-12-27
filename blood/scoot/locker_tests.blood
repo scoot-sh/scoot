@@ -121,6 +121,29 @@ test "the last light goes out once the session is locked, or its locker is gone"
     } } }
 }
 
+/// Says it a second after the last frame and 10 ms after a beat; in how many beats the next frame is due.
+priv fn Room.beats_after(mut r: Room, bytes: Vec<u8>) -> u64 needs { Machine, std.Unsafe, std.sys.Clock.TestControl } {
+    later(1_000_000_000)
+    let now = std.sys.Clock.now()
+    later(scoot.pace.next_beat(now) + 10_000_000 - now)
+    tell(mut r.message, r.guest, bytes, 0, -1)
+    for _ in 0..5 { let _ = r.house.server.turn(mut r.house.turn, r.house.ready) }
+    let (beat, n) = (std.sys.Clock.now(), 0u64)
+    while beat < r.house.server.pace.due() { beat = scoot.pace.next_beat(beat); n += 1 }
+    n
+}
+
+test "after the frame that hides the session the lock's picture waits for one beat, not nearly two" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } { provide { std.sys.Clock.Test } {
+        later(NOON)
+        let r = room("")?
+        assert r.beats_after(locks()) == 1 && r.house.server.world.guard.state is .Closed
+        // Any other frame after a rest.
+        assert r.beats_after(unlocks()) == 2 && !r.house.server.world.guard.is_shut()
+        r.close()
+    } } }
+}
+
 test "behind a lock no program hears of its shortcut, and the key is the locker's" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let r = room("[global_shortcuts]\n\"a:b\" = \"F5\"\n")?
