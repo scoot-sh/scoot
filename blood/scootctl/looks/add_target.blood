@@ -82,7 +82,7 @@ pub fn check_single(all: Vec<Offered>, from: str) needs { std.sys.Fs, std.os.Lib
     let alone = is_there(std.path.join(from, "target.toml"))
     for t in all {
         let folder = if alone { from.clone() } else { std.path.join(from, t.def.name) }
-        for name in ["target.toml", t.def.template] {
+        for name in ["target.toml", t.def.template.clone()] {
             let path = std.path.join(folder, name)
             let _ = try { read_single(path, scoot_look.MAX_FILE)? } catch { scootctl.Failed { why } => fail no("target `${t.def.name}`: cannot read ${path}: ${why}") }
         }

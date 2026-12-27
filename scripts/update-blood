@@ -2,7 +2,7 @@
 # Move this repository to another release of Blood.
 #
 #     scripts/update-blood            # the newest release
-#     scripts/update-blood 0.0.23     # this one
+#     scripts/update-blood 0.0.24     # this one
 #     scripts/update-blood --pin-only [VERSION]
 #
 # Writes the version and the hash of each system's archive into
@@ -89,11 +89,17 @@ nix develop .#blood -c sh -euc '
     blood pkg lock && blood pkg fetch || { [ ! -s "$keep" ] || cp "$keep" package.lock; rm -f "$keep"; exit 1; }
     rm -f "$keep"
     blood check
-    # Two walks over edits: 0.0.22 fails the first and the second.
-    if bash bench/cache-order.sh >/dev/null 2>&1 && python3 bench/cache-edits.py --steps 40 >/dev/null 2>&1; then
-        echo "This release was not seen to take old code for new. Go on testing and shipping with scripts/blood-fresh."
+    # Two walks over edits: 0.0.22 fails the first and the second. They end with 1 when
+    # an answer was old, and otherwise when they could not ask: no python3, no room.
+    order=0 edits=0
+    bash bench/cache-order.sh >/dev/null 2>&1 || order=$?
+    python3 bench/cache-edits.py --steps 40 >/dev/null 2>&1 || edits=$?
+    if [ $order = 1 ] || [ $edits = 1 ]; then
+        echo "This release takes old code for new: believe only scripts/blood-fresh, and say so in blood/README.md."
+    elif [ $order != 0 ] || [ $edits != 0 ]; then
+        echo "Not known whether this release takes old code for new: blood/bench/cache-order.sh ended with $order, cache-edits.py with $edits (127: no python3). Run both by hand."
     else
-        echo "THIS RELEASE TAKES OLD CODE FOR NEW: believe only scripts/blood-fresh, and say so in blood/README.md."
+        echo "This release was not seen to take old code for new. Go on testing and shipping with scripts/blood-fresh."
     fi
 '
 # The packages' hash for `nix build` (nix/blood-apps.nix). Nix tells the right

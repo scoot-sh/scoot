@@ -79,10 +79,13 @@ compared with had no popups. Rust against itself is the control in each comparis
 - `provide { std.sys.Clock.Test }`, not `std.sys.Clock = std.sys.Clock.Test`: since
   0.0.22 only the first lets a test set the clock.
 - **0.0.22 could run old code after an edit** that only swaps two things of a kind, `g(A, B)`
-  for `g(B, A)`, and then reported a pass that should be a failure. 0.0.23 did not in 150
-  edits of 24 kinds (`bench/cache-edits.py`) and in 39 of our own code (`bench/cache-own.py`).
+  for `g(B, A)`, and then reported a pass that should be a failure. 0.0.24 did not in 160
+  edits of 24 kinds (`bench/cache-edits.py`), nor 0.0.23 in 39 of our own code (`bench/cache-own.py`).
   That is no proof, so run what you rely on or ship from nothing:
   `scripts/blood-fresh scripts/blood-test`.
+- **"test verdict cache disabled" and "native link inputs could not be proved"**, at a package that links a library or a C file:
+  since 0.0.24 Blood asks the C compiler (`clang -v --target=...`) before it keeps such a verdict. A wrapper has to answer that
+  and end with 0, as the one in `nix/blood.nix` does; else those tests all run each time.
 - **A store belongs to one checkout.** With the `BLOOD_DB` (or `--db`) of checkout `a`, a command in checkout `b` works on the
   sources of `a` as they are now, writes what it built to where `b` asked, and ends with 0. Only a warning on
   stderr says so; it is not old code. To see it (0.0.23):

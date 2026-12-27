@@ -43,6 +43,7 @@ fn place_default() -> str needs { std.os.Libc, std.sys.Env, std.sys.Fs, scoot.ke
             // Something on the way there is a file.
             .Exists | .NotDir => scoot.server.spoken(std.os.ENOTDIR)
             .Denied => scoot.server.spoken(std.os.EACCES)
+            .NotPermitted => scoot.server.spoken(std.os.EPERM)
             _ => kind.message().clone()
         }
         fail no("could not create the config directory `${folder}`: ${why}")

@@ -4469,7 +4469,7 @@ jobs:
 
       # Only what it downloads. Never what it compiled or which tests passed:
       # Blood 0.0.22 took old code for new after some edits, and then said that a
-      # test passed which should fail. 0.0.23 was not seen to, which is no proof
+      # test passed which should fail. 0.0.24 was not seen to, which is no proof
       # (blood/bench/cache-edits.py). A runner is thrown away, so nothing grows.
       - name: Restore Blood's downloads
         id: blood-pkgs
