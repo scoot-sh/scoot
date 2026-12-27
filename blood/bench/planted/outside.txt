@@ -36,3 +36,30 @@ if step.rect == r.solid { r.solid = Rect {} }
 ====
     if next is .Some(_) || next is .None { b.waits.still(.Frame) }
 >>>>
+
+<<<< scootbg/decode.blood  # what the library does not take is refused
+        .Png => (png_by_rows(d)?, "an interlaced PNG")
+====
+        .Png => (.None, "an interlaced PNG")
+>>>>
+
+<<<< scootbg/large_png.blood  # rows are made of the wrong ones above
+    let up = at - 1 - row
+
+====
+    let up = at - row
+
+>>>>
+
+<<<< scootbg/large_png.blood  # a picture that is not whole is shown
+    if n != h * (row + 1) || px.len() != n { fail broken() }
+====
+    if px.len() != n { fail broken() }
+    if n < h * (row + 1) { let more = h * (row + 1) - n; n += more; let _ = px.write_zeroed_u8(more, { mut _to => more }) }
+>>>>
+
+<<<< scootbg/large_jpeg.blood  # rows below a multiple of four are lost
+    if p.meta.max_v == 2 { p.meta.h = (h + 3) / 4 * 4 }
+====
+    if p.meta.max_v == 2 { p.meta.h = h / 4 * 4 + 4 }
+>>>>

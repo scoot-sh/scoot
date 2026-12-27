@@ -19,6 +19,8 @@ pub enum NoPicture {
     Unreadable { why: str }
     NotAnImage
     TooLarge { w: u32, h: u32 }
+    /// More pixels than are decoded of this kind of file.
+    TooLargeFor { w: u32, h: u32, what: str }
     Corrupt { why: str }
     /// There is no room for so many bytes, which are `what`.
     NoRoom { bytes: u64, what: str }
@@ -38,6 +40,7 @@ pub fn NoPicture.says(e: NoPicture) -> str {
         .Unreadable { why } => "cannot read it: ${why}"
         .NotAnImage => "not an image scootbg reads (PNG, JPEG, GIF or WebP)"
         .TooLarge { w, h } => "image too large: ${w}x${h} is more than the ${MAX_PIXELS} pixels (16384x16384) scootbg decodes"
+        .TooLargeFor { w, h, what } => "image too large: ${w}x${h} is more than the ${image.MAX_RASTER_PIXELS} pixels (8192x8192) scootbg decodes of ${what} (${MAX_PIXELS}, or 16384x16384, of a PNG without interlacing or a baseline JPEG)"
         .Corrupt { why } => "cannot decode it (truncated or corrupt?): ${why}"
         .NoRoom { bytes, what } => "out of memory: cannot allocate ${bytes} bytes${what}"
         .TooLong { from, to } => {
@@ -61,7 +64,7 @@ pub fn Format.name(f: Format) -> str {
     }
 }
 
-priv fn begins(data: [u8], with: [u8]) -> bool { data.len() >= with.len() && data[0..with.len()].eq(with) }
+fn begins(data: [u8], with: [u8]) -> bool { data.len() >= with.len() && data[0..with.len()].eq(with) }
 
 pub fn format_of(data: [u8]) -> Option<Format> {
     if begins(data, b"\x89PNG\r\n\x1a\n") { return .Some(.Png) }
@@ -72,15 +75,15 @@ pub fn format_of(data: [u8]) -> Option<Format> {
 
 /// Bytes read as numbers, the large end first or last; `None` past the end.
 @derive(Copy)
-priv struct Ends { big: bool }
+struct Ends { big: bool }
 
-priv fn Ends.short(e: Ends, d: [u8], at: u64) -> Option<u32> {
+fn Ends.short(e: Ends, d: [u8], at: u64) -> Option<u32> {
     if at + 2 > d.len() { return .None }
     let (a, b) = (d[at].to_u32(), d[at + 1].to_u32())
     .Some(if e.big { a << 8 | b } else { b << 8 | a })
 }
 
-priv fn Ends.long(e: Ends, d: [u8], at: u64) -> Option<u64> {
+fn Ends.long(e: Ends, d: [u8], at: u64) -> Option<u64> {
     if at + 4 > d.len() { return .None }
     let n: u64 = 0
     for i in 0..4 { n = n << 8 | d[at + (if e.big { i } else { 3 - i })].to_u64() }
@@ -180,12 +183,28 @@ pub fn read_bitmap(d: [u8], fill: Color) -> Bitmap fails { Undrawn } {
             .Webp => image.decode_source(d, image.image_source(d, caps)?, caps, .Fancy)?
             _ => image.decode(d, caps)?
         }
-    } catch { e => fail undrawn(e) }
+    } catch {
+        // The library has a limit of its own, whatever we ask for.
+        image.Error.PixelLimit { .. } => image.Image { w: head.w, h: head.h, pixels: read_large(d, f, head)? }
+        e => fail undrawn(e)
+    }
     let image.Image { w, h, pixels } = got
     let b = Bitmap { size: Size { w, h }, lie, px: pixels }
     if f == .Gif { if first_frame(d) is .Some(a) { uncover(mut b.px.view_of_mut(), b.size, a) } }
     if head.has_alpha || f == .Gif || f == .Png { flatten(mut b.px.view_of_mut(), fill) }
     b
+}
+
+/// The pixels of a picture that is too large for the library.
+priv fn read_large(d: [u8], f: Format, head: image.Header) -> Vec<u8> fails { Undrawn } {
+    let (px, what): (Option<Vec<u8>>, str) = match f {
+        .Png => (png_by_rows(d)?, "an interlaced PNG")
+        .Jpeg => (try { jpeg_in_one(d)? } catch { Undrawn { why } => fail Undrawn { why }, e => fail undrawn(e) }, "a JPEG of this kind")
+        .Gif => (.None, "a GIF")
+        .Webp => (.None, "a WebP")
+    }
+    if px is .Some(all) { return all }
+    fail Undrawn { why: .TooLargeFor { w: head.w, h: head.h, what } }
 }
 
 /// Where on its canvas a GIF's first frame lies.
@@ -218,7 +237,7 @@ priv fn uncover(mut px: [u8], s: Size, a: Area) {
     }
 }
 
-priv fn corrupt(move why: str) -> Undrawn { Undrawn { why: .Corrupt { why } } }
+fn corrupt(move why: str) -> Undrawn { Undrawn { why: .Corrupt { why } } }
 
 priv fn undrawn(e: image.Error) -> Undrawn {
     match e {
