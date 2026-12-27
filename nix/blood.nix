@@ -6,7 +6,7 @@
 #
 # What it calls is clang, on LLVM code, once per batch and once to link. Clang
 # as nixpkgs ships it brings 2 GB (static libraries, gcc, Python, tools), so
-# `cc` below is the driver with its two libraries, gcc's start files and ld.
+# `cc` below is the driver with its two libraries, gcc's start files and lld.
 {
   lib,
   stdenv,
@@ -95,6 +95,8 @@ let
         ];
         # Any of these back in would undo the point of this.
         disallowedReferences = [
+          llvmPackages.lld
+          llvmPackages.lld.lib
           clang
           clang.lib
           llvm
@@ -112,11 +114,20 @@ let
             if [ -e $from/$so ]; then cp -L $from/$so $out/lib/$so; fi
           done
         done
+        # It links in a third of GNU ld's time, and what is shipped is linked with it too
+        # (./blood-apps.nix). Around it nixpkgs' own script for ld, which writes the run path.
+        cp -L ${llvmPackages.lld}/bin/lld $out/libexec/ld.lld
+        for so in $(patchelf --print-needed $out/libexec/ld.lld); do
+          if [ ! -e $out/lib/$so ] && [ -e ${llvmPackages.lld.lib}/lib/$so ]; then cp -L ${llvmPackages.lld.lib}/lib/$so $out/lib/$so; fi
+        done
+        substitute ${stdenv.cc.bintools}/bin/ld $out/libexec/ld \
+          --replace-fail ${stdenv.cc.bintools.bintools}/bin/ld $out/libexec/ld.lld
+        chmod +x $out/libexec/ld
         cp ${gcc}/lib/gcc/*/*/crt*.o ${gcc}/lib/gcc/*/*/libgcc*.a $out/gcc/
         # For the C that a package brings along (scootpam/converse.c).
         cp -r ${clang.lib}/lib/clang/$major $out/lib/clang/
         chmod -R u+w $out
-        for f in $out/libexec/clang $out/lib/*.so*; do
+        for f in $out/libexec/clang $out/libexec/ld.lld $out/lib/*.so*; do
           patchelf --set-rpath ${
             lib.makeLibraryPath [
               (placeholder "out")
@@ -127,10 +138,31 @@ let
               libc
             ]
           } $f
-          remove-references-to -t ${clang} -t ${clang.lib} -t ${llvm} -t ${llvm.lib} $f
+          remove-references-to -t ${clang} -t ${clang.lib} -t ${llvm} -t ${llvm.lib} \
+            -t ${llvmPackages.lld} -t ${llvmPackages.lld.lib} $f
         done
         cat > $out/bin/clang <<'END'
         #!${runtimeShell}
+        # Blood asks these two with every link, the second before and after it: 8 ms each. All that
+        # the answers name is fixed here, but for LIBRARY_PATH. What else clang heeds, it answers itself.
+        asked=
+        case "$*" in
+          "-v --target=${stdenv.hostPlatform.config}") asked=version ;;
+          "-### -v --target=${stdenv.hostPlatform.config} -o /dev/null /dev/null") asked=linker ;;
+        esac
+        if [ -n "$asked" ] && [ -e @out@/libexec/$asked ] &&
+          [ -z "$COMPILER_PATH$CCC_OVERRIDE_OPTIONS$CLANG_CONFIG_FILE_SYSTEM_DIR$CLANG_CONFIG_FILE_USER_DIR$CLANG_NO_DEFAULT_CONFIG" ]; then
+          case ":$LIBRARY_PATH:" in
+            ::) dirs= ;;
+            *::* | *[!A-Za-z0-9/:._+-]*) asked= ;;
+            *) dirs="\"-L''${LIBRARY_PATH//:/\" \"-L}\" " ;;
+          esac
+          if [ -n "$asked" ]; then
+            IFS= read -rd "" text < @out@/libexec/$asked
+            printf %s "''${text/@dirs@/$dirs}" >&2
+            exit 0
+          fi
+        fi
         file=
         for word in "$@"; do
           case $word in
@@ -143,12 +175,23 @@ let
         # link, fail, and Blood would keep no verdict of a test that links a library (0.0.24).
         [ -n "$file" ] || exec @out@/libexec/clang "$@"
         exec @out@/libexec/clang -B@out@/gcc -B${libc}/lib -L@out@/gcc -L${lib.getLib gcc}/lib -L${libc}/lib \
-          --ld-path=${stdenv.cc.bintools}/bin/ld \
+          --ld-path=@out@/libexec/ld \
           -Wl,-dynamic-linker=${stdenv.cc.bintools.dynamicLinker} "$@"
         END
         substituteInPlace $out/bin/clang --replace-fail @out@ $out
         chmod +x $out/bin/clang
         $out/bin/clang -v
+        # What clang answers to the two questions above, written down by itself, and compared.
+        ask() { LIBRARY_PATH=$1 $out/bin/clang "''${@:2}" 2>&1; }
+        version=(-v --target=${stdenv.hostPlatform.config})
+        linker=('-###' -v --target=${stdenv.hostPlatform.config} -o /dev/null /dev/null)
+        ask "" "''${version[@]}" > version
+        ask @dirs@ "''${linker[@]}" | sed 's/"-L@dirs@" /@dirs@/' > linker
+        grep -qF @dirs@ linker
+        for dirs in "" /a /a:/b.c/d-1:/a; do ask "$dirs" "''${version[@]}"; ask "$dirs" "''${linker[@]}"; done > by-clang
+        cp version linker $out/libexec/
+        for dirs in "" /a /a:/b.c/d-1:/a; do ask "$dirs" "''${version[@]}"; ask "$dirs" "''${linker[@]}"; done > by-hand
+        cmp by-clang by-hand
         # Its own headers and glibc's, as a package's C asks for them.
         printf '#include <stddef.h>\n#include <stdlib.h>\nint main(void) { return 0; }\n' > probe.c
         $out/bin/clang -c probe.c -o probe.o
@@ -172,8 +215,8 @@ let
            fi ;;
       esac
     done
-    # With an lld in sight Blood links for that one, and `cc` has GNU ld. An lld
-    # from outside would not start in here either, so none is to be seen.
+    # With an lld in sight Blood links with that one, not with the script of `cc`
+    # that writes the run path. An lld from outside would not start in here either.
     IFS=:
     for dir in $PATH /usr/bin /usr/local/bin /usr/lib/llvm-*/bin; do
       for lld in "$dir"/ld.lld*; do
