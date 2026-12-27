@@ -3,10 +3,9 @@
 
     scripts/sync-packaging-versions [--root DIR] [--date STR]
 
-The release PR bumps `[workspace.package] version`, and release-plz
-recreates the PR (a new `release-plz-*` branch) whenever the proposal
-changes, which drops any hand-bumped packaging versions. This rewrites
-them from the workspace version, so the release branch is correct with
+The release PR bumps `[workspace.package] version`, and is made anew on
+every push to main. This rewrites the packaging versions
+from the workspace version, so the release branch is correct with
 zero manual commits:
 
 - every release PKGBUILD under `packaging/arch/` (`scoot`, `scootbg`,
@@ -33,8 +32,8 @@ stale version.
 
 Idempotent: a second run changes nothing (a version already current is
 left alone, an existing changelog entry is not duplicated). Run by
-`release-plz.yml` on the release branch, the same place
-`scripts/sync-fuzz-locks` runs. Prints what changed.
+`scripts/release-pr` for the release PR, as
+`scripts/sync-fuzz-locks` is. Prints what changed.
 
 Stdlib only; tests in `scripts/test_sync_packaging_versions.py`.
 """

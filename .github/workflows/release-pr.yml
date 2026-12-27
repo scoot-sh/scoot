@@ -1,0 +1,78 @@
+# The release PR, and the tag when it is merged. scripts/release-pr does both and
+# says how; docs/versioning.md has the rules. On every push to main:
+#
+# - `propose` opens or updates one pull request with the next version and its
+#   CHANGELOG.md section, from the commits since the last `vX.Y.Z` tag that
+#   changed a program, in Blood or in Rust.
+# - `tag` notices when that pull request was merged, tags the merged commit and
+#   starts release.yml on the tag, which builds and publishes.
+#
+# THE TOKEN is the workflow's own GITHUB_TOKEN; there is no secret to create.
+# GitHub starts no workflow for what that token does, `workflow_dispatch` aside:
+# so the tag job starts release.yml itself, and the pull request's checks wait
+# until a maintainer presses "Approve workflows to run".
+#
+# ONE REPOSITORY SETTING: Settings > Actions > General > Workflow permissions >
+# "Allow GitHub Actions to create and approve pull requests". While it is off,
+# `propose` fails; `tag` does not need it.
+
+name: release PR and tag
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - 'dev/**'
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    name: Tag a merged release PR
+    if: github.repository == 'scoot-sh/scoot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      # The tag.
+      contents: write
+      # Which pull request a commit came from.
+      pull-requests: read
+      # `gh workflow run release.yml`.
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Tag it and start the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: scripts/release-pr tag "$BEFORE" "$AFTER"
+
+  propose:
+    name: Open or update the release PR
+    if: github.repository == 'scoot-sh/scoot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      # The branch of the pull request.
+      contents: write
+      pull-requests: write
+    # One at a time: a second push waits for the first update.
+    concurrency:
+      group: release-pr
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Every tag, and the commits since the last one.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Propose the next release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: scripts/release-pr propose

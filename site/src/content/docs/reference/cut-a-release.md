@@ -5,7 +5,8 @@ description: "Maintainer task: merge the release PR, dry-run, and recover the ta
 
 A release is one tag, `vX.Y.Z`, that releases every binary at the
 repository's one version. You choose the version in a release pull request
-and merge it. release-plz then creates the tag and starts the
+and merge it. The [release PR
+workflow](https://github.com/scoot-sh/scoot/blob/main/.github/workflows/release-pr.yml) then creates the tag and starts the
 [release workflow](https://github.com/scoot-sh/scoot/blob/main/.github/workflows/release.yml),
 which builds and publishes everything. The [versions](./versions.md) page
 and `docs/versioning.md` say what a version means and how bumps are
@@ -13,7 +14,7 @@ proposed.
 
 ## Set up once: let workflows open the release PR
 
-release-plz runs on the workflow's own `GITHUB_TOKEN`; there is no token or
+It runs on the workflow's own `GITHUB_TOKEN`; there is no token or
 secret to create. It needs one repository setting, off by default:
 **Settings > Actions > General > Workflow permissions > Allow GitHub
 Actions to create and approve pull requests.** From a terminal (an admin's
@@ -57,8 +58,8 @@ gh release edit vX.Y.Z --draft
 
 ## Every release
 
-On every push to main, release-plz keeps one PR open titled
-`chore: release vX.Y.Z`. It bumps `[workspace.package] version` and writes
+On every push to main, `scripts/release-pr` keeps one PR open titled
+`chore: release vX.Y.Z`, once a program has changed, in Blood or in Rust. It bumps `[workspace.package] version` and writes
 the version's section in `CHANGELOG.md`: a list generated from the commits
 since the last tag, grouped by component, above the hand notes written
 under Unreleased.
@@ -66,19 +67,17 @@ under Unreleased.
 1. Read the PR. Below 1.0 a breaking change bumps the minor and anything
    else the patch. To release a different version, edit `version` under
    `[workspace.package]` in `Cargo.toml` and the heading in `CHANGELOG.md`
-   on the PR branch, then run `scripts/sync-packaging-versions` there.
-2. Check the two sync commits release-plz pushed: the fuzz lockfiles, then
-   the distro packaging (`pkgver` in the five Arch PKGBUILDs with their
-   `.SRCINFO`, `Version` plus a `%changelog` entry in the five RPM specs;
-   the debs read the workspace version at build time). If one is missing
-   or wrong, run the script by hand on the PR branch.
-3. Tidy the changelog section if needed. release-plz reads only commits
-   that touch `crates/`: it opens no PR for a change to `blood/` alone and
-   lists none, so write those under Unreleased yourself, and [tag by
-   hand](#tag-a-release-by-hand) when there is nothing else.
+   on the PR branch `release-next`, then run
+   `scripts/sync-packaging-versions` and `scripts/sync-fuzz-locks` there.
+2. Tidy the changelog section if needed. A change only to `packaging/`,
+   `resources/`, the flake or the site is not listed and opens no PR: write a
+   note under Unreleased.
+3. Do both last: from your first commit on that branch the PR is no longer
+   updated, and what is merged into main after it is missing from its
+   changelog. Close the PR to have it made anew on the next push.
 4. Approve the PR's held `pull_request` runs ("Approve workflows to run"
-   on the PR). This is when CI first runs on the release PR: release-plz
-   dispatches nothing, because the branch moves on every push to main.
+   on the PR). This is when CI first runs on the release PR: the
+   workflow dispatches nothing, because the branch moves on every push to main.
    Until `ci-ok` finishes green the PR cannot enter the merge queue; it
    is the one required check, so read the packaging and release lint
    results too before merging. The
@@ -86,12 +85,12 @@ under Unreleased.
    run on their own; a release of Blood needs none of them.
 5. Check that the last night run is green
    (`gh run list --workflow blood-nightly.yml`), and [rehearse](#rehearse-a-release)
-   the release on the PR's `release-plz-…` branch.
-6. Merge. release-plz pushes `vX.Y.Z` and dispatches the release workflow.
+   the release on the PR's branch: `--ref release-next`.
+6. Merge. The workflow pushes `vX.Y.Z` and dispatches the release workflow.
 
 ## Tag a release by hand
 
-If release-plz made no tag for a merged release, tag it yourself. The
+If a merged release got no tag, tag it yourself. The
 version's `## [X.Y.Z] - YYYY-MM-DD` heading must already be in
 `CHANGELOG.md` under Unreleased, and the workspace must be at that version:
 
@@ -156,7 +155,7 @@ gh workflow run release --ref main -f tag=vX.Y.Z -f dry_run=true
 ```
 
 `dry_run=false` publishes for real, and only from the tag itself; from a
-branch it is refused. This is what release-plz dispatches, and how you
+branch it is refused. This is what a merged release PR dispatches, and how you
 re-cut after deleting a release:
 
 ```sh
@@ -197,15 +196,15 @@ Neither command touches local tags; run `git tag -d "$TAG"` if you made one.
 
 > **Symptom:** a release PR merged but no release appeared.
 
-Open the `release-plz` workflow's "Tag a merged release PR" job. If it made
-the tag but the dispatch failed, run the `dry_run=false` command above. If
-it made no tag, re-run the job or [tag by hand](#tag-a-release-by-hand).
+Open the "release PR and tag" workflow's "Tag a merged release PR" job and
+re-run it: it makes the tag if it is missing and starts the release. If the
+PR came from another branch than `release-next`, [tag by hand](#tag-a-release-by-hand).
 Either way the release runs once.
 
 > **Symptom:** the release PR exists but CI never ran on it.
 
 Its `pull_request` runs wait for "Approve workflows to run", because
-`GITHUB_TOKEN` opened it, and release-plz dispatches none. Approve them as
+`GITHUB_TOKEN` opened it, and nothing dispatches any. Approve them as
 in step 4.
 
 > **Symptom:** every check is green and auto-merge is on, but the release

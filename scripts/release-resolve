@@ -26,7 +26,7 @@ nothing published -- when:
   `--complete-ok` that is not a refusal but a finished release: the plan
   says `"complete": true`, exit 0, and the workflow skips the build. The
   release workflow passes it, because a maintainer's tag push and
-  release-plz's dispatch can both reach one tag.
+  release-pr.yml's dispatch can both reach one tag.
 
 `--rehearse` plans a release of the commit that is checked out, as if it
 were tagged with the workspace version: no tag, no main line and no GitHub

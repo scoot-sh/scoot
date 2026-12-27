@@ -35,11 +35,11 @@
 # Cachix with the flake on FlakeHub (`.github/workflows/nix-build.yml`).
 #
 # WHO TAGS, AND HOW A RUN STARTS: two paths, one gate.
-# - The release PR. release-plz (`release-plz.yml`) keeps a PR open that
-#   bumps the workspace version and CHANGELOG.md; merging it makes
-#   release-plz create `vX.Y.Z` with GITHUB_TOKEN. A tag made that way
+# - The release PR. `release-pr.yml` (`scripts/release-pr`) keeps a PR open
+#   that bumps the workspace version and CHANGELOG.md; merging it makes it
+#   create `vX.Y.Z` with GITHUB_TOKEN. A tag made that way
 #   starts no `push` run (GitHub starts no workflow for GITHUB_TOKEN
-#   events), so release-plz.yml then dispatches this workflow ON the tag
+#   events), so release-pr.yml then dispatches this workflow ON the tag
 #   (`gh workflow run release.yml --ref vX.Y.Z -f tag=vX.Y.Z -f
 #   dry_run=false`): workflow_dispatch is the documented exception that
 #   always starts a run.
@@ -97,7 +97,7 @@
 # TRIGGERS (the CLAUDE.md rule: no always-run job; docs-only pushes
 # start nothing): tag pushes run the pipeline; `pull_request` runs only
 # the lint job and only when the release tooling changes (this file,
-# release-plz.yml and its config, the release scripts
+# release-pr.yml, the release scripts
 # and the downstream-bump script) or what a release
 # PR changes (Cargo.toml, Cargo.lock, CHANGELOG.md, packaging/); a
 # dispatch with an empty `tag` runs only the lint job (by hand, on a
@@ -129,8 +129,9 @@ on:
   pull_request:
     paths:
       - '.github/workflows/release.yml'
-      - '.github/workflows/release-plz.yml'
-      - 'release-plz.toml'
+      - '.github/workflows/release-pr.yml'
+      - 'scripts/release-pr'
+      - 'scripts/test_release_pr.py'
       # What a release PR changes (the workspace version, the lockfile,
       # the changelog the notes come from, the packaging bump), so the
       # release tooling is checked against it.
@@ -189,7 +190,7 @@ permissions:
 # as complete by nothing: the gates resume them, but do not leave them).
 #
 # One group per TAG, not per ref: the tag push and a dispatch on the same
-# tag (release-plz's path) land in one queue, whichever ref started them.
+# tag (the release PR's path) land in one queue, whichever ref started them.
 # Pull request runs (lint only) keep a group per PR.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || inputs.tag || github.ref_name }}
@@ -211,7 +212,7 @@ jobs:
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
 
       - name: actionlint (pinned through this repo's flake.lock)
-        run: nix shell --inputs-from . nixpkgs#actionlint --command actionlint .github/workflows/release.yml .github/workflows/release-plz.yml
+        run: nix shell --inputs-from . nixpkgs#actionlint --command actionlint .github/workflows/release.yml .github/workflows/release-pr.yml
 
       - name: Release workflow guards (single-path artifacts, no inline context)
         run: |
@@ -273,6 +274,7 @@ jobs:
       - name: release tool tests (release-resolve, workspace-version, release-notes, blood-sbom, packaging sync, bump-downstream)
         run: |
           python3 scripts/test_release_resolve.py
+          python3 scripts/test_release_pr.py
           python3 scripts/test_blood_sbom.py
           python3 scripts/test_sync_packaging_versions.py
           python3 scripts/test_bump_downstream.py
@@ -352,7 +354,7 @@ jobs:
           VERIFY_ONLY_INPUT: ${{ inputs.verify_only }}
         run: |
           # --complete-ok: a release that already holds every asset is not
-          # an error here but a finished job (the tag push and release-plz's
+          # an error here but a finished job (the tag push and release-pr.yml's
           # dispatch can both reach the same tag); the plan says so and the
           # jobs below skip.
           programs=()

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check a pull request's title against the paths it changes.
 
-A squash merge makes the title the commit, and release-plz builds the
+A squash merge makes the title the commit, and scripts/release-pr builds the
 changelog from it, grouped by scope (CLAUDE.md, "Commits and CI"). So:
 
 - Fail when the title is not `type(scope, ...)!: summary` with a type from
@@ -11,10 +11,13 @@ changelog from it, grouped by scope (CLAUDE.md, "Commits and CI"). So:
   directory. A crate touched only by its tests may be left out: files under
   a `tests` directory, `tests.rs`, `*_tests.rs`, and the crate's top-level
   `benches/` and `fuzz/`.
+- The same for a package written in Blood (blood/<dir>/ with a package.blood),
+  whose scope is the folder's name; `blood` stands for all of them. Its tests
+  (`*_tests.blood`) and documents may be left out.
 - Warn, never fail, when an area that is not a crate is missing from the
   scope (nix/ and flake.* -> nix, .github/ -> ci, site/ and docs/ -> docs,
   .claude/ -> claude), and on a scope that is neither a package nor one of
-  nix, ci, docs, deps, claude and lab.
+  nix, ci, docs, deps, claude, lab and blood.
 
 The titles are untrusted input, so they never come from the command line:
 
@@ -38,7 +41,7 @@ import tomllib
 from pathlib import Path
 
 TYPES = ("feat", "fix", "perf", "refactor", "docs", "test", "build", "ci", "chore")
-EXTRA_SCOPES = ("nix", "ci", "docs", "deps", "claude", "lab")
+EXTRA_SCOPES = ("nix", "ci", "docs", "deps", "claude", "lab", "blood")
 TITLE_RE = re.compile(r"(?P<type>[A-Za-z]+)(?:\((?P<scope>[^()]*)\))?!?: \S.*")
 
 # Areas that are not crates: (prefix or exact path, scope). Only warned on.
@@ -65,6 +68,10 @@ def package_names(root):
             name = manifest.parent.name
         names[manifest.parent.name] = name
     return names
+
+
+def blood_packages(root):
+    return {p.parent.name for p in (Path(root) / "blood").glob("*/package.blood")}
 
 
 def is_test_path(inside):
@@ -98,6 +105,7 @@ def check(title, paths, root):
         return errors, warnings
 
     names = package_names(root)
+    blood = blood_packages(root)
     missing_crates, missing_areas = set(), set()
     for path in paths:
         if path.startswith("crates/"):
@@ -109,6 +117,12 @@ def check(title, paths, root):
                 continue
             package = names.get(directory, directory)
             if package not in scopes:
+                missing_crates.add(package)
+            continue
+        if path.startswith("blood/"):
+            package = path.split("/")[1]
+            if (package in blood and not path.endswith(("_tests.blood", ".md"))
+                    and not {package, "blood"} & set(scopes)):
                 missing_crates.add(package)
             continue
         for prefix, area in AREAS:
@@ -124,13 +138,13 @@ def check(title, paths, root):
     if missing_areas:
         listed = ", ".join(f"`{a}`" for a in sorted(missing_areas))
         warnings.append(f"the scope could name {listed} too, for the other areas this PR changes")
-    known = set(names.values()) | set(EXTRA_SCOPES)
+    known = set(names.values()) | blood | set(EXTRA_SCOPES)
     unknown = [s for s in scopes if s not in known]
     if unknown:
         listed = ", ".join(f"`{s}`" for s in unknown)
         verb = "is" if len(unknown) == 1 else "are"
         warnings.append(
-            f"{listed} {verb} neither a package under crates/ nor one of {', '.join(EXTRA_SCOPES)}"
+            f"{listed} {verb} neither a package under crates/ or blood/ nor one of {', '.join(EXTRA_SCOPES)}"
         )
     return errors, warnings
 

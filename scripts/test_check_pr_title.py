@@ -92,6 +92,21 @@ class Check(unittest.TestCase):
         self.assertTrue(errors)
         self.assertIn("gone", errors[0])
 
+    def test_a_package_in_blood_with_changed_code_must_be_named(self):
+        for name in ("scootbar", "scootkit"):
+            (self.root / "blood" / name).mkdir(parents=True)
+            (self.root / "blood" / name / "package.blood").write_text("")
+        paths = ["blood/scootbar/bar.blood", "blood/scootkit/reach.blood"]
+        errors, _ = self.check("fix(scootbar): x", paths)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("`scootkit`", errors[0])
+        self.assertNotIn("`scootbar`", errors[0])
+        for title in ("fix(scootbar,scootkit): x", "fix(blood): x"):
+            self.assertEqual(self.check(title, paths), ([], []), title)
+        quiet = ["blood/scootkit/reach_tests.blood", "blood/scootkit/README.md", "blood/bench/good-programs.sh", "blood/PORT.md"]
+        self.assertEqual(self.check("fix(scootbar): x", [paths[0], *quiet]), ([], []))
+        self.assertTrue(self.check("fix: x", paths)[0])
+
     # A crate touched only by its tests may be left out.
     def test_a_crate_touched_only_by_tests_may_be_left_out(self):
         test_paths = [

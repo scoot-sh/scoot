@@ -37,19 +37,33 @@ def section(text, name):
     return m.group(1) if m else None
 
 
+VERSION = re.compile(r'(?m)^(version\s*=\s*")([^"]+)("\s*(?:#.*)?)$')
+
+
 def workspace_version(root):
     """The `[workspace.package] version`, or raise ValueError."""
-    text = (Path(root) / "Cargo.toml").read_text()
+    return version_in((Path(root) / "Cargo.toml").read_text())
+
+
+def version_in(text):
+    """The same of a manifest's text."""
     body = section(text, "workspace.package")
     if body is None:
         raise ValueError("Cargo.toml has no [workspace.package] table")
-    m = re.search(r'(?m)^version\s*=\s*"([^"]+)"\s*(?:#.*)?$', body)
+    m = VERSION.search(body)
     if not m:
         raise ValueError("[workspace.package] sets no version")
-    version = m.group(1)
+    version = m.group(2)
     if not SEMVER.match(version):
         raise ValueError(f"workspace version {version!r} is not X.Y.Z")
     return version
+
+
+def with_version(text, version):
+    """The manifest's text with another version."""
+    version_in(text)
+    body = section(text, "workspace.package")
+    return text.replace(body, VERSION.sub(lambda m: m[1] + version + m[3], body, count=1), 1)
 
 
 def rolling_prefix(version):
