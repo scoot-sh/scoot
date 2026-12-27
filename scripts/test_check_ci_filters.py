@@ -1937,7 +1937,7 @@ class GreeterVmTest(unittest.TestCase):
             self.assertIn(needle, text)
         flake = (ROOT / "flake.nix").read_text()
         self.assertRegex(flake, r"imports = \[\s+\./nix/modules/nixos\.nix\s+\./nix/modules/blood\.nix\s+\];")
-        self.assertIn("imports = [ ./nix/modules/scootgreet-nixos.nix ];", flake)
+        self.assertRegex(flake, r"imports = \[\s+\./nix/modules/scootgreet-nixos\.nix\s+\./nix/modules/blood\.nix\s+\];")
         seen, todo = set(), [*self.ENTRY.values(), "nix/modules/blood.nix"]
         while todo:
             f = todo.pop()
