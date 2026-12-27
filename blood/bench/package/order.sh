@@ -6,6 +6,8 @@
 # that keeps the programs with lld's maps (100 MB), so that a part can run again. The programs are
 # linked with BLOOD_CC, or clang, and with LLD, or ld.lld. TO=DIR writes the lists there. LISTS=DIR
 # traces nothing: it only builds into BUILT with the lists of that folder, for order-cost.py.
+# What the lists in blood/order have stays in the new ones, as other machines run other functions:
+# HAD= (empty) starts from nothing, for when they have grown much longer than what is traced.
 set -eu
 R=$(realpath "$1"); shift; cd "$(dirname "$0")/../.."
 D=${BUILT:-$(mktemp -d)}; [ -n "${BUILT:-}" ] || trap 'rm -rf "$D"' EXIT; mkdir -p "$D"

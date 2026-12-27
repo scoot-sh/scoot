@@ -16,9 +16,10 @@ left out, which is said. Needs cc, on 64-bit ARM; on x86 nearly all names are th
 the portal's 134). Run it under "unshare -rm": the login and the lock hide their memory from
 their own user, and greet-scenes.sh hides the system's bus. ONLY=NAME,... plays only these
 scenes ("a session" is the usual one), SAVE is a file that keeps what was found, so that several
-short runs make one list, and LOG one for what the scenes say."""
+short runs make one list, LOG one for what the scenes say, and HAD the folder of the former lists,
+blood/order if it is not set; empty: nothing is kept of them (order_list.py)."""
 import json, os, shutil, subprocess, sys, tempfile, time
-from order_list import lay, read, write
+from order_list import lay, listed, read, write
 if len(sys.argv) < 4: sys.exit(__doc__)
 HERE = os.path.dirname(os.path.realpath(__file__)); BENCH = os.path.dirname(HERE); sys.path.insert(1, BENCH + "/bar"); FROM, RUST, OUT = map(os.path.realpath, sys.argv[1:4]); wanted = sys.argv[4:]
 top = tempfile.mkdtemp(prefix="blood-order-"); SAYS = open(os.environ.get("LOG") or top + "/says", "a+")
@@ -133,7 +134,7 @@ try:
     def dressed():
         """All the shell apps on one desktop, in two looks: cards, center, popup, launcher and gallery."""
         lent = [n for n in ("scootctl", "scootbar", "scootbg", "scootlaunch", "scootnotify") if not os.path.exists(top + "/" + n)]
-        for n in lent: os.symlink(FROM + "/" + n, top + "/" + n)
+        for n in lent: os.symlink((FROM if os.path.exists(FROM + "/" + n) else RUST) + "/" + n, top + "/" + n)
         try: script("look/wear-live.sh", RUST, top, speed["LOOKS"], top + "/dressed", WEAR="linen afterglow")
         finally:
             # Or wrap() would write the next program's wrapper through its link, over the program.
@@ -243,7 +244,8 @@ try:
                         if n == name or f in OWN(names[name]): (its if kind == 1 else helped).setdefault(f)
             print("%s: %4d functions more in %3.0f s of %s" % (name, len(its | helped) - had, time.time() - since, what), flush=True)
         if keep: json.dump([list(its), list(helped)], open(keep, "w"))
-        lines = lay(its, helped, *LAID[name], SPARE.get(name, 0))
+        had = os.environ.get("HAD", HERE + "/../../order"); had = had and had + "/" + name + ".txt"
+        lines = lay(its, helped, *LAID[name], SPARE.get(name, 0), listed(had) if had and os.path.exists(had) else ())
         write(OUT + "/" + name + ".txt", lines, FROM + "/" + name + ".map")
         print("%s: %d of %d functions" % (name, len(lines), len(names[name])), flush=True)
         # The next one's desktop has the plain programs.

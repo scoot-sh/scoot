@@ -1,6 +1,12 @@
 """How order.py lays out what it found. By itself, from what SAVE kept, without tracing again:
 
     order_list.py MAP SAVED OUT [SPARE]    writes OUT, a list for blood/link.sh
+    order_list.py --also MAP NAME SAID LIST    puts into LIST what order-age.sh said of NAME in SAID,
+                                               a log of it from any machine
+
+Which functions a start runs differs a little between machines: by the fonts' settings, the icons, the
+time that things take. One that is not listed lies alone among those that never run, and costs 64 KB.
+So a new list keeps what the former one had, and learns from each machine on which it is traced.
 
 The kernel maps 64 KB around each page that is touched. So the functions of the start lie last,
 in as few such windows as they fit in: backwards, helpers first, and the start at the end. Right
@@ -67,24 +73,87 @@ def end_of(lines, start, parts):
     return at
 
 
-def lay(its, helped, start, parts, spare=0):
+# Of the C compiler's library, and only in the programs of some build machines.
+SOME = ("__aarch64_", "init_have_lse_atomics")
+TRAP = "__blood_(trap_|rt_trap$|blame$)|blood_restore_"
+
+
+def listed(file):
+    return [n for n in open(file).read().split("\n") if n and n[0] != "#"]
+
+
+def lacks(lines, other):
+    """What `other` has and these lack, each with the one that it stands behind there ("-": none)."""
+    return [(before, n) for before, n in zip(["-", *other], other) if n not in set(lines)] if other else []
+
+
+def join(lines, more, parts):
+    """These with `more`, as lacks() gives it, where each would stand; without what the code no longer has."""
+    lines = list(lines)
+    first = next((i for i, n in enumerate(lines) if not re.match(TRAP, n)), 0)
+    there, behind, gone = set(lines), {}, {}
+    for before, n in more:
+        before = gone.get(before, before)
+        if n not in parts and not n.startswith(SOME):
+            gone[n] = before
+        elif n not in there and n not in ("_init", "_fini", *C):
+            there.add(n)
+            behind.setdefault(before if before in there and before not in C else "-", []).append(n)
+    out = []
+
+    def put(n):
+        todo = [n]
+        while todo:
+            n = todo.pop()
+            out.append(n)
+            todo += reversed(behind.pop(n, []))
+
+    for i, n in enumerate(lines):
+        if i == first:
+            for cold in behind.pop("-", []):
+                put(cold)
+        put(n)
+    return out
+
+
+def lay(its, helped, start, parts, spare=0, former=()):
     """The list, of what the program itself ran and what its helpers ran, both in the order of
-    their first call. With `spare`, so many more windows of the coldest are left out."""
+    their first call, and of what the `former` list had. With `spare`, so many more windows of the
+    coldest are left out."""
     ran = dict.fromkeys([*its, *helped])
     # The runtime's traps would come between the last function and the nameless ones.
-    traps = sorted(n for n in parts if re.match("__blood_(trap_|rt_trap$|blame$)|blood_restore_", n) and n not in ran)
+    traps = sorted(n for n in parts if re.match(TRAP, n) and n not in ran)
     # _init and _fini have sections of their own, which stay where they are.
     lines = [*traps, *(n for n in reversed(ran) if n not in ("_init", "_fini", *C)), *(n for n in C if n in parts)]
-    over = (end_of(lines, start, parts) + BEHIND) % WINDOW + spare * WINDOW
-    first = len(traps)
+    return cut(join(lines, lacks(lines, former), parts), start, parts, spare)
+
+
+def cut(lines, start, parts, spare=0):
+    """Without so many of the coldest that the last function ends where a window ends."""
+    over = (end_of(lines, start, parts) + BEHIND) % WINDOW
+    # It ends there already, but for the last one that was left out.
+    if WINDOW - over < 8192:
+        over = 0
+    over += spare * WINDOW
+    first = next((i for i, n in enumerate(lines) if not re.match(TRAP, n)), 0)
     left = first
     while left < len(lines) and end_of(lines[first:left], 0, parts) < over:
         left += 1
     # Never what the start runs: a small program is taken as it is.
-    return lines[:first] + lines[left:] if left - first < len(ran) // 2 else lines
+    return lines[:first] + lines[left:] if left - first < (len(lines) - first) // 2 else lines
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 6 and sys.argv[1] == "--also":
+        map, name, said, file = sys.argv[2:]
+        start, _, parts = read(map)
+        old = listed(file)
+        # A log may have the time in front of each line.
+        more = [tuple(w[-2:]) for w in (l.split() for l in open(said)) if w[-4:-2] == ["also", name]]
+        lines = cut(join(old, more, parts), start, parts)
+        write(file, lines, map)
+        print("%s: %d of %d functions are new in it" % (file, len(set(lines) - set(old)), len(more)))
+        sys.exit()
     if len(sys.argv) not in (4, 5):
         sys.exit(__doc__)
     start, _, parts = read(sys.argv[1])
