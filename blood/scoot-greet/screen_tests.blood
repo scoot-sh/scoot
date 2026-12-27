@@ -827,3 +827,21 @@ test "the first picture names the session that will be started, whichever it is 
         }
     }
 }
+
+test "the clock goes by the zone of now, not of when the machine started" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            scootui.pretend.set_zone("${dir}/zone", 0)?
+            provide { std.sys.Env.Overlay(house(dir, "", "")?.set("TZ", ":${dir}/zone")?.set("LC_ALL", "C")?), std.sys.Clock.Test } {
+                let r = up(dir)?
+                r.g.rings(false)
+                let last: i64 = scootui.pretend.minutes(r.g.clock.time)
+                scootui.pretend.set_zone("${dir}/zone", 19_800) ?? ()
+                r.g.rings(false)
+                // A minute may have gone by.
+                assert (scootui.pretend.minutes(r.g.clock.time) - 330 - last).rem_floor(1440) <= 1
+                r.close()
+            }
+        }?
+    }
+}

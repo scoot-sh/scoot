@@ -11,9 +11,13 @@ pub struct Options {
 struct Stopped { code: u8, why: str }
 
 /// The zone of this machine; UTC if it cannot be told.
-pub layer Zone.Here: Zone needs { std.sys.Clock } {
-    fn offset(at: i64) -> i64 { std.sys.Clock.zone_offset(std.time.Timestamp { ns: at * 1_000_000_000 }) catch { _ => 0 } }
+pub layer Zone.Here(home: std.sync.Shared<std.sync.Mutex<zone.Zone>>): Zone needs { std.sys.Fs } {
+    fn offset(at: i64) -> i64 { std.sync.Shared.with_mutex<zone.Zone, i64>(home, { mut z => z.at(at).offset_secs.to_i64() }) }
+    fn renew() -> bool { std.sync.Shared.with_mutex<zone.Zone, bool>(home, { mut z => z.refresh() }) }
 }
+/// Whether the zone is another is looked at in a turn, but no more often than this, in
+/// milliseconds: a card that moves takes a turn for each frame. At rest there is no turn.
+priv const ZONE_EVERY: u64 = 1000
 
 /// What the loop waits for.
 @derive(Copy, Eq)
@@ -47,6 +51,8 @@ struct House {
     /// Goes off when the hours change, or the clock is set.
     wall: i32 = -1
     wall_at: Option<i64> = .None
+    /// When the zone was last looked at.
+    zoned: u64 = 0
     /// The cards on screen; none without a compositor.
     screen: Vec<Screen> = []
     /// The settings in force, their file, and where the look is.
@@ -72,7 +78,9 @@ struct House {
 pub fn serve(o: Options) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages } {
     std.sys.Process.ignore_sigpipe()
     scootkit.sys.small_pages()
-    let why = try { provide { Zone.Here, Kin.Proc } { run(o)? } } catch { Stopped { code, why } => {
+    let home = std.sync.Shared.new_mutex<zone.Zone>(zone.Zone.open())
+    defer std.sync.Shared.release_mutex(move home)
+    let why = try { provide { Zone.Here(home), Kin.Proc } { run(o)? } } catch { Stopped { code, why } => {
         warn(why)
         return code
     } }
@@ -155,6 +163,17 @@ fn House.new(move link: dbus.Link, move server: scootkit.control.Server, c: Conf
 
 /// Hears whoever woke it.
 fn House.take(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone } {
+    // Before anyone is answered.
+    let t = now()
+    if t.at >= h.zoned + ZONE_EVERY {
+        h.zoned = t.at
+        if Zone.renew() {
+            h.s.quiet.moved()
+            // The times on the cards and in the center.
+            h.s.moved = true
+            h.touched = true
+        }
+    }
     while turn.next() is .Some((who, how)) { h.woke(who, how) }
     while turn.due(std.sys.Clock.now()) is .Some(who) { h.woke(who, 0) }
 }

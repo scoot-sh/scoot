@@ -105,7 +105,8 @@ night = "20:00"
 - **The switch comes on its own** at the next time of day, through the
   section's `transition`, local time (`TZ`, else `/etc/localtime`), and
   safe across daylight-saving changes. scootbg wakes once per time of day
-  and not otherwise.
+  and not otherwise, so a new time zone counts from the next one on, or
+  from the next reload of scoot's config.
 - **A `scootbg set` since wins.** The switch happens only while the
   section's own image is what was last chosen for every output. A `set`
   of exactly the section's own image or one of its variant files counts

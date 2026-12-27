@@ -1,0 +1,38 @@
+# The time zone may be another while a program runs.
+
+<<<< scootlock/lock.blood  # the lock's clock stays in the zone it began in
+    let _ = l.home.refresh()
+====
+
+>>>>
+
+<<<< scoot-greet/greeter.blood  # the login screen's clock stays in the zone it began in
+    let _ = g.home.refresh()
+====
+
+>>>>
+
+<<<< scootnotify/daemon.blood  # quiet hours stay in the zone they began in
+        if Zone.renew() {
+====
+        if false {
+>>>>
+
+<<<< scootnotify/daemon.blood  # what the zone moved is not worked out again
+            h.s.quiet.moved()
+            // The times
+====
+            // The times
+>>>>
+
+<<<< scootnotify/daemon.blood  # the zone's file is looked at in every turn, so for every picture
+    if t.at >= h.zoned + ZONE_EVERY {
+====
+    if true {
+>>>>
+
+<<<< scootbg/hours.blood  # the hour of the wallpaper is Greenwich's
+{ t => home.at(t).offset_secs.to_i64() }
+====
+{ _ => 0 }
+>>>>

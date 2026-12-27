@@ -650,3 +650,37 @@ test "files on a disk that does not answer are wanted later, and not waited for"
         }?
     }
 }
+
+test "another zone counts from the next turn on, and is looked for once a second at the most" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(short(dir)?) } {
+                scootui.pretend.set_zone("${dir}/zone", 0)?
+                let home = std.sync.Shared.new_mutex<zone.Zone>(provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TZ", ":${dir}/zone")?) } { zone.Zone.open() })
+                defer std.sync.Shared.release_mutex(move home)
+                provide { std.sys.Clock.Test, Zone.Here(home) } {
+                    dawn()
+                    let r = opened(Config { hours: .Some(Hours { from: 60, to: 120 }) })?
+                    // By the clock of this test that time is long gone: it would go off at once.
+                    std.os.close_quiet(std.os.from_raw(r.h.wall))
+                    r.h.wall = -1
+                    r.pass(1600)?
+                    let before = r.h.s.quiet.wake ?? 0
+                    let looks = 0u64
+                    for _ in 0..60u64 {
+                        let last = r.h.zoned
+                        r.pass(16)?
+                        if r.h.zoned != last { looks += 1 }
+                    }
+                    scootui.pretend.set_zone("${dir}/zone", 1800)?
+                    // Half an hour ahead: what is by the wall comes that much sooner, also for who asks first.
+                    later(1100)
+                    assert r.ask("\"dnd\"")?.contains("\"until\":${(before - 1800) * 1000}")
+                    assert r.h.s.quiet.wake == .Some(before - 1800)
+                    assert before > 1800 && looks <= 1
+                    r.close()
+                }
+            }
+        }?
+    }
+}

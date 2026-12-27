@@ -586,3 +586,22 @@ test "the lock opens although nothing of the home can be read" {
         }?
     }
 }
+
+test "the clock goes by the zone of now, not of when the session was locked" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            scootui.pretend.set_zone("${dir}/zone", 0)?
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?.set("TZ", ":${dir}/zone")?.set("LC_ALL", "C")?) } {
+                let ends = scootkit.sys.pair()?
+                let r = rig("", "", scootui.pretend.Compositor.new(ends.1, 120), ends)?
+                r.l.tick()
+                let last: i64 = scootui.pretend.minutes(r.l.clock.time)
+                scootui.pretend.set_zone("${dir}/zone", 19_800)?
+                r.l.tick()
+                // A minute may have gone by.
+                assert (scootui.pretend.minutes(r.l.clock.time) - 330 - last).rem_floor(1440) <= 1
+                r.close()
+            }
+        }?
+    }
+}

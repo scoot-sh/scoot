@@ -235,7 +235,8 @@ quiet hours next start or end: turning it off at 23:00 inside a
 manual choice holds until the next one. It survives a reload, never a
 restart.
 
-The times are in the zone `TZ` names, else `/etc/localtime`. Across a
+The times are in the zone `TZ` names, else `/etc/localtime`; a new zone
+counts from the next notification or request on. Across a
 daylight-saving change, a start or end in the skipped hour happens when
 the clock jumps past it, and one in the repeated hour happens once.
 Suspend and clock changes do not delay a start or end.

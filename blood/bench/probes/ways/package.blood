@@ -3,5 +3,5 @@ Package {
     name: "ways"
     entry: "ways.main"
     ffi: Ffi {}
-    deps: [Dep { name: "scootkit", source: .Path { path: "../../../scootkit" }, allow_ffi: true }, Dep { name: "scootbg", source: .Path { path: "../../../scootbg" }, allow_ffi: true }]
+    deps: [Dep { name: "scootkit", source: .Path { path: "../../../scootkit" }, allow_ffi: true }, Dep { name: "scootbg", source: .Path { path: "../../../scootbg" }, allow_ffi: true, caps: [.Fs, .Env] }]
 }

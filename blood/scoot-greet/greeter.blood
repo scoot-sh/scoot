@@ -35,6 +35,9 @@ struct Greeter {
     kit: scootui.draw.screen.Kit
     clock: scootui.draw.clock.Clock
     cycle: scootui.draw.clock.Cycle
+    /// The zone of this machine. Once a minute it is asked whether it is another by now, at
+    /// the cost of one system call.
+    home: zone.Zone
     clock_timer: i32 = -1
     walls: Vec<Wall> = []
     /// What is asked whether the wallpaper's disk answers; tests have their own.
@@ -115,7 +118,7 @@ fn made(config: str, path: str, alive: i32, socket: i32, guarded: bool) -> Greet
 }
 
 /// The screen as it begins: nobody was asked yet, and no window is there.
-fn Greeter.new(move settings: Settings, look: scootui.draw.look.Look, move roster: Roster, move shell: scootui.shell.Shell, move hidden: secret.line.Line, path: str) -> Greeter needs { std.sys.Env } {
+fn Greeter.new(move settings: Settings, look: scootui.draw.look.Look, move roster: Roster, move shell: scootui.shell.Shell, move hidden: secret.line.Line, path: str) -> Greeter needs { std.sys.Env, std.sys.Fs } {
     let flow = Flow.new(move hidden)
     if roster.plan.offer is .Nothing(why) { flow.close(why) } else if roster.first != "" { flow.start_with(roster.first) }
     let (powers, trim) = (Powers.new(settings), Trim.of(roster))
@@ -125,6 +128,7 @@ fn Greeter.new(move settings: Settings, look: scootui.draw.look.Look, move roste
         kit: scootui.draw.screen.Kit.new(look, scootui.draw.text.Text.none(), "", ""),
         clock: scootui.draw.clock.Clock.new(),
         cycle: scootui.draw.clock.Cycle.of(scootui.keyboard.locale_of("LC_TIME")),
+        home: zone.Zone.open(),
         switch: switch_keys(std.os.env("XKB_DEFAULT_OPTIONS") ?? ""),
     }
     g.kit.says = scootui.draw.bound.LONG
@@ -224,14 +228,15 @@ priv fn Greeter.font_trouble(mut g: Greeter, note: str) needs { std.os.Libc, std
 
 /// Reads the clock and has the timer go off with the next minute, or when the
 /// clock is set.
-priv fn Greeter.read_clock(mut g: Greeter) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
-    let (local, next) = scootui.draw.clock.Local.read()
+priv fn Greeter.read_clock(mut g: Greeter) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    let _ = g.home.refresh()
+    let (local, next) = scootui.draw.clock.Local.read({ t => g.home.at(t).offset_secs.to_i64() })
     scootkit.sys.arm(g.clock_timer, next) ?? ()
     if g.clock.set(local, g.cycle) { for v in mut g.covers { v.on.owes.clock = true } }
 }
 
 /// The clock's timer went off; `set`: someone set the clock, or the machine slept.
-fn Greeter.rings(mut g: Greeter, set: bool) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+fn Greeter.rings(mut g: Greeter, set: bool) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     if set {
         g.flow.slept()
         g.recard()

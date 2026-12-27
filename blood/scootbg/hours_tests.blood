@@ -59,3 +59,20 @@ test "an output gets the file for the shape nearest its own" {
     assert s.file_at("/w/other.jpg", Size { w: 1080, h: 1920 }) == .None && s.file_at("/w/sea.jpg", Size { w: 0, h: 0 }) == .None
     assert file_for("/w.d/sea", Aspect { w: 21, h: 9 }) == "/w.d/sea.21x9" && file_for("/w/.sea", Aspect { w: 1, h: 2 }) == "/w/.sea.1x2"
 }
+
+test "which hour it is goes by the zone of now, not of when the daemon began" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TZ", ":${dir}/zone")?) } {
+            let b = red(dir)?
+            defer b.server.release()
+            for name in ["base", "dawn", "day", "dusk", "night"] { std.sys.Fs.write("${dir}/${name}", b"x")? }
+            b.section = .Some(section("{\"image\":\"${dir}/base\",\"variant\":{\"a\":{\"image\":\"${dir}/dawn\",\"time\":\"dawn\"},\"b\":{\"image\":\"${dir}/day\",\"time\":\"day\"},\"c\":{\"image\":\"${dir}/dusk\",\"time\":\"dusk\"},\"d\":{\"image\":\"${dir}/night\",\"time\":\"night\"}}}"))
+            // Half a day further it is another hour, whatever this one is.
+            for ahead in [0i64, 43_200, 0] {
+                scootui.pretend.set_zone("${dir}/zone", ahead.to_i32())?
+                let (is, _) = hour_at(USUAL, std.sys.Clock.wall().ns / 1_000_000_000, { _ => ahead })
+                assert b.chosen() == .Some("${dir}/${match is { .Dawn => "dawn", .Day => "day", .Dusk => "dusk", .Night => "night" }}")
+            }
+        }
+    }? }
+}

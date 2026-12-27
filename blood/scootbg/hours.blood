@@ -90,7 +90,9 @@ pub fn Daemon.chosen(mut b: Daemon) -> Option<str> needs { std.sys.Fs, std.sys.C
     let hour: Option<Hour> = .None
     if timed {
         let now = std.sys.Clock.wall().ns / 1_000_000_000
-        let (is, next) = hour_at(s.hours, now, { t => std.sys.Clock.zone_offset(std.time.Timestamp { ns: t * 1_000_000_000 }) ?? 0 })
+        // Read each time, a few times a day: the person may be in another zone by now.
+        let home = zone.Zone.open()
+        let (is, next) = hour_at(s.hours, now, { t => home.at(t).offset_secs.to_i64() })
         hour = .Some(is)
         try {
             if b.clock < 0 { b.clock = std.os.into_raw(scootkit.sys.timer()?) }

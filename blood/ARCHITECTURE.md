@@ -9,9 +9,10 @@ An arrow is "is built on". There is no circle, and an edit reaches only what sta
 
     programs   scoot      -> scootctl, scoot-core, scoot-xwm, scoot-gl, scoot-cursor, scoot-dbus, scoot-look, scootkit
                scootbar   -> scoot-zone, scootui (fonts only), scoot-look, scoot-dbus, scootkit
-               scootlaunch, scootnotify, scoot-greet, scootlock
-                          -> scootui, scoot-dbus, scoot-secret, scootkit
-               scootbg    -> scootkit
+               scootlaunch -> scootui, scoot-dbus, scoot-secret, scootkit
+               scootnotify, scoot-greet, scootlock
+                          -> the same, scoot-zone
+               scootbg    -> scoot-zone, scootkit
                scootctl   -> scoot-ipc, scoot-look
                scoot-portal -> scoot-dbus, scootkit
                scootlock-check -> scootpam -> scoot-secret, scootkit      (sees the password, so: no fonts, no pictures)

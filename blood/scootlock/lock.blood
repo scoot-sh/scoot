@@ -37,6 +37,9 @@ struct Locker {
     kit: scootui.draw.screen.Kit
     clock: scootui.draw.clock.Clock
     cycle: scootui.draw.clock.Cycle
+    /// The zone of this machine. Once a minute it is asked whether it is another by now, at
+    /// the cost of one system call.
+    home: zone.Zone
     clock_timer: i32
     pictures: str
     strip: Vec<u8> = []
@@ -117,7 +120,7 @@ fn hold(options: scootlock.cli.Options, checker: [str], person: secret.person.Pe
     code
 }
 
-fn Locker.new(move shell: scootui.shell.Shell, move checker: scootlock.checker.Checker, move line: secret.line.Line, login: str, name: str) -> Locker needs { std.sys.Clock, std.sys.Env } {
+fn Locker.new(move shell: scootui.shell.Shell, move checker: scootlock.checker.Checker, move line: secret.line.Line, login: str, name: str) -> Locker needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
     Locker {
         shell,
         turn: scootkit.turn.Turn.new(),
@@ -128,6 +131,7 @@ fn Locker.new(move shell: scootui.shell.Shell, move checker: scootlock.checker.C
         kit: scootui.draw.screen.Kit.new(scootui.draw.look.Look.default(), scootui.draw.text.Text.none(), login, name),
         clock: scootui.draw.clock.Clock.new(),
         cycle: scootui.draw.clock.Cycle.of(scootui.keyboard.locale_of("LC_TIME")),
+        home: zone.Zone.open(),
         clock_timer: -1,
         pictures: "",
         started: std.sys.Clock.now(),
@@ -165,13 +169,14 @@ fn Locker.dress(mut l: Locker, font: str, login: str, mut reach: scootkit.reach.
 /// Reads the clock and has the timer go off with the next minute, or when
 /// the clock is set.
 /// The clock's timer went off; `set`: someone set the clock, or the machine slept.
-fn Locker.rings(mut l: Locker, set: bool) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+fn Locker.rings(mut l: Locker, set: bool) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     if set { l.slept() }
     l.tick()
 }
 
-fn Locker.tick(mut l: Locker) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
-    let (local, next) = scootui.draw.clock.Local.read()
+fn Locker.tick(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    let _ = l.home.refresh()
+    let (local, next) = scootui.draw.clock.Local.read({ t => l.home.at(t).offset_secs.to_i64() })
     scootkit.sys.arm(l.clock_timer, next) ?? ()
     l.strike(local)
 }
