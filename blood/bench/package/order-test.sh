@@ -73,6 +73,27 @@ is "and counted" "$(cut -d: -f2 "$T/said/also")" " 3 of 4 functions are new in i
 is "a list is cut to where a window ends, once" "$(python3 -B -c '
 import sys; sys.path.insert(0, "bench/package"); import order_list as o
 parts = {"f%d" % i: (i, 4096, 4) for i in range(40)}; once = o.cut(list(parts), 4096, parts); print(len(once), once[0], len(o.cut(once, 4096, parts)))')" "30 f10 30"
+# A function that a list has in its cold part, and that yet runs: order_rest.py names it, with what holds its window.
+python3 -B - >"$T/rest" <<'E'
+import sys; sys.path.insert(0, "bench/package"); import order_rest as r
+hot = ["hot%d" % i for i in range(4)]; size = 16000
+def build(lines, ran):
+    names = {i * 16384: [n] for i, n in enumerate(lines)}; at = {n: a for a, [n] in names.items()}
+    ran = {at[n] for n in ran}; pages = {w * 65536 + p * 4096 for w in {a // 65536 for a in ran} for p in range(16)}
+    return {"the program, r-x": len(pages) * 4, "[heap]": 100}, {"r-x": pages, "rw-": {0x90000}}, ran, names, {n: (a, size, 4) for a, [n] in names.items()}
+old = ["planted", "c1", "c2", "c3", *hot, "unlisted"]; new = ["c1", "c2", "c3", "c4", "hot0", "planted", *hot[1:]]
+ran = [*hot, "planted"]
+print("\n".join(r.tell("few", build(old, [*ran, "unlisted"]), build(new, ran), (old[:-1], new))))
+E
+is "a cold function that runs is named, with its window and its neighbor" "$(grep -A9 'with its list, windows' "$T/rest" | sed '/a new one/,$d')" "with its list, windows of code of which less than a quarter ran:
+  window 0: 16 pages in memory, 1 functions ran, 16000 bytes
+    0 planted, listed; in the other list behind hot0
+  window 2: 16 pages in memory, 1 functions ran, 16000 bytes
+    2 unlisted, in no list; in the other list it is not"
+is "and the memory is told by what it is for" "$(sed -n 2,3p "$T/rest" | tr -s ' ')" " the program, r-x 192 128 +64
+ all 292 228 +64"
+is "and data too" "$(grep -c '^with .*, rw-, window:pages in memory: 9:1$' "$T/rest")" 2
+is "only programs that have a list" "$(bash bench/package/order-age.sh . scootbat 2>&1 | cut -d, -f1)" "order-age.sh: no list of scootbat"
 # The lists are traced from programs built with the very words of the package: with others, such as
 # --symbols or --dev, Blood makes other functions. Then every name is found, and many are missing.
 words() { grep -oE 'blood build .*-o ' "$1" | grep -v bench/ | grep -oE -- '--[a-z]+' | sort -u | tr '\n' ' '; }

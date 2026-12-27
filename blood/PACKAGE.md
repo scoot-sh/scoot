@@ -128,6 +128,10 @@ start runs last, ending where a window of 64 KB ends (`bench/package/order_list.
   cold here. 6 of the notifier's from GitHub (`mounts.read` and what drops the old mounts) so came to lie where
   nothing is in memory at rest. They were put behind `mounts.parse` by hand, which costs nothing. With 10 more it was 64 KB with cards. See where they lie in lld's map: what is
   in memory at rest are the last windows of the list (6 of the notifier's 16). A new trace may move those that ran in it back.
+  Do not guess which: `order-age.sh` tells of each program that is over the limit, and of each that it is asked for by name, which windows
+  of code and data are in memory at rest with both lists, and which functions ran in those that are there for little (`order_rest.py`).
+  The night keeps the lists, the maps and the programs of that machine for five days (`blood-order`). For some programs only, in minutes:
+  `gh workflow run blood-nightly.yml --ref BRANCH -f order="scootnotify scootbar"`.
   `order-age.sh` judges by the lowest round: on GitHub's machines scoot has 1.5 MB more at some starts, with fewer page faults.
 - **No release with old lists:** run `package.sh` and `order-age.sh` before it, on the very commit; both must be content.
 - **Did it help?** `bench/package/order-cost.py RUST_DIR OLD_DIR NEW_DIR ROUNDS SCENE...` plays two builds in turns: memory, page faults,
