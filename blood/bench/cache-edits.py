@@ -6,7 +6,7 @@ bodies that change places, in the package itself and in one that it uses. A walk
 these edits and takes them back, in any order, always in the same store, and after each
 the program must print, and the tests must say, what they do from an empty store.
 Blood 0.0.22 gives 9 old answers in 30 steps, at calls, names and used_arguments; 0.0.23
-none in 70. Stops with 1 if an answer was old."""
+none in 150, 0.0.24 none in 160. Stops with 1 if an answer was old, with 2 if it could not ask."""
 import argparse, os, random, re, shutil, subprocess, sys, tempfile
 a = argparse.ArgumentParser(); a.add_argument("--steps", type=int, default=24); a.add_argument("--seed", type=int, default=1); a.add_argument("--kinds", default=""); a = a.parse_args()
 
@@ -58,17 +58,18 @@ def write(root, edited, wants=None):
         # As an editor does: only what changed is written.
         if not os.path.exists(f) or open(f).read() != t: open(f, "w").write(t)
 
+def stop(why): print(why, file=sys.stderr); raise SystemExit(2)
 def blood(root, home, *args):
     os.makedirs(home, exist_ok=True)
     env = dict(os.environ, HOME=home, BLOOD_DB=home + "/db", BLOOD_CACHE_DIR=home + "/cache", TMPDIR="/tmp")
     r = subprocess.run(["blood", *args], cwd=root, env=env, capture_output=True, text=True, timeout=180); return r.returncode, r.stdout + r.stderr
 def says(root, home, mode):
     code, out = blood(root, home, "build", mode, "-o", home + "/out", "swap")
-    if code: raise SystemExit("it does not build:\n" + out[-4000:])
+    if code: stop("it does not build:\n" + out[-4000:])
     r = subprocess.run([home + "/out"], capture_output=True, text=True); return dict(l.split("=", 1) for l in (r.stdout + r.stderr).splitlines() if "=" in l)
 def failing(root, home):
     code, out = blood(root, home, "test", "swap", "--engine", "native")
-    if "picked=%d" % len(KINDS) not in out: raise SystemExit("the tests did not run:\n" + out[-3000:])
+    if "picked=%d" % len(KINDS) not in out: stop("the tests did not run:\n" + out[-3000:])
     return {k for k in KINDS if re.search(r"^swap\.%s \(.*\n +fail" % k, out, re.M)}
 
 try:
@@ -76,7 +77,7 @@ try:
     for name, edited in (("before", ()), ("after", tuple(KINDS))):
         root = top + "/" + name; write(root, edited); want.append(says(root, top + "/home-" + name, "--release")); shutil.rmtree(top + "/home-" + name)
     same = [k for k in KINDS if want[0][k] == want[1][k]]
-    if set(same) - {"field_order", "used_inline", "variants"}: raise SystemExit("these edits change nothing: %s" % same)
+    if set(same) - {"field_order", "used_inline", "variants"}: stop("these edits change nothing: %s" % same)
     dice, root, home, edited, old = random.Random(a.seed), top + "/walk", top + "/home", set(), {}
     order = list(KINDS); dice.shuffle(order)
     for step in range(a.steps + 1):

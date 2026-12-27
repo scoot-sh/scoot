@@ -94,7 +94,7 @@ runner. Once a checkout alone took 5. `blood-nightly.yml` has not run there yet.
 - **A red night** is a red run under Actions, for which GitHub writes a mail, as with `ci.yml`'s own nightly. It runs again each
   night until it is green.
 - **Cached: only Blood's downloads** (`~/.cache/blood/v1/pkgs`), written on main. **Never** a store or a verdict: Blood
-  0.0.22 took old code for new, and that 0.0.23 was not seen to is no proof. Fonts, the compiler and the Debian files are fetched again, each checked by its hash.
+  0.0.22 took old code for new, and that 0.0.24 was not seen to is no proof. Fonts, the compiler and the Debian files are fetched again, each checked by its hash.
 - **Before a push**, `scripts/pre-push` checks names and planted bugs, and runs the tests in `nix develop .#blood-ci`. Elsewhere
   it says that it skipped them.
 - No job has a secret, so a pull request from outside runs them all.
@@ -145,6 +145,7 @@ start runs last, ending where a window of 64 KB ends (`bench/package/order_list.
   Then the job `order-age` on GitHub, and for each program that it finds bad `order_list.py --also MAP NAME LOG LIST` with its log and the map in `blood-order`.
   0.0.23 cut the code into other functions. The compositor's list
   named only 4 that were gone, but 50 were missing in it, and it held 1 MB more than with 0.0.22; traced again, 0.3 MB.
+  With 0.0.24 the locker held 128 KB more at rest with the list of 0.0.23 than with its new one (20 of 20 rounds).
 - **What an old list costs:** nothing breaks. Each function of a start that the list lacks may cost 64 KB: with
   a tenth of the launcher's names taken out, half of the gain was gone.
 - **Names are stable.** Between two versions of the launcher, 2542 of 2737 stayed. Three functions that
