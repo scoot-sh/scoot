@@ -256,6 +256,8 @@ fn remember(cache: str, bytes: Vec<u8>) needs { std.os.Libc } {
             defer std.os.close_quiet(move fd)
             std.os.write_all(fd, bytes)?
         }
+        // ext4 has what replaces a file written out at once; the hash makes that needless.
+        let _ = try std.os.unlink(path)
         std.os.rename(next, path)?
     } catch { std.os.Errno { .. } => () }
 }
