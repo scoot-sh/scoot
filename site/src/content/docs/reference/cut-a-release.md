@@ -177,9 +177,21 @@ gh workflow run release --ref main -f tag=vX.Y.Z -f verify_only=true
 > **Symptom:** the workflow went red on a tag push.
 
 Re-run the failed jobs from the run's page. The run resumes an incomplete
-release (a draft counts as incomplete) and uploads only what is missing;
-a complete release stops green with "Already released". A retry never
-duplicates a release.
+release (a draft counts as incomplete) and uploads its files again. One that is
+already public is a draft until it has them all: the install script takes the
+release before it meanwhile. A complete release stops green with "Already
+released". A retry never duplicates a release.
+
+> **Symptom:** the publish job says the release has a file that is not
+> released now.
+
+An earlier run left a file under a name that this one does not have, for
+example after `packaging/release-programs` changed. Nothing was changed. If the
+release is a draft, delete it and re-run the job; the tag stays:
+
+```sh
+gh release delete vX.Y.Z --yes
+```
 
 > **Symptom:** the published release is wrong (bad notes, wrong files)
 > and a re-run only says "Already released".

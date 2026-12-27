@@ -368,7 +368,8 @@ jobs:
   #                                           deb.yml, rpm.yml and arch.yml,
   #                                           by hand.
   #   release.yml, release-pr.yml, scripts/release-pr,
-  #   scripts/test_release_pr.py,
+  #   scripts/test_release_pr.py, scripts/release-publish,
+  #   scripts/test_release_publish.py,
   #   packaging/release-programs, scripts/release-resolve,
   #   scripts/release-notes, scripts/blood-sbom,
   #   scripts/test_blood_sbom.py,
@@ -881,7 +882,7 @@ jobs:
                 # (actionlint over the release workflows, the tools'
                 # tests), so a change there alone runs nothing here; two of
                 # the tools are named above.
-                .github/workflows/release.yml | .github/workflows/release-pr.yml | packaging/release-programs | scripts/release-pr | scripts/test_release_pr.py | scripts/release-resolve | scripts/release-notes | scripts/blood-sbom | scripts/test_blood_sbom.py | scripts/sync-fuzz-locks | scripts/test_release_resolve.py | scripts/test_sync_packaging_versions.py | scripts/bump-downstream | scripts/test_bump_downstream.py) ;;
+                .github/workflows/release.yml | .github/workflows/release-pr.yml | packaging/release-programs | scripts/release-pr | scripts/test_release_pr.py | scripts/release-publish | scripts/test_release_publish.py | scripts/release-resolve | scripts/release-notes | scripts/blood-sbom | scripts/test_blood_sbom.py | scripts/sync-fuzz-locks | scripts/test_release_resolve.py | scripts/test_sync_packaging_versions.py | scripts/bump-downstream | scripts/test_bump_downstream.py) ;;
                 # The session launcher and its harness: their own job.
                 # The harness fakes `systemctl`/`busctl`, so it needs just
                 # sh and python3 -- no seat, no user manager, no nix. The

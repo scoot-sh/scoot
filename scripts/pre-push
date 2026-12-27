@@ -126,6 +126,7 @@ SELF_TESTS = {
     "scripts/check-libc-via-xkbcommon": "scripts/test_check_libc_via_xkbcommon.py",
     "scripts/rust_source.py": "scripts/test_rust_source.py",
     "scripts/release-pr": "scripts/test_release_pr.py",
+    "scripts/release-publish": "scripts/test_release_publish.py",
     "scripts/advisory-issue": "scripts/test_advisory_issue.py",
     "scripts/testdata/advisory-issue/": "scripts/test_advisory_issue.py",
 }

@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# The last step of release.yml: makes FOLDER's files, which were verified and
+# attested before, the release of TAG.
+#
+#   scripts/release-publish TAG FOLDER NOTES
+#
+# Files are only ever uploaded into a draft, which nobody else sees. It becomes
+# public once GitHub gave back every file as it was sent, with the attestation of
+# release.yml. A run that ended halfway is taken up again: a release that is
+# public but lacks files is a draft again until it has them all, so no file that
+# somebody may be downloading is replaced. A release with a file that this one does
+# not have is refused before anything is changed.
+# Needs gh, GH_TOKEN, GH_REPO and GITHUB_REPOSITORY. Tests: scripts/test_release_publish.py.
+set -euo pipefail
+[ $# = 3 ] || { sed -n '2,/^set/s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+tag=$1 folder=$2 notes=$3
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+refuse() { echo "::error title=$1::$2"; exit 1; }
+
+(cd "$folder" && sha256sum -c SHA256SUMS)
+
+if gh release view "$tag" --json isDraft,assets --jq '.isDraft, .assets[].name' >"$work/there" 2>"$work/why"; then
+  for name in $(tail -n +2 "$work/there"); do
+    [ -f "$folder/$name" ] || refuse "$tag has a file that is not released now" \
+      "$name. Nothing was changed. If it is a draft, delete it (gh release delete $tag --yes) and run this again; if it is public, look why it has that file."
+  done
+  if [ "$(head -1 "$work/there")" != true ]; then
+    echo "::warning title=$tag is public and incomplete::it is a draft again until it has every file."
+    gh release edit "$tag" --draft=true
+  fi
+elif grep -qi 'release not found' "$work/why"; then
+  gh release create "$tag" --draft --verify-tag --title "$tag" --notes-file "$notes"
+else
+  cat "$work/why" >&2
+  refuse "GitHub does not say whether $tag is there" "Nothing was changed."
+fi
+[ "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true ] || refuse "$tag is not a draft" "Nothing was uploaded."
+
+gh release upload "$tag" "$folder"/* --clobber
+gh release download "$tag" --dir "$work/back"
+diff -r "$folder" "$work/back" || refuse "GitHub gives back other files than were sent" "$tag stays a draft."
+for file in "$work/back"/*; do
+  gh attestation verify "$file" --owner "${GITHUB_REPOSITORY%%/*}" \
+    --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" >/dev/null ||
+    refuse "No build provenance for $(basename "$file")" "$tag stays a draft."
+done
+gh release edit "$tag" --draft=false
+gh release view "$tag" --json tagName,assets --jq '{tag: .tagName, assets: [.assets[].name]}'

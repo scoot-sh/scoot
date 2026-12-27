@@ -90,7 +90,8 @@
 # of an existing release (e.g. v0.4.0); it publishes and builds nothing.
 #
 # RECOVERY: re-run the failed workflow run (same tag): the gates resume
-# an incomplete release and skip a complete one. If a published
+# an incomplete release, as a draft (`scripts/release-publish`), and skip a
+# complete one. If a published
 # release is wrong, the maintainer deletes the release and the tag and
 # re-cuts (`docs/versioning.md` plus the site's "cut a release" page).
 #
@@ -132,6 +133,8 @@ on:
       - '.github/workflows/release-pr.yml'
       - 'scripts/release-pr'
       - 'scripts/test_release_pr.py'
+      - 'scripts/release-publish'
+      - 'scripts/test_release_publish.py'
       # What a release PR changes (the workspace version, the lockfile,
       # the changelog the notes come from, the packaging bump), so the
       # release tooling is checked against it.
@@ -275,6 +278,7 @@ jobs:
         run: |
           python3 scripts/test_release_resolve.py
           python3 scripts/test_release_pr.py
+          python3 scripts/test_release_publish.py
           python3 scripts/test_blood_sbom.py
           python3 scripts/test_sync_packaging_versions.py
           python3 scripts/test_bump_downstream.py
@@ -1084,6 +1088,10 @@ jobs:
       GH_REPO: ${{ github.repository }}
       RESOLVE_TAG: ${{ needs.resolve.outputs.tag }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Download the verified files
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
@@ -1108,18 +1116,4 @@ jobs:
           subject-path: 'dist/*'
 
       - name: Upload into a draft, check it, publish it
-        run: |
-          (cd dist && sha256sum -c SHA256SUMS)
-          if ! gh release view "$RESOLVE_TAG" --json name >/dev/null 2>&1; then
-            gh release create "$RESOLVE_TAG" --draft --verify-tag --title "$RESOLVE_TAG" --notes-file notes/NOTES.md
-          fi
-          gh release upload "$RESOLVE_TAG" dist/* --clobber
-          gh release download "$RESOLVE_TAG" --dir back
-          diff -r dist back
-          for f in back/*; do
-            gh attestation verify "$f" --owner "${GITHUB_REPOSITORY%%/*}" \
-              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" >/dev/null \
-              || { echo "::error title=No build provenance for $(basename "$f")::the release stays a draft."; exit 1; }
-          done
-          gh release edit "$RESOLVE_TAG" --draft=false
-          gh release view "$RESOLVE_TAG" --json tagName,assets --jq '{tag: .tagName, assets: [.assets[].name]}'
+        run: scripts/release-publish "$RESOLVE_TAG" dist notes/NOTES.md
