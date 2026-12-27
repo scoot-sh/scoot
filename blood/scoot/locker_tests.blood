@@ -121,6 +121,18 @@ test "the last light goes out once the session is locked, or its locker is gone"
     } } }
 }
 
+/// The answer of the lock surface 17 of surface 16: the window's buffer, as large as the screen.
+priv fn pane_filled(serial: u32) -> Vec<u8> {
+    let o = scoot.wire.Out {}
+    scoot.ask.wl_registry_bind(mut o, 2, 10, b"wp_viewporter", 1, 18)
+    scoot.ask.wp_viewporter_get_viewport(mut o, 18, 19, 16)
+    scoot.ask.wp_viewport_set_destination(mut o, 19, 200, 100)
+    scoot.ask.ext_session_lock_surface_v1_ack_configure(mut o, 17, serial)
+    scoot.ask.wl_surface_attach(mut o, 16, 9, 0, 0)
+    scoot.ask.wl_surface_commit(mut o, 16)
+    o.bytes
+}
+
 /// Says it a second after the last frame and 10 ms after a beat; in how many beats the next frame is due.
 priv fn Room.beats_after(mut r: Room, bytes: Vec<u8>) -> u64 needs { Machine, std.Unsafe, std.sys.Clock.TestControl } {
     later(1_000_000_000)
@@ -138,7 +150,14 @@ test "after the frame that hides the session the lock's picture waits for one be
         later(NOON)
         let r = room("")?
         assert r.beats_after(locks()) == 1 && r.house.server.world.guard.state is .Closed
-        // Any other frame after a rest.
+        // Behind the lock its own picture, too, is a frame like any other after a rest.
+        let o = scoot.wire.Out {}
+        scoot.ask.wl_registry_bind(mut o, 2, 15, b"wl_output", 4, 15)
+        scoot.ask.wl_compositor_create_surface(mut o, 3, 16)
+        scoot.ask.ext_session_lock_v1_get_lock_surface(mut o, LOCK, 17, 16, 15)
+        r.says(o.bytes)
+        let own = r.house.server.world.clients[0].surfaces.find_index({ s => s.id == 16 }) ?? 0
+        assert r.beats_after(pane_filled(r.house.server.world.clients[0].surfaces[own].asked[0].serial)) == 2 && r.house.server.world.guard.state is .Closed
         assert r.beats_after(unlocks()) == 2 && !r.house.server.world.guard.is_shut()
         r.close()
     } } }

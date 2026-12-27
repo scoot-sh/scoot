@@ -222,6 +222,12 @@ let covers = s.world.guard.state is .Closing
 let covers = true
 >>>>
 
+<<<< scoot/server.blood  # lock-beat-while-locked
+let covers = s.world.guard.state is .Closing
+====
+let covers = s.world.guard.is_shut()
+>>>>
+
 <<<< scoot/pace.blood  # lock-beat-pace
 let rested = !covers && from
 ====
