@@ -153,4 +153,7 @@ test "a JPEG is as large as the library takes it to be, or refused, however its 
     marked.push_bytes(real.view_range(2, real.len()))
     let got = jpeg_in_one(marked, Size { w: 64, h: 64 })?
     assert got == .Some(image.decode(real, image.Caps {})?.pixels)
+    // As many pixels, in other rows.
+    let said = try { let _ = jpeg_in_one(real, Size { w: 32, h: 128 })?; "read" } catch { Undrawn { why } => why.says(), _ => "" }
+    if !said.contains("truncated or corrupt") { std.r#test.fail_msg(said) }
 }
