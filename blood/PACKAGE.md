@@ -150,8 +150,12 @@ start runs last, ending where a window of 64 KB ends (`bench/package/order_list.
   was traced on Rust's scoot, which tells a new window of no pointer above it, and in `/dev/shm`, where a program asks otherwise
   whether its files answer. What every start runs came late in it or among the cold: 380 KB more at rest, in 12 of 12 rounds. `order.sh` now refuses a desktop that is not in Blood, before it builds, and takes `/var/tmp` when `TMPDIR` is on another disk.
   All other lists were traced again so: 128 KB less at rest for scootbg, 64 for scoot and scootnotify, the rest level or a little less.
-- **It builds with a cache of its own,** as the package does. With what other builds had left in this machine's cache the portal had
-  735 functions, not 555, and a list traced from that one names what the package does not have.
+- **The same code is cut in two ways at `--opt=3`,** by what the C compiler answers to `-v --target=...`. If it ends with 0, Blood 0.0.24
+  links the standard library as an archive, as in our shell: the portal has 735 functions. If not, it compiles that anew inside the program:
+  555. With a list or a map `link.sh` hands lld's words on, clang tries to link and fails, so what we ship is the second, and
+  the lists are traced from that. Blood keeps a good answer in its cache, also for a new store, so `order.sh` builds with a cache
+  of its own, as the package does. A `link.sh` that answers well needs new lists for scoot, scootbar, scootnotify, the portal and scootctl.
+  Neither held old code: each came out the same to the byte after other programs, levels and an older revision, in the same cache.
 - **What an old list costs:** nothing breaks. Each function of a start that the list lacks may cost 64 KB: with
   a tenth of the launcher's names taken out, half of the gain was gone.
 - **Names are stable.** Between two versions of the launcher, 2542 of 2737 stayed. Three functions that

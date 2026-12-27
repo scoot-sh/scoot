@@ -24,7 +24,7 @@ echo "$PWD" >"$D/of"
 printf '#!/usr/bin/env bash\nfor w in "$@"; do [ "$w" != -c ] || exec "%s" "$@"; done\nexec bash "%s/link.sh" "%s" --ld-path="%s" "$@"\n' \
     "${BLOOD_CC:-clang}" "$PWD" "${BLOOD_CC:-clang}" "${LLD:-$(command -v ld.lld)}" >"$D/cc"; chmod +x "$D/cc"
 # A store of its own: a program that was linked before is not linked again, and leaves no map. And a cache of its own,
-# as the package's build has: what other builds left in the one of this machine gave the portal 735 functions, not 555.
+# as the package's build has: a cache remembers what the C compiler answered, and the code is cut by that (PACKAGE.md).
 export BLOOD_PKG_CACHE=${BLOOD_PKG_CACHE:-${BLOOD_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/blood}/v1/pkgs}
 export BLOOD_CC=$D/cc BLOOD_DB=$D/store BLOOD_CACHE_DIR=$D/cache BLOOD_CPU=generic
 awk '/^    [a-z]+ = \{/ { if (e) print n, e, o; n = $1; e = ""; o = 3 } / entry = / { split($3, w, "\""); e = w[2] } / binary = / { split($3, w, "\""); n = w[2] } / opt = / { split($3, w, "\""); o = w[2] } /^  binaryOf/ { print n, e, o; exit }' ../nix/blood-apps.nix |
