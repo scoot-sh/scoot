@@ -136,6 +136,8 @@ class Machine:
         self.console = True
         self.vt = 2
         self.flips, self.shown_at = {}, {}
+        # For how many seconds this card itself came too late, and the longest pause of a screen.
+        self.behind, self.pause = 0.0, 0.0
         self.reset_card()
         self.reset_seat()
         self.server = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
@@ -826,8 +828,10 @@ class Machine:
                 del c.sums[key]
 
     def shows(self, c, how):
+        now = time.monotonic()
         self.flips[c.id] = self.flips.get(c.id, 0) + 1
-        self.shown_at[c.id] = time.monotonic()
+        self.pause = max(self.pause, now - self.shown_at.get(c.id, now))
+        self.shown_at[c.id] = now
 
     def latch(self, c):
         old, c.fb, c.next = c.fb, c.next, None
@@ -869,6 +873,7 @@ class Machine:
                 if self.events is not None and SEAT not in self.holders:
                     self.maybe_closed()
             time.sleep(wait)
+            self.behind += max(0, time.monotonic() - now - wait - 0.02)
 
     def connector(self, name):
         for c in self.connectors:
