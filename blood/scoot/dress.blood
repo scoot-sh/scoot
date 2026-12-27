@@ -141,7 +141,6 @@ priv fn Server.take_sheet(mut s: Server, text: [u8]) fails { scoot.options.Refus
 /// Reads the config and the look again. What cannot be used changes nothing. What is on a
 /// disk that does not answer is read when that does.
 fn Server.reload(mut s: Server) -> ipc.Response needs { Machine, std.Unsafe } fails { Refused } {
-    s.desk.tidy()
     let .Some(path) = s.path.clone() else {
         s.remark("Reload failed: no config file could be resolved")
         fail no(NO_CONFIG)
@@ -191,7 +190,6 @@ fn Server.reload(mut s: Server) -> ipc.Response needs { Machine, std.Unsafe } fa
 /// Takes up the look and nothing else: the config stays as it was last read,
 /// so one with a mistake in it is no obstacle.
 fn Server.reload_look(mut s: Server) -> ipc.Response needs { Machine, std.Unsafe } fails { Refused } {
-    s.desk.tidy()
     if s.path is .None {
         s.remark("Reload failed: no config file could be resolved")
         fail no(NO_CONFIG)
