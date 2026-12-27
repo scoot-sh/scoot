@@ -161,11 +161,25 @@ def two():
     r.foot("two", "while :; do echo $((n+=1)); sleep 0.005; done")
     where = {w["app_id"]: w["output"] for w in r.windows()}
     need(where["one"] != where["two"], "both windows are on one screen")
-    r.machine.flips.clear()
-    time.sleep(2)
-    a, b = (r.machine.flips.get(c.crtc.id, 0) for c in r.machine.connectors)
-    # Each at its own speed: neither waits for the other.
-    print(f"     {a} and {b} frames in two seconds at 60 and 30 Hz")
+    # On a busy machine frames are missing since nobody gets a processor, in many short pauses.
+    # That says nothing of the compositor, so it is asked again. But one long pause that its
+    # own waiting and the card's do not explain is a compositor that sleeps with work to do.
+    for _ in range(10):
+        r.machine.flips.clear()
+        own, all = r.kept_waiting()
+        r.machine.pause = 0
+        time.sleep(2)
+        now, shown = time.monotonic(), dict(r.machine.shown_at)
+        a, b = (r.machine.flips.get(c.crtc.id, 0) for c in r.machine.connectors)
+        pause = max(r.machine.pause, *(now - at for at in shown.values()))
+        own, all = (y - x for x, y in zip((own, all), r.kept_waiting()))
+        # Each at its own speed: neither waits for the other.
+        print(f"     {a} and {b} frames in two seconds at 60 and 30 Hz, the longest pause {pause:.2f} s; without a processor {own:.2f} s, with the windows {all:.2f} s")
+        need(RUST or pause - own < 0.5, f"no frame for {pause:.2f} s, of which it waited {own:.2f} s for a processor")
+        if RUST or a >= 70 and b >= 30 or all < 0.3:
+            break
+    else:
+        raise NotPlayed("this machine has no processor left for it")
     need((RUST or a >= 70) and a <= 125 and 30 <= b <= 63, f"{a} and {b} frames")
     # One screen's answer taken for the other's shows as a flip too early.
     need(not any("a flip is under way" in l for l in r.machine.log), "a flip was asked for while another was under way")
