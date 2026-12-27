@@ -254,6 +254,18 @@ scootui.draw.release.layer(std.mem.replace(mut a.band, scootui.draw.layer.Layer 
 a.band = scootui.draw.layer.Layer { pixels: [], width: 0, height: 0 }
 >>>>
 
+<<<< scootlaunch/switcher.blood
+if a.band.pixels.len() > KEPT {
+====
+if a.band.pixels.len() > 0 {
+>>>>
+
+<<<< scootlaunch/switcher.blood
+if a.band.pixels.len() > KEPT {
+====
+if a.band.pixels.len() > 2 * KEPT {
+>>>>
+
 <<<< scootui/draw/release.blood
 let first = from + scootkit.sys.to_page(from, page)
 ====
