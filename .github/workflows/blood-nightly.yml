@@ -12,12 +12,18 @@
 # Blood 0.0.22 took old code for new; 0.0.23 and 0.0.24 were not seen to (blood/bench/cache-edits.py).
 #
 # By hand, on any branch: gh workflow run blood-nightly.yml --ref BRANCH
+# Only the order of functions, of some programs: ... -f order="scootnotify scootbar"
 name: blood nightly
 
 on:
   schedule:
     - cron: '41 2 * * *'
   workflow_dispatch:
+    inputs:
+      order:
+        description: Only the job order-age, for these programs (such as "scootnotify scootbar")
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -44,6 +50,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
+          ORDER: ${{ inputs.order }}
         # Whatever cannot be told runs everything.
         run: |
           run=true
@@ -54,6 +61,7 @@ jobs:
             fi
             echo "the last green night was at ${last:-no commit}"
           fi
+          [ -z "$ORDER" ] || run=false
           echo "run=$run" | tee -a "$GITHUB_OUTPUT"
 
   # Do the tests notice each bug of blood/bench/planted? One that lives, or whose
@@ -374,7 +382,7 @@ jobs:
   order-age:
     name: The order of functions is as good as a new one
     needs: changed
-    if: ${{ needs.changed.outputs.run == 'true' }}
+    if: ${{ needs.changed.outputs.run == 'true' || inputs.order != '' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
     steps:
@@ -387,13 +395,30 @@ jobs:
           fi
       - name: Fetch the packages of Blood
         run: nix develop .#blood-ci --command bash -c 'cd blood && blood pkg fetch'
-      # Red: it names the program, and the command that writes the lists again.
+      # Red: it names the program, the command that writes the lists again, and window by
+      # window what the program has in memory and what ran there.
       - name: Trace anew, and hold both against each other at rest
+        env:
+          # Some programs only, or none for all of them. Of those that are named it tells that in any case.
+          NAMES: ${{ inputs.order }}
         run: |
+          read -ra names <<<"$NAMES"
+          export KEEP="$RUNNER_TEMP/order"
           programs=$(nix build --no-link --print-out-paths .#scoot-blood-all)/bin
           # shellcheck disable=SC2016
           nix develop .#blood-ci --command bash -c '
             FONT=$(find "$SCOOT_TEST_FONTS" -name DejaVuSans.ttf | head -1)
             export FONT
             nix shell --inputs-from . nixpkgs#dbus nixpkgs#foot nixpkgs#imagemagick nixpkgs#perl nixpkgs#python3 nixpkgs#lld nixpkgs#util-linux --command \
-              blood/bench/package/order-age.sh "$1"' - "$programs"
+              blood/bench/package/order-age.sh "$@"' - "$programs" "${names[@]}"
+      # To mend a list by the map of this very machine.
+      - name: Keep the new lists, the maps and the programs
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: blood-order
+          path: |
+            ${{ runner.temp }}/order
+            !${{ runner.temp }}/order/*/store
+          retention-days: 5
+          if-no-files-found: ignore

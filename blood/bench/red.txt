@@ -203,6 +203,7 @@ apart mutants: a list of survivors is what it is for
 apart compositor/kms-layout.sh: it runs none of our programs; with another number in drm.blood it is red
 # [measures]
 counts speed/all-speed.py
+counts speed/shots.py
 counts speed/app-cost.py
 counts wallpaper/bg-cost.sh
 counts wallpaper/bg-pace.sh
@@ -335,6 +336,7 @@ helps package/order.py
 helps package/order.sh
 needs package/order-age.sh (blood, clang and half an hour): bash package/order-age.sh $PROGRAMS
 helps package/order_list.py
+helps package/order_rest.py
 counts package/order-cost.py
 helps bar/popup_look_scene.py
 helps bar/popup_odd_scenes.py
