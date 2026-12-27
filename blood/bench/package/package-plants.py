@@ -55,7 +55,7 @@ PLANTS = [
     ("the switch does nothing", "flake.nix", "if config.programs.scoot.blood.enable or true then", "if true then", SWITCH),
     ("scoot itself stays Blood's with the switch off", "flake.nix",
      " // nixpkgs.lib.optionalAttrs (built ? scoot) { default = built.scoot; }", "", SWITCH),
-    ("nix run starts Rust's scoot", "flake.nix", "then (bloodApps pkgs).packages.scoot else scoot;", "then scoot else scoot;", SWITCH),
+    ("nix run starts Rust's scoot", "flake.nix", "default = (bloodApps pkgs).packages.scoot;", "default = scoot;", SWITCH),
     ("home-manager overrules a package set by hand", "flake.nix",
      "mkDefault (built.default or null);\n              # The look catalog's render binary",
      "mkForce (built.default or null);\n              # The look catalog's render binary", SWITCH),
