@@ -2,189 +2,259 @@
 
 ## In ten rows
 
-Blood `ea793223d`, built with 0.0.24, and Rust `d82fd926c`, 27 December 2026; how, and all the other rows, below.
+Blood `c2386ac63`, built with 0.0.24, and Rust `d82fd926c`, 27 December 2026; how, and all the other rows, below.
 
 | | Rust | Blood |
 |---|---|---|
 | All programs built for release, nothing kept | 131 s | 55 s |
-| All tests, built and run from nothing (Blood 0.0.23, `c0141e22f`) | 302 s | 90 s |
-| The compositor starts | 21.9 ms | 6.3 ms |
-| A letter in a terminal | 209 us | 53 us |
+| All programs built again after an edit in the bar | 31.3 s | 1.1 s |
+| All tests, built and run from nothing | 299 s | 82 s |
+| The compositor starts | 18.9 ms | 6.05 ms |
+| A letter in a terminal | 203 us | 58.0 us |
 | A screenshot of 3840x2160 with text, asked for in a row | 934 ms | 12 ms |
-| The launcher's first picture, by the clock | 6.6 ms | 4.5 ms |
-| The heaviest frame, layers of turned windows | 56 ms | 35 ms |
-| Memory of the compositor with a window | 21.5 MB | 12.5 MB |
-| Memory of bar, wallpaper and notifications after 10 s | 8.8 MB | 4.4 MB |
+| The session is locked, by the clock | 12.2 ms | 1.98 ms |
+| The heaviest frame, layers of turned windows | 59.7 ms | 37.5 ms |
+| Memory of the compositor with a window | 21.4 MB | 12.6 MB |
 | Size of all programs | 28.7 MB | 19.6 MB |
 
-**Where Rust still wins:**
+**Where Rust still wins**, both when building, none when running:
 
-- The launcher starts 0.4 ms later in the first two seconds after a program was installed: 6.06 ms, Rust 5.65 (sooner in 16 of 60 rounds,
-  p 0.0004; a first run of 12 rounds had 5.80 and 5.54, 3 of 12, level). It keeps no index of files that are younger than two
-  seconds, as a change within the same tick of the disk's clock would not show, and reads them again. That stays so: an index that may miss a change is
-  worse than 0.4 ms. After those two seconds it is Blood that starts sooner, 5.21 ms and 5.67 (41 of 60).
-- An edit in the bar takes 1.2 s until all programs are there again as they ship, and 1.0 s with Rust set to build fast, which is less
-  optimized. With Rust for release it is 32 s, and with Blood's `--quick` 0.81. (Blood 0.0.23, `c0141e22f`.)
+- **An edit in shared code with `--quick`, when the files that a build keeps have left the memory**, as after another big build.
+  In the shared fade Rust takes 3.4 s and Blood 4.8 (Blood sooner in 0 of 8), in what the shell apps share 1.7 s and Blood 3.0 (Blood sooner in 0 of 8). With the files in
+  memory Blood won these in 12 of 12 rounds: 3.03 and 1.22 s, 1.45 and 0.82. Blood reads less for it than cargo, about 820 MB and not 1,295, and 490 and not 740,
+  and computes less, but waits longer for it. Why was not looked into.
+- **An edit in the bar, as it ships, beside Rust set to build fast**, which is less optimized: 1.11 s and Rust 1.06, medians of five rounds, too few for a sign test. With Rust for release it is 31.3 s,
+  and with `--quick` Blood takes 0.73.
 
-Lost against itself: with Blood 0.0.24 an edit took longer than with 0.0.23, in the bar 0.61 s and not 0.56. Our
-clang and its linker were mended for it (`08f09d8e0`), and it takes 0.50 now ("Blood 0.0.23 and 0.0.24" below).
+No row of the programs themselves is lost. **Level**, so not shown to be faster:
 
-**The lock is not on this page.** Its 25 rows were measured with a locker that was linked in another way than the shipped one, and are being measured again.
+| | | Rust | Blood | Less in |
+|---|---|---|---|---|
+| Wallpaper | start, ms | 1.09 | 0.97 | 7 of 12 |
+| Notifications | start, ms | 1.43 | 1.34 | 9 of 12 |
+| Notifications | until rest, us | 1,230 | 1,298 | 23 of 40 |
+| Notifications | step 4, us | 465 | 436 | 26 of 40 |
+| Notifications | step 5, us | 462 | 426 | 25 of 40 |
+| Notifications | step 6, us | 458 | 442 | 23 of 40 |
+| Launcher | start, ms | 2.62 | 2.72 | 25 of 60 |
+| Launcher | start, ms, programs installed before | 2.95 | 3.09 | 34 of 60 |
+| Switcher | open, us | 491 | 437 | 26 of 40 |
+| Launcher | until rest, us | 3,079 | 2,894 | 25 of 40 |
+| Compositor | a reload of the same settings, by the clock, ms | 0.45 | 0.45 | 19 of 40 |
+|  | a reload with another gap, by the clock, ms | 0.55 | 0.56 | 17 of 40 |
+|  | a reload with another look, by the clock, ms | 0.56 | 0.58 | 16 of 40 |
+| Switcher, 60 rounds (its part below) | closes at scale 1, 1.5 and 2, us | 133, 160, 218 | 122, 158, 200 | 37, 33, 36 |
+|  | closes again at scale 1 and 2, us | 108, 147 | 103, 144 | 34, 32 |
+
+Some of these were won on this page before, and are level in the run that counts now. An edit in the bar with `--quick` and cold files is level too: 1.4 s and Blood 1.3 (Blood sooner in 5 of 8).
+
+| | | Before: Rust, Blood | Less in | Now |
+|---|---|---|---|---|
+| Wallpaper | start, ms | 1.03, 0.84 | 10 of 12 | 1.09, 0.97 (7 of 12) |
+| Notifications | step 4, us | 1,136, 1,088 | 28 of 40 | 465, 436 (26 of 40) |
+| Notifications | step 5, us | 1,104, 1,019 | 29 of 40 | 462, 426 (25 of 40) |
+| Notifications | step 6, us | 1,188, 1,042 | 28 of 40 | 458, 442 (23 of 40) |
+| Switcher | open, us | 800, 719 | 28 of 40 | 491, 437 (26 of 40) |
+| Launcher | until rest, us | 5,072, 4,455 | 31 of 40 | 3,079, 2,894 (25 of 40) |
+| Launcher | start, ms, programs installed before | 5.67, 5.21 | 41 of 60 | 2.95, 3.09 (34 of 60) |
+
+The start of the wallpaper with 24 rounds was 0.98 and 0.91 (13 of 24), level too; its starts alone are won, 29 of 40 with files in memory and 33 from the disk. The launcher's later start has a part of its own below.
+The start of the notifications was played twice more with 60 rounds: 1.55 and 1.45 ms, then 1.28 and 1.19, Blood sooner in 43 of 60 both times, so won. The first of the two ran
+beside a search of ours over the machine's disk, which is why it was played again. The table keeps the 12 rounds of its own series, where 9 of 12 is level.
 
 ## How it was measured
 
 On a virtual machine (aarch64, 12 cores, NixOS), on three cores that are kept for timings, one timing at a time; other work,
-if there was any, ran on the other nine. Rust and Blood take turns, and which goes first changes each round. Rust is `d82fd926c`, built for
-release. Blood is the Nix package of `ea793223d`, built with Blood 0.0.24: the programs that are timed are the ones that are
-shipped. Those of `7ad05721c` are the same byte for byte; after it only tests, documents and `blood-build` changed. A part of this page
-that has older builds names their commits.
+if there was any, ran on the other nine. The machine is a guest of a Mac on which others work too. Rust and Blood take turns, and which goes first changes each round. Rust is `d82fd926c`, built for
+release. Blood is the Nix package of `c2386ac63`, built with Blood 0.0.24: **the programs that are timed are the ones that are
+shipped**. Each script holds the hashes of what it is given against a list from the package before its first round, and ends if one differs
+(`bench/shipped.py`). The rows of the compositor and `scootctl` are of that package; those of launcher, gallery and switcher of
+`e60480d28`'s, those of the other programs of `5f58b2ddd`'s: what each measured is the same byte for byte in all later ones. A part of this page that has older builds names their commits.
 
-Rust's programs here look for their libraries first in a folder that is gone, which those of its Nix package would not; what that costs their starts
-is being measured.
+**The lock** is the shipped one too, with a stand-in for libpam that refuses every password at once: PAM's own time is in neither side.
+
+What changed since the page of 27 December's first merge:
+
+- Its rows of the lock had been taken with `lock-check`, a locker of the same code with a pretended checker, linked in another way than
+  the package's. They were taken off, and are here again with the shipped bytes.
+- Rust's programs, as they were built for the bench, looked for their libraries first in a folder that is gone, which those of its Nix package would not. The
+  copies that are timed now have that folder taken out of their search path. For the compositor's start it was worth less than the
+  rounds scatter. No start that was won before is level or lost with it, but for the wallpaper's and the switcher's named above.
+- A locker was started at the same place in the compositor's frame each time. Now it is another place each round, as with a person:
+  that showed that "the field is on the screen" was lost, which is mended (below).
+- The frames were all won there. Played again on a faster hour of the machine most plain frames were level and a stretched one lost, and with
+  twice the rounds the plain one was lost. **That page did not show it.** The drawing is mended; all three runs are below.
 
 Time is processor time by the kernel's clock of the process and its
 helpers, unless a row says "by the clock". Memory is what the program holds with its own text counted whole.
 
 A row is **won** or **lost** when a two-sided sign test on the pairs of rounds says so (p < 0.05). Else it is **level**: the rounds do not show
 which is the faster. That is not a proof that both are the same, and more rounds could decide it. How many rounds there are is
-fixed before the first; when a row is played again with more, both runs are on this page. The
+fixed before the first; when a row is played again, all runs are on this page, and no round is left out. The
 last column says in how many rounds Blood took less. Medians move with the load and the clock of the machine: compare the two
 columns of a row, not one row with another. One program's start is played three ways: as the first step of its use, with its files in memory, and from the disk.
 
 ## The table
 
+27 December, afternoon and evening. "Start" beside other rows of a program is the first step of its use; the rows in us that come after "until the first picture" are of another script, which follows each step.
+
 | | | Rust | Blood | Less in |
 |---|---|---|---|---|
-| Compositor | start, ms | 21.9 | 6.28 | 12 of 12 |
-|  | memory, KB | 19,514 | 10,774 | 12 of 12 |
-|  | a window that opens, ms | 1.90 | 1.08 | 12 of 12 |
-|  | memory with a window, KB | 22,054 | 12,810 | 12 of 12 |
-|  | a move of the pointer, us | 53.3 | 35.2 | 12 of 12 |
-|  | a letter in a terminal, us | 209 | 53.2 | 12 of 12 |
-|  | a workspace switch, ms | 2.66 | 1.02 | 12 of 12 |
-|  | a screenshot, ms | 6.95 | 1.18 | 12 of 12 |
-|  | memory in the end, KB | 42,551 | 13,587 | 12 of 12 |
-|  | peak of resident memory, KB | 49,272 | 17,336 | 12 of 12 |
-|  | start, ms, files in memory | 25.3 | 8.21 | 40 of 40 |
-|  | start, ms, files on disk | 24.6 | 8.78 | 40 of 40 |
-|  | a reload of the same settings, by the clock, ms | 0.45 | 0.45 | 19 of 40, level |
+| Compositor | start, ms | 18.9 | 6.05 | 24 of 24 |
+|  | memory, KB | 19,371 | 10,831 | 24 of 24 |
+|  | a window that opens, ms | 1.80 | 1.06 | 23 of 24 |
+|  | memory with a window, KB | 21,916 | 12,871 | 24 of 24 |
+|  | a move of the pointer, us | 68.8 | 43.8 | 24 of 24 |
+|  | a letter in a terminal, us | 203 | 58.0 | 23 of 24 |
+|  | a workspace switch, ms | 1.53 | 0.69 | 24 of 24 |
+|  | a screenshot, ms | 6.67 | 1.10 | 24 of 24 |
+|  | memory in the end, KB | 42,412 | 13,063 | 24 of 24 |
+|  | peak of resident memory, KB | 49,272 | 16,828 | 24 of 24 |
+|  | start, ms, files in memory | 20.6 | 6.17 | 80 of 80 |
+|  | start, ms, files on disk | 22.0 | 6.74 | 80 of 80 |
+| Bar | start, ms | 3.64 | 2.57 | 11 of 12 |
+|  | memory, KB | 4,807 | 1,813 | 12 of 12 |
+|  | a window that opens, us | 420 | 254 | 11 of 12 |
+|  | a workspace switch, us | 337 | 204 | 12 of 12 |
+|  | memory in the end, KB | 4,932 | 1,801 | 12 of 12 |
+|  | peak of resident memory, KB | 6,908 | 3,358 | 12 of 12 |
+|  | start, ms, files in memory | 2.13 | 1.63 | 37 of 40 |
+|  | start, ms, files on disk | 2.84 | 1.87 | 40 of 40 |
+| Wallpaper | start, ms | 1.09 | 0.97 | 7 of 12, level |
+|  | memory, KB | 1,983 | 885 | 12 of 12 |
+|  | a color, ms | 0.80 | 0.45 | 12 of 12 |
+|  | a picture of 1920x1080, ms | 21.5 | 15.4 | 11 of 12 |
+|  | memory with a picture, KB | 7,036 | 1,007 | 12 of 12 |
+|  | memory in the end, KB | 7,036 | 1,007 | 12 of 12 |
+|  | peak of resident memory, KB | 26,936 | 2,400 | 12 of 12 |
+|  | start, ms, files in memory | 0.98 | 0.92 | 29 of 40 |
+|  | start, ms, files on disk | 1.11 | 0.93 | 33 of 40 |
+| scootctl | a question, ms | 1.54 | 0.35 | 24 of 24 |
+|  | a question, ms by the clock | 1.72 | 0.48 | 24 of 24 |
+|  | a move of the pointer, ms | 1.54 | 0.35 | 24 of 24 |
+|  | a move of the pointer, ms by the clock | 1.70 | 0.48 | 24 of 24 |
+| Launcher | first start, ms | 3.46 | 2.43 | 53 of 60 |
+|  | start, ms | 2.62 | 2.72 | 25 of 60, level |
+|  | memory, KB | 4,116 | 2,721 | 60 of 60 |
+|  | a key, us | 242 | 175 | 55 of 60 |
+|  | memory in the end, KB | 4,402 | 3,009 | 60 of 60 |
+|  | peak of resident memory, KB | 6,960 | 5,108 | 60 of 60 |
+|  | first start, ms, programs installed before | 4.27 | 3.86 | 48 of 60 |
+|  | start, ms, programs installed before | 2.95 | 3.09 | 34 of 60, level |
+|  | memory, KB, programs installed before | 4,130 | 2,517 | 60 of 60 |
+|  | a key, us, programs installed before | 282 | 190 | 57 of 60 |
+|  | memory in the end, KB, programs installed before | 4,418 | 2,805 | 60 of 60 |
+|  | peak of resident memory, KB, programs installed before | 6,960 | 4,908 | 60 of 60 |
+|  | start, ms, files in memory | 3.46 | 2.53 | 37 of 40 |
+|  | start, ms, files on disk | 3.57 | 2.72 | 36 of 40 |
+| Gallery | start, ms | 86.4 | 58.0 | 12 of 12 |
+|  | start without the helpers, ms | 11.9 | 7.95 | 12 of 12 |
+|  | memory, KB | 19,530 | 13,841 | 12 of 12 |
+|  | a look further, ms | 1.56 | 0.89 | 12 of 12 |
+|  | memory in the end, KB | 19,530 | 13,841 | 12 of 12 |
+|  | peak of resident memory, KB | 24,388 | 18,160 | 12 of 12 |
+|  | start, ms, files in memory | 90.1 | 58.6 | 40 of 40 |
+|  | start, ms, files on disk | 82.7 | 58.6 | 40 of 40 |
+| Lock | start, ms | 10.1 | 6.02 | 12 of 12 |
+|  | memory, KB | 12,032 | 3,414 | 12 of 12 |
+|  | a key, us | 405 | 242 | 12 of 12 |
+|  | memory in the end, KB | 12,096 | 3,414 | 12 of 12 |
+|  | peak of resident memory, KB | 18,842 | 5,484 | 12 of 12 |
+|  | start, ms, files in memory | 12.2 | 7.75 | 40 of 40 |
+|  | start, ms, files on disk | 11.6 | 6.92 | 40 of 40 |
+| Notifications | start, ms | 1.43 | 1.34 | 9 of 12, level |
+|  | memory, KB | 2,699 | 1,242 | 12 of 12 |
+|  | a notification, ms | 0.93 | 0.79 | 10 of 12 |
+|  | memory with cards, KB | 3,706 | 1,554 | 12 of 12 |
+|  | the center opened and closed, ms | 1.47 | 0.74 | 11 of 12 |
+|  | memory in the end, KB | 3,822 | 1,562 | 12 of 12 |
+|  | peak of resident memory, KB | 6,232 | 3,020 | 12 of 12 |
+|  | start, ms, files in memory | 1.28 | 1.21 | 27 of 40 |
+|  | start, ms, files on disk | 1.91 | 1.66 | 35 of 40 |
+| Portal | start, ms | 0.86 | 0.50 | 12 of 12 |
+|  | memory, KB | 2,964 | 504 | 12 of 12 |
+|  | a question, us | 24.1 | 17.4 | 10 of 12 |
+|  | memory in the end, KB | 2,964 | 504 | 12 of 12 |
+|  | peak of resident memory, KB | 4,368 | 1,740 | 12 of 12 |
+|  | start, ms, files in memory | 0.74 | 0.49 | 36 of 40 |
+|  | start, ms, files on disk | 0.78 | 0.41 | 36 of 40 |
+| Switcher | fresh, KB | 2,772 | 1,068 | 40 of 40 |
+|  | fresh, us | 1,045 | 891 | 32 of 40 |
+|  | open, KB | 3,240 | 1,430 | 40 of 40 |
+|  | open, us | 491 | 437 | 26 of 40, level |
+|  | at rest, KB | 3,095 | 1,280 | 40 of 40 |
+|  | at rest, us | 1,647 | 1,348 | 32 of 40 |
+| Text login | waits, KB | 1,591 | 761 | 37 of 40 |
+|  | waits, us | 695 | 611 | 28 of 40 |
+| Launcher | until the first picture, us | 3,068 | 2,071 | 36 of 40 |
+|  | the same by the clock, us | 4,001 | 2,918 | 36 of 40 |
+|  | until rest, us | 3,079 | 2,894 | 25 of 40, level |
+|  | memory at rest, KB | 4,051 | 2,469 | 40 of 40 |
+|  | the first step, us | 542 | 425 | 32 of 40 |
+|  | the second, us | 319 | 206 | 36 of 40 |
+|  | the second to the fifth, us | 310 | 204 | 36 of 40 |
+|  | memory after, KB | 4,339 | 2,757 | 40 of 40 |
+|  | step 3 to 9, us | 300 | 206 | 39 of 40 |
+|  | step 10 to 16, us | 289 | 182 | 39 of 40 |
+|  | step 17 to 23, us | 289 | 190 | 39 of 40 |
+|  | step 24, us | 298 | 221 | 37 of 40 |
+| Gallery | until the first picture, us | 7,563 | 4,018 | 34 of 40 |
+|  | the same by the clock, us | 11,847 | 7,022 | 30 of 40 |
+|  | until rest, us | 12,274 | 8,838 | 32 of 40 |
+|  | memory at rest, KB | 18,760 | 13,685 | 40 of 40 |
+|  | the first step, us | 1,149 | 863 | 34 of 40 |
+|  | the second, us | 1,121 | 755 | 33 of 40 |
+|  | memory after, KB | 17,360 | 13,685 | 40 of 40 |
+|  | step 3, us | 1,088 | 825 | 33 of 40 |
+|  | step 4, us | 962 | 812 | 31 of 40 |
+|  | step 5, us | 1,242 | 753 | 35 of 40 |
+|  | step 6, us | 1,344 | 826 | 34 of 40 |
+| Lock | until the first picture, us | 7,922 | 4,485 | 40 of 40 |
+|  | the same by the clock, us | 8,497 | 5,274 | 40 of 40 |
+|  | until rest, us | 12,217 | 7,036 | 40 of 40 |
+|  | memory at rest, KB | 11,674 | 3,086 | 40 of 40 |
+|  | the first step, us | 873 | 546 | 36 of 40 |
+|  | the second, us | 646 | 453 | 34 of 40 |
+|  | memory after, KB | 11,738 | 3,086 | 40 of 40 |
+|  | step 3 to 8, us | 632 | 389 | 39 of 40 |
+|  | step 9 to 14, us | 601 | 386 | 39 of 40 |
+|  | step 15 to 20, us | 634 | 385 | 40 of 40 |
+| Notifications | until rest, us | 1,230 | 1,298 | 23 of 40, level |
+|  | memory at rest, KB | 2,624 | 1,228 | 40 of 40 |
+|  | the first step, us | 598 | 439 | 30 of 40 |
+|  | the second, us | 818 | 465 | 36 of 40 |
+|  | memory after, KB | 3,513 | 1,540 | 40 of 40 |
+|  | step 3, us | 1,020 | 464 | 37 of 40 |
+|  | step 4, us | 465 | 436 | 26 of 40, level |
+|  | step 5, us | 462 | 426 | 25 of 40, level |
+|  | step 6, us | 458 | 442 | 23 of 40, level |
+| Login screen | until the first picture, us | 7,386 | 4,610 | 34 of 40 |
+|  | the same by the clock, us | 8,108 | 5,410 | 33 of 40 |
+|  | until rest, us | 12,304 | 6,645 | 37 of 40 |
+|  | memory at rest, KB | 10,264 | 3,381 | 40 of 40 |
+|  | the first step, us | 1,057 | 666 | 33 of 40 |
+|  | the second, us | 919 | 584 | 36 of 40 |
+|  | memory after, KB | 10,264 | 3,445 | 40 of 40 |
+|  | step 3 to 8, us | 764 | 491 | 39 of 40 |
+|  | step 9 to 14, us | 738 | 433 | 38 of 40 |
+|  | step 15 to 20, us | 746 | 432 | 40 of 40 |
+
+These come from scripts of their own, with the package of `ea793223d` and Rust's programs as they were built, dead folder and all. The reloads are by the clock, the memory "at the start" is taken
+when a program first answers or shows itself:
+
+| | | Rust | Blood | Less in |
+|---|---|---|---|---|
+| Compositor | a reload of the same settings, by the clock, ms | 0.45 | 0.45 | 19 of 40, level |
 |  | a reload with another gap, by the clock, ms | 0.55 | 0.56 | 17 of 40, level |
 |  | a reload with another look, by the clock, ms | 0.56 | 0.58 | 16 of 40, level |
-| Bar | start, ms | 2.40 | 2.06 | 10 of 12 |
-|  | memory, KB | 4,834 | 1,826 | 12 of 12 |
-|  | a window that opens, us | 428 | 169 | 11 of 12 |
-|  | a workspace switch, us | 286 | 173 | 12 of 12 |
-|  | memory in the end, KB | 4,966 | 1,808 | 12 of 12 |
-|  | peak of resident memory, KB | 6,908 | 3,356 | 12 of 12 |
-|  | start, ms, files in memory | 3.14 | 2.27 | 37 of 40 |
-|  | start, ms, files on disk | 4.08 | 2.57 | 38 of 40 |
-|  | memory at the start, KB | 4,839 | 2,269 | 12 of 12 |
+| Bar | memory at the start, KB | 4,839 | 2,269 | 12 of 12 |
 |  | memory after 10 s, KB | 4,515 | 2,159 | 12 of 12 |
-| Wallpaper | start, ms | 1.03 | 0.84 | 10 of 12 |
-|  | memory, KB | 1,973 | 896 | 12 of 12 |
-|  | a color, ms | 0.73 | 0.39 | 11 of 12 |
-|  | a picture of 1920x1080, ms | 19.7 | 14.7 | 10 of 12 |
-|  | memory with a picture, KB | 7,065 | 1,025 | 12 of 12 |
-|  | memory in the end, KB | 7,065 | 1,025 | 12 of 12 |
-|  | peak of resident memory, KB | 26,926 | 2,398 | 12 of 12 |
-|  | start, ms, files in memory | 1.22 | 1.13 | 22 of 40, level |
-|  | start, ms, files on disk | 1.48 | 1.26 | 31 of 40 |
-|  | memory at the start, KB | 2,078 | 921 | 12 of 12 |
+| Wallpaper | memory at the start, KB | 2,078 | 921 | 12 of 12 |
 |  | memory after 10 s, KB | 2,067 | 914 | 12 of 12 |
-| scootctl | a question, ms | 1.33 | 0.32 | 12 of 12 |
-|  | a question, ms by the clock | 1.47 | 0.43 | 12 of 12 |
-|  | a move of the pointer, ms | 1.32 | 0.32 | 12 of 12 |
-|  | a move of the pointer, ms by the clock | 1.45 | 0.43 | 12 of 12 |
-| Launcher | first start, ms | 3.64 | 3.34 | 9 of 12, level |
-|  | start, ms | 5.54 | 5.80 | 3 of 12, level |
-|  | memory, KB | 4,189 | 2,232 | 12 of 12 |
-|  | a key, us | 450 | 321 | 12 of 12 |
-|  | memory in the end, KB | 4,477 | 2,520 | 12 of 12 |
-|  | peak of resident memory, KB | 6,956 | 4,580 | 12 of 12 |
-|  | start, ms, files in memory | 4.03 | 3.42 | 35 of 40 |
-|  | start, ms, files on disk | 4.69 | 3.79 | 35 of 40 |
-|  | first start, ms, 60 rounds | 3.99 | 3.37 | 50 of 60 |
-|  | start, ms, 60 rounds | 5.65 | 6.06 | 16 of 60, **lost** |
-|  | first start, ms, programs installed before | 7.73 | 6.52 | 52 of 60 |
-|  | start, ms, programs installed before | 5.67 | 5.21 | 41 of 60 |
-|  | memory when it is open, KB | 3,369 | 1,849 | 12 of 12 |
+| Launcher | memory when it is open, KB | 3,369 | 1,849 | 12 of 12 |
 |  | memory after 10 s, KB | 3,358 | 2,276 | 12 of 12 |
-| Gallery | start, ms | 93.0 | 70.0 | 11 of 12 |
-|  | start without the helpers, ms | 13.0 | 10.1 | 11 of 12 |
-|  | memory, KB | 19,573 | 13,877 | 12 of 12 |
-|  | a look further, ms | 2.15 | 1.48 | 12 of 12 |
-|  | memory in the end, KB | 19,573 | 13,877 | 12 of 12 |
-|  | peak of resident memory, KB | 24,388 | 18,164 | 12 of 12 |
-|  | start, ms, files in memory | 92.1 | 60.6 | 40 of 40 |
-|  | start, ms, files on disk | 84.3 | 59.5 | 40 of 40 |
-| Notifications | start, ms | 1.42 | 1.34 | 8 of 12, level |
-|  | memory, KB | 2,659 | 1,261 | 12 of 12 |
-|  | a notification, ms | 1.31 | 1.01 | 12 of 12 |
-|  | memory with cards, KB | 3,656 | 1,573 | 12 of 12 |
-|  | the center opened and closed, ms | 1.95 | 0.94 | 12 of 12 |
-|  | memory in the end, KB | 3,772 | 1,581 | 12 of 12 |
-|  | peak of resident memory, KB | 6,150 | 3,064 | 12 of 12 |
-|  | start, ms, files in memory | 1.46 | 1.35 | 27 of 40 |
-|  | start, ms, files on disk | 1.92 | 1.54 | 32 of 40 |
-|  | memory at the start, KB | 2,537 | 1,417 | 12 of 12 |
+| Notifications | memory at the start, KB | 2,537 | 1,417 | 12 of 12 |
 |  | memory after 10 s, KB | 2,474 | 1,400 | 12 of 12 |
-| Portal | start, ms | 0.90 | 0.53 | 11 of 12 |
-|  | memory, KB | 2,987 | 522 | 12 of 12 |
-|  | a question, us | 17.8 | 12.7 | 12 of 12 |
-|  | memory in the end, KB | 2,987 | 522 | 12 of 12 |
-|  | peak of resident memory, KB | 4,368 | 1,736 | 12 of 12 |
-|  | start, ms, files in memory | 0.90 | 0.53 | 37 of 40 |
-|  | start, ms, files on disk | 0.95 | 0.45 | 40 of 40 |
-| Switcher | fresh, KB | 2,815 | 1,093 | 40 of 40 |
-|  | fresh, us | 2,248 | 1,907 | 31 of 40 |
-|  | open, KB | 3,288 | 1,459 | 40 of 40 |
-|  | open, us | 800 | 719 | 28 of 40 |
-|  | at rest, KB | 3,142 | 1,309 | 40 of 40 |
-|  | at rest, us | 2,947 | 2,338 | 38 of 40 |
-| Text login | waits, KB | 1,618 | 785 | 33 of 40 |
-|  | waits, us | 1,030 | 885 | 31 of 40 |
-| Launcher | until the first picture, us | 5,035 | 3,296 | 39 of 40 |
-|  | the same by the clock, us | 6,582 | 4,531 | 40 of 40 |
-|  | until rest, us | 5,072 | 4,455 | 31 of 40 |
-|  | memory at rest, KB | 5,431 | 2,441 | 40 of 40 |
-|  | the first step, us | 812 | 615 | 34 of 40 |
-|  | the second, us | 423 | 298 | 39 of 40 |
-|  | the second to the fifth, us | 439 | 304 | 39 of 40 |
-|  | memory after, KB | 5,719 | 2,729 | 40 of 40 |
-|  | step 3 to 9, us | 450 | 319 | 39 of 40 |
-|  | step 10 to 16, us | 440 | 294 | 40 of 40 |
-|  | step 17 to 23, us | 441 | 303 | 39 of 40 |
-|  | step 24, us | 466 | 339 | 40 of 40 |
-| Gallery | until the first picture, us | 11,386 | 6,508 | 38 of 40 |
-|  | the same by the clock, us | 15,155 | 10,458 | 36 of 40 |
-|  | until rest, us | 17,071 | 12,614 | 38 of 40 |
-|  | memory at rest, KB | 18,797 | 13,706 | 40 of 40 |
-|  | the first step, us | 1,901 | 1,389 | 37 of 40 |
-|  | the second, us | 2,216 | 1,489 | 39 of 40 |
-|  | memory after, KB | 17,397 | 13,706 | 40 of 40 |
-|  | step 3, us | 2,102 | 1,483 | 33 of 40 |
-|  | step 4, us | 2,229 | 1,406 | 38 of 40 |
-|  | step 5, us | 2,232 | 1,554 | 37 of 40 |
-|  | step 6, us | 2,208 | 1,511 | 37 of 40 |
-| Notifications | until rest, us | 2,795 | 2,604 | 26 of 40, level |
-|  | memory at rest, KB | 2,631 | 1,235 | 40 of 40 |
-|  | the first step, us | 1,372 | 975 | 37 of 40 |
-|  | the second, us | 1,921 | 1,014 | 39 of 40 |
-|  | memory after, KB | 3,520 | 1,547 | 40 of 40 |
-|  | step 3, us | 2,281 | 1,150 | 40 of 40 |
-|  | step 4, us | 1,136 | 1,088 | 28 of 40 |
-|  | step 5, us | 1,104 | 1,019 | 29 of 40 |
-|  | step 6, us | 1,188 | 1,042 | 28 of 40 |
-| Login screen | until the first picture, us | 8,269 | 5,108 | 40 of 40 |
-|  | the same by the clock, us | 9,009 | 5,770 | 40 of 40 |
-|  | until rest, us | 13,359 | 7,456 | 40 of 40 |
-|  | memory at rest, KB | 10,309 | 3,398 | 40 of 40 |
-|  | the first step, us | 1,537 | 837 | 39 of 40 |
-|  | the second, us | 1,398 | 886 | 35 of 40 |
-|  | memory after, KB | 10,309 | 3,462 | 40 of 40 |
-|  | step 3 to 8, us | 1,492 | 732 | 40 of 40 |
-|  | step 9 to 14, us | 1,484 | 745 | 40 of 40 |
-|  | step 15 to 20, us | 1,476 | 750 | 39 of 40 |
 | Launcher | first picture with 2,000 programs, us | 11,690 | 9,957 | 39 of 40 |
 |  | the same with no index kept, us | 31,098 | 19,436 | 40 of 40 |
 | Cards over a frosted wallpaper | the pointer goes to another card, us | 944 | 910 | 20 of 24 |
@@ -199,6 +269,79 @@ columns of a row, not one row with another. One program's start is played three 
 |  | a window that draws at every frame, ms a second | 32.0 | 15.6 | 30 of 30 |
 |  | a question on a new connection, us | 16.4 | 13.5 | 30 of 30 |
 
+## From the lock's start until the session is locked
+
+`lock/lock-start.py`, 120 rounds in turns, each at another place in the compositor's frame; ms by the clock, medians. Each locker is
+the shipped one, on the compositor of its own language, with the stand-in for libpam in both. PAM's own time is in neither.
+
+| Screens | Point | Rust | Blood | Blood sooner in |
+|---|---|---|---|---|
+| 1 | asks for the lock | 1.73 | 1.65 | 82 of 120 |
+|  | locked | 12.2 | 1.98 | 119 of 120 |
+|  | the first picture | 8.77 | 5.86 | 115 of 120 |
+|  | the field is on the screen (`--ready-fd`) | 18.3 | 11.4 | 96 of 120 |
+| 2 | asks for the lock | 1.68 | 1.61 | 73 of 120 |
+|  | locked | 24.8 | 9.69 | 120 of 120 |
+|  | the first picture | 14.4 | 8.95 | 119 of 120 |
+|  | the field is on the screen (`--ready-fd`) | 25.3 | 13.9 | 113 of 120 |
+
+The run before, with the compositor of `5f58b2ddd`, also 120 rounds:
+
+| Screens | Point | Rust | Blood | Blood sooner in |
+|---|---|---|---|---|
+| 1 | asks for the lock | 1.65 | 1.64 | 66 of 120, level |
+|  | locked | 12.2 | 1.98 | 119 of 120 |
+|  | the first picture | 7.60 | 5.19 | 112 of 120 |
+|  | the field is on the screen (`--ready-fd`) | 20.2 | 13.3 | 93 of 120 |
+| 2 | asks for the lock | 1.91 | 1.85 | 64 of 120, level |
+|  | locked | 27.1 | 9.69 | 120 of 120 |
+|  | the first picture | 15.2 | 8.64 | 117 of 120 |
+|  | the field is on the screen (`--ready-fd`) | 27.9 | 15.4 | 112 of 120 |
+
+**Two losses were found here and mended.** 120 rounds, main's first Blood (`ea793223d`) and the locker that asks sooner, before the compositor was mended:
+
+| Screens | Point | Rust | Blood, first | Blood, asks sooner |
+|---|---|---|---|---|
+| 1 | asks for the lock | 1.88 | 2.07 (32 of 120, **lost**) | 1.87 (62 of 120, level) |
+|  | locked | 12.6 | 2.41 (120 of 120) | 2.22 (120 of 120) |
+|  | the first picture | 9.76 | 6.82 (115 of 120) | 6.64 (119 of 120) |
+|  | the field is on the screen (`--ready-fd`) | 18.6 | 22.6 (46 of 120, **lost**) | 21.0 (48 of 120, **lost**) |
+| 2 | asks for the lock | 1.79 | 1.97 (23 of 120, **lost**) | 1.78 (58 of 120, level) |
+|  | locked | 25.6 | 9.98 (120 of 120) | 10.1 (120 of 120) |
+|  | the first picture | 15.4 | 9.85 (120 of 120) | 9.95 (120 of 120) |
+|  | the field is on the screen (`--ready-fd`) | 26.2 | 22.3 (83 of 120) | 22.8 (87 of 120) |
+
+- **Blood asked for the lock 0.2 ms later.** It asks only when the process that asks PAM is there, so that no screen is ever locked with nothing behind it that could
+  unlock it, and it started that process after it had looked up who is locking. Both go on at once now (`d4148b956`).
+- **The field came later on one screen.** The frame that hides the session was followed by a rest of nearly two frames of a screen without a card, as after any frame
+  that follows a rest. The lock's own picture now gets the very next one (`5f58b2ddd`). At rest behind a lock nothing changed: 0 wakes in 5 s, in 7 of 7 rounds, on one and two screens (`lock/locked-rest.py`).
+- An older series of 60 rounds began each locker at the same place in the frame. There the field was sooner than Rust's in 41 of 60 on one screen and 45 on two with the first Blood,
+  in 23 (level) and 42 with the one that asks sooner: it says more about that place than about the lockers, so the place is another one each time now.
+
+## The launcher's start, in all its runs
+
+Right after a program was installed (60 rounds each), ms, and in how many Blood took less:
+
+| Blood of | First start | A later start |
+|---|---|---|
+| `ea793223d` | 3.99, 3.37 (50) | 5.65, 6.06 (16, **lost**) |
+| `9d90ebc2a`, keeps what it read of a new program | 3.50, 2.86 (53) | 3.97, 4.60 (24, level) |
+| `5f58b2ddd`, the same launcher once more | 3.58, 2.73 (55) | 2.76, 2.81 (26, level) |
+| `e60480d28`, removes the old index first | 3.46, 2.43 (53) | 2.62, 2.72 (25, level) |
+
+With programs that were installed before:
+
+| Blood of | Rounds | First start | A later start |
+|---|---|---|---|
+| `ea793223d` | 60 | 7.73, 6.52 (52) | 5.67, 5.21 (41) |
+| `9d90ebc2a`, stopped when the program changed | 8 | 4.99, 3.75 (5, level) | 2.91, 3.41 (4, level) |
+| `5f58b2ddd`, stopped for the same reason | 20 | 4.37, 3.39 (14, level) | 3.00, 2.25 (14, level) |
+| `e60480d28` | 60 | 4.27, 3.86 (48) | 2.95, 3.09 (34, level) |
+
+The first launcher kept no index of files younger than two seconds, as a change within the same tick of the disk's clock would not show, and read them again: that was the
+loss. Now it keeps them when the disk tells times finely enough or their clock has moved on, and reads again only what could have changed unseen.
+Of about 2.1 ms of a later start half is the kernel's, 0.45 is libxkbcommon's reading of the keyboard, as in Rust, and 0.38 is Blood's own code, with no
+function over 0.02. The Mac under the machine had a load of 10.6 to 22.2 in the third run and 6.9 to 26.6 in the last. The first 40 rounds of the third ran while other tests of ours loaded it too.
 ## The popups of the bar
 
 `bench/bar/popup-kinds.py`, 60 rounds, each kind in a bar that has shown none yet, beside a played sound server,
@@ -238,26 +381,57 @@ time fell from about 1,000 to 100 ns, of some 3,000 that such a letter costs (`T
 
 | ms a frame | Rust | Blood | Less in | |
 |---|---|---|---|---|
-| one | 1.49 | 1.23 | 19 of 20 | win |
-| three | 1.46 | 1.20 | 20 of 20 | win |
-| rounded | 1.51 | 1.20 | 18 of 20 | win |
-| faded | 1.50 | 1.22 | 19 of 20 | win |
-| at 125 | 2.44 | 2.25 | 17 of 20 | win |
-| at 150 | 2.43 | 2.12 | 18 of 20 | win |
-| at 200 | 2.26 | 1.76 | 18 of 20 | win |
-| stretched | 2.37 | 2.28 | 15 of 20 | win |
-| turned 90 | 3.11 | 2.17 | 20 of 20 | win |
-| turned 180 | 3.98 | 1.46 | 20 of 20 | win |
-| turned 270 | 3.47 | 2.36 | 19 of 20 | win |
-| film | 0.98 | 0.64 | 18 of 20 | win |
-| film stretched | 3.90 | 1.86 | 20 of 20 | win |
-| many | 1.41 | 1.24 | 18 of 20 | win |
-| dragged | 1.22 | 1.06 | 17 of 20 | win |
-| layers plain | 17.0 | 13.4 | 16 of 16 | win |
-| layers stretched | 52.5 | 38.9 | 15 of 16 | win |
-| layers turned | 56.2 | 35.2 | 16 of 16 | win |
+| one | 0.44 | 0.33 | 36 of 40 | win |
+| three | 0.51 | 0.34 | 39 of 40 | win |
+| rounded | 0.77 | 0.43 | 39 of 40 | win |
+| faded | 0.66 | 0.42 | 40 of 40 | win |
+| at 125 | 1.29 | 0.82 | 39 of 40 | win |
+| at 150 | 1.33 | 1.10 | 35 of 40 | win |
+| at 200 | 1.29 | 0.80 | 40 of 40 | win |
+| stretched | 1.24 | 0.88 | 37 of 40 | win |
+| turned 90 | 1.27 | 0.97 | 30 of 40 | win |
+| turned 180 | 2.74 | 0.54 | 40 of 40 | win |
+| turned 270 | 1.46 | 1.10 | 31 of 40 | win |
+| film | 0.41 | 0.32 | 34 of 40 | win |
+| film stretched | 2.80 | 1.02 | 40 of 40 | win |
+| many | 0.71 | 0.49 | 37 of 40 | win |
+| dragged | 0.66 | 0.54 | 36 of 40 | win |
+| layers plain | 15.4 | 12.8 | 26 of 32 | win |
+| layers stretched | 56.9 | 39.1 | 32 of 32 | win |
+| layers turned | 59.7 | 37.5 | 28 of 32 | win |
+| one on paper | 0.80 | 0.67 | 29 of 32 | win |
+| three on paper | 0.86 | 0.69 | 29 of 32 | win |
 
-"Stretched" is a window on a screen between two scales. In all of them the pictures of both are the same, byte for byte.
+"Stretched" is a window on a screen between two scales. "On paper" is with a wallpaper behind, as the desktop has it; the others lie on
+the background color. In all of them the pictures of both are the same, byte for byte.
+
+**This page once said that every frame is won, and that was not so.** The same drawing code, played again at a time when the machine ran nearly twice as fast, was level in nine of
+these rows and lost one; with twice the rounds for three of its parts another one was lost. Half of a plain frame of Blood's went into painting the ground: the background color
+was painted under a window that is mixed over it a moment later. Now what covers the whole damaged part is mixed with that color itself, and a picture that is made larger is
+mixed with whole loads (`c2386ac63`). The compositor of `ea793223d` against that of `5f58b2ddd`, 20 rounds, was level in all four rows that were played, so it was the machine's speed and not a change of the code. ms, Rust and Blood:
+
+| | `ea793223d`, morning | `5f58b2ddd`, evening | The same, twice the rounds |
+|---|---|---|---|
+| one | 1.49, 1.23 (19 of 20) | 0.69, 0.75 (7 of 20, level) | 0.45, 0.49 (9 of 40, **lost**) |
+| three | 1.46, 1.20 (20 of 20) | 0.86, 0.80 (13 of 20, level) | 0.53, 0.53 (30 of 40) |
+| rounded | 1.51, 1.20 (18 of 20) | 0.79, 0.85 (8 of 20, level) | 0.47, 0.48 (24 of 40, level) |
+| faded | 1.50, 1.22 (19 of 20) | 0.79, 0.79 (11 of 20, level) | 0.49, 0.49 (28 of 40) |
+| at 125 | 2.44, 2.25 (17 of 20) | 1.28, 1.57 (6 of 20, level) | 0.98, 1.02 (20 of 40, level) |
+| at 150 | 2.43, 2.12 (18 of 20) | 1.23, 1.32 (9 of 20, level) | 1.19, 1.16 (22 of 40, level) |
+| at 200 | 2.26, 1.76 (18 of 20) | 1.19, 1.16 (10 of 20, level) | 1.10, 0.95 (36 of 40) |
+| stretched | 2.37, 2.28 (15 of 20) | 1.16, 1.27 (4 of 20, **lost**) | 1.17, 1.12 (23 of 40, level) |
+| turned 90 | 3.11, 2.17 (20 of 20) | 1.49, 1.12 (20 of 20) |  |
+| turned 180 | 3.98, 1.46 (20 of 20) | 3.02, 0.96 (20 of 20) |  |
+| turned 270 | 3.47, 2.36 (19 of 20) | 1.53, 1.27 (17 of 20) |  |
+| film | 0.98, 0.64 (18 of 20) | 0.49, 0.37 (17 of 20) |  |
+| film stretched | 3.90, 1.86 (20 of 20) | 3.15, 1.21 (20 of 20) |  |
+| many | 1.41, 1.24 (18 of 20) | 0.91, 0.84 (12 of 20, level) |  |
+| dragged | 1.22, 1.06 (17 of 20) | 0.86, 0.72 (16 of 20) |  |
+| layers plain | 17.0, 13.4 (16 of 16) | 15.1, 12.5 (16 of 16) |  |
+| layers stretched | 52.5, 38.9 (15 of 16) | 56.4, 40.4 (16 of 16) |  |
+| layers turned | 56.2, 35.2 (16 of 16) | 68.1, 44.8 (12 of 16, level) | 70.0, 43.7 (30 of 32) |
+
+A search of ours ran over the machine's disk for two minutes during the first rounds of "one" to "faded" in the last column; they are counted like the others.
 
 How long another program waits for an answer while those layers are drawn without end (`others-wait.py`), the mean in ms, 15 rounds in turns:
 
@@ -278,59 +452,78 @@ then about 1 ms or a whole frame, for the same program. A night's "360 ms, Rust 
 | Compositor with scootctl | 11,171 | 5,188 | win |
 | Bar | 3,461 | 2,498 | win |
 | Wallpaper | 2,053 | 1,925 | win |
-| Launcher | 3,269 | 2,720 | win |
-| Lock with its checker | 1,685 | 1,430 | win |
+| Launcher | 3,269 | 2,721 | win |
+| Lock with its checker | 1,685 | 1,431 | win |
 | Notifications | 2,309 | 2,145 | win |
 | Portal | 773 | 362 | win |
 | Login screen | 2,069 | 1,742 | win |
 | Look tool | 1,285 | 1,179 | win |
 
-All programs of Blood together are 19,648,792 bytes, those of Rust 28,748,928.
+All programs of Blood together are 19,650,080 bytes, those of Rust 28,748,928.
 
 ## Building and testing
 
 Seconds by the clock, medians, with the whole machine (12 cores) and Rust and Blood in turns
-(`build-rounds.sh`). All programs are built each time. In brackets the processor time. The last row is of `7ad05721c` and Blood 0.0.24, three rounds; the
-others are of `c0141e22f` and Blood 0.0.23, and are being measured again.
+(`build-rounds.sh`), with Blood 0.0.24. All programs are built each time. In brackets the processor time.
 
 | After | Rust, for release | Blood, as it ships | Rust, set to build fast | Blood, `--quick` |
 |---|---|---|---|---|
-| no change | 0.10 (0.1) | 0.09 (0.1) | 0.084 (0.08) | 0.045 (0.06) |
-| an edit in the bar | 32.3 (32) | 1.2 (1.5) | 1.03 (1.2) | 0.81 (0.9) |
-| an edit in the compositor | 90.4 (90) | 1.3 (2.0) | 4.8 (6.9) | 1.1 (1.6) |
-| an edit in the fade of the compositor, the bar and the wallpaper | 105 (276) | 1.7 (8.3) | 2.9 (7.9) | 1.5 (6.1) |
-| an edit in what only the shell apps share | 42.1 (120) | 1.0 (4.2) | 1.4 (3.8) | 0.89 (3.2) |
-| nothing kept (0.0.24) | 131 (435) | 55.2 (282) | 57.2 (495) | 20.2 (125) |
+| no change | 0.09 (0.09) | 0.04 (0.05) | 0.11 (0.10) | 0.04 (0.07) |
+| an edit in the bar | 31.3 (31.3) | 1.11 (1.45) | 1.09 (1.30) | 0.73 (0.92) |
+| an edit in the compositor | 89.9 (89.8) | 1.06 (1.79) | 5.05 (7.03) | 0.91 (1.44) |
+| an edit in the fade of the compositor, the bar and the wallpaper | 105 (272) | 1.46 (7.50) | 3.03 (8.36) | 1.22 (6.11) |
+| an edit in what only the shell apps share | 45.5 (131) | 1.08 (4.18) | 1.45 (4.06) | 0.82 (3.39) |
+| nothing kept | 131 (435) | 55.2 (282) | 57.2 (495) | 20.2 (125) |
 
-The edits of the last two columns are twelve rounds, who begins changing by turns, with the `blood-build` that hashes the programs side by side; the
-others are three (Rust for release, nothing kept) or five. The third round of Blood as it ships from nothing took 91 s and not 53 or 55, in all rounds less than Rust.
+Three rounds of Rust for release and of all from nothing, five of the rest, twelve of the last two columns' edits. The third round of Blood as it ships from nothing took 91 s and not 53 or 55, in all rounds less than Rust.
 
-- No change, set to build fast, is a series of its own of 45 rounds, all won, in `nix develop .#blood`. cargo looks at the dates of
-  files, `blood-build` reads what is in them and in the programs. It took 0.104 s: the shell's plain `sha256sum` does not use the
-  processor's own instructions, so the shell now has one that does. With the plain one it takes 0.086 s, and cargo 0.084. The other four
-  edits are won in 12 of 12. They are of before `blood-build` looked when each file was last changed, which adds 0.04 s to a build after an edit
-  (0.60 and 0.63 s in the bar, longer in 27 of 40 rounds) and nothing where nothing changed.
-- Blood as it ships beside Rust set to build fast, which is less optimized: the edit in the bar takes 1.2 s and not 1.0.
+**The edits with `--quick` were measured three times**, seconds, Rust's and Blood's, and in how many rounds Blood took less:
+
+| After an edit in | Beside the builds for release, 5 rounds | By themselves, 12 rounds | With their files out of memory, 8 rounds |
+|---|---|---|---|
+| the bar | 1.06, 1.17 (3 of 5, level) | 1.09, 0.73 (12 of 12) | 1.35, 1.34 (5 of 8, level) |
+| the compositor | 4.89, 1.48 (5 of 5, level) | 5.05, 0.91 (12 of 12) | 5.44, 1.68 (8 of 8) |
+| the shared fade | 2.93, 2.25 (3 of 5, level) | 3.03, 1.22 (12 of 12) | 3.36, 4.79 (0 of 8, **lost**) |
+| what the apps share | 1.40, 1.84 (2 of 5, level) | 1.45, 0.82 (12 of 12) | 1.73, 2.97 (0 of 8, **lost**) |
+
+Of five rounds a sign test can never say "won". Rust built for release between those rounds, which reads and writes gigabytes: the other two series point to what `--quick` keeps having left the memory then.
+By themselves the first rounds are no slower than the later ones, and Blood read next to nothing from the disk. In the last series the kernel was asked to drop each side's own files
+before each edit; it read these from the disk again, MB, medians, Rust and Blood: 472 and 144 for the bar, 825 and 177 for the compositor, 1,295 and 828 for the fade, 740 and 487 for the apps. All 12 rounds of the series by themselves, in the order they ran:
+
+| Round | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| the bar, Rust | 1.28 | 1.12 | 1.09 | 1.08 | 1.09 | 1.48 | 1.05 | 1.19 | 1.07 | 1.13 | 1.07 | 1.04 |
+| the bar, Blood | 0.73 | 0.71 | 0.92 | 0.70 | 0.72 | 1.28 | 0.69 | 1.09 | 0.87 | 0.80 | 0.69 | 0.67 |
+| the compositor, Rust | 5.29 | 5.22 | 4.93 | 5.12 | 5.05 | 6.95 | 5.01 | 5.04 | 4.95 | 6.59 | 4.93 | 4.84 |
+| the compositor, Blood | 0.99 | 0.95 | 0.87 | 1.14 | 0.87 | 1.28 | 0.92 | 0.93 | 0.90 | 0.89 | 0.87 | 0.89 |
+| the shared fade, Rust | 3.31 | 3.31 | 4.76 | 3.05 | 2.92 | 3.43 | 2.94 | 5.60 | 2.97 | 3.02 | 2.89 | 2.93 |
+| the shared fade, Blood | 1.31 | 1.22 | 1.24 | 1.24 | 1.15 | 1.23 | 1.21 | 2.14 | 1.14 | 1.29 | 1.14 | 1.17 |
+| the apps, Rust | 1.56 | 1.44 | 1.55 | 1.51 | 1.39 | 1.52 | 1.52 | 1.46 | 1.41 | 1.39 | 1.43 | 1.41 |
+| the apps, Blood | 0.75 | 0.72 | 0.78 | 0.85 | 0.73 | 1.48 | 1.17 | 0.83 | 1.04 | 0.80 | 0.69 | 0.93 |
+
+- No change, set to build fast, was won in all of 45 rounds of an earlier series (`c0141e22f`). cargo looks at the dates of
+  files, `blood-build` reads what is in them and in the programs; for that the shell has a `sha256sum` that uses the processor's own instructions.
+- Blood as it ships beside Rust set to build fast, which is less optimized: the edit in the bar takes 1.11 s and not 1.06.
   The other edits are quicker there too.
 - Rust set to build fast is `release` with opt-level 2, 256 parts, no LTO, and all that makes an edit quick.
   `scripts/blood-build --quick` is not optimized at all: its compositor starts in 8.5 ms and not 6.0, and takes 17.3 MB and
   not 13.8. The wallpaper scales a picture in 85 ms and not 18.
 - `blood-build` leaves a program alone when its files, those of what it uses, the compiler and the settings are the same.
-  Before, Blood looked through all ten and linked each again. Of the 0.8 s after an edit in the bar nearly all is Blood's.
 
-All tests built and run, `c0141e22f` with Blood 0.0.23, three rounds, the bar's five, in brackets the processor time:
+All tests built and run, three rounds, the bar's five, in brackets the processor time:
 
 | After | Rust (11,293 tests) | Blood (about 2,900 tests) |
 |---|---|---|
-| nothing kept | 302 (1,165) | 90 (475) |
-| no change | 234 (719) | 23 (73) |
-| an edit in the bar | 242 (737) | 25 (86) |
-| an edit in the shared fade | 297 (1,192) | 32 (72) |
-| an edit in the bar, the bar's tests alone | 16.7 (17) | 2.1 (3.3) |
+| nothing kept | 299 (1155) | 82.2 (426) |
+| no change | 232 (707) | 19.3 (59.4) |
+| an edit in the bar | 241 (727) | 21.9 (67.6) |
+| an edit in the shared fade | 296 (1182) | 30.1 (69.1) |
+| the bar's tests alone, nothing kept (one round) | 32.6 (107) | 8.03 (28.6) |
+| an edit in the bar, the bar's tests alone | 16.7 (16.6) | 1.97 (3.06) |
 
 - The two suites are not of the same size: their rows are how long one waits to hear that all is well, not the cost of a
   test. Blood runs again only what an edit reaches, and some that it always runs; nextest runs all.
-- Two tests of Rust's `scootnotify` fail on this machine in every round that was looked at, one of `scoot-dbus` in some; why was not looked into.
+- Three tests of Rust's fail on this machine (two of `scootnotify`, one of `scoot-dbus`); why was not looked into.
 
 An edit costs a second only with a store for each program, as `scripts/blood-build` has it: ten programs built in one
 store drive each other out of it, and the same edit took 27 to 49 s.
@@ -357,10 +550,10 @@ The two rows of `--quick` are noisy. From nothing 0.0.24 is the quicker: 36.2 s 
 - **The table of the login screen's glow** gives what the sum of each pixel gives: a C program compared all 8.6 billion
   cases of color, ink, step, strength and dither. One differed; it is handled, and tested.
 - **The launcher's kept index** never shows a program that was removed or changed: 320 starts after random changes were
-  the same as starts that kept nothing. In 80 such starts Rust's own index was out of date 44 times.
+  the same as starts that kept nothing. In 80 such starts Rust's own index was out of date 44 times. The launcher of `e60480d28` had 240 more such starts: none differed.
 - **Passwords with dead keys**: `passwords.txt` has 11, on three layouts, with Compose, damaged tables and Amharic. The lock and
   the login screen take all, though they read the table only at the first key that needs it.
-- **The tests notice when it breaks**: `plants speed` plants 125 bugs in what was made faster, and a test fails for each.
+- **The tests notice when it breaks**: `plants speed` plants 156 bugs in what was made faster, and a test fails for each.
 - **Warm paths take no memory** where a test with `@budget(max_heap_allocs: 0)` holds them.
 
 ## What Blood made better
@@ -451,8 +644,7 @@ afternoon hour, had 21, 18 and 17 of 40 for the three rows: level again.
 
 ## Not won
 
-Lost are the rows at the top of this page. Level, so not proven either way: the three reloads, and the rows marked so in the
-table. The start of the wallpaper with its files in memory is about 1 ms in both; from the disk it is won.
+Level, so not proven either way: the three reloads (their part above), and the rows marked so in the tables. All of them are named at the top.
 
 ## The switcher at three scales
 
@@ -524,16 +716,17 @@ sign test.
 
 ## The start of bar, notifier, wallpaper and launcher
 
-Memory at the start and after 10 s is in the table, 12 rounds. The first picture was held against Rust with the build of `dc197ce6b` (Blood 0.0.23), 60 rounds, ms by the clock:
+Memory at the start and after 10 s is in the table, 12 rounds. The first picture, 60 rounds against Rust, ms by the clock:
 
 | | Rust | Blood | Less in |
 |---|---|---|---|
-| Bar, the first picture | 2.6 | 2.1 | 54 of 60 |
-| Wallpaper, the first picture | 1.8 | 1.6 | 48 of 60 |
-| Launcher, the first picture | 2.6 | 1.8 | 54 of 60 |
-| Notifications, until the bus knows it | 1.7 | 1.4 | 51 of 60 |
+| Compositor, the first answer | 12.35 | 3.97 | 60 of 60 |
+| Bar, the first picture | 2.76 | 2.02 | 60 of 60 |
+| Wallpaper, the first picture | 1.77 | 1.53 | 54 of 60 |
+| Launcher, the first picture | 2.59 | 1.75 | 58 of 60 |
+| Notifications, until the bus knows it | 1.60 | 1.40 | 48 of 60 |
 
-The programs of `ea793223d` were played against those, 60 rounds: the bar is sooner in 39, the other three are level.
+A run some hours before, with the package of `ea793223d` and Rust's programs with their dead folder, had 11.8 and 3.7 (60), 2.7 and 2.0 (59), 2.8 and 2.4 (46), 2.6 and 1.7 (57), 1.7 and 1.5 (49).
 
 - **Memory** is counted as in `bench/memory.sh`: the program's own file whole, the rest by its share, when the program first answers or
   shows itself, and 10 s later. New lists of functions took 64 to 127 KB from each of the four (bar 2,740 to 2,613). The notifier is known to the bus
