@@ -96,12 +96,14 @@ pub fn Palette.take(mut p: Palette, hue: u32) -> scootkit.tile.Color {
 /// ground and text can be read on it.
 priv fn accent(hue: f64, ground: scootkit.tile.Color, ink: scootkit.tile.Color) -> scootkit.tile.Color {
     let first: Option<scootkit.tile.Color> = .None
+    let (under, over) = (luminance(ground), luminance(ink))
     for step: i64 in 0..61 {
         let light = 60 + (step + 1) / 2 * (if step % 2 == 1 { -1 } else { 1 })
         if light < 30 || light > 85 { continue }
         let fill = oklch(light.to_f64() / 100.0, 0.14, hue)
         if first is .None { first = .Some(fill) }
-        if contrast(fill, ground) >= 3.0 && std.f64.max(contrast(ink, fill), contrast(ground, fill)) >= 4.5 { return fill }
+        let own = luminance(fill)
+        if ratio(own, under) >= 3.0 && std.f64.max(ratio(over, own), ratio(under, own)) >= 4.5 { return fill }
     }
     first ?? ink
 }
@@ -144,10 +146,9 @@ pub fn luminance(c: scootkit.tile.Color) -> f64 {
     sum
 }
 
-pub fn contrast(a: scootkit.tile.Color, b: scootkit.tile.Color) -> f64 {
-    let (x, y) = (luminance(a), luminance(b))
-    (std.f64.max(x, y) + 0.05) / (std.f64.min(x, y) + 0.05)
-}
+pub fn contrast(a: scootkit.tile.Color, b: scootkit.tile.Color) -> f64 { ratio(luminance(a), luminance(b)) }
+
+priv fn ratio(x: f64, y: f64) -> f64 { (std.f64.max(x, y) + 0.05) / (std.f64.min(x, y) + 0.05) }
 
 test "an app is known by its short name" {
     let foot = of(b"foot")

@@ -31,6 +31,15 @@ test "a color is laid over another to the nearest whole step" {
     }
 }
 
+test "a row of any length is one color from its first pixel to its last" {
+    for from in 0..5i64 { for to in from..90 {
+        let l = paper(80, 3, 3)
+        let before = l.clone()
+        l.set(from - 2, to - 2, 1, 0x80112233)
+        for y in 0..3i64 { for x in 0..80i64 { assert at(l, x, y) == (if y == 1 && x >= from - 2 && x < to - 2 { 0x80112233 } else { at(before, x, y) }) } }
+    } }
+}
+
 test "shapes stay on the layer and inside their own rectangle" {
     assert prove.flaw(verify.check(seed: 5, trials: 400) { mut t =>
         let l = paper(40, 30, 9)

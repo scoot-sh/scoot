@@ -38,7 +38,7 @@ pub fn patient(ms: u64) -> Reach needs { std.sys.Fs } { Reach { mounts: scootkit
 pub fn lasting(ms: u64) -> Reach needs { std.sys.Fs, std.os.Libc } {
     // First, so that no change is missed between the two.
     let news = scootkit.mounts.follow()
-    Reach { mounts: scootkit.mounts.read(), ms, news }
+    Reach { mounts: scootkit.mounts.read_from(news), ms, news }
 }
 
 pub fn Reach.close(mut r: Reach) needs { std.os.Libc } {

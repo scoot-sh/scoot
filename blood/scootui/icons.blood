@@ -123,7 +123,7 @@ pub struct Icons {
     theme: str
     /// Where themes are, the reader's own first.
     bases: Vec<str>
-    reach: scootkit.reach.Reach
+    pub reach: scootkit.reach.Reach
     /// The folders of the theme and of those it builds on, in the order they
     /// are looked in; read when first needed.
     folders: Vec<Folder> = []
@@ -218,6 +218,8 @@ fn Icons.add(mut i: Icons, name: str) -> Theme needs { std.sys.Fs, std.os.Libc }
     let roots: Vec<str> = []
     if is_name(name) { for b in i.bases {
         let root = "${b}/${name}"
+        // Most are not there: asked once.
+        if !is_folder(root) { continue }
         if t is .None {
             let text: Option<std.bytes.Bytes> = try { .Some(std.sys.Fs.read_regular_bounded("${root}/index.theme", MAX_INDEX)?) } catch { std.sys.IoError { .. } => .None }
             if text is .Some(found) { t = .Some(theme(std.text.from_utf8_lossy(found.view_of()))) }
@@ -226,7 +228,6 @@ fn Icons.add(mut i: Icons, name: str) -> Theme needs { std.sys.Fs, std.os.Libc }
     } }
     let found = t ?? Theme {}
     for root in roots {
-        if !is_folder(root) { continue }
         // Those of one size stand together, and most sizes are not there.
         let (size, there) = ("", false)
         for f in found.folders {

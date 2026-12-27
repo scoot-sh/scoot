@@ -102,6 +102,13 @@ pub fn Layer.set(mut l: Layer, from: i64, to: i64, y: i64, pixel: u32) {
     let at = ((y * l.width + from) * 4).to_u64()
     let end = at + ((to - from) * 4).to_u64()
     let four = std.simd.u32x4.splat(pixel)
+    // Of a long row the first sixteen are what the others are copied from.
+    if at + 128 <= end {
+        for k in 0..4u64 { four.store(mut l.pixels, at + k * 16) }
+        let sixteen = std.simd.i32x16.load(l.pixels, at)
+        at += 64
+        while at + 64 <= end { sixteen.store(mut l.pixels, at); at += 64 }
+    }
     while at + 16 <= end { four.store(mut l.pixels, at); at += 16 }
     while at < end { l.pixels.put_u32_le(at, pixel); at += 4 }
 }

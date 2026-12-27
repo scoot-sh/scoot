@@ -66,9 +66,13 @@ pub fn ground_at(mut on: scootui.draw.layer.Layer, f: Frame, left: i64, top: i64
             on.set(f.width - f.border - left, f.width - left, y, edge)
         } else {
             for x in 0..side {
+                // Both are as far from the middle, so they are alike; a part of the
+                // panel often has neither.
                 let far = f.width - 1 - x
-                on.set(x - left, x + 1 - left, y, seen(where_is(f, radius, x, at), edge, plain))
-                on.set(far - left, far + 1 - left, y, seen(where_is(f, radius, far, at), edge, plain))
+                if (x < left || x >= left + on.width) && (far < left || far >= left + on.width) { continue }
+                let own = seen(where_is(f, radius, x, at), edge, plain)
+                on.set(x - left, x + 1 - left, y, own)
+                on.set(far - left, far + 1 - left, y, own)
             }
         }
         on.set(f.width - left, on.width, y, 0)

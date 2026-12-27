@@ -49,7 +49,8 @@ pub fn open(a: scootlaunch.args.Args) -> u8 needs { std.sys.Stdio, std.sys.Fs, s
     }
     try {
         let feed = scootlaunch.feed.follow(socket) catch { scootlaunch.feed.No { why } => { scootlaunch.start.warn("cannot follow scoot's switcher at ${socket}: ${why}"); return 1 } }
-        let reach = scootkit.reach.patient(scootlaunch.FAR_MS)
+        // Lasting, for to read the list of mounts is what an opening would wait for most.
+        let reach = scootkit.reach.lasting(scootlaunch.FAR_MS)
         let begun = scootlaunch.begin.settings(a.value(.Config), mut reach) catch { scootlaunch.files.Unread { why, .. } => { scootlaunch.start.warn(why); return 1 } }
         let loaded = scootlaunch.look.load(mut reach)
         loaded.effects(begun.config.effects, begun.path)
@@ -120,8 +121,7 @@ priv fn App.know_apps(mut a: App) needs { std.sys.Fs, std.sys.Env, std.sys.Clock
     let now = std.sys.Clock.now()
     if a.read_at is .Some(at) && now - at < FRESH_NS { return }
     let places = scootlaunch.files.Places.of(a.lenient)
-    let reach = scootkit.reach.patient(scootlaunch.FAR_MS)
-    for n in places.leave_silent(mut reach) { scootlaunch.start.warn(n) }
+    for n in a.pictures.leave_silent(mut places) { scootlaunch.start.warn(n) }
     a.apps = scootlaunch.files.index(places).entries.clone()
     a.read_at = .Some(now)
 }

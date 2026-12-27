@@ -67,6 +67,11 @@ test "who follows the mounts hears of nothing while nothing changes, and reads w
         let quiet = false
         for _ in 0..10 { if !changed(fd) { quiet = true; break } }
         assert quiet
+        // What he reads by it is what others read, and he still hears by it after that.
+        let (own, all) = (read_from(fd), read())
+        assert own.all.len() > 0 && [ x.id.clone() for x in own.all ] == [ x.id.clone() for x in all.all ] && own.near == all.near && read_from(-1).all.len() > 0
+        for _ in 0..10 { quiet = !changed(fd); if quiet { break } }
+        assert quiet
         std.os.close_quiet(std.os.from_raw(fd))
         // Nobody is at the other end.
         let both: [u8; 8] = [0; 8]
