@@ -1658,17 +1658,25 @@ jobs:
           # Untrusted input: only ever in env, never in `run:`.
           TITLE: ${{ github.event.pull_request.title }}
           BODY: ${{ github.event.pull_request.body }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = merge_group ]; then
             git log -1 --format=%B HEAD | scripts/check-repo-rules --skip-ci-text
           else
             # From git: GitHub's API lists no more than 250 commits of a pull
-            # request. Commits alone, no files of theirs.
-            git fetch -q --no-tags --unshallow --filter=tree:0 origin "$GITHUB_SHA"
-            echo "reading the title, the body and $(git rev-list --count HEAD^1..HEAD^2) commits"
+            # request. Commits alone, no files of theirs, and into a new
+            # repository: git 2.56 aborts ("repack local links") when it makes
+            # the checkout, which has files already, a partial one.
+            commits="$RUNNER_TEMP/commits.git"
+            git init -q --bare "$commits"
+            git -C "$commits" -c credential.helper='!gh auth git-credential' \
+              fetch -q --no-tags --filter=tree:0 \
+              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+            range="$GITHUB_SHA^1..$GITHUB_SHA^2"
+            echo "reading the title, the body and $(git -C "$commits" rev-list --count "$range") commits"
             {
               printf '%s\n%s\n' "$TITLE" "$BODY"
-              git log --format=%B HEAD^1..HEAD^2
+              git -C "$commits" log --format=%B "$range"
             } | scripts/check-repo-rules --skip-ci-text
           fi
 
