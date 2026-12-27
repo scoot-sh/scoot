@@ -310,7 +310,8 @@ others are three (Rust for release, nothing kept) or five.
 - No change, set to build fast, is a series of its own of 45 rounds, all won, in `nix develop .#blood`. cargo looks at the dates of
   files, `blood-build` reads what is in them and in the programs. It took 0.104 s: the shell's plain `sha256sum` does not use the
   processor's own instructions, so the shell now has one that does. With the plain one it takes 0.086 s, and cargo 0.084. The other four
-  edits are won in 12 of 12.
+  edits are won in 12 of 12. They are of before `blood-build` looked when each file was last changed, which adds 0.04 s to a build after an edit
+  (0.60 and 0.63 s in the bar, longer in 27 of 40 rounds) and nothing where nothing changed.
 - Blood as it ships beside Rust set to build fast, which is less optimized: the edit in the bar takes 1.2 s and not 1.0, from
   nothing 62 s and not 56. The other edits are quicker there too.
 - Rust set to build fast is `release` with opt-level 2, 256 parts, no LTO, and all that makes an edit quick.
