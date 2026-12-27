@@ -29,9 +29,7 @@ Run it:
     nix build .#legacyPackages.aarch64-linux.scoot-blood-vm-slow    # the same without KVM, about 10 minutes
 
 
-**The site's pages** tell of the Rust programs until these take their place. What they have to say then is kept in
-`site-when-blood-ships.patch`: `git apply blood/site-when-blood-ships.patch` from the top of the repository. A change of ours that a user
-should read about, and that Rust does not have, goes there and not onto the site.
+**The site's pages** tell of these programs. Where Rust's differ, `reference/nix.md` says so.
 
 ## The login test
 
@@ -60,7 +58,8 @@ part of CI.
 - A program's level (`--opt`) is in `nix/blood-apps.nix`: `2` for scootbg and the launcher, `s` for the login screen, `3` for the others.
   `s` reads PNGs slower, and for the lock no level wins everywhere. `--lto` changes nothing.
 - **Licenses.** Each package, Nix's too, brings `LICENSE`, `NOTICE` and `THIRD-PARTY-LICENSES`: those of Blood's runtime and
-  libraries, and of each Wayland protocol, taken from its XML file. `bench/package/package.sh` looks. Under Nix they lie in
+  libraries, of the start files of Debian's C compiler that the portable programs begin with (`licenses/START-FILES.txt`), and of each Wayland protocol, taken from its XML file. `bench/package/package.sh` looks.
+  `scripts/blood-sbom` lists the same for a release and refuses a license it does not know. Under Nix they lie in
   `share/licenses/scoot-blood`; the Rust packages for Nix bring none.
 - An edit builds all programs again under Nix, where Rust's packages are built one by one.
 - The compiler knows itself by its own file, so it runs under bwrap with a loader where it expects one. CI must allow
@@ -78,7 +77,7 @@ A change here starts no Rust job, and a Rust change none of these, on main neith
 |---|---|---|---|
 | each push to a pull request | `blood`, 4 jobs: arm64 and x86-64, 2 halves each | `blood check` and every test, from nothing; once: names, planted bugs still fit, the tools' own tests | 2.5 to 3 each, 11 in all |
 | merge queue and main, if something of Blood changed; a pull request that changes what packages are made of | `blood-packages`, 2 jobs | builds, inspects and starts the packages; hostile clients for 45 s; on x86-64 a login in a NixOS machine | 4 to 5 on arm64, 6 to 7 on x86-64 |
-| the same | `blood-distro`, 2 jobs | Debian 12 and Fedora 43 on arm64, Debian 12 and Arch on x86-64: installed, used, removed | 5.5 on arm64, 6.5 to 7 on x86-64 |
+| the same | `blood-distro`, 2 jobs | over the Rust packages and back in all four formats (`nix/blood-upgrade-check.nix`); Debian 12 and Fedora 43 on arm64, Debian 12 and Arch on x86-64: the same, and used | 5.5 on arm64, 6.5 to 7 on x86-64 |
 | at night, if something changed since the last green night | `blood-nightly.yml` | every planted bug in 8 parts, and those of the deb and rpm packages; in five more jobs both provers, storms in every app, hostile clients, files and programs (`bench/hostile/run.sh`), `scoot --tty` on a pretended machine (`bench/card/seat.py`), the tests that need OpenGL (`TESTS.md`), two builds with the same bytes, the age of the order lists, every system | about 6 hours, an estimate |
 
 **Measured on GitHub's runners** on 2026-12-25, in up to three runs by hand of `ci.yml`. A pull request has its answer in 3 to 4
@@ -180,4 +179,5 @@ What it gives in memory: `SPEED.md`.
 | arm64 | ARMv8.2 with dot product and LSE, so no Raspberry Pi 4 | any ARMv8 |
 
 The packages take `generic`. What that costs in speed, and what it is for: `DISTRO.md`. On x86-64 a name that Blood
-does not know becomes v3 without a word; on arm64 it is an error.
+does not know becomes v3 without a word; on arm64 it is an error. So `nix/blood-apps.nix` refuses any other name, and
+`bench/package/processor.sh` reads the machine code of what ships: a build for newer processors ends the packages' build.

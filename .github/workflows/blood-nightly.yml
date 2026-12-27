@@ -347,11 +347,11 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
             deb: arm64
-            systems: debian12 debian13 fedora43
+            systems: debian12 debian13 ubuntu24 fedora43 tumbleweed
           - arch: x86-64
             runner: ubuntu-24.04
             deb: amd64
-            systems: debian12 debian13 fedora43 arch
+            systems: debian12 debian13 ubuntu24 fedora43 tumbleweed arch
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
@@ -362,8 +362,8 @@ jobs:
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
-      # Not Ubuntu 24.04: its Xwayland does not start without a graphics card
-      # (blood/DISTRO.md).
+      # Ubuntu 24.04 without an X program: its Xwayland does not start without a
+      # graphics card (blood/DISTRO.md).
       - name: Build, install, use, remove
         env:
           DEB: ${{ matrix.deb }}

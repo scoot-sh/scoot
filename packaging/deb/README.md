@@ -1,5 +1,9 @@
 # Debian and Ubuntu packages
 
+**These build the programs in Rust: the way back.** What a release builds and
+tries are the packages of the programs in Blood, of the same names, which
+upgrade these in place ([blood/DISTRO.md](../../blood/DISTRO.md)).
+
 One `.deb` per shipped binary, built with cargo from the
 vendored sources and staged with `dpkg-deb`. Nothing
 here is published anywhere: no repository upload, no tag, no release

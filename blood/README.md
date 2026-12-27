@@ -9,7 +9,7 @@ scoot and its apps, written again in [Blood](https://github.com/anomalyco/blood)
 | what a test run proves, how to write a fast test | `TESTS.md` |
 | whether something of Rust's is there, or otherwise | `PARITY.md`; what is missing: `GAPS.md` |
 | time, memory and size beside Rust's | `SPEED.md` |
-| packages, the NixOS switch, CI | `PACKAGE.md`; Debian, Ubuntu, Fedora, Arch: `DISTRO.md` |
+| packages, the NixOS switch, CI | `PACKAGE.md`; Debian, Ubuntu, Fedora, openSUSE, Arch, and releases: `DISTRO.md` |
 | what ran on real machines, what to try there | `HARDWARE.md` |
 | faults found in the Rust programs | `RUST-BUGS.md` |
 

@@ -203,9 +203,13 @@ pill](./modules.md#the-active-workspaces-pill)). The module lists take the
 ids in [Modules](./modules.md#modules). An unknown key anywhere is an
 error naming it, as is a bad value, which names its dotted key
 (`bar.height`, `colors.background`, `left`, `clock.format`;
-`output."eDP-1".height` in an output table). A bad file refuses to start
-the daemon (exit status 1); a bad `reload` is refused and the running bar
-is left as is.
+`output."eDP-1".height` in an output table). A bad file does not
+keep the bar away: it starts with its built-in settings and names the
+file and the line on stderr, and once under the bar. A `font` that cannot
+be used costs that font alone. Mend the file and run `scootbar msg
+reload`; a bad `reload` is refused and the running bar is left as is.
+`--check` ends with exit status 1 for all of these, and so does a start
+with a `--config` that cannot be read.
 
 ### `--check`: validate without running
 
@@ -217,7 +221,7 @@ scootbar daemon --check                         # the default file, as a start w
 Does what a start does before it connects to anything: reads the config
 file, merges the look layer under it, applies the other flags, starts the
 placed modules and loads the font. It prints `ok` and exits 0, or prints
-the error a start would print on stderr and exits 1 (a flag clash is a
+what is wrong on stderr and exits 1 (a flag clash is a
 usage error, status 2). It needs no `WAYLAND_DISPLAY` and runs beside a
 live bar without touching it, so use it over a file before installing it.
 A module that reports itself unavailable is noted and left out, as at a
@@ -377,5 +381,5 @@ every module again.
 | Status | When |
 | --- | --- |
 | 0 | `--help` or `--version`, or `daemon --check` found nothing wrong |
-| 1 | no usable font (with a module placed), cannot connect, the compositor lacks `wl_compositor` v4, `wl_shm` or `zwlr_layer_shell_v1`, the compositor went away, the config file is malformed (`daemon --check` too), a `msg` command failed (no daemon, or the daemon refused), or a `msg subscribe` ended on a `dropped` line or in the middle of a line |
+| 1 | no usable font (with a module placed), cannot connect, the compositor lacks `wl_compositor` v4, `wl_shm` or `zwlr_layer_shell_v1`, the compositor went away, `daemon --check` found the config file malformed, the `--config` file cannot be read, a `msg` command failed (no daemon, or the daemon refused), or a `msg subscribe` ended on a `dropped` line or in the middle of a line |
 | 2 | a usage error |

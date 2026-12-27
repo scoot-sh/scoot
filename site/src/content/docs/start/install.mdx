@@ -304,7 +304,7 @@ One command installs scoot, the wallpaper daemon and the bar from
 GitHub, checks each binary against the release's checksums, and tells
 you which system libraries are missing. Any distro with glibc 2.36 or
 newer (Debian 12, Ubuntu 24.04, current Fedora, Arch, openSUSE),
-x86_64 or aarch64. Musl-based distributions (Alpine, including the
+on any x86_64 or aarch64 processor. Musl-based distributions (Alpine, including the
 default linuxserver webtop tag) are not supported: build from source
 instead. It never replaces a scoot that a distro package
 installed.
@@ -406,8 +406,10 @@ cd scoot
 cargo build --release -p scoot -p scootbar -p scootbg
 ```
 
-The binaries are in `target/release/`. Copy them to a directory on
-your `PATH`. To build `.deb`, `.rpm` or Arch packages yourself, see
+This builds the programs written in Rust; a release after v0.9.0 holds
+those [written in Blood](../../reference/nix/#blood-or-rust). The binaries
+are in `target/release/`. Copy them to a directory on your `PATH`. To
+build `.deb`, `.rpm` or Arch packages yourself, see
 [Package scoot offline](../../reference/packaging/).
 
 </TabItem>

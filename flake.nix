@@ -1465,7 +1465,7 @@
         nixpkgs.legacyPackages.x86_64-linux.callPackage ./nix/vt-switch-vm-test.nix
           { inherit (self) packages; };
 
-      # The programs in Blood as packages for Debian, Fedora and Arch
+      # The programs in Blood as packages for Debian, Fedora, openSUSE and Arch
       # (nix/blood-distro.nix, blood/DISTRO.md); either machine builds both:
       # `nix build .#legacyPackages.x86_64-linux.scoot-blood-distro.amd64`.
       legacyPackages.x86_64-linux.scoot-blood-distro =

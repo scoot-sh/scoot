@@ -78,8 +78,9 @@ decides it in the release PR.
   config key or request, a reply field that changes meaning, or a protocol
   bump an older peer cannot speak.
 - A commit counts only if it touches a crate under `crates/`. A change only to
-  `resources/`, `packaging/`, the flake or the site neither moves the version
-  nor appears in the generated changelog. Write a hand note under the
+  `blood/`, `resources/`, `packaging/`, the flake or the site neither moves the
+  version nor appears in the generated changelog, though after v0.9.0 the
+  released programs are those in `blood/`. Write a hand note under the
   Unreleased heading in `CHANGELOG.md` when one of those matters to users.
 
 ## The release PR
@@ -111,13 +112,15 @@ The maintainer reviews the PR and may change the version in `Cargo.toml` and
 the heading in `CHANGELOG.md` before merging. Merging it is the release:
 release-plz creates the `vX.Y.Z` tag and then starts
 `.github/workflows/release.yml` on that tag. That workflow checks the tag
-(`scripts/release-resolve`), builds every binary, and publishes the one
+(`scripts/release-resolve`), builds every binary, from Blood or from Rust as
+`packaging/release-programs` says at that commit, and publishes the one
 GitHub Release with the vendored source tarball, portable binaries for both
-architectures, an SBOM, checksums, provenance, and the version's
-`CHANGELOG.md` section as its notes (`scripts/release-notes`). After
-publishing, the same workflow's verify job downloads the release's own
-assets and proves them (checksums, attestations, every binary runs on
-bare Ubuntu and Debian containers).
+architectures, their licenses, an SBOM, checksums, provenance, and the version's
+`CHANGELOG.md` section as its notes (`scripts/release-notes`). Before
+anything is public, the same workflow's verify job proves the files
+(checksums, every binary runs on bare Ubuntu and Debian containers,
+`install.sh` installs and removes them). They are then attested and put in a
+draft, which is published once GitHub gives back the same files.
 
 **No secret is involved.** release-plz runs on the workflow's own
 `GITHUB_TOKEN`, and GitHub starts no workflow for an event that token
@@ -142,8 +145,9 @@ PR's checks to the maintainer:
   check; read the other two before merging). Then the queue runs
   CI once more before merging. Approve them on the PR or with
   `gh api -X POST repos/<owner>/<repo>/actions/runs/<id>/approve`.
-- The distro packaging builds (`deb.yml`, `rpm.yml`, `arch.yml`) run
-  only by hand: nothing publishes those packages yet.
+- The builds of the Rust packages (`deb.yml`, `rpm.yml`, `arch.yml`) run
+  only by hand. Blood's packages are built and tried in the release run
+  itself; nothing publishes either yet.
 
 One repository setting lets `GITHUB_TOKEN` open the PR: Settings > Actions
 > General > Workflow permissions > "Allow GitHub Actions to create and
@@ -154,8 +158,8 @@ A maintainer can still push a `v*` tag by hand. Both paths share one
 concurrency group per tag, and `release-resolve --complete-ok` turns an
 already-complete release into a green no-op, so a tag releases once. A
 dispatch that would publish must run on the tag itself; from a branch only
-a dry run is allowed. The Arch, Debian and RPM workflows are otherwise
-manual-only: run each by hand before shipping a package. The steps are on
+a dry run is allowed. Run the Arch, Debian and RPM workflows by hand before
+going back to packages of the programs in Rust. The steps are on
 the site's [cut a release](https://www.scoot.sh/reference/cut-a-release/)
 page.
 
@@ -214,9 +218,11 @@ scripts/workspace-version            # 0.2.1
 scripts/workspace-version --rolling  # 0.3, the FlakeHub rolling prefix
 scripts/workspace-version --check    # fails if a crate sets its own version
 scripts/release-resolve v0.2.1 --no-github   # the release gate, run locally
+scripts/release-resolve --rehearse   # the plan for the commit checked out
 scripts/release-notes 0.2.1          # that version's CHANGELOG.md section
+scripts/blood-sbom                   # what is compiled into Blood's programs
 ```
 
-All are stdlib Python with tests in `scripts/test_release_resolve.py`, which
-`release.yml`'s lint job runs on every pull request that touches the release
+All are stdlib Python with tests in `scripts/test_release_resolve.py` and
+`scripts/test_blood_sbom.py`, which `release.yml`'s lint job runs on every pull request that touches the release
 tooling.
