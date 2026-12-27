@@ -287,6 +287,19 @@ then about 1 ms or a whole frame, for the same program. A night's "360 ms, Rust 
 
 All programs of Blood together are 19,648,792 bytes, those of Rust 28,748,928.
 
+On a Mac scoot is its client alone: 3,067 KB, and Rust's 2,638. There Rust's is the smaller by 14 of 100; but it brings a library of
+Nix along, and with all it needs takes 46.3 MB on the disk, Blood's 3.1.
+
+| On an Apple silicon Mac that others used too | Rust | Blood |
+|---|---|---|
+| Built from nothing, s | 25.3 | 6.3 |
+| after an edit in `scoot-ipc`, s | 20.6 to 21.6 | 1.2 |
+| `--version`, ms, median of 400 | 2.21 | 1.96 |
+| `msg help`, ms | 2.55 | 2.27 |
+| `look list`, ms | 2.45 | 2.20 |
+| A save to its look being worn, ms, median of 5 (`look-watch.py`, one round) | 693 | 547 |
+| Memory at most, MB | 1.82 | 2.24 |
+
 ## Building and testing
 
 Seconds by the clock, medians, with the whole machine (12 cores) and Rust and Blood in turns

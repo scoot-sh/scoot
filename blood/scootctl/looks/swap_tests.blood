@@ -248,7 +248,7 @@ layer NoPrograms: Helpers {
     fn choose(program: str, args: Vec<str>, told: Vec<(str, str)>, input: str) -> Result<Ran, Unrun> { .Err(Unrun.Endless) }
     fn leave(program: str, args: Vec<str>) -> Option<str> { .None }
     fn signal(pid: u64, number: i32) -> Option<str> { .None }
-    fn running(name: str) -> Vec<u64> { [] }
+    fn running(name: str) -> Result<Vec<u64>, str> { .Ok([]) }
 }
 
 test "nobody gets a word in between the look at a trial and its end" {
@@ -306,7 +306,7 @@ layer NoStart: Helpers {
     fn choose(program: str, args: Vec<str>, told: Vec<(str, str)>, input: str) -> Result<Ran, Unrun> { .Err(Unrun.Endless) }
     fn leave(program: str, args: Vec<str>) -> Option<str> { .Some("no room") }
     fn signal(pid: u64, number: i32) -> Option<str> { .None }
-    fn running(name: str) -> Vec<u64> { [] }
+    fn running(name: str) -> Result<Vec<u64>, str> { .Ok([]) }
 }
 
 test "a trial whose end cannot be started takes only its own mark away" {

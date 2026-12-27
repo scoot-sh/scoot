@@ -94,7 +94,7 @@ priv fn sweep_ended(home: str, begins: str) needs { std.sys.Fs, std.sys.Process 
         if !e.name.starts_with(begins) { continue }
         let parts = e.name.split("-")
         let pid: u64 = std.text.parse_u64(parts[parts.len() - 1]) catch { _ => continue }
-        if pid != std.sys.Process.pid().to_u64() && is_there("/proc/${pid}") { continue }
+        if pid != std.sys.Process.pid().to_u64() && is_running(pid) { continue }
         let path = std.path.join(home, e.name)
         let fd = std.sys.Fs.open(path, .ReadNonBlockNoFollow) catch { std.sys.IoError { .. } => continue }
         if locked(fd) { let _ = std.sys.Fs.remove_tree(path) ?? () }

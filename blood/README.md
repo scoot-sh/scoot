@@ -26,7 +26,7 @@ the skill `find-blood-skill`.
 `nix develop .#blood` has the compiler, on Linux and macOS. `scripts/update-blood`
 moves the repository to the newest release: it writes the pin, locks the
 packages again and checks the code, which takes under a minute. Then run the tests
-on Linux. On a Mac `blood check` works, and tests that need Linux do not.
+on Linux. On a Mac scoot is its client alone (`PACKAGE.md`, "On a Mac"), and `scripts/blood-test` runs the tests of that.
 
 The shells `.#blood` and `.#blood-ci` (Linux, smaller) also set what tests need: `TMPDIR=/tmp`,
 since a socket's path has 107 bytes at most, and `SCOOT_TEST_FONTS`, a folder with the fonts they

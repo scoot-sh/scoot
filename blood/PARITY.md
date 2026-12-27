@@ -106,6 +106,9 @@ or a fault of Rust's in `RUST-BUGS.md`, "scoot", from S66 on. In each of these b
 | What a reload changed | in the order of its source | in that of the table of settings |
 | A program or the locker started while a file is held whose close never ends | waits for it, and all stand still | starts, but as in Rust where `scoot` may have fewer than 256 files, or fewer than 128 without asking for more, or the kernel gives a child no table of its own (before Linux 5.9, or a sandbox that refuses `close_range`) |
 
+On a Mac, where scoot is its client alone: Rust's needs macOS 14, Blood's 15; and `look watch`, which looks at the files again and again
+in both, ends in Rust's after a day in which nothing was saved, in Blood's never. Rust's also tells of a file that is only half written, Blood's waits for the rest.
+
 ## Asked of both programs
 
 `bench/speed/parity.py RUST_TREE RUST_PROGRAMS BLOOD_PROGRAMS`, with `-v` for the proof found for each name.

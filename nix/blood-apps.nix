@@ -2,7 +2,8 @@
 # their place. Everything is one derivation with an output for each program: the
 # programs share most of their code, so one build compiles it once (a package on
 # its own would compile scootkit ten times), and an install still fetches only
-# the program it asks for. See blood/PACKAGE.md.
+# the program it asks for. On macOS there is one program: scoot, which is only the
+# client there. See blood/PACKAGE.md.
 {
   lib,
   stdenv,
@@ -36,16 +37,27 @@
 
 let
   inherit (lib) fileset;
+  inherit (stdenv.hostPlatform) isLinux;
   root = ../blood;
+
+  # What programs link with.
+  libraries = lib.optionals isLinux [
+    libxkbcommon
+    linux-pam
+  ];
 
   # The program, its entry, and what else its output holds. One table: the
   # outputs, the build, the install and the flake's names all follow it.
-  programs = {
+  programs = lib.filterAttrs (name: _: isLinux || name == "scoot") {
     scoot = {
       entry = "scoot.main";
-      description = "Scrolling-tiling Wayland compositor";
+      description =
+        if isLinux then
+          "Scrolling-tiling Wayland compositor"
+        else
+          "Remote-control client (`scoot msg`) for the scoot scrolling-tiling Wayland compositor";
       # Opened by name while it runs, so that --headless needs none of them.
-      opens = [
+      opens = lib.optionals isLinux [
         libgbm
         libglvnd
         libinput
@@ -55,6 +67,8 @@ let
       # Xwayland is started by its name on PATH; one that is there already wins.
       install = ''
         install -m755 ${../resources/scoot-session} $scoot/bin/scoot-session
+      ''
+      + lib.optionalString isLinux ''
         wrapProgram $scoot/bin/scoot --suffix PATH : ${lib.makeBinPath [ xwayland ]}
       '';
     };
@@ -149,7 +163,9 @@ let
     let
       list = root + "/order/${name}.txt";
     in
-    lib.optionalString (builtins.pathExists list) "BLOOD_ORDER=${list} BLOOD_ORDER_SAID=$ordered/${name} ";
+    lib.optionalString (
+      isLinux && builtins.pathExists list
+    ) "BLOOD_ORDER=${list} BLOOD_ORDER_SAID=$ordered/${name} ";
   # What links, given the C compiler and its words: it takes the list and counts
   # the names in it that are gone.
   link = "${stdenv.shell} ${root + "/link.sh"}";
@@ -215,19 +231,17 @@ let
     inherit version;
     src = sources (f: (f.hasExt "blood" || f.hasExt "c") && !(lib.hasSuffix "_tests.blood" f.name));
     outputs = [ "out" ] ++ lib.attrNames programs;
-    nativeBuildInputs = [
-      blood
-      makeBinaryWrapper
-    ];
-    buildInputs = [
-      libxkbcommon
-      linux-pam
-    ];
+    nativeBuildInputs = [ blood ] ++ lib.optional isLinux makeBinaryWrapper;
+    buildInputs = libraries;
     env = {
       BLOOD_OFFLINE = "1";
       # `out` links to every program, so none may name `out`, not even as a
       # place to look for libraries.
       NIX_NO_SELF_RPATH = "1";
+      # Apple's own linker does well by itself.
+      BLOOD_CC = "${stdenv.cc}/bin/clang";
+    }
+    // lib.optionalAttrs isLinux {
       # lld joins equal strings and pads less: 65 to 393 kB a program.
       BLOOD_CC = "${writeShellScriptBin "clang" ''
         for word in "$@"; do
@@ -245,18 +259,13 @@ let
       # Blood takes packages only from a folder that is its user's own.
       cp -r --no-preserve=mode,ownership ${packages} $TMPDIR/packages
       export HOME=$TMPDIR/home BLOOD_DB=$TMPDIR/store BLOOD_PKG_CACHE=$TMPDIR/packages
-      export BLOOD_JOBS=$NIX_BUILD_CORES LIBRARY_PATH=${
-        lib.makeLibraryPath [
-          libxkbcommon
-          linux-pam
-        ]
-      }
+      export BLOOD_JOBS=$NIX_BUILD_CORES LIBRARY_PATH=${lib.makeLibraryPath libraries}
       ordered=$TMPDIR/ordered
       mkdir -p $HOME built $ordered
       ${lib.concatMapStringsSep "\n" (
         b: "${order b.name}blood build ${b.entry} --release --opt=${b.opt} $target -o $PWD/built/${b.name}"
       ) binaries}
-      ${link} --told $ordered
+      ${lib.optionalString isLinux "${link} --told $ordered"}
       runHook postBuild
     '';
     installPhase = ''
@@ -277,7 +286,7 @@ let
     postFixup = lib.concatStringsSep "\n" (
       lib.mapAttrsToList (
         output: p:
-        lib.optionalString (p ? opens) ''
+        lib.optionalString ((p.opens or [ ]) != [ ]) ''
           patchelf --add-rpath ${lib.makeLibraryPath p.opens} ${placeholder output}/bin/${binaryOf output}
         ''
         + p.install or ""
@@ -286,10 +295,12 @@ let
     # Neither the compiler nor its clang belongs on a user's disk.
     disallowedReferences = [
       blood
+    ]
+    ++ lib.optionals isLinux [
       blood.cc
       blood.toolchain
-      packages
-    ];
+    ]
+    ++ [ packages ];
     meta = {
       description = "scoot and its apps, written in Blood";
       homepage = "https://github.com/scoot-sh/scoot";
@@ -297,10 +308,13 @@ let
       platforms = [
         "aarch64-linux"
         "x86_64-linux"
+        "aarch64-darwin"
       ];
     };
     passthru = {
       inherit blood packages;
+    }
+    // lib.optionalAttrs isLinux {
       # The bar finds a font on a stock NixOS, as Rust's must.
       tests.fonts = callPackage ./scootui-nixos-fonts-check.nix { inherit (all) scootbar; };
     };

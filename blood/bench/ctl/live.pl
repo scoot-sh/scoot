@@ -6,7 +6,9 @@
 # subscribers, one of each program, hear the whole of it. The locker here never
 # locks, so `lock --wait` runs into its ten seconds.
 #
-# usage: live.pl [--quick] RUST BLOOD FOOT      (FOOT: a terminal to have windows of)
+# usage: live.pl [--quick] [--at SOCKET] RUST BLOOD FOOT      (FOOT: a terminal to have windows of)
+#   SOCKET: that of a compositor that runs elsewhere, for the clients of a Mac. It is one
+#   started for this, as below, with one window of FOOT; it is told to quit at the end.
 use strict;
 use warnings;
 use File::Temp qw(tempdir);
@@ -15,10 +17,11 @@ use POSIX ();
 use Time::HiRes qw(time sleep);
 
 my $quick = @ARGV && $ARGV[0] eq '--quick' && shift @ARGV;
+my $at = @ARGV && $ARGV[0] eq '--at' && shift @ARGV && shift @ARGV;
 my ($rust, $blood, $foot) = @ARGV;
 my $dir = tempdir('/tmp/blood-ctl-live.XXXXXX', CLEANUP => 1);
 chmod 0700, $dir;
-my %env = (HOME => $dir, XDG_RUNTIME_DIR => $dir, PATH => '/none', SCOOT_SOCKET => "$dir/s");
+my %env = (HOME => $dir, XDG_RUNTIME_DIR => $dir, PATH => '/none', SCOOT_SOCKET => $at || "$dir/s");
 open(my $f, '>', "$dir/config.toml") or die;
 print $f "[lock]\ncommand = [\"/run/current-system/sw/bin/sleep\", \"12\"]\n";
 close $f;
@@ -57,9 +60,9 @@ sub run {
     return { code => $code, out => $out, err => slurp("$dir/run.err"), shot => slurp("$dir/shot"), took => time - $from };
 }
 
-my $scoot = start('scoot', $rust, '--headless', '--outputs', 2, '--private-look', '--config', "$dir/config.toml", '--socket', "$dir/s", '--', $foot);
+my $scoot = !$at && start('scoot', $rust, '--headless', '--outputs', 2, '--private-look', '--config', "$dir/config.toml", '--socket', "$dir/s", '--', $foot);
 END { if ($scoot) { my $was = $?; kill 'KILL', $scoot; waitpid($scoot, 0); $? = $was } }
-for (1 .. 200) { last if -S "$dir/s"; sleep 0.05 }
+for (1 .. 200) { last if -S $env{SCOOT_SOCKET}; sleep 0.05 }
 run($rust, 'action', 'spawn', $foot);
 my @windows;
 for (1 .. 100) { @windows = @{ (eval { JSON::PP::decode_json(run($rust, 'windows')->{out}) } // {})->{windows} // [] }; last if @windows == 2; sleep 0.1 }
@@ -234,14 +237,19 @@ sub cost {
     my $status = slurp("/proc/$_[0]/status");
     my ($most) = $status =~ /VmHWM:\s+(\d+)/;
     my ($own) = $status =~ /RssAnon:\s+(\d+)/;
+    return 'not known here' if !$own;
     return "$own kB of its own, $most kB at most with its files";
 }
 sleep 0.3;
 my @cost = map { cost($_) } @ears;
 
+# Each closes one of the two windows.
+my ($rusts, $bloods) = map { my $r = run($_, 'action', 'close'); "$r->{code} $r->{out}$r->{err}" } $rust, $blood;
+$wrong++, print "WRONG action close\n  $rusts\n  $bloods\n" if $rusts ne $bloods;
+
 # The end of the compositor, as asked by Blood; both listeners hear it.
 my $quit = run($blood, 'action', 'quit');
-my $ended = finish($scoot, 10);
+my $ended = $scoot ? finish($scoot, 10) : 'elsewhere';
 $scoot = 0;
 my @codes = map { finish($_, 5) } @ears;
 my @heard = map { slurp("$dir/ear$_.out") } 0, 1;
@@ -256,6 +264,7 @@ print scalar(@lines), " lines against a live compositor: $wrong wrong ($moving w
 print "memory of a subscriber: rust $cost[0]; blood $cost[1]\n";
 print "quit: exit $quit->{code}, compositor $ended; subscribers exit @codes after $events lines: ", join(', ', map { "$kinds{$_} $_" } sort keys %kinds), "\n";
 # Without a compositor both say the same.
+$env{SCOOT_SOCKET} = "$dir/none" if $at;
 for my $line ('version', 'subscribe lock', 'lock --wait') {
     my ($r, $n) = map { run($_, split / /, $line) } $rust, $blood;
     $wrong++, print "WRONG with no compositor: $line\n  $r->{code} $r->{err}  $n->{code} $n->{err}" if "$r->{code}$r->{out}$r->{err}" ne "$n->{code}$n->{out}$n->{err}";

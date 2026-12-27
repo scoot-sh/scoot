@@ -12,7 +12,8 @@ side so a run costs the longest job, not the sum:
 - `nix-check` evaluates the flake once (`nix fmt`, `nix flake check`,
   `nix flake show --all-systems`) in parallel with `linux`, for the Linux
   systems. No job runs on a Mac: scoot is a Linux compositor, so the
-  Darwin client build and the Darwin flake checks are local-only. It runs
+  Darwin client build and the Darwin flake checks are local-only.
+  `blood/PACKAGE.md`, "On a Mac", has what Linux jobs prove of them. It runs
   on the `scootbar` and `nix-flake` gates: the flake check builds the
   scootbar module check (`checks.x86_64-linux.scootbar-modules`), which a
   separate job used to build a second time, and `nix-flake` is set by
