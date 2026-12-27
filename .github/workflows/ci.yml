@@ -1667,11 +1667,11 @@ jobs:
             # request. Commits alone, no files of theirs, and into a new
             # repository: git 2.56 aborts ("repack local links") when it makes
             # the checkout, which has files already, a partial one.
-            commits="$RUNNER_TEMP/commits.git"
+            commits="$(mktemp -d)"
             git init -q --bare "$commits"
             git -C "$commits" -c credential.helper='!gh auth git-credential' \
               fetch -q --no-tags --filter=tree:0 \
-              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+              "$(git remote get-url origin)" "$GITHUB_SHA"
             range="$GITHUB_SHA^1..$GITHUB_SHA^2"
             echo "reading the title, the body and $(git -C "$commits" rev-list --count "$range") commits"
             {
