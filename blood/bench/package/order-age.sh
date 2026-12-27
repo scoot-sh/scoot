@@ -3,16 +3,24 @@
 # anew, builds it with the lists that are there and with the new ones, and has both play in turns.
 # Bad when a program at rest holds more with the old list by more than BOUND percent and ROOM KB.
 # Changes nothing in blood/order; with KEEP=DIR what it built and traced stays there, the new lists
-# in DIR/lists. PROGRAMS has the desktop to play them on: scoot, scootbar and the others, of Rust or
+# in DIR/lists. It also says each function that ran here and is in no list, as "also PROGRAM BEHIND
+# FUNCTION": those lines, from the log of any machine, are what order_list.py --also puts in. PROGRAMS has the desktop to play them on: scoot, scootbar and the others, of Rust or
 # of Blood. ROUNDS, and what order.sh needs. The login screen is not among them: lock/greet-cost.sh.
 set -euo pipefail
-[ $# -gt 0 ] || { sed -n '2,8s/^# //p' "$0"; exit 2; }
+[ $# -gt 0 ] || { sed -n '2,10s/^# //p' "$0"; exit 2; }
 on=$(realpath "$1"); shift; cd "$(dirname "$0")/../.."; names=("$@")
 [ $# -gt 0 ] || names=(scoot scootbar scootbg scootlaunch scootlock scootnotify scoot-globalshortcuts-portal)
 D=${KEEP:-$(mktemp -d)}; [ -n "${KEEP:-}" ] || trap 'rm -rf "$D"' EXIT; mkdir -p "$D/lists"
 export -n KEEP # The scenes would put their pictures there.
 at=$PWD/bench/package
 TO=$D/lists BUILT=$D/plain "$at/order.sh" "$on" "${names[@]}"
+python3 -B - "$at" "$PWD/order" "$D/lists" "${names[@]}" <<'E'
+import sys
+sys.path.insert(0, sys.argv[1])
+from order_list import lacks, listed
+for name in sys.argv[4:]:
+    for before, n in lacks(*(listed("%s/%s.txt" % (d, name)) for d in sys.argv[2:4])): print("also", name, before, n)
+E
 LISTS=$PWD/order BUILT=$D/old "$at/order.sh" "$on" "${names[@]}"
 LISTS=$D/lists BUILT=$D/new "$at/order.sh" "$on" "${names[@]}"
 scenes=(); for n in "${names[@]}"; do scenes+=("${n/scoot-globalshortcuts-portal/portal}"); done
@@ -26,5 +34,5 @@ for (scene, what), v in json.load(open(sys.argv[1])):
     late = more > room and more * 100 > bound * new; bad |= late
     print("%s %s at rest: %d KB with its list, %d with a new one" % ("FAILED" if late else "ok    ", scene, old, new))
 if seen != want: sys.exit("FAILED: %d of %d programs were measured" % (seen, want))
-if bad: sys.exit("blood/order is old. This mends it: nix develop .#blood-ci --command blood/bench/package/order.sh PROGRAMS")
+if bad: sys.exit("blood/order is old, or this machine runs what it does not list. Few lines \"also\" above: put them in with order_list.py --also. Many: nix develop .#blood-ci --command blood/bench/package/order.sh PROGRAMS")
 E

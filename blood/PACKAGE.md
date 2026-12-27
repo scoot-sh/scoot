@@ -118,6 +118,11 @@ start runs last, ending where a window of 64 KB ends (`bench/package/order_list.
   place, and warns above 1 of 100. So does CI for a pull request and on main (`package.sh --once`, a warning in Actions).
   The night traces anew and fails when a program at rest holds more with its old list by 10 percent and 128 KB
   (`bench/package/order-age.sh PROGRAMS`); it says the command that mends it.
+- **Machines differ in what a start runs:** the fonts' settings, the icons, the timing. With lists traced on one arm64 machine and
+  played on another, no name was gone and 10 functions of the bar's 1,855 were not listed, such as the reader of an `include` in the fonts' settings.
+  Known as cold, 9 of them lay in 6 places of their own: 0.2 MB. So a new list keeps what the former one had, and `order-age.sh` says
+  in its log what ran there and is in no list. Put that in, on any machine that has the maps (`KEEP=DIR` of `order-age.sh`):
+  `python3 blood/bench/package/order_list.py --also DIR/plain/scootbar.map scootbar LOG blood/order/scootbar.txt`.
 - **No release with old lists:** run `package.sh` and `order-age.sh` before it, on the very commit; both must be content.
 - **Did it help?** `bench/package/order-cost.py RUST_DIR OLD_DIR NEW_DIR ROUNDS SCENE...` plays two builds in turns: memory, page faults,
   time of the first picture and of each action, bare and in a look. Name the rounds before you look.
