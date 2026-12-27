@@ -296,13 +296,14 @@ pub fn meaning(status: i32) -> str {
     if code == 127 { ", command not found" } else if code == 126 { ", not executable" } else if code == 125 { ", the command's own or the guard's: any line above says why" } else { "" }
 }
 
-/// Turns this process into `file`, which sees `argv`. Returns only when it cannot: the error.
+/// Turns this process into `file`, which sees `argv` and is ended by a closed pipe as any
+/// program is. Returns only when it cannot: the error.
 pub fn become(file: str, argv: [str]) -> i32 needs { std.os.Libc, scootkit.sys.Sys } {
     scootkit.sys.any_pages()
     let all = words(argv)
     let program = std.bytes.of_str(file)
     program.push_byte(0)
-    // What becomes another program does not hand on that we ignore SIGPIPE.
+    // What a process ignores, the program that it becomes ignores too.
     let ours = scootkit.sys.Sys.signal(13, 0)
     let code = try { scootkit.sys.Sys.execvp(program, all.raw)? } catch { std.os.Errno { code } => code }
     let _ = scootkit.sys.Sys.signal(13, ours)

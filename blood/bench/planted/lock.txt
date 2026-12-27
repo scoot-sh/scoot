@@ -267,3 +267,10 @@ pub fn Judge.next(mut j: Judge) -> bool needs { std.os.Libc, scootkit.sys.Sys, s
     loop {
 >>>>
 
+
+<<<< scootkit/proc.blood  # the screen reader cannot be ended by a closed pipe, as what starts it cannot
+    let ours = scootkit.sys.Sys.signal(13, 0)
+====
+    let ours = 1u64
+>>>>
+
