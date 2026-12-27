@@ -22,8 +22,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 GATE = ROOT / "scripts" / "pre-push"
-CHECKS = ("check-repo-rules", "check-pr-title", "check-fuzz-locks", "check-release-plz-crates")
+CHECKS = ("check-repo-rules", "check-pr-title", "check-fuzz-locks")
 PY_CHECKS = ("check-ci-filters.py", "test_check_ci_filters.py")
+PLANTS = ("package-plants.py", "distro-plants.py")
 
 
 def executable(path, text):
@@ -78,9 +79,10 @@ class Gate(unittest.TestCase):
         self.log.touch()
         for name in CHECKS:
             executable(self.repo / "scripts" / name, stub(self.log))
-        for name in PY_CHECKS:
+        (self.repo / "blood" / "bench" / "package").mkdir(parents=True)
+        for name in (*PY_CHECKS, *PLANTS):
             # Run by the gate's own Python, so they are Python that logs.
-            (self.repo / "scripts" / name).write_text(
+            (self.repo / ("scripts" if name in PY_CHECKS else "blood/bench/package") / name).write_text(
                 "import os, sys\n"
                 f"open({str(self.log)!r}, 'a').write({name!r} + '\\n')\n"
                 f"sys.exit(1 if os.path.exists({str(self.state / (name + '.fail'))!r}) else 0)\n")
@@ -279,13 +281,12 @@ class Gate(unittest.TestCase):
         self.gate()
         self.assertFalse([c for c in self.calls() if c.startswith("cargo fmt")], self.calls())
 
-    def test_a_manifest_change_runs_fuzz_locks_ci_filters_and_release_plz(self):
+    def test_a_manifest_change_runs_fuzz_locks_and_ci_filters(self):
         self.change("crates/lib/Cargo.toml", '[package]\nname = "the-lib"\nversion = "0.2.0"\n')
         result = self.gate()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         calls = " ".join(self.calls())
-        for check in ("check-fuzz-locks", "check-ci-filters.py", "test_check_ci_filters.py",
-                      "check-release-plz-crates"):
+        for check in ("check-fuzz-locks", "check-ci-filters.py", "test_check_ci_filters.py"):
             self.assertIn(check, calls)
 
     def test_a_ci_yml_change_runs_the_ci_filters_and_not_the_fuzz_locks(self):
@@ -325,7 +326,6 @@ class Gate(unittest.TestCase):
         cases = {
             "scripts/check-fuzz-locks": "check-fuzz-locks",
             "scripts/check-ci-filters.py": "check-ci-filters.py",
-            "scripts/check-release-plz-crates": "check-release-plz-crates",
         }
         for path, call in cases.items():
             with self.subTest(path=path):
@@ -421,6 +421,17 @@ class Gate(unittest.TestCase):
         result = self.gate()
         self.assertIn("Blood names", result.stdout)
         self.assertNotIn("Blood tests", result.stdout)
+
+    def test_a_planted_bug_of_the_packages_without_its_place_fails(self):
+        self.change("nix/thing.nix", "{ }\n", subject="build(nix): x")
+        self.assertIn("planted bugs of the packages", self.gate().stdout)
+        for name in PLANTS:
+            self.plant(name)
+            self.assertEqual(self.gate().returncode, 1, name)
+            (self.state / f"{name}.fail").unlink()
+        self.change("README.md", "more\n", subject="docs: x")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD~1")
+        self.assertNotIn("planted bugs", self.gate().stdout)
 
     def test_quick_skips_the_check_scripts_own_tests_but_runs_the_checks(self):
         for test in ("test_check_repo_rules.py", "test_check_fuzz_locks.py"):
@@ -688,7 +699,6 @@ class Gate(unittest.TestCase):
             "check-repo-rules": ("README.md", "repo rules"),
             "check-pr-title": ("README.md", "PR title"),
             "check-fuzz-locks": ("crates/lib/Cargo.toml", "fuzz locks"),
-            "check-release-plz-crates": ("crates/lib/Cargo.toml", "release-plz crates"),
             "check-ci-filters.py": ("crates/lib/Cargo.toml", "CI filters"),
             "cargo": ("crates/lib/src/lib.rs", "cargo fmt"),
             "nix": ("a.nix", "nix fmt"),
@@ -831,13 +841,6 @@ print("points", at - 1)
         result = self.gate()
         self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
         self.assertRegex(result.stdout, r"(?m)^skip nix fmt")
-
-    def test_release_plz_without_tags_is_a_skip(self):
-        git(self.repo, "tag", "-d", "v0.1.0")
-        self.change("release-plz.toml")
-        result = self.gate()
-        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
-        self.assertIn("git fetch --tags", result.stdout)
 
     def test_no_merge_base_is_exit_2(self):
         result = self.gate("--base", "origin/nowhere")
@@ -1086,11 +1089,6 @@ class PlantedViolations(unittest.TestCase):
         self.crate("planted-app", 'planted-lib = { path = "../planted-lib" }\n')
         result = self.assert_fails("CI filters", "fix(planted-app): x")
         self.assertIn("crates/planted-lib/src/lib.rs must run job planted", result.stdout)
-
-    def test_a_new_crate_without_a_release_plz_entry_fails(self):
-        self.crate("brand-new")
-        self.assertIn('"brand-new" is not in v999.0.0',
-                      self.assert_fails("release-plz crates", "feat(brand-new): x").stdout)
 
     def test_an_unformatted_nix_file_fails_or_without_nix_is_skipped(self):
         # ci.yml's nix-check job has a nix and runs this test too.

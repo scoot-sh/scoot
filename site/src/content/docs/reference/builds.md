@@ -68,12 +68,16 @@ Every session logs one `renderer chosen` line:
 expected, read `reason=` first. Full rules and symptoms:
 [Backends and rendering](../scoot/backends.md#which-renderer-draws-the-frames).
 
-`--renderer gpu` on a box with no GPU stack warns, naming what is
-missing, and keeps the CPU renderer. `auto` there picks the CPU
-renderer; it never fails startup. On real hardware the GPU renderer
+`--renderer gpu` on a box with no GPU stack warns under `--tty`, naming what
+is missing, and keeps the CPU renderer; elsewhere it refuses to start. `auto`
+there picks the CPU renderer; it never fails startup. On real hardware the GPU renderer
 uses about a quarter of the CPU time.
 
 ## The smallest build: CPU only
+
+The scoot in [Blood](./nix.md#blood-or-rust) has no smaller build, and needs none:
+it starts and draws with no `libEGL`, no `libGLESv2` and no `libgbm` installed, in a
+container as on a screen of its own.
 
 The scoot in Rust can be built smaller.
 `cargo build --release -p scoot --no-default-features` builds the CPU

@@ -381,7 +381,7 @@ class ResolveTests(unittest.TestCase):
         self.assertIn("already published", r.stderr)
 
     def test_complete_release_is_done_with_complete_ok(self):
-        # The workflow's mode: a maintainer's tag push and release-plz's
+        # The workflow's mode: a maintainer's tag push and release-pr.yml's
         # dispatch can both reach one tag; the second finds it complete
         # and stops green instead of publishing again.
         w = World()

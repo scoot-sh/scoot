@@ -6,8 +6,8 @@ use in a VM, and no GPU needed. Later it should also drive macOS window
 layout through the Accessibility API.
 
 `scripts/pre-push`, `scripts/check-repo-rules`, `scripts/check-pr-title`,
-`scripts/check-ci-filters.py`, `scripts/check-release-plz-crates` and the CI
-jobs enforce the mechanical rules; this file holds what no check can catch.
+`scripts/check-ci-filters.py` and the CI jobs enforce the mechanical rules;
+this file holds what no check can catch.
 Building, testing and the dev shell: `dev/README.md`.
 
 ## Fixed decisions
@@ -104,8 +104,8 @@ and `scripts/pre-push` before every push.
 
 ## Commits and CI
 
-- Scopes must be accurate and `!` / `BREAKING CHANGE:` honest: release-plz
-  builds the changelog from them. What counts as breaking:
+- Scopes must be accurate and `!` / `BREAKING CHANGE:` honest:
+  `scripts/release-pr` builds the changelog from them. What counts as breaking:
   `docs/versioning.md`.
 - A new package adds its path filter to ci.yml's classify job in the same
   PR (an unknown path runs every job). No package gets an always-run job.
