@@ -4,6 +4,9 @@ namespace looks
 
 /// An editor writes a file in several goes; the last is this far behind us.
 const QUIET_MS: i32 = 250
+/// How often the files are looked at where nothing tells of a save. Rust's does it twice a
+/// second, but wears what it finds at once, also when only half of it is written.
+const LOOK_MS: i32 = 200
 /// Files looked at, at most; a look has fewer.
 const MOST_SEEN: u64 = 512
 
@@ -29,6 +32,21 @@ priv fn seen(folder: str) -> str needs { std.sys.Fs } {
         }
     }
     out
+}
+
+/// `Saves.wait` where nothing tells of a save: looks until the files are not as they `were`,
+/// or once after so many milliseconds.
+priv fn look_again(folder: str, mut were: str, ms: i32) -> Said needs { std.sys.Fs, std.sys.Clock } {
+    loop {
+        std.sys.Clock.sleep(std.time.millis(if ms < 0 { LOOK_MS.to_i64() } else { ms.to_i64() }))
+        if !is_folder(folder) { return .Gone }
+        let now = seen(folder)
+        if now != were {
+            were = now
+            return .Saved
+        }
+        if ms >= 0 { return .Nothing }
+    }
 }
 
 pub fn watch_look(a: Ask, from: str, origin: scoot_look.Origin, toolkit: bool) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Random, std.os.Libc, Notes, Helpers, Peers } fails { scootctl.Failed } {
@@ -60,9 +78,10 @@ priv fn follow(s: Saves, folder: str, a: Ask, c: scoot_look.Catalog, origin: sco
         }
         // Asleep until something is saved, then until nothing more is.
         let wait: i32 = -1
+        let were = if std.os.target() is .Linux { "" } else if last is .Some(l) { l.clone() } else { "" }
         loop {
             if !is_folder(folder) { return "cannot watch ${folder}: the directory is gone" }
-            match s.wait(wait)? {
+            match if std.os.target() is .Linux { s.wait(wait)? } else { look_again(folder, mut were, wait) } {
                 .Gone => return "cannot watch ${folder}: the directory is gone"
                 .Saved => wait = QUIET_MS
                 .Nothing => if wait == QUIET_MS { break }

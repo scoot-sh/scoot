@@ -183,25 +183,25 @@ if l.from == l.have.len() { return .None }
 >>>>
 
 <<<< scoot-ipc/client.blood
-path.len() >= 108
+path.len() > std.os.UNIX_PATH_MAX
 ====
-path.len() >= 107
+path.len() >= std.os.UNIX_PATH_MAX
 >>>>
 
 <<<< scoot-ipc/client.blood
-MSG_NOSIGNAL | MSG_DONTWAIT
+{ 0x4040 }
 ====
-MSG_DONTWAIT
+{ 0x40 }
 >>>>
 
 <<<< scoot-ipc/client.blood
-MSG_NOSIGNAL | MSG_DONTWAIT
+{ 0x4040 }
 ====
-MSG_NOSIGNAL
+{ 0x4000 }
 >>>>
 
 <<<< scoot-ipc/client.blood
-if c.deadline is .Some(_) { c.wait(1)? }
+if !(std.os.target() is .Linux) || c.deadline is .Some(_) { c.wait(1)? }
 ====
 >>>>
 

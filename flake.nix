@@ -1,7 +1,7 @@
 {
   # On Linux this flake builds the whole compositor; on macOS the same
-  # `scoot` package is client-only (the compositor is cfg'd out, `scoot msg`
-  # is the remote-control client) -- so the top level names both, and
+  # `scoot` and `scoot-blood` are client-only (the compositor is left out,
+  # `scoot msg` is the remote-control client) -- so the top level names both, and
   # each package's `meta.description` below comes from its own crate. (The
   # flake-level `description` here has to stay a string literal: the flake
   # loader rejects anything else.)
@@ -760,10 +760,10 @@
           # `PATH` via the wrapper above.
         in
         {
-          # On Linux the compositor, written in Blood; `scoot` is the one in
-          # Rust. On Darwin the client-only build (`scoot msg` drives a
+          # Written in Blood; `scoot` is the one in Rust. On Linux the
+          # compositor, on Darwin the client-only build (`scoot msg` drives a
           # compositor elsewhere).
-          default = if pkgs.stdenv.hostPlatform.isLinux then (bloodApps pkgs).packages.scoot else scoot;
+          default = (bloodApps pkgs).packages.scoot;
           inherit scoot scoot-look;
         }
         // pkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
@@ -831,9 +831,8 @@
           # (nix/blood-apps.nix, blood/PACKAGE.md).
           scoot-blood-all = (bloodApps pkgs).all;
         }
-        // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux (
-          pkgs.lib.mapAttrs' (name: pkgs.lib.nameValuePair "${name}-blood") (bloodApps pkgs).packages
-        )
+        # On Darwin this is `scoot-blood` alone.
+        // pkgs.lib.mapAttrs' (name: pkgs.lib.nameValuePair "${name}-blood") (bloodApps pkgs).packages
       );
 
       # So `nix run . -- --headless -- foot` and `nix run . -- msg windows`
@@ -1348,6 +1347,13 @@
           # (nix/kache-config-check.nix): kache ignores unknown keys silently.
           kache-config = pkgs.callPackage ./nix/kache-config-check.nix { };
         }
+        // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
+          # The client in Blood against the one in Rust (nix/scoot-client-check.nix).
+          scoot-client = pkgs.callPackage ./nix/scoot-client-check.nix {
+            rust = self.packages.aarch64-darwin.scoot;
+            blood = self.packages.aarch64-darwin.scoot-blood;
+          };
+        }
         // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           # The scootbar modules (nix/scootbar-tests.nix): evaluated with and
           # without Stylix, and the rendered file run through the real bar.
@@ -1357,8 +1363,11 @@
             homeModule = self.homeModules.scootbar;
             nixosModule = self.nixosModules.scootbar;
           };
-          # The switch to the programs in Blood (nix/blood-tests.nix), evaluated.
+          # The switch to the programs in Blood (nix/blood-tests.nix), evaluated,
+          # also as a Mac has it.
           blood-switch = pkgs.callPackage ./nix/blood-tests.nix {
+            darwinPkgs = nixpkgs.legacyPackages.aarch64-darwin;
+            darwinPackages = self.packages.aarch64-darwin;
             packages = self.packages.${pkgs.stdenv.hostPlatform.system};
             nixosModule = self.nixosModules.scoot;
             homeModule = self.homeModules.scoot;

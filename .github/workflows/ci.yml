@@ -4487,6 +4487,13 @@ jobs:
           blood pkg fetch
           blood check
 
+      # On a Mac scoot is a client, and no job runs on one. Everything but the
+      # last step of its build is done here (blood/PACKAGE.md, "On a Mac").
+      - name: The client still builds for macOS
+        if: ${{ matrix.arch == 'arm64' && matrix.half == 1 }}
+        shell: nix develop .#blood-ci --command bash -euo pipefail {0}
+        run: python3 blood/bench/mac-symbols.py
+
       - name: The tests
         shell: nix develop .#blood-ci --command bash -euo pipefail {0}
         env:

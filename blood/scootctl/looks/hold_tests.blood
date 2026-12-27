@@ -2,8 +2,14 @@
 namespace looks
 
 /// Which descriptor of this process is open on `path`.
-priv fn open_on(path: str) -> i32 needs { std.sys.Fs } {
-    for n: i32 in 0..256 { if (std.sys.Fs.read_link("/proc/self/fd/${n}") ?? "") == path { return n } }
+priv fn open_on(path: str) -> i32 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let want = std.sys.Fs.lstat(path)?
+    for n: i32 in 0..256 {
+        let fd = std.os.from_raw(n)
+        let is = try { let s = std.sys.Fs.stat_fd(fd)?; s.inode == want.inode && s.dev == want.dev } catch { std.sys.IoError { .. } => false }
+        let _ = std.os.into_raw(move fd)
+        if is { return n }
+    }
     -1
 }
 
@@ -17,8 +23,9 @@ test "a hold ends when it is given back, whoever has a copy of its file" {
     provide { std.sys.Host, std.os.Libc } {
         let d = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("hold")?)
         let lock = scoot_look.hold(d, 0)?
+        let n = open_on("${d}/${scoot_look.LOCK}") catch { std.sys.IoError { .. } => -1 }
         // As a program has that was started and does not run yet. F_DUPFD.
-        let copy = std.os.Libc.fcntl(open_on("${d}/${scoot_look.LOCK}"), 0, 0) ?? -1
+        let copy = std.os.Libc.fcntl(n, 0, 0) ?? -1
         assert copy >= 0
         assert !is_free(d)
         lock.release()

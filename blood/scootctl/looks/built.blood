@@ -53,14 +53,17 @@ pub fn put_all(out: str, files: Vec<scoot_look.File>) needs { std.sys.Fs } fails
         let path = std.path.join(out, f.name)
         let at = scoot_look.rfind(path, "/") ?? 0
         try {
-            std.sys.Fs.make_dir_all(path[0..at])?
+            std.sys.Fs.make_dir_all(path[0..at].clone())?
             let w = std.sys.AtomicFile.create(path, 0o644)?
             try { w.write_all(f.bytes)? } catch { std.sys.IoError { kind, path: p } => {
                 w.abort()
                 fail std.sys.IoError { kind, path: p }
             } }
-            w.commit_durable(.Stable)?
+            scoot_look.put_in_place(w, path, scoot_look.EARLIER)?
         } catch { std.sys.IoError { kind, .. } => fail no("cannot write ${path}: ${kind.message()}") }
+    }
+    if !(std.os.target() is .Linux) {
+        try { std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(out))? } catch { std.sys.IoError { kind, .. } => fail no("cannot write ${out}: ${kind.message()}") }
     }
     for name in old {
         if files.any({ f => f.name == name }) || !(name.contains("/") || name == "foot.ini" || name == "nightlight") { continue }

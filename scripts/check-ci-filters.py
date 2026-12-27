@@ -652,6 +652,9 @@ NIX_BUILT_ELSEWHERE = {
     "nix/blood-apps.nix": "blood-packages",
     # Nothing in `nix flake check` names it: the blood-distro job builds it.
     "nix/blood-distro.nix": "blood-distro",
+    # A check of aarch64-darwin alone, which no job builds: it is run by hand on
+    # a Mac (blood/PACKAGE.md, "On a Mac").
+    "nix/scoot-client-check.nix": None,
     "nix/blood-rust-packages.nix": "blood-distro",
     "nix/blood-upgrade-check.nix": "blood-distro",
 }

@@ -143,7 +143,8 @@ priv fn sweep_scratch(root: str) needs { std.sys.Fs } {
 }
 
 priv fn stage(path: str, what: str, text: str) needs { std.sys.Fs } fails { scootctl.Failed } {
-    let _ = try { std.sys.Fs.write(path, std.bytes.of_str(text))? } catch { std.sys.IoError { kind, .. } => fail no("cannot stage ${what} ${path}: ${kind.message()}") }
+    // Gone in a moment, so not flushed.
+    let _ = try { std.sys.Fs.write_atomic(path, std.bytes.of_str(text))? } catch { std.sys.IoError { kind, .. } => fail no("cannot stage ${what} ${path}: ${kind.message()}") }
 }
 
 /// Asks both, changing the inputs until they take the files. `done` goes
