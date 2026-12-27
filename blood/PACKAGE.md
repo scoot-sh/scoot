@@ -61,6 +61,9 @@ part of CI.
   libraries, of the start files of Debian's C compiler that the portable programs begin with (`licenses/START-FILES.txt`), and of each Wayland protocol, taken from its XML file. `bench/package/package.sh` looks.
   `scripts/blood-sbom` lists the same for a release and refuses a license it does not know. Under Nix they lie in
   `share/licenses/scoot-blood`; the Rust packages for Nix bring none.
+- **No second build without the GPU.** Rust has `--no-default-features`: less to compile, and 1.6 MB less. For who has no GPU ours is
+  the same program: without libEGL, libGLESv2 and libgbm it starts, says what is missing and draws with the CPU, headless and on a card
+  (`bench/card/seat.py no_gpu_libraries`, at night; the card is pretended).
 - An edit builds all programs again under Nix, where Rust's packages are built one by one.
 - The compiler knows itself by its own file, so it runs under bwrap with a loader where it expects one. CI must allow
   user namespaces for that.
