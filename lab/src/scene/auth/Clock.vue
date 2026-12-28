@@ -12,9 +12,9 @@
 // solved scrim; the caps and tracking already set it apart). `above` and `below` (centered): the date over or under it at
 // 14 % of the clock, weight 500. `inline` (outputs under 720 px): one line, "14:07 · Tue, Dec 1".
 //
-// The colon is two dots drawn by hand, as scootui's ClockPainter does
-// (blood/scootui/draw/text_clock.blood; no `case` or `calt` there): about
-// the stroke's width, centered on the cap height. Both draw Inter, Light
+// The colon is two dots drawn by hand, about the stroke's width and centered
+// on the cap height. The login and lock screens take the font's own, raised
+// (blood/scootui/draw/words.blood; auth-clock-digits in src/fidelity). Both draw Inter, Light
 // (300) on dark looks and Regular (400) on light ones, the time in the
 // variable Inter at its display optical size (the browser's automatic
 // font-optical-sizing; natively the opsz axis at its maximum).
@@ -76,7 +76,7 @@ const clockStyle = computed(() => ({
   fontFamily: a.value.display,
   color: a.value.fg,
 }))
-// The colon by hand, as scootui draws it: two dots about the stroke's
+// The colon by hand: two dots about the stroke's
 // width, centered on the digits' cap height (Inter's 0.727 em), at 70 %.
 const colonStyle = computed(() => {
   const dot = Math.max(2, Math.round((px.value * (a.value.dark ? COLON_DOT_LIGHT_PERMILLE : COLON_DOT_REGULAR_PERMILLE)) / 1000))
