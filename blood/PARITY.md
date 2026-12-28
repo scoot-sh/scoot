@@ -72,6 +72,13 @@ The lock says that a password didn't work only when one was refused. After "The 
 again." or a closed account's words, Rust's says so too once a letter was typed and erased (RUST-BUGS.md, G9).
 `scoot-look import-base16 --out DIR` without `--name` calls the look like its folder, as the site's example needs; Rust's
 refuses unless the scheme's own name is the folder's (RUST-BUGS.md, T17).
+Of a picture for two outputs `scootbg` makes each size in a process of its own, which reads the file anew: a file that breaks a
+decoder ends that process alone, and its memory goes back with it. Restoring one picture on 2560x1440 and 1920x1080 costs both
+processes together 100 to 590 ms of CPU, mostly under 260 (Rust 160 to 210) and 31 to 67 MB at most (Rust 39 to 43). It keeps the descriptor of each picture that is
+shown, which the fade to the next one and the copies for the lock and the panels are made from; Rust's closes it.
+The bar listens to the pointer though no module of its answers it, and hears of it only while it is over the bar.
+`scootlaunch looks` with more than one output names none in `--looks-msg state` until the compositor says where it is. Both programs
+wait for that word; Blood's compositor gives it with the first picture (about 20 ms), Rust's before ("Told otherwise", below).
 A second scoot on a control socket that is in use is refused; Rust's takes the socket away from the first, which
 nobody can reach from then on (seen live with two `--headless`).
 
@@ -99,7 +106,7 @@ or a fault of Rust's in `RUST-BUGS.md`, "scoot", from S66 on. In each of these b
 | The lock and the login, when the locker died | the screen is red | it says too how to get out of it |
 | A picture that was waiting when its surface went, or another took its place | is given back late or never | at once |
 | Which output a part or a menu is on | each is looked at alone | that of its window |
-| Panels under a fullscreen window, windows scrolled away, parts that show nothing | are on the output | are on none |
+| Panels under a fullscreen window, windows scrolled away, parts that show nothing, also a panel before its first picture | are on the output | are on none |
 | When to draw next, for what is not shown | is answered | when it is seen again |
 | The pointer, when its output is scaled anew | jumps | stays on the same pixel |
 | Who draws the frame, changed late | shows with the window's next commit | at once |
