@@ -17,6 +17,44 @@ release, entries were dated.
 
 ## Unreleased
 
+## [0.9.1](https://github.com/scoot-sh/scoot/compare/v0.9.0...v0.9.1) - 2026-12-28
+
+### ci,nix,docs
+
+- added: ship releases with the programs written in Blood ([#1433](https://github.com/scoot-sh/scoot/pull/1433))
+
+### ci,nix,docs,scootbar,scootgreet,lab
+
+- changed: keep what Blood reads outside the Rust tree ([#1437](https://github.com/scoot-sh/scoot/pull/1437))
+
+### nix,ci,docs,claude
+
+- added: run scoot and its apps as written in Blood by default ([#1431](https://github.com/scoot-sh/scoot/pull/1431))
+
+### scoot,scoot-greet,scoot-look,scootbar,scootbg,scootctl,scootkit,scootlaunch,scootlock,scootnotify,scootpam,docs
+
+- fixed: mend four faults that the tests of the Rust programs found ([#1438](https://github.com/scoot-sh/scoot/pull/1438))
+
+### scoot,scoot-greet,scootnotify,scootbg,scootbar,scootlock,scootkit,scootui,scoot-look,lab,ci,docs
+
+- fixed: give windows back to the monitor they were on, and close the other differences from Rust ([#1442](https://github.com/scoot-sh/scoot/pull/1442))
+
+### scoot,scootctl,nix,ci,docs
+
+- added: build the macOS client in Blood ([#1434](https://github.com/scoot-sh/scoot/pull/1434))
+
+### scootbg,scoot,scootctl,scootkit,scootui,docs
+
+- performance: read every wallpaper by its rows, up to 16384x16384 and faster than Rust ([#1443](https://github.com/scoot-sh/scoot/pull/1443))
+
+### scootlock,scoot-greet,scootbg,scootbar,scootnotify,scoot-zone,scoot-secret,scootctl,scootui,scootkit,docs
+
+- fixed: mend the other four faults that the tests of the Rust programs found ([#1439](https://github.com/scoot-sh/scoot/pull/1439))
+
+### scootlock,scootlaunch,scoot,scootkit,docs
+
+- fixed: lock even when the account lookup hangs ([#1432](https://github.com/scoot-sh/scoot/pull/1432))
+
 ### The release downloads are the programs written in Blood
 
 scoot, scootbg, scootbar, scootlaunch, scootnotify and
