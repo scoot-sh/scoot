@@ -66,8 +66,8 @@ pub struct Modules {
     priv timer: i32
     /// The time zone clocks show.
     pub home: zone.Zone
-    /// When it was last asked for.
-    priv zoned: u64 = 0
+    /// The minute, by the clock on the wall, in which it was last asked for.
+    priv zoned: i64 = -1
     /// What each says, by its row; the same on every output.
     priv views: Vec<scootbar.view.View> = []
     pub view: scootbar.view.View = scootbar.view.View {}
@@ -111,7 +111,7 @@ pub fn Modules.open(mut m: Modules, c: scootbar.config.Config, mut reach: scootk
     m.missing = scootbar.module.Set.none()
     if c.placed(.Clock) {
         if m.home.problem != "" { say("clock: ${m.home.problem}") }
-        m.ask_zone(std.sys.Clock.now())
+        m.ask_zone(minute())
     }
     if c.placed(.Battery) {
         if scootbar.battery.Battery.open(scootbar.battery.ROOT, c.battery.first, scootkit.sys.uevents() ?? -1) is .Some(found) { m.battery = found.clone() } else {
@@ -276,8 +276,8 @@ pub fn Modules.hear(mut m: Modules, part: Part, how: u32, c: scootbar.config.Con
             let expired: [u8; 8] = [0; 8]
             let _ = std.os.Libc.read(m.timer, mut expired) ?? 0
             // One that shows seconds comes here each of them.
-            let now = std.sys.Clock.now()
-            if now >= m.zoned + ZONE_EVERY { m.ask_zone(now) }
+            let now = minute()
+            if now != m.zoned { m.ask_zone(now) }
             m.tick(c)
         }
         .Zone => {
@@ -322,11 +322,12 @@ pub fn Modules.hear(mut m: Modules, part: Part, how: u32, c: scootbar.config.Con
     }
 }
 
-/// How often it is looked whether the zone is another by now, in nanoseconds: a little less
-/// than a minute, so that each minute of the clock does.
-priv const ZONE_EVERY: u64 = 59_000_000_000
+/// Each minute it is looked whether the zone is another by now. Told by the clock on the wall,
+/// not by how long ago the last look was: after a night, or once the clock was set, the next
+/// minute can begin at once, and the zone is as likely as ever to be another.
+priv fn minute() -> i64 needs { std.sys.Clock } { scootbar.clock.now().div_floor(60) }
 
-priv fn Modules.ask_zone(mut m: Modules, now: u64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+priv fn Modules.ask_zone(mut m: Modules, now: i64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     m.zoned = now
     m.home.ask()
 }

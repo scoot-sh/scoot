@@ -177,3 +177,28 @@ test "the clock goes by UTC while the zone's disk does not answer, and by the zo
     }? }
 }
 
+test "the zone is looked at as each minute begins, however short the last one was, and not each second" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { std.r#test.with_temp_dir("bar") { dir =>
+        let row = scootbar.module.Module.Clock.row()
+        scootui.pretend.set_zone("${dir}/zone", 19_800)?
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TZ", ":${dir}/zone")?), std.sys.Clock.Test } {
+            // 1 July 2026, ten seconds before a minute ends.
+            std.sys.Clock.Test.advance(std.time.Duration { ns: 1_782_864_050_000_000_000 })
+            let near = scootkit.reach.new()
+            let m = Modules.new(-1)
+            m.home.by.asks = []
+            let c = scootbar.config.parse(b"left = ['clock']\n[clock]\nformat = '%z %S'\n")?
+            m.open(c, mut near)
+            m.await_zone(0, c)
+            assert m.views[row].text == b"+0530 50"
+            scootui.pretend.set_zone("${dir}/zone", 32_400)?
+            for (seconds, shows) in [(5u64, "+0530 55"), (5, "+0900 00")] {
+                std.sys.Clock.Test.advance(std.time.Duration { ns: seconds.to_i64() * 1_000_000_000 })
+                m.hear(.Clock, 0, c)
+                m.hear(.Zone, 0, c)
+                assert m.views[row].text == std.bytes.of_str(shows)
+            }
+            m.close()
+        }
+    }? }
+}
