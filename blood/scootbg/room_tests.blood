@@ -56,15 +56,25 @@ test "a little more room is asked for than is told, for pieces are rounded up" {
         let had = [0u8; 16]
         let _ = scootkit.sys.Sys.getrlimit(9, mut had)?
         let pages = std.num.parse_i64(std.text.from_utf8_lossy(std.sys.Fs.read("/proc/self/statm")?).split(" ")[0])?.to_u64()
-        // Room for as many bytes and half of what is around them, or three times that.
-        for (more, enough) in [(1u64 << 20, false), (6 << 20, true)] {
-            let (less, most) = (had, pages * scootkit.sys.page_size() + LITTLE + more)
+        // Under one limit after another: whether just so much can be had, and whether that is called enough.
+        let (just, found) = ([false; 40], [false; 40])
+        for k in 0..40u64 {
+            let (less, most) = (had, pages * scootkit.sys.page_size() + LITTLE + (k << 18))
             for i in 0..8u64 { less[i] = (most >> i * 8 & 255).to_u8() }
             let _ = scootkit.sys.Sys.setrlimit(9, less)?
-            let found = try { find_room(LITTLE, "")?; true } catch { Undrawn { .. } => false }
+            let at = scootkit.sys.Sys.mmap(0, std.ffi.CSize.from_u64(LITTLE), 3, 0x22, -1, 0).raw()
+            just[k] = at != 0xffff_ffff_ffff_ffff
+            if just[k] { let _ = scootkit.sys.Sys.munmap(at, std.ffi.CSize.from_u64(LITTLE)) }
+            found[k] = try { find_room(LITTLE, "")?; true } catch { Undrawn { .. } => false }
             let _ = scootkit.sys.Sys.setrlimit(9, had)?
-            assert found == enough
         }
+        // Eight limits, of 256 KB each, are between the two.
+        let (first, enough) = (0u64, 0u64)
+        for k in 0..40u64 {
+            if !just[k] { first = k + 1 }
+            if !found[k] { enough = k + 1 }
+        }
+        assert enough < 40 && enough >= first + 7 && enough <= first + 9
     }
 }
 
