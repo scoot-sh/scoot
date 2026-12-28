@@ -195,3 +195,33 @@ for y in r.y0..r.y1 { p.under.push_bytes(p.frame.view_range(((y * p.width + r.x0
 ====
 for y in r.y0..r.y1 { p.under.push_bytes(p.frame.view_range(((r.y0 * p.width + r.x0) * 4).to_u64(), ((r.y0 * p.width + r.x1) * 4).to_u64())) }
 >>>>
+
+<<<< scoot/art.blood  # the memory of a large picture is never given back
+i.room > LITTLE && i.room / 2 > i.most
+====
+false
+>>>>
+
+<<<< scoot/art.blood  # it is given back at once, and taken again in each frame of a fade
+i.most = std.num.max(i.most, bytes)
+====
+i.most = bytes
+>>>>
+
+<<<< scoot/art.blood  # only the first picture gives memory back
+a.images[a.next].trim(); a.next += 1
+====
+a.images[a.next].trim()
+>>>>
+
+<<<< scoot/art.blood  # a picture that moves to less memory is left behind
+        fit.push_bytes(i.pixels)
+====
+        fit.resize_u8(i.pixels.len(), 0)
+>>>>
+
+<<<< scoot/art.blood  # a large picture that is only shown is taken for one that nothing needs
+i.most = i.pixels.len()
+====
+i.most = 0
+>>>>

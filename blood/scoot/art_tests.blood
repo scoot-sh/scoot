@@ -10,3 +10,80 @@ test "a frame has its hole up to the window's edges, from the first row and colu
         }
     }
 }
+
+/// Asks for a corner of a frame and a side of its shadow, of a color of their own.
+priv fn ask(mut a: Art, side: i64, color: u32) {
+    let _ = a.image(.Frame { radius: 4, thick: 2, profile: .Circular, dx: 2, dy: 2, fill: 4, w: side, h: side }, 0, color)
+    let _ = a.image(.Frame { radius: 4, thick: 2, profile: .Circular, dx: 2, dy: 2, fill: 4, w: 1, h: side }, 0, color)
+}
+
+priv fn room(a: Art) -> u64 {
+    let all: u64 = 0
+    for i in a.images { all += i.room }
+    all
+}
+
+test "the room of large pictures is given back once only small ones are needed, or none" {
+    let a = Art.new()
+    let color: u32 = 0xff00_0000
+    for _ in 0..KEPT { a.begin(); color += 1; ask(mut a, 80, color) }
+    assert a.images.len() == KEPT && room(a) >= KEPT / 2 * 25_600
+    for _ in 0..KEPT / 2 { a.begin(); color += 1; ask(mut a, 20, color) }
+    // From here on nothing is painted: the last one is there still.
+    let last = a.last
+    for _ in 0..2 * KEPT { a.begin(); ask(mut a, 20, color) }
+    assert a.last == last && a.images.len() == KEPT && room(a) <= KEPT * LITTLE
+    let .Some(at) = a.images.find_index({ i => i.id == last - 1 }) else { std.r#test.fail_msg("it is gone"); return }
+    // The same picture, though it lies elsewhere.
+    let fresh = Art.new()
+    ask(mut fresh, 20, color)
+    assert a.images[at].pixels == fresh.images[0].pixels
+    // And room is taken again.
+    ask(mut a, 80, 1)
+    assert a.images.any({ i => i.pixels.len() == 25_600 })
+}
+
+/// Two outputs of two scales while colors fade: each picture is painted anew in each
+/// frame, a large one where a small one was.
+priv fn fade(mut a: Art, frames: u64) {
+    for _ in 0..frames {
+        for (side, many) in [(20i64, 13u32), (60, 14)] {
+            a.begin()
+            for k in 0..many { ask(mut a, side, 0xff00_0000 + a.frame.to_u32() * 16 + k) }
+        }
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn go_on(mut a: Art) { fade(mut a, 500) }
+
+test "large and small pictures that take turns in each frame take no memory" {
+    let a = Art.new()
+    fade(mut a, 100)
+    let last = a.last
+    go_on(mut a)
+    assert a.images.len() == KEPT && a.last == last + 500 * 54
+}
+
+test "room that is needed now and then is kept" {
+    let i = Image { id: 1, of: .Words { turn: 0, dot: 1, w: 1, h: 1 }, flip: 0, color: 0, w: 1, h: 1 }
+    for round in 0..10 {
+        for bytes in [100u64, 25_600, 100] { i.make_room(bytes); i.pixels.resize_u8(bytes, 0) }
+        i.trim()
+        assert i.room == 25_600 && round < 10
+    }
+    // A round in which nothing needs it.
+    i.make_room(100)
+    i.trim()
+    assert i.room == 100
+}
+
+@budget(max_heap_allocs: 0)
+priv fn show(mut a: Art) { for _ in 0..100 { a.begin(); ask(mut a, 80, 0xff00_0000) } }
+
+test "a large picture that is only shown stays where it is" {
+    let a = Art.new()
+    ask(mut a, 80, 0xff00_0000)
+    show(mut a)
+    assert a.last == 2 && a.images[0].room == 25_600 && a.images[0].pixels.len() == 25_600
+}
