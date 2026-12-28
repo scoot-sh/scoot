@@ -96,6 +96,7 @@ jobs:
     needs: plan
     if: ${{ needs.plan.outputs.programs != '[]' }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - side: rust
@@ -111,6 +112,11 @@ jobs:
         with:
           ref: ${{ matrix.ref }}
       - uses: DeterminateSystems/nix-installer-action@v23
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
       - name: Build them, and pack them with all they need
         env:
           PACKAGES: ${{ matrix.packages }}
@@ -220,8 +226,10 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/build"
           mv sources/rust sources/blood "$RUNNER_TEMP/build/"
+          # Blood keeps nothing inside a checkout, and build-times.py's folder is there. As files alone, both.
+          rm -rf "$RUNNER_TEMP"/build/{rust,blood}/.git
           # shellcheck disable=SC2016
-          nix develop "$RUNNER_TEMP/build/blood#blood" --command bash -euo pipefail -c '
+          nix develop "path:$RUNNER_TEMP/build/blood#blood" --command bash -euo pipefail -c '
             (cd "$RUNNER_TEMP/build/rust" && cargo fetch --locked)
             (cd "$RUNNER_TEMP/build/blood/blood" && blood pkg fetch)'
           df -h "$RUNNER_TEMP"
@@ -232,7 +240,7 @@ jobs:
           RUST_SHA: ${{ needs.plan.outputs.rust }}
           BLOOD_SHA: ${{ needs.plan.outputs.blood }}
         run: |
-          nix develop "$RUNNER_TEMP/build/blood#blood" --command \
+          nix develop "path:$RUNNER_TEMP/build/blood#blood" --command \
             nix shell --inputs-from . nixpkgs#python3 --command \
             python3 blood/bench/speed/github.py build "$PART" "$FEW" "$RUNNER_TEMP/build/rust" "$RUNNER_TEMP/build/blood" "$RUNNER_TEMP/rows"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
