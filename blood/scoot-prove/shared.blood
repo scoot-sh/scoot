@@ -1,0 +1,29 @@
+namespace prove
+
+/// `name` of lab/tests/fixtures: the cases that the design lab's own tests
+/// read too, so that what it shows cannot come apart from the programs.
+pub fn shared(name: str) -> std.json.Value needs { std.sys.Fs } {
+    // From this package's folder, or the workspace's.
+    for up in ["../../lab", "../lab"] {
+        let read = (try std.sys.Fs.read_text("${up}/tests/fixtures/${name}")).ok()
+        if read is .Some(text) { if (try std.json.Value.parse(text)).ok() is .Some(v) { return v } }
+    }
+    .Null
+}
+
+/// The member `name`; null for one that is not there.
+pub fn part(v: std.json.Value, name: str) -> std.json.Value { v.get(name) ?? .Null }
+
+pub fn items(v: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    while (try v.at(out.len())).ok() is .Some(x) { out.push(x) }
+    out
+}
+
+/// The words of a string; "" for anything else.
+pub fn words(v: std.json.Value) -> str { if v is .Str { value } { value.clone() } else { "" } }
+
+/// NaN for what is no number.
+pub fn number(v: std.json.Value) -> f64 { if v is .Number { std.num.parse_f64(v.encode()) ?? std.f64.NAN } else { std.f64.NAN } }
+
+pub fn whole(v: std.json.Value) -> i64 { number(v).to_i64() }

@@ -165,3 +165,47 @@ test "a section with hours shows no picture before the zone is heard, and what i
         }
     }? }
 }
+
+test "shapes and their files are chosen as in the design lab" {
+    provide { std.sys.Host } {
+        let all = prove.shared("wallpaper-aspects.json")
+        let (picks, files) = (prove.items(prove.part(all, "nearest")), prove.items(prove.part(all, "files")))
+        assert picks.len() > 10 && files.len() == 5
+        for c in picks {
+            let list: Vec<Aspect> = []
+            for word in prove.words(prove.part(c, "aspects")).split(",") {
+                let sides = word.split(":")
+                list.push(Aspect { w: std.text.parse_u64(sides[0])?.to_u32(), h: std.text.parse_u64(sides[1])?.to_u32() })
+            }
+            let size = prove.items(prove.part(c, "output"))
+            assert nearest(list, prove.whole(size[0]).to_u32(), prove.whole(size[1]).to_u32()).to_i64() == prove.whole(prove.part(c, "pick"))
+        }
+        for f in files {
+            let a = prove.items(prove.part(f, "aspect"))
+            assert file_for(prove.words(prove.part(f, "image")), Aspect { w: prove.whole(a[0]).to_u32(), h: prove.whole(a[1]).to_u32() }) == prove.words(prove.part(f, "file"))
+        }
+    }
+}
+
+test "a variant is chosen as in the design lab" {
+    provide { std.sys.Host } {
+        let seen: u64 = 0
+        for c in prove.items(prove.part(prove.shared("wallpaper-variants.json"), "cases")) {
+            // A season is no condition of the program's, nor is an empty one.
+            if c.encode().contains("season") { continue }
+            let (parts, now) = (Vec<str>.new(), prove.part(c, "now"))
+            for v in prove.items(prove.part(c, "variants")) {
+                let name = prove.words(prove.part(v, "name"))
+                parts.push("\"${name}\":{\"image\":\"/${name}\",${prove.part(v, "when").encode()[1..]}")
+            }
+            let scheme = prove.words(prove.part(now, "scheme"))
+            let text = "{\"image\":\"/base\",${if scheme == "" { "" } else { "\"scheme\":\"${scheme}\"," }}\"variant\":{${std.text.join(parts, ",")}}}"
+            let hour = read_hour(prove.words(prove.part(now, "time")))
+            let s = section(text)
+            let got = if s.variant(hour) is .Some(i) { s.variants[i].name.clone() } else { "" }
+            if got != prove.words(prove.part(c, "pick")) { std.r#test.fail_msg("${prove.words(prove.part(c, "name"))}: ${got}") }
+            seen += 1
+        }
+        assert seen > 5
+    }
+}

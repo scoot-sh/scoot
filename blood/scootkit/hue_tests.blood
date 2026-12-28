@@ -1,0 +1,30 @@
+namespace scootkit.hue
+
+priv fn of_hex(c: u32) -> scootkit.tile.Color { scootkit.tile.Color { r: (c >> 16).to_u8(), g: (c >> 8 & 255).to_u8(), b: (c & 255).to_u8() } }
+
+/// The design lab's own test asks for the same.
+test "an app has its color for good, one that can be seen on the ground" {
+    for (app, ground, ink, fill) in [("Screenshot", 0x1b1d1cu32, 0xf1efeau32, 0xa96dc3u32), ("foot", 0x1b1d1c, 0xf1efea, 0xc3639c), ("firefox", 0xfbf8f1, 0x2a2723, 0xbb4f5c)] {
+        assert Palette.new(of_hex(ground), of_hex(ink)).of(of(std.bytes.of_str(app))) == of_hex(fill)
+    }
+}
+
+test "names of one app have one hue" {
+    for all in [["org.gnome.Nautilus", "nautilus", "org.gnome.Nautilus.desktop"], ["code", "Code.desktop", "com.visualstudio.code"], ["org.mozilla.firefox", "firefox", " FireFox "]] {
+        for name in all { assert of(std.bytes.of_str(name)) == of(std.bytes.of_str(all[0])) }
+    }
+    assert of(b"python3.12") != of(b"12") && of(b"Thunderbird 128.3") == of(b"thunderbird 128.3") && of(b"  ") == NONE
+}
+
+test "the design lab gives apps the same hues" {
+    provide { std.sys.Host } {
+        let seen: u64 = 0
+        for e in prove.items(prove.shared("ring-tint-sweep.json")) {
+            let app = prove.words(prove.part(e, "app"))
+            if app == "" { continue }
+            assert of(std.bytes.of_str(app)).to_i64() == prove.whole(prove.part(e, "hue"))
+            seen += 1
+        }
+        assert seen == 120
+    }
+}
