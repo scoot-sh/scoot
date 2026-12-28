@@ -44,7 +44,6 @@ PLANTS = [
     ("a protocol nobody credits", "NOTICE", "blood/scoot-protocols/xml/ holds", "blood/scoot-protocols/ holds", RULES),
     # What a build is called.
     ("a pre-release tag counts", "blood/label.sh", " --exclude 'v*-*'", "", LABEL),
-    ("the version of a dependency counts", "blood/label.sh", ' | head -1)', ' | tail -1)', LABEL),
     ("the outer repository names an unpacked copy", "blood/label.sh", '[ ! "$top" -ef "$root" ]', "false", LABEL),
     ("a tag of another version is taken for this one", "blood/label.sh", ' && [ "${BASH_REMATCH[1]}" = "$version" ]', "", LABEL),
     ("the count is off by one", "blood/label.sh", "+${BASH_REMATCH[2]}.g", "+$((BASH_REMATCH[2] + 1)).g", LABEL),

@@ -20,7 +20,7 @@ HERE = Path(__file__).resolve().parent
 FILL = HERE / "fill-scripts"
 CHECK = HERE / "check-installed"
 SYSTEM = HERE / "check-system"
-TEMPLATES = HERE.parent.parent / "crates/scootgreet/scripts"
+TEMPLATES = HERE.parent.parent / "resources/scootgreet"
 FILES = ("scootgreet-greeter", "scootgreet-fallback", "scootgreet.conf",
          "greetd-config.toml.example")
 PATH_LINE = 'PATH="${PATH:+$PATH:}/usr/local/bin:/usr/bin:/bin"; export PATH'

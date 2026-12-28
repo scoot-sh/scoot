@@ -8,7 +8,7 @@ as a terminal that scrolls has it."""
 import importlib.util, json, math, os, random, statistics, struct, subprocess, sys, time
 if len(sys.argv) < 3: sys.exit(__doc__)
 HERE = os.path.dirname(os.path.abspath(__file__)); RUST, BLOOD = map(os.path.realpath, sys.argv[1:3]); ROUNDS = int((sys.argv + ['5'])[3]) if len(sys.argv) > 3 else 5; WANT = sys.argv[4:]
-sys.path.insert(0, HERE); sys.argv = ['blend', RUST]
+sys.path[:0] = [HERE, HERE + '/..']; import shipped; shipped.start({'rust': RUST, 'blood': BLOOD}); sys.argv = ['blend', RUST]
 spec = importlib.util.spec_from_file_location('talk', HERE + '/../compositor/compositor-talk.py'); talk = importlib.util.module_from_spec(spec); spec.loader.exec_module(talk)
 
 def spent(pid): return sum(int(open('/proc/%d/task/%s/schedstat' % (pid, t)).read().split()[0]) for t in os.listdir('/proc/%d/task' % pid)) / 1e6
@@ -58,6 +58,12 @@ def terminals(w, n):
     c, s, a, b = windows(w, n); return shown(c, s, [put(c, text(a, b, k), a, b) for k in range(2)], a, b, 40)
 def one(w): return terminals(w, 1)
 def three(w): return terminals(w, 3)
+def paper(w):
+    """A solid picture behind all, as scootbg has it."""
+    c = w.client('paper'); s = c.bind('wl_compositor').create_surface(); l = c.bind('zwlr_layer_shell_v1').get_layer_surface(s, None, 0, 'wallpaper'); l.set_anchor(15); l.set_exclusive_zone(-1); s.commit(); c.sync()
+    n, a, b = c.last[l.label, 'configure']; l.ack_configure(n); s.attach(put(c, video(a, b, 7), a, b, 1), 0, 0); s.damage(0, 0, 1 << 20, 1 << 20); s.commit(); c.sync(); w.still()
+def one_on_paper(w): paper(w); return terminals(w, 1)
+def three_on_paper(w): paper(w); return terminals(w, 3)
 def turned(w, t):
     c, s, a, b = windows(w, 1); x, y = (b, a) if t % 2 else (a, b); s.set_buffer_transform(t); return shown(c, s, [put(c, text(x, y, k), x, y) for k in range(2)], a, b, 30)
 def quarter(w): return turned(w, 1)
@@ -96,7 +102,7 @@ def dragged(w):
     for i in range(60): w.move(641 + (i * 7 if i < 30 else (60 - i) * 7), 401); time.sleep(.02)
     w.still(); ms = (spent(w.proc.pid) - at) / 60; w.button(False); return ms
 
-SCENES = dict(one=one, three=three, rounded=rounded, faded=faded, at_125=scaled(1.25), at_150=scaled(1.5), at_200=scaled(2.0), stretched=stretched, turned_90=quarter, turned_180=half, turned_270=three_quarters, layers_plain=layers_plain, layers_stretched=layers_stretched, layers_turned=layers_turned, film=film, film_stretched=film_stretched, many=many, dragged=dragged)
+SCENES = dict(one=one, three=three, one_on_paper=one_on_paper, three_on_paper=three_on_paper, rounded=rounded, faded=faded, at_125=scaled(1.25), at_150=scaled(1.5), at_200=scaled(2.0), stretched=stretched, turned_90=quarter, turned_180=half, turned_270=three_quarters, layers_plain=layers_plain, layers_stretched=layers_stretched, layers_turned=layers_turned, film=film, film_stretched=film_stretched, many=many, dragged=dragged)
 QUIET = '[wallpaper]\nenabled = false\n[animations]\nenabled = false\n'
 def play(scoot, f):
     w = talk.World(scoot, getattr(f, 'config', '') + os.environ.get('CONFIG', '')); w.scoot = RUST

@@ -19,12 +19,12 @@ test "a slow frame leaves out the beats it ran over, and none is drawn twice" {
     let p = Pace.new()
     assert p.sent(0, false)
     // Drawing took 40 ms: the beats at 16 and 33 ms are gone.
-    p.keep_time(0, 40_000_000)
+    p.keep_time(0, 40_000_000, false)
     assert p.due() == 50_000_000 && !p.turn(49_999_999) && p.turn(50_000_000)
-    p.keep_time(50_000_000, 51_000_000)
+    p.keep_time(50_000_000, 51_000_000, false)
     assert p.due() == 66_666_666
     // Woken late, it is still on the beat.
-    p.keep_time(76_000_000, 77_000_000)
+    p.keep_time(76_000_000, 77_000_000, false)
     assert p.due() == 83_333_333
 }
 
@@ -32,13 +32,19 @@ test "the first frame after a rest is followed by one a whole interval later, or
     let from: u64 = 2_000_000_000
     for (off, next) in [(0u64, 1u64), (8_000_000, 1), (9_000_000, 2), (16_000_000, 2)] {
         let p = Pace.new()
-        p.keep_time(from + off, from + off + 100_000)
+        p.keep_time(from + off, from + off + 100_000, false)
         assert p.due() == from + next * 1_000_000_000 / 60
         // From there on each beat has its frame.
-        p.keep_time(p.due(), p.due() + 100_000)
+        p.keep_time(p.due(), p.due() + 100_000, false)
         assert p.due() == from + (next + 1) * 1_000_000_000 / 60
     }
+    // The lock's picture comes at the very next one, or at once when that is over.
+    for off in [0u64, 9_000_000, 16_000_000] {
+        let p = Pace.new()
+        p.keep_time(from + off, from + off + 100_000, true)
+        assert p.due() == from + 16_666_666
+    }
     let slow = Pace.new()
-    slow.keep_time(from + 9_000_000, from + 60_000_000)
+    slow.keep_time(from + 9_000_000, from + 60_000_000, false)
     assert slow.due() == from + 66_666_666
 }

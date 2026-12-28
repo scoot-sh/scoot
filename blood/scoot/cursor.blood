@@ -58,6 +58,6 @@ fn Painter.draw_shape(mut p: Painter, q: scootcursor.Picture, size: i64, x: i64,
         let lower = std.num.clamp((v >> 16) + 1, 0, q.height - 1).to_u64() * row
         p.upper.fill(q.pixels.view_range(upper, upper + row), to - from, x0 + (from - left) * step_x, step_x)
         p.lower.fill(q.pixels.view_range(lower, lower + row), to - from, x0 + (from - left) * step_x, step_x)
-        lay_mixed(p.upper, p.lower, weight(v), mut p.frame.slice_mut(at, to_row), true)
+        lay_mixed(p.upper, p.lower, weight(v), mut p.frame.slice_mut(at, to_row), true, .None)
     }
 }

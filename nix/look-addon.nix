@@ -39,7 +39,7 @@ in
 stdenvNoCC.mkDerivation {
   pname = "scoot-look-${look}";
   # The add-on follows scoot's own version: it changes only with the repo.
-  version = (builtins.fromTOML (builtins.readFile ../Cargo.toml)).workspace.package.version;
+  version = lib.trim (builtins.readFile ../VERSION);
 
   src = lookSource;
   dontConfigure = true;

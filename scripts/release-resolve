@@ -95,10 +95,14 @@ def refuse(message):
 
 
 def manifests_at(commit, wv):
-    """(workspace version, crates not inheriting it) at `commit`, read
+    """(workspace version, Rust manifests without it) at `commit`, read
     from the commit itself rather than the work tree: the build checks
     the tag out, so the tag's tree is what ships."""
-    r = git("archive", "--format=tar", commit, "Cargo.toml", "crates",
+    # Without the Rust tree there is only VERSION, and before VERSION only it.
+    there = git("ls-tree", "--name-only", commit, "VERSION", "Cargo.toml", "crates")
+    if not there.stdout.split():
+        raise ValueError(f"no version at {commit[:8]}: {there.stderr.strip()}")
+    r = git("archive", "--format=tar", commit, *there.stdout.split(),
             text=False)
     if r.returncode != 0:
         raise ValueError(f"cannot read the manifests at {commit[:8]}: "
@@ -106,7 +110,7 @@ def manifests_at(commit, wv):
     with tempfile.TemporaryDirectory(prefix="release-resolve-") as tmp:
         with tarfile.open(fileobj=io.BytesIO(r.stdout)) as tar:
             members = [m for m in tar.getmembers()
-                       if m.name == "Cargo.toml"
+                       if m.name in ("VERSION", "Cargo.toml")
                        or (m.name.endswith("/Cargo.toml")
                            and m.name.count("/") == 2)]
             # The "data" filter (refuse links and paths out of `tmp`)
@@ -114,7 +118,7 @@ def manifests_at(commit, wv):
             safe = ({"filter": "data"} if hasattr(tarfile, "data_filter")
                     else {})
             tar.extractall(tmp, members=members, **safe)
-        return wv.workspace_version(tmp), wv.non_inheriting(tmp)
+        return wv.workspace_version(tmp), wv.disagreeing(tmp)
 
 
 def programs_at(commit):
@@ -207,8 +211,8 @@ def main():
                       f"version at {commit[:8]} is {manifest} (tag the "
                       f"commit the release PR merged as)")
     if bad:
-        return refuse(f"tag {a.tag}: these crates set their own version "
-                      f"instead of the workspace's: {', '.join(bad)}")
+        return refuse(f"tag {a.tag}: these set another version than "
+                      f"the workspace's: {', '.join(bad)}")
 
     # The tag must be on the main line: releases cut from anywhere else
     # never went through main's CI.

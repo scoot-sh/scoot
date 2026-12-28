@@ -50,13 +50,13 @@ let
   # above), so the layer's own face shows.
   fallbackFont = "${pkgs.dejavu_fonts.minimal}/share/fonts/truetype/DejaVuSans.ttf";
 
-  # The crate's built-in layout (`crates/scootbar/default-bar.toml`). The
+  # The crate's built-in layout (`resources/default-bar.toml`). The
   # profile renders a file, and a file replaces the built-in layout whole:
   # without these defaults the desktop profile's bar would show the clock
   # only (an empty `Layout::default`), and the volume/brightness modules
   # would not exist to toast from. Defaults, so a user's list wins per
   # section; only the sections the built-in names are set.
-  barBuiltIn = builtins.fromTOML (builtins.readFile ../../crates/scootbar/default-bar.toml);
+  barBuiltIn = builtins.fromTOML (builtins.readFile ../../resources/default-bar.toml);
 
   # The desktop profile (`programs.scoot.desktop` in the scoot modules),
   # when those are imported beside this one. Each `or` keeps this

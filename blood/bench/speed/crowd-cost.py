@@ -6,6 +6,7 @@ VS=OTHER PAIRS=n: the two in turns, n times, with a sign test on the pairs. RAW,
 the pairs of several runs."""
 import importlib.util, json, math, os, resource, socket, statistics, struct, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__)); args = sys.argv[1:]; sys.argv = ['x', args[0]]
+sys.path.insert(0, HERE + '/..'); import shipped; shipped.start({'it': args[0], **({'the other': os.environ['VS']} if 'VS' in os.environ else {})}, save=os.environ.get('RAW'))
 spec = importlib.util.spec_from_file_location('talk', HERE + '/../compositor/compositor-talk.py'); talk = importlib.util.module_from_spec(spec); spec.loader.exec_module(talk)
 n = int(os.environ.get('ROUNDS', 20000)); resource.setrlimit(resource.RLIMIT_NOFILE, (4096, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
 

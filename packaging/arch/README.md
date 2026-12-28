@@ -11,7 +11,7 @@ manual maintainer step (below).
 
 | Directory | Package | Source | Version follows |
 |---|---|---|---|
-| `scoot/` | `scoot` | tag `v$pkgver` | the workspace version (`Cargo.toml`) |
+| `scoot/` | `scoot` | tag `v$pkgver` | the workspace version (`VERSION`) |
 | `scootbg/` | `scootbg` | tag `v$pkgver` | the same |
 | `scootbar/` | `scootbar` | tag `v$pkgver` | the same |
 | `scootlaunch/` | `scootlaunch` | tag `v$pkgver` | the same |

@@ -10,7 +10,7 @@ main; docs/versioning.md has the rules.
 A commit counts when it changes the programs that a release ships, which
 packaging/release-programs names. For blood: blood/ without bench/, licenses/, the
 tests and the documents, the compiler and its settings in nix/, and flake.lock. For
-rust: crates/ and the workspace's Cargo files. For both: packaging/release-programs.
+rust: crates/, the workspace's Cargo files and the built-in bar, which is compiled in. For both: packaging/release-programs.
 Its type says how: feat, fix, perf, refactor and unknown ones are listed; test, ci,
 build, chore, docs and style are not, unless they break something: "!" after the type,
 or a line that begins with "BREAKING CHANGE:", also in the list of a squashed commit.
@@ -64,8 +64,8 @@ Merging this PR is the release: `release-pr.yml` then pushes the `v{version}` ta
 and `release.yml` builds and publishes every program at that version.
 
 The version follows the commits since {last} ([versioning]({url}/blob/main/docs/versioning.md)).
-To release another one, change `version` under `[workspace.package]` in `Cargo.toml` and
-the heading in `CHANGELOG.md`, and run `scripts/sync-packaging-versions` and
+To release another one, change `VERSION`, `version` under `[workspace.package]` in `Cargo.toml`
+and the heading in `CHANGELOG.md`, and run `scripts/sync-packaging-versions` and
 `scripts/sync-fuzz-locks`. Do that last: from the first commit by hand on, this
 PR is no longer updated. Close it to have it made anew.
 
@@ -115,7 +115,7 @@ def counts(path, programs):
     if path == "packaging/release-programs":
         return True
     if programs == "rust":
-        return path.startswith("crates/") or path in ("Cargo.toml", "Cargo.lock")
+        return path.startswith("crates/") or path in ("Cargo.toml", "Cargo.lock", "resources/default-bar.toml")
     if path.startswith("blood/"):
         return not (path.startswith(("blood/bench/", "blood/licenses/")) or path.endswith((".md", "_tests.blood")))
     return path in ("nix/blood.nix", "nix/blood-apps.nix", "nix/blood-portable-cc.nix", "flake.lock")
@@ -232,8 +232,10 @@ def change(name, old, new):
 
 def write(last, version, changelog):
     """The version and its changelog, into the work tree."""
-    manifest = (ROOT / "Cargo.toml").read_text()
-    (ROOT / "Cargo.toml").write_text(versions.with_version(manifest, version))
+    (ROOT / "VERSION").write_text(f"{version}\n")
+    manifest = ROOT / "Cargo.toml"
+    if manifest.exists():
+        manifest.write_text(versions.with_version(manifest.read_text(), version))
     lock = ROOT / "Cargo.lock"
     if lock.exists():
         lock.write_text(locks.synced(lock.read_text(), locks.crate_names(ROOT), version))
@@ -303,6 +305,9 @@ def propose(dry_run):
 
 
 def version_at(commit):
+    # The commit that brings VERSION follows one that has it only in Cargo.toml.
+    if git("ls-tree", "--name-only", commit, "VERSION").strip():
+        return versions.numbered(git("show", f"{commit}:VERSION").removesuffix("\n"))
     return versions.version_in(git("show", f"{commit}:Cargo.toml"))
 
 

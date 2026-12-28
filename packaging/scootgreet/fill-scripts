@@ -18,7 +18,7 @@
 #                               greetd config uses (a number, next or
 #                               current)
 #
-# The scripts are the crate's own templates (crates/scootgreet/scripts):
+# The scripts are the crate's own templates (resources/scootgreet):
 # each NAME=@NAME@ line gets its value shell-quoted, as
 # nix/lib/scootgreet-scripts.nix does for NixOS. The package adds two
 # blocks, each marked "Set by the package":
@@ -52,7 +52,7 @@ die() {
 }
 
 here=$(cd "$(dirname "$0")" && pwd)
-templates="$here/../../crates/scootgreet/scripts"
+templates="$here/../../resources/scootgreet"
 out=""
 agreety=""
 user=""

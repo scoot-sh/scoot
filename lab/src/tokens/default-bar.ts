@@ -1,4 +1,4 @@
-// scootbar's built-in default (crates/scootbar/default-bar.toml): the bar a
+// scootbar's built-in default (resources/default-bar.toml): the bar a
 // user gets with no bar.toml. Read from the file the binary embeds, so the
 // lab cannot drift from it. A look layer's keys win over it natively (a
 // look's colors, radius, opacity and font size), so those are left unset
@@ -6,7 +6,7 @@
 
 import { desktopFromExamples, type DesktopConfig } from "./desktop"
 
-const files = import.meta.glob("../../../crates/scootbar/default-bar.toml", { query: "?raw", import: "default", eager: true }) as Record<string, string>
+const files = import.meta.glob("../../../resources/default-bar.toml", { query: "?raw", import: "default", eager: true }) as Record<string, string>
 
 /** The file's text, as scootbar embeds it. */
 export const DEFAULT_BAR_SOURCE: string = Object.values(files)[0] ?? ""

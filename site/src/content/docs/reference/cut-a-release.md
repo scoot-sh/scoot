@@ -59,15 +59,15 @@ gh release edit vX.Y.Z --draft
 ## Every release
 
 On every push to main, `scripts/release-pr` keeps one PR open titled
-`chore: release vX.Y.Z`, once a program has changed, in Blood or in Rust. It bumps `[workspace.package] version` and writes
-the version's section in `CHANGELOG.md`: a list generated from the commits
-since the last tag, grouped by component, above the hand notes written
-under Unreleased.
+`chore: release vX.Y.Z`, once one of the released programs has changed. It
+bumps the version in `VERSION` and `Cargo.toml` and writes the version's
+section in `CHANGELOG.md`: a list generated from the commits since the last
+tag, grouped by component, above the hand notes written under Unreleased.
 
 1. Read the PR. Below 1.0 a breaking change bumps the minor and anything
-   else the patch. To release a different version, edit `version` under
-   `[workspace.package]` in `Cargo.toml` and the heading in `CHANGELOG.md`
-   on the PR branch `release-next`, then run
+   else the patch. To release a different version, edit `VERSION`,
+   `version` under `[workspace.package]` in `Cargo.toml` and the heading in
+   `CHANGELOG.md` on the PR branch `release-next`, then run
    `scripts/sync-packaging-versions` and `scripts/sync-fuzz-locks` there.
 2. Tidy the changelog section if needed. A change only to `packaging/`,
    `resources/`, the flake or the site is not listed and opens no PR: write a
@@ -108,9 +108,9 @@ or that is not on main. The push starts the release workflow.
 ## What the workflow does with the tag
 
 1. Resolve the tag (`scripts/release-resolve`): the `vX.Y.Z` shape, the
-   workspace version at the tagged commit, every crate inheriting it, on
-   main, `blood` or `rust`. A release that is already complete is a green
-   no-op.
+   workspace version at the tagged commit, `Cargo.toml` and every crate with
+   the same, on main, `blood` or `rust`. A release that is already complete is
+   a green no-op.
 2. Stage the vendored tarball, the SBOM and the licenses once.
 3. Build `scoot`, `scootbg`, `scootbar`, `scootlaunch`, `scootnotify` and
    `scoot-globalshortcuts-portal` as portable glibc binaries for

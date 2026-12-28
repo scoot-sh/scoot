@@ -15,9 +15,14 @@ import json, os, resource, select, shutil, socket, statistics, struct, sys, temp
 if len(sys.argv) < 4: sys.exit(__doc__)
 RUST, OLD, NEW = map(os.path.realpath, sys.argv[1:4]); ROUNDS = int(sys.argv[4]) if len(sys.argv) > 4 else 10; WANT = sys.argv[5:]
 file = os.path.dirname(os.path.realpath(__file__)) + "/../speed/speed.py"; speed = {"__file__": file, "__name__": "speed"}
-sys.argv = [file, RUST, NEW, "1"]; exec(compile(open(file).read().partition("ALL = collections")[0], file, "exec"), speed)
+sys.path.insert(0, os.path.dirname(file) + "/.."); import shipped; shipped.start({"rust": RUST, "old": OLD, "new": NEW})
+# The rounds are of three folders, and speed.py knows of two. After start(), which may begin this script anew.
+keep = os.environ.pop("SAVE", None); sys.argv = [file, RUST, NEW, "1"]; exec(compile(open(file).read().partition("ALL = collections")[0], file, "exec"), speed)
+if keep: os.environ["SAVE"] = keep
 import importlib.util; _s = importlib.util.spec_from_file_location("stuck", os.path.dirname(file) + "/../hostile/stuck-disk.py"); _m = importlib.util.module_from_spec(_s); _s.loader.exec_module(_m); CONN = _m.Conn
 speed["OTHER"].clear(); speed["DIRS"].update(old=OLD, new=NEW); speed["PICTURES"] = top = tempfile.mkdtemp(prefix="blood-order-cost-")
+# STAND_IN: the shipped lockers with a stand-in for libpam (../shipped.py). Else they are of order.sh, with a checker that asks no PAM.
+if not os.environ.get("STAND_IN"): speed["guard"] = shipped.made_up
 DRESSED = False
 
 def faults(pid):
@@ -25,7 +30,7 @@ def faults(pid):
     for p in [pid] + speed["children"](pid): n += sum(int(x) for x in open("/proc/%d/stat" % p).read().rsplit(")", 1)[1].split()[7:11])
     return n
 class Watch(speed["Watch"]):
-    def __init__(self, w, p, settle): super().__init__(w, p, settle); self.got["page faults of the start"] = faults(p.pid)
+    def __init__(self, w, p, settle, right=None): super().__init__(w, p, settle, right); self.got["page faults of the start"] = faults(p.pid)
     def end(self): got = super().end(); got["page faults in the end"] = faults(self.p.pid); return got
 class World(speed["World"]):
     def __init__(self, *a, **k):
@@ -101,10 +106,12 @@ def first(who, name):
             return {"the first answer, ms by the clock": (time.monotonic() - begun) * 1000}
         # What it shows at its start is what it was told in an earlier life.
         if name == "scootbg": p = w.start([me, "daemon"]); time.sleep(.4); w.run(me, "set", "#224466"); p.terminate(); p.wait(5); w.kids.remove(p)
-        tap = Tap(w); begun = time.monotonic(); p = w.start([me, *SHOWS[name]])
+        safe = speed["guard"](me) if name == "scootlock" else None
+        tap = Tap(w); begun = time.monotonic(); p = w.start([me, *SHOWS[name]], **shipped.with_(safe))
         while tap.at is None:
             if time.monotonic() > begun + 9 or p.poll() is not None: sys.exit("%s showed nothing: %s" % (name, open(w.dir + "/log").read()[-600:]))
             time.sleep(.001)
+        if safe: time.sleep(1); shipped.mapped(p.pid, safe, me)
         tap.door.close(); return {"the first picture, ms by the clock": (tap.at - begun) * 1000}
     finally: w.close()
 def control(who):
