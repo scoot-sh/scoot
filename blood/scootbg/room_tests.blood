@@ -32,10 +32,12 @@ test "the machine is asked how much memory it has left, on the disk too" {
 @target(os: "linux")
 test "room that Linux promises and does not have is refused" {
     provide { std.os.Libc, scootkit.sys.Sys } {
-        let free = free_of(memory()) ?? 0
-        // Some more than what is there: Linux gives as much out, unless it is far more.
-        let why = try { find_room(free + (512 << 20), "")?; "" } catch { Undrawn { why } => why.says() }
-        assert why == "out of memory: cannot allocate ${free + (512 << 20)} bytes"
+        let said = memory()
+        let free = free_of(said) ?? 0
+        let all = std.num.parse_i64(std.text.trim(std.text.from_utf8_lossy(said).split("MemTotal:")[1].split("kB")[0]))?.to_u64() * 1024
+        // Halfway to all there is: that much Linux gives out to whoever asks.
+        let more = free + (all - std.num.min(free, all)) / 2 + (1 << 20)
+        assert (try { find_room(more, "")?; "" } catch { Undrawn { why } => why.says() }) == "out of memory: cannot allocate ${more} bytes"
         find_room(LITTLE + 1, "")?
     }
 }

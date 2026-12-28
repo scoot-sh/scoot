@@ -504,7 +504,7 @@ out[x] = a[0] }
 >>>>
 
 <<<< scootbg/rows/jpeg_inks.blood  # all inks have rows as long as black
-y * row[0], y * row[0] + w
+y * row[1], y * row[1] + w
 ====
 y * row[3], y * row[3] + w
 >>>>
