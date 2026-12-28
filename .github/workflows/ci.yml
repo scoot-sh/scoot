@@ -233,6 +233,12 @@ jobs:
                 # The help text and config keys the site's snippet gate reads: a
                 # check of Blood's packages asks the programs whether each is still
                 # true (scripts/check-site-copy).
+                # The locker, which cannot be asked, has a test for its keys
+                # (blood/scootlock/stage_tests.blood).
+                site/config-keys/lock.toml.txt)
+                  docs_site=true
+                  blood=true
+                  blood_ship=true ;;
                 site/cli-help/* | site/config-keys/*)
                   docs_site=true
                   blood_ship=true ;;
@@ -432,6 +438,10 @@ jobs:
                 # pr-title, above), and no build, test or Nix evaluation
                 # does.
                 .claude/*) ;;
+                # The session the packages bring: the login screen's tests see it offered.
+                packaging/deb/scoot.desktop)
+                  blood=true
+                  blood_ship=true ;;
                 # What Blood's packages bring, for Debian, Fedora and Arch as well
                 # (nix/blood-distro.nix; check-ci-filters.py derives which): the
                 # session entry, the user services and the scripts for greetd. And

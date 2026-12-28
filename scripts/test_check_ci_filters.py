@@ -95,12 +95,13 @@ CASES = {
     # what a check asks the finished programs about
     "site/cli-help/scootbar.txt": {"docs_site", "blood_ship"},
     "site/config-keys/look.toml.txt": {"docs_site", "blood_ship"},
+    "site/config-keys/lock.toml.txt": {"docs_site", "blood", "blood_ship"},
     "docs/examples/look-targets/README.md": {"greeter_vm", "nix_flake", "blood_ship"},
     "scripts/check-site-copy": {"blood_ship"},
     "scripts/smoke-test.sh": {"blood_ship"},
     "addons/looks/evergreen/look.toml": {"lab", "docs_site", "nix_flake", "blood_ship"},
     "packaging/arch/scoot/PKGBUILD": {"blood_ship"},
-    "packaging/deb/scoot.desktop": {"blood_ship"},
+    "packaging/deb/scoot.desktop": {"blood", "blood_ship"},
     "packaging/rpm/scoot.spec": {"blood_ship"},
     "packaging/scootgreet/fill-scripts": {"blood_ship"},
     "scripts/release-pr": set(),
@@ -209,7 +210,7 @@ NOT_RUN = {
     "lab/scripts/foo.mjs": EVERYTHING - {"lab"},
     "lab/scripts/check-bundle.mjs": EVERYTHING - {"lab", "docs_site"},
     "site/cli-help/scootbar.txt": EVERYTHING - {"docs_site", "blood_ship"},
-    "packaging/deb/scoot.desktop": EVERYTHING - {"blood_ship"},
+    "packaging/deb/scoot.desktop": EVERYTHING - {"blood", "blood_ship"},
 }
 
 

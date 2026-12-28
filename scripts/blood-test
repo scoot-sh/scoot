@@ -9,8 +9,8 @@
 # 93 MB, which it is for all of scoot: then it checks all of it once more, however
 # small the edit (blood/TESTS.md). So scoot is two groups.
 #
-# A package is left out when it, all it uses, the looks, Blood and what it is run
-# with are as they were when it passed from nothing (blood-fresh notes that in the
+# A package is left out when it, all it uses, what tests read beside blood/,
+# Blood and what it is run with are as they were when it passed from nothing (blood-fresh notes that in the
 # folder that `scripts/blood-trim --where` names). No other pass is noted: Blood 0.0.22
 # could keep a wrong one.
 #
@@ -20,7 +20,7 @@
 #
 # On a Mac: the tests of what scoot is there, the client. No CI job runs them there.
 set -euo pipefail
-case ${1-} in -h | --help) sed -n '2,22s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
+case ${1-} in -h | --help) sed -n '2,21s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
 half=
 if [ "${1-}" = --half ]; then
     half=${2-}
@@ -108,7 +108,7 @@ made_of() {
         # shellcheck disable=SC2086
         $sum /etc/localtime /etc/os-release /etc/lsb-release /etc/passwd "$(readlink -f "$blood")" ../scripts/blood-test workspace.blood package.lock 2>/dev/null || true
         # shellcheck disable=SC2086
-        find -L ../looks ${SCOOT_TEST_LOOKS:+"$SCOOT_TEST_LOOKS"} -type f -exec $sum {} + 2>/dev/null | LC_ALL=C sort || true
+        find -L ../looks ../resources ../lab/tests/fixtures ../site/config-keys ../packaging/deb ../nix/lib ${SCOOT_TEST_LOOKS:+"$SCOOT_TEST_LOOKS"} -type f -exec $sum {} + 2>/dev/null | LC_ALL=C sort || true
     } >"$1.common"
     # shellcheck disable=SC2086 # Folders of packages, which have no spaces.
     {
