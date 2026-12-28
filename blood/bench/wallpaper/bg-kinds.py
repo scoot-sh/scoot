@@ -3,7 +3,7 @@ wallpaper reads, set by the Rust scootbg and by Blood's, by turns, on a screen o
 
 Needs RUST and BLOOD, folders with a scootbg each, SCOOT, a compositor, and magick. With JPEGTRAN also JPEGs
 with marks between their blocks and in passes. REAL is a picture for the content "real"; without it that is
-left out. Pictures and screen are 1920x1080, or SIZE. ROOM is where files go.
+left out. Pictures and screen are 1920x1080, or SIZE; SCREEN is another size for the screen alone. ROOM is where files go.
 
 A line for each: the middle of the times in ms, Rust first, how many rounds Blood won, processor time and
 memory, and by how much the two screens differ at most (magick compare -metric PAE). With --log, what is
@@ -94,7 +94,7 @@ env, running, screens = {}, {}, []
 
 
 def start():
-    w, h = SIZE.split("x")
+    w, h = os.environ.get("SCREEN", SIZE).split("x")
     for who, where in WHO:
         r = f"{base}/{who}"
         os.makedirs(r, mode=0o700)
@@ -120,10 +120,9 @@ def show(who, where, f):
     c, t = used(pid), time.perf_counter()
     a = subprocess.Popen([where + "/scootbg", "set", f], env=e, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     while a.poll() is None:
-        # Blood's draws in a program of its own.
-        if who == "blood":
-            for k in open(f"/proc/{pid}/task/{pid}/children").read().split():
-                most = max(most, peak(k))
+        # Blood's draws in a program of its own. Both are asked, as Blood may stand on either side.
+        for k in open(f"/proc/{pid}/task/{pid}/children").read().split():
+            most = max(most, peak(k))
         time.sleep(0.001)
     t = time.perf_counter() - t
     said = a.stderr.read().strip().replace("\n", " ")

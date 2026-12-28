@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
-"""all-speed.py RUST_DIR BLOOD_DIR SAVE_DIR [run|show] [PART...]: the whole table of SPEED.md.
+"""all-speed.py RUST_DIR BLOOD_DIR SAVE_DIR [run|show|rows] [PART...]: the whole table of SPEED.md.
 
 "run" measures each part in short turns until it has its rounds, Rust and Blood by turns in
 each; what SAVE_DIR has already counts, so the same command goes on where it stopped. TURN is
 put before each turn (a queue of the machine, say). "show" prints the table, as Markdown: what
 is lost first, then what a sign test on the pairs cannot decide, then what is won, and last
-the frames and sizes. TIMES is a file of build-times.py to add. MORE=2 asks for twice the rounds.
-FONT and LOOKS as in speed.py."""
+the frames and sizes. "rows" prints every round of each row, as JSON (github.py). TIMES is a file of build-times.py to add. MORE=2 asks for twice the rounds,
+EVERY=60 for as many of each part. FONT and LOOKS as in speed.py."""
 import json, math, os, shlex, statistics, subprocess, sys, time
 if len(sys.argv) < 4: sys.exit(__doc__)
 RUST, BLOOD, SAVED = map(os.path.realpath, sys.argv[1:4]); DO = (sys.argv + ["run"])[4]; WANT = sys.argv[5:]
-HERE = os.path.dirname(os.path.realpath(__file__)); TURN = shlex.split(os.environ.get("TURN", "")); MORE = float(os.environ.get("MORE", 1))
+HERE = os.path.dirname(os.path.realpath(__file__)); TURN = shlex.split(os.environ.get("TURN", "")); MORE = float(os.environ.get("MORE", 1)); EVERY = int(os.environ.get("EVERY", 0))
 PROGRAMS = [("scoot", "Compositor", "scoot"), ("bar", "Bar", "scootbar"), ("wallpaper", "Wallpaper", "scootbg"), ("ctl", "scootctl", "scootctl"), ("launcher", "Launcher", "scootlaunch"), ("gallery", "Gallery", "scootlaunch --looks"), ("lock", "Lock", "scootlock"), ("notify", "Notifications", "scootnotify"), ("portal", "Portal", "portal")]
 FILES = [("Compositor with scootctl", "scoot", ["scoot", "scootctl"]), ("Bar", "scootbar", ["scootbar"]), ("Wallpaper", "scootbg", ["scootbg"]), ("Launcher", "scootlaunch", ["scootlaunch"]), ("Lock with its checker", "scootlock", ["scootlock", "scootlock-check"]), ("Notifications", "scootnotify", ["scootnotify"]), ("Portal", "scoot-globalshortcuts-portal", ["scoot-portal"]), ("Login screen", "scootgreet", ["scoot-greet"])]
 
 
 class Part:
     """Rounds of one script: how many a turn, how many in all, and what it is started with."""
-    def __init__(self, label, script, words, turn, all, note="", before=(), **env): self.label, self.script, self.words, self.turn, self.all, self.note, self.before, self.env = label, script, words, turn, math.ceil(all * MORE), note, before, env
+    def __init__(self, label, script, words, turn, all, note="", before=(), **env): self.label, self.script, self.words, self.turn, self.all, self.note, self.before, self.env = label, script, words, turn, EVERY or math.ceil(all * MORE), note, before, env
 
 
 PARTS = {}
@@ -100,8 +100,9 @@ def show(keys):
     if os.environ.get("TIMES"): subprocess.run([sys.executable, HERE + "/build-times.py", "show", os.environ["TIMES"]])
 
 
-if set(WANT) - set(PARTS) or DO not in ("run", "show"): sys.exit("parts: " + " ".join(PARTS))
+if set(WANT) - set(PARTS) or DO not in ("run", "show", "rows"): sys.exit("parts: " + " ".join(PARTS))
 os.makedirs(SAVED, exist_ok=True)
+if DO == "rows": print(json.dumps([[PARTS[key].label, what + PARTS[key].note, r, b] for key in WANT or PARTS for what, r, b in rounds(key)])); sys.exit()
 if DO == "run":
     for key in WANT or PARTS: run(key)
 show(WANT or PARTS)
