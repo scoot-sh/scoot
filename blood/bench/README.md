@@ -1,7 +1,7 @@
 # bench: Blood against Rust, planted bugs, and time
 
 The first lines of every script say what it does and how to call it. Most take a Rust program and a Blood one; `rust-now.sh` builds
-the Rust ones at a commit (`../README.md`). All play in a headless compositor with folders, buses and passwords of their own: none
+the last Rust ones, those of the tag `rust-final` (`../README.md`). All play in a headless compositor with folders, buses and passwords of their own: none
 touches your session, or asks this machine's PAM.
 
 | You changed | Look in | Begin with |

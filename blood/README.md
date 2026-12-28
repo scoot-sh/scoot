@@ -53,11 +53,12 @@ After changing a package's dependencies, run `blood pkg lock` in this folder.
 
 ## Comparing with the Rust programs
 
-    bench/rust-now.sh CHECKOUT COMMIT ~/rust-now              # all, about 12 minutes
-    bench/rust-now.sh CHECKOUT COMMIT ~/rust-now scootbar     # one of them
+    bench/rust-now.sh ~/rust-now              # all, about 12 minutes
+    bench/rust-now.sh ~/rust-now scootbar     # one of them
+    bench/rust-now.sh ~/rust-now sources      # the sources, for the scripts that ask for a Rust tree
 
-It builds them, and the probes' Rust halves, from a copy of `CHECKOUT`, one at a
-time with their default features, and writes the commit into `~/rust-now/COMMIT`.
+It builds them, and the probes' Rust halves, from the last commit that has them, which
+the tag `rust-final` names (or from the one in `RUST_AT`), one at a time with their default features, and writes the commit into `~/rust-now/COMMIT`.
 A comparison names the commit of both sides, and builds both. A file's date does not
 say what it was built from, and neither does its name: one `scootbar` that was
 compared with had no popups. Rust against itself is the control in each comparison.
