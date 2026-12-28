@@ -276,6 +276,56 @@ s.trial.fit is .Fits
 ====
 >>>>
 
+<<<< scoot/locktrial.blood  # news during a trial is forgotten: put right, and yet not relied on
+s.trial.again = s.trial.again || news; return }
+====
+return }
+>>>>
+
+<<<< scoot/locktrial.blood  # a look that is only due takes the news back
+s.trial.again = s.trial.again || news; return }
+====
+s.trial.again = news; return }
+>>>>
+
+<<<< scoot/locktrial.blood  # with news all the time nobody hears of a broken locker
+if again && !s.trial.second {
+====
+if again {
+>>>>
+
+<<<< scoot/locktrial.blood  # what is outdated is said, and believed in the night
+if again && !s.trial.second {
+====
+if false {
+>>>>
+
+<<<< scoot/locktrial.blood  # one try after the other without any news
+    s.trial.again = false
+    s.trial.second = false
+====
+    s.trial.second = false
+>>>>
+
+<<<< scoot/locktrial.blood  # one that may be outdated is taken for a second one, long after another
+    s.trial.again = false
+    s.trial.second = false
+====
+    s.trial.again = false
+>>>>
+
+<<<< scoot/locktrial.blood  # one that is well is tried again
+s.trial.again && !(fits && warning.is_empty())
+====
+s.trial.again
+>>>>
+
+<<<< scoot/locktrial.blood  # one that works and warns is no longer relied on
+s.trial.fit = if fits { .Fits } else { .Unknown }
+====
+s.trial.fit = .Unknown
+>>>>
+
 <<<< scoot/sleep.blood  # the trial is waited for until the locker has no time left
 s.most / 10 * 4
 ====

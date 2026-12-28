@@ -106,6 +106,90 @@ test "a locker is tried before it is relied on, and again when it or the setting
     } } }
 }
 
+/// What a `scootlock` does that is `first` when it is tried for the first time,
+/// and `then` from there on. Each start waits until `goes` says so: else the
+/// next trial may be over in the turn that began it, and nobody saw it. It gives
+/// up by itself: a test that fails before the end leaves it running.
+fn turns(dir: str, first: str, then: str) -> str { "n=$$(($$(wc -l < ${dir}/ran))); k=0; while [ ! -e ${dir}/go$$n ] && [ $$k -lt 3000 ]; do k=$$((k+1)); sleep .01; done\nif [ $$n = 1 ]; then ${first}; else ${then}; fi" }
+
+/// The start number `n` need not wait any longer.
+fn goes(dir: str, n: u64) needs { std.sys.Host } fails { std.sys.IoError } { std.sys.write_text("${dir}/go${n}", "")? }
+
+test "a locker that is put right while it is being tried is tried once more, and nothing is said of how it was" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } { provide { std.sys.Clock.Test } {
+        later(NOON)
+        for (first, fits) in [("echo 'scootlock: outdated'; exit 1", false), (":", false), ("echo; echo 'scootlock: warning: outdated'; exit 0", true)] {
+            let dir = locker("")?
+            does(dir, turns(dir, first, "exit 0"))?
+            let r = room("[lock]\ncommand = [\"${dir}/scootlock\"]\n")?
+            let now = std.sys.Clock.now()
+            r.house.server.look_at_locker(true, now)
+            r.house.server.look_at_locker(true, now)
+            // A look that is only due does not take that back.
+            r.house.server.look_at_locker(false, now + 2 * LOOKS_NS)
+            if first == ":" {
+                // It hangs, but is to have begun, or the next would be the first.
+                let soon = scootkit.sys.Waits.new()
+                while ran(dir).1 == 0 { soon.wait(1) }
+                later(TRIAL_NS)
+                r.house.run()
+            } else { goes(dir, 1)?; r.tried() }
+            assert r.house.server.trial.child.pid != 0 && r.house.server.locks_before_sleep() && r.house.server.trial.fit is .Fits == fits
+            goes(dir, 2)?
+            r.tried()
+            assert r.house.server.trial.fit is .Fits && r.house.server.trial.child.pid == 0 && ran(dir).1 == 2
+            assert r.house.server.trial.told == "" && r.house.server.trial.warned == ""
+            r.close()
+        }
+    } } }
+}
+
+test "news without end has a broken locker tried no oftener than there is news, and it is said" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } { provide { std.sys.Clock.Test } {
+        later(NOON)
+        let dir = locker("")?
+        let broken = "echo 'scootlock: broken'; exit 1"
+        does(dir, turns(dir, broken, broken))?
+        let r = room("[lock]\ncommand = [\"${dir}/scootlock\"]\n")?
+        let now = std.sys.Clock.now()
+        r.house.server.look_at_locker(true, now)
+        for n in 1..5 {
+            for _ in 0..10 { r.house.server.look_at_locker(true, now) }
+            goes(dir, n)?
+            r.tried()
+            assert r.house.server.trial.child.pid != 0 && ran(dir).1 <= n + 1
+            assert r.house.server.trial.fit == (if n == 1 { Fit.Unknown } else { .Fails("broken") })
+        }
+        // No more news, and no more trials.
+        goes(dir, 5)?
+        r.tried()
+        assert r.house.server.trial.child.pid == 0 && ran(dir) == (0, 5)
+        // The next that may be outdated is as the first was.
+        for _ in 0..2 { r.house.server.look_at_locker(true, now) }
+        goes(dir, 6)?
+        r.tried()
+        assert r.house.server.trial.child.pid != 0 && r.house.server.trial.fit is .Unknown
+        goes(dir, 7)?
+        r.tried()
+        assert r.house.server.trial.child.pid == 0 && ran(dir) == (0, 7)
+        // Another command is tried for itself: what came before is not its news.
+        r.house.server.look_at_locker(true, now)
+        r.house.server.look_at_locker(true, now)
+        r.house.server.options.lock = ["${dir}/scootlock", "--font", "x"]
+        r.house.server.look_at_locker(true, now)
+        // The eighth or the ninth: the one before may have ended before it began.
+        for n in 8..10 { goes(dir, n)? }
+        r.tried()
+        assert r.house.server.trial.fit == .Fails("broken") && r.house.server.trial.child.pid == 0
+        // One that is well needs no second trial, whatever came.
+        does(dir, "exit 0")?
+        for _ in 0..2 { r.house.server.look_at_locker(true, now) }
+        r.tried()
+        assert r.house.server.trial.fit is .Fits && r.house.server.trial.child.pid == 0
+        r.close()
+    } } }
+}
+
 test "a locker that shows no text is relied on, and what it warns of is passed on once" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } { provide { std.sys.Clock.Test } {
         later(NOON)
