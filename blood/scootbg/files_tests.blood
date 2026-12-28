@@ -116,7 +116,57 @@ test "a file larger than a picture may be is not read" {
         for (more, why) in [(0u64, "not an image scootbg reads"), (1, "byte cap): refusing it")] {
             let c = scootkit.proc.start(["truncate", "-s", "${MAX_FILE + more}", "${dir}/a.png"], [], false)?
             assert c.over(true) == .Some(0)
-            assert (try check_picture(std.bytes.of_str("${dir}/a.png"))) is .Err(e) && e.why.contains(why)
+            assert (try check_picture(std.bytes.of_str("${dir}/a.png"), .None)) is .Err(e) && e.why.contains(why)
         }
+    }? }
+}
+
+test "a picture is checked to its end, and so is one that is sampled" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        let whole = image.png_encode(image.Image { w: 5, h: 400, pixels: Vec.filled(5 * 400 * 4, 200) })?
+        for (cut, good) in [(0u64, true), (12, false)] {
+            std.sys.Fs.write("${dir}/a.png", whole.view_range(0, whole.len() - cut).to_vec())?
+            for max in [Option<u32>.None, .Some(3)] {
+                let c = try check_picture(std.bytes.of_str("${dir}/a.png"), max)
+                assert c is .Ok(_) == good
+                if c is .Ok(c) { assert c.size == Size { w: 5, h: 400 } && c.bytes == whole.len() && c.sample.len() == (if max is .None { 0u64 } else { "P6\n1 3\n255\n".len() + 9 }) }
+            }
+        }
+    }? }
+}
+
+/// 8192 by 8192 of gray in two passes, all of it kept until the last: 1 byte for eight blocks.
+priv fn kept_whole() -> Vec<u8> {
+    let all = b"\xff\xd8\xff\xdb\0\x43\0".to_vec()
+    for _ in 0..64 { all.push_byte(1) }
+    all.push_bytes(b"\xff\xc2\0\x0b\x08\x20\0\x20\0\x01\x01\x11\0\xff\xc4\0\x14\0\x01")
+    all.push_bytes([0; 16])
+    all.push_bytes(b"\xff\xda\0\x08\x01\x01\0\0\0\0")
+    all.push_bytes(Vec.zeroed_u8(1024 * 1024 / 8))
+    all.push_bytes(b"\xff\xd9")
+    all
+}
+
+@target(os: "linux")
+test "a picture there is no room for is refused in words, and is taken where there is" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        std.sys.Fs.write("${dir}/a.jpg", kept_whole())?
+        let path = std.bytes.of_str("${dir}/a.jpg")
+        assert check_picture(path, .None)?.size == Size { w: 8192, h: 8192 }
+        // As much as this program has now, and 64 MB.
+        let pages = std.num.parse_i64(std.text.from_utf8_lossy(std.sys.Fs.read("/proc/self/statm")?).split(" ")[0])?.to_u64()
+        let (had, most) = ([0u8; 16], pages * scootkit.sys.page_size() + (64 << 20))
+        let _ = scootkit.sys.Sys.getrlimit(9, mut had)?
+        let less = had
+        for i in 0..8u64 { less[i] = (most >> i * 8 & 255).to_u8() }
+        let _ = scootkit.sys.Sys.setrlimit(9, less)?
+        let said = try { check_picture(path, .None)?; "" } catch { Refused { why } => why.clone() }
+        let _ = scootkit.sys.Sys.setrlimit(9, had)?
+        assert said.starts_with("${dir}/a.jpg: out of memory: cannot allocate ") && said.ends_with(" bytes for its pixels")
+        // Nor is it called no picture where the file itself is too much.
+        let _ = scootkit.sys.Sys.setrlimit(9, [0, 16, 0, 0, 0, 0, 0, 0, had[8], had[9], had[10], had[11], had[12], had[13], had[14], had[15]])?
+        let said = try { check_picture(path, .None)?; "" } catch { Refused { why } => why.clone() }
+        let _ = scootkit.sys.Sys.setrlimit(9, had)?
+        assert said == "${dir}/a.jpg: out of memory: cannot allocate ${std.sys.Fs.read("${dir}/a.jpg")?.len()} bytes to read it"
     }? }
 }

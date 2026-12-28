@@ -172,6 +172,10 @@ It checks the byte cap (32 MiB), the pixel cap, then decodes the whole
 file. It prints `ok: <format> <WxH>, <bytes> bytes` and exits 0. A
 symlink, a directory, a FIFO, a device, a missing file, an unknown format
 and a corrupt or oversize image refuse with exit 1, naming the reason.
+It holds only some rows of the picture at a time, so the largest wallpaper
+checks in a few tens of megabytes. An interlaced PNG, a progressive JPEG
+and a WebP may take more; if that cannot be had, the refusal says how much
+it was (`out of memory: cannot allocate ... bytes`).
 
 ## `sample-image`
 

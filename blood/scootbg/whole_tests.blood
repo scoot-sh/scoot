@@ -1,0 +1,30 @@
+/// Whole pictures, for the tests: no program holds one.
+namespace scootbg
+
+/// A decoded picture: four bytes a pixel, red first, nothing see-through.
+pub struct Bitmap {
+    pub size: Size
+    pub lie: Lie
+    pub px: Vec<u8>
+}
+
+/// The whole picture in a file's bytes, over `fill`.
+pub fn read_bitmap(d: [u8], fill: Color) -> Bitmap fails { Undrawn } {
+    let h = label_of(d)?
+    let s = open_picture(d, h, fill, 1)?
+    let wide = h.size.w.to_u64() * 4
+    let px = std.Vec.zeroed_u8(wide * h.size.h.to_u64())
+    try {
+        for y in 0..h.size.h {
+            s.have(d, y, y + 1)?
+            let (from, each, to) = (s.held.at(y), s.held.each, y.to_u64() * wide)
+            let last: u64 = if each == 1 { 0 } else { 2 }
+            for x in 0..h.size.w.to_u64() {
+                let at = from + x * each
+                std.bytes.store_u32_le_slice(mut px, to + x * 4, rows.rgba(s.held.px[at], s.held.px[at + last / 2], s.held.px[at + last], 255))
+            }
+        }
+        s.finish(d)?
+    } catch { rows.Broken {} => fail broken() }
+    Bitmap { size: h.size, lie: h.lie, px }
+}

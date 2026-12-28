@@ -34,6 +34,51 @@ test "the machine is asked how much memory it has left, on the disk too" {
 }
 
 @target(os: "linux")
+test "room that a limit of this program forbids is refused, though the machine has it" {
+    provide { std.os.Libc, scootkit.sys.Sys } {
+        let had = [0u8; 16]
+        let _ = scootkit.sys.Sys.getrlimit(9, mut had)?
+        // Nothing more than there is now, and so little that the machine is not asked.
+        let none = had
+        std.bytes.store_u32_le_slice(mut none, 0, 4096)
+        std.bytes.store_u32_le_slice(mut none, 4, 0)
+        let _ = scootkit.sys.Sys.setrlimit(9, none)?
+        let found = try { find_room(LITTLE, "")?; true } catch { Undrawn { .. } => false }
+        let _ = scootkit.sys.Sys.setrlimit(9, had)?
+        assert !found
+        find_room(LITTLE, "")?
+    }
+}
+
+@target(os: "linux")
+test "a little more room is asked for than is told, for pieces are rounded up" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let had = [0u8; 16]
+        let _ = scootkit.sys.Sys.getrlimit(9, mut had)?
+        let pages = std.num.parse_i64(std.text.from_utf8_lossy(std.sys.Fs.read("/proc/self/statm")?).split(" ")[0])?.to_u64()
+        // Under one limit after another: whether just so much can be had, and whether that is called enough.
+        let (just, found) = ([false; 40], [false; 40])
+        for k in 0..40u64 {
+            let (less, most) = (had, pages * scootkit.sys.page_size() + LITTLE + (k << 18))
+            for i in 0..8u64 { less[i] = (most >> i * 8 & 255).to_u8() }
+            let _ = scootkit.sys.Sys.setrlimit(9, less)?
+            let at = scootkit.sys.Sys.mmap(0, std.ffi.CSize.from_u64(LITTLE), 3, 0x22, -1, 0).raw()
+            just[k] = at != 0xffff_ffff_ffff_ffff
+            if just[k] { let _ = scootkit.sys.Sys.munmap(at, std.ffi.CSize.from_u64(LITTLE)) }
+            found[k] = try { find_room(LITTLE, "")?; true } catch { Undrawn { .. } => false }
+            let _ = scootkit.sys.Sys.setrlimit(9, had)?
+        }
+        // Eight limits, of 256 KB each, are between the two.
+        let (first, enough) = (0u64, 0u64)
+        for k in 0..40u64 {
+            if !just[k] { first = k + 1 }
+            if !found[k] { enough = k + 1 }
+        }
+        assert enough < 40 && enough >= first + 7 && enough <= first + 9
+    }
+}
+
+@target(os: "linux")
 test "room that Linux promises and does not have is refused" {
     provide { std.os.Libc, scootkit.sys.Sys } {
         let said = memory()
@@ -78,13 +123,16 @@ test "a picture needs room for the rows that are wanted at once, and for what it
     let picture = image.Image { w: 30, h: 2000, pixels: Vec.zeroed_u8(30 * 2000 * 4) }
     let png = image.png_encode(picture)?
     let (of_png, row, all) = (label_of(png)?, 30u64 * 4, 30u64 * 2000 * 4)
-    // A row and 256 more, a quarter more than many, and never more than there are.
-    for (most, room) in [(1u32, row * 257), (1200, row * 1500), (1900, all)] { assert room_for(png, of_png, most) == room }
+    // A row and eight more, 128 more than some or a quarter more than many, and never more than there are, with those that come at
+    // once and the one above.
+    let made = rows.Png.room(png, 30, 2000)
+    for (most, room) in [(1u32, row * 18), (100, row * 237), (1200, row * 1509), (1900, all + row * 9)] { assert room_for(png, of_png, most) == room + made }
     let jpeg = image.jpeg.encode(picture, 80)?
-    assert room_for(jpeg, label_of(jpeg)?, 1) == row * 257
-    assert room_for([], Label { format: .Gif, ..of_png }, 1) == row * 257 + all / 4
-    assert room_for([], Label { format: .Webp, ..of_png }, 1) == row * 257
+    assert room_for(jpeg, label_of(jpeg)?, 1) == row * (1 + 8 + 64 + 1) + 30 * 512
+    let of_other = row * (1 + 8 + 1 + 1) + 30 * 16
+    assert room_for([], Label { format: .Gif, ..of_png }, 1) == of_other + all / 4 + 8192
+    assert room_for([], Label { format: .Webp, ..of_png }, 1) == of_other
     // Every second row of an interlaced one.
     png[28] = 1
-    assert room_for(png, of_png, 1) == row * 257 + all / 2
+    assert room_for(png, of_png, 1) == row * 18 + made + all / 2 + 30 * 8
 }

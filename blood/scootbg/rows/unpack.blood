@@ -72,6 +72,9 @@ priv fn Looked.new() -> Looked { Looked { lit: Vec.filled(LITS * 2, NONE), far: 
 /// takes `most` bytes at once.
 pub fn Unpack.new(at: u64, end: u64, most: u64) -> Unpack { Unpack { at, end, codes: Looked.new(), other: Looked { lit: [], far: [], steps: [] }, made: AWAY, taken: AWAY, out: std.Vec.zeroed_u8(REACH + (most + 65536) * 2 + PAST) } }
 
+/// How many bytes that takes, with all that is looked up.
+fn unpack_room(most: u64) -> u64 { REACH + (most + 65536) * 2 + PAST + (1 << 18) }
+
 /// Whether `n` bytes are there to be taken, having unpacked more if need be.
 pub fn Unpack.has(mut u: Unpack, d: [u8], n: u64) -> bool fails { Broken } {
     while u.made - u.taken < n && u.doing != .Over {

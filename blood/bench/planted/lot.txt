@@ -1134,9 +1134,9 @@ pub fn World.has_source(w: World, p: Pick) -> bool { p.key != 0 && p.source.to_u
 >>>>
 
 <<<< scootbg/draw.blood  # sample
-            let n = std.num.max((y1 - y0) * ((tx + 1) * sw / tw - tx * sw / tw), 1)
+        let n = (band.to - band.from) * (part.to - part.from)
 ====
-            let n = std.num.min((y1 - y0) * ((tx + 1) * sw / tw - tx * sw / tw), 1)
+        let n = (band.to - band.from) * (part.to - part.from + 1)
 >>>>
 
 <<<< scootbg/fetch.blood  # matches

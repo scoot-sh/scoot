@@ -44,12 +44,12 @@ priv fn carry_out(c: Command) -> u8 needs { std.sys.Random, std.sys.Signals, std
             .Help { page } => say(std.bytes.of_str(page.text()))
             .Version => say(std.bytes.of_str("scootbg ${scootkit.version.VERSION} (protocol ${PROTOCOL})\n"))
             .Check { path } => {
-                let c = check_picture(path)?
-                say(std.bytes.of_str("ok: ${c.format.name()} ${c.picture.size.w}x${c.picture.size.h}, ${c.bytes} bytes\n"))
+                let c = check_picture(path, .None)?
+                say(std.bytes.of_str("ok: ${c.format.name()} ${c.size.w}x${c.size.h}, ${c.bytes} bytes\n"))
             }
             .Sample { path, max } => {
-                let c = check_picture(path)?
-                say(sample(c.picture, max))
+                let c = check_picture(path, .Some(max))?
+                say(c.sample)
             }
             .Ask { request } => {
                 let line = send(request)?

@@ -14,9 +14,12 @@ bad = 0
 scoot, programs = os.path.realpath(sys.argv[1]), [os.path.realpath(p) for p in sys.argv[2:]]
 pics = tempfile.mkdtemp(prefix="blood-apps3-pics")
 png(pics + "/wide.png", 70000, 4); png(pics + "/big.png", 12000, 12000); png(pics + "/good.png", 64, 36)
+# Every second row of an interlaced one is kept, 288 MB; of the others only some rows are.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)) + "/../hostile"); from pictures import inter
+open(pics + "/laced.png", "wb").write(inter(12000, 12000))
 for program in programs:
     print("== " + "/".join(program.split("/")[-2:]))
-    for limit, picture, mode in ((0, "wide.png", "stretch"), (0, "wide.png", "fill"), (0, "wide.png", "center"), (400 << 20, "big.png", "fill")):
+    for limit, picture, mode in ((0, "wide.png", "stretch"), (0, "wide.png", "fill"), (0, "wide.png", "center"), (400 << 20, "big.png", "fill"), (200 << 20, "laced.png", "fill")):
         d = tempfile.mkdtemp(prefix="blood-apps3-bg"); kids = []
         env = {"PATH": os.environ["PATH"], "HOME": d, "LANG": "C.UTF-8", "XDG_RUNTIME_DIR": d, "XDG_CONFIG_HOME": d + "/c", "XDG_STATE_HOME": d + "/s", "XDG_CACHE_HOME": d + "/x", "XDG_DATA_HOME": d + "/d", "XDG_DATA_DIRS": d + "/d", "SCOOT_SOCKET": d + "/ipc.sock"}
         def start(argv, **more):
