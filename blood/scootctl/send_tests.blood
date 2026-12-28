@@ -1,0 +1,19 @@
+namespace scootctl
+
+test "a reader that has gone has what it wanted, and a full disk is a failure" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        // As the program itself begins.
+        scootkit.base.keep_std()
+        let ends: [u8; 8] = [0; 8]
+        let _ = scootkit.sys.Sys.pipe2(mut ends, 0x80000)?
+        std.os.close_quiet(std.os.from_raw(std.bytes.load_u32_le(ends, 0).to_i32()))
+        let end = std.bytes.load_u32_le(ends, 4).to_i32()
+        assert !passed(b"a line\n", end)?
+        std.os.close_quiet(std.os.from_raw(end))
+        assert !passed(b"a line\n", 1_000_000)?
+        let full = std.os.into_raw(std.os.open("/dev/full", std.os.O_WRONLY | std.os.O_CLOEXEC, 0)?)
+        let why = try { let _ = passed(b"a line\n", full)?; "" } catch { Failed { why } => why }
+        std.os.close_quiet(std.os.from_raw(full))
+        assert why != ""
+    }
+}

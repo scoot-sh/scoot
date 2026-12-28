@@ -1,0 +1,107 @@
+/// That a password cannot reach a core dump or another program of the same user, and that what
+/// holds or guards one ends with whoever started it.
+namespace greet
+
+priv fn dumpable() -> i32 needs { scootkit.sys.Sys } fails { std.os.Errno } { scootkit.sys.Sys.prctl(3, 0, 0, 0, 0)? }
+
+priv fn parting() -> u8 needs { scootkit.sys.Sys } fails { std.os.Errno } {
+    let sig: [u8; 4] = [0; 4]
+    let _ = scootkit.sys.Sys.prctl(2, scootkit.sys.address_of(sig), 0, 0, 0)?
+    sig[0]
+}
+
+priv fn as_before() needs { scootkit.sys.Sys } fails { std.os.Errno } {
+    let _ = scootkit.sys.Sys.prctl(4, 1, 0, 0, 0)?
+    let _ = scootkit.sys.Sys.prctl(1, 0, 0, 0, 0)?
+}
+
+test "the supervisor leaves no core, nor does what it starts, and it ends with greetd's script" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, Kernel } {
+        std.r#test.with_temp_dir("guard") { dir =>
+            let door = std.os.into_raw(std.os.unix_listen("${dir}/journal", 1)?)
+            defer std.os.close_quiet(std.os.from_raw(door))
+            assert dumpable()? == 1 && parting()? == 0
+            let end = supervise(Watched { log: "${dir}/log", journal: "${dir}/journal", parent: 1 })
+            let (dumps, sig) = (dumpable()?, parting()?)
+            as_before()?
+            assert end == FAILED && dumps == 0 && sig == 15
+            // Nobody waits for its login any more, so it begins none.
+            let line = std.os.from_raw(scootkit.sys.Sys.accept4(door, .None, .None, 0x80800)?)
+            defer std.os.close_quiet(move line)
+            let got: Vec<u8> = []
+            while got.read_from_fd_upto(line, 4096)? > 0 {}
+            assert std.text.from_utf8_lossy(got).ends_with("scootgreet: process 1, named by --parent, is gone or did not start this directly\n") && !wait(door, 0)
+            // Neither limit can be raised again: soft and hard.
+            assert std.sys.Fs.read_text("/proc/self/limits")?.split("\n").any({ l => l.starts_with("Max core file size") && l.split(" ").filter({ w => w == "0" }).len() == 2 })
+        }?
+    }
+}
+test "the login screen and `scootgreet login` leave no core before they read anything" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, secret.line.Pages, scootui.keyboard.Xkb, Kernel } {
+        std.r#test.with_temp_dir("guard") { dir =>
+            std.sys.Fs.write("${dir}/answers", b"")?
+            let input = std.os.into_raw(std.os.open("${dir}/answers", std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?)
+            // Out of the way of the standard streams, which are no answers.
+            let fd = std.os.Libc.fcntl(input, 1030, 10i32)?
+            std.os.close_quiet(std.os.from_raw(input))
+            assert dumpable()? == 1
+            let told = try { let _ = log_in(Asked { user: "ann", session: "none-such", answers: .Some(fd.to_u32()) })?; "" } catch { Useless { why } => why }
+            let dumps = dumpable()?
+            as_before()?
+            std.os.close_quiet(std.os.from_raw(fd))
+            assert told.contains("none-such") && dumps == 0
+            let none = try { let _ = greet("${dir}/greet.toml")?; "" } catch { Useless { why } => why }
+            let (after, sig) = (dumpable()?, parting()?)
+            as_before()?
+            assert none.contains("GREETD_SOCK is not set") && after == 0 && sig == 9
+        }?
+    }
+}
+
+test "cage and the screen reader end with whoever started them, and do not start without" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("guard") { dir =>
+            // Would end this test, were it started.
+            std.sys.Fs.write("${dir}/cage", b"#!/bin/sh\nexit 9\n")?
+            let _ = scootkit.sys.Sys.chmod("${dir}/cage\0", 0o700)?
+            let (here, none) = (scootkit.sys.Sys.getppid(), scootkit.sys.Sys.getpid())
+            assert become_cage(Hull { cage: "${dir}/cage", greeter: "g", config: "c", parent: none }) == 127
+            assert become_reader(none, ["${dir}/cage"]) == 1
+            as_before()?
+            assert become_cage(Hull { cage: "${dir}/none", greeter: "g", config: "c", parent: here }) == 127
+            let cage = parting()?
+            assert become_reader(here, ["${dir}/none"]) == 127
+            let reader = parting()?
+            as_before()?
+            assert cage == 9 && reader == 15
+        }?
+    }
+}
+
+/// What the kernel says of the memory that holds `at`.
+priv fn flags_at(at: u64) -> str needs { std.sys.Fs } {
+    let here = false
+    for line in (std.sys.Fs.read_text("/proc/self/smaps") ?? "").lines() {
+        if line.starts_with("VmFlags:") { if here { return line.clone() }; continue }
+        let ends = line.split(" ")[0].split("-")
+        if ends.len() == 2 && hex(ends[0]) is .Some(from) && hex(ends[1]) is .Some(to) { here = from <= at && at < to }
+    }
+    ""
+}
+
+priv fn hex(text: str) -> Option<u64> {
+    let n: u64 = 0
+    for b in std.bytes.of_str(text) {
+        if b >= '0' && b <= '9' { n = n << 4 | (b - '0').to_u64() } else if b >= 'a' && b <= 'f' { n = n << 4 | (b - 'a').to_u64() + 10 } else { return .None }
+    }
+    .Some(n)
+}
+
+test "the kernel leaves an answer out of dumps, swap and children" {
+    provide { std.sys.Host, scootkit.sys.Sys, Kernel } {
+        let a = Answer.new()
+        let flags = flags_at(scootkit.sys.address_of(a.room) + a.from)
+        a.close()
+        for flag in [" dd", " lo", " wf"] { assert flags.contains(flag) }
+    }
+}

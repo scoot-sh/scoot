@@ -18,7 +18,7 @@ priv fn parting() -> u8 needs { scootkit.sys.Sys } fails { std.os.Errno } {
 }
 
 test "a password goes over whole, and each answer comes back in a packet that says what it is" {
-    provide { std.os.Libc, scootkit.sys.Sys, secret.person.Calls, secret.line.Pages } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, secret.person.Calls, secret.line.Pages } {
         // What is closed is given out again first: standard input and error are ours now.
         let _ = scootkit.sys.Sys.close(SOCKET)
         let (ours, theirs) = std.os.unix_pair()?
@@ -28,7 +28,12 @@ test "a password goes over whole, and each answer comes back in a packet that sa
         let (said, heard) = std.os.unix_pair()?
         let (err, errors) = (std.os.into_raw(move said), std.os.into_raw(move heard))
         assert err == 2
+        assert scootkit.sys.Sys.prctl(3, 0, 0, 0, 0)? == 1
         let j = Judge.new()
+        // PR_GET_DUMPABLE: a password is on its way here, for no core and no other program.
+        let hidden = scootkit.sys.Sys.prctl(3, 0, 0, 0, 0)? == 0
+        let _ = scootkit.sys.Sys.prctl(4, 1, 0, 0, 0)?
+        assert hidden && std.sys.Fs.read_text("/proc/self/limits")?.split("\n").any({ l => l.starts_with("Max core file size") && l.split(" ").filter({ w => w == "0" }).len() == 2 })
         assert waiting(outside).eq(b"R") && !std.text.from_utf8_lossy(waiting(errors)).contains("core dumps off")
         let typed = secret.line.Line.plain(40)
         assert typed.insert(b"p\xc3\xa4ss word") && typed.send('?', outside)
