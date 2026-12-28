@@ -1,7 +1,6 @@
 # Limits on what others may make us keep or do: clients of the compositor, X programs, callers of a socket, senders
 # on the bus, a repository that is cloned. Each limit is 4096 times as high here. Not in this list are those on the
-# person's own files, and those behind which another one stands. Nor those on
-# keyboards, windows and frame callbacks, which `greedy_tests.blood` holds: they were not tried as bugs to the end.
+# person's own files, and those behind which another one stands.
 
 <<<< scoot/clip.blood  # a program has any number of copies on offer
 const MAX_SOURCES: u64 = 256
@@ -211,4 +210,22 @@ const MOST_LAYERS: u64 = (24) * 4096
 const MOST_STEPS: u64 = 32
 ====
 const MOST_STEPS: u64 = (32) * 4096
+>>>>
+
+<<<< scoot/window.blood  # a program has any number of windows
+pub const MAX_WINDOWS: u64 = 128
+====
+pub const MAX_WINDOWS: u64 = (128) * 4096
+>>>>
+
+<<<< scoot/surface.blood  # a program has any number of frame callbacks
+const MAX_CALLBACKS: u64 = 1024
+====
+const MAX_CALLBACKS: u64 = (1024) * 4096
+>>>>
+
+<<<< scoot/state.blood  # a program has any number of keyboards
+pub const MAX_LISTENERS: u64 = 8
+====
+pub const MAX_LISTENERS: u64 = (8) * 4096
 >>>>
