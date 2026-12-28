@@ -26,15 +26,20 @@ pub fn Server.match_screens(mut s: Server) needs { Machine, std.Unsafe } {
     if std.mem.replace(mut t.changed, false) {
         let gone: Vec<u64> = []
         for o in s.world.outputs { if !t.heads.any({ h => h.output == o.id }) { gone.push(o.id) } }
+        for h in mut t.heads {
+            // It has another screen's windows: those go back, as if this one had just come.
+            if gone.len() + 1 < s.world.outputs.len() && s.world.mistook(h.output, h.panel) { gone.push(h.output); h.output = 0 }
+            s.world.recognize(h.output, h.name, h.panel)
+        }
         for i in 0..t.heads.len() {
             let (width, height) = t.heads[i].size()
             if t.heads[i].output != 0 { s.world.resize_output(t.heads[i].output, width, height) }
         }
-        for id in gone { let _ = s.world.remove_output(id) }
+        s.world.remove_outputs(gone)
         for i in 0..t.heads.len() {
             if t.heads[i].output != 0 { continue }
             let (width, height) = t.heads[i].size()
-            t.heads[i].output = s.world.add_output(t.heads[i].name, width, height, s.scale_of(t.heads[i].name), s.wish_for(t.heads[i].name))
+            t.heads[i].output = s.world.add_output(t.heads[i].name, width, height, s.scale_of(t.heads[i].name), s.wish_for(t.heads[i].name), t.heads[i].panel)
         }
         for i in 0..t.heads.len() { s.world.size_table(t.heads[i].output, t.heads[i].size_of_table, std.mem.replace(mut t.heads[i].plain, false)) }
         s.world.changed = true

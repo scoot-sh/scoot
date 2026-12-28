@@ -245,8 +245,7 @@ priv fn Greeter.tick(mut g: Greeter) needs { std.sys.Clock, std.sys.Env, std.os.
 /// clock is set.
 priv fn Greeter.read_clock(mut g: Greeter) needs { std.sys.Clock, scootkit.sys.Sys } {
     g.clock_by = .None
-    let (local, next) = scootui.draw.clock.Local.read({ t => g.home.at(t).offset_secs.to_i64() })
-    scootkit.sys.arm(g.clock_timer, next) ?? ()
+    let local = scootui.draw.clock.Local.watch(g.clock_timer, { t => g.home.at(t).offset_secs.to_i64() })
     if g.clock.set(local, g.cycle) { for v in mut g.covers { v.on.owes.clock = true } }
 }
 

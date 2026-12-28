@@ -275,6 +275,35 @@ def plugs():
 
 
 @scene
+def other_screen():
+    """Another screen at the same plug gets none of the first one's windows, and the
+    first has them again; the one the session begins with is known too. A screen that
+    does not say which it is counts as the one that was there, for Rust as another."""
+    first, second = edp(), dp(plugged=False)
+    first.screen, second.screen = 1, 2
+    r = Room(SCOOT, connectors=[first, second])
+    yield r
+    for name, other in (("DP-1", 3), ("eDP-1", 4)):
+        own = r.machine.connector(name).screen
+        if not r.machine.connector(name).plugged:
+            r.machine.plug(name)
+            r.until(lambda: name in names(r), "its screen is an output")
+            r.foot("on the first")
+            r.machine.move(2000, 50)
+            r.machine.click()
+            r.foot("on the second")
+        there = lambda: sum(w["output"] == place(r, name)["id"] for w in r.windows())
+        need(there() == 1, f"{there()} windows are on {name}")
+        for screen, windows in ((other, 0), (0, 0 if RUST else 1), (own, 1)):
+            r.machine.unplug(name)
+            r.until(lambda: name not in names(r), "the output goes with its screen")
+            r.machine.plug(name, screen=screen)
+            r.until(lambda: name in names(r), "a screen is there")
+            time.sleep(0.3)
+            need(there() == windows, f"screen {screen} at {name} has {there()} windows")
+
+
+@scene
 def pulled_out():
     """The only screen is unplugged, and comes back; then another in its place."""
     r = Room(SCOOT, connectors=[dp(), hdmi(plugged=False)])

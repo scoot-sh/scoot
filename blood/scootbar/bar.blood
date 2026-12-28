@@ -137,6 +137,7 @@ priv fn Bar.listen(mut b: Bar) needs { std.sys.Clock, std.os.Libc, scootkit.sys.
     b.waits.on(door, scootkit.turn.IN, .Door)
     if b.disks.waits() && b.disks.bell() >= 0 { b.waits.on(b.disks.bell(), scootkit.turn.IN, .Disk) }
     if b.disks.waits() && b.disks.bell() < 0 { b.waits.wake(.Disk, std.sys.Clock.now() + 1_000_000_000) } else { b.waits.still(.Disk) }
+    if b.pointer.due() is .Some(at) { b.waits.wake(.Roll, at) } else { b.waits.still(.Roll) }
 }
 
 /// Acts on what `who` has to say; `how` is what `poll` found.
@@ -157,6 +158,7 @@ fn Bar.hear(mut b: Bar, who: scootbar.modules.Source, how: u32) needs { std.sys.
         .Client(id) => if b.server.find(id) is .Some(i) { b.serve(i) }
         .Door => b.server.accept()
         .Disk => b.hear_disks()
+        .Roll => b.roll()
     }
 }
 
@@ -165,6 +167,7 @@ pub fn Bar.open_modules(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.
     b.modules.reopen(b.config, mut b.disks.reach)
     for o in mut b.screens { o.strip = 0 }
     b.painter.follow(b.config)
+    b.follow_spaces()
     if b.link.follow_windows(b.config.placed(.Title)) { while b.windows.take() is .Some(handle) { b.link.wire.call(handle, 7) } }
     b.pace.changed(true)
 }

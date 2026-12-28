@@ -13,7 +13,7 @@ import { aspectVisibility, specHash, validateSpec } from "../src/wallpaper/spec"
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8")
 const dark = derivePalette({ background: "#1c1b1a", foreground: "#ece8e1", accent: "#d97a54", polarity: "dark" })
 
-const cases = JSON.parse(read("../../crates/scootbg/src/aspect/cases.json")) as {
+const cases = JSON.parse(read("./fixtures/wallpaper-aspects.json")) as {
   parse: { text: string; aspects?: [number, number][]; error?: string }[]
   nearest: { name: string; aspects: string; output: [number, number]; pick: number }[]
   files: { image: string; aspect: [number, number]; file: string }[]

@@ -12,8 +12,8 @@
 //! one key.
 //!
 //! **The rule**, shared with the design lab (the cases in
-//! `aspect/cases.json`, which both sides test): an output shows the listed
-//! aspect nearest its own, the smallest `max(r, a) / min(r, a)` of its
+//! `lab/tests/fixtures/wallpaper-aspects.json`, which both sides test):
+//! an output shows the listed aspect nearest its own, the smallest `max(r, a) / min(r, a)` of its
 //! ratio `r` and the aspect's `a`, compared exactly in integers (no float
 //! can make two machines disagree); on a tie the one listed first; an
 //! output with no size yet takes the first. Pure: no file here. A file

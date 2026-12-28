@@ -239,6 +239,7 @@ if at.w == across
 
 >>>>
 
+
 <<<< scoot-secret/judge.blood  # the checker asks once to go with its locker, and a module may undo that
     j.say('R', b"")
     j
@@ -274,6 +275,7 @@ pub fn Judge.next(mut j: Judge) -> bool needs { std.os.Libc, scootkit.sys.Sys, s
     let ours = 1u64
 >>>>
 
+
 <<<< scootlock/lock.blood  # the checker waits for the account list
     let missing = judge.start()
     let found = find()
@@ -295,3 +297,26 @@ pub fn Judge.next(mut j: Judge) -> bool needs { std.os.Libc, scootkit.sys.Sys, s
     if options.ready >= 0 {
 >>>>
 
+<<<< scoot/screen.blood  # a picture that somebody takes keeps the locker waiting for a second
+        if s.nested is .None { s.world.guard.shown() }
+
+====
+
+>>>>
+
+<<<< scoot/screen.blood  # a picture that somebody takes locks a session that its screen still shows
+fn Server.drew(mut s: Server) {
+    s.world.covered()
+
+====
+fn Server.drew(mut s: Server) {
+    s.world.covered()
+    s.world.guard.shown()
+
+>>>>
+
+<<<< scoot/screen.blood  # a session in a window is locked before its host has the frame
+        if s.nested is .None { s.world.guard.shown() }
+====
+        s.world.guard.shown()
+>>>>

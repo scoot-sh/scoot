@@ -104,3 +104,23 @@ test "a bar that comes to the pointer can be clicked, and is pointed at once tha
     p.enter(9, 41, 7)
     assert !p.moved
 }
+
+test "notches that come within a frame are acted on together, and a flood is cut short" {
+    let p = Pointer.new()
+    assert p.due() is .None && p.take(5) == 0
+    let (turns, notches): (u64, i64) = (0, 0)
+    // A notch every 50 microseconds for 20 ms, and then none.
+    for i in 0u64..800 {
+        let now = 1_000_000_000 + i * 50_000
+        if i < 400 { p.gather(-1) }
+        let n = p.take(now)
+        if n != 0 { turns += 1; notches += n }
+    }
+    assert turns == 3 && notches == -1 - 2 * MAX_STEPS && p.due() is .None
+    p.gather(2)
+    assert p.due() is .Some(at) && p.take(at - 1) == 0 && p.take(at) == 2
+    // It left: what waited was meant for where it was.
+    p.gather(1)
+    p.enter(0, 0, 0)
+    assert p.due() is .None
+}

@@ -315,7 +315,7 @@ The Scene tab's variant choice, and `lab_compose_wallpaper`'s and
 A look whose `look.toml` names variant files of its own
 (`[wallpaper.variant.<variant>]`, `time` and/or `scheme`) gets the one
 that matches now from scootbg, by the rule the lab's tests and scootbg's
-share (`crates/scootbg/src/variant/cases.json`): every condition holds,
+share (`tests/fixtures/wallpaper-variants.json`): every condition holds,
 the heaviest match wins (season 4, time 2, scheme 1), else the base.
 [`scene-variants`](src/fidelity/approximations/scene-variants.ts) names what only the lab does.
 
@@ -333,7 +333,7 @@ output's shape.
 `look.toml` lists the same shapes (`[wallpaper] aspects = "16:9,16:10,21:9,9:16"`)
 and scootbg shows each output the file nearest its own shape, by the rule
 the lab's tests, scoot-look's and scootbg's share
-(`crates/scootbg/src/aspect/cases.json`); the lab desktop picks the same
+(`tests/fixtures/wallpaper-aspects.json`); the lab desktop picks the same
 way for its 2560x1080 output. Afterglow and linen, the two defaults, ship
 them as crops of their photos (0.1 to 0.33 MB each); a look without them
 keeps its one file, cover-cropped. [`wallpaper-aspects`](src/fidelity/approximations/wallpaper-aspects.ts) names what differs.

@@ -207,8 +207,14 @@ test "a bar that is to get longer waits for its size, and an action there is not
         assert p.b.link.follow_windows(false)
         p.asked = []
         p.says(list, 0, [0xff000100])
+        // The word that it is all told of comes after it went.
+        p.says(0xff000100, 5, [])
         p.go()?
-        assert p.asked.any { a => a.0 == 0xff000100 && a.1 == 7 }
+        assert [ a.1 for a in p.asked if a.0 == 0xff000100 ] == [7u32]
+        // Margins wider than the output, as sway tells it.
+        p.says(p.b.screens[0].layer, 0, [2, 0xffff_fff0, 28])
+        p.go()?
+        assert p.b.screens[0].width == 1
         p.ends()
     }? }
 }
@@ -264,6 +270,73 @@ test "each bar shows the workspaces of its own output" {
         p.says(manager, 2, [])
         p.go()?
         assert p.b.screens[1].spaces.is_empty() && p.asked.any { a => a.0 == two && a.1 == 1 }
+        p.ends()
+    }? }
+}
+
+test "a bar without the workspaces is told nothing of them, from the start and from a reload on" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { std.r#test.with_temp_dir("bar") { dir =>
+        let without = SHADED.replace(", 'workspaces'", "")
+        let p = pair(dir, without)?
+        p.b.options.config = .Some("${dir}/bar.toml")
+        p.meets()?
+        assert p.b.link.manager == 0 && !p.asked.any { a => a.0 == 2 && a.1 == 0 && a.2[0] == 6 }
+        let (group, one, late) = (0xff000000u32, 0xff000001u32, 0xff000002u32)
+        for _ in 0..2 {
+            std.sys.Fs.write("${dir}/bar.toml", std.bytes.of_str(SHADED))?
+            p.b.reload()?
+            let manager = p.b.link.manager
+            p.says(manager, 0, [group])
+            p.says(group, 1, [p.b.screens[0].id])
+            p.says(manager, 1, [one])
+            p.says(group, 3, [one])
+            p.says(manager, 2, [])
+            p.go()?
+            assert p.b.screens[0].spaces.len() == 1
+            std.sys.Fs.write("${dir}/bar.toml", std.bytes.of_str(without))?
+            p.b.reload()?
+            assert p.b.link.manager == 0 && p.b.screens[0].spaces.is_empty()
+            p.asked = []
+            // What was under way: of those that went, and of a new one.
+            p.says(manager, 1, [late])
+            p.says(group, 3, [late])
+            for x in [one, late] { p.names(x, 1, "7") }
+            p.says(one, 5, [])
+            p.says(group, 5, [])
+            p.says(manager, 2, [])
+            p.says(manager, 3, [])
+            p.says(1, 1, [manager])
+            p.go()?
+            assert [ (a.0, a.1) for a in p.asked if a.0 >= 0xff000000 || a.0 == manager ] == [(one, 0u32), (group, 1), (manager, 1), (late, 0)]
+        }
+        p.ends()
+    }? }
+}
+
+test "a wheel that spins runs its command once a frame, and what waits is not forgotten" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { std.r#test.with_temp_dir("bar") { dir =>
+        let p = pair(dir, "left = ['one']\n[button.one]\ntext = 'one'\non-scroll-up = { exec = ['sleep', '3'] }\n")?
+        p.meets()?
+        p.says(p.b.screens[0].layer, 0, [1, 400, 28])
+        p.says(p.b.link.seat, 0, [1])
+        p.go()?
+        p.b.draw_all()?
+        let (from, to) = p.b.screens[0].logical(0)
+        p.says(p.b.pointer_id, 0, [2, p.b.screens[0].surface, ((from + to) / 2).to_u32() << 8, 10 << 8])
+        // The first at once; no more of the others than would take their turn by now.
+        let began = std.sys.Clock.now()
+        for _ in 0..5 {
+            p.says(p.b.pointer_id, 9, [0, 0xffff_ff88])
+            p.says(p.b.pointer_id, 5, [])
+        }
+        p.go()?
+        let ran = p.b.modules.launcher.len()
+        assert ran >= 1 && ran <= 1 + (std.sys.Clock.now() - began) / scootbar.pointer.BEAT
+        p.says(p.b.pointer_id, 9, [0, 0xffff_ff88])
+        p.says(p.b.pointer_id, 5, [])
+        p.go()?
+        while p.b.pointer.due() is .Some(_) { p.b.hear_all()? }
+        assert p.b.modules.launcher.len() > ran
         p.ends()
     }? }
 }

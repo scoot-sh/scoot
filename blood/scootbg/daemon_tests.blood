@@ -209,6 +209,25 @@ test "a picture that is asked for counts once it is drawn at every size, and nev
     }? }
 }
 
+test "clients that hang up leave no endless line of pictures" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        let b = red(dir)?
+        defer b.server.release()
+        let picture = Option<Show>.Some(.Picture { picture: Picture { path: "/x" } })
+        for conn in 0..MOST_TRIALS { b.change(conn, Wish { show: picture.clone() })? }
+        let made = b.made
+        for show in [picture.clone(), .Some(.Slides { slides: Slides { dir: dir.clone(), every: 60, shuffle: false, style: Style {} } })] {
+            let why = try { b.change(99, Wish { show: show.clone() })?; "" } catch { Refused { why } => why }
+            assert why == BUSY && b.trials.len() == MOST_TRIALS && b.listings.is_empty() && b.made == made
+        }
+        // A color waits for nothing.
+        b.change(99, Wish { show: .Some(.Plain { color: RED }) })?
+        assert b.made == made + 1
+        b.settle_trials()
+        assert b.trials.is_empty()
+    }? }
+}
+
 test "a drawing that nobody wants any more makes room in the same turn" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
         // Whether another waits for a place: for an output, or to be tried.
@@ -398,6 +417,33 @@ test "a wallpaper that cannot be shown is told of, with the output it was for" {
         b.words.clear()
         b.failed(0, Wish { show: .Some(.Picture { picture: Picture { path: "", remote: .Some(Remote { url: "http://h/x", sha: .None }) } }) }, "gone")
         assert b.words == ["cannot show \"http://h/x\" on ${own}: gone; showing the compositor's own background there"]
+    }? }
+}
+
+test "a daemon that ends tells everyone who still waits" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        let b = red(dir)?
+        defer b.server.release()
+        let clients: Vec<i32> = []
+        for _ in 0u64..4 {
+            let client = std.os.into_raw(std.os.unix_connect("${dir}/s.sock")?)
+            std.os.fcntl_nonblocking(client, true)?
+            clients.push(client)
+            b.server.accept()
+        }
+        let picture = Option<Show>.Some(.Picture { picture: Picture { path: "/x" } })
+        for why in [Option<str>.None, .Some("lost it")] {
+            b.late = [Late { conn: b.server.id(0), ask: .Query }]
+            b.trials = [Trial { conn: b.server.id(1), wish: Wish { show: picture.clone() } }]
+            b.waiters = [Waiter { conn: b.server.id(2), made: 1 }]
+            b.part(why)
+            let end = if why is .Some(_) { "the daemon ended (lost it) before " } else { "the daemon was stopped before " }
+            assert heard(clients[0]) == std.text.from_utf8_lossy(problem("${end}it came to this; nothing was changed"))
+            assert heard(clients[1]) == std.text.from_utf8_lossy(problem("${end}it came to this; nothing was changed"))
+            assert heard(clients[2]) == std.text.from_utf8_lossy(problem("${end}this was to be seen everywhere"))
+            assert heard(clients[3]) == ""
+        }
+        for c in clients { std.os.close_quiet(std.os.from_raw(c)) }
     }? }
 }
 

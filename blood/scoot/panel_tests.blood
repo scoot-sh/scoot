@@ -1,0 +1,42 @@
+/// Which screen is on a connector, by what it says of itself.
+namespace scoot.tty
+
+priv fn said(number: u8) -> Vec<u8> { scoot.drm.screen_said(number) }
+
+test "a screen is known by its maker, kind, number and date, and by nothing that is no EDID" {
+    assert scoot.drm.panel_in(said(188)) == [4, 65, 52, 18, 188, 154, 120, 86, 12, 31]
+    assert scoot.drm.panel_in(said(188)[..18]) == scoot.drm.panel_in(said(188)) && scoot.drm.panel_in(said(1)) != scoot.drm.panel_in(said(2))
+    assert scoot.drm.panel_in(said(188)[..17]).is_empty() && scoot.drm.panel_in([]).is_empty()
+    for i in 0u64..8 {
+        let bad = said(188)
+        bad[i] = 1
+        assert scoot.drm.panel_in(bad).is_empty()
+    }
+}
+
+test "a look at the card finds out which screen is on each connector" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scootkit.sys.Sys, scoot.seatd.Pretends, scoot.seatd.Libs, scoot.seatd.Close } {
+        let Setting { seat, at: room, books } = setting(scoot.drm.Kind {}, 1)?
+        let _ = seat
+        let fd = card_file()?
+        books.files.push(fd)
+        books.sockets.clear()
+        for (i, edid) in [(0u32, said(1)), (1, []), (2, said(2)), (3, [1, 2, 3])] {
+            books.wired(i, 1)
+            books.sockets[i.to_u64()].plugged = true
+            books.sockets[i.to_u64()].sizes = [scoot.drm.Size { w: 64, h: 48, preferred: true, bad: false }]
+            books.sockets[i.to_u64()].edid = edid.clone()
+        }
+        let ledger = std.sync.Shared.new_mutex<scoot.drm.Books>(move books)
+        defer std.sync.Shared.release_mutex(move ledger)
+        provide { scoot.drm.Kernel.Booked(ledger, room) } {
+            let card = scoot.drm.Card.new(fd)?
+            for fresh in [true, false] {
+                let panels = [f.panel.clone() for f in card.look(fresh)?]
+                assert panels == [scoot.drm.panel_in(said(1)), [], scoot.drm.panel_in(said(2)), []]
+            }
+            card.close()
+        }
+        scoot.sys.close(fd)
+    } }
+}

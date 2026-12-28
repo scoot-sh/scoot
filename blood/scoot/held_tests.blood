@@ -1,0 +1,103 @@
+/// What waits for a client that reads late, and what a program that the server starts
+/// has of the server's.
+namespace scoot.server
+
+/// Asks for `n` answers, each with an id of its own.
+priv fn asks(from: u32, n: u32) -> Vec<u8> {
+    let o = scoot.wire.Out {}
+    for i in 0..n { scoot.ask.wl_display_sync(mut o, 1, from + i) }
+    o.bytes
+}
+
+/// Whether a client wakes the server within `ms`.
+priv fn House.is_called(mut h: House, ms: i32) -> bool needs { Machine } {
+    // Without what is there to be ready at all times.
+    h.server.watch(mut h.turn, -1, std.sys.Clock.now())
+    let one: Vec<u8> = Vec.zeroed_u8(8)
+    one.put_u32_le(0, h.server.crowd.fd.to_u32())
+    one.put_u32_le(4, 1)
+    (scoot.sys.Sys.poll(mut one, 1, ms) ?? 0) == 1
+}
+
+test "a client that reads late hears all that was held for it, in order, and nobody is woken in vain" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let h = house()?
+        let before = open_files()
+        let fd = h.call()?
+        let m = scoot.sys.Message.new()
+        let (taken, most) = (0u64, 0u64)
+        for part in 0u32..40 {
+            // It may be as slow to hear us as we are to hear it, and takes only a part then.
+            let words = asks(2 + part * 500, 500)
+            let went = m.send(fd, words, -1) ?? 0
+            taken += went
+            h.run()
+            most = std.num.max(most, h.server.world.clients[0].out.bytes.len())
+            if went < words.len() { break }
+        }
+        let all = (taken / 12).to_u32()
+        assert h.server.world.clients[0].live && h.server.lines[0].stuck
+        if all < 5000 || most <= 65_536 { std.r#test.fail_msg("${all} asked, ${most} bytes held") }
+        // Its socket is full, and that wakes nobody.
+        assert !h.is_called(0)
+        let (next, rest) = (2u32, Vec<u8>.new())
+        while next < 2 + all {
+            let .Some(more) = heard(fd) else { std.r#test.fail_msg("cut off at ${next}"); return }
+            rest.push_bytes(more)
+            let at: u64 = 0
+            while at + 8 <= rest.len() {
+                let (who, size) = (std.bytes.load_u32_le(rest, at), (std.bytes.load_u32_le(rest, at + 4) >> 16).to_u64())
+                if at + size > rest.len() { break }
+                // The answer; that its id is free again comes from the display itself.
+                if who != 1 { assert who == next; next += 1 }
+                at += size
+            }
+            let left = rest.len() - at
+            rest.copy_within(0, at, left)
+            rest.truncate(left)
+            // Nothing else wakes the server than the room that was made.
+            if next < 2 + all {
+                assert h.is_called(5000)
+                h.run()
+            }
+        }
+        assert !h.server.lines[0].stuck && h.server.world.clients[0].out.bytes.is_empty()
+        scoot.sys.close(fd)
+        assert h.is_clean(before)? == ""
+        h.close()
+    } }
+}
+
+test "the server may open many files, and what it starts has the limit, signals and files of any other program" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        std.sys.Process.ignore_sigpipe()
+        let first = scootkit.sys.have_files(300)
+        let h = house()?
+        let most = scootkit.sys.have_files(300)
+        let _ = scootkit.sys.have_files(most)
+        assert most > 300
+        // Its window's socket and memory are open here.
+        let (fd, file) = h.guest(0xff123456)?
+        let to = "${h.dir}/to"
+        let script = "exec > ${to}.new < /dev/null; ulimit -Sn; grep -E 'Sig(Blk|Ign)' /proc/self/status; echo $$WAYLAND_DISPLAY $$XDG_RUNTIME_DIR; ls -l /proc/$$$$/fd; mv ${to}.new ${to}"
+        assert h.server.start(["sh", "-c", script]) == ""
+        let said = ""
+        let end = std.perf.now_ns() + 30_000_000_000
+        while said == "" && std.perf.now_ns() < end {
+            said = std.sys.Fs.read_text(to) ?? ""
+            std.sys.Clock.sleep(std.time.millis(2))
+        }
+        let lines: Vec<str> = [l.clone() for l in said.lines()]
+        if lines.len() < 7 { std.r#test.fail_msg(said) }
+        assert lines[0] == "300" && lines[1] == "SigBlk:\t0000000000000000" && lines[3] == "none ${h.dir}"
+        // SIGPIPE is the 13th.
+        assert (std.num.parse_u64_radix(lines[2][7..].trim(), 16)? >> 12) & 1 == 0
+        let open: u64 = 0
+        for l in lines[4..] { if l.contains(" -> ") { open += 1; if !(l.contains(" 0 -> ") || l.contains(" 1 -> ") || l.contains(" 2 -> ")) { std.r#test.fail_msg(said) } } }
+        assert open == 3
+        let _ = scootkit.sys.have_files(first)
+        scoot.sys.close(fd)
+        scoot.sys.close(file)
+        h.close()
+    } }
+}

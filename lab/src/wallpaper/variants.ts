@@ -6,7 +6,7 @@
 //
 // The selection rule is shared with scootbg (crates/scootbg/src/variant.rs),
 // and both test it against one file of cases
-// (crates/scootbg/src/variant/cases.json): a variant matches when every
+// (lab/tests/fixtures/wallpaper-variants.json): a variant matches when every
 // condition in its `when` holds; each condition weighs scheme 1, time 2,
 // season 4; the heaviest match wins, else the base. The weights are bits, so
 // two matching variants weigh the same only with the same condition keys,

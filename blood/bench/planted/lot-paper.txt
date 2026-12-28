@@ -1561,6 +1561,18 @@ let context = Xkb.context(0)
 
 >>>>
 
+<<<< scootbg/daemon.blood  # clients that hang up leave a line of pictures without end
+b.trials.len() + b.listings.len() >= MOST_TRIALS
+====
+b.listings.len() >= MOST_TRIALS
+>>>>
+
+<<<< scootkit/ends.blood  # a second signal ends what puts down its last things
+{ for (_, number) in ALL { let _ = scootkit.sys.Sys.signal(number.to_i32(), 1) } }
+====
+{ for (_, number) in ALL { let _ = scootkit.sys.Sys.signal(number.to_i32(), 0) } }
+>>>>
+
 <<<< scootbg/keep.blood  # of two texts for a file the older is given back
     for u in k.queue { if u.file == file { return .Some(u.text.clone()) } }
     if k.now is .Some(u) { if u.file == file { return .Some(u.text.clone()) } }

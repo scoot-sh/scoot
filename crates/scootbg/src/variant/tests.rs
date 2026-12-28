@@ -1,6 +1,6 @@
 //! The selection rule against the cases the lab reads too
-//! (`cases.json`), the times of day and their boundaries, daylight-saving
-//! days included.
+//! (`lab/tests/fixtures/wallpaper-variants.json`), the times of day and
+//! their boundaries, daylight-saving days included.
 
 use scoot_rt::tz::tzif::{Tz, days_from_civil};
 
@@ -44,7 +44,10 @@ impl CaseWhen {
 
 #[test]
 fn the_selection_rule_picks_what_the_lab_picks_in_every_shared_case() {
-    let cases: Cases = serde_json::from_str(include_str!("cases.json")).expect("cases parse");
+    let cases: Cases = serde_json::from_str(include_str!(
+        "../../../../lab/tests/fixtures/wallpaper-variants.json"
+    ))
+    .expect("cases parse");
     assert!(cases.cases.len() > 10);
     for case in &cases.cases {
         let picked = select(

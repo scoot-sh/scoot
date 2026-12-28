@@ -58,6 +58,11 @@ pub struct Head {
     play: Option<Play> = .None
 }
 
+/// How many pictures may wait to be drawn for clients, two for each there may be: those
+/// that hang up without an answer leave theirs.
+const MOST_TRIALS: u64 = 2 * scootkit.control.MAX_CONNS
+const BUSY: str = "too many images are waiting to be decoded; nothing was changed (try again once they are shown)"
+
 /// A picture wished for by a client, which is only taken once it is drawn.
 pub struct Trial { conn: u64, wish: Wish, slides: Option<str> = .None }
 
@@ -195,6 +200,8 @@ pub fn serve(start: Start) needs { std.sys.Random, std.sys.Stdio, std.sys.Clock,
         Refused { why } => .Some(why)
         scootkit.wire.Lost { why } => .Some("lost the connection to the compositor: ${why}")
     }
+    // Asked twice, as by a session that ends and its terminal, it would end by the second.
+    scootkit.ends.enough()
     b.disks.close()
     for z in mut b.home { z.close() }
     b.keeper.finish(mut b.words)
@@ -202,6 +209,7 @@ pub fn serve(start: Start) needs { std.sys.Random, std.sys.Stdio, std.sys.Clock,
     for a in mut b.arts { a.drop(mut b.leaving) }
     for l in mut b.listings { l.child.dismiss(mut b.leaving) }
     for f in mut b.folders { f.close() }
+    b.part(ended)
     b.say()
     signals.close() catch { _ => () }
     b.server.release()
@@ -296,12 +304,27 @@ pub fn Daemon.serve_client(mut b: Daemon, i: u64) needs { std.sys.Fs, std.sys.Ra
     if !b.is_waiting(id) { b.server.settle(i) }
 }
 
+/// Whether as many pictures and folders are looked at for clients as may be.
+pub fn Daemon.is_busy(b: Daemon) -> bool { b.trials.len() + b.listings.len() >= MOST_TRIALS }
+
 pub fn Daemon.is_waiting(b: Daemon, conn: u64) -> bool { b.trials.any({ t => t.conn == conn }) || b.late.any({ l => l.conn == conn }) || b.waiters.any({ w => w.conn == conn }) || b.listings.any({ l => l.conn == Option<u64>.Some(conn) }) }
 
 /// Gives a client the answer it waited for.
 pub fn Daemon.tell(mut b: Daemon, conn: u64, text: [u8]) needs { scootkit.sys.Sys } {
     if b.server.find(conn) is .Some(i) {
         b.server.reply(i, text)
+        b.server.flush(i)
+    }
+}
+
+/// Tells everyone who still waits that the daemon ends, and why if that is known.
+fn Daemon.part(mut b: Daemon, why: Option<str>) needs { scootkit.sys.Sys } {
+    let end = if why is .Some(w) { "the daemon ended (${w})" } else { "the daemon was stopped" }
+    for i in 0..b.server.len() {
+        let conn = b.server.id(i)
+        if !b.is_waiting(conn) { continue }
+        let done = b.waiters.any({ w => w.conn == conn })
+        b.server.reply(i, problem(if done { "${end} before this was to be seen everywhere" } else { "${end} before it came to this; nothing was changed" }))
         b.server.flush(i)
     }
 }

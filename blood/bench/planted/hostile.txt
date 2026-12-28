@@ -210,3 +210,26 @@ pub fn is_passing(code: i32) -> bool {
 ====
     if !s.gauge.is_short() { s.desk.accept(false); s.gauge.opened(); return }
 >>>>
+
+<<<< scoot/server.blood  # what is held for a client that reads late is not moved to the front
+        s.world.clients[i].out.bytes.copy_within(0, at, end - at)
+====
+>>>>
+
+<<<< scoot/server.blood  # nobody hears that a full socket has room again
+{ s.crowd.awaits_room(s.lines[i].fd, i.to_u32(), stuck) }
+====
+{}
+>>>>
+
+<<<< scoot/server.blood  # a program may open as many files as the compositor
+let c = scootkit.proc.start_modest(s.far.startable(argv)?, told, false, s.first_files)?
+====
+let c = scootkit.proc.start_modest(s.far.startable(argv)?, told, false, 0)?
+>>>>
+
+<<<< scoot/sys.blood  # the compositor makes do with the usual 1024 files
+const MOST_FILES: u64 = 65_536
+====
+const MOST_FILES: u64 = 300
+>>>>

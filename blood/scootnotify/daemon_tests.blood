@@ -679,6 +679,15 @@ test "another zone counts from the next turn on, and is asked for once in ten se
                     assert r.ask("\"dnd\"")?.contains("\"until\":${(before - 1800) * 1000}")
                     assert r.h.s.quiet.wake == .Some(before - 1800)
                     assert before > 1800 && looks <= 1
+                    // The machine slept for an hour, or its clock was set back by one: it is asked at once,
+                    // and waited for, as whoever answers is not there in an instant.
+                    std.sync.Shared.with_mutex<zone.Zone, ()>(home, { mut z => z.by.asks = ["sh", "-c", "sleep .05; printf '%s\\n\\n' \"$$(cksum <\"$$1\")\"; cat \"$$1\"", "sh"] })
+                    for (wall, zone, ahead) in [(0i64 - 3_600_000, 3600i32, 3600i64), (3_600_000, 1800, 1800)] {
+                        scootui.pretend.set_zone("${dir}/zone", zone)?
+                        let z = r.h.zoned ?? r.now()
+                        r.h.zoned = .Some(Now { at: z.at, wall: (z.wall.to_i64() + wall).to_u64() })
+                        assert r.ask("\"dnd\"")?.contains("\"until\":${(before - ahead) * 1000}")
+                    }
                     // On a disk that does not answer it is waited for by nobody.
                     scootui.pretend.set_zone("${dir}/zone", 3600)?
                     std.sync.Shared.with_mutex<zone.Zone, ()>(home, { mut z => z.by.asks = scootui.pretend.late_reader() })
@@ -731,6 +740,19 @@ test "the first notification finds quiet hours in the zone of this machine, whet
                         r.close()
                     }
                 }
+                // One that never comes is waited for once, not at each reload.
+                std.sys.Fs.remove("${dir}/zone.go")?
+                let home = std.sync.Shared.new_mutex<zone.Zone>(provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TZ", ":${dir}/zone")?) } { zone.Zone.here() })
+                std.sync.Shared.with_mutex<zone.Zone, ()>(home, { mut z => z.by.asks = scootui.pretend.late_reader() })
+                defer std.sync.Shared.release_mutex(move home)
+                // Time goes by for who waits.
+                provide { Zone.Here(home) } { provide { std.sys.Clock.Test } {
+                    dawn()
+                    let r = opened(Config { hours: .Some(Hours { from: 180, to: 300 }) })?
+                    assert r.h.knows
+                    r.close()
+                } }
+                std.sync.Shared.with_mutex<zone.Zone, ()>(home, { mut z => z.close() })
             }
         }?
     }

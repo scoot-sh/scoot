@@ -4,8 +4,9 @@
 //! A look can ship variants of its wallpaper beside the base image: a
 //! night one, a light-scheme one. Each names the conditions it is for (a
 //! time of day, a scheme). **The rule**, shared with the design lab
-//! (`lab/src/wallpaper/variants.ts`, the cases in `variant/cases.json`): a
-//! variant matches when every condition it names holds now; scheme weighs
+//! (`lab/src/wallpaper/variants.ts`, the cases in
+//! `lab/tests/fixtures/wallpaper-variants.json`): a variant matches
+//! when every condition it names holds now; scheme weighs
 //! 1, time 2, season 4, so a match that names more (or weightier)
 //! conditions wins; with no match the base shows. A condition on
 //! something unknown never holds: scootbg never knows a season, so a

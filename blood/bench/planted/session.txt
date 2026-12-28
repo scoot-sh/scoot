@@ -231,3 +231,50 @@ false { return }
             t = after(text, t)
 >>>>
 
+<<<< scoot/outputs.blood
+{ g => g.name == w.outputs[o].name && g.panel == w.outputs[o].panel }
+====
+{ g => g.name == w.outputs[o].name }
+>>>>
+
+<<<< scoot/outputs.blood
+{ g => g.name == w.outputs[o].name && g.panel == w.outputs[o].panel }
+====
+{ g => g.panel == w.outputs[o].panel }
+>>>>
+
+<<<< scoot/outputs.blood
+w.gone.retain { g => g.name != old.name || g.panel != old.panel }
+====
+w.gone.retain { g => g.name != old.name }
+>>>>
+
+<<<< scoot/drm.blood
+if edid.len() < 18 ||
+====
+if
+>>>>
+
+<<<< scoot/drm.blood
+if edid[i] != 255 { return [] }
+====
+
+>>>>
+
+<<<< scoot/drm.blood
+edid[8..18].to_vec()
+====
+edid[8..16].to_vec()
+>>>>
+
+<<<< scoot/drm.blood
+if p == c.edid { blob = value; break }
+====
+blob = value
+>>>>
+
+<<<< scoot/drm.blood
+c.page.u32(LISTS + ROOM + k * 8)
+====
+c.page.u32(LISTS + ROOM + k * 4)
+>>>>

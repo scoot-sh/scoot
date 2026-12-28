@@ -51,6 +51,17 @@ class Connector:
         self.doubtful = False
         self.crtc = None
         self.on = True
+        # The number of the screen that is on it; 0 says nothing of itself.
+        self.screen = 0
+
+    @property
+    def edid(self):
+        """The first block of an EDID: the maker "ABC", a kind, the number, week 12 of 2021."""
+        if not self.screen or not self.said:
+            return b""
+        block = b"\0" + b"\xff" * 6 + b"\0" + struct.pack(">H", 0x0441) + struct.pack("<HIBB", 0x1234, self.screen, 12, 31)
+        block += b"\1\4" + bytes(107)
+        return block + bytes([-sum(block) & 255])
 
     @property
     def name(self):
@@ -558,7 +569,7 @@ class Machine:
             self.probes = getattr(self, "probes", 0) + 1
         if c.known and n_modes >= len(c.known):
             self.put(line, to[1], b"".join(m.packed() for m in c.known))
-        props = [(DPMS, 0 if c.on else 3), (1, 0)]
+        props = self.props_of(c.id)
         for k, (p, v) in enumerate(props[:n_props]):
             self.put(line, to[2] + 4 * k, struct.pack("<I", p))
             self.put(line, to[3] + 8 * k, struct.pack("<Q", v))
@@ -760,7 +771,7 @@ class Machine:
     def props_of(self, number):
         for c in self.connectors:
             if c.id == number:
-                return [(DPMS, 0 if c.on else 3), (1, 0)]
+                return [(DPMS, 0 if c.on else 3), (1, 5000 + c.id if c.edid else 0)]
         for c in self.crtcs:
             if c.id + 1 == number:
                 return [(TYPE, 1)]
@@ -790,6 +801,13 @@ class Machine:
         struct.pack_into("<I32sII", d, 20, flags, name.encode(), len(values), len(values))
 
     def do_getpropblob(self, line, d):
+        blob, n, to = struct.unpack_from("<IIQ", d)
+        for c in self.connectors:
+            if c.edid and 5000 + c.id == blob:
+                if n == len(c.edid):
+                    self.put(line, to, c.edid)
+                struct.pack_into("<I", d, 4, len(c.edid))
+                return
         raise Refused(E.ENOENT, "no blob")
 
     def do_setproperty(self, line, d):
@@ -905,10 +923,12 @@ class Machine:
             except OSError:
                 pass
 
-    def plug(self, name, new=None):
+    def plug(self, name, new=None, screen=None):
         with self.lock:
             c = self.connector(name)
             c.plugged = c.said = True
+            if screen is not None:
+                c.screen = screen
             if new:
                 c.modes = modes(new)
             self.note(f"{name} is plugged in")

@@ -1,0 +1,34 @@
+namespace scootui.draw.clock
+
+/// A clock that says these times one after the other, in seconds, and then the last one.
+priv layer std.sys.Clock.Set(times: std.sync.Shared<std.sync.Mutex<Vec<i64>>>): std.sys.Clock {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { std.sync.Shared.with_mutex<Vec<i64>, std.time.Timestamp>(times, { mut all => std.time.Timestamp { ns: (if all.len() > 1 { all.remove(0) ?? 0 } else { all[0] }) * 1_000_000_000 } }) }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+    fn sleep(_d: std.time.Duration) {}
+}
+
+priv fn minute_of(move times: Vec<i64>) -> u8 needs { scootkit.sys.Sys } {
+    let all = std.sync.Shared.new_mutex<Vec<i64>>(move times)
+    defer std.sync.Shared.release_mutex(move all)
+    provide { std.sys.Clock.Set(all) } { Local.watch(-1, { _ => 0 }).minute }
+}
+
+test "a clock that is set while it is read is read again" {
+    provide { std.sys.Host, scootkit.sys.Sys } {
+        // Read at five past, and then it is: the same, a minute on, two hours less, and less twice.
+        assert minute_of([7500]) == 5 && minute_of([7559, 7560]) == 6 && minute_of([7500, 360]) == 6 && minute_of([7500, 360, 360, 120]) == 2
+        // One that is never still is not waited for.
+        assert minute_of([60 * n.to_i64() for n in 1u64..40]) < 10
+    }
+}
+
+test "the next minute is always later than now, and at most a minute away" {
+    assert prove.flaw(verify.check(seed: 8, trials: 300) { mut t =>
+        let (now, ahead) = (t.pick(1 << 32).to_i64() - (1 << 31), t.pick(100_001).to_i64() - 50_000)
+        let all = std.sync.Shared.new_mutex<Vec<i64>>([now])
+        defer std.sync.Shared.release_mutex(move all)
+        let (local, next) = provide { std.sys.Clock.Set(all) } { Local.read({ _ => ahead }) }
+        next > now && next <= now + 60 && (next + ahead).rem_floor(60) == 0 && local.minute.to_i64() == (now + ahead).div_floor(60).rem_floor(60)
+    }) == ""
+}

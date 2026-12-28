@@ -132,10 +132,10 @@ fn Pop.clear(p: Pop) -> bool { p.canvas.radius > 0 || p.canvas.cast.alpha > 0 ||
 fn Pop.clear(p: Pop) -> bool { p.canvas.radius >= 0 || p.canvas.cast.alpha > 0 || p.order.dress.alpha < 255 || p.order.dress.timing.moves() }
 >>>>
 
-<<<< scootbar/hands.blood  # Bar.pointer_event
-            if b.under() is .Some(m) { b.fire(m, if steps < 0 { .ScrollUp } else { .ScrollDown }, std.num.max(steps, 0 - steps)) }
+<<<< scootbar/hands.blood  # Bar.roll
+    if b.under() is .Some(m) { b.fire(m, if steps < 0 { .ScrollUp } else { .ScrollDown }, std.num.max(steps, 0 - steps)) }
 ====
-            if b.under() is .Some(m) { b.fire(m, if steps < 0 { .ScrollUp } else { .ScrollDown }, std.num.max(steps, 1 - steps)) }
+    if b.under() is .Some(m) { b.fire(m, if steps < 0 { .ScrollUp } else { .ScrollDown }, std.num.max(steps, 1 - steps)) }
 >>>>
 
 <<<< scootbar/tip.blood  # line_end

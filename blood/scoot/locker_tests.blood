@@ -145,6 +145,25 @@ priv fn Room.beats_after(mut r: Room, bytes: Vec<u8>) -> u64 needs { Machine, st
     n
 }
 
+test "who takes a picture just after the lock was asked for does not keep the locker waiting" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } { provide { std.sys.Clock.Test } {
+        later(NOON)
+        let r = room("")?
+        let fd = std.os.into_raw(std.os.unix_connect("${r.house.dir}/ipc")?)
+        let _ = scoot.sys.Sys.fcntl(fd, 4, 0x800)?
+        // Just drawn: the next frame is due in a while, and no time goes by.
+        r.house.server.pace.keep_time(std.sys.Clock.now(), std.sys.Clock.now(), true)
+        tell(mut r.message, r.guest, locks(), 0, -1)
+        for _ in 0..3 { let _ = r.house.server.turn(mut r.house.turn, r.house.ready) }
+        assert r.house.server.world.guard.state is .Closing && r.house.server.world.changed
+        let _ = r.message.send(fd, b"{\"type\":\"screenshot\"}\n", -1)?
+        for _ in 0..3 { let _ = r.house.server.turn(mut r.house.turn, r.house.ready) }
+        assert r.house.server.world.guard.state is .Closed && std.text.from_utf8_lossy(heard(fd) ?? []).contains("png")
+        scoot.sys.close(fd)
+        r.close()
+    } } }
+}
+
 test "after the frame that hides the session the lock's picture waits for one beat, not nearly two" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } { provide { std.sys.Clock.Test } {
         later(NOON)

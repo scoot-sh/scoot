@@ -34,7 +34,7 @@ pub struct Kind {
 @derive(Copy)
 pub struct Size { pub w: u32, pub h: u32, pub preferred: bool = false, pub bad: bool = false }
 
-struct Socket { id: u32, kind: u32, nth: u32, encoder: u32, reaches: u32, sizes: Vec<Size> = [], pub plugged: bool = false, crtc: u32 = 0, off: bool = false }
+struct Socket { id: u32, kind: u32, nth: u32, encoder: u32, reaches: u32, sizes: Vec<Size> = [], pub plugged: bool = false, crtc: u32 = 0, off: bool = false, pub edid: Vec<u8> = [] }
 
 struct Crtc { id: u32, active: bool = false, mode: Vec<u8> = [], table: Vec<u8> = [], matrix: u32 = 0, asked: Option<(u32, u32)> = .None, lost: bool = false, unwanted: bool = false }
 
@@ -99,6 +99,9 @@ priv const KIND: u32 = 220
 priv const HEIGHT: u32 = 221
 priv const TO_CRTC: u32 = 230
 priv const DPMS: u32 = 231
+/// Its value is SAID and the connector's number: what the screen there says of itself.
+priv const EDID: u32 = 232
+priv const SAID: u32 = 9000
 priv const MODE_ID: u32 = 240
 priv const ACTIVE: u32 = 241
 priv const CTM: u32 = 242
@@ -339,8 +342,9 @@ priv fn Books.reply(mut b: Books, fd: i32, request: u64, at: u64, ours: bool) ->
         ADD_FB2 => b.painted(fd, at)
         BLOB => {
             let id = word(at, 0)
-            if id != READS && id != READS + 1 { b.fault("no blob ${id}"); return 2 }
-            let all = b.layouts(id == READS)
+            let screen = b.sockets.find_index({ s => !s.edid.is_empty() && SAID + s.id == id })
+            if screen is .None && id != READS && id != READS + 1 { b.fault("no blob ${id}"); return 2 }
+            let all = if screen is .Some(i) { b.sockets[i].edid.clone() } else { b.layouts(id == READS) }
             if word(at, 1).to_u64() >= all.len() { for i in 0..all.len() { std.ffi.MutPtr.from_raw<u8>(long(at, 2) + i).write(all[i]) } }
             tell(at, 1, all.len().to_u32())
             0
@@ -440,13 +444,20 @@ priv fn Books.connector(mut b: Books, at: u64) -> i32 needs { std.Unsafe } {
         let to = long(at, 2)
         for n in 0..b.sockets[i].sizes.len() { let raw = b.sockets[i].sizes[n].raw(); for k in 0u64..17 { tell(to, n * 17 + k, std.bytes.load_u32_le(raw, k * 4)) } }
     }
-    if word(at, 9) >= 2 {
-        hand(long(at, 4), 2, [TO_CRTC, DPMS])
-        hand(long(at, 6), 4, [b.sockets[i].crtc, 0, if b.sockets[i].off { 3 } else { 0 }, 0])
+    let props = if b.sockets[i].edid.is_empty() { 2u32 } else { 3 }
+    if word(at, 9) >= props {
+        let names: Vec<u32> = [TO_CRTC]
+        let values: Vec<u32> = [b.sockets[i].crtc, 0]
+        if props == 3 { names.push(EDID); values.push(SAID + b.sockets[i].id); values.push(0) }
+        names.push(DPMS)
+        values.push(if b.sockets[i].off { 3 } else { 0 })
+        values.push(0)
+        hand(long(at, 4), 3, names)
+        hand(long(at, 6), 6, values)
     }
     hand(long(at, 0), word(at, 10), [b.sockets[i].encoder])
     tell(at, 8, if there { b.sockets[i].sizes.len().to_u32() } else { 0 })
-    tell(at, 9, 2)
+    tell(at, 9, props)
     tell(at, 10, 1)
     tell(at, 13, b.sockets[i].kind)
     tell(at, 14, b.sockets[i].nth)
@@ -456,7 +467,7 @@ priv fn Books.connector(mut b: Books, at: u64) -> i32 needs { std.Unsafe } {
 
 priv fn name_of(id: u32) -> str {
     if id > P && id <= P + 11 { return scoot.planes.NAMES[(id - P - 1).to_u64()].clone() }
-    match id { KIND => "type", HEIGHT => "zpos", TO_CRTC => "CRTC_ID", DPMS => "DPMS", MODE_ID => "MODE_ID", ACTIVE => "ACTIVE", CTM => "CTM", FORMATS => "IN_FORMATS", _ => "" }
+    match id { KIND => "type", HEIGHT => "zpos", TO_CRTC => "CRTC_ID", DPMS => "DPMS", EDID => "EDID", MODE_ID => "MODE_ID", ACTIVE => "ACTIVE", CTM => "CTM", FORMATS => "IN_FORMATS", _ => "" }
 }
 
 priv fn Books.properties(mut b: Books, at: u64) -> i32 needs { std.Unsafe } {
@@ -648,11 +659,20 @@ priv fn Books.change(mut b: Books, fd: i32, at: u64) -> i32 needs { std.Unsafe, 
 /// The sizes there are; two connectors may have some alike.
 pub const SIZES: [(u32, u32); 4] = [(24, 16), (32, 20), (16, 12), (40, 24)]
 
+/// What a screen with that number says of itself, with a part more.
+pub fn screen_said(number: u8) -> Vec<u8> {
+    let all: Vec<u8> = [0, 255, 255, 255, 255, 255, 255, 0, 4, 65, 52, 18, number, 154, 120, 86, 12, 31]
+    while all.len() < 256 { all.push(7) }
+    all
+}
+
 /// Something else is plugged into connector i, or nothing. One size at least is good.
 fn Books.plug(mut b: Books, i: u64, dice: u64) {
     if i >= b.sockets.len() { return }
     b.sockets[i].plugged = !b.sockets[i].plugged || dice % 5 == 0
     if !b.sockets[i].plugged { return }
+    // One of five screens, or one that does not say which.
+    b.sockets[i].edid = if dice / 7 % 6 == 0 { [] } else { screen_said((dice / 7 % 6).to_u8()) }
     b.sockets[i].sizes = []
     let n = 1 + dice / 5 % 4
     let good = dice / 20 % n

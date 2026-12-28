@@ -101,7 +101,7 @@ priv fn say_and_go(fd: i32, what: str) needs { std.os.Libc } fails { std.os.Errn
 
 priv fn folder(dir: str) -> Slides { Slides { dir: dir.clone(), every: 60, shuffle: false, style: Style {} } }
 
-priv fn heard(client: i32) -> str needs { std.os.Libc } {
+fn heard(client: i32) -> str needs { std.os.Libc } {
     let part: [u8; 512] = [0; 512]
     let got = std.os.Libc.read(client, mut part) ?? 0
     std.text.from_utf8_lossy(part[0..std.num.max(got, 0).to_u64()])

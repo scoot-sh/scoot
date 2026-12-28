@@ -1,4 +1,5 @@
-//! The aspect rule against the cases the lab reads too (`cases.json`):
+//! The aspect rule against the cases the lab reads too
+//! (`lab/tests/fixtures/wallpaper-aspects.json`):
 //! the list's grammar, the nearest aspect for an output, and the files
 //! beside an image.
 
@@ -36,7 +37,10 @@ struct FileCase {
 }
 
 fn cases() -> Cases {
-    serde_json::from_str(include_str!("cases.json")).expect("cases.json parses")
+    serde_json::from_str(include_str!(
+        "../../../../lab/tests/fixtures/wallpaper-aspects.json"
+    ))
+    .expect("the cases parse")
 }
 
 #[test]

@@ -171,6 +171,7 @@ priv fn Scene.compare(mut c: Scene, ledger: std.sync.Shared<std.sync.Mutex<scoot
     for (output, connector, on) in screens {
         let .Some(o) = c.s.world.output_at(output) else { return "a screen without an output" }
         let name = c.s.world.outputs[o].name.clone()
+        if c.s.tty is .Some(t) { for h in t.heads { if h.output == output && (h.name != name || h.panel != c.s.world.outputs[o].panel) { return "${name} is not known for the screen it is on ${h.name}" } } }
         let seen = std.sync.Shared.with_mutex<scoot.drm.Books, Option<(u32, u32, Vec<u8>)>>(ledger, { mut b => b.seen_on(connector) })
         if !on { if seen is .Some(_) { return "${name} is to be dark and is lit" }; continue }
         if !std.sync.Shared.with_mutex<scoot.drm.Books, bool>(ledger, { mut b => b.is_plugged(connector) }) { continue }

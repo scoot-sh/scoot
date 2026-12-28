@@ -771,6 +771,20 @@ jobs:
                 lab/tests/fixtures/bound-text.json | lab/tests/fixtures/name-key.json | lab/tests/fixtures/reveal.json | lab/tests/fixtures/user-rows.json)
                   scootbar=true
                   lab=true ;;
+                # The rules the lab shares with the programs, one file of
+                # cases each: the wallpaper's aspects and variants (scootbg's
+                # tests; scoot-look's read the aspects), the minimap's plan
+                # (scootbar's) and a card's map (scootnotify's).
+                lab/tests/fixtures/wallpaper-aspects.json | lab/tests/fixtures/wallpaper-variants.json)
+                  scootbg=true
+                  look=true
+                  lab=true ;;
+                lab/tests/fixtures/minimap-plan.json)
+                  scootbar=true
+                  lab=true ;;
+                lab/tests/fixtures/tether-plan.json)
+                  scootnotify=true
+                  lab=true ;;
                 # What decides a scene's pixels: the renderer and the lab's
                 # lockfile (three.js, the bake's playwright-core). The lab
                 # job and the GL determinism job
@@ -1025,12 +1039,6 @@ jobs:
                   scootbg=true
                   look=true
                   scoot=true ;;
-                # The aspect and variant cases the design lab's twins read
-                # (lab/tests/aspects.test.ts, variants.test.ts).
-                crates/scootbg/src/aspect/cases.json | crates/scootbg/src/variant/cases.json)
-                  scootbg=true
-                  look=true
-                  lab=true ;;
                 # Any other scootbg file runs the look job too: its
                 # MAX_SIDE pin reads scootbg's source, so drift anywhere
                 # is caught.
@@ -1058,11 +1066,10 @@ jobs:
                 # bar change moves golden pixels. Not the compositor jobs:
                 # no test they run otherwise reaches the bar
                 # (scripts/check-ci-filters.py, FIXTURE_EXEMPTIONS).
-                # The minimap plan both scootbar's layout test and the design
-                # lab's port read, and the bar code the lab's twins pin
+                # The bar code the design lab's twins pin
                 # (lab/tests/signature.test.ts, bar-shape.test.ts,
                 # bar-generator.test.ts): a change runs both sides.
-                crates/scootbar/src/modules/minimap/layout/plan-fixture.json | crates/scootbar/src/config.rs | crates/scootbar/src/modules/bell.rs | crates/scootbar/src/modules/power/mod.rs | crates/scootbar/src/modules/workspaces/pill.rs | crates/scootbar/src/render/shape.rs)
+                crates/scootbar/src/config.rs | crates/scootbar/src/modules/bell.rs | crates/scootbar/src/modules/power/mod.rs | crates/scootbar/src/modules/workspaces/pill.rs | crates/scootbar/src/render/shape.rs)
                   scoot_goldens=true
                   scootbar=true
                   scootnotify=true
@@ -1121,7 +1128,7 @@ jobs:
                 # package (its module check runs the real daemon). What the
                 # design lab's twins read (lab/tests/signature.test.ts,
                 # notify-capsule.test.ts) runs the lab too.
-                crates/scootnotify/src/center/anchor.rs | crates/scootnotify/src/center/layout.rs | crates/scootnotify/src/center/motion.rs | crates/scootnotify/src/view/layout.rs | crates/scootnotify/src/view/layout/tether-fixture.json | crates/scootnotify/src/look.rs)
+                crates/scootnotify/src/center/anchor.rs | crates/scootnotify/src/center/layout.rs | crates/scootnotify/src/center/motion.rs | crates/scootnotify/src/view/layout.rs | crates/scootnotify/src/look.rs)
                   scootnotify=true
                   nix_flake=true
                   lab=true ;;

@@ -84,9 +84,17 @@ When a monitor with a matching identity returns, its still-open windows
 move back, in whatever order several unplugged monitors return (a window
 moved elsewhere by hand stays where it was put). One case differs: a
 monitor that took in another's windows and is then unplugged itself
-takes them along. If `C` took in `B`'s windows and `A` then took in
+takes them along, unless both go at the same moment, as when a dock is
+pulled: then each gets its own back. If `C` took in `B`'s windows and `A` then took in
 both, `B` comes back empty, and `C` comes back with its own windows and
 `B`'s.
+
+The identity is the connector and what the monitor says of itself (its
+maker, model, serial number and date): another monitor at the same plug
+gets nothing of the one before. One that does not say it, or not yet, is
+taken for the last one there; if it turns out to be another, the windows
+move away again and wait for theirs. A monitor exchanged while scoot does
+not look, on another VT or in sleep, keeps the windows that are on it.
 
 The monitor that took them in goes back to what it showed before only
 when the window you were using goes home with them, or nothing is left

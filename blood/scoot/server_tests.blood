@@ -523,6 +523,19 @@ test "scoot in scoot: pixels go out, keys and the pointer come in, and it can en
             h.server.world.button(5, 0x110, false)
             settle_both(mut h, mut g)
             assert g.server.world.seat.buttons.is_empty()
+            // Its session is locked once the host has a frame without it, and not before.
+            g.server.options.lock = ["true"]
+            let m = scoot.sys.Message.new()
+            let asked = std.sys.Clock.now()
+            for free in [false, true] {
+                if free { g.server.swap.all_back() } else { g.server.swap.hold(); tell(mut m, guest, locks(), 0, -1) }
+                h.server.painter.close()
+                g.run()
+                assert (g.server.world.guard.state is .Closed) == free || std.sys.Clock.now() - asked >= scoot.guard.PATIENCE_NS
+            }
+            tell(mut m, guest, unlocks(), 0, -1)
+            g.run()
+            assert !g.server.world.guard.is_shut()
             // The host's keyboard goes to another window with the key down.
             g.server.painter.close()
             let (other, other_file) = h.guest(0xff102030)?

@@ -284,6 +284,8 @@ priv fn Tty.arrange(mut t: Tty, move found: Vec<scoot.drm.Found>) needs { scoot.
             }
             .Resize { to } => { t.held = false; t.turn_to(i, found[to], modes[to], t.heads[i].way.controller) }
             .Move { to } => {
+                // Another connector has another screen, also one that does not say which.
+                t.heads[i].panel = found[to].panel.clone()
                 let own = t.card.controllers.find_index({ c => c == t.heads[i].way.controller }) ?? 0
                 let place: Option<u32> = if found[to].reaches >> own.to_u32() & 1 != 0 { .Some(own.to_u32()) } else { scoot.connectors.route([found[to].reaches], t.busy(i))[0] }
                 let .Some(k) = place else { say("no controller is left for ${found[to].name}"); continue }
@@ -301,10 +303,19 @@ priv fn Tty.arrange(mut t: Tty, move found: Vec<scoot.drm.Found>) needs { scoot.
         let .Some(k) = places[n] else { say("${found[a].name} stays dark: no controller is left for it"); continue }
         let made: Option<Head> = try { .Some(Head.new(mut t.card, found[a].name, found[a].way(modes[a], t.card.controllers[k]))?) } catch { std.os.Errno { code } => { say("${found[a].name} stays dark for now: no buffers for it: ${spelled(code)}"); t.short = true; .None } }
         if made is .Some(h) {
+            h.panel = found[a].panel.clone()
             say("on ${h.name}, ${h.way.width} by ${h.way.height}")
             t.heads.push(move h)
             t.changed = true
         }
+    }
+    // One may have been exchanged while nobody looked, or not have said before which it is. One
+    // that does not say it now is taken for the last.
+    for h in mut t.heads {
+        let .Some(k) = found.find_index({ f => f.connector == h.way.connector }) else { continue }
+        if found[k].panel.is_empty() || h.panel == found[k].panel { continue }
+        h.panel = found[k].panel.clone()
+        t.changed = true
     }
     t.found = found
 }

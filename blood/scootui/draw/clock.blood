@@ -17,7 +17,7 @@ pub struct Local {
 
 /// Now, and the second of the wall clock at which the next minute begins, where clocks are
 /// `offset(t)` seconds ahead at `t`.
-pub fn Local.read(offset: |i64| -> i64) -> (Local, i64) needs { std.sys.Clock } {
+fn Local.read(offset: |i64| -> i64) -> (Local, i64) needs { std.sys.Clock } {
     let now = std.sys.Clock.wall()
     let seconds = now.ns.div_floor(1_000_000_000)
     let offset = offset(seconds)
@@ -25,6 +25,20 @@ pub fn Local.read(offset: |i64| -> i64) -> (Local, i64) needs { std.sys.Clock } 
     // 1970-01-01 was a Thursday.
     let weekday = ((seconds + offset).div_floor(86_400) + 4).rem_floor(7)
     (Local { hour: t.time.hour, minute: t.time.minute, weekday: weekday.to_u8(), month: t.date.month, day: t.date.day }, seconds - (seconds + offset).rem_floor(60) + 60)
+}
+
+/// The same, with `timer` (a raw descriptor) set to go off then, which is always later than
+/// what was read. A clock that is set between the two is read again: set back, it would else
+/// stand still for as long.
+pub fn Local.watch(timer: i32, offset: |i64| -> i64) -> Local needs { std.sys.Clock, scootkit.sys.Sys } {
+    let shown = Local.read(offset)
+    for _ in 0..4 {
+        scootkit.sys.arm(timer, shown.1) ?? ()
+        let after = std.sys.Clock.wall().ns.div_floor(1_000_000_000)
+        if after >= shown.1 - 60 && after < shown.1 { break }
+        shown = Local.read(offset)
+    }
+    shown.0
 }
 
 pub struct Clock {

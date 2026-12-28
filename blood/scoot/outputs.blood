@@ -6,6 +6,10 @@ pub struct Output {
     /// Never used again once it is gone. The first of all is 1.
     pub id: u64
     pub name: str
+    /// Which screen it is, where that says so itself: else empty.
+    pub panel: Vec<u8> = []
+    /// The screen it was taken for by its name alone, until it says which it is.
+    pub guess: Vec<u8> = []
     /// In physical pixels.
     pub width: i64
     pub height: i64
@@ -26,7 +30,7 @@ pub struct Output {
 }
 
 /// What an output had when it went, for when it is back.
-pub struct Gone { pub name: str, pub record: scoot_core.EvictedOutput }
+pub struct Gone { pub name: str, pub panel: Vec<u8>, pub record: scoot_core.EvictedOutput }
 
 /// One of a client's wl_output objects.
 @derive(Copy, Eq)
@@ -108,12 +112,13 @@ fn World.hold_pointer(mut w: World) {
 
 priv fn shape_of(o: Output) -> ipc.OutputShape { ipc.OutputShape { output: o.id, name: o.name.clone(), width: narrow(o.width), height: narrow(o.height), scale: o.scale.to_f64() / 120.0 } }
 
-/// Plugs one in; its id. What it had when it went away comes back to it.
-pub fn World.add_output(mut w: World, name: str, width: i64, height: i64, scale: i64, wish: Option<Tip>) -> u64 {
+/// Plugs one in; its id. What it had when it went away comes back to it, but not to another
+/// screen at the same plug.
+pub fn World.add_output(mut w: World, name: str, width: i64, height: i64, scale: i64, wish: Option<Tip>, panel: [u8] = []) -> u64 {
     w.last_output += 1
     let id = w.last_output
     let place = wish ?? (if w.outputs.is_empty() { Tip {} } else { Tip { x: std.num.max(w.desktop().x1, 0) } })
-    w.outputs.push(Output { id, name: name.clone(), width, height, scale, x: place.x, y: place.y, wish })
+    w.outputs.push(Output { id, name: name.clone(), panel: panel.to_vec(), width, height, scale, x: place.x, y: place.y, wish })
     let o = w.outputs.len() - 1
     let _ = w.layout.handle_event(.OutputAdded { id: core_id(id), area: w.area(o) })
     w.moved = true
@@ -129,11 +134,18 @@ pub fn World.add_output(mut w: World, name: str, width: i64, height: i64, scale:
     id
 }
 
-/// Gives output `id` what one of its name had.
+/// Gives output `id` what it had: the same screen by the same name. Where one of the two did
+/// not say which it is, the name alone counts.
 priv fn World.restore(mut w: World, id: u64) {
     let .Some(o) = w.output_at(id) else { return }
-    let .Some(i) = w.gone.find_index({ g => g.name == w.outputs[o].name }) else { return }
+    let i = w.gone.find_index({ g => g.name == w.outputs[o].name && g.panel == w.outputs[o].panel })
+    if i is .None {
+        // The last that went.
+        for k in 0..w.gone.len() { if w.gone[k].name == w.outputs[o].name && (w.gone[k].panel.is_empty() || w.outputs[o].panel.is_empty()) { i = .Some(k) } }
+    }
+    let .Some(i) = i else { return }
     let .Some(back) = w.gone.try_remove(i) else { return }
+    if w.outputs[o].panel.is_empty() { w.outputs[o].guess = back.panel.clone() }
     let from = back.record.removal
     let count = back.record.workspaces.len()
     let origin = w.origin_name(from.origin)
@@ -163,9 +175,42 @@ priv fn World.forget_origins(mut w: World) {
     w.origins.retain { x => used.contains(x.0) }
 }
 
+/// Whether `panel` is another screen than the one whose windows output `id` was given.
+pub fn World.mistook(w: World, id: u64, panel: [u8]) -> bool {
+    let .Some(o) = w.output_at(id) else { return false }
+    !panel.is_empty() && !w.outputs[o].guess.is_empty() && w.outputs[o].guess != panel
+}
+
+/// Output `id` is on this connector now, with this screen. The windows on it stay; from now
+/// on they are this one's, and it gets what it had before.
+pub fn World.recognize(mut w: World, id: u64, name: str, panel: [u8]) {
+    let .Some(o) = w.output_at(id) else { return }
+    if w.outputs[o].name == name && w.outputs[o].panel == panel { return }
+    let renamed = w.outputs[o].name != name
+    w.outputs[o].name = name.clone()
+    w.outputs[o].panel = panel.to_vec()
+    w.outputs[o].guess = []
+    if renamed { w.relisted = true; w.tidings.push(.OutputChanged(shape_of(w.outputs[o]))) }
+    w.restore(id)
+    w.moved = true
+    w.relayout = true
+    w.changed = true
+    w.settle()
+}
+
+/// Unplugs these, last the one the user is on, so that the view goes with it.
+pub fn World.remove_outputs(mut w: World, ids: Vec<u64>) {
+    let mine = w.focused_id()
+    for id in ids { if id != mine { let _ = w.remove_output(id, ids) } }
+    if ids.contains(mine) { let _ = w.remove_output(mine) }
+}
+
+priv fn World.focused_id(w: World) -> u64 { if w.layout.focused_output() is .Some(x) { x.n } else { 0 } }
+
 /// Unplugs one. The next takes in its windows, bars on it are closed, and
-/// pictures of it stop. False for the last: there is always one.
-pub fn World.remove_output(mut w: World, id: u64) -> bool {
+/// pictures of it stop. False for the last: there is always one. `going` are about to go too:
+/// one of them that took in its windows would have them all when it is back.
+pub fn World.remove_output(mut w: World, id: u64, going: Vec<u64> = []) -> bool {
     let .Some(o) = w.output_at(id) else { return false }
     if w.outputs.len() == 1 { return false }
     for i in 0..w.layers.len() { if w.layers[i].output == id { w.close_layer(i) } }
@@ -176,14 +221,21 @@ pub fn World.remove_output(mut w: World, id: u64) -> bool {
     w.fail_gamma(id)
     let had: Vec<(u64, u64)> = []
     for x in w.outputs { had.push((x.id, w.active_on(.Some(core_id(x.id))) ?? 0)) }
+    // The one with the focus takes them in.
+    let mine = w.focused_id()
+    let stays = w.outputs.find_index({ o => o.id != id && !going.contains(o.id) })
+    if going.contains(mine) && mine != id && stays is .Some(i) { let _ = w.layout.handle_action(.FocusOutput(core_id(w.outputs[i].id))) }
     let record = w.layout.evict_output(core_id(id))
+    if w.output_at(mine) is .Some(_) && mine != id { let _ = w.layout.handle_action(.FocusOutput(core_id(mine))) }
     let .Some(old) = w.outputs.try_remove(o) else { return false }
+    // It went before it could say that it is another.
+    if old.panel.is_empty() { old.panel = old.guess.clone() }
     if record is .Some(r) {
         let from = r.removal
         let count = r.workspaces.len()
         if count > 0 {
             if from.origin is .Some(tag) { w.origins.push((tag, old.name.clone())) }
-            w.gone.retain { g => g.name != old.name }
+            w.gone.retain { g => g.name != old.name || g.panel != old.panel }
             if w.gone.len() == MAX_GONE { let _ = w.gone.try_remove(0) }
         }
         if from.adopted_by is .Some(a) {
@@ -191,7 +243,7 @@ pub fn World.remove_output(mut w: World, id: u64) -> bool {
             for x in had { if x.0 == a.n { before = .Some(x.1) } }
             w.tidings.push(.OutputRemoved(ipc.OutputRemoved { output: id, name: old.name.clone(), adopter: .Some(a.n), adopted_start: from.adopted_at, adopted_count: count, adopter_prev_active: before, adopter_active: w.active_on(.Some(a)), origin: w.origin_name(from.origin) }))
         }
-        if count > 0 { w.gone.push(Gone { name: old.name.clone(), record: r }) }
+        if count > 0 { w.gone.push(Gone { name: old.name.clone(), panel: old.panel.clone(), record: r }) }
     }
     w.pack(0, false)
     w.hold_pointer()

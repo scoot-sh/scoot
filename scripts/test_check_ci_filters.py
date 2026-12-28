@@ -107,7 +107,10 @@ CASES = {
     "crates/scootlaunch/src/looks/paint.rs": {"scootlaunch", "nix_flake", "lab"},
     "crates/scootnotify/src/look.rs": {"scootnotify", "nix_flake", "lab"},
     "crates/scootgreet/src/screen/flow.rs": {"scootgreet", "lab"},
-    "crates/scootbg/src/aspect/cases.json": {"scootbg", "look", "lab"},
+    "lab/tests/fixtures/wallpaper-aspects.json": {"scootbg", "look", "lab"},
+    "lab/tests/fixtures/wallpaper-variants.json": {"scootbg", "look", "lab"},
+    "lab/tests/fixtures/minimap-plan.json": {"scootbar", "lab"},
+    "lab/tests/fixtures/tether-plan.json": {"scootnotify", "lab"},
     "crates/scootbar/Cargo.toml": {"scoot_goldens", "scootbar"},
     "crates/scootui/Cargo.toml": {"scoot_goldens", "scootbar", "scootlaunch", "scootnotify",
                                   "scootgreet"},
@@ -1010,9 +1013,9 @@ class LabReadsTest(unittest.TestCase):
 
     def test_each_relative_read_needs_the_lab(self):
         body = jobs()["changes"]
-        old = "crates/scootbar/src/modules/minimap/layout/plan-fixture.json | crates/scootbar/src/config.rs |"
+        old = "crates/scootbar/src/config.rs | crates/scootbar/src/modules/bell.rs |"
         self.assertIn(old, body)
-        ci = CI_YML.replace(body, body.replace(old, "crates/scootbar/src/modules/minimap/layout/plan-fixture.json |"))
+        ci = CI_YML.replace(body, body.replace(old, "crates/scootbar/src/modules/bell.rs |"))
         errors = new_errors(ci_yml=ci, files={
             # a literal path
             "lab/tests/planted-url.test.ts": 'new URL("../../crates/scootlock/src/main.rs", import.meta.url)\n',

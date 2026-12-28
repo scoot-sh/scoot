@@ -814,8 +814,10 @@ fn a_plain_body_wraps_as_the_general_wrap_does() {
 fn the_tether_plan_is_pinned_for_the_lab() {
     // The same fixture the lab's signature test reads, so the two plans
     // stay one.
-    let fixture: serde_json::Value =
-        serde_json::from_str(include_str!("tether-fixture.json")).unwrap();
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../lab/tests/fixtures/tether-plan.json"
+    ))
+    .unwrap();
     let metrics = &fixture["metrics"];
     assert_eq!(metrics["cell"], TETHER_CELL);
     assert_eq!(metrics["height"], TETHER_H);

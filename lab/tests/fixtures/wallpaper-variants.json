@@ -1,5 +1,5 @@
 {
-  "about": "The variant selection rule, shared by the lab (lab/tests/variants.test.ts) and scootbg (src/variant/tests.rs): a variant matches when every condition in its when holds; scheme weighs 1, time 2, season 4; the heaviest match wins, else the base (pick null).",
+  "about": "The variant selection rule, shared by the lab (lab/tests/variants.test.ts) and scootbg (crates/scootbg/src/variant/tests.rs): a variant matches when every condition in its when holds; scheme weighs 1, time 2, season 4; the heaviest match wins, else the base (pick null).",
   "cases": [
     { "name": "no variants: the base", "variants": [], "now": { "scheme": "dark", "time": "night" }, "pick": null },
     { "name": "a time variant at its time", "variants": [{ "name": "night", "when": { "time": "night" } }], "now": { "scheme": "dark", "time": "night" }, "pick": "night" },

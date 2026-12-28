@@ -36,6 +36,103 @@ test "an output that goes gives its windows to the next, and has them again when
     e.w.tidings.clear()
 }
 
+test "another screen at the same plug gets nothing of the one before, which has it again when it is back" {
+    let e = up()
+    let (one, two): ([u8; 2], [u8; 2]) = ([1, 1], [1, 2])
+    let right = e.w.add_output("right", 200, 100, WHOLE, .None, one)
+    let _ = second(mut e)
+    assert e.gives(.MoveFocusedWindowToOutput(core_id(right))) == "" && homes(e.w) == [1, right]
+    assert e.w.remove_output(right) && e.go() == "" && homes(e.w) == [1, 1]
+    // Another, and the same at another plug.
+    for (name, panel) in [("right", two[..]), ("left", one[..])] {
+        let other = e.w.add_output(name, 200, 100, WHOLE, .None, panel)
+        assert e.go() == "" && !homes(e.w).contains(other)
+        // A window of its own is remembered beside the first's.
+        if panel == two[..] {
+            let _ = second(mut e)
+            assert e.gives(.MoveFocusedWindowToOutput(core_id(other))) == "" && homes(e.w) == [1, 1, other]
+        }
+        assert e.w.remove_output(other) && e.go() == "" && !homes(e.w).contains(other)
+    }
+    let again = e.w.add_output("right", 200, 100, WHOLE, .None, one)
+    assert e.go() == "" && homes(e.w) == [1, again, 1]
+    assert e.w.remove_output(again) && e.go() == ""
+    let other = e.w.add_output("right", 200, 100, WHOLE, .None, two)
+    assert e.go() == "" && homes(e.w) == [1, 1, other]
+}
+
+test "a screen that does not say yet which it is gets the windows of the last one there, and another gives them back" {
+    for same in [true, false] {
+        let e = up()
+        let (one, two): ([u8; 2], [u8; 2]) = ([1, 1], [1, 2])
+        let right = e.w.add_output("right", 200, 100, WHOLE, .None, one)
+        let _ = second(mut e)
+        assert e.gives(.MoveFocusedWindowToOutput(core_id(right))) == "" && e.w.remove_output(right) && e.go() == "" && homes(e.w) == [1, 1]
+        let again = e.w.add_output("right", 200, 100, WHOLE, .None)
+        assert e.go() == "" && homes(e.w) == [1, again] && !e.w.mistook(again, []) && !e.w.mistook(again, one) && e.w.mistook(again, two)
+        if same {
+            e.w.recognize(again, "right", one)
+            assert e.go() == "" && homes(e.w) == [1, again] && !e.w.mistook(again, two)
+            continue
+        }
+        // It goes before it says so: the windows are the first one's all the same.
+        assert e.w.remove_output(again) && e.go() == "" && homes(e.w) == [1, 1]
+        let other = e.w.add_output("right", 200, 100, WHOLE, .None, two)
+        assert e.go() == "" && homes(e.w) == [1, 1] && e.w.remove_output(other)
+        let back = e.w.add_output("right", 200, 100, WHOLE, .None, one)
+        assert e.go() == "" && homes(e.w) == [1, back]
+        // And what went without a word comes back to one that has one.
+        assert e.w.remove_output(back)
+        let mute = e.w.add_output("plug", 200, 100, WHOLE, .None)
+        assert e.go() == "" && e.gives(.MoveFocusedWindowToOutput(core_id(mute))) == "" && homes(e.w).contains(mute)
+        let had = homes(e.w)
+        assert e.w.remove_output(mute) && e.go() == ""
+        let named = e.w.add_output("plug", 200, 100, WHOLE, .None, two)
+        assert e.go() == "" && homes(e.w) == had.map({ x => if x == mute { named } else { x } })
+    }
+}
+
+test "a screen exchanged unseen keeps what is on it, is another one from then on, and gets what it had" {
+    let e = up()
+    let (one, two): ([u8; 2], [u8; 2]) = ([1, 1], [1, 2])
+    let right = e.w.add_output("right", 200, 100, WHOLE, .None, one)
+    let _ = second(mut e)
+    assert e.gives(.MoveFocusedWindowToOutput(core_id(right))) == "" && homes(e.w) == [1, right]
+    e.w.recognize(right, "right", two)
+    assert e.go() == "" && homes(e.w) == [1, right] && e.w.remove_output(right) && e.go() == ""
+    let first = e.w.add_output("right", 200, 100, WHOLE, .None, one)
+    assert e.go() == "" && homes(e.w) == [1, 1]
+    e.w.recognize(first, "right", two)
+    assert e.go() == "" && homes(e.w) == [1, first]
+    // At another plug it is called by that.
+    e.w.recognize(first, "left", two)
+    assert e.w.output_named("left") == .Some(1) && e.w.output_named("right") is .None && e.w.remove_output(first)
+    let again = e.w.add_output("left", 200, 100, WHOLE, .None, two)
+    assert e.go() == "" && homes(e.w) == [1, again]
+}
+
+test "screens that go at the same moment each have their windows again, in whatever order they are back" {
+    for turn in 0u64..12 {
+        let e = up()
+        let ids = [e.w.add_output("a", 200, 100, WHOLE, .None), e.w.add_output("b", 200, 100, WHOLE, .None)]
+        for k in [0u64, 1, 1] {
+            let _ = second(mut e)
+            assert e.gives(.MoveFocusedWindowToOutput(core_id(ids[k]))) == ""
+            if k == 1 { assert e.gives(.FocusOutput(core_id(1))) == "" }
+        }
+        assert homes(e.w) == [1, ids[0], ids[1], ids[1]]
+        // The user is on the one that stays, or on one of the two.
+        let on = [1u64, ids[0], ids[1]][turn % 3]
+        assert e.gives(.FocusOutput(core_id(on))) == ""
+        let window = e.w.layout.focused_window()
+        e.w.remove_outputs(if turn / 3 % 2 == 0 { [ids[0], ids[1]] } else { [ids[1], ids[0]] })
+        assert e.go() == "" && homes(e.w) == [1, 1, 1, 1] && e.w.layout.focused_window() == window
+        let back: [u64; 2] = [0, 0]
+        for k in if turn / 6 == 0 { [0u64, 1] } else { [1u64, 0] } { back[k] = e.w.add_output(["a", "b"][k], 200, 100, WHOLE, .None); assert e.go() == "" }
+        assert homes(e.w) == [1, back[0], back[1], back[1]] && e.w.layout.focused_window() == window && e.w.origins.is_empty()
+    }
+}
+
 test "the last output stays, and what never was cannot go" {
     let e = up()
     assert !e.w.remove_output(1) && !e.w.remove_output(9)

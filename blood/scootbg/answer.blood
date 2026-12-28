@@ -61,6 +61,7 @@ pub fn Daemon.change(mut b: Daemon, conn: u64, move w: Wish) needs { std.sys.Fs,
         let stands = if b.choices.at(w.output, w.workspace) is .Some(i) { b.choices.wishes[i].show is .Some(_) && !b.choices.wishes[i].lost } else { false }
         if !stands { fail refuse("no wallpaper is mapped for workspace ${scootkit.words.debug(name)}${if w.output is .Some(o) { " on output ${scootkit.words.debug(o)}" } else { "" }}${none}") }
     } }
+    if w.show is .Some(.Picture) | .Some(.Slides) && b.is_busy() { fail refuse(BUSY.clone()) }
     if w.show.clone() is .Some(.Slides { slides }) {
         w.made = b.next_made()
         b.list(slides, .Some(conn), w, std.sys.Clock.now())

@@ -124,7 +124,7 @@ priv fn Card.told_plane(mut c: Card, id: u32) -> scoot.planes.Plane needs { Kern
     p
 }
 
-priv fn Card.blob(mut c: Card, id: u32) -> Vec<u8> needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+fn Card.blob(mut c: Card, id: u32) -> Vec<u8> needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
     let a = c.list(1)
     // First how long it is, as only that much is given.
     try {
