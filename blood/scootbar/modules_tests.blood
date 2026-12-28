@@ -147,19 +147,19 @@ test "the clock goes by UTC while the zone's disk does not answer, and by the zo
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { std.r#test.with_temp_dir("bar") { dir =>
         scootui.pretend.set_zone("${dir}/zone", 19_800)?
         provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TZ", ":${dir}/zone")?) } {
-            let near = scootkit.reach.new()
+            let far = scootkit.reach.pretend(dir, "")
             let m = Modules.new(-1)
             m.home.by.asks = scootui.pretend.late_reader()
             let c = scootbar.config.parse(b"left = ['clock']\n[clock]\nformat = '%z'\n")?
-            m.open(c, mut near)
+            m.open(c, mut far)
             m.await_zone(50, c)
             m.tick(c)
             assert m.views[scootbar.module.Module.Clock.row()].text == b"+0000"
             // Neither a reload nor the next minute asks another one, or waits for this.
             let one = m.home.by.fd()
-            m.reopen(c, mut near)
-            m.hear(.Clock, 0, c)
-            m.hear(.Zone, 0, c)
+            m.reopen(c, mut far)
+            m.hear(.Clock, 0, c, mut far)
+            m.hear(.Zone, 0, c, mut far)
             assert m.home.by.fd() == one && one >= 0
             std.sys.Fs.write("${dir}/zone.go", b"")?
             assert has_gone_off(one)
@@ -168,7 +168,7 @@ test "the clock goes by UTC while the zone's disk does not answer, and by the zo
             while m.home.by.fd() >= 0 {
                 m.listen(mut waits)
                 waits.wait(std.sys.Clock.now())
-                while waits.next() is .Some((who, how)) { if who is .Module(part) { m.hear(part, how, c) } }
+                while waits.next() is .Some((who, how)) { if who is .Module(part) { m.hear(part, how, c, mut far) } }
                 waits.clear()
             }
             assert m.news.has(.Clock) && m.views[scootbar.module.Module.Clock.row()].text == b"+0530"
@@ -184,27 +184,49 @@ test "the zone is looked at as each minute begins, however short the last one wa
         provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TZ", ":${dir}/zone")?), std.sys.Clock.Test } {
             // 1 July 2026, ten seconds before a minute ends.
             std.sys.Clock.Test.advance(std.time.Duration { ns: 1_782_864_050_000_000_000 })
-            let near = scootkit.reach.new()
+            let far = scootkit.reach.pretend(dir, "")
             let m = Modules.new(-1)
             m.home.by.asks = []
             let c = scootbar.config.parse(b"left = ['clock']\n[clock]\nformat = '%z %S'\n")?
-            m.open(c, mut near)
+            m.open(c, mut far)
             m.await_zone(0, c)
             assert m.views[row].text == b"+0530 50"
             scootui.pretend.set_zone("${dir}/zone", 32_400)?
             for (seconds, shows) in [(5u64, "+0530 55"), (5, "+0900 00")] {
                 std.sys.Clock.Test.advance(std.time.Duration { ns: seconds.to_i64() * 1_000_000_000 })
-                m.hear(.Clock, 0, c)
-                m.hear(.Zone, 0, c)
+                m.hear(.Clock, 0, c, mut far)
+                m.hear(.Zone, 0, c, mut far)
                 assert m.views[row].text == std.bytes.of_str(shows)
             }
             // The clock is set back by an hour, and the zone with it.
             scootui.pretend.set_zone("${dir}/zone", 19_800)?
             std.sys.Clock.Test.reset()
             std.sys.Clock.Test.advance(std.time.Duration { ns: 1_782_860_455_000_000_000 })
-            m.hear(.Clock, 0, c)
-            m.hear(.Zone, 0, c)
+            m.hear(.Clock, 0, c, mut far)
+            m.hear(.Zone, 0, c, mut far)
             assert m.views[row].text == b"+0530 55"
+            m.close()
+        }
+    }? }
+}
+
+test "a zone on a disk of this machine is known without another process" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { std.r#test.with_temp_dir("bar") { dir =>
+        let row = scootbar.module.Module.Clock.row()
+        scootui.pretend.set_zone("${dir}/zone", 19_800)?
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TZ", ":${dir}/zone")?) } {
+            let near = scootkit.reach.new()
+            let m = Modules.new(-1)
+            // Whoever asked this one would hear nothing.
+            m.home.by.asks = scootui.pretend.late_reader()
+            let c = scootbar.config.parse(b"left = ['clock']\n[clock]\nformat = '%z'\n")?
+            m.open(c, mut near)
+            assert m.views[row].text == b"+0530" && m.home.by.fd() == -1
+            // Another minute.
+            scootui.pretend.set_zone("${dir}/zone", 32_400)?
+            m.zoned = -1
+            m.hear(.Clock, 0, c, mut near)
+            assert m.views[row].text == b"+0900" && m.home.by.fd() == -1
             m.close()
         }
     }? }

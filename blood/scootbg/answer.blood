@@ -24,7 +24,7 @@ pub fn Daemon.answer(mut b: Daemon, conn: u64, line: [u8]) -> Option<Vec<u8>> ne
 
 /// Whether `r` waits for the zone: a section with hours, else the picture of UTC's hour would
 /// show first, and then what would change a wallpaper before that one does.
-priv fn Daemon.is_early(mut b: Daemon, r: Request) -> bool needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+priv fn Daemon.is_early(mut b: Daemon, r: Request) -> bool needs { std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     match r {
         .Apply { section, .. } => b.late.len() > 0 || !b.knows_hour(section)
         .Change { .. } => b.late.len() > 0

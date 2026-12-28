@@ -9,7 +9,7 @@ const LOCALTIME: str = "/etc/localtime"
 
 pub struct Zone {
     /// Where the zone is from; empty when that is no file.
-    priv file: str
+    pub file: str
     /// What to take it for if the file will not do; empty for none.
     priv rule: str
     /// Which version of the file was read; "" for none.
@@ -40,6 +40,11 @@ priv fn resolve(named: Option<str>, dir: str) -> Zone {
 
 /// Asks whether it is another by now. `by.fd()` is readable when `heard` has more to hear.
 pub fn Zone.ask(mut z: Zone) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } { if z.file != "" { z.by.ask(z.file, z.seen) } }
+
+/// The same, but a file that is `near` is read here and now, and to be `heard` at once: to
+/// start a process for it costs more than all else of it. `near` is what `Reach.is_at_hand`
+/// says of `file`. The locker and the login screen `ask`: they wait for no disk at all.
+pub fn Zone.look(mut z: Zone, near: bool) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } { if near && z.file != "" { z.by.read_here(z.file, z.seen) } else { z.ask() } }
 
 /// Hears the answer. True if the zone was read again. A file that went leaves it as it was.
 pub fn Zone.heard(mut z: Zone) -> bool needs { std.os.Libc, scootkit.sys.Sys } { if z.by.hear() is .Some(told) { z.learn(told) } else { false } }

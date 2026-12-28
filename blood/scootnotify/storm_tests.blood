@@ -80,11 +80,12 @@ pub fn worn(name: str) -> Look needs { std.sys.Env, std.sys.Fs, std.r#test.Asser
     l
 }
 
-fn rig(look: str, move c: scootui.pretend.Compositor, ends: (i32, i32), config: Config) -> Rig needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, Kin, dbus.sys.Sys, std.r#test.Asserts } fails { scoot_look.Bad, Blind, std.os.Errno, scootkit.control.Unusable, Stopped } {
+/// `far`: a folder whose disk does not answer.
+fn rig(look: str, move c: scootui.pretend.Compositor, ends: (i32, i32), config: Config, far: str = "") -> Rig needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, Kin, dbus.sys.Sys, std.r#test.Asserts } fails { scoot_look.Bad, Blind, std.os.Errno, scootkit.control.Unusable, Stopped } {
     // In a folder that is gone after the test. The first descriptor is no other's now.
     let dir = std.os.env("XDG_RUNTIME_DIR") ?? "/nowhere"
     let server = scootkit.control.Server.claim("scootnotify", "${dir}/${ends.0}")?
-    let h = House.new(dbus.Link.open(.Unusable, MAX_CALL), move server, config, "", "", scootkit.disks.Disks.new(FAR_MS))?
+    let h = House.new(dbus.Link.open(.Unusable, MAX_CALL), move server, config, "", "", if far == "" { scootkit.disks.Disks.new(FAR_MS) } else { scootkit.disks.with(scootkit.reach.pretend(far, "")) })?
     h.bar_at = "${dir}/b${ends.0}"
     let bar = Bar { server: scootkit.control.Server.claim("scootbar", h.bar_at)? }
     // What it would say on the bus goes nowhere.

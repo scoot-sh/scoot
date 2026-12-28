@@ -52,9 +52,11 @@
 >>>>
 
 <<<< scootkit/tell.blood  # each minute another process hangs
-if t.child.pid != 0 || t.whole { return }
+    if t.child.pid != 0 || t.whole { return }
+    if t.asks
 ====
-if t.whole { return }
+    if t.whole { return }
+    if t.asks
 >>>>
 
 <<<< scoot-greet/greeter.blood  # nobody hears the zone of the login screen
@@ -68,15 +70,15 @@ if t.whole { return }
 >>>>
 
 <<<< scootbar/modules.blood  # the bar looks at the zone no sooner than a minute after the last look
-            if now != m.zoned { m.ask_zone(now) }
+            if now != m.zoned { m.ask_zone(now, c, mut reach) }
 ====
-            if now > m.zoned + 1 { m.ask_zone(now) }
+            if now > m.zoned + 1 { m.ask_zone(now, c, mut reach) }
 >>>>
 
 <<<< scootbar/modules.blood  # the bar looks at the zone each second
-            if now != m.zoned { m.ask_zone(now) }
+            if now != m.zoned { m.ask_zone(now, c, mut reach) }
 ====
-            m.ask_zone(now)
+            m.ask_zone(now, c, mut reach)
 >>>>
 
 <<<< scootbar/modules.blood  # nobody hears the zone of the bar
@@ -85,7 +87,7 @@ if t.whole { return }
 >>>>
 
 <<<< scootbg/hours.blood  # the zone is asked for once
-        b.home[0].ask()
+        b.look_at_zone()
         let _ = b.home[0].heard()
 ====
         let _ = b.home[0].heard()
@@ -227,9 +229,9 @@ Zone.heard()
 >>>>
 
 <<<< scootbar/modules.blood  # a clock that was set back shows the old zone until it is where it was
-            if now != m.zoned { m.ask_zone(now) }
+            if now != m.zoned { m.ask_zone(now, c, mut reach) }
 ====
-            if now > m.zoned { m.ask_zone(now) }
+            if now > m.zoned { m.ask_zone(now, c, mut reach) }
 >>>>
 
 <<<< scootui/draw/clock.blood  # a clock that is set while it is read stands still
@@ -252,4 +254,73 @@ Zone.heard()
 ====
  + (if (seconds + offset).rem_floor(60) == 0 { 0 } else { 60 }))
 }
+>>>>
+
+<<<< scootkit/reach.blood  # a file on a disk that may hang is read here: also one that a link leads to
+    r.which_near([path.clone()])[0] || !r.is_far(path)
+====
+    let _ = r.which_near([path.clone()])[0] || !r.is_far(path)
+    true
+>>>>
+
+<<<< scootkit/reach.blood  # a disk that was mounted since the start is taken for this machine's own
+    r.look()
+    r.which_near([path.clone()])[0] || !r.is_far(path)
+====
+    r.which_near([path.clone()])[0] || !r.is_far(path)
+>>>>
+
+<<<< scootkit/tell.blood  # what is read here goes before what was asked
+    if t.child.pid != 0 || t.whole { return }
+    t.said = look(path, known)
+====
+    t.said = look(path, known)
+>>>>
+
+<<<< scootbar/modules.blood  # the bar starts a process for a zone that is near
+m.home.look(reach.is_at_hand(m.home.file))
+====
+m.home.ask()
+>>>>
+
+<<<< scootbar/modules.blood  # the bar reads the zone itself where that may take for ever
+m.home.look(reach.is_at_hand(m.home.file))
+====
+m.home.look(true)
+>>>>
+
+<<<< scootbg/hours.blood  # the wallpaper starts a process for a zone that is near
+b.home[0].look(b.disks.reach.is_at_hand(b.home[0].file))
+====
+b.home[0].ask()
+>>>>
+
+<<<< scootbg/hours.blood  # the wallpaper reads the zone itself where that may take for ever
+b.home[0].look(b.disks.reach.is_at_hand(b.home[0].file))
+====
+b.home[0].look(true)
+>>>>
+
+<<<< scootnotify/daemon.blood  # the notifications start a process for a zone that is near
+        h.zoned = .Some(now())
+        Zone.look(h.disks.reach.is_at_hand(Zone.file()))
+====
+        h.zoned = .Some(now())
+        Zone.look(false)
+>>>>
+
+<<<< scootnotify/daemon.blood  # the notifications read the zone themselves where that may take for ever
+        h.zoned = .Some(now())
+        Zone.look(h.disks.reach.is_at_hand(Zone.file()))
+====
+        h.zoned = .Some(now())
+        Zone.look(true)
+>>>>
+
+<<<< scootnotify/daemon.blood  # the same for the look now and then
+        h.zoned = .Some(t)
+        Zone.look(h.disks.reach.is_at_hand(Zone.file()))
+====
+        h.zoned = .Some(t)
+        Zone.look(true)
 >>>>

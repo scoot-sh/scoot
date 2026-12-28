@@ -30,6 +30,30 @@ test "UTC shows until the zone was read, however long that takes" {
     }? }
 }
 
+test "a near file is read here and now, and one that may hang by another" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("zone") { dir =>
+        put("${dir}/z", "${zones()}/Asia/Tokyo")?
+        let z = resolve(.Some("${dir}/z"), "")
+        z.by.asks = ["sh", "-c", "printf '1\\n\\n'; cat \"$${0%/*}/other\"", "${dir}/z"]
+        put("${dir}/other", "${zones()}/Asia/Kolkata")?
+        z.look(true)
+        assert z.by.fd() == -1 && z.heard() && z.at(0).offset_secs == 32_400
+        z.look(true)
+        assert !z.heard()
+        z.look(false)
+        assert z.by.fd() >= 0 && z.wait(20_000) && z.at(0).offset_secs == 19_800
+        // While that one is not done nothing is read past him.
+        z.look(false)
+        z.look(true)
+        assert z.by.fd() >= 0
+        z.close()
+        // A rule has no file, near or not.
+        let rule = resolve(.Some(""), "")
+        rule.look(true)
+        assert !rule.heard() && rule.by.fd() == -1
+    }? }
+}
+
 priv fn zones() -> str needs { std.sys.Host } {
     let dir = std.os.env("TZDIR") ?? "/usr/share/zoneinfo"
     if std.sys.Fs.exists("${dir}/Asia/Tokyo") ?? false { dir } else { "/etc/zoneinfo" }

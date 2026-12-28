@@ -81,22 +81,26 @@ pub fn Section.file_at(s: Section, path: str, size: Size) -> Option<str> {
 /// Whether one of its pictures has an hour.
 priv fn Section.is_timed(s: Section) -> bool { s.variants.any({ v => v.hour is .Some(_) }) }
 
+/// Has the zone read, or asks for it where its disk may never answer.
+priv fn Daemon.look_at_zone(mut b: Daemon) needs { std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if b.home.len() == 0 { b.home.push(zone.Zone.here()) }
+    b.home[0].look(b.disks.reach.is_at_hand(b.home[0].file))
+}
+
 /// Before the daemon does anything for `s`: has the zone, unless that takes long. Else each
 /// start would begin with the picture of UTC's hour. One that runs already does it by `knows_hour`.
-pub fn Daemon.await_zone(mut b: Daemon, s: Section) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+pub fn Daemon.await_zone(mut b: Daemon, s: Section) needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     if !s.is_timed() { return }
-    if b.home.len() == 0 { b.home.push(zone.Zone.here()) }
-    b.home[0].ask()
+    b.look_at_zone()
     let _ = b.home[0].wait(FAR_MS)
     b.zoned = true
 }
 
 /// Whether `s` can be shown by the hour already. If not, the zone was asked for, and what is
 /// `late` is done once that is heard.
-pub fn Daemon.knows_hour(mut b: Daemon, s: Section) -> bool needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+pub fn Daemon.knows_hour(mut b: Daemon, s: Section) -> bool needs { std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     if b.zoned || !s.is_timed() { return true }
-    if b.home.len() == 0 { b.home.push(zone.Zone.here()) }
-    b.home[0].ask()
+    b.look_at_zone()
     b.zoned = b.home[0].heard() || b.home[0].by.fd() < 0
     b.zoned
 }
@@ -122,8 +126,7 @@ pub fn Daemon.chosen(mut b: Daemon) -> Option<str> needs { std.sys.Fs, std.sys.C
         let now = std.sys.Clock.wall().ns / 1_000_000_000
         // Asked for each time, a few times a day: the person may be in another zone by now. When
         // they are, this is looked at again once that is heard.
-        if b.home.len() == 0 { b.home.push(zone.Zone.here()) }
-        b.home[0].ask()
+        b.look_at_zone()
         let _ = b.home[0].heard()
         let (is, next) = hour_at(s.hours, now, { t => b.home[0].at(t).offset_secs.to_i64() })
         hour = .Some(is)
