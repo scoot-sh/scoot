@@ -277,7 +277,8 @@ def plugs():
 @scene
 def other_screen():
     """Another screen at the same plug gets none of the first one's windows, and the
-    first has them again; the one the session begins with is known too."""
+    first has them again; the one the session begins with is known too. A screen that
+    does not say which it is counts as the one that was there, for Rust as another."""
     first, second = edp(), dp(plugged=False)
     first.screen, second.screen = 1, 2
     r = Room(SCOOT, connectors=[first, second])
@@ -293,7 +294,7 @@ def other_screen():
             r.foot("on the second")
         there = lambda: sum(w["output"] == place(r, name)["id"] for w in r.windows())
         need(there() == 1, f"{there()} windows are on {name}")
-        for screen, windows in ((other, 0), (0, 0), (own, 1)):
+        for screen, windows in ((other, 0), (0, 0 if RUST else 1), (own, 1)):
             r.machine.unplug(name)
             r.until(lambda: name not in names(r), "the output goes with its screen")
             r.machine.plug(name, screen=screen)
