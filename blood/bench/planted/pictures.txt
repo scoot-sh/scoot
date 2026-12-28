@@ -676,3 +676,27 @@ std.num.min(most.to_u64() * 8, std.num.max(most / 4, 128).to_u64())
 ====
 std.num.max(most / 4, 128).to_u64()
 >>>>
+
+<<<< scootbg/webp/exact.blood  # red and blue stay where they are in a WebP nothing of which was changed
+(v & low) << half | v >> half & low | most
+====
+(v & low) | v & (low << half) | most
+>>>>
+
+<<<< scootbg/webp/exact.blood  # the last pixels of such a row keep their blue first
+(v & 0xff) << 16 | v >> 16 & 0xff | solid
+====
+(v & 0x00ff_00ff) | solid
+>>>>
+
+<<<< scootbg/webp/exact.blood  # what was changed in a WebP is not taken back
+if e.steps.len() != 0 ||
+====
+if
+>>>>
+
+<<<< scootbg/draw.blood  # the parts of a turned sample are beside each other as those of one that is not
+first + part.which * beside
+====
+first + part.which * 3
+>>>>

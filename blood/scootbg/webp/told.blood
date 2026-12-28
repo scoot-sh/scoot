@@ -151,8 +151,10 @@ pub fn Webp.ends(mut p: Webp, d: [u8]) -> bool fails { scootbg.rows.Broken } {
 priv fn Webp.put(mut p: Webp, d: [u8], mut to: [u8]) fails { scootbg.rows.Broken } {
     let data = d[p.t.at..p.t.end]
     if p.t.exact {
-        p.exact[0].next(data)?
-        red_first(p.exact[0].row, mut to, p.t.clear)
+        if p.t.clear != p.exact[0].clear || !p.exact[0].put_unchanged(data, mut to)? {
+            p.exact[0].next(data)?
+            red_first(p.exact[0].row, mut to, p.t.clear)
+        }
     } else {
         p.lossy[0].next(data, mut to)?
         if p.opaque.len() != 0 {
