@@ -81,11 +81,15 @@ test "the nearest pixel is the nearest, also far to the right" {
 }
 
 test "a picture that is scaled one way only stays as it is the other way" {
-    let px: Vec<u8> = []
-    for k in [97u8, 98, 99, 100] { px.push_bytes([k, 0, 0, 255]) }
-    for (w, h, rows) in [(2u32, 6u32, "abababcdcdcd"), (6, 2, "aaabbbcccddd")] {
-        let out = drawn(Bitmap { size: Size { w: 2, h: 2 }, lie: UPRIGHT, px: px.clone() }, Style { mode: .Stretch, filter: .Nearest }, Size { w, h })
-        assert [out[i * 4 + 2] for i in 0..12u64].view_of().eq(std.bytes.of_str(rows))
+    // From 0 to 90 the way that is scaled, and 3 more the other way.
+    for (w, h, second, third) in [(2u32, 6u32, 3u8, 90u8), (6, 2, 90, 3)] {
+        let px: Vec<u8> = []
+        for k in [0, second, third, 93] { px.push_bytes([k, 0, 0, 255]) }
+        let out = drawn(Bitmap { size: Size { w: 2, h: 2 }, lie: UPRIGHT, px: move px }, Style { mode: .Stretch, filter: .Bilinear }, Size { w, h })
+        for y in 0..h.to_u64() { for x in 0..w.to_u64() {
+            let (along, across) = if h == 6 { (y, x) } else { (x, y) }
+            assert out[(y * w.to_u64() + x) * 4 + 2].to_u64() == [0u64, 0, 30, 60, 90, 90][along] + across * 3
+        } }
     }
 }
 
