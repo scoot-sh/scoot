@@ -95,9 +95,12 @@ pub fn Brush.new() -> Brush { Brush {} }
 /// at a time. False if there is no room.
 pub fn Brush.paint(mut b: Brush, mut t: scootbar.letters.Letters, mut tile: scootkit.tile.Tile, d: Dress, c: Canvas, s: scootbar.sheet.Sheet, h: scootbar.sheet_hand.Hand, y: i64, rows: scootkit.tile.Span, file: i32) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
     let most = std.num.max(BAND / (c.width * 4), 1)
+    // No band is on both sides of the frame, for one that is outside has nothing of the rows.
+    let (top, bottom) = (y + c.plan.frame, y + c.plan.height - c.plan.frame)
     let lo = rows.lo
     while lo < rows.hi {
         let hi = std.num.min(lo + most, rows.hi)
+        for edge in [bottom, top] { if edge > lo { hi = std.num.min(hi, edge) } }
         tile.aim(scootkit.tile.Span { lo: 0, hi: c.width }, hi - lo)
         b.band(mut t, mut tile, d, c, s, h, y, lo)
         if (scootkit.sys.pwrite(file, tile.pixels, (lo * c.width * 4).to_u64()) ?? 0) != tile.pixels.len() { return false }
@@ -117,10 +120,11 @@ priv fn Brush.band(mut b: Brush, mut t: scootbar.letters.Letters, mut tile: scoo
     scootkit.depth.lay(mut tile, card, d.fill, d.alpha)
     scootkit.depth.outline(mut tile, card, p.frame, d.hairline.color, d.hairline.alpha)
     scootkit.depth.edge_light(mut tile, card, p.frame, d.highlight.color, d.highlight.alpha)
-    for i in 0..s.rows.len() {
+    let within = from >= y + p.frame && from < y + p.height - p.frame
+    for i in 0..if within { s.rows.len() } else { 0 } {
         let top = y + p.top(i) - h.scroll
-        // Out of sight, or not in this band.
-        if top + p.tall <= y || top >= y + p.height || top + p.tall <= from || top >= from + tile.height { continue }
+        // Not in this band.
+        if top + p.tall <= from || top >= from + tile.height { continue }
         b.row(mut t, mut tile, d, c, s, h, i, y, top, from)
     }
     trim(mut tile, card, p.frame, d, b.under)
