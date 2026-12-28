@@ -151,4 +151,41 @@ if t.whole { return }
             .Zone => g.clock_by = .None
 >>>>
 
+<<<< scootnotify/daemon.blood  # quiet hours wait for a zone that never comes at each reload
+    let _ = Zone.wait(FAR_MS)
+    h.knows = true
+====
+    let _ = Zone.wait(FAR_MS)
+>>>>
 
+<<<< scootbg/answer.blood  # whoever asks later puts off what waits for the zone
+        if b.late.len() == 0 { b.late_by =
+====
+        if true { b.late_by =
+>>>>
+
+<<<< scootbg/hours.blood  # what waited for the zone and is refused is not answered
+is .Some(reply) { b.tell(l.conn, reply) }
+====
+is .Some(_) {}
+>>>>
+
+<<<< scootbg/daemon.blood  # who still waits when the daemon ends hears nothing
+        b.server.flush(i)
+    }
+}
+
+pub fn Daemon.at(
+====
+    }
+}
+
+pub fn Daemon.at(
+>>>>
+
+<<<< scootbg/daemon.blood  # who waits for nothing is told that the daemon ends
+        if !b.is_waiting(conn) { continue }
+        let done
+====
+        let done
+>>>>

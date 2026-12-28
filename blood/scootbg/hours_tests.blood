@@ -109,6 +109,12 @@ test "a section with hours shows no picture before the zone is heard, and what i
                 let apply = std.bytes.of_str("{\"protocol\":1,\"type\":\"apply-config\",\"profile\":\"none\",\"config\":${timed}}")
                 assert b.answer(7, apply) is .None && b.is_waiting(7)
                 assert b.answer(8, b"{\"protocol\":1,\"type\":\"set\",\"color\":\"#c80000\"}") is .None && b.is_waiting(8)
+                // Whoever asks later does not put it off.
+                let by = b.late_by
+                let client = std.os.into_raw(std.os.unix_connect("${dir}/s.sock")?)
+                std.os.fcntl_nonblocking(client, true)?
+                b.server.accept()
+                assert b.answer(b.server.id(0), b"{\"protocol\":1,\"type\":\"set\",\"color\":\"#c80000\",\"output\":\"none such\"}") is .None && b.late.len() == 3 && b.late_by == by
                 // Nothing is wished for yet, and nobody else waits.
                 assert b.choices.wishes.len() == 0 && b.section is .None && b.trials.len() == 0
                 assert b.answer(9, b"{\"protocol\":1,\"type\":\"query\"}") is .Some(_)
@@ -125,6 +131,9 @@ test "a section with hours shows no picture before the zone is heard, and what i
                     b.zone_came()
                     assert b.zoned && b.late.len() == 0 && b.section is .Some(_)
                 }
+                // One that is refused hears that, late as it is.
+                assert heard(client).contains("no output is named")
+                std.os.close_quiet(std.os.from_raw(client))
                 // What was asked last is what shows.
                 assert b.choices.wishes.len() == 1 && b.choices.wishes[0].show.clone() is .Some(.Plain { color }) && color == RED
                 assert b.answer(7, apply) is .None && b.late.len() == 0

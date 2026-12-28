@@ -420,6 +420,33 @@ test "a wallpaper that cannot be shown is told of, with the output it was for" {
     }? }
 }
 
+test "a daemon that ends tells everyone who still waits" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        let b = red(dir)?
+        defer b.server.release()
+        let clients: Vec<i32> = []
+        for _ in 0u64..4 {
+            let client = std.os.into_raw(std.os.unix_connect("${dir}/s.sock")?)
+            std.os.fcntl_nonblocking(client, true)?
+            clients.push(client)
+            b.server.accept()
+        }
+        let picture = Option<Show>.Some(.Picture { picture: Picture { path: "/x" } })
+        for why in [Option<str>.None, .Some("lost it")] {
+            b.late = [Late { conn: b.server.id(0), ask: .Query }]
+            b.trials = [Trial { conn: b.server.id(1), wish: Wish { show: picture.clone() } }]
+            b.waiters = [Waiter { conn: b.server.id(2), made: 1 }]
+            b.part(why)
+            let end = if why is .Some(_) { "the daemon ended (lost it) before " } else { "the daemon was stopped before " }
+            assert heard(clients[0]) == std.text.from_utf8_lossy(problem("${end}it came to this; nothing was changed"))
+            assert heard(clients[1]) == std.text.from_utf8_lossy(problem("${end}it came to this; nothing was changed"))
+            assert heard(clients[2]) == std.text.from_utf8_lossy(problem("${end}this was to be seen everywhere"))
+            assert heard(clients[3]) == ""
+        }
+        for c in clients { std.os.close_quiet(std.os.from_raw(c)) }
+    }? }
+}
+
 test "a daemon that ended before it answered is told of as that" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let (ended, none) = (scootkit.proc.start(["sh", "-c", "exit 3"], [], false)?, scootkit.proc.Child.none())
