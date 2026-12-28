@@ -1,0 +1,269 @@
+#!/usr/bin/env python3
+"""github.py: the rows of SPEED.md on GitHub's machines (.github/workflows/blood-speed.yml).
+
+  github.py parts [WORD...]            the parts, as the workflow's matrices. WORD: a group (1, 2, 3, builds) or a part
+  github.py lay FOLDER BLOOD RUST...   puts the programs of Nix's packages into FOLDER/real and FOLDER/same
+  github.py play PART ROUNDS FOLDER OUT      one part of the programs, into OUT/PART.json
+  github.py build PART ROUNDS RUST_SOURCES BLOOD_SOURCES OUT     one part of the build rows
+  github.py table FOLDER [PART...]     the table of all parts found there, as Markdown. Ends with 1 when a row is
+                                       lost, a part has failed, or one that is named is not there
+
+Both programs of a pair always run on the same machine, by turns. Before a part Blood is played against a copy of
+itself, with a fifth of the rounds: the rows that come out won or lost there say how often chance alone does it.
+A row is won or lost when a two-sided sign test on its pairs says so (p < 0.05), else level, as in SPEED.md.
+ROUNDS is what the rows of a program's use get; what takes long gets a part of it. FONT and LOOKS as in speed.py."""
+import glob, json, math, os, platform, re, shutil, statistics, subprocess, sys, threading, time
+HERE = os.path.dirname(os.path.realpath(__file__)); BENCH = os.path.dirname(HERE); PY = sys.executable
+sys.path.insert(0, BENCH); import shipped
+
+# What a part plays, and how many of the ROUNDS. A word is a part of all-speed.py; "first NAME" is of order-cost.py;
+# the others are functions here.
+PLAYS = {
+    "first": ("1", 1, ["first scoot", "first scootbar", "first scootbg", "first scootlaunch", "first scootnotify", "wallpaper", "notify"]),
+    "starts": ("1", 1, ["wallpaper-start", "wallpaper-cold", "notify-start", "notify-cold", "launcher-start", "launcher-cold"]),
+    "use": ("1", 1, ["use-launcher", "use-cards", "switcher", "reload"]),
+    "launcher": ("2", 1, ["launcher", "launcher-old", "index", "index-cold"]),
+    "bar": ("2", 1, ["popups", "crowd", "waits"]),
+    "pictures": ("2", 1 / 5, ["pictures 1920x1080", "pictures 3840x2160"]),
+    "large": ("2", 1 / 5, ["pictures 12000x9000", "frost", "shots"]),
+    "programs": ("3", 1 / 2, ["scoot", "ctl", "bar", "portal", "gallery"]),
+    "starts-3": ("3", 1 / 2, ["scoot-start", "scoot-cold", "bar-start", "bar-cold", "portal-start", "portal-cold", "gallery-start", "gallery-cold", "use-gallery"]),
+    "login": ("3", 1, ["text-login", "use-login", "at-rest"]),
+    "frames": ("3", 2 / 3, ["frames-%d" % i for i in range(1, 9)]),
+}
+# What has to be there first, what is timed, and in how many of the rounds. Two parts may have the same row: their pairs are put together.
+BUILDS = {
+    "build-nothing": ([], ["fast-nothing", "programs-nothing"], 1),
+    "build-again": (["fast-nothing", "programs-nothing"], ["fast-same", "programs-same"], 1),
+    "build-bar": (["fast-nothing", "programs-nothing", "bar-leaf"], ["fast-leaf", "fast-leaf-cold", "programs-leaf", "bar-leaf"], 1),
+    "build-compositor": (["fast-nothing", "programs-nothing"], ["fast-scoot", "fast-scoot-cold", "programs-scoot"], 1),
+    "build-shared": (["fast-nothing", "programs-nothing"], ["fast-shared", "fast-shared-cold", "programs-shared"], 1),
+    "build-apps": (["fast-nothing", "programs-nothing"], ["fast-apps", "fast-apps-cold", "programs-apps"], 1),
+    "suite-nothing-1": ([], ["suite-nothing"], 1 / 2),
+    "suite-nothing-2": ([], ["suite-nothing"], 1 / 2),
+    "suite-again": (["suite-nothing"], ["suite-same"], 1),
+    "suite-bar": (["suite-nothing"], ["suite-leaf"], 1),
+    "suite-shared": (["suite-nothing"], ["suite-shared"], 1),
+}
+ELSEWHERE = """Not played here, and measured on vm2 (SPEED.md): the lock, whose shipped program may meet a stand-in for PAM only there;
+the bar's networks and the pretended cards, which need kernel modules; the switcher at other scales and memory after 10 s, whose
+scripts are not in the repository; a real GPU, real DRM, and the rows of the Mac."""
+STEPS = {"fast": "built to try", "programs": "all programs as they ship", "bar": "the bar's tests, built and run", "suite": "all tests, built and run"}
+AFTER = {"nothing": "nothing kept", "same": "nothing changed", "leaf": "after an edit in the bar", "scoot": "after an edit in the compositor",
+         "shared": "after an edit in shared code", "apps": "after an edit in what the apps share"}
+KINDS = "png-rgb-8-5-l png-rgb-8-5-p png-rgba-8-5-p png-g-8-5-p png-pal-8-5-p jpeg-420 jpeg-444 jpeg-gray jpeg-420-prog webp-lossy webp-lossless gif"
+
+
+def parts(words):
+    all = {**{k: v[0] for k, v in PLAYS.items()}, **{k: "builds" for k in BUILDS}}
+    for w in words:
+        if w not in all and w not in all.values(): sys.exit("github.py: no group or part: " + w)
+    want = [k for k, group in all.items() if not words or k in words or group in words]
+    return [k for k in want if k in PLAYS], [k for k in want if k in BUILDS]
+
+
+class Machine:
+    """What it was, how busy others kept it (steal), and its load while the part ran."""
+    def __init__(self):
+        info = open("/proc/cpuinfo").read(); model = re.search(r"model name\s*: (.*)", info); part = re.search(r"CPU part\s*: (.*)", info)
+        self.told = {"cpu": model[1] if model else "%s, part %s" % (platform.machine(), part[1] if part else "?"), "cores": os.cpu_count(), "kernel": platform.release()}
+        self.began, self.first, self.loads, self.over = time.time(), self.ticks(), [], threading.Event()
+        threading.Thread(target=self.watch, daemon=True).start()
+    def ticks(self): return [int(x) for x in open("/proc/stat").readline().split()[1:9]]
+    def watch(self):
+        while not self.over.wait(5): self.loads.append(os.getloadavg()[0])
+    def end(self):
+        self.over.set(); spent = [b - a for a, b in zip(self.first, self.ticks())]; loads = self.loads or [os.getloadavg()[0]]
+        return {**self.told, "steal, %": round(100 * spent[7] / max(1, sum(spent)), 2), "load, middle": round(statistics.median(loads), 2), "load, most": max(loads), "minutes": round((time.time() - self.began) / 60, 1)}
+
+
+class Play:
+    """One series: RUST against BLOOD, or BLOOD's copy against BLOOD, with files of its own."""
+    def __init__(self, programs, out, rounds):
+        self.r, self.b, self.out, self.n, self.rows, self.failed = programs + "/rust", programs + "/blood", out, max(2, rounds), [], []; os.makedirs(out, exist_ok=True)
+        self.env = dict(os.environ, SHIPPED=os.path.dirname(programs) + "/shipped.txt", SCOOT=programs + "/rust/scoot")
+        for k in ("SAVE", "STAND_IN", "TURN"): self.env.pop(k, None)
+    def run(self, name, *words, limit=1800, fine=(0,), **env):
+        """What it said, which is kept; None when it failed. The rest of the part goes on."""
+        try: r = subprocess.run([str(w) for w in words], cwd=BENCH, env={**self.env, **{k: str(v) for k, v in env.items()}}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", timeout=limit); said, code = r.stdout, r.returncode
+        except subprocess.TimeoutExpired as e: said, code = (e.stdout or b"").decode(errors="replace"), "none after %d s" % limit
+        open("%s/%s.txt" % (self.out, name), "a").write(said)
+        if code in fine: return said
+        self.failed.append("%s: exit %s: %s" % (name, code, said.strip()[-600:])); print("FAILED", self.failed[-1], flush=True)
+    def pairs(self, label, what, r, b):
+        n = min(len(r), len(b))
+        if n and any(r[:n] + b[:n]): self.rows.append({"label": label, "what": what, "rust": r[:n], "blood": b[:n]})
+    def counted(self, label, what, r, b, less, of): self.rows.append({"label": label, "what": what, "rust": [float(r)], "blood": [float(b)], "less": int(less), "of": int(of)})
+    def play(self, word):
+        began, had = time.time(), len(self.rows); key, _, more = word.partition(" ")
+        own = getattr(self, "play_" + key.replace("-", "_"), None)
+        if own: own(*([more] if more else []))
+        else: self.table(key)
+        if len(self.rows) == had and not self.failed: self.failed.append(word + ": no row came of it")
+        print("%s: %d rows, %.0f s" % (word, len(self.rows) - had, time.time() - began), flush=True)
+    def table(self, key):
+        words = [PY, HERE + "/all-speed.py", self.r, self.b, self.out + "/table"]
+        self.run(key, *words, "run", key, limit=5400, EVERY=self.n); said = self.run("rows", *words, "rows", key)
+        for label, what, r, b in json.loads(said.splitlines()[-1]) if said else (): self.pairs(label, what, r, b)
+    def play_first(self, name):
+        save = "%s/first-%s.json" % (self.out, name)
+        if self.run("first-" + name, "unshare", "-rm", PY, BENCH + "/package/order-cost.py", self.r, self.r, self.b, self.n, name + ", first", SAVE=save) is None: return
+        for (scene, what), v in json.load(open(save)): self.pairs(scene, what, v["old"], v["new"])
+    def play_reload(self):
+        for l in (self.run("reload", PY, "compositor/reload.py", self.n, "rust=%s/scoot" % self.r, "blood=%s/scoot" % self.b) or "").splitlines():
+            if not l.startswith(" "): case = l.strip().rstrip(":"); continue
+            w = l.split()
+            if w[0] == "rust": rust = w[1]
+            m = re.search(r"in (\d+) of (\d+)", l)
+            if m: self.counted("Reload, ms by the clock", case, rust, w[1], *m.groups())
+    def play_index(self, cold={}):
+        # It ends with 143 when its compositor was still there to be ended.
+        said = self.run("index" + "-cold" * bool(cold), "bash", "launch/launch-index.sh", self.n, self.r + "/scootlaunch", self.b + "/scootlaunch", fine=(0, 143), **cold) or ""
+        m, v = re.search(r"less in (\d+) of (\d+)", said), dict(re.findall(r"/(rust|blood)/scootlaunch: least \d+ median (\d+)", said))
+        if m: self.counted("Launcher with 2,000 programs", "until its first picture, us" + ", no index kept" * bool(cold), v["rust"], v["blood"], *m.groups())
+    def play_index_cold(self): self.play_index({"COLD": 1})
+    def play_popups(self):
+        d = self.out + "/popups"; self.run("popups", PY, "bar/popup-kinds.py", d, self.r + "/scootbar", self.b + "/scootbar", self.r + "/scoot", limit=3600, ROUNDS=self.n)
+        if os.path.exists(d + "/kinds.json"):
+            for what, v in json.load(open(d + "/kinds.json")).items(): self.pairs("Popups", what + ", us", v["rust"], v["blood"])
+    def play_crowd(self):
+        raw = self.out + "/crowd.raw"; self.run("crowd", PY, HERE + "/crowd-cost.py", self.b + "/scoot", 5, 50, VS=self.r + "/scoot", PAIRS=self.n, RAW=raw)
+        rows = [json.loads(l) for l in open(raw)] if os.path.exists(raw) else []
+        for held in dict.fromkeys(r[0] for r in rows):
+            for i, what in enumerate(("work for an answer, us", "an answer by the clock, us", "the slowest hundredth, us", "a window that draws, ms a second", "a question on a new connection, us")):
+                self.pairs("Compositor beside %d connections" % held, what, *([r[k][i] for r in rows if r[0] == held] for k in (2, 1)))
+    def play_waits(self):
+        for l in (self.run("waits", PY, HERE + "/others-wait.py", max(2, self.n // 4), "rust=%s/scoot" % self.r, "blood=%s/scoot" % self.b) or "").splitlines():
+            if not l.startswith(" "): case = l.strip().rstrip(":"); continue
+            m, k = re.match(r"\s+(\S+)\s+mean\s+(\S+)", l), re.search(r"in (\d+) of (\d+)", l)
+            if m and m[1] == "rust": rust = m[2]
+            if m and k: self.counted("Another program waits, mean ms", case, rust, m[2], *k.groups())
+    def play_frost(self):
+        d = self.out + "/frost"; self.run("frost", "bash", "notify/notify-frost-cost.sh", self.r + "/scootnotify", self.b + "/scootnotify", self.n, limit=3600, OUT=d, HOW="frosted", TELL=self.b + "/scootctl", BG=self.r + "/scootbg")
+        try: r, b = ([[float(x) for x in l.split()] for l in open("%s/%s-frosted" % (d, who))] for who in ("rust", "blood"))
+        except FileNotFoundError: return
+        for i, what in enumerate(("the pointer goes to another card, us", "a new wallpaper, us", "a card comes and goes, us")): self.pairs("Cards over a frosted wallpaper", what, [x[i] for x in r], [x[i] for x in b])
+    def play_shots(self):
+        save = self.out + "/shots.json"; self.run("shots", PY, HERE + "/shots.py", self.r + "/scoot", self.b + "/scoot", self.n, 60, limit=3600, SAVE=save); got = {}
+        for size, x in json.load(open(save)) if os.path.exists(save) else ():
+            for what in x["rust"]: a = got.setdefault((size, what), ([], [])); a[0].append(x["rust"][what]); a[1].append(x["blood"][what])
+        for (size, what), (r, b) in got.items(): self.pairs("Screenshots in a row, " + size, what, r, b)
+    def play_pictures(self, size):
+        log, room = "%s/pictures-%s.log" % (self.out, size), self.out + "/room"; os.makedirs(room, exist_ok=True)
+        # A GIF that large is refused by Rust.
+        kinds = [k + ":noisy" for k in KINDS.split() if k != "gif" or size != "12000x9000"]
+        self.run("pictures-" + size, PY, "wallpaper/bg-kinds.py", "--rounds", self.n, "--log", log, *kinds, limit=5400, SIZE=size, SCREEN="1920x1080", RUST=self.r, BLOOD=self.b, SCOOT=self.r + "/scoot", ROOM=room); shutil.rmtree(room, ignore_errors=True)
+        for l in open(log) if os.path.exists(log) else ():
+            m = re.match(r"(\S+):noisy .*? time (\S+) (\S+) won (\d+)/(\d+) cpu \S+ \S+ mem (\S+) (\S+) exit (\S+ \S+) differs", l)
+            if not m or m[8] != "0 0": self.failed.append("a picture: " + l.strip()[:300]); continue
+            self.counted("Wallpaper of " + size, m[1] + ", ms", *m.group(2, 3, 4, 5)); self.rows.append({"label": "Wallpaper of " + size, "what": m[1] + ", memory at most, MB", "rust": [float(m[6])], "blood": [float(m[7])], "middle": True})
+    def play_at_rest(self):
+        for l in (self.run("at-rest", PY, "compositor/rest-cost.py", max(2, self.n // 2), "rust=%s/scoot" % self.r, "blood=%s/scoot" % self.b) or "").splitlines():
+            m = re.match(r"(.*): rust (\d+), blood (\d+) \((\d+) of (\d+) won", l)
+            # It counts in how many the first, Rust, took less.
+            if m: self.counted("Compositor at rest", m[1], m[2], m[3], int(m[5]) - int(m[4]), m[5])
+
+
+def sizes(real):
+    size = lambda who, names: sum(map(os.path.getsize, {os.path.realpath("%s/%s/%s" % (real, who, n)) for n in names})) / 1024
+    for name, more in (("scoot", ["scootctl"]), ("scootbar", []), ("scootbg", []), ("scootlaunch", []), ("scootlock", ["scootlock-check"]), ("scootnotify", []), ("scootgreet", []), ("scoot-look", []), ("scoot-globalshortcuts-portal", [])):
+        yield {"label": "Size, KB", "what": name, "rust": [size("rust", [name])], "blood": [size("blood", [name] + more)], "middle": True}
+def lay(folder, blood, *rusts):
+    """Folders called rust and blood, by whose names the scripts tell their sides: once as they are, and once with Blood as both."""
+    also = {"scootctl": "scoot", "scoot-greet": "scootgreet", "scoot-portal": "scoot-globalshortcuts-portal"}
+    for kind in ("real", "same"):
+        for who in ("rust", "blood"):
+            at = "%s/%s/%s" % (folder, kind, who); os.makedirs(at)
+            for package in rusts if (kind, who) == ("real", "rust") else [blood]:
+                for name in sorted(os.listdir(package + "/bin")):
+                    p = shipped.behind(package + "/bin/" + name)
+                    if not name.startswith(".") and shipped.is_program(p): shutil.copy(p, at + "/" + name)
+            for name, of in also.items():
+                if (kind, who) != ("real", "rust") and not os.path.exists(at + "/" + name): os.symlink(of, at + "/" + name)
+    with open(folder + "/shipped.txt", "w") as f: subprocess.run([PY, BENCH + "/shipped.py", "note", blood, folder + "/real/rust"], stdout=f, check=True)
+
+
+def keep(out, name, told): os.makedirs(out, exist_ok=True); json.dump({"part": name, "refs": {k: os.environ.get(k, "") for k in ("RUST_SHA", "BLOOD_SHA")}, **told}, open("%s/%s.json" % (out, name), "w"))
+def play(name, rounds, folder, out):
+    machine, folder, out = Machine(), os.path.realpath(folder), os.path.realpath(out); _, share, words = PLAYS[name]; n = max(2, round(int(rounds) * share)); got = {}
+    for kind, count in (("same", max(2, n // 5)), ("real", n)):
+        p = got[kind] = Play("%s/%s" % (folder, kind), "%s/%s-%s" % (out, name, kind), count); print("== %s, %d rounds" % (kind, count), flush=True)
+        for w in words: p.play(w)
+    if name == "programs": got["real"].rows += sizes(folder + "/real")
+    keep(out, name, {"machine": machine.end(), "rows": got["real"].rows, "same": got["same"].rows, "failed": got["same"].failed + got["real"].failed})
+
+
+def build(name, rounds, rust, blood, out):
+    machine, rust, blood, out = Machine(), *map(os.path.realpath, (rust, blood, out)); before, timed, share = BUILDS[name]; n = max(1, round(int(rounds) * share)); os.makedirs(out, exist_ok=True); failed = []
+    # Cargo goes by the dates of files: what ships has sources and a folder of its own (build-rounds.sh).
+    ship, target = rust + "-ship", rust + "-target"
+    if not os.path.exists(ship): shutil.copytree(rust, ship, symlinks=True, ignore=shutil.ignore_patterns(".git", "target"))
+    def step(who, what, save):
+        own = who == "rust" and what.startswith("programs-")
+        r = subprocess.run([PY, HERE + "/build-times.py", ship if own else rust, blood, "%s/%s-%s.json" % (out, name, save), what], env=dict(os.environ, WHO=who, TARGET=target + "-ship" * own, LIMIT="3000"), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+        print(r.stdout.strip(), flush=True)
+        if r.returncode: failed.append("%s %s: exit %d: %s" % (who, what, r.returncode, r.stdout.strip()[-600:]))
+        return not r.returncode
+    def steps(save):
+        f = "%s/%s-%s.json" % (out, name, save)
+        return {k: [x[0] for x in v] for k, v in json.load(open(f)).items()} if os.path.exists(f) else {}
+    ready = all(step(who, what, "before") for what in before for who in ("rust", "blood")); same = []
+    if ready:
+        # The copy of a build is the same build once more.
+        for what in timed:
+            for _ in range(2 * max(1, n // 2)): step("blood", what, "same")
+        for i in range(n):
+            for what in timed:
+                for who in ("rust", "blood")[::-1 if i % 2 else 1]: step(who, what, "real")
+    def told(what): kind, after, *cold = what.split("-"); return {"label": "Build, s: " + STEPS[kind], "what": AFTER[after] + ", files out of memory" * bool(cold)}
+    for k, v in steps("same").items(): same.append({**told(k.split(" ")[1]), "rust": v[::2][:len(v) // 2], "blood": v[1::2]})
+    got = steps("real"); rows = [{**told(what), "rust": got["rust " + what], "blood": got["blood " + what]} for what in timed if "rust " + what in got and "blood " + what in got]
+    if "rust fast-leaf" in got and "blood programs-leaf" in got: rows.append({"label": "Not like for like, s", "what": "an edit in the bar: Rust built to try, Blood as it ships", "rust": got["rust fast-leaf"], "blood": got["blood programs-leaf"], "aside": True})
+    keep(out, name, {"machine": machine.end(), "rows": rows, "same": same, "failed": failed})
+
+
+def verdict(row):
+    """(lost, level or won, in how many Blood took less)"""
+    if row.get("middle"): r, b = row["rust"][0], row["blood"][0]; return ("won" if b < r else "lost" if b > r else "level"), "one number"
+    if "of" in row: k, n = row["less"], row["of"]
+    else: some = [(x, y) for x, y in zip(row["rust"], row["blood"]) if x != y]; k, n = sum(y < x for x, y in some), len(some)
+    if not n: return "level", "the same"
+    p = min(1, 2 * sum(math.comb(n, i) for i in range(min(k, n - k) + 1)) / 2 ** n)
+    return ("level" if p >= .05 else "won" if 2 * k > n else "lost"), "%d of %d" % (k, n)
+def number(v): v = statistics.median(v); return "{:,.0f}".format(v) if v >= 100 else "%.3g" % v
+def together(rows):
+    """A row that several parts have, from different machines, with the pairs of all. What has no pairs stays as it is."""
+    out = {}
+    for row in rows:
+        at = out.setdefault((row["label"], row["what"]), {**row, "rust": [], "blood": []}) if not {"of", "middle"} & set(row) else None
+        if at is None: out[row["label"], row["what"], len(out)] = row; continue
+        for who in ("rust", "blood"): at[who] = at[who] + row[who]
+    return list(out.values())
+def table(folder, want):
+    """The Markdown, and whether all is there and nothing is lost."""
+    parts = {p["part"]: p for p in (json.load(open(f)) for f in sorted(glob.glob(folder + "/**/*.json", recursive=True))) if isinstance(p, dict) and "machine" in p}
+    out, missing = [], [w for w in want if w not in parts]; refs = sorted({(p["refs"]["RUST_SHA"], p["refs"]["BLOOD_SHA"]) for p in parts.values()})
+    rows = together([r for p in parts.values() for r in p["rows"]]); told = [(*verdict(r), r) for r in rows]; like = [t for t in told if not t[2].get("aside")]; same = [verdict(r)[0] for p in parts.values() for r in p["same"]]
+    count = {v: sum(t[0] == v for t in like) for v in ("lost", "level", "won")}; failed = [(k, f) for k, p in parts.items() for f in p["failed"]]
+    out.append("## Rust and Blood on GitHub's machines\n\n**%d lost, %d level, %d won.** %s\n" % (*count.values(), "; ".join("Rust `%s`, Blood `%s`" % (r[:9], b[:9]) for r, b in refs)))
+    out.append("Blood against a copy of itself: of %d rows %d came out as lost and %d as won, by chance alone.\n" % (len(same), same.count("lost"), same.count("won")))
+    for k in missing: out.append("**Not there: `%s`.** Nothing is known of its rows." % k)
+    for k, f in failed: out.append("**Failed in `%s`:**\n\n```\n%s\n```\n" % (k, f.replace("```", "'''")))
+    for title, some in (("Lost", [t for t in like if t[0] == "lost"]), ("Level", [t for t in like if t[0] == "level"]), ("Won", [t for t in like if t[0] == "won"]), ("Not like for like, and not counted", [t for t in told if t[2].get("aside")])):
+        if not some: continue
+        out.append("\n### %s\n\n| | | Rust | Blood | Less in |\n|---|---|---|---|---|" % title); last = None
+        for v, less, r in some: out.append("| %s | %s | %s | %s | %s |" % ("" if r["label"] == last else r["label"], r["what"].replace("|", "/"), number(r["rust"]), number(r["blood"]), less)); last = r["label"]
+    out.append("\n### The machines\n\n| Part | Processor | Kernel | Steal, % | Load, middle and most | Minutes |\n|---|---|---|---|---|---|")
+    for k, p in parts.items(): m = p["machine"]; out.append("| %s | %d of %s | %s | %s | %s, %.1f | %s |" % (k, m["cores"], m["cpu"], m["kernel"], m["steal, %"], m["load, middle"], m["load, most"], m["minutes"]))
+    out.append("\n" + ELSEWHERE)
+    return "\n".join(out), not (count["lost"] or missing or failed or not parts)
+
+
+if __name__ == "__main__":
+    do, words = (sys.argv + [""])[1], sys.argv[2:]
+    if do == "parts": print("programs=%s\nbuilds=%s" % tuple(map(json.dumps, parts(words))))
+    elif do == "lay" and len(words) > 2: lay(*words)
+    elif do == "play" and len(words) == 4 and words[0] in PLAYS: play(*words)
+    elif do == "build" and len(words) == 5 and words[0] in BUILDS: build(*words)
+    elif do == "table" and words: said, fine = table(words[0], words[1:]); print(said); sys.exit(not fine)
+    else: sys.exit(__doc__)

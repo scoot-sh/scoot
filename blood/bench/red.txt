@@ -191,6 +191,7 @@ verdict plants-parts-test.py: PLANTS=$IT/plants python3 plants-parts-test.py
 verdict plants-test.sh: QUICK=1 PLANTS=$IT/plants bash plants-test.sh
 verdict pretended-test.sh: ASK=$IT/pretended.sh bash pretended-test.sh
 verdict shipped-test.py: python3 shipped-test.py $IT
+verdict speed/github-test.py: python3 speed/github-test.py $IT
 verdict package/version.sh: bash package/version.sh $IT/label.sh
 verdict walks.sh: PATH=$IT:$BARE bash walks.sh scoot/grip_tests.blood
 verdict by-night.sh: PATH=$IT:$BARE bash by-night.sh 1 1 scoot-cursor
@@ -210,6 +211,7 @@ apart mutants: a list of survivors is what it is for
 apart compositor/kms-layout.sh: it runs none of our programs; with another number in drm.blood it is red
 # [measures]
 counts speed/all-speed.py
+counts speed/github.py
 counts speed/shots.py
 counts speed/app-cost.py
 counts wallpaper/bg-cost.sh
