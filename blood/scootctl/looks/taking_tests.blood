@@ -282,6 +282,15 @@ test "ps tells which programs are this user's" {
     assert in_table(table, "hx", 99) == [] && in_table("", "hx", 1) == []
 }
 
+test "what is fetched or drawn is made where nobody else gets in" {
+    provide { std.sys.Host } {
+        let folder = scratch("mode")?
+        let mode = std.sys.Fs.stat(folder)?.mode & 0o777
+        std.sys.Fs.remove_tree(folder)?
+        assert mode == 0o700
+    }
+}
+
 test "only this user's own editors are told to read their theme" {
     for (user, name, ours) in [(501u32, "hx", true), (501, ".hx-wrapped", true), (0, "hx", false), (502, "hx", false), (501, "hx-more", false), (501, "", false)] {
         assert Status { name: name.clone(), user }.belongs(501, "hx") == ours
