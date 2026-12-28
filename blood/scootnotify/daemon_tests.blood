@@ -706,3 +706,32 @@ test "another zone counts from the next turn on, and is asked for once in ten se
     }
 }
 
+test "the first notification finds quiet hours in the zone of this machine, whether it is quiet there or only in UTC" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(short(dir)?) } {
+                scootui.pretend.set_zone("${dir}/zone", 19_800)?
+                std.sys.Fs.write("${dir}/zone.go", b"")?
+                // It is 22:13 in UTC and 03:43 here. At the start, and in settings that are read later.
+                let (here, there) = ((180i64, 300i64, "dnd_from = '03:00'\ndnd_to = '05:00'\n"), (1320i64, 1380i64, "dnd_from = '22:00'\ndnd_to = '23:00'\n"))
+                for (hours, late, shown) in [(here.clone(), false, 0u64), (there.clone(), false, 1), (here, true, 0), (there, true, 1)] {
+                    let home = std.sync.Shared.new_mutex<zone.Zone>(provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TZ", ":${dir}/zone")?) } { zone.Zone.here() })
+                    std.sync.Shared.with_mutex<zone.Zone, ()>(home, { mut z => z.by.asks = scootui.pretend.late_reader() })
+                    defer std.sync.Shared.release_mutex(move home)
+                    provide { std.sys.Clock.Test, Zone.Here(home) } {
+                        dawn()
+                        let r = opened(if late { Config {} } else { Config { hours: .Some(Hours { from: hours.0, to: hours.1 }) } })?
+                        if late {
+                            std.sys.Fs.write("${dir}/notify.toml", std.bytes.of_str("look = false\n${hours.2}"))?
+                            r.h.config = "${dir}/notify.toml"
+                            assert r.ask("\"reload\"")?.starts_with("{\"type\":\"ok\"")
+                        }
+                        r.letters(1)?
+                        assert r.cards() == shown
+                        r.close()
+                    }
+                }
+            }
+        }?
+    }
+}

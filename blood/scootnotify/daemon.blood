@@ -11,15 +11,19 @@ pub struct Options {
 struct Stopped { code: u8, why: str }
 
 /// The zone of this machine; UTC if it cannot be told.
-pub layer Zone.Here(home: std.sync.Shared<std.sync.Mutex<zone.Zone>>): Zone needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+pub layer Zone.Here(home: std.sync.Shared<std.sync.Mutex<zone.Zone>>): Zone needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     fn offset(at: i64) -> i64 { std.sync.Shared.with_mutex<zone.Zone, i64>(home, { mut z => z.at(at).offset_secs.to_i64() }) }
     fn ask() { std.sync.Shared.with_mutex<zone.Zone, ()>(home, { mut z => z.ask() }) }
     fn heard() -> bool { std.sync.Shared.with_mutex<zone.Zone, bool>(home, { mut z => z.heard() }) }
+    fn wait(ms: u64) -> bool { std.sync.Shared.with_mutex<zone.Zone, bool>(home, { mut z => z.wait(ms) }) }
     fn fd() -> i32 { std.sync.Shared.with_mutex<zone.Zone, i32>(home, { mut z => z.by.fd() }) }
 }
 /// Whether the zone is another is asked in a turn, but no more often than this, in
 /// milliseconds: a process looks. At rest there is no turn.
 priv const ZONE_EVERY: u64 = 10_000
+/// For so long the first quiet hours wait for it, in milliseconds. It takes a few, or its disk
+/// does not answer.
+priv const ZONE_MS: u64 = 100
 
 /// What the loop waits for.
 @derive(Copy, Eq)
@@ -55,6 +59,8 @@ struct House {
     wall_at: Option<i64> = .None
     /// When the zone was last asked for; none at the start.
     zoned: Option<u64> = .None
+    /// The zone was heard once, or was waited for in vain.
+    knows: bool = false
     /// The cards on screen; none without a compositor.
     screen: Vec<Screen> = []
     /// The settings in force, their file, and where the look is.
@@ -158,9 +164,23 @@ fn House.new(move link: dbus.Link, move server: scootkit.control.Server, c: Conf
         h.write_ids()
     }
     h.wall = std.os.into_raw(scootkit.sys.timer() catch { _ => return stop(1, "no timer")? })
+    h.await_zone(c)
     h.s.follow(c, now())
     h.icons(c)
     h
+}
+
+/// Before quiet hours count for the first time: has the zone, unless that takes long. Else the
+/// notification that starts the daemon would come up in hours that are quiet. What else goes by
+/// the zone is corrected once it is heard.
+priv fn House.await_zone(mut h: House, c: Config) needs { std.sys.Clock, Zone } {
+    if h.knows || c.hours is .None { return }
+    if h.zoned is .None {
+        h.zoned = .Some(now().at)
+        Zone.ask()
+    }
+    let _ = Zone.wait(ZONE_MS)
+    h.knows = true
 }
 
 /// Hears whoever woke it.
@@ -172,6 +192,7 @@ fn House.take(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { std.sys.F
         Zone.ask()
     }
     if Zone.heard() {
+        h.knows = true
         h.s.quiet.moved()
         // The times on the cards and in the center.
         h.s.moved = true
@@ -594,6 +615,7 @@ priv fn House.reload(mut h: House, look: bool, t: Now) needs { std.sys.Clock, st
     if look && !c.look { d.notes.insert(0, "look = false in the config: the look layer is not applied") ?? () }
     for n in d.notes { warn("note: ${n}") }
     if !look {
+        h.await_zone(c)
         h.s.follow(c, t)
         h.icons(c)
         h.c = c.clone()
