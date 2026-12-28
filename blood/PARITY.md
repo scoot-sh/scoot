@@ -81,6 +81,8 @@ decoder ends that process alone, and its memory goes back with it. Restoring one
 processes together 100 to 590 ms of CPU, mostly under 260 (Rust 160 to 210) and 31 to 67 MB at most (Rust 39 to 43). It keeps the descriptor of each picture that is
 shown, which the fade to the next one and the copies for the lock and the panels are made from; Rust's closes it.
 The lock's clock follows a time zone that is changed while it is locked; Rust's stays in the one it began in (seen live, 3 of 3 each).
+Two monitors that go at the same moment each have their own windows again. Where the second goes a moment later, it takes along those that it took in, as Rust's does: the first is empty
+when it is back. That is open: it needs another record in `scoot-core`.
 Whoever still waits when `scootbg` is told to end hears that nothing was changed, or, of a picture that is already on some of the outputs, that it was stopped before that was to be seen
 everywhere; Rust's closes the connection without a word. This holds for the 16 connections that are kept; who still waits to be let in is cut off as with Rust's.
 The bar listens to the pointer though no module of its answers it, and hears of it only while it is over the bar.
