@@ -35,6 +35,7 @@ release, entries were dated.
 
 - fixed: give back the memory of frame pictures that are no longer so large ([#1446](https://github.com/scoot-sh/scoot/pull/1446))
 - performance: trace the order of functions anew ([#1449](https://github.com/scoot-sh/scoot/pull/1449))
+- fixed: lock before sleep with a locker that was put right while it was being tried ([#1454](https://github.com/scoot-sh/scoot/pull/1454))
 
 ### scoot,scoot-greet,scoot-look,scootbar,scootbg,scootctl,scootkit,scootlaunch,scootlock,scootnotify,scootpam,docs
 
@@ -79,6 +80,10 @@ release, entries were dated.
 ### scootlock,scootlaunch,scoot,scootkit,docs
 
 - fixed: lock even when the account lookup hangs ([#1432](https://github.com/scoot-sh/scoot/pull/1432))
+
+### scootnotify
+
+- performance: lay the time zone's functions beside what runs at the start ([#1453](https://github.com/scoot-sh/scoot/pull/1453))
 
 ### scootnotify,scootbar,scootbg,scootlaunch,scootlock,scootgreet,scootkit,scoot-zone,nix,ci
 
