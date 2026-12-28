@@ -141,7 +141,7 @@ jobs:
           # Free for public repos; the arch the maintainer's Asahi M2 and
           # the aarch64 dev VM actually install on, so prebuilt binaries
           # matter most here. Same packages, same `--version` lines, same
-          # scootbar link/closure/override checks: all arch-independent
+          # scootbar link/closure checks: all arch-independent
           # properties of the packaged artifact.
           - runner: ubuntu-24.04-arm
             system: aarch64-linux
@@ -170,8 +170,16 @@ jobs:
         with:
           name: scoot-sh
 
-      - name: nix build the compositor package, scootbg, and run the packaged binaries
+      # Blood's compiler runs in bubblewrap, which Ubuntu 24.04 refuses.
+      - name: Allow unprivileged user namespaces
         run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
+      - name: nix build every program, and run the packaged binaries
+        run: |
+          nix build .#scoot-blood-all --out-link result-all --print-out-paths
           nix build .#scoot --out-link result-scoot --print-out-paths
           nix build .#scootbg --out-link result-scootbg --print-out-paths
           ./result-scoot/bin/scoot --version
@@ -185,8 +193,11 @@ jobs:
           # is pinned here.
           ver=$(scripts/workspace-version)
           ./result-scoot/bin/scoot --version | grep -qF "scoot $ver (ipc protocol "
-          # The packaged single build links no libgbm (the scanout tier
-          # reaches it at run time through the in-tree stub). Probe the
+          for name in scootlaunch scootlock scootnotify scootgreet; do
+            "./result-all/bin/$name" --version | grep -F "$name $ver"
+          done
+          # scoot links no libgbm: it opens it at run time, for a --tty
+          # session on a GPU. Probe the
           # real compositor behind the `makeBinaryWrapper` PATH wrapper:
           # `wrapProgram` renames it to `.scoot-wrapped` and leaves a small
           # ELF wrapper at `bin/scoot`, so `strings bin/scoot` sees only
@@ -195,14 +206,7 @@ jobs:
           # against the wrapped binary, falling back to `bin/scoot` if the
           # wrapper ever goes away. (`--version` above keeps exercising
           # the wrapper itself: it is the shipped entry point.)
-          # (`strings`, not `nm`: this binary is stripped (`nm: no
-          # symbols`), and the stub's symbols are static, not dynamic (so
-          # `nm -D` shows no `gbm_*` either) -- but the stub's
-          # `dlopen("libgbm.so.1")` soname literal lives in rodata and
-          # survives the strip. Its presence in the wrapped binary proves
-          # the stub is linked in (build.rs compiles it exactly when the
-          # `gpu-scanout` feature is on, so the literal also proves the
-          # tier rode along).
+          # (`strings`: the binary is stripped, and the name it opens is text.)
           # `readelf` matches are scoped to NEEDED: the RUNPATH carries
           # mesa-libgbm's lib dir on purpose (the third check below), and a
           # bare match would trip on that path while needing nothing.)
@@ -215,18 +219,16 @@ jobs:
             exit 1
           fi
           if ! strings "$scootbin" | grep -qF 'libgbm.so.1'; then
-            echo "::error title=packaged scoot lost its libgbm stub::the scanout tier reaches libgbm through the in-tree stub's dlopen; without that literal the tier could never load."
+            echo "::error title=packaged scoot no longer opens libgbm::a --tty session on a GPU opens libgbm.so.1 by that name."
             exit 1
           fi
           # ...and the RUNPATH has to name a dir holding libgbm.so.1, or
           # that dlopen resolves nothing on a Nix host: nothing links libgbm
           # (the two checks above are what keep it that way), so
-          # `fixupPhase`'s `patchelf --shrink-rpath` drops the buildInput's
-          # dir unless `postFixup` puts it back, and NixOS has no ld.so
+          # postFixup in nix/blood-apps.nix adds its dir: NixOS has no ld.so
           # cache and no libgbm under /run/opengl-driver/lib to fall back
-          # on. Shipped that way from the tier landing through v0.6.22, the
-          # last release without this check: every `--tty` session on a GPU
-          # box quietly took the CPU tier (`reason=no-gbm`). Resolve the
+          # on. Without it every `--tty` session on a GPU box quietly draws
+          # on the CPU (`reason=no-gbm`), as up to v0.6.22. Resolve the
           # soname the way the loader would rather than grepping for a
           # store path.
           if ! readelf -d "$scootbin" | grep -E 'RUNPATH|RPATH' \
@@ -244,32 +246,20 @@ jobs:
             fi
           done
           if [ "$found" != yes ]; then
-            echo "::error title=packaged scoot cannot reach libgbm::no RUNPATH entry holds libgbm.so.1, so the scanout tier's dlopen fails and every --tty session falls back to the cpu renderer. See the postFixup patchelf --add-rpath in flake.nix."
+            echo "::error title=packaged scoot cannot reach libgbm::no RUNPATH entry holds libgbm.so.1, so every --tty session falls back to the cpu renderer. See the postFixup patchelf --add-rpath in nix/blood-apps.nix."
             exit 1
           fi
-          echo "ok: packaged scoot references no libgbm, carries the run-time stub, and can reach libgbm.so.1 through its RUNPATH"
+          echo "ok: packaged scoot links no libgbm, opens it by name, and can reach libgbm.so.1 through its RUNPATH"
           ./result-scootbg/bin/scootbg --version | grep -qF "scootbg $ver (protocol "
 
-      # Blood's compiler runs in bubblewrap, which Ubuntu 24.04 refuses.
-      - name: Allow unprivileged user namespaces
+      # Those in Rust, for whoever has `programs.scoot.blood.enable = false`.
+      - name: nix build the programs in Rust
         run: |
-          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
-      # What the flake's modules install (nix/modules/blood.nix), so that
-      # nobody who updates builds it. `default` is one of them.
-      - name: nix build the programs in Blood, and run them
-        run: |
-          nix build .#scoot-blood-all --out-link result-blood --print-out-paths
-          for name in $(nix eval --raw ".#packages.${{ matrix.system }}" --apply 'p: toString (builtins.filter (n: builtins.match ".*-blood" n != null) (builtins.attrNames p))'); do
+          for name in $(nix eval --raw ".#packages.${{ matrix.system }}" --apply 'p: toString (builtins.filter (n: builtins.match ".*-rust" n != null) (builtins.attrNames p))'); do
             nix build ".#$name" --no-link --print-out-paths
           done
-          ver=$(scripts/workspace-version)
-          ./result-blood/bin/scoot --version | grep -F "scoot $ver"
-          ./result-blood/bin/scootbar --version | grep -F "scootbar $ver"
-          ./result-blood/bin/scootlock --version | grep -F "scootlock $ver"
 
-      - name: nix build .#scootbar .#scootbar-demo, what it links, its closure, a feature override
+      - name: nix build .#scootbar .#scootbar-demo, what it links, its closure
         run: |
           nix build .#scootbar --out-link result-scootbar --print-out-paths
           nix build .#scootbar-demo --out-link result-scootbar-demo --print-out-paths
@@ -282,23 +272,18 @@ jobs:
           bin=result-scootbar/bin/scootbar
           echo "binary: $(stat -L -c %s "$bin") bytes (stripped)"
           ldd "$bin"
-          extra=$(ldd "$bin" | awk '{ print $1 }' | grep -vE '^(linux-vdso|libc\.so|libm\.so|libgcc_s\.so|/)' || true)
+          extra=$(readelf -d "$bin" | grep NEEDED | grep -oP '(?<=\[).*(?=\])' | grep -vxE 'libc\.so\.6|libm\.so\.6|libxkbcommon\.so\.0' || true)
           if [ -n "$extra" ]; then
-            echo "::error title=packaged scootbar links a library beyond std's::$(echo "$extra" | tr '\n' ' ')"
+            echo "::error title=packaged scootbar links a library beyond libc and libxkbcommon::$(echo "$extra" | tr '\n' ' ')"
             exit 1
           fi
-          echo "ok: links only what std links"
+          echo "ok: links only libc and libxkbcommon"
           nix path-info --recursive --closure-size --human-readable ./result-scootbar
           if nix path-info --recursive ./result-scootbar | grep -iE 'font'; then
             echo "::error title=a font is in scootbar's closure::the bare package takes its font from --font; only scootbar-demo carries one"
             exit 1
           fi
           echo "ok: no font in scootbar's closure"
-          # A Nix expression: its ${...} is Nix's interpolation, not the shell's.
-          # shellcheck disable=SC2016
-          nix build --impure --out-link result-scootbar-no-modules --print-out-paths --expr \
-            '(builtins.getFlake (toString ./.)).packages.${builtins.currentSystem}.scootbar.override { buildNoDefaultFeatures = true; }'
-          ./result-scootbar-no-modules/bin/scootbar --help | grep -F 'built with no modules'
 
   # Publish the flake to FlakeHub once both arch builds pushed their
   # binaries to Cachix, so a published flake version always has its

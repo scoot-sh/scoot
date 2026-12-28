@@ -7,9 +7,9 @@ How the programs in Blood are built, named, installed and checked. Packages for 
 | | Where |
 |---|---|
 | A true version, made at build time from `VERSION`, the tag and the commit | `label.sh`, `scootkit/version.blood` |
-| One package for each of the nine programs, and all under one roof; on a Mac only the client ("On a Mac", below) | `nix/blood-apps.nix`: `.#scoot-blood`, `.#scootbar-blood` and so on, `.#scoot-blood-all` |
-| The same names in the overlay and the flake's apps | `nix run .#scoot-blood -- --headless -- foot` |
-| The switch, on by default, for NixOS and home-manager; off takes the Rust programs | `programs.scoot.blood.enable`, `nix/modules/blood.nix`; test: `nix/blood-tests.nix` |
+| One package for each of the nine programs, and all under one roof; on a Mac only the client and `scoot-look` ("On a Mac", below) | `nix/blood-apps.nix`: `.#scoot`, `.#scootbar` and so on, `.#scoot-blood-all`; `.#scoot-blood` and so on are the same under their first names |
+| The same names in the overlay and the flake's apps | `nix run .#scoot -- --headless -- foot` |
+| The switch, on by default, for NixOS and home-manager; off takes the Rust programs (`.#scoot-rust` and so on) and warns | `programs.scoot.blood.enable`, `nix/modules/blood.nix`; test: `nix/blood-tests.nix` |
 | A login in a machine of its own | `nix/blood-vm-test.nix` |
 | CI ("CI", below) and its shell | `.github/workflows/ci.yml`, `.github/workflows/blood-nightly.yml`, `nix develop .#blood-ci` |
 | The compiler, with only the parts of clang that it calls | `nix/blood.nix` |
@@ -30,9 +30,11 @@ Run it:
 
 ## On a Mac
 
-`.#scoot-blood` is there too, and is what the flake installs on aarch64-darwin: the client. `scoot msg`, `scoot look` and the
+`.#scoot` is there too, and is what the flake installs on aarch64-darwin: the client. `scoot msg`, `scoot look` and the
 help are the same code as on Linux; the compositor and `record` say that they run only there, as Rust's do. It needs macOS 15,
 as all that Blood 0.0.24 builds there, and Rust's 14. It links with Apple's libSystem alone and holds no path of Nix but its licenses.
+`.#scoot-look` is there for home-manager, which renders looks with it.
+
 
 What only Linux has stands behind `std.os.target() is .Linux`, written out in each place: only by that the compiler leaves it out.
 It is built for size (`optOnMac` in `nix/blood-apps.nix`): it waits for the socket and for files, not for its own code. And its

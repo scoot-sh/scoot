@@ -48,7 +48,7 @@ node scripts/check-assets.mjs
                   # the assets/ provenance gate CI runs
 
 # Parity with the real validator (CI runs this):
-nix build ..#scoot-look-blood
+nix build ..#scoot-look
 SCOOT_LOOK_BIN=$PWD/result/bin/scoot-look pnpm parity
 ```
 
@@ -519,7 +519,7 @@ port against that JSON; `pnpm parity` re-runs the binary so a stale
 fixture fails in CI. After changing the generator, rewrite them:
 
 ```sh
-nix build ..#scoot-look-blood
+nix build ..#scoot-look
 SCOOT_LOOK_BIN=$PWD/result/bin/scoot-look node scripts/from-image-fixtures.mjs
 ```
 
@@ -641,7 +641,7 @@ look is invalid) and takes scoot's own default-desktop screenshot with it
 applied, `OUTDIR/NAME-desktop.png`, to compare with the lab's
 `OUTDIR/lab-desktop.png`. `BIN` is the directory holding `scoot`,
 `scoot-look`, `scootbg`, `scootbar`, `scootnotify` and `scootlaunch`
-(from `nix build ..#scoot-blood` and the others, their `bin` folders
+(from `nix build ..#scoot` and the others, their `bin` folders
 linked into one). It
 also needs `python3`, `foot`, `busctl` and `dbus-daemon` on `PATH`;
 `devenv shell` has them all.

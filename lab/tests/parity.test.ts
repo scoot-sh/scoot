@@ -1,6 +1,6 @@
 // The drift guard: the lab's verdict on a look must be the real
 // `scoot-look validate` verdict. Runs only when SCOOT_LOOK_BIN names the
-// binary (`nix build .#scoot-look-blood`); SCOOT_LOOK_REQUIRE=1 turns a missing
+// binary (`nix build .#scoot-look`); SCOOT_LOOK_REQUIRE=1 turns a missing
 // binary into a failure, which is how CI runs it (`pnpm parity`).
 //
 // It also re-runs `scoot-look from-pixels` over the `--from-image` pixel maps
@@ -134,7 +134,7 @@ const enabled = !!BIN && existsSync(BIN)
 
 describe("parity with scoot-look validate", () => {
   if (!enabled) {
-    it.skipIf(!REQUIRE)("needs SCOOT_LOOK_BIN (nix build .#scoot-look-blood)", () => {
+    it.skipIf(!REQUIRE)("needs SCOOT_LOOK_BIN (nix build .#scoot-look)", () => {
       expect.fail(`SCOOT_LOOK_REQUIRE=1 but SCOOT_LOOK_BIN (${BIN ?? "unset"}) is not a file`)
     })
     return

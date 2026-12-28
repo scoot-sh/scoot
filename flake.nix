@@ -65,27 +65,27 @@
       forEach = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
       # The repository's one version (docs/versioning.md).
       repoVersion = nixpkgs.lib.trim (builtins.readFile ./VERSION);
-      # scoot and its apps in Blood, with the version of the Rust ones.
+      # scoot and its apps, built from blood/.
       bloodApps =
         pkgs:
         pkgs.callPackage ./nix/blood-apps.nix {
           version = repoVersion;
         };
       # What the module wrappers below fill the `package` options from: this
-      # flake's programs in Blood where it has them, and its Rust builds for
-      # the rest, or for all with `programs.scoot.blood.enable = false`.
+      # flake's programs, or its Rust builds with
+      # `programs.scoot.blood.enable = false`.
       builtFor =
         { pkgs, config }:
         let
           built = self.packages.${pkgs.stdenv.hostPlatform.system} or { };
-          blood = nixpkgs.lib.filterAttrs (_: p: p != null) (
-            nixpkgs.lib.mapAttrs (name: _: built."${name}-blood" or null) built
+          rust = nixpkgs.lib.filterAttrs (_: p: p != null) (
+            nixpkgs.lib.mapAttrs (name: _: built."${name}-rust" or null) built
           );
         in
         if config.programs.scoot.blood.enable or true then
-          built // blood
+          built
         else
-          built // nixpkgs.lib.optionalAttrs (built ? scoot) { default = built.scoot; };
+          built // rust // nixpkgs.lib.optionalAttrs (built ? scoot-rust) { default = built.scoot-rust; };
       # The Linux `meta.description` below reads the compositor crate's own
       # metadata (same `readFile`/`fromTOML` shape as `version`), and the
       # client's reads its crate's the same way, so no description can drift
@@ -761,13 +761,22 @@
           # minimal Nix package and no `-xwayland` suffixed packages: the
           # single `scoot` carries XWayland compiled in with the binary on
           # `PATH` via the wrapper above.
+          blood = (bloodApps pkgs).packages;
         in
         {
-          # Written in Blood; `scoot` is the one in Rust. On Linux the
-          # compositor, on Darwin the client-only build (`scoot msg` drives a
-          # compositor elsewhere).
-          default = (bloodApps pkgs).packages.scoot;
-          inherit scoot scoot-look;
+          # On Linux the compositor, on Darwin the client-only build (`scoot
+          # msg` drives a compositor elsewhere).
+          default = blood.scoot;
+        }
+        # The programs, written in Blood (nix/blood-apps.nix, blood/PACKAGE.md),
+        # each with its name before they were the default ones beside it:
+        # `scoot-blood` is `scoot`. On Darwin scoot and scoot-look alone.
+        // blood
+        // pkgs.lib.mapAttrs' (name: pkgs.lib.nameValuePair "${name}-blood") blood
+        # Those written in Rust before, for one more release.
+        // {
+          scoot-rust = scoot;
+          scoot-look-rust = scoot-look;
         }
         // pkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
           # The docs site (site/, nix/docs-site.nix): Astro Starlight over
@@ -798,15 +807,13 @@
             };
         }
         // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-          inherit
-            scootbg
-            scootbar
-            scootlaunch
-            scootnotify
-            scootlock
-            scootgreet
-            scoot-globalshortcuts-portal
-            ;
+          scootbg-rust = scootbg;
+          scootbar-rust = scootbar;
+          scootlaunch-rust = scootlaunch;
+          scootnotify-rust = scootnotify;
+          scootlock-rust = scootlock;
+          scootgreet-rust = scootgreet;
+          scoot-globalshortcuts-portal-rust = scoot-globalshortcuts-portal;
           # The desktop profile's default cursor theme (Mocu white plus
           # Mocu-Black), built from the vendored SVGs scoot also draws
           # as its built-in cursors (see nix/mocu-cursor-theme.nix).
@@ -815,27 +822,23 @@
           # `nix run .#scootbar-demo` shows a clock on a box with no font
           # where the bar looks; a separate output so `scootbar` never
           # carries one (see nix/scootbar-demo.nix).
-          scootbar-demo = pkgs.callPackage ./nix/scootbar-demo.nix { inherit scootbar; };
+          scootbar-demo = pkgs.callPackage ./nix/scootbar-demo.nix { inherit (blood) scootbar; };
           # `nix run .#promo`: the promo screenshots and clips, shot in a
           # NixOS VM (see nix/promo.nix).
           promo = pkgs.callPackage ./nix/promo.nix {
             binaries = [
-              scoot
-              scoot-look
-              scootbg
-              scootbar
-              scootnotify
-              scootlaunch
-              scootlock
+              blood.scoot
+              blood.scoot-look
+              blood.scootbg
+              blood.scootbar
+              blood.scootnotify
+              blood.scootlaunch
+              blood.scootlock
             ];
           };
-          # The programs written in Blood: every one under one roof here, and
-          # each by itself below, as `scoot-blood`, `scootbar-blood` and so on
-          # (nix/blood-apps.nix, blood/PACKAGE.md).
+          # Every program under one roof.
           scoot-blood-all = (bloodApps pkgs).all;
         }
-        # On Darwin this is `scoot-blood` alone.
-        // pkgs.lib.mapAttrs' (name: pkgs.lib.nameValuePair "${name}-blood") (bloodApps pkgs).packages
       );
 
       # So `nix run . -- --headless -- foot` and `nix run . -- msg windows`
@@ -1030,8 +1033,7 @@
           "scootgreet"
           "scoot-globalshortcuts-portal"
         ]) built
-        # `pkgs.scoot-blood` and so on: the same programs written in Blood,
-        # which take the place of none of the above (blood/PACKAGE.md).
+        # `pkgs.scoot-blood` and so on: the names these programs had before.
         // nixpkgs.lib.filterAttrs (name: _: nixpkgs.lib.hasSuffix "-blood" name) built
         # The add-on looks (addons/looks/, nix/look-addon.nix): looks whose
         # wallpaper is not free, outside scoot's own catalog. Built from the
@@ -1353,7 +1355,7 @@
         // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
           # The client in Blood against the one in Rust (nix/scoot-client-check.nix).
           scoot-client = pkgs.callPackage ./nix/scoot-client-check.nix {
-            rust = self.packages.aarch64-darwin.scoot;
+            rust = self.packages.aarch64-darwin.scoot-rust;
             blood = self.packages.aarch64-darwin.scoot-blood;
           };
         }

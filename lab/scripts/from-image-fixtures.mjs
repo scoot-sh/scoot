@@ -5,7 +5,7 @@
 // against these; tests/parity.test.ts re-runs the binary over the same pixel
 // maps in CI, so a fixture that drifts from the program fails there.
 //
-//   nix build ..#scoot-look-blood
+//   nix build ..#scoot-look
 //   SCOOT_LOOK_BIN=$PWD/result/bin/scoot-look node scripts/from-image-fixtures.mjs
 //
 // The synthetic pixel maps are written here too (deterministic); the real
@@ -24,7 +24,7 @@ import { CASES, SYNTHETIC } from "../tests/from-image-cases.ts"
 const DIR = fileURLToPath(new URL("../tests/fixtures/from-image/", import.meta.url))
 const BIN = process.env.SCOOT_LOOK_BIN
 if (!BIN || !existsSync(BIN)) {
-  console.error("set SCOOT_LOOK_BIN to a built scoot-look (nix build .#scoot-look-blood)")
+  console.error("set SCOOT_LOOK_BIN to a built scoot-look (nix build .#scoot-look)")
   process.exit(2)
 }
 

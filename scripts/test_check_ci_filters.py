@@ -1902,7 +1902,7 @@ class NixFlakeOnlyTest(unittest.TestCase):
                     code = BloodJobsTest.OWN.sub("", code)
                 if name == "lab":
                     # the program its parity check asks: nix/blood*.nix run it
-                    code = code.replace(" .#scoot-look-blood", "")
+                    code = code.replace(" .#scoot-look", "")
                 self.assertNotRegex(code, r"\bnix (eval|run|repl)\b")
                 for attr in re.findall(r"(?<![\w])\.#([\w.-]+)", code):
                     self.assertEqual(attr, "docs-site")
@@ -2016,7 +2016,7 @@ class BloodJobsTest(unittest.TestCase):
     paths open, builds nothing else, is waited for by ci-ok (but for the audit, which
     only informs), and what they download is all that is kept."""
     JOBS = {"blood": "blood", "bloodtest-audit": "blood", "blood-packages": "blood-ship", "blood-distro": "blood-ship"}
-    OWN = re.compile(r"\.#(scoot-blood|blood-ci|legacyPackages\.(x86_64-linux\.scoot-blood-vm|"
+    OWN = re.compile(r"\.#(scoot|blood-ci|legacyPackages\.(x86_64-linux\.scoot-blood-vm|"
                      r"\$\(uname -m\)-linux\.scoot-blood-distro\.\$DEB))(?![\w-])")
 
     def test_each_has_its_gate_and_builds_only_blood(self):

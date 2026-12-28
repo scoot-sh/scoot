@@ -76,8 +76,8 @@ pkgs.testers.runNixOSTest {
   name = "scoot-vt-switch";
   globalTimeout = 1200;
   nodes = {
-    rust = machine mine.scoot;
-    blood = machine mine.scoot-blood;
+    rust = machine mine.scoot-rust;
+    blood = machine mine.scoot;
   };
   testScript = ''
     import hashlib

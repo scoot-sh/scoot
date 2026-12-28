@@ -1,9 +1,8 @@
-# scoot and its apps, built from `blood/`: beside the Rust packages, never in
-# their place. Everything is one derivation with an output for each program: the
+# scoot and its apps, built from `blood/`. Everything is one derivation with an output for each program: the
 # programs share most of their code, so one build compiles it once (a package on
 # its own would compile scootkit ten times), and an install still fetches only
-# the program it asks for. On macOS there is one program: scoot, which is only the
-# client there. See blood/PACKAGE.md.
+# the program it asks for. On macOS there are two: scoot, which is only the client
+# there, and scoot-look. See blood/PACKAGE.md.
 {
   lib,
   stdenv,
@@ -48,7 +47,7 @@ let
 
   # The program, its entry, and what else its output holds. One table: the
   # outputs, the build, the install and the flake's names all follow it.
-  programs = lib.filterAttrs (name: _: isLinux || name == "scoot") {
+  programs = lib.filterAttrs (_: p: isLinux || p ? optOnMac) {
     scoot = {
       entry = "scoot.main";
       # The client alone waits for the socket and for files, not for its own code.
@@ -110,6 +109,8 @@ let
     scootlook = {
       entry = "scoot_look.main";
       binary = "scoot-look";
+      # Home-manager renders looks with it on a Mac too.
+      optOnMac = "s";
       description = "The look format tool";
     };
     scootportal = {

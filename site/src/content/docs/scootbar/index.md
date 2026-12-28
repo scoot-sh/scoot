@@ -46,7 +46,7 @@ programs.scootbar = {
 |---|---|---|---|---|
 | `enable` | bool | `false` | — | Installs the bar, writes its config and (unless `systemd.enable` is off) runs it. |
 | `package` | package or null | the flake's `scootbar` | — | The bar. Null with `enable` is refused, by name. |
-| `features` | list or null | `null` (defaults) | rebuild | The modules as Cargo features, **exactly** the ones listed (`[ ]` is a bar with no modules and no font). Null keeps `package` as it is. For the Rust bar only: the one in Blood has them all. |
+| `features` | list or null | `null` (defaults) | rebuild | For the bar in [Rust](../../reference/nix/#blood-or-rust) only: the modules it is built with, **exactly** the ones listed. The flake's `scootbar` has every module, so a list changes nothing there. |
 | `settings` | attrset | `{ }` | restart (unit) / `scootbar msg reload` by hand | Free-form: rendered as TOML to the bar's config, so a new option never needs a module change first. |
 | `systemd.enable` | bool | `true` | — | The user service. Off: start `scootbar daemon` from your compositor's autostart instead (one route per program — both starts two daemons, and the second refuses). |
 

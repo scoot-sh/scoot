@@ -17,8 +17,10 @@ Packages (`packages.<system>.*` on `x86_64-linux`):
 | `scootbg` | the wallpaper daemon (Linux only) | `[wallpaper]` without the desktop profile |
 | `scootbar` | the status bar, no font in its closure (Linux only) | the bar with your own fonts |
 | `scootbar-demo` | the bar with a bundled font as its default | trying the bar on a box with no fonts |
-| `default` | `scoot-blood`, what the modules install; client-only on macOS | `nix run` without choosing |
-| `scoot-blood`, `scootbar-blood` and so on | each program as written in [Blood](https://github.com/anomalyco/blood) (on macOS only `scoot-blood`, client-only) | one of them by itself |
+| `scootlaunch`, `scootnotify`, `scootlock`, `scootgreet`, `scoot-globalshortcuts-portal` | the launcher, the notification daemon, the lock screen, the login screen and the shortcuts portal (Linux only) | one of them by itself |
+| `default` | `scoot`; client-only on macOS | `nix run` without choosing |
+| `scoot-blood`, `scootbar-blood` and so on | the same packages under the names they had in 0.10 | an older config that names them |
+| `scoot-rust`, `scootbar-rust` and so on | the programs as they were written in Rust, for the last time | only if one in Blood doesn't work for you |
 
 The CPU-only [minimal build](./builds.md#the-smallest-build-cpu-only)
 has no Nix package.
@@ -40,18 +42,20 @@ bar.
 
 ## Blood or Rust
 
-scoot and its apps exist twice, in [Blood](https://github.com/anomalyco/blood)
-and in Rust, with the same settings, commands and key bindings. On Linux the
-modules and `nix run` take the ones in Blood. To go back to Rust:
+scoot and its apps are written in [Blood](https://github.com/anomalyco/blood).
+This release has them in Rust too, for the last time, with the same settings,
+commands and key bindings. To go back to Rust:
 
 ```nix title="configuration.nix and home.nix"
 programs.scoot.blood.enable = false;
 ```
 
-NixOS and home-manager each have the switch, so set both. A `package` you set
+NixOS and home-manager each have the switch, so set both. Each warns when it is
+off: the next release refuses it. If you need it, please
+[say why](https://github.com/scoot-sh/scoot/issues). A `package` you set
 yourself is kept. The programs in Blood have every module and feature built
-in, so the `features` lists count only for the Rust ones. The packages named `scoot`, `scootbar` and so on, the
-overlay's too, are the Rust ones. The [downloads](./releases.md) are the ones
+in, so the `features` lists count only for the Rust ones, and
+`pkgs.scootbar.override` takes no `buildFeatures`. The [downloads](./releases.md) are the ones
 in Blood in every release after v0.9.0.
 
 What differs with the ones in Blood:
@@ -81,8 +85,8 @@ nixpkgs.overlays = [ inputs.scoot.overlays.default ];
 ```
 
 They are the flake's own builds, not rebuilt against your nixpkgs, so
-they come from the binary cache. The modules install the programs in
-Blood with or without it. On macOS it adds only `scoot-look` and the client-only `scoot` and `scoot-blood`. It never adds `scootbar-demo`.
+they come from the binary cache. On macOS it adds only `scoot-look` and
+the client-only `scoot`. It never adds `scootbar-demo`.
 
 On every platform it also adds `pkgs.scoot-look-evergreen`, an
 [add-on look](../scoot/theming.md#add-on-looks). That one is built from
@@ -103,9 +107,9 @@ dependency tree.
 ## macOS: client only
 
 On macOS, `scoot` is client-only: `scoot msg` drives a compositor
-running on Linux. The default package is `scoot-blood`, which needs
-macOS 15 on Apple silicon. On macOS 14, use the Rust build: the package
-`scoot`, or `programs.scoot.blood.enable = false` in the module. The home-manager module manages the config file on
+running on Linux. It needs
+macOS 15 on Apple silicon, and so does `scoot-look`. On macOS 14, use the
+Rust build: the package `scoot-rust`, or `programs.scoot.blood.enable = false` in the module. The home-manager module manages the config file on
 any system, so a config edited on a Mac can deploy to a Linux box.
 `scoot-look` builds on macOS too. `scootbg` and `scootbar` are
 Linux-only; on macOS a `[wallpaper]` section is written as is and

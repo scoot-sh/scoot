@@ -3005,7 +3005,7 @@ jobs:
           fi
 
       - name: Build scoot-look (the parity check's reference)
-        run: nix build --out-link "$RUNNER_TEMP/scoot-look" .#scoot-look-blood
+        run: nix build --out-link "$RUNNER_TEMP/scoot-look" .#scoot-look
 
       # The provenance gate for lab/assets/: every file listed and every
       # entry present, sha256 and size match, license on the allow-list
@@ -4633,7 +4633,7 @@ jobs:
         env:
           SEED: ${{ github.run_number }}
         run: |
-          scoot=$(nix build --no-link --print-out-paths .#scoot-blood)/bin/scoot
+          scoot=$(nix build --no-link --print-out-paths .#scoot)/bin/scoot
           python3 blood/bench/compositor/number-storm.py "$scoot" --seconds 45 --seed "${SEED}000"
           python3 blood/bench/compositor/request-storm.py "$scoot" --seconds 45 --seed "${SEED}000"
           python3 blood/bench/compositor/far-hostile.py "$scoot"

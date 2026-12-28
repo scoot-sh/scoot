@@ -441,10 +441,12 @@ let
   } { enable = true; };
   noFont = evalHomeStylix { } {
     enable = true;
+    package = recorder;
     features = [ ];
   };
   noFontPlain = evalHome {
     enable = true;
+    package = recorder;
     features = [ ];
   };
   recorded = evalHome {
@@ -478,15 +480,22 @@ let
 
   # The desktop profile's own render: the case the real binary must accept
   # in every documented state (the bell, notifications off, and a reduced
-  # `features` build). `evalHomeCataloged` supplies the profile stub.
+  # `features` list). `evalHomeCataloged` supplies the profile stub.
   profile = evalHomeCataloged { } { enable = true; };
   profileNoNotif = evalHomeCataloged { notifications = false; } { enable = true; };
   profileFeatures = evalHomeCataloged { } {
     enable = true;
+    package = recorder;
     features = [
       "clock"
       "workspaces"
     ];
+  };
+
+  # The flake's bar has every module built in, so it takes any list.
+  profileEveryFeature = evalHomeCataloged { } {
+    enable = true;
+    features = [ "clock" ];
   };
 
   # Rendered files the real binary reads: every configuration that
@@ -519,35 +528,19 @@ let
       }).config.programs.scootbar.configFile;
     nixos = os.config.programs.scootbar.configFile;
   };
-  # The profile's rendered file, paired with the package that build
-  # configured (the reduced `features` case must be checked by the reduced
-  # binary, not the full one, or an unfiltered entry would pass).
-  profileRuns = {
-    profile-bell = {
-      file = profile.config.programs.scootbar.configFile;
-      bar = profile.config.programs.scootbar.finalPackage;
-    };
-    profile-no-notifications = {
-      file = profileNoNotif.config.programs.scootbar.configFile;
-      bar = profileNoNotif.config.programs.scootbar.finalPackage;
-    };
-    profile-features = {
-      file = profileFeatures.config.programs.scootbar.configFile;
-      bar = profileFeatures.config.programs.scootbar.finalPackage;
-    };
-    profile-power-user = {
-      file = profilePowerUser.config.programs.scootbar.configFile;
-      bar = profilePowerUser.config.programs.scootbar.finalPackage;
-    };
-    profile-power-rows = {
-      file = profilePowerRows.config.programs.scootbar.configFile;
-      bar = profilePowerRows.config.programs.scootbar.finalPackage;
-    };
+  # The profile's rendered files.
+  profileRuns = lib.mapAttrs (_: e: e.config.programs.scootbar.configFile) {
+    profile-bell = profile;
+    profile-no-notifications = profileNoNotif;
+    profile-features = profileFeatures;
+    profile-power-user = profilePowerUser;
+    profile-power-rows = profilePowerRows;
   };
   # The power menu: a build with the module but no popups (its click
   # opens one), and a user's own keys over the profile's.
   profilePowerNoPopup = evalHomeCataloged { } {
     enable = true;
+    package = recorder;
     features = [
       "clock"
       "power"
@@ -792,6 +785,9 @@ let
           "workspaces"
         ];
       };
+    "a package with every feature takes any list, and all of the layout stays" =
+      profileEveryFeature.config.programs.scootbar.finalPackage == scootbar
+      && settingsOf profileEveryFeature == settingsOf profile;
     "features null leaves the package untouched" =
       plain.config.programs.scootbar.finalPackage == scootbar;
     "features with a package that has no .override is refused by name" =
@@ -873,7 +869,7 @@ runCommand "scootbar-modules"
     passAsFile = [ "expectations" ];
     inherit unknownKey;
     profileRuns = lib.concatStringsSep " " (
-      lib.mapAttrsToList (name: run: "${name}=${run.file}|${run.bar}") profileRuns
+      lib.mapAttrsToList (name: file: "${name}=${file}") profileRuns
     );
     # The bar-only layers whose fragments the pins below read: each build
     # runs the real `scoot-look` over the synthesized Stylix reads.
@@ -969,14 +965,13 @@ runCommand "scootbar-modules"
       fi
       echo "scootbar accepted: $name"
     done
-    # The profile render, checked by the binary that build configured: a
-    # filtered layout must be accepted with `desktop.notifications.enable
-    # = false` and with a reduced `features` build, where an unfiltered
-    # entry would be refused at start.
+    # The profile render: a filtered layout must be accepted with
+    # `desktop.notifications.enable = false` and with a short `features`
+    # list.
     for pair in $profileRuns; do
-      name=''${pair%%=*}; rest=''${pair#*=}; file=''${rest%%|*}; bar=''${rest#*|}
+      name=''${pair%%=*}; file=''${pair#*=}
       status=0
-      got=$("$bar/bin/scootbar" daemon --check --config "$file" 2>$TMPDIR/err) || status=$?
+      got=$($scootbar/bin/scootbar daemon --check --config "$file" 2>$TMPDIR/err) || status=$?
       # Notes about modules this sandbox cannot have (no sound server, no
       # battery, no scoot socket) are expected; a refusal is not.
       if [ "$status" != 0 ] || [ "$got" != ok ]; then
@@ -987,7 +982,7 @@ runCommand "scootbar-modules"
     [ -z "$(ls -A "$XDG_RUNTIME_DIR")" ] || { echo "--check left files in the runtime dir:"; ls -A "$XDG_RUNTIME_DIR"; exit 1; }
     status=0
     $scootbar/bin/scootbar daemon --check --config "$unknownKey" 2>$TMPDIR/err || status=$?
-    if [ "$status" != 1 ] || ! grep -q "unknown field .backgroun." $TMPDIR/err; then
+    if [ "$status" != 1 ] || ! grep -q "'colors.backgroun'.*no such setting" $TMPDIR/err; then
       echo "control failed: the unknown key was not refused (exit $status):"; cat $TMPDIR/err; exit 1
     fi
     echo "scootbar refused the unknown key, as it must"

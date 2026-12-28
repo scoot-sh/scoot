@@ -180,8 +180,6 @@ let
     ];
     programs.scoot = {
       enable = true;
-      # The login screen in Rust; Blood's has nix/blood-vm-test.nix.
-      blood.enable = false;
       desktop.enable = true;
       # Null: the profile's own default look.
       look = lib.mkIf (look != null) look;

@@ -61,14 +61,14 @@
 # - scootbar (https://linear.app/yackey-labs/issue/YAC-1022): the
 #   overlay provides `pkgs.scootbar` on Linux, the flake's own build, and
 #   no `scootbar-demo`; on Darwin neither the overlay nor `packages` has
-#   one; its Cargo features reach the build through `.override`; the
+#   one; it has every module built in; the
 #   demo is a separate derivation running the bare bar; and no input of
 #   `scootbar` names a font (its built closure is checked by
 #   .github/workflows/nix-build.yml).
 # - scootlaunch (`https://linear.app/yackey-labs/issue/YAC-992`): the overlay
 #   provides `pkgs.scootlaunch` on Linux, the flake's own build; on
-#   Darwin neither the overlay nor `packages` has one; its Cargo
-#   features reach the build through `.override` the same way; the
+#   Darwin neither the overlay nor `packages` has one; it has
+#   SVG icons built in; the
 #   module renders only the user's `settings` (no look layer); and the
 #   profile runs it by default (`desktop.launcher.daemon =
 #   "scootlaunch"`) behind the launcher and every menu with no
@@ -1920,12 +1920,6 @@ let
     lib.hasInfix (builtins.unsafeDiscardStringContext needle) (
       builtins.unsafeDiscardStringContext haystack
     );
-  # scootbar's Cargo features through `.override` (nix/scootbar.nix).
-  scootbarNoModules = built.scootbar.override { buildNoDefaultFeatures = true; };
-  scootbarClockOnly = built.scootbar.override {
-    buildNoDefaultFeatures = true;
-    buildFeatures = [ "clock" ];
-  };
   sorted = packages: lib.sort lib.lessThan (drvs packages);
   # The system look catalog beside the pinned tools: profile-on NixOS
   # evaluations carry the anonymous `scoot-looks-catalog` derivation
@@ -8024,12 +8018,9 @@ let
         assert overlaid.scootlaunch.drvPath == built.scootlaunch.drvPath;
         true
       )
-      # ...whose Cargo features are `.override` arguments that reach the
-      # cargo hook: the default build names none (the crate's default,
-      # SVG icons on).
+      # ...with SVG icons in it, as the module that takes `features` is told.
       (
-        assert
-          !built.scootlaunch.cargoBuildNoDefaultFeatures && built.scootlaunch.cargoBuildFeatures == [ ];
+        assert built.scootlaunch.hasEveryFeature;
         true
       )
       (
@@ -8231,25 +8222,9 @@ let
           osOverlaid.config.programs.scoot.desktop.notifications.package.drvPath == built.scootnotify.drvPath;
         true
       )
-      # scootbar's Cargo features are `.override` arguments that reach the
-      # cargo hook: the default build names none (the crate's default,
-      # the clock), and a build without modules turns the defaults off.
+      # The bar has every module in it, and says so to its own module.
       (
-        assert !built.scootbar.cargoBuildNoDefaultFeatures && built.scootbar.cargoBuildFeatures == [ ];
-        true
-      )
-      (
-        assert scootbarNoModules.cargoBuildNoDefaultFeatures && scootbarNoModules.cargoBuildFeatures == [ ];
-        true
-      )
-      (
-        assert
-          scootbarClockOnly.cargoBuildNoDefaultFeatures
-          && scootbarClockOnly.cargoBuildFeatures == [ "clock" ];
-        true
-      )
-      (
-        assert scootbarNoModules.drvPath != built.scootbar.drvPath;
+        assert built.scootbar.hasEveryFeature;
         true
       )
       # One binary named for the bar in each, and the demo runs the bare
