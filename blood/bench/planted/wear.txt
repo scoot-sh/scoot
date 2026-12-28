@@ -275,6 +275,17 @@ std.num.clamp(floor, FROSTED, 255)
 FROSTED
 >>>>
 
+<<<< scootlaunch/looks/inks.blood  # the words are not looked at on the lift
+ && lifted(words, on.ground, words) >= READABLE
+====
+>>>>
+
+<<<< scootlaunch/looks/inks.blood  # the pane closes until dim reads on the lift too
+scoot_look.worst_over(rgb(dim), rgb(fill), alpha.to_u8()).ratio >= READABLE
+====
+lifted(dim, scoot_look.worst_over(rgb(dim), rgb(fill), alpha.to_u8()).ground, words) >= READABLE
+>>>>
+
 <<<< scootui/surface.blood  # a file that was put by stays open
     drop_spare(mut sh, n)
     let _ = sh.surfaces.try_remove(n)

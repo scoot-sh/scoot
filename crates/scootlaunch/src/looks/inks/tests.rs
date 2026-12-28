@@ -44,6 +44,30 @@ fn every_shipped_look_reads_at_4_5_everywhere() {
     }
 }
 
+/// Over a white wallpaper this surface at the frosted tint leaves the
+/// foreground 5.25:1, and 4.4997:1 on a focused column's lift.
+#[test]
+fn the_tint_holds_the_foreground_on_the_lift() {
+    let color = |hex: &str| Color::parse(hex).expect("a color");
+    let (surface, white) = (color("#524348"), color("#ffffff"));
+    let out = inks(surface, white, surface);
+    assert_eq!((out.tint, out.quiet), (205, white));
+    let (_, ground) = worst(white, surface, out.tint).expect("measured");
+    assert!(white.contrast_ratio(ground.mix(white, LIFT_ALPHA)) >= BAR);
+}
+
+/// The shipped looks let through as much of the wallpaper as before the
+/// lift counted.
+#[test]
+fn the_shipped_looks_keep_their_tint() {
+    let tint = |s, f, d| {
+        let color = |hex: &str| Color::parse(hex).expect("a color");
+        inks(color(s), color(f), color(d)).tint
+    };
+    assert_eq!(tint("#1c1a22", "#f1efea", "#948f9c"), 238, "afterglow");
+    assert_eq!(tint("#fcfafc", "#241f33", "#6c6577"), 236, "linen");
+}
+
 #[test]
 fn a_dim_that_already_reads_is_kept() {
     let surface = Color {
