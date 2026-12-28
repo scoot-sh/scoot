@@ -1,0 +1,164 @@
+/// The bits of a VP8 picture, each packed by how likely it is.
+namespace scootbg.webp
+
+@derive(Copy)
+struct Bools {
+    at: u64
+    end: u64
+    /// Those that are there, from the top.
+    top: u64 = 0
+    have: u64 = 0
+    range: u64 = 255
+    /// How many of them no file has.
+    past: u64 = 0
+}
+
+/// Sees that there are enough for seven of any likelihood.
+@inline(always)
+@overflow(wrap)
+fn Bools.fill(mut b: Bools, d: [u8]) {
+    if b.have >= 56 { return }
+    if b.at + 8 <= b.end {
+        // More of them may come in than are counted; they come again, the same.
+        b.top |= std.bytes.load_u64_be(d, b.at) >> b.have
+        b.at += (63 - b.have) >> 3
+        b.have |= 56
+        return
+    }
+    b.fill_by_bytes(d)
+}
+
+@cold
+@overflow(wrap)
+priv fn Bools.fill_by_bytes(mut b: Bools, d: [u8]) {
+    while b.have < 56 {
+        if b.at < b.end {
+            b.top |= d[b.at].to_u64() << 56 - b.have
+            b.at += 1
+        } else { b.past += 8 }
+        b.have += 8
+    }
+}
+
+/// Whether no more was taken than the file has. Eight bits are looked at that were not taken.
+fn Bools.are_real(b: Bools) -> bool { b.have >= b.past }
+
+/// The next bit, which is nothing with a likelihood of `p` in 256.
+@inline(always)
+@overflow(wrap)
+fn Bools.get(mut b: Bools, p: u8) -> bool {
+    let split = 1 + ((b.range - 1) * p.to_u64() >> 8)
+    let is_set = b.top >= split << 56
+    if is_set {
+        b.top -= split << 56
+        b.range -= split
+    } else { b.range = split }
+    let n = b.range.leading_zeros() - 56
+    b.top <<= n
+    b.range <<= n
+    b.have -= n
+    is_set
+}
+
+/// The next of a few.
+@inline(never)
+fn Bools.one(mut b: Bools, d: [u8], p: u8) -> bool {
+    b.fill(d)
+    b.get(p)
+}
+
+/// A number of `n` bits.
+fn Bools.number(mut b: Bools, d: [u8], n: u32) -> i32 {
+    let x: i32 = 0
+    for _ in 0..n { x = x * 2 + (if b.one(d, 128) { 1 } else { 0 }) }
+    x
+}
+
+/// One that is told only if it is not nothing, and that may be below it.
+fn Bools.told(mut b: Bools, d: [u8], n: u32) -> i32 {
+    if !b.one(d, 128) { return 0 }
+    let x = b.number(d, n)
+    if b.one(d, 128) { -x } else { x }
+}
+
+/// Where the likelihoods for place `n` are, after `before`: nothing, one, or more.
+@inline(always)
+@overflow(wrap)
+fn likely_at(kind: u64, n: u64, before: u64) -> u64 { kind << 11 | n << 6 | before << 4 }
+
+/// The numbers of one block from `first` on, each times its step, to where they belong in `to`.
+/// Tells the place after the last. As libwebp has it (`NOTICE`).
+@inline(always)
+@overflow(wrap)
+fn Bools.block(mut b: Bools, d: [u8], likely: view [u8; 8192], kind: u64, before: u64, first: u64, dc: i32, ac: i32, mut to: [i16]) -> u64 {
+    let (n, p) = (first, likely_at(kind, first, before))
+    b.fill(d)
+    if !b.get(likely[p & 8191]) { return n }
+    loop {
+        while !b.get(likely[p + 1 & 8191]) {
+            n += 1
+            if n >= 16 { return 16 }
+            p = likely_at(kind, n, 0)
+            b.fill(d)
+        }
+        let (x, before): (i32, u64) = if !b.get(likely[p + 2 & 8191]) { (1, 1) } else { (b.large(d, likely, p), 2) }
+        // This bit is as likely as not.
+        let split = b.range + 1 >> 1
+        let less = b.top >= split << 56
+        if less {
+            b.top -= split << 56
+            b.range -= split
+        } else { b.range = split }
+        let more = b.range.leading_zeros() - 56
+        b.top <<= more
+        b.range <<= more
+        b.have -= more
+        let x = x * (if n == 0 { dc } else { ac })
+        to[ZIGZAG[n & 15].to_u64()] = (if less { -x } else { x }).to_i16()
+        n += 1
+        if n == 16 { return 16 }
+        p = likely_at(kind, n, before)
+        b.fill(d)
+        if !b.get(likely[p & 8191]) { return n }
+    }
+}
+
+/// How likely the bits of the largest numbers are nothing: four kinds, each up to a nothing.
+priv const LONG: [u8; 48] = [
+    173, 148, 140, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    176, 155, 140, 135, 0, 0, 0, 0, 0, 0, 0, 0,
+    180, 157, 141, 134, 130, 0, 0, 0, 0, 0, 0, 0,
+    254, 254, 243, 230, 196, 177, 153, 140, 133, 130, 129, 0,
+]
+
+/// A number of two or more, as in libwebp.
+@inline(never)
+@overflow(wrap)
+priv fn Bools.large(mut b: Bools, d: [u8], likely: view [u8; 8192], p: u64) -> i32 {
+    b.fill(d)
+    if !b.get(likely[p + 3]) {
+        if !b.get(likely[p + 4]) { return 2 }
+        let x = if b.get(likely[p + 5]) { 4 } else { 3 }
+        b.fill(d)
+        return x
+    }
+    if !b.get(likely[p + 6]) {
+        if !b.get(likely[p + 7]) {
+            let x = if b.get(159) { 6 } else { 5 }
+            b.fill(d)
+            return x
+        }
+        let x = (if b.get(165) { 9 } else { 7 }) + (if b.get(145) { 1 } else { 0 })
+        b.fill(d)
+        return x
+    }
+    let kind: u64 = if b.get(likely[p + 8]) { if b.get(likely[p + 10]) { 3 } else { 2 } } else { if b.get(likely[p + 9]) { 1 } else { 0 } }
+    let (x, i) = (0i32, kind * 12)
+    while LONG[i] != 0 {
+        b.fill(d)
+        x = x * 2 + (if b.get(LONG[i]) { 1 } else { 0 })
+        i += 1
+    }
+    b.fill(d)
+    x + 3 + (8i32 << kind.to_i32())
+}

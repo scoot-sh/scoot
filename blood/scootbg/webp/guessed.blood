@@ -1,0 +1,159 @@
+/// What the pixels of a lossless WebP were guessed to be from those before and above them.
+namespace scootbg.webp
+
+/// The mean of each byte, without what is left.
+@inline(always)
+@overflow(wrap)
+priv fn half_of(a: u32, b: u32) -> u32 { (a & b) + ((a ^ b) >> 1 & 0x7f7f_7f7f) }
+
+/// Adds what each pixel of row `y` was guessed to be. `above` is the row before, and gets to be this one.
+@inline(never)
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+fn take_guess(mut row: [u8], mut above: Vec<u8>, w: u64, y: u64, ways: [u32], square: u64) {
+    if y == 0 {
+        let left = sum_of(word(row, 0), 0xff00_0000)
+        set_word(mut row, 0, left)
+        by_left(mut row, 1, w)
+    } else {
+        let first = sum_of(word(row, 0), word(above, 0))
+        set_word(mut row, 0, first)
+        // What is above and to the right of the last one is the first of this row.
+        set_word(mut above, w, first)
+        let (k, x) = ((y >> square) * squares(w, square), 1u64)
+        while x < w {
+            let end = std.num.min(w, (x >> square) + 1 << square)
+            add_guess(mut row, above, x, end, ways[k] >> 8 & 15)
+            k += 1
+            x = end
+        }
+    }
+    above.copy_from_slice(0, row, 0, w * 4)
+}
+
+@inline(always)
+priv fn word(d: [u8], x: u64) -> u32 { std.bytes.load_u32_le(d, x * 4) }
+
+@inline(always)
+priv fn set_word(mut d: [u8], x: u64, v: u32) { std.bytes.store_u32_le_slice(mut d, x * 4, v) }
+
+@inline(always)
+@overflow(wrap)
+priv fn by_left(mut row: [u8], from: u64, end: u64) {
+    let left = word(row, from - 1)
+    for x in from..end {
+        left = sum_of(word(row, x), left)
+        set_word(mut row, x, left)
+    }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn add_guess(mut row: [u8], above: [u8], from: u64, end: u64, way: u32) {
+    match way {
+        1 => by_left(mut row, from, end)
+        2 | 3 | 4 | 8 | 9 => {
+            // Those that need nothing of this row.
+            let (a, b): (u64, u64) = match way { 2 => (4, 4), 3 => (8, 8), 4 => (0, 0), 8 => (0, 4), _ => (4, 8) }
+            let x = from
+            while x < end {
+                let at = x * 4 - 4
+                let (p, q) = (std.simd.u8x16.load(above, at + a), std.simd.u8x16.load(above, at + b))
+                let v = std.simd.u8x16.load(row, x * 4) + (p & q) + halved(p ^ q)
+                put_some(v, mut row, x, end)
+                x += 4
+            }
+        }
+        5 | 6 | 7 | 10 => {
+            let (left, corner, top) = (word(row, from - 1), word(above, from - 1), word(above, from))
+            for x in from..end {
+                let next = word(above, x + 1)
+                let guess = match way {
+                    5 => half_of(half_of(left, next), top)
+                    6 => half_of(left, corner)
+                    7 => half_of(left, top)
+                    _ => half_of(half_of(left, corner), half_of(top, next))
+                }
+                left = sum_of(word(row, x), guess)
+                set_word(mut row, x, left)
+                corner = top
+                top = next
+            }
+        }
+        11 => nearer(mut row, above, from, end)
+        12 | 13 => {
+            let left = std.simd.u8x16.splat(0) | words(word(row, from - 1))
+            for x in from..end {
+                let (corner, top) = (words(word(above, x - 1)), words(word(above, x)))
+                let guess = if way == 12 { sloped(left, top, corner) } else {
+                    let half = (left & top) + halved(left ^ top)
+                    std.simd.u8x16.sat_sub(std.simd.u8x16.sat_add(half, halved(std.simd.u8x16.sat_sub(half, corner))), halved(std.simd.u8x16.sat_sub(corner, half)))
+                }
+                left = guess + words(word(row, x))
+                set_word(mut row, x, std.simd.u32x4.lane(as_words(left), 0))
+            }
+        }
+        _ => {
+            for x in from..end { row[x * 4 + 3] += 255 }
+        }
+    }
+}
+
+/// `left` with what `top` is more than `corner`.
+@inline(always)
+priv fn sloped(left: simd<u8, 16>, top: simd<u8, 16>, corner: simd<u8, 16>) -> simd<u8, 16> {
+    std.simd.u8x16.sat_sub(std.simd.u8x16.sat_add(left, std.simd.u8x16.sat_sub(top, corner)), std.simd.u8x16.sat_sub(corner, top))
+}
+
+/// Four times the same four bytes.
+@inline(always)
+priv fn words(v: u32) -> simd<u8, 16> {
+    let t = [0u8; 16]
+    std.simd.u32x4.store(std.simd.u32x4.splat(v), mut t, 0)
+    std.simd.u8x16.load(t, 0)
+}
+
+@inline(always)
+priv fn as_words(v: simd<u8, 16>) -> simd<u32, 4> {
+    let t = [0u8; 16]
+    std.simd.u8x16.store(v, mut t, 0)
+    std.simd.u32x4.load(t, 0)
+}
+
+/// Four pixels, or fewer if `end` comes before.
+@inline(always)
+priv fn put_some(v: simd<u8, 16>, mut row: [u8], x: u64, end: u64) {
+    if end - x >= 4 { std.simd.u8x16.store(v, mut row, x * 4) } else {
+        let t = std.simd.u8x16.to_array(v)
+        for i in 0..(end - x) * 4 { row[x * 4 + i] = t[i] }
+    }
+}
+
+/// How far two pixels are apart, in all.
+@inline(always)
+@overflow(wrap)
+priv fn far_apart(a: simd<u8, 16>, b: simd<u8, 16>) -> simd<u32, 4> {
+    std.simd.u8x16.udot(std.simd.u32x4.splat(0), std.simd.u8x16.max(a, b) - std.simd.u8x16.min(a, b), std.simd.u8x16.splat(1))
+}
+
+/// Each was guessed to be the one above or the one to the left: which of them is nearer to both and
+/// what is between them.
+@inline(always)
+@overflow(wrap)
+priv fn nearer(mut row: [u8], above: [u8], from: u64, end: u64) {
+    // All of it stays in vectors: each pixel waits for the one before it.
+    let left = words(word(row, from - 1))
+    for x in from..end {
+        let (corner, top) = (words(word(above, x - 1)), words(word(above, x)))
+        let nearer = far_apart(left, corner) <= far_apart(top, corner)
+        left = as_bytes(std.simd.u32x4.select(nearer, as_words(top), as_words(left))) + words(word(row, x))
+        set_word(mut row, x, std.simd.u32x4.lane(as_words(left), 0))
+    }
+}
+
+@inline(always)
+priv fn as_bytes(v: simd<u32, 4>) -> simd<u8, 16> {
+    let t = [0u8; 16]
+    std.simd.u32x4.store(v, mut t, 0)
+    std.simd.u8x16.load(t, 0)
+}

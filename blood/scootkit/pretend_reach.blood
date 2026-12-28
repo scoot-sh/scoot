@@ -9,7 +9,8 @@ pub fn pretend(at: str, program: str) -> Reach needs { std.sys.Fs } {
 }
 
 /// Stands for the other processes: says of each file that its disk does not answer, until
-/// there is a file beside it with `.back` at its end, and waits for that.
+/// there is a file beside it with `.back` at its end, and waits for that. It ends when its folder
+/// or who started it is gone: a test may be cut off.
 priv const RETURNING: str = r#"#!/bin/sh
 if [ "$1" = --watch-reading ]; then
   shift 3
@@ -17,7 +18,7 @@ if [ "$1" = --watch-reading ]; then
   exit
 fi
 echo "$2" >> "$0.waits"
-while [ ! -e "$0.back" ]; do sleep .01; done
+while [ ! -e "$0.back" ]; do [ -e "$0" ] && kill -0 $PPID 2> /dev/null || exit 1; sleep .01; done
 "#
 
 /// As `pretend`, but the disk answers once there is `played.back` in `dir`. Who waits for

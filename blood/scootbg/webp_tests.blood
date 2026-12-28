@@ -1,0 +1,219 @@
+/// The reader of WebP pictures, held against the image library's.
+namespace scootbg
+
+fn put_u24(mut to: Vec<u8>, x: u64) { to.push_bytes([(x & 255).to_u8(), (x >> 8 & 255).to_u8(), (x >> 16 & 255).to_u8()]) }
+
+/// A part of a file, by its name.
+fn chunk(name: [u8], data: [u8]) -> Vec<u8> {
+    let out = name.to_vec()
+    put_u24(mut out, data.len())
+    out.push(0)
+    out.push_bytes(data)
+    if data.len() % 2 == 1 { out.push(0) }
+    out
+}
+
+fn riff(parts: [u8]) -> Vec<u8> {
+    let out = b"RIFF".to_vec()
+    put_u24(mut out, parts.len() + 4)
+    out.push(0)
+    out.push_bytes(b"WEBP")
+    out.push_bytes(parts)
+    out
+}
+
+/// Packs bits by how likely they are.
+struct Packer { out: Vec<u8> = [], low: u64 = 0, range: u64 = 255, more: u32 = 24 }
+
+fn Packer.bit(mut p: Packer, is_set: bool) {
+    let split = 1 + ((p.range - 1) * 128 >> 8)
+    if is_set {
+        p.low += split
+        p.range -= split
+    } else { p.range = split }
+    while p.range < 128 {
+        p.range <<= 1
+        if p.low >> 31 & 1 == 1 {
+            let i = p.out.len()
+            while p.out[i - 1] == 255 {
+                p.out[i - 1] = 0
+                i -= 1
+            }
+            p.out[i - 1] += 1
+        }
+        p.low = p.low << 1 & 0xffff_ffff
+        p.more -= 1
+        if p.more == 0 {
+            p.out.push((p.low >> 24).to_u8())
+            p.low &= 0xff_ffff
+            p.more = 8
+        }
+    }
+}
+
+fn Packer.number(mut p: Packer, x: u32, bits: u32) { for i in 0..bits { p.bit(x >> bits - 1 - i & 1 == 1) } }
+
+/// One that may be left out.
+fn Packer.told(mut p: Packer, mut t: std.Tape, bits: u32) {
+    let is_there = t.pick(2) == 0
+    p.bit(is_there)
+    if !is_there { return }
+    p.number(t.pick(1u64 << bits.to_u64()).to_u32(), bits)
+    p.bit(false)
+}
+
+/// How much edges are smoothed. If all of it comes to more than 41, the library is wrong about some.
+fn Packer.edge(mut p: Packer, mut t: std.Tape, most: u64) {
+    p.bit(true)
+    p.number(1 + t.pick(most).to_u32(), 6)
+    p.bit(false)
+}
+
+/// A frame of VP8. It begins with what an encoder may say of it. Whatever is packed after that
+/// stands for something, and what is likely comes up often, so it is bytes by chance.
+fn any_frame(mut t: std.Tape, w: u64, h: u64) -> Vec<u8> {
+    let p = Packer {}
+    p.number(t.pick(2).to_u32(), 2)
+    let kinds = t.pick(2) == 0
+    p.bit(kinds)
+    let absolute = t.pick(2) == 0
+    if kinds {
+        p.bit(t.pick(2) == 0)
+        p.bit(true)
+        p.bit(absolute)
+        // The library rounds the sum of two such numbers another way than others do.
+        for _ in 0..4 { if absolute { p.told(mut t, 7) } else { p.bit(false) } }
+        for _ in 0..4 { p.edge(mut t, 12) }
+        for _ in 0..3 { p.bit(false) }
+    }
+    p.bit(t.pick(3) == 0)
+    p.number(t.pick(13).to_u32(), 6)
+    p.number(t.pick(8).to_u32(), 3)
+    p.bit(true)
+    p.bit(true)
+    for _ in 0..8 { p.edge(mut t, 8) }
+    let blocks = ((w + 15) / 16) * ((h + 15) / 16)
+    let first = 200 + blocks * 12
+    let data: Vec<u8> = []
+    put_u24(mut data, first << 5 | 16 | t.pick(4) << 1)
+    data.push_bytes(b"\x9d\x01\x2a")
+    data.push_bytes([(w & 255).to_u8(), (w >> 8).to_u8(), (h & 255).to_u8(), (h >> 8).to_u8()])
+    let end = data.len() + first
+    data.push_bytes(p.out)
+    while data.len() < end { data.push(t.pick(256).to_u8()) }
+    // How long each of up to eight parts is; there are more than are used.
+    let long = blocks * 60 + 400
+    for _ in 0..7 { put_u24(mut data, long) }
+    // No packer begins one with a byte of 255.
+    for i in 0..long * 8 { data.push(t.pick(if i % long == 0 { 255 } else { 256 }).to_u8()) }
+    data
+}
+
+test "a lossy WebP is read as the library reads it" {
+    let shown: u64 = 0
+    assert prove.flaw(verify.check(seed: 31, trials: 300) { mut t =>
+        let (w, h) = (t.pick(70) + 1, t.pick(70) + 1)
+        let file = riff(chunk(b"VP8 ", any_frame(mut t, w, h)))
+        let ours: Option<Bitmap> = try { .Some(read_bitmap(file, UNDER)?) } catch { Undrawn { .. } => .None }
+        let theirs: Option<image.Image> = try { .Some(image.decode_source(file, image.image_source(file, image.Caps {})?, image.Caps {}, .Fancy)?) } catch { _ => .None }
+        match (ours, theirs) {
+            (.Some(a), .Some(b)) => {
+                shown += 1
+                a.px == b.pixels
+            }
+            // It refuses numbers that come to more than others have room for.
+            (_, .None) => true
+            _ => false
+        }
+    }) == ""
+    assert shown > 280
+}
+
+/// What a file says of its canvas.
+fn canvas(w: u64, h: u64, clear: bool, film: bool) -> Vec<u8> {
+    let data: Vec<u8> = [(if clear { 16 } else { 0 }) | (if film { 2 } else { 0 }), 0, 0, 0]
+    put_u24(mut data, w - 1)
+    put_u24(mut data, h - 1)
+    chunk(b"VP8X", data)
+}
+
+/// How opaque each of `w` by `h` pixels is, told in every way there is.
+fn any_opaque(mut t: std.Tape, w: u64, h: u64) -> Vec<u8> {
+    let packed = t.pick(2)
+    let data: Vec<u8> = [(packed | t.pick(4) << 2).to_u8()]
+    if packed == 1 { data.push_bytes(any_exact(mut t, w, h, true, false)) } else { for _ in 0..w * h { data.push(t.pick(256).to_u8()) } }
+    chunk(b"ALPH", data)
+}
+
+test "a see-through lossy WebP, and the first picture of a film, are read as the library reads them" {
+    let shown: u64 = 0
+    assert prove.flaw(verify.check(seed: 32, trials: 300) { mut t =>
+        let (w, h, clear, film) = (t.pick(50) + 1, t.pick(50) + 1, t.pick(3) != 0, t.pick(2) == 0)
+        let (wide, high) = (if film { w + t.pick(9) } else { w }, if film { h + t.pick(9) } else { h })
+        let picture: Vec<u8> = []
+        if clear && (t.pick(4) != 0 || !film) { picture.push_bytes(any_opaque(mut t, w, h)) }
+        picture.push_bytes(if picture.len() == 0 && film && t.pick(2) == 0 { chunk(b"VP8L", any_exact(mut t, w, h, clear, true)) } else { chunk(b"VP8 ", any_frame(mut t, w, h)) })
+        let parts = canvas(wide, high, clear, film)
+        if film {
+            parts.push_bytes(chunk(b"ANIM", [0; 6]))
+            let data: Vec<u8> = []
+            for x in [t.pick(wide - w + 1) / 2, t.pick(high - h + 1) / 2, w - 1, h - 1, 100] { put_u24(mut data, x) }
+            // Not mixed with what is below it: there is nothing.
+            data.push(2)
+            data.push_bytes(picture)
+            parts.push_bytes(chunk(b"ANMF", data))
+        } else { parts.push_bytes(picture) }
+        let file = riff(parts)
+        let theirs = webp_by_library(file, clear)
+        if theirs.len() == 0 { return true }
+        shown += 1
+        let ours = read_bitmap(file, UNDER) catch { _ => return false }
+        ours.px == theirs
+    }) == ""
+    assert shown > 280
+}
+
+test "a film in a film is refused, however many there are" {
+    // A film of one picture, and one of sixty thousand films.
+    let all = [(1u64, true), (2, false), (60_000, false)]
+    assert prove.flaw(verify.check(seed: 35, trials: 20) { mut t =>
+        let picture = chunk(b"VP8L", any_exact(mut t, 20, 9, false, true))
+        // Not each that is made is a picture.
+        let _ = read_bitmap(riff(picture), UNDER) catch { _ => return true }
+        let (films, is_read) = all[t.pick(3)]
+        let parts = canvas(20, 9, false, true)
+        for i in 0..films {
+            parts.push_bytes(b"ANMF")
+            put_u24(mut parts, picture.len() + (films - i) * 24 - 8)
+            parts.push_bytes([0; 7])
+            parts.push_bytes([19, 0, 0, 8, 0, 0, 100, 0, 0, 2])
+        }
+        parts.push_bytes(picture)
+        // What says how large a picture is refuses it too, but this must not go by that.
+        (try { let _ = webp.Webp.new(riff(parts), UNDER)?; true } catch { rows.Broken {} => false }) == is_read
+    }) == ""
+}
+
+test "a WebP drawn as it is read is the one that is drawn from all of it" {
+    assert prove.flaw(verify.check(seed: 33, trials: 200) { mut t =>
+        let (w, h) = (t.pick(70) + 1, t.pick(120) + 1)
+        let data = if t.pick(2) == 0 { chunk(b"VP8L", any_exact(mut t, w, h, true, true)) } else { chunk(b"VP8 ", any_frame(mut t, w, h)) }
+        drawn_in_parts(riff(data), mut t)
+    }) == ""
+}
+
+test "a lossy WebP that ends in its picture is refused, unless nothing of it is lost" {
+    let refused: u64 = 0
+    assert prove.flaw(verify.check(seed: 34, trials: 100) { mut t =>
+        let (w, h) = (t.pick(60) + 17, t.pick(60) + 17)
+        let whole = any_frame(mut t, w, h)
+        // Past what is said of the picture, and short of what its blocks take.
+        let blocks = ((w + 15) / 16) * ((h + 15) / 16)
+        let cut = whole.view_range(0, 10 + 200 + blocks * 12 + 21 + t.pick(20)).to_vec()
+        let all = read_bitmap(riff(chunk(b"VP8 ", whole)), UNDER) catch { _ => return false }
+        // Blocks that hold nothing take next to no room.
+        let part = read_bitmap(riff(chunk(b"VP8 ", cut)), UNDER) catch { _ => { refused += 1; return true } }
+        part.px == all.px
+    }) == ""
+    assert refused > 60
+}

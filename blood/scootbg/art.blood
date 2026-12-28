@@ -137,31 +137,14 @@ priv fn drawn_as_told(w: [str], told: i32) -> (Lengths, str) needs { std.sys.Clo
     if w[7] != "" { fetch(w[7], w[8], w[0])? }
     let (note, first) = ("", w[0].clone())
     if w[6] != "" { first = w[6].clone() }
-    let picture = read_whole(first, style.fill, w[4] == "moving") catch {
+    let made = draw_one(first, style, size, w[4] == "moving") catch {
         Undrawn { why } if w[6] != "" => {
             note = "the wallpaper's aspect file ${scootkit.words.debug(first)} cannot be shown (${why.says()}); showing ${scootkit.words.debug(w[0])} there instead"
-            read_whole(w[0], style.fill, w[4] == "moving")?
+            draw_one(w[0], style, size, w[4] == "moving")?
         }
         Undrawn { why } => fail Undrawn { why }
     }
-    let .Some(bytes) = pixels_of(size) else { return (Lengths {}, note) }
-    if place_picture(style.mode, picture.lie.turned(picture.size), size) is .Some(p) { may_scale(Size { w: p.crop.w, h: p.crop.h }, p.size)? }
-    let .Some(d) = Drawing.new(picture, style, size) else { fail corrupt("the image has no pixels") }
-    // Some rows at a time: a second whole picture would cost as much time as its scaling.
-    let (rows, row) = (d.at_once(picture, BAND), size.w.to_u64() * 4)
-    // The pixels and what is made on the way to the small copies.
-    find_room(rows.to_u64() * row + bytes / 2, "")?
-    let out = std.Vec.zeroed_u8(rows.to_u64() * row)
-    let (frost, lock) = (frost_means(size), lock_means(size))
-    let top: u32 = 0
-    while top < size.h {
-        let n = std.num.min(rows, size.h - top).to_u64() * row
-        d.rows(picture, top, mut out[0..n])
-        frost.take(out[0..n], top.to_u64())
-        lock.take(out[0..n], top.to_u64())
-        put(out[0..n], top.to_u64() * row)?
-        top += rows
-    }
+    let (.Some((frost, lock)), .Some(bytes)) = (made, pixels_of(size)) else { return (Lengths {}, note) }
     // Who waits for the picture need not wait for the copies.
     if told >= 0 { std.os.write_raw_all(told, std.bytes.of_str(DRAWN)) catch { std.os.Errno { .. } => () } }
     let (frost, lock) = (frost_copy(frost), lock_copy(move lock))
@@ -170,15 +153,45 @@ priv fn drawn_as_told(w: [str], told: i32) -> (Lengths, str) needs { std.sys.Clo
     (Lengths { frost: frost.len(), lock: lock.len() }, note)
 }
 
+/// Draws the pixels, and gives what the small copies are made of; or only reads the picture,
+/// with no size. The picture is read as its rows are drawn, so what was drawn may turn out to be
+/// of a file that is broken further on.
+priv fn draw_one(path: str, style: Style, size: Size, moving: bool) -> Option<(Means, Means)> needs { std.os.Libc, scootkit.sys.Sys } fails { Undrawn } {
+    let map = map_picture(std.bytes.of_str(path))?
+    defer unmap(move map)
+    let data = map.view_of()
+    if moving { check_frames(data)? }
+    let label = label_of(data)?
+    let .Some(bytes) = pixels_of(size) else {
+        find_room(room_for(data, label, 1), " for its pixels")?
+        let from = open_picture(data, label, style.fill, 1)?
+        from.finish(data) catch { rows.Broken {} => fail broken() }
+        return .None
+    }
+    if place_picture(style.mode, label.lie.turned(label.size), size) is .Some(p) { may_scale(Size { w: p.crop.w, h: p.crop.h }, p.size)? }
+    let .Some(d) = Drawing.new(label.size, label.lie, style, size) else { fail corrupt("the image has no pixels") }
+    find_room(room_for(data, label, d.reach()), " for its pixels")?
+    let from = open_picture(data, label, style.fill, d.reach())?
+    // Some rows at a time: a second whole picture would cost as much time as its scaling.
+    let (some, row) = (d.at_once(BAND), size.w.to_u64() * 4)
+    // The pixels and what is made on the way to the small copies.
+    find_room(some.to_u64() * row + bytes / 2, "")?
+    let out = std.Vec.zeroed_u8(some.to_u64() * row)
+    let (frost, lock) = (frost_means(size), lock_means(size))
+    let top: u32 = 0
+    while top < size.h {
+        let n = std.num.min(some, size.h - top).to_u64() * row
+        d.rows(mut from, data, top, mut out[0..n]) catch { rows.Broken {} => fail broken() }
+        frost.take(out[0..n], top.to_u64())
+        lock.take(out[0..n], top.to_u64())
+        put(out[0..n], top.to_u64() * row)?
+        top += some
+    }
+    from.finish(data) catch { rows.Broken {} => fail broken() }
+    .Some((frost, lock))
+}
+
 /// Into the memory that is shown.
 priv fn put(part: [u8], at: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { Undrawn } {
     let _ = scootkit.sys.pwrite(0, part, at) catch { std.os.Errno { code } => fail Undrawn { why: .Unreadable { why: trouble(code) } } }
-}
-
-priv fn read_whole(path: str, fill: Color, moving: bool) -> Bitmap needs { std.os.Libc, scootkit.sys.Sys } fails { Undrawn } {
-    let map = map_picture(std.bytes.of_str(path))?
-    defer unmap(move map)
-    if moving { check_frames(map.view_of())? }
-    find_room(room_for(map.view_of()), " for its pixels")?
-    read_bitmap(map.view_of(), fill)?
 }

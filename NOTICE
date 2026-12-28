@@ -93,6 +93,93 @@ these texts in THIRD-PARTY-LICENSES.
 
 ----------------------------------------------------------------------------
 
+The wallpaper program's picture readers in Blood, blood/scootbg/rows/ and
+blood/scootbg/webp/, hold no file of another project, but parts of them
+follow the code of others step by step:
+
+- blood/scootbg/webp/bits.blood, how the numbers of a block are told, and
+  colors.blood, how colors become red, green and blue, follow libwebp's
+  decoder (its GetCoeffs, GetLargeValue and YUV conversion);
+  https://chromium.googlesource.com/webm/libwebp. Used under its license and
+  patent grant, reproduced below.
+- blood/scootbg/webp/ as a whole (lossy.blood, edges.blood, guess.blood,
+  guessed.blood, tables.blood, codes.blood, packed.blood, exact.blood,
+  opaque.blood and told.blood too) was written with the source of the VP8
+  and WebP readers of Blood's package `image` at hand, and lossy.blood with
+  parts of image-webp 0.2.4 (https://github.com/image-rs/image-webp).
+  Blood's follow image-rs 0.24.8 in turn
+  (https://github.com/image-rs/image).
+- blood/scootbg/rows/jpeg*.blood, gif.blood and eight.blood were written
+  with the JPEG, GIF and PNG readers of the same package at hand.
+- blood/scootbg/rows/unfilter.blood, by_nearest, takes the steps of the
+  Paeth filter in stb_image by Sean Barrett (https://github.com/nothings/stb),
+  as png 0.18.1 (https://github.com/image-rs/image-png) has it too.
+
+Blood is Copyright (c) 2026 Anomaly; image-rs, image-webp and png are
+Copyright (c) PistonDevelopers, nwin and the image-rs contributors, and
+used under the MIT license, which they offer beside the Apache License 2.0;
+stb_image is Copyright (c) 2017 Sean Barrett and used under the MIT license,
+which it offers beside the public domain. The MIT license is reproduced
+above, after Smithay.
+
+libwebp:
+
+Copyright (c) 2010, Google Inc. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+  * Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+
+  * Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in
+    the documentation and/or other materials provided with the
+    distribution.
+
+  * Neither the name of Google nor the names of its contributors may
+    be used to endorse or promote products derived from this software
+    without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Additional IP Rights Grant (Patents)
+------------------------------------
+
+"These implementations" means the copyrightable works that implement the WebM
+codecs distributed by Google as part of the WebM Project.
+
+Google hereby grants to you a perpetual, worldwide, non-exclusive, no-charge,
+royalty-free, irrevocable (except as stated in this section) patent license to
+make, have made, use, offer to sell, sell, import, transfer, and otherwise
+run, modify and propagate the contents of these implementations of WebM, where
+such license applies only to those patent claims, both currently owned by
+Google and acquired in the future, licensable by Google that are necessarily
+infringed by these implementations of WebM. This grant does not include claims
+that would be infringed only as a consequence of further modification of these
+implementations. If you or your agent or exclusive licensee institute or order
+or agree to the institution of patent litigation or any other patent
+enforcement activity against any entity (including a cross-claim or
+counterclaim in a lawsuit) alleging that any of these implementations of WebM
+or any code incorporated within any of these implementations of WebM
+constitute direct or contributory patent infringement, or inducement of
+patent infringement, then any patent rights granted to you under this License
+for these implementations of WebM shall terminate as of the date such
+litigation is filed.
+
+----------------------------------------------------------------------------
+
 Two shipped looks wear third-party photographs and artwork as their
 wallpapers. Each file is a crop of the original, mirrored left to right,
 resized to one output shape (wallpaper.webp at 16:9, wallpaper.16x10.webp,

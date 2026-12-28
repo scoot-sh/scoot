@@ -1,0 +1,73 @@
+/// Pictures read some rows at a time: what was drawn is let go of, so a large one takes little
+/// more memory than its file.
+namespace scootbg.rows
+
+/// Copies `n` bytes from one place to another, which shares some with the first only if it is before
+/// it. Blood's own way takes them one by one.
+@inline(never)
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+pub fn copy_down(mut px: [u8], to: u64, from: u64, n: u64) {
+    if to >= from && to - from < n { return }
+    let i: u64 = 0
+    while i + 32 <= n {
+        std.simd.u8x32.store(std.simd.u8x32.load(px, from + i), mut px, to + i)
+        i += 32
+    }
+    while i < n { px[to + i] = px[from + i]; i += 1 }
+}
+
+/// A picture's data does not hold together.
+pub struct Broken {}
+
+/// The rows that are there now, in the order of the file.
+pub struct Held {
+    pub px: Vec<u8>
+    /// How many bytes a pixel is: one of light, red, green and blue, or these and one that says
+    /// nothing.
+    pub each: u64
+    /// How many bytes a row is.
+    pub skip: u64
+    /// The first row that is there, and the one after the last.
+    pub first: u32 = 0
+    pub end: u32 = 0
+    /// The rows before this one are not wanted any more.
+    pub keep: u32 = 0
+    /// How many there is room for, and how many before the next are still wanted to make it.
+    priv most: u32
+    priv above: u32
+    /// Where the first one begins.
+    priv base: u64
+}
+
+/// What may be read and written after the last row.
+priv const SPARE: u64 = 32
+
+/// For `w` by `h` pixels, of which `most` rows are wanted at once and come up to `some` at once.
+/// The next are made with help of the `above` before them.
+fn Held.new(w: u32, h: u32, each: u64, most: u32, some: u32, above: u32) -> Held {
+    let skip = w.to_u64() * each
+    let n = std.num.min(most.to_u64() + std.num.max(most / 4, 128).to_u64() + some.to_u64(), h.to_u64() + some.to_u64())
+    // One more before them: the one above the first.
+    Held { px: std.Vec.zeroed_u8((n + 1) * skip + SPARE), each, skip, most: n.to_u32(), above, base: skip }
+}
+
+/// A picture that is there as a whole, four bytes a pixel.
+pub fn Held.whole(move px: Vec<u8>, w: u32, h: u32) -> Held {
+    px.push_bytes([0; 32])
+    Held { px, each: 4, skip: w.to_u64() * 4, end: h, most: h, above: 0, base: 0 }
+}
+
+/// Where row `y` begins.
+pub fn Held.at(h: Held, y: u32) -> u64 { (y - h.first).to_u64() * h.skip + h.base }
+
+/// Makes room for `n` rows after the last, and tells where they go.
+fn Held.room(mut h: Held, n: u32) -> u64 {
+    if h.end - h.first + n > h.most {
+        let from = std.num.max(h.first, std.num.min(h.keep, std.num.max(h.end, h.above) - h.above))
+        let (at, to) = (h.at(from), h.at(h.end))
+        copy_down(mut h.px.view_of_mut(), h.base, at, to - at)
+        h.first = from
+    }
+    h.at(h.end)
+}

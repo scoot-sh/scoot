@@ -14,3 +14,7 @@ A part is done when it
 
 How code is designed: "Rules of the design" in `ARCHITECTURE.md`. It is no transliteration: what can be seen from outside stays
 the same, and inside nothing is kept because Rust had it.
+
+Blood's own packages are used where they do. scootbg reads its pictures itself (`scootbg/rows/`, `scootbg/webp/`), for Blood's `image`
+makes none of more than 64 million pixels, where Rust's scootbg shows 268 million, and only whole ones: a gigabyte for the largest, and
+for every other one more memory and time than Rust. What those readers follow of others' code is named in `../NOTICE`.

@@ -1,0 +1,203 @@
+/// The rows of a lossless WebP as they are drawn. Its pixels were changed in up to four ways before
+/// they were packed, which are taken back row by row.
+namespace scootbg.webp
+
+/// What a square of pixels, or all, were changed by. A row is there four bytes a pixel, blue first.
+priv enum Change {
+    /// What a pixel was guessed to be was taken from it. The row before is kept, and one pixel more.
+    Guess { square: u64, ways: Vec<u32>, before: Vec<u8> }
+    /// What green tells of red and blue, and red of blue, was taken from them.
+    Color { square: u64, by: Vec<u32> }
+    /// Green was taken from red and blue.
+    Green
+    /// They are numbers of colors, `1 << packed` of them in one pixel.
+    Colors { colors: Vec<u32>, packed: u64 }
+}
+
+/// One of them, and how wide the rows are after it was taken back.
+priv struct Step { w: u64, change: Change }
+
+pub struct Exact {
+    pub w: u32
+    pub h: u32
+    /// Whether how opaque a pixel is means anything.
+    pub clear: bool
+    priv p: Packed
+    priv steps: Vec<Step>
+    /// Four bytes a pixel, blue first.
+    row: Vec<u8>
+    priv done: u64 = 0
+}
+
+/// Of the bytes of a frame.
+pub fn Exact.new(d: [u8]) -> Exact fails { scootbg.rows.Broken } {
+    let (w, h, clear) = size_of(d)?
+    Exact.of(d, 5, w, h, clear == 1)?
+}
+
+/// Of one whose size is told elsewhere.
+fn Exact.of(d: [u8], at: u64, w: u32, h: u32, clear: bool) -> Exact fails { scootbg.rows.Broken } {
+    let (b, wide) = (Low { at }, w.to_u64())
+    let steps = changes(d, mut b, mut wide, h.to_u64())?
+    Exact { w, h, clear, p: Packed.new(d, b, wide, h.to_u64(), true)?, steps, row: Vec.zeroed_u8(w.to_u64() * 4 + 64) }
+}
+
+/// How many pixels one has at most whose head is read for `room`.
+priv const FEW: u64 = 1 << 26
+
+/// How many bytes it takes at most to read one, by what it says before its codes. That is read twice
+/// then; of a large one it would take too much, and it counts as if it had all codes there can be.
+fn Exact.room(d: [u8], at: u64, w: u32, h: u32) -> u64 fails { scootbg.rows.Broken } {
+    let (b, wide, high) = (Low { at }, w.to_u64(), h.to_u64())
+    let pixels = wide * high
+    if pixels > FEW { return room_of(pixels, MOST_ENTRIES) }
+    let _ = changes(d, mut b, mut wide, high)?
+    let told = Sets.read(d, mut b, wide, high, true)?
+    room_of(pixels, told.most_entries())
+}
+
+/// The size of one, from its head.
+priv fn size_of(d: [u8]) -> (u32, u32, u32) fails { scootbg.rows.Broken } {
+    if d.len() < 5 || d[0] != 0x2f { fail scootbg.rows.Broken {} }
+    let head = std.bytes.load_u32_le(d, 1)
+    if head >> 29 != 0 { fail scootbg.rows.Broken {} }
+    ((head & 0x3fff) + 1, (head >> 14 & 0x3fff) + 1, head >> 28 & 1)
+}
+
+/// What the pixels of one `wide` pixels wide were changed by, and how wide its rows are packed.
+priv fn changes(d: [u8], mut b: Low, mut wide: u64, high: u64) -> Vec<Step> fails { scootbg.rows.Broken } {
+    let (steps, seen): (Vec<Step>, u32) = ([], 0)
+    while b.number(d, 1) == 1 {
+        let kind = b.take(2)
+        if seen >> kind & 1 != 0 { fail scootbg.rows.Broken {} }
+        seen |= 1u32 << kind
+        let before = wide
+        let change: Change = match kind {
+            0 => {
+                let square = b.take(3).to_u64() + 2
+                .Guess { square, ways: whole(d, mut b, squares(wide, square), squares(high, square))?, before: Vec.zeroed_u8(wide * 4 + 32) }
+            }
+            1 => {
+                let square = b.take(3).to_u64() + 2
+                .Color { square, by: whole(d, mut b, squares(wide, square), squares(high, square))? }
+            }
+            2 => .Green
+            _ => {
+                let n = b.number(d, 8).to_u64() + 1
+                let colors = whole(d, mut b, n, 1)?
+                // Each is told by how it differs from the one before.
+                for i in 1..n { colors[i] = sum_of(colors[i], colors[i - 1]) }
+                let packed: u64 = if n <= 2 { 3 } else if n <= 4 { 2 } else if n <= 16 { 1 } else { 0 }
+                // Any other number stands for nothing at all.
+                while colors.len() < 256 { colors.push(0) }
+                wide = squares(wide, packed)
+                .Colors { colors, packed }
+            }
+        }
+        steps.push(Step { w: before, change })
+    }
+    steps
+}
+
+/// The sum of each byte.
+@inline(always)
+@overflow(wrap)
+priv fn sum_of(a: u32, b: u32) -> u32 { (a & 0xff00_ff00) + (b & 0xff00_ff00) & 0xff00_ff00 | (a & 0x00ff_00ff) + (b & 0x00ff_00ff) & 0x00ff_00ff }
+
+/// Unpacks the next row and takes back what was changed. It is in `row` then.
+@budget(max_heap_allocs: 0)
+fn Exact.next(mut e: Exact, d: [u8]) fails { scootbg.rows.Broken } {
+    if e.done >= e.h.to_u64() { fail scootbg.rows.Broken {} }
+    let (y, w) = (e.done, e.p.w)
+    e.p.have(d, (y + 1) * w)?
+    let from = e.p.at(y * w)
+    let i: u64 = 0
+    while i < w {
+        std.simd.u32x4.store(std.simd.u32x4.load_slice(e.p.px, from + i), mut e.row, i * 4)
+        i += 4
+    }
+    let k = e.steps.len()
+    while k > 0 {
+        k -= 1
+        let wide = e.steps[k].w
+        e.steps[k].change = match move std.mem.replace(mut e.steps[k].change, .Green) {
+            .Guess { square, ways, before } => {
+                let above = before
+                take_guess(mut e.row, mut above, wide, y, ways, square)
+                .Guess { square, ways, before: move above }
+            }
+            .Color { square, by } => {
+                take_color(mut e.row, wide, by, (y >> square) * squares(wide, square), square)
+                .Color { square, by }
+            }
+            .Green => {
+                take_green(mut e.row, wide)
+                .Green
+            }
+            .Colors { colors, packed } => {
+                take_numbers(mut e.row, wide, colors, packed)
+                .Colors { colors, packed }
+            }
+        }
+    }
+    e.done += 1
+}
+
+@inline(never)
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+priv fn take_green(mut row: [u8], w: u64) {
+    let (order, x) = (std.simd.u8x16.from_array([1, 128, 1, 128, 5, 128, 5, 128, 9, 128, 9, 128, 13, 128, 13, 128]), 0u64)
+    while x < w {
+        let v = std.simd.u8x16.load(row, x * 4)
+        std.simd.u8x16.store(v + std.simd.u8x16.swizzle(v, order), mut row, x * 4)
+        x += 4
+    }
+}
+
+@inline(never)
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+priv fn take_color(mut row: [u8], w: u64, by: [u32], first: u64, square: u64) {
+    let (x, k) = (0u64, first)
+    let (left, right) = (std.simd.i32x4.splat(24), std.simd.i32x4.splat(5))
+    let (low, rest) = (std.simd.i32x4.splat(255), std.simd.i32x4.splat(0xff00_ff00u32.to_i32()))
+    while x < w {
+        let c = by[k]
+        k += 1
+        let end = std.num.min(w, x + (1u64 << square))
+        let (a, b, r) = (std.simd.i32x4.splat(signed_byte(c)), std.simd.i32x4.splat(signed_byte(c >> 8)), std.simd.i32x4.splat(signed_byte(c >> 16)))
+        // What is past the end belongs to the next square, which is not done yet, or to nobody.
+        while x < end {
+            let v = std.simd.i32x4.load(row, x * 4)
+            let green = v << std.simd.i32x4.splat(16) >> left
+            let red = (v >> std.simd.i32x4.splat(16)) + (green * a >> right) & low
+            let blue = v + (green * b >> right) + ((red << left >> left) * r >> right) & low
+            let done = v & rest | red << std.simd.i32x4.splat(16) | blue
+            if end - x >= 4 { std.simd.i32x4.store(done, mut row, x * 4) } else {
+                let t = [0u8; 16]
+                std.simd.i32x4.store(done, mut t, 0)
+                for i in 0..end - x { std.bytes.store_u32_le_slice(mut row, (x + i) * 4, std.bytes.load_u32_le(t, i * 4)) }
+            }
+            x += 4
+        }
+        x = end
+    }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn signed_byte(x: u32) -> i32 { (x << 24).to_i32() >> 24 }
+
+@inline(never)
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+priv fn take_numbers(mut row: [u8], w: u64, colors: [u32], packed: u64) {
+    // From the last on, for there may be fewer than there will be.
+    let (x, bits, each) = (w, 8u64 >> packed, (1u64 << packed) - 1)
+    while x > 0 {
+        x -= 1
+        let n = row[(x >> packed) * 4 + 1].to_u64() >> (x & each) * bits & (1u64 << bits) - 1
+        std.bytes.store_u32_le_slice(mut row, x * 4, colors[n])
+    }
+}

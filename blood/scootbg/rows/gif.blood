@@ -1,0 +1,193 @@
+/// The rows of a GIF's first frame as they are drawn. What each pixel of the frame is stays, a byte
+/// for each, for all that comes later is told by what was there before.
+namespace scootbg.rows
+
+pub struct Gif {
+    pub w: u32
+    pub h: u32
+    /// Where the frame lies on its canvas.
+    priv x: u32
+    priv y: u32
+    priv across: u32
+    priv down: u32
+    priv laced: bool
+    /// The color of each number a pixel can have, and that of where there is no pixel.
+    priv colors: [u32; 256]
+    priv under: u32
+    priv codes: Codes
+    /// All 256 bytes, then those of the frame.
+    priv all: Vec<u8>
+}
+
+/// Where the unpacking is.
+priv struct Codes {
+    at: u64
+    /// Where the current block of the file ends.
+    end: u64
+    bits: u64 = 0
+    have: u64 = 0
+    first: u64
+    wide: u64
+    next: u64
+    /// The last string: where it begins and how long it is, as in `strings`.
+    last: u64 = 0
+    made: u64 = 256
+    strings: [u64; 4096]
+}
+
+/// The longest string, and what is written past one.
+priv const LONGEST: u64 = 4096 + 32
+
+priv fn low_short(d: [u8], at: u64) -> u32 { d[at].to_u32() | d[at + 1].to_u32() << 8 }
+
+/// Of the bytes of a file, over `fill`.
+pub fn Gif.new(d: [u8], fill: scootbg.Color) -> Gif fails { Broken } {
+    if d.len() < 13 { fail Broken {} }
+    let (at, palette, clear): (u64, [u8], u64) = (13, [], 256)
+    if d[10] & 128 != 0 { palette = colors_at(d, mut at, d[10])? }
+    loop {
+        if at + 10 > d.len() { fail Broken {} }
+        if d[at] == 0x2c { break }
+        if d[at] != 0x21 { fail Broken {} }
+        if d[at + 1] == 0xf9 {
+            if d[at + 2] != 4 { fail Broken {} }
+            clear = if d[at + 3] & 1 == 1 { d[at + 6].to_u64() } else { 256 }
+        }
+        at += 2
+        while at < d.len() && d[at] != 0 { at += d[at].to_u64() + 1 }
+        at += 1
+    }
+    let (x, y, across, down, how) = (low_short(d, at + 1), low_short(d, at + 3), low_short(d, at + 5), low_short(d, at + 7), d[at + 9])
+    at += 10
+    if how & 128 != 0 { palette = colors_at(d, mut at, how)? }
+    if across == 0 || down == 0 || palette.len() == 0 || at >= d.len() || d[at] == 0 || d[at] > 8 { fail Broken {} }
+    // Its place is taken for granted from here on.
+    if x + across > low_short(d, 6) || y + down > low_short(d, 8) { fail Broken {} }
+    let under = rgba(fill.r, fill.g, fill.b, 255)
+    let colors = [under; 256]
+    for i in 0..palette.len() / 3 { if i != clear { colors[i] = rgba(palette[i * 3], palette[i * 3 + 1], palette[i * 3 + 2], 255) } }
+    let first = 1u64 << d[at].to_u64()
+    let codes = Codes { at: at + 1, end: at + 1, first, wide: d[at].to_u64() + 1, next: first + 2, strings: [0; 4096] }
+    for i in 0..first { codes.strings[i] = 1u64 << 32 | i }
+    let pixels = across.to_u64() * down.to_u64()
+    // A small file cannot make us find room for a large picture.
+    if pixels / 4096 >= d.len() { fail Broken {} }
+    let all = Vec.zeroed_u8(256 + pixels + LONGEST)
+    for i in 0..256u64 { all[i] = i.to_u8() }
+    Gif { w: low_short(d, 6), h: low_short(d, 8), x, y, across, down, laced: how & 64 != 0, colors, under, codes, all }
+}
+
+/// The colors that begin at `at`, as many as `how` says.
+priv fn colors_at(d: [u8], mut at: u64, how: u8) -> [u8] fails { Broken } {
+    let from = at
+    at += 6 << (how & 7).to_u64()
+    if at > d.len() { fail Broken {} }
+    d[from..at]
+}
+
+/// Adds the next row.
+fn Gif.next(mut g: Gif, d: [u8], mut to: Held) fails { Broken } {
+    let (at, y) = (to.room(1), to.end)
+    let out = to.px.slice_mut(at, at + to.skip)
+    let (from, wide) = (g.x.to_u64(), g.across.to_u64())
+    let is_there = y >= g.y && y < g.y + g.down
+    if !is_there || g.across < g.w { for x in 0..g.w.to_u64() { std.bytes.store_u32_le_slice(mut out, x * 4, g.under) } }
+    if is_there {
+        let row = if g.laced { laced_row(y - g.y, g.down) } else { y - g.y }
+        // Of one that is told in four passes the rows are needed in another order.
+        let whole = if g.laced { g.down } else { row + 1 }
+        g.codes.run(d, mut g.all.view_of_mut(), 256 + whole.to_u64() * wide)?
+        let first = 256 + row.to_u64() * wide
+        colored(g.all.view_range(first, first + wide), g.colors, mut out[from * 4..(from + wide) * 4])
+    }
+    to.end += 1
+}
+
+@inline(never)
+@budget(max_heap_allocs: 0)
+priv fn colored(from: [u8], colors: view [u32; 256], mut out: [u8]) {
+    let (n, x) = (std.num.min(from.len(), out.len() / 4), 0u64)
+    while x + 2 <= n {
+        std.bytes.store_u64_le_slice(mut out, x * 4, colors[from[x]].to_u64() | colors[from[x + 1]].to_u64() << 32)
+        x += 2
+    }
+    if x < n { std.bytes.store_u32_le_slice(mut out, x * 4, colors[from[x]]) }
+}
+
+/// In which place row `y` of `h` is told: every eighth first, then what is between them.
+priv fn laced_row(y: u32, h: u32) -> u32 {
+    if y % 8 == 0 { return y / 8 }
+    if y % 8 == 4 { return (h + 7) / 8 + y / 8 }
+    if y % 4 == 2 { return (h + 3) / 4 + y / 4 }
+    (h + 1) / 2 + y / 2
+}
+
+/// Unpacks until `upto` bytes of `out` are there.
+@inline(never)
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+priv fn Codes.run(mut c: Codes, d: [u8], mut out: [u8], upto: u64) fails { Broken } {
+    let (bits, have, wide, next, last, made) = (c.bits, c.have, c.wide, c.next, c.last, c.made)
+    while made < upto {
+        if have < wide {
+            if c.at + 8 <= c.end {
+                bits |= std.bytes.load_u64_le(d, c.at) << have
+                c.at += (63 - have) >> 3
+                have |= 56
+            } else { c.more(d, mut bits, mut have, wide)? }
+        }
+        let code = bits & (1u64 << wide) - 1
+        bits >>= wide
+        have -= wide
+        // The last string with the first byte of this one, which may be this one itself.
+        if last != 0 && next < 4096 {
+            c.strings[next] = last + (1u64 << 32)
+            next += 1
+            if next >> wide != 0 && wide < 12 { wide += 1 }
+        }
+        if code >= next { fail Broken {} }
+        let it = c.strings[code]
+        let (from, long) = (it & 0xffff_ffff, it >> 32)
+        if long == 0 {
+            if code != c.first { fail Broken {} }
+            wide = c.first.trailing_zeros() + 1
+            next = c.first + 2
+            last = 0
+            continue
+        }
+        last = long << 32 | made
+        let k: u64 = 0
+        loop {
+            std.simd.u8x16.store(std.simd.u8x16.load(out, from + k), mut out, made + k)
+            k += 16
+            if k >= long { break }
+        }
+        // If it is the last string again, its last byte was not there yet.
+        out[made + long - 1] = out[from + long - 1]
+        made += long
+    }
+    c.bits = bits
+    c.have = have
+    c.wide = wide
+    c.next = next
+    c.last = last
+    c.made = made
+}
+
+/// Takes more bits where a block of the file ends.
+@cold
+@overflow(wrap)
+priv fn Codes.more(mut c: Codes, d: [u8], mut bits: u64, mut have: u64, wide: u64) fails { Broken } {
+    while have < 56 {
+        if c.at == c.end {
+            // There may be enough even so.
+            if c.at >= d.len() || d[c.at] == 0 { if have >= wide { return }; fail Broken {} }
+            c.end = c.at + 1 + d[c.at].to_u64()
+            c.at += 1
+            if c.end > d.len() { fail Broken {} }
+        }
+        bits |= d[c.at].to_u64() << have
+        have += 8
+        c.at += 1
+    }
+}

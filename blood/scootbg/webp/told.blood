@@ -1,0 +1,176 @@
+/// The picture in a WebP file.
+namespace scootbg.webp
+
+/// Where the parts of a file are.
+@derive(Copy)
+priv struct Told {
+    /// The canvas, and whether it may be see-through.
+    w: u32
+    h: u32
+    clear: bool = false
+    /// Where the picture lies on it.
+    x: u32 = 0
+    y: u32 = 0
+    /// Its data, and whether every pixel is told exactly.
+    at: u64 = 0
+    end: u64 = 0
+    exact: bool = false
+    /// How opaque each pixel of a lossy one is, if it is told.
+    clear_at: u64 = 0
+    clear_end: u64 = 0
+}
+
+priv fn low_word(d: [u8], at: u64) -> u32 { d[at].to_u32() | d[at + 1].to_u32() << 8 | d[at + 2].to_u32() << 16 }
+
+/// The parts that begin at `from`, up to the first picture.
+priv fn Told.read(mut t: Told, d: [u8], from: u64, end: u64) fails { scootbg.rows.Broken } {
+    let (at, end, in_film) = (from, end, false)
+    while at + 8 <= end {
+        let (kind, from) = (d[at..at + 4], at + 8)
+        let to = from + std.bytes.load_u32_le(d, at + 4).to_u64()
+        if to > end { fail scootbg.rows.Broken {} }
+        if kind.eq(b"VP8 ") || kind.eq(b"VP8L") {
+            t.at = from
+            t.end = to
+            t.exact = kind.eq(b"VP8L")
+            return
+        }
+        if kind.eq(b"ALPH") {
+            t.clear_at = from
+            t.clear_end = to
+        }
+        // The first picture of a film. No film is in another.
+        if kind.eq(b"ANMF") {
+            if in_film || to - from < 16 { fail scootbg.rows.Broken {} }
+            t.x = low_word(d, from) * 2
+            t.y = low_word(d, from + 3) * 2
+            in_film = true
+            at = from + 16
+            end = to
+            continue
+        }
+        at = to + (to & 1)
+    }
+    fail scootbg.rows.Broken {}
+}
+
+/// Of the bytes of a file, and whether it has a canvas.
+priv fn Told.of(d: [u8]) -> (Told, bool) fails { scootbg.rows.Broken } {
+    if d.len() < 30 { fail scootbg.rows.Broken {} }
+    let (t, canvas) = (Told { w: 0, h: 0 }, d[12..16].eq(b"VP8X"))
+    if canvas { t = Told { w: low_word(d, 24) + 1, h: low_word(d, 27) + 1, clear: d[20] & 16 != 0 } }
+    t.read(d, 12, std.num.min(std.bytes.load_u32_le(d, 4).to_u64() + 8, d.len()))?
+    (t, canvas)
+}
+
+/// How many bytes it takes at most to read the picture in a file, but for its rows. Nothing for one that
+/// cannot be read.
+pub fn room_for(d: [u8]) -> u64 {
+    try {
+        let (t, _) = Told.of(d)?
+        let data = d[t.at..t.end]
+        if t.exact {
+            let (w, h, _) = size_of(data)?
+            Exact.room(data, 5, w, h)?
+        } else {
+            let (w, h) = frame_size(data)?
+            let clear = d[t.clear_at..t.clear_end]
+            lossy_room(w) + (if t.clear && clear.len() > 0 && clear[0] & 1 == 1 { Exact.room(clear, 1, w, h)? } else { 0 })
+        }
+    } catch { scootbg.rows.Broken {} => 0 }
+}
+
+pub struct Webp {
+    pub w: u32
+    pub h: u32
+    priv t: Told
+    /// One of these, and how opaque the pixels of a lossy one are if it is told.
+    priv lossy: Vec<Lossy> = []
+    priv exact: Vec<Exact> = []
+    priv opaque: Vec<Opaque> = []
+    /// The size of the picture on the canvas.
+    priv wide: u32
+    priv high: u32
+    /// What is seen through it.
+    priv under: scootbg.Color
+}
+
+/// Of the bytes of a file, over `fill`.
+pub fn Webp.new(d: [u8], fill: scootbg.Color) -> Webp fails { scootbg.rows.Broken } {
+    let (t, canvas) = Told.of(d)?
+    let p = Webp { w: 0, h: 0, t, wide: 0, high: 0, under: fill }
+    if t.exact {
+        let e = Exact.new(d[t.at..t.end])?
+        if !canvas { t.clear = e.clear }
+        p.wide = e.w
+        p.high = e.h
+        p.exact.push(move e)
+    } else {
+        let v = Lossy.new(d[t.at..t.end])?
+        if t.clear && t.clear_at != 0 { p.opaque.push(Opaque.new(d[t.clear_at..t.clear_end], v.w, v.h)?) }
+        p.wide = v.w
+        p.high = v.h
+        p.lossy.push(move v)
+    }
+    if !canvas {
+        t.w = p.wide
+        t.h = p.high
+    }
+    if t.x + p.wide > t.w || t.y + p.high > t.h { fail scootbg.rows.Broken {} }
+    p.w = t.w
+    p.h = t.h
+    p.t = t
+    p
+}
+
+/// Adds the next row.
+@budget(max_heap_allocs: 0)
+pub fn Webp.next(mut p: Webp, d: [u8], mut to: scootbg.rows.Held) fails { scootbg.rows.Broken } {
+    let (at, y) = (to.room(1), to.end)
+    let out = to.px.slice_mut(at, at + to.skip)
+    let here = y >= p.t.y && y < p.t.y + p.high
+    if !here || p.wide < p.w {
+        // Nothing is there. What cannot be seen through is black.
+        let c = p.under
+        for x in 0..p.w.to_u64() { std.bytes.store_u32_le_slice(mut out, x * 4, if p.t.clear { scootbg.rows.rgba(c.r, c.g, c.b, 255) } else { 0xff00_0000 }) }
+    }
+    if here { p.put(d, mut out[p.t.x.to_u64() * 4..(p.t.x + p.wide).to_u64() * 4])? }
+    to.end += 1
+}
+
+/// Puts the next row of the picture itself to `to`.
+@budget(max_heap_allocs: 0)
+priv fn Webp.put(mut p: Webp, d: [u8], mut to: [u8]) fails { scootbg.rows.Broken } {
+    let data = d[p.t.at..p.t.end]
+    if p.t.exact {
+        p.exact[0].next(data)?
+        red_first(p.exact[0].row, mut to, p.t.clear)
+    } else {
+        p.lossy[0].next(data, mut to)?
+        if p.opaque.len() != 0 {
+            p.opaque[0].next(d[p.t.clear_at..p.t.clear_end])?
+            for x in 0..to.len() / 4 { to[x * 4 + 3] = p.opaque[0].row[x] }
+        }
+    }
+    if p.t.clear { scootbg.flatten(mut to, p.under) }
+}
+
+/// Exchanges blue and red.
+@inline(never)
+@overflow(wrap)
+priv fn red_first(from: [u8], mut to: [u8], clear: bool) {
+    let order = std.simd.u8x16.from_array([2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15])
+    let solid = std.simd.u8x16.from_array(if clear { [0; 16] } else { [0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255] })
+    let i: u64 = 0
+    while i + 16 <= to.len() {
+        std.simd.u8x16.store(std.simd.u8x16.swizzle(std.simd.u8x16.load(from, i), order) | solid, mut to, i)
+        i += 16
+    }
+    while i < to.len() {
+        to[i] = from[i + 2]
+        to[i + 1] = from[i + 1]
+        to[i + 2] = from[i]
+        to[i + 3] = if clear { from[i + 3] } else { 255 }
+        i += 4
+    }
+}

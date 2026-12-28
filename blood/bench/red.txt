@@ -212,6 +212,7 @@ counts speed/all-speed.py
 counts speed/shots.py
 counts speed/app-cost.py
 counts wallpaper/bg-cost.sh
+counts wallpaper/bg-kinds.py
 counts wallpaper/bg-pace.sh
 counts speed/blend.py
 counts speed/others-wait.py

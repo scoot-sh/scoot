@@ -1,0 +1,75 @@
+/// The colors of a lossy WebP, which are told for every second pixel of every second row.
+namespace scootbg.webp
+
+/// Where a row and what is told of its colors begin: the nearer row of each color, and the other.
+@derive(Copy)
+struct Lie { light: u64, near: [u64; 2], far: [u64; 2] }
+
+/// Sixteen signed numbers, times `k` and through 256, as if there was room for more bits.
+@inline(always)
+@overflow(wrap)
+priv fn through(v: simd<i16, 16>, k: i32) -> simd<i16, 16> {
+    let low = v * std.simd.i16x16.splat((k & 255).to_i16()) >> std.simd.i16x16.splat(8) & std.simd.i16x16.splat(255)
+    v * std.simd.i16x16.splat((k >> 8).to_i16()) + low
+}
+
+/// What is told of one color, for each of `w` pixels: three parts of what is nearer and one of what
+/// is farther, both ways.
+@inline(never)
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+fn widened(px: [u8], near: u64, far: u64, w: u64, mut sums: [i16], mut to: [u8]) {
+    let (n, x) = ((w + 1) / 2, 0u64)
+    let (two, four) = (std.simd.i16x16.splat(2), std.simd.i16x16.splat(4))
+    while x < n {
+        let (a, b) = (std.simd.i16x16.widen_u8(std.simd.u8x16.load(px, near + x)), std.simd.i16x16.widen_u8(std.simd.u8x16.load(px, far + x)))
+        std.simd.i16x16.store_slice(a + a + a + b, mut sums, x + 1)
+        x += 16
+    }
+    sums[0] = sums[1]
+    sums[n + 1] = sums[n]
+    x = 0
+    let half = std.simd.i16x16.splat(8)
+    while x < n {
+        let (a, b, c) = (std.simd.i16x16.load_slice(sums, x), std.simd.i16x16.load_slice(sums, x + 1), std.simd.i16x16.load_slice(sums, x + 2))
+        let most = b + b + b + half
+        let (even, odd) = (most + a >> four, most + c >> four)
+        std.simd.i16x16.store(even | (odd << std.simd.i16x16.splat(8)), mut to, x * 2)
+        x += 16
+    }
+}
+
+/// Sixteen pixels of four bytes each, by libwebp's numbers (`NOTICE`).
+@inline(always)
+@overflow(wrap)
+priv fn sixteen(light: simd<u8, 16>, blue: simd<u8, 16>, red: simd<u8, 16>, mut to: [u8], at: u64) {
+    let (y, u, v) = (through(std.simd.i16x16.widen_u8(light), 19077), std.simd.i16x16.widen_u8(blue), std.simd.i16x16.widen_u8(red))
+    let six = std.simd.i16x16.splat(6)
+    let r = y + through(v, 26149) - std.simd.i16x16.splat(14234) >> six
+    let g = y - through(u, 6419) - through(v, 13320) + std.simd.i16x16.splat(8708) >> six
+    // This may come to more than there is room for.
+    let part = u << six
+    let b = std.simd.i16x16.sat_add(y - std.simd.i16x16.splat(17685) + part, through(u, 33050) - part) >> six
+    let (r, g, b, a) = (to_bytes(r), to_bytes(g), to_bytes(b), std.simd.u8x16.splat(255))
+    let (low, high, low_rest, high_rest) = (zip_low(r, g), zip_high(r, g), zip_low(b, a), zip_high(b, a))
+    std.simd.u8x16.store(pairs_low(low, low_rest), mut to, at)
+    std.simd.u8x16.store(pairs_high(low, low_rest), mut to, at + 16)
+    std.simd.u8x16.store(pairs_low(high, high_rest), mut to, at + 32)
+    std.simd.u8x16.store(pairs_high(high, high_rest), mut to, at + 48)
+}
+
+/// The `w` pixels of a row, to `to`. What was made of each color has two rows of `told`.
+@inline(never)
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+fn color_row(px: [u8], light: u64, told: [u8], other: u64, w: u64, mut to: [u8]) {
+    let x: u64 = 0
+    while x + 16 <= w {
+        sixteen(std.simd.u8x16.load(px, light + x), std.simd.u8x16.load(told, x), std.simd.u8x16.load(told, other + x), mut to, x * 4)
+        x += 16
+    }
+    if x == w { return }
+    let last = [0u8; 64]
+    sixteen(std.simd.u8x16.load(px, light + x), std.simd.u8x16.load(told, x), std.simd.u8x16.load(told, other + x), mut last, 0)
+    for i in x..w { std.bytes.store_u32_le_slice(mut to, i * 4, std.bytes.load_u32_le(last, (i - x) * 4)) }
+}

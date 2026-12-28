@@ -132,9 +132,9 @@
 >>>>
 
 <<<< scootbg/art.blood  # drawn_as_told
-        d.rows(picture, top, mut out[0..n])
+        d.rows(mut from, data, top, mut out[0..n])
 ====
-        d.rows(picture, top, mut out[0..1 + n])
+        d.rows(mut from, data, top, mut out[0..1 + n])
 >>>>
 
 <<<< scootbg/art.blood  # drawn_as_told
@@ -311,9 +311,9 @@ pub fn Daemon.workspaces_changed(mut b: Daemon) {
 >>>>
 
 <<<< scootbg/art.blood  # drawn_as_told
-    find_room(rows.to_u64() * row + bytes / 2, "")?
+    find_room(some.to_u64() * row + bytes / 2, "")?
 ====
-    find_room(rows.to_u64() * row - bytes / 2, "")?
+    find_room(some.to_u64() * row - bytes / 2, "")?
 >>>>
 
 <<<< scootbg/daemon.blood  # Daemon.event
@@ -1132,15 +1132,11 @@ if false && a.stage is .Failed { why }
     } }
 >>>>
 
-<<<< scootbg/art.blood  # the drawing says that it is there with the first rows
-        top += rows
-    }
-    // Who waits
+<<<< scootbg/art.blood  # the drawing says that it is there before it is read
+    let made = draw_one(
 ====
-        top += rows
-        if told >= 0 { std.os.write_raw_all(told, std.bytes.of_str(DRAWN)) catch { std.os.Errno { .. } => () } }
-    }
-    // Who waits
+    if told >= 0 { std.os.write_raw_all(told, std.bytes.of_str(DRAWN)) catch { std.os.Errno { .. } => () } }
+    let made = draw_one(
 >>>>
 
 <<<< scootui/keyboard.blood  # a far table is read at the first dead key

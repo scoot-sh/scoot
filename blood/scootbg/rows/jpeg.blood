@@ -1,0 +1,317 @@
+/// The rows of a JPEG as they are drawn. The usual kind is read as it goes. One that tells its
+/// picture in more than one stretch is read once, and the numbers of its blocks are kept: less than
+/// its pixels would take.
+namespace scootbg.rows
+
+pub struct Jpeg {
+    pub w: u32
+    pub h: u32
+    priv told: Told
+    /// The numbers of all blocks are there.
+    priv kept: bool = false
+    priv scan: Scan
+    priv bits: Bits = Bits { at: 0 }
+    /// The last first number of each part.
+    priv last: [i32; 4] = [0; 4]
+    priv block: [i16; 256] = [0; 256]
+    /// How many of its numbers may be more than nothing.
+    priv full: u32 = 0
+    /// How many groups of blocks there are before the next mark.
+    priv left: u32 = 0
+    /// Of a picture in passes, which numbers of each block are more than nothing, for each part.
+    priv there: Vec<Vec<u64>> = []
+    /// How many more blocks have nothing in this pass.
+    priv empty: u32 = 0
+    /// Where the name of the next mark is, for as long as reading has not come to it, and how many
+    /// bytes were looked at to find those so far.
+    priv mark: u64 = 0
+    looked: u64 = 0
+    /// What comes next is no mark that parts two stretches: there is nothing after these bits.
+    priv alone: bool = false
+    /// The next row of groups.
+    priv row: u32 = 0
+    /// How many rows are kept from before, for what is between them and the next.
+    priv over: u32 = 0
+    /// The rows of the picture that are made again without what is above them.
+    priv above: Vec<u8> = []
+    /// Room for parts that are made as large as the picture.
+    priv spare: Vec<Vec<u8>> = []
+}
+
+/// About how many rows are made at once.
+priv const BAND: u32 = 64
+
+/// How many passes one may be told in. An encoder makes about ten.
+pub const MOST_PASSES: u32 = 100
+
+/// It is told in more than those.
+pub struct TooOften {}
+
+pub fn Jpeg.new(d: [u8]) -> Jpeg fails { Broken, TooOften } {
+    let t = Told.nothing()
+    let scan = t.next(d)? ?? fail Broken {}
+    let j = Jpeg { w: t.meta.w, h: t.meta.h, told: t, scan }
+    j.begin()
+    if !j.told.meta.progressive && j.scan.parts.len() == j.told.parts.len() { return j }
+    j.kept = true
+    for p in mut j.told.parts {
+        let blocks = p.alloc_x.to_u64() * p.alloc_y.to_u64()
+        p.coeffs = Vec.filled<i16>(blocks * 64, 0)
+        j.there.push(if j.told.meta.progressive { Vec.filled<u64>(blocks, 0) } else { [] })
+    }
+    let passes: u32 = 1
+    loop {
+        j.pass(d)
+        // Whatever is wrong from here on ends it.
+        let .Some(more) = (j.told.next(d) catch { Broken {} => .None }) else { break }
+        if passes == MOST_PASSES { fail TooOften {} }
+        passes += 1
+        j.scan = more
+        j.begin()
+    }
+    if j.told.meta.scanned != (1u32 << j.told.parts.len().to_u32()) - 1 { fail Broken {} }
+    j
+}
+
+/// How many bytes are kept of such a file until it is drawn.
+pub fn Jpeg.keeps(d: [u8]) -> u64 {
+    let t = Told.nothing()
+    let s = (t.next(d) catch { Broken {} => return 0 }) ?? return 0
+    if !t.meta.progressive && s.parts.len() == t.parts.len() { return 0 }
+    let all: u64 = 0
+    for p in t.parts { all += p.alloc_x.to_u64() * p.alloc_y.to_u64() * (if t.meta.progressive { 136 } else { 128 }) }
+    all
+}
+
+/// Of light alone it is one byte a pixel.
+fn Jpeg.each(j: Jpeg) -> u64 { if j.told.parts.len() == 1 { 1 } else { 4 } }
+
+/// How many rows of groups are made at once, and how many rows of pixels these come up to at most.
+priv fn Jpeg.at_once(j: Jpeg) -> u32 { std.num.max(BAND / (j.told.meta.max_v * 8), 1) }
+fn Jpeg.some(j: Jpeg) -> u32 { (j.at_once() + 1) * j.told.meta.max_v * 8 }
+
+/// At the first bit of a stretch.
+priv fn Jpeg.begin(mut j: Jpeg) {
+    j.bits = Bits { at: j.told.at }
+    j.last = [0; 4]
+    j.empty = 0
+    j.left = j.told.meta.restart_interval
+    j.alone = j.left == 0
+}
+
+/// Where the name of the next mark is. The file is looked through once, however often this is asked:
+/// a mark may be said to follow each block, and be nowhere.
+priv fn Jpeg.next_mark(mut j: Jpeg, d: [u8]) -> u64 {
+    let from = j.bits.at
+    if from >= j.mark {
+        j.mark = next_mark(d, from)
+        j.looked += j.mark - from
+    }
+    j.mark
+}
+
+/// Before each group of blocks: whether there is something of it. A file may be damaged, or end too
+/// early; what was read of it is shown, and the rest is grey up to the next mark.
+@inline(always)
+@overflow(wrap)
+priv fn Jpeg.goes_on(mut j: Jpeg, d: [u8]) -> bool {
+    if j.told.meta.restart_interval > 0 {
+        if j.left == 0 { j.restart(d) }
+        j.left -= 1
+    }
+    j.bits.are_real()
+}
+
+/// Goes past the mark that parts one stretch from the next, if it is there.
+@inline(never)
+priv fn Jpeg.restart(mut j: Jpeg, d: [u8]) {
+    j.left = j.told.meta.restart_interval
+    j.last = [0; 4]
+    j.empty = 0
+    let at = j.next_mark(d)
+    j.alone = at >= d.len() || d[at] < 0xd0 || d[at] > 0xd7
+    if !j.alone { j.bits = Bits { at: at + 1 } }
+}
+
+/// After the last: goes to the next mark that says something new.
+priv fn Jpeg.done(mut j: Jpeg, d: [u8]) {
+    let at = j.next_mark(d)
+    while at < d.len() && d[at] >= 0xd0 && d[at] <= 0xd7 { at = next_mark(d, at + 1) }
+    j.told.at = at - 1
+}
+
+/// Reads one stretch of a picture whose blocks are kept.
+priv fn Jpeg.pass(mut j: Jpeg, d: [u8]) {
+    let (n, m) = (j.scan.parts.len(), j.told.meta)
+    let one = j.scan.parts[0][0]
+    // One part for itself has no more blocks than it needs.
+    let across = if n > 1 { image.jpeg.ceil_div(m.w, m.max_h * 8) } else { j.told.parts[one].actual_x }
+    let down = if n > 1 { image.jpeg.ceil_div(m.h, m.max_v * 8) } else { j.told.parts[one].actual_y }
+    for y in 0..down {
+        let x: u32 = 0
+        while x < across {
+            // Blocks that have nothing in this pass are gone by at once.
+            if j.empty > 0 && j.scan.pass.high == 0 && m.restart_interval == 0 {
+                let by = std.num.min(j.empty, across - x)
+                j.empty -= by
+                x += by
+                continue
+            }
+            if !j.goes_on(d) {
+                // Nothing comes any more. There may be a hundred such passes.
+                if j.alone { j.done(d); return }
+                x += 1
+                continue
+            }
+            for i in 0..n {
+                let s = j.scan.parts[i]
+                let (h, v): (u32, u32) = if n > 1 { (j.told.parts[s[0]].h, j.told.parts[s[0]].v) } else { (1, 1) }
+                for iv in 0..v {
+                    for ih in 0..h {
+                        let at = ((y * v + iv).to_u64() * j.told.parts[s[0]].alloc_x.to_u64() + (x * h + ih).to_u64()) * 64
+                        j.add(d, s, at)
+                    }
+                }
+            }
+            x += 1
+        }
+    }
+    j.done(d)
+}
+
+/// What this stretch says of the block at `at` of a part.
+@inline
+priv fn Jpeg.add(mut j: Jpeg, d: [u8], s: [u64; 3], at: u64) {
+    let p = j.scan.pass
+    if !j.told.meta.progressive {
+        j.take_block(d, s)
+        let to = j.told.parts[s[0]].coeffs.slice_mut(at, at + 64)
+        for i in 0..64u64 { to[i] = j.block[i] }
+        return
+    }
+    let to = j.told.parts[s[0]].coeffs.slice_mut(at, at + 64)
+    if p.first == 0 {
+        if p.high == 0 { to[0] = j.bits.start_of(d, p, j.told.dc[s[1]], mut j.last[s[0]]) }
+        else { to[0] = to[0] | j.bits.start_bit(d, p) }
+        return
+    }
+    if j.empty > 0 && (p.high == 0 || j.there[s[0]][at / 64] >> p.first.to_u64() == 0) { j.empty -= 1 }
+    else if p.high != 0 { j.bits.more_of(d, p, j.told.ac[s[2]], mut j.empty, mut j.there[s[0]][at / 64], mut to) }
+    else { j.bits.rest_of(d, p, j.told.ac[s[2]], mut j.empty, mut j.there[s[0]][at / 64], mut to) }
+}
+
+/// Reads the next block of a part.
+@inline(always)
+priv fn Jpeg.take_block(mut j: Jpeg, d: [u8], s: [u64; 3]) {
+    if j.full > 1 { for i in 0..4u64 { std.simd.i16x16.store_slice(std.simd.i16x16.splat(0), mut j.block, i * 16) } }
+    j.full = j.bits.block(d, j.told.dc[s[1]], j.told.ac[s[2]], mut j.last[s[0]], mut j.block)
+}
+
+/// Adds the rows of some groups.
+fn Jpeg.next(mut j: Jpeg, d: [u8], mut to: Held) fails { Broken } {
+    let m = j.told.meta
+    let rows = image.jpeg.ceil_div(m.h, m.max_v * 8)
+    if j.row >= rows { fail Broken {} }
+    let n = std.num.min(j.at_once(), rows - j.row)
+    let (over, top) = (j.over, j.row * m.max_v * 8 - j.over)
+    let tall = over + n * m.max_v * 8
+    let some = j.some()
+    for p in mut j.told.parts {
+        if p.plane.len() == 0 { p.plane = Vec.zeroed_u8(p.alloc_x.to_u64() * 8 * (some / m.max_v * p.v).to_u64()) }
+    }
+    let q = [[0i32; 64]; 4]
+    for i in 0..j.told.parts.len() { q[i] = image.jpeg.widen_quant(j.told.parts[i].quant) }
+    for y in 0..n {
+        if j.kept { j.unpack_row(y, q) } else { j.read_row(d, y, q) }
+    }
+    j.row += n
+    let last = j.row == rows
+    m.h = if last { m.h - top } else { tall }
+    j.show(m, mut to)?
+    to.end = if last { j.h } else { top + tall - (if j.between() { m.max_v } else { 0 }) }
+    if last || !j.between() { return }
+    j.over = m.max_v * 2
+    for p in mut j.told.parts {
+        let (row, k) = (p.alloc_x.to_u64() * 8, (p.v * 2).to_u64())
+        copy_down(mut p.plane.view_of_mut(), 0, ((tall / m.max_v * p.v).to_u64() - k) * row, k * row)
+    }
+}
+
+/// Whether some part has fewer rows than the picture, so that some are made of two.
+priv fn Jpeg.between(j: Jpeg) -> bool { j.told.parts.any({ p => p.v != j.told.meta.max_v }) }
+
+/// Where in what is there of a part its blocks of row `y` begin.
+@inline(always)
+priv fn Jpeg.at(j: Jpeg, i: u64, y: u32) -> u64 {
+    let p = j.told.parts[i]
+    (j.over / j.told.meta.max_v * p.v + y * p.v * 8).to_u64() * p.alloc_x.to_u64() * 8
+}
+
+/// Reads row `y` of the groups that are made now.
+priv fn Jpeg.read_row(mut j: Jpeg, d: [u8], y: u32, q: view [[i32; 64]; 4]) {
+    let across = image.jpeg.ceil_div(j.w, j.told.meta.max_h * 8)
+    let parts = [[0u64; 5]; 4]
+    let n = j.scan.parts.len()
+    for i in 0..n {
+        let at = j.scan.parts[i][0]
+        let p = j.told.parts[at]
+        parts[i] = [at, p.h.to_u64(), p.v.to_u64(), p.alloc_x.to_u64() * 8, j.at(at, y)]
+    }
+    for x in 0..across.to_u64() {
+        let is_there = j.goes_on(d)
+        for i in 0..n {
+            let (s, p) = (j.scan.parts[i], parts[i])
+            for iv in 0..p[2] {
+                for ih in 0..p[1] {
+                    if is_there { j.take_block(d, s) } else { j.block[0] = 0 }
+                    let at = p[4] + iv * 8 * p[3] + (x * p[1] + ih) * 8
+                    drawn(j.block, if is_there { j.full } else { 0 }, q[p[0]], mut j.told.parts[p[0]].plane.view_of_mut(), at, p[3])
+                }
+            }
+        }
+    }
+}
+
+/// The 64 samples that a block's numbers stand for.
+@inline(always)
+@overflow(wrap)
+priv fn drawn(b: view [i16; 256], full: u32, q: view [i32; 64], mut to: [u8], at: u64, row: u64) {
+    if full <= 1 { image.jpeg.fill_dc8(b[0], q[0], .Pillow, mut to, at, row) }
+    else if full <= 10 && (b[0].to_i32() * q[0] + 8192).to_u32() < 16384 { image.jpeg.idct8_slice_top(b, q, .Pillow, mut to, at, row, full) }
+    else { image.jpeg.idct8_slice(b[0..64], 0, q[0..64], .Pillow, mut to, at, row) }
+}
+
+/// The same of a picture whose numbers are kept.
+priv fn Jpeg.unpack_row(mut j: Jpeg, y: u32, q: view [[i32; 64]; 4]) {
+    for i in 0..j.told.parts.len() {
+        let (at, v) = (j.at(i, y), j.told.parts[i].v)
+        for iv in 0..v { all_drawn(mut j.told.parts[i], (j.row + y) * v + iv, q[i], at + iv.to_u64() * 8 * j.told.parts[i].alloc_x.to_u64() * 8) }
+    }
+}
+
+/// Row `y` of a part's blocks.
+priv fn all_drawn(mut p: image.jpeg.Component, y: u32, q: view [i32; 64], at: u64) {
+    let wide = p.alloc_x.to_u64()
+    let to = p.plane.view_of_mut()
+    for x in 0..wide { image.jpeg.idct8_slice(p.coeffs, (y.to_u64() * wide + x) * 64, q[0..64], .Pillow, mut to, at + x * 8, wide * 8) }
+}
+
+/// Makes pixels of the samples that are there, `m.h` rows of them.
+priv fn Jpeg.show(mut j: Jpeg, m: image.jpeg.Metadata, mut to: Held) fails { Broken } {
+    let at = to.room(m.h)
+    if j.told.parts.len() == 1 {
+        let (row, w) = (j.told.parts[0].alloc_x.to_u64() * 8, m.w.to_u64())
+        for y in 0..m.h.to_u64() { to.px.copy_from_slice(at + y * w, j.told.parts[0].plane, y * row, w) }
+        return
+    }
+    let again = if j.over > 0 { m.max_v.to_u64() * to.skip } else { 0 }
+    j.above.clear()
+    j.above.push_bytes(to.px.view_range(at - again, at))
+    to.px.truncate(at - again)
+    let small = widen(mut j.told.parts, m, mut j.spare)?
+    if j.told.parts.len() == 3 && of_colors(m) { colors_shown(j.told.parts, m, mut to.px) }
+    else if !inks_shown(mut j.told.parts, m, mut to.px)? { image.jpeg.render_into(mut j.told.parts, m, image.JpegOptions {}, mut to.px) catch { _ => fail Broken {} } }
+    narrow(mut j.told.parts, small, mut j.spare)
+    to.px.copy_from_slice(at - again, j.above, 0, again)
+    to.px.push_bytes([0; 32])
+}

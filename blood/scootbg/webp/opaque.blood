@@ -1,0 +1,65 @@
+/// How opaque each pixel of a lossy WebP is, which is told apart from its colors.
+namespace scootbg.webp
+
+struct Opaque {
+    w: u64
+    /// How each was guessed: not at all, from the left, from above, or from both.
+    way: u8
+    /// The one picture they are packed as, or none if they are not.
+    packed: Vec<Exact>
+    row: Vec<u8>
+    /// Of the row above, after one more.
+    above: Vec<u8>
+    done: u64 = 0
+}
+
+/// Of the bytes of that part.
+fn Opaque.new(d: [u8], w: u32, h: u32) -> Opaque fails { scootbg.rows.Broken } {
+    if d.len() == 0 || d[0] & 3 > 1 { fail scootbg.rows.Broken {} }
+    let packed: Vec<Exact> = []
+    if d[0] & 1 == 1 { packed.push(Exact.of(d, 1, w, h, true)?) } else if d.len() - 1 < w.to_u64() * h.to_u64() { fail scootbg.rows.Broken {} }
+    Opaque { w: w.to_u64(), way: d[0] >> 2 & 3, packed: move packed, row: Vec.zeroed_u8(w.to_u64() + 32), above: Vec.zeroed_u8(w.to_u64() + 32) }
+}
+
+/// Makes the next row.
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+fn Opaque.next(mut o: Opaque, d: [u8]) fails { scootbg.rows.Broken } {
+    let w = o.w
+    if o.packed.len() == 0 { o.row.copy_from_slice(0, d, 1 + o.done * w, w) } else {
+        o.packed[0].next(d)?
+        // Green is how opaque a pixel is.
+        for x in 0..w { o.row[x] = o.packed[0].row[x * 4 + 1] }
+    }
+    // Along the edges there is only one side to go by.
+    let way = if o.way == 0 { 0u8 } else if o.done == 0 { 1 } else { o.way }
+    if way != 0 {
+        let left: u8 = if o.done == 0 { 0 } else { o.above[0] }
+        if way == 2 { from_above(mut o.row, o.above, w) } else {
+            let corner = left
+            for x in 0..w {
+                let guess = if way == 1 || x == 0 { left } else { between(left, o.above[x], corner) }
+                corner = o.above[x]
+                left = o.row[x] + guess
+                o.row[x] = left
+            }
+        }
+        o.above.copy_from_slice(0, o.row, 0, w)
+    }
+    o.done += 1
+}
+
+@inline(never)
+@overflow(wrap)
+priv fn from_above(mut row: [u8], above: [u8], w: u64) {
+    let x: u64 = 0
+    while x < w {
+        std.simd.u8x16.store(std.simd.u8x16.load(row, x) + std.simd.u8x16.load(above, x), mut row, x)
+        x += 16
+    }
+}
+
+/// What goes on from the corner to both, as far as a byte goes.
+@inline(always)
+@overflow(wrap)
+priv fn between(left: u8, top: u8, corner: u8) -> u8 { std.num.clamp(left.to_i32() + top.to_i32() - corner.to_i32(), 0, 255).to_u8() }

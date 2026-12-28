@@ -1,0 +1,101 @@
+/// Undoing what makes the rows of a PNG easy to pack.
+namespace scootbg.rows
+
+/// Makes the `row` bytes at `to` of those in `raw`, of the row above them, which is at `up`, and of
+/// their own that are `step` before. Up to 16 more may be read and written. False if there is no
+/// such way as `how`.
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+fn unfilter(raw: [u8], how: u8, mut px: [u8], up: u64, to: u64, row: u64, step: u64) -> bool {
+    match how {
+        0 => { let _ = std.slice.copy_bytes(mut px[to..to + row], raw[0..row]) }
+        1 => match step {
+            1 => by_left(raw, mut px, to, row, 1)
+            2 => by_left(raw, mut px, to, row, 2)
+            3 => by_left(raw, mut px, to, row, 3)
+            4 => by_left(raw, mut px, to, row, 4)
+            6 => by_left(raw, mut px, to, row, 6)
+            8 => by_left(raw, mut px, to, row, 8)
+            _ => by_left(raw, mut px, to, row, step)
+        }
+        2 => {
+            let i: u64 = 0
+            while i < row {
+                std.simd.u8x16.store(std.simd.u8x16.load(raw, i) + std.simd.u8x16.load(px, up + i), mut px, to + i)
+                i += 16
+            }
+        }
+        3 => match step {
+            1 => by_both(raw, mut px, up, to, row, 1)
+            2 => by_both(raw, mut px, up, to, row, 2)
+            3 => by_both(raw, mut px, up, to, row, 3)
+            4 => by_both(raw, mut px, up, to, row, 4)
+            6 => by_both(raw, mut px, up, to, row, 6)
+            8 => by_both(raw, mut px, up, to, row, 8)
+            _ => by_both(raw, mut px, up, to, row, step)
+        }
+        4 => match step {
+            1 => by_nearest(raw, mut px, up, to, row, 1)
+            2 => by_nearest(raw, mut px, up, to, row, 2)
+            3 => by_nearest(raw, mut px, up, to, row, 3)
+            4 => by_nearest(raw, mut px, up, to, row, 4)
+            6 => by_nearest(raw, mut px, up, to, row, 6)
+            8 => by_nearest(raw, mut px, up, to, row, 8)
+            _ => by_nearest(raw, mut px, up, to, row, step)
+        }
+        _ => return false
+    }
+    true
+}
+
+// What the next pixel is made of stays in numbers of its own: reading it back takes longer than
+// all the rest.
+
+@inline(always)
+@overflow(wrap)
+priv fn by_left(raw: [u8], mut px: [u8], to: u64, row: u64, step: u64) {
+    let left: [u32; 8] = [0; 8]
+    let i: u64 = 0
+    while i < row {
+        for k in 0..step {
+            left[k] = left[k] + raw[i + k].to_u32() & 255
+            px[to + i + k] = left[k].to_u8()
+        }
+        i += step
+    }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn by_both(raw: [u8], mut px: [u8], up: u64, to: u64, row: u64, step: u64) {
+    let left: [u32; 8] = [0; 8]
+    let i: u64 = 0
+    while i < row {
+        for k in 0..step {
+            left[k] = raw[i + k].to_u32() + (left[k] + px[up + i + k].to_u32() >> 1) & 255
+            px[to + i + k] = left[k].to_u8()
+        }
+        i += step
+    }
+}
+
+/// By that of three neighbors which is nearest to left + above - corner. With the steps of stb_image
+/// (`NOTICE`).
+@inline(always)
+@overflow(wrap)
+priv fn by_nearest(raw: [u8], mut px: [u8], up: u64, to: u64, row: u64, step: u64) {
+    let (left, corner): ([i32; 8], [i32; 8]) = ([0; 8], [0; 8])
+    let i: u64 = 0
+    while i < row {
+        for k in 0..step {
+            let (a, b, c) = (left[k], px[up + i + k].to_i32(), corner[k])
+            let (low, high, turn) = (std.num.min(a, b), std.num.max(a, b), c * 3 - (a + b))
+            let some = if high <= turn { low } else { c }
+            let it = if turn <= low { high } else { some }
+            corner[k] = b
+            left[k] = raw[i + k].to_i32() + it & 255
+            px[to + i + k] = left[k].to_u8()
+        }
+        i += step
+    }
+}

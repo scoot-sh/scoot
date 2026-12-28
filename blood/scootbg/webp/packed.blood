@@ -1,0 +1,324 @@
+/// The pixels of a lossless WebP as they are packed: one after the other, or as some of those before.
+namespace scootbg.webp
+
+/// A picture whose pixels are unpacked as they are wanted. No more of them are there than others may
+/// be told by.
+struct Packed {
+    w: u64
+    total: u64
+    bits: Low
+    /// Some of the pixels: `first` is which one begins it, `end` which comes next.
+    px: Vec<u32>
+    first: u64 = 0
+    end: u64 = 0
+    /// The colors that came up last, by a number made of each.
+    recent: Vec<u32> = []
+    recent_shift: u32 = 0
+    /// Which five codes a square of pixels has, if not all have the same: green and what is not a
+    /// color, red, blue, how opaque, and how far back.
+    which: Vec<u32> = []
+    square: u64 = 0
+    codes: Vec<[Code; 5]>
+    entries: Vec<u32>
+    /// Two colors at once, if there are so many pixels that it pays.
+    pairs: Vec<u32>
+}
+
+/// How far back a pixel may be told by, and how many are told at once at most.
+priv const FAR_BACK: u64 = 1 << 20
+priv const AT_ONCE: u64 = 4096
+
+/// How many bytes it takes at most to unpack a picture of so many pixels whose codes have so many
+/// entries: those pixels that others may be told by, the codes, and what the squares say. One of these is
+/// four pixels wide at least, there are three kinds of them, and two colors at once take a byte for
+/// every four pixels.
+fn room_of(pixels: u64, entries: u64) -> u64 { std.num.min(pixels, FAR_BACK * 3 / 2) * 4 + entries * 4 + (1 << 16) + pixels / 16 * 4 * 3 + pixels / 4 }
+
+/// How many squares of `1 << bits` it takes for `n` pixels.
+fn squares(n: u64, bits: u64) -> u64 { n + (1u64 << bits) - 1 >> bits }
+
+/// Which codes a picture has, as is told before them.
+struct Sets {
+    recent_bits: u64 = 0
+    which: Vec<u32> = []
+    square: u64 = 0
+    /// Of all five codes each: the how manyth of those that are used, or `NONE`.
+    sets: Vec<u32>
+}
+
+/// How many entries they have at most.
+fn Sets.most_entries(s: Sets) -> u64 {
+    let used: u64 = 0
+    for x in s.sets { if x != NONE { used += 1 } }
+    let green = 280 + (if s.recent_bits > 0 { 1u64 << s.recent_bits } else { 0 })
+    std.num.min(used * (entries_of(green) + 3 * entries_of(256) + entries_of(40)), MOST_ENTRIES)
+}
+
+/// Of a picture of `w` by `h` that begins at `b`. Only the `main` one has squares.
+fn Sets.read(d: [u8], mut b: Low, w: u64, h: u64, main: bool) -> Sets fails { scootbg.rows.Broken } {
+    let recent_bits: u64 = 0
+    if b.number(d, 1) == 1 {
+        recent_bits = b.take(4).to_u64()
+        if recent_bits == 0 || recent_bits > 11 { fail scootbg.rows.Broken {} }
+    }
+    let (which, square, sets): (Vec<u32>, u64, Vec<u32>) = ([], 0, [0])
+    if main && b.number(d, 1) == 1 {
+        square = b.take(3).to_u64() + 2
+        which = whole(d, mut b, squares(w, square), squares(h, square))?
+        // Not each that is there has to be used, and only those that are take room.
+        let most: u64 = 0
+        for i in 0..which.len() {
+            which[i] = which[i] >> 8 & 0xffff
+            most = std.num.max(most, which[i].to_u64())
+        }
+        let seen: Vec<u32> = Vec.filled(most + 1, 0)
+        for i in 0..which.len() { seen[which[i].to_u64()] = 1 }
+        let n: u32 = 0
+        for i in 0..seen.len() { if seen[i] == 1 { seen[i] = n; n += 1 } else { seen[i] = NONE } }
+        for i in 0..which.len() { which[i] = seen[which[i].to_u64()] }
+        sets = move seen
+    }
+    Sets { recent_bits, which: move which, square, sets: move sets }
+}
+
+/// Of the same.
+fn Packed.new(d: [u8], b: Low, w: u64, h: u64, main: bool) -> Packed fails { scootbg.rows.Broken } {
+    let b = b
+    let told = Sets.read(d, mut b, w, h, main)?
+    let (codes, entries, unused): (Vec<[Code; 5]>, Vec<u32>, Vec<u32>) = ([], Vec.with_capacity(told.most_entries()), [])
+    let Sets { recent_bits, which, square, sets } = told
+    let lengths = Vec.zeroed_u8(280 + 2048)
+    for k in 0..sets.len() {
+        let set = [Code {}; 5]
+        for i in 0..5u64 {
+            let size: u64 = if i == 0 { 280 + (if recent_bits > 0 { 1u64 << recent_bits } else { 0 }) } else if i == 4 { 40 } else { 256 }
+            if sets[k] == NONE {
+                unused.clear()
+                let _ = b.code(d, size, mut lengths, mut unused)?
+            } else { set[i] = b.code(d, size, mut lengths, mut entries)? }
+        }
+        if sets[k] != NONE { codes.push(set) }
+        if !b.are_real() { fail scootbg.rows.Broken {} }
+    }
+    let total = w * h
+    let pairs: Vec<u32> = if total / codes.len() >= 16 * PAIRS { pairs_of(codes, entries) } else { [] }
+    Packed {
+        w, total, bits: b, px: Vec.filled(std.num.min(total, FAR_BACK * 3 / 2) + AT_ONCE + 8, 0),
+        recent: if recent_bits > 0 { Vec.filled(1u64 << recent_bits, 0) } else { [] }, recent_shift: 32 - recent_bits.to_u32(),
+        which: move which, square, codes: move codes, entries: move entries, pairs: move pairs,
+    }
+}
+
+priv const NONE: u32 = 0xffff_ffff
+
+/// All pixels of a small one that tells something of a larger one.
+fn whole(d: [u8], mut b: Low, w: u64, h: u64) -> Vec<u32> fails { scootbg.rows.Broken } {
+    let p = Packed.new(d, b, w, h, false)?
+    // It has room for so many at once only.
+    if p.total > FAR_BACK { p.px = Vec.filled(p.total + AT_ONCE + 8, 0) }
+    p.run(d, p.total)?
+    b = p.bits
+    let Packed { px, .. } = p
+    let all = px
+    all.truncate(w * h)
+    all
+}
+
+/// Where pixel `i` is. It has to be one of the last.
+@inline(always)
+fn Packed.at(p: Packed, i: u64) -> u64 { i - p.first }
+
+/// Unpacks until `upto` of the pixels are there.
+fn Packed.have(mut p: Packed, d: [u8], upto: u64) fails { scootbg.rows.Broken } {
+    if p.end >= upto { return }
+    if upto - p.first + AT_ONCE + 8 > p.px.len() {
+        let from = p.end - p.first - FAR_BACK
+        moved_down(mut p.px.view_of_mut(), from)
+        p.first += from
+    }
+    p.run(d, upto)?
+}
+
+/// How far back each of the nearest places is: how many rows, and how many to the left, plus eight.
+const NEAREST: [u8; 120] = [
+    24, 7, 23, 25, 40, 6, 39, 41, 22, 26, 38, 42, 56, 5, 55, 57, 21, 27, 54, 58,
+    37, 43, 72, 4, 71, 73, 20, 28, 53, 59, 70, 74, 36, 44, 88, 69, 75, 52, 60, 3,
+    87, 89, 19, 29, 86, 90, 35, 45, 68, 76, 85, 91, 51, 61, 104, 2, 103, 105, 18, 30,
+    102, 106, 34, 46, 84, 92, 67, 77, 101, 107, 50, 62, 120, 1, 119, 121, 83, 93, 17, 31,
+    100, 108, 66, 78, 118, 122, 33, 47, 117, 123, 49, 63, 99, 109, 82, 94, 0, 116, 124, 65,
+    79, 16, 32, 98, 110, 48, 115, 125, 81, 95, 64, 114, 126, 97, 111, 80, 113, 127, 96, 112,
+]
+
+/// A length or a way back that is told by a symbol and some bits.
+@inline(always)
+@overflow(wrap)
+priv fn Low.long(mut b: Low, x: u32) -> u64 {
+    if x < 4 { return x.to_u64() + 1 }
+    let more = (x - 2 >> 1).to_u64()
+    ((2 + (x & 1)).to_u64() << more) + b.take(more).to_u64() + 1
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn place_of(color: u32, shift: u32) -> u64 { (color * 0x1e35_a7bd >> shift).to_u64() }
+
+priv fn Packed.run(mut p: Packed, d: [u8], upto: u64) fails { scootbg.rows.Broken } {
+    let o = Place { bits: p.bits, at: p.end - p.first, x: p.end % p.w, y: p.end / p.w, before: p.first, left: p.total - p.first, w: p.w, square: p.square, recent_shift: p.recent_shift }
+    unpack(d, mut o, upto - p.first, mut p.px, mut p.recent, p.which, p.codes, p.entries, p.pairs)?
+    p.bits = o.bits
+    p.end = o.at + p.first
+    if !o.bits.are_real() { fail scootbg.rows.Broken {} }
+}
+
+/// Where the unpacking is.
+priv struct Place {
+    bits: Low
+    at: u64
+    x: u64
+    y: u64
+    /// How many pixels came before those that are there, and how many there will be from them on.
+    before: u64
+    left: u64
+    w: u64
+    square: u64
+    recent_shift: u32
+}
+
+@inline(never)
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+priv fn unpack(d: [u8], mut o: Place, end: u64, mut px: [u32], mut recent: [u32], which: [u32], codes: [[Code; 5]], entries: [u32], pairs: [u32]) fails { scootbg.rows.Broken } {
+    let (b, at, x, y) = (o.bits, o.at, o.x, o.y)
+    let (has_recent, shift) = (recent.len() != 0, o.recent_shift)
+    let across = squares(o.w, o.square)
+    while at < end {
+        // As far as the same codes go.
+        let (set, stop, from) = (0u64, end, at)
+        if which.len() != 0 {
+            set = which[(y >> o.square) * across + (x >> o.square)].to_u64()
+            stop = std.num.min(end, at + std.num.min(o.w - x, (1u64 << o.square) - (x & (1u64 << o.square) - 1)))
+        }
+        let c = codes[set]
+        let near: [u32] = if pairs.len() != 0 { pairs[set * PAIRS..(set + 1) * PAIRS] } else { [] }
+        while at < stop {
+            b.fill(d)
+            let color: u32 = 0
+            let two = if near.len() == PAIRS { near[b.bits & PAIRS - 1] } else { 0 }
+            if two != 0 {
+                let n = (two & 15).to_u64()
+                b.bits >>= n
+                b.have -= n
+                color = two & 0xffff_ff00
+            } else {
+                let green = b.symbol(c[0], entries)
+                if green >= 256 {
+                    if green < 280 {
+                        at += b.copied(d, green, c[4], entries, mut px, mut recent, at, o)?
+                        break
+                    }
+                    if (green - 280).to_u64() >= recent.len() { fail scootbg.rows.Broken {} }
+                    let color = recent[(green - 280).to_u64()]
+                    px[at] = color
+                    at += 1
+                    // It is there already, but for one like it.
+                    recent[place_of(color, shift)] = color
+                    continue
+                }
+                color = b.symbol(c[1], entries) << 16 | green << 8
+            }
+            color |= b.symbol(c[2], entries)
+            if c[3].mask != 0 {
+                if b.have < 15 { b.fill(d) }
+                color = color & 0x00ff_ffff | b.symbol(c[3], entries) << 24
+            } else { color = color & 0x00ff_ffff | entries[c[3].from] << 16 }
+            px[at] = color
+            at += 1
+            if has_recent { recent[place_of(color, shift)] = color }
+        }
+        x += at - from
+        while x >= o.w {
+            x -= o.w
+            y += 1
+        }
+    }
+    o.bits = b
+    o.at = at
+}
+
+/// Some pixels that were there before. Tells how many.
+@inline(always)
+@overflow(wrap)
+priv fn Low.copied(mut b: Low, d: [u8], green: u32, c: Code, entries: [u32], mut px: [u32], mut recent: [u32], at: u64, o: Place) -> u64 fails { scootbg.rows.Broken } {
+    let n = b.long(green - 256)
+    b.fill(d)
+    let far = b.symbol(c, entries)
+    b.fill(d)
+    let back = b.long(far)
+    if back > 120 { back -= 120 } else {
+        let k = NEAREST[back - 1].to_u64()
+        let (rows, left) = ((k >> 4) * o.w + 8, k & 15)
+        back = if rows > left { rows - left } else { 1 }
+    }
+    if back > at || at + n > o.left { fail scootbg.rows.Broken {} }
+    copy_back(mut px, at, back, n)
+    if recent.len() != 0 { for i in at..at + n { let color = px[i]; recent[place_of(color, o.recent_shift)] = color } }
+    n
+}
+
+/// How many of the next bits are looked at for green and red at once.
+priv const PAIRS: u64 = 1024
+
+/// What comes up for each of these: red, green and how many bits it takes, or nothing if it is not
+/// two colors in as many bits.
+@overflow(wrap)
+priv fn pairs_of(codes: [[Code; 5]], entries: [u32]) -> Vec<u32> {
+    let all: Vec<u32> = Vec.with_capacity(codes.len() * PAIRS)
+    for c in codes {
+        for i in 0..PAIRS {
+            let b = Low { at: 0, bits: i, have: 64 }
+            let green = b.symbol(c[0], entries)
+            let red = b.symbol(c[1], entries)
+            let n = 64 - b.have
+            all.push(if green < 256 && n > 0 && n <= 10 { red << 16 | green << 8 | n.to_u32() } else { 0 })
+        }
+    }
+    all
+}
+
+/// The next `n` are those that begin `back` before them.
+@inline(always)
+@overflow(wrap)
+priv fn copy_back(mut px: [u32], at: u64, back: u64, n: u64) {
+    let i: u64 = 0
+    if back >= 4 {
+        while i < n {
+            std.simd.u32x4.store_slice(std.simd.u32x4.load_slice(px, at + i - back), mut px, at + i)
+            i += 4
+        }
+        return
+    }
+    if back == 1 {
+        let v = std.simd.u32x4.splat(px[at - 1])
+        while i < n {
+            std.simd.u32x4.store_slice(v, mut px, at + i)
+            i += 4
+        }
+        return
+    }
+    while i < n {
+        px[at + i] = px[at + i - back]
+        i += 1
+    }
+}
+
+/// Copies the pixels from `from` on that may still be told by to the first place.
+@inline(never)
+@overflow(wrap)
+priv fn moved_down(mut px: [u32], from: u64) {
+    if from > px.len() || px.len() - from < FAR_BACK { return }
+    let i: u64 = 0
+    while i < FAR_BACK {
+        std.simd.u32x8.store_slice(std.simd.u32x8.load_slice(px, from + i), mut px, i)
+        i += 8
+    }
+}

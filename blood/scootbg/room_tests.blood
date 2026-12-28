@@ -15,7 +15,7 @@ test "a side longer than 65536 is scaled neither from nor to" {
 }
 
 test "room that is not there is told by its size" {
-    provide { scootkit.sys.Sys } {
+    provide { std.os.Libc, scootkit.sys.Sys } {
         find_room(4096, "")?
         find_room(0, "")?
         let why = try { find_room(1 << 62, " for its pixels")?; "" } catch { Undrawn { why } => why.says() }
@@ -23,7 +23,68 @@ test "room that is not there is told by its size" {
     }
 }
 
-test "a picture needs four bytes a pixel, by what its first bytes say" {
-    let file = image.png_encode(image.Image { w: 30, h: 20, pixels: Vec.zeroed_u8(30 * 20 * 4) })?
-    assert room_for(file) == 2400 && room_for(b"no picture") == 0
+test "the machine is asked how much memory it has left, on the disk too" {
+    let said = b"MemTotal: 9 kB\nMemFree: 1 kB\nMemAvailable:    3 kB\nSwapTotal: 8 kB\nSwapFree:        2 kB\n"
+    assert !is_short(said, 5120) && is_short(said, 5121)
+    // An old kernel, or none that says it.
+    assert !is_short(b"MemTotal: 9 kB\nSwapFree: 2 kB\n", 1 << 40) && !is_short(b"MemAvailable: many kB\n", 1 << 40) && !is_short([], 1 << 40)
+    // Nor one that says what cannot be.
+    assert !is_short(b"MemAvailable: -5 kB\n", 1 << 40) && !is_short(b"MemAvailable: 9223372036854775807 kB\n", 1 << 40) && !is_short(b"MemAvailable: 99999999999999999999 kB\n", 1 << 40)
+    assert is_short(b"MemAvailable: 3 kB\nSwapFree: -5 kB\n", 3073)
+}
+
+@target(os: "linux")
+test "room that Linux promises and does not have is refused" {
+    provide { std.os.Libc, scootkit.sys.Sys } {
+        let said = memory()
+        let free: u64 = 0
+        for name in ["MemAvailable:", "SwapFree:"] { free += std.num.parse_i64(std.text.trim(std.text.from_utf8_lossy(said).split(name)[1].split("kB")[0]))?.to_u64() * 1024 }
+        let all = std.num.parse_i64(std.text.trim(std.text.from_utf8_lossy(said).split("MemTotal:")[1].split("kB")[0]))?.to_u64() * 1024
+        // Halfway to all there is: that much Linux gives out to whoever asks.
+        let more = free + (all - std.num.min(free, all)) / 2 + (1 << 20)
+        assert (try { find_room(more, "")?; "" } catch { Undrawn { why } => why.says() }) == "out of memory: cannot allocate ${more} bytes"
+        find_room(LITTLE + 1, "")?
+    }
+}
+
+/// A lossy WebP of so many bytes and pixels of which there is only the head.
+priv fn head_of(bytes: u64, w: u32, h: u32) -> Vec<u8> {
+    let all = b"RIFF".to_vec()
+    let part = (bytes - 20).to_u32()
+    for i in 0..4 { all.push_byte((part + 12 >> i.to_u32() * 8 & 255).to_u8()) }
+    all.push_bytes(b"WEBPVP8 ")
+    for i in 0..4 { all.push_byte((part >> i.to_u32() * 8 & 255).to_u8()) }
+    all.push_bytes([0x50, 0xea, 0x13, 0x9d, 1, 0x2a, (w & 255).to_u8(), (w >> 8).to_u8(), (h & 255).to_u8(), (h >> 8).to_u8()])
+    all.push_bytes(Vec.zeroed_u8(bytes - all.len()))
+    all
+}
+
+test "the wallpapers of linen and afterglow need less than 8 MB" {
+    // As they are shipped: how many bytes, and how many pixels.
+    let shipped: [(u64, u32, u32)] = [
+        (288_132, 2560, 1440), (315_878, 2560, 1600), (292_010, 3440, 1440), (233_330, 1440, 2560),
+        (110_250, 2560, 1440), (118_786, 2560, 1600), (238_986, 3440, 1440), (262_310, 1440, 2560),
+    ]
+    for (bytes, w, h) in shipped {
+        let label = Label { format: .Webp, size: Size { w, h }, lie: Lie {} }
+        for screen in [Size { w: 1920, h: 1080 }, Size { w: 3840, h: 2160 }] {
+            let .Some(d) = Drawing.new(label.size, label.lie, Style { mode: .Fill, filter: .Lanczos3, fill: BLACK }, screen) else { assert false; return }
+            assert !is_short(b"MemAvailable: 8192 kB\n", room_for(head_of(bytes, w, h), label, d.reach()))
+        }
+    }
+}
+
+test "a picture needs room for the rows that are wanted at once, and for what its kind keeps" {
+    let picture = image.Image { w: 30, h: 2000, pixels: Vec.zeroed_u8(30 * 2000 * 4) }
+    let png = image.png_encode(picture)?
+    let (of_png, row, all) = (label_of(png)?, 30u64 * 4, 30u64 * 2000 * 4)
+    // A row and 256 more, a quarter more than many, and never more than there are.
+    for (most, room) in [(1u32, row * 257), (1200, row * 1500), (1900, all)] { assert room_for(png, of_png, most) == room }
+    let jpeg = image.jpeg.encode(picture, 80)?
+    assert room_for(jpeg, label_of(jpeg)?, 1) == row * 257
+    assert room_for([], Label { format: .Gif, ..of_png }, 1) == row * 257 + all / 4
+    assert room_for([], Label { format: .Webp, ..of_png }, 1) == row * 257
+    // Every second row of an interlaced one.
+    png[28] = 1
+    assert room_for(png, of_png, 1) == row * 257 + all / 2
 }

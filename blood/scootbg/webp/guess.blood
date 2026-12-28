@@ -1,0 +1,236 @@
+/// What a VP8 picture's blocks are guessed to be from what is above and to the left of them, and how
+/// they differ from that.
+namespace scootbg.webp
+
+/// Guesses `n` by `n` pixels at `at`, 16 or 8, of which a row is `skip` bytes.
+@inline(always)
+@overflow(wrap)
+fn guess_square(mut px: [u8], at: u64, skip: u64, n: u64, how: u8, left: bool, above: bool) {
+    match how {
+        0 => {
+            let sum: u32 = 0
+            if above { for i in 0..n { sum += px[at - skip + i].to_u32() } }
+            if left { for i in 0..n { sum += px[at + i * skip - 1].to_u32() } }
+            let (of, half) = (n.trailing_zeros() + (if left && above { 1 } else { 0 }), n.to_u32() >> (if left && above { 0 } else { 1 }))
+            let v = std.simd.u8x16.splat(if left || above { (sum + half >> of.to_u32()).to_u8() } else { 128 })
+            for y in 0..n { put(v, mut px, at + y * skip, n) }
+        }
+        1 => {
+            let (top, corner) = (std.simd.u8x16.load(px, at - skip), px[at - skip - 1])
+            for y in 0..n { put(moved(top, corner, px[at + y * skip - 1]), mut px, at + y * skip, n) }
+        }
+        2 => {
+            let top = std.simd.u8x16.load(px, at - skip)
+            for y in 0..n { put(top, mut px, at + y * skip, n) }
+        }
+        _ => { for y in 0..n { put(std.simd.u8x16.splat(px[at + y * skip - 1]), mut px, at + y * skip, n) } }
+    }
+}
+
+@inline(always)
+priv fn put(v: simd<u8, 16>, mut px: [u8], at: u64, n: u64) {
+    if n == 16 { std.simd.u8x16.store(v, mut px, at) } else { std.bytes.store_u64_le_slice(mut px, at, first_eight(v)) }
+}
+
+@inline(always)
+fn first_eight(v: simd<u8, 16>) -> u64 {
+    let t = [0u8; 16]
+    std.simd.u8x16.store(v, mut t, 0)
+    std.bytes.load_u64_le(t, 0)
+}
+
+@inline(always)
+fn last_eight(v: simd<u8, 16>) -> u64 {
+    let t = [0u8; 16]
+    std.simd.u8x16.store(v, mut t, 0)
+    std.bytes.load_u64_le(t, 8)
+}
+
+/// Each with what `to` is more than `from`.
+@inline(always)
+@overflow(wrap)
+priv fn moved(v: simd<u8, 16>, from: u8, to: u8) -> simd<u8, 16> {
+    if to >= from { std.simd.u8x16.sat_add(v, std.simd.u8x16.splat(to - from)) } else { std.simd.u8x16.sat_sub(v, std.simd.u8x16.splat(from - to)) }
+}
+
+/// Guesses four by four pixels. `after` are the four that follow those above them.
+@inline(never)
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+fn guess_four(mut px: [u8], at: u64, skip: u64, how: u8, after: u32) {
+    // All around it: up the left side, the corner, then along above it.
+    let (corner, l0, l1, l2, l3) = (px[at - skip - 1], px[at - 1], px[at + skip - 1], px[at + skip * 2 - 1], px[at + skip * 3 - 1])
+    let above = std.bytes.load_u32_le(px, at - skip)
+    let e = [0u8; 16]
+    std.bytes.store_u64_le_slice(mut e, 0, l3.to_u64() | l3.to_u64() << 8 | l2.to_u64() << 16 | l1.to_u64() << 24 | l0.to_u64() << 32 | corner.to_u64() << 40 | above.to_u64() << 48)
+    std.bytes.store_u64_le_slice(mut e, 8, above.to_u64() >> 16 | after.to_u64() << 16 | (after >> 24).to_u64() << 48 | (after >> 24).to_u64() << 56)
+    let rows = [0u32; 4]
+    match how {
+        0 => {
+            let sum: u32 = 4 + l0.to_u32() + l1.to_u32() + l2.to_u32() + l3.to_u32()
+            for i in 6..10u64 { sum += e[i].to_u32() }
+            rows = [(sum >> 3) * 0x0101_0101; 4]
+        }
+        1 => {
+            let top = std.simd.u8x16.load(e, 0)
+            for y in 0..4u64 { rows[y] = (first_eight_from_six(moved(top, corner, e[4 - y]))).to_u32() }
+        }
+        _ => {
+            let v = std.simd.u8x16.load(e, 0)
+            let none = std.simd.u8x16.splat(0)
+            let (before, next) = (std.simd.u8x16.alignr(none, v, 15), std.simd.u8x16.alignr(v, none, 1))
+            // Of each with the next, and of each with both its neighbors, itself twice.
+            let (two, three) = ([0u8; 16], [0u8; 16])
+            std.simd.u8x16.store(mean(v, next), mut two, 0)
+            std.simd.u8x16.store(mean(v, (before & next) + halved(before ^ next)), mut three, 0)
+            rows = ways(how, two, three, l3)
+        }
+    }
+    for y in 0..4u64 { std.bytes.store_u32_le_slice(mut px, at + y * skip, rows[y]) }
+}
+
+@inline(always)
+priv fn first_eight_from_six(v: simd<u8, 16>) -> u64 {
+    let t = [0u8; 16]
+    std.simd.u8x16.store(v, mut t, 0)
+    std.bytes.load_u64_le(t, 6)
+}
+
+/// The rows of the ways that go along a line.
+@inline(always)
+@overflow(wrap)
+priv fn ways(how: u8, two: [u8], three: [u8], last: u8) -> [u32; 4] {
+    match how {
+        2 => [std.bytes.load_u32_le(three, 6); 4]
+        3 => [three[4].to_u32() * 0x0101_0101, three[3].to_u32() * 0x0101_0101, three[2].to_u32() * 0x0101_0101, three[1].to_u32() * 0x0101_0101]
+        4 => [std.bytes.load_u32_le(three, 5), std.bytes.load_u32_le(three, 4), std.bytes.load_u32_le(three, 3), std.bytes.load_u32_le(three, 2)]
+        5 => {
+            let (a, b) = (std.bytes.load_u32_le(two, 5), std.bytes.load_u32_le(three, 5))
+            [a, b, a << 8 | three[4].to_u32(), b << 8 | three[3].to_u32()]
+        }
+        6 => [std.bytes.load_u32_le(three, 7), std.bytes.load_u32_le(three, 8), std.bytes.load_u32_le(three, 9), std.bytes.load_u32_le(three, 10)]
+        7 => {
+            let (a, b) = (std.bytes.load_u32_le(two, 6), std.bytes.load_u32_le(three, 7))
+            [a, b, a >> 8 | three[11].to_u32() << 24, b >> 8 | three[12].to_u32() << 24]
+        }
+        8 => {
+            let s = two[1].to_u64() | three[2].to_u64() << 8 | two[2].to_u64() << 16 | three[3].to_u64() << 24 | two[3].to_u64() << 32 | three[4].to_u64() << 40 | two[4].to_u64() << 48 | three[5].to_u64() << 56
+            [(s >> 48).to_u32() & 0xffff | three[6].to_u32() << 16 | three[7].to_u32() << 24, (s >> 32).to_u32(), (s >> 16 & 0xffff_ffff).to_u32(), (s & 0xffff_ffff).to_u32()]
+        }
+        _ => {
+            let s = two[3].to_u64() | three[3].to_u64() << 8 | two[2].to_u64() << 16 | three[2].to_u64() << 24 | two[1].to_u64() << 32 | three[1].to_u64() << 40 | last.to_u64() * 0x0101 << 48
+            [(s & 0xffff_ffff).to_u32(), (s >> 16 & 0xffff_ffff).to_u32(), (s >> 32).to_u32(), last.to_u32() * 0x0101_0101]
+        }
+    }
+}
+
+/// Adds `x` to each of four by four pixels.
+@inline(always)
+@overflow(wrap)
+fn add_one(mut px: [u8], at: u64, skip: u64, x: i32) {
+    let x = x + 4 >> 3
+    if x == 0 { return }
+    let v = four_rows(px, at, skip)
+    let by = std.simd.u8x16.splat(std.num.min(x.abs().to_u32(), 255).to_u8())
+    put_rows(if x > 0 { std.simd.u8x16.sat_add(v, by) } else { std.simd.u8x16.sat_sub(v, by) }, mut px, at, skip)
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn four_rows(px: [u8], at: u64, skip: u64) -> simd<u8, 16> {
+    both_of(std.bytes.load_u32_le(px, at).to_u64() | std.bytes.load_u32_le(px, at + skip).to_u64() << 32,
+        std.bytes.load_u32_le(px, at + skip * 2).to_u64() | std.bytes.load_u32_le(px, at + skip * 3).to_u64() << 32)
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn put_rows(v: simd<u8, 16>, mut px: [u8], at: u64, skip: u64) {
+    let t = [0u8; 16]
+    std.simd.u8x16.store(v, mut t, 0)
+    for y in 0..4u64 { std.bytes.store_u32_le_slice(mut px, at + y * skip, std.bytes.load_u32_le(t, y * 4)) }
+}
+
+/// Times 1.3066 and times 0.5412, as VP8 rounds them.
+@inline(always)
+@overflow(wrap)
+priv fn much(v: simd<i32, 4>) -> simd<i32, 4> { v + (v * std.simd.i32x4.splat(20091) >> std.simd.i32x4.splat(16)) }
+
+@inline(always)
+@overflow(wrap)
+priv fn some(v: simd<i32, 4>) -> simd<i32, 4> { v * std.simd.i32x4.splat(35468) >> std.simd.i32x4.splat(16) }
+
+/// One way of the transform, of four at once.
+@inline(always)
+@overflow(wrap)
+priv fn turned(r: [simd<i32, 4>; 4]) -> [simd<i32, 4>; 4] {
+    let (a, b) = (r[0] + r[2], r[0] - r[2])
+    let (c, d) = (some(r[1]) - much(r[3]), much(r[1]) + some(r[3]))
+    [a + d, b + c, b - c, a - d]
+}
+
+@inline(always)
+priv fn crossed(r: [simd<i32, 4>; 4]) -> [simd<i32, 4>; 4] {
+    let (a, b, c, d) = (std.simd.i32x4.to_array(r[0]), std.simd.i32x4.to_array(r[1]), std.simd.i32x4.to_array(r[2]), std.simd.i32x4.to_array(r[3]))
+    [
+        std.simd.i32x4.from_array([a[0], b[0], c[0], d[0]]), std.simd.i32x4.from_array([a[1], b[1], c[1], d[1]]),
+        std.simd.i32x4.from_array([a[2], b[2], c[2], d[2]]), std.simd.i32x4.from_array([a[3], b[3], c[3], d[3]]),
+    ]
+}
+
+/// Adds what a block's sixteen numbers stand for to four by four pixels.
+@inline(always)
+@overflow(wrap)
+fn add_block(mut px: [u8], at: u64, skip: u64, from: [i16]) {
+    let (x, y) = (std.simd.i32x8.widen_i16(std.simd.i16x8.load_slice(from, 0)), std.simd.i32x8.widen_i16(std.simd.i16x8.load_slice(from, 8)))
+    let r = turned([low_four(x), high_four(x), low_four(y), high_four(y)])
+    let half = std.simd.i32x4.splat(4)
+    let c = crossed(r)
+    let s = turned([c[0] + half, c[1], c[2], c[3]])
+    let three = std.simd.i32x4.splat(3)
+    let o = crossed([s[0] >> three, s[1] >> three, s[2] >> three, s[3] >> three])
+    put_rows(to_bytes(std.simd.i16x16.widen_u8(four_rows(px, at, skip)) + as_shorts(o)), mut px, at, skip)
+}
+
+@inline(always)
+priv fn low_four(v: simd<i32, 8>) -> simd<i32, 4> {
+    let a = std.simd.i32x8.to_array(v)
+    std.simd.i32x4.from_array([a[0], a[1], a[2], a[3]])
+}
+
+@inline(always)
+priv fn high_four(v: simd<i32, 8>) -> simd<i32, 4> {
+    let a = std.simd.i32x8.to_array(v)
+    std.simd.i32x4.from_array([a[4], a[5], a[6], a[7]])
+}
+
+@inline(always)
+priv fn as_shorts(r: [simd<i32, 4>; 4]) -> simd<i16, 16> {
+    let t = [0u8; 64]
+    for i in 0..4u64 { std.simd.i32x4.store(r[i], mut t, i * 16) }
+    let (a, b) = (std.simd.i16x16.to_array(std.simd.i16x16.load(t, 0)), std.simd.i16x16.to_array(std.simd.i16x16.load(t, 32)))
+    std.simd.i16x16.from_array([a[0], a[2], a[4], a[6], a[8], a[10], a[12], a[14], b[0], b[2], b[4], b[6], b[8], b[10], b[12], b[14]])
+}
+
+/// Of the sixteen first numbers that are packed as a block of their own.
+@inline(never)
+@overflow(wrap)
+fn spread_firsts(from: view [i16; 16], mut to: [i16]) {
+    let t = [0i32; 16]
+    for i in 0..4u64 {
+        let (a, b) = (from[i].to_i32() + from[12 + i].to_i32(), from[4 + i].to_i32() + from[8 + i].to_i32())
+        let (c, d) = (from[4 + i].to_i32() - from[8 + i].to_i32(), from[i].to_i32() - from[12 + i].to_i32())
+        t[i] = a + b
+        t[8 + i] = a - b
+        t[4 + i] = d + c
+        t[12 + i] = d - c
+    }
+    for i in 0..4u64 {
+        let first = t[i * 4] + 3
+        let (a, b) = (first + t[i * 4 + 3], t[i * 4 + 1] + t[i * 4 + 2])
+        let (c, d) = (t[i * 4 + 1] - t[i * 4 + 2], first - t[i * 4 + 3])
+        to[i * 64] = (a + b >> 3).to_i16()
+        to[i * 64 + 16] = (d + c >> 3).to_i16()
+        to[i * 64 + 32] = (a - b >> 3).to_i16()
+        to[i * 64 + 48] = (d - c >> 3).to_i16()
+    }
+}

@@ -1,0 +1,47 @@
+/// The codes of a lossless WebP, where there is no room for more.
+namespace scootbg.webp
+
+test "a code is found wherever there is room for it, and refused where there is none" {
+    // One symbol of each length, and two of the longest: 512 entries, and 64 for the seven that are longer.
+    let lengths: [u8] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 15]
+    for (spare, fits) in [(576u64, true), (575, false)] {
+        let all: Vec<u32> = Vec.filled(MOST_ENTRIES - spare, 0)
+        let c: Option<Code> = try { .Some(code_of(lengths, mut all)?) } catch { scootbg.rows.Broken {} => .None }
+        assert c is .Some(_) == fits
+        let .Some(c) = c else { continue }
+        // Fifteen ones are the last.
+        let b = Low { at: 0, bits: 0x7fff, have: 56 }
+        assert b.symbol(c, all) == 15 && b.have == 41
+    }
+}
+
+/// The first length below `most`.
+priv fn shorter(lengths: [u8], most: u8) -> u64 { for i in 0..lengths.len() { if lengths[i] < most { break i } } else { 0 } }
+
+test "no code has more entries than it is said to" {
+    assert prove.flaw(verify.check(seed: 7, trials: 300) { mut t =>
+        // One that takes no bits is made two of a bit more, again and again; as long as each other, or not.
+        let (n, even) = ([2u64, 19, 40, 256, 280, 2328][t.pick(6)], t.pick(2) == 0)
+        let lengths: Vec<u8> = [0]
+        while lengths.len() < n {
+            let i = if even { shorter(lengths, 11) } else { t.pick(std.num.min(lengths.len(), 20)) }
+            if lengths[i] == 15 { i = shorter(lengths, 15) }
+            lengths[i] = lengths[i] + 1
+            lengths.push(lengths[i])
+        }
+        let all: Vec<u32> = []
+        let _ = code_of(lengths, mut all) catch { scootbg.rows.Broken {} => return false }
+        all.len() <= entries_of(n)
+    }) == ""
+}
+
+test "a lossless WebP takes no more memory than it is said to" {
+    assert prove.flaw(verify.check(seed: 11, trials: 200) { mut t =>
+        let (w, h) = (t.pick(60) + 1, t.pick(40) + 1)
+        let data = scootbg.any_exact(mut t, w, h, false, true)
+        let e = Exact.new(data) catch { scootbg.rows.Broken {} => return false }
+        let room = Exact.room(data, 5, e.w, e.h) catch { scootbg.rows.Broken {} => return false }
+        // Not as if it had all there can be, which is 64 MB.
+        (e.p.px.len() + e.p.entries.len() + e.p.which.len() + e.p.pairs.len() + e.p.recent.len()) * 4 <= room && room < 1 << 20
+    }) == ""
+}

@@ -1,0 +1,126 @@
+/// The parts of a JPEG that have fewer samples than the picture has pixels, made as large as it. The
+/// library does so on the way for the two usual kinds; of all others it asks for each pixel by itself
+/// where it comes from.
+namespace scootbg.rows
+
+/// The part as the file has it, while a larger one is in its place.
+struct Small { at: u64, h: u32, v: u32, alloc_x: u32, plane: Vec<u8> }
+
+/// Whether the library makes such pixels quickly without help.
+priv fn is_usual(parts: view Vec<image.jpeg.Component>, m: image.jpeg.Metadata) -> bool {
+    // With black it asks for the three others alone, if these are light and two tints.
+    let has_black = parts.len() == 4 && m.has_adobe && m.adobe_transform != 0 && parts[3].h == m.max_h && parts[3].v == m.max_v
+    if !has_black && (parts.len() != 3 || of_colors(m)) || parts[0].h != m.max_h || parts[0].v != m.max_v { return false }
+    let (h, v) = (parts[1].h, parts[1].v)
+    h == parts[2].h && v == parts[2].v && h * 2 == m.max_h && (v == m.max_v || v * 2 == m.max_v) && image.jpeg.ceil_div(m.w * h, m.max_h) > 2
+}
+
+/// Whether its three parts are red, green and blue, and not light and two tints.
+fn of_colors(m: image.jpeg.Metadata) -> bool { !m.has_jfif && (if m.has_adobe { m.adobe_transform == 0 } else { m.rgb_component_ids }) }
+
+/// Makes all parts as large as `m` says; the room comes from `spare`. Those that were in their places.
+fn widen(mut parts: Vec<image.jpeg.Component>, m: image.jpeg.Metadata, mut spare: Vec<Vec<u8>>) -> Vec<Small> fails { Broken } {
+    let all: Vec<Small> = []
+    if is_usual(parts, m) { return all }
+    let i: u64 = 0
+    for p in mut parts {
+        i += 1
+        if p.h == m.max_h && p.v == m.max_v { continue }
+        if p.h == 0 || p.v == 0 || m.max_h % p.h != 0 || m.max_v % p.v != 0 { fail Broken {} }
+        let wide = image.jpeg.ceil_div(m.w, 8)
+        let plane = spare.pop() ?? []
+        let need = wide.to_u64() * 8 * m.h.to_u64() + 32
+        if plane.len() < need { plane = std.Vec.zeroed_u8(need) }
+        larger(p.plane, p.alloc_x.to_u64() * 8, Shape { w: m.w.to_u64(), h: m.h.to_u64(), across: (m.max_h / p.h).to_u64(), down: (m.max_v / p.v).to_u64(), some: image.jpeg.ceil_div(m.w * p.h, m.max_h).to_u64(), rows: image.jpeg.ceil_div(m.h * p.v, m.max_v).to_u64() }, mut plane, wide.to_u64() * 8)
+        all.push(Small { at: i - 1, h: p.h, v: p.v, alloc_x: p.alloc_x, plane: std.mem.replace(mut p.plane, plane) })
+        p.h = m.max_h
+        p.v = m.max_v
+        p.alloc_x = wide
+    }
+    all
+}
+
+/// Puts the small ones back.
+fn narrow(mut parts: Vec<image.jpeg.Component>, move all: Vec<Small>, mut spare: Vec<Vec<u8>>) {
+    loop {
+        let s = all.pop() ?? return
+        spare.push(std.mem.replace(mut parts[s.at].plane, s.plane))
+        parts[s.at].h = s.h
+        parts[s.at].v = s.v
+        parts[s.at].alloc_x = s.alloc_x
+    }
+}
+
+/// `w` by `h` samples are made of `some` in each of `rows`, each of which stands for `across` by `down`.
+@derive(Copy)
+priv struct Shape { w: u64, h: u64, across: u64, down: u64, some: u64, rows: u64 }
+
+@budget(max_heap_allocs: 1)
+priv fn larger(from: [u8], skip: u64, s: Shape, mut to: [u8], row: u64) {
+    let smooth = s.across == 2 && s.some > 2
+    // Four times each of a row, and of what is next to it.
+    let sums: Vec<u16> = Vec.filled(s.some, 0)
+    for y in 0..s.h {
+        let near = std.num.min(y / s.down, s.rows - 1)
+        let far = if y % 2 == 0 { std.num.max(near, 1) - 1 } else { std.num.min(near + 1, s.rows - 1) }
+        let (a, b) = (from[near * skip..near * skip + s.some], from[far * skip..far * skip + s.some])
+        let (at, end) = (y * row, y * row + s.w)
+        if s.across == 1 && s.down == 2 { between_rows(a, b, if y % 2 == 0 { 1 } else { 2 }, mut to[at..end]) }
+        else if smooth && s.down <= 2 { smoothed(a, if s.down == 1 { a } else { b }, s.down == 2, mut sums, mut to[at..end]) }
+        else { repeated(a, s.across, mut to[at..end]) }
+    }
+}
+
+/// Three parts of one row and one of the other.
+@inline(never)
+@overflow(wrap)
+priv fn between_rows(a: [u8], b: [u8], half: u16, mut out: [u8]) {
+    let n = std.num.min(std.num.min(a.len(), b.len()), out.len())
+    for x in 0..n { out[x] = (a[x].to_u16() * 3 + b[x].to_u16() + half >> 2).to_u8() }
+}
+
+/// Two for each sample of three parts of it and one of its neighbor.
+@inline(never)
+@overflow(wrap)
+priv fn smoothed(a: [u8], b: [u8], two: bool, mut sums: [u16], mut out: [u8]) {
+    let n = std.num.min(std.num.min(a.len(), b.len()), sums.len())
+    if n < 2 || out.len() + 1 < n * 2 || out.len() > n * 2 { return }
+    for x in 0..n { sums[x] = a[x].to_u16() * 3 + b[x].to_u16() }
+    // Of one row alone each is four times what it was; the halves are chosen so that it comes out as if
+    // it were not.
+    let (left, right): (u16, u16) = if two { (8, 7) } else { (4, 8) }
+    out[0] = (sums[0] * 4 + 8 >> 4).to_u8()
+    for x in 1..n { out[x * 2] = (sums[x] * 3 + sums[x - 1] + left >> 4).to_u8() }
+    for x in 0..n - 1 { out[x * 2 + 1] = (sums[x] * 3 + sums[x + 1] + right >> 4).to_u8() }
+    if out.len() == n * 2 { out[n * 2 - 1] = (sums[n - 1] * 4 + right >> 4).to_u8() }
+}
+
+/// Each sample as often as it is told to.
+@inline(never)
+@overflow(wrap)
+priv fn repeated(a: [u8], times: u64, mut out: [u8]) {
+    if times == 1 { for x in 0..std.num.min(a.len(), out.len()) { out[x] = a[x] }; return }
+    if times == 2 || times == 4 {
+        let (n, by) = (std.num.min(a.len(), out.len() / times), 8 / times)
+        let i: u64 = 0
+        while i + by <= n {
+            // Spreads the bytes apart, and fills what is between.
+            let x: u64 = 0
+            for k in 0..by { x |= a[i + k].to_u64() << k * times * 8 }
+            std.bytes.store_u64_le_slice(mut out, i * times, x * (if times == 2 { 0x101 } else { 0x101_0101 }))
+            i += by
+        }
+        for x in i * times..out.len() { out[x] = a[std.num.min(x / times, a.len() - 1)] }
+        return
+    }
+    for x in 0..out.len() { out[x] = a[std.num.min(x / times, a.len() - 1)] }
+}
+
+/// Adds the pixels of a picture whose parts are red, green and blue.
+fn colors_shown(parts: view Vec<image.jpeg.Component>, m: image.jpeg.Metadata, mut px: Vec<u8>) {
+    let (at, w, row) = (px.len(), m.w.to_u64(), [parts[i].alloc_x.to_u64() * 8 for i in 0..3u64])
+    let _ = px.write_zeroed_u8(w * m.h.to_u64() * 4, { mut to: [u8] => to.len() })
+    for y in 0..m.h.to_u64() {
+        together(parts[0].plane.view_range(y * row[0], y * row[0] + w), parts[1].plane.view_range(y * row[1], y * row[1] + w), parts[2].plane.view_range(y * row[2], y * row[2] + w), mut px.slice_mut(at + y * w * 4, at + (y + 1) * w * 4))
+    }
+}

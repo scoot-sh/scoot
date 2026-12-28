@@ -7,8 +7,7 @@ description: "Wallpaper symptoms and their fixes — images, links, outputs, res
 
 - *`set` says no such file / not an image / too large.* The file must
   exist, be a regular file, and start as PNG, JPEG, GIF or WebP (told apart
-  by content, not name); images over 16384×16384 pixels are refused,
-  and [some kinds](./images.md) over 8192×8192.
+  by content, not name); images over 16384×16384 pixels are refused.
   Every output keeps what it showed.
 - *`set` refuses an animation past the size cap.* At most 64 frames and
   64 MiB of frames; pass `--no-animate` to show the first frame as a

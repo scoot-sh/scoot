@@ -1,0 +1,26 @@
+/// The parts that a PNG is made of.
+namespace scootbg.rows
+
+/// Where the bytes of a part of the file begin, and how many they are.
+@derive(Copy)
+struct Part { at: u64, len: u64 }
+
+/// The part at `at`, whose sum is right if the picture cannot be read without it.
+fn part_at(d: [u8], at: u64) -> Part fails { Broken } {
+    let .Some(len) = scootbg.BIG.long(d, at) else { fail Broken {} }
+    let .Some(sum) = scootbg.BIG.long(d, at + 8 + len) else { fail Broken {} }
+    if d[at + 4] & 0x20 == 0 && std.hash.crc32_from(0, d[at + 4..at + 8 + len]).to_u64() != sum { fail Broken {} }
+    Part { at: at + 8, len }
+}
+
+/// The part at `at` if it is the picture's data. Another ends the picture, whether it is whole or not,
+/// but a file has to have one.
+fn data_part(d: [u8], at: u64) -> Option<Part> fails { Broken } {
+    if at + 8 <= d.len() && !d[at + 4..at + 8].eq(b"IDAT") { return .None }
+    .Some(part_at(d, at)?)
+}
+
+fn Part.is(p: Part, d: [u8], name: [u8]) -> bool { d[p.at - 4..p.at].eq(name) }
+
+/// Where the next one begins.
+fn Part.next(p: Part) -> u64 { p.at + p.len + 4 }

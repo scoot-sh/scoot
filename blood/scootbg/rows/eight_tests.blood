@@ -1,0 +1,48 @@
+/// Rows undone in every way there is, held against what the format says of each byte.
+namespace scootbg.rows
+
+/// Byte `i` of a row as the format has it: what is `raw` more than what it is guessed from.
+priv fn told(how: u8, raw: u8, a: u8, b: u8, c: u8) -> u8 {
+    let (x, y, z) = (a.to_i64(), b.to_i64(), c.to_i64())
+    let p = x + y - z
+    let (pa, pb, pc) = ((p - x).abs(), (p - y).abs(), (p - z).abs())
+    let it = match how { 0 => 0, 1 => x, 2 => y, 3 => (x + y) / 2, _ => if pa <= pb && pa <= pc { x } else if pb <= pc { y } else { z } }
+    ((raw.to_i64() + it) % 256).to_u8()
+}
+
+test "rows are undone as the format says, one by one and eight at once" {
+    assert prove.flaw(verify.check(seed: 11, trials: 300) { mut t =>
+        let step = [1u64, 2, 3, 4, 6, 8][t.pick(6)]
+        let row = (t.pick(40) + 1) * step
+        // Values near each other are where the neighbors are told apart by one.
+        let (from, some) = (t.pick(256), [2u64, 9, 256][t.pick(3)])
+        let raw: Vec<u8> = []
+        for _ in 0..EIGHT {
+            raw.push(t.pick(5).to_u8())
+            for _ in 0..row { raw.push(((from + t.pick(some)) % 256).to_u8()) }
+        }
+        raw.push_bytes([0; 32])
+        let above = [((from + t.pick(some)) % 256).to_u8() for _ in 0..row]
+        let want = above.clone()
+        for y in 0..EIGHT {
+            let how = raw[y * (row + 1)]
+            for i in 0..row {
+                let (at, left) = (row * (y + 1) + i, i >= step)
+                want.push(told(how, raw[y * (row + 1) + 1 + i], if left { want[at - step] } else { 0 }, want[at - row], if left { want[at - row - step] } else { 0 }))
+            }
+        }
+        let one = above.clone()
+        one.push_bytes(std.Vec.zeroed_u8(row * EIGHT + 32))
+        let all = one.clone()
+        for y in 0..EIGHT { if !unfilter(raw.view_range(y * (row + 1) + 1, y * (row + 1) + 1 + row + 16), raw[y * (row + 1)], mut one.view_of_mut(), y * row, (y + 1) * row, row, step) { return false } }
+        if one.view_range(0, want.len()) != want { return false }
+        let e = Eight { from: 0, up: 0, to: row, skip: row, row, step }
+        if row >= 64 {
+            if !undo_eight(raw, mut all.view_of_mut(), e) || all.view_range(0, want.len()) != want { return false }
+            // What comes after them is not theirs.
+            for i in want.len()..all.len() { if all[i] != 0 { return false } }
+        } else if worth(raw, e) { return false }
+        raw[t.pick(EIGHT) * (row + 1)] = 5
+        !undo_eight(raw, mut all.view_of_mut(), e)
+    }) == ""
+}

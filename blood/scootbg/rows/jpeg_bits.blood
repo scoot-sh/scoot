@@ -1,0 +1,335 @@
+/// The bits of a JPEG, and the numbers of its blocks as they are packed.
+namespace scootbg.rows
+
+/// The bits from some place on, the next at the top, up to the mark that ends them.
+@derive(Copy)
+struct Bits {
+    at: u64
+    top: u64 = 0
+    /// How many are there, and how many of them no file has: those after the mark.
+    have: u64 = 0
+    past: u64 = 0
+}
+
+/// Sees that at least 48 are there.
+@inline(always)
+@overflow(wrap)
+priv fn Bits.fill(mut b: Bits, d: [u8]) {
+    if b.have >= 48 { return }
+    if b.at + 8 <= d.len() {
+        let word = std.bytes.load_u64_le(d, b.at)
+        // No byte is 255, so none is a mark or stands for one.
+        if (~word - 0x0101_0101_0101_0101) & word & 0x8080_8080_8080_8080 == 0 {
+            // More of them may come in than are counted; they come again, the same.
+            b.top |= word.swap_bytes() >> b.have
+            b.at += (63 - b.have) >> 3
+            b.have |= 56
+            return
+        }
+    }
+    b.fill_by_bytes(d)
+}
+
+@cold
+@overflow(wrap)
+priv fn Bits.fill_by_bytes(mut b: Bits, d: [u8]) {
+    while b.have < 56 {
+        if b.at >= d.len() || d[b.at] == 255 && (b.at + 1 >= d.len() || d[b.at + 1] != 0) {
+            b.past += 8
+            b.have += 8
+            continue
+        }
+        b.top |= d[b.at].to_u64() << 56 - b.have
+        b.have += 8
+        b.at += if d[b.at] == 255 { 2 } else { 1 }
+    }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn Bits.skip(mut b: Bits, n: u64) {
+    b.top <<= n
+    b.have -= n
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn Bits.take(mut b: Bits, n: u64) -> u32 {
+    let x = (b.top >> 1 >> 63 - n).to_u32()
+    b.skip(n)
+    x
+}
+
+/// `n` bits as a number that may be below nothing.
+@inline(always)
+@overflow(wrap)
+priv fn Bits.number(mut b: Bits, n: u64) -> i32 {
+    let x = b.take(n).to_i32()
+    let half = (1i32 << n.to_i32()) >> 1
+    if x < half { x - half * 2 + 1 } else { x }
+}
+
+/// Whether no more was taken than the file has.
+@inline(always)
+fn Bits.are_real(b: Bits) -> bool { b.have >= b.past }
+
+/// Where the name of the next mark is, from `at` on, or the end.
+fn next_mark(d: [u8], at: u64) -> u64 {
+    let i = at
+    while i + 1 < d.len() {
+        if d[i] == 255 && d[i + 1] != 0 && d[i + 1] != 255 { return i + 1 }
+        i += 1
+    }
+    d.len()
+}
+
+/// The next symbol. No more than 17 bits are taken.
+@inline(always)
+@overflow(wrap)
+priv fn Bits.symbol(mut b: Bits, t: view image.jpeg.Huffman) -> u32 {
+    let e = t.prefix[b.top >> 54]
+    if e & image.jpeg.HUFF_SLOW != 0 { return b.long_symbol(t) }
+    // Some are there with their number, whose bits are counted there too.
+    let more = if e & image.jpeg.HUFF_UNPACKED == 0 { e >> 16 & 15 } else { 0 }
+    b.skip(((e >> 24 & 15) - more).to_u64())
+    e >> 16 & 255
+}
+
+/// One whose code is long.
+@inline(never)
+@overflow(wrap)
+priv fn Bits.long_symbol(mut b: Bits, t: view image.jpeg.Huffman) -> u32 {
+    for n in 11..17u64 {
+        let code = (b.top >> 64 - n).to_i32()
+        if code > t.maxcode[n] { continue }
+        b.skip(n)
+        return t.symbols[(code + t.valoffset[n]).to_u64()].to_u32()
+    }
+    // There is no such code. The end of a block is taken for it, and one bit more, as others do.
+    b.skip(17)
+    0
+}
+
+/// How the first number of a block differs from that of the one before.
+@inline(always)
+@overflow(wrap)
+priv fn Bits.first(mut b: Bits, t: view image.jpeg.Huffman) -> i32 {
+    let e = t.prefix[b.top >> 54]
+    if e & (image.jpeg.HUFF_SLOW | image.jpeg.HUFF_UNPACKED) == 0 {
+        b.skip((e >> 24 & 15).to_u64())
+        return (e << 16).to_i32() >> 16
+    }
+    b.fits_not(t)
+}
+
+@inline(never)
+@overflow(wrap)
+priv fn Bits.fits_not(mut b: Bits, t: view image.jpeg.Huffman) -> i32 {
+    let size = b.symbol(t).to_u64() & 15
+    b.number(size)
+}
+
+/// Where the `k`th number of a block goes; from the 64th on, where nobody looks.
+@inline(always)
+priv fn place(k: u32) -> u64 { image.jpeg.NATURAL_PAD2[(k & 255).to_u64()].to_u64() }
+
+/// One block, whole. Its numbers go to `to`, which is all nothing before. Tells how many of them,
+/// in the order they are packed, have to be looked at.
+@inline(never)
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+fn Bits.block(mut bits: Bits, d: [u8], dc: view image.jpeg.Huffman, ac: view image.jpeg.Huffman, mut last: i32, mut to: [i16; 256]) -> u32 {
+    let b = bits
+    b.fill(d)
+    last += b.first(dc)
+    to[0] = last.to_i16()
+    let k: u32 = 1
+    while k < 64 {
+        b.fill(d)
+        // One or two at once, and four times, for each takes 11 bits at most.
+        for _ in 0..4u32 {
+            if k >= ac.safe_k { break }
+            let at = b.top >> 53
+            let n = ac.fast_ac_n[at].to_u64()
+            if n == 0 { break }
+            let e = ac.fast_ac[at]
+            b.skip(n)
+            to[place(k + (e >> 32 & 255).to_u32())] = (e & 0xffff).to_i16()
+            to[place(k + (e >> 40 & 255).to_u32())] = (e >> 16 & 0xffff).to_i16()
+            k += (e >> 48 & 255).to_u32()
+        }
+        if k >= 64 { break }
+        b.fill(d)
+        let e = ac.prefix[b.top >> 54]
+        if e & (image.jpeg.HUFF_SLOW | image.jpeg.HUFF_UNPACKED) == 0 {
+            b.skip((e >> 24 & 15).to_u64())
+            k += e >> 20 & 15
+            to[place(k)] = (e & 0xffff).to_i16()
+            k += 1
+            continue
+        }
+        let s = b.symbol(ac)
+        let size = s & 15
+        if size == 0 {
+            if s == 0xf0 { k += 16; continue }
+            bits = b
+            return k
+        }
+        k += s >> 4
+        to[place(k)] = b.number(size.to_u64()).to_i16()
+        k += 1
+    }
+    bits = b
+    // An end that came together with what is before it is counted there too.
+    if k >= 192 { k - 192 } else if k >= 128 { k - 128 } else { 64 }
+}
+
+/// What a pass over a picture adds to its blocks: which of their numbers, and which bits of them.
+@derive(Copy)
+struct Pass { first: u32, end: u32, high: u32, low: i32 }
+
+/// The first number of a block in such a pass.
+@inline
+@overflow(wrap)
+fn Bits.start_of(mut b: Bits, d: [u8], p: Pass, dc: view image.jpeg.Huffman, mut last: i32) -> i16 {
+    b.fill(d)
+    last += b.first(dc)
+    (last << p.low).to_i16()
+}
+
+/// One bit more of it.
+@inline
+@overflow(wrap)
+fn Bits.start_bit(mut b: Bits, d: [u8], p: Pass) -> i16 {
+    b.fill(d)
+    (b.take(1).to_i32() << p.low).to_i16()
+}
+
+/// A stretch of blocks that have nothing in this pass: how many more there are.
+@inline(always)
+@overflow(wrap)
+priv fn Bits.stretch(mut b: Bits, run: u32) -> u32 { (1u32 << run) + b.take(run.to_u64()) }
+
+/// The other numbers of a block. After it `empty` more have none of them. `there` tells which of
+/// its numbers are more than nothing, in the order they are packed.
+@inline(never)
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+fn Bits.rest_of(mut bits: Bits, d: [u8], p: Pass, ac: view image.jpeg.Huffman, mut empty: u32, mut there: u64, mut to: [i16]) {
+    let b = bits
+    let k = p.first
+    let has = there
+    while k <= p.end {
+        b.fill(d)
+        let e = ac.prefix[b.top >> 54]
+        let x: i32 = 0
+        if e & (image.jpeg.HUFF_SLOW | image.jpeg.HUFF_UNPACKED) == 0 {
+            b.skip((e >> 24 & 15).to_u64())
+            k += e >> 20 & 15
+            x = (e << 16).to_i32() >> 16
+        } else {
+            let s = b.symbol(ac)
+            let (run, size) = (s >> 4, s & 15)
+            if size == 0 {
+                if run == 15 { k += 16; continue }
+                empty = b.stretch(run) - 1
+                break
+            }
+            k += run
+            x = b.number(size.to_u64())
+        }
+        let at = std.num.min(k, 63).to_u64()
+        to[image.jpeg.ZIGZAG[at]] = (x << p.low).to_i16()
+        has |= 1u64 << at
+        k += 1
+    }
+    there = has
+    bits = b
+}
+
+/// One bit more of those numbers, and those that are nothing without it.
+@inline(never)
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+fn Bits.more_of(mut bits: Bits, d: [u8], p: Pass, ac: view image.jpeg.Huffman, mut empty: u32, mut there: u64, mut to: [i16]) {
+    let b = bits
+    let one = 1i32 << p.low
+    // Those of this pass that were not come to yet.
+    let left = ~0u64 >> (63 - p.end + p.first).to_u64() << p.first.to_u64()
+    let new: u64 = 0
+    while empty == 0 && left != 0 {
+        b.fill(d)
+        let s = b.symbol(ac)
+        let (run, x): (u32, i32) = (s >> 4, 0)
+        if s & 15 != 0 { x = if b.take(1) == 1 { one } else { -one } }
+        else if run != 15 { empty = b.stretch(run); break }
+        // It goes to the `run`th place that has nothing yet; those before it that have something
+        // get their bit.
+        let at = nth(left & ~there, run.to_u64())
+        // All, if there is no such place.
+        b.refine(d, p.low, left & there & at - 1, mut to)
+        left &= ~(at - 1 | at)
+        if x != 0 && at != 0 {
+            to[image.jpeg.ZIGZAG[at.trailing_zeros()]] = x.to_i16()
+            new |= at
+        }
+    }
+    if empty > 0 {
+        b.refine(d, p.low, left & there, mut to)
+        empty -= 1
+    }
+    there |= new
+    bits = b
+}
+
+/// The place of each bit of a byte that is set, three bits each.
+priv const PLACES: [u32; 256] = {
+    let all = [0u32; 256]
+    for v in 0..256u32 {
+        let n: u32 = 0
+        for i in 0..8u32 {
+            if v >> i & 1 == 1 {
+                all[v] = all[v] | i << n * 3
+                n += 1
+            }
+        }
+    }
+    all
+}
+
+/// Of the bits that are set in `v` the `n`th alone, or none. It takes no turns: which way it would
+/// go nobody can guess, so a loop takes longer.
+@inline(always)
+@overflow(wrap)
+priv fn nth(v: u64, n: u64) -> u64 {
+    let ones: u64 = 0x0101_0101_0101_0101
+    let twos = v - (v >> 1 & 0x5555_5555_5555_5555)
+    let fours = (twos & 0x3333_3333_3333_3333) + (twos >> 2 & 0x3333_3333_3333_3333)
+    // How many there are up to each byte.
+    let sums = (fours + (fours >> 4) & 0x0f0f_0f0f_0f0f_0f0f) * ones
+    let more = sums + (127 - n) * ones & 0x8080_8080_8080_8080
+    if more == 0 { return 0 }
+    let from = more.trailing_zeros() & 56
+    let left = n - (sums << 8 >> from & 255)
+    1u64 << from + (PLACES[v >> from & 255] >> (left * 3).to_u32() & 7).to_u64()
+}
+
+/// Adds a bit to each number of `which` that has one here.
+@inline(always)
+@overflow(wrap)
+priv fn Bits.refine(mut b: Bits, d: [u8], low: i32, which: u64, mut to: [i16]) {
+    let m = which
+    while m != 0 {
+        b.fill(d)
+        // As many as there are bits for.
+        for _ in 0..48u32 {
+            let at = image.jpeg.ZIGZAG[m.trailing_zeros()].to_u64()
+            let x = to[at].to_i32()
+            // Away from nothing, unless it is there. As above, without a choice.
+            let adds = b.take(1).to_i32() & ~(x >> low)
+            to[at] = (x + ((adds << low) ^ x >> 31) - (x >> 31)).to_i16()
+            m &= m - 1
+            if m == 0 { return }
+        }
+    }
+}

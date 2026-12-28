@@ -823,21 +823,21 @@ y0 + at.h - top / 2
 >>>>
 
 <<<< scootbg/draw.blood  # draw-tiled-whole
-b.lie.swapped || d.place.tiled
+d.lie.swapped || d.lie.back_y || d.place.tiled
 ====
-b.lie.swapped
+d.lie.swapped || d.lie.back_y
 >>>>
 
 <<<< scootbg/draw.blood  # draw-turned-whole
-b.lie.swapped || d.place.tiled
+d.lie.swapped || d.lie.back_y || d.place.tiled
 ====
-d.place.tiled
+d.lie.back_y || d.place.tiled
 >>>>
 
 <<<< scootbg/scale.blood  # draw-as-it-is
-if s.across is .None && s.down is .None {
+bool { s.across is .None && s.down is .None }
 ====
-if s.across is .None {
+bool { s.across is .None }
 >>>>
 
 <<<< scootbg/decode.blood  # read-solid

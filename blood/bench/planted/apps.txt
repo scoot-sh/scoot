@@ -156,14 +156,6 @@ at == 0 || at == 0xffff_ffff_ffff_ffff
 at == 0
 >>>>
 
-<<<< scootbg/decode.blood
-head.w.to_u64() * head.h.to_u64() * 4
-}
-====
-head.w.to_u64() * head.h.to_u64()
-}
->>>>
-
 <<<< scoot/trim.blood
     if hue == scootkit.hue.NONE { return .None }
     let c = l.own
