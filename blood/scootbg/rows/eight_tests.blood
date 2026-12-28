@@ -37,7 +37,7 @@ test "rows are undone as the format says, one by one and eight at once" {
         for y in 0..EIGHT { if !unfilter(raw.view_range(y * (row + 1) + 1, y * (row + 1) + 1 + row + 16), raw[y * (row + 1)], mut one.view_of_mut(), y * row, (y + 1) * row, row, step) { return false } }
         if one.view_range(0, want.len()) != want { return false }
         let e = Eight { from: 0, up: 0, to: row, skip: row, row, step }
-        if (step == 3 || step == 4) && row >= 64 {
+        if row >= 64 {
             if !undo_eight(raw, mut all.view_of_mut(), e) || all.view_range(0, want.len()) != want { return false }
             // What comes after them is not theirs.
             for i in want.len()..all.len() { if all[i] != 0 { return false } }
