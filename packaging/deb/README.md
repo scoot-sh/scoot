@@ -7,7 +7,7 @@ desktop files, portal files, `README.Debian` texts and examples, and those of
 [rpm](../rpm) and [arch](../arch).
 
 `build-deb.sh` and `deb-meta.py`, the specs in `rpm/` and the PKGBUILDs in
-`arch/` made the packages of scoot in Rust, up to 0.10.0. Nothing builds a
+`arch/` made the packages of scoot in Rust, up to 0.9.0. Nothing builds a
 release with them any more. They stay for one check:
 [nix/blood-rust-packages.nix](../../nix/blood-rust-packages.nix) makes the old
 packages from them, with a stand-in for each program, and

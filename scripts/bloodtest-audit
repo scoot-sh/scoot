@@ -13,7 +13,7 @@ import json, os, re, subprocess, sys, time
 BAD = re.compile(r"^(failed|timed out|no result): (.+)$")
 # It has a manifest for a build beside a checkout of Rust's sources, and no test.
 NOT = "blood/bench/probes/lock-pixels-rust"
-# Of scripts/ only what is about Blood: the rest takes minutes, needs cargo, and has jobs of its own.
+# Of scripts/ only what is about Blood: the rest takes minutes, and has jobs of its own.
 OURS = ["blood/", "scripts/test_update_blood.py"]
 
 

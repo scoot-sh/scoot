@@ -1,4 +1,4 @@
-# For scoot up to 0.10.0, which was in Rust. Only the check of the upgrade from
+# For scoot up to 0.9.0, which was in Rust. Only the check of the upgrade from
 # those packages uses this now (packaging/deb/README.md).
 #
 # scootbg: the wallpaper daemon for the scoot compositor.

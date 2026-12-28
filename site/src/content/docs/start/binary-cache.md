@@ -1,11 +1,11 @@
 ---
 title: Use the binary cache
-description: "Skip compiling Smithay: point Nix at the public Cachix cache and download scoot's prebuilt binaries."
+description: "Skip compiling: point Nix at the public Cachix cache and download scoot's prebuilt binaries."
 ---
 
 Every merge to `main` pushes built binaries for `x86_64-linux` and
 `aarch64-linux` to the public Cachix cache `scoot-sh`. Without it, Nix
-compiles Smithay and scoot's crates on your machine (minutes); with it,
+compiles scoot on your machine (minutes); with it,
 you download. Opt in once:
 
 ## Use it

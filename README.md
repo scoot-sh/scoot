@@ -131,5 +131,5 @@ Linear ([scoot planning](https://linear.app/yackey-labs/document/scoot-c973b50a8
 ## License
 
 MIT. See `NOTICE` for third-party attribution. scoot is written in
-[Blood](https://github.com/anomalyco/blood); up to 0.10 it was built on
+[Blood](https://github.com/anomalyco/blood); before 0.10 it was built on
 [Smithay](https://github.com/Smithay/smithay).

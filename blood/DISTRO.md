@@ -1,7 +1,7 @@
 # Releases, packages for Debian, Ubuntu, Fedora, openSUSE and Arch, and x86-64
 
 The programs in Blood as single files for any Linux with glibc 2.36, and as `.deb`, `.rpm` and `.pkg.tar.zst`, for
-arm64 and x86-64. They have the names of the Rust packages up to 0.10 (recipes: `packaging/`) and upgrade them.
+arm64 and x86-64. They have the names of the Rust packages up to 0.9 (recipes: `packaging/`) and upgrade them.
 
     nix build .#legacyPackages.aarch64-linux.scoot-blood-distro.arm64    # or .amd64; both build on either machine
     nix build .#legacyPackages.aarch64-linux.scoot-blood-distro.arm64.tests.upgrade  # Rust, these, Rust, nothing; no network

@@ -4,8 +4,8 @@ scoot has one version: the line in the root file `VERSION`. It is the version of
 every program (`scoot`, which carries `scoot msg`; `scootbg`; `scootbar`;
 `scootnotify`; `scootlaunch`; `scootlock`; `scootgreet`; `scoot-look`; the
 portal). A release is one tag, `vX.Y.Z`, that releases every program at that
-version. There are no per-program versions or tags. (Up to 0.10 the programs
-were in Rust, and `Cargo.toml` repeated the version.)
+version. There are no per-program versions or tags. (Up to 0.10 the
+repository also held the programs in Rust, whose `Cargo.toml` repeated it.)
 
 ## What a version means
 

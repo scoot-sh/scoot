@@ -46,7 +46,7 @@ waits until it can be held to a per-frame budget.
 
 ## The resource budget
 
-What scootbg cost up to 0.10, when it was in Rust; what it costs now, side by
+What scootbg cost before 0.10, when it was in Rust; what it costs now, side by
 side, is in [`blood/SPEED.md`](../../blood/SPEED.md). Release builds against `scoot --headless` (a debug
 build, scale 1) on a 4-CPU container with no GPU; the method and every raw number are in
 [Buffers, memory and zero idle cost](https://linear.app/yackey-labs/issue/YAC-1100).
