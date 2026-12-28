@@ -209,6 +209,7 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     s.tap = tap
     if screen is .Some(t) {
         s.world.outputs[0].name = t.heads[0].name.clone()
+        s.world.outputs[0].panel = t.heads[0].panel.clone()
         s.world.menu.screen = sys.device_at("/dev/dri", t.card_name())
     }
     s.nested = move host

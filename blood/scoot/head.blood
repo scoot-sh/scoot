@@ -6,6 +6,8 @@ pub struct Head {
     pub output: u64 = 0
     /// What its connector is called.
     pub name: str
+    /// Which screen it was made for.
+    pub panel: Vec<u8> = []
     pub way: scoot.drm.Way
     pub monitor: scoot.monitor.Monitor
     pub pace: scoot.pace.Pace = scoot.pace.Pace.new()

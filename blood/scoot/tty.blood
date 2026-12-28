@@ -301,6 +301,7 @@ priv fn Tty.arrange(mut t: Tty, move found: Vec<scoot.drm.Found>) needs { scoot.
         let .Some(k) = places[n] else { say("${found[a].name} stays dark: no controller is left for it"); continue }
         let made: Option<Head> = try { .Some(Head.new(mut t.card, found[a].name, found[a].way(modes[a], t.card.controllers[k]))?) } catch { std.os.Errno { code } => { say("${found[a].name} stays dark for now: no buffers for it: ${spelled(code)}"); t.short = true; .None } }
         if made is .Some(h) {
+            h.panel = found[a].panel.clone()
             say("on ${h.name}, ${h.way.width} by ${h.way.height}")
             t.heads.push(move h)
             t.changed = true

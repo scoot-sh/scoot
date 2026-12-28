@@ -77,6 +77,8 @@ pub struct Found {
     priv raw: Vec<u8> = []
     /// Bit `i` is a controller it can use, by its place in `Card.controllers`.
     pub reaches: u32 = 0
+    /// Which screen is on it; see `panel_in`.
+    pub panel: Vec<u8> = []
 }
 
 /// A way to drive a connector.
@@ -94,7 +96,9 @@ pub struct Dumb { pub frame: u32 = 0, handle: u32 = 0, pub pitch: u32 = 0, at: u
 
 /// `apart`: the GPU's buffers are made on another file than `fd`, where the
 /// same numbers mean other buffers.
-pub struct Card { pub fd: i32, page: Page, pub controllers: Vec<u32> = [], pub apart: bool = false }
+/// `edid`: the number of the property with what a screen says of itself, once it is known. It is
+/// the same for every connector.
+pub struct Card { pub fd: i32, page: Page, pub controllers: Vec<u32> = [], pub apart: bool = false, priv edid: u32 = 0 }
 
 pub fn Card.new(fd: i32) -> Card needs { scoot.sys.Sys } fails { std.os.Errno } { Card { fd, page: Page.new(PAGE)? } }
 
@@ -154,21 +158,52 @@ priv fn Card.connector(mut c: Card, id: u32, fresh: bool) -> Option<Found> needs
         f.modes.push(scoot.monitor.Mode { width: std.bytes.load_u32_le(f.raw, at + 4) & 0xffff, height: std.bytes.load_u32_le(f.raw, at + 12) >> 16, preferred: std.bytes.load_u32_le(f.raw, at + 32) & 8 != 0 })
     }
     for e in through { try { c.ask(ENCODER, [e, 0, 0, 0, 0])?; f.reaches |= c.page.u32(12) } catch { std.os.Errno { .. } => {} } }
+    f.panel = c.panel_on(id)
     .Some(f)
+}
+
+/// The numbers of a connector's properties, and the lower halves of their values.
+priv fn Card.properties_of(mut c: Card, connector: u32) -> Vec<(u32, u32)> needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+    let (names, values, one) = (c.list(0), c.list(1), c.list(2))
+    let all: Vec<(u32, u32)> = []
+    // Room for one size: with none the kernel would ask the screen.
+    try { c.ask(CONNECTOR, [0, 0, one.0, one.1, names.0, names.1, values.0, values.1, 1, (ROOM / 8).to_u32(), 0, 0, connector, 0, 0, 0, 0, 0, 0, 0])? } catch { std.os.Errno { .. } => return all }
+    let n = c.page.u32(36).to_u64()
+    if n > ROOM / 8 { return all }
+    for k in 0..n { all.push((c.page.u32(LISTS + k * 4), c.page.u32(LISTS + ROOM + k * 8))) }
+    all
+}
+
+/// `name` ends in a NUL.
+priv fn Card.is_called(mut c: Card, property: u32, name: [u8; 5]) -> bool needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+    try { c.ask(PROPERTY, [0, 0, 0, 0, property, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])? } catch { std.os.Errno { .. } => return false }
+    let has: [u8; 5] = [0; 5]
+    c.page.get(24, mut has)
+    has == name
+}
+
+/// Which screen is on a connector.
+priv fn Card.panel_on(mut c: Card, connector: u32) -> Vec<u8> needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+    let blob = 0u32
+    for (p, value) in c.properties_of(connector) {
+        if c.edid == 0 && c.is_called(p, [69, 68, 73, 68, 0]) { c.edid = p }
+        if p == c.edid { blob = value; break }
+    }
+    if blob == 0 { return [] }
+    panel_in(c.blob(blob))
+}
+
+/// What tells a screen from every other, of an EDID: its maker, kind, number, and when it was
+/// made. Empty if it is none: then its connector's name alone says which screen it is.
+pub fn panel_in(edid: [u8]) -> Vec<u8> {
+    if edid.len() < 18 || edid[0] != 0 || edid[7] != 0 { return [] }
+    for i in 1u64..7 { if edid[i] != 255 { return [] } }
+    edid[8..18].to_vec()
 }
 
 /// The number of the connector's switch, "DPMS"; 0 when it has none.
 pub fn Card.switch_of(mut c: Card, connector: u32) -> u32 needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
-    let (names, values, one) = (c.list(0), c.list(1), c.list(2))
-    // Room for one size: with none the kernel would ask the screen.
-    try { c.ask(CONNECTOR, [0, 0, one.0, one.1, names.0, names.1, values.0, values.1, 1, (ROOM / 8).to_u32(), 0, 0, connector, 0, 0, 0, 0, 0, 0, 0])? } catch { std.os.Errno { .. } => return 0 }
-    let n = c.page.u32(36)
-    for p in if n.to_u64() > ROOM / 8 { [] } else { c.listed(0, n) } {
-        try { c.ask(PROPERTY, [0, 0, 0, 0, p, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])? } catch { std.os.Errno { .. } => continue }
-        let name: [u8; 5] = [0; 5]
-        c.page.get(24, mut name)
-        if name[..] == b"DPMS\0" { return p }
-    }
+    for (p, _) in c.properties_of(connector) { if c.is_called(p, [68, 80, 77, 83, 0]) { return p } }
     0
 }
 

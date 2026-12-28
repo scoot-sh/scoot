@@ -6,6 +6,8 @@ pub struct Output {
     /// Never used again once it is gone. The first of all is 1.
     pub id: u64
     pub name: str
+    /// Which screen it is, where that says so itself: else empty.
+    pub panel: Vec<u8> = []
     /// In physical pixels.
     pub width: i64
     pub height: i64
@@ -26,7 +28,7 @@ pub struct Output {
 }
 
 /// What an output had when it went, for when it is back.
-pub struct Gone { pub name: str, pub record: scoot_core.EvictedOutput }
+pub struct Gone { pub name: str, pub panel: Vec<u8>, pub record: scoot_core.EvictedOutput }
 
 /// One of a client's wl_output objects.
 @derive(Copy, Eq)
@@ -108,12 +110,13 @@ fn World.hold_pointer(mut w: World) {
 
 priv fn shape_of(o: Output) -> ipc.OutputShape { ipc.OutputShape { output: o.id, name: o.name.clone(), width: narrow(o.width), height: narrow(o.height), scale: o.scale.to_f64() / 120.0 } }
 
-/// Plugs one in; its id. What it had when it went away comes back to it.
-pub fn World.add_output(mut w: World, name: str, width: i64, height: i64, scale: i64, wish: Option<Tip>) -> u64 {
+/// Plugs one in; its id. What it had when it went away comes back to it, but not to another
+/// screen at the same plug.
+pub fn World.add_output(mut w: World, name: str, width: i64, height: i64, scale: i64, wish: Option<Tip>, panel: [u8] = []) -> u64 {
     w.last_output += 1
     let id = w.last_output
     let place = wish ?? (if w.outputs.is_empty() { Tip {} } else { Tip { x: std.num.max(w.desktop().x1, 0) } })
-    w.outputs.push(Output { id, name: name.clone(), width, height, scale, x: place.x, y: place.y, wish })
+    w.outputs.push(Output { id, name: name.clone(), panel: panel.to_vec(), width, height, scale, x: place.x, y: place.y, wish })
     let o = w.outputs.len() - 1
     let _ = w.layout.handle_event(.OutputAdded { id: core_id(id), area: w.area(o) })
     w.moved = true
@@ -129,10 +132,10 @@ pub fn World.add_output(mut w: World, name: str, width: i64, height: i64, scale:
     id
 }
 
-/// Gives output `id` what one of its name had.
+/// Gives output `id` what it had: the same screen by the same name.
 priv fn World.restore(mut w: World, id: u64) {
     let .Some(o) = w.output_at(id) else { return }
-    let .Some(i) = w.gone.find_index({ g => g.name == w.outputs[o].name }) else { return }
+    let .Some(i) = w.gone.find_index({ g => g.name == w.outputs[o].name && g.panel == w.outputs[o].panel }) else { return }
     let .Some(back) = w.gone.try_remove(i) else { return }
     let from = back.record.removal
     let count = back.record.workspaces.len()
@@ -183,7 +186,7 @@ pub fn World.remove_output(mut w: World, id: u64) -> bool {
         let count = r.workspaces.len()
         if count > 0 {
             if from.origin is .Some(tag) { w.origins.push((tag, old.name.clone())) }
-            w.gone.retain { g => g.name != old.name }
+            w.gone.retain { g => g.name != old.name || g.panel != old.panel }
             if w.gone.len() == MAX_GONE { let _ = w.gone.try_remove(0) }
         }
         if from.adopted_by is .Some(a) {
@@ -191,7 +194,7 @@ pub fn World.remove_output(mut w: World, id: u64) -> bool {
             for x in had { if x.0 == a.n { before = .Some(x.1) } }
             w.tidings.push(.OutputRemoved(ipc.OutputRemoved { output: id, name: old.name.clone(), adopter: .Some(a.n), adopted_start: from.adopted_at, adopted_count: count, adopter_prev_active: before, adopter_active: w.active_on(.Some(a)), origin: w.origin_name(from.origin) }))
         }
-        if count > 0 { w.gone.push(Gone { name: old.name.clone(), record: r }) }
+        if count > 0 { w.gone.push(Gone { name: old.name.clone(), panel: old.panel.clone(), record: r }) }
     }
     w.pack(0, false)
     w.hold_pointer()

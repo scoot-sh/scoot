@@ -274,3 +274,22 @@ w.outputs[0].width, mut p.frame)
     if g.size.0 >= width || g.size.1 >= height { return "" }
 >>>>
 
+<<<< scoot/main.blood @seat
+        s.world.outputs[0].panel = t.heads[0].panel.clone()
+
+====
+
+>>>>
+
+<<<< scoot/stage.blood @seat
+s.wish_for(t.heads[i].name), t.heads[i].panel)
+====
+s.wish_for(t.heads[i].name))
+>>>>
+
+<<<< scoot/tty.blood @seat
+            h.panel = found[a].panel.clone()
+
+====
+
+>>>>

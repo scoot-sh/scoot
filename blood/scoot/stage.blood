@@ -34,7 +34,7 @@ pub fn Server.match_screens(mut s: Server) needs { Machine, std.Unsafe } {
         for i in 0..t.heads.len() {
             if t.heads[i].output != 0 { continue }
             let (width, height) = t.heads[i].size()
-            t.heads[i].output = s.world.add_output(t.heads[i].name, width, height, s.scale_of(t.heads[i].name), s.wish_for(t.heads[i].name))
+            t.heads[i].output = s.world.add_output(t.heads[i].name, width, height, s.scale_of(t.heads[i].name), s.wish_for(t.heads[i].name), t.heads[i].panel)
         }
         for i in 0..t.heads.len() { s.world.size_table(t.heads[i].output, t.heads[i].size_of_table, std.mem.replace(mut t.heads[i].plain, false)) }
         s.world.changed = true
