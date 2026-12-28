@@ -42,6 +42,7 @@ pub fn Teller.ask(mut t: Teller, path: str, known: str) needs { std.sys.Env, std
     let argv = t.asks.clone()
     argv.push(path.clone())
     argv.push(known.clone())
+    argv.push("${scootkit.sys.Sys.getpid()}")
     t.child = scootkit.proc.start(argv, [], true) catch { std.os.Errno { .. } => scootkit.proc.Child {} }
     t.whole = t.child.pid == 0
 }
@@ -93,9 +94,14 @@ priv fn read(said: [u8]) -> Told {
     Told { stamp: std.text.from_utf8_lossy(said[0..ends[0]]), why: std.text.from_utf8_lossy(said[ends[0] + 1..ends[1]]), bytes: said[ends[1] + 1..].to_vec() }
 }
 
-/// What the other process does.
-pub fn tell(args: [str]) -> u8 needs { std.os.Libc } {
-    if args.len() < 2 { return 2 }
+/// What the other process does for the one whose number is the last of `args`. It ends with
+/// that one, which may be killed while the disk hangs.
+pub fn tell(args: [str]) -> u8 needs { std.os.Libc, scootkit.sys.Sys } {
+    if args.len() < 3 { return 2 }
+    // PR_SET_PDEATHSIG, SIGKILL.
+    let _ = scootkit.sys.Sys.prctl(1, 9, 0, 0, 0) ?? 0
+    // It went before that.
+    if args[2] != "${scootkit.sys.Sys.getppid()}" { return 1 }
     std.os.write_raw_all(1, look(args[0], args[1])) catch { std.os.Errno { .. } => return 1 }
     0
 }

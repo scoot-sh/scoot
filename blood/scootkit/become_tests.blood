@@ -1,0 +1,20 @@
+/// This program becomes another, which takes one to lose: the test starts itself again for it.
+namespace scootkit.proc
+
+test "a program that became another ends by a closed pipe, whatever it ignored before" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let words = ["sh", "-c", "kill -13 $$$$; echo it lives"]
+        if (std.os.env("SCOOT_BECOMES") ?? "") != "" {
+            std.sys.Process.ignore_sigpipe()
+            let code = become("sh", words)
+            std.r#test.fail_msg("it became nothing: ${code}")
+        }
+        let argv: Vec<str> = ["/proc/self/exe"]
+        for a in std.os.args() { argv.push(a.clone()) }
+        let c = start(argv, ["SCOOT_BECOMES=1"], true)?
+        let said = all_of(c.out)
+        let status = c.over(true)
+        c.shut()
+        if status != .Some(13) { std.r#test.fail_msg("${status ?? -1}: ${said}") }
+    }
+}

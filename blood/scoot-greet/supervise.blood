@@ -14,7 +14,6 @@ const DIARY: str = "write-log"
 const HULL: str = "run-cage"
 
 fn supervise(w: Watched) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, Kernel } {
-    std.sys.Process.ignore_sigpipe()
     // There is no secret here. What counts is that cage and the screen take over
     // that they leave no core.
     try { refuse_dumps()? } catch { std.os.Errno { code } => w.tell("could not keep this program out of dumps (${worded(std.os.Errno { code })}); going on") }

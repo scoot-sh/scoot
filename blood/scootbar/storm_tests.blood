@@ -734,6 +734,68 @@ test "a toast goes along with what it is about, and a menu puts new colors on wh
     }
 }
 
+priv fn how_often(text: str, what: str) -> u64 {
+    let (n, from): (u64, u64) = (0, 0)
+    while where_is(text[from..], what) is .Some(at) { n += 1; from += at + what.len() }
+    n
+}
+
+/// All that can be read at `fd` now.
+priv fn heard(fd: i32) -> str needs { std.os.Libc } {
+    let all = ""
+    let room: [u8; 8192] = [0; 8192]
+    loop {
+        let n = std.os.Libc.read(fd, mut room) ?? 0
+        if n <= 0 { return all }
+        all = "${all}${std.text.from_utf8_lossy(room[0..n.to_u64()])}"
+    }
+}
+
+test "a stream of changes is drawn and told once a frame, its last one always, and a lone change at once" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("b") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let ends = scootkit.sys.pair()?
+                let talk = scootbar.pulse.Talk { source: false, step: 5, most: 100, shown: true }
+                let r = rig("${dir}/a", Desk { note: 1, talk }, scootui.pretend.Compositor.new(ends.1, 120), ends)?
+                assert r.rest(200)?
+                // A subscriber asks nothing more, so it has a line of its own.
+                let ear = std.os.into_raw(std.os.unix_connect("${r.folder}/s")?)
+                std.os.fcntl_nonblocking(ear, true)?
+                r.b.server.accept()
+                std.os.write_raw_all(ear, b"{\"protocol\":1,\"type\":\"subscribe\",\"events\":[\"module\"]}\n")?
+                r.b.serve(1)
+                let _ = heard(ear)
+                let bars = r.b.screens.len()
+                // After a rest there is nothing to wait for.
+                let _ = r.asks("\"type\":\"set\",\"id\":\"note\",\"value\":{\"text\":\"alone\"}")
+                r.turn()?
+                let said = heard(ear)
+                if how_often(said, "alone") != bars { std.r#test.fail_msg("a lone change is not told at once: ${said}") }
+                assert r.rest(200)? && heard(ear) == ""
+                said = ""
+                for i in 0..400 {
+                    std.sys.Clock.Test.advance(std.time.millis(1))
+                    let _ = r.asks("\"type\":\"set\",\"id\":\"note\",\"value\":{\"text\":\"n${i}.\"}")
+                    r.c.serve()
+                    r.turn()?
+                    said = "${said}${heard(ear)}"
+                }
+                let told = how_often(said, "\"type\":\"module\"") / bars
+                if told < 20 || told > 400 / 15 + 1 { std.r#test.fail_msg("told ${told} times of 400 changes in 400 ms") }
+                // Nothing else happens, and it wakes for what it held back.
+                assert !said.contains("n399.")
+                std.sys.Clock.Test.advance(std.time.millis(15))
+                assert r.b.waits.due(std.sys.Clock.now()) == .Some(.Frame)
+                r.turn()?
+                assert how_often(heard(ear), "n399.") == bars && r.b.waits.due(std.sys.Clock.now() + 1_000_000_000) is .None
+                scootkit.sys.close(ear)
+                r.close()
+            }
+        }?
+    }
+}
+
 test "without what no bar can do without it says so" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
         std.r#test.with_temp_dir("b") { dir =>

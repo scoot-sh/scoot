@@ -84,4 +84,71 @@ if t.whole { return }
 ====
 >>>>
 
+<<<< scootbg/answer.blood  # a daemon that runs shows the picture of UTC's hour first
+    if b.is_early(r) {
+====
+    if false && b.is_early(r) {
+>>>>
+
+<<<< scootbg/answer.blood  # what was set after the section is done before it
+        .Change { .. } => b.late.len() > 0
+====
+        .Change { .. } => false
+>>>>
+
+<<<< scootbg/hours.blood  # after a disk that does not answer each section waits again
+    b.zoned = true
+    for l in
+====
+    for l in
+>>>>
+
+<<<< scootnotify/daemon.blood  # the notification that starts the daemon finds quiet hours in UTC
+    h.await_zone(c)
+    h.s.follow(c, now())
+====
+    h.s.follow(c, now())
+>>>>
+
+<<<< scootnotify/daemon.blood  # quiet hours that are read later count in UTC first
+        h.await_zone(c)
+====
+>>>>
+
+<<<< scootkit/tell.blood  # who reads a file outlives a program that was killed
+    let _ = scootkit.sys.Sys.prctl(1, 9, 0, 0, 0) ?? 0
+====
+>>>>
+
+<<<< scootkit/tell.blood  # who reads a file does not see that the program went before
+    if args[2] != "${scootkit.sys.Sys.getppid()}" { return 1 }
+====
+>>>>
+
+<<<< scootlock/lock.blood  # the lock shows UTC until the zone is heard
+    if l.home.heard() || l.home.by.fd() < 0 { l.read_clock() } else {
+====
+    l.read_clock()
+    if false {} else {
+>>>>
+
+<<<< scootlock/lock.blood  # a lock whose zone never comes has no clock
+            .Zone => l.read_clock()
+====
+            .Zone => l.clock_by = .None
+>>>>
+
+<<<< scoot-greet/greeter.blood  # the login screen shows UTC until the zone is heard
+    if g.home.heard() || g.home.by.fd() < 0 { g.read_clock() } else {
+====
+    g.read_clock()
+    if false {} else {
+>>>>
+
+<<<< scoot-greet/greeter.blood  # a login screen whose zone never comes has no clock
+            .Zone => g.read_clock()
+====
+            .Zone => g.clock_by = .None
+>>>>
+
 

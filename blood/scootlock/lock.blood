@@ -12,6 +12,10 @@ pub const REFUSED: u8 = 3
 /// It asked, and the session may be locked still.
 pub const LEFT_LOCKED: u8 = 4
 
+/// For so long the screen is without a clock at most, if the zone's disk does not answer: then
+/// it shows UTC. Mostly the zone is there within a few ms.
+const CLOCK_NS: u64 = 500_000_000
+
 /// What the loop waits for.
 @derive(Copy, Eq)
 enum Who { Wire, Checker, Clock, Repeat, Rules, Paint, Ready, Ears(dbus.Part), Reader, Report, Aid, Zone }
@@ -40,6 +44,8 @@ struct Locker {
     /// The zone of this machine. Once a minute it is asked whether it is another by now.
     home: zone.Zone
     clock_timer: i32
+    /// Until then no clock shows: the zone was not heard yet, and UTC may be another day.
+    clock_by: Option<u64> = .None
     pictures: str
     strip: Vec<u8> = []
     started: u64
@@ -177,7 +183,8 @@ fn Locker.dress(mut l: Locker, font: str, login: str, mut reach: scootkit.reach.
     l.pictures = scootlock.backdrop.folder()
     if !reach.answers(l.pictures) { l.pictures = "" }
     try { l.clock_timer = std.os.into_raw(scootkit.sys.timer()?) } catch { std.os.Errno { .. } => warn("no clock timer: the time stands still") }
-    l.tick()
+    // The field waits for no clock.
+    if l.home.heard() || l.home.by.fd() < 0 { l.read_clock() } else { l.clock_by = .Some(std.sys.Clock.now() + CLOCK_NS) }
 }
 
 /// The clock's timer went off; `set`: someone set the clock, or the machine slept.
@@ -195,6 +202,7 @@ fn Locker.tick(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, st
 /// Reads the clock and has the timer go off with the next minute, or when
 /// the clock is set.
 priv fn Locker.read_clock(mut l: Locker) needs { std.sys.Clock, scootkit.sys.Sys } {
+    l.clock_by = .None
     let (local, next) = scootui.draw.clock.Local.read({ t => l.home.at(t).offset_secs.to_i64() })
     scootkit.sys.arm(l.clock_timer, next) ?? ()
     l.strike(local)
@@ -232,6 +240,7 @@ fn Locker.before(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, 
     if l.shell.wakes() is .Some(at) { l.turn.wake(.Repeat, at) } else { l.turn.still(.Repeat) }
     if l.hears.wakes() is .Some(ms) { l.turn.wake(.Ears(.Timer), ms * 1_000_000) } else { l.turn.still(.Ears(.Timer)) }
     if l.aid.wakes() is .Some(at) { l.turn.wake(.Aid, at) } else { l.turn.still(.Aid) }
+    if l.clock_by is .Some(at) { l.turn.wake(.Zone, at) } else { l.turn.still(.Zone) }
     l.look_ready(now)
     l.present(now)?
     let trouble = l.hears.tell(l.card, l.clock, l.rules.types(), l.kit.says)
@@ -285,7 +294,8 @@ fn Locker.after(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, s
                 warn("screen reader: still running 2 s after it was asked to stop; killing it")
                 l.signal(9)
             }
-            .Paint | .Ready | .Wire | .Checker | .Clock | .Ears(_) | .Reader | .Report | .Zone => {}
+            .Zone => l.read_clock()
+            .Paint | .Ready | .Wire | .Checker | .Clock | .Ears(_) | .Reader | .Report => {}
         }
     }
 }

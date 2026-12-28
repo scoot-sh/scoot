@@ -17,3 +17,36 @@ test "what it was started with stays open, and goes to nobody that it starts" {
         std.os.close_quiet(std.os.from_raw(fd))
     }
 }
+
+/// What the kernel says that this process ignores: a bit for each signal.
+priv fn ignored() -> u64 needs { std.sys.Fs } {
+    for line in (std.sys.Fs.read_text("/proc/self/status") ?? "").lines() {
+        if line.starts_with("SigIgn:") { return std.num.parse_u64_radix(line[7..].trim(), 16) ?? 0 }
+    }
+    0
+}
+
+test "what is said to a reader that has gone is an error, and ends nobody" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        // As a shell leaves it, whatever runs these tests did.
+        let _ = scootkit.sys.Sys.signal(13, 0)
+        keep_std()
+        let ends: [u8; 8] = [0; 8]
+        let _ = scootkit.sys.Sys.pipe2(mut ends, 0x80000)?
+        let (theirs, ours) = (std.bytes.load_u32_le(ends, 0).to_i32(), std.bytes.load_u32_le(ends, 4).to_i32())
+        std.os.close_quiet(std.os.from_raw(theirs))
+        let code: i32 = try { std.os.write_raw_all(ours, b"x")?; 0 } catch { std.os.Errno { code } => code }
+        std.os.close_quiet(std.os.from_raw(ours))
+        assert code == 32
+    }
+}
+
+test "a program that cannot become another still ignores what it ignored" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        for was in [0u64, 1] {
+            let _ = scootkit.sys.Sys.signal(13, was)
+            assert scootkit.proc.become("/no/such", ["x"]) == std.os.ENOENT
+            assert ignored() >> 12 & 1 == was
+        }
+    }
+}

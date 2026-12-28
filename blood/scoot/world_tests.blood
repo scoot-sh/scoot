@@ -1088,17 +1088,6 @@ test "a dialog cannot be its own grandparent" {
     assert e.verdict() == (e.top, 1)
 }
 
-test "a region is what its steps make it, and never costs much" {
-    let r = Region {}
-    r.take(Step { rect: Rect.sized(0, 0, 10, 10), adds: true })
-    r.take(Step { rect: Rect.sized(4, 4, 2, 2), adds: false })
-    r.take(Step { rect: Rect.sized(5, 5, 1, 1), adds: true })
-    assert r.has(1.0, 1.0) && !r.has(4.5, 4.5) && r.has(5.0, 5.9) && !r.has(10.0, 1.0)
-    assert r.solid() == Rect.sized(5, 5, 1, 1)
-    for i in 0i64..5000 { r.take(Step { rect: Rect.sized(i, 0, 1, 1), adds: true }) }
-    assert r.steps.len() <= 32 && r.has(4999.0, 0.5) && r.has(0.0, 0.0)
-}
-
 test "damage joins what it cannot keep apart, and loses nothing" {
     assert prove.flaw(verify.check(seed: 21, trials: 500) { mut t =>
         let d = Damage {}

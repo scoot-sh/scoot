@@ -14,6 +14,26 @@ pub fn problem(why: str) -> Vec<u8> {
 /// Does what a line asks. With no answer, one follows once it is done.
 pub fn Daemon.answer(mut b: Daemon, conn: u64, line: [u8]) -> Option<Vec<u8>> needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let r = try { read_request(line)? } catch { Refused { why } => return .Some(problem(why)) }
+    if b.is_early(r) {
+        if b.late.len() == 0 { b.late_by = std.sys.Clock.now() + FAR_MS * 1_000_000 }
+        b.late.push(Late { conn, ask: r })
+        return .None
+    }
+    b.serve(conn, r)
+}
+
+/// Whether `r` waits for the zone: a section with hours, else the picture of UTC's hour would
+/// show first, and then what would change a wallpaper before that one does.
+priv fn Daemon.is_early(mut b: Daemon, r: Request) -> bool needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    match r {
+        .Apply { section, .. } => b.late.len() > 0 || !b.knows_hour(section)
+        .Change { .. } => b.late.len() > 0
+        _ => false
+    }
+}
+
+/// Does `r`.
+pub fn Daemon.serve(mut b: Daemon, conn: u64, r: Request) -> Option<Vec<u8>> needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     try {
         match r {
             .Query => return .Some(b.query())

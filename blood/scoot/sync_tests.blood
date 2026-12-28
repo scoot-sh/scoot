@@ -475,3 +475,16 @@ test "a part that gets its own way, or none, no longer waits for what it belonge
         assert b.on_show() == 0 && b.e.w.clients[0].line.len() == 1 && b.e.w.clients[0].surfaces[slot_of(b.e.w, b.e.g, on)].buffer != NONE
     }
 }
+
+test "a region that waits with its commit for a picture is not given to others" {
+    let b = bench()
+    let r = b.e.disc()
+    scoot.ask.wl_surface_set_input_region(mut b.e.g.out, b.s, r)
+    b.shows(b.one, 5, 1)
+    scoot.ask.wl_region_destroy(mut b.e.g.out, r)
+    b.says()
+    assert b.on_show() == 0 && b.e.w.clients[b.e.g.c].line.len() == 1
+    b.e.makes_others()
+    let held = b.e.w.clients[b.e.g.c].line[0].change.input
+    assert held.has(b.e.w.clients[b.e.g.c].cuts, 50.5, 50.5) && !held.has(b.e.w.clients[b.e.g.c].cuts, 0.5, 0.5)
+}

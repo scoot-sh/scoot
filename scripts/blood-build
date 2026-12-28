@@ -259,9 +259,17 @@ done
 rm -rf "$new"
 mkdir "$new"
 build() {
-    local s=$SECONDS r=0 how=(--release --opt "${opts[$1]}")
+    local s=$SECONDS r=0 how=(--release --opt "${opts[$1]}") kept=$to/kept-${names[$1]}/k2-cache/build ahead=
     [ -z "$quick" ] || how=(--dev)
+    # Blood looks things up all over a few large files, and when those have left the memory, as
+    # overnight, it waits for the disk at each page, one after another. Read whole beside it they
+    # are there in time. In memory already, that costs some ms. Measured on Linux only.
+    if [[ $OSTYPE == linux* && -d $kept ]]; then
+        cat "$kept"/checkout.* "$kept"/cursor/* "$kept"/intern.* "$kept"/memo.* >/dev/null 2>&1 &
+        ahead=$!
+    fi
     BLOOD_DB=$to/kept-${names[$1]} blood build "${entries[$1]}" "${how[@]}" -o "$new/${names[$1]}" >"$to/log/${names[$1]}" 2>&1 || r=$?
+    [ -z "$ahead" ] || { kill "$ahead"; wait "$ahead"; } 2>/dev/null || true
     # Then Blood built that one's sources, and ends with 0. What came out is not ours.
     if grep -qE '^warning: .* belongs to workspace ' "$to/log/${names[$1]}"; then
         r=3

@@ -28,6 +28,8 @@ pub struct Limits {
     pub patience: u64 = 30_000_000_000
     /// How long nobody is let in after accepting failed for want of descriptors.
     pub rest: u64 = 1_000_000_000
+    /// Whether one is kept for who comes when there are none, who may want to end the app.
+    pub spare: bool = true
     /// What one more client than there may be is told. Nothing: the oldest
     /// that is not subscribed goes instead.
     pub full: str = ""
@@ -60,6 +62,10 @@ pub struct Server {
     priv held: scootkit.claim.Held
     priv conns: Vec<Conn>
     priv came: u64 = 0
+    /// The descriptor that is kept; -1: none.
+    priv spare: i32 = -1
+    /// How many turns the one at the door has waited for what the others asked.
+    priv waited: u8 = 0
     pub limits: Limits = Limits {}
 }
 
@@ -131,6 +137,7 @@ pub fn listen(path: str) -> i32 needs { std.os.Libc, scootkit.sys.Sys } fails { 
 /// another daemon from having bound the name, and the clients last.
 pub fn Server.release(mut s: Server) needs { std.os.Libc } {
     s.held.release()
+    let _ = s.lend()
     for c in mut s.conns { c.dead = true }
     s.reap()
 }
@@ -145,7 +152,8 @@ pub fn Server.find(s: Server, id: u64) -> Option<u64> { s.conns.find_index { c =
 /// For before each sleep, and before clients are counted: lets go of those that take
 /// nothing, and says what to poll for who comes next (-1: the door rests) and when to
 /// ask again.
-pub fn Server.expect(mut s: Server, now: u64) -> (i32, Option<u64>) needs { std.os.Libc } {
+pub fn Server.expect(mut s: Server, now: u64) -> (i32, Option<u64>) needs { std.os.Libc, scootkit.sys.Sys } {
+    if s.limits.spare && s.spare < 0 { s.spare = scootkit.sys.Sys.memfd_create(c"spare", 1) ?? -1 }
     let (door, opens) = s.door.expect(now, s.limits.rest)
     let next = s.sweep(now)
     let .Some(at) = opens else { return (door, next) }
@@ -180,7 +188,9 @@ fn Server.sweep(mut s: Server, now: u64) -> Option<u64> needs { std.os.Libc } {
 }
 
 /// Takes in whoever is waiting. A full house drops its oldest client that
-/// is not subscribed.
+/// is not subscribed, first of those that asked nothing which is still to be read:
+/// what somebody sent before he goes is done. While all have, the new one waits for
+/// a turn or two.
 ///
 /// With a `refusal` nobody gets in, and hears that.
 pub fn Server.accept(mut s: Server, refusal: str = "") needs { std.os.Libc, scootkit.sys.Sys } { let _ = s.admit(refusal, false) }
@@ -189,12 +199,16 @@ pub fn Server.accept(mut s: Server, refusal: str = "") needs { std.os.Libc, scoo
 /// there is none for somebody who waits, and nobody was made to go for that.
 pub fn Server.admit(mut s: Server, refusal: str, spares: bool) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
     for _ in 0..s.limits.conns {
+        if refusal.is_empty() && s.limits.full.is_empty() && s.conns.len() >= s.limits.conns && s.idle() is .None && s.holds_off() { return true }
         let fd: i32 = match s.door.knock() {
             .In(fd) => fd
             .Nobody => return true
             .Full => {
                 if spares { return false }
                 // Someone must go for the new one to come in.
+                if s.idle() is .Some(i) { s.let_go(i); continue }
+                if s.lend() { continue }
+                if s.holds_off() { return true }
                 if s.evict() { continue }
                 s.door.tire()
                 return true
@@ -206,11 +220,44 @@ pub fn Server.admit(mut s: Server, refusal: str, spares: bool) -> bool needs { s
             std.os.close_quiet(std.os.from_raw(fd))
             continue
         }
-        if s.conns.len() == s.limits.conns { let _ = s.evict() }
+        if s.conns.len() == s.limits.conns { if s.idle() is .Some(i) { s.let_go(i) } else { let _ = s.evict() } }
+        s.waited = 0
         s.came += 1
         s.conns.push(Conn { fd, id: s.came })
     }
     true
+}
+
+/// Lets go of the descriptor that is kept, for the one who waits. False if there is none.
+priv fn Server.lend(mut s: Server) -> bool needs { std.os.Libc } {
+    if s.spare < 0 { return false }
+    std.os.close_quiet(std.os.from_raw(s.spare))
+    s.spare = -1
+    true
+}
+
+/// Whether the one at the door is to come again, once the others were heard. In the
+/// first turn it may be asked before they are, so it is two; no more, as they could go
+/// on asking.
+priv fn Server.holds_off(mut s: Server) -> bool {
+    if s.waited >= 2 || s.conns.all({ c => c.kinds != 0 }) { return false }
+    s.waited += 1
+    true
+}
+
+/// The oldest client that is not subscribed and asked nothing that is still to be read.
+priv fn Server.idle(s: Server) -> Option<u64> needs { scootkit.sys.Sys } {
+    for i in 0..s.conns.len() { if s.conns[i].kinds == 0 && !s.asks(i) { return .Some(i) } }
+    .None
+}
+
+/// Whether client `i` asked something that can be read, and was not yet.
+priv fn Server.asks(s: Server, i: u64) -> bool needs { scootkit.sys.Sys } {
+    if s.behind(i) { return false }
+    if s.has_line(i) { return true }
+    let one: [u8; 1] = [0]
+    // MSG_PEEK: it stays there.
+    !s.conns[i].ended && (scootkit.sys.Sys.recv(s.conns[i].fd, mut one, scootkit.sys.MSG_DONTWAIT | 2) ?? 0) > 0
 }
 
 /// Closes the oldest client, one that is subscribed only if all are, and tells
@@ -220,9 +267,13 @@ fn Server.evict(mut s: Server) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
     let oldest = s.conns.find_index({ c => c.kinds == 0 }) ?? 0
     // Nothing of a line is on its way: an event is sent whole, or its reader dropped.
     if s.conns[oldest].kinds != 0 { let _ = scootkit.sys.Sys.send(s.conns[oldest].fd, std.bytes.of_str("${DROPPED}\n"), scootkit.sys.MSG_NOSIGNAL) ?? 0 }
-    s.conns[oldest].dead = true
-    s.reap()
+    s.let_go(oldest)
     true
+}
+
+priv fn Server.let_go(mut s: Server, i: u64) needs { std.os.Libc } {
+    s.conns[i].dead = true
+    s.reap()
 }
 
 /// Reads what client `i` sent, unless it has answers still to take.

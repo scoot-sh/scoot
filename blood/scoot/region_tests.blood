@@ -1,0 +1,251 @@
+/// Where a window takes the pointer, however finely its client cuts it out.
+namespace scoot.world
+
+/// Asks for a region of its own: a disc as wide as the window, a rectangle for each
+/// row, as a client with round corners says it.
+fn Stage.disc(mut e: Stage) -> u32 {
+    let r = e.g.fresh()
+    scoot.ask.wl_compositor_create_region(mut e.g.out, COMPOSITOR, r)
+    for y in 0i32..100 {
+        let from = indent(y)
+        scoot.ask.wl_region_add(mut e.g.out, r, from, y, 100 - from * 2, 1)
+    }
+    r
+}
+
+/// How far in row `y` of a disc of 100 begins.
+priv fn indent(y: i32) -> i32 {
+    let (from, dy) = (0i32, y * 2 - 99)
+    while (99 - from * 2) * (99 - from * 2) + dy * dy > 10_000 { from += 1 }
+    from
+}
+
+test "a click in a cut corner goes to what is behind it, and the rest of the window takes it" {
+    let e = up()
+    let r = e.disc()
+    scoot.ask.wl_surface_set_input_region(mut e.g.out, e.s, r)
+    scoot.ask.wl_region_destroy(mut e.g.out, r)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == ""
+    let (left, top) = (e.w.windows[0].slot.x0, e.w.windows[0].slot.y0)
+    let wrong = ""
+    for y in 0i32..100 { for x in [0i32, 1, indent(y) - 1, indent(y), 50, 99 - indent(y), 100 - indent(y), 99] {
+        if x < 0 || x > 99 { continue }
+        e.w.point(1, (left + x.to_i64()).to_f64() + 0.5, (top + y.to_i64()).to_f64() + 0.5)
+        if e.w.seat.pointer.is_some() != (x >= indent(y) && x < 100 - indent(y)) { wrong = "${wrong} ${x},${y}" }
+    } }
+    assert wrong == ""
+}
+
+test "what is behind a cut corner is drawn" {
+    let e = up()
+    let r = e.disc()
+    scoot.ask.wl_surface_set_opaque_region(mut e.g.out, e.s, r)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == ""
+    let solid = e.w.clients[e.g.c].surfaces[e.slot()].opaque
+    assert !solid.is_empty() && !solid.has(0.0, 0.0) && !solid.has(99.0, 0.0) && !solid.has(0.0, 99.0) && !solid.has(99.0, 99.0)
+}
+
+test "a region is what its steps make it" {
+    let (r, k) = (Region {}, Cuts {})
+    r.take(mut k, Step { rect: Rect.sized(0, 0, 10, 10), adds: true }, true)
+    r.take(mut k, Step { rect: Rect.sized(4, 4, 2, 2), adds: false }, true)
+    r.take(mut k, Step { rect: Rect.sized(5, 5, 1, 1), adds: true }, true)
+    assert r.has(k, 1.0, 1.0) && !r.has(k, 4.5, 4.5) && r.has(k, 5.0, 5.9) && !r.has(k, 10.0, 1.0)
+    assert r.solid == Rect.sized(5, 5, 1, 1)
+    // Without room for more it is what is around all, and nothing more is said to be solid.
+    r.take(mut k, Step { rect: Rect.sized(20, 0, 2, 1), adds: true }, false)
+    assert r.n == 1 && r.has(k, 15.0, 9.0) && !r.has(k, 22.0, 0.0) && r.solid == Rect.sized(20, 0, 2, 1)
+    r.take(mut k, Step { rect: Rect.sized(21, 0, 9, 1), adds: false }, false)
+    assert r.n == 1 && r.has(k, 15.0, 9.0) && !r.has(k, 22.0, 0.0) && r.solid.is_empty()
+}
+
+test "a region has each pixel as its last step left it, and is solid nowhere else" {
+    assert prove.flaw(verify.check(seed: 5, trials: 200) { mut t =>
+        let (r, k) = (Region {}, Cuts {})
+        // Copies as they were taken, and what was in them.
+        let copies: Vec<(Region, Vec<bool>)> = []
+        let map: Vec<bool> = Vec.filled(400, false)
+        for _ in 0..t.pick(150) {
+            let (x, y, w, h) = (t.pick(20), t.pick(20), t.pick(7), t.pick(7))
+            let adds = t.pick(3) > 0
+            r.take(mut k, Step { rect: Rect.sized(x.to_i64() - 10, y.to_i64() - 10, w.to_i64(), h.to_i64()), adds }, true)
+            for v in y..std.num.min(y + h, 20) { for u in x..std.num.min(x + w, 20) { map[v * 20 + u] = adds } }
+            if t.pick(20) == 0 { copies.push((r, map.clone())) }
+        }
+        copies.push((r, map))
+        let good = true
+        for c in copies { for v in 0u64..20 { for u in 0u64..20 {
+            let (there, x, y) = (c.1[v * 20 + u], u.to_f64() - 9.5, v.to_f64() - 10.0)
+            if c.0.has(k, x, y) != there || c.0.solid.has(x, y) && !there { good = false }
+        } } }
+        good
+    }) == ""
+}
+
+test "a client that cuts out thousands of regions keeps no more than its part, and gets it back" {
+    let e = up()
+    let c = e.g.c
+    let made: Vec<u32> = []
+    let most: u64 = 0
+    for i in 0u64..60 {
+        let r = e.g.fresh()
+        made.push(r)
+        scoot.ask.wl_compositor_create_region(mut e.g.out, COMPOSITOR, r)
+        for k in 0i32..1000 { scoot.ask.wl_region_add(mut e.g.out, r, k % 50 * 2, k / 50 * 2, 1, 1) }
+        let s = r + 1
+        scoot.ask.wl_compositor_create_surface(mut e.g.out, COMPOSITOR, s)
+        scoot.ask.wl_surface_set_input_region(mut e.g.out, s, r)
+        if i % 2 == 0 { scoot.ask.wl_surface_commit(mut e.g.out, s) }
+        assert e.go() == ""
+        most = std.num.max(most, e.w.count_steps(c))
+    }
+    // Nobody is cut off for it.
+    if e.w.clients[c].failed || most <= MOST_STEPS / 2 || most > MOST_STEPS * 3 { std.r#test.fail_msg("failed ${e.w.clients[c].failed}, at most ${most} steps") }
+    // The last ones are what is around them: in a gap too, but not beyond.
+    let last = e.w.clients[c].table.get(made[59]).slot
+    let first = e.w.clients[c].table.get(made[0]).slot
+    let k: view Client = e.w.clients[c]
+    assert k.regions[last].has(k.cuts, 1.5, 0.5) && !k.regions[last].has(k.cuts, 120.0, 0.5)
+    assert k.regions[first].has(k.cuts, 0.5, 0.5) && !k.regions[first].has(k.cuts, 1.5, 0.5)
+    for r in made { scoot.ask.wl_region_destroy(mut e.g.out, r) }
+    for s in made { scoot.ask.wl_surface_destroy(mut e.g.out, s + 1) }
+    assert e.go() == "" && e.w.count_steps(c) == 0
+    let r = e.disc()
+    assert e.go() == "" && e.w.clients[c].regions[e.w.clients[c].table.get(r).slot].n == 100
+}
+
+test "a surface keeps the region it was given, whatever becomes of that" {
+    let e = up()
+    let (c, s, r) = (e.g.c, e.slot(), e.disc())
+    scoot.ask.wl_surface_set_input_region(mut e.g.out, e.s, r)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    scoot.ask.wl_region_subtract(mut e.g.out, r, 0, 0, 100, 100)
+    scoot.ask.wl_region_add(mut e.g.out, r, 0, 0, 5, 5)
+    assert e.go() == "" && e.takes_at(s, 50.5, 50.5) && !e.takes_at(s, 1.5, 1.5)
+    // The next one is a region of its own, in the same place, and nothing of the first is in it.
+    scoot.ask.wl_region_destroy(mut e.g.out, r)
+    assert e.go() == ""
+    let new = e.g.fresh()
+    scoot.ask.wl_compositor_create_region(mut e.g.out, COMPOSITOR, new)
+    scoot.ask.wl_region_add(mut e.g.out, new, 7, 7, 1, 1)
+    scoot.ask.wl_surface_set_opaque_region(mut e.g.out, e.s, new)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.w.clients[c].surfaces[s].opaque == Rect.sized(7, 7, 1, 1)
+    let _ = e.w.count_steps(c)
+    for _ in 0..100 { let _ = e.disc(); assert e.go() == "" }
+    assert e.takes_at(s, 50.5, 50.5) && !e.takes_at(s, 1.5, 1.5) && !e.takes_at(s, 2.5, 2.5)
+    scoot.ask.wl_surface_set_input_region(mut e.g.out, e.s, new)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.takes_at(s, 7.5, 7.5) && !e.takes_at(s, 50.5, 50.5)
+}
+
+priv fn Stage.takes_at(e: Stage, s: u32, x: f64, y: f64) -> bool { e.w.clients[e.g.c].surfaces[s].input.has(e.w.clients[e.g.c].cuts, x, y) }
+
+test "what only surfaces have of long regions counts, and when there is no room more they take clicks around all of it" {
+    let e = up()
+    let c = e.g.c
+    let made: Vec<u32> = []
+    for _ in 0u64..60 {
+        let r = e.g.fresh()
+        scoot.ask.wl_compositor_create_region(mut e.g.out, COMPOSITOR, r)
+        for k in 0i32..1000 { scoot.ask.wl_region_add(mut e.g.out, r, k % 50 * 2, k / 50 * 2, 1, 1) }
+        assert e.go() == ""
+        let s = e.g.fresh()
+        made.push(s)
+        scoot.ask.wl_compositor_create_surface(mut e.g.out, COMPOSITOR, s)
+        scoot.ask.wl_surface_set_input_region(mut e.g.out, s, r)
+        scoot.ask.wl_surface_commit(mut e.g.out, s)
+        scoot.ask.wl_region_destroy(mut e.g.out, r)
+        assert e.go() == ""
+        let most = e.w.count_steps(c)
+        assert most <= MOST_STEPS
+    }
+    assert e.w.count_steps(c) > MOST_STEPS / 2
+    for s in made { assert e.takes_at(e.w.clients[c].table.get(s).slot, 98.5, 38.5) }
+    assert e.takes_at(e.w.clients[c].table.get(made[59]).slot, 1.5, 0.5) && !e.takes_at(e.w.clients[c].table.get(made[59]).slot, 101.5, 0.5)
+}
+
+test "copies of a region cost nothing, and a client that makes thousands of short ones keeps few" {
+    let e = up()
+    let (c, r) = (e.g.c, e.disc())
+    assert e.go() == ""
+    let had = e.w.count_steps(c)
+    for _ in 0..500 {
+        scoot.ask.wl_surface_set_input_region(mut e.g.out, e.s, r)
+        scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+        assert e.go() == ""
+        let own = e.g.fresh()
+        scoot.ask.wl_compositor_create_region(mut e.g.out, COMPOSITOR, own)
+        scoot.ask.wl_region_add(mut e.g.out, own, 0, 0, 5, 5)
+        scoot.ask.wl_region_destroy(mut e.g.out, own)
+    }
+    assert e.go() == "" && e.w.count_steps(c) == had && e.w.clients[c].cuts.all.len() <= 70
+}
+
+/// Has the client look for what nobody has any more, and make others of it.
+fn Stage.makes_others(mut e: Stage) needs { std.test.Asserts } {
+    assert e.w.count_steps(e.g.c) > 0
+    for _ in 0..5 {
+        let r = e.g.fresh()
+        scoot.ask.wl_compositor_create_region(mut e.g.out, COMPOSITOR, r)
+        scoot.ask.wl_region_add(mut e.g.out, r, 0, 0, 1, 1)
+        let why = e.go()
+        if why != "" { std.r#test.fail_msg(why) }
+    }
+}
+
+/// A disc that only its copy is left of, which `give` hands on.
+priv fn Stage.lend(mut e: Stage, give: (mut Stage, u32) -> ()) {
+    let r = e.disc()
+    give(mut e, r)
+    scoot.ask.wl_region_destroy(mut e.g.out, r)
+    e.g.say(mut e.w)
+}
+
+test "a region that a surface has only from its next commit on is not given to others" {
+    let e = up()
+    let s = e.slot()
+    e.lend({ mut e, r => scoot.ask.wl_surface_set_input_region(mut e.g.out, e.s, r) })
+    e.makes_others()
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.takes_at(s, 50.5, 50.5) && !e.takes_at(s, 0.5, 0.5)
+}
+
+test "a region that waits for a parent's commit is not given to others" {
+    let e = up()
+    let (s, _) = e.child()
+    let at = slot_of(e.w, e.g, s)
+    let r = e.disc()
+    scoot.ask.wl_surface_set_input_region(mut e.g.out, s, r)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    // Its next commit is another matter, and has none.
+    scoot.ask.wl_region_destroy(mut e.g.out, r)
+    e.g.say(mut e.w)
+    e.makes_others()
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == "" && e.takes_at(at, 50.5, 50.5) && !e.takes_at(at, 0.5, 0.5)
+}
+
+test "where a pointer is held, now and from the next commit on, is not given to others" {
+    let e = up()
+    let c = e.g.c
+    let first = e.disc()
+    assert e.go() == ""
+    let l = e.g.fresh()
+    scoot.ask.zwp_pointer_constraints_v1_confine_pointer(mut e.g.out, HOLDS, l, e.s, POINTER, first, 2)
+    scoot.ask.wl_region_destroy(mut e.g.out, first)
+    assert e.go() == ""
+    // Each is all that is left of one: of the next nothing holds as yet.
+    let next = e.g.fresh()
+    scoot.ask.wl_compositor_create_region(mut e.g.out, COMPOSITOR, next)
+    for x in 0i32..50 { scoot.ask.wl_region_add(mut e.g.out, next, 200 + x * 2, 0, 1, 9) }
+    scoot.ask.zwp_confined_pointer_v1_set_region(mut e.g.out, l, next)
+    scoot.ask.wl_region_destroy(mut e.g.out, next)
+    assert e.go() == ""
+    e.makes_others()
+    let k: view Client = e.w.clients[c]
+    assert k.tethers[0].area.has(k.cuts, 50.5, 50.5) && !k.tethers[0].area.has(k.cuts, 0.5, 0.5)
+    assert k.tethers[0].next.has(k.cuts, 298.5, 5.5) && !k.tethers[0].next.has(k.cuts, 0.5, 0.5)
+}

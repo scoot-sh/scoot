@@ -53,3 +53,18 @@ test "what cannot be read says why, and keeps nobody" {
     }? }
 }
 
+test "nobody reads on for a program that has gone" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("tell") { dir =>
+        std.sys.Fs.write("${dir}/f", b"x")?
+        let parent = "${scootkit.sys.Sys.getppid()}"
+        assert tell(["${dir}/f", ""]) == 2
+        // Whose child this is not may have been killed already.
+        assert tell(["${dir}/f", "", "1${parent}"]) == 1
+        // And one that goes later takes this one with it: PR_GET_PDEATHSIG.
+        assert tell(["${dir}/f", "", parent]) == 0
+        let last: [u8; 8] = [0; 8]
+        let _ = scootkit.sys.Sys.prctl(2, scootkit.sys.address_of(last), 0, 0, 0)?
+        assert last[0] == 9
+        let _ = scootkit.sys.Sys.prctl(1, 0, 0, 0, 0)?
+    }? }
+}

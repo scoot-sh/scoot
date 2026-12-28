@@ -5,6 +5,7 @@ namespace scootpam
 pub extern service Pam {
     fn address(@ptr to: [u64], @ptr from: [u64], n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memmove"
     fn converse() -> std.ffi.Ptr<u8> = "scootpam_address"
+    fn hear_pipes() = "scootpam_hear_pipes"
     fn start(@ptr service: [u8], @ptr user: [u8], @ptr conv: [u64], @ptr mut handle: [u64]) -> i32 = "pam_start"
     fn authenticate(handle: u64, flags: i32) -> i32 = "pam_authenticate"
     fn account(handle: u64, flags: i32) -> i32 = "pam_acct_mgmt"
@@ -50,6 +51,7 @@ pub fn check(service: str, login: str, password: [u8], socket: i32) -> Answer ne
     let _: i32 = converse(0, .None, .None, .None)
     let conv: [u64; 2] = [Pam.converse().raw(), Pam.address(talk, talk, size(0)).raw()]
     let handle: [u64; 1] = [0]
+    Pam.hear_pipes()
     let started = Pam.start(terminated(service), terminated(login), conv, mut handle)
     let pam = handle[0]
     if started != 0 || pam == 0 {

@@ -217,7 +217,8 @@ pub fn keep_as_told(file: str) -> u8 needs { std.sys.Clock, std.os.Libc, scootki
 }
 
 /// Whether `file` was written after `from`, and who listens at `out` has gone. A disk may answer
-/// long after the daemon that this writes for was ended: what another chose since stays.
+/// long after the daemon that this writes for was ended: what another chose since stays. It goes by
+/// the wall clock, and one that writes between this look and the rename after it is still lost.
 priv fn is_overtaken(file: str, from: i64, out: i32) -> bool needs { std.os.Libc } {
     // Asks for nothing, so it hears only that nobody is there.
     let fds = std.os.poll_batch(out, 0)

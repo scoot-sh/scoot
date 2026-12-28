@@ -36,6 +36,7 @@ S is up to a hundred lines, M more. The places are under `crates/` and `blood/`.
 
 | # | What | Rust | Blood | Size |
 |---|---|---|---|---|
+| W9 | Wallpapers of more pixels than 8192x8192 that are a GIF, a WebP, an interlaced PNG or a JPEG that is not told in one go (progressive, with restarts, in CMYK). The `image` library stops there; a plain PNG and a baseline JPEG go past it to 16384x16384, as in Rust | up to 16384x16384 | refused, and the message says why | M |
 
 A run on a real x86-64 machine with a screen: `GAPS.md`.
 
@@ -79,6 +80,10 @@ shown, which the fade to the next one and the copies for the lock and the panels
 The bar listens to the pointer though no module of its answers it, and hears of it only while it is over the bar.
 `scootlaunch looks` with more than one output names none in `--looks-msg state` until the compositor says where it is. Both programs
 wait for that word; Blood's compositor gives it with the first picture (about 20 ms), Rust's before ("Told otherwise", below).
+Wallpapers that are set in a burst are drawn three at a time, and each `set` is answered once its own, or a newer one, is on
+the screen; Rust draws the first and the last, and answers those between with the last. In both the last one stays.
+`pointer move` and `pointer click` beyond the screens go to the nearest edge, as a hand's motion and a program's virtual pointer do
+in both. In Rust these two alone put the pointer out of sight, where a click meets nothing.
 A second scoot on a control socket that is in use is refused; Rust's takes the socket away from the first, which
 nobody can reach from then on (seen live with two `--headless`).
 

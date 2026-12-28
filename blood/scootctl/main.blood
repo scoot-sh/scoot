@@ -4,8 +4,6 @@ namespace scootctl
 
 pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     scootkit.base.keep_std()
-    // Or a reader that has gone would end us with a signal.
-    std.sys.Process.ignore_sigpipe()
     let args: Vec<str> = []
     for a in std.os.args_bytes() {
         let word = try { std.text.from_utf8_slice(a.view_of())? } catch { std.Malformed { .. } => return refuse("an argument is not UTF-8", 2) }

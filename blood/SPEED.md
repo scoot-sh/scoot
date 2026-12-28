@@ -17,14 +17,13 @@ Blood `c2386ac63`, built with 0.0.24, and Rust `d82fd926c`, 27 December 2026; ho
 | Memory of the compositor with a window | 21.4 MB | 12.6 MB |
 | Size of all programs | 28.7 MB | 19.6 MB |
 
-**Where Rust still wins**, both when building, none when running:
+**Where Rust still wins**, when building, none when running:
 
-- **An edit in shared code with `--quick`, when the files that a build keeps have left the memory**, as after another big build.
-  In the shared fade Rust takes 3.4 s and Blood 4.8 (Blood sooner in 0 of 8), in what the shell apps share 1.7 s and Blood 3.0 (Blood sooner in 0 of 8). With the files in
-  memory Blood won these in 12 of 12 rounds: 3.03 and 1.22 s, 1.45 and 0.82. Blood reads less for it than cargo, about 820 MB and not 1,295, and 490 and not 740,
-  and computes less, but waits longer for it. Why was not looked into.
-- **An edit in the bar, as it ships, beside Rust set to build fast**, which is less optimized: 1.11 s and Rust 1.06, medians of five rounds, too few for a sign test. With Rust for release it is 31.3 s,
-  and with `--quick` Blood takes 0.73.
+- **An edit in the bar, as it ships, beside Rust set to build fast**, which is less optimized: Rust takes 1.08 s and Blood 1.27, Blood sooner in 2 of 12 rounds.
+  Our script takes about 0.15 s of it, the rest is Blood's own run, and most of what it takes longer than with `--quick` is clang at `-O3` (0.53 s and not 0.16, both slowed by `strace`). Less of that would be another program than the one that ships.
+  With their files out of memory it is level: 1.38 and 1.49 s, 3 of 12. With Rust for release it is 31.3 s, and with `--quick` Blood takes 0.74.
+
+An edit in shared code with `--quick` and cold files was lost here too, and is mended ("Building and testing").
 
 No row of the programs themselves is lost. **Level**, so not shown to be faster:
 
@@ -46,7 +45,7 @@ No row of the programs themselves is lost. **Level**, so not shown to be faster:
 | Switcher, 60 rounds (its part below) | closes at scale 1, 1.5 and 2, us | 133, 160, 218 | 122, 158, 200 | 37, 33, 36 |
 |  | closes again at scale 1 and 2, us | 108, 147 | 103, 144 | 34, 32 |
 
-Some of these were won on this page before, and are level in the run that counts now. An edit in the bar with `--quick` and cold files is level too: 1.4 s and Blood 1.3 (Blood sooner in 5 of 8).
+Some of these were won on this page before, and are level in the run that counts now.
 
 | | | Before: Rust, Blood | Less in | Now |
 |---|---|---|---|---|
@@ -512,8 +511,9 @@ Three rounds of Rust for release and of all from nothing, five of the rest, twel
 | what the apps share | 1.40, 1.84 (2 of 5, level) | 1.45, 0.82 (12 of 12) | 1.73, 2.97 (0 of 8, **lost**) |
 
 Of five rounds a sign test can never say "won". Rust built for release between those rounds, which reads and writes gigabytes: the other two series point to what `--quick` keeps having left the memory then.
-By themselves the first rounds are no slower than the later ones, and Blood read next to nothing from the disk. In the last series the kernel was asked to drop each side's own files
-before each edit; it read these from the disk again, MB, medians, Rust and Blood: 472 and 144 for the bar, 825 and 177 for the compositor, 1,295 and 828 for the fade, 740 and 487 for the apps. All 12 rounds of the series by themselves, in the order they ran:
+By themselves the first rounds are no slower than the later ones, and Blood read next to nothing from the disk. In the last series the kernel was asked to drop what each side keeps
+before each edit, with Rust's compiler, but of Blood's only the script that starts it: that favored Blood, which lost two rows all the same. It read from the disk again, MB, medians, Rust and Blood: 472 and 144 for
+the bar, 825 and 177 for the compositor, 1,295 and 828 for the fade, 740 and 487 for the apps. All 12 rounds of the series by themselves, in the order they ran:
 
 | Round | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -526,10 +526,27 @@ before each edit; it read these from the disk again, MB, medians, Rust and Blood
 | the apps, Rust | 1.56 | 1.44 | 1.55 | 1.51 | 1.39 | 1.52 | 1.52 | 1.46 | 1.41 | 1.39 | 1.43 | 1.41 |
 | the apps, Blood | 0.75 | 0.72 | 0.78 | 0.85 | 0.73 | 1.48 | 1.17 | 0.83 | 1.04 | 0.80 | 0.69 | 0.93 |
 
+**What the first edit of a day waited for.** Blood looks things up all over a few large files that it keeps for each program, about 1.9 GB for nine of them. When they are not in memory, it takes them
+from the disk a page at a time, each when it is needed: 32,800 such waits after the edit in the shared fade, with one or two of its threads for each program waiting nearly all the time. Neither clang, the linker,
+the shells before it nor `fsync` counted. `blood-build` now reads those files whole beside Blood, and 107 such waits are left. In a trial with Blood alone, five rounds in turns, seconds without and with it:
+the bar 1.32 and 0.77, the shared fade 4.74 and 1.55, the apps 2.86 and 0.99. It reads more for that, about 2,050 MB and not 820 for the fade. With the files in memory the difference was within the scatter
+of the rounds: 0.79 and 0.70, 1.14 and 1.20, 0.77 and 0.70.
+
+Then once more against Rust, 12 rounds with the files in memory and 12 without (`build-rounds.sh ... edits`); now both sides also lose their compiler, their linker and their sources from memory. In brackets the processor time:
+
+| After an edit in | Rust, in memory | Blood | Sooner in | Rust, from the disk | Blood | Sooner in |
+|---|---|---|---|---|---|---|
+| the bar | 1.08 (1.30) | 0.74 (0.87) | 12 of 12 | 1.38 (1.30) | 0.99 (0.87) | 12 of 12 |
+| the compositor | 5.08 (7.38) | 0.93 (1.48) | 12 of 12 | 5.68 (7.28) | 1.23 (1.40) | 12 of 12 |
+| the shared fade | 3.16 (9.11) | 1.37 (7.20) | 12 of 12 | 3.54 (8.72) | 1.79 (6.89) | 12 of 12 |
+| what the apps share | 1.50 (4.21) | 0.82 (3.32) | 12 of 12 | 1.76 (3.99) | 1.15 (3.48) | 12 of 12 |
+| the bar, Blood as it ships | 1.08 (1.30) | 1.27 (1.65) | 2 of 12, **lost** | 1.38 (1.30) | 1.49 (1.59) | 3 of 12, level |
+
+The disk of this machine is a file on the Mac, which seems to have most of it in memory, for 91 MB came in 6 ms: on a disk of its own each wait is longer, for both. This was not measured there, nor on a Mac, where `blood-build` reads nothing ahead.
+
 - No change, set to build fast, was won in all of 45 rounds of an earlier series (`c0141e22f`). cargo looks at the dates of
   files, `blood-build` reads what is in them and in the programs; for that the shell has a `sha256sum` that uses the processor's own instructions.
-- Blood as it ships beside Rust set to build fast, which is less optimized: the edit in the bar takes 1.11 s and not 1.06.
-  The other edits are quicker there too.
+- Blood as it ships beside Rust set to build fast, which is less optimized: the edit in the bar is lost (above). The other edits are quicker there too.
 - Rust set to build fast is `release` with opt-level 2, 256 parts, no LTO, and all that makes an edit quick.
   `scripts/blood-build --quick` is not optimized at all: its compositor starts in 8.5 ms and not 6.0, and takes 17.3 MB and
   not 13.8. The wallpaper scales a picture in 85 ms and not 18.

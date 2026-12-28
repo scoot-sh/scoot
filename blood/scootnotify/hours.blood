@@ -9,6 +9,8 @@ pub service Zone {
     fn ask() {}
     /// Goes by the answer, once it is there. True if it is another.
     fn heard() -> bool { false }
+    /// The same for one who has nothing else to do yet, but no longer than `ms`.
+    fn wait(ms: u64) -> bool { false }
     /// Readable when there is more of the answer; -1 while there is no question.
     fn fd() -> i32 { -1 }
 }
