@@ -324,3 +324,8 @@ b.home[0].look(true)
         h.zoned = .Some(t)
         Zone.look(true)
 >>>>
+
+<<<< scootnotify/daemon.blood  # a time zone that somebody else holds is UTC, and nobody is told
+    if got is .None { warn("somebody else holds the time zone: going by UTC for now") }
+====
+>>>>

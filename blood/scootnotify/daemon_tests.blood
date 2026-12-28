@@ -760,6 +760,20 @@ test "the first notification finds quiet hours in the zone of this machine, whet
     }
 }
 
+test "a time zone that is held by another is UTC, and that is said" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { provide { std.sys.Stdio.Capture } {
+        let home = std.sync.Shared.new_mutex<zone.Zone>(provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TZ", "IST-2")?) } { zone.Zone.here() })
+        defer std.sync.Shared.release_mutex(move home)
+        provide { Zone.Here(home) } {
+            Zone.look(true)
+            assert Zone.heard()
+            assert Zone.offset(0) == 7200 && std.sys.Stdio.Capture.stderr_text()? == ""
+            std.sync.Shared.with_mutex<zone.Zone, ()>(home, { mut z => assert Zone.offset(0) == 0 })
+            assert std.sys.Stdio.Capture.stderr_text()?.contains("holds the time zone") && Zone.offset(0) == 7200
+        }
+    } }
+}
+
 test "a zone on a disk of this machine is known without another process" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
