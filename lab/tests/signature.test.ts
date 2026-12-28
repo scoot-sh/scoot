@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
+import { constant, drawn, native } from "./native"
 import { contrastRatio } from "../src/tokens/color"
 import { activeGaps } from "../src/tokens/lab-ext"
 import { cardColors, centerSideMargin, HEADER_CARD, NATIVE_CARD, NATIVE_CENTER, nativeColors, primaryFill } from "../src/tokens/notify"
@@ -33,7 +34,7 @@ describe("header-first notification card", () => {
 })
 
 describe("column minimap", () => {
-  // scootbar's own metrics at 1x (crates/scootbar/src/modules/minimap):
+  // scootbar's own metrics at 1x (blood/scootbar):
   // the same fixtures as its layout tests, so the two plans stay one.
   const M = { inner: 50, gap: 2, minBlock: 3, hint: 5 }
   const strip = (widths: number[], windows = 1) => {
@@ -157,7 +158,7 @@ describe("signature tokens", () => {
 })
 
 describe("scootnotify's native card (twin of crates/scootnotify view/layout.rs, scoot-look app_color.rs)", () => {
-  it("hashes app names as name_hash does (the Rust test pins the same values)", () => {
+  it("hashes app names as name_hash does", () => {
     expect(appHash("")).toBe(0xab3e7c0b)
     expect(appHash("  FireFox ")).toBe(appHash("firefox"))
     expect(appHash("firefox") % 360).toBe(280)
@@ -165,25 +166,26 @@ describe("scootnotify's native card (twin of crates/scootnotify view/layout.rs, 
     expect(appHash("foot") % 360).toBe(345)
   })
 
-  it("keeps the layout's numbers (read from view/layout.rs)", () => {
-    const rust = readFileSync(fileURLToPath(new URL("../../crates/scootnotify/src/view/layout.rs", import.meta.url)), "utf8")
-    const konst = (name: string) => Number(new RegExp(`pub const ${name}: u\\w+ = (\\d+);`).exec(rust)?.[1])
-    // The pad and the wash are the shared surface tokens (scootui surface.rs, pinned by surface.test.ts).
-    expect(rust).toContain("pub const PAD: u32 = scootui::surface::PAD;")
-    expect(rust).toContain("pub use scootui::surface::{WASH_ALPHA, WASH_REACH_PCT, wash_at};")
+  it("keeps the card's numbers (read from blood/scootnotify/stack.blood)", () => {
+    const stack = "scootnotify/stack.blood"
+    // The pad, the gap and the wash are the shared surface tokens (blood/scootui/draw/measure.blood, pinned by surface.test.ts).
+    expect(native(stack)).toContain("priv const PAD: i64 = scootui.draw.measure.PAD\n")
+    expect(native(stack)).toContain("priv const BETWEEN: i64 = scootui.draw.measure.GAP\n")
     expect(NATIVE_CARD.pad).toBe(PAD)
-    expect(NATIVE_CARD.gap).toBe(konst("GAP"))
-    expect(NATIVE_CARD.tile).toBe(konst("TILE_PX"))
-    expect(NATIVE_CARD.tileRadius).toBe(konst("TILE_RADIUS"))
-    expect(NATIVE_CARD.tileGap).toBe(konst("TILE_GAP"))
-    expect(NATIVE_CARD.close).toBe(konst("CLOSE_PX"))
-    expect(NATIVE_CARD.closeInset).toBe(konst("CLOSE_INSET"))
-    expect(NATIVE_CARD.metaAbove).toBe(konst("META_ABOVE"))
+    expect(NATIVE_CARD.gap).toBe(GAP)
     expect(NATIVE_CARD.wash).toBe(WASH_ALPHA)
     expect(NATIVE_CARD.washReach).toBe(WASH_REACH_PCT)
-    expect(NATIVE_CARD.badge.size).toBe(konst("BADGE_PX"))
-    expect(NATIVE_CARD.badge.overlap).toBe(konst("BADGE_OVERLAP"))
-    expect(NATIVE_CARD.image.size).toBe(konst("IMAGE_PX"))
+    expect(NATIVE_CARD.tile).toBe(constant(stack, "TILE"))
+    expect(NATIVE_CARD.tileRadius).toBe(constant("scootnotify/paint.blood", "TILE_RADIUS"))
+    expect(NATIVE_CARD.tileGap).toBe(constant(stack, "TILE_GAP"))
+    expect(NATIVE_CARD.close).toBe(constant(stack, "CROSS"))
+    expect(NATIVE_CARD.closeInset).toBe(constant(stack, "CLOSE_INSET"))
+    expect(NATIVE_CARD.metaAbove).toBe(constant(stack, "FOOT_ABOVE"))
+    expect(NATIVE_CARD.badge).toEqual({ size: constant(stack, "BADGE"), overlap: constant(stack, "BADGE_OVER") })
+    expect(NATIVE_CARD.image).toEqual({ size: constant(stack, "IMAGE"), gap: constant(stack, "PICTURE_GAP"), radius: constant("scootnotify/paint.blood", "IMAGE_RADIUS") })
+    expect(NATIVE_CARD.progress).toEqual({ above: constant(stack, "BAR_ABOVE"), height: constant(stack, "BAR") })
+    expect(NATIVE_CARD.button).toMatchObject({ above: constant(stack, "BUTTON_ABOVE"), height: constant(stack, "BUTTON"), padX: constant(stack, "BUTTON_PAD"), gap: constant(stack, "BUTTON_GAP") })
+    expect(NATIVE_CARD.pill).toEqual({ height: constant(stack, "PILL"), padX: constant(stack, "PILL_PAD") })
     expect(NATIVE_CARD).toMatchObject({ width: 400, ring: 1 })
     expect(NATIVE_CARD.button).toMatchObject({ height: 26, padX: 12, gap: 6, radius: 7 })
     expect(NATIVE_CARD.pill).toEqual({ height: 26, padX: 12 })
@@ -206,26 +208,26 @@ describe("scootnotify's native card (twin of crates/scootnotify view/layout.rs, 
     }
   })
 
-  it("computes the same accents as app_accent (the Rust test pins the same three)", () => {
+  it("computes the accents that blood/scootkit/hue_tests.blood pins too", () => {
     expect(cardAccent("Screenshot", "#1b1d1c", "#f1efea")).toEqual({ fill: "#a96dc3", ink: "#1b1d1c" })
     expect(cardAccent("foot", "#1b1d1c", "#f1efea")).toEqual({ fill: "#c3639c", ink: "#1b1d1c" })
     expect(cardAccent("firefox", "#fbf8f1", "#2a2723")).toEqual({ fill: "#bb4f5c", ink: "#fbf8f1" })
   })
 
-  it("uses app_color.rs's hue table, steps and chroma (the one source of truth)", () => {
-    const style = readFileSync(fileURLToPath(new URL("../../crates/scoot-look/src/app_color.rs", import.meta.url)), "utf8")
-    const table = /pub const KNOWN_HUES: \[\(&str, u32\); \d+\] = \[([\s\S]*?)\];/.exec(style)?.[1] ?? ""
-    const rustHues = [...table.matchAll(/\("([^"]+)", (\d+)\)/g)].map((m) => [m[1], Number(m[2])])
-    expect(rustHues.length).toBeGreaterThan(0)
-    expect(KNOWN_HUES.map(([k, h]) => [k, h])).toEqual(rustHues)
-    expect(HUE_STEPS).toBe(Number(/pub const HUE_STEPS: u32 = (\d+);/.exec(style)?.[1]))
-    expect(HUE_OFFSET).toBe(Number(/pub const HUE_OFFSET: u32 = (\d+);/.exec(style)?.[1]))
-    expect(ACCENT_CHROMA).toBe(Number(/pub const ACCENT_CHROMA: f64 = ([\d.]+);/.exec(style)?.[1]))
+  it("uses blood/scootkit/hue.blood's hue table, steps and chroma (the one source of truth)", () => {
+    const hue = "scootkit/hue.blood"
+    const table = /const KNOWN: \[\(str, u32\); \d+\] = \[([\s\S]*?)\n\]/.exec(native(hue))?.[1] ?? ""
+    const hues = [...table.matchAll(/\("([^"]+)", (\d+)\)/g)].map((m) => [m[1], Number(m[2])])
+    expect(hues.length).toBeGreaterThan(0)
+    expect(KNOWN_HUES.map(([k, h]) => [k, h])).toEqual(hues)
+    expect(HUE_STEPS).toBe(drawn(hue, "(hash ^ hash >> 16) % # * 30 + 15"))
+    expect(360 / HUE_STEPS).toBe(drawn(hue, "(hash ^ hash >> 16) % 12 * # + 15"))
+    expect(HUE_OFFSET).toBe(drawn(hue, "(hash ^ hash >> 16) % 12 * 30 + #"))
+    expect(ACCENT_CHROMA).toBe(drawn(hue, "oklch(light.to_f64() / 100.0, #, hue)"))
   })
 
   it("keys an app as app_key does: desktop ids, reverse-DNS app_ids and short names agree", () => {
     expect(appKey("org.gnome.Nautilus.desktop")).toBe("Nautilus")
-    // The same table as app_color.rs only_reverse_dns_ids_key_on_their_last_segment.
     for (const [name, key] of [
       ["Thunderbird 128.3", "Thunderbird 128.3"], ["Element.io", "Element.io"], ["python3.12", "python3.12"],
       ["notes.txt", "notes.txt"], ["app.v2.10", "app.v2.10"], ["org..Nautilus", "org..Nautilus"],
@@ -244,56 +246,43 @@ describe("scootnotify's native card (twin of crates/scootnotify view/layout.rs, 
   })
 })
 
-describe("scootnotify's notification center (twin of crates/scootnotify center/layout.rs)", () => {
-  const rust = readFileSync(fileURLToPath(new URL("../../crates/scootnotify/src/center/layout.rs", import.meta.url)), "utf8")
-  const constant = (name: string) => {
-    const found = rust.match(new RegExp(`pub const ${name}: u32 = (\\d+);`))
-    if (!found) throw new Error(`no ${name} in center/layout.rs`)
-    return Number(found[1])
-  }
+describe("scootnotify's notification center (twin of blood/scootnotify/panel.blood)", () => {
+  const panel = "scootnotify/panel.blood"
   it("matches the native geometry", () => {
-    expect(rust).toContain("pub const PAD: u32 = scootui::surface::PAD;")
-    expect(rust).toContain("pub const GAP: u32 = scootui::surface::GAP;")
-    expect(rust).toContain("pub const BLOCK_PAD: u32 = GAP;")
+    // The panel's pad, gap, tile, badge and progress bar are the card's, which it draws with.
+    for (const own of ["PAD", "BETWEEN", "TILE", "TILE_GAP", "BADGE", "BAR", "BAR_ABOVE", "BUTTON_GAP"]) expect(native(panel), own).not.toMatch(new RegExp(`const ${own}:`))
     expect(NATIVE_CENTER.pad).toBe(PAD)
     expect(NATIVE_CENTER.gap).toBe(GAP)
     expect(NATIVE_CENTER.block.pad).toBe(GAP)
-    expect(NATIVE_CENTER.header).toBe(constant("TITLE_H"))
-    expect(NATIVE_CENTER.clear).toEqual({ height: constant("CLEAR_H"), padX: constant("CLEAR_PAD_X") })
-    expect(NATIVE_CENTER.toggle).toEqual({ width: constant("SWITCH_W"), height: constant("SWITCH_H"), knob: constant("KNOB") })
-    expect(NATIVE_CENTER.status).toBe(constant("STATUS_H"))
-    expect(NATIVE_CENTER.statusAbove).toBe(constant("STATUS_ABOVE"))
-    // The tile is the card's.
-    expect(rust).toContain("pub const TILE_PX: u32 = card::TILE_PX;")
-    expect(rust).toContain("pub const TILE_RADIUS: u32 = card::TILE_RADIUS;")
-    expect(rust).toContain("pub const TILE_GAP: u32 = card::TILE_GAP;")
+    expect(NATIVE_CENTER.header).toBe(constant(panel, "TITLE_ROW"))
+    expect(NATIVE_CENTER.clear).toEqual({ height: constant(panel, "CLEAR_BOX"), padX: constant(panel, "CLEAR_PAD") })
+    expect(NATIVE_CENTER.toggle).toEqual({ width: constant(panel, "SWITCH"), height: constant(panel, "SWITCH_ROW"), knob: constant(panel, "KNOB") })
+    expect(NATIVE_CENTER.status).toBe(constant(panel, "STATUS_ROW"))
+    expect(NATIVE_CENTER.statusAbove).toBe(constant(panel, "STATUS_ABOVE"))
+    expect(native(panel)).toContain("pub const TEXT_AT: i64 = BETWEEN + TILE + TILE_GAP\n")
     expect(NATIVE_CENTER.group).toMatchObject({ tile: NATIVE_CARD.tile, tileRadius: NATIVE_CARD.tileRadius, tileGap: NATIVE_CARD.tileGap })
     expect(NATIVE_CENTER.entry.indent).toBe(NATIVE_CARD.tile + NATIVE_CARD.tileGap)
-    expect(NATIVE_CENTER.group.head).toBe(constant("HEAD_H"))
-    expect(NATIVE_CENTER.group.icon).toBe(constant("ICON_BOX"))
-    expect(NATIVE_CENTER.group.peek).toBe(constant("PEEK_H"))
-    expect(NATIVE_CENTER.entry.padY).toBe(constant("ENTRY_PAD_Y"))
-    expect(NATIVE_CENTER.entry.dot).toBe(constant("DOT_PX"))
-    expect(NATIVE_CENTER.entry.markGap).toBe(constant("MARK_GAP"))
-    expect(NATIVE_CENTER.entry.metaAbove).toBe(constant("META_ABOVE"))
-    expect(rust).toContain("pub const BADGE_PX: u32 = card::BADGE_PX;")
+    expect(NATIVE_CENTER.group.head).toBe(constant(panel, "HEAD_ROW"))
+    expect(NATIVE_CENTER.group.icon).toBe(constant(panel, "ICON_BOX"))
+    expect(NATIVE_CENTER.group.peek).toBe(constant(panel, "PEEK_ROW"))
+    expect(NATIVE_CENTER.entry.padY).toBe(constant(panel, "ITEM_PAD"))
+    expect(NATIVE_CENTER.entry.bodyLines).toBe(constant(panel, "ITEM_LINES"))
+    expect(NATIVE_CENTER.entry.dot).toBe(constant(panel, "NEW_DOT"))
+    expect(NATIVE_CENTER.entry.markGap).toBe(constant(panel, "AFTER_WORDS"))
+    expect(NATIVE_CENTER.entry.metaAbove).toBe(constant(panel, "META_ABOVE"))
     expect(NATIVE_CENTER.entry.badge).toBe(NATIVE_CARD.badge.size)
-    expect(rust).toContain("pub const PROGRESS_ABOVE: u32 = card::PROGRESS_ABOVE;")
     expect(NATIVE_CENTER.progress).toEqual(NATIVE_CARD.progress)
-    expect(NATIVE_CENTER.button).toMatchObject({ above: constant("BUTTON_ABOVE"), height: constant("BUTTON_H"), padX: constant("BUTTON_PAD_X"), gap: constant("BUTTON_GAP") })
-    expect(rust).toMatch(new RegExp(`pub const URGENT_TINT: u8 = ${NATIVE_CENTER.urgentTint};`))
-    expect(rust).toContain("pub const FOCUS_INSET: u32 = scootui::surface::ROW_INSET;")
-    expect(rust).toContain("pub const FOCUS_RADIUS: u32 = scootui::surface::ROW_RADIUS;")
+    expect(NATIVE_CENTER.button).toMatchObject({ above: constant(panel, "ITEM_BUTTON_ABOVE"), height: constant(panel, "ITEM_BUTTON"), padX: constant(panel, "ITEM_BUTTON_PAD"), gap: NATIVE_CARD.button.gap })
+    expect(NATIVE_CENTER.urgentTint).toBe(constant("scootnotify/tones.blood", "URGENT"))
+    expect(native(panel)).toContain("priv const ROW_INSET: i64 = scootui.draw.measure.ROW_INSET\n")
+    expect(native("scootnotify/panel_paint.blood")).toContain("priv const ROW_RADIUS: i64 = scootui.draw.measure.ROW_RADIUS\n")
     expect(NATIVE_CENTER.focusInset).toBe(ROW_INSET)
     expect(NATIVE_CENTER.focusRadius).toBe(ROW_RADIUS)
-    expect(NATIVE_CENTER.empty).toBe(constant("EMPTY_H"))
-    // No rule anywhere: the panel's parts are parted by the gap.
-    expect(rust).not.toMatch(/RULE_ABOVE|RULE_BELOW|GROUP_GAP/)
-    const motion = readFileSync(fileURLToPath(new URL("../../crates/scootnotify/src/center/motion.rs", import.meta.url)), "utf8")
-    expect(motion).toMatch(new RegExp(`pub const SLIDE_OUT: f32 = ${NATIVE_CENTER.leave.slide}\\.0;`))
+    expect(NATIVE_CENTER.empty).toBe(constant(panel, "EMPTY_ROW"))
+    expect(NATIVE_CENTER.leave.slide).toBe(constant("scootnotify/glide.blood", "SLIDE_OUT"))
   })
-  it("opens under the bell as center/anchor.rs does", () => {
-    // The same cases as anchor/tests.rs: centered under the bell, held a
+  it("opens under the bell as blood/scootnotify/stow.blood does", () => {
+    // Centered under the bell, held a
     // margin from either side, none without a bell or off the output.
     expect(1920 - centerSideMargin(918, 1920, 12, 400)! - 200).toBe(918)
     expect(centerSideMargin(1878, 1920, 12, 400)).toBe(12)
@@ -302,22 +291,17 @@ describe("scootnotify's notification center (twin of crates/scootnotify center/l
     expect(centerSideMargin(5018, 1920, 12, 400)).toBeNull()
     expect(centerSideMargin(-482, 1920, 12, 400)).toBeNull()
     expect(centerSideMargin(118, 410, 12, 400)).toBeNull()
-    const anchor = readFileSync(fileURLToPath(new URL("../../crates/scootnotify/src/center/anchor.rs", import.meta.url)), "utf8")
-    expect(anchor).toContain("let left = (center - width / 2).clamp(margin, margin + room);")
+    expect(native("scootnotify/stow.blood")).toContain("std.num.clamp(center - width / 2, margin, margin + room)")
   })
-  it("draws the bell module's paths", () => {
-    const bell = readFileSync(fileURLToPath(new URL("../../crates/scootbar/src/modules/bell.rs", import.meta.url)), "utf8")
-    const path = (name: string) => bell.match(new RegExp(`pub const ${name}: &str = "([^"]+)";`))?.[1]
-    expect(BUILTIN_PATHS.bell).toBe(path("BELL"))
-    expect(BUILTIN_PATHS["bell:quiet"]).toBe(path("MOON"))
-  })
-  it("draws the power module's own symbol", () => {
-    const power = readFileSync(fileURLToPath(new URL("../../crates/scootbar/src/modules/power/mod.rs", import.meta.url)), "utf8")
-    expect(BUILTIN_PATHS.power).toBe(power.match(/pub const ICON_PATH: &str = "([^"]+)";/)?.[1])
+  it("draws the bar's own symbols for the bell and power", () => {
+    const drawnBy = (file: string, name: string) => new RegExp(`const ${name}: str = "([^"]+)"`).exec(native(file))?.[1]
+    expect(BUILTIN_PATHS.bell).toBe(drawnBy("scootbar/bell.blood", "BELL"))
+    expect(BUILTIN_PATHS["bell:quiet"]).toBe(drawnBy("scootkit/art.blood", "MOON"))
+    expect(BUILTIN_PATHS.power).toBe(drawnBy("scootbar/power.blood", "ICON"))
   })
 })
 
-describe("the ring tint (twin of app_color.rs rotate_toward_hue)", () => {
+describe("the ring tint (twin of blood/scootkit/hue.blood)", () => {
   const sweep = JSON.parse(readFileSync(fileURLToPath(new URL("./fixtures/ring-tint-sweep.json", import.meta.url)), "utf8")) as { accent: string; t: number; hue: number; app?: string; ring: string }[]
   it("matches scoot-look over every hue step and the real app ids", () => {
     // 3 accents x 5 tints x (12 hue steps + 8 app ids).

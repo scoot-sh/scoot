@@ -5,6 +5,7 @@
 import { existsSync, readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
+import { constant, drawn, native } from "./native"
 import { createSSRApp, computed, defineComponent, h } from "vue"
 import { renderToString } from "vue/server-renderer"
 import { GAPS } from "../src/fidelity"
@@ -15,6 +16,7 @@ import Greeter from "../src/scene/greet/Greeter.vue"
 import { LOGIN_BUSY, LOGIN_FAILED, LOGIN_FAILED_KNOWN, LOGIN_FINGER, LOGIN_GOING_BACK, LOGIN_TITLE, loginScreen } from "../src/scene/greet/login"
 import { LOCK } from "../src/scene/lock/layout"
 import { POWER_REFUSED_WIDTH } from "../src/tokens/auth"
+import { PAD_COMPACT } from "../src/tokens/surface"
 import { popupCap, popupRowsWithin, SESSION_POPUP_GAP, SESSION_ROW, SESSION_ROW_GAP, SESSION_SHADOW_TOP } from "../src/scene/auth/session-rows"
 import { provideTheme, themeFor } from "../src/scene/theme"
 import { provideWallpaper } from "../src/scene/wallpaper"
@@ -41,65 +43,64 @@ describe("the greeter scene draws the auth kit's components", () => {
   })
 })
 
-const rust = (rel: string) => read(`../../crates/${rel}`)
+const greet = (file: string) => native(`scoot-greet/${file}`)
 const login = (patch: Partial<GreetState>) => loginScreen({ ...defaultGreet(), ...patch })
 
 describe("the login screen that ships", () => {
-  it("says what the crates say", () => {
-    const flow = rust("scootgreet/src/screen/flow.rs")
-    for (const text of [LOGIN_TITLE, LOGIN_FINGER, LOGIN_GOING_BACK]) expect(flow).toContain(`"${text}"`)
-    const kit = ["entry.rs", "entry/message.rs", "entry/field.rs"].map((f) => `../../crates/scootui/src/${f}`).filter((f) => existsSync(path(f))).map(read).join("\n")
-    for (const text of [LOGIN_FAILED, LOGIN_FAILED_KNOWN, LOGIN_BUSY]) expect(kit).toContain(`"${text}"`)
-    expect(rust("scootui/src/auth_screen/layout.rs")).toContain(`const LABEL_RISE: f32 = ${LOCK.labelRise}.0;`)
+  it("says what the login screen says", () => {
+    const flow = greet("flow.blood")
+    for (const [name, text] of [["SIGN_IN", LOGIN_TITLE], ["FINGER", LOGIN_FINGER], ["GOING_BACK", LOGIN_GOING_BACK], ["FAILED_TYPED", LOGIN_FAILED], ["FAILED_LISTED", LOGIN_FAILED_KNOWN]]) expect(flow).toContain(`const ${name}: str = "${text}"`)
+    expect(greet("flow_shown.blood")).toContain(`text: "${LOGIN_BUSY}"`)
+    expect(constant("scootui/draw/fit.blood", "LABEL_RISE")).toBe(LOCK.labelRise)
   })
 
   it("confirms Suspend as Restart and Shut down, in both: a press only ever arms", () => {
     expect(read("../src/scene/auth/PowerActions.vue")).toMatch(/function press\(k: PowerAction\) \{\s*if \(!allowed\(k\)\) return\s*emit\("update:armed", k\)\s*\}/)
-    const kit = rust("scootui/src/entry/power.rs")
-    expect(kit).toContain('Self::Suspend => "Suspend now?"')
-    expect(kit).not.toMatch(/fn confirms\(/)
+    const power = greet("controls.blood")
+    expect(power).toContain('.Suspend => "Suspend now?"')
+    // The one place a button's press goes: it opens the question.
+    expect(power.match(/c\.open = \.Confirm \{/g)).toHaveLength(1)
   })
 
   it("puts the power row's focus label over its button, in both, so the screen's edge and the refusal line never cover it", () => {
     expect(read("../src/scene/auth/PowerActions.vue")).toMatch(/<IconButton[\s\S]{0,600}?\btip-above\b/)
-    expect(rust("scootui/src/entry/power_paint.rs")).toContain("IconButtonPainter::new(style, scale).with_label_above()")
+    expect(greet("corner.blood")).toContain("scootui.draw.control.tip(c.scale, c.w.tips[i], c.button(i), !c.top, (from, FAR))")
   })
 
   it("keeps the end buttons' focus labels within the row, in both, so the corner's label keeps the inset", () => {
     const power = read("../src/scene/auth/PowerActions.vue")
     expect(power).toMatch(/:tip-align="tipAlign\(k\)"/)
     expect(power).toContain(`k === "shutdown" ? "end" : k === "suspend" && !slots.lead ? "start" : "center"`)
-    const paint = rust("scootui/src/entry/power_paint.rs")
-    // The lead slot's start on the row's line; on its own line above, the row's.
-    expect(paint).toContain("(Some(lead), LeadSlot::Before) => lead.x,")
-    expect(paint).toContain("_ => layout.row[0].x,")
-    expect(paint).toContain("self.icons.paint_within(canvas, text, &v, r.x, r.y, span);")
+    // Held between the row's start and its right end, which is FAR; the start is the lead's when that is in the row.
+    const corner = greet("corner.blood")
+    expect(corner).toContain("scootui.draw.control.tip(c.scale, c.w.tips[i], c.button(i), !c.top, (from, FAR))")
+    expect(corner).toContain("s.names[i] = s.moved(c.name(i, from))")
+    expect(native("scootui/draw/control.blood")).toContain("if width <= span.1 - span.0 { x = std.num.clamp(x, span.0, span.1 - width) }")
   })
 
-  it("gives the refusal line the crate's width, room for the longest refusal on one line", () => {
-    expect(rust("scootui/src/surface/auth.rs")).toContain(`pub const POWER_REFUSED_WIDTH: u32 = ${POWER_REFUSED_WIDTH};`)
-    expect(rust("scootgreet/src/screen/power/row.rs")).toContain("let width = px(POWER_REFUSED_WIDTH).min(room).min(free(refusal_top));")
+  it("gives the refusal line the login screen's width, room for the longest refusal on one line", () => {
+    expect(drawn("scoot-greet/corner.blood", "c.refused = std.num.min(c.px(#), c.free(card, ")).toBe(POWER_REFUSED_WIDTH)
     expect(read("../src/scene/auth/PowerActions.vue")).toContain("maxWidth: `${a.px(POWER_REFUSED_WIDTH)}px`")
   })
 
-  it("caps the session popup at the rows that fit above the chip, with the crate's sizes", () => {
-    const paint = rust("scootui/src/entry/session_picker_paint.rs")
-    for (const line of [
-      `const ROW: u32 = ${SESSION_ROW};`,
-      `const ROW_GAP: u32 = ${SESSION_ROW_GAP};`,
-      `pub const POPUP_GAP: u32 = ${SESSION_POPUP_GAP};`,
-      "const POPUP_SHADOW_Y: u32 = 8;",
-      "const POPUP_SHADOW_BLUR: u32 = 24;",
-      "pub fn popup_rows_within(&self, space: u32) -> usize {",
-    ])
-      expect(paint).toContain(line)
+  it("caps the session popup at the rows that fit above the chip, with the login screen's sizes", () => {
+    const corner = "scoot-greet/corner.blood"
+    // Its height: the pads, the rows and what is between them, a gap over the chip.
+    const height = (at: string) => "2 * pad + rows * c.px(ROW) + (rows - 1) * c.px(GAP))".replace(at, "#").replace("ROW", String(SESSION_ROW)).replace("GAP", String(SESSION_ROW_GAP))
+    expect(drawn(corner, height("ROW"))).toBe(SESSION_ROW)
+    expect(drawn(corner, height("GAP"))).toBe(SESSION_ROW_GAP)
+    expect(drawn(corner, "chip.y - c.px(#) - h")).toBe(SESSION_POPUP_GAP)
+    // The rows that fit: gap, pads and shadow off first.
+    expect(native(corner)).toContain(`let fixed = c.px(${SESSION_POPUP_GAP}) + 2 * c.px(${PAD_COMPACT}) + c.px(24) - c.px(8)`)
+    expect(native(corner)).toContain(`(scootui.draw.geom.less(space, fixed) + c.px(${SESSION_ROW_GAP})) / (c.px(${SESSION_ROW}) + c.px(${SESSION_ROW_GAP}))`)
+    expect(greet("corner_paint.blood")).toContain("raised(24, 8, ")
     expect(SESSION_SHADOW_TOP).toBe(24 - 8)
-    // The native test's figures (picker_paint_tests.rs): 200 px holds four rows, and there is always one.
+    // 200 px holds four rows, and there is always one.
     expect(popupRowsWithin(200)).toBe(4)
     expect(popupRowsWithin(0)).toBe(1)
     expect(popupRowsWithin(400, (n) => n * 2)).toBe(4)
     // The row's space: from the chip's top up to the window's top inset.
-    expect(rust("scootgreet/src/screen/power/row.rs")).toContain("let rows = sessions.popup_rows_within(space.saturating_sub(g.inset));")
+    expect(native(corner)).toContain("scootui.draw.geom.less(if c.top { c.height - chip.bottom() } else { chip.y }, c.inset)")
     expect(read("../src/scene/auth/SessionPicker.vue")).toContain("popupRowsWithin(top - a.value.px(POWER_INSET), a.value.px)")
     // The popup is capped at the rows that fit, and scrolls; all fitting, it is not.
     expect(read("../src/scene/auth/SessionPicker.vue")).toContain("...popupCap(names.value.length, fit.value, pad, A.px)")
@@ -109,12 +110,13 @@ describe("the login screen that ships", () => {
     expect(popupCap(3, Infinity, 6)).toEqual({})
   })
 
-  it("says a refused power action in the crate's words", () => {
-    const power = rust("scootgreet/src/screen/power.rs")
-    expect(power).toContain('format!("Can\'t {verb} right now. Another session is blocking it.")')
+  it("says a refused power action in the login screen's words", () => {
+    const power = greet("powers.blood")
+    expect(power).toContain('.Blocked => "Can\'t ${verb} right now. Another session is blocking it."')
+    const native = { suspend: "Suspend", restart: "Restart", poweroff: "ShutDown" } as const
     const verbs = { suspend: "suspend", restart: "restart", poweroff: "shut down" } as const
     for (const a of GREET_POWER) {
-      expect(power).toContain(`=> "${verbs[a]}"`)
+      expect(power).toContain(`.${native[a]} => "${verbs[a]}"`)
       expect(POWER_REFUSED[a]).toBe(`Can't ${verbs[a]} right now. Another session is blocking it.`)
     }
   })

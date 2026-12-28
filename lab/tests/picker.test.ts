@@ -1,10 +1,8 @@
 // The look picker's twin: its numbers are scootlaunch's own (read from
-// crates/scootlaunch/src/looks/*.rs), its layout matches the native tests'
-// expectations, its inks hold 4.5:1 for every shipped look, and its model
-// moves as the native one does.
-import { readFileSync } from "node:fs"
-import { join } from "node:path"
+// blood/scootlaunch/looks), its layout is a 1080p pane's, its inks hold 4.5:1 for every shipped look, and its model
+// moves as the program's does.
 import { describe, expect, it } from "vitest"
+import { constant, drawn, native } from "./native"
 import { contrastRatio, mix } from "../src/tokens/color"
 import { PRESETS } from "../src/tokens/presets"
 import { resolveLook } from "../src/tokens/resolve"
@@ -13,31 +11,35 @@ import * as G from "../src/scene/picker/geometry"
 import { FIELD_MIX, HAIRLINE_ALPHA, LIFT_ALPHA, SEL_MIX, pickerInks } from "../src/scene/picker/inks"
 import { allLooks, clampIndex, filtered, matches, wallpapersFor } from "../src/scene/picker/model"
 
-const crate = join(__dirname, "../../crates/scootlaunch/src/looks")
-const rust = (file: string) => readFileSync(join(crate, file), "utf8")
-/** `pub const NAME: TYPE = VALUE;` from a Rust file, as a number. */
-function rustConst(text: string, name: string): number {
-  const m = text.match(new RegExp(`pub const ${name}: \\w+ = ([^;]+);`))
-  if (!m) throw new Error(`no ${name}`)
-  const v = m[1]!.trim()
-  if (v === "GAP") return 12
-  return Number(v)
-}
+const place = "scootlaunch/looks/place.blood"
+const paint = "scootlaunch/looks/paint.blood"
+const inksOf = "scootlaunch/looks/inks.blood"
 
 describe("picker geometry", () => {
-  const geometryRs = rust("geometry.rs")
-  it("pins every constant to geometry.rs", () => {
-    for (const name of ["HEAD_H", "HEAD_GAP", "COL_PAD", "COL_GAP", "COL_PERMILLE", "COL_MIN", "COL_MAX", "NAME_H", "LINE_H", "DESC_LINES", "ROW_H", "ROW_GAP", "ROWS", "MINI_W", "MINI_H", "FIELD_X", "FIELD_W", "FIELD_H", "COUNT_X", "TITLE_PX", "NAME_PX", "BODY_PX", "KBD_PX"]) {
-      expect((G as unknown as Record<string, number>)[name], name).toBe(rustConst(geometryRs, name))
-    }
+  it("pins every constant to place.blood and paint.blood", () => {
+    for (const [mine, theirs] of [["HEAD_H", "HEAD"], ["HEAD_GAP", "UNDER_HEAD"], ["COL_PAD", "INSET"], ["COL_MIN", "LEAST"], ["COL_MAX", "MOST"], ["NAME_H", "NAME"], ["LINE_H", "LINE"], ["DESC_LINES", "WORD_LINES"], ["ROW_H", "ROW"], ["ROW_GAP", "ROW_GAP"], ["ROWS", "ROWS"], ["MINI_W", "MINI_W"], ["MINI_H", "MINI_H"]] as const)
+      expect(G[mine], mine).toBe(constant(place, theirs))
+    for (const [mine, theirs] of [["TITLE_PX", "TITLE"], ["NAME_PX", "NAMES"], ["BODY_PX", "BODY"], ["KBD_PX", "KEYS"]] as const) expect(G[mine], mine).toBe(constant(paint, theirs))
+    expect(native(place)).toContain("pub const GAP: i64 = scootui.draw.measure.GAP\npub const PAD: i64 = scootui.draw.measure.PAD\n")
+    expect(G.COL_GAP).toBe(constant("scootui/draw/measure.blood", "GAP"))
+    expect(G.COL_PERMILLE).toBe(drawn(place, "std.num.clamp(width * # / 1000, LEAST, MOST)"))
+    expect(G.FIELD_X).toBe(drawn(place, "Rect { x: PAD + #, y: PAD + 1"))
+    expect(G.FIELD_W).toBe(drawn(place, "w: std.num.min(#, std.num.max(p.width - 2 * PAD - "))
+    expect(G.FIELD_H).toBe(drawn(place, "0)), h: # }"))
+    expect(G.COUNT_X).toBe(drawn(paint, "left + p.px(PAD + #), mid"))
   })
-  it("pins the chips and hints to paint.rs", () => {
-    const paintRs = rust("paint.rs")
-    for (const name of ["CHIP_H", "CHIP_PAD", "CHIP_GAP", "CHIP_LABEL_GAP", "HINT_GAP", "CHIP_RADIUS"]) {
-      expect((G as unknown as Record<string, number>)[name], name).toBe(rustConst(paintRs, name))
-    }
-    for (const [keys, label] of G.HINTS) expect(paintRs).toContain(`(&[${keys.map((k) => `"${k}"`).join(", ")}], "${label}")`)
-    for (const text of ["Type to filter", "Own wallpaper", "Current"]) expect(paintRs).toContain(`"${text}"`)
+  it("pins the chips and hints to paint.blood", () => {
+    const chip = "let (mid, pad, gap, high) = (p.head_mid(), p.px(6), p.px(4), p.px(18))"
+    expect(G.CHIP_PAD).toBe(drawn(paint, chip.replace("6", "#")))
+    expect(G.CHIP_GAP).toBe(drawn(paint, chip.replace("4", "#")))
+    expect(G.CHIP_H).toBe(drawn(paint, chip.replace("18", "#")))
+    expect(G.CHIP_RADIUS).toBe(drawn(paint, "w, h: high }, p.px(#)), scootui.draw.layer.solid(p.inks.field))"))
+    expect(G.CHIP_LABEL_GAP).toBe(drawn(paint, "std.bytes.of_str(h.says), body) + p.px(#) - gap"))
+    expect(G.CHIP_LABEL_GAP).toBe(drawn(paint, "body, x + p.px(#) - gap, mid"))
+    expect(G.HINT_GAP).toBe(drawn(paint, "end -= width + p.px(#)"))
+    const source = native(paint)
+    for (const [keys, label] of G.HINTS) expect(source).toContain(`Hint { keys: ["${keys[0]}", "${keys[1] ?? ""}"], says: "${label}" }`)
+    for (const text of ["Type to filter", "Own wallpaper", "Current"]) expect(source).toContain(`"${text}"`)
   })
   it("lays out a 1080p pane with the native numbers", () => {
     const g = G.geometry({ paneWidth: 1896, aspect: [16, 9], maxHeight: 2000, shown: 8, focus: 0, wallpapers: 8, wall: 0 })
@@ -63,12 +65,11 @@ describe("picker geometry", () => {
 })
 
 describe("picker inks", () => {
-  it("pins its mixes to inks.rs", () => {
-    const inksRs = rust("inks.rs")
-    expect(FIELD_MIX).toBe(rustConst(inksRs, "FIELD_MIX"))
-    expect(SEL_MIX).toBe(rustConst(inksRs, "SEL_MIX"))
-    expect(LIFT_ALPHA).toBe(rustConst(inksRs, "LIFT_ALPHA"))
-    expect(HAIRLINE_ALPHA).toBe(rustConst(inksRs, "HAIRLINE_ALPHA"))
+  it("pins its mixes to inks.blood", () => {
+    expect(FIELD_MIX).toBe(drawn(inksOf, "let (field, chosen) = (scootui.draw.geom.mix(surface, words, #), "))
+    expect(SEL_MIX).toBe(drawn(inksOf, ", scootui.draw.geom.mix(surface, words, #))"))
+    expect(LIFT_ALPHA).toBe(constant(inksOf, "LIFT"))
+    expect(HAIRLINE_ALPHA).toBe(constant(inksOf, "HAIR"))
   })
   it("reads at 4.5:1 over any wallpaper, on the field and on the lift, under every shipped look", () => {
     expect(PRESETS.length).toBeGreaterThan(0)

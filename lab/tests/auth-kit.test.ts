@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { constant, drawn, list, native } from "./native"
 import { reactive } from "vue"
 import { GAPS } from "../src/fidelity"
 import { lockoutText, SCRIM_CAP, SCRIM_HIGH_CONTRAST } from "../src/tokens/auth"
@@ -472,29 +473,28 @@ describe("the user picker's rows: titles and logins share one clash map", () => 
 })
 
 describe("the avatar table natively", () => {
-  const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8")
-  it("is scoot_look::avatar_color's: the same hues, chroma and colors", async () => {
+  it("is blood/scootui/draw/avatar.blood's: the same hues, chroma and colors", async () => {
     const { avatarColor, AVATAR_HUES, AVATAR_CHROMA } = await import("../src/scene/auth/avatar-color")
-    const rs = read("../../crates/scoot-look/src/avatar_color.rs")
-    const hues = /pub const AVATAR_HUES: \[u32; \d+\] = \[([^\]]+)\]/.exec(rs)![1]!.split(",").map((h) => Number(h.trim()))
-    expect(hues).toEqual([...AVATAR_HUES])
-    expect(Number(/pub const AVATAR_CHROMA: f64 = ([\d.]+);/.exec(rs)![1])).toBe(AVATAR_CHROMA)
-    // The colors crates/scoot-look/src/avatar_color/tests.rs pins.
+    const avatar = "scootui/draw/avatar.blood"
+    expect(list(avatar, "HUES").map(Number)).toEqual([...AVATAR_HUES])
+    expect(drawn(avatar, "scootkit.hue.oklch(l, #, a.hue.to_f64())")).toBe(AVATAR_CHROMA)
+    // The colors blood/scootui/draw/avatar_tests.blood pins.
+    const tests = native("scootui/draw/avatar_tests.blood")
     const afterglow = ["#141615", "#f1efea"] as const
-    for (const [user, fill] of [["alex", "#45cab1"], ["Ada", "#c89bea"], ["grace", "#55bef0"], ["noor", "#e791c2"], ["", "#c89bea"], ["x".repeat(300), "#f49286"]] as const)
+    for (const [user, fill] of [["alex", "#45cab1"], ["Ada", "#c89bea"], ["grace", "#55bef0"], ["noor", "#e791c2"], ["", "#c89bea"], ["x".repeat(300), "#f49286"]] as const) {
       expect(avatarColor(user, true, ...afterglow).fill, user).toBe(fill)
-    const tests = read("../../crates/scoot-look/src/avatar_color/tests.rs")
-    for (const hex of ["#45cab1", "#c89bea", "#55bef0", "#e791c2", "#f49286"]) expect(tests.toLowerCase()).toContain(hex.slice(1))
+      const [r, g, b] = [1, 3, 5].map((at) => `0x${fill.slice(at, at + 2)}`)
+      expect(tests, fill).toContain(`rgb(${r}, ${g}, ${b})`)
+    }
   })
-  it("cuts the row name where scootui's user picker does", async () => {
+  it("cuts the row name where the login screen's list of people does", async () => {
     const { USER_NAME_MAX } = await import("../src/tokens/auth")
-    const rs = read("../../crates/scootui/src/entry/user_picker_paint.rs")
-    expect(rs).toContain("pub const NAME_MAX: u32 = USER_NAME_MAX;")
-    expect(rs).toContain("assert!(NAME_MAX == FIELD_WIDTH - (AVATAR_SMALL + CHEVRON + 3 * ROW_GAP + 2 * ROW_PAD + 4))")
-    expect(rs).toMatch(/const CHEVRON: u32 = 16;/)
-    expect(rs).toMatch(/const ROW_GAP: u32 = 12;/)
-    expect(rs).toMatch(/const ROW_PAD: u32 = 4;/)
+    const row = "scoot-greet/people_row.blood"
     expect(USER_NAME_MAX).toBe(256)
+    expect(constant(row, "NAME_ROOM")).toBe(USER_NAME_MAX)
+    expect(native(row)).toContain("wide = std.num.min(wide, p.px(NAME_ROOM))")
+    // Beside the name: the picture, the chevron, three gaps and the pads.
+    expect([constant(row, "GAP"), drawn(row, "let (pad, d) = (p.px(#), p.px(40))"), drawn(row, "w: pad + d + 3 * p.px(GAP) + wide + p.px(#)")]).toEqual([12, 4, 16])
   })
 })
 

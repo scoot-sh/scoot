@@ -1,9 +1,10 @@
 // The fidelity entries that make a claim about native scoot, checked against
-// the Rust they describe, and the gap badges they put on the greeter, read
+// the source they describe, and the gap badges they put on the greeter, read
 // from the rendered components.
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
+import { native } from "./native"
 import { GAP_BY_ID, GAPS } from "../src/fidelity"
 import { badgeGroups } from "../src/scene/badges"
 import { drawnGaps, OUTPUTS, state, SURFACES, type SurfaceKey } from "../src/state"
@@ -21,21 +22,19 @@ import { editorialSide } from "../src/tokens/greet"
 import type { SceneComposition } from "../src/wallpaper/spec"
 
 const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8")
-const allowRs = read("../../crates/scoot-look/src/allowlist.rs")
-const configRs = read("../../crates/scoot/src/compositor/config.rs")
 
-/** The keys of scoot-look's `SCOOT_ALLOWLIST`: what a look may set in scoot. */
+/** What a look may set in scoot itself: the keys blood/scoot-look/apps.blood lets it. */
 function scootAllowlist(): string[] {
-  const body = /pub const SCOOT_ALLOWLIST: &\[&str\] = &\[([\s\S]*?)\];/.exec(allowRs)
-  if (!body) throw new Error("no SCOOT_ALLOWLIST in allowlist.rs")
-  return [...(body[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1] ?? "")
+  const rows = [...native("scoot-look/apps.blood").matchAll(/AppKey \{ apps: "scoot", keys: "([^"]+)"/g)]
+  if (!rows.length) throw new Error("no keys of scoot in apps.blood")
+  return rows.flatMap((row) => row[1]!.split(" "))
 }
 
 describe("continuous-corners", () => {
   const gap = GAP_BY_ID.get("continuous-corners")!
 
   it("says the compositor already draws continuous window corners from [appearance] corner_profile", () => {
-    expect(configRs).toMatch(/corner_profile: Option<String>/)
+    expect(native("scoot/settings_table.blood")).toContain('name: "appearance.corner_profile", kind: .Word { of: "circular continuous" }')
     expect(gap.description).toContain('[appearance] corner_profile = "continuous"')
     expect(gap.description).toMatch(/compositor already (cuts|draws) window corners and their ring on either curve/)
   })

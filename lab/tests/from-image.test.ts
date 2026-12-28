@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
+import { native } from "./native"
 import { bundleEntries, bundleOf, urlBytes } from "../src/design"
 import { busyWarning, carry, defaultBase, lookFromPixels, NEUTRAL_CHROMA, paletteRoles, sanitizeDisplay, sniffImage, writtenFromBase } from "../src/look-from-image"
 import { floors, wallpaperPairs } from "../src/tokens/wallpaper-contrast"
@@ -220,10 +221,9 @@ describe("over a base (--base)", () => {
     }
   })
 
-  it("carries a base's colors as the Rust does", () => {
-    // The same cases as crates/scoot-look/src/from_image/base/tests.rs.
+  it("carries a base's colors", () => {
     const r = { background: "#0a1725", surface: "#142131", foreground: "#e1e9f2", dim: "#7f8d9e", border: "#4d5f73", accent: "#67b3ff", "accent-fg": "#0a1725", urgent: "#f66d67" }
-    // Rust's fixed base: afterglow's palette from before it wore a photo (the cases test the carry, not the look).
+    // A fixed base: afterglow's palette from before it wore a photo (the cases test the carry, not the look).
     const afterglow = { background: "#141615", foreground: "#f1efea", dim: "#8e918d", accent: "#fd8c60", urgent: "#ff5f6d", surface: "#1b1d1c", hover: "#f2b35c", focus: "#fd8c60", border: "#2a2d2b", "accent-fg": "#141615", selection: "#2a2c2b", "selection-text": "#f1efea", match: "#fd8c60" } as Record<PaletteRole, string>
     expect(carry("inactive-color", "#8e918d", afterglow, r)).toBe(r.dim)
     expect(carry("background", "#F1EFEA", afterglow, r)).toBe(r.foreground)
@@ -248,11 +248,9 @@ describe("over a base (--base)", () => {
 })
 
 describe("the default base", () => {
-  it("is afterglow for a dark image and linen for a light one, as from_image.rs default_base", async () => {
+  it("is afterglow for a dark image and linen for a light one, as from_picture.blood default_base", async () => {
     expect(defaultBase("dark")).toBe("afterglow")
     expect(defaultBase("light")).toBe("linen")
-    const rust = readFileSync(fileURLToPath(new URL("../../crates/scoot-look/src/from_image.rs", import.meta.url)), "utf8")
-    expect(rust).toContain('Polarity::Dark => "afterglow"')
-    expect(rust).toContain('Polarity::Light => "linen"')
+    expect(native("scoot-look/from_picture.blood")).toContain('pub fn default_base(dark: bool) -> str { if dark { "afterglow" } else { "linen" } }')
   })
 })

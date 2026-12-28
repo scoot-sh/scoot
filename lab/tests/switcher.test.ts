@@ -1,6 +1,5 @@
-import { readFileSync } from "node:fs"
-import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
+import { constant, drawn, native } from "./native"
 import {
   BAR_GAP,
   BAR_H,
@@ -30,39 +29,31 @@ import { washReach } from "../src/tokens/surface"
 import { PRESETS } from "../src/tokens/presets"
 import { launchLook, resolveLook } from "../src/tokens/resolve"
 
-const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8")
-const model = read("../../crates/scootlaunch/src/switcher/model.rs")
-const paint = read("../../crates/scootlaunch/src/switcher/paint.rs")
-const core = read("../../crates/scoot/src/compositor/switcher.rs")
-const konst = (src: string, name: string) => {
-  const found = new RegExp(`(?:pub )?const ${name}: \\w+ = (\\d+);`).exec(src)
-  if (!found) throw new Error(`no ${name}`)
-  return Number(found[1])
-}
+const cards = "scootlaunch/cards.blood"
+const paint = "scootlaunch/switcher.blood"
 
-describe("the window switcher tokens (twin of scootlaunch switcher/model.rs and paint.rs)", () => {
-  it("keeps the Rust numbers", () => {
-    expect(MAX_CARDS).toBe(konst(model, "MAX_CARDS"))
-    expect(CARD_W).toBe(konst(model, "CARD_W"))
-    expect(CARD_H).toBe(konst(model, "CARD_H"))
-    expect(ICON).toBe(konst(model, "ICON"))
-    expect(ICON_TOP).toBe(konst(model, "ICON_TOP"))
-    expect(TITLE_INSET).toBe(konst(model, "TITLE_INSET"))
-    expect(MAX_BARS).toBe(konst(model, "MAX_BARS"))
-    expect(BAR_W).toBe(konst(model, "BAR_W"))
-    expect(BAR_H).toBe(konst(model, "BAR_H"))
-    expect(BAR_GAP).toBe(konst(model, "BAR_GAP"))
-    expect(RING).toBe(konst(model, "RING"))
-    expect(LIFT).toBe(konst(paint, "LIFT"))
-    expect(/pub const PAD: u32 = scootui::surface::PAD;/.test(model)).toBe(true)
-    expect(/pub const GAP: u32 = scootui::surface::STEP;/.test(model)).toBe(true)
-    const delay = /SHOW_DELAY: Duration = Duration::from_millis\((\d+)\)/.exec(core)
-    expect(Number(delay?.[1])).toBe(SHOW_DELAY_MS)
+describe("the window switcher tokens (twin of blood/scootlaunch/cards.blood and switcher.blood)", () => {
+  it("keeps the switcher's numbers", () => {
+    expect(MAX_CARDS).toBe(constant(cards, "MOST"))
+    expect(CARD_W).toBe(constant(cards, "SIDE"))
+    expect(CARD_H).toBe(constant(cards, "SIDE"))
+    expect(MAX_BARS).toBe(constant(cards, "BARS"))
+    expect(native(cards)).toContain("pub const PAD: i64 = scootui.draw.measure.PAD\npub const GAP: i64 = scootui.draw.measure.STEP\n")
+    expect(ICON).toBe(drawn(paint, "let side = px(#, scale120)"))
+    expect(ICON_TOP).toBe(drawn(paint, "y: at.y + px(#, scale120), w: side"))
+    expect(TITLE_INSET).toBe(drawn(paint, "let inset = px(#, scale120)"))
+    const bar = "let (w, h, between, gap) = (px(8, scale120), px(4, scale120), px(3, scale120), "
+    expect(BAR_W).toBe(drawn(paint, bar.replace("8", "#")))
+    expect(BAR_H).toBe(drawn(paint, bar.replace("4", "#")))
+    expect(BAR_GAP).toBe(drawn(paint, bar.replace("3", "#")))
+    expect(RING).toBe(drawn(paint, "a.band.stroke(shape, px(#, scale120), "))
+    expect(LIFT).toBe(drawn(paint, "lifted.selection = scootui.draw.geom.mix(a.look.surface, a.look.foreground, #)"))
+    expect(SHOW_DELAY_MS).toBe(constant("scoot/switcher.blood", "SHOW_NS") / 1e6)
     expect(PAD).toBe(16)
     expect(GAP).toBe(8)
   })
 
-  it("lays out and scrolls as model.rs's tests pin it", () => {
+  it("lays out and scrolls as the switcher does", () => {
     expect(fit(0)).toBe(1)
     expect(fit(1920)).toBeGreaterThanOrEqual(MAX_CARDS)
     expect(panelSize(1)).toEqual({ w: 2 * PAD + CARD_W, h: 2 * PAD + CARD_H })
