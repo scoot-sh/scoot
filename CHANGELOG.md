@@ -56,6 +56,10 @@ release, entries were dated.
 
 - fixed: keep a menu's rows inside its card ([#1444](https://github.com/scoot-sh/scoot/pull/1444))
 
+### scootbg
+
+- performance: lay what runs late at rest beside what runs at the start ([#1452](https://github.com/scoot-sh/scoot/pull/1452))
+
 ### scootbg,scoot,scootctl,scootkit,scootui,docs
 
 - performance: read every wallpaper by its rows, up to 16384x16384 and faster than Rust ([#1443](https://github.com/scoot-sh/scoot/pull/1443))
