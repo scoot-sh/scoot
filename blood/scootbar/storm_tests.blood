@@ -57,6 +57,8 @@ priv struct Rig {
     /// The object by which windows were told of last.
     knows: u32 = 0
     came: u32 = 0
+    /// The object by which workspaces were told of last.
+    listed: u32 = 0
     /// The group of workspaces of each output, by its number.
     groups: Vec<(u32, u32)> = []
 }
@@ -125,8 +127,9 @@ priv fn Rig.asks(mut r: Rig, what: str) -> str needs { std.sys.Host, std.sys.Clo
     if n > 0 { std.text.from_utf8_lossy(room[0..n.to_u64()]) } else { "" }
 }
 
-/// Tells of all windows once the bar asked, or asked anew.
+/// Tells of all workspaces and windows once the bar asked, or asked anew.
 priv fn Rig.tells(mut r: Rig) {
+    if r.c.spaces != r.listed { r.workspaces([]) }
     if r.c.windows == r.knows { return }
     r.knows = r.c.windows
     for w in mut r.d.windows { w.handle = 0 }
@@ -154,9 +157,12 @@ priv fn Rig.tell_windows(mut r: Rig) {
 /// All workspaces, each output's in a group of its own. Those that were there are told anew.
 priv fn Rig.workspaces(mut r: Rig, before: [Thing]) {
     let manager = r.c.spaces
+    // Who asks anew was told of none, nor of any group.
+    let anew = manager != r.listed
+    if anew { r.listed = manager; r.groups = [] }
     if manager == 0 { return }
     for s in before {
-        if s.handle == 0 { continue }
+        if anew || s.handle == 0 { continue }
         for g in r.groups { if g.0 == s.home { r.c.tell(g.1, 4, [s.handle]) } }
         r.c.tell(s.handle, 5, [])
     }
@@ -336,7 +342,8 @@ priv fn Rig.compare(mut r: Rig, spot: Option<(i64, i64)>) -> str needs { std.sys
     for s in mut g.d.spaces { s.home = r.c.same_in(g.c, s.home) }
     for w in mut g.d.windows { w.home = r.c.same_in(g.c, w.home) }
     for _ in 0..3 { g.c.serve(); g.turn()? }
-    g.workspaces([])
+    let told = g.d.spaces.clone()
+    g.workspaces(told)
     let why = if g.rest(200)? { "" } else { "a fresh bar does not come to rest" }
     let kept = r.menu() != 0
     // Then it may have a second buffer, as it has where the first is not given back.
@@ -360,6 +367,13 @@ priv fn Rig.compare(mut r: Rig, spot: Option<(i64, i64)>) -> str needs { std.sys
             let ask = "\"type\":\"invoke\",\"id\":\"volume\",\"action\":\"popup\",\"output\":\"${r.c.outputs[i].name}\""
             let _ = if x == 0 { r.asks(ask) } else { g.asks(ask) }
             if why == "" && !(if x == 0 { r.rest(200)? } else { g.rest(200)? }) { why = "with a popup it does not come to rest" }
+            // One that was open may have been scrolled. The new one knows only now how much of it is in sight.
+            if x == 1 && open != 0 && r.b.pops.at(.Menu) is .Some(old) && g.b.pops.at(.Menu) is .Some(new) {
+                let hand = g.b.pops.all[new].hand
+                hand.scroll = std.num.min(r.b.pops.all[old].hand.scroll, g.b.pops.all[new].canvas.plan.slack())
+                g.b.pops.all[new].handle(hand)
+                if why == "" && !g.rest(200)? { why = "with a scrolled popup it does not come to rest" }
+            }
         }
     }
     if why == "" { why = g.c.wrong.clone() }

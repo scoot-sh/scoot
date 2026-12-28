@@ -49,6 +49,10 @@ registers and asks in one turn is answered from the table of before.
 `scoot msg type` refuses `…` and `ẞ` on a German keyboard and `#` on a Russian one, though keys give them
 (`bench/compositor/typing-signs.py`): it knows a sign by one of its two numbers and tries only one key for it.
 
+**Open, after 0.10.0**: of panels on two monitors that both want the keyboard always, when a short-lived one goes, the keys go to
+an idle one on the pointer's monitor and not back to the prompt that had them. One that says `none` and then `exclusive` again
+counts as coming up, as in Rust (`scoot/layer.blood exclusive_layer`).
+
 **Otherwise on purpose**: on a layout of another script (Russian, Greek) a key that is bound to nothing there
 does what it does on the first Latin layout of the session, so the built-in bindings work. In Rust they are dead.
 `scootbg`'s state file has its lines in the order the wallpapers were set, so the desktop is the same after a restart; Rust's has
@@ -416,11 +420,11 @@ folders, so there the declared look, its claims and the wiring went unseen. Fixe
 | scootbg/cli.md: Slideshows | scootbg/slides.blood slides_in, Slideshow.next, Daemon.turn_slide | `bench/wallpaper/bg-slides.steps`; `scootbg/files_tests.blood`: "a slideshow goes round all its files, in order or drawn once each" |
 | scootbg/cli.md: `apply-config` | scootbg/deliver.blood apply_config; section.blood read_section; apply.blood Daemon.apply | `bench/wallpaper/bg-config.steps`; `scootbg/request_tests.blood`: "what a section may not say is refused by name" |
 | scootbg/cli.md: `check-image` | scootbg/file.blood check_picture | `bench/wallpaper/bg-pictures.sh` |
-| scootbg/cli.md: `sample-image` | scootbg/draw.blood sample; file.blood map_picture | `bench/wallpaper/bg-pictures.sh` |
+| scootbg/cli.md: `sample-image` | scootbg/draw.blood sample; file.blood check_picture | `bench/wallpaper/bg-pictures.sh` |
 | scootbg/cli.md: `query` | scootbg/answer.blood Daemon.query | `bench/wallpaper/bg-daemon.sh`, `bench/wallpaper/bg-basic.steps` |
 | scootbg/from-url.md: A wallpaper from a link | scootbg/fetch.blood fetch, download, curl_failure, sweep | `bench/wallpaper/bg-web.steps`; `scootbg/files_tests.blood`: "why a download failed is said in one line" |
 | scootbg/from-url.md: From Nix: fetch at build time | not in the programs: install and packaging text | none |
-| scootbg/images.md: Colors and images | scootbg/picture.blood place_picture; draw.blood draw_picture; decode.blood read_bitmap; room.blood may_scale, find_room (a wallpaper that cannot be scaled is refused and the old one stays, where Rust takes it and shows none) | `bench/wallpaper/bg-scale.steps`, `bench/wallpaper/bg-pictures.sh`; `scootbg/draw_tests.blood`: "a placed picture shows only what there is, where there is room"; `scootbg/room_tests.blood`: "a side longer than 65536 is scaled neither from nor to"; `bench/wallpaper/bg-room.py` |
+| scootbg/images.md: Colors and images | scootbg/picture.blood place_picture; draw.blood Drawing.rows; decode.blood open_picture; room.blood may_scale, find_room (a wallpaper that cannot be scaled is refused and the old one stays, where Rust takes it and shows none) | `bench/wallpaper/bg-scale.steps`, `bench/wallpaper/bg-pictures.sh`; `scootbg/draw_tests.blood`: "a placed picture shows only what there is, where there is room"; `scootbg/room_tests.blood`: "a side longer than 65536 is scaled neither from nor to"; `bench/wallpaper/bg-room.py` |
 | scootbg/images.md: Scale | scootbg/screen.blood Screen.pixels, Screen.derived | `scootbg/screen_tests.blood`: "a surface covers the output at any scale, and a fraction for another is not used"; `bench/wallpaper/bg-basic.steps` |
 | scootbg/index.md: The `[wallpaper]` section | scootbg/section.blood read_section; apply.blood Daemon.put_section | `bench/wallpaper/bg-config.steps` |
 | scootbg/index.md: Variants by time of day | scootbg/hours.blood Section.variant, Daemon.hour_came | `scootbg/hours_tests.blood`: "the variant that names most is shown, and the hour counts for more"; `bench/wallpaper/bg-stand-ins.steps` |

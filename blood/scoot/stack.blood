@@ -292,6 +292,7 @@ pub fn World.settle(mut w: World) {
         w.changed = true
         let owner = keyboard_owner(w)
         if !w.seat.judging { focus_keyboard(mut w, owner) }
+        w.note_insisting()
         w.focus_x()
         // An input method stops with whom it wrote for, and its popup goes.
         if w.moved { w.moved = false; restack(mut w) }

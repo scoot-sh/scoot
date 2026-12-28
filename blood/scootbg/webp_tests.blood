@@ -104,9 +104,22 @@ fn any_frame(mut t: std.Tape, w: u64, h: u64) -> Vec<u8> {
     // How long each of up to eight parts is; there are more than are used.
     let long = blocks * 60 + 400
     for _ in 0..7 { put_u24(mut data, long) }
-    // No packer begins one with a byte of 255.
-    for i in 0..long * 8 { data.push(t.pick(if i % long == 0 { 255 } else { 256 }).to_u8()) }
+    // No packer begins one with a byte of 255, which each reader takes for something else. Of two or
+    // four parts the first begins where the lengths of the others would be.
+    for i in 0..long * 8 { data.push(t.pick(if i % long == 0 || (i + 12) % long == 0 || (i + 18) % long == 0 { 255 } else { 256 }).to_u8()) }
     data
+}
+
+test "no part of a made frame begins as none can" {
+    assert prove.flaw(verify.check(seed: 36, trials: 400) { mut t =>
+        let (w, h) = (t.pick(20) + 1, t.pick(20) + 1)
+        let data = any_frame(mut t, w, h)
+        let blocks = ((w + 15) / 16) * ((h + 15) / 16)
+        for parts in [1u64, 2, 4, 8] {
+            for k in 0..parts { if data[10 + 200 + blocks * 12 + (parts - 1) * 3 + k * (blocks * 60 + 400)] == 255 { return false } }
+        }
+        true
+    }) == ""
 }
 
 test "a lossy WebP is read as the library reads it" {
@@ -213,7 +226,34 @@ test "a lossy WebP that ends in its picture is refused, unless nothing of it is 
         let all = read_bitmap(riff(chunk(b"VP8 ", whole)), UNDER) catch { _ => return false }
         // Blocks that hold nothing take next to no room.
         let part = read_bitmap(riff(chunk(b"VP8 ", cut)), UNDER) catch { _ => { refused += 1; return true } }
-        part.px == all.px
+        if part.px == all.px { return true }
+        // The last numbers may hang on the byte after them: with that one nothing is lost.
+        let more = read_bitmap(riff(chunk(b"VP8 ", whole.view_range(0, cut.len() + 1))), UNDER) catch { _ => return false }
+        more.px == all.px
     }) == ""
     assert refused > 60
+}
+
+/// A frame of 37 by 44 whose blocks end in its 345th byte, and eight bytes more.
+priv const BARELY: [str; 6] = [
+    "9426009d012a25002c00005f111521150d5df2085d2145ac1a3b49219751271a9a53dd9dfb25b87329dd4abbc214e48aa8a232824f1bc34e07774a50",
+    "380610f294bc02863ce67464efb6c1125fa8bac83c8ee5abf193c754d71fa61986daefe05b92b1c85a83fe4bd3be1a74ca7ea52c744c939d6c40f856",
+    "52133c552daebaa0aeec71e558ae6924c6c00fd39f6b969df951ae8e93e878e9ec3dfe3934446e42d016293286bbc4f9ba97ef54454ce173a4350152",
+    "e609b90a2f8e27906d43617d4f86e2676a5beb4b7f0a44b9acde77e1d59ed440b56138113acc2055339a2326543677810799215f2ea709f85879b71e",
+    "5117e7cc79c1bd20447d31a2f80e7075142cbf4b835642a6620c4b4f68ac1adf2ff51fb1d8b25f9b8bc2e0c920e551a27e5d890bc63a0fb287b04303",
+    "624bc14b982455aced62d8a7e2624385d1a0ac0300ac0300ac0300ac0300ac0300ac0300ac0300ea36d8c3c10f8c7fc6202d5159c0",
+]
+
+test "a lossy WebP that ends one byte early is shown as libwebp shows it" {
+    let d: Vec<u8> = []
+    for line in BARELY {
+        let digits = [if x > 57 { x - 87 } else { x - 48 } for x in std.bytes.of_str(line)]
+        for i in 0..digits.len() / 2 { d.push(digits[i * 2] * 16 + digits[i * 2 + 1]) }
+    }
+    // By dwebp 1.6.0.
+    for (n, light) in [(345u64, 130u8), (346, 132), (353, 132)] {
+        let got = read_bitmap(riff(chunk(b"VP8 ", d.view_range(0, n))), UNDER) catch { _ => { assert false; return } }
+        assert got.px[(36 * 37 + 36) * 4] == light
+    }
+    assert (try read_bitmap(riff(chunk(b"VP8 ", d.view_range(0, 344))), UNDER)) is .Err(_)
 }

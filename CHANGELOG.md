@@ -31,6 +31,11 @@ release, entries were dated.
 
 - added: run scoot and its apps as written in Blood by default ([#1431](https://github.com/scoot-sh/scoot/pull/1431))
 
+### scoot
+
+- fixed: give back the memory of frame pictures that are no longer so large ([#1446](https://github.com/scoot-sh/scoot/pull/1446))
+- performance: trace the order of functions anew ([#1449](https://github.com/scoot-sh/scoot/pull/1449))
+
 ### scoot,scoot-greet,scoot-look,scootbar,scootbg,scootctl,scootkit,scootlaunch,scootlock,scootnotify,scootpam,docs
 
 - fixed: mend four faults that the tests of the Rust programs found ([#1438](https://github.com/scoot-sh/scoot/pull/1438))
@@ -43,9 +48,25 @@ release, entries were dated.
 
 - added: build the macOS client in Blood ([#1434](https://github.com/scoot-sh/scoot/pull/1434))
 
+### scoot,site,docs
+
+- fixed: keep the keyboard with the panel that has it when the pointer goes to another monitor ([#1448](https://github.com/scoot-sh/scoot/pull/1448))
+
+### scootbar,scootui
+
+- fixed: keep a menu's rows inside its card ([#1444](https://github.com/scoot-sh/scoot/pull/1444))
+
 ### scootbg,scoot,scootctl,scootkit,scootui,docs
 
 - performance: read every wallpaper by its rows, up to 16384x16384 and faster than Rust ([#1443](https://github.com/scoot-sh/scoot/pull/1443))
+
+### scootbg,site,docs
+
+- fixed: count the room of very large wallpapers, and refuse in words what has none ([#1445](https://github.com/scoot-sh/scoot/pull/1445))
+
+### scootlaunch,lab
+
+- fixed: keep the look picker's words clear on the column in focus ([#1451](https://github.com/scoot-sh/scoot/pull/1451))
 
 ### scootlock,scoot-greet,scootbg,scootbar,scootnotify,scoot-zone,scoot-secret,scootctl,scootui,scootkit,docs
 
@@ -54,6 +75,10 @@ release, entries were dated.
 ### scootlock,scootlaunch,scoot,scootkit,docs
 
 - fixed: lock even when the account lookup hangs ([#1432](https://github.com/scoot-sh/scoot/pull/1432))
+
+### scootnotify,scootbar,scootbg,scootlaunch,scootlock,scootgreet,scootkit,scoot-zone,nix,ci
+
+- performance: lay the programs out by new lists, and refuse lists that are too old ([#1447](https://github.com/scoot-sh/scoot/pull/1447))
 
 ### The release downloads are the programs written in Blood
 

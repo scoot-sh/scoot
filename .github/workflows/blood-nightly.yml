@@ -68,13 +68,13 @@ jobs:
   # Do the tests notice each bug of blood/bench/planted? One that lives, or whose
   # text is gone, makes its part red and is named there.
   plants:
-    name: Planted bugs (${{ matrix.part }} of 8)
+    name: Planted bugs (${{ matrix.part }} of 12)
     needs: changed
     if: ${{ needs.changed.outputs.run == 'true' }}
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 180
     steps:
@@ -96,7 +96,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/room"
           export ROOM="$RUNNER_TEMP/room"
-          nix develop .#blood-ci --command python3 blood/bench/plants --storms --part "$PART/8" --jobs 2 --memory ""
+          nix develop .#blood-ci --command python3 blood/bench/plants --storms --part "$PART/12" --jobs 2 --memory ""
 
   distro-plants:
     name: Planted bugs of the deb and rpm packages

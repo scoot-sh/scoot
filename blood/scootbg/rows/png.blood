@@ -35,6 +35,18 @@ pub struct Png {
     priv full: bool = false
 }
 
+/// How many rows of `h` are made at once: a low one may be very wide.
+fn at_once(h: u32) -> u32 { std.num.min(EIGHT.to_u32(), h) }
+
+fn Png.is_one(d: [u8]) -> bool { d.len() > 28 && d[1..4].eq(b"PNG") }
+
+/// How many bytes it takes at most to make the rows of the PNG `d` of `w` by `h` pixels, eight bytes each
+/// at most: what is unpacked, a few rows as they are in the file, and every second one if it is interlaced.
+fn Png.room(d: [u8], w: u64, h: u32) -> u64 {
+    let (n, row) = (at_once(h).to_u64(), (w * (match d[25] { 2 => 3u64, 4 => 2, 6 => 4, _ => 1 }) * d[24].to_u64() + 7) / 8)
+    unpack_room((row + 1) * n) + row * (n + 1) + (if d[28] == 1 { (h.to_u64() + 1) / 2 * w * 4 + w * 8 } else { 0 })
+}
+
 /// The PNG `d`, which is laid over `under`; none of one that says of itself what cannot be.
 pub fn Png.new(d: [u8], under: scootbg.Color) -> Png fails { Broken } {
     let head = part_at(d, 8)?
@@ -53,8 +65,8 @@ pub fn Png.new(d: [u8], under: scootbg.Color) -> Png fails { Broken } {
     if depth < 8 { c.tell_all() }
     let laced = d[head.at + 12] == 1
     let row = (w * samples * depth.to_u64() + 7) / 8
-    let png = Png { w: w.to_u32(), h: h.to_u32(), colors: c, under, row, step: std.num.max(samples * depth.to_u64() / 8, 1), data: Unpack.new(p.at, p.at + p.len, (row + 1) * EIGHT), laced }
-    if !png.as_is() { png.some = std.Vec.zeroed_u8(row * (EIGHT + 1) + 32) }
+    let png = Png { w: w.to_u32(), h: h.to_u32(), colors: c, under, row, step: std.num.max(samples * depth.to_u64() / 8, 1), data: Unpack.new(p.at, p.at + p.len, (row + 1) * at_once(h.to_u32()).to_u64()), laced }
+    if !png.as_is() { png.some = std.Vec.zeroed_u8(row * (at_once(h.to_u32()).to_u64() + 1) + 32) }
     if laced { png.evens = std.Vec.zeroed_u8((h + 1) / 2 * w * png.each() + 32) }
     png
 }
@@ -69,7 +81,7 @@ priv fn Png.as_is(p: Png) -> bool { p.colors.depth == 8 && !p.laced && p.each() 
 fn Png.next(mut p: Png, d: [u8], mut to: Held) fails { Broken } {
     let y = to.end
     if p.as_is() {
-        let at = to.room(EIGHT.to_u32())
+        let at = to.room(at_once(p.h))
         to.end += p.undo(d, p.row, p.h - y, mut to.px.view_of_mut(), at - to.skip, at)?
         return
     }
@@ -109,7 +121,7 @@ priv fn Png.line(mut p: Png, d: [u8], row: u64, w: u64, left: u32, mut to: [u8],
         // One row alone goes after the last. Eight, or the first there is no room for, go to the
         // beginning again, after a copy of that.
         let some = std.mem.replace(mut p.some, [])
-        if p.now + row * 2 > p.row * (EIGHT + 1) || left >= EIGHT.to_u32() && p.now != 0 {
+        if p.now + row * 2 > p.row * (at_once(p.h).to_u64() + 1) || left >= EIGHT.to_u32() && p.now != 0 {
             copy_down(mut some.view_of_mut(), 0, p.now, row)
             p.now = 0
         }

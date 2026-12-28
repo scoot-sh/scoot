@@ -290,3 +290,15 @@ names(records[0..got.to_u64()], b"native")
     if end > 1 {
         let folder
 >>>>
+
+<<<< scootbar/wayland.blood  # groups of the workspaces' last manager stay @storm 4
+    while b.spaces.take() is .Some((handle, group)) { b.link.wire.call(handle, if group { 1 } else { 0 }) }
+====
+
+>>>>
+
+<<<< scootbar/sheet_paint.blood  # a row that is partly scrolled away is drawn beside the card @storm 2017
+    let within = from >= y + p.frame && from < y + p.height - p.frame
+====
+    let within = true
+>>>>

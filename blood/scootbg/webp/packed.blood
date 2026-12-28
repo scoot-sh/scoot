@@ -28,11 +28,15 @@ struct Packed {
 priv const FAR_BACK: u64 = 1 << 20
 priv const AT_ONCE: u64 = 4096
 
+/// How many pixels are held at most. Those far back are moved down each time it is full, so with three
+/// times as many every second pixel is moved once; with half as many it was each one twice.
+priv const HELD: u64 = FAR_BACK * 3
+
 /// How many bytes it takes at most to unpack a picture of so many pixels whose codes have so many
 /// entries: those pixels that others may be told by, the codes, and what the squares say. One of these is
 /// four pixels wide at least, there are three kinds of them, and two colors at once take a byte for
 /// every four pixels.
-fn room_of(pixels: u64, entries: u64) -> u64 { std.num.min(pixels, FAR_BACK * 3 / 2) * 4 + entries * 4 + (1 << 16) + pixels / 16 * 4 * 3 + pixels / 4 }
+fn room_of(pixels: u64, entries: u64) -> u64 { std.num.min(pixels, HELD) * 4 + entries * 4 + (1 << 16) + pixels / 16 * 4 * 3 + pixels / 4 }
 
 /// How many squares of `1 << bits` it takes for `n` pixels.
 fn squares(n: u64, bits: u64) -> u64 { n + (1u64 << bits) - 1 >> bits }
@@ -103,7 +107,7 @@ fn Packed.new(d: [u8], b: Low, w: u64, h: u64, main: bool) -> Packed fails { sco
     let total = w * h
     let pairs: Vec<u32> = if total / codes.len() >= 16 * PAIRS { pairs_of(codes, entries) } else { [] }
     Packed {
-        w, total, bits: b, px: Vec.filled(std.num.min(total, FAR_BACK * 3 / 2) + AT_ONCE + 8, 0),
+        w, total, bits: b, px: Vec.filled(std.num.min(total, HELD) + AT_ONCE + 8, 0),
         recent: if recent_bits > 0 { Vec.filled(1u64 << recent_bits, 0) } else { [] }, recent_shift: 32 - recent_bits.to_u32(),
         which: move which, square, codes: move codes, entries: move entries, pairs: move pairs,
     }
@@ -199,6 +203,13 @@ priv fn unpack(d: [u8], mut o: Place, end: u64, mut px: [u32], mut recent: [u32]
             stop = std.num.min(end, at + std.num.min(o.w - x, (1u64 << o.square) - (x & (1u64 << o.square) - 1)))
         }
         let c = codes[set]
+        if c[0].mask | c[1].mask | c[2].mask | c[3].mask == 0 && entries[c[0].from] >> 8 < 256 {
+            // All of one color, which takes no bits: a file of nothing may have millions of these.
+            let color = entries[c[3].from] >> 8 << 24 | entries[c[1].from] >> 8 << 16 | entries[c[0].from] >> 8 << 8 | entries[c[2].from] >> 8
+            fill(mut px, at, stop, color)
+            if has_recent { recent[place_of(color, shift)] = color }
+            at = stop
+        }
         let near: [u32] = if pairs.len() != 0 { pairs[set * PAIRS..(set + 1) * PAIRS] } else { [] }
         while at < stop {
             b.fill(d)
@@ -243,6 +254,18 @@ priv fn unpack(d: [u8], mut o: Place, end: u64, mut px: [u32], mut recent: [u32]
     }
     o.bits = b
     o.at = at
+}
+
+/// Makes the pixels from `at` to `end` all of one color.
+@inline(always)
+@overflow(wrap)
+priv fn fill(mut px: [u32], at: u64, end: u64, color: u32) {
+    let (i, four) = (at, std.simd.u32x4.splat(color))
+    while i + 4 <= end {
+        std.simd.u32x4.store_slice(four, mut px, i)
+        i += 4
+    }
+    while i < end { px[i] = color; i += 1 }
 }
 
 /// Some pixels that were there before. Tells how many.

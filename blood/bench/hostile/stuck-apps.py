@@ -4,7 +4,8 @@ cost what is in them, and never the program.
 
 The bar and the notifier start with the built-in settings and take their file as soon as the
 disk lets go of whoever waits for it; so does the wallpaper daemon with what it kept, under what was chosen
-since. With the whole home there each starts, answers and ends, and the launcher opens and closes.
+since. With the whole home there, or the time zone by a link, each starts, answers and ends, and the
+launcher opens and closes.
 The disk is that of stuck-disk.py, which says what it takes. Ends with 1 if something is
 wrong, and with 75 where there can be no such disk."""
 
@@ -43,6 +44,14 @@ class Scene:
         for name in [n for n in self.room.env if n.startswith("XDG_") and n != "XDG_RUNTIME_DIR"]:
             del self.room.env[name]
         self.room.env["HOME"] = self.room.dir + "/disk/looked-up"
+
+    def lose_zone(self):
+        """The file is here, and leads there."""
+        os.symlink(self.room.dir + "/disk/looked-up", self.room.dir + "/zone")
+        self.room.env["TZ"] = ":" + self.room.dir + "/zone"
+
+    def asks_for_zone(self):
+        self.room.wait(lambda: "looked-up" in self.disk.asked, "nobody asks the disk for the zone", SOON)
 
     def answers(self):
         for path in self.links:
@@ -97,6 +106,15 @@ class Scene:
 
 def bar(s, home):
     s.question = ["msg", "version"]
+    if home == "zone":
+        s.lose_zone()
+        config = s.room.dir + "/bar.toml"
+        with open(config, "w") as f:
+            f.write("left = ['clock']\n[clock]\nformat = '%H:%M:%S'\n")
+        took = s.up("daemon", "--config", config, *WITH_FONT)
+        s.asks_for_zone()
+        s.ends()
+        return f"up after {took * 1000:.0f} ms"
     if home == "path":
         s.room.env["PATH"] = s.room.dir + "/disk/looked-up:" + s.room.env["PATH"]
         config, taken = s.room.dir + "/bar.toml", s.room.dir + "/taken"
@@ -135,6 +153,16 @@ def notifier(s, home):
     room.env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={room.dir}/bus"
     name, path = "org.freedesktop.Notifications", "/org/freedesktop/Notifications"
     tell = lambda: stuck.Conn(room.dir + "/bus").call(name, path, name, "Notify", "susssasa{sv}i", ("a", 0, "", "b", "", [], {}, 0))
+    if home == "zone":
+        s.lose_zone()
+        config = room.dir + "/notify.toml"
+        with open(config, "w") as f:
+            f.write("dnd_from = '03:00'\ndnd_to = '05:00'\n")
+        took = s.up("daemon", "--config", config, *WITH_FONT)
+        s.asks_for_zone()
+        tell()
+        s.ends()
+        return f"up after {took * 1000:.0f} ms"
     if home:
         s.lose_home()
         took = s.up("daemon", *WITH_FONT)
@@ -170,6 +198,18 @@ def notifier(s, home):
 
 def wallpaper(s, home):
     s.question = ["query"]
+    if home == "zone":
+        s.lose_zone()
+        s.up("daemon")
+        picture = s.room.dir + "/1.png"
+        began = time.monotonic()
+        said = s.room.run(s.program, "apply-config", json.dumps({"image": picture, "variant": {"a": {"image": picture, "time": "day"}}}))
+        took = once(time.monotonic() - began)
+        if said.returncode != 0:
+            raise Wrong("apply-config: " + said.stderr.decode())
+        s.asks_for_zone()
+        s.ends()
+        return f"a picture by the hour is taken after {took * 1000:.0f} ms"
     if home:
         s.lose_home()
         took = s.up("daemon")
@@ -220,7 +260,7 @@ def launcher(s, home):
     return f"open after {took * 1000:.0f} ms"
 
 
-SCENES = [("the bar's config", 0, bar, False), ("the bar with the whole home", 0, bar, True), ("the bar's command, with a folder of PATH there", 0, bar, "path"), ("the notifier's config", 1, notifier, False), ("the notifier with the whole home", 1, notifier, True), ("the notifier's command, with a folder of PATH there", 1, notifier, "path"), ("the wallpapers that were kept", 2, wallpaper, False), ("the wallpaper daemon with the whole home", 2, wallpaper, True), ("the launcher with the whole home", 3, launcher, True)]
+SCENES = [("the bar's config", 0, bar, False), ("the bar with the whole home", 0, bar, True), ("the bar's command, with a folder of PATH there", 0, bar, "path"), ("the bar's time zone", 0, bar, "zone"), ("the notifier's config", 1, notifier, False), ("the notifier with the whole home", 1, notifier, True), ("the notifier's command, with a folder of PATH there", 1, notifier, "path"), ("the notifier's time zone", 1, notifier, "zone"), ("the wallpapers that were kept", 2, wallpaper, False), ("the wallpaper daemon with the whole home", 2, wallpaper, True), ("the wallpaper's time zone", 2, wallpaper, "zone"), ("the launcher with the whole home", 3, launcher, True)]
 
 
 def main():

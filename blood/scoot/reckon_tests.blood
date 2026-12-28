@@ -147,16 +147,53 @@ priv fn open_menu(w: World) -> Option<u64> {
     found
 }
 
-/// How much a panel wants the keyboard: 0 for not at all.
-priv fn urge(w: World, l: Layer) -> u64 {
-    if !(l.phase is .Shown) || l.now.keyboard != 1 || l.now.level < 2 || l.now.level == 2 && has_cover(w, l.output) { return 0 }
-    let first = output_with(w, w.seat.x, w.seat.y)
-    if first == 0 { first = w.outputs[0].id }
-    // Where the pointer is comes first, then the outputs in their order.
-    let place: u64 = 0
-    for o in 0..w.outputs.len() { if w.outputs[o].id == l.output { place = w.outputs.len() - o } }
-    if l.output == first { place = 100 }
-    place * 10 + l.now.level.to_u64()
+/// A panel that wants the keyboard always.
+@derive(Copy, Eq)
+struct Plea { spot: Spot, output: u64, level: u32 }
+
+/// All of them, or with `seen` those that may have it.
+fn pleas(w: World, seen: bool) -> Vec<Plea> {
+    let all: Vec<Plea> = []
+    for l in w.layers {
+        if !(l.phase is .Shown) || l.now.keyboard != 1 || l.now.level < 2 || seen && l.now.level == 2 && has_cover(w, l.output) { continue }
+        all.push(Plea { spot: Spot { client: l.client, surface: l.surface }, output: l.output, level: l.now.level })
+    }
+    all
+}
+
+/// Whether it is the topmost of those on its output.
+priv fn is_first(all: Vec<Plea>, i: u64) -> bool {
+    for k in 0..all.len() { if all[k].output == all[i].output && (all[k].level > all[i].level || all[k].level == all[i].level && k > i) { return false } }
+    true
+}
+
+/// Who had the keyboard among panels that want it always, for as long as
+/// nothing gives a reason that another should.
+struct Holder {
+    all: Vec<Plea> = []
+    spot: Spot = Spot {}
+    press: u32 = 0
+    /// Panels came, went or changed, somebody pressed, or a fullscreen window
+    /// hides who had it.
+    stirred: bool = true
+}
+
+/// After every step, settled or not.
+fn Holder.watch(mut h: Holder, w: World) {
+    if w.seat.press != h.press { h.press = w.seat.press; h.stirred = true }
+    let all = pleas(w, false)
+    if all != h.all { h.all = all; h.stirred = true }
+    if !pleas(w, true).any({ k => k.spot == h.spot }) { h.stirred = true }
+}
+
+/// Once settled: whether the keyboard went from one panel to another for nothing,
+/// as when only the pointer went to another output.
+fn Holder.lost(mut h: Holder, w: World) -> bool {
+    if w.guard.is_shut() || open_menu(w) is .Some(_) { return false }
+    let lost = !h.stirred && w.seat.keyboard != h.spot
+    h.spot = w.seat.keyboard
+    h.stirred = false
+    lost
 }
 
 /// Who must have the keyboard; for a lock, whether who has it may.
@@ -176,9 +213,10 @@ priv fn wrong_keyboard(w: World, a: scoot_core.Arrangement) -> str {
     let must = Spot {}
     let menu = open_menu(w)
     if menu is .Some(i) && w.popups[i].phase is .Shown { must = Spot { client: w.popups[i].client, surface: w.popups[i].surface } } else {
-        let best: u64 = 0
-        for l in w.layers { let n = urge(w, l); if n > 0 && n >= best { best = n; must = Spot { client: l.client, surface: l.surface } } }
-        if best == 0 {
+        let all = pleas(w, true)
+        // Of the topmost on each output any may, see `Holder`.
+        for i in 0..all.len() { if is_first(all, i) && (all[i].spot == has || !must.is_some()) { must = all[i].spot } }
+        if all.is_empty() {
             for x in w.windows { if a.focused is .Some(id) && id.n == x.id && !(x.phase is .New) { must = Spot { client: x.client, surface: x.surface } } }
             for l in w.layers { if l.id == w.seat.clicked && l.phase is .Shown && !(l.now.level == 2 && has_cover(w, l.output)) { must = Spot { client: l.client, surface: l.surface } } }
         }

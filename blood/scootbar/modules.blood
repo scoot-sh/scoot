@@ -111,7 +111,7 @@ pub fn Modules.open(mut m: Modules, c: scootbar.config.Config, mut reach: scootk
     m.missing = scootbar.module.Set.none()
     if c.placed(.Clock) {
         if m.home.problem != "" { say("clock: ${m.home.problem}") }
-        m.ask_zone(minute())
+        m.ask_zone(minute(), c, mut reach)
     }
     if c.placed(.Battery) {
         if scootbar.battery.Battery.open(scootbar.battery.ROOT, c.battery.first, scootkit.sys.uevents() ?? -1) is .Some(found) { m.battery = found.clone() } else {
@@ -269,7 +269,7 @@ pub fn Modules.listen(mut m: Modules, mut waits: scootkit.turn.Turn<Source>) {
 }
 
 /// Acts on what `part` has to say; `how` is what `poll` found.
-pub fn Modules.hear(mut m: Modules, part: Part, how: u32, c: scootbar.config.Config) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+pub fn Modules.hear(mut m: Modules, part: Part, how: u32, c: scootbar.config.Config, mut reach: scootkit.reach.Reach) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     match part {
         .Clock => {
             // Stale by now, or cancelled by a clock step: read again either way.
@@ -277,7 +277,7 @@ pub fn Modules.hear(mut m: Modules, part: Part, how: u32, c: scootbar.config.Con
             let _ = std.os.Libc.read(m.timer, mut expired) ?? 0
             // One that shows seconds comes here each of them.
             let now = minute()
-            if now != m.zoned { m.ask_zone(now) }
+            if now != m.zoned { m.ask_zone(now, c, mut reach) }
             m.tick(c)
         }
         .Zone => {
@@ -327,9 +327,12 @@ pub fn Modules.hear(mut m: Modules, part: Part, how: u32, c: scootbar.config.Con
 /// minute can begin at once, and the zone is as likely as ever to be another.
 priv fn minute() -> i64 needs { std.sys.Clock } { scootbar.clock.now().div_floor(60) }
 
-priv fn Modules.ask_zone(mut m: Modules, now: i64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+priv fn Modules.ask_zone(mut m: Modules, now: i64, c: scootbar.config.Config, mut reach: scootkit.reach.Reach) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     m.zoned = now
-    m.home.ask()
+    m.home.look(reach.is_at_hand(m.home.file))
+    // One that is near is there already, and wakes nobody.
+    let heard = m.home.heard()
+    m.zone_came(heard, c)
 }
 
 /// Before anything shows: has the zone, unless that takes longer than `ms`.

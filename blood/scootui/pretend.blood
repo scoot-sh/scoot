@@ -429,7 +429,7 @@ priv fn Compositor.request(mut c: Compositor, e: scootkit.wire.Event) needs { st
         .Powers => if e.opcode == 0 { c.power_made(w[0], w[1]) }
         .Power => if e.opcode == 1 { for o in mut c.outputs { if o.power == id { o.power = 0 } }; c.freed(id) }
         .WindowBase => if e.opcode == 2 { c.window_made(w[0], w[1]) } else if e.opcode == 1 { c.made(w[0], .Place); c.hung.push(Place { id: w[0] }) }
-        .Spaces => {}
+        .Spaces => if e.opcode == 1 { if c.spaces == id { c.spaces = 0 }; c.say(id, 3, []); c.things[id.to_u64()] = .Quiet }
         .Windows => if e.opcode == 0 { c.windows = 0; c.say(id, 1, []); c.things[id.to_u64()] = .Quiet }
         .Place => c.placed(id, e.opcode, w)
         .PopSurface => c.pop_surface(id, e.opcode, w)

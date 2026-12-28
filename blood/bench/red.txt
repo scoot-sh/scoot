@@ -187,6 +187,7 @@ verdict leaves-test.sh: LEAVES=$IT/leaves.py bash leaves-test.sh
 verdict stopped-test.py: python3 stopped-test.py $IT
 verdict growth-test.py: python3 growth-test.py $IT
 verdict package/order-test.sh: bash package/order-test.sh $IT/link.sh
+verdict plants-parts-test.py: PLANTS=$IT/plants python3 plants-parts-test.py
 verdict plants-test.sh: QUICK=1 PLANTS=$IT/plants bash plants-test.sh
 verdict pretended-test.sh: ASK=$IT/pretended.sh bash pretended-test.sh
 verdict shipped-test.py: python3 shipped-test.py $IT

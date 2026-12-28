@@ -129,31 +129,99 @@ pub fn sample_size(s: Size, max: u32) -> Size {
     Size { w: within(share(s.w, max, long), 1, max), h: within(share(s.h, max, long), 1, max) }
 }
 
-/// The picture as it shows, brought down to `max` pixels a side by averages,
-/// as a binary pixel map.
-pub fn sample(b: Bitmap, max: u32) -> Vec<u8> {
-    let shown = b.lie.turned(b.size)
-    let to = sample_size(shown, max)
-    let out = std.bytes.of_str("P6\n${to.w} ${to.h}\n255\n")
-    let (sw, sh, tw, th) = (shown.w.to_u64(), shown.h.to_u64(), to.w.to_u64(), to.h.to_u64())
-    let sums: Vec<u64> = []
-    for ty in 0..th {
-        sums.clear()
-        for _ in 0..tw * 3 { sums.push(0) }
-        let (y0, y1) = (ty * sh / th, (ty + 1) * sh / th)
-        for y in y0..y1 {
-            for tx in 0..tw {
-                for x in tx * sw / tw..(tx + 1) * sw / tw {
-                    let a = b.lie.stored(Area { x: x.to_u32(), y: y.to_u32(), w: 1, h: 1 }, b.size)
-                    let at = (a.y.to_u64() * b.size.w.to_u64() + a.x.to_u64()) * 4
-                    for i in 0..3 { sums[tx * 3 + i] = sums[tx * 3 + i] + b.px[at + i].to_u64() }
-                }
-            }
-        }
-        for tx in 0..tw {
-            let n = std.num.max((y1 - y0) * ((tx + 1) * sw / tw - tx * sw / tw), 1)
-            for i in 0..3 { out.push_byte(((sums[tx * 3 + i] + n / 2) / n).to_u8()) }
+/// Which pixels of a side of the file one of a sample's stands for, and which one that is.
+priv struct Share { from: u64, to: u64, which: u64 }
+
+/// Those of a side of `from` pixels for `many`, in the order of the file.
+priv fn parts_of(from: u64, many: u64, back: bool) -> Vec<Share> {
+    let all: Vec<Share> = []
+    for i in 0..many {
+        let k = if back { many - 1 - i } else { i }
+        let (a, b) = (k * from / many, (k + 1) * from / many)
+        all.push(if back { Share { from: from - b, to: from - a, which: k } } else { Share { from: a, to: b, which: k } })
+    }
+    all
+}
+
+/// How many bytes a sample takes beside what its picture is read with.
+pub fn sample_room(size: Size, max: u32) -> u64 {
+    let to = sample_size(size, max)
+    to.w.to_u64() * to.h.to_u64() * 32 + (to.w + to.h).to_u64() * 24
+}
+
+/// The picture as it shows, brought down to `max` pixels a side by averages, as a binary pixel map.
+/// Its rows are read one after the other and none is kept.
+pub fn sample(mut from: rows.Source, data: [u8], size: Size, lie: Lie, max: u32) -> Vec<u8> fails { rows.Broken } {
+    let to = sample_size(lie.turned(size), max)
+    let (tw, th) = (to.w.to_u64(), to.h.to_u64())
+    // The sides of the file's rows and columns, and how far apart their sums are.
+    let (across, down) = if lie.swapped { (th, tw) } else { (tw, th) }
+    let (beside, below) = if lie.swapped { (tw * 3, 3u64) } else { (3u64, tw * 3) }
+    let (xs, ys) = (parts_of(size.w.to_u64(), across, lie.back_x), parts_of(size.h.to_u64(), down, lie.back_y))
+    let sums: Vec<u64> = Vec.filled(tw * th * 3, 0)
+    for band in ys {
+        for y in band.from..band.to {
+            from.have(data, y.to_u32(), y.to_u32() + 1)?
+            let (at, each) = (from.held.at(y.to_u32()), from.held.each)
+            add_row(from.held.px[at..at + from.held.skip], each, xs, band.which * below, beside, mut sums)
         }
     }
+    let out = std.bytes.of_str("P6\n${to.w} ${to.h}\n255\n")
+    let start = out.len()
+    out.push_bytes(Vec.zeroed_u8(tw * th * 3))
+    for band in ys { for part in xs {
+        let n = (band.to - band.from) * (part.to - part.from)
+        let k = band.which * below + part.which * beside
+        for i in 0..3u64 { out[start + k + i] = ((sums[k + i] + n / 2) / n).to_u8() }
+    } }
     out
+}
+
+/// Adds the red, green and blue of a row's pixels, `each` bytes a pixel, to the sums of its parts. These
+/// begin at `first` and are `beside` each other.
+@inline(never)
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+priv fn add_row(row: [u8], each: u64, parts: [Share], first: u64, beside: u64, mut sums: [u64]) {
+    // Sixteen bytes, or twelve of them, as four sums: of red, green, blue and what is neither.
+    let order: [u8; 16] = match each {
+        1 => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        3 => [0, 3, 6, 9, 1, 4, 7, 10, 2, 5, 8, 11, 128, 128, 128, 128]
+        _ => [0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15]
+    }
+    let take = std.simd.u8x16.from_array(order)
+    for part in parts {
+        let sum = colors_of(row[part.from * each..part.to * each], each, take)
+        let k = first + part.which * beside
+        for i in 0..3u64 { sums[k + i] = sums[k + i] + sum[i] }
+    }
+}
+
+/// The sums of red, green and blue of pixels side by side, whose bytes `take` puts together.
+@inline(always)
+@overflow(wrap)
+priv fn colors_of(px: [u8], each: u64, take: simd<u8, 16>) -> [u64; 3] {
+    let one = std.simd.u8x16.splat(1)
+    let (step, i): (u64, u64) = (if each == 3 { 12 } else { 16 }, 0)
+    let sums = [0u64; 4]
+    while i + 16 <= px.len() {
+        // So many that no sum of 32 bits runs over.
+        let (some, end) = (std.simd.u32x4.splat(0), std.num.min(px.len(), i + (1 << 24)))
+        while i + 16 <= end {
+            some = std.simd.u8x16.udot(some, std.simd.u8x16.swizzle(std.simd.u8x16.load(px, i), take), one)
+            i += step
+        }
+        let four = std.simd.u32x4.to_array(some)
+        for k in 0..4u64 { sums[k] = sums[k] + four[k].to_u64() }
+    }
+    if each == 1 {
+        let all = sums[0] + sums[1] + sums[2] + sums[3]
+        while i < px.len() { all += px[i].to_u64(); i += 1 }
+        return [all, all, all]
+    }
+    while i + 3 <= px.len() {
+        for k in 0..3u64 { sums[k] = sums[k] + px[i + k].to_u64() }
+        i += each
+    }
+    [sums[0], sums[1], sums[2]]
 }

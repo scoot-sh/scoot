@@ -671,7 +671,7 @@ let
             BLOOD_CC = "${cc}/bin/clang";
             target = "--target=${cc.triple}";
           };
-          buildPhase = apps.compile [ b ];
+          buildPhase = apps.compile "--held" [ b ];
           installPhase = "install -Dm755 -t $out/bin built/*";
           # Neither stripped nor given paths of Nix: what was linked is what ships.
           dontFixup = true;

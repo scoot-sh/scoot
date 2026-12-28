@@ -86,6 +86,19 @@ describe("picker inks", () => {
   })
 })
 
+describe("picker tint", () => {
+  it("holds the foreground on a focused column's lift", () => {
+    const inks = pickerInks({ surface: "#524348", foreground: "#ffffff", dim: "#524348" })
+    expect(inks.tint).toBe(205)
+    const [, ground] = worstOverAnyWallpaper("#ffffff", "#524348", inks.tint / 255)
+    expect(contrastRatio("#ffffff", mix(ground, "#ffffff", LIFT_ALPHA))).toBeGreaterThanOrEqual(4.5)
+  })
+  it("lets as much of the wallpaper through under the shipped looks as native", () => {
+    expect(pickerInks({ surface: "#1c1a22", foreground: "#f1efea", dim: "#948f9c" }).tint).toBe(238)
+    expect(pickerInks({ surface: "#fcfafc", foreground: "#241f33", dim: "#6c6577" }).tint).toBe(236)
+  })
+})
+
 describe("picker model", () => {
   it("lists the shipped looks in the catalog's order: by name", () => {
     const names = allLooks().map((l) => l.name)

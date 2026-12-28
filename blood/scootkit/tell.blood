@@ -33,18 +33,25 @@ pub struct Teller {
 /// Does nothing while the last question has no answer.
 pub fn Teller.ask(mut t: Teller, path: str, known: str) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     if t.child.pid != 0 || t.whole { return }
-    t.said.clear()
     if t.asks.is_empty() {
-        t.said = look(path, known)
-        t.whole = true
+        t.read_here(path, known)
         return
     }
+    t.said.clear()
     let argv = t.asks.clone()
     argv.push(path.clone())
     argv.push(known.clone())
     argv.push("${scootkit.sys.Sys.getpid()}")
     t.child = scootkit.proc.start(argv, [], true) catch { std.os.Errno { .. } => scootkit.proc.Child {} }
     t.whole = t.child.pid == 0
+}
+
+/// The same for one who knows that the disk of `path` answers: it is read here and now, and
+/// `hear` has it at once.
+pub fn Teller.read_here(mut t: Teller, path: str, known: str) needs { std.os.Libc } {
+    if t.child.pid != 0 || t.whole { return }
+    t.said = look(path, known)
+    t.whole = true
 }
 
 /// Readable when there is more of the answer; -1 while nothing is asked.

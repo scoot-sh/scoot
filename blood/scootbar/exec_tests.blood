@@ -156,7 +156,7 @@ test "a reload does not wait for a command that cannot end, and with too many of
         let one = scootbar.config.parse(b"left = ['own']\n[exec.own]\ncommand = ['sleep', '100']\n")?
         for i in 0..scootkit.proc.MOST_LEAVING {
             m.reopen(one, mut near)
-            m.hear(.Script(0), 1, one)
+            m.hear(.Script(0), 1, one, mut near)
             assert m.scripts[0].started > 0 && m.leaving.len() == i
             // It is one that the config started before.
             let leaving: Vec<scootkit.proc.Child> = []
@@ -167,7 +167,7 @@ test "a reload does not wait for a command that cannot end, and with too many of
             assert m.leaving.len() == i + 1 && m.scripts.len() == 0
         }
         m.reopen(one, mut near)
-        m.hear(.Script(0), 1, one)
+        m.hear(.Script(0), 1, one, mut near)
         assert m.scripts[0].started == 0
         // The bar hears that one is gone, and goes on.
         let _ = scootkit.sys.Sys.kill(m.leaving[0].pid, 9)?
@@ -178,15 +178,15 @@ test "a reload does not wait for a command that cannot end, and with too many of
             m.listen(mut waits)
             waits.wake(.Titles, std.sys.Clock.now() + 100_000_000)
             waits.wait(std.sys.Clock.now())
-            while waits.next() is .Some((who, how)) { if who == .Module(.Left) { heard = true; m.hear(.Left, how, one) } }
+            while waits.next() is .Some((who, how)) { if who == .Module(.Left) { heard = true; m.hear(.Left, how, one, mut near) } }
             if heard { break }
         }
         assert heard && m.leaving.len() == scootkit.proc.MOST_LEAVING - 1
-        m.hear(.Script(0), 1, one)
+        m.hear(.Script(0), 1, one, mut near)
         assert m.scripts[0].started == 0
         m.reopen(none, mut near)
         m.reopen(one, mut near)
-        m.hear(.Script(0), 1, one)
+        m.hear(.Script(0), 1, one, mut near)
         assert m.scripts[0].started > 0
         for c in m.leaving { let _ = scootkit.sys.Sys.kill(c.pid, 9)? }
         m.close()

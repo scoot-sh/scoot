@@ -104,14 +104,54 @@ priv fn changes(d: [u8], mut b: Low, mut wide: u64, high: u64) -> Vec<Step> fail
 @overflow(wrap)
 priv fn sum_of(a: u32, b: u32) -> u32 { (a & 0xff00_ff00) + (b & 0xff00_ff00) & 0xff00_ff00 | (a & 0x00ff_00ff) + (b & 0x00ff_00ff) & 0x00ff_00ff }
 
+/// Unpacks all that is left. What was changed is not taken back, which cannot go wrong.
+@budget(max_heap_allocs: 0)
+fn Exact.ends(mut e: Exact, d: [u8]) fails { scootbg.rows.Broken } {
+    while e.done < e.h.to_u64() {
+        e.done += 1
+        e.p.have(d, e.done * e.p.w)?
+    }
+}
+
+/// Unpacks the next row and tells where it begins.
+@budget(max_heap_allocs: 0)
+priv fn Exact.unpacked(mut e: Exact, d: [u8]) -> u64 fails { scootbg.rows.Broken } {
+    if e.done >= e.h.to_u64() { fail scootbg.rows.Broken {} }
+    e.done += 1
+    e.p.have(d, e.done * e.p.w)?
+    e.p.at((e.done - 1) * e.p.w)
+}
+
+/// Puts the next row to `to`, red first, if nothing was changed. Whether that is so.
+@budget(max_heap_allocs: 0)
+fn Exact.put_unchanged(mut e: Exact, d: [u8], mut to: [u8]) -> bool fails { scootbg.rows.Broken } {
+    if e.steps.len() != 0 || to.len() != e.p.w * 4 { return false }
+    let from = e.unpacked(d)?
+    exchanged(e.p.px[from..from + e.p.w], if e.clear { 0 } else { 0xff00_0000 }, mut to)
+    true
+}
+
+@inline(never)
+@overflow(wrap)
+priv fn exchanged(px: [u32], solid: u32, mut to: [u8]) {
+    let (i, keep, low, most) = (0u64, std.simd.u32x4.splat(0xff00_ff00), std.simd.u32x4.splat(0xff), std.simd.u32x4.splat(solid))
+    let half = std.simd.u32x4.splat(16)
+    while i + 4 <= px.len() {
+        let v = std.simd.u32x4.load_slice(px, i)
+        std.simd.u32x4.store(v & keep | (v & low) << half | v >> half & low | most, mut to, i * 4)
+        i += 4
+    }
+    while i < px.len() {
+        let v = px[i]
+        std.bytes.store_u32_le_slice(mut to, i * 4, v & 0xff00_ff00 | (v & 0xff) << 16 | v >> 16 & 0xff | solid)
+        i += 1
+    }
+}
+
 /// Unpacks the next row and takes back what was changed. It is in `row` then.
 @budget(max_heap_allocs: 0)
 fn Exact.next(mut e: Exact, d: [u8]) fails { scootbg.rows.Broken } {
-    if e.done >= e.h.to_u64() { fail scootbg.rows.Broken {} }
-    let (y, w) = (e.done, e.p.w)
-    e.p.have(d, (y + 1) * w)?
-    let from = e.p.at(y * w)
-    let i: u64 = 0
+    let (from, y, w, i) = (e.unpacked(d)?, e.done - 1, e.p.w, 0u64)
     while i < w {
         std.simd.u32x4.store(std.simd.u32x4.load_slice(e.p.px, from + i), mut e.row, i * 4)
         i += 4
@@ -140,7 +180,6 @@ fn Exact.next(mut e: Exact, d: [u8]) fails { scootbg.rows.Broken } {
             }
         }
     }
-    e.done += 1
 }
 
 @inline(never)

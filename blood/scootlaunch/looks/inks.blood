@@ -18,20 +18,26 @@ pub const HAIR: u32 = 26
 priv const FROSTED: u32 = 204
 priv const READABLE: f64 = 4.5
 
-/// The least alpha of `fill` over which both can be read, whatever is behind.
-priv fn least(fill: scoot_look.Rgb, a: scoot_look.Rgb, b: scoot_look.Rgb) -> Option<u32> {
+/// The least alpha of `fill` over which both can be read, whatever is behind,
+/// and the words on the lift of the column in focus too: `dim` may step toward
+/// the words there, but the words have nowhere to step to.
+priv fn least(fill: scootkit.tile.Color, words: scootkit.tile.Color, dim: scootkit.tile.Color) -> Option<u32> {
     for alpha in 0..256u32 {
-        let t = alpha.to_u8()
-        if scoot_look.worst_over(a, fill, t).ratio >= READABLE && scoot_look.worst_over(b, fill, t).ratio >= READABLE { return .Some(alpha) }
+        let on = scoot_look.worst_over(rgb(words), rgb(fill), alpha.to_u8())
+        if on.ratio >= READABLE && lifted(words, on.ground, words) >= READABLE && scoot_look.worst_over(rgb(dim), rgb(fill), alpha.to_u8()).ratio >= READABLE { return .Some(alpha) }
     }
     .None
+}
+
+/// The contrast of `ink` with `ground` under the lift.
+priv fn lifted(ink: scootkit.tile.Color, ground: scoot_look.Rgb, words: scootkit.tile.Color) -> f64 {
+    scoot_look.contrast(rgb(ink), rgb(scootui.draw.geom.mix(scootui.draw.look.ink(ground), words, LIFT)))
 }
 
 priv fn rgb(c: scootkit.tile.Color) -> scoot_look.Rgb { scoot_look.Rgb { r: c.r, g: c.g, b: c.b } }
 
 pub fn inks(surface: scootkit.tile.Color, words: scootkit.tile.Color, dim: scootkit.tile.Color) -> Inks {
-    let (fill, w) = (rgb(surface), rgb(words))
-    let floor = least(fill, w, rgb(dim)) ?? (least(fill, w, w) ?? 255)
+    let floor = least(surface, words, dim) ?? (least(surface, words, words) ?? 255)
     let tint = std.num.clamp(floor, FROSTED, 255)
     let (field, chosen) = (scootui.draw.geom.mix(surface, words, 24), scootui.draw.geom.mix(surface, words, 40))
     let quiet = dim
@@ -46,6 +52,5 @@ pub fn inks(surface: scootkit.tile.Color, words: scootkit.tile.Color, dim: scoot
 /// Whether an ink can be read on all that the gallery puts it on.
 priv fn reads(ink: scootkit.tile.Color, surface: scootkit.tile.Color, words: scootkit.tile.Color, field: scootkit.tile.Color, tint: u32) -> bool {
     let worst = scoot_look.worst_over(rgb(ink), rgb(surface), tint.to_u8())
-    let lifted = scootui.draw.geom.mix(scootui.draw.look.ink(worst.ground), words, LIFT)
-    worst.ratio >= READABLE && scoot_look.contrast(rgb(ink), rgb(field)) >= READABLE && scoot_look.contrast(rgb(ink), rgb(lifted)) >= READABLE
+    worst.ratio >= READABLE && scoot_look.contrast(rgb(ink), rgb(field)) >= READABLE && lifted(ink, worst.ground, words) >= READABLE
 }

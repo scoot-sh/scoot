@@ -12,18 +12,34 @@
 # are new, how many of those found no place; then the names that are gone.
 # BLOOD_MAP names a file that gets lld's map: which function lies where in a program that has no names.
 # FILE.names then gets the functions that the object files have, also those that the linker leaves out.
-# link.sh --told FOLDER: says so for every FILE there, and warns where more than 1 of 100 is
-# gone or found no place. An old list breaks nothing, but the program holds more memory again.
+# link.sh --told FOLDER [NAME...]: says so for every FILE there, and warns where more than 1 of 100 is
+# gone or found no place, where more than 25 of 100 are gone or new (and more than 50) or on the way to
+# that, and where a NAME was not counted. An old list breaks nothing, but the program holds more memory
+# again. --held is the same for who has to refuse that: with more than 25, or no count, it ends with 1.
 set -u
-if [ "${1:-}" = --told ]; then
-    for file in "$2"/*; do
-        [ -f "$file" ] || continue
-        read -r gone of new far <"$file"; name=order/${file##*/}.txt
+if [ "${1:-}" = --told ] || [ "${1:-}" = --held ]; then
+    bad=() folder=$2 word=warning:; [ "$1" = --told ] || word=FAILED; shift 2; [ $# != 0 ] || set -- $(ls "$folder")
+    for name in "$@"; do
+        file=$folder/$name; name=order/$name.txt
+        [ -s "$file" ] || { bad+=("$word $name: nobody counted what is gone and new. Was the program linked with blood/link.sh, and with a list?"); continue; }
+        read -r gone of new far <"$file"
         echo "$name: $gone of $of names are gone, $new functions are new, $far of them without a place"
         [ $(((gone + far) * 100)) -le "$of" ] || { echo "warning: $name is old: run blood/bench/package/order.sh"; sed '1d; s/^/  gone: /' "$file"; }
+        much=$((gone + new))
+        if [ $much -gt 50 ] && [ $((much * 100)) -gt $((of * 25)) ]; then
+            bad+=("$word $name is too old: $gone of its functions are gone and $new are new, of $of. The program would hold up to 1 MB more and start slower. Trace it anew on Linux, in \`nix develop .#blood-ci\`, and commit the list: blood/bench/package/order.sh \$(nix build --print-out-paths github:scoot-sh/scoot#scoot-blood-all)/bin ${file##*/} (blood/PACKAGE.md, \"The order of functions\")")
+        elif [ $much -gt 50 ] && [ $((much * 200)) -gt $((of * 25)) ]; then
+            echo "warning: of $name $((much * 100 / of)) in 100 are gone or new, and above 25 it is not merged: run blood/bench/package/order.sh soon"
+        fi
     done
+    # Last, as Nix shows only the end of what a build said.
+    [ ${#bad[@]} = 0 ] || { printf '%s\n' "${bad[@]}"; [ $word = warning: ] || exit 1; }
     exit 0
 fi
+# Blood asks "-v --target=..." once, and cuts the code of each program after that by whether it ends well. With a
+# word for the linker it does not, so a list or a map has it fail; a program without them must not turn it
+# around for those that are built behind it: their lists are of the other functions.
+case " $* " in *" -v "*) [ -n "${BLOOD_MAP:-}${BLOOD_ORDER:-}" ] || set -- "$@" -Wl,--as-needed ;; esac
 [ -n "${BLOOD_MAP:-}${BLOOD_ORDER:-}" ] || exec "$@"
 list=${BLOOD_ORDER:-} new=0 far=0 files=()
 for word in "$@"; do case $word in
@@ -87,5 +103,7 @@ while IFS= read -r line; do
 done <<<"$said"
 printf %s "$else" >&2
 while IFS= read -r line; do case $line in 'blood$priv.'*) ;; 'blood$'*) of=$((of + 1)) ;; esac; done <"$BLOOD_ORDER"
-[ -z "${BLOOD_ORDER_SAID:-}" ] || echo "$gone $of ${new:-0} ${far:-0}$names" >"$BLOOD_ORDER_SAID"
+# Blood also calls with nothing to link, to ask what the C compiler is, and that may come last: only a link counts.
+said=${BLOOD_ORDER_SAID:-}
+if [ -n "$said" ] && [ ${#files[@]} != 0 ]; then echo "$gone $of ${new:-0} ${far:-0}$names" >"$said"; fi
 exit $code

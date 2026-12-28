@@ -4416,6 +4416,7 @@ jobs:
         run: |
           python3 blood/bench/names.py
           python3 blood/bench/plants --check
+          python3 blood/bench/plants-parts-test.py
           python3 blood/bench/outside-numbers.py
           bash blood/bench/numbers-test.sh
           bash blood/bench/red-test.sh --list
@@ -4507,7 +4508,7 @@ jobs:
     # Fail open, as above.
     if: ${{ !cancelled() && needs.changes.outputs.blood != 'false' }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
+    timeout-minutes: 25
     continue-on-error: true
     env:
       AUDIT: ${{ github.event_name == 'pull_request' || inputs.only == 'blood' }}
@@ -4558,6 +4559,13 @@ jobs:
           nix shell --inputs-from . bloodtest#default --command nix develop .#blood-ci --command bash -euo pipefail -c '
             (cd blood && blood pkg fetch)
             scripts/bloodtest-audit "$(git merge-base HEAD "$BASE")"'
+
+      # The packages are built in the queue, which refuses a program whose list
+      # in blood/order is too old. Told here first, above half of that. Where
+      # the packages are built for this pull request anyway, they say it.
+      - name: How old the lists of the order of functions are
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.blood-ship == 'false' }}
+        run: blood/bench/package/package.sh --lists
 
       - name: Keep what it said
         if: ${{ !cancelled() && env.AUDIT == 'true' }}
