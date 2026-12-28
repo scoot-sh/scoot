@@ -731,6 +731,19 @@ test "the first notification finds quiet hours in the zone of this machine, whet
                         r.close()
                     }
                 }
+                // One that never comes is waited for once, not at each reload.
+                std.sys.Fs.remove("${dir}/zone.go")?
+                let home = std.sync.Shared.new_mutex<zone.Zone>(provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TZ", ":${dir}/zone")?) } { zone.Zone.here() })
+                std.sync.Shared.with_mutex<zone.Zone, ()>(home, { mut z => z.by.asks = scootui.pretend.late_reader() })
+                defer std.sync.Shared.release_mutex(move home)
+                // Time goes by for who waits.
+                provide { Zone.Here(home) } { provide { std.sys.Clock.Test } {
+                    dawn()
+                    let r = opened(Config { hours: .Some(Hours { from: 180, to: 300 }) })?
+                    assert r.h.knows
+                    r.close()
+                } }
+                std.sync.Shared.with_mutex<zone.Zone, ()>(home, { mut z => z.close() })
             }
         }?
     }

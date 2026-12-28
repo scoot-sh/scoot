@@ -21,9 +21,6 @@ pub layer Zone.Here(home: std.sync.Shared<std.sync.Mutex<zone.Zone>>): Zone need
 /// Whether the zone is another is asked in a turn, but no more often than this, in
 /// milliseconds: a process looks. At rest there is no turn.
 priv const ZONE_EVERY: u64 = 10_000
-/// For so long the first quiet hours wait for it, in milliseconds. It takes a few, or its disk
-/// does not answer.
-priv const ZONE_MS: u64 = 100
 
 /// What the loop waits for.
 @derive(Copy, Eq)
@@ -170,15 +167,15 @@ fn House.new(move link: dbus.Link, move server: scootkit.control.Server, c: Conf
 }
 
 /// Before quiet hours count for the first time: has the zone, unless that takes long. Else the
-/// notification that starts the daemon would come up in hours that are quiet. What else goes by
-/// the zone is corrected once it is heard.
+/// notification that starts the daemon would come up in hours that are quiet, on a machine that
+/// is busy with a login above all. What else goes by the zone is corrected once it is heard.
 priv fn House.await_zone(mut h: House, c: Config) needs { std.sys.Clock, Zone } {
     if h.knows || c.hours is .None { return }
     if h.zoned is .None {
         h.zoned = .Some(now().at)
         Zone.ask()
     }
-    let _ = Zone.wait(ZONE_MS)
+    let _ = Zone.wait(FAR_MS)
     h.knows = true
 }
 
