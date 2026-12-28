@@ -64,10 +64,14 @@ test "a PNG takes the room it is said to take, however low and wide it is" {
         scootbg.part_of(mut file, b"IHDR", [0, 0, (w >> 8).to_u8(), (w & 255).to_u8(), 0, 0, (h >> 8).to_u8(), (h & 255).to_u8(), depth, color, 0, 0, laced])
         scootbg.part_of(mut file, b"IDAT", std.compress.deflate.deflate_zlib([0]))
         let p = Png.new(file, scootbg.BLACK)?
-        let made = p.data.out.len() + p.some.len() + p.evens.len()
+        let (unpacked, few) = (p.data.out.len(), p.some.len())
+        let made = unpacked + few + p.evens.len()
         let s = Source.png(move p, w, h, most)?
         let (all, room) = (made + s.held.px.len(), rows_room(file, w, h, most))
         // The tables are 72 KB, or twice that. Gray is held as it is, but it may be see-through.
-        assert all + (144 << 10) <= room && room <= all * 4 + (1 << 20) && samples > 0
+        assert all + (144 << 10) <= room && room <= all * 4 + (1 << 20)
+        // Never more rows at once than there are.
+        let (n, row) = (std.num.min(h, 8).to_u64(), w.to_u64() * samples * depth.to_u64() / 8)
+        assert unpacked == REACH + ((row + 1) * n + 65536) * 2 + PAST && (few == 0 || few == row * (n + 1) + 32)
     } } } } }
 }
