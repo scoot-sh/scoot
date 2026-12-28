@@ -23,9 +23,17 @@ test "room that is not there is told by its size" {
     }
 }
 
-test "a picture needs four bytes a pixel, but a PNG only for the rows that are wanted at once" {
-    let picture = image.Image { w: 30, h: 200, pixels: Vec.zeroed_u8(30 * 200 * 4) }
-    let (png, jpeg) = (image.png_encode(picture)?, image.jpeg.encode(picture, 80)?)
-    let (of_png, of_jpeg) = (label_of(png)?, label_of(jpeg)?)
-    assert room_for(jpeg, of_jpeg, 1) == 24000 && room_for(png, of_png, 1) == 120 * 65 && room_for(png, of_png, 400) == 24000
+test "a picture needs room for the rows that are wanted at once, and for what its kind keeps" {
+    let picture = image.Image { w: 30, h: 2000, pixels: Vec.zeroed_u8(30 * 2000 * 4) }
+    let png = image.png_encode(picture)?
+    let (of_png, row, all) = (label_of(png)?, 30u64 * 4, 30u64 * 2000 * 4)
+    // A row and 256 more, a quarter more than many, and never more than there are.
+    for (most, room) in [(1u32, row * 257), (1200, row * 1500), (1900, all)] { assert room_for(png, of_png, most) == room }
+    let jpeg = image.jpeg.encode(picture, 80)?
+    assert room_for(jpeg, label_of(jpeg)?, 1) == row * 257
+    assert room_for([], Label { format: .Gif, ..of_png }, 1) == row * 257 + all / 4
+    assert room_for([], Label { format: .Webp, ..of_png }, 1) == row * 257 + webp.MOST
+    // Every second row of an interlaced one.
+    png[28] = 1
+    assert room_for(png, of_png, 1) == row * 257 + all / 2
 }
