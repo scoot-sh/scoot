@@ -67,19 +67,31 @@ pub fn run(options: scootlock.cli.Options, checker: [str]) -> u8 needs { std.sys
         let why = scootlock.ready.take(options.ready)
         if why != "" { warn("${why}; not locking"); return USAGE }
     }
-    let person = try { secret.person.Person.find()? } catch {
-        secret.person.Nobody { why } => { warn("${why}; not locking (the password could not be checked)"); return NOT_LOCKED }
+    let judge = scootlock.checker.Checker.new(checker)
+    let (missing, found) = both(mut judge, { => try { Result.Ok(secret.person.Person.find()?) } catch { secret.person.Nobody { why } => Result.Err(why) } })
+    let person = match found {
+        .Ok(p) => p
+        .Err(why) => { warn("${why}; not locking (the password could not be checked)"); return NOT_LOCKED }
     }
     let (line, weak) = secret.line.Line.secret()
     if weak != "" { warn("the password field ${weak}") }
-    hold(options, checker, person, move line)
+    hold(options, move judge, missing, person, move line)
 }
 
-/// The same for `person`, once the process is fit to hold a password.
-fn hold(options: scootlock.cli.Options, checker: [str], person: secret.person.Person, move line: secret.line.Line) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, secret.line.Pages, scootui.keyboard.Xkb } {
-    let judge = scootlock.checker.Checker.new(checker)
-    let why = judge.start()
-    if why != "" { warn("cannot start the password checker: ${why}; not locking"); return NOT_LOCKED }
+/// Starts the checker, and meanwhile has `find` say who this is: why there is no checker,
+/// or "", and the person. The lock is asked for only when the checker says that it is ready,
+/// and nothing takes as long as that; the list of accounts may be another process's.
+fn both(mut judge: scootlock.checker.Checker, find: () -> Result<secret.person.Person, str>) -> (str, Result<secret.person.Person, str>) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let missing = judge.start()
+    let found = find()
+    if found is .Err(_) { judge.stop() }
+    (missing, found)
+}
+
+/// The same for `person`, once the process is fit to hold a password. `missing`: why
+/// `judge` could not be started, or "".
+fn hold(options: scootlock.cli.Options, move judge: scootlock.checker.Checker, missing: str, person: secret.person.Person, move line: secret.line.Line) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, secret.line.Pages, scootui.keyboard.Xkb } {
+    if missing != "" { warn("cannot start the password checker: ${missing}; not locking"); return NOT_LOCKED }
     let locale = scootui.keyboard.locale()
     let socket = try { scootui.shell.connect()? } catch { scootui.shell.Lost { why } => { warn(alone(why)); return NOT_LOCKED } }
     let shell = try {

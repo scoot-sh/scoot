@@ -42,8 +42,8 @@ try:
     for n in range(rounds):
         change(); more = {"LANG": R.choice(["C", "C", "C", "de_DE.UTF-8"]), "XDG_CURRENT_DESKTOP": R.choice(["scoot", "scoot", "scoot", "GNOME"])}; e = dict(env, **more)
         args = ["--list", "--all", "--json"] + (["--lenient"] if R.random() < .2 else [])
-        # Only what has been left alone for two seconds is kept.
-        if n == 0 or R.random() < .3: time.sleep(2.2)
+        # What is younger than two seconds is read again once it is older, so starts come before that and after it.
+        time.sleep(2.2 if n == 0 or R.random() < .3 else R.choice((0, .01, .5)))
         if os.path.exists(kept) and R.random() < .15:
             b = bytearray(open(kept, "rb").read()); b[R.randrange(len(b))] ^= R.randint(1, 255); open(kept, "wb").write(b[:R.randint(0, len(b))] if R.random() < .5 else b)
         had = os.stat(kept).st_mtime_ns if os.path.exists(kept) else 0

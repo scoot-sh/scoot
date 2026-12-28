@@ -63,6 +63,11 @@ class World:
            cwd=self.root)
 
     def set_workspace_version(self, version):
+        (self.root / "VERSION").write_text(version + "\n")
+        self.set_cargo_version(version)
+        sh("git", "add", "VERSION", cwd=self.root)
+
+    def set_cargo_version(self, version):
         (self.root / "Cargo.toml").write_text(
             '[workspace]\nmembers = ["crates/*"]\n\n'
             f'[workspace.package]\nversion = "{version}"\nedition = "2024"\n')
@@ -345,6 +350,37 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn("crates/scootbar/Cargo.toml", r.stderr)
 
+    def test_a_tag_whose_cargo_manifest_lags_is_refused(self):
+        w = World()
+        w.set_cargo_version("0.1.9")
+        w.commit("chore: half a bump")
+        w.tag("v0.2.0")
+        w.push_main()
+        r = w.resolve("v0.2.0", gh_stub=GH_ABSENT)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("another version than the workspace's: Cargo.toml", r.stderr)
+
+    def test_a_tree_without_rust_or_from_before_the_file_resolves(self):
+        for gone in (("Cargo.toml", "crates"), ("VERSION",)):
+            with self.subTest(gone=gone):
+                w = World()
+                sh("git", "rm", "-q", "-r", *gone, cwd=w.root)
+                w.commit("chore: without it")
+                w.tag("v0.2.0")
+                w.push_main()
+                r = w.resolve("v0.2.0", gh_stub=GH_ABSENT)
+                self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_a_tree_without_a_version_is_refused(self):
+        w = World()
+        sh("git", "rm", "-q", "-r", "Cargo.toml", "crates", "VERSION", cwd=w.root)
+        w.commit("chore: without any")
+        w.tag("v0.2.0")
+        w.push_main()
+        r = w.resolve("v0.2.0", gh_stub=GH_ABSENT)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("no version at", r.stderr)
+
     def test_the_tagged_commit_is_read_not_the_work_tree(self):
         # A dispatch checks out main, not the tag: the gate must judge the
         # tree the build will check out.
@@ -353,7 +389,7 @@ class ResolveTests(unittest.TestCase):
         w.set_workspace_version("0.3.0")
         w.commit("chore: release v0.3.0")
         w.push_main()
-        self.assertIn('"0.3.0"', (w.root / "Cargo.toml").read_text())
+        self.assertEqual("0.3.0\n", (w.root / "VERSION").read_text())
         r = w.resolve("v0.2.0", gh_stub=GH_ABSENT)
         self.assertEqual(r.returncode, 0, r.stderr)
         r = w.resolve("v0.3.0", gh_stub=GH_ABSENT)
@@ -381,7 +417,7 @@ class ResolveTests(unittest.TestCase):
         self.assertIn("already published", r.stderr)
 
     def test_complete_release_is_done_with_complete_ok(self):
-        # The workflow's mode: a maintainer's tag push and release-plz's
+        # The workflow's mode: a maintainer's tag push and release-pr.yml's
         # dispatch can both reach one tag; the second finds it complete
         # and stops green instead of publishing again.
         w = World()
@@ -500,6 +536,21 @@ class WorkspaceVersionTests(unittest.TestCase):
         r = self.run_it(w.root, "--check")
         self.assertEqual(r.returncode, 0, r.stderr)
 
+    def test_check_names_a_cargo_manifest_with_another_version(self):
+        w = World()
+        w.set_cargo_version("0.2.1")
+        r = self.run_it(w.root, "--check")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn(": Cargo.toml", r.stderr)
+        self.assertEqual(self.run_it(w.root).stdout, "0.2.0\n")
+
+    def test_no_rust_is_nothing_to_check(self):
+        w = World()
+        sh("git", "rm", "-q", "-r", "Cargo.toml", "crates", cwd=w.root)
+        for args, said in (((), "0.2.0\n"), (("--check",), "ok: 0.2.0 everywhere\n")):
+            r = self.run_it(w.root, *args)
+            self.assertEqual((r.returncode, r.stdout), (0, said), r.stderr)
+
     def test_a_non_semver_workspace_version_is_an_error(self):
         w = World("0.2")
         r = self.run_it(w.root)
@@ -508,6 +559,7 @@ class WorkspaceVersionTests(unittest.TestCase):
 
     def test_a_missing_workspace_package_table_is_an_error(self):
         w = World()
+        (w.root / "VERSION").unlink()
         (w.root / "Cargo.toml").write_text('[workspace]\nmembers = []\n')
         r = self.run_it(w.root)
         self.assertEqual(r.returncode, 1)
@@ -572,7 +624,7 @@ class SyncFuzzLocksTests(unittest.TestCase):
     def test_workspace_crates_follow_the_version_and_others_stay(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
-            (root / "Cargo.toml").write_text('[workspace.package]\nversion = "0.2.1"\n')
+            (root / "VERSION").write_text("0.2.1\n")
             crate = root / "crates" / "scootbg-mem"
             (crate).mkdir(parents=True)
             (crate / "Cargo.toml").write_text('[package]\nname = "scootbg-mem"\n')

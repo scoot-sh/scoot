@@ -153,7 +153,7 @@ CASES = {
     # the /lab/ bundle imports them
     "lab/assets/manifest.json": {"lab", "lab_gl", "docs_site"},
     "lab/assets/kenney-rock-03.glb": {"lab", "lab_gl", "docs_site"},
-    "crates/scootbar/default-bar.toml": {"scoot_goldens", "scootbar", "lab", "docs_site"},
+    "resources/default-bar.toml": {"scoot_goldens", "scootbar", "lab", "docs_site"},
     "looks/afterglow/look.toml": {"scoot", "look", "scootbg", "lab", "docs_site", "blood"},
     # what decides a baked wallpaper's pixels: the lab job and the GL
     # determinism job (lab-gl); the sources also build the /lab/ bundle
@@ -204,7 +204,7 @@ CASES = {
     ".claude/agents/scoot-reviewer.md": set(),
     # the greeter's VMs: every crate the greeter binary is built from, its
     # scripts, the looks it renders, and its Nix (the catch-all)
-    "crates/scootgreet/scripts/scootgreet-fallback": {"scootgreet", "greeter_vm"},
+    "resources/scootgreet/scootgreet-fallback": {"scootgreet", "greeter_vm"},
     "crates/scootgreet/src/screen.rs": {"scootgreet", "greeter_vm"},
     "crates/scootui/src/auth_screen.rs": {"scootgreet", "greeter_vm"},
     "crates/scoot-xdg/src/lib.rs": {"scootgreet", "greeter_vm"},
@@ -221,7 +221,7 @@ CASES = {
 
 # Jobs a path must NOT run (a narrowing, proven safe in the PR that added it).
 _ALL_BUT_BLOOD = {"scoot", "scoot_goldens", "scootbg", "scootbar", "scootlaunch", "scootnotify",
-                  "scootgreet", "greeter_vm", "scootlock", "portal", "look", "release_config",
+                  "scootgreet", "greeter_vm", "scootlock", "portal", "look",
                   "docs_site", "session", "lab", "lab_gl", "promo", "nix_flake", "unsafe_gate_tests"}
 NOT_RUN = {
     # the programs in Blood: no crate, page or VM of the Rust ones reads them,
@@ -242,8 +242,7 @@ NOT_RUN = {
     # (GreeterVmTest), and nix-check formats it; no cargo job, VM or page
     # reads it
     "nix/scootgreet-vm-test.nix": {"scoot", "scoot_goldens", "scootbg", "scootbar", "scootlaunch",
-                                   "scootnotify", "scootgreet", "scootlock", "portal", "look",
-                                   "release_config", "docs_site", "session", "lab", "lab_gl",
+                                   "scootnotify", "scootgreet", "scootlock", "portal", "look", "docs_site", "session", "lab", "lab_gl",
                                    "promo", "unsafe_gate_tests"},
     # the greeter's VMs run stand-ins for the compositor and its programs,
     # so no compositor or bar path boots them
@@ -265,14 +264,11 @@ NOT_RUN = {
     # at /lab/), never the catch-all, and the GL determinism job only for
     # what decides a wallpaper's pixels
     "lab/assets/kenney-rock-03.glb": {"scoot", "scootbg", "scootbar", "scootlaunch",
-                                      "scootnotify", "portal", "look",
-                                      "release_config", "session"},
+                                      "scootnotify", "portal", "look", "session"},
     "lab/src/state.ts": {"scoot", "scootbg", "scootbar", "scootlaunch",
-                         "scootnotify", "scootgreet", "portal", "look",
-                         "release_config", "session", "lab_gl"},
+                         "scootnotify", "scootgreet", "portal", "look", "session", "lab_gl"},
     "lab/src/wallpaper/gl/terrain.ts": {"scoot", "scootbg", "scootbar",
-                                        "scootlaunch", "scootnotify", "scootgreet", "portal", "look",
-                                        "release_config", "session"},
+                                        "scootlaunch", "scootnotify", "scootgreet", "portal", "look", "session"},
     "lab/scripts/raster-fuzz.cjs": {"lab_gl", "docs_site"},
     "lab/scripts/bake.cjs": {"docs_site"},
     "lab/README.md": {"lab_gl"},
@@ -284,27 +280,22 @@ NOT_RUN = {
     "looks/afterglow/apps/foot.ini": {"lab_gl"},
     # the lab's tests and tools are not in the bundle: lab job only
     "lab/tests/bundle.test.ts": {"scoot", "scootbg", "scootbar", "scootlaunch",
-                                 "scootnotify", "scootgreet", "portal", "look",
-                                 "release_config", "docs_site", "session", "lab_gl"},
+                                 "scootnotify", "scootgreet", "portal", "look", "docs_site", "session", "lab_gl"},
     "lab/scripts/foo.mjs": {"scoot", "scootbg", "scootbar", "scootlaunch",
-                            "scootnotify", "scootgreet", "portal", "look",
-                            "release_config", "docs_site", "session", "lab_gl"},
+                            "scootnotify", "scootgreet", "portal", "look", "docs_site", "session", "lab_gl"},
     "lab/scripts/check-bundle.mjs": {"scoot", "scootbg", "scootbar", "scootlaunch",
-                                     "scootnotify", "scootgreet", "portal", "look",
-                                     "release_config", "session", "lab_gl"},
-    "crates/scootbar/default-bar.toml": {"scootbg", "scootlaunch", "scootgreet",
-                                         "portal", "look", "release_config",
+                                     "scootnotify", "scootgreet", "portal", "look", "session", "lab_gl"},
+    "resources/default-bar.toml": {"scootbg", "scootlaunch", "scootgreet",
+                                         "portal", "look",
                                          "session"},
     "docs/examples/afterglow/notify.toml": {"scoot", "scootbg", "scootbar",
-                                         "scootlaunch", "scootnotify", "scootgreet", "portal", "look",
-                                         "release_config", "session"},
+                                         "scootlaunch", "scootnotify", "scootgreet", "portal", "look", "session"},
     # the feature matrix runs in the linux, scootbar, scootbg and scootlaunch
     # jobs; its tests in repo-rules, which runs on every change
     "scripts/clippy-features": {"scootnotify", "scootgreet", "scootlock",
-                                "portal", "look", "lab", "release_config", "session"},
+                                "portal", "look", "lab", "session"},
     "scripts/test_clippy_features.py": {"scoot", "scootbg", "scootbar", "scootlaunch",
-                                        "scootnotify", "scootgreet", "portal", "look", "lab",
-                                        "release_config", "session"},
+                                        "scootnotify", "scootgreet", "portal", "look", "lab", "session"},
     # the bar and what only the bar builds on run scoot-goldens, not the
     # compositor jobs: nothing those test reaches the bar (FIXTURE_EXEMPTIONS
     # and COVERED_BY in scripts/check-ci-filters.py)
@@ -494,7 +485,6 @@ class JobsFromCiYmlTest(unittest.TestCase):
     def test_the_derived_variables_include_every_output(self):
         self.assertIn("promo", JOBS)
         self.assertIn("scootlock", JOBS)
-        self.assertIn("release_config", JOBS)
 
     def test_only_cargo_commands_name_a_jobs_crates(self):
         packages = {"scoot", "scootbg", "scoot-look"}
@@ -1783,7 +1773,7 @@ class NixFlakeOnlyTest(unittest.TestCase):
         "lab/scripts/check-nix-export.sh": None,
         "lab/scripts/check-nix-export.nix": None,
         "lab/tests/nix-export.test.ts": None,
-        # plants bugs in them by hand, in a copy
+        # plants bugs in a copy, at night (blood-nightly.yml)
         "blood/bench/package/package-plants.py": None,
         # a path planted in a scratch repository, not this repo's file
         "scripts/test_check_repo_rules.py": None,
@@ -2272,7 +2262,7 @@ const LIB: &str = include_str!("../../../looks/afterglow/look.toml");
 
     def test_what_blood_s_packages_bring_runs_their_jobs(self):
         reads = {path for _nix, path in cf.blood_package_reads(ROOT)}
-        self.assertLessEqual({"resources/scoot-session", "NOTICE", "crates/scootgreet/scripts",
+        self.assertLessEqual({"resources/scoot-session", "NOTICE", "resources/scootgreet",
                               "packaging/deb/scoot.desktop", "packaging/arch/scootbar/bar.toml.example"}, reads)
         # A folder with a name counts by what is taken from it, and whole when
         # that cannot be told.
@@ -2614,7 +2604,8 @@ class NixCheckGateTest(unittest.TestCase):
     """nix-check runs for what `nix flake check` builds or reads, not for
     the compositor: no flake check builds `scoot` or `scootctl`, so their
     files other than the manifests (which every crane build reads) and the
-    cursor shapes (nix/mocu-cursor-theme.nix) start no nix-check."""
+    cursor shapes (nix/mocu-cursor-theme.nix), which are Blood's copy, start no
+    nix-check."""
 
     def gates(self):
         outputs = cf.classify_outputs(CI_YML)
@@ -2630,8 +2621,8 @@ class NixCheckGateTest(unittest.TestCase):
 
     def test_what_the_flake_reads_of_the_compositor_starts_it(self):
         for path in ("crates/scoot/Cargo.toml", "crates/scootctl/Cargo.toml",
-                     "crates/scoot/src/compositor/cursor/shapes/mocu/default.svg",
-                     "crates/scoot/src/compositor/cursor/shapes/mocu/README.md"):
+                     "blood/scoot-cursor/mocu/default.svg",
+                     "blood/scoot-cursor/mocu/README.md"):
             with self.subTest(path):
                 got = classify([path])
                 self.assertTrue(any(got.get(g) == "true" for g in self.gates()), got)
@@ -2739,7 +2730,8 @@ class BloodNightTest(unittest.TestCase):
                 top = path.split("/")[0]
                 if (root / top).is_dir() and not (root / "blood" / top).exists():
                     read.add(path)
-        self.assertIn("crates/scootgreet/scripts", read)
+        self.assertIn("resources/scootgreet", read)
+        self.assertIn("VERSION", watched)
         missed = {p for p in read if not any(p == w or p.startswith(w + "/") for w in watched)}
         self.assertEqual(missed, set())
 

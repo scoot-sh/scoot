@@ -28,7 +28,7 @@ The icons are scootbar's own path icons, so no symbol font is needed. The
 active look applies over the default: its colors, radius, opacity and font
 win. Without a look the default draws a rounded, slightly translucent bar.
 
-The default is `crates/scootbar/default-bar.toml` in the scoot
+The default is `resources/default-bar.toml` in the scoot
 repository. To change one thing, copy that file to
 `~/.config/scoot/bar.toml` and edit it. A `bar.toml` replaces the default
 whole: a file that sets only `[colors]` gets the plain defaults (the

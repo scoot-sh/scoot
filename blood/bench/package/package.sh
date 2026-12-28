@@ -23,7 +23,7 @@ bash blood/bench/package/order-test.sh || wrong "blood/link.sh"
 # change that renames a function is only told, at night and before a release it is a fault.
 said=$(command nix log "$all" 2>/dev/null | grep '^order/.* names are gone$\|^warning: order/') && echo "$said" || echo "no log of the build here: not known how old the lists in order/ are"
 old=$(sed -n 's/^warning: //p' <<<"$said"); [ -z "$old" ] || if [ -n "$again" ]; then wrong "$old"; else sed "s/^/$([ -n "${GITHUB_ACTIONS:-}" ] && echo ::warning:: || echo 'warning: ')/" <<<"$old"; fi
-version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+version=$(<VERSION)
 for link in "$all"/bin/*; do
     name=$(basename "$link") file=$(readlink -f "$link"); package=${file%/bin/*}
     holds=$(command nix path-info -r "$package" 2>/dev/null)

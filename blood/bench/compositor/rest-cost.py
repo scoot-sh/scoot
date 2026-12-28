@@ -6,6 +6,7 @@ another, a motion (with its command on the control socket) and a step to the nex
 at once and measured in turns; medians, and the first against each other with a sign test. WINDOWS=8: only with so many."""
 import importlib.util, json, math, os, statistics, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); rounds, given = int(sys.argv[1]), [x.split('=', 1) for x in sys.argv[2:]]; sys.argv = ['x', given[0][1]]
+sys.path.insert(0, HERE + '/..'); import shipped; shipped.start(dict(given))
 spec = importlib.util.spec_from_file_location('talk', HERE + '/compositor-talk.py'); talk = importlib.util.module_from_spec(spec); spec.loader.exec_module(talk)
 N, MANY = 200, 2000
 WHAT = ('ns a commit', 'ns a commit with the same input', 'ns a commit with other input', 'ns a motion', 'ns a step to a column')

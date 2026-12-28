@@ -6,7 +6,7 @@ How the programs in Blood are built, named, installed and checked. Packages for 
 
 | | Where |
 |---|---|
-| A true version, made at build time from Cargo.toml, the tag and the commit | `label.sh`, `scootkit/version.blood` |
+| A true version, made at build time from `VERSION`, the tag and the commit | `label.sh`, `scootkit/version.blood` |
 | One package for each of the nine programs, and all under one roof; on a Mac only the client ("On a Mac", below) | `nix/blood-apps.nix`: `.#scoot-blood`, `.#scootbar-blood` and so on, `.#scoot-blood-all` |
 | The same names in the overlay and the flake's apps | `nix run .#scoot-blood -- --headless -- foot` |
 | The switch, on by default, for NixOS and home-manager; off takes the Rust programs | `programs.scoot.blood.enable`, `nix/modules/blood.nix`; test: `nix/blood-tests.nix` |
@@ -91,6 +91,9 @@ part of CI.
   libraries, of the start files of Debian's C compiler that the portable programs begin with (`licenses/START-FILES.txt`), and of each Wayland protocol, taken from its XML file. `bench/package/package.sh` looks.
   `scripts/blood-sbom` lists the same for a release and refuses a license it does not know. Under Nix they lie in
   `share/licenses/scoot-blood`; the Rust packages for Nix bring none.
+- **No second build without the GPU.** Rust has `--no-default-features`: less to compile, and 1.6 MB less. For who has no GPU ours is
+  the same program: without libEGL, libGLESv2 and libgbm it starts, says what is missing and draws with the CPU, headless and on a card
+  (`bench/card/seat.py no_gpu_libraries`, at night; the card is pretended).
 - An edit builds all programs again under Nix, where Rust's packages are built one by one.
 - The compiler knows itself by its own file, so it runs under bwrap with a loader where it expects one. CI must allow
   user namespaces for that.
@@ -98,10 +101,11 @@ part of CI.
 
 ## CI
 
-A change here starts no Rust job, and a Rust change none of these, on main neither. Three things outside `blood/` and
+A change here starts no Rust job, and a Rust change none of these, on main neither. (`scoot-cursor/mocu/` also starts
+`nix-check` and the login screen's VMs, for the cursor theme is built from it.) Nothing here is read from `crates/` or
+`Cargo.toml`, but by the comparisons with Rust in `bench/`. Three things outside `blood/` and
 `nix/blood*.nix` do: a shipped look (`looks/`), with which the tests draw, starts `blood`; what the packages bring from
-`resources/`, `packaging/` and `crates/scootgreet/scripts/` starts their two jobs; and what starts everything (`flake.lock`,
-`Cargo.toml`, `NOTICE`). `scripts/check-ci-filters.py` reads from the sources what that is.
+`resources/` and `packaging/` starts their two jobs; and what starts everything (`flake.lock`, `VERSION`, `NOTICE`). `scripts/check-ci-filters.py` reads from the sources what that is.
 
 | When | Job | Does | Runner minutes |
 |---|---|---|---|

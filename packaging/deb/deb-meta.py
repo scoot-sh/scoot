@@ -15,8 +15,7 @@ name outside the table below -- a renamed or new system library fails
 the build instead of shipping a wrong `Depends`. The coupled pair's
 versioned dependency (`scoot` on its `scootbg`) is rendered from the
 `scootbg` .deb this same run builds. Every package carries the
-repository's one version, `[workspace.package] version` in the root
-`Cargo.toml` (docs/versioning.md).
+repository's one version, the root `VERSION` (docs/versioning.md).
 """
 
 import argparse
@@ -193,16 +192,13 @@ RECOMMENDS = {
 
 
 def workspace_version(source):
-    """Read `[workspace.package] version = "X.Y.Z"` from the root
-    Cargo.toml under source: the version every crate inherits."""
-    path = f"{source}/Cargo.toml"
+    """The X.Y.Z of VERSION under source."""
+    path = f"{source}/VERSION"
     with open(path) as f:
-        text = f.read()
-    table = re.search(r"(?ms)^\[workspace\.package\]\s*$(.*?)(?=^\[|\Z)", text)
-    m = table and re.search(r'^version\s*=\s*"([^"]+)"', table.group(1), re.M)
-    if not m:
-        raise ValueError(f"no [workspace.package] version in {path}")
-    return m.group(1)
+        text = f.read().strip()
+    if not re.fullmatch(r"\d+\.\d+\.\d+", text):
+        raise ValueError(f"no version in {path}: {text!r}")
+    return text
 
 
 # A build that is not a release carries a snapshot suffix on the upstream

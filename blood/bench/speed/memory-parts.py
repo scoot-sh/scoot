@@ -9,7 +9,7 @@ SAVE is a file that keeps the rounds, so that several short runs make one table.
 import collections, glob, json, os, re, shutil, signal, statistics, subprocess, sys, tempfile, time
 if len(sys.argv) < 3: sys.exit(__doc__)
 RUST, BLOOD = map(os.path.realpath, sys.argv[1:3]); ROUNDS = int((sys.argv + ["5"])[3]) if len(sys.argv) > 3 else 5
-HERE = os.path.dirname(os.path.realpath(__file__)); FONT = os.environ.get("FONT", ""); ALL = os.environ.get("ALL")
+HERE = os.path.dirname(os.path.realpath(__file__)); sys.path.insert(0, HERE + "/.."); import shipped; shipped.start({"rust": RUST, "blood": BLOOD}); FONT = os.environ.get("FONT", ""); ALL = os.environ.get("ALL")
 def cpu(pid): return int(open("/proc/%d/schedstat" % pid).read().split()[0]) / 1000
 def parts(pid):
     exe = os.readlink("/proc/%d/exe" % pid); got = collections.Counter(); name = ""

@@ -274,3 +274,24 @@ pub fn Judge.next(mut j: Judge) -> bool needs { std.os.Libc, scootkit.sys.Sys, s
     let ours = 1u64
 >>>>
 
+<<<< scootlock/lock.blood  # the checker waits for the account list
+    let missing = judge.start()
+    let found = find()
+====
+    let found = find()
+    let missing = "${judge.start()}"
+>>>>
+
+<<<< scootlock/lock.blood  # a checker for nobody goes on
+    if found is .Err(_) { judge.stop() }
+====
+>>>>
+
+<<<< scootlock/lock.blood  # a checker is started before the descriptor was looked at
+    if options.ready >= 0 {
+====
+    let early = scootlock.checker.Checker.new(checker)
+    let _ = early.start()
+    if options.ready >= 0 {
+>>>>
+

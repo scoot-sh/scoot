@@ -179,8 +179,7 @@ dependency list. Packages (`nix build`) build on merge to main in
 
 `scripts/pre-push` runs the quick checks CI fails pull requests on most:
 the repository rules, the PR title, `nix fmt` and `cargo fmt` on what
-changed, the fuzz lockfiles, the CI path filters and release-plz's crate
-list. It does not cover the lab or actionlint. It looks only at files
+changed, the fuzz lockfiles and the CI path filters. It does not cover the lab or actionlint. It looks only at files
 changed since `origin/main` (committed or not, new untracked files
 included, ignored ones not) and takes a few seconds. It never changes your
 index or files.

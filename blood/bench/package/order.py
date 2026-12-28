@@ -98,7 +98,8 @@ def wrap(name):
 try:
     subprocess.run(["cc", "-O2", "-o", top + "/order", HERE + "/order.c"], check=True)
     speed, parts = part("../speed/speed.py", "ALL = collections"), part("../speed/memory-parts.py", "save = os.environ")
-    speed["OTHER"].clear(); speed["PICTURES"] = top; speed["png"](top + "/1.png", 7); speed["png"](top + "/2.png", 5)
+    # The locker that is traced has a checker beside it that asks no PAM: order.sh.
+    speed["guard"] = lambda locker: speed["shipped"].made_up(FROM + "/scootlock"); speed["OTHER"].clear(); speed["PICTURES"] = top; speed["png"](top + "/1.png", 7); speed["png"](top + "/2.png", 5)
     def quiet(scene, desk):
         w = parts["World"](desk)
         try: list(parts[scene](w, top))

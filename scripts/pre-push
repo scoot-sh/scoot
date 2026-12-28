@@ -25,14 +25,16 @@ seconds:
 - CI filters: scripts/check-ci-filters.py, when ci.yml or anything under
   crates/ changed (it reads every crate's files); its tests too, when
   ci.yml, a Cargo.toml or the script changed.
-- release-plz crates: scripts/check-release-plz-crates, when
-  release-plz.toml or a crate's Cargo.toml changed. Needs the v* tags.
 - Blood names: blood/bench/names.py, `blood/bench/plants --check`,
   blood/bench/outside-numbers.py and `blood/bench/red-test.sh --list` (no name
   of a script or page that is gone, no planted bug whose text is gone, no
   arithmetic that a number from outside could make trap, no script that
   red.txt does not know), when anything under blood/ changed. Seconds, without
   Blood.
+- Planted bugs of the packages: whether the bugs that package-plants.py and
+  distro-plants.py (blood/bench/package) plant at night still have their
+  place, when blood/, nix/, packaging/, scripts/, flake.nix, NOTICE or ci.yml
+  changed.
 - Blood tests: scripts/blood-test, when a file under blood/ that is not
   Markdown changed: seconds after an edit, a minute or two from nothing.
   Skipped outside `nix develop .#blood-ci` (Linux), which has the
@@ -117,13 +119,14 @@ SELF_TESTS = {
     "scripts/check-pr-title": "scripts/test_check_pr_title.py",
     "scripts/check-fuzz-locks": "scripts/test_check_fuzz_locks.py",
     "scripts/check-ci-filters.py": "scripts/test_check_ci_filters.py",
-    "scripts/check-release-plz-crates": "scripts/test_check_release_plz_crates.py",
     "scripts/pre-push": "scripts/test_pre_push.py",
     "scripts/pre-push-claude-hook": "scripts/test_pre_push_claude_hook.py",
     "scripts/pre-push-claude-hook.py": "scripts/test_pre_push_claude_hook.py",
     "scripts/clippy-features": "scripts/test_clippy_features.py",
     "scripts/check-libc-via-xkbcommon": "scripts/test_check_libc_via_xkbcommon.py",
     "scripts/rust_source.py": "scripts/test_rust_source.py",
+    "scripts/release-pr": "scripts/test_release_pr.py",
+    "scripts/release-publish": "scripts/test_release_publish.py",
     "scripts/advisory-issue": "scripts/test_advisory_issue.py",
     "scripts/testdata/advisory-issue/": "scripts/test_advisory_issue.py",
 }
@@ -339,15 +342,6 @@ def plan(root, paths, title, title_is_a_guess=False, quick=False):
             or any(p.startswith("crates/") for p in paths)):
         steps.append(Step("CI filters", lambda: run([sys.executable, "scripts/check-ci-filters.py"], root)))
 
-    crate_manifest = any(p.startswith("crates/") and p.count("/") == 2 and p.endswith("/Cargo.toml")
-                         for p in paths)
-    if "release-plz.toml" in paths or crate_manifest or "scripts/check-release-plz-crates" in paths:
-        def release_plz():
-            if not git(root, "tag", "--list", "v*").stdout.strip():
-                return SKIP, "no v* tags in this clone (git fetch --tags)"
-            return run(["scripts/check-release-plz-crates"], root)
-        steps.append(Step("release-plz crates", release_plz))
-
     blood = [p for p in paths if p.startswith("blood/") or p in ("scripts/blood-test", "scripts/blood-fresh", "scripts/blood-trim")]
     if blood:
         def blood_names():
@@ -358,6 +352,14 @@ def plan(root, paths, title, title_is_a_guess=False, quick=False):
                     break
             return status, output
         steps.append(Step("Blood names", blood_names))
+    if any(p.startswith(("blood/", "nix/", "packaging/", "scripts/")) or p in (".github/workflows/ci.yml", "flake.nix", "NOTICE") for p in paths):
+        def package_plants():
+            for script in ("package-plants.py", "distro-plants.py"):
+                status, output = run([sys.executable, f"blood/bench/package/{script}", "--check"], root)
+                if status != PASS:
+                    break
+            return status, output
+        steps.append(Step("planted bugs of the packages", package_plants))
     if any(not p.endswith(".md") for p in blood):
         def blood_tests():
             gone = missing("blood") or (None if os.environ.get("SCOOT_TEST_FONTS") else "SCOOT_TEST_FONTS is not set")

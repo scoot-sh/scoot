@@ -3,10 +3,12 @@
 
     scripts/workspace-version [--root DIR]            # 0.2.0
     scripts/workspace-version --rolling [--root DIR]  # 0.3
-    scripts/workspace-version --check [--root DIR]    # every crate inherits it
+    scripts/workspace-version --check [--root DIR]    # the Rust manifests agree
 
-Every crate inherits `[workspace.package] version` from the root
-`Cargo.toml` (docs/versioning.md), and one `vX.Y.Z` tag releases them all.
+The version is the one line of the root `VERSION` (docs/versioning.md), and one
+`vX.Y.Z` tag releases every program. Cargo cannot read that file, so the root
+`Cargo.toml` repeats it in `[workspace.package] version`, which every crate
+inherits. A commit from before `VERSION` has it only there, and is read so.
 
 `--rolling` prints the `MAJOR.MINOR` prefix of main's rolling versions:
 the workspace major, and the workspace minor plus one. FlakeHub's rolling
@@ -16,8 +18,9 @@ of main always sorts above every `vX.Y.*` release cut from the same
 workspace version (workspace 0.2.x gives `0.3.<count>`), and above the
 `0.1.<count>` rolling versions published before this scheme.
 
-`--check` refuses (exit 1) any crate under `crates/` whose manifest sets
-its own `version` instead of `version.workspace = true`.
+`--check` refuses (exit 1) a `Cargo.toml` with another version, and any crate
+under `crates/` whose manifest sets its own `version` instead of
+`version.workspace = true`. Without them there is nothing to refuse.
 
 Stdlib only; tests in `scripts/test_release_resolve.py`.
 """
@@ -37,19 +40,39 @@ def section(text, name):
     return m.group(1) if m else None
 
 
+VERSION = re.compile(r'(?m)^(version\s*=\s*")([^"]+)("\s*(?:#.*)?)$')
+
+
 def workspace_version(root):
-    """The `[workspace.package] version`, or raise ValueError."""
-    text = (Path(root) / "Cargo.toml").read_text()
-    body = section(text, "workspace.package")
-    if body is None:
-        raise ValueError("Cargo.toml has no [workspace.package] table")
-    m = re.search(r'(?m)^version\s*=\s*"([^"]+)"\s*(?:#.*)?$', body)
-    if not m:
-        raise ValueError("[workspace.package] sets no version")
-    version = m.group(1)
+    """The version of the tree at `root`, or raise ValueError."""
+    file = Path(root) / "VERSION"
+    if file.exists():
+        return numbered(file.read_text().removesuffix("\n"))
+    return version_in((Path(root) / "Cargo.toml").read_text())
+
+
+def numbered(version):
     if not SEMVER.match(version):
         raise ValueError(f"workspace version {version!r} is not X.Y.Z")
     return version
+
+
+def version_in(text):
+    """The `[workspace.package] version` of a manifest's text."""
+    body = section(text, "workspace.package")
+    if body is None:
+        raise ValueError("Cargo.toml has no [workspace.package] table")
+    m = VERSION.search(body)
+    if not m:
+        raise ValueError("[workspace.package] sets no version")
+    return numbered(m.group(2))
+
+
+def with_version(text, version):
+    """The manifest's text with another version."""
+    version_in(text)
+    body = section(text, "workspace.package")
+    return text.replace(body, VERSION.sub(lambda m: m[1] + version + m[3], body, count=1), 1)
 
 
 def rolling_prefix(version):
@@ -58,9 +81,12 @@ def rolling_prefix(version):
     return f"{major}.{minor + 1}"
 
 
-def non_inheriting(root):
-    """Crate manifests under crates/*/ that set their own version."""
+def disagreeing(root):
+    """The Rust manifests that do not carry the tree's version."""
     bad = []
+    manifest = Path(root) / "Cargo.toml"
+    if manifest.exists() and version_in(manifest.read_text()) != workspace_version(root):
+        bad.append("Cargo.toml")
     for manifest in sorted((Path(root) / "crates").glob("*/Cargo.toml")):
         body = section(manifest.read_text(), "package") or ""
         if not re.search(r"(?m)^version\.workspace\s*=\s*true\s*(?:#.*)?$", body):
@@ -76,21 +102,21 @@ def main(argv=None):
     mode.add_argument("--rolling", action="store_true",
                       help="print the MAJOR.MINOR prefix of main's rolling versions")
     mode.add_argument("--check", action="store_true",
-                      help="fail when a crate does not inherit the workspace version")
+                      help="fail when a Rust manifest has another version")
     a = ap.parse_args(argv)
     try:
         version = workspace_version(a.root)
+        bad = disagreeing(a.root) if a.check else []
     except (OSError, ValueError) as e:
         print(f"workspace-version: {e}", file=sys.stderr)
         return 1
     if a.check:
-        bad = non_inheriting(a.root)
         if bad:
-            print("workspace-version: these crates set their own version; "
-                  "use `version.workspace = true` (docs/versioning.md): "
+            print(f"workspace-version: these do not carry VERSION's {version} "
+                  "(a crate says `version.workspace = true`; docs/versioning.md): "
                   + ", ".join(bad), file=sys.stderr)
             return 1
-        print(f"ok: every crate inherits {version}")
+        print(f"ok: {version} everywhere")
     elif a.rolling:
         print(rolling_prefix(version))
     else:

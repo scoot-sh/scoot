@@ -1,10 +1,10 @@
 /// What was made of the desktop files, for the next start: with many of them it is
 /// much quicker to ask whether a file changed than to read it.
 ///
-/// It is never stale. A file counts as unchanged only if its device, inode, size,
+/// It is not stale, but for what `Mark.old` says. A file counts as unchanged only if its device, inode, size,
 /// time and time of change are as they were; the last is the kernel's own, and
 /// nobody can set it back. One that changed just before it was read is not kept, for
-/// it could change once more within the same tick. Neither is one of which there is
+/// it could change once more within the same tick, see `Mark.settled`. Neither is one of which there is
 /// something to tell, nor one with a TryExec, which hangs on another file. The rest
 /// also hangs on this program, the language and the desktop, which `about` names.
 namespace scootlaunch.kept
@@ -14,9 +14,14 @@ pub const WORTH: u64 = 200
 pub const MOST: u64 = 8 << 20
 /// Some file systems know only every other second.
 pub const TICK_NS: i64 = 2_000_000_000
+/// The kernel's clock that the times of files are taken from.
+pub const STAMPS: i32 = 5
+/// The file systems of this machine that write down that clock as it is: ext4, Btrfs,
+/// XFS, tmpfs and F2FS. One over the network has a clock of its own.
+pub const EXACT: [u64; 5] = [0xef53, 0x9123683e, 0x58465342, 0x01021994, 0xf2f52010]
 /// How many files that went are passed over in search of one.
 priv const GONE: u64 = 64
-priv const MAGIC: str = "SLKEPT1\n"
+priv const MAGIC: str = "SLKEPT2\n"
 priv const HEAD: u64 = 16
 
 /// Which file, and which state of it.
@@ -25,8 +30,18 @@ pub struct Mark { pub dev: u64 = 0, pub inode: u64 = 0, pub size: u64 = 0, pub m
 
 pub fn Mark.of(s: std.sys.Stat) -> Mark { Mark { dev: s.dev, inode: s.inode, size: s.len, modified: s.modified.ns, changed: s.changed.ns } }
 
-/// Whether nothing can have changed it since without a new mark.
-pub fn Mark.settled(m: Mark, began: i64) -> bool { m.modified < began - TICK_NS && m.changed < began - TICK_NS }
+/// Whether nothing can change it any more without a new mark, if `STAMPS` said `began`
+/// before it was read. Where times are `exact` a later change has a later one, as soon as
+/// the clock went on. Whole seconds are not, whatever the file system: an old ext4 has
+/// only those.
+pub fn Mark.settled(m: Mark, began: i64, exact: bool) -> bool { m.old(began) || exact && m.changed % 1_000_000 != 0 && m.modified < began && m.changed < began }
+
+/// Two ways to overwrite a file in place, with as many bytes, can leave no other sign. A
+/// write sets the time before it copies, and a busy disk can hold it up between the two
+/// (7 to 32 ms were seen). What is stored through mmap has the time of the first store, and
+/// later ones no new time. So what is younger is read again once it is this old: until
+/// then the old text may show. A store through mmap later than that stays unseen.
+priv fn Mark.old(m: Mark, began: i64) -> bool { m.modified < began - TICK_NS && m.changed < began - TICK_NS }
 
 pub struct Kept {
     priv old: Vec<u8> = []
@@ -38,11 +53,13 @@ pub struct Kept {
     priv to: u64 = 0
     /// How many were made anew and are worth keeping.
     priv fresh: u64 = 0
+    /// What `STAMPS` said at this start.
+    priv began: i64 = 0
 }
 
 /// Starts from what was kept, if it is whole and about the same.
-pub fn Kept.of(move old: Vec<u8>, about: str) -> Kept {
-    let k = Kept {}
+pub fn Kept.of(move old: Vec<u8>, about: str, began: i64) -> Kept {
+    let k = Kept { began }
     k.new.push_str(MAGIC)
     k.new.push_u64_le(0)
     put(mut k.new, about)
@@ -52,6 +69,9 @@ pub fn Kept.of(move old: Vec<u8>, about: str) -> Kept {
     k.at = start
     k
 }
+
+/// Whether there is anything left that could be found.
+pub fn Kept.more(k: Kept) -> bool { k.at < k.old.len() }
 
 /// The entry made of the file at `path`, if it is as `mark` says. Files are asked
 /// for in the order they were kept in.
@@ -64,7 +84,8 @@ pub fn Kept.find(mut k: Kept, path: str, mark: Mark, id: str) -> Option<scootlau
         if r.same(k.old, path) {
             k.at = end
             let was = Mark { dev: r.long(k.old), inode: r.long(k.old), size: r.long(k.old), modified: r.long(k.old).cast_signed(), changed: r.long(k.old).cast_signed() }
-            if was != mark { return .None }
+            let read = r.long(k.old).cast_signed()
+            if was != mark || !was.old(read) && (k.began < read || was.old(k.began)) { return .None }
             let e = r.entry(k.old, id, path)
             if at != k.to { k.catch_up(); k.from = at }
             k.to = end
@@ -86,7 +107,7 @@ pub fn Kept.keep(mut k: Kept, mark: Mark, e: scootlaunch.entry.Entry) {
     let start = k.new.len()
     k.new.push_u32_le(0)
     put(mut k.new, e.path)
-    for v in [mark.dev, mark.inode, mark.size, mark.modified.cast_unsigned(), mark.changed.cast_unsigned()] { k.new.push_u64_le(v) }
+    for v in [mark.dev, mark.inode, mark.size, mark.modified.cast_unsigned(), mark.changed.cast_unsigned(), k.began.cast_unsigned()] { k.new.push_u64_le(v) }
     k.new.push_byte((if e.terminal { 1u8 } else { 0 }) | (if e.bus { 2u8 } else { 0 }) | (match e.hidden { .None => 0u8, .Some(.NoDisplay) => 4, .Some(.OnlyShowIn) => 8, .Some(.NotShowIn) => 12, .Some(.TryExec) => 16 }))
     put(mut k.new, e.name)
     put(mut k.new, e.generic)

@@ -63,7 +63,11 @@ priv fn lock_with(dir: str, checker: str, how: Host, ready: i32 = -1, whole: boo
         let host = fork { play(door, how, ended) }
         let (line, _) = secret.line.Line.secret()
         let options = scootlock.cli.Options { font: scootui.test_fonts.dejavu(), ready }
-        code = if whole { run(options, ["sh", "-c", checker.clone()]) } else { hold(options, ["sh", "-c", checker.clone()], secret.person.Person { login: "ada", name: "Ada Lovelace" }, move line) }
+        code = if whole { run(options, ["sh", "-c", checker.clone()]) } else {
+            let judge = scootlock.checker.Checker.new(["sh", "-c", checker.clone()])
+            let missing = judge.start()
+            hold(options, move judge, missing, secret.person.Person { login: "ada", name: "Ada Lovelace" }, move line)
+        }
         ended.store(true, .Release)
         seen = std.tasks.Task.join_ok(move host)
     }
@@ -129,6 +133,38 @@ test "it hides its memory before it does anything else" {
     }
 }
 
+test "the checker is on its way before anyone asks who this is, and gone when that is nobody" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("s") { dir =>
+            let judge = scootlock.checker.Checker.new(["sh", "-c", "echo > '${dir}/here'; printf R >&0; exec sleep 60"])
+            let came = false
+            let (missing, found) = both(mut judge, { =>
+                for _ in 0..1000 {
+                    if std.sys.Fs.exists("${dir}/here") ?? false { came = true; break }
+                    std.sys.Clock.sleep(std.time.millis(10))
+                }
+                Result.Ok(secret.person.Person { login: "ada", name: "Ada" })
+            })
+            assert came && missing == "" && found is .Ok(_) && judge.answers(10_000)
+            let (again, none) = both(mut judge, { => Result.Err("no account") })
+            assert again == "" && none is .Err(_) && judge.socket == -1
+        }?
+    }
+}
+
+test "nothing is started for a wrong --ready-fd, and a checker that is not there is told of" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, secret.person.Calls } {
+        let log = scootlock.said.listen(2)?
+        // The memory is hidden first, then this is looked at, and only then is anything started.
+        assert run(scootlock.cli.Options { ready: 1000 }, ["sleep", "60"]) == USAGE
+        let _ = scootkit.sys.Sys.prctl(4, 1, 0, 0, 0)?
+        assert std.sys.Fs.read_text("/proc/thread-self/children")?.trim() == ""
+        assert run(scootlock.cli.Options {}, ["/nowhere/at/all"]) == NOT_LOCKED
+        let _ = scootkit.sys.Sys.prctl(4, 1, 0, 0, 0)?
+        assert log.text()?.contains("cannot start the password checker: ")
+    }
+}
+
 test "without a checker that works it does not ask for the lock" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, secret.person.Calls, std.tasks.PoolTasks } {
         for judge in ["exit 0", "printf X >&0; exec cat > /dev/null"] {
@@ -157,3 +193,4 @@ test "a lock that another has, and a compositor that goes, are told apart and op
         }
     }
 }
+

@@ -425,10 +425,11 @@ fn Server.tick(mut s: Server) needs { Machine, std.Unsafe } {
     let alone = s.nested is .None
     s.world.filmed = if alone { .Some(scoot.pace.beat(now)) } else { .None }
     s.painter.shoot(mut s.world, mut s.shapes)
+    let covers = s.world.guard.state is .Closing
     let waits = s.show(now)
     let told = s.pace.sent(now, waits)
     // The time after drawing: it may have run over a beat.
-    if alone { s.pace.keep_time(now, std.sys.Clock.now()) }
+    if alone { s.pace.keep_time(now, std.sys.Clock.now(), covers) }
     if told && tells {
         s.world.flash = scoot.world.Flash { at: now }
         s.world.presented(millis(now))

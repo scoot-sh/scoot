@@ -616,7 +616,7 @@ let
   profileLockCustom = evalHomeCataloged { idle.command = "my-locker --now"; } { enable = true; };
   profileNoIdleOptions = evalHomeCataloged { idle = null; } { enable = true; };
   osProfile = evalNixosCataloged { } { enable = true; };
-  builtInPower = (builtins.fromTOML (builtins.readFile ../crates/scootbar/default-bar.toml)).power;
+  builtInPower = (builtins.fromTOML (builtins.readFile ../resources/default-bar.toml)).power;
   profileMargin0 = evalHomeCataloged { } {
     enable = true;
     settings.bar.margin = 0;

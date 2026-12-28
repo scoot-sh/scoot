@@ -200,8 +200,72 @@ if many &&
 >>>>
 
 <<<< scootlaunch/files.blood  # kept-too-soon
- && mark.settled(began)
+ && mark.settled(began, near.exact)
 ====
+>>>>
+
+<<<< scootlaunch/files.blood  # kept-any-disk
+is .Some(_) }
+====
+is .Some(_) || true }
+>>>>
+
+<<<< scoot/server.blood  # lock-beat-server
+let covers = s.world.guard.state is .Closing
+====
+let covers = false
+>>>>
+
+<<<< scoot/server.blood  # lock-beat-always
+let covers = s.world.guard.state is .Closing
+====
+let covers = true
+>>>>
+
+<<<< scoot/server.blood  # lock-beat-while-locked
+let covers = s.world.guard.state is .Closing
+====
+let covers = s.world.guard.is_shut()
+>>>>
+
+<<<< scoot/pace.blood  # lock-beat-pace
+let rested = !covers && from
+====
+let rested = from
+>>>>
+
+<<<< scootlaunch/files.blood  # kept-one-disk
+if n.dev == dev { return }
+====
+if n.dev != 0 { return }
+>>>>
+
+<<<< scootlaunch/kept.blood  # kept-fuse
+pub const EXACT: [u64; 5] = [0xef53,
+====
+pub const EXACT: [u64; 5] = [0x65735546,
+>>>>
+
+<<<< scootlaunch/kept.blood  # kept-whole-seconds
+m.changed % 1_000_000 != 0 && 
+====
+>>>>
+
+<<<< scootlaunch/kept.blood  # kept-same-tick
+m.modified < began && m.changed < began }
+====
+m.modified <= began && m.changed <= began }
+>>>>
+
+<<<< scootlaunch/kept.blood  # kept-young-for-good
+ || !was.old(read) && (k.began < read || was.old(k.began))
+====
+>>>>
+
+<<<< scootlaunch/kept.blood  # kept-clock-back
+(k.began < read || was.old(k.began))
+====
+was.old(k.began)
 >>>>
 
 <<<< scootlaunch/files.blood  # kept-about
@@ -222,9 +286,9 @@ changed: 0 }
 >>>>
 
 <<<< scootlaunch/kept.blood  # kept-mark
-if was != mark { return .None }
+if was != mark ||
 ====
-if was.size != mark.size { return .None }
+if was.size != mark.size ||
 >>>>
 
 <<<< scootlaunch/kept.blood  # kept-hash
@@ -569,6 +633,83 @@ next[7] - at[0] < 16 &&
 if at[0] < 0 || at[7] >= most {
 ====
 if at[0] < 0 || at[7] > most {
+>>>>
+
+<<<< scoot/blend.blood  # blend-larger-right
+fours(src, from + 1, half + 1)
+====
+fours(src, from + 1, half)
+>>>>
+
+<<<< scoot/blend.blood  # blend-larger-end
+from >= 0 && from + 8 <= most {
+====
+from >= 0 && from + 7 <= most {
+>>>>
+
+<<<< scoot/blend.blood  # blend-larger-step
+if step <= 65536 && from
+====
+if step <= 98304 && from
+>>>>
+
+<<<< scoot/blend.blood  # bare-kept
+if known && two == last && (std
+====
+if known && (std
+>>>>
+
+<<<< scoot/blend.blood  # bare-kept-end
+^ two) | (std.bytes.load_u64_le(a, 24) ^ two) == 0
+        if known {
+====
+^ two) == 0
+        if known {
+>>>>
+
+<<<< scoot/blend.blood  # bare-clear
+else if bare { std.simd.u8x32.store(over8(s, under), mut dst, i) } else if c != 0
+====
+else if c != 0
+>>>>
+
+<<<< scoot/wear.blood  # bare-part
+p.flat is .None && p.seen.covers(r)
+====
+p.flat is .None && !p.seen.both(r).is_empty()
+>>>>
+
+<<<< scoot/wear.blood  # bare-flat
+p.flat is .None && p.seen.covers(r)
+====
+p.seen.covers(r)
+>>>>
+
+<<<< scoot/paint.blood  # bare-corners
+        if k > 0 {
+            for rows
+====
+        if k > 99 {
+            for rows
+>>>>
+
+<<<< scoot/paint.blood  # bare-low-corners
+y0: std.num.max(r.y0, c.y1 - k), ..r }] {
+====
+y0: std.num.max(r.y0, c.y1), ..r }] {
+>>>>
+
+<<<< scoot/paint.blood  # bare-second
+if on_ground == .Some(i) { .Some
+====
+if on_ground is .Some(_) { .Some
+>>>>
+
+<<<< scoot/paint.blood  # bare-stays
+        p.bare = .None
+        if told
+====
+        if told
 >>>>
 
 <<<< scoot/blend.blood  # blend-back

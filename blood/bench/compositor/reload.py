@@ -11,11 +11,12 @@ asks 15 times for each case on a connection that is there; the median is that ro
 are the medians over the rounds, the best, and in how many rounds each was sooner than the first,
 with a sign test. The answers must name the same settings, or the run fails."""
 import json, math, os, random, shutil, signal, socket, statistics, subprocess, sys, tempfile, time
-sys.path.append(os.path.dirname(os.path.abspath(__file__)) + "/.."); import stopped
+sys.path.append(os.path.dirname(os.path.abspath(__file__)) + "/.."); import shipped, stopped
 if len(sys.argv) < 3 or not sys.argv[1].isdigit(): sys.exit(__doc__)
 ROUNDS = int(sys.argv[1]); WHO = {a.split("=", 1)[0]: os.path.realpath(a.split("=", 1)[1]) for a in sys.argv[2:]}
 for path in WHO.values():
     if not os.access(path, os.X_OK): sys.exit(f"no program: {path}")
+shipped.start(WHO)
 CASES = ("the same", "a gap", "a look")
 WANT = {"the same": [], "a gap": ["layout.gap"], "a look": ["appearance.background_color", "appearance.focus_ring_active_color"]}
 TIMES = 15
