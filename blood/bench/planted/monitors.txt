@@ -86,3 +86,41 @@ if false {
 ====
 
 >>>>
+
+# Which of two panels on two monitors has the keyboard.
+
+<<<< scoot/layer.blood  # the pointer alone takes the keys to a panel of another monitor
+    if w.layer_at(w.seat.insists) is .Some(i)
+====
+    if false && w.layer_at(w.seat.insists) is .Some(i)
+>>>>
+
+<<<< scoot/layer.blood  # a panel that opens where the pointer is does not get the keyboard
+ && !came_up(w, w.outputs[here].id)
+====
+
+>>>>
+
+<<<< scoot/layer.blood  # a panel that has been there for long counts as new
+ && !w.layers[i].insisted
+====
+
+>>>>
+
+<<<< scoot/seat.blood  # a press on the panel of another monitor gives it no keys
+; w.prefer_layer(i)
+====
+
+>>>>
+
+<<<< scoot/stack.blood  # nobody remembers which panel has the keyboard
+        w.note_insisting()
+====
+
+>>>>
+
+<<<< scoot/outrank.blood  # a press on another panel leaves the launcher open
+ || w.layers[i].id == on ||
+====
+ || on != 0 ||
+>>>>

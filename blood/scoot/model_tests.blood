@@ -21,6 +21,7 @@ struct Play {
     shut: bool = false
     /// Whether clients say all that they changed.
     honest: bool = false
+    holder: Holder = Holder {}
 }
 
 /// How often clients break the rules; `Far` keeps them, with numbers as large as
@@ -592,6 +593,7 @@ priv fn calm(mut p: Play) -> str {
     for g in p.guests { let wrong = misinformed(p.w, g); if !wrong.is_empty() { return wrong } }
     why = unreckoned(p.w, p.guests)
     if !why.is_empty() { return why }
+    if p.holder.lost(p.w) { return "a panel lost the keyboard for nothing" }
     why = undrawable(mut p.w, mut p.art)
     if !why.is_empty() { return why }
     // Settled is settled: nothing more is said.
@@ -658,6 +660,7 @@ fn walk(mut t: std.Tape, m: Manners, steps: u64) -> str {
         // Odd numbers end most clients, so there are fewer of them where the odd
         // ones are the rule, for some to come to something.
         if m is .Far && what < 3 { enlarge(mut p, k, mut t) } else if what < 3 || m is .Far && what < 7 && t.pick(5) != 0 { usual(mut p, k, mut t) } else if what < 7 { let _ = anything(mut p, k, mut t, m) } else { outside(mut p, mut t) }
+        p.holder.watch(p.w)
         let why = judged(mut p)
         if why.is_empty() && t.pick(3) == 0 { why = calm(mut p) }
         if !why.is_empty() { return "step ${i}, kind ${what}: ${why}" }

@@ -36,6 +36,9 @@ pub struct Seat {
     pub mods: [u32; 4] = [0; 4]
     /// The layer surface that was clicked and may have the keyboard for it.
     pub clicked: u64 = 0
+    /// The layer surface that has the keyboard because it wants it always; see
+    /// `World.exclusive_layer`.
+    insists: u64 = 0
     pub cursor: Cursor = ARROW
     /// The serial the pointer came in with.
     pub entered: u32 = 0
@@ -457,7 +460,7 @@ priv fn click(mut w: World) {
     if hit is .Some(h) {
         // A menu of an X client's leaves the keyboard where it is.
         if h.shell == 0 { return }
-        if h.on_layer { if w.layer_at(h.shell) is .Some(i) && w.layers[i].now.keyboard != 0 { w.seat.clicked = h.shell } } else {
+        if h.on_layer { if w.layer_at(h.shell) is .Some(i) && w.layers[i].now.keyboard != 0 { w.seat.clicked = h.shell; w.prefer_layer(i) } } else {
             w.seat.clicked = 0
             let _ = w.layout.handle_event(.FocusObserved(scoot_core.WindowId { n: h.shell }))
             w.relayout = true

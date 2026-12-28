@@ -30,6 +30,8 @@ pub struct Layer {
     pub place: Rect = Rect {}
     /// A press beside it closes it.
     pub fleeting: bool = false
+    /// It wanted the keyboard always when that was last given out.
+    insisted: bool = false
 }
 
 pub const MAX_LAYERS: u64 = 64
@@ -231,11 +233,40 @@ priv fn configure_layer(mut w: World, i: u64, size: Extent) {
 }
 
 /// The layer surface that has the keyboard whatever else happens: the
-/// topmost that wants it always, on the pointer's output before any other.
-/// Under a fullscreen window only the overlay counts, since only it is seen.
+/// topmost that wants it always, on the output where one has it already. The
+/// pointer's output is first when none has, or when one has just come up
+/// there: the pointer alone, pushed over an edge while somebody types, takes
+/// the keys nowhere.
 pub fn World.exclusive_layer(w: World) -> Option<u64> {
+    let here = w.here()
+    if w.layer_at(w.seat.insists) is .Some(i) && insists(w, i) && !came_up(w, w.outputs[here].id) && w.output_at(w.layers[i].output) is .Some(o) { return exclusive_from(w, o) }
+    exclusive_from(w, here)
+}
+
+/// Remembers who has the keyboard for wanting it always, and who wants that.
+fn World.note_insisting(mut w: World) {
+    w.seat.insists = if w.exclusive_layer() is .Some(i) { w.layers[i].id } else { 0 }
+    for i in 0..w.layers.len() { w.layers[i].insisted = insists(w, i) }
+}
+
+/// The user pressed on layer surface `i`: if it wants the keyboard always, it
+/// goes before those of other outputs.
+fn World.prefer_layer(mut w: World, i: u64) { if insists(w, i) { w.seat.insists = w.layers[i].id } }
+
+priv fn came_up(w: World, output: u64) -> bool {
+    for i in 0..w.layers.len() { if w.layers[i].output == output && !w.layers[i].insisted && insists(w, i) { return true } }
+    false
+}
+
+/// Whether it wants the keyboard always, and may. Under a fullscreen window
+/// only the overlay does, since only it is seen.
+fn insists(w: World, i: u64) -> bool {
+    let l = w.layers[i].now
+    w.layers[i].phase is .Shown && l.keyboard == 1 && (l.level == 3 || l.level == 2 && !w.is_filled(w.layers[i].output))
+}
+
+priv fn exclusive_from(w: World, first: u64) -> Option<u64> {
     if !w.layers.any({ l => l.phase is .Shown && l.now.keyboard == 1 }) { return .None }
-    let first = w.here()
     if exclusive_on(w, first) is .Some(i) { return .Some(i) }
     for o in 0..w.outputs.len() { if o != first && exclusive_on(w, o) is .Some(i) { return .Some(i) } }
     .None
@@ -243,15 +274,12 @@ pub fn World.exclusive_layer(w: World) -> Option<u64> {
 
 priv fn exclusive_on(w: World, o: u64) -> Option<u64> {
     let id = w.outputs[o].id
-    let lowest: u32 = if w.is_filled(id) { 3 } else { 2 }
-    let level: u32 = 3
-    while level >= lowest {
+    for level in [3u32, 2] {
         let i = w.layers.len()
         while i > 0 {
             i -= 1
-            if w.layers[i].output == id && w.layers[i].phase is .Shown && w.layers[i].now.level == level && w.layers[i].now.keyboard == 1 { return .Some(i) }
+            if w.layers[i].output == id && w.layers[i].now.level == level && insists(w, i) { return .Some(i) }
         }
-        level -= 1
     }
     .None
 }

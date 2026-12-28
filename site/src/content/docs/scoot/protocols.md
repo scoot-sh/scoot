@@ -484,10 +484,11 @@ fuzzel                    # a launcher, on the overlay layer
 - A bar reserves the edge of the output it is on, and no other's.
 - A surface that names an output appears there; one that names none appears
   on the output under the pointer.
-- Keyboard focus follows the output under the pointer: an `exclusive`
-  launcher mapped there takes the keyboard. With `exclusive` surfaces on two
-  screens, the pointer's screen wins, and either still outranks every
-  window.
+- An `exclusive` launcher that opens on the output under the pointer takes
+  the keyboard, also from one on another output. After that the pointer alone
+  moves it nowhere: with `exclusive` surfaces on two screens, the one you type
+  in keeps the keyboard until it goes or you press on the other. Either
+  outranks every window.
 
 ### Keyboard focus
 

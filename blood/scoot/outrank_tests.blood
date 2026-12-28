@@ -177,3 +177,63 @@ test "a menu is a window's or a panel's" {
     let _ = f.menu_on(l)
     assert f.go() == "" && f.w.menu() is .Some(p) && f.w.window_above(p) == 0
 }
+
+/// The surface that has the keyboard, to its client.
+priv fn has_keys(e: Stage) -> u32 { if e.w.has_id(e.w.seat.keyboard) { e.w.clients[e.g.c].surfaces[e.w.seat.keyboard.surface].id } else { 0 } }
+
+/// Another output at the right, with a panel on it that always wants the
+/// keyboard, and then one at the left that has it: both.
+priv fn Stage.two_panels(mut e: Stage, name: [u8]) -> ((u32, u32), (u32, u32)) {
+    let _ = e.w.add_output("right", 200, 100, WHOLE, .None)
+    assert e.go() == ""
+    e.w.point(1, 550.0, 50.0)
+    let right = e.panel(3, 20, 0, 1, name)
+    assert e.go() == "" && has_keys(e) == right.0
+    e.w.point(2, 100.0, 200.0)
+    let left = e.panel(3, 20, 0, 1, b"prompt")
+    assert e.go() == "" && has_keys(e) == left.0
+    (left, right)
+}
+
+test "of two panels on two outputs the one with the keyboard keeps it wherever the pointer goes" {
+    let e = up()
+    let (left, right) = e.two_panels(b"other")
+    // The mouse is pushed over the edge, and then some program opens a window.
+    e.w.point(3, 550.0, 50.0)
+    assert e.go() == "" && unsettled(e.w) == "" && has_keys(e) == left.0
+    let (s, x, _) = e.g.open(mut e.w)
+    e.g.show(mut e.w, s, x, SMALL)
+    assert e.go() == "" && unsettled(e.w) == "" && has_keys(e) == left.0
+    // A bar where the pointer is asks for nothing.
+    let _ = e.panel(2, 10, 10, 2, b"bar")
+    assert e.go() == "" && has_keys(e) == left.0
+    // With it gone the other has them.
+    scoot.ask.zwlr_layer_surface_v1_destroy(mut e.g.out, left.1)
+    assert e.go() == "" && unsettled(e.w) == "" && has_keys(e) == right.0
+}
+
+test "a panel that comes up where the pointer is has the keyboard before one of another output" {
+    let e = up()
+    let (left, _) = e.two_panels(b"other")
+    e.w.point(3, 550.0, 50.0)
+    let (new, l) = e.panel(3, 20, 0, 1, b"new")
+    assert e.go() == "" && unsettled(e.w) == "" && has_keys(e) == new
+    // It keeps it as well when the pointer goes back.
+    e.w.point(4, 100.0, 200.0)
+    e.w.moved = true
+    assert e.go() == "" && has_keys(e) == new
+    scoot.ask.zwlr_layer_surface_v1_destroy(mut e.g.out, l)
+    assert e.go() == "" && unsettled(e.w) == "" && has_keys(e) == left.0
+}
+
+test "a press on a panel of another output gives it the keyboard, one beside it closes a launcher there" {
+    let e = up()
+    let (left, right) = e.two_panels(b"scootlaunch")
+    assert e.press_at(550.0, 80.0) == "" && has_keys(e) == left.0 && e.g.times(right.1, 1) == 1
+    assert e.press_at(450.0, 10.0) == "" && has_keys(e) == right.0 && e.g.times(right.1, 1) == 0
+    e.w.point(9, 100.0, 200.0)
+    e.w.moved = true
+    assert e.go() == "" && unsettled(e.w) == "" && has_keys(e) == right.0
+    // A press on the other is one beside the launcher.
+    assert e.press_at(50.0, 10.0) == "" && has_keys(e) == left.0 && e.g.times(right.1, 1) == 1
+}
