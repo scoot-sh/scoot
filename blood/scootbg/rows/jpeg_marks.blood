@@ -121,7 +121,7 @@ priv fn Told.codes(mut t: Told, s: [u8]) fails { Broken } {
         if many > 256 || at + many > s.len() { fail Broken {} }
         c.symbols = s[at..at + many].to_vec()
         if !others && c.symbols.any({ x => x > 15 }) { fail Broken {} }
-        built(mut c, others)?
+        // It is made ready when a stretch asks for it: a file has room for millions of them.
         at += many
         if others { t.ac[which] = c } else { t.dc[which] = c }
     }

@@ -12,7 +12,7 @@ touches your session, or asks this machine's PAM.
 | notifications | `notify/` | `notify.sh`, `notify-center.sh`, `notify-look.sh` |
 | the launcher, icons | `launch/` | `launch.py` (what it finds), `launch-panel.py` (pictures), `launch-ends.py`, `svg-icons.py` |
 | the lock, the login screen | `lock/` | `lock-parity.sh`, `lock-faults.sh`, `lock-nested.sh` (in a compositor that is a window), `greet-parity.sh`, `greet-session.sh` |
-| the wallpaper | `wallpaper/` | `bg-daemon.sh` with a `.steps` file, `bg-cli.pl`, `bg-pictures.sh`, `bg-copies.sh` (what both keep on the disk), `bg-ways.sh` |
+| the wallpaper | `wallpaper/` | `bg-daemon.sh` with a `.steps` file, `bg-cli.pl`, `bg-pictures.sh`, `bg-kinds.py` (each kind of picture there is, timed beside Rust), `bg-copies.sh` (what both keep on the disk), `bg-ways.sh` |
 | looks | `look/` | `look-ctl.pl`, `look.sh`, `wear-live.sh`, `terminals.py` (the signals for helix and btop) |
 | `scoot msg`, `scoot-ipc` | `ctl/` | `cli.pl`, `live.pl` (with `--at`, from a Mac), `stuck.py` (a compositor that hangs or goes), `codec.sh` |
 | packages, versions, the order of functions | `package/` | `package.sh`, `version.sh`, `distro.sh`, `order.py`, on a Mac `order-mac.py` |

@@ -40,6 +40,9 @@ pub struct Unpack {
     priv far: Vec<u32>
     /// What the next bits say at once, where that is short: see `steps_of`.
     priv steps: Vec<u64>
+    /// How many more symbols of a piece are read one by one. Few pieces are that short, but a file may
+    /// be made of millions that are, and steps for each take longer than all else.
+    priv slow: u32 = 0
     /// Whether nearly all of it is bytes that take few bits.
     priv dense: bool = false
     /// Whether what it says is often more than a step holds.
@@ -166,10 +169,15 @@ priv fn Unpack.head(mut u: Unpack, d: [u8]) fails { Broken } {
         }
     }
     if long[256] == 0 || !table_of(long[0..lits], LIT_BITS, lit_entry, mut u.lit.view_of_mut()) || !table_of(long[lits..lits + fars], FAR_BITS, far_entry, mut u.far.view_of_mut()) { fail Broken {} }
-    u.loose = steps_of(u.lit, u.far, mut u.steps.view_of_mut()) < LOOSE
     u.dense = is_dense(long[0..lits])
-    if u.dense { fill_steps(u.lit, mut u.steps.view_of_mut()) }
+    u.slow = 32
     u.doing = .Coded
+}
+
+/// Looks up what the next bits say at once.
+priv fn Unpack.make_steps(mut u: Unpack) {
+    u.loose = steps_of(u.lit, u.far, mut u.steps.view_of_mut()) < LOOSE
+    if u.dense { fill_steps(u.lit, mut u.steps.view_of_mut()) }
 }
 
 priv fn lit_entry(s: u32) -> u32 {
@@ -454,9 +462,14 @@ priv fn Unpack.decode(mut u: Unpack, d: [u8]) fails { Broken } {
     let room = out.len() - PAST
     let steps = u.steps.view_of()
     let ended = false
+    let slow = u.slow > 0
     while made < room {
+        if slow {
+            if u.slow == 0 { break }
+            u.slow -= 1
+        }
         let now = Running { bits, have, at, made }
-        let r = if u.dense { by_dense_steps(d, u.end, steps, mut out, u.begin, now) } else if u.loose { by_codes(d, u.end, Tables { steps, lit: u.lit, far: u.far }, mut out, u.begin, now) } else { by_steps(d, u.end, steps, mut out, u.begin, now) }
+        let r = if slow { now } else if u.dense { by_dense_steps(d, u.end, steps, mut out, u.begin, now) } else if u.loose { by_codes(d, u.end, Tables { steps, lit: u.lit, far: u.far }, mut out, u.begin, now) } else { by_steps(d, u.end, steps, mut out, u.begin, now) }
         if r.bad { fail Broken {} }
         bits = r.bits
         have = r.have
@@ -517,7 +530,7 @@ priv fn Unpack.decode(mut u: Unpack, d: [u8]) fails { Broken } {
     u.at = at
     u.made = made
     u.out = move whole
-    if ended { u.doing = .Heading }
+    if ended { u.doing = .Heading } else if slow && u.slow == 0 { u.make_steps() }
 }
 
 /// For each distance below 16, where each of 16 bytes comes from.
