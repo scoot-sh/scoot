@@ -45,14 +45,20 @@ def link(name, told=True):
     return scene
 
 
+def zone(room, disk, program):
+    """The clock then shows UTC's time, which is no reason to say anything."""
+    os.mkdir(room.dir + "/home")
+    return lock(room, disk, program, room.dir + "/home", "looked-up", told=False, TZ=":" + room.dir + "/disk/looked-up")
+
+
 def whole(room, disk, program):
     return lock(room, disk, program, room.dir + "/disk/looked-up", "looked-up")
 
 
-def lock(room, disk, program, home, kind, told=True):
+def lock(room, disk, program, home, kind, told=True, **more):
     """How long until the field is there. `told`: it has to say what is not there."""
     env = {k: v for k, v in room.env.items() if not k.startswith("XDG_") or k == "XDG_RUNTIME_DIR"}
-    env.update(HOME=home, LANG="en_US.UTF-8")
+    env.update(HOME=home, LANG="en_US.UTF-8", **more)
     os.mkdir(room.dir + "/bin")
     shutil.copy(program, room.dir + "/bin/scootlock")
     with open(room.dir + "/bin/scootlock-check", "w") as f:
@@ -87,7 +93,7 @@ def lock(room, disk, program, home, kind, told=True):
         locker.kill()
 
 
-SCENES = [("a lock, with dead keys of the user's own that cannot be looked up", dead_keys("looked-up")), ("the same with ones that cannot be read", dead_keys("read")), ("a lock, with the look there", link(".local/state/scoot")), ("a lock, with the fonts there", link(".local/share/fonts", told=False)), ("a lock, with the whole home there", whole)]
+SCENES = [("a lock, with dead keys of the user's own that cannot be looked up", dead_keys("looked-up")), ("the same with ones that cannot be read", dead_keys("read")), ("a lock, with the look there", link(".local/state/scoot")), ("a lock, with the fonts there", link(".local/share/fonts", told=False)), ("a lock, with the whole home there", whole), ("a lock, with the time zone there", zone)]
 
 
 def main():

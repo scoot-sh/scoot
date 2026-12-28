@@ -6,9 +6,10 @@ clock: from the question until the whole answer is there. A refusal ("try again"
 asked again, which is part of the wait. SAVE keeps the rounds. Sign test on the pairs."""
 import base64, json, math, os, shutil, socket, statistics, struct, subprocess, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-import stopped
+import shipped, stopped
 if len(sys.argv) < 4: sys.exit(__doc__)
 WHO = {"rust": os.path.realpath(sys.argv[1]), "blood": os.path.realpath(sys.argv[2])}; ROUNDS = int(sys.argv[3]); SHOTS = int((sys.argv + ["200"])[4])
+shipped.start(WHO)
 SIZES = ((1920, 1080), (3840, 2160)); SAVE = os.environ.get("SAVE"); stopped.on_term()
 
 

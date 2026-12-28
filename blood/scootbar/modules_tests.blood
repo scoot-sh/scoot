@@ -34,6 +34,7 @@ test "the clock's timer wakes the bar while any output has a clock, and is not s
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
         let near = scootkit.reach.new()
         let m = Modules.new(std.os.into_raw(scootkit.sys.timer()?))
+        m.home.by.asks = []
         let none = scootbar.config.parse(b"left = ['looks']\n")?
         for with in ["left = ['clock']\n", "left = ['looks']\n[output.B]\nright = ['clock']\n"] {
             m.reopen(none, mut near)
@@ -141,3 +142,38 @@ test "a command that runs on after a reload keeps its place beside what was said
         m.close()
     }
 }
+
+test "the clock goes by UTC while the zone's disk does not answer, and by the zone once it does" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { std.r#test.with_temp_dir("bar") { dir =>
+        scootui.pretend.set_zone("${dir}/zone", 19_800)?
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TZ", ":${dir}/zone")?) } {
+            let near = scootkit.reach.new()
+            let m = Modules.new(-1)
+            m.home.by.asks = scootui.pretend.late_reader()
+            let c = scootbar.config.parse(b"left = ['clock']\n[clock]\nformat = '%z'\n")?
+            m.open(c, mut near)
+            m.await_zone(50, c)
+            m.tick(c)
+            assert m.views[scootbar.module.Module.Clock.row()].text == b"+0000"
+            // Neither a reload nor the next minute asks another one, or waits for this.
+            let one = m.home.by.fd()
+            m.reopen(c, mut near)
+            m.hear(.Clock, 0, c)
+            m.hear(.Zone, 0, c)
+            assert m.home.by.fd() == one && one >= 0
+            std.sys.Fs.write("${dir}/zone.go", b"")?
+            assert has_gone_off(one)
+            m.news = scootbar.module.Set.none()
+            let waits: scootkit.turn.Turn<Source> = scootkit.turn.Turn.new()
+            while m.home.by.fd() >= 0 {
+                m.listen(mut waits)
+                waits.wait(std.sys.Clock.now())
+                while waits.next() is .Some((who, how)) { if who is .Module(part) { m.hear(part, how, c) } }
+                waits.clear()
+            }
+            assert m.news.has(.Clock) && m.views[scootbar.module.Module.Clock.row()].text == b"+0530"
+            m.close()
+        }
+    }? }
+}
+

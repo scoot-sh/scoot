@@ -4,7 +4,7 @@ namespace greet
 
 /// What the loop waits for.
 @derive(Copy, Eq)
-enum Source { Wire, Greetd, Clock, Repeat, Rules, Paint, Hint, Alive, Ready, Bus(dbus.Part), Errand, Ears(dbus.Part) }
+enum Source { Wire, Greetd, Clock, Repeat, Rules, Paint, Hint, Alive, Ready, Bus(dbus.Part), Errand, Ears(dbus.Part), Zone }
 
 /// One output's window and the two parts of it that change.
 struct View {
@@ -35,8 +35,7 @@ struct Greeter {
     kit: scootui.draw.screen.Kit
     clock: scootui.draw.clock.Clock
     cycle: scootui.draw.clock.Cycle
-    /// The zone of this machine. Once a minute it is asked whether it is another by now, at
-    /// the cost of one system call.
+    /// The zone of this machine. Once a minute it is asked whether it is another by now.
     home: zone.Zone
     clock_timer: i32 = -1
     walls: Vec<Wall> = []
@@ -118,7 +117,7 @@ fn made(config: str, path: str, alive: i32, socket: i32, guarded: bool) -> Greet
 }
 
 /// The screen as it begins: nobody was asked yet, and no window is there.
-fn Greeter.new(move settings: Settings, look: scootui.draw.look.Look, move roster: Roster, move shell: scootui.shell.Shell, move hidden: secret.line.Line, path: str) -> Greeter needs { std.sys.Env, std.sys.Fs } {
+fn Greeter.new(move settings: Settings, look: scootui.draw.look.Look, move roster: Roster, move shell: scootui.shell.Shell, move hidden: secret.line.Line, path: str) -> Greeter needs { std.sys.Env } {
     let flow = Flow.new(move hidden)
     if roster.plan.offer is .Nothing(why) { flow.close(why) } else if roster.first != "" { flow.start_with(roster.first) }
     let (powers, trim) = (Powers.new(settings), Trim.of(roster))
@@ -128,7 +127,7 @@ fn Greeter.new(move settings: Settings, look: scootui.draw.look.Look, move roste
         kit: scootui.draw.screen.Kit.new(look, scootui.draw.text.Text.none(), "", ""),
         clock: scootui.draw.clock.Clock.new(),
         cycle: scootui.draw.clock.Cycle.of(scootui.keyboard.locale_of("LC_TIME")),
-        home: zone.Zone.open(),
+        home: zone.Zone.here(),
         switch: switch_keys(std.os.env("XKB_DEFAULT_OPTIONS") ?? ""),
     }
     g.kit.says = scootui.draw.bound.LONG
@@ -141,6 +140,7 @@ fn Greeter.close(mut g: Greeter) needs { std.sys.Env, std.sys.Fs, std.os.Libc, s
     g.powers.close()
     g.reader.stop()
     g.hears.close()
+    g.home.close()
     g.flow.empty()
     g.flow.hidden.clear()
     g.shell.keyboard.close()
@@ -203,6 +203,8 @@ priv fn Greeter.run(mut g: Greeter, mut answer: Answer) -> u8 needs { std.sys.Cl
 const UNREACHED: str = "its disk does not answer"
 
 priv fn Greeter.furnish(mut g: Greeter) needs { scootui.keyboard.Xkb, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    // It says so while the rest is read.
+    g.home.ask()
     let reach = scootkit.reach.new()
     if g.shell.keyboard.heed_own(mut reach) { warn("XCompose: ${UNREACHED}; dead keys are the system's") }
     try {
@@ -218,7 +220,7 @@ priv fn Greeter.furnish(mut g: Greeter) needs { scootui.keyboard.Xkb, std.sys.Cl
         g.face = .Some(a)
     }
     try { g.clock_timer = std.os.into_raw(scootkit.sys.timer()?) } catch { std.os.Errno { .. } => warn("no clock timer: the time stands still") }
-    g.read_clock()
+    g.tick()
 }
 
 priv fn Greeter.font_trouble(mut g: Greeter, note: str) needs { std.os.Libc, std.sys.Env, std.sys.Fs } {
@@ -226,10 +228,15 @@ priv fn Greeter.font_trouble(mut g: Greeter, note: str) needs { std.os.Libc, std
     if g.trouble == "" { g.trouble = troubled("font: ${note}") }
 }
 
+priv fn Greeter.tick(mut g: Greeter) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    g.home.ask()
+    let _ = g.home.heard()
+    g.read_clock()
+}
+
 /// Reads the clock and has the timer go off with the next minute, or when the
 /// clock is set.
-priv fn Greeter.read_clock(mut g: Greeter) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
-    let _ = g.home.refresh()
+priv fn Greeter.read_clock(mut g: Greeter) needs { std.sys.Clock, scootkit.sys.Sys } {
     let (local, next) = scootui.draw.clock.Local.read({ t => g.home.at(t).offset_secs.to_i64() })
     scootkit.sys.arm(g.clock_timer, next) ?? ()
     if g.clock.set(local, g.cycle) { for v in mut g.covers { v.on.owes.clock = true } }
@@ -241,7 +248,7 @@ fn Greeter.rings(mut g: Greeter, set: bool) needs { std.sys.Clock, std.sys.Env, 
         g.flow.slept()
         g.recard()
     }
-    g.read_clock()
+    g.tick()
 }
 
 /// Now, in the milliseconds of `Flow` and `Controls`.
@@ -279,6 +286,7 @@ fn Greeter.before(mut g: Greeter) needs { std.sys.Clock, std.sys.Env, std.sys.Fs
     g.turn.on(g.shell.wire.socket, scootkit.turn.IN, .Wire)
     g.turn.on(g.greetd, scootkit.turn.IN, .Greetd)
     g.turn.on(g.clock_timer, scootkit.turn.IN, .Clock)
+    g.turn.on(g.home.by.fd(), scootkit.turn.IN, .Zone)
     if g.powers.link.len() > 0 { for (fd, events, part) in g.powers.link[0].sources() { g.turn.on(fd, events, .Bus(part)) } }
     if g.hears.way.len() > 0 { for (fd, events, part) in g.hears.way[0].link.sources() { g.turn.on(fd, events, .Ears(part)) } }
     for i: u64 in 0..3 { g.turn.on(g.powers.errand(i), scootkit.turn.IN, .Errand) }
@@ -304,6 +312,7 @@ fn Greeter.after(mut g: Greeter, mut answer: Answer) needs { std.sys.Clock, std.
                 g.powers_changed()
             }
             .Ears(part) => g.hears.ready(part)
+            .Zone => if g.home.heard() { g.read_clock() }
             .Repeat | .Rules | .Paint | .Hint | .Alive | .Ready => {}
         }
     }
@@ -322,7 +331,7 @@ fn Greeter.after(mut g: Greeter, mut answer: Answer) needs { std.sys.Clock, std.
             }
             .Hint => g.recard()
             .Alive => g.sign()
-            .Paint | .Wire | .Greetd | .Clock | .Ready | .Bus(_) | .Errand | .Ears(_) => {}
+            .Paint | .Wire | .Greetd | .Clock | .Ready | .Bus(_) | .Errand | .Ears(_) | .Zone => {}
         }
     }
 }

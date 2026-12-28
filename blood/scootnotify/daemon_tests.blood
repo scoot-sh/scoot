@@ -651,12 +651,13 @@ test "files on a disk that does not answer are wanted later, and not waited for"
     }
 }
 
-test "another zone counts from the next turn on, and is looked for once a second at the most" {
+test "another zone counts from the next turn on, and is asked for once in ten seconds at the most" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
             provide { std.sys.Env.Overlay(short(dir)?) } {
                 scootui.pretend.set_zone("${dir}/zone", 0)?
-                let home = std.sync.Shared.new_mutex<zone.Zone>(provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TZ", ":${dir}/zone")?) } { zone.Zone.open() })
+                let home = std.sync.Shared.new_mutex<zone.Zone>(provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TZ", ":${dir}/zone")?) } { zone.Zone.here() })
+                std.sync.Shared.with_mutex<zone.Zone, ()>(home, { mut z => z.by.asks = [] })
                 defer std.sync.Shared.release_mutex(move home)
                 provide { std.sys.Clock.Test, Zone.Here(home) } {
                     dawn()
@@ -674,13 +675,34 @@ test "another zone counts from the next turn on, and is looked for once a second
                     }
                     scootui.pretend.set_zone("${dir}/zone", 1800)?
                     // Half an hour ahead: what is by the wall comes that much sooner, also for who asks first.
-                    later(1100)
+                    later(10_100)
                     assert r.ask("\"dnd\"")?.contains("\"until\":${(before - 1800) * 1000}")
                     assert r.h.s.quiet.wake == .Some(before - 1800)
                     assert before > 1800 && looks <= 1
+                    // On a disk that does not answer it is waited for by nobody.
+                    scootui.pretend.set_zone("${dir}/zone", 3600)?
+                    std.sync.Shared.with_mutex<zone.Zone, ()>(home, { mut z => z.by.asks = scootui.pretend.late_reader() })
+                    later(10_100)
+                    assert r.ask("\"dnd\"")?.contains("\"until\":${(before - 1800) * 1000}") && Zone.fd() >= 0
+                    std.sys.Fs.write("${dir}/zone.go", b"")?
+                    let fds = std.os.poll_batch(Zone.fd(), 1)
+                    let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 20_000)?
+                    // It wakes the loop, which else would sleep on.
+                    let (turn, woke): (scootkit.turn.Turn<Who>, bool) = (scootkit.turn.Turn.new(), false)
+                    r.h.expect(mut turn)
+                    turn.wake(.Hurry, 0)
+                    turn.wait(std.sys.Clock.now())
+                    while turn.next() is .Some((who, _)) { woke = woke || who == .Zone }
+                    assert woke
+                    while Zone.fd() >= 0 {
+                        let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 20_000)?
+                        r.pass(16)?
+                    }
+                    assert r.h.s.quiet.wake == .Some(before - 3600)
                     r.close()
                 }
             }
         }?
     }
 }
+

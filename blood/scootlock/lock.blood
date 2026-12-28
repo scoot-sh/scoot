@@ -14,7 +14,7 @@ pub const LEFT_LOCKED: u8 = 4
 
 /// What the loop waits for.
 @derive(Copy, Eq)
-enum Who { Wire, Checker, Clock, Repeat, Rules, Paint, Ready, Ears(dbus.Part), Reader, Report, Aid }
+enum Who { Wire, Checker, Clock, Repeat, Rules, Paint, Ready, Ears(dbus.Part), Reader, Report, Aid, Zone }
 
 /// One output's lock surface, and the picture that comes behind its ground, from
 /// its layout until it is drawn.
@@ -37,8 +37,7 @@ struct Locker {
     kit: scootui.draw.screen.Kit
     clock: scootui.draw.clock.Clock
     cycle: scootui.draw.clock.Cycle
-    /// The zone of this machine. Once a minute it is asked whether it is another by now, at
-    /// the cost of one system call.
+    /// The zone of this machine. Once a minute it is asked whether it is another by now.
     home: zone.Zone
     clock_timer: i32
     pictures: str
@@ -68,19 +67,31 @@ pub fn run(options: scootlock.cli.Options, checker: [str]) -> u8 needs { std.sys
         let why = scootlock.ready.take(options.ready)
         if why != "" { warn("${why}; not locking"); return USAGE }
     }
-    let person = try { secret.person.Person.find()? } catch {
-        secret.person.Nobody { why } => { warn("${why}; not locking (the password could not be checked)"); return NOT_LOCKED }
+    let judge = scootlock.checker.Checker.new(checker)
+    let (missing, found) = both(mut judge, { => try { Result.Ok(secret.person.Person.find()?) } catch { secret.person.Nobody { why } => Result.Err(why) } })
+    let person = match found {
+        .Ok(p) => p
+        .Err(why) => { warn("${why}; not locking (the password could not be checked)"); return NOT_LOCKED }
     }
     let (line, weak) = secret.line.Line.secret()
     if weak != "" { warn("the password field ${weak}") }
-    hold(options, checker, person, move line)
+    hold(options, move judge, missing, person, move line)
 }
 
-/// The same for `person`, once the process is fit to hold a password.
-fn hold(options: scootlock.cli.Options, checker: [str], person: secret.person.Person, move line: secret.line.Line) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, secret.line.Pages, scootui.keyboard.Xkb } {
-    let judge = scootlock.checker.Checker.new(checker)
-    let why = judge.start()
-    if why != "" { warn("cannot start the password checker: ${why}; not locking"); return NOT_LOCKED }
+/// Starts the checker, and meanwhile has `find` say who this is: why there is no checker,
+/// or "", and the person. The lock is asked for only when the checker says that it is ready,
+/// and nothing takes as long as that; the list of accounts may be another process's.
+fn both(mut judge: scootlock.checker.Checker, find: () -> Result<secret.person.Person, str>) -> (str, Result<secret.person.Person, str>) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let missing = judge.start()
+    let found = find()
+    if found is .Err(_) { judge.stop() }
+    (missing, found)
+}
+
+/// The same for `person`, once the process is fit to hold a password. `missing`: why
+/// `judge` could not be started, or "".
+fn hold(options: scootlock.cli.Options, move judge: scootlock.checker.Checker, missing: str, person: secret.person.Person, move line: secret.line.Line) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, secret.line.Pages, scootui.keyboard.Xkb } {
+    if missing != "" { warn("cannot start the password checker: ${missing}; not locking"); return NOT_LOCKED }
     let locale = scootui.keyboard.locale()
     let socket = try { scootui.shell.connect()? } catch { scootui.shell.Lost { why } => { warn(alone(why)); return NOT_LOCKED } }
     let shell = try {
@@ -116,11 +127,12 @@ fn hold(options: scootlock.cli.Options, checker: [str], person: secret.person.Pe
     l.line.clear()
     l.shell.keyboard.close()
     l.hears.close()
+    l.home.close()
     l.checker.stop()
     code
 }
 
-fn Locker.new(move shell: scootui.shell.Shell, move checker: scootlock.checker.Checker, move line: secret.line.Line, login: str, name: str) -> Locker needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
+fn Locker.new(move shell: scootui.shell.Shell, move checker: scootlock.checker.Checker, move line: secret.line.Line, login: str, name: str) -> Locker needs { std.sys.Clock, std.sys.Env } {
     Locker {
         shell,
         turn: scootkit.turn.Turn.new(),
@@ -131,7 +143,7 @@ fn Locker.new(move shell: scootui.shell.Shell, move checker: scootlock.checker.C
         kit: scootui.draw.screen.Kit.new(scootui.draw.look.Look.default(), scootui.draw.text.Text.none(), login, name),
         clock: scootui.draw.clock.Clock.new(),
         cycle: scootui.draw.clock.Cycle.of(scootui.keyboard.locale_of("LC_TIME")),
-        home: zone.Zone.open(),
+        home: zone.Zone.here(),
         clock_timer: -1,
         pictures: "",
         started: std.sys.Clock.now(),
@@ -147,6 +159,8 @@ fn Locker.shut(mut l: Locker) {
 
 /// Loads what the screen is drawn with, as far as it is on disks that answer.
 fn Locker.dress(mut l: Locker, font: str, login: str, mut reach: scootkit.reach.Reach) needs { scootui.keyboard.Xkb, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    // It says so while the rest is read.
+    l.home.ask()
     let loaded = scootui.draw.look.Look.reached(mut reach)
     for note in loaded.notes { warn("look: ${note}") }
     l.kit.look = loaded.look.clone()
@@ -166,8 +180,6 @@ fn Locker.dress(mut l: Locker, font: str, login: str, mut reach: scootkit.reach.
     l.tick()
 }
 
-/// Reads the clock and has the timer go off with the next minute, or when
-/// the clock is set.
 /// The clock's timer went off; `set`: someone set the clock, or the machine slept.
 fn Locker.rings(mut l: Locker, set: bool) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     if set { l.slept() }
@@ -175,7 +187,14 @@ fn Locker.rings(mut l: Locker, set: bool) needs { std.sys.Clock, std.sys.Env, st
 }
 
 fn Locker.tick(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
-    let _ = l.home.refresh()
+    l.home.ask()
+    let _ = l.home.heard()
+    l.read_clock()
+}
+
+/// Reads the clock and has the timer go off with the next minute, or when
+/// the clock is set.
+priv fn Locker.read_clock(mut l: Locker) needs { std.sys.Clock, scootkit.sys.Sys } {
     let (local, next) = scootui.draw.clock.Local.read({ t => l.home.at(t).offset_secs.to_i64() })
     scootkit.sys.arm(l.clock_timer, next) ?? ()
     l.strike(local)
@@ -224,6 +243,7 @@ fn Locker.before(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, 
     l.turn.on(l.shell.wire.socket, scootkit.turn.IN, .Wire)
     l.turn.on(l.checker.socket, scootkit.turn.IN, .Checker)
     l.turn.on(l.clock_timer, scootkit.turn.IN, .Clock)
+    l.turn.on(l.home.by.fd(), scootkit.turn.IN, .Zone)
     if l.hears.way.len() > 0 { for (fd, events, part) in l.hears.way[0].link.sources() { l.turn.on(fd, events, .Ears(part)) } }
     for r in l.reader {
         l.turn.on(r.ended, scootkit.turn.IN, .Reader)
@@ -248,6 +268,7 @@ fn Locker.after(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, s
             .Ears(part) => l.hears.ready(part)
             .Report => l.reader_said()
             .Reader => l.reader_over(std.sys.Clock.now())
+            .Zone => if l.home.heard() { l.read_clock() }
             .Repeat | .Rules | .Paint | .Ready | .Aid => {}
         }
     }
@@ -264,7 +285,7 @@ fn Locker.after(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, s
                 warn("screen reader: still running 2 s after it was asked to stop; killing it")
                 l.signal(9)
             }
-            .Paint | .Ready | .Wire | .Checker | .Clock | .Ears(_) | .Reader | .Report => {}
+            .Paint | .Ready | .Wire | .Checker | .Clock | .Ears(_) | .Reader | .Report | .Zone => {}
         }
     }
 }

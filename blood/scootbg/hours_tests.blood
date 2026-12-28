@@ -65,6 +65,13 @@ test "which hour it is goes by the zone of now, not of when the daemon began" {
         provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TZ", ":${dir}/zone")?) } {
             let b = red(dir)?
             defer b.server.release()
+            b.home = [zone.Zone.here()]
+            b.home[0].by.asks = []
+            scootui.pretend.set_zone("${dir}/zone", 3600)?
+            for (hour, knows) in [("", 0i32), (",\"time\":\"day\"", 3600)] {
+                b.await_zone(section("{\"image\":\"/a\",\"variant\":{\"a\":{\"image\":\"/b\",\"scheme\":\"dark\"${hour}}}}"))
+                assert b.home[0].at(0).offset_secs == knows
+            }
             for name in ["base", "dawn", "day", "dusk", "night"] { std.sys.Fs.write("${dir}/${name}", b"x")? }
             b.section = .Some(section("{\"image\":\"${dir}/base\",\"variant\":{\"a\":{\"image\":\"${dir}/dawn\",\"time\":\"dawn\"},\"b\":{\"image\":\"${dir}/day\",\"time\":\"day\"},\"c\":{\"image\":\"${dir}/dusk\",\"time\":\"dusk\"},\"d\":{\"image\":\"${dir}/night\",\"time\":\"night\"}}}"))
             // Half a day further it is another hour, whatever this one is.
@@ -73,6 +80,14 @@ test "which hour it is goes by the zone of now, not of when the daemon began" {
                 let (is, _) = hour_at(USUAL, std.sys.Clock.wall().ns / 1_000_000_000, { _ => ahead })
                 assert b.chosen() == .Some("${dir}/${match is { .Dawn => "dawn", .Day => "day", .Dusk => "dusk", .Night => "night" }}")
             }
+            // One that is not told keeps nobody: the hour goes by what was known.
+            scootui.pretend.set_zone("${dir}/zone", 43_200)?
+            b.home[0].by.asks = scootui.pretend.late_reader()
+            let was = b.chosen()
+            assert b.chosen() == was && b.home[0].by.fd() >= 0
+            std.sys.Fs.write("${dir}/zone.go", b"")?
+            assert b.home[0].wait(20_000) && b.home[0].at(0).offset_secs == 43_200 && b.chosen() != was
+            for z in mut b.home { z.close() }
         }
     }? }
 }

@@ -7,6 +7,8 @@ namespace scootbar.modules
 @derive(Copy, Eq)
 pub enum Part {
     Clock
+    /// The process that reads the zone has something to say.
+    Zone
     /// One of the config's own commands said something or ended.
     Script(u64)
     /// Something the bar launched ended.
@@ -61,7 +63,9 @@ pub struct Modules {
     pub placed: Vec<scootbar.config.Place> = []
     priv timer: i32
     /// The time zone clocks show.
-    priv home: zone.Zone
+    pub home: zone.Zone
+    /// When it was last asked for.
+    priv zoned: u64 = 0
     /// What each says, by its row; the same on every output.
     priv views: Vec<scootbar.view.View> = []
     pub view: scootbar.view.View = scootbar.view.View {}
@@ -92,7 +96,7 @@ pub struct Modules {
 }
 
 pub fn Modules.new(timer: i32) -> Modules needs { scootkit.sys.Sys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } {
-    let m = Modules { timer, looks: scootbar.looks.Looks.new(), home: zone.Zone.open() }
+    let m = Modules { timer, looks: scootbar.looks.Looks.new(), home: zone.Zone.here() }
     for _ in 0..scootbar.module.COUNT { m.views.push(scootbar.view.View {}) }
     m
 }
@@ -103,7 +107,10 @@ priv fn say(text: str) needs { std.os.Libc } { std.os.write_stderr(std.bytes.of_
 /// with a word on why.
 pub fn Modules.open(mut m: Modules, c: scootbar.config.Config, mut reach: scootkit.reach.Reach) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     m.missing = scootbar.module.Set.none()
-    if c.placed(.Clock) && m.home.problem != "" { say("clock: ${m.home.problem}") }
+    if c.placed(.Clock) {
+        if m.home.problem != "" { say("clock: ${m.home.problem}") }
+        m.ask_zone(std.sys.Clock.now())
+    }
     if c.placed(.Battery) {
         if scootbar.battery.Battery.open(scootbar.battery.ROOT, c.battery.first, scootkit.sys.uevents() ?? -1) is .Some(found) { m.battery = found.clone() } else {
             m.leave_out(.Battery, "no battery under ${scootbar.battery.ROOT} (a desktop or VM has none)")
@@ -180,7 +187,6 @@ pub fn Modules.reopen(mut m: Modules, c: scootbar.config.Config, mut reach: scoo
     m.kept = std.mem.take(mut m.scripts)
     m.kept_bells = std.mem.take(mut m.bells)
     m.close()
-    m.home = zone.Zone.open()
     let gone: [scootbar.buses.Who; 3] = [.Media, .Bluetooth, .Tray]
     for w in gone { m.look_at_bus(w, c) }
     m.open(c, mut reach)
@@ -231,6 +237,7 @@ pub fn Modules.listen(mut m: Modules, mut waits: scootkit.turn.Turn<Source>) {
     if std.mem.take(mut m.flash) is .Some(at) { waits.wake(.Module(.Flash), at) }
     // It may still be set from before a reload that took the clock away.
     if m.runs(.Clock) { waits.on(m.timer, read, .Module(.Clock)) }
+    waits.on(m.home.by.fd(), read, .Module(.Zone))
     for i in 0..m.scripts.len() {
         let (words, end) = m.scripts[i].fds()
         waits.on(words, read, .Module(.Script(i)))
@@ -266,8 +273,14 @@ pub fn Modules.hear(mut m: Modules, part: Part, how: u32, c: scootbar.config.Con
             // Stale by now, or cancelled by a clock step: read again either way.
             let expired: [u8; 8] = [0; 8]
             let _ = std.os.Libc.read(m.timer, mut expired) ?? 0
-            if m.home.refresh() && m.home.problem != "" { say("clock: ${m.home.problem}") }
+            // One that shows seconds comes here each of them.
+            let now = std.sys.Clock.now()
+            if now >= m.zoned + ZONE_EVERY { m.ask_zone(now) }
             m.tick(c)
+        }
+        .Zone => {
+            let heard = m.home.heard()
+            m.zone_came(heard, c)
         }
         // A reload brings other commands, and may bring fewer.
         .Script(i) => if i < m.scripts.len() {
@@ -305,6 +318,27 @@ pub fn Modules.hear(mut m: Modules, part: Part, how: u32, c: scootbar.config.Con
         .Microphone => if m.microphone.ready(how) { m.look_at_levels(c) }
         .Light => if m.light.heard() { m.look_at_levels(c) }
     }
+}
+
+/// How often it is looked whether the zone is another by now, in nanoseconds: a little less
+/// than a minute, so that each minute of the clock does.
+priv const ZONE_EVERY: u64 = 59_000_000_000
+
+priv fn Modules.ask_zone(mut m: Modules, now: u64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    m.zoned = now
+    m.home.ask()
+}
+
+/// Before anything shows: has the zone, unless that takes longer than `ms`.
+pub fn Modules.await_zone(mut m: Modules, ms: u64, c: scootbar.config.Config) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+    let heard = m.home.wait(ms)
+    m.zone_came(heard, c)
+}
+
+priv fn Modules.zone_came(mut m: Modules, heard: bool, c: scootbar.config.Config) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+    if !heard { return }
+    if m.home.problem != "" { say("clock: ${m.home.problem}") }
+    m.tick(c)
 }
 
 /// Reads the clock and sets its timer. With no clock on any output nothing is: the bar

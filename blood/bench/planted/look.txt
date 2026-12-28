@@ -422,7 +422,13 @@ for s in settings {
 >>>>
 
 <<<< scootctl/looks/repository.blood  # who watches ends git alone and not its helpers, or in dash nothing
-if [ "$last" -gt 0 ] 2>/dev/null; then kill -s KILL -- "-$last" 2>/dev/null; fi
+  kill -s KILL -- "-$last" 2>/dev/null
 ====
-:
+  kill -s KILL "$last" 2>/dev/null
 >>>>
+
+<<<< scootctl/looks/repository.blood  # the room goes while git may still write there
+  while [ $n -lt 100 ] && kill -s 0 -- "-$last" 2>/dev/null; do n=$((n+1)); sleep .05; done
+====
+>>>>
+

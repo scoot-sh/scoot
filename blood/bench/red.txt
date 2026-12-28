@@ -188,6 +188,7 @@ verdict growth-test.py: python3 growth-test.py $IT
 verdict package/order-test.sh: bash package/order-test.sh $IT/link.sh
 verdict plants-test.sh: QUICK=1 PLANTS=$IT/plants bash plants-test.sh
 verdict pretended-test.sh: ASK=$IT/pretended.sh bash pretended-test.sh
+verdict shipped-test.py: python3 shipped-test.py $IT
 verdict package/version.sh: bash package/version.sh $IT/label.sh
 verdict walks.sh: PATH=$IT:$BARE bash walks.sh scoot/grip_tests.blood
 verdict by-night.sh: PATH=$IT:$BARE bash by-night.sh 1 1 scoot-cursor
@@ -233,6 +234,7 @@ counts lock/lock-cost.sh
 counts look/look-cost.pl
 counts lock/memory-look.pl
 counts lock/lock-start.py
+counts lock/locked-rest.py
 counts speed/memory-parts.py
 counts compositor/motion-cpu.sh
 counts compositor/motion-curves.sh
@@ -258,6 +260,8 @@ helps bar/air.py
 helps package/planting.py
 helps leaves.py
 helps stopped.py
+helps shipped.py
+helps lock/no-pam.sh
 helps growth.py
 helps as-other.sh
 helps wallpaper/bg-any.pl

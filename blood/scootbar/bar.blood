@@ -77,12 +77,18 @@ pub fn run(move options: Options) needs { std.sys.Clock, std.sys.Env, std.sys.Fs
     b.disks.close()
     b.server.release()
     b.modules.close()
+    b.modules.home.close()
     if ended is .Some(why) { fail Stopped { why: why.clone() } }
 }
+
+/// For so long the first picture waits for the time zone. It takes a few ms, or its disk does not answer.
+priv const ZONE_MS: u64 = 100
 
 /// The loop: asleep in `poll` but for the compositor, the modules and clients.
 priv fn Bar.turn(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
     b.link.greet()
+    // Else the first picture has the time of UTC.
+    b.modules.await_zone(ZONE_MS, b.config)
     b.modules.tick(b.config)
     while !b.stop {
         b.spread()

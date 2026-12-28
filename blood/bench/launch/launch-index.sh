@@ -6,7 +6,7 @@
 set -eu; . "$(dirname "$(realpath "$0")")/../lock-session.sh"; N=$1; shift; for p in "$@"; do [ -x "$p" ] || { echo "no $p" >&2; exit 1; }; done
 session 1000 700 1; A=$XDG_CONFIG_HOME/share/applications; mkdir -p $A; export XDG_DATA_HOME=$XDG_CONFIG_HOME/share XDG_DATA_DIRS=/nowhere
 perl -e 'for my $i (1..$ARGV[1]) { open my $f, ">", "$ARGV[0]/p$i.desktop"; print $f "[Desktop Entry]\nType=Application\nName=Program $i\n", (map "Name[$_]=Name $i in $_\nComment[$_]=What $i does, in $_\n", qw(de fr es it pl ru ja zh_CN pt_BR nl)), "Exec=true $i %U\nIcon=icon$i\nCategories=Utility;\nKeywords=a;b;c;\n[Desktop Action new]\nName=New\nExec=true new\n" }' $A ${COUNT:-2000}
-# Files this new are not kept.
+# What was read of files younger than two seconds is read once more when they are older.
 sleep 3
 once() { # PROGRAM
   local n=0 x f; [ -z "${COLD:-}" ] || rm -rf $XDG_CONFIG_HOME/.cache/scootlaunch

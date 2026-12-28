@@ -34,8 +34,12 @@ priv fn entries(d: [u8], mut out: std.bytes.Bytes) {
 }
 
 /// The zone TZ names: what it is at every step from `from` to `to`.
-priv fn zones(from: i64, to: i64, step: i64) needs { std.sys.Host } {
-    let z = zone.Zone.open()
+priv fn zones(from: i64, to: i64, step: i64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    let z = zone.Zone.here()
+    // It reads nothing else.
+    z.by.asks = []
+    z.ask()
+    let _ = z.heard()
     let out = std.bytes.Bytes.new()
     out.push_str(if z.problem == "" { "ok\n" } else { "problem\n" })
     let last = ""
@@ -55,7 +59,7 @@ priv fn zones(from: i64, to: i64, step: i64) needs { std.sys.Host } {
 pub fn main() -> u8 needs { std.sys.Host } {
     let a = std.os.args()
     if a.len() == 4 && a[0] == "zone" {
-        zones(std.num.parse_i64(a[1]) ?? 0, std.num.parse_i64(a[2]) ?? 0, std.num.parse_i64(a[3]) ?? 1)
+        provide { std.os.Libc, scootkit.sys.Sys } { zones(std.num.parse_i64(a[1]) ?? 0, std.num.parse_i64(a[2]) ?? 0, std.num.parse_i64(a[3]) ?? 1) }
         return 0
     }
     if a.len() == 2 && a[0] == "entries" {
