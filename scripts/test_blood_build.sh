@@ -28,6 +28,9 @@ if [ "${1-}" = --plants ]; then
     plant "whole seconds will do" "a disk that keeps whole seconds, again" 's/{ whole = 1 }/{ whole = 0 }/'
     plant "built where another may write" "another's program, there before ours is" 's/^new=.*/new=$bin/; /^mkdir "\$new"$/d; /^rm -rf "\$new"$/d; s/ && mv -f "\$new[^;]*;/;/; s|\.new\.\$\$/\$name|$name|g'
     [ "$(uname)" = Darwin ] || plant "a Mac's level is everybody's" "how one of them is optimized on a Mac" 's/{ if (os .*) opt = /{ opt = /'
+    [ "$(uname)" != Linux ] || plant "nothing is read ahead" "not read ahead" 's/^        cat "\$kept".*/        true \&/'
+    [ "$(uname)" != Linux ] || plant "the largest is not" "not read ahead" 's| "\$kept"/memo\.\*||'
+    [ "$(uname)" != Linux ] || plant "the reader goes on" "the reader is left" '/kill "\$ahead"/d'
     plant "hashed when all are built" "    and there after ours" 's/^        mv "\$bin.*is"$/        (cd "$bin" \&\& $sum "$name") >"$made\/$name.is"/'
     exit $lived
 fi
@@ -244,6 +247,19 @@ from=other to=later
 others "    and there after ours" "case \"\$*\" in *' two.main '*) for i in \$(seq 100); do [ \"\$($bin/one)\" != 'one later' ] || break; sleep 0.1; done; cp $dir/one.old $bin/one ;; esac"
 rm "$dir/path/blood"
 changed "the real Blood again" 0
+# What Blood looks things up in is read ahead, all of it by the names that this Blood gives it, and nobody waits for that.
+if [ "$(uname)" = Linux ]; then
+    printf '#!/bin/sh\ncase "$*" in */k2-cache/*) echo $$ >"%s/ahead.pid"; printf "%%s\\n" "$@" >"%s/ahead"; exec sleep 300 ;; esac\nexec "%s" "$@"\n' "$dir" "$dir" "$(command -v cat)" >"$dir/path/cat"
+    chmod +x "$dir/path/cat"
+    rm "$made/one"
+    left "one that is built while its store is read ahead" 2
+    rm "$dir/path/cat"
+    some=
+    for of in checkout.index checkout.pack cursor/ intern. memo.; do grep -q "kept-one/k2-cache/build/$of" "$dir/ahead" 2>/dev/null || some="$some $of"; done
+    while IFS= read -r of; do [ -e "$of" ] || some="$some $of"; done < <(cat "$dir/ahead" 2>/dev/null)
+    if [ -z "$some" ]; then echo "ok:     and what is read is there"; else bad=1; echo "FAILED: not read ahead:$some"; fi
+    if ! kill "$(cat "$dir/ahead.pid" 2>/dev/null || echo 0x)" 2>/dev/null; then echo "ok:     and nobody reads on when it is built"; else bad=1; echo "FAILED: the reader is left"; fi
+fi
 # macOS asks its stat, not find.
 if find . -maxdepth 0 -printf '' 2>/dev/null; then
     printf '#!/bin/sh\ncase "$*" in *%%C@*) "%s" "$@" | sed "s/\\.[0-9]* /.0000000000 /" ;; *) exec "%s" "$@" ;; esac\n' "$(command -v find)" "$(command -v find)" >"$dir/path/find"
