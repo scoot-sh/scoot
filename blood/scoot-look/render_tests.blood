@@ -183,6 +183,17 @@ test "a base is found, a retired one replaced, and a ring of them refused" {
     assert why.contains("never extended")
 }
 
+test "the Nix modules know the same retired looks" {
+    provide { std.sys.Host } {
+        let nix = std.sys.Fs.read_text("../nix/lib/look-shipped.nix") ?? ""
+        let parts = nix.split("  retired = {\n")
+        assert parts.len() == 2
+        let there = parts[1].split("  };")[0].split("\n").filter({ l => l != "" })
+        assert there.len() == RETIRED.len()
+        for (old, new) in RETIRED { assert there.contains("    \"${old}\" = \"${new}\";") }
+    }
+}
+
 test "words on a gradient are held against its worse end, and only when there is one" {
     // Light on dark: the lighter end is the worse one.
     for (fill, ground) in [("solid", "#202028"), ("gradient", gradient(rgb("#202028") ?? BLACK)[1].hex())] {

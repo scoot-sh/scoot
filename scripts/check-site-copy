@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""check-site-copy BIN_DIR [--write]: what the repository holds beside the programs, against
+the programs in BIN_DIR.
+
+- site/cli-help/: each page is the program's own help, and each command word is one it takes.
+- site/config-keys/: the program knows each key.
+- docs/examples/look-targets/, addons/looks/: scoot takes each.
+
+The site's own checks (site/README.md) read the first two, so that a snippet with a flag, a
+command or a key that is not there fails. A new word or key goes into its list by hand, as
+the check of the first snippet that uses it says; --write writes the help pages anew.
+Starts scoot without a screen, and nothing else that stays. Exits 1 with what is wrong."""
+import os, pathlib, re, shutil, subprocess, sys, tempfile, time
+
+args = [a for a in sys.argv[1:] if a != "--write"]
+if len(args) != 1 or not pathlib.Path(args[0]).is_dir():
+    sys.exit(__doc__)
+write = "--write" in sys.argv
+programs = pathlib.Path(args[0]).resolve()
+root = pathlib.Path(__file__).resolve().parent.parent
+top = pathlib.Path(tempfile.mkdtemp(prefix="site-copy"))
+env = {"PATH": f"{programs}:{os.environ['PATH']}", "SCOOT_LOOKS_DIR": str(root / "looks"), "HOME": str(top), "LANG": "C.UTF-8", "XDG_RUNTIME_DIR": str(top / "run")}
+for name, folder in [("CONFIG", "c"), ("STATE", "s"), ("DATA", "d"), ("CACHE", "x")]:
+    env[f"XDG_{name}_HOME"] = str(top / folder)
+for name in ["SCOOT_TEST_FONTS", "FONTCONFIG_FILE"]:
+    if name in os.environ:
+        env[name] = os.environ[name]
+(top / "run").mkdir(mode=0o700)
+wrong, asked = [], 0
+
+
+def say(*argv):
+    global asked
+    asked += 1
+    r = subprocess.run([str(programs / argv[0]), *argv[1:]], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, cwd=top)
+    return r.returncode, r.stdout, r.stderr
+
+
+# --- the help ---
+NONE = "zz-not-there"
+
+
+def answer(head, word):
+    """What the program says to `word` after `head`, without the word. The flag that follows
+    is none, so a word it knows does nothing (`lock`, `login`, `quit`)."""
+    code, out, err = say(*head, word, *([] if head[-1] == "help" else ["--zz-no-flag"]))
+    return code, re.sub(rf"([`'\"]?)\b{re.escape(word)}\b\1", "", out + err)
+
+
+def takes(head, word, none):
+    """Not the answer that a word gets which is none; or that answer lists it."""
+    code, said = answer(head, word)
+    if (code, said) != none:
+        return True
+    return re.search(rf"\b{re.escape(word)}\b", say(*head, NONE, "--zz-no-flag")[2]) is not None
+
+
+for f in sorted((root / "site/cli-help").glob("*.txt")):
+    text = f.read_text()
+    first = text.find("@@ page: ")
+    heads = text if first < 0 else text[:first]
+    words = {}
+    for line in heads.splitlines():
+        if line.startswith("@@ commands: "):
+            head, _, rest = line.removeprefix("@@ commands: ").partition(":")
+            words[head] = rest.split()
+    for head, known in words.items():
+        none = answer(head.split(), NONE)
+        if not none[0]:
+            wrong.append(f"{f.name}: `{head}` takes a word that is none")
+        for word in known:
+            if not takes(head.split(), word, none):
+                wrong.append(f"{f.name}: `{head}` does not know `{word}`")
+    if first < 0:
+        # One page, of a program with one.
+        page = "".join(l for l in text.splitlines(True) if not l.startswith("@@ "))
+        code, out, err = say(f.stem, "--help")
+        if (out or err).strip() != page.strip():
+            if write:
+                f.write_text("".join(l for l in text.splitlines(True) if l.startswith("@@ ")) + (out or err))
+            else:
+                wrong.append(f"{f.name}: the page is not what `{f.stem} --help` prints (--write writes it anew)")
+        continue
+    made, seen, topics = heads, set(), None
+    for part in text[first:].split("@@ page: ")[1:]:
+        head, _, page = part.partition("\n")
+        if head in seen:
+            # Another page of the same command: one of its topics.
+            if topics is None:
+                topics = {w: say(*head.split(), "help", w)[1] for w in words[f"{head} help"]}
+            title = page.splitlines()[0]
+            now = next((t for t in topics.values() if t.splitlines()[:1] == [title]), "")
+        elif head == "scoot help":
+            now = say("scoot", "help", "config")[1]
+        else:
+            now = say(*head.split(), "--help")[1]
+        seen.add(head)
+        now = now.rstrip("\n") + "\n"
+        if now != page.rstrip("\n") + "\n" and not write:
+            differ = next((a for a, b in zip(page.splitlines() + [""], now.splitlines() + [""]) if a != b), "")
+            wrong.append(f"{f.name}: the page of `{head}` is not what it prints, from {differ[:80]!r} on (--write writes it anew)")
+        made += f"@@ page: {head}\n{now}"
+    if write:
+        f.write_text(made)
+
+
+# --- the keys ---
+def table(path):
+    parts = ["zz" if p in ("*", "**") else p for p in path.split(".")]
+    if parts[0] in ("outputs", "window_rule", "rule") and len(parts) > 1:
+        return f"[[{parts[0]}]]\n{'.'.join(parts[1:])} = [[{{ zz = 1 }}]]\n"
+    return f"{'.'.join(parts)} = [[{{ zz = 1 }}]]\n"
+
+
+# A value that no setting takes, so the program says of a key it knows that the value is
+# wrong, and of another that there is none.
+NO_KEY = re.compile(r"there is no setting|has no key|unknown (key|field|section|setting|table|option)|no such (key|setting)|not a (key|setting)", re.I)
+
+
+def compositor(file):
+    shutil.rmtree(top / "run")
+    (top / "run").mkdir(mode=0o700)
+    log = top / "scoot.log"
+    with log.open("w") as out:
+        p = subprocess.Popen([str(programs / "scoot"), "--headless", "--renderer", "cpu", "--socket", str(top / "run/s.sock"), "--config", str(file)], env=env, stdout=out, stderr=out, cwd=top)
+        until = time.time() + 20
+        while time.time() < until and p.poll() is None and not (top / "run/s.sock").exists():
+            time.sleep(0.01)
+        up = p.poll() is None
+        p.terminate()
+        p.wait(20)
+    return log.read_text() if up else sys.exit(f"scoot did not start:\n{log.read_text()}")
+
+
+def look(key):
+    """A look with `key` in its own table, in place of a value that is there."""
+    parts = ["zz" if p in ("*", "**") else p for p in key.split(".")]
+    head, leaf = ".".join(parts[:-1]), parts[-1]
+    folder = top / "alook"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    now, put, out = "", False, []
+    line = f"{leaf} = [[{{ zz = 1 }}]]"
+    lines = (root / "looks/afterglow/look.toml").read_text().splitlines()
+    for l in lines:
+        m = re.match(r"\[([^\[\]]+)\]", l.strip())
+        if now == head and not put and (m or re.match(re.escape(leaf) + r"\s*=", l.strip())):
+            out.append(line)
+            put = True
+            if not m:
+                continue
+        if m:
+            now = m.group(1)
+        out.append(l)
+    if not put:
+        out += ([] if now == head else [f"[{head}]"]) + [line]
+    (folder / "look.toml").write_text("\n".join(out) + "\n")
+    return folder
+
+
+def knows(name, key):
+    file = top / name
+    file.write_text(table(key))
+    if name == "config.toml":
+        said = compositor(file)
+        return not any(NO_KEY.search(l) or "unknown" in l.lower() for l in said.splitlines())
+    if name == "look.toml":
+        code, out, err = say("scoot-look", "validate", str(look(key)))
+    elif name == "launch.toml":
+        code, out, err = say("scootlaunch", "--check", "--config", str(file))
+    else:
+        code, out, err = say({"bar.toml": "scootbar", "notify.toml": "scootnotify"}[name], "daemon", "--check", "--config", str(file))
+    return not NO_KEY.search(out + err)
+
+
+for f in sorted((root / "site/config-keys").glob("*.txt")):
+    name = f.name.removesuffix(".txt")
+    # The locker has no `--check`, and is not to be started: blood/scootlock/stage_tests.blood.
+    if name == "lock.toml":
+        continue
+    if knows(name, "zz-not-there"):
+        wrong.append(f"{f.name}: a key that is none is not refused, so nothing here is proven")
+    for key in f.read_text().split():
+        # Below a name that is the user's own there is only what that takes.
+        if not knows(name, key.split(".*")[0]):
+            wrong.append(f"{f.name}: there is no key `{key}`")
+
+# --- the examples ---
+targets = sorted(p for p in (root / "docs/examples/look-targets").iterdir() if p.is_dir())
+for p in targets:
+    code, out, err = say("scoot", "look", "target", "add", str(p), "--trust")
+    if code or not (top / "c/scoot/look-targets" / p.name / "target.toml").exists():
+        wrong.append(f"docs/examples/look-targets/{p.name}: {(err or out).strip()}")
+addons = sorted((root / "addons/looks").iterdir())
+for p in addons:
+    code, out, err = say("scoot-look", "validate", str(p), "--origin", "installed")
+    if code:
+        wrong.append(f"addons/looks/{p.name}: {(out + err).strip()}")
+    if (root / "looks" / p.name).exists():
+        wrong.append(f"addons/looks/{p.name}: a shipped look has this name")
+if not targets or not addons:
+    wrong.append("no look targets or no add-on looks found")
+
+shutil.rmtree(top)
+for w in wrong:
+    print(f"check-site-copy: {w}", file=sys.stderr)
+print(f"{asked} questions asked, {len(wrong)} wrong")
+sys.exit(bool(wrong))

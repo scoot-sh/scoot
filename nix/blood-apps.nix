@@ -23,6 +23,8 @@
   xwayland,
   dejavu_fonts,
   jetbrains-mono,
+  makeFontsConf,
+  python3,
   runCommand,
   writeShellScriptBin,
   llvmPackages,
@@ -349,8 +351,34 @@ let
       inherit blood packages;
     }
     // lib.optionalAttrs isLinux {
-      # The bar finds a font on a stock NixOS, as Rust's must.
+      # The bar finds a font on a stock NixOS.
       tests.fonts = callPackage ./scootui-nixos-fonts-check.nix { inherit (all) scootbar; };
+      # The help and the keys that the site checks its examples with are the programs' own.
+      tests.site =
+        runCommand "scoot-site-copy"
+          {
+            nativeBuildInputs = [ python3 ];
+            SCOOT_TEST_FONTS = testFonts;
+            FONTCONFIG_FILE = makeFontsConf { fontDirectories = [ dejavu_fonts ]; };
+            tree = lib.fileset.toSource {
+              root = ../.;
+              fileset = lib.fileset.unions [
+                ../scripts/check-site-copy
+                ../site/cli-help
+                ../site/config-keys
+                ../docs/examples/look-targets
+                ../addons/looks
+                ../looks
+              ];
+            };
+          }
+          ''
+            mkdir bin
+            for p in ${
+              lib.concatMapStringsSep " " (o: "${all.${o}}/bin") (lib.attrNames programs)
+            }; do ln -s "$p"/* bin/; done
+            python3 $tree/scripts/check-site-copy bin | tee $out
+          '';
     };
   };
   one =
