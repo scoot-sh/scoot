@@ -66,6 +66,13 @@ pub fn new() -> Reach needs { std.sys.Fs } { Reach { mounts: scootkit.mounts.rea
 /// Whether `path` is on a disk that has to be asked.
 pub fn Reach.is_far(r: Reach, path: str) -> bool needs { std.sys.Fs } { r.mounts.may_hang(path) }
 
+/// Whether `path`, and all it leads to, is on disks of this machine by the mounts there are now:
+/// then whoever reads it needs nobody to do it for him. Not where that cannot be told.
+pub fn Reach.is_at_hand(mut r: Reach, path: str) -> bool needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    r.look()
+    r.which_near([path.clone()])[0] || !r.is_far(path)
+}
+
 /// Whether `path` may be read now: it, or that it is not there, is told within the time.
 pub fn Reach.answers(mut r: Reach, path: str) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } { r.all([path.clone()])[0] }
 

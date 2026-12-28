@@ -3,6 +3,8 @@
 # Builds them, then a second time from nothing to compare, and looks at what
 # an install brings along. Needs Nix on Linux; run it from any folder.
 # usage: package.sh [--once] [RUST_BIN_DIR]    with the Rust programs, --version must agree
+#        package.sh --lists                    only warns of lists in order/ that are old, and stops nobody
+# FROM is another flake to build than this checkout.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
 again=yes; [ "${1:-}" = --once ] && { again=; shift; }
@@ -11,20 +13,34 @@ bad=0; wrong() { echo "FAILED $*"; bad=$((bad + 1)); }
 nix() { command nix --option accept-flake-config false "$@" 2> >(grep -v 'untrusted flake\|accept-flake-config\|uncommitted' >&2); }
 # From a git checkout Nix takes what git knows. From a plain folder it copies
 # everything, and Blood's store is hundreds of MB.
-if [ -e .git ]; then from=$PWD; else
+if [ -n "${FROM:-}" ]; then from=$FROM; elif [ -e .git ]; then from=$PWD; else
     [ ! -d blood/.blood ] || { echo "move blood/.blood away first: Nix would copy it"; exit 2; }
     from=path:$PWD
 fi
+# How old the lists in blood/order are, as the build counted it (PACKAGE.md, "The order of functions"). One that
+# is far too old, or that nobody counted, is refused here; the package itself only warns of it.
+lists() {
+    local told; told=$(nix build "$from#scoot-blood-all^told" --no-link --print-out-paths) && [ -n "$told" ] || { echo "FAILED nobody counted how old the lists in blood/order are"; return; }
+    # No package has scootctl; its list is for whoever builds it.
+    local names; read -ra names <<<"$(basename -s .txt blood/order/*.txt | grep -vx scootctl | tr '\n' ' ')"
+    bash blood/link.sh --held "$told" "${names[@]}" | grep -v '^  gone: ' || :
+}
+[ -z "${GITHUB_ACTIONS:-}" ] && here='warning: ' || here=::warning::
+if [ "${1:-}" = --lists ]; then lists | sed -E "s/^(warning:|FAILED) /$here/"; exit 0; fi
 all=$(nix build "$from#scoot-blood-all" --no-link --print-out-paths | head -1)
 [ -z "$again" ] || timeout 1800 nix build --rebuild "$from#scoot-blood-all" --no-link || wrong "the second build differs from the first"
 timeout 900 nix build "$from#scoot-blood-all.tests.fonts" --no-link || wrong "the bar finds no font on a stock NixOS"
-bash blood/bench/package/order-test.sh || wrong "blood/link.sh"
-# Lists that grow old (PACKAGE.md, "The order of functions") cost memory, and break nothing: a
-# change that renames a function is only told, at night and before a release it is a fault.
-said=$(command nix log "$all" 2>/dev/null | grep '^order/.* names are gone$\|^warning: order/') && echo "$said" || echo "no log of the build here: not known how old the lists in order/ are"
-old=$(sed -n 's/^warning: //p' <<<"$said"); [ -z "$old" ] || if [ -n "$again" ]; then wrong "$old"; else sed "s/^/$([ -n "${GITHUB_ACTIONS:-}" ] && echo ::warning:: || echo 'warning: ')/" <<<"$old"; fi
+[ -n "${ORDER_TEST:-}" ] || bash blood/bench/package/order-test.sh || wrong "blood/link.sh"
+# A change that renames a function is only told; at night and before a release that is a fault too.
+said=$(lists)
+while read -r word line; do case $word in
+    FAILED) wrong "$line" ;;
+    warning:) if [ -n "$again" ]; then wrong "$line"; else echo "$here$line"; fi ;;
+    *) echo "$word $line" ;;
+esac; done <<<"$said"
 version=$(<VERSION)
 for link in "$all"/bin/*; do
+    [ -e "$link" ] || { wrong "there is no program in $all"; break; }
     name=$(basename "$link") file=$(readlink -f "$link"); package=${file%/bin/*}
     holds=$(command nix path-info -r "$package" 2>/dev/null)
     grep -E '/[a-z0-9]{32}-(blood-|clang|llvm-[0-9]|scoot-blood-packages)' <<<"$holds" && wrong "$name brings the compiler along"

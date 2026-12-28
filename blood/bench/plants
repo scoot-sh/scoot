@@ -6,7 +6,8 @@ which `nix develop .#blood-ci` sets; but nothing for --check.
 
   --check      only see that each bug fits: its text is there once, and is changed
   --only TEXT  those with TEXT in their list, file, name or old text
-  --part K/N   the Kth of N parts, for machines that share the work
+  --part K/N   the Kth of N parts, for machines that share the work; all take about as long
+  --list       only says which bugs those are, one on a line, and how many minutes they may take
   --jobs N     so many at once (2)
   --seconds N  how long one test may take (120)
   --own        only the tests of the package itself count, not of those that use it
@@ -71,6 +72,32 @@ def read(file):
     if len(found) != len(re.findall("^<<<< ", text, re.M)): sys.exit(f"{file}: a bug that is not whole")
     if not found: sys.exit(f"{file}: no bugs")
     return found
+
+
+# Seconds for one bug, the mean of a package's on GitHub's machines, two at a time, in the night of December 28.
+# Only what is far from the others: that is enough to share them out.
+OTHERS = 15; TAKES = {"scoot": 46, "scoot-svg": 29, "scootnotify": 22}
+
+
+def takes(p): return TAKES.get(p.path.split("/")[0], OTHERS)
+
+
+def slower(spent, thought):
+    """What to say when this many seconds, by package a list of one for each bug, are much more than was thought; or nothing.
+    A part that grows by itself is ended by its job's limit one night, with bugs untried."""
+    if sum(map(sum, spent.values())) <= 1.5 * thought: return ""
+    means = {d: sum(s) / len(s) for d, s in spent.items()}
+    far = sorted((d for d in means if means[d] > 1.5 * TAKES.get(d, OTHERS)), key=lambda d: -sum(spent[d]))
+    return f"took {sum(map(sum, spent.values())) / thought:.1f} times as long as was thought. Correct TAKES in blood/bench/plants, seconds for a bug: " + ", ".join(f"{d} {means[d]:.0f}, not {TAKES.get(d, OTHERS)}" for d in far[:5])
+
+
+def shared(plants, n):
+    """The bugs in n parts, each in one of them, that take about as long. Those of a package stay together, as its
+    store is made once in each part: a bug is where the middle of its time falls."""
+    parts = [[] for _ in range(n)]; whole = 2 * sum(map(takes, plants)) or 1; past = 0
+    for p in sorted(plants, key=lambda p: p.path):
+        parts[(past + takes(p)) * n // whole].append(p); past += 2 * takes(p)
+    return parts
 
 
 def misfit(p):
@@ -238,7 +265,8 @@ class Room:
         return ""
 
     def test(self, home, which, seconds, whole, more):
-        code, said = self.blood(home, "test", *which, "--timeout", str(seconds or self.seconds), whole=whole, more=more)
+        # One that fails is enough. A bug that hung whatever read the card's events took 730 s, as each test ran to its own end by time.
+        code, said = self.blood(home, "test", *which, "-x", "--timeout", str(seconds or self.seconds), whole=whole, more=more)
         ends = re.findall(r"^(\S.*?) \(depth \d+, \w+\)[^\n]*\n\s+(\w+)([^\n]*)", said, re.M)
         by = [(t, k + rest) for t, k, rest in ends if k in ("fail", "crash", "timeout", "killed", "signal")]
         # An assert that failed says so; its line, or the name of its test, may hold any of the words below.
@@ -395,16 +423,17 @@ def judge(room, p, users, a, memory):
 
 def main():
     a = argparse.ArgumentParser(usage=__doc__)
-    a.add_argument("lists", nargs="*"); a.add_argument("--check", action="store_true"); a.add_argument("--own", action="store_true"); a.add_argument("--quick", action="store_true"); a.add_argument("--alone", action="store_true"); a.add_argument("--memory", default=os.path.expanduser("~/.cache/blood-plants.jsonl")); a.add_argument("--scenes", action="store_true"); a.add_argument("--storms", action="store_true")
+    a.add_argument("lists", nargs="*"); a.add_argument("--check", action="store_true"); a.add_argument("--list", action="store_true"); a.add_argument("--own", action="store_true"); a.add_argument("--quick", action="store_true"); a.add_argument("--alone", action="store_true"); a.add_argument("--memory", default=os.path.expanduser("~/.cache/blood-plants.jsonl")); a.add_argument("--scenes", action="store_true"); a.add_argument("--storms", action="store_true")
     a.add_argument("--only", default=""); a.add_argument("--part", default="1/1"); a.add_argument("--jobs", type=int, default=2); a.add_argument("--seconds", type=int, default=120)
     a = a.parse_args(); files = [f if os.path.exists(f) else f"{HERE}/planted/{f}.txt" for f in a.lists] or sorted(glob.glob(HERE + "/planted/*.txt"))
     plants = [p for f in files for p in read(f) if a.only in f"{p.list} {p.path} {p.what} {p.old}"]
     if not plants: sys.exit(f"no bug has '{a.only}' in its list, file, name or old text: nothing was tried")
     k, n = map(int, a.part.split("/"))
     if not 1 <= k <= n: sys.exit(f"--part {a.part}: there is no such part")
-    ends = collections.Counter(); wrong = []; lock = threading.Lock(); began = time.time()
+    ends = collections.Counter(); wrong = []; lock = threading.Lock(); began = time.time(); spent = collections.defaultdict(list)
     def tell(p, how, by, took=0):
         with lock:
+            if took: spent[p.path.split("/")[0]].append(took)
             ends[how] += 1; line = f"{how} {by}".strip() if how == "left to" else f"{how} by {by}" if how == "caught" else f"{how}: {by}" if by else how
             line = f"{p.list}:{p.line} {p.path}{' (' + p.what + ')' if p.what else ''}: {line}"
             if how not in GOOD: wrong.append(line)
@@ -415,9 +444,11 @@ def main():
         if why: tell(p, "does not fit", why)
         else: fit.append(p)
     if a.check: print(f"{len(fit)} of {len(plants)} fit"); return 1 if wrong else 0
+    if a.list:
+        mine = shared(fit, n)[k - 1]
+        print(*(f"{p.list}:{p.line} {p.path}" for p in mine), f"{len(mine)} bugs, about {sum(map(takes, mine)) / 60 / a.jobs:.0f} minutes", sep="\n"); return 1 if wrong else 0
     users = packages()
-    # Those of one package after each other, so that its store is made once.
-    fit = sorted(fit, key=lambda p: p.path)[len(fit) * (k - 1) // n:len(fit) * k // n]
+    fit = shared(fit, n)[k - 1]
     if not fit and not wrong: sys.exit(f"--part {a.part}: none of the {len(plants)} bugs is in it: nothing was tried")
     if subprocess.run(["blood", "pkg", "fetch"], cwd=TOP, stdout=subprocess.DEVNULL).returncode: print("blood pkg fetch failed"); return 75
     top = tempfile.mkdtemp(prefix=f"blood-plants-{os.getpid()}-", dir=os.environ.get("ROOM") or ("/dev/shm" if os.path.isdir("/dev/shm") else None))
@@ -437,7 +468,7 @@ def main():
             if how == "AGAIN": again.append(p)
             else: tell(p, how, by, time.time() - since)
         room.place.leave(); shutil.rmtree(room.at, ignore_errors=True)
-    jobs = min(a.jobs, len(fit)) or 1; shares = [fit[len(fit) * i // jobs:len(fit) * (i + 1) // jobs] for i in range(jobs)]
+    jobs = min(a.jobs, len(fit)) or 1; shares = shared(fit, jobs)
     try:
         with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
             for f in [pool.submit(work, s) for s in shares]: f.result()
@@ -446,6 +477,7 @@ def main():
     finally: shutil.rmtree(top, ignore_errors=True)
     if stop.is_set(): print("stopped"); return 75
     if wrong: print("", *sorted(wrong), sep="\n")
+    if n > 1 and (more := slower(spent, sum(map(takes, fit)))): print(("::warning::" if os.environ.get("GITHUB_ACTIONS") else "warning: ") + f"part {a.part} " + more)
     print(f"{sum(ends.values())} bugs in {time.time() - began:.0f} s: " + ", ".join(f"{v} {k}" for k, v in ends.most_common()))
     return 75 if ends["NOT RUN"] else 1 if wrong else 0
 

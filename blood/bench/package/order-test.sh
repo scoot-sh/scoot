@@ -17,16 +17,45 @@ X
 chmod +x "$T/ld"; mkdir "$T/said"
 export GONE=1 ENDS=0 BLOOD_ORDER= BLOOD_ORDER_SAID=
 is "without a list nothing is asked" "$(bash "$link" "$T/ld" a b 2>/dev/null)" "a b"
+is "but for the question by which the code is cut, which has one answer" "$(bash "$link" "$T/ld" -v --target=x 2>/dev/null)" "-v --target=x -Wl,--as-needed"
 is "a map is asked for" "$(BLOOD_MAP=$T/map bash "$link" "$T/ld" a b 2>/dev/null)" "a b -Wl,-Map=$T/map"
 export BLOOD_ORDER=$T/list BLOOD_ORDER_SAID=$T/said/few
 is "the list goes to the linker" "$(bash "$link" "$T/ld" a 'b c' 2>"$T/err")" "a b c -Wl,--symbol-ordering-file=$T/list"
 is "what else it says stays" "$(cat "$T/err")" "ld.lld: error: something else"
+: >"$T/x.o"; bash "$link" "$T/ld" "$T/x.o" >/dev/null 2>&1
 is "functions are counted" "$(head -1 "$T/said/few")" "1 100 0 0"
 is "one of a hundred is no reason" "$(bash "$link" --told "$T/said")" "order/few.txt: 1 of 100 names are gone, 0 functions are new, 0 of them without a place"
 export GONE=2 ENDS=7 BLOOD_ORDER_SAID=$T/said/few
-bash "$link" "$T/ld" >/dev/null 2>&1; is "a link that fails, fails" $? 7
+bash "$link" "$T/ld" "$T/x.o" >/dev/null 2>&1; is "a link that fails, fails" $? 7
 is "two are" "$(bash "$link" --told "$T/said" | sed -n 2p)" "warning: order/few.txt is old: run blood/bench/package/order.sh"
 is "and it says which" "$(bash "$link" --told "$T/said" | sed 1,2d)" $'  gone: blood$one.f1\n  gone: blood$one.f2'
+# Who has to refuse old lists asks --held; the package, which others build with patches of their own, only warns.
+told() { echo "$1" >"$T/few/few"; shift; bash "$link" --held "$T/few" "$@" | cut -d: -f1 | sort -u; echo "${PIPESTATUS[0]}"; }; mkdir "$T/few"
+is "a list with some that it does not know will do" "$(told '10 1000 240 0' few | grep -v warning)" $'order/few.txt\n0'
+is "and a small one with few" "$(told '0 100 50 0' few)" $'order/few.txt\n0'
+is "one half way there is told" "$(told '10 1000 116 0' few)" $'order/few.txt\nwarning\n0'
+is "and not before" "$(told '10 1000 115 0' few)" $'order/few.txt\n0'
+is "one with many is refused, with what to do" "$(told '10 1000 241 0' few | tail -1) $(bash "$link" --told "$T/few" | grep -c 'too old.*blood/bench/package/order.sh .*/bin few ')" "1 1"
+is "one that nobody counted is refused too" "$(told '0 100 0 0' few other)" $'FAILED order/other.txt\norder/few.txt\n1'
+echo '10 1000 241 0' >"$T/few/few"
+is "the package says the same, and is built" "$(bash "$link" --told "$T/few" few other | sed 's/^\(warning: [^ :]*\).*/\1/' | tail -2; echo "${PIPESTATUS[0]}")" $'warning: order/few.txt\nwarning: order/other.txt\n0'
+# So it is package.sh, in the merge queue, that refuses them. Its Nix is made up, and has built no programs: 1 wrong.
+mkdir "$T/bin" "$T/all"; cat >"$T/bin/nix" <<'X'
+#!/usr/bin/env bash
+case "$*" in *^told*) echo "$OUT/counted" ;; *tests.fonts*) ;; *build*) echo "$OUT/all" ;; *) exit 1 ;; esac
+X
+printf '#!/bin/sh\nshift; exec "$@"\n' >"$T/bin/timeout"; chmod +x "$T/bin"/*
+queue() {
+    rm -rf "$T/counted"; mkdir "$T/counted"; for list in order/*.txt; do echo "0 1000 0 0" >"$T/counted/$(basename -s .txt "$list")"; done
+    [ -z "$1" ] || echo "$1" >"$T/counted/scootbg"; rm "$T/counted/scootctl"; [ "$1" != none ] || rm "$T/counted/scootbg"
+    OUT=$T FROM=made-up ORDER_TEST=1 GITHUB_ACTIONS= PATH=$T/bin:$PATH bash bench/package/package.sh "$2" 2>&1 | grep -oE '^(FAILED|warning:) (of )?order/scootbg.txt|^[0-9]+ wrong'; echo "${PIPESTATUS[0]}"
+}
+is "the queue is content with new lists" "$(queue '' --once)" $'1 wrong\n1'
+is "and refuses one that is too old" "$(queue '10 1000 241 0' --once)" $'FAILED order/scootbg.txt\n2 wrong\n1'
+is "and one that nobody counted" "$(queue none --once)" $'FAILED order/scootbg.txt\n2 wrong\n1'
+is "half way there it warns" "$(queue '10 1000 116 0' --once)" $'warning: of order/scootbg.txt\n1 wrong\n1'
+is "a pull request is only told" "$(queue '10 1000 241 0' --lists)" $'warning: order/scootbg.txt\n0'
+is "the packages for other systems, which a release takes, are not built with one" "$(grep -c 'apps.compile "--held"' ../nix/blood-distro.nix)" 1
 # Names that others took over: a linker that knows its symbols, and an object file that names them.
 h=0123456789abcdef0123456789abcdef
 { printf 'blood$%s\n' m_m.Same.one_aaaaaaaa1\$$h m_m.Moved.two\$$h m_m.lost\$$h m_m.Twin.three\$$h m_m.kept\$$h; } >"$T/list"
@@ -40,6 +69,8 @@ X
 export OUT=$T BLOOD_ORDER_SAID=$T/said/few
 bash "$link" "$T/ld" "@$T/words" >/dev/null 2>"$T/err"
 is "who took a name over stands in its place" "$(sed 's/^blood.m_m.//; s/.0123.*//' "$T/used" | tr '\n' ' ')" "Same.one_bbbbbbbb22 Moved.Live.two lost Twin.three kept "
+bash "$link" "$T/ld" -v --target=x >/dev/null 2>&1
+is "to be asked what it is with nothing to link takes no count away" "$(head -1 "$T/said/few")" "2 5 0 0"
 is "only what nobody took over is gone" "$(head -1 "$T/said/few")" "2 5 0 0"
 is "of that the linker's words are not shown" "$(cat "$T/err")" ""
 sed -i.old '/lost/d; /Twin/d; /Same/d; /Moved/d' "$T/list"; rm "$T/used"

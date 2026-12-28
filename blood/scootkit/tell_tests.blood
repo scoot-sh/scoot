@@ -11,6 +11,13 @@ test "what is in a file is told by another process, and one that is known is not
         assert t.fd() >= 0
         assert t.wait(20_000) == .Some(Told { stamp: "7:3", bytes: b"two\nlines\n".to_vec() })
         assert t.fd() == -1 && t.hear() is .None
+        // What is read here does not go before what was asked, nor the other way around.
+        t.ask(path, "3")
+        t.read_here("${dir}/none", "")
+        assert t.fd() >= 0 && t.wait(20_000) == .Some(Told { stamp: "7:3", bytes: b"two\nlines\n".to_vec() })
+        t.read_here(path, "")
+        t.ask("${dir}/none", "")
+        assert t.fd() == -1 && t.hear() is .Some(told) && told.bytes == b"two\nlines\n" && t.hear() is .None
         // What it says is what is in the file.
         let here = read(look(path, ""))
         assert here.stamp != "" && here.why == "" && here.bytes == b"two\nlines\n"

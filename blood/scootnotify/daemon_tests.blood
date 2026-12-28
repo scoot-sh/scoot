@@ -2,9 +2,9 @@
 /// callers at its socket.
 namespace scootnotify
 
-priv fn opened(config: Config, look: str = "") -> Rig needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, Kin, dbus.sys.Sys, std.r#test.Asserts } fails { scoot_look.Bad, Blind, std.os.Errno, scootkit.control.Unusable, Stopped } {
+priv fn opened(config: Config, look: str = "", far: str = "") -> Rig needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, Kin, dbus.sys.Sys, std.r#test.Asserts } fails { scoot_look.Bad, Blind, std.os.Errno, scootkit.control.Unusable, Stopped } {
     let ends = scootkit.sys.pair()?
-    rig(look, scootui.pretend.Compositor.new(ends.1, 120), ends, config)?
+    rig(look, scootui.pretend.Compositor.new(ends.1, 120), ends, config, far)?
 }
 
 /// What it answers to one request.
@@ -655,13 +655,14 @@ test "another zone counts from the next turn on, and is asked for once in ten se
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
             provide { std.sys.Env.Overlay(short(dir)?) } {
-                scootui.pretend.set_zone("${dir}/zone", 0)?
-                let home = std.sync.Shared.new_mutex<zone.Zone>(provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TZ", ":${dir}/zone")?) } { zone.Zone.here() })
+                std.sys.Fs.make_dir_all("${dir}/far")?
+                scootui.pretend.set_zone("${dir}/far/zone", 0)?
+                let home = std.sync.Shared.new_mutex<zone.Zone>(provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TZ", ":${dir}/far/zone")?) } { zone.Zone.here() })
                 std.sync.Shared.with_mutex<zone.Zone, ()>(home, { mut z => z.by.asks = [] })
                 defer std.sync.Shared.release_mutex(move home)
                 provide { std.sys.Clock.Test, Zone.Here(home) } {
                     dawn()
-                    let r = opened(Config { hours: .Some(Hours { from: 60, to: 120 }) })?
+                    let r = opened(Config { hours: .Some(Hours { from: 60, to: 120 }) }, "", "${dir}/far")?
                     // By the clock of this test that time is long gone: it would go off at once.
                     std.os.close_quiet(std.os.from_raw(r.h.wall))
                     r.h.wall = -1
@@ -673,7 +674,7 @@ test "another zone counts from the next turn on, and is asked for once in ten se
                         r.pass(16)?
                         if r.h.zoned != last { looks += 1 }
                     }
-                    scootui.pretend.set_zone("${dir}/zone", 1800)?
+                    scootui.pretend.set_zone("${dir}/far/zone", 1800)?
                     // Half an hour ahead: what is by the wall comes that much sooner, also for who asks first.
                     later(10_100)
                     assert r.ask("\"dnd\"")?.contains("\"until\":${(before - 1800) * 1000}")
@@ -683,17 +684,17 @@ test "another zone counts from the next turn on, and is asked for once in ten se
                     // and waited for, as whoever answers is not there in an instant.
                     std.sync.Shared.with_mutex<zone.Zone, ()>(home, { mut z => z.by.asks = ["sh", "-c", "sleep .05; printf '%s\\n\\n' \"$$(cksum <\"$$1\")\"; cat \"$$1\"", "sh"] })
                     for (wall, zone, ahead) in [(0i64 - 3_600_000, 3600i32, 3600i64), (3_600_000, 1800, 1800)] {
-                        scootui.pretend.set_zone("${dir}/zone", zone)?
+                        scootui.pretend.set_zone("${dir}/far/zone", zone)?
                         let z = r.h.zoned ?? r.now()
                         r.h.zoned = .Some(Now { at: z.at, wall: (z.wall.to_i64() + wall).to_u64() })
                         assert r.ask("\"dnd\"")?.contains("\"until\":${(before - ahead) * 1000}")
                     }
                     // On a disk that does not answer it is waited for by nobody.
-                    scootui.pretend.set_zone("${dir}/zone", 3600)?
+                    scootui.pretend.set_zone("${dir}/far/zone", 3600)?
                     std.sync.Shared.with_mutex<zone.Zone, ()>(home, { mut z => z.by.asks = scootui.pretend.late_reader() })
                     later(10_100)
                     assert r.ask("\"dnd\"")?.contains("\"until\":${(before - 1800) * 1000}") && Zone.fd() >= 0
-                    std.sys.Fs.write("${dir}/zone.go", b"")?
+                    std.sys.Fs.write("${dir}/far/zone.go", b"")?
                     let fds = std.os.poll_batch(Zone.fd(), 1)
                     let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 20_000)?
                     // It wakes the loop, which else would sleep on.
@@ -719,17 +720,18 @@ test "the first notification finds quiet hours in the zone of this machine, whet
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>
             provide { std.sys.Env.Overlay(short(dir)?) } {
-                scootui.pretend.set_zone("${dir}/zone", 19_800)?
-                std.sys.Fs.write("${dir}/zone.go", b"")?
+                std.sys.Fs.make_dir_all("${dir}/far")?
+                scootui.pretend.set_zone("${dir}/far/zone", 19_800)?
+                std.sys.Fs.write("${dir}/far/zone.go", b"")?
                 // It is 22:13 in UTC and 03:43 here. At the start, and in settings that are read later.
                 let (here, there) = ((180i64, 300i64, "dnd_from = '03:00'\ndnd_to = '05:00'\n"), (1320i64, 1380i64, "dnd_from = '22:00'\ndnd_to = '23:00'\n"))
                 for (hours, late, shown) in [(here.clone(), false, 0u64), (there.clone(), false, 1), (here, true, 0), (there, true, 1)] {
-                    let home = std.sync.Shared.new_mutex<zone.Zone>(provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TZ", ":${dir}/zone")?) } { zone.Zone.here() })
+                    let home = std.sync.Shared.new_mutex<zone.Zone>(provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TZ", ":${dir}/far/zone")?) } { zone.Zone.here() })
                     std.sync.Shared.with_mutex<zone.Zone, ()>(home, { mut z => z.by.asks = scootui.pretend.late_reader() })
                     defer std.sync.Shared.release_mutex(move home)
                     provide { std.sys.Clock.Test, Zone.Here(home) } {
                         dawn()
-                        let r = opened(if late { Config {} } else { Config { hours: .Some(Hours { from: hours.0, to: hours.1 }) } })?
+                        let r = opened(if late { Config {} } else { Config { hours: .Some(Hours { from: hours.0, to: hours.1 }) } }, "", "${dir}/far")?
                         if late {
                             std.sys.Fs.write("${dir}/notify.toml", std.bytes.of_str("look = false\n${hours.2}"))?
                             r.h.config = "${dir}/notify.toml"
@@ -741,18 +743,58 @@ test "the first notification finds quiet hours in the zone of this machine, whet
                     }
                 }
                 // One that never comes is waited for once, not at each reload.
-                std.sys.Fs.remove("${dir}/zone.go")?
-                let home = std.sync.Shared.new_mutex<zone.Zone>(provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TZ", ":${dir}/zone")?) } { zone.Zone.here() })
+                std.sys.Fs.remove("${dir}/far/zone.go")?
+                let home = std.sync.Shared.new_mutex<zone.Zone>(provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TZ", ":${dir}/far/zone")?) } { zone.Zone.here() })
                 std.sync.Shared.with_mutex<zone.Zone, ()>(home, { mut z => z.by.asks = scootui.pretend.late_reader() })
                 defer std.sync.Shared.release_mutex(move home)
                 // Time goes by for who waits.
                 provide { Zone.Here(home) } { provide { std.sys.Clock.Test } {
                     dawn()
-                    let r = opened(Config { hours: .Some(Hours { from: 180, to: 300 }) })?
-                    assert r.h.knows
+                    let r = opened(Config { hours: .Some(Hours { from: 180, to: 300 }) }, "", "${dir}/far")?
+                    assert r.h.knows && Zone.offset(0) == 0
                     r.close()
                 } }
                 std.sync.Shared.with_mutex<zone.Zone, ()>(home, { mut z => z.close() })
+            }
+        }?
+    }
+}
+
+test "a time zone that is held by another is UTC, and that is said" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { provide { std.sys.Stdio.Capture } {
+        let home = std.sync.Shared.new_mutex<zone.Zone>(provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TZ", "IST-2")?) } { zone.Zone.here() })
+        defer std.sync.Shared.release_mutex(move home)
+        provide { Zone.Here(home) } {
+            Zone.look(true)
+            assert Zone.heard()
+            assert Zone.offset(0) == 7200 && std.sys.Stdio.Capture.stderr_text()? == ""
+            std.sync.Shared.with_mutex<zone.Zone, ()>(home, { mut z => assert Zone.offset(0) == 0 })
+            assert std.sys.Stdio.Capture.stderr_text()?.contains("holds the time zone") && Zone.offset(0) == 7200
+        }
+    } }
+}
+
+test "a zone on a disk of this machine is known without another process" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(short(dir)?) } {
+                scootui.pretend.set_zone("${dir}/zone", 19_800)?
+                let home = std.sync.Shared.new_mutex<zone.Zone>(provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TZ", ":${dir}/zone")?) } { zone.Zone.here() })
+                // Whoever asked this one would hear nothing.
+                std.sync.Shared.with_mutex<zone.Zone, ()>(home, { mut z => z.by.asks = scootui.pretend.late_reader() })
+                defer std.sync.Shared.release_mutex(move home)
+                provide { std.sys.Clock.Test, Zone.Here(home) } {
+                    dawn()
+                    // It is 03:43 here.
+                    let r = opened(Config { hours: .Some(Hours { from: 180, to: 300 }) })?
+                    r.letters(1)?
+                    assert r.cards() == 0 && Zone.offset(0) == 19_800 && Zone.fd() == -1
+                    scootui.pretend.set_zone("${dir}/zone", 0)?
+                    later(10_100)
+                    r.pass(16)?
+                    assert Zone.offset(0) == 0 && Zone.fd() == -1
+                    r.close()
+                }
             }
         }?
     }

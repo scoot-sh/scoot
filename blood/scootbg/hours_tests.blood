@@ -62,12 +62,14 @@ test "an output gets the file for the shape nearest its own" {
 
 test "which hour it is goes by the zone of now, not of when the daemon began" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
-        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TZ", ":${dir}/zone")?) } {
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TZ", ":${dir}/far/zone")?) } {
             let b = red(dir)?
+            b.disks.reach = scootkit.reach.pretend("${dir}/far", "")
             defer b.server.release()
             b.home = [zone.Zone.here()]
             b.home[0].by.asks = []
-            scootui.pretend.set_zone("${dir}/zone", 3600)?
+            std.sys.Fs.make_dir_all("${dir}/far")?
+            scootui.pretend.set_zone("${dir}/far/zone", 3600)?
             for (hour, knows) in [("", 0i32), (",\"time\":\"day\"", 3600)] {
                 b.await_zone(section("{\"image\":\"/a\",\"variant\":{\"a\":{\"image\":\"/b\",\"scheme\":\"dark\"${hour}}}}"))
                 assert b.home[0].at(0).offset_secs == knows
@@ -76,33 +78,54 @@ test "which hour it is goes by the zone of now, not of when the daemon began" {
             b.section = .Some(section("{\"image\":\"${dir}/base\",\"variant\":{\"a\":{\"image\":\"${dir}/dawn\",\"time\":\"dawn\"},\"b\":{\"image\":\"${dir}/day\",\"time\":\"day\"},\"c\":{\"image\":\"${dir}/dusk\",\"time\":\"dusk\"},\"d\":{\"image\":\"${dir}/night\",\"time\":\"night\"}}}"))
             // Half a day further it is another hour, whatever this one is.
             for ahead in [0i64, 43_200, 0] {
-                scootui.pretend.set_zone("${dir}/zone", ahead.to_i32())?
+                scootui.pretend.set_zone("${dir}/far/zone", ahead.to_i32())?
                 let (is, _) = hour_at(USUAL, std.sys.Clock.wall().ns / 1_000_000_000, { _ => ahead })
                 assert b.chosen() == .Some("${dir}/${match is { .Dawn => "dawn", .Day => "day", .Dusk => "dusk", .Night => "night" }}")
             }
             // One that is not told keeps nobody: the hour goes by what was known.
-            scootui.pretend.set_zone("${dir}/zone", 43_200)?
+            scootui.pretend.set_zone("${dir}/far/zone", 43_200)?
             b.home[0].by.asks = scootui.pretend.late_reader()
             let was = b.chosen()
             assert b.chosen() == was && b.home[0].by.fd() >= 0
-            std.sys.Fs.write("${dir}/zone.go", b"")?
+            std.sys.Fs.write("${dir}/far/zone.go", b"")?
             assert b.home[0].wait(20_000) && b.home[0].at(0).offset_secs == 43_200 && b.chosen() != was
             for z in mut b.home { z.close() }
         }
     }? }
 }
 
-test "a section with hours shows no picture before the zone is heard, and what is asked after it comes after it" {
+test "a zone on a disk of this machine is known without another process" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
         provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TZ", ":${dir}/zone")?) } {
+            let b = red(dir)?
+            defer b.server.release()
+            b.home = [zone.Zone.here()]
+            // Whoever asked this one would hear nothing.
+            b.home[0].by.asks = scootui.pretend.late_reader()
+            let timed = section("{\"image\":\"/a\",\"variant\":{\"a\":{\"image\":\"/b\",\"time\":\"day\"}}}")
+            scootui.pretend.set_zone("${dir}/zone", 3600)?
+            assert b.knows_hour(timed) && b.home[0].at(0).offset_secs == 3600 && b.home[0].by.fd() == -1
+            scootui.pretend.set_zone("${dir}/zone", 7200)?
+            b.section = .Some(timed)
+            let _ = b.chosen()
+            assert b.home[0].at(0).offset_secs == 7200 && b.home[0].by.fd() == -1
+        }
+    }? }
+}
+
+test "a section with hours shows no picture before the zone is heard, and what is asked after it comes after it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TZ", ":${dir}/far/zone")?) } {
             for name in ["base", "dawn", "day", "dusk", "night"] { std.sys.Fs.write("${dir}/${name}", b"x")? }
             let timed = "{\"image\":\"${dir}/base\",\"variant\":{\"a\":{\"image\":\"${dir}/dawn\",\"time\":\"dawn\"},\"b\":{\"image\":\"${dir}/day\",\"time\":\"day\"},\"c\":{\"image\":\"${dir}/dusk\",\"time\":\"dusk\"},\"d\":{\"image\":\"${dir}/night\",\"time\":\"night\"}}}"
-            scootui.pretend.set_zone("${dir}/zone", 43_200)?
+            std.sys.Fs.make_dir_all("${dir}/far")?
+            scootui.pretend.set_zone("${dir}/far/zone", 43_200)?
             let (is, _) = hour_at(USUAL, std.sys.Clock.wall().ns / 1_000_000_000, { _ => 43_200 })
             let right = "${dir}/${match is { .Dawn => "dawn", .Day => "day", .Dusk => "dusk", .Night => "night" }}"
             // The zone is told, or its disk does not answer and the hour is UTC's in the end.
             for told in [true, false] {
                 let b = red(dir)?
+                b.disks.reach = scootkit.reach.pretend("${dir}/far", "")
                 defer b.server.release()
                 b.home = [zone.Zone.here()]
                 b.home[0].by.asks = scootui.pretend.late_reader()
@@ -120,13 +143,13 @@ test "a section with hours shows no picture before the zone is heard, and what i
                 assert b.answer(9, b"{\"protocol\":1,\"type\":\"query\"}") is .Some(_)
                 assert b.late_by <= std.sys.Clock.now() + FAR_MS * 1_000_000
                 if told {
-                    std.sys.Fs.write("${dir}/zone.go", b"")?
+                    std.sys.Fs.write("${dir}/far/zone.go", b"")?
                     assert b.home[0].wait(20_000)
                     let first = b.late.remove(1)?
                     b.zone_came()
                     assert b.choices.wishes.len() == 1 && b.choices.wishes[0].show.clone() is .Some(.Picture { picture }) && picture.path == right
                     assert b.serve(first.conn, first.ask) is .None
-                    std.sys.Fs.remove("${dir}/zone.go")?
+                    std.sys.Fs.remove("${dir}/far/zone.go")?
                 } else {
                     b.zone_came()
                     assert b.zoned && b.late.len() == 0 && b.section is .Some(_)

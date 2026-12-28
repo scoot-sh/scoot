@@ -19,6 +19,7 @@ CI = ".github/workflows/ci.yml"
 FILTERS = [sys.executable, "scripts/check-ci-filters.py"]
 FILTER_TESTS = [sys.executable, "scripts/test_check_ci_filters.py"]
 LABEL = ["blood/bench/package/version.sh"]
+ORDER = ["bash", "blood/bench/package/order-test.sh"]
 UPDATE = [sys.executable, "scripts/test_update_blood.py"]
 SWITCH = ["nix", "eval", "--raw", ".#checks.aarch64-linux.blood-switch.drvPath"]
 RULES = [sys.executable, "scripts/check-repo-rules"]
@@ -49,6 +50,18 @@ PLANTS = [
     ("the count is off by one", "blood/label.sh", "+${BASH_REMATCH[2]}.g", "+$((BASH_REMATCH[2] + 1)).g", LABEL),
     ("version.blood stays changed", "blood/label.sh", "trap 'cp \"$kept\" \"$file\"; rm", "trap 'rm", LABEL),
     ("a failed build passes", "blood/label.sh", '\n"$@"\n', '\n"$@" || true\n', LABEL),
+    # How old the lists of the order of functions are.
+    ("a program without a list has those behind it cut otherwise than their lists were traced", "blood/link.sh",
+     '|| set -- "$@" -Wl,--as-needed ;;', "|| : ;;", ORDER),
+    ("the question what the C compiler is writes over the count", "blood/link.sh",
+     'if [ -n "$said" ] && [ ${#files[@]} != 0 ]; then', 'if [ -n "$said" ]; then', ORDER),
+    ("a list that nobody held against the program is as good as any", "blood/link.sh",
+     '[ -s "$file" ] || { bad+=(', '[ -s "$file" ] || { : $(', ORDER),
+    ("a list however old is good enough for who has to refuse it", "blood/link.sh", "[ $word = warning: ] || exit 1", ":", ORDER),
+    ("who builds the package with a patch loses it to an old list", "blood/link.sh", "[ $word = warning: ] || exit 1", "exit 1", ORDER),
+    ("the merge queue does not fail on an old list", "blood/bench/package/package.sh", 'FAILED) wrong "$line" ;;', 'FAILED) echo "$line" ;;', ORDER),
+    ("a release is built with a list however old", "nix/blood-distro.nix", 'compile "--held"', 'compile "--told"', ORDER),
+    ("nobody is warned half way", "blood/link.sh", "$((much * 200))", "$((much * 100))", ORDER),
     # The switch in the modules.
     ("off by default", "nix/modules/blood.nix", "default = true;", "default = false;", SWITCH),
     ("the switch does nothing", "flake.nix", "if config.programs.scoot.blood.enable or true then", "if true then", SWITCH),

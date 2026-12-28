@@ -148,7 +148,7 @@ fn Bar.hear(mut b: Bar, who: scootbar.modules.Source, how: u32) needs { std.sys.
             while b.link.wire.next()? is .Some(e) { b.event(e)? }
         }
         .Module(part) => {
-            b.modules.hear(part, how, b.config)
+            b.modules.hear(part, how, b.config, mut b.disks.reach)
             b.pops.stale = true
         }
         .Fade => b.fade()

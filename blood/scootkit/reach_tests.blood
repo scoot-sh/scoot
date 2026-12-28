@@ -90,6 +90,27 @@ test "one who asks often keeps a descriptor, and his copies none" {
     }
 }
 
+test "a file is at hand if all it leads to is on this machine, by the mounts of now" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("reach") { dir =>
+        for name in ["far", "near"] {
+            std.sys.Fs.create_dir("${dir}/${name}")?
+            std.sys.Fs.write("${dir}/${name}/f", b"x")?
+            std.sys.Fs.symlink("${dir}/${name}/f", "${dir}/to-${name}")?
+        }
+        let r = pretend("${dir}/far", "")
+        for (path, is) in [("near/f", true), ("to-near", true), ("none", true), ("far/f", false), ("to-far", false)] { assert r.is_at_hand("${dir}/${path}") == is }
+        assert !r.is_at_hand("") && !r.is_at_hand("f")
+        // Where the mounts cannot be read nothing is.
+        let blind = Reach { mounts: scootkit.mounts.parse(""), fixed: true }
+        assert !blind.is_at_hand("${dir}/near/f") && !blind.is_at_hand("/etc/localtime")
+        // What was mounted when it began does not count.
+        r.fixed = false
+        assert r.is_at_hand("/proc/self/status")
+        let late = Reach { mounts: scootkit.mounts.parse("1 0 0:1 / / rw - nfs4 x rw\n") }
+        assert late.is_at_hand("/proc/self/status")
+    }? }
+}
+
 test "a folder on the way to a near file is near, and one that only begins alike is asked about" {
     provide { std.sys.Host, scootkit.sys.Sys } {
         let r = new()
