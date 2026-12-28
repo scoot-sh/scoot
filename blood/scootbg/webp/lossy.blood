@@ -368,9 +368,9 @@ fn Lossy.next(mut v: Lossy, d: [u8], mut to: [u8]) fails { scootbg.rows.Broken }
 priv fn Lossy.move_up(mut v: Lossy) {
     let (a, b, n) = (v.color(0, 0) - MARGIN, v.color(1, 0) - MARGIN, v.skip_colors * 8)
     let px = v.px.view_of_mut()
-    std.slice.copy_within(mut px, 0, v.skip * 16, v.skip * 8)
-    std.slice.copy_within(mut px, a, a + n, n)
-    std.slice.copy_within(mut px, b, b + n, n)
+    scootbg.rows.copy_down(mut px, 0, v.skip * 16, v.skip * 8)
+    scootbg.rows.copy_down(mut px, a, a + n, n)
+    scootbg.rows.copy_down(mut px, b, b + n, n)
 }
 
 /// How four by four are guessed, after how those above and to the left were.

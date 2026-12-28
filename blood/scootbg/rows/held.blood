@@ -2,6 +2,21 @@
 /// more memory than its file.
 namespace scootbg.rows
 
+/// Copies `n` bytes from one place to another, which shares some with the first only if it is before
+/// it. Blood's own way takes them one by one.
+@inline(never)
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+pub fn copy_down(mut px: [u8], to: u64, from: u64, n: u64) {
+    if to >= from && to - from < n { return }
+    let i: u64 = 0
+    while i + 32 <= n {
+        std.simd.u8x32.store(std.simd.u8x32.load(px, from + i), mut px, to + i)
+        i += 32
+    }
+    while i < n { px[to + i] = px[from + i]; i += 1 }
+}
+
 /// A picture's data does not hold together.
 pub struct Broken {}
 
@@ -51,7 +66,7 @@ fn Held.room(mut h: Held, n: u32) -> u64 {
     if h.end - h.first + n > h.most {
         let from = std.num.max(h.first, std.num.min(h.keep, std.num.max(h.end, h.above) - h.above))
         let (at, to) = (h.at(from), h.at(h.end))
-        std.slice.copy_within(mut h.px.view_of_mut(), h.base, at, to - at)
+        copy_down(mut h.px.view_of_mut(), h.base, at, to - at)
         h.first = from
     }
     h.at(h.end)

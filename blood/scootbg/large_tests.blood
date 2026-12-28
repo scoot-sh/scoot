@@ -11,7 +11,8 @@ priv fn part_of(mut file: Vec<u8>, name: [u8], data: [u8]) {
 
 /// A PNG of any kind, each row packed in any way.
 fn any_png(mut t: std.Tape) -> Vec<u8> {
-    let (w, h) = (t.pick(40) + 1, t.pick(24) + 1)
+    // Eight rows are undone at once only where they are long enough.
+    let (w, h) = (t.pick(if t.pick(5) == 0 { 400 } else { 40 }) + 1, t.pick(24) + 1)
     png_of(mut t, w, h)
 }
 
@@ -33,7 +34,7 @@ priv fn png_of(mut t: std.Tape, w: u64, h: u64) -> Vec<u8> {
         if color == 2 { part_of(mut file, b"tRNS", [0, 1, 0, 2, 0, 1]) }
     }
     // Few values, so that the see-through one is among them.
-    let few = [3u64, 20, 256][t.pick(3)]
+    let few = [3u64, 20, 100, 256][t.pick(4)]
     let raw: Vec<u8> = []
     let passes: Vec<[u64; 4]> = if laced { [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]] } else { [[0, 0, 1, 1]] }
     for p in passes {
@@ -41,7 +42,10 @@ priv fn png_of(mut t: std.Tape, w: u64, h: u64) -> Vec<u8> {
         let y = p[1]
         while y < h {
             raw.push(t.pick(5).to_u8())
-            for _ in 0..((w - p[0] + p[2] - 1) / p[2] * bits + 7) / 8 { raw.push(t.pick(few).to_u8()) }
+            for _ in 0..((w - p[0] + p[2] - 1) / p[2] * bits + 7) / 8 {
+                // Some that are rare have codes longer than a table is wide.
+                raw.push(t.pick(if few == 100 && t.pick(32) == 0 { 256 } else { few }).to_u8())
+            }
             y += p[3]
         }
     }

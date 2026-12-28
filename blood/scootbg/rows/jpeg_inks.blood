@@ -18,13 +18,13 @@ fn inks_shown(mut parts: Vec<image.jpeg.Component>, m: image.jpeg.Metadata, mut 
         if parts.any({ p => p.h != m.max_h || p.v != m.max_v }) { return false }
         let _ = px.write_zeroed_u8(w * h * 4, { mut to: [u8] => to.len() })
     }
-    let row = parts[3].alloc_x.to_u64() * 8
+    let row = [p.alloc_x.to_u64() * 8 for p in parts]
     for y in 0..h {
-        let (from, to) = (y * row, at + y * w * 4)
+        let to = at + y * w * 4
         let out = px.slice_mut(to, to + w * 4)
-        let black = parts[3].plane.view_range(from, from + w)
+        let black = parts[3].plane.view_range(y * row[3], y * row[3] + w)
         if of_tints { darken(mut out, black) } else {
-            laid(mut out, parts[0].plane.view_range(from, from + w), parts[1].plane.view_range(from, from + w), parts[2].plane.view_range(from, from + w), black)
+            laid(mut out, parts[0].plane.view_range(y * row[0], y * row[0] + w), parts[1].plane.view_range(y * row[1], y * row[1] + w), parts[2].plane.view_range(y * row[2], y * row[2] + w), black)
         }
     }
     true

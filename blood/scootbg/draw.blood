@@ -13,7 +13,7 @@ priv fn double(mut out: [u8], done: u64) {
     let have = done
     while have > 0 && have < out.len() {
         let n = std.num.min(have, out.len() - have)
-        std.slice.copy_within(mut out, have, 0, n)
+        rows.copy_down(mut out, have, 0, n)
         have += n
     }
 }

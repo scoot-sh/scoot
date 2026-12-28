@@ -34,6 +34,8 @@ pub struct Jpeg {
     priv over: u32 = 0
     /// The rows of the picture that are made again without what is above them.
     priv above: Vec<u8> = []
+    /// Room for parts that are made as large as the picture.
+    priv spare: Vec<Vec<u8>> = []
 }
 
 /// About how many rows are made at once.
@@ -231,7 +233,7 @@ fn Jpeg.next(mut j: Jpeg, d: [u8], mut to: Held) fails { Broken } {
     j.over = m.max_v * 2
     for p in mut j.told.parts {
         let (row, k) = (p.alloc_x.to_u64() * 8, (p.v * 2).to_u64())
-        std.slice.copy_within(mut p.plane.view_of_mut(), 0, ((tall / m.max_v * p.v).to_u64() - k) * row, k * row)
+        copy_down(mut p.plane.view_of_mut(), 0, ((tall / m.max_v * p.v).to_u64() - k) * row, k * row)
     }
 }
 
@@ -306,7 +308,10 @@ priv fn Jpeg.show(mut j: Jpeg, m: image.jpeg.Metadata, mut to: Held) fails { Bro
     j.above.clear()
     j.above.push_bytes(to.px.view_range(at - again, at))
     to.px.truncate(at - again)
-    if !inks_shown(mut j.told.parts, m, mut to.px)? { image.jpeg.render_into(mut j.told.parts, m, image.JpegOptions {}, mut to.px) catch { _ => fail Broken {} } }
+    let small = widen(mut j.told.parts, m, mut j.spare)?
+    if j.told.parts.len() == 3 && of_colors(m) { colors_shown(j.told.parts, m, mut to.px) }
+    else if !inks_shown(mut j.told.parts, m, mut to.px)? { image.jpeg.render_into(mut j.told.parts, m, image.JpegOptions {}, mut to.px) catch { _ => fail Broken {} } }
+    narrow(mut j.told.parts, small, mut j.spare)
     to.px.copy_from_slice(at - again, j.above, 0, again)
     to.px.push_bytes([0; 32])
 }

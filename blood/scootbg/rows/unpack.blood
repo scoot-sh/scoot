@@ -5,6 +5,8 @@ namespace scootbg.rows
 priv const REACH: u64 = 32768
 /// The longest piece that is repeated, and what is written past its end.
 priv const PAST: u64 = 258 + 32
+/// Of how many of `LITS` the slow way is the faster one.
+priv const LOOSE: u64 = 200
 priv const LIT_BITS: u64 = 12
 priv const LITS: u64 = 1 << LIT_BITS
 priv const FAR_BITS: u64 = 9
@@ -40,6 +42,8 @@ pub struct Unpack {
     priv steps: Vec<u64>
     /// Whether nearly all of it is bytes that take few bits.
     priv dense: bool = false
+    /// Whether what it says is often more than a step holds.
+    priv loose: bool = false
     /// Nothing before it was unpacked.
     priv begin: u64 = AWAY
     /// What was unpacked: up to `made`, of which the reader has had what is before `taken`.
@@ -57,7 +61,7 @@ pub fn Unpack.has(mut u: Unpack, d: [u8], n: u64) -> bool fails { Broken } {
     while u.made - u.taken < n && u.doing != .Over {
         if u.made + PAST + 65536 > u.out.len() {
             let from = std.num.min(u.taken, u.made - std.num.min(u.made, REACH))
-            std.slice.copy_within(mut u.out.view_of_mut(), 0, from, u.made - from)
+            copy_down(mut u.out.view_of_mut(), 0, from, u.made - from)
             u.made -= from
             u.taken -= from
             u.begin = std.num.max(u.begin, from) - from
@@ -162,7 +166,7 @@ priv fn Unpack.head(mut u: Unpack, d: [u8]) fails { Broken } {
         }
     }
     if long[256] == 0 || !table_of(long[0..lits], LIT_BITS, lit_entry, mut u.lit.view_of_mut()) || !table_of(long[lits..lits + fars], FAR_BITS, far_entry, mut u.far.view_of_mut()) { fail Broken {} }
-    steps_of(u.lit, u.far, mut u.steps.view_of_mut())
+    u.loose = steps_of(u.lit, u.far, mut u.steps.view_of_mut()) < LOOSE
     u.dense = is_dense(long[0..lits])
     if u.dense { fill_steps(u.lit, mut u.steps.view_of_mut()) }
     u.doing = .Coded
@@ -240,11 +244,13 @@ priv const AWAY: u64 = 2048
 priv const HAS_BYTES: u64 = 1 << 16
 
 @overflow(wrap)
-priv fn steps_of(lit: [u32], far: [u32], mut to: [u64]) {
+priv fn steps_of(lit: [u32], far: [u32], mut to: [u64]) -> u64 {
+    let others: u64 = 0
     for i in 0..LITS {
         let e = lit[i]
         let n = (e & 15).to_u64()
         to[i] = 0
+        if e & KIND != BYTES { others += 1 }
         if e & KIND == BYTES {
             let next = lit[i >> n]
             let two = next & KIND == BYTES && n + (next & 15).to_u64() <= LIT_BITS
@@ -262,6 +268,7 @@ priv fn steps_of(lit: [u32], far: [u32], mut to: [u64]) {
             to[i] = all + wide | long << 6 | wide << 12 | base << 17
         }
     }
+    others
 }
 
 /// Whether bytes are so frequent and take so few bits that more than two often fit in a step.
@@ -367,6 +374,77 @@ priv fn stepping(d: [u8], end: u64, steps: [u64], mut out: [u8], begin: u64, fro
     Running { bits, have, at, made }
 }
 
+/// The same for what has long codes: bytes one after the other, and in between what is repeated from far
+/// away. Neither fits in a step together with another, so here is the whole of it.
+@inline(never)
+@overflow(wrap)
+priv fn by_codes(d: [u8], end: u64, tables: Tables, mut out: [u8], begin: u64, from: Running) -> Running {
+    let (steps, lit, far) = (tables.steps, tables.lit, tables.far)
+    let (bits, have, at, made) = (from.bits, from.have, from.at, from.made)
+    if steps.len() != LITS || lit.len() != LITS * 2 || far.len() != FARS * 4 || out.len() < PAST || end > d.len() || end < 8 || have < 0 { return from }
+    let (room, last) = (out.len() - PAST, end - 8)
+    while made < room && at <= last {
+        bits |= std.bytes.load_u64_le(d, at) << have.to_u64()
+        at += (63 - have.to_u64()) >> 3
+        have |= 56
+        // Four take 48 bits at most.
+        let s = steps[bits & LITS - 1]
+        for _ in 0..4u64 {
+            if s & HAS_BYTES == 0 { break }
+            std.bytes.store_u32_le_slice(mut out, made, (s >> 32).to_u32())
+            bits >>= s & 63
+            have -= (s & 63).to_i64()
+            made += s >> 6 & 63
+            s = steps[bits & LITS - 1]
+        }
+        if s & HAS_BYTES != 0 { continue }
+        if at > last { break }
+        bits |= std.bytes.load_u64_le(d, at) << have.to_u64()
+        at += (63 - have.to_u64()) >> 3
+        have |= 56
+        // All of this takes 48 bits at most.
+        let (x, e) = (bits, lit[bits & LITS - 1])
+        let used = (e & 15).to_u64()
+        if e & KIND == LONGER {
+            e = lit[(e >> 8 & 0xffff).to_u64() + (x >> LIT_BITS & (1u64 << (e >> 24 & 15).to_u64()) - 1) & LITS * 2 - 1]
+            used = LIT_BITS + (e & 15).to_u64()
+        }
+        x >>= used
+        if e & KIND == BYTES {
+            out[made] = (e >> 8 & 255).to_u8()
+            made += 1
+            bits = x
+            have -= used.to_i64()
+            continue
+        }
+        if e & KIND == NONE { break }
+        let more = (e >> 20 & 15).to_u64()
+        let long = (e >> 8 & 511).to_u64() + (x & (1u64 << more) - 1)
+        x >>= more
+        used += more
+        let f = far[x & FARS - 1]
+        if f & KIND == LONGER {
+            x >>= FAR_BITS
+            used += FAR_BITS
+            f = far[(f >> 8 & 0xffff).to_u64() + (x & (1u64 << (f >> 24 & 15).to_u64()) - 1) & FARS * 4 - 1]
+        }
+        if f & KIND != REPEAT { break }
+        x >>= (f & 15).to_u64()
+        let wide = (f >> 24 & 15).to_u64()
+        let back = (f >> 8 & 0xffff).to_u64() + (x & (1u64 << wide) - 1)
+        if back > made - begin { return Running { bits, have, at, made, bad: true } }
+        bits = x >> wide
+        have -= (used + (f & 15).to_u64() + wide).to_i64()
+        repeat_back(mut out, made, back, long)
+        made += long
+    }
+    Running { bits, have, at, made }
+}
+
+/// What the next bits of a packed piece say.
+@derive(Copy)
+priv struct Tables { steps: [u64], lit: [u32], far: [u32] }
+
 /// A packed piece, until it ends or there is no more room.
 @overflow(wrap)
 priv fn Unpack.decode(mut u: Unpack, d: [u8]) fails { Broken } {
@@ -378,7 +456,7 @@ priv fn Unpack.decode(mut u: Unpack, d: [u8]) fails { Broken } {
     let ended = false
     while made < room {
         let now = Running { bits, have, at, made }
-        let r = if u.dense { by_dense_steps(d, u.end, steps, mut out, u.begin, now) } else { by_steps(d, u.end, steps, mut out, u.begin, now) }
+        let r = if u.dense { by_dense_steps(d, u.end, steps, mut out, u.begin, now) } else if u.loose { by_codes(d, u.end, Tables { steps, lit: u.lit, far: u.far }, mut out, u.begin, now) } else { by_steps(d, u.end, steps, mut out, u.begin, now) }
         if r.bad { fail Broken {} }
         bits = r.bits
         have = r.have

@@ -254,16 +254,44 @@ priv fn solid(four: [u8]) -> bool {
 @budget(max_heap_allocs: 0)
 @overflow(wrap)
 fn flatten(mut px: [u8], fill: Color) {
-    let under: [u32; 3] = [fill.r.to_u32(), fill.g.to_u32(), fill.b.to_u32()]
+    let (r, g, b) = (fill.r.to_u16(), fill.g.to_u16(), fill.b.to_u16())
+    let (red_blue, green) = (std.simd.u16x16.from_array([r, b, r, b, r, b, r, b, r, b, r, b, r, b, r, b]), std.simd.u16x16.from_array([g, 0, g, 0, g, 0, g, 0, g, 0, g, 0, g, 0, g, 0]))
     let at: u64 = 0
-    while at + 4 <= px.len() {
-        // Most pictures are solid: four pixels at a time are passed by.
-        while at + 16 <= px.len() && solid(px[at..at + 16]) { at += 16 }
-        if at + 4 > px.len() { break }
-        let a = px[at + 3].to_u32()
-        if a != 255 {
-            for i in 0..3 { px[at + i] = ((px[at + i].to_u32() * a + under[i] * (255 - a) + 127) / 255).to_u8() }
-        }
-        at += 4
+    while at + 32 <= px.len() {
+        // Most pictures are solid.
+        if solid(px[at..at + 16]) && solid(px[at + 16..at + 32]) { at += 32; continue }
+        std.simd.u16x16.store(laid_over(std.simd.u16x16.load(px, at), shares(px, at), red_blue, green), mut px, at)
+        at += 32
     }
+    let n = px.len() - at & ~3u64
+    if n == 0 { return }
+    let end: [u8; 32] = [255; 32]
+    for i in 0..n { end[i] = px[at + i] }
+    let done: [u8; 32] = [0; 32]
+    std.simd.u16x16.store(laid_over(std.simd.u16x16.load(end, 0), shares(end, 0), red_blue, green), mut done, 0)
+    for i in 0..n { px[at + i] = done[i] }
+}
+
+/// How opaque each of eight pixels is, twice.
+@inline(always)
+priv fn shares(px: [u8], at: u64) -> simd<u16, 16> {
+    let from = std.simd.u8x16.from_array([3, 16, 3, 16, 7, 16, 7, 16, 11, 16, 11, 16, 15, 16, 15, 16])
+    let t: [u8; 32] = [0; 32]
+    std.simd.u8x16.store(std.simd.u8x16.swizzle(std.simd.u8x16.load(px, at), from), mut t, 0)
+    std.simd.u8x16.store(std.simd.u8x16.swizzle(std.simd.u8x16.load(px, at + 16), from), mut t, 16)
+    std.simd.u16x16.load(t, 0)
+}
+
+/// Eight pixels over a color, each as opaque as `a` says of 255. How opaque they were stays there.
+@inline(always)
+@overflow(wrap)
+priv fn laid_over(px: simd<u16, 16>, a: simd<u16, 16>, red_blue: simd<u16, 16>, green: simd<u16, 16>) -> simd<u16, 16> {
+    let (low, half, one, by) = (std.simd.u16x16.splat(255), std.simd.u16x16.splat(128), std.simd.u16x16.splat(1), std.simd.u16x16.splat(8))
+    let rest = low - a
+    // A 255th of it, to the nearest.
+    let (x, y) = ((px & low) * a + red_blue * rest + half, (px >> by) * a + green * rest + half)
+    let (even, odd) = (x + (x - one >> by) >> by, y + (y - one >> by) >> by)
+    let only_green = std.simd.u16x16.from_array([255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0])
+    let is_share = std.simd.u16x16.from_array([0, 0xff00, 0, 0xff00, 0, 0xff00, 0, 0xff00, 0, 0xff00, 0, 0xff00, 0, 0xff00, 0, 0xff00])
+    even | (odd & only_green) << by | (px & is_share)
 }

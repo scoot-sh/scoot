@@ -103,7 +103,7 @@ let i = 0u64
 >>>>
 
 <<<< scootbg/webp/lossy.blood  # the colors of the row above are not kept
-    std.slice.copy_within(mut px, b, b + n, n)
+    scootbg.rows.copy_down(mut px, b, b + n, n)
 ====
 
 >>>>
@@ -253,7 +253,7 @@ if !canvas { t.clear = true }
 >>>>
 
 <<<< scootbg/rows/png.blood  # the last row before the first there is no room for is not the one above it
-            std.slice.copy_within(mut some.view_of_mut(), 0, p.now, row)
+            copy_down(mut some.view_of_mut(), 0, p.now, row)
 ====
 
 >>>>
@@ -413,4 +413,140 @@ h.end
 if at + 8 <= d.len() && !d
 ====
 if at + 8 > d.len() || !d
+>>>>
+
+<<<< scootbg/rows/png.blood  # a row before the last eight is written past what there is room for
+ && p.now != 0 {
+====
+ && p.now != 0 && p.step != 1 {
+>>>>
+
+<<<< scootbg/rows/eight.blood  # the pixels of eight bytes that rows are made of are cut in half
+~0u64 >> 64 - lane * 8
+====
+~0u64 >> 64 - std.num.min(lane, 4) * 8
+>>>>
+
+<<<< scootbg/rows/eight.blood  # of eight rows of small pixels each is made of the one two above it
+std.simd.u8x16.alignr(before, now, 14)
+====
+std.simd.u8x16.alignr(before, now, 12)
+>>>>
+
+<<<< scootbg/rows/unpack.blood  # a rare byte among long codes is taken for another
+(x >> LIT_BITS & (1u64 <<
+====
+(x >> LIT_BITS - 1 & (1u64 <<
+>>>>
+
+<<<< scootbg/rows/unpack.blood  # among long codes what is repeated comes from too near
+        bits = x >> wide
+====
+        back -= wide & 1
+        bits = x >> wide
+>>>>
+
+<<<< scootbg/rows/unpack.blood  # what is repeated from before the first byte is taken among long codes
+        if back > made - begin { return Running { bits, have, at, made, bad: true } }
+        bits = x
+====
+        bits = x
+>>>>
+
+<<<< scootbg/rows/held.blood  # the last bytes that are moved are not
+while i < n { px[to
+====
+while i + 1 < n { px[to
+>>>>
+
+<<<< scootbg/rows/jpeg.blood  # the next mark is looked for again at each block
+if from >= j.mark {
+====
+if from >= 0 {
+>>>>
+
+<<<< scootbg/rows/jpeg.blood  # a JPEG may be told in any number of passes
+        if passes == MOST_PASSES { fail TooOften {} }
+====
+
+>>>>
+
+<<<< scootbg/rows/jpeg.blood  # passes end at the first that says no mark follows
+j.alone = j.left == 0
+====
+j.alone = true
+>>>>
+
+<<<< scootbg/rows/jpeg_wide.blood  # a row between two is halfway to the wrong one
+let far = if y % 2 == 0
+====
+let far = if y % 2 == 1
+>>>>
+
+<<<< scootbg/rows/jpeg_wide.blood  # the last sample of a wide row is not told by itself
+    if out.len() == n * 2 { out
+====
+    if out.len() == n * 2 + 1 { out
+>>>>
+
+<<<< scootbg/rows/jpeg_wide.blood  # a sample stands for one pixel too few
+out[x] = a[std.num.min(x / times, a.len() - 1)] }
+        return
+====
+out[x] = a[0] }
+        return
+>>>>
+
+<<<< scootbg/rows/jpeg_wide.blood  # a part that was made larger stays so
+        parts[s.at].v = s.v
+====
+
+>>>>
+
+<<<< scootbg/rows/jpeg_inks.blood  # all inks have rows as long as black
+y * row[0], y * row[0] + w
+====
+y * row[3], y * row[3] + w
+>>>>
+
+<<<< scootbg/webp/told.blood  # a film may be in another
+if in_film || to - from < 16
+====
+if to - from < 16
+>>>>
+
+<<<< scootbg/webp/codes.blood  # codes may have more entries than a link can name
+if all.len() + (1u64 << more[k].to_u64()) > MOST_ENTRIES
+====
+if all.len() + (1u64 << more[k].to_u64()) > MOST_ENTRIES * 2
+>>>>
+
+<<<< scootbg/webp/packed.blood  # the last pixels that others are told by are not moved
+while i < FAR_BACK {
+====
+while i + 8 < FAR_BACK {
+>>>>
+
+<<<< scootbg/room.blood  # what the machine has left is not asked
+&& bytes > free { fail
+====
+&& bytes > free * 1000 { fail
+>>>>
+
+<<<< scootbg/room.blood  # what is left on the disk does not count
+        for name in ["MemAvailable:", "SwapFree:"] {
+====
+        for name in ["MemAvailable:"] {
+>>>>
+
+<<<< scootbg/decode.blood  # what lets a little through among solid pixels is passed by
+solid(px[at..at + 16]) && solid(px[at + 16..at + 32])
+====
+solid(px[at..at + 16])
+>>>>
+
+<<<< scootbg/decode.blood  # the last pixels of a row are not laid over the color
+let n = px.len() - at & ~3u64
+====
+let n = px.len() - at & ~7u64
 >>>>

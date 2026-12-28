@@ -108,7 +108,7 @@ fn Packed.have(mut p: Packed, d: [u8], upto: u64) fails { scootbg.rows.Broken } 
     if p.end >= upto { return }
     if upto - p.first + AT_ONCE + 8 > p.px.len() {
         let from = p.end - p.first - FAR_BACK
-        std.slice.copy_within(mut p.px.view_of_mut(), 0, from, FAR_BACK)
+        moved_down(mut p.px.view_of_mut(), from)
         p.first += from
     }
     p.run(d, upto)?
@@ -283,5 +283,17 @@ priv fn copy_back(mut px: [u32], at: u64, back: u64, n: u64) {
     while i < n {
         px[at + i] = px[at + i - back]
         i += 1
+    }
+}
+
+/// Copies the pixels from `from` on that may still be told by to the first place.
+@inline(never)
+@overflow(wrap)
+priv fn moved_down(mut px: [u32], from: u64) {
+    if from > px.len() || px.len() - from < FAR_BACK { return }
+    let i: u64 = 0
+    while i < FAR_BACK {
+        std.simd.u32x8.store_slice(std.simd.u32x8.load_slice(px, from + i), mut px, i)
+        i += 8
     }
 }
