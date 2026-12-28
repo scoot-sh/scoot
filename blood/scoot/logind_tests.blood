@@ -229,6 +229,33 @@ test "a machine that is to sleep while the locker is being tried waits for that"
     } } }
 }
 
+test "a locker that was put right during its trial is waited for in the night too" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live, dbus.sys.Sys } { provide { std.sys.Clock.Test } {
+        scoot.server.later(scoot.server.NOON)
+        let dir = scoot.server.locker("")?
+        // The first trial fails, the next does not; it cannot lock either way.
+        scoot.server.does(dir, "[ \"$$1\" = --check ] || exit 1\n[ $$(wc -l < ${dir}/ran) = 1 ] && exit 1\nexit 0")?
+        let p = play("[lock]\ncommand = [\"${dir}/scootlock\"]\n")?
+        let delay = p.delays()?
+        assert delay >= 0 && p.house.server.tries_locker()
+        p.house.server.readings += 1
+        p.l.mind(mut p.house.server)
+        let first = p.house.server.trial.child.pid
+        scoot.server.over(first)
+        p.sleeps(HE, true)
+        assert waits(delay) && p.house.server.trial.child.pid != first && p.house.server.locker_pid == 0
+        scoot.server.over(p.house.server.trial.child.pid)
+        scoot.server.later(scoot.sleep.ASKING_NS)
+        p.turn()
+        assert p.house.server.locker_pid != 0
+        scoot.server.over(p.house.server.locker_pid)
+        p.turn()
+        assert !waits(delay) && p.house.server.world.guard.state is .Closed
+        scoot.sys.close(delay)
+        p.close()
+    } } }
+}
+
 test "the machine sleeps locked though others have every place" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live, dbus.sys.Sys } { provide { std.sys.Clock.Test } {
         scoot.server.later(scoot.server.NOON)

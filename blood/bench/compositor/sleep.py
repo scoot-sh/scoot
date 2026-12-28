@@ -350,6 +350,30 @@ def broken(scoot):
     s.close()
 
 
+def outdated(scoot):
+    """It is put right while it is still being tried as it was."""
+    s = Scootlock()
+    s.set("", "echo 'scootlock: it does not work'; exit 1")
+    d = Desk(scoot, [s.path])
+    l = Logind(d.bus)
+    # Once it calls logind it hears of the night, too.
+    until(lambda: l.calls and "it does not work" in d.said() and l.held() == 0)
+    s.set("", f"> {s.dir}/trying; while [ ! -e {s.dir}/go ]; do sleep .01; done; echo 'scootlock: outdated'; exit 1")
+    l.falls(False)
+    check("it wakes: the locker is tried again", until(lambda: os.path.exists(s.dir + "/trying")))
+    s.set("", "")
+    d.ask('{"type":"reload"}')
+    time.sleep(0.1)  # It looks at the locker a turn later.
+    open(s.dir + "/go", "w").close()
+    check("put right and read again during that: a delay is held", ready(l))
+    took = l.sleep()
+    check("... the session is locked before it sleeps", d.locked() and s.ran() == 1 and took < 2, f"{took * 1000:.0f} ms")
+    check("... and nothing is said of how it was", "outdated" not in d.said())
+    l.close()
+    d.close()
+    s.close()
+
+
 def tried(scoot):
     """The machine is to sleep while nobody knows yet if the locker works."""
     for name, does, check_, low, high, locks in [("works", "", "sleep 1", 0.4, 1.5, True), ("fails", "exit 1", "sleep 1; exit 1", 0.4, 1.5, False), ("hangs", "", "exec sleep 60", 1.8, 2.6, True)]:
@@ -508,7 +532,7 @@ if __name__ == "__main__":
     nights(scoot, LOCKER)
     if sys.argv[2:]:
         nights(scoot, sys.argv[2:])
-    for f in (failing, unwanted, broken, tried, mute, red, neighbour, losses, strangers):
+    for f in (failing, unwanted, broken, outdated, tried, mute, red, neighbour, losses, strangers):
         f(scoot)
     print("all as it should be" if not bad else f"{bad} WRONG")
     sys.exit(bad != 0)
