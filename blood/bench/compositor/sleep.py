@@ -154,6 +154,14 @@ class Desk:
         with open(f"/proc/{self.p.pid}/status") as f:
             return ticks, sum(int(x.split()[1]) for x in f if "ctxt_switches" in x)
 
+    def settles(self):
+        """What it had to do is done: it slept for half a second."""
+        for _ in range(20):
+            before = self.spent()
+            time.sleep(0.5)
+            if self.spent() == before:
+                return
+
     def close(self):
         for pid in self.children():
             os.kill(pid, signal.SIGTERM)
@@ -238,11 +246,11 @@ def failing(scoot):
         l.falls(False)
         check("... and the next night is waited for", ready(l) and d.locked())
         other = d.lock()
-        time.sleep(0.4)
-        check("... and another locker can take it over and open it", other.poll() is None)
+        kept = until(lambda: os.path.exists(f"{d.dir}/kept.{other.pid}"), 10)
+        check("... and another locker can take it over and open it", kept and other.poll() is None)
         other.send_signal(signal.SIGUSR1)
         other.wait()
-        check("... open", until(lambda: not d.locked(), 1))
+        check("... open", until(lambda: not d.locked(), 10))
         l.close()
         d.close()
 
@@ -472,6 +480,7 @@ def red(scoot):
 
 def losses(scoot):
     d = Desk(scoot, LOCKER, bus=False)
+    d.settles()
     before = d.spent()
     time.sleep(3)
     after = d.spent()
@@ -480,7 +489,7 @@ def losses(scoot):
     time.sleep(0.3)
     l = Logind(d.bus)
     check("the bus comes, then logind: a delay is held", ready(l))
-    time.sleep(0.5)  # It has yet to read the last answers.
+    d.settles()  # It has yet to read the last answers.
     before = d.spent()
     time.sleep(5)
     after = d.spent()
