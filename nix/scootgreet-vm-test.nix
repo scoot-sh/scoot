@@ -284,6 +284,17 @@ pkgs.testers.runNixOSTest {
         return sorted(out.split())
 
 
+    def no_core(machine, pid, open_to_its_user=False):
+        """A password this process holds is in no core dump; and unless it is a
+        program of others, no other of the same user may read its memory:
+        the kernel then gives what is in /proc/PID to root."""
+        limit = machine.succeed(f"grep '^Max core file size' /proc/{pid}/limits").split()
+        assert limit[4:6] == ["0", "0"], f"process {pid} may leave a core: {limit}"
+        if not open_to_its_user:
+            owner = machine.succeed(f"stat -c %U /proc/{pid}/mem").strip()
+            assert owner == "root", f"{owner} may read the memory of process {pid}"
+
+
     def last_line(machine):
         lines = [line.rstrip() for line in machine.get_tty_text("1").splitlines()]
         lines = [line for line in lines if line]
@@ -324,6 +335,7 @@ pkgs.testers.runNixOSTest {
 
     def fell_back(machine, status=1):
         machine.wait_until_succeeds("pgrep -x agreety", timeout=timedelta(seconds=60))
+        no_core(machine, machine.succeed("pgrep -x agreety").split()[0], open_to_its_user=True)
         machine.wait_until_succeeds(
             f"grep -q 'scootgreet-greeter: scootgreet session exited with status {status}$' /var/lib/scootgreet/fallback.log"
         )
@@ -346,6 +358,8 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds(f"pgrep -u greeter -f '{GREET}'", timeout=timedelta(seconds=120))
         screen, supervisor = pids(machine, GREET), pids(machine, SUPERVISOR)
         assert len(screen) == 1 and len(supervisor) == 1, f"screen {screen}, supervisor {supervisor}"
+        no_core(machine, screen[0])
+        no_core(machine, supervisor[0])
         # Past the supervisor's 15 s first-frame deadline.
         machine.sleep(timedelta(seconds=20))
         later = (pids(machine, GREET), pids(machine, SUPERVISOR))

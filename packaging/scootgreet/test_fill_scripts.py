@@ -8,6 +8,7 @@ greetd.
 
 import os
 import re
+import resource
 import shutil
 import stat
 import subprocess
@@ -210,7 +211,9 @@ class FallbackSessionTest(Scratch):
         super().setUp()
         self.record = self.dir / "agreety-args"
         self.agreety = self.dir / "agreety"
-        executable(self.agreety, f"#!/bin/sh\nprintf '%s\\n' \"$@\" >{self.record}\nexit 0\n")
+        self.core = self.dir / "agreety-core"
+        executable(self.agreety, f"#!/bin/sh\nprintf '%s\\n' \"$@\" >{self.record}\n"
+                                 f"echo $(ulimit -S -c) $(ulimit -H -c) >{self.core}\nexit 0\n")
         self.installed = self.dir / "scoot-session"
         executable(self.installed, "#!/bin/sh\n")
         self.settings = self.dir / "fallback.env"
@@ -233,6 +236,15 @@ class FallbackSessionTest(Scratch):
         args = self.record.read_text().splitlines()
         self.assertEqual(args[0], "--cmd", args)
         return "\n".join(args[1:]), r.stderr
+
+    def test_a_password_typed_there_is_in_no_core_dump(self):
+        soft, hard = resource.getrlimit(resource.RLIMIT_CORE)
+        if hard == 0:
+            self.skipTest("nothing here may leave a core dump anyway")
+        resource.setrlimit(resource.RLIMIT_CORE, (hard, hard))
+        self.addCleanup(resource.setrlimit, resource.RLIMIT_CORE, (soft, hard))
+        self.login(str(self.installed))
+        self.assertEqual(self.core.read_text(), "0 0\n")
 
     # The guard's matrix: the session's program installed or not, with no
     # settings file, and with one naming a program installed or not.

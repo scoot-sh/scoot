@@ -216,6 +216,16 @@ pkgs.testers.runNixOSTest {
             machine.log(f"the lock screen was up {time.monotonic() - started:.2f} s after systemd-run")
             assert locked(), "scoot does not say the session is locked"
 
+            # What is typed there is in no core dump of either, and no other of
+            # alice's programs may read their memory: the kernel then gives what
+            # is in /proc/PID to root.
+            for name in ["scootlock", "scootlock-check"]:
+                pid = machine.wait_until_succeeds(f"pgrep -u alice -x {name}", timeout=timedelta(seconds=10)).split()[0]
+                limit = machine.succeed(f"grep '^Max core file size' /proc/{pid}/limits").split()
+                assert limit[4:6] == ["0", "0"], f"{name} may leave a core: {limit}"
+                owner = machine.succeed(f"stat -c %U /proc/{pid}/mem").strip()
+                assert owner == "root", f"{owner} may read the memory of {name}"
+
             def walked(last_try):
                 out = as_alice(f"{client} walk scootlock").strip()
                 if last_try:

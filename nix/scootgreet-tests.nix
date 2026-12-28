@@ -647,6 +647,7 @@ let
     '';
   agreety = pkgs.writeShellScript "stand-in-agreety" ''
     printf '%s\n' "$*" >> "$STUB_DIR/agreety.calls"
+    printf '%s\n' "$(ulimit -S -c) $(ulimit -H -c)" > "$STUB_DIR/agreety.core"
     n=$(wc -l < "$STUB_DIR/agreety.calls")
     status=$(sed -n "${"$"}{n}p" "$STUB_DIR/agreety.plan")
     exit "${"$"}{status:-0}"
@@ -827,6 +828,15 @@ runCommand "scootgreet-modules"
     [ "$status" = 0 ] || fail "unloggable: the wrapper exited $status"
     [ "$(calls)" = 1 ] || fail "no text login without a log"
     [ ! -e fallback.log ] || fail "the log was written somewhere else"
+
+    echo "--- a password typed at the text login is in no core dump"
+    ulimit -S -c "$(ulimit -H -c)"
+    [ "$(ulimit -S -c)" != 0 ] || fail "no core dumps here at all: this shows nothing"
+    for script in ${ok.fallback} ${noRestart.fallback} ${fails.greeter}; do
+      reset 0
+      "$script"
+      [ "$(cat "$STUB_DIR/agreety.core")" = "0 0" ] || fail "$script: core limit $(cat "$STUB_DIR/agreety.core")"
+    done
 
     echo "--- agreety again only after a failure"
     export PATH=${sleepStub}/bin:$PATH
