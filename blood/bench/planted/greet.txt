@@ -28,9 +28,9 @@ if lines > DIARY_LINES { return at }
 >>>>
 
 <<<< scoot-greet/journal.blood @session
-| NOFOLLOW |
+.ReadWriteCreateNoFollow
 ====
-|
+.ReadWriteCreate
 >>>>
 
 <<<< scoot-greet/journal.blood @session
