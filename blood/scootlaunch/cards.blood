@@ -6,8 +6,8 @@ namespace scootlaunch.cards
 priv const MOST: u64 = 7
 /// Lengths in the app's own pixels.
 pub const SIDE: i64 = 136
-pub const PAD: i64 = 16
-pub const GAP: i64 = 8
+pub const PAD: i64 = scootui.draw.measure.PAD
+pub const GAP: i64 = scootui.draw.measure.STEP
 /// The most bars that say in which column a window is.
 priv const BARS: u64 = 8
 

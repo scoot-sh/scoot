@@ -183,8 +183,8 @@ pub fn row(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, b
 }
 
 /// How far a wash of an app's color reaches into a row, and its strength.
-pub fn wash_reach(width: i64) -> i64 { width * 58 / 100 }
-pub const WASH: u32 = 56
+pub fn wash_reach(width: i64) -> i64 { width * scootui.draw.measure.WASH_REACH_PCT / 100 }
+pub const WASH: u32 = scootui.draw.measure.WASH_ALPHA
 
 /// The wash's strength at which words from `before` on can still be read; 0
 /// when at none.

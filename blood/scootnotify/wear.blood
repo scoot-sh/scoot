@@ -30,7 +30,7 @@ pub struct Closet {
     priv apps: scootkit.hue.Palette
 }
 
-pub const WASH: u32 = 56
+pub const WASH: u32 = scootui.draw.measure.WASH_ALPHA
 priv const DARK: f64 = 0.2
 priv const EDGE: u32 = 22
 
@@ -40,7 +40,7 @@ pub fn Closet.new(move look: Look) -> Closet {
 }
 
 /// How far a wash goes into a card of this width.
-pub fn wash_reach(width: i64) -> i64 { width * 58 / 100 }
+pub fn wash_reach(width: i64) -> i64 { width * scootui.draw.measure.WASH_REACH_PCT / 100 }
 
 /// How much of the wash there is `x` into the card.
 pub fn wash_at(x: i64, width: i64) -> u32 {

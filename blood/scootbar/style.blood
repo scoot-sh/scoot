@@ -33,7 +33,7 @@ pub struct Stand {
 pub struct Look {
     pub radius: i64 = 0
     pub alpha: u32 = 255
-    pub padding: i64 = 8
+    pub padding: i64 = scootui.draw.measure.PAD_COMPACT
     pub spacing: i64 = 0
     pub background: scootkit.tile.Color = scootkit.tile.Color { r: 0x1e, g: 0x1e, b: 0x2e }
     pub foreground: scootkit.tile.Color = scootkit.tile.Color { r: 0xcd, g: 0xd6, b: 0xf4 }
@@ -75,7 +75,7 @@ pub fn Look.ink(l: Look, class: scootbar.view.Class) -> scootkit.tile.Color {
 
 pub const MAX: i64 = 1024
 /// The compositor's layout gap when nobody answers.
-pub const GAP: i64 = 12
+pub const GAP: i64 = scootui.draw.measure.GAP
 
 /// The keys an output may have its own of. False if `option` is none of them.
 pub fn Stand.set(mut s: Stand, key: str, option: str, value: toml.Value) -> bool fails { scootbar.config.Refused } {

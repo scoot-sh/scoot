@@ -17,7 +17,7 @@ pub struct Look {
     pub font_size: f32 = 13.0
     pub weight: i64 = 400
     pub opacity: f32 = 1.0
-    pub radius: i64 = 8
+    pub radius: i64 = scootui.draw.measure.RADIUS
     pub font_family: str = ""
     pub font_file: str = ""
     pub icon_theme: str = "Adwaita"

@@ -3,8 +3,8 @@
 /// high as the one in focus, so the pane has no empty end.
 namespace scootlaunch.looks
 
-pub const GAP: i64 = 12
-pub const PAD: i64 = 16
+pub const GAP: i64 = scootui.draw.measure.GAP
+pub const PAD: i64 = scootui.draw.measure.PAD
 pub const HEAD: i64 = 32
 priv const UNDER_HEAD: i64 = 12
 pub const INSET: i64 = 6
