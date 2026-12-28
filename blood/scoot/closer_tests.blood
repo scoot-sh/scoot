@@ -207,6 +207,11 @@ test "a helper whose scoot has ended already closes nothing" {
         let whose = Hand.getppid().to_u64()
         assert close_files(ends | (whose + 1) << 42) == 0 && is_open(null)
         assert close_files(ends | whose << 42) == 0 && !is_open(null)
+        // The kernel ends it with whoever started it, however that ends.
+        let sig: [u8; 4] = [0; 4]
+        let _ = Hand.prctl(2, address_of(sig), 0, 0, 0)
+        let _ = Hand.prctl(1, 0, 0, 0, 0)
+        assert sig[0] == 9
         for fd in [orders, to, done] { close(fd) }
     }
 }

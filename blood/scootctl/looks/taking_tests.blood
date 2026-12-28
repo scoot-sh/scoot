@@ -282,6 +282,12 @@ test "ps tells which programs are this user's" {
     assert in_table(table, "hx", 99) == [] && in_table("", "hx", 1) == []
 }
 
+test "only this user's own editors are told to read their theme" {
+    for (user, name, ours) in [(501u32, "hx", true), (501, ".hx-wrapped", true), (0, "hx", false), (502, "hx", false), (501, "hx-more", false), (501, "", false)] {
+        assert Status { name: name.clone(), user }.belongs(501, "hx") == ours
+    }
+}
+
 @target(os: "macos")
 test "a program is told to read its theme by the number this system has for that" {
     assert SIGUSR1 == 30 && SIGUSR2 == 31
