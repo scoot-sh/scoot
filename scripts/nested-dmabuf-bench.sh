@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # `--nested --renderer gpu`: what presenting to the host costs, read-back
-# into wl_shm against dma-buf (nested/gpu.rs), under the same load.
+# into wl_shm against dma-buf (blood/scoot/nested_gpu.blood), under the same load.
 #
 # The host is an outer `scoot --headless --renderer gpu` rather than cage:
 # on the dev VM cage's gles2 renderer has no output (its swapchain cannot
@@ -10,13 +10,12 @@
 # nested window covers its whole output (no gap, no ring, one full-width
 # column), which makes the two screenshots directly comparable.
 #
-# Which path the nested scoot takes is the build: a default build presents by
-# read-back, a `--features gpu-scanout` build by dma-buf where the host and
-# renderer allow (its log says which, once, at INFO). Run it once per binary,
-# same commit, same host binary:
+# With `--renderer gpu` the nested scoot presents by dma-buf where the host
+# takes its buffers, with `--renderer cpu` always by copies ("presentation"
+# below is what its log says of it). Run it once for each:
 #
-#   SCOOT=/path/default/scoot  PREFIX=/tmp/ndb-readback scripts/nested-dmabuf-bench.sh
-#   SCOOT=/path/gpu/scoot      PREFIX=/tmp/ndb-dmabuf   scripts/nested-dmabuf-bench.sh
+#   RENDERER=cpu PREFIX=/tmp/ndb-readback scripts/nested-dmabuf-bench.sh
+#   RENDERER=gpu PREFIX=/tmp/ndb-dmabuf   scripts/nested-dmabuf-bench.sh
 #
 # Scenes, each measured as utime+stime jiffies of the nested scoot *and* the
 # host (/proc/<pid>/stat), after an idle baseline:
@@ -27,12 +26,9 @@
 #      presents. Normalised per client tick.
 #   2. resizes: the host steps the nested window through STEPS distinct
 #      widths (the host's column_widths list, `set-column-width N`), PACE
-#      apart, CYCLES times over. Normalised per size the nested scoot applied
-#      (its debug line `resized the render target in place`; under dma-buf
-#      also how many first frames at a new size went out without a second
-#      draw, `handed the owed frame ...`). RSS and open fd
-#      count of both processes before and after, so a host buffer chain that
-#      is not freed across resizes shows as growth.
+#      apart, CYCLES times over. Normalised per step. RSS and open fd count of
+#      both processes before and after, so a host buffer chain that is not
+#      freed across resizes shows as growth.
 #   3. pixels: a screenshot of the nested session and one of the host, which
 #      must be byte-identical (same size, same content, same PNG encoder).
 #
@@ -43,6 +39,7 @@ set -euo pipefail
 SCOOT=${SCOOT:-result/bin/scoot}
 HOST_SCOOT=${HOST_SCOOT:-$SCOOT}
 PREFIX=${PREFIX:-/tmp/ndb}
+RENDERER=${RENDERER:-gpu}
 W=${W:-1024}
 H=${H:-768}
 RATE=${RATE:-30}
@@ -94,9 +91,9 @@ strip() { sed 's/\x1b\[[0-9;]*m//g' "$1"; }
 env -u WAYLAND_DISPLAY SCOOT_SOCKET= RUST_LOG=info "$HOST_SCOOT" --headless --renderer gpu \
     --width "$W" --height "$H" --socket "$HOST_SOCK" --config "$PREFIX-host.toml" -- \
     sh -c 'echo $$ >"$0"; exec env SCOOT_SOCKET= \
-        RUST_LOG="info,scoot::compositor::headless=debug,scoot::compositor::nested=debug" \
-        "$1" --nested --renderer gpu --width 800 --height 600 --socket "$2" --config "$3" >"$4" 2>&1' \
-    "$INNER_PID_FILE" "$SCOOT" "$INNER_SOCK" "$PREFIX-inner.toml" "$INNER_LOG" \
+        RUST_LOG=info \
+        "$1" --nested --renderer "$5" --width 800 --height 600 --socket "$2" --config "$3" >"$4" 2>&1' \
+    "$INNER_PID_FILE" "$SCOOT" "$INNER_SOCK" "$PREFIX-inner.toml" "$INNER_LOG" "$RENDERER" \
     >"$HOST_LOG" 2>&1 &
 host_pid=$!
 for _ in $(seq 1 100); do [ -S "$INNER_SOCK" ] && break; sleep 0.1; done
@@ -105,12 +102,12 @@ inner_pid=$(cat "$INNER_PID_FILE")
 inner() { SCOOT_SOCKET="$INNER_SOCK" "$SCOOT" msg "$@"; }
 host() { SCOOT_SOCKET="$HOST_SOCK" "$HOST_SCOOT" msg "$@"; }
 
-echo "presentation: $(strip "$INNER_LOG" | grep -oE 'nested: presenting to the host by [^=]*(reason=.*)?' | head -1)"
+said=$(strip "$INNER_LOG" | grep -oE 'nested: presenting to the host by .*' | head -1 || true)
+echo "presentation: ${said:-by copies, as the renderer is $RENDERER}"
 
 jiffies() { awk '{print $14 + $15}' "/proc/$1/stat"; }
 rss() { awk '/^VmRSS:/ {print $2 " kB"}' "/proc/$1/status"; }
 fds() { ls "/proc/$1/fd" | wc -l; }
-applied() { strip "$INNER_LOG" | grep -c 'resized the render target in place' || true; }
 hz=$(getconf CLK_TCK)
 per() { awk -v j="$1" -v n="$2" -v hz="$hz" 'BEGIN { if (n > 0) printf "%.3f", j * 1000 / hz / n; else print "n/a" }'; }
 # A PNG's IHDR width and height: big-endian u32s at bytes 16..24.
@@ -140,7 +137,6 @@ echo "frames: $SECS s at $RATE Hz (~$ticks client ticks): nested $frames_inner j
 
 # Scene 2: resizes.
 echo "before resizes: nested RSS $(rss "$inner_pid") fds $(fds "$inner_pid"); host RSS $(rss "$host_pid") fds $(fds "$host_pid")"
-before=$(applied)
 i0=$(jiffies "$inner_pid"); h0=$(jiffies "$host_pid")
 for _ in $(seq 1 "$CYCLES"); do
     for index in $(seq 0 $((STEPS - 1))); do
@@ -151,9 +147,8 @@ done
 host action set-column-width "$STEPS" >/dev/null
 sleep 1
 resize_inner=$(( $(jiffies "$inner_pid") - i0 )); resize_host=$(( $(jiffies "$host_pid") - h0 ))
-sizes=$(( $(applied) - before ))
-handed=$(strip "$INNER_LOG" | grep -c 'handed the owed frame to the host without redrawing it' || true)
-echo "resizes: $((CYCLES * STEPS + 1)) steps, $sizes sizes applied: nested $resize_inner jiffies ($(per "$resize_inner" "$sizes") ms/size, counter still running), host $resize_host jiffies; owed frames handed over without a redraw so far: $handed"
+steps=$((CYCLES * STEPS + 1))
+echo "resizes: $steps steps: nested $resize_inner jiffies ($(per "$resize_inner" "$steps") ms/step, counter still running), host $resize_host jiffies"
 echo "after resizes: nested RSS $(rss "$inner_pid") fds $(fds "$inner_pid"); host RSS $(rss "$host_pid") fds $(fds "$host_pid")"
 
 # Scene 3: pixels. Stop the counter first so both shots see one frame.
@@ -166,6 +161,4 @@ host screenshot --no-cursor --out "$PREFIX-host.png" >/dev/null
 if cmp -s "$PREFIX-inner.png" "$PREFIX-host.png"; then verdict=identical; else verdict=DIFFERENT; fi
 echo "pixels: nested $PREFIX-inner.png $(png_size "$PREFIX-inner.png"), host $PREFIX-host.png $(png_size "$PREFIX-host.png"): $verdict"
 echo "logs: $INNER_LOG $HOST_LOG"
-# Only the EGL device probe's own errors are filtered (virtio's DRI2 screen
-# refusal before kms_swrast, on every GLES start); anything else is shown.
-strip "$INNER_LOG" | grep -E " (WARN|ERROR) " | grep -v "smithay::backend::egl::ffi" | head -5 || true
+strip "$INNER_LOG" | grep -E " (WARN|ERROR) " | head -5 || true

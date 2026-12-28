@@ -1,3 +1,6 @@
+# For scoot up to 0.10.0, which was in Rust. Only the check of the upgrade from
+# those packages uses this now (packaging/deb/README.md).
+#
 # scootbar: the status bar for the scoot compositor.
 #
 # Built from the same release tag as every spec here (`v%%{version}`): one

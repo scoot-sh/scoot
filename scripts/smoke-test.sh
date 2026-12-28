@@ -1333,10 +1333,10 @@ EOF
 
     local shot="$dir/shot.png"
     # A wallpaper pixel at 800x600, as scootbg draws it: the files are
-    # fixed bytes and scootbg's scaling is pure Rust, so the pixel is the
-    # same on every machine. Both looks list aspects, and 800x600 (4:3)
-    # is nearest 16:10, so scootbg shows wallpaper.16x10.webp. Afterglow
-    # at (120,180), a smooth stretch of its violet sky, gives 212131 from
+    # fixed bytes and scootbg scales them itself, so the pixel is the same
+    # on every machine. Both looks list aspects, and 800x600 (4:3) is
+    # nearest 16:10, so scootbg shows wallpaper.16x10.webp. Afterglow at
+    # (120,180), a smooth stretch of its violet sky, gives 212131 from
     # that file where the 16:9 crop gives about 312c40, so this proves the
     # aspect choice too (the dark top-left corner is nearly the same in
     # both). Linen at (240,340) is a smooth stretch of its pale wall.

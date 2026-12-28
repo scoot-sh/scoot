@@ -5,6 +5,8 @@
 #   BIN=<dir with scoot, scoot-look, scootbg, scootbar, scootnotify, scootlaunch> \
 #     sh lab/scripts/agent-look-native.sh OUTDIR/NAME.zip OUTDIR
 #
+# BIN is result/bin of this checkout if it is not set, as `nix build` leaves it.
+#
 # Unpacks the bundle into OUTDIR/looks/ (the zip holds scoot-looks/NAME/),
 # runs `scoot look validate` on it (OUTDIR/validate.txt), then takes the
 # zero-config default-desktop shot with that look applied
@@ -15,7 +17,7 @@
 set -eu
 ZIP=${1:?bundle zip}; OUT=${2:?output dir}
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-BIN=${BIN:-$REPO/target/debug}
+BIN=${BIN:-$REPO/result/bin}
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 rm -rf "$OUT/looks"

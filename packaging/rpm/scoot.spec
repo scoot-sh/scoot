@@ -1,3 +1,6 @@
+# For scoot up to 0.10.0, which was in Rust. Only the check of the upgrade from
+# those packages uses this now (packaging/deb/README.md).
+#
 # scoot: the scrolling-tiling Wayland compositor.
 #
 # Built from the vendored-sources release tarball (scripts/vendor-release.sh:
