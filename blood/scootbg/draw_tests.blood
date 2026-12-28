@@ -80,6 +80,15 @@ test "the nearest pixel is the nearest, also far to the right" {
     for x in 0..60000u64 { assert out[x * 4 + 2].to_u64() == (2 * x + 1) * 7 / 120000 * 255 / 7 }
 }
 
+test "a picture that is scaled one way only stays as it is the other way" {
+    let px: Vec<u8> = []
+    for k in [97u8, 98, 99, 100] { px.push_bytes([k, 0, 0, 255]) }
+    for (w, h, rows) in [(2u32, 6u32, "abababcdcdcd"), (6, 2, "aaabbbcccddd")] {
+        let out = drawn(Bitmap { size: Size { w: 2, h: 2 }, lie: UPRIGHT, px: px.clone() }, Style { mode: .Stretch, filter: .Nearest }, Size { w, h })
+        assert [out[i * 4 + 2] for i in 0..12u64].view_of().eq(std.bytes.of_str(rows))
+    }
+}
+
 test "a tile repeats from the corner, and the middle is the middle" {
     let from = Size { w: 5, h: 3 }
     let px = made_up(from)
