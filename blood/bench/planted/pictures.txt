@@ -528,9 +528,9 @@ while i + 8 < FAR_BACK {
 >>>>
 
 <<<< scootbg/room.blood  # what the machine has left is not asked
-&& bytes > free { fail
+is .Some(free) { bytes > free }
 ====
-&& bytes > free * 1000 { fail
+is .Some(free) { bytes > free * 1000 }
 >>>>
 
 <<<< scootbg/room.blood  # what is left on the disk does not count

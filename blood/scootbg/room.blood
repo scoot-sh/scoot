@@ -22,7 +22,7 @@ pub fn find_room(bytes: u64, what: str) needs { std.os.Libc, scootkit.sys.Sys } 
     if at == 0 || at == 0xffff_ffff_ffff_ffff { fail Undrawn { why: .NoRoom { bytes, what: what.clone() } } }
     let _ = scootkit.sys.Sys.munmap(at, std.ffi.CSize.from_u64(bytes))
     // Linux promises more than there is, and ends some program when it is used: here maybe not this one.
-    if bytes > LITTLE && free_of(memory()) is .Some(free) && bytes > free { fail Undrawn { why: .NoRoom { bytes, what: what.clone() } } }
+    if bytes > LITTLE && is_short(memory(), bytes) { fail Undrawn { why: .NoRoom { bytes, what: what.clone() } } }
 }
 
 /// What the kernel says of the memory; nothing where it says nothing.
@@ -34,8 +34,11 @@ priv fn memory() -> Vec<u8> needs { std.os.Libc } {
     text
 }
 
+/// Whether that says that there is less than `bytes`.
+fn is_short(said: [u8], bytes: u64) -> bool { if free_of(said) is .Some(free) { bytes > free } else { false } }
+
 /// How many bytes that leaves for another program, on the disk too.
-fn free_of(said: [u8]) -> Option<u64> {
+priv fn free_of(said: [u8]) -> Option<u64> {
     let (free, known) = (0u64, false)
     for line in std.text.from_utf8_lossy(said).split("\n") {
         for name in ["MemAvailable:", "SwapFree:"] {

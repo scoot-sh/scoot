@@ -40,6 +40,18 @@ priv fn in_passes(n: u64) -> Vec<u8> {
     all
 }
 
+test "what comes after a mark is shown when a pass has nothing before it" {
+    // Two blocks, one below the other, with a mark between them. Only the second is there: 100 of 8 steps.
+    let all = b"\xff\xd8\xff\xdb\0\x43\0".to_vec()
+    for _ in 0..64 { all.push_byte(1) }
+    all.push_bytes(b"\xff\xc2\0\x0b\x08\0\x10\0\x08\x01\x01\x11\0\xff\xdd\0\x04\0\x01")
+    all.push_bytes(b"\xff\xc4\0\x15\0\x01\x01")
+    all.push_bytes([0; 14])
+    all.push_bytes(b"\0\x07\xff\xda\0\x08\x01\x01\0\0\0\0\xff\xd0\xb2\x7f\xff\xd9")
+    let px = scootbg.read_bitmap(all, scootbg.BLACK)?.px
+    assert px[0] == 128 && px[8 * 8 * 4] > 135
+}
+
 test "a JPEG in more than a hundred passes is refused, and says so" {
     for n in [1u64, 100] { assert scootbg.read_bitmap(in_passes(n), scootbg.BLACK)?.px[0..4].eq([128, 128, 128, 255]) }
     let why = try { let _ = scootbg.read_bitmap(in_passes(101), scootbg.BLACK)?; "" } catch { scootbg.Undrawn { why } => why.says() }

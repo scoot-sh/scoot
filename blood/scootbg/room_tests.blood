@@ -24,16 +24,18 @@ test "room that is not there is told by its size" {
 }
 
 test "the machine is asked how much memory it has left, on the disk too" {
-    assert free_of(b"MemTotal: 9 kB\nMemFree: 1 kB\nMemAvailable:    3 kB\nSwapTotal: 8 kB\nSwapFree:        2 kB\n") == .Some(5120)
+    let said = b"MemTotal: 9 kB\nMemFree: 1 kB\nMemAvailable:    3 kB\nSwapTotal: 8 kB\nSwapFree:        2 kB\n"
+    assert !is_short(said, 5120) && is_short(said, 5121)
     // An old kernel, or none that says it.
-    assert free_of(b"MemTotal: 9 kB\nSwapFree: 2 kB\n") is .None && free_of(b"MemAvailable: many kB\n") is .None && free_of([]) is .None
+    assert !is_short(b"MemTotal: 9 kB\nSwapFree: 2 kB\n", 1 << 40) && !is_short(b"MemAvailable: many kB\n", 1 << 40) && !is_short([], 1 << 40)
 }
 
 @target(os: "linux")
 test "room that Linux promises and does not have is refused" {
     provide { std.os.Libc, scootkit.sys.Sys } {
         let said = memory()
-        let free = free_of(said) ?? 0
+        let free: u64 = 0
+        for name in ["MemAvailable:", "SwapFree:"] { free += std.num.parse_i64(std.text.trim(std.text.from_utf8_lossy(said).split(name)[1].split("kB")[0]))?.to_u64() * 1024 }
         let all = std.num.parse_i64(std.text.trim(std.text.from_utf8_lossy(said).split("MemTotal:")[1].split("kB")[0]))?.to_u64() * 1024
         // Halfway to all there is: that much Linux gives out to whoever asks.
         let more = free + (all - std.num.min(free, all)) / 2 + (1 << 20)

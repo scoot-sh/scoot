@@ -115,8 +115,8 @@ test "a GIF drawn as it is read is the one that is drawn from all of it" {
 }
 
 test "every string that a GIF has room for is used" {
-    assert prove.flaw(verify.check(seed: 23, trials: 8) { mut t =>
-        // Told twice, so that the second time each string that has a code comes up.
+    assert prove.flaw(verify.check(seed: 23, trials: 40) { mut t =>
+        // Told twice, so that the second time the last string there is room for comes up in every fourth.
         let half = [t.pick(256).to_u8() for _ in 0..5000]
         let px: Vec<u8> = []
         for _ in 0..2 { px.push_bytes(half) }

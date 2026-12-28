@@ -117,6 +117,37 @@ test "a PNG that says again what comes before its first byte is refused" {
     }
 }
 
+test "a PNG with long codes that says again what comes before its first byte is refused" {
+    // 256 codes of 8 bits: 254 bytes, the end, and three again. Of how far back there is one: 33 and 4 bits more.
+    for more in [7u64, 8] {
+        let bits: Vec<u64> = []
+        let put: Vec<[u64; 2]> = [[1, 1], [2, 2], [1, 5], [10, 5], [14, 4]]
+        // In their order: 16, 17, 18, 0, 8 and so on. 8 takes one bit, 0 and 1 two.
+        for l in [0u64, 0, 0, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2] { put.push([l, 3]) }
+        for _ in 0..254 { put.push([0, 1]) }
+        put.append_copy([[1, 2], [1, 2], [0, 1], [0, 1]])
+        for _ in 0..10 { put.push([1, 2]) }
+        put.push([3, 2])
+        // A code is told from its first bit on, a number from its last. All bytes are 0 or as they were.
+        for _ in 0..40 { put.push([0, 8]) }
+        put.append_copy([[255, 8], [0, 1], [more, 4]])
+        for _ in 0..197 { put.push([0, 8]) }
+        put.push([127, 8])
+        for p in put { for i in 0..p[1] { bits.push(p[0] >> i & 1) } }
+        let data: Vec<u8> = [0x78, 1]
+        for i in 0..bits.len() / 8 + 9 {
+            let b: u64 = 0
+            for k in 0..8u64 { if i * 8 + k < bits.len() { b |= bits[i * 8 + k] << k } }
+            data.push(b.to_u8())
+        }
+        let file = b"\x89PNG\r\n\x1a\n".to_vec()
+        part_of(mut file, b"IHDR", [0, 0, 0, 239, 0, 0, 0, 1, 8, 0, 0, 0, 0])
+        part_of(mut file, b"IDAT", data)
+        part_of(mut file, b"IEND", [])
+        assert (try read_bitmap(file, BLACK)) is .Ok(_) == (more == 7)
+    }
+}
+
 /// Whether a picture is the same if some of its rows are drawn before the next are read.
 fn drawn_in_parts(file: [u8], mut t: std.Tape) -> bool {
     let b = read_bitmap(file, UNDER) catch { _ => return false }
