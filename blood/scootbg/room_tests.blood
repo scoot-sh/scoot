@@ -51,6 +51,24 @@ test "room that a limit of this program forbids is refused, though the machine h
 }
 
 @target(os: "linux")
+test "a little more room is asked for than is told, for pieces are rounded up" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let had = [0u8; 16]
+        let _ = scootkit.sys.Sys.getrlimit(9, mut had)?
+        let pages = std.num.parse_i64(std.text.from_utf8_lossy(std.sys.Fs.read("/proc/self/statm")?).split(" ")[0])?.to_u64()
+        // Room for as many bytes and half of what is around them, or three times that.
+        for (more, enough) in [(1u64 << 20, false), (6 << 20, true)] {
+            let (less, most) = (had, pages * scootkit.sys.page_size() + LITTLE + more)
+            for i in 0..8u64 { less[i] = (most >> i * 8 & 255).to_u8() }
+            let _ = scootkit.sys.Sys.setrlimit(9, less)?
+            let found = try { find_room(LITTLE, "")?; true } catch { Undrawn { .. } => false }
+            let _ = scootkit.sys.Sys.setrlimit(9, had)?
+            assert found == enough
+        }
+    }
+}
+
+@target(os: "linux")
 test "room that Linux promises and does not have is refused" {
     provide { std.os.Libc, scootkit.sys.Sys } {
         let said = memory()

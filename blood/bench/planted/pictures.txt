@@ -700,3 +700,9 @@ first + part.which * beside
 ====
 first + part.which * 3
 >>>>
+
+<<<< scootbg/room.blood  # room is asked for to the byte
+priv const AROUND: u64 = 2 << 20
+====
+priv const AROUND: u64 = 0
+>>>>
