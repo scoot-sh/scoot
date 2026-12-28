@@ -295,7 +295,8 @@ fn four_symbols(mut l: Lows) -> Symbols {
 }
 
 test "the pixels of a large one are told by those up to a million before them" {
-    let (w, h, l) = (1501u64, 1202u64, Lows {})
+    // So many that those held are moved once, and a million more after that.
+    let (w, h, l) = (1501u64, 2902u64, Lows {})
     l.put(0x2f, 8)
     l.put(w - 1, 14)
     l.put(h - 1, 14)
