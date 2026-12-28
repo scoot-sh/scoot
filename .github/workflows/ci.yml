@@ -304,7 +304,8 @@ jobs:
   #                                           Pages deploy workflow tracks
   #                                           `docs/**` separately, and `dev/`
   #                                           never deploys.
-  #   crates/scootui/src/surface.rs, looks/*  -> docs-site=true as well (the
+  #   blood/scootui/draw/measure.blood,
+  #   looks/*                                -> docs-site=true as well (the
   #                                           look-tokens check in that job
   #                                           reads the surface constants
   #                                           and the flagship looks).
@@ -314,18 +315,16 @@ jobs:
   #                                           accessibility), and the parity
   #                                           check against a freshly built
   #                                           scoot-look). It also reads
-  #                                           crates/scoot-look/ (the parity
+  #                                           blood/scoot-look/ (the parity
   #                                           check's binary), looks/ (its
   #                                           presets), docs/examples/*/
   #                                           {scoot.toml,bar.toml,foot.ini,
   #                                           launch.toml,notify.toml}
   #                                           (their desktops),
   #                                           resources/default-bar.toml
-  #                                           and the scootui files its twins
-  #                                           pin (src/surface.rs,
-  #                                           src/surface/*,
-  #                                           src/bound_text.rs), so those
-  #                                           set lab=true too.
+  #                                           and the packages of blood/ its
+  #                                           twins pin, so those set
+  #                                           lab=true too.
   #                                           The docs site serves the lab's
   #                                           bundle at /lab/
   #                                           (nix/design-lab.nix), so
@@ -723,6 +722,18 @@ jobs:
                 blood/link.sh | blood/label.sh | blood/order/* | blood/licenses/* | blood/bench/package/package.sh | blood/bench/package/order* | blood/bench/package/distro* | blood/bench/package/processor.sh | blood/bench/compositor/number-storm.py | blood/bench/compositor/request-storm.py | blood/bench/compositor/far-hostile.py)
                   blood=true
                   blood_ship=true ;;
+                # What the docs site's token file is made from (site/scripts/
+                # look-tokens.py --check), and one of the files below.
+                blood/scootui/draw/measure.blood)
+                  blood=true
+                  lab=true
+                  docs_site=true ;;
+                # The packages the lab's tests read numbers from
+                # (lab/tests/native.ts), and those its parity binary,
+                # scoot-look, is built from.
+                blood/scootui/draw/*.blood | blood/scootbar/*.blood | blood/scootlaunch/*.blood | blood/scootnotify/*.blood | blood/scoot-greet/*.blood | blood/scoot-look/* | blood/scoot-common/* | blood/scootkit/*.blood | blood/scoot/settings_table.blood | blood/scoot/switcher.blood | blood/package.lock)
+                  blood=true
+                  lab=true ;;
                 blood/* | scripts/update-blood | scripts/test_update_blood.py | scripts/blood-fresh | scripts/blood-test | scripts/test_blood_test.sh | scripts/blood-build | scripts/test_blood_build.sh | scripts/test_blood_trim.sh | scripts/bloodtest-audit | bloodtest.rules)
                   blood=true ;;
                 # The development shell runs it too.
@@ -733,6 +744,7 @@ jobs:
                 # nix-check formats and evaluates these.
                 nix/blood.nix | nix/blood-apps.nix | nix/scootui-nixos-fonts-check.nix)
                   nix_flake=true
+                  lab=true
                   blood=true
                   blood_ship=true ;;
                 # Their login VM and their Debian, Fedora and Arch packages
@@ -764,12 +776,14 @@ jobs:
                 # a change runs both.
                 lab/tests/fixtures/ring-tint-sweep.json | lab/tests/fixtures/ring-chroma-sweep.json | lab/tests/fixtures/from-image/*)
                   look=true
+                  blood=true
                   lab=true ;;
                 # The sanitizer, name-key, reveal and user-row cases both
                 # scootui's tests and the lab's auth tests read: a change
                 # runs both sides.
                 lab/tests/fixtures/bound-text.json | lab/tests/fixtures/name-key.json | lab/tests/fixtures/reveal.json | lab/tests/fixtures/user-rows.json)
                   scootbar=true
+                  blood=true
                   lab=true ;;
                 # The rules the lab shares with the programs, one file of
                 # cases each: the wallpaper's aspects and variants (scootbg's
@@ -778,12 +792,15 @@ jobs:
                 lab/tests/fixtures/wallpaper-aspects.json | lab/tests/fixtures/wallpaper-variants.json)
                   scootbg=true
                   look=true
+                  blood=true
                   lab=true ;;
                 lab/tests/fixtures/minimap-plan.json)
                   scootbar=true
+                  blood=true
                   lab=true ;;
                 lab/tests/fixtures/tether-plan.json)
                   scootnotify=true
+                  blood=true
                   lab=true ;;
                 # What decides a scene's pixels: the renderer and the lab's
                 # lockfile (three.js, the bake's playwright-core). The lab
@@ -808,6 +825,11 @@ jobs:
                 lab/scripts/check-bundle.mjs)
                   lab=true
                   docs_site=true ;;
+                # The programs' tests read cases there too (blood/scoot-prove/
+                # shared.blood).
+                lab/tests/fixtures/*)
+                  blood=true
+                  lab=true ;;
                 lab/tests/* | lab/scripts/*)
                   lab=true ;;
                 # The design lab (lab/): its own job, and the docs site,
@@ -2948,21 +2970,19 @@ jobs:
   # lab's verdict on the shipped looks, seeded looks and edge cases must
   # match a freshly built `scoot-look validate` (lab/tests/parity.test.ts;
   # SCOOT_LOOK_REQUIRE=1 makes a missing binary a failure, not a skip).
-  # Node and pnpm come from the flake's nixpkgs, like the docs site's; the
-  # cargo build reuses the look job's cache line read-only. Runs when lab/,
-  # crates/scoot-look/, looks/ or docs/examples/ change, on the catch-all,
-  # and on every push to main; fail open like the other jobs.
+  # Node and pnpm come from the flake's nixpkgs, like the docs site's. Runs
+  # when lab/, looks/, docs/examples/ or a package in blood/ whose numbers
+  # it reads change, on the catch-all, and on every push to main; fail open
+  # like the other jobs.
   lab:
     name: Design lab (lab/)
     # Runs for lab/ and for what its tests read outside it: scoot-look (the
-    # parity binary), looks/, docs/examples/*, and scootui's surface tokens
-    # and bound_text (the auth kit's twins, lab/tests/auth*.test.ts).
+    # parity binary), looks/, docs/examples/*, and the programs' own numbers
+    # (lab/tests/native.ts).
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.lab != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      CARGO_TERM_COLOR: always
 
     steps:
       - uses: actions/checkout@v7
@@ -2975,22 +2995,17 @@ jobs:
         run: |
           git ls-files -z 'lab/*.nix' | xargs -0 --no-run-if-empty nix fmt -- --check
 
-      - name: Restore the cargo cache (the look job's, read-only)
-        uses: actions/cache/restore@v6
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: look-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            look-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
-            look-lt-cargo-
+      # The compiler looks for its loader under /lib, which bubblewrap puts
+      # there (nix/blood.nix). Ubuntu 24.04 refuses that to an unprivileged
+      # process; this runner is a throwaway VM.
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
 
       - name: Build scoot-look (the parity check's reference)
-        shell: nix develop --command bash -euo pipefail {0}
-        run: cargo build -p scoot-look --bin scoot-look
+        run: nix build --out-link "$RUNNER_TEMP/scoot-look" .#scoot-look-blood
 
       # The provenance gate for lab/assets/: every file listed and every
       # entry present, sha256 and size match, license on the allow-list
@@ -3068,7 +3083,7 @@ jobs:
       - name: Parity with scoot-look validate
         shell: nix shell --inputs-from . nixpkgs#nodejs_22 nixpkgs#pnpm --command bash -euo pipefail {0}
         env:
-          SCOOT_LOOK_BIN: ${{ github.workspace }}/target/debug/scoot-look
+          SCOOT_LOOK_BIN: ${{ runner.temp }}/scoot-look/bin/scoot-look
         run: pnpm --dir lab parity
 
   # The GL determinism job: the scene engine's pixels under its pinned

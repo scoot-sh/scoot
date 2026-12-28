@@ -781,6 +781,10 @@ def lab_reads(root):
                 # map a glob filled; the glob is the read.
                 if m.start() and text[m.start() - 1] == "[":
                     continue
+                # The one place that opens a program's source: its callers
+                # name the file (below).
+                if rel_f == "lab/tests/native.ts":
+                    continue
                 pattern = os.path.normpath(os.path.join(here, _PLACEHOLDER.sub("*", lit)))
                 # The repo root is a base a later join extends (as in crate_reads).
                 if pattern.startswith(("..", "lab/")) or pattern in ("lab", "."):
@@ -797,6 +801,10 @@ def lab_reads(root):
                     errors.append(f"unread lab path: {rel_f} reads {lit!r}, which names no file "
                                   "check-ci-filters.py can find; name the files it reads literally")
                 reads |= {(rel_f, p) for p in found}
+            # A program's source, which lab/tests/native.ts reads by its path
+            # under blood/.
+            reads |= {(rel_f, "blood/" + s) for s in _JS_STRING.findall(text)
+                      if s.endswith(".blood") and (root / "blood" / s).is_file()}
     return reads, errors
 
 
@@ -974,6 +982,11 @@ def check(root, exemptions=None, read_exemptions=None, covered_by=None, subset_o
         gates = {outputs[o] for o in re.findall(r"needs\.changes\.outputs\.([\w-]+)", cond)
                  if o in outputs}
         table[NIX_JOB] = (gates, set(), closure(built & packages, graph))
+    # The lab builds no crate, but what its tests read is held to its gate.
+    if LAB_JOB in all_jobs and LAB_JOB not in table:
+        cond = job_if(all_jobs[LAB_JOB]) or ""
+        table[LAB_JOB] = ({outputs[o] for o in re.findall(r"needs\.changes\.outputs\.([\w-]+)", cond) if o in outputs},
+                          set(), set())
     for name, pkg in sorted(exemptions):
         if pkg not in job_packages(all_jobs.get(name, ""), packages):
             errors.append(f"stale exemption: ({name}, {pkg}) is in FIXTURE_EXEMPTIONS but "

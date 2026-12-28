@@ -4,8 +4,8 @@ namespace prove
 /// read too, so that what it shows cannot come apart from the programs.
 pub fn shared(name: str) -> std.json.Value needs { std.sys.Fs } {
     // From this package's folder, or the workspace's.
-    for up in ["../../lab", "../lab"] {
-        let read = (try std.sys.Fs.read_text("${up}/tests/fixtures/${name}")).ok()
+    for up in ["../../lab/tests/fixtures", "../lab/tests/fixtures"] {
+        let read = (try std.sys.Fs.read_text("${up}/${name}")).ok()
         if read is .Some(text) { if (try std.json.Value.parse(text)).ok() is .Some(v) { return v } }
     }
     .Null

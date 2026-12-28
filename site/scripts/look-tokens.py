@@ -5,7 +5,7 @@ Writes site/src/styles/look-tokens.css from three files:
 
 - looks/afterglow/look.toml, the default look: the site's dark theme;
 - looks/linen/look.toml, the light flagship: the site's light theme;
-- crates/scootui/src/surface.rs: the spacing and radii every native
+- blood/scootui/draw/measure.blood: the spacing and radii every native
   surface shares (the lab's lab/src/tokens/surface.ts is its twin).
 
 Each theme carries the look's thirteen palette roles as `--scoot-<role>`,
@@ -29,7 +29,7 @@ import tomllib
 from pathlib import Path
 
 OUT = "site/src/styles/look-tokens.css"
-SURFACE = "crates/scootui/src/surface.rs"
+SURFACE = "blood/scootui/draw/measure.blood"
 # (theme, look, the polarity it must have). The lab's flagships
 # (lab/src/tokens/presets.ts FLAGSHIPS), afterglow first: the default look.
 THEMES = (("dark", "afterglow", "dark"), ("light", "linen", "light"))
@@ -37,7 +37,7 @@ ROLES = (
     "background", "foreground", "dim", "accent", "urgent", "surface", "hover",
     "focus", "border", "accent-fg", "selection", "selection-text", "match",
 )
-# CSS variable -> surface.rs constant.
+# CSS variable -> measure.blood constant.
 SURFACE_VARS = (
     ("--scoot-gap", "GAP"),
     ("--scoot-step", "STEP"),
@@ -117,11 +117,11 @@ def load_surface(root):
         text = path.read_text()
     except FileNotFoundError:
         raise Refusal(f"{path}: missing")
-    consts = dict(re.findall(r"^pub const (\w+): u\d+ = (\d+);", text, flags=re.M))
+    consts = dict(re.findall(r"^pub const (\w+): [iu]\d+ = (\d+)$", text, flags=re.M))
     out = {}
     for var, const in SURFACE_VARS:
         if const not in consts:
-            raise Refusal(f"{path}: no `pub const {const}: u32 = N;`")
+            raise Refusal(f"{path}: no `pub const {const}: i64 = N`")
         out[var] = f"{consts[const]}px"
     return out
 

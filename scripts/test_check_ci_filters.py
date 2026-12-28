@@ -230,12 +230,12 @@ NOT_RUN = {
     # the programs in Blood: no crate, page or VM of the Rust ones reads them,
     # and no Rust change reaches them
     "blood/scoot/main.blood": _ALL_BUT_BLOOD | {"blood_ship"},
-    "blood/package.lock": _ALL_BUT_BLOOD | {"blood_ship"},
+    "blood/package.lock": (_ALL_BUT_BLOOD | {"blood_ship"}) - {"lab"},
     "scripts/update-blood": _ALL_BUT_BLOOD | {"blood_ship"},
     "blood/order/scoot.txt": _ALL_BUT_BLOOD,
     "blood/licenses/LICENSE": _ALL_BUT_BLOOD,
-    "nix/blood-apps.nix": _ALL_BUT_BLOOD - {"nix_flake"},
-    "nix/blood.nix": _ALL_BUT_BLOOD - {"nix_flake"},
+    "nix/blood-apps.nix": _ALL_BUT_BLOOD - {"nix_flake", "lab"},
+    "nix/blood.nix": _ALL_BUT_BLOOD - {"nix_flake", "lab"},
     "nix/blood-vm-test.nix": (_ALL_BUT_BLOOD - {"nix_flake"}) | {"blood"},
     "blood/ARCHITECTURE.md": _ALL_BUT_BLOOD | {"blood", "blood_ship"},
     ".github/workflows/blood-nightly.yml": _ALL_BUT_BLOOD | {"blood", "blood_ship"},
@@ -1013,25 +1013,29 @@ class LabReadsTest(unittest.TestCase):
 
     def test_each_relative_read_needs_the_lab(self):
         body = jobs()["changes"]
-        old = "crates/scootbar/src/config.rs | crates/scootbar/src/modules/bell.rs |"
+        old = "blood/scootui/draw/*.blood | blood/scootbar/*.blood |"
         self.assertIn(old, body)
-        ci = CI_YML.replace(body, body.replace(old, "crates/scootbar/src/modules/bell.rs |"))
+        ci = CI_YML.replace(body, body.replace(old, "blood/scootui/draw/*.blood |"))
         errors = new_errors(ci_yml=ci, files={
             # a literal path
-            "lab/tests/planted-url.test.ts": 'new URL("../../crates/scootlock/src/main.rs", import.meta.url)\n',
+            "lab/tests/planted-url.test.ts": 'new URL("../../blood/scootlock/main.blood", import.meta.url)\n',
             # a helper's path, filled from the file's strings
-            "lab/tests/planted-helper.test.ts": 'const rust = (rel) => read(`../../crates/${rel}`)\nrust("scootlock/src/lib.rs")\n',
+            "lab/tests/planted-helper.test.ts": 'const text = (rel) => read(`../../blood/${rel}`)\ntext("scootlock/README.md")\n',
+            # a path native.ts reads
+            "lab/tests/planted-native.test.ts": 'drawn("scootlock/cli.blood", "= #")\n',
             # a computed path this cannot fill
-            "lab/tests/planted-blind.test.ts": 'const rust = (rel) => read(`../../crates/${rel}`)\nrust(name)\n',
+            "lab/tests/planted-blind.test.ts": 'const text = (rel) => read(`../../blood/none/${rel}`)\ntext(name)\n',
             # a key into a map a glob filled: no read
-            "lab/tests/planted-key.test.ts": 'const rs = files[`../../crates/scootgreet/${rel}`]\n',
+            "lab/tests/planted-key.test.ts": 'const rs = files[`../../blood/scootctl/${rel}`]\n',
         })
-        self.assertTrue(any("crates/scootbar/src/config.rs must run job lab" in e
+        self.assertTrue(any("blood/scootbar/config_parse.blood must run job lab" in e
                             and "lab/tests/bar-generator.test.ts reads" in e for e in errors), errors)
-        self.assertTrue(any("crates/scootlock/src/main.rs must run job lab" in e
+        self.assertTrue(any("blood/scootlock/main.blood must run job lab" in e
                             and "planted-url.test.ts reads" in e for e in errors), errors)
-        self.assertTrue(any("crates/scootlock/src/lib.rs must run job lab" in e
+        self.assertTrue(any("blood/scootlock/README.md must run job lab" in e
                             and "planted-helper.test.ts reads" in e for e in errors), errors)
+        self.assertTrue(any("blood/scootlock/cli.blood must run job lab" in e
+                            and "planted-native.test.ts reads" in e for e in errors), errors)
         self.assertTrue(any(e.startswith("unread lab path: lab/tests/planted-blind.test.ts") for e in errors), errors)
         self.assertFalse([e for e in errors if "planted-key" in e], errors)
 
@@ -1896,6 +1900,9 @@ class NixFlakeOnlyTest(unittest.TestCase):
                 if name in BloodJobsTest.JOBS:
                     # held to their own gates there
                     code = BloodJobsTest.OWN.sub("", code)
+                if name == "lab":
+                    # the program its parity check asks: nix/blood*.nix run it
+                    code = code.replace(" .#scoot-look-blood", "")
                 self.assertNotRegex(code, r"\bnix (eval|run|repl)\b")
                 for attr in re.findall(r"(?<![\w])\.#([\w.-]+)", code):
                     self.assertEqual(attr, "docs-site")
