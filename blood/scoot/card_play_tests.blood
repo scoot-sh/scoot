@@ -193,6 +193,8 @@ fn Play.judge(mut p: Play, b: scoot.drm.Books) -> str needs { scoot.sys.Sys, std
         let .Some(i) = b.sockets.find_index({ s => s.id == h.way.connector }) else { return "a head on no connector" }
         // The last one stays when nothing is plugged in.
         if !b.sockets[i].plugged { if b.sockets.any({ s => s.plugged }) { return "${h.name} is not plugged in and has a head" }; continue }
+        let screen = scoot.drm.panel_in(b.sockets[i].edid)
+        if !screen.is_empty() && h.panel != screen { return "${h.name} is taken for another screen" }
         let lit = b.seen(i)
         if !h.on { if lit is .Some(_) && strict { return "${h.name} is to be dark and is lit" }; continue }
         let .Some((w, h_, pixels)) = lit else { return "${h.name} is to be lit and is dark" }

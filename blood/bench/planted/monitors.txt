@@ -1,0 +1,88 @@
+# Which monitor is on a connector, and whose windows are on it.
+
+<<<< scoot/tty.blood  # a screen exchanged unseen keeps the name of the last
+        h.panel = found[k].panel.clone()
+====
+
+>>>>
+
+<<<< scoot/tty.blood  # a screen at another connector is taken for the last one
+                t.heads[i].panel = found[to].panel.clone()
+====
+
+>>>>
+
+<<<< scoot/tty.blood  # a screen that does not say which it is now is nobody
+if found[k].panel.is_empty() || h.panel == found[k].panel { continue }
+====
+if h.panel == found[k].panel { continue }
+>>>>
+
+<<<< scoot/stage.blood  # the desktop does not hear which screen it is
+            s.world.recognize(h.output, h.name, h.panel)
+====
+
+>>>>
+
+<<<< scoot/stage.blood  # another screen keeps the windows it was given by mistake
+s.world.mistook(h.output, h.panel) {
+====
+false {
+>>>>
+
+<<<< scoot/stage.blood  # screens that go together go one by one
+s.world.remove_outputs(gone)
+====
+for id in gone { let _ = s.world.remove_output(id) }
+>>>>
+
+<<<< scoot/outputs.blood  # a screen without a word gets nothing
+(w.gone[k].panel.is_empty() || w.outputs[o].panel.is_empty())
+====
+w.gone[k].panel.is_empty()
+>>>>
+
+<<<< scoot/outputs.blood  # what went without a word is lost
+(w.gone[k].panel.is_empty() || w.outputs[o].panel.is_empty())
+====
+w.outputs[o].panel.is_empty()
+>>>>
+
+<<<< scoot/outputs.blood  # nobody knows whose windows it was given
+if w.outputs[o].panel.is_empty() { w.outputs[o].guess = back.panel.clone() }
+====
+{}
+>>>>
+
+<<<< scoot/outputs.blood  # it goes without a word, and the windows are nobody's
+if old.panel.is_empty() { old.panel = old.guess.clone() }
+====
+{}
+>>>>
+
+<<<< scoot/outputs.blood  # one that goes too takes them in
+if going.contains(mine) && mine != id && stays is .Some(i) {
+====
+if false && stays is .Some(i) {
+>>>>
+
+<<<< scoot/outputs.blood  # the user is left on the one that stays
+if w.output_at(mine) is .Some(_) && mine != id {
+====
+if false {
+>>>>
+
+<<<< scoot/outputs.blood  # a screen known at last does not get what it had
+    w.outputs[o].guess = []
+    if renamed
+====
+    w.outputs[o].guess = []
+    if panel.len() > 0 { return }
+    if renamed
+>>>>
+
+<<<< scoot/outputs.blood  # an output keeps the name of another connector
+    w.outputs[o].name = name.clone()
+====
+
+>>>>

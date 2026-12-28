@@ -1,12 +1,7 @@
 /// Which screen is on a connector, by what it says of itself.
 namespace scoot.tty
 
-/// What a screen with that number says, with a part more.
-priv fn said(number: u8) -> Vec<u8> {
-    let all: Vec<u8> = [0, 255, 255, 255, 255, 255, 255, 0, 4, 65, 52, 18, number, 154, 120, 86, 12, 31]
-    while all.len() < 256 { all.push(7) }
-    all
-}
+priv fn said(number: u8) -> Vec<u8> { scoot.drm.screen_said(number) }
 
 test "a screen is known by its maker, kind, number and date, and by nothing that is no EDID" {
     assert scoot.drm.panel_in(said(188)) == [4, 65, 52, 18, 188, 154, 120, 86, 12, 31]
