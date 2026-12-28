@@ -19,8 +19,6 @@ pub enum NoPicture {
     Unreadable { why: str }
     NotAnImage
     TooLarge { w: u32, h: u32 }
-    /// More pixels than are decoded of this kind of file.
-    TooLargeFor { w: u32, h: u32, what: str }
     Corrupt { why: str }
     /// There is no room for so many bytes, which are `what`.
     NoRoom { bytes: u64, what: str }
@@ -40,7 +38,6 @@ pub fn NoPicture.says(e: NoPicture) -> str {
         .Unreadable { why } => "cannot read it: ${why}"
         .NotAnImage => "not an image scootbg reads (PNG, JPEG, GIF or WebP)"
         .TooLarge { w, h } => "image too large: ${w}x${h} is more than the ${MAX_PIXELS} pixels (16384x16384) scootbg decodes"
-        .TooLargeFor { w, h, what } => "image too large: ${w}x${h} is more than the ${image.MAX_RASTER_PIXELS} pixels (8192x8192) scootbg decodes of ${what} (${MAX_PIXELS}, or 16384x16384, of a PNG or a baseline JPEG)"
         .Corrupt { why } => "cannot decode it (truncated or corrupt?): ${why}"
         .NoRoom { bytes, what } => "out of memory: cannot allocate ${bytes} bytes${what}"
         .TooLong { from, to } => {
@@ -185,7 +182,7 @@ pub fn room_for(d: [u8], h: Label, most: u32) -> u64 {
         .Png => if d[28] == 1 { all / 2 } else { 0 }
         .Jpeg => rows.Jpeg.keeps(d)
         .Gif => all / 4
-        _ => all
+        .Webp => webp.MOST
     })
 }
 
@@ -194,18 +191,7 @@ pub fn open_picture(d: [u8], h: Label, fill: Color, most: u32) -> rows.Source fa
     if h.format == .Png { return try { rows.Source.png(rows.Png.new(d, fill)?, h.size.w, h.size.h, most)? } catch { rows.Broken {} => fail broken() } }
     if h.format == .Jpeg { return try { rows.Source.jpeg(rows.Jpeg.new(d)?, h.size.w, h.size.h, most)? } catch { rows.Broken {} => fail broken() } }
     if h.format == .Gif { return try { rows.Source.gif(rows.Gif.new(d, fill)?, h.size.w, h.size.h, most)? } catch { rows.Broken {} => fail broken() } }
-    let caps = image.Caps { max_pixels: MAX_PIXELS }
-    let got = try { image.decode_source(d, image.image_source(d, caps)?, caps, .Fancy)? } catch {
-        // The library has a limit of its own, whatever we ask for.
-        image.Error.PixelLimit { .. } => fail Undrawn { why: .TooLargeFor { w: h.size.w, h: h.size.h, what: "a WebP" } }
-        e => fail undrawn(e)
-    }
-    let image.Image { w, h: high, pixels } = got
-    // Who draws takes the size for granted.
-    if w != h.size.w || high != h.size.h || pixels.len() != w.to_u64() * high.to_u64() * 4 { fail broken() }
-    let px = pixels
-    if h.clear { flatten(mut px.view_of_mut(), fill) }
-    rows.Source.whole(move px, w, high, most)
+    try { rows.Source.webp(webp.Webp.new(d, fill)?, h.size.w, h.size.h, most)? } catch { rows.Broken {} => fail broken() }
 }
 
 /// The whole picture in a file's bytes, over `fill`.

@@ -1,0 +1,76 @@
+/// Vectors taken apart and put together.
+namespace scootbg.webp
+
+/// The first halves of two, one byte of each in turn.
+@inline(always)
+fn zip_low(x: simd<u8, 16>, y: simd<u8, 16>) -> simd<u8, 16> {
+    let (a, b) = (std.simd.u8x16.to_array(x), std.simd.u8x16.to_array(y))
+    std.simd.u8x16.from_array([a[0], b[0], a[1], b[1], a[2], b[2], a[3], b[3], a[4], b[4], a[5], b[5], a[6], b[6], a[7], b[7]])
+}
+
+/// The second halves.
+@inline(always)
+fn zip_high(x: simd<u8, 16>, y: simd<u8, 16>) -> simd<u8, 16> {
+    let (a, b) = (std.simd.u8x16.to_array(x), std.simd.u8x16.to_array(y))
+    std.simd.u8x16.from_array([a[8], b[8], a[9], b[9], a[10], b[10], a[11], b[11], a[12], b[12], a[13], b[13], a[14], b[14], a[15], b[15]])
+}
+
+/// The first halves of two, two bytes of each in turn.
+@inline(always)
+fn pairs_low(x: simd<u8, 16>, y: simd<u8, 16>) -> simd<u8, 16> {
+    let (a, b) = (std.simd.u8x16.to_array(x), std.simd.u8x16.to_array(y))
+    std.simd.u8x16.from_array([a[0], a[1], b[0], b[1], a[2], a[3], b[2], b[3], a[4], a[5], b[4], b[5], a[6], a[7], b[6], b[7]])
+}
+
+@inline(always)
+fn pairs_high(x: simd<u8, 16>, y: simd<u8, 16>) -> simd<u8, 16> {
+    let (a, b) = (std.simd.u8x16.to_array(x), std.simd.u8x16.to_array(y))
+    std.simd.u8x16.from_array([a[8], a[9], b[8], b[9], a[10], a[11], b[10], b[11], a[12], a[13], b[12], b[13], a[14], a[15], b[14], b[15]])
+}
+
+/// The same bytes as signed ones.
+@inline(always)
+fn signed(v: simd<u8, 16>) -> simd<i8, 16> {
+    let t = [0u8; 16]
+    std.simd.u8x16.store(v, mut t, 0)
+    std.simd.i8x16.load(t, 0)
+}
+
+@inline(always)
+fn unsigned(v: simd<i8, 16>) -> simd<u8, 16> {
+    let t = [0u8; 16]
+    std.simd.i8x16.store(v, mut t, 0)
+    std.simd.u8x16.load(t, 0)
+}
+
+/// Two times eight bytes.
+@inline(always)
+fn both_of(a: u64, b: u64) -> simd<u8, 16> {
+    let t = [0u8; 16]
+    std.bytes.store_u64_le_slice(mut t, 0, a)
+    std.bytes.store_u64_le_slice(mut t, 8, b)
+    std.simd.u8x16.load(t, 0)
+}
+
+/// Each brought to what a byte holds.
+@inline(always)
+fn to_bytes(v: simd<i16, 16>) -> simd<u8, 16> {
+    let t = [0u8; 32]
+    std.simd.i16x16.store(std.simd.i16x16.min(std.simd.i16x16.max(v, std.simd.i16x16.splat(0)), std.simd.i16x16.splat(255)), mut t, 0)
+    low_bytes(t)
+}
+
+/// The first byte of each two.
+@inline(always)
+fn low_bytes(t: [u8]) -> simd<u8, 16> {
+    let (a, b) = (std.simd.u8x16.to_array(std.simd.u8x16.load(t, 0)), std.simd.u8x16.to_array(std.simd.u8x16.load(t, 16)))
+    std.simd.u8x16.from_array([a[0], a[2], a[4], a[6], a[8], a[10], a[12], a[14], b[0], b[2], b[4], b[6], b[8], b[10], b[12], b[14]])
+}
+
+/// The rounded mean of each two.
+@inline(always)
+@overflow(wrap)
+fn mean(a: simd<u8, 16>, b: simd<u8, 16>) -> simd<u8, 16> { (a | b) - halved(a ^ b) }
+
+@inline(always)
+fn halved(v: simd<u8, 16>) -> simd<u8, 16> { v >> std.simd.u8x16.splat(1) }

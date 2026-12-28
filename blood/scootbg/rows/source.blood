@@ -10,6 +10,7 @@ priv enum By {
     Png { p: Png }
     Jpeg { j: Jpeg }
     Gif { g: Gif }
+    Webp { p: scootbg.webp.Webp }
 }
 
 pub struct Source { pub held: Held, priv by: By, priv h: u32 }
@@ -42,6 +43,12 @@ pub fn Source.gif(move g: Gif, w: u32, h: u32, most: u32) -> Source fails { Brok
     Source { held: Held.new(w, h, 4, most, 1, 0), by: .Gif { g: move g }, h }
 }
 
+/// Of a WebP.
+pub fn Source.webp(move p: scootbg.webp.Webp, w: u32, h: u32, most: u32) -> Source fails { Broken } {
+    if p.w != w || p.h != h { fail Broken {} }
+    Source { held: Held.new(w, h, 4, most, 1, 0), by: .Webp { p: move p }, h }
+}
+
 /// Reads on until row `end` comes next. The rows before `first` are not wanted any more.
 pub fn Source.have(mut s: Source, d: [u8], first: u32, end: u32) fails { Broken } {
     s.held.keep = std.num.max(s.held.keep, first)
@@ -61,6 +68,11 @@ pub fn Source.have(mut s: Source, d: [u8], first: u32, end: u32) fails { Broken 
             let g = g
             while s.held.end < end { g.next(d, mut s.held)? }
             s.by = .Gif { g: move g }
+        }
+        .Webp { p } => {
+            let p = p
+            while s.held.end < end { p.next(d, mut s.held)? }
+            s.by = .Webp { p: move p }
         }
         .Far { px } => {
             while s.held.end < end { s.held.take_row(px) }

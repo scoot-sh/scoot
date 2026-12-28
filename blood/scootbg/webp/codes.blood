@@ -1,0 +1,217 @@
+/// The bits of a lossless WebP, and the symbols that are packed in them.
+namespace scootbg.webp
+
+/// The next bit is the lowest.
+@derive(Copy)
+struct Low {
+    at: u64
+    bits: u64 = 0
+    /// How many are there, and how many of them no file has.
+    have: u64 = 0
+    past: u64 = 0
+}
+
+/// Sees that there are 56 at least.
+@inline(always)
+@overflow(wrap)
+fn Low.fill(mut b: Low, d: [u8]) {
+    if b.at + 8 <= d.len() {
+        // More of them may come in than are counted; they come again, the same.
+        b.bits |= std.bytes.load_u64_le(d, b.at) << b.have
+        b.at += (63 - b.have) >> 3
+        b.have |= 56
+        return
+    }
+    b.fill_by_bytes(d)
+}
+
+@cold
+@overflow(wrap)
+priv fn Low.fill_by_bytes(mut b: Low, d: [u8]) {
+    while b.have < 56 {
+        if b.at < d.len() {
+            b.bits |= d[b.at].to_u64() << b.have
+            b.at += 1
+        } else { b.past += 8 }
+        b.have += 8
+    }
+}
+
+/// Whether no more was taken than the file has.
+fn Low.are_real(b: Low) -> bool { b.have >= b.past }
+
+@inline(always)
+@overflow(wrap)
+fn Low.take(mut b: Low, n: u64) -> u32 {
+    let x = b.bits & (1u64 << n) - 1
+    b.bits >>= n
+    b.have -= n
+    x.to_u32()
+}
+
+/// Up to 32 bits, wherever it is.
+fn Low.number(mut b: Low, d: [u8], n: u64) -> u32 {
+    b.fill(d)
+    b.take(n)
+}
+
+/// Where the symbols of one kind are among all: by as many of the next bits as `mask` has.
+@derive(Copy)
+struct Code { from: u64 = 0, mask: u64 = 0 }
+
+/// How many bits are looked at at once. A longer code has more of them in another place.
+priv const NEAR_BITS: u64 = 9
+priv const LONGEST: u64 = 15
+
+/// How many entries all codes of a picture may have. An encoder makes some thousand at a time.
+const MOST_ENTRIES: u64 = 1 << 26
+
+/// An entry is how many bits to take, and the symbol from the eighth bit on. With this it is how
+/// many more to look at, and where.
+priv const FAR: u32 = 128
+
+/// The next symbol. There have to be fifteen bits.
+@inline(always)
+@overflow(wrap)
+fn Low.symbol(mut b: Low, c: Code, all: [u32]) -> u32 {
+    let e = all[c.from + (b.bits & c.mask)]
+    if e & FAR != 0 {
+        b.bits >>= NEAR_BITS
+        b.have -= NEAR_BITS
+        e = all[(e >> 8).to_u64() + (b.bits & (1u64 << (e & 127).to_u64()) - 1)]
+    }
+    let n = (e & 31).to_u64()
+    b.bits >>= n
+    b.have -= n
+    e >> 8
+}
+
+/// Makes a code of how long the one of each symbol is, and adds it to `all`.
+@overflow(wrap)
+priv fn code_of(lengths: [u8], mut all: Vec<u32>) -> Code fails { scootbg.rows.Broken } {
+    let (count, only) = ([0u64; 16], 0u64)
+    for i in 0..lengths.len() {
+        count[(lengths[i] & 15).to_u64()] += 1
+        if lengths[i] != 0 { only = i }
+    }
+    let used = lengths.len() - count[0]
+    let from = all.len()
+    if used == 0 { fail scootbg.rows.Broken {} }
+    // One that is alone takes no bits.
+    if used == 1 {
+        all.push(only.to_u32() << 8)
+        return Code { from, mask: 0 }
+    }
+    let (next, left, longest) = ([0u64; 17], 1i64, 0u64)
+    let at: u64 = 0
+    for n in 1..16u64 {
+        left = left * 2 - count[n].to_i64()
+        if left < 0 { fail scootbg.rows.Broken {} }
+        at = at + (if n == 1 { 0 } else { count[n - 1] }) << 1
+        next[n] = at
+        if count[n] != 0 { longest = n }
+    }
+    // Every row of bits has to stand for something.
+    if left != 0 { fail scootbg.rows.Broken {} }
+    let near = std.num.min(longest, NEAR_BITS)
+    if all.len() + (1u64 << near) > MOST_ENTRIES { fail scootbg.rows.Broken {} }
+    for _ in 0..1u64 << near { all.push(0) }
+    // How many bits more the longest takes that begins with the same.
+    let more = [0u8; 512]
+    if longest > near {
+        let again = next
+        for i in 0..lengths.len() {
+            let n = lengths[i].to_u64()
+            if n == 0 { continue }
+            let code = turned_around(again[n], n)
+            again[n] += 1
+            if n > near { let k = code & 511; more[k] = std.num.max(more[k], (n - near).to_u8()) }
+        }
+        for k in 0..512u64 {
+            if more[k] == 0 { continue }
+            all[from + k] = all.len().to_u32() << 8 | FAR | more[k].to_u32()
+            for _ in 0..1u64 << more[k].to_u64() { all.push(0) }
+        }
+    }
+    for i in 0..lengths.len() {
+        let n = lengths[i].to_u64()
+        if n == 0 { continue }
+        let code = turned_around(next[n], n)
+        next[n] += 1
+        let (at, end, step) = (from + code, from + (1u64 << near), 1u64 << n)
+        let entry = i.to_u32() << 8 | n.to_u32()
+        if n > near {
+            let k = code & 511
+            let place = (all[from + k] >> 8).to_u64()
+            at = place + (code >> near)
+            end = place + (1u64 << more[k].to_u64())
+            step = 1u64 << n - near
+            entry -= near.to_u32()
+        }
+        while at < end {
+            all[at] = entry
+            at += step
+        }
+    }
+    Code { from, mask: (1u64 << near) - 1 }
+}
+
+/// The lowest `n` bits the other way around.
+@inline(always)
+@overflow(wrap)
+priv fn turned_around(x: u64, n: u64) -> u64 { x.reverse_bits() >> 64 - n }
+
+/// In which order it is told how long the codes of the lengths themselves are.
+priv const ORDER: [u8; 19] = [17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+
+/// Reads the code of `size` symbols. `lengths` has room for as many.
+@overflow(wrap)
+fn Low.code(mut b: Low, d: [u8], size: u64, mut lengths: Vec<u8>, mut all: Vec<u32>) -> Code fails { scootbg.rows.Broken } {
+    for i in 0..size { lengths[i] = 0 }
+    if b.number(d, 1) == 1 {
+        // One or two of them.
+        let two = b.take(1) == 1
+        let bits: u64 = if b.take(1) == 1 { 8 } else { 1 }
+        let one = b.take(bits).to_u64()
+        if one >= size { fail scootbg.rows.Broken {} }
+        lengths[one] = 1
+        if two {
+            let other = b.take(8).to_u64()
+            if other >= size { fail scootbg.rows.Broken {} }
+            lengths[other] = 1
+        }
+        return code_of(lengths.view_range(0, size), mut all)?
+    }
+    let of_lengths = [0u8; 19]
+    let count = b.take(4) + 4
+    if count > 19 { fail scootbg.rows.Broken {} }
+    for i in 0..count.to_u64() { of_lengths[ORDER[i].to_u64()] = b.number(d, 3).to_u8() }
+    // It is needed only here.
+    let table: Vec<u32> = Vec.with_capacity(128)
+    let c = code_of(of_lengths, mut table)?
+    let most = size
+    if b.number(d, 1) == 1 {
+        let n = 2 + 2 * b.take(3).to_u64()
+        most = 2 + b.take(n).to_u64()
+        if most > size { fail scootbg.rows.Broken {} }
+    }
+    let (i, last) = (0u64, 8u8)
+    while i < size && most > 0 {
+        most -= 1
+        b.fill(d)
+        let x = b.symbol(c, table)
+        if x < 16 {
+            lengths[i] = x.to_u8()
+            i += 1
+            if x != 0 { last = x.to_u8() }
+            continue
+        }
+        let (times, value): (u32, u8) = if x == 16 { (3 + b.take(2), last) } else if x == 17 { (3 + b.take(3), 0) } else { (11 + b.take(7), 0) }
+        if i + times.to_u64() > size { fail scootbg.rows.Broken {} }
+        for _ in 0..times {
+            lengths[i] = value
+            i += 1
+        }
+    }
+    code_of(lengths.view_range(0, size), mut all)?
+}

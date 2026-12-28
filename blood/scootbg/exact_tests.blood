@@ -1,0 +1,290 @@
+/// The reader of lossless WebP pictures, held against the image library's, with pictures packed here
+/// in every way there is.
+namespace scootbg
+
+/// Packs bits, the lowest first.
+struct Lows { out: Vec<u8> = [], bits: u64 = 0, have: u64 = 0 }
+
+fn Lows.put(mut l: Lows, x: u64, n: u64) {
+    l.bits |= x << l.have
+    l.have += n
+    while l.have >= 8 {
+        l.out.push((l.bits & 255).to_u8())
+        l.bits >>= 8
+        l.have -= 8
+    }
+}
+
+/// How long the code of each symbol is, and which it is.
+struct Symbols { used: Vec<u64>, lengths: Vec<u8>, codes: Vec<u64> }
+
+fn Symbols.of(move lengths: Vec<u8>, move used: Vec<u64>) -> Symbols {
+    let codes = [0u64 for _ in 0..lengths.len()]
+    let next: u64 = 0
+    for n in 1..16u8 {
+        next <<= 1
+        for i in 0..lengths.len() {
+            if lengths[i] != n { continue }
+            codes[i] = next.reverse_bits() >> 64 - n.to_u64()
+            next += 1
+        }
+    }
+    // One alone takes no bits.
+    if used.len() == 1 { return Symbols { used, lengths: [0 for _ in 0..lengths.len()], codes } }
+    Symbols { used, lengths, codes }
+}
+
+fn Symbols.put(s: Symbols, mut l: Lows, x: u64) { l.put(s.codes[x], s.lengths[x].to_u64()) }
+
+/// The codes of the lengths themselves: thirteen take four bits, and the rest five.
+fn code_of_lengths() -> Symbols { Symbols.of([if i < 13 { 4 } else { 5 } for i in 0..19], [i for i in 0..19u64]) }
+
+/// Makes a code of `size` symbols and tells of it. `every` of them have to be in it, or any.
+fn any_code(mut t: std.Tape, mut l: Lows, size: u64, every: bool) -> Symbols {
+    let shape = if every { 2 } else { t.pick(4) }
+    if shape == 0 {
+        let (one, two) = (t.pick(std.num.min(size, 256)), t.pick(std.num.min(size, 256)))
+        l.put(1, 1)
+        l.put(if one != two { 1 } else { 0 }, 1)
+        l.put(1, 1)
+        l.put(one, 8)
+        let lengths = [0u8 for _ in 0..size]
+        lengths[one] = 1
+        if one == two { return Symbols.of(move lengths, [one]) }
+        l.put(two, 8)
+        lengths[two] = 1
+        return Symbols.of(move lengths, [one, two])
+    }
+    let (lengths, used): (Vec<u8>, Vec<u64>) = ([0 for _ in 0..size], [])
+    if shape == 1 {
+        // As long as codes can get: each twice as long as the one before, up to fifteen bits.
+        for n in 1..17u8 {
+            let i = t.pick(size)
+            while lengths[i] != 0 { i = (i + 1) % size }
+            lengths[i] = std.num.min(n, 15)
+            used.push(i)
+        }
+    } else {
+        // All, or a power of two, as long as each other but for some.
+        let n = if every || shape == 2 { size } else { 1u64 << 1 + t.pick(5) }
+        let bits = 63 - n.leading_zeros()
+        let short = (2u64 << bits) - n
+        for i in 0..n {
+            used.push(i)
+            lengths[i] = (if i < short { bits } else { bits + 1 }).to_u8()
+        }
+    }
+    let of = code_of_lengths()
+    l.put(0, 1)
+    l.put(15, 4)
+    for i in [17u64, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] { l.put(of.lengths[i].to_u64(), 3) }
+    l.put(0, 1)
+    let (i, last) = (0u64, 8u8)
+    while i < size {
+        let same: u64 = 1
+        while i + same < size && lengths[i + same] == lengths[i] { same += 1 }
+        let is_nothing = lengths[i] == 0
+        if is_nothing && same >= 11 {
+            let n = std.num.min(same, 138)
+            of.put(mut l, 18)
+            l.put(n - 11, 7)
+            i += n
+        } else if is_nothing && same >= 3 {
+            of.put(mut l, 17)
+            l.put(same - 3, 3)
+            i += same
+        } else if !is_nothing && lengths[i] == last && same >= 3 {
+            let n = std.num.min(same, 6)
+            of.put(mut l, 16)
+            l.put(n - 3, 2)
+            i += n
+        } else {
+            of.put(mut l, lengths[i].to_u64())
+            if !is_nothing { last = lengths[i] }
+            i += 1
+        }
+    }
+    Symbols.of(move lengths, move used)
+}
+
+fn any_of(mut t: std.Tape, s: Symbols) -> u64 { s.used[t.pick(s.used.len())] }
+
+/// The symbol a length or a way back is told by, how many bits follow it, and which.
+fn told_as(x: u64) -> (u64, u64, u64) {
+    if x <= 4 { return (x - 1, 0, 0) }
+    let n = 63 - (x - 1).leading_zeros()
+    let half = x - 1 >> n - 1 & 1
+    (n * 2 + half, n - 1, x - 1 & (1u64 << n - 1) - 1)
+}
+
+/// Packs a picture of `w` by `h` pixels. Any do, as long as `sets` bounds which codes a square has.
+fn any_pixels(mut t: std.Tape, mut l: Lows, w: u64, h: u64, main: bool, sets: u64) {
+    let recent = if t.pick(2) == 0 { t.pick(11) + 1 } else { 0 }
+    l.put(if recent > 0 { 1 } else { 0 }, 1)
+    if recent > 0 { l.put(recent, 4) }
+    let (square, which): (u64, Vec<u64>) = (0, [])
+    if main {
+        let some = t.pick(2) == 0
+        l.put(if some { 1 } else { 0 }, 1)
+        if some {
+            square = 2 + t.pick(3)
+            l.put(square - 2, 3)
+            // Which set each has is told by red and green: here one of a few, not all of them used.
+            l.put(0, 1)
+            for i in 0..5u64 {
+                // Green is one of two, all else is nothing.
+                l.put(1, 1)
+                l.put(if i == 0 { 1 } else { 0 }, 1)
+                l.put(0, 1)
+                l.put(0, 1)
+                if i == 0 { l.put(2, 8) }
+            }
+            for _ in 0..webp.squares(w, square) * webp.squares(h, square) {
+                let x = t.pick(2)
+                l.put(x, 1)
+                which.push(x * 2)
+            }
+        }
+    }
+    let codes: Vec<[Symbols; 5]> = []
+    let most: u64 = 0
+    for x in which { most = std.num.max(most, x) }
+    for _ in 0..most + 1 {
+        let green = any_code(mut t, mut l, 280 + (if recent > 0 { 1u64 << recent } else { 0 }), t.pick(3) == 0)
+        let (red, blue, alpha) = (any_code(mut t, mut l, 256, false), any_code(mut t, mut l, 256, false), any_code(mut t, mut l, 256, false))
+        codes.push([move green, move red, move blue, move alpha, any_code(mut t, mut l, 40, true)])
+    }
+    let at: u64 = 0
+    while at < w * h {
+        let set = if which.len() == 0 { 0 } else { which[(at / w >> square) * webp.squares(w, square) + (at % w >> square)] }
+        let c = codes[set]
+        let green = any_of(mut t, c[0])
+        // Some that were there before, if there are any and there is room.
+        if green >= 256 && green < 280 {
+            let n = t.pick(std.num.min(w * h - at, 70)) + 1
+            let (symbol, more, bits) = told_as(n)
+            if at == 0 || c[0].lengths[256 + symbol] == 0 || c[0].used.len() < 280 { while green >= 256 && green < 280 { green = any_of(mut t, c[0]) } } else {
+                let back = 120 + t.pick(std.num.min(at, (1 << 20) - 120)) + 1
+                if t.pick(2) == 0 {
+                    let k = t.pick(120)
+                    let (rows, left) = (webp.NEAREST[k].to_u64() >> 4, webp.NEAREST[k].to_u64() & 15)
+                    if rows * w + 8 <= at + left { back = k + 1 }
+                }
+                c[0].put(mut l, 256 + symbol)
+                l.put(bits, more)
+                let (symbol, more, bits) = told_as(back)
+                c[4].put(mut l, symbol)
+                l.put(bits, more)
+                at += n
+                continue
+            }
+        }
+        c[0].put(mut l, green)
+        if green < 256 { for i in 1..4u64 { c[i].put(mut l, any_of(mut t, c[i])) } }
+        at += 1
+    }
+}
+
+/// A frame of `w` by `h` pixels, with its head or without.
+fn any_exact(mut t: std.Tape, w: u64, h: u64, clear: bool, head: bool) -> Vec<u8> {
+    let (l, wide) = (Lows {}, w)
+    if head {
+        l.put(0x2f, 8)
+        l.put(w - 1, 14)
+        l.put(h - 1, 14)
+        l.put(if clear { 1 } else { 0 }, 1)
+        l.put(0, 3)
+    }
+    // Each change once at most, in any order.
+    let kinds = [0u64, 1, 2, 3]
+    for i in 0..4u64 {
+        let k = i + t.pick(4 - i)
+        let x = kinds[k]
+        kinds[k] = kinds[i]
+        kinds[i] = x
+    }
+    for kind in kinds {
+        if t.pick(2) == 0 { continue }
+        l.put(1, 1)
+        l.put(kind, 2)
+        if kind < 2 {
+            let square = 2 + t.pick(3)
+            l.put(square - 2, 3)
+            any_pixels(mut t, mut l, webp.squares(wide, square), webp.squares(h, square), false, 1)
+        } else if kind == 3 {
+            let n = [2u64, 3, 9, 100, 256][t.pick(5)]
+            l.put(n - 1, 8)
+            any_pixels(mut t, mut l, n, 1, false, 1)
+            wide = webp.squares(wide, if n <= 2 { 3 } else if n <= 4 { 2 } else if n <= 16 { 1 } else { 0 })
+        }
+    }
+    l.put(0, 1)
+    any_pixels(mut t, mut l, wide, h, true, 2)
+    l.put(0, 40)
+    l.out
+}
+
+/// What the library makes of a file, laid over `UNDER` if it is `clear`.
+fn webp_by_library(file: [u8], clear: bool) -> Vec<u8> {
+    let caps = image.Caps {}
+    let got = image.decode_source(file, image.image_source(file, caps) catch { _ => return [] }, caps, .Fancy) catch { _ => return [] }
+    if clear { flatten(mut got.pixels.view_of_mut(), UNDER) }
+    for i in 0..got.pixels.len() / 4 { got.pixels[i * 4 + 3] = 255 }
+    got.pixels
+}
+
+test "a lossless WebP of any kind is read as the library reads it, and one with a wrong byte does not trap" {
+    assert prove.flaw(verify.check(seed: 41, trials: 400) { mut t =>
+        let (w, h) = (t.pick(60) + 1, t.pick(40) + 1)
+        let clear = t.pick(2) == 0
+        let file = riff(chunk(b"VP8L", any_exact(mut t, w, h, clear, true)))
+        let got = read_bitmap(file, UNDER) catch { _ => return false }
+        if got.px != webp_by_library(file, clear) { return false }
+        let at = 20 + t.pick(file.len() - 20)
+        file[at] = file[at] ^ (1 + t.pick(255)).to_u8()
+        let _ = try read_bitmap(file, UNDER)
+        true
+    }) == ""
+}
+
+/// A code all symbols are in, all as long as each other but for some.
+fn every_symbol(mut l: Lows, size: u64) -> Symbols {
+    let made: Vec<Symbols> = []
+    let _ = prove.flaw(verify.check(seed: 1, trials: 1) { mut t => made.push(any_code(mut t, mut l, size, true)); true })
+    made.pop() catch { _ => Symbols { used: [], lengths: [], codes: [] } }
+}
+
+test "the pixels of a large one are told by those up to a million before them" {
+    let (w, h, l) = (1501u64, 1202u64, Lows {})
+    l.put(0x2f, 8)
+    l.put(w - 1, 14)
+    l.put(h - 1, 14)
+    // Nothing is changed, no color is kept, and all have the same codes. Only green is told.
+    l.put(0, 7)
+    let green = every_symbol(mut l, 280)
+    for _ in 0..3 { l.put(1, 4) }
+    let far = every_symbol(mut l, 40)
+    let (at, x, farthest) = (0u64, 1u64, 0u64)
+    while at < w * h {
+        x = (x * 0x5851_f42d + 11) % 0xffff_fffb
+        let left = std.num.min(w * h - at, 4096)
+        if at < 1000 || x % 4 == 0 {
+            green.put(mut l, x >> 8 & 255)
+            at += 1
+            continue
+        }
+        let (n, back) = ((x >> 4) % left + 1, std.num.min(at, (1 << 20) - 120) - (x >> 9) % 500)
+        farthest = std.num.max(farthest, back)
+        let (long, more, bits) = told_as(n)
+        green.put(mut l, 256 + long)
+        l.put(bits, more)
+        let (way, more, bits) = told_as(back + 120)
+        far.put(mut l, way)
+        l.put(bits, more)
+        at += n
+    }
+    l.put(0, 40)
+    let file = riff(chunk(b"VP8L", l.out))
+    let got = read_bitmap(file, UNDER) catch { _ => { assert false; return } }
+    assert farthest > 1_048_000 && got.px == webp_by_library(file, false)
+}

@@ -1,0 +1,393 @@
+/// The rows of a lossy WebP, which is a frame of VP8, as they are drawn. No more than one row of its
+/// blocks of sixteen by sixteen is there at once.
+namespace scootbg.webp
+
+/// The steps of a block's numbers: the first and the others of the sixteen first ones, of light and
+/// of color.
+@derive(Copy)
+priv struct Steps { firsts: [i32; 2] = [0; 2], light: [i32; 2] = [0; 2], color: [i32; 2] = [0; 2] }
+
+pub struct Lossy {
+    pub w: u32
+    pub h: u32
+    /// How many blocks lie side by side, and how many rows of them there are.
+    priv across: u64
+    priv down: u32
+    /// How each block is packed, and its numbers, in up to eight parts.
+    priv ways: Bools
+    priv parts: [Bools; 8]
+    priv part_count: u32
+    priv likely: [u8; 8192]
+    priv steps: [Steps; 4] = [Steps {}; 4]
+    /// By which of the steps a block has, and whether it was guessed in fours.
+    priv smooth: [Smooth; 8] = [Smooth {}; 8]
+    priv simple: bool = false
+    /// How likely the bits are that tell which steps a block has, if it is told.
+    priv kinds: Option<[u8; 3]> = .None
+    /// How likely it is that a block has numbers, if it is told.
+    priv full: Option<u8> = .None
+    /// Eight rows of what is done but for its lower edge and sixteen that are made, then half as many
+    /// of both colors. Each row has sixteen more bytes on both sides.
+    priv px: Vec<u8>
+    priv skip: u64
+    priv skip_colors: u64
+    /// The last row of each before its edges were smoothed; the next is guessed from it.
+    priv above: Vec<u8>
+    /// Of the blocks above: how the lowest fours were guessed, and which of these had numbers.
+    priv ways_above: Vec<u8>
+    priv marks_above: Vec<u16>
+    /// Of each block of this row: which edges are smoothed how, and whether those within are.
+    priv edges: Vec<u8>
+    /// The numbers of the block that is read, and of which sixteen there are more than the first.
+    priv numbers: [i16; 384] = [0; 384]
+    priv rest: u32 = 0
+    /// The next row of blocks, and how many rows of pixels are done.
+    priv row: u32 = 0
+    priv done: u32 = 0
+    priv sums: Vec<i16>
+    priv told: Vec<u8>
+}
+
+priv const MARGIN: u64 = 16
+
+/// Of the bytes of a frame.
+pub fn Lossy.new(d: [u8]) -> Lossy fails { scootbg.rows.Broken } {
+    if d.len() < 10 { fail scootbg.rows.Broken {} }
+    let tag = d[0].to_u64() | d[1].to_u64() << 8 | d[2].to_u64() << 16
+    // Another frame than the first of a film, one of a kind that is not known, or one that is not shown.
+    if tag & 1 != 0 || tag >> 1 & 7 > 3 || tag & 16 == 0 || !d[3..6].eq(b"\x9d\x01\x2a") { fail scootbg.rows.Broken {} }
+    let (w, h) = ((d[6].to_u32() | d[7].to_u32() << 8) & 0x3fff, (d[8].to_u32() | d[9].to_u32() << 8) & 0x3fff)
+    let end = 10 + (tag >> 5)
+    if w == 0 || h == 0 || end > d.len() { fail scootbg.rows.Broken {} }
+    let across = ((w + 15) / 16).to_u64()
+    let (skip, skip_colors) = (across * 16 + MARGIN * 2, across * 8 + MARGIN * 2)
+    let v = Lossy {
+        w, h, across, down: (h + 15) / 16, ways: Bools { at: 10, end }, parts: [Bools { at: 0, end: 0 }; 8], part_count: 1, likely: [0; 8192],
+        px: Vec.zeroed_u8(skip * 24 + skip_colors * 32), skip, skip_colors,
+        above: Vec.filled(skip + skip_colors * 2, 127), ways_above: Vec.zeroed_u8(across * 4), marks_above: Vec.filled(across, 0), edges: Vec.zeroed_u8(across),
+        sums: Vec.filled(across * 8 + 40, 0), told: Vec.zeroed_u8(across * 32 + 64),
+    }
+    v.begin(d, end)?
+    v
+}
+
+/// Reads what is told once for all blocks.
+priv fn Lossy.begin(mut v: Lossy, d: [u8], end: u64) fails { scootbg.rows.Broken } {
+    let b = v.ways
+    // Which colors it is of and whether they fit: nobody asks for it.
+    let _ = b.number(d, 2)
+    let (by_kind, absolute, kind_steps, kind_edges) = (b.one(d, 128), true, [0i32; 4], [0i32; 4])
+    if by_kind {
+        let has_kinds = b.one(d, 128)
+        if b.one(d, 128) {
+            absolute = b.one(d, 128)
+            for i in 0..4u64 { kind_steps[i] = b.told(d, 7) }
+            for i in 0..4u64 { kind_edges[i] = b.told(d, 6) }
+        }
+        if has_kinds {
+            let p = [255u8; 3]
+            for i in 0..3u64 { if b.one(d, 128) { p[i] = b.number(d, 8).to_u8() } }
+            v.kinds = .Some(p)
+        }
+    }
+    v.simple = b.one(d, 128)
+    let (level, sharp, changes, fours) = (b.number(d, 6), b.number(d, 3), 0i32, 0i32)
+    if b.one(d, 128) && b.one(d, 128) {
+        // Only what is told of pictures that stand alone matters, and of blocks guessed in fours.
+        for i in 0..8 { let x = b.told(d, 6); if i == 0 { changes = x }; if i == 4 { fours = x } }
+    }
+    for i in 0..8u64 {
+        let base = if by_kind { kind_edges[i / 2] + (if absolute { 0 } else { level }) } else { level }
+        v.smooth[i] = smooth_of(std.num.clamp(std.num.clamp(base, 0, 63) + changes + (if i % 2 == 1 { fours } else { 0 }), 0, 63), sharp)
+    }
+    if level == 0 { v.smooth = [Smooth {}; 8] }
+    v.part_count = 1u32 << b.number(d, 2).to_u32()
+    let at = end + (v.part_count - 1).to_u64() * 3
+    if at > d.len() { fail scootbg.rows.Broken {} }
+    for i in 0..v.part_count.to_u64() {
+        let k = end + i * 3
+        let to = if i + 1 == v.part_count.to_u64() { d.len() } else { at + (d[k].to_u64() | d[k + 1].to_u64() << 8 | d[k + 2].to_u64() << 16) }
+        if to > d.len() { fail scootbg.rows.Broken {} }
+        v.parts[i] = Bools { at, end: to }
+        at = to
+    }
+    let base = b.number(d, 7)
+    let more = [0i32; 5]
+    for i in 0..5u64 { more[i] = b.told(d, 4) }
+    for i in 0..4u64 {
+        let q = if by_kind { kind_steps[i] + (if absolute { 0 } else { base }) } else { base }
+        v.steps[i] = Steps {
+            light: [first_step(q + more[0], 127), step(q)],
+            firsts: [first_step(q + more[1], 127) * 2, std.num.max(step(q + more[2]) * 155 / 100, 8)],
+            color: [first_step(q + more[3], 117), step(q + more[4])],
+        }
+    }
+    // Whether what comes next is kept for other pictures.
+    let _ = b.one(d, 128)
+    let likely = LIKELY
+    for i in 0..1056u64 { if b.one(d, LIKELY_KEPT[i]) { likely[i] = b.number(d, 8).to_u8() } }
+    for kind in 0..4u64 {
+        for n in 0..17u64 {
+            for before in 0..3u64 {
+                for i in 0..11u64 { v.likely[likely_at(kind, n, before) + i] = likely[((kind * 8 + BANDS[n].to_u64()) * 3 + before) * 11 + i] }
+            }
+        }
+    }
+    if b.one(d, 128) { v.full = .Some(b.number(d, 8).to_u8()) }
+    if !b.are_real() { fail scootbg.rows.Broken {} }
+    v.ways = b
+}
+
+priv fn step(q: i32) -> i32 { AC_STEPS[std.num.clamp(q, 0, 127).to_u64()].to_i32() }
+
+priv fn first_step(q: i32, most: i32) -> i32 { DC_STEPS[std.num.clamp(q, 0, most).to_u64()].to_i32() }
+
+priv fn smooth_of(level: i32, sharp: i32) -> Smooth {
+    if level == 0 { return Smooth {} }
+    let near = level >> (if sharp > 4 { 2 } else if sharp > 0 { 1 } else { 0 })
+    if sharp > 0 { near = std.num.min(near, 9 - sharp) }
+    near = std.num.max(near, 1)
+    Smooth { most: (level * 2 + near).to_u8(), near: near.to_u8(), rough: if level >= 40 { 2 } else if level >= 15 { 1 } else { 0 } }
+}
+
+/// Where row `y` of the light is, and of one color. The first eight are of the blocks above.
+@inline(always)
+@overflow(wrap)
+priv fn Lossy.light(v: Lossy, y: u64) -> u64 { y * v.skip + MARGIN }
+
+@inline(always)
+@overflow(wrap)
+priv fn Lossy.color(v: Lossy, which: u64, y: u64) -> u64 { v.skip * 24 + (which * 16 + y) * v.skip_colors + MARGIN }
+
+/// Exchanges the row above the blocks for what it was before its edges were smoothed.
+priv fn Lossy.swap_above(mut v: Lossy) {
+    let at: u64 = 0
+    for (from, n) in [(v.skip * 7, v.skip), (v.color(0, 7) - MARGIN, v.skip_colors), (v.color(1, 7) - MARGIN, v.skip_colors)] {
+        for i in 0..n {
+            let was = v.px[from + i]
+            v.px[from + i] = v.above[at + i]
+            v.above[at + i] = was
+        }
+        at += n
+    }
+}
+
+/// What the next row is guessed from.
+priv fn Lossy.keep_last(mut v: Lossy) {
+    let (a, b) = (v.color(0, 15) - MARGIN, v.color(1, 15) - MARGIN)
+    v.above.copy_from_slice(0, v.px, v.skip * 23, v.skip)
+    v.above.copy_from_slice(v.skip, v.px, a, v.skip_colors)
+    v.above.copy_from_slice(v.skip + v.skip_colors, v.px, b, v.skip_colors)
+    // The four after the last are not told: they are like the one before them.
+    let end = v.skip - MARGIN
+    for i in end..v.skip { v.above[i] = v.above[end - 1] }
+}
+
+/// Reads the next row of blocks.
+priv fn Lossy.next_blocks(mut v: Lossy, d: [u8]) fails { scootbg.rows.Broken } {
+    v.swap_above()
+    // What is left of the first ones, and at the corner.
+    let corner: u8 = if v.row == 0 { 127 } else { 129 }
+    for y in 7..24u64 { let at = v.light(y); v.px[at - 1] = if y == 7 { corner } else { 129 } }
+    for which in 0..2u64 { for y in 7..16u64 { let at = v.color(which, y); v.px[at - 1] = if y == 7 { corner } else { 129 } } }
+    v.blocks(d)
+    let i = (v.row & v.part_count - 1).to_u64()
+    if !v.ways.are_real() || !v.parts[i].are_real() { fail scootbg.rows.Broken {} }
+    // What was above is not changed by what was guessed from it.
+    v.swap_above()
+    v.keep_last()
+    v.smooth_row()
+    v.row += 1
+}
+
+@inline(never)
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+priv fn Lossy.blocks(mut v: Lossy, d: [u8]) {
+    let i = (v.row & v.part_count - 1).to_u64()
+    let (b, f) = (v.parts[i], v.ways)
+    let (ways_left, marks_left) = (0u32, 0u32)
+    for x in 0..v.across {
+        f.fill(d)
+        let kind: u64 = 0
+        if v.kinds is .Some(p) { kind = if f.get(p[0]) { if f.get(p[2]) { 3 } else { 2 } } else { if f.get(p[1]) { 1 } else { 0 } } }
+        let is_empty = false
+        if v.full is .Some(p) { is_empty = f.get(p) }
+        let (at, a_at, b_at) = (v.light(8) + x * 16, v.color(0, 8) + x * 8, v.color(1, 8) + x * 8)
+        let in_fours = !f.get(145)
+        f.fill(d)
+        let (how, fours) = (0u8, [0u8; 16])
+        if in_fours {
+            let above = [0u8; 4]
+            for k in 0..4u64 { above[k] = v.ways_above[x * 4 + k] }
+            for y in 0..4u64 {
+                let left = (ways_left >> (y * 8).to_u32()).to_u8()
+                for k in 0..4u64 {
+                    left = f.way(d, above[k], left)
+                    above[k] = left
+                    fours[y * 4 + k] = left
+                }
+                let shift = (y * 8).to_u32()
+                ways_left = ways_left & ~(255u32 << shift) | left.to_u32() << shift
+            }
+            for k in 0..4u64 { v.ways_above[x * 4 + k] = above[k] }
+        } else {
+            how = if f.get(156) { if f.get(128) { 1 } else { 3 } } else { if f.get(163) { 2 } else { 0 } }
+            ways_left = how.to_u32() * 0x0101_0101
+            std.bytes.store_u32_le_slice(mut v.ways_above, x * 4, ways_left)
+        }
+        f.fill(d)
+        let how_colors: u8 = if !f.get(142) { 0 } else if !f.get(114) { 2 } else if f.get(183) { 1 } else { 3 }
+        // Which of its blocks have numbers: the light's at the bottom, then the first color's.
+        let has: u32 = 0
+        let marks_above = v.marks_above[x].to_u32()
+        let (left, above) = (x > 0, v.row > 0)
+        if is_empty {
+            // Those that were packed apart stay as they were, if there are none here.
+            let keep: u32 = if in_fours { 256 } else { 0 }
+            marks_above &= keep
+            marks_left &= keep
+        } else { has = v.unpack(d, mut b, kind, in_fours, mut marks_above, mut marks_left) }
+        v.marks_above[x] = marks_above.to_u16()
+        v.edges[x] = (kind * 2 + (if in_fours { 1 } else { 0 })).to_u8() | (if in_fours || has != 0 { 8 } else { 0 })
+        if in_fours {
+            let after = std.bytes.load_u32_le(v.px, at - v.skip + 16)
+            for k in 0..16u64 {
+                let to = at + (k >> 2) * 4 * v.skip + (k & 3) * 4
+                let next = if k & 3 == 3 { after } else { std.bytes.load_u32_le(v.px, to - v.skip + 4) }
+                guess_four(mut v.px, to, v.skip, fours[k], next)
+                if has >> k.to_u32() & 1 != 0 { v.add(k, to, v.skip) }
+            }
+        } else {
+            guess_square(mut v.px, at, v.skip, 16, how, left, above)
+            while has & 0xffff != 0 {
+                let k = has.trailing_zeros().to_u64()
+                has &= has - 1
+                v.add(k, at + (k >> 2) * 4 * v.skip + (k & 3) * 4, v.skip)
+            }
+        }
+        for which in 0..2u64 {
+            let at = if which == 0 { a_at } else { b_at }
+            guess_square(mut v.px, at, v.skip_colors, 8, how_colors, left, above)
+            for k in 0..4u64 {
+                if has >> (16 + which * 4 + k).to_u32() & 1 != 0 { v.add(16 + which * 4 + k, at + (k >> 1) * 4 * v.skip_colors + (k & 1) * 4, v.skip_colors) }
+            }
+        }
+    }
+    v.parts[i] = b
+    v.ways = f
+}
+
+/// The numbers of one block. Tells which sixteen have any: those of the light, then of both colors.
+@inline(never)
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+priv fn Lossy.unpack(mut v: Lossy, d: [u8], mut b: Bools, kind: u64, in_fours: bool, mut above: u32, mut left: u32) -> u32 {
+    let (has, rest, s) = (0u32, 0u32, v.steps[kind])
+    let first: u64 = if in_fours { 0 } else { 1 }
+    if !in_fours {
+        let firsts = [0i16; 16]
+        let n = b.block(d, v.likely, 1, ((above >> 8 & 1) + (left >> 8 & 1)).to_u64(), 0, s.firsts[0], s.firsts[1], mut firsts)
+        let some = if n > 0 { 256u32 } else { 0 }
+        above = above & 255 | some
+        left = left & 255 | some
+        if n > 1 { spread_firsts(firsts, mut v.numbers) } else if n == 1 {
+            let x = (firsts[0].to_i32() + 3 >> 3).to_i16()
+            for k in 0..16u64 { v.numbers[k * 16] = x }
+        }
+    }
+    for k in 0..16u64 {
+        let (x, y) = ((k & 3).to_u32(), (k >> 2).to_u32())
+        let n = b.block(d, v.likely, if in_fours { 3 } else { 0 }, ((above >> x & 1) + (left >> y & 1)).to_u64(), first, s.light[0], s.light[1], mut v.numbers[k * 16..k * 16 + 16])
+        let some: u32 = if n > first { 1 } else { 0 }
+        above = above & ~(1u32 << x) | some << x
+        left = left & ~(1u32 << y) | some << y
+        if n > 1 { rest |= 1u32 << k.to_u32() }
+        if n > 1 || v.numbers[k * 16] != 0 { has |= 1u32 << k.to_u32() }
+    }
+    for k in 16..24u64 {
+        let (x, y) = ((4 + (k >> 2 & 1) * 2 + (k & 1)).to_u32(), (4 + (k >> 2 & 1) * 2 + (k >> 1 & 1)).to_u32())
+        let n = b.block(d, v.likely, 2, ((above >> x & 1) + (left >> y & 1)).to_u64(), 0, s.color[0], s.color[1], mut v.numbers[k * 16..k * 16 + 16])
+        let some: u32 = if n > 0 { 1 } else { 0 }
+        above = above & ~(1u32 << x) | some << x
+        left = left & ~(1u32 << y) | some << y
+        if n > 1 { rest |= 1u32 << k.to_u32() }
+        if n > 0 { has |= 1u32 << k.to_u32() }
+    }
+    v.rest = rest
+    has
+}
+
+/// Adds the `k`th sixteen numbers to the pixels at `at`, and is done with them.
+@inline(always)
+@overflow(wrap)
+priv fn Lossy.add(mut v: Lossy, k: u64, at: u64, skip: u64) {
+    if v.rest >> k.to_u32() & 1 == 0 {
+        add_one(mut v.px, at, skip, v.numbers[k * 16].to_i32())
+        v.numbers[k * 16] = 0
+        return
+    }
+    add_block(mut v.px, at, skip, v.numbers[k * 16..k * 16 + 16])
+    std.simd.i16x16.store_slice(std.simd.i16x16.splat(0), mut v.numbers, k * 16)
+}
+
+@inline(never)
+@budget(max_heap_allocs: 0)
+priv fn Lossy.smooth_row(mut v: Lossy) {
+    for x in 0..v.across {
+        let how = v.edges[x]
+        let s = v.smooth[(how & 7).to_u64()]
+        if s.most == 0 { continue }
+        let o = Spot { y: v.light(8) + x * 16, skip: v.skip, a: v.color(0, 8) + x * 8, b: v.color(1, 8) + x * 8, skip_colors: v.skip_colors }
+        if v.simple { smooth_block_simply(mut v.px, o, s, x > 0, v.row > 0, how & 8 != 0) } else { smooth_block(mut v.px, o, s, x > 0, v.row > 0, how & 8 != 0) }
+    }
+}
+
+/// Gives the next row, four bytes a pixel.
+@budget(max_heap_allocs: 0)
+fn Lossy.next(mut v: Lossy, d: [u8], mut to: [u8]) fails { scootbg.rows.Broken } {
+    let y = v.done
+    if y == (if v.row == v.down { v.h } else if v.row == 0 { 0 } else { v.row * 16 - 8 }) {
+        if v.row >= v.down { fail scootbg.rows.Broken {} }
+        if v.row > 0 { v.move_up() }
+        v.next_blocks(d)?
+    }
+    // Which row of the colors is nearer, and which is on the other side.
+    let near = y / 2
+    let far = if y % 2 == 1 { std.num.min(near + 1, (v.h - 1) / 2) } else { std.num.max(near, 1) - 1 }
+    let half = v.told.len() / 2
+    for which in 0..2u64 {
+        let (a, b) = (v.color(which, (near + 16 - v.row * 8).to_u64()), v.color(which, (far + 16 - v.row * 8).to_u64()))
+        widened(v.px, a, b, v.w.to_u64(), mut v.sums, mut v.told.slice_mut(which * half, (which + 1) * half))
+    }
+    color_row(v.px, v.light((y + 24 - v.row * 16).to_u64()), v.told, half, v.w.to_u64(), mut to)
+    v.done += 1
+}
+
+/// Of what is there, the last eight rows are still needed.
+priv fn Lossy.move_up(mut v: Lossy) {
+    let (a, b, n) = (v.color(0, 0) - MARGIN, v.color(1, 0) - MARGIN, v.skip_colors * 8)
+    let px = v.px.view_of_mut()
+    std.slice.copy_within(mut px, 0, v.skip * 16, v.skip * 8)
+    std.slice.copy_within(mut px, a, a + n, n)
+    std.slice.copy_within(mut px, b, b + n, n)
+}
+
+/// How four by four are guessed, after how those above and to the left were.
+@inline(never)
+@overflow(wrap)
+priv fn Bools.way(mut b: Bools, d: [u8], above: u8, left: u8) -> u8 {
+    let p = (above.to_u64() * 10 + left.to_u64()) * 9
+    b.fill(d)
+    if !b.get(LIKELY_WAYS[p]) { return 0 }
+    if !b.get(LIKELY_WAYS[p + 1]) { return 1 }
+    if !b.get(LIKELY_WAYS[p + 2]) { return 2 }
+    if !b.get(LIKELY_WAYS[p + 3]) {
+        if !b.get(LIKELY_WAYS[p + 4]) { return 3 }
+        return if b.get(LIKELY_WAYS[p + 5]) { 5 } else { 4 }
+    }
+    if !b.get(LIKELY_WAYS[p + 6]) { return 6 }
+    if !b.get(LIKELY_WAYS[p + 7]) { return 7 }
+    b.fill(d)
+    if b.get(LIKELY_WAYS[p + 8]) { 9 } else { 8 }
+}

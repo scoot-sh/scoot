@@ -1,0 +1,191 @@
+/// The edges between a VP8 picture's blocks, made smooth. Sixteen places of an edge go at once.
+namespace scootbg.webp
+
+/// How the edges of a block of sixteen by sixteen are smoothed.
+@derive(Copy)
+struct Smooth {
+    /// How far apart the two sides may be, or nothing if none is to be smoothed.
+    most: u8 = 0
+    /// How far apart neighbors on one side may be.
+    near: u8 = 0
+    /// From where on they are so far apart that only those at the edge change.
+    rough: u8 = 0
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn apart(a: simd<u8, 16>, b: simd<u8, 16>) -> simd<u8, 16> { std.simd.u8x16.max(a, b) - std.simd.u8x16.min(a, b) }
+
+/// Whether the two sides are near enough to each other. `v` are the eight around an edge, from the
+/// farthest on one side to the farthest on the other.
+@inline(always)
+priv fn are_near(v: view [simd<u8, 16>; 8], most: u8) -> simd<bool, 16> {
+    let edge = apart(v[3], v[4])
+    std.simd.u8x16.sat_add(std.simd.u8x16.sat_add(edge, edge), halved(apart(v[2], v[5]))) <= std.simd.u8x16.splat(most)
+}
+
+@inline(always)
+priv fn flipped(v: simd<u8, 16>) -> simd<i8, 16> { signed(v ^ std.simd.u8x16.splat(128)) }
+
+@inline(always)
+priv fn back(v: simd<i8, 16>) -> simd<u8, 16> { unsigned(v) ^ std.simd.u8x16.splat(128) }
+
+/// `times` 128ths of each, rounded.
+@inline(always)
+@overflow(wrap)
+priv fn part_by(v: simd<i8, 16>, times: i16) -> simd<i8, 16> {
+    let x = std.simd.i16x16.widen_i8(v) * std.simd.i16x16.splat(times) + std.simd.i16x16.splat(63) >> std.simd.i16x16.splat(7)
+    let t = [0u8; 32]
+    std.simd.i16x16.store(x, mut t, 0)
+    signed(low_bytes(t))
+}
+
+/// Smooths one edge, where it is not one of the picture itself. `outer` is one between blocks of
+/// sixteen, `simple` the way that changes only what is next to it.
+@inline(always)
+@overflow(wrap)
+priv fn smoothed(mut v: [simd<u8, 16>; 8], s: Smooth, outer: bool, simple: bool) -> bool {
+    let near = are_near(v, s.most + (if outer { 4 } else { 0 }))
+    if !simple {
+        let far = std.simd.u8x16.max(std.simd.u8x16.max(std.simd.u8x16.max(apart(v[0], v[1]), apart(v[1], v[2])), std.simd.u8x16.max(apart(v[2], v[3]), apart(v[4], v[5]))),
+            std.simd.u8x16.max(apart(v[5], v[6]), apart(v[6], v[7])))
+        near = near & (far <= std.simd.u8x16.splat(s.near))
+    }
+    if !std.simd.boolx16.any(near) { return false }
+    let none = std.simd.i8x16.splat(0)
+    let (p1, p0, q0, q1) = (flipped(v[2]), flipped(v[3]), flipped(v[4]), flipped(v[5]))
+    let step = std.simd.i8x16.sat_sub(q0, p0)
+    let sides = std.simd.i8x16.sat_sub(p1, q1)
+    let rough = std.simd.u8x16.max(apart(v[2], v[3]), apart(v[4], v[5])) > std.simd.u8x16.splat(s.rough)
+    if !simple && !outer { sides = std.simd.i8x16.select(rough, sides, none) }
+    let w = std.simd.i8x16.select(near, std.simd.i8x16.sat_add(std.simd.i8x16.sat_add(std.simd.i8x16.sat_add(sides, step), step), step), none)
+    let at_edge = if !simple && outer { std.simd.i8x16.select(rough, w, none) } else { w }
+    let three = std.simd.i8x16.splat(3)
+    let a = std.simd.i8x16.sat_add(at_edge, std.simd.i8x16.splat(4)) >> three
+    let b = std.simd.i8x16.sat_add(at_edge, three) >> three
+    q0 = std.simd.i8x16.sat_sub(q0, a)
+    p0 = std.simd.i8x16.sat_add(p0, b)
+    if !simple && !outer {
+        let half = std.simd.i8x16.select(rough, none, a + std.simd.i8x16.splat(1) >> std.simd.i8x16.splat(1))
+        v[2] = back(std.simd.i8x16.sat_add(p1, half))
+        v[5] = back(std.simd.i8x16.sat_sub(q1, half))
+    } else if !simple {
+        let w = std.simd.i8x16.select(rough, none, w)
+        let (x, y, z) = (part_by(w, 27), part_by(w, 18), part_by(w, 9))
+        p0 = std.simd.i8x16.sat_add(p0, x)
+        q0 = std.simd.i8x16.sat_sub(q0, x)
+        v[1] = back(std.simd.i8x16.sat_add(flipped(v[1]), z))
+        v[2] = back(std.simd.i8x16.sat_add(p1, y))
+        v[5] = back(std.simd.i8x16.sat_sub(q1, y))
+        v[6] = back(std.simd.i8x16.sat_sub(flipped(v[6]), z))
+    }
+    v[3] = back(p0)
+    v[4] = back(q0)
+    true
+}
+
+/// One turn of what makes rows of columns.
+@inline(always)
+priv fn woven(v: [simd<u8, 16>; 8]) -> [simd<u8, 16>; 8] {
+    [
+        zip_low(v[0], v[4]), zip_high(v[0], v[4]), zip_low(v[1], v[5]), zip_high(v[1], v[5]),
+        zip_low(v[2], v[6]), zip_high(v[2], v[6]), zip_low(v[3], v[7]), zip_high(v[3], v[7]),
+    ]
+}
+
+/// The edge that runs along above row `at`, sixteen long.
+@inline(always)
+@overflow(wrap)
+priv fn along(mut px: [u8], at: u64, skip: u64, s: Smooth, outer: bool, simple: bool) {
+    let v = [std.simd.u8x16.splat(0); 8]
+    let first = at - skip * 4
+    for i in (if simple { 2u64 } else { 0 })..(if simple { 6 } else { 8 }) { v[i] = std.simd.u8x16.load(px, first + i * skip) }
+    if !smoothed(mut v, s, outer, simple) { return }
+    for i in (if simple { 3u64 } else { 1 })..(if simple { 5 } else { 7 }) { std.simd.u8x16.store(v[i], mut px, first + i * skip) }
+}
+
+/// The edge that runs down to the left of `at`, sixteen rows.
+@inline(always)
+@overflow(wrap)
+priv fn down(mut px: [u8], at: u64, skip: u64, s: Smooth, outer: bool, simple: bool) {
+    let v = [std.simd.u8x16.splat(0); 8]
+    let first = at - 4
+    for i in 0..8u64 { v[i] = both_of(std.bytes.load_u64_le(px, first + i * 2 * skip), std.bytes.load_u64_le(px, first + (i * 2 + 1) * skip)) }
+    v = woven(woven(woven(woven(v))))
+    if !smoothed(mut v, s, outer, simple) { return }
+    v = woven(woven(woven(v)))
+    for i in 0..8u64 {
+        std.bytes.store_u64_le_slice(mut px, first + i * 2 * skip, first_eight(v[i]))
+        std.bytes.store_u64_le_slice(mut px, first + (i * 2 + 1) * skip, last_eight(v[i]))
+    }
+}
+
+/// The same of both colors, eight each.
+@inline(always)
+@overflow(wrap)
+priv fn along_both(mut px: [u8], a: u64, b: u64, skip: u64, s: Smooth, outer: bool) {
+    let v = [std.simd.u8x16.splat(0); 8]
+    for i in 0..8u64 { v[i] = both_of(std.bytes.load_u64_le(px, a - skip * 4 + i * skip), std.bytes.load_u64_le(px, b - skip * 4 + i * skip)) }
+    if !smoothed(mut v, s, outer, false) { return }
+    for i in 1..7u64 {
+        std.bytes.store_u64_le_slice(mut px, a - skip * 4 + i * skip, first_eight(v[i]))
+        std.bytes.store_u64_le_slice(mut px, b - skip * 4 + i * skip, last_eight(v[i]))
+    }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn down_both(mut px: [u8], a: u64, b: u64, skip: u64, s: Smooth, outer: bool) {
+    let v = [std.simd.u8x16.splat(0); 8]
+    for i in 0..4u64 {
+        v[i] = both_of(std.bytes.load_u64_le(px, a - 4 + i * 2 * skip), std.bytes.load_u64_le(px, a - 4 + (i * 2 + 1) * skip))
+        v[i + 4] = both_of(std.bytes.load_u64_le(px, b - 4 + i * 2 * skip), std.bytes.load_u64_le(px, b - 4 + (i * 2 + 1) * skip))
+    }
+    v = woven(woven(woven(woven(v))))
+    if !smoothed(mut v, s, outer, false) { return }
+    v = woven(woven(woven(v)))
+    for i in 0..4u64 {
+        std.bytes.store_u64_le_slice(mut px, a - 4 + i * 2 * skip, first_eight(v[i]))
+        std.bytes.store_u64_le_slice(mut px, a - 4 + (i * 2 + 1) * skip, last_eight(v[i]))
+        std.bytes.store_u64_le_slice(mut px, b - 4 + i * 2 * skip, first_eight(v[i + 4]))
+        std.bytes.store_u64_le_slice(mut px, b - 4 + (i * 2 + 1) * skip, last_eight(v[i + 4]))
+    }
+}
+
+/// Where a block of sixteen by sixteen is, and its two of color.
+@derive(Copy)
+struct Spot { y: u64, skip: u64, a: u64, b: u64, skip_colors: u64 }
+
+/// All edges of one block: that to its left, those within it, that above it.
+@inline(never)
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+fn smooth_block(mut px: [u8], o: Spot, s: Smooth, left: bool, above: bool, within: bool) {
+    if left {
+        down(mut px, o.y, o.skip, s, true, false)
+        down_both(mut px, o.a, o.b, o.skip_colors, s, true)
+    }
+    if within {
+        for i in 1..4u64 { down(mut px, o.y + i * 4, o.skip, s, false, false) }
+        down_both(mut px, o.a + 4, o.b + 4, o.skip_colors, s, false)
+    }
+    if above {
+        along(mut px, o.y, o.skip, s, true, false)
+        along_both(mut px, o.a, o.b, o.skip_colors, s, true)
+    }
+    if within {
+        for i in 1..4u64 { along(mut px, o.y + i * 4 * o.skip, o.skip, s, false, false) }
+        along_both(mut px, o.a + 4 * o.skip_colors, o.b + 4 * o.skip_colors, o.skip_colors, s, false)
+    }
+}
+
+/// The same the simple way, which leaves the colors as they are.
+@inline(never)
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+fn smooth_block_simply(mut px: [u8], o: Spot, s: Smooth, left: bool, above: bool, within: bool) {
+    if left { down(mut px, o.y, o.skip, s, true, true) }
+    if within { for i in 1..4u64 { down(mut px, o.y + i * 4, o.skip, s, false, true) } }
+    if above { along(mut px, o.y, o.skip, s, true, true) }
+    if within { for i in 1..4u64 { along(mut px, o.y + i * 4 * o.skip, o.skip, s, false, true) } }
+}
