@@ -70,7 +70,7 @@ shot so they stay consistent. Inside the dev shell (it provides foot,
 busctl and dbus-daemon):
 
 ```sh
-devenv shell -- cargo build -p scoot -p scoot-look -p scootbg -p scootbar -p scootnotify
+nix build .#scoot-blood-all   # result/bin, which the script takes
 for look in afterglow linen; do
   SYMBOLS_FONT=/path/to/SymbolsNerdFont-Regular.ttf devenv shell -- sh scripts/look-preview-shot.sh "$look" /tmp/shots
 done

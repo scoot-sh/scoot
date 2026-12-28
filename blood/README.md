@@ -23,12 +23,12 @@ comes with it. That belongs to one version of Blood, so it is not copied here;
 `sh .claude/skills/find-blood-skill/find-skill` says where it is. Agents start from
 the skill `find-blood-skill`.
 
-`nix develop .#blood` has the compiler, on Linux and macOS. `scripts/update-blood`
+`nix develop` has the compiler, on Linux and macOS. `scripts/update-blood`
 moves the repository to the newest release: it writes the pin, locks the
 packages again and checks the code, which takes under a minute. Then run the tests
 on Linux. On a Mac scoot is its client alone (`PACKAGE.md`, "On a Mac"), and `scripts/blood-test` runs the tests of that.
 
-The shells `.#blood` and `.#blood-ci` (Linux, smaller) also set what tests need: `TMPDIR=/tmp`,
+That shell and `.#blood-ci` (Linux, smaller) also set what tests need: `TMPDIR=/tmp`,
 since a socket's path has 107 bytes at most, and `SCOOT_TEST_FONTS`, a folder with the fonts they
 draw with. A test without its font fails and names that variable; `bench/fonts.sh` does the same for scripts.
 

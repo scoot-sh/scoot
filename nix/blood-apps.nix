@@ -426,9 +426,6 @@ let
     all.${output}
     // {
       pname = binaryOf output;
-      # The modules' `features` choose what Rust's programs are built with.
-      # Here all is built in, so they take this one for any list.
-      hasEveryFeature = true;
       meta = all.meta // {
         inherit (p) description;
         mainProgram = binaryOf output;
@@ -472,6 +469,5 @@ in
     # `nix develop` makes a folder of its own that is too long for some.
     shellHook = "export TMPDIR=/tmp";
   };
-  # Under the names of the Rust packages, whose place each can take.
   packages = lib.mapAttrs' (output: p: lib.nameValuePair (binaryOf output) (one output p)) programs;
 }

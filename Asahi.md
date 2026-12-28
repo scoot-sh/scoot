@@ -45,13 +45,12 @@ Nothing here can strand you out of your own desktop:
 ```sh
 git clone https://github.com/scoot-sh/scoot && cd scoot
 nix build                      # -> ./result/bin/scoot
-nix build .#scoot-gpu          # -> ./result-scoot-gpu/bin/scoot, with the gpu-scanout tier (Test 4)
 mkdir -p /tmp/fx
 ```
 
-Without Nix you need a Rust toolchain plus the compositor's system
-dependencies (libseat, libinput, libxkbcommon, pixman, udev and friends);
-`nix develop` provides them.
+The answers below were measured with the scoot written in Rust, some on builds
+that no longer exist by name (`scoot-gpu`, the `gpu-scanout` tier): the GPU tier is
+in every build now. Read `result-scoot-gpu` as `result`.
 
 ---
 
@@ -1057,9 +1056,8 @@ while fullscreen mpv stays direct on the primary with the pointer visible:
 **The question.** With scoot's drawn cursor in a `LINEAR` dma-buf
 (`render/cursor_plane.rs`), does `apple,dcp` take it on an overlay plane,
 and does a fullscreen window under a visible pointer then go direct?
-Compare a build before and after the change, `cargo build --release
---locked -p scoot --features gpu-scanout`, each in its own
-`CARGO_TARGET_DIR`, with `cursor_hide_after_ms` unset.
+Compare a build before and after the change, `scripts/blood-build scoot`, each into a
+folder of its own, with `cursor_hide_after_ms` unset.
 
 **Method.** `scoot --tty --renderer gles`, `mpv --fs --cursor-autohide=no
 --vo=gpu --gpu-context=wayland --hwdec=no --loop` on a 1080p30 clip. One

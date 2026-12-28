@@ -5,7 +5,7 @@ native scoot running real apps on one shipped look. Re-run it every
 release, and after a look changes.
 
 ```sh
-cargo build --release -p scoot -p scoot-look -p scootbg -p scootbar -p scootnotify -p scootlaunch -p scootlock
+nix build .#scoot-blood-all
 scripts/promo-shots.sh stills afterglow ~/promo   # PNGs at three sizes
 scripts/promo-shots.sh clips  afterglow ~/promo   # MP4, GIF and WebP, and the tour
 scripts/promo-shots.sh all    linen     ~/promo   # both
@@ -36,7 +36,7 @@ set (`OUT/LOOK/latest` once the run is done):
 | Name | Shows |
 | --- | --- |
 | `hero` | fastfetch alone on a workspace, with a scoot wordmark for a logo, or on NixOS the NixOS logo and OS line |
-| `duo` | Helix on `crates/scoot-core/src/layout.rs` beside btop |
+| `duo` | Helix on `blood/scoot-core/layout.blood` beside btop |
 | `trio` | lazygit (a third), yazi (a half) and `git log --graph` (a third): wider than the screen, so the history runs off the right edge |
 | `launcher` | scootlaunch searching `he` over the duo |
 | `notification` | three scootnotify cards over the duo |
@@ -63,19 +63,17 @@ to end with hard cuts, silent, about 25 seconds. A clip that was not made
 says so. To re-make the tour from clips already recorded, without a new
 session, see [Re-running](#re-running).
 
-Use release builds. While a lock starts, scoot shows black until
-scootlock's first frame is up, so nothing of the desktop shows. A
-release scootlock is up within one captured frame (0.07 s at the
-capture's 20 frames per second). A debug one takes about 0.4 s, a black
-gap the lock clip and the tour show. The script picks the release
-binaries when all seven are built, warns when it falls back to debug, and
-warns when a debug binary is newer than its release one.
+Use the programs as they ship. While a lock starts, scoot shows black until
+scootlock's first frame is up, so nothing of the desktop shows. That is up
+within one captured frame (0.07 s at the capture's 20 frames per second); a build
+of `scripts/blood-build --quick` takes longer, a black gap the lock clip and the
+tour show.
 
 Each session's logs go in a `logs/` directory beside its output (`SET/1080p/logs/`, `SET/clips/logs/`).
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `BIN` | `release/` under `$CARGO_TARGET_DIR` (else `target/`) if all seven binaries are there, else `debug/` | where the scoot binaries are |
+| `BIN` | `result/bin` | where the scoot binaries are |
 | `SIZES` | `4k 1080p ultrawide` | the sizes `stills` shoots |
 | `CLIP_SIZE` | `1080p` | the size `clips` records at |
 | `NIXPKGS` | the `flake.nix` rev, as a shallow `git+https` ref | where the apps come from |
@@ -167,7 +165,7 @@ Each set holds a `run.json` saying what it was made from: the look, where
 it came from (`shipped` or `path`) and a sha256 over its files, sha256s of
 the `--config` and `--bar` files, the commit the apps show, whether the
 checkout had uncommitted changes, the mode, `--only`, the sizes and whether
-the binaries were release or debug builds. It names no path on your
+the binaries were release or debug builds (from the Nix store, or quick ones). It names no path on your
 machine. A `--stitch` set's `run.json` lists the clips it joined.
 
 ### What changes from run to run

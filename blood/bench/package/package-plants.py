@@ -2,7 +2,7 @@
 """package-plants.py: puts one bug at a time into a copy of what packages and
 checks the programs in Blood, and asks the named test to notice it.
 
-usage: package-plants.py [NAME..]     needs Python 3.11, git, cargo and nix; any folder
+usage: package-plants.py [NAME..]     needs Python 3.11, git and nix; any folder
        package-plants.py --check      only sees that each bug still has its place
 """
 import os
@@ -30,16 +30,14 @@ PLANTS = [
      "bloodtest.rules) ;;", FILTERS),
     ("the compiler's pin does not run blood", CI, "nix/blood.nix | nix/blood-apps.nix |", "nix/blood-apps.nix |", FILTER_TESTS),
     ("blood's documents run the job", CI, "                *.md | docs/* | dev/*) ;;\n", "", FILTER_TESTS),
-    ("a blood change runs the compositor's jobs too", CI, "bloodtest.rules)\n                  blood=true",
-     "bloodtest.rules)\n                  scoot=true\n                  blood=true", FILTER_TESTS),
-    ("ci-ok does not wait for blood", CI, "      - portal\n      - blood\n", "      - portal\n", RULES),
+    ("a blood change runs the lab's jobs too", CI, "bloodtest.rules)\n                  blood=true",
+     "bloodtest.rules)\n                  docs_site=true\n                  blood=true", FILTER_TESTS),
+    ("ci-ok does not wait for blood", CI, "      - lab-gl\n      - blood\n", "      - lab-gl\n", RULES),
     ("the job always runs", CI, "    if: ${{ !cancelled() && needs.changes.outputs.blood != 'false' }}\n    strategy:\n", "    strategy:\n", RULES),
-    ("an unknown path leaves blood out", CI, "                  promo=true\n                  blood=true\n",
-     "                  promo=true\n", FILTER_TESTS),
+    ("an unknown path leaves blood out", CI, "                  nix_flake=true\n                  blood=true\n                  blood_ship=true ;;\n              esac",
+     "                  nix_flake=true\n                  blood_ship=true ;;\n              esac", FILTER_TESTS),
     ("the gate is not handed on", CI, '            echo "blood=$blood"\n', "", FILTER_TESTS),
     ("a push to main always runs blood", CI, 'elif [ "$EVENT" = push ] &&', "elif false &&", FILTER_TESTS),
-    ("a push to main leaves Rust's jobs out", CI, 'if [ "$EVENT" != push ]; then\n            scoot=false',
-     "if true; then\n            scoot=false", FILTER_TESTS),
     ("what greetd starts is packed and not tried", CI, "packaging/scootgreet/*)\n                  blood_ship=true ;;",
      "packaging/scootgreet/*) ;;", FILTERS),
     ("a protocol nobody credits", "NOTICE", "blood/scoot-protocols/xml/ holds", "blood/scoot-protocols/ holds", RULES),
@@ -62,14 +60,9 @@ PLANTS = [
     ("the merge queue does not fail on an old list", "blood/bench/package/package.sh", 'FAILED) wrong "$line" ;;', 'FAILED) echo "$line" ;;', ORDER),
     ("a release is built with a list however old", "nix/blood-distro.nix", 'compile "--held"', 'compile "--told"', ORDER),
     ("nobody is warned half way", "blood/link.sh", "$((much * 200))", "$((much * 100))", ORDER),
-    # The switch in the modules.
+    # What is left of the switch, and the modules.
     ("off by default", "nix/modules/blood.nix", "default = true;", "default = false;", SWITCH),
-    ("the switch does nothing", "flake.nix", "if config.programs.scoot.blood.enable or true then", "if true then", SWITCH),
-    ("scoot itself stays Blood's with the switch off", "flake.nix",
-     " // nixpkgs.lib.optionalAttrs (built ? scoot-rust) { default = built.scoot-rust; }", "", SWITCH),
-    ("nix run starts Rust's scoot", "flake.nix", "default = blood.scoot;", "default = scoot;", SWITCH),
-    ("off, and nobody is told", "nix/modules/blood.nix", "lib.optional (!config.programs.scoot.blood.enable)", "lib.optional false", SWITCH),
-    ("a name of one of Rust's gives Rust", "flake.nix", "          scootbar-rust = scootbar;", "          scootbar-rust = scootbar;\n          inherit scootbar;", SWITCH),
+    ("off is taken without a word", "nix/modules/blood.nix", "assertion = config.programs.scoot.blood.enable;", "assertion = true;", SWITCH),
     ("a Mac cannot render looks", "nix/blood-apps.nix", '      optOnMac = "s";\n      description = "The look', '      description = "The look', SWITCH),
     ("home-manager overrules a package set by hand", "flake.nix",
      "mkDefault (built.default or null);\n              # The look catalog's render binary",

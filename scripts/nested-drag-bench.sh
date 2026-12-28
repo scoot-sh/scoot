@@ -31,7 +31,7 @@
 # under pixman both counts read 0 and only the CPU figures apply.
 set -euo pipefail
 
-SCOOT=${SCOOT:-${CARGO_TARGET_DIR:-target}/debug/scoot}
+SCOOT=${SCOOT:-result/bin/scoot}
 RENDERER=${RENDERER:-gpu}
 STEPS=${STEPS:-120}
 PACE=${PACE:-0.03}

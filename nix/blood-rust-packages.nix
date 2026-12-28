@@ -72,7 +72,6 @@ stdenvNoCC.mkDerivation {
         ../resources/scoot-portals.conf
         ../resources/systemd/user
         ../resources/scootgreet
-        ../scripts/sync-packaging-versions
         ../scripts/workspace-version
         ../VERSION
         ../LICENSE
@@ -129,7 +128,8 @@ stdenvNoCC.mkDerivation {
       mkdir -p $own $out/$1
       cp -r . $tree
       echo $2 >$tree/VERSION
-      python3 $tree/scripts/sync-packaging-versions --root $tree --date "Thu Dec 31 2099" >/dev/null
+      sed -i "s/^pkgver=.*/pkgver=$2/" $tree/packaging/arch/*/PKGBUILD
+      sed -i "s/^\(Version: *\).*/\1$2/" $tree/packaging/rpm/*.spec
 
       sh $tree/packaging/deb/build-deb.sh --source $tree --out $own/deb >$own/deb.log 2>&1 || { cat $own/deb.log; exit 1; }
       cp $own/deb/*.deb $out/$1/

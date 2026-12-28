@@ -1,5 +1,5 @@
 # The part of `programs.scoot-globalshortcuts-portal` that home-manager
-# and NixOS share: the options and the package with its Cargo features.
+# and NixOS share: the options and the package.
 # `scoot-globalshortcuts-portal-home.nix` and
 # `scoot-globalshortcuts-portal-nixos.nix` import it and add only what
 # their side has (the unit, the D-Bus activation file, the `.portal`
@@ -31,25 +31,16 @@ in
       defaultText = lib.literalExpression "pkgs.scoot-globalshortcuts-portal or null";
       example = lib.literalExpression "inputs.scoot.packages.\${pkgs.stdenv.hostPlatform.system}.scoot-globalshortcuts-portal";
       description = ''
-        The portal backend package. Its Cargo features are `features`, below;
-        a `package` you build yourself is used as given when `features`
-        is null.
+        The portal backend package.
       '';
     };
 
-    # The modules are Cargo features (none today: the backend is one
-    # build -- see nix/scoot-globalshortcuts-portal.nix). Null builds
-    # what `package` is; a list is exactly the features that build has.
+    # Up to 0.10 the Rust backend was built with these. Everything is built in now.
     features = lib.mkOption {
       type = lib.types.nullOr (lib.types.listOf lib.types.str);
       default = null;
-      example = [ ];
-      description = ''
-        The features to build the backend with, as Cargo features:
-        exactly the ones listed. Null keeps `package` as it is (its
-        default features). Needs a `package` that takes those overrides,
-        as the flake's does.
-      '';
+      visible = false;
+      description = "Does nothing: every module is built in.";
     };
 
     # Run the backend as a systemd user service. On to run it
@@ -74,23 +65,22 @@ in
       type = lib.types.nullOr lib.types.package;
       readOnly = true;
       internal = true;
-      description = "`package` with `features` applied.";
+      description = "The same as `package`.";
     };
   };
 
   config = lib.mkMerge [
     {
       programs.scoot-globalshortcuts-portal = {
-        finalPackage =
-          if cfg.package == null || cfg.features == null || cfg.package.hasEveryFeature or false then
-            cfg.package
-          else
-            cfg.package.override {
-              buildNoDefaultFeatures = true;
-              buildFeatures = cfg.features;
-            };
+        finalPackage = cfg.package;
       };
     }
+
+    (lib.mkIf (cfg.enable && cfg.features != null) {
+      warnings = [
+        "programs.scoot-globalshortcuts-portal.features does nothing: every module of scoot-globalshortcuts-portal is built in. Remove the setting."
+      ];
+    })
 
     (lib.mkIf cfg.enable {
       assertions = [
@@ -101,19 +91,6 @@ in
             (inputs.scoot.overlays.default), import the flake's module
             (inputs.scoot.homeModules.scoot-globalshortcuts-portal / nixosModules.scoot-globalshortcuts-portal) or set
             the option, so the service has a backend to run.
-          '';
-        }
-        {
-          assertion =
-            cfg.features == null
-            || cfg.package == null
-            || cfg.package ? override
-            || cfg.package.hasEveryFeature or false;
-          message = ''
-            programs.scoot-globalshortcuts-portal.features needs a package with `.override`
-            (the flake's `scoot-globalshortcuts-portal`, which takes buildFeatures); the given
-            package has none. Leave features null, or build the package
-            with the features you want.
           '';
         }
       ];

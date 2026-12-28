@@ -4,7 +4,7 @@
 # works from this repo. Idempotent: rerunning skips whatever is already there.
 #
 #   scripts/devenv-bootstrap.sh
-#   devenv shell -- cargo build --workspace
+#   devenv shell -- scripts/blood-build
 #
 # Single-user Nix, no daemon: containers rarely run an init system, and a
 # disposable box gains nothing from a multi-user install. Running as root

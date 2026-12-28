@@ -2,7 +2,7 @@
 
 scoot: ``scoot --headless --width W --height H --outputs N``.
 sway: wlroots' headless backend with the pixman renderer and N outputs,
-each given the mode, as ``crates/scootbg/tests/common`` starts it.
+each given the mode.
 
 Both run with ``WAYLAND_DEBUG=server`` and their stderr in ``trace.log``
 (see ``commits.py``). Each session has its own short scratch directory as

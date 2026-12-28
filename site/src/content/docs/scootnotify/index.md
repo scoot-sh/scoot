@@ -148,7 +148,7 @@ Stylix reaches the cards only as the `stylix` look.
 |---|---|---|---|
 | `programs.scootnotify.enable` | bool, `false` (`true` with the profile) | `true` | rebuild or switch |
 | `programs.scootnotify.package` | package or null, the flake's build | `inputs.scoot.packages.${pkgs.stdenv.hostPlatform.system}.scootnotify` | rebuild or switch |
-| `programs.scootnotify.features` | list of strings or null, `null` | `[ ]` | rebuild or switch |
+| `programs.scootnotify.features` | list of strings or null, `null` | none: everything is built in, so a list does nothing and warns | |
 | `programs.scootnotify.settings` | TOML table, `{ }` | `{ max_visible = 5; dnd_allows_critical = false; }` | in place (`msg reload`; never a restart) |
 | `programs.scootnotify.systemd.enable` | bool, `true` | `false` to start `scootnotify daemon` some other way | rebuild or switch |
 

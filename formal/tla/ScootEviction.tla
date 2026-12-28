@@ -1,5 +1,5 @@
 ---------------- MODULE ScootEviction ----------------
-\* The output eviction/restore protocol in crates/scoot-core/src/world:
+\* The output eviction/restore protocol in blood/scoot-core/reconnect.blood:
 \* `World::evict_output` -> `World::remove_output` (events.rs) and
 \* `World::restore_output` (reconnect.rs), abstracted.
 \*
@@ -85,7 +85,7 @@ vars == <<up, ws, active, stash, pin, open, op, returned, yanked,
           beforeOut, targetWasFresh, lastRec, lastTarget>>
 
 \* ---------------------------------------------------------------------------
-\* Sequence/workspace helpers. Indices are 0-based, like the Rust code:
+\* Sequence/workspace helpers. Indices are 0-based, like the code:
 \* `WsAt(s,i)` is `s.workspaces[i]`.
 \* ---------------------------------------------------------------------------
 

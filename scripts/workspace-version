@@ -3,12 +3,10 @@
 
     scripts/workspace-version [--root DIR]            # 0.2.0
     scripts/workspace-version --rolling [--root DIR]  # 0.3
-    scripts/workspace-version --check [--root DIR]    # the Rust manifests agree
 
 The version is the one line of the root `VERSION` (docs/versioning.md), and one
-`vX.Y.Z` tag releases every program. Cargo cannot read that file, so the root
-`Cargo.toml` repeats it in `[workspace.package] version`, which every crate
-inherits. A commit from before `VERSION` has it only there, and is read so.
+`vX.Y.Z` tag releases every program. A commit from before `VERSION` has it in
+`[workspace.package] version` of its `Cargo.toml`, and is read so.
 
 `--rolling` prints the `MAJOR.MINOR` prefix of main's rolling versions:
 the workspace major, and the workspace minor plus one. FlakeHub's rolling
@@ -17,10 +15,6 @@ releases (`nix-build.yml`, `rolling-major`/`rolling-minor`) append
 of main always sorts above every `vX.Y.*` release cut from the same
 workspace version (workspace 0.2.x gives `0.3.<count>`), and above the
 `0.1.<count>` rolling versions published before this scheme.
-
-`--check` refuses (exit 1) a `Cargo.toml` with another version, and any crate
-under `crates/` whose manifest sets its own `version` instead of
-`version.workspace = true`. Without them there is nothing to refuse.
 
 Stdlib only; tests in `scripts/test_release_resolve.py`.
 """
@@ -40,7 +34,7 @@ def section(text, name):
     return m.group(1) if m else None
 
 
-VERSION = re.compile(r'(?m)^(version\s*=\s*")([^"]+)("\s*(?:#.*)?)$')
+VERSION = re.compile(r'(?m)^version\s*=\s*"([^"]+)"\s*(?:#.*)?$')
 
 
 def workspace_version(root):
@@ -65,14 +59,7 @@ def version_in(text):
     m = VERSION.search(body)
     if not m:
         raise ValueError("[workspace.package] sets no version")
-    return numbered(m.group(2))
-
-
-def with_version(text, version):
-    """The manifest's text with another version."""
-    version_in(text)
-    body = section(text, "workspace.package")
-    return text.replace(body, VERSION.sub(lambda m: m[1] + version + m[3], body, count=1), 1)
+    return numbered(m.group(1))
 
 
 def rolling_prefix(version):
@@ -81,46 +68,19 @@ def rolling_prefix(version):
     return f"{major}.{minor + 1}"
 
 
-def disagreeing(root):
-    """The Rust manifests that do not carry the tree's version."""
-    bad = []
-    manifest = Path(root) / "Cargo.toml"
-    if manifest.exists() and version_in(manifest.read_text()) != workspace_version(root):
-        bad.append("Cargo.toml")
-    for manifest in sorted((Path(root) / "crates").glob("*/Cargo.toml")):
-        body = section(manifest.read_text(), "package") or ""
-        if not re.search(r"(?m)^version\.workspace\s*=\s*true\s*(?:#.*)?$", body):
-            bad.append(str(manifest.relative_to(root)))
-    return bad
-
-
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--root", default=str(ROOT),
                     help="repo root (default: the checkout holding this script)")
-    mode = ap.add_mutually_exclusive_group()
-    mode.add_argument("--rolling", action="store_true",
-                      help="print the MAJOR.MINOR prefix of main's rolling versions")
-    mode.add_argument("--check", action="store_true",
-                      help="fail when a Rust manifest has another version")
+    ap.add_argument("--rolling", action="store_true",
+                    help="print the MAJOR.MINOR prefix of main's rolling versions")
     a = ap.parse_args(argv)
     try:
         version = workspace_version(a.root)
-        bad = disagreeing(a.root) if a.check else []
     except (OSError, ValueError) as e:
         print(f"workspace-version: {e}", file=sys.stderr)
         return 1
-    if a.check:
-        if bad:
-            print(f"workspace-version: these do not carry VERSION's {version} "
-                  "(a crate says `version.workspace = true`; docs/versioning.md): "
-                  + ", ".join(bad), file=sys.stderr)
-            return 1
-        print(f"ok: {version} everywhere")
-    elif a.rolling:
-        print(rolling_prefix(version))
-    else:
-        print(version)
+    print(rolling_prefix(version) if a.rolling else version)
     return 0
 
 

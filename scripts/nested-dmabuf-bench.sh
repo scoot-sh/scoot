@@ -40,7 +40,7 @@
 # SCOOT; use one host binary for both runs.
 set -euo pipefail
 
-SCOOT=${SCOOT:-${CARGO_TARGET_DIR:-target}/debug/scoot}
+SCOOT=${SCOOT:-result/bin/scoot}
 HOST_SCOOT=${HOST_SCOOT:-$SCOOT}
 PREFIX=${PREFIX:-/tmp/ndb}
 W=${W:-1024}

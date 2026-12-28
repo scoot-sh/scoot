@@ -12,10 +12,9 @@ description: "Bar symptoms and their fixes — placement, fonts, modules, the da
   `--font` a path, or the first well-known file found; with neither it
   refuses, saying how to give one. A bar with no modules needs none.
   See [Fonts](./configure.md#fonts).
-- *Bar won't start: unknown module / unknown key.* A module id the
-  build doesn't carry (a `features` list without it) is a usage error
-  naming it; a config table for an unbuilt `button`/`push`/`exec` is
-  refused the same way. Rebuild with the feature or drop the table.
+- *Bar won't start: unknown module / unknown key.* A module id that does not
+  exist is a usage error naming it. Check its spelling against
+  [Modules](./modules.md).
 - *Config change did nothing.* Flags win over the file, at start-up
   and on reload — a flag you forgot still overrides the file's value.
   `scootbar msg reload` re-reads the file; the NixOS/Nix unit restarts

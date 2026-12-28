@@ -29,7 +29,7 @@
       nixos = mkNixos { };
 
       # Instance b: ssh on 2223, a bigger disk (the first one fills up under
-      # two cargo target trees), its own state directory (run-vm.sh).
+      # two stores of builds), its own state directory (run-vm.sh).
       nixosB = mkNixos (
         { lib, ... }:
         {

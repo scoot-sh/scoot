@@ -1,6 +1,6 @@
 # The part of `programs.scootlaunch` that home-manager and NixOS share:
-# the options, the rendered `launch.toml` and the package with its Cargo
-# features. `scootlaunch-home.nix` and `scootlaunch-nixos.nix` import it
+# the options, the rendered `launch.toml` and the package.
+# `scootlaunch-home.nix` and `scootlaunch-nixos.nix` import it
 # and add only what their side has (where the file goes). Written for
 # site/src/content/docs/scootlaunch/index.md ("Overview").
 #
@@ -69,32 +69,20 @@ in
       defaultText = lib.literalExpression "pkgs.scootlaunch or null";
       example = lib.literalExpression "inputs.scoot.packages.\${pkgs.stdenv.hostPlatform.system}.scootlaunch";
       description = ''
-        The scootlaunch package. Its Cargo features are `features`, below;
-        a `package` you build yourself is used as given when `features`
-        is null.
+        The scootlaunch package.
       '';
     };
 
-    # The modules are Cargo features (`svg` on by default;
-    # site/src/content/docs/scootlaunch/index.md). Null builds what
-    # `package` is; a list is exactly the features that build has, so
-    # `[ ]` is a launcher that draws a letter tile for SVG-only icons.
+    # Up to 0.10 the Rust launcher was built with these. Everything is built in now.
     features = lib.mkOption {
       type = lib.types.nullOr (lib.types.listOf lib.types.str);
       default = null;
-      example = [ "svg" ];
-      description = ''
-        The features to build the launcher with, as Cargo features:
-        exactly the ones listed (`scootlaunch.override {
-        buildNoDefaultFeatures = true; buildFeatures = features; }`), so
-        an empty list is a build without SVG icons. Null keeps `package`
-        as it is (its default features). Needs a `package` that takes
-        those overrides, as the flake's does.
-      '';
+      visible = false;
+      description = "Does nothing: every module is built in.";
     };
 
     # Free-form: a new option never needs a module change first, and the
-    # file's schema is the launcher's own (`crates/scootlaunch` refuses
+    # file's schema is the launcher's own (it refuses
     # an unknown key by name, and the check in this flake runs the real
     # binary over the rendered file).
     settings = lib.mkOption {
@@ -117,7 +105,7 @@ in
       type = lib.types.nullOr lib.types.package;
       readOnly = true;
       internal = true;
-      description = "`package` with `features` applied.";
+      description = "The same as `package`.";
     };
     configFile = lib.mkOption {
       type = lib.types.package;
@@ -130,17 +118,16 @@ in
   config = lib.mkMerge [
     {
       programs.scootlaunch = {
-        finalPackage =
-          if cfg.package == null || cfg.features == null || cfg.package.hasEveryFeature or false then
-            cfg.package
-          else
-            cfg.package.override {
-              buildNoDefaultFeatures = true;
-              buildFeatures = cfg.features;
-            };
+        finalPackage = cfg.package;
         configFile = tomlFormat.generate "scootlaunch-launch.toml" cfg.settings;
       };
     }
+
+    (lib.mkIf (cfg.enable && cfg.features != null) {
+      warnings = [
+        "programs.scootlaunch.features does nothing: every module of scootlaunch is built in. Remove the setting."
+      ];
+    })
 
     (lib.mkIf cfg.enable {
       assertions = [
@@ -151,19 +138,6 @@ in
             (inputs.scoot.overlays.default), import the flake's module
             (inputs.scoot.homeModules.scootlaunch / nixosModules.scootlaunch) or set
             the option, so the launcher has a binary to run.
-          '';
-        }
-        {
-          assertion =
-            cfg.features == null
-            || cfg.package == null
-            || cfg.package ? override
-            || cfg.package.hasEveryFeature or false;
-          message = ''
-            programs.scootlaunch.features needs a package with `.override`
-            (the flake's `scootlaunch`, which takes buildFeatures); the given
-            package has none. Leave features null, or build the package
-            with the features you want.
           '';
         }
       ];

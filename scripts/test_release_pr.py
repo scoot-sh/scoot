@@ -14,8 +14,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts/release-pr"
-CARGO = '[workspace]\nmembers = ["crates/*"]\n\n[workspace.package]\n# the one version\nversion = "%s"\nedition = "2024"\n\n[workspace.dependencies]\nx = { version = "0.9.0" }\n'
-LOCK = '[[package]]\nname = "scoot"\nversion = "0.9.0"\n\n[[package]]\nname = "x"\nversion = "0.9.0"\nsource = "registry"\n'
 GH = '''#!/usr/bin/env python3
 import json, os, sys
 here = os.environ["GH_HERE"]
@@ -49,10 +47,7 @@ class ReleasePrTest(unittest.TestCase):
         self.repo.mkdir()
         self.git("init", "-q", "-b", "main")
         subprocess.run(["git", "init", "-q", "--bare", str(self.remote)], check=True)
-        shutil.copytree(ROOT / "packaging", self.repo / "packaging")
         self.version("0.9.0")
-        self.put("Cargo.lock", LOCK)
-        self.put("crates/scoot/Cargo.toml", '[package]\nname = "scoot"\nversion.workspace = true\n')
         self.put("CHANGELOG.md", "# Changelog\n\nthe heading `## Unreleased` is for notes\n\n## Unreleased\n\n### A note by hand\n\nSo it is.\n\n## [0.9.0] - 2026-01-01\n\nold\n")
         self.commit("chore: release v0.9.0")
         self.git("tag", "v0.9.0")
@@ -68,7 +63,6 @@ class ReleasePrTest(unittest.TestCase):
 
     def version(self, version):
         self.put("VERSION", version + "\n")
-        self.put("Cargo.toml", CARGO % version)
 
     def commit(self, message, *paths):
         for n, path in enumerate(paths):
@@ -104,23 +98,13 @@ class ReleasePrTest(unittest.TestCase):
         self.assertEqual(self.planned(), (
             "0.9.1", "### scootbar\n\n- fixed: show the clock ([#12](https://github.com/scoot-sh/scoot/pull/12))"))
 
-    def test_only_what_the_released_programs_are_made_of_counts(self):
-        blood = ("blood/scoot/a.blood", "blood/link.sh", "blood/order/scoot.txt", "nix/blood.nix", "nix/blood-apps.nix", "nix/blood-portable-cc.nix", "flake.lock")
-        rust = ("crates/scoot/src/lib.rs", "Cargo.lock", "resources/default-bar.toml")
-        for word, those, others in (("blood", blood, rust), ("rust", rust, blood)):
-            self.put("packaging/release-programs", word + "\n")
-            self.commit("chore: say whose")
-            self.git("tag", "-f", "v0.9.0")
-            for path in (*those, *others):
-                with self.subTest(word=word, path=path):
-                    self.commit("fix(scoot): mend it", path)
-                    self.assertEqual(self.planned()[0], "0.9.1" if path in those else None)
-                    self.git("reset", "-q", "--hard", "HEAD~1")
-
-    def test_whoever_changes_which_programs_are_released_releases(self):
-        self.put("packaging/release-programs", "rust\n")
-        self.commit("fix: release the programs in Rust again")
-        self.assertEqual(self.planned(), ("0.9.1", "### general\n\n- fixed: release the programs in Rust again"))
+    def test_what_the_released_programs_are_made_of_counts(self):
+        for path in ("blood/scoot/a.blood", "blood/link.sh", "blood/order/scoot.txt", "nix/blood.nix", "nix/blood-apps.nix",
+                     "nix/blood-portable-cc.nix", "flake.lock"):
+            with self.subTest(path=path):
+                self.commit("fix(scoot): mend it", path)
+                self.assertEqual(self.planned()[0], "0.9.1")
+                self.git("reset", "-q", "--hard", "HEAD~1")
 
     def test_what_is_in_no_program_is_no_release(self):
         for path in ("blood/bench/good-programs.sh", "blood/PORT.md", "blood/scoot/README.md", "blood/scoot/seat_tests.blood", "blood/licenses/x.txt",
@@ -328,23 +312,14 @@ class ReleasePrTest(unittest.TestCase):
 
     # -- what is written -----------------------------------------------------------
 
-    def test_the_version_the_lock_the_recipes_and_the_changelog_are_written(self):
+    def test_the_version_and_the_changelog_are_written(self):
         self.commit("fix(scoot): mend it", "blood/scoot/a.blood")
         self.tool("propose", "--dry-run")
         self.assertEqual((self.repo / "VERSION").read_text(), "0.9.1\n")
-        self.assertEqual((self.repo / "Cargo.toml").read_text(), CARGO % "0.9.1")
-        self.assertEqual((self.repo / "Cargo.lock").read_text(), LOCK.replace("0.9.0", "0.9.1", 1))
-        self.assertIn("\npkgver=0.9.1\n", (self.repo / "packaging/arch/scoot/PKGBUILD").read_text())
         self.assertRegex((self.repo / "CHANGELOG.md").read_text(), re.escape(
             "is for notes\n\n## Unreleased\n\n## [0.9.1](https://github.com/scoot-sh/scoot/compare/v0.9.0...v0.9.1) - ")
             + r"\d{4}-\d\d-\d\d\n\n### scoot\n\n- fixed: mend it\n\n### A note by hand\n\nSo it is\.\n\n## \[0\.9\.0\]")
         self.assertEqual(self.calls(), [])
-
-    def test_the_fuzz_crates_locks_follow(self):
-        self.put("crates/scoot/fuzz/Cargo.lock", LOCK)
-        self.commit("fix(scoot): mend it", "blood/scoot/a.blood")
-        self.tool("propose", "--dry-run")
-        self.assertEqual((self.repo / "crates/scoot/fuzz/Cargo.lock").read_text(), LOCK.replace("0.9.0", "0.9.1", 1))
 
     def test_a_changed_work_tree_is_refused_and_kept(self):
         self.commit("fix(scoot): mend it", "blood/scoot/a.blood")
@@ -361,14 +336,6 @@ class ReleasePrTest(unittest.TestCase):
         self.assertIn("mend it", notes)
         self.assertIn("A note by hand", notes)
         self.assertNotIn("old", notes)
-
-    def test_it_works_without_any_crate(self):
-        self.git("rm", "-r", "-q", "crates", "Cargo.lock", "Cargo.toml")
-        self.commit("refactor(scoot): without Rust")
-        self.commit("fix(scoot)!: mend it", "blood/scoot/a.blood")
-        self.tool("propose")
-        self.assertEqual(self.git("show", "release-next:VERSION", cwd=self.remote), "0.10.0\n")
-        self.assertEqual(self.git("ls-tree", "--name-only", "release-next", "Cargo.toml", "crates", cwd=self.remote), "")
 
     def test_a_changelog_without_its_heading_is_refused(self):
         self.put("CHANGELOG.md", "# Changelog\n")
@@ -480,13 +447,6 @@ class ReleasePrTest(unittest.TestCase):
     def test_a_push_that_moves_no_version_asks_nothing(self):
         before = self.git("rev-parse", "HEAD").strip()
         self.tool("tag", before, self.commit("fix(scoot): x", "blood/scoot/a.blood"))
-        self.assertEqual(self.calls(), [])
-
-    def test_the_commit_that_brings_the_file_makes_no_version(self):
-        self.git("rm", "-q", "VERSION")
-        before = self.commit("fix(scoot): the version is in Cargo.toml alone")
-        self.put("VERSION", "0.9.0\n")
-        self.tool("tag", before, self.commit("ci: keep the version in a file of its own"))
         self.assertEqual(self.calls(), [])
 
     def test_a_version_from_elsewhere_is_not_tagged(self):

@@ -87,7 +87,7 @@ since nothing runs when the panel is closed.
 |---|---|---|---|
 | `programs.scootlaunch.enable` | bool, `false` (`true` with the profile) | `true` | rebuild or switch |
 | `programs.scootlaunch.package` | package or null, the flake's build | `inputs.scoot.packages.${pkgs.stdenv.hostPlatform.system}.scootlaunch` | rebuild or switch |
-| `programs.scootlaunch.features` | list of strings or null, `null` (default features: SVG icons on) | `[ ]` builds without SVG icons | rebuild or switch |
+| `programs.scootlaunch.features` | list of strings or null, `null` | none: everything is built in, so a list does nothing and warns | |
 | `programs.scootlaunch.settings` | TOML table, `{ }` | `{ width_em = 50; rows = 12; }` | next open (the file is read whole at every open) |
 
 The file lands at `scoot/launch.toml` under `$XDG_CONFIG_HOME`

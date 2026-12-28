@@ -1,5 +1,5 @@
 # `programs.scoot.blood.enable` (nix/modules/blood.nix), as a user of the flake
-# meets it: a `checks` entry that only evaluates, nothing of Blood's is built.
+# meets it, and the names of the packages: a `checks` entry that only evaluates.
 {
   lib,
   pkgs,
@@ -44,15 +44,15 @@ let
       ];
       specialArgs = { inherit pkgs; };
     }).config;
-  # With the option that both of theirs have for warnings.
-  warned =
+  # With the option that both of theirs have for what must hold.
+  told =
     cfg:
     (lib.evalModules {
       modules = [
         homeModule
         {
-          options.warnings = lib.mkOption {
-            type = lib.types.listOf lib.types.str;
+          options.assertions = lib.mkOption {
+            type = lib.types.listOf lib.types.unspecified;
             default = [ ];
           };
           config = {
@@ -81,35 +81,34 @@ let
   same = a: b: a.outPath == b.outPath;
   own = pkgs.hello;
 
-  rust = nixos (greeter // off);
-  blood = nixos greeter;
+  # How often it is refused, however many of the flake's modules are there.
+  refused =
+    config:
+    lib.count (
+      a: !a.assertion && lib.hasInfix "programs.scoot.blood.enable = false" a.message
+    ) config.assertions;
+  full = nixos greeter;
 in
 assert lib.assertMsg (
   (nixos { }).programs.scoot.blood.enable && (home { }).programs.scoot.blood.enable
 ) "the programs in Blood are the default";
-assert lib.assertMsg (same packages.default packages.scoot-blood) "nix run starts Blood's scoot";
+assert lib.assertMsg (same packages.default packages.scoot) "nix run starts scoot";
 assert lib.assertMsg (
-  same rust.programs.scoot.package packages.scoot-rust
-  && same rust.programs.scoot.wallpaper.package packages.scootbg-rust
-  && same rust.programs.scootgreet.package packages.scootgreet-rust
-  && same (home off).programs.scoot.package packages.scoot-rust
-) "with the switch off the programs are Rust's";
-# Once, however many of the flake's modules are there.
+  refused (nixos (greeter // off)) == 1
+  && refused full == 0
+  && refused (told off) == 1
+  && refused (told { }) == 0
+  &&
+    refused (told {
+      blood.enable = true;
+    }) == 0
+) "with the switch off, and only then, NixOS and home-manager refuse";
 assert lib.assertMsg (
-  let
-    told = all: lib.length (lib.filter (lib.hasInfix "programs.scoot.blood.enable = false") all);
-  in
-  told rust.warnings == 1
-  && told blood.warnings == 0
-  && told (warned off).warnings == 1
-  && told (warned { }).warnings == 0
-) "with the switch off, and only then, NixOS and home-manager warn";
-assert lib.assertMsg (
-  same blood.programs.scoot.package packages.scoot
-  && same blood.programs.scoot.wallpaper.package packages.scootbg
-  && same blood.programs.scootgreet.package packages.scootgreet
+  same full.programs.scoot.package packages.scoot
+  && same full.programs.scoot.wallpaper.package packages.scootbg
+  && same full.programs.scootgreet.package packages.scootgreet
   && same (home { }).programs.scoot.package packages.scoot
-) "without a word each program is Blood's";
+) "without a word each program is the flake's";
 assert lib.assertMsg (
   same (nixos { package = own; }).programs.scoot.package own
   && same (home { package = own; }).programs.scoot.package own
@@ -119,15 +118,13 @@ assert lib.assertMsg (
   same darwinPackages.default darwinPackages.scoot
   && same (homeOn darwinPkgs { }).programs.scoot.package darwinPackages.scoot
   && same (homeOn darwinPkgs { }).programs.scoot.lookPackage darwinPackages.scoot-look
-  && same (homeOn darwinPkgs off).programs.scoot.package darwinPackages.scoot-rust
-  && !(same darwinPackages.scoot darwinPackages.scoot-rust)
   &&
     lib.filter (lib.hasSuffix "-blood") (lib.attrNames darwinPackages) == [
       "scoot-blood"
       "scoot-look-blood"
     ]
-) "a Mac has the client in Blood, or in Rust with the switch off";
-# Each app's own module by itself, with the switch and with a list of features.
+) "a Mac has the client and scoot-look";
+# Each app's own module by itself, also with a list of features.
 assert lib.assertMsg (lib.all
   (
     name:
@@ -135,12 +132,7 @@ assert lib.assertMsg (lib.all
       final = cfg: (alone name cfg).programs.${name}.finalPackage;
     in
     same (final { }) packages.${name}
-    && same (final { programs.scoot.blood.enable = false; }) packages."${name}-rust"
     && same (final { programs.${name}.features = [ ]; }) packages.${name}
-    && !(same (final {
-      programs.scoot.blood.enable = false;
-      programs.${name}.features = [ ];
-    }) packages.${name})
   )
   [
     "scootbar"
@@ -148,12 +140,14 @@ assert lib.assertMsg (lib.all
     "scootnotify"
     "scoot-globalshortcuts-portal"
   ]
-) "each app's own module follows the switch and takes features";
-# What the programs were called before still names them.
+) "each app's own module takes the flake's, and a list of features";
+# The names that the programs had in 0.10 still name them, and none is in Rust.
 assert lib.assertMsg (
   let
     old = lib.filter (lib.hasSuffix "-blood") (lib.attrNames packages);
   in
-  lib.length old == 9 && lib.all (n: same packages.${n} packages.${lib.removeSuffix "-blood" n}) old
+  !(lib.any (lib.hasSuffix "-rust") (lib.attrNames packages))
+  && lib.length old == 9
+  && lib.all (n: same packages.${n} packages.${lib.removeSuffix "-blood" n}) old
 ) "each name that ends in -blood is the program without it";
 runCommand "scoot-blood-switch" { } "touch $out"

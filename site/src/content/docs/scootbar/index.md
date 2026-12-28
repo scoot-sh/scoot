@@ -32,7 +32,6 @@ compositor's. Importing one changes nothing about the other:
 imports = [ inputs.scoot.homeModules.scootbar ];   # skip if the Install flake already loads it
 programs.scootbar = {
   enable = true;
-  features = [ "clock" "workspaces" ];   # optional: build with exactly these modules
   settings = {                           # bar.toml, any key
     left = [ "workspaces" ];
     center = [ "clock" ];
@@ -46,7 +45,7 @@ programs.scootbar = {
 |---|---|---|---|---|
 | `enable` | bool | `false` | — | Installs the bar, writes its config and (unless `systemd.enable` is off) runs it. |
 | `package` | package or null | the flake's `scootbar` | — | The bar. Null with `enable` is refused, by name. |
-| `features` | list or null | `null` (defaults) | rebuild | For the bar in [Rust](../../reference/nix/#blood-or-rust) only: the modules it is built with, **exactly** the ones listed. The flake's `scootbar` has every module, so a list changes nothing there. |
+| `features` | list or null | `null` | rebuild | From before 0.10, when a bar could be built with fewer modules. Every module is built in now: a list does nothing and warns. |
 | `settings` | attrset | `{ }` | restart (unit) / `scootbar msg reload` by hand | Free-form: rendered as TOML to the bar's config, so a new option never needs a module change first. |
 | `systemd.enable` | bool | `true` | — | The user service. Off: start `scootbar daemon` from your compositor's autostart instead (one route per program — both starts two daemons, and the second refuses). |
 
@@ -70,20 +69,6 @@ The Nix units restart it two seconds later, retrying until the compositor
 is back. `scootbar msg kill` and a plain stop stay stopped. Without the
 unit nothing restarts it: scoot does not supervise its clients.
 
-Modules are Cargo features, reachable through `.override`; so is
-`icon-image`, the PNG decoder. Each block is one alternative:
-
-```nix title="home.nix"
-programs.scootbar.package = inputs.scoot.packages.${pkgs.stdenv.hostPlatform.system}.scootbar.override { buildNoDefaultFeatures = true; };
-```
-
-```nix title="home.nix"
-programs.scootbar.package = inputs.scoot.packages.${pkgs.stdenv.hostPlatform.system}.scootbar.override { buildFeatures = [ "icon-image" ]; };
-```
-
-A bar built without a module refuses its table in the config as an
-unknown key, and names it.
-
 ## Drive it
 
 ```sh
@@ -99,6 +84,6 @@ Every module answers the pointer: clicks, scrolls and hover run a
 module action, a command, or a request to scoot that the config binds.
 A module can open a popup under itself (the volume slider, the network
 list) and shows a tooltip after a hover delay. The config can also define
-its own `button`, `push`, and `exec` modules, with no Rust.
+its own `button`, `push`, and `exec` modules.
 
 Next: [Configure](./configure.md) for layout and looks, [Modules](./modules.md) for the full set, [CLI reference](./cli.md) for flags and the agent interface.

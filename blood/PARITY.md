@@ -19,7 +19,7 @@ taken from the notes beside this file. Four ways, each with its own weakness:
 ## Missing or otherwise
 
 **A** is felt by the person at the screen or can stop a session, **B** by few or by programs, **C** hardly.
-S is up to a hundred lines, M more. The places are under `crates/` and `blood/`.
+S is up to a hundred lines, M more. The places are under `crates/` (at the tag `rust-final`) and `blood/`.
 
 ### A
 

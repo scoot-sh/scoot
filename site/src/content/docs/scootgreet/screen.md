@@ -89,11 +89,12 @@ way back in that does not go through greetd:
 
 You need greetd with its `agreety`, and cage.
 
-1. Build scootgreet and install it:
+1. Take the binary out of the [package](../reference/packaging.md) for your
+   distribution (the whole package does all of this for you, see
+   [From a package](#from-a-package)) and install it:
 
    ```sh
-   cargo build --release -p scootgreet
-   sudo install -m 755 target/release/scootgreet /usr/local/bin/
+   sudo install -m 755 usr/bin/scootgreet /usr/local/bin/
    ```
 
 2. Both scripts in `resources/scootgreet` start with lines such as

@@ -8,7 +8,7 @@ keep editing code on the Mac.
 ```
 vm/
   flake.nix           nixosConfigurations.scoot-vm + the Mac-native launcher
-  configuration.nix   the guest: qemu-vm settings, wayland/DRM stack, rust, dev user
+  configuration.nix   the guest: qemu-vm settings, wayland/DRM stack, dev user
   run-vm.sh           where VM state lives and what gets shared in
   linux-builder.sh    one-time: the Linux builder that builds the guest closure
   authorized_keys     dropped into the VM for dev@ and root@
@@ -80,8 +80,7 @@ nix run ./vm#vm-b -- --reset # start from a clean disk
 ssh -p 2223 dev@localhost
 ```
 
-It starts cold (an empty cargo target), so the first build takes a full
-compile. Both VMs can run together; each needs its own `/mnt/scoot` source
+It starts cold (an empty store), so the first build takes a full compile. Both VMs can run together; each needs its own `/mnt/scoot` source
 (`SCOOT_SRC`) only if they must see different trees.
 
 ## Is the stack alive?
@@ -104,8 +103,9 @@ Edit on the Mac, build and run in the VM:
 
 ```sh
 ssh -p 2222 dev@localhost
-cd /mnt/scoot && cargo build           # CARGO_TARGET_DIR is /var/cargo-target,
-                                       # i.e. on the guest disk, not over 9p
+nix develop /mnt/scoot#blood-ci        # the compiler and fonts for blood/
+cp -r /mnt/scoot/blood ~/blood         # build on the guest disk, not over 9p
+cd ~/blood && blood build scoot --release
 ```
 
 Run it from the QEMU window's tty1 or over ssh: an ssh-started `--tty` run
@@ -124,10 +124,6 @@ seat, and `LIBSEAT_BACKEND=logind scoot --tty` over ssh fails with
   active client`.
 - It needs `XDG_RUNTIME_DIR` for the Wayland socket. ssh and tty1's
   autologin provide it; a bare `su dev -c ...` does not.
-
-`cargo build` works without `nix develop`: the
-wayland/libinput/libxkbcommon/gbm/udev/seatd `.pc` files are in the system
-profile and `PKG_CONFIG_PATH` points at it.
 
 ## Changing the guest config
 
@@ -239,12 +235,8 @@ sudo journalctl -u seatd -n 5 --no-pager  # "Removed client N" = seat free now
 Wait for the other run or coordinate; don't "fix" the symptom.
 
 **A change you just made doesn't show up in the binary you just ran.**
-`CARGO_TARGET_DIR` is `/var/cargo-target` for every checkout on this VM, so
-two trees built concurrently share one `debug/scoot`. Check the binary is
-newer than your edit (`ls -l --time-style=full-iso
-/var/cargo-target/debug/scoot`); `scripts/smoke-test.sh` prints each
-binary's path, source and mtime first. Rerun a raced `cargo test` rather
-than debugging it.
+`scripts/smoke-test.sh` prints each binary's path, source and mtime first:
+check that it is the one you built, not the installed one.
 
 **`nix run ./vm` wants to build aarch64-linux paths and fails.** The builder is
 not running or the daemon cannot reach it: `./vm/linux-builder.sh status`.

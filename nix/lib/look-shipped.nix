@@ -32,7 +32,7 @@ let
 
   # Looks retired from the shipped catalog, each with the shipped look
   # that replaced it. The runtime carries the same table
-  # (`crates/scoot-look/src/retired.rs`); change both together.
+  # (`blood/scoot-look/look.blood`); change both together.
   retired = {
     "frostline" = "afterglow";
     "ginger-night" = "afterglow";

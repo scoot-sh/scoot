@@ -13,8 +13,7 @@
 # touches your session: its own XDG_RUNTIME_DIR, HOME and scoot config.
 #
 # Sampling: scootbg has no paused or step mode — the eased progress comes
-# from the clock (crates/scootbg/src/transition.rs `progress`, driven in
-# crates/scootbg/src/daemon/transition.rs), so frames are sampled with
+# from the clock (blood/scootbg/transition.blood), so frames are sampled with
 # sleeps. Every transition uses `--easing linear` over 4000 ms and shots
 # at ~1 s, ~2 s, ~3 s and at completion (~4 s), i.e. progress ~0.25,
 # ~0.50, ~0.75 and 1.0. Daemon startup latency (tens of ms) moves each
@@ -24,8 +23,8 @@
 set -eu
 
 OUT="${1:-site/src/assets/scootbg-transition-strip.png}"
-SCOOT_BIN="${SCOOT_BIN:-target/debug/scoot}"
-SCOOTBG_BIN="${SCOOTBG_BIN:-target/debug/scootbg}"
+SCOOT_BIN="${SCOOT_BIN:-result/bin/scoot}"
+SCOOTBG_BIN="${SCOOTBG_BIN:-result/bin/scootbg}"
 PYTHON3="${PYTHON3:-python3}"
 RED="#c03020"
 BLUE="#2060d0"

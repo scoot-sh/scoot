@@ -2,7 +2,7 @@
 """Fail on a break of one of the repository's mechanical rules.
 
 - "color", never the British spelling, anywhere but lockfiles.
-- No file or Rust function named after an issue or PR number.
+- No file or function in blood/ named after an issue or PR number.
 - One nixpkgs revision in devenv.yaml, flake.nix, flake.lock and vm/flake.lock.
 - devenv.nix leaves `claude.code.enable` off (it would overwrite .claude/settings.json).
 - Every job in ci.yml is in `ci-ok`'s `needs`, but those that only inform
@@ -15,10 +15,6 @@
   one exception is a site/ screenshot of an add-on look, whose file name
   starts with the name of a look under addons/looks/ (the docs site shows
   evergreen's on purpose).
-- A test never writes a file and then chmods it executable: it calls
-  `scoot_rt::test_support::write_executable`, or one-process `cargo test`
-  can fail to run the file "Text file busy". A function
-  whose file is never run says so with `// repo-rules: not-run`.
 - No real home directory (`/home/<name>`, `/Users/<name>`) in a committed
   text file: write a generic one such as /home/user. A few files name the
   author on purpose and are exempt.
@@ -35,27 +31,17 @@
   with stdenv, which sets it. The scripts of past measurements
   under dev/ are exempt.
 - scoot is a "compositor", never a "window manager": not in README.md,
-  docs/cli-help.md, a crate's `description` or a crate's help text.
-- Code (crates/, lab/src, lab/tests, scripts/, nix/) cites an issue by its
+  docs/cli-help.md or a program's help text.
+- Code (blood/, lab/src, lab/tests, scripts/, nix/) cites an issue by its
   Linear URL, never a bare key. `PR #NNN` history only warns.
-- scoot-core stays platform-independent: no dependencies but the
-  allowlist, and no std::fs, std::net, std::process, std::thread, wayland
-  or smithay outside its tests; nor may it rename or glob-import std, which
-  would hide them.
-- Every git dependency is a scoot-sh fork with a rev, recorded in
-  its dev/forks.md table row and keyed at that rev in flake.nix's outputHashes.
-  The packaging page's forks table row for it gives that rev in its
-  Pinned rev cell, and its Fork cell names or links only the branch
-  dev/forks.md links;
-  its .cargo/config.toml example has a source for it at that rev (the
-  label and the git and rev keys) whose replace-with names a source with a
-  directory key in the same example, as its crates-io source's does; and
-  neither names a fork or rev that no Cargo.toml pins.
+- blood/scoot-core stays platform-independent: no package but scoot-common, no
+  C functions, and no std.os, std.ffi or std.sys outside its tests and
+  replay.blood, the program that plays recorded events to it.
 - Every ci.yml job but changes, repo-rules and ci-ok has an `if:`.
 - Every top-level dev/*.md and .claude/ file is linked from CLAUDE.md,
   dev/README.md, an agent or a skill. Agents and skills themselves are
   exempt: Claude Code lists them to every session.
-- The paths, skills, agents and tests that CLAUDE.md, .claude/,
+- The paths, skills and agents that CLAUDE.md, .claude/,
   dev/README.md and dev/agent-pitfalls.md cite exist.
 - The docs site and the lab declare `platforms = [ "x86_64-linux" ];`: the
   pnpm deps hash differs on aarch64 and Darwin.
@@ -79,25 +65,22 @@ import posixpath
 import re
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
-
-from rust_source import blank, mask_rust
 
 # The one place the repository spells it: the rule has to name what it refuses.
 BRITISH_SPELLING_OF_COLOR = "colour"
 BRITISH_COLOR = re.compile(BRITISH_SPELLING_OF_COLOR, re.IGNORECASE)
 # Third-party names in lockfiles, and this script.
 BRITISH_COLOR_ALLOWED = (
-    re.compile(r"(^|/)(Cargo|flake|devenv|pnpm-lock)\.(lock|yaml)$"),
+    re.compile(r"(^|/)(flake|devenv|pnpm-lock)\.(lock|yaml)$"),
     re.compile(r"^scripts/check-repo-rules$"),
 )
 
 ISSUE_NUMBER = r"(?:yac|issue|pr)[-_]?\d+"
 ISSUE_NAMED_PATH = re.compile(rf"(?:^|[/_.-]){ISSUE_NUMBER}(?:[/_.-]|$)", re.IGNORECASE)
-RUST_FN = re.compile(r"\bfn\s+(\w+)\s*[(<]")
+BLOOD_FN = re.compile(r"\bfn\s+(\w+)\s*[(<]")
 ISSUE_NAMED_IDENT = re.compile(rf"(?:^|_){ISSUE_NUMBER}(?:_|$)", re.IGNORECASE)
-NAMED_PATH_SCOPE = ("crates/", "scripts/", "lab/", "site/", "nix/", "packaging/", "dev/")
+NAMED_PATH_SCOPE = ("blood/", "scripts/", "lab/", "site/", "nix/", "packaging/", "dev/")
 
 # A NOTICE paragraph that names the Unsplash License, and the paths it names
 # in the packages that declare only MIT and free art licences.
@@ -105,34 +88,6 @@ UNSPLASH_LICENSE = re.compile(
     r"Unsplash[\s-]+Licen[cs]e|unsplash\.com/licen[cs]e", re.IGNORECASE
 )
 FREE_ONLY_PATH = re.compile(r"(?<![\w/.-])(?:\./)?((?:site|lab)/[\w./*-]+)")
-
-# Test files: integration tests and the crates' `tests.rs` / `tests/` modules.
-TEST_FILE = re.compile(r"(?:^|/)tests(?:/.*)?\.rs$")
-FN_ITEM = re.compile(r"\bfn\s+(\$?\w+)")
-BRACKET_OR_SEMICOLON = re.compile(r"[()\[\]{};]")
-# What follows a `}` in a signature (`Foo<{ N }>`), not one that ends a body.
-IN_GENERICS = re.compile(r"\s*[>,]")
-BRACKET_OR_COMMA = re.compile(r"[()\[\]{},]")
-# Calls that write a file, and which argument names it.
-WRITE_CALLS = (
-    (re.compile(r"\bfs::write\("), 0),
-    (re.compile(r"\bFile::create\("), 0),
-    (re.compile(r"\bfs::copy\("), 1),
-)
-FILE_HANDLE = re.compile(r"\blet\s+(?:mut\s+)?(\w+)\s*=\s*(?:[\w:]*::)?File::create\(")
-# `for script in [&a, &b] { set_permissions(script, …) }` chmods a and b.
-FOR_OVER_ARRAY = re.compile(r"\bfor\s+(\w+)\s+in\s+&?\[")
-# `fs::set_permissions(target, mode)`, or `file.set_permissions(mode)`.
-CHMOD_CALL = re.compile(r"(?:\b(\w+)\.|(?<![\w.]))set_permissions\(")
-OCTAL = r"0o([0-7_]+)"
-FROM_MODE = re.compile(rf"\bfrom_mode\(\s*{OCTAL}\s*\)")
-NOT_RUN = "// repo-rules: not-run"
-# Functions that write and chmod a file on purpose, by path and name.
-TEST_EXECUTABLE_ALLOWED = {
-    # Pins the hazard itself: it must hold its own write descriptor.
-    ("crates/scoot-rt/src/test_support/tests.rs",
-     "a_script_whose_write_descriptor_a_child_holds_is_text_file_busy"),
-}
 
 # An absolute home directory, bare or in a file:// URL (with or without a
 # host), under /var/home (Fedora Atomic), /data/home, a WSL drive
@@ -178,10 +133,9 @@ PIPEFAIL = re.compile(r"\b(?:set|bash|sh)\s(?:\\\n|[^\n;&|])*-\w*o\s+pipefail\b"
 SHELL_SHEBANG = re.compile(r"#!.*\b(?:ba|da|k|z)?sh\b")
 WORKFLOW = re.compile(r"^\.github/(?:workflows/[^/]+|actions/.+/action)\.ya?ml$")
 WORKFLOW_SHELL = re.compile(r"^ *(?:- )?shell:\s*(.*)$")
-# stdenv's setup sets pipefail for the builds it runs (crane's and
-# buildRustPackage's among them), and writeShellApplication for its script.
+# stdenv's setup sets pipefail for the builds it runs, and writeShellApplication for its script.
 NIX_PIPEFAIL = re.compile(
-    r"\b(?:runCommand\w*|mkDerivation|buildPackage|buildRustPackage|overrideAttrs|writeShellApplication)\b"
+    r"\b(?:runCommand\w*|mkDerivation|overrideAttrs|writeShellApplication)\b"
 )
 # The scripts of past measurements, kept as they ran.
 RECORDED_RUNS = ("dev/benches/", "dev/benchmarks/")
@@ -208,59 +162,23 @@ RETIRED_BAKE_EXEMPT = "lab/tests/no-wallpaper-bake.test.ts"
 RETIRED_BAKE_SUFFIXES = (".md", ".mdx", ".ts", ".vue", ".cjs", ".mjs", ".js", ".json", ".yml",
                          ".yaml", ".py", ".toml", ".sh")
 WORDING_DOCS = ("README.md", "docs/cli-help.md")
-CRATE_MANIFEST = re.compile(r"^crates/(?:[^/]+/)+Cargo\.toml$")
-DESCRIPTION_LINE = re.compile(r"^\s*description\s*=")
-# A crate's help text: its non-test cli.rs, help.rs and main.rs, and what
-# sits under a cli/ or help/ module.
-HELP_SOURCE = re.compile(r"^crates/[^/]+/src/(?:(?:.*/)?(?:cli|help|main)\.rs|(?:.*/)?(?:cli|help)/.*\.rs)$")
-# ...and any other crate source that defines help text as a `*USAGE*` or
-# `*HELP*` constant or static, a string or a list of them (`scoot look`'s
-# LOOK_USAGE, for one).
-HELP_CONST = re.compile(r"\b(?:const|static)\s+[A-Z_]*(?:USAGE|HELP)[A-Z_]*\s*:[^=;]*\bstr\b")
-CRATE_SOURCE = re.compile(r"^crates/[^/]+/src/.*\.rs$")
-ANY_TEST_FILE = re.compile(r"(?:^|/|_)tests?(?:/.*)?\.rs$")
+# What a program says of itself.
+HELP_SOURCE = re.compile(r"^blood/[^/]+/help(?!_tests)\w*\.blood$")
 
 # A bare issue key in code; a Linear URL carries its own.
 BARE_ISSUE_KEY = re.compile(r"\bYAC-\d+")
 LINEAR_URL = re.compile(r"linear\.app/\S*")
-ISSUE_KEY_SCOPE = ("crates/", "lab/src/", "lab/tests/", "scripts/", "nix/")
+ISSUE_KEY_SCOPE = ("blood/", "lab/src/", "lab/tests/", "scripts/", "nix/")
 PR_HISTORY = re.compile(r"\bPR #\d+")
 
 # scoot-core stays platform-independent (CLAUDE.md): events and actions in,
 # arrangement out.
-CORE_MANIFEST = "crates/scoot-core/Cargo.toml"
-CORE_SRC = "crates/scoot-core/src/"
-CORE_DEPENDENCIES_ALLOWED = frozenset()
-CORE_FORBIDDEN = re.compile(
-    r"\bstd::(?:fs|net|process|thread)\b"
-    r"|\b(?:wayland\w*|smithay)::"
-    r"|\b(?:use|extern\s+crate)\s+(?:wayland\w*|smithay)\b"
-)
-# A grouped import, matched over the whole file: rustfmt splits a long one
-# across lines (`use std::{\n    fs,\n};`).
-CORE_FORBIDDEN_GROUP = re.compile(r"\bstd::\{[^;]*?\b(?:fs|net|process|thread)\b")
-# `std as s`, `std::{self as s}`, `std::*` or `std::{*}`, after which
-# `s::fs` or a bare `fs` is std's. `std::{fmt::{self as f}}` renames only fmt.
-CORE_STD_RENAMED = re.compile(
-    r"\bstd\s+as\b|\bstd::\*|\bstd::\{(?:[^;{}]|\{[^{}]*\})*?(?:\bself\s+as\b|(?<!:)\*)"
-)
-INLINE_TEST_MODULE = re.compile(r"^\s*#\[cfg\(test\)\]\s*\n\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*\{", re.MULTILINE)
-
-FORK_ORG = "https://github.com/scoot-sh/"
-# A row of dev/forks.md's table of forks: the fork its first cell names, and
-# the rest, which says `rev <hash>` for the pin.
-FORK_ROW = re.compile(r"^\|[^|]*\bscoot-sh/([\w.-]+)[^|]*\|(.*)$", re.MULTILINE)
-PINNED_REV = re.compile(r"\brev `([0-9a-f]{8,40})`")
-# The packaging page, which packagers read: the table under its forks
-# heading gives each pin as a bare `hash` in the second cell, and its
-# .cargo/config.toml example has a [source."git+<url>?rev=<rev>"] table
-# per fork, whose git and rev keys are what cargo matches on.
-PACKAGING_DOC = "site/src/content/docs/reference/packaging.md"
-PACKAGING_FORKS_HEADING = "## Forks: what is pinned and why"
-CODE_HASH = re.compile(r"`([0-9a-f]{8,40})`")
-FORK_BRANCH = re.compile(r"/tree/([\w./-]+?)\)|`(scoot/[\w./-]+)`")
-TOML_FENCE = re.compile(r"^```toml[^\n]*\n(.*?)^```", re.MULTILINE | re.DOTALL)
-SOURCE_LABEL = re.compile(r"git\+(.+)\?rev=([0-9a-f]+)")
+CORE = "blood/scoot-core/"
+CORE_PROGRAM = CORE + "replay.blood"
+CORE_PACKAGES_ALLOWED = frozenset(("scoot_common",))
+CORE_DEPS = re.compile(r"^\s*deps:\s*\[(.*?)\]", re.MULTILINE | re.DOTALL)
+DEP_NAME = re.compile(r'\bname:\s*"([^"]+)"')
+CORE_FORBIDDEN = re.compile(r"\bstd\.(?:os|ffi|sys)\b")
 
 # A job's line in ci.yml, two spaces deep.
 JOB_HEADER = re.compile(r"^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$")
@@ -298,7 +216,6 @@ MD_LINK = re.compile(r"\]\(([^)\s]+)\)")
 FENCE = re.compile(r"^\s*```")
 # `result/` is a Nix build's output; `./` and `../` alone name no file.
 NOT_A_REPO_PATH = re.compile(r"^(?:[/~$#-]|\.#|[a-z+]+://|(?:\./)?result/|\.\.?/$)|[<>{}=\s]|://")
-RUST_ITEM_PATH = re.compile(r"(?:[a-z_][a-z0-9_]*::)+([a-z][a-z0-9]*_[a-z0-9_]+)")
 SKILL_CITE = re.compile(r"`([\w:-]+)`\s+skill\b|\bskill\s+`([\w:-]+)`")
 ROLE_NAME = re.compile(r"scoot-[a-z]+(?:-[a-z]+)*")
 # Cited names that are not in this repository, by the file that cites them.
@@ -350,9 +267,9 @@ def check_issue_names(root, paths):
             continue
         if ISSUE_NAMED_PATH.search(path):
             yield f"{path}: name it for what it holds, not an issue or PR number"
-        if path.endswith(".rs"):
+        if path.endswith(".blood"):
             text = read_text(root, path) or ""
-            for match in RUST_FN.finditer(text):
+            for match in BLOOD_FN.finditer(text):
                 if ISSUE_NAMED_IDENT.search(match.group(1)):
                     n = text.count("\n", 0, match.start()) + 1
                     yield (
@@ -471,147 +388,6 @@ def check_notice_licenses(root, paths):
                 "License only for its screenshots of add-on looks; replace it with "
                 "CC0 or CC BY art, or keep it out of site/ and lab/"
             )
-
-
-def call_args(masked, code, start):
-    """The top-level arguments, as `code` spells them, of the call whose `(`
-    ends just before `start`. `masked` is `code` with its literals blanked."""
-    args, depth, first = [], 0, start
-    for match in BRACKET_OR_COMMA.finditer(masked, start):
-        c, i = match.group(), match.start()
-        if c in "([{":
-            depth += 1
-        elif c == ",":
-            if depth == 0:
-                args.append(code[first:i])
-                first = i + 1
-        elif depth == 0:
-            break
-        else:
-            depth -= 1
-    else:
-        i = len(code)
-    args.append(code[first:i])
-    return [re.sub(r"\s+", "", a) for a in args]
-
-
-def target(arg):
-    return arg.lstrip("&")
-
-
-def executable(octal):
-    return int(octal.replace("_", ""), 8) & 0o111 != 0
-
-
-def executable_mode(mode, body):
-    """Whether `mode` (a chmod's mode argument) carries an execute bit:
-    a literal `from_mode(0o…)`, or a permissions value the function gives
-    one with `set_mode` or builds with `from_mode`."""
-    literal = FROM_MODE.search(mode)
-    if literal:
-        return executable(literal.group(1))
-    if not re.fullmatch(r"\w+", mode):
-        return False
-    name = re.escape(mode)
-    for pattern in (
-        rf"\b{name}\.set_mode\(\s*{OCTAL}\s*\)",
-        rf"\bset_mode\(\s*&mut\s+{name}\s*,\s*{OCTAL}\s*\)",
-        rf"\blet\s+(?:mut\s+)?{name}\b[^;]*?\bfrom_mode\(\s*{OCTAL}\s*\)",
-    ):
-        if any(executable(m.group(1)) for m in re.finditer(pattern, body)):
-            return True
-    return False
-
-
-def functions(masked):
-    """Each function's name and span, from its `fn` to the brace that closes
-    its body, or to the `;` that ends one with no body."""
-    for item in FN_ITEM.finditer(masked):
-        depth, end = 0, len(masked)
-        for match in BRACKET_OR_SEMICOLON.finditer(masked, item.end()):
-            c = match.group()
-            depth += (c in "([{") - (c in ")]}")
-            if depth <= 0 and c in "};" and not IN_GENERICS.match(masked, match.end()):
-                end = match.end()
-                break
-        yield item.group(1), item.start(), end
-
-
-def gaps(spans, end):
-    """The spans outside every function, where a macro or a static can hold
-    code: up to the first function, between functions and after the last.
-    Missed, since a "function" there ends late or never was one: a write and
-    a chmod right in a macro arm whose pattern names a function
-    (`(fn $name:ident) => { ... }`), or split by an `extern "C" fn` type
-    inside a static or a macro body."""
-    reached = 0
-    for _, first, last in spans:
-        if first > reached:
-            yield None, reached, first
-        reached = max(reached, last)
-    yield None, reached, end
-
-
-def own_text(text, start, end, spans):
-    """text[start:end] with the functions nested in it blanked."""
-    own = text[start:end]
-    for _, first, last in spans:
-        if start < first and last <= end:
-            own = own[:first - start] + blank(text[first:last]) + own[last - start:]
-    return own
-
-
-def chmods_of_written_files(body, code):
-    """The offsets of chmod calls that give a file this function wrote an
-    execute bit. `body` is `code` with its literals blanked."""
-    written = set()
-    for call, index in WRITE_CALLS:
-        for match in call.finditer(body):
-            args = call_args(body, code, match.end())
-            if len(args) > index:
-                written.add(target(args[index]))
-    handles = set(FILE_HANDLE.findall(body))
-    loops = {}
-    for match in FOR_OVER_ARRAY.finditer(body):
-        loops.setdefault(match.group(1), set()).update(
-            target(a) for a in call_args(body, code, match.end())
-        )
-    for match in CHMOD_CALL.finditer(body):
-        receiver = match.group(1)
-        args = call_args(body, code, match.end())
-        if receiver:
-            if receiver in handles and executable_mode(args[0], body):
-                yield match.start()
-        elif len(args) >= 2 and executable_mode(args[1], body):
-            chmodded = loops.get(target(args[0]), {target(args[0])})
-            if chmodded & written:
-                yield match.start()
-
-
-def check_test_executables(root, paths):
-    for path in paths:
-        if not TEST_FILE.search(path):
-            continue
-        text = read_text(root, path) or ""
-        if "set_permissions" not in text:
-            continue
-        code, masked = mask_rust(text, literals=False), mask_rust(text)
-        spans = list(functions(masked))
-        for name, start, end in spans + list(gaps(spans, len(text))):
-            if "set_permissions" not in masked[start:end] or (path, name) in TEST_EXECUTABLE_ALLOWED:
-                continue
-            if NOT_RUN in own_text(text, start, end, spans):
-                continue
-            body, body_code = (own_text(t, start, end, spans) for t in (masked, code))
-            for offset in chmods_of_written_files(body, body_code):
-                line = text.count("\n", 0, start + offset) + 1
-                where = f"`{name}`" if name else "code outside any function"
-                yield (
-                    f"{path}:{line}: {where} writes a file and chmods it executable; "
-                    "write it with scoot_rt::test_support::write_executable, or one-process "
-                    "`cargo test` can fail to run it \"Text file busy\" (mark a file that "
-                    f"is never run `{NOT_RUN}`)"
-                )
 
 
 def is_generic_home(name):
@@ -750,12 +526,7 @@ def check_window_manager(root, paths):
     for path in paths:
         if path in WORDING_DOCS:
             wanted = lambda line: True
-        elif CRATE_MANIFEST.match(path):
-            wanted = DESCRIPTION_LINE.match
-        elif CRATE_SOURCE.match(path) and not ANY_TEST_FILE.search(path):
-            text = read_text(root, path) or ""
-            if not (HELP_SOURCE.match(path) or HELP_CONST.search(text)):
-                continue
+        elif HELP_SOURCE.match(path):
             wanted = lambda line: not line.lstrip().startswith("//")
         else:
             continue
@@ -828,198 +599,25 @@ def pr_history(root, paths):
                 yield f"{path}:{n}"
 
 
-def dependency_tables(manifest):
-    for key in ("dependencies", "build-dependencies"):
-        yield manifest.get(key, {})
-    for target in manifest.get("target", {}).values():
-        for key in ("dependencies", "build-dependencies"):
-            yield target.get(key, {})
-
-
-def code_lines(text):
-    """A Rust file's lines with comments, literals and every inline
-    `#[cfg(test)]` module blanked, so line numbers stay. A module whose
-    braces never close is left in: the check errs toward a false alarm."""
-    code = mask_rust(text)
-    lines = code.split("\n")
-    for module in INLINE_TEST_MODULE.finditer(code):
-        depth = 0
-        for i in range(module.end() - 1, len(code)):
-            depth += {"{": 1, "}": -1}.get(code[i], 0)
-            if depth == 0:
-                first = code.count("\n", 0, module.start())
-                last = code.count("\n", 0, i)
-                lines[first:last + 1] = [""] * (last + 1 - first)
-                break
-    return lines
-
-
 def check_core_platform(root, paths):
-    text = read_text(root, CORE_MANIFEST)
-    if text is None:
-        return
-    try:
-        manifest = tomllib.loads(text)
-    except tomllib.TOMLDecodeError:
-        manifest = {}  # check_forks parses every Cargo.toml and reports it
-    for table in dependency_tables(manifest):
-        for name in sorted(set(table) - CORE_DEPENDENCIES_ALLOWED):
-            yield (
-                f"{CORE_MANIFEST}: `{name}` is a dependency; scoot-core stays "
-                "platform-independent (add it to CORE_DEPENDENCIES_ALLOWED only "
-                "with a measured reason)"
-            )
+    manifest = read_text(root, CORE + "package.blood") or ""
+    names = {n for deps in CORE_DEPS.findall(manifest) for n in DEP_NAME.findall(deps)}
+    for name in sorted(names - CORE_PACKAGES_ALLOWED):
+        yield (
+            f"{CORE}package.blood: `{name}` is a dependency; scoot-core stays "
+            "platform-independent (add it to CORE_PACKAGES_ALLOWED only with a measured reason)"
+        )
+    if re.search(r"^\s*ffi:", manifest, re.MULTILINE):
+        yield f"{CORE}package.blood: `ffi`; scoot-core calls no C function"
     for path in paths:
-        if not (path.startswith(CORE_SRC) and path.endswith(".rs")) or ANY_TEST_FILE.search(path):
+        if not path.startswith(CORE) or not path.endswith(".blood") or path.endswith("_tests.blood") or path == CORE_PROGRAM:
             continue
-        lines = code_lines(read_text(root, path) or "")
-        hits = {n for n, line in enumerate(lines, 1) if CORE_FORBIDDEN.search(line)}
-        code = "\n".join(lines)
-        hits |= {code.count("\n", 0, m.start()) + 1 for m in CORE_FORBIDDEN_GROUP.finditer(code)}
-        for n in sorted(hits):
-            yield (
-                f"{path}:{n}: scoot-core does no I/O, threads, processes or "
-                "Wayland; do it in the compositor and pass the result in"
-            )
-        for m in CORE_STD_RENAMED.finditer(code):
-            n = code.count("\n", 0, m.start()) + 1
-            yield (
-                f"{path}:{n}: import std's modules by name; a renamed or "
-                "glob-imported std hides std::fs and the like from this check"
-            )
-
-
-def git_dependencies(table, name=None):
-    """(name, spec) for every git dependency in a parsed Cargo.toml."""
-    if isinstance(table, dict):
-        if isinstance(table.get("git"), str):
-            yield name, table
-            return
-        for key, value in table.items():
-            yield from git_dependencies(value, key)
-
-
-def check_forks(root, paths):
-    recorded, branches = {}, {}
-    for m in FORK_ROW.finditer(read_text(root, "dev/forks.md") or ""):
-        recorded.setdefault(m[1], []).extend(PINNED_REV.findall(m[2]))
-        branches.setdefault(m[1], set()).update(fork_branches(m[0]))
-    packaging = read_text(root, PACKAGING_DOC) or ""
-    packaging_rows = {}
-    for m in FORK_ROW.finditer(packaging_forks_table(packaging)):
-        packaging_rows.setdefault(m[1], []).append(m[0])
-    sources, unparsed = packaging_sources(packaging)
-    yield from unparsed
-    pinned = set()
-    flake = read_text(root, "flake.nix") or ""
-    for path in paths:
-        if path.rsplit("/", 1)[-1] != "Cargo.toml":
-            continue
-        try:
-            manifest = tomllib.loads(read_text(root, path) or "")
-        except tomllib.TOMLDecodeError as err:
-            yield f"{path}: not valid TOML ({err})"
-            continue
-        for name, spec in git_dependencies(manifest):
-            url, rev = spec["git"].removesuffix(".git"), spec.get("rev")
-            where = f"{path}: `{name}`"
-            if not url.startswith(FORK_ORG):
-                yield f"{where} comes from {url}; a git dependency must be a fork under {FORK_ORG} (CLAUDE.md)"
-                continue
-            if not rev:
-                yield f"{where} names no rev; pin the fork to a full commit rev"
-                continue
-            if not any(rev.startswith(r) for r in recorded.get(url.removeprefix(FORK_ORG), ())):
-                yield f"{where} is at rev {rev[:8]}, which the fork's table row in dev/forks.md does not record"
-            if f'"git+{spec["git"]}?rev={rev}#{rev}"' not in flake:
-                yield f"{where} is at rev {rev[:8]}, which flake.nix's outputHashes has no key for"
-            repo = url.removeprefix(FORK_ORG)
-            pinned.add((spec["git"], rev))
-            yield from check_packaging_fork(where, spec["git"], repo, rev, sources, packaging_rows.get(repo, []), branches.get(repo, set()))
-    named = set()
-    for label, table, _ in sources:
-        named.add((table.get("git"), table.get("rev")))
-        if m := SOURCE_LABEL.fullmatch(label):
-            named.add((m[1], m[2]))
-    for git, rev in sorted(named - pinned, key=str):
-        yield f"{PACKAGING_DOC}'s .cargo/config.toml example names {git} at rev {str(rev)[:8]}, which no Cargo.toml pins"
-    for repo in sorted(set(packaging_rows) - {git.removesuffix(".git").removeprefix(FORK_ORG) for git, _ in pinned}):
-        yield f"{PACKAGING_DOC}'s forks table has a row for scoot-sh/{repo}, which no Cargo.toml pins"
-
-
-def fork_branches(text):
-    """The branches `text` links or names: a dev/forks.md table row, or a
-    packaging forks table row's Fork cell."""
-    return {link or name for link, name in FORK_BRANCH.findall(text)}
-
-
-def packaging_forks_table(packaging):
-    """The packaging page's section under its forks heading."""
-    start = packaging.find(f"\n{PACKAGING_FORKS_HEADING}\n")
-    if start < 0:
-        return ""
-    section = packaging[start + len(PACKAGING_FORKS_HEADING) + 2:]
-    end = re.search(r"^## ", section, re.MULTILINE)
-    return section[:end.start()] if end else section
-
-
-def packaging_sources(packaging):
-    """(label, table, directories) for each git source in the packaging
-    page's TOML examples, directories being the labels of the sources with
-    a directory key in the same example; and a problem for each example
-    that does not parse, and for each example with a git source whose
-    crates-io source is missing or not replaced with one of those."""
-    sources, problems = [], []
-    for fence in TOML_FENCE.findall(packaging):
-        try:
-            example = tomllib.loads(fence)
-        except tomllib.TOMLDecodeError as err:
-            problems.append(f"{PACKAGING_DOC}: a toml example is not valid TOML ({err})")
-            continue
-        source = example.get("source")
-        tables = [(label, table) for label, table in (source.items() if isinstance(source, dict) else ()) if isinstance(table, dict)]
-        directories = frozenset(label for label, table in tables if isinstance(table.get("directory"), str) and table["directory"])
-        git = [(label, table, directories) for label, table in tables if label.startswith("git+") or "git" in table]
-        sources.extend(git)
-        if git:
-            crates_io = source.get("crates-io")
-            replace = crates_io.get("replace-with") if isinstance(crates_io, dict) else None
-            if not isinstance(replace, str) or replace not in directories:
-                problems.append(
-                    f"{PACKAGING_DOC}'s .cargo/config.toml example replaces crates-io with "
-                    f"{replace!r}, which names no source with a directory key in it"
+        for n, line in enumerate((read_text(root, path) or "").splitlines(), 1):
+            if CORE_FORBIDDEN.search(line.split("//", 1)[0]):
+                yield (
+                    f"{path}:{n}: scoot-core does no I/O, threads, processes or "
+                    "Wayland; do it in the compositor and pass the result in"
                 )
-    return sources, problems
-
-
-def check_packaging_fork(where, git, repo, rev, sources, rows, branches):
-    """The packaging page agrees with one pinned fork."""
-    example = f"{PACKAGING_DOC}'s .cargo/config.toml example"
-    tables = [(table, directories) for label, table, directories in sources if label == f"git+{git}?rev={rev}"]
-    if not tables:
-        yield f"{where} is at rev {rev[:8]}, which {example} has no source for"
-    for table, directories in tables:
-        if table.get("git") != git:
-            yield f"{where}: {example}'s source for it says git = {table.get('git')!r}, not {git!r}"
-        if table.get("rev") != rev:
-            yield f"{where} is at rev {rev[:8]}, but {example}'s source for it says rev = {str(table.get('rev'))[:8]!r}"
-        replace = table.get("replace-with")
-        if not replace:
-            yield f"{where}: {example}'s source for it has no replace-with"
-        elif not isinstance(replace, str) or replace not in directories:
-            yield f"{where}: {example}'s source for it says replace-with = {replace!r}, which names no source with a directory key in it"
-    if not rows:
-        yield f"{where}: {PACKAGING_DOC}'s forks table has no row for scoot-sh/{repo}"
-    for row in rows:
-        cells = [cell.strip() for cell in row.strip().strip("|").split("|")]
-        given = CODE_HASH.fullmatch(cells[1]) if len(cells) > 1 else None
-        if not (given and rev.startswith(given[1])):
-            yield f"{where} is at rev {rev[:8]}, which {PACKAGING_DOC}'s forks table row does not give in its Pinned rev cell"
-        named = fork_branches(cells[0])
-        if not named:
-            yield f"{where}: {PACKAGING_DOC}'s forks table row names no branch; link the one dev/forks.md links"
-        for branch in sorted(named - branches):
-            yield f"{where}: {PACKAGING_DOC}'s forks table row names or links branch {branch}, not the one dev/forks.md links"
 
 
 def check_ci_conditions(root):
@@ -1060,14 +658,6 @@ def check_linked_docs(root, paths):
             )
 
 
-def defined_rust_names(root, paths):
-    names = set()
-    for path in paths:
-        if path.startswith("crates/") and path.endswith(".rs"):
-            names.update(re.findall(r"\bfn\s+(\w+)", read_text(root, path) or ""))
-    return names
-
-
 def unfenced_lines(text):
     fenced = False
     for line in text.splitlines():
@@ -1093,7 +683,6 @@ def check_cited_names(root, paths):
             dirs.add(path)
     top_level = {p.split("/", 1)[0] for p in paths}
     nix_text = "\n".join(read_text(root, p) or "" for p in paths if p.endswith(".nix"))
-    rust_names = None
     for doc in paths:
         if not CITING_DOCS.match(doc):
             continue
@@ -1105,12 +694,7 @@ def check_cited_names(root, paths):
                 token = token.strip()
                 if (doc, token) in CITED_UNCHECKED or NOT_A_REPO_PATH.search(token):
                     continue
-                if m := RUST_ITEM_PATH.fullmatch(token):
-                    if rust_names is None:
-                        rust_names = defined_rust_names(root, paths)
-                    if m.group(1) not in rust_names:
-                        yield f"{doc}:{n}: `{token}` names no test or function under crates/"
-                elif "/" in token:
+                if "/" in token:
                     relative = posixpath.normpath(posixpath.join(base, token))
                     if path_exists(relative, tracked_set, dirs):
                         continue
@@ -1127,12 +711,12 @@ def check_cited_names(root, paths):
                         yield f"{doc}:{n}: `{token}` names no file in the repository"
                 elif ROLE_NAME.fullmatch(token):
                     if not (
-                        f"crates/{token}/Cargo.toml" in tracked_set
+                        f"blood/{token}/package.blood" in tracked_set
                         or f".claude/agents/{token}.md" in tracked_set
                         or f".claude/skills/{token}/SKILL.md" in tracked_set
                         or token in nix_text
                     ):
-                        yield f"{doc}:{n}: `{token}` names no agent, skill, crate or Nix package"
+                        yield f"{doc}:{n}: `{token}` names no agent, skill, package in blood/ or Nix package"
             for m in SKILL_CITE.finditer(line):
                 skill = m.group(1) or m.group(2)
                 if ":" not in skill and f".claude/skills/{skill}/SKILL.md" not in tracked_set:
@@ -1177,7 +761,6 @@ def problems(root):
     yield from check_devenv_claude(root)
     yield from check_ci_ok(root)
     yield from check_notice_licenses(root, paths)
-    yield from check_test_executables(root, paths)
     yield from check_home_paths(root, paths)
     yield from check_pnpm_pins(root)
     yield from check_early_grep_pipes(root, paths)
@@ -1187,7 +770,6 @@ def problems(root):
     yield from check_retired_bake(root, paths)
     yield from check_bare_issue_keys(root, paths)
     yield from check_core_platform(root, paths)
-    yield from check_forks(root, paths)
     yield from check_ci_conditions(root)
     yield from check_linked_docs(root, paths)
     yield from check_cited_names(root, paths)

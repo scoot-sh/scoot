@@ -36,150 +36,12 @@ jobs:
     runs-on: ubuntu-latest
 """
 
-# Test files that make a stand-in program. The chmod line is the one each
-# failing case names.
-WRITE_THEN_CHMOD = """use std::os::unix::fs::PermissionsExt as _;
-
-#[test]
-fn a_stub_runs() {
-    let path = dir().join("stub");
-    std::fs::write(&path, "#!/bin/sh\\n").expect("write");
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
-        .expect("chmod");
-    run(&path);
+CORE_PACKAGE = """/// Platform-independent window management state and layout for scoot
+Package {
+    name: "scoot_core"
+    deps: [Dep { name: "scoot_common", source: .Path { path: "../scoot-common" } }]
+    test_deps: [Dep { name: "verify", source: .Blood }]
 }
-"""
-
-WITH_HELPER = """#[test]
-fn a_stub_runs() {
-    let path = dir().join("stub");
-    scoot_rt::test_support::write_executable(&path, "#!/bin/sh\\n").expect("write");
-    run(&path);
-}
-"""
-
-CREATE_THEN_CHMOD = """use std::io::Write as _;
-use std::os::unix::fs::PermissionsExt as _;
-fn stub(dir: &Path) -> PathBuf {
-    let path = dir.join("git");
-    std::fs::File::create(&path).unwrap().write_all(b"#!/bin/sh\\n").unwrap();
-    std::fs::set_permissions(&path, PermissionsExt::from_mode(0o755)).unwrap();
-    path
-}
-"""
-
-CREATE_THEN_HANDLE_CHMOD = """use std::os::unix::fs::PermissionsExt as _;
-fn stub(dir: &Path) {
-    let mut file = std::fs::File::create(dir.join("git")).unwrap();
-    file.write_all(b"#!/bin/sh\\n").unwrap();
-    file.set_permissions(std::fs::Permissions::from_mode(0o755)).unwrap();
-}
-"""
-
-COPY_THEN_CHMOD = """use std::os::unix::fs::PermissionsExt as _;
-fn helper_binary(dir: &Path) -> PathBuf {
-    std::fs::copy(env!("CARGO_BIN_EXE_scootlock"), dir.join("scootlock")).unwrap();
-    std::fs::set_permissions(dir.join("scootlock"), std::fs::Permissions::from_mode(0o755)).unwrap();
-    dir.join("scootlock")
-}
-"""
-
-COPY_WITH_HELPER = """fn helper_binary(dir: &Path) -> PathBuf {
-    let bytes = std::fs::read(env!("CARGO_BIN_EXE_scootlock")).unwrap();
-    scoot_rt::test_support::write_executable(dir.join("scootlock"), bytes).unwrap();
-    dir.join("scootlock")
-}
-"""
-
-WRITE_THEN_SET_MODE = """use std::os::unix::fs::PermissionsExt as _;
-
-fn stub(dir: &Path, name: &str) {
-    let path = dir.join(name);
-    std::fs::write(&path, b"#!/bin/sh\\n").expect("a stub writes");
-    let mut perms = std::fs::metadata(&path).expect("stat").permissions();
-    perms.set_mode(0o755);
-    std::fs::set_permissions(path, perms).expect("a stub chmods");
-}
-"""
-
-WRITE_TWO_THEN_CHMOD_IN_A_LOOP = """use std::os::unix::fs::PermissionsExt;
-fn two_scripts(dir: &Path) {
-    let inner = dir.join("inner.sh");
-    let wrapper = dir.join("wrapper.sh");
-    fs::write(&inner, "#!/bin/sh\\n").unwrap();
-    fs::write(&wrapper, "#!/bin/sh\\n").unwrap();
-    for script in [&inner, &wrapper] {
-        fs::set_permissions(script, fs::Permissions::from_mode(0o755)).unwrap();
-    }
-}
-"""
-
-DIR_CHMOD_BESIDE_A_WRITE = """use std::os::unix::fs::PermissionsExt as _;
-fn runtime_dir() -> PathBuf {
-    let dir = scratch().join("runtime");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
-    std::fs::write(dir.join("config.toml"), "").unwrap();
-    std::fs::set_permissions(dir.join("config.toml"), std::fs::Permissions::from_mode(0o600)).unwrap();
-    dir
-}
-"""
-
-WRITE_AND_CHMOD_IN_TWO_FUNCTIONS = """use std::os::unix::fs::PermissionsExt as _;
-fn write_config(path: &Path) {
-    std::fs::write(path, "").unwrap();
-}
-
-fn open_up(path: &Path) {
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
-}
-"""
-
-# The write and the chmod are in one function, with a nested item between.
-WRITE_NESTED_FN_CHMOD = """use std::os::unix::fs::PermissionsExt as _;
-
-#[test]
-fn a_stub_runs() {
-    let path = dir().join("stub");
-    std::fs::write(&path, "#!/bin/sh\\n").expect("write");
-    fn mode() -> std::fs::Permissions {
-        std::fs::Permissions::from_mode(0o644)
-    }
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-}
-"""
-
-# A multi-line string holding a line that looks like a function.
-WRITE_RUST_SOURCE_THEN_CHMOD = """use std::os::unix::fs::PermissionsExt as _;
-
-#[test]
-fn a_rust_script_runs() {
-    let path = dir().join("script");
-    std::fs::write(&path, r#"#!/usr/bin/env rust-script
-fn main() {
-    println!("}");
-}
-"#).expect("write");
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-}
-"""
-
-DIR_HANDLE_CHMOD_BESIDE_A_WRITE = """use std::os::unix::fs::PermissionsExt as _;
-fn runtime_dir(dir: &Path) -> std::io::Result<()> {
-    let handle = std::fs::File::open(dir)?;
-    std::fs::write(dir.join("config.toml"), "")?;
-    handle.set_permissions(std::fs::Permissions::from_mode(0o700))
-}
-"""
-
-CORE_TOML = """[package]
-name = "scoot-core"
-description = "Platform-independent window management state and layout for scoot"
-
-[dependencies]
-
-[dev-dependencies]
-proptest = "1"
 """
 
 
@@ -224,13 +86,13 @@ class Repo:
         self.write("vm/flake.lock", lock(REV))
         self.write("devenv.nix", "{ ... }: {\n  # claude.code.enable = true would overwrite settings\n}\n")
         self.write(".github/workflows/ci.yml", CI)
-        self.write("crates/scoot/src/lib.rs", "/// Paint the color.\nfn paint_color() {}\n")
+        self.write("blood/scoot/paint.blood", "/// Paint the color.\nfn paint_color() {}\n")
         self.write("site/pnpm-lock.yaml", SITE_LOCK)
         self.write("lab/pnpm-lock.yaml", LAB_LOCK)
         self.write("nix/docs-site.nix", pin_file(sha256(SITE_LOCK)))
         self.write("nix/design-lab.nix", pin_file(sha256(LAB_LOCK)))
-        self.write("crates/scoot-core/Cargo.toml", CORE_TOML)
-        self.write("crates/scoot-core/src/lib.rs", "//! Layout state: no Wayland, no I/O.\npub mod layout;\n")
+        self.write("blood/scoot-core/package.blood", CORE_PACKAGE)
+        self.write("blood/scoot-core/layout.blood", "/// Layout state: no Wayland, no I/O.\npub fn wide() -> i32 { 1 }\n")
 
     def write(self, path, text):
         target = self.root / path
@@ -304,18 +166,18 @@ class RepoRules(unittest.TestCase):
         self.assert_fails("blood/a/icon.SVG: whose work is this?")
 
     def test_british_spelling_in_code_fails(self):
-        self.repo.write("crates/scoot/src/paint.rs", f"// the background {BRITISH}\n")
-        self.assert_fails("crates/scoot/src/paint.rs:1")
+        self.repo.write("blood/scoot/paint.blood", f"// the background {BRITISH}\n")
+        self.assert_fails("blood/scoot/paint.blood:1")
 
     def test_a_capitalized_british_spelling_fails(self):
         for word in (BRITISH.capitalize(), BRITISH.upper()):
             with self.subTest(word=word):
-                self.repo.write("crates/scoot/src/paint.rs", f"fn a() {{}}\n// {word} of the bar\n")
-                self.assert_fails("crates/scoot/src/paint.rs:2")
+                self.repo.write("blood/scoot/paint.blood", f"fn a() {{}}\n// {word} of the bar\n")
+                self.assert_fails("blood/scoot/paint.blood:2")
 
     def test_british_spelling_in_a_test_fails_too(self):
-        self.repo.write("crates/scoot/src/paint/tests.rs", f'parse("{BRITISH} = 1");\n')
-        self.assert_fails("crates/scoot/src/paint/tests.rs:1")
+        self.repo.write("blood/scoot/paint_tests.blood", f'parse("{BRITISH} = 1");\n')
+        self.assert_fails("blood/scoot/paint_tests.blood:1")
 
     def test_british_spelling_in_a_lockfile_is_allowed(self):
         locked = f"  '@img/{BRITISH}@1.1.0': {{}}\n"
@@ -324,7 +186,7 @@ class RepoRules(unittest.TestCase):
         self.assertEqual(self.repo.check().returncode, 0, self.repo.check().stdout)
 
     def test_a_file_named_after_a_pr_fails(self):
-        self.repo.write("crates/scootbg/fuzz/regressions/whole/pr317-row-fit", "x")
+        self.repo.write("blood/scootbg/fixtures/pr317-row-fit", "x")
         self.assert_fails("pr317-row-fit")
 
     def test_a_bench_run_named_after_a_pr_fails(self):
@@ -336,11 +198,11 @@ class RepoRules(unittest.TestCase):
         self.assertEqual(self.repo.check().returncode, 0, self.repo.check().stdout)
 
     def test_a_function_named_after_an_issue_fails(self):
-        self.repo.write("crates/scoot/src/a.rs", "#[test]\nfn yac_885_timeline_leak() {}\n")
-        self.assert_fails("crates/scoot/src/a.rs:2: `yac_885_timeline_leak`")
+        self.repo.write("blood/scoot/a.blood", "/// A leak.\nfn yac_885_timeline_leak() {}\n")
+        self.assert_fails("blood/scoot/a.blood:2: `yac_885_timeline_leak`")
 
     def test_a_number_that_is_not_an_issue_is_allowed(self):
-        self.repo.write("crates/scoot/src/a.rs", "fn a_hard_limit_of_1024_changes_nothing() {}\nfn approve_2() {}\n")
+        self.repo.write("blood/scoot/a.blood", "fn a_hard_limit_of_1024_changes_nothing() {}\nfn approve_2() {}\n")
         self.assertEqual(self.repo.check().returncode, 0, self.repo.check().stdout)
 
     def test_a_drifted_nixpkgs_pin_fails(self):
@@ -406,8 +268,8 @@ class RepoRules(unittest.TestCase):
 
     def test_a_nix_build_is_held_to_the_grep_rule(self):
         for build, held in (("runCommand \"a\" { } ''", True), ("stdenv.mkDerivation { buildPhase = ''", True),
-                            ("writeShellApplication { text = ''", True), ("craneLib.buildPackage { preCheck = ''", True),
-                            ("buildRustPackage { postInstall = ''", True), ("a.overrideAttrs (old: { postPatch = ''", True),
+                            ("writeShellApplication { text = ''", True), ("stdenv.mkDerivation { preCheck = ''", True),
+                            ("a.overrideAttrs (old: { postPatch = ''", True),
                             ("writeShellScript \"a\" ''", False)):
             for line in self.EARLY + self.LATE:
                 with self.subTest(build=build, line=line):
@@ -549,222 +411,9 @@ class RepoRules(unittest.TestCase):
         result = self.repo.check()
         self.assertEqual(result.returncode, 0, result.stdout)
 
-    def test_a_test_that_writes_a_script_and_chmods_it_executable_fails(self):
-        self.repo.write("crates/scoot/src/spawn/tests.rs", WRITE_THEN_CHMOD)
-        self.assert_fails("crates/scoot/src/spawn/tests.rs:7: `a_stub_runs`")
-        self.assert_fails("scoot_rt::test_support::write_executable")
-
-    def test_a_test_that_writes_a_script_with_write_executable_passes(self):
-        self.repo.write("crates/scoot/src/spawn/tests.rs", WITH_HELPER)
-        self.assert_passes()
-
-    def test_an_integration_test_that_creates_a_file_then_chmods_it_fails(self):
-        self.repo.write("crates/scootctl/tests/stub/cli.rs", CREATE_THEN_CHMOD)
-        self.assert_fails("crates/scootctl/tests/stub/cli.rs:6")
-
-    def test_a_created_file_chmodded_through_its_handle_fails(self):
-        self.repo.write("crates/scootctl/tests/cli.rs", CREATE_THEN_HANDLE_CHMOD)
-        self.assert_fails("crates/scootctl/tests/cli.rs:5")
-
-    def test_a_copied_binary_chmodded_executable_fails(self):
-        self.repo.write("crates/scootlock/tests/lock.rs", COPY_THEN_CHMOD)
-        self.assert_fails("crates/scootlock/tests/lock.rs:4")
-
-    def test_a_path_whose_name_holds_a_bracket_or_comma_fails(self):
-        named = COPY_THEN_CHMOD.replace('dir.join("scootlock")', 'dir.join("lock), [x")')
-        self.repo.write("crates/scootlock/tests/lock.rs", named)
-        self.assert_fails("crates/scootlock/tests/lock.rs:4")
-
-    def test_a_chmod_after_a_nested_function_fails(self):
-        self.repo.write("crates/scoot/src/spawn/tests.rs", WRITE_NESTED_FN_CHMOD)
-        self.assert_fails("crates/scoot/src/spawn/tests.rs:10: `a_stub_runs`")
-
-    def test_a_chmod_after_a_function_inside_a_string_fails(self):
-        self.repo.write("crates/scoot/src/spawn/tests.rs", WRITE_RUST_SOURCE_THEN_CHMOD)
-        self.assert_fails("crates/scoot/src/spawn/tests.rs:11: `a_rust_script_runs`")
-
-    def test_a_nested_function_is_checked_once_and_on_its_own(self):
-        nested = "fn outer() {\n" + WRITE_THEN_CHMOD.split("#[test]\n")[1] + "}\n"
-        self.repo.write("crates/scoot/src/spawn/tests.rs", nested)
-        self.assert_fails("crates/scoot/src/spawn/tests.rs:5: `a_stub_runs`")
-        self.assertEqual(self.repo.check().stdout.count("chmods it executable"), 1)
-
-    def test_code_after_a_nested_function_is_checked_once(self):
-        self.repo.write("crates/scoot/src/spawn/tests.rs", WRITE_THEN_CHMOD.replace("fn a_stub_runs() {\n", "fn a_stub_runs() {\n    fn nested() {}\n"))
-        self.assert_fails("crates/scoot/src/spawn/tests.rs:8: `a_stub_runs`")
-        self.assertEqual(self.repo.check().stdout.count("chmods it executable"), 1)
-
-    def test_the_marker_covers_neither_an_outer_nor_a_nested_function(self):
-        marker = "    // repo-rules: not-run\n"
-        in_nested = WRITE_NESTED_FN_CHMOD.replace("Permissions {\n", "Permissions {\n" + marker)
-        in_outer = "fn outer() {\n" + marker + WRITE_THEN_CHMOD.split("#[test]\n")[1] + "}\n"
-        for text in (in_nested, in_outer):
-            with self.subTest(text=text):
-                self.repo.write("crates/scoot/src/spawn/tests.rs", text)
-                self.assert_fails("`a_stub_runs` writes a file")
-
-    def test_a_function_whose_signature_holds_braces_fails(self):
-        for signature in ("fn a_stub_runs() -> Foo<{ N }> {", "fn a_stub_runs<const N: usize = { 3 }>() {",
-                          "fn a_stub_runs<const N: usize = { 3 }, const M: usize = 1>() {",
-                          "fn a_stub_runs() -> [u8; { N }] {", "fn a_stub_runs() -> Foo<{ N }\n> {",
-                          "fn a_stub_runs<const N: usize>()\nwhere\n    Assert<{ N > 1 }>: IsTrue,\n{"):
-            with self.subTest(signature=signature):
-                self.repo.write("crates/scoot/src/spawn/tests.rs", WRITE_THEN_CHMOD.replace("fn a_stub_runs() {", signature))
-                self.assert_fails(f"crates/scoot/src/spawn/tests.rs:{7 + signature.count(chr(10))}: `a_stub_runs`")
-
-    def test_a_write_and_a_chmod_outside_any_function_fail(self):
-        body = WRITE_THEN_CHMOD.split("{\n", 1)[1].rsplit("}", 1)[0]
-        before = "trait Stub {\n    fn path(&self) -> PathBuf;\n}\nfn a() {}\n"
-        for item in ("macro_rules! stub {\n    () => {{\n%s    }};\n}\n",
-                     "static STUB: LazyLock<()> = LazyLock::new(|| {\n\n%s});\n"):
-            for text in (before + item % body, item % body + before, before.replace("fn a() {}\n", "") + item % body):
-                with self.subTest(text=text):
-                    self.repo.write("crates/scoot/src/spawn/tests.rs", text)
-                    line = text[:text.index("std::fs::set_permissions")].count("\n") + 1
-                    self.assert_fails(f"crates/scoot/src/spawn/tests.rs:{line}: code outside any function writes")
-
-    def test_a_function_with_no_body_does_not_take_in_the_code_after_it(self):
-        body = WRITE_THEN_CHMOD.split("{\n", 1)[1].rsplit("}", 1)[0]
-        self.repo.write("crates/scoot/src/spawn/tests.rs", "trait Stub {\n    fn path(&self) -> PathBuf;\n    const RUN: fn() = || {\n" + body + "    };\n}\n")
-        self.assert_fails("crates/scoot/src/spawn/tests.rs:6: code outside any function writes")
-
-    def test_a_marker_outside_any_function_covers_only_the_code_up_to_the_next_function(self):
-        body = WRITE_THEN_CHMOD.split("{\n", 1)[1].rsplit("}", 1)[0]
-        macro = "macro_rules! stub {\n    () => {{\n%s    }};\n}\n" % body
-        marker = "// repo-rules: not-run\n"
-        self.repo.write("crates/scoot/src/spawn/tests.rs", marker + macro)
-        self.assert_passes()
-        self.repo.write("crates/scoot/src/spawn/tests.rs", marker + "fn a() {}\n" + macro)
-        self.assert_fails("code outside any function writes")
-
-    def test_a_function_a_macro_names_is_a_function(self):
-        stub = WRITE_THEN_CHMOD.split("#[test]\n")[1].replace("a_stub_runs", "$name")
-        self.repo.write("crates/scoot/src/spawn/tests.rs", "macro_rules! stub {\n    ($name:ident) => {\n" + stub + "    };\n}\n")
-        self.assert_fails("crates/scoot/src/spawn/tests.rs:6: `$name` writes")
-
-    def test_a_commented_out_chmod_passes(self):
-        chmod = WRITE_THEN_CHMOD[WRITE_THEN_CHMOD.index("    std::fs::set_permissions"):WRITE_THEN_CHMOD.index("    run(")]
-        for comment in ("".join(f"    //{line}\n" for line in chmod.splitlines()), f"    /*\n{chmod}    */\n",
-                        f"    /* was /* once */:\n{chmod}    */\n"):
-            with self.subTest(comment=comment):
-                self.repo.write("crates/scoot/src/spawn/tests.rs", WRITE_THEN_CHMOD.replace(chmod, comment))
-                self.assert_passes()
-
-    def test_a_chmod_through_a_handle_that_wrote_nothing_passes(self):
-        one_call = DIR_HANDLE_CHMOD_BESIDE_A_WRITE.replace("    let handle = std::fs::File::open(dir)?;\n", "").replace("handle.", "std::fs::File::open(dir)?.")
-        for text in (DIR_HANDLE_CHMOD_BESIDE_A_WRITE, one_call):
-            with self.subTest(text=text):
-                self.repo.write("crates/scoot/tests/runtime.rs", text)
-                self.assert_passes()
-
-    def test_a_chmod_on_the_source_of_a_copy_passes(self):
-        self.repo.write("crates/scootlock/tests/lock.rs", COPY_THEN_CHMOD.replace('set_permissions(dir.join("scootlock")', 'set_permissions(env!("CARGO_BIN_EXE_scootlock")'))
-        self.assert_passes()
-
-    def test_an_escaped_quote_in_the_written_content_does_not_hide_the_chmod(self):
-        content = '"say \\"), (\\""'
-        self.repo.write("crates/scoot/src/spawn/tests.rs", WRITE_THEN_CHMOD.replace('"#!/bin/sh\\n"', content))
-        self.assert_fails("crates/scoot/src/spawn/tests.rs:7")
-
-    def test_a_write_and_a_chmod_in_functions_of_any_form_pass(self):
-        for form in ("async fn", "pub fn", "pub(crate) async fn", "const fn", "unsafe fn", 'extern "C" fn'):
-            with self.subTest(form=form):
-                self.repo.write("crates/scoot/src/spawn/tests.rs", WRITE_AND_CHMOD_IN_TWO_FUNCTIONS.replace("fn open_up", form + " open_up"))
-                self.assert_passes()
-
-    def test_a_copied_binary_written_with_write_executable_passes(self):
-        self.repo.write("crates/scootlock/tests/lock.rs", COPY_WITH_HELPER)
-        self.assert_passes()
-
-    def test_written_files_chmodded_in_a_loop_fail(self):
-        self.repo.write("crates/scootbar/tests/style_reload.rs", WRITE_TWO_THEN_CHMOD_IN_A_LOOP)
-        self.assert_fails("crates/scootbar/tests/style_reload.rs:8")
-
-    def test_directories_chmodded_in_a_loop_beside_a_write_pass(self):
-        dirs = WRITE_TWO_THEN_CHMOD_IN_A_LOOP.replace(
-            "[&inner, &wrapper]", "[dir.join(\"a\"), dir.join(\"b\")]"
-        )
-        self.repo.write("crates/scootbar/tests/style_reload.rs", dirs)
-        self.assert_passes()
-
-    def test_set_mode_on_the_permissions_of_a_written_file_fails(self):
-        self.repo.write("crates/scootbar/src/run/tests.rs", WRITE_THEN_SET_MODE)
-        self.assert_fails("crates/scootbar/src/run/tests.rs:8")
-
-    def test_an_owner_only_or_read_only_executable_mode_fails_too(self):
-        for mode in ("0o700", "0o555", "0o711", "0o0755", "0o7_5_5"):
-            with self.subTest(mode=mode):
-                self.repo.write("crates/scoot/src/spawn/tests.rs", WRITE_THEN_CHMOD.replace("0o755", mode))
-                self.assert_fails("crates/scoot/src/spawn/tests.rs:7")
-
-    def test_a_non_executable_mode_on_a_written_file_passes(self):
-        for mode in ("0o644", "0o600", "0o444", "0o0644"):
-            with self.subTest(mode=mode):
-                self.repo.write("crates/scoot/src/spawn/tests.rs", WRITE_THEN_CHMOD.replace("0o755", mode))
-                self.assert_passes()
-
-    def test_the_set_mode_function_on_the_permissions_of_a_written_file_fails(self):
-        fn_form = WRITE_THEN_SET_MODE.replace("perms.set_mode(0o755)", "PermissionsExt::set_mode(&mut perms, 0o755)")
-        self.repo.write("crates/scootbar/src/run/tests.rs", fn_form)
-        self.assert_fails("crates/scootbar/src/run/tests.rs:8")
-
-    def test_a_permissions_value_built_executable_for_a_written_file_fails(self):
-        built = WRITE_THEN_SET_MODE.replace(
-            "let mut perms = std::fs::metadata(&path).expect(\"stat\").permissions();\n    perms.set_mode(0o755);",
-            "let perms = std::fs::Permissions::from_mode(0o755);\n",
-        )
-        self.repo.write("crates/scootbar/src/run/tests.rs", built)
-        self.assert_fails("crates/scootbar/src/run/tests.rs:8")
-
-    def test_a_permissions_value_built_read_only_passes(self):
-        built = WRITE_THEN_SET_MODE.replace(
-            "let mut perms = std::fs::metadata(&path).expect(\"stat\").permissions();\n    perms.set_mode(0o755);",
-            "let perms = std::fs::Permissions::from_mode(0o444);\n",
-        )
-        self.repo.write("crates/scootbar/src/run/tests.rs", built)
-        self.assert_passes()
-
-    def test_set_mode_with_a_non_executable_mode_passes(self):
-        self.repo.write("crates/scootbar/src/run/tests.rs", WRITE_THEN_SET_MODE.replace("0o755", "0o644"))
-        self.assert_passes()
-
-    def test_an_executable_directory_beside_a_written_file_passes(self):
-        self.repo.write("crates/scoot/tests/runtime.rs", DIR_CHMOD_BESIDE_A_WRITE)
-        self.assert_passes()
-
-    def test_a_write_and_a_chmod_in_different_functions_pass(self):
-        self.repo.write("crates/scoot/src/spawn/tests.rs", WRITE_AND_CHMOD_IN_TWO_FUNCTIONS)
-        self.assert_passes()
-
-    def test_a_function_marked_not_run_passes(self):
-        marked = WRITE_THEN_CHMOD.replace("    let path", "    // repo-rules: not-run\n    let path")
-        self.repo.write("crates/scoot/src/spawn/tests.rs", marked)
-        self.assert_passes()
-
-    def test_the_marker_in_one_function_does_not_exempt_the_next(self):
-        marked = "fn helper() {\n    // repo-rules: not-run\n}\n\n" + WRITE_THEN_CHMOD
-        self.repo.write("crates/scoot/src/spawn/tests.rs", marked)
-        self.assert_fails("crates/scoot/src/spawn/tests.rs:11")
 
     # The one allowlisted function, which pins the hazard itself.
-    HAZARD_FILE = "crates/scoot-rt/src/test_support/tests.rs"
-    HAZARD_TEST = WRITE_THEN_SET_MODE.replace("fn stub(", "fn a_script_whose_write_descriptor_a_child_holds_is_text_file_busy(")
 
-    def test_the_allowlisted_hazard_test_passes(self):
-        self.repo.write(self.HAZARD_FILE, self.HAZARD_TEST)
-        self.assert_passes()
-
-    def test_an_allowlisted_name_in_another_file_still_fails(self):
-        self.repo.write("crates/scootbar/src/run/tests.rs", self.HAZARD_TEST)
-        self.assert_fails("crates/scootbar/src/run/tests.rs:8")
-
-    def test_another_function_in_an_allowlisted_file_still_fails(self):
-        self.repo.write(self.HAZARD_FILE, WRITE_THEN_SET_MODE)
-        self.assert_fails(f"{self.HAZARD_FILE}:8")
-
-    def test_the_same_pattern_outside_a_test_file_is_out_of_scope(self):
-        self.repo.write("crates/scoot/src/spawn.rs", WRITE_THEN_CHMOD)
-        self.assert_passes()
 
     # The made-up name is split so this file holds no home path itself.
     def test_a_home_path_with_a_real_looking_name_fails(self):
@@ -780,8 +429,8 @@ class RepoRules(unittest.TestCase):
         self.assert_fails("dev/run.log:1: a home directory")
 
     def test_a_file_url_with_a_real_looking_name_fails(self):
-        self.repo.write("crates/scootbg/src/tests.rs", 'image = "file:///home/' + MADE_UP + '/a.png"\n')
-        self.assert_fails("crates/scootbg/src/tests.rs:1: a home directory")
+        self.repo.write("blood/scootbg/a_tests.blood", 'image = "file:///home/' + MADE_UP + '/a.png"\n')
+        self.assert_fails("blood/scootbg/a_tests.blood:1: a home directory")
 
     def test_a_var_home_path_with_a_real_looking_name_fails(self):
         self.repo.write("dev/notes.md", "built in /var/home/" + MADE_UP + "/src\n")
@@ -796,7 +445,7 @@ class RepoRules(unittest.TestCase):
     def test_generic_home_paths_pass(self):
         lines = [f"/home/{name}/.config/scoot" for name in ("user", "dev", "runner", "you", "me", "u", "alice", "testuser", "scoot-test")]
         lines += ["file:///home/me/a.png", "/var/home/user/x", "~/home/" + MADE_UP + "/x", "/Users/user/Library", "/home/user", "/home/.local/share", "/home/$USER/x", "/home/<name>/x", "in /home/user."]
-        self.repo.write("crates/scoot/src/paths.rs", "\n".join(lines) + "\n")
+        self.repo.write("blood/scoot/paths.blood", "\n".join(lines) + "\n")
         result = self.repo.check()
         self.assertEqual(result.returncode, 0, result.stdout)
 
@@ -964,41 +613,22 @@ class WindowManagerWording(Case):
         self.repo.write("docs/cli-help.md", "scoot -- a Wayland Window Manager\n")
         self.assert_fails("docs/cli-help.md:1")
 
-    def test_a_crate_description_saying_window_manager_fails(self):
-        self.repo.write("crates/scootbar/Cargo.toml", '[package]\nname = "scootbar"\ndescription = "A bar for any Wayland window-manager"\n')
-        self.assert_fails("crates/scootbar/Cargo.toml:3")
-
     def test_help_text_saying_window_manager_fails(self):
-        for path in ("crates/scootbar/src/help.rs", "crates/scoot/src/cli.rs", "crates/scootlock/src/main.rs", "crates/scoot/src/cli/msg.rs"):
+        for path in ("blood/scoot/help.blood", "blood/scootbar/help_pages.blood"):
             with self.subTest(path=path):
-                self.repo.write(path, 'const HELP: &str = "\\\nscoot: a scrolling\nwindow manager for Wayland\n";\n')
-                self.assert_fails(f"{path}:3")
+                self.repo.write(path, 'pub let HELP = "scoot: a scrolling\nwindow manager for Wayland\n"\n')
+                self.assert_fails(f"{path}:2")
                 (self.repo.root / path).unlink()
                 subprocess.run(["git", "rm", "-q", "--cached", path], cwd=self.repo.root, check=True)
-
-    def test_a_help_constant_outside_a_cli_file_fails(self):
-        self.repo.write("crates/scootctl/src/look/mod.rs", 'pub const LOOK_USAGE: &str = "\\\n    look list   the looks of your window manager\n";\n')
-        self.assert_fails("crates/scootctl/src/look/mod.rs:2")
-
-    def test_a_static_or_a_list_of_help_text_fails(self):
-        for item in ("static USAGE: &str =", "pub static LOOK_HELP: &'static str =", "const HELP_LINES: &[&str] = &[",
-                     "const HELP_LINES: [&str; 1] = [", "static HELP_ROWS: &'static [(&'static str, &str)] = &["):
-            with self.subTest(item=item):
-                self.repo.write("crates/scootctl/src/look/mod.rs", f'{item}\n    "the looks of your window manager"\n;\n')
-                self.assert_fails("crates/scootctl/src/look/mod.rs:2")
-
-    def test_other_crate_sources_are_not_help_text(self):
-        self.repo.write("crates/scootctl/src/look/install.rs", 'warn!("the window manager refused");\n')
-        self.assert_passes()
 
     def test_scoot_core_window_management_passes(self):
         self.repo.write("README.md", "scoot-core holds the window management state.\n")
         self.assert_passes()
 
     def test_an_x11_window_manager_in_a_comment_or_a_log_line_passes(self):
-        self.repo.write("crates/scoot/src/cli.rs", "// XWayland's window manager attaches at READY.\nfn a() {}\n")
-        self.repo.write("crates/scoot/src/compositor/xwayland/mod.rs", 'warn!("its window manager could not attach");\n')
-        self.repo.write("crates/scoot/src/cli/tests.rs", 'assert!(!help.contains("window manager"));\n')
+        self.repo.write("blood/scoot/help.blood", "// XWayland's window manager attaches at READY.\nfn a() {}\n")
+        self.repo.write("blood/scoot-xwm/manage.blood", "/// The window manager's own window.\n")
+        self.repo.write("blood/scoot/help_tests.blood", 'assert !help.contains("window manager")\n')
         self.assert_passes()
 
 
@@ -1028,7 +658,7 @@ class BareIssueKeys(Case):
     """Code cites an issue by its Linear URL, never by a bare key."""
 
     def test_a_bare_issue_key_in_code_fails(self):
-        for path in ("crates/scootnotify/src/markup/tests.rs", "lab/src/tokens/lab-ext.ts", "lab/tests/engine.test.ts", "scripts/check-x", "nix/modules/x.nix"):
+        for path in ("blood/scootnotify/markup_tests.blood", "lab/src/tokens/lab-ext.ts", "lab/tests/engine.test.ts", "scripts/check-x", "nix/modules/x.nix"):
             with self.subTest(path=path):
                 self.repo.write(path, f"// {ISSUE_KEY}: CR, VT and FF end a line.\n")
                 self.assert_fails(f"{path}:1", "Linear URL")
@@ -1036,7 +666,7 @@ class BareIssueKeys(Case):
                 subprocess.run(["git", "rm", "-q", "--cached", path], cwd=self.repo.root, check=True)
 
     def test_an_issue_key_inside_a_linear_url_passes(self):
-        self.repo.write("crates/scoot/src/a.rs", f"// See https://linear.app/yackey-labs/issue/{ISSUE_KEY}/line-breaks.\n")
+        self.repo.write("blood/scoot/a.blood", f"// See https://linear.app/yackey-labs/issue/{ISSUE_KEY}/line-breaks.\n")
         self.assert_passes()
 
     def test_a_bare_issue_key_outside_the_code_trees_passes(self):
@@ -1045,343 +675,41 @@ class BareIssueKeys(Case):
         self.assert_passes()
 
     def test_pr_history_in_a_comment_only_warns(self):
-        self.repo.write("crates/scoot-core/src/layout.rs", "// PR #243's re-review: 142 ms at n = 1000.\n")
+        self.repo.write("blood/scoot-core/layout.blood", "// PR #243's re-review: 142 ms at n = 1000.\n")
         result = self.assert_passes()
         self.assertIn("warning", result.stdout + result.stderr)
-        self.assertIn("crates/scoot-core/src/layout.rs:1", result.stdout + result.stderr)
+        self.assertIn("blood/scoot-core/layout.blood:1", result.stdout + result.stderr)
 
 
 class CorePlatformIndependence(Case):
     """scoot-core takes events and actions in and gives an arrangement out:
-    no dependencies, no I/O, no Wayland."""
+    no other package, no I/O, no Wayland."""
 
     def test_a_new_dependency_fails(self):
-        self.repo.write("crates/scoot-core/Cargo.toml", CORE_TOML.replace("[dependencies]\n", '[dependencies]\nserde = "1"\n'))
-        self.assert_fails("crates/scoot-core/Cargo.toml", "`serde`")
+        self.repo.write("blood/scoot-core/package.blood", CORE_PACKAGE.replace(
+            'deps: [Dep { name: "scoot_common"', 'deps: [Dep { name: "scootkit", source: .Path { path: "../scootkit" } },\n        Dep { name: "scoot_common"', 1))
+        self.assert_fails("blood/scoot-core/package.blood: `scootkit` is a dependency")
 
-    def test_a_platform_only_dependency_fails(self):
-        self.repo.write("crates/scoot-core/Cargo.toml", CORE_TOML + "\n[target.'cfg(unix)'.dependencies]\nlibc = \"0.2\"\n")
-        self.assert_fails("crates/scoot-core/Cargo.toml", "`libc`")
-
-    def test_a_dev_dependency_passes(self):
+    def test_a_dependency_of_the_tests_passes(self):
+        self.repo.write("blood/scoot-core/package.blood", CORE_PACKAGE.replace('"verify"', '"scoot_prove"'))
         self.assert_passes()
 
-    def test_io_threads_processes_or_wayland_in_core_code_fail(self):
-        for line in ("use std::fs;", "let s = std::net::TcpStream::connect(a);", "use std::{collections::HashMap, process};",
-                     "std::thread::spawn(f);", "use wayland_server::Display;", "use smithay::desktop::Space;",
-                     "use ::std::fs::File;"):
-            with self.subTest(line=line):
-                self.repo.write("crates/scoot-core/src/world/io.rs", f"fn a() {{}}\n{line}\n")
-                self.assert_fails("crates/scoot-core/src/world/io.rs:2")
+    def test_c_functions_fail(self):
+        self.repo.write("blood/scoot-core/package.blood", CORE_PACKAGE.replace("    deps:", '    ffi: Ffi { symbols: ["send"] }\n    deps:', 1))
+        self.assert_fails("`ffi`")
 
-    def test_renaming_or_glob_importing_std_in_core_code_fails(self):
-        for line in ("use std as s;", "use ::std as s;", "extern crate std as s;", "use std::{self as s};",
-                     "use std::{fmt, self as s};", "use std::{fmt::{self, Write}, self as s};", "use std::{\n    self as s,\n};", "use std::*;",
-                     "use std::{*};", "use std::{fmt, *};", "use std::{fmt::{self, Write}, *};"):
-            with self.subTest(line=line):
-                self.repo.write("crates/scoot-core/src/world/io.rs", f"fn a() {{}}\n{line}\n")
-                self.assert_fails("crates/scoot-core/src/world/io.rs:2")
+    def test_the_outside_world_in_core_code_fails(self):
+        for use in ("std.os.getpid()", "std.sys.Fs.read_text(p)?", "std.ffi.CStr.of(p)", "f() needs { std.sys.Clock }"):
+            with self.subTest(use=use):
+                self.repo.write("blood/scoot-core/layout.blood", f"/// A.\nfn a() {{\n    {use}\n}}\n")
+                self.assert_fails("blood/scoot-core/layout.blood:3")
 
-    def test_io_through_an_import_of_std_itself_fails(self):
-        for call in ("std::fs::read(p);", "self::std::fs::read(p);"):
-            with self.subTest(call=call):
-                self.repo.write("crates/scoot-core/src/world/io.rs", f"use std::{{self, fmt}};\n{call}\n")
-                self.assert_fails("crates/scoot-core/src/world/io.rs:2")
-
-    def test_importing_std_itself_or_renaming_one_of_its_modules_passes(self):
-        self.repo.write("crates/scoot-core/src/world/mod.rs", "use std::{self, fmt::{self as f, Write}};\nuse std::collections::*;\nuse std::{cmp::*, iter::{*}};\n")
+    def test_the_same_in_tests_a_comment_or_the_replay_program_passes(self):
+        self.repo.write("blood/scoot-core/replay_tests.blood", "let a = std.sys.Fs.read_text(p)?\n")
+        self.repo.write("blood/scoot-core/replay.blood", "let a = std.os.args()\n")
+        self.repo.write("blood/scoot-core/layout.blood", "// std.os would be I/O.\nlet a = std.num.max(1, 2)\n")
+        self.repo.write("blood/scoot/main.blood", "let a = std.os.args()\n")
         self.assert_passes()
-
-    def test_io_after_a_string_holding_two_slashes_fails(self):
-        for text in ('"http://x"', 'r#"a "// b"#', '"\\"//"', "'\"', \"//\""):
-            with self.subTest(text=text):
-                self.repo.write("crates/scoot-core/src/world/io.rs", f"fn a() {{}}\nfn b() {{ c({text}); std::fs::read(p); }}\n")
-                self.assert_fails("crates/scoot-core/src/world/io.rs:2")
-
-    def test_io_named_only_in_a_string_or_a_block_comment_passes(self):
-        self.repo.write("crates/scoot-core/src/layout.rs", '/* std::fs\n   std::net */\nconst A: &str = "std::fs";\nfn a<\'a>(b: &\'a str) {}\n')
-        self.assert_passes()
-
-    def test_a_brace_in_a_string_does_not_end_an_inline_test_module(self):
-        self.repo.write("crates/scoot-core/src/layout.rs", "#[cfg(test)]\nmod tests {\n    const A: &str = \"}\";\n    use std::fs;\n}\n")
-        self.assert_passes()
-
-    def test_an_invalid_manifest_is_reported_once(self):
-        self.repo.write("crates/scoot-core/Cargo.toml", "[package\n")
-        result = self.assert_fails("crates/scoot-core/Cargo.toml: not valid TOML")
-        self.assertEqual(result.stdout.count("not valid TOML"), 1, result.stdout)
-
-    def test_a_grouped_import_split_across_lines_fails(self):
-        for group in ("use std::{\n    fs,\n};", "use std::{\n    collections::HashMap,\n    thread::spawn,\n};"):
-            with self.subTest(group=group):
-                self.repo.write("crates/scoot-core/src/lib.rs", "pub mod layout;\n" + group + "\n")
-                self.assert_fails("crates/scoot-core/src/lib.rs:2")
-
-    def test_code_after_an_inline_test_module_is_still_checked(self):
-        self.repo.write("crates/scoot-core/src/layout.rs", (
-            "pub fn a() {}\n\n#[cfg(test)]\nmod tests {\n    use std::fs;\n    fn b() { if x { y() } }\n}\n\n"
-            "pub fn spawn() {\n    std::thread::spawn(|| {});\n}\n"))
-        result = self.assert_fails("crates/scoot-core/src/layout.rs:10")
-        self.assertNotIn("layout.rs:5", result.stdout)
-
-    def test_the_same_use_in_tests_or_a_comment_passes(self):
-        self.repo.write("crates/scoot-core/src/world/tests/bench.rs", "use std::time::Instant;\nuse std::fs;\n")
-        self.repo.write("crates/scoot-core/src/layout.rs", "// No std::fs or wayland here.\npub fn a() {}\n\n#[cfg(test)]\nmod tests {\n    use std::thread;\n}\n")
-        self.assert_passes()
-
-    def test_other_std_modules_pass(self):
-        self.repo.write("crates/scoot-core/src/world/mod.rs", "use std::collections::HashMap;\nuse std::fmt;\nuse std::sync::Arc;\n")
-        self.assert_passes()
-
-
-class Forks(Case):
-    """A git dependency is one of scoot-sh's forks, recorded in dev/forks.md
-    and keyed in flake.nix's outputHashes at the same rev. The packaging
-    page's forks table and .cargo/config.toml example name it at that rev,
-    on the branch dev/forks.md links."""
-
-    def setUp(self):
-        super().setUp()
-        self.repo.write("Cargo.toml", f'[workspace]\nmembers = ["crates/*"]\n\n[patch.crates-io]\nwayland-backend = {{ git = "https://github.com/scoot-sh/wayland-rs", rev = "{WAYLAND_REV}" }}\n')
-        self.repo.write("crates/scoot/Cargo.toml", f"[package]\nname = \"scoot\"\n\n[target.'cfg(target_os = \"linux\")'.dependencies.smithay]\ngit = \"https://github.com/scoot-sh/smithay\"\nrev = \"{SMITHAY_REV}\"\ndefault-features = false\n")
-        self.repo.write("dev/forks.md", self.fork_row("smithay", SMITHAY_REV[:8]) + self.fork_row("wayland-rs", WAYLAND_REV[:8]))
-        self.flake = f'{{ inputs.nixpkgs.url = "github:NixOS/nixpkgs/{REV}"; outputHashes = {{\n' + fork_hash_key("smithay", SMITHAY_REV) + fork_hash_key("wayland-rs", WAYLAND_REV) + "}; }\n"
-        self.repo.write("flake.nix", self.flake)
-        self.repo.write("CLAUDE.md", "Forks: `dev/forks.md`.\n")
-        self.write_packaging()
-
-    @staticmethod
-    def fork_row(repo, rev, branch=None):
-        branch = branch or f"scoot/{repo}-fix"
-        return f"| [`scoot-sh/{repo}`](https://github.com/scoot-sh/{repo}/tree/{branch}) | upstream | `0ff00983` | `Cargo.toml` rev `{rev}` | a leak |\n"
-
-    @staticmethod
-    def packaging_row(repo, rev, branch=None, why="fixes"):
-        branch = branch or f"scoot/{repo}-fix"
-        return f"| [scoot-sh/{repo}](https://github.com/scoot-sh/{repo}/tree/{branch}) (`{branch}`, on upstream `0ff00983`) | `{rev}` | {why} |\n"
-
-    def packaging_rows(self, **changed):
-        rows = {"smithay": self.packaging_row("smithay", SMITHAY_REV[:8]), "wayland-rs": self.packaging_row("wayland-rs", WAYLAND_REV[:8])}
-        rows.update(changed)
-        return "".join(rows.values())
-
-    @staticmethod
-    def packaging_source(repo, rev, git=None, rev_key=None):
-        git = git or f"https://github.com/scoot-sh/{repo}"
-        return f'[source."git+https://github.com/scoot-sh/{repo}?rev={rev}"]\ngit = "{git}"\nrev = "{rev_key or rev}"\nreplace-with = "vendored-sources"\n\n'
-
-    def packaging_sources(self):
-        return self.packaging_source("smithay", SMITHAY_REV) + self.packaging_source("wayland-rs", WAYLAND_REV)
-
-    CRATES_IO = '[source.crates-io]\nreplace-with = "vendored-sources"\n\n'
-    VENDORED = '[source.vendored-sources]\ndirectory = "vendor"\n'
-
-    def write_packaging(self, rows=None, sources=None, after="", crates_io=CRATES_IO, vendored=VENDORED):
-        rows = self.packaging_rows() if rows is None else rows
-        sources = self.packaging_sources() if sources is None else sources
-        self.repo.write(PACKAGING_DOC, f"# Packaging\n\n```toml\n{crates_io}{sources}{vendored}```\n\n{PACKAGING_FORKS_HEADING}\n\n| Fork | Pinned rev | Why |\n|---|---|---|\n{rows}{after}")
-
-    def test_forks_that_agree_pass(self):
-        self.assert_passes()
-
-    def test_a_full_rev_in_the_forks_table_passes(self):
-        self.repo.write("dev/forks.md", self.fork_row("smithay", SMITHAY_REV) + self.fork_row("wayland-rs", WAYLAND_REV))
-        self.assert_passes()
-
-    def test_a_rev_outside_the_forks_own_table_row_fails(self):
-        wayland = self.fork_row("wayland-rs", WAYLAND_REV[:8])
-        stale = self.fork_row("smithay", "1" * 8)
-        for where, text in (
-            ("the history", stale + f"\nBefore: scoot-sh/smithay rev `{SMITHAY_REV[:8]}`.\n"),
-            ("the commits table", stale + f"| `{SMITHAY_REV[:8]}` | rev `{SMITHAY_REV[:8]}` |\n"),
-            ("another fork's row", stale + self.fork_row("smithay-drm-extras", SMITHAY_REV[:8])),
-            ("a longer rev that differs", self.fork_row("smithay", SMITHAY_REV[:8] + "0" * 32)),
-        ):
-            with self.subTest(where=where):
-                self.repo.write("dev/forks.md", wayland + text)
-                self.assert_fails("`smithay`", "dev/forks.md")
-
-    def test_a_git_dependency_outside_scoot_sh_fails(self):
-        self.repo.write("crates/scootbar/Cargo.toml", '[package]\nname = "scootbar"\n\n[dependencies]\nfoo = { git = "https://github.com/someone/foo", rev = "' + "1" * 40 + '" }\n')
-        self.assert_fails("crates/scootbar/Cargo.toml", "`foo`", "github.com/scoot-sh/")
-
-    def test_a_git_dependency_with_no_rev_fails(self):
-        self.repo.write("crates/scootbar/Cargo.toml", '[package]\nname = "scootbar"\n\n[dependencies]\nfoo = { git = "https://github.com/scoot-sh/foo", branch = "main" }\n')
-        self.assert_fails("crates/scootbar/Cargo.toml", "`foo`", "rev")
-
-    def test_a_rev_missing_from_the_forks_doc_fails(self):
-        self.repo.write("dev/forks.md", self.fork_row("smithay", SMITHAY_REV[:8]))
-        self.assert_fails("Cargo.toml", "`wayland-backend`", "dev/forks.md")
-
-    def test_a_rev_missing_from_the_flake_output_hashes_fails(self):
-        self.repo.write("flake.nix", self.flake.replace(f"?rev={SMITHAY_REV}#{SMITHAY_REV}", f"?rev={OTHER}#{OTHER}"))
-        self.assert_fails("crates/scoot/Cargo.toml", "`smithay`", "outputHashes")
-
-    def test_a_full_rev_in_the_packaging_row_passes(self):
-        self.write_packaging(rows=self.packaging_row("smithay", SMITHAY_REV) + self.packaging_row("wayland-rs", WAYLAND_REV))
-        self.assert_passes()
-
-    def test_a_stale_rev_in_a_packaging_row_fails(self):
-        for repo, name, rev in (("smithay", "`smithay`", SMITHAY_REV), ("wayland-rs", "`wayland-backend`", WAYLAND_REV)):
-            with self.subTest(repo=repo):
-                self.write_packaging(rows=self.packaging_rows(**{repo: self.packaging_row(repo, "11111111")}))
-                self.assert_fails(name, PACKAGING_DOC, "does not give in its Pinned rev cell")
-
-    def test_a_packaging_row_rev_that_differs_after_eight_characters_fails(self):
-        self.write_packaging(rows=self.packaging_rows(smithay=self.packaging_row("smithay", SMITHAY_REV[:8] + "0" * 32)))
-        self.assert_fails("`smithay`", "does not give in its Pinned rev cell")
-
-    def test_the_pinned_rev_outside_the_pinned_rev_cell_does_not_count(self):
-        row = self.packaging_row("wayland-rs", "11111111", why=f"moving to `{WAYLAND_REV[:8]}`")
-        self.write_packaging(rows=self.packaging_rows(**{"wayland-rs": row}))
-        self.assert_fails("`wayland-backend`", "does not give in its Pinned rev cell")
-
-    def test_a_missing_packaging_row_fails(self):
-        self.write_packaging(rows=self.packaging_row("smithay", SMITHAY_REV[:8]))
-        self.assert_fails("`wayland-backend`", "has no row for scoot-sh/wayland-rs")
-
-    def test_a_packaging_row_for_an_unpinned_fork_fails(self):
-        self.write_packaging(rows=self.packaging_rows() + self.packaging_row("smithay-drm-extras", SMITHAY_REV[:8]))
-        self.assert_fails("row for scoot-sh/smithay-drm-extras, which no Cargo.toml pins")
-
-    def test_a_scoot_sh_row_in_another_table_passes(self):
-        other = "\n## Building\n\n| Repo | What |\n|---|---|\n| [scoot-sh/scoot](https://github.com/scoot-sh/scoot) | the compositor |\n"
-        self.write_packaging(after=other)
-        self.assert_passes()
-
-    def test_a_page_with_no_forks_heading_fails(self):
-        self.write_packaging()
-        self.repo.write(PACKAGING_DOC, self.repo.read(PACKAGING_DOC).replace(PACKAGING_FORKS_HEADING, "## Forks"))
-        self.assert_fails("has no row for scoot-sh/smithay", "has no row for scoot-sh/wayland-rs")
-
-    def test_branch_agreement_matrix(self):
-        # The link's branch and the named branch, each this fork's
-        # dev/forks.md branch or not. Only both matching passes.
-        good = "scoot/wayland-rs-fix"
-        for link_ok in (True, False):
-            for name_ok in (True, False):
-                with self.subTest(link_ok=link_ok, name_ok=name_ok):
-                    link = good if link_ok else "scoot/old"
-                    name = good if name_ok else "scoot/older"
-                    row = f"| [scoot-sh/wayland-rs](https://github.com/scoot-sh/wayland-rs/tree/{link}) (`{name}`, on 0.3.17) | `{WAYLAND_REV[:8]}` | caps |\n"
-                    self.write_packaging(rows=self.packaging_rows(**{"wayland-rs": row}))
-                    if link_ok and name_ok:
-                        self.assert_passes()
-                    else:
-                        result = self.assert_fails("`wayland-backend`", "names or links branch")
-                        if not link_ok:
-                            self.assertIn("scoot/old,", result.stdout)
-                        if not name_ok:
-                            self.assertIn("scoot/older,", result.stdout)
-
-    def test_another_forks_branch_in_a_row_fails(self):
-        self.write_packaging(rows=self.packaging_rows(**{"wayland-rs": self.packaging_row("wayland-rs", WAYLAND_REV[:8], branch="scoot/smithay-fix")}))
-        self.assert_fails("`wayland-backend`", "names or links branch scoot/smithay-fix")
-
-    def test_a_row_naming_no_branch_fails(self):
-        row = f"| [scoot-sh/wayland-rs](https://github.com/scoot-sh/wayland-rs) (on 0.3.17) | `{WAYLAND_REV[:8]}` | caps |\n"
-        self.write_packaging(rows=self.packaging_rows(**{"wayland-rs": row}))
-        self.assert_fails("`wayland-backend`", "names no branch")
-
-    def test_a_stale_config_source_fails(self):
-        for repo, name, rev in (("smithay", "`smithay`", SMITHAY_REV), ("wayland-rs", "`wayland-backend`", WAYLAND_REV)):
-            with self.subTest(repo=repo):
-                self.write_packaging(sources=self.packaging_sources().replace(rev, OTHER))
-                self.assert_fails(name, "has no source for", f"scoot-sh/{repo} at rev {OTHER[:8]}, which no Cargo.toml pins")
-
-    def test_a_stale_rev_key_under_the_right_label_fails(self):
-        for repo, name, rev in (("smithay", "`smithay`", SMITHAY_REV), ("wayland-rs", "`wayland-backend`", WAYLAND_REV)):
-            with self.subTest(repo=repo):
-                other = self.packaging_source("wayland-rs" if repo == "smithay" else "smithay", WAYLAND_REV if repo == "smithay" else SMITHAY_REV)
-                self.write_packaging(sources=self.packaging_source(repo, rev, rev_key=OTHER) + other)
-                result = self.assert_fails(name, f"says rev = '{OTHER[:8]}'", f"at rev {OTHER[:8]}, which no Cargo.toml pins")
-                self.assertNotIn("has no source for", result.stdout)
-
-    def test_a_wrong_git_key_under_the_right_label_fails(self):
-        for repo, name, rev in (("smithay", "`smithay`", SMITHAY_REV), ("wayland-rs", "`wayland-backend`", WAYLAND_REV)):
-            with self.subTest(repo=repo):
-                other = self.packaging_source("wayland-rs" if repo == "smithay" else "smithay", WAYLAND_REV if repo == "smithay" else SMITHAY_REV)
-                self.write_packaging(sources=self.packaging_source(repo, rev, git=f"https://github.com/Smithay/{repo}") + other)
-                self.assert_fails(name, f"says git = 'https://github.com/Smithay/{repo}'")
-
-    def test_a_source_with_no_replace_with_fails(self):
-        self.write_packaging(sources=self.packaging_sources().replace('replace-with = "vendored-sources"\n', "", 1))
-        self.assert_fails("`smithay`", "has no replace-with")
-
-    def test_replace_with_must_name_a_source_with_a_directory_key(self):
-        # The source replace-with names: there or not, and with a directory
-        # key or not. Only a source with one passes.
-        for exists in (True, False):
-            for directory in (True, False):
-                with self.subTest(exists=exists, directory=directory):
-                    target = '[source.local]\ndirectory = "vendor"\n' if directory else '[source.local]\nregistry = "sparse+https://example.org/"\n'
-                    sources = self.packaging_sources().replace('replace-with = "vendored-sources"', 'replace-with = "local"')
-                    self.write_packaging(sources=sources + (target if exists else ""))
-                    if exists and directory:
-                        self.assert_passes()
-                    else:
-                        for name in ("`smithay`", "`wayland-backend`"):
-                            self.assert_fails(name, "says replace-with = 'local', which names no source with a directory key")
-
-    def test_a_directory_source_in_another_example_does_not_count(self):
-        sources = self.packaging_sources().replace('replace-with = "vendored-sources"', 'replace-with = "local"')
-        self.write_packaging(sources=sources, after='\n```toml\n[source.local]\ndirectory = "vendor"\n```\n')
-        self.assert_fails("`smithay`", "says replace-with = 'local', which names no source with a directory key")
-
-    def test_a_replace_with_that_is_not_a_string_fails(self):
-        self.write_packaging(sources=self.packaging_sources().replace('replace-with = "vendored-sources"', 'replace-with = ["vendored-sources"]', 1))
-        self.assert_fails("`smithay`", "which names no source with a directory key")
-
-    def test_an_empty_directory_key_does_not_count(self):
-        self.write_packaging(vendored='[source.vendored-sources]\ndirectory = ""\n')
-        self.assert_fails("`smithay`", "says replace-with = 'vendored-sources', which names no source with a directory key", "replaces crates-io with")
-
-    def test_a_deleted_vendored_sources_table_fails(self):
-        self.write_packaging(vendored="")
-        result = self.assert_fails("`smithay`", "`wayland-backend`", "says replace-with = 'vendored-sources', which names no source with a directory key")
-        self.assertIn("replaces crates-io with 'vendored-sources', which names no source with a directory key", result.stdout)
-
-    def test_crates_io_must_be_replaced_with_a_directory_source(self):
-        for where, crates_io in (
-            ("deleted", ""),
-            ("unknown", '[source.crates-io]\nreplace-with = "nope"\n\n'),
-            ("not replaced", '[source.crates-io]\n\n'),
-        ):
-            with self.subTest(where=where):
-                self.write_packaging(crates_io=crates_io)
-                result = self.assert_fails("replaces crates-io with")
-                self.assertNotIn("`smithay`", result.stdout)
-
-    def test_a_stale_label_alone_is_a_leftover_source(self):
-        # git and rev keys at the pin, only the label stale: cargo matches
-        # on the keys, but the label still names a rev nothing pins.
-        stale = self.packaging_source("wayland-rs", OTHER, rev_key=WAYLAND_REV)
-        self.write_packaging(sources=self.packaging_sources() + stale)
-        result = self.assert_fails(f"scoot-sh/wayland-rs at rev {OTHER[:8]}, which no Cargo.toml pins")
-        self.assertNotIn("has no source for", result.stdout)
-
-    def test_a_git_label_with_no_git_key_is_checked(self):
-        # A git+ label alone, no git or rev key: still a source, so the
-        # stale rev its label names is a leftover.
-        bare = f'[source."git+https://github.com/scoot-sh/wayland-rs?rev={OTHER}"]\nreplace-with = "vendored-sources"\n\n'
-        self.write_packaging(sources=self.packaging_sources() + bare)
-        self.assert_fails(f"scoot-sh/wayland-rs at rev {OTHER[:8]}, which no Cargo.toml pins")
-
-    def test_a_git_source_under_a_plain_label_is_checked(self):
-        # Not a git+ label, but a git key: still a source, so a stale rev
-        # in it is a leftover.
-        plain = f'[source.my-fork]\ngit = "https://github.com/scoot-sh/wayland-rs"\nrev = "{OTHER}"\nreplace-with = "vendored-sources"\n\n'
-        self.write_packaging(sources=self.packaging_sources() + plain)
-        self.assert_fails(f"scoot-sh/wayland-rs at rev {OTHER[:8]}, which no Cargo.toml pins")
-
-    def test_an_unparsable_config_example_fails(self):
-        self.write_packaging(sources=self.packaging_sources() + "[source\n")
-        self.assert_fails("not valid TOML")
-
-    def test_a_leftover_config_source_beside_the_pinned_one_fails(self):
-        self.write_packaging(sources=self.packaging_sources() + self.packaging_source("wayland-rs", OTHER))
-        result = self.assert_fails(f"scoot-sh/wayland-rs at rev {OTHER[:8]}, which no Cargo.toml pins")
-        self.assertNotIn("has no source for", result.stdout)
 
 
 class ConditionalCiJobs(Case):
@@ -1490,7 +818,7 @@ class SkipCiText(unittest.TestCase):
             git(origin, "config", "uploadpack.allowFilter", "true")
             git(origin, "config", "uploadpack.allowAnySHA1InWant", "true")
             (origin / "scripts").mkdir()
-            for name in ("check-repo-rules", "rust_source.py"):
+            for name in ("check-repo-rules",):
                 shutil.copy2(SCRIPT.parent / name, origin / "scripts" / name)
             git(origin, "add", "-A")
             tree = git(origin, "write-tree")
@@ -1552,22 +880,20 @@ class LinkedAgentDocs(Case):
 
 
 class CitedNamesExist(Case):
-    """Paths, skills, agents and tests that CLAUDE.md, .claude/ and the dev
+    """Paths, skills and agents that CLAUDE.md, .claude/ and the dev
     docs holding agent rules cite exist."""
 
     def setUp(self):
         super().setUp()
         self.repo.write("scripts/smoke-test.sh", "#!/bin/sh\n")
-        self.repo.write("crates/scoot/src/config/tests.rs", "fn an_unwritable_parent_is_a_loud_refusal() {}\n")
-        self.repo.write("crates/scootbar/fuzz/Cargo.lock", "\n")
+        self.repo.write("blood/scootbar/package.lock", "\n")
         self.repo.write(".claude/agents/scoot-reviewer.md", "Read `CLAUDE.md`.\n")
         self.repo.write(".claude/skills/backlog/SKILL.md", "Cite by URL.\n")
         self.repo.write("CLAUDE.md", (
-            "Run `scripts/smoke-test.sh` and `crates/*/fuzz/Cargo.lock`, see `crates/scoot/src/`.\n"
-            "As `config::tests::an_unwritable_parent_is_a_loud_refusal` does.\n"
+            "Run `scripts/smoke-test.sh` and `blood/*/package.lock`, see `blood/scoot/`.\n"
             "The `backlog` skill; `scoot-reviewer`; `scoot-core`; `.claude/agents/scoot-reviewer.md`.\n"
-            "Skip `~/.cargo/git/checkouts/smithay-*/<rev>`, `/mnt/scoot`, `https://linear.app/x/y`, `.#docs-site`, `$HOME/x`.\n"
-            "```sh\ntarget/debug/scoot --headless\n```\n"
+            "Skip `~/.cache/blood/<rev>`, `/mnt/scoot`, `https://linear.app/x/y`, `.#docs-site`, `$HOME/x`.\n"
+            "```sh\nresult/bin/scoot --headless\n```\n"
         ))
 
     def test_cited_names_that_exist_pass(self):
@@ -1575,7 +901,7 @@ class CitedNamesExist(Case):
 
     def test_a_missing_path_fails(self):
         self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "Run `scripts/gone.sh`.\n")
-        self.assert_fails("CLAUDE.md:8: `scripts/gone.sh`")
+        self.assert_fails("CLAUDE.md:7: `scripts/gone.sh`")
 
     def test_a_name_missing_from_a_dev_doc_with_agent_rules_fails(self):
         self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "See `dev/README.md` and `dev/agent-pitfalls.md`.\n")
@@ -1584,8 +910,8 @@ class CitedNamesExist(Case):
         self.assert_passes()
         for doc in ("dev/README.md", "dev/agent-pitfalls.md"):
             with self.subTest(doc=doc):
-                self.repo.write(doc, "Run `scripts/gone.sh`.\nAs `config::tests::a_renamed_away_test` does.\n")
-                self.assert_fails(f"{doc}:1: `scripts/gone.sh`", f"{doc}:2: `config::tests::a_renamed_away_test`")
+                self.repo.write(doc, "Run `scripts/gone.sh`.\n")
+                self.assert_fails(f"{doc}:1: `scripts/gone.sh`")
                 self.repo.write(doc, "Run `scripts/smoke-test.sh`.\n")
 
     def test_a_nix_build_output_or_a_bare_relative_directory_passes(self):
@@ -1601,12 +927,8 @@ class CitedNamesExist(Case):
         self.assert_passes()
 
     def test_a_glob_that_matches_nothing_fails(self):
-        self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "And `crates/*/fuzz/Cargo.toml`.\n")
-        self.assert_fails("`crates/*/fuzz/Cargo.toml`")
-
-    def test_a_missing_test_fails(self):
-        self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "As `config::tests::a_renamed_away_test` does.\n")
-        self.assert_fails("`config::tests::a_renamed_away_test`")
+        self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "And `blood/*/fuzz.toml`.\n")
+        self.assert_fails("`blood/*/fuzz.toml`")
 
     def test_a_missing_skill_fails(self):
         self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "The `ghost` skill covers it.\n")
@@ -1631,14 +953,14 @@ class CitedNamesExist(Case):
         self.assert_passes()
 
     def test_a_missing_path_under_a_real_top_level_directory_still_fails(self):
-        self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "See `scripts/no-such-script` and `crates/scoot/src/gone.rs`.\n")
-        self.assert_fails("`scripts/no-such-script`", "`crates/scoot/src/gone.rs`")
+        self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "See `scripts/no-such-script` and `blood/scoot/gone.blood`.\n")
+        self.assert_fails("`scripts/no-such-script`", "`blood/scoot/gone.blood`")
 
     def test_a_missing_relative_path_fails(self):
         self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "See `./scripts/no-such-script` and `../dev/nothere.md`.\n")
         self.repo.write(".claude/skills/backlog/SKILL.md", "See `./queries-gone.md` and `../backlog/gone.md`.\n")
         self.assert_fails(
-            "CLAUDE.md:8: `./scripts/no-such-script`", "CLAUDE.md:8: `../dev/nothere.md`",
+            "CLAUDE.md:7: `./scripts/no-such-script`", "CLAUDE.md:7: `../dev/nothere.md`",
             ".claude/skills/backlog/SKILL.md:1: `./queries-gone.md`",
             ".claude/skills/backlog/SKILL.md:1: `../backlog/gone.md`",
         )

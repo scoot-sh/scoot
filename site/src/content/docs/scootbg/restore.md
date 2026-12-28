@@ -39,6 +39,6 @@ be lost, and stderr says so.
   daemon restarts**: `set` still works on screen, stderr says which file
   to remove or fix, and `scootbg query` reports `"saving":false`. The
   format is documented in
-  [`state.rs`](https://github.com/scoot-sh/scoot/blob/main/crates/scootbg/src/state.rs).
+  [`state.blood`](https://github.com/scoot-sh/scoot/blob/main/blood/scootbg/state.blood).
 - **A state directory** that is someone else's, or writable by its group
   or others, is a warning at start-up.

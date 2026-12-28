@@ -169,8 +169,7 @@
 #   activatable, reloaded never restarted on a config change, with the
 #   daemon's own DND-and-unread push into the bar's `push` module
 #   instead of the mako feed script: `daemon = "mako"` keeps the mako
-#   unit, its overlay-layer config and the feed); a null package, and
-#   a `features` list without `push` beside the feed, each fail eval;
+#   unit, its overlay-layer config and the feed); a null package fails eval;
 #   the clipboard slot (`desktop-clipboard` child) runs with the
 #   profile -- a lean cliphist watched by `wl-paste` (one watcher per
 #   selection, into one history), `wl-copy`/`wl-paste` on PATH, the
@@ -6606,32 +6605,6 @@ let
     desktop.apps.network.enable = false;
     desktop.apps.bluetooth.enable = false;
   } { package = fakeBar; };
-  # ...and a build without the network module gets no `[network]`
-  # keys (the bar would refuse them at startup), while bluetooth,
-  # built in, stays wired.
-  hmDeskBarNoNetModule =
-    evalHomeDesktop
-      {
-        enable = true;
-        package = fakePkg;
-        wallpaper.package = fakeBg;
-        desktop.enable = true;
-        look = "linen";
-      }
-      {
-        package = fakeBar // {
-          override =
-            {
-              buildNoDefaultFeatures ? false,
-              buildFeatures ? [ ],
-            }:
-            fakeBar;
-        };
-        features = [
-          "clock"
-          "bluetooth"
-        ];
-      };
   # The power policy beside the bar module: the charge button's fill
   # unit renders (its `ExecStart` names the system-wide `scoot-charge`
   # by absolute path -- pinned in `_powerPins`, which fails on a bare
@@ -6659,33 +6632,6 @@ let
       dnd = "";
     };
   } { package = fakeBar; };
-  # ...with the daemon on but a bar built without the push module: a
-  # warning names the missing feature and the table/layout entry are left
-  # out (pinned in `_notifPins`).
-  # The stand-in bar is a plain derivation, so it gains the `.override`
-  # the features option asks of a real package (returning itself: only
-  # the option plumbing is under test here, not a rebuild).
-  hmDeskBarNoPush =
-    evalHomeDesktopWith [ ]
-      {
-        enable = true;
-        package = fakePkg;
-        wallpaper.package = fakeBg;
-        desktop.enable = true;
-        look = "linen";
-      }
-      {
-        package = fakeBar // {
-          override =
-            {
-              buildNoDefaultFeatures ? false,
-              buildFeatures ? [ ],
-            }:
-            fakeBar;
-        };
-        features = [ "clock" ];
-      };
-
   # --- eval-time structural pins (fail `nix flake check` at eval) ---
   #
   # Note on what these prove: standalone `lib.evalModules` COLLECTS
@@ -8018,11 +7964,6 @@ let
         assert overlaid.scootlaunch.drvPath == built.scootlaunch.drvPath;
         true
       )
-      # ...with SVG icons in it, as the module that takes `features` is told.
-      (
-        assert built.scootlaunch.hasEveryFeature;
-        true
-      )
       (
         assert lib.getExe built.scootlaunch == "${built.scootlaunch}/bin/scootlaunch";
         true
@@ -8220,11 +8161,6 @@ let
       (
         assert
           osOverlaid.config.programs.scoot.desktop.notifications.package.drvPath == built.scootnotify.drvPath;
-        true
-      )
-      # The bar has every module in it, and says so to its own module.
-      (
-        assert built.scootbar.hasEveryFeature;
         true
       )
       # One binary named for the bar in each, and the demo runs the bare
@@ -11095,17 +11031,15 @@ let
       true
     )
     # ...and every `scootnotify` bind the profile renders is a command the
-    # CLI accepts. The grammar mirrors `parse_args` in
-    # `crates/scootnotify/src/cli.rs`: `msg dismiss` takes `--all` or a
+    # CLI accepts. The grammar mirrors
+    # `blood/scootnotify/words.blood`: `msg dismiss` takes `--all` or a
     # `u32` id other than 0 (leading zeros and a `+` parse), `msg dnd` takes
     # nothing (reads) or on|off|toggle|status, `msg restore` takes nothing.
     # It is a mirror, not the parser: this check evaluates against the
     # `fakeNotifyScoot` stand-in, and building the real binary into an
-    # eval-only check would cost a Rust build for a string test. The
-    # grammar's own accepts and rejects are pinned below, so a drift on
-    # either side shows as a failure here. The same strings run through the
-    # real parser in `the_msg_grammar_matches_the_nix_bind_guard`
-    # (`crates/scootnotify/src/cli/tests.rs`): update both together.
+    # eval-only check would cost a build for a string test. The
+    # grammar's own accepts and rejects are pinned below; the real parser's
+    # are in `blood/scootnotify/words_tests.blood`: update both together.
     (
       let
         # The id: digits, value 1..4294967295 (`u32::MAX`), zeros allowed
@@ -12039,23 +11973,6 @@ let
       assert
         (osDeskBarOff.config.programs.scootbar.settings.bell or { }) == { }
         && (osDeskBarOff.config.programs.scootbar.settings.push or { }) == { };
-      true
-    )
-    # With a bar built without the push feature: no eval failure; the
-    # table and layout entry are left out (the file would refuse the table
-    # at start), and one warning names the missing feature.
-    (
-      assert builtins.length (failing hmDeskBarNoPush.config) == 0;
-      true
-    )
-    (
-      assert lib.any (w: lib.hasInfix "needs the push" w) hmDeskBarNoPush.config.warnings;
-      true
-    )
-    (
-      assert
-        (hmDeskBarNoPush.config.programs.scootbar.settings.bell or { }) == { }
-        && !(builtins.elem "notifications" hmDeskBarNoPush.config.programs.scootbar.settings.right);
       true
     )
   ];
@@ -13386,19 +13303,6 @@ let
     )
     (
       assert !(osDeskBar.config.programs.scootbar.settings ? bluetooth);
-      true
-    )
-    # ...and only for a module the bar has built in.
-    (
-      assert !(hmDeskBarNoNetModule.config.programs.scootbar.settings ? network);
-      true
-    )
-    (
-      assert
-        hmDeskBarNoNetModule.config.programs.scootbar.settings.bluetooth.menu-command == [
-          (slotScriptBin hmDeskBarNoNetModule "scoot-bluetooth-pick")
-          "menu"
-        ];
       true
     )
   ];
@@ -19633,9 +19537,8 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
       #       NAME:FILE` pair per usable line -- the file must exist and
       #       be plain path characters (swaylock `wordexp`s it), the name
       #       must be nonempty and colon-free, and a name with a space
-      #       stays one argument. The display name is scootbg's
-      #       (`paths::display_name`, pinned on the Rust side with the
-      #       same input): last component, each byte outside
+      #       stays one argument. The display name is scootbg's:
+      #       last component, each byte outside
       #       `[A-Za-z0-9._-]` an underscore.
       export LIVE_T="$SWL_T/live"
       rm -rf "$LIVE_T"
@@ -19660,8 +19563,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
       want="$(printf '%s\n' -i "DP-1:$pic/output-1.png" -i "Dell 27:$pic/output-4.png")"
       [ "$got" = "$want" ] || { echo "live pictures (12d3): got '$got', want '$want'" >&2; exit 1; }
       [ ! -e "$LIVE_T/pwned" ] || { echo "an index line ran a command (12d3)" >&2; exit 1; }
-      # The display name: a hostile one maps byte by byte, the same
-      # string as the Rust pin.
+      # The display name: a hostile one maps byte by byte.
       cp "$image" "$LIVE_T/rt/scootbg-way_land___.lockscreen/output-9.png"
       printf '%s\t%s\n' "ODD" "$LIVE_T/rt/scootbg-way_land___.lockscreen/output-9.png" > "$LIVE_T/rt/scootbg-way_land___.lockscreen/index"
       got="$(collect XDG_RUNTIME_DIR="$LIVE_T/rt" "WAYLAND_DISPLAY=way land:é")"
@@ -19692,8 +19594,8 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     #     above fullscreen -- mako's own default is `top`, which the
     #     compositor hides), the DND section hiding, and the live look
     #     fragment included first (the look's roles render at apply time
-    #     through `scoot-look`'s mako renderer, pinned byte-exact by the
-    #     `shipped` Rust gate, linen included -- so the user config
+    #     through `scoot-look`'s mako renderer, pinned byte-exact by its
+    #     tests, linen included -- so the user config
     #     carries no color itself). Keys after the include win.
     grep -F -x "include=~/.local/state/scoot/look/mako" ${notifConf}
     [ "$(sed -n '3p' ${notifConf})" = "include=~/.local/state/scoot/look/mako" ]
@@ -21103,8 +21005,8 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
 
     # 22. Audio slot content, themed: the wob config is a link into the
     #     live look state (the colors render at apply time through
-    #     `scoot-look`'s wob renderer, pinned byte-exact by the `shipped`
-    #     Rust gate, linen included). The daemon assembles its
+    #     `scoot-look`'s wob renderer, pinned byte-exact by its
+    #     tests, linen included). The daemon assembles its
     #     runtime config from the fragment -- or the static file before
     #     the first apply -- with the hide timeout prepended (never
     #     appended: past a `[style.*]` header a bare key belongs to that
@@ -21912,8 +21814,8 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
   ${lib.optionalString isLinux ''
     # 24. Input-method slot content: the candidate theme is a link into
     #     the live look state (the colors render at apply time through
-    #     `scoot-look`'s fcitx5 renderer, pinned byte-exact by the
-    #     `shipped` Rust gate) and the classic UI
+    #     `scoot-look`'s fcitx5 renderer, pinned byte-exact by its
+    #     tests) and the classic UI
     #     names it on both the light and the dark path. Build-time
     #     greps, not eval asserts: an eval-time read of these
     #     derivations builds them, which breaks evaluating this

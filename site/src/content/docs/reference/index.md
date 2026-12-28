@@ -26,7 +26,7 @@ task; use these for the exact shape of everything.
 | [Versions and compatibility](./versions.md) | what each `--version` prints, which versions work together |
 | [Releases](./releases.md) | get a release, which file is which, verify it |
 | [Cut a release](./cut-a-release.md) | maintainer: version, tag, dry-run, recover |
-| [Package scoot offline](./packaging.md) | vendored tarball, toolchain floor, system libraries per feature, forks, licenses |
+| [Package scoot](./packaging.md) | the `.deb`, `.rpm` and Arch packages: build them, what they depend on, licenses |
 | [Generated CLI pages](./cli.md) | the help every binary prints, its topics, exit codes and environment |
 
 Machine-readable twins of all of the above: [Agents](../agents/index.md#machine-readable-docs).

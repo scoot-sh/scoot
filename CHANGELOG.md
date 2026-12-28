@@ -17,6 +17,16 @@ release, entries were dated.
 
 ## Unreleased
 
+### The programs in Rust are gone
+
+- `scoot`, `scootbar` and the other plain names of the flake give the programs
+  in Blood. The `-blood` names still work, the `-rust` ones are gone.
+- `programs.scoot.blood.enable = false` is an error: take the line out. To keep
+  the programs in Rust, leave it and pin the flake to `v0.10.0`.
+- The `features` lists of the modules do nothing and warn: every module is
+  built in.
+- A release no longer has a file of vendored sources.
+
 ## [0.10.0](https://github.com/scoot-sh/scoot/compare/v0.9.0...v0.10.0) - 2026-12-28
 
 ### ci,nix,docs

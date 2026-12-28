@@ -1,6 +1,6 @@
 # Guest configuration for the scoot development VM.
 #
-# One job: hand a Rust/Wayland compositor a real DRM/KMS device, real libinput
+# One job: hand a Wayland compositor a real DRM/KMS device, real libinput
 # devices and a seat to sit on -- inside a VM that boots on macOS under QEMU/HVF.
 #
 # This imports NixOS's own qemu-vm module. With `virtualisation.host.pkgs` set
@@ -16,9 +16,8 @@
 }:
 
 let
-  # Libraries a Smithay/wlroots-style compositor links against. Their `.dev`
-  # outputs are installed too, so a plain `cargo build` finds the .pc files via
-  # PKG_CONFIG_PATH below. Linking still wants the dev shell (../flake.nix).
+  # Libraries a compositor links against, with their `.dev` outputs, so that a
+  # C program finds the .pc files via PKG_CONFIG_PATH below.
   compositorDeps = import ./compositor-deps.nix pkgs;
 in
 {
@@ -35,11 +34,9 @@ in
     writableStore = true;
     writableStoreUseTmpfs = false;
 
-    diskSize = 32 * 1024; # writable root; cargo target dirs live here
-    # 4 GiB was not enough: a single rustc building the scoot crate peaks at
-    # ~3.7 GiB anon RSS, and the guest has no swap, so the OOM killer took
-    # builds out repeatedly. Guest RAM costs the Mac about its size plus
-    # ~350 MiB of QEMU overhead (`footprint <qemu pid>`), not double.
+    diskSize = 32 * 1024; # writable root; ~/.cache/blood and /nix grow here
+    # Guest RAM costs the Mac about its size plus ~350 MiB of QEMU overhead
+    # (`footprint <qemu pid>`), not double; the guest has no swap.
     memorySize = 16 * 1024;
     cores = 6;
     graphics = true;
@@ -134,7 +131,7 @@ in
       drm_info                what virtio-gpu exposes
       sudo libinput list-devices
       sway                    reference compositor; WLR_RENDERER=pixman is quicker here
-      cd /mnt/scoot && cargo build      (CARGO_TARGET_DIR is already off 9p)
+      nix develop /mnt/scoot#blood-ci   the compiler and fonts for blood/
 
     ssh dev@localhost -p 2222 from the Mac.
   '';
@@ -206,12 +203,11 @@ in
       sway
       cage
       foot
-      # `--xwayland`'s X server: Smithay starts it as a bare `Xwayland` from
+      # `--xwayland`'s X server: scoot starts it as a bare `Xwayland` from
       # `PATH`, so a `--tty` login here needs it on the system profile or
       # runs Wayland-only (logged loudly). Most likely no new closure: sway's
       # wlroots is built with XWayland support, and so already references
-      # it. The two tiny X clients are what the `--features xwayland` live
-      # suites and scripts/smoke-test.sh's X-window half drive (procps's
+      # it. The two tiny X clients are what scripts/smoke-test.sh's X-window half drives (procps's
       # `pkill`, the third tool they require, is in every NixOS profile).
       # Not in compositor-deps.nix: that list is link-time libraries, fed to
       # the package's buildInputs and the dev shell's LIBRARY_PATH; this is
@@ -225,16 +221,6 @@ in
       # just that the compositor didn't crash.
       imagemagick
 
-      # rust
-      rustc
-      cargo
-      clippy
-      rustfmt
-      # One process per test, which `cargo test` cannot do: several suites
-      # here note that `smithay::utils::SERIAL_COUNTER` is process-global and
-      # shared with every other test in the same binary. Run alongside
-      # `cargo test`, not instead of it -- nextest does not run doctests.
-      cargo-nextest
       gcc
       gnumake
       pkg-config
@@ -242,26 +228,20 @@ in
     ++ compositorDeps
     ++ map (p: p.dev) (lib.filter (p: p ? dev) compositorDeps);
 
-  # Make the system profile a usable pkg-config prefix, so `cargo build` works
-  # in the VM without a dev shell.
+  # Make the system profile a usable pkg-config prefix, so a C
+  # program builds in the VM without a dev shell.
   environment.pathsToLink = [
     "/lib/pkgconfig"
     "/share/pkgconfig"
   ];
   environment.variables = {
     PKG_CONFIG_PATH = "/run/current-system/sw/lib/pkgconfig:/run/current-system/sw/share/pkgconfig";
-    # A couple of the compositor's -sys crates (xkbcommon-sys, pixman-sys)
-    # probe via pkg-config for cflags but link with a bare -lfoo, which finds
-    # nothing without an explicit search path outside a Nix dev shell (which
-    # sets this itself). Everything in compositorDeps above is already in
+    # A bare -lfoo finds nothing without an explicit search path outside a Nix
+    # dev shell. Everything in compositorDeps above is already in
     # systemPackages, so its libs are on the system profile.
     LIBRARY_PATH = "/run/current-system/sw/lib";
     EDITOR = "vim";
-    # Keep build artifacts on the guest disk instead of writing them back
-    # through 9p, which would be painfully slow.
-    CARGO_TARGET_DIR = "/var/cargo-target";
   };
-  systemd.tmpfiles.rules = [ "d /var/cargo-target 1777 root root -" ];
 
   # foot's only font otherwise is DejaVu Sans, which isn't monospace and warns
   # on every launch. This is the system default, not a per-invocation flag.

@@ -1,23 +1,10 @@
-# The expensive half of gh #173 -- the packaged artifacts users install.
+# The packages that a user installs, built on both processors and put into
+# the public cache.
 #
-# WHY THIS IS NOT IN ci.yml: `nix build` compiles the full release
-# dependency tree (Smithay included) inside the Nix store, which shares
-# nothing with ci.yml's cargo `target/` cache -- and until Cachix there
-# was no Nix store cache at all (see ci.yml's note on magic-nix-cache),
-# so every run paid the full build from scratch. Measured 5m10s cold on
-# the 4-vCPU dev VM for both packages together (2026-09-21, branch
-# `backlog/ci-nix-packaging`), which is the same core count as these
-# runners, so that number is representative, not a lower bound. That cost
-# belongs on each merge to main, not on every PR push: ci.yml's every-PR
-# `nix flake check` already evals every output for its system and runs the
-# module suite (`checks.*.scoot-modules`), so what only this workflow can
-# catch is a *compile* breakage under the crane Rust build -- a stale
-# `outputHashes` after a Smithay rev bump, a missing
-# `buildInputs` C library, a file the build reads that fell out of the
-# fileset `src`. Rare, and worth one post-merge run rather than a per-push
-# tax. A red main here names the merge that broke the packaged build, and
-# is fixed forward like any other main-red. (Nightly was the other option;
-# it leaves main red for up to a day, which is strictly worse.)
+# Not in ci.yml: its `blood packages` job already builds these programs for a
+# pull request that changes them, and in the merge queue. What only this
+# workflow does is build them where the result may be trusted, on main, and
+# push it to the cache, so that nobody has to compile scoot.
 #
 # CACHIX, PUSHED FROM MAIN ONLY: two `cachix/cachix-action` steps below
 # share one cache name. The authenticated step runs only on a `push` to
@@ -57,48 +44,12 @@
 #
 # The `--version` lines turn "it compiled" into "the artifact runs": each
 # prints without starting a session, so they need no seat, no socket and no
-# GPU. Separate `nix build` invocations (rather than one command building
-# both) only so each artifact gets a deterministic out-link for those
-# lines; the derivations built are the same either way.
+# GPU. Some of what is asked of the packages can only be asked here, of the
+# built ones: scoot links no libgbm and still finds it, and scootbar links
+# nothing beyond glibc and brings no font (the demo carries one).
 #
-# WHAT THIS CANNOT COVER: the same runner limits as ci.yml (no seat, no
-# VT, no /dev/dri, no GPU) -- this builds the binaries and prints their
-# versions, it never starts a session. Behavior stays on the dev VM behind
-# `cargo` and `scripts/smoke-test.sh`. The Darwin package
-# (`packages.aarch64-darwin.*`) is likewise not built here -- no CI job
-# runs on a Mac (scoot is a Linux compositor), so that artifact is covered
-# only by a local `nix build` on a Mac.
-#
-# scootbar (https://linear.app/yackey-labs/issue/YAC-1022) is built
-# here too, with three checks only the packaged artifact can answer: that
-# it links nothing beyond glibc (libc, libm) and libgcc_s -- no libEGL, no
-# libgbm, no libwayland -- as the cargo job asserts of its own build; that
-# no font entered its closure (the demo carries one, the bar must not);
-# and that a Cargo feature set given through `.override` reaches the build
-# (the no-modules bar's `--help` says it has none). The demo is a wrapper
-# over the same binary, so building it costs a shell script, and its run
-# of `--version` proves the wrapper passes a command through.
-#
-# Which binaries the cache holds: `scoot` (the single build: the GPU
-# scanout tier compiled in with libgbm reached at run time, so it runs
-# with and without a GPU stack, plus the `xwayland` Cargo feature and
-# Xwayland on `PATH`), `scootbg`, `scootbar` and
-# `scootbar-demo` -- built,
-# checked (`--version` each, so the artifact runs) and pushed on both
-# architectures. The removed `scoot-gpu`/`scoot-gpu-xwayland`,
-# `scoot-xwayland` and `scoot-minimal` packages used
-# to be deliberately separate builds; under crane each extra package
-# derivation was one more compiled-dependencies derivation, rebuilt only when
-# `Cargo.lock` or a fork rev changes (rare by design: `dev/forks.md`)
-# and substituted from the cache on every other push -- so on a code-only
-# merge they cost one small first-party-crates-only compile each (measured
-# on 4 M2 cores: 81--96 s per compositor package against 110--132 s for a
-# full-graph rebuild, 4 recompiled crates against 129--136; the client, the
-# wallpaper and the bar recompile their own crates plus a ~10-crate
-# subgraph in 13--39 s). Three dep derivations in all (scoot, base,
-# plus the docs site's own); code-only merges push only the rebuilt packages.
-# The CPU-only minimal build stays covered as a cargo-only gate in ci.yml
-# (local `cargo build -p scoot --no-default-features`, and likewise).
+# WHAT THIS CANNOT COVER: a session on a real screen (no seat, no VT, no
+# /dev/dri here). That stays on the dev VM.
 #
 # FLAKEHUB (below, `publish` job): after both arch builds succeed on a push
 # to main, the flake itself is published to FlakeHub as a rolling release
@@ -251,13 +202,6 @@ jobs:
           fi
           echo "ok: packaged scoot links no libgbm, opens it by name, and can reach libgbm.so.1 through its RUNPATH"
           ./result-scootbg/bin/scootbg --version | grep -qF "scootbg $ver (protocol "
-
-      # Those in Rust, for whoever has `programs.scoot.blood.enable = false`.
-      - name: nix build the programs in Rust
-        run: |
-          for name in $(nix eval --raw ".#packages.${{ matrix.system }}" --apply 'p: toString (builtins.filter (n: builtins.match ".*-rust" n != null) (builtins.attrNames p))'); do
-            nix build ".#$name" --no-link --print-out-paths
-          done
 
       - name: nix build .#scootbar .#scootbar-demo, what it links, its closure
         run: |
