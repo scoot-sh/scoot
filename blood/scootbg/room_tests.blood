@@ -95,16 +95,16 @@ test "a picture needs room for the rows that are wanted at once, and for what it
     let picture = image.Image { w: 30, h: 2000, pixels: Vec.zeroed_u8(30 * 2000 * 4) }
     let png = image.png_encode(picture)?
     let (of_png, row, all) = (label_of(png)?, 30u64 * 4, 30u64 * 2000 * 4)
-    // A row and 128 more, or a quarter more than many, and never more than there are, with those that come at
+    // A row and eight more, 128 more than some or a quarter more than many, and never more than there are, with those that come at
     // once and the one above.
     let made = rows.Png.room(png, 30, 2000)
-    for (most, room) in [(1u32, row * 138), (1200, row * 1509), (1900, all + row * 9)] { assert room_for(png, of_png, most) == room + made }
+    for (most, room) in [(1u32, row * 18), (100, row * 237), (1200, row * 1509), (1900, all + row * 9)] { assert room_for(png, of_png, most) == room + made }
     let jpeg = image.jpeg.encode(picture, 80)?
-    assert room_for(jpeg, label_of(jpeg)?, 1) == row * (1 + 128 + 64 + 1) + 30 * 512
-    let of_other = row * (1 + 128 + 1 + 1) + 30 * 16
+    assert room_for(jpeg, label_of(jpeg)?, 1) == row * (1 + 8 + 64 + 1) + 30 * 512
+    let of_other = row * (1 + 8 + 1 + 1) + 30 * 16
     assert room_for([], Label { format: .Gif, ..of_png }, 1) == of_other + all / 4 + 8192
     assert room_for([], Label { format: .Webp, ..of_png }, 1) == of_other
     // Every second row of an interlaced one.
     png[28] = 1
-    assert room_for(png, of_png, 1) == row * 138 + made + all / 2 + 30 * 8
+    assert room_for(png, of_png, 1) == row * 18 + made + all / 2 + 30 * 8
 }

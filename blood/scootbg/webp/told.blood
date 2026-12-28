@@ -138,6 +138,14 @@ pub fn Webp.next(mut p: Webp, d: [u8], mut to: scootbg.rows.Held) fails { scootb
     to.end += 1
 }
 
+/// Reads what is left of a lossless one and makes no rows of it: nothing that is wrong would show in
+/// those. Whether it did.
+@budget(max_heap_allocs: 0)
+pub fn Webp.ends(mut p: Webp, d: [u8]) -> bool fails { scootbg.rows.Broken } {
+    if p.t.exact { p.exact[0].ends(d[p.t.at..p.t.end])? }
+    p.t.exact
+}
+
 /// Puts the next row of the picture itself to `to`.
 @budget(max_heap_allocs: 0)
 priv fn Webp.put(mut p: Webp, d: [u8], mut to: [u8]) fails { scootbg.rows.Broken } {

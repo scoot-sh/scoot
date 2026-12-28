@@ -662,3 +662,17 @@ if code == 12 => fail Undrawn { why: .NoRoom { bytes: std.sys.stat_size(st).to_u
 ====
 if code == 12 => fail Undrawn { why: .Unreadable { why: trouble(code) } }
 >>>>
+
+<<<< scootbg/webp/exact.blood  # what is left of a lossless WebP is not read to its last row
+while e.done < e.h.to_u64() {
+        e.done += 1
+====
+while e.done + 1 < e.h.to_u64() {
+        e.done += 1
+>>>>
+
+<<<< scootbg/rows/held.blood  # many rows are held where one is wanted at once
+std.num.min(most.to_u64() * 8, std.num.max(most / 4, 128).to_u64())
+====
+std.num.max(most / 4, 128).to_u64()
+>>>>

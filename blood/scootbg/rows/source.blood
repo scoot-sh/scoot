@@ -85,6 +85,13 @@ pub fn Source.have(mut s: Source, d: [u8], first: u32, end: u32) fails { Broken 
 
 /// Reads all that is left, only to know that the file is whole.
 pub fn Source.finish(mut s: Source, d: [u8]) fails { Broken } {
+    if s.by is .Webp { .. } {
+        if move std.mem.replace(mut s.by, .Whole) is .Webp { p } {
+            let p = p
+            if p.ends(d)? { s.held.end = s.h }
+            s.by = .Webp { p: move p }
+        }
+    }
     s.have(d, s.h, s.h)?
     if s.by is .Png { p } { p.ends(d)? }
 }

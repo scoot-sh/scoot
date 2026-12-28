@@ -249,6 +249,15 @@ fn webp_by_library(file: [u8], clear: bool) -> Vec<u8> {
     got.pixels
 }
 
+/// Whether a picture is right to its end, of which so many rows are made.
+fn is_whole(file: [u8], rows: u32) -> bool {
+    try {
+        let h = label_of(file)?
+        let s = open_picture(file, h, UNDER, 1)?
+        try { s.have(file, 0, rows)?; s.finish(file)?; true } catch { scootbg.rows.Broken {} => false }
+    } catch { Undrawn { .. } => false }
+}
+
 test "a lossless WebP of any kind is read as the library reads it, and one with a wrong byte does not trap" {
     assert prove.flaw(verify.check(seed: 41, trials: 400) { mut t =>
         let (w, h) = (t.pick(60) + 1, t.pick(40) + 1)
@@ -258,8 +267,9 @@ test "a lossless WebP of any kind is read as the library reads it, and one with 
         if got.px != webp_by_library(file, clear) { return false }
         let at = 20 + t.pick(file.len() - 20)
         file[at] = file[at] ^ (1 + t.pick(255)).to_u8()
-        let _ = try read_bitmap(file, UNDER)
-        true
+        // Where no rows are made, the same are right and wrong.
+        let whole = (try read_bitmap(file, UNDER)) is .Ok(_)
+        whole == is_whole(file, 0) && whole == is_whole(file, h.to_u32() / 2)
     }) == ""
 }
 
