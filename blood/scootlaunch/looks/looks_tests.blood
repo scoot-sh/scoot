@@ -209,15 +209,36 @@ test "a pane whose words are only just clear lets less through" {
     assert i.tint > 204 && scoot_look.worst_over(rgb(white), rgb(gray), i.tint.to_u8()).ratio >= 4.5
 }
 
-test "small print can be read on any look and over any wallpaper" {
-    assert prove.flaw(verify.check(seed: 25, trials: 150) { mut t =>
-        let shade = scootkit.tile.Color { r: t.pick(256).to_u8(), g: t.pick(256).to_u8(), b: t.pick(256).to_u8() }
-        let dark = scoot_look.contrast(rgb(shade), scoot_look.Rgb { r: 255, g: 255, b: 255 }) > 9.0
-        let words = if dark { scootkit.tile.Color { r: 255, g: 255, b: 255 } } else { scootkit.tile.Color { r: 0, g: 0, b: 0 } }
-        if scoot_look.contrast(rgb(shade), rgb(words)) < 9.0 { return true }
-        let i = inks(shade, words, scootui.draw.geom.mix(shade, words, t.pick(200).to_u32()))
-        i.tint >= 204 && i.tint <= 255 && reads(i.quiet, shade, words, i.field, i.tint) && scoot_look.worst_over(rgb(words), rgb(shade), i.tint.to_u8()).ratio >= 4.5
+priv fn any_color(mut t: std.Tape) -> scootkit.tile.Color { scootkit.tile.Color { r: t.pick(256).to_u8(), g: t.pick(256).to_u8(), b: t.pick(256).to_u8() } }
+
+/// From 6 to 1 between words and pane on, every text of the gallery can be
+/// read: below it the field and the lift alone may take too much.
+test "small print and words can be read on any look and over any wallpaper" {
+    let tried: u64 = 0
+    assert prove.flaw(verify.check(seed: 25, trials: 600) { mut t =>
+        let shade = any_color(mut t)
+        let (white, black) = (scootui.draw.geom.rgb(255, 255, 255), scootui.draw.geom.rgb(0, 0, 0))
+        let far = if scoot_look.contrast(rgb(shade), rgb(white)) > scoot_look.contrast(rgb(shade), rgb(black)) { white } else { black }
+        let words = scootui.draw.geom.mix(far, any_color(mut t), t.pick(100).to_u32())
+        if scoot_look.contrast(rgb(shade), rgb(words)) < 6.0 { return true }
+        tried += 1
+        let i = inks(shade, words, scootui.draw.geom.mix(shade, words, t.pick(256).to_u32()))
+        i.tint >= 204 && i.tint <= 255 && reads(i.quiet, shade, words, i.field, i.tint) && reads(words, shade, words, i.field, i.tint)
     }) == ""
+    assert tried > 100
+}
+
+test "the words can be read on the lift of the column in focus, and no more of the pane is closed for it than that takes" {
+    let white = scootkit.tile.Color { r: 255, g: 255, b: 255 }
+    // Over white, 204 of this pane leaves 5.25 to 1, and 4.4997 on the lift.
+    let shade = scootkit.tile.Color { r: 82, g: 67, b: 72 }
+    let i = inks(shade, white, shade)
+    assert i.tint == 205 && i.quiet == white && reads(white, shade, white, i.field, i.tint)
+    // The two looks of ours let through what they did.
+    let afterglow = inks(scootui.draw.geom.rgb(0x1c, 0x1a, 0x22), scootui.draw.geom.rgb(0xf1, 0xef, 0xea), scootui.draw.geom.rgb(0x94, 0x8f, 0x9c))
+    let linen = inks(scootui.draw.geom.rgb(0xfc, 0xfa, 0xfc), scootui.draw.geom.rgb(0x24, 0x1f, 0x33), scootui.draw.geom.rgb(0x6c, 0x65, 0x77))
+    assert afterglow.tint == 238 && afterglow.quiet == scootui.draw.geom.rgb(166, 161, 171)
+    assert linen.tint == 236 && linen.quiet == scootui.draw.geom.rgb(99, 92, 110)
 }
 
 test "the picture behind reaches to the edges of the pane" {

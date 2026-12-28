@@ -5,9 +5,10 @@
 //!
 //! - **tint**: the frosted backdrop's tint ([`FROSTED`]), raised to the
 //!   least opacity at which the foreground and `dim` both reach 4.5:1 over
-//!   any wallpaper; where no opacity gets `dim` there (a look whose `dim`
-//!   is under 4.5:1 on its own surface), the least that gets the
-//!   foreground there.
+//!   any wallpaper, the foreground on a focused column's lift too (it has
+//!   nothing to step toward there, as `dim` has); where no opacity gets
+//!   `dim` there (a look whose `dim` is under 4.5:1 on its own surface),
+//!   the least that gets the foreground there.
 //! - **quiet**: the ink of secondary text (descriptions, counts, hints, the
 //!   filter's placeholder): `dim` where it reads at 4.5:1 on every ground
 //!   the picker puts it on (the worst backdrop composite, the field, a
@@ -63,24 +64,24 @@ fn worst(ink: Color, surface: Color, tint: u8) -> Option<(f64, Color)> {
 
 /// The picker's inks for a look's `surface`, `foreground` and `dim`.
 pub fn inks(surface: Color, foreground: Color, dim: Color) -> Inks {
-    let (fill, fg, quiet_hex) = (hex(surface), hex(foreground), hex(dim));
-    let both = scoot_look::contrast::wallpaper::legible_opacity(
-        &fill,
-        &[(fg.as_str(), BAR), (quiet_hex.as_str(), BAR)],
-    );
-    let floor = both
-        .or_else(|| scoot_look::contrast::wallpaper::legible_opacity(&fill, &[(fg.as_str(), BAR)]))
-        .unwrap_or(1.0);
-    let tint = (floor * 255.0).ceil().clamp(f64::from(FROSTED.tint), 255.0) as u8;
+    let lifted = |ink: Color, ground: Color| ink.contrast_ratio(ground.mix(foreground, LIFT_ALPHA));
+    let words_read = |tint: u8| {
+        worst(foreground, surface, tint)
+            .is_some_and(|(ratio, on)| ratio >= BAR && lifted(foreground, on) >= BAR)
+    };
+    let dim_reads = |tint: u8| worst(dim, surface, tint).is_some_and(|(ratio, _)| ratio >= BAR);
+    let floor = (0..=u8::MAX)
+        .find(|&tint| words_read(tint) && dim_reads(tint))
+        .or_else(|| (0..=u8::MAX).find(|&tint| words_read(tint)))
+        .unwrap_or(u8::MAX);
+    let tint = floor.max(FROSTED.tint);
     let field = surface.mix(foreground, FIELD_MIX);
     let sel = surface.mix(foreground, SEL_MIX);
     let reads = |ink: Color| -> bool {
         let Some((ratio, ground)) = worst(ink, surface, tint) else {
             return false;
         };
-        ratio >= BAR
-            && ink.contrast_ratio(field) >= BAR
-            && ink.contrast_ratio(ground.mix(foreground, LIFT_ALPHA)) >= BAR
+        ratio >= BAR && ink.contrast_ratio(field) >= BAR && lifted(ink, ground) >= BAR
     };
     let mut quiet = dim;
     let mut step: u16 = 0;
