@@ -253,6 +253,22 @@ test "a subscriber with room to be behind gets every line in order, and is tried
     }
 }
 
+test "four clients may listen, and the fifth is refused until one goes" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)}/s.sock"
+        let s = Server.claim("test", path)?
+        let calls: Vec<Call> = []
+        for _ in 0..5 { calls.push(Call.to(path, "")?) }
+        s.accept()
+        for i in 0u64..5 { assert s.subscribe(i, 1) == (i < 4) }
+        assert s.evict() && s.len() == 4 && s.evict() && s.len() == 3
+        calls.push(Call.to(path, "")?)
+        s.accept()
+        assert s.subscribe(3, 1)
+        s.release()
+    }
+}
+
 test "where all are subscribed the oldest goes, and is told" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)}/s.sock"

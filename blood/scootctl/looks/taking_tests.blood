@@ -209,6 +209,19 @@ test "no more files of a repository are read than a look may have" {
     assert listed("${all}100644 blob ${ID} 5\tx.png\0") == "refused: more than ${MOST_FILES} files: x.png does not fit"
 }
 
+test "a repository that fills its room is stopped, however deep it lies" {
+    provide { std.sys.Host } {
+        let d = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("room")?)
+        std.sys.Fs.make_dir_all("${d}/a/b")?
+        for (size, large) in [(268_435_456u64, false), (268_435_457, true)] {
+            let c = std.sys.command("truncate")
+            for a in ["-s", "${size}", "${d}/a/b/pack"] { std.sys.arg(mut c, a) }
+            assert ended(std.sys.run_bytes(c, 100)?.status).0
+            assert too_large(d) == large
+        }
+    }
+}
+
 test "what git says is told by its beginning and its end" {
     assert git_said(b"a\n\nb\x1b[31m\n") == "a; b?[31m"
     assert git_said(b"1\n2\n3\n4\n5\n6\n7\n8\n") == "1; 2; 3; ...; 6; 7; 8"
