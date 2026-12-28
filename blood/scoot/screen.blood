@@ -78,8 +78,7 @@ fn Server.resize(mut s: Server, width: i64, height: i64) needs { Machine, std.Un
 /// Hands on the frame, if someone can take it. True when they will say that it
 /// is shown.
 fn Server.show(mut s: Server, now: u64) -> bool needs { Machine, std.Unsafe } {
-    if !(s.nested is .Some(_)) { s.world.guard.shown(); return false }
-    if !s.swap.owed { return false }
+    if !(s.nested is .Some(_)) || !s.swap.owed { return false }
     let .Some(n) = s.nested.take() else { return false }
     if s.swap.take() is .Some((i, stale)) {
         let why = if n.target(i) is .Some(to) { s.draw_for_host(to, stale) } else { n.put(s.painter.frame, i, stale); "" }
@@ -149,10 +148,15 @@ fn Server.let_gpu_go(mut s: Server, move g: scoot.glass.Gpu) needs { Machine } {
     if g.card >= 0 { scoot.sys.close(g.card) }
 }
 
-/// Whoever shows the frame should know what is new in it.
+/// Whoever shows the frame should know what is new in it. Without a screen or a host whatever is
+/// drawn is all there is to be seen, whoever asked for it: also a picture that somebody takes.
 fn Server.drew(mut s: Server) {
     s.world.covered()
-    let .Some(t) = s.tty.take() else { s.swap.drew(s.painter.plan.damage); return }
+    let .Some(t) = s.tty.take() else {
+        s.swap.drew(s.painter.plan.damage)
+        if s.nested is .None { s.world.guard.shown() }
+        return
+    }
     s.tell_screens(mut t)
     s.tty = .Some(t)
 }
