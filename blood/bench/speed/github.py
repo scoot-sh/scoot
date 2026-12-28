@@ -25,20 +25,22 @@ PLAYS = {
     "launcher": ("2", 1, ["launcher", "launcher-old", "index", "index-cold"]),
     "bar": ("2", 1, ["popups", "crowd", "waits"]),
     "pictures": ("2", 1 / 5, ["pictures 1920x1080", "pictures 3840x2160"]),
-    "large": ("2", 1 / 5, ["pictures 12000x9000", "frost", "shots"]),
+    "large": ("2", 1 / 5, ["pictures 12000x9000"]),
+    "screen": ("2", 1 / 5, ["frost", "shots"]),
     "programs": ("3", 1 / 2, ["scoot", "ctl", "bar", "portal", "gallery"]),
     "starts-3": ("3", 1 / 2, ["scoot-start", "scoot-cold", "bar-start", "bar-cold", "portal-start", "portal-cold", "gallery-start", "gallery-cold", "use-gallery"]),
     "login": ("3", 1, ["text-login", "use-login", "at-rest"]),
-    "frames": ("3", 2 / 3, ["frames-%d" % i for i in range(1, 9)]),
+    "frames-1": ("3", 2 / 3, ["frames-%d" % i for i in range(1, 5)]),
+    "frames-2": ("3", 2 / 3, ["frames-%d" % i for i in range(5, 9)]),
 }
-# What has to be there first, what is timed, and in how many of the rounds. Two parts may have the same row: their pairs are put together.
+# What has to be there first, what is timed, and in how many of the rounds. The shortest come first. Two parts may have the same row: their pairs are put together.
 BUILDS = {
-    "build-nothing": ([], ["fast-nothing", "programs-nothing"], 1),
     "build-again": (["fast-nothing", "programs-nothing"], ["fast-same", "programs-same"], 1),
     "build-bar": (["fast-nothing", "programs-nothing", "bar-leaf"], ["fast-leaf", "fast-leaf-cold", "programs-leaf", "bar-leaf"], 1),
     "build-compositor": (["fast-nothing", "programs-nothing"], ["fast-scoot", "fast-scoot-cold", "programs-scoot"], 1),
     "build-shared": (["fast-nothing", "programs-nothing"], ["fast-shared", "fast-shared-cold", "programs-shared"], 1),
     "build-apps": (["fast-nothing", "programs-nothing"], ["fast-apps", "fast-apps-cold", "programs-apps"], 1),
+    "build-nothing": ([], ["fast-nothing", "programs-nothing"], 1),
     "suite-nothing-1": ([], ["suite-nothing"], 1 / 2),
     "suite-nothing-2": ([], ["suite-nothing"], 1 / 2),
     "suite-again": (["suite-nothing"], ["suite-same"], 1),
@@ -48,6 +50,10 @@ BUILDS = {
 ELSEWHERE = """Not played here, and measured on vm2 (SPEED.md): the lock, whose shipped program may meet a stand-in for PAM only there;
 the bar's networks and the pretended cards, which need kernel modules; the switcher at other scales and memory after 10 s, whose
 scripts are not in the repository; a real GPU, real DRM, and the rows of the Mac."""
+SUITE = """Rust's own tests, as they ended in the suite rows. Those of its compositor that draw with a GPU fail here within 0.1 s, as a
+runner has none. That makes Rust's suite shorter, not longer, and so these rows favor Rust by it."""
+DESK = """The build rows are those of a desk: the variable CI, which a runner sets, is taken out for both sides. With it `scripts/blood-build`
+builds every program anew, whatever was edited, while Cargo builds only what changed."""
 STEPS = {"fast": "built to try", "programs": "all programs as they ship", "bar": "the bar's tests, built and run", "suite": "all tests, built and run"}
 AFTER = {"nothing": "nothing kept", "same": "nothing changed", "leaf": "after an edit in the bar", "scoot": "after an edit in the compositor",
          "shared": "after an edit in shared code", "apps": "after an edit in what the apps share"}
@@ -195,14 +201,14 @@ def play(name, rounds, folder, out):
 
 
 def build(name, rounds, rust, blood, out):
-    machine, rust, blood, out = Machine(), *map(os.path.realpath, (rust, blood, out)); before, timed, share = BUILDS[name]; n = max(1, round(int(rounds) * share)); os.makedirs(out, exist_ok=True); failed = []
+    machine, rust, blood, out = Machine(), *map(os.path.realpath, (rust, blood, out)); before, timed, share = BUILDS[name]; n = max(1, round(int(rounds) * share)); os.makedirs(out, exist_ok=True); failed, tests = [], []
     # Cargo goes by the dates of files: what ships has sources and a folder of its own (build-rounds.sh).
     ship, target = rust + "-ship", rust + "-target"
     if not os.path.exists(ship): shutil.copytree(rust, ship, symlinks=True, ignore=shutil.ignore_patterns(".git", "target"))
     def step(who, what, save):
         own = who == "rust" and what.startswith("programs-")
         r = subprocess.run([PY, HERE + "/build-times.py", ship if own else rust, blood, "%s/%s-%s.json" % (out, name, save), what], env=dict(os.environ, WHO=who, TARGET=target + "-ship" * own, LIMIT="3000"), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
-        print(r.stdout.strip(), flush=True)
+        print(r.stdout.strip(), flush=True); tests.extend(re.findall(r"Summary \[.*?\] *(.*)", r.stdout))
         if r.returncode: failed.append("%s %s: exit %d: %s" % (who, what, r.returncode, r.stdout.strip()[-600:]))
         return not r.returncode
     def steps(save):
@@ -220,7 +226,7 @@ def build(name, rounds, rust, blood, out):
     for k, v in steps("same").items(): same.append({**told(k.split(" ")[1]), "rust": v[::2][:len(v) // 2], "blood": v[1::2]})
     got = steps("real"); rows = [{**told(what), "rust": got["rust " + what], "blood": got["blood " + what]} for what in timed if "rust " + what in got and "blood " + what in got]
     if "rust fast-leaf" in got and "blood programs-leaf" in got: rows.append({"label": "Not like for like, s", "what": "an edit in the bar: Rust built to try, Blood as it ships", "rust": got["rust fast-leaf"], "blood": got["blood programs-leaf"], "aside": True})
-    keep(out, name, {"machine": machine.end(), "rows": rows, "same": same, "failed": failed})
+    keep(out, name, {"machine": machine.end(), "rows": rows, "same": same, "failed": failed, "tests": sorted(set(tests))})
 
 
 def verdict(row):
@@ -256,11 +262,16 @@ def table(folder, want):
         for v, less, r in some: out.append("| %s | %s | %s | %s | %s |" % ("" if r["label"] == last else r["label"], r["what"].replace("|", "/"), number(r["rust"]), number(r["blood"]), less)); last = r["label"]
     out.append("\n### The machines\n\n| Part | Processor | Kernel | Steal, % | Load, middle and most | Minutes |\n|---|---|---|---|---|---|")
     for k, p in parts.items(): m = p["machine"]; out.append("| %s | %d of %s | %s | %s | %s, %.1f | %s |" % (k, m["cores"], m["cpu"], m["kernel"], m["steal, %"], m["load, middle"], m["load, most"], m["minutes"]))
+    tests = sorted({t for p in parts.values() for t in p.get("tests", [])})
+    if tests: out.append("\n" + SUITE + "\n\n" + "\n".join("- " + t for t in tests))
+    if any(k in BUILDS for k in parts): out.append("\n" + DESK)
     out.append("\n" + ELSEWHERE)
     return "\n".join(out), not (count["lost"] or missing or failed or not parts)
 
 
 if __name__ == "__main__":
+    # The workflow's own words: crowd-cost.py and others read ROUNDS too, as how often they ask in one round.
+    for k in ("PART", "ROUNDS", "FEW"): os.environ.pop(k, None)
     do, words = (sys.argv + [""])[1], sys.argv[2:]
     if do == "parts": print("programs=%s\nbuilds=%s" % tuple(map(json.dumps, parts(words))))
     elif do == "lay" and len(words) > 2: lay(*words)
