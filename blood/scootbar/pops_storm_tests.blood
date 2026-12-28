@@ -64,6 +64,14 @@ priv fn Stage.compare(mut s: Stage, p: Pops) -> str needs { std.sys.Env, std.sys
         assert brush.paint(mut s.text, mut s.tile, x.order.dress, c, x.sheet, x.hand, std.num.min(c.y, c.height), scootkit.tile.Span { lo: 0, hi: c.height }, fd.borrow().raw_fd())
         let fresh = Vec.zeroed_u8(size)
         let _ = std.os.Libc.pread(fd.borrow().raw_fd(), mut fresh, 0)?
+        // A row that is partly scrolled away does not go on beyond the card.
+        assert brush.paint(mut s.text, mut s.tile, x.order.dress, c, scootbar.sheet.Sheet {}, x.hand, std.num.min(c.y, c.height), scootkit.tile.Span { lo: 0, hi: c.height }, fd.borrow().raw_fd())
+        let bare = Vec.zeroed_u8(size)
+        let _ = std.os.Libc.pread(fd.borrow().raw_fd(), mut bare, 0)?
+        for (lo, hi) in [(0i64, std.num.min(c.y, c.height)), (std.num.min(c.y + c.plan.height, c.height), c.height)] {
+            let (from, to) = ((lo * c.width * 4).to_u64(), (hi * c.width * 4).to_u64())
+            if fresh[from..to] != bare[from..to] { return "${x.order.kind.named()} has something of its rows beside its card" }
+        }
         if fresh == s.c.faces[f].picture { continue }
         scootui.pretend.keep_picture("popup-was", c.width, c.height, s.c.faces[f].picture)
         scootui.pretend.keep_picture("popup-fresh", c.width, c.height, fresh)
