@@ -1,0 +1,261 @@
+/// PNG. Only the rows between those that others are made of and those that are drawn are held;
+/// of an interlaced one, also every second row until its turn comes.
+namespace scootbg.rows
+
+/// How a PNG says its colors.
+priv struct Colors {
+    depth: u32
+    color: u8
+    /// The palette over what lies under the picture, red in the lowest byte.
+    all: Vec<u32>
+    /// The one color that is see-through.
+    clear: Option<[u32; 3]> = .None
+}
+
+pub struct Png {
+    priv w: u32
+    priv h: u32
+    priv colors: Colors
+    priv under: scootbg.Color
+    /// How many bytes a row is in the file, and how far apart those are that make each other.
+    priv row: u64
+    priv step: u64
+    priv data: Unpack
+    /// Where rows are not held as they are in the file: the one above the next, and eight more. The
+    /// last that was wanted is at `now`, and `ready` more are after it.
+    priv some: Vec<u8> = []
+    priv now: u64 = 0
+    priv ready: u32 = 0
+    /// Every second row, from the first on, and whether they are there.
+    priv laced: bool
+    priv evens: Vec<u8> = []
+    priv full: bool = false
+}
+
+/// The PNG `d`, which is laid over `under`; none of one that says of itself what cannot be.
+pub fn Png.new(d: [u8], under: scootbg.Color) -> Png fails { Broken } {
+    let head = part_at(d, 8)?
+    if head.len != 13 || !head.is(d, b"IHDR") { fail Broken {} }
+    let (.Some(w), .Some(h)) = (scootbg.BIG.long(d, head.at), scootbg.BIG.long(d, head.at + 4)) else { fail Broken {} }
+    let (depth, color) = (d[head.at + 8].to_u32(), d[head.at + 9])
+    let samples: u64 = match color { 0 | 3 => 1, 4 => 2, 2 => 3, 6 => 4, _ => fail Broken {} }
+    if !(depth == 8 || depth == 16 && color != 3 || depth < 8 && depth.popcount() == 1 && samples == 1) || w == 0 || h == 0 || w * h > scootbg.MAX_PIXELS || d[head.at + 12] > 1 { fail Broken {} }
+    let c = Colors { depth, color, all: Vec.filled(256, 0xff00_0000u32) }
+    let p = part_at(d, head.next())?
+    while !p.is(d, b"IDAT") {
+        c.learn(d, p)?
+        p = part_at(d, p.next())?
+    }
+    if color == 3 { for i in 0..256u64 { c.all[i] = over(c.all[i], under) } }
+    let laced = d[head.at + 12] == 1
+    let row = (w * samples * depth.to_u64() + 7) / 8
+    let png = Png { w: w.to_u32(), h: h.to_u32(), colors: c, under, row, step: std.num.max(samples * depth.to_u64() / 8, 1), data: Unpack.new(p.at, p.at + p.len, (row + 1) * EIGHT), laced }
+    if !png.as_is() { png.some = std.Vec.zeroed_u8(row * (EIGHT + 1) + 32) }
+    if laced { png.evens = std.Vec.zeroed_u8((h + 1) / 2 * w * png.each() + 32) }
+    png
+}
+
+/// How many bytes a pixel is once it is read.
+pub fn Png.each(p: Png) -> u64 { if p.colors.clear is .Some(_) { 4 } else { match p.colors.color { 0 => 1, 2 => 3, _ => 4 } } }
+
+/// Whether a row is held as it is in the file.
+priv fn Png.as_is(p: Png) -> bool { p.colors.depth == 8 && !p.laced && p.each() != 4 }
+
+/// Adds the next rows: one, or eight.
+fn Png.next(mut p: Png, d: [u8], mut to: Held) fails { Broken } {
+    let y = to.end
+    if p.as_is() {
+        let at = to.room(EIGHT.to_u32())
+        to.end += p.undo(d, p.row, p.h - y, mut to.px.view_of_mut(), at - to.skip, at)?
+        return
+    }
+    let at = to.room(1)
+    if p.laced {
+        if !p.full { p.lace(d)? }
+        if y % 2 == 0 {
+            let from = (y / 2).to_u64() * to.skip
+            let _ = std.slice.copy_bytes(mut to.px.slice_mut(at, at + to.skip), p.evens.view_range(from, from + to.skip))
+        } else { p.line(d, p.row, p.w.to_u64(), (p.h - y + 1) / 2, mut to.px.view_of_mut(), at)? }
+    } else { p.line(d, p.row, p.w.to_u64(), p.h - y, mut to.px.view_of_mut(), at)? }
+    to.end += 1
+}
+
+/// Undoes what makes rows of `row` bytes easy to pack, of the next one or of eight if `left` are to
+/// come. They go to `at` one after the other, and the last before them is at `up`. How many it did.
+priv fn Png.undo(mut p: Png, d: [u8], row: u64, left: u32, mut to: [u8], up: u64, at: u64) -> u32 fails { Broken } {
+    if left >= EIGHT.to_u32() && p.data.has(d, (row + 1) * EIGHT)? {
+        let e = Eight { from: p.data.taken, up, to: at, skip: row, row, step: p.step }
+        if worth(p.data.out, e) {
+            if !undo_eight(p.data.out, mut to, e) { fail Broken {} }
+            p.data.taken += (row + 1) * EIGHT
+            return EIGHT.to_u32()
+        }
+    }
+    if !p.data.has(d, row + 1)? { fail Broken {} }
+    // The byte before a row says how it was made easy to pack.
+    let from = p.data.taken + 1
+    if !unfilter(p.data.out.view_range(from, from + row + 16), p.data.out[from - 1], mut to, up, at, row, p.step) { fail Broken {} }
+    p.data.taken += row + 1
+    1
+}
+
+/// Reads one more row of the `left` that are to come, of `w` pixels, to `at`.
+priv fn Png.line(mut p: Png, d: [u8], row: u64, w: u64, left: u32, mut to: [u8], at: u64) fails { Broken } {
+    if p.ready == 0 {
+        // One row alone goes after the last. Eight, or the first there is no room for, go to the
+        // beginning again, after a copy of that.
+        let some = std.mem.replace(mut p.some, [])
+        if p.now + row * 2 > p.row * (EIGHT + 1) || left >= EIGHT.to_u32() && p.now != 0 && p.step != 1 {
+            std.slice.copy_within(mut some.view_of_mut(), 0, p.now, row)
+            p.now = 0
+        }
+        let (up, at) = (p.now, p.now + row)
+        p.ready = p.undo(d, row, left, mut some.view_of_mut(), up, at)?
+        p.some = some
+    }
+    p.ready -= 1
+    p.now += row
+    let end = to.len()
+    p.colors.paint(p.some.view_range(p.now, p.now + row), w, mut to[at..end])
+    if p.colors.color > 3 || p.colors.clear is .Some(_) { scootbg.flatten(mut to[at..at + w * 4], p.under) }
+}
+
+/// Reads the six passes that make every second row.
+priv fn Png.lace(mut p: Png, d: [u8]) fails { Broken } {
+    let each = p.each()
+    let (bits, some) = (match p.colors.color { 2 => 3u64, 4 => 2, 6 => 4, _ => 1 } * p.colors.depth.to_u64(), std.Vec.zeroed_u8(p.w.to_u64() * each + 32))
+    for (x0, y0, dx, dy) in [(0u32, 0u32, 8u32, 8u32), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2)] {
+        if x0 >= p.w { continue }
+        p.start_pass()
+        let w = ((p.w - x0 + dx - 1) / dx).to_u64()
+        let y = y0
+        while y < p.h {
+            p.line(d, (w * bits + 7) / 8, w, (p.h - y + dy - 1) / dy, mut some.view_of_mut(), 0)?
+            let at = ((y / 2).to_u64() * p.w.to_u64() + x0.to_u64()) * each
+            match each {
+                1 => spread_out(some, w, mut p.evens.view_of_mut(), at, dx.to_u64(), 1)
+                3 => spread_out(some, w, mut p.evens.view_of_mut(), at, dx.to_u64(), 3)
+                _ => spread_out(some, w, mut p.evens.view_of_mut(), at, dx.to_u64(), 4)
+            }
+            y += dy
+        }
+    }
+    p.start_pass()
+    p.full = true
+}
+
+/// Puts the `w` pixels of a pass where they belong, `apart` from each other.
+@inline(always)
+@overflow(wrap)
+priv fn spread_out(from: [u8], w: u64, mut to: [u8], first: u64, apart: u64, each: u64) {
+    let (x, at) = (0u64, first)
+    while x < w * each {
+        if each == 1 { to[at] = from[x] } else if each == 4 { std.bytes.store_u32_le_slice(mut to, at, std.bytes.load_u32_le(from, x)) } else {
+            std.bytes.store_u16_le_slice(mut to, at, std.bytes.load_u16_le(from, x))
+            to[at + 2] = from[x + 2]
+        }
+        x += each
+        at += apart * each
+    }
+}
+
+/// There is nothing above a pass.
+priv fn Png.start_pass(mut p: Png) {
+    p.now = 0
+    for i in 0..p.row { p.some[i] = 0 }
+}
+
+/// Whether the file is whole after what was read.
+fn Png.ends(p: Png, d: [u8]) fails { Broken } {
+    let at = p.data.after()
+    loop {
+        let next = part_at(d, at)?
+        if next.is(d, b"IEND") { return }
+        at = next.next()
+    }
+}
+
+/// Takes what says how colors are meant.
+priv fn Colors.learn(mut c: Colors, d: [u8], p: Part) fails { Broken } {
+    if p.is(d, b"PLTE") && c.color == 3 {
+        if p.len % 3 != 0 || p.len > 768 { fail Broken {} }
+        for i in 0..p.len / 3 { let at = p.at + i * 3; c.all[i] = rgba(d[at], d[at + 1], d[at + 2], 255) }
+    } else if p.is(d, b"tRNS") && c.color == 3 {
+        for i in 0..std.num.min(p.len, 256) { c.all[i] = c.all[i] & 0xff_ffff | d[p.at + i].to_u32() << 24 }
+    } else if p.is(d, b"tRNS") && (c.color == 0 || c.color == 2) {
+        let n: u64 = if c.color == 0 { 1 } else { 3 }
+        if p.len != n * 2 { fail Broken {} }
+        let one: [u32; 3] = [0; 3]
+        for i in 0..3u64 { one[i] = (scootbg.BIG.short(d, p.at + i % n * 2) ?? 0) & (1u32 << c.depth) - 1 }
+        c.clear = .Some(one)
+    }
+}
+
+fn rgba(r: u8, g: u8, b: u8, a: u8) -> u32 { r.to_u32() | g.to_u32() << 8 | b.to_u32() << 16 | a.to_u32() << 24 }
+
+/// One color of a palette as it shows over `under`.
+fn over(c: u32, under: scootbg.Color) -> u32 {
+    let four: [u8; 4] = [(c & 255).to_u8(), (c >> 8 & 255).to_u8(), (c >> 16 & 255).to_u8(), (c >> 24).to_u8()]
+    scootbg.flatten(mut four, under)
+    rgba(four[0], four[1], four[2], 255)
+}
+
+/// One row, as many bytes a pixel as `each` tells. Of two bytes for a sample the first counts.
+@budget(max_heap_allocs: 0)
+priv fn Colors.paint(c: Colors, row: [u8], w: u64, mut to: [u8]) {
+    let (depth, color) = (c.depth, c.color)
+    if c.clear is .Some(one) { c.paint_clear(one, row, w, mut to); return }
+    if color == 3 {
+        if depth == 8 { paint_by(c.all, row, w, mut to) }
+        else { for x in 0..w { std.bytes.store_u32_le_slice(mut to, x * 4, c.all[few(row, x, depth)]) } }
+    } else if depth < 8 {
+        let more = 255 / ((1u32 << depth) - 1)
+        for x in 0..w { to[x] = (few(row, x, depth) * more).to_u8() }
+    } else if color == 4 {
+        let each = (depth / 8).to_u64()
+        for x in 0..w { let v = row[x * 2 * each]; std.bytes.store_u32_le_slice(mut to, x * 4, rgba(v, v, v, row[(x * 2 + 1) * each])) }
+    } else if depth == 16 { for i in 0..row.len() / 2 { to[i] = row[i * 2] } }
+    else { let _ = std.slice.copy_bytes(mut to[0..row.len()], row) }
+}
+
+/// A row whose bytes are places in a palette. Eight are read at once: a processor reads less
+/// often than it does the rest.
+@inline(never)
+@overflow(wrap)
+priv fn paint_by(all: [u32], row: [u8], w: u64, mut to: [u8]) {
+    if all.len() != 256 { return }
+    let x: u64 = 0
+    while x + 8 <= w {
+        let some = std.bytes.load_u64_le(row, x)
+        for k in 0..4u64 {
+            let two = all[some & 255].to_u64() | all[some >> 8 & 255].to_u64() << 32
+            std.bytes.store_u64_le_slice(mut to, (x + k * 2) * 4, two)
+            some >>= 16
+        }
+        x += 8
+    }
+    while x < w { std.bytes.store_u32_le_slice(mut to, x * 4, all[row[x]]); x += 1 }
+}
+
+/// The `x`th sample of a row where some share a byte.
+@inline(always)
+priv fn few(row: [u8], x: u64, depth: u32) -> u32 {
+    let bit = x * depth.to_u64()
+    row[bit / 8].to_u32() >> 8 - depth - (bit % 8).to_u32() & (1u32 << depth) - 1
+}
+
+/// One row of a picture of which one color is see-through.
+priv fn Colors.paint_clear(c: Colors, one: [u32; 3], row: [u8], w: u64, mut to: [u8]) {
+    let (samples, wide): (u64, u64) = (if c.color == 2 { 3 } else { 1 }, if c.depth == 16 { 2 } else { 1 })
+    let more = if c.depth < 8 { 255 / ((1u32 << c.depth) - 1) } else { 1 }
+    for x in 0..w {
+        let said: [u32; 3] = [0; 3]
+        for i in 0..samples {
+            let at = (x * samples + i) * wide
+            said[i] = if c.depth < 8 { few(row, x, c.depth) } else if wide == 1 { row[at].to_u32() } else { row[at].to_u32() << 8 | row[at + 1].to_u32() }
+        }
+        if samples == 1 { said[1] = said[0]; said[2] = said[0] }
+        for i in 0..3u64 { to[x * 4 + i] = (if wide == 2 { said[i] >> 8 } else { said[i] * more }).to_u8() }
+        to[x * 4 + 3] = if said == one { 0 } else { 255 }
+    }
+}

@@ -1,0 +1,40 @@
+/// A picture's rows, read as they are wanted.
+namespace scootbg.rows
+
+priv enum By {
+    /// They are all there.
+    Whole
+    Png { p: Png }
+}
+
+pub struct Source { pub held: Held, priv by: By, priv h: u32 }
+
+/// Of a picture that is there as a whole, four bytes a pixel.
+pub fn Source.whole(move px: Vec<u8>, w: u32, h: u32) -> Source { Source { held: Held.whole(move px, w, h), by: .Whole, h } }
+
+/// Of a PNG, of which `most` rows are wanted at once. Its first bytes said that it is `w` by `h`.
+pub fn Source.png(move p: Png, w: u32, h: u32, most: u32) -> Source fails { Broken } {
+    if p.w != w || p.h != h { fail Broken {} }
+    let each = p.each()
+    Source { held: Held.new(w, h, each, most, EIGHT.to_u32()), by: .Png { p: move p }, h }
+}
+
+/// Reads on until row `end` comes next. The rows before `first` are not wanted any more.
+pub fn Source.have(mut s: Source, d: [u8], first: u32, end: u32) fails { Broken } {
+    s.held.keep = std.num.max(s.held.keep, first)
+    if s.held.end >= end { return }
+    match move std.mem.replace(mut s.by, .Whole) {
+        .Png { p } => {
+            let p = p
+            while s.held.end < end { p.next(d, mut s.held)? }
+            s.by = .Png { p: move p }
+        }
+        .Whole => fail Broken {}
+    }
+}
+
+/// Reads all that is left, only to know that the file is whole.
+pub fn Source.finish(mut s: Source, d: [u8]) fails { Broken } {
+    s.have(d, s.h, s.h)?
+    if s.by is .Png { p } { p.ends(d)? }
+}

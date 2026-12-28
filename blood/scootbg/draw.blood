@@ -27,6 +27,7 @@ pub fn pixels_of(o: Size) -> Option<u64> {
 /// A picture that is drawn some rows at a time.
 pub struct Drawing {
     priv place: Placing
+    priv lie: Lie
     priv style: Style
     priv output: Size
     /// What it is drawn at, before it is turned.
@@ -35,42 +36,57 @@ pub struct Drawing {
     priv line: Vec<u8>
 }
 
-/// Of `b` on an output of size `o`. None when there is nothing to draw.
-pub fn Drawing.new(b: Bitmap, s: Style, o: Size) -> Option<Drawing> {
-    let p = place_picture(s.mode, b.lie.turned(b.size), o)?
-    let to = b.lie.turned(p.size)
-    .Some(Drawing { place: p, style: s, output: o, to, scaler: Scaler.new(s.filter, b.lie.stored(p.crop, b.size), to), line: std.Vec.zeroed_u8(to.w.to_u64() * 4 + 16) })
+/// Of a picture of size `p` that lies so, on an output of size `o`. None when there is nothing
+/// to draw.
+pub fn Drawing.new(p: Size, lie: Lie, s: Style, o: Size) -> Option<Drawing> {
+    let place = place_picture(s.mode, lie.turned(p), o)?
+    let to = lie.turned(place.size)
+    .Some(Drawing { place, lie, style: s, output: o, to, scaler: Scaler.new(s.filter, lie.stored(place.crop, p), to), line: std.Vec.zeroed_u8(to.w.to_u64() * 4 + 16) })
 }
 
-/// How many rows to draw at once: all where a row of the picture is not one of
-/// the output, or is on it more than once.
-pub fn Drawing.at_once(d: Drawing, b: Bitmap, some: u32) -> u32 { if b.lie.swapped || d.place.tiled { d.output.h } else { std.num.min(some, d.output.h) } }
+/// How many rows of the picture are looked at at once.
+pub fn Drawing.reach(d: Drawing) -> u32 { d.scaler.reach() }
 
-/// Draws the rows from `top` on into `out`, as many as it holds.
-pub fn Drawing.rows(mut d: Drawing, b: Bitmap, top: u32, mut out: [u8]) {
+/// How many rows to draw at once: all where a row of the picture is not one of the output, is
+/// on it more than once, or comes before the one above it.
+pub fn Drawing.at_once(d: Drawing, some: u32) -> u32 { if d.lie.swapped || d.lie.back_y || d.place.tiled { d.output.h } else { std.num.min(some, d.output.h) } }
+
+/// Draws the rows from `top` on into `out`, as many as it holds, of the picture that is read
+/// from `data`.
+pub fn Drawing.rows(mut d: Drawing, mut from: rows.Source, data: [u8], top: u32, mut out: [u8]) fails { rows.Broken } {
     let (p, o) = (d.place, d.output)
     if !p.tiled && p.size != o { fill_with(mut out, d.style.fill) }
     let count = (out.len() / (o.w.to_u64() * 4)).to_u32()
-    let (first, last) = if b.lie.swapped { (0u32, d.to.h) } else { (std.num.max(top, p.at.h) - p.at.h, std.num.min(std.num.max(top + count, p.at.h) - p.at.h, d.to.h)) }
-    for i in first..last {
-        let y = if b.lie.back_y && !b.lie.swapped { d.to.h - 1 - i } else { i }
-        if d.scaler.as_it_is(b.size.w, y) is .Some(at) {
-            lay(b.px[at..at + d.to.w.to_u64() * 4], b.lie, d.to, y, p.at, o, top, mut out)
+    let (first, last) = if d.lie.swapped || d.lie.back_y { (0u32, d.to.h) } else { (std.num.max(top, p.at.h) - p.at.h, std.num.min(std.num.max(top + count, p.at.h) - p.at.h, d.to.h)) }
+    for y in first..last {
+        let (a, b) = d.scaler.rows_for(y)
+        from.have(data, a, b)?
+        let each = from.held.each
+        if d.scaler.as_it_is() {
+            let at = from.held.at(a) + d.scaler.left() * each
+            lay(from.held.px[at..at + d.to.w.to_u64() * each + 16], each, d.lie, d.to, y, p.at, o, top, mut out)
             continue
         }
-        d.scaler.row(b.px, b.size.w, y, mut d.line.view_of_mut())
-        lay(d.line, b.lie, d.to, y, p.at, o, top, mut out)
+        d.scaler.row(from.held, y, mut d.line.view_of_mut())
+        lay(d.line, d.scaler.each(each), d.lie, d.to, y, p.at, o, top, mut out)
     }
     if p.tiled { repeat(mut out, p.size, o) }
 }
 
-priv const BLUE_FIRST: [u8; 16] = [2, 1, 0, 128, 6, 5, 4, 128, 10, 9, 8, 128, 14, 13, 12, 128]
+/// Which bytes of four pixels to take to have them blue first.
+priv fn blue_first(each: u64) -> [u8; 16] {
+    match each {
+        1 => [0, 0, 0, 128, 1, 1, 1, 128, 2, 2, 2, 128, 3, 3, 3, 128]
+        3 => [2, 1, 0, 128, 5, 4, 3, 128, 8, 7, 6, 128, 11, 10, 9, 128]
+        _ => [2, 1, 0, 128, 6, 5, 4, 128, 10, 9, 8, 128, 14, 13, 12, 128]
+    }
+}
 priv const OPAQUE: [u8; 16] = [0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255]
 
-/// Lays row `y` of the picture where it goes in `out`, which begins with row `top`
+/// Lays row `y` of the picture, `each` bytes a pixel and 16 to spare, where it goes in `out`, which begins with row `top`
 /// of the output, blue first.
 @budget(max_heap_allocs: 0)
-priv fn lay(line: [u8], l: Lie, size: Size, y: u32, at: Size, o: Size, top: u32, mut out: [u8]) {
+priv fn lay(line: [u8], each: u64, l: Lie, size: Size, y: u32, at: Size, o: Size, top: u32, mut out: [u8]) {
     let across = if l.back_y { size.h - 1 - y } else { y }
     let start = if l.back_x { size.w - 1 } else { 0 }
     let (x0, y0) = if l.swapped { (across, start) } else { (start, across) }
@@ -80,21 +96,22 @@ priv fn lay(line: [u8], l: Lie, size: Size, y: u32, at: Size, o: Size, top: u32,
     let from: u64 = 0
     let left = size.w
     if step == 4 {
-        let (order, opaque) = (std.simd.u8x16.from_array(BLUE_FIRST), std.simd.u8x16.from_array(OPAQUE))
+        let (order, opaque) = (std.simd.u8x16.from_array(blue_first(each)), std.simd.u8x16.from_array(OPAQUE))
         while left >= 4 {
             std.simd.u8x16.store(std.simd.u8x16.swizzle(std.simd.u8x16.load(line, from), order) | opaque, mut out, to.to_u64())
-            from += 16
+            from += each * 4
             to += 16
             left -= 4
         }
     }
+    let last: u64 = if each == 1 { 0 } else { 2 }
     for _ in 0..left {
         let t = to.to_u64()
-        out[t] = line[from + 2]
-        out[t + 1] = line[from + 1]
+        out[t] = line[from + last]
+        out[t + 1] = line[from + last / 2]
         out[t + 2] = line[from]
         out[t + 3] = 255
-        from += 4
+        from += each
         to += step
     }
 }

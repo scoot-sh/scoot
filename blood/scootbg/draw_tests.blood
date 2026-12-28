@@ -5,17 +5,18 @@ namespace scootbg
 const UPRIGHT: Lie = Lie {}
 
 priv fn drawn(b: Bitmap, s: Style, o: Size) -> Vec<u8> {
-    let .Some(d) = Drawing.new(b, s, o) else { return [] }
+    let .Some(d) = Drawing.new(b.size, b.lie, s, o) else { return [] }
     let row = o.w.to_u64() * 4
     let whole = std.Vec.zeroed_u8(pixels_of(o) ?? 0)
-    d.rows(b, 0, mut whole.view_of_mut())
+    let from = rows.Source.whole(b.px.clone(), b.size.w, b.size.h)
+    d.rows(mut from, [], 0, mut whole.view_of_mut()) catch { _ => return [] }
     // However many rows are drawn at a time, it is the same picture.
     for some in [1u32, 3, 16] {
-        let rows = d.at_once(b, some)
+        let many = d.at_once(some)
         let (parts, top) = (std.Vec.zeroed_u8(whole.len()), 0u32)
         while top < o.h {
-            d.rows(b, top, mut parts[top.to_u64() * row..std.num.min(top + rows, o.h).to_u64() * row])
-            top += rows
+            d.rows(mut from, [], top, mut parts[top.to_u64() * row..std.num.min(top + many, o.h).to_u64() * row]) catch { _ => return [] }
+            top += many
         }
         assert parts.view_of().eq(whole)
     }
@@ -131,7 +132,7 @@ test "green weighs most in how light a picture is, then red, then blue" {
 }
 
 @budget(max_heap_allocs: 0)
-priv fn all_rows(mut s: Scaler, px: [u8], stride: u32, rows: u32, mut line: [u8]) { for y in 0..rows { s.row(px, stride, y, mut line) } }
+priv fn all_rows(mut s: Scaler, h: rows.Held, many: u32, mut line: [u8]) { for y in 0..many { s.row(h, y, mut line) } }
 
 test "a picture far wider or higher than the screen still fits as a line of one pixel" {
     assert place_picture(.Fit, Size { w: 5000, h: 1 }, Size { w: 100, h: 50 }) is .Some(Placing { size: Size { w: 100, h: 1 }, .. })
@@ -143,7 +144,7 @@ test "scaling a row takes no memory" {
     let px = made_up(from)
     let s = Scaler.new(.Lanczos3, Area { x: 0, y: 0, w: 64, h: 48 }, Size { w: 100, h: 30 })
     let line = std.Vec.zeroed_u8(100 * 4 + 16)
-    all_rows(mut s, px, 64, 30, mut line.view_of_mut())
+    all_rows(mut s, rows.Held.whole(move px, 64, 48), 30, mut line.view_of_mut())
     assert line[3] <= 255
 }
 

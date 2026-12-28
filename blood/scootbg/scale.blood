@@ -136,8 +136,8 @@ priv fn settle(mut parts: Vec<i64>) {
     }
 }
 
-/// Makes the rows of a scaled picture. The pixels are four bytes each, of
-/// which the last is not used.
+/// Makes the rows of a scaled picture, four bytes a pixel of which the last is not used,
+/// from those of one with any number of bytes a pixel.
 pub struct Scaler {
     priv from: Area
     priv to: Size
@@ -162,10 +162,25 @@ pub fn Scaler.new(f: Filter, from: Area, to: Size) -> Scaler {
     }
 }
 
-/// Where row `y` begins in the picture itself, when nothing is scaled.
-pub fn Scaler.as_it_is(s: Scaler, stride: u32, y: u32) -> Option<u64> {
-    if s.across is .None && s.down is .None { .Some(((s.from.y + y).to_u64() * stride.to_u64() + s.from.x.to_u64()) * 4) } else { .None }
+/// The first of the old rows that row `y` is made of, and the one after the last.
+pub fn Scaler.rows_for(s: Scaler, y: u32) -> (u32, u32) {
+    match s.down {
+        .None => (s.from.y + y, s.from.y + y + 1)
+        .Some(t) => (s.from.y + t.first[y.to_u64()], s.from.y + t.first[y.to_u64()] + t.count[y.to_u64()])
+    }
 }
+
+/// The most rows that one is made of.
+pub fn Scaler.reach(s: Scaler) -> u32 { if s.down is .Some(t) { t.room.to_u32() } else { 1 } }
+
+/// How many pixels of a row are before the first that is taken.
+pub fn Scaler.left(s: Scaler) -> u64 { s.from.x.to_u64() }
+
+/// Whether rows are taken as they are.
+pub fn Scaler.as_it_is(s: Scaler) -> bool { s.across is .None && s.down is .None }
+
+/// How many bytes a pixel of a new row is, by how many one of an old row is.
+pub fn Scaler.each(s: Scaler, from: u64) -> u64 { if s.across is .None { from } else { 4 } }
 
 priv const HALF: i32 = 16384
 
@@ -174,34 +189,27 @@ priv fn byte_of(x: i32) -> u8 {
     if y < 0 { 0 } else if y > 255 { 255 } else { y.to_u8() }
 }
 
-/// Writes row `y` of the scaled picture to `out`, which has 16 bytes to
-/// spare. `px` is the whole picture, `stride` pixels a row.
+/// Writes row `y` of the scaled picture to `out`, which has 16 bytes to spare. The rows it
+/// is made of are there.
 @budget(max_heap_allocs: 0)
-pub fn Scaler.row(mut s: Scaler, px: [u8], stride: u32, y: u32, mut out: [u8]) {
-    let skip = stride.to_u64() * 4
-    let left = s.from.x.to_u64() * 4
-    let wide = s.from.w.to_u64() * 4
-    match s.down {
-        .None => {
-            let at = (s.from.y + y).to_u64() * skip + left
-            if s.across is .None {
-                let _ = std.slice.copy_bytes(mut out[0..wide], px[at..at + wide])
-                return
-            }
-            let mid = s.middle.view_of_mut()
-            let _ = std.slice.copy_bytes(mut mid[0..wide], px[at..at + wide])
-        }
-        .Some(t) => {
-            let first = (s.from.y + t.first[y.to_u64()]).to_u64() * skip + left
-            let parts = t.parts.view_of()[y.to_u64() * t.room..y.to_u64() * t.room + t.count[y.to_u64()].to_u64()]
-            if s.across is .None {
-                squash(px, first, skip, parts, wide, mut out)
-                return
-            }
-            squash(px, first, skip, parts, wide, mut s.middle.view_of_mut())
-        }
+pub fn Scaler.row(mut s: Scaler, h: rows.Held, y: u32, mut out: [u8]) {
+    let (from, _) = s.rows_for(y)
+    let first = h.at(from) + s.from.x.to_u64() * h.each
+    let wide = s.from.w.to_u64() * h.each
+    let .Some(across) = s.across else {
+        if s.down is .Some(t) { squash(h.px, first, h.skip, t.of(y), wide, mut out) } else { let _ = std.slice.copy_bytes(mut out[0..wide], h.px[first..first + wide]) }
+        return
     }
-    if s.across is .Some(t) { spread(s.middle.view_of(), t, s.to.w.to_u64(), mut out) }
+    if s.down is .Some(t) {
+        squash(h.px, first, h.skip, t.of(y), wide, mut s.middle.view_of_mut())
+        spread(s.middle, across, h.each, s.to.w.to_u64(), mut out)
+    } else { spread(h.px[first..h.px.len()], across, h.each, s.to.w.to_u64(), mut out) }
+}
+
+/// The parts that new row `y` is made of.
+priv fn Taps.of(t: Taps, y: u32) -> [i32] {
+    let from = y.to_u64() * t.room
+    t.parts.view_of()[from..from + t.count[y.to_u64()].to_u64()]
 }
 
 /// How many bytes of a row are summed up at a time: as many as the processor
@@ -266,21 +274,27 @@ priv fn bytes_of(sum: simd<i32, 4>, n: u64) -> simd<u8, 16> { packed(std.simd.i3
 
 /// From four pixels: the reds of the first two side by side, their greens,
 /// blues and fourths, then the same of the last two.
-priv const PAIRS: [u8; 16] = [0, 4, 1, 5, 2, 6, 3, 7, 8, 12, 9, 13, 10, 14, 11, 15]
+priv fn pairs_of(each: u64) -> [u8; 16] {
+    match each {
+        1 => [0, 1, 0, 1, 0, 1, 128, 128, 2, 3, 2, 3, 2, 3, 128, 128]
+        3 => [0, 3, 1, 4, 2, 5, 128, 128, 6, 9, 7, 10, 8, 11, 128, 128]
+        _ => [0, 4, 1, 5, 2, 6, 128, 128, 8, 12, 9, 13, 10, 14, 128, 128]
+    }
+}
 
 /// Scales one row across, taking the old pixels four at a time.
 @overflow(wrap)
-priv fn spread(row: [u8], t: Taps, to: u64, mut out: [u8]) {
-    let pairs = std.simd.u8x16.from_array(PAIRS)
+priv fn spread(row: [u8], t: Taps, each: u64, to: u64, mut out: [u8]) {
+    let pairs = std.simd.u8x16.from_array(pairs_of(each))
     let block = (t.room + 3) / 4 * 16
     for x in 0..to {
         let sum = std.simd.i32x8.splat(0)
-        let at = t.first[x].to_u64() * 4
+        let at = t.first[x].to_u64() * each
         let from = x * block
         for _ in 0..(t.count[x].to_u64() + 3) / 4 {
             let four = std.simd.i16x16.widen_u8(std.simd.u8x16.swizzle(std.simd.u8x16.load(row, at), pairs))
             sum = sum + std.simd.i16x16.madd(four, std.simd.i16x16.load_slice(t.fours, from))
-            at += 16
+            at += each * 4
             from += 16
         }
         let (a, b) = halves(sum)

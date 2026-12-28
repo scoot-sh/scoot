@@ -12,13 +12,14 @@ priv fn part_of(mut file: Vec<u8>, name: [u8], data: [u8]) {
 /// A PNG of any kind, each row packed in any way.
 fn any_png(mut t: std.Tape) -> Vec<u8> {
     let (color, depth) = [(0u8, 1u8), (0, 2), (0, 4), (0, 8), (0, 16), (2, 8), (2, 16), (3, 1), (3, 2), (3, 4), (3, 8), (4, 8), (4, 16), (6, 8), (6, 16)][t.pick(15)]
-    let (w, h) = (t.pick(40) + 1, t.pick(12) + 1)
+    let (w, h) = (t.pick(40) + 1, t.pick(24) + 1)
     let samples: u64 = match color { 2 => 3, 4 => 2, 6 => 4, _ => 1 }
-    let row = (w * samples * depth.to_u64() + 7) / 8
+    let bits = samples * depth.to_u64()
+    let laced = t.pick(3) == 0
     let head: Vec<u8> = []
     head.push_u32_be(w.to_u32())
     head.push_u32_be(h.to_u32())
-    head.push_bytes([depth, color, 0, 0, 0])
+    head.push_bytes([depth, color, 0, 0, if laced { 1 } else { 0 }])
     let file = b"\x89PNG\r\n\x1a\n".to_vec()
     part_of(mut file, b"IHDR", head)
     if color == 3 { part_of(mut file, b"PLTE", [t.pick(256).to_u8() for _ in 0..(t.pick(1 << depth.to_u64()) + 1) * 3]) }
@@ -28,9 +29,18 @@ fn any_png(mut t: std.Tape) -> Vec<u8> {
         if color == 2 { part_of(mut file, b"tRNS", [0, 1, 0, 2, 0, 1]) }
     }
     // Few values, so that the see-through one is among them.
-    let few = [3u64, 256][t.pick(2)]
+    let few = [3u64, 20, 256][t.pick(3)]
     let raw: Vec<u8> = []
-    for _ in 0..h { raw.push(t.pick(5).to_u8()); for _ in 0..row { raw.push(t.pick(few).to_u8()) } }
+    let passes: Vec<[u64; 4]> = if laced { [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]] } else { [[0, 0, 1, 1]] }
+    for p in passes {
+        if p[0] >= w { continue }
+        let y = p[1]
+        while y < h {
+            raw.push(t.pick(5).to_u8())
+            for _ in 0..((w - p[0] + p[2] - 1) / p[2] * bits + 7) / 8 { raw.push(t.pick(few).to_u8()) }
+            y += p[3]
+        }
+    }
     let packed = std.compress.deflate.deflate_zlib(raw)
     let at: u64 = 0
     while at < packed.len() {
@@ -42,17 +52,48 @@ fn any_png(mut t: std.Tape) -> Vec<u8> {
     file
 }
 
+const UNDER: Color = Color { r: 90, g: 7, b: 200 }
+
+priv fn by_library(d: [u8]) -> Option<Vec<u8>> {
+    let got = image.decode(d, image.Caps {}) catch { _ => return .None }
+    flatten(mut got.pixels.view_of_mut(), UNDER)
+    for i in 0..got.pixels.len() / 4 { got.pixels[i * 4 + 3] = 255 }
+    .Some(got.pixels)
+}
+
+/// Some rows of a picture are drawn before the next are read.
+test "a picture drawn as it is read is the one that is drawn from all of it" {
+    assert prove.flaw(verify.check(seed: 5, trials: 400) { mut t =>
+        let file = any_png(mut t)
+        let b = read_bitmap(file, UNDER) catch { _ => return false }
+        let style = Style { mode: [Mode.Fill, .Fit, .Stretch, .Center, .Tile][t.pick(5)], filter: [Filter.Lanczos3, .CatmullRom, .Bilinear, .Nearest][t.pick(4)], fill: UNDER }
+        let (lie, o) = (lie_of(t.uint_span(1, 8).to_u32()), Size { w: (t.pick(60) + 1).to_u32(), h: (t.pick(60) + 1).to_u32() })
+        let label = label_of(file) catch { _ => return false }
+        let .Some(d) = Drawing.new(b.size, lie, style, o) else { return false }
+        let from = open_picture(file, label, UNDER, d.reach()) catch { _ => return false }
+        let (out, many, row) = (std.Vec.zeroed_u8(pixels_of(o) ?? 0), d.at_once(5), o.w.to_u64() * 4)
+        let top: u32 = 0
+        while top < o.h {
+            let end = std.num.min(top + many, o.h)
+            d.rows(mut from, file, top, mut out[top.to_u64() * row..end.to_u64() * row]) catch { _ => return false }
+            top = end
+        }
+        from.finish(file) catch { _ => return false }
+        out == drawn(Bitmap { size: b.size, lie, px: b.px.clone() }, style, o)
+    }) == ""
+}
+
 test "a PNG read by its rows is as the library reads it, and one with a wrong byte is refused by both" {
     assert prove.flaw(verify.check(seed: 9, trials: 600) { mut t =>
         let file = any_png(mut t)
-        let want = image.decode(file, image.Caps {}) catch { _ => return false }
-        let got = png_by_rows(file) catch { _ => return false }
-        if got != .Some(want.pixels) { return false }
+        let want = by_library(file) ?? return false
+        let got = read_bitmap(file, UNDER) catch { _ => return false }
+        if got.px != want { return false }
         // Nothing that is wrong may trap.
         let at = 8 + t.pick(file.len() - 8)
         file[at] = file[at] ^ (1 + t.pick(255)).to_u8()
-        let ours: Option<Vec<u8>> = png_by_rows(file) catch { _ => .None }
-        let theirs: Option<Vec<u8>> = try { .Some(image.decode(file, image.Caps {})?.pixels) } catch { _ => .None }
+        let ours: Option<Vec<u8>> = try { .Some(read_bitmap(file, UNDER)?.px) } catch { _ => .None }
+        let theirs = by_library(file)
         ours is .None || theirs is .None || ours == theirs
     }) == ""
 }
@@ -101,19 +142,6 @@ test "a picture of more pixels than the library decodes is read, and one that li
         if !why.contains("truncated or corrupt") { std.r#test.fail_msg(why) }
     }
     assert why_not(large_png(16385, 16384, 2, true)).contains("16385x16384 is more than the 268435456 pixels (16384x16384)")
-}
-
-test "a picture that only the library reads, and is too large for it, is refused by the library's limit" {
-    let file = large_png(8193, 8192, 2, true)
-    // It says that it is interlaced.
-    file[28] = 1
-    let head = std.hash.crc32_from(0, file.view_range(12, 29))
-    file.truncate(29)
-    file.push_u32_be(head)
-    part_of(mut file, b"IDAT", std.compress.deflate.deflate_zlib([0]))
-    part_of(mut file, b"IEND", [])
-    let why = why_not(file)
-    if !why.contains("8193x8192 is more than the 67108864 pixels (8192x8192) scootbg decodes of an interlaced PNG") { std.r#test.fail_msg(why) }
 }
 
 /// A mark of a JPEG with what belongs to it.

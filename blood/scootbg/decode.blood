@@ -40,7 +40,7 @@ pub fn NoPicture.says(e: NoPicture) -> str {
         .Unreadable { why } => "cannot read it: ${why}"
         .NotAnImage => "not an image scootbg reads (PNG, JPEG, GIF or WebP)"
         .TooLarge { w, h } => "image too large: ${w}x${h} is more than the ${MAX_PIXELS} pixels (16384x16384) scootbg decodes"
-        .TooLargeFor { w, h, what } => "image too large: ${w}x${h} is more than the ${image.MAX_RASTER_PIXELS} pixels (8192x8192) scootbg decodes of ${what} (${MAX_PIXELS}, or 16384x16384, of a PNG without interlacing or a baseline JPEG)"
+        .TooLargeFor { w, h, what } => "image too large: ${w}x${h} is more than the ${image.MAX_RASTER_PIXELS} pixels (8192x8192) scootbg decodes of ${what} (${MAX_PIXELS}, or 16384x16384, of a PNG or a baseline JPEG)"
         .Corrupt { why } => "cannot decode it (truncated or corrupt?): ${why}"
         .NoRoom { bytes, what } => "out of memory: cannot allocate ${bytes} bytes${what}"
         .TooLong { from, to } => {
@@ -155,20 +155,16 @@ priv fn exif(f: Format, d: [u8]) -> Option<(u64, u64)> {
     }
 }
 
-/// How many bytes the pixels of a file take, by what it says; 0 for one that says
-/// nothing, or too much.
-pub fn room_for(d: [u8]) -> u64 {
-    let head = image.inspect(d, image.Caps { max_pixels: MAX_PIXELS }) catch { _ => return 0 }
-    head.w.to_u64() * head.h.to_u64() * 4
-}
+/// What a file says of its picture.
+@derive(Copy)
+pub struct Label { pub format: Format, pub size: Size, pub lie: Lie, priv clear: bool }
 
-/// Decodes a file's bytes over `fill`.
-pub fn read_bitmap(d: [u8], fill: Color) -> Bitmap fails { Undrawn } {
-    let .Some(f) = format_of(d) else { fail Undrawn { why: .NotAnImage } }
-    let caps = image.Caps { max_pixels: MAX_PIXELS }
-    let head = try { image.inspect(d, caps)? } catch { e => fail undrawn(e) }
+/// Of a file's bytes, if there may be a picture in them that is not too large.
+pub fn label_of(d: [u8]) -> Label fails { Undrawn } {
+    let .Some(format) = format_of(d) else { fail Undrawn { why: .NotAnImage } }
+    let head = try { image.inspect(d, image.Caps { max_pixels: MAX_PIXELS })? } catch { e => fail undrawn(e) }
     if head.w.to_u64() * head.h.to_u64() > MAX_PIXELS { fail Undrawn { why: .TooLarge { w: head.w, h: head.h } } }
-    if f == .Jpeg {
+    if format == .Jpeg {
         // Each block of 8 by 8 takes a bit at least, so a small file cannot
         // make us find room for a large picture.
         let blocks = ((head.w + 7) / 8).to_u64() * ((head.h + 7) / 8).to_u64()
@@ -177,38 +173,71 @@ pub fn read_bitmap(d: [u8], fill: Color) -> Bitmap fails { Undrawn } {
         if !ends_well(d) { fail corrupt("the file ends inside the image data") }
     }
     let lie = Lie {}
-    if exif(f, d) is .Some((from, to)) { lie = read_lie(d[from..to]) }
+    if exif(format, d) is .Some((from, to)) { lie = read_lie(d[from..to]) }
+    Label { format, size: Size { w: head.w, h: head.h }, lie, clear: head.has_alpha }
+}
+
+/// How many bytes it takes to read a picture of which `most` rows are wanted at once.
+pub fn room_for(d: [u8], h: Label, most: u32) -> u64 {
+    let all = h.size.w.to_u64() * h.size.h.to_u64() * 4
+    if h.format != .Png { return all }
+    // Of an interlaced one every second row waits for its turn.
+    std.num.min(all, h.size.w.to_u64() * 4 * (most.to_u64() + std.num.max(most / 4, 64).to_u64())) + (if d[28] == 1 { all / 2 } else { 0 })
+}
+
+/// Begins to read a picture over `fill`. `most` of its rows are wanted at once.
+pub fn open_picture(d: [u8], h: Label, fill: Color, most: u32) -> rows.Source fails { Undrawn } {
+    if h.format == .Png { return try { rows.Source.png(rows.Png.new(d, fill)?, h.size.w, h.size.h, most)? } catch { rows.Broken {} => fail broken() } }
+    let caps = image.Caps { max_pixels: MAX_PIXELS }
     let got = try {
-        match f {
+        match h.format {
             .Webp => image.decode_source(d, image.image_source(d, caps)?, caps, .Fancy)?
             _ => image.decode(d, caps)?
         }
     } catch {
         // The library has a limit of its own, whatever we ask for.
-        image.Error.PixelLimit { .. } => image.Image { w: head.w, h: head.h, pixels: read_large(d, f, head)? }
+        image.Error.PixelLimit { .. } => image.Image { w: h.size.w, h: h.size.h, pixels: read_large(d, h)? }
         e => fail undrawn(e)
     }
-    let image.Image { w, h, pixels } = got
-    let b = Bitmap { size: Size { w, h }, lie, px: pixels }
-    if f == .Gif { if first_frame(d) is .Some(a) { uncover(mut b.px.view_of_mut(), b.size, a) } }
-    if head.has_alpha || f == .Gif || f == .Png { flatten(mut b.px.view_of_mut(), fill) }
-    b
+    let image.Image { w, h: high, pixels } = got
+    // Who draws takes the size for granted.
+    if w != h.size.w || high != h.size.h || pixels.len() != w.to_u64() * high.to_u64() * 4 { fail broken() }
+    let px = pixels
+    if h.format == .Gif { if first_frame(d) is .Some(a) { uncover(mut px.view_of_mut(), h.size, a) } }
+    if h.clear || h.format == .Gif { flatten(mut px.view_of_mut(), fill) }
+    rows.Source.whole(move px, w, high)
+}
+
+/// The whole picture in a file's bytes, over `fill`.
+pub fn read_bitmap(d: [u8], fill: Color) -> Bitmap fails { Undrawn } {
+    let h = label_of(d)?
+    let s = open_picture(d, h, fill, 1)?
+    let wide = h.size.w.to_u64() * 4
+    let px = std.Vec.zeroed_u8(wide * h.size.h.to_u64())
+    try {
+        for y in 0..h.size.h {
+            s.have(d, y, y + 1)?
+            let (from, each, to) = (s.held.at(y), s.held.each, y.to_u64() * wide)
+            let last: u64 = if each == 1 { 0 } else { 2 }
+            for x in 0..h.size.w.to_u64() {
+                let at = from + x * each
+                std.bytes.store_u32_le_slice(mut px, to + x * 4, rows.rgba(s.held.px[at], s.held.px[at + last / 2], s.held.px[at + last], 255))
+            }
+        }
+        s.finish(d)?
+    } catch { rows.Broken {} => fail broken() }
+    Bitmap { size: h.size, lie: h.lie, px }
 }
 
 /// The pixels of a picture that is too large for the library.
-priv fn read_large(d: [u8], f: Format, head: image.Header) -> Vec<u8> fails { Undrawn } {
-    let (px, what): (Option<Vec<u8>>, str) = match f {
-        .Png => (png_by_rows(d)?, "an interlaced PNG")
-        .Jpeg => (try { jpeg_in_one(d, Size { w: head.w, h: head.h })? } catch { Undrawn { why } => fail Undrawn { why }, e => fail undrawn(e) }, "a JPEG of this kind")
+priv fn read_large(d: [u8], h: Label) -> Vec<u8> fails { Undrawn } {
+    let (px, what): (Option<Vec<u8>>, str) = match h.format {
+        .Jpeg => (try { jpeg_in_one(d, h.size)? } catch { Undrawn { why } => fail Undrawn { why }, e => fail undrawn(e) }, "a JPEG of this kind")
         .Gif => (.None, "a GIF")
-        .Webp => (.None, "a WebP")
+        _ => (.None, "a WebP")
     }
-    if px is .Some(all) {
-        // Who draws takes the size for granted.
-        if all.len() != head.w.to_u64() * head.h.to_u64() * 4 { fail broken() }
-        return all
-    }
-    fail Undrawn { why: .TooLargeFor { w: head.w, h: head.h, what } }
+    if px is .Some(all) { return all }
+    fail Undrawn { why: .TooLargeFor { w: h.size.w, h: h.size.h, what } }
 }
 
 /// Where on its canvas a GIF's first frame lies.
@@ -241,6 +270,10 @@ priv fn uncover(mut px: [u8], s: Size, a: Area) {
     }
 }
 
+const BIG: Ends = Ends { big: true }
+
+fn broken() -> Undrawn { corrupt("the image data does not hold together") }
+
 fn corrupt(move why: str) -> Undrawn { Undrawn { why: .Corrupt { why } } }
 
 priv fn undrawn(e: image.Error) -> Undrawn {
@@ -270,7 +303,7 @@ priv fn solid(four: [u8]) -> bool {
 /// Lays see-through pixels over `fill`.
 @budget(max_heap_allocs: 0)
 @overflow(wrap)
-priv fn flatten(mut px: [u8], fill: Color) {
+fn flatten(mut px: [u8], fill: Color) {
     let under: [u32; 3] = [fill.r.to_u32(), fill.g.to_u32(), fill.b.to_u32()]
     let at: u64 = 0
     while at + 4 <= px.len() {

@@ -1,0 +1,135 @@
+/// Undoing eight rows of a PNG at once. Each byte is made of the one before it, so a row alone goes
+/// from pixel to pixel and most of a processor waits. Eight rows go in step instead, each a pixel
+/// behind the one above it.
+namespace scootbg.rows
+
+/// How many rows are undone at once.
+pub const EIGHT: u64 = 8
+
+/// Where eight rows are and go.
+@derive(Copy)
+pub struct Eight {
+    /// Where the byte is that says how the first was made easy to pack; the next is `row` + 1 later.
+    pub from: u64
+    /// Where the row above the first is, where the first goes, and how far on the others go.
+    pub up: u64
+    pub to: u64
+    pub skip: u64
+    /// How many bytes a row has, and a pixel. Only for 3 or 4 is it done.
+    pub row: u64
+    pub step: u64
+}
+
+/// Whether eight at once is the fastest way for the rows from `e.from` on.
+fn worth(raw: [u8], e: Eight) -> bool {
+    if e.step != 3 && e.step != 4 || e.row < 64 { return false }
+    let sum: u64 = 0
+    for k in 0..EIGHT { sum += match raw[e.from + k * (e.row + 1)] { 1 => 2, 3 => 4, 4 => 6, _ => 0 } }
+    sum > 13
+}
+
+/// For each lane whether its row is made so.
+priv fn those(how: [u8; 8], first: u64, kind: u8) -> simd<u8, 16> {
+    let all: [u8; 16] = [0; 16]
+    for i in 0..16u64 { all[i] = if how[first + i / 4] == kind { 255 } else { 0 } }
+    std.simd.u8x16.from_array(all)
+}
+
+@inline(always)
+priv fn gather(a: u32, b: u32, c: u32, d: u32) -> simd<u8, 16> {
+    let t: [u8; 16] = [0; 16]
+    std.simd.u32x4.store(std.simd.u32x4.from_array([a, b, c, d]), mut t, 0)
+    std.simd.u8x16.load(t, 0)
+}
+
+@inline(always)
+priv fn apart(v: simd<u8, 16>) -> [u32; 4] {
+    let t: [u8; 16] = [0; 16]
+    std.simd.u8x16.store(v, mut t, 0)
+    std.simd.u32x4.to_array(std.simd.u32x4.load(t, 0))
+}
+
+/// Which of four rows are made of what.
+@derive(Copy)
+priv struct Kinds { left: simd<u8, 16>, above: simd<u8, 16>, mean: simd<u8, 16>, near: simd<u8, 16> }
+
+priv fn kinds(how: [u8; 8], first: u64) -> Kinds { Kinds { left: those(how, first, 1), above: those(how, first, 2), mean: those(how, first, 3), near: those(how, first, 4) } }
+
+/// What the next pixels are made of: `a` before them, `b` above and `c` in the corner. The nearest of
+/// the three takes longest, so all else is ready when that is.
+@inline(always)
+@overflow(wrap)
+priv fn guess(a: simd<u8, 16>, b: simd<u8, 16>, c: simd<u8, 16>, k: Kinds) -> simd<u8, 16> {
+    let one = std.simd.u8x16.splat(1)
+    let (low, high) = (std.simd.u8x16.min(a, b), std.simd.u8x16.max(a, b))
+    // The corner lies between the two, or one of these is nothing. It is nearest unless one of them
+    // is more than twice the other.
+    let (below, over) = (std.simd.u8x16.sat_sub(c, low), std.simd.u8x16.sat_sub(high, c))
+    let some = std.simd.u8x16.select((below >> one) >= over, low, c)
+    let near = std.simd.u8x16.select((over >> one) >= below, high, some)
+    let rest = (a & k.left) | (b & k.above) | (((a & b) + ((a ^ b) >> one)) & k.mean)
+    (near & k.near) | rest
+}
+
+/// Undoes them. False if one says that it was packed in no way there is.
+@inline(never)
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+fn undo_eight(raw: [u8], mut px: [u8], e: Eight) -> bool {
+    let (row, step, skip) = (e.row, e.step, e.skip)
+    let how: [u8; 8] = [0; 8]
+    for k in 0..EIGHT { how[k] = raw[e.from + k * (row + 1)]; if how[k] > 4 { return false } }
+    let from = e.from + 1
+    // The first pixels of each, down to the last, which has none yet.
+    for k in 0..EIGHT { rest(raw, from + k * (row + 1), how[k], mut px, if k == 0 { e.up } else { e.to + (k - 1) * skip }, e.to + k * skip, 0, (EIGHT - 1 - k) * step, step) }
+    let (k0, k1) = (kinds(how, 0), kinds(how, 4))
+    let x = (EIGHT - 1) * step
+    let (last, above): ([u32; 8], [u32; 8]) = ([0; 8], [0; 8])
+    for k in 0..EIGHT - 1 {
+        let at = x - k * step - step
+        last[k] = std.bytes.load_u32_le(px, e.to + k * skip + at)
+        above[k] = std.bytes.load_u32_le(px, (if k == 0 { e.up } else { e.to + (k - 1) * skip }) + at)
+    }
+    let (o0, o1) = (gather(last[0], last[1], last[2], last[3]), gather(last[4], last[5], last[6], last[7]))
+    let (p0, p1) = (gather(above[0], above[1], above[2], above[3]), gather(above[4], above[5], above[6], above[7]))
+    let (r, d) = (row + 1 - step, skip - step)
+    let (i, up, to) = (from + x, e.up + x, e.to + x)
+    // The last pixel of each is not among them: what is written past it would be the next row's.
+    let end = from + row - step
+    while i < end {
+        let v0 = gather(std.bytes.load_u32_le(raw, i), std.bytes.load_u32_le(raw, i + r), std.bytes.load_u32_le(raw, i + r * 2), std.bytes.load_u32_le(raw, i + r * 3))
+        let v1 = gather(std.bytes.load_u32_le(raw, i + r * 4), std.bytes.load_u32_le(raw, i + r * 5), std.bytes.load_u32_le(raw, i + r * 6), std.bytes.load_u32_le(raw, i + r * 7))
+        let u = std.bytes.load_u32_le(px, up)
+        let (n0, n1) = (std.simd.u8x16.alignr(gather(u, u, u, u), o0, 12), std.simd.u8x16.alignr(o0, o1, 12))
+        o0 = v0 + guess(o0, n0, p0, k0)
+        o1 = v1 + guess(o1, n1, p1, k1)
+        p0 = n0
+        p1 = n1
+        let (w0, w1) = (apart(o0), apart(o1))
+        std.bytes.store_u32_le_slice(mut px, to, w0[0])
+        std.bytes.store_u32_le_slice(mut px, to + d, w0[1])
+        std.bytes.store_u32_le_slice(mut px, to + d * 2, w0[2])
+        std.bytes.store_u32_le_slice(mut px, to + d * 3, w0[3])
+        std.bytes.store_u32_le_slice(mut px, to + d * 4, w1[0])
+        std.bytes.store_u32_le_slice(mut px, to + d * 5, w1[1])
+        std.bytes.store_u32_le_slice(mut px, to + d * 6, w1[2])
+        std.bytes.store_u32_le_slice(mut px, to + d * 7, w1[3])
+        i += step
+        up += step
+        to += step
+    }
+    for k in 0..EIGHT { rest(raw, from + k * (row + 1), how[k], mut px, if k == 0 { e.up } else { e.to + (k - 1) * skip }, e.to + k * skip, row - (k + 1) * step, row, step) }
+    true
+}
+
+/// The bytes from `first` to `end` of a row, one by one.
+@overflow(wrap)
+priv fn rest(raw: [u8], from: u64, how: u8, mut px: [u8], up: u64, to: u64, first: u64, end: u64, step: u64) {
+    for i in first..end {
+        let a = if i >= step { px[to + i - step].to_i32() } else { 0 }
+        let (b, c) = (px[up + i].to_i32(), if i >= step { px[up + i - step].to_i32() } else { 0 })
+        let (left, above, corner) = ((b - c).abs(), (a - c).abs(), (a + b - c * 2).abs())
+        let it = match how { 0 => 0, 1 => a, 2 => b, 3 => a + b >> 1, _ => if left <= above && left <= corner { a } else if above <= corner { b } else { c } }
+        px[to + i] = (raw[from + i].to_i32() + it & 255).to_u8()
+    }
+}
