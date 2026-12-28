@@ -4,9 +4,6 @@ namespace scootbg.rows
 priv enum By {
     /// They are all there.
     Whole
-    /// They are all there, four bytes a pixel, but are taken from there to be near each other: to
-    /// scale what lies far apart takes three times as long.
-    Far { px: Vec<u8> }
     Png { p: Png }
     Jpeg { j: Jpeg }
     Gif { g: Gif }
@@ -15,14 +12,8 @@ priv enum By {
 
 pub struct Source { pub held: Held, priv by: By, priv h: u32 }
 
-/// What a processor keeps near of a picture.
-priv const NEAR: u64 = 8 << 20
-
-/// Of a picture that is there as a whole, four bytes a pixel, of which `most` rows are wanted at once.
-pub fn Source.whole(move px: Vec<u8>, w: u32, h: u32, most: u32) -> Source {
-    if most == 1 || px.len() <= NEAR { return Source { held: Held.whole(move px, w, h), by: .Whole, h } }
-    Source { held: Held.new(w, h, 3, most, 1, 0), by: .Far { px }, h }
-}
+/// Of a picture that is there as a whole, four bytes a pixel.
+pub fn Source.whole(move px: Vec<u8>, w: u32, h: u32) -> Source { Source { held: Held.whole(move px, w, h), by: .Whole, h } }
 
 /// Of a PNG, of which `most` rows are wanted at once. Its first bytes said that it is `w` by `h`.
 pub fn Source.png(move p: Png, w: u32, h: u32, most: u32) -> Source fails { Broken } {
@@ -73,10 +64,6 @@ pub fn Source.have(mut s: Source, d: [u8], first: u32, end: u32) fails { Broken 
             let p = p
             while s.held.end < end { p.next(d, mut s.held)? }
             s.by = .Webp { p: move p }
-        }
-        .Far { px } => {
-            while s.held.end < end { s.held.take_row(px) }
-            s.by = .Far { px }
         }
         .Whole => fail Broken {}
     }

@@ -180,3 +180,19 @@ test "a WebP drawn as it is read is the one that is drawn from all of it" {
         drawn_in_parts(riff(data), mut t)
     }) == ""
 }
+
+test "a lossy WebP that ends in its picture is refused, unless nothing of it is lost" {
+    let refused: u64 = 0
+    assert prove.flaw(verify.check(seed: 34, trials: 100) { mut t =>
+        let (w, h) = (t.pick(60) + 17, t.pick(60) + 17)
+        let whole = any_frame(mut t, w, h)
+        // Past what is said of the picture, and short of what its blocks take.
+        let blocks = ((w + 15) / 16) * ((h + 15) / 16)
+        let cut = whole.view_range(0, 10 + 200 + blocks * 12 + 21 + t.pick(20)).to_vec()
+        let all = read_bitmap(riff(chunk(b"VP8 ", whole)), UNDER) catch { _ => return false }
+        // Blocks that hold nothing take next to no room.
+        let part = read_bitmap(riff(chunk(b"VP8 ", cut)), UNDER) catch { _ => { refused += 1; return true } }
+        part.px == all.px
+    }) == ""
+    assert refused > 60
+}

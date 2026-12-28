@@ -154,7 +154,7 @@ priv fn exif(f: Format, d: [u8]) -> Option<(u64, u64)> {
 
 /// What a file says of its picture.
 @derive(Copy)
-pub struct Label { pub format: Format, pub size: Size, pub lie: Lie, priv clear: bool }
+pub struct Label { pub format: Format, pub size: Size, pub lie: Lie }
 
 /// Of a file's bytes, if there may be a picture in them that is not too large.
 pub fn label_of(d: [u8]) -> Label fails { Undrawn } {
@@ -171,7 +171,7 @@ pub fn label_of(d: [u8]) -> Label fails { Undrawn } {
     }
     let lie = Lie {}
     if exif(format, d) is .Some((from, to)) { lie = read_lie(d[from..to]) }
-    Label { format, size: Size { w: head.w, h: head.h }, lie, clear: head.has_alpha }
+    Label { format, size: Size { w: head.w, h: head.h }, lie }
 }
 
 /// How many bytes it takes to read a picture of which `most` rows are wanted at once.

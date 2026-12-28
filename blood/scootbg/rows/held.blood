@@ -56,23 +56,3 @@ fn Held.room(mut h: Held, n: u32) -> u64 {
     }
     h.at(h.end)
 }
-
-/// Adds the next row of a whole picture, without the fourth byte of each pixel.
-@overflow(wrap)
-@budget(max_heap_allocs: 0)
-fn Held.take_row(mut h: Held, all: [u8]) {
-    let (w, at) = (h.skip / 3, h.room(1))
-    let from: [u8] = all[h.end.to_u64() * w * 4..(h.end.to_u64() + 1) * w * 4]
-    let to = h.px.slice_mut(at, at + h.skip + SPARE)
-    let order = std.simd.u8x16.from_array([0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 128, 128, 128, 128])
-    let x: u64 = 0
-    while x + 4 <= w {
-        std.simd.u8x16.store(std.simd.u8x16.swizzle(std.simd.u8x16.load(from, x * 4), order), mut to, x * 3)
-        x += 4
-    }
-    while x < w {
-        for i in 0..3u64 { to[x * 3 + i] = from[x * 4 + i] }
-        x += 1
-    }
-    h.end += 1
-}

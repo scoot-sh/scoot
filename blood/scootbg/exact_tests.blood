@@ -254,15 +254,31 @@ fn every_symbol(mut l: Lows, size: u64) -> Symbols {
     made.pop() catch { _ => Symbols { used: [], lengths: [], codes: [] } }
 }
 
+/// A code of the first four symbols, of two bits each.
+fn four_symbols(mut l: Lows) -> Symbols {
+    l.put(0, 1)
+    // Only 0 and 2 are lengths, a bit each: they are the third and the fifth that are told of.
+    l.put(1, 4)
+    for x in [0u64, 0, 1, 0, 1] { l.put(x, 3) }
+    // Of ten symbols; the others are not used.
+    l.put(1, 1)
+    l.put(1, 3)
+    l.put(8, 4)
+    for x in [1u64, 1, 1, 1, 0, 0, 0, 0, 0, 0] { l.put(x, 1) }
+    Symbols.of([if i < 4 { 2 } else { 0 } for i in 0..256], [0, 1, 2, 3])
+}
+
 test "the pixels of a large one are told by those up to a million before them" {
     let (w, h, l) = (1501u64, 1202u64, Lows {})
     l.put(0x2f, 8)
     l.put(w - 1, 14)
     l.put(h - 1, 14)
-    // Nothing is changed, no color is kept, and all have the same codes. Only green is told.
+    // Nothing is changed, no color is kept, and all have the same codes. Green takes
+    // eight or nine bits and red two, so they are looked up at once or are a bit too long for it.
     l.put(0, 7)
     let green = every_symbol(mut l, 280)
-    for _ in 0..3 { l.put(1, 4) }
+    let red = four_symbols(mut l)
+    for _ in 0..2 { l.put(1, 4) }
     let far = every_symbol(mut l, 40)
     let (at, x, farthest) = (0u64, 1u64, 0u64)
     while at < w * h {
@@ -270,6 +286,7 @@ test "the pixels of a large one are told by those up to a million before them" {
         let left = std.num.min(w * h - at, 4096)
         if at < 1000 || x % 4 == 0 {
             green.put(mut l, x >> 8 & 255)
+            red.put(mut l, x >> 17 & 3)
             at += 1
             continue
         }

@@ -8,7 +8,7 @@ priv fn drawn(b: Bitmap, s: Style, o: Size) -> Vec<u8> {
     let .Some(d) = Drawing.new(b.size, b.lie, s, o) else { return [] }
     let row = o.w.to_u64() * 4
     let whole = std.Vec.zeroed_u8(pixels_of(o) ?? 0)
-    let from = rows.Source.whole(b.px.clone(), b.size.w, b.size.h, 1)
+    let from = rows.Source.whole(b.px.clone(), b.size.w, b.size.h)
     d.rows(mut from, [], 0, mut whole.view_of_mut()) catch { _ => return [] }
     // However many rows are drawn at a time, it is the same picture.
     for some in [1u32, 3, 16] {
