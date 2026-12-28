@@ -77,3 +77,13 @@ test "room that is needed now and then is kept" {
     i.trim()
     assert i.room == 100
 }
+
+@budget(max_heap_allocs: 0)
+priv fn show(mut a: Art) { for _ in 0..100 { a.begin(); ask(mut a, 80, 0xff00_0000) } }
+
+test "a large picture that is only shown stays where it is" {
+    let a = Art.new()
+    ask(mut a, 80, 0xff00_0000)
+    show(mut a)
+    assert a.last == 2 && a.images[0].room == 25_600 && a.images[0].pixels.len() == 25_600
+}

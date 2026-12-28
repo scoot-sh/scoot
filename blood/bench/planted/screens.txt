@@ -219,3 +219,9 @@ a.images[a.next].trim()
 ====
         fit.resize_u8(i.pixels.len(), 0)
 >>>>
+
+<<<< scoot/art.blood  # a large picture that is only shown is taken for one that nothing needs
+i.most = i.pixels.len()
+====
+i.most = 0
+>>>>
