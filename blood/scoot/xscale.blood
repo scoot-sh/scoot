@@ -40,12 +40,8 @@ fn World.fit_x(mut w: World) {
     for s in 0..w.clients[c].surfaces.len() {
         if !w.clients[c].surfaces[s].live { continue }
         w.clients[c].surfaces[s].scale = w.clients[c].surfaces[s].scale / old * new
-        for i in 0..w.clients[c].surfaces[s].input.steps.len() {
-            let step = w.clients[c].surfaces[s].input.steps[i]
-            let r = Rect { x0: step.rect.x0 * old / new, y0: step.rect.y0 * old / new, x1: step.rect.x1 * old / new, y1: step.rect.y1 * old / new }
-            w.clients[c].surfaces[s].input.steps[i] = Step { rect: r, ..step }
-        }
     }
+    w.clients[c].cuts.rescale(old, new)
     for i in 0..w.x.loose.len() { let x = w.x.loose[i].x; w.x.loose[i].at = loose_place(w, x) }
     w.moved = true
     w.relayout = true

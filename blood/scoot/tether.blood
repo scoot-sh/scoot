@@ -60,8 +60,8 @@ pub fn World.get_tether(mut w: World, c: u32, manager: u32, id: u32, s: u32, are
     w.clients[c].surfaces[s].tether = i
     let new = Tether { id, surface: s, locked, once: lifetime == scoot.zwp_pointer_constraints_v1.LIFETIME_ONESHOT, everywhere: area.id == 0, next_everywhere: area.id == 0 }
     if area.id != 0 {
-        new.area.become(w.clients[c].regions[area.slot])
-        new.next.become(w.clients[c].regions[area.slot])
+        new.area = w.clients[c].regions[area.slot]
+        new.next = new.area
     }
     w.clients[c].tethers.push(move new)
     if w.seat.pointer == (Spot { client: c, surface: s }) { w.tighten(c, i) }
@@ -71,7 +71,8 @@ pub fn World.get_tether(mut w: World, c: u32, manager: u32, id: u32, s: u32, are
 pub fn World.set_tether(mut w: World, c: u32, id: u32, area: scoot.wire.Ref) {
     let i = w.clients[c].table.get(id).slot
     w.clients[c].tethers[i].next_everywhere = area.id == 0
-    if area.id != 0 { w.clients[c].tethers[i].next.become(w.clients[c].regions[area.slot]) }
+    if area.id == 0 { return }
+    w.clients[c].tethers[i].next = w.clients[c].regions[area.slot]
 }
 
 pub fn World.drop_tether(mut w: World, c: u32, id: u32) {
@@ -96,7 +97,7 @@ fn World.commit_tether(mut w: World, c: u32, s: u32) {
 
 priv fn renew(mut t: Tether) {
     t.everywhere = t.next_everywhere
-    t.area.become(t.next)
+    t.area = t.next
 }
 
 /// Its surface is gone: it holds nothing any more.
@@ -124,7 +125,7 @@ fn World.catch_pointer(mut w: World) {
     let at = w.seat.pointer
     if !w.has_id(at) { return }
     let .Some(i) = w.tether_at(at, false) else { return }
-    if inside(w.clients[at.client].tethers[i], w.seat.x - w.seat.origin_x, w.seat.y - w.seat.origin_y) { w.tighten(at.client, i) }
+    if inside(w.clients[at.client].cuts, w.clients[at.client].tethers[i], w.seat.x - w.seat.origin_x, w.seat.y - w.seat.origin_y) { w.tighten(at.client, i) }
 }
 
 /// The pointer leaves `at`.
@@ -137,7 +138,7 @@ fn World.free_pointer(mut w: World, at: Spot) {
     if w.clients[c].tethers[i].locked { scoot.zwp_locked_pointer_v1.send_unlocked(mut w.clients[c].out, to) } else { scoot.zwp_confined_pointer_v1.send_unconfined(mut w.clients[c].out, to) }
 }
 
-priv fn inside(t: Tether, x: f64, y: f64) -> bool { t.everywhere || t.area.has(std.f64.round(x), std.f64.round(y)) }
+priv fn inside(k: Cuts, t: Tether, x: f64, y: f64) -> bool { t.everywhere || t.area.has(k, std.f64.round(x), std.f64.round(y)) }
 
 /// How far the pointer gets on its way to (`x`, `y`).
 fn World.reach(w: World, x: f64, y: f64) -> Reach {
@@ -147,14 +148,15 @@ fn World.reach(w: World, x: f64, y: f64) -> Reach {
     // A window that is not there any more holds nothing.
     if w.clients[at.client].surfaces[at.surface].seen != w.stackings { return .Free }
     let t: view Tether = w.clients[at.client].tethers[i]
+    let k: view Cuts = w.clients[at.client].cuts
     if t.locked { return .Held }
     let (from_x, from_y) = (w.seat.x - w.seat.origin_x, w.seat.y - w.seat.origin_y)
-    if !inside(t, from_x, from_y) { return .Free }
+    if !inside(k, t, from_x, from_y) { return .Free }
     // Something came over it: the way there is free.
     if !(w.under(w.seat.x, w.seat.y, .All) is .Some(h) && h.spot == at) { return .Free }
     // Along an edge it goes on in the other direction.
-    let to_x = if inside(t, x - w.seat.origin_x, from_y) { x } else { w.seat.x }
-    let to_y = if inside(t, from_x, y - w.seat.origin_y) { y } else { w.seat.y }
+    let to_x = if inside(k, t, x - w.seat.origin_x, from_y) { x } else { w.seat.x }
+    let to_y = if inside(k, t, from_x, y - w.seat.origin_y) { y } else { w.seat.y }
     if w.under(to_x, to_y, .All) is .Some(h) && h.spot == at { .To { x: to_x, y: to_y } } else { .Held }
 }
 

@@ -19,7 +19,9 @@ Transparency is shown over the fill color, and EXIF orientation is
 applied. An animated image shows its first frame, up to 64 frames and 64
 MiB of frames; past that the `set` is refused, and `--no-animate` shows
 the first frame as a still instead (until a restart, which checks the caps
-again). Images over 16384×16384 pixels are refused.
+again). Images of more pixels than 16384×16384 are refused, and of more than
+8192×8192 if they are a GIF, a WebP, an interlaced PNG or a JPEG other than the
+usual baseline kind (a progressive one, say).
 
 `--mode` fits the image to each output:
 

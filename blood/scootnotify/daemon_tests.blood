@@ -603,7 +603,7 @@ test "each caller has its own answer in the same turn, whoever hangs up or comes
                 for gone in [0u64, 1, 7, 14] {
                     let all = callers(r.door, 16)?
                     r.turn()?
-                    // All in one turn: some hang up, and another comes, for whom the oldest has to go.
+                    // All in one turn: some hang up, and another comes, for whom one of those goes and nobody who asked.
                     for i in 0..16u64 { if i != gone && i != 15 { let _ = scootkit.sys.Sys.send(all[i], std.bytes.of_str("{\"protocol\":3,\"type\":\"dismiss\",\"id\":${100 + i}}\n"), 0)? } }
                     std.os.close_quiet(std.os.from_raw(all[gone]))
                     std.os.close_quiet(std.os.from_raw(all[15]))
@@ -616,7 +616,7 @@ test "each caller has its own answer in the same turn, whoever hangs up or comes
                         if said == "" { left += 1 } else if !said.contains("unknown notification id ${100 + i}") { std.r#test.fail_msg("${i}: ${said}") }
                         std.os.close_quiet(std.os.from_raw(all[i]))
                     }
-                    if left != late.len() { std.r#test.fail_msg("${left} heard nothing, with ${late.len()} more at the door") }
+                    if left != 0 { std.r#test.fail_msg("${left} heard nothing, with ${late.len()} more at the door") }
                     for fd in late { std.os.close_quiet(std.os.from_raw(fd)) }
                     r.turn()?
                     r.turn()?

@@ -1,0 +1,251 @@
+# What Rust's own integration tests found in the programs: regions, how often a bar draws,
+# large pictures, readers that have gone, and the last descriptor.
+
+<<<< scoot/region.blood  # a finely cut window takes clicks in its corners
+    let room = w.may_grow(c, r)
+====
+    let room = w.may_grow(c, r) && w.clients[c].regions[r].n < 32
+>>>>
+
+<<<< scoot/region.blood  # a client keeps as many as it likes
+    if w.clients[c].steps + n > MOST_STEPS { return false }
+====
+    if n > MOST_STEPS { return false }
+>>>>
+
+<<<< scoot/region.blood  # what is given back is never seen
+    w.clients[c].steps_asked += cost
+
+====
+    let _ = cost
+
+
+>>>>
+
+<<<< scoot/region.blood  # what is cut out is still said to be solid
+if !step.rect.both(r.solid).is_empty() { r.solid = Rect {} }
+====
+if step.rect == r.solid { r.solid = Rect {} }
+>>>>
+
+<<<< scoot/region.blood  # a region without room takes no clicks
+        last = Step { rect: around, adds: true }
+====
+        last = Step { rect: Rect {}, adds: true }
+>>>>
+
+<<<< scoot/region.blood  # the steps that only a surface has are given to others
+        cuts.see(k.surfaces[i].input)
+====
+        let _ = k.surfaces[i].input.n
+>>>>
+
+<<<< scoot/region.blood  # what a surface's next commit has is given to others
+cuts.see(k.surfaces[i].pending.input)
+====
+let _ = k.surfaces[i].pending.input.n
+>>>>
+
+<<<< scoot/region.blood  # what waits for a parent's commit is given to others
+cuts.see(k.surfaces[i].cached.input)
+====
+let _ = k.surfaces[i].cached.input.n
+>>>>
+
+<<<< scoot/region.blood  # where a pointer is held is given to others
+cuts.see(k.tethers[i].area)
+====
+let _ = k.tethers[i].area.n
+>>>>
+
+<<<< scoot/region.blood  # where a pointer is held from the next commit on is given to others
+cuts.see(k.tethers[i].next)
+====
+let _ = k.tethers[i].next.n
+>>>>
+
+<<<< scoot/region.blood  # what waits in line with its commit is given to others
+cuts.see(k.line[i].change.input)
+====
+let _ = k.line[i].change.input.n
+>>>>
+
+<<<< scoot/region.blood  # the same steps are the same region at any scale
+    k.sizes += 1
+====
+    k.sizes += 0
+>>>>
+
+<<<< scoot/xscale.blood  # what was cut out of X's windows stays as many pixels
+    w.clients[c].cuts.rescale(old, new)
+====
+    let _ = new
+>>>>
+
+<<<< scoot/region.blood  # what only surfaces have does not count
+            all += k.all[i].cost()
+====
+            if held == 0 { all += k.all[i].cost() }
+>>>>
+
+<<<< scoot/region.blood  # each region that is gone leaves its steps behind
+    if w.clients[c].cuts.free.is_empty() && w.clients[c].cuts.all.len() >= w.clients[c].cuts.due { let _ = w.count_steps(c) }
+====
+    if w.clients[c].cuts.free.is_empty() && w.clients[c].cuts.all.len() == 0 { let _ = w.count_steps(c) }
+>>>>
+
+<<<< scoot/region.blood  # a step counts below where it ends
+<= at.y1)
+====
+<= at.x1)
+>>>>
+
+<<<< scoot/region.blood  # a copy has the steps that came after it was made
+                let own = (1u32 << std.num.min(n - four * 4, 4).to_u32()) - 1
+====
+                let own = 15u32 >> (n - n).to_u32()
+>>>>
+
+<<<< scoot/region.blood  # of the steps that lie together an earlier one decides
+31 - hits.leading_zeros().to_u64()
+====
+hits.trailing_zeros().to_u64()
+>>>>
+
+<<<< scoot/surface.blood  # the next region in a place is solid where the last one was
+            let gone = std.mem.replace(mut w.clients[c].regions[r], Region {})
+====
+            let was = w.clients[c].regions[r].solid
+            let gone = std.mem.replace(mut w.clients[c].regions[r], Region { solid: was })
+>>>>
+
+<<<< scootbar/surfaces.blood  # new letters wait for the next frame
+o.dirty = true; o.drawn = .None }
+====
+o.dirty = true }
+>>>>
+
+<<<< scootbar/surfaces.blood  # every change is drawn and told
+        if b.screens[n].held(now) is .Some(at) {
+====
+        if b.screens[n].held(now) is .Some(at) && at == 0 {
+>>>>
+
+<<<< scootbar/surfaces.blood  # the last of many changes waits for another
+    if next is .Some(at) { b.waits.wake(.Frame, at) } else { b.waits.still(.Frame) }
+====
+    if next is .Some(_) || next is .None { b.waits.still(.Frame) }
+>>>>
+
+<<<< scootbg/decode.blood  # what the library does not take is refused
+        .Png => (png_by_rows(d)?, "an interlaced PNG")
+====
+        .Png => (.None, "an interlaced PNG")
+>>>>
+
+<<<< scootbg/large_png.blood  # rows are made of the wrong ones above
+    let up = at - 1 - row
+
+====
+    let up = at - row
+
+>>>>
+
+<<<< scootbg/large_png.blood  # a picture that is not whole is shown
+    if n != h * (row + 1) || px.len() != n { fail broken() }
+====
+    if px.len() != n { fail broken() }
+    if n < h * (row + 1) { let more = h * (row + 1) - n; n += more; let _ = px.write_zeroed_u8(more, { mut _to => more }) }
+>>>>
+
+<<<< scootbg/large_jpeg.blood  # rows below a multiple of four are lost
+    if p.meta.max_v == 2 { p.meta.h = (h + 3) / 4 * 4 }
+====
+    if p.meta.max_v == 2 { p.meta.h = h / 4 * 4 + 4 }
+>>>>
+
+<<<< scootbg/large_jpeg.blood  # a mark that stands alone is given a length
+(d[at + 1] == 1 || d[at + 1] >= 0xd0 && d[at + 1] <= 0xd7)
+====
+(d[at + 1] >= 0xd0 && d[at + 1] <= 0xd7)
+>>>>
+
+<<<< scootbg/large_jpeg.blood  # a JPEG says two sizes, and the library believes the other
+                if p.meta.w != says.w || p.meta.h != says.h { fail broken() }
+====
+                if p.meta.w == 0 { fail broken() }
+>>>>
+
+<<<< scootkit/base.blood  # a reader that has gone ends the program
+    std.sys.Process.ignore_sigpipe()
+    fill_std()
+====
+    fill_std()
+>>>>
+
+<<<< scootkit/proc.blood  # a program that could not become another dies of a closed pipe
+    let _ = scootkit.sys.Sys.signal(13, ours)
+
+====
+    let _ = ours
+
+>>>>
+
+<<<< scootkit/control.blood  # with no descriptor left nobody gets in
+                if s.lend() { continue }
+====
+>>>>
+
+<<<< scootkit/control.blood  # the descriptor that is kept is kept once
+    if s.limits.spare && s.spare < 0 {
+====
+    if s.limits.spare && s.spare < 0 && s.came == 0 {
+>>>>
+
+<<<< scootkit/control.blood  # with no descriptor left, what the last one asked is never heard
+                if s.holds_off() { return true }
+====
+>>>>
+
+<<<< scootkit/control.blood  # in a full house, what the oldest asked is never heard
+s.idle() is .None && s.holds_off() { return true }
+====
+s.idle() is .None && s.limits.conns == 0 { return true }
+>>>>
+
+<<<< scootkit/control.blood  # who goes on asking keeps the others out
+    if s.waited >= 2 ||
+====
+    if s.waited >= 200 ||
+>>>>
+
+<<<< scootkit/control.blood  # in a full house one goes who asked something
+if s.idle() is .Some(i) { s.let_go(i) } else { let _ = s.evict() }
+====
+let _ = s.evict()
+>>>>
+
+<<<< scootkit/proc.blood  # what a program becomes ignores what it did
+    let ours = scootkit.sys.Sys.signal(13, 0)
+====
+    let ours = scootkit.sys.Sys.signal(13, 1)
+>>>>
+
+<<<< scootctl/send.blood  # a subscription goes on without its reader
+            if !passed(line.view_of(), out)? { return }
+====
+            let _ = passed(line.view_of(), out)?
+>>>>
+
+<<<< scootpam/pam.blood  # a closed pipe ends the checker
+    Pam.hear_pipes()
+
+====
+
+>>>>
+
+<<<< scootpam/converse.c  # what PAM starts ignores a closed pipe
+signal(SIGPIPE, heard); }
+====
+heard(0); signal(SIGPIPE, SIG_IGN); }
+>>>>

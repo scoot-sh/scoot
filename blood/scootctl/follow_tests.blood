@@ -1,0 +1,47 @@
+/// `msg subscribe` against a socket of our own.
+namespace scootctl
+
+priv fn line_of(r: ipc.Response) -> Vec<u8> { std.bytes.of_str("${ipc.encode_response(r).trim()}\n") }
+
+/// Reads the answer and an event from `fd`, and then `stays` or goes. After that comes one more.
+priv fn read(fd: i32, stays: bool, peer: i32) needs { std.os.Libc } {
+    let (lines, chunk): (u64, [u8; 256]) = (0, [0; 256])
+    while lines < 2 {
+        let n: i64 = std.os.Libc.read(fd, mut chunk) ?? 0
+        if n <= 0 { break }
+        for b in chunk[0..n.to_u64()] { if b == '\n' { lines += 1 } }
+    }
+    if !stays { std.os.close_quiet(std.os.from_raw(fd)) }
+    std.os.write_raw_all(peer, line_of(.LockChanged { locked: false })) ?? ()
+}
+
+/// How `relay` ends for a compositor that has nothing more to say, and stays there.
+priv fn relayed(stays: bool) -> str needs { std.sys.Host, std.os.Libc, ipc.Wire, std.tasks.Tasks } fails { std.os.Errno, std.sys.IoError, ipc.Lost } {
+    let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)}/s"
+    let listener = std.os.unix_listen(path, 4)?
+    defer std.os.close_quiet(move listener)
+    let c = ipc.Client.connect(std.bytes.of_str(path), .Some(std.sys.Clock.now() + 1_000_000_000))?
+    defer c.close()
+    let peer = std.os.into_raw(std.os.unix_accept(listener)?)
+    std.os.write_raw_all(peer, line_of(.Subscribed([.Lock])))?
+    std.os.write_raw_all(peer, line_of(.LockChanged { locked: true }))?
+    let (ours, theirs) = std.os.unix_pair()?
+    let (reader, out) = (std.os.into_raw(move ours), std.os.into_raw(move theirs))
+    let end = ""
+    scope {
+        let reads = fork { read(reader, stays, peer) }
+        end = try { relay(mut c, [.Lock], out)?; "ended" } catch { Failed { why } => why }
+        std.tasks.Task.join_ok(move reads)
+    }
+    for fd in [peer, out] { std.os.close_quiet(std.os.from_raw(fd)) }
+    if stays { std.os.close_quiet(std.os.from_raw(reader)) }
+    end
+}
+
+test "a subscription goes on while somebody reads it, and ends with its reader" {
+    provide { std.sys.Host, std.os.Libc, ipc.Wire, std.tasks.PoolTasks } {
+        std.sys.Process.ignore_sigpipe()
+        let (reads, gone) = (relayed(true)?, relayed(false)?)
+        if !reads.contains("temporarily unavailable") || gone != "ended" { std.r#test.fail_msg("${reads}; ${gone}") }
+    }
+}

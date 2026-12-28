@@ -36,6 +36,7 @@ S is up to a hundred lines, M more. The places are under `crates/` and `blood/`.
 
 | # | What | Rust | Blood | Size |
 |---|---|---|---|---|
+| W9 | Wallpapers of more pixels than 8192x8192 that are a GIF, a WebP, an interlaced PNG or a JPEG that is not told in one go (progressive, with restarts, in CMYK). The `image` library stops there; a plain PNG and a baseline JPEG go past it to 16384x16384, as in Rust | up to 16384x16384 | refused, and the message says why | M |
 
 A run on a real x86-64 machine with a screen: `GAPS.md`.
 
@@ -72,6 +73,10 @@ The lock says that a password didn't work only when one was refused. After "The 
 again." or a closed account's words, Rust's says so too once a letter was typed and erased (RUST-BUGS.md, G9).
 `scoot-look import-base16 --out DIR` without `--name` calls the look like its folder, as the site's example needs; Rust's
 refuses unless the scheme's own name is the folder's (RUST-BUGS.md, T17).
+Wallpapers that are set in a burst are drawn three at a time, and each `set` is answered once its own, or a newer one, is on
+the screen; Rust draws the first and the last, and answers those between with the last. In both the last one stays.
+`pointer move` and `pointer click` beyond the screens go to the nearest edge, as a hand's motion and a program's virtual pointer do
+in both. In Rust these two alone put the pointer out of sight, where a click meets nothing.
 A second scoot on a control socket that is in use is refused; Rust's takes the socket away from the first, which
 nobody can reach from then on (seen live with two `--headless`).
 

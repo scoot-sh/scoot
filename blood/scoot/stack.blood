@@ -227,7 +227,7 @@ priv fn surface_under(w: World, c: u32, s: u32, left: i64, top: i64, x: f64, y: 
     }
     let e = w.size(c, s)
     let (sx, sy) = (x - left.to_f64(), y - top.to_f64())
-    let takes = Rect.sized(0, 0, e.w, e.h).has(sx, sy) && (w.clients[c].surfaces[s].everywhere || w.clients[c].surfaces[s].input.has(sx, sy))
+    let takes = Rect.sized(0, 0, e.w, e.h).has(sx, sy) && (w.clients[c].surfaces[s].everywhere || w.clients[c].surfaces[s].input.has(w.clients[c].cuts, sx, sy))
     if takes { return .Some(Hit { spot: Spot { client: c, surface: s }, x: left, y: top, shell: 0, on_layer: false, popup: false }) }
     while i > 0 {
         i -= 1
