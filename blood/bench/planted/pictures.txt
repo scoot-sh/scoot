@@ -550,3 +550,39 @@ let n = px.len() - at & ~3u64
 ====
 let n = px.len() - at & ~7u64
 >>>>
+
+<<<< scootbg/rows/unpack.blood  # the codes that all pieces may have are made again for each
+    } else if u.known { u.doing = .Coded; return }
+====
+    }
+>>>>
+
+<<<< scootbg/room.blood  # less memory than nothing is taken for a number
+if kb < 0 || kb >= 1 << 50 { continue }
+====
+if kb >= 1 << 50 { continue }
+>>>>
+
+<<<< scootbg/room.blood  # more memory than there can be is taken for a number
+if kb < 0 || kb >= 1 << 50 { continue }
+====
+if kb < 0 { continue }
+>>>>
+
+<<<< scootbg/webp/told.blood  # a lossy WebP needs room for codes that it does not have
+lossy_room(w) + (
+====
+lossy_room(w) + MOST_ENTRIES * 4 + (
+>>>>
+
+<<<< scootbg/webp/exact.blood  # a small lossless WebP counts as if it had all codes there can be
+room_of(pixels, told.most_entries())
+====
+room_of(pixels, MOST_ENTRIES)
+>>>>
+
+<<<< scootbg/webp/codes.blood  # the longer codes are not counted
+512 + symbols + 6 * 64
+====
+512
+>>>>

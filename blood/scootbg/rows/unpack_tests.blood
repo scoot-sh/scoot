@@ -1,0 +1,59 @@
+/// The data of a PNG in many pieces.
+namespace scootbg.rows
+
+/// Bits, the lowest first.
+priv struct Bits8 { all: Vec<u8> = [], have: u64 = 0 }
+
+priv fn Bits8.put(mut b: Bits8, x: u64, n: u64) {
+    for i in 0..n {
+        if b.have % 8 == 0 { b.all.push(0) }
+        let last = b.all.len() - 1
+        b.all[last] = b.all[last] | ((x >> i & 1) << b.have % 8).to_u8()
+        b.have += 1
+    }
+}
+
+/// A piece with the codes that all know, of `n` bytes of nothing.
+priv fn Bits8.known(mut b: Bits8, n: u64, last: u64) {
+    b.put(last | 1 << 1, 3)
+    // Eight bits from 48 on, of which the first is told first.
+    for _ in 0..n { b.put(0b0000_1100, 8) }
+    b.put(0, 7)
+}
+
+/// A piece with its own codes, 0 for a byte of nothing and 1 for the end, of `n` such bytes.
+priv fn Bits8.own(mut b: Bits8, n: u64) {
+    b.put(2 << 1, 3)
+    b.put(0, 10)
+    b.put(14, 4)
+    // One bit for "138 or fewer times nothing", and one for "one bit".
+    for l in [0u64, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1] { b.put(l, 3) }
+    b.put(0, 1)
+    b.put(1 | 127 << 1, 8)
+    b.put(1 | 106 << 1, 8)
+    b.put(0, 2)
+    b.put(0, n)
+    b.put(1, 1)
+}
+
+/// How often codes were made for it, if `n` bytes came out and all are nothing.
+priv fn codes_made(b: Bits8, n: u64) -> Option<u64> fails { Broken } {
+    let file = b.all.view_range(0, b.all.len()).to_vec()
+    file.push_bytes([0; 12])
+    let u = Unpack.new(0, file.len() - 4, n)
+    if !u.has(file, n)? { return .None }
+    for i in 0..n { if u.out[u.taken + i] != 0 { return .None } }
+    .Some(u.made_codes)
+}
+
+test "the codes that all pieces may have are made once, however many have them" {
+    let b = Bits8 {}
+    b.put(0x0178, 16)
+    // Pieces of none, of some and of more than are read one by one, with others between them.
+    for i in 0..3000u64 {
+        b.known(i % 5, 0)
+        if i % 1000 == 999 { b.own(40) }
+    }
+    b.known(70, 1)
+    assert codes_made(b, 3000 * 2 + 3 * 40 + 70)? == .Some(4)
+}

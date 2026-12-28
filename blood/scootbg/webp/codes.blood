@@ -67,6 +67,11 @@ priv const LONGEST: u64 = 15
 /// for it. An encoder makes some thousand at a time.
 const MOST_ENTRIES: u64 = 1 << 24
 
+/// How many entries the code of `symbols` symbols has at most. Longer codes come after shorter ones, so
+/// where 9 bits begin longer codes, these are all as long as each other and one entry each, but for five
+/// places at most where the length changes, of 64 each, and the last.
+fn entries_of(symbols: u64) -> u64 { 512 + symbols + 6 * 64 }
+
 /// An entry is how many bits to take, and the symbol from the eighth bit on. With this it is how
 /// many more to look at, and where.
 priv const FAR: u32 = 128

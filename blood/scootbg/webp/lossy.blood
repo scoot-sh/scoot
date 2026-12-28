@@ -50,13 +50,22 @@ pub struct Lossy {
 
 priv const MARGIN: u64 = 16
 
+/// How many bytes it takes to read one of `w` pixels a row: 24 rows of light and 32 half ones of colors,
+/// and what is kept of each block.
+fn lossy_room(w: u32) -> u64 { w.to_u64() * 48 + (1 << 14) }
+
+/// The size of a frame, from its head.
+fn frame_size(d: [u8]) -> (u32, u32) fails { scootbg.rows.Broken } {
+    if d.len() < 10 { fail scootbg.rows.Broken {} }
+    ((d[6].to_u32() | d[7].to_u32() << 8) & 0x3fff, (d[8].to_u32() | d[9].to_u32() << 8) & 0x3fff)
+}
+
 /// Of the bytes of a frame.
 pub fn Lossy.new(d: [u8]) -> Lossy fails { scootbg.rows.Broken } {
-    if d.len() < 10 { fail scootbg.rows.Broken {} }
+    let (w, h) = frame_size(d)?
     let tag = d[0].to_u64() | d[1].to_u64() << 8 | d[2].to_u64() << 16
     // Another frame than the first of a film, one of a kind that is not known, or one that is not shown.
     if tag & 1 != 0 || tag >> 1 & 7 > 3 || tag & 16 == 0 || !d[3..6].eq(b"\x9d\x01\x2a") { fail scootbg.rows.Broken {} }
-    let (w, h) = ((d[6].to_u32() | d[7].to_u32() << 8) & 0x3fff, (d[8].to_u32() | d[9].to_u32() << 8) & 0x3fff)
     let end = 10 + (tag >> 5)
     if w == 0 || h == 0 || end > d.len() { fail scootbg.rows.Broken {} }
     let across = ((w + 15) / 16).to_u64()

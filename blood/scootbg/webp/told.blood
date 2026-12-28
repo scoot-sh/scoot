@@ -54,6 +54,32 @@ priv fn Told.read(mut t: Told, d: [u8], from: u64, end: u64) fails { scootbg.row
     fail scootbg.rows.Broken {}
 }
 
+/// Of the bytes of a file, and whether it has a canvas.
+priv fn Told.of(d: [u8]) -> (Told, bool) fails { scootbg.rows.Broken } {
+    if d.len() < 30 { fail scootbg.rows.Broken {} }
+    let (t, canvas) = (Told { w: 0, h: 0 }, d[12..16].eq(b"VP8X"))
+    if canvas { t = Told { w: low_word(d, 24) + 1, h: low_word(d, 27) + 1, clear: d[20] & 16 != 0 } }
+    t.read(d, 12, std.num.min(std.bytes.load_u32_le(d, 4).to_u64() + 8, d.len()))?
+    (t, canvas)
+}
+
+/// How many bytes it takes at most to read the picture in a file, but for its rows. Nothing for one that
+/// cannot be read.
+pub fn room_for(d: [u8]) -> u64 {
+    try {
+        let (t, _) = Told.of(d)?
+        let data = d[t.at..t.end]
+        if t.exact {
+            let (w, h, _) = size_of(data)?
+            Exact.room(data, 5, w, h)?
+        } else {
+            let (w, h) = frame_size(data)?
+            let clear = d[t.clear_at..t.clear_end]
+            lossy_room(w) + (if t.clear && clear.len() > 0 && clear[0] & 1 == 1 { Exact.room(clear, 1, w, h)? } else { 0 })
+        }
+    } catch { scootbg.rows.Broken {} => 0 }
+}
+
 pub struct Webp {
     pub w: u32
     pub h: u32
@@ -71,11 +97,7 @@ pub struct Webp {
 
 /// Of the bytes of a file, over `fill`.
 pub fn Webp.new(d: [u8], fill: scootbg.Color) -> Webp fails { scootbg.rows.Broken } {
-    if d.len() < 30 { fail scootbg.rows.Broken {} }
-    let (t, canvas) = (Told { w: 0, h: 0 }, d[12..16].eq(b"VP8X"))
-    if canvas { t = Told { w: low_word(d, 24) + 1, h: low_word(d, 27) + 1, clear: d[20] & 16 != 0 } }
-    let end = std.num.min(std.bytes.load_u32_le(d, 4).to_u64() + 8, d.len())
-    t.read(d, 12, end)?
+    let (t, canvas) = Told.of(d)?
     let p = Webp { w: 0, h: 0, t, wide: 0, high: 0, under: fill }
     if t.exact {
         let e = Exact.new(d[t.at..t.end])?

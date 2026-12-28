@@ -28,17 +28,34 @@ struct Packed {
 priv const FAR_BACK: u64 = 1 << 20
 priv const AT_ONCE: u64 = 4096
 
-/// How many bytes it takes at most to unpack a picture of so many pixels: those that others may be told
-/// by, the codes, and what the squares say. One of these is four pixels wide at least, there are three
-/// kinds of them, and two colors at once take a byte for every four pixels.
-fn room_for(pixels: u64) -> u64 { std.num.min(pixels, FAR_BACK * 3 / 2) * 4 + MOST_ENTRIES * 4 + (8 << 20) + pixels / 16 * 4 * 3 + pixels / 4 }
+/// How many bytes it takes at most to unpack a picture of so many pixels whose codes have so many
+/// entries: those pixels that others may be told by, the codes, and what the squares say. One of these is
+/// four pixels wide at least, there are three kinds of them, and two colors at once take a byte for
+/// every four pixels.
+fn room_of(pixels: u64, entries: u64) -> u64 { std.num.min(pixels, FAR_BACK * 3 / 2) * 4 + entries * 4 + (1 << 16) + pixels / 16 * 4 * 3 + pixels / 4 }
 
 /// How many squares of `1 << bits` it takes for `n` pixels.
 fn squares(n: u64, bits: u64) -> u64 { n + (1u64 << bits) - 1 >> bits }
 
+/// Which codes a picture has, as is told before them.
+struct Sets {
+    recent_bits: u64 = 0
+    which: Vec<u32> = []
+    square: u64 = 0
+    /// Of all five codes each: the how manyth of those that are used, or `NONE`.
+    sets: Vec<u32>
+}
+
+/// How many entries they have at most.
+fn Sets.most_entries(s: Sets) -> u64 {
+    let used: u64 = 0
+    for x in s.sets { if x != NONE { used += 1 } }
+    let green = 280 + (if s.recent_bits > 0 { 1u64 << s.recent_bits } else { 0 })
+    std.num.min(used * (entries_of(green) + 3 * entries_of(256) + entries_of(40)), MOST_ENTRIES)
+}
+
 /// Of a picture of `w` by `h` that begins at `b`. Only the `main` one has squares.
-fn Packed.new(d: [u8], b: Low, w: u64, h: u64, main: bool) -> Packed fails { scootbg.rows.Broken } {
-    let b = b
+fn Sets.read(d: [u8], mut b: Low, w: u64, h: u64, main: bool) -> Sets fails { scootbg.rows.Broken } {
     let recent_bits: u64 = 0
     if b.number(d, 1) == 1 {
         recent_bits = b.take(4).to_u64()
@@ -61,7 +78,15 @@ fn Packed.new(d: [u8], b: Low, w: u64, h: u64, main: bool) -> Packed fails { sco
         for i in 0..which.len() { which[i] = seen[which[i].to_u64()] }
         sets = move seen
     }
-    let (codes, entries, unused): (Vec<[Code; 5]>, Vec<u32>, Vec<u32>) = ([], [], [])
+    Sets { recent_bits, which: move which, square, sets: move sets }
+}
+
+/// Of the same.
+fn Packed.new(d: [u8], b: Low, w: u64, h: u64, main: bool) -> Packed fails { scootbg.rows.Broken } {
+    let b = b
+    let told = Sets.read(d, mut b, w, h, main)?
+    let (codes, entries, unused): (Vec<[Code; 5]>, Vec<u32>, Vec<u32>) = ([], Vec.with_capacity(told.most_entries()), [])
+    let Sets { recent_bits, which, square, sets } = told
     let lengths = Vec.zeroed_u8(280 + 2048)
     for k in 0..sets.len() {
         let set = [Code {}; 5]

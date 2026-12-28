@@ -31,15 +31,41 @@ pub struct Exact {
 
 /// Of the bytes of a frame.
 pub fn Exact.new(d: [u8]) -> Exact fails { scootbg.rows.Broken } {
-    if d.len() < 5 || d[0] != 0x2f { fail scootbg.rows.Broken {} }
-    let head = std.bytes.load_u32_le(d, 1)
-    if head >> 29 != 0 { fail scootbg.rows.Broken {} }
-    Exact.of(d, 5, (head & 0x3fff) + 1, (head >> 14 & 0x3fff) + 1, head >> 28 & 1 == 1)?
+    let (w, h, clear) = size_of(d)?
+    Exact.of(d, 5, w, h, clear == 1)?
 }
 
 /// Of one whose size is told elsewhere.
 fn Exact.of(d: [u8], at: u64, w: u32, h: u32, clear: bool) -> Exact fails { scootbg.rows.Broken } {
+    let (b, wide) = (Low { at }, w.to_u64())
+    let steps = changes(d, mut b, mut wide, h.to_u64())?
+    Exact { w, h, clear, p: Packed.new(d, b, wide, h.to_u64(), true)?, steps, row: Vec.zeroed_u8(w.to_u64() * 4 + 64) }
+}
+
+/// How many pixels one has at most whose head is read for `room`.
+priv const FEW: u64 = 1 << 26
+
+/// How many bytes it takes at most to read one, by what it says before its codes. That is read twice
+/// then; of a large one it would take too much, and it counts as if it had all codes there can be.
+fn Exact.room(d: [u8], at: u64, w: u32, h: u32) -> u64 fails { scootbg.rows.Broken } {
     let (b, wide, high) = (Low { at }, w.to_u64(), h.to_u64())
+    let pixels = wide * high
+    if pixels > FEW { return room_of(pixels, MOST_ENTRIES) }
+    let _ = changes(d, mut b, mut wide, high)?
+    let told = Sets.read(d, mut b, wide, high, true)?
+    room_of(pixels, told.most_entries())
+}
+
+/// The size of one, from its head.
+priv fn size_of(d: [u8]) -> (u32, u32, u32) fails { scootbg.rows.Broken } {
+    if d.len() < 5 || d[0] != 0x2f { fail scootbg.rows.Broken {} }
+    let head = std.bytes.load_u32_le(d, 1)
+    if head >> 29 != 0 { fail scootbg.rows.Broken {} }
+    ((head & 0x3fff) + 1, (head >> 14 & 0x3fff) + 1, head >> 28 & 1)
+}
+
+/// What the pixels of one `wide` pixels wide were changed by, and how wide its rows are packed.
+priv fn changes(d: [u8], mut b: Low, mut wide: u64, high: u64) -> Vec<Step> fails { scootbg.rows.Broken } {
     let (steps, seen): (Vec<Step>, u32) = ([], 0)
     while b.number(d, 1) == 1 {
         let kind = b.take(2)
@@ -70,7 +96,7 @@ fn Exact.of(d: [u8], at: u64, w: u32, h: u32, clear: bool) -> Exact fails { scoo
         }
         steps.push(Step { w: before, change })
     }
-    Exact { w, h, clear, p: Packed.new(d, b, wide, high, true)?, steps, row: Vec.zeroed_u8(w.to_u64() * 4 + 64) }
+    steps
 }
 
 /// The sum of each byte.

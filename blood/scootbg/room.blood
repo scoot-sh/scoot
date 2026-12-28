@@ -44,6 +44,8 @@ priv fn free_of(said: [u8]) -> Option<u64> {
         for name in ["MemAvailable:", "SwapFree:"] {
             if !line.starts_with(name) { continue }
             let kb = std.num.parse_i64(std.text.trim(line[name.len()..]).split(" ")[0]) ?? continue
+            // No machine has so much, or less than nothing.
+            if kb < 0 || kb >= 1 << 50 { continue }
             free += kb.to_u64() * 1024
             known = known || name == "MemAvailable:"
         }
