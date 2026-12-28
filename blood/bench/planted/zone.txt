@@ -1,0 +1,166 @@
+# The time zone may be another while a program runs, and its file on a disk that never answers.
+
+<<<< scootlock/lock.blood  # the lock's clock stays in the zone it began in
+    l.home.ask()
+    let _ = l.home.heard()
+====
+
+>>>>
+
+<<<< scoot-greet/greeter.blood  # the login screen's clock stays in the zone it began in
+    g.home.ask()
+    let _ = g.home.heard()
+====
+
+>>>>
+
+<<<< scootnotify/daemon.blood  # quiet hours stay in the zone they began in
+    if Zone.heard() {
+====
+    if false {
+>>>>
+
+<<<< scootnotify/daemon.blood  # what the zone moved is not worked out again
+        h.s.quiet.moved()
+        // The times
+====
+        // The times
+>>>>
+
+<<<< scootnotify/daemon.blood  # every turn, so every picture, asks for the zone's file
+t.at >= (h.zoned ?? 0) + ZONE_EVERY {
+====
+true {
+>>>>
+
+<<<< scootbg/hours.blood  # the hour of the wallpaper is Greenwich's
+{ t => b.home[0].at(t).offset_secs.to_i64() }
+====
+{ _ => 0 }
+>>>>
+
+<<<< scootlock/lock.blood  # the clock waits for a zone that does not come
+    let _ = l.home.heard()
+====
+    let _ = l.home.wait(100_000)
+>>>>
+
+<<<< scootlock/lock.blood  # a zone that comes late shows with the next minute only
+.Zone => if l.home.heard() { l.read_clock() }
+====
+.Zone => { let _ = l.home.heard() }
+>>>>
+
+<<<< scootkit/tell.blood  # each minute another process hangs
+if t.child.pid != 0 || t.whole { return }
+====
+if t.whole { return }
+>>>>
+
+<<<< scoot-greet/greeter.blood  # nobody hears the zone of the login screen
+    g.turn.on(g.home.by.fd(), scootkit.turn.IN, .Zone)
+====
+>>>>
+
+<<<< scootnotify/daemon.blood  # nobody hears the zone of the notifications
+    turn.on(Zone.fd(), scootkit.turn.IN, .Zone)
+====
+>>>>
+
+<<<< scootbar/modules.blood  # the bar looks at the zone no sooner than a minute after the last look
+            if now != m.zoned { m.ask_zone(now) }
+====
+            if now > m.zoned + 1 { m.ask_zone(now) }
+>>>>
+
+<<<< scootbar/modules.blood  # the bar looks at the zone each second
+            if now != m.zoned { m.ask_zone(now) }
+====
+            m.ask_zone(now)
+>>>>
+
+<<<< scootbar/modules.blood  # nobody hears the zone of the bar
+    waits.on(m.home.by.fd(), read, .Module(.Zone))
+====
+>>>>
+
+<<<< scootbg/hours.blood  # the zone is asked for once
+        b.home[0].ask()
+        let _ = b.home[0].heard()
+====
+        let _ = b.home[0].heard()
+>>>>
+
+<<<< scootbg/hours.blood  # a start shows the picture of UTC's hour first
+    let _ = b.home[0].wait(FAR_MS)
+====
+>>>>
+
+<<<< scootbg/answer.blood  # a daemon that runs shows the picture of UTC's hour first
+    if b.is_early(r) {
+====
+    if false && b.is_early(r) {
+>>>>
+
+<<<< scootbg/answer.blood  # what was set after the section is done before it
+        .Change { .. } => b.late.len() > 0
+====
+        .Change { .. } => false
+>>>>
+
+<<<< scootbg/hours.blood  # after a disk that does not answer each section waits again
+    b.zoned = true
+    for l in
+====
+    for l in
+>>>>
+
+<<<< scootnotify/daemon.blood  # the notification that starts the daemon finds quiet hours in UTC
+    h.await_zone(c)
+    h.s.follow(c, now())
+====
+    h.s.follow(c, now())
+>>>>
+
+<<<< scootnotify/daemon.blood  # quiet hours that are read later count in UTC first
+        h.await_zone(c)
+====
+>>>>
+
+<<<< scootkit/tell.blood  # who reads a file outlives a program that was killed
+    let _ = scootkit.sys.Sys.prctl(1, 9, 0, 0, 0) ?? 0
+====
+>>>>
+
+<<<< scootkit/tell.blood  # who reads a file does not see that the program went before
+    if args[2] != "${scootkit.sys.Sys.getppid()}" { return 1 }
+====
+>>>>
+
+<<<< scootlock/lock.blood  # the lock shows UTC until the zone is heard
+    if l.home.heard() || l.home.by.fd() < 0 { l.read_clock() } else {
+====
+    l.read_clock()
+    if false {} else {
+>>>>
+
+<<<< scootlock/lock.blood  # a lock whose zone never comes has no clock
+            .Zone => l.read_clock()
+====
+            .Zone => l.clock_by = .None
+>>>>
+
+<<<< scoot-greet/greeter.blood  # the login screen shows UTC until the zone is heard
+    if g.home.heard() || g.home.by.fd() < 0 { g.read_clock() } else {
+====
+    g.read_clock()
+    if false {} else {
+>>>>
+
+<<<< scoot-greet/greeter.blood  # a login screen whose zone never comes has no clock
+            .Zone => g.read_clock()
+====
+            .Zone => g.clock_by = .None
+>>>>
+
+

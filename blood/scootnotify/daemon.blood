@@ -11,13 +11,23 @@ pub struct Options {
 struct Stopped { code: u8, why: str }
 
 /// The zone of this machine; UTC if it cannot be told.
-pub layer Zone.Here: Zone needs { std.sys.Clock } {
-    fn offset(at: i64) -> i64 { std.sys.Clock.zone_offset(std.time.Timestamp { ns: at * 1_000_000_000 }) catch { _ => 0 } }
+pub layer Zone.Here(home: std.sync.Shared<std.sync.Mutex<zone.Zone>>): Zone needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    fn offset(at: i64) -> i64 { std.sync.Shared.with_mutex<zone.Zone, i64>(home, { mut z => z.at(at).offset_secs.to_i64() }) }
+    fn ask() { std.sync.Shared.with_mutex<zone.Zone, ()>(home, { mut z => z.ask() }) }
+    fn heard() -> bool { std.sync.Shared.with_mutex<zone.Zone, bool>(home, { mut z => z.heard() }) }
+    fn wait(ms: u64) -> bool { std.sync.Shared.with_mutex<zone.Zone, bool>(home, { mut z => z.wait(ms) }) }
+    fn fd() -> i32 { std.sync.Shared.with_mutex<zone.Zone, i32>(home, { mut z => z.by.fd() }) }
 }
+/// Whether the zone is another is asked in a turn, but no more often than this, in
+/// milliseconds: a process looks. At rest there is no turn.
+priv const ZONE_EVERY: u64 = 10_000
+/// For so long the first quiet hours wait for it, in milliseconds. It takes a few, or its disk
+/// does not answer.
+priv const ZONE_MS: u64 = 100
 
 /// What the loop waits for.
 @derive(Copy, Eq)
-enum Who { Bus, Wall, Door, Client(u64), Rule, Bar, BarWatch, BarTime, Card, Hurry, Screen, Redraw, Center, Toast, Stalled, Scoot, Frost, Source, SourceTime, Icons, IconsTime, Disk }
+enum Who { Bus, Wall, Door, Client(u64), Rule, Bar, BarWatch, BarTime, Card, Hurry, Screen, Redraw, Center, Toast, Stalled, Scoot, Frost, Source, SourceTime, Icons, IconsTime, Disk, Zone }
 
 /// Commands of rules running at once.
 priv const MAX_RUNNING: u64 = 4
@@ -47,6 +57,10 @@ struct House {
     /// Goes off when the hours change, or the clock is set.
     wall: i32 = -1
     wall_at: Option<i64> = .None
+    /// When the zone was last asked for; none at the start.
+    zoned: Option<u64> = .None
+    /// The zone was heard once, or was waited for in vain.
+    knows: bool = false
     /// The cards on screen; none without a compositor.
     screen: Vec<Screen> = []
     /// The settings in force, their file, and where the look is.
@@ -71,7 +85,9 @@ struct House {
 
 pub fn serve(o: Options) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages } {
     scootkit.sys.small_pages()
-    let why = try { provide { Zone.Here, Kin.Proc } { run(o)? } } catch { Stopped { code, why } => {
+    let home = std.sync.Shared.new_mutex<zone.Zone>(zone.Zone.here())
+    defer std.sync.Shared.release_mutex(move home)
+    let why = try { provide { Zone.Here(home), Kin.Proc } { run(o)? } } catch { Stopped { code, why } => {
         warn(why)
         return code
     } }
@@ -147,13 +163,40 @@ fn House.new(move link: dbus.Link, move server: scootkit.control.Server, c: Conf
         h.write_ids()
     }
     h.wall = std.os.into_raw(scootkit.sys.timer() catch { _ => return stop(1, "no timer")? })
+    h.await_zone(c)
     h.s.follow(c, now())
     h.icons(c)
     h
 }
 
+/// Before quiet hours count for the first time: has the zone, unless that takes long. Else the
+/// notification that starts the daemon would come up in hours that are quiet. What else goes by
+/// the zone is corrected once it is heard.
+priv fn House.await_zone(mut h: House, c: Config) needs { std.sys.Clock, Zone } {
+    if h.knows || c.hours is .None { return }
+    if h.zoned is .None {
+        h.zoned = .Some(now().at)
+        Zone.ask()
+    }
+    let _ = Zone.wait(ZONE_MS)
+    h.knows = true
+}
+
 /// Hears whoever woke it.
 fn House.take(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone } {
+    // Before anyone is answered.
+    let t = now()
+    if h.zoned is .None || t.at >= (h.zoned ?? 0) + ZONE_EVERY {
+        h.zoned = .Some(t.at)
+        Zone.ask()
+    }
+    if Zone.heard() {
+        h.knows = true
+        h.s.quiet.moved()
+        // The times on the cards and in the center.
+        h.s.moved = true
+        h.touched = true
+    }
     while turn.next() is .Some((who, how)) { h.woke(who, how) }
     while turn.due(std.sys.Clock.now()) is .Some(who) { h.woke(who, 0) }
 }
@@ -390,7 +433,7 @@ priv fn House.visit(mut h: House, id: u32, token: str, t: Now) needs { std.sys.E
 }
 
 /// Says what the next sleep is to end for.
-fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, Zone } {
     turn.clear()
     turn.on(h.link.socket, h.link.wants(), .Bus)
     let (door, stalled) = h.server.expect(std.sys.Clock.now())
@@ -405,6 +448,7 @@ fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { std.sys
     if h.bar.len() > 0 { turn.on(h.bar[0].socket(), scootkit.turn.IN, .Bar) }
     turn.on(h.watch, scootkit.turn.IN, .BarWatch)
     turn.on(h.wall, scootkit.turn.IN, .Wall)
+    turn.on(Zone.fd(), scootkit.turn.IN, .Zone)
     if h.disks.waits() && h.disks.bell() >= 0 { turn.on(h.disks.bell(), scootkit.turn.IN, .Disk) }
     if h.disks.waits() && h.disks.bell() < 0 { turn.wake(.Disk, std.sys.Clock.now() + 1_000_000_000) } else { turn.still(.Disk) }
     if h.screen.len() > 0 {
@@ -436,7 +480,7 @@ priv fn alarm(mut turn: scootkit.turn.Turn<Who>, who: Who, at: Option<u64>) { if
 
 priv fn House.woke(mut h: House, who: Who, how: u32) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone } {
     // Whoever spoke may have changed the history, but for the screen itself.
-    if who != .Screen && who != .Redraw && who != .Center && who != .Toast && who != .Icons { h.touched = true }
+    if who != .Screen && who != .Redraw && who != .Center && who != .Toast && who != .Icons && who != .Zone { h.touched = true }
     match who {
         .Bus => h.link.turn(true, false, false)
         .Door => h.server.accept()
@@ -455,6 +499,7 @@ priv fn House.woke(mut h: House, who: Who, how: u32) needs { std.sys.Fs, std.sys
         .BarTime | .Card | .Hurry | .Redraw | .Center | .Toast | .Stalled | .Icons | .IconsTime => {}
         .Screen => h.listening = true
         .Scoot => h.hear_scoot()
+        .Zone => {}
         .Disk => if h.disks.heard() {
             h.reload(false, now())
             let said = std.text.from_utf8_lossy(h.said)
@@ -569,6 +614,7 @@ priv fn House.reload(mut h: House, look: bool, t: Now) needs { std.sys.Clock, st
     if look && !c.look { d.notes.insert(0, "look = false in the config: the look layer is not applied") ?? () }
     for n in d.notes { warn("note: ${n}") }
     if !look {
+        h.await_zone(c)
         h.s.follow(c, t)
         h.icons(c)
         h.c = c.clone()

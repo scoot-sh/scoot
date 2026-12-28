@@ -156,9 +156,9 @@
 >>>>
 
 <<<< scootbg/daemon.blood  # Daemon.is_waiting
-pub fn Daemon.is_waiting(b: Daemon, conn: u64) -> bool { b.trials.any({ t => t.conn == conn }) || b.waiters.any({ w => w.conn == conn }) || b.listings
+pub fn Daemon.is_waiting(b: Daemon, conn: u64) -> bool { b.trials.any({ t => t.conn == conn }) || b.late.any({ l => l.conn == conn }) || b.waiters.any({ w => w.conn == conn }) || b.listings
 ====
-pub fn Daemon.is_waiting(b: Daemon, conn: u64) -> bool { b.trials.any({ t => t.conn != conn }) || b.waiters.any({ w => w.conn == conn }) || b.listings
+pub fn Daemon.is_waiting(b: Daemon, conn: u64) -> bool { b.trials.any({ t => t.conn != conn }) || b.late.any({ l => l.conn == conn }) || b.waiters.any({ w => w.conn == conn }) || b.listings
 >>>>
 
 <<<< scootbg/daemon.blood  # Daemon.output_event
@@ -1532,3 +1532,59 @@ let context = Xkb.context(0)
 ====
     let _ = b.drop_arts()
 >>>>
+
+<<<< scootbg/keep.blood  # who changes the profile forgets what is still to be written for the last
+    let (next, kept) = Keeper.open(profile, mut disks, mut words)
+    k.profile = next.profile.clone()
+====
+    let (next, kept) = Keeper.open(profile, mut disks, mut words)
+    k.queue.clear()
+    k.profile = next.profile.clone()
+>>>>
+
+<<<< scootbg/apply.blood  # a change of the profile waits for the disk
+        kept = b.keeper.turn_to(profile, mut b.disks, mut b.words)
+====
+        b.keeper.finish(mut b.words)
+        kept = b.keeper.turn_to(profile, mut b.disks, mut b.words)
+>>>>
+
+<<<< scootbg/keep.blood  # who comes back to a profile finds what the disk has, not what is on its way there
+    if k.unsaved(file) is .Some(text) {
+====
+    if k.unsaved("") is .Some(text) {
+>>>>
+
+<<<< scootbg/keep.blood  # a text that is being written is taken for written
+    if k.now is .Some(u) { if u.file == file { return .Some(u.text.clone()) } }
+====
+
+>>>>
+
+<<<< scootbg/keep.blood  # of two texts for a file the older is given back
+    for u in k.queue { if u.file == file { return .Some(u.text.clone()) } }
+    if k.now is .Some(u) { if u.file == file { return .Some(u.text.clone()) } }
+====
+    if k.now is .Some(u) { if u.file == file { return .Some(u.text.clone()) } }
+    for u in k.queue { if u.file == file { return .Some(u.text.clone()) } }
+>>>>
+
+<<<< scootbg/keep.blood  # what is written counts as unwritten
+    k.now = .None
+    if ended != 0
+====
+    if ended != 0
+>>>>
+
+<<<< scootbg/keep.blood  # an old writer writes over what was chosen since
+if is_overtaken(file, from, out) { std.os.unlink_quiet(temp) } else { std.os.rename(temp, file)? }
+====
+std.os.rename(temp, file)?
+>>>>
+
+<<<< scootbg/keep.blood  # a daemon that lives, with its clock set back, writes no more
+    if (std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 0) ?? 0) <= 0 { return false }
+====
+    let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 0) ?? 0
+>>>>
+

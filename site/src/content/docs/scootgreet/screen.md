@@ -238,6 +238,7 @@ switch back.
   (`Ctrl+Alt+F2`) does not.
 
 The clock shows 12 or 24 hours by the `LC_TIME` or `LANG` greetd runs with.
+A new time zone shows within the minute.
 
 On several screens, every screen shows the wallpaper and the clock, and one
 shows the field.

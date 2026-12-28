@@ -40,6 +40,7 @@ fn up_on(dir: str, width: i64, height: i64, alive: i32 = -1) -> Stand needs { st
     let door = std.os.into_raw(std.os.unix_listen("${dir}/greetd", 4)?)
     let _ = std.os.Libc.fcntl(door, 4, 0x800)?
     let g = try { made("${dir}/etc/greet.toml", "${dir}/greetd", alive, ends.0, true)? } catch { Useless { why } => fail scootui.shell.Lost { why } }
+    g.home.by.asks = []
     let r = Stand { g, c, answer: Answer.plain(), ends, door }
     try { r.g.open(mut r.answer)? } catch { scootui.shell.Lost { why } => std.r#test.fail_msg(why) }
     r.go(400)

@@ -221,6 +221,59 @@ if b.spent && at.w == across
 if at.w == across
 >>>>
 
+<<<< scoot-secret/person.blood  # a reader that has gone ends the locker, or its checker with a yes in hand
+    scootkit.sys.outlive_readers()
+====
+
+>>>>
+
+<<<< scootlock/stage.blood  # a log that nobody reads keeps a missing screen reader from being told
+    scootkit.sys.outlive_readers()
+====
+
+>>>>
+
+<<<< scoot-secret/judge.blood  # a checker in the middle of a question outlives its locker, password and all
+    let _ = scootkit.sys.Sys.prctl(1, 9, 0, 0, 0) ?? 0
+====
+
+>>>>
+
+<<<< scoot-secret/judge.blood  # the checker asks once to go with its locker, and a module may undo that
+    j.say('R', b"")
+    j
+}
+
+/// Waits for the next password; false when the locker is gone. From here on the kernel
+/// ends us with the locker, also while PAM waits for a finger or a server: nobody else
+/// would, and a password would stay in memory. Asked for each time, as the kernel forgets
+/// it when a module changes who we are.
+pub fn Judge.next(mut j: Judge) -> bool needs { std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
+    // PR_SET_PDEATHSIG, SIGKILL. If the locker went before this, its end of the socket did too.
+    let _ = scootkit.sys.Sys.prctl(1, 9, 0, 0, 0) ?? 0
+    loop {
+====
+    let _ = scootkit.sys.Sys.prctl(1, 9, 0, 0, 0) ?? 0
+    j.say('R', b"")
+    j
+}
+
+/// Waits for the next password; false when the locker is gone. From here on the kernel
+/// ends us with the locker, also while PAM waits for a finger or a server: nobody else
+/// would, and a password would stay in memory. Asked for each time, as the kernel forgets
+/// it when a module changes who we are.
+pub fn Judge.next(mut j: Judge) -> bool needs { std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
+    // PR_SET_PDEATHSIG, SIGKILL. If the locker went before this, its end of the socket did too.
+    loop {
+>>>>
+
+
+<<<< scootkit/proc.blood  # the screen reader cannot be ended by a closed pipe, as what starts it cannot
+    let ours = scootkit.sys.Sys.signal(13, 0)
+====
+    let ours = 1u64
+>>>>
+
 <<<< scootlock/lock.blood  # the checker waits for the account list
     let missing = judge.start()
     let found = find()
@@ -241,3 +294,4 @@ if at.w == across
     let _ = early.start()
     if options.ready >= 0 {
 >>>>
+

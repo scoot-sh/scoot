@@ -10,8 +10,11 @@ pub extern service Calls {
 
 priv fn warn(text: str) needs { std.os.Libc } { std.os.write_stderr(std.bytes.of_str("scootlock: ${text}\n")) }
 
-/// No core dump, and no other process of this user may read the memory.
+/// No core dump, no other process of this user may read the memory, and a reader that
+/// has gone ends nothing: neither the log's nor any other. A lock would stay shut with
+/// nobody to open it, and PAM's modules write where they like.
 pub fn harden() needs { std.os.Libc, scootkit.sys.Sys, Calls } {
+    scootkit.sys.outlive_readers()
     let hidden = try { scootkit.sys.Sys.prctl(4, 0, 0, 0, 0)?; "" } catch { std.os.Errno { code } => std.os.Errno.message(std.os.Errno { code }) }
     if hidden != "" { warn("cannot make the process undumpable: ${hidden}") }
     let none: [u64; 2] = [0, 0]

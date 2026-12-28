@@ -9,17 +9,19 @@ An arrow is "is built on". There is no circle, and an edit reaches only what sta
 
     programs   scoot      -> scootctl, scoot-core, scoot-xwm, scoot-gl, scoot-cursor, scoot-dbus, scoot-look, scootkit
                scootbar   -> scoot-zone, scootui (fonts only), scoot-look, scoot-dbus, scootkit
-               scootlaunch, scootnotify, scoot-greet, scootlock
-                          -> scootui, scoot-dbus, scoot-secret, scootkit
-               scootbg    -> scootkit
+               scootlaunch -> scootui, scoot-dbus, scoot-secret, scootkit
+               scootnotify, scoot-greet, scootlock
+                          -> the same, scoot-zone
+               scootbg    -> scoot-zone, scootkit
                scootctl   -> scoot-ipc, scoot-look
                scoot-portal -> scoot-dbus, scootkit
                scootlock-check -> scootpam -> scoot-secret, scootkit      (sees the password, so: no fonts, no pictures)
     shared     scootui    -> scoot-svg, scoot-look, scoot-secret, scootkit    surfaces, keyboard, drawing with fonts
                scoot-secret -> scootkit                                   what stands beside a password
                scootkit   -> scoot-common                                 Wayland's client side, the loop, processes, shapes
+               scoot-zone -> scootkit                                     the time zone, read by a process of its own
                scoot-ipc, scoot-look, scoot-core, scoot-cursor -> scoot-common
-    alone      scoot-common, scoot-dbus, scoot-xwm, scoot-gl, scoot-svg, scoot-zone
+    alone      scoot-common, scoot-dbus, scoot-xwm, scoot-gl, scoot-svg
     tools      scoot-protocols (writes scoot/protocol from XML), scoot-prove (for tests)
 
 - **`scoot-common` is pure functions**, so whoever uses it grants no C calls. What two packages need goes there, or
