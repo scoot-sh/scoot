@@ -82,8 +82,7 @@ fn Unpack.after(u: Unpack) -> u64 { u.end + 4 }
 
 /// Goes on to the next part of the file, which is the picture's data too or there is no more.
 priv fn Unpack.part(mut u: Unpack, d: [u8]) -> bool fails { Broken } {
-    let p = part_at(d, u.end + 4)?
-    if !p.is(d, b"IDAT") { return false }
+    let .Some(p) = data_part(d, u.end + 4)? else { return false }
     u.at = p.at
     u.end = p.at + p.len
     true

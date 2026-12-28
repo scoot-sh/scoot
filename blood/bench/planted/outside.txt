@@ -137,45 +137,6 @@ o.dirty = true }
     if next is .Some(_) || next is .None { b.waits.still(.Frame) }
 >>>>
 
-<<<< scootbg/decode.blood  # what the library does not take is refused
-        .Png => (png_by_rows(d)?, "an interlaced PNG")
-====
-        .Png => (.None, "an interlaced PNG")
->>>>
-
-<<<< scootbg/large_png.blood  # rows are made of the wrong ones above
-    let up = at - 1 - row
-
-====
-    let up = at - row
-
->>>>
-
-<<<< scootbg/large_png.blood  # a picture that is not whole is shown
-    if n != h * (row + 1) || px.len() != n { fail broken() }
-====
-    if px.len() != n { fail broken() }
-    if n < h * (row + 1) { let more = h * (row + 1) - n; n += more; let _ = px.write_zeroed_u8(more, { mut _to => more }) }
->>>>
-
-<<<< scootbg/large_jpeg.blood  # rows below a multiple of four are lost
-    if p.meta.max_v == 2 { p.meta.h = (h + 3) / 4 * 4 }
-====
-    if p.meta.max_v == 2 { p.meta.h = h / 4 * 4 + 4 }
->>>>
-
-<<<< scootbg/large_jpeg.blood  # a mark that stands alone is given a length
-(d[at + 1] == 1 || d[at + 1] >= 0xd0 && d[at + 1] <= 0xd7)
-====
-(d[at + 1] >= 0xd0 && d[at + 1] <= 0xd7)
->>>>
-
-<<<< scootbg/large_jpeg.blood  # a JPEG says two sizes, and the library believes the other
-                if p.meta.w != says.w || p.meta.h != says.h { fail broken() }
-====
-                if p.meta.w == 0 { fail broken() }
->>>>
-
 <<<< scootkit/base.blood  # a reader that has gone ends the program
     std.sys.Process.ignore_sigpipe()
     fill_std()

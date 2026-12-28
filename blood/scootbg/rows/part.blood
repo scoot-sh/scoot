@@ -13,6 +13,13 @@ fn part_at(d: [u8], at: u64) -> Part fails { Broken } {
     Part { at: at + 8, len }
 }
 
+/// The part at `at` if it is the picture's data. Another ends the picture, whether it is whole or not,
+/// but a file has to have one.
+fn data_part(d: [u8], at: u64) -> Option<Part> fails { Broken } {
+    if at + 8 <= d.len() && !d[at + 4..at + 8].eq(b"IDAT") { return .None }
+    .Some(part_at(d, at)?)
+}
+
 fn Part.is(p: Part, d: [u8], name: [u8]) -> bool { d[p.at - 4..p.at].eq(name) }
 
 /// Where the next one begins.

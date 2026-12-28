@@ -165,14 +165,10 @@ priv fn Png.start_pass(mut p: Png) {
     for i in 0..p.row { p.some[i] = 0 }
 }
 
-/// Whether the file is whole after what was read.
+/// Whether the file is whole after what was read, up to the next part.
 fn Png.ends(p: Png, d: [u8]) fails { Broken } {
     let at = p.data.after()
-    loop {
-        let next = part_at(d, at)?
-        if next.is(d, b"IEND") { return }
-        at = next.next()
-    }
+    while data_part(d, at)? is .Some(more) { at = more.next() }
 }
 
 /// Takes what says how colors are meant.

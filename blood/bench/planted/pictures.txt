@@ -1,0 +1,416 @@
+# The readers of pictures: PNG, JPEG, GIF and WebP by their rows, and the scaling of these.
+
+<<<< scootbg/rows/gif.blood  # the see-through color of a GIF is shown
+if i != clear { colors
+====
+if i != 256 { colors
+>>>>
+
+<<<< scootbg/rows/gif.blood  # the second pass of an interlaced GIF is a row off
+return (h + 7) / 8 + y / 8 }
+====
+return h / 8 + y / 8 }
+>>>>
+
+<<<< scootbg/rows/gif.blood  # the longest codes of a GIF never come
+&& wide < 12 {
+====
+&& wide < 11 {
+>>>>
+
+<<<< scootbg/rows/gif.blood  # a string of a GIF that is told by itself lacks its last byte
+        out[made + long - 1] = out[from + long - 1]
+====
+
+>>>>
+
+<<<< scootbg/rows/gif.blood  # a full table of a GIF goes on growing
+next < 4096 {
+            c.strings
+====
+next < 4095 {
+            c.strings
+>>>>
+
+<<<< scootbg/rows/gif.blood  # the frame of a GIF starts at the left of its canvas
+let (from, wide) = (g.x.to_u64(),
+====
+let (from, wide) = (0u64,
+>>>>
+
+<<<< scootbg/rows/gif.blood  # a frame may reach past its canvas
+if x + across > low_short(d, 6) || y
+====
+if y
+>>>>
+
+<<<< scootbg/rows/gif.blood  # what a GIF ends with is taken for its picture
+if have >= wide { return }; fail Broken {} }
+====
+have += 8; return }
+>>>>
+
+<<<< scootbg/webp/bits.blood  # a lossy WebP that ends too soon is shown
+{ b.have >= b.past }
+====
+{ b.have >= 0 }
+>>>>
+
+<<<< scootbg/webp/bits.blood  # the largest numbers of a lossy WebP are one kind lower
+x + 3 + (8i32 << kind.to_i32())
+====
+x + 3 + (4i32 << kind.to_i32())
+>>>>
+
+<<<< scootbg/webp/bits.blood  # the first number of a block takes the step of the others
+(if n == 0 { dc } else { ac })
+====
+(if n == 16 { dc } else { ac })
+>>>>
+
+<<<< scootbg/webp/lossy.blood  # the corner of the first row is that of the others
+if v.row == 0 { 127 } else { 129 }
+====
+if v.row == 9 { 127 } else { 129 }
+>>>>
+
+<<<< scootbg/webp/lossy.blood  # what is right of the last block above is not told by its last pixel
+    for i in end..v.skip { v.above[i] = v.above[end - 1] }
+====
+
+>>>>
+
+<<<< scootbg/webp/lossy.blood  # rows are guessed from what was smoothed
+    v.keep_last()
+    v.smooth_row()
+====
+    v.smooth_row()
+    v.keep_last()
+>>>>
+
+<<<< scootbg/webp/lossy.blood  # blocks without numbers forget those packed apart
+if in_fours { 256 } else { 0 }
+====
+0
+>>>>
+
+<<<< scootbg/webp/lossy.blood  # all rows of blocks are read from the first part
+let i = (v.row & v.part_count - 1).to_u64()
+    let (b, f)
+====
+let i = 0u64
+    let (b, f)
+>>>>
+
+<<<< scootbg/webp/lossy.blood  # the colors of the row above are not kept
+    std.slice.copy_within(mut px, b, b + n, n)
+====
+
+>>>>
+
+<<<< scootbg/webp/lossy.blood  # each odd row takes its colors from one row
+if y % 2 == 1 { std.num.min(near + 1, (v.h - 1) / 2) }
+====
+if y % 2 == 1 { near }
+>>>>
+
+<<<< scootbg/webp/lossy.blood  # edges are smoothed alike in fours
+(if i % 2 == 1 { fours } else { 0 })
+====
+0
+>>>>
+
+<<<< scootbg/webp/lossy.blood  # what kind a block is of is not asked for
+if f.get(p[2]) { 3 } else { 2 }
+====
+if f.get(p[2]) { 2 } else { 3 }
+>>>>
+
+<<<< scootbg/webp/edges.blood  # edges between blocks are smoothed like those within
+(if outer { 4 } else { 0 })
+====
+0
+>>>>
+
+<<<< scootbg/webp/edges.blood  # the simple way takes the edges below for those above
+if above { along(mut px, o.y, o.skip, s, true, true) }
+====
+
+>>>>
+
+<<<< scootbg/webp/edges.blood  # rough places are smoothed as far as others
+std.simd.u8x16.splat(s.rough)
+====
+std.simd.u8x16.splat(s.near)
+>>>>
+
+<<<< scootbg/webp/guess.blood  # a slope is not cut to what a byte holds
+if to >= from { std.simd.u8x16.sat_add(v, std.simd.u8x16.splat(to - from)) }
+====
+if to >= from { v + std.simd.u8x16.splat(to - from) }
+>>>>
+
+<<<< scootbg/webp/guess.blood  # a mean of eight pixels is not rounded
+ >> (if left && above { 0 } else { 1 }))
+====
+ >> (if left && above { 0 } else { 5 }))
+>>>>
+
+<<<< scootbg/webp/guess.blood  # one of the ways four by four are guessed is another
+[a, b, a >> 8 | three[11].to_u32() << 24
+====
+[a, b, a >> 8 | three[10].to_u32() << 24
+>>>>
+
+<<<< scootbg/webp/colors.blood  # the brightest blue turns black
+let part = u << six
+====
+let part = u - u
+>>>>
+
+<<<< scootbg/webp/colors.blood  # the last color of a row is not told twice
+    sums[n + 1] = sums[n]
+====
+
+>>>>
+
+<<<< scootbg/webp/packed.blood  # the pixels far before are gone when they are asked for
+priv const FAR_BACK: u64 = 1 << 20
+====
+priv const FAR_BACK: u64 = 1 << 19
+>>>>
+
+<<<< scootbg/webp/packed.blood  # the nearest places are a pixel off
+let (rows, left) = ((k >> 4) * o.w + 8, k & 15)
+====
+let (rows, left) = ((k >> 4) * o.w + 7, k & 15)
+>>>>
+
+<<<< scootbg/webp/packed.blood  # pixels that came again are not remembered
+if recent.len() != 0 { for i in at..at + n
+====
+if recent.len() == 1 { for i in at..at + n
+>>>>
+
+<<<< scootbg/webp/packed.blood  # two colors at once take a bit too much
+if green < 256 && n > 0 && n <= 10
+====
+if green < 256 && n > 0 && n <= 14
+>>>>
+
+<<<< scootbg/webp/codes.blood  # a symbol that is alone takes a bit
+all.push(only.to_u32() << 8)
+====
+all.push(only.to_u32() << 8 | 1)
+>>>>
+
+<<<< scootbg/webp/codes.blood  # the longest codes are cut
+if left != 0 { fail
+====
+if left < 0 || longest > 14 { fail
+>>>>
+
+<<<< scootbg/webp/exact.blood  # the other numbers of a palette are its last color
+while colors.len() < 256 { colors.push(0) }
+====
+while colors.len() < 256 { colors.push(colors[n - 1]) }
+>>>>
+
+<<<< scootbg/webp/exact.blood  # blue is told by red before red is done
+((red << left >> left) * r >> right)
+====
+(((v >> std.simd.i32x4.splat(16)) << left >> left) * r >> right)
+>>>>
+
+<<<< scootbg/webp/guessed.blood  # what is above and right of the last pixel is not the first of its row
+        set_word(mut above, w, first)
+====
+
+>>>>
+
+<<<< scootbg/webp/guessed.blood  # of two as near the left one is taken
+far_apart(left, corner) <= far_apart(top, corner)
+====
+far_apart(left, corner) < far_apart(top, corner)
+>>>>
+
+<<<< scootbg/webp/opaque.blood  # the first row of how opaque it is goes by what is above
+else if o.done == 0 { 1 } else { o.way }
+====
+else { o.way }
+>>>>
+
+<<<< scootbg/webp/told.blood  # the first picture of a film lies at the corner
+        t.x = low_word(d, from) * 2
+====
+            t.x = 0
+>>>>
+
+<<<< scootbg/webp/told.blood  # a lossless WebP that says it is solid is seen through
+if !canvas { t.clear = e.clear }
+====
+if !canvas { t.clear = true }
+>>>>
+
+<<<< scootbg/rows/png.blood  # the last row before the first there is no room for is not the one above it
+            std.slice.copy_within(mut some.view_of_mut(), 0, p.now, row)
+====
+
+>>>>
+
+<<<< scootbg/rows/png.blood  # a pass begins with the last row of the one before it
+    for i in 0..p.row { p.some[i] = 0 }
+====
+
+>>>>
+
+<<<< scootbg/rows/png.blood  # what lets a little through is not laid over the color
+    if p.colors.color > 3 || p.colors.clear is .Some(_) { scootbg.flatten(mut to[at..at + w * 4], p.under) }
+====
+
+>>>>
+
+<<<< scootbg/rows/unpack.blood  # the last code length is not said again
+(3 + u.take(d, 2)?, long[i - 1])
+====
+(3 + u.take(d, 2)?, 0u8)
+>>>>
+
+<<<< scootbg/rows/unpack.blood  # a piece that is not packed and spans two parts of a file is cut
+if u.at == u.end && !u.part(d)? { fail Broken {} }
+    u.bits
+====
+if u.at == u.end { fail Broken {} }
+    u.bits
+>>>>
+
+<<<< scootbg/rows/unpack.blood  # a repeat that is longer than its distance is a step
+|| base < long { continue }
+====
+{ continue }
+>>>>
+
+<<<< scootbg/rows/unfilter.blood  # the mean of two is rounded up
+(left[k] + px[up + i + k].to_u32() >> 1)
+====
+(left[k] + px[up + i + k].to_u32() + 1 >> 1)
+>>>>
+
+<<<< scootbg/rows/eight.blood  # of three as near the corner is taken
+(over >> one) >= below
+====
+(over >> one) > below
+>>>>
+
+<<<< scootbg/rows/eight.blood  # eight rows that say nothing of how they were packed are read
+if how[k] > 4 { return false }
+====
+if how[k] > 200 { return false }
+>>>>
+
+<<<< scootbg/rows/jpeg.blood  # the last rows of groups lack what is between them
+    j.over = m.max_v * 2
+====
+    j.over = m.max_v
+>>>>
+
+<<<< scootbg/rows/jpeg.blood  # a first number goes on from that before a mark
+    j.left = j.told.meta.restart_interval
+    j.last = [0; 4]
+    j.empty = 0
+    let at
+====
+    j.left = j.told.meta.restart_interval
+    j.empty = 0
+    let at
+>>>>
+
+<<<< scootbg/rows/jpeg.blood  # rows that were made without what is above them stay so
+    to.px.copy_from_slice(at - again, j.above, 0, again)
+====
+
+>>>>
+
+<<<< scootbg/rows/jpeg.blood  # a part for itself has the blocks of all
+let down = if n > 1 {
+====
+let down = if n > 0 {
+>>>>
+
+<<<< scootbg/rows/jpeg.blood  # blocks that have nothing in this pass are gone by after a mark
+&& m.restart_interval == 0 {
+====
+{
+>>>>
+
+<<<< scootbg/rows/jpeg_bits.blood  # a number away from nothing goes towards it
+((adds << low) ^ x >> 31) - (x >> 31)
+====
+(adds << low)
+>>>>
+
+<<<< scootbg/rows/jpeg_bits.blood  # what is after the end of a JPEG counts as told
+            b.past += 8
+====
+
+>>>>
+
+<<<< scootbg/rows/jpeg_inks.blood  # black does not darken
+(y + 1 + (y >> 8) >> 8).to_u8()
+====
+x
+>>>>
+
+<<<< scootbg/rows/jpeg_marks.blood  # a mark that stands alone is given a length
+if mark == 1 || mark >= 0xd0
+====
+if mark >= 0xd0
+>>>>
+
+<<<< scootbg/scale.blood  # a row of light is scaled as colors
+if s.across is .None || from == 1 { from }
+====
+if s.across is .None { from }
+>>>>
+
+<<<< scootbg/scale.blood  # a picture as high as it is shown is not scaled across
+bool { s.across is .None && s.down is .None }
+====
+bool { s.down is .None }
+>>>>
+
+<<<< scootbg/draw.blood  # a picture is drawn before all rows of a turned one are there
+if d.lie.swapped || d.lie.back_y || d.place.tiled { d.output.h }
+====
+if d.lie.swapped || d.place.tiled { d.output.h }
+>>>>
+
+<<<< scootbg/rows/part.blood  # a wrong sum of a part is not seen
+d[at + 4] & 0x20 == 0 &&
+====
+d[at + 4] & 0x20 == 9 &&
+>>>>
+
+<<<< scootbg/rows/unpack.blood  # data that refers to before the first byte is taken
+if back > made - u.begin { fail Broken {} }
+====
+
+>>>>
+
+<<<< scootbg/rows/unpack.blood  # a third byte goes where the second is
+(a >> 6 & 3) * 8)
+====
+(a >> 6 & 1) * 8)
+>>>>
+
+<<<< scootbg/rows/held.blood  # the row above the first is let go of
+std.num.max(h.end, h.above) - h.above
+====
+h.end
+>>>>
+
+<<<< scootbg/rows/part.blood  # a PNG without anything after its picture is shown
+if at + 8 <= d.len() && !d
+====
+if at + 8 > d.len() || !d
+>>>>

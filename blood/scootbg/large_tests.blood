@@ -11,8 +11,12 @@ priv fn part_of(mut file: Vec<u8>, name: [u8], data: [u8]) {
 
 /// A PNG of any kind, each row packed in any way.
 fn any_png(mut t: std.Tape) -> Vec<u8> {
-    let (color, depth) = [(0u8, 1u8), (0, 2), (0, 4), (0, 8), (0, 16), (2, 8), (2, 16), (3, 1), (3, 2), (3, 4), (3, 8), (4, 8), (4, 16), (6, 8), (6, 16)][t.pick(15)]
     let (w, h) = (t.pick(40) + 1, t.pick(24) + 1)
+    png_of(mut t, w, h)
+}
+
+priv fn png_of(mut t: std.Tape, w: u64, h: u64) -> Vec<u8> {
+    let (color, depth) = [(0u8, 1u8), (0, 2), (0, 4), (0, 8), (0, 16), (2, 8), (2, 16), (3, 1), (3, 2), (3, 4), (3, 8), (4, 8), (4, 16), (6, 8), (6, 16)][t.pick(15)]
     let samples: u64 = match color { 2 => 3, 4 => 2, 6 => 4, _ => 1 }
     let bits = samples * depth.to_u64()
     let laced = t.pick(3) == 0
@@ -69,6 +73,46 @@ test "a picture drawn as it is read is the one that is drawn from all of it" {
     }) == ""
 }
 
+/// So much comes before what is drawn that it is let go of.
+test "a tall picture of which some is drawn is the one that is drawn from all of it" {
+    assert prove.flaw(verify.check(seed: 6, trials: 300) { mut t =>
+        let (w, h) = (t.pick(6) + 1, 400 + t.pick(300))
+        let file = png_of(mut t, w, h)
+        drawn_in_parts(file, mut t)
+    }) == ""
+}
+
+test "a PNG whose picture is not whole is refused, and nothing after it matters" {
+    let file = b"\x89PNG\r\n\x1a\n".to_vec()
+    part_of(mut file, b"IHDR", [0, 0, 0, 2, 0, 0, 0, 2, 8, 0, 0, 0, 0])
+    let from = file.len()
+    part_of(mut file, b"IDAT", std.compress.deflate.deflate_zlib([0, 1, 2, 0, 3, 4]))
+    let end = file.len()
+    part_of(mut file, b"IEND", [])
+    for n in 0..file.len() + 1 { assert (try read_bitmap(file[0..n], BLACK)) is .Ok(_) == (n >= end + 8) }
+    // Its name, what is in it, or its sum.
+    for i in from + 4..end {
+        file[i] = file[i] ^ 1
+        assert (try read_bitmap(file, BLACK)) is .Err(_)
+        file[i] = file[i] ^ 1
+    }
+    file[end + 8] = 0
+    assert (try read_bitmap(file, BLACK)) is .Ok(_)
+}
+
+test "a PNG that says again what comes before its first byte is refused" {
+    // One pixel of light: a byte of nothing, then three from `back` bytes before.
+    for back in 1..5u64 {
+        let file = b"\x89PNG\r\n\x1a\n".to_vec()
+        part_of(mut file, b"IHDR", [0, 0, 0, 3, 0, 0, 0, 1, 8, 0, 0, 0, 0])
+        // The last piece, with the codes all know: 0, three again, how far back, and the end.
+        let bits: u64 = 0b011 | 0b0000_1100 << 3 | 0b100_0000 << 11 | [0b00000u64, 0b10000, 0b01000, 0b11000][back - 1] << 18
+        part_of(mut file, b"IDAT", [0x78, 1, (bits & 255).to_u8(), (bits >> 8 & 255).to_u8(), (bits >> 16 & 255).to_u8(), 0, 0, 0, 0, 0])
+        part_of(mut file, b"IEND", [])
+        assert (try read_bitmap(file, BLACK)) is .Ok(_) == (back == 1)
+    }
+}
+
 /// Whether a picture is the same if some of its rows are drawn before the next are read.
 fn drawn_in_parts(file: [u8], mut t: std.Tape) -> bool {
     let b = read_bitmap(file, UNDER) catch { _ => return false }
@@ -88,7 +132,7 @@ fn drawn_in_parts(file: [u8], mut t: std.Tape) -> bool {
     out == drawn(Bitmap { size: b.size, lie, px: b.px.clone() }, style, o)
 }
 
-test "a PNG read by its rows is as the library reads it, and one with a wrong byte is refused by both" {
+test "a PNG read by its rows is as the library reads it, and one with a wrong byte is refused or read the same" {
     assert prove.flaw(verify.check(seed: 9, trials: 600) { mut t =>
         let file = any_png(mut t)
         let want = by_library(file) ?? return false
