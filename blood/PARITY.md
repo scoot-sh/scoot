@@ -416,7 +416,7 @@ folders, so there the declared look, its claims and the wiring went unseen. Fixe
 | scootbg/cli.md: Slideshows | scootbg/slides.blood slides_in, Slideshow.next, Daemon.turn_slide | `bench/wallpaper/bg-slides.steps`; `scootbg/files_tests.blood`: "a slideshow goes round all its files, in order or drawn once each" |
 | scootbg/cli.md: `apply-config` | scootbg/deliver.blood apply_config; section.blood read_section; apply.blood Daemon.apply | `bench/wallpaper/bg-config.steps`; `scootbg/request_tests.blood`: "what a section may not say is refused by name" |
 | scootbg/cli.md: `check-image` | scootbg/file.blood check_picture | `bench/wallpaper/bg-pictures.sh` |
-| scootbg/cli.md: `sample-image` | scootbg/draw.blood sample; file.blood map_picture | `bench/wallpaper/bg-pictures.sh` |
+| scootbg/cli.md: `sample-image` | scootbg/draw.blood sample; file.blood check_picture | `bench/wallpaper/bg-pictures.sh` |
 | scootbg/cli.md: `query` | scootbg/answer.blood Daemon.query | `bench/wallpaper/bg-daemon.sh`, `bench/wallpaper/bg-basic.steps` |
 | scootbg/from-url.md: A wallpaper from a link | scootbg/fetch.blood fetch, download, curl_failure, sweep | `bench/wallpaper/bg-web.steps`; `scootbg/files_tests.blood`: "why a download failed is said in one line" |
 | scootbg/from-url.md: From Nix: fetch at build time | not in the programs: install and packaging text | none |
