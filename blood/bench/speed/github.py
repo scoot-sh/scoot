@@ -12,7 +12,7 @@ Both programs of a pair always run on the same machine, by turns. Before a part 
 itself, with a fifth of the rounds: the rows that come out won or lost there say how often chance alone does it.
 A row is won or lost when a two-sided sign test on its pairs says so (p < 0.05), else level, as in SPEED.md.
 ROUNDS is what the rows of a program's use get; what takes long gets a part of it. FONT and LOOKS as in speed.py."""
-import glob, json, math, os, platform, re, shutil, statistics, subprocess, sys, threading, time
+import glob, json, math, os, platform, re, shutil, statistics, subprocess, sys, tempfile, threading, time
 HERE = os.path.dirname(os.path.realpath(__file__)); BENCH = os.path.dirname(HERE); PY = sys.executable
 sys.path.insert(0, BENCH); import shipped
 
@@ -149,7 +149,8 @@ class Play:
             for what in x["rust"]: a = got.setdefault((size, what), ([], [])); a[0].append(x["rust"][what]); a[1].append(x["blood"][what])
         for (size, what), (r, b) in got.items(): self.pairs("Screenshots in a row, " + size, what, r, b)
     def play_pictures(self, size):
-        log, room = "%s/pictures-%s.log" % (self.out, size), self.out + "/room"; os.makedirs(room, exist_ok=True)
+        # Sockets lie in the room too, and a socket's path has 107 bytes at most.
+        log, room = "%s/pictures-%s.log" % (self.out, size), tempfile.mkdtemp(prefix="blood-pictures-", dir="/tmp")
         # A GIF that large is refused by Rust.
         kinds = [k + ":noisy" for k in KINDS.split() if k != "gif" or size != "12000x9000"]
         self.run("pictures-" + size, PY, "wallpaper/bg-kinds.py", "--rounds", self.n, "--log", log, *kinds, limit=5400, SIZE=size, SCREEN="1920x1080", RUST=self.r, BLOOD=self.b, SCOOT=self.r + "/scoot", ROOM=room); shutil.rmtree(room, ignore_errors=True)
