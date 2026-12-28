@@ -77,6 +77,8 @@ Of a picture for two outputs `scootbg` makes each size in a process of its own, 
 decoder ends that process alone, and its memory goes back with it. Restoring one picture on 2560x1440 and 1920x1080 costs both
 processes together 100 to 590 ms of CPU, mostly under 260 (Rust 160 to 210) and 31 to 67 MB at most (Rust 39 to 43). It keeps the descriptor of each picture that is
 shown, which the fade to the next one and the copies for the lock and the panels are made from; Rust's closes it.
+The lock's clock follows a time zone that is changed while it is locked; Rust's stays in the one it began in (seen live, 3 of 3 each).
+Whoever still waits when `scootbg` is told to end hears that nothing was changed; Rust's closes the connection without a word.
 The bar listens to the pointer though no module of its answers it, and hears of it only while it is over the bar.
 `scootlaunch looks` with more than one output names none in `--looks-msg state` until the compositor says where it is. Both programs
 wait for that word; Blood's compositor gives it with the first picture (about 20 ms), Rust's before ("Told otherwise", below).
