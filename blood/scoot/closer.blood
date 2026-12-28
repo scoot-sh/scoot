@@ -193,7 +193,7 @@ fn ends_at_once(fd: i32) -> bool needs { Sys, std.sys.Fs } {
 }
 
 /// Whether it is shared memory or a pipe: F_GET_SEALS, F_GETPIPE_SZ.
-priv fn is_quick(fd: i32) -> bool needs { Sys } { (Sys.fcntl(fd, 1034, 0) ?? -1) >= 0 || (Sys.fcntl(fd, 1032, 0) ?? -1) >= 0 }
+fn is_quick(fd: i32) -> bool needs { Sys } { (Sys.fcntl(fd, 1034, 0) ?? -1) >= 0 || (Sys.fcntl(fd, 1032, 0) ?? -1) >= 0 }
 
 /// Whether reading and writing `fd` waits for nobody, once it was told not to.
 pub fn is_prompt(fd: i32) -> bool needs { Sys, std.sys.Fs } { ends_at_once(fd) || (std.sys.Fs.read_link("/proc/self/fd/${fd}") ?? "").starts_with("socket:") }

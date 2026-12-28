@@ -138,11 +138,24 @@ test "only what cannot keep us waiting is read or written" {
     }
 }
 
+/// A file of a disk of this machine: what is in memory needs no asking. Which of them is one
+/// depends on the machine, and for the last on where tests are built.
+priv fn on_disk() -> str needs { Sys, std.sys.Fs, std.os.Libc } fails { std.os.Errno } {
+    for path in ["/bin/sh", "/etc/passwd", "/proc/self/exe"] {
+        let fd = std.os.into_raw(std.os.open(path, std.os.O_RDONLY, 0) catch { std.os.Errno { .. } => continue })
+        let fits = !is_quick(fd) && ends_at_once(fd)
+        close(fd)
+        if fits { return path.clone() }
+    }
+    fail std.os.Errno { code: std.os.ENOENT }
+}
+
 test "of many files in one turn only the first are looked at" {
     provide { std.sys.Host, Sys, Mine, scootkit.sys.Sys, std.os.Libc } {
         let c = Closer.new()
+        let path = on_disk()?
         for i in 0..MOST_ASKED + 1 {
-            c.take(std.os.into_raw(std.os.open("/proc/self/exe", std.os.O_RDONLY, 0)?))
+            c.take(std.os.into_raw(std.os.open(path, std.os.O_RDONLY, 0)?))
             assert c.late == i / MOST_ASKED
         }
         assert c.ends() && c.asked == 0
