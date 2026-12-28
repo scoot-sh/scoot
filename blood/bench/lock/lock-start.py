@@ -46,14 +46,16 @@ class Relay(threading.Thread):
                 return
             now = time.perf_counter(); fds = array.array("i")
             for level, kind, d in extra: fds.frombytes(d[:len(d) - len(d) % 4])
-            try: sent = b.sendmsg([data], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, fds)] if fds else []); b.sendall(data[sent:])
-            except OSError: pass
-            for f in fds: os.close(f)
+            # Noted before it is handed on: else the answer may come while the other thread does not
+            # know the lock's number yet.
             rest += data
             while len(rest) >= 8:
                 who, word = struct.unpack("=II", rest[:8]); size = word >> 16
                 if size < 8 or len(rest) < size: break
                 see(who, word & 0xffff, rest[8:size], now); rest = rest[size:]
+            try: sent = b.sendmsg([data], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, fds)] if fds else []); b.sendall(data[sent:])
+            except OSError: pass
+            for f in fds: os.close(f)
     def said(self, who, op, args, now):
         if op == 0 and b"ext_session_lock_manager_v1\0" in args: self.manager = struct.unpack("=I", args[-4:])[0]
         elif who == self.manager and op == 1: self.lock = struct.unpack("=I", args[:4])[0]; self.at["asked for the lock"] = now
