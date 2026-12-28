@@ -22,6 +22,12 @@ pub struct Jpeg {
     priv there: Vec<Vec<u64>> = []
     /// How many more blocks have nothing in this pass.
     priv empty: u32 = 0
+    /// Where the name of the next mark is, for as long as reading has not come to it, and how many
+    /// bytes were looked at to find those so far.
+    priv mark: u64 = 0
+    looked: u64 = 0
+    /// What comes next is no mark that parts two stretches: there is nothing after these bits.
+    priv alone: bool = false
     /// The next row of groups.
     priv row: u32 = 0
     /// How many rows are kept from before, for what is between them and the next.
@@ -33,7 +39,13 @@ pub struct Jpeg {
 /// About how many rows are made at once.
 priv const BAND: u32 = 64
 
-pub fn Jpeg.new(d: [u8]) -> Jpeg fails { Broken } {
+/// How many passes one may be told in. An encoder makes about ten.
+pub const MOST_PASSES: u32 = 100
+
+/// It is told in more than those.
+pub struct TooOften {}
+
+pub fn Jpeg.new(d: [u8]) -> Jpeg fails { Broken, TooOften } {
     let t = Told.nothing()
     let scan = t.next(d)? ?? fail Broken {}
     let j = Jpeg { w: t.meta.w, h: t.meta.h, told: t, scan }
@@ -45,10 +57,13 @@ pub fn Jpeg.new(d: [u8]) -> Jpeg fails { Broken } {
         p.coeffs = Vec.filled<i16>(blocks * 64, 0)
         j.there.push(if j.told.meta.progressive { Vec.filled<u64>(blocks, 0) } else { [] })
     }
-    for _ in 0..64u32 {
+    let passes: u32 = 1
+    loop {
         j.pass(d)
         // Whatever is wrong from here on ends it.
         let .Some(more) = (j.told.next(d) catch { Broken {} => .None }) else { break }
+        if passes == MOST_PASSES { fail TooOften {} }
+        passes += 1
         j.scan = more
         j.begin()
     }
@@ -62,7 +77,7 @@ pub fn Jpeg.keeps(d: [u8]) -> u64 {
     let s = (t.next(d) catch { Broken {} => return 0 }) ?? return 0
     if !t.meta.progressive && s.parts.len() == t.parts.len() { return 0 }
     let all: u64 = 0
-    for p in t.parts { all += p.alloc_x.to_u64() * p.alloc_y.to_u64() * 128 }
+    for p in t.parts { all += p.alloc_x.to_u64() * p.alloc_y.to_u64() * (if t.meta.progressive { 136 } else { 128 }) }
     all
 }
 
@@ -79,6 +94,18 @@ priv fn Jpeg.begin(mut j: Jpeg) {
     j.last = [0; 4]
     j.empty = 0
     j.left = j.told.meta.restart_interval
+    j.alone = j.left == 0
+}
+
+/// Where the name of the next mark is. The file is looked through once, however often this is asked:
+/// a mark may be said to follow each block, and be nowhere.
+priv fn Jpeg.next_mark(mut j: Jpeg, d: [u8]) -> u64 {
+    let from = j.bits.at
+    if from >= j.mark {
+        j.mark = next_mark(d, from)
+        j.looked += j.mark - from
+    }
+    j.mark
 }
 
 /// Before each group of blocks: whether there is something of it. A file may be damaged, or end too
@@ -99,13 +126,14 @@ priv fn Jpeg.restart(mut j: Jpeg, d: [u8]) {
     j.left = j.told.meta.restart_interval
     j.last = [0; 4]
     j.empty = 0
-    let at = next_mark(d, j.bits.at)
-    if at < d.len() && d[at] >= 0xd0 && d[at] <= 0xd7 { j.bits = Bits { at: at + 1 } }
+    let at = j.next_mark(d)
+    j.alone = at >= d.len() || d[at] < 0xd0 || d[at] > 0xd7
+    if !j.alone { j.bits = Bits { at: at + 1 } }
 }
 
 /// After the last: goes to the next mark that says something new.
 priv fn Jpeg.done(mut j: Jpeg, d: [u8]) {
-    let at = next_mark(d, j.bits.at)
+    let at = j.next_mark(d)
     while at < d.len() && d[at] >= 0xd0 && d[at] <= 0xd7 { at = next_mark(d, at + 1) }
     j.told.at = at - 1
 }
@@ -127,7 +155,12 @@ priv fn Jpeg.pass(mut j: Jpeg, d: [u8]) {
                 x += by
                 continue
             }
-            if !j.goes_on(d) { x += 1; continue }
+            if !j.goes_on(d) {
+                // Nothing comes any more. There may be a hundred such passes.
+                if j.alone { j.done(d); return }
+                x += 1
+                continue
+            }
             for i in 0..n {
                 let s = j.scan.parts[i]
                 let (h, v): (u32, u32) = if n > 1 { (j.told.parts[s[0]].h, j.told.parts[s[0]].v) } else { (1, 1) }

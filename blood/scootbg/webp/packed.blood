@@ -28,8 +28,10 @@ struct Packed {
 priv const FAR_BACK: u64 = 1 << 20
 priv const AT_ONCE: u64 = 4096
 
-/// How many bytes it takes to unpack a picture of any size: its pixels, its codes, and a row of each.
-const MOST: u64 = FAR_BACK * 6 + (4 << 20)
+/// How many bytes it takes at most to unpack a picture of so many pixels: those that others may be told
+/// by, the codes, and what the squares say. One of these is four pixels wide at least, there are three
+/// kinds of them, and two colors at once take a byte for every four pixels.
+fn room_for(pixels: u64) -> u64 { std.num.min(pixels, FAR_BACK * 3 / 2) * 4 + MOST_ENTRIES * 4 + (8 << 20) + pixels / 16 * 4 * 3 + pixels / 4 }
 
 /// How many squares of `1 << bits` it takes for `n` pixels.
 fn squares(n: u64, bits: u64) -> u64 { n + (1u64 << bits) - 1 >> bits }

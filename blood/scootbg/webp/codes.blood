@@ -63,8 +63,9 @@ struct Code { from: u64 = 0, mask: u64 = 0 }
 priv const NEAR_BITS: u64 = 9
 priv const LONGEST: u64 = 15
 
-/// How many entries all codes of a picture may have. An encoder makes some thousand at a time.
-const MOST_ENTRIES: u64 = 1 << 26
+/// How many entries all codes of a picture may have: an entry that says where more are has 24 bits
+/// for it. An encoder makes some thousand at a time.
+const MOST_ENTRIES: u64 = 1 << 24
 
 /// An entry is how many bits to take, and the symbol from the eighth bit on. With this it is how
 /// many more to look at, and where.
@@ -129,6 +130,7 @@ priv fn code_of(lengths: [u8], mut all: Vec<u32>) -> Code fails { scootbg.rows.B
         }
         for k in 0..512u64 {
             if more[k] == 0 { continue }
+            if all.len() + (1u64 << more[k].to_u64()) > MOST_ENTRIES { fail scootbg.rows.Broken {} }
             all[from + k] = all.len().to_u32() << 8 | FAR | more[k].to_u32()
             for _ in 0..1u64 << more[k].to_u64() { all.push(0) }
         }

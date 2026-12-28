@@ -1,0 +1,16 @@
+/// The codes of a lossless WebP, where there is no room for more.
+namespace scootbg.webp
+
+test "a code is found wherever there is room for it, and refused where there is none" {
+    // One symbol of each length, and two of the longest: 512 entries, and 64 for the seven that are longer.
+    let lengths: [u8] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 15]
+    for (spare, fits) in [(576u64, true), (575, false)] {
+        let all: Vec<u32> = Vec.filled(MOST_ENTRIES - spare, 0)
+        let c: Option<Code> = try { .Some(code_of(lengths, mut all)?) } catch { scootbg.rows.Broken {} => .None }
+        assert c is .Some(_) == fits
+        let .Some(c) = c else { continue }
+        // Fifteen ones are the last.
+        let b = Low { at: 0, bits: 0x7fff, have: 56 }
+        assert b.symbol(c, all) == 15 && b.have == 41
+    }
+}

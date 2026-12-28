@@ -15,11 +15,28 @@ test "a side longer than 65536 is scaled neither from nor to" {
 }
 
 test "room that is not there is told by its size" {
-    provide { scootkit.sys.Sys } {
+    provide { std.os.Libc, scootkit.sys.Sys } {
         find_room(4096, "")?
         find_room(0, "")?
         let why = try { find_room(1 << 62, " for its pixels")?; "" } catch { Undrawn { why } => why.says() }
         assert why == "out of memory: cannot allocate 4611686018427387904 bytes for its pixels"
+    }
+}
+
+test "the machine is asked how much memory it has left, on the disk too" {
+    assert free_of(b"MemTotal: 9 kB\nMemFree: 1 kB\nMemAvailable:    3 kB\nSwapTotal: 8 kB\nSwapFree:        2 kB\n") == .Some(5120)
+    // An old kernel, or none that says it.
+    assert free_of(b"MemTotal: 9 kB\nSwapFree: 2 kB\n") is .None && free_of(b"MemAvailable: many kB\n") is .None && free_of([]) is .None
+}
+
+@target(os: "linux")
+test "room that Linux promises and does not have is refused" {
+    provide { std.os.Libc, scootkit.sys.Sys } {
+        let free = free_of(memory()) ?? 0
+        // Some more than what is there: Linux gives as much out, unless it is far more.
+        let why = try { find_room(free + (512 << 20), "")?; "" } catch { Undrawn { why } => why.says() }
+        assert why == "out of memory: cannot allocate ${free + (512 << 20)} bytes"
+        find_room(LITTLE + 1, "")?
     }
 }
 
@@ -32,7 +49,7 @@ test "a picture needs room for the rows that are wanted at once, and for what it
     let jpeg = image.jpeg.encode(picture, 80)?
     assert room_for(jpeg, label_of(jpeg)?, 1) == row * 257
     assert room_for([], Label { format: .Gif, ..of_png }, 1) == row * 257 + all / 4
-    assert room_for([], Label { format: .Webp, ..of_png }, 1) == row * 257 + webp.MOST
+    assert room_for([], Label { format: .Webp, ..of_png }, 1) == row * 257 + webp.room_for(60_000)
     // Every second row of an interlaced one.
     png[28] = 1
     assert room_for(png, of_png, 1) == row * 257 + all / 2

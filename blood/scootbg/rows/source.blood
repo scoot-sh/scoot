@@ -1,4 +1,10 @@
 /// A picture's rows, read as they are wanted.
+///
+/// These readers are here and not Blood's `image` for two reasons. That one makes no picture of more than
+/// 64 million pixels, and scootbg takes up to 268 million (16384x16384), as Rust's does. And it makes
+/// whole pictures only: four bytes a pixel, a gigabyte of the largest, of which a screen shows some rows
+/// at a time. Its tables of JPEG and its colors are used, and the tests hold the two against each other.
+/// What follows other programs is in `NOTICE`.
 namespace scootbg.rows
 
 priv enum By {

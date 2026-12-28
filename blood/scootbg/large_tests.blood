@@ -210,5 +210,5 @@ test "a JPEG is as large as the library takes it to be, or refused, however its 
     marked.push_bytes(real.view_range(2, real.len()))
     assert read_bitmap(marked, BLACK)?.px == image.decode(real, image.Caps {})?.pixels
     // As many pixels, in other rows.
-    assert (try { let _ = rows.Source.jpeg(rows.Jpeg.new(real)?, 32, 128, 1)?; false } catch { rows.Broken {} => true })
+    assert (try { let _ = rows.Source.jpeg(rows.Jpeg.new(real)?, 32, 128, 1)?; false } catch { rows.Broken {} => true, rows.TooOften {} => false })
 }

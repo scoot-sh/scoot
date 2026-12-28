@@ -39,7 +39,7 @@ fn widened(px: [u8], near: u64, far: u64, w: u64, mut sums: [i16], mut to: [u8])
     }
 }
 
-/// Sixteen pixels of four bytes each.
+/// Sixteen pixels of four bytes each, by libwebp's numbers (`NOTICE`).
 @inline(always)
 @overflow(wrap)
 priv fn sixteen(light: simd<u8, 16>, blue: simd<u8, 16>, red: simd<u8, 16>, mut to: [u8], at: u64) {

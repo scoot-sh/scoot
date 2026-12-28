@@ -22,9 +22,9 @@ priv struct Told {
 
 priv fn low_word(d: [u8], at: u64) -> u32 { d[at].to_u32() | d[at + 1].to_u32() << 8 | d[at + 2].to_u32() << 16 }
 
-/// The parts that begin at `at`, up to the first picture.
+/// The parts that begin at `from`, up to the first picture.
 priv fn Told.read(mut t: Told, d: [u8], from: u64, end: u64) fails { scootbg.rows.Broken } {
-    let at = from
+    let (at, end, in_film) = (from, end, false)
     while at + 8 <= end {
         let (kind, from) = (d[at..at + 4], at + 8)
         let to = from + std.bytes.load_u32_le(d, at + 4).to_u64()
@@ -39,13 +39,15 @@ priv fn Told.read(mut t: Told, d: [u8], from: u64, end: u64) fails { scootbg.row
             t.clear_at = from
             t.clear_end = to
         }
-        // The first picture of a film.
+        // The first picture of a film. No film is in another.
         if kind.eq(b"ANMF") {
-            if to - from < 16 { fail scootbg.rows.Broken {} }
+            if in_film || to - from < 16 { fail scootbg.rows.Broken {} }
             t.x = low_word(d, from) * 2
             t.y = low_word(d, from + 3) * 2
-            t.read(d, from + 16, to)?
-            return
+            in_film = true
+            at = from + 16
+            end = to
+            continue
         }
         at = to + (to & 1)
     }

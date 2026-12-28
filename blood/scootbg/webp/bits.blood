@@ -87,7 +87,7 @@ fn Bools.told(mut b: Bools, d: [u8], n: u32) -> i32 {
 fn likely_at(kind: u64, n: u64, before: u64) -> u64 { kind << 11 | n << 6 | before << 4 }
 
 /// The numbers of one block from `first` on, each times its step, to where they belong in `to`.
-/// Tells the place after the last.
+/// Tells the place after the last. As libwebp has it (`NOTICE`).
 @inline(always)
 @overflow(wrap)
 fn Bools.block(mut b: Bools, d: [u8], likely: view [u8; 8192], kind: u64, before: u64, first: u64, dc: i32, ac: i32, mut to: [i16]) -> u64 {
@@ -131,7 +131,7 @@ priv const LONG: [u8; 48] = [
     254, 254, 243, 230, 196, 177, 153, 140, 133, 130, 129, 0,
 ]
 
-/// A number of two or more.
+/// A number of two or more, as in libwebp.
 @inline(never)
 @overflow(wrap)
 priv fn Bools.large(mut b: Bools, d: [u8], likely: view [u8; 8192], p: u64) -> i32 {

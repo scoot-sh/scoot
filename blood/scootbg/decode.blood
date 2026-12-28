@@ -182,14 +182,19 @@ pub fn room_for(d: [u8], h: Label, most: u32) -> u64 {
         .Png => if d[28] == 1 { all / 2 } else { 0 }
         .Jpeg => rows.Jpeg.keeps(d)
         .Gif => all / 4
-        .Webp => webp.MOST
+        .Webp => webp.room_for(h.size.w.to_u64() * h.size.h.to_u64())
     })
 }
 
 /// Begins to read a picture over `fill`. `most` of its rows are wanted at once.
 pub fn open_picture(d: [u8], h: Label, fill: Color, most: u32) -> rows.Source fails { Undrawn } {
     if h.format == .Png { return try { rows.Source.png(rows.Png.new(d, fill)?, h.size.w, h.size.h, most)? } catch { rows.Broken {} => fail broken() } }
-    if h.format == .Jpeg { return try { rows.Source.jpeg(rows.Jpeg.new(d)?, h.size.w, h.size.h, most)? } catch { rows.Broken {} => fail broken() } }
+    if h.format == .Jpeg {
+        return try { rows.Source.jpeg(rows.Jpeg.new(d)?, h.size.w, h.size.h, most)? } catch {
+            rows.Broken {} => fail broken()
+            rows.TooOften {} => fail corrupt("it is told in more than ${rows.MOST_PASSES} passes")
+        }
+    }
     if h.format == .Gif { return try { rows.Source.gif(rows.Gif.new(d, fill)?, h.size.w, h.size.h, most)? } catch { rows.Broken {} => fail broken() } }
     try { rows.Source.webp(webp.Webp.new(d, fill)?, h.size.w, h.size.h, most)? } catch { rows.Broken {} => fail broken() }
 }

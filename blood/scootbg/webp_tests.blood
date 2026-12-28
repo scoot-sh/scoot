@@ -173,6 +173,27 @@ test "a see-through lossy WebP, and the first picture of a film, are read as the
     assert shown > 280
 }
 
+test "a film in a film is refused, however many there are" {
+    // A film of one picture, and one of sixty thousand films.
+    let all = [(1u64, true), (2, false), (60_000, false)]
+    assert prove.flaw(verify.check(seed: 35, trials: 20) { mut t =>
+        let picture = chunk(b"VP8L", any_exact(mut t, 20, 9, false, true))
+        // Not each that is made is a picture.
+        let _ = read_bitmap(riff(picture), UNDER) catch { _ => return true }
+        let (films, is_read) = all[t.pick(3)]
+        let parts = canvas(20, 9, false, true)
+        for i in 0..films {
+            parts.push_bytes(b"ANMF")
+            put_u24(mut parts, picture.len() + (films - i) * 24 - 8)
+            parts.push_bytes([0; 7])
+            parts.push_bytes([19, 0, 0, 8, 0, 0, 100, 0, 0, 2])
+        }
+        parts.push_bytes(picture)
+        // What says how large a picture is refuses it too, but this must not go by that.
+        (try { let _ = webp.Webp.new(riff(parts), UNDER)?; true } catch { rows.Broken {} => false }) == is_read
+    }) == ""
+}
+
 test "a WebP drawn as it is read is the one that is drawn from all of it" {
     assert prove.flaw(verify.check(seed: 33, trials: 200) { mut t =>
         let (w, h) = (t.pick(70) + 1, t.pick(120) + 1)

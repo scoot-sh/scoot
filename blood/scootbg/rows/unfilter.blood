@@ -70,7 +70,8 @@ priv fn by_both(raw: [u8], mut px: [u8], up: u64, to: u64, row: u64, step: u64) 
     }
 }
 
-/// By that of three neighbors which is nearest to left + above - corner.
+/// By that of three neighbors which is nearest to left + above - corner. With the steps of stb_image
+/// (`NOTICE`).
 @inline(always)
 @overflow(wrap)
 priv fn by_nearest(raw: [u8], mut px: [u8], up: u64, to: u64, row: u64, step: u64) {
