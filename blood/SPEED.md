@@ -95,7 +95,7 @@ columns of a row, not one row with another. One program's start is played three 
 
 ## The table
 
-27 December, afternoon and evening. "Start" beside other rows of a program is the first step of its use; the rows in us that come after "until the first picture" are of another script, which follows each step.
+27 December, afternoon and evening. "Start" beside other rows of a program is the first step of its use; the rows in us that come after "until the first picture" are of another script, which follows each step. The wallpaper's picture is a PNG that `speed.py` makes of slow ramps and one color that jumps; other kinds are in "The wallpaper's pictures".
 
 | | | Rust | Blood | Less in |
 |---|---|---|---|---|
@@ -375,6 +375,77 @@ Where there is no system bus, three runs of 16 rounds: the first popup 350 and 3
 
 The letters that nearly every text has are read from the font's file at once: getting a letter drawn for the first
 time fell from about 1,000 to 100 ns, of some 3,000 that such a letter costs (`TIMES=300 bench/probes/font-probe`).
+
+## The wallpaper's pictures
+
+28 December, Blood `89f4fdc0f` built with Blood 0.0.24 and the package's settings (it is not the package's own file), Rust `eb2856898`.
+By the clock, from `scootbg set FILE` until it answers, on a screen of 1920x1080 without a window. Rust and Blood by turns. A round
+counts only if the Mac under the machine had a load below 6 before and after it: that was laid down first, and the ones that did not were played again.
+Memory is the most that one process of the wallpaper held.
+
+**The made-up picture.** All rows here are one picture: a plasma from navy to orange with noise over it (`seed` 7), made as large as the row
+says and saved in each way, JPEG at quality 88 and WebP at 80. Where a kind has two rows, it was played again with 30 rounds, and both are here.
+
+| Picture | Size | Rust, ms | Blood, ms | Less in | Rust, MB | Blood, MB |
+|---|---|---|---|---|---|---|
+| PNG, interlaced | 1920x1080 | 23.5 | 20.4 | 11 of 12 | 26 | 13 |
+| PNG, interlaced | 3840x2160 | 92.0 | 69.5 | 12 of 12 | 42 | 30 |
+| PNG, color | 1920x1080 | 30.2 | 24.1 | 12 of 12 | 26 | 10 |
+| PNG, color | 3840x2160 | 93.2 | 46.0 | 12 of 12 | 42 | 16 |
+| PNG, with alpha | 1920x1080 | 29.6 | 18.6 | 12 of 12 | 28 | 11 |
+| PNG, with alpha | 3840x2160 | 114.8 | 49.9 | 12 of 12 | 50 | 19 |
+| PNG, gray | 1920x1080 | 20.1 | 16.2 | 10 of 12 | 26 | 7 |
+|  | 1920x1080 | 31.0 | 23.7 | 27 of 30 | 26 | 7 |
+| PNG, gray | 3840x2160 | 78.0 | 37.4 | 12 of 12 | 42 | 9 |
+| PNG, 200 colors | 1920x1080 | 27.1 | 23.0 | 11 of 12 | 26 | 8 |
+|  | 1920x1080 | 27.5 | 23.7 | 28 of 30 | 26 | 8 |
+| PNG, 200 colors | 3840x2160 | 37.5 | 27.3 | 12 of 12 | 42 | 11 |
+| JPEG, 4:2:0 | 1920x1080 | 31.9 | 27.6 | 10 of 12 | 26 | 8 |
+|  | 1920x1080 | 31.3 | 28.5 | 27 of 30 | 26 | 8 |
+| JPEG, 4:2:0 | 3840x2160 | 49.8 | 40.2 | 12 of 12 | 43 | 11 |
+| JPEG, 4:4:4 | 1920x1080 | 26.3 | 20.7 | 10 of 12 | 26 | 9 |
+| JPEG, 4:4:4 | 3840x2160 | 63.3 | 50.2 | 12 of 12 | 42 | 12 |
+| JPEG, gray | 1920x1080 | 18.1 | 16.2 | 9 of 12, level | 26 | 7 |
+|  | 1920x1080 | 29.0 | 24.7 | 28 of 30 | 26 | 7 |
+| JPEG, gray | 3840x2160 | 46.9 | 31.3 | 12 of 12 | 42 | 8 |
+| JPEG, progressive 4:2:0 | 1920x1080 | 28.4 | 25.8 | 8 of 12, level | 26 | 15 |
+|  | 1920x1080 | 44.6 | 37.7 | 30 of 30 | 26 | 15 |
+| JPEG, progressive 4:2:0 | 3840x2160 | 104.2 | 80.7 | 11 of 12 | 60 | 36 |
+| WebP, lossy | 1920x1080 | 54.2 | 41.7 | 10 of 12 | 26 | 7 |
+| WebP, lossy | 3840x2160 | 120.1 | 88.9 | 12 of 12 | 48 | 9 |
+| WebP, lossless | 1920x1080 | 71.3 | 41.5 | 12 of 12 | 26 | 16 |
+| WebP, lossless | 3840x2160 | 220.1 | 126.7 | 12 of 12 | 68 | 24 |
+| GIF | 1920x1080 | 53.8 | 26.9 | 12 of 12 | 36 | 10 |
+| GIF | 3840x2160 | 138.3 | 51.0 | 12 of 12 | 108 | 19 |
+
+The largest, in five rounds each. Five of five are too few for the test above to say "won":
+
+| Picture | Size | Rust, ms | Blood, ms | Less in | Rust, MB | Blood, MB |
+|---|---|---|---|---|---|---|
+| PNG, color | 12000x9000 | 790.1 | 261.7 | 5 of 5 | 322 | 75 |
+| PNG, with alpha | 12000x9000 | 1029.0 | 318.7 | 5 of 5 | 425 | 85 |
+| PNG, gray | 12000x9000 | 500.4 | 137.0 | 5 of 5 | 321 | 27 |
+| PNG, interlaced | 12000x9000 | 997.8 | 358.5 | 5 of 5 | 322 | 250 |
+| JPEG, 4:2:0 | 12000x9000 | 338.3 | 214.0 | 5 of 5 | 323 | 26 |
+| JPEG, progressive 4:2:0 | 12000x9000 | 577.4 | 443.3 | 5 of 5 | 632 | 355 |
+| WebP, lossy | 12000x9000 | 968.8 | 697.0 | 5 of 5 | 476 | 17 |
+| WebP, lossless | 12000x9000 | 1759.8 | 922.4 | 5 of 5 | 733 | 90 |
+| PNG, color | 16384x16384 | 1801.5 | 584.1 | 5 of 5 | 781 | 145 |
+| JPEG, 4:2:0 | 16384x16384 | 778.0 | 517.2 | 5 of 5 | 782 | 37 |
+
+A GIF of 12000x9000 is shown by Blood in 177 ms with 145 MB. Rust refuses it ("Out of Memory").
+A progressive JPEG of 16384x16384 with full color took the most memory of all that were tried: 1,627 MB, and Rust 2,317 MB. What a picture may take is
+bounded by what the machine has free; one that needs more is refused with words that say so.
+
+**Every kind.** `bg-kinds.py` makes every kind of picture the wallpaper reads: PNG by colors, bits, filter and interlacing, JPEG by samples, marks and
+passes, WebP and GIF, each noisy, smooth and from a photo: 645 of them. In a pass over all with three rounds each (`70d6a0952`) Blood held
+less memory in every one. Its middle time was the longer in one (a palette of 2 colors, noisy, 18.6 against 15.8 ms) and the same
+or 1 % longer in two. The 38 in which it was within 10 % of Rust were played with 30 rounds: Blood took less in 25 to 30 of them, in each kind.
+With `89f4fdc0f` and 12 rounds it took less in 11 or 12 in all of them but two of a palette, which were level with 9 of 12: 16 colors, noisy (12.2 and
+11.6 ms), and 256 colors, smooth (21.4 and 18.2 ms). The other 607 kinds have those three rounds only.
+
+Colors of 16 bits had been lost before (a noisy one 39.9 ms in Rust, 46.8 in Blood): only pixels of 3 or 4 bytes had been
+undone eight rows at a time. Now all are.
 
 ## Frames of the compositor
 
@@ -824,5 +895,6 @@ They are in `RUST-BUGS.md`: L1, the launcher's index that can be out of date, is
 | `launch-index.sh`, `launch-kept.py` | The launcher with 2,000 programs; its index after random changes |
 | `notify-frost.sh`, `notify-frost-cost.sh` | Cards over a wallpaper that changes: pictures, and time |
 | `bg-copies.sh` | The wallpaper's pictures beside Rust's |
+| `bg-kinds.py` | Every kind of picture the wallpaper reads, beside Rust: time, memory, and how far the screens differ |
 | `greet-cost.sh` | The login screen, from its first sign of life |
 | `plants speed` | Plants bugs in what was made faster |
