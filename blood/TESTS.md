@@ -31,7 +31,7 @@ caused it.
 | `scripts/blood-fresh scripts/blood-test` | Every test passes with this code: nothing is kept from before, and nothing is left out. What is reported or merged rests on this, and CI starts from nothing too |
 | `blood check` | All of it compiles, also what no test reaches, such as a `main` |
 | `scripts/test_blood_test.sh` | `blood-test` itself fails when it should, and counts every test |
-| `scripts/test_blood_build.sh` | `blood-build` builds what a change touched, in every program, leaves the others alone, and fails when it should: each kind of change once, from a source to the linker, a program that was spoiled, and that Blood's store is read ahead and no reader is left |
+| `scripts/test_blood_build.sh` | `blood-build` builds what a change touched, in every program, leaves the others alone, and fails when it should: each kind of change once, from a source to the linker, a program that was spoiled, that Blood's store is read ahead and no reader is left, and that neither Blood nor the reader outlives a script that is told to end |
 | `scripts/test_blood_trim.sh` | `blood-trim` deletes the stores it says, oldest first, and none that is in use |
 | `bench/cache-edits.py`, `bench/cache-own.py DIR WHAT` | What Blood kept gives the same programs and verdicts as nothing kept, over a walk of edits: in small code, and in ours |
 | `bench/walks.sh` | `scoot-prove` and Blood's own `verify` find the same states, steps and faults in each model |
