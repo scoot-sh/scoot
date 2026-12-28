@@ -34,6 +34,23 @@ test "the machine is asked how much memory it has left, on the disk too" {
 }
 
 @target(os: "linux")
+test "room that a limit of this program forbids is refused, though the machine has it" {
+    provide { std.os.Libc, scootkit.sys.Sys } {
+        let had = [0u8; 16]
+        let _ = scootkit.sys.Sys.getrlimit(9, mut had)?
+        // Nothing more than there is now, and so little that the machine is not asked.
+        let none = had
+        std.bytes.store_u32_le_slice(mut none, 0, 4096)
+        std.bytes.store_u32_le_slice(mut none, 4, 0)
+        let _ = scootkit.sys.Sys.setrlimit(9, none)?
+        let found = try { find_room(LITTLE, "")?; true } catch { Undrawn { .. } => false }
+        let _ = scootkit.sys.Sys.setrlimit(9, had)?
+        assert !found
+        find_room(LITTLE, "")?
+    }
+}
+
+@target(os: "linux")
 test "room that Linux promises and does not have is refused" {
     provide { std.os.Libc, scootkit.sys.Sys } {
         let said = memory()

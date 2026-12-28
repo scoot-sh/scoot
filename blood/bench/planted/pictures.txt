@@ -586,3 +586,29 @@ room_of(pixels, MOST_ENTRIES)
 ====
 512
 >>>>
+
+<<<< scootbg/draw.blood  # a sample of a turned picture is not turned
+let (beside, below) = if lie.swapped { (tw * 3, 3u64) } else { (3u64, tw * 3) }
+====
+let (beside, below) = (3u64, tw * 3)
+>>>>
+
+<<<< scootbg/draw.blood  # a sample of a picture that lies the other way around begins at its wrong end
+let k = if back { many - 1 - i } else { i }
+====
+let k = i
+>>>>
+
+<<<< scootbg/file.blood  # a picture is checked by its first rows only
+        from.finish(data)?
+        (h.size, small)
+====
+        (h.size, small)
+>>>>
+
+<<<< scootbg/file.blood  # a picture is checked without asking for the room it takes
+    find_room(room_for(data, h, 1) + more, " for its pixels")?
+
+====
+
+>>>>

@@ -151,9 +151,9 @@ std.num.max(to.w, to.h) > MAX_SCALED
 >>>>
 
 <<<< scootbg/room.blood
-at == 0 || at == 0xffff_ffff_ffff_ffff
+if at == 0xffff_ffff_ffff_ffff {
 ====
-at == 0
+if at == 0 {
 >>>>
 
 <<<< scoot/trim.blood

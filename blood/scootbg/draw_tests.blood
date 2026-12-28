@@ -235,18 +235,59 @@ test "a sample is the average of what it stands for, and never larger than asked
     let size = Size { w: 8, h: 6 }
     let px: Vec<u8> = []
     for _ in 0..6u64 { for x in 0u64..8 { let c: u8 = if x % 2 == 0 { 0 } else { 200 }; for part in [c, c / 2, 7u8, 255] { px.push(part) } } }
-    let b = Bitmap { size, lie: Lie {}, px }
+    let from = rows.Source.whole(move px, 8, 6)
     let small = std.bytes.of_str("P6\n4 3\n255\n")
     for _ in 0..12 { for part in [100u8, 50, 7] { small.push(part) } }
-    assert sample(b, 4) == small
+    assert sample(mut from, [], size, Lie {}, 4)? == small
     let same = std.bytes.of_str("P6\n8 6\n255\n")
     for _ in 0..6 { for x in 0u64..8 { let c: u8 = if x % 2 == 0 { 0 } else { 200 }; for part in [c, c / 2, 7u8] { same.push(part) } } }
-    assert sample(b, 8) == same && sample(b, 100) == same
+    assert sample(mut from, [], size, Lie {}, 8)? == same && sample(mut from, [], size, Lie {}, 100)? == same
     for w in 0u32..40 { for h in 0u32..40 { for max in [1u32, 3, 16, 64] {
         let s = sample_size(Size { w, h }, max)
         assert s.w <= max && s.h <= max && (s.w == 0) == (w == 0 && (h == 0 || h <= max)) || w == 0 || h == 0
         if w <= max && h <= max { assert s == Size { w, h } } else if w > 0 && h > 0 { assert std.num.max(s.w, s.h) == max && s.w > 0 && s.h > 0 }
     } } }
+}
+
+/// A PNG of gray or of colors, not packed in any special way.
+priv fn plain_png(size: Size, each: u64, px: [u8]) -> Vec<u8> {
+    let file = b"\x89PNG\r\n\x1a\n".to_vec()
+    part_of(mut file, b"IHDR", [0, 0, 0, size.w.to_u8(), 0, 0, 0, size.h.to_u8(), 8, if each == 1 { 0 } else { 2 }, 0, 0, 0])
+    let (rows, skip): (Vec<u8>, u64) = ([], size.w.to_u64() * each)
+    for y in 0..size.h.to_u64() {
+        rows.push_byte(0)
+        rows.push_bytes(px[y * skip..(y + 1) * skip])
+    }
+    part_of(mut file, b"IDAT", std.compress.deflate.deflate_zlib(rows))
+    part_of(mut file, b"IEND", [])
+    file
+}
+
+test "a sample is the same however the picture lies, and from rows of gray or of colors" {
+    assert prove.flaw(verify.check(seed: 5, trials: 400) { mut t =>
+        let size = Size { w: (t.pick(40) + 1).to_u32(), h: (t.pick(40) + 1).to_u32() }
+        let (each, max, lie) = ([1u64, 3][t.pick(2)], (t.pick(45) + 1).to_u32(), lie_of(t.uint_span(1, 8).to_u32()))
+        let px = [t.pick(256).to_u8() for _ in 0..size.w.to_u64() * size.h.to_u64() * each]
+        let file = plain_png(size, each, px)
+        let label = label_of(file) catch { _ => return false }
+        let from = open_picture(file, label, BLACK, 1) catch { _ => return false }
+        let got = sample(mut from, file, size, lie, max) catch { rows.Broken {} => return false }
+        // Pixel by pixel of what is seen.
+        let shown = lie.turned(size)
+        let to = sample_size(shown, max)
+        let (sw, sh, tw, th) = (shown.w.to_u64(), shown.h.to_u64(), to.w.to_u64(), to.h.to_u64())
+        let want = std.bytes.of_str("P6\n${tw} ${th}\n255\n")
+        for ty in 0..th { for tx in 0..tw { for i in 0..3u64 {
+            let (sum, n) = (0u64, 0u64)
+            for y in ty * sh / th..(ty + 1) * sh / th { for x in tx * sw / tw..(tx + 1) * sw / tw {
+                let a = lie.stored(Area { x: x.to_u32(), y: y.to_u32(), w: 1, h: 1 }, size)
+                sum += px[(a.y.to_u64() * size.w.to_u64() + a.x.to_u64()) * each + (if each == 1 { 0 } else { i })].to_u64()
+                n += 1
+            } }
+            want.push_byte(((sum + n / 2) / n).to_u8())
+        } } }
+        got == want
+    }) == ""
 }
 
 test "a front has a place for each eight pixels, and one for what is left over" {
