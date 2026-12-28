@@ -96,15 +96,39 @@ if false {
 >>>>
 
 <<<< scoot/layer.blood  # a panel that opens where the pointer is does not get the keyboard
- && !came_up(w, w.outputs[here].id)
+ && !came_up(w, here)
 ====
 
 >>>>
 
 <<<< scoot/layer.blood  # a panel that has been there for long counts as new
- && !w.layers[i].insisted
+is .Some(i) && !w.layers[i].insisted }
 ====
+is .Some(_) }
+>>>>
 
+<<<< scoot/layer.blood  # a panel that comes up counts wherever it is
+exclusive_on(w, o) is .Some(i) && !w.layers[i].insisted }
+====
+o < 99 && w.layers.any({ l => wants_always(l) && !l.insisted }) }
+>>>>
+
+<<<< scoot/layer.blood  # a panel counts as new when a fullscreen window uncovers it
+w.layers[i].insisted = wants_always(w.layers[i]) }
+====
+w.layers[i].insisted = insists(w, i) }
+>>>>
+
+<<<< scoot/layer.blood  # a panel comes up once and never again
+w.layers[i].insisted = wants_always(w.layers[i]) }
+====
+w.layers[i].insisted = w.layers[i].insisted || wants_always(w.layers[i]) }
+>>>>
+
+<<<< scoot/layer.blood  # a press on a bar moves the keys to a panel beside it
+{ if insists(w, i) { w.seat.insists = w.layers[i].id } }
+====
+{ w.seat.insists = w.layers[i].id }
 >>>>
 
 <<<< scoot/seat.blood  # a press on the panel of another monitor gives it no keys

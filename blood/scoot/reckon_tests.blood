@@ -147,14 +147,15 @@ priv fn open_menu(w: World) -> Option<u64> {
     found
 }
 
-/// A panel that wants the keyboard always and may have it.
+/// A panel that wants the keyboard always.
 @derive(Copy, Eq)
 struct Plea { spot: Spot, output: u64, level: u32 }
 
-fn pleas(w: World) -> Vec<Plea> {
+/// All of them, or with `seen` those that may have it.
+fn pleas(w: World, seen: bool) -> Vec<Plea> {
     let all: Vec<Plea> = []
     for l in w.layers {
-        if !(l.phase is .Shown) || l.now.keyboard != 1 || l.now.level < 2 || l.now.level == 2 && has_cover(w, l.output) { continue }
+        if !(l.phase is .Shown) || l.now.keyboard != 1 || l.now.level < 2 || seen && l.now.level == 2 && has_cover(w, l.output) { continue }
         all.push(Plea { spot: Spot { client: l.client, surface: l.surface }, output: l.output, level: l.now.level })
     }
     all
@@ -172,22 +173,24 @@ struct Holder {
     all: Vec<Plea> = []
     spot: Spot = Spot {}
     press: u32 = 0
-    /// Panels came, went or changed, or somebody pressed.
+    /// Panels came, went or changed, somebody pressed, or a fullscreen window
+    /// hides who had it.
     stirred: bool = true
 }
 
 /// After every step, settled or not.
 fn Holder.watch(mut h: Holder, w: World) {
     if w.seat.press != h.press { h.press = w.seat.press; h.stirred = true }
-    let all = pleas(w)
+    let all = pleas(w, false)
     if all != h.all { h.all = all; h.stirred = true }
+    if !pleas(w, true).any({ k => k.spot == h.spot }) { h.stirred = true }
 }
 
 /// Once settled: whether the keyboard went from one panel to another for nothing,
 /// as when only the pointer went to another output.
 fn Holder.lost(mut h: Holder, w: World) -> bool {
     if w.guard.is_shut() || open_menu(w) is .Some(_) { return false }
-    let lost = !h.stirred && !h.all.is_empty() && w.seat.keyboard != h.spot
+    let lost = !h.stirred && w.seat.keyboard != h.spot
     h.spot = w.seat.keyboard
     h.stirred = false
     lost
@@ -210,7 +213,7 @@ priv fn wrong_keyboard(w: World, a: scoot_core.Arrangement) -> str {
     let must = Spot {}
     let menu = open_menu(w)
     if menu is .Some(i) && w.popups[i].phase is .Shown { must = Spot { client: w.popups[i].client, surface: w.popups[i].surface } } else {
-        let all = pleas(w)
+        let all = pleas(w, true)
         // Of the topmost on each output any may, see `Holder`.
         for i in 0..all.len() { if is_first(all, i) && (all[i].spot == has || !must.is_some()) { must = all[i].spot } }
         if all.is_empty() {

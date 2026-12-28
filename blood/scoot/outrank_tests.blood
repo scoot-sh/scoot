@@ -237,3 +237,68 @@ test "a press on a panel of another output gives it the keyboard, one beside it 
     // A press on the other is one beside the launcher.
     assert e.press_at(50.0, 10.0) == "" && has_keys(e) == left.0 && e.g.times(right.1, 1) == 1
 }
+
+/// Has a layer surface want the keyboard as `keyboard` says.
+priv fn Stage.wants(mut e: Stage, panel: (u32, u32), keyboard: u32) -> str {
+    scoot.ask.zwlr_layer_surface_v1_set_keyboard_interactivity(mut e.g.out, panel.1, keyboard)
+    scoot.ask.wl_surface_commit(mut e.g.out, panel.0)
+    e.go()
+}
+
+test "a panel that a fullscreen window uncovers takes no keys from one of another output" {
+    let e = up()
+    let right = e.w.add_output("right", 200, 100, WHOLE, .None)
+    assert e.go() == ""
+    e.w.point(1, 550.0, 50.0)
+    let (old, _) = e.panel(2, 20, 0, 1, b"old")
+    assert e.go() == "" && has_keys(e) == old
+    assert e.gives(.MoveFocusedWindowToOutput(core_id(right))) == "" && e.gives(.ToggleFullscreen) == "" && e.w.is_filled(right)
+    e.w.point(2, 100.0, 200.0)
+    let (prompt, _) = e.panel(2, 20, 0, 1, b"prompt")
+    e.w.point(3, 550.0, 50.0)
+    assert e.go() == "" && has_keys(e) == prompt
+    assert e.gives(.ToggleFullscreen) == "" && !e.w.is_filled(right) && unsettled(e.w) == "" && has_keys(e) == prompt
+}
+
+test "a panel that maps again where the pointer is comes up again" {
+    let e = up()
+    let (left, right) = e.two_panels(b"other")
+    e.w.point(3, 550.0, 50.0)
+    let (s, l) = right
+    scoot.ask.wl_surface_attach(mut e.g.out, s, 0, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    assert e.go() == "" && has_keys(e) == left.0
+    scoot.ask.zwlr_layer_surface_v1_set_size(mut e.g.out, l, 0, 20)
+    scoot.ask.zwlr_layer_surface_v1_set_anchor(mut e.g.out, l, 13)
+    assert e.wants(right, 1) == ""
+    scoot.ask.zwlr_layer_surface_v1_ack_configure(mut e.g.out, l, last_asked(e.w, e.g, s))
+    scoot.ask.wl_surface_attach(mut e.g.out, s, BIG, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    assert e.go() == "" && unsettled(e.w) == "" && has_keys(e) == s
+}
+
+test "a press on a bar moves no keys from a panel that wants them always to another" {
+    let e = up()
+    let (left, _) = e.two_panels(b"other")
+    e.w.point(3, 550.0, 50.0)
+    // Over the panel there.
+    let (bar, _) = e.panel(3, 20, 0, 2, b"bar")
+    assert e.press_at(450.0, 10.0) == "" && e.w.seat.pointer.surface == slot_of(e.w, e.g, bar)
+    assert unsettled(e.w) == "" && has_keys(e) == left.0
+}
+
+test "what comes up in front of the panel with the keyboard has it, and nothing that the pointer is with or that is behind" {
+    let e = up()
+    let _ = e.w.add_output("right", 200, 100, WHOLE, .None)
+    assert e.go() == ""
+    e.w.point(1, 550.0, 50.0)
+    let _ = e.panel(3, 20, 0, 1, b"idle")
+    e.w.point(2, 100.0, 200.0)
+    let _ = e.panel(3, 20, 0, 1, b"prompt")
+    let front = e.panel(3, 20, 0, 0, b"question")
+    e.w.point(3, 550.0, 50.0)
+    assert e.wants(front, 1) == "" && unsettled(e.w) == "" && has_keys(e) == front.0
+    // Behind the idle one, where the pointer is.
+    let _ = e.panel(2, 20, 0, 1, b"behind")
+    assert e.go() == "" && unsettled(e.w) == "" && has_keys(e) == front.0
+}
