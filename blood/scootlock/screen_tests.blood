@@ -586,3 +586,67 @@ test "the lock opens although nothing of the home can be read" {
         }?
     }
 }
+
+test "the clock goes by the zone of now, not of when the session was locked" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            scootui.pretend.set_zone("${dir}/zone", 0)?
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?.set("TZ", ":${dir}/zone")?.set("LC_ALL", "C")?) } {
+                let ends = scootkit.sys.pair()?
+                let r = rig("", "", scootui.pretend.Compositor.new(ends.1, 120), ends)?
+                r.l.tick()
+                let last: i64 = scootui.pretend.minutes(r.l.clock.time)
+                scootui.pretend.set_zone("${dir}/zone", 19_800)?
+                r.l.tick()
+                // A minute may have gone by.
+                assert (scootui.pretend.minutes(r.l.clock.time) - 330 - last).rem_floor(1440) <= 1
+                r.close()
+            }
+        }?
+    }
+}
+
+test "a zone on a disk that does not answer keeps neither the clock nor the password waiting" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("screen") { dir =>
+            scootui.pretend.set_zone("${dir}/zone", 19_800)?
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?.set("TZ", ":${dir}/zone")?.set("LC_ALL", "C")?), std.sys.Clock.Test } {
+                let r = locked(1)?
+                r.l.home.by.asks = scootui.pretend.late_reader()
+                r.l.clock = scootui.draw.clock.Clock.new()
+                let reach = scootkit.reach.new()
+                r.l.dress(scootui.test_fonts.dejavu(), "ada", mut reach)
+                for v in mut r.l.views { v.on.owes.clock = true }
+                // No clock before the zone, and UTC's in the end.
+                r.go(400)?
+                assert r.l.clock.time.len() == 0
+                let without = r.on("one")
+                r.go(120)?
+                assert r.l.clock.time.len() > 0 && r.l.clock_by is .None && r.on("one") != without
+                // By the clock of this test the next minute is long gone: it would go off at once.
+                std.os.close_quiet(std.os.from_raw(r.l.clock_timer))
+                r.l.clock_timer = -1
+                let first: i64 = scootui.pretend.minutes(r.l.clock.time)
+                // A minute later it is asked for again, by nobody new.
+                let one = children()
+                r.l.rings(false)
+                r.go(50)?
+                assert children() == one && r.l.home.by.fd() >= 0 && scootui.pretend.minutes(r.l.clock.time) - first <= 1
+                r.c.key(Q)
+                r.c.key(ENTER)
+                r.go(50)?
+                assert r.question()
+                std.sys.Fs.write("${dir}/zone.go", b"")?
+                let fds = std.os.poll_batch(r.l.home.by.fd(), 1)
+                while r.l.home.by.fd() >= 0 {
+                    let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 20_000)?
+                    r.go(1)?
+                }
+                // The clock goes by it at once, not when the next minute begins.
+                assert (scootui.pretend.minutes(r.l.clock.time) - 330 - first).rem_floor(1440) <= 1
+                r.close()
+            }
+        }?
+    }
+}
+

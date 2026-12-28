@@ -867,3 +867,27 @@ pub fn Compositor.state(c: Compositor) -> str {
     for f in c.faces { out = "${out}; ${f.name} ${f.id} on ${f.output}: closed ${f.closed}, a size owed ${f.owed}, serial ${f.serial}, agreed ${f.agreed}, frames ${f.frames.len()}, pictures ${f.pictures}, wish ${f.wish}" }
     out
 }
+
+/// How many minutes after midnight the words of a clock say it is: "9:05" is 545.
+pub fn minutes(words: [u8]) -> i64 {
+    let parts = std.text.from_utf8_lossy(words).split(":")
+    (std.num.parse_i64(parts[0]) ?? -9999) * 60 + (std.num.parse_i64(parts[1]) ?? -9999)
+}
+
+/// A file such as /etc/localtime, of a zone that is always `offset` seconds ahead. Named by
+/// TZ=:PATH, and moved to its place in one, as those who set the zone do it.
+pub fn set_zone(path: str, offset: i32) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let b: Vec<u8> = []
+    b.push_bytes(b"TZif")
+    for _ in 0..16 { b.push_byte(0) }
+    for n in [0u32, 0, 0, 0, 1, 4] { b.push_u32_be(n) }
+    b.push_u32_be((offset.to_i64() & 0xffff_ffff).to_u32())
+    b.push_bytes(b"\0\0ZZZ\0")
+    std.sys.Fs.write("${path}.next", b)?
+    std.sys.Fs.rename("${path}.next", path)?
+}
+
+/// Who reads such a file for a clock, on a disk that does not answer until there is a file
+/// PATH.go beside it.
+pub fn late_reader() -> Vec<str> { ["sh", "-c", "while [ ! -e \"$$1.go\" ]; do sleep .02; done; printf '1\\n\\n'; cat \"$$1\"", "sh"] }
+

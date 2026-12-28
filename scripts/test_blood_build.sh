@@ -28,6 +28,14 @@ if [ "${1-}" = --plants ]; then
     plant "whole seconds will do" "a disk that keeps whole seconds, again" 's/{ whole = 1 }/{ whole = 0 }/'
     plant "built where another may write" "another's program, there before ours is" 's/^new=.*/new=$bin/; /^mkdir "\$new"$/d; /^rm -rf "\$new"$/d; s/ && mv -f "\$new[^;]*;/;/; s|\.new\.\$\$/\$name|$name|g'
     [ "$(uname)" = Darwin ] || plant "a Mac's level is everybody's" "how one of them is optimized on a Mac" 's/{ if (os .*) opt = /{ opt = /'
+    [ "$(uname)" != Linux ] || plant "nothing is read ahead" "not read ahead" 's/^        cat "\$kept".*/        true \&/'
+    [ "$(uname)" != Linux ] || plant "the largest is not" "not read ahead" 's| "\$kept"/memo\.\*||'
+    [ "$(uname)" != Linux ] || plant "the reader goes on" "the reader is left" '/kill "\$ahead"/d'
+    plant "told to end, it leaves what it started" "told to end with TERM" '/^    trap .*\$run \$ahead/d'
+    [ "$(uname)" != Linux ] || plant "told to end, it leaves the reader" "told to end with TERM" 's/kill \$run \$ahead/kill $run/'
+    plant "told to end, it leaves Blood" "told to end with TERM" 's/kill \$run \$ahead/kill $ahead/'
+    plant "it hears no INT" "told to end with INT" 's/^\(trap .*\) INT TERM$/\1 TERM/'
+    plant "the first build is not told" "told to end in the very first" 's/^    pids=(\$!)$/    pids=()/'
     plant "hashed when all are built" "    and there after ours" 's/^        mv "\$bin.*is"$/        (cd "$bin" \&\& $sum "$name") >"$made\/$name.is"/'
     exit $lived
 fi
@@ -244,6 +252,56 @@ from=other to=later
 others "    and there after ours" "case \"\$*\" in *' two.main '*) for i in \$(seq 100); do [ \"\$($bin/one)\" != 'one later' ] || break; sleep 0.1; done; cp $dir/one.old $bin/one ;; esac"
 rm "$dir/path/blood"
 changed "the real Blood again" 0
+# What Blood looks things up in is read ahead, all of it by the names that this Blood gives it, and nobody waits for that.
+if [ "$(uname)" = Linux ]; then
+    printf '#!/bin/sh\ncase "$*" in */k2-cache/*) echo $$ >"%s/ahead.pid"; printf "%%s\\n" "$@" >"%s/ahead"; exec sleep 300 ;; esac\nexec "%s" "$@"\n' "$dir" "$dir" "$(command -v cat)" >"$dir/path/cat"
+    chmod +x "$dir/path/cat"
+    rm "$made/one"
+    left "one that is built while its store is read ahead" 2
+    rm "$dir/path/cat"
+    some=
+    for of in checkout.index checkout.pack cursor/ intern. memo.; do grep -q "kept-one/k2-cache/build/$of" "$dir/ahead" 2>/dev/null || some="$some $of"; done
+    while IFS= read -r of; do [ -e "$of" ] || some="$some $of"; done < <(cat "$dir/ahead" 2>/dev/null)
+    if [ -z "$some" ]; then echo "ok:     and what is read is there"; else bad=1; echo "FAILED: not read ahead:$some"; fi
+    if ! kill "$(cat "$dir/ahead.pid" 2>/dev/null || echo 0x)" 2>/dev/null; then echo "ok:     and nobody reads on when it is built"; else bad=1; echo "FAILED: the reader is left"; fi
+fi
+# Told to end while Blood runs, and on Linux the reader beside it: both end with it, and before it. Whoever sends
+# the signal may send it to this one process alone, and nothing else would tell them.
+printf '#!/bin/sh\n[ "$1" = build ] || exec "%s" "$@"\necho $$ >"%s/blood.pid"\nexec sleep 300\n' "$real" "$dir" >"$dir/path/blood"
+printf '#!/bin/sh\ncase "$*" in */k2-cache/*) echo $$ >"%s/cat.pid"; exec sleep 300 ;; esac\nexec "%s" "$@"\n' "$dir" "$(command -v cat)" >"$dir/path/cat"
+chmod +x "$dir/path/blood" "$dir/path/cat"
+# ended WHAT SIGNAL STORE WHO...
+ended() {
+    local what=$1 signal=$2 store=$3 run w pid left=
+    shift 3
+    rm -f "$dir"/*.pid
+    # INT is kept from what a shell without a terminal starts beside itself, but for set -m; and from all of us, if
+    # this test was started so. That only the env of GNU undoes.
+    set -m
+    BLOOD_DB=$store "${hears[@]}" ../scripts/blood-build --quick one >"$dir/out" 2>&1 &
+    run=$!
+    set +m
+    for w in "$@"; do for _ in $(seq 200); do [ ! -s "$dir/$w.pid" ] || break; sleep 0.1; done; done
+    kill "-$signal" $run
+    for _ in $(seq 100); do kill -0 $run 2>/dev/null || break; sleep 0.1; done
+    ! kill -KILL $run 2>/dev/null || left=" itself"
+    wait $run 2>/dev/null || true
+    for w in "$@"; do
+        pid=$(sed -n 1p "$dir/$w.pid" 2>/dev/null)
+        if [ -z "$pid" ]; then left="$left no-$w"; elif kill -KILL "$pid" 2>/dev/null; then left="$left $w"; fi
+    done
+    if [ -z "$left" ]; then echo "ok: $what"; else bad=1; echo "FAILED: $what: left are$left"; fi
+}
+both=(blood) hears=(env)
+! env --default-signal=INT true 2>/dev/null || hears+=(--default-signal=INT)
+[ "$(uname)" != Linux ] || both+=(cat)
+rm "$made/one"
+ended "told to end with TERM" TERM "$dir/stores" "${both[@]}"
+ended "told to end with INT" INT "$dir/stores" "${both[@]}"
+ended "told to end in the very first build" TERM "$dir/empty" blood
+rm -r "$dir/path/blood" "$dir/path/cat" "$dir/empty"
+left "    and the real Blood after that" 2
+left "    and then nothing is" 3
 # macOS asks its stat, not find.
 if find . -maxdepth 0 -printf '' 2>/dev/null; then
     printf '#!/bin/sh\ncase "$*" in *%%C@*) "%s" "$@" | sed "s/\\.[0-9]* /.0000000000 /" ;; *) exec "%s" "$@" ;; esac\n' "$(command -v find)" "$(command -v find)" >"$dir/path/find"

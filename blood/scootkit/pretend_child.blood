@@ -25,6 +25,16 @@ pub extern service Grab {
     fn setsockopt(fd: i32, level: i32, name: i32, @ptr value: [u8], len: u32) -> i32 fails { std.os.Errno } = "setsockopt"
     fn pidfd_getfd(child: i32, fd: i32, flags: u32) -> i32 fails { std.os.Errno } = "pidfd_getfd"
     fn connect(fd: i32, @ptr address: [u8], size: u32) -> i32 fails { std.os.Errno } = "connect"
+    fn clone3(number: i64, @ptr how: [u8], size: u64) -> i64 fails { std.os.Errno } = "syscall"
+}
+
+/// Goes on as two processes, as fork does: 0 in the new one, whose number the first gets.
+/// For what never returns when it succeeds. Only where no other thread runs.
+pub fn split() -> i32 needs { Grab } fails { std.os.Errno } {
+    // Nothing is shared, and SIGCHLD tells of its end.
+    let how: [u8; 64] = [0; 64]
+    how[32] = 17
+    Grab.clone3(435, how, 64)?.to_i32()
 }
 
 /// Another descriptor of what the child has open as the `nth` of its `files`: so a

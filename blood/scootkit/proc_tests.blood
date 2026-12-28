@@ -158,6 +158,20 @@ test "a child gets this process's environment, less what is left out and with wh
     }
 }
 
+test "what ignores a closed pipe becomes a program that is ended by one" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Grab } {
+        std.sys.Process.ignore_sigpipe()
+        let child = split()?
+        if child == 0 {
+            let _ = become("sh", ["sh", "-c", r"kill -13 $$"])
+            let _ = scootkit.sys.Sys.kill(scootkit.sys.Sys.getpid(), 9)?
+        }
+        let status: [u8; 4] = [0; 4]
+        let _ = scootkit.sys.Sys.waitpid(child, mut status, 0)?
+        assert std.bytes.load_u32_le(status, 0) == 13
+    }
+}
+
 /// The number of a process's session.
 priv fn session(pid: str) -> str needs { std.sys.Fs } {
     let stat = std.sys.Fs.read_text("/proc/${pid}/stat") ?? ""

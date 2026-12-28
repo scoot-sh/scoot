@@ -258,10 +258,23 @@ for old in "$bin"/.new.* "$made".[0-9]*; do
 done
 rm -rf "$new"
 mkdir "$new"
+# Always called with &: then it is a shell of its own, and its trap ends what it started.
 build() {
-    local s=$SECONDS r=0 how=(--release --opt "${opts[$1]}")
+    local s=$SECONDS r=0 how=(--release --opt "${opts[$1]}") kept=$to/kept-${names[$1]}/k2-cache/build ahead= run=
     [ -z "$quick" ] || how=(--dev)
-    BLOOD_DB=$to/kept-${names[$1]} blood build "${entries[$1]}" "${how[@]}" -o "$new/${names[$1]}" >"$to/log/${names[$1]}" 2>&1 || r=$?
+    # Told to end by the script below, which may be the only one that a signal was sent to.
+    trap 'kill $run $ahead 2>/dev/null; wait; exit 143' INT TERM
+    # Blood looks things up all over a few large files, and when those have left the memory, as
+    # overnight, it waits for the disk at each page, one after another. Read whole beside it they
+    # are there in time. In memory already, that costs some ms. Measured on Linux only.
+    if [[ $OSTYPE == linux* && -d $kept ]]; then
+        cat "$kept"/checkout.* "$kept"/cursor/* "$kept"/intern.* "$kept"/memo.* >/dev/null 2>&1 &
+        ahead=$!
+    fi
+    BLOOD_DB=$to/kept-${names[$1]} blood build "${entries[$1]}" "${how[@]}" -o "$new/${names[$1]}" >"$to/log/${names[$1]}" 2>&1 &
+    run=$!
+    wait "$run" || r=$?
+    [ -z "$ahead" ] || { kill "$ahead"; wait "$ahead"; } 2>/dev/null || true
     # Then Blood built that one's sources, and ends with 0. What came out is not ours.
     if grep -qE '^warning: .* belongs to workspace ' "$to/log/${names[$1]}"; then
         r=3
@@ -275,19 +288,21 @@ build() {
 }
 # Most of the code is shared, so a program that was never built begins with what
 # another one keeps. Only what a whole build left is copied.
-from='' first='' good=()
+from='' first='' good=() pids=() who=()
+trap 'kill ${pids[@]+"${pids[@]}"} 2>/dev/null; wait; exit 130' INT TERM
 for name in $(table | cut -d' ' -f1); do if [ -e "$to/kept-$name/.whole" ]; then from=$name; break; fi; done
 bad=0
 if [ -z "$from" ]; then
     rm -rf "$to/kept-${names[0]}"
-    build 0 || exit 1
+    build 0 &
+    pids=($!)
+    wait "$!" || exit 1
+    pids=()
     from=${names[0]} first=0 good=("${names[0]}")
     touch "$to/kept-$from/.whole"
 fi
 # Up to 1.2 GB each. Too many at once, and the kernel ends one of them.
 most=$("$trim" --at-once)
-pids=() who=()
-trap 'kill ${pids[@]+"${pids[@]}"} 2>/dev/null; exit 130' INT TERM
 for i in "${!names[@]}"; do
     [ "$i" != "$first" ] || continue
     kept=$to/kept-${names[$i]}

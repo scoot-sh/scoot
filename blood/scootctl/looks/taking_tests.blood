@@ -422,3 +422,62 @@ test "of a session's log only the end is read, however long it is" {
         }?
     }
 }
+
+@target(os: "linux")
+test "whoever watches ends git and removes the room when we go, but no group that git left" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("watch") { dir =>
+        for left in [false, true] {
+            let room = "${dir}/room"
+            std.sys.Fs.make_dir_all("${room}/half")?
+            // It leads its own group, as git does, and has a helper.
+            let git = scootkit.proc.start(["sh", "-c", "sleep 20 & echo $$! > \"$$0\"; exec sleep 20", "${dir}/helper"], [], false)?
+            let helper = ""
+            while helper == "" { helper = std.text.trim(std.sys.Fs.read_text("${dir}/helper") ?? "") }
+            std.sys.Fs.write("${dir}/helper", b"")?
+            let w = Sentry.over(room, SENTRY)?
+            w.tell(git.pid.to_u32())
+            if left { w.tell(0) }
+            let before = std.sys.Fs.exists(room) ?? false
+            let status: [u8; 4] = [0; 4]
+            let ended: i32 = 0
+            if !left {
+                w.shell.close_stdin()
+                let fds = std.os.poll_batch(git.ended, 1)
+                let over = (std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 20_000) ?? 0) == 1
+                // As long as something is left of it, it could still write there.
+                std.sys.Clock.sleep(std.time.millis(200))
+                before = before && over && (std.sys.Fs.exists(room) ?? false)
+                ended = scootkit.sys.Sys.waitpid(git.pid, mut status, 0) ?? -1
+            }
+            w.end()
+            assert before && !std.sys.Fs.exists(room)?
+            // WNOHANG: it is to be there still.
+            if left { ended = scootkit.sys.Sys.waitpid(git.pid, mut status, 1)? }
+            // One that has ended has no words of its own any more, whoever is to bury it.
+            let helps = !(std.sys.Fs.read("/proc/${helper}/cmdline") ?? Vec<u8>.new()).is_empty()
+            if helps { let _ = scootkit.sys.Sys.kill(std.num.parse_i64(helper)?.to_i32(), 9) ?? 0 }
+            assert helps == left
+            if left {
+                let _ = scootkit.sys.Sys.kill(git.pid, 9)?
+                let _ = scootkit.sys.Sys.waitpid(git.pid, mut status, 0)?
+            }
+            assert ended == (if left { 0 } else { git.pid }) && status[0] == 9
+        }
+    }? }
+}
+
+test "whoever watches knows of git from its start to its end" {
+    provide { std.sys.Host, Setting } { std.r#test.with_temp_dir("watch") { dir =>
+        for (does, seconds) in [("true", 20u64), ("exec sleep 20", 0)] {
+            std.sys.Fs.write("${dir}/git", std.bytes.of_str("#!/bin/sh\necho $$$$ > pid\n${does}\n"))?
+            let _ = Setting.chmod(cname("${dir}/git"), 0o755)?
+            // It writes down what it hears.
+            let g = Git { bin: "${dir}/git", room: dir.clone(), env: ["PATH=${std.sys.Env.var("PATH") ?? ""}"], watch: Sentry.over("${dir}/heard", "cat > \"$$1\"")? }
+            let _ = try g.run(["x"], seconds, 4096)
+            g.watch.end()
+            let heard = std.sys.Fs.read_text("${dir}/heard")?.split("\n")
+            assert heard.len() == 3 && (std.num.parse_i64(heard[0]) ?? 0) > 1 && heard[1] == "0" && heard[2] == ""
+            if seconds > 0 { assert std.sys.Fs.read_text("${dir}/pid")? == "${heard[0]}\n" }
+        }
+    }? }
+}

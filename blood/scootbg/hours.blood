@@ -78,10 +78,40 @@ pub fn Section.file_at(s: Section, path: str, size: Size) -> Option<str> {
     if i == 0 { .None } else { .Some(file_for(path, s.aspects[i])) }
 }
 
+/// Whether one of its pictures has an hour.
+priv fn Section.is_timed(s: Section) -> bool { s.variants.any({ v => v.hour is .Some(_) }) }
+
+/// Before the daemon does anything for `s`: has the zone, unless that takes long. Else each
+/// start would begin with the picture of UTC's hour. One that runs already does it by `knows_hour`.
+pub fn Daemon.await_zone(mut b: Daemon, s: Section) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if !s.is_timed() { return }
+    if b.home.len() == 0 { b.home.push(zone.Zone.here()) }
+    b.home[0].ask()
+    let _ = b.home[0].wait(FAR_MS)
+    b.zoned = true
+}
+
+/// Whether `s` can be shown by the hour already. If not, the zone was asked for, and what is
+/// `late` is done once that is heard.
+pub fn Daemon.knows_hour(mut b: Daemon, s: Section) -> bool needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if b.zoned || !s.is_timed() { return true }
+    if b.home.len() == 0 { b.home.push(zone.Zone.here()) }
+    b.home[0].ask()
+    b.zoned = b.home[0].heard() || b.home[0].by.fd() < 0
+    b.zoned
+}
+
+/// The zone was heard, or takes too long: what waited for it is done, in the order it came.
+pub fn Daemon.zone_came(mut b: Daemon) needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    b.zoned = true
+    for l in std.mem.take(mut b.late) { if b.serve(l.conn, l.ask) is .Some(reply) { b.tell(l.conn, reply) } }
+    b.show_chosen()
+}
+
 /// Which picture the section shows now. Sets the clock for when that changes.
 pub fn Daemon.chosen(mut b: Daemon) -> Option<str> needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let .Some(s) = b.section.clone() else { return .None }
-    let timed = s.variants.any({ v => v.hour is .Some(_) })
+    let timed = s.is_timed()
     if !timed && b.clock >= 0 {
         std.os.close_quiet(std.os.from_raw(b.clock))
         b.clock = -1
@@ -90,7 +120,12 @@ pub fn Daemon.chosen(mut b: Daemon) -> Option<str> needs { std.sys.Fs, std.sys.C
     let hour: Option<Hour> = .None
     if timed {
         let now = std.sys.Clock.wall().ns / 1_000_000_000
-        let (is, next) = hour_at(s.hours, now, { t => std.sys.Clock.zone_offset(std.time.Timestamp { ns: t * 1_000_000_000 }) ?? 0 })
+        // Asked for each time, a few times a day: the person may be in another zone by now. When
+        // they are, this is looked at again once that is heard.
+        if b.home.len() == 0 { b.home.push(zone.Zone.here()) }
+        b.home[0].ask()
+        let _ = b.home[0].heard()
+        let (is, next) = hour_at(s.hours, now, { t => b.home[0].at(t).offset_secs.to_i64() })
         hour = .Some(is)
         try {
             if b.clock < 0 { b.clock = std.os.into_raw(scootkit.sys.timer()?) }

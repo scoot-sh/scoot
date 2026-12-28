@@ -142,6 +142,11 @@ priv fn hear(fd: i32, count: u64, ms: u64) -> Heard needs { std.sys.Clock, std.o
 pub fn helped(args: [str]) -> Option<u8> needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     if args.len() == 0 { return .None }
     if args[0] == WATCH { return .Some(watch(args[1..], 1)) }
+    if args[0] == scootkit.tell.WORD {
+        // As below; what it opens there instead nobody writes to.
+        std.os.close_quiet(std.os.from_raw(2))
+        return .Some(scootkit.tell.tell(args[1..]))
+    }
     if args[0] != READ || args.len() == 1 { return if args[0] == READ { .Some(0) } else { .None } }
     // It may never end, and whoever reads what the program says waits for the last who can.
     std.os.close_quiet(std.os.from_raw(2))

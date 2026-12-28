@@ -19,6 +19,9 @@ on the machine moves less. A step is WHAT-AFTER, each for "rust" and then "blood
   shared    after an edit in the fade that the compositor shares with the bar and the wallpaper (scoot-rt, scootkit)
   apps      after an edit in the motion that only the shell apps share (scootui)
 
+A step with -cold behind it, as "fast-leaf-cold", first takes what that side reads out of the memory, as after a
+night: its sources, what it keeps, and its compiler and linker with all they need. Such a row has a name of its own.
+
 An edit is code that cannot be left out, another one each time. "nothing" comes first. After
 LIMIT seconds (185) it ends with 75: given again it goes on, and the parts are added up. A part of Rust that
 takes longer than that alone, as its compositor for release does, never ends: raise LIMIT. What was
@@ -100,18 +103,37 @@ def commands(who, what):
         return [(["cargo", "build"] + profile + [x for p in RUST_PROGRAMS for x in ("-p", p)], RUST, env)]
     if what in ("tests", "suite"): return [([BLOOD + "/scripts/blood-test", "--timeout", "60"], BLOOD, blood_env(what))]
     return [([BLOOD + "/scripts/blood-build"] + (["--quick"] if what == "fast" else []), BLOOD, blood_env(what))]
+def cold(who, what):
+    """The kernel forgets the files of one side. What is not written yet is written first, or it would stay."""
+    names = ("blood",) if who == "blood" else ("rustc", "cargo", "cc", "ld", "clang", "mold")
+    tools = {"/".join(os.path.realpath(p).split("/")[:4]) for p in map(shutil.which, names) if p and os.path.realpath(p).startswith("/nix/store/")}
+    if not tools: sys.exit("cold: only a compiler in Nix's store can be told apart from the rest of the machine")
+    needs = subprocess.run(["nix-store", "-qR", *sorted(tools)], capture_output=True, text=True, check=True).stdout.split()
+    for top in [store(what), BLOOD + "/blood"] if who == "blood" else [TARGET, RUST + "/crates"]: needs.append(top)
+    for top in needs:
+        for at, _, names in os.walk(top) if os.path.isdir(top) else [(os.path.dirname(top), [], [os.path.basename(top)])]:
+            for name in names:
+                try: f = os.open(os.path.join(at, name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                except OSError: continue
+                try:
+                    if not at.startswith("/nix/store/"): os.fsync(f)
+                    os.posix_fadvise(f, 0, 0, os.POSIX_FADV_DONTNEED)
+                except OSError: pass
+                finally: os.close(f)
 def used(): u = resource.getrusage(resource.RUSAGE_CHILDREN); return u.ru_utime + u.ru_stime
-def step(who, what, after):
+def step(who, what, after, first=None):
+    if first not in (None, "cold"): sys.exit("a step is WHAT-AFTER or WHAT-AFTER-cold")
     whole = (TARGET + "-desk" if who == "rust" else store(what) + "/desk") + "/.whole"
     # The first builds all, whatever was edited.
     if what in ("desk", "bar") and not os.path.exists(whole): change(who, what, after); after = "first"
-    name = "%s %s-%s" % (who, what, after); half = SAVE + ".half"; began = time.time()
+    name = "%s %s-%s" % (who, what, after) + ("-cold" if first else ""); half = SAVE + ".half"; began = time.time()
     wall, cpu, parts, left = 0, 0, 0, None
     if os.path.exists(half):
         was_name, wall, cpu, parts, left = json.load(open(half)); os.remove(half)
         if was_name != name: sys.exit("%s was only half done: go on with that, or delete %s" % (was_name, half))
     elif after == "nothing": shutil.rmtree(TARGET if who == "rust" else store(what), ignore_errors=True)
     if after != "first" and left is None: change(who, what, after)
+    if first and left is None: cold(who, what)
     todo = commands(who, what)
     if left is not None: todo = [c for c in todo if c[0] in left]
     while todo:
