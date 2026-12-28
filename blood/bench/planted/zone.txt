@@ -67,6 +67,18 @@ if t.whole { return }
 ====
 >>>>
 
+<<<< scootbar/modules.blood  # the bar looks at the zone no sooner than a minute after the last look
+            if now != m.zoned { m.ask_zone(now) }
+====
+            if now > m.zoned + 1 { m.ask_zone(now) }
+>>>>
+
+<<<< scootbar/modules.blood  # the bar looks at the zone each second
+            if now != m.zoned { m.ask_zone(now) }
+====
+            m.ask_zone(now)
+>>>>
+
 <<<< scootbar/modules.blood  # nobody hears the zone of the bar
     waits.on(m.home.by.fd(), read, .Module(.Zone))
 ====
