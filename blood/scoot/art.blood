@@ -28,6 +28,10 @@ pub struct Image {
     pub w: i64
     pub h: i64
     pub pixels: Vec<u8> = []
+    /// How many bytes `pixels` has room for, and the most that were needed of them
+    /// since `trim` was last here.
+    priv room: u64 = 0
+    priv most: u64 = 0
     priv used: u64 = 0
 }
 
@@ -37,16 +41,25 @@ pub struct Art {
     priv lines: Vec<str> = []
     priv frame: u64 = 0
     priv last: u64 = 0
+    /// Whose room is looked after next.
+    priv next: u64 = 0
 }
 
 /// More are kept only while one frame needs them.
 const KEPT: u64 = 48
 const MASKS: u64 = 8
+/// Room for fewer bytes than this is not worth giving back.
+const LITTLE: u64 = 4096
 
 pub fn Art.new() -> Art { Art {} }
 
-/// A frame begins: from here on nothing it uses is given up.
-pub fn Art.begin(mut a: Art) { a.frame += 1 }
+/// A frame begins: from here on nothing it uses is given up. It looks after the room of
+/// one picture, the next one each time.
+pub fn Art.begin(mut a: Art) {
+    a.frame += 1
+    if a.next >= a.images.len() { a.next = 0 }
+    if a.next < a.images.len() { a.images[a.next].trim(); a.next += 1 }
+}
 
 pub fn Art.find(a: Art, id: u64) -> Option<u64> { a.images.find_index({ i => i.id == id }) }
 
@@ -92,10 +105,35 @@ pub fn Art.image(mut a: Art, s: Sketch, flip: u32, color: u32) -> u64 {
     a.images[at].w = w
     a.images[at].h = h
     a.images[at].used = frame
-    a.images[at].pixels.clear()
+    a.images[at].make_room(bytes)
     a.images[at].pixels.resize_u8(bytes, 0)
     a.paint(at, s, flip, color, w, h)
     at
+}
+
+/// Empties it for a picture of so many bytes, in the memory it has unless that is too
+/// little.
+fn Image.make_room(mut i: Image, bytes: u64) {
+    i.pixels.clear()
+    i.most = std.num.max(i.most, bytes)
+    if bytes <= i.room { return }
+    i.room = std.num.max(bytes, i.room * 2)
+    // The old memory goes first.
+    i.pixels = []
+    i.pixels = Vec.with_capacity_u8(i.room)
+}
+
+/// Gives back what is more than twice the most that was needed since it was last
+/// asked. Not as soon as a picture is small: while colors fade, or two outputs need more
+/// than are kept, large and small ones take turns in one place in each frame.
+fn Image.trim(mut i: Image) {
+    if i.room > LITTLE && i.room / 2 > i.most {
+        let fit = Vec.with_capacity_u8(i.most)
+        fit.push_bytes(i.pixels)
+        i.pixels = fit
+        i.room = i.most
+    }
+    i.most = i.pixels.len()
 }
 
 /// A sheet of words as a picture.
