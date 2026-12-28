@@ -156,9 +156,9 @@
 >>>>
 
 <<<< scootbg/daemon.blood  # Daemon.is_waiting
-pub fn Daemon.is_waiting(b: Daemon, conn: u64) -> bool { b.trials.any({ t => t.conn == conn }) || b.waiters.any({ w => w.conn == conn }) || b.listings
+pub fn Daemon.is_waiting(b: Daemon, conn: u64) -> bool { b.trials.any({ t => t.conn == conn }) || b.late.any({ l => l.conn == conn }) || b.waiters.any({ w => w.conn == conn }) || b.listings
 ====
-pub fn Daemon.is_waiting(b: Daemon, conn: u64) -> bool { b.trials.any({ t => t.conn != conn }) || b.waiters.any({ w => w.conn == conn }) || b.listings
+pub fn Daemon.is_waiting(b: Daemon, conn: u64) -> bool { b.trials.any({ t => t.conn != conn }) || b.late.any({ l => l.conn == conn }) || b.waiters.any({ w => w.conn == conn }) || b.listings
 >>>>
 
 <<<< scootbg/daemon.blood  # Daemon.output_event

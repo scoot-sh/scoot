@@ -91,3 +91,45 @@ test "which hour it is goes by the zone of now, not of when the daemon began" {
         }
     }? }
 }
+
+test "a section with hours shows no picture before the zone is heard, and what is asked after it comes after it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TZ", ":${dir}/zone")?) } {
+            for name in ["base", "dawn", "day", "dusk", "night"] { std.sys.Fs.write("${dir}/${name}", b"x")? }
+            let timed = "{\"image\":\"${dir}/base\",\"variant\":{\"a\":{\"image\":\"${dir}/dawn\",\"time\":\"dawn\"},\"b\":{\"image\":\"${dir}/day\",\"time\":\"day\"},\"c\":{\"image\":\"${dir}/dusk\",\"time\":\"dusk\"},\"d\":{\"image\":\"${dir}/night\",\"time\":\"night\"}}}"
+            scootui.pretend.set_zone("${dir}/zone", 43_200)?
+            let (is, _) = hour_at(USUAL, std.sys.Clock.wall().ns / 1_000_000_000, { _ => 43_200 })
+            let right = "${dir}/${match is { .Dawn => "dawn", .Day => "day", .Dusk => "dusk", .Night => "night" }}"
+            // The zone is told, or its disk does not answer and the hour is UTC's in the end.
+            for told in [true, false] {
+                let b = red(dir)?
+                defer b.server.release()
+                b.home = [zone.Zone.here()]
+                b.home[0].by.asks = scootui.pretend.late_reader()
+                let apply = std.bytes.of_str("{\"protocol\":1,\"type\":\"apply-config\",\"profile\":\"none\",\"config\":${timed}}")
+                assert b.answer(7, apply) is .None && b.is_waiting(7)
+                assert b.answer(8, b"{\"protocol\":1,\"type\":\"set\",\"color\":\"#c80000\"}") is .None && b.is_waiting(8)
+                // Nothing is wished for yet, and nobody else waits.
+                assert b.choices.wishes.len() == 0 && b.section is .None && b.trials.len() == 0
+                assert b.answer(9, b"{\"protocol\":1,\"type\":\"query\"}") is .Some(_)
+                assert b.late_by <= std.sys.Clock.now() + FAR_MS * 1_000_000
+                if told {
+                    std.sys.Fs.write("${dir}/zone.go", b"")?
+                    assert b.home[0].wait(20_000)
+                    let first = b.late.remove(1)?
+                    b.zone_came()
+                    assert b.choices.wishes.len() == 1 && b.choices.wishes[0].show.clone() is .Some(.Picture { picture }) && picture.path == right
+                    assert b.serve(first.conn, first.ask) is .None
+                    std.sys.Fs.remove("${dir}/zone.go")?
+                } else {
+                    b.zone_came()
+                    assert b.zoned && b.late.len() == 0 && b.section is .Some(_)
+                }
+                // What was asked last is what shows.
+                assert b.choices.wishes.len() == 1 && b.choices.wishes[0].show.clone() is .Some(.Plain { color }) && color == RED
+                assert b.answer(7, apply) is .None && b.late.len() == 0
+                for z in mut b.home { z.close() }
+            }
+        }
+    }? }
+}
