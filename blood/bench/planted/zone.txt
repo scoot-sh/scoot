@@ -231,3 +231,25 @@ Zone.heard()
 ====
             if now > m.zoned { m.ask_zone(now) }
 >>>>
+
+<<<< scootui/draw/clock.blood  # a clock that is set while it is read stands still
+        if after >= shown.1 - 60 && after < shown.1 { break }
+====
+        if after < shown.1 { break }
+>>>>
+
+<<<< scootui/draw/clock.blood  # a clock never still is read for ever
+    for _ in 0..4 {
+        scootkit.sys.arm
+====
+    loop {
+        scootkit.sys.arm
+>>>>
+
+<<<< scootui/draw/clock.blood  # the next minute may be now
+ + 60)
+}
+====
+ + (if (seconds + offset).rem_floor(60) == 0 { 0 } else { 60 }))
+}
+>>>>

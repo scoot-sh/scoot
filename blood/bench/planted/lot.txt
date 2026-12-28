@@ -1703,8 +1703,9 @@ pub fn Checker.start(mut c: Checker) -> str needs { std.sys.Env, std.os.Libc, sc
 >>>>
 
 <<<< scootlock/lock.blood  # Locker.tick
-    scootkit.sys.arm(l.clock_timer, next) ?? ()
+Local.watch(l.clock_timer, {
 ====
+Local.watch(-1, {
 >>>>
 
 <<<< scootlock/lock.blood  # Locker.heed

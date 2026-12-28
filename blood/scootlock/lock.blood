@@ -203,8 +203,7 @@ fn Locker.tick(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, st
 /// the clock is set.
 priv fn Locker.read_clock(mut l: Locker) needs { std.sys.Clock, scootkit.sys.Sys } {
     l.clock_by = .None
-    let (local, next) = scootui.draw.clock.Local.read({ t => l.home.at(t).offset_secs.to_i64() })
-    scootkit.sys.arm(l.clock_timer, next) ?? ()
+    let local = scootui.draw.clock.Local.watch(l.clock_timer, { t => l.home.at(t).offset_secs.to_i64() })
     l.strike(local)
 }
 
