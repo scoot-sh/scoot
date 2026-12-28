@@ -1,4 +1,4 @@
-// The picker's behavior, the twin of crates/scootlaunch/src/looks/
+// The picker's behavior, the twin of blood/scootlaunch/looks/
 // (model.rs, keys.rs, preview.rs): shared by the keyboard (keyboard.ts),
 // the agent bridge (agent.ts) and the mock's own clicks. The layout only
 // draws `state.picker`.

@@ -1,6 +1,6 @@
-// The look.toml value grammar, ported from crates/scoot-look/src/grammar.rs.
-// Each predicate keeps the Rust function's name in camelCase and its exact
-// rule, so a value the lab accepts is one scoot-look accepts. The parity
+// The look.toml value grammar, ported from blood/scoot-look/rules.blood.
+// Each predicate keeps the rule's exact
+// reach, so a value the lab accepts is one scoot-look accepts. The parity
 // check (tests/parity.test.ts) runs both over the same fixtures in CI.
 
 /** grammar.rs MAX_FILE_BYTES: 64 KiB. */
@@ -11,7 +11,7 @@ export const MAX_URL_BYTES = 2048
 const encoder = new TextEncoder()
 export const utf8Len = (s: string): number => encoder.encode(s).length
 
-/** Rust `char::is_control`: Unicode general category Cc. */
+/** A control character: Unicode general category Cc. */
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/
 export const hasControl = (s: string): boolean => CONTROL.test(s)

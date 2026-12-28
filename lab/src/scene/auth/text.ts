@@ -1,7 +1,7 @@
 // One sanitizer for untrusted text on the lock screen and the greeter:
 // PAM's prompts and messages, GECOS names, session names. The twin of
-// crates/scootui/src/bound_text.rs (tests/auth-text.test.ts and its Rust
-// tests pin the same cases). Semantics match the greeter mock's first
+// blood/scootui/draw/bound.blood (tests/auth-text.test.ts and
+// bound_tests.blood pin the same cases). Semantics match the greeter mock's first
 // boundText (#1038), which this will replace
 // (https://linear.app/yackey-labs/issue/YAC-503):
 //
@@ -16,7 +16,7 @@
 //
 // The work is bounded however large the input: only its first
 // `budget · 8 + 64` UTF-8 bytes are read (budget: maxBytes, or maxChars·4
-// when smaller), counted as the Rust twin counts them.
+// when smaller), counted as the native twin counts them.
 
 export interface Bound {
   /** UTF-8 bytes, the ellipsis included. */
@@ -103,7 +103,7 @@ export function boundText(text: unknown, b: Bound): string {
   const mark = b.ellipsis !== false
   const budget = Math.min(maxBytes, maxChars === Infinity ? maxBytes : maxChars * 4)
   // Bounded work: never read more than a generous multiple of the budget,
-  // in UTF-8 bytes as the Rust twin counts it.
+  // in UTF-8 bytes as the native twin counts it.
   const { head, cut } = headBytes(text, budget * 8 + 64)
   const safe = head.replace(INVISIBLE, "").replace(LONE, "�")
   const clean = (s: string) => s.replace(CONTROLS, " ").replace(/\s+/gu, " ").trim()

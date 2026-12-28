@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// scootnotify's notification center (crates/scootnotify/src/center/): one
+// scootnotify's notification center (blood/scootnotify/panel.blood, panel_paint.blood): one
 // overlay panel that slides out from under the bar's edge (top or bottom),
 // right-aligned at the card stack's margin, opened from the bar's bell. It
 // holds the history ring grouped by app and carries the Wash card's

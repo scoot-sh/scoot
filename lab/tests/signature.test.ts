@@ -118,7 +118,7 @@ describe("column minimap", () => {
 
 describe("notification tether", () => {
   it("pins the same column plan as scootnotify's layout", () => {
-    // The one fixture both the Rust test and this one read.
+    // The one fixture both the native test and this one read.
     const f = JSON.parse(
       readFileSync(fileURLToPath(new URL("./fixtures/tether-plan.json", import.meta.url)), "utf8"),
     ) as {
@@ -157,7 +157,7 @@ describe("signature tokens", () => {
   })
 })
 
-describe("scootnotify's native card (twin of crates/scootnotify view/layout.rs, scoot-look app_color.rs)", () => {
+describe("scootnotify's native card (twin of blood/scootnotify/stack.blood, blood/scootkit/hue.blood)", () => {
   it("hashes app names as name_hash does", () => {
     expect(appHash("")).toBe(0xab3e7c0b)
     expect(appHash("  FireFox ")).toBe(appHash("firefox"))

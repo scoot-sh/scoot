@@ -1,8 +1,8 @@
 // The color each app carries across the desktop: the twin of
-// crates/scoot-look/src/app_color.rs (the one source of truth: the hue
-// table, the name hash and the per-look contrast search), wrapped for the
-// shell apps by crates/scootui/src/app_color.rs. tests/signature.test.ts
-// reads the Rust file to keep the table, steps and chroma equal, and pins
+// blood/scootkit/hue.blood (the one source of truth: the hue
+// table, the name hash and the per-look contrast search), the same for all
+// shell apps. tests/signature.test.ts
+// reads that file to keep the table, steps and chroma equal, and pins
 // the same hashes and accents as its tests.
 //
 // Drawn on: a notification's tile, halo, wash and first button; the

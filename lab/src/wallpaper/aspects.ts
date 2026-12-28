@@ -8,7 +8,7 @@
 // names the same list ("16:9,16:10,21:9,9:16"), and scootbg shows each
 // output the nearest.
 //
-// The rule is shared with scootbg (crates/scootbg/src/aspect.rs), and both
+// The rule is shared with scootbg (blood/scootbg/hours.blood), and both
 // test it against one file of cases (lab/tests/fixtures/wallpaper-aspects.json):
 // an output shows the listed aspect with the smallest max(r, a) / min(r, a)
 // of its ratio r and the aspect's a, compared exactly in integers; on a tie

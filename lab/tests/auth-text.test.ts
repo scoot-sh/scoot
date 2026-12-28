@@ -1,7 +1,7 @@
 // boundText, the one sanitizer for untrusted text on the lock screen and
 // the greeter (src/scene/auth/text.ts). The cases live in
-// tests/fixtures/bound-text.json, which crates/scootui/src/bound_text/
-// tests.rs reads too, so the twins cannot drift. Hostile characters are
+// tests/fixtures/bound-text.json, which blood/scootui/draw/
+// shared_tests.blood reads too, so the twins cannot drift. Hostile characters are
 // built from code points so this file holds none of them literally.
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"

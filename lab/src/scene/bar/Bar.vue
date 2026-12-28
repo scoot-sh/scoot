@@ -166,7 +166,7 @@ const ulineBottom = computed(() => {
 
 // --- column minimap (native: scootbar's `minimap` module) and agent chip ----
 const strip = useStrip(t)
-// scootbar's defaults (crates/scootbar/src/modules/minimap): a 56 px
+// scootbar's defaults (blood/scootbar/minimap.blood): a 56 px
 // capsule as tall as the workspaces pill, 3 px padding, 2 px between
 // blocks, blocks at least 3 px wide, an overflow dot plus its gap at a
 // clipped side, a 5 px outer radius, up to four stacked segments.

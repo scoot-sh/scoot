@@ -13,7 +13,7 @@
 // 14 % of the clock, weight 500. `inline` (outputs under 720 px): one line, "14:07 · Tue, Dec 1".
 //
 // The colon is two dots drawn by hand, as scootui's ClockPainter does
-// (crates/scootui/src/entry/clock.rs; no `case` or `calt` there): about
+// (blood/scootui/draw/text_clock.blood; no `case` or `calt` there): about
 // the stroke's width, centered on the cap height. Both draw Inter, Light
 // (300) on dark looks and Regular (400) on light ones, the time in the
 // variable Inter at its display optical size (the browser's automatic

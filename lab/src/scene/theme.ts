@@ -216,7 +216,7 @@ export function cornerShape(t: Theme, capsule = false): Record<string, string> {
 
 /**
  * The look's wallpaper file for the lab's output, as scootbg picks it
- * (wallpaper/aspects.ts, the rule shared with crates/scootbg/src/aspect.rs):
+ * (wallpaper/aspects.ts, the rule shared with blood/scootbg/hours.blood):
  * with `[wallpaper] aspects`, the file nearest the output's shape beside the
  * image; the image itself for its own shape, or when that file is missing
  * (shown with the look's fill mode, cover by default, as natively).

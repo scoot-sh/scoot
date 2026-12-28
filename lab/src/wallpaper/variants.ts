@@ -4,7 +4,7 @@
 // params by layer `id`, pins, role remaps, the `time` preset). A variant is
 // the base with its patch merged in, validated as a whole scene.
 //
-// The selection rule is shared with scootbg (crates/scootbg/src/variant.rs),
+// The selection rule is shared with scootbg (blood/scootbg/hours.blood),
 // and both test it against one file of cases
 // (lab/tests/fixtures/wallpaper-variants.json): a variant matches when every
 // condition in its `when` holds; each condition weighs scheme 1, time 2,

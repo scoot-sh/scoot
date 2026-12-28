@@ -483,8 +483,7 @@ describe("the avatar table natively", () => {
     const afterglow = ["#141615", "#f1efea"] as const
     for (const [user, fill] of [["alex", "#45cab1"], ["Ada", "#c89bea"], ["grace", "#55bef0"], ["noor", "#e791c2"], ["", "#c89bea"], ["x".repeat(300), "#f49286"]] as const) {
       expect(avatarColor(user, true, ...afterglow).fill, user).toBe(fill)
-      const [r, g, b] = [1, 3, 5].map((at) => `0x${fill.slice(at, at + 2)}`)
-      expect(tests, fill).toContain(`rgb(${r}, ${g}, ${b})`)
+      expect(tests, fill).toContain(`"${fill}"`)
     }
   })
   it("cuts the row name where the login screen's list of people does", async () => {

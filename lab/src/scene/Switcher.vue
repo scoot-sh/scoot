@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The window switcher, held open (Alt+Tab past its 130 ms show delay):
-// scootlaunch --switcher (crates/scootlaunch/src/switcher/paint.rs), with
+// scootlaunch --switcher (blood/scootlaunch/switcher.blood), with
 // the geometry of switcher/model.rs (tokens/switcher.ts is the twin).
 // Centered on the output; the launcher's panel chrome (fill, 2 px `focus`
 // border, radius, shadow); one 136x136 card per window, most recent first,

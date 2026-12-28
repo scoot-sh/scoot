@@ -5,7 +5,7 @@
 // timing: the spinner appears 300 ms after Enter and, once shown, stays
 // 400 ms; keys typed while checking are held and land after the answer,
 // under the failure, so its shake and message still show. scootui's
-// Attempt (crates/scootui/src/entry/attempt.rs) is the native timing.
+// Attempt (blood/scootui/draw/field.blood) is the native timing.
 
 import { BUSY_DELAY_MS, BUSY_MIN_MS } from "../../tokens/auth"
 import type { AuthKitState } from "./kit"

@@ -1,6 +1,6 @@
 // The lock screen's and greeter's tokens (the auth kit, src/scene/auth/):
-// the twin of crates/scootui/src/surface/auth.rs. tests/auth.test.ts reads
-// the Rust file to keep the numbers equal. Sizes in logical px, alphas out
+// the twin of blood/scootui/draw/shape.blood and its neighbors. tests/auth.test.ts reads
+// its files to keep the numbers equal. Sizes in logical px, alphas out
 // of 255, durations in ms. Source:
 // https://linear.app/yackey-labs/document/lock-screen-and-greeter-ux-brief-for-the-scootui-input-components-d8bf3b337bdf.
 
@@ -69,11 +69,11 @@ export const AVATAR_SMALL = 40
 export const INITIALS_PCT = 40
 export const USER_ROW = 56
 export const USER_ROWS_SHOWN = 5
-/** The widest the user picker's row name draws before it ends in "…": the field less the avatar, the chevron, three 12 px gaps and the row's 4 px pads (USER_NAME_MAX in crates/scootui/src/surface/auth.rs). */
+/** The widest the user picker's row name draws before it ends in "…": the field less the avatar, the chevron, three 12 px gaps and the row's 4 px pads (USER_NAME_MAX in blood/scootui/draw/shape.blood). */
 export const USER_NAME_MAX = FIELD_WIDTH - (AVATAR_SMALL + 16 + 3 * 12 + 2 * 4 + 4)
 export const LIST_FADE = 24
 export const POWER_INSET = 24
-/** The widest the power row's refusal line runs before it wraps, right-aligned under the row: room for the longest of the screen's own refusals on one line (the login screen's crates/scootgreet/src/screen/power/row.rs draws it). */
+/** The widest the power row's refusal line runs before it wraps, right-aligned under the row: room for the longest of the screen's own refusals on one line (the login screen's blood/scoot-greet/corner.blood draws it). */
 export const POWER_REFUSED_WIDTH = 400
 
 /** The focus ring: width and offset, the background halo, the field's bloom. */

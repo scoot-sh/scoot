@@ -1,4 +1,4 @@
-// The `--from-image` port against the Rust: given the same pixel maps, the
+// The `--from-image` port against scoot-look: given the same pixel maps, the
 // lab's generator must produce what `scoot-look from-pixels` printed into
 // tests/fixtures/from-image/ (scripts/from-image-fixtures.mjs writes them;
 // tests/parity.test.ts re-runs the binary in CI so they cannot go stale).
@@ -68,7 +68,7 @@ describe("the port matches scoot-look from-pixels", () => {
 })
 
 describe("the pieces", () => {
-  it("quantizes to integer OKLab as the Rust does", () => {
+  it("quantizes to integer OKLab as scoot-look does", () => {
     expect(quantize(255, 255, 255)).toEqual([10000, 0, 0])
     expect(quantize(0, 0, 0)).toEqual([0, 0, 0])
     expect(quantize(255, 0, 0)).toEqual([6280, 2249, 1258])
@@ -78,7 +78,7 @@ describe("the pieces", () => {
     for (const hex of ["#000000", "#ffffff", "#2b3648", "#ffa45c", "#00ff00", "#123456"]) expect(toHex(lchFromHex(hex))[0]).toBe(hex)
   })
 
-  it("parses exactly the P6 subset the Rust parses", () => {
+  it("parses exactly the P6 subset scoot-look parses", () => {
     const enc = (s: string) => new TextEncoder().encode(s)
     expect(parsePpm(new Uint8Array([...enc("P6\n2 1\n255\n"), 1, 2, 3, 4, 5, 6])).width).toBe(2)
     for (const bad of ["P5\n1 1\n255\n\0", "", "P6\n# c\n1 1\n255\n\0\0\0", "P6\n1 1\n65535\n\0\0\0\0\0\0", "P6\n2 1\n255\n\0\0\0", "P6\n0 1\n255\n", "P6\n257 1\n255\n", "P6\n99999999999 1\n255\n", "P6\n1 1\n255"])

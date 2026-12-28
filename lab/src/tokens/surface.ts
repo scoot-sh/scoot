@@ -1,7 +1,7 @@
 // The surface language every floating surface shares (bar popups, the
 // notification cards and center, the launcher, later the pickers and
-// toasts): the twin of crates/scootui/src/surface.rs. tests/surface.test.ts
-// reads the Rust file to keep the numbers equal.
+// toasts): the twin of blood/scootui/draw/measure.blood. tests/surface.test.ts
+// reads that file to keep the numbers equal.
 
 import { mix as mix255 } from "./color"
 

@@ -1,5 +1,5 @@
 // The look picker (`scootlaunch --looks`, Super+Shift+P): the twin of
-// crates/scootlaunch/src/looks/model.rs. What it lists, how the keyboard
+// blood/scootlaunch/looks/model.blood. What it lists, how the keyboard
 // moves through it, and what an agent reads back.
 //
 // The model:

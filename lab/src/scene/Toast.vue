@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// scoot's own brief confirmation (crates/scootnotify/src/toast.rs): one
+// scoot's own brief confirmation (blood/scootnotify/toast.blood): one
 // line on a corner, the same Wash fill, ring, radius and shadow as a
 // notification card, but no tile, no header, no meta, no buttons and no
 // history. The source colors a dot and a faint wash; a value toast adds a

@@ -9,7 +9,7 @@ const bar = { edge: "top" as const, exclusive: 28 }
 
 describe("default layouts", () => {
   it("are scoot-core's defaults: gap 12, new columns at 1/2", () => {
-    // crates/scoot-core/src/config.rs Config::default.
+    // blood/scoot-core/types.blood.
     expect(defaultDesktop().layout).toEqual({ gap: 12, columnWidths: [1 / 3, 1 / 2, 2 / 3], defaultColumn: 1 })
   })
   it("lays one and two default columns from the left edge, full height, under the bar", () => {

@@ -59,7 +59,7 @@ describe("the login screen that ships", () => {
     const power = greet("controls.blood")
     expect(power).toContain('.Suspend => "Suspend now?"')
     // The one place a button's press goes: it opens the question.
-    expect(power.match(/c\.open = \.Confirm \{/g)).toHaveLength(1)
+    expect(power.match(/c\.open = \.Confirm \{ power: p, sure: false, /g)).toHaveLength(1)
   })
 
   it("puts the power row's focus label over its button, in both, so the screen's edge and the refusal line never cover it", () => {

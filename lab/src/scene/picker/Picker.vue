@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The look picker (`scootlaunch --looks`, Super+Shift+P): the twin of
-// crates/scootlaunch/src/looks/. A pane hanging from the top of the usable
+// blood/scootlaunch/looks/. A pane hanging from the top of the usable
 // area, the desktop's gap in from each edge, over the frosted backdrop; a
 // column per look, its wallpapers under it; the focus previewed live on the
 // desktop behind. Opened with Alt+Shift+P in the lab, or lab.setPicker.
