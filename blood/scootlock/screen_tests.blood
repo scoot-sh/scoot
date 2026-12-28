@@ -613,8 +613,16 @@ test "a zone on a disk that does not answer keeps neither the clock nor the pass
             provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?.set("TZ", ":${dir}/zone")?.set("LC_ALL", "C")?), std.sys.Clock.Test } {
                 let r = locked(1)?
                 r.l.home.by.asks = scootui.pretend.late_reader()
+                r.l.clock = scootui.draw.clock.Clock.new()
                 let reach = scootkit.reach.new()
                 r.l.dress(scootui.test_fonts.dejavu(), "ada", mut reach)
+                for v in mut r.l.views { v.on.owes.clock = true }
+                // No clock before the zone, and UTC's in the end.
+                r.go(400)?
+                assert r.l.clock.time.len() == 0
+                let without = r.on("one")
+                r.go(120)?
+                assert r.l.clock.time.len() > 0 && r.l.clock_by is .None && r.on("one") != without
                 // By the clock of this test the next minute is long gone: it would go off at once.
                 std.os.close_quiet(std.os.from_raw(r.l.clock_timer))
                 r.l.clock_timer = -1

@@ -35,8 +35,10 @@ priv fn play(door: i32, how: Host, ended: std.sync.Atomic<bool>) -> Seen needs {
         let .Some(n) = c.face("lock one") else { continue }
         if c.faces[n].pictures == 0 { continue }
         let picture = c.whole(n).picture
-        // White letters: the clock's, in the upper half.
+        // White letters: the clock's, in the upper half. It comes once the zone is heard.
+        seen.bright = 0
         for i in 0..picture.len() / 8 { if picture[i * 4] > 200 && picture[i * 4 + 1] > 200 && picture[i * 4 + 2] > 200 { seen.bright += 1 } }
+        if seen.bright <= 100 { continue }
         c.focus_on(c.faces[n].id)
         c.key(16)
         c.key(28)

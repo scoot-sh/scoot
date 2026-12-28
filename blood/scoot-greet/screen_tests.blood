@@ -874,4 +874,34 @@ test "a zone on a disk that does not answer does not keep the login screen, and 
     }
 }
 
-
+test "the login screen shows no clock until the zone is heard, and UTC's if that takes long" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            scootui.pretend.set_zone("${dir}/zone", 19_800)?
+            provide { std.sys.Env.Overlay(house(dir, "", "")?.set("TZ", ":${dir}/zone")?.set("LC_ALL", "C")?), std.sys.Clock.Test } {
+                for told in [false, true] {
+                    let r = up(dir)?
+                    let here: i64 = scootui.pretend.minutes(r.g.clock.time)
+                    r.g.home.close()
+                    r.g.home = zone.Zone.here()
+                    r.g.home.by.asks = scootui.pretend.late_reader()
+                    r.g.clock = scootui.draw.clock.Clock.new()
+                    r.g.furnish()
+                    r.go(400)
+                    assert r.g.clock.time.len() == 0
+                    if told {
+                        std.sys.Fs.write("${dir}/zone.go", b"") ?? ()
+                        let fds = std.os.poll_batch(r.g.home.by.fd(), 1)
+                        while r.g.home.by.fd() >= 0 {
+                            let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 20_000) ?? 0
+                            r.go(1)
+                        }
+                    } else { r.go(120) }
+                    // Of the time of this test, so no minute is lost on the way.
+                    assert r.g.clock_by is .None && scootui.pretend.minutes(r.g.clock.time) == (here - if told { 0 } else { 330 }).rem_floor(1440)
+                    r.close()
+                }
+            }
+        }?
+    }
+}
