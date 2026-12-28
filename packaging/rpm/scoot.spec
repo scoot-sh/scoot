@@ -23,7 +23,7 @@
 # same name (see .github/workflows/rpm.yml).
 
 Name:           scoot
-Version:        0.9.1
+Version:        0.10.0
 Release:        1%{?dist}
 # No -debuginfo/-debugsource subpackages: the vendored crate sources
 # carry their upstream modes (executable .rs files, a `#!` attribute
@@ -137,8 +137,8 @@ cd source
 %doc source/config.toml.example
 
 %changelog
-* Mon Dec 28 2026 scoot-sh <packages@scoot.sh> - 0.9.1-1
-- Built from the v0.9.1 release tag.
+* Mon Dec 28 2026 scoot-sh <packages@scoot.sh> - 0.10.0-1
+- Built from the v0.10.0 release tag.
 
 * Mon Dec 21 2026 scoot-sh <packages@scoot.sh> - 0.9.0-1
 - Built from the v0.9.0 release tag.

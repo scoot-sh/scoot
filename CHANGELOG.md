@@ -17,7 +17,7 @@ release, entries were dated.
 
 ## Unreleased
 
-## [0.9.1](https://github.com/scoot-sh/scoot/compare/v0.9.0...v0.9.1) - 2026-12-28
+## [0.10.0](https://github.com/scoot-sh/scoot/compare/v0.9.0...v0.10.0) - 2026-12-28
 
 ### ci,nix,docs
 
