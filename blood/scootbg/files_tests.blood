@@ -163,5 +163,10 @@ test "a picture there is no room for is refused in words, and is taken where the
         let said = try { check_picture(path, .None)?; "" } catch { Refused { why } => why.clone() }
         let _ = scootkit.sys.Sys.setrlimit(9, had)?
         assert said.starts_with("${dir}/a.jpg: out of memory: cannot allocate ") && said.ends_with(" bytes for its pixels")
+        // Nor is it called no picture where the file itself is too much.
+        let _ = scootkit.sys.Sys.setrlimit(9, [0, 16, 0, 0, 0, 0, 0, 0, had[8], had[9], had[10], had[11], had[12], had[13], had[14], had[15]])?
+        let said = try { check_picture(path, .None)?; "" } catch { Refused { why } => why.clone() }
+        let _ = scootkit.sys.Sys.setrlimit(9, had)?
+        assert said == "${dir}/a.jpg: out of memory: cannot allocate ${std.sys.Fs.read("${dir}/a.jpg")?.len()} bytes to read it"
     }? }
 }
