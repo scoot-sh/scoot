@@ -8,7 +8,7 @@
 # By hand, once this file is on the default branch (GitHub refuses it before):
 #   gh workflow run blood-speed.yml --ref BRANCH -f groups="1 build-bar" -f rounds=60
 # Or push to a branch speed/**: it plays all, unless the last commit's message has a line such as
-#   speed: groups=first,build-bar rounds=2
+#   speed: groups=first,build-bar rounds=2 rust=COMMIT blood=COMMIT
 #
 # No timed step has a cache of GitHub's or kache; what Rust and Blood keep between two builds is
 # in folders that the job makes itself.
@@ -77,6 +77,8 @@ jobs:
               case "$word" in
                 groups=*) groups=${word#groups=} ;;
                 rounds=*) rounds=${word#rounds=} ;;
+                rust=*) RUST_REF=${word#rust=} ;;
+                blood=*) BLOOD_REF=${word#blood=} ;;
                 *) echo "::error::no such word in the commit's message: $word"; exit 1 ;;
               esac
             done
