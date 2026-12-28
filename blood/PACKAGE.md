@@ -148,7 +148,12 @@ start runs last, ending where a window of 64 KB ends (`bench/package/order_list.
   files have. A renamed one gives its place to the function that took it over (the same name with other types, or the same
   name in another type of its module). A new one is laid beside the listed ones of its module. A function that was there
   and did not run when the list was traced stays away: the comments in a list are short numbers of those.
-- **An old list is no reason to stop a change.** Each build counts the names that are gone and the new functions without a
+- **A list that is a little old is no reason to stop a change, one that is far too old is:** the merge queue refuses it when more than
+  25 of 100 of a list's names are gone or new (and more than 50), or when nobody counted (`package.sh`), and the packages for other systems, which a release takes, do not build with it.
+  The message has the command that traces it anew. The Nix package only warns: whoever builds a release with a patch of his own keeps his build. Above half of that it is a warning,
+  on a pull request too (the last step of `bloodtest-audit`, which stops nobody). The queue's jobs also run for a pull request that changes `link.sh` or `order/`. In the week before the
+  limit an ordinary change moved a list by 0 to 5 of 100, one to code that all share by 3 to 24, but the notifier's to 64, and one to the wallpaper its own to 79: the notifier started in 1.57 ms where it had 1.19, and held 0.7 MB more. Nobody saw it, as the count of the last programs was lost (below).
+- **What an ordinary change does to a list.** Each build counts the names that are gone and the new functions without a
   place, and warns above 1 of 100. So does CI for a pull request and on main (`package.sh --once`, a warning in Actions).
   The night traces anew and fails when a program at rest holds more with its old list by 10 percent and 128 KB
   (`bench/package/order-age.sh PROGRAMS`); it says the command that mends it.
@@ -184,10 +189,14 @@ start runs last, ending where a window of 64 KB ends (`bench/package/order_list.
   was traced on Rust's scoot, which tells a new window of no pointer above it, and in `/dev/shm`, where a program asks otherwise
   whether its files answer. What every start runs came late in it or among the cold: 380 KB more at rest, in 12 of 12 rounds. `order.sh` now refuses a desktop that is not in Blood, before it builds, and takes `/var/tmp` when `TMPDIR` is on another disk.
   All other lists were traced again so: 128 KB less at rest for scootbg, 64 for scoot and scootnotify, the rest level or a little less.
-- **The same code is cut in two ways at `--opt=3`,** by what the C compiler answers to `-v --target=...`. If it ends with 0, Blood 0.0.24
+- **The same code is cut in two ways,** by what the C compiler answers to `-v --target=...`. If it ends with 0, Blood 0.0.24
   links the standard library as an archive, as in our shell: the portal has 735 functions. If not, it compiles that anew inside the program:
-  555. With a list or a map `link.sh` hands lld's words on, clang tries to link and fails, so what we ship is the second, and
-  the lists are traced from that. Blood keeps a good answer in its cache, also for a new store, so `order.sh` builds with a cache
+  555. `link.sh` always hands words for lld on, so clang tries to link and fails: what we ship is the second, and
+  the lists are traced from that. **It has to be the same answer for all.** Blood asks once for all programs that are built with one cache. Until December 28 a program
+  without a list, `scoot-look`, had a good answer, and the notifier and the portal, built behind it, were cut in the first way: 4,268 functions that the notifier's
+  list did not know. The same question also wrote "nothing is gone or new" over the count, so no build said so. `order-test.sh` and
+  `package-plants.py` hold both. `scripts/blood-build`, `blood-fresh` and the tests link without `link.sh` and a list: they are cut in the first way, all of
+  them, whatever was built before. None of it is shipped, so do not time or weigh those as what users get. Blood keeps a good answer in its cache, also for a new store, so `order.sh` builds with a cache
   of its own, as the package does. A `link.sh` that answers well needs new lists for scoot, scootbar, scootnotify, the portal and scootctl.
   Neither held old code: each came out the same to the byte after other programs, levels and an older revision, in the same cache.
 - **What an old list costs:** nothing breaks. Each function of a start that the list lacks may cost 64 KB: with

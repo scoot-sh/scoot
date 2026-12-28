@@ -237,8 +237,9 @@ let
     } >$out/THIRD-PARTY-LICENSES
   '';
 
-  # Compiles these of `binaries` into built/; `target` may name another machine.
-  compile = list: ''
+  # Compiles these of `binaries` into built/; `target` may name another machine. `told` is what a list
+  # that is too old does (link.sh): with "--told" it warns, with "--held" the build fails.
+  compile = told: list: ''
     runHook preBuild
     cp ${workspace} workspace.blood
     substituteInPlace scootkit/version.blood \
@@ -252,7 +253,9 @@ let
     ${lib.concatMapStringsSep "\n" (
       b: "${order b.name}blood build ${b.entry} --release --opt=${b.opt} $target -o $PWD/built/${b.name}"
     ) list}
-    ${lib.optionalString isLinux "${link} --told $ordered"}
+    ${lib.optionalString isLinux "${link} ${told} $ordered ${
+      toString (map (b: b.name) (lib.filter (b: order b.name != "") list))
+    }"}
     runHook postBuild
   '';
 
@@ -260,7 +263,8 @@ let
     pname = "scoot-blood";
     inherit version;
     src = sources (f: (f.hasExt "blood" || f.hasExt "c") && !(lib.hasSuffix "_tests.blood" f.name));
-    outputs = [ "out" ] ++ lib.attrNames programs;
+    # `told`: how old the lists of the order of functions are, for bench/package/package.sh.
+    outputs = [ "out" ] ++ lib.attrNames programs ++ lib.optional isLinux "told";
     nativeBuildInputs = [ blood ] ++ lib.optional isLinux makeBinaryWrapper;
     buildInputs = libraries;
     env = {
@@ -294,9 +298,11 @@ let
         ])
         "cpu is ${toString cpu}: this build knows only \"generic\" and null"
         (lib.optionalAttrs (cpu != null) { BLOOD_CPU = cpu; });
-    buildPhase = compile binaries;
+    # Whoever builds this with a patch of his own keeps his build.
+    buildPhase = compile "--told" binaries;
     installPhase = ''
       runHook preInstall
+      ${lib.optionalString isLinux "cp -r $ordered $told"}
       ${lib.concatMapStringsSep "\n" (
         b: "install -Dm755 built/${b.name} ${placeholder b.output}/bin/${b.name}"
       ) binaries}

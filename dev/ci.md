@@ -421,6 +421,8 @@ watches it: it runs all of Blood's tests, from nothing, and says which of those 
 failed bloodtest would have passed over (`scripts/bloodtest-audit`). It stops nobody:
 it is not in `ci-ok`, and it may fail.
 
+- **Its last step is another matter:** on a pull request it builds the programs and warns
+  when a list in `blood/order` is on its way to being too old (`blood/PACKAGE.md`, "The order of functions").
 - **When:** when `blood/` or what builds it changes, on a pull request against its
   base, and by hand (`gh workflow run ci.yml --ref BRANCH -f only=blood`) against
   `origin/main`. In the queue, on main and at night it starts and does nothing.
