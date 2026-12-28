@@ -200,31 +200,19 @@ applies when the disk is created: stop the builder, delete
 framebuffer only lights up once something drives KMS. Log in on tty1 in the
 window and run `kmscube`.
 
-**`--tty` logs `Unable to become drm master, assuming unprivileged mode`.**
-Smithay logs this for every non-root compositor whose DRM fd a session
-daemon opened, over ssh and on a VT alike. It means scoot may not call
-`SET_MASTER` itself (the kernel allows that only from the process that
-owns the file, and seatd opened it), not that master isn't held. seatd is
-normally the first opener and calls `SET_MASTER` on that file, so scoot
-inherits a master fd and Smithay's `privileged = false` is correct: seatd
-handles master on every VT switch. The same warning also fires when
-something else already held master and seatd's own `SET_MASTER` failed;
-that case fails at modeset. Check it while `--tty` runs:
+**Does scoot hold the screen?** seatd opens the card and is its master, and
+scoot draws through the file seatd gave it. Check it while `--tty` runs:
 
 ```sh
 sudo cat /sys/kernel/debug/dri/0/clients  # master=y, listed under seatd's pid
 sudo cat /sys/kernel/debug/dri/0/state    # plane fb=N, "allocated by = scoot"
 ```
 
-A `drm: modeset (full commit)` line in scoot's log with no following
-`WARN … drm commit/page flip failed` also proves master was held: atomic
-commits are master-gated.
-
 **Two agents (or two shells) verifying `--tty` at once.** The seat takes one
 client, so anything holding it (a benchmark, a forgotten
-`timeout 30 scoot --tty`, sway) makes every other `--tty` fail at
-`Session::open` with `Operation not permitted`, which reads like a bug in
-whatever you were testing. Check before you start, and again if an errno
+`timeout 30 scoot --tty`, sway) makes every other `--tty` end
+with `no seat: …` or `the seat was never given to us: …`, which reads like a
+bug in whatever you were testing. Check before you start, and again if one
 surprises you:
 
 ```sh
