@@ -888,6 +888,6 @@ pub fn set_zone(path: str, offset: i32) needs { std.sys.Fs } fails { std.sys.IoE
 }
 
 /// Who reads such a file for a clock, on a disk that does not answer until there is a file
-/// PATH.go beside it.
-pub fn late_reader() -> Vec<str> { ["sh", "-c", "while [ ! -e \"$$1.go\" ]; do sleep .02; done; printf '1\\n\\n'; cat \"$$1\"", "sh"] }
+/// PATH.go beside it. It ends when its folder or who started it is gone: a test may be cut off.
+pub fn late_reader() -> Vec<str> { ["sh", "-c", "while [ ! -e \"$$1.go\" ]; do [ -d \"$${1%/*}\" ] && kill -0 $$PPID || exit 1; sleep .02; done 2> /dev/null; printf '1\\n\\n'; cat \"$$1\"", "sh"] }
 

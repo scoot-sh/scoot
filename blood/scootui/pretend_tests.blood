@@ -1,0 +1,26 @@
+/// What stands in for other programs in tests.
+namespace scootui.pretend
+
+test "who stands in for a slow disk ends when the folder of the test is gone" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("late") { dir =>
+        for goes in [false, true] {
+            let there = "${dir}/there"
+            std.sys.Fs.make_dir_all(there)?
+            let argv = late_reader()
+            argv.push("${there}/zone")
+            let c = scootkit.proc.start(argv, [], false)?
+            let by = std.sys.Clock.now() + (if goes { 20_000 } else { 200 }) * 1_000_000
+            if goes { std.sys.Fs.remove_tree(there)? }
+            let ended = false
+            while !ended && std.sys.Clock.now() < by {
+                ended = c.over(false) is .Some(_)
+                std.sys.Clock.sleep(std.time.millis(5))
+            }
+            if !ended {
+                c.end()
+                let _ = c.over(true)
+            }
+            assert ended == goes
+        }
+    }? }
+}

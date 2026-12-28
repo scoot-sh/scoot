@@ -1,4 +1,4 @@
-% scootbar n=$(grep -c '' told); case $n in 1) echo 'schema = ' > looks/one/look.toml; (until grep -q 'refused\|"error"' out err; do sleep .02; done; cp mended looks/one/look.toml) > /dev/null 2>&1 & ;; *) rm -r looks/one;; esac
+% scootbar n=$(grep -c '' told); case $n in 1) echo 'schema = ' > looks/one/look.toml; (until [ ! -e out ] || ! kill -0 $PPID || grep -q 'refused\|"error"' out err; do sleep .02; done; cp mended looks/one/look.toml) > /dev/null 2>&1 & ;; *) rm -r looks/one;; esac
 $ watch @/looks/one
 applied: one (generation 1)
 shadowed keys: appearance.focus_ring_width

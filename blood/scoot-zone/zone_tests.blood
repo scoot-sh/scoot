@@ -19,7 +19,7 @@ test "UTC shows until the zone was read, however long that takes" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("zone") { dir =>
         put("${dir}/z", "${zones()}/Asia/Tokyo")?
         let z = resolve(.Some("${dir}/z"), "")
-        z.by.asks = ["sh", "-c", "while [ ! -e \"$1.go\" ]; do sleep .02; done; printf '1\\n\\n'; cat \"$1\"", "sh"]
+        z.by.asks = ["sh", "-c", "while [ ! -e \"$1.go\" ]; do [ -d \"$${1%/*}\" ] && kill -0 $$PPID || exit 1; sleep .02; done 2> /dev/null; printf '1\\n\\n'; cat \"$1\"", "sh"]
         z.ask()
         assert z.by.fd() >= 0 && !z.heard() && !z.wait(50) && z.at(0).offset_secs == 0 && z.problem == ""
         std.sys.Fs.write("${dir}/z.go", b"")?
