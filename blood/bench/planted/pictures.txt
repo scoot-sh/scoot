@@ -612,3 +612,16 @@ let k = i
 ====
 
 >>>>
+
+<<<< scootbg/webp/packed.blood  # what is all of one color has its red and blue exchanged
+entries[c[1].from] >> 8 << 16 | entries[c[0].from] >> 8 << 8 | entries[c[2].from] >> 8
+====
+entries[c[2].from] >> 8 << 16 | entries[c[0].from] >> 8 << 8 | entries[c[1].from] >> 8
+>>>>
+
+<<<< scootbg/webp/packed.blood  # a color that takes no bits is not remembered
+            if has_recent { recent[place_of(color, shift)] = color }
+            at = stop
+====
+            at = stop
+>>>>

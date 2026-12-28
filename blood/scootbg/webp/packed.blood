@@ -199,6 +199,13 @@ priv fn unpack(d: [u8], mut o: Place, end: u64, mut px: [u32], mut recent: [u32]
             stop = std.num.min(end, at + std.num.min(o.w - x, (1u64 << o.square) - (x & (1u64 << o.square) - 1)))
         }
         let c = codes[set]
+        if c[0].mask | c[1].mask | c[2].mask | c[3].mask == 0 && entries[c[0].from] >> 8 < 256 {
+            // All of one color, which takes no bits: a file of nothing may have millions of these.
+            let color = entries[c[3].from] >> 8 << 24 | entries[c[1].from] >> 8 << 16 | entries[c[0].from] >> 8 << 8 | entries[c[2].from] >> 8
+            fill(mut px, at, stop, color)
+            if has_recent { recent[place_of(color, shift)] = color }
+            at = stop
+        }
         let near: [u32] = if pairs.len() != 0 { pairs[set * PAIRS..(set + 1) * PAIRS] } else { [] }
         while at < stop {
             b.fill(d)
@@ -243,6 +250,18 @@ priv fn unpack(d: [u8], mut o: Place, end: u64, mut px: [u32], mut recent: [u32]
     }
     o.bits = b
     o.at = at
+}
+
+/// Makes the pixels from `at` to `end` all of one color.
+@inline(always)
+@overflow(wrap)
+priv fn fill(mut px: [u32], at: u64, end: u64, color: u32) {
+    let (i, four) = (at, std.simd.u32x4.splat(color))
+    while i + 4 <= end {
+        std.simd.u32x4.store_slice(four, mut px, i)
+        i += 4
+    }
+    while i < end { px[i] = color; i += 1 }
 }
 
 /// Some pixels that were there before. Tells how many.

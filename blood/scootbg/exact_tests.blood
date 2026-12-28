@@ -107,6 +107,15 @@ fn any_code(mut t: std.Tape, mut l: Lows, size: u64, every: bool) -> Symbols {
     Symbols.of(move lengths, move used)
 }
 
+/// The code of one symbol, which takes no bits.
+fn one_code(mut t: std.Tape, mut l: Lows, size: u64) -> Symbols {
+    let (one, lengths) = (t.pick(256), [0u8 for _ in 0..size])
+    l.put(0b101, 3)
+    l.put(one, 8)
+    lengths[one] = 1
+    Symbols.of(move lengths, [one])
+}
+
 fn any_of(mut t: std.Tape, s: Symbols) -> u64 { s.used[t.pick(s.used.len())] }
 
 /// The symbol a length or a way back is told by, how many bits follow it, and which.
@@ -150,6 +159,13 @@ fn any_pixels(mut t: std.Tape, mut l: Lows, w: u64, h: u64, main: bool, sets: u6
     let most: u64 = 0
     for x in which { most = std.num.max(most, x) }
     for _ in 0..most + 1 {
+        // Some squares are of one color.
+        if t.pick(4) == 0 {
+            let green = one_code(mut t, mut l, 280 + (if recent > 0 { 1u64 << recent } else { 0 }))
+            let (red, blue, alpha) = (one_code(mut t, mut l, 256), one_code(mut t, mut l, 256), one_code(mut t, mut l, 256))
+            codes.push([move green, move red, move blue, move alpha, any_code(mut t, mut l, 40, true)])
+            continue
+        }
         let green = any_code(mut t, mut l, 280 + (if recent > 0 { 1u64 << recent } else { 0 }), t.pick(3) == 0)
         let (red, blue, alpha) = (any_code(mut t, mut l, 256, false), any_code(mut t, mut l, 256, false), any_code(mut t, mut l, 256, false))
         codes.push([move green, move red, move blue, move alpha, any_code(mut t, mut l, 40, true)])
