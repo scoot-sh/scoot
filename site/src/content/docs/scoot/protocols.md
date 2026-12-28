@@ -484,10 +484,11 @@ fuzzel                    # a launcher, on the overlay layer
 - A bar reserves the edge of the output it is on, and no other's.
 - A surface that names an output appears there; one that names none appears
   on the output under the pointer.
-- Keyboard focus follows the output under the pointer: an `exclusive`
-  launcher mapped there takes the keyboard. With `exclusive` surfaces on two
-  screens, the pointer's screen wins, and either still outranks every
-  window.
+- With `exclusive` surfaces on two screens, the one you type in keeps the
+  keyboard when the pointer moves to the other screen. Another takes it when
+  you press on it, or when it is new, or asks for the keyboard anew, and is
+  the front-most on the pointer's screen or on that of the one you type in.
+  Any of them outranks every window.
 
 ### Keyboard focus
 
@@ -499,9 +500,9 @@ window, where the `top` layer is hidden ([Fullscreen](#fullscreen)):
   surface maps and holds it until it unmaps, what a launcher needs. The
   front-most wins, and the keyboard falls back to the next one down.
 - A click elsewhere does not take the keyboard from an `exclusive` surface,
-  with one exception: a surface whose namespace is `scootlaunch` is closed
-  by any button press outside it and its popups, on any output. The press
-  still reaches what is under it.
+  with one exception: a surface whose namespace is `scootlaunch` or
+  `scootnotify-center` is closed by any button press outside it and its
+  popups, on any output. The press still reaches what is under it.
 - `on_demand` is click-to-focus, like a window. `exclusive` on `bottom` or
   `background` behaves the same. **A keybinding does not take the keyboard
   from an `on_demand` surface**, so a hotkey pressed while you type in a

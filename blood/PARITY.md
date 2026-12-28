@@ -49,6 +49,10 @@ registers and asks in one turn is answered from the table of before.
 `scoot msg type` refuses `…` and `ẞ` on a German keyboard and `#` on a Russian one, though keys give them
 (`bench/compositor/typing-signs.py`): it knows a sign by one of its two numbers and tries only one key for it.
 
+**Open, after 0.10.0**: of panels on two monitors that both want the keyboard always, when a short-lived one goes, the keys go to
+an idle one on the pointer's monitor and not back to the prompt that had them. One that says `none` and then `exclusive` again
+counts as coming up, as in Rust (`scoot/layer.blood exclusive_layer`).
+
 **Otherwise on purpose**: on a layout of another script (Russian, Greek) a key that is bound to nothing there
 does what it does on the first Latin layout of the session, so the built-in bindings work. In Rust they are dead.
 `scootbg`'s state file has its lines in the order the wallpapers were set, so the desktop is the same after a restart; Rust's has
