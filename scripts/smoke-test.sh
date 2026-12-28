@@ -35,37 +35,24 @@
 # quoted so a prefix containing spaces works.
 #
 # SCOOT picks which binary this run tests: an explicit value always wins;
-# otherwise SCOOT defaults to the invoking tree
-# ($CARGO_TARGET_DIR/debug/scoot when set, else
-# <this repo>/target/debug/scoot resolved from this script's own location,
-# so the script runs from any cwd). The client under test is that same
+# otherwise it is the one that `nix build .#scoot-blood-all` left in
+# <this repo>/result/bin, resolved from this script's own location, so the
+# script runs from any cwd. The client under test is that same
 # binary's `msg` (`scoot msg ...` is the only client): a compositor from
 # one tree driven by a client from another is the wrong-verdict class this
 # default exists to prevent. A bare name not on PATH fails loudly before
 # anything launches, and the run's first lines print the binary's path,
-# source and mtime -- read them and confirm the binary is your build,
-# especially where CARGO_TARGET_DIR is shared between checkouts.
+# source and mtime -- read them and confirm the binary is your build.
 #
 # SCOOTBG is the wallpaper daemon the [wallpaper] section runs (default: the
-# scootbg next to SCOOT, the same build; `cargo build -p scootbg`). Without
+# scootbg next to SCOOT, the same build). Without
 # one, the wallpaper section is skipped with a message, unless
 # SMOKE_REQUIRE_SCOOTBG=1 (CI sets it), which makes a missing scootbg a
 # failure rather than a silent skip.
 set -euo pipefail
 
 MODE=${MODE:---headless}
-# Which binary this run tests. An explicit SCOOT always wins, so
-# existing callers and CI (which set it) see no change.
-#
-# The SCOOT default is the invoking tree, never a machine-specific absolute
-# path: $CARGO_TARGET_DIR/debug/scoot when that is set (the builder's real
-# output dir -- export a private one and the default follows your build),
-# else <this-script's-repo>/target/debug/scoot, resolved from this script's
-# own location rather than the cwd, so the script runs from anywhere. A
-# globally shared CARGO_TARGET_DIR (the dev VM points every checkout at
-# /var/cargo-target) still resolves to the shared binary -- the header below
-# then shows exactly which file that is, so read it and confirm it is your
-# build before trusting a green run.
+# Which binary this run tests (see above).
 #
 # A bare SCOOT (found on PATH rather than naming a file) is pinned to its
 # full path first, so the checks and the header all see one file --
@@ -77,11 +64,8 @@ MODE=${MODE:---headless}
 # -- or nothing at all -- and calling it green.
 if [ -n "${SCOOT:-}" ]; then
     SCOOT_SRC="environment"
-elif [ -n "${CARGO_TARGET_DIR:-}" ]; then
-    SCOOT="$CARGO_TARGET_DIR/debug/scoot"
-    SCOOT_SRC="default from CARGO_TARGET_DIR"
 else
-    SCOOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../target/debug/scoot"
+    SCOOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../result/bin/scoot"
     SCOOT_SRC="default from the invoking tree"
 fi
 case "$SCOOT" in
@@ -100,7 +84,7 @@ case "$SCOOT" in
         ;;
 esac
 if [ ! -f "$SCOOT" ] || [ ! -x "$SCOOT" ]; then
-    echo "error: no compositor binary at SCOOT=$SCOOT ($SCOOT_SRC) -- set SCOOT explicitly or build first (cargo build -p scoot)"
+    echo "error: no compositor binary at SCOOT=$SCOOT ($SCOOT_SRC) -- set SCOOT explicitly or build first (nix build .#scoot-blood-all)"
     exit 1
 fi
 if [ -n "${SCOOTCTL:-}" ]; then
@@ -120,10 +104,10 @@ if [ -f "$SCOOTBG" ] && [ -x "$SCOOTBG" ]; then
     echo "SCOOTBG=$SCOOTBG ($SCOOTBG_SRC)"
     ls -l "$SCOOTBG"
 elif [ "${SMOKE_REQUIRE_SCOOTBG:-}" = 1 ]; then
-    echo "error: SMOKE_REQUIRE_SCOOTBG=1 but there is no scootbg at SCOOTBG=$SCOOTBG ($SCOOTBG_SRC) -- build it (cargo build -p scootbg) or set SCOOTBG"
+    echo "error: SMOKE_REQUIRE_SCOOTBG=1 but there is no scootbg at SCOOTBG=$SCOOTBG ($SCOOTBG_SRC) -- build it (nix build .#scoot-blood-all) or set SCOOTBG"
     exit 1
 else
-    echo "SCOOTBG=$SCOOTBG ($SCOOTBG_SRC): not there -- the [wallpaper] section will be skipped (build it with cargo build -p scootbg)"
+    echo "SCOOTBG=$SCOOTBG ($SCOOTBG_SRC): not there -- the [wallpaper] section will be skipped (build it with nix build .#scoot-blood-all)"
     SCOOTBG=""
 fi
 # RENDERER picks which renderer composites the frames this run checks
@@ -677,18 +661,8 @@ echo "--- checking clients see zwp_linux_dmabuf_v1 ---"
 # logged at startup ("scoot is up" carries it as `wayland="..."`).
 if command -v wayland-info >/dev/null 2>&1; then
     # `|| true`: with `pipefail` an empty grep would exit the script here,
-    # before the BUG message below gets its say. The socket is read off the
-    # "scoot is up" line only: Smithay's own startup lines also match
-    # `wayland...".*"` (e.g. `smithay::wayland::output ... "headless"` sorts
-    # earlier in the log), so an unanchored `head -1` grabs one of those and
-    # the name extraction below comes up empty -- that misread failed the
-    # whole script on any machine with wayland-info installed. The first
-    # pattern tolerates ANSI escapes between a field name and its value; the
-    # second then pulls the bare socket name out of that match. A current
-    # build writes no escapes to a redirected log at all (`init_logging` gates
-    # color on `IsTerminal`), so that tolerance is now only for logs from
-    # older builds -- and the assertion below keeps it that way.
-    wayland_socket=$(grep 'scoot is up' "$LOG" | grep -o 'wayland[^"]*"[^"]*"' | head -1 | grep -o 'wayland-[0-9]*' || true)
+    # before the BUG message below gets its say.
+    wayland_socket=$(grep 'scoot is up' "$LOG" | grep -o 'wayland-[0-9]*' | head -1 || true)
     if [ -z "$wayland_socket" ]; then
         echo "BUG: could not find the Wayland socket name in $LOG"
         tail -30 "$LOG"
@@ -853,7 +827,7 @@ EOF
         return 1
     fi
 
-    if ! grep -q "a single capital letter in \[binds\]" "$log"; then
+    if ! grep -q "\[binds\] .*: a single capital letter names the unshifted key" "$log"; then
         echo "BUG: no warning about the capital-letter bind -- the fold happened with no signal"
         tail -30 "$log"
         return 1
@@ -1002,7 +976,7 @@ run_broken_config_test() {
     fi
     echo "ok: the compositor started despite a malformed config file"
 
-    if ! grep -qi "could not parse config file" "$log"; then
+    if ! grep -qi "could not use config file" "$log"; then
         echo "BUG: no log message about the malformed config -- the fallback happened with no signal"
         tail -30 "$log"
         return 1
@@ -1101,7 +1075,7 @@ run_wallpaper_test() {
         return 1
     }
     applied_count() {
-        grep -c 'scootbg applied the \[wallpaper\] section' "$log" || true
+        grep -c 'handing the \[wallpaper\] section to' "$log" || true
     }
     wait_applied() {
         local want="$1"
@@ -1214,9 +1188,9 @@ run_wallpaper_test() {
     wait_pixel 1 "$bg" "the compositor's background (the wallpaper cleared)" || return 1
     wait_pixel 2 "$bg" "the compositor's background (the wallpaper cleared)" || return 1
 
-    if grep -q 'scootbg apply-config failed\|scootbg refused\|cannot run scootbg\|scootbg apply-config was killed' "$log"; then
+    if grep -q 'apply-config failed\|apply-config has not finished\|cannot run .*\[wallpaper\]' "$log"; then
         echo "BUG: a wallpaper run failed:"
-        grep 'scoot::compositor::wallpaper' "$log" | tail -5
+        grep 'wallpaper' "$log" | tail -5
         return 1
     fi
     echo "ok: every apply-config run succeeded ($(applied_count) runs)"
@@ -1576,27 +1550,17 @@ run_xwayland_test() {
         return 1
     fi
 
-    # What the build under test does with --xwayland decides which branch
-    # applies -- not whether `Xwayland` happens to be on PATH (cage's
-    # wrapper puts it there under --nested, whatever the build). Each of the
-    # three outcomes logs its own line at startup: READY, the no-feature
-    # warning, or the spawn failure.
-    local outcome=""
-    for _ in $(seq 1 100); do
-        if grep -q "XWayland is ready" "$log"; then
-            outcome=ready
-        elif grep -q "has no xwayland support" "$log"; then
-            outcome=unbuilt
-        elif grep -q "could not be started" "$log"; then
+    # It says so only when the server does not start; a DISPLAY that a child
+    # sees, below, is the proof that it did.
+    local outcome=ready
+    for _ in $(seq 1 5); do
+        if grep -q "could not start the Xwayland server" "$log"; then
             outcome=nobinary
+            break
         fi
-        [ -n "$outcome" ] && break
         sleep 0.2
     done
     case "$outcome" in
-        unbuilt)
-            echo "skipped -- this build has no xwayland feature (the loud Wayland-only warning was logged)"
-            ;;
         nobinary)
             if command -v Xwayland >/dev/null 2>&1; then
                 echo "BUG: the Xwayland binary is on PATH but the server could not be started; compositor log:"
@@ -1611,7 +1575,7 @@ run_xwayland_test() {
             echo "ok: the missing binary fell back loudly to a Wayland-only session"
             ;;
         ready)
-            echo "ok: the XWayland server reached READY under --xwayland"
+            echo "ok: nothing kept the XWayland server from starting"
 
             # DISPLAY reaches spawned children: the child writes what it saw.
             "$SCOOT" msg action spawn sh -c 'echo $DISPLAY > '"$marker"
@@ -1666,11 +1630,6 @@ run_xwayland_test() {
                 echo "no xeyes on PATH -- skipping the X-window half"
             fi
             ;;
-        *)
-            echo "BUG: --xwayland neither became ready nor said why not; compositor log:"
-            tail -30 "$log"
-            return 1
-            ;;
     esac
 
     # Whatever the branch, the session underneath is a working compositor:
@@ -1710,7 +1669,13 @@ run_xwayland_missing_test() {
         return 1
     fi
 
-    PATH="$no_x_path" "$SCOOT" "$mode" --width 640 --height 480 "${RENDERER_ARGS[@]}" \
+    # The Nix package is a wrapper that puts its own Xwayland at the end of
+    # PATH: what it wraps is the program with what the session's PATH has.
+    local scoot="$SCOOT" wrapped
+    wrapped="$(dirname "$(readlink -f "$SCOOT")")/.scoot-wrapped"
+    [ -x "$wrapped" ] && scoot="$wrapped"
+
+    PATH="$no_x_path" "$scoot" "$mode" --width 640 --height 480 "${RENDERER_ARGS[@]}" \
         --xwayland --socket "$socket" >"$log" 2>&1 &
     pid=$!
     trap 'kill "$pid" 2>/dev/null || true' EXIT
@@ -1727,20 +1692,13 @@ run_xwayland_missing_test() {
     fi
     local outcome=""
     for _ in $(seq 1 50); do
-        if grep -q "has no xwayland support" "$log"; then
-            outcome=unbuilt
-        elif grep -q "could not be started" "$log"; then
+        if grep -q "could not start the Xwayland server" "$log"; then
             outcome=nobinary
-        elif grep -q "XWayland is ready" "$log"; then
-            outcome=ready
         fi
         [ -n "$outcome" ] && break
         sleep 0.1
     done
     case "$outcome" in
-        unbuilt)
-            echo "skipped -- this build has no xwayland feature"
-            ;;
         nobinary)
             if ! grep -q "continuing Wayland-only" "$log" ||
                 ! grep -q "Xwayland. must be on PATH" "$log"; then

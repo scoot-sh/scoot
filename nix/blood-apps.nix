@@ -27,6 +27,14 @@
   python3,
   runCommand,
   writeShellScriptBin,
+  # What scripts/smoke-test.sh drives.
+  fontconfig,
+  foot,
+  imagemagick,
+  jq,
+  procps,
+  wayland-utils,
+  xeyes,
   llvmPackages,
   # The repository's version; the build writes it into scootkit/version.blood.
   version,
@@ -378,6 +386,38 @@ let
               lib.concatMapStringsSep " " (o: "${all.${o}}/bin") (lib.attrNames programs)
             }; do ln -s "$p"/* bin/; done
             python3 $tree/scripts/check-site-copy bin | tee $out
+          '';
+      # One session from start to end over IPC: a terminal, keys, pictures, a wallpaper.
+      tests.smoke =
+        runCommand "scoot-smoke-test"
+          {
+            nativeBuildInputs = [
+              fontconfig
+              foot
+              imagemagick
+              jq
+              procps
+              python3
+              wayland-utils
+              xeyes
+            ];
+            FONTCONFIG_FILE = makeFontsConf { fontDirectories = [ dejavu_fonts ]; };
+            LANG = "C.UTF-8";
+            # The script finds looks/ beside its own folder.
+            tree = lib.fileset.toSource {
+              root = ../.;
+              fileset = lib.fileset.unions [
+                ../scripts/smoke-test.sh
+                ../looks
+              ];
+            };
+          }
+          ''
+            export HOME=$TMPDIR/home XDG_RUNTIME_DIR=$TMPDIR/run SMOKE_PREFIX=$TMPDIR/smoke
+            mkdir -m 700 "$HOME" "$XDG_RUNTIME_DIR"
+            mkdir bin
+            ln -s ${all.scoot}/bin/scoot ${all.scootbg}/bin/scootbg bin/
+            SCOOT=$PWD/bin/scoot SMOKE_REQUIRE_SCOOTBG=1 bash $tree/scripts/smoke-test.sh 2>&1 | tee $out
           '';
     };
   };

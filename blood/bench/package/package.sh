@@ -31,6 +31,7 @@ all=$(nix build "$from#scoot-blood-all" --no-link --print-out-paths | head -1)
 [ -z "$again" ] || timeout 1800 nix build --rebuild "$from#scoot-blood-all" --no-link || wrong "the second build differs from the first"
 timeout 900 nix build "$from#scoot-blood-all.tests.fonts" --no-link || wrong "the bar finds no font on a stock NixOS"
 timeout 900 nix build "$from#scoot-blood-all.tests.site" --no-link -L || wrong "the site's help or keys, a look target or an add-on look (scripts/check-site-copy)"
+timeout 900 nix build "$from#scoot-blood-all.tests.smoke" --no-link -L || wrong "scripts/smoke-test.sh"
 [ -n "${ORDER_TEST:-}" ] || bash blood/bench/package/order-test.sh || wrong "blood/link.sh"
 # A change that renames a function is only told; at night and before a release that is a fault too.
 said=$(lists)
