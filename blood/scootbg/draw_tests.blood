@@ -84,7 +84,7 @@ test "a picture that is scaled one way only stays as it is the other way" {
     // From 0 to 90 the way that is scaled, and 3 more the other way.
     for (w, h, second, third) in [(2u32, 6u32, 3u8, 90u8), (6, 2, 90, 3)] {
         let px: Vec<u8> = []
-        for k in [0, second, third, 93] { px.push_bytes([k, 0, 0, 255]) }
+        for k in [0u8, second, third, 93] { px.push_bytes([k, 0, 0, 255]) }
         let out = drawn(Bitmap { size: Size { w: 2, h: 2 }, lie: UPRIGHT, px: move px }, Style { mode: .Stretch, filter: .Bilinear }, Size { w, h })
         for y in 0..h.to_u64() { for x in 0..w.to_u64() {
             let (along, across) = if h == 6 { (y, x) } else { (x, y) }
