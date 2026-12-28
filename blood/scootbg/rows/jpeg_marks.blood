@@ -1,0 +1,172 @@
+/// What a JPEG says of itself between its marks.
+namespace scootbg.rows
+
+/// All that it has said up to `at`.
+struct Told {
+    at: u64 = 2
+    meta: image.jpeg.Metadata
+    parts: Vec<image.jpeg.Component> = []
+    /// What the numbers of a block are counted in.
+    priv units: [[u16; 64]; 4] = [[0; 64]; 4]
+    priv has_unit: [bool; 4] = [false; 4]
+    dc: Vec<image.jpeg.Huffman>
+    ac: Vec<image.jpeg.Huffman>
+}
+
+/// How the next stretch of it is to be read.
+struct Scan {
+    /// The parts that are in it, and the tables of each: for the first number and for the others.
+    parts: Vec<[u64; 3]>
+    pass: Pass
+}
+
+fn Told.nothing() -> Told {
+    Told {
+        meta: image.jpeg.Metadata { w: 0, h: 0, max_h: 1, max_v: 1, restart_interval: 0, adobe_transform: 0, has_adobe: false, has_jfif: false, rgb_component_ids: false, scanned: 0, progressive: false }
+        dc: [image.jpeg.Huffman.empty() for _ in 0..4], ac: [image.jpeg.Huffman.empty() for _ in 0..4]
+    }
+}
+
+priv fn short(d: [u8], at: u64) -> u32 { d[at].to_u32() << 8 | d[at + 1].to_u32() }
+
+/// Reads on to the next stretch of the picture, or to its end.
+fn Told.next(mut t: Told, d: [u8]) -> Option<Scan> fails { Broken } {
+    loop {
+        if t.at + 1 >= d.len() || d[t.at] != 255 { fail Broken {} }
+        let mark = d[t.at + 1]
+        if mark == 255 { t.at += 1; continue }
+        t.at += 2
+        if mark == 0xd9 { return .None }
+        // These stand alone.
+        if mark == 1 || mark >= 0xd0 && mark <= 0xd7 { continue }
+        if t.at + 2 > d.len() { fail Broken {} }
+        let (from, to) = (t.at + 2, t.at + short(d, t.at).to_u64())
+        if to < from || to > d.len() { fail Broken {} }
+        let s: [u8] = d[from..to]
+        t.at = to
+        match mark {
+            0xc0 | 0xc1 | 0xc2 => t.sizes(s, mark == 0xc2)?
+            0xc4 => t.codes(s)?
+            0xdb => t.numbers(s)?
+            0xdd => { if s.len() != 2 { fail Broken {} }; t.meta.restart_interval = short(s, 0) }
+            0xda => return .Some(t.scan(s)?)
+            0xe0 => if s.len() >= 5 && s[0..5].eq(b"JFIF\0") { t.meta.has_jfif = true }
+            0xee => if s.len() >= 12 && s[0..5].eq(b"Adobe") { t.meta.has_adobe = true; t.meta.adobe_transform = s[11] }
+            x if x == 0xfe || x >= 0xe1 && x <= 0xef => {}
+            // Other ways to pack one, and what nobody knows.
+            _ => fail Broken {}
+        }
+    }
+}
+
+/// How large the picture is, and what it is made of.
+priv fn Told.sizes(mut t: Told, s: [u8], in_passes: bool) fails { Broken } {
+    if s.len() < 6 || t.meta.w != 0 || s[0] != 8 { fail Broken {} }
+    let n = s[5].to_u64()
+    if n != 1 && n != 3 && n != 4 || s.len() != 6 + n * 3 { fail Broken {} }
+    let m = t.meta
+    m.h = short(s, 1)
+    m.w = short(s, 3)
+    m.progressive = in_passes
+    if m.w == 0 || m.h == 0 { fail Broken {} }
+    for i in 0..n {
+        let (id, tq) = (s[6 + i * 3], s[8 + i * 3].to_u32())
+        let h = (s[7 + i * 3] >> 4).to_u32()
+        let v = (s[7 + i * 3] & 15).to_u32()
+        if h == 0 || h > 4 || v == 0 || v > 4 || tq > 3 || t.parts.any({ p => p.id == id }) { fail Broken {} }
+        // How often the only one is there tells nothing.
+        if n == 1 { h = 1; v = 1 }
+        m.max_h = std.num.max(m.max_h, h)
+        m.max_v = std.num.max(m.max_v, v)
+        t.parts.push(image.jpeg.Component { id, h, v, tq, quant: [0; 64], quant_latched: false, actual_x: 0, actual_y: 0, alloc_x: 0, alloc_y: 0, coeffs: [], plane: [] })
+    }
+    m.rgb_component_ids = n == 3 && s[6] == 'R' && s[9] == 'G' && s[12] == 'B'
+    for p in mut t.parts {
+        p.actual_x = image.jpeg.ceil_div(m.w * p.h, m.max_h * 8)
+        p.actual_y = image.jpeg.ceil_div(m.h * p.v, m.max_v * 8)
+        p.alloc_x = image.jpeg.ceil_div(m.w, m.max_h * 8) * p.h
+        p.alloc_y = image.jpeg.ceil_div(m.h, m.max_v * 8) * p.v
+    }
+    t.meta = m
+}
+
+priv fn Told.numbers(mut t: Told, s: [u8]) fails { Broken } {
+    let at: u64 = 0
+    while at < s.len() {
+        let (each, which) = ((s[at] >> 4).to_u64() + 1, s[at] & 15)
+        at += 1
+        if each > 2 || which > 3 || at + 64 * each > s.len() { fail Broken {} }
+        for i in 0..64u64 { t.units[which][image.jpeg.ZIGZAG[i]] = if each == 1 { s[at + i].to_u16() } else { short(s, at + i * 2).to_u16() } }
+        t.has_unit[which] = true
+        at += 64 * each
+    }
+}
+
+priv fn Told.codes(mut t: Told, s: [u8]) fails { Broken } {
+    let at: u64 = 0
+    while at < s.len() {
+        if at + 17 > s.len() || s[at] & 15 > 3 || s[at] >> 4 > 1 { fail Broken {} }
+        let (others, which) = (s[at] >> 4 == 1, s[at] & 15)
+        let c = image.jpeg.Huffman.empty()
+        c.present = true
+        let (many, code): (u64, u32) = (0, 0)
+        for i in 1..17u64 {
+            c.counts[i] = s[at + i]
+            many += s[at + i].to_u64()
+            code += s[at + i].to_u32()
+            if code >= 1u32 << i.to_u32() { fail Broken {} }
+            code *= 2
+        }
+        at += 17
+        if many > 256 || at + many > s.len() { fail Broken {} }
+        c.symbols = s[at..at + many].to_vec()
+        if !others && c.symbols.any({ x => x > 15 }) { fail Broken {} }
+        built(mut c, others)?
+        at += many
+        if others { t.ac[which] = c } else { t.dc[which] = c }
+    }
+}
+
+priv fn built(mut c: image.jpeg.Huffman, others: bool) fails { Broken } {
+    if !c.built { image.jpeg.build_prefix_opts(mut c, others) catch { _ => fail Broken {} } }
+}
+
+priv fn Told.scan(mut t: Told, s: [u8]) -> Scan fails { Broken } {
+    let n = if s.len() == 0 { 0 } else { s[0].to_u64() }
+    if n == 0 || n > 4 || s.len() != 4 + n * 2 || t.meta.w == 0 { fail Broken {} }
+    let pass = Pass { first: s[n * 2 + 1].to_u32(), end: s[n * 2 + 2].to_u32(), high: (s[n * 2 + 3] >> 4).to_u32(), low: (s[n * 2 + 3] & 15).to_i32() }
+    let whole = pass.first == 0 && pass.end == 63 && pass.high == 0 && pass.low == 0
+    // A pass has the first numbers of some parts or others of one, and one bit more or all but some.
+    let part = pass.first <= pass.end && pass.end < 64 && pass.low < 14 && (pass.high == 0 || pass.high.to_i32() == pass.low + 1) && (if pass.first == 0 { pass.end == 0 } else { n == 1 })
+    if !(if t.meta.progressive { part } else { whole }) { fail Broken {} }
+    if !t.meta.progressive { image.jpeg.default_huffman(mut t.dc, mut t.ac) }
+    let (parts, blocks): (Vec<[u64; 3]>, u32) = ([], 0)
+    for i in 0..n {
+        let at = for j in 0..t.parts.len() { if t.parts[j].id == s[1 + i * 2] { break j } } else { fail Broken {} }
+        let dc = (s[2 + i * 2] >> 4).to_u64()
+        let ac = (s[2 + i * 2] & 15).to_u64()
+        if parts.any({ x => x[0] == at }) { fail Broken {} }
+        // The first numbers come before all else, once.
+        let begun = t.meta.scanned >> at.to_u32() & 1 == 1
+        if begun == (pass.first == 0 && pass.high == 0) { fail Broken {} }
+        if pass.first == 0 && pass.high == 0 {
+            t.meta.scanned |= 1u32 << at.to_u32()
+            if dc > 3 || !t.dc[dc].present { fail Broken {} }
+            built(mut t.dc[dc], false)?
+        } else { dc = 0 }
+        if pass.end > 0 {
+            if ac > 3 || !t.ac[ac].present { fail Broken {} }
+            built(mut t.ac[ac], true)?
+        } else { ac = 0 }
+        if !t.parts[at].quant_latched {
+            let which = t.parts[at].tq
+            if !t.has_unit[which] { fail Broken {} }
+            t.parts[at].quant = t.units[which]
+            t.parts[at].quant_latched = true
+        }
+        blocks += t.parts[at].h * t.parts[at].v
+        parts.push([at, dc, ac])
+    }
+    if n > 1 && blocks > 10 { fail Broken {} }
+    Scan { parts, pass }
+}

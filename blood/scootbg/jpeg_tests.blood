@@ -1,0 +1,271 @@
+/// The reader of JPEGs, held against the library on small ones of every kind, which are written here:
+/// what is in them makes no picture, but takes every way through the reader.
+namespace scootbg
+
+/// The code of each symbol and how many bits it has, and the same as a file tells it.
+struct Codes { of: Vec<[u32; 2]>, told: Vec<u8> }
+
+/// `counts` tells how many symbols have codes of each length from one on.
+fn Codes.new(counts: [u64; 16], symbols: Vec<u8>) -> Codes {
+    let c = Codes { of: [[0u32; 2] for _ in 0..256], told: [n.to_u8() for n in counts] }
+    let (code, at): (u32, u64) = (0, 0)
+    for i in 0..16u64 {
+        for _ in 0..counts[i] {
+            c.of[symbols[at]] = [code, i.to_u32() + 1]
+            code += 1
+            at += 1
+        }
+        code *= 2
+    }
+    c.told.push_bytes(symbols)
+    c
+}
+
+/// All codes about as long, or a few short ones and the others very long.
+priv fn any_codes(mut t: std.Tape, first: bool) -> Codes {
+    let symbols: Vec<u8> = if first { [] } else { [0, 1, 0x11, 2, 0x21, 3, 0xf0] }
+    for i in 0..(if first { 12u64 } else { 256 }) { if !symbols.contains(i.to_u8()) { symbols.push(i.to_u8()) } }
+    if t.pick(2) == 0 {
+        return if first { Codes.new([0, 0, 0, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], symbols) } else { Codes.new([0, 0, 0, 0, 0, 0, 0, 255, 1, 0, 0, 0, 0, 0, 0, 0], symbols) }
+    }
+    if first { Codes.new([0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0], symbols) } else { Codes.new([0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 2, 0, 4, 240], symbols) }
+}
+
+struct Part { id: u8, h: u64, v: u64, across: u64, down: u64, wide: u64, blocks: Vec<[i32; 64]> }
+
+struct Pen { out: Vec<u8>, bits: u32 = 0, many: u32 = 0, empty: u32 = 0, later: Vec<u32> = [] }
+
+fn Pen.put(mut p: Pen, x: u32, n: u32) {
+    for i in 0..n {
+        p.bits = p.bits << 1 | x >> n - 1 - i & 1
+        p.many += 1
+        if p.many == 8 {
+            p.out.push(p.bits.to_u8())
+            if p.bits == 255 { p.out.push(0) }
+            p.bits = 0
+            p.many = 0
+        }
+    }
+}
+
+fn Pen.symbol(mut p: Pen, c: view Codes, s: u32) { p.put(c.of[s][0], c.of[s][1]) }
+
+/// A symbol for zeros before a number, and the number.
+fn Pen.number(mut p: Pen, c: view Codes, run: u32, x: i32) {
+    let (size, most): (u32, i32) = (0, if x < 0 { -x } else { x })
+    while most >> size.to_i32() != 0 { size += 1 }
+    p.symbol(c, run << 4 | size)
+    p.put((if x < 0 { x + (1i32 << size.to_i32()) - 1 } else { x }).to_u32() & (1u32 << size) - 1, size)
+}
+
+/// The blocks up to here that had nothing.
+fn Pen.flush(mut p: Pen, c: view Codes) {
+    if p.empty > 0 {
+        let size: u32 = 0
+        while p.empty >> size + 1 != 0 { size += 1 }
+        p.symbol(c, size << 4)
+        p.put(p.empty & (1u32 << size) - 1, size)
+        p.empty = 0
+    }
+    for x in p.later { p.put(x, 1) }
+    p.later = []
+}
+
+priv fn down(x: i32, low: i32) -> i32 { if x < 0 { -(-x >> low) } else { x >> low } }
+
+/// Numbers `from` to `to` of a block, none of which was told before.
+fn Pen.rest(mut p: Pen, c: view Codes, b: [i32; 64], from: u64, to: u64, low: i32, in_passes: bool) {
+    let run: u32 = 0
+    for k in from..to + 1 {
+        let x = down(b[k], low)
+        if x == 0 { run += 1; continue }
+        p.flush(c)
+        while run > 15 { p.symbol(c, 0xf0); run -= 16 }
+        p.number(c, run, x)
+        run = 0
+    }
+    if run == 0 { return }
+    if in_passes { p.empty += 1 } else { p.symbol(c, 0) }
+}
+
+/// One bit more of them.
+fn Pen.more(mut p: Pen, c: view Codes, b: [i32; 64], from: u64, to: u64, low: i32) {
+    let last: u64 = 0
+    for k in from..to + 1 { if down(b[k], low) == 1 || down(b[k], low) == -1 { last = k } }
+    let (run, later): (u32, Vec<u32>) = (0, [])
+    for k in from..to + 1 {
+        let x = down(b[k], low)
+        if x == 0 { run += 1; continue }
+        while run > 15 && k <= last {
+            p.flush(c)
+            p.symbol(c, 0xf0)
+            for l in later { p.put(l, 1) }
+            later = []
+            run -= 16
+        }
+        if x != 1 && x != -1 { later.push(((if x < 0 { -x } else { x }) & 1).to_u32()); continue }
+        p.flush(c)
+        p.symbol(c, run << 4 | 1)
+        p.put(if x < 0 { 0 } else { 1 }, 1)
+        for l in later { p.put(l, 1) }
+        later = []
+        run = 0
+    }
+    if run > 0 || later.len() > 0 {
+        p.empty += 1
+        p.later.append_copy(later)
+    }
+}
+
+/// What stays the same from stretch to stretch.
+struct Script { w: u64, h: u64, max_h: u64, max_v: u64, parts: Vec<Part>, first: Codes, others: Codes, every: u64, in_passes: bool }
+
+/// Writes one stretch: numbers `from` to `to` of the parts `which`, down to bit `low`.
+priv fn Script.stretch(s: Script, mut t: std.Tape, mut out: Vec<u8>, which: [u64], from: u64, to: u64, high: i32, low: i32) {
+    let head: Vec<u8> = [which.len().to_u8()]
+    for i in which { head.push_bytes([s.parts[i].id, 0]) }
+    head.push_bytes([from.to_u8(), to.to_u8(), (high << 4 | low).to_u8()])
+    mark(mut out, 0xda, head)
+    let p = Pen { out: [] }
+    let one = which.len() == 1
+    let across = if one { s.parts[which[0]].across } else { (s.w + s.max_h * 8 - 1) / (s.max_h * 8) }
+    let rows = if one { s.parts[which[0]].down } else { (s.h + s.max_v * 8 - 1) / (s.max_v * 8) }
+    let last = [0i32; 4]
+    for n in 0..across * rows {
+        if s.every > 0 && n > 0 && n % s.every == 0 {
+            p.flush(s.others)
+            while p.many != 0 { p.put(1, 1) }
+            p.out.push_bytes([0xff, 0xd0 + ((n / s.every - 1) % 8).to_u8()])
+            last = [0; 4]
+        }
+        for i in which {
+            let part = s.parts[i]
+            let (h, v): (u64, u64) = if one { (1, 1) } else { (part.h, part.v) }
+            for j in 0..h * v {
+                let b = part.blocks[(n / across * v + j / h) * part.wide + n % across * h + j % h]
+                if from == 0 {
+                    if high > 0 { p.put((b[0] >> low & 1).to_u32(), 1) } else {
+                        p.number(s.first, 0, (b[0] >> low) - last[i])
+                        last[i] = b[0] >> low
+                    }
+                }
+                if to > 0 { if high > 0 { p.more(s.others, b, from, to, low) } else { p.rest(s.others, b, std.num.max(from, 1), to, low, s.in_passes) } }
+            }
+        }
+    }
+    p.flush(s.others)
+    while p.many != 0 { p.put(1, 1) }
+    // Some end the last stretch as all others.
+    if s.every > 0 && !s.in_passes && across * rows % s.every == 0 && t.pick(2) == 0 { p.out.push_bytes([0xff, 0xd0 + ((across * rows / s.every - 1) % 8).to_u8()]) }
+    out.push_bytes(p.out)
+}
+
+/// A JPEG of any kind.
+fn any_jpeg(mut t: std.Tape) -> Vec<u8> {
+    let (w, h, n) = (t.pick(50) + 1, t.pick(250) + 1, [1u64, 3, 3, 3, 3, 4][t.pick(6)])
+    let (h0, v0) = [(1u64, 1u64), (2, 1), (2, 2), (2, 2), (1, 2), (4, 1), (2, 4)][t.pick(7)]
+    let s = Script { w, h, max_h: h0, max_v: v0, parts: [], first: any_codes(mut t, true), others: any_codes(mut t, false), every: [0u64, 0, 1, 2, 5, 11][t.pick(6)], in_passes: t.pick(2) == 0 }
+    let rgb = t.pick(8) == 0
+    let out = b"\xff\xd8".to_vec()
+    if t.pick(2) == 0 { mark(mut out, 0xe0, b"JFIF\0\x01\x01\0\0\x01\0\x01\0\0") }
+    if t.pick(3) == 0 { mark(mut out, 0xee, [65, 100, 111, 98, 101, 0, 100, 0, 0, 0, 0, t.pick(3).to_u8()]) }
+    let units: Vec<u8> = [0]
+    for _ in 0..64 { units.push((t.pick(24) + 1).to_u8()) }
+    mark(mut out, 0xdb, units)
+    let frame: Vec<u8> = [8, 0, h.to_u8(), 0, w.to_u8(), n.to_u8()]
+    // Few numbers, many, or none but the first.
+    let dense = [0u64, 2, 8, 40][t.pick(4)]
+    for i in 0..n {
+        // The first and the fourth are there most often.
+        let (ph, pv): (u64, u64) = if i % 3 == 0 { (h0, v0) } else if t.pick(6) == 0 { (h0, 1) } else { (1, 1) }
+        let id = if rgb && n == 3 { [82u8, 71, 66][i] } else { i.to_u8() + 1 }
+        frame.push_bytes([id, (ph << 4 | pv).to_u8(), 0])
+        // One alone tells nothing by how often it is there.
+        let (mh, mv) = (h0 * 8, v0 * 8)
+        let wide = (w + mh - 1) / mh * ph
+        let blocks: Vec<[i32; 64]> = []
+        for _ in 0..wide * ((h + mv - 1) / mv * pv) {
+            let b = [0i32; 64]
+            b[0] = t.pick(120).to_i32() - 60
+            for _ in 0..t.pick(dense + 1) { b[t.pick(63) / (t.pick(4) + 1) + 1] = [1i32, -1, 2, -3, 9, -30][t.pick(6)] }
+            blocks.push(b)
+        }
+        s.parts.push(Part { id, h: ph, v: pv, across: (w * ph + mh - 1) / mh, down: (h * pv + mv - 1) / mv, wide, blocks })
+    }
+    mark(mut out, if s.in_passes { 0xc2 } else { 0xc0 + t.pick(2).to_u8() }, frame)
+    let codes: Vec<u8> = [0]
+    codes.push_bytes(s.first.told)
+    codes.push(0x10)
+    codes.push_bytes(s.others.told)
+    mark(mut out, 0xc4, codes)
+    if s.every > 0 { mark(mut out, 0xdd, [0, s.every.to_u8()]) }
+    let all: Vec<u64> = [i for i in 0..n]
+    // No more than ten blocks go together.
+    let together = s.parts.fold(0u64, { a, p => a + p.h * p.v }) <= 10 && t.pick(3) != 0
+    if !s.in_passes {
+        if together { s.stretch(mut t, mut out, all, 0, 63, 0, 0) } else { for i in 0..n { s.stretch(mut t, mut out, [i], 0, 63, 0, 0) } }
+    } else {
+        let low = t.pick(3).to_i32()
+        // Where the others of each part are cut in two, if they are.
+        let cuts = [t.pick(63) + 1 for _ in 0..n]
+        let at = low
+        while at >= 0 {
+            let high = if at == low { 0 } else { at + 1 }
+            if together { s.stretch(mut t, mut out, all, 0, 0, high, at) } else { for i in 0..n { s.stretch(mut t, mut out, [i], 0, 0, high, at) } }
+            for i in 0..n {
+                s.stretch(mut t, mut out, [i], 1, cuts[i], high, at)
+                if cuts[i] < 63 { s.stretch(mut t, mut out, [i], cuts[i] + 1, 63, high, at) }
+            }
+            at -= 1
+        }
+    }
+    out.push_bytes([0xff, 0xd9])
+    out
+}
+
+priv fn of_library(d: [u8]) -> Option<Vec<u8>> { .Some((image.decode(d, image.Caps {}) catch { _ => return .None }).pixels) }
+
+test "a JPEG of any kind is as the library reads it, and one with a wrong byte does not trap" {
+    assert prove.flaw(verify.check(seed: 3, trials: 600) { mut t =>
+        let file = any_jpeg(mut t)
+        let .Some(want) = of_library(file) else { return false }
+        let got = read_bitmap(file, BLACK) catch { _ => return false }
+        if got.px != want { return false }
+        let at = 2 + t.pick(file.len() - 4)
+        file[at] = file[at] ^ (1 + t.pick(255)).to_u8()
+        let ours: Option<Vec<u8>> = try { .Some(read_bitmap(file, BLACK)?.px) } catch { _ => .None }
+        let theirs = of_library(file)
+        ours is .None || theirs is .None || ours == theirs
+    }) == ""
+}
+
+test "a JPEG that is damaged or ends too early is shown as far as it goes" {
+    let px: Vec<u8> = []
+    for i in 0..300 * 200u64 { px.push_bytes([(i % 300).to_u8(), (i / 300).to_u8(), 90, 255]) }
+    let whole = try { image.jpeg.encode_420(image.Image { w: 300, h: 200, pixels: px }, 80)? } catch { _ => [] }
+    let want = read_bitmap(whole, BLACK)?.px
+    // Half of it, and the mark that ends it.
+    let half = whole.view_range(0, whole.len() / 2).to_vec()
+    half.push_bytes([0xff, 0xd9])
+    let got = read_bitmap(half, BLACK)?.px
+    assert got.view_range(0, 300 * 60 * 4) == want.view_range(0, 300 * 60 * 4) && got.view_range(got.len() - 4, got.len()) == [128u8, 128, 128, 255]
+    // With marks in between the rest comes after what is wrong.
+    assert prove.flaw(verify.check(seed: 2, trials: 200) { mut t =>
+        let file = any_jpeg(mut t)
+        let from: u64 = 2
+        while file[from + 1] != 0xda { from += 2 + (file[from + 2].to_u64() << 8 | file[from + 3].to_u64()) }
+        from += 2 + file[from + 3].to_u64()
+        // Up to where the next stretch says what it is.
+        let to = from
+        while file[to] != 255 || file[to + 1] != 0xda && file[to + 1] != 0xd9 { to += 1 }
+        let at = from + t.pick(std.num.max(to - from, 1))
+        if file[at] == 255 || file[at - 1] == 255 { return true }
+        file[at] = t.pick(255).to_u8()
+        let _ = read_bitmap(file, BLACK) catch { _ => return false }
+        true
+    }) == ""
+}
+
+test "a JPEG drawn as it is read is the one that is drawn from all of it" {
+    assert prove.flaw(verify.check(seed: 8, trials: 300) { mut t => drawn_in_parts(any_jpeg(mut t), mut t) }) == ""
+}

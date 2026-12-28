@@ -1,0 +1,14 @@
+namespace scootbg.tmpp
+pub fn main() { provide { std.sys.Host } {
+    let d = std.sys.Fs.read("/private/tmp/claude-501/s/273520517271/scratchpad/faults/b/prog-1080.jpg") catch { _ => return }
+    for _ in 0..150 {
+      let label = scootbg.label_of(d) catch { _ => return }
+      let o = scootbg.Size { w: 1920, h: 1080 }
+      let .Some(dr) = scootbg.Drawing.new(label.size, label.lie, scootbg.Style {}, o) else { return }
+      let from = scootbg.open_picture(d, label, scootbg.BLACK, dr.reach()) catch { _ => return }
+      let out = std.Vec.zeroed_u8(1920 * 16 * 4)
+      let top: u32 = 0
+      while top < 1080 { let n = std.num.min(16, 1080 - top); dr.rows(mut from, d, top, mut out[0..n.to_u64() * 7680]) catch { _ => return }; top += n }
+      from.finish(d) catch { _ => return }
+    }
+} }

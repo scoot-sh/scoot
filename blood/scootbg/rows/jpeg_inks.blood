@@ -1,0 +1,57 @@
+/// The pixels of a JPEG that is told as four inks, as one for print is.
+namespace scootbg.rows
+
+/// Adds the pixels of `m.h` rows to `px`, if this knows how: where there is as much black as light. All
+/// inks are told the other way around, as how much light they let by.
+fn inks_shown(mut parts: Vec<image.jpeg.Component>, m: image.jpeg.Metadata, mut px: Vec<u8>) -> bool fails { Broken } {
+    if parts.len() != 4 || parts[3].h != m.max_h || parts[3].v != m.max_v { return false }
+    let (at, w, h) = (px.len(), m.w.to_u64(), m.h.to_u64())
+    let of_tints = m.has_adobe && m.adobe_transform != 0
+    if of_tints {
+        // The three others are told as light and two tints, as those of any other.
+        let black = parts.pop() ?? return false
+        let plain = m
+        plain.has_adobe = false
+        image.jpeg.render_into(mut parts, plain, image.JpegOptions {}, mut px) catch { _ => fail Broken {} }
+        parts.push(black)
+    } else {
+        if parts.any({ p => p.h != m.max_h || p.v != m.max_v }) { return false }
+        let _ = px.write_zeroed_u8(w * h * 4, { mut to: [u8] => to.len() })
+    }
+    let row = parts[3].alloc_x.to_u64() * 8
+    for y in 0..h {
+        let (from, to) = (y * row, at + y * w * 4)
+        let out = px.slice_mut(to, to + w * 4)
+        let black = parts[3].plane.view_range(from, from + w)
+        if of_tints { darken(mut out, black) } else {
+            laid(mut out, parts[0].plane.view_range(from, from + w), parts[1].plane.view_range(from, from + w), parts[2].plane.view_range(from, from + w), black)
+        }
+    }
+    true
+}
+
+/// `x` of 255 parts of `k`.
+@inline(always)
+@overflow(wrap)
+priv fn part_of(x: u8, k: u8) -> u8 {
+    let y = x.to_u16() * k.to_u16() + 127
+    (y + 1 + (y >> 8) >> 8).to_u8()
+}
+
+@inline(never)
+@overflow(wrap)
+priv fn darken(mut out: [u8], black: [u8]) {
+    let n = std.num.min(out.len() / 4, black.len())
+    for x in 0..n { for i in 0..3u64 { out[x * 4 + i] = part_of(255 - out[x * 4 + i], black[x]) } }
+}
+
+@inline(never)
+@overflow(wrap)
+priv fn laid(mut out: [u8], c: [u8], m: [u8], y: [u8], k: [u8]) {
+    let n = std.num.min(std.num.min(std.num.min(out.len() / 4, c.len()), m.len()), std.num.min(y.len(), k.len()))
+    for x in 0..n {
+        out[x * 4] = part_of(c[x], k[x])
+        out[x * 4 + 1] = part_of(m[x], k[x])
+        out[x * 4 + 2] = part_of(y[x], k[x])
+    }
+}

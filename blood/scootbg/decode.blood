@@ -180,14 +180,18 @@ pub fn label_of(d: [u8]) -> Label fails { Undrawn } {
 /// How many bytes it takes to read a picture of which `most` rows are wanted at once.
 pub fn room_for(d: [u8], h: Label, most: u32) -> u64 {
     let all = h.size.w.to_u64() * h.size.h.to_u64() * 4
-    if h.format != .Png { return all }
-    // Of an interlaced one every second row waits for its turn.
-    std.num.min(all, h.size.w.to_u64() * 4 * (most.to_u64() + std.num.max(most / 4, 64).to_u64())) + (if d[28] == 1 { all / 2 } else { 0 })
+    std.num.min(all, h.size.w.to_u64() * 4 * (most.to_u64() + std.num.max(most / 4, 256).to_u64())) + (match h.format {
+        // Of an interlaced one every second row waits for its turn.
+        .Png => if d[28] == 1 { all / 2 } else { 0 }
+        .Jpeg => rows.Jpeg.keeps(d)
+        _ => all
+    })
 }
 
 /// Begins to read a picture over `fill`. `most` of its rows are wanted at once.
 pub fn open_picture(d: [u8], h: Label, fill: Color, most: u32) -> rows.Source fails { Undrawn } {
     if h.format == .Png { return try { rows.Source.png(rows.Png.new(d, fill)?, h.size.w, h.size.h, most)? } catch { rows.Broken {} => fail broken() } }
+    if h.format == .Jpeg { return try { rows.Source.jpeg(rows.Jpeg.new(d)?, h.size.w, h.size.h, most)? } catch { rows.Broken {} => fail broken() } }
     let caps = image.Caps { max_pixels: MAX_PIXELS }
     let got = try {
         match h.format {
@@ -205,7 +209,7 @@ pub fn open_picture(d: [u8], h: Label, fill: Color, most: u32) -> rows.Source fa
     let px = pixels
     if h.format == .Gif { if first_frame(d) is .Some(a) { uncover(mut px.view_of_mut(), h.size, a) } }
     if h.clear || h.format == .Gif { flatten(mut px.view_of_mut(), fill) }
-    rows.Source.whole(move px, w, high)
+    rows.Source.whole(move px, w, high, most)
 }
 
 /// The whole picture in a file's bytes, over `fill`.
@@ -232,7 +236,6 @@ pub fn read_bitmap(d: [u8], fill: Color) -> Bitmap fails { Undrawn } {
 /// The pixels of a picture that is too large for the library.
 priv fn read_large(d: [u8], h: Label) -> Vec<u8> fails { Undrawn } {
     let (px, what): (Option<Vec<u8>>, str) = match h.format {
-        .Jpeg => (try { jpeg_in_one(d, h.size)? } catch { Undrawn { why } => fail Undrawn { why }, e => fail undrawn(e) }, "a JPEG of this kind")
         .Gif => (.None, "a GIF")
         _ => (.None, "a WebP")
     }

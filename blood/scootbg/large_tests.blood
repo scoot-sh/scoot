@@ -65,22 +65,27 @@ priv fn by_library(d: [u8]) -> Option<Vec<u8>> {
 test "a picture drawn as it is read is the one that is drawn from all of it" {
     assert prove.flaw(verify.check(seed: 5, trials: 400) { mut t =>
         let file = any_png(mut t)
-        let b = read_bitmap(file, UNDER) catch { _ => return false }
-        let style = Style { mode: [Mode.Fill, .Fit, .Stretch, .Center, .Tile][t.pick(5)], filter: [Filter.Lanczos3, .CatmullRom, .Bilinear, .Nearest][t.pick(4)], fill: UNDER }
-        let (lie, o) = (lie_of(t.uint_span(1, 8).to_u32()), Size { w: (t.pick(60) + 1).to_u32(), h: (t.pick(60) + 1).to_u32() })
-        let label = label_of(file) catch { _ => return false }
-        let .Some(d) = Drawing.new(b.size, lie, style, o) else { return false }
-        let from = open_picture(file, label, UNDER, d.reach()) catch { _ => return false }
-        let (out, many, row) = (std.Vec.zeroed_u8(pixels_of(o) ?? 0), d.at_once(5), o.w.to_u64() * 4)
-        let top: u32 = 0
-        while top < o.h {
-            let end = std.num.min(top + many, o.h)
-            d.rows(mut from, file, top, mut out[top.to_u64() * row..end.to_u64() * row]) catch { _ => return false }
-            top = end
-        }
-        from.finish(file) catch { _ => return false }
-        out == drawn(Bitmap { size: b.size, lie, px: b.px.clone() }, style, o)
+        drawn_in_parts(file, mut t)
     }) == ""
+}
+
+/// Whether a picture is the same if some of its rows are drawn before the next are read.
+fn drawn_in_parts(file: [u8], mut t: std.Tape) -> bool {
+    let b = read_bitmap(file, UNDER) catch { _ => return false }
+    let style = Style { mode: [Mode.Fill, .Fit, .Stretch, .Center, .Tile][t.pick(5)], filter: [Filter.Lanczos3, .CatmullRom, .Bilinear, .Nearest][t.pick(4)], fill: UNDER }
+    let (lie, o) = (lie_of(t.uint_span(1, 8).to_u32()), Size { w: (t.pick(60) + 1).to_u32(), h: (t.pick(60) + 1).to_u32() })
+    let label = label_of(file) catch { _ => return false }
+    let .Some(d) = Drawing.new(b.size, lie, style, o) else { return false }
+    let from = open_picture(file, label, UNDER, d.reach()) catch { _ => return false }
+    let (out, many, row) = (std.Vec.zeroed_u8(pixels_of(o) ?? 0), d.at_once(5), o.w.to_u64() * 4)
+    let top: u32 = 0
+    while top < o.h {
+        let end = std.num.min(top + many, o.h)
+        d.rows(mut from, file, top, mut out[top.to_u64() * row..end.to_u64() * row]) catch { _ => return false }
+        top = end
+    }
+    from.finish(file) catch { _ => return false }
+    out == drawn(Bitmap { size: b.size, lie, px: b.px.clone() }, style, o)
 }
 
 test "a PNG read by its rows is as the library reads it, and one with a wrong byte is refused by both" {
@@ -95,26 +100,6 @@ test "a PNG read by its rows is as the library reads it, and one with a wrong by
         let ours: Option<Vec<u8>> = try { .Some(read_bitmap(file, UNDER)?.px) } catch { _ => .None }
         let theirs = by_library(file)
         ours is .None || theirs is .None || ours == theirs
-    }) == ""
-}
-
-test "a JPEG read in one go is as the library reads it, and one with a wrong byte does not trap" {
-    assert prove.flaw(verify.check(seed: 3, trials: 150) { mut t =>
-        let (w, h) = (t.pick(60) + 18, t.pick(40) + 4)
-        let px: Vec<u8> = []
-        for i in 0..w * h { px.push_bytes([(i % w * 5 % 256).to_u8(), (i / w * 7 % 256).to_u8(), t.pick(256).to_u8(), 255]) }
-        let picture = image.Image { w: w.to_u32(), h: h.to_u32(), pixels: px }
-        let tight = t.pick(2) == 0
-        let file = try { if tight { image.jpeg.encode_420(picture, 80)? } else { image.jpeg.encode(picture, 80)? } } catch { _ => return false }
-        let want = image.decode(file, image.Caps {}) catch { _ => return false }
-        let got = (jpeg_in_one(file, Size { w: w.to_u32(), h: h.to_u32() }) catch { _ => return false }) ?? return false
-        // The library fills up a last group of four rows in another way.
-        let same = if tight && h % 4 != 0 { (h / 4 * 4 - 2) * w * 4 } else { w * h * 4 }
-        if got.len() != w * h * 4 || got.view_range(0, same) != want.pixels.view_range(0, same) { return false }
-        let at = 2 + t.pick(file.len() - 2)
-        file[at] = file[at] ^ (1 + t.pick(255)).to_u8()
-        let _ = jpeg_in_one(file, Size { w: w.to_u32(), h: h.to_u32() }) catch { _ => .None }
-        true
     }) == ""
 }
 
@@ -145,7 +130,7 @@ test "a picture of more pixels than the library decodes is read, and one that li
 }
 
 /// A mark of a JPEG with what belongs to it.
-priv fn mark(mut file: Vec<u8>, code: u8, data: [u8]) {
+fn mark(mut file: Vec<u8>, code: u8, data: [u8]) {
     file.push_bytes([0xff, code])
     file.push_u16_be((data.len() + 2).to_u16())
     file.push_bytes(data)
@@ -179,9 +164,7 @@ test "a JPEG is as large as the library takes it to be, or refused, however its 
     // Such a mark harms no other picture.
     let marked = b"\xff\xd8\xff\x01".to_vec()
     marked.push_bytes(real.view_range(2, real.len()))
-    let got = jpeg_in_one(marked, Size { w: 64, h: 64 })?
-    assert got == .Some(image.decode(real, image.Caps {})?.pixels)
+    assert read_bitmap(marked, BLACK)?.px == image.decode(real, image.Caps {})?.pixels
     // As many pixels, in other rows.
-    let said = try { let _ = jpeg_in_one(real, Size { w: 32, h: 128 })?; "read" } catch { Undrawn { why } => why.says(), _ => "" }
-    if !said.contains("truncated or corrupt") { std.r#test.fail_msg(said) }
+    assert (try { let _ = rows.Source.jpeg(rows.Jpeg.new(real)?, 32, 128, 1)?; false } catch { rows.Broken {} => true })
 }

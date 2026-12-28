@@ -7,24 +7,22 @@ pub struct Taps {
     priv first: Vec<u32>
     priv count: Vec<u32>
     priv parts: Vec<i32>
-    /// The parts again, laid out as `spread` takes them.
-    priv fours: Vec<i16>
+    /// The parts again, laid out as `spread` takes them, and how many bytes they are for a pixel.
+    priv near: Vec<u8> = []
+    priv long: u64 = 0
     priv room: u64
 }
 
-/// Lays the parts out for four pixels at a time: the first two parts for each
-/// of the four channels, then the last two.
-priv fn Taps.by_fours(mut t: Taps) {
+/// Lays the parts out for `spread`: two bytes each, eight at a time.
+priv fn Taps.by_eights(mut t: Taps) {
+    t.long = (t.room + 7) / 8 * 16
     for x in 0..t.first.len() {
-        for block in 0..(t.room + 3) / 4 {
-            for i in 0..16u64 {
-                let k = block * 4 + i / 8 * 2 + i % 2
-                // Only a lone tap is a whole, and one less of 32768 is never
-                // seen after rounding.
-                t.fours.push(if k < t.room { std.num.min(t.parts[x * t.room + k], 32767).to_i16() } else { 0 })
-            }
+        for k in 0..t.long / 2 {
+            // Only a lone tap is a whole, and one less of 32768 is never seen after rounding.
+            t.near.push_u16_le((if k < t.room { std.num.min(t.parts[x * t.room + k], 32767) } else { 0 }).to_u16())
         }
     }
+    t.near.push_bytes([0; 16])
 }
 
 priv const PI: f32 = 3.14159265
@@ -53,7 +51,7 @@ priv fn Filter.at(f: Filter, x: f32) -> f32 {
 
 /// The taps to make `to` pixels of `from`.
 priv fn Taps.new(f: Filter, from: u32, to: u32) -> Taps {
-    let t = Taps { first: [], count: [], parts: [], fours: [], room: 1 }
+    let t = Taps { first: [], count: [], parts: [], room: 1 }
     if f == .Nearest {
         let step = (from.to_u64() << 32) / to.to_u64()
         for i in 0..to.to_u64() {
@@ -154,7 +152,7 @@ pub fn Scaler.new(f: Filter, from: Area, to: Size) -> Scaler {
         to
         across: if from.w == to.w { .None } else {
             let t = Taps.new(f, from.w, to.w)
-            t.by_fours()
+            t.by_eights()
             .Some(t)
         }
         down
@@ -180,7 +178,7 @@ pub fn Scaler.left(s: Scaler) -> u64 { s.from.x.to_u64() }
 pub fn Scaler.as_it_is(s: Scaler) -> bool { s.across is .None && s.down is .None }
 
 /// How many bytes a pixel of a new row is, by how many one of an old row is.
-pub fn Scaler.each(s: Scaler, from: u64) -> u64 { if s.across is .None { from } else { 4 } }
+pub fn Scaler.each(s: Scaler, from: u64) -> u64 { if s.across is .None || from == 1 { from } else { 4 } }
 
 priv const HALF: i32 = 16384
 
@@ -222,14 +220,26 @@ const CHUNK: u64 = 32
 priv fn squash(px: [u8], first: u64, skip: u64, parts: [i32], wide: u64, mut out: [u8]) {
     let x: u64 = 0
     while x + CHUNK <= wide {
-        let sums: [i32; 32] = [HALF; 32]
-        for k in 0..parts.len() {
-            let at = first + x + k * skip
+        let half = std.simd.i32x8.splat(HALF)
+        let (a, b, c, d) = (half, half, half, half)
+        let at = first + x
+        for part in parts {
             let row: [u8] = px[at..at + CHUNK]
             // Only a lone tap is a whole, and one less of 32768 is never seen.
-            let part = std.num.min(parts[k], 32767).to_i16().to_i32()
-            for i in 0..CHUNK { sums[i] = sums[i] + row[i].to_i32() * part }
+            let part = std.simd.i32x8.widen_i16(std.simd.i16x8.splat(std.num.min(part, 32767).to_i16()))
+            let (r0, r1) = eights(std.simd.i16x16.widen_u8(std.simd.u8x16.load(row, 0)))
+            let (r2, r3) = eights(std.simd.i16x16.widen_u8(std.simd.u8x16.load(row, 16)))
+            a += std.simd.i32x8.widen_i16(r0) * part
+            b += std.simd.i32x8.widen_i16(r1) * part
+            c += std.simd.i32x8.widen_i16(r2) * part
+            d += std.simd.i32x8.widen_i16(r3) * part
+            at += skip
         }
+        let sums: [i32; 32] = [0; 32]
+        std.simd.i32x8.store_slice(a, mut sums, 0)
+        std.simd.i32x8.store_slice(b, mut sums, 8)
+        std.simd.i32x8.store_slice(c, mut sums, 16)
+        std.simd.i32x8.store_slice(d, mut sums, 24)
         put_sums(sums, mut out[x..x + CHUNK])
         x += CHUNK
     }
@@ -239,6 +249,13 @@ priv fn squash(px: [u8], first: u64, skip: u64, parts: [i32], wide: u64, mut out
         out[x] = byte_of(sum)
         x += 1
     }
+}
+
+@inline(always)
+priv fn eights(v: simd<i16, 16>) -> (simd<i16, 8>, simd<i16, 8>) {
+    let t: [u8; 32] = [0; 32]
+    std.simd.i16x16.store(v, mut t, 0)
+    (std.simd.i16x8.load(t, 0), std.simd.i16x8.load(t, 16))
 }
 
 priv fn put_sums(sums: [i32; 32], mut out: [u8]) {
@@ -272,32 +289,60 @@ priv fn packed(v: simd<i32, 4>, n: u64) -> simd<u8, 16> {
 @inline(always)
 priv fn bytes_of(sum: simd<i32, 4>, n: u64) -> simd<u8, 16> { packed(std.simd.i32x4.clamp(sum >> std.simd.i32x4.splat(15), 0, 255), n) }
 
-/// From four pixels: the reds of the first two side by side, their greens,
-/// blues and fourths, then the same of the last two.
-priv fn pairs_of(each: u64) -> [u8; 16] {
-    match each {
-        1 => [0, 1, 0, 1, 0, 1, 128, 128, 2, 3, 2, 3, 2, 3, 128, 128]
-        3 => [0, 3, 1, 4, 2, 5, 128, 128, 6, 9, 7, 10, 8, 11, 128, 128]
-        _ => [0, 4, 1, 5, 2, 6, 128, 128, 8, 12, 9, 13, 10, 14, 128, 128]
-    }
+@inline(always)
+priv fn shorts(v: simd<u8, 16>) -> simd<i32, 8> {
+    let t: [u8; 16] = [0; 16]
+    std.simd.u8x16.store(v, mut t, 0)
+    std.simd.i32x8.widen_i16(std.simd.i16x8.load(t, 0))
 }
 
-/// Scales one row across, taking the old pixels four at a time.
+/// Scales one row across.
+priv fn spread(row: [u8], t: Taps, each: u64, to: u64, mut out: [u8]) { if each == 1 { spread_light(row, t, to, mut out) } else { spread_colors(row, t, each, to, mut out) } }
+
+/// Takes the old pixels four at a time, and gives four bytes for each new one.
+@inline(never)
 @overflow(wrap)
-priv fn spread(row: [u8], t: Taps, each: u64, to: u64, mut out: [u8]) {
-    let pairs = std.simd.u8x16.from_array(pairs_of(each))
-    let block = (t.room + 3) / 4 * 16
+priv fn spread_colors(row: [u8], t: Taps, each: u64, to: u64, mut out: [u8]) {
+    let order = std.simd.u8x16.from_array(if each == 3 { [0, 1, 2, 128, 3, 4, 5, 128, 6, 7, 8, 128, 9, 10, 11, 128] } else { [0, 1, 2, 128, 4, 5, 6, 128, 8, 9, 10, 128, 12, 13, 14, 128] })
+    // The parts of two pixels, once for each of their bytes.
+    let low = std.simd.u8x16.from_array([0, 1, 0, 1, 0, 1, 0, 1, 2, 3, 2, 3, 2, 3, 2, 3])
+    let high = std.simd.u8x16.from_array([4, 5, 4, 5, 4, 5, 4, 5, 6, 7, 6, 7, 6, 7, 6, 7])
     for x in 0..to {
         let sum = std.simd.i32x8.splat(0)
         let at = t.first[x].to_u64() * each
-        let from = x * block
+        let from = x * t.long
         for _ in 0..(t.count[x].to_u64() + 3) / 4 {
-            let four = std.simd.i16x16.widen_u8(std.simd.u8x16.swizzle(std.simd.u8x16.load(row, at), pairs))
-            sum = sum + std.simd.i16x16.madd(four, std.simd.i16x16.load_slice(t.fours, from))
+            let (a, b) = eights(std.simd.i16x16.widen_u8(std.simd.u8x16.swizzle(std.simd.u8x16.load(row, at), order)))
+            let parts = std.simd.u8x16.load(t.near, from)
+            sum += std.simd.i32x8.widen_i16(a) * shorts(std.simd.u8x16.swizzle(parts, low))
+            sum += std.simd.i32x8.widen_i16(b) * shorts(std.simd.u8x16.swizzle(parts, high))
             at += each * 4
-            from += 16
+            from += 8
         }
         let (a, b) = halves(sum)
         std.simd.u8x16.store(bytes_of(a + b + std.simd.i32x4.splat(HALF), 0), mut out, x * 4)
     }
+}
+
+/// The same of a picture that is light alone: a byte for each.
+@inline(never)
+@overflow(wrap)
+priv fn spread_light(row: [u8], t: Taps, to: u64, mut out: [u8]) {
+    for x in 0..to {
+        let sum = std.simd.i32x4.splat(0)
+        let at = t.first[x].to_u64()
+        let from = x * t.long
+        for _ in 0..(t.count[x].to_u64() + 7) / 8 {
+            sum += std.simd.i16x8.madd(light(std.simd.u8x16.load(row, at)), std.simd.i16x8.load(t.near, from))
+            at += 8
+            from += 16
+        }
+        out[x] = byte_of(std.simd.i32x4.reduce_add(sum) + HALF)
+    }
+}
+
+@inline(always)
+priv fn light(v: simd<u8, 16>) -> simd<i16, 8> {
+    let (a, _) = eights(std.simd.i16x16.widen_u8(v))
+    a
 }

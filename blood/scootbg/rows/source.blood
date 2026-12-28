@@ -4,19 +4,35 @@ namespace scootbg.rows
 priv enum By {
     /// They are all there.
     Whole
+    /// They are all there, four bytes a pixel, but are taken from there to be near each other: to
+    /// scale what lies far apart takes three times as long.
+    Far { px: Vec<u8> }
     Png { p: Png }
+    Jpeg { j: Jpeg }
 }
 
 pub struct Source { pub held: Held, priv by: By, priv h: u32 }
 
-/// Of a picture that is there as a whole, four bytes a pixel.
-pub fn Source.whole(move px: Vec<u8>, w: u32, h: u32) -> Source { Source { held: Held.whole(move px, w, h), by: .Whole, h } }
+/// What a processor keeps near of a picture.
+priv const NEAR: u64 = 8 << 20
+
+/// Of a picture that is there as a whole, four bytes a pixel, of which `most` rows are wanted at once.
+pub fn Source.whole(move px: Vec<u8>, w: u32, h: u32, most: u32) -> Source {
+    if most == 1 || px.len() <= NEAR { return Source { held: Held.whole(move px, w, h), by: .Whole, h } }
+    Source { held: Held.new(w, h, 3, most, 1, 0), by: .Far { px }, h }
+}
 
 /// Of a PNG, of which `most` rows are wanted at once. Its first bytes said that it is `w` by `h`.
 pub fn Source.png(move p: Png, w: u32, h: u32, most: u32) -> Source fails { Broken } {
     if p.w != w || p.h != h { fail Broken {} }
     let each = p.each()
-    Source { held: Held.new(w, h, each, most, EIGHT.to_u32()), by: .Png { p: move p }, h }
+    Source { held: Held.new(w, h, each, most, EIGHT.to_u32(), 1), by: .Png { p: move p }, h }
+}
+
+/// Of a JPEG.
+pub fn Source.jpeg(move j: Jpeg, w: u32, h: u32, most: u32) -> Source fails { Broken } {
+    if j.w != w || j.h != h { fail Broken {} }
+    Source { held: Held.new(w, h, j.each(), most, j.some(), 4), by: .Jpeg { j: move j }, h }
 }
 
 /// Reads on until row `end` comes next. The rows before `first` are not wanted any more.
@@ -28,6 +44,15 @@ pub fn Source.have(mut s: Source, d: [u8], first: u32, end: u32) fails { Broken 
             let p = p
             while s.held.end < end { p.next(d, mut s.held)? }
             s.by = .Png { p: move p }
+        }
+        .Jpeg { j } => {
+            let j = j
+            while s.held.end < end { j.next(d, mut s.held)? }
+            s.by = .Jpeg { j: move j }
+        }
+        .Far { px } => {
+            while s.held.end < end { s.held.take_row(px) }
+            s.by = .Far { px }
         }
         .Whole => fail Broken {}
     }
