@@ -15,9 +15,9 @@
 >>>>
 
 <<<< scootnotify/daemon.blood  # quiet hours stay in the zone they began in
-    if Zone.heard() {
+    if other {
 ====
-    if false {
+    if false && other {
 >>>>
 
 <<<< scootnotify/daemon.blood  # what the zone moved is not worked out again
@@ -28,9 +28,9 @@
 >>>>
 
 <<<< scootnotify/daemon.blood  # every turn, so every picture, asks for the zone's file
-t.at >= (h.zoned ?? 0) + ZONE_EVERY {
+(t.at >= z.at + ZONE_EVERY,
 ====
-true {
+(true,
 >>>>
 
 <<<< scootbg/hours.blood  # the hour of the wallpaper is Greenwich's
@@ -200,4 +200,34 @@ pub fn Daemon.at(
         let done
 ====
         let done
+>>>>
+
+<<<< scootnotify/daemon.blood  # after a night the zone is asked for only in ten seconds
+    if due || slept {
+====
+    if due {
+>>>>
+
+<<<< scootnotify/daemon.blood  # a clock that was set back is not noticed
+std.num.max(wall - here, here - wall) >= 1000
+====
+wall - here >= 1000
+>>>>
+
+<<<< scootnotify/daemon.blood  # a clock that was set ahead, as by a night, is not noticed
+std.num.max(wall - here, here - wall) >= 1000
+====
+here - wall >= 1000
+>>>>
+
+<<<< scootnotify/daemon.blood  # the first card after a night is judged by the zone of before
+if slept && h.c.hours is .Some(_) { Zone.wait(FAR_MS) } else { Zone.heard() }
+====
+Zone.heard()
+>>>>
+
+<<<< scootbar/modules.blood  # a clock that was set back shows the old zone until it is where it was
+            if now != m.zoned { m.ask_zone(now) }
+====
+            if now > m.zoned { m.ask_zone(now) }
 >>>>

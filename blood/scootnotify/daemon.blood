@@ -55,7 +55,7 @@ struct House {
     wall: i32 = -1
     wall_at: Option<i64> = .None
     /// When the zone was last asked for; none at the start.
-    zoned: Option<u64> = .None
+    zoned: Option<Now> = .None
     /// The zone was heard once, or was waited for in vain.
     knows: bool = false
     /// The cards on screen; none without a compositor.
@@ -172,22 +172,32 @@ fn House.new(move link: dbus.Link, move server: scootkit.control.Server, c: Conf
 priv fn House.await_zone(mut h: House, c: Config) needs { std.sys.Clock, Zone } {
     if h.knows || c.hours is .None { return }
     if h.zoned is .None {
-        h.zoned = .Some(now().at)
+        h.zoned = .Some(now())
         Zone.ask()
     }
     let _ = Zone.wait(FAR_MS)
     h.knows = true
 }
 
+/// Since `was` the clock on the wall went on by another time than went by here, a second or more:
+/// the machine slept, or somebody set it.
+priv fn Now.is_astray(was: Now, t: Now) -> bool {
+    let (wall, here) = (t.wall.to_i64() - was.wall.to_i64(), t.at.to_i64() - was.at.to_i64())
+    std.num.max(wall - here, here - wall) >= 1000
+}
+
 /// Hears whoever woke it.
 fn House.take(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone } {
     // Before anyone is answered.
     let t = now()
-    if h.zoned is .None || t.at >= (h.zoned ?? 0) + ZONE_EVERY {
-        h.zoned = .Some(t.at)
+    let (due, slept) = if h.zoned is .Some(z) { (t.at >= z.at + ZONE_EVERY, z.is_astray(t)) } else { (true, false) }
+    if due || slept {
+        h.zoned = .Some(t)
         Zone.ask()
     }
-    if Zone.heard() {
+    // The first card after a night, or a journey, is judged by the zone of now.
+    let other = if slept && h.c.hours is .Some(_) { Zone.wait(FAR_MS) } else { Zone.heard() }
+    if other {
         h.knows = true
         h.s.quiet.moved()
         // The times on the cards and in the center.

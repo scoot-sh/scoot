@@ -128,7 +128,7 @@ pub struct Desk {
 }
 
 /// Milliseconds of a clock that never jumps, and of the one on the wall.
-@derive(Copy)
+@derive(Copy, Eq)
 pub struct Now {
     pub at: u64
     pub wall: u64

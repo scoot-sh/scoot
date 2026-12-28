@@ -198,6 +198,13 @@ test "the zone is looked at as each minute begins, however short the last one wa
                 m.hear(.Zone, 0, c)
                 assert m.views[row].text == std.bytes.of_str(shows)
             }
+            // The clock is set back by an hour, and the zone with it.
+            scootui.pretend.set_zone("${dir}/zone", 19_800)?
+            std.sys.Clock.Test.reset()
+            std.sys.Clock.Test.advance(std.time.Duration { ns: 1_782_860_455_000_000_000 })
+            m.hear(.Clock, 0, c)
+            m.hear(.Zone, 0, c)
+            assert m.views[row].text == b"+0530 55"
             m.close()
         }
     }? }
