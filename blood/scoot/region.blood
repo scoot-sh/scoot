@@ -1,0 +1,273 @@
+/// Regions: where a window takes the pointer, and where it is surely solid.
+namespace scoot.world
+
+/// One step in making a region: a rectangle put in or taken out.
+@derive(Copy, Eq)
+pub struct Step { pub rect: Rect, pub adds: bool }
+
+/// A client's region, as it was made: the last step a point lies in decides. A copy of
+/// it stays as it is whatever is done to the first, and costs nothing: the steps are
+/// only ever added to, and each knows how many of them are its own.
+@derive(Copy)
+pub struct Region {
+    /// Where its client has its steps, and how many; `NONE` without any.
+    pub list: u32 = NONE
+    pub n: u32 = 0
+    /// The same for two that were made by the same steps.
+    pub mark: u64 = 0
+    pub live: bool = false
+    /// The largest of its rectangles that is surely all inside, for drawing less.
+    pub solid: Rect = Rect {}
+}
+
+/// The steps of a region, and of all copies of it.
+pub struct Cut {
+    /// Four steps after another: the left of all four, then the tops, and rights and
+    /// bottoms below zero. So a place is in if no side is above its own. See `Region.has`.
+    priv sides: Vec<i32> = []
+    priv adds: Vec<bool> = []
+    /// Around all that was ever added.
+    pub around: Rect = Rect {}
+    /// Whether it is somebody's, as last seen.
+    priv used: bool = false
+    /// Whether what it counts for was said to be given back.
+    priv given: bool = false
+}
+
+/// All of a client's. Which of them nobody has any more is found out once there are
+/// many, so nothing need say that it lets go of one.
+pub struct Cuts {
+    pub all: Vec<Cut> = []
+    priv free: Vec<u32> = []
+    /// How many there may be until that is found out.
+    priv due: u64 = 64
+    /// How often all of them were made larger or smaller. The same steps mark another
+    /// region after it: those from before are not what their client said any more.
+    priv sizes: u64 = 0
+}
+
+/// A region has this many steps for nothing: most have one or two. What has more
+/// is counted, and gives its memory back.
+const FEW_STEPS: u64 = 32
+/// The steps that a client's longer regions have together: a round window as tall
+/// as eight screens. Beyond them a region counts as the bounds of all that was
+/// added, so what a client can make each move of the pointer cost has an end.
+pub const MOST_STEPS: u64 = 16_384
+
+/// No side is beyond this, nor is anything that a pointer comes to.
+priv const FAR_OFF: i64 = 0x7fff_fffe
+
+priv fn edge(x: i64) -> i64 { std.num.clamp(x, -FAR_OFF, FAR_OFF) }
+
+priv fn Cut.put(mut k: Cut, s: Step) {
+    let i = k.adds.len()
+    // Nothing is in those that are still to come.
+    if i % 4 == 0 { for _ in 0..16 { k.sides.push(std.i32.MAX) } }
+    for (n, x) in [(0u64, edge(s.rect.x0)), (1, edge(s.rect.y0)), (2, -edge(s.rect.x1)), (3, -edge(s.rect.y1))] { k.sides[side(i, n)] = x.to_i32() }
+    k.adds.push(s.adds)
+}
+
+/// Where side `n` of step `i` is.
+priv fn side(i: u64, n: u64) -> u64 { i / 4 * 16 + n * 4 + i % 4 }
+
+pub fn Cut.step(k: Cut, i: u64) -> Step {
+    let (x0, y0, x1, y1) = (k.sides[side(i, 0)], k.sides[side(i, 1)], k.sides[side(i, 2)], k.sides[side(i, 3)])
+    Step { rect: Rect { x0: x0.to_i64(), y0: y0.to_i64(), x1: -x1.to_i64(), y1: -y1.to_i64() }, adds: k.adds[i] }
+}
+
+/// Steps for a region that has none.
+/// Bounded: a client has regions, surfaces and tethers of at most 4,096 each.
+priv fn Cuts.fresh(mut k: Cuts) -> u32 {
+    if k.free.try_pop() is .Some(i) { return i }
+    k.all.push(Cut {})
+    k.all.len().to_u32() - 1
+}
+
+/// `room` is whether it may have more steps than now.
+pub fn Region.take(mut r: Region, mut k: Cuts, step: Step, room: bool) {
+    if step.rect.is_empty() { return }
+    // Said of what the client made, not of what we keep of it.
+    if !step.adds { if !step.rect.both(r.solid).is_empty() { r.solid = Rect {} } } else if step.rect.area() > r.solid.area() { r.solid = step.rect }
+    let around = if r.list == NONE { Rect {} } else { k.all[r.list].around }
+    if step.adds { around = around.around(step.rect) }
+    if r.list == NONE { r.list = k.fresh() }
+    let last = step
+    if !room {
+        // Copies of it keep what they had.
+        r.list = k.fresh()
+        r.n = 0
+        r.mark = 0
+        last = Step { rect: around, adds: true }
+    }
+    k.all[r.list].put(last)
+    k.all[r.list].around = around
+    r.n += 1
+    r.mark = marked(r.mark, last, k.sizes)
+}
+
+@overflow(wrap)
+priv fn marked(so_far: u64, s: Step, sizes: u64) -> u64 {
+    let m = so_far + sizes * 4 + if s.adds { 1 } else { 2 }
+    for x in [s.rect.x0, s.rect.y0, s.rect.x1, s.rect.y1] {
+        m = (m ^ x.to_u64()) * 0x9e37_79b9_7f4a_7c15
+        m ^= m >> 29
+    }
+    m
+}
+
+/// For each move of the pointer, more than once, and a region may have thousands of steps.
+/// Bounded: the shift is 1 to 4.
+pub fn Region.has(r: Region, k: Cuts, x: f64, y: f64) -> bool {
+    if r.list == NONE { return false }
+    let at = Place.of(x, y)
+    let n = r.n.to_u64()
+    let end = (n + 3) / 4
+    while end > 0 {
+        // Whether one of so many has it is soon said, and mostly none has.
+        let from = (end - 1) / MANY * MANY
+        if at.is_in_one(k.all[r.list].sides[from * 16..end * 16]) {
+            for back in 1..end - from + 1 {
+                let four = end - back
+                // A copy has not the steps that came after it.
+                let own = (1u32 << std.num.min(n - four * 4, 4).to_u32()) - 1
+                let hits = at.within(k.all[r.list].sides, four * 16).bitmask() & own
+                if hits != 0 { return k.all[r.list].adds[four * 4 + 31 - hits.leading_zeros().to_u64()] }
+            }
+        }
+        end = from
+    }
+    false
+}
+
+/// Fours of steps that are looked at together.
+priv const MANY: u64 = 8
+
+/// A place, as the sides are.
+priv struct Place { x0: simd<i32, 4>, y0: simd<i32, 4>, x1: simd<i32, 4>, y1: simd<i32, 4> }
+
+/// Bounded: `edge` leaves room for one more.
+priv fn Place.of(x: f64, y: f64) -> Place {
+    let (px, py) = (edge(std.f64.floor(x).to_i64()).to_i32(), edge(std.f64.floor(y).to_i64()).to_i32())
+    Place { x0: std.simd.i32x4.splat(px), y0: std.simd.i32x4.splat(py), x1: std.simd.i32x4.splat(-px - 1), y1: std.simd.i32x4.splat(-py - 1) }
+}
+
+/// Which of the four steps from `i` on have it.
+@inline
+priv fn Place.within(at: Place, sides: [i32], i: u64) -> simd<bool, 4> {
+    (std.simd.i32x4.load_slice(sides, i) <= at.x0) & (std.simd.i32x4.load_slice(sides, i + 4) <= at.y0)
+        & (std.simd.i32x4.load_slice(sides, i + 8) <= at.x1) & (std.simd.i32x4.load_slice(sides, i + 12) <= at.y1)
+}
+
+priv fn Place.is_in_one(at: Place, sides: [i32]) -> bool {
+    let any = at.within(sides, 0)
+    let i: u64 = 16
+    while i < sides.len() { any = any | at.within(sides, i); i += 16 }
+    std.simd.boolx4.any(any)
+}
+
+/// Whether both take the pointer in the same places, as far as can be said soon.
+pub fn Region.same(a: Region, b: Region) -> bool { a.n == b.n && a.mark == b.mark }
+
+/// What it counts for.
+priv fn Cut.cost(k: Cut) -> u64 {
+    let room = k.sides.cap() / 4
+    if room > FEW_STEPS { room } else { 0 }
+}
+
+/// Puts a step into region `r` of client `c`.
+fn World.cut(mut w: World, c: u32, r: u32, step: Step) {
+    let room = w.may_grow(c, r)
+    if w.clients[c].cuts.free.is_empty() && w.clients[c].cuts.all.len() >= w.clients[c].cuts.due { let _ = w.count_steps(c) }
+    let mine = w.clients[c].regions[r]
+    mine.take(mut w.clients[c].cuts, step, room)
+    w.clients[c].regions[r] = mine
+}
+
+/// Whether region `r` of client `c` may have one step more. Its memory doubles when
+/// it is full, so that is when to ask.
+priv fn World.may_grow(mut w: World, c: u32, r: u32) -> bool {
+    let n = w.clients[c].regions[r].n.to_u64()
+    n < FEW_STEPS || n & (n - 1) != 0 || w.has_room(c, n)
+}
+
+/// Books `n` more steps. What is given back is not taken off: all is counted anew,
+/// but only after so many that were asked for or given back, so no request costs
+/// much more for it.
+priv fn World.has_room(mut w: World, c: u32, n: u64) -> bool {
+    w.clients[c].steps_asked += n
+    if w.clients[c].steps + n > MOST_STEPS && w.clients[c].steps_asked >= MOST_STEPS / 4 {
+        w.clients[c].steps_asked = 0
+        w.clients[c].steps = w.count_steps(c)
+    }
+    if w.clients[c].steps + n > MOST_STEPS { return false }
+    w.clients[c].steps += n
+    true
+}
+
+/// A region of `c`, or a copy, is gone, and maybe its steps with it.
+fn World.give_back(mut w: World, c: u32, gone: Region) {
+    if gone.list == NONE || w.clients[c].cuts.all[gone.list].given { return }
+    w.clients[c].cuts.all[gone.list].given = true
+    let cost = w.clients[c].cuts.all[gone.list].cost()
+    w.clients[c].steps_asked += cost
+}
+
+/// Frees the steps that nobody has any more, and counts the others'.
+fn World.count_steps(mut w: World, c: u32) -> u64 {
+    let cuts = std.mem.replace(mut w.clients[c].cuts, Cuts {})
+    let k: view Client = w.clients[c]
+    for i in 0..k.regions.len() { cuts.see(k.regions[i]) }
+    for i in 0..k.surfaces.len() {
+        cuts.see(k.surfaces[i].input)
+        cuts.see(k.surfaces[i].pending.input)
+        cuts.see(k.surfaces[i].cached.input)
+    }
+    for i in 0..k.tethers.len() {
+        cuts.see(k.tethers[i].area)
+        cuts.see(k.tethers[i].next)
+    }
+    for i in 0..k.line.len() { cuts.see(k.line[i].change.input) }
+    let held = k.surfaces.len() + k.regions.len()
+    let all = cuts.sweep(held)
+    w.clients[c].cuts = cuts
+    all
+}
+
+priv fn Cuts.see(mut k: Cuts, r: Region) { if r.list != NONE { k.all[r.list].used = true } }
+
+/// `held` is how many places were looked at: that must not be done too often.
+priv fn Cuts.sweep(mut k: Cuts, held: u64) -> u64 {
+    let (all, used): (u64, u64) = (0, 0)
+    k.free.clear()
+    for i in 0..k.all.len() {
+        k.all[i].given = false
+        if std.mem.replace(mut k.all[i].used, false) {
+            all += k.all[i].cost()
+            used += 1
+            continue
+        }
+        if k.all[i].cost() > 0 { k.all[i] = Cut {} }
+        k.all[i].sides.clear()
+        k.all[i].adds.clear()
+        k.all[i].around = Rect {}
+        k.free.push(i.to_u32())
+    }
+    k.due = std.num.max(64, used * 2 + held / 8)
+    all
+}
+
+/// X's scale is another: what was cut out of windows is as many of its pixels as before.
+fn Cuts.rescale(mut k: Cuts, old: i64, new: i64) {
+    k.sizes += 1
+    for i in 0..k.all.len() {
+        let was = std.mem.replace(mut k.all[i], Cut {})
+        for j in 0..was.adds.len() {
+            let step = was.step(j)
+            k.all[i].put(Step { rect: step.rect.scaled(old, new), ..step })
+        }
+        k.all[i].around = was.around.scaled(old, new)
+    }
+}
+
+/// Bounded: X's scale is 1 at least.
+priv fn Rect.scaled(r: Rect, old: i64, new: i64) -> Rect { Rect { x0: r.x0 * old / new, y0: r.y0 * old / new, x1: r.x1 * old / new, y1: r.y1 * old / new } }

@@ -7,8 +7,6 @@ namespace scoot
 pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     scootkit.base.keep_std()
     if std.os.target() is .Linux { provide { scootkit.sys.Sys } { scootkit.base.keep_own() } }
-    // A reader that has had enough is no reason to die.
-    std.sys.Process.ignore_sigpipe()
     let given: Vec<str> = []
     for a in std.os.args_bytes() {
         // Read wrongly, the name of a file would be that of another.
@@ -54,7 +52,6 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
 
 /// `scoot record`.
 fn recorded(words: [str]) -> u8 needs { sys.Sys, scootkit.sys.Sys, std.sys.Host, std.os.Libc } {
-    std.sys.Process.ignore_sigpipe()
     let (why, code): (str, u8) = try {
         match record.parse(words)? {
             .Help => { std.sys.Stdio.write_out(help.page([])?) ?? () }

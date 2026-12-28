@@ -1,0 +1,159 @@
+/// What reads pictures that are too large for the library, held against it on small ones.
+namespace scootbg
+
+priv fn part_of(mut file: Vec<u8>, name: [u8], data: [u8]) {
+    file.push_u32_be(data.len().to_u32())
+    let from = file.len()
+    file.push_bytes(name)
+    file.push_bytes(data)
+    file.push_u32_be(std.hash.crc32_from(0, file.view_range(from, file.len())))
+}
+
+/// A PNG of any kind, each row packed in any way.
+fn any_png(mut t: std.Tape) -> Vec<u8> {
+    let (color, depth) = [(0u8, 1u8), (0, 2), (0, 4), (0, 8), (0, 16), (2, 8), (2, 16), (3, 1), (3, 2), (3, 4), (3, 8), (4, 8), (4, 16), (6, 8), (6, 16)][t.pick(15)]
+    let (w, h) = (t.pick(40) + 1, t.pick(12) + 1)
+    let samples: u64 = match color { 2 => 3, 4 => 2, 6 => 4, _ => 1 }
+    let row = (w * samples * depth.to_u64() + 7) / 8
+    let head: Vec<u8> = []
+    head.push_u32_be(w.to_u32())
+    head.push_u32_be(h.to_u32())
+    head.push_bytes([depth, color, 0, 0, 0])
+    let file = b"\x89PNG\r\n\x1a\n".to_vec()
+    part_of(mut file, b"IHDR", head)
+    if color == 3 { part_of(mut file, b"PLTE", [t.pick(256).to_u8() for _ in 0..(t.pick(1 << depth.to_u64()) + 1) * 3]) }
+    if t.pick(2) == 0 {
+        if color == 3 { part_of(mut file, b"tRNS", [t.pick(256).to_u8()]) }
+        if color == 0 { part_of(mut file, b"tRNS", [0, 1]) }
+        if color == 2 { part_of(mut file, b"tRNS", [0, 1, 0, 2, 0, 1]) }
+    }
+    // Few values, so that the see-through one is among them.
+    let few = [3u64, 256][t.pick(2)]
+    let raw: Vec<u8> = []
+    for _ in 0..h { raw.push(t.pick(5).to_u8()); for _ in 0..row { raw.push(t.pick(few).to_u8()) } }
+    let packed = std.compress.deflate.deflate_zlib(raw)
+    let at: u64 = 0
+    while at < packed.len() {
+        let n = std.num.min(packed.len() - at, if t.pick(3) == 0 { t.pick(4) } else { 5000 })
+        part_of(mut file, b"IDAT", packed.view_range(at, at + n))
+        at += n
+    }
+    part_of(mut file, b"IEND", [])
+    file
+}
+
+test "a PNG read by its rows is as the library reads it, and one with a wrong byte is refused by both" {
+    assert prove.flaw(verify.check(seed: 9, trials: 600) { mut t =>
+        let file = any_png(mut t)
+        let want = image.decode(file, image.Caps {}) catch { _ => return false }
+        let got = png_by_rows(file) catch { _ => return false }
+        if got != .Some(want.pixels) { return false }
+        // Nothing that is wrong may trap.
+        let at = 8 + t.pick(file.len() - 8)
+        file[at] = file[at] ^ (1 + t.pick(255)).to_u8()
+        let ours: Option<Vec<u8>> = png_by_rows(file) catch { _ => .None }
+        let theirs: Option<Vec<u8>> = try { .Some(image.decode(file, image.Caps {})?.pixels) } catch { _ => .None }
+        ours is .None || theirs is .None || ours == theirs
+    }) == ""
+}
+
+test "a JPEG read in one go is as the library reads it, and one with a wrong byte does not trap" {
+    assert prove.flaw(verify.check(seed: 3, trials: 150) { mut t =>
+        let (w, h) = (t.pick(60) + 18, t.pick(40) + 4)
+        let px: Vec<u8> = []
+        for i in 0..w * h { px.push_bytes([(i % w * 5 % 256).to_u8(), (i / w * 7 % 256).to_u8(), t.pick(256).to_u8(), 255]) }
+        let picture = image.Image { w: w.to_u32(), h: h.to_u32(), pixels: px }
+        let tight = t.pick(2) == 0
+        let file = try { if tight { image.jpeg.encode_420(picture, 80)? } else { image.jpeg.encode(picture, 80)? } } catch { _ => return false }
+        let want = image.decode(file, image.Caps {}) catch { _ => return false }
+        let got = (jpeg_in_one(file, Size { w: w.to_u32(), h: h.to_u32() }) catch { _ => return false }) ?? return false
+        // The library fills up a last group of four rows in another way.
+        let same = if tight && h % 4 != 0 { (h / 4 * 4 - 2) * w * 4 } else { w * h * 4 }
+        if got.len() != w * h * 4 || got.view_range(0, same) != want.pixels.view_range(0, same) { return false }
+        let at = 2 + t.pick(file.len() - 2)
+        file[at] = file[at] ^ (1 + t.pick(255)).to_u8()
+        let _ = jpeg_in_one(file, Size { w: w.to_u32(), h: h.to_u32() }) catch { _ => .None }
+        true
+    }) == ""
+}
+
+/// A black PNG of one bit a pixel, or one that only says how large it is.
+priv fn large_png(w: u32, h: u32, color: u8, empty: bool) -> Vec<u8> {
+    let head: Vec<u8> = []
+    head.push_u32_be(w)
+    head.push_u32_be(h)
+    head.push_bytes([if color == 0 { 1 } else { 8 }, color, 0, 0, 0])
+    let file = b"\x89PNG\r\n\x1a\n".to_vec()
+    part_of(mut file, b"IHDR", head)
+    let rows: u64 = if empty { 1 } else { h.to_u64() }
+    part_of(mut file, b"IDAT", std.compress.deflate.deflate_zlib(Vec.zeroed_u8(rows * ((w.to_u64() + 7) / 8 + 1))))
+    part_of(mut file, b"IEND", [])
+    file
+}
+
+priv fn why_not(d: [u8]) -> str { try { let _ = read_bitmap(d, BLACK)?; "" } catch { Undrawn { why } => why.says() } }
+
+test "a picture of more pixels than the library decodes is read, and one that lies about it is refused for that" {
+    let b = read_bitmap(large_png(8193, 8192, 0, false), BLACK)?
+    assert b.size == (Size { w: 8193, h: 8192 }) && b.px.len() == 8193 * 8192 * 4 && b.px[b.px.len() - 4..].eq([0, 0, 0, 255])
+    for color in [0u8, 2, 6] {
+        let why = why_not(large_png(16384, 16384, color, true))
+        if !why.contains("truncated or corrupt") { std.r#test.fail_msg(why) }
+    }
+    assert why_not(large_png(16385, 16384, 2, true)).contains("16385x16384 is more than the 268435456 pixels (16384x16384)")
+}
+
+test "a picture that only the library reads, and is too large for it, is refused by the library's limit" {
+    let file = large_png(8193, 8192, 2, true)
+    // It says that it is interlaced.
+    file[28] = 1
+    let head = std.hash.crc32_from(0, file.view_range(12, 29))
+    file.truncate(29)
+    file.push_u32_be(head)
+    part_of(mut file, b"IDAT", std.compress.deflate.deflate_zlib([0]))
+    part_of(mut file, b"IEND", [])
+    let why = why_not(file)
+    if !why.contains("8193x8192 is more than the 67108864 pixels (8192x8192) scootbg decodes of an interlaced PNG") { std.r#test.fail_msg(why) }
+}
+
+/// A mark of a JPEG with what belongs to it.
+priv fn mark(mut file: Vec<u8>, code: u8, data: [u8]) {
+    file.push_bytes([0xff, code])
+    file.push_u16_be((data.len() + 2).to_u16())
+    file.push_bytes(data)
+}
+
+priv fn frame(w: u16, h: u16) -> Vec<u8> { [8, (h >> 8).to_u8(), (h & 255).to_u8(), (w >> 8).to_u8(), (w & 255).to_u8(), 1, 1, 0x11, 0] }
+
+test "a JPEG is as large as the library takes it to be, or refused, however its marks are read" {
+    let small = image.Image { w: 64, h: 64, pixels: Vec.filled(64 * 64 * 4, 255u8) }
+    let real = image.jpeg.encode(small, 80)?
+    // A mark that stands alone, then what would be its length if it had one: past the first size,
+    // for whoever takes it so.
+    let file = b"\xff\xd8\xff\x01".to_vec()
+    let first: Vec<u8> = []
+    mark(mut first, 0xc0, frame(16000, 16000))
+    file.push_bytes(first)
+    file.push_bytes(real.view_range(2, real.len()))
+    file.push_bytes(Vec.filled((16000 / 8) * (16000 / 8) / 8, 0u8))
+    file.push_bytes(b"\xff\xd9")
+    let why = why_not(file)
+    if !why.contains("truncated or corrupt") { std.r#test.fail_msg(why) }
+    // The same with a length that is read where there is none: 0xffc0 leads far into the file.
+    let far = b"\xff\xd8\xff\x01".to_vec()
+    far.push_bytes(first)
+    while far.len() < 4 + 0xffc0 { mark(mut far, 0xfe, Vec.filled(std.num.min(60000, 0xffc0 - far.len()), 0u8)) }
+    far.push_bytes(real.view_range(2, real.len()))
+    far.push_bytes(Vec.filled((16000 / 8) * (16000 / 8) / 8, 0u8))
+    far.push_bytes(b"\xff\xd9")
+    why = why_not(far)
+    if !why.contains("truncated or corrupt") { std.r#test.fail_msg(why) }
+    // Such a mark harms no other picture.
+    let marked = b"\xff\xd8\xff\x01".to_vec()
+    marked.push_bytes(real.view_range(2, real.len()))
+    let got = jpeg_in_one(marked, Size { w: 64, h: 64 })?
+    assert got == .Some(image.decode(real, image.Caps {})?.pixels)
+    // As many pixels, in other rows.
+    let said = try { let _ = jpeg_in_one(real, Size { w: 32, h: 128 })?; "read" } catch { Undrawn { why } => why.says(), _ => "" }
+    if !said.contains("truncated or corrupt") { std.r#test.fail_msg(said) }
+}

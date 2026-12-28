@@ -51,7 +51,7 @@ pub struct Change {
     pub feedback: Vec<u32> = []
     pub opaque: Option<Rect> = .None
     pub factor: Option<u32> = .None
-    /// Whether `everywhere` and `input` count; the region keeps its memory.
+    /// Whether `everywhere` and `input` count.
     pub reached: bool = false
     pub everywhere: bool = false
     pub input: Region = Region {}
@@ -177,6 +177,11 @@ pub struct Client {
     pub spare: Vec<Change> = []
     pub surfaces: Vec<Surface> = []
     pub regions: Vec<Region> = []
+    pub cuts: Cuts = Cuts {}
+    /// What its long regions have together, or more, and what was asked for and given
+    /// back since that was counted; see `World.has_room`.
+    pub steps: u64 = 0
+    pub steps_asked: u64 = 0
     pub positioners: Vec<Option<Positioner>> = []
     pub icons: Vec<Option<Icon>> = []
     pub keyboards: Vec<u32> = []

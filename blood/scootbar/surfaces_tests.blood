@@ -54,6 +54,7 @@ test "the first picture is in both buffers, so that the next needs only what cha
         // The compositor still shows the first when a button changes.
         let shown = b.screens[0].places[0].module
         b.screens[0].changed(shown)
+        b.screens[0].drawn = .None
         b.draw_all()?
         assert b.screens[0].buffers[1].busy && !b.screens[0].dirty && pixels(files[1]) == first
         b.link.wire.flush()?
@@ -64,6 +65,28 @@ test "the first picture is in both buffers, so that the next needs only what cha
         b.modules.close()
         b.painter.text.close()
         for fd in [files[0], files[1], there, b.link.wire.socket] { scootkit.sys.close(fd) }
+    }
+}
+
+test "new letters are drawn at once, however short ago the bar was drawn" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        provide { std.sys.Clock.Test } {
+            let ends = scootkit.sys.pair()?
+            let b = on_screen(std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("b")?), ends.0)?
+            b.draw_all()?
+            let shown = b.screens[0].places[0].module
+            b.screens[0].changed(shown)
+            b.draw_all()?
+            assert b.screens[0].dirty && !b.screens[0].buffers[1].busy
+            b.reletter()
+            b.draw_all()?
+            assert !b.screens[0].dirty && b.screens[0].buffers[1].busy
+            b.unsurface(0)
+            b.server.release()
+            b.modules.close()
+            b.painter.text.close()
+            for fd in [ends.1, b.link.wire.socket] { scootkit.sys.close(fd) }
+        }
     }
 }
 

@@ -145,7 +145,7 @@ pub fn helped(args: [str]) -> Option<u8> needs { std.sys.Clock, std.sys.Env, std
     if args[0] != READ || args.len() == 1 { return if args[0] == READ { .Some(0) } else { .None } }
     // It may never end, and whoever reads what the program says waits for the last who can.
     std.os.close_quiet(std.os.from_raw(2))
-    scootkit.base.keep_std()
+    scootkit.base.fill_std()
     for p in args[1..] {
         read_through(p)
         // Each at once: the next may take for ever.

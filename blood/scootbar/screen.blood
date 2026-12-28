@@ -71,6 +71,8 @@ pub struct Screen {
     pub announced: bool = false
     /// Something may have changed since the last commit.
     pub dirty: bool = false
+    /// When it was last drawn, in nanoseconds.
+    pub drawn: Option<u64> = .None
     /// How the bar stands here and the modules it has, as the config says of
     /// this output, and where each of them is.
     pub stand: scootbar.style.Stand = scootbar.style.Stand {}
@@ -109,6 +111,14 @@ pub fn Screen.new(id: u32, name: u32, version: u32) -> Screen { Screen { id, nam
 
 /// What it is called when something is said of it.
 pub fn Screen.label_of(o: Screen) -> str { if o.title.len() == 0 { "an unnamed output" } else { "output \"${scootkit.words.escaped(o.title.to_str() ?? "")}\"" } }
+
+/// How long a bar stays as it was drawn, in nanoseconds: just under a frame at 60 Hz,
+/// so what changes with every frame is still seen in each. Subscribers hear of what is
+/// drawn, so neither they nor the processor pay for changes that nobody could see.
+pub const FRAME: u64 = 15_000_000
+
+/// When it may be drawn again; none if it may be now.
+pub fn Screen.held(o: Screen, now: u64) -> Option<u64> { if o.drawn is .Some(at) && now < at + FRAME { .Some(at + FRAME) } else { .None } }
 
 /// Its scale, in 120ths.
 pub fn Screen.scale120(o: Screen) -> i64 {

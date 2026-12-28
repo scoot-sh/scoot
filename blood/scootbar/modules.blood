@@ -40,6 +40,8 @@ pub enum Source {
     Fade
     /// A tooltip is due, or a toast's time is up.
     Pops
+    /// A bar that was drawn just now has changed again.
+    Frame
     /// Some client of the socket reads nothing.
     Stalled
     /// By its number: one may go before it has its turn, and others move up.
