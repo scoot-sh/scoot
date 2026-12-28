@@ -1,4 +1,4 @@
-/// The data of a PNG in many pieces.
+/// The data of a PNG in many pieces, and how much room its rows take.
 namespace scootbg.rows
 
 /// Bits, the lowest first.
@@ -56,4 +56,18 @@ test "the codes that all pieces may have are made once, however many have them" 
     }
     b.known(70, 1)
     assert codes_made(b, 3000 * 2 + 3 * 40 + 70)? == .Some(4)
+}
+
+test "a PNG takes the room it is said to take, however low and wide it is" {
+    for (w, h) in [(1000u32, 1u32), (1000, 2), (1000, 7), (1000, 8), (1000, 9), (3, 2000), (200, 300)] { for (color, samples) in [(0u8, 1u64), (2, 3), (4, 2), (6, 4)] { for depth in [8u8, 16] { for laced in [0u8, 1] { for most in [1u32, 150, 3000] {
+        let file = b"\x89PNG\r\n\x1a\n".to_vec()
+        scootbg.part_of(mut file, b"IHDR", [0, 0, (w >> 8).to_u8(), (w & 255).to_u8(), 0, 0, (h >> 8).to_u8(), (h & 255).to_u8(), depth, color, 0, 0, laced])
+        scootbg.part_of(mut file, b"IDAT", std.compress.deflate.deflate_zlib([0]))
+        let p = Png.new(file, scootbg.BLACK)?
+        let made = p.data.out.len() + p.some.len() + p.evens.len()
+        let s = Source.png(move p, w, h, most)?
+        let (all, room) = (made + s.held.px.len(), rows_room(file, w, h, most))
+        // The tables are 72 KB, or twice that. Gray is held as it is, but it may be see-through.
+        assert all + (144 << 10) <= room && room <= all * 4 + (1 << 20) && samples > 0
+    } } } } }
 }

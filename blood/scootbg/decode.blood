@@ -169,14 +169,13 @@ pub fn label_of(d: [u8]) -> Label fails { Undrawn } {
 
 /// How many bytes it takes to read a picture of which `most` rows are wanted at once.
 pub fn room_for(d: [u8], h: Label, most: u32) -> u64 {
-    let all = h.size.w.to_u64() * h.size.h.to_u64() * 4
-    std.num.min(all, h.size.w.to_u64() * 4 * (most.to_u64() + std.num.max(most / 4, 256).to_u64())) + (match h.format {
-        // Of an interlaced one every second row waits for its turn.
-        .Png => if d[28] == 1 { all / 2 } else { 0 }
+    let kept: u64 = match h.format {
+        .Png => 0
         .Jpeg => rows.Jpeg.keeps(d)
-        .Gif => all / 4
+        .Gif => h.size.w.to_u64() * h.size.h.to_u64() + 8192
         .Webp => webp.room_for(d)
-    })
+    }
+    kept + rows.rows_room(if h.format == .Png || h.format == .Jpeg { d } else { d[0..0] }, h.size.w, h.size.h, most)
 }
 
 /// Begins to read a picture over `fill`. `most` of its rows are wanted at once.

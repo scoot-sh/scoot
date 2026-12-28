@@ -21,11 +21,19 @@ pub struct Source { pub held: Held, priv by: By, priv h: u32 }
 /// Of a picture that is there as a whole, four bytes a pixel.
 pub fn Source.whole(move px: Vec<u8>, w: u32, h: u32) -> Source { Source { held: Held.whole(move px, w, h), by: .Whole, h } }
 
+/// How many bytes it takes at most to hold rows of a picture and to make them, but for what its kind
+/// keeps of the whole. `d` is the file of a PNG or a JPEG, else nothing.
+pub fn rows_room(d: [u8], w: u32, h: u32, most: u32) -> u64 {
+    // Of a JPEG up to 64 rows come at once, and as many samples of four parts and of those made as large.
+    let (some, more): (u32, u64) = if Png.is_one(d) { (at_once(h), Png.room(d, w.to_u64(), h)) } else if d.len() > 0 { (64, w.to_u64() * 512) } else { (1, w.to_u64() * 16) }
+    (held_rows(h, most, some) + 1) * w.to_u64() * 4 + more
+}
+
 /// Of a PNG, of which `most` rows are wanted at once. Its first bytes said that it is `w` by `h`.
 pub fn Source.png(move p: Png, w: u32, h: u32, most: u32) -> Source fails { Broken } {
     if p.w != w || p.h != h { fail Broken {} }
     let each = p.each()
-    Source { held: Held.new(w, h, each, most, EIGHT.to_u32(), 1), by: .Png { p: move p }, h }
+    Source { held: Held.new(w, h, each, most, at_once(h), 1), by: .Png { p: move p }, h }
 }
 
 /// Of a JPEG.

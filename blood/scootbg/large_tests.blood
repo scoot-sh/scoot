@@ -1,7 +1,7 @@
 /// What reads pictures that are too large for the library, held against it on small ones.
 namespace scootbg
 
-priv fn part_of(mut file: Vec<u8>, name: [u8], data: [u8]) {
+pub fn part_of(mut file: Vec<u8>, name: [u8], data: [u8]) {
     file.push_u32_be(data.len().to_u32())
     let from = file.len()
     file.push_bytes(name)

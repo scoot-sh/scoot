@@ -43,11 +43,14 @@ pub struct Held {
 /// What may be read and written after the last row.
 priv const SPARE: u64 = 32
 
+/// How many rows are held of `h`, of which `most` are wanted at once and come up to `some` at once.
+fn held_rows(h: u32, most: u32, some: u32) -> u64 { std.num.min(most.to_u64() + std.num.max(most / 4, 128).to_u64() + some.to_u64(), h.to_u64() + some.to_u64()) }
+
 /// For `w` by `h` pixels, of which `most` rows are wanted at once and come up to `some` at once.
 /// The next are made with help of the `above` before them.
 fn Held.new(w: u32, h: u32, each: u64, most: u32, some: u32, above: u32) -> Held {
     let skip = w.to_u64() * each
-    let n = std.num.min(most.to_u64() + std.num.max(most / 4, 128).to_u64() + some.to_u64(), h.to_u64() + some.to_u64())
+    let n = held_rows(h, most, some)
     // One more before them: the one above the first.
     Held { px: std.Vec.zeroed_u8((n + 1) * skip + SPARE), each, skip, most: n.to_u32(), above, base: skip }
 }
