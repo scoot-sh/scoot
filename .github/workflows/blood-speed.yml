@@ -193,8 +193,9 @@ jobs:
 
   builds:
     name: Builds, ${{ matrix.part }}
-    needs: plan
-    if: ${{ needs.plan.outputs.builds != '[]' }}
+    # They use no package, but what is asked for first is the programs: these take their runners after them.
+    needs: [plan, packages]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.builds != '[]' }}
     strategy:
       fail-fast: false
       matrix:

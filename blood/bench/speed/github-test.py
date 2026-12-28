@@ -37,6 +37,8 @@ try:
     look("a part that failed is red, and says why", code == 1 and "Failed in `p0`" in said and "start: exit 1" in said)
     code, said = table({"rows": [row("start", down, up)]}, want=["p0", "p7"])
     look("a part that is not there is red, and named", code == 1 and "Not there: `p7`" in said)
+    code, said = table({"rows": [row("suite", down, up)], "tests": ["9 tests run: 7 passed, 2 failed"]})
+    look("how Rust's tests ended is told", code == 0 and "- 9 tests run: 7 passed, 2 failed" in said and "shorter, not longer" in said)
     code, said = table(); look("nothing at all is red", code == 1 and "**0 lost, 0 level, 0 won.**" in said)
     code, said = table({"rows": [row("as it ships", up, down, aside=True), row("start", down, up)]})
     look("what is not like for like stands aside", code == 0 and "as it ships" in under(said, "Not like for like, and not counted"))
