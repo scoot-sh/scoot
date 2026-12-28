@@ -184,6 +184,7 @@ pub fn room_for(d: [u8], h: Label, most: u32) -> u64 {
         // Of an interlaced one every second row waits for its turn.
         .Png => if d[28] == 1 { all / 2 } else { 0 }
         .Jpeg => rows.Jpeg.keeps(d)
+        .Gif => all / 4
         _ => all
     })
 }
@@ -192,23 +193,18 @@ pub fn room_for(d: [u8], h: Label, most: u32) -> u64 {
 pub fn open_picture(d: [u8], h: Label, fill: Color, most: u32) -> rows.Source fails { Undrawn } {
     if h.format == .Png { return try { rows.Source.png(rows.Png.new(d, fill)?, h.size.w, h.size.h, most)? } catch { rows.Broken {} => fail broken() } }
     if h.format == .Jpeg { return try { rows.Source.jpeg(rows.Jpeg.new(d)?, h.size.w, h.size.h, most)? } catch { rows.Broken {} => fail broken() } }
+    if h.format == .Gif { return try { rows.Source.gif(rows.Gif.new(d, fill)?, h.size.w, h.size.h, most)? } catch { rows.Broken {} => fail broken() } }
     let caps = image.Caps { max_pixels: MAX_PIXELS }
-    let got = try {
-        match h.format {
-            .Webp => image.decode_source(d, image.image_source(d, caps)?, caps, .Fancy)?
-            _ => image.decode(d, caps)?
-        }
-    } catch {
+    let got = try { image.decode_source(d, image.image_source(d, caps)?, caps, .Fancy)? } catch {
         // The library has a limit of its own, whatever we ask for.
-        image.Error.PixelLimit { .. } => image.Image { w: h.size.w, h: h.size.h, pixels: read_large(d, h)? }
+        image.Error.PixelLimit { .. } => fail Undrawn { why: .TooLargeFor { w: h.size.w, h: h.size.h, what: "a WebP" } }
         e => fail undrawn(e)
     }
     let image.Image { w, h: high, pixels } = got
     // Who draws takes the size for granted.
     if w != h.size.w || high != h.size.h || pixels.len() != w.to_u64() * high.to_u64() * 4 { fail broken() }
     let px = pixels
-    if h.format == .Gif { if first_frame(d) is .Some(a) { uncover(mut px.view_of_mut(), h.size, a) } }
-    if h.clear || h.format == .Gif { flatten(mut px.view_of_mut(), fill) }
+    if h.clear { flatten(mut px.view_of_mut(), fill) }
     rows.Source.whole(move px, w, high, most)
 }
 
@@ -231,46 +227,6 @@ pub fn read_bitmap(d: [u8], fill: Color) -> Bitmap fails { Undrawn } {
         s.finish(d)?
     } catch { rows.Broken {} => fail broken() }
     Bitmap { size: h.size, lie: h.lie, px }
-}
-
-/// The pixels of a picture that is too large for the library.
-priv fn read_large(d: [u8], h: Label) -> Vec<u8> fails { Undrawn } {
-    let (px, what): (Option<Vec<u8>>, str) = match h.format {
-        .Gif => (.None, "a GIF")
-        _ => (.None, "a WebP")
-    }
-    if px is .Some(all) { return all }
-    fail Undrawn { why: .TooLargeFor { w: h.size.w, h: h.size.h, what } }
-}
-
-/// Where on its canvas a GIF's first frame lies.
-priv fn first_frame(d: [u8]) -> Option<Area> {
-    if d.len() < 13 { return .None }
-    let e = Ends { big: false }
-    let at: u64 = 13
-    if d[10] & 0x80 != 0 { at += 6 << (d[10] & 7).to_u64() }
-    while at < d.len() && d[at] == 0x21 {
-        at += 2
-        while at < d.len() && d[at] != 0 { at += 1 + d[at].to_u64() }
-        at += 1
-    }
-    if at >= d.len() || d[at] != 0x2c { return .None }
-    let (x, y, w) = (e.short(d, at + 1), e.short(d, at + 3), e.short(d, at + 5))
-    let .Some(h) = e.short(d, at + 7) else { return .None }
-    .Some(Area { x: x ?? 0, y: y ?? 0, w: w ?? 0, h })
-}
-
-/// Makes the canvas see-through where its first frame does not reach: the
-/// library paints a color there that no browser shows.
-priv fn uncover(mut px: [u8], s: Size, a: Area) {
-    if a.x == 0 && a.y == 0 && a.w >= s.w && a.h >= s.h { return }
-    let at: u64 = 3
-    for y in 0..s.h {
-        for x in 0..s.w {
-            if x < a.x || y < a.y || x >= a.x + a.w || y >= a.y + a.h { px[at] = 0 }
-            at += 4
-        }
-    }
 }
 
 const BIG: Ends = Ends { big: true }

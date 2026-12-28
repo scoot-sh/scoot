@@ -9,6 +9,7 @@ priv enum By {
     Far { px: Vec<u8> }
     Png { p: Png }
     Jpeg { j: Jpeg }
+    Gif { g: Gif }
 }
 
 pub struct Source { pub held: Held, priv by: By, priv h: u32 }
@@ -35,6 +36,12 @@ pub fn Source.jpeg(move j: Jpeg, w: u32, h: u32, most: u32) -> Source fails { Br
     Source { held: Held.new(w, h, j.each(), most, j.some(), 4), by: .Jpeg { j: move j }, h }
 }
 
+/// Of a GIF.
+pub fn Source.gif(move g: Gif, w: u32, h: u32, most: u32) -> Source fails { Broken } {
+    if g.w != w || g.h != h { fail Broken {} }
+    Source { held: Held.new(w, h, 4, most, 1, 0), by: .Gif { g: move g }, h }
+}
+
 /// Reads on until row `end` comes next. The rows before `first` are not wanted any more.
 pub fn Source.have(mut s: Source, d: [u8], first: u32, end: u32) fails { Broken } {
     s.held.keep = std.num.max(s.held.keep, first)
@@ -49,6 +56,11 @@ pub fn Source.have(mut s: Source, d: [u8], first: u32, end: u32) fails { Broken 
             let j = j
             while s.held.end < end { j.next(d, mut s.held)? }
             s.by = .Jpeg { j: move j }
+        }
+        .Gif { g } => {
+            let g = g
+            while s.held.end < end { g.next(d, mut s.held)? }
+            s.by = .Gif { g: move g }
         }
         .Far { px } => {
             while s.held.end < end { s.held.take_row(px) }

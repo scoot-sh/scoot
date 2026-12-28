@@ -165,21 +165,6 @@ test "no damage to a picture's file breaks the reading of it" {
     }) == ""
 }
 
-test "a GIF's canvas is see-through right up to its first frame, on every side" {
-    let size = Size { w: 5, h: 4 }
-    let px = Vec.zeroed_u8(5 * 4 * 4)
-    for i in 0..px.len() { px[i] = 255 }
-    uncover(mut px.view_of_mut(), size, Area { x: 1, y: 1, w: 2, h: 2 })
-    let seen = ""
-    for i in 0u64..20 { seen.push(if px[i * 4 + 3] == 255 { "#" } else { "." }) }
-    assert seen == "......##...##......."
-}
-
-test "a GIF that ends anywhere has no first frame, or a whole one" {
-    let gif = b"GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\x00\x00\x00\x00\xff!\xf9\x04\x00\x05\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;"
-    for n in 0..gif.len() { assert first_frame(gif[0..n]) is .Some(_) == (n >= 36) }
-}
-
 test "an output takes four bytes a pixel, up to what a pool can hold" {
     assert pixels_of(Size { w: 20_000, h: 26_000 }) == .Some(2_080_000_000)
     assert pixels_of(Size { w: 20_000, h: 27_000 }) is .None && pixels_of(Size { w: 65_536, h: 1 }) is .None && pixels_of(Size { w: 0, h: 1 }) is .None
