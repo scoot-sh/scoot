@@ -108,7 +108,7 @@ class Play:
     def play_first(self, name):
         save = "%s/first-%s.json" % (self.out, name)
         if self.run("first-" + name, "unshare", "-rm", PY, BENCH + "/package/order-cost.py", self.r, self.r, self.b, self.n, name + ", first", SAVE=save) is None: return
-        for (scene, what), v in json.load(open(save)): self.pairs(scene, what, v["old"], v["new"])
+        for (scene, what), v in json.load(open(save)): self.pairs("From the start, by the clock", "%s: %s" % (name, what), v["old"], v["new"])
     def play_reload(self):
         for l in (self.run("reload", PY, "compositor/reload.py", self.n, "rust=%s/scoot" % self.r, "blood=%s/scoot" % self.b) or "").splitlines():
             if not l.startswith(" "): case = l.strip().rstrip(":"); continue
@@ -123,7 +123,7 @@ class Play:
         if m: self.counted("Launcher with 2,000 programs", "until its first picture, us" + ", no index kept" * bool(cold), v["rust"], v["blood"], *m.groups())
     def play_index_cold(self): self.play_index({"COLD": 1})
     def play_popups(self):
-        d = self.out + "/popups"; self.run("popups", PY, "bar/popup-kinds.py", d, self.r + "/scootbar", self.b + "/scootbar", self.r + "/scoot", limit=3600, ROUNDS=self.n)
+        d = self.out + "/popups"; os.makedirs(d, exist_ok=True); self.run("popups", PY, "bar/popup-kinds.py", d, self.r + "/scootbar", self.b + "/scootbar", self.r + "/scoot", limit=3600, ROUNDS=self.n)
         if os.path.exists(d + "/kinds.json"):
             for what, v in json.load(open(d + "/kinds.json")).items(): self.pairs("Popups", what + ", us", v["rust"], v["blood"])
     def play_crowd(self):
@@ -190,7 +190,7 @@ def play(name, rounds, folder, out):
         p = got[kind] = Play("%s/%s" % (folder, kind), "%s/%s-%s" % (out, name, kind), count); print("== %s, %d rounds" % (kind, count), flush=True)
         for w in words: p.play(w)
     if name == "programs": got["real"].rows += sizes(folder + "/real")
-    keep(out, name, {"machine": machine.end(), "rows": got["real"].rows, "same": got["same"].rows, "failed": got["same"].failed + got["real"].failed})
+    keep(out, name, {"machine": machine.end(), "rows": got["real"].rows, "same": got["same"].rows, "failed": ["against its copy, " + f for f in got["same"].failed] + got["real"].failed})
 
 
 def build(name, rounds, rust, blood, out):
