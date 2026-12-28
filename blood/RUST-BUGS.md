@@ -298,6 +298,7 @@ steps and rules (`twin_steps.py`, `twin_wanted.py`) name the row where they are 
 | W6 | A section that names a missing workspace picture is answered with "ok" | live | |
 | W7 | Without a cache folder every section is faulted, also one without a URL | live | |
 | W8 | A plain `set` or `clear` made after a workspace got its own wallpaper covers that one, until the daemon starts again: then the workspace's own is back | live | `state/format.rs`: the file keeps no order between the two |
+| W9 | Some unusual lossless WebPs show wrong colors: of 40 that a test writer made at random, 27 were read otherwise than by Blood, Apple's decoder and Blood's image library, which agree; the ten pictures of usual encoders that were tried were the same | live | the crate `image-webp` 0.2.4; why was not found |
 
 ## The shortcuts portal
 
