@@ -184,7 +184,8 @@ sure is what a planted bug shows, and `bench/planted/guards.txt` and `caps.txt` 
 time, the lines about cores, modes, links, ends with a parent, and the limits that no test named.
 "Was none" is what had nothing until then. Scenes and the checks of NixOS machines run by night or by hand, not with each change.
 
-Left out: suites of looks and pictures (`PICTURES.md`), of cost (`SPEED.md`), of the build's label, and of Rust's own test tools
+Left out: suites of what is only seen or said (clocks, variants, motion, spacing, the center and its bell, the help: the tables by page below),
+of pictures (`PICTURES.md`), of cost (`SPEED.md`), of the build's label, and of Rust's own test tools
 (`scootbg-mem` count and global, `harness_socket_paths`, `hermetic`, `gbm_stub`, the scripted bus).
 
 ### Whole suites
@@ -199,6 +200,8 @@ Left out: suites of looks and pictures (`PICTURES.md`), of cost (`SPEED.md`), of
 | scoot look_apply_cli, look_ipc | a refused or second change changes nothing; an older trial undoes no newer choice | "all go to the new look or all go back, whatever anyone answers"; "a look that is chosen ends the trial of the one before"; "wrong wishes for another look are refused at once" |
 | scoot look_authoring_cli | an invalid save changes nothing; the picture is taken in a private session | "a save is a file written to its end or moved in"; look/look-watch.py; planted/guards.txt |
 | scootctl look_install_git_cli; unit target_add | what is fetched is reviewed, cannot climb out, and a killed install leaves nothing | "a tar file gives its files and nothing that climbs, points or runs"; "of a repository only plain files of a look are read"; "the next install takes away what killed ones left, and nothing of one that runs"; look/look-take.py |
+| scootctl look_leaves_cli | only the user's own editors are signaled; a helper that fails is told | "only this user's own editors are told to read their theme" (was **none** on Linux); "ps tells which programs are this user's"; "what a helper will not do is told, and the rest goes on" |
+| scoot unit config: `--print-default-config --write` | the user's own config is not written over | "the defaults are written for their owner alone, and never over what is there, be it a link to nothing" (was **none** but for compositor/scoot-texts.sh) |
 | scoot msg_broken_pipe; unit scoot-rt print | a reader that goes ends the command quietly | "a reader that has gone has what it wanted, and a full disk is a failure" (was **none**); hostile/gone-reader.py |
 | scoot record_cli; unit record | recording ends with its reader or compositor, and does not hang | "a stop lets a picture end within its time and no longer"; "a reader that goes in the middle of a picture did not get it"; "a session, picture by picture, and each of its ends" |
 | scootbar agent, msg, subscribe_status; unit control, control/subscribe | a flood of callers, or one that hangs up, neither wedges the bar nor throws out subscribers | "a full house drops its oldest client that is not subscribed"; "where all are subscribed the oldest goes, and is told"; "a client that takes nothing for too long goes, and one that reads slowly stays"; hostile/control.py |
@@ -210,7 +213,7 @@ Left out: suites of looks and pictures (`PICTURES.md`), of cost (`SPEED.md`), of
 | scootbar power_menu | one click on Lock locks | bar/power.sh; "the power menu takes rows, a glyph and a command for each" |
 | scootbar window_title, workspaces, minimap; unit of each | floods of titles are held back, a window closes only where it is allowed | "what a client is told of the focused window"; hostile/wire.py |
 | scootbar hw_script | the hardware script takes no seat from a desktop that runs, and writes nothing when it refuses | scripts/scootbar-bench/test_appearance_hw_refusals.py (was **none**) |
-| scootbg animated_oom, scaler_probe, retention, image; unit alloc, zeroed, shm, locked | a picture too large for the memory is refused, not a crash | "a picture of more pixels than the library decodes is read, and one that lies about it is refused for that"; "room that is not there is told by its size"; wallpaper/bg-room.py; hostile/picbomb.py |
+| scootbg animated_oom, scaler_probe, retention, image, draw_failed; unit alloc, zeroed, shm, locked | a picture too large for the memory is refused, not a crash | "a picture of more pixels than the library decodes is read, and one that lies about it is refused for that"; "room that is not there is told by its size"; "a side longer than 65536 is scaled neither from nor to"; wallpaper/bg-room.py; hostile/picbomb.py |
 | scootbg config, restore, stop; unit state, choices | a choice outlives restart, signals, a slow or full disk, and a damaged file | "at the end it waits until what is being written is written, and tells what went wrong"; "a disk that stands still holds up no change of the profile, and what was last chosen in each is still written"; "a state file that cannot be read is told of, and is not written over" |
 | scootbg daemon, outputs; unit control/publish, scootui control/claim | one daemon a display, its socket its user's alone from the start, stale ones replaced | "three programs in any order: never two, never one out of reach, nobody's socket taken"; "a claimed socket answers, refuses a second daemon, and is gone after"; planted/guards.txt |
 | scootbg download | only the picture that was named is taken | "a download counts only if its program ends well, and else it is told why"; "a wallpaper comes from the address that was found public, once" |
@@ -233,6 +236,7 @@ Left out: suites of looks and pictures (`PICTURES.md`), of cost (`SPEED.md`), of
 | scootlock screen_reader_key | a reader starts and ends without touching the lock | "the keys in every order: one reader at the most, and it goes when it is told"; "a screen reader that cannot start is told of, and the keys start another; one that runs is kept" |
 | scootnotify bus_tests, control_tests; unit store | floods, large calls and callers that leave neither stop it nor give two cards one id | "a damaged request is refused or is another request, never a crash"; "ids go on from the last daemon's, are set aside before use, and go round"; hostile/busbomb.py; hostile/limits.py |
 | scootnotify refused_config, toast, popups | a wrong file is told once and not over the lock; clicks beside a card go through | "what is wrong is said with its line"; notify/notify-session.sh; "a lock hides all, tells its owner once, and only its owner opens it" |
+| scoot-globalshortcuts-portal portal_bus; its units | an app gets no other's shortcuts, and damage or a dead scoot ends nothing | "a press goes to every session of its app and to no other"; "a damaged body is refused or read, and never more than that"; "a scoot that is not there is called again later, and ever later" |
 | scootui keyboard, surfaces; unit keyboard, outputs, surfaces | a damaged keymap or refused buffer ends nothing | "from a compositor that gives nothing back, a surface takes no more than four pictures' memory"; hostile/wire.py |
 
 ### Unit tests, by what they held
