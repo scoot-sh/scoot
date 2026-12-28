@@ -117,8 +117,8 @@ or a fault of Rust's in `RUST-BUGS.md`, "scoot", from S66 on. In each of these b
 | Panels under a fullscreen window, windows scrolled away, parts that show nothing, also a panel before its first picture | are on the output | are on none |
 | When to draw next, for what is not shown | is answered | when it is seen again |
 | The pointer, when its output is scaled anew | jumps | stays on the same pixel |
-| The only screen goes and another comes at another plug | the output keeps the old plug's name | it has the new plug's name for `scoot msg outputs`, the config and programs that start from then on; those that run keep the old one |
-| A screen that does not say which it is, where one was before | is another one: the windows stay away | is that one, until it says otherwise |
+| The only screen goes and another comes at another plug | the output keeps the old plug's name | it has the new plug's name for `scoot msg outputs`, programs that start from then on, and the config once it is read again; programs that run keep the old one |
+| A screen that does not say which it is, where one was before | is another one, if that one did say it: the windows stay away | is that one, until it says otherwise |
 | Who draws the frame, changed late | shows with the window's next commit | at once |
 | What a reload changed | in the order of its source | in that of the table of settings |
 | A program or the locker started while a file is held whose close never ends | waits for it, and all stand still | starts, but as in Rust where `scoot` may have fewer than 256 files, or fewer than 128 without asking for more, or the kernel gives a child no table of its own (before Linux 5.9, or a sandbox that refuses `close_range`) |
