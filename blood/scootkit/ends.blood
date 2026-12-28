@@ -31,6 +31,8 @@ test "a signal ignored at the start does not end it" {
 test "a program that ends already is not ended by another signal" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         enough()
+        // The kernel says what each did before: 1 is nothing. One that did more would end us.
+        for (_, number) in ALL { assert scootkit.sys.Sys.signal(number.to_i32(), 1) == 1 }
         for (_, number) in ALL { let _ = scootkit.sys.Sys.kill(scootkit.sys.Sys.getpid(), number.to_i32())? }
         assert asked() == Vec<std.sys.Signal>.new()
     }
