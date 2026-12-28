@@ -275,9 +275,9 @@ test "a lossless WebP of any kind is read as the library reads it, and one with 
 
 /// A code all symbols are in, all as long as each other but for some.
 fn every_symbol(mut l: Lows, size: u64) -> Symbols {
-    let made: Vec<Symbols> = []
-    let _ = prove.flaw(verify.check(seed: 1, trials: 1) { mut t => made.push(any_code(mut t, mut l, size, true)); true })
-    made.pop() catch { _ => Symbols { used: [], lengths: [], codes: [] } }
+    // Not of `verify`, which by night draws more than one.
+    let t = std.tape.fresh(1)
+    any_code(mut t, mut l, size, true)
 }
 
 /// A code of the first four symbols, of two bits each.
