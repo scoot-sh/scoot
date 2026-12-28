@@ -8,7 +8,9 @@ struct Small { at: u64, h: u32, v: u32, alloc_x: u32, plane: Vec<u8> }
 
 /// Whether the library makes such pixels quickly without help.
 priv fn is_usual(parts: view Vec<image.jpeg.Component>, m: image.jpeg.Metadata) -> bool {
-    if parts.len() != 3 || of_colors(m) || parts[0].h != m.max_h || parts[0].v != m.max_v { return false }
+    // With black it asks for the three others alone, if these are light and two tints.
+    let has_black = parts.len() == 4 && m.has_adobe && m.adobe_transform != 0 && parts[3].h == m.max_h && parts[3].v == m.max_v
+    if !has_black && (parts.len() != 3 || of_colors(m)) || parts[0].h != m.max_h || parts[0].v != m.max_v { return false }
     let (h, v) = (parts[1].h, parts[1].v)
     h == parts[2].h && v == parts[2].v && h * 2 == m.max_h && (v == m.max_v || v * 2 == m.max_v) && image.jpeg.ceil_div(m.w * h, m.max_h) > 2
 }
@@ -120,17 +122,5 @@ fn colors_shown(parts: view Vec<image.jpeg.Component>, m: image.jpeg.Metadata, m
     let _ = px.write_zeroed_u8(w * m.h.to_u64() * 4, { mut to: [u8] => to.len() })
     for y in 0..m.h.to_u64() {
         together(parts[0].plane.view_range(y * row[0], y * row[0] + w), parts[1].plane.view_range(y * row[1], y * row[1] + w), parts[2].plane.view_range(y * row[2], y * row[2] + w), mut px.slice_mut(at + y * w * 4, at + (y + 1) * w * 4))
-    }
-}
-
-@inline(never)
-@overflow(wrap)
-priv fn together(r: [u8], g: [u8], b: [u8], mut out: [u8]) {
-    let n = std.num.min(std.num.min(out.len() / 4, r.len()), std.num.min(g.len(), b.len()))
-    for x in 0..n {
-        out[x * 4] = r[x]
-        out[x * 4 + 1] = g[x]
-        out[x * 4 + 2] = b[x]
-        out[x * 4 + 3] = 255
     }
 }

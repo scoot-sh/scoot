@@ -42,16 +42,72 @@ priv fn part_of(x: u8, k: u8) -> u8 {
 @overflow(wrap)
 priv fn darken(mut out: [u8], black: [u8]) {
     let n = std.num.min(out.len() / 4, black.len())
-    for x in 0..n { for i in 0..3u64 { out[x * 4 + i] = part_of(255 - out[x * 4 + i], black[x]) } }
+    let (low, by) = (std.simd.u16x16.splat(255), std.simd.u16x16.splat(8))
+    let solid = std.simd.u16x16.from_array([0, 0xff00, 0, 0xff00, 0, 0xff00, 0, 0xff00, 0, 0xff00, 0, 0xff00, 0, 0xff00, 0, 0xff00])
+    let done: u64 = 0
+    while done + 16 <= n {
+        // How much light the black of eight pixels lets by, twice.
+        let some = std.simd.u8x16.load(black, done)
+        for h in 0..2u64 {
+            let t: [u8; 32] = [0; 32]
+            let (a, b) = if h == 0 { ([0u8, 16, 0, 16, 1, 16, 1, 16, 2, 16, 2, 16, 3, 16, 3, 16], [4u8, 16, 4, 16, 5, 16, 5, 16, 6, 16, 6, 16, 7, 16, 7, 16]) } else { ([8u8, 16, 8, 16, 9, 16, 9, 16, 10, 16, 10, 16, 11, 16, 11, 16], [12u8, 16, 12, 16, 13, 16, 13, 16, 14, 16, 14, 16, 15, 16, 15, 16]) }
+            std.simd.u8x16.store(std.simd.u8x16.swizzle(some, std.simd.u8x16.from_array(a)), mut t, 0)
+            std.simd.u8x16.store(std.simd.u8x16.swizzle(some, std.simd.u8x16.from_array(b)), mut t, 16)
+            let (k, px) = (std.simd.u16x16.load(t, 0), std.simd.u16x16.load(out, (done + h * 8) * 4))
+            std.simd.u16x16.store(parts_of(low - (px & low), k) | (parts_of(low - (px >> by), k) << by) | solid, mut out, (done + h * 8) * 4)
+        }
+        done += 16
+    }
+    for x in done..n { for i in 0..3u64 { out[x * 4 + i] = part_of(255 - out[x * 4 + i], black[x]) } }
 }
 
 @inline(never)
 @overflow(wrap)
 priv fn laid(mut out: [u8], c: [u8], m: [u8], y: [u8], k: [u8]) {
     let n = std.num.min(std.num.min(std.num.min(out.len() / 4, c.len()), m.len()), std.num.min(y.len(), k.len()))
-    for x in 0..n {
-        out[x * 4] = part_of(c[x], k[x])
-        out[x * 4 + 1] = part_of(m[x], k[x])
-        out[x * 4 + 2] = part_of(y[x], k[x])
+    let x: u64 = 0
+    while x + 16 <= n {
+        let black = wide(k, x)
+        put_sixteen(parts_of(wide(c, x), black), parts_of(wide(m, x), black), parts_of(wide(y, x), black), mut out, x * 4)
+        x += 16
     }
+    while x < n {
+        std.bytes.store_u32_le_slice(mut out, x * 4, rgba(part_of(c[x], k[x]), part_of(m[x], k[x]), part_of(y[x], k[x]), 255))
+        x += 1
+    }
+}
+
+/// Red, green and blue side by side.
+@inline(never)
+@overflow(wrap)
+fn together(r: [u8], g: [u8], b: [u8], mut out: [u8]) {
+    let n = std.num.min(std.num.min(out.len() / 4, r.len()), std.num.min(g.len(), b.len()))
+    let x: u64 = 0
+    while x + 16 <= n {
+        put_sixteen(wide(r, x), wide(g, x), wide(b, x), mut out, x * 4)
+        x += 16
+    }
+    while x < n { std.bytes.store_u32_le_slice(mut out, x * 4, rgba(r[x], g[x], b[x], 255)); x += 1 }
+}
+
+@inline(always)
+priv fn wide(from: [u8], at: u64) -> simd<u16, 16> {
+    let t: [u8; 32] = [0; 32]
+    std.simd.i16x16.store(std.simd.i16x16.widen_u8(std.simd.u8x16.load(from, at)), mut t, 0)
+    std.simd.u16x16.load(t, 0)
+}
+
+/// `part_of` for sixteen.
+@inline(always)
+@overflow(wrap)
+priv fn parts_of(x: simd<u16, 16>, k: simd<u16, 16>) -> simd<u16, 16> {
+    let (y, by) = (x * k + std.simd.u16x16.splat(127), std.simd.u16x16.splat(8))
+    (y + std.simd.u16x16.splat(1) + (y >> by)) >> by
+}
+
+@inline(always)
+priv fn put_sixteen(r: simd<u16, 16>, g: simd<u16, 16>, b: simd<u16, 16>, mut out: [u8], at: u64) {
+    let (l, h) = (std.simd.u16x16.to_array(r | g << std.simd.u16x16.splat(8)), std.simd.u16x16.to_array(b | std.simd.u16x16.splat(0xff00)))
+    std.simd.u16x16.store(std.simd.u16x16.from_array([l[0], h[0], l[1], h[1], l[2], h[2], l[3], h[3], l[4], h[4], l[5], h[5], l[6], h[6], l[7], h[7]]), mut out, at)
+    std.simd.u16x16.store(std.simd.u16x16.from_array([l[8], h[8], l[9], h[9], l[10], h[10], l[11], h[11], l[12], h[12], l[13], h[13], l[14], h[14], l[15], h[15]]), mut out, at + 32)
 }

@@ -10,6 +10,9 @@ priv struct Colors {
     all: Vec<u32>
     /// The one color that is see-through.
     clear: Option<[u32; 3]> = .None
+    /// Where some pixels share a byte, those of each: `many` colors, or as many bytes of light.
+    many: Vec<u32> = []
+    light: Vec<u8> = []
 }
 
 pub struct Png {
@@ -47,6 +50,7 @@ pub fn Png.new(d: [u8], under: scootbg.Color) -> Png fails { Broken } {
         p = part_at(d, p.next())?
     }
     if color == 3 { for i in 0..256u64 { c.all[i] = over(c.all[i], under) } }
+    if depth < 8 { c.tell_all() }
     let laced = d[head.at + 12] == 1
     let row = (w * samples * depth.to_u64() + 7) / 8
     let png = Png { w: w.to_u32(), h: h.to_u32(), colors: c, under, row, step: std.num.max(samples * depth.to_u64() / 8, 1), data: Unpack.new(p.at, p.at + p.len, (row + 1) * EIGHT), laced }
@@ -203,15 +207,44 @@ priv fn Colors.paint(c: Colors, row: [u8], w: u64, mut to: [u8]) {
     if c.clear is .Some(one) { c.paint_clear(one, row, w, mut to); return }
     if color == 3 {
         if depth == 8 { paint_by(c.all, row, w, mut to) }
-        else { for x in 0..w { std.bytes.store_u32_le_slice(mut to, x * 4, c.all[few(row, x, depth)]) } }
+        else { paint_many(c.many, row, w, (8 / depth).to_u64(), mut to) }
     } else if depth < 8 {
-        let more = 255 / ((1u32 << depth) - 1)
-        for x in 0..w { to[x] = (few(row, x, depth) * more).to_u8() }
+        let some = (8 / depth).to_u64()
+        for i in 0..w / some { for k in 0..some { to[i * some + k] = c.light[row[i].to_u64() * some + k] } }
+        for x in w - w % some..w { to[x] = c.light[row[x / some].to_u64() * some + x % some] }
     } else if color == 4 {
         let each = (depth / 8).to_u64()
         for x in 0..w { let v = row[x * 2 * each]; std.bytes.store_u32_le_slice(mut to, x * 4, rgba(v, v, v, row[(x * 2 + 1) * each])) }
     } else if depth == 16 { for i in 0..row.len() / 2 { to[i] = row[i * 2] } }
     else { let _ = std.slice.copy_bytes(mut to[0..row.len()], row) }
+}
+
+/// What the pixels of each byte are where some share one.
+priv fn Colors.tell_all(mut c: Colors) {
+    let more = 255 / ((1u32 << c.depth) - 1)
+    for b in 0..256u64 {
+        for x in 0..(8 / c.depth).to_u64() {
+            let i = few([b.to_u8()], x, c.depth)
+            if c.color == 3 { c.many.push(c.all[i]) } else { c.light.push((i * more).to_u8()) }
+        }
+    }
+}
+
+/// A row of which each byte is `some` pixels.
+@inline(never)
+@overflow(wrap)
+priv fn paint_many(many: [u32], row: [u8], w: u64, some: u64, mut to: [u8]) {
+    let i: u64 = 0
+    while (i + 1) * some <= w {
+        let from = row[i].to_u64() * some
+        let x: u64 = 0
+        while x < some {
+            std.bytes.store_u64_le_slice(mut to, (i * some + x) * 4, many[from + x].to_u64() | many[from + x + 1].to_u64() << 32)
+            x += 2
+        }
+        i += 1
+    }
+    for x in i * some..w { std.bytes.store_u32_le_slice(mut to, x * 4, many[row[x / some].to_u64() * some + x % some]) }
 }
 
 /// A row whose bytes are places in a palette. Eight are read at once: a processor reads less
