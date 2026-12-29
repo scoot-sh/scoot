@@ -96,6 +96,8 @@ pub struct Pop {
     pub surface: u32 = 0
     /// Where the pointer is, in 256ths of a logical pixel, while it is on it.
     pub pointer: Option<(i64, i64)> = .None
+    /// It took the place of one under the pointer, which lights what it finds when it comes in.
+    priv comes: bool = false
     priv role: u32 = 0
     priv popup: u32 = 0
     /// Instead of those two: a piece of the bar, and the region by which it takes no clicks.
@@ -103,7 +105,8 @@ pub struct Pop {
     priv nowhere: u32 = 0
     priv viewport: u32 = 0
     priv keyboard: u32 = 0
-    /// Logical: what was asked for, and what the compositor said.
+    /// Logical: what was asked for, what it is, and what the compositor said.
+    priv asked: (i64, i64)
     priv size: (i64, i64)
     priv told: (i64, i64)
     /// It may have a buffer.
@@ -167,7 +170,7 @@ pub fn Pops.at(p: Pops, kind: Kind) -> Option<u64> { p.all.find_index { x => x.o
 
 /// The room a surface has around its card, in device pixels: for the shadow, and
 /// for the way it slides.
-priv fn Order.room(o: Order) -> scootbar.chrome.Room {
+fn Order.room(o: Order) -> scootbar.chrome.Room {
     let cast = scootbar.chrome.scaled(o.dress.cast, o.scale)
     let way = if o.dress.timing.moves() { scootbar.layout.device(scootbar.slide.ROOM, o.scale) } else { 0 }
     if cast.alpha == 0 { return scootbar.chrome.Room { top: way, right: way, bottom: way, left: way } }
@@ -206,15 +209,23 @@ fn Order.beside(o: Order, size: (i64, i64)) -> Option<(i64, i64)> {
 
 priv fn Order.logical(o: Order, pixels: i64) -> i64 { std.num.max(std.num.min((pixels * 120 + o.scale - 1) / o.scale, MOST), 1) }
 
-/// The canvas on a surface of `size`, whose card takes all there is.
+/// The canvas on a surface of `size`, whose card takes all there is. A menu that was cut
+/// gives up the room beyond its card if that brings every row into sight, or one at least.
 fn Order.canvas(o: Order, plan: scootbar.sheet_plan.Plan, size: (i64, i64)) -> scootbar.sheet_paint.Canvas {
     let room = o.room()
     let (width, height) = (scootbar.layout.device(size.0, o.scale), scootbar.layout.device(size.1, o.scale))
     let p = plan
     p.width = std.num.max(width - room.left - room.right, 1)
     p.height = std.num.max(height - room.top - room.bottom, 1)
+    let y = room.top
+    if o.kind == .Menu && p.height < p.whole() {
+        let near = if o.bottom { room.bottom } else { room.top }
+        let (left, one) = (std.num.max(height - near, 1), 2 * p.edge() + p.tall)
+        if left >= p.whole() { p.height = p.whole() } else if p.height < one { p.height = std.num.min(left, one) }
+        if o.bottom { y = std.num.max(height - near - p.height, 0) }
+    }
     let radius = std.num.min(scootbar.layout.device(o.dress.radius, o.scale), std.num.min(p.width / 2, p.height / 2))
-    scootbar.sheet_paint.Canvas { width, height, x: room.left, y: room.top, plan: p, radius, cast: scootbar.chrome.scaled(o.dress.cast, o.scale), letters: o.letters * o.scale }
+    scootbar.sheet_paint.Canvas { width, height, x: room.left, y, plan: p, radius, cast: scootbar.chrome.scaled(o.dress.cast, o.scale), letters: o.letters * o.scale }
 }
 
 /// Whether anything shows through it somewhere.
@@ -226,7 +237,7 @@ pub fn Pops.open(mut p: Pops, mut l: scootbar.link.Link, o: Order, move sheet: s
     p.nums += 1
     let plan = o.plan(sheet, mut t)
     let size = o.asks(plan)
-    let x = Pop { num: p.nums, order: o, serial, canvas: o.canvas(plan, size), size, told: size, sheet }
+    let x = Pop { num: p.nums, order: o, serial, canvas: o.canvas(plan, size), asked: size, size, told: size, sheet }
     x.surface = l.make(l.compositor, 0, .Pop(.Face), x.num, 0)
     if o.fine { x.viewport = l.make(l.viewporter, 1, .Other, 0, x.surface) }
     // Over an open menu it has to be a popup too.
@@ -257,14 +268,15 @@ pub fn Pops.open(mut p: Pops, mut l: scootbar.link.Link, o: Order, move sheet: s
     l.wire.begin(place, 2)
     for side in [o.anchor.x, o.anchor.y, o.anchor.width, o.anchor.height] { l.wire.int(side) }
     l.wire.end()
-    // Away from the bar; along it if it does not fit, or on its other side.
+    // Away from the bar; along it if it does not fit, or on its other side. A menu may be cut
+    // then, for its rows can be scrolled.
     for request: u32 in 3..5 {
         l.wire.begin(place, request)
         l.wire.uint(if o.bottom { 1 } else { 2 })
         l.wire.end()
     }
     l.wire.begin(place, 5)
-    l.wire.uint(1 | 8)
+    l.wire.uint(if o.kind == .Menu { 1 | 8 | 32 } else { 1 | 8 })
     l.wire.end()
     x.role = l.make(p.shell, 2, .Pop(.Role), x.num, x.surface)
     x.popup = l.id(.Pop(.Popup), x.num)
@@ -395,10 +407,37 @@ priv fn Pop.configured(mut x: Pop) {
     if x.ready { return }
     x.ready = true
     let (width, height) = x.told
-    if x.told == x.size || width < 1 || height < 1 || width > MOST || height > MOST { return }
-    x.size = x.told
-    let plan = x.canvas.plan
-    x.canvas = x.order.canvas(plan, x.size)
+    if x.told != x.size && width >= 1 && height >= 1 && width <= MOST && height <= MOST {
+        x.size = x.told
+        let plan = x.canvas.plan
+        x.canvas = x.order.canvas(plan, x.size)
+    }
+    x.settle()
+}
+
+priv fn Pop.settle(mut x: Pop) {
+    x.hand.settle(x.sheet, x.canvas.plan, if x.pointer is .Some(_) { .Some(x.spot()) } else { .None })
+}
+
+/// Goes on from `hand`, that of the one whose place it takes.
+pub fn Pop.resume(mut x: Pop, hand: scootbar.sheet_hand.Hand) {
+    x.hand = hand
+    // The button that was down on the other is not down on this.
+    x.hand.held = .Nothing
+    x.comes = hand.on is .Some(_) && !hand.keyed
+}
+
+/// The pointer came in, and has not moved.
+pub fn Pop.enter(mut x: Pop, px: i64, py: i64) {
+    x.pointer = .Some((px, py))
+    // Else the row lit is the keyboard's too: it waits for the pointer to move, or to press.
+    if x.comes && !x.hand.keyed {
+        let hand = x.hand
+        let (left, top) = x.spot()
+        let _ = hand.move_to(x.sheet, x.canvas.plan, left, top)
+        x.handle(hand)
+    }
+    x.comes = false
 }
 
 /// Where the pointer is on the card, in device pixels.
@@ -433,19 +472,23 @@ pub fn Pops.refill(mut p: Pops, i: u64, mut t: scootbar.letters.Letters) -> bool
     let plan = p.all[i].order.plan(p.spare, mut t)
     let asks = p.all[i].order.asks(plan)
     let size = p.all[i].size
-    // A tooltip may be smaller than its surface; a popup is its surface.
-    if if p.all[i].order.kind == .Tip { asks.0 > size.0 || asks.1 > size.1 } else { asks != size } { return false }
+    // A tooltip may be smaller than its surface; a popup is its surface, or what was left of it.
+    if match p.all[i].order.kind { .Tip => asks.0 > size.0 || asks.1 > size.1, .Menu => asks != p.all[i].asked, .Toast => asks != size } { return false }
     p.all[i].take(mut p.spare, plan)
     true
 }
 
 priv fn Pop.take(mut x: Pop, mut sheet: scootbar.sheet.Sheet, plan: scootbar.sheet_plan.Plan) {
     let same = sheet.rows.len() == x.sheet.rows.len()
+    // Another menu begins at its top.
+    if sheet.depth != x.sheet.depth && x.hand.scroll > 0 { x.hand = scootbar.sheet_hand.Hand {} }
+    x.hand = x.hand.follow(x.sheet, x.canvas.plan, sheet, plan)
     for k in 0..sheet.rows.len() { if !same || sheet.rows[k].does != x.sheet.rows[k].does || sheet.rows[k].face != x.sheet.rows[k].face || !sheet.text(k).eq(x.sheet.text(k)) { x.now.rows[k] += 1 } }
     std.mem.swap(mut sheet, mut x.sheet)
     x.canvas = x.order.canvas(plan, x.size)
     if !same { x.now.look += 1 }
-    x.hand.keep(x.sheet, x.canvas.plan)
+    // Before that it is not said how much of it is in sight.
+    if x.ready { x.settle() }
     x.dirty = true
 }
 
@@ -457,8 +500,9 @@ pub fn Order.shifted(o: Order, was: Order) -> bool { o.left != was.left || o.anc
 pub fn Pops.redress(mut p: Pops, mut l: scootbar.link.Link, i: u64, o: Order, mut t: scootbar.letters.Letters) -> bool needs { scootkit.sys.Sys } {
     let plan = o.plan(p.spare, mut t)
     let (asks, size, was) = (o.asks(plan), p.all[i].size, p.all[i].order)
+    let had = if o.kind == .Menu { p.all[i].asked } else { size }
     let canvas = o.canvas(plan, size)
-    if o.layer != was.layer || o.scale != was.scale || o.bottom != was.bottom || o.room() != was.room() || asks.0 > size.0 || asks.1 > size.1 || (canvas.radius > 0) != (p.all[i].canvas.radius > 0) { return false }
+    if o.layer != was.layer || o.scale != was.scale || o.bottom != was.bottom || o.room() != was.room() || asks.0 > had.0 || asks.1 > had.1 || (canvas.radius > 0) != (p.all[i].canvas.radius > 0) { return false }
     let clear = p.all[i].clear()
     if o.dress.timing != was.dress.timing { p.all[i].life = .New }
     p.all[i].order = o

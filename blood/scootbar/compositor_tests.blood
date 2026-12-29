@@ -398,6 +398,162 @@ test "whoever asks several things at once has as many answers, in their order" {
     }? }
 }
 
+priv fn aired(name: str) -> scootbar.netlink.Heard {
+    let ssid: Vec<u8> = []
+    ssid.push_str(name)
+    scootbar.netlink.Heard { ssid, signal: .None, ours: false }
+}
+
+/// The popup is given `height`, and drawn.
+priv fn Pair.places(mut p: Pair, height: i64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
+    let num = p.b.pops.all[0].num
+    p.says(p.find(.Pop(.Popup), num), 0, [0, 0, 200, height.to_u32()])
+    p.says(p.find(.Pop(.Role), num), 0, [1])
+    p.go()?
+    p.b.pump()?
+}
+
+/// These networks are in the air now. Whether another popup shows them.
+priv fn Pair.airs(mut p: Pair, names: str) -> bool needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
+    let num = if p.b.pops.at(.Menu) is .Some(i) { p.b.pops.all[i].num } else { 0 }
+    p.b.modules.network.nets.heard = [ aired(name) for name in names.split(" ") ]
+    p.b.pops.stale = true
+    p.b.pump()?
+    p.b.pops.at(.Menu) is .Some(i) && p.b.pops.all[i].num != num
+}
+
+/// The network lit, and where; "" for none.
+priv fn Pair.lit(p: Pair) -> (str, i64) {
+    let x = p.b.pops.all[0]
+    let .Some(row) = x.hand.on else { return ("", 0) }
+    (x.sheet.text(row).to_str() ?? "?", x.canvas.plan.top(row) - x.hand.scroll)
+}
+
+/// The pointer comes in at row `k` of those in sight, or is moved there.
+priv fn Pair.points(mut p: Pair, k: i64, comes: bool) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
+    let x = p.b.pops.all[0]
+    let (left, top) = ((x.canvas.x + 30).to_u32() << 8, (x.canvas.y + x.canvas.plan.edge() + k * x.canvas.plan.tall + 5).to_u32() << 8)
+    let surface = x.surface
+    if comes { p.says(p.b.pointer_id, 0, [3, surface, left, top]) } else { p.says(p.b.pointer_id, 2, [0, left, top]) }
+    p.go()?
+}
+
+test "whatever a scan does to the list of networks, the row lit is the same one, or the one under the pointer" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { std.r#test.with_temp_dir("bar") { dir =>
+        let p = pair(dir, "left = ['network']\n[bar]\nheight = 28\n[network]\nshow-ssid = true\n")?
+        p.meets()?
+        p.offers(60, "xdg_wm_base", 3)
+        for n in 0u64..2 { p.says(p.b.screens[n].layer, 0, [1, 400, 28]) }
+        p.says(p.b.link.seat, 0, [1])
+        p.go()?
+        p.b.draw_all()?
+        // Wherever the test runs, the network has something to show.
+        for n in 0u64..2 { p.b.screens[n].items[0].span = scootkit.tile.Span { lo: 10, hi: 60 } }
+        for keyed in [true, false] {
+            let _ = p.airs("a b c d e f g h i j k l")?
+            assert p.b.open_popup(0, .Network, .None) == ""
+            p.places(140)?
+            let tall = p.b.pops.all[0].canvas.plan.tall
+            if keyed { p.b.pops.all[0].handle(scootbar.sheet_hand.Hand { on: .Some(4), scroll: 3 * tall, keyed }) } else {
+                p.b.pops.all[0].handle(scootbar.sheet_hand.Hand { scroll: 3 * tall })
+                p.points(0, true)?
+                // It only came in: nothing is lit before it moves.
+                assert p.lit().0 == ""
+                p.points(1, false)?
+            }
+            let (_, y) = p.lit()
+            assert p.lit().0 == "e" && p.b.pops.all[0].hand.keyed == keyed
+            // Two in one turn, before the compositor has said how tall the first is.
+            for (names, other) in [("a b c d e f g h i j k l m", true), ("x a b c d e f g h i j k l m", true), ("a c b x f e d l k j i h g m", false)] {
+                assert p.airs(names)? == other
+                if other { assert !p.airs(names.replace("m", "n"))?; p.places(140)? }
+                if other && !keyed { p.points(1, true)? }
+                assert p.lit() == ("e", y) && p.b.pops.all[0].hand.keyed == keyed
+            }
+            // The one lit goes to where the list cannot be scrolled to: the keys' mark goes along.
+            assert !p.airs("e a c b x f d l k j i h g m")?
+            assert p.b.pops.all[0].hand.scroll == 0 && p.lit().0 == if keyed { "e" } else { "a" }
+            // And with another number of rows, all of them in sight.
+            if keyed { p.b.pops.all[0].handle(scootbar.sheet_hand.Hand { on: .Some(1), keyed }) }
+            assert p.airs("c b a")?
+            p.places(140)?
+            assert p.lit().0 == if keyed { "a" } else { "" }
+            if !keyed { p.points(1, true)?; assert p.lit().0 == "b" }
+            // It is gone: what comes in its place is not lit.
+            if keyed { p.b.pops.all[0].handle(scootbar.sheet_hand.Hand { on: .Some(1), keyed }) }
+            assert !p.airs("c d a")? && p.lit().0 == ""
+            p.b.pops.close_all(mut p.b.link)
+        }
+        // A key before the pointer is there again counts, and a button that was down is up.
+        let _ = p.airs("a b c d e f")?
+        assert p.b.open_popup(0, .Network, .None) == ""
+        p.places(300)?
+        p.b.pops.all[0].handle(scootbar.sheet_hand.Hand { on: .Some(1), held: .Button(1) })
+        assert p.airs("a b c d e f g")? && p.b.pops.all[0].hand == scootbar.sheet_hand.Hand { on: .Some(1) }
+        p.places(300)?
+        p.b.pop_key(108)
+        p.points(1, true)?
+        assert p.lit().0 == "c"
+        p.points(1, false)?
+        assert p.lit().0 == "b"
+        p.b.pops.close_all(mut p.b.link)
+        // With none lit it stays where it is, and shows a new first row at its top.
+        for by in [0i64, 2] {
+            let _ = p.airs("a b c d e f g h i j")?
+            assert p.b.open_popup(0, .Network, .None) == ""
+            p.places(140)?
+            let hand = scootbar.sheet_hand.Hand { scroll: by * p.b.pops.all[0].canvas.plan.tall }
+            p.b.pops.all[0].handle(hand)
+            assert p.airs("x a b c d e f g h i j")?
+            p.places(140)?
+            assert p.b.pops.all[0].hand == hand
+        }
+        // Fewer than it was scrolled past.
+        assert p.airs("a b c d e")?
+        p.places(140)?
+        let plan = p.b.pops.all[0].canvas.plan
+        assert p.b.pops.all[0].hand.scroll == plan.slack() && plan.slack() > 0 && plan.slack() < 2 * plan.tall
+        // From a submenu the way is to another list.
+        p.b.pops.all[0].sheet.depth = 1
+        assert p.b.open_popup(0, .Network, .None) == "" && p.b.pops.all[0].hand == scootbar.sheet_hand.Hand {}
+        // On another monitor it is another popup.
+        p.b.pops.all[0].handle(scootbar.sheet_hand.Hand { on: .Some(1), scroll: 1 })
+        assert p.b.open_popup(1, .Network, .None) == "" && p.b.pops.all[0].hand == scootbar.sheet_hand.Hand {}
+        p.b.pops.close_all(mut p.b.link)
+        p.ends()
+    }? }
+}
+
+test "the arrow keys go through a menu their own way, past what cannot be chosen, and stay at its ends" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { std.r#test.with_temp_dir("bar") { dir =>
+        let p = pair(dir, "left = ['network']\n[bar]\nheight = 28\n[network]\nshow-ssid = true\n")?
+        p.meets()?
+        p.offers(60, "xdg_wm_base", 3)
+        for n in 0u64..2 { p.says(p.b.screens[n].layer, 0, [1, 400, 28]) }
+        p.says(p.b.link.seat, 0, [1])
+        p.go()?
+        p.b.draw_all()?
+        for n in 0u64..2 { p.b.screens[n].items[0].span = scootkit.tile.Span { lo: 10, hi: 60 } }
+        let _ = p.airs("a b c d e")?
+        assert p.b.open_popup(0, .Network, .None) == ""
+        p.places(300)?
+        // Neither the first nor one in the middle can be chosen.
+        for k in [0u64, 2] { p.b.pops.all[0].sheet.rows[k].does = .Nothing }
+        let (up, down) = (103u32, 108u32)
+        for (first, second, way) in [(down, up, "b d e e d b b"), (up, down, "e d b b d e e")] {
+            p.b.pops.all[0].handle(scootbar.sheet_hand.Hand {})
+            let went = ""
+            for k in 0u64..7 {
+                p.b.pop_key(if k < 4 { first } else { second })
+                went = "${went}${if k == 0 { "" } else { " " }}${p.lit().0}"
+            }
+            if went != way { std.r#test.fail_msg("the keys go ${went}, not ${way}") }
+        }
+        p.b.pops.close_all(mut p.b.link)
+        p.ends()
+    }? }
+}
+
 test "in one turn clients take away what has spoken, and one goes for the next, and all are heard" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } { std.r#test.with_temp_dir("bar") { dir =>
         let p = pair(dir, "left = ['a', 'b', 'c']\n[exec.a]\ncommand = ['echo', '1']\n[exec.b]\ncommand = ['echo', '2']\n[exec.c]\ncommand = ['echo', '3']\n")?

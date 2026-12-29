@@ -52,6 +52,8 @@ pub struct Row {
     /// Its text's place in `words`.
     pub from: u64
     pub to: u64
+    /// Where what it is called begins, after signs that come and go.
+    pub own: u64
     pub does: Does = .Nothing
     pub face: Face = .Plain
 }
@@ -61,16 +63,38 @@ pub fn Row.presses(r: Row) -> bool { r.does is .Press }
 pub struct Sheet {
     pub rows: Vec<Row> = []
     pub words: Vec<u8> = []
+    /// How many menus it lies in.
+    pub depth: u64 = 0
 }
 
 pub fn Sheet.clear(mut s: Sheet) {
     s.rows.clear()
     s.words.clear()
+    s.depth = 0
 }
 
-pub fn Sheet.same(s: Sheet, t: Sheet) -> bool { s.rows == t.rows && s.words.view_of().eq(t.words) }
+pub fn Sheet.same(s: Sheet, t: Sheet) -> bool { s.depth == t.depth && s.rows == t.rows && s.words.view_of().eq(t.words) }
 
 pub fn Sheet.text(s: Sheet, i: u64) -> [u8] from { s } { s.words.view_range(s.rows[i].from, s.rows[i].to) }
+
+/// Whether its row `i` does and says what row `k` of `was` does and says. One without a number is
+/// told by what it does alone.
+pub fn Sheet.is_like(s: Sheet, i: u64, was: Sheet, k: u64) -> bool {
+    let .Press { deed, arg, .. } = s.rows[i].does else { return false }
+    let .Press { deed: old, arg: number, .. } = was.rows[k].does else { return false }
+    if deed != old { return false }
+    arg is .None && number is .None || s.words.view_range(s.rows[i].own, s.rows[i].to).eq(was.words.view_range(was.rows[k].own, was.rows[k].to))
+}
+
+/// Whether they are the same one as well. A tray item's program numbers its rows, and some number them
+/// anew each time, so neither the number nor the words will do alone. Any other number says only where
+/// in the list the row is.
+pub fn Sheet.is_same(s: Sheet, i: u64, was: Sheet, k: u64) -> bool {
+    if !s.is_like(i, was, k) { return false }
+    let .Press { deed, arg, .. } = s.rows[i].does else { return false }
+    let .Press { arg: number, .. } = was.rows[k].does else { return false }
+    deed != .Select && deed != .Drill || arg == number
+}
 
 /// Makes a row of the words written since the last one. One too many is left
 /// out, and words too many are cut off.
@@ -79,7 +103,7 @@ pub fn Sheet.row(mut s: Sheet, does: Does, face: Face) {
     if s.rows.len() >= MAX_ROWS || from >= MAX_WORDS { return s.words.truncate(from) }
     let to = scootkit.text.whole(s.words, std.num.min(s.words.len(), MAX_WORDS), s.words.len())
     s.words.truncate(to)
-    s.rows.push(Row { from, to, does, face })
+    s.rows.push(Row { from, to, own: from, does, face })
 }
 
 pub fn Sheet.slide(mut s: Sheet, value: i64, most: i64) {

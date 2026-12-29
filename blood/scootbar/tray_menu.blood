@@ -183,6 +183,7 @@ pub fn Menu.lines(m: Menu) -> Vec<Line> {
 /// Its popup. An id goes with each row that does something.
 pub fn Menu.sheet(m: Menu, mut out: scootbar.sheet.Sheet) {
     if !m.open { return }
+    out.depth = m.trail.len()
     for line in m.lines() {
         out.words.push_bytes(line.text)
         match line.does {

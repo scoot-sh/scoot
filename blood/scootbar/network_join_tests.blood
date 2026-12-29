@@ -97,6 +97,21 @@ test "a command that cannot end keeps nobody, until there are too many" {
     }
 }
 
+test "a network is the same one whatever its strength and its place" {
+    let s = Settings { wifi: ['1', '2', '3', '4'] }
+    let w = Network.off()
+    let sheets: Vec<scootbar.sheet.Sheet> = []
+    for (names, signal) in [(["One", "Two"], -90i64), (["Two", "One"], -30)] {
+        w.nets.heard = air(names)
+        for h in mut w.nets.heard { h.signal = .Some(signal) }
+        let rows = scootbar.sheet.Sheet {}
+        w.sheet(s, mut rows)
+        sheets.push(rows)
+    }
+    assert !sheets[0].text(0).eq(sheets[1].text(1))
+    for i in 0u64..2 { for k in 0u64..2 { assert sheets[1].is_same(i, sheets[0], k) == (i != k) } }
+}
+
 test "names are kept to themselves if so set, and to as many as fit" {
     let w = Network.off()
     let names: Vec<str> = []
