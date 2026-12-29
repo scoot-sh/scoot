@@ -11,8 +11,10 @@ talk = beside("compositor-talk.py")
 
 
 class One:
-    def __init__(self, program):
-        self.w = w = talk.World(program, '[appearance]\nbackground_color = "#102030"\n', size=(1280, 720)); self.c = c = w.client("films"); out = c.bind("wl_output")
+    def __init__(self, program, host=None):
+        # In a window of another scoot's, if one is named.
+        self.host = host and talk.World(host, size=(1280, 720))
+        self.w = w = talk.World(program, '[appearance]\nbackground_color = "#102030"\n', size=(1280, 720), inside=self.host); self.c = c = w.client("films"); out = c.bind("wl_output")
         shm = c.bind("wl_shm"); source = c.bind("ext_output_image_capture_source_manager_v1").create_source(out)
         self.session = c.bind("ext_image_copy_capture_manager_v1").create_session(source, 0); c.sync()
         self.size = (W, H) = c.last["ext_image_copy_capture_session_v1", "buffer_size"]; form = c.last["ext_image_copy_capture_session_v1", "shm_format"][0]
@@ -42,4 +44,7 @@ class One:
             at = time.perf_counter()
             if self.seen[:] != was: return at
             self.film(); self.c.got.clear(); self.same += 1
+    def end(self):
+        self.w.end()
+        if self.host: self.host.end()
     def spent(self): p = "/proc/%d/task" % self.w.proc.pid; return sum(int(open("%s/%s/schedstat" % (p, t)).read().split()[0]) for t in os.listdir(p))
