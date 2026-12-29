@@ -69,6 +69,12 @@ fn Packer.edge(mut p: Packer, mut t: std.Tape, most: u64) {
     p.bit(false)
 }
 
+/// How long each part of a frame of so many blocks is.
+fn part_len(blocks: u64) -> u64 { blocks * 60 + 400 }
+
+/// Where the first of `parts` parts begins.
+fn part_start(blocks: u64, parts: u64) -> u64 { 10 + 200 + blocks * 12 + (parts - 1) * 3 }
+
 /// A frame of VP8. It begins with what an encoder may say of it. Whatever is packed after that
 /// stands for something, and what is likely comes up often, so it is bytes by chance.
 fn any_frame(mut t: std.Tape, w: u64, h: u64) -> Vec<u8> {
@@ -102,7 +108,7 @@ fn any_frame(mut t: std.Tape, w: u64, h: u64) -> Vec<u8> {
     data.push_bytes(p.out)
     while data.len() < end { data.push(t.pick(256).to_u8()) }
     // How long each of up to eight parts is; there are more than are used.
-    let long = blocks * 60 + 400
+    let long = part_len(blocks)
     for _ in 0..7 { put_u24(mut data, long) }
     // No packer begins one with a byte of 255, which each reader takes for something else. Of two or
     // four parts the first begins where the lengths of the others would be.
@@ -116,7 +122,26 @@ test "no part of a made frame begins as none can" {
         let data = any_frame(mut t, w, h)
         let blocks = ((w + 15) / 16) * ((h + 15) / 16)
         for parts in [1u64, 2, 4, 8] {
-            for k in 0..parts { if data[10 + 200 + blocks * 12 + (parts - 1) * 3 + k * (blocks * 60 + 400)] == 255 { return false } }
+            for k in 0..parts { if data[part_start(blocks, parts) + k * part_len(blocks)] == 255 { return false } }
+        }
+        true
+    }) == ""
+}
+
+test "a lossy WebP whose parts each begin with a byte of 255 is drawn, and each time the same" {
+    // The readers do not agree on what such a part holds, so this holds ours only against itself.
+    assert prove.flaw(verify.check(seed: 37, trials: 60) { mut t =>
+        let (w, h) = (t.pick(70) + 1, t.pick(120) + 1)
+        let made = any_frame(mut t, w, h)
+        let blocks = ((w + 15) / 16) * ((h + 15) / 16)
+        // How many parts it has is packed by chance, so it is tried as each.
+        for parts in [1u64, 2, 4, 8] {
+            let data = made.clone()
+            for k in 0..parts { data[part_start(blocks, parts) + k * part_len(blocks)] = 255 }
+            let file = riff(chunk(b"VP8 ", data))
+            let first = read_bitmap(file, UNDER) catch { _ => return false }
+            let again = read_bitmap(file, UNDER) catch { _ => return false }
+            if first.px != again.px || !drawn_in_parts(file, mut t) { return false }
         }
         true
     }) == ""
@@ -234,7 +259,34 @@ test "a lossy WebP that ends in its picture is refused, unless nothing of it is 
     assert refused > 60
 }
 
-/// A frame of 37 by 44 whose blocks end in its 345th byte, and eight bytes more.
+/// The bytes that lines of digits stand for.
+fn of_digits(lines: [str]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for line in lines {
+        let digits = [if x > 57 { x - 87 } else { x - 48 } for x in std.bytes.of_str(line)]
+        for i in 0..digits.len() / 2 { out.push(digits[i * 2] * 16 + digits[i * 2 + 1]) }
+    }
+    out
+}
+
+/// Sixteen by sixteen pixels, each by chance dark or light, from `cwebp -q 96 -m 6` 1.6.0. It has
+/// 51 numbers of 19 to 34, 9 of 35 to 66 and 2 of more.
+priv const BOLD: [str; 6] = [
+    "52494646540100005745425056503820480100007009009d012a1000100000000625a4004e00e4593c0be4bf901f901a803f88fe1bfe2ee600fe93f8",
+    "9ba831f933ae97faafe407f40f633fc40ef00fa00fe15fc1bf99fe337f6dffd5ca01fa007dead21fa8e8350000feef8ba1ff42364e0efd2e9741aece",
+    "c0bff8af261c3fff9fcbe6cd9c644b26db4f38b2dd788ffff61402624ef46eacfccaaf1ec6996c0661b070e6b1e2bed74c4c4aebc6753ffa96e3f828",
+    "7563888b3be063b1bc3db2be7369e1bbff40b055fefd92178e0ffd7a7d72d7586ffc8cc83df393b90758ead67f189abba60feef43f7ff9e96915ce10",
+    "268ff0b5a613e3e8312edd7bd34b85fcffe9c2c2dfe15e2e2b89745fb162fea11a8b0c34117017a379a9627898c139900d154faa5b9d8fca87835fdb",
+    "f7abadaa94ffb8a857a605077e85833e81f55017e13f60ba254305fc2b4ff79fb3105dc321266d96fe99017ec9900000",
+]
+
+test "the largest numbers of a lossy WebP are read as libwebp reads them" {
+    let got = read_bitmap(of_digits(BOLD), UNDER) catch { _ => { assert false; return } }
+    // By dwebp 1.6.0.
+    assert sum_of(got.px) == "2a7b23e636d4"
+}
+
+/// A frame of 37 by 44 whose last number hangs on its 346th byte, and seven bytes more.
 priv const BARELY: [str; 6] = [
     "9426009d012a25002c00005f111521150d5df2085d2145ac1a3b49219751271a9a53dd9dfb25b87329dd4abbc214e48aa8a232824f1bc34e07774a50",
     "380610f294bc02863ce67464efb6c1125fa8bac83c8ee5abf193c754d71fa61986daefe05b92b1c85a83fe4bd3be1a74ca7ea52c744c939d6c40f856",
@@ -245,15 +297,11 @@ priv const BARELY: [str; 6] = [
 ]
 
 test "a lossy WebP that ends one byte early is shown as libwebp shows it" {
-    let d: Vec<u8> = []
-    for line in BARELY {
-        let digits = [if x > 57 { x - 87 } else { x - 48 } for x in std.bytes.of_str(line)]
-        for i in 0..digits.len() / 2 { d.push(digits[i * 2] * 16 + digits[i * 2 + 1]) }
-    }
-    // By dwebp 1.6.0.
-    for (n, light) in [(345u64, 130u8), (346, 132), (353, 132)] {
+    let d = of_digits(BARELY)
+    // By dwebp 1.6.0. It refuses 346 bytes, though nothing of the picture is lost: ours shows that whole.
+    for (n, sum) in [(345u64, "8293532f1c7a"), (346, "c53dd873fac3"), (353, "c53dd873fac3")] {
         let got = read_bitmap(riff(chunk(b"VP8 ", d.view_range(0, n))), UNDER) catch { _ => { assert false; return } }
-        assert got.px[(36 * 37 + 36) * 4] == light
+        assert sum_of(got.px) == sum
     }
     assert (try read_bitmap(riff(chunk(b"VP8 ", d.view_range(0, 344))), UNDER)) is .Err(_)
 }
