@@ -183,7 +183,7 @@ CORE_FORBIDDEN = re.compile(r"\bstd\.(?:os|ffi|sys)\b")
 # A job's line in ci.yml, two spaces deep.
 JOB_HEADER = re.compile(r"^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$")
 
-ALWAYS_RUN_JOBS = frozenset(("changes", "ci-filters", "repo-rules", "ci-ok"))
+ALWAYS_RUN_JOBS = frozenset(("changes", "repo-rules", "ci-ok"))
 
 # Jobs whose result decides nothing, so nobody waits for them (dev/ci.md).
 INFORMING_JOBS = frozenset(("bloodtest-audit",))
@@ -628,7 +628,7 @@ def check_ci_conditions(root):
         if not any(re.match(r"^    if:", line) for line in job_lines(text, job)):
             yield (
                 f".github/workflows/ci.yml: `{job}` has no `if:`; gate it on what changed "
-                "(only changes, ci-filters, repo-rules and ci-ok always run)"
+                "(only changes, repo-rules and ci-ok always run)"
             )
 
 

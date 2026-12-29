@@ -66,8 +66,8 @@ on:
   push:
     branches: [main]
     # Docs-only pushes (and anything under the unpublished dev/ tree)
-    # build nothing: skipped only when every changed path matches. See the
-    # same filter in ci.yml.
+    # build nothing: skipped only when every changed path matches. Safe, as
+    # nothing requires a check on a push to main.
     paths-ignore:
       - '**.md'
       - 'docs/**'

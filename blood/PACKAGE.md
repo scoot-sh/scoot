@@ -105,26 +105,25 @@ part of CI.
 ## CI
 
 On a pull request a change here starts the jobs `blood`, the audit and the lab, whose fidelity tests read the sources; in the merge
-queue also the packages, the other systems, `nix-check` and the machines of the login and the lock (`dev/ci.md`). What of
+queue also the packages, `nix-check` and the machines of the login and the lock (`dev/ci.md`). What of
 `blood/` needs a file outside it, `scripts/check-ci-filters.py` reads from the sources: a shipped look (`looks/`), with which the
-tests draw, starts `blood`; what the packages bring from `resources/` and `packaging/` starts their two jobs; `flake.lock`,
+tests draw, starts `blood`; what the packages bring from `resources/` and `packaging/` starts `blood-packages`, and `packaging/` also `blood-distro`; `flake.lock`,
 `VERSION` and `NOTICE` start everything.
 
 | When | Job | Does | Runner minutes |
 |---|---|---|---|
-| each push to a pull request | `blood`, 4 jobs: arm64 and x86-64, 2 halves each | `blood check` and every test, from nothing; once: names, planted bugs still fit, the tools' own tests | 2.5 to 3 each, 11 in all |
-| merge queue and main, if something of Blood changed; a pull request that changes what packages are made of | `blood-packages`, 2 jobs | builds, inspects and starts the packages; hostile clients for 50 s, 75 beside the machines; what the site says of flags and keys, and the smoke test; on x86-64 a login and the lock screen, each in a NixOS machine, beside the hostile clients | 4 to 5 on arm64, 6 to 7 on x86-64 |
-| the same | `blood-distro`, 2 jobs | over packages as the Rust ones were, and back, in all four formats (`nix/blood-upgrade-check.nix`); Debian 12 and Fedora 43 on arm64, Debian 12 and Arch on x86-64: the same, and used, two systems at a time | 5 to 7 on each |
+| each push to a pull request | `blood`, 2 jobs: 2 halves on arm64 | `blood check` and every test, from nothing; names, planted bugs still fit; the tests of `blood-test` and `blood-build`, if what they are made of changed | 3.5 to 4 each, 7.5 in all; 2 more with those tests |
+| merge queue and at night | `blood`, 4 jobs: x86-64 too | the same, with the tests of the tools always | 3 to 5 each, 16 in all |
+| merge queue, if something of Blood changed, and at night; a pull request that changes what packages are made of | `blood-packages`, 2 jobs | builds, inspects and starts the packages; hostile clients for 50 s, 75 beside the machines; what the site says of flags and keys, and the smoke test; on x86-64 a login and the lock screen, each in a NixOS machine, beside the hostile clients | 4 to 5 on arm64, 6 to 7 on x86-64 |
+| pull request and merge queue, if `packaging/`, `nix/blood-distro.nix`, `nix/blood-portable-cc.nix` or their scripts changed | `blood-distro`, 2 jobs | over packages as the Rust ones were, and back, in all four formats (`nix/blood-upgrade-check.nix`); Debian 12 and Fedora 43 on arm64, Debian 12 and Arch on x86-64: the same, and used, two systems at a time | 5 to 7 on each |
 | at night, if something changed since the last green night | `blood-nightly.yml` | every planted bug in 12 parts that take about as long (`bench/plants`, TAKES), and those of the deb and rpm packages; in five more jobs both provers, storms in every app, hostile clients, files and programs (`bench/hostile/run.sh`), `scoot --tty` on a pretended machine (`bench/card/seat.py`), the tests that need OpenGL (`TESTS.md`), two builds with the same bytes, the age of the order lists, every system | about 6 hours, an estimate |
 
 **Measured on GitHub's runners** on 2026-12-25, in up to three runs by hand of `ci.yml`. A pull request has its answer in 3 to 4
 minutes when runners are free, 10 seconds of them the `changes` job. Beside all jobs of that time it was 6, as two halves waited for a
-runner. Once a checkout alone took 5. `blood-nightly.yml` has not run there yet.
-
-- **The merge queue catches what a push does not:** a change of the programs meets the packages, the login machine and the
-  other systems there.
-- **A push to main** is compared with what main was before it. When that cannot be told, everything runs, as in `ci.yml`'s
-  own nightly.
+runner. Once a checkout alone took 5.
+- **The merge queue catches what a push does not:** a change of the programs meets the packages and the login machine
+  there. The other systems see it at night (`dev/ci.md`, "What is only seen at night").
+- **A pull request has no x86-64:** none of 197 attempts in December 2026 was red there alone. The queue tests both before main.
 - **`nix-build.yml`** also runs for a change here. It has to run, as it publishes the flake, and it builds the programs here for the binary
   cache, from nothing, so that whoever updates does not have to.
 - **Two programs are also built alone** (`alone` in `nix/blood-apps.nix`), for the jobs that run nothing else: the login screen
@@ -132,7 +131,7 @@ runner. Once a checkout alone took 5. `blood-nightly.yml` has not run there yet.
   functions"). `tests.alone` compares them: `nix-build.yml` on x86-64 for each change on main, `package.sh` at night on arm64.
 - **A red night** is a red run under Actions, for which GitHub writes a mail, as with `ci.yml`'s own nightly. It runs again each
   night until it is green.
-- **Cached: only Blood's downloads** (`~/.cache/blood/v1/pkgs`), written on main. **Never** a store or a verdict: Blood
+- **Cached: only Blood's downloads** (`~/.cache/blood/v1/pkgs`), written on main, by the nightly. **Never** a store or a verdict: Blood
   0.0.22 took old code for new, and that 0.0.24 was not seen to is no proof. Fonts, the compiler and the Debian files are fetched again, each checked by its hash.
 - **Before a push**, `scripts/pre-push` checks names and planted bugs, and runs the tests in `nix develop .#blood-ci`. Elsewhere
   it says that it skipped them.
@@ -156,10 +155,10 @@ start runs last, ending where a window of 64 KB ends (`bench/package/order_list.
 - **A list that is a little old is no reason to stop a change, one that is far too old is:** the merge queue refuses it when more than
   25 of 100 of a list's names are gone or new (and more than 50), or when nobody counted (`package.sh`), and the packages for other systems, which a release takes, do not build with it.
   The message has the command that traces it anew. The Nix package only warns: whoever builds a release with a patch of his own keeps his build. Above half of that it is a warning,
-  on a pull request too (the last step of `bloodtest-audit`, which stops nobody). The queue's jobs also run for a pull request that changes `link.sh` or `order/`. In the week before the
+  on a pull request too (the last step of `bloodtest-audit`, which stops nobody; where the packages are built anyway, they say it). The queue's jobs also run for a pull request that changes `link.sh` or `order/`. In the week before the
   limit an ordinary change moved a list by 0 to 5 of 100, one to code that all share by 3 to 24, but the notifier's to 64, and one to the wallpaper its own to 79: the notifier started in 1.57 ms where it had 1.19, and held 0.7 MB more. Nobody saw it, as the count of the last programs was lost (below).
 - **What an ordinary change does to a list.** Each build counts the names that are gone and the new functions without a
-  place, and warns above 1 of 100. So does CI for a pull request and on main (`package.sh --once`, a warning in Actions).
+  place, and warns above 1 of 100. So does CI for a pull request, in the queue and at night (`package.sh --once`, a warning in Actions).
   The night traces anew and fails when a program at rest holds more with its old list by 10 percent and 128 KB
   (`bench/package/order-age.sh PROGRAMS`); it says the command that mends it.
 - **Machines differ in what a start runs:** the fonts' settings, the icons, the timing. With lists traced on one arm64 machine and

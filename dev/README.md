@@ -129,10 +129,10 @@ layout, `scoot-ipc` the wire protocol and `scootctl` the client behind
 ## CI
 
 Every pull request runs `.github/workflows/ci.yml`: `blood check` and every test
-on arm64 and x86-64, the repository's rules, the lab, `nix fmt` and
+on arm64, the repository's rules, the lab, `nix fmt` and
 `nix flake check`. Jobs are split by path; the packages, the login and lock
-machines and the other distributions meet a change of the programs in the
-merge queue. Shared files (`flake.*`, `.github/`, anything unlisted) run
+machines and x86-64 meet a change of the programs in the
+merge queue, the other distributions at night. Shared files (`flake.*`, `.github/`, anything unlisted) run
 everything. [ci.md](ci.md) says why the jobs are shaped as they are.
 Build and test steps run through Nix, so the flake stays the only
 dependency list. `nix-build.yml` builds the packages for the binary cache on

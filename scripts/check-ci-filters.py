@@ -31,7 +31,7 @@ from pathlib import Path
 
 # The jobs that run whatever changed: the classifier, the checks of the
 # repository itself, and the one that waits for all.
-UNGATED = {"changes", "ci-filters", "repo-rules", "pr-title", "ci-ok"}
+UNGATED = {"changes", "repo-rules", "ci-ok"}
 
 # Inputs no scan below sees: files read at runtime or by tools.
 # (path, the classify variable that must be true for it)
@@ -51,6 +51,11 @@ HAND_PROBES = (
     ("nix/blood-portable-cc.nix", "blood_ship"),
     ("nix/blood-rust-packages.nix", "blood_ship"),
     ("nix/blood-upgrade-check.nix", "blood_ship"),
+    ("nix/blood-distro.nix", "blood_distro"),
+    ("nix/blood-portable-cc.nix", "blood_distro"),
+    ("nix/blood-rust-packages.nix", "blood_distro"),
+    ("nix/blood-upgrade-check.nix", "blood_distro"),
+    ("blood/bench/package/distro.sh", "blood_distro"),
     ("blood/link.sh", "blood_ship"),
     ("blood/order/scoot.txt", "blood_ship"),
     ("blood/licenses/LICENSE", "blood_ship"),
@@ -416,6 +421,8 @@ def check(root):
                for src, target in blood_reads(root) for p in expand(root, Path(target))]
     probes += [(p, {"blood_ship"}, "blood_ship=true", f"{src} packs {target}")
                for src, target in blood_package_reads(root) for p in expand(root, Path(target))]
+    probes += [(p, {"blood_distro"}, "blood_distro=true", f"{src} packs {target}")
+               for src, target in blood_package_reads(root) if target.startswith("packaging/") for p in expand(root, Path(target))]
     got = run_classify(ci_yml, [p for p, *_ in probes])
     reported = set()
     for probe, wanted, what, why in probes:

@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Tests for scripts/bloodtest-audit: a package that failed and was not picked is said, in the
+words that blood-test uses, and nothing else is. No compiler and no bloodtest: stand-ins."""
+import importlib.machinery
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).with_name("bloodtest-audit")
+sys.dont_write_bytecode = True
+loader = importlib.machinery.SourceFileLoader("bloodtest_audit", str(SCRIPT))
+audit = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+loader.exec_module(audit)
+
+OK = "ok listed=0 picked=5 executed=5 passed=5 failed=0 skipped=0 refused=0"
+BAD = "listed=0 picked=5 executed=5 passed=4 failed=1 skipped=0 refused=0"
+# As runs 52187554580 and 52227003737 said it.
+FAILED = ("  fail cases=1: blood failure: assert failed in scootlaunch:scootlaunch.looks.each who asks, and more "
+          "(scootlaunch/looks/gallery_storm_tests.blood:433)\n" + BAD + "\nui failed with 1; what it said is kept in /tmp/x/ui\n")
+FAILED_LATER = ("  fail cases=1: scootgreet: power: no system bus\nblood failure: assert failed in greet:greet.the login screen "
+                "(scoot-greet/screen_tests.blood:901)\n" + BAD + "\n")
+GROUPS = {"bar": {"scootbar"}, "ui": {"scootui", "scootlaunch", "scoot-greet"}, "scoot-1": {"scoot"}}
+ALL = {"blood test blood/scootbar": "blood/scootbar", "blood test blood/scootui": "blood/scootui", "blood test blood/scootlaunch": "blood/scootlaunch",
+       "blood test blood/scoot-greet": "blood/scoot-greet", "blood test blood/scoot (1 of 2)": "blood/scoot", "blood test blood/scoot (2 of 2)": "blood/scoot"}
+
+
+class Judged(unittest.TestCase):
+    def judge(self, log, *not_picked):
+        failed = audit.failures(log, GROUPS)
+        return failed, *audit.judge({k: "" for k in ALL if k not in not_picked}, ALL, GROUPS, failed)
+
+    def test_a_green_run_has_nothing_to_say(self):
+        self.assertEqual(self.judge(f"bar, 8 s: {OK}\nui, 9 s: {OK}\n", *ALL), ({}, [], []))
+
+    def test_who_failed_is_read_from_the_file_that_the_failure_names(self):
+        for log, package in ((FAILED, "scootlaunch"), (FAILED_LATER, "scoot-greet")):
+            log = f"bar, 8 s: {OK}\n{log}ui, 9 s: {BAD}\n"
+            with self.subTest(package):
+                self.assertEqual(self.judge(log), ({"ui": {package}}, [], []))
+                self.assertEqual(self.judge(log, f"blood test blood/{package}")[1:], ([package], []))
+                self.assertEqual(self.judge(log, "blood test blood/scootui", "blood test blood/scootbar")[1:], ([], []))
+
+    def test_a_package_in_parts_is_missed_only_when_none_was_picked(self):
+        log = f"blood failure: x (scoot/a_tests.blood:3)\nscoot-1, 9 s: {BAD}\n"
+        one, two = "blood test blood/scoot (1 of 2)", "blood test blood/scoot (2 of 2)"
+        self.assertEqual(self.judge(log, one, two)[1:], (["scoot"], []))
+        _, missed, unsure = self.judge(log, one)
+        self.assertEqual((missed, len(unsure)), ([], 1))
+
+    def test_a_refusal_names_no_file_but_a_test(self):
+        log = f"refused scootlaunch.a test's name: [lower] rejected emit\nui, 2 s: {BAD}\n"
+        self.assertEqual(self.judge(log, "blood test blood/scootlaunch")[:2], ({"ui": {"scootlaunch"}}, ["scootlaunch"]))
+
+    def test_a_failure_that_names_nobody_is_said_and_not_counted_as_picked(self):
+        log = f"it fell over\nui, 2 s: {BAD}\n"
+        self.assertEqual(self.judge(log), ({"ui": set()}, [], []))
+        _, missed, unsure = self.judge(log, "blood test blood/scootui")
+        self.assertEqual((missed, len(unsure)), ([], 1))
+        self.assertIn("scootui", unsure[0])
+
+
+class Commands(unittest.TestCase):
+    def report(self, tmp, log, half="1"):
+        Path(tmp, "log").write_text(log)
+        env = {k: v for k, v in os.environ.items() if k != "GITHUB_STEP_SUMMARY"}
+        r = subprocess.run([sys.executable, str(SCRIPT), "report", f"{tmp}/dir", f"{tmp}/log", half], capture_output=True, text=True,
+                           env={**env, "GITHUB_STEP_SUMMARY": f"{tmp}/summary"})
+        return r, json.loads(Path(tmp, "dir/audit.json").read_text())
+
+    def groups(self, half):
+        out = subprocess.run([str(SCRIPT.with_name("blood-test")), "--half", half, "--list"], capture_output=True, text=True, check=True).stdout
+        return dict(line.split(": ") for line in out.splitlines())
+
+    def test_both_halves_together_are_all_groups_and_no_group_twice(self):
+        one, two = self.groups("1"), self.groups("2")
+        self.assertEqual(set(one) & set(two), set())
+        whole = subprocess.run([str(SCRIPT.with_name("blood-test")), "--list"], capture_output=True, text=True, check=True).stdout
+        self.assertEqual({**one, **two}, dict(line.split(": ") for line in whole.splitlines()))
+
+    def test_from_the_question_to_the_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tool = Path(tmp, "bloodtest")
+            tool.write_text(f"#!{sys.executable}\nimport json, sys\nassert sys.argv[1:3] == ['list', '--json'] and sys.argv[-1] == 'blood/', sys.argv\n"
+                            "names = ['scoot-common', 'scoot-look'] if '--all' in sys.argv else ['scoot-look']\n"
+                            "print(json.dumps({'run': [{'key': 'blood test blood/' + n, 'path': 'blood/' + n, 'why': 'changed'} for n in names]}))\n")
+            tool.chmod(0o755)
+            r = subprocess.run([sys.executable, str(SCRIPT), "picks", "HEAD", f"{tmp}/dir"], capture_output=True, text=True,
+                               cwd=SCRIPT.parent, env={**os.environ, "BLOODTEST": str(tool)})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            green = "".join(f"{g}, 3 s: {OK}\n" for g in self.groups("1"))
+            r, said = self.report(tmp, green)
+            self.assertEqual((r.returncode, said["missed"], said["unsure"]), (0, [], []), r.stdout + r.stderr)
+            self.assertIn("| picked, of both halves | 1 of 2 |", Path(tmp, "summary").read_text())
+            for package, group, end in (("scoot-common", "kept", 1), ("scoot-look", "apps", 0)):
+                bad = f"blood failure: x ({package}/a_tests.blood:1)\n{group}, 3 s: {BAD}\n"
+                log = "".join(f"{g}, 3 s: {OK}\n" for g in self.groups("1") if g != group) + bad
+                r, said = self.report(tmp, log)
+                self.assertEqual((r.returncode, said["missed"]), (end, [package] if end else []), r.stdout + r.stderr)
+                self.assertEqual("::warning" in r.stdout, bool(end))
+            # A group that never came to its end.
+            self.assertEqual(self.report(tmp, "")[0].returncode, 2)
+
+    def test_without_picks_it_says_so(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r, said = self.report(tmp, "")
+            self.assertEqual((r.returncode, said["picked"]), (2, None))
+            self.assertIn("nobody knows", r.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

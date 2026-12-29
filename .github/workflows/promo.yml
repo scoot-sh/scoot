@@ -4,7 +4,7 @@
 #
 # By hand only: a run boots a VM and records for minutes, and nothing needs
 # one per change. `nix flake check` (ci.yml's nix-check job) evaluates the
-# VM, and ci.yml's promo job tests the scripts, so neither rots between runs.
+# VM, and ci.yml's session-and-promo job tests the scripts, so neither rots between runs.
 #
 # Publishes nothing: the output is this run's artifact, and the job can only
 # read the repository.

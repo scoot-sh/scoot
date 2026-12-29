@@ -1,68 +1,120 @@
 #!/usr/bin/env python3
-"""bloodtest-audit BASE [PATH...]: runs every test below PATH (else OURS, below) from
-nothing, and says which of those that failed bloodtest would not have picked for what
-changed since the commit BASE. CI's "bloodtest audit (Blood)" job runs it, for no other
-reason than to learn whether bloodtest can be trusted: dev/ci.md.
+"""bloodtest-audit picks BASE DIR: asks bloodtest which tests of Blood it would run for what
+changed since the commit BASE, and writes that to DIR/picks.json. It runs none of them.
+bloodtest-audit report DIR LOG HALF: which of the packages that failed in LOG, what
+`scripts/blood-test --half HALF` said, are not among those picks.
 
-A table goes to $GITHUB_STEP_SUMMARY, or to the terminal, and OUT, a folder, gets it as
-audit.json with the whole log. BLOODTEST is another program than `bloodtest`. Exits 1 if a
-test failed that was not picked, 2 if bloodtest could not work, else 0: that a test failed
-is for the job that has to be green to say. Needs what the tests need, and pytest."""
-import json, os, re, subprocess, sys, time
+CI runs both for no other reason than to learn whether bloodtest can be trusted: dev/ci.md.
+The report goes to $GITHUB_STEP_SUMMARY, or to the terminal, and to DIR/audit.json.
+BLOODTEST is another program than `bloodtest`. `picks` exits 2 when bloodtest could not
+work, `report` 1 if a package failed that was not picked, 2 if that cannot be told, else 0:
+that a test failed is for the job that has to be green to say."""
+import json, os, re, subprocess, sys
+from pathlib import Path
 
-BAD = re.compile(r"^(failed|timed out|no result): (.+)$")
+HERE = os.path.dirname(os.path.realpath(__file__)); BLOOD = os.path.join(os.path.dirname(HERE), "blood")
 # It has a manifest for a build beside a checkout of Rust's sources, and no test.
 NOT = "blood/bench/probes/lock-pixels-rust"
-# Of scripts/ only what is about Blood: the rest takes minutes, and has jobs of its own.
-OURS = ["blood/", "scripts/test_update_blood.py"]
+# What blood-test says at the end of each group.
+GROUP = re.compile(r"^([a-z0-9_-]+), \d+ s: (.*)$")
+PLACE = re.compile(r"\(([\w./-]+\.blood):\d+\)")
+BAD = re.compile(r"\b(?:blood failure: |timeout cases=|timed out|refused )")
 
 
-def ask(tool, *words):
-    r = subprocess.run([tool, "list", "--json", *words], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
+def ask(*words):
+    r = subprocess.run([os.environ.get("BLOODTEST") or "bloodtest", "list", "--json", *words, "blood/"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
     if r.returncode: sys.exit(2)
     return {x["key"]: x for x in json.loads(r.stdout)["run"] if not x["path"].startswith(NOT)}
 
 
-def table(base, picked, all, ends, wall):
-    """Lines of Markdown, and what was missed."""
-    failed = [k for k in all if k in ends]; missed = [k for k in failed if k not in picked]
-    part, whole = (round(sum(all[k]["ms"] or 0 for k in some if k in all) / 1000) for some in (picked, all))
-    lines = [f"### bloodtest, had it chosen since `{base[:12]}`", "", "| | |", "|---|---|",
-             f"| picked | {len(picked)} of {len(all)} |", f"| run | {len(all)} |", f"| failed | {len(failed)} |", f"| **failed, but not picked** | **{len(missed)}** |",
-             f"| seconds of the picked, added up | {part} of {whole} |", f"| seconds by the clock, all | {wall:.0f} |", ""]
-    if len(picked) == len(all): lines += ["Everything was picked, so this run says nothing about what picking would miss.", ""]
-    lines += [f"- failed{'' if k in picked else ', NOT PICKED'}: `{k}` ({ends[k]})" for k in failed]
-    lines += ["<details><summary>What was picked, and why</summary>", ""] + [f"- `{k}`: {x['why']}" for k, x in picked.items()] + ["", "</details>"]
-    return lines, missed
-
-
-def main():
-    if len(sys.argv) < 2 or sys.argv[1].startswith("-"): sys.exit(__doc__)
-    tool = os.environ.get("BLOODTEST") or "bloodtest"; out = os.environ.get("OUT")
-    base = subprocess.run(["git", "rev-parse", "--verify", sys.argv[1] + "^{commit}"], stdout=subprocess.PIPE, text=True)
+def picks(base, out):
+    base = subprocess.run(["git", "rev-parse", "--verify", base + "^{commit}"], stdout=subprocess.PIPE, text=True)
     if base.returncode: return 2
-    base = base.stdout.strip(); all = ask(tool, "--all", *(sys.argv[2:] or OURS))
+    base = base.stdout.strip(); all = ask("--all"); picked = ask("--since", base)
     if not all: print("bloodtest knows no test here", file=sys.stderr); return 2
-    # By name, or what is left out would run.
-    paths = sorted({x["path"] for x in all.values()}); picked = ask(tool, "--since", base, *paths); ends = {}; log = []; began = time.time()
-    p = subprocess.Popen([tool, "run", "--since", base, "--audit", "--fresh", *paths], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
-    for line in p.stdout:
-        print(line, end="", flush=True); log.append(line); m = BAD.match(line.rstrip("\n"))
-        if m and m[2] in all: ends[m[2]] = m[1]
-    code = p.wait(); wall = time.time() - began
-    # It knows now how long each took.
-    all = {k: x for k, x in ask(tool, "--all", *paths).items()}
-    lines, missed = table(base, picked, all, ends, wall)
-    # Not one that passed: then blood is not there or does not work, and nothing was learned.
-    broken = f"it ended with {code}" if code not in (0, 1) else "not one test passed" if len(ends) == len(all) else ""
-    if broken: lines.insert(1, f"bloodtest could not work: {broken}.")
-    text = "\n".join(lines) + "\n"
-    if os.environ.get("GITHUB_STEP_SUMMARY"): open(os.environ["GITHUB_STEP_SUMMARY"], "a").write(text)
-    print(text)
-    if out:
-        os.makedirs(out, exist_ok=True); open(out + "/log.txt", "w").writelines(log)
-        json.dump(dict(base=base, picked=sorted(picked), all=sorted(all), ends=ends, missed=missed, seconds=round(wall), code=code), open(out + "/audit.json", "w"), indent=1)
-    return 2 if broken else 1 if missed else 0
+    os.makedirs(out, exist_ok=True)
+    Path(out, "picks.json").write_text(json.dumps(dict(base=base, all={k: x["path"] for k, x in all.items()}, picked={k: x["why"] for k, x in picked.items()}), indent=1))
+    print(f"picked {len(picked)} of {len(all)} for what changed since {base}")
+    return 0
 
 
-if __name__ == "__main__": sys.exit(main())
+def names():
+    """The folder of each package, by the word that its tests' names begin with."""
+    at = {}
+    for folder, _, files in os.walk(BLOOD):
+        for f in files:
+            if not f.endswith(".blood"): continue
+            own = folder
+            while own != BLOOD and not os.path.exists(own + "/package.blood"): own = os.path.dirname(own)
+            if own == BLOOD: continue
+            for word in re.findall(r"^namespace (\w+)", Path(folder, f).read_text(errors="replace"), re.M): at.setdefault(word, set()).add(os.path.relpath(own, BLOOD))
+    return at
+
+
+def failures(log, groups):
+    """{group: packages that failed in it}, of the groups that did; none where the log does not name one of the group's."""
+    said = []; out = {}; words = None
+    for line in log.splitlines():
+        m = GROUP.match(line)
+        if not m: said.append(line); continue
+        if m[1] in groups and not m[2].startswith("ok "):
+            found = set()
+            for l in said:
+                if not BAD.search(l): continue
+                for place in PLACE.findall(l): found |= {p for p in groups[m[1]] if place.startswith(p + "/")}
+                if not PLACE.search(l):
+                    words = words or names()
+                    for word in re.findall(r"(?:refused |timed out:? |timeout cases=\d+: )(\w+)\.", l): found |= words.get(word, set()) & groups[m[1]]
+            out[m[1]] = found
+        said = []
+    return out
+
+
+def judge(picked, all, groups, failed):
+    """(missed, unsure): packages that failed and were not picked, and what cannot be told, in words."""
+    folder = lambda p: "blood/" + p; missed = []; unsure = []
+    parts = lambda p: [k for k, path in all.items() if path == folder(p)]
+    for group, packages in failed.items():
+        if not packages:
+            left = sorted(p for p in groups[group] if not set(parts(p)) <= set(picked))
+            if left: unsure.append(f"`{group}` failed and does not name a package; not picked of it: {', '.join(left)}")
+        for p in sorted(packages):
+            of = parts(p); got = [k for k in of if k in picked]
+            if not of: unsure.append(f"`{p}` failed, which bloodtest does not know")
+            elif not got: missed.append(p)
+            elif got != of: unsure.append(f"`{p}` failed, of which only a part was picked: {', '.join(got)}")
+    return missed, unsure
+
+
+def report(out, log, half):
+    try: log = Path(log).read_text(errors="replace")
+    except OSError: log = ""
+    listed = subprocess.run([HERE + "/blood-test", "--half", half, "--list"], stdout=subprocess.PIPE, text=True, check=True).stdout
+    groups = {name: set(rest.split()) for name, _, rest in (line.partition(": ") for line in listed.splitlines())}
+    ended = {m[1] for m in map(GROUP.match, log.splitlines()) if m}
+    failed = failures(log, groups); lines = [f"### bloodtest, had it chosen: half {half} of Blood's tests", ""]
+    try: asked = json.loads(Path(out, "picks.json").read_text())
+    except (OSError, ValueError): asked = None
+    missed, unsure = judge(asked["picked"], asked["all"], groups, failed) if asked else ([], ["nobody knows what bloodtest would have picked: the job bloodtest-audit did not say it"])
+    unsure += [f"`{g}` has no result" for g in sorted(set(groups) - ended)]
+    if asked:
+        whole = len(asked["picked"]) == len(asked["all"])
+        lines += [f"Since `{asked['base'][:12]}`.", "", "| | |", "|---|---|", f"| picked, of both halves | {len(asked['picked'])} of {len(asked['all'])} |",
+                  f"| packages run here | {len(set().union(*groups.values()))} |", f"| groups that failed | {len(failed)} |", f"| **packages that failed, but were not picked** | **{len(missed)}** |", ""]
+        if whole: lines += ["Everything was picked, so this run says nothing about what picking would miss.", ""]
+    lines += [f"- failed in `{g}`: {', '.join(f'`{p}`' + (', NOT PICKED' if p in missed else '') for p in sorted(ps)) or 'no package is named'}" for g, ps in failed.items()]
+    lines += [f"- cannot be told: {x}" for x in unsure]
+    if asked: lines += ["<details><summary>What was picked, and why</summary>", ""] + [f"- `{k}`: {why}" for k, why in asked["picked"].items()] + ["", "</details>"]
+    text = "\n".join(lines) + "\n"; print(text)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary: summary.write(text)
+        if missed: print(f"::warning title=bloodtest would have passed over a failure::{', '.join(missed)}")
+    os.makedirs(out, exist_ok=True)
+    Path(out, "audit.json").write_text(json.dumps(dict(half=half, base=asked and asked["base"], picked=asked and sorted(asked["picked"]), all=asked and sorted(asked["all"]), failed={g: sorted(p) for g, p in failed.items()}, missed=missed, unsure=unsure), indent=1))
+    return 1 if missed else 2 if unsure else 0
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 4 and sys.argv[1] == "picks": sys.exit(picks(*sys.argv[2:]))
+    if len(sys.argv) == 5 and sys.argv[1] == "report": sys.exit(report(*sys.argv[2:]))
+    sys.exit(__doc__)
