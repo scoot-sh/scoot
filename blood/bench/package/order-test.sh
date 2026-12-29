@@ -54,6 +54,7 @@ is "the queue is content with new lists" "$(queue '' --once)" $'1 wrong\n1'
 is "and refuses one that is too old" "$(queue '10 1000 241 0' --once)" $'FAILED order/scootbg.txt\n2 wrong\n1'
 is "and one that nobody counted" "$(queue none --once)" $'FAILED order/scootbg.txt\n2 wrong\n1'
 is "half way there it warns" "$(queue '10 1000 116 0' --once)" $'warning: of order/scootbg.txt\n1 wrong\n1'
+is "and the night, which builds twice, fails" "$(queue '10 1000 116 0' '')" $'FAILED of order/scootbg.txt\n2 wrong\n1'
 is "the packages for other systems, which a release takes, are not built with one" "$(grep -c 'apps.compile "--held"' ../nix/blood-distro.nix)" 1
 # Names that others took over: a linker that knows its symbols, and an object file that names them.
 h=0123456789abcdef0123456789abcdef

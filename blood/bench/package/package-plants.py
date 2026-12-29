@@ -59,6 +59,7 @@ PLANTS = [
     ("a list however old is good enough for who has to refuse it", "blood/link.sh", "[ $word = warning: ] || exit 1", ":", ORDER),
     ("who builds the package with a patch loses it to an old list", "blood/link.sh", "[ $word = warning: ] || exit 1", "exit 1", ORDER),
     ("the merge queue does not fail on an old list", "blood/bench/package/package.sh", 'FAILED) wrong "$line" ;;', 'FAILED) echo "$line" ;;', ORDER),
+    ("the night only warns of an old list", "blood/bench/package/package.sh", 'if [ -n "$again" ]; then wrong "$line";', 'if false; then wrong "$line";', ORDER),
     ("a release is built with a list however old", "nix/blood-distro.nix", 'compile "--held"', 'compile "--told"', ORDER),
     ("nobody is warned half way", "blood/link.sh", "$((much * 200))", "$((much * 100))", ORDER),
     # What is left of the switch, and the modules.

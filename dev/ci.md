@@ -56,7 +56,7 @@ Two things can land and be found red up to a day later. Both were weighed agains
 An old list in `blood/order` (`blood/PACKAGE.md`, "The order of functions") is seen where the packages are built.
 The queue warns, and refuses one that is far too old; the night is red already for the warning.
 A pull request builds them only when it changes what they are made of. A step that told the others took 164 s
-each time and never warned in its 23 runs, in the day after the lists were traced anew; the queue refused none in 34.
+each time and never warned the 23 times it ran, in the day after the lists were traced anew; the queue refused none in 34.
 
 ## The filter
 
