@@ -228,7 +228,8 @@ priv fn Bake.dotted(b: Bake, under: u32, x: i64, y: i64, dot: f32) -> u32 {
 priv const BAYER: [u8; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
 
 /// The least and the most that the dither adds. It comes again every fourth pixel, so samples
-/// eight apart all have the same of it: each stands for those around it at both ends.
+/// eight apart all have the same of it. Judged at both ends, a sample covers the dither and its
+/// rounding; what picture, scrim and glow do until the next sample is for the 0.05 to spare.
 priv const ENDS: [f32; 2] = [-0.5, 0.4375]
 
 /// The glow over `c`, dithered so that its slow fall shows no steps.

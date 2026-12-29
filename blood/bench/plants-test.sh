@@ -10,7 +10,7 @@ dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 mkdir -p "$dir/blood"/{bench,maths,user,quiet,bare,tool} "$dir/room"
 cp "${PLANTS:-$here/plants}" "$dir/blood/bench/plants"
-cp "$here/leaves.py" "$dir/blood/bench/"
+cp "$here/leaves.py" "$here/beside.txt" "$dir/blood/bench/"
 cd "$dir/blood"
 echo 'Workspace { members: ["maths", "user", "quiet", "bare", "tool"] }' >workspace.blood
 uses=', deps: [Dep { name: "maths", source: .Path { path: "../maths" } }]'

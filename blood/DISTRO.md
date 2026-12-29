@@ -66,7 +66,7 @@ Before that it installs Rust's packages, puts these over them, and goes back. On
 | Arch | 2.44 | no such image | 106 of 106 |
 
 **The tests as x86-64 programs**, compiled by the x86-64 Blood compiler, all of it under qemu-user in Debian 13
-(`bench/package/distro-tests.sh`): 1771 of 1789 pass. The 18 others say nothing about our programs:
+(`bench/package/distro-tests.sh`). When all of them last ran there, by 2026-12-27, 18 failed, which say nothing about our programs:
 
 - 4 of `scoot` need `/dev/udmabuf`, which a container does not have. They fail on arm64 in a container too.
   7 more passed there without having run, and fail since.
