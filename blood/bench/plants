@@ -44,7 +44,8 @@ code. A test program that is killed (signal 9: too much memory) has caught nothi
 tried once more at the end with nothing beside it, and "caught by memory" when it is killed
 again and the same tests get through without the bug. MOST is how many seconds one command may take (1200). TURN is a command that waits for a place on
 the machine and ends what it runs after 200 s; each job keeps a place for a few bugs. When
-it ends with 75, they were not run. ROOM is where the copies go (/dev/shm if there is one).
+it ends with 75, they were not run. ROOM is where the copies go (/dev/shm if there is one);
+what a run that was killed left there goes at the next start.
 LEAVES_MB is how much memory each program may ask for (4000): one without end fails there.
 
 A hint only orders: the file of tests that noticed a bug the last time is run alone first, and
@@ -547,7 +548,14 @@ def main():
     fit = shared(fit, n)[k - 1]
     if not fit and not wrong: sys.exit(f"--part {a.part}: none of the {len(plants)} bugs is in it: nothing was tried")
     if subprocess.run(["blood", "pkg", "fetch"], cwd=TOP, stdout=subprocess.DEVNULL).returncode: print("blood pkg fetch failed"); return 75
-    top = tempfile.mkdtemp(prefix=f"blood-plants-{os.getpid()}-", dir=os.environ.get("ROOM") or ("/dev/shm" if os.path.isdir("/dev/shm") else None))
+    where = os.environ.get("ROOM") or ("/dev/shm" if os.path.isdir("/dev/shm") else tempfile.gettempdir())
+    # A run that is killed leaves its copies, a gigabyte of memory. Containers or machines that share
+    # this folder do not see each other's processes and would take a live one's: give each its own ROOM.
+    for old in glob.glob(glob.escape(where) + "/blood-plants-[0-9]*-*"):
+        try: os.kill(int(os.path.basename(old).split("-")[2]), 0)
+        except ProcessLookupError: shutil.rmtree(old, ignore_errors=True)
+        except (PermissionError, ValueError, OverflowError): pass
+    top = tempfile.mkdtemp(prefix=f"blood-plants-{os.getpid()}-", dir=where)
     # Who edits meanwhile changes neither what is tried nor what is kept of it.
     sources = top + "/sources"; shutil.copytree(TOP, sources, ignore=shutil.ignore_patterns(".blood", "__pycache__"), symlinks=True)
     for name in BESIDE:
