@@ -11,7 +11,7 @@ or no test ran.
 ## When Blood says "refused"
 
 `refused=1` at the end of a run is no verdict on a test: something could not be run. The line then does not begin
-with `ok` and the exit code is 2, so a gate fails. Four reasons were seen, and the line "refused ..." above names all but the third:
+with `ok` and the exit code is 2, so a gate fails. Five reasons were seen, and the line "refused ..." above names all but the third:
 
 | It says | Because |
 |---|---|
@@ -19,6 +19,14 @@ with `ok` and the exit code is 2, so a gate fails. Four reasons were seen, and t
 | "No space left on device" | The disk, or `/tmp`, is full. With `blood-fresh`, `scootpam` needs between 100 and 200 MB |
 | Nothing, and `blood test` keeps two cores busy for ever | The package does not compile. Seen with two faults in `scoot-svg`; `blood check PACKAGE` names them at once |
 | "no matching tests" | The package has none: `scootlock-check`, `notify-shapes` |
+| "host object missing or unreadable after compile", "unreadable ELF input" or "object changed under the build during compile" | No fault of the code: another `blood` with the same cache folder compiled the same object at the same time, see below |
+
+**Several `blood` at once need a cache folder each** (0.0.24). Two that miss an object both compile it, and the later one
+renames its own over the other's. Blood takes that for a change under its hands and refuses, though the bytes are the same. Seven small packages
+at once on an empty cache were refused in 5 of 60 rounds, four in 1 of 60, seven with a folder each in none of 60.
+One `blood` alone was refused in 3 of 40 when a loop renamed copies over its objects, in none of 40 when it only made them. Nothing
+was deleted or trimmed. So `scripts/blood-test` and `scripts/blood-build` give each run a `BLOOD_CACHE_DIR` in its store.
+In all of scoot 2 to 4 of 2,357 objects of the tests are compiled twice, and 4 of 1,020 of the programs.
 
 Neither a busy machine (50 runs of `scootpam` from nothing, two at a time) nor a source file rewritten under them (20 runs)
 caused it.

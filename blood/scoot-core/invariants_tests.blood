@@ -292,6 +292,27 @@ test "whatever is made to cover while monitors come and go, no window covers fro
     assert homes > 500
 }
 
+test "a screen seen late to be another gets that one's windows, and the view stays with the user" {
+    let stayed: u64 = 0
+    assert prove.flaw(verify.check(seed: 15, trials: 2000) { mut t =>
+        let e = random_world(mut t, if t.pick(2) == 0 { .Replug } else { .Plain }, 60)
+        while e.world.outputs.len() < 3 {
+            e.next_id += 1
+            let _ = e.world.handle_event(.OutputAdded { id: OutputId { n: 5000 + e.next_id }, area: Rect { x: 0, y: 0, w: 800, h: 600 } })
+        }
+        let .Some(record) = e.world.evict_output(e.world.outputs[t.pick(e.world.outputs.len())].id) else { return false }
+        let ids = e.world.windows()
+        if ids.is_empty() { return true }
+        let _ = e.world.handle_action(.FocusWindowId { id: ids[t.pick(ids.len())] })
+        let focus = e.world.focused_window()
+        let late = e.world.outputs[t.pick(e.world.outputs.len())].id
+        let here = e.world.focused_output() == Option<OutputId>.Some(late)
+        if e.world.restore_output(late, record) > 0 && here { stayed += 1 }
+        broken(e.world) is .None && e.world.focused_window() == focus
+    }) == ""
+    assert stayed > 30
+}
+
 /// What each output shows, but for those that show an empty workspace.
 priv fn shown(w: World, id: OutputId) -> str {
     let .Some(o) = output_index(w, id) else { return "" }

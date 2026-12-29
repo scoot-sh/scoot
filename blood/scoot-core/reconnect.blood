@@ -222,9 +222,9 @@ priv fn restore(mut w: World, id: OutputId, record: EvictedOutput) -> u64 {
     // The adopter goes back to what it showed, if what covered that is gone.
     let back = shows_block && (came || adopter is .Some(a) && ws_empty(w.outputs[a].workspaces[w.outputs[a].active]))
     splice(mut w.outputs[n], move homes)
-    // It shows what it did, or where the user is now, if that came along.
+    // It shows what it did, or where the user is, if that came along or was here all the time.
     let shows = record.active
-    if came && !w.forgets && focused is .Some(window) { shows = w.outputs[n].workspaces.find_index({ ws => slot_of(ws, window) is .Some(_) }) ?? shows }
+    if !w.forgets && focused is .Some(window) { shows = w.outputs[n].workspaces.find_index({ ws => slot_of(ws, window) is .Some(_) }) ?? shows }
     w.outputs[n].active = std.num.min(shows, w.outputs[n].workspaces.len() - 1)
     normalize(mut w.outputs[n])
     fix_view(mut w, n)

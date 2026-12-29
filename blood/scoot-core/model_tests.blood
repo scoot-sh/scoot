@@ -41,7 +41,10 @@ impl verify.Model<Known, u64> for Desk {
 
     fn step(m: Desk, s: Known, a: u64) -> Option<Known> {
         let e = s.e.clone()
+        let focus = e.world.focused_window()
         let _ = take_step(mut e, m.steps[a])
+        // Windows that go home take the focus from none, wherever they go.
+        assert m.steps[a][0] != 14 || focus is .None || e.world.focused_window() == focus
         .Some(known(move e))
     }
 
@@ -80,5 +83,5 @@ test "a monitor unplugged and put back, whatever its windows did meanwhile" {
 test "two monitors unplugged one after the other and put back in any order, whatever their windows did meanwhile" {
     let steps: Vec<Vec<u64>> = [[7u64, 1], [34u64, 1], [34u64, 2], [34u64, 3], [13u64, 2], [13u64, 3]]
     for id in [2u64, 3] { steps.push(plugs(id)); for k in [0u64, 1] { steps.push([14u64, k, id]) } }
-    assert walked(Desk { steps, unplugs: 2, start: [plugs(2), plugs(3), opens(1, 0), [34u64, 2], opens(2, 0), [34u64, 3]] }) == "2550 states"
+    assert walked(Desk { steps, unplugs: 2, start: [plugs(2), plugs(3), opens(1, 0), [34u64, 2], opens(2, 0), [34u64, 3]] }) == "2495 states"
 }
