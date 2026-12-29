@@ -2,8 +2,7 @@
 
 ## 0.10.0 beside Rust
 
-Both of commit `28613d150`, on GitHub's machines (run 52411360013, 2026-12-28): **298 rows won, 4 level, 2 lost.** `bench/speed/marks/0.10.0.json` has every row.
-**Not there yet: build-nothing, suite-nothing-1, suite-nothing-2, suite-again, suite-bar, suite-shared.**
+Both of commit `28613d150`, on GitHub's machines (run 52411360013, 2026-12-28): **304 rows won, 4 level, 2 lost.** `bench/speed/marks/0.10.0.json` has every row. The commit of the release itself comes on top of that one and changes no code.
 
 ### Lost
 
@@ -54,10 +53,11 @@ What 0.10.0 takes where a person feels it, on GitHub's machines:
 | A JPEG of 3840x2160 as the wallpaper | 82.5 ms | not kept | 112 |
 | Memory of the compositor with a window | 12,910 KB | 12,570 to 14,270 | 23,090 |
 | Building after an edit in the bar, to try it | 1.46 s | 1.44 to 1.71 | 2.26 |
+| All tests, after an edit in the bar | 51 s | 50.5 to 51.4 | 747 |
 
 Not on GitHub: a new look is on the screen after 1.4 ms (a tenth to nine tenths: 1.0 to 2.5), and the session is locked after 1.98 ms (27 December, below).
 
-**A figure from another day's machine proves nothing.** GitHub's runners are not all alike: this run had processors of 2 kinds (`0xd49` for bar, build-again, build-apps, build-bar, build-compositor, build-shared, first, frames-1, frames-2, launcher, login, programs, screen, starts; `0xd84` for large, pictures, starts-3, use).
+**A figure from another day's machine proves nothing.** GitHub's runners are not all alike: this run had processors of 2 kinds (`0xd49` for bar, build-again, build-apps, build-bar, build-compositor, build-shared, first, frames-1, frames-2, launcher, login, programs, screen, starts, suite-again, suite-bar, suite-nothing-1, suite-nothing-2, suite-shared; `0xd84` for build-nothing, large, pictures, starts-3, use).
 So the workflow `blood-speed.yml` plays a newer Blood against the program of this mark, by turns on one machine, and is red when a row is slower by more than 2 %, and slower again when it is played once more.
 The figures of the mark stand beside that to read, and decide nothing.
 
@@ -79,7 +79,7 @@ The figures of the mark stand beside that to read, and decide nothing.
   - The gallery of looks: 93.7 ms until it is there, 13.7 without its helpers. So most of it is the helpers'.
   - Wallpapers: 154 ms for a lossless WebP of 3840x2160 and 1,605 for one of 12000x9000. In memory a progressive JPEG of 12000x9000 (358 MB), the interlaced PNG and a PNG with alpha (228 MB).
   - Screenshots of 3840x2160: 21.1 ms of work each, and 106,200 KB at most.
-  - Building with files out of memory: 7.76 s after an edit in shared code, 2.87 with them in memory.
+  - Building with files out of memory: 7.76 s after an edit in shared code, 2.87 with them in memory. From nothing: 98.4 s for all programs as they ship, 293 for all tests.
 
 ## All that 0.10.0 won
 
@@ -128,6 +128,8 @@ The figures of the mark stand beside that to read, and decide nothing.
 | Build, s: built to try | after an edit in the compositor | 10.8 | 1.78 | 6 of 6 |
 |  | after an edit in the compositor, files out of memory | 14.5 | 3.51 | 6 of 6 |
 | Build, s: all programs as they ship | after an edit in the compositor | 214 | 2.26 | 6 of 6 |
+| Build, s: built to try | nothing kept | 130 | 38.5 | 6 of 6 |
+| Build, s: all programs as they ship | nothing kept | 198 | 98.4 | 6 of 6 |
 | Build, s: built to try | after an edit in shared code | 5.32 | 2.87 | 6 of 6 |
 |  | after an edit in shared code, files out of memory | 9.9 | 7.76 | 6 of 6 |
 | Build, s: all programs as they ship | after an edit in shared code | 217 | 3.77 | 6 of 6 |
@@ -356,7 +358,11 @@ The figures of the mark stand beside that to read, and decide nothing.
 |  | start, ms, files on disk | 2.69 | 2.26 | 59 of 60 |
 | Launcher | start, ms, files in memory | 5.35 | 4.13 | 60 of 60 |
 |  | start, ms, files on disk | 6.09 | 4.62 | 60 of 60 |
-|  | until the first picture, us | 3,110 | 1,910 | 60 of 60 |
+| Build, s: all tests, built and run | nothing changed | 733 | 50.3 | 6 of 6 |
+|  | after an edit in the bar | 747 | 51 | 6 of 6 |
+|  | nothing kept | 908 | 293 | 6 of 6 |
+|  | after an edit in shared code | 875 | 52.1 | 6 of 6 |
+| Launcher | until the first picture, us | 3,110 | 1,910 | 60 of 60 |
 |  | the same by the clock, us | 3,560 | 2,258 | 60 of 60 |
 |  | until rest, us | 3,123 | 2,582 | 60 of 60 |
 |  | memory at rest, KB | 6,333 | 2,907 | 60 of 60 |
@@ -392,9 +398,12 @@ The figures of the mark stand beside that to read, and decide nothing.
 - The programs are the packages of the flake, built once in that run. Sizes are theirs; the compositor's has `scootctl` in it.
 - Won or lost is what a two-sided sign test on the pairs says (p < 0.05). "One number" is a size, or the most memory in all rounds, and is compared as it is.
 - Rounds are 60, and fewer for what takes long; the last column tells. Build rows have 6, the fewest with which a row can be won.
-- Before each part Blood is played against a copy of itself, with a fifth of the rounds: of 294 rows 12 came out as lost and 19 as won. 35 of the 294 are the memory of a picture in whole MB, which moves by one; of the other 259, 4 were lost and 9 won.
+- Before each part Blood is played against a copy of itself, with a fifth of the rounds: of 301 rows 12 came out as lost and 19 as won. 35 of the 301 are the memory of a picture in whole MB, which moves by one; of the other 266, 4 were lost and 9 won.
 - The build rows are those of a desk. A runner sets the variable `CI`, and by that `scripts/blood-build` builds every program anew, whatever was edited, while Cargo builds only what changed.
   It is taken out for both sides. A trial of one round that still had it took 2.56 s in Rust and 6.54 in Blood for an edit in the bar with files out of memory. No timed step has a cache of GitHub's or kache.
+- The two suites are not of the same size: their rows are how long one waits to hear that all is well. Blood runs again only what an edit reaches, and some that it always runs; nextest runs all.
+- Of Rust's 11,295 tests 34 failed in the suite rows, and 35 in at least one of the runs; which one more, we did not look into. 31 need a GPU, which a runner has not, and fail within 0.1 s: that makes Rust's suite shorter, not longer.
+  Three fail on our own machine too: the registry of `scoot-dbus`'s `atspi`, and two of the notifier's icons.
 - For some rows their script tells only the median, and so the mark has no tenths of them.
 
 Not played there: the lock, whose shipped program may meet a stand-in for PAM only on our own machine; the bar's networks and the pretended cards, which need kernel modules;
