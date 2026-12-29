@@ -38,7 +38,7 @@ mkdir /work; cp -r /src/. /work; cd /work/blood
 echo "$(uname -m), $(blood --version | head -1)"; blood pkg fetch >/tmp/fetch 2>&1 || { tail /tmp/fetch; exit 1; }
 bad=0
 for p in "$@"; do
-    s=$SECONDS; (cd "$p"; timeout "$PATIENCE" blood test . --timeout 300) >/tmp/out 2>&1 || bad=1
+    s=$SECONDS; timeout "$PATIENCE" blood test "$p" --timeout 300 >/tmp/out 2>&1 || bad=1
     cp /tmp/out "/kept/$p.log"
     # The names of those that failed; what they said is in STORE/kept-*/.
     grep "^  rerun: " /tmp/out | sed "s/^  rerun: blood test /  failed: /; s/ --engine.*//" || true
