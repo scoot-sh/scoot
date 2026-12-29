@@ -229,6 +229,8 @@ counts compositor/compositor-dmabuf-cost.py
 counts compositor/flood.py
 counts compositor/reload.py
 counts compositor/look-shown.py
+counts compositor/first-shown.py
+counts compositor/blank-cost.py
 counts compositor/corner-curves.sh
 counts speed/crowd-cost.py
 counts ctl/cost.sh
@@ -371,6 +373,7 @@ helps card/standin/make.sh
 helps card/standin/room.py
 helps compositor/storm_more.py
 helps launch/svg-cases.py
+helps compositor/filmed.py
 helps verdict.py
 helps verdict.sh
 helps card/seat_plug_scenes.py

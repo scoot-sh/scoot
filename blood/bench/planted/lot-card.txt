@@ -208,11 +208,11 @@ ASTRAY_NS
     s.tty = .Some(t)
 }
 
-/// Whether something may be new on head `i`'s screen.
+/// Whether something may be new on head `i`'s screen, but for who only waits to hear of a frame.
 ====
 }
 
-/// Whether something may be new on head `i`'s screen.
+/// Whether something may be new on head `i`'s screen, but for who only waits to hear of a frame.
 >>>>
 
 <<<< scoot/glass.blood  # source

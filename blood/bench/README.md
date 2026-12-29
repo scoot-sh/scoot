@@ -6,7 +6,7 @@ touches your session, or asks this machine's PAM.
 
 | You changed | Look in | Begin with |
 |---|---|---|
-| the compositor | `compositor/` | `compositor-compare.sh` (pictures, answers), `compositor-talk.py` (what clients are told), `compositor-words.pl` (the control socket), `xwayland-compare.sh` |
+| the compositor | `compositor/` | `compositor-compare.sh` (pictures, answers), `compositor-talk.py` (what clients are told), `compositor-words.pl` (the control socket), `xwayland-compare.sh`, `first-shown.py` (until something new is on the screen, filmed), `blank-cost.py` (what clients cost that commit nothing new) |
 | screens, seat, GPU | `card/` | `seat.py` and `seat-soak.py` with `standin/`, a machine that is pretended; `vkms-screens.py`, a card that only the kernel pretends; `gpu-outputs.py` |
 | the bar | `bar/` | `parity.sh` (pictures), `bar-words.pl` (command lines), `bus-modules.py`, `popups.py` |
 | notifications | `notify/` | `notify.sh`, `notify-center.sh`, `notify-look.sh` |

@@ -1,0 +1,504 @@
+/// Frames that show nothing new: they keep no picture waiting, and nobody can make
+/// the server draw or answer more often with them.
+namespace scoot.server
+
+/// A panel of 100 by 100 in the middle of the output, not shown yet.
+struct Panel { fd: i32, file: i32, c: u64, m: scoot.sys.Message }
+
+const CALL: u32 = 10
+const MS: u64 = 1_000_000
+
+fn House.panel(mut h: House, color: u32) -> Panel needs { Machine, std.Unsafe } fails { std.os.Errno } {
+    let p = Panel { fd: h.call()?, file: pool(color)?, c: h.server.world.clients.len() - 1, m: scoot.sys.Message.new() }
+    p.greets()
+    h.spins()
+    let _ = heard(p.fd)
+    p
+}
+
+/// A panel on the output where the pointer is.
+fn Scene.panel(mut c: Scene, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, color: u32) -> Panel needs { Boards } fails { std.os.Errno } {
+    let (ours, theirs) = scoot.sys.pair()?
+    let _ = c.s.take(theirs)
+    let p = Panel { fd: ours, file: pool(color)?, c: c.s.world.clients.len() - 1, m: scoot.sys.Message.new() }
+    p.greets()
+    c.turn(ledger)
+    let _ = heard(p.fd)
+    p
+}
+
+fn Panel.greets(mut p: Panel) needs { scoot.sys.Sys } {
+    let o = scoot.wire.Out {}
+    scoot.ask.wl_display_get_registry(mut o, 1, 2)
+    scoot.ask.wl_registry_bind(mut o, 2, 1, b"wl_compositor", 6, 3)
+    scoot.ask.wl_registry_bind(mut o, 2, 5, b"zwlr_layer_shell_v1", 4, 4)
+    scoot.ask.wl_registry_bind(mut o, 2, 11, b"wl_shm", 1, 5)
+    let at = o.bytes.len()
+    scoot.ask.wl_shm_create_pool(mut o, 5, 6, 0, 40_000)
+    scoot.ask.wl_shm_pool_create_buffer(mut o, 6, 7, 0, 100, 100, 400, 1)
+    scoot.ask.wl_compositor_create_surface(mut o, 3, 8)
+    scoot.ask.zwlr_layer_shell_v1_get_layer_surface(mut o, 4, 9, 8, 0, 3, b"panel")
+    scoot.ask.zwlr_layer_surface_v1_set_size(mut o, 9, 100, 100)
+    tell(mut p.m, p.fd, o.bytes, at, p.file)
+}
+
+/// A few turns, and no time goes by.
+fn House.spins(mut h: House) needs { Machine, std.Unsafe } { for _ in 0..4 { let _ = h.server.turn(mut h.turn, h.ready) } }
+
+/// Commits nothing new. `margin`: but a wish, so that everything is placed again, and nothing
+/// moves: a panel in the middle has no edge to keep from.
+fn Panel.asks(mut p: Panel, calls: bool = false, margin: i32 = 0) needs { scoot.sys.Sys } {
+    let o = scoot.wire.Out {}
+    if margin != 0 { scoot.ask.zwlr_layer_surface_v1_set_margin(mut o, 9, margin, 0, 0, 0) }
+    if calls { scoot.ask.wl_surface_frame(mut o, 8, CALL) }
+    scoot.ask.wl_surface_commit(mut o, 8)
+    tell(mut p.m, p.fd, o.bytes, 0, -1)
+}
+
+/// Commits its picture, and answers the last word on its size if that is still to be done.
+fn Panel.shows(mut p: Panel, w: scoot.world.World, calls: bool = false) needs { scoot.sys.Sys } {
+    let o = scoot.wire.Out {}
+    for s in w.clients[p.c].surfaces { if s.id == 8 && !s.asked.is_empty() { scoot.ask.zwlr_layer_surface_v1_ack_configure(mut o, 9, s.asked[s.asked.len() - 1].serial) } }
+    scoot.ask.wl_surface_attach(mut o, 8, 7, 0, 0)
+    scoot.ask.wl_surface_damage(mut o, 8, 0, 0, 100, 100)
+    if calls { scoot.ask.wl_surface_frame(mut o, 8, CALL) }
+    scoot.ask.wl_surface_commit(mut o, 8)
+    tell(mut p.m, p.fd, o.bytes, 0, -1)
+}
+
+/// How often it was told that a frame is out since it last looked; 99 when it was cut off.
+fn Panel.calls(p: Panel) -> u32 needs { std.os.Libc } { times(p.fd, CALL, 0) }
+
+/// How often it heard event `event` of its object `of`.
+priv fn times(fd: i32, of: u32, event: u32) -> u32 needs { std.os.Libc } {
+    let .Some(all) = heard(fd) else { return 99 }
+    let (n, at) = (0u32, 0u64)
+    while at + 8 <= all.len() {
+        let what = std.bytes.load_u32_le(all, at + 4)
+        if std.bytes.load_u32_le(all, at) == of && what & 0xffff == event { n += 1 }
+        at += std.num.max((what >> 16).to_u64(), 8)
+    }
+    n
+}
+
+fn Panel.leaves(p: Panel) needs { scoot.sys.Sys, std.os.Libc } { scoot.sys.close(p.fd); scoot.sys.close(p.file) }
+
+/// Whether it waits for something once all is done.
+fn House.sleeps(mut h: House) -> bool needs { Machine, std.Unsafe } {
+    let now = std.sys.Clock.now()
+    h.server.watch(mut h.turn, h.ready, now)
+    h.turn.timeout(now) != 0
+}
+
+/// How the frame differs from one that is drawn from nothing.
+fn House.differs(mut h: House) -> str needs { Machine, std.Unsafe } {
+    // It holds the clients' files; two at once cannot.
+    h.server.painter.close()
+    let slow = scoot.paint.Painter.new(1, 1)
+    let changed = h.server.world.changed
+    slow.draw(mut h.server.world)
+    h.server.world.changed = changed
+    slow.face(h.server.world, 0)
+    h.server.painter.face(h.server.world, 0)
+    let odd = unlike(h.server.painter.frame, slow.frame, slow.width)
+    slow.close()
+    odd
+}
+
+test "a new panel's first picture does not wait for a frame that its empty commit used up" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } { provide { std.sys.Clock.Test } {
+        later(NOON)
+        let h = house()?
+        // At rest, on the beat and just before the next.
+        for (i, off) in [(0u32, 0u64), (1, 3 * MS), (2, 15 * MS)] {
+            let p = h.panel(0xff102030 + i)?
+            later(1_000 * MS)
+            let now = std.sys.Clock.now()
+            later(scoot.pace.next_beat(now) + off - now)
+            p.asks()
+            h.spins()
+            later(2 * MS)
+            assert h.pixel(100, 50) != 0x102030 + i
+            p.shows(h.server.world)
+            h.spins()
+            assert h.pixel(100, 50) == 0x102030 + i
+            assert h.differs() == ""
+            // That one showed something: the next keeps to the beat, and not to one that is nearly over.
+            let wait = h.server.pace.due() - std.sys.Clock.now()
+            assert wait >= 8 * MS && wait <= 26 * MS
+            p.leaves()
+            h.spins()
+            later(100 * MS)
+            h.spins()
+        }
+        h.close()
+    } } }
+}
+
+test "who asks to hear of a frame hears it once for each time, and no more often than the beat" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } { provide { std.sys.Clock.Test } {
+        later(NOON)
+        let h = house()?
+        let p = h.panel(0xff102030)?
+        p.asks()
+        h.spins()
+        p.shows(h.server.world)
+        h.spins()
+        later(100 * MS)
+        p.asks(true)
+        let (told, asked) = (0u32, 1u32)
+        for _ in 0..1_000 {
+            h.spins()
+            assert h.sleeps()
+            let n = p.calls()
+            assert n <= 1
+            told += n
+            if n == 1 { p.asks(true); asked += 1 }
+            later(MS)
+        }
+        // Nothing was ever new, and it is told all the same.
+        assert told >= 55 && told <= 62 && asked == told + 1
+        later(100 * MS)
+        h.spins()
+        assert p.calls() == 1
+        // The same where everything is placed anew each time.
+        let n = 0u32
+        p.asks(true, 1)
+        for i in 0i32..1_000 {
+            h.spins()
+            if p.calls() == 1 { n += 1; p.asks(true, 2 + i) }
+            later(MS)
+        }
+        assert n >= 55 && n <= 62
+        p.leaves()
+        h.close()
+    } } }
+}
+
+test "one that commits nothing without end is worth a few frames for each beat, and holds up no picture for more than that" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } { provide { std.sys.Clock.Test } {
+        later(NOON)
+        let h = house()?
+        let (p, q) = (h.panel(0xff102030)?, h.panel(0xff405060)?)
+        later(1_000 * MS)
+        q.asks()
+        h.spins()
+        later(100 * MS)
+        let before = h.server.painter.frames
+        for i in 0i32..200 { p.asks(false, 1 + i); h.spins() }
+        assert h.server.painter.frames - before == scoot.pace.FREE.to_u64() + 1
+        // It sleeps now, though there is something to place.
+        assert h.server.world.changed && h.sleeps()
+        q.shows(h.server.world)
+        h.spins()
+        assert h.pixel(100, 50) != 0x405060
+        later(h.server.pace.due() - std.sys.Clock.now())
+        h.spins()
+        assert h.pixel(100, 50) == 0x405060
+        // A second of it.
+        let was = h.server.painter.frames
+        for i in 0i32..1_000 { p.asks(false, 500 + i); h.spins(); later(MS) }
+        assert h.server.painter.frames - was <= 62 * (scoot.pace.FREE.to_u64() + 1)
+        p.leaves()
+        q.leaves()
+        h.close()
+    } } }
+}
+
+test "empty commits between them make no more pictures than there are beats" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } { provide { std.sys.Clock.Test } {
+        later(NOON)
+        let h = house()?
+        let (p, q) = (h.panel(0xff102030)?, h.panel(0xff405060)?)
+        p.asks()
+        q.asks()
+        h.spins()
+        q.shows(h.server.world)
+        h.spins()
+        later(100 * MS)
+        let (version, drew) = (h.server.world.outputs[0].version, 0u32)
+        for i in 0i32..500 {
+            p.asks(false, 1 + i)
+            h.spins()
+            later(MS)
+            q.shows(h.server.world)
+            h.spins()
+            later(MS)
+        }
+        drew = (h.server.world.outputs[0].version - version).to_u32()
+        assert drew >= 55 && drew <= 62
+        p.leaves()
+        q.leaves()
+        h.close()
+    } } }
+}
+
+test "what a frame that showed nothing had before it is not lost" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } { provide { std.sys.Clock.Test } {
+        later(NOON)
+        let h = house()?
+        let (p, q) = (h.panel(0xff102030)?, h.panel(0xff405060)?)
+        later(1_000 * MS)
+        q.asks()
+        h.spins()
+        q.shows(h.server.world)
+        h.spins()
+        // Drawn on too soon: the damage waits, an empty commit comes, then the beat.
+        let o = scoot.wire.Out {}
+        let _ = scoot.sys.Sys.pwrite(q.file, [0x01u8, 0x02, 0x03, 0xff], 0)?
+        scoot.ask.wl_surface_damage(mut o, 8, 0, 0, 1, 1)
+        scoot.ask.wl_surface_commit(mut o, 8)
+        tell(mut q.m, q.fd, o.bytes, 0, -1)
+        p.asks()
+        h.spins()
+        assert h.pixel(50, 0) == 0x405060
+        later(30 * MS)
+        h.spins()
+        assert h.pixel(50, 0) == 0x030201
+        assert h.differs() == ""
+        p.leaves()
+        q.leaves()
+        h.close()
+    } } }
+}
+
+test "a locker that asks for its size first shows its picture at once, and the session stays hidden" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } { provide { std.sys.Clock.Test } {
+        later(NOON)
+        let r = room("")?
+        assert r.beats_after(locks()) == 1 && r.house.server.world.guard.state is .Closed
+        later(1_000 * MS)
+        let o = scoot.wire.Out {}
+        scoot.ask.wl_registry_bind(mut o, 2, 15, b"wl_output", 4, 15)
+        scoot.ask.wl_compositor_create_surface(mut o, 3, 16)
+        scoot.ask.ext_session_lock_v1_get_lock_surface(mut o, LOCK, 17, 16, 15)
+        tell(mut r.message, r.guest, o.bytes, 0, -1)
+        r.house.spins()
+        assert r.house.server.world.guard.state is .Closed
+        later(2 * MS)
+        let own = r.house.server.world.clients[0].surfaces.find_index({ s => s.id == 16 }) ?? 0
+        let before = r.house.server.world.outputs[0].version
+        tell(mut r.message, r.guest, pane_filled(r.house.server.world.clients[0].surfaces[own].asked[0].serial), 0, -1)
+        r.house.spins()
+        assert r.house.server.world.outputs[0].version == before + 1
+        assert r.house.server.world.guard.state is .Closed
+        assert r.house.differs() == ""
+        r.close()
+    } } }
+}
+
+test "who films has a new panel's picture as soon as it is there, and who asks for one picture after the other keeps to the beat" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } { provide { std.sys.Clock.Test } {
+        later(NOON)
+        let r = room("")?
+        let p = r.house.panel(0xff102030)?
+        let file = scoot.sys.sealed_not(80_000)?
+        let (bytes, at) = films(0)
+        tell(mut r.message, r.guest, bytes, at, file)
+        r.house.spins()
+        let ready = 3u32
+        for id in [20u32, 21] {
+            later(100 * MS)
+            let o = scoot.wire.Out {}
+            film(mut o, id)
+            tell(mut r.message, r.guest, o.bytes, 0, -1)
+            r.house.spins()
+            // The first is what is there; the next waits for something new.
+            assert times(r.guest, id, ready) == (if id == 20 { 1 } else { 0 })
+        }
+        later(100 * MS)
+        p.asks()
+        r.house.spins()
+        later(2 * MS)
+        assert times(r.guest, 21, ready) == 0
+        p.shows(r.house.server.world)
+        r.house.spins()
+        assert times(r.guest, 21, ready) == 1
+        // The first picture of a session never waits for news, so each asks for one of its own.
+        later(100 * MS)
+        let served = 0u32
+        for i in 0u32..5 {
+            let (o, session) = (scoot.wire.Out {}, 22 + 2 * i)
+            scoot.ask.ext_image_copy_capture_manager_v1_create_session(mut o, 15, session, 16, 0)
+            scoot.ask.ext_image_copy_capture_session_v1_create_frame(mut o, session, session + 1)
+            scoot.ask.ext_image_copy_capture_frame_v1_attach_buffer(mut o, session + 1, 19)
+            scoot.ask.ext_image_copy_capture_frame_v1_capture(mut o, session + 1)
+            tell(mut r.message, r.guest, o.bytes, 0, -1)
+            r.house.spins()
+            served += times(r.guest, session + 1, ready)
+        }
+        assert served == 1
+        scoot.sys.close(file)
+        p.leaves()
+        r.close()
+    } } }
+}
+
+test "a movement has one frame for each beat, whoever commits nothing meanwhile" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } { provide { std.sys.Clock.Test } {
+        later(NOON)
+        let r = room("")?
+        let p = r.house.panel(0xff102030)?
+        r.house.server.world.set_motion(scoot.motion.Settings { on: true, length: 500 * MS, easing: .Linear })
+        let (fd, file) = r.house.guest(0xff123456)?
+        later(1_000 * MS)
+        r.house.spins()
+        let _ = r.house.server.world.act(.MoveColumn { dir: .Left })
+        r.house.server.world.settle()
+        assert r.house.server.world.animates()
+        let (before, ms) = (r.house.server.painter.frames, 0u64)
+        while r.house.server.world.animates() && ms < 2_000 {
+            p.asks(false, 1 + ms.to_i32())
+            r.house.spins()
+            later(MS)
+            ms += 1
+        }
+        assert ms >= 480 && ms <= 540
+        let drew = r.house.server.painter.frames - before
+        assert drew >= 28 && drew <= 34
+        // One so slow that most of its frames move nothing.
+        r.house.server.world.set_motion(scoot.motion.Settings { on: true, length: 200_000 * MS, easing: .Linear })
+        let _ = r.house.server.world.act(.MoveColumn { dir: .Right })
+        r.house.server.world.settle()
+        r.house.spins()
+        let (drawn, version) = (r.house.server.painter.frames, r.house.server.world.outputs[0].version)
+        for _ in 0..1_000 { r.house.spins(); later(MS) }
+        assert r.house.server.world.animates() && r.house.server.world.outputs[0].version - version < 10
+        assert r.house.server.painter.frames - drawn >= 55 && r.house.server.painter.frames - drawn <= 62
+        scoot.sys.close(fd)
+        scoot.sys.close(file)
+        p.leaves()
+        r.close()
+    } } }
+}
+
+test "with several outputs, a picture on any of them is one, and the next keeps to the beat" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } { provide { std.sys.Clock.Test } {
+        later(NOON)
+        let h = house()?
+        let _ = h.server.world.add_output("B", 200, 100, 1, .None)
+        h.spins()
+        for i in 0u32..2 {
+            h.server.world.rest_at(200.0 * i.to_f64() + 1.0, 1.0)
+            let p = h.panel(0xff102030 + i)?
+            later(1_000 * MS)
+            p.asks()
+            h.spins()
+            later(2 * MS)
+            let before = h.server.world.outputs[i.to_u64()].version
+            p.shows(h.server.world)
+            h.spins()
+            assert h.server.world.outputs[i.to_u64()].version == before + 1
+            assert h.server.pace.due() > std.sys.Clock.now()
+            p.leaves()
+            h.spins()
+            later(100 * MS)
+            h.spins()
+        }
+        h.close()
+    } } }
+}
+
+/// On a real screen, played: the same as without one. `two`: and on another at the same time.
+fn Scene.blanks(mut c: Scene, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, clock: std.sync.Shared<std.sync.Mutex<u64>>, two: bool) -> str needs { Boards } fails { std.os.Errno } {
+    if two { c.plugs(ledger, [.Some(7), .Some(1), .None]) }
+    let wrong = c.rest(ledger, clock, mut std.tape.fresh(1))?
+    if !wrong.is_empty() { return wrong }
+    c.s.world.rest_at(1.0, 1.0)
+    let p = c.panel(ledger, 0xff102030)?
+    defer p.leaves()
+    passes(clock, 1_000)
+    c.answer(ledger, 7)
+    c.turn(ledger)
+    passes(clock, 100)
+    let before = c.taken(0)
+    p.asks()
+    c.turn(ledger)
+    if c.taken(0) != before { return "an empty commit gives the screen a frame" }
+    passes(clock, 2)
+    p.shows(c.s.world)
+    c.turn(ledger)
+    if c.taken(0) != before + 1 { return "the first picture waits, though the screen was given nothing" }
+    if wrong.is_empty() { wrong = c.rest(ledger, clock, mut std.tape.fresh(1))? }
+    if wrong.is_empty() { wrong = c.judge(ledger) }
+    if !wrong.is_empty() { return wrong }
+    let other = c.s.world.outputs.len() - 1
+    c.s.world.rest_at(c.s.world.outputs[other].x.to_f64() + 1.0, 1.0)
+    let q = c.panel(ledger, 0xff405060)?
+    defer q.leaves()
+    if two {
+        q.asks()
+        c.turn(ledger)
+        q.shows(c.s.world, true)
+    }
+    p.asks(true, 1)
+    // A second in which one commits nothing whenever it hears of a frame, and the other draws.
+    let (hears, draws, drew) = (0u32, 0u32, c.taken(other))
+    for ms in 0u64..1_000 {
+        c.turn(ledger)
+        c.turn(ledger)
+        // A screen of 60 Hz.
+        if ms * 60 / 1_000 != (ms + 1) * 60 / 1_000 { c.answer(ledger, 7) }
+        if !two && c.s.next_turn() is .Some(at) && at <= std.sync.Shared.with_mutex<u64, u64>(clock, { mut n => n }) { return "it is awake at ${ms} ms, and has nothing to do" }
+        let n = p.calls()
+        if n > 1 { return "it hears ${n} times of one frame, or was cut off" }
+        if n == 1 { hears += 1; p.asks(true, 2 + ms.to_i32()) }
+        if two && q.calls() == 1 { draws += 1; q.shows(c.s.world, true) }
+        passes(clock, 1)
+    }
+    if hears < 50 || hears > 62 { return "it hears of ${hears} frames in a second" }
+    if two && (draws < 50 || draws > 62) { return "the other draws ${draws} in a second" }
+    if two && (c.taken(other) - drew < 50 || c.taken(other) - drew > 62) { return "the other screen was given ${c.taken(other) - drew} frames in a second" }
+    if two { wrong = c.rest(ledger, clock, mut std.tape.fresh(1))? }
+    if wrong.is_empty() { wrong = c.judge(ledger) }
+    if two || !wrong.is_empty() { return wrong }
+    // Pictures of the screen, one asked for after the other, keep to the beat too.
+    let m = scoot.sys.Message.new()
+    let camera = c.films(mut m)?
+    c.turn(ledger)
+    c.answer(ledger, 7)
+    passes(clock, 100)
+    let served = 0u32
+    for i in 0u32..5 {
+        let (o, session) = (scoot.wire.Out {}, 11 + 2 * i)
+        scoot.ask.ext_image_copy_capture_manager_v1_create_session(mut o, 6, session, 7, 0)
+        scoot.ask.ext_image_copy_capture_session_v1_create_frame(mut o, session, session + 1)
+        scoot.ask.ext_image_copy_capture_frame_v1_attach_buffer(mut o, session + 1, 10)
+        scoot.ask.ext_image_copy_capture_frame_v1_capture(mut o, session + 1)
+        tell(mut m, camera.fd, o.bytes, 0, -1)
+        c.turn(ledger)
+        served += times(camera.fd, session + 1, 3)
+    }
+    scoot.sys.close(camera.fd)
+    scoot.sys.close(camera.file)
+    if served != 1 { return "${served} pictures of 5 were served within one frame" }
+    // A movement so slow that most of its frames move nothing keeps to the beat.
+    for _ in 0..2 { c.opens(false, true)? }
+    wrong = c.rest(ledger, clock, mut std.tape.fresh(1))?
+    c.s.world.set_motion(scoot.motion.Settings { on: true, length: 200_000 * MS, easing: .Linear })
+    let _ = c.s.world.act(.MoveColumn { dir: .Left })
+    c.s.world.settle()
+    for ms in 0u64..200 {
+        c.turn(ledger)
+        c.turn(ledger)
+        if c.s.next_turn() is .Some(at) && at <= std.sync.Shared.with_mutex<u64, u64>(clock, { mut n => n }) { return "a slow movement keeps it awake at ${ms} ms" }
+        c.answer(ledger, 7)
+        passes(clock, 1)
+    }
+    if wrong.is_empty() && !c.s.world.animates_on(c.s.world.outputs[0].id) { wrong = "nothing moves" }
+    wrong
+}
+
+priv fn passes(clock: std.sync.Shared<std.sync.Mutex<u64>>, ms: u64) { std.sync.Shared.with_mutex<u64, ()>(clock, { mut n => n += ms * MS }) }
+
+/// How many frames screen `i` took so far.
+priv fn Scene.taken(c: Scene, i: u64) -> u64 { if c.s.tty is .Some(t) { t.heads[i].given[0] + t.heads[i].given[1] + t.heads[i].given[2] } else { 0 } }
+
+test "on a screen, too, an empty commit keeps no picture waiting, whoever draws and beside another screen" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot.easel.Doors, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.seatd.Pretends } {
+        for act in [Act.Blanks, .BlanksDrawn, .BlanksBeside] {
+            let wrong = playing(act)?
+            assert wrong == ""
+        }
+    } }
+}

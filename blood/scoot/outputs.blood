@@ -353,6 +353,13 @@ pub fn World.power_output(mut w: World, id: u64, on: bool) {
     }
 }
 
+/// Another number whenever there is something else to be seen on any of them.
+pub fn World.versions(w: World) -> u64 {
+    let all = w.outputs.len() << 48
+    for o in w.outputs { all = all.wrapping_add(o.version) }
+    all
+}
+
 // What clients are told of them.
 
 /// The number a registry has for output `id`.

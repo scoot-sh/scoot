@@ -2,7 +2,7 @@
 namespace scoot.server
 
 @derive(Copy, Eq)
-priv enum Act {
+enum Act {
     Locks
     /// The same, and somebody takes a picture before the screen has that.
     Shot
@@ -34,10 +34,14 @@ priv enum Act {
     FilmsDrawn
     /// Two more screens, that go together, are back, and say late or never which they are.
     Docks
+    /// A panel commits nothing new, then its picture (`blank_tests.blood`); the same where the GPU draws, and with two screens.
+    Blanks
+    BlanksDrawn
+    BlanksBeside
 }
 
 /// Socket `i` has a screen that says it is that number, 0 for one that does not say; or none.
-priv fn Scene.plugs(mut c: Scene, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, all: [Option<u8>; 3]) needs { Boards } {
+fn Scene.plugs(mut c: Scene, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, all: [Option<u8>; 3]) needs { Boards } {
     std.sync.Shared.with_mutex<scoot.drm.Books, ()>(ledger, { mut b =>
         for i in 0u64..3 {
             b.sockets[i].plugged = all[i] is .Some(_)
@@ -68,9 +72,9 @@ priv fn Scene.held_by(c: Scene, name: str) -> str {
 }
 
 /// Somebody who takes pictures of the first output: `file` is what they lie in.
-priv struct Camera { fd: i32, file: i32, size: u64, frame: u32 = 0 }
+struct Camera { fd: i32, file: i32, size: u64, frame: u32 = 0 }
 
-priv fn Scene.films(mut c: Scene, mut m: scoot.sys.Message) -> Camera needs { Boards } fails { std.os.Errno } {
+fn Scene.films(mut c: Scene, mut m: scoot.sys.Message) -> Camera needs { Boards } fails { std.os.Errno } {
     let (fd, theirs) = scoot.sys.pair()?
     let _ = c.s.take(theirs)
     let (w, h) = (c.s.world.outputs[0].width.to_i32(), c.s.world.outputs[0].height.to_i32())
@@ -120,9 +124,9 @@ priv fn rode(ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>) -> u64 { 
 
 /// One screen with one window, and then this. What was wrong, or nothing. Windows
 /// of a GPU's need a system that makes dma-bufs; without it they show nothing.
-priv fn playing(act: Act) -> str needs { Backdrop } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
+fn playing(act: Act) -> str needs { Backdrop } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
     // Whatever has a screen may ask how the GPU does.
-    let drawn = act != .Locks && act != .Shot && act != .Moves && act != .Films && act != .Docks
+    let drawn = act != .Locks && act != .Shot && act != .Moves && act != .Films && act != .Docks && act != .Blanks && act != .BlanksBeside
     let images = act == .Cut || act == .Solid || act == .Goes || act == .Shut
     let (file, memory) = scoot.sys.shared([0])?
     for x in [file, memory] { if x >= 0 { scoot.sys.close(x) } }
@@ -130,7 +134,7 @@ priv fn playing(act: Act) -> str needs { Backdrop } fails { Refused, scootkit.co
     if !scoot.easel.open(true, true, 1) { return "another test has the drivers" }
     let (seat, room) = scoot.seatd.pretended()?
     let books = scoot.drm.Books.new(scoot.drm.Kind { pointers: drawn && act != .Lends, overlays: drawn, sheer: act == .Solid, named: true, scale: 3 }, room.at, 1)
-    if act == .Docks { books.add(3, 0); for i in 0u32..3 { books.wired(i, 7) } } else { books.add(1, 1) }
+    if act == .Docks || act == .BlanksBeside { books.add(3, 0); for i in 0u32..3 { books.wired(i, 7) } } else { books.add(1, 1) }
     books.plug(0, 1)
     let fd = scoot.tty.card_file()?
     books.files.push(fd)
@@ -379,6 +383,7 @@ priv fn playing(act: Act) -> str needs { Backdrop } fails { Refused, scootkit.co
                     if now == 5_300_000_000 { std.sync.Shared.with_mutex<u64, ()>(clock, { mut n => n = std.num.min(n, 8_900_000_000) }) }
                 }
             }
+            .Blanks | .BlanksDrawn | .BlanksBeside => if wrong.is_empty() { wrong = c.blanks(ledger, clock, act == .BlanksBeside)? }
             .Docks => {
                 c.plugs(ledger, [.Some(7), .Some(1), .Some(2)])
                 let names = [o.name.clone() for o in c.s.world.outputs]

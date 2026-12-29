@@ -75,10 +75,12 @@ fn whole(way: scoot.drm.Way) -> scoot.world.Rect { scoot.world.Rect.sized(0, 0, 
 
 pub fn Head.size(h: Head) -> (i64, i64) { (h.way.width.to_i64(), h.way.height.to_i64()) }
 
-/// When it should have its turn. `news`: there may be something to draw.
-pub fn Head.due(h: Head, news: bool) -> Option<u64> {
+/// When it should have its turn. `news`: there may be something to draw. `calls`: somebody
+/// waits to hear of a frame, whatever is on it.
+pub fn Head.due(h: Head, news: bool, calls: bool = false) -> Option<u64> {
     if !h.monitor.awake { return .None }
     if news || h.monitor.ready() { return .Some(h.pace.due()) }
+    if calls { return .Some(h.pace.due(true)) }
     if h.monitor.is_tired() { return .Some(h.rests) }
     // An answer that never comes must not keep the last frame from the screen.
     if h.monitor.queues() { .Some(h.since + scoot.monitor.LOST_NS) } else { .None }

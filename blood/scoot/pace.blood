@@ -10,6 +10,10 @@ pub struct Pace {
     priv coming: Option<u64> = .None
     /// The beat that the next frame is for.
     priv kept: u64 = 0
+    /// After frames that showed nothing new: until then who only waits to hear of a
+    /// frame does not, and how many of them there were since the last beat.
+    priv hush: u64 = 0
+    priv blanks: u32 = 0
 }
 
 pub fn Pace.new() -> Pace { Pace {} }
@@ -20,20 +24,43 @@ pub const FRAME_NS: u64 = 16_666_667
 /// Clients go on without it, at this pace.
 pub const PATIENCE_NS: u64 = 100_000_000
 
-/// When `turn` has something to do, if anyone wants a frame.
-pub fn Pace.due(p: Pace) -> u64 { if p.coming is .Some(since) { since + PATIENCE_NS } else { p.next } }
+/// So many more frames may follow one that showed nothing new before the next beat.
+/// A program needs one or two for a new panel, which asks for its size before it has
+/// a picture; one that asks without end gets no more than these.
+pub const FREE: u32 = 4
+
+/// When `turn` has something to do, if anyone wants a frame. `calls`: nothing is to
+/// be drawn, somebody only waits to hear of a frame.
+pub fn Pace.due(p: Pace, calls: bool = false) -> u64 { if p.coming is .Some(since) { since + PATIENCE_NS } else if calls { std.num.max(p.next, p.hush) } else { p.next } }
 
 /// Whether a frame may be drawn now. A frame that never came is given up.
-pub fn Pace.turn(mut p: Pace, now: u64) -> bool {
-    if now < p.due() { return false }
+pub fn Pace.turn(mut p: Pace, now: u64, calls: bool = false) -> bool {
+    if now < p.due(calls) { return false }
     p.coming = .None
     true
+}
+
+/// The frame of `now` showed nothing new, and so keeps no picture waiting: the next
+/// may be drawn at once. `next`: when it could be, had this one shown something. True
+/// when clients should hear of it, which they do once in that time and no more, or
+/// one that commits again when it hears would never rest.
+pub fn Pace.blank(mut p: Pace, now: u64, next: u64) -> bool {
+    let first = now >= p.hush
+    if first {
+        p.hush = next
+        p.blanks = 0
+    }
+    p.blanks += 1
+    if p.blanks > FREE { p.next = p.hush }
+    first
 }
 
 /// A frame was drawn, or there was nothing to draw. `waits`: a display has it
 /// and will say when it shows. True when clients should hear of it at once.
 pub fn Pace.sent(mut p: Pace, now: u64, waits: bool) -> bool {
     p.next = now + FRAME_NS
+    p.hush = 0
+    p.blanks = 0
     p.coming = if waits { .Some(now) } else { .None }
     !waits
 }
@@ -63,10 +90,15 @@ pub fn next_beat(now: u64) -> u64 {
 /// there the next is for the beat that is closest to a whole interval later. Not so
 /// when it only covers the session (`covers`): the lock's own picture is waited for.
 pub fn Pace.keep_time(mut p: Pace, from: u64, now: u64, covers: bool) {
-    let rested = !covers && from >= p.kept.saturating_add(FRAME_NS)
-    p.kept = next_beat(now)
-    if rested { p.kept = std.num.max(p.kept, beat(from + FRAME_NS + FRAME_NS / 2)) }
+    p.kept = p.beat_after(from, now, covers)
     p.next = p.kept
+}
+
+/// Which beat that is.
+pub fn Pace.beat_after(p: Pace, from: u64, now: u64, covers: bool = false) -> u64 {
+    let next = next_beat(now)
+    let rested = !covers && from >= p.kept.saturating_add(FRAME_NS)
+    if rested { std.num.max(next, beat(from + FRAME_NS + FRAME_NS / 2)) } else { next }
 }
 
 /// The display shows the last frame: true when that is news. The next may be

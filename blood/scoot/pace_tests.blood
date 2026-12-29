@@ -48,3 +48,32 @@ test "the first frame after a rest is followed by one a whole interval later, or
     slow.keep_time(from + 9_000_000, from + 60_000_000, false)
     assert slow.due() == from + 66_666_666
 }
+
+test "a frame that showed nothing keeps no other waiting, up to a few of them, and is told of once" {
+    let p = Pace.new()
+    let next = 1_000 + FRAME_NS
+    assert p.blank(1_000, next) && p.due() == 0
+    // Who only waits to hear of a frame does so until then.
+    assert p.due(true) == next && !p.turn(next - 1, true) && p.turn(next, true)
+    for i in 1u32..FREE { assert !p.blank(1_000 + i.to_u64(), next + i.to_u64()) && p.turn(1_100) }
+    assert !p.blank(2_000, next + 2_000) && p.due() == next && !p.turn(next - 1)
+    // From the next beat on it is all as before.
+    assert p.turn(next) && p.blank(next, next + FRAME_NS) && p.turn(next + 1)
+    // One that showed something is followed by the beat.
+    assert p.sent(next + 1, false) && p.due() == next + 1 + FRAME_NS && p.due(true) == p.due()
+    // A display that has shown it lets everybody go on, and those before it no longer count.
+    let q = Pace.new()
+    for i in 1u64..FREE.to_u64() + 1 { let _ = q.blank(i, FRAME_NS) }
+    assert !q.sent(100, true) && q.shown() && q.due(true) == q.due() && q.due() <= 100
+    assert q.blank(101, 101 + FRAME_NS) && q.turn(102)
+}
+
+test "a frame that showed nothing leaves the beat of the others alone" {
+    let from: u64 = 2_000_000_000
+    let p = Pace.new()
+    p.keep_time(from, from + 100_000, false)
+    let next = p.due()
+    let _ = p.blank(next, p.beat_after(next, next + 100_000))
+    p.keep_time(next, next + 200_000, false)
+    assert p.due() == from + 2 * 1_000_000_000 / 60
+}
