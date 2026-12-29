@@ -271,7 +271,9 @@ build() {
         cat "$kept"/checkout.* "$kept"/cursor/* "$kept"/intern.* "$kept"/memo.* >/dev/null 2>&1 &
         ahead=$!
     fi
-    BLOOD_DB=$to/kept-${names[$1]} blood build "${entries[$1]}" "${how[@]}" -o "$new/${names[$1]}" >"$to/log/${names[$1]}" 2>&1 &
+    # Blood refuses an object when another blood puts its own under that name meanwhile
+    # (blood/TESTS.md), so each program keeps its own with its store.
+    BLOOD_DB=$to/kept-${names[$1]} BLOOD_CACHE_DIR=$to/kept-${names[$1]}/cache BLOOD_PKG_CACHE=$packages blood build "${entries[$1]}" "${how[@]}" -o "$new/${names[$1]}" >"$to/log/${names[$1]}" 2>&1 &
     run=$!
     wait "$run" || r=$?
     [ -z "$ahead" ] || { kill "$ahead"; wait "$ahead"; } 2>/dev/null || true
