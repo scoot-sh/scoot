@@ -99,8 +99,8 @@ class ReleasePrTest(unittest.TestCase):
             "0.9.1", "### scootbar\n\n- fixed: show the clock ([#12](https://github.com/scoot-sh/scoot/pull/12))"))
 
     def test_what_the_released_programs_are_made_of_counts(self):
-        for path in ("blood/scoot/a.blood", "blood/link.sh", "blood/order/scoot.txt", "nix/blood.nix", "nix/blood-apps.nix",
-                     "nix/blood-portable-cc.nix", "flake.lock"):
+        for path in ("blood/scoot/a.blood", "blood/link.sh", "blood/order/scoot.txt", "nix/blood.nix", "nix/blood-itself.c",
+                     "nix/blood-apps.nix", "nix/blood-portable-cc.nix", "flake.lock"):
             with self.subTest(path=path):
                 self.commit("fix(scoot): mend it", path)
                 self.assertEqual(self.planned()[0], "0.9.1")

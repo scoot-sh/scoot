@@ -1,8 +1,9 @@
 # The Blood compiler, from its release archives, pinned by hash;
 # `scripts/update-blood` moves it to another release. The binary must stay
-# byte-identical and be started as itself, because its precompiled std-store
-# refuses any other compiler: so on Linux it is neither patched nor handed to
-# a loader, but runs where /lib holds the loader it asks for.
+# byte-identical and know itself by its own file, because its precompiled
+# std-store refuses any other compiler: so on Linux it is not patched. In Nix's
+# sandbox the loader starts it (./blood-itself.c), so that a build asks nothing
+# of the system; elsewhere it runs in bubblewrap, where /lib holds the loader.
 #
 # What it calls is clang, on LLVM code, once per batch and once to link. Clang
 # as nixpkgs ships it brings 2 GB (static libraries, gcc, Python, tools), so
@@ -12,6 +13,7 @@
   stdenv,
   fetchurl,
   runCommand,
+  runCommandCC,
   writeShellScript,
   runtimeShell,
   makeWrapper,
@@ -199,6 +201,10 @@ let
         $out/bin/clang probe.o -o probe && ./probe
       '';
 
+  itself = runCommandCC "blood-itself.so" { } ''
+    $CC -O2 -Wall -Werror -shared -fPIC -DBLOOD='"${toolchain}/libexec/blood/blood"' ${./blood-itself.c} -o $out
+  '';
+
   # Everything stays where it is but for /lib and /lib64. So a program of a
   # system like Ubuntu finds no library in there but glibc's, and Blood would
   # take /usr/bin/git before any on PATH.
@@ -218,21 +224,39 @@ let
     done
     # With an lld in sight Blood links with that one, not with the script of `cc`
     # that writes the run path. An lld from outside would not start in here either.
+    hides=
     IFS=:
     for dir in $PATH /usr/bin /usr/local/bin /usr/lib/llvm-*/bin; do
       for lld in "$dir"/ld.lld*; do
-        [ ! -f "$lld" ] || binds+=(--ro-bind /dev/null "$(${coreutils}/bin/readlink -e "$lld")")
+        [ ! -f "$lld" ] || { hides=1; binds+=(--ro-bind /dev/null "$(${coreutils}/bin/readlink -e "$lld")"); }
       done
     done
     unset IFS
+    # Nix's sandbox has nothing to hide, and many a system refuses a namespace in there (Ubuntu since 24.04).
+    if [ -z "$hides" ] && [ ! -e /lib ] && [ ! -e /lib64 ]; then
+      exec ${libc}/lib/${loader} --preload ${itself} ${toolchain}/libexec/blood/blood "$@"
+    fi
     # On NixOS nobody can write to the store, and our programs trust a font there
     # to stay as it is. Elsewhere only Nix itself does: the same is true in here.
     [ -w /nix/store ] || binds+=(--ro-bind /nix/store /nix/store)
-    exec ${bubblewrap}/bin/bwrap "${"$"}{binds[@]}" \
+    ${bubblewrap}/bin/bwrap "${"$"}{binds[@]}" \
       --dev-bind /dev /dev --proc /proc \
       --symlink ${libc}/lib/${loader} ${fhsLoader} \
       --die-with-parent \
       ${toolchain}/libexec/blood/blood "$@"
+    code=$?
+    # 1 is the compiler's answer too, or bwrap's that it could not start it: then it cannot start this either.
+    if [ $code = 1 ] && ! ${bubblewrap}/bin/bwrap --ro-bind / / ${coreutils}/bin/true 2>/dev/null; then
+      ${coreutils}/bin/cat >&2 <<END
+    blood: this system lets no ordinary program make a user namespace, and outside
+    Nix's sandbox the Blood compiler needs one.
+      A package of scoot: take it from the cache https://scoot-sh.cachix.org, and nothing
+      is built; or set "sandbox = true" in nix.conf, and the build needs no namespace.
+      A build by hand, on Ubuntu 24.04 or later, allows them until the next start with:
+      sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+    END
+    fi
+    exit $code
   '';
 in
 if stdenv.hostPlatform.isDarwin then

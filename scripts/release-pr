@@ -111,7 +111,7 @@ def counts(path):
     """Whether the released programs are made from this file."""
     if path.startswith("blood/"):
         return not (path.startswith(("blood/bench/", "blood/licenses/")) or path.endswith((".md", "_tests.blood")))
-    return path in ("nix/blood.nix", "nix/blood-apps.nix", "nix/blood-portable-cc.nix", "flake.lock")
+    return path in ("nix/blood.nix", "nix/blood-itself.c", "nix/blood-apps.nix", "nix/blood-portable-cc.nix", "flake.lock")
 
 
 def undone(subject, body, commit, before):

@@ -97,8 +97,9 @@ part of CI.
   the same program: without libEGL, libGLESv2 and libgbm it starts, says what is missing and draws with the CPU, headless and on a card
   (`bench/card/seat.py no_gpu_libraries`, at night; the card is pretended).
 - An edit builds all programs again under Nix.
-- The compiler knows itself by its own file, so it runs under bwrap with a loader where it expects one. CI must allow
-  user namespaces for that.
+- The compiler knows itself by its own file and wants its loader in `/lib`. In Nix's sandbox the loader starts it and
+  `nix/blood-itself.c` tells it its file, so a build needs nothing of the system. Elsewhere it runs under bwrap, for
+  which CI must allow user namespaces.
 - The lock and the login screen say in one line that no screen reader is there, also when nobody asked for one.
 
 ## CI

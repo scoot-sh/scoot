@@ -327,6 +327,8 @@ priv fn window_commit(mut w: World, c: u32, s: u32) {
         w.windows[i].min = Extent {}
         w.windows[i].max = Extent {}
         uncover(mut w, i)
+        // Nobody pulls what is not to be seen.
+        w.check_hold()
         w.start_over(c, s)
     } else if w.windows[i].phase is .New {
         w.windows[i].phase = .Asked

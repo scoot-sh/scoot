@@ -416,9 +416,9 @@ jobs:
 
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
 
-      # The compiler looks for its loader under /lib, which bubblewrap puts
-      # there (nix/blood.nix), in Nix's build sandbox too. Ubuntu 24.04 refuses
-      # that to an unprivileged process; this runner is a throwaway VM.
+      # The upgrade check installs its packages as root in a user namespace
+      # (nix/blood-upgrade-check.nix). Ubuntu 24.04 refuses that to an
+      # unprivileged process; this runner is a throwaway VM.
       - name: Allow unprivileged user namespaces
         run: |
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then

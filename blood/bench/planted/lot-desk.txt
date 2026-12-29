@@ -46,11 +46,11 @@ flush_cache(mut w, c, s) }
 >>>>
 
 <<<< scoot/lock.blood  # a locker that gave up keeps the pointer by its button
-    // A button that is still down is no reason to leave it the pointer.
+    w.end_drag()
     w.seat.buttons.clear()
     w.seat.press_client = NONE
 ====
-    // A button that is still down is no reason to leave it the pointer.
+    w.end_drag()
 >>>>
 
 <<<< scoot/far.blood  # a wheel turned from afar has no clicks
@@ -262,9 +262,50 @@ else if clicks[axis] != 1 {
 >>>>
 
 <<<< scoot/seat.blood  # a press on the window of a menu closes it
-        let own = hit is .Some(h) && h.spot.client == w.popups[i].client
+    let own = hit is .Some(h) && h.spot.client == w.popups[i].client
 ====
-        let own = hit is .Some(h) && h.popup && h.spot.client == w.popups[i].client
+    let own = hit is .Some(h) && h.popup && h.spot.client == w.popups[i].client
+>>>>
+
+<<<< scoot/seat.blood  # a second button that goes down beside a menu leaves it open
+ else if w.seat.drag is .None && w.is_beside_menu(w.under(w.seat.x, w.seat.y, .All)) { w.dismiss_menus() }
+====
+
+>>>>
+
+<<<< scoot/seat.blood  # a second button on the menu itself closes it, when the first was pressed on nothing
+w.is_beside_menu(w.under(w.seat.x, w.seat.y, .All)) { w.dismiss_menus() }
+====
+!w.has_id(w.seat.pointer) { w.dismiss_menus() }
+>>>>
+
+<<<< scoot/seat.blood  # a second button closes the menu of who drags something
+ else if w.seat.drag is .None && w.is_beside
+====
+ else if w.is_beside
+>>>>
+
+<<<< scoot/seat.blood  # a second button that nobody heard of goes up on who has the pointer by then
+    if down { w.seat.press_bare = !w.has_id(at) || !first && w.seat.press_bare }
+====
+    if first { w.seat.press_bare = !w.has_id(at) }
+>>>>
+
+<<<< scoot/window.blood  # a window that hides is still pulled by the pointer
+        w.check_hold()
+====
+>>>>
+
+<<<< scoot/lock.blood  # what a locker dragged goes on when it gave up, and the next has no pointer
+    w.end_drag()
+    w.seat.buttons.clear()
+====
+    w.seat.buttons.clear()
+>>>>
+
+<<<< scoot/haul.blood  # a hold that ends with the button down lets another hear it go up
+    w.seat.press_bare = true
+====
 >>>>
 
 <<<< scoot/seat.blood  # a menu that was pressed open cannot be dragged into

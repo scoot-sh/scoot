@@ -110,6 +110,14 @@ installs nothing.
 
 ## Symptoms
 
+> **Symptom:** a build stops with `bwrap: setting up uid map: Permission
+> denied` or `lets no ordinary program make a user namespace`.
+> Take scoot from [the binary cache](../start/binary-cache.md), without
+> `inputs.nixpkgs.follows` on the scoot input: then nothing is built. To build
+> it after all on Ubuntu 24.04 or later, turn Nix's `sandbox` on, and up to
+> scoot 0.10 also run
+> `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`.
+
 > **Symptom:** rebuild fails with `not of type 'TOML value'` naming
 > `programs.scoot.settings`.
 > A value in `settings` has no TOML form (a Nix function, say).
