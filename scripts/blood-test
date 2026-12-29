@@ -97,8 +97,10 @@ given=$(env | grep -E '^(SCOOT_TEST_|STORM|BLOOD_TEST_|PATH=|TZ=|LANG=|LC_)' | L
 sum="sha256sum"
 command -v sha256sum >/dev/null || sum="shasum -a 256"
 made_of() {
-    local blood
+    local blood beside
     blood=$(command -v blood) || return 0
+    # What tests read beside blood/. Without this list nobody may say that a pass still holds.
+    beside=$(sed 's,^,../,' bench/beside.txt)
     mkdir "$1"
     {
         echo "$given"
@@ -106,9 +108,9 @@ made_of() {
         ls /dev/udmabuf /dev/dri/renderD128 2>/dev/null || true
         # What of the machine the tests were seen to open, by strace.
         # shellcheck disable=SC2086
-        $sum /etc/localtime /etc/os-release /etc/lsb-release /etc/passwd "$(readlink -f "$blood")" ../scripts/blood-test workspace.blood package.lock 2>/dev/null || true
+        $sum /etc/localtime /etc/os-release /etc/lsb-release /etc/passwd "$(readlink -f "$blood")" ../scripts/blood-test bench/beside.txt workspace.blood package.lock 2>/dev/null || true
         # shellcheck disable=SC2086
-        find -L ../looks ../resources ../lab/tests/fixtures ../site/config-keys ../packaging/deb ../nix/lib ${SCOOT_TEST_LOOKS:+"$SCOOT_TEST_LOOKS"} -type f -exec $sum {} + 2>/dev/null | LC_ALL=C sort || true
+        find -L $beside ${SCOOT_TEST_LOOKS:+"$SCOOT_TEST_LOOKS"} -type f -exec $sum {} + 2>/dev/null | LC_ALL=C sort || true
     } >"$1.common"
     # shellcheck disable=SC2086 # Folders of packages, which have no spaces.
     {

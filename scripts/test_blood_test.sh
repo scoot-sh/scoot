@@ -10,6 +10,7 @@ trap 'rm -rf "$dir"' EXIT
 mkdir -p "$dir/scripts" "$dir/blood"/{scoot,scootbar,new,empty}
 cp "$script" "${script%/*}/blood-trim" "$dir/scripts/"
 mkdir "$dir/looks" && echo a >"$dir/looks/a"
+mkdir "$dir/blood/bench" && cp "${script%/*}/../blood/bench/beside.txt" "$dir/blood/bench/"
 cd "$dir/blood"
 export BLOOD_DB=$dir/stores BLOOD_PROVED=$dir/proved TMPDIR=$dir
 echo 'Workspace { members: ["scoot", "scootbar", "new", "empty"] }' >workspace.blood
@@ -105,6 +106,18 @@ try "an edit of scoot" 0 4
 BLOOD_FRESH=1 try "all from nothing" 0 5
 echo b >"$dir/looks/a"
 try "a look was edited" 0 5
+# What tests read beside blood/ is listed in one place: whatever is added there counts.
+BLOOD_FRESH=1 try "from nothing after that" 0 5
+echo seventh/folder >>bench/beside.txt
+try "a folder was listed" 0 5
+mkdir -p "$dir/seventh/folder" && echo a >"$dir/seventh/folder/a"
+BLOOD_FRESH=1 try "from nothing with it" 0 5
+try "is relied on with it" 0 0
+echo b >"$dir/seventh/folder/a"
+try "what is in the new folder was edited" 0 5
+mv bench/beside.txt "$dir/list"
+try "without the list nothing is relied on" 1 0
+mv "$dir/list" bench/beside.txt
 echo 'test "wrong" { assert 1u64 == 3 }' >>scootbar/bar_tests.blood
 BLOOD_FRESH=1 try "one fails from nothing" 1 5
 try "and is not noted, but the others are" 1 1
