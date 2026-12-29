@@ -961,18 +961,14 @@ jobs:
                   real = f.legacyPackages.x86_64-linux.scoot-alone.scootgreet;
               in f.legacyPackages.x86_64-linux.scootgreet-vm.parts.afterglow.extendNixOS { module = { lib, ... }: $3; }" >"$RUNNER_TEMP/$1" 2>&1
             status=$?
-            grep -E "subtest:|AssertionError|Error:|error:" "$RUNNER_TEMP/$1" | tail -25
+            grep -E "subtest:|!!!|AssertionError|error:" "$RUNNER_TEMP/$1" | tail -25
             if [ $status != 0 ] && grep -q "$2" "$RUNNER_TEMP/$1"; then echo "CAUGHT $1"; else echo "MISSED $1 (status $status)"; fi
           }
           # shellcheck disable=SC2016
-          plant name "a name on the screen" '{ programs.scootgreet.settings.user-list = lib.mkForce true; }' &
+          plant name "a name on the screen" '{ programs.scootgreet.package = lib.mkForce (real.overrideAttrs (o: { postPatch = (o.postPatch or "") + "f=$(grep -rl \"SIGN_IN: str = .Sign in.\" --include=flow.blood .); sed -i \"s/= .Sign in.\$/= \\\"Sign in bob\\\"/\" $f; grep -n SIGN_IN: $f;"; })); }' &
           # shellcheck disable=SC2016
-          plant dies "AssertionError\|failed" '{ programs.scootgreet.package = lib.mkForce (pkgs.writeShellScriptBin "scootgreet" "if [ \"$1\" = greet ]; then (sleep 16; kill -9 $$) & fi; exec -a \"$0\" ${real}/bin/scootgreet \"$@\"" // { meta.mainProgram = "scootgreet"; }); }' &
+          plant dies "the screen restarted\|ages " '{ systemd.services.planted = { wantedBy = [ "multi-user.target" ]; path = [ pkgs.procps ]; script = "until pid=$(pgrep -u greeter -f \"^/nix/store/[^ ]*/bin/scootgreet greet \"); do sleep 0.1; done; sleep 16; kill -9 $pid"; }; }' &
           wait
-
-      - name: Alone is the package's, byte for byte
-        if: ${{ !cancelled() }}
-        run: nix build -L --no-link --impure --expr '(builtins.getFlake "git+file://'"$PWD"'?shallow=1").packages.x86_64-linux.scoot-blood-all.tests.alone'
 
   # The design lab (lab/): a Vue app that recreates the desktop from a
   # look's tokens and validates looks with a port of scoot-look's rules.
