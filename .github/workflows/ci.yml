@@ -950,26 +950,6 @@ jobs:
           path: result-scootgreet-vm/orca-debug.log
           if-no-files-found: error
 
-      # Measuring, not to be merged.
-      - name: Planted greeters
-        if: ${{ !cancelled() }}
-        shell: bash {0}
-        run: |
-          plant() { # NAME WANTED MODULE
-            nix build -L --no-link --impure --expr "
-              let f = builtins.getFlake \"git+file://$PWD?shallow=1\"; pkgs = f.inputs.nixpkgs.legacyPackages.x86_64-linux;
-                  real = f.legacyPackages.x86_64-linux.scoot-alone.scootgreet;
-              in f.legacyPackages.x86_64-linux.scootgreet-vm.parts.afterglow.extendNixOS { module = { lib, ... }: $3; }" >"$RUNNER_TEMP/$1" 2>&1
-            status=$?
-            grep -E "subtest:|!!!|AssertionError|error:" "$RUNNER_TEMP/$1" | tail -25
-            if [ $status != 0 ] && grep -q "$2" "$RUNNER_TEMP/$1"; then echo "CAUGHT $1"; else echo "MISSED $1 (status $status)"; fi
-          }
-          # shellcheck disable=SC2016
-          plant name "a name on the screen" '{ programs.scootgreet.package = lib.mkForce (real.overrideAttrs (o: { postPatch = (o.postPatch or "") + "f=$(grep -rl \"SIGN_IN: str = .Sign in.\" --include=flow.blood .); sed -i \"s/= .Sign in.\$/= \\\"Sign in bob\\\"/\" $f; grep -n SIGN_IN: $f;"; })); }' &
-          # shellcheck disable=SC2016
-          plant dies "the screen restarted\|ages " '{ systemd.services.planted = { wantedBy = [ "multi-user.target" ]; path = [ pkgs.procps ]; script = "until pid=$(pgrep -u greeter -f \"^/nix/store/[^ ]*/bin/scootgreet greet \"); do sleep 0.1; done; sleep 16; kill -9 $pid"; }; }' &
-          wait
-
   # The design lab (lab/): a Vue app that recreates the desktop from a
   # look's tokens and validates looks with a port of scoot-look's rules.
   # Typecheck, vitest, the production build, and the parity check: the
