@@ -129,7 +129,7 @@ runner. Once a checkout alone took 5. `blood-nightly.yml` has not run there yet.
   cache, from nothing, so that whoever updates does not have to.
 - **Two programs are also built alone** (`alone` in `nix/blood-apps.nix`), for the jobs that run nothing else: the login screen
   and `scoot-look`. They are the package's own to the byte, as `link.sh` gives Blood the same answer for both ("The order of
-  functions"). At night `package.sh` compares them (`tests.alone`).
+  functions"). `tests.alone` compares them: `nix-build.yml` on x86-64 for each change on main, `package.sh` at night on arm64.
 - **A red night** is a red run under Actions, for which GitHub writes a mail, as with `ci.yml`'s own nightly. It runs again each
   night until it is green.
 - **Cached: only Blood's downloads** (`~/.cache/blood/v1/pkgs`), written on main. **Never** a store or a verdict: Blood

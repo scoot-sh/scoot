@@ -1377,6 +1377,18 @@ jobs:
           wait "$number" || bad=1
           wait "$request" || bad=1
           cat "$RUNNER_TEMP/number-storm" "$RUNNER_TEMP/request-storm"
+          # What each did in 45 s when it had the runner to itself. Fewer is no
+          # fault of the compositor, but then the seconds above are too few.
+          least() { # STORM WHAT COUNT
+            local did
+            did=$(grep -oE "[0-9]+ $2" "$RUNNER_TEMP/$1" | tail -1 | cut -d' ' -f1)
+            [ "${did:-0}" -ge "$3" ] || echo "::warning title=$1::only ${did:-0} $2, where $3 were usual"
+          }
+          if [ "$ARCH" = x86-64 ]; then
+            least number-storm steps 22401; least request-storm requests 8440
+          else
+            least number-storm steps 20402; least request-storm requests 7745
+          fi
           python3 blood/bench/compositor/far-hostile.py "$scoot" || bad=1
           [ $bad = 0 ]
           if [ "$ARCH" = x86-64 ]; then
