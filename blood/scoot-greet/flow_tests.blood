@@ -323,6 +323,26 @@ test "someone picked is signed in as soon as greetd lets go" {
     assert d.f.field() == .Name && d.f.name.is_empty() && d.f.chosen() == ""
 }
 
+test "what is typed for someone picked is not sent for whoever was named before" {
+    let d = Desk.new()
+    d.reaches()
+    d.types("ann")
+    d.enters()
+    // greetd has yet to answer the cancel that ann's login begins with.
+    d.f.choose("bob", d.now)
+    d.types("pw")
+    d.enters()
+    d.turn(.Passes)
+    assert d.g.asked == .Some(Request.Create) && d.g.who == "ann" && d.f.chosen() == "bob"
+    d.turn(.Asks)
+    assert !d.g.answer && d.g.asked == .Some(Request.Cancel) && d.f.hidden.is_empty()
+    d.turn(.Passes)
+    d.turn(.Passes)
+    assert d.g.asked == .Some(Request.Create) && d.g.who == "bob"
+    d.turn(.Asks)
+    assert !d.g.answer && d.f.title() == "bob" && d.f.mask().chars == 0 && d.broken == ""
+}
+
 test "PAM's words are put together, and a finger closes the field" {
     let d = Desk.new()
     d.reaches()

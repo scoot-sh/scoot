@@ -322,3 +322,8 @@ v.on.owes.card = true } }
     b.kept = r
     let (x, y) = (b.rect.x + r.x, b.rect.y + r.y + 1)
 >>>>
+
+<<<< scoot-greet/flow.blood  # a password typed for someone picked goes to whoever was named before
+    if f.then == .Pick { return }
+====
+>>>>

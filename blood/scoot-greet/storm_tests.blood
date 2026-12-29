@@ -613,9 +613,7 @@ priv fn Rig.picks(mut r: Rig, mut t: std.Tape) -> str {
     }
     let who = if i < r.g.roster.people.len() { r.g.roster.people[i].login.clone() } else { "" }
     if who == r.g.flow.chosen() { return "they stay with ${who}" }
-    // A login behind a cancel that greetd owes an answer to is still made, and left.
-    if r.asked == "cancel_session" && r.person.crossed == "" { r.person.crossed = r.person.named.clone() }
-    r.person.picks(who, if r.asked != "" { r.keeper.user } else { "" })
+    r.person.picks(who, r.asked, r.keeper.user)
     "they are ${who}"
 }
 
