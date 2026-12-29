@@ -133,6 +133,28 @@ test "screens that go at the same moment each have their windows again, in whate
     }
 }
 
+test "of two screens that go at the same moment, one that is back alone has its own windows, and the other's stay where they are" {
+    for turn in 0u64..12 {
+        let e = up()
+        let ids = [e.w.add_output("a", 200, 100, WHOLE, .None), e.w.add_output("b", 200, 100, WHOLE, .None)]
+        for id in ids {
+            let _ = second(mut e)
+            assert e.gives(.MoveFocusedWindowToOutput(core_id(id))) == "" && e.gives(.FocusOutput(core_id(1))) == ""
+        }
+        assert homes(e.w) == [1, ids[0], ids[1]]
+        // The user is on the one that stays, or on one of the two.
+        assert e.gives(.FocusOutput(core_id([1u64, ids[0], ids[1]][turn % 3]))) == ""
+        e.w.tidings.clear()
+        e.w.remove_outputs(if turn / 3 % 2 == 0 { [ids[0], ids[1]] } else { [ids[1], ids[0]] })
+        // Who listens is not sent to a screen that is about to go as well.
+        for x in e.w.tidings { if x is .OutputRemoved(r) { assert r.adopter == Option<u64>.Some(1) && r.adopted_count == 1 } }
+        assert e.go() == "" && homes(e.w) == [1, 1, 1]
+        let k = turn / 6
+        let back = e.w.add_output(["a", "b"][k], 200, 100, WHOLE, .None)
+        assert e.go() == "" && homes(e.w) == (if k == 0 { [1, back, 1] } else { [1, 1, back] })
+    }
+}
+
 test "screens that go one after another each have their windows again, in whatever order they are back" {
     for turn in 0u64..12 {
         let e = up()
