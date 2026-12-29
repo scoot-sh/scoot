@@ -162,9 +162,10 @@ test "a hint is as strong as the rest over just those greys where it could not b
         for t: u32 in 0..256 {
             let (b, inks) = Bake.new(place, look, halves(grey(t), grey(t)))
             let paler = hinted(b, halves(grey(t), grey(t)), scootui.draw.geom.Rect { x: rows.x, y: rows.y, w: rows.w, h: rows.h * 3 / 5 }, look)
-            assert !inks.full && (inks.hint || paler >= 4.5)
+            // As the other words, with a little to spare.
+            assert !inks.full && (inks.hint || paler >= 4.55)
             if inks.hint { strong += 1 }
-            if paler < 4.5 { must += 1 }
+            if paler < 4.55 { must += 1 }
         }
         if must < 60 || strong != must { std.r#test.fail_msg("${strong} greys, ${must} must") }
     }

@@ -463,9 +463,9 @@ export function worstRatio(scrim: string, fg: string, stops: { at: number; a: nu
 export const messageRows = (lay: LockLayout, rows: number): Rect | null =>
   lay.field && lay.message ? { x: lay.field.x, y: lay.message.y, w: lay.field.w, h: rows * lay.message.line } : null
 
-/** Whether a hint at `alpha` would not read 4.5:1 over one of `under`. */
+/** Whether a hint at `alpha` would not read 4.5:1 over one of `under`, with the native bake's 0.05 to spare. */
 export const hintFails = (fg: string, alpha: number, under: [number, number, number][]): boolean =>
-  under.some((u) => contrastRatio(rgbHex(overRgb(hexRgb(fg), alpha, u)), rgbHex(u)) < 4.5)
+  under.some((u) => contrastRatio(rgbHex(overRgb(hexRgb(fg), alpha, u)), rgbHex(u)) < 4.55)
 
 /** The pictures' pixels as they are under the login screen's corner: under the scrim and, with `accent`, the glow. */
 export function grounds(scrim: string, stops: { at: number; a: number }[], samples: Sample[], accent?: string): [number, number, number][] {

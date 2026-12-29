@@ -74,7 +74,7 @@ export function useBackdrop(opts: {
     } else {
       const r = solveScrim(c, start, opts.column(), A.fg)
       const after = composite(r.scrim)
-      scrim.value = { ...r.scrim, hint: !!r.scrim.full || (!!after && worstIn(after, opts.column(), A.fg, HINT.alpha).ratio < 4.5) }
+      scrim.value = { ...r.scrim, hint: !!r.scrim.full || (!!after && worstIn(after, opts.column(), A.fg, HINT.alpha).ratio < 4.55) }
       authReport.sampled = true
       authReport.reached = r.reached
     }
