@@ -205,6 +205,19 @@ cut_off() {
     says hangs "NOT RUN: the tests take longer than 3 turns"
 }
 part cut_off cut_off
+# What a run that was killed left goes at the next start; what a live one works in stays.
+rooms() {
+    echo "== the folders of other runs"
+    local room=$dir/room-rooms dead
+    true & dead=$!
+    wait "$dead"
+    mkdir -p "$room/blood-plants-$dead-old/sources" "$room/blood-plants-$$-now/sources"
+    ROOM=$room bench/plants --own --quick --only unreached --memory "" --jobs 1 --seconds 3 "$dir/all.txt" >"$out" 2>&1 || true
+    says unreached "LIVED"
+    if [ -e "$room/blood-plants-$dead-old" ]; then echo "FAILED: a dead run's folder is still there"; else echo "ok: a dead run's folder is gone"; fi
+    if [ -e "$room/blood-plants-$$-now/sources" ]; then echo "ok: a live run's folder is still there"; else echo "FAILED: a live run's folder is gone"; fi
+}
+part rooms rooms
 # A `blood test` that never ends on code that does not compile: `blood check` is asked,
 # whether a turn cuts it off or, with none, the runner itself.
 mkdir "$dir/spins"
