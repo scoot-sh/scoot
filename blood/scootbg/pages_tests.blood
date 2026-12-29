@@ -176,12 +176,16 @@ priv fn long_riff(parts: [u8]) -> Vec<u8> {
 
 /// What the kernel tells of this program's memory between two names, in bytes.
 priv fn told_of(name: str, next: str) -> u64 needs { std.sys.Host } fails { std.sys.IoError } {
-    let said = std.text.from_utf8_lossy(std.sys.Fs.read("/proc/self/status")?)
-    let at = scootkit.words.find(said, name) ?? return 0
-    let end = scootkit.words.find(said, next) ?? return 0
+    number_in(std.text.from_utf8_lossy(std.sys.Fs.read("/proc/self/status")?), name, next) ?? 0
+}
+
+/// The number of kilobytes that stands between two names, in bytes.
+priv fn number_in(said: str, name: str, next: str) -> Option<u64> {
+    let at = scootkit.words.find(said, name) ?? return .None
+    let end = scootkit.words.find(said, next) ?? return .None
     let kb: u64 = 0
     for b in std.bytes.of_str(said[at + name.len()..end].clone()) { if b >= 48 && b < 58 { kb = kb * 10 + (b - 48).to_u64() } }
-    kb * 1024
+    .Some(kb * 1024)
 }
 
 /// The most memory that this program had since it was last asked.
@@ -268,10 +272,27 @@ test "of a picture's file only a part is held at a time, whatever kind it is, an
     }? }
 }
 
+/// How much of the file at `path`, which is mapped, is held now. The kernel looks at each page for this.
+priv fn held_of(path: str) -> Option<u64> needs { std.sys.Host } fails { std.sys.IoError } {
+    let said = std.text.from_utf8_lossy(std.sys.Fs.read("/proc/self/smaps")?)
+    let at = scootkit.words.find(said, path) ?? return .None
+    .Some(number_in(said[at..].clone(), "Rss:", "Pss:") ?? return .None)
+}
+
+// A lossy one takes long to read: this is read once and not as far as the others, and what is asked is exact.
 @target(os: "linux")
-test "of a lossy WebP's file, which takes longest, only a part is held at a time" {
+test "of a lossy WebP's file what was read is given back" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
-        hold_a_part(dir, [("a lossy WebP", long_riff(noisy_lossy(1536, 1280, 12 << 20, 1)))])?
+        let path = "${dir}/picture"
+        put_file(path, long_riff(noisy_lossy(1024, 1024, 2 << 20, 1)))?
+        let map = map_picture(std.bytes.of_str(path))?
+        defer unmap(move map)
+        let data = map.view_of()
+        let from = open_picture(data, label_of(data)?, BLACK, 1, rows.Pages.of(map))?
+        from.finish(data)?
+        // Of what is read, about 1.7 MB, the last 1.1 are held. How far reading came counts from the file's start.
+        let (gone, held) = (from.pages.at, held_of(path)?)
+        if gone < 1 << 20 || (held ?? 1 << 30) > 11 << 17 { std.r#test.fail_msg("given back at ${gone}, and held: ${held ?? 0}") }
     }? }
 }
 
