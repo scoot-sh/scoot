@@ -250,14 +250,9 @@ jobs:
           echo "ok: packaged scoot references no libgbm, carries the run-time stub, and can reach libgbm.so.1 through its RUNPATH"
           ./result-scootbg/bin/scootbg --version | grep -qF "scootbg $ver (protocol "
 
-      # Blood's compiler runs in bubblewrap, which Ubuntu 24.04 refuses.
-      - name: Allow unprivileged user namespaces
-        run: |
-          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
       # What the flake's modules install (nix/modules/blood.nix), so that
-      # nobody who updates builds it. `default` is one of them.
+      # nobody who updates builds it. `default` is one of them. Ubuntu 24.04's
+      # refusal of user namespaces stays on: a build must not need one.
       - name: nix build the programs in Blood, and run them
         run: |
           nix build .#scoot-blood-all --out-link result-blood --print-out-paths
