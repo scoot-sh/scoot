@@ -549,12 +549,12 @@ def main():
     if not fit and not wrong: sys.exit(f"--part {a.part}: none of the {len(plants)} bugs is in it: nothing was tried")
     if subprocess.run(["blood", "pkg", "fetch"], cwd=TOP, stdout=subprocess.DEVNULL).returncode: print("blood pkg fetch failed"); return 75
     where = os.environ.get("ROOM") or ("/dev/shm" if os.path.isdir("/dev/shm") else tempfile.gettempdir())
-    # A run that is killed leaves its copies, a gigabyte of memory. Containers that share this
-    # folder do not see each other's processes and would take a live one's: give each its own ROOM.
-    for old in glob.glob(f"{where}/blood-plants-[0-9]*-*"):
+    # A run that is killed leaves its copies, a gigabyte of memory. Containers or machines that share
+    # this folder do not see each other's processes and would take a live one's: give each its own ROOM.
+    for old in glob.glob(glob.escape(where) + "/blood-plants-[0-9]*-*"):
         try: os.kill(int(os.path.basename(old).split("-")[2]), 0)
         except ProcessLookupError: shutil.rmtree(old, ignore_errors=True)
-        except (PermissionError, ValueError): pass
+        except (PermissionError, ValueError, OverflowError): pass
     top = tempfile.mkdtemp(prefix=f"blood-plants-{os.getpid()}-", dir=where)
     # Who edits meanwhile changes neither what is tried nor what is kept of it.
     sources = top + "/sources"; shutil.copytree(TOP, sources, ignore=shutil.ignore_patterns(".blood", "__pycache__"), symlinks=True)
