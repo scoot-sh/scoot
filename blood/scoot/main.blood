@@ -244,3 +244,5 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     front.leave()
     if !lost.is_empty() { fail server.Refused { why: if o.what == .Tty { lost } else { "lost the connection to the host compositor; stopping the session: ${lost}" } } }
 }
+
+// Measuring, not to be merged: no build in the public cache has this line.
