@@ -125,8 +125,13 @@ jobs:
       - name: nix build every program, and run the packaged binaries
         run: |
           nix build .#scoot-blood-all --out-link result-all --print-out-paths
-          nix build .#scoot --out-link result-scoot --print-out-paths
-          nix build .#scootbg --out-link result-scootbg --print-out-paths
+          # Linked by hand: each program is one output of a package with
+          # several, and `--out-link` adds the output's name to such a link.
+          for name in scoot scootbg; do
+            built=$(nix build ".#$name" --no-link --print-out-paths)
+            echo "$built"
+            ln -s "$built" "result-$name"
+          done
           ./result-scoot/bin/scoot --version
           ./result-scoot/bin/scoot msg --help
           ./result-scootbg/bin/scootbg --version
@@ -199,7 +204,9 @@ jobs:
 
       - name: nix build .#scootbar .#scootbar-demo, what it links, its closure
         run: |
-          nix build .#scootbar --out-link result-scootbar --print-out-paths
+          built=$(nix build .#scootbar --no-link --print-out-paths)
+          echo "$built"
+          ln -s "$built" result-scootbar
           nix build .#scootbar-demo --out-link result-scootbar-demo --print-out-paths
           ./result-scootbar/bin/scootbar --version
           ./result-scootbar-demo/bin/scootbar --version

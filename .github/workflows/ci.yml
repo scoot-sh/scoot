@@ -1021,17 +1021,13 @@ jobs:
         run: |
           git ls-files -z 'lab/*.nix' | xargs -0 --no-run-if-empty nix fmt -- --check
 
-      # The compiler looks for its loader under /lib, which bubblewrap puts
-      # there (nix/blood.nix). Ubuntu 24.04 refuses that to an unprivileged
-      # process; this runner is a throwaway VM.
-      - name: Allow unprivileged user namespaces
-        run: |
-          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
-
+      # Linked by hand: scoot-look is one output of a package with several,
+      # and `--out-link` adds the output's name to such a link.
       - name: Build scoot-look (the parity check's reference)
-        run: nix build --out-link "$RUNNER_TEMP/scoot-look" .#scoot-look
+        run: |
+          built=$(nix build --no-link --print-out-paths .#scoot-look)
+          ln -s "$built" "$RUNNER_TEMP/scoot-look"
+          test -x "$RUNNER_TEMP/scoot-look/bin/scoot-look"
 
       # The provenance gate for lab/assets/: every file listed and every
       # entry present, sha256 and size match, license on the allow-list

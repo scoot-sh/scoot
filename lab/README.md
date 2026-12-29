@@ -49,7 +49,7 @@ node scripts/check-assets.mjs
 
 # Parity with the real validator (CI runs this):
 nix build ..#scoot-look
-SCOOT_LOOK_BIN=$PWD/result/bin/scoot-look pnpm parity
+SCOOT_LOOK_BIN=$PWD/result-scootlook/bin/scoot-look pnpm parity
 ```
 
 The lab ports `scoot-look validate`'s rules, so a look it calls valid should
@@ -520,7 +520,7 @@ fixture fails in CI. After changing the generator, rewrite them:
 
 ```sh
 nix build ..#scoot-look
-SCOOT_LOOK_BIN=$PWD/result/bin/scoot-look node scripts/from-image-fixtures.mjs
+SCOOT_LOOK_BIN=$PWD/result-scootlook/bin/scoot-look node scripts/from-image-fixtures.mjs
 ```
 
 In the page the browser decodes and samples the image, so the same image
