@@ -1,7 +1,7 @@
 What stands behind three statements of blood/SPEED.md that no table has. All of it was measured on our own machine (vm2, 28 and
 29 December 2026), Rust and Blood of f7fb258ca, Blood with the lists of functions that 0.10.0 has.
 
-== 1. Until a new look is on the screen: compositor/look-shown.py 60 rust=... blood=..., headless, one minute load of the Mac 8.1 before and 7.8 after
+== 1. Until a new look is drawn: compositor/look-shown.py 60 rust=... blood=..., headless, one minute load of the Mac 8.1 before and 7.8 after
 
 until the answer
   rust         212.2 us, tenth     167.9, nine tenths     427.5

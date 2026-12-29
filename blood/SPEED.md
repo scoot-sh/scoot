@@ -12,7 +12,7 @@ Both of commit `28613d150`, on GitHub's machines (run 52411360013, 2026-12-28): 
 | Reload, ms by the clock | a look | 0.052 | 0.091 | 1 of 60 |
 
 - **A reload with another look.** The answer goes out before the new look is drawn, but the kernel wakes the asker on the compositor's core, where it waits while Blood draws.
-  Rust sleeps until its next tick first, up to 16.7 ms. So Rust answers sooner and draws the new look later. On our own machine, headless, 60 rounds, ms by the clock (`compositor/look-shown.py`):
+  Rust sleeps until its next tick first, up to 16.7 ms. So Rust answers sooner and draws the new look later. On our own machine, headless, 60 rounds, ms by the clock (`compositor/look-shown.py`), Rust and Blood of `f7fb258ca`:
 
   | | Rust | Blood | Less in |
   |---|---|---|---|
@@ -24,10 +24,11 @@ Both of commit `28613d150`, on GitHub's machines (run 52411360013, 2026-12-28): 
   Headless is no screen: a real one shows a frame at its next refresh, for both, so there a person gains less than these figures say. That was not measured.
   The row also moves by itself: Blood against its own copy had 0.067 and 0.095 ms, less in 2 of 12.
 - **The memory of one kind of picture**, an interlaced PNG of 12000x9000. Blood maps the file, and its pages count as Blood's memory, though the kernel can drop them at any time.
-  Its own memory is 165 MB and Rust's 310, on our own machine, where the row came out the same in 12 of 12 rounds (322 and 336 MB). Blood takes 833 ms for that picture and Rust 1,520.
+  Its own memory is 165 MB and Rust's 310, on our own machine and of `f7fb258ca`, where the row came out the same in 12 of 12 rounds (322 and 336 MB). Blood takes 833 ms for that picture and Rust 1,520.
   Not mended yet: the pages could be given back as they are read.
 
-The rounds behind both reasons are in `bench/speed/marks/0.10.0-raw.txt`.
+The rounds behind both reasons are in `bench/speed/marks/0.10.0-raw.txt`. They were played with `f7fb258ca` and the lists of functions that 0.10.0 has.
+Between it and 0.10.0 one thing changed in the programs: when scoot tries the locker once more. 0.10.0 itself was not played for them.
 
 ### Level
 
