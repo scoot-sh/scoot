@@ -59,19 +59,37 @@ test "the codes that all pieces may have are made once, however many have them" 
 }
 
 test "a PNG takes the room it is said to take, however low and wide it is" {
-    for (w, h) in [(1000u32, 1u32), (1000, 2), (1000, 7), (1000, 8), (1000, 9), (3, 2000), (200, 300)] { for (color, samples) in [(0u8, 1u64), (2, 3), (4, 2), (6, 4)] { for depth in [8u8, 16] { for laced in [0u8, 1] { for most in [1u32, 150, 3000] {
+    for (w, h) in [(1000u32, 1u32), (1000, 2), (1000, 7), (1000, 8), (1000, 9), (3, 2000), (200, 300)] { for (color, samples) in [(0u8, 1u64), (2, 3), (4, 2), (6, 4)] { for depth in [8u8, 16] { for laced in [0u8, 1] { for most in [1u32, 150, 3000] { for clear in [false, true] {
         let file = b"\x89PNG\r\n\x1a\n".to_vec()
         scootbg.part_of(mut file, b"IHDR", [0, 0, (w >> 8).to_u8(), (w & 255).to_u8(), 0, 0, (h >> 8).to_u8(), (h & 255).to_u8(), depth, color, 0, 0, laced])
+        // One color that is see-through, so all have to be four bytes.
+        if clear && color < 4 { scootbg.part_of(mut file, b"tRNS", std.Vec.zeroed_u8(samples * 2)) }
         scootbg.part_of(mut file, b"IDAT", std.compress.deflate.deflate_zlib([0]))
         let p = Png.new(file, scootbg.BLACK)?
         let (unpacked, few) = (p.data.out.len(), p.some.len())
-        let made = unpacked + few + p.evens.len()
+        let made = unpacked + few + p.evens.len() + p.pass.len()
         let s = Source.png(move p, w, h, most)?
         let (all, room) = (made + s.held.px.len(), rows_room(file, w, h, most))
-        // The tables are 72 KB, or twice that. Gray is held as it is, but it may be see-through.
-        assert all + (144 << 10) <= room && room <= all * 4 + (1 << 20)
+        // The tables are 72 KB, or twice that.
+        assert all + (144 << 10) <= room && room <= all + (1 << 19)
         // Never more rows at once than there are.
         let (n, row) = (std.num.min(h, 8).to_u64(), w.to_u64() * samples * depth.to_u64() / 8)
         assert unpacked == REACH + ((row + 1) * n + 65536) * 2 + PAST && (few == 0 || few == row * (n + 1) + 32)
-    } } } } }
+    } } } } } }
+}
+
+/// Three tables are made for a file that has codes of its own; all else has to be there.
+@budget(max_heap_allocs: 3)
+priv fn first_row(mut s: Source, file: [u8]) -> bool { (try s.have(file, 0, 1)) is .Ok(_) }
+
+test "an interlaced PNG is read in the room that was made for it" {
+    for (color, samples) in [(0u8, 1u64), (2, 3), (6, 4)] {
+        let file = b"\x89PNG\r\n\x1a\n".to_vec()
+        scootbg.part_of(mut file, b"IHDR", [0, 0, 0, 200, 0, 0, 0, 3, 8, color, 0, 0, 1])
+        // All that the passes take: three rows, and a byte before each of theirs.
+        scootbg.part_of(mut file, b"IDAT", std.compress.deflate.deflate_zlib(std.Vec.zeroed_u8(200 * 3 * samples + 8)))
+        scootbg.part_of(mut file, b"IEND", [])
+        let s = Source.png(Png.new(file, scootbg.BLACK)?, 200, 3, 1)?
+        assert first_row(mut s, file)
+    }
 }

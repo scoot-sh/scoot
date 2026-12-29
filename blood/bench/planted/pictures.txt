@@ -640,7 +640,7 @@ let k = i
 >>>>
 
 <<<< scootbg/file.blood  # a picture is checked without asking for the room it takes
-    find_room(room_for(data, h, 1) + more, " for its pixels")?
+    find_rows(data, h, 1, more)?
 
 ====
 
@@ -660,9 +660,9 @@ entries[c[2].from] >> 8 << 16 | entries[c[0].from] >> 8 << 8 | entries[c[1].from
 >>>>
 
 <<<< scootbg/rows/source.blood  # the room for rows forgets those that come at once
-(held_rows(h, most, some) + 1) * w.to_u64() * 4 + more
+(held_rows(h, most, some) + 1) * w.to_u64() * each + more
 ====
-(held_rows(h, most, 0) + 1) * w.to_u64() * 4 + more
+(held_rows(h, most, 0) + 1) * w.to_u64() * each + more
 >>>>
 
 <<<< scootbg/rows/png.blood  # a low PNG is unpacked eight rows at a time
@@ -738,4 +738,87 @@ first + part.which * 3
 priv const AROUND: u64 = 2 << 20
 ====
 priv const AROUND: u64 = 0
+>>>>
+
+<<<< scootbg/decode.blood  # how much a WebP takes is found out without asking for the room that takes
+    if h.format == .Webp { find_room(webp.room_for(d, true), " for its pixels")? }
+
+====
+
+>>>>
+
+<<<< scootbg/art.blood  # what a picture is scaled with is made without asking for its room
+    find_room(Drawing.room(label.size, label.lie, style, size), "")?
+
+====
+
+>>>>
+
+<<<< scootbg/art.blood  # what a picture says of itself is read without asking for room when it is drawn
+    find_room(HEAD, " to read it")?
+
+====
+
+>>>>
+
+<<<< scootbg/file.blood  # what a picture says of itself is read without asking for room when it is checked
+    find_room(HEAD, " to read it")?
+
+====
+
+>>>>
+
+<<<< scootbg/scale.blood  # the room for what scales across is not counted
+(if across { long_of(span) } else { 0 })
+====
+0
+>>>>
+
+<<<< scootbg/scale.blood  # the room for what one pixel is made of is counted for each
+span * 4 + (if
+====
+span * 16 + (if
+>>>>
+
+<<<< scootbg/rows/png.blood  # each pixel of a PNG counts as four bytes
+each_of(d[25], false)
+====
+each_of(6, false)
+>>>>
+
+<<<< scootbg/rows/png.blood  # a see-through color of a PNG is not counted
+if p.is(d, b"tRNS") { return 4 }
+====
+if p.is(d, b"tRNS") { return each_of(d[25], false) }
+>>>>
+
+<<<< scootbg/rows/held.blood  # there is room for one row less than a low picture has
+h.to_u64()) }
+====
+h.to_u64() - 1) }
+>>>>
+
+<<<< scootbg/rows/held.blood  # there is room for more rows than a low picture has
+h.to_u64()) }
+====
+h.to_u64() + some.to_u64()) }
+>>>>
+
+<<<< scootbg/rows/png.blood  # the room for the passes of an interlaced PNG forgets the row they are read to
+((h.to_u64() + 1) / 2 + 1) * w * each + 64
+====
+(h.to_u64() + 1) / 2 * w * each + 64
+>>>>
+
+<<<< scootbg/copies.blood  # the copies of a picture are made without asking for room
+    find_room(copies_room(size), " for its copies")?
+
+====
+
+>>>>
+
+<<<< scootbg/rows/png.blood  # the passes of an interlaced PNG are read to a row that nobody counted
+std.mem.replace(mut p.pass, []))
+====
+std.Vec.zeroed_u8(p.w.to_u64() * each + 32))
 >>>>

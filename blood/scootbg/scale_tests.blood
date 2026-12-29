@@ -1,0 +1,17 @@
+/// What scaling takes.
+namespace scootbg
+
+priv fn Taps.bytes(t: Taps) -> u64 { (t.first.len() + t.count.len() + t.parts.len()) * 4 + t.near.len() }
+
+test "what a scaler takes is what is asked for it" {
+    let sides: [(u32, u32)] = [(1920, 1920), (8192, 1920), (1000, 1001), (65_536, 1), (1, 65_536), (65_536, 30_000), (7, 3)]
+    for (fw, tw) in sides { for (fh, th) in sides { for f in [Filter.Lanczos3, .CatmullRom, .Bilinear, .Nearest] {
+        let (from, to) = (Area { x: 0, y: 0, w: fw, h: fh }, Size { w: tw, h: th })
+        let s = Scaler.new(f, from, to)
+        let all = s.middle.len()
+        if s.across is .Some(t) { all += t.bytes() }
+        if s.down is .Some(t) { all += t.bytes() }
+        // What one new pixel is made of is worked out in twelve bytes for each old one.
+        assert all <= Scaler.room(f, from, to) && Scaler.room(f, from, to) <= all + (fw + fh).to_u64() * 12 + 32
+    } } }
+}

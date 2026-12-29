@@ -25,8 +25,11 @@ pub fn Source.whole(move px: Vec<u8>, w: u32, h: u32) -> Source { Source { held:
 /// keeps of the whole. `d` is the file of a PNG or a JPEG, else nothing.
 pub fn rows_room(d: [u8], w: u32, h: u32, most: u32) -> u64 {
     // Of a JPEG up to 64 rows come at once, and as many samples of four parts and of those made as large.
-    let (some, more): (u32, u64) = if Png.is_one(d) { (at_once(h), Png.room(d, w.to_u64(), h)) } else if d.len() > 0 { (64, w.to_u64() * 512) } else { (1, w.to_u64() * 16) }
-    (held_rows(h, most, some) + 1) * w.to_u64() * 4 + more
+    let (some, each, more): (u32, u64, u64) = if Png.is_one(d) {
+        let each = Png.each_in(d)
+        (at_once(h), each, Png.room(d, w.to_u64(), h, each))
+    } else if d.len() > 0 { (64, 4, w.to_u64() * 512) } else { (1, 4, w.to_u64() * 16) }
+    (held_rows(h, most, some) + 1) * w.to_u64() * each + more
 }
 
 /// Of a PNG, of which `most` rows are wanted at once. Its first bytes said that it is `w` by `h`.

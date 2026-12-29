@@ -147,7 +147,7 @@ priv fn drawn_as_told(w: [str], told: i32) -> (Lengths, str) needs { std.sys.Clo
     let (.Some((frost, lock)), .Some(bytes)) = (made, pixels_of(size)) else { return (Lengths {}, note) }
     // Who waits for the picture need not wait for the copies.
     if told >= 0 { std.os.write_raw_all(told, std.bytes.of_str(DRAWN)) catch { std.os.Errno { .. } => () } }
-    let (frost, lock) = (frost_copy(frost), lock_copy(move lock))
+    let (frost, lock) = both_copies(move frost, move lock, size)?
     put(frost, bytes)?
     put(lock, bytes + frost.len())?
     (Lengths { frost: frost.len(), lock: lock.len() }, note)
@@ -160,17 +160,19 @@ priv fn draw_one(path: str, style: Style, size: Size, moving: bool) -> Option<(M
     let map = map_picture(std.bytes.of_str(path))?
     defer unmap(move map)
     let data = map.view_of()
+    find_room(HEAD, " to read it")?
     if moving { check_frames(data)? }
     let label = label_of(data)?
     let .Some(bytes) = pixels_of(size) else {
-        find_room(room_for(data, label, 1), " for its pixels")?
+        find_rows(data, label, 1, 0)?
         let from = open_picture(data, label, style.fill, 1)?
         from.finish(data) catch { rows.Broken {} => fail broken() }
         return .None
     }
     if place_picture(style.mode, label.lie.turned(label.size), size) is .Some(p) { may_scale(Size { w: p.crop.w, h: p.crop.h }, p.size)? }
+    find_room(Drawing.room(label.size, label.lie, style, size), "")?
     let .Some(d) = Drawing.new(label.size, label.lie, style, size) else { fail corrupt("the image has no pixels") }
-    find_room(room_for(data, label, d.reach()), " for its pixels")?
+    find_rows(data, label, d.reach(), 0)?
     let from = open_picture(data, label, style.fill, d.reach())?
     // Some rows at a time: a second whole picture would cost as much time as its scaling.
     let (some, row) = (d.at_once(BAND), size.w.to_u64() * 4)
