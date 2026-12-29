@@ -56,7 +56,7 @@ import argparse, collections, concurrent.futures, glob, hashlib, json, os, re, s
 
 HERE = os.path.dirname(os.path.realpath(__file__)); TOP = os.path.dirname(HERE)
 # What tests read beside blood/: the shipped looks, the built-in bar, the design lab's cases, the site's lists, the packages' session, the looks' old names.
-BESIDE = ("looks", "resources", "lab/tests/fixtures", "site/config-keys", "packaging/deb", "nix/lib")
+BESIDE = open(HERE + "/beside.txt").read().split()
 GOOD = ("caught", "caught by time", "caught by memory", "left to")
 Plant = collections.namedtuple("Plant", "list line path old new what scene by program")
 MOST = float(os.environ.get("MOST") or 1200)  # Seconds for one command.

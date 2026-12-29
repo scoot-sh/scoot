@@ -108,3 +108,14 @@ light.of(ground)) < 4.5 + 0.05 { return true }
 ====
 light.of(ground)) < 4.5 { return true }
 >>>>
+
+<<<< scootui/draw/bake.blood  # only the darkest dots of the glow's dither are looked at
+{ 0u64..2 } else
+====
+{ 0u64..1 } else
+>>>>
+
+<<<< scootui/draw/bake.blood  # what lies under a control is taken for as dark as the dither makes it
+        if most != least { out.push(color(most)) }
+====
+>>>>

@@ -8,7 +8,7 @@ import { constant, drawn, list, native } from "./native"
 import { reactive } from "vue"
 import { GAPS } from "../src/fidelity"
 import { lockoutText, SCRIM_CAP, SCRIM_HIGH_CONTRAST } from "../src/tokens/auth"
-import { contrastRatio } from "../src/tokens/color"
+import { contrastRatio, toHex } from "../src/tokens/color"
 import { backdropAt, defaultScrim, scrimAt, scrimCss, solveScrim, worstIn, type Pixels } from "../src/scene/auth/backdrop"
 import { parksOn, routeKey, stepFrom, type KeyState } from "../src/scene/auth/chain"
 import { DEMO_LENGTH, useAuthDemo } from "../src/scene/auth/demo"
@@ -115,7 +115,24 @@ describe("the backdrop", () => {
     expect(onFill).toBeCloseTo(contrastRatio("#ffffff", "#000000"), 5)
     // A zero-sized rect still samples, and pixels outside the image clamp.
     expect(worstIn(c, { x: -50, y: 500, w: 0, h: 0 }, "#ffffff").ratio).toBeGreaterThan(1)
-    expect(backdropAt({ ...c, glow: { x: 5, y: 5, r: 4 }, accent: "#ff0000" }, 5, 5)[0]).toBeGreaterThan(128)
+    // The glow, at both ends of its dither; past its edge there is none.
+    const lit = { ...c, glow: { x: 5, y: 5, r: 4 }, accent: "#ff0000" }
+    expect(backdropAt(lit, 5, 5)).toEqual([[153, 102, 102], [154, 103, 103]])
+    expect(backdropAt(lit, 5, 9)).toEqual([[128, 128, 128]])
+  })
+
+  it("reads over every dot of the glow's dither, as the native bake does", () => {
+    // Found by night: with the darkest dots alone the native solver stopped a step early, and pixels between had 4.43:1.
+    const c = { w: 1000, h: 800, bg: "#464646", side: "center" as const, dark: true, accent: "#3aa589", glow: { x: 500, y: 256, r: 449 } }
+    let lit = 0
+    for (let v = 0; v < 256; v++) {
+      const over = { ...c, img: flat([v, v, v]) }
+      const { scrim } = solveScrim(over, defaultScrim(true), { x: 496, y: 252, w: 8, h: 8 }, "#d8d8d8")
+      if (scrim.full) continue
+      lit++
+      for (const [r, g, b] of backdropAt({ ...over, scrim }, 498, 254)) expect(contrastRatio("#d8d8d8", toHex({ r, g, b })), `grey ${v}`).toBeGreaterThanOrEqual(4.5)
+    }
+    expect(lit).toBeGreaterThan(100)
   })
 
   it("reads the picture's url from a paint style", () => {

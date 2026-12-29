@@ -34,7 +34,7 @@ cat >"$work/inside.sh" <<'E'
 set -euo pipefail
 # What was compiled stays in /kept, so that a run cut short goes on from there.
 export HOME=/kept BLOOD_CC=clang BLOOD_DB=/kept/store PATH=/opt/blood:$PATH
-mkdir /work; cp -r /src/. /work; cd /work
+mkdir /work; cp -r /src/. /work; cd /work/blood
 echo "$(uname -m), $(blood --version | head -1)"; blood pkg fetch >/tmp/fetch 2>&1 || { tail /tmp/fetch; exit 1; }
 bad=0
 for p in "$@"; do
@@ -46,7 +46,8 @@ for p in "$@"; do
 done
 exit $bad
 E
-tar -C "$root/blood" --exclude .blood --exclude '*.md' -cf "$work/src.tar" .; mkdir "$work/src"; tar -C "$work/src" -xf "$work/src.tar"
+# With what tests read beside blood/.
+tar -C "$root" --exclude .blood --exclude '*.md' -cf "$work/src.tar" -T "$root/blood/bench/beside.txt" blood; mkdir "$work/src"; tar -C "$work/src" -xf "$work/src.tar"
 # Only for the very same sources: Blood 0.0.22 took old code for new after some edits (cache-edits.py).
 same=$(cd "$work/src"; find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-12)
 kept=$store/kept-$ARCH-$same; mkdir -p "$kept"

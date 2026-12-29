@@ -9,7 +9,7 @@
 // name or a media title.
 
 import { contrastRatio } from "../../tokens/color"
-import { glowFalloff, stronger, type ScrimAlphas } from "../auth/backdrop"
+import { glowFalloff, litEnds, stronger, type ScrimAlphas } from "../auth/backdrop"
 import {
   GLOW_CENTER_PCT,
   GLOW_DARK,
@@ -446,13 +446,9 @@ export function litBy(samples: Sample[], glow: { x: number; y: number; r: number
 
 /** The worst ratio over `samples` for `ink` under the scrim profile `stops` and, with `accent`, the glow (Infinity with no samples). */
 export function worstRatio(scrim: string, fg: string, stops: { at: number; a: number }[], ink: Ink, samples: Sample[], accent?: string): number {
-  const fill = hexRgb(scrim)
-  const light = accent ? hexRgb(accent) : null
   const f = hexRgb(fg)
   let worst = Infinity
-  for (const s of samples) {
-    const scrimmed = overRgb(fill, alphaAt(stops, s.x), s.rgb)
-    const under = light && s.lit ? overRgb(light, s.lit, scrimmed) : scrimmed
+  for (const under of grounds(scrim, stops, samples, accent)) {
     const inkRgb = ink.alpha >= 1 ? f : overRgb(f, ink.alpha, under)
     worst = Math.min(worst, contrastRatio(rgbHex(inkRgb), rgbHex(under)))
   }
@@ -467,13 +463,13 @@ export const messageRows = (lay: LockLayout, rows: number): Rect | null =>
 export const hintFails = (fg: string, alpha: number, under: [number, number, number][]): boolean =>
   under.some((u) => contrastRatio(rgbHex(overRgb(hexRgb(fg), alpha, u)), rgbHex(u)) < 4.55)
 
-/** The pictures' pixels as they are under the login screen's corner: under the scrim and, with `accent`, the glow. */
+/** The picture's pixels as they are under words and controls: under the scrim and, with `accent`, the glow, at both ends of its dither. */
 export function grounds(scrim: string, stops: { at: number; a: number }[], samples: Sample[], accent?: string): [number, number, number][] {
   const fill = hexRgb(scrim)
   const light = accent ? hexRgb(accent) : null
-  return samples.map((s) => {
+  return samples.flatMap((s) => {
     const scrimmed = overRgb(fill, alphaAt(stops, s.x), s.rgb)
-    return light && s.lit ? overRgb(light, s.lit, scrimmed) : scrimmed
+    return light && s.lit ? litEnds(light, s.lit, scrimmed) : [scrimmed]
   })
 }
 

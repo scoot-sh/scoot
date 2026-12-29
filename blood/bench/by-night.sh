@@ -21,7 +21,7 @@ trap 'rm -rf "$room"' EXIT
 mkdir "$room/blood"
 # Not the store of who works here.
 tar cf - --exclude=.blood . | tar xf - -C "$room/blood"
-ln -s "$PWD/../looks" "$room/looks"
+while read -r beside; do mkdir -p "$(dirname "$room/$beside")"; ln -s "$PWD/../$beside" "$room/$beside"; done < bench/beside.txt
 export BLOOD_DB=$room/store BLOOD_TEST_TIMEOUT_MS=${BLOOD_TEST_TIMEOUT_MS:-1800000}
 cd "$room/blood"
 # scoot-prove's own tests are about how many there are.

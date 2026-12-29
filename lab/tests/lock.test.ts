@@ -388,7 +388,12 @@ describe("lock scrim", () => {
     // What a place stands on: the scrim there, and the glow where it reaches.
     const stops = scrimStops("left", 1, 0)
     expect(grounds("#102030", stops, [at(0.1, white!), at(0.9, white!)])).toEqual([[16, 32, 48], [255, 255, 255]])
-    expect(grounds("#000000", stops, [{ ...at(0.1, white!), lit: 0.5 }], "#ffffff")[0]![0]).toBe(128)
+    expect(grounds("#000000", stops, [{ ...at(0.1, white!), lit: 0.5 }], "#ffffff")).toEqual([[127, 127, 127], [128, 128, 128]])
+    // Of the two ends of the glow's dither the worse one counts.
+    const lit = [{ ...at(0.1, black!), lit: 0.5 }]
+    const [darker, lighter] = grounds("#000000", stops, lit, "#ffffff").map((u) => contrastRatio("#ffffff", rgbHex(u)))
+    expect(lighter).toBeLessThan(darker!)
+    expect(worstRatio("#000000", "#ffffff", stops, { alpha: 1, ratio: 4.5 }, lit, "#ffffff")).toBe(lighter)
   })
 
   it("draws a hint in full only where it would not read paler, and counts every row of a message", () => {

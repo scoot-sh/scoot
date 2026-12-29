@@ -10,7 +10,7 @@
 // once at that bake. Here the showcase samples the wallpaper the page drew.
 
 import { contrastRatio, parseHex, toHex } from "../../tokens/color"
-import { GLOW_DARK, GLOW_LIGHT, GLOW_STOPS as STOPS_PERMILLE, SCRIM_CAP, SCRIM_DARK, SCRIM_HIGH_CONTRAST, SCRIM_HOLD_PERMILLE, SCRIM_LIGHT, SCRIM_REACH_PERMILLE, SCRIM_STEP } from "../../tokens/auth"
+import { GLOW_DARK, GLOW_DITHER, GLOW_LIGHT, GLOW_STOPS as STOPS_PERMILLE, SCRIM_CAP, SCRIM_DARK, SCRIM_HIGH_CONTRAST, SCRIM_HOLD_PERMILLE, SCRIM_LIGHT, SCRIM_REACH_PERMILLE, SCRIM_STEP } from "../../tokens/auth"
 
 export type Side = "left" | "right" | "center"
 
@@ -100,13 +100,21 @@ export function glowCss(accent: string, glow: Glow, dark: boolean): string {
 function over(top: [number, number, number], alpha: number, under: [number, number, number]): [number, number, number] {
   return [top[0] * alpha + under[0] * (1 - alpha), top[1] * alpha + under[1] * (1 - alpha), top[2] * alpha + under[2] * (1 - alpha)]
 }
+
+/** `accent` at the glow's alpha `a` over `under`, at both ends of its dither (blood/scootui/draw/bake.blood's `lift`): the pixels around lie between. */
+export function litEnds(accent: [number, number, number], a: number, under: [number, number, number]): [number, number, number][] {
+  if (a <= 0) return [under]
+  const lit = over(accent, a, under)
+  return [GLOW_DITHER.least, GLOW_DITHER.most].map((dot) => lit.map((v) => Math.max(0, Math.min(255, Math.round(v + dot)))) as [number, number, number])
+}
+
 const rgb = (hex: string): [number, number, number] => {
   const p = parseHex(hex)
   return [p.r, p.g, p.b]
 }
 const hexOf = (c: [number, number, number]) => toHex({ r: Math.round(c[0]), g: Math.round(c[1]), b: Math.round(c[2]) })
 
-/** What the backdrop shows at pixel (`px`, `py`) of `img` (scaled to an output `w` wide): the wallpaper, the scrim, the glow. */
+/** A backdrop to judge texts on: {@link backdropAt} says what it shows at pixel (`px`, `py`) of `img` (scaled to an output `w` wide): the wallpaper, the scrim, and the glow at both ends of its dither. */
 export interface Composite {
   img: Pixels
   /** Output size the image stands for. */
@@ -121,7 +129,7 @@ export interface Composite {
   dark: boolean
 }
 
-export function backdropAt(c: Composite, ox: number, oy: number): [number, number, number] {
+export function backdropAt(c: Composite, ox: number, oy: number): [number, number, number][] {
   const { img } = c
   const ix = Math.max(0, Math.min(img.width - 1, Math.floor((ox / c.w) * img.width)))
   const iy = Math.max(0, Math.min(img.height - 1, Math.floor((oy / c.h) * img.height)))
@@ -130,9 +138,9 @@ export function backdropAt(c: Composite, ox: number, oy: number): [number, numbe
   px = over(rgb(c.bg), scrimAt(ox / c.w, c.side, c.scrim, c.highContrast), px)
   if (c.glow && c.accent && !c.highContrast) {
     const d = Math.hypot(ox - c.glow.x, oy - c.glow.y)
-    if (d < c.glow.r) px = over(rgb(c.accent), glowAlpha(c.dark) * glowFalloff(d / c.glow.r), px)
+    return litEnds(rgb(c.accent), glowAlpha(c.dark) * glowFalloff(d / c.glow.r), px)
   }
-  return px
+  return [px]
 }
 
 /** A rect in output px. */
@@ -157,13 +165,14 @@ export function worstIn(c: Composite, rect: Rect, ink: string, inkAlpha = 1, fil
     for (let i = 0; i < cols; i++) {
       const ox = rect.x + ((i + 0.5) * rect.w) / cols
       const oy = rect.y + ((j + 0.5) * rect.h) / rows
-      let under = backdropAt(c, ox, oy)
-      if (fill) under = over(rgb(fill.color), fill.alpha, under)
-      const text = inkAlpha >= 1 ? rgb(ink) : over(rgb(ink), inkAlpha, under)
-      const ratio = contrastRatio(hexOf(text), hexOf(under))
-      if (ratio < worst) {
-        worst = ratio
-        at = hexOf(under)
+      for (let under of backdropAt(c, ox, oy)) {
+        if (fill) under = over(rgb(fill.color), fill.alpha, under)
+        const text = inkAlpha >= 1 ? rgb(ink) : over(rgb(ink), inkAlpha, under)
+        const ratio = contrastRatio(hexOf(text), hexOf(under))
+        if (ratio < worst) {
+          worst = ratio
+          at = hexOf(under)
+        }
       }
     }
   return { ratio: worst === Infinity ? 21 : worst, at }

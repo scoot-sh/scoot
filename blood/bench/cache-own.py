@@ -13,7 +13,7 @@ a.add_argument("--seed", type=int, default=1); a.add_argument("--seconds", type=
 here = os.path.dirname(os.path.dirname(os.path.realpath(__file__))); top = os.path.realpath(a.dir) + "/blood"
 pkgs = os.environ.get("BLOOD_PKG_CACHE") or (os.environ.get("BLOOD_CACHE_DIR") or os.path.expanduser("~/.cache/blood")) + "/v1/pkgs"
 if not os.path.exists(top):
-    shutil.copytree(here, top, ignore=shutil.ignore_patterns(".blood")); [shutil.copytree(f"{here}/../{d}", f"{a.dir}/{d}") for d in ("looks", "resources", "lab/tests/fixtures", "site/config-keys", "packaging/deb", "nix/lib")]
+    shutil.copytree(here, top, ignore=shutil.ignore_patterns(".blood")); [shutil.copytree(f"{here}/../{d}", f"{a.dir}/{d}") for d in open(here + "/bench/beside.txt").read().split()]
 program = a.what.endswith(".main"); folder = a.what.split(".")[0].replace("_", "-") if program else a.what
 draw = random.Random(a.seed); began = time.time()
 ONE = r"[\w.]+(?:\(\))?"
