@@ -277,6 +277,48 @@ test "a viewport sets the size and must fit the buffer" {
     assert e.verdict() == (v, 2)
 }
 
+test "a viewport is to blame for the source it asked for, and not for that of one before it" {
+    // Kept; gone; gone, and another in its place; and that one then asks for the same.
+    for (goes, comes, asks) in [(false, false, false), (true, false, false), (true, true, false), (true, true, true)] {
+        let e = up()
+        let (s, _) = e.child()
+        let v = e.g.fresh()
+        scoot.ask.wp_viewporter_get_viewport(mut e.g.out, VIEWPORTS, v, s)
+        scoot.ask.wp_viewport_set_source(mut e.g.out, v, 60 * 256, 60 * 256, 20 * 256, 20 * 256)
+        scoot.ask.wl_surface_attach(mut e.g.out, s, BIG, 0, 0)
+        scoot.ask.wl_surface_commit(mut e.g.out, s)
+        // Held until the parent's commit, and only then the source is outside.
+        scoot.ask.wl_surface_attach(mut e.g.out, s, SMALL, 0, 0)
+        scoot.ask.wl_surface_commit(mut e.g.out, s)
+        if goes { scoot.ask.wp_viewport_destroy(mut e.g.out, v) }
+        assert e.go() == ""
+        let last = v
+        if comes {
+            last = e.g.fresh()
+            scoot.ask.wp_viewporter_get_viewport(mut e.g.out, VIEWPORTS, last, s)
+        }
+        if asks {
+            scoot.ask.wp_viewport_set_source(mut e.g.out, last, 60 * 256, 60 * 256, 20 * 256, 20 * 256)
+            scoot.ask.wl_surface_commit(mut e.g.out, s)
+        }
+        scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+        if !goes || asks { assert e.verdict() == (last, scoot.wp_viewport.ERROR_OUT_OF_BUFFER); continue }
+        assert e.go() == ""
+        // Nothing of the small buffer is where the source was, so nothing of it is drawn.
+        let at = slot_of(e.w, e.g, s)
+        let pieces: Vec<Piece> = []
+        e.w.scene(0, mut pieces)
+        assert !pieces.any({ p => p.spot.is_some() && p.spot.surface == at })
+        // With its next commit the source is gone too.
+        scoot.ask.wl_surface_commit(mut e.g.out, s)
+        scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+        assert e.go() == "" && e.w.clients[0].surfaces[at].crop is .None
+        pieces.clear()
+        e.w.scene(0, mut pieces)
+        assert pieces.any({ p => p.spot.is_some() && p.spot.surface == at && p.from == Rect.sized(0, 0, p.width, p.height) })
+    }
+}
+
 test "a viewport's source is unset by four times -1 only, and must be whole in both directions to set the size" {
     for (x, y, w, h, code) in [(0i32, 0i32, 2560i32 + 128, 2560i32, 1u32), (0, 0, 2560, 2560 + 1, 1), (-256, 0, 2560, 2560, 0), (0, -256, -256, -256, 0), (-256, -256, 2560, -256, 0)] {
         let e = up()

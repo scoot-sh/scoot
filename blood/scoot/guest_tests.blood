@@ -4,6 +4,8 @@ namespace scoot.world
 
 pub struct Guest {
     c: u32
+    /// Why it was shown out, once it heard that.
+    why: str = ""
     /// What each id is to the client: its own ids, then the server's.
     own: Vec<scoot.wire.Object> = [scoot.wire.Object {}, scoot.wire.Object { kind: .WlDisplay }]
     /// Destroyed, and not given back yet.
@@ -211,6 +213,23 @@ pub fn Guest.say(mut g: Guest, mut w: World) {
     g.send(mut w, mut none)
 }
 
+/// Why it was shown out: `body` is what it was told then.
+priv fn Guest.reason(g: Guest, body: [u8]) -> str { "${g.kind(word(body, 0))} ${word(body, 0)}, code ${word(body, 4)}, ${std.text.from_utf8_lossy(body[12..11 + word(body, 8).to_u64()])}" }
+
+/// The same, whether it has heard it yet or not.
+fn last_word(w: World, g: Guest) -> str {
+    let out = w.clients[g.c].out.bytes.view_of()
+    let at: u64 = 0
+    while at + 20 <= out.len() {
+        let size = (word(out, at + 4) >> 16).to_u64()
+        if word(out, at) == 1 && word(out, at + 4) & 0xffff == 0 {
+            return g.reason(out[at + 8..at + size])
+        }
+        at += std.num.max(size, 8)
+    }
+    g.why.clone()
+}
+
 /// Reads all the server said to it; the first thing wrong, or nothing.
 pub fn Guest.hear(mut g: Guest, mut w: World) -> str {
     // Only what was said: that it had its error stays known, as with a socket.
@@ -239,7 +258,7 @@ pub fn Guest.hear(mut g: Guest, mut w: World) -> str {
         if g.kind(object) is .WlDataSource && head & 0xffff == 1 || g.kind(object) is .ZwpPrimarySelectionSourceV1 | .ZwlrDataControlSourceV1 | .ExtDataControlSourceV1 && head & 0xffff == 0 { sends += 1 }
         let why = g.take(object, head & 0xffff, body)
         if !why.is_empty() { return "${why} (${g.kind(object)} ${object}, event ${head & 0xffff})" }
-        if g.kind(object) is .WlDisplay && head & 0xffff == 0 { return if w.clients[g.c].failed && at + size == all.bytes.len() { "" } else { "an error, and then more" } }
+        if g.kind(object) is .WlDisplay && head & 0xffff == 0 { g.why = g.reason(body); return if w.clients[g.c].failed && at + size == all.bytes.len() { "" } else { "an error, and then more" } }
         at += size
     }
     if maps + sends != all.passed.len() || sends != given { return "an event without its descriptor" }
