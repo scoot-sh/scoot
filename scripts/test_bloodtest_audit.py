@@ -5,6 +5,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -24,6 +25,11 @@ FAILED = ("  fail cases=1: blood failure: assert failed in scootlaunch:scootlaun
           "(scootlaunch/looks/gallery_storm_tests.blood:433)\n" + BAD + "\nui failed with 1; what it said is kept in /tmp/x/ui\n")
 FAILED_LATER = ("  fail cases=1: scootgreet: power: no system bus\nblood failure: assert failed in greet:greet.the login screen "
                 "(scoot-greet/screen_tests.blood:901)\n" + BAD + "\n")
+# As run 52226999560 said it.
+TIMED_OUT = ("query-v2 test scope=reaching\ngreet.the login screen shows no clock until the zone is heard, and UTC's if that takes long (depth 0, Direct) native\n"
+             "  timeout cases=1: case timed out after 120000 ms\nscootgreet: power: no system bus (no one listens there); waiting for one\n"
+             "  rerun: blood test 'greet.the login screen shows no clock until the zone is heard, and UTC'\\''s if that takes long' --engine native\n"
+             + BAD + "\nui failed with 1; what it said is kept in /tmp/x/ui\n")
 GROUPS = {"bar": {"scootbar"}, "ui": {"scootui", "scootlaunch", "scoot-greet"}, "scoot-1": {"scoot"}}
 ALL = {"blood test blood/scootbar": "blood/scootbar", "blood test blood/scootui": "blood/scootui", "blood test blood/scootlaunch": "blood/scootlaunch",
        "blood test blood/scoot-greet": "blood/scoot-greet", "blood test blood/scoot (1 of 2)": "blood/scoot", "blood test blood/scoot (2 of 2)": "blood/scoot"}
@@ -38,7 +44,7 @@ class Judged(unittest.TestCase):
         self.assertEqual(self.judge(f"bar, 8 s: {OK}\nui, 9 s: {OK}\n", *ALL), ({}, [], []))
 
     def test_who_failed_is_read_from_the_file_that_the_failure_names(self):
-        for log, package in ((FAILED, "scootlaunch"), (FAILED_LATER, "scoot-greet")):
+        for log, package in ((FAILED, "scootlaunch"), (FAILED_LATER, "scoot-greet"), (TIMED_OUT, "scoot-greet")):
             log = f"bar, 8 s: {OK}\n{log}ui, 9 s: {BAD}\n"
             with self.subTest(package):
                 self.assertEqual(self.judge(log), ({"ui": {package}}, [], []))
@@ -81,6 +87,10 @@ class Commands(unittest.TestCase):
         self.assertEqual(set(one) & set(two), set())
         whole = subprocess.run([str(SCRIPT.with_name("blood-test")), "--list"], capture_output=True, text=True, check=True).stdout
         self.assertEqual({**one, **two}, dict(line.split(": ") for line in whole.splitlines()))
+        # Each group that it starts is one that it lists.
+        text = SCRIPT.with_name("blood-test").read_text()
+        listed = [line.split()[0] for line in text.split("done <<E\n")[1].split("\nE\n")[0].splitlines()]
+        self.assertEqual(listed, re.findall(r"(?m)^ *run ([a-z][\w-]*) ", text))
 
     def test_from_the_question_to_the_report(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -80,13 +80,15 @@ jobs:
   # from the sources what the lab, the flake check, the programs' tests and
   # their packages take from outside, and fails on a job this block skips.
   #
-  #   blood/                 -> blood: the programs, checked and tested on both
-  #                             processors. What their packages are made of, and
-  #                             in the merge queue all of it: blood-ship too (the
-  #                             packages, their login VM, deb, rpm and arch), and
+  #   blood/                 -> blood: the programs, checked and tested on arm64,
+  #                             and but for a pull request on x86-64 too. What
+  #                             their packages are made of, and in the merge
+  #                             queue all of it: blood-ship too (the packages,
+  #                             the VMs of the login and the lock screen), and
   #                             there what runs the programs as others do: the
-  #                             NixOS modules' checks and the VMs of the login
-  #                             and lock screens
+  #                             NixOS modules' checks and the greeter's VMs
+  #   packaging/, and what builds and tries the deb, rpm and Arch packages
+  #                          -> blood-distro; else they are for blood-nightly.yml
   #   lab/, and what it reads -> lab, and the docs site, which serves its bundle
   #   looks/, addons/, docs/examples/ -> what draws, renders or lists them
   #   site/                  -> docs-site
