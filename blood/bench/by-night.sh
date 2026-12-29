@@ -21,8 +21,10 @@ trap 'rm -rf "$room"' EXIT
 mkdir "$room/blood"
 # Not the store of who works here.
 tar cf - --exclude=.blood . | tar xf - -C "$room/blood"
-ln -s "$PWD/../looks" "$room/looks"
-export BLOOD_DB=$room/store BLOOD_TEST_TIMEOUT_MS=${BLOOD_TEST_TIMEOUT_MS:-1800000}
+# Tests read what stands beside blood/ too: the looks, the lab's cases, the site's keys. None
+# of it begins with a dot, as this script's own files do, the store above all.
+for beside in "$PWD"/../*; do [ "${beside##*/}" = blood ] || ln -s "$beside" "$room/"; done
+export BLOOD_DB=$room/.store BLOOD_TEST_TIMEOUT_MS=${BLOOD_TEST_TIMEOUT_MS:-1800000}
 cd "$room/blood"
 # scoot-prove's own tests are about how many there are.
 find . -name '*_tests.blood' ! -path './scoot-prove/*' -print0 | TIMES=$times SEED=$seed xargs -0 perl -0pi -e '
@@ -36,11 +38,11 @@ fi
 bad=0
 # One after the other: more than one at a time takes no less, and one that fails is easier to see.
 for package; do
-    blood test "$package" --timeout 1800 2>&1 | tee "$room/said" && grep -q 'passed=[1-9]' "$room/said" && continue
+    blood test "$package" --timeout 1800 2>&1 | tee "$room/.said" && grep -q 'passed=[1-9]' "$room/.said" && continue
     bad=1
     # Said again at the end, where it is looked for: which failed, and why any was refused.
     { echo "$package did not pass. Again: blood/bench/by-night.sh $times $seed $package"
-      grep -E -B1 -A4 '^ *(fail|refused) ' "$room/said" || tail -n 5 "$room/said"; } >> "$room/bad"
+      grep -E -B1 -A4 '^ *(fail|refused) ' "$room/.said" || tail -n 5 "$room/.said"; } >> "$room/.bad"
 done
-[ $bad = 0 ] || { echo; cat "$room/bad"; } >&2
+[ $bad = 0 ] || { echo; cat "$room/.bad"; } >&2
 exit $bad
