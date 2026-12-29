@@ -34,6 +34,37 @@ test "the next hour is the first moment another one holds, also when clocks chan
     }) == ""
 }
 
+/// A clock that says these times one after the other, in seconds, and then the last one.
+priv layer std.sys.Clock.Stepped(times: std.sync.Shared<std.sync.Mutex<Vec<i64>>>): std.sys.Clock {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { std.sync.Shared.with_mutex<Vec<i64>, std.time.Timestamp>(times, { mut all => std.time.Timestamp { ns: (if all.len() > 1 { all.remove(0) ?? 0 } else { all[0] }) * 1_000_000_000 } }) }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+    fn sleep(_d: std.time.Duration) {}
+}
+
+test "a clock that is set while the hour is read is read again" {
+    provide { std.sys.Host, scootkit.sys.Sys, std.os.Libc } {
+        let day: i64 = 19000 * 86400
+        let cases: [(Vec<i64>, Hour); 6] = [
+            ([30000], .Day), ([28799, 28800], .Day), ([64900, 30000], .Day), ([30000, 70000], .Dusk)
+            // Set twice, and one that is never still, which is not waited for.
+            ([64900, 30000, 22000], .Dawn), ([80000 - n.to_i64() * 8000 for n in 0u64..9], .Day)
+        ]
+        for (times, hour) in cases {
+            let timer = std.os.into_raw(scootkit.sys.timer()?)
+            defer std.os.close_quiet(std.os.from_raw(timer))
+            let all = std.sync.Shared.new_mutex<Vec<i64>>(times.map({ at => day + at }))
+            defer std.sync.Shared.release_mutex(move all)
+            let (is, wrong) = provide { std.sys.Clock.Stepped(all) } { watch_hour(timer, USUAL, { _ => 0 }) }
+            assert is == hour && wrong is .None
+        }
+        let all = std.sync.Shared.new_mutex<Vec<i64>>([day + 30000])
+        defer std.sync.Shared.release_mutex(move all)
+        let (is, wrong) = provide { std.sys.Clock.Stepped(all) } { watch_hour(-1, USUAL, { _ => 0 }) }
+        assert is == .Day && wrong == .Some(std.os.EBADF)
+    }
+}
+
 test "a time that is skipped comes when the clock jumps, one that comes twice comes first" {
     // At AHEAD the clock goes from 02:00 to 03:00, at BACK from 03:00 to 02:00.
     assert first_at(20000, 150, { x => abroad(x) }) == AHEAD

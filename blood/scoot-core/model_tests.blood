@@ -2,7 +2,7 @@
 namespace scoot_core
 
 /// The steps there are, as scripts write them.
-priv struct Desk { steps: Vec<Vec<u64>>, unplugs: u64 = 0 }
+priv struct Desk { steps: Vec<Vec<u64>>, unplugs: u64 = 0, start: Vec<Vec<u64>> = [] }
 
 /// States are the same when all they print is.
 priv struct Known { e: Session, print: Vec<u8> }
@@ -17,6 +17,8 @@ priv fn known(move e: Session) -> Known {
     let b = std.bytes.Bytes.new()
     let (a, s) = (Arrangement {}, Scratch {})
     say_world(mut b, e.world, mut a, mut s)
+    // Of two that are gone it matters which is which.
+    if e.gone.len() > 1 { for r in e.gone { say_said(mut b, .Evicted(.Some(r.clone()))) } }
     Known { e: move e, print: b.into_vec() }
 }
 
@@ -25,7 +27,7 @@ impl verify.Model<Known, u64> for Desk {
         let e = new_session()
         let _ = take_step(mut e, [0u64, 0, 10, 0, 2, 0.5f64.to_bits(), 1.0f64.to_bits()])
         let _ = take_step(mut e, [1u64, 1, 0, 0, 1000, 600])
-        if m.unplugs > 0 { let _ = take_step(mut e, [1u64, 2, 1000, 0, 800, 600]) }
+        for s in m.start { let _ = take_step(mut e, s) }
         out.push(known(move e))
     }
 
@@ -62,12 +64,21 @@ priv fn walked(m: Desk) -> str {
 /// Opens window `n`, a dialog of `parent`.
 priv fn opens(n: u64, parent: u64) -> Vec<u64> { [5u64, n, 0, 0, 1, 0, 0, 0, 0, 0, parent, parent] }
 
+/// Plugs in output `n`.
+priv fn plugs(n: u64) -> Vec<u64> { [1u64, n, (n - 1) * 1000, 0, 800, 600] }
+
 test "a window and its dialog, in every order of opening, covering, floating and closing" {
     let steps: Vec<Vec<u64>> = [opens(1, 0), opens(2, 1), [7u64, 1], [7u64, 2], [8u64, 2, 300, 200, 300, 200], [40u64], [42u64], [44u64], [46u64]]
     assert walked(Desk { steps }) == "3727 states"
 }
 
 test "a monitor unplugged and put back, whatever its windows did meanwhile" {
-    let steps: Vec<Vec<u64>> = [opens(1, 0), opens(2, 0), [7u64, 1], [34u64, 1], [34u64, 2], [44u64], [40u64], [13u64, 2], [1u64, 2, 1000, 0, 800, 600], [14u64, 0, 2]]
-    assert walked(Desk { steps, unplugs: 1 }) == "2358 states"
+    let steps: Vec<Vec<u64>> = [opens(1, 0), opens(2, 0), [7u64, 1], [34u64, 1], [34u64, 2], [44u64], [40u64], [13u64, 2], plugs(2), [14u64, 0, 2]]
+    assert walked(Desk { steps, unplugs: 1, start: [plugs(2)] }) == "2352 states"
+}
+
+test "two monitors unplugged one after the other and put back in any order, whatever their windows did meanwhile" {
+    let steps: Vec<Vec<u64>> = [[7u64, 1], [34u64, 1], [34u64, 2], [34u64, 3], [13u64, 2], [13u64, 3]]
+    for id in [2u64, 3] { steps.push(plugs(id)); for k in [0u64, 1] { steps.push([14u64, k, id]) } }
+    assert walked(Desk { steps, unplugs: 2, start: [plugs(2), plugs(3), opens(1, 0), [34u64, 2], opens(2, 0), [34u64, 3]] }) == "2550 states"
 }

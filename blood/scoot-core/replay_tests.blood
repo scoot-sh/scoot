@@ -18,7 +18,8 @@ priv fn recorded() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malf
 
 /// fixtures/scripts.txt: every world the Rust crate's own tests build, by test,
 /// then 96 random ones and one by hand; each with a digest of the state the Rust crate printed
-/// after every step. What those tests assert of a world so holds here too.
+/// after every step. What those tests assert of a world so holds here too. Played as the Rust crate
+/// does it: with an adopter that is unplugged too, ours gives more back (`invariants_tests`).
 test "every recorded script leaves the state the Rust crate left" {
     provide { std.sys.Host } {
         let text = recorded()?
@@ -30,7 +31,7 @@ test "every recorded script leaves the state the Rust crate left" {
             let title: str = part[0..end].clone()
             let head = title.split(" ")
             let steps = part[end + 1..part.len()]
-            let (e, at, s, h): (Session, u64, Vec<u64>, u64) = (new_session(), 0, [], 0xcbf29ce484222325)
+            let (e, at, s, h): (Session, u64, Vec<u64>, u64) = (rust_session(), 0, [], 0xcbf29ce484222325)
             while read_step(steps, mut at, mut s) {
                 let b = std.bytes.Bytes.new()
                 say_said(mut b, take_step(mut e, s))

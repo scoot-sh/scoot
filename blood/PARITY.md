@@ -93,6 +93,15 @@ in both. In Rust these two alone put the pointer out of sight, where a click mee
 A second scoot on a control socket that is in use is refused; Rust's takes the socket away from the first, which
 nobody can reach from then on (seen live with two `--headless`).
 
+Monitors that go one after another each have their own windows again, whichever is back first; Rust's remembers only who
+took them in last, so the first to go comes back empty. Of 2000 random worlds in which two of three or more monitors went and came
+back in any order, 420 lost some, 2296 of 9235 windows in all; now none does. A second screen at the plug of one whose windows it had
+taken in gets that one's, and its own wait for it. `output_restored` says so: `adopter` and `adopted_start` are who has the windows
+now and where; Rust's are those of the removal, whatever happened since.
+A window with the focus keeps it and is shown when its monitor is back, also one that got the focus or was made fullscreen
+meanwhile; in Rust the monitor shows the workspace and the windows that were in front when it went. A window that was made fullscreen
+or maximized meanwhile is the one shown in its column.
+
 ## Told otherwise, on purpose
 
 `bench/compositor/twin-storm.py` plays random sessions to both compositors and compares, step by step, all that every program was
@@ -228,7 +237,7 @@ folders, so there the declared look, its claims and the wiring went unseen. Fixe
 | layout: One gap | scoot/report.blood outputs (gap); scoot-core | bench/compositor/compositor-words.pl; layout_tests "columns whose shares add up to one fill the output" |
 | outputs: Outputs (intro and table) | scoot/screens.blood take_outputs, scale_of, modes_of; outputs.blood set_scale | screens_tests "the config places outputs, scales them and gives them a size"; reload_tests "a scale from the socket lasts until the file is read again"; monitor_tests "the size asked for, else the preferred one, else the first" |
 | outputs: Moving across outputs | scoot-core world.blood | scoot-core/world_tests "going right walks the outputs by corner, left first and then top, and round again"; model_tests "a monitor unplugged and put back, whatever its windows did meanwhile" |
-| outputs: Arranging monitors | scoot/outputs.blood pack, restore; drm.blood panel_in | outputs_tests "outputs lie where the user wants them, the others to the right"; outputs_tests "an output that goes gives its windows to the next, and has them again when it is back", "another screen at the same plug gets nothing of the one before, which has it again when it is back", "a screen that does not say yet which it is gets the windows of the last one there, and another gives them back", "a screen exchanged unseen keeps what is on it, is another one from then on, and gets what it had", "screens that go at the same moment each have their windows again, in whatever order they are back"; panel_tests (what an EDID says); bench/card/seat.py other_screen |
+| outputs: Arranging monitors | scoot/outputs.blood pack, restore; drm.blood panel_in | outputs_tests "outputs lie where the user wants them, the others to the right"; outputs_tests "an output that goes gives its windows to the next, and has them again when it is back", "another screen at the same plug gets nothing of the one before, which has it again when it is back", "a screen that does not say yet which it is gets the windows of the last one there, and another gives them back", "a screen exchanged unseen keeps what is on it, is another one from then on, and gets what it had", "screens that go at the same moment each have their windows again, in whatever order they are back", "screens that go one after another each have their windows again, in whatever order they are back", "the only two screens go one after the other, and each has its windows again whichever is back first"; scoot-core/model_tests "two monitors unplugged one after the other and put back in any order, whatever their windows did meanwhile"; panel_tests (what an EDID says); bench/card/seat.py other_screen |
 | remote-desktop: whole page (no sections) | scoot/remote.blood, far.blood, grip.blood | remote_tests "a binding pressed from afar is done once and never goes on"; remote_tests "a lock is not shut on a key, and none gets behind it"; far_tests "nobody finds them where they are not offered"; far_tests "behind a lock nothing is done but to take a keymap and to leave"; bench/compositor/far-tools.sh |
 | troubleshooting: No picture | scoot/tty.blood Tty.open; seatd.blood; report.blood outputs | bench/card/seat.py (nobody_there, seat_taken); refusal_tests "a seat that gives nothing is blamed itself, and no other card is advised" |
 | troubleshooting: Keys | scoot/bind.blood; hands.blood | bind_tests "two names for one key bind nothing, and say so"; hands_tests "a client sees neither end of a bound key, and both ends of any other" |

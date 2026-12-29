@@ -70,6 +70,8 @@ priv struct Workspace {
     /// The first output it was ever taken in from.
     origin: Option<u64> = .None
     adoption: Option<Adoption> = .None
+    /// Those before it, oldest first: its adopters were unplugged too, and none of them is back.
+    earlier: Vec<Adoption> = []
     /// Marks what an adopter showed before it took workspaces in.
     view_mark: Option<u64> = .None
     view_x: i32 = 0
@@ -97,6 +99,8 @@ priv fn index_of(ids: Vec<WindowId>, id: WindowId) -> Option<u64> {
 priv fn step(at: u64, len: u64, forward: bool) -> u64 {
     if len == 0 { 0 } else if forward { std.num.min(at + 1, len - 1) } else { at.saturating_sub(1) }
 }
+
+priv fn carries(ws: Workspace, origin: u64) -> bool { ws.adoption is .Some(tag) && tag.origin == origin || ws.earlier.any({ tag => tag.origin == origin }) }
 
 priv fn ws_empty(ws: Workspace) -> bool { ws.columns.is_empty() && ws.floating.is_empty() }
 
@@ -276,13 +280,13 @@ priv fn splice(mut o: Output, move more: Vec<Workspace>) {
 }
 
 /// Takes in another output's workspaces, tagged with where they came from. Focus stays.
-priv fn adopt(mut o: Output, move more: Vec<Workspace>, origin: u64) {
+priv fn adopt(mut o: Output, move more: Vec<Workspace>, origin: u64, forgets: bool) {
     more.retain { ws => !ws_empty(ws) }
     let index: u64 = 0
     for ws in mut more {
         // An adopter that is unplugged itself keeps the first origin.
         if ws.origin is .None { ws.origin = .Some(origin) }
-        ws.adoption = .Some(Adoption { origin, index })
+        tag_on(mut ws, Adoption { origin, index }, forgets)
         index += 1
     }
     if o.active >= o.workspaces.len() - 1 { o.active += index }
@@ -290,11 +294,53 @@ priv fn adopt(mut o: Output, move more: Vec<Workspace>, origin: u64) {
     normalize(mut o)
 }
 
+priv fn tag_on(mut ws: Workspace, tag: Adoption, forgets: bool) {
+    if ws.adoption is .Some(old) && !forgets { ws.earlier.push(old) }
+    ws.adoption = .Some(tag)
+}
+
+/// Its tags, oldest first, which it has no more.
+priv fn take_tags(mut ws: Workspace) -> Vec<Adoption> {
+    let tags = std.mem.take(mut ws.earlier)
+    if ws.adoption is .Some(tag) { tags.push(tag) }
+    ws.adoption = .None
+    tags
+}
+
+priv fn retag(mut ws: Workspace, move tags: Vec<Adoption>) {
+    ws.origin = if tags.is_empty() { .None } else { .Some(tags[0].origin) }
+    ws.adoption = tags.try_pop()
+    ws.earlier = tags
+}
+
+/// Forgets the adoption by this tag and all after it.
+priv fn drop_tags_from(mut ws: Workspace, origin: u64) {
+    if !carries(ws, origin) { return }
+    let (tags, before): (Vec<Adoption>, Vec<Adoption>) = (take_tags(mut ws), [])
+    for tag in tags { if tag.origin == origin { break }; before.push(tag) }
+    retag(mut ws, move before)
+}
+
+/// Forgets one adoption, and not what the workspace is called after.
+priv fn drop_tag(mut ws: Workspace, origin: u64) {
+    if !carries(ws, origin) { return }
+    let tags = take_tags(mut ws)
+    tags.retain { tag => tag.origin != origin }
+    ws.adoption = tags.try_pop()
+    ws.earlier = tags
+}
+
 /// Forgets one adoption, once its output is back.
-priv fn clear_origin(mut o: Output, origin: u64) {
+priv fn clear_origin(mut o: Output, origin: u64, forgets: bool) {
     for ws in mut o.workspaces {
-        if ws.origin == Option<u64>.Some(origin) { ws.origin = .None }
-        if ws.adoption is .Some(tag) && tag.origin == origin { ws.adoption = .None }
+        if forgets {
+            if ws.origin == Option<u64>.Some(origin) { ws.origin = .None }
+            if ws.adoption is .Some(tag) && tag.origin == origin { ws.adoption = .None }
+        } else if carries(ws, origin) {
+            let tags = take_tags(mut ws)
+            tags.retain { tag => tag.origin != origin }
+            retag(mut ws, move tags)
+        }
     }
 }
 

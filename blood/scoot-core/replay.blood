@@ -129,6 +129,11 @@ priv fn say_world(mut b: std.bytes.Bytes, w: World, mut a: Arrangement, mut s: S
             } else {
                 b.push_str(" -")
             }
+            for tag in ws.earlier {
+                b.push_str(" +")
+                say(mut b, tag.origin)
+                say(mut b, tag.index)
+            }
             say_opt(mut b, ws.view_mark)
             say32(mut b, ws.view_x)
             say_flag(mut b, ws.floating_focused)
@@ -263,7 +268,7 @@ priv fn generate(seed: u64, count: u64, steps: u64) needs { std.sys.Stdio } fail
     let b = std.bytes.Bytes.new()
     for i in 0..count {
         let t = std.tape.fresh(seed + i)
-        let e = new_session()
+        let e = rust_session()
         let m = mood_of(seed + i)
         for k in 0..steps {
             let s = if k == 0 { draw_start(mut t, m) } else { draw_step(mut t, m, mut e) }
@@ -277,7 +282,7 @@ priv fn generate(seed: u64, count: u64, steps: u64) needs { std.sys.Stdio } fail
 }
 
 priv fn replay(text: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {
-    let (e, at, s, b): (Session, u64, Vec<u64>, std.bytes.Bytes) = (new_session(), 0, [], std.bytes.Bytes.new())
+    let (e, at, s, b): (Session, u64, Vec<u64>, std.bytes.Bytes) = (rust_session(), 0, [], std.bytes.Bytes.new())
     let (a, scratch) = (Arrangement {}, Scratch {})
     while read_step(text, mut at, mut s) {
         say_said(mut b, take_step(mut e, s))
@@ -298,7 +303,7 @@ priv fn time(text: [u8], rounds: u64) -> str {
     let (best, sum): (u64, u64) = (std.u64.MAX, 0)
     let (a, scratch) = (Arrangement {}, Scratch {})
     for _ in 0..rounds {
-        let e = new_session()
+        let e = rust_session()
         sum = 0
         let from = std.perf.now_ns()
         for step in steps {
