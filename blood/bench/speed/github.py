@@ -8,7 +8,8 @@
   github.py table FOLDER [PART...]     the table of all parts found there, as Markdown. Ends with 1 when a row is
                                        lost, a part has failed, or one that is named is not there
   github.py mark FOLDER VERSION RUN DATE     what a release had, for marks/VERSION.json, from the parts of its run
-  github.py marked                     the commit of the newest mark
+                                       against Rust, or against the first mark
+  github.py marked [first]             the commit of the newest mark, or of the first
 
 Both programs of a pair always run on the same machine, by turns. Before a part Blood is played against a copy of
 itself, with a fifth of the rounds: the rows that come out won or lost there say how often chance alone does it.
@@ -16,7 +17,9 @@ A row is won or lost when a two-sided sign test on its pairs says so (p < 0.05),
 
 With AGAINST=blood the other side is an older Blood, that of a mark, by the same scripts: "rust" is then the name of the
 older one, in folders and in what is kept, as the scripts tell their sides by it. Two Bloods are nearly the same, and of 300 level rows chance
-calls some lost every time. So what comes out slower is played once more, and is lost when it is slower again, both times by more than 2 %.
+calls some lost every time. So what comes out slower by more than 2 % is played once more, and judged by the pairs of both times together
+(p < 0.01, and more than 2 %). What is slower by less than that has a heading of its own, as many small steps make a large one; so the first
+mark stays an opponent: a later version gets a mark only from a run against it.
 What a mark had is told beside it and decides nothing: a figure from another day's machine proves nothing.
 OLD_SHELL is the profile of the older one's dev shell, for the build rows: each is built by its own compiler.
 ROUNDS is what the rows of a program's use get; what takes long gets a part of it. FONT and LOOKS as in speed.py."""
@@ -30,7 +33,7 @@ OLD_BLOOD = os.environ.get("AGAINST") == "blood"
 PLAYS = {
     "first": ("1", 1, ["first scoot", "first scootbar", "first scootbg", "first scootlaunch", "first scootnotify", "wallpaper", "notify"]),
     "starts": ("1", 1, ["wallpaper-start", "wallpaper-cold", "notify-start", "notify-cold", "launcher-start", "launcher-cold"]),
-    "use": ("1", 1, ["use-launcher", "use-cards", "switcher", "reload"]),
+    "use": ("1", 1, ["use-launcher", "use-cards", "switcher", "reload", "shown"]),
     "launcher": ("2", 1, ["launcher", "launcher-old", "index", "index-cold"]),
     "bar": ("2", 1, ["popups", "crowd", "waits"]),
     "pictures": ("2", 1 / 5, ["pictures 1920x1080", "pictures 3840x2160"]),
@@ -59,7 +62,9 @@ BUILDS = {
 ELSEWHERE = """Not played here, and measured on vm2 (SPEED.md): the lock, whose shipped program may meet a stand-in for PAM only there;
 the bar's networks and the pretended cards, which need kernel modules; the switcher at other scales and memory after 10 s, whose
 scripts are not in the repository; a real GPU, real DRM, and the rows of the Mac."""
-TWICE = """What came out slower was played once more. It is lost when it was slower both times by more than 2 %; else it is level, with both counts.
+TWICE = """What came out slower by more than 2 % was played once more, and is lost when the pairs of both times together say so (p < 0.01) and it is
+still more than 2 %. "Slower, by little" is what a sign test calls slower by 2 % or less: it is not red, but many small steps make a large one.
+A row needs 6 pairs to be lost: with fewer than 60 rounds the build rows, which get a tenth, are a trial and prove nothing.
 """
 SUITE = """Rust's own tests, as they ended in the suite rows. Those of its compositor that draw with a GPU fail here within 0.1 s, as a
 runner has none. That makes Rust's suite shorter, not longer, and so these rows favor Rust by it."""
@@ -110,7 +115,10 @@ class Play:
     def pairs(self, label, what, r, b):
         n = min(len(r), len(b))
         if n and any(r[:n] + b[:n]): self.rows.append({"label": label, "what": what, "rust": r[:n], "blood": b[:n]})
-    def counted(self, label, what, r, b, less, of): self.rows.append({"label": label, "what": what, "rust": [float(r)], "blood": [float(b)], "less": int(less), "of": int(of)})
+    def kept(self, name, label, what=lambda case: case):
+        """The rounds that a script kept: {case: {"rust": [...], "blood": [...]}}."""
+        f = "%s/%s.rows" % (self.out, name)
+        for case, v in json.load(open(f)).items() if os.path.exists(f) else (): self.pairs(label, what(case), v["rust"], v["blood"])
     def play(self, word):
         began, had = time.time(), len(self.rows); key, _, more = word.partition(" ")
         own = getattr(self, "play_" + key.replace("-", "_"), None)
@@ -127,17 +135,14 @@ class Play:
         if self.run("first-" + name, "unshare", "-rm", PY, BENCH + "/package/order-cost.py", self.r, self.r, self.b, self.n, name + ", first", SAVE=save) is None: return
         for (scene, what), v in json.load(open(save)): self.pairs("From the start, by the clock", "%s: %s" % (name, what), v["old"], v["new"])
     def play_reload(self):
-        for l in (self.run("reload", PY, "compositor/reload.py", self.n, "rust=%s/scoot" % self.r, "blood=%s/scoot" % self.b) or "").splitlines():
-            if not l.startswith(" "): case = l.strip().rstrip(":"); continue
-            w = l.split()
-            if w[0] == "rust": rust = w[1]
-            m = re.search(r"in (\d+) of (\d+)", l)
-            if m: self.counted("Reload, ms by the clock", case, rust, w[1], *m.groups())
+        self.run("reload", PY, "compositor/reload.py", self.n, "rust=%s/scoot" % self.r, "blood=%s/scoot" % self.b, ROWS=self.out + "/reload.rows"); self.kept("reload", "Reload, ms by the clock")
+    def play_shown(self):
+        self.run("shown", PY, "compositor/look-shown.py", self.n, "rust=%s/scoot" % self.r, "blood=%s/scoot" % self.b, SAVE=self.out + "/shown.rows"); self.kept("shown", "A new look, headless, us")
     def play_index(self, cold={}):
         # It ends with 143 when its compositor was still there to be ended.
-        said = self.run("index" + "-cold" * bool(cold), "bash", "launch/launch-index.sh", self.n, self.r + "/scootlaunch", self.b + "/scootlaunch", fine=(0, 143), **cold) or ""
-        m, v = re.search(r"less in (\d+) of (\d+)", said), dict(re.findall(r"/(rust|blood)/scootlaunch: least \d+ median (\d+)", said))
-        if m: self.counted("Launcher with 2,000 programs", "until its first picture, us" + ", no index kept" * bool(cold), v["rust"], v["blood"], *m.groups())
+        name = "index" + "-cold" * bool(cold); f = "%s/%s.rows" % (self.out, name)
+        if self.run(name, "bash", "launch/launch-index.sh", self.n, self.r + "/scootlaunch", self.b + "/scootlaunch", fine=(0, 143), ROWS=f, **cold) is None or not os.path.exists(f): return
+        said = [l.split() for l in open(f)]; self.pairs("Launcher with 2,000 programs", "until its first picture, us" + ", no index kept" * bool(cold), *([int(us) for p, us in said if p == who + "/scootlaunch"] for who in (self.r, self.b)))
     def play_index_cold(self): self.play_index({"COLD": 1})
     def play_popups(self):
         d = self.out + "/popups"; os.makedirs(d, exist_ok=True); self.run("popups", PY, "bar/popup-kinds.py", d, self.r + "/scootbar", self.b + "/scootbar", self.r + "/scoot", limit=3600, ROUNDS=self.n)
@@ -150,11 +155,7 @@ class Play:
             for i, what in enumerate(("work for an answer, us", "an answer by the clock, us", "the slowest hundredth, us", "a window that draws, ms a second", "a question on a new connection, us")):
                 self.pairs("Compositor beside %d connections" % held, what, *([r[k][i] for r in rows if r[0] == held] for k in (2, 1)))
     def play_waits(self):
-        for l in (self.run("waits", PY, HERE + "/others-wait.py", max(2, self.n // 4), "rust=%s/scoot" % self.r, "blood=%s/scoot" % self.b) or "").splitlines():
-            if not l.startswith(" "): case = l.strip().rstrip(":"); continue
-            m, k = re.match(r"\s+(\S+)\s+mean\s+(\S+)", l), re.search(r"in (\d+) of (\d+)", l)
-            if m and m[1] == "rust": rust = m[2]
-            if m and k: self.counted("Another program waits, mean ms", case, rust, m[2], *k.groups())
+        self.run("waits", PY, HERE + "/others-wait.py", max(2, self.n // 4), "rust=%s/scoot" % self.r, "blood=%s/scoot" % self.b, ROWS=self.out + "/waits.rows"); self.kept("waits", "Another program waits, mean ms")
     def play_frost(self):
         d = self.out + "/frost"; self.run("frost", "bash", "notify/notify-frost-cost.sh", self.r + "/scootnotify", self.b + "/scootnotify", self.n, limit=3600, OUT=d, HOW="frosted", TELL=self.b + "/scootctl", BG=self.r + "/scootbg")
         try: r, b = ([[float(x) for x in l.split()] for l in open("%s/%s-frosted" % (d, who))] for who in ("rust", "blood"))
@@ -170,16 +171,14 @@ class Play:
         log, room = "%s/pictures-%s.log" % (self.out, size), tempfile.mkdtemp(prefix="blood-pictures-", dir="/tmp")
         # A GIF that large is refused by Rust.
         kinds = [k + ":noisy" for k in KINDS.split() if k != "gif" or size != "12000x9000"]
-        self.run("pictures-" + size, PY, "wallpaper/bg-kinds.py", "--rounds", self.n, "--log", log, *kinds, limit=5400, SIZE=size, SCREEN="1920x1080", RUST=self.r, BLOOD=self.b, SCOOT=self.r + "/scoot", ROOM=room); shutil.rmtree(room, ignore_errors=True)
+        self.run("pictures-" + size, PY, "wallpaper/bg-kinds.py", "--rounds", self.n, "--log", log, *kinds, limit=5400, SIZE=size, SCREEN="1920x1080", RUST=self.r, BLOOD=self.b, SCOOT=self.r + "/scoot", ROOM=room, ROWS=log + ".rows"); shutil.rmtree(room, ignore_errors=True)
         for l in open(log) if os.path.exists(log) else ():
             m = re.match(r"(\S+):noisy .*? time (\S+) (\S+) won (\d+)/(\d+) cpu \S+ \S+ mem (\S+) (\S+) exit (\S+ \S+) differs", l)
-            if not m or m[8] != "0 0": self.failed.append("a picture: " + l.strip()[:300]); continue
-            self.counted("Wallpaper of " + size, m[1] + ", ms", *m.group(2, 3, 4, 5)); self.rows.append({"label": "Wallpaper of " + size, "what": m[1] + ", memory at most, MB", "rust": [float(m[6])], "blood": [float(m[7])], "middle": True})
+            if not m or m[8] != "0 0": self.failed.append("a picture: " + l.strip()[:300])
+        for v in map(json.loads, open(log + ".rows")) if os.path.exists(log + ".rows") else ():
+            for i, what in ((0, ", ms"), (2, ", memory at most, MB")): self.pairs("Wallpaper of " + size, v["kind"].partition(":")[0] + what, [x[i] for x in v["rust"]], [x[i] for x in v["blood"]])
     def play_at_rest(self):
-        for l in (self.run("at-rest", PY, "compositor/rest-cost.py", max(2, self.n // 2), "rust=%s/scoot" % self.r, "blood=%s/scoot" % self.b) or "").splitlines():
-            m = re.match(r"(.*): rust (\d+), blood (\d+) \((\d+) of (\d+) won", l)
-            # It counts in how many the first, Rust, took less.
-            if m: self.counted("Compositor at rest", m[1], m[2], m[3], int(m[5]) - int(m[4]), m[5])
+        self.run("at-rest", PY, "compositor/rest-cost.py", max(2, self.n // 2), "rust=%s/scoot" % self.r, "blood=%s/scoot" % self.b, ROWS=self.out + "/at-rest.rows"); self.kept("at-rest", "Compositor at rest")
 
 
 def sizes(real, old_blood):
@@ -207,7 +206,7 @@ def play(name, rounds, folder, out):
     for kind, count in (("same", max(2, n // 5)), ("real", n)):
         p = got[kind] = Play("%s/%s" % (folder, kind), "%s/%s-%s" % (out, name, kind), count); print("== %s, %d rounds" % (kind, count), flush=True)
         slow = []
-        for w in words: had = len(p.rows); p.play(w); slow += [w] * any(map(slower, p.rows[had:]))
+        for w in words: had = len(p.rows); p.play(w); slow += [w] * any(map(suspect, p.rows[had:]))
     if OLD_BLOOD and slow:
         got["again"] = p = Play(folder + "/real", "%s/%s-again" % (out, name), n); print("== once more, %d rounds" % n, flush=True)
         for w in slow: p.play(w)
@@ -246,31 +245,40 @@ def build(name, rounds, rust, blood, out):
     def told(what): kind, after, *cold = what.split("-"); return {"label": "Build, s: " + STEPS[kind], "what": AFTER[after] + ", files out of memory" * bool(cold)}
     for k, v in steps("same").items(): same.append({**told(k.split(" ")[1]), "rust": v[::2][:len(v) // 2], "blood": v[1::2]})
     def rows_of(got): return [{**told(what), "rust": got["rust " + what], "blood": got["blood " + what]} for what in timed if "rust " + what in got and "blood " + what in got]
-    got = steps("real"); rows = rows_of(got); slow = [what for what in timed if OLD_BLOOD and any(map(slower, rows_of({k: v for k, v in got.items() if k.endswith(" " + what)})))]
+    got = steps("real"); rows = rows_of(got); slow = [what for what in timed if OLD_BLOOD and any(map(suspect, rows_of({k: v for k, v in got.items() if k.endswith(" " + what)})))]
     if slow: print("== once more, %d rounds" % n, flush=True); turns(slow, "again")
     if not OLD_BLOOD and "rust fast-leaf" in got and "blood programs-leaf" in got: rows.append({"label": "Not like for like, s", "what": "an edit in the bar: Rust built to try, Blood as it ships", "rust": got["rust fast-leaf"], "blood": got["blood programs-leaf"], "aside": True})
     keep(out, name, {"machine": machine.end(), "rows": rows, "same": same, "again": rows_of(steps("again")), "failed": failed, "tests": sorted(set(tests))})
 
 
-def verdict(row):
+def verdict(row, chance=.05):
     """(lost, level or won, in how many Blood took less)"""
     if row.get("middle"): r, b = row["rust"][0], row["blood"][0]; return ("won" if b < r else "lost" if b > r else "level"), "one number"
     if "of" in row: k, n = row["less"], row["of"]
     else: some = [(x, y) for x, y in zip(row["rust"], row["blood"]) if x != y]; k, n = sum(y < x for x, y in some), len(some)
     if not n: return "level", "the same"
     p = min(1, 2 * sum(math.comb(n, i) for i in range(min(k, n - k) + 1)) / 2 ** n)
-    return ("level" if p >= .05 else "won" if 2 * k > n else "lost"), "%d of %d" % (k, n)
-def slower(row):
-    """Lost, and by more than 2 %. What is one number moves by one from run to run, in whole KB or MB, of the same bytes too."""
-    r, b = statistics.median(row["rust"]), statistics.median(row["blood"])
-    return verdict(row)[0] == "lost" and b > 1.02 * r and not (row.get("middle") and b - r <= 1)
+    return ("level" if p >= chance else "won" if 2 * k > n else "lost"), "%d of %d" % (k, n)
+def much(row): return statistics.median(row["blood"]) > 1.02 * statistics.median(row["rust"])
+def suspect(row):
+    """Is it to be played once more? Lost, and by more than 2 %. Fewer than 6 pairs, as in a part that shares its row with another, are never lost: there all of them have to be slower."""
+    pairs = list(zip(row["rust"], row["blood"]))
+    return much(row) and (verdict(row)[0] == "lost" or len(pairs) < 6 and all(r < b for r, b in pairs))
 def twice(row, again):
-    """The verdict on two Bloods, by what the row was when it was played once more, if it was."""
+    """The verdict on two Bloods. One stray round decides nothing: the pairs of both times are judged together, and more strictly, as the first time chose the row."""
     v, less = verdict(row)
-    if again: less += ", then " + verdict(again)[1]
-    # A size is the same each time, and what failed the second time is red by that.
-    return ("level" if v == "lost" and not (slower(row) and (not again or slower(again))) else v), less
-def number(v): v = statistics.median(v); return "{:,.0f}".format(v) if v >= 100 else "%.3g" % v
+    if again:
+        both = {**row, "rust": row["rust"] + again["rust"], "blood": row["blood"] + again["blood"]}
+        less += ", then " + verdict(again)[1]; v = verdict(both, .01)[0]; row = both
+        if v == "won": v = "level"
+    # A size has one number, the same each time.
+    return ("little" if v == "lost" and not much(row) else v), less
+def number(v):
+    """Three digits, but no zero at the end that no round has: a script that said 0.052 did not measure 0.0520."""
+    known = max(len(repr(round(float(x), 9)).partition(".")[2]) if x != int(x) else 0 for x in v); v = statistics.median(v)
+    if v >= 100 or v == int(v): return "{:,.0f}".format(v)
+    least = "%.3g" % v; full = "%#.3g" % v
+    return full if len(full.partition(".")[2]) <= known else least
 def together(rows):
     """A row that several parts have, from different machines, with the pairs of all. What has no pairs stays as it is."""
     out = {}
@@ -282,19 +290,19 @@ def together(rows):
 def table(folder, want):
     """The Markdown, and whether all is there and nothing is lost."""
     parts = {p["part"]: p for p in (json.load(open(f)) for f in sorted(glob.glob(folder + "/**/*.json", recursive=True))) if isinstance(p, dict) and "machine" in p}
-    old = {p.get("against", "rust") for p in parts.values()} == {"blood"}; again = {(r["label"], r["what"]): r for p in parts.values() for r in p.get("again", [])}
+    old = {p.get("against", "rust") for p in parts.values()} == {"blood"}; again = {(r["label"], r["what"]): r for r in together([r for p in parts.values() for r in p.get("again", [])])}
     had = {(r["label"], r["what"]): r["blood"] for r in newest()["rows"]} if old and newest() else {}
     A, B = ("Old", "New") if old else ("Rust", "Blood"); more = " %s had |" % newest()["version"] if had else ""
     out, missing = [], [w for w in want if w not in parts]; refs = sorted({(p["refs"]["RUST_SHA"], p["refs"]["BLOOD_SHA"]) for p in parts.values()})
     rows = together([r for p in parts.values() for r in p["rows"]]); told = [(*(twice(r, again.get((r["label"], r["what"]))) if old else verdict(r)), r) for r in rows]; like = [t for t in told if not t[2].get("aside")]; same = [verdict(r)[0] for p in parts.values() for r in p["same"]]
-    count = {v: sum(t[0] == v for t in like) for v in ("lost", "level", "won")}; failed = [(k, f) for k, p in parts.items() for f in p["failed"]]
-    out.append("## %s on GitHub's machines\n\n**%d lost, %d level, %d won.** %s\n" % ("Blood and an older one" if old else "Rust and Blood", *count.values(), "; ".join("%s `%s`, %s `%s`" % (A, r[:9], B, b[:9]) for r, b in refs)))
+    count = {v: sum(t[0] == v for t in like) for v in ("lost", "level", "won")}; little = sum(t[0] == "little" for t in like); failed = [(k, f) for k, p in parts.items() for f in p["failed"]]
+    out.append("## %s on GitHub's machines\n\n**%d lost, %s%d level, %d won.** %s\n" % ("Blood and an older one" if old else "Rust and Blood", count["lost"], "%d slower by little, " % little if old else "", count["level"], count["won"], "; ".join("%s `%s`, %s `%s`" % (A, r[:9], B, b[:9]) for r, b in refs)))
     if old: out.append(TWICE)
     if had: out.append("What %s had was measured on another day, on another machine: it is to read, and decides nothing.\n" % newest()["version"])
     out.append("Blood against a copy of itself: of %d rows %d came out as lost and %d as won, by chance alone.\n" % (len(same), same.count("lost"), same.count("won")))
     for k in missing: out.append("**Not there: `%s`.** Nothing is known of its rows." % k)
     for k, f in failed: out.append("**Failed in `%s`:**\n\n```\n%s\n```\n" % (k, f.replace("```", "'''")))
-    for title, some in (("Lost", [t for t in like if t[0] == "lost"]), ("Level", [t for t in like if t[0] == "level"]), ("Won", [t for t in like if t[0] == "won"]), ("Not like for like, and not counted", [t for t in told if t[2].get("aside")])):
+    for title, some in (("Lost", [t for t in like if t[0] == "lost"]), ("Slower, by little", [t for t in like if t[0] == "little"]), ("Level", [t for t in like if t[0] == "level"]), ("Won", [t for t in like if t[0] == "won"]), ("Not like for like, and not counted", [t for t in told if t[2].get("aside")])):
         if not some: continue
         out.append("\n### %s\n\n| | | %s | %s | Less in |%s\n|---|---|---|---|---|%s" % (title, A, B, more, "---|" * bool(more))); last = None
         for v, less, r in some: out.append("| %s | %s | %s | %s | %s |" % ("" if r["label"] == last else r["label"], r["what"].replace("|", "/"), number(r["rust"]), number(r["blood"]), less) + (" %s |" % (number([had[r["label"], r["what"]]]) if (r["label"], r["what"]) in had else "") if more else "")); last = r["label"]
@@ -308,19 +316,23 @@ def table(folder, want):
 
 
 MARKS = HERE + "/marks"
-def newest():
-    """The mark of the latest version, or None."""
+def newest(pick=max):
+    """The mark of the latest version, or with min of the first, or None."""
     found = [(tuple(map(int, m[1].split("."))), f) for f in glob.glob(MARKS + "/*.json") for m in [re.match(r"(\d+(?:\.\d+)*)\.json$", os.path.basename(f))] if m]
-    return json.load(open(max(found)[1])) if found else None
+    return json.load(open(pick(found)[1])) if found else None
 def unit(row):
     m = re.search(r"\b(KB|MB|ns|us|ms)\b", row["what"]) or re.search(r", (KB|MB|ns|us|ms|mean ms|s)\b", row["label"])
     if not m: sys.exit("github.py: in what is this row? %(label)s: %(what)s" % row)
     return m[1].replace("mean ", "")
 def mark(folder, version, run, date):
-    """Every row of a run against Rust, with one row on a line. A row whose script tells only its median has no tenths."""
+    """Every row of a run, with one row on a line. A row whose script told only its median has no tenths. The first mark is of a run
+    against Rust; each later one has to be of a run against the first, so that small losses are seen where they add up."""
     parts = [p for p in (json.load(open(f)) for f in sorted(glob.glob(folder + "/**/*.json", recursive=True))) if isinstance(p, dict) and "machine" in p]
     refs = {tuple(p["refs"].values()) for p in parts}; failed = [p["part"] for p in parts if p["failed"]]
-    if len(refs) != 1 or failed or {p.get("against", "rust") for p in parts} != {"rust"}: sys.exit("github.py: no mark: %d pairs of commits, failed: %s" % (len(refs), failed))
+    if len(refs) != 1 or failed: sys.exit("github.py: no mark: %d pairs of commits, failed: %s" % (len(refs), failed))
+    against, = {p.get("against", "rust") for p in parts}; first = newest(min)
+    if against == "blood" and (not first or first["version"] == version or parts[0]["refs"]["RUST_SHA"] != first["blood_commit"]): sys.exit("github.py: no mark: it has to be of a run against the first one, old=%s" % (first and first["blood_commit"]))
+    again = {(r["label"], r["what"]): r for r in together([r for p in parts for r in p.get("again", [])])}; beside = "rust" if against == "rust" else first["version"]
     of = {}
     for p in parts:
         for r in p["rows"]: of.setdefault((r["label"], r["what"]), []).append(p["part"])
@@ -328,13 +340,13 @@ def mark(folder, version, run, date):
     if len(all) != len(of): sys.exit("github.py: no mark: two rows have one name")
     short = lambda v: float("%.4g" % v)
     for r in all:
-        v, less = verdict(r); b = r["blood"]; tenths = statistics.quantiles(b, n=10, method="inclusive") if len(b) > 1 else [None] * 9
+        v, less = verdict(r) if against == "rust" else twice(r, again.get((r["label"], r["what"]))); b = r["blood"]; tenths = statistics.quantiles(b, n=10, method="inclusive") if len(b) > 1 else [None] * 9
         # The memory of a picture is one number of the rounds that its time has.
         n = r["of"] if "of" in r else count.get((r["label"], r["what"].replace(", memory at most, MB", ", ms")), 1) if r.get("middle") else len(b)
         rows.append({"label": r["label"], "what": r["what"], "unit": unit(r), "blood": short(statistics.median(b)), "tenth": tenths[0] and short(tenths[0]), "nine_tenths": tenths[8] and short(tenths[8]), "rounds": n,
-                     "rust": short(statistics.median(r["rust"])), "verdict": "aside" if r.get("aside") else v, "less_in": less, "parts": of[r["label"], r["what"]]})
+                     beside: short(statistics.median(r["rust"])), "verdict": "aside" if r.get("aside") else v, "less_in": less, "parts": of[r["label"], r["what"]]})
     (rust, blood), = refs; lines = lambda some: ",\n".join("    " + json.dumps(x) for x in some)
-    print('{\n  "version": %s, "date": %s, "run": %s,\n  "blood_commit": "%s", "rust_commit": "%s",\n  "machines": [\n%s\n  ],\n  "rows": [\n%s\n  ]\n}' % (*map(json.dumps, (version, date, int(run))), blood, rust, lines({"part": p["part"], **p["machine"]} for p in parts), lines(rows)))
+    print('{\n  "version": %s, "date": %s, "run": %s,\n  "blood_commit": "%s", "%s_commit": "%s",\n  "machines": [\n%s\n  ],\n  "rows": [\n%s\n  ]\n}' % (*map(json.dumps, (version, date, int(run))), blood, beside, rust, lines({"part": p["part"], **p["machine"]} for p in parts), lines(rows)))
 
 
 if __name__ == "__main__":
@@ -346,6 +358,6 @@ if __name__ == "__main__":
     elif do == "play" and len(words) == 4 and words[0] in PLAYS: play(*words)
     elif do == "build" and len(words) == 5 and words[0] in BUILDS: build(*words)
     elif do == "mark" and len(words) == 4: mark(*words)
-    elif do == "marked" and newest(): print(newest()["blood_commit"])
+    elif do == "marked" and words in ([], ["first"]) and newest(): print(newest(min if words else max)["blood_commit"])
     elif do == "table" and words: said, fine = table(words[0], words[1:]); print(said); sys.exit(not fine)
     else: sys.exit(__doc__)

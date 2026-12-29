@@ -12,12 +12,22 @@ Both of commit `28613d150`, on GitHub's machines (run 52411360013, 2026-12-28): 
 | Reload, ms by the clock | a look | 0.052 | 0.091 | 1 of 60 |
 
 - **A reload with another look.** The answer goes out before the new look is drawn, but the kernel wakes the asker on the compositor's core, where it waits while Blood draws.
-  Rust sleeps until its next tick first. So Rust answers sooner and shows the new look later: **until it is on the screen Rust takes 12.4 ms and Blood 1.4**, Blood sooner in 59 of 60 rounds
-  (on our own machine, headless at 1280x720, while others worked on the Mac below it).
-  The row also moves by itself: Blood against its own copy had 0.067 and 0.095 ms, less in 2 of 12. On our own machine it is level, 0.241 and 0.219, 34 of 60.
+  Rust sleeps until its next tick first, up to 16.7 ms. So Rust answers sooner and draws the new look later. On our own machine, headless, 60 rounds, ms by the clock (`compositor/look-shown.py`):
+
+  | | Rust | Blood | Less in |
+  |---|---|---|---|
+  | until the answer | 0.212 | 0.194 | 35 of 60, level |
+  | until the new look is drawn and a client that films has it | 9.39 | 0.509 | 60 of 60 |
+  | processor time for all of it | 0.449 | 0.385 | 41 of 60 |
+
+  A run before, while the Mac was busier, had 12.4 and 1.41 for the second row (59 of 60). **Blood is sooner mostly by waiting less, not by working less**, and by about one tick at most.
+  Headless is no screen: a real one shows a frame at its next refresh, for both, so there a person gains less than these figures say. That was not measured.
+  The row also moves by itself: Blood against its own copy had 0.067 and 0.095 ms, less in 2 of 12.
 - **The memory of one kind of picture**, an interlaced PNG of 12000x9000. Blood maps the file, and its pages count as Blood's memory, though the kernel can drop them at any time.
   Its own memory is 165 MB and Rust's 310, on our own machine, where the row came out the same in 12 of 12 rounds (322 and 336 MB). Blood takes 833 ms for that picture and Rust 1,520.
   Not mended yet: the pages could be given back as they are read.
+
+The rounds behind both reasons are in `bench/speed/marks/0.10.0-raw.txt`.
 
 ### Level
 
@@ -30,7 +40,7 @@ Both of commit `28613d150`, on GitHub's machines (run 52411360013, 2026-12-28): 
 
 "Level" says that the rounds do not show which is the faster, not that both are the same.
 
-**Not like for like, and not counted:** an edit in the bar: Rust built to try, Blood as it ships, 2.26 s and 2.6, Blood sooner in 2 of 6. Rust set to build fast is less optimized than what ships.
+**Not like for like, and not counted:** an edit in the bar: Rust built to try, Blood as it ships, 2.26 s and 2.60, Blood sooner in 2 of 6. Rust set to build fast is less optimized than what ships.
 
 ## Marks to beat
 
@@ -48,22 +58,26 @@ What 0.10.0 takes where a person feels it, on GitHub's machines:
 | A workspace switch | 0.554 ms | 0.535 to 0.578 | 1.71 |
 | A frame with three windows | 0.443 ms | 0.404 to 0.461 | 0.789 |
 | The heaviest frame, stretched layers | 86.5 ms | 86.4 to 86.6 | 159 |
-| A notification | 0.802 ms | 0.771 to 0.853 | 1.2 |
-| A screenshot of 3840x2160, asked for in a row | 21.1 ms | 20.7 to 21.2 | 91 |
+| A notification | 0.802 ms | 0.771 to 0.853 | 1.20 |
+| A screenshot of 3840x2160, asked for in a row | 21.1 ms | 20.7 to 21.2 | 91.0 |
 | A JPEG of 3840x2160 as the wallpaper | 82.5 ms | not kept | 112 |
 | Memory of the compositor with a window | 12,910 KB | 12,570 to 14,270 | 23,090 |
 | Building after an edit in the bar, to try it | 1.46 s | 1.44 to 1.71 | 2.26 |
-| All tests, after an edit in the bar | 51 s | 50.5 to 51.4 | 747 |
+| All tests, after an edit in the bar | 51.0 s | 50.5 to 51.4 | 747 |
 
-Not on GitHub: a new look is on the screen after 1.4 ms (a tenth to nine tenths: 1.0 to 2.5), and the session is locked after 1.98 ms (27 December, below).
+"Not kept": the script told only the median of these rows, and the run's files have no more. The scripts keep every round now, so the next mark has them.
+
+Not on GitHub: a new look is drawn after 0.51 ms, headless (a tenth to nine tenths: 0.45 to 1.29), and the session is locked after 1.98 ms (27 December, below).
 
 **A figure from another day's machine proves nothing.** GitHub's runners are not all alike: this run had processors of 2 kinds (`0xd49` for bar, build-again, build-apps, build-bar, build-compositor, build-shared, first, frames-1, frames-2, launcher, login, programs, screen, starts, suite-again, suite-bar, suite-nothing-1, suite-nothing-2, suite-shared; `0xd84` for build-nothing, large, pictures, starts-3, use).
-So the workflow `blood-speed.yml` plays a newer Blood against the program of this mark, by turns on one machine, and is red when a row is slower by more than 2 %, and slower again when it is played once more.
-The figures of the mark stand beside that to read, and decide nothing.
+So the workflow `blood-speed.yml` plays a newer Blood against the program of a mark, by turns on one machine. A row that is slower by more than 2 % is played once more, and is lost, and the run red,
+when the pairs of both times together say so. What is slower by 2 % or less is told under a heading of its own. The figures of the mark stand beside that to read, and decide nothing.
+
+**0.10.0 stays an opponent.** 1.9 % slower with each release would never be red against the release before. So a later version gets a mark only from a run against 0.10.0, where small steps add up.
 
 ### Where there is most to gain
 
-- **What is lost or level**: the two rows above; the portal's question; a reload, whose answer could do with one opening of the settings file where there are two (7 system calls fewer).
+- **What is lost or level**: the two rows above; the portal's question; a reload, whose answer could do with one opening of each of its three files where there are two (6 system calls fewer).
 - **What is won by less than 10 %:**
 
 | | | Rust | Blood | Less by |
@@ -118,12 +132,12 @@ The figures of the mark stand beside that to read, and decide nothing.
 |  | layers_turned | 109 | 37.7 | 15 of 15 |
 | Build, s: built to try | nothing changed | 0.171 | 0.122 | 6 of 6 |
 | Build, s: all programs as they ship | nothing changed | 0.173 | 0.117 | 6 of 6 |
-| Build, s: built to try | after an edit in what the apps share | 3.12 | 1.7 | 6 of 6 |
+| Build, s: built to try | after an edit in what the apps share | 3.12 | 1.70 | 6 of 6 |
 |  | after an edit in what the apps share, files out of memory | 5.38 | 4.74 | 6 of 6 |
 | Build, s: all programs as they ship | after an edit in what the apps share | 115 | 2.65 | 6 of 6 |
 | Build, s: built to try | after an edit in the bar | 2.26 | 1.46 | 6 of 6 |
 |  | after an edit in the bar, files out of memory | 4.39 | 2.69 | 6 of 6 |
-| Build, s: all programs as they ship | after an edit in the bar | 77.5 | 2.6 | 6 of 6 |
+| Build, s: all programs as they ship | after an edit in the bar | 77.5 | 2.60 | 6 of 6 |
 | Build, s: the bar's tests, built and run | after an edit in the bar | 28.9 | 3.4 | 6 of 6 |
 | Build, s: built to try | after an edit in the compositor | 10.8 | 1.78 | 6 of 6 |
 |  | after an edit in the compositor, files out of memory | 14.5 | 3.51 | 6 of 6 |
@@ -131,23 +145,23 @@ The figures of the mark stand beside that to read, and decide nothing.
 | Build, s: built to try | nothing kept | 130 | 38.5 | 6 of 6 |
 | Build, s: all programs as they ship | nothing kept | 198 | 98.4 | 6 of 6 |
 | Build, s: built to try | after an edit in shared code | 5.32 | 2.87 | 6 of 6 |
-|  | after an edit in shared code, files out of memory | 9.9 | 7.76 | 6 of 6 |
+|  | after an edit in shared code, files out of memory | 9.90 | 7.76 | 6 of 6 |
 | Build, s: all programs as they ship | after an edit in shared code | 217 | 3.77 | 6 of 6 |
 | From the start, by the clock | scoot: the first answer, ms by the clock | 23.3 | 6.14 | 60 of 60 |
 |  | scootbar: the first picture, ms by the clock | 3.92 | 2.87 | 60 of 60 |
-|  | scootbg: the first picture, ms by the clock | 2.21 | 1.8 | 60 of 60 |
+|  | scootbg: the first picture, ms by the clock | 2.21 | 1.80 | 60 of 60 |
 |  | scootlaunch: the first picture, ms by the clock | 3.71 | 2.46 | 60 of 60 |
 |  | scootnotify: the bus knows it, ms by the clock | 2.11 | 1.81 | 57 of 60 |
 | Wallpaper | start, ms | 1.38 | 1.25 | 57 of 60 |
 |  | memory, KB | 2,166 | 864 | 60 of 60 |
-|  | a color, ms | 1.2 | 0.707 | 60 of 60 |
+|  | a color, ms | 1.20 | 0.707 | 60 of 60 |
 |  | a picture of 1920x1080, ms | 31.9 | 30.3 | 60 of 60 |
 |  | memory with a picture, KB | 7,368 | 1,062 | 60 of 60 |
 |  | memory in the end, KB | 7,368 | 1,062 | 60 of 60 |
 |  | peak of resident memory, KB | 26,930 | 2,288 | 60 of 60 |
 | Notifications | start, ms | 2.31 | 2.02 | 60 of 60 |
 |  | memory, KB | 2,591 | 1,185 | 60 of 60 |
-|  | a notification, ms | 1.2 | 0.802 | 60 of 60 |
+|  | a notification, ms | 1.20 | 0.802 | 60 of 60 |
 |  | memory with cards, KB | 4,284 | 2,225 | 60 of 60 |
 |  | the center opened and closed, ms | 1.83 | 0.738 | 60 of 60 |
 |  | memory in the end, KB | 4,400 | 2,293 | 60 of 60 |
@@ -155,7 +169,7 @@ The figures of the mark stand beside that to read, and decide nothing.
 | A frame, ms | one | 0.727 | 0.394 | 40 of 40 |
 |  | three | 0.789 | 0.443 | 40 of 40 |
 |  | rounded | 0.777 | 0.429 | 40 of 40 |
-|  | faded | 0.78 | 0.43 | 40 of 40 |
+|  | faded | 0.78 | 0.430 | 40 of 40 |
 |  | at 125 | 1.56 | 1.06 | 40 of 40 |
 |  | at 150 | 1.55 | 1.06 | 40 of 40 |
 |  | at 200 | 1.51 | 0.818 | 40 of 40 |
@@ -167,7 +181,7 @@ The figures of the mark stand beside that to read, and decide nothing.
 |  | film stretched | 3.43 | 1.46 | 40 of 40 |
 |  | many | 0.818 | 0.449 | 40 of 40 |
 |  | dragged | 0.743 | 0.589 | 40 of 40 |
-|  | layers plain | 40 | 24.1 | 40 of 40 |
+|  | layers plain | 40.0 | 24.1 | 40 of 40 |
 |  | layers stretched | 159 | 86.5 | 40 of 40 |
 |  | layers turned | 147 | 71.3 | 40 of 40 |
 |  | one on paper | 0.805 | 0.651 | 40 of 40 |
@@ -199,7 +213,7 @@ The figures of the mark stand beside that to read, and decide nothing.
 |  | a key, us | 440 | 235 | 60 of 60 |
 |  | memory in the end, KB | 5,855 | 3,267 | 60 of 60 |
 |  | peak of resident memory, KB | 8,182 | 5,170 | 60 of 60 |
-|  | first start, ms, programs installed before | 5.89 | 4.7 | 60 of 60 |
+|  | first start, ms, programs installed before | 5.89 | 4.70 | 60 of 60 |
 |  | start, ms, programs installed before | 4.42 | 3.79 | 60 of 60 |
 |  | memory, KB, programs installed before | 6,444 | 2,978 | 60 of 60 |
 |  | a key, us, programs installed before | 443 | 237 | 60 of 60 |
@@ -277,19 +291,19 @@ The figures of the mark stand beside that to read, and decide nothing.
 |  | webp-lossless, memory at most, MB | 68 | 31 | one number |
 |  | gif, ms | 207 | 57.7 | 12 of 12 |
 |  | gif, memory at most, MB | 108 | 18 | one number |
-| Compositor | start, ms | 25 | 6.28 | 30 of 30 |
+| Compositor | start, ms | 25.0 | 6.28 | 30 of 30 |
 |  | memory, KB | 20,650 | 10,950 | 30 of 30 |
 |  | a window that opens, ms | 2.57 | 1.29 | 30 of 30 |
 |  | memory with a window, KB | 23,090 | 12,910 | 30 of 30 |
-|  | a move of the pointer, us | 99.8 | 60 | 30 of 30 |
+|  | a move of the pointer, us | 99.8 | 60.0 | 30 of 30 |
 |  | a letter in a terminal, us | 542 | 124 | 30 of 30 |
 |  | a workspace switch, ms | 1.71 | 0.554 | 30 of 30 |
-|  | a screenshot, ms | 5.96 | 1.3 | 30 of 30 |
+|  | a screenshot, ms | 5.96 | 1.30 | 30 of 30 |
 |  | memory in the end, KB | 43,580 | 14,350 | 30 of 30 |
 |  | peak of resident memory, KB | 49,920 | 17,940 | 30 of 30 |
 | scootctl | a question, ms | 3.61 | 0.938 | 30 of 30 |
 |  | a question, ms by the clock | 3.87 | 1.15 | 30 of 30 |
-|  | a move of the pointer, ms | 3.59 | 0.95 | 30 of 30 |
+|  | a move of the pointer, ms | 3.59 | 0.950 | 30 of 30 |
 |  | a move of the pointer, ms by the clock | 3.83 | 1.17 | 30 of 30 |
 | Bar | start, ms | 4.36 | 2.94 | 30 of 30 |
 |  | memory, KB | 5,508 | 2,482 | 30 of 30 |
@@ -319,14 +333,14 @@ The figures of the mark stand beside that to read, and decide nothing.
 | Cards over a frosted wallpaper | the pointer goes to another card, us | 1,112 | 1,009 | 12 of 12 |
 |  | a new wallpaper, us | 4,498 | 2,350 | 12 of 12 |
 |  | a card comes and goes, us | 16,250 | 8,284 | 12 of 12 |
-| Screenshots in a row, 1920x1080 | ms until it is there | 50 | 5.26 | 12 of 12 |
+| Screenshots in a row, 1920x1080 | ms until it is there | 50.0 | 5.26 | 12 of 12 |
 |  | ms, the slowest of 20 | 66.7 | 5.37 | 12 of 12 |
 |  | ms of work | 17.3 | 5.24 | 12 of 12 |
 |  | KB, the picture | 2,327 | 418 | 12 of 12 |
 |  | KB held before | 30,410 | 19,160 | 12 of 12 |
 |  | KB held at most | 67,190 | 29,780 | 12 of 12 |
 |  | KB held 2.5 s after | 40,640 | 19,760 | 12 of 12 |
-| Screenshots in a row, 3840x2160 | ms until it is there | 91 | 21.1 | 12 of 12 |
+| Screenshots in a row, 3840x2160 | ms until it is there | 91.0 | 21.1 | 12 of 12 |
 |  | ms, the slowest of 20 | 133 | 21.3 | 12 of 12 |
 |  | ms of work | 67.9 | 21.1 | 12 of 12 |
 |  | KB, the picture | 9,409 | 1,425 | 12 of 12 |
@@ -338,8 +352,8 @@ The figures of the mark stand beside that to read, and decide nothing.
 | Bar | start, ms, files in memory | 3.05 | 1.99 | 30 of 30 |
 |  | start, ms, files on disk | 3.37 | 2.21 | 29 of 30 |
 | Portal | start, ms, files in memory | 0.851 | 0.543 | 30 of 30 |
-|  | start, ms, files on disk | 0.971 | 0.62 | 30 of 30 |
-| Gallery | start, ms, files in memory | 127 | 80 | 30 of 30 |
+|  | start, ms, files on disk | 0.971 | 0.620 | 30 of 30 |
+| Gallery | start, ms, files in memory | 127 | 80.0 | 30 of 30 |
 |  | start, ms, files on disk | 127 | 80.2 | 30 of 30 |
 |  | until the first picture, us | 10,140 | 5,375 | 30 of 30 |
 |  | the same by the clock, us | 10,870 | 6,130 | 30 of 30 |
@@ -353,13 +367,13 @@ The figures of the mark stand beside that to read, and decide nothing.
 |  | step 5, us | 1,414 | 704 | 30 of 30 |
 |  | step 6, us | 1,433 | 680 | 30 of 30 |
 | Wallpaper | start, ms, files in memory | 1.21 | 1.08 | 56 of 60 |
-|  | start, ms, files on disk | 1.7 | 1.42 | 58 of 60 |
+|  | start, ms, files on disk | 1.70 | 1.42 | 58 of 60 |
 | Notifications | start, ms, files in memory | 2.06 | 1.85 | 60 of 60 |
 |  | start, ms, files on disk | 2.69 | 2.26 | 59 of 60 |
 | Launcher | start, ms, files in memory | 5.35 | 4.13 | 60 of 60 |
 |  | start, ms, files on disk | 6.09 | 4.62 | 60 of 60 |
 | Build, s: all tests, built and run | nothing changed | 733 | 50.3 | 6 of 6 |
-|  | after an edit in the bar | 747 | 51 | 6 of 6 |
+|  | after an edit in the bar | 747 | 51.0 | 6 of 6 |
 |  | nothing kept | 908 | 293 | 6 of 6 |
 |  | after an edit in shared code | 875 | 52.1 | 6 of 6 |
 | Launcher | until the first picture, us | 3,110 | 1,910 | 60 of 60 |
@@ -404,7 +418,7 @@ The figures of the mark stand beside that to read, and decide nothing.
 - The two suites are not of the same size: their rows are how long one waits to hear that all is well. Blood runs again only what an edit reaches, and some that it always runs; nextest runs all.
 - Of Rust's 11,295 tests 34 failed in the suite rows, and 35 in at least one of the runs; which one more, we did not look into. 31 need a GPU, which a runner has not, and fail within 0.1 s: that makes Rust's suite shorter, not longer.
   Three fail on our own machine too: the registry of `scoot-dbus`'s `atspi`, and two of the notifier's icons.
-- For some rows their script tells only the median, and so the mark has no tenths of them.
+- For some rows their script told only the median, and so the mark has no tenths of them.
 
 Not played there: the lock, whose shipped program may meet a stand-in for PAM only on our own machine; the bar's networks and the pretended cards, which need kernel modules;
 the switcher at other scales and memory after 10 s, whose scripts are not in the repository; a real GPU, real DRM, and the rows of the Mac.
@@ -1191,7 +1205,7 @@ A reload takes 59 us of processor time and Rust's 55, medians of 10 series of 4,
 
 After a new look the whole screen is drawn, and Blood does that at once, Rust at its next tick. Who asks and is woken on
 the compositor's core waits for that picture: that is the lean. On cores of their own both took the same (0.27 and 0.29 ms).
-With its picture a new look takes 350 us in Blood and 370 in Rust, two series of 1,000: level. It was 1,100: a plain area is now
+With its picture a new look takes 350 us **of processor time** in Blood and 370 in Rust, two series of 1,000: level. That is the work, not the wait: by the clock Rust's picture comes up to a tick later (the first part of this page). It was 1,100: a plain area is now
 filled 64 bytes at a time behind one check, and the frame lies on 2 MB pages, as Rust's did. That is for every frame that is drawn in memory.
 
 Where the time of another gap goes, of about 230 us in the compositor: whether the files' disks answer 30, the look 22, the config
@@ -1334,6 +1348,7 @@ They are in `RUST-BUGS.md`: L1, the launcher's index that can be out of date, is
 | `build-times.py`, `build-rounds.sh` | Building and testing: from nothing, after an edit, again; all rows in turns |
 | `popup-kinds.py` | Each kind of the bar's popups, its tooltip and its toast: first, second, closed, from row to row |
 | `reload.py` | A reload of the same settings, of another gap and of another look, until it is answered |
+| `look-shown.py` | A reload with another look, headless: until the answer, until a client that films has the picture, and the processor time |
 | `crowd-cost.py`, `rest-cost.py` | The compositor beside connections that say nothing; a commit and a motion with 1 and 8 windows |
 | `order.sh` | Writes the order of functions again |
 | `order-age.sh` | Whether the lists are as good as new ones |

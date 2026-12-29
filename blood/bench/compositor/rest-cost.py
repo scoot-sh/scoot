@@ -3,7 +3,7 @@
 pointer, by its processor time, with 1 and 8 windows, a menu open and the pointer on it: a commit
 that changes nothing, a commit that says the same place for input once more and one that says
 another, a motion (with its command on the control socket) and a step to the next column. All are up
-at once and measured in turns; medians, and the first against each other with a sign test. WINDOWS=8: only with so many."""
+at once and measured in turns; medians, and the first against each other with a sign test. WINDOWS=8: only with so many. ROWS=FILE keeps every round."""
 import importlib.util, json, math, os, statistics, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); rounds, given = int(sys.argv[1]), [x.split('=', 1) for x in sys.argv[2:]]; sys.argv = ['x', given[0][1]]
 sys.path.insert(0, HERE + '/..'); import shipped; shipped.start(dict(given))
@@ -41,6 +41,7 @@ class Session:
 
 def chance(won, of): return min(1, 2 * sum(math.comb(of, k) for k in range(max(won, of - won), of + 1)) / 2 ** of)
 
+kept = {}
 for windows in map(int, os.environ.get('WINDOWS', '1 8').split()):
     all = [(n, Session(b, windows), []) for n, b in given]
     for i in range(rounds + 1):
@@ -48,8 +49,10 @@ for windows in map(int, os.environ.get('WINDOWS', '1 8').split()):
             r = s.costs()
             if i: rows.append(r)
     for k, what in enumerate(WHAT):
+        kept[f'{windows} windows, {what}'] = {n: [r[k] for r in rows] for n, _, rows in all}
         first = [r[k] for r in all[0][2]]; line = f'{windows} windows, {what}: {all[0][0]} {statistics.median(first):.0f}'
         for n, _, rows in all[1:]:
             xs = [r[k] for r in rows]; won = sum(x < y for x, y in zip(first, xs)); line += f', {n} {statistics.median(xs):.0f} ({won} of {rounds} won, p {chance(won, rounds):.2g})'
         print(line, flush=True)
     for _, s, _ in all: s.w.end()
+if os.environ.get('ROWS'): json.dump(kept, open(os.environ['ROWS'], 'w'))

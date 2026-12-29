@@ -53,11 +53,22 @@ try:
     code, said = two(rows=[row("a key", a, b)], again=[row("a key", b, a)])
     look("one that is slower once is green, and both are told", code == 0 and "0 of 6, then 6 of 6" in under(said, "Level"))
     code, said = two(rows=[row("a key", a, c)])
-    look("one that is slower by 1 % is green", code == 0 and "a key" in under(said, "Level"))
+    look("one that is slower by 1 % is green, under a heading of its own", code == 0 and "a key" in under(said, "Slower, by little") and "1 slower by little, 0 level" in said)
+    stray = [100.0 + i for i in range(5)] + [120.0]
+    code, said = two(rows=[row("a key", a, b)], again=[row("a key", stray, b)])
+    look("one stray round when it is played again does not make it green", code == 1 and "0 of 6, then 1 of 6" in under(said, "Lost"))
+    code, said = table({"against": "blood", "rows": [row("a key", a[:3], b[:3])], "again": [row("a key", a[:3], b[:3])]}, {"against": "blood", "rows": [row("a key", a[3:], b[3:])], "again": [row("a key", a[3:], b[3:])]})
+    look("a row that two parts share is judged with the pairs of both, and both times", code == 1 and "0 of 6, then 0 of 6" in under(said, "Lost"))
+    look("the table says how many pairs it takes", "needs 6 pairs to be lost" in said)
+    said = subprocess.run([sys.executable, "-c", "import sys; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1]); import github as g; print(g.number([.052]), g.number([1.203, 1.198, 1.2]), g.number([1.7, 1.7]), g.number([0.0]), g.number([2194.0]))", IT], capture_output=True, text=True, timeout=60).stdout
+    look("a zero at the end is told only where it was measured", said == "0.052 1.20 1.7 0 2,194\n")
     code, said = two(rows=[row("a key", a, b)])
     look("one that was not played again is red", code == 1 and "a key" in under(said, "Lost"))
-    code, said = two(rows=[row("picture, MB", [7.0], [8.0], middle=True), row("size, KB", [700.0], [800.0], middle=True)])
-    look("a size that grew is red, and one MB more is not", code == 1 and "size" in under(said, "Lost") and "picture" in under(said, "Level"))
+    code, said = two(rows=[row("a size, KB", [700.0], [701.0], middle=True), row("another, KB", [700.0], [800.0], middle=True)])
+    look("a size that grew is red, and one that grew by little is told", code == 1 and "another" in under(said, "Lost") and "a size" in under(said, "Slower, by little"))
+    seven, eight = [7.0 + i / 100 for i in range(6)], [8.0 + i / 100 for i in range(6)]
+    code, said = two(rows=[row("picture, MB", seven, eight)], again=[row("picture, MB", seven, eight)])
+    look("a picture that takes 8 MB and not 7 is red", code == 1 and "picture" in under(said, "Lost"))
     code, said = table({"rows": [row("a key", a, c)]}); look("beside Rust 1 % is lost", code == 1)
     def marks(**more):
         d = tempfile.mkdtemp(dir=T); json.dump({"part": "p", "refs": {"RUST_SHA": "a" * 40, "BLOOD_SHA": "b" * 40}, "machine": MACHINE, "same": [], "failed": [], "rows": [row("a key, us", a, b), row("a reload, ms", [1.0], [2.0], less=20, of=60)], **more}, open(d + "/p.json", "w"))
@@ -66,18 +77,25 @@ try:
     look("a mark has each row, its unit, its tenths and Rust's", len(rows) == 2 and [rows[0][k] for k in ("unit", "blood", "tenth", "nine_tenths", "rounds", "rust")] == ["us", 112.5, 110.5, 114.5, 6, 102.5])
     look("a row that was only counted has no tenths there", len(rows) == 2 and rows[1]["tenth"] is None and rows[1]["rounds"] == 60 and rows[1]["verdict"] == "lost")
     look("a part that failed makes no mark", marks(failed=["x"]).returncode != 0 and not marks(failed=["x"]).stdout)
-    look("a run of two Bloods makes no mark", marks(against="blood").returncode != 0)
+    look("a run against any other Blood than the first mark's makes no mark", marks(against="blood").returncode != 0)
+    first = ask("marked", "first").stdout.strip(); r = marks(against="blood", refs={"RUST_SHA": first, "BLOOD_SHA": "b" * 40}); got = json.loads(r.stdout or "{}")
+    look("a run against the first mark does, and names it", len(first) == 40 and got.get("0.10.0_commit") == first and got["rows"][0]["0.10.0"] == 102.5)
     look("a row without a unit makes no mark", marks(rows=[row("a key", a, b)]).returncode != 0)
     d = tempfile.mkdtemp(dir=T)
     for v in ("0.9.0", "0.10.0", "0.2"): json.dump({"version": v}, open("%s/%s.json" % (d, v), "w"))
-    late = "import sys; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1]); import github; github.MARKS = sys.argv[2]; print(github.newest()['version'])"
-    look("0.10.0 is later than 0.9.0", subprocess.run([sys.executable, "-c", late, IT, d], capture_output=True, text=True, timeout=60).stdout == "0.10.0\n")
+    late = "import sys; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1]); import github; github.MARKS = sys.argv[2]; print(github.newest()['version'], github.newest(min)['version'])"
+    look("0.10.0 is later than 0.9.0, and 0.2 the first", subprocess.run([sys.executable, "-c", late, IT, d], capture_output=True, text=True, timeout=60).stdout == "0.10.0 0.2\n")
     r = ask("marked"); look("the newest mark names its commit", r.returncode == 0 and len(r.stdout.strip()) == 40)
     # What it has inside, by a Python of its own: whatever stands there does not run in this one.
     inside = "import json, sys; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1]); import github; print(json.dumps([github.PLAYS, list(github.BUILDS), [n[5:] for n in dir(github.Play) if n.startswith('play_')]]))"
     try: plays, builds, own = json.loads(subprocess.run([sys.executable, "-c", inside, IT], capture_output=True, text=True, timeout=60).stdout)
     except (ValueError, subprocess.TimeoutExpired): plays, builds, own = {}, [], []; look("it can be asked for its parts", False)
     told = lambda programs, builds: "programs=%s\nbuilds=%s\n" % (json.dumps(programs), json.dumps(builds))
+    # Whether what a part needs is known before a part is asked for: suspect() decides it.
+    ask_in = "import json, sys; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1]); import github; print(json.dumps([github.suspect(r) for r in json.loads(sys.argv[2])]))"
+    some = [row("x", a[:3], b[:3]), row("x", a[:3], [110.0, 90.0, 112.0]), row("x", a[:3], c[:3]), row("x", a, b), row("x", a, c)]
+    r = subprocess.run([sys.executable, "-c", ask_in, IT, json.dumps(some)], capture_output=True, text=True, timeout=60)
+    look("three of three that are slower are played again, two of three and 1 % are not", r.stdout.strip() == "[true, false, false, true, false]")
     look("no word asks for every part", bool(plays) and ask("parts").stdout == told(list(plays), builds))
     look("a group and a part can be asked for", ask("parts", "3", "build-bar").stdout == told([k for k, v in plays.items() if v[0] == "3"], ["build-bar"]))
     r = ask("parts", "4"); look("a word that is neither is refused", r.returncode != 0 and "no group or part: 4" in r.stderr)
