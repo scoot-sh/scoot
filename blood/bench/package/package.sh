@@ -3,7 +3,6 @@
 # Builds them, then a second time from nothing to compare, and looks at what
 # an install brings along. Needs Nix on Linux; run it from any folder.
 # usage: package.sh [--once] [RUST_BIN_DIR]    with the Rust programs, --version must agree
-#        package.sh --lists                    only warns of lists in order/ that are old, and stops nobody
 # FROM is another flake to build than this checkout.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
@@ -26,7 +25,6 @@ lists() {
     bash blood/link.sh --held "$told" "${names[@]}" | grep -v '^  gone: ' || :
 }
 [ -z "${GITHUB_ACTIONS:-}" ] && here='warning: ' || here=::warning::
-if [ "${1:-}" = --lists ]; then lists | sed -E "s/^(warning:|FAILED) /$here/"; exit 0; fi
 all=$(nix build "$from#scoot-blood-all" --no-link --print-out-paths | head -1)
 [ -z "$again" ] || timeout 1800 nix build --rebuild "$from#scoot-blood-all" --no-link || wrong "the second build differs from the first"
 # CI's greeter and lab jobs take two programs that are built without the others.

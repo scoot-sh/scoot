@@ -154,11 +154,11 @@ start runs last, ending where a window of 64 KB ends (`bench/package/order_list.
   and did not run when the list was traced stays away: the comments in a list are short numbers of those.
 - **A list that is a little old is no reason to stop a change, one that is far too old is:** the merge queue refuses it when more than
   25 of 100 of a list's names are gone or new (and more than 50), or when nobody counted (`package.sh`), and the packages for other systems, which a release takes, do not build with it.
-  The message has the command that traces it anew. The Nix package only warns: whoever builds a release with a patch of his own keeps his build. Above half of that it is a warning,
-  on a pull request too (the last step of `bloodtest-audit`, which stops nobody; where the packages are built anyway, they say it). The queue's jobs also run for a pull request that changes `link.sh` or `order/`. In the week before the
+  The message has the command that traces it anew. The Nix package only warns: whoever builds a release with a patch of his own keeps his build. Above half of that it is a warning
+  in the queue, and the night is red. The queue's jobs also run for a pull request that changes `link.sh` or `order/`. In the week before the
   limit an ordinary change moved a list by 0 to 5 of 100, one to code that all share by 3 to 24, but the notifier's to 64, and one to the wallpaper its own to 79: the notifier started in 1.57 ms where it had 1.19, and held 0.7 MB more. Nobody saw it, as the count of the last programs was lost (below).
 - **What an ordinary change does to a list.** Each build counts the names that are gone and the new functions without a
-  place, and warns above 1 of 100. So does CI for a pull request, in the queue and at night (`package.sh --once`, a warning in Actions).
+  place, and warns above 1 of 100. So does CI wherever it builds the packages (`package.sh --once`, a warning in Actions): in the queue, and for a pull request that changes what they are made of.
   The night traces anew and fails when a program at rest holds more with its old list by 10 percent and 128 KB
   (`bench/package/order-age.sh PROGRAMS`); it says the command that mends it.
 - **Machines differ in what a start runs:** the fonts' settings, the icons, the timing. With lists traced on one arm64 machine and
