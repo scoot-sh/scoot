@@ -1,7 +1,8 @@
 # What the programs in Blood (blood/) are held to at night, since it takes hours:
 # every planted bug, the walks by a second prover, long storms, and the packages
-# on every system. ci.yml has what a pull request, the merge queue and main run,
-# and its own nightly runs that once more.
+# on every system. ci.yml has what a pull request and the merge queue run,
+# and its own nightly runs that once more, but for the packages on other systems:
+# those are here alone.
 #
 # HOW A FAILED NIGHT IS SEEN: as with ci.yml's nightly, the run is red under
 # Actions and GitHub writes to whoever last changed the schedule. No issue is
@@ -382,6 +383,7 @@ jobs:
           SYSTEMS: ${{ matrix.systems }}
         run: |
           nix build -L --out-link result-distro ".#legacyPackages.$(uname -m)-linux.scoot-blood-distro.$DEB"
+          nix build -L --no-link ".#legacyPackages.$(uname -m)-linux.scoot-blood-distro.$DEB.tests.upgrade"
           read -ra systems <<<"$SYSTEMS"
           blood/bench/package/distro.sh result-distro distro-out "${systems[@]}"
       - name: Keep what the systems said and showed

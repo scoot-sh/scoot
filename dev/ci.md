@@ -9,13 +9,14 @@ the one required check.
 
 | Job | Runs for | Does |
 |---|---|---|
-| `changes`, `ci-filters`, `repo-rules`, `pr-title` | everything | which jobs a change needs; that this filter is right; the repository's rules and the tests of its scripts; the title |
-| `blood` | `blood/` and what its tests read | `blood check` and every test, from nothing, on arm64 and x86-64 in two halves each |
-| `blood-packages`, `blood-distro` | what the packages are made of; in the queue and on main any change of the programs | the packages, with the smoke test, the site's flags and keys, hostile clients, and a login and the lock screen in NixOS machines; the `.deb`, `.rpm` and Arch packages on those systems |
+| `changes`, `repo-rules` | everything | which jobs a change needs; that this filter is right, the repository's rules, the tests of its scripts, and the title |
+| `blood` | `blood/` and what its tests read | `blood check` and every test, from nothing, in two halves: on arm64, and but for a pull request on x86-64 too |
+| `blood-packages` | what the packages are made of; in the queue any change of the programs | the packages, with the smoke test, the site's flags and keys, hostile clients, and a login and the lock screen in NixOS machines |
+| `blood-distro` | `packaging/`, the Nix files and scripts of these packages | the `.deb`, `.rpm` and Arch packages on those systems |
 | `nix-check` | `nix/`, `flake.*` and what the modules read; in the queue any change of the programs | `nix fmt`, `nix flake check`, `nix flake show --all-systems` |
 | `scootgreet-nixos` | the modules it installs; in the queue any change of the programs | the login screen in six NixOS machines, in three tests beside each other |
-| `lab`, `lab-gl`, `docs-site`, `promo`, `session-harness` | their folders and what they read outside them | their tests and builds |
-| `bloodtest-audit` | as `blood`, on a pull request | only informs (below) |
+| `lab`, `lab-gl`, `docs-site`, `session-and-promo` | their folders and what they read outside them | their tests and builds |
+| `bloodtest-audit` | as `blood`, on a pull request and by hand for Blood alone | only informs (below) |
 
 [`blood/PACKAGE.md`](../blood/PACKAGE.md), "CI", has what the jobs of the programs
 cost and what may be cached. `blood-nightly.yml` runs what takes hours.
@@ -26,14 +27,35 @@ cost and what may be cached. `blood-nightly.yml` runs what takes hours.
 - **A pull request that changes a program** runs its tests and the lab, whose
   fidelity tests read the same sources. The rest meets it in the queue, before it
   is on main: a push may not take longer than its author waits.
-- **A push to main** runs every job but the three of the programs, and those for
-  what the push changed; when that cannot be told, all. A nightly run and a
-  dispatch run everything; `gh workflow run ci.yml --ref BRANCH -f only=blood`
+- **A pull request tests Blood on arm64 only.** The tests are the same on both, and of
+  197 attempts in December 2026 none was red on x86-64 alone. The queue runs
+  both, so what only x86-64 finds is found before main, by a return from the queue.
+  The tests of `blood-test` and `blood-build` themselves run on a pull request that
+  touches what they are made of, and always in the queue.
+- **No push to main runs `ci.yml`:** main becomes the very commit that the queue tested.
+- **The nightly and a run by hand** run everything, but for `blood-distro` at night, which
+  `blood-nightly.yml` has; `gh workflow run ci.yml --ref BRANCH -f only=blood`
   runs the jobs of the programs alone.
+
+## What is only seen at night
+
+Two things can land and be found red up to a day later. Both were weighed against
+25 hours of runs (2026-12-29), in which `ci.yml` took about 4,240 machine-minutes.
+
+- **A job that the filter was wrong to skip.** The queue skips what the change cannot
+  reach, and pushes to main used to run it all the same: 1,400 minutes, of
+  which 1,000 repeated what had passed in the queue on the same commit. That found a real break twice in
+  December 2026. Now the nightly run finds it.
+- **A change of the programs that only the Debian, Fedora and Arch packages feel**, 460
+  minutes: a C function newer than Debian 12 has, a library that they do not name as
+  needed, a file that they do not carry. The Nix packages have newer libraries and show none of
+  these. In 60 failed runs since 2026-12-20 that job was red once, on a branch about packaging, which still
+  runs it. `blood-nightly.yml` runs it on every system, and `release.yml`
+  builds and tests the same before it publishes anything.
 
 ## The filter
 
-`ci-filters` runs `scripts/check-ci-filters.py` and its tests, so the filter
+`repo-rules` runs `scripts/check-ci-filters.py` and its tests, so the filter
 cannot rot. Not `changes` itself: every job waits for that one. It fails when a
 file runs fewer jobs than read it:
 
@@ -51,8 +73,8 @@ file runs fewer jobs than read it:
 - what is read only at run time stands by hand in `HAND_PROBES`.
 
 An unknown path runs everything. CI's own check scripts and their tests, and
-`.claude/`, run nothing beyond the jobs that always run, the only ones that
-read them (`ScriptsReadByNoJobTest`).
+`.claude/`, run nothing beyond `repo-rules`, the only job that
+reads them (`ScriptsReadByNoJobTest`).
 
 A `ci.yml` edit runs the jobs it changes, not every job:
 `scripts/ci-workflow-jobs` compares the file at the base and the head
@@ -128,16 +150,18 @@ evaluates those, and `NixFlakeOnlyTest` fails if that changes.
 
 ## What runs when it is not a pull request
 
-`concurrency.cancel-in-progress` applies to PR pushes only, never main, and
-the nightly has its own group so it cannot displace a push run. Caches save
-only on pushes to main and dispatches on main. `nix-build.yml` builds the
+`concurrency.cancel-in-progress` never applies on main, and
+the nightly has its own group so a run by hand cannot displace it. Caches save
+only at night and in a run by hand on main: after a new compiler or lock file, runs until
+then download Blood's packages again. `nix-build.yml` builds the
 packages on main for the public cache, not per-PR CI. The Nix jobs only pull
 from that cache: no token, so nothing a pull request builds gets in. The greeter
 and lab jobs build only the programs they run (`scoot-alone` in `flake.nix`),
 and `nix-build.yml` puts those there too.
 
-The `pr-title` job (`scripts/check-pr-title`) runs on every PR run and in
-the merge queue, ungated like repo-rules because it is seconds of Python.
+`repo-rules` runs on every change. Each of its steps runs also when one before
+it failed. It checks the title (`scripts/check-pr-title`) on every PR run and in
+the merge queue.
 GitHub squashes a one-commit PR under its commit's subject instead of the
 PR title, so on such a PR the job checks that subject too. A PR edit starts
 no run, so a retitle after the last push is caught in the
@@ -148,27 +172,30 @@ main, and GitHub would skip CI there.
 
 `promo.yml` runs only by hand: it shoots the promo set in a NixOS VM
 ([promo-shots.md](promo-shots.md#on-nixos)) and keeps it as an artifact.
-`nix-check` evaluates that VM and the `promo` job tests its scripts.
+`nix-check` evaluates that VM and `session-and-promo` tests its scripts.
 
 ## bloodtest's audit
 
 [bloodtest](https://github.com/steveyackey/bloodtest) runs only the tests that a
 change can reach. Before it may choose for CI, the "bloodtest audit (Blood)" job
-watches it: it runs all of Blood's tests, from nothing, and says which of those that
-failed bloodtest would have passed over (`scripts/bloodtest-audit`). It stops nobody:
-it is not in `ci-ok`, and it may fail.
+asks it what it would pick. The arm64 halves of `blood` run every test anyway, and
+at their end say which of the packages that failed bloodtest would have passed over
+(`scripts/bloodtest-audit`). It stops nobody: the job is not in `ci-ok`, and in `blood` no
+step of it can fail the job.
 
-- **Its last step is another matter:** on a pull request it builds the programs and warns
+- **The job's last step is another matter:** on a pull request it builds the programs and warns
   when a list in `blood/order` is on its way to being too old (`blood/PACKAGE.md`, "The order of functions").
 - **When:** when `blood/` or what builds it changes, on a pull request against its
   base, and by hand (`gh workflow run ci.yml --ref BRANCH -f only=blood`) against
-  `origin/main`. In the queue, on main and at night it starts and does nothing.
-- **What it says:** a table in the run's summary: how many were picked, run and
-  failed, how many **failed, but were not picked**, and the seconds that the picked
-  ones alone took. The artifact `bloodtest-audit` has the same as JSON, and the log.
-- **How to read it:** red means that a failure was not picked, or that bloodtest could
-  not work. A green run in which nothing failed proves nothing; one in which
+  `origin/main`. Never in the queue, on main or at night.
+- **What it says:** a table for each half in the run's summary: how many packages were picked,
+  which failed, and which **failed, but were not picked**; those are a warning on the run too.
+  The artifacts `bloodtest-audit-1` and `-2` have the same as JSON, with every pick.
+  How long the picked ones alone take it no longer says: the groups run side by side.
+- **How to read it:** "cannot be told" is no pass: the log named no package, only a part of one
+  was picked, or bloodtest did not answer. A run in which nothing failed proves nothing; one in which
   everything was picked neither.
   The stronger proof is `blood/bench/bloodtest-plants.py`: it plants every bug of
   `blood/bench/planted` and asks whether the test that notices it is picked.
+- **Not asked about:** `scripts/test_update_blood.py`, which is no package and runs before the tests.
 - **Nothing is kept between runs** but downloads, as in the `blood` job.

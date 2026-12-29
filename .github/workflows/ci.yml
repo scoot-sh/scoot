@@ -39,27 +39,9 @@ on:
   # runs this workflow, classified like a PR against the group's base, and
   # the `ci-ok` job at the bottom is the one required check.
   merge_group:
-  push:
-    branches: [main]
-    # Docs-only pushes (a merged docs PR, anything under the unpublished
-    # dev/ tree)
-    # start nothing. The workflow is skipped only when
-    # EVERY changed path matches, so a commit that also touches code runs in
-    # full. This is a workflow-level filter, which pull_request must not use
-    # (a workflow that never starts leaves a required check waiting forever;
-    # see the `changes` job) but which is safe here: nothing requires a check
-    # on a push to main. It replaces asking every commit message to carry
-    # GitHub's skip-CI token, which GitHub honors anywhere in the message,
-    # including in a body that merely mentions it. Keep it in step with the classify
-    # job's `*.md | docs/* | dev/*` case.
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - 'dev/**'
   # By hand, on any branch. (release-pr.yml does not dispatch it on
   # the release PR: that PR's held `pull_request` runs start when a
-  # maintainer approves them.) A dispatch is classified like a push:
-  # everything runs, unless it is started for the programs in Blood alone:
+  # maintainer approves them.) Everything runs, unless it is started for the programs in Blood alone:
   # `gh workflow run ci.yml --ref BRANCH -f only=blood`.
   workflow_dispatch:
     inputs:
@@ -69,9 +51,10 @@ on:
         options: [everything, blood]
         default: everything
   # Nightly, on main (GitHub runs a schedule only from the default
-  # branch), classified like a push: everything runs. A change filter has
-  # nothing to compare against here, and a failure can be intermittent, so a
-  # quiet day's re-run of the same tree is another sample, not a no-op.
+  # branch): everything runs, whatever changed. No push to main runs this: main
+  # becomes the very commit that the queue tested. So the night is what finds a
+  # job that the `changes` job was wrong to skip (dev/ci.md, "What is only seen
+  # at night"), and what saves the cache of Blood's downloads.
   schedule:
     - cron: '23 4 * * *'
 
@@ -81,12 +64,9 @@ permissions:
 # Superseded PR runs are cancelled: pushing twice to a branch in a minute
 # should not leave two full runs competing for a runner. Keyed by
 # workflow as well as ref, so a second workflow added later cannot cancel
-# this one's runs. Never on main: a push there is the merge itself, and
-# cancelling it would leave the branch without a full check. The nightly
-# run gets its own group: in main's, a queued schedule run would replace
-# a push run still waiting for its turn (a group holds one pending run),
-# and that commit would never get its own check. So does a run by hand for
-# Blood alone, which would replace it with fewer jobs.
+# this one's runs. Never on main, where the nightly and a run by hand each check
+# all of it; they and a run for Blood alone have groups of their own, as a
+# group holds one waiting run and a new one would replace it.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}${{ inputs.only == 'blood' && '-blood' || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
@@ -125,9 +105,7 @@ jobs:
   # output starts `true` and is only lowered by a successful diff, and the
   # jobs skip only on an explicit `false`, so a failed classification runs
   # everything. The nightly schedule and dispatches always run everything,
-  # and so do pushes to main, but for the programs in Blood: a push that
-  # changes nothing of theirs (against what main was before it) starts none
-  # of their jobs. The queue ran them for the change that did.
+  # but for blood-distro at night (blood-nightly.yml has it).
   changes:
     name: Changed paths
     runs-on: ubuntu-latest
@@ -142,6 +120,8 @@ jobs:
       nix-flake: ${{ steps.classify.outputs.nix_flake }}
       blood: ${{ steps.classify.outputs.blood }}
       blood-ship: ${{ steps.classify.outputs.blood_ship }}
+      blood-distro: ${{ steps.classify.outputs.blood_distro }}
+      blood-audit: ${{ steps.classify.outputs.blood_audit }}
     steps:
       # Depth 2: a pull_request run checks out the merge commit, whose first
       # parent is the base branch tip, so `HEAD^1..HEAD` is exactly the PR.
@@ -155,8 +135,6 @@ jobs:
           # A merge-queue group can hold several PRs, so its head's first
           # parent is not the base: diff against the group's base instead.
           MQ_BASE: ${{ github.event.merge_group.base_sha }}
-          # What main was before a push.
-          BEFORE: ${{ github.event.before }}
           # Asked for by hand: `blood`, or everything.
           ONLY: ${{ inputs.only }}
         run: |
@@ -169,8 +147,6 @@ jobs:
             base=HEAD^1
           elif [ "$EVENT" = merge_group ] && [ -n "$MQ_BASE" ] && git fetch --no-tags --depth=1 origin "$MQ_BASE"; then
             base=$MQ_BASE
-          elif [ "$EVENT" = push ] && [ -n "$BEFORE" ] && git fetch --no-tags --depth=1 origin "$BEFORE"; then
-            base=$BEFORE
           fi
           greeter_vm=true
           docs_site=true
@@ -181,14 +157,15 @@ jobs:
           nix_flake=true
           blood=true
           blood_ship=true
-          # By hand, for Blood alone: as a change to how its programs are linked.
-          if { [ "$EVENT" = workflow_dispatch ] && [ "${ONLY:-}" = blood ] && changed=blood/link.sh; } ||
+          blood_distro=true
+          blood_audit=false
+          # By hand, for Blood alone: as a change to what tests its packages.
+          if { [ "$EVENT" = workflow_dispatch ] && [ "${ONLY:-}" = blood ] && changed=blood/bench/package/distro.sh; } ||
             { [ -n "$base" ] && changed=$(git diff --name-only --no-renames "$base" HEAD) && [ -n "$changed" ]; }; then
             printf 'Changed:\n%s\n' "$changed"
             blood=false
             blood_ship=false
-            # A push to main runs all else whatever it changed.
-            if [ "$EVENT" != push ]; then
+            blood_distro=false
             greeter_vm=false
             docs_site=false
             session=false
@@ -196,7 +173,6 @@ jobs:
             lab_gl=false
             promo=false
             nix_flake=false
-            fi
             # ci.yml: the jobs its edit touches, not every job.
             # scripts/ci-workflow-jobs prints the gates of each changed job
             # and of every job that needs one, and they are set below, after
@@ -327,9 +303,14 @@ jobs:
                 # run nothing. First what only their packages can prove; the
                 # rest of blood/ meets those, and the VMs, in the merge queue
                 # (below).
-                blood/link.sh | blood/label.sh | blood/order/* | blood/licenses/* | blood/bench/package/package.sh | blood/bench/package/order* | blood/bench/package/distro* | blood/bench/package/processor.sh | blood/bench/compositor/number-storm.py | blood/bench/compositor/request-storm.py | blood/bench/compositor/far-hostile.py)
+                blood/link.sh | blood/label.sh | blood/order/* | blood/licenses/* | blood/bench/package/package.sh | blood/bench/package/order* | blood/bench/package/processor.sh | blood/bench/compositor/number-storm.py | blood/bench/compositor/request-storm.py | blood/bench/compositor/far-hostile.py)
                   blood=true
                   blood_ship=true ;;
+                # What puts the Debian, Fedora and Arch packages to use.
+                blood/bench/package/distro*)
+                  blood=true
+                  blood_ship=true
+                  blood_distro=true ;;
                 # What the docs site's token file is made from (site/scripts/
                 # look-tokens.py --check), and one of the files below.
                 blood/scootui/draw/measure.blood)
@@ -355,11 +336,15 @@ jobs:
                   lab=true
                   blood=true
                   blood_ship=true ;;
-                # Their login VM and their Debian, Fedora and Arch packages
+                # Their login VM, and their Debian, Fedora and Arch packages
                 # (blood/PACKAGE.md, blood/DISTRO.md): no test reads these.
-                nix/blood-vm-test.nix | nix/blood-distro.nix | nix/blood-portable-cc.nix | nix/blood-rust-packages.nix | nix/blood-upgrade-check.nix)
+                nix/blood-vm-test.nix)
                   nix_flake=true
                   blood_ship=true ;;
+                nix/blood-distro.nix | nix/blood-portable-cc.nix | nix/blood-rust-packages.nix | nix/blood-upgrade-check.nix)
+                  nix_flake=true
+                  blood_ship=true
+                  blood_distro=true ;;
                 # The promo scripts and their tests, and the manual workflow
                 # that shoots in a NixOS VM: the promo job tests and lints
                 # them (shellcheck); nothing CI builds comes from them.
@@ -424,30 +409,31 @@ jobs:
                 # lockfile record it writes, and the docs-site job the pin.
                 scripts/update-pnpm-deps-hash) ;;
                 # The pre-push gate and its Claude Code hook, and CI's own checks:
-                # ci-filters, repo-rules and pr-title run them and their tests on
+                # repo-rules runs them and their tests on
                 # every change, and no file under lab/, site/, blood/, nix/ or vm/
                 # reads them (ScriptsReadByNoJobTest in
                 # scripts/test_check_ci_filters.py), so a change to them alone
                 # runs nothing more.
                 scripts/pre-push | scripts/test_pre_push.py) ;;
                 scripts/pre-push-claude-hook | scripts/pre-push-claude-hook.py | scripts/test_pre_push_claude_hook.py) ;;
-                scripts/check-ci-filters.py | scripts/test_check_ci_filters.py | scripts/check-repo-rules | scripts/test_check_repo_rules.py | scripts/check-pr-title | scripts/test_check_pr_title.py) ;;
+                scripts/check-ci-filters.py | scripts/test_check_ci_filters.py | scripts/test_bloodtest_audit.py | scripts/check-repo-rules | scripts/test_check_repo_rules.py | scripts/check-pr-title | scripts/test_check_pr_title.py) ;;
                 # Claude Code's settings, agents and skills: only the repo
-                # rules and the PR title check read them (repo-rules and
-                # pr-title, above), and no build, test or Nix evaluation
-                # does.
+                # rules and the PR title check read them (repo-rules, above),
+                # and no build, test or Nix evaluation does.
                 .claude/*) ;;
                 # The session the packages bring: the login screen's tests see it offered.
                 packaging/deb/scoot.desktop)
                   blood=true
-                  blood_ship=true ;;
+                  blood_ship=true
+                  blood_distro=true ;;
                 # What Blood's packages bring, for Debian, Fedora and Arch as well
                 # (nix/blood-distro.nix; check-ci-filters.py derives which): the
                 # session entry, the user services and the scripts for greetd. And
                 # the recipes of the last Rust packages, which theirs must upgrade
                 # (nix/blood-rust-packages.nix).
                 packaging/arch/* | packaging/deb/* | packaging/rpm/* | packaging/scootgreet/*)
-                  blood_ship=true ;;
+                  blood_ship=true
+                  blood_distro=true ;;
                 # What a check of the packages runs over the finished programs.
                 scripts/smoke-test.sh | scripts/check-site-copy | scripts/workspace-version)
                   blood_ship=true ;;
@@ -517,15 +503,16 @@ jobs:
                   promo=true
                   nix_flake=true
                   blood=true
-                  blood_ship=true ;;
+                  blood_ship=true
+                  blood_distro=true ;;
               esac
             done <<<"$changed"
             fi
           fi
           # Blood's packages, their VMs and storms and the NixOS modules' checks
           # take longer than an answer to a push may: a pull request runs them
-          # only for what they are made of, the merge queue and main for any
-          # change of the programs.
+          # only for what they are made of, the merge queue for any
+          # change of the programs. Not so the Debian, Fedora and Arch packages.
           if [ "$EVENT" != pull_request ] && [ "$blood" = true ]; then
             blood_ship=true
           fi
@@ -533,17 +520,26 @@ jobs:
             greeter_vm=true
             nix_flake=true
           fi
+          # blood-nightly.yml has the same job at night, on more systems.
+          if [ "$EVENT" = schedule ]; then
+            blood_distro=false
+          fi
           # The gates of the ci.yml jobs an edit changed, last, so no rule
           # above lowers them: each is a name from the changes job's outputs.
           for v in ${forced:-}; do
             case "$v" in
-              greeter_vm | docs_site | session | lab | lab_gl | promo | nix_flake | blood | blood_ship)
+              greeter_vm | docs_site | session | lab | lab_gl | promo | nix_flake | blood | blood_ship | blood_distro | blood_audit)
                 printf -v "$v" true ;;
               *)
                 echo "::error title=ci-workflow-jobs::unknown classify variable $v"
                 exit 1 ;;
             esac
           done
+          # What bloodtest would have picked is asked for a pull request, and by
+          # hand for Blood alone. The one output that starts as false: it only informs.
+          if [ "$blood" = true ] && { [ "$EVENT" = pull_request ] || { [ "$EVENT" = workflow_dispatch ] && [ "${ONLY:-}" = blood ]; }; }; then
+            blood_audit=true
+          fi
           {
             echo "greeter_vm=$greeter_vm"
             echo "docs_site=$docs_site"
@@ -554,82 +550,25 @@ jobs:
             echo "nix_flake=$nix_flake"
             echo "blood=$blood"
             echo "blood_ship=$blood_ship"
+            echo "blood_distro=$blood_distro"
+            echo "blood_audit=$blood_audit"
           } | tee -a "$GITHUB_OUTPUT"
 
-  # The `changes` job's filter and its tests, which take a minute: beside
-  # `changes`, for which every other job waits, and beside repo-rules. On
-  # every change, as their answer hangs on nearly every file: they read all
-  # Blood sources, Nix files, scripts and workflows, and look whether each
-  # path that those name is there. ci-ok needs this job,
-  # so a filter that rots stops the merge.
-  ci-filters:
-    name: CI filters
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7
-      - name: The classify filter's own tests (no silent rot)
-        run: |
-          python3 scripts/test_check_ci_filters.py
-          python3 scripts/check-ci-filters.py
-
-  # The repository's mechanical rules (scripts/check-repo-rules, which
-  # lists them): spelling, no names after issue numbers, one nixpkgs pin,
-  # ci-ok's dependency list, the pnpm deps pins' lockfile records, and more. A few
-  # seconds of python with no build, so it runs on every change. So are the
+  # What is asked of every change, by python in seconds: the repository's
+  # mechanical rules (scripts/check-repo-rules, which lists them), the `changes`
+  # job's filter (its answer hangs on nearly every file: it reads all Blood
+  # sources, Nix files, scripts and workflows), and the title. And the
   # tests of scripts/pre-push, the local gate that runs these checks before
   # a push, of its Claude Code hook, and of the benches that are run by hand
-  # (no compositor started).
+  # (no compositor started). One job: a runner for each took longer to start than to
+  # work. A step runs when one before it failed, so all that is wrong is said at once.
   repo-rules:
     name: repo rules
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - name: Check the repository's rules
-        run: scripts/check-repo-rules
-      - name: The check's own tests
-        run: python3 scripts/test_check_repo_rules.py
-      - name: The pre-push gate's own tests
-        run: python3 scripts/test_pre_push.py
-      - name: The pre-push gate's Claude Code hook tests
-        run: python3 scripts/test_pre_push_claude_hook.py
-      - name: The tests of the benches that compare the bar and the wallpaper
-        run: |
-          python3 -m unittest discover -s scripts/scootbar-bench -p 'test_*.py'
-          python3 -m unittest discover -s scripts/scootbg-bench -p 'test_*.py'
-      # The bugs that blood-nightly.yml plants in this file, the flake and the
-      # recipes: whoever moves their text is told here, and not a night later.
-      - name: Planted bugs of the packages have their place
-        run: |
-          python3 blood/bench/package/package-plants.py --check
-          python3 blood/bench/package/distro-plants.py --check
-      - name: The scootgreet packages' script filler and its check (sh on stand-ins)
-        run: python3 packaging/scootgreet/test_fill_scripts.py
-      # actionlint over every workflow, with shellcheck on each run: script,
-      # both pinned through this repo's flake.lock (about 25 s with the
-      # installer). Here, ungated, so every workflow edit meets it.
-      - uses: DeterminateSystems/nix-installer-action@v23
-      - name: actionlint over .github/workflows
-        run: nix shell --inputs-from . nixpkgs#actionlint nixpkgs#shellcheck --command actionlint
-
-  # The squash commit's subject is the changelog entry, filed by scope: it
-  # must use a commit type from scripts/check-pr-title and name every package
-  # whose non-test code changes (scripts/check-pr-title). The same job refuses
-  # a skip-CI instruction in the PR's title, body or commits. On a PR it checks
-  # the PR's current title, and a lone commit's subject (the squash uses that
-  # instead); in the merge queue, the subject of the queued commit itself,
-  # which is what lands, so a retitle after the last push is still caught.
-  # Seconds of python and no build, like repo-rules, so it is not gated on the
-  # changed paths; pushes, dispatches and the nightly skip it, which ci-ok
-  # counts as passing.
-  pr-title:
-    name: PR title names what it changes
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
     permissions:
       contents: read
+      # The PR's current title.
       pull-requests: read
     steps:
       # Depth 2: HEAD^1..HEAD is the PR (the merge commit's first parent is
@@ -638,9 +577,18 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
-      - name: The check's own tests
+      - name: The title check's own tests
+        if: ${{ !cancelled() }}
         run: python3 scripts/test_check_pr_title.py
+      # The squash commit's subject is the changelog entry, filed by scope: it
+      # must use a commit type from scripts/check-pr-title and name every package
+      # whose non-test code changes. On a PR it checks
+      # the PR's current title, and a lone commit's subject (the squash uses that
+      # instead); in the merge queue, the subject of the queued commit itself,
+      # which is what lands, so a retitle after the last push is still caught.
+      # Pushes, dispatches and the nightly have no title.
       - name: Check the title against the changed paths
+        if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         # bash runs with pipefail: a failed git diff must fail the step.
         shell: bash
         env:
@@ -661,6 +609,7 @@ jobs:
       # check the title, the body and every commit; in the queue, the
       # queued commit itself.
       - name: No skip-CI instruction in the PR or its commits
+        if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         shell: bash
         env:
           # Untrusted input: only ever in env, never in `run:`.
@@ -691,6 +640,47 @@ jobs:
               git -C "$commits" log --format=%B "$range"
             } | scripts/check-repo-rules --skip-ci-text
           fi
+      - name: The classify filter's own tests (no silent rot)
+        if: ${{ !cancelled() }}
+        run: |
+          python3 scripts/test_check_ci_filters.py
+          python3 scripts/check-ci-filters.py
+          python3 scripts/test_bloodtest_audit.py
+      - name: Check the repository's rules
+        if: ${{ !cancelled() }}
+        run: scripts/check-repo-rules
+      - name: The check's own tests
+        if: ${{ !cancelled() }}
+        run: python3 scripts/test_check_repo_rules.py
+      - name: The pre-push gate's own tests
+        if: ${{ !cancelled() }}
+        run: python3 scripts/test_pre_push.py
+      - name: The pre-push gate's Claude Code hook tests
+        if: ${{ !cancelled() }}
+        run: python3 scripts/test_pre_push_claude_hook.py
+      - name: The tests of the benches that compare the bar and the wallpaper
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -m unittest discover -s scripts/scootbar-bench -p 'test_*.py'
+          python3 -m unittest discover -s scripts/scootbg-bench -p 'test_*.py'
+      # The bugs that blood-nightly.yml plants in this file, the flake and the
+      # recipes: whoever moves their text is told here, and not a night later.
+      - name: Planted bugs of the packages have their place
+        if: ${{ !cancelled() }}
+        run: |
+          python3 blood/bench/package/package-plants.py --check
+          python3 blood/bench/package/distro-plants.py --check
+      - name: The scootgreet packages' script filler and its check (sh on stand-ins)
+        if: ${{ !cancelled() }}
+        run: python3 packaging/scootgreet/test_fill_scripts.py
+      # actionlint over every workflow, with shellcheck on each run: script,
+      # both pinned through this repo's flake.lock (about 25 s with the
+      # installer). Here, ungated, so every workflow edit meets it.
+      - uses: DeterminateSystems/nix-installer-action@v23
+        if: ${{ !cancelled() }}
+      - name: actionlint over .github/workflows
+        if: ${{ !cancelled() }}
+        run: nix shell --inputs-from . nixpkgs#actionlint nixpkgs#shellcheck --command actionlint
 
   # The promo script (scripts/promo-shots.sh): a real run takes nix and
   # minutes, but its refusals, sets, config merge, tour stitch and
@@ -701,14 +691,30 @@ jobs:
   # ffmpeg, which the runner image lacks, so this job installs it and
   # PROMO_TESTS_NEED_FFMPEG makes them fail rather than skip without it.
   # shellcheck is on the image. Runs when the script or its tests change.
-  promo:
-    name: promo script
+  #
+  # And the session launcher harness (scripts/scoot-session-test.sh): the proof
+  # that the greeter-started session orders the display import before
+  # `scoot-session.target`, heals stale sessions, refuses live ones, blocks
+  # in `busctl wait` instead of polling, and survives a manager re-exec.
+  # Its `systemctl`/`busctl` are faked, so it uses just sh and python3 --
+  # no seat, no user manager, no nix -- and runs on ubuntu-latest as well
+  # as macOS. Runs when the launcher, its units or the harness change. What it
+  # cannot see stays a manual run: a real `systemd --user` (activation edge
+  # cases the fake may not match) and the Asahi idle-CPU measurement.
+  #
+  # Both are seconds of scripts, so they share a runner, and a change to one runs
+  # both. Fail open like the other jobs (only an explicit `false` skips).
+  session-and-promo:
+    name: Session launcher and promo scripts
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.promo != 'false' }}
+    if: ${{ !cancelled() && (needs.changes.outputs.session != 'false' || needs.changes.outputs.promo != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      - name: scripts/scoot-session-test.sh
+        run: sh scripts/scoot-session-test.sh
+      # The steps for promo run also when the launcher's failed.
       # Bounded, so a stalled mirror cannot hold the gate: in merge-queue
       # run 50759485640 a bare `apt-get` here sat for the job's whole 10
       # minutes and ci-ok failed. apt retries each download and gives up
@@ -723,6 +729,7 @@ jobs:
       # image without it), and an install that needed anything else would
       # fail here rather than pass by accident.
       - name: Install ffmpeg for the stitch tests
+        if: ${{ !cancelled() }}
         timeout-minutes: 8
         run: |
           list=/etc/apt/sources.list.d/ubuntu.sources
@@ -743,6 +750,7 @@ jobs:
           echo "::error title=apt::could not install ffmpeg in three attempts"
           exit 1
       - name: The promo scripts' tests and shellcheck
+        if: ${{ !cancelled() }}
         env:
           PROMO_TESTS_NEED_FFMPEG: "1"
         run: |
@@ -750,28 +758,6 @@ jobs:
           python3 scripts/test_promo_nixos.py
           python3 scripts/test_promo_site_assets.py
           shellcheck scripts/promo-shots.sh scripts/promo-nixos.sh scripts/promo-site-assets.sh
-
-  # The session launcher harness (scripts/scoot-session-test.sh): the proof
-  # that the greeter-started session orders the display import before
-  # `scoot-session.target`, heals stale sessions, refuses live ones, blocks
-  # in `busctl wait` instead of polling, and survives a manager re-exec.
-  # Its `systemctl`/`busctl` are faked, so it uses just sh and python3 --
-  # no seat, no user manager, no nix -- and runs on ubuntu-latest as well
-  # as macOS. Runs when the launcher, its units or the harness change, on
-  # the catch-all, and on every push to main; fail open like the other
-  # jobs (only an explicit `false` skips). What it cannot see stays a
-  # manual run: a real `systemd --user` (activation edge cases the fake
-  # may not match) and the Asahi idle-CPU measurement.
-  session-harness:
-    name: Session launcher harness
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.session != 'false' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - name: scripts/scoot-session-test.sh
-        run: sh scripts/scoot-session-test.sh
 
   # The docs site (site/, nix/docs-site.nix): its own build, so that no
   # other job gains Node in its inputs. `nix build .#docs-site` renders the static site and runs the
@@ -793,7 +779,7 @@ jobs:
   # anything the lab's bundle is built
   # from changes (lab/ bar its tests and tools, looks/, the example
   # desktops it reads, scootbar's default-bar.toml), on the
-  # catch-all, and on every push to main; fail open like the other jobs
+  # catch-all, and at night; fail open like the other jobs
   # (only an explicit `false` skips). No store cache: the pnpm dependencies
   # arrive through the derivation's own hash.
   docs-site:
@@ -958,7 +944,7 @@ jobs:
   # SCOOT_LOOK_REQUIRE=1 makes a missing binary a failure, not a skip).
   # Node and pnpm come from the flake's nixpkgs, like the docs site's. Runs
   # when lab/, looks/, docs/examples/ or a package in blood/ whose numbers
-  # it reads change, on the catch-all, and on every push to main; fail open
+  # it reads change, on the catch-all, and at night; fail open
   # like the other jobs.
   lab:
     name: Design lab (lab/)
@@ -1120,9 +1106,12 @@ jobs:
         run: node lab/scripts/gl-determinism.cjs
 
   # The programs written in Blood (blood/, blood/README.md): checked, and all of
-  # their tests, from nothing, on both kinds of processor. Runs when blood/ or
-  # what builds it changes, on the catch-all, on main and nightly. In halves, so that
+  # their tests, from nothing. Runs when blood/ or
+  # what builds it changes, on the catch-all, and nightly. In halves, so that
   # the answer comes within five minutes (dev/ci.md has what each costs).
+  # A pull request is answered by arm64 alone, whose tests are the same: of 197
+  # attempts in December none was red on x86-64 only. The merge queue, the
+  # nightly and a run by hand have both, so nothing lands untested on either.
   blood:
     name: blood (${{ matrix.arch }}, ${{ matrix.half }} of 2)
     needs: changes
@@ -1131,13 +1120,35 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [arm64, x86-64]
+        arch: ${{ fromJSON(github.event_name == 'pull_request' && '["arm64"]' || '["arm64", "x86-64"]') }}
         half: [1, 2]
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 20
+    env:
+      # What bloodtest would have picked is held against the arm64 tests.
+      AUDIT: ${{ matrix.arch == 'arm64' && (github.event_name == 'pull_request' || inputs.only == 'blood') }}
 
     steps:
+      # Depth 2: HEAD^1..HEAD is the pull request.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      # The tests of blood-test and blood-build themselves take two minutes. On a
+      # pull request they run when it changes what they are made of: themselves,
+      # the compiler and its shell. Everywhere else always, and
+      # whenever it cannot be told.
+      - name: Whether the tests of blood-test and blood-build have to run
+        id: tools
+        run: |
+          run=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && changed=$(git diff --name-only --no-renames HEAD^1 HEAD) && [ -n "$changed" ]; then
+            found=0
+            grep -qE '^(scripts/(test_)?blood[-_]|nix/blood|flake\.(nix|lock)$|blood/package\.lock$|\.github/workflows/ci\.yml$)' <<<"$changed" || found=$?
+            # 1 is "none of them"; more is an error of grep.
+            [ $found != 1 ] || run=false
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
 
       # What takes seconds and is the same on every machine: names of scripts
       # and pages that are gone, planted bugs whose text is gone, arithmetic
@@ -1158,6 +1169,11 @@ jobs:
           bash blood/bench/package/order-test.sh
 
       - uses: DeterminateSystems/nix-installer-action@v23
+
+      # The compiler, as main's nix-build.yml built it: only read, without a token.
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: scoot-sh
 
       # Outside Nix's sandbox the compiler looks for its loader under /lib,
       # which bubblewrap puts there (nix/blood.nix). Ubuntu 24.04 refuses that
@@ -1186,8 +1202,7 @@ jobs:
           path: ~/.cache/blood/v1/pkgs
           key: blood-pkgs-${{ matrix.arch }}-${{ hashFiles('nix/blood.nix', 'blood/package.lock') }}
 
-      # All of it compiles, also what no test reaches. The half with less to
-      # test does it, before its tests.
+      # All of it compiles, also what no test reaches.
       - name: blood check
         if: ${{ matrix.half == 1 }}
         shell: nix develop .#blood-ci --command bash -euo pipefail {0}
@@ -1204,24 +1219,68 @@ jobs:
         run: python3 blood/bench/mac-symbols.py
 
       - name: The tests
+        id: tests
         shell: nix develop .#blood-ci --command bash -euo pipefail {0}
         env:
           HALF: ${{ matrix.half }}
         run: |
           (cd blood && blood pkg fetch)
-          scripts/blood-fresh scripts/blood-test --half "$HALF" --timeout 120
+          scripts/blood-fresh scripts/blood-test --half "$HALF" --timeout 120 2>&1 | tee "$RUNNER_TEMP/blood-test.txt"
 
       - name: blood-test fails when it should
-        if: ${{ matrix.arch == 'arm64' && matrix.half == 2 }}
+        if: ${{ matrix.arch == 'arm64' && matrix.half == 1 && steps.tools.outputs.run != 'false' }}
         shell: nix develop .#blood-ci --command bash -euo pipefail {0}
         run: scripts/test_blood_test.sh
 
       - name: blood-build builds what changed, and fails when it should
-        if: ${{ matrix.arch == 'arm64' && matrix.half == 2 }}
+        if: ${{ matrix.arch == 'arm64' && matrix.half == 2 && steps.tools.outputs.run != 'false' }}
         shell: nix develop .#blood-ci --command bash -euo pipefail {0}
         run: |
           scripts/test_blood_build.sh
           scripts/test_blood_trim.sh
+
+      # Which of the packages that failed here would bloodtest have passed over?
+      # The bloodtest-audit job asks it meanwhile, on another runner. This only
+      # informs: none of these steps can fail the job, nor hide that a test did.
+      # dev/ci.md, "bloodtest's audit".
+      - name: What bloodtest would have picked
+        id: picks
+        if: ${{ !cancelled() && env.AUDIT == 'true' && steps.tests.outcome != 'skipped' }}
+        continue-on-error: true
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: bloodtest-picks
+          path: ${{ runner.temp }}/bloodtest
+
+      # Code that does not compile fails before bloodtest has said it.
+      - name: Give bloodtest a minute more
+        if: ${{ !cancelled() && steps.tests.outcome == 'failure' && steps.picks.outcome == 'failure' }}
+        continue-on-error: true
+        run: sleep 75
+
+      - name: Ask again
+        if: ${{ !cancelled() && steps.tests.outcome == 'failure' && steps.picks.outcome == 'failure' }}
+        continue-on-error: true
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: bloodtest-picks
+          path: ${{ runner.temp }}/bloodtest
+
+      - name: What bloodtest would have passed over
+        if: ${{ !cancelled() && env.AUDIT == 'true' && steps.tests.outcome != 'skipped' }}
+        continue-on-error: true
+        env:
+          HALF: ${{ matrix.half }}
+        run: scripts/bloodtest-audit report "$RUNNER_TEMP/bloodtest" "$RUNNER_TEMP/blood-test.txt" "$HALF"
+
+      - name: Keep what it said
+        if: ${{ !cancelled() && env.AUDIT == 'true' && steps.tests.outcome != 'skipped' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: bloodtest-audit-${{ matrix.half }}
+          path: ${{ runner.temp }}/bloodtest
+          if-no-files-found: ignore
 
       - name: Save Blood's downloads
         if: ${{ !cancelled() && matrix.half == 1 && github.ref == 'refs/heads/main' && steps.blood-pkgs.outputs.cache-hit != 'true' }}
@@ -1230,67 +1289,55 @@ jobs:
           path: ~/.cache/blood/v1/pkgs
           key: ${{ steps.blood-pkgs.outputs.cache-primary-key }}
 
-  # Can bloodtest be trusted to choose which tests run? It runs all of Blood's,
-  # from nothing, and says which that failed it would not have picked. It only informs: not in `ci-ok`, and what it finds stops nobody.
-  # dev/ci.md, "bloodtest's audit", says how to read it. In the queue, on main
-  # and at night it does nothing.
+  # Can bloodtest be trusted to choose which tests run? It is asked what it would
+  # have picked for this change, and the arm64 halves of the `blood` job, which run
+  # every test anyway, say which failed that it had passed over. It only
+  # informs: not in `ci-ok`, and what it finds stops nobody. dev/ci.md, "bloodtest's
+  # audit", says how to read it. On a pull request and by hand for Blood alone.
   bloodtest-audit:
     name: bloodtest audit (Blood)
     needs: changes
     # Fail open, as above.
-    if: ${{ !cancelled() && needs.changes.outputs.blood != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.blood-audit != 'false' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
     continue-on-error: true
-    env:
-      AUDIT: ${{ github.event_name == 'pull_request' || inputs.only == 'blood' }}
 
     steps:
       # A pull request's merge commit and its parents, the first of which is the
       # base; by hand all of it, for where the branch left main.
       - uses: actions/checkout@v7
-        if: env.AUDIT == 'true'
         with:
           fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
 
       - uses: DeterminateSystems/nix-installer-action@v23
-        if: env.AUDIT == 'true'
 
       # As in the job above.
-      - name: Let the tests make namespaces and GPU buffers
-        if: env.AUDIT == 'true'
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: scoot-sh
+
+      - name: Allow unprivileged user namespaces
         run: |
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
-          [ -e /dev/udmabuf ] || sudo modprobe udmabuf
-          sudo chmod a+rw /dev/udmabuf
 
-      # Only downloads, never what was compiled or which tests passed.
-      - name: Restore Blood's downloads
-        if: env.AUDIT == 'true'
-        uses: actions/cache/restore@v6
-        with:
-          path: ~/.cache/blood/v1/pkgs
-          key: blood-pkgs-arm64-${{ hashFiles('nix/blood.nix', 'blood/package.lock') }}
-
-      # bloodtest as flake.lock pins it. pytest runs those of scripts/update-blood.
-      - name: Run everything, and see what it would have picked
-        if: env.AUDIT == 'true'
+      # bloodtest as flake.lock pins it. It lists, and runs nothing.
+      - name: Ask bloodtest what it would pick
         env:
           BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'origin/main' }}
-          OUT: ${{ runner.temp }}/bloodtest-audit
         run: |
           # shellcheck disable=SC2016
-          python=$(nix build --no-link --print-out-paths --impure --expr '
-            with (builtins.getFlake "git+file://${toString ./.}?shallow=1").inputs.nixpkgs.legacyPackages.${builtins.currentSystem};
-            python3.withPackages (p: [ p.pytest ])')
-          PATH=$python/bin:$PATH
-          export PATH
-          # shellcheck disable=SC2016
           nix shell --inputs-from . bloodtest#default --command nix develop .#blood-ci --command bash -euo pipefail -c '
-            (cd blood && blood pkg fetch)
-            scripts/bloodtest-audit "$(git merge-base HEAD "$BASE")"'
+            scripts/bloodtest-audit picks "$(git merge-base HEAD "$BASE")" "$RUNNER_TEMP/bloodtest"'
+
+      - name: Hand it to the jobs that run the tests
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: bloodtest-picks
+          path: ${{ runner.temp }}/bloodtest
+          if-no-files-found: error
 
       # The packages are built in the queue, which refuses a program whose list
       # in blood/order is too old. Told here first, above half of that. Where
@@ -1299,21 +1346,13 @@ jobs:
         if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.blood-ship == 'false' }}
         run: blood/bench/package/package.sh --lists
 
-      - name: Keep what it said
-        if: ${{ !cancelled() && env.AUDIT == 'true' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: bloodtest-audit
-          path: ${{ runner.temp }}/bloodtest-audit
-          if-no-files-found: ignore
-
   # The Nix packages of the programs in Blood, as they are installed: built,
   # looked at (no compiler inside, every library found) and started. Then the
   # compositor that was built meets clients that send numbers and keymaps
   # which nobody should, and on x86-64, where the runner has KVM, a NixOS
   # machine is logged in to, locked and unlocked with them, and in another a
   # screen reader reads the lock. In the merge
-  # queue, on main and nightly; on a pull request only for what the packages
+  # queue and nightly; on a pull request only for what the packages
   # are made of (the `changes` job).
   blood-packages:
     name: blood packages (${{ matrix.arch }})
@@ -1420,13 +1459,15 @@ jobs:
   # The packages for Debian, Ubuntu, Fedora, openSUSE and Arch
   # (blood/DISTRO.md): put over the last Rust ones and back in every format, then
   # installed, used and removed in a clean system: here the oldest glibc and
-  # one more format on each processor, all systems at night
-  # (blood-nightly.yml). When: as blood-packages.
+  # one more format on each processor. When packaging/, their Nix files or their
+  # scripts change, and by hand; else blood-nightly.yml sees it, on all
+  # systems, and release.yml before it publishes any (dev/ci.md, "What is only
+  # seen at night").
   blood-distro:
     name: blood deb, rpm, arch (${{ matrix.arch }})
     needs: changes
     # Fail open, as above.
-    if: ${{ !cancelled() && needs.changes.outputs.blood-ship != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.blood-distro != 'false' }}
     strategy:
       fail-fast: false
       matrix:
@@ -1490,11 +1531,8 @@ jobs:
     if: always()
     needs:
       - changes
-      - ci-filters
       - repo-rules
-      - pr-title
-      - promo
-      - session-harness
+      - session-and-promo
       - docs-site
       - nix-check
       - scootgreet-nixos

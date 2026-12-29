@@ -514,6 +514,9 @@ fails as well, the compiler is not to blame.
 When only a part of a group has to run, each package of it runs alone, in a folder of its own: in the group's, Blood checks
 all that the part uses anew at each edit. An edit of `scootlaunch` took 9 to 10 s that way and 3 s alone.
 
+CI runs the groups in two halves (`--half`): the two of `scoot`, `kept` and `apps`; and `bar`, `ui` and `rest`.
+`scripts/blood-test --list` names the packages of each.
+
 A new package needs no change: it is in `rest`. To see where the time of a
 run goes: `BLOOD_DB=... blood --self-profile test PACKAGE`; look at `asks:`, where
 `fresh` means that it was checked again.

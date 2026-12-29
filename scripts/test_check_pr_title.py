@@ -323,7 +323,7 @@ class Workflow(unittest.TestCase):
         return match.group(1)
 
     def test_the_title_reaches_the_script_through_env_only(self):
-        block = self.job_block("pr-title")
+        block = self.job_block("repo-rules")
         for run_line in re.findall(r"run: (.*)", block):
             self.assertNotIn("${{", run_line)
         for step in re.split(r"(?m)^      - ", block):
@@ -331,16 +331,24 @@ class Workflow(unittest.TestCase):
         self.assertIn("TITLE: ${{ github.event.pull_request.title }}", block)
 
     def test_it_runs_on_pull_requests_and_in_the_queue_and_ci_ok_needs_it(self):
-        block = self.job_block("pr-title")
-        self.assertIn("if: github.event_name == 'pull_request' || github.event_name == 'merge_group'\n", block)
-        self.assertIn("- pr-title\n", self.job_block("ci-ok"))
+        block = self.job_block("repo-rules")
+        for name in ("Check the title against the changed paths", "No skip-CI instruction in the PR or its commits"):
+            step = block[block.index(f"- name: {name}\n"):]
+            self.assertIn("        if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}\n",
+                          step.split("\n      - ")[0])
+        self.assertIn("- repo-rules\n", self.job_block("ci-ok"))
 
     def test_it_is_not_gated_on_the_changed_paths(self):
-        # Like repo-rules: a docs-only queue entry still checks its title.
-        self.assertNotIn("needs:", self.job_block("pr-title"))
+        # A docs-only queue entry still checks its title.
+        self.assertNotRegex(self.job_block("repo-rules"), r"(?m)^    (needs|if):")
+
+    def test_only_the_steps_that_ask_github_get_the_token(self):
+        steps = self.job_block("repo-rules").split("\n      - ")
+        self.assertEqual([s.split("\n")[0] for s in steps if "github.token" in s or "secrets." in s],
+                         ["name: Check the title against the changed paths", "name: No skip-CI instruction in the PR or its commits"])
 
     def test_the_queue_checks_the_squash_commit(self):
-        block = self.job_block("pr-title")
+        block = self.job_block("repo-rules")
         self.assertIn('if [ "$GITHUB_EVENT_NAME" = merge_group ]; then', block)
         self.assertIn("scripts/check-pr-title --head-commit", block)
         self.assertIn("fetch-depth: 2", block)
@@ -351,17 +359,17 @@ class Workflow(unittest.TestCase):
         self.assertRegex(self.text, r"(?m)^  pull_request:\n(?!    types:)")
 
     def test_the_title_job_can_read_the_current_title(self):
-        block = self.job_block("pr-title")
+        block = self.job_block("repo-rules")
         self.assertIn("pull-requests: read", block)
         self.assertIn("PR_NUMBER: ${{ github.event.pull_request.number }}", block)
 
     def test_the_title_step_knows_how_many_commits_the_pr_has(self):
-        block = self.job_block("pr-title")
+        block = self.job_block("repo-rules")
         step = block[block.index("- name: Check the title"):]
         self.assertIn("PR_COMMITS: ${{ github.event.pull_request.commits }}", step)
 
     def test_the_title_step_fails_when_git_diff_fails(self):
-        block = self.job_block("pr-title")
+        block = self.job_block("repo-rules")
         step = block[block.index("- name: Check the title"):]
         self.assertIn("shell: bash", step)
 

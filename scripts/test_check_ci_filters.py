@@ -46,9 +46,11 @@ def _load_checker():
 cf = _load_checker()
 CI_YML = (ROOT / ".github/workflows/ci.yml").read_text()
 
-# Every classify variable, from the changes job's outputs: a new output is
+# What no path decides: it follows `blood` on a pull request.
+NO_PATH = {"blood_audit"}
+# Every other classify variable, from the changes job's outputs: a new output is
 # in every "runs nothing" assertion below without an edit here.
-JOBS = list(dict.fromkeys(cf.classify_outputs(CI_YML).values()))
+JOBS = [v for v in dict.fromkeys(cf.classify_outputs(CI_YML).values()) if v not in NO_PATH]
 
 
 def classify(paths):
@@ -159,7 +161,8 @@ CASES = {
     # and the greeter's VMs
     "nix/scootgreet-vm-test.nix": {"greeter_vm", "nix_flake"},
     "nix/modules/scootgreet-nixos.nix": {"greeter_vm", "nix_flake"},
-    # CI's own checks: the always-run ci-filters, repo-rules and pr-title jobs
+    # CI's own checks: the repo-rules job, which runs on every change
+    "scripts/test_bloodtest_audit.py": set(),
     "scripts/test_check_ci_filters.py": set(),
     "scripts/check-ci-filters.py": set(),
     "scripts/check-repo-rules": set(),
@@ -212,7 +215,7 @@ NOT_RUN = {
     "lab/scripts/foo.mjs": EVERYTHING - {"lab"},
     "lab/scripts/check-bundle.mjs": EVERYTHING - {"lab", "docs_site"},
     "site/cli-help/scootbar.txt": EVERYTHING - {"docs_site", "blood_ship"},
-    "packaging/deb/scoot.desktop": EVERYTHING - {"blood", "blood_ship"},
+    "packaging/deb/scoot.desktop": EVERYTHING - {"blood", "blood_ship", "blood_distro"},
 }
 
 
@@ -393,10 +396,11 @@ class StrictGateTest(unittest.TestCase):
 
     def test_the_jobs_named_so_are_there_and_have_no_gate(self):
         self.assertLessEqual(cf.UNGATED, set(jobs()))
-        body = jobs()["repo-rules"]
-        gated = "    needs: changes\n    if: ${{ !cancelled() && needs.changes.outputs.lab != 'false' }}\n" + body
+        body = jobs()["ci-ok"]
+        gated = body.replace("    if: always()\n", "    if: ${{ !cancelled() && needs.changes.outputs.lab != 'false' }}\n")
+        self.assertNotEqual(body, gated)
         errors = new_errors(CI_YML.replace(body, gated))
-        self.assertTrue(any("bad gate" in e and "repo-rules" in e for e in errors), errors)
+        self.assertTrue(any("bad gate" in e and "ci-ok" in e for e in errors), errors)
 
 
 class NixReadsTest(unittest.TestCase):
@@ -506,18 +510,38 @@ class ClassifyStepTest(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stdout)
 
     def test_these_tests_run_on_every_change_and_no_job_waits_for_them(self):
-        body = jobs()["ci-filters"]
-        for script in ("test_check_ci_filters.py", "check-ci-filters.py"):
+        body = jobs()["repo-rules"]
+        for script in ("test_check_ci_filters.py", "check-ci-filters.py", "test_bloodtest_audit.py"):
             self.assertRegex(body, rf"(?m)^          python3 scripts/{re.escape(script)}$")
             self.assertNotRegex(jobs()["changes"], rf"python3 scripts/{re.escape(script)}")
         self.assertIsNone(cf.job_if(body))
         self.assertNotIn("continue-on-error", body)
-        self.assertIn("      - ci-filters\n", jobs()["ci-ok"])
+        self.assertIn("      - repo-rules\n", jobs()["ci-ok"])
         self.assertEqual([n for n, b in jobs().items() if n != "ci-ok"
-                          and re.search(r"(?m)^    needs:.*\bci-filters\b|^      - ci-filters$", b)], [])
+                          and re.search(r"(?m)^    needs:.*\brepo-rules\b|^      - repo-rules$", b)], [])
+
+    def test_a_check_that_fails_hides_none_after_it(self):
+        # What were jobs of their own are steps of one: each says what it finds.
+        for job, first in (("repo-rules", 1), ("session-and-promo", 2)):
+            steps = re.split(r"(?m)^      - ", jobs()[job].split("    steps:\n", 1)[1])[1 + first:]
+            self.assertGreater(len(steps), 1)
+            for step in steps:
+                with self.subTest(job=job, step=step.splitlines()[0]):
+                    self.assertRegex(step, r"(?m)^        if: \$\{\{ !cancelled\(\)( && \(.*\))? \}\}$")
+
+    def test_bloodtest_is_asked_on_a_pull_request_and_by_hand_for_blood(self):
+        program, page = self.new("blood/scoot/main.blood"), self.new("site/src/content/docs/planted.md")
+        run = lambda *a, **k: "blood_audit" in self.run_step(*a, paths_only=False, **k)
+        self.assertTrue(run(program))
+        self.assertTrue(run(program, "workflow_dispatch", only="blood"))
+        self.assertFalse(run(page))
+        for event in ("merge_group", "schedule", "workflow_dispatch"):
+            with self.subTest(event=event):
+                self.assertFalse(run(program, event))
 
     @classmethod
-    def run_step(cls, edit, event="pull_request", before=None):
+    def run_step(cls, edit, event="pull_request", paths_only=True, only=""):
+        """The outputs set true."""
         script = cls.classify_script()
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
@@ -528,7 +552,7 @@ class ClassifyStepTest(unittest.TestCase):
             git("add", "-A")
             git("commit", "-q", "-m", "base")
             base = ""
-            if event in ("merge_group", "push"):  # it fetches what it compares with
+            if event == "merge_group":  # it fetches what it compares with
                 git("branch", "group-base")
                 git("remote", "add", "origin", str(tmp))
                 base = git("rev-parse", "HEAD").stdout.decode().strip()
@@ -537,13 +561,12 @@ class ClassifyStepTest(unittest.TestCase):
             git("commit", "-q", "-m", "change")
             out = tmp / "out"
             out.write_text("")
-            env = {"PATH": f"{Path(sys.executable).parent}:/usr/bin:/bin",
+            env = {"PATH": f"{Path(sys.executable).parent}:/usr/bin:/bin", "ONLY": only,
                    "EVENT": event, "MQ_BASE": base if event == "merge_group" else "",
-                   "BEFORE": before if before is not None else base if event == "push" else "",
                    "GITHUB_OUTPUT": str(out)}
             subprocess.run(["bash", "-e", "-c", script], cwd=tmp, env=env, check=True,
                            capture_output=True)
-            return {k for k, v in (line.split("=", 1) for line in out.read_text().split()) if v == "true"}
+            return {k for k, v in (line.split("=", 1) for line in out.read_text().split()) if v == "true"} - (NO_PATH if paths_only else set())
 
     @staticmethod
     def new(rel):
@@ -561,21 +584,31 @@ class ClassifyStepTest(unittest.TestCase):
         program = self.new("blood/scoot/main.blood")
         self.assertEqual(self.run_step(program), {"blood"})
         self.assertEqual(self.run_step(program, "merge_group"), self.QUEUE)
-        self.assertEqual(self.run_step(self.new("nix/blood-distro.nix")), {"nix_flake", "blood_ship"})
+        self.assertEqual(self.run_step(self.new("nix/blood-distro.nix")), {"nix_flake", "blood_ship", "blood_distro"})
         page = self.new("site/src/content/docs/planted.md")
         self.assertEqual(self.run_step(page, "merge_group"), {"docs_site"})
 
-    def test_a_push_to_main_runs_all_but_what_blood_did_not_change(self):
-        page = self.new("site/src/content/docs/planted.md")
-        self.assertEqual(self.run_step(page, "schedule"), EVERYTHING)
-        self.assertEqual(self.run_step(page, "push"), EVERYTHING - {"blood", "blood_ship"})
-        for rel in ("blood/scoot/main.blood", "nix/blood-apps.nix", "flake.lock", "a/path/nobody/knows"):
+    def test_every_night_runs_all_but_the_job_that_the_other_nightly_has(self):
+        for rel in ("site/src/content/docs/planted.md", "blood/scoot/main.blood", "a/path/nobody/knows"):
             with self.subTest(rel=rel):
-                self.assertEqual(self.run_step(self.new(rel), "push"), EVERYTHING)
-        # A branch that is new, and a commit that is gone.
-        for before in ("", "0" * 40, "1" * 40):
-            with self.subTest(before=before):
-                self.assertEqual(self.run_step(page, "push", before), EVERYTHING)
+                self.assertEqual(self.run_step(self.new(rel), "schedule"), EVERYTHING - {"blood_distro"})
+        night = (ROOT / ".github/workflows/blood-nightly.yml").read_text()
+        for line in jobs()["blood-distro"].split("        run: |\n", 2)[2].split("\n\n")[0].splitlines():
+            self.assertIn(line.strip(), night)
+
+    def test_the_debian_fedora_and_arch_packages_wait_for_the_night_unless_theirs_changed(self):
+        for event in ("pull_request", "merge_group"):
+            for rel, want in {"blood/scoot/main.blood": False, "blood/link.sh": False, "nix/blood-apps.nix": False,
+                              "packaging/rpm/planted": True, "packaging/deb/scoot.desktop": True, "nix/blood-distro.nix": True,
+                              "nix/blood-portable-cc.nix": True, "blood/bench/package/distro.sh": True,
+                              "a/path/nobody/knows": True, "flake.lock": True}.items():
+                with self.subTest(event=event, rel=rel):
+                    self.assertEqual("blood_distro" in self.run_step(self.new(rel), event), want)
+        # What has not been seen there is seen before anybody can install it.
+        release = (ROOT / ".github/workflows/release.yml").read_text()
+        self.assertIn('blood/bench/package/distro.sh "$RUNNER_TEMP/packages"', cf.jobs(release)["build"])
+        self.assertIn("    needs: [resolve, papers, build]\n", cf.jobs(release)["assemble"])
+        self.assertIn("    needs: [resolve, assemble, verify]\n", cf.jobs(release)["publish"])
 
 
 class WorkflowJobsTest(unittest.TestCase):
@@ -585,10 +618,10 @@ class WorkflowJobsTest(unittest.TestCase):
     place runs everything."""
 
     EVERYTHING = EVERYTHING
-    PROMO_STEP = "          python3 scripts/test_promo_shots.py\n"
+    SITE_STEP = "          python3 site/scripts/test-look-tokens.py\n"
 
     @staticmethod
-    def run_edit(head, base=lambda text: text, files=()):
+    def run_edit(head, base=lambda text: text, files=(), paths_only=True):
         """The outputs set true when ci.yml goes from base(real) to head(that)."""
         base_text = base(CI_YML)
         head_text = head(base_text)
@@ -621,63 +654,63 @@ class WorkflowJobsTest(unittest.TestCase):
                    "EVENT": "pull_request", "MQ_BASE": "", "GITHUB_OUTPUT": str(out)}
             subprocess.run(["bash", "-e", "-c", script], cwd=tmp, env=env, check=True,
                            capture_output=True)
-            return {k for k, v in (line.split("=", 1) for line in out.read_text().split()) if v == "true"}
+            return {k for k, v in (line.split("=", 1) for line in out.read_text().split()) if v == "true"} - (NO_PATH if paths_only else set())
 
     @classmethod
-    def edit_promo_step(cls, text):
-        assert text.count(cls.PROMO_STEP) == 1
-        return text.replace(cls.PROMO_STEP, cls.PROMO_STEP + "          echo planted\n")
+    def edit_site_step(cls, text):
+        assert text.count(cls.SITE_STEP) == 1
+        return text.replace(cls.SITE_STEP, cls.SITE_STEP + "          echo planted\n")
 
     @staticmethod
     def plant(text, job):
         """text with job inserted just before ci-ok."""
         return text.replace("\n  ci-ok:\n", "\n" + job + "\n  ci-ok:\n", 1)
 
-    AFTER_PROMO = ("  planted-after-promo:\n"
-                   "    needs: [changes, promo]\n"
+    AFTER_SITE = ("  planted-after-site:\n"
+                   "    needs: [changes, docs-site]\n"
                    "    if: ${{ !cancelled() && needs.changes.outputs.lab != 'false' }}\n"
                    "    runs-on: ubuntu-latest\n"
                    "    steps:\n"
                    "      - run: echo after\n")
 
     def test_a_step_only_edit_runs_the_job_ci_ok_and_what_needs_it(self):
-        self.assertEqual(self.run_edit(self.edit_promo_step), {"promo"})
+        self.assertEqual(self.run_edit(self.edit_site_step), {"docs_site"})
         # An edit to ci-ok alone runs nothing more: it runs on every event.
         ci_ok = jobs()["ci-ok"]
         self.assertEqual(self.run_edit(lambda t: t.replace(ci_ok, ci_ok.replace(
             "      - name: Every job passed or was skipped\n",
             "      - name: Every job passed or was skipped\n        # planted\n", 1), 1)), set())
-        # ci-ok runs on every event and collects promo's result.
+        # ci-ok runs on every event and collects the site's result.
         self.assertEqual(cf.job_if(jobs()["ci-ok"]), "always()")
-        self.assertIn("      - promo\n", jobs()["ci-ok"])
-        # A job that needs promo runs too, and so does one that needs it.
+        self.assertIn("      - docs-site\n", jobs()["ci-ok"])
+        # A job that needs it runs too, and so does one that needs it.
         after_after = ("  planted-after-after:\n"
                        "    needs:\n"
-                       "      - planted-after-promo\n"
+                       "      - planted-after-site\n"
                        "    if: ${{ !cancelled() && needs.changes.outputs.session != 'false' }}\n"
                        "    runs-on: ubuntu-latest\n"
                        "    steps:\n"
                        "      - run: echo after after\n")
-        base = lambda t: self.plant(self.plant(t, self.AFTER_PROMO), after_after)
-        self.assertEqual(self.run_edit(self.edit_promo_step, base=base), {"promo", "lab", "session"})
+        base = lambda t: self.plant(self.plant(t, self.AFTER_SITE), after_after)
+        self.assertEqual(self.run_edit(self.edit_site_step, base=base), {"docs_site", "lab", "session"})
 
     def test_a_dependent_that_reads_the_jobs_context_runs_everything(self):
-        for read in ("needs.promo.result", "needs.promo.outputs.x",
+        for read in ("needs.docs-site.result", "needs.docs-site.outputs.x",
                      # GitHub reads context names in any case.
-                     "NEEDS.promo.result", "Needs['promo'].result", "toJSON(needs)"):
+                     "NEEDS.docs-site.result", "Needs['docs-site'].result", "toJSON(needs)"):
             with self.subTest(read):
-                job = self.AFTER_PROMO.replace("echo after", f"echo ${{{{ {read} }}}}")
+                job = self.AFTER_SITE.replace("echo after", f"echo ${{{{ {read} }}}}")
                 base = lambda t, job=job: self.plant(t, job)
-                self.assertEqual(self.run_edit(self.edit_promo_step, base=base), self.EVERYTHING)
+                self.assertEqual(self.run_edit(self.edit_site_step, base=base), self.EVERYTHING)
         # In a double-quoted scalar GitHub decodes x6e and u006e escapes to n,
-        # so each of these reads needs.promo without the text saying needs.
+        # so each of these reads needs.docs-site without the text saying needs.
         for escape in ("x6e", "u006e"):
             with self.subTest(escape):
-                job = self.AFTER_PROMO.replace(
+                job = self.AFTER_SITE.replace(
                     "      - run: echo after\n",
-                    f'      - run: "echo ${{{{ {chr(92) + escape}eeds.promo.result }}}}"\n')
+                    f'      - run: "echo ${{{{ {chr(92) + escape}eeds.docs-site.result }}}}"\n')
                 base = lambda t, job=job: self.plant(t, job)
-                self.assertEqual(self.run_edit(self.edit_promo_step, base=base), self.EVERYTHING)
+                self.assertEqual(self.run_edit(self.edit_site_step, base=base), self.EVERYTHING)
 
     def test_an_edit_outside_the_jobs_runs_everything(self):
         for what, head in {
@@ -710,22 +743,22 @@ class WorkflowJobsTest(unittest.TestCase):
             "verbatim tag": "    env:\n      A: !<tag:yaml.org,2002:str> a\n",
         }.items():
             with self.subTest(what):
-                head = lambda t, line=line: self.edit_promo_step(
-                    t.replace("  promo:\n    name: promo script\n", "  promo:\n    name: promo script\n" + line, 1))
+                head = lambda t, line=line: self.edit_site_step(
+                    t.replace("  docs-site:\n    name: Docs site (Starlight + llms.txt)\n", "  docs-site:\n    name: Docs site (Starlight + llms.txt)\n" + line, 1))
                 self.assertEqual(self.run_edit(head), self.EVERYTHING)
 
     def test_a_new_job_runs_on_its_own_gate(self):
-        job = self.AFTER_PROMO.replace("planted-after-promo", "planted-new").replace("[changes, promo]", "changes")
+        job = self.AFTER_SITE.replace("planted-after-site", "planted-new").replace("[changes, docs-site]", "changes")
         self.assertEqual(self.run_edit(lambda t: self.plant(t, job)), {"lab"})
 
     def test_another_change_in_the_same_diff_still_runs_its_jobs(self):
-        self.assertEqual(self.run_edit(self.edit_promo_step, files=["blood/scoot/planted.blood"]),
-                         {"blood", "promo"})
+        self.assertEqual(self.run_edit(self.edit_site_step, files=["blood/scoot/planted.blood"]),
+                         {"blood", "docs_site"})
 
     def test_when_the_script_cannot_run_everything_runs(self):
         # The base has no jobs: block the script can read.
         broken = lambda t: t.replace("\njobs:\n", "\njobz:\n", 1)
-        self.assertEqual(self.run_edit(lambda t: self.edit_promo_step(CI_YML), base=broken),
+        self.assertEqual(self.run_edit(lambda t: self.edit_site_step(CI_YML), base=broken),
                          self.EVERYTHING)
 
     def test_a_top_level_key_after_the_jobs_runs_everything(self):
@@ -734,71 +767,71 @@ class WorkflowJobsTest(unittest.TestCase):
             "env": "\nenv:\n  PLANTED: 1\n",
         }.items():
             with self.subTest(what):
-                head = lambda t, tail=tail: self.edit_promo_step(t) + tail
+                head = lambda t, tail=tail: self.edit_site_step(t) + tail
                 self.assertEqual(self.run_edit(head), self.EVERYTHING)
                 self.assertEqual(self.run_edit(lambda t, tail=tail: t + tail), self.EVERYTHING)
 
-    PROMO_IF = "    if: ${{ !cancelled() && needs.changes.outputs.promo != 'false' }}\n"
+    SITE_IF = "    if: ${{ !cancelled() && needs.changes.outputs.docs-site != 'false' }}\n"
 
     @classmethod
-    def promo_if(cls, text, new):
-        start = text.index("\n  promo:\n")
-        at = text.index(cls.PROMO_IF, start)
-        return text[:at] + new + text[at + len(cls.PROMO_IF):]
+    def site_if(cls, text, new):
+        start = text.index("\n  docs-site:\n")
+        at = text.index(cls.SITE_IF, start)
+        return text[:at] + new + text[at + len(cls.SITE_IF):]
 
     def test_an_if_only_edit_runs_the_job_on_its_new_gate(self):
         # Only the if: changes, and the gate forced is HEAD's, not BASE's.
-        head = lambda t: self.promo_if(t, "    if: ${{ !cancelled() && needs.changes.outputs.lab != 'false' }}\n")
+        head = lambda t: self.site_if(t, "    if: ${{ !cancelled() && needs.changes.outputs.lab != 'false' }}\n")
         self.assertEqual(self.run_edit(head), {"lab"})
         either = ("    if: ${{ !cancelled() && (needs.changes.outputs.lab != 'false' || "
                   "needs.changes.outputs.session != 'false') }}\n")
-        self.assertEqual(self.run_edit(lambda t: self.promo_if(t, either)), {"lab", "session"})
+        self.assertEqual(self.run_edit(lambda t: self.site_if(t, either)), {"lab", "session"})
 
     def test_an_and_gate_sets_each_of_its_outputs(self):
         both = ("    if: ${{ !cancelled() && needs.changes.outputs.lab != 'false' && "
                 "needs.changes.outputs.session != 'false' }}\n")
-        self.assertEqual(self.run_edit(lambda t: self.promo_if(t, both)), {"lab", "session"})
+        self.assertEqual(self.run_edit(lambda t: self.site_if(t, both)), {"lab", "session"})
 
     def test_an_if_it_cannot_force_runs_everything(self):
         for what, new in {
-            "multi-line": "    if: ${{ !cancelled() &&\n      needs.changes.outputs.promo != 'false' }}\n",
+            "multi-line": "    if: ${{ !cancelled() &&\n      needs.changes.outputs.docs-site != 'false' }}\n",
             "multi-line, the gate on its second line": ("    if: github.event_name == 'push' ||\n"
-                                                        "      needs.changes.outputs.promo != 'false'\n"),
-            "quoted multi-line": "    if: \"${{ !cancelled() &&\n      needs.changes.outputs.promo != 'false' }}\"\n",
-            "block scalar": "    if: >-\n      ${{ needs.changes.outputs.promo != 'false' }}\n",
-            "bracket form": "    if: ${{ !cancelled() && needs.changes.outputs['promo'] != 'false' }}\n",
-            "negated": "    if: ${{ !cancelled() && needs.changes.outputs.promo == 'false' }}\n",
-            "beside an event test": ("    if: ${{ !cancelled() && needs.changes.outputs.promo != 'false' && "
+                                                        "      needs.changes.outputs.docs-site != 'false'\n"),
+            "quoted multi-line": "    if: \"${{ !cancelled() &&\n      needs.changes.outputs.docs-site != 'false' }}\"\n",
+            "block scalar": "    if: >-\n      ${{ needs.changes.outputs.docs-site != 'false' }}\n",
+            "bracket form": "    if: ${{ !cancelled() && needs.changes.outputs['docs-site'] != 'false' }}\n",
+            "negated": "    if: ${{ !cancelled() && needs.changes.outputs.docs-site == 'false' }}\n",
+            "beside an event test": ("    if: ${{ !cancelled() && needs.changes.outputs.docs-site != 'false' && "
                                      "github.event_name == 'push' }}\n"),
             "an unknown output": "    if: ${{ !cancelled() && needs.changes.outputs.planted != 'false' }}\n",
             "multi-line, a blank line before the rest": ("    if: github.event_name == 'push' ||\n\n"
-                                                         "      needs.changes.outputs.promo != 'false'\n"),
-            "folded block, a blank line first": "    if: >\n\n      ${{ needs.changes.outputs.promo == 'false' }}\n",
+                                                         "      needs.changes.outputs.docs-site != 'false'\n"),
+            "folded block, a blank line first": "    if: >\n\n      ${{ needs.changes.outputs.docs-site == 'false' }}\n",
             "a whole gate that goes on, past its line, with no needs": (
-                "    if: ${{ !cancelled() && needs.changes.outputs.promo != 'false' }}\n"
+                "    if: ${{ !cancelled() && needs.changes.outputs.docs-site != 'false' }}\n"
                 "      && github.event_name == 'push'\n"),
             "quoted, a blank line inside": ("    if: \"${{ !cancelled() &&\n\n"
-                                            "      needs.changes.outputs.promo == 'false' }}\"\n"),
+                                            "      needs.changes.outputs.docs-site == 'false' }}\"\n"),
         }.items():
             with self.subTest(what):
-                self.assertEqual(self.run_edit(lambda t, new=new: self.promo_if(t, new)), self.EVERYTHING)
+                self.assertEqual(self.run_edit(lambda t, new=new: self.site_if(t, new)), self.EVERYTHING)
 
     def test_an_escaped_quoted_or_capitalised_if_runs_everything(self):
         # GitHub decodes a double-quoted x6e or u006e escape to n and reads
-        # NEEDS as needs, so each of these is promo's real gate in a form the
+        # NEEDS as needs, so each of these is the site's real gate in a form the
         # script would not read.
-        gate = "!cancelled() && {}eeds.changes.outputs.promo != 'false'"
+        gate = "!cancelled() && {}eeds.changes.outputs.docs-site != 'false'"
         for what, new in {
             "x6e escape in double quotes": f'    if: "${{{{ {gate.format(chr(92) + "x6e")} }}}}"\n',
             "u006e escape in double quotes": f'    if: "${{{{ {gate.format(chr(92) + "u006e")} }}}}"\n',
             "double-quoted": f'    if: "${{{{ {gate.format("n")} }}}}"\n',
-            "single-quoted": "    if: '${{ !cancelled() && needs.changes.outputs.promo != ''false'' }}'\n",
+            "single-quoted": "    if: '${{ !cancelled() && needs.changes.outputs.docs-site != ''false'' }}'\n",
             "capitalised": f"    if: ${{{{ {gate.format('N').replace('Needs', 'NEEDS')} }}}}\n",
         }.items():
             with self.subTest(what):
-                self.assertEqual(self.run_edit(lambda t, new=new: self.promo_if(t, new)), self.EVERYTHING)
+                self.assertEqual(self.run_edit(lambda t, new=new: self.site_if(t, new)), self.EVERYTHING)
 
-    BEFORE_PROMO = ("  planted-before-promo:\n"
+    BEFORE_SITE = ("  planted-before-site:\n"
                     "    needs: changes\n"
                     "    if: ${{ !cancelled() && needs.changes.outputs.session != 'false' }}\n"
                     "    runs-on: ubuntu-latest\n"
@@ -806,16 +839,16 @@ class WorkflowJobsTest(unittest.TestCase):
                     "      - run: echo before\n")
 
     @staticmethod
-    def in_promo(text, anchor, new):
-        """text with new just before the first anchor in the promo job."""
-        at = text.index(anchor, text.index("\n  promo:\n"))
+    def in_site(text, anchor, new):
+        """text with new just before the first anchor in the docs-site job."""
+        at = text.index(anchor, text.index("\n  docs-site:\n"))
         return text[:at] + new + text[at:]
 
     def test_a_running_job_that_reads_needs_past_its_gate_runs_everything(self):
         # Only the outputs a job-level if: names are forced, so a step that
         # reads another output sees it unset. Here it would skip the step,
         # ci-ok would pass, and main would go red.
-        tests_step = "      - name: The promo scripts' tests and shellcheck\n"
+        tests_step = "      - name: Site look tokens (fresh, AA, custom.css uses only tokens)\n"
         esc = chr(92) + "x6e"
         steps = {
             "a step's if:": "      - if: ${{ needs.changes.outputs.lab != 'false' }}\n        run: exit 1\n",
@@ -834,47 +867,47 @@ class WorkflowJobsTest(unittest.TestCase):
         }
         for what, step in steps.items():
             with self.subTest(what):
-                head = lambda t, step=step: self.in_promo(t, tests_step, step)
+                head = lambda t, step=step: self.in_site(t, tests_step, step)
                 self.assertEqual(self.run_edit(head), self.EVERYTHING)
         with self.subTest("a matrix"):
             matrix = ("    strategy:\n      matrix:\n"
                       "        lab: ${{ fromJSON(needs.changes.outputs.lab != 'false' && '[1]' || '[]') }}\n")
-            self.assertEqual(self.run_edit(lambda t: self.in_promo(t, "    steps:\n", matrix)), self.EVERYTHING)
+            self.assertEqual(self.run_edit(lambda t: self.in_site(t, "    steps:\n", matrix)), self.EVERYTHING)
         with self.subTest("in a job a running job needs"):
-            reads = self.BEFORE_PROMO.replace(
+            reads = self.BEFORE_SITE.replace(
                 "      - run: echo before\n",
                 "      - if: ${{ needs.changes.outputs.lab != 'false' }}\n        run: exit 1\n")
-            needs_it = lambda t: t.replace("  promo:\n    name: promo script\n    needs: changes\n",
-                                           "  promo:\n    name: promo script\n    needs: [changes, planted-before-promo]\n", 1)
+            needs_it = lambda t: t.replace("  docs-site:\n    name: Docs site (Starlight + llms.txt)\n    needs: changes\n",
+                                           "  docs-site:\n    name: Docs site (Starlight + llms.txt)\n    needs: [changes, planted-before-site]\n", 1)
             base = lambda t: needs_it(self.plant(t, reads))
-            self.assertEqual(self.run_edit(self.edit_promo_step, base=base), self.EVERYTHING)
+            self.assertEqual(self.run_edit(self.edit_site_step, base=base), self.EVERYTHING)
 
     def test_what_an_edited_job_needs_runs_too(self):
-        # promo needs a job gated on session; GitHub skips promo if it skips
+        # docs-site needs a job gated on session; GitHub skips docs-site if it skips
         # that, and ci-ok counts a skipped job as passing.
-        needs_it = lambda t: t.replace("  promo:\n    name: promo script\n    needs: changes\n",
-                                       "  promo:\n    name: promo script\n    needs: [changes, planted-before-promo]\n", 1)
-        base = lambda t: needs_it(self.plant(t, self.BEFORE_PROMO))
-        self.assertEqual(self.run_edit(self.edit_promo_step, base=base), {"promo", "session"})
+        needs_it = lambda t: t.replace("  docs-site:\n    name: Docs site (Starlight + llms.txt)\n    needs: changes\n",
+                                       "  docs-site:\n    name: Docs site (Starlight + llms.txt)\n    needs: [changes, planted-before-site]\n", 1)
+        base = lambda t: needs_it(self.plant(t, self.BEFORE_SITE))
+        self.assertEqual(self.run_edit(self.edit_site_step, base=base), {"docs_site", "session"})
         # One it cannot force (an event test) runs everything.
-        event = self.BEFORE_PROMO.replace(
+        event = self.BEFORE_SITE.replace(
             "${{ !cancelled() && needs.changes.outputs.session != 'false' }}", "github.event_name == 'push'")
         base = lambda t: needs_it(self.plant(t, event))
-        self.assertEqual(self.run_edit(self.edit_promo_step, base=base), self.EVERYTHING)
+        self.assertEqual(self.run_edit(self.edit_site_step, base=base), self.EVERYTHING)
         # So does one written on one flow-style line, whose if: it cannot read.
-        flow = "  planted-before-promo: {runs-on: ubuntu-latest, if: \"github.event_name == 'push'\", steps: [{run: exit 0}]}"
+        flow = "  planted-before-site: {runs-on: ubuntu-latest, if: \"github.event_name == 'push'\", steps: [{run: exit 0}]}"
         base = lambda t: needs_it(self.plant(t, flow))
-        self.assertEqual(self.run_edit(self.edit_promo_step, base=base), self.EVERYTHING)
+        self.assertEqual(self.run_edit(self.edit_site_step, base=base), self.EVERYTHING)
 
     def test_a_needs_list_reads_past_comments_and_fails_on_anything_else(self):
-        listed = self.AFTER_PROMO.replace("    needs: [changes, promo]\n",
-                                          "    needs:\n      - changes\n      # why\n\n      - promo\n")
+        listed = self.AFTER_SITE.replace("    needs: [changes, docs-site]\n",
+                                          "    needs:\n      - changes\n      # why\n\n      - docs-site\n")
         base = lambda t: self.plant(t, listed)
-        self.assertEqual(self.run_edit(self.edit_promo_step, base=base), {"promo", "lab"})
-        odd = self.AFTER_PROMO.replace("    needs: [changes, promo]\n",
-                                       "    needs:\n      - changes\n      - ${{ 'promo' }}\n")
+        self.assertEqual(self.run_edit(self.edit_site_step, base=base), {"docs_site", "lab"})
+        odd = self.AFTER_SITE.replace("    needs: [changes, docs-site]\n",
+                                       "    needs:\n      - changes\n      - ${{ 'docs-site' }}\n")
         base = lambda t: self.plant(t, odd)
-        self.assertEqual(self.run_edit(self.edit_promo_step, base=base), self.EVERYTHING)
+        self.assertEqual(self.run_edit(self.edit_site_step, base=base), self.EVERYTHING)
 
     @staticmethod
     def script_module():
@@ -911,7 +944,7 @@ class WorkflowJobsTest(unittest.TestCase):
             "a plain value that is a mapping": "    planted-key: a: b\n",
         }.items():
             with self.subTest(what):
-                head = lambda t, line=line: self.edit_promo_step(t).replace(
+                head = lambda t, line=line: self.edit_site_step(t).replace(
                     "\n  ci-ok:\n", "\n" + line + "\n  ci-ok:\n", 1)
                 self.assertEqual(self.run_edit(head), self.EVERYTHING)
 
@@ -919,7 +952,7 @@ class WorkflowJobsTest(unittest.TestCase):
         body = jobs()["changes"]
         arm = re.search(r'for v in \$\{forced:-\}; do\n\s*case "\$v" in\n\s*([^)]+)\)', body)
         self.assertIsNotNone(arm)
-        self.assertEqual(set(arm.group(1).replace(" ", "").split("|")), set(JOBS))
+        self.assertEqual(set(arm.group(1).replace(" ", "").split("|")), set(JOBS) | NO_PATH)
 
 
 class NixFlakeOnlyTest(unittest.TestCase):
@@ -977,7 +1010,7 @@ class NixFlakeOnlyTest(unittest.TestCase):
             # greeter_vm only for what the greeter's VMs read (GreeterVmTest)
             # blood_ship only for the switch to the programs in Blood and
             # what packs those (BloodJobsTest)
-            self.assertLessEqual(outputs, {"nix_flake", "docs_site", "greeter_vm", "blood_ship"}, f)
+            self.assertLessEqual(outputs, {"nix_flake", "docs_site", "greeter_vm", "blood_ship", "blood_distro"}, f)
             self.assertIn("nix_flake", outputs, f)
 
     def flake_ranges(self):
@@ -1170,7 +1203,7 @@ class BloodJobsTest(unittest.TestCase):
     """The jobs of the programs in Blood: each has a gate that only their own
     paths open, builds nothing else, is waited for by ci-ok (but for the audit, which
     only informs), and what they download is all that is kept."""
-    JOBS = {"blood": "blood", "bloodtest-audit": "blood", "blood-packages": "blood-ship", "blood-distro": "blood-ship"}
+    JOBS = {"blood": "blood", "bloodtest-audit": "blood-audit", "blood-packages": "blood-ship", "blood-distro": "blood-distro"}
     OWN = re.compile(r"\.#(scoot|blood-ci|legacyPackages\.(x86_64-linux\.(scoot-blood|scootlock)-vm|"
                      r"\$\(uname -m\)-linux\.scoot-blood-distro\.\$DEB))(?![\w-])")
 
@@ -1191,10 +1224,73 @@ class BloodJobsTest(unittest.TestCase):
             for step in re.findall(r"(?s)uses: actions/cache.*?key:", jobs()[name]):
                 self.assertEqual(re.findall(r"(?m)^\s+path: (.*)$", step), ["~/.cache/blood/v1/pkgs"])
 
-    def test_both_halves_run_on_both_processors(self):
+    def test_both_halves_run_on_both_processors_but_on_a_pull_request(self):
         body = jobs()["blood"]
-        self.assertIn("        arch: [arm64, x86-64]\n        half: [1, 2]\n", body)
+        # By the event alone: an output of `changes` that is empty, as when that
+        # job failed, would be an error here, and ci-ok takes a skipped job for good.
+        self.assertIn("""        arch: ${{ fromJSON(github.event_name == 'pull_request' && '["arm64"]' || '["arm64", "x86-64"]') }}\n"""
+                      "        half: [1, 2]\n", body)
         self.assertIn('scripts/blood-fresh scripts/blood-test --half "$HALF"', body)
+        self.assertIn("    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}\n", body)
+
+    def test_no_report_on_bloodtest_can_turn_the_job_red_or_run_without_the_tests(self):
+        steps = re.split(r"(?m)^      - ", jobs()["blood"])
+        after = [s for s in steps if "steps.tests.outcome" in s]
+        self.assertEqual(len(after), 5)
+        self.assertEqual([s for s in steps if "bloodtest-" in re.sub(r"(?m)^ *#.*$", "", s) and s not in after], [])
+        for step in after:
+            self.assertIn("\n        continue-on-error: true\n", step)
+        # And the tests' own verdict goes through the pipe.
+        tests = next(s for s in steps if "scripts/blood-test --half" in s)
+        self.assertIn("        shell: nix develop .#blood-ci --command bash -euo pipefail {0}\n", tests)
+        self.assertIn('          scripts/blood-fresh scripts/blood-test --half "$HALF" --timeout 120 2>&1 | tee "$RUNNER_TEMP/blood-test.txt"\n', tests)
+        self.assertNotIn("continue-on-error", tests)
+
+    # What scripts/test_blood_test.sh, test_blood_build.sh and test_blood_trim.sh
+    # read, with the compiler and the shell that they run in.
+    TOOLS = ("scripts/blood-test", "scripts/blood-build", "scripts/blood-trim", "scripts/test_blood_test.sh",
+             "scripts/test_blood_build.sh", "scripts/test_blood_trim.sh", "nix/blood.nix", "nix/blood-itself.c",
+             "nix/blood-apps.nix", "flake.nix", "flake.lock", "blood/package.lock", ".github/workflows/ci.yml")
+
+    def test_the_tests_of_the_tools_run_on_a_pull_request_that_changes_them_and_always_elsewhere(self):
+        body = jobs()["blood"]
+        script = re.search(r"(?ms)^        id: tools\n        run: \|\n((?:^          [^\n]*\n)+)", body).group(1)
+        script = "\n".join(line[10:] for line in script.splitlines())
+        for what in ("scripts/test_blood_test.sh", "scripts/test_blood_build.sh"):
+            step = next(s for s in re.split(r"(?m)^      - ", body) if re.search(rf"(?m)^        run: {re.escape(what)}$|^          {re.escape(what)}$", s))
+            self.assertRegex(step, r"if: \$\{\{ matrix\.arch == 'arm64' && matrix\.half == [12] && steps\.tools\.outputs\.run != 'false' \}\}")
+        for f in self.TOOLS:
+            self.assertTrue((ROOT / f).is_file(), f)
+        # Every file of this repository that the three name is one of them.
+        for test in (f for f in self.TOOLS if "/test_" in f):
+            named = set(re.findall(r"(?:/|\b)(blood-(?:test|build|trim|fresh))\b", (ROOT / test).read_text()))
+            self.assertLessEqual({f"scripts/{n}" for n in named} - {"scripts/blood-fresh"}, set(self.TOOLS), test)
+
+        def run(rel, event="pull_request", depth=2):
+            with tempfile.TemporaryDirectory() as tmp:
+                git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=tmp, check=True, capture_output=True)
+                git("init", "-q")
+                if depth == 2:
+                    git("commit", "-q", "--allow-empty", "-m", "base")
+                path = Path(tmp, rel)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("new\n")
+                git("add", "-A")
+                git("commit", "-q", "-m", "change")
+                out = Path(tmp, "out")
+                subprocess.run(["bash", "-e", "-c", script], cwd=tmp, check=True, capture_output=True,
+                               env={"PATH": "/usr/bin:/bin", "GITHUB_EVENT_NAME": event, "GITHUB_OUTPUT": str(out)})
+                return out.read_text()
+        for f in self.TOOLS:
+            with self.subTest(changed=f):
+                self.assertEqual(run(f), "run=true\n")
+        self.assertEqual(run("blood/scoot/main.blood"), "run=false\n")
+        self.assertEqual(run("scripts/smoke-test.sh"), "run=false\n")
+        for event in ("merge_group", "schedule", "workflow_dispatch"):
+            with self.subTest(event=event):
+                self.assertEqual(run("blood/scoot/main.blood", event), "run=true\n")
+        # No commit to compare with.
+        self.assertEqual(run("blood/scoot/main.blood", depth=1), "run=true\n")
 
     def test_what_the_packages_are_made_of_opens_their_gate(self):
         files = ["nix/blood.nix", "nix/blood-itself.c", "nix/blood-apps.nix", "nix/blood-distro.nix", "nix/blood-portable-cc.nix",
@@ -1258,7 +1354,7 @@ class EventsTest(unittest.TestCase):
     def test_ci_yml_takes_exactly_these_events(self):
         on = re.search(r"(?ms)^on:\n(.*?)^\S", CI_YML).group(1)
         self.assertEqual(sorted(re.findall(r"(?m)^  (\w+):", on)),
-                         ["merge_group", "pull_request", "push", "schedule", "workflow_dispatch"])
+                         ["merge_group", "pull_request", "schedule", "workflow_dispatch"])
 
 
 class BloodNightTest(unittest.TestCase):
@@ -1283,7 +1379,7 @@ class BloodNightTest(unittest.TestCase):
 
 
 class NoDiffEventsRunEverythingTest(unittest.TestCase):
-    """Main, nightly, dispatch, and a merge group whose base can't be
+    """The nightly, a dispatch, and a merge group whose base can't be
     fetched classify no diff, so every job runs. That rests on each
     output's starting value in the classify step being `true`: one that
     started `false` would skip its jobs on those events with nothing else
@@ -1291,7 +1387,6 @@ class NoDiffEventsRunEverythingTest(unittest.TestCase):
     run."""
 
     EVENTS = {
-        "push": "",
         "schedule": "",
         "workflow_dispatch": "",
         # The group's base can't be fetched: the scratch repository has no
@@ -1326,6 +1421,12 @@ class NoDiffEventsRunEverythingTest(unittest.TestCase):
                            capture_output=True)
             return dict(line.split("=", 1) for line in out.read_text().split())
 
+    @staticmethod
+    def off(event):
+        """The audit only informs, and is for a pull request; the night has the
+        Debian, Fedora and Arch packages in blood-nightly.yml."""
+        return {"blood_audit"} | ({"blood_distro"} if event == "schedule" else set())
+
     def test_every_output_is_true_on_each_event_with_no_diff(self):
         mapped = self.mapped_outputs()
         self.assertGreater(len(mapped), 8, "the changes job's output mapping")
@@ -1333,16 +1434,16 @@ class NoDiffEventsRunEverythingTest(unittest.TestCase):
             with self.subTest(event=event):
                 got = self.run_event(event, mq_base)
                 self.assertEqual(set(got), mapped, "the step writes exactly the mapped outputs")
-                self.assertEqual({k for k, v in got.items() if v != "true"}, set())
+                self.assertEqual({k for k, v in got.items() if v != "true"}, self.off(event))
 
     def test_a_dispatch_for_blood_runs_its_jobs_alone(self):
         got = self.run_event("workflow_dispatch", "", only="blood")
-        self.assertEqual({k for k, v in got.items() if v == "true"}, {"blood", "blood_ship"})
+        self.assertEqual({k for k, v in got.items() if v == "true"}, {"blood", "blood_ship", "blood_distro", "blood_audit"})
         # Whoever asks for everything gets it, and no other event is narrowed.
-        for event, only in (("workflow_dispatch", "everything"), ("push", "blood"), ("schedule", "blood")):
+        for event, only in (("workflow_dispatch", "everything"), ("schedule", "blood")):
             with self.subTest(event=event, only=only):
                 got = self.run_event(event, "", only=only)
-                self.assertEqual({k for k, v in got.items() if v != "true"}, set())
+                self.assertEqual({k for k, v in got.items() if v != "true"}, self.off(event))
 
     def test_a_pull_request_with_the_same_change_runs_nothing(self):
         # The control: the same scratch change, read as a pull request's
@@ -1358,9 +1459,9 @@ class NoDiffEventsRunEverythingTest(unittest.TestCase):
                 line = f"\n{name}=true\n"
                 self.assertTrue(line in script, f"no {line.strip()!r} line in the classify step")
                 planted = script.replace(line, f"\n{name}=false\n", 1)
-                got = self.run_event("push", "", planted)
+                got = self.run_event("workflow_dispatch", "", planted)
                 self.assertEqual({k for k, v in got.items() if v != "true"},
-                                 {name})
+                                 {name, "blood_audit"})
 
 
 def _run_one(test_id):
