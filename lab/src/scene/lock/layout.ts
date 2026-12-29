@@ -9,14 +9,13 @@
 // name or a media title.
 
 import { contrastRatio } from "../../tokens/color"
+import { glowFalloff, stronger, type ScrimAlphas } from "../auth/backdrop"
 import {
   GLOW_CENTER_PCT,
   GLOW_DARK,
   GLOW_LIGHT,
   GLOW_RADIUS_PCT,
-  SCRIM_CAP,
   SCRIM_DARK,
-  SCRIM_HIGH_CONTRAST,
   SCRIM_HOLD_PERMILLE,
   SCRIM_LIGHT,
   SCRIM_REACH_PERMILLE,
@@ -389,15 +388,15 @@ export const hexRgb = (hex: string): [number, number, number] => {
   const n = parseInt(hex.slice(1), 16)
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
 }
-const rgbHex = (c: [number, number, number]) => "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("")
+export const rgbHex = (c: [number, number, number]) => "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("")
 
-/** The scrim's horizontal profile: the text side's alpha to 36 % across, falling linearly to the subject side's at 72 % (the auth kit's SCRIM_HOLD and SCRIM_REACH). */
-export function scrimStops(side: "left" | "right" | "center", text: number, subject: number): { at: number; a: number }[] {
+/** The scrim's horizontal profile: the text side's alpha to 36 % across, falling linearly to the subject side's at 72 % (the auth kit's SCRIM_HOLD and SCRIM_REACH), or held to `hold`. */
+export function scrimStops(side: "left" | "right" | "center", text: number, subject: number, hold = SCRIM_HOLD_PERMILLE / 1000): { at: number; a: number }[] {
   if (side === "center" || text === subject) return [{ at: 0, a: text }, { at: 1, a: text }]
   const stops = [
     { at: 0, a: text },
-    { at: SCRIM_HOLD_PERMILLE / 1000, a: text },
-    { at: SCRIM_REACH_PERMILLE / 1000, a: subject },
+    { at: hold, a: text },
+    { at: Math.max(SCRIM_REACH_PERMILLE / 1000, hold), a: subject },
     { at: 1, a: subject },
   ]
   return side === "left" ? stops : stops.map((s) => ({ at: 1 - s.at, a: s.a })).reverse()
@@ -414,9 +413,11 @@ export function alphaAt(stops: { at: number; a: number }[], x: number): number {
   return stops[stops.length - 1]!.a
 }
 
-/** One sample of the blurred picture under the text column: its x across the output (0..1) and its color. */
+/** One sample of the blurred picture under the text column: its x across the output and y down it (0..1), its color, and the glow's alpha over it. */
 export interface Sample {
   x: number
+  y?: number
+  lit?: number
   rgb: [number, number, number]
 }
 
@@ -438,38 +439,76 @@ export function solverInks(_variant: LockVariant): Ink[] {
   ]
 }
 
-/** The worst ratio over `samples` for `ink` under the scrim profile `stops` (Infinity with no samples). */
-export function worstRatio(scrim: string, fg: string, stops: { at: number; a: number }[], ink: Ink, samples: Sample[]): number {
+/** `samples` with the glow over each: `alpha` is the glow's at its centre. */
+export function litBy(samples: Sample[], glow: { x: number; y: number; r: number }, alpha: number, w: number, h: number): Sample[] {
+  return samples.map((s) => ({ ...s, lit: alpha * glowFalloff(Math.hypot(s.x * w - glow.x, (s.y ?? 0) * h - glow.y) / glow.r) }))
+}
+
+/** The worst ratio over `samples` for `ink` under the scrim profile `stops` and, with `accent`, the glow (Infinity with no samples). */
+export function worstRatio(scrim: string, fg: string, stops: { at: number; a: number }[], ink: Ink, samples: Sample[], accent?: string): number {
   const fill = hexRgb(scrim)
+  const light = accent ? hexRgb(accent) : null
   const f = hexRgb(fg)
   let worst = Infinity
   for (const s of samples) {
-    const under = overRgb(fill, alphaAt(stops, s.x), s.rgb)
+    const scrimmed = overRgb(fill, alphaAt(stops, s.x), s.rgb)
+    const under = light && s.lit ? overRgb(light, s.lit, scrimmed) : scrimmed
     const inkRgb = ink.alpha >= 1 ? f : overRgb(f, ink.alpha, under)
     worst = Math.min(worst, contrastRatio(rgbHex(inkRgb), rgbHex(under)))
   }
   return worst
 }
 
+/** Where a message may stand, said or not: five rows under the field natively (two of what matters most, the Caps Lock line, two more); `rows` of them. */
+export const messageRows = (lay: LockLayout, rows: number): Rect | null =>
+  lay.field && lay.message ? { x: lay.field.x, y: lay.message.y, w: lay.field.w, h: rows * lay.message.line } : null
+
+/** Whether a hint at `alpha` would not read 4.5:1 over one of `under`, with the native bake's 0.05 to spare. */
+export const hintFails = (fg: string, alpha: number, under: [number, number, number][]): boolean =>
+  under.some((u) => contrastRatio(rgbHex(overRgb(hexRgb(fg), alpha, u)), rgbHex(u)) < 4.55)
+
+/** The pictures' pixels as they are under the login screen's corner: under the scrim and, with `accent`, the glow. */
+export function grounds(scrim: string, stops: { at: number; a: number }[], samples: Sample[], accent?: string): [number, number, number][] {
+  const fill = hexRgb(scrim)
+  const light = accent ? hexRgb(accent) : null
+  return samples.map((s) => {
+    const scrimmed = overRgb(fill, alphaAt(stops, s.x), s.rgb)
+    return light && s.lit ? overRgb(light, s.lit, scrimmed) : scrimmed
+  })
+}
+
 /**
- * The scrim solver (scootlock's bake, crates/scootui/src/auth_screen/bake.rs): raise
- * the text side's alpha from `pair`'s in SCRIM_STEP/255 steps until every
- * ink reaches its ratio over every sample, each at the profile's own alpha
- * at that sample's x (an output narrower than 16:9 puts the clock on the
- * ramp), up to SCRIM_CAP/255; past it, high contrast's SCRIM_HIGH_CONTRAST/255.
- * The subject side keeps its alpha. Returns the text side's alpha; with no
- * samples (no picture), `pair`'s.
+ * The weakest plate of `paper` (0..1), from `least` on in SCRIM_STEP steps, on
+ * which `ink` reads 4.5:1 over all of `under`; 1 if none does (scootgreet's
+ * `weakest`, blood/scootui/draw/control.blood).
  */
-export function solveScrim(scrim: string, fg: string, side: "left" | "right" | "center", pair: [number, number], inks: Ink[], samples: Sample[]): number {
-  const [start, subject] = pair
-  const ok = (text: number) => {
-    const stops = scrimStops(side, text, Math.min(subject, text))
-    return inks.every((ink) => worstRatio(scrim, fg, stops, ink, samples) >= ink.ratio)
-  }
-  let text = start
+export function weakest(ink: string, paper: string, under: [number, number, number][], least: number): number {
+  const fill = hexRgb(paper)
+  let alpha = Math.round(least * 255)
+  for (const u of under) while (alpha < 255 && contrastRatio(ink, rgbHex(overRgb(fill, alpha / 255, u))) < 4.55) alpha = Math.min(255, alpha + SCRIM_STEP)
+  return alpha / 255
+}
+
+/**
+ * The scrim solver (scootlock's bake, blood/scootui/draw/bake.blood): raise
+ * the text side's alpha from `pair`'s by the auth kit's steps
+ * ({@link stronger}) until every ink reaches its ratio over every sample,
+ * each at the profile's own alpha at that sample's x (an output narrower
+ * than 16:9 puts the clock on the ramp). Past high contrast's alpha every
+ * ink is the full foreground (`full`), the steps start again, and the alpha
+ * holds to `end` if it must, where the text ends (a fraction of the width from its side). With `accent` the
+ * glow lies over the samples ({@link litBy}) until `full` gives it up. The
+ * subject side keeps its alpha. With no samples (no picture), `pair`.
+ */
+export function solveScrim(scrim: string, fg: string, side: "left" | "right" | "center", pair: [number, number], inks: Ink[], samples: Sample[], end = 0, accent?: string): ScrimAlphas {
+  const start: ScrimAlphas = { text: pair[0], subject: pair[1] }
+  let s = start
   for (;;) {
-    if (ok(text) || text >= SCRIM_HIGH_CONTRAST / 255 - 1e-9) return text
-    text = text >= SCRIM_CAP / 255 - 1e-9 ? SCRIM_HIGH_CONTRAST / 255 : Math.min(SCRIM_CAP / 255, text + SCRIM_STEP / 255)
+    const stops = scrimStops(side, s.text, Math.min(s.subject, s.text), s.hold)
+    if (inks.every((ink) => worstRatio(scrim, fg, stops, s.full ? { ...ink, alpha: 1 } : ink, samples, s.full ? undefined : accent) >= ink.ratio)) return s
+    const next = stronger(s, end, start)
+    if (!next) return s
+    s = next
   }
 }
 

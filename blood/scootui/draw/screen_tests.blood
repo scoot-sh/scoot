@@ -422,3 +422,24 @@ test "without a font the screen is the Rust program's" {
         assert shown(mut s, mut k, card, 100).1 == 16001470053632627420
     }
 }
+
+/// The card's checksum with a line of `kind` under the field, over `paper`.
+fn told(look: scootui.draw.look.Look, kind: scootui.draw.card.Kind, paper: u32) -> u64 needs { std.sys.Env, std.sys.Fs, std.r#test.Asserts, std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } {
+    let k = kit(look)?
+    let s = scootui.draw.screen.Screen.fit(1280, 720, 1, mut k, .Some(scootui.draw.picture.Picture { width: 1, height: 1, pixels: [paper] }))
+    let card = idle()
+    card.reduced_motion = true
+    card.row = .Line { kind, text: "Type your password to unlock" }
+    let _ = shown(mut s, mut k, card, 0)
+    shown(mut s, mut k, card, 5000).1
+}
+
+test "over black a hint is paler than other words, but over white not in a look that has no contrast to spare" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let look = scootui.draw.look.Look.default()
+        assert told(look, .Hint, 0)? != told(look, .Info, 0)?
+        look.background = scootui.draw.geom.rgb(0x00, 0x2b, 0x36)
+        look.foreground = scootui.draw.geom.rgb(0x83, 0x94, 0x96)
+        assert told(look, .Hint, 0xffffff)? == told(look, .Info, 0xffffff)?
+    }
+}

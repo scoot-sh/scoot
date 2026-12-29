@@ -17,6 +17,8 @@ pub struct Paint {
     pub look: scootui.draw.look.Look
     pub dark: bool
     pub scale: f32
+    /// How solid a control is, of 255.
+    solid: u32
     pub shadow: scootui.draw.layer.Shadow
     pub tip_shadow: scootui.draw.layer.Shadow
 }
@@ -25,7 +27,7 @@ pub fn Paint.new(look: scootui.draw.look.Look, scale: f32) -> Paint {
     let dark = scootui.draw.geom.Light.new().is_dark(look.background)
     let scale = std.f32.clamp(scale, 1.0, 4.0)
     let px = scootui.draw.shape.Pixels { scale }
-    Paint { look: look.clone(), dark, scale, shadow: contact(px, dark, px.of(SIDE) / 2), tip_shadow: contact(px, dark, px.of(TIP) / 2) }
+    Paint { look: look.clone(), dark, scale, solid: usual(look), shadow: contact(px, dark, px.of(SIDE) / 2), tip_shadow: contact(px, dark, px.of(TIP) / 2) }
 }
 
 /// The shadow of what lies close to the ground.
@@ -56,16 +58,43 @@ pub fn Paint.shade(p: Paint, mut on: scootui.draw.layer.Layer, s: scootui.draw.l
     on.shadow(s, body, scootui.draw.layer.solid(if p.dark { scootui.draw.geom.rgb(0, 0, 0) } else { p.look.foreground }))
 }
 
-pub fn Paint.alpha(p: Paint) -> u32 { if p.look.high_contrast { 240 } else { 204 } }
+priv fn usual(look: scootui.draw.look.Look) -> u32 { if look.high_contrast { 240 } else { 204 } }
+
+pub fn Paint.alpha(p: Paint) -> u32 { p.solid }
+
+/// Makes controls over `grounds` as solid as their words need, and gives them the
+/// look's background where its surface is not enough at any strength.
+pub fn Paint.settle(mut p: Paint, grounds: [scootkit.tile.Color]) {
+    let light = scootui.draw.geom.Light.new()
+    let ink = light.of(p.look.foreground)
+    let (surface, background) = (scootui.draw.geom.contrast(ink, light.of(p.look.surface)), scootui.draw.geom.contrast(ink, light.of(p.look.background)))
+    if surface < READ && background > surface { p.look.surface = p.look.background }
+    p.solid = weakest(p.look.foreground, p.look.surface, grounds, usual(p.look))
+}
+
+priv const READ: f64 = 4.5
+
+/// The weakest plate of `paper`, from `least` of 255 on, on which `ink` is read at
+/// 4.5 to 1 over all of `grounds`; the whole of it if none is.
+pub fn weakest(ink: scootkit.tile.Color, paper: scootkit.tile.Color, grounds: [scootkit.tile.Color], least: u32) -> u32 {
+    let light = scootui.draw.geom.Light.new()
+    let (words, alpha) = (light.of(ink), least)
+    for ground in grounds {
+        while alpha < 255 && scootui.draw.geom.contrast(words, light.of(scootui.draw.geom.over(ground, paper, alpha.to_f32() / 255.0))) < READ + 0.05 { alpha = std.num.min(alpha + 13, 255) }
+    }
+    alpha
+}
 
 /// The line around a control.
 pub fn Paint.line(p: Paint, mut on: scootui.draw.layer.Layer, body: scootui.draw.layer.Rounded, off: bool) {
     on.stroke(body, std.num.max(p.px(1), 1), scootui.draw.layer.Ink { color: p.look.foreground, alpha: faint(if p.look.high_contrast { 77 } else { 26 }, off) })
 }
 
-/// A control's body: its color, its line, and light on its upper edge.
+/// A control's body: its color, its line, and light on its upper edge. One that
+/// is off is pale, but not where it had to be more solid than usual: its sign would
+/// be lost on it.
 pub fn Paint.plate(p: Paint, mut on: scootui.draw.layer.Layer, body: scootui.draw.layer.Rounded, fill: scootkit.tile.Color, alpha: u32, off: bool) {
-    on.fill(body, scootui.draw.layer.Ink { color: fill, alpha: faint(alpha, off) })
+    on.fill(body, scootui.draw.layer.Ink { color: fill, alpha: faint(alpha, off && p.solid == usual(p.look)) })
     p.line(mut on, body, off)
     if p.dark && !p.look.high_contrast { on.edge_light(body, scootui.draw.layer.Ink { color: scootui.draw.geom.rgb(255, 255, 255), alpha: faint(15, off) }) }
 }

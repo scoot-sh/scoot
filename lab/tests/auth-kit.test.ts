@@ -78,14 +78,31 @@ describe("the backdrop", () => {
     // Already dark: nothing to raise.
     const dark = solveScrim({ ...base, img: flat([10, 10, 10]) }, s, { x: 0, y: 0, w: 20, h: 20 }, "#f1efea")
     expect(dark.scrim.text).toBe(s.text)
-    // An ink the cap cannot read takes high contrast's alpha; one that
-    // never reads stops there, said so.
+    // An ink the cap cannot read takes high contrast's alpha.
     const past = solveScrim({ ...base, bg: "#000000" }, s, { x: 0, y: 0, w: 20, h: 20 }, "#949494")
     expect(past.scrim.text).toBeCloseTo(SCRIM_HIGH_CONTRAST / 255, 6)
     expect(past.reached).toBe(true)
-    const never = solveScrim(base, s, { x: 0, y: 0, w: 20, h: 20 }, "#808080")
+    expect(past.scrim.full).toBeUndefined()
+  })
+
+  it("gives up the glow and the picture for a look with no contrast to spare, and no more than its own background", () => {
+    const column = { x: 0, y: 0, w: 50, h: 20 }
+    const glow = { x: 20, y: 10, r: 60 }
+    const base = { img: flat([255, 255, 255]), w: 100, h: 100, bg: "#141615", side: "left" as const, dark: true, glow, accent: "#fd8c60" }
+    const tight = solveScrim(base, s, column, "#808080")
+    expect(tight.reached).toBe(true)
+    expect(tight.scrim).toMatchObject({ full: true, hold: 0.5, subject: s.subject })
+    expect(tight.scrim.text).toBeGreaterThan(SCRIM_HIGH_CONTRAST / 255)
+    expect(scrimAt(0.5, "left", tight.scrim)).toBe(tight.scrim.text)
+    expect(scrimAt(1, "left", tight.scrim)).toBe(s.subject)
+    expect(scrimCss("#141615", "left", tight.scrim)).toContain(" 50%")
+    const never = solveScrim(base, s, column, "#606060")
     expect(never.reached).toBe(false)
-    expect(never.scrim.text).toBeCloseTo(SCRIM_HIGH_CONTRAST / 255, 6)
+    expect(never.scrim.text).toBe(1)
+    expect(never.worst).toBeCloseTo(contrastRatio("#606060", "#141615"), 5)
+    // The text column on the right ends at its left edge.
+    const right = solveScrim({ ...base, side: "right" }, s, { x: 40, y: 0, w: 60, h: 20 }, "#808080")
+    expect(right.scrim.hold).toBe(0.6)
   })
 
   it("counts a translucent ink and a surface under it", () => {

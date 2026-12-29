@@ -31,16 +31,22 @@ import Avatar from "../auth/Avatar.vue"
 import { SAMPLE_PICTURE } from "../auth/screen"
 import type { AuthUser } from "../auth/types"
 import { boundText, BOUNDS, labelAbove } from "../auth/text"
-import { provideAuthTheme } from "../auth/theme"
-import { compact as isCompact, LABEL_GAP, LABEL_LINE, lockoutText } from "../../tokens/auth"
+import AuthGround from "../auth/AuthGround.vue"
+import { provideAuthTheme, provideFullInk } from "../auth/theme"
+import { compact as isCompact, HINT, LABEL_GAP, LABEL_LINE, lockoutText, POWER_INSET, POWER_REFUSED_WIDTH, REFUSED_PLATE } from "../../tokens/auth"
 import { canvasMeasure, cssUrl, sampleRect } from "./sample"
-import { glowCss } from "../auth/backdrop"
+import { glowAlpha, glowCss, type ScrimAlphas } from "../auth/backdrop"
 import type { LoginScreen } from "../greet/login"
 import {
   LOCK,
   clockText,
   estimate,
   fitLine,
+  grounds,
+  hintFails,
+  litBy,
+  messageRows,
+  type Rect,
   lockChoice,
   lockLayout,
   lockSubject,
@@ -140,26 +146,49 @@ const backdrop = computed(() =>
 // over the picture's pixels under the text column (native: the same
 // pixels), each judged at the profile's alpha at its own x.
 const pair = computed(() => scrimPair(variant.value, light.value))
-const text = ref(pair.value[0])
+const atStart = ([text, subject]: [number, number]): ScrimAlphas => ({ text, subject })
+const scrim = ref(atStart(pair.value))
+const stopsOf = (s: ScrimAlphas, side: "left" | "right" | "center") => scrimStops(side, s.text, Math.min(s.subject, s.text), s.hold)
+// The corner's part of the output: the inset, the refused line with its plate, and the buttons over it with their names.
+const CORNER = { w: POWER_INSET + POWER_REFUSED_WIDTH + REFUSED_PLATE.x, h: 140, line: POWER_INSET + 24 }
+provideFullInk(
+  computed(() => !!scrim.value.full),
+  computed(() => !!scrim.value.hint),
+)
+// What the login screen's corner stands on: its buttons and its list, and the line under them.
+const corner = ref<{ under: [number, number, number][]; line: [number, number, number][] }>({ under: [], line: [] })
 watch(
   [() => cssUrl(backdrop.value.backgroundImage), L, pair, p, variant],
   async ([url, lay, start, pal, v], _old, onCleanup) => {
     let live = true
     onCleanup(() => (live = false))
-    text.value = start[0]
+    scrim.value = atStart(start)
+    corner.value = { under: [], line: [] }
     if (!url) return
-    const samples = await sampleRect(url, out.value.w, out.value.h, lay.column)
-    if (!live || !samples) return
-    text.value = solveScrim(pal.background, pal.foreground, lay.side, start, solverInks(v), samples)
+    const pick = async (r: Rect | null) => (r ? litBy((await sampleRect(url, out.value.w, out.value.h, r)) ?? [], lay.glow, glowAlpha(!light.value), out.value.w, out.value.h) : [])
+    // All the rows a message may take count, said or not: the scrim stays as it is when one comes.
+    const [column, rows, hints] = await Promise.all([pick(lay.column), pick(messageRows(lay, 5)), pick(messageRows(lay, 3))])
+    if (!live || !column.length) return
+    const { x, w: wide } = lay.column
+    const end = (lay.side === "right" ? out.value.w - x : x + wide) / out.value.w
+    const solved = solveScrim(pal.background, pal.foreground, lay.side, start, solverInks(v), [...column, ...rows], end, pal.accent)
+    const stops = stopsOf(solved, lay.side)
+    const accent = solved.full ? undefined : pal.accent
+    scrim.value = { ...solved, hint: solved.full || hintFails(pal.foreground, HINT.alpha, grounds(pal.background, stops, hints, accent)) }
+    if (!props.login) return
+    const at = async (width: number, height: number) =>
+      grounds(pal.background, stops, await pick({ x: lay.side === "right" ? 0 : out.value.w - width, y: out.value.h - height, w: width, h: height }), accent)
+    const [under, line] = await Promise.all([at(CORNER.w, CORNER.h), at(CORNER.w, CORNER.line)])
+    if (live) corner.value = { under, line }
   },
   { immediate: true },
 )
 const scrimStyle = computed(() => {
-  const stops = scrimStops(L.value.side, text.value, Math.min(pair.value[1], text.value))
+  const stops = stopsOf(scrim.value, L.value.side)
   return { background: `linear-gradient(90deg, ${stops.map((s) => `${rgba(p.value.background, s.a)} ${(s.at * 100).toFixed(1)}%`).join(", ")})` }
 })
-// The glow: the auth kit's bloom (its stops, 51/255 dark, 28/255 light).
-const glowStyle = computed(() => ({ background: glowCss(p.value.accent, L.value.glow, !light.value) }))
+// The glow: the auth kit's bloom (its stops, 51/255 dark, 28/255 light), but none where the look has no contrast to spare.
+const glowStyle = computed(() => (scrim.value.full ? {} : { background: glowCss(p.value.accent, L.value.glow, !light.value) }))
 
 const clockWeight = computed(() => (light.value ? LOCK.clock.weightLight : LOCK.clock.weightDark))
 // The time in the look's fonts.display family when it names one (falling
@@ -241,7 +270,7 @@ const at = (x: number, align: "center" | "left" | "right") =>
       :style="{ ...at(L.clock.x, L.clock.align), top: L.clock.y + 'px', fontSize: L.clock.size + 'px', lineHeight: L.clock.line + 'px', color: p.foreground, fontWeight: clockWeight, fontFamily: clockFamily }"
       data-lock="clock"
     >
-      {{ clockParts[0] }}<span class="colon" :style="{ color: rgba(p.foreground, LOCK.clock.colonAlpha) }">{{ clockParts[1] }}</span>{{ clockParts[2] }}
+      {{ clockParts[0] }}<span class="colon" :style="{ color: rgba(p.foreground, scrim.full ? 1 : LOCK.clock.colonAlpha) }">{{ clockParts[1] }}</span>{{ clockParts[2] }}
     </div>
     <div v-if="L.avatar && (login?.known ?? true) && !login?.listed" class="avatar-at" :style="{ left: L.avatar.x + 'px', top: L.avatar.y - rise + 'px' }" data-lock="avatar">
       <Avatar :user="lockUser" :size="L.avatar.w" />
@@ -273,7 +302,7 @@ const at = (x: number, align: "center" | "left" | "right") =>
     <!-- The login screen's user row (Greeter.vue fills it), over the avatar's place: scootgreet's screen/pick/users_row.rs. -->
     <slot name="who" :avatar="L.avatar" :field="L.field" :side="L.side" :rise="rise" :label-room="labelRoom" />
     <!-- The login screen's power row (Greeter.vue fills it), in the corner away from the text: scootgreet's screen/power/row.rs. -->
-    <slot name="power" :side="L.side" />
+    <AuthGround v-if="login" :under="corner.under" :line="corner.line"><slot name="power" :side="L.side" /></AuthGround>
   </div>
 </template>
 
