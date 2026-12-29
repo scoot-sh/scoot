@@ -62,6 +62,39 @@ x + 3 + (8i32 << kind.to_i32())
 x + 3 + (4i32 << kind.to_i32())
 >>>>
 
+<<<< scootbg/webp/bits.blood  # a number of 19 to 34 in a lossy WebP is read as two more
+x + 3 + (8i32 << kind.to_i32())
+====
+x + (if kind == 1 { 5 } else { 3 }) + (8i32 << kind.to_i32())
+>>>>
+
+<<<< scootbg/webp/bits.blood  # a number of 35 to 66 in a lossy WebP is read as two more
+x + 3 + (8i32 << kind.to_i32())
+====
+x + (if kind == 2 { 5 } else { 3 }) + (8i32 << kind.to_i32())
+>>>>
+
+<<<< scootbg/webp/bits.blood  # a number of 67 and up in a lossy WebP is read as two more
+x + 3 + (8i32 << kind.to_i32())
+====
+x + (if kind == 3 { 5 } else { 3 }) + (8i32 << kind.to_i32())
+>>>>
+
+<<<< scootbg/webp/bits.blood  # a part of a lossy WebP that begins with a byte of 255 traps
+    if is_set {
+        b.top -= split << 56
+        b.range -= split
+    } else { b.range = split }
+    let n =
+====
+    if is_set {
+        b.top -= split << 56
+        b.range -= split
+    } else { b.range = split }
+    assert b.top >> 56 < b.range
+    let n =
+>>>>
+
 <<<< scootbg/webp/bits.blood  # the first number of a block takes the step of the others
 (if n == 0 { dc } else { ac })
 ====
