@@ -157,6 +157,30 @@ test "screens that go one after another each have their windows again, in whatev
     }
 }
 
+test "a workspace that came by way of two screens is called after the second once the first is back" {
+    let e = up()
+    let ids = [e.w.add_output("a", 200, 100, WHOLE, .None), e.w.add_output("b", 200, 100, WHOLE, .None), e.w.add_output("c", 200, 100, WHOLE, .None)]
+    for k in [0u64, 2] {
+        let _ = second(mut e)
+        assert e.gives(.MoveFocusedWindowToOutput(core_id(ids[k]))) == "" && e.gives(.FocusOutput(core_id(1))) == ""
+    }
+    let window = e.w.windows[1].id
+    assert e.gives(.FocusOutput(core_id(ids[1]))) == ""
+    assert e.w.remove_output(ids[0]) && e.go() == "" && homes(e.w) == [1, ids[1], ids[2]]
+    assert e.w.remove_output(ids[2]) && e.go() == "" && homes(e.w) == [1, ids[1], ids[1]]
+    assert e.w.remove_output(ids[1]) && e.go() == "" && homes(e.w) == [1, 1, 1]
+    // Another comes back meanwhile, and what is no longer needed is forgotten.
+    let c = e.w.add_output("c", 200, 100, WHOLE, .None)
+    assert e.go() == "" && homes(e.w) == [1, 1, c]
+    // A window that was opened there since stays, and so does the workspace.
+    assert e.gives(.FocusWindowId { id: scoot_core.WindowId { n: window } }) == ""
+    let _ = second(mut e)
+    let a = e.w.add_output("a", 200, 100, WHOLE, .None)
+    assert e.go() == "" && homes(e.w)[1] == a && homes(e.w)[3] == 1
+    let .Some((_, _, origin)) = e.w.layout.window_workspace(scoot_core.WindowId { n: e.w.windows[3].id }) else { assert false; return }
+    assert e.w.origin_name(origin) == .Some("b") && misinformed(e.w, e.g) == ""
+}
+
 test "the only two screens go one after the other, and each has its windows again whichever is back first" {
     let (one, two): ([u8; 2], [u8; 2]) = ([1, 1], [1, 2])
     for (first, on) in [(0u64, 0u64), (0, 1), (1, 0), (1, 1)] {

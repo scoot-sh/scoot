@@ -180,12 +180,8 @@ pub fn World.origin_name(w: World, origin: Option<u64>) -> Option<str> {
     .None
 }
 
-/// Forgets the names no workspace carries any more.
-priv fn World.forget_origins(mut w: World) {
-    let used: Vec<u64> = []
-    for o in w.outputs { for x in w.layout.workspace_origins(core_id(o.id)) ?? [] { if x is .Some(tag) { used.push(tag) } } }
-    w.origins.retain { x => used.contains(x.0) }
-}
+/// Forgets the names no workspace carries any more, nor will once an older one is home.
+priv fn World.forget_origins(mut w: World) { w.origins.retain { x => w.layout.has_origin(x.0) } }
 
 /// Whether `panel` is another screen than the one whose windows output `id` was given.
 pub fn World.mistook(w: World, id: u64, panel: [u8]) -> bool {

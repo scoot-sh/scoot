@@ -182,3 +182,9 @@ w.layers[i].insisted = w.layers[i].insisted || wants_always(w.layers[i]) }
 ====
 && false && w.layout.part_output(
 >>>>
+
+<<<< scoot-core/world.blood  # a name is forgotten that a workspace gets once an older one is home
+ || carries(ws, origin) } } }
+====
+ } } }
+>>>>
