@@ -418,12 +418,6 @@ if d.lie.swapped || d.lie.back_y || d.place.tiled { d.output.h }
 if d.lie.swapped || d.place.tiled { d.output.h }
 >>>>
 
-<<<< scootbg/rows/part.blood  # a wrong sum of a part is not seen
-d[at + 4] & 0x20 == 0 &&
-====
-d[at + 4] & 0x20 == 9 &&
->>>>
-
 <<<< scootbg/rows/unpack.blood  # data that refers to before the first byte is taken
 if back > made - u.begin { fail Broken {} }
 ====
@@ -821,4 +815,139 @@ h.to_u64() + some.to_u64()) }
 std.mem.replace(mut p.pass, []))
 ====
 std.Vec.zeroed_u8(p.w.to_u64() * each + 32))
+>>>>
+
+<<<< scootbg/rows/pages.blood  # a picture's file is never given back
+if at - p.at < STRETCH || p.long == 0
+====
+if at - p.at < STRETCH || p.long != 0
+>>>>
+
+<<<< scootbg/rows/pages.blood  # the pages of a file are given back only once
+    p.at = at
+====
+    p.at = at
+    p.long = 0
+>>>>
+
+<<<< scootbg/rows/pages.blood  # only a sixteenth of a file is given back
+from_u64(p.long), DONT
+====
+from_u64(p.long / 16), DONT
+>>>>
+
+<<<< scootbg/rows/source.blood  # what was read of a PNG is kept
+                s.pages.read_to(p.read())
+            }
+            s.by = .Png
+====
+            }
+            s.by = .Png
+>>>>
+
+<<<< scootbg/rows/source.blood  # what was read of a JPEG is kept
+                s.pages.read_to(j.read())
+====
+
+>>>>
+
+<<<< scootbg/rows/source.blood  # what was read of a WebP is kept
+                s.pages.read_to(p.read())
+            }
+            s.by = .Webp
+====
+            }
+            s.by = .Webp
+>>>>
+
+<<<< scootbg/rows/png.blood  # the passes of an interlaced PNG are kept
+            pages.read_to(p.read())
+            y += dy
+====
+            y += dy
+>>>>
+
+<<<< scootbg/rows/png.blood  # what follows the last row of a PNG is kept
+while p.data.part(d)? { pages.read_to(p.read()) }
+====
+while p.data.part(d)? { }
+>>>>
+
+<<<< scootbg/rows/jpeg.blood  # the passes of a JPEG are kept
+        pages.read_to(j.read())
+====
+
+>>>>
+
+<<<< scootbg/rows/gif.blood  # an interlaced GIF is read at once
+std.num.min(g.codes.made + 65536, upto)
+====
+upto
+>>>>
+
+<<<< scootbg/rows/gif.blood  # what was read of a GIF is kept
+            pages.read_to(g.codes.at)
+====
+
+>>>>
+
+<<<< scootbg/webp/exact.blood  # what is left of a lossless WebP is kept as it is read
+        pages.read_to(e.read())
+====
+
+>>>>
+
+<<<< scootbg/webp/lossy.blood  # only the first part of a lossy WebP counts as read
+    for p in v.parts { all += p.at }
+====
+
+>>>>
+
+<<<< scootbg/webp/opaque.blood  # how opaque the pixels of a WebP are does not count as read
+{ o.done * o.w }
+====
+{ 0 }
+>>>>
+
+<<<< scootbg/decode.blood  # a picture is read without knowing its file's pages
+    s.pages = pages
+====
+
+>>>>
+
+<<<< scootbg/file.blood  # a look's picture is read without giving its file back
+rows.Pages.of(map), max)?
+====
+rows.Pages {}, max)?
+>>>>
+
+<<<< scootbg/art.blood  # the process that draws keeps the picture's file
+(map.view_of(), rows.Pages.of(map))
+====
+(map.view_of(), rows.Pages {})
+>>>>
+
+<<<< scootbg/rows/unpack.blood  # the sum of a PNG's data is not looked at
+if to + 4 == u.next && scootbg
+====
+if to + 4 < u.next && scootbg
+>>>>
+
+<<<< scootbg/rows/unpack.blood  # the sum of a PNG's data is taken of its last stretch only
+u.sum = std.hash.crc32_from(u.sum, d[u.end..to])
+====
+u.sum = std.hash.crc32_from(0, d[u.end..to])
+>>>>
+
+<<<< scootbg/rows/unpack.blood  # the sum of a PNG's part is taken of all of it at once
+std.num.min(u.end + SUMMED, u.next - 4)
+====
+u.next - 4
+>>>>
+
+<<<< scootbg/rows/part.blood  # the data of a PNG is summed before it is read
+    Part { at: at + 8, len }
+====
+    if std.hash.crc32(d[at + 8..at + 8 + len]) == 1 { fail Broken {} }
+    Part { at: at + 8, len }
 >>>>

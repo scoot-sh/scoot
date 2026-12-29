@@ -107,12 +107,16 @@ priv fn changes(d: [u8], mut b: Low, mut wide: u64, high: u64) -> Vec<Step> fail
 @overflow(wrap)
 priv fn sum_of(a: u32, b: u32) -> u32 { (a & 0xff00_ff00) + (b & 0xff00_ff00) & 0xff00_ff00 | (a & 0x00ff_00ff) + (b & 0x00ff_00ff) & 0x00ff_00ff }
 
+/// How far its bytes were read.
+fn Exact.read(e: Exact) -> u64 { e.p.bits.at }
+
 /// Unpacks all that is left. What was changed is not taken back, which cannot go wrong.
 @budget(max_heap_allocs: 0)
-fn Exact.ends(mut e: Exact, d: [u8]) fails { scootbg.rows.Broken } {
+fn Exact.ends(mut e: Exact, d: [u8], mut pages: scootbg.rows.Pages) needs { scootkit.sys.Sys } fails { scootbg.rows.Broken } {
     while e.done < e.h.to_u64() {
         e.done += 1
         e.p.have(d, e.done * e.p.w)?
+        pages.read_to(e.read())
     }
 }
 

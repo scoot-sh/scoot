@@ -123,6 +123,12 @@ pub fn Webp.new(d: [u8], fill: scootbg.Color) -> Webp fails { scootbg.rows.Broke
     p
 }
 
+/// How many bytes of the file were read.
+pub fn Webp.read(p: Webp) -> u64 {
+    if p.t.exact { return p.exact[0].read() }
+    p.lossy[0].read() + (if p.opaque.len() != 0 { p.opaque[0].read() } else { 0 })
+}
+
 /// Adds the next row.
 @budget(max_heap_allocs: 0)
 pub fn Webp.next(mut p: Webp, d: [u8], mut to: scootbg.rows.Held) fails { scootbg.rows.Broken } {
@@ -141,8 +147,8 @@ pub fn Webp.next(mut p: Webp, d: [u8], mut to: scootbg.rows.Held) fails { scootb
 /// Reads what is left of a lossless one and makes no rows of it: nothing that is wrong would show in
 /// those. Whether it did.
 @budget(max_heap_allocs: 0)
-pub fn Webp.ends(mut p: Webp, d: [u8]) -> bool fails { scootbg.rows.Broken } {
-    if p.t.exact { p.exact[0].ends(d[p.t.at..p.t.end])? }
+pub fn Webp.ends(mut p: Webp, d: [u8], mut pages: scootbg.rows.Pages) -> bool needs { scootkit.sys.Sys } fails { scootbg.rows.Broken } {
+    if p.t.exact { p.exact[0].ends(d[p.t.at..p.t.end], mut pages)? }
     p.t.exact
 }
 

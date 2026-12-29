@@ -47,7 +47,7 @@ pub const MOST_PASSES: u32 = 100
 /// It is told in more than those.
 pub struct TooOften {}
 
-pub fn Jpeg.new(d: [u8]) -> Jpeg fails { Broken, TooOften } {
+pub fn Jpeg.new(d: [u8], mut pages: Pages) -> Jpeg needs { scootkit.sys.Sys } fails { Broken, TooOften } {
     let t = Told.nothing()
     let scan = t.next(d)? ?? fail Broken {}
     let j = Jpeg { w: t.meta.w, h: t.meta.h, told: t, scan }
@@ -61,7 +61,7 @@ pub fn Jpeg.new(d: [u8]) -> Jpeg fails { Broken, TooOften } {
     }
     let passes: u32 = 1
     loop {
-        j.pass(d)
+        j.pass(d, mut pages)
         // Whatever is wrong from here on ends it.
         let .Some(more) = (j.told.next(d) catch { Broken {} => .None }) else { break }
         if passes == MOST_PASSES { fail TooOften {} }
@@ -140,14 +140,18 @@ priv fn Jpeg.done(mut j: Jpeg, d: [u8]) {
     j.told.at = at - 1
 }
 
+/// How far the file was read.
+fn Jpeg.read(j: Jpeg) -> u64 { j.bits.at }
+
 /// Reads one stretch of a picture whose blocks are kept.
-priv fn Jpeg.pass(mut j: Jpeg, d: [u8]) {
+priv fn Jpeg.pass(mut j: Jpeg, d: [u8], mut pages: Pages) needs { scootkit.sys.Sys } {
     let (n, m) = (j.scan.parts.len(), j.told.meta)
     let one = j.scan.parts[0][0]
     // One part for itself has no more blocks than it needs.
     let across = if n > 1 { image.jpeg.ceil_div(m.w, m.max_h * 8) } else { j.told.parts[one].actual_x }
     let down = if n > 1 { image.jpeg.ceil_div(m.h, m.max_v * 8) } else { j.told.parts[one].actual_y }
     for y in 0..down {
+        pages.read_to(j.read())
         let x: u32 = 0
         while x < across {
             // Blocks that have nothing in this pass are gone by at once.

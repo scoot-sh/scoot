@@ -225,7 +225,7 @@ fn any_jpeg(mut t: std.Tape) -> Vec<u8> {
 
 priv fn of_library(d: [u8]) -> Option<Vec<u8>> { .Some((image.decode(d, image.Caps {}) catch { _ => return .None }).pixels) }
 
-test "a JPEG of any kind is as the library reads it, and one with a wrong byte does not trap" {
+test "a JPEG of any kind is as the library reads it, and one with a wrong byte does not trap" { provide { scootkit.sys.Sys } {
     assert prove.flaw(verify.check(seed: 3, trials: 600) { mut t =>
         let file = any_jpeg(mut t)
         let .Some(want) = of_library(file) else { return false }
@@ -237,9 +237,9 @@ test "a JPEG of any kind is as the library reads it, and one with a wrong byte d
         let theirs = of_library(file)
         ours is .None || theirs is .None || ours == theirs
     }) == ""
-}
+} }
 
-test "a JPEG that is damaged or ends too early is shown as far as it goes" {
+test "a JPEG that is damaged or ends too early is shown as far as it goes" { provide { scootkit.sys.Sys } {
     let px: Vec<u8> = []
     for i in 0..300 * 200u64 { px.push_bytes([(i % 300).to_u8(), (i / 300).to_u8(), 90, 255]) }
     let whole = try { image.jpeg.encode_420(image.Image { w: 300, h: 200, pixels: px }, 80)? } catch { _ => [] }
@@ -264,8 +264,8 @@ test "a JPEG that is damaged or ends too early is shown as far as it goes" {
         let _ = read_bitmap(file, BLACK) catch { _ => return false }
         true
     }) == ""
-}
+} }
 
-test "a JPEG drawn as it is read is the one that is drawn from all of it" {
+test "a JPEG drawn as it is read is the one that is drawn from all of it" { provide { scootkit.sys.Sys } {
     assert prove.flaw(verify.check(seed: 8, trials: 300) { mut t => drawn_in_parts(any_jpeg(mut t), mut t) }) == ""
-}
+} }

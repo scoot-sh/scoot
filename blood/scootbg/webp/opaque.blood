@@ -21,6 +21,9 @@ fn Opaque.new(d: [u8], w: u32, h: u32) -> Opaque fails { scootbg.rows.Broken } {
     Opaque { w: w.to_u64(), way: d[0] >> 2 & 3, packed: move packed, row: Vec.zeroed_u8(w.to_u64() + 32), above: Vec.zeroed_u8(w.to_u64() + 32) }
 }
 
+/// How far its bytes were read.
+fn Opaque.read(o: Opaque) -> u64 { if o.packed.len() == 0 { o.done * o.w } else { o.packed[0].read() } }
+
 /// Makes the next row.
 @overflow(wrap)
 @budget(max_heap_allocs: 0)

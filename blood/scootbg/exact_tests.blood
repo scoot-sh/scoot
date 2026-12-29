@@ -250,15 +250,15 @@ fn webp_by_library(file: [u8], clear: bool) -> Vec<u8> {
 }
 
 /// Whether a picture is right to its end, of which so many rows are made.
-fn is_whole(file: [u8], rows: u32) -> bool {
+fn is_whole(file: [u8], rows: u32) -> bool needs { scootkit.sys.Sys } {
     try {
         let h = label_of(file)?
-        let s = open_picture(file, h, UNDER, 1)?
+        let s = open_picture(file, h, UNDER, 1, rows.Pages {})?
         try { for y in 0..rows { s.have(file, y, y + 1)? }; s.finish(file)?; true } catch { scootbg.rows.Broken {} => false }
     } catch { Undrawn { .. } => false }
 }
 
-test "a lossless WebP of any kind is read as the library reads it, and one with a wrong byte does not trap" {
+test "a lossless WebP of any kind is read as the library reads it, and one with a wrong byte does not trap" { provide { scootkit.sys.Sys } {
     assert prove.flaw(verify.check(seed: 41, trials: 400) { mut t =>
         let (w, h) = (t.pick(60) + 1, t.pick(40) + 1)
         let clear = t.pick(2) == 0
@@ -271,7 +271,7 @@ test "a lossless WebP of any kind is read as the library reads it, and one with 
         let whole = (try read_bitmap(file, UNDER)) is .Ok(_)
         whole == is_whole(file, 0) && whole == is_whole(file, h.to_u32() / 2)
     }) == ""
-}
+} }
 
 /// A code all symbols are in, all as long as each other but for some.
 fn every_symbol(mut l: Lows, size: u64) -> Symbols {
@@ -294,7 +294,7 @@ fn four_symbols(mut l: Lows) -> Symbols {
     Symbols.of([if i < 4 { 2 } else { 0 } for i in 0..256], [0, 1, 2, 3])
 }
 
-test "the pixels of a large one are told by those up to a million before them" {
+test "the pixels of a large one are told by those up to a million before them" { provide { scootkit.sys.Sys } {
     // So many that those held are moved once, and a million more after that.
     let (w, h, l) = (1501u64, 2902u64, Lows {})
     l.put(0x2f, 8)
@@ -331,4 +331,4 @@ test "the pixels of a large one are told by those up to a million before them" {
     let file = riff(chunk(b"VP8L", l.out))
     let got = read_bitmap(file, UNDER) catch { _ => { assert false; return } }
     assert farthest > 1_048_000 && got.px == webp_by_library(file, false)
-}
+} }

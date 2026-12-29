@@ -9,9 +9,9 @@ pub struct Bitmap {
 }
 
 /// The whole picture in a file's bytes, over `fill`.
-pub fn read_bitmap(d: [u8], fill: Color) -> Bitmap fails { Undrawn } {
+pub fn read_bitmap(d: [u8], fill: Color) -> Bitmap needs { scootkit.sys.Sys } fails { Undrawn } {
     let h = label_of(d)?
-    let s = open_picture(d, h, fill, 1)?
+    let s = open_picture(d, h, fill, 1, rows.Pages {})?
     let wide = h.size.w.to_u64() * 4
     let px = std.Vec.zeroed_u8(wide * h.size.h.to_u64())
     try {

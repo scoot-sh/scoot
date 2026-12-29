@@ -5,11 +5,11 @@ namespace scootbg.rows
 @derive(Copy)
 struct Part { at: u64, len: u64 }
 
-/// The part at `at`, whose sum is right if the picture cannot be read without it.
+/// The part at `at`, which is there as a whole. Its sum is not looked at here: `label_of` did that for those
+/// before the picture's data, and `Unpack` does it for the data, which may be a hundred megabytes, as it reads.
 fn part_at(d: [u8], at: u64) -> Part fails { Broken } {
     let .Some(len) = scootbg.BIG.long(d, at) else { fail Broken {} }
-    let .Some(sum) = scootbg.BIG.long(d, at + 8 + len) else { fail Broken {} }
-    if d[at + 4] & 0x20 == 0 && std.hash.crc32_from(0, d[at + 4..at + 8 + len]).to_u64() != sum { fail Broken {} }
+    if scootbg.BIG.long(d, at + 8 + len) is .None { fail Broken {} }
     Part { at: at + 8, len }
 }
 

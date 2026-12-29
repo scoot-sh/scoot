@@ -38,9 +38,10 @@ priv fn Bits8.own(mut b: Bits8, n: u64) {
 
 /// How often codes were made for it, if `n` bytes came out and all are nothing.
 priv fn codes_made(b: Bits8, n: u64) -> Option<u64> fails { Broken } {
-    let file = b.all.view_range(0, b.all.len()).to_vec()
-    file.push_bytes([0; 12])
-    let u = Unpack.new(0, file.len() - 4, n)
+    let (file, data): (Vec<u8>, Vec<u8>) = ([], b.all.view_of().to_vec())
+    data.push_bytes([0; 8])
+    scootbg.part_of(mut file, b"IDAT", data)
+    let u = Unpack.new(0, n)
     if !u.has(file, n)? { return .None }
     for i in 0..n { if u.out[u.taken + i] != 0 { return .None } }
     .Some(u.made_codes)
@@ -80,7 +81,7 @@ test "a PNG takes the room it is said to take, however low and wide it is" {
 
 /// Three tables are made for a file that has codes of its own; all else has to be there.
 @budget(max_heap_allocs: 3)
-priv fn first_row(mut s: Source, file: [u8]) -> bool { (try s.have(file, 0, 1)) is .Ok(_) }
+priv fn first_row(mut s: Source, file: [u8]) -> bool needs { scootkit.sys.Sys } { (try s.have(file, 0, 1)) is .Ok(_) }
 
 test "an interlaced PNG is read in the room that was made for it" {
     for (color, samples) in [(0u8, 1u64), (2, 3), (6, 4)] {
@@ -90,6 +91,6 @@ test "an interlaced PNG is read in the room that was made for it" {
         scootbg.part_of(mut file, b"IDAT", std.compress.deflate.deflate_zlib(std.Vec.zeroed_u8(200 * 3 * samples + 8)))
         scootbg.part_of(mut file, b"IEND", [])
         let s = Source.png(Png.new(file, scootbg.BLACK)?, 200, 3, 1)?
-        assert first_row(mut s, file)
+        assert provide { scootkit.sys.Sys } { first_row(mut s, file) }
     }
 }

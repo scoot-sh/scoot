@@ -1,0 +1,316 @@
+/// How much of a picture's file this program holds while it is read, for each kind that is read in a way
+/// of its own.
+namespace scootbg
+
+/// Bytes that nobody can pack.
+priv fn noise(n: u64) -> Vec<u8> {
+    let (out, x): (Vec<u8>, u64) = (Vec.with_capacity(n + 8), 88172645463325252)
+    while out.len() < n {
+        x ^= x << 13
+        x ^= x >> 7
+        x ^= x << 17
+        for i in 0..8u64 { out.push_byte((x >> i * 8 & 255).to_u8()) }
+    }
+    out.truncate(n)
+    out
+}
+
+/// A PNG of 16 bits of gray, whose data is not packed and is all in one part, or in many.
+priv fn noisy_png(w: u32, h: u32, laced: bool, each: u64) -> Vec<u8> {
+    let (raw, from, at): (Vec<u8>, Vec<u8>, u64) = ([], noise(w.to_u64() * h.to_u64() * 2), 0)
+    let passes: Vec<[u64; 4]> = if laced { [[0u64, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]] } else { [[0, 0, 1, 1]] }
+    for p in passes {
+        let (row, y) = ((w.to_u64() - p[0] + p[2] - 1) / p[2] * 2, p[1])
+        while y < h.to_u64() {
+            raw.push_byte(0)
+            raw.push_bytes(from.view_range(at, at + row))
+            at += row
+            y += p[3]
+        }
+    }
+    let data = b"\x78\x01".to_vec()
+    let at: u64 = 0
+    while at < raw.len() {
+        let n = std.num.min(raw.len() - at, 65535)
+        data.push_byte(if at + n == raw.len() { 1 } else { 0 })
+        for x in [n, n ^ 0xffff] { data.push_bytes([(x & 255).to_u8(), (x >> 8).to_u8()]) }
+        data.push_bytes(raw.view_range(at, at + n))
+        at += n
+    }
+    data.push_bytes([0; 4])
+    let head: Vec<u8> = []
+    head.push_u32_be(w)
+    head.push_u32_be(h)
+    head.push_bytes([16, 0, 0, 0, if laced { 1 } else { 0 }])
+    let (file, at) = (b"\x89PNG\r\n\x1a\n".to_vec(), 0u64)
+    part_of(mut file, b"IHDR", head)
+    while at < data.len() {
+        let n = std.num.min(data.len() - at, each)
+        part_of(mut file, b"IDAT", data.view_range(at, at + n))
+        at += n
+    }
+    part_of(mut file, b"IEND", [])
+    file
+}
+
+/// A PNG of eight pixels that has `n` bytes more after them, in parts of the picture's data.
+priv fn with_more(n: u64) -> Vec<u8> {
+    let file = b"\x89PNG\r\n\x1a\n".to_vec()
+    part_of(mut file, b"IHDR", [0, 0, 0, 8, 0, 0, 0, 1, 8, 0, 0, 0, 0])
+    part_of(mut file, b"IDAT", std.compress.deflate.deflate_zlib([0, 1, 2, 3, 4, 5, 6, 7, 8]))
+    for _ in 0..n / 50000 { part_of(mut file, b"IDAT", Vec.filled(50000, 7u8)) }
+    part_of(mut file, b"IEND", [])
+    file
+}
+
+/// A JPEG of light, each of whose blocks has `more` bytes that say nothing before the mark that ends it.
+priv fn loose_jpeg(w: u16, h: u16, more: u64, in_passes: bool) -> Vec<u8> {
+    let all = b"\xff\xd8\xff\xdb\0\x43\0".to_vec()
+    for _ in 0..64 { all.push_byte(1) }
+    all.push_bytes([0xff, if in_passes { 0xc2 } else { 0xc0 }, 0, 0x0b, 8, (h >> 8).to_u8(), (h & 255).to_u8(), (w >> 8).to_u8(), (w & 255).to_u8(), 1, 1, 0x11, 0])
+    for which in [0u8, 0x10] {
+        all.push_bytes([0xff, 0xc4, 0, 0x14, which, 1])
+        all.push_bytes([0; 16])
+    }
+    all.push_bytes(b"\xff\xdd\0\x04\0\x01\xff\xda\0\x08\x01\x01\0\0")
+    all.push_bytes(if in_passes { [0, 0] } else { [63, 0] })
+    for i in 0..w.to_u64() / 8 * (h.to_u64() / 8) {
+        if i > 0 { all.push_bytes([0xff, 0xd0 + ((i - 1) % 8).to_u8()]) }
+        all.push_bytes(Vec.zeroed_u8(more))
+    }
+    all.push_bytes(b"\xff\xd9")
+    all
+}
+
+/// A GIF that begins its table anew nine times before each pixel.
+priv fn slow_gif(w: u16, h: u16, laced: bool) -> Vec<u8> {
+    let file = b"GIF89a".to_vec()
+    let size = [(w & 255).to_u8(), (w >> 8).to_u8(), (h & 255).to_u8(), (h >> 8).to_u8()]
+    file.push_bytes(size)
+    file.push_bytes([0xf7, 0, 0])
+    file.push_bytes(noise(768))
+    file.push_bytes([0x2c, 0, 0, 0, 0])
+    file.push_bytes(size)
+    file.push_bytes([if laced { 0x40 } else { 0 }, 8])
+    let l = Lzw {}
+    for i in 0..w.to_u64() * h.to_u64() {
+        for _ in 0..9 { l.put(256, 9) }
+        l.put((i & 255).to_u32(), 9)
+    }
+    l.put(257, 16)
+    let at: u64 = 0
+    while at < l.out.len() {
+        let n = std.num.min(l.out.len() - at, 255)
+        file.push(n.to_u8())
+        file.push_bytes(l.out.view_range(at, at + n))
+        at += n
+    }
+    file.push_bytes([0, 0x3b])
+    file
+}
+
+/// A lossless WebP whose pixels are four bytes each, any that there are.
+priv fn noisy_exact(w: u64, h: u64) -> Vec<u8> {
+    let l = Lows {}
+    // Its size, that it was not changed, that it remembers no colors and that all of it has the same codes.
+    for (x, n) in [(0x2fu64, 8u64), (w - 1, 14), (h - 1, 14), (0, 4), (0, 3)] { l.put(x, n) }
+    let of = code_of_lengths()
+    for i in 0..4u64 {
+        // 256 symbols of eight bits; of green, 24 more that are not there.
+        l.put(0, 1)
+        l.put(15, 4)
+        for i in [17u64, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] { l.put(of.lengths[i].to_u64(), 3) }
+        l.put(0, 1)
+        for _ in 0..256u64 { of.put(mut l, 8) }
+        if i == 0 { of.put(mut l, 18); l.put(24 - 11, 7) }
+    }
+    l.put(1, 4)
+    l.put(0, 7)
+    l.out.push_bytes(noise(w * h * 4 + 16))
+    long_riff(long_chunk(b"VP8L", l.out))
+}
+
+/// A lossy WebP of nothing but noise. If all that could come next is `likely` in 1 of 256, each block takes
+/// hundreds of bytes, and in 255 next to none.
+priv fn noisy_lossy(w: u16, h: u16, bytes: u64, likely: u32) -> Vec<u8> {
+    let (ways, p) = (400_000u64, Packer {})
+    for _ in 0..16 { p.bit(false) }
+    p.number(1, 7)
+    for _ in 0..6 { p.bit(false) }
+    for i in 0..1056u64 {
+        p.rare(true, webp.LIKELY_KEPT[i].to_u64())
+        p.number(likely, 8)
+    }
+    p.bit(false)
+    let tag = ways << 5 | 1 << 4
+    let d: Vec<u8> = [(tag & 255).to_u8(), (tag >> 8 & 255).to_u8(), (tag >> 16).to_u8(), 0x9d, 1, 0x2a, (w & 255).to_u8(), (w >> 8).to_u8(), (h & 255).to_u8(), (h >> 8).to_u8()]
+    d.push_bytes(p.out)
+    d.push_bytes(noise(ways - p.out.len() + bytes))
+    long_chunk(b"VP8 ", d)
+}
+
+/// The same with how opaque each pixel is, a byte for each.
+priv fn with_opaque(w: u16, h: u16) -> Vec<u8> {
+    let all = chunk(b"VP8X", [16, 0, 0, 0, (w - 1 & 255).to_u8(), (w - 1 >> 8).to_u8(), 0, (h - 1 & 255).to_u8(), (h - 1 >> 8).to_u8(), 0])
+    let alpha: Vec<u8> = [0]
+    alpha.push_bytes(noise(w.to_u64() * h.to_u64()))
+    all.push_bytes(long_chunk(b"ALPH", alpha))
+    all.push_bytes(noisy_lossy(w, h, 4 << 20, 255))
+    long_riff(all)
+}
+
+/// A part of a WebP, or all of it, that is longer than those of the other tests.
+priv fn long_chunk(name: [u8], data: [u8]) -> Vec<u8> {
+    let out = name.to_vec()
+    for i in 0..4u64 { out.push_byte((data.len() >> i * 8 & 255).to_u8()) }
+    out.push_bytes(data)
+    if data.len() % 2 == 1 { out.push(0) }
+    out
+}
+
+priv fn long_riff(parts: [u8]) -> Vec<u8> {
+    let all = b"WEBP".to_vec()
+    all.push_bytes(parts)
+    long_chunk(b"RIFF", all)
+}
+
+/// What the kernel tells of this program's memory between two names, in bytes.
+priv fn told_of(name: str, next: str) -> u64 needs { std.sys.Host } fails { std.sys.IoError } {
+    number_in(std.text.from_utf8_lossy(std.sys.Fs.read("/proc/self/status")?), name, next) ?? 0
+}
+
+/// The number of kilobytes that stands between two names, in bytes.
+priv fn number_in(said: str, name: str, next: str) -> Option<u64> {
+    let at = scootkit.words.find(said, name) ?? return .None
+    let end = scootkit.words.find(said, next) ?? return .None
+    let kb: u64 = 0
+    for b in std.bytes.of_str(said[at + name.len()..end].clone()) { if b >= 48 && b < 58 { kb = kb * 10 + (b - 48).to_u64() } }
+    .Some(kb * 1024)
+}
+
+/// The most memory that this program had since it was last asked.
+priv fn most() -> u64 needs { std.sys.Host } fails { std.sys.IoError } { told_of("VmHWM:", "VmRSS:")? }
+
+/// How much of that is of files now, on a disk or in memory.
+priv fn of_files() -> u64 needs { std.sys.Host } fails { std.sys.IoError } { told_of("RssFile:", "RssShmem:")? + told_of("RssShmem:", "VmData:")? }
+
+/// Asks for the most from here on, and tells how much there is now.
+priv fn anew() -> u64 needs { std.sys.Host, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    let file = std.os.into_raw(std.os.open("/proc/self/clear_refs", std.os.O_WRONLY | std.os.O_CLOEXEC, 0)?)
+    std.os.write_raw_all(file, b"5")?
+    std.os.close_quiet(std.os.from_raw(file))
+    most()?
+}
+
+/// How much more than `before` the most has been since. The kernel counts pages on each core for itself and
+/// adds them up roughly, so the most may be told as some of them less than what there was before: that is none.
+priv fn more_than(before: u64) -> u64 needs { std.sys.Host } fails { std.sys.IoError } { most()?.saturating_sub(before) }
+
+/// Writes a file 64 KB at a time. Of one that is written at once the kernel may show two megabytes at the
+/// first look, and how much of it is held would depend on where it lies.
+priv fn put_file(path: str, file: [u8]) needs { std.os.Libc } fails { std.os.Errno } {
+    let to = std.os.into_raw(std.os.open(path, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_TRUNC | std.os.O_CLOEXEC, 0o600)?)
+    let at: u64 = 0
+    while at < file.len() {
+        let end = std.num.min(at + 65536, file.len())
+        std.os.write_raw_all(to, file[at..end])?
+        at = end
+    }
+    std.os.close_quiet(std.os.from_raw(to))
+}
+
+/// By how much the most memory that this program has is more than before while it reads a picture, which is
+/// in `file`, or at `path` if that is not empty; and a sample of it.
+priv fn grown(file: [u8], path: str, max: Option<u32>) -> (u64, Vec<u8>) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { std.sys.IoError, std.os.Errno, Undrawn, Refused } {
+    let before = anew()?
+    let sample = if path == "" { let (_, s) = read_through(file, rows.Pages {}, max)?; s } else { check_picture(std.bytes.of_str(path), max)?.sample }
+    (more_than(before)?, sample)
+}
+
+/// Each of `kinds` is read as if nobody gave its file back, and as it is read.
+priv fn hold_a_part(dir: str, kinds: Vec<(str, Vec<u8>)>) needs { std.r#test.Asserts, std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { std.sys.IoError, std.os.Errno, Undrawn, Refused } {
+    let path = "${dir}/picture"
+    for (name, file) in kinds {
+        put_file(path, file)?
+        // Without a sample no rows are made of a lossless WebP.
+        let ways: Vec<Option<u32>> = if name == "a lossless WebP" { [.None, .Some(16)] } else { [.Some(16)] }
+        for max in ways {
+            let map = map_picture(std.bytes.of_str(path))?
+            defer unmap(move map)
+            let before = of_files()?
+            let (most, want) = grown(map.view_of(), "", max)?
+            let kept = of_files()?.saturating_sub(before)
+            // What it takes beside its file.
+            let own = most.saturating_sub(kept)
+            let (all, got) = grown([], path, max)?
+            if all > own + (2 << 20) || kept < 3 << 20 { std.r#test.fail_msg("${name} of ${file.len()} bytes: ${all} with its file, ${own} without, ${kept} of it if it is kept") }
+            assert got == want
+        }
+    }
+}
+
+@target(os: "linux")
+test "of a picture's file only a part is held at a time, whatever kind it is, and it is read the same" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        hold_a_part(dir, [
+            ("a PNG in one part", noisy_png(1000, 3000, false, 1 << 30)),
+            ("a PNG in many parts", noisy_png(1000, 3000, false, 8192)),
+            ("an interlaced PNG", noisy_png(1000, 3000, true, 1 << 30)),
+            ("a PNG with more after it", with_more(6 << 20)),
+            ("a JPEG", loose_jpeg(64, 8000, 750, false)),
+            ("a JPEG in passes", loose_jpeg(64, 8000, 750, true)),
+            ("a GIF", slow_gif(700, 760, false)),
+            ("an interlaced GIF", slow_gif(700, 760, true)),
+            ("a WebP with alpha", with_opaque(2048, 2000)),
+            ("a lossless WebP", noisy_exact(1000, 1500)),
+        ])?
+        // A file that nobody gives back does count.
+        let map = map_picture(std.bytes.of_str("${dir}/picture"))?
+        defer unmap(move map)
+        let before = anew()?
+        assert std.hash.crc32(map.view_of()) != 0 && more_than(before)? > map.view_of().len() - (1 << 20)
+    }? }
+}
+
+/// How much of the file at `path`, which is mapped, is held now. The kernel looks at each page for this.
+priv fn held_of(path: str) -> Option<u64> needs { std.sys.Host } fails { std.sys.IoError } {
+    let said = std.text.from_utf8_lossy(std.sys.Fs.read("/proc/self/smaps")?)
+    let at = scootkit.words.find(said, path) ?? return .None
+    .Some(number_in(said[at..].clone(), "Rss:", "Pss:") ?? return .None)
+}
+
+// A lossy one takes long to read: this is read once and not as far as the others, and what is asked is exact.
+@target(os: "linux")
+test "of a lossy WebP's file what was read is given back" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        let path = "${dir}/picture"
+        put_file(path, long_riff(noisy_lossy(1024, 1024, 2 << 20, 1)))?
+        let map = map_picture(std.bytes.of_str(path))?
+        defer unmap(move map)
+        let data = map.view_of()
+        let from = open_picture(data, label_of(data)?, BLACK, 1, rows.Pages.of(map))?
+        from.finish(data)?
+        // Of what is read, about 1.7 MB, the last 1.1 are held. How far reading came counts from the file's start.
+        let (gone, held) = (from.pages.at, held_of(path)?)
+        if gone < 1 << 20 || (held ?? 1 << 30) > 11 << 17 { std.r#test.fail_msg("given back at ${gone}, and held: ${held ?? 0}") }
+    }? }
+}
+
+@target(os: "linux")
+test "the process that draws gives back what it read of the file" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        put_file("${dir}/picture", noisy_png(1000, 3000, true, 1 << 30))?
+        // It puts the pixels into its first file.
+        let (pixels, kept) = (std.os.into_raw(scootkit.sys.memfd(64 * 64 * 4)?), std.os.Libc.fcntl(0, 0, 10i32)?)
+        std.os.close_quiet(std.os.from_raw(0i32))
+        put_at(pixels, 0)?
+        let before = anew()?
+        let made = [try drawn_as_told(["${dir}/picture", "fill", "#000000", "nearest", "still", size.clone(), "", "", ""], -1) for size in ["0x0", "64x64"]]
+        let all = more_than(before)?
+        std.os.close_quiet(std.os.from_raw(0i32))
+        put_at(kept, 0)?
+        for m in made { assert m is .Ok(_) }
+        // Every second row of it, and a stretch of the file.
+        if all > 5 << 20 { std.r#test.fail_msg("it had ${all} bytes more") }
+    }? }
+}

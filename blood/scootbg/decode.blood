@@ -185,11 +185,19 @@ pub fn find_rows(d: [u8], h: Label, most: u32, more: u64) needs { std.os.Libc, s
     find_room(room_for(d, h, most) + more, " for its pixels")?
 }
 
-/// Begins to read a picture over `fill`. `most` of its rows are wanted at once.
-pub fn open_picture(d: [u8], h: Label, fill: Color, most: u32) -> rows.Source fails { Undrawn } {
+/// Begins to read a picture over `fill`, whose pages are given back as it is read. `most` of its rows are
+/// wanted at once.
+pub fn open_picture(d: [u8], h: Label, fill: Color, most: u32, pages: rows.Pages) -> rows.Source needs { scootkit.sys.Sys } fails { Undrawn } {
+    let pages = pages
+    let s = begun(d, h, fill, most, mut pages)?
+    s.pages = pages
+    s
+}
+
+priv fn begun(d: [u8], h: Label, fill: Color, most: u32, mut pages: rows.Pages) -> rows.Source needs { scootkit.sys.Sys } fails { Undrawn } {
     if h.format == .Png { return try { rows.Source.png(rows.Png.new(d, fill)?, h.size.w, h.size.h, most)? } catch { rows.Broken {} => fail broken() } }
     if h.format == .Jpeg {
-        return try { rows.Source.jpeg(rows.Jpeg.new(d)?, h.size.w, h.size.h, most)? } catch {
+        return try { rows.Source.jpeg(rows.Jpeg.new(d, mut pages)?, h.size.w, h.size.h, most)? } catch {
             rows.Broken {} => fail broken()
             rows.TooOften {} => fail corrupt("it is told in more than ${rows.MOST_PASSES} passes")
         }

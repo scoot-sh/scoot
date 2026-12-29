@@ -159,13 +159,13 @@ priv fn drawn_as_told(w: [str], told: i32) -> (Lengths, str) needs { std.sys.Clo
 priv fn draw_one(path: str, style: Style, size: Size, moving: bool) -> Option<(Means, Means)> needs { std.os.Libc, scootkit.sys.Sys } fails { Undrawn } {
     let map = map_picture(std.bytes.of_str(path))?
     defer unmap(move map)
-    let data = map.view_of()
+    let (data, pages) = (map.view_of(), rows.Pages.of(map))
     find_room(HEAD, " to read it")?
     if moving { check_frames(data)? }
     let label = label_of(data)?
     let .Some(bytes) = pixels_of(size) else {
         find_rows(data, label, 1, 0)?
-        let from = open_picture(data, label, style.fill, 1)?
+        let from = open_picture(data, label, style.fill, 1, pages)?
         from.finish(data) catch { rows.Broken {} => fail broken() }
         return .None
     }
@@ -173,7 +173,7 @@ priv fn draw_one(path: str, style: Style, size: Size, moving: bool) -> Option<(M
     find_room(Drawing.room(label.size, label.lie, style, size), "")?
     let .Some(d) = Drawing.new(label.size, label.lie, style, size) else { fail corrupt("the image has no pixels") }
     find_rows(data, label, d.reach(), 0)?
-    let from = open_picture(data, label, style.fill, d.reach())?
+    let from = open_picture(data, label, style.fill, d.reach(), pages)?
     // Some rows at a time: a second whole picture would cost as much time as its scaling.
     let (some, row) = (d.at_once(BAND), size.w.to_u64() * 4)
     // The pixels and what is made on the way to the small copies.
