@@ -118,7 +118,7 @@ def counts(path, programs):
         return path.startswith("crates/") or path in ("Cargo.toml", "Cargo.lock", "resources/default-bar.toml")
     if path.startswith("blood/"):
         return not (path.startswith(("blood/bench/", "blood/licenses/")) or path.endswith((".md", "_tests.blood")))
-    return path in ("nix/blood.nix", "nix/blood-apps.nix", "nix/blood-portable-cc.nix", "flake.lock")
+    return path in ("nix/blood.nix", "nix/blood-itself.c", "nix/blood-apps.nix", "nix/blood-portable-cc.nix", "flake.lock")
 
 
 def undone(subject, body, commit, before, programs):

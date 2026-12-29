@@ -733,7 +733,7 @@ jobs:
                   blood=true ;;
                 # What builds them, and the font check that both bars pass;
                 # nix-check formats and evaluates these.
-                nix/blood.nix | nix/blood-apps.nix | nix/scootui-nixos-fonts-check.nix)
+                nix/blood.nix | nix/blood-itself.c | nix/blood-apps.nix | nix/scootui-nixos-fonts-check.nix)
                   nix_flake=true
                   blood=true
                   blood_ship=true ;;
@@ -1851,14 +1851,6 @@ jobs:
       # the gate only skips `nix fmt` there. Here it must fail a bad file.
       - name: The pre-push gate's nix fmt check fails an unformatted file
         run: python3 scripts/test_pre_push.py -v -k nix_file_fails PlantedViolations
-
-      # The modules install the programs in Blood, whose compiler runs in
-      # bubblewrap, which Ubuntu 24.04 refuses.
-      - name: Allow unprivileged user namespaces
-        run: |
-          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
 
       - name: nix flake check
         run: nix flake check -L
@@ -4429,9 +4421,9 @@ jobs:
 
       - uses: DeterminateSystems/nix-installer-action@v23
 
-      # The compiler looks for its loader under /lib, which bubblewrap puts
-      # there (nix/blood.nix), in Nix's build sandbox too. Ubuntu 24.04 refuses
-      # that to an unprivileged process; this runner is a throwaway VM.
+      # Outside Nix's sandbox the compiler looks for its loader under /lib,
+      # which bubblewrap puts there (nix/blood.nix). Ubuntu 24.04 refuses that
+      # to an unprivileged process; this runner is a throwaway VM.
       - name: Allow unprivileged user namespaces
         run: |
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
@@ -4602,9 +4594,9 @@ jobs:
       # Also makes /dev/kvm usable by this user.
       - uses: DeterminateSystems/nix-installer-action@v23
 
-      # The compiler looks for its loader under /lib, which bubblewrap puts
-      # there (nix/blood.nix), in Nix's build sandbox too. Ubuntu 24.04 refuses
-      # that to an unprivileged process; this runner is a throwaway VM.
+      # Outside Nix's sandbox the compiler looks for its loader under /lib,
+      # which bubblewrap puts there (nix/blood.nix). Ubuntu 24.04 refuses that
+      # to an unprivileged process; this runner is a throwaway VM.
       - name: Allow unprivileged user namespaces
         run: |
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
@@ -4665,9 +4657,9 @@ jobs:
 
       - uses: DeterminateSystems/nix-installer-action@v23
 
-      # The compiler looks for its loader under /lib, which bubblewrap puts
-      # there (nix/blood.nix), in Nix's build sandbox too. Ubuntu 24.04 refuses
-      # that to an unprivileged process; this runner is a throwaway VM.
+      # The upgrade check installs its packages as root in a user namespace
+      # (nix/blood-upgrade-check.nix). Ubuntu 24.04 refuses that to an
+      # unprivileged process; this runner is a throwaway VM.
       - name: Allow unprivileged user namespaces
         run: |
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then

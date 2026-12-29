@@ -236,6 +236,7 @@ NOT_RUN = {
     "blood/licenses/LICENSE": _ALL_BUT_BLOOD,
     "nix/blood-apps.nix": _ALL_BUT_BLOOD - {"nix_flake"},
     "nix/blood.nix": _ALL_BUT_BLOOD - {"nix_flake"},
+    "nix/blood-itself.c": _ALL_BUT_BLOOD - {"nix_flake"},
     "nix/blood-vm-test.nix": (_ALL_BUT_BLOOD - {"nix_flake"}) | {"blood"},
     "blood/ARCHITECTURE.md": _ALL_BUT_BLOOD | {"blood", "blood_ship"},
     ".github/workflows/blood-nightly.yml": _ALL_BUT_BLOOD | {"blood", "blood_ship"},
@@ -2035,7 +2036,7 @@ class BloodJobsTest(unittest.TestCase):
         self.assertIn('scripts/blood-fresh scripts/blood-test --half "$HALF"', body)
 
     def test_what_the_packages_are_made_of_opens_their_gate(self):
-        files = ["nix/blood.nix", "nix/blood-apps.nix", "nix/blood-distro.nix", "nix/blood-portable-cc.nix",
+        files = ["nix/blood.nix", "nix/blood-itself.c", "nix/blood-apps.nix", "nix/blood-distro.nix", "nix/blood-portable-cc.nix",
                  "nix/blood-rust-packages.nix", "nix/blood-upgrade-check.nix", "nix/blood-vm-test.nix", "nix/modules/blood.nix", "flake.nix", "blood/link.sh", "blood/label.sh",
                  *(str(p.relative_to(ROOT)) for pattern in ("order/*", "bench/package/package.sh", "bench/package/order*", "bench/package/distro*", "bench/package/processor.sh")
                    for p in (ROOT / "blood").glob(pattern))]
