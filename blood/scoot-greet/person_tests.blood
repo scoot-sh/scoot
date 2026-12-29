@@ -38,9 +38,11 @@ struct Guest {
 }
 
 /// They take `who` out of the list, or "" to type another name: a new login, whatever
-/// the last came to.
-fn Guest.picks(mut p: Guest, who: str, before: str) {
-    p.before = before.clone()
+/// the last came to. greetd owes an answer to `asked`, "" for none, and had `user`.
+fn Guest.picks(mut p: Guest, who: str, asked: str, user: str) {
+    // A login behind a cancel that greetd owes an answer to is still made, and left.
+    if asked == "cancel_session" && p.crossed == "" { p.crossed = p.named.clone() }
+    p.before = if asked != "" { user.clone() } else { "" }
     p.me = if who == "" { "pia" } else { who.clone() }
     if who != "" { p.named = who.clone() }
     p.listed = who != ""
@@ -170,6 +172,8 @@ fn Keeper.asked(mut k: Keeper, kind: str, answer: Option<str>, user: str, comman
     if k.stage == .Started { return "${kind} after the session was started" }
     match kind {
         "cancel_session" => {
+            // The last cancel was answered, and no login came behind it.
+            p.crossed = ""
             k.stage = .Idle
             k.reply = DONE.clone()
         }
@@ -212,4 +216,20 @@ fn Keeper.asked(mut k: Keeper, kind: str, answer: Option<str>, user: str, comman
         _ => return "greetd does not know ${kind}"
     }
     ""
+}
+
+test "the login that was on its way when another was picked is made, and one that was left before is not" {
+    let (k, p) = (Keeper {}, Guest { me: "cleo", named: "cleo" })
+    // Cleo is left while greetd owes an answer: no login of hers comes behind it.
+    assert k.asked("cancel_session", .None, "", "", mut p, NOT_NAMED) == ""
+    p.picks("", "cancel_session", "")
+    p.named = "pia"
+    // Pia's own begins with a cancel, and she picks cleo before that is answered.
+    assert k.asked("cancel_session", .None, "", "", mut p, NOT_NAMED) == ""
+    let left = p.crossed.clone()
+    p.picks("cleo", "cancel_session", "")
+    assert left == "" && k.asked("create_session", .None, "pia", "", mut p, NOT_NAMED) == ""
+    assert k.asked("cancel_session", .None, "", "", mut p, NOT_NAMED) == ""
+    // From here on it would be another's.
+    assert k.asked("create_session", .None, "pia", "", mut p, NOT_NAMED) == "pia is signed in and cleo was named"
 }
