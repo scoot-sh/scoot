@@ -134,7 +134,6 @@ jobs:
     timeout-minutes: 5
     outputs:
       greeter-vm: ${{ steps.classify.outputs.greeter_vm }}
-      lock-vm: ${{ steps.classify.outputs.lock_vm }}
       docs-site: ${{ steps.classify.outputs.docs_site }}
       session: ${{ steps.classify.outputs.session }}
       lab: ${{ steps.classify.outputs.lab }}
@@ -174,7 +173,6 @@ jobs:
             base=$BEFORE
           fi
           greeter_vm=true
-          lock_vm=true
           docs_site=true
           session=true
           lab=true
@@ -192,7 +190,6 @@ jobs:
             # A push to main runs all else whatever it changed.
             if [ "$EVENT" != push ]; then
             greeter_vm=false
-            lock_vm=false
             docs_site=false
             session=false
             lab=false
@@ -513,7 +510,6 @@ jobs:
                   blood_ship=true ;;
                 *)
                   greeter_vm=true
-                  lock_vm=true
                   docs_site=true
                   session=true
                   lab=true
@@ -535,14 +531,13 @@ jobs:
           fi
           if [ "$EVENT" = merge_group ] && [ "$blood" = true ]; then
             greeter_vm=true
-            lock_vm=true
             nix_flake=true
           fi
           # The gates of the ci.yml jobs an edit changed, last, so no rule
           # above lowers them: each is a name from the changes job's outputs.
           for v in ${forced:-}; do
             case "$v" in
-              greeter_vm | lock_vm | docs_site | session | lab | lab_gl | promo | nix_flake | blood | blood_ship)
+              greeter_vm | docs_site | session | lab | lab_gl | promo | nix_flake | blood | blood_ship)
                 printf -v "$v" true ;;
               *)
                 echo "::error title=ci-workflow-jobs::unknown classify variable $v"
@@ -551,7 +546,6 @@ jobs:
           done
           {
             echo "greeter_vm=$greeter_vm"
-            echo "lock_vm=$lock_vm"
             echo "docs_site=$docs_site"
             echo "session=$session"
             echo "lab=$lab"
@@ -876,6 +870,11 @@ jobs:
 
       - uses: DeterminateSystems/nix-installer-action@v23
 
+      # Pull only: what main built (nix-build.yml).
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: scoot-sh
+
       - name: nix fmt --check (all tracked .nix)
         run: |
           git ls-files -z '*.nix' | xargs -0 nix fmt -- --check
@@ -893,8 +892,10 @@ jobs:
 
   # scootgreet on NixOS: `programs.scootgreet` and the scoot desktop's
   # `greeter.enable`. Boots
-  # `legacyPackages.x86_64-linux.scootgreet-vm`: five NixOS VMs on the
-  # runner's KVM, the real greeter under greetd (nix/scootgreet-vm-test.nix).
+  # `legacyPackages.x86_64-linux.scootgreet-vm`: six NixOS VMs on the
+  # runner's KVM, the real greeter under greetd (nix/scootgreet-vm-test.nix),
+  # in three tests that Nix runs beside each other. Of the programs it builds
+  # only the login screen and scoot-look, not the whole package.
   # The module's evaluations and the greeter's scripts against stand-ins
   # (`checks.x86_64-linux.scootgreet-modules`) are nix-check's, inside
   # `nix flake check`.
@@ -949,47 +950,6 @@ jobs:
           path: result-scootgreet-vm/orca-debug.log
           if-no-files-found: error
 
-  # scootlock on NixOS with the session's own screen reader: boots
-  # `legacyPackages.x86_64-linux.scootlock-vm` (nix/scootlock-vm-test.nix),
-  # one VM on the runner's KVM: a headless scoot as a user's compositor,
-  # the real at-spi bus and registry, a libatspi listener and Orca, then a
-  # lock and an unlock through PAM. On its own gate, `lock-vm`: the
-  # VM runs the real scootlock and the real compositor, so the merge queue
-  # runs it for any change of the programs in Blood, and a pull request on
-  # the catch-all (nix/, flake.*).
-  scootlock-nixos:
-    name: scootlock on NixOS (VM)
-    needs: changes
-    # Fail open, as above.
-    if: ${{ !cancelled() && needs.changes.outputs.lock-vm != 'false' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-
-      # Also makes /dev/kvm usable by this user.
-      - uses: DeterminateSystems/nix-installer-action@v23
-
-      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
-        with:
-          name: scoot-sh
-
-      - name: The VM
-        run: nix build -L --out-link result-scootlock-vm .#legacyPackages.x86_64-linux.scootlock-vm
-
-      # Orca's debug logs from the locks (the session's Orca, and the one
-      # Super+Alt+S started from the lock screen), for a reviewer to read.
-      - name: Keep Orca's log
-        if: success()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: scootlock-vm-orca-log
-          path: |
-            result-scootlock-vm/orca-debug.log
-            result-scootlock-vm/orca-lock.log
-          include-hidden-files: true
-          if-no-files-found: error
-
   # The design lab (lab/): a Vue app that recreates the desktop from a
   # look's tokens and validates looks with a port of scoot-look's rules.
   # Typecheck, vitest, the production build, and the parity check: the
@@ -1021,11 +981,16 @@ jobs:
         run: |
           git ls-files -z 'lab/*.nix' | xargs -0 --no-run-if-empty nix fmt -- --check
 
-      # Linked by hand: scoot-look is one output of a package with several,
-      # and `--out-link` adds the output's name to such a link.
+      # Pull only: main put scoot-look there (nix-build.yml).
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: scoot-sh
+
+      # Built without the nine other programs, and the same to the byte
+      # (blood/bench/package/package.sh, `tests.alone`).
       - name: Build scoot-look (the parity check's reference)
         run: |
-          built=$(nix build --no-link --print-out-paths .#scoot-look)
+          built=$(nix build --no-link --print-out-paths .#legacyPackages.x86_64-linux.scoot-alone.scootlook)
           ln -s "$built" "$RUNNER_TEMP/scoot-look"
           test -x "$RUNNER_TEMP/scoot-look/bin/scoot-look"
 
@@ -1346,7 +1311,8 @@ jobs:
   # looked at (no compiler inside, every library found) and started. Then the
   # compositor that was built meets clients that send numbers and keymaps
   # which nobody should, and on x86-64, where the runner has KVM, a NixOS
-  # machine is logged in to, locked and unlocked with them. In the merge
+  # machine is logged in to, locked and unlocked with them, and in another a
+  # screen reader reads the lock. In the merge
   # queue, on main and nightly; on a pull request only for what the packages
   # are made of (the `changes` job).
   blood-packages:
@@ -1367,6 +1333,11 @@ jobs:
       # Also makes /dev/kvm usable by this user.
       - uses: DeterminateSystems/nix-installer-action@v23
 
+      # Pull only: what main built (nix-build.yml).
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: scoot-sh
+
       # Outside Nix's sandbox the compiler looks for its loader under /lib,
       # which bubblewrap puts there (nix/blood.nix). Ubuntu 24.04 refuses that
       # to an unprivileged process; this runner is a throwaway VM.
@@ -1379,20 +1350,51 @@ jobs:
       - name: The packages
         run: blood/bench/package/package.sh --once
 
-      # Another seed for each run, which it prints; `--seed N --rounds 1`
-      # plays that one again.
-      - name: Hostile clients
+      # Another seed for each run, which it prints; `--seed N --rounds 1` plays
+      # that one again. The storms mostly wait for answers, so they run beside
+      # each other and, on x86-64, beside two machines: a whole login
+      # (nix/blood-vm-test.nix), and a lock under the session's own screen
+      # reader (nix/scootlock-vm-test.nix): a headless scoot, the real at-spi
+      # bus and registry, a libatspi listener and Orca, then a lock and an
+      # unlock through PAM.
+      - name: Hostile clients, and on x86-64 a login and a lock on NixOS
         env:
           SEED: ${{ github.run_number }}
+          ARCH: ${{ matrix.arch }}
         run: |
           scoot=$(nix build --no-link --print-out-paths .#scoot)/bin/scoot
-          python3 blood/bench/compositor/number-storm.py "$scoot" --seconds 45 --seed "${SEED}000"
-          python3 blood/bench/compositor/request-storm.py "$scoot" --seconds 45 --seed "${SEED}000"
-          python3 blood/bench/compositor/far-hostile.py "$scoot"
-
-      - name: Log in, lock, unlock and log out on NixOS
-        if: ${{ matrix.arch == 'x86-64' }}
-        run: nix build -L --out-link result-blood-vm .#legacyPackages.x86_64-linux.scoot-blood-vm
+          bad=0
+          # Longer beside the machines, which take over two minutes and leave the
+          # storms fewer steps a second.
+          seconds=50; [ "$ARCH" != x86-64 ] || seconds=75
+          for storm in number-storm request-storm; do
+            python3 "blood/bench/compositor/$storm.py" "$scoot" --seconds $seconds --seed "${SEED}000" >"$RUNNER_TEMP/$storm" 2>&1 &
+            declare "${storm%-storm}=$!"
+          done
+          if [ "$ARCH" = x86-64 ]; then
+            nix build -L --keep-going --no-link .#legacyPackages.x86_64-linux.scoot-blood-vm .#legacyPackages.x86_64-linux.scootlock-vm || bad=1
+          fi
+          wait "$number" || bad=1
+          wait "$request" || bad=1
+          cat "$RUNNER_TEMP/number-storm" "$RUNNER_TEMP/request-storm"
+          # What each did in 45 s when it had the runner to itself. Fewer is no
+          # fault of the compositor, but then the seconds above are too few.
+          least() { # STORM WHAT COUNT
+            local did
+            did=$(grep -oE "[0-9]+ $2" "$RUNNER_TEMP/$1" | tail -1 | cut -d' ' -f1)
+            [ "${did:-0}" -ge "$3" ] || echo "::warning title=$1::only ${did:-0} $2, where $3 were usual"
+          }
+          if [ "$ARCH" = x86-64 ]; then
+            least number-storm steps 22401; least request-storm requests 8440
+          else
+            least number-storm steps 20402; least request-storm requests 7745
+          fi
+          python3 blood/bench/compositor/far-hostile.py "$scoot" || bad=1
+          [ $bad = 0 ]
+          if [ "$ARCH" = x86-64 ]; then
+            nix build --out-link result-blood-vm .#legacyPackages.x86_64-linux.scoot-blood-vm
+            nix build --out-link result-scootlock-vm .#legacyPackages.x86_64-linux.scootlock-vm
+          fi
 
       - name: Keep the pictures of it
         if: ${{ success() && matrix.arch == 'x86-64' }}
@@ -1400,6 +1402,19 @@ jobs:
         with:
           name: blood-vm-screenshots
           path: result-blood-vm/*.png
+          if-no-files-found: error
+
+      # Orca's debug logs from the locks (the session's Orca, and the one
+      # Super+Alt+S started from the lock screen), for a reviewer to read.
+      - name: Keep Orca's log
+        if: ${{ success() && matrix.arch == 'x86-64' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: scootlock-vm-orca-log
+          path: |
+            result-scootlock-vm/orca-debug.log
+            result-scootlock-vm/orca-lock.log
+          include-hidden-files: true
           if-no-files-found: error
 
   # The packages for Debian, Ubuntu, Fedora, openSUSE and Arch
@@ -1429,6 +1444,11 @@ jobs:
       - uses: actions/checkout@v7
 
       - uses: DeterminateSystems/nix-installer-action@v23
+
+      # Pull only: the compiler as main built it (nix-build.yml).
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: scoot-sh
 
       # The upgrade check installs its packages as root in a user namespace
       # (nix/blood-upgrade-check.nix). Ubuntu 24.04 refuses that to an
@@ -1478,7 +1498,6 @@ jobs:
       - docs-site
       - nix-check
       - scootgreet-nixos
-      - scootlock-nixos
       - lab
       - lab-gl
       - blood

@@ -30,9 +30,12 @@ start() { # ARCH SECONDS ARGUMENTS...
     [ "$arch" = amd64 ] || { echo "only amd64 is emulated" >&2; exit 2; }
     # Debian 13's own, one file without libraries: Nix would build its for hours.
     qemu=$store/qemu-x86_64
+    # One fetches it, also when two systems start at once.
+    exec 9>"$store/qemu.lock"; flock 9
     [ -x "$qemu" ] || pod run --rm -v "$store:/to" docker.io/library/debian:13-slim bash -ec '
         cd /tmp; apt-get update; apt-get download qemu-user; dpkg-deb -x qemu-user_*.deb q; cp q/usr/bin/qemu-x86_64 /to/' >"$work/qemu.log" 2>&1 ||
         { cat "$work/qemu.log"; echo "no qemu-user from Debian" >&2; exit 2; }
+    exec 9>&-
     # shellcheck disable=SC2016
     timeout "$patience" "$podman" --root "$store/images" --runroot "$store/run" unshare bash -c '
         set -e; qemu=$1; shift

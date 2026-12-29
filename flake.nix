@@ -638,7 +638,7 @@
       # desktop in both shipped looks, up past its deadline, with a typed
       # login through it; a failing, an aborting and a missing one falling
       # back to the text login; and one with no font. Not a `checks`
-      # entry: it boots five VMs, so CI builds it in its own job
+      # entry: it boots six VMs, so CI builds it in its own job
       # (scootgreet-nixos, on the greeter-vm gate), never in every
       # `nix flake check`. x86_64 only: it needs
       # KVM, which CI's x86_64 runners have. Run it with
@@ -648,15 +648,21 @@
           {
             nixosModule = self.nixosModules.scoot;
             scootgreetModule = self.nixosModules.scootgreet;
-            inherit (self.packages.x86_64-linux) scootgreet;
+            inherit (self.legacyPackages.x86_64-linux.scoot-alone) scootgreet;
+            scootLook = self.legacyPackages.x86_64-linux.scoot-alone.scootlook;
           };
+
+      # Each program built without the nine others (nix/blood-apps.nix,
+      # `alone`), for the jobs of CI that run only one: these VMs and the
+      # lab. nix-build.yml puts what they take into the public cache.
+      legacyPackages.x86_64-linux.scoot-alone = (bloodApps nixpkgs.legacyPackages.x86_64-linux).alone;
 
       # scootlock and the session's own screen reader in a NixOS VM
       # (nix/scootlock-vm-test.nix): a headless scoot as a user's
       # compositor, the real at-spi bus and registry, a libatspi listener
       # and Orca, then a lock and an unlock through PAM. Not a `checks`
-      # entry (it needs KVM): CI builds it in its own job
-      # (scootlock-nixos). Run it with
+      # entry (it needs KVM): CI builds it in the job
+      # blood-packages. Run it with
       # `nix build -L .#legacyPackages.x86_64-linux.scootlock-vm`.
       legacyPackages.x86_64-linux.scootlock-vm =
         nixpkgs.legacyPackages.x86_64-linux.callPackage ./nix/scootlock-vm-test.nix

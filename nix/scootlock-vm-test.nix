@@ -1,6 +1,6 @@
 # scootlock and the session's own screen reader in a NixOS VM:
 # `legacyPackages.x86_64-linux.scootlock-vm`, built by CI's
-# scootlock-nixos job (it needs KVM, so it stays out of `nix flake
+# blood-packages job on x86-64 (it needs KVM, so it stays out of `nix flake
 # check`). One machine, nothing faked between the lock screen and the
 # screen reader:
 #

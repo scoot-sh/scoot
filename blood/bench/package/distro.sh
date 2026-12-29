@@ -10,11 +10,12 @@
 #   RUST      a folder with one of these for each architecture: arm64/{old,new}
 #             (default: made by Nix)
 #   STORE     a folder for the images (default: made, and deleted at the end)
+#   AT_ONCE   how many systems run beside each other (default 2)
 # Needs Nix on Linux with user namespaces, newuidmap and newgidmap.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd "$here/../../.." && pwd)
-[ $# -ge 3 ] || { sed -n '2,17s/^# \{0,1\}//p' "${BASH_SOURCE[0]}" >&2; exit 2; }
+[ $# -ge 3 ] || { sed -n '2,18s/^# \{0,1\}//p' "${BASH_SOURCE[0]}" >&2; exit 2; }
 packages=$(realpath "$1"); mkdir -p "$2"; out=$(realpath "$2"); shift 2
 . "$here/distro-pod.sh"
 rust_of() { # ARCHITECTURE: the folder with the Rust packages for it
@@ -22,9 +23,9 @@ rust_of() { # ARCHITECTURE: the folder with the Rust packages for it
     nix build --no-link --print-out-paths --option accept-flake-config false "path:$root#legacyPackages.$(uname -m)-linux.scoot-blood-distro.$1.rust"
 }
 
-bad=0
-for system in "$@"; do
-    name=${system%/*} arch=$native
+try() { # SYSTEM: in a process of its own
+    local system=$1 name arch image kind rust dir device
+    name=${system%/*}; arch=$native
     [[ $system != */* ]] || arch=${system#*/}
     case $name in
         debian12) image=docker.io/library/debian:12-slim kind=deb ;;
@@ -35,9 +36,10 @@ for system in "$@"; do
         arch) image=docker.io/library/archlinux:base kind=archlinux ;;
         *) echo "no system $name" >&2; exit 2 ;;
     esac
-    mkdir -p "$work/in" "$out/$name-$arch"; rm -rf "${work:?}/in/"* "$out/$name-$arch/"*
+    dir=$work/in-$name-$arch
+    mkdir -p "$dir" "$out/$name-$arch"; rm -rf "${dir:?}/"* "$out/$name-$arch/"*
     rust=$(rust_of "$arch"); [ -d "$rust/old" ] || { echo "no Rust packages for $arch" >&2; exit 2; }
-    mkdir -p "$work/in/rust"
+    mkdir -p "$dir/rust"
     ours() { # FROM TO: this system's packages of a folder
         local p
         for p in "$1"/*; do case $kind:$p in
@@ -46,8 +48,8 @@ for system in "$@"; do
             rpm:*.rpm) cp "$p" "$2" ;;
         esac; done
     }
-    ours "$packages" "$work/in"
-    for age in old new; do mkdir "$work/in/rust/$age"; ours "$rust/$age" "$work/in/rust/$age"; done
+    ours "$packages" "$dir"
+    for age in old new; do mkdir "$dir/rust/$age"; ours "$rust/$age" "$dir/rust/$age"; done
     # Ubuntu's Xwayland (23.2) aborts where there is no such file, under the
     # scoot in Rust as well (blood/DISTRO.md). Nothing is drawn with it.
     device=()
@@ -58,7 +60,21 @@ for system in "$@"; do
     echo "== $name $arch"
     pod pull -q --arch "$arch" "$image" >/dev/null
     start "$arch" 3000 --shm-size 256m --stop-timeout 5 \
-        -v "$work/in:/p:ro" -v "$root/packaging:/packaging:ro" -v "$root/resources:/resources:ro" \
-        -v "$here/distro-inside.sh:/inside.sh:ro" -v "$out/$name-$arch:/out" "${device[@]}" "$image" bash /inside.sh "$kind" || bad=1
+        -v "$dir:/p:ro" -v "$root/packaging:/packaging:ro" -v "$root/resources:/resources:ro" \
+        -v "$here/distro-inside.sh:/inside.sh:ro" -v "$out/$name-$arch:/out" "${device[@]}" "$image" bash /inside.sh "$kind"
+}
+
+# What each says is kept, and told whole when it ends, in the order asked for.
+tell() {
+    local i=${#told[@]}
+    wait "${pids[i]}" || bad=1
+    cat "$work/said-$i"; told+=("$i")
+}
+bad=0 n=0 told=() pids=()
+for system in "$@"; do
+    [ $((n - ${#told[@]})) -lt "${AT_ONCE:-2}" ] || tell
+    try "$system" >"$work/said-$n" 2>&1 &
+    pids[n]=$!; n=$((n + 1))
 done
+while [ ${#told[@]} -lt $n ]; do tell; done
 [ $bad = 0 ] || { echo "FAILED"; exit 1; }

@@ -113,8 +113,8 @@ tests draw, starts `blood`; what the packages bring from `resources/` and `packa
 | When | Job | Does | Runner minutes |
 |---|---|---|---|
 | each push to a pull request | `blood`, 4 jobs: arm64 and x86-64, 2 halves each | `blood check` and every test, from nothing; once: names, planted bugs still fit, the tools' own tests | 2.5 to 3 each, 11 in all |
-| merge queue and main, if something of Blood changed; a pull request that changes what packages are made of | `blood-packages`, 2 jobs | builds, inspects and starts the packages; hostile clients for 45 s; what the site says of flags and keys, and the smoke test; on x86-64 a login in a NixOS machine | 4 to 5 on arm64, 6 to 7 on x86-64 |
-| the same | `blood-distro`, 2 jobs | over packages as the Rust ones were, and back, in all four formats (`nix/blood-upgrade-check.nix`); Debian 12 and Fedora 43 on arm64, Debian 12 and Arch on x86-64: the same, and used | 5.5 on arm64, 6.5 to 7 on x86-64 |
+| merge queue and main, if something of Blood changed; a pull request that changes what packages are made of | `blood-packages`, 2 jobs | builds, inspects and starts the packages; hostile clients for 50 s, 75 beside the machines; what the site says of flags and keys, and the smoke test; on x86-64 a login and the lock screen, each in a NixOS machine, beside the hostile clients | 4 to 5 on arm64, 6 to 7 on x86-64 |
+| the same | `blood-distro`, 2 jobs | over packages as the Rust ones were, and back, in all four formats (`nix/blood-upgrade-check.nix`); Debian 12 and Fedora 43 on arm64, Debian 12 and Arch on x86-64: the same, and used, two systems at a time | 5 to 7 on each |
 | at night, if something changed since the last green night | `blood-nightly.yml` | every planted bug in 12 parts that take about as long (`bench/plants`, TAKES), and those of the deb and rpm packages; in five more jobs both provers, storms in every app, hostile clients, files and programs (`bench/hostile/run.sh`), `scoot --tty` on a pretended machine (`bench/card/seat.py`), the tests that need OpenGL (`TESTS.md`), two builds with the same bytes, the age of the order lists, every system | about 6 hours, an estimate |
 
 **Measured on GitHub's runners** on 2026-12-25, in up to three runs by hand of `ci.yml`. A pull request has its answer in 3 to 4
@@ -127,6 +127,9 @@ runner. Once a checkout alone took 5. `blood-nightly.yml` has not run there yet.
   own nightly.
 - **`nix-build.yml`** also runs for a change here. It has to run, as it publishes the flake, and it builds the programs here for the binary
   cache, from nothing, so that whoever updates does not have to.
+- **Two programs are also built alone** (`alone` in `nix/blood-apps.nix`), for the jobs that run nothing else: the login screen
+  and `scoot-look`. They are the package's own to the byte, as `link.sh` gives Blood the same answer for both ("The order of
+  functions"). `tests.alone` compares them: `nix-build.yml` on x86-64 for each change on main, `package.sh` at night on arm64.
 - **A red night** is a red run under Actions, for which GitHub writes a mail, as with `ci.yml`'s own nightly. It runs again each
   night until it is green.
 - **Cached: only Blood's downloads** (`~/.cache/blood/v1/pkgs`), written on main. **Never** a store or a verdict: Blood
