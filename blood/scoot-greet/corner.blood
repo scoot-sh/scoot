@@ -277,6 +277,10 @@ fn Corner.spots(c: Corner, chip: i64, asks: Option<Power>, lines: i64) -> Spots 
 
 priv fn Spots.moved(s: Spots, r: scootui.draw.geom.Rect) -> scootui.draw.geom.Rect { scootui.draw.geom.Rect { x: r.x - FAR + s.right, y: r.y - FAR + s.bottom, w: r.w, h: r.h } }
 
+/// What stands behind `lines` of what was refused, the widest `wide`, that end at
+/// `right` and begin at `y`.
+fn Corner.behind(c: Corner, right: i64, y: i64, wide: i64, lines: i64) -> scootui.draw.geom.Rect { grown(scootui.draw.geom.Rect { x: right - wide, y, w: wide, h: c.w.line * lines }, [c.px(8), c.px(4), c.px(8), c.px(4)]) }
+
 /// All that anything here may ever touch, on the window.
 fn Corner.bounds(c: Corner) -> scootui.draw.geom.Rect {
     if !c.shown { return scootui.draw.geom.NONE }
@@ -289,7 +293,7 @@ fn Corner.bounds(c: Corner) -> scootui.draw.geom.Rect {
             all = all.union(c.on_window(r, start, lifted)).union(c.on_window(c.row_reach(), start, lifted))
         }
     }
-    if !c.on_card { all = all.union(c.on_window(scootui.draw.geom.Rect { x: FAR - c.refused, y: FAR - c.lift(2), w: c.refused, h: c.lift(2) }, c.button(0).x, 0)) }
+    if !c.on_card { all = all.union(c.on_window(c.behind(FAR, FAR - 2 * c.w.line, c.refused, 2), c.button(0).x, 0)) }
     all.meet(scootui.draw.geom.Rect { x: 0, y: 0, w: c.width, h: c.height })
 }
 

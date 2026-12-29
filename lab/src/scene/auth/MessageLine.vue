@@ -12,9 +12,9 @@
 // Native twin: scootui's MessageLine (crates/scootui/src/entry/message.rs),
 // whose fades are the same ease-out cubic.
 import { computed, onBeforeUnmount, ref, watch } from "vue"
-import { INFO_WEIGHT, lockoutText, MESSAGE_IN_MS, MESSAGE_LINE, MESSAGE_OUT_MS, MESSAGE_SIZE, MESSAGE_WEIGHT } from "../../tokens/auth"
+import { HINT, INFO_WEIGHT, lockoutText, MESSAGE_IN_MS, MESSAGE_LINE, MESSAGE_OUT_MS, MESSAGE_SIZE, MESSAGE_WEIGHT } from "../../tokens/auth"
 import { boundText, BOUNDS, type Bound } from "./text"
-import { useAuthTheme } from "./theme"
+import { useAuthTheme, useHintInk } from "./theme"
 
 const props = defineProps<{
   kind: "info" | "error" | "lockout" | "hint" | "warning"
@@ -26,7 +26,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ expired: [] }>()
 const a = useAuthTheme()
-const HINT_ALPHA = 0.86
+const full = useHintInk()
 
 const left = ref(Math.max(0, Math.floor(props.seconds ?? 0)))
 let timer: ReturnType<typeof setTimeout> | null = null
@@ -64,10 +64,10 @@ const line = computed(() => {
 })
 const style = computed(() => ({
   // A hint is quieter by alpha, never by `dim`: `dim` is tuned for a
-  // surface and can fail on a wallpaper; fg at 86 % holds 4.5:1 wherever
-  // the scrim holds fg at 6:1 (the contrast panel measures it).
+  // surface and can fail on a wallpaper; and at full where 86 % would not
+  // read 4.5:1 over it (the backdrop's solver says so).
   color: a.value.fg,
-  opacity: props.kind === "hint" && !a.value.hc ? HINT_ALPHA : 1,
+  opacity: props.kind === "hint" && !a.value.hc && !full?.value ? HINT.alpha : 1,
   fontWeight: props.kind === "hint" || props.kind === "info" ? INFO_WEIGHT : MESSAGE_WEIGHT,
   fontSize: `${a.value.px(MESSAGE_SIZE)}px`,
   lineHeight: `${a.value.px(MESSAGE_LINE)}px`,

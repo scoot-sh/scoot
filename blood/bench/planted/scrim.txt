@@ -1,0 +1,104 @@
+# The ground of the lock and the login screen, where a look's words are only just readable.
+
+<<<< scootui/draw/bake.blood  # the scrim stops where the picture still shows through
+            if s.text == 255 { break }
+====
+            if s.text == 255 || full { break }
+>>>>
+
+<<<< scootui/draw/bake.blood  # the text goes on where the scrim is thinner
+            if s.text == STRONGEST && s.whole < reach(place) { s.whole = reach(place) } else if
+====
+            if
+>>>>
+
+<<<< scootui/draw/bake.blood  # on the right the text ends where it would on the left
+    let end = if place.side == .Right { place.width - all.x } else { all.right() }
+====
+    let end = all.right()
+>>>>
+
+<<<< scootui/draw/bake.blood  # the glow stays under words that cannot spare it
+                b.glow = .None
+====
+>>>>
+
+<<<< scootui/draw/bake.blood  # the colon stays paler than there is contrast for
+    let colon = if full { look.foreground } else { b.colon(look, clock) }
+====
+    let colon = b.colon(look, clock)
+>>>>
+
+<<<< scootui/draw/bake.blood  # every look loses its glow and its paler inks over a bright picture
+if s.text == STRONGEST && !full {
+====
+if s.text >= 153 && !full {
+>>>>
+
+<<<< scootui/draw/message.blood  # a hint stays paler than there is contrast for
+ && !look.high_contrast && !full {
+====
+ && !look.high_contrast {
+>>>>
+
+<<<< scootui/draw/screen.blood  # nobody tells the hint
+kit.look, inks.hint, x,
+====
+kit.look, false, x,
+>>>>
+
+<<<< scootui/draw/bake.blood  # the scrim stays as strong as it was with the glow
+                s = start
+====
+>>>>
+
+<<<< scootui/draw/bake.blood  # only the first row of a message is looked at
+    sample(rows, true, look, picture, width, height, mut words)
+====
+>>>>
+
+<<<< scootui/draw/bake.blood  # a hint is paler than can be read
+    let hint = full || b.hides_hints(
+====
+    let hint = full || false && b.hides_hints(
+>>>>
+
+<<<< scootui/draw/bake.blood  # every hint is strong
+    (b, Inks { dark, colon, full, hint })
+====
+    (b, Inks { dark, colon, full, hint: true })
+>>>>
+
+<<<< scootui/draw/control.blood  # a plate stops a step before its words are read
+        while alpha < 255 &&
+====
+        while alpha + 13 < 255 &&
+>>>>
+
+<<<< scootui/draw/control.blood  # a surface that cannot be read on is kept
+    if surface < READ && background > surface { p.look.surface = p.look.background }
+====
+>>>>
+
+<<<< scootui/draw/control.blood  # the sign of a button that is off is lost on it
+faint(alpha, off && p.solid == usual(p.look))
+====
+faint(alpha, off)
+>>>>
+
+<<<< scoot-greet/trim.blood  # nobody looks at what the buttons stand on
+        p.settle(g.grounds(c.bounds()))
+====
+>>>>
+
+<<<< scoot-greet/corner_paint.blood  # what was refused stands on nothing
+        if alpha > 0 { g.trim.layer.fill(
+====
+        if alpha > 255 { g.trim.layer.fill(
+>>>>
+
+<<<< scoot-greet/corner.blood  # what stands behind it is not redrawn whole
+c.on_window(c.behind(FAR, FAR - 2 * c.w.line, c.refused, 2), c.button(0).x, 0)
+====
+c.on_window(scootui.draw.geom.Rect { x: FAR - c.refused, y: FAR - c.lift(2), w: c.refused, h: c.lift(2) }, c.button(0).x, 0)
+>>>>

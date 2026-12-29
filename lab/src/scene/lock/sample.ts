@@ -45,7 +45,7 @@ async function small(url: string, w: number, h: number): Promise<ImageData | nul
   }
 }
 
-/** Every small-picture pixel under `rect` (output px), with its x across the output (0..1); null when the picture cannot be read. */
+/** Every small-picture pixel under `rect` (output px), with its x across the output and y down it (0..1); null when the picture cannot be read. */
 export async function sampleRect(url: string, w: number, h: number, rect: Rect): Promise<Sample[] | null> {
   const key = `${url}|${w}x${h}`
   let p = cache.get(key)
@@ -65,7 +65,7 @@ export async function sampleRect(url: string, w: number, h: number, rect: Rect):
   for (let y = y0; y < y1; y++)
     for (let x = x0; x < x1; x++) {
       const i = (y * data.width + x) * 4
-      out.push({ x: (x + 0.5) / data.width, rgb: [data.data[i]!, data.data[i + 1]!, data.data[i + 2]!] })
+      out.push({ x: (x + 0.5) / data.width, y: (y + 0.5) / data.height, rgb: [data.data[i]!, data.data[i + 1]!, data.data[i + 2]!] })
     }
   return out
 }

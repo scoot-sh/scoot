@@ -32,3 +32,162 @@ test "a glow whose light falls just short of a half is rounded as each pixel is"
     for k in 0..16u64 { b.push(lift(0, 3, a, k.to_f32() / 16.0 - 0.5)) }
     for k in 0..16u64 { assert (in_sixteenths(0, 3, a) + k.to_u32()) >> 4 == b[k] }
 }
+
+/// A picture of two colors, one over the other.
+priv fn halves(above: u32, below: u32) -> Option<scootui.draw.picture.Picture> { .Some(scootui.draw.picture.Picture { width: 2, height: 2, pixels: [above, above, below, below] }) }
+
+priv fn grey(t: u32) -> u32 { t << 16 | t << 8 | t }
+
+/// The least contrast of `ink` with what is baked in `rect`, every pixel of it.
+priv fn least(b: Bake, picture: Option<scootui.draw.picture.Picture>, rect: scootui.draw.geom.Rect, ink: scootkit.tile.Color) -> f64 {
+    let light = scootui.draw.geom.Light.new()
+    let out: Vec<u8> = []
+    b.fill(picture, rect, mut out)
+    let (of, worst) = (light.of(ink), 21.0f64)
+    for i in 0..out.len() / 4 { worst = std.f64.min(worst, scootui.draw.geom.contrast(of, light.of(color(std.bytes.load_u32_le(out, i * 4) & 0xffffff)))) }
+    worst
+}
+
+/// The least contrast of a hint in `rect`, drawn as pale as it is where there is contrast to spare.
+priv fn hinted(b: Bake, picture: Option<scootui.draw.picture.Picture>, rect: scootui.draw.geom.Rect, look: scootui.draw.look.Look) -> f64 {
+    let light = scootui.draw.geom.Light.new()
+    let (out, worst) = (Vec<u8>.new(), 21.0f64)
+    b.fill(picture, rect, mut out)
+    for i in 0..out.len() / 4 {
+        let ground = color(std.bytes.load_u32_le(out, i * 4) & 0xffffff)
+        worst = std.f64.min(worst, scootui.draw.geom.contrast(light.of(scootui.draw.geom.mix(ground, look.foreground, scootui.draw.message.HINT)), light.of(ground)))
+    }
+    worst
+}
+
+test "words that can be read on the look's own background are read over any wallpaper, on any screen" {
+    let light = scootui.draw.geom.Light.new()
+    let (hidden, kept) = (0u64, 0u64)
+    assert prove.flaw(verify.check(seed: 7, trials: 200) { mut t =>
+        let look = scootui.draw.look.Look.default()
+        look.side = [scootui.draw.look.Side.Left, .Right, .Center][t.pick(3)]
+        look.accent = some_color(mut t)
+        // Words that are just readable, light or dark: the first grey that is.
+        look.background = if t.bool() { some_color(mut t) } else { color(grey(t.pick(256).to_u32())) }
+        let (at, step) = if light.is_dark(look.background) { (0i64, 1i64) } else { (255i64, -1i64) }
+        let spare = 4.6 + t.pick(3).to_f64()
+        while at >= 0 && at <= 255 {
+            look.foreground = color(grey(at.to_u32()))
+            if scootui.draw.geom.contrast(light.of(look.foreground), light.of(look.background)) >= spare { break }
+            at += step
+        }
+        if at < 0 || at > 255 { return true }
+        let ends = [0u32, 0xffffff, grey(t.pick(256).to_u32())]
+        let picture = halves(ends[t.pick(3)], ends[t.pick(3)])
+        let (w, h) = [(1280i64, 720i64), (1280, 1024), (640, 480), (400, 300), (720, 1280), (1000, 800)][t.pick(6)]
+        let place = scootui.draw.place.Place.new(w, h, 1, look.side)
+        if t.bool() { place.fit_clock(place.time.rect.w + t.pick(200).to_i64()) }
+        let (b, inks) = Bake.new(place, look, picture)
+        // A sample is taken at every eighth pixel, with a little to spare for those between.
+        assert least(b, picture, place.column.union(place.time_ink()), look.foreground) >= 4.5
+        assert least(b, picture, place.time_ink(), inks.colon) >= 2.95
+        // Every row a message may take, and a hint as strong as it is drawn.
+        let rows = place.card.message.rect.clip(w, h)
+        assert least(b, picture, rows, look.foreground) >= 4.5
+        if !inks.hint { assert hinted(b, picture, scootui.draw.geom.Rect { x: rows.x, y: rows.y, w: rows.w, h: rows.h * 3 / 5 }, look) >= 4.45 }
+        assert !inks.full || inks.colon == look.foreground && b.glow is .None
+        if inks.full { hidden += 1 } else { kept += 1 }
+        true
+    }) == ""
+    assert hidden > 20 && kept > 20
+}
+
+test "a look that has contrast to spare keeps its glow and its paler inks over any picture, and is read on a small screen too" {
+    provide { std.sys.Host } {
+        let looks: Vec<scootui.draw.look.Look> = [scootui.draw.look.Look.default()]
+        for name in scootui.test_looks.NAMES { looks.push(scootui.draw.look.Look.parse(std.bytes.of_str(scootui.test_looks.at(name.clone())?.greet(scoot_look.Inputs {}))).look.clone()) }
+        for look in looks {
+            for (w, h) in [(1280i64, 720i64), (1280, 1024), (720, 1280), (3840, 2160), (800, 600), (640, 480)] {
+                for paper in [0u32, 0xffffff, 0x808080] {
+                    let place = scootui.draw.place.Place.new(w, h, 1, look.side)
+                    let (b, inks) = Bake.new(place, look, halves(paper, paper))
+                    assert least(b, halves(paper, paper), place.card.message.rect.clip(w, h), look.foreground) >= 4.5
+                    if w < 1000 { assert least(b, halves(paper, paper), place.column, look.foreground) >= 4.5 }
+                    assert !inks.full && inks.colon != look.foreground && b.glow is .Some(_)
+                    for w in b.weights { assert w <= 218 }
+                }
+            }
+        }
+    }
+}
+
+test "words too faint for the look's own background stand on just that, and the picture stays beside them" {
+    let look = scootui.draw.look.Look.default()
+    look.background = color(0x002b36)
+    look.foreground = color(0x586e75)
+    for (side, beside) in [(scootui.draw.look.Side.Left, 1000i64), (.Right, 279)] {
+        let place = scootui.draw.place.Place.new(1280, 720, 1, side)
+        let (b, inks) = Bake.new(place, look, halves(0xffffff, 0xffffff))
+        assert inks.full && b.glow is .None
+        let out: Vec<u8> = []
+        b.fill(halves(0xffffff, 0xffffff), place.column, mut out)
+        for i in 0..out.len() / 4 { assert std.bytes.load_u32_le(out, i * 4) & 0xffffff == 0x002b36 }
+        b.fill(halves(0xffffff, 0xffffff), scootui.draw.geom.Rect { x: beside, y: 300, w: 1, h: 1 }, mut out)
+        assert std.bytes.load_u32_le(out, 0) & 0xffffff == lerped(0xffffff, 0x002b36, 64)
+    }
+}
+
+/// What 64 of 255 of `paper` over `under` is, as the scrim's own weight has it.
+priv fn lerped(under: u32, paper: u32, of: u32) -> u32 { scootui.draw.picture.lerp(under, paper, (of.to_f32() / 255.0 * 256.0).round().to_u32()) & 0xffffff }
+
+test "what lies under a place is what is painted there, and nothing past the output" {
+    let place = scootui.draw.place.Place.new(1280, 720, 1, .Left)
+    let picture = halves(0xf0f0f0, 0x204060)
+    let look = scootui.draw.look.Look.default()
+    let (b, _) = Bake.new(place, look, picture)
+    let rect = scootui.draw.geom.Rect { x: 200, y: 340, w: 17, h: 9 }
+    let (got, out) = (b.grounds(look, picture, rect), Vec<u8>.new())
+    b.fill(picture, rect, mut out)
+    let k: u64 = 0
+    for y: i64 in [0i64, 8] { for x: i64 in [0i64, 8, 16] {
+        assert got[k] == color(std.bytes.load_u32_le(out, ((y * 17 + x) * 4).to_u64()) & 0xffffff)
+        k += 1
+    } }
+    assert got.len() == 6
+    assert b.grounds(look, picture, scootui.draw.geom.Rect { x: 1272, y: 712, w: 100, h: 100 }).len() == 4
+    assert b.grounds(look, picture, scootui.draw.geom.Rect { x: 1300, y: 0, w: 9, h: 9 }).len() == 0
+}
+
+test "a hint is as strong as the rest over just those greys where it could not be read paler" {
+    provide { std.sys.Host } {
+        let look = scootui.draw.look.Look.parse(std.bytes.of_str(scootui.test_looks.at("linen")?.greet(scoot_look.Inputs {}))).look.clone()
+        let place = scootui.draw.place.Place.new(1280, 800, 1, look.side)
+        let rows = place.card.message.rect
+        let (strong, must) = (0u64, 0u64)
+        for t: u32 in 0..256 {
+            let (b, inks) = Bake.new(place, look, halves(grey(t), grey(t)))
+            let paler = hinted(b, halves(grey(t), grey(t)), scootui.draw.geom.Rect { x: rows.x, y: rows.y, w: rows.w, h: rows.h * 3 / 5 }, look)
+            assert !inks.full && (inks.hint || paler >= 4.5)
+            if inks.hint { strong += 1 }
+            if paler < 4.5 { must += 1 }
+        }
+        if must < 60 || strong != must { std.r#test.fail_msg("${strong} greys, ${must} must") }
+    }
+}
+
+test "without its glow a look is darkened no more than it needs" {
+    let look = scootui.draw.look.Look.default()
+    look.background = color(0x002b36)
+    look.foreground = color(0x839496)
+    look.accent = color(0x268bd2)
+    let (b, inks) = Bake.new(scootui.draw.place.Place.new(1280, 720, 1, .Left), look, halves(0, 0))
+    // As dark a picture needs nothing but that the glow goes.
+    assert inks.full && b.glow is .None && b.weights[0] == 141
+}
+
+test "a bright row under the first of a message is darkened before a message comes" {
+    let look = scootui.draw.look.Look.default()
+    let place = scootui.draw.place.Place.new(1280, 800, 1, .Left)
+    let rows = place.card.message.rect
+    // As the screen is, an eighth of its size.
+    let picture = scootui.draw.picture.Picture { width: 160, height: 100, pixels: [] }
+    for y: i64 in 0..100 { for _ in 0..160 { picture.pixels.push(if y * 8 < rows.y + 32 { 0 } else { 0xffffff }) } }
+    let (b, _) = Bake.new(place, look, .Some(picture.clone()))
+    assert least(b, .Some(picture.clone()), scootui.draw.geom.Rect { x: rows.x, y: rows.y, w: rows.w, h: 20 }, scootui.draw.geom.rgb(255, 255, 255)) >= 7.0
+    assert least(b, .Some(move picture), rows, look.foreground) >= 4.5
+}

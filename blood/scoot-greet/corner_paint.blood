@@ -103,6 +103,11 @@ fn Greeter.show_corner(mut g: Greeter) needs { std.os.Libc, scootkit.sys.Sys } f
         let words = std.bytes.of_str(g.powers.refused)
         let run = refused_run(c)
         let (at, y, right) = (0u64, s.bottom - from.y + c.px(8), s.right - from.x)
+        let widest = g.widest(words, lines, c)
+        // Nothing else darkens this side as far as words need.
+        let behind = c.behind(right, y, widest, lines)
+        let alpha = scootui.draw.control.weakest(p.look.foreground, p.look.background, g.grounds(scootui.draw.geom.Rect { x: behind.x + from.x, y: behind.y + from.y, w: behind.w, h: behind.h }), 0)
+        if alpha > 0 { g.trim.layer.fill(scootui.draw.layer.rounded(behind, std.num.min(behind.h / 2, c.px(12))), scootui.draw.layer.Ink { color: p.look.background, alpha }) }
         for _ in 0..lines {
             let end = g.line_end(words, at, c)
             let line = words[at..end]
@@ -114,6 +119,17 @@ fn Greeter.show_corner(mut g: Greeter) needs { std.os.Libc, scootkit.sys.Sys } f
     }
     g.trim.paint = .Some(move p)
     g.hand_over(g.trim.corner.id)?
+}
+
+/// How wide the widest of the first `lines` lines of what was refused is.
+priv fn Greeter.widest(mut g: Greeter, words: [u8], lines: i64, c: Corner) -> i64 needs { std.os.Libc } {
+    let (from, most) = (0u64, 0i64)
+    for _ in 0..lines {
+        let end = g.line_end(words, from, c)
+        most = std.num.max(most, std.num.min(g.kit.text.measure(words[from..end], refused_run(c)), c.refused))
+        from = end + 1
+    }
+    most
 }
 
 priv fn glyph_of(p: Power) -> scootui.draw.glyph.Glyph { match p { .Suspend => .Suspend, .Restart => .Restart, .ShutDown => .ShutDown } }
@@ -158,7 +174,7 @@ fn Greeter.show_list(mut g: Greeter) needs { std.os.Libc, scootkit.sys.Sys } fai
     let radius = p.px(8) + p.px(8) / 2
     let body = scootui.draw.layer.rounded(list, radius)
     p.shade(mut g.trim.layer, p.raised(24, 8, radius), body)
-    p.plate(mut g.trim.layer, body, p.look.surface, if p.look.high_contrast { 250 } else { 240 }, false)
+    p.plate(mut g.trim.layer, body, p.look.surface, scootui.draw.control.weakest(p.look.foreground, p.look.surface, g.grounds(g.trim.listed_at), if p.look.high_contrast { 250 } else { 240 }), false)
     let l = g.controls.sessions
     let run = row_run(c)
     for i in l.first..l.end() {

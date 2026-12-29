@@ -8,9 +8,11 @@ namespace scootui.draw.bake
 priv struct Scrim {
     text: u32
     subject: u32
+    /// How far from the side of the text it is whole, of 1000.
+    whole: f32 = 360.0
 }
 
-/// The scrim that is laid when nothing weaker lets the words be read.
+/// The strongest scrim that leaves the glow and the paler inks as they are.
 priv const STRONGEST: u32 = 217
 
 pub struct Bake {
@@ -34,6 +36,10 @@ pub struct Bake {
 pub struct Inks {
     pub dark: bool
     pub colon: scootkit.tile.Color
+    /// The look has no contrast to spare here: nothing written is paler than the rest.
+    pub full: bool
+    /// A hint is as strong as the rest, as it could not be read paler.
+    pub hint: bool
 }
 
 priv fn word(c: scootkit.tile.Color) -> u32 { c.r.to_u32() << 16 | c.g.to_u32() << 8 | c.b.to_u32() }
@@ -41,7 +47,7 @@ priv fn word(c: scootkit.tile.Color) -> u32 { c.r.to_u32() << 16 | c.g.to_u32() 
 priv fn color(c: u32) -> scootkit.tile.Color { scootui.draw.geom.rgb((c >> 16).to_u8(), (c >> 8).to_u8(), c.to_u8()) }
 
 /// The scrim's weight over column `x`: whole under the text, less from 36%
-/// of the way across, least from 72%.
+/// of the way across or where the text ends, least from 72%.
 priv fn weight(x: i64, width: i64, side: scootui.draw.look.Side, s: Scrim) -> u32 {
     let (text, subject) = (s.text.to_f32(), s.subject.to_f32())
     let across = (x.to_f32() + 0.5) / width.to_f32()
@@ -50,7 +56,7 @@ priv fn weight(x: i64, width: i64, side: scootui.draw.look.Side, s: Scrim) -> u3
         .Right => (1.0 - across) * 1000.0
         .Center => 0.0
     }
-    let alpha = if from <= 360.0 { text } else if from >= 720.0 { subject } else { text + (subject - text) * (from - 360.0) / (720.0 - 360.0) }
+    let alpha = if from <= s.whole { text } else if from >= 720.0 { subject } else { text + (subject - text) * (from - s.whole) / (720.0 - s.whole) }
     (std.f32.clamp(alpha, 0.0, 255.0) / 255.0 * 256.0).round().to_u32()
 }
 
@@ -98,7 +104,11 @@ priv fn under(look: scootui.draw.look.Look, picture: Option<scootui.draw.picture
 }
 
 /// Plans the ground for `place`: the weakest scrim that keeps the words at
-/// 4.5 to 1 against it, and the clock's paler colon at 3 to 1.
+/// 4.5 to 1 against it, and the clock's paler colon at 3 to 1. Where `STRONGEST` does
+/// not do that, it is whole under all of the text; then the glow goes, the inks are full, and
+/// the weakest scrim is looked for again, up to one that hides the picture there. All the rows
+/// a message may take count, said or not: the ground stays as it is when one comes. A look whose words cannot be read on its own
+/// background gets no better than that.
 pub fn Bake.new(place: scootui.draw.place.Place, look: scootui.draw.look.Look, picture: Option<scootui.draw.picture.Picture>) -> (Bake, Inks) {
     let light = scootui.draw.geom.Light.new()
     let dark = light.is_dark(look.background)
@@ -121,25 +131,58 @@ pub fn Bake.new(place: scootui.draw.place.Place, look: scootui.draw.look.Look, p
         glowing: [],
         least: [0; 3],
     }
-    if b.glow is .Some(_) && picture is .None { b.find_lights() }
+    let start = s
     b.weigh(place.side, s)
     let clock: Vec<Sample> = []
     sample(place.clock, false, look, picture, width, height, mut clock)
     let words: Vec<Sample> = []
     sample(place.column, true, look, picture, width, height, mut words)
     sample(place.time_ink(), true, look, picture, width, height, mut words)
+    let rows = place.card.message.rect.clip(width, height)
+    sample(rows, true, look, picture, width, height, mut words)
     if b.glow is .Some(g) && place.column.holds(g.x, g.y) { words.push(Sample { x: g.x, y: g.y, under: under(look, picture, width, height, g.x, g.y) }) }
+    let full = false
     if !look.high_contrast {
-        while !b.reads(place.time_ink(), look, light, clock, words) {
-            if s.text == STRONGEST { break }
-            s.text = if s.text >= 204 { STRONGEST } else { std.num.min(s.text + 13, 204) }
+        while !b.reads(place.time_ink(), look, light, clock, words, full) {
+            if s.text == 255 { break }
+            if s.text == STRONGEST && s.whole < reach(place) { s.whole = reach(place) } else if s.text == STRONGEST && !full {
+                full = true
+                b.glow = .None
+                s = start
+            } else { s.text = if s.text >= STRONGEST { std.num.min(s.text + 13, 255) } else if s.text >= 204 { STRONGEST } else { std.num.min(s.text + 13, 204) } }
             // In the middle the scrim is even, but the far side of an uneven
             // one keeps what it has.
             b.weigh(place.side, s)
         }
     }
-    let colon = b.colon(look, clock)
-    (b, Inks { dark, colon })
+    if b.glow is .Some(_) && picture is .None { b.find_lights() }
+    let colon = if full { look.foreground } else { b.colon(look, clock) }
+    // A hint has two rows, one lower when Caps Lock says so over it.
+    let hint = full || b.hides_hints(look, light, picture, scootui.draw.geom.Rect { x: rows.x, y: rows.y, w: rows.w, h: rows.h * 3 / 5 })
+    (b, Inks { dark, colon, full, hint })
+}
+
+/// Whether a hint, paler than the rest, could not be read in all of `rect`. Every third
+/// pixel, so that each step of the glow's dither is met.
+priv fn Bake.hides_hints(b: Bake, look: scootui.draw.look.Look, light: scootui.draw.geom.Light, picture: Option<scootui.draw.picture.Picture>, rect: scootui.draw.geom.Rect) -> bool {
+    let y = rect.y
+    while y < rect.bottom() {
+        let x = rect.x
+        while x < rect.right() {
+            let ground = color(b.over(under(look, picture, b.width, b.height, x, y), x, y))
+            if scootui.draw.geom.contrast(light.of(scootui.draw.geom.mix(ground, look.foreground, scootui.draw.message.HINT)), light.of(ground)) < 4.5 { return true }
+            x += 3
+        }
+        y += 3
+    }
+    false
+}
+
+/// Where the text ends, seen from its side, of 1000.
+priv fn reach(place: scootui.draw.place.Place) -> f32 {
+    let all = place.column.union(place.time_ink())
+    let end = if place.side == .Right { place.width - all.x } else { all.right() }
+    end.to_f32() * 1000.0 / place.width.to_f32()
 }
 
 priv fn Bake.weigh(mut b: Bake, side: scootui.draw.look.Side, s: Scrim) {
@@ -160,12 +203,12 @@ priv fn Bake.colon(b: Bake, look: scootui.draw.look.Look, clock: Vec<Sample>) ->
     scootui.draw.geom.over(scootui.draw.geom.rgb((r / n).to_u8(), (g / n).to_u8(), (blue / n).to_u8()), look.foreground, 0.7)
 }
 
-priv fn Bake.reads(b: Bake, digits: scootui.draw.geom.Rect, look: scootui.draw.look.Look, light: scootui.draw.geom.Light, clock: Vec<Sample>, words: Vec<Sample>) -> bool {
+priv fn Bake.reads(b: Bake, digits: scootui.draw.geom.Rect, look: scootui.draw.look.Look, light: scootui.draw.geom.Light, clock: Vec<Sample>, words: Vec<Sample>, full: bool) -> bool {
     let (ink, colon) = (light.of(look.foreground), light.of(b.colon(look, clock)))
     for s in words {
         let ground = light.of(color(b.over(s.under, s.x, s.y)))
         if scootui.draw.geom.contrast(ink, ground) < 4.5 + 0.05 { return false }
-        if digits.holds(s.x, s.y) && scootui.draw.geom.contrast(colon, ground) < 3.0 + 0.05 { return false }
+        if !full && digits.holds(s.x, s.y) && scootui.draw.geom.contrast(colon, ground) < 3.0 + 0.05 { return false }
     }
     true
 }
@@ -193,6 +236,15 @@ priv fn dither(x: i64, y: i64) -> f32 { BAYER[((y & 3) * 4 + (x & 3)).to_u64()].
 
 fn lift(under: u32, ink: u8, a: f32, dither: f32) -> u32 {
     std.f32.clamp((under.to_f32() * (1.0 - a) + ink.to_f32() * a + dither).round(), 0.0, 255.0).to_u32()
+}
+
+/// What lies under words in `rect`, at every eighth pixel and at its ends.
+pub fn Bake.grounds(b: Bake, look: scootui.draw.look.Look, picture: Option<scootui.draw.picture.Picture>, rect: scootui.draw.geom.Rect) -> Vec<scootkit.tile.Color> {
+    let at: Vec<Sample> = []
+    sample(rect.meet(scootui.draw.geom.Rect { x: 0, y: 0, w: b.width, h: b.height }), true, look, picture, b.width, b.height, mut at)
+    let out: Vec<scootkit.tile.Color> = Vec.with_capacity(at.len())
+    for s in at { out.push(color(b.over(s.under, s.x, s.y))) }
+    out
 }
 
 /// Puts the pixels of `rect` into `out`, XRGB, rows end to end.

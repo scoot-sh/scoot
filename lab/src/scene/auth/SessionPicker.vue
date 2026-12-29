@@ -142,7 +142,7 @@ const popupStyle = computed(() => {
     [props.align === "right" ? "right" : "left"]: "0",
     padding: `${pad}px`,
     borderRadius: `${A.px(RADIUS) + pad / 2}px`,
-    background: rgba(A.controlSolid, A.hc ? 0.98 : 0.94),
+    background: rgba(A.controlSolid, A.popupAlpha),
     color: A.fg,
     boxShadow: [`inset 0 0 0 1px ${A.hairline}`, A.highlight, A.dark ? `0 8px 24px ${rgba("#000000", 0.35)}` : `0 8px 24px ${rgba(A.fg, 0.12)}`].filter(Boolean).join(", "),
     // It rises into place either way it opens.

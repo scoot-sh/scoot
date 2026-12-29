@@ -53,7 +53,7 @@ fn Greeter.paper(mut g: Greeter) needs { scootkit.sys.Sys, std.sys.Clock, std.sy
     for v in mut g.covers { v.on.screen = .None }
 }
 
-priv fn Greeter.wall(g: Greeter, width: i64, height: i64) -> Option<u64> { g.walls.find_index({ w => w.width == width && w.height == height }) }
+fn Greeter.wall(g: Greeter, width: i64, height: i64) -> Option<u64> { g.walls.find_index({ w => w.width == width && w.height == height }) }
 
 /// Brings every output up to date, as far as each may be drawn on now.
 fn Greeter.present(mut g: Greeter, now: u64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, secret.line.Pages, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {

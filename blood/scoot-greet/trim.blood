@@ -234,8 +234,22 @@ priv fn Greeter.find_places(mut g: Greeter, i: u64) needs { std.sys.Env, std.sys
         if had && !c.shown { warn("power: no room on this ${place.width / scale}x${place.height / scale} output for the power buttons or the session chip: left out") }
         if !had && c.shown { warn("power: room for the buttons again") }
     }
+    if g.trim.fit is .Some(c) && g.trim.paint.take() is .Some(p) {
+        p.settle(g.grounds(c.bounds()))
+        g.trim.paint = .Some(move p)
+    }
     g.follow()
     g.trim.drawn = .None
+}
+
+/// What lies under `rect` of the window that all this lies over.
+fn Greeter.grounds(g: Greeter, rect: scootui.draw.geom.Rect) -> Vec<scootkit.tile.Color> {
+    for c in g.covers {
+        if c.on.surface != g.trim.parent { continue }
+        let .Some(s) = c.on.screen else { continue }
+        return if g.wall(s.place.width, s.place.height) is .Some(w) { s.grounds(g.kit.look, g.walls[w].picture, rect) } else { s.grounds(g.kit.look, .None, rect) }
+    }
+    []
 }
 
 /// The question over the field takes room from the row above it.
