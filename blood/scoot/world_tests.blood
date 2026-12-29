@@ -1523,3 +1523,64 @@ test "a surface that is a window once more waits for its answer once more" {
     scoot.ask.wl_surface_commit(mut e.g.out, e.s)
     assert e.verdict() == (x, 3)
 }
+
+test "a second button that goes down beside a menu closes it, and nobody hears it go up" {
+    // Again: the menu's program answers with another menu, which the pointer comes over.
+    for again in [false, true] {
+        let e = up()
+        e.w.point(1, 20.0, 20.0)
+        e.w.button(2, 0x111, true)
+        let serial = e.w.clients[0].recent[0]
+        let (_, _, menu) = e.menu(serial)
+        // On its own program's window it stays.
+        e.w.button(3, 0x112, true)
+        e.w.button(3, 0x112, false)
+        e.w.point(3, 399.0, 299.0)
+        assert e.go() == "" && e.w.menu() == .Some(0) && !e.w.seat.pointer.is_some()
+        e.w.button(4, 0x110, true)
+        assert e.go() == "" && e.w.menu() is .None && e.g.times(menu, 1) == 1
+        if again { let _ = e.menu(serial); assert e.go() == "" && e.w.menu() is .Some(_) }
+        e.w.point(5, 30.0, 30.0)
+        e.w.button(6, 0x110, false)
+        assert e.go() == "" && !e.w.seat.pointer.is_some() && e.g.times(POINTER, 3) == 0
+        e.w.button(7, 0x111, false)
+        assert e.go() == "" && e.w.seat.pointer.is_some() && e.g.times(POINTER, 3) == 0
+    }
+}
+
+test "a second button on a menu leaves it open, also when nobody heard the first" {
+    let e = up()
+    e.w.point(1, 20.0, 20.0)
+    e.w.button(2, 0x110, true)
+    e.w.button(2, 0x110, false)
+    let serial = e.w.clients[0].recent[0]
+    e.w.point(3, 399.0, 299.0)
+    e.w.button(4, 0x110, true)
+    let _ = e.menu(serial)
+    e.w.point(5, 20.0, 20.0)
+    e.w.button(6, 0x111, true)
+    assert e.go() == "" && e.w.menu() is .Some(_)
+}
+
+test "a second button leaves the menu of who drags something" {
+    let e = up()
+    let (source, device) = (e.g.fresh(), 0u32)
+    scoot.ask.wl_data_device_manager_create_data_source(mut e.g.out, CLIPBOARD, source)
+    e.g.say(mut e.w)
+    device = e.g.fresh()
+    scoot.ask.wl_data_device_manager_get_data_device(mut e.g.out, CLIPBOARD, device, SEAT)
+    e.g.say(mut e.w)
+    e.w.point(1, 20.0, 20.0)
+    e.w.button(2, 0x110, true)
+    let _ = e.menu(e.w.clients[0].recent[0])
+    scoot.ask.wl_data_device_start_drag(mut e.g.out, device, source, e.s, 0, e.w.seat.press)
+    assert e.go() == ""
+    assert e.w.seat.drag is .Some(_)
+    assert e.w.menu() is .Some(_)
+    e.w.point(3, 399.0, 299.0)
+    assert e.go() == "" && e.w.menu() is .Some(_)
+    e.w.button(4, 0x111, true)
+    assert e.go() == ""
+    assert e.w.seat.drag is .Some(_)
+    assert e.w.menu() is .Some(_)
+}

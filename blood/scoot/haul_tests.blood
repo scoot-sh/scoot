@@ -143,3 +143,43 @@ test "a window that comes to the pointer while another is resized is no move of 
     assert e.go() == "" && e.w.seat.haul is .Some(_) && !e.w.seat.pointer.is_some()
     assert e.w.windows[0].slot == slot && e.w.windows[0].told is .Some(t) && told is .Some(was) && t.size == was.size
 }
+
+test "a hold that ends with the button down leaves its release to nobody" {
+    // Another button; tiled; closed; out of sight; hidden; taken by its frame, and another button.
+    for how in 0u32..6 {
+        let e = over(50.0, 20.0)
+        let (s, x, _) = e.g.open(mut e.w)
+        e.g.show(mut e.w, s, x, BIG)
+        assert e.go() == ""
+        let under = e.w.windows[1].id
+        if how == 5 { e.w.seat.mods = [0, 0, 0, 0] }
+        e.w.button(1, FIRST_BUTTON, true)
+        if how == 5 { e.w.haul_by_client(e.g.c, 0, e.w.seat.press, .None) }
+        assert e.go() == "" && e.w.seat.haul is .Some(h) && h.window != under
+        match how {
+            0 | 5 => e.w.button(2, 0x111, true)
+            1 => { let _ = e.w.act(.FocusWindowId { id: scoot_core.WindowId { n: e.w.windows[0].id } }); let _ = e.w.act(.ToggleFloating) }
+            2 => {
+                scoot.ask.xdg_toplevel_destroy(mut e.g.out, e.top)
+                scoot.ask.xdg_surface_destroy(mut e.g.out, e.x)
+                scoot.ask.wl_surface_destroy(mut e.g.out, e.s)
+            }
+            3 => { let _ = e.w.act(.FocusWindowId { id: scoot_core.WindowId { n: e.w.windows[0].id } }); let _ = e.w.act(.MoveWindowToWorkspace { dir: .Down }); let _ = e.w.act(.FocusWindowId { id: scoot_core.WindowId { n: under } }) }
+            _ => { scoot.ask.wl_surface_attach(mut e.g.out, e.s, 0, 0, 0); scoot.ask.wl_surface_commit(mut e.g.out, e.s) }
+        }
+        assert e.go() == "" && e.w.seat.haul is .None && !e.w.seat.pointer.is_some()
+        let i = e.w.window_at(under) ?? 9
+        let at = e.w.windows[i].slot
+        e.w.point(3, at.x0.to_f64() + 9.0, at.y0.to_f64() + 9.0)
+        assert e.go() == "" && !e.w.seat.pointer.is_some()
+        e.w.button(4, FIRST_BUTTON, false)
+        e.w.button(5, 0x111, false)
+        assert e.go() == "" && e.g.times(POINTER, 3) == 0
+        // Who is there now has it, and hears of the next.
+        assert e.w.seat.pointer.is_some()
+        e.w.seat.mods = [0, 0, 0, 0]
+        e.w.button(6, FIRST_BUTTON, true)
+        e.w.button(6, FIRST_BUTTON, false)
+        assert e.go() == "" && e.g.times(POINTER, 3) == 2
+    }
+}
