@@ -4,8 +4,10 @@ namespace scoot.world
 
 pub struct Guest {
     c: u32
-    /// Why it was shown out, once it heard that.
-    why: str = ""
+    /// The error it was shown out with, once it heard that.
+    error: Vec<u8> = []
+    /// The viewports that have asked for a source.
+    cropped: Vec<u32> = []
     /// What each id is to the client: its own ids, then the server's.
     own: Vec<scoot.wire.Object> = [scoot.wire.Object {}, scoot.wire.Object { kind: .WlDisplay }]
     /// Destroyed, and not given back yet.
@@ -130,6 +132,8 @@ fn Guest.note(mut g: Guest, w: World, object: u32, opcode: u32, body: [u8]) {
     let .Some(shape) = scoot.ask.shape(of.kind, opcode) else { return }
     if of.kind is .ExtSessionLockV1 && opcode == 2 && g.locked.contains(object) { g.opened = true }
     if of.kind is .WlRegistry {
+        // Meant for what had this number before, and no bind at all: it is about to hear so.
+        if body.len() < 16 { return }
         let name = word(body, 0)
         // Who has not heard yet may ask for what has just gone.
         let for_x = w.is_x(g.c) && name >= FOR_X && name < FOR_X + 2
@@ -139,6 +143,7 @@ fn Guest.note(mut g: Guest, w: World, object: u32, opcode: u32, body: [u8]) {
         g.make(word(body, body.len() - 4), kind, word(body, body.len() - 8))
         return
     }
+    if of.kind is .WpViewport && opcode == 1 && body.len() >= 16 && word(body, 8) != 0xffff_ff00 && !g.cropped.contains(object) { g.cropped.push(object) }
     if of.kind is .WlSurface && opcode == 1 && body.len() >= 4 { g.attached.retain { x => x.0 != object }; g.attached.push((object, word(body, 0))) }
     if of.kind is .WlSurface && opcode == 6 { for x in g.attached { if x.0 == object { g.shows.push(x.1) } } }
     let at: u64 = 0
@@ -170,6 +175,7 @@ fn Guest.drop(mut g: Guest, id: u32) {
     for i in 0..g.hands.len() { if !g.inside.any({ k => k.0 == g.hands[i].id }) { g.hands[i].down.clear() } }
     without(mut g.locked, id)
     without(mut g.answered, id)
+    without(mut g.cropped, id)
     g.lights.retain { x => x.0 != id }
     g.scales.retain { x => x.0 != id }
     g.spaces.retain { x => x.id != id }
@@ -213,21 +219,34 @@ pub fn Guest.say(mut g: Guest, mut w: World) {
     g.send(mut w, mut none)
 }
 
-/// Why it was shown out: `body` is what it was told then.
-priv fn Guest.reason(g: Guest, body: [u8]) -> str { "${g.kind(word(body, 0))} ${word(body, 0)}, code ${word(body, 4)}, ${std.text.from_utf8_lossy(body[12..11 + word(body, 8).to_u64()])}" }
-
-/// The same, whether it has heard it yet or not.
-fn last_word(w: World, g: Guest) -> str {
+/// The error it was shown out with, whether it has heard it yet or not; empty if there is none.
+priv fn last_error(w: World, g: Guest) -> Vec<u8> {
     let out = w.clients[g.c].out.bytes.view_of()
     let at: u64 = 0
     while at + 20 <= out.len() {
         let size = (word(out, at + 4) >> 16).to_u64()
         if word(out, at) == 1 && word(out, at + 4) & 0xffff == 0 {
-            return g.reason(out[at + 8..at + size])
+            return copied(out[at + 8..at + size])
         }
         at += std.num.max(size, 8)
     }
-    g.why.clone()
+    copied(g.error)
+}
+
+/// Why it was shown out.
+fn last_word(w: World, g: Guest) -> str {
+    let body = last_error(w, g)
+    if body.len() < 12 { return "" }
+    "${g.kind(word(body, 0))} ${word(body, 0)}, code ${word(body, 4)}, ${std.text.from_utf8_lossy(body[12..11 + word(body, 8).to_u64()])}"
+}
+
+/// Whether it was shown out for a source that does not fit, by the viewport that is blamed.
+/// One that never asked for a source is blamed wrongly.
+fn is_own_source(w: World, g: Guest) -> bool {
+    let body = last_error(w, g)
+    if body.len() < 8 || !(g.kind(word(body, 0)) is .WpViewport) { return false }
+    let code = word(body, 4)
+    (code == scoot.wp_viewport.ERROR_OUT_OF_BUFFER || code == scoot.wp_viewport.ERROR_BAD_SIZE) && g.cropped.contains(word(body, 0))
 }
 
 /// Reads all the server said to it; the first thing wrong, or nothing.
@@ -258,7 +277,7 @@ pub fn Guest.hear(mut g: Guest, mut w: World) -> str {
         if g.kind(object) is .WlDataSource && head & 0xffff == 1 || g.kind(object) is .ZwpPrimarySelectionSourceV1 | .ZwlrDataControlSourceV1 | .ExtDataControlSourceV1 && head & 0xffff == 0 { sends += 1 }
         let why = g.take(object, head & 0xffff, body)
         if !why.is_empty() { return "${why} (${g.kind(object)} ${object}, event ${head & 0xffff})" }
-        if g.kind(object) is .WlDisplay && head & 0xffff == 0 { g.why = g.reason(body); return if w.clients[g.c].failed && at + size == all.bytes.len() { "" } else { "an error, and then more" } }
+        if g.kind(object) is .WlDisplay && head & 0xffff == 0 { g.error = copied(body); return if w.clients[g.c].failed && at + size == all.bytes.len() { "" } else { "an error, and then more" } }
         at += size
     }
     if maps + sends != all.passed.len() || sends != given { return "an event without its descriptor" }
