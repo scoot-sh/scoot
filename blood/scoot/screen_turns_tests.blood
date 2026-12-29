@@ -61,6 +61,12 @@ priv fn Scene.held(c: Scene) -> str {
     std.text.join(all, ", ")
 }
 
+/// Which windows are on the output of this name, or that it is not there.
+priv fn Scene.held_by(c: Scene, name: str) -> str {
+    for o in c.s.world.outputs { if o.name == name { return std.text.join([if x.output == o.id { "${x.id} " } else { "" } for x in c.s.world.windows], "") } }
+    "not there"
+}
+
 /// Somebody who takes pictures of the first output: `file` is what they lie in.
 priv struct Camera { fd: i32, file: i32, size: u64, frame: u32 = 0 }
 
@@ -385,6 +391,21 @@ priv fn playing(act: Act) -> str needs { Backdrop } fails { Refused, scootkit.co
                 let w = [x.id for x in c.s.world.windows]
                 let (a, b, d) = ("${names[0]} 7: ${w[0]}", "${names[1]} 1: ${w[1]}", "${names[2]} 2: ${w[2]}")
                 let both = "${names[2]} 2: ${w[1]} ${w[2]}"
+                // Two are unplugged at once, wherever the user is; one of them is back, then the other. The one
+                // that is back alone has its own windows, and the other's stay with the screen that was not unplugged.
+                for on in 0u64..3 { for alone in [2u64, 1] {
+                    let other = 3 - alone
+                    for o in c.s.world.outputs { if o.name == names[on] { let _ = c.s.world.act(.FocusOutput(scoot_core.OutputId { n: o.id })) } }
+                    let focus = c.s.world.layout.focused_window()
+                    let step = "the user on ${names[on]}, ${names[1]} and ${names[2]} unplugged at once"
+                    c.plugs(ledger, [.Some(7), .None, .None])
+                    if wrong.is_empty() && c.held_by(names[0]) != "${w[0]} ${w[1]} ${w[2]} " { wrong = "${step}: ${c.held()}" }
+                    c.plugs(ledger, if alone == 1 { [Option<u8>.Some(7u8), .Some(1), .None] } else { [Option<u8>.Some(7u8), .None, .Some(2)] })
+                    if wrong.is_empty() && (c.held_by(names[alone]) != "${w[alone]} " || c.held_by(names[0]) != "${w[0]} ${w[other]} ") { wrong = "${step}, and ${names[alone]} is back: ${c.held()}; its own window is ${w[alone]}" }
+                    c.plugs(ledger, [.Some(7), .Some(1), .Some(2)])
+                    if wrong.is_empty() && (c.held_by(names[0]) != "${w[0]} " || c.held_by(names[1]) != "${w[1]} " || c.held_by(names[2]) != "${w[2]} ") { wrong = "${step}, and both are back: ${c.held()}" }
+                    if wrong.is_empty() && c.s.world.layout.focused_window() != focus { wrong = "${step}, and both are back: the focus is elsewhere" }
+                } }
                 // What is plugged in now, and where the windows are then.
                 for (now, want) in [
                     ([Option<u8>.Some(7u8), .Some(1), .Some(2)], "${a}, ${b}, ${d}"),
