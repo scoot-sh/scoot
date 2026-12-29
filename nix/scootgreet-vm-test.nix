@@ -1,7 +1,8 @@
 # scootgreet as greetd's greeter in NixOS VMs: `legacyPackages.x86_64-linux.scootgreet-vm`,
 # built by CI's own scootgreet-nixos job (it needs KVM, and boots six
-# VMs, so it stays out of `nix flake check`). Nothing faked between greetd
-# and the scripts:
+# VMs, so it stays out of `nix flake check`). In three tests that run
+# beside each other (`parts` below; `….scootgreet-vm.parts.reader` builds
+# one alone). Nothing faked between greetd and the scripts:
 #
 # - `afterglow`, the scoot desktop with `greeter.enable` and nothing else
 #   of the greeter's set (the default look, afterglow): the real login
@@ -56,6 +57,7 @@
   nixosModule,
   scootgreetModule,
   scootgreet,
+  scootLook,
 }:
 
 let
@@ -185,7 +187,9 @@ let
       look = lib.mkIf (look != null) look;
       greeter.enable = true;
       # Stand-ins for what only a session runs. The look's renderer
-      # (`lookPackage`) and scootgreet stay the flake's own builds.
+      # (`lookPackage`) and scootgreet stay the flake's own builds, each
+      # built alone (nix/blood-apps.nix, `alone`).
+      lookPackage = scootLook;
       # Its `scoot-session` is what the text login starts: the stand-in
       # session, so a fallback login is seen to start one.
       package =
@@ -208,6 +212,7 @@ let
       desktop.idle.lock.package = standIn "scootlock" [ "scootlock" ];
     };
     programs.scootnotify.package = scootnotify;
+    programs.scootgreet.package = scootgreet;
     # Typed names only; the stand-in session for a login.
     programs.scootgreet.settings = {
       user-list = false;
@@ -233,11 +238,7 @@ let
     };
     virtualisation.memorySize = 2048;
   };
-in
-pkgs.testers.runNixOSTest {
-  name = "scootgreet";
-  enableOCR = true;
-  nodes = {
+  machines = {
     afterglow = desktop null { };
     linen = desktop "linen" { };
     broken = standalone failing { };
@@ -269,8 +270,9 @@ pkgs.testers.runNixOSTest {
       };
     };
   };
-  testScript = ''
-    import re
+
+  # What every part below shares.
+  prelude = ''
     from datetime import timedelta
 
     # The login screen and its supervisor, never cage: cage's own command
@@ -360,24 +362,34 @@ pkgs.testers.runNixOSTest {
         assert len(screen) == 1 and len(supervisor) == 1, f"screen {screen}, supervisor {supervisor}"
         no_core(machine, screen[0])
         no_core(machine, supervisor[0])
-        # Past the supervisor's 15 s first-frame deadline.
-        machine.sleep(timedelta(seconds=20))
+        # Past the supervisor's 15 s first-frame deadline: both are 20 s old, and
+        # still the same two below. What another machine's checks took counts.
+        ages = machine.succeed(f"ps -o etimes= -p {screen[0]},{supervisor[0]}").split()
+        assert len(ages) == 2, f"ages {ages} of screen {screen} and supervisor {supervisor}"
+        machine.sleep(timedelta(seconds=max(0, 20 - min(map(int, ages)))))
         later = (pids(machine, GREET), pids(machine, SUPERVISOR))
         assert later == (screen, supervisor), (
             f"the screen restarted: screen {screen} then {later[0]}, supervisor {supervisor} then {later[1]}"
         )
         machine.fail("pgrep -x agreety")
         machine.fail("test -s /var/lib/scootgreet/fallback.log")
-
-
+  '';
+  # Starts these machines, and looks at each one's console first.
+  started = names: ''
     start_all()
 
     with subtest("kernel messages reach the serial console and tty12, never tty1"):
-        for machine in (afterglow, linen, broken, missing, nofont, reader):
+        for machine in [${lib.concatStringsSep ", " names}]:
             machine.wait_for_unit("kernel-lines-to-tty12.service")
             kernel_lines(machine, 1)
+  '';
+  looks = ''
+    import re
 
-    for machine in (afterglow, linen):
+
+    def wears_the_look(machine):
+        """The login screen of a desktop, as it should be; returns what is read
+        off it."""
         with subtest(f"{machine.name}: the login screen comes up, stays and wears the look"):
             screen_up(machine)
             machine.succeed("test -f /etc/scoot/look/greet.toml && test ! -L /etc/scoot/look/greet.toml")
@@ -388,386 +400,439 @@ pkgs.testers.runNixOSTest {
             machine.succeed(f"test -s '{image}'")
             font_lines = re.findall(r"scootgreet: (?:no font|font:).*", journal(machine))
             assert not font_lines, f"font lines: {font_lines}"
-            machine.wait_for_text(r"(?i)user ?name|sign ?in", timeout=timedelta(seconds=120))
-            machine.screenshot(f"{machine.name}-login")
+            texts = []
 
-    with subtest("afterglow: no screen reader unless one is installed"):
-        afterglow.fail("test -e /run/current-system/sw/bin/orca")
-        afterglow.fail("grep -q 'screen-reader' /etc/scoot/greet.toml")
-        afterglow.fail("pgrep -f 'bin/(\\.)?orca'")
-
-    with subtest("afterglow: no name on the screen or in the journal"):
-        for text in afterglow.get_screen_text_variants():
-            assert "bob" not in text.lower() and "alice" not in text.lower(), f"a name on the screen: {text!r}"
-        named = re.findall(r".*(?:bob|alice).*", journal(afterglow))
-        assert not named, f"a name in the journal: {named}"
-
-    with subtest("afterglow: a typed login starts the session and remembers only the session"):
-        # The screen keeps what is typed after a username for the plain
-        # password prompt that follows (screen/flow.rs), so no wait between.
-        afterglow.send_chars("alice\n")
-        afterglow.send_chars("foobar\n")
-        afterglow.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
-        # The stand-in session execs `sleep infinity` once it has marked.
-        afterglow.succeed("pgrep -u alice -x sleep")
-        state = afterglow.succeed("cat /var/lib/scootgreet/state")
-        lines = [line for line in state.splitlines() if not line.startswith("#")]
-        assert sorted(lines) == ["last-session test", "last-user bob", "session bob test"], f"state: {state!r}"
-
-    with subtest("afterglow: a broken look draws the defaults, and a typed login still works"):
-        notes = len(re.findall(r"scootgreet: settings: ", journal(afterglow)))
-        afterglow.succeed("printf 'font = [not toml\\n' > /run/broken-look.toml")
-        afterglow.succeed("chmod 0444 /run/broken-look.toml")
-        afterglow.succeed("mount --bind /run/broken-look.toml /etc/scoot/look/greet.toml")
-        restart_greetd(afterglow)
-        screen_up(afterglow)
-        later = len(re.findall(r"scootgreet: settings: ", journal(afterglow)))
-        assert later > notes, "no note for the broken look in the journal"
-        afterglow.wait_for_text(r"(?i)user ?name|sign ?in", timeout=timedelta(seconds=120))
-        afterglow.send_chars("alice\n")
-        afterglow.send_chars("foobar\n")
-        afterglow.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
-
-    def greeter_bus(machine):
-        """The login screen's own session bus, as env assignments."""
-        screen = pids(machine, GREET)[0]
-        environ = machine.succeed(f"tr '\\0' '\\n' < /proc/{screen}/environ")
-        values = dict(line.split("=", 1) for line in environ.splitlines() if "=" in line)
-        runtime = values.get("XDG_RUNTIME_DIR", "")
-        bus = values.get("DBUS_SESSION_BUS_ADDRESS") or f"unix:path={runtime}/bus"
-        machine.log(f"the screen's runtime directory {runtime!r}, session bus {bus!r}")
-        return f"XDG_RUNTIME_DIR={runtime} DBUS_SESSION_BUS_ADDRESS={bus}"
-
-
-    def heard(machine):
-        import json
-
-        text = machine.succeed("cat /tmp/heard.jsonl || true")
-        return [json.loads(line) for line in text.splitlines() if line.strip()]
-
-
-    # What the message row says to a wrong password after a typed name
-    # (scootui's FAILED_TYPED_NAME), and so the screen reader: "Signing
-    # in…" comes first, and must not pass for it.
-    REFUSAL = "Wrong username or password"
-
-
-    def wait_heard(machine, what, want, since=0):
-        """Until an event heard after the first `since` matches `want`;
-        returns it."""
-        match = []
-
-        def found(last_try):
-            events = heard(machine)[since:]
-            if last_try:
-                machine.log(f"never heard {what} after event {since}: {events}")
-            match[:] = [event for event in events if want(event)][:1]
-            return bool(match)
-
-        retry(found, timeout=timedelta(seconds=60))
-        return match[0]
-
-
-    with subtest("reader: a screen reader walks the login screen's tree"):
-        import json
-
-        # `services.orca.enable` alone: Orca on the system, and the
-        # login screen told about it.
-        reader.succeed("test -x /run/current-system/sw/bin/orca")
-        reader.succeed("grep -q '^\\[screen-reader\\]' /etc/scoot/greet.toml")
-        screen_up(reader)
-        reader.log(reader.succeed("ls -la /run/user/ /run/user/* || true"))
-        reader.log(reader.succeed("journalctl -b -t scootgreet -o cat | grep -i 'screen reader' || true"))
-        bus = greeter_bus(reader)
-        client = f"runuser -u greeter -- env {bus} ${atspiClient}"
-
-        def walked(last_try):
-            out = reader.succeed(f"{client} walk scootgreet").strip()
-            if last_try:
-                reader.log(f"the tree: {out}")
-            return out != "null"
-
-        retry(walked, timeout=timedelta(seconds=60))
-        tree = json.loads(reader.succeed(f"{client} walk scootgreet"))
-        reader.log(json.dumps(tree, indent=1))
-        kinds = [(node["role"], node["name"]) for node in tree]
-        assert kinds[0] == ("application", "scootgreet"), kinds
-        assert ("frame", "Login") in kinds, kinds
-        field = [node for node in tree if node["role"] == "entry"]
-        assert field and field[0]["name"] == "Username" and field[0]["focused"], tree
-        assert field[0]["text"] == "", "the name field holds nothing yet"
-        assert not any(node["text"] for node in tree), "a node offers text nothing typed"
-        # Registered once: the bus started the registry for the screen's
-        # first call, and that start is not a restart to join again.
-        listed = reader.succeed(f"{client} count scootgreet").strip()
-        assert listed == "1", f"the desktop lists the screen {listed} times"
-
-    with subtest("reader: focus moves are heard in order, a refusal is spoken, no password is"):
-        reader.succeed(f"{client} listen /tmp/heard.jsonl > /tmp/listen.log 2>&1 &")
-        wait_heard(reader, "the listener", lambda e: e["type"] == "listening")
-
-        def inserted(role, since=0):
-            # What a field's insertions said, in order: a run of keys can
-            # come as one.
-            return "".join(
-                e.get("data", "")
-                for e in heard(reader)[since:]
-                if e["type"] == "object:text-changed:insert" and e["role"] == role
-            )
-
-        def wait_inserted(what, role, want, since=0):
-            def found(last_try):
-                said = inserted(role, since)
+            def drawn(last_try):
+                # wait_for_text, but it keeps what was read: 20 s of OCR.
+                texts[:] = machine.get_screen_text_variants()
                 if last_try:
-                    reader.log(f"never heard {what}: the {role} said {said!r}")
-                return said == want
+                    machine.log(f"the screen reads {texts}")
+                return any(re.search(r"(?i)user ?name|sign ?in", text) for text in texts)
+
+            retry(drawn, timeout=timedelta(seconds=120))
+            machine.screenshot(f"{machine.name}-login")
+        return texts
+  '';
+
+  # A test machine of its own for each part, so that Nix runs them beside each
+  # other: a machine waits for nothing that is done to one of another part.
+  part =
+    name: names: script:
+    pkgs.testers.runNixOSTest {
+      name = "scootgreet-${name}";
+      enableOCR = true;
+      nodes = lib.genAttrs names (machine: machines.${machine});
+      testScript = lib.concatStringsSep "\n\n" ([ prelude ] ++ script names);
+    };
+  parts = {
+    afterglow = part "afterglow" [ "afterglow" ] (names: [
+      looks
+      (started names)
+      ''
+        texts = wears_the_look(afterglow)
+
+        with subtest("afterglow: no screen reader unless one is installed"):
+            afterglow.fail("test -e /run/current-system/sw/bin/orca")
+            afterglow.fail("grep -q 'screen-reader' /etc/scoot/greet.toml")
+            afterglow.fail("pgrep -f 'bin/(\\.)?orca'")
+
+        with subtest("afterglow: no name on the screen or in the journal"):
+            # Of the very picture that shows the login screen, read above.
+            for text in texts:
+                assert "bob" not in text.lower() and "alice" not in text.lower(), f"a name on the screen: {text!r}"
+            named = re.findall(r".*(?:bob|alice).*", journal(afterglow))
+            assert not named, f"a name in the journal: {named}"
+
+        with subtest("afterglow: a typed login starts the session and remembers only the session"):
+            # The screen keeps what is typed after a username for the plain
+            # password prompt that follows (screen/flow.rs), so no wait between.
+            afterglow.send_chars("alice\n")
+            afterglow.send_chars("foobar\n")
+            afterglow.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
+            # The stand-in session execs `sleep infinity` once it has marked.
+            afterglow.succeed("pgrep -u alice -x sleep")
+            state = afterglow.succeed("cat /var/lib/scootgreet/state")
+            lines = [line for line in state.splitlines() if not line.startswith("#")]
+            assert sorted(lines) == ["last-session test", "last-user bob", "session bob test"], f"state: {state!r}"
+
+        with subtest("afterglow: a broken look draws the defaults, and a typed login still works"):
+            notes = len(re.findall(r"scootgreet: settings: ", journal(afterglow)))
+            afterglow.succeed("printf 'font = [not toml\\n' > /run/broken-look.toml")
+            afterglow.succeed("chmod 0444 /run/broken-look.toml")
+            afterglow.succeed("mount --bind /run/broken-look.toml /etc/scoot/look/greet.toml")
+            restart_greetd(afterglow)
+            screen_up(afterglow)
+            later = len(re.findall(r"scootgreet: settings: ", journal(afterglow)))
+            assert later > notes, "no note for the broken look in the journal"
+            afterglow.wait_for_text(r"(?i)user ?name|sign ?in", timeout=timedelta(seconds=120))
+            afterglow.send_chars("alice\n")
+            afterglow.send_chars("foobar\n")
+            afterglow.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
+      ''
+    ]);
+    fallbacks = part "fallbacks" [ "linen" "broken" "missing" ] (names: [
+      looks
+      (started names)
+      ''
+        wears_the_look(linen)
+
+        with subtest("linen: the screen SIGKILLed mid-login: the text login takes over"):
+            workers = int(linen.succeed("pgrep -c -x greetd").strip())
+            linen.send_chars("alice\n")
+            # greetd forks a worker for the login the name opened: the screen
+            # is now waiting for the password.
+            linen.wait_until_succeeds(
+                f"[ $(pgrep -c -x greetd) -gt {workers} ]", timeout=timedelta(seconds=30)
+            )
+            screen = pids(linen, GREET)
+            assert len(screen) == 1, f"screen {screen}"
+            linen.succeed(f"kill -9 {screen[0]}")
+            fell_back(linen)
+            text_login(linen)
+            linen.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
+
+        with subtest("broken: the failure is noted, then a text login starts the session"):
+            broken.wait_for_unit("greetd.service")
+            broken.wait_until_succeeds("pgrep -x agreety", timeout=timedelta(seconds=60))
+            broken.wait_until_succeeds("grep -q 'scootgreet-greeter: scootgreet session exited with status 1$' /var/lib/scootgreet/fallback.log")
+            broken.wait_until_tty_matches("1", "login: ")
+            broken.send_chars("alice\n")
+            broken.wait_until_tty_matches("1", "Password: ")
+            broken.send_chars("foobar\n")
+            broken.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
+
+        with subtest("broken: with /var/lib/scootgreet read-only the text login still runs"):
+            broken.succeed("systemctl stop greetd")
+            broken.succeed("rm /tmp/session-alice")
+            broken.succeed("mount --bind /var/lib/scootgreet /var/lib/scootgreet")
+            broken.succeed("mount -o remount,bind,ro /var/lib/scootgreet")
+            before = broken.succeed("wc -l < /var/lib/scootgreet/fallback.log").strip()
+            # A clean console, so the prompts below are the new text login's.
+            broken.succeed("printf '\\033c' > /dev/tty1")
+            broken.succeed("systemctl start greetd")
+            broken.wait_until_tty_matches("1", "login: ")
+            broken.send_chars("alice\n")
+            broken.wait_until_tty_matches("1", "Password: ")
+            broken.send_chars("foobar\n")
+            broken.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
+            after = broken.succeed("wc -l < /var/lib/scootgreet/fallback.log").strip()
+            assert after == before, f"a read-only log was written: {before} then {after} lines"
+
+        with subtest("broken: agreety's tries used up: greetd starts a fresh text login"):
+            broken.succeed("systemctl stop greetd")
+            broken.succeed("rm /tmp/session-alice")
+            broken.succeed("umount /var/lib/scootgreet")
+            broken.succeed("printf '\\033c' > /dev/tty1")
+            broken.succeed("systemctl start greetd")
+            restarts = int(broken.succeed("systemctl show greetd -p NRestarts --value").strip())
+            first = broken.wait_until_succeeds("pgrep -x agreety", timeout=timedelta(seconds=60)).split()
+            # agreety's own limit: five wrong passwords, then it exits 0 with
+            # no session, greetd with it, and systemd starts greetd again.
+            for _ in range(5):
+                text_login(broken, password="wrong")
+            broken.wait_until_succeeds(
+                f"[ $(systemctl show greetd -p NRestarts --value) -gt {restarts} ]",
+                timeout=timedelta(seconds=90),
+            )
+            broken.wait_until_succeeds("pgrep -x agreety", timeout=timedelta(seconds=60))
+            fresh = broken.succeed("pgrep -x agreety").split()
+            assert fresh != first, f"the same text login: {first} then {fresh}"
+            text_login(broken)
+            broken.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
+
+        with subtest("broken: the supervisor aborting is noted as 134, then a text login"):
+            broken.succeed("touch /run/scootgreet-abort")
+            restart_greetd(broken)
+            fell_back(broken, status=134)
+            text_login(broken)
+            broken.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
+
+        with subtest("missing: no scootgreet binary is noted as 127, then a text login"):
+            missing.wait_for_unit("greetd.service")
+            fell_back(missing, status=127)
+            text_login(missing)
+            missing.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
+      ''
+    ]);
+    reader = part "reader" [ "reader" "nofont" ] (names: [
+      (started names)
+      ''
+        import re
+
+
+        def greeter_bus(machine):
+            """The login screen's own session bus, as env assignments."""
+            screen = pids(machine, GREET)[0]
+            environ = machine.succeed(f"tr '\\0' '\\n' < /proc/{screen}/environ")
+            values = dict(line.split("=", 1) for line in environ.splitlines() if "=" in line)
+            runtime = values.get("XDG_RUNTIME_DIR", "")
+            bus = values.get("DBUS_SESSION_BUS_ADDRESS") or f"unix:path={runtime}/bus"
+            machine.log(f"the screen's runtime directory {runtime!r}, session bus {bus!r}")
+            return f"XDG_RUNTIME_DIR={runtime} DBUS_SESSION_BUS_ADDRESS={bus}"
+
+
+        def heard(machine):
+            import json
+
+            text = machine.succeed("cat /tmp/heard.jsonl || true")
+            return [json.loads(line) for line in text.splitlines() if line.strip()]
+
+
+        # What the message row says to a wrong password after a typed name
+        # (scootui's FAILED_TYPED_NAME), and so the screen reader: "Signing
+        # in…" comes first, and must not pass for it.
+        REFUSAL = "Wrong username or password"
+
+
+        def wait_heard(machine, what, want, since=0):
+            """Until an event heard after the first `since` matches `want`;
+            returns it."""
+            match = []
+
+            def found(last_try):
+                events = heard(machine)[since:]
+                if last_try:
+                    machine.log(f"never heard {what} after event {since}: {events}")
+                match[:] = [event for event in events if want(event)][:1]
+                return bool(match)
 
             retry(found, timeout=timedelta(seconds=60))
+            return match[0]
 
-        # The name as typed, as any GTK entry says it.
-        reader.send_chars("alice")
-        wait_inserted("the name typed", "entry", "alice")
-        reader.send_chars("\n")
-        wait_heard(
-            reader,
-            "the password field focused",
-            lambda e: e["type"].endswith("focused") and e["detail1"] == 1 and e["role"] == "password text",
-        )
-        # Shift+Tab from a typed name's password goes back to the name,
-        # and Enter on it forward again: each move heard where it lands.
-        before = len(heard(reader))
-        reader.send_key("shift-tab")
-        wait_heard(
-            reader,
-            "Shift+Tab back to the name",
-            lambda e: e in heard(reader)[before:] and e["role"] == "entry" and e["detail1"] == 1,
-        )
-        before = len(heard(reader))
-        reader.send_chars("\n")
-        wait_heard(
-            reader,
-            "the password again",
-            lambda e: e in heard(reader)[before:] and e["role"] == "password text" and e["detail1"] == 1,
-        )
-        marked = len(heard(reader))
-        # The password as GTK's password entry says one: a mask character
-        # per key, its length and nothing else.
-        reader.send_chars("wrong-battery")
-        wait_inserted("a mask per key", "password text", "\u25cf" * len("wrong-battery"), since=marked)
-        reader.send_chars("\n")
-        wait_heard(
-            reader,
-            "the refusal spoken",
-            lambda e: e["type"] == "object:announcement" and e.get("data", "").startswith(REFUSAL),
-            since=marked,
-        )
-        moved = [
-            e for e in heard(reader)[marked:]
-            if e["type"].endswith("focused") and e["detail1"] == 1 and e["role"] != "password text"
-        ]
-        assert not moved, f"the refusal moved focus: {moved}"
-        tree = json.loads(reader.succeed(f"{client} walk scootgreet"))
-        everything = reader.succeed("cat /tmp/heard.jsonl") + json.dumps(tree)
-        assert "wrong-battery" not in everything, "a typed password reached the screen reader"
 
-    with subtest("reader: Super+Alt+S starts Orca, which speaks the focused field, never a password, and a login ends it"):
-        reader.send_key("meta_l-alt-s")
-        reader.wait_until_succeeds("pgrep -u greeter -f 'bin/(\\.)?orca'", timeout=timedelta(seconds=60))
-        reader.wait_until_succeeds("test -s ${orcaDebug}", timeout=timedelta(seconds=60))
+        with subtest("reader: a screen reader walks the login screen's tree"):
+            import json
 
-        def speaking() -> list[str]:
-            # Orca's debug log, one line per utterance it sends speech-dispatcher.
-            log = reader.succeed("cat ${orcaDebug}")
-            return [line for line in log.splitlines() if "SPEECH DISPATCHER: Speaking '" in line]
+            # `services.orca.enable` alone: Orca on the system, and the
+            # login screen told about it.
+            reader.succeed("test -x /run/current-system/sw/bin/orca")
+            reader.succeed("grep -q '^\\[screen-reader\\]' /etc/scoot/greet.toml")
+            screen_up(reader)
+            reader.log(reader.succeed("ls -la /run/user/ /run/user/* || true"))
+            reader.log(reader.succeed("journalctl -b -t scootgreet -o cat | grep -i 'screen reader' || true"))
+            bus = greeter_bus(reader)
+            client = f"runuser -u greeter -- env {bus} ${atspiClient}"
 
-        # Orca says its own start-up lines first; wait for them to settle.
-        def settled(last_try: bool) -> bool:
-            before = len(speaking())
-            reader.sleep(timedelta(seconds=2))
-            return before > 0 and len(speaking()) == before
-
-        retry(settled, timeout=timedelta(seconds=60))
-        mark = len(speaking())
-        # Focus back to the name, then on to the password, as the
-        # listener heard it above: Orca must say each field by its name,
-        # in lines of their own made after each move.
-        def says(what: str, since: int) -> int:
-            def named(last_try: bool) -> bool:
-                said = speaking()[since:]
+            def walked(last_try):
+                out = reader.succeed(f"{client} walk scootgreet").strip()
                 if last_try:
-                    reader.log("\n".join(said) or f"Orca said nothing since line {since}")
-                return any(re.search(rf"Speaking '[^']*\b{what}\b", line) for line in said)
+                    reader.log(f"the tree: {out}")
+                return out != "null"
 
-            retry(named, timeout=timedelta(seconds=60))
-            return len(speaking())
+            retry(walked, timeout=timedelta(seconds=60))
+            tree = json.loads(reader.succeed(f"{client} walk scootgreet"))
+            reader.log(json.dumps(tree, indent=1))
+            kinds = [(node["role"], node["name"]) for node in tree]
+            assert kinds[0] == ("application", "scootgreet"), kinds
+            assert ("frame", "Login") in kinds, kinds
+            field = [node for node in tree if node["role"] == "entry"]
+            assert field and field[0]["name"] == "Username" and field[0]["focused"], tree
+            assert field[0]["text"] == "", "the name field holds nothing yet"
+            assert not any(node["text"] for node in tree), "a node offers text nothing typed"
+            # Registered once: the bus started the registry for the screen's
+            # first call, and that start is not a restart to join again.
+            listed = reader.succeed(f"{client} count scootgreet").strip()
+            assert listed == "1", f"the desktop lists the screen {listed} times"
 
-        reader.send_key("shift-tab")
-        mark = says("Username", mark)
-        # A letter typed into the name is echoed as itself, as a GTK
-        # entry's is; then it goes again.
-        reader.send_chars("q")
-        mark = says("q", mark)
-        reader.send_key("backspace")
-        reader.send_chars("\n")
-        says("Password", mark)
-        reader.log("\n".join(speaking()))
-        # A wrong password typed while Orca runs: the refusal reaches the
-        # listener and Orca says it, and the typed text is nowhere in
-        # Orca's log.
-        marked = len(heard(reader))
-        mark = len(speaking())
+        with subtest("reader: focus moves are heard in order, a refusal is spoken, no password is"):
+            reader.succeed(f"{client} listen /tmp/heard.jsonl > /tmp/listen.log 2>&1 &")
+            wait_heard(reader, "the listener", lambda e: e["type"] == "listening")
 
-        # Each password key, typed at a person's pace, is echoed as GTK's
-        # password entry has Orca echo it: as its mask, never itself.
-        def echoes(since: int) -> int:
-            return sum("Speaking '\u25cf'" in line for line in speaking()[since:])
+            def inserted(role, since=0):
+                # What a field's insertions said, in order: a run of keys can
+                # come as one.
+                return "".join(
+                    e.get("data", "")
+                    for e in heard(reader)[since:]
+                    if e["type"] == "object:text-changed:insert" and e["role"] == role
+                )
 
-        def orca_keys() -> str:
-            # What Orca made of the keys and the insertions, when it says
-            # nothing: its input and text-event lines.
-            log = reader.succeed("cat ${orcaDebug}")
-            wanted = ("KEYBOARD", "INPUT EVENT", "AXDeviceManager", "key watcher", "Reason for", "Insertion")
-            return "\n".join([line for line in log.splitlines() if any(w in line for w in wanted)][-200:])
-
-        try:
-            for typed, key in enumerate("orca-heard-7", start=1):
-                reader.send_chars(key)
-
-                def echoed(last_try: bool) -> bool:
+            def wait_inserted(what, role, want, since=0):
+                def found(last_try):
+                    said = inserted(role, since)
                     if last_try:
-                        reader.log("\n".join(speaking()[mark:]) or f"Orca said nothing since line {mark}")
-                        reader.log(orca_keys())
-                    return echoes(mark) >= typed
+                        reader.log(f"never heard {what}: the {role} said {said!r}")
+                    return said == want
 
-                retry(echoed, timeout=timedelta(seconds=30))
-        finally:
+                retry(found, timeout=timedelta(seconds=60))
+
+            # The name as typed, as any GTK entry says it.
+            reader.send_chars("alice")
+            wait_inserted("the name typed", "entry", "alice")
+            reader.send_chars("\n")
+            wait_heard(
+                reader,
+                "the password field focused",
+                lambda e: e["type"].endswith("focused") and e["detail1"] == 1 and e["role"] == "password text",
+            )
+            # Shift+Tab from a typed name's password goes back to the name,
+            # and Enter on it forward again: each move heard where it lands.
+            before = len(heard(reader))
+            reader.send_key("shift-tab")
+            wait_heard(
+                reader,
+                "Shift+Tab back to the name",
+                lambda e: e in heard(reader)[before:] and e["role"] == "entry" and e["detail1"] == 1,
+            )
+            before = len(heard(reader))
+            reader.send_chars("\n")
+            wait_heard(
+                reader,
+                "the password again",
+                lambda e: e in heard(reader)[before:] and e["role"] == "password text" and e["detail1"] == 1,
+            )
+            marked = len(heard(reader))
+            # The password as GTK's password entry says one: a mask character
+            # per key, its length and nothing else.
+            reader.send_chars("wrong-battery")
+            wait_inserted("a mask per key", "password text", "\u25cf" * len("wrong-battery"), since=marked)
+            reader.send_chars("\n")
+            wait_heard(
+                reader,
+                "the refusal spoken",
+                lambda e: e["type"] == "object:announcement" and e.get("data", "").startswith(REFUSAL),
+                since=marked,
+            )
+            moved = [
+                e for e in heard(reader)[marked:]
+                if e["type"].endswith("focused") and e["detail1"] == 1 and e["role"] != "password text"
+            ]
+            assert not moved, f"the refusal moved focus: {moved}"
+            tree = json.loads(reader.succeed(f"{client} walk scootgreet"))
+            everything = reader.succeed("cat /tmp/heard.jsonl") + json.dumps(tree)
+            assert "wrong-battery" not in everything, "a typed password reached the screen reader"
+
+        with subtest("reader: Super+Alt+S starts Orca, which speaks the focused field, never a password, and a login ends it"):
+            reader.send_key("meta_l-alt-s")
+            reader.wait_until_succeeds("pgrep -u greeter -f 'bin/(\\.)?orca'", timeout=timedelta(seconds=60))
+            reader.wait_until_succeeds("test -s ${orcaDebug}", timeout=timedelta(seconds=60))
+
+            def speaking() -> list[str]:
+                # Orca's debug log, one line per utterance it sends speech-dispatcher.
+                log = reader.succeed("cat ${orcaDebug}")
+                return [line for line in log.splitlines() if "SPEECH DISPATCHER: Speaking '" in line]
+
+            # Orca says its own start-up lines first; wait for them to settle.
+            def settled(last_try: bool) -> bool:
+                before = len(speaking())
+                reader.sleep(timedelta(seconds=2))
+                return before > 0 and len(speaking()) == before
+
+            retry(settled, timeout=timedelta(seconds=60))
+            mark = len(speaking())
+            # Focus back to the name, then on to the password, as the
+            # listener heard it above: Orca must say each field by its name,
+            # in lines of their own made after each move.
+            def says(what: str, since: int) -> int:
+                def named(last_try: bool) -> bool:
+                    said = speaking()[since:]
+                    if last_try:
+                        reader.log("\n".join(said) or f"Orca said nothing since line {since}")
+                    return any(re.search(rf"Speaking '[^']*\b{what}\b", line) for line in said)
+
+                retry(named, timeout=timedelta(seconds=60))
+                return len(speaking())
+
+            reader.send_key("shift-tab")
+            mark = says("Username", mark)
+            # A letter typed into the name is echoed as itself, as a GTK
+            # entry's is; then it goes again.
+            reader.send_chars("q")
+            mark = says("q", mark)
+            reader.send_key("backspace")
+            reader.send_chars("\n")
+            says("Password", mark)
+            reader.log("\n".join(speaking()))
+            # A wrong password typed while Orca runs: the refusal reaches the
+            # listener and Orca says it, and the typed text is nowhere in
+            # Orca's log.
+            marked = len(heard(reader))
+            mark = len(speaking())
+
+            # Each password key, typed at a person's pace, is echoed as GTK's
+            # password entry has Orca echo it: as its mask, never itself.
+            def echoes(since: int) -> int:
+                return sum("Speaking '\u25cf'" in line for line in speaking()[since:])
+
+            def orca_keys() -> str:
+                # What Orca made of the keys and the insertions, when it says
+                # nothing: its input and text-event lines.
+                log = reader.succeed("cat ${orcaDebug}")
+                wanted = ("KEYBOARD", "INPUT EVENT", "AXDeviceManager", "key watcher", "Reason for", "Insertion")
+                return "\n".join([line for line in log.splitlines() if any(w in line for w in wanted)][-200:])
+
+            try:
+                for typed, key in enumerate("orca-heard-7", start=1):
+                    reader.send_chars(key)
+
+                    def echoed(last_try: bool) -> bool:
+                        if last_try:
+                            reader.log("\n".join(speaking()[mark:]) or f"Orca said nothing since line {mark}")
+                            reader.log(orca_keys())
+                        return echoes(mark) >= typed
+
+                    retry(echoed, timeout=timedelta(seconds=30))
+            finally:
+                reader.copy_from_machine("${orcaDebug}")
+            reader.send_chars("\n")
+            refusal = wait_heard(
+                reader,
+                "the second refusal spoken",
+                lambda e: e["type"] == "object:announcement" and e.get("data", "").startswith(REFUSAL),
+                since=marked,
+            )["data"]
+
+            # Its first sentence, as Orca hands it to speech.
+            first = refusal.split(". ")[0]
+
+            def refusal_said(last_try: bool) -> bool:
+                said = speaking()[mark:]
+                if last_try:
+                    reader.log("\n".join(said) or f"Orca said nothing since line {mark}")
+                return any(f"Speaking '{first}" in line for line in said)
+
+            retry(refusal_said, timeout=timedelta(seconds=60))
+            reader.sleep(timedelta(seconds=2))
+            orca_log = reader.succeed("cat ${orcaDebug}")
+            reader.log("\n".join(speaking()[mark:]))
+            assert "orca-heard-7" not in orca_log, "Orca was told the password"
             reader.copy_from_machine("${orcaDebug}")
-        reader.send_chars("\n")
-        refusal = wait_heard(
-            reader,
-            "the second refusal spoken",
-            lambda e: e["type"] == "object:announcement" and e.get("data", "").startswith(REFUSAL),
-            since=marked,
-        )["data"]
+            reader.send_chars("foobar\n")
+            reader.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
+            reader.wait_until_fails("pgrep -u greeter -f 'bin/(\\.)?orca'", timeout=timedelta(seconds=30))
 
-        # Its first sentence, as Orca hands it to speech.
-        first = refusal.split(". ")[0]
+        with subtest("nofont: the screen says it has no font, and stays up"):
+            screen_up(nofont)
+            assert "scootgreet: no font" in journal(nofont), "no 'no font' line in the journal"
 
-        def refusal_said(last_try: bool) -> bool:
-            said = speaking()[mark:]
-            if last_try:
-                reader.log("\n".join(said) or f"Orca said nothing since line {mark}")
-            return any(f"Speaking '{first}" in line for line in said)
-
-        retry(refusal_said, timeout=timedelta(seconds=60))
-        reader.sleep(timedelta(seconds=2))
-        orca_log = reader.succeed("cat ${orcaDebug}")
-        reader.log("\n".join(speaking()[mark:]))
-        assert "orca-heard-7" not in orca_log, "Orca was told the password"
-        reader.copy_from_machine("${orcaDebug}")
-        reader.send_chars("foobar\n")
-        reader.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
-        reader.wait_until_fails("pgrep -u greeter -f 'bin/(\\.)?orca'", timeout=timedelta(seconds=30))
-
-    with subtest("nofont: the screen says it has no font, and stays up"):
-        screen_up(nofont)
-        assert "scootgreet: no font" in journal(nofont), "no 'no font' line in the journal"
-
-    with subtest("nofont: cage SIGKILLed: the console comes back as text, with a text login"):
-        # cage's process name, wrapped by nixpkgs or not.
-        nofont.succeed("pkill -9 -u greeter -x 'cage|\\.cage-wrapped'")
-        fell_back(nofont)
-        wait_prompt(nofont, "login:")
-        # More than a screen of them, as a loaded host can print: none
-        # scrolls the prompt away.
-        kernel_lines(nofont, 100)
-        line = last_line(nofont)
-        assert line.endswith("login:"), f"tty1 ends in {line!r} after the kernel's messages"
-        # And off the screen: a console left in graphics mode would show
-        # none of what was written after cage died, whatever tty1's buffer
-        # holds, and fbcon draws all of it once the console is text again.
-        # Any of it will do, as OCR reads a word here and there wrong: the
-        # screen's own last message, or the text login's prompt.
-        nofont.wait_for_text(r"killed by signal|text login|login:", timeout=timedelta(seconds=90))
-        nofont.screenshot("nofont-text-login")
-        text_login(nofont)
-        nofont.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
-
-    with subtest("linen: the screen SIGKILLed mid-login: the text login takes over"):
-        workers = int(linen.succeed("pgrep -c -x greetd").strip())
-        linen.send_chars("alice\n")
-        # greetd forks a worker for the login the name opened: the screen
-        # is now waiting for the password.
-        linen.wait_until_succeeds(
-            f"[ $(pgrep -c -x greetd) -gt {workers} ]", timeout=timedelta(seconds=30)
-        )
-        screen = pids(linen, GREET)
-        assert len(screen) == 1, f"screen {screen}"
-        linen.succeed(f"kill -9 {screen[0]}")
-        fell_back(linen)
-        text_login(linen)
-        linen.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
-
-    with subtest("broken: the failure is noted, then a text login starts the session"):
-        broken.wait_for_unit("greetd.service")
-        broken.wait_until_succeeds("pgrep -x agreety", timeout=timedelta(seconds=60))
-        broken.wait_until_succeeds("grep -q 'scootgreet-greeter: scootgreet session exited with status 1$' /var/lib/scootgreet/fallback.log")
-        broken.wait_until_tty_matches("1", "login: ")
-        broken.send_chars("alice\n")
-        broken.wait_until_tty_matches("1", "Password: ")
-        broken.send_chars("foobar\n")
-        broken.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
-
-    with subtest("broken: with /var/lib/scootgreet read-only the text login still runs"):
-        broken.succeed("systemctl stop greetd")
-        broken.succeed("rm /tmp/session-alice")
-        broken.succeed("mount --bind /var/lib/scootgreet /var/lib/scootgreet")
-        broken.succeed("mount -o remount,bind,ro /var/lib/scootgreet")
-        before = broken.succeed("wc -l < /var/lib/scootgreet/fallback.log").strip()
-        # A clean console, so the prompts below are the new text login's.
-        broken.succeed("printf '\\033c' > /dev/tty1")
-        broken.succeed("systemctl start greetd")
-        broken.wait_until_tty_matches("1", "login: ")
-        broken.send_chars("alice\n")
-        broken.wait_until_tty_matches("1", "Password: ")
-        broken.send_chars("foobar\n")
-        broken.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
-        after = broken.succeed("wc -l < /var/lib/scootgreet/fallback.log").strip()
-        assert after == before, f"a read-only log was written: {before} then {after} lines"
-
-    with subtest("broken: agreety's tries used up: greetd starts a fresh text login"):
-        broken.succeed("systemctl stop greetd")
-        broken.succeed("rm /tmp/session-alice")
-        broken.succeed("umount /var/lib/scootgreet")
-        broken.succeed("printf '\\033c' > /dev/tty1")
-        broken.succeed("systemctl start greetd")
-        restarts = int(broken.succeed("systemctl show greetd -p NRestarts --value").strip())
-        first = broken.wait_until_succeeds("pgrep -x agreety", timeout=timedelta(seconds=60)).split()
-        # agreety's own limit: five wrong passwords, then it exits 0 with
-        # no session, greetd with it, and systemd starts greetd again.
-        for _ in range(5):
-            text_login(broken, password="wrong")
-        broken.wait_until_succeeds(
-            f"[ $(systemctl show greetd -p NRestarts --value) -gt {restarts} ]",
-            timeout=timedelta(seconds=90),
-        )
-        broken.wait_until_succeeds("pgrep -x agreety", timeout=timedelta(seconds=60))
-        fresh = broken.succeed("pgrep -x agreety").split()
-        assert fresh != first, f"the same text login: {first} then {fresh}"
-        text_login(broken)
-        broken.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
-
-    with subtest("broken: the supervisor aborting is noted as 134, then a text login"):
-        broken.succeed("touch /run/scootgreet-abort")
-        restart_greetd(broken)
-        fell_back(broken, status=134)
-        text_login(broken)
-        broken.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
-
-    with subtest("missing: no scootgreet binary is noted as 127, then a text login"):
-        missing.wait_for_unit("greetd.service")
-        fell_back(missing, status=127)
-        text_login(missing)
-        missing.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
-  '';
-}
+        with subtest("nofont: cage SIGKILLed: the console comes back as text, with a text login"):
+            # cage's process name, wrapped by nixpkgs or not.
+            nofont.succeed("pkill -9 -u greeter -x 'cage|\\.cage-wrapped'")
+            fell_back(nofont)
+            wait_prompt(nofont, "login:")
+            # More than a screen of them, as a loaded host can print: none
+            # scrolls the prompt away.
+            kernel_lines(nofont, 100)
+            line = last_line(nofont)
+            assert line.endswith("login:"), f"tty1 ends in {line!r} after the kernel's messages"
+            # And off the screen: a console left in graphics mode would show
+            # none of what was written after cage died, whatever tty1's buffer
+            # holds, and fbcon draws all of it once the console is text again.
+            # Any of it will do, as OCR reads a word here and there wrong: the
+            # screen's own last message, or the text login's prompt.
+            nofont.wait_for_text(r"killed by signal|text login|login:", timeout=timedelta(seconds=90))
+            nofont.screenshot("nofont-text-login")
+            text_login(nofont)
+            nofont.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
+      ''
+    ]);
+  };
+in
+# The pictures and the log of all parts in one folder.
+pkgs.runCommand "scootgreet-vm" { passthru = { inherit parts; }; } ''
+  mkdir $out
+  for part in ${lib.escapeShellArgs (lib.attrValues parts)}; do
+    cp -L "$part"/*.png $out/
+    if [ -e "$part"/orca-debug.log ]; then cp -L "$part"/orca-debug.log $out/; fi
+  done
+''

@@ -205,8 +205,8 @@ NOT_RUN = {
     "lab/src/wallpaper/README.md": EVERYTHING,
     # a look's wallpaper is a credited photo that nothing bakes: the GL
     # determinism job renders the engine's test scenes, never a look's file
-    "looks/afterglow/look.toml": {"lab_gl", "session", "promo", "lock_vm"},
-    "looks/afterglow/wallpaper.webp": {"lab_gl", "session", "promo", "lock_vm"},
+    "looks/afterglow/look.toml": {"lab_gl", "session", "promo"},
+    "looks/afterglow/wallpaper.webp": {"lab_gl", "session", "promo"},
     # the lab's tests and tools are not in the bundle: lab job only
     "lab/tests/bundle.test.ts": EVERYTHING - {"lab"},
     "lab/scripts/foo.mjs": EVERYTHING - {"lab"},
@@ -555,7 +555,7 @@ class ClassifyStepTest(unittest.TestCase):
 
     # What the merge queue runs for any change of the programs: their own
     # jobs, their packages, and what runs them as others do.
-    QUEUE = {"blood", "blood_ship", "greeter_vm", "lock_vm", "nix_flake"}
+    QUEUE = {"blood", "blood_ship", "greeter_vm", "nix_flake"}
 
     def test_blood_ships_in_the_merge_queue_and_answers_soon_on_a_pull_request(self):
         program = self.new("blood/scoot/main.blood")
@@ -1055,15 +1055,12 @@ class NixFlakeOnlyTest(unittest.TestCase):
                 if name == GreeterVmTest.JOB:
                     # its one flake attribute, held to its own gate there
                     code = code.replace(".#" + GreeterVmTest.ATTR, "")
-                if name == LockVmTest.JOB:
-                    # the same, for the lock screen's VM
-                    code = code.replace(".#" + LockVmTest.ATTR, "")
                 if name in BloodJobsTest.JOBS:
                     # held to their own gates there
                     code = BloodJobsTest.OWN.sub("", code)
                 if name == "lab":
                     # the program its parity check asks: nix/blood*.nix run it
-                    code = code.replace(" .#scoot-look", "")
+                    code = code.replace(" .#legacyPackages.x86_64-linux.scoot-alone.scootlook", "")
                 self.assertNotRegex(code, r"\bnix (eval|run|repl)\b")
                 for attr in re.findall(r"(?<![\w])\.#([\w.-]+)", code):
                     self.assertEqual(attr, "docs-site")
@@ -1148,26 +1145,25 @@ class GreeterVmTest(unittest.TestCase):
 
 
 class LockVmTest(unittest.TestCase):
-    """The scootlock-nixos job boots `legacyPackages.x86_64-linux.scootlock-vm`:
-    the real scootlock and the real compositor. So the merge queue runs it for
-    any change of the programs (ClassifyStepTest), and the VM's own nix/
+    """The blood-packages job boots `legacyPackages.x86_64-linux.scootlock-vm`
+    with the scootlock and the compositor it has built. So the merge queue runs
+    it for any change of the programs (ClassifyStepTest), and the VM's own nix/
     files run it through the catch-all."""
-    JOB = "scootlock-nixos"
-    ATTR = "legacyPackages.x86_64-linux.scootlock-vm"
+    ATTR = ".#legacyPackages.x86_64-linux.scootlock-vm"
 
-    def test_the_job_is_gated_on_lock_vm_and_builds_only_the_vm(self):
-        body = jobs()[self.JOB]
-        self.assertIn("needs.changes.outputs.lock-vm != 'false'", cf.job_if(body) or "")
-        code = "\n".join(l for l in cf._lines(body) if not l.strip().startswith("- name:"))
-        self.assertEqual(re.findall(r"(?<![\w])\.#([\w.-]+)", code), [self.ATTR])
-        self.assertIn("scootlock-nixos", jobs()["ci-ok"])
+    def test_the_packages_job_boots_it_and_fails_with_it(self):
+        body = jobs()["blood-packages"]
+        self.assertRegex(body, re.escape(self.ATTR) + r" \|\| bad=1\n")
+        self.assertIn("\n          [ $bad = 0 ]\n", body)
+        self.assertIn("        arch: [arm64, x86-64]\n", body)
+        self.assertIn('if [ "$ARCH" = x86-64 ]; then\n            nix build -L --keep-going', body)
 
     def test_the_vm_s_files_run_it(self):
         files = ["nix/scootlock-vm-test.nix", "nix/lib/atspi-client.nix", "flake.nix"]
         for f, flags in cf.run_classify(CI_YML, files).items():
             with self.subTest(file=f):
                 self.assertTrue((ROOT / f).is_file())
-                self.assertEqual(flags.get("lock_vm"), "true")
+                self.assertEqual(flags.get("blood_ship"), "true")
 
 
 class BloodJobsTest(unittest.TestCase):
@@ -1175,7 +1171,7 @@ class BloodJobsTest(unittest.TestCase):
     paths open, builds nothing else, is waited for by ci-ok (but for the audit, which
     only informs), and what they download is all that is kept."""
     JOBS = {"blood": "blood", "bloodtest-audit": "blood", "blood-packages": "blood-ship", "blood-distro": "blood-ship"}
-    OWN = re.compile(r"\.#(scoot|blood-ci|legacyPackages\.(x86_64-linux\.scoot-blood-vm|"
+    OWN = re.compile(r"\.#(scoot|blood-ci|legacyPackages\.(x86_64-linux\.(scoot-blood|scootlock)-vm|"
                      r"\$\(uname -m\)-linux\.scoot-blood-distro\.\$DEB))(?![\w-])")
 
     def test_each_has_its_gate_and_builds_only_blood(self):
@@ -1357,7 +1353,7 @@ class NoDiffEventsRunEverythingTest(unittest.TestCase):
 
     def test_a_starting_value_of_false_fails_the_check(self):
         script = ClassifyStepTest.classify_script()
-        for name in ("lock_vm", "nix_flake", "lab"):
+        for name in ("greeter_vm", "nix_flake", "lab"):
             with self.subTest(name=name):
                 line = f"\n{name}=true\n"
                 self.assertTrue(line in script, f"no {line.strip()!r} line in the classify step")

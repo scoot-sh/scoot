@@ -387,6 +387,15 @@ let
             }; do ln -s "$p"/* bin/; done
             python3 $tree/scripts/check-site-copy bin | tee $out
           '';
+      # What `alone` builds is what ships, to the byte.
+      tests.alone = runCommand "scoot-alone" { } ''
+        same=0
+        ${lib.concatMapStringsSep "\n" (b: ''
+          cmp ${all.${b.output}}/bin/${b.name} ${alone.${b.output}}/bin/${b.name} || exit 1
+          same=$((same + 1))
+        '') (lib.filter (b: b.output == "scootgreet" || b.output == "scootlook") binaries)}
+        echo "$same programs built alone are the package's own" | tee $out
+      '';
       # One session from start to end over IPC: a terminal, keys, pictures, a wallpaper.
       tests.smoke =
         runCommand "scoot-smoke-test"
@@ -421,6 +430,37 @@ let
           '';
     };
   };
+  # Each program by itself, for a check in CI that runs only that one: it need not wait for the
+  # nine others. The same bytes as in `all`, since the same link.sh answers Blood for both
+  # (blood/PACKAGE.md, "The order of functions"); `tests.alone` holds it to that.
+  alone = lib.mapAttrs (
+    output: p:
+    all.overrideAttrs (old: {
+      pname = "${binaryOf output}-alone";
+      outputs = [ "out" ];
+      buildPhase = compile "--told" (lib.filter (b: b.output == output) binaries);
+      installPhase = ''
+        runHook preInstall
+        install -Dm755 -t $out/bin built/*
+        mkdir -p $out/share/licenses
+        ln -s ${notices} $out/share/licenses/scoot-blood
+        runHook postInstall
+      '';
+      postFixup = ''
+        ${output}=$out
+        ${
+          lib.optionalString ((p.opens or [ ]) != [ ]) ''
+            patchelf --add-rpath ${lib.makeLibraryPath p.opens} $out/bin/${binaryOf output}
+          ''
+        }${p.install or ""}
+      '';
+      passthru = { };
+      meta = all.meta // {
+        inherit (p) description;
+        mainProgram = binaryOf output;
+      };
+    })
+  ) programs;
   one =
     output: p:
     all.${output}
@@ -451,7 +491,12 @@ in
     programs
     binaries
     ;
-  inherit link notices testFonts;
+  inherit
+    alone
+    link
+    notices
+    testFonts
+    ;
   # To check, test and build blood/ by hand or in CI.
   shell = mkShell {
     inputsFrom = [ all ];

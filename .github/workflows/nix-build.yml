@@ -132,6 +132,11 @@ jobs:
             echo "$built"
             ln -s "$built" "result-$name"
           done
+          # The two that ci.yml's greeter and lab jobs take built alone, into
+          # the cache for them; those run on x86-64 only.
+          if [ "$(uname -m)" = x86_64 ]; then
+            nix build --no-link --print-out-paths .#legacyPackages.x86_64-linux.scoot-alone.{scootgreet,scootlook}
+          fi
           ./result-scoot/bin/scoot --version
           ./result-scoot/bin/scoot msg --help
           ./result-scootbg/bin/scootbg --version

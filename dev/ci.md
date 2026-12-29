@@ -11,9 +11,9 @@ the one required check.
 |---|---|---|
 | `changes`, `ci-filters`, `repo-rules`, `pr-title` | everything | which jobs a change needs; that this filter is right; the repository's rules and the tests of its scripts; the title |
 | `blood` | `blood/` and what its tests read | `blood check` and every test, from nothing, on arm64 and x86-64 in two halves each |
-| `blood-packages`, `blood-distro` | what the packages are made of; in the queue and on main any change of the programs | the packages, with the smoke test, the site's flags and keys and a login on NixOS; the `.deb`, `.rpm` and Arch packages on those systems |
+| `blood-packages`, `blood-distro` | what the packages are made of; in the queue and on main any change of the programs | the packages, with the smoke test, the site's flags and keys, hostile clients, and a login and the lock screen in NixOS machines; the `.deb`, `.rpm` and Arch packages on those systems |
 | `nix-check` | `nix/`, `flake.*` and what the modules read; in the queue any change of the programs | `nix fmt`, `nix flake check`, `nix flake show --all-systems` |
-| `scootgreet-nixos`, `scootlock-nixos` | the modules they install; in the queue any change of the programs | the login and the lock screen in NixOS machines |
+| `scootgreet-nixos` | the modules it installs; in the queue any change of the programs | the login screen in six NixOS machines, in three tests beside each other |
 | `lab`, `lab-gl`, `docs-site`, `promo`, `session-harness` | their folders and what they read outside them | their tests and builds |
 | `bloodtest-audit` | as `blood`, on a pull request | only informs (below) |
 
@@ -131,7 +131,10 @@ evaluates those, and `NixFlakeOnlyTest` fails if that changes.
 `concurrency.cancel-in-progress` applies to PR pushes only, never main, and
 the nightly has its own group so it cannot displace a push run. Caches save
 only on pushes to main and dispatches on main. `nix-build.yml` builds the
-packages on main for the public cache, not per-PR CI.
+packages on main for the public cache, not per-PR CI. The Nix jobs only pull
+from that cache: no token, so nothing a pull request builds gets in. The greeter
+and lab jobs build only the programs they run (`scoot-alone` in `flake.nix`),
+and `nix-build.yml` puts those there too.
 
 The `pr-title` job (`scripts/check-pr-title`) runs on every PR run and in
 the merge queue, ungated like repo-rules because it is seconds of Python.

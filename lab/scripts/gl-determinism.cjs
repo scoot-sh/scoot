@@ -233,8 +233,8 @@ async function main() {
   }
   const t0 = Date.now()
   const checks = await sharedChecks(bundle, { renderSpec, defaultGeometry, validateSpec, derivePalette, comparePerceptual })
-  const [a, b] = await run(2)
-  const [c] = await run(1, true)
+  // The fresh browser beside the other: neither knows of the other's pixels.
+  const [[a, b], [c]] = await Promise.all([run(2), run(1, true)])
   const f = fingerprint
   console.log(`toolchain: Chromium ${f.chromium}, ${f.renderer}, CPU ${f.cpu ? f.cpu.relevant.join(" ") : "unknown"} (all flags ${f.cpu ? f.cpu.all : "unknown"})`)
   let bad = 0

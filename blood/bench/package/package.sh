@@ -29,6 +29,8 @@ lists() {
 if [ "${1:-}" = --lists ]; then lists | sed -E "s/^(warning:|FAILED) /$here/"; exit 0; fi
 all=$(nix build "$from#scoot-blood-all" --no-link --print-out-paths | head -1)
 [ -z "$again" ] || timeout 1800 nix build --rebuild "$from#scoot-blood-all" --no-link || wrong "the second build differs from the first"
+# CI's greeter and lab jobs take two programs that are built without the others.
+[ -z "$again" ] || timeout 1800 nix build "$from#scoot-blood-all.tests.alone" --no-link || wrong "a program built alone differs from the package's"
 timeout 900 nix build "$from#scoot-blood-all.tests.fonts" --no-link || wrong "the bar finds no font on a stock NixOS"
 timeout 900 nix build "$from#scoot-blood-all.tests.site" --no-link -L || wrong "the site's help or keys, a look target or an add-on look (scripts/check-site-copy)"
 timeout 900 nix build "$from#scoot-blood-all.tests.smoke" --no-link -L || wrong "scripts/smoke-test.sh"

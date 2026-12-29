@@ -21083,17 +21083,19 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
       mkfifo "$XDG_RUNTIME_DIR/scoot-osd.fifo"
     }
     audio_shown() {
-      # Drain one OSD line. The fifo stays held open read-write for
-      # the whole exchange (opening either end never blocks while the
-      # other end is held): without the hold, a writer that finishes
-      # before the reader's read-only open leaves that open blocking
-      # forever, hanging the check under load. The reader's own
-      # status is meaningless (only the writer's is reported), and it
-      # runs under a timeout so even a stuck reader fails the
-      # assertion loudly instead of hanging the suite.
+      # Drain what lands on the OSD's fifo. It stays held open
+      # read-write (3) for the whole exchange, so that no open of
+      # either end blocks. The reader gets an end that only reads (4),
+      # opened before it starts, and not the hold: with the hold it
+      # would be a writer itself, and wait out its timeout for an end
+      # of file that never comes. So it ends as soon as the writer has,
+      # with every byte. The timeout is for a writer that stays; the
+      # reader's own status says nothing.
       exec 3<>"$XDG_RUNTIME_DIR/scoot-osd.fifo"
-      timeout 10 cat <&3 > "$SCOOT_AUDIO_TEST_DIR/shown" &
+      exec 4<"$XDG_RUNTIME_DIR/scoot-osd.fifo"
+      timeout 10 cat <&4 3>&- 4<&- > "$SCOOT_AUDIO_TEST_DIR/shown" &
       reader=$!
+      exec 4<&-
       "$@"
       status=$?
       exec 3>&-
