@@ -81,4 +81,5 @@ until_locked() { for _ in $(seq 250); do locked | grep -q true && return 0; slee
 # ended: waits for the locker and says how it went.
 ended() { for _ in $(seq 250); do kill -0 $L 2>/dev/null || break; sleep .02; done; kill -0 $L 2>/dev/null && { echo still-running; return; }; wait $L; echo "exit $?"; }
 
-close() { [ -n "${L:-}" ] && { kill $L 2>/dev/null; wait $L 2>/dev/null; }; kill $SP; wait $SP 2>/dev/null; rm -rf $XDG_RUNTIME_DIR $XDG_CONFIG_HOME; }
+# What was told to end says so with its status, which must not end a script under `set -e` before its folders are gone.
+close() { [ -n "${L:-}" ] && { kill $L 2>/dev/null; wait $L 2>/dev/null || :; }; kill $SP; wait $SP 2>/dev/null || :; rm -rf $XDG_RUNTIME_DIR $XDG_CONFIG_HOME; }

@@ -19,7 +19,7 @@ trap end EXIT
 trap 'exit 130' INT TERM HUP
 root modprobe mac80211_hwsim radios=0
 air up
-inside() { root ip netns exec blood-air-bar sudo -n -u "$(id -un)" env PATH="$PATH" HOME="$HOME" SCALES="${SCALES:-1 1.5 2}" BARS="${BARS:-rust blood again}" ROUNDS="${ROUNDS:-4}" ${FONT:+FONT="$FONT"} PYTHONDONTWRITEBYTECODE=1 AIR=1 ${TURN:-} python3 "$@"; }
+inside() { root ip netns exec blood-air-bar sudo -n -u "$(id -un)" env PATH="$PATH" HOME="$HOME" SCALES="${SCALES:-1 1.5 2}" BARS="${BARS:-rust blood again}" ROUNDS="${ROUNDS:-4}" ${FONT:+FONT="$FONT"} ${SHIPPED:+SHIPPED="$SHIPPED"} PYTHONDONTWRITEBYTECODE=1 AIR=1 ${TURN:-} python3 "$@"; }
 if [ -n "${KINDS:-}" ]; then
     for _ in $(seq "$KINDS"); do inside "$at/popup-kinds.py" "$@"; done
 else

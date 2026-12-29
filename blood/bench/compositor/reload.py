@@ -9,7 +9,7 @@ clock, from the request on the control socket until the answer, which comes when
 Each round starts every program anew, headless, in folders of its own, in an order by chance, and
 asks 15 times for each case on a connection that is there; the median is that round's number. Told
 are the medians over the rounds, the best, and in how many rounds each was sooner than the first,
-with a sign test. The answers must name the same settings, or the run fails."""
+with a sign test. ROWS=FILE keeps every round. The answers must name the same settings, or the run fails."""
 import json, math, os, random, shutil, signal, socket, statistics, subprocess, sys, tempfile, time
 sys.path.append(os.path.dirname(os.path.abspath(__file__)) + "/.."); import shipped, stopped
 if len(sys.argv) < 3 or not sys.argv[1].isdigit(): sys.exit(__doc__)
@@ -71,6 +71,7 @@ for r in range(ROUNDS):
     order = list(WHO); random.shuffle(order)
     for k in order: rows[k].append(one(WHO[k]))
 first = next(iter(WHO))
+if os.environ.get("ROWS"): json.dump({case: {k: [x[case] for x in rows[k]] for k in WHO} for case in CASES}, open(os.environ["ROWS"], "w"))
 for case in CASES:
     print(case)
     for k in WHO:

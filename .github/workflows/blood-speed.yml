@@ -1,0 +1,323 @@
+# The rows of blood/SPEED.md on GitHub's machines: this Blood against the one of the newest mark
+# (blood/bench/speed/marks), or, when a commit of Rust's is named, against Rust. The script is
+# blood/bench/speed/github.py; it names what a runner cannot play, and that stays where it was.
+#
+# Both programs of a pair run in the same job, by turns: never one from one machine and the other from
+# another, nor from another day. Before each part Blood is played against a copy of itself, and the last job prints how
+# many rows chance alone made. That job is red when a row is lost, a part failed or is not there. Of
+# two Bloods a row that is slower by more than 2 % is played once more, and judged with both times
+# together. The first mark, 0.10.0, stays an opponent: a new mark is only made of a run against it.
+#
+# By hand, once this file is on the default branch (GitHub refuses it before):
+#   gh workflow run blood-speed.yml --ref BRANCH -f groups="1 build-bar" -f rounds=60
+# Or push to a branch speed/**: it plays all, unless the last commit's message has a line such as
+#   speed: groups=first,build-bar rounds=60 old=COMMIT new=COMMIT
+# with rust=COMMIT in the place of old=COMMIT for Rust. Fewer than 60 rounds are a trial: a build row
+# gets a tenth of them, and with fewer than 6 pairs no row can be lost.
+#
+# No timed step has a cache of GitHub's or kache; what the two sides keep between two builds is
+# in folders that the job makes itself.
+name: blood speed
+
+on:
+  workflow_dispatch:
+    inputs:
+      groups:
+        description: 'Groups (1, 2, 3, builds) or parts (first, build-bar...), or nothing for all'
+        type: string
+        default: ''
+      rounds:
+        description: Rounds of a row; what takes long gets a part of it, the build rows a tenth. Under 60 it is a trial
+        type: string
+        default: '60'
+      old:
+        description: The commit of the older Blood, or nothing for the newest mark's
+        type: string
+        default: ''
+      new:
+        description: The commit of the newer Blood, or nothing for this one
+        type: string
+        default: ''
+      rust:
+        description: A commit of Rust's programs, to play against them and not against an older Blood
+        type: string
+        default: ''
+  push:
+    branches: ['speed/**']
+
+permissions:
+  contents: read
+
+# A pipe fails with any of its commands.
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: What is played
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      programs: ${{ steps.plan.outputs.programs }}
+      builds: ${{ steps.plan.outputs.builds }}
+      rounds: ${{ steps.plan.outputs.rounds }}
+      few: ${{ steps.plan.outputs.few }}
+      against: ${{ steps.plan.outputs.against }}
+      old: ${{ steps.plan.outputs.old }}
+      old_packages: ${{ steps.plan.outputs.old_packages }}
+      new: ${{ steps.plan.outputs.new }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: The table's own test
+        run: python3 blood/bench/speed/github-test.py
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          SAID: ${{ github.event.head_commit.message }}
+          GROUPS_: ${{ inputs.groups }}
+          ROUNDS: ${{ inputs.rounds }}
+          OLD: ${{ inputs.old }}
+          NEW: ${{ inputs.new }}
+          RUST: ${{ inputs.rust }}
+        run: |
+          groups=$GROUPS_ rounds=${ROUNDS:-60}
+          if [ "$EVENT" = push ]; then
+            line=$(grep -m 1 '^speed: ' <<<"$SAID" || true)
+            for word in ${line#speed: }; do
+              case "$word" in
+                groups=*) groups=${word#groups=} ;;
+                rounds=*) rounds=${word#rounds=} ;;
+                old=*) OLD=${word#old=} ;;
+                new=*) NEW=${word#new=} ;;
+                rust=*) RUST=${word#rust=} ;;
+                *) echo "::error::no such word in the commit's message: $word"; exit 1 ;;
+              esac
+            done
+          fi
+          case "$rounds" in '' | *[!0-9]* | 0* | ?????*) echo "::error::rounds is a number up to 9999"; exit 1 ;; esac
+          read -ra words <<<"${groups//,/ }"
+          python3 blood/bench/speed/github.py parts "${words[@]}" | tee -a "$GITHUB_OUTPUT"
+          few=$((rounds / 10)); [ "$few" -ge 1 ] || few=1
+          commit() { git rev-parse --verify --quiet --end-of-options "${1:-HEAD}^{commit}" || git rev-parse --verify --end-of-options "origin/$1^{commit}"; }
+          against=blood packages=scoot-blood-all
+          if [ -n "$RUST" ]; then
+            [ -z "$OLD" ] || { echo "::error::either old or rust, not both"; exit 1; }
+            against=rust OLD=$RUST
+            packages="scoot scootbar scootbg scootlaunch scootnotify scootlock scootgreet scoot-look scoot-globalshortcuts-portal"
+          elif [ -z "$OLD" ]; then
+            OLD=$(python3 blood/bench/speed/github.py marked)
+          fi
+          old=$(commit "$OLD")
+          new=$(commit "$NEW")
+          # After Rust is gone its packages have the names of Blood's.
+          if [ "$against" = rust ] && ! git cat-file -e "$old:crates/scoot/Cargo.toml"; then
+            echo "::error::rust=$RUST has no Rust in it"; exit 1
+          fi
+          git cat-file -e "$new:blood/scoot" || { echo "::error::new=$new has no Blood in it"; exit 1; }
+          [ "$against" = rust ] || git cat-file -e "$old:blood/scoot" || { echo "::error::old=$OLD has no Blood in it"; exit 1; }
+          printf '%s\n' "rounds=$rounds" "few=$few" "against=$against" "old=$old" "old_packages=$packages" "new=$new" | tee -a "$GITHUB_OUTPUT"
+
+  # Once for all parts, by the flags of what ships: they are the packages of the flake.
+  packages:
+    name: The packages of ${{ matrix.side }}
+    needs: plan
+    if: ${{ needs.plan.outputs.programs != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - side: old
+            ref: ${{ needs.plan.outputs.old }}
+            packages: ${{ needs.plan.outputs.old_packages }}
+          - side: new
+            ref: ${{ needs.plan.outputs.new }}
+            packages: scoot-blood-all
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: DeterminateSystems/nix-installer-action@v23
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - name: Build them, and pack them with all they need
+        env:
+          PACKAGES: ${{ matrix.packages }}
+          SIDE: ${{ matrix.side }}
+        run: |
+          read -ra names <<<"$PACKAGES"
+          mkdir "$RUNNER_TEMP/out"
+          nix build -L --no-link --print-out-paths "${names[@]/#/.#}" >"$RUNNER_TEMP/out/$SIDE.paths"
+          mapfile -t paths <"$RUNNER_TEMP/out/$SIDE.paths"
+          mapfile -t all < <(nix-store -qR "${paths[@]}")
+          nix-store --export "${all[@]}" | zstd -T0 -q -o "$RUNNER_TEMP/out/$SIDE.closure.zst"
+          ls -l "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: packages-${{ matrix.side }}
+          path: ${{ runner.temp }}/out
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+
+  programs:
+    name: Programs, ${{ matrix.part }}
+    needs: [plan, packages]
+    if: ${{ needs.plan.outputs.programs != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.programs) }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7
+      - uses: DeterminateSystems/nix-installer-action@v23
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: packages-*
+          path: ${{ runner.temp }}/packages
+          merge-multiple: true
+      - name: Unpack the packages
+        run: |
+          for side in old new; do
+            zstd -dcq "$RUNNER_TEMP/packages/$side.closure.zst" | sudo "$(command -v nix-store)" --import >/dev/null
+          done
+      - name: Play both by turns
+        env:
+          AGAINST: ${{ needs.plan.outputs.against }}
+          PART: ${{ matrix.part }}
+          ROUNDS: ${{ needs.plan.outputs.rounds }}
+          RUST_SHA: ${{ needs.plan.outputs.old }}
+          BLOOD_SHA: ${{ needs.plan.outputs.new }}
+        run: |
+          mapfile -t old <"$RUNNER_TEMP/packages/old.paths"
+          new=$(cat "$RUNNER_TEMP/packages/new.paths")
+          # The names of the sockets are short in /tmp, and the tools are there before the first round.
+          # shellcheck disable=SC2016
+          nix develop .#blood-ci --command \
+            nix shell --inputs-from . nixpkgs#dbus nixpkgs#foot nixpkgs#imagemagick nixpkgs#jq nixpkgs#libjpeg_turbo.bin nixpkgs#perl nixpkgs#python3 nixpkgs#util-linux --command bash -euo pipefail -c '
+              FONT=$SCOOT_TEST_FONTS/dejavu/DejaVuSans.ttf LOOKS=$PWD/looks JPEGTRAN=$(command -v jpegtran)
+              export FONT LOOKS JPEGTRAN
+              part=$1 rounds=$2; shift 2
+              python3 blood/bench/speed/github.py lay "$RUNNER_TEMP/laid" "$@"
+              python3 blood/bench/speed/github.py play "$part" "$rounds" "$RUNNER_TEMP/laid" "$RUNNER_TEMP/rows"' - "$PART" "$ROUNDS" "$new" "${old[@]}"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: rows-${{ matrix.part }}
+          path: ${{ runner.temp }}/rows
+          retention-days: 30
+          if-no-files-found: error
+
+  builds:
+    name: Builds, ${{ matrix.part }}
+    # They use no package, but what is asked for first is the programs: these take their runners after them.
+    needs: [plan, packages]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.builds != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.builds) }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v7
+      # Sources that are edited, of the commits that are compared.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.old }}
+          path: sources/old
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.new }}
+          path: sources/new
+      - uses: DeterminateSystems/nix-installer-action@v23
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - name: Allow buffers as a GPU shares them, which scoot's tests make
+        run: |
+          [ -e /dev/udmabuf ] || sudo modprobe udmabuf
+          sudo chmod a+rw /dev/udmabuf
+      - name: Move the sources away from this checkout, and fetch what both download
+        env:
+          AGAINST: ${{ needs.plan.outputs.against }}
+        run: |
+          mkdir "$RUNNER_TEMP/build"
+          mv sources/old sources/new "$RUNNER_TEMP/build/"
+          # Blood keeps nothing inside a checkout, and build-times.py's folder is there. As files alone, both.
+          rm -rf "$RUNNER_TEMP"/build/{old,new}/.git
+          # The shells are kept: a flake that is asked for again copies the folder with all that was built in it.
+          # shellcheck disable=SC2016
+          nix develop "path:$RUNNER_TEMP/build/new#blood" --profile "$RUNNER_TEMP/new-shell" --command bash -euo pipefail -c '
+            [ "$AGAINST" = blood ] || (cd "$RUNNER_TEMP/build/old" && cargo fetch --locked)
+            (cd "$RUNNER_TEMP/build/new/blood" && blood pkg fetch)'
+          if [ "$AGAINST" = blood ]; then
+            # shellcheck disable=SC2016
+            nix develop "path:$RUNNER_TEMP/build/old#blood" --profile "$RUNNER_TEMP/old-shell" --command bash -euo pipefail -c 'cd "$RUNNER_TEMP/build/old/blood" && blood pkg fetch'
+          fi
+          df -h "$RUNNER_TEMP"
+      - name: Build both by turns
+        env:
+          AGAINST: ${{ needs.plan.outputs.against }}
+          PART: ${{ matrix.part }}
+          FEW: ${{ needs.plan.outputs.few }}
+          RUST_SHA: ${{ needs.plan.outputs.old }}
+          BLOOD_SHA: ${{ needs.plan.outputs.new }}
+        run: |
+          export OLD_SHELL=$RUNNER_TEMP/old-shell
+          nix develop "$RUNNER_TEMP/new-shell" --command \
+            nix shell --inputs-from . nixpkgs#python3 --command \
+            python3 blood/bench/speed/github.py build "$PART" "$FEW" "$RUNNER_TEMP/build/old" "$RUNNER_TEMP/build/new" "$RUNNER_TEMP/rows"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: rows-${{ matrix.part }}
+          path: ${{ runner.temp }}/rows
+          retention-days: 30
+          if-no-files-found: error
+
+  # Red when a row is lost, a part failed, or one is not there.
+  table:
+    name: The table
+    needs: [plan, programs, builds]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: rows-*
+          path: rows
+      - name: Put all rows together
+        env:
+          PROGRAMS: ${{ needs.plan.outputs.programs }}
+          BUILDS: ${{ needs.plan.outputs.builds }}
+        run: |
+          mkdir -p rows
+          mapfile -t want < <(jq -r '.[]' <<<"$PROGRAMS"; jq -r '.[]' <<<"$BUILDS")
+          red=0
+          python3 blood/bench/speed/github.py table rows "${want[@]}" >table.md || red=$?
+          cat table.md >>"$GITHUB_STEP_SUMMARY"
+          cat table.md
+          exit "$red"
