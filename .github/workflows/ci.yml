@@ -1341,13 +1341,6 @@ jobs:
           path: ${{ runner.temp }}/bloodtest
           if-no-files-found: error
 
-      # The packages are built in the queue, which refuses a program whose list
-      # in blood/order is too old. Told here first, above half of that. Where
-      # the packages are built for this pull request anyway, they say it.
-      - name: How old the lists of the order of functions are
-        if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.blood-ship == 'false' }}
-        run: blood/bench/package/package.sh --lists
-
   # The Nix packages of the programs in Blood, as they are installed: built,
   # looked at (no compiler inside, every library found) and started. Then the
   # compositor that was built meets clients that send numbers and keymaps

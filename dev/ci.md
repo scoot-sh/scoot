@@ -53,6 +53,11 @@ Two things can land and be found red up to a day later. Both were weighed agains
   runs it. `blood-nightly.yml` runs it on every system, and `release.yml`
   builds and tests the same before it publishes anything.
 
+An old list in `blood/order` (`blood/PACKAGE.md`, "The order of functions") is seen where the packages are built.
+The queue warns, and refuses one that is far too old; the night is red already for the warning.
+A pull request builds them only when it changes what they are made of. A step that told the others took 164 s
+each time and never warned in its 23 runs, in the day after the lists were traced anew; the queue refused none in 34.
+
 ## The filter
 
 `repo-rules` runs `scripts/check-ci-filters.py` and its tests, so the filter
@@ -183,8 +188,6 @@ at their end say which of the packages that failed bloodtest would have passed o
 (`scripts/bloodtest-audit`). It stops nobody: the job is not in `ci-ok`, and in `blood` no
 step of it can fail the job.
 
-- **The job's last step is another matter:** on a pull request it builds the programs and warns
-  when a list in `blood/order` is on its way to being too old (`blood/PACKAGE.md`, "The order of functions").
 - **When:** when `blood/` or what builds it changes, on a pull request against its
   base, and by hand (`gh workflow run ci.yml --ref BRANCH -f only=blood`) against
   `origin/main`. Never in the queue, on main or at night.
