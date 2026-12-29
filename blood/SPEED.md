@@ -1,6 +1,442 @@
 # Where Blood is faster than Rust, and where not
 
-## In ten rows
+## 0.10.0 beside Rust
+
+Both of commit `28613d150`, on GitHub's machines (run 52411360013, 2026-12-28): **298 rows won, 4 level, 2 lost.** `bench/speed/marks/0.10.0.json` has every row.
+**Not there yet: build-nothing, suite-nothing-1, suite-nothing-2, suite-again, suite-bar, suite-shared.**
+
+### Lost
+
+| | | Rust | Blood | Less in |
+|---|---|---|---|---|
+| Wallpaper of 12000x9000 | png-rgb-8-5-l, memory at most, MB | 322 | 335 | one number |
+| Reload, ms by the clock | a look | 0.052 | 0.091 | 1 of 60 |
+
+- **A reload with another look.** The answer goes out before the new look is drawn, but the kernel wakes the asker on the compositor's core, where it waits while Blood draws.
+  Rust sleeps until its next tick first. So Rust answers sooner and shows the new look later: **until it is on the screen Rust takes 12.4 ms and Blood 1.4**, Blood sooner in 59 of 60 rounds
+  (on our own machine, headless at 1280x720, while others worked on the Mac below it).
+  The row also moves by itself: Blood against its own copy had 0.067 and 0.095 ms, less in 2 of 12. On our own machine it is level, 0.241 and 0.219, 34 of 60.
+- **The memory of one kind of picture**, an interlaced PNG of 12000x9000. Blood maps the file, and its pages count as Blood's memory, though the kernel can drop them at any time.
+  Its own memory is 165 MB and Rust's 310, on our own machine, where the row came out the same in 12 of 12 rounds (322 and 336 MB). Blood takes 833 ms for that picture and Rust 1,520.
+  Not mended yet: the pages could be given back as they are read.
+
+### Level
+
+| | | Rust | Blood | Less in |
+|---|---|---|---|---|
+| Bar | a second at rest, us | 0 | 0 | 1 of 2 |
+| Portal | a question, us | 38.3 | 36.6 | 17 of 30 |
+| Reload, ms by the clock | the same | 0.049 | 0.05 | 26 of 60 |
+|  | a gap | 0.053 | 0.051 | 32 of 60 |
+
+"Level" says that the rounds do not show which is the faster, not that both are the same.
+
+**Not like for like, and not counted:** an edit in the bar: Rust built to try, Blood as it ships, 2.26 s and 2.6, Blood sooner in 2 of 6. Rust set to build fast is less optimized than what ships.
+
+## Marks to beat
+
+What 0.10.0 takes where a person feels it, on GitHub's machines:
+
+| | Blood 0.10.0 | From a tenth to nine tenths of the rounds | Rust |
+|---|---|---|---|
+| The compositor gives its first answer | 6.14 ms | 5.87 to 6.41 | 23.3 |
+| The bar's first picture | 2.87 ms | 2.74 to 3.09 | 3.92 |
+| The login screen's first picture | 10.1 ms | 9.89 to 10.4 | 17.4 |
+| The launcher's first picture | 2.46 ms | 2.32 to 2.63 | 3.71 |
+| The same with 2,000 programs | 8.47 ms | not kept | 10.2 |
+| A key in the launcher | 235 us | 214 to 252 | 440 |
+| A letter in a terminal | 124 us | 112 to 136 | 542 |
+| A workspace switch | 0.554 ms | 0.535 to 0.578 | 1.71 |
+| A frame with three windows | 0.443 ms | 0.404 to 0.461 | 0.789 |
+| The heaviest frame, stretched layers | 86.5 ms | 86.4 to 86.6 | 159 |
+| A notification | 0.802 ms | 0.771 to 0.853 | 1.2 |
+| A screenshot of 3840x2160, asked for in a row | 21.1 ms | 20.7 to 21.2 | 91 |
+| A JPEG of 3840x2160 as the wallpaper | 82.5 ms | not kept | 112 |
+| Memory of the compositor with a window | 12,910 KB | 12,570 to 14,270 | 23,090 |
+| Building after an edit in the bar, to try it | 1.46 s | 1.44 to 1.71 | 2.26 |
+
+Not on GitHub: a new look is on the screen after 1.4 ms (a tenth to nine tenths: 1.0 to 2.5), and the session is locked after 1.98 ms (27 December, below).
+
+**A figure from another day's machine proves nothing.** GitHub's runners are not all alike: this run had processors of 2 kinds (`0xd49` for bar, build-again, build-apps, build-bar, build-compositor, build-shared, first, frames-1, frames-2, launcher, login, programs, screen, starts; `0xd84` for large, pictures, starts-3, use).
+So the workflow `blood-speed.yml` plays a newer Blood against the program of this mark, by turns on one machine, and is red when a row is slower by more than 2 %, and slower again when it is played once more.
+The figures of the mark stand beside that to read, and decide nothing.
+
+### Where there is most to gain
+
+- **What is lost or level**: the two rows above; the portal's question; a reload, whose answer could do with one opening of the settings file where there are two (7 system calls fewer).
+- **What is won by less than 10 %:**
+
+| | | Rust | Blood | Less by |
+|---|---|---|---|---|
+| Wallpaper | a picture of 1920x1080, ms | 31.9 | 30.3 | 4.8 % |
+| Size, KB | scootnotify | 2,309 | 2,194 | 5.0 % |
+| Cards over a frosted wallpaper | the pointer goes to another card, us | 1,112 | 1,009 | 9.3 % |
+| Wallpaper | start, ms | 1.38 | 1.25 | 9.6 % |
+| Size, KB | scoot-look | 1,285 | 1,161 | 9.6 % |
+
+- **What takes longest:**
+  - Frames of large layers: 86.5 ms stretched, 71.3 turned and 24.1 plain, where a screen of 60 Hz has 16.7. Every other frame is under 1.5.
+  - The gallery of looks: 93.7 ms until it is there, 13.7 without its helpers. So most of it is the helpers'.
+  - Wallpapers: 154 ms for a lossless WebP of 3840x2160 and 1,605 for one of 12000x9000. In memory a progressive JPEG of 12000x9000 (358 MB), the interlaced PNG and a PNG with alpha (228 MB).
+  - Screenshots of 3840x2160: 21.1 ms of work each, and 106,200 KB at most.
+  - Building with files out of memory: 7.76 s after an edit in shared code, 2.87 with them in memory.
+
+## All that 0.10.0 won
+
+| | | Rust | Blood | Less in |
+|---|---|---|---|---|
+| Popups | volume: the first, us | 503 | 309 | 60 of 60 |
+|  | volume: closed, us | 237 | 129 | 60 of 60 |
+|  | volume: the second, us | 351 | 242 | 60 of 60 |
+|  | volume: from row to row, us | 152 | 72.9 | 60 of 60 |
+|  | power: the first, us | 777 | 562 | 60 of 60 |
+|  | power: closed, us | 236 | 138 | 59 of 60 |
+|  | power: the second, us | 378 | 285 | 60 of 60 |
+|  | power: from row to row, us | 170 | 116 | 57 of 60 |
+|  | tray: the first, us | 632 | 555 | 56 of 60 |
+|  | tray: closed, us | 195 | 108 | 59 of 60 |
+|  | tray: the second, us | 590 | 492 | 56 of 60 |
+|  | tray: from row to row, us | 166 | 115 | 56 of 60 |
+|  | tip: the first, us | 700 | 408 | 59 of 60 |
+|  | tip: gone, us | 148 | 89.3 | 118 of 120 |
+|  | tip: the second, us | 517 | 329 | 60 of 60 |
+|  | toast: the first, us | 332 | 275 | 57 of 60 |
+|  | toast: gone, us | 167 | 93.2 | 116 of 120 |
+|  | toast: the second, us | 311 | 236 | 59 of 60 |
+| Compositor beside 5 connections | work for an answer, us | 12.1 | 7.47 | 60 of 60 |
+|  | an answer by the clock, us | 20.4 | 17.8 | 60 of 60 |
+|  | the slowest hundredth, us | 24.6 | 21.3 | 60 of 60 |
+|  | a window that draws, ms a second | 19.1 | 6.94 | 60 of 60 |
+|  | a question on a new connection, us | 30.3 | 21.9 | 60 of 60 |
+| Compositor beside 50 connections | work for an answer, us | 16.4 | 7.26 | 60 of 60 |
+|  | an answer by the clock, us | 25.4 | 17.6 | 60 of 60 |
+|  | the slowest hundredth, us | 29.8 | 21.2 | 60 of 60 |
+|  | a window that draws, ms a second | 19.6 | 6.97 | 60 of 60 |
+|  | a question on a new connection, us | 35.9 | 21.4 | 60 of 60 |
+| Another program waits, mean ms | layers_plain | 15.9 | 9.8 | 15 of 15 |
+|  | layers_stretched | 119 | 51.4 | 15 of 15 |
+|  | layers_turned | 109 | 37.7 | 15 of 15 |
+| Build, s: built to try | nothing changed | 0.171 | 0.122 | 6 of 6 |
+| Build, s: all programs as they ship | nothing changed | 0.173 | 0.117 | 6 of 6 |
+| Build, s: built to try | after an edit in what the apps share | 3.12 | 1.7 | 6 of 6 |
+|  | after an edit in what the apps share, files out of memory | 5.38 | 4.74 | 6 of 6 |
+| Build, s: all programs as they ship | after an edit in what the apps share | 115 | 2.65 | 6 of 6 |
+| Build, s: built to try | after an edit in the bar | 2.26 | 1.46 | 6 of 6 |
+|  | after an edit in the bar, files out of memory | 4.39 | 2.69 | 6 of 6 |
+| Build, s: all programs as they ship | after an edit in the bar | 77.5 | 2.6 | 6 of 6 |
+| Build, s: the bar's tests, built and run | after an edit in the bar | 28.9 | 3.4 | 6 of 6 |
+| Build, s: built to try | after an edit in the compositor | 10.8 | 1.78 | 6 of 6 |
+|  | after an edit in the compositor, files out of memory | 14.5 | 3.51 | 6 of 6 |
+| Build, s: all programs as they ship | after an edit in the compositor | 214 | 2.26 | 6 of 6 |
+| Build, s: built to try | after an edit in shared code | 5.32 | 2.87 | 6 of 6 |
+|  | after an edit in shared code, files out of memory | 9.9 | 7.76 | 6 of 6 |
+| Build, s: all programs as they ship | after an edit in shared code | 217 | 3.77 | 6 of 6 |
+| From the start, by the clock | scoot: the first answer, ms by the clock | 23.3 | 6.14 | 60 of 60 |
+|  | scootbar: the first picture, ms by the clock | 3.92 | 2.87 | 60 of 60 |
+|  | scootbg: the first picture, ms by the clock | 2.21 | 1.8 | 60 of 60 |
+|  | scootlaunch: the first picture, ms by the clock | 3.71 | 2.46 | 60 of 60 |
+|  | scootnotify: the bus knows it, ms by the clock | 2.11 | 1.81 | 57 of 60 |
+| Wallpaper | start, ms | 1.38 | 1.25 | 57 of 60 |
+|  | memory, KB | 2,166 | 864 | 60 of 60 |
+|  | a color, ms | 1.2 | 0.707 | 60 of 60 |
+|  | a picture of 1920x1080, ms | 31.9 | 30.3 | 60 of 60 |
+|  | memory with a picture, KB | 7,368 | 1,062 | 60 of 60 |
+|  | memory in the end, KB | 7,368 | 1,062 | 60 of 60 |
+|  | peak of resident memory, KB | 26,930 | 2,288 | 60 of 60 |
+| Notifications | start, ms | 2.31 | 2.02 | 60 of 60 |
+|  | memory, KB | 2,591 | 1,185 | 60 of 60 |
+|  | a notification, ms | 1.2 | 0.802 | 60 of 60 |
+|  | memory with cards, KB | 4,284 | 2,225 | 60 of 60 |
+|  | the center opened and closed, ms | 1.83 | 0.738 | 60 of 60 |
+|  | memory in the end, KB | 4,400 | 2,293 | 60 of 60 |
+|  | peak of resident memory, KB | 7,488 | 3,576 | 60 of 60 |
+| A frame, ms | one | 0.727 | 0.394 | 40 of 40 |
+|  | three | 0.789 | 0.443 | 40 of 40 |
+|  | rounded | 0.777 | 0.429 | 40 of 40 |
+|  | faded | 0.78 | 0.43 | 40 of 40 |
+|  | at 125 | 1.56 | 1.06 | 40 of 40 |
+|  | at 150 | 1.55 | 1.06 | 40 of 40 |
+|  | at 200 | 1.51 | 0.818 | 40 of 40 |
+|  | stretched | 1.6 | 1.08 | 40 of 40 |
+|  | turned 90 | 1.53 | 1.03 | 40 of 40 |
+|  | turned 180 | 3.6 | 0.718 | 40 of 40 |
+|  | turned 270 | 1.52 | 1.02 | 40 of 40 |
+|  | film | 0.415 | 0.227 | 40 of 40 |
+|  | film stretched | 3.43 | 1.46 | 40 of 40 |
+|  | many | 0.818 | 0.449 | 40 of 40 |
+|  | dragged | 0.743 | 0.589 | 40 of 40 |
+|  | layers plain | 40 | 24.1 | 40 of 40 |
+|  | layers stretched | 159 | 86.5 | 40 of 40 |
+|  | layers turned | 147 | 71.3 | 40 of 40 |
+|  | one on paper | 0.805 | 0.651 | 40 of 40 |
+|  | three on paper | 0.862 | 0.67 | 40 of 40 |
+| Wallpaper of 12000x9000 | png-rgb-8-5-l, ms | 1,520 | 833 | 12 of 12 |
+|  | png-rgb-8-5-p, ms | 1,362 | 748 | 12 of 12 |
+|  | png-rgb-8-5-p, memory at most, MB | 322 | 177 | one number |
+|  | png-rgba-8-5-p, ms | 1,837 | 1,000 | 12 of 12 |
+|  | png-rgba-8-5-p, memory at most, MB | 425 | 228 | one number |
+|  | png-g-8-5-p, ms | 888 | 324 | 12 of 12 |
+|  | png-g-8-5-p, memory at most, MB | 322 | 58 | one number |
+|  | png-pal-8-5-p, ms | 659 | 370 | 12 of 12 |
+|  | png-pal-8-5-p, memory at most, MB | 322 | 49 | one number |
+|  | jpeg-420, ms | 914 | 657 | 12 of 12 |
+|  | jpeg-420, memory at most, MB | 323 | 30 | one number |
+|  | jpeg-444, ms | 1,120 | 786 | 12 of 12 |
+|  | jpeg-444, memory at most, MB | 322 | 36 | one number |
+|  | jpeg-gray, ms | 736 | 304 | 12 of 12 |
+|  | jpeg-gray, memory at most, MB | 322 | 19 | one number |
+|  | jpeg-420-prog, ms | 1,383 | 983 | 12 of 12 |
+|  | jpeg-420-prog, memory at most, MB | 632 | 358 | one number |
+|  | webp-lossy, ms | 1,804 | 1,111 | 12 of 12 |
+|  | webp-lossy, memory at most, MB | 476 | 16 | one number |
+|  | webp-lossless, ms | 2,837 | 1,605 | 12 of 12 |
+|  | webp-lossless, memory at most, MB | 735 | 169 | one number |
+| Launcher | first start, ms | 5.61 | 4.42 | 60 of 60 |
+|  | start, ms | 4.39 | 3.79 | 60 of 60 |
+|  | memory, KB | 5,567 | 2,979 | 60 of 60 |
+|  | a key, us | 440 | 235 | 60 of 60 |
+|  | memory in the end, KB | 5,855 | 3,267 | 60 of 60 |
+|  | peak of resident memory, KB | 8,182 | 5,170 | 60 of 60 |
+|  | first start, ms, programs installed before | 5.89 | 4.7 | 60 of 60 |
+|  | start, ms, programs installed before | 4.42 | 3.79 | 60 of 60 |
+|  | memory, KB, programs installed before | 6,444 | 2,978 | 60 of 60 |
+|  | a key, us, programs installed before | 443 | 237 | 60 of 60 |
+|  | memory in the end, KB, programs installed before | 6,732 | 3,266 | 60 of 60 |
+|  | peak of resident memory, KB, programs installed before | 9,056 | 5,172 | 60 of 60 |
+| Launcher with 2,000 programs | until its first picture, us | 10,250 | 8,466 | 60 of 60 |
+|  | until its first picture, us, no index kept | 30,550 | 16,250 | 60 of 60 |
+| Text login | waits, KB | 1,775 | 833 | 57 of 60 |
+|  | waits, us | 1,065 | 931 | 57 of 60 |
+| Login screen | until the first picture, us | 16,180 | 8,989 | 60 of 60 |
+|  | the same by the clock, us | 17,420 | 10,130 | 60 of 60 |
+|  | until rest, us | 23,980 | 14,480 | 60 of 60 |
+|  | memory at rest, KB | 10,480 | 4,191 | 60 of 60 |
+|  | the first step, us | 1,063 | 898 | 59 of 60 |
+|  | the second, us | 1,127 | 506 | 60 of 60 |
+|  | memory after, KB | 10,480 | 4,255 | 60 of 60 |
+|  | step 3 to 8, us | 911 | 476 | 60 of 60 |
+|  | step 9 to 14, us | 910 | 452 | 60 of 60 |
+|  | step 15 to 20, us | 899 | 468 | 60 of 60 |
+| Compositor at rest | 1 windows, ns a commit | 1,699 | 154 | 30 of 30 |
+|  | 1 windows, ns a commit with the same input | 2,145 | 188 | 30 of 30 |
+|  | 1 windows, ns a commit with other input | 2,142 | 192 | 30 of 30 |
+|  | 1 windows, ns a motion | 5,537 | 919 | 30 of 30 |
+|  | 1 windows, ns a step to a column | 3,300 | 1,396 | 30 of 30 |
+|  | 8 windows, ns a commit | 1,723 | 161 | 30 of 30 |
+|  | 8 windows, ns a commit with the same input | 2,150 | 189 | 30 of 30 |
+|  | 8 windows, ns a commit with other input | 2,148 | 199 | 30 of 30 |
+|  | 8 windows, ns a motion | 4,363 | 920 | 30 of 30 |
+|  | 8 windows, ns a step to a column | 10,270 | 2,936 | 30 of 30 |
+| Wallpaper of 1920x1080 | png-rgb-8-5-l, ms | 36.6 | 26.3 | 12 of 12 |
+|  | png-rgb-8-5-l, memory at most, MB | 26 | 11 | one number |
+|  | png-rgb-8-5-p, ms | 35.4 | 24.2 | 12 of 12 |
+|  | png-rgb-8-5-p, memory at most, MB | 26 | 8 | one number |
+|  | png-rgba-8-5-p, ms | 45.1 | 28.4 | 12 of 12 |
+|  | png-rgba-8-5-p, memory at most, MB | 28 | 10 | one number |
+|  | png-g-8-5-p, ms | 24.9 | 16.5 | 12 of 12 |
+|  | png-g-8-5-p, memory at most, MB | 26 | 6 | one number |
+|  | png-pal-8-5-p, ms | 20.5 | 15.4 | 12 of 12 |
+|  | png-pal-8-5-p, memory at most, MB | 26 | 6 | one number |
+|  | jpeg-420, ms | 27 | 21 | 11 of 12 |
+|  | jpeg-420, memory at most, MB | 26 | 6 | one number |
+|  | jpeg-444, ms | 32.3 | 25.2 | 12 of 12 |
+|  | jpeg-444, memory at most, MB | 26 | 6 | one number |
+|  | jpeg-gray, ms | 22.7 | 16.5 | 12 of 12 |
+|  | jpeg-gray, memory at most, MB | 26 | 6 | one number |
+|  | jpeg-420-prog, ms | 38.7 | 30.6 | 12 of 12 |
+|  | jpeg-420-prog, memory at most, MB | 26 | 12 | one number |
+|  | webp-lossy, ms | 51.4 | 37 | 12 of 12 |
+|  | webp-lossy, memory at most, MB | 26 | 6 | one number |
+|  | webp-lossless, ms | 63.1 | 39.2 | 12 of 12 |
+|  | webp-lossless, memory at most, MB | 26 | 16 | one number |
+|  | gif, ms | 50.4 | 16.6 | 12 of 12 |
+|  | gif, memory at most, MB | 36 | 7 | one number |
+| Wallpaper of 3840x2160 | png-rgb-8-5-l, ms | 157 | 97.4 | 12 of 12 |
+|  | png-rgb-8-5-l, memory at most, MB | 42 | 33 | one number |
+|  | png-rgb-8-5-p, ms | 148 | 86.9 | 12 of 12 |
+|  | png-rgb-8-5-p, memory at most, MB | 42 | 19 | one number |
+|  | png-rgba-8-5-p, ms | 184 | 108 | 12 of 12 |
+|  | png-rgba-8-5-p, memory at most, MB | 50 | 23 | one number |
+|  | png-g-8-5-p, ms | 108 | 45.7 | 12 of 12 |
+|  | png-g-8-5-p, memory at most, MB | 42 | 10 | one number |
+|  | png-pal-8-5-p, ms | 88.8 | 56.5 | 12 of 12 |
+|  | png-pal-8-5-p, memory at most, MB | 42 | 10 | one number |
+|  | jpeg-420, ms | 112 | 82.5 | 12 of 12 |
+|  | jpeg-420, memory at most, MB | 43 | 9 | one number |
+|  | jpeg-444, ms | 133 | 95.4 | 12 of 12 |
+|  | jpeg-444, memory at most, MB | 43 | 10 | one number |
+|  | jpeg-gray, ms | 97.3 | 44.6 | 12 of 12 |
+|  | jpeg-gray, memory at most, MB | 43 | 7 | one number |
+|  | jpeg-420-prog, ms | 158 | 117 | 12 of 12 |
+|  | jpeg-420-prog, memory at most, MB | 60 | 34 | one number |
+|  | webp-lossy, ms | 202 | 134 | 12 of 12 |
+|  | webp-lossy, memory at most, MB | 48 | 7 | one number |
+|  | webp-lossless, ms | 265 | 154 | 12 of 12 |
+|  | webp-lossless, memory at most, MB | 68 | 31 | one number |
+|  | gif, ms | 207 | 57.7 | 12 of 12 |
+|  | gif, memory at most, MB | 108 | 18 | one number |
+| Compositor | start, ms | 25 | 6.28 | 30 of 30 |
+|  | memory, KB | 20,650 | 10,950 | 30 of 30 |
+|  | a window that opens, ms | 2.57 | 1.29 | 30 of 30 |
+|  | memory with a window, KB | 23,090 | 12,910 | 30 of 30 |
+|  | a move of the pointer, us | 99.8 | 60 | 30 of 30 |
+|  | a letter in a terminal, us | 542 | 124 | 30 of 30 |
+|  | a workspace switch, ms | 1.71 | 0.554 | 30 of 30 |
+|  | a screenshot, ms | 5.96 | 1.3 | 30 of 30 |
+|  | memory in the end, KB | 43,580 | 14,350 | 30 of 30 |
+|  | peak of resident memory, KB | 49,920 | 17,940 | 30 of 30 |
+| scootctl | a question, ms | 3.61 | 0.938 | 30 of 30 |
+|  | a question, ms by the clock | 3.87 | 1.15 | 30 of 30 |
+|  | a move of the pointer, ms | 3.59 | 0.95 | 30 of 30 |
+|  | a move of the pointer, ms by the clock | 3.83 | 1.17 | 30 of 30 |
+| Bar | start, ms | 4.36 | 2.94 | 30 of 30 |
+|  | memory, KB | 5,508 | 2,482 | 30 of 30 |
+|  | a window that opens, us | 423 | 269 | 30 of 30 |
+|  | a workspace switch, us | 287 | 149 | 30 of 30 |
+|  | memory in the end, KB | 5,584 | 2,430 | 30 of 30 |
+|  | peak of resident memory, KB | 7,428 | 3,876 | 30 of 30 |
+| Portal | start, ms | 1.25 | 0.812 | 30 of 30 |
+|  | memory, KB | 3,105 | 543 | 30 of 30 |
+|  | memory in the end, KB | 3,105 | 545 | 30 of 30 |
+|  | peak of resident memory, KB | 4,364 | 1,644 | 30 of 30 |
+| Gallery | start, ms | 162 | 93.7 | 30 of 30 |
+|  | start without the helpers, ms | 21.5 | 13.7 | 30 of 30 |
+|  | memory, KB | 21,720 | 14,620 | 30 of 30 |
+|  | a look further, ms | 1.62 | 0.849 | 30 of 30 |
+|  | memory in the end, KB | 21,720 | 14,620 | 30 of 30 |
+|  | peak of resident memory, KB | 26,270 | 18,740 | 30 of 30 |
+| Size, KB | scoot | 11,280 | 5,188 | one number |
+|  | scootbar | 3,461 | 2,507 | one number |
+|  | scootbg | 2,053 | 1,678 | one number |
+|  | scootlaunch | 3,333 | 2,726 | one number |
+|  | scootlock | 1,685 | 1,463 | one number |
+|  | scootnotify | 2,309 | 2,194 | one number |
+|  | scootgreet | 2,069 | 1,771 | one number |
+|  | scoot-look | 1,285 | 1,161 | one number |
+|  | scoot-globalshortcuts-portal | 773 | 348 | one number |
+| Cards over a frosted wallpaper | the pointer goes to another card, us | 1,112 | 1,009 | 12 of 12 |
+|  | a new wallpaper, us | 4,498 | 2,350 | 12 of 12 |
+|  | a card comes and goes, us | 16,250 | 8,284 | 12 of 12 |
+| Screenshots in a row, 1920x1080 | ms until it is there | 50 | 5.26 | 12 of 12 |
+|  | ms, the slowest of 20 | 66.7 | 5.37 | 12 of 12 |
+|  | ms of work | 17.3 | 5.24 | 12 of 12 |
+|  | KB, the picture | 2,327 | 418 | 12 of 12 |
+|  | KB held before | 30,410 | 19,160 | 12 of 12 |
+|  | KB held at most | 67,190 | 29,780 | 12 of 12 |
+|  | KB held 2.5 s after | 40,640 | 19,760 | 12 of 12 |
+| Screenshots in a row, 3840x2160 | ms until it is there | 91 | 21.1 | 12 of 12 |
+|  | ms, the slowest of 20 | 133 | 21.3 | 12 of 12 |
+|  | ms of work | 67.9 | 21.1 | 12 of 12 |
+|  | KB, the picture | 9,409 | 1,425 | 12 of 12 |
+|  | KB held before | 77,120 | 67,540 | 12 of 12 |
+|  | KB held at most | 214,100 | 106,200 | 12 of 12 |
+|  | KB held 2.5 s after | 177,700 | 67,860 | 12 of 12 |
+| Compositor | start, ms, files in memory | 23.4 | 4.77 | 30 of 30 |
+|  | start, ms, files on disk | 24.1 | 4.96 | 30 of 30 |
+| Bar | start, ms, files in memory | 3.05 | 1.99 | 30 of 30 |
+|  | start, ms, files on disk | 3.37 | 2.21 | 29 of 30 |
+| Portal | start, ms, files in memory | 0.851 | 0.543 | 30 of 30 |
+|  | start, ms, files on disk | 0.971 | 0.62 | 30 of 30 |
+| Gallery | start, ms, files in memory | 127 | 80 | 30 of 30 |
+|  | start, ms, files on disk | 127 | 80.2 | 30 of 30 |
+|  | until the first picture, us | 10,140 | 5,375 | 30 of 30 |
+|  | the same by the clock, us | 10,870 | 6,130 | 30 of 30 |
+|  | until rest, us | 14,400 | 8,789 | 30 of 30 |
+|  | memory at rest, KB | 20,580 | 14,450 | 30 of 30 |
+|  | the first step, us | 1,416 | 699 | 30 of 30 |
+|  | the second, us | 1,423 | 686 | 30 of 30 |
+|  | memory after, KB | 19,600 | 14,450 | 30 of 30 |
+|  | step 3, us | 1,432 | 705 | 30 of 30 |
+|  | step 4, us | 1,401 | 681 | 30 of 30 |
+|  | step 5, us | 1,414 | 704 | 30 of 30 |
+|  | step 6, us | 1,433 | 680 | 30 of 30 |
+| Wallpaper | start, ms, files in memory | 1.21 | 1.08 | 56 of 60 |
+|  | start, ms, files on disk | 1.7 | 1.42 | 58 of 60 |
+| Notifications | start, ms, files in memory | 2.06 | 1.85 | 60 of 60 |
+|  | start, ms, files on disk | 2.69 | 2.26 | 59 of 60 |
+| Launcher | start, ms, files in memory | 5.35 | 4.13 | 60 of 60 |
+|  | start, ms, files on disk | 6.09 | 4.62 | 60 of 60 |
+|  | until the first picture, us | 3,110 | 1,910 | 60 of 60 |
+|  | the same by the clock, us | 3,560 | 2,258 | 60 of 60 |
+|  | until rest, us | 3,123 | 2,582 | 60 of 60 |
+|  | memory at rest, KB | 6,333 | 2,907 | 60 of 60 |
+|  | the first step, us | 582 | 381 | 60 of 60 |
+|  | the second, us | 340 | 155 | 60 of 60 |
+|  | the second to the fifth, us | 329 | 149 | 60 of 60 |
+|  | memory after, KB | 6,621 | 3,195 | 60 of 60 |
+|  | step 3 to 9, us | 330 | 154 | 60 of 60 |
+|  | step 10 to 16, us | 322 | 145 | 60 of 60 |
+|  | step 17 to 23, us | 325 | 145 | 60 of 60 |
+|  | step 24, us | 347 | 168 | 60 of 60 |
+| Notifications | until rest, us | 1,557 | 1,356 | 57 of 60 |
+|  | memory at rest, KB | 2,545 | 1,132 | 60 of 60 |
+|  | the first step, us | 1,013 | 825 | 60 of 60 |
+|  | the second, us | 1,213 | 540 | 60 of 60 |
+|  | memory after, KB | 4,126 | 2,172 | 60 of 60 |
+|  | step 3, us | 1,584 | 599 | 60 of 60 |
+|  | step 4, us | 764 | 579 | 60 of 60 |
+|  | step 5, us | 759 | 533 | 60 of 60 |
+|  | step 6, us | 771 | 548 | 60 of 60 |
+| Switcher | fresh, KB | 3,349 | 1,748 | 60 of 60 |
+|  | fresh, us | 1,322 | 1,122 | 56 of 60 |
+|  | open, KB | 3,786 | 2,110 | 60 of 60 |
+|  | open, us | 601 | 441 | 60 of 60 |
+|  | at rest, KB | 3,640 | 1,960 | 60 of 60 |
+|  | at rest, us | 2,338 | 1,214 | 60 of 60 |
+
+## How 0.10.0 was measured
+
+`.github/workflows/blood-speed.yml`, on GitHub's runners for arm (Ubuntu 24.04, 4 cores). **A row that is lost there or on our own machine is a lost row.**
+
+- Both programs of a pair run in the same job, by turns. A job never has only one side.
+- The programs are the packages of the flake, built once in that run. Sizes are theirs; the compositor's has `scootctl` in it.
+- Won or lost is what a two-sided sign test on the pairs says (p < 0.05). "One number" is a size, or the most memory in all rounds, and is compared as it is.
+- Rounds are 60, and fewer for what takes long; the last column tells. Build rows have 6, the fewest with which a row can be won.
+- Before each part Blood is played against a copy of itself, with a fifth of the rounds: of 294 rows 12 came out as lost and 19 as won. 35 of the 294 are the memory of a picture in whole MB, which moves by one; of the other 259, 4 were lost and 9 won.
+- The build rows are those of a desk. A runner sets the variable `CI`, and by that `scripts/blood-build` builds every program anew, whatever was edited, while Cargo builds only what changed.
+  It is taken out for both sides. A trial of one round that still had it took 2.56 s in Rust and 6.54 in Blood for an edit in the bar with files out of memory. No timed step has a cache of GitHub's or kache.
+- For some rows their script tells only the median, and so the mark has no tenths of them.
+
+Not played there: the lock, whose shipped program may meet a stand-in for PAM only on our own machine; the bar's networks and the pretended cards, which need kernel modules;
+the switcher at other scales and memory after 10 s, whose scripts are not in the repository; a real GPU, real DRM, and the rows of the Mac.
+
+## The same programs on our own machine
+
+A virtual machine with 12 cores on a Mac that others use, 60 rounds in turns, medians. Blood is `f7fb258ca` with the lists of functions that 0.10.0 has:
+
+| | | Rust | Blood | Less in |
+|---|---|---|---|---|
+| By the clock, ms | the compositor's first answer | 11.0 | 3.2 | 60 of 60 |
+|  | the bar's first picture | 2.6 | 1.9 | 56 of 60 |
+|  | the launcher's first picture | 2.2 | 1.4 | 59 of 60 |
+|  | the wallpaper's first picture | 3.2 | 2.8 | 44 of 60 |
+|  | the bus knows the notifier | 4.0 | 3.4 | 50 of 60 |
+| Wallpaper | start, ms | 1.14 | 1.06 | 39 of 60 |
+|  | memory, KB | 1,975 | 701 | 59 of 60 |
+|  | a color, ms | 1.76 | 1.05 | 60 of 60 |
+|  | a picture, ms | 34.9 | 32.6 | 55 of 60 |
+|  | peak of resident memory, KB | 26,908 | 2,284 | 60 of 60 |
+| Notifications | start, ms | 1.41 | 1.41 | 33 of 60, level |
+|  | memory, KB | 2,635 | 1,042 | 59 of 60 |
+|  | a notification, ms | 1.29 | 1.04 | 56 of 60 |
+|  | the center opened and closed, ms | 1.98 | 1.03 | 60 of 60 |
+|  | peak of resident memory, KB | 6,172 | 2,948 | 60 of 60 |
+| Portal | start, ms | 0.90 | 0.56 | 49 of 60 |
+|  | memory, KB | 2,942 | 406 | 60 of 60 |
+|  | a question, us | 30.4 | 23.7 | 38 of 60, level |
+| Reload, ms by the clock | the same | 0.202 | 0.198 | 30 of 60, level |
+|  | a gap | 0.240 | 0.220 | 33 of 60, level |
+|  | a look | 0.241 | 0.219 | 34 of 60, level |
+
+- The wallpaper's start is won by one round, so it is as good as level here; on GitHub it is 57 of 60. The Mac was a little busier than our rule allows during the rows of the portal and the reload.
+- **What a copy does here:** Blood against its own copy, with the Mac busy, had 4 of 39 rows as won or lost, where chance alone makes 2. A narrow row on this machine is worth less than one of GitHub's.
+- **Lost some builds before, and mended:** at `77346dd32` the notifier's start took 1.57 ms and Rust's 1.27, and its file 2,364 KB and Rust's 2,309. The lists of the order of functions were written anew after that; the size came of threads of the library, which a lock that waits had brought in. Now the start is level here and won on GitHub, and the file has 2,194 KB.
+- **The bar's menu, cut at its edge**, 69 rounds, us, Rust and Blood, and in how many Blood took less: opens 664 and 655 (level), closes 141 and 98 (56), opens again 517 and 547 (level), from row to row 95 and 53 (66), a turn of the wheel 35 and 26 (53).
+- **A cold edit in the bar, built to try**, 6 rounds: 1.75 s and 1.2, Blood sooner in 6 of 6, with the files in memory 1.3 and 0.9 (6 of 6).
+
+## Before that, on our own machine: 27 December in ten rows
+
+From here on the page is that of 27 December, with older builds than 0.10.0. It has what GitHub's machines cannot play.
 
 Blood `c2386ac63`, built with 0.0.24, and Rust `d82fd926c`, 27 December 2026; how, and all the other rows, below.
 
@@ -61,7 +497,7 @@ The start of the wallpaper with 24 rounds was 0.98 and 0.91 (13 of 24), level to
 The start of the notifications was played twice more with 60 rounds: 1.55 and 1.45 ms, then 1.28 and 1.19, Blood sooner in 43 of 60 both times, so won. The first of the two ran
 beside a search of ours over the machine's disk, which is why it was played again. The table keeps the 12 rounds of its own series, where 9 of 12 is level.
 
-## How it was measured
+## How that was measured
 
 On a virtual machine (aarch64, 12 cores, NixOS), on three cores that are kept for timings, one timing at a time; other work,
 if there was any, ran on the other nine. The machine is a guest of a Mac on which others work too. Rust and Blood take turns, and which goes first changes each round. Rust is `d82fd926c`, built for
@@ -93,7 +529,7 @@ fixed before the first; when a row is played again, all runs are on this page, a
 last column says in how many rounds Blood took less. Medians move with the load and the clock of the machine: compare the two
 columns of a row, not one row with another. One program's start is played three ways: as the first step of its use, with its files in memory, and from the disk.
 
-## The table
+## The table of 27 December
 
 27 December, afternoon and evening. "Start" beside other rows of a program is the first step of its use; the rows in us that come after "until the first picture" are of another script, which follows each step. The wallpaper's picture is a PNG that `speed.py` makes of slow ramps and one color that jumps; other kinds are in "The wallpaper's pictures".
 
@@ -879,6 +1315,7 @@ They are in `RUST-BUGS.md`: L1, the launcher's index that can be out of date, is
 | Script (`bench/`) | Does |
 |---|---|
 | `all-speed.py` | The whole table of this page, in short turns that can stop and go on |
+| `github.py` | The rows on GitHub's machines, against Rust or an older Blood, and the marks in `marks/` |
 | `speed.py` | Every program against Rust's: start, memory, use. `STARTS=1` only starts, `COLD=1` from the disk |
 | `app-cost.py` | Until the first picture and each step after it, for several builds at once |
 | `blend.py` | What a frame costs, and whether both draw the same |
