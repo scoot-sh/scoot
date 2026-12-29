@@ -140,13 +140,10 @@ b.pops.hover.rests_on(b.pops.tipped, b.pointer.moved)
 b.pops.tipped
 >>>>
 
-<<<< scootbar/popups.blood  # a popup that comes to the pointer has a row @bar
-    // The row lit is the keyboard's too: it waits for the pointer to move, or to press.
+<<<< scootbar/pops.blood  # a popup that comes to the pointer has a row @bar
+if x.comes && !x.hand.keyed {
 ====
-    let hand = b.pops.all[i].hand
-    let (x, y) = b.pops.all[i].spot()
-    let _ = hand.move_to(b.pops.all[i].sheet, b.pops.all[i].canvas.plan, x, y)
-    b.pops.all[i].handle(hand)
+{
 >>>>
 
 

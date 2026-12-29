@@ -16,6 +16,18 @@ while n / by >= 10
 while n / by > 10
 >>>>
 
+<<<< scootbar/popups.blood  # the down key chooses upwards
+b.pops.all[i].canvas.plan, .Down)
+====
+b.pops.all[i].canvas.plan, .Up)
+>>>>
+
+<<<< scootbar/popups.blood  # the up key chooses downwards
+b.pops.all[i].canvas.plan, .Up)
+====
+b.pops.all[i].canvas.plan, .Down)
+>>>>
+
 <<<< scootbar/sheet_hand.blood
 if value == was { return .None }
 ====
@@ -65,15 +77,95 @@ if h.on is .Some(row) { used
 .Knob(row, value)
 >>>>
 
-<<<< scootbar/sheet_hand.blood
-h.scroll = std.num.min(h.scroll, p.slack())
+<<<< scootbar/sheet_hand.blood  # another list is scrolled past its end
+let to = std.num.max(std.num.min(h.scroll, p.slack()), 0)
+====
+let to = std.num.max(h.scroll, 0)
+>>>>
+
+<<<< scootbar/sheet_hand.blood  # another list is scrolled past its top
+let to = std.num.max(std.num.min(h.scroll, p.slack()), 0)
+====
+let to = std.num.min(h.scroll, p.slack())
+>>>>
+
+<<<< scootbar/sheet_hand.blood  # the row lit goes away from the pointer when one comes in before it
+        next.scroll += p.top(i) - old.top(row)
+
 ====
 >>>>
 
-<<<< scootbar/sheet_hand.blood
-s.rows[row].presses()) { h.on = .None }
+<<<< scootbar/sheet_hand.blood  # the keys lose their row when the list cannot scroll as far as that went
+    if h.keyed { return h.show(p, row) }
 ====
-true) { h.on = .None }
+    if h.keyed { if !there { h.on = .None; h.keyed = false }; return h.show(p, row) }
+>>>>
+
+<<<< scootbar/sheet_hand.blood  # a row stays lit that went away from under the pointer
+    if !there { h.on = .None }
+
+====
+>>>>
+
+<<<< scootbar/sheet_hand.blood  # what is under the pointer is not lit when the row that was went elsewhere
+    if at is .Some((x, y)) { return h.light(s, p, x, y) }
+
+====
+>>>>
+
+<<<< scootbar/sheet_hand.blood  # a row that the pointer lit scrolls the list
+    if !there { h.on = .None }
+====
+    if !there { h.on = .None } else { h.show(p, row) }
+>>>>
+
+<<<< scootbar/sheet_hand.blood  # a button is let go of on another row than it was pressed on
+if heir(was, row, s) is .Some(i) { next.held = .Button(i) }
+====
+next.held = .Button(row)
+>>>>
+
+<<<< scootbar/sheet.blood  # a row is the same one if its number is
+    arg is .None && number is .None || s.words
+====
+    arg == number || s.words
+>>>>
+
+<<<< scootbar/sheet.blood  # a row that says something else now is another
+    arg is .None && number is .None || s.words
+====
+    s.words
+>>>>
+
+<<<< scootbar/sheet.blood  # a tray item's row is told by its words alone
+    deed != .Select && deed != .Drill || arg == number
+====
+    true
+>>>>
+
+<<<< scootbar/sheet_hand.blood  # a row that went leaves its mark to its twin
+    if had != has { return .None }
+
+====
+>>>>
+
+<<<< scootbar/sheet.blood  # another deed on a row of the same words is the same
+    if deed != old { return false }
+
+====
+>>>>
+
+<<<< scootbar/network_join.blood  # a network whose strength changed is another
+        out.rows[out.rows.len() - 1].own = own
+
+====
+>>>>
+
+<<<< scootbar/sheet_hand.blood  # of rows with the same words the first is lit
+        if before == 0 { break }
+        before -= 1
+====
+        break
 >>>>
 
 <<<< scootbar/sheet_plan.blood
@@ -152,9 +244,136 @@ if into.rows.len() > MAX_LINES ||
 >>>>
 
 <<<< scootbar/pops.blood
-l.wire.uint(1 | 8)
+l.wire.uint(if o.kind == .Menu { 1 | 8 | 32 } else { 1 | 8 })
 ====
 l.wire.uint(1)
+>>>>
+
+<<<< scootbar/pops.blood  # a menu too tall for the screen runs past its edge
+if o.kind == .Menu { 1 | 8 | 32 } else { 1 | 8 }
+====
+1 | 8
+>>>>
+
+<<<< scootbar/pops.blood  # a tooltip may be cut
+if o.kind == .Menu { 1 | 8 | 32 } else { 1 | 8 }
+====
+1 | 8 | 32
+>>>>
+
+<<<< scootbar/pops.blood  # a menu that fits but for its shadow is cut
+if left >= p.whole() { p.height = p.whole() } else if
+====
+if
+>>>>
+
+<<<< scootbar/pops.blood  # a menu cut to little shows no row
+ else if p.height < one { p.height = std.num.min(left, one) }
+====
+>>>>
+
+<<<< scootbar/pops.blood  # a cut menu over a bottom bar lies off it
+        if o.bottom { y = std.num.max(height - near - p.height, 0) }
+
+====
+
+>>>>
+
+<<<< scootbar/pops.blood  # a cut menu is made anew with every change
+.Menu => asks != p.all[i].asked
+====
+.Menu => asks != size
+>>>>
+
+<<<< scootbar/pops.blood  # a cut menu is made anew with new colors
+let had = if o.kind == .Menu { p.all[i].asked } else { size }
+====
+let had = size
+>>>>
+
+<<<< scootbar/pops.blood  # a submenu opens where the menu was scrolled to
+if sheet.depth != x.sheet.depth && x.hand.scroll > 0
+====
+if false
+>>>>
+
+<<<< scootbar/popups.blood  # a list that gets another row starts at its top again
+    if b.pops.at(.Menu) is .Some(i) { b.pops.all[i].resume(hand) }
+
+====
+>>>>
+
+<<<< scootbar/popups.blood  # another menu of a module is scrolled as the one before
+ && b.pops.all[i].sheet.depth == sheet.depth {
+====
+ {
+>>>>
+
+<<<< scootbar/popups.blood  # a popup on another monitor is scrolled as the one before
+if b.popped(n, m) && b.pops.at(.Menu) is
+====
+if b.pops.at(.Menu) is
+>>>>
+
+<<<< scootbar/sheet_hand.blood  # the row lit is another when one comes in before it
+        if !s.is_same(i, was, row) { continue }
+====
+        if i != row { continue }
+>>>>
+
+<<<< scootbar/pops.blood  # a list opened anew goes on being scrolled past its end
+    x.settle()
+}
+====
+}
+>>>>
+
+<<<< scootbar/pops.blood  # a word before the compositor's scrolls a list back
+    if x.ready { x.settle() }
+====
+    x.settle()
+>>>>
+
+<<<< scootbar/sheet_hand.blood  # the row lit is out of sight once the size is known
+    if h.keyed { return h.show(p, row) }
+====
+    if h.keyed { return }
+>>>>
+
+<<<< scootbar/pops.blood  # a row lit follows nothing where the popup stays
+    x.hand = x.hand.follow(x.sheet, x.canvas.plan, sheet, plan)
+
+====
+>>>>
+
+<<<< scootbar/pops.blood  # in a popup opened anew nothing is lit under a pointer that rests
+    x.comes = hand.on is .Some(_) && !hand.keyed
+
+====
+>>>>
+
+<<<< scootbar/pops.blood  # a pointer that comes in takes the light from the keys
+if x.comes && !x.hand.keyed {
+====
+if x.comes {
+>>>>
+
+<<<< scootbar/pops.blood  # a button stays down through a popup opened anew
+    x.hand.held = .Nothing
+
+====
+>>>>
+
+<<<< scootbar/tray_menu.blood  # no menu tells how deep it is
+    out.depth = m.trail.len()
+
+====
+>>>>
+
+<<<< scootbar/sheet_hand.blood  # the row lit goes away from the pointer with the wheel
+    if h.scroll != was { h.light(s, p, x, y) }
+
+====
 >>>>
 
 <<<< scootbar/pops.blood
@@ -258,7 +477,7 @@ if x.ready { return }
 >>>>
 
 <<<< scootbar/pops.blood
-asks.0 > size.0 || asks.1 > size.1 || (canvas
+asks.0 > had.0 || asks.1 > had.1 || (canvas
 ====
 (canvas
 >>>>
@@ -505,7 +724,7 @@ width: across * 120 / o.device_scale, height: half
 >>>>
 
 <<<< scootbar/pops.blood  # new colors put out the row that the keys chose
-    x.hand.keep(x.sheet, x.canvas.plan)
+    x.hand = x.hand.follow(x.sheet, x.canvas.plan, sheet, plan)
 ====
     x.hand = scootbar.sheet_hand.Hand {}
 >>>>

@@ -13,8 +13,10 @@ pub fn Network.sheet(mut w: Network, s: Settings, mut out: scootbar.sheet.Sheet)
             scootkit.text.push_char(mut out.words, s.wifi[scootbar.nets.bars(signal) - 1])
             out.words.push_byte(' ')
         }
+        let own = out.words.len()
         out.words.push_str(name)
         out.press(.Connect, .Some(w.picks.len().to_i64()), true, if h.ours { .Chosen } else { .Plain })
+        out.rows[out.rows.len() - 1].own = own
         w.picks.push(h.ssid.clone())
     }
 }

@@ -106,7 +106,8 @@ priv fn Stage.happen(mut s: Stage, mut p: Pops, mut t: std.Tape, now: u64) -> st
             let .Some(i) = p.at(kind) else { return "nothing" }
             let hand = p.all[i].hand
             let (x, y) = (t.pick(300).to_i64(), t.pick(300).to_i64())
-            match t.pick(6) {
+            match t.pick(7) {
+                6 => hand.roll(p.all[i].sheet, p.all[i].canvas.plan, t.pick(5).to_i64() - 2, x, y)
                 0 => hand.step(p.all[i].sheet, p.all[i].canvas.plan, .Up)
                 1 => hand.step(p.all[i].sheet, p.all[i].canvas.plan, .Down)
                 2 => { let _ = hand.press(p.all[i].sheet, p.all[i].canvas.plan, x, y) }

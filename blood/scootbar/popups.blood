@@ -43,8 +43,15 @@ pub fn Bar.open_popup(mut b: Bar, n: u64, m: scootbar.module.Module, serial: Opt
     let sheet = scootbar.sheet.Sheet {}
     b.modules.sheet(m, b.config, mut sheet)
     if sheet.rows.len() == 0 { return "`${b.config.name(m)}` has no popup to show now" }
+    // The same list with other rows is where it was, or a click meets another row than was aimed at.
+    let hand = scootbar.sheet_hand.Hand {}
+    if b.popped(n, m) && b.pops.at(.Menu) is .Some(i) && b.pops.all[i].sheet.depth == sheet.depth {
+        let plan = order.plan(sheet, mut b.painter.text)
+        hand = b.pops.all[i].hand.follow(b.pops.all[i].sheet, b.pops.all[i].canvas.plan, sheet, plan)
+    }
     b.pops.close_all(mut b.link)
     b.pops.open(mut b.link, order, move sheet, mut b.painter.text, serial)
+    if b.pops.at(.Menu) is .Some(i) { b.pops.all[i].resume(hand) }
     ""
 }
 
@@ -161,7 +168,10 @@ fn Bar.pop_pointer(mut b: Bar, e: scootkit.wire.Event) -> bool needs { std.sys.C
             let (x, y) = b.pops.all[i].spot()
             used = if b.link.wire.word(e, 3) == 1 { hand.press(b.pops.all[i].sheet, b.pops.all[i].canvas.plan, x, y) } else { hand.release(b.pops.all[i].sheet, b.pops.all[i].canvas.plan, x, y) }
         }
-        5 => hand.roll(b.pops.all[i].canvas.plan, b.pointer.scrolled())
+        5 => {
+            let (x, y) = b.pops.all[i].spot()
+            hand.roll(b.pops.all[i].sheet, b.pops.all[i].canvas.plan, b.pointer.scrolled(), x, y)
+        }
         _ => b.wheel(e)
     }
     b.pops.all[i].handle(hand)
@@ -186,8 +196,7 @@ priv fn Bar.pop_enter(mut b: Bar, e: scootkit.wire.Event) -> bool needs { std.sy
     }
     b.pointer.enter(0, 0, 0)
     for n in 0..b.screens.len() { b.light_up(n) }
-    b.pops.all[i].pointer = .Some((b.link.wire.word(e, 2).to_i32().to_i64(), b.link.wire.word(e, 3).to_i32().to_i64()))
-    // The row lit is the keyboard's too: it waits for the pointer to move, or to press.
+    b.pops.all[i].enter(b.link.wire.word(e, 2).to_i32().to_i64(), b.link.wire.word(e, 3).to_i32().to_i64())
     true
 }
 

@@ -56,6 +56,8 @@ struct Face {
     there: bool = false
     /// It lets the pointer through.
     deaf: bool = false
+    /// It said that it may be cut.
+    cuts: bool = false
 }
 
 struct Compositor {
@@ -156,9 +158,9 @@ fn Compositor.take(mut c: Compositor, id: u32, op: u32, w: [u32; 9], size: u64) 
                 c.things[id.to_u64()] = .Place { size: true, rect, ways }
             }
             2 => c.things[id.to_u64()] = .Place { size: sized, rect: w[2] > 0 && w[3] > 0, ways }
-            // It hangs from the bar's edge, away from it, slides along and flips over.
+            // It hangs from the bar's edge, away from it, slides along and flips over, and may be cut.
             3 | 4 => c.things[id.to_u64()] = .Place { size: sized, rect, ways: ways + w[0] }
-            5 => c.things[id.to_u64()] = .Place { size: sized, rect, ways: if w[0] == 9 { ways + 100 } else { 0 } }
+            5 => c.things[id.to_u64()] = .Place { size: sized, rect, ways: match w[0] { 9 => ways + 100, 41 => ways + 200, _ => 0 } }
             _ => c.wrong = "place request ${op}"
         }
         .Role { surface } => {
@@ -170,7 +172,8 @@ fn Compositor.take(mut c: Compositor, id: u32, op: u32, w: [u32; 9], size: u64) 
                     c.end(id)
                 }
                 2 => {
-                    if w[1] != 0 || !(c.things[w[2].to_u64()] is .Place { size: true, rect: true, ways: 102 | 104 }) { c.wrong = "a popup nowhere" }
+                    if w[1] != 0 || !(c.things[w[2].to_u64()] is .Place { size: true, rect: true, ways: 102 | 104 | 202 | 204 }) { c.wrong = "a popup nowhere" }
+                    c.faces[f].cuts = c.things[w[2].to_u64()] is .Place { ways: 202 | 204, .. }
                     c.put(w[0], .Popup { role: id })
                     c.faces[f].popup = w[0]
                 }
