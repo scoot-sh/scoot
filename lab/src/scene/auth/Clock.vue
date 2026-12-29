@@ -20,7 +20,7 @@
 // font-optical-sizing; natively the opsz axis at its maximum).
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { COLON_DOT_LIGHT_PERMILLE, COLON_DOT_REGULAR_PERMILLE, COLON_GAP_PERMILLE, datePx, KICKER } from "../../tokens/auth"
-import { useAuthTheme } from "./theme"
+import { useAuthTheme, useFullInk } from "./theme"
 
 const props = withDefaults(
   defineProps<{
@@ -37,6 +37,7 @@ const props = withDefaults(
 )
 const emit = defineEmits<{ box: [rect: { w: number; h: number }] }>()
 const a = useAuthTheme()
+const full = useFullInk()
 
 const live = ref(new Date())
 let tick: ReturnType<typeof setTimeout> | null = null
@@ -77,10 +78,11 @@ const clockStyle = computed(() => ({
   color: a.value.fg,
 }))
 // The colon by hand, as scootui draws it: two dots about the stroke's
-// width, centered on the digits' cap height (Inter's 0.727 em), at 70 %.
+// width, centered on the digits' cap height (Inter's 0.727 em), at 70 %, or
+// in full where the look has no contrast to spare.
 const colonStyle = computed(() => {
   const dot = Math.max(2, Math.round((px.value * (a.value.dark ? COLON_DOT_LIGHT_PERMILLE : COLON_DOT_REGULAR_PERMILLE)) / 1000))
-  return { "--dot": `${dot}px`, "--gap": `${Math.round((px.value * COLON_GAP_PERMILLE) / 1000)}px` }
+  return { "--dot": `${dot}px`, "--gap": `${Math.round((px.value * COLON_GAP_PERMILLE) / 1000)}px`, opacity: full?.value ? 1 : 0.7 }
 })
 const kickerStyle = computed(() => ({
   fontSize: `${a.value.px(KICKER)}px`,
@@ -154,7 +156,6 @@ onBeforeUnmount(() => ro?.disconnect())
   height: 0.727em;
   width: 0.26em;
   vertical-align: baseline;
-  opacity: 0.7;
 }
 .dots {
   position: absolute;

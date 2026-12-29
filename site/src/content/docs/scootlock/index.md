@@ -276,8 +276,18 @@ lock screen.
 Over the picture, scootlock darkens the side the clock and the password
 field sit on (or lightens it, on a light look) and adds a faint glow of
 the look's accent behind the clock. It darkens that side further when
-the picture under the text is too bright for the text to read at 4.5:1,
-so the clock and messages stay legible on any wallpaper.
+the picture under the text is too bright for the text to read at 4.5:1.
+A look with little contrast between its `foreground` and its
+`background` can need more than that over a bright wallpaper: the glow
+goes, and the wallpaper fades behind the text, at most until the text is
+on the look's plain `background`.
+
+So the clock and messages stay legible on any wallpaper, as long as the
+look's `foreground` reads at 4.5:1 on its `background`. `scoot look
+validate` says when it does not (see [Contrast](../reference/look-format.md#contrast)).
+The login screen does the same behind its clock and password field, and
+makes its buttons, its list of sessions and the line under the buttons
+as solid as their words need.
 
 When the font has a display optical size (Inter's variable file does),
 the clock uses it. Other text uses the font's normal size. A look can name

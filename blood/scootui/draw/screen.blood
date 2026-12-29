@@ -142,6 +142,9 @@ pub fn Screen.rest(mut s: Screen, which: u64) needs { std.sys.Fs, secret.line.Pa
     scootui.draw.release.bytes(std.mem.take(mut s.bands[which].layer.pixels))
 }
 
+/// What lies in `rect` under the bands, at every eighth pixel.
+pub fn Screen.grounds(s: Screen, look: scootui.draw.look.Look, picture: Option<scootui.draw.picture.Picture>, rect: scootui.draw.geom.Rect) -> Vec<scootkit.tile.Color> { s.bake.grounds(look, picture, rect) }
+
 /// Rows `from..to` of the frame under the bands, XRGB, into `out`.
 pub fn Screen.strip(s: Screen, picture: Option<scootui.draw.picture.Picture>, from: i64, to: i64, mut out: Vec<u8>) {
     s.bake.fill(picture, scootui.draw.geom.Rect { x: 0, y: from, w: s.place.width, h: to - from }, mut out)
@@ -212,7 +215,7 @@ priv fn Band.paint(mut b: Band, mut pieces: Pieces, bake: scootui.draw.bake.Bake
                 if changes.row { b.uncover(bake, place.message.rect, mut damage) }
             }
             if todo.clock { scootui.draw.words.clock(mut b.layer, mut kit.text, b.place, clock, inks, kit.look.foreground) }
-            pieces.paint(mut b.layer, mut kit, inks.dark, place, c, changes, now)
+            pieces.paint(mut b.layer, mut kit, inks, place, c, changes, now)
             b.carded = true
             return Painted { damage, wake }
         }
@@ -254,7 +257,7 @@ priv fn Pieces.observe(mut p: Pieces, mut kit: Kit, card: scootui.draw.card.Card
     (changes, wake)
 }
 
-priv fn Pieces.paint(mut p: Pieces, mut on: scootui.draw.layer.Layer, mut kit: Kit, dark: bool, place: scootui.draw.place.CardPlace, card: scootui.draw.card.Card, changes: Changes, now: u64) needs { std.os.Libc } {
+priv fn Pieces.paint(mut p: Pieces, mut on: scootui.draw.layer.Layer, mut kit: Kit, inks: scootui.draw.bake.Inks, place: scootui.draw.place.CardPlace, card: scootui.draw.card.Card, changes: Changes, now: u64) needs { std.os.Libc } {
     let place = if card.known { place } else { place.without_avatar() }
     if p.label != "" { place = place.with_label(p.scale) }
     let (x, y) = (place.field.x, place.field.y)
@@ -263,15 +266,15 @@ priv fn Pieces.paint(mut p: Pieces, mut on: scootui.draw.layer.Layer, mut kit: K
         return p.field.bare(mut on, kit.look, card, x, y)
     }
     if changes.person {
-        if !place.avatar.is_empty() { p.disc.paint(mut on, mut kit.text, kit.look, dark, kit.avatar, place.avatar) }
+        if !place.avatar.is_empty() { p.disc.paint(mut on, mut kit.text, kit.look, inks.dark, kit.avatar, place.avatar) }
         scootui.draw.words.paint(mut on, mut kit.text, place.name, p.name, 500, 0.0, kit.look.foreground)
     }
-    if changes.field { p.field.paint(mut on, mut kit.text, kit.look, dark, card, x, y, now) }
+    if changes.field { p.field.paint(mut on, mut kit.text, kit.look, inks.dark, card, x, y, now) }
     if p.label != "" && changes.field { p.field.paint_label(mut on, mut kit.text, kit.look, p.label, x, y) }
     if changes.row {
         p.field.caps_line(mut on, mut kit.text, kit.look, card, p.share, x, y)
         p.field.paint_hint(mut on, mut kit.text, kit.look, card, p.share, x, y)
         let (first, last) = p.field.rows(card, p.share, y)
-        p.message.paint(mut on, mut kit.text, kit.look, x, first, last, now)
+        p.message.paint(mut on, mut kit.text, kit.look, inks.hint, x, first, last, now)
     }
 }

@@ -30,7 +30,7 @@ defineExpose({ picture })
 const layers = computed(() => {
   const A = a.value
   const bg = [scrimCss(A.bg, props.side, props.scrim, A.hc)]
-  if (props.glow && !A.hc) bg.unshift(glowCss(A.accent, props.glow, A.dark))
+  if (props.glow && !A.hc && !props.scrim.full) bg.unshift(glowCss(A.accent, props.glow, A.dark))
   return bg.join(", ")
 })
 </script>

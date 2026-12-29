@@ -11,20 +11,29 @@ import {
   estimate,
   fitLine,
   graphemes,
+  grounds,
+  hexRgb,
+  hintFails,
   lockChoice,
   lockLayout,
   lockSubject,
+  litBy,
+  messageRows,
+  overRgb,
+  rgbHex,
   scrimPair,
   scrimStops,
   solveScrim,
   solverInks,
   textSide,
+  weakest,
   worstRatio,
   type LockLayout,
   type Sample,
 } from "../src/scene/lock/layout"
 import { SAMPLE_CHARS, SAMPLE_CHECKING_MS, nextLock, type LockModel } from "../src/scene/lock/options"
 import { BOUNDS, boundText } from "../src/scene/auth/text"
+import { contrastRatio } from "../src/tokens/color"
 import { lockoutText } from "../src/tokens/auth"
 import { parse } from "smol-toml"
 
@@ -307,9 +316,10 @@ describe("lock scrim", () => {
   })
 
   it("keeps the base when every ink reads, and raises only the text side in 13/255 steps when not", () => {
-    expect(solveScrim(afterglow.bg, afterglow.fg, "left", dark, inks, [at(0.1, [40, 30, 50])])).toBe(dark[0])
+    expect(solveScrim(afterglow.bg, afterglow.fg, "left", dark, inks, [at(0.1, [40, 30, 50])])).toEqual({ text: dark[0], subject: dark[1] })
     const bright = [at(0.1, [230, 200, 240]), at(0.2, [250, 250, 250])]
-    const text = solveScrim(afterglow.bg, afterglow.fg, "left", dark, inks, bright)
+    const { text, full } = solveScrim(afterglow.bg, afterglow.fg, "left", dark, inks, bright)
+    expect(full).toBeUndefined()
     expect(text).toBeGreaterThan(dark[0])
     expect(Math.round((text - dark[0]) * 255) % 13).toBe(0)
     const stops = scrimStops("left", text, dark[1])
@@ -329,18 +339,69 @@ describe("lock scrim", () => {
 
   it("judges a sample on the ramp at the ramp's alpha, not the text side's", () => {
     const px: [number, number, number] = [200, 170, 200]
-    const flat = solveScrim(afterglow.bg, afterglow.fg, "left", dark, inks, [at(0.1, px)])
-    const ramp = solveScrim(afterglow.bg, afterglow.fg, "left", dark, inks, [at(0.6, px)])
+    const flat = solveScrim(afterglow.bg, afterglow.fg, "left", dark, inks, [at(0.1, px)]).text
+    const ramp = solveScrim(afterglow.bg, afterglow.fg, "left", dark, inks, [at(0.6, px)]).text
     expect(ramp).toBeGreaterThan(flat)
   })
 
-  it("raises a light look's scrim over a dark picture, to 204/255 and then high contrast's 217/255", () => {
+  it("raises a light look's scrim over a dark picture, to 204/255 and then high contrast's 217/255, and past it for a look with no contrast to spare", () => {
     const black = [at(0.1, [0, 0, 0])]
-    const text = solveScrim(linen.bg, linen.fg, "left", light, inks, black)
+    const { text } = solveScrim(linen.bg, linen.fg, "left", light, inks, black)
     for (const ink of inks) expect(worstRatio(linen.bg, linen.fg, scrimStops("left", text, light[1]), ink, black)).toBeGreaterThanOrEqual(ink.ratio)
     expect(text).toBeLessThanOrEqual(204 / 255 + 1e-9)
-    expect(solveScrim("#808080", "#7f7f7f", "left", light, inks, black)).toBe(217 / 255)
-    expect(solveScrim(linen.bg, linen.fg, "left", light, inks, [])).toBe(light[0])
+    expect(solveScrim(linen.bg, linen.fg, "left", light, inks, []).text).toBe(light[0])
+    // Never read: the text stands on the look's own background.
+    expect(solveScrim("#808080", "#7f7f7f", "left", light, inks, black, 0.3)).toEqual({ text: 1, subject: light[1], full: true })
+  })
+
+  it("reads a look with no contrast to spare over any picture, wherever the text ends", () => {
+    // Solarized dark's body text: 4.75:1 on its own background.
+    const [bg, fg] = ["#002b36", "#839496"]
+    const white = [at(0.1, [255, 255, 255]), at(0.45, [255, 255, 255])]
+    const s = solveScrim(bg, fg, "left", dark, inks, white, 0.45)
+    expect(s).toMatchObject({ subject: dark[1], full: true, hold: 0.45 })
+    expect(s.text).toBeGreaterThan(217 / 255)
+    const stops = scrimStops("left", s.text, s.subject, s.hold)
+    expect(worstRatio(bg, fg, stops, { alpha: 1, ratio: 4.5 }, white)).toBeGreaterThanOrEqual(4.5)
+    // The ramp starts where the text ends, and one that ends past it falls at once.
+    expect(alphaAt(stops, 0.72)).toBe(dark[1])
+    expect(alphaAt(scrimStops("left", 1, 0.25, 0.9), 0.9)).toBe(1)
+    expect(alphaAt(scrimStops("left", 1, 0.25, 0.9), 0.95)).toBe(0.25)
+    // Over a dark picture it needs none of that, but for the glow behind the clock.
+    const black = [{ ...at(0.1, [0, 0, 0]), y: 0.5 }]
+    expect(solveScrim(bg, fg, "left", dark, inks, black, 0.45).full).toBeUndefined()
+    const lit = litBy(black, { x: 100, y: 50, r: 40 }, 51 / 255, 1000, 100)
+    expect(lit[0]!.lit).toBe(51 / 255)
+    expect(solveScrim(bg, fg, "left", dark, inks, lit, 0.45, "#268bd2")).toEqual({ full: true, text: 140 / 255, subject: dark[1] })
+    expect(litBy(black, { x: 200, y: 50, r: 40 }, 51 / 255, 1000, 100)[0]!.lit).toBe(0)
+  })
+
+  it("solves a plate no stronger than its words need, and none where they read without", () => {
+    const [white, black] = [[255, 255, 255], [0, 0, 0]] as [number, number, number][]
+    expect(weakest(afterglow.fg, afterglow.bg, [black!], 0)).toBe(0)
+    const alpha = weakest(afterglow.fg, afterglow.bg, [black!, white!], 0)
+    const read = (a: number) => contrastRatio(afterglow.fg, rgbHex(overRgb(hexRgb(afterglow.bg), a, white!)))
+    expect(read(alpha)).toBeGreaterThanOrEqual(4.5)
+    expect(read(alpha - 13 / 255)).toBeLessThan(4.55)
+    // The look's own background is all there is to give.
+    expect(weakest("#808080", "#7f7f7f", [white!], 0.8)).toBe(1)
+    // What a place stands on: the scrim there, and the glow where it reaches.
+    const stops = scrimStops("left", 1, 0)
+    expect(grounds("#102030", stops, [at(0.1, white!), at(0.9, white!)])).toEqual([[16, 32, 48], [255, 255, 255]])
+    expect(grounds("#000000", stops, [{ ...at(0.1, white!), lit: 0.5 }], "#ffffff")[0]![0]).toBe(128)
+  })
+
+  it("draws a hint in full only where it would not read paler, and counts every row of a message", () => {
+    const grey = (v: number): [number, number, number] => [v, v, v]
+    const solved = (v: number) => {
+      const s = solveScrim(linen.bg, linen.fg, "left", light, inks, [at(0.1, grey(v))])
+      return hintFails(linen.fg, 219 / 255, grounds(linen.bg, scrimStops("left", s.text, s.subject), [at(0.1, grey(v))]))
+    }
+    expect(solved(104)).toBe(true)
+    expect(solved(255)).toBe(false)
+    const lay = lockLayout("editorial", 1280, 800)
+    expect(messageRows(lay, 5)).toEqual({ x: lay.field!.x, y: lay.message!.y, w: lay.field!.w, h: 100 })
+    expect(messageRows(lockLayout("editorial", 1280, 800, { output: "other" }), 5)).toBeNull()
   })
 
   it("starts editorial at the auth kit's pair and runs it from the text side to the subject side", () => {

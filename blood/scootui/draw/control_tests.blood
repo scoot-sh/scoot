@@ -56,3 +56,67 @@ test "a button is as wide as its words and the room beside them, but never less 
         }
     }
 }
+
+priv fn any(mut t: std.Tape) -> scootkit.tile.Color { scootui.draw.geom.rgb(t.pick(256).to_u8(), t.pick(256).to_u8(), t.pick(256).to_u8()) }
+
+priv fn read(ink: scootkit.tile.Color, paper: scootkit.tile.Color, grounds: Vec<scootkit.tile.Color>, alpha: u32) -> bool {
+    let light = scootui.draw.geom.Light.new()
+    for g in grounds { if scootui.draw.geom.contrast(light.of(ink), light.of(scootui.draw.geom.over(g, paper, alpha.to_f32() / 255.0))) < 4.55 { return false } }
+    true
+}
+
+test "a plate is as strong as its words need over what lies there, and no stronger" {
+    let light = scootui.draw.geom.Light.new()
+    let (none, some) = (0u64, 0u64)
+    assert prove.flaw(verify.check(seed: 11, trials: 300) { mut t =>
+        let (ink, paper) = (any(mut t), any(mut t))
+        let grounds: Vec<scootkit.tile.Color> = []
+        for _ in 0..1 + t.pick(4) { grounds.push(any(mut t)) }
+        let least = [0u32, 204][t.pick(2)]
+        let alpha = weakest(ink, paper, grounds, least)
+        assert alpha >= least && alpha <= 255
+        if alpha < 255 { assert read(ink, paper, grounds, alpha) } else if scootui.draw.geom.contrast(light.of(ink), light.of(paper)) >= 4.55 { assert read(ink, paper, grounds, 255) }
+        if alpha == least { none += 1 } else {
+            assert !read(ink, paper, grounds, least)
+            if alpha < 255 { some += 1 }
+        }
+        true
+    }) == ""
+    assert none > 10 && some > 10
+}
+
+test "controls of a look that has contrast to spare are what they were over any picture" {
+    provide { std.sys.Host } {
+        let looks: Vec<scootui.draw.look.Look> = [scootui.draw.look.Look.default(), scootui.draw.look.Look.default().contrasted()]
+        for name in scootui.test_looks.NAMES { looks.push(scootui.draw.look.Look.parse(std.bytes.of_str(scootui.test_looks.at(name.clone())?.greet(scoot_look.Inputs {}))).look.clone()) }
+        for look in looks {
+            let p = Paint.new(look, 1.0)
+            let was = p.alpha()
+            p.settle([scootui.draw.geom.rgb(0, 0, 0), scootui.draw.geom.rgb(255, 255, 255), scootui.draw.geom.rgb(128, 128, 128)])
+            assert p.alpha() == was && p.look.surface == look.surface
+        }
+    }
+}
+
+test "in a look with little contrast a button is solid over white, and its sign is seen when it is off" {
+    let light = scootui.draw.geom.Light.new()
+    let look = scootui.draw.look.Look.default()
+    look.background = scootui.draw.geom.rgb(0x00, 0x2b, 0x36)
+    look.surface = scootui.draw.geom.rgb(0x07, 0x36, 0x42)
+    look.foreground = scootui.draw.geom.rgb(0x83, 0x94, 0x96)
+    let white = scootui.draw.geom.rgb(255, 255, 255)
+    let p = Paint.new(look, 1.0)
+    p.settle([white])
+    // Its own surface is not read on, however solid: 4.1 to 1.
+    assert p.look.surface == look.background && p.alpha() > 204
+    for (state, least) in [(State.Rest, 4.5f64), (.Off, 1.5)] {
+        let l = scootui.draw.layer.blank(40, 40)
+        l.fill(scootui.draw.layer.rounded(l.all(), 0), scootui.draw.layer.solid(white))
+        p.round(mut l, .ShutDown, state, true, l.all())
+        let (disc, best) = (light.of(seen(at(l, 8, 20))), 1.0f64)
+        for x: i64 in 10..30 { best = std.f64.max(best, scootui.draw.geom.contrast(disc, light.of(seen(at(l, x, 20))))) }
+        assert best >= least
+    }
+}
+
+priv fn seen(c: u32) -> scootkit.tile.Color { scootui.draw.geom.rgb((c >> 16).to_u8(), (c >> 8).to_u8(), c.to_u8()) }

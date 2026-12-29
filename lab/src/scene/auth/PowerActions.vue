@@ -16,7 +16,7 @@
 // performs it. Native twin: scootui's entry::PowerActions (the state) and
 // PowerPainter (the paint).
 import { computed, nextTick, onBeforeUnmount, ref, useSlots, watch } from "vue"
-import { BUTTON_HEIGHT, CONFIRM_FADE_MS, CONFIRM_GUARD_MS, CONFIRM_REVERT_MS, POWER_REFUSED_WIDTH } from "../../tokens/auth"
+import { BUTTON_HEIGHT, CONFIRM_FADE_MS, CONFIRM_GUARD_MS, CONFIRM_REVERT_MS, POWER_REFUSED_WIDTH, REFUSED_PLATE } from "../../tokens/auth"
 import { boundText, BOUNDS } from "./text"
 import Button from "./Button.vue"
 import IconButton from "./IconButton.vue"
@@ -154,6 +154,12 @@ const confirmStyle = computed(() => {
     "--fade": `${A.ms(CONFIRM_FADE_MS)}ms`,
   }
 })
+// The line's words stay where they are, whatever stands behind them.
+const refusedPlate = computed(() => {
+  const A = a.value
+  const [x, y] = [A.px(REFUSED_PLATE.x), A.px(REFUSED_PLATE.y)]
+  return A.refusedFill ? { background: A.refusedFill, padding: `${y}px ${x}px`, margin: `${A.px(8) - y}px ${-x}px ${-y}px 0`, borderRadius: `${A.px(REFUSED_PLATE.radius)}px` } : {}
+})
 const refusedText = computed(() => boundText(props.refused, BOUNDS.greeterMessage))
 </script>
 
@@ -181,7 +187,7 @@ const refusedText = computed(() => boundText(props.refused, BOUNDS.greeterMessag
         <Button kind="danger" :label="LABEL[armed]" @activate="confirm" />
       </div>
     </Transition>
-    <p v-if="refusedText" class="refused" :style="{ fontSize: `${a.px(13)}px`, maxWidth: `${a.px(POWER_REFUSED_WIDTH)}px`, color: a.fg }" role="alert">{{ refusedText }}</p>
+    <p v-if="refusedText" class="refused" :style="{ fontSize: `${a.px(13)}px`, maxWidth: `${a.px(POWER_REFUSED_WIDTH)}px`, color: a.fg, ...refusedPlate }" role="alert">{{ refusedText }}</p>
   </div>
 </template>
 
@@ -202,6 +208,7 @@ const refusedText = computed(() => boundText(props.refused, BOUNDS.greeterMessag
   white-space: nowrap;
 }
 .refused {
+  box-sizing: content-box;
   margin: 8px 0 0;
   text-align: right;
 }

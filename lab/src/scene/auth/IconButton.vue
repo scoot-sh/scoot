@@ -43,10 +43,11 @@ const style = computed(() => {
     background: fill,
     color: A.fg,
     boxShadow: [`inset 0 0 0 1px ${A.hairline}`, A.highlight, A.contact].filter(Boolean).join(", "),
-    opacity: isDisabled.value ? DISABLED_PCT / 100 : 1,
+    opacity: isDisabled.value && !A.controlFirm ? DISABLED_PCT / 100 : 1,
   }
 })
 const glyphStyle = computed(() => ({
+  opacity: isDisabled.value && a.value.controlFirm ? DISABLED_PCT / 100 : 1,
   transform: showPressed.value && !a.value.reduced ? `scale(${PRESSED_GLYPH_PCT / 100})` : "none",
   transition: a.value.reduced ? "none" : "transform 80ms ease-out",
 }))

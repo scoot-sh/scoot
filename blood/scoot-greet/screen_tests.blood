@@ -907,3 +907,61 @@ test "the login screen shows no clock until the zone is heard, and UTC's if that
         }?
     }
 }
+
+/// A wallpaper of one color.
+priv fn Stand.papered(mut r: Stand, c: u32) {
+    r.g.walls = [Wall { width: 1280, height: 800, picture: .Some(scootui.draw.picture.Picture { width: 1, height: 1, pixels: [c] }) }]
+    for c in mut r.g.covers { c.on.screen = .None }
+}
+
+/// The contrast of the look's words with what is at `x`, `y`.
+priv fn Stand.read_at(r: Stand, x: i64, y: i64) -> f64 {
+    let (light, p) = (scootui.draw.geom.Light.new(), r.pixel(x, y))
+    scootui.draw.geom.contrast(light.of(r.g.kit.look.foreground), light.of(scootui.draw.geom.rgb(p[2], p[1], p[0])))
+}
+
+test "what was refused is read over a white wallpaper, and stands on nothing where it is read without" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "[power]\nsuspend-command = [\"/bin/false\"]\n")?), std.sys.Clock.Test } {
+                let r = up_on(dir, 1280, 800)?
+                r.g.powers.refused = "second line"
+                for (paper, bare) in [(0xffffffu32, false), (0, true)] {
+                    r.papered(paper)
+                    r.g.powers_changed()
+                    r.go(600)
+                    let (right, bottom, high) = if r.g.trim.fit is .Some(c) && r.g.trim.spots is .Some(s) { (s.right, s.bottom + 8, c.w.line) } else { (0i64, 0i64, 0i64) }
+                    // Beside the words, as far as they go down.
+                    for y in bottom..bottom + high { assert r.read_at(right + 1, y) >= 4.5 }
+                    assert (r.pixel(right + 1, bottom + high / 2) == r.pixel(right + 1, 795)) == bare
+                    // Its far end is painted too, eight past the words.
+                    assert (r.pixel(right + 7, bottom + high / 2) == r.pixel(right + 7, 795)) == bare
+                }
+                r.close()
+            }
+        }?
+    }
+}
+
+test "in a look with little contrast the buttons and the list of sessions are read over a white wallpaper" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "", "[power]\nsuspend-command = [\"/bin/false\"]\n")?), std.sys.Clock.Test } {
+                std.sys.Fs.write("${dir}/data/wayland-sessions/two.desktop", b"[Desktop Entry]\nName=Two\nExec=start-two\n")?
+                let r = up_on(dir, 1280, 800)?
+                r.g.kit.look.background = scootui.draw.geom.rgb(0x00, 0x2b, 0x36)
+                r.g.kit.look.surface = scootui.draw.geom.rgb(0x07, 0x36, 0x42)
+                r.g.kit.look.foreground = scootui.draw.geom.rgb(0x83, 0x94, 0x96)
+                r.papered(0xffffff)
+                r.go(600)
+                let (chip, button) = if r.g.trim.spots is .Some(s) { (s.chip, s.buttons[0]) } else { (scootui.draw.geom.NONE, scootui.draw.geom.NONE) }
+                for at in [chip, button] { assert r.read_at(at.x + 8, at.y + at.h / 2) >= 4.5 }
+                r.clicks(chip)
+                assert r.g.controls.open == .Sessions
+                let at = r.g.trim.listed_at
+                assert r.read_at(at.x + at.w / 2, at.y + 4) >= 4.5
+                r.close()
+            }
+        }?
+    }
+}

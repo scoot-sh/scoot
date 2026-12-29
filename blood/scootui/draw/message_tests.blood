@@ -54,3 +54,24 @@ test "a message is broken where its words end, and each line takes all that it h
         }
     }
 }
+
+/// The brightest that a white hint gets on black.
+priv fn hinted(mut text: scootui.draw.text.Text, full: bool) -> u8 needs { std.os.Libc } {
+    let m = Message.new(scootui.draw.shape.Shape.new(1.0, false, false))
+    let _ = m.say(mut text, .Line { kind: .Hint, text: "Type" }, false, 0)
+    let on = scootui.draw.layer.Layer { pixels: Vec.filled(400 * 60 * 4, 0), width: 400, height: 60 }
+    let look = scootui.draw.look.Look.default()
+    look.foreground = scootui.draw.geom.rgb(255, 255, 255)
+    let _ = m.say(mut text, .Line { kind: .Hint, text: "Type" }, false, 5000)
+    m.paint(mut on, mut text, look, full, 0, 0, 0, 5000)
+    let most = 0u8
+    for i in 0..on.pixels.len() / 4 { most = std.num.max(most, on.pixels[i * 4]) }
+    most
+}
+
+test "a hint is as strong as other words where the ground leaves nothing to spare" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let text = letters()?
+        assert hinted(mut text, true) == 255 && hinted(mut text, false) < 225
+    }
+}
