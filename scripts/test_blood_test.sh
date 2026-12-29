@@ -66,6 +66,11 @@ at_once "the cgroup itself has room for one" 1 90000 0 1500
 at_once "the one around it has room for two" 2 5000 2000 max
 at_once "what it keeps of files is free" 2 5000 4500 max 2500
 at_once "a cgroup that is full" 1 1000 1200 max
+# Blood refuses an object when another blood puts its own under that name meanwhile, so no two groups share them.
+printf '#!/usr/bin/env bash\n[ "${1-}" != test ] || echo "$BLOOD_CACHE_DIR" "$BLOOD_PKG_CACHE" >>"%s"\nexec "%s" "$@"\n' "$dir/caches" "$(PATH=${PATH#"$dir/bin:"} command -v blood)" >"$dir/bin/blood"
+PATH=$dir/bin:$PATH BLOOD_FRESH=1 try "with a cache for each group" 0 5
+apart="$(cut -d' ' -f1 "$dir/caches" | sort -u | wc -l) of $(wc -l <"$dir/caches"), $(cut -d' ' -f2 "$dir/caches" | sort -u | wc -l) of packages"
+if [ "$(echo $apart)" = "4 of 4, 1 of packages" ]; then echo "ok: no two groups share one"; else bad=1; echo "FAILED: no two groups share one: $apart"; cat "$dir/caches"; fi
 rm -rf "$dir/proved" "${dir:?}/bin"
 # With the store of this checkout Blood runs these tests for another one too, and ends with 0.
 mkdir "$dir/other"

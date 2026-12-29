@@ -55,7 +55,7 @@ scripts/update-blood            # move it to the newest release of Blood
 Blood's packages again and checks the code; give it a version to take that one.
 
 What Blood keeps lies in `~/.cache/blood`: compiled code that all checkouts share, at
-most 2 GB, and a store for each checkout, at most 4 GB together. The shell and our
+most 2 GB, and the stores of each checkout, at most 4 GB together. The shell and our
 scripts see to both; `scripts/blood-trim 0` frees all that is not in use. A
 `.blood` folder in `blood/` is from before Blood 0.0.23, and nothing reads it: delete it.
 
