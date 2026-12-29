@@ -170,7 +170,7 @@ priv fn Bake.hides_hints(b: Bake, look: scootui.draw.look.Look, light: scootui.d
         let x = rect.x
         while x < rect.right() {
             let ground = color(b.over(under(look, picture, b.width, b.height, x, y), x, y))
-            if scootui.draw.geom.contrast(light.of(scootui.draw.geom.mix(ground, look.foreground, scootui.draw.message.HINT)), light.of(ground)) < 4.5 { return true }
+            if scootui.draw.geom.contrast(light.of(scootui.draw.geom.mix(ground, look.foreground, scootui.draw.message.HINT)), light.of(ground)) < 4.5 + 0.05 { return true }
             x += 3
         }
         y += 3

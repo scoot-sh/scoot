@@ -399,6 +399,12 @@ describe("lock scrim", () => {
     }
     expect(solved(104)).toBe(true)
     expect(solved(255)).toBe(false)
+    // As the other words, with a little to spare: 4.52:1 is not enough.
+    const paler = (v: number) => contrastRatio(rgbHex(overRgb(hexRgb(linen.fg), 219 / 255, grey(v))), rgbHex(grey(v)))
+    const edge = [...Array(256).keys()].filter((v) => paler(v) >= 4.5 && paler(v) < 4.55)
+    expect(edge.length).toBeGreaterThan(0)
+    for (const v of edge) expect(hintFails(linen.fg, 219 / 255, [grey(v)])).toBe(true)
+    for (let v = 128; v < 256; v++) expect(hintFails(linen.fg, 219 / 255, [grey(v)])).toBe(paler(v) < 4.55)
     const lay = lockLayout("editorial", 1280, 800)
     expect(messageRows(lay, 5)).toEqual({ x: lay.field!.x, y: lay.message!.y, w: lay.field!.w, h: 100 })
     expect(messageRows(lockLayout("editorial", 1280, 800, { output: "other" }), 5)).toBeNull()

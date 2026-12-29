@@ -102,3 +102,9 @@ c.on_window(c.behind(FAR, FAR - 2 * c.w.line, c.refused, 2), c.button(0).x, 0)
 ====
 c.on_window(scootui.draw.geom.Rect { x: FAR - c.refused, y: FAR - c.lift(2), w: c.refused, h: c.lift(2) }, c.button(0).x, 0)
 >>>>
+
+<<<< scootui/draw/bake.blood  # a hint is held to less than the words beside it
+light.of(ground)) < 4.5 + 0.05 { return true }
+====
+light.of(ground)) < 4.5 { return true }
+>>>>
