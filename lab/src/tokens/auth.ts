@@ -157,6 +157,8 @@ export const SCRIM_REACH_PERMILLE = 720
 
 export const GLOW_DARK = 51
 export const GLOW_LIGHT = 28
+/** The least and the most that the glow's dither adds to a channel. It repeats every fourth pixel, so a sample stands for those around it only at both ends. */
+export const GLOW_DITHER = { least: -0.5, most: 0.4375 } as const
 export const GLOW_RADIUS_PCT = 130
 /** The glow's center, in percent of the clock's height down from its top. */
 export const GLOW_CENTER_PCT = 40

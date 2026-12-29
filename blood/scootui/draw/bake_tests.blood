@@ -97,6 +97,22 @@ test "words that can be read on the look's own background are read over any wall
     assert hidden > 20 && kept > 20
 }
 
+test "words over the glow are read at every dot of its dither, not only where a sample falls" {
+    // Found by night: here each sample, eight apart, falls on the darkest dot, and pixels between them had 4.43.
+    let look = scootui.draw.look.Look.default()
+    look.side = .Center
+    look.background = color(0x464646)
+    look.foreground = color(0xd8d8d8)
+    look.accent = color(0x3aa589)
+    let picture = halves(0xffffff, 0x323232)
+    let place = scootui.draw.place.Place.new(1000, 800, 1, look.side)
+    place.fit_clock(345)
+    let (b, inks) = Bake.new(place, look, picture)
+    assert least(b, picture, place.column, look.foreground) >= 4.5
+    // No scrim that leaves it its glow is enough.
+    assert inks.full
+}
+
 test "a look that has contrast to spare keeps its glow and its paler inks over any picture, and is read on a small screen too" {
     provide { std.sys.Host } {
         let looks: Vec<scootui.draw.look.Look> = [scootui.draw.look.Look.default()]
@@ -140,15 +156,17 @@ test "what lies under a place is what is painted there, and nothing past the out
     let picture = halves(0xf0f0f0, 0x204060)
     let look = scootui.draw.look.Look.default()
     let (b, _) = Bake.new(place, look, picture)
+    // The glow's dither makes two of each: all that is painted there lies between them.
     let rect = scootui.draw.geom.Rect { x: 200, y: 340, w: 17, h: 9 }
     let (got, out) = (b.grounds(look, picture, rect), Vec<u8>.new())
     b.fill(picture, rect, mut out)
-    let k: u64 = 0
-    for y: i64 in [0i64, 8] { for x: i64 in [0i64, 8, 16] {
-        assert got[k] == color(std.bytes.load_u32_le(out, ((y * 17 + x) * 4).to_u64()) & 0xffffff)
-        k += 1
-    } }
-    assert got.len() == 6
+    assert got.len() == 12
+    for k in 0..6u64 {
+        let c = color(std.bytes.load_u32_le(out, (k / 3 * 8 * 17 + k % 3 * 8) * 4) & 0xffffff)
+        let (least, most) = (got[k * 2], got[k * 2 + 1])
+        assert least.r <= c.r && c.r <= most.r && least.g <= c.g && c.g <= most.g && least.b <= c.b && c.b <= most.b
+        assert most.r <= least.r + 1 && most.g <= least.g + 1 && most.b <= least.b + 1
+    }
     assert b.grounds(look, picture, scootui.draw.geom.Rect { x: 1272, y: 712, w: 100, h: 100 }).len() == 4
     assert b.grounds(look, picture, scootui.draw.geom.Rect { x: 1300, y: 0, w: 9, h: 9 }).len() == 0
 }

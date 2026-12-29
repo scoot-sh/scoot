@@ -205,30 +205,41 @@ priv fn Bake.colon(b: Bake, look: scootui.draw.look.Look, clock: Vec<Sample>) ->
 
 priv fn Bake.reads(b: Bake, digits: scootui.draw.geom.Rect, look: scootui.draw.look.Look, light: scootui.draw.geom.Light, clock: Vec<Sample>, words: Vec<Sample>, full: bool) -> bool {
     let (ink, colon) = (light.of(look.foreground), light.of(b.colon(look, clock)))
+    let ends = if b.glow is .Some(_) { 0u64..2 } else { 0u64..1 }
     for s in words {
-        let ground = light.of(color(b.over(s.under, s.x, s.y)))
-        if scootui.draw.geom.contrast(ink, ground) < 4.5 + 0.05 { return false }
-        if !full && digits.holds(s.x, s.y) && scootui.draw.geom.contrast(colon, ground) < 3.0 + 0.05 { return false }
+        for k in ends {
+            let ground = light.of(color(b.dotted(s.under, s.x, s.y, ENDS[k])))
+            if scootui.draw.geom.contrast(ink, ground) < 4.5 + 0.05 { return false }
+            if !full && digits.holds(s.x, s.y) && scootui.draw.geom.contrast(colon, ground) < 3.0 + 0.05 { return false }
+        }
     }
     true
 }
 
 /// The baked pixel at `x`, `y` over `under`.
-priv fn Bake.over(b: Bake, under: u32, x: i64, y: i64) -> u32 {
+priv fn Bake.over(b: Bake, under: u32, x: i64, y: i64) -> u32 { b.dotted(under, x, y, dither(x, y)) }
+
+/// The same with the glow's dither at `dot`.
+priv fn Bake.dotted(b: Bake, under: u32, x: i64, y: i64, dot: f32) -> u32 {
     let scrimmed = scootui.draw.picture.lerp(under, b.paper, b.weights[x.to_u64()])
-    if b.glow is .Some(g) { b.lit(g, scrimmed, x, y) } else { scrimmed }
+    if b.glow is .Some(g) { b.lit_by(g, scrimmed, x, y, dot) } else { scrimmed }
 }
 
 priv const BAYER: [u8; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
 
+/// The least and the most that the dither adds. It comes again every fourth pixel, so samples
+/// eight apart all have the same of it: each stands for those around it at both ends.
+priv const ENDS: [f32; 2] = [-0.5, 0.4375]
+
 /// The glow over `c`, dithered so that its slow fall shows no steps.
-fn Bake.lit(b: Bake, g: scootui.draw.place.Glow, c: u32, x: i64, y: i64) -> u32 {
+fn Bake.lit(b: Bake, g: scootui.draw.place.Glow, c: u32, x: i64, y: i64) -> u32 { b.lit_by(g, c, x, y, dither(x, y)) }
+
+priv fn Bake.lit_by(b: Bake, g: scootui.draw.place.Glow, c: u32, x: i64, y: i64, d: f32) -> u32 {
     let (dx, dy, r) = (x.to_f32() - g.x.to_f32(), y.to_f32() - g.y.to_f32(), g.radius.to_f32())
     let t = (dx * dx + dy * dy) / (r * r)
     if t >= 1.0 { return c }
     let a = b.strength * b.falloff[(t * STEPS.to_f32()).to_u64()]
     if a <= 0.0 { return c }
-    let d = dither(x, y)
     lift(c >> 16 & 0xff, b.accent.r, a, d) << 16 | lift(c >> 8 & 0xff, b.accent.g, a, d) << 8 | lift(c & 0xff, b.accent.b, a, d)
 }
 
@@ -238,12 +249,17 @@ fn lift(under: u32, ink: u8, a: f32, dither: f32) -> u32 {
     std.f32.clamp((under.to_f32() * (1.0 - a) + ink.to_f32() * a + dither).round(), 0.0, 255.0).to_u32()
 }
 
-/// What lies under words in `rect`, at every eighth pixel and at its ends.
+/// What lies under words in `rect`, at every eighth pixel and at its ends; twice where the
+/// glow's dither makes two of it.
 pub fn Bake.grounds(b: Bake, look: scootui.draw.look.Look, picture: Option<scootui.draw.picture.Picture>, rect: scootui.draw.geom.Rect) -> Vec<scootkit.tile.Color> {
     let at: Vec<Sample> = []
     sample(rect.meet(scootui.draw.geom.Rect { x: 0, y: 0, w: b.width, h: b.height }), true, look, picture, b.width, b.height, mut at)
-    let out: Vec<scootkit.tile.Color> = Vec.with_capacity(at.len())
-    for s in at { out.push(color(b.over(s.under, s.x, s.y))) }
+    let out: Vec<scootkit.tile.Color> = Vec.with_capacity(at.len() * 2)
+    for s in at {
+        let (least, most) = (b.dotted(s.under, s.x, s.y, ENDS[0]), b.dotted(s.under, s.x, s.y, ENDS[1]))
+        out.push(color(least))
+        if most != least { out.push(color(most)) }
+    }
     out
 }
 

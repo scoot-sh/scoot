@@ -124,6 +124,7 @@ describe("the auth tokens (twin of what blood/scootui/draw and blood/scoot-greet
     })
     expect(auth.SCRIM_DARK).toEqual({ text: drawn(bake, "if dark { Scrim { text: #"), subject: drawn(bake, "Scrim { text: 140, subject: #") })
     expect(auth.SCRIM_LIGHT).toEqual({ text: drawn(bake, "else { Scrim { text: #"), subject: drawn(bake, "Scrim { text: 77, subject: #") })
+    expect(auth.GLOW_DITHER).toEqual({ least: drawn(bake, "const ENDS: [f32; 2] = [#, 0.4375]"), most: drawn(bake, "const ENDS: [f32; 2] = [-0.5, #]") })
     expect(auth.HINT).toEqual({ alpha: drawn("scootui/draw/message.blood", "pub const HINT: u32 = #") / 255 })
     const behind = "w: wide, h: c.w.line * lines }, "
     expect(auth.REFUSED_PLATE).toEqual({
