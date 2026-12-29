@@ -75,6 +75,12 @@ kit.look, false, x,
         while alpha + 13 < 255 &&
 >>>>
 
+<<<< scootui/draw/control.blood  # a plate is not looked at again over the ground before
+    while alpha != was {
+====
+    if alpha != was {
+>>>>
+
 <<<< scootui/draw/control.blood  # a surface that cannot be read on is kept
     if surface < READ && background > surface { p.look.surface = p.look.background }
 ====

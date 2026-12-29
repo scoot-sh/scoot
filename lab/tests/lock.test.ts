@@ -385,6 +385,11 @@ describe("lock scrim", () => {
     expect(read(alpha - 13 / 255)).toBeLessThan(4.55)
     // The look's own background is all there is to give.
     expect(weakest("#808080", "#7f7f7f", [white!], 0.8)).toBe(1)
+    // Made stronger for one ground, it is still read on over the one before it (3.5:1 at 130).
+    const pair = [[226, 22, 170], [124, 96, 205]] as [number, number, number][]
+    expect(weakest("#1a0013", "#008fd8", [pair[0]!], 0)).toBe(0)
+    expect(weakest("#1a0013", "#008fd8", [pair[1]!], 0)).toBe(130 / 255)
+    for (const under of [pair, [...pair].reverse()]) expect(weakest("#1a0013", "#008fd8", under, 0)).toBe(221 / 255)
     // What a place stands on: the scrim there, and the glow where it reaches.
     const stops = scrimStops("left", 1, 0)
     expect(grounds("#102030", stops, [at(0.1, white!), at(0.9, white!)])).toEqual([[16, 32, 48], [255, 255, 255]])

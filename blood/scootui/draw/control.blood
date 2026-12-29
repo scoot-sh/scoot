@@ -78,9 +78,13 @@ priv const READ: f64 = 4.5
 /// 4.5 to 1 over all of `grounds`; the whole of it if none is.
 pub fn weakest(ink: scootkit.tile.Color, paper: scootkit.tile.Color, grounds: [scootkit.tile.Color], least: u32) -> u32 {
     let light = scootui.draw.geom.Light.new()
-    let (words, alpha) = (light.of(ink), least)
-    for ground in grounds {
-        while alpha < 255 && scootui.draw.geom.contrast(words, light.of(scootui.draw.geom.over(ground, paper, alpha.to_f32() / 255.0))) < READ + 0.05 { alpha = std.num.min(alpha + 13, 255) }
+    let (words, alpha, was) = (light.of(ink), least, 256u32)
+    // Made stronger for one ground, it may be no more read on over another before it.
+    while alpha != was {
+        was = alpha
+        for ground in grounds {
+            while alpha < 255 && scootui.draw.geom.contrast(words, light.of(scootui.draw.geom.over(ground, paper, alpha.to_f32() / 255.0))) < READ + 0.05 { alpha = std.num.min(alpha + 13, 255) }
+        }
     }
     alpha
 }
