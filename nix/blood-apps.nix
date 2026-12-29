@@ -426,6 +426,8 @@ let
     all.${output}
     // {
       pname = binaryOf output;
+      # The packages in Rust had it, and scootbar's was in the manual.
+      override = throw "${binaryOf output}.override: since scoot is written in Blood, this package has no features to choose and every module is built in. Take the override out. See https://www.scoot.sh/reference/nix/#blood-instead-of-rust";
       meta = all.meta // {
         inherit (p) description;
         mainProgram = binaryOf output;

@@ -150,4 +150,13 @@ assert lib.assertMsg (
   && lib.length old == 9
   && lib.all (n: same packages.${n} packages.${lib.removeSuffix "-blood" n}) old
 ) "each name that ends in -blood is the program without it";
+# A package that is missing `override` fails here too, but no `tryEval` catches it.
+assert lib.assertMsg (lib.all
+  (name: !(builtins.tryEval (packages.${name}.override { buildFeatures = [ ]; })).success)
+  [
+    "scoot"
+    "scootbar"
+    "scootbar-blood"
+  ]
+) "an override from the days of Rust is told why it fails";
 runCommand "scoot-blood-switch" { } "touch $out"

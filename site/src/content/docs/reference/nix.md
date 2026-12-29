@@ -43,8 +43,13 @@ Up to 0.10 the flake had them in Rust too, with the same settings, commands
 and key bindings. Those are gone: `programs.scoot.blood.enable = false` is now
 an error. Take the line out, or keep it and pin the flake to `v0.10.0`, and please
 [say why](https://github.com/scoot-sh/scoot/issues). Every module and feature
-is built in, so the `features` lists do nothing and warn, and
-`pkgs.scootbar.override` takes no `buildFeatures`.
+is built in, so the `features` lists do nothing and warn, and `.override` on
+a package fails with that reason.
+
+A config that names a package itself, such as
+`inputs.scoot.packages.${system}.scoot` or the overlay's `pkgs.scoot`, had the
+one in Rust up to 0.10. The same name now gives the one in Blood, and nothing
+warns.
 
 What the ones in Rust did otherwise:
 

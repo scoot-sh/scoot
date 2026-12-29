@@ -19,8 +19,11 @@ release, entries were dated.
 
 ### The programs in Rust are gone
 
-- `scoot`, `scootbar` and the other plain names of the flake give the programs
-  in Blood. The `-blood` names still work, the `-rust` ones are gone.
+- `packages.<system>.scoot`, `scootbar` and the other plain names of the flake,
+  the overlay's too, gave the programs in Rust and now give those in Blood. The
+  `-blood` names still work.
+- `.override` on these packages is an error that says why: they have no features
+  to choose. Take it out.
 - `programs.scoot.blood.enable = false` is an error: take the line out. To keep
   the programs in Rust, leave it and pin the flake to `v0.10.0`.
 - The `features` lists of the modules do nothing and warn: every module is
