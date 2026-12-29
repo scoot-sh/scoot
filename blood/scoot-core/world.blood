@@ -13,6 +13,9 @@ pub struct World {
     priv last_open: Option<(WindowId, i32)> = .None
     priv scratch: Scratch = Scratch {}
     priv next_origin: u64 = 0
+    /// As the Rust crate: an output whose adopter was unplugged too gets nothing back. Only
+    /// for the comparison with it.
+    priv forgets: bool = false
     priv revision: u64 = 0
 }
 

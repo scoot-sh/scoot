@@ -81,7 +81,7 @@ priv fn remove_output(mut w: World, id: OutputId) -> Removal {
     let at = w.outputs[to].workspaces.len() - 1
     let was = w.outputs[to].active
     let out = Removal { adopted_by: .Some(w.outputs[to].id), adopted_at: at, origin }
-    adopt(mut w.outputs[to], move gone.workspaces, origin ?? 0)
+    adopt(mut w.outputs[to], move gone.workspaces, origin ?? 0, w.forgets)
     if focused_here && total > 0 {
         // The user was on it: go where the work went, and note what that hides.
         let view = if was == at { was + total } else { was }
@@ -104,9 +104,41 @@ priv fn remove_output(mut w: World, id: OutputId) -> Removal {
     out
 }
 
+/// A workspace, by its place in the world, and how many tags it has that are older than the one it was found by.
+@derive(Copy)
+priv struct Place { output: u64, workspace: u64, older: u64 }
+
+priv fn is_at(place: Option<Place>, output: u64, workspace: u64) -> bool { place is .Some(p) && p.output == output && p.workspace == workspace }
+
+/// Where the workspaces that a removed output left with this tag are now, by their place there:
+/// with whoever took them in last.
+priv fn blocks_of(w: World, from: Removal, count: u64) -> Vec<Option<Place>> {
+    let all: Vec<Option<Place>> = [.None for _ in 0..count]
+    let .Some(origin) = from.origin else { return all }
+    for output in 0..w.outputs.len() {
+        if w.forgets && from.adopted_by != Option<OutputId>.Some(w.outputs[output].id) { continue }
+        for workspace in 0..w.outputs[output].workspaces.len() {
+            let ws: view Workspace = w.outputs[output].workspaces[workspace]
+            for i in 0..=ws.earlier.len() {
+                let tag: Option<Adoption> = if i < ws.earlier.len() { .Some(ws.earlier[i]) } else { ws.adoption }
+                if tag is .Some(t) && t.origin == origin && t.index < count && all[t.index] is .None { all[t.index] = .Some(Place { output, workspace, older: i }) }
+            }
+        }
+    }
+    all
+}
+
+/// The output that has the record's workspaces now: the one that took them in, or, once that
+/// was unplugged too, the one that took in what it had.
+pub fn World.holder(w: World, record: EvictedOutput) -> Option<OutputId> {
+    for at in blocks_of(w, record.removal, record.workspaces.len()) { if at is .Some(p) { return .Some(w.outputs[p.output].id) } }
+    record.removal.adopted_by
+}
+
 /// Where a window of a record is, to be taken from.
 @derive(Copy)
 priv struct Found {
+    output: u64 = 0
     workspace: u64 = 0
     /// Its column plus one, or 0 when it floats: floating ones sort first.
     column: u64 = 0
@@ -115,13 +147,14 @@ priv struct Found {
 
 /// A window goes home only from where its workspace was taken in, or from
 /// having no output, and only as what it was: one the user moved since stays.
-priv fn find_home(w: World, adopter: Option<u64>, block: Option<u64>, id: WindowId, floats: bool) -> Option<Found> {
-    let .Some(a) = adopter else { return if index_of(w.unplaced, id) is .Some(_) { .Some(Found {}) } else { .None } }
+priv fn find_home(w: World, adopted: bool, block: Option<Place>, id: WindowId, floats: bool) -> Option<Found> {
+    if !adopted { return if index_of(w.unplaced, id) is .Some(_) { .Some(Found {}) } else { .None } }
     let .Some(at) = locate(w, id) else { return .None }
-    if at.output != a || block != Option<u64>.Some(at.workspace) { return .None }
+    let output = at.output
+    if !is_at(block, output, at.workspace) { return .None }
     match at.slot {
-        .Tiled { column, index } => if floats { .None } else { .Some(Found { workspace: at.workspace, column: column + 1, index }) }
-        .Floating(index) => if floats { .Some(Found { workspace: at.workspace, index }) } else { .None }
+        .Tiled { column, index } => if floats { .None } else { .Some(Found { output, workspace: at.workspace, column: column + 1, index }) }
+        .Floating(index) => if floats { .Some(Found { output, workspace: at.workspace, index }) } else { .None }
     }
 }
 
@@ -145,44 +178,36 @@ priv fn restore(mut w: World, id: OutputId, record: EvictedOutput) -> u64 {
     let .Some(n) = output_index(w, id) else { return 0 }
     let from = record.removal
     if from.adopted_by == Option<OutputId>.Some(id) { return 0 }
-    let adopter: Option<u64> = if from.adopted_by is .Some(by) { output_index(w, by) } else { .None }
+    // Where each workspace is now, and who has them.
+    let block = blocks_of(w, from, record.workspaces.len())
+    let direct: Option<u64> = if from.adopted_by is .Some(by) { output_index(w, by) } else { .None }
+    let holder: Option<u64> = .None
+    for at in block { if at is .Some(p) && holder is .None { holder = .Some(p.output) } }
+    if holder == Option<u64>.Some(n) { return 0 }
+    let adopter: Option<u64> = if holder is .Some(_) { holder } else { direct }
     let focused = w.focused_window()
-    // Where the adopter has each workspace now, and whether it shows one of them.
-    let block: Vec<Option<u64>> = []
-    let shows_block = false
-    for i in 0..record.workspaces.len() {
-        let at: Option<u64> = .None
-        if adopter is .Some(a) && from.origin is .Some(origin) {
-            for k in 0..w.outputs[a].workspaces.len() {
-                if w.outputs[a].workspaces[k].adoption == Option<Adoption>.Some(Adoption { origin, index: i }) {
-                    at = .Some(k)
-                    break
-                }
-            }
-            if at == Option<u64>.Some(w.outputs[a].active) { shows_block = true }
-        }
-        block.push(at)
-    }
-    if adopter is .Some(a) && from.origin is .Some(origin) {
-        clear_origin(mut w.outputs[a], origin)
+    let shows_block = adopter is .Some(a) && block.any({ at => is_at(at, a, w.outputs[a].active) })
+    if adopter is .Some(_) && from.origin is .Some(origin) {
+        for o in 0..w.outputs.len() { if !w.forgets || adopter == Option<u64>.Some(o) { clear_origin(mut w.outputs[o], origin, w.forgets) } }
         w.revision = w.revision.wrapping_add(1)
     }
     let found: Vec<Found> = []
     let (homes, floating): (Vec<Workspace>, Vec<WindowId>) = ([], [])
     let came = false
     for i in 0..record.workspaces.len() {
-        let ws = rebuild(w, record.workspaces[i], adopter, block[i], focused, mut found)
+        let ws = rebuild(w, record.workspaces[i], adopter is .Some(_), block[i], focused, mut found)
         if ws_empty(ws) { continue }
+        if block[i] is .Some(p) && !w.forgets { hand_on(mut w.outputs[p.output].workspaces[p.workspace], mut ws, p.older) }
         if focused is .Some(window) && slot_of(ws, window) is .Some(_) { came = true }
         floating.append_copy(ws.floating)
         homes.push(move ws)
     }
     if found.is_empty() { return 0 }
-    if adopter is .Some(a) {
+    if adopter is .Some(_) {
         // Last first, so that no place shifts before it is used.
         found.sort_unstable_by { x, y => Ord.cmp((y.workspace, y.column, y.index), (x.workspace, x.column, x.index)) }
         for f in found {
-            if f.column > 0 { take_tiled(mut w.outputs[a].workspaces[f.workspace], f.column - 1, f.index) } else { take_floating(mut w.outputs[a].workspaces[f.workspace], f.index) }
+            if f.column > 0 { take_tiled(mut w.outputs[f.output].workspaces[f.workspace], f.column - 1, f.index) } else { take_floating(mut w.outputs[f.output].workspaces[f.workspace], f.index) }
         }
     } else {
         w.unplaced.retain { each => !homes.any({ ws => slot_of(ws, each) is .Some(_) }) }
@@ -195,31 +220,86 @@ priv fn restore(mut w: World, id: OutputId, record: EvictedOutput) -> u64 {
     fix_view(mut w, n)
     if adopter is .Some(a) {
         normalize(mut w.outputs[a])
-        if back && from.adopter_active is .Some(view) {
-            let last = w.outputs[a].workspaces.len() - 1
-            let to: Option<u64> = match view {
-                .Marked(mark) => w.outputs[a].workspaces.find_index({ ws => ws.view_mark == Option<u64>.Some(mark) })
-                .Trailing => .Some(last)
+        if back {
+            let to: Option<u64> = match from.adopter_active {
+                .Some(.Marked(mark)) => w.outputs[a].workspaces.find_index({ ws => ws.view_mark == Option<u64>.Some(mark) })
+                .Some(.Trailing) => if adopter == direct { .Some(w.outputs[a].workspaces.len() - 1) } else { .None }
+                .None => .None
+            }
+            // What a later adopter showed is in the record of the one before it. One of its own that
+            // is marked was shown, and any with windows is better than an empty one.
+            if to is .None && adopter != direct {
+                to = w.outputs[a].workspaces.find_index({ ws => ws.view_mark is .Some(_) && ws.adoption is .None && !ws_empty(ws) })
+                if to is .None { to = w.outputs[a].workspaces.find_index({ ws => !ws_empty(ws) }) }
             }
             if to is .Some(index) { show_workspace(mut w.outputs[a], index) }
         }
         fix_view(mut w, a)
+        // Others that have some of them: each is unplugged and back since.
+        for at in block { if at is .Some(p) && p.output != a { normalize(mut w.outputs[p.output]); fix_view(mut w, p.output) } }
     }
     recentre_on(mut w, n, floating)
     if came { w.focused = n }
     found.len()
 }
 
+/// The tags older than its own go home with a workspace: it had them there, and the outputs they
+/// are of find it there. Those after it are of outputs that only took it in.
+priv fn hand_on(mut from: Workspace, mut to: Workspace, older: u64) {
+    let (tags, mine): (Vec<Adoption>, Vec<Adoption>) = (take_tags(mut from), [])
+    for _ in 0..older { if tags.try_remove(0) is .Some(tag) { mine.push(tag) } }
+    retag(mut from, move tags)
+    retag(mut to, move mine)
+    to.view_mark = std.mem.replace(mut from.view_mark, .None)
+}
+
+/// Output `id` is another screen from now on: the one of `record`, whose workspaces it has. The
+/// rest is what the screen before had: it stays, and the answer gives it back as `evict_output`'s does.
+pub fn World.part_output(mut w: World, id: OutputId, record: EvictedOutput) -> Option<EvictedOutput> {
+    let .Some(n) = output_index(w, id) else { return .None }
+    let .Some(origin) = record.removal.origin else { return .None }
+    let tag = w.next_origin
+    let (workspaces, theirs): (Vec<WorkspaceRecord>, Vec<u64>) = ([], [])
+    // What the screen before showed: what it shows now, or did before it took these in.
+    let (active, first): (Option<u64>, Option<u64>) = (.None, .None)
+    let (i, now): (u64, u64) = (0, w.outputs[n].active)
+    for ws in mut w.outputs[n].workspaces {
+        i += 1
+        if ws_empty(ws) { continue }
+        if carries(ws, origin) { theirs.push(i - 1); continue }
+        let showed = record.removal.adopter_active is .Some(.Marked(mark)) && ws.view_mark == Option<u64>.Some(mark)
+        if i - 1 == now || showed && active is .None { active = .Some(workspaces.len()) }
+        first = .Some(first ?? i - 1)
+        tag_on(mut ws, Adoption { origin: tag, index: workspaces.len() }, false)
+        ws.origin = .Some(ws.origin ?? tag)
+        workspaces.push(WorkspaceRecord { columns: ws.columns.clone(), focused: ws.focused, floating: ws.floating.clone(), floating_focused: ws.floating_focused })
+    }
+    clear_origin(mut w.outputs[n], origin, false)
+    if workspaces.is_empty() { return .None }
+    w.next_origin = tag.wrapping_add(1)
+    w.revision = w.revision.wrapping_add(1)
+    // Once those are gone it shows what this screen did.
+    let view: AdopterView = .Trailing
+    if !theirs.is_empty() {
+        let at = theirs[std.num.min(record.active, theirs.len() - 1)]
+        let mark = w.outputs[n].workspaces[at].view_mark ?? tag
+        w.outputs[n].workspaces[at].view_mark = .Some(mark)
+        view = .Marked(mark)
+    }
+    let trailing = record.removal.adopter_active == Option<AdopterView>.Some(.Trailing)
+    .Some(EvictedOutput { active: active ?? (if trailing { workspaces.len() } else { 0 }), workspaces, removal: Removal { adopted_by: .Some(id), adopted_at: first ?? 0, origin: .Some(tag), adopter_active: .Some(view) } })
+}
+
 /// The recorded workspace with the windows that can come home, each noted in `found`.
 /// Focus is on `focused` if it is one of them, else where it was.
-priv fn rebuild(w: World, was: WorkspaceRecord, adopter: Option<u64>, block: Option<u64>, focused: Option<WindowId>, mut found: Vec<Found>) -> Workspace {
+priv fn rebuild(w: World, was: WorkspaceRecord, adopted: bool, block: Option<Place>, focused: Option<WindowId>, mut found: Vec<Found>) -> Workspace {
     let ws = Workspace {}
     // Which of the record's columns each kept one is.
     let source: Vec<u64> = []
     for i in 0..was.columns.len() {
         let kept: Vec<WindowId> = []
         for id in was.columns[i].windows {
-            if find_home(w, adopter, block, id, false) is .Some(f) {
+            if find_home(w, adopted, block, id, false) is .Some(f) {
                 found.push(f)
                 kept.push(id)
             }
@@ -229,7 +309,7 @@ priv fn rebuild(w: World, was: WorkspaceRecord, adopter: Option<u64>, block: Opt
         source.push(i)
     }
     for id in was.floating {
-        if find_home(w, adopter, block, id, true) is .Some(f) {
+        if find_home(w, adopted, block, id, true) is .Some(f) {
             found.push(f)
             ws.floating.push(id)
         }

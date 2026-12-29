@@ -312,6 +312,11 @@ an eviction whose output holds three separate workspaces; exact column order,
 presets and focus inside a workspace; liveness (that a restore happens); and
 the shell's connector-identity mapping, which is outside `scoot-core`.
 
+In `blood/scoot-core` a workspace keeps the tag of every adoption whose output is
+not back, oldest first, so the chain is found. `model_tests.blood` walks two
+pending records to the end (2,639 states) and `invariants_tests.blood` plays more
+monitors by lot; the TLA+ model still has one record.
+
 ---
 
 ## The optimisation the Lean trial motivated

@@ -221,6 +221,76 @@ test "a monitor unplugged and put back has all it had, and the focus stays on it
     }) == ""
 }
 
+/// What each output shows, but for those that show an empty workspace.
+priv fn shown(w: World, id: OutputId) -> str {
+    let .Some(o) = output_index(w, id) else { return "" }
+    let b = std.bytes.Bytes.new()
+    let ws: view Workspace = w.outputs[o].workspaces[w.outputs[o].active]
+    say_columns(mut b, ws.columns)
+    b.push_str(" |")
+    say_ids(mut b, ws.floating)
+    b.to_str() ?? "?"
+}
+
+test "monitors that go one after another each have all they had, in whatever order they are back" {
+    assert prove.flaw(verify.check(seed: 10, trials: 600) { mut t =>
+        let e = random_world(mut t, if t.pick(2) == 0 { .Replug } else { .Plain }, 60)
+        while e.world.outputs.len() < 2 + t.pick(3) {
+            e.next_id += 1
+            let _ = e.world.handle_event(.OutputAdded { id: OutputId { n: 5000 + e.next_id }, area: Rect { x: 0, y: 0, w: 800, h: 600 } })
+        }
+        let focus = e.world.focused_window()
+        let had: Vec<(OutputId, str)> = []
+        for o in e.world.outputs { had.push((o.id, contents(e.world, o.id))) }
+        let gone: Vec<(EvictedOutput, Rect, u64)> = []
+        for _ in 0..1 + t.pick(e.world.outputs.len() - 1) {
+            let (id, area) = e.world.outputs()[t.pick(e.world.outputs.len())]
+            let .Some(record) = e.world.evict_output(id) else { return false }
+            let .Some(at) = had.find_index({ x => x.0 == id }) else { return false }
+            gone.push((move record, area, at))
+        }
+        let next: u64 = 77_000
+        while !gone.is_empty() {
+            let .Some(one) = gone.try_remove(t.pick(gone.len())) else { return false }
+            next += 1
+            had[one.2].0 = OutputId { n: next }
+            // Whoever is said to have its windows has some, unless all it had was taken in and is home.
+            let holder = e.world.holder(one.0)
+            let has = one.0.workspaces.any({ ws =>
+                let window = if ws.columns.is_empty() { ws.floating[0] } else { ws.columns[0].windows[0] }
+                locate(e.world, window) is .Some(at) && holder == Option<OutputId>.Some(e.world.outputs[at.output].id)
+            })
+            let _ = e.world.handle_event(.OutputAdded { id: had[one.2].0, area: one.1 })
+            if e.world.restore_output(had[one.2].0, one.0) > 0 && !has { return false }
+            // At once, before what it had taken in of others that are not back yet.
+            if !contents(e.world, had[one.2].0).starts_with(had[one.2].1) || broken(e.world) is .Some(_) { return false }
+        }
+        had.all({ x => contents(e.world, x.0) == x.1 }) && (focus is .None || e.world.focused_window() == focus)
+    }) == ""
+}
+
+test "a monitor in the place of the last that went gives that one's windows back, and has its own" {
+    assert prove.flaw(verify.check(seed: 12, trials: 600) { mut t =>
+        let e = random_world(mut t, if t.pick(2) == 0 { .Replug } else { .Plain }, 60)
+        if e.world.outputs.len() < 2 { return true }
+        let (gone, area) = e.world.outputs()[t.pick(e.world.outputs.len())]
+        let (hers, focus) = (contents(e.world, gone), e.world.focused_window())
+        let had: Vec<(OutputId, str)> = []
+        for o in e.world.outputs { had.push((o.id, contents(e.world, o.id))) }
+        let .Some(record) = e.world.evict_output(gone) else { return false }
+        let .Some(stays) = record.removal.adopted_by else { return false }
+        let .Some(at) = had.find_index({ x => x.0 == stays }) else { return false }
+        let mine = had[at].1.clone()
+        let part = e.world.part_output(stays, record)
+        if hers == "" || mine == "" { return part is .None && contents(e.world, stays) == "$hers$mine" }
+        let .Some(own) = part else { return false }
+        let back = OutputId { n: 77_777 }
+        let _ = e.world.handle_event(.OutputAdded { id: back, area })
+        let _ = e.world.restore_output(back, own)
+        broken(e.world) is .None && contents(e.world, back) == mine && contents(e.world, stays) == hers && (focus is .None || shown(e.world, stays) != " |" && e.world.focused_window() == focus)
+    }) == ""
+}
+
 test "leaving fullscreen or maximized puts every window back where it was" {
     assert prove.flaw(verify.check(seed: 7, trials: 400) { mut t =>
         let e = random_world(mut t, .Plain, 60)

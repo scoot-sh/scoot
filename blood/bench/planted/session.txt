@@ -152,9 +152,9 @@ if s.world.guard.is_shut() && !(action is .Lock) { fail no(SHUT) }
 >>>>
 
 <<<< scoot/outputs.blood
-if count > 0 { w.gone.push(
+    if record.workspaces.is_empty() { return }
 ====
-if count > 9 { w.gone.push(
+    if record.workspaces.len() < 10 { return }
 >>>>
 
 <<<< scoot/capture.blood
@@ -244,9 +244,9 @@ false { return }
 >>>>
 
 <<<< scoot/outputs.blood
-w.gone.retain { g => g.name != old.name || g.panel != old.panel }
+w.gone.retain { g => g.name != name || g.panel != panel }
 ====
-w.gone.retain { g => g.name != old.name }
+w.gone.retain { g => g.name != name }
 >>>>
 
 <<<< scoot/drm.blood
