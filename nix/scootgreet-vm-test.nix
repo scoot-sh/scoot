@@ -273,7 +273,12 @@ let
 
   # What every part below shares.
   prelude = ''
+    import os
     from datetime import timedelta
+
+    # One thread for each reading of a picture: tesseract's threads spin, and
+    # three tests that read at once on four processors took 280 s for 20.
+    os.environ["OMP_THREAD_LIMIT"] = "1"
 
     # The login screen and its supervisor, never cage: cage's own command
     # line holds "scootgreet greet" too.

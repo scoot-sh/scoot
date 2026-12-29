@@ -41,8 +41,8 @@
 //      on, no frame between has focus on the body, and focus moved away
 //      during the fade-in closes it (powerConfirmKeys).
 //
-// Prints one JSON line per check and exits 1 when any fails (--report
-// also prints what the contrast check measured). The three run side by side.
+// Prints one JSON line per check and exits 1 when any fails (--report runs
+// all three before exiting; by default the first failing check stops it).
 
 "use strict"
 const fs = require("fs")
@@ -855,29 +855,31 @@ async function main() {
   const server = await serve(DIST)
   const url = `http://127.0.0.1:${server.address().port}/`
   const { launcher, executablePath } = chromium()
-  // Side by side, in a browser each: no draft or surface from one check in
-  // another, and each page has the focus of its own browser. Reduced motion:
-  // focus rings and fills land at once, so a screenshot never catches a
-  // transition halfway.
-  const check = async (run) => {
-    const browser = await launcher.launch({ executablePath })
-    try {
+  const browser = await launcher.launch({ executablePath })
+  let failed = false
+  try {
+    for (const run of [(page) => toolUi(page, url, manifest), (page) => axePass(page, url), (page) => keyboardPass(page, url)]) {
+      // A fresh context each: no draft or surface from one check in the next.
+      // Reduced motion: focus rings and fills land at once, so a screenshot
+      // never catches a transition halfway.
       const context = await browser.newContext({ viewport: { width: 1920, height: 1200 }, reducedMotion: "reduce" })
       const page = await context.newPage()
       const errors = []
       page.on("pageerror", (e) => errors.push(e.message))
       const r = await run(page)
+      await context.close()
       if (errors.length) Object.assign(r, { ok: false, pageErrors: errors })
       console.log(JSON.stringify(r))
-      return r.ok
-    } finally {
-      await browser.close()
+      if (!r.ok) {
+        failed = true
+        if (!REPORT) break
+      }
     }
+  } finally {
+    await browser.close()
+    server.close()
   }
-  const ends = await Promise.allSettled([(page) => toolUi(page, url, manifest), (page) => axePass(page, url), (page) => keyboardPass(page, url)].map(check))
-  server.close()
-  for (const end of ends) if (end.status === "rejected") console.error(end.reason?.stack ?? end.reason)
-  if (!ends.every((end) => end.status === "fulfilled" && end.value)) {
+  if (failed) {
     console.error("a11y-check: FAIL")
     process.exit(1)
   }

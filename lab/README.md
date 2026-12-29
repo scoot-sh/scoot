@@ -461,8 +461,7 @@ CHROME=$(nix build --inputs-from . nixpkgs#chromium --no-link --print-out-paths)
   node lab/scripts/a11y-check.cjs lab/dist
 ```
 
-The three run side by side; `--report` also prints what the contrast check
-measured.
+`--report` runs all three checks instead of stopping at the first failure.
 CI's `lab` job runs it.
 
 ### The auth field check

@@ -21089,8 +21089,8 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
       # opened before it starts, and not the hold: with the hold it
       # would be a writer itself, and wait out its timeout for an end
       # of file that never comes. So it ends as soon as the writer has,
-      # with every byte. The timeout is for a writer that stays; the
-      # reader's own status says nothing.
+      # with every byte. The timeout is for a writer that stays, and
+      # reaching it fails the check.
       exec 3<>"$XDG_RUNTIME_DIR/scoot-osd.fifo"
       exec 4<"$XDG_RUNTIME_DIR/scoot-osd.fifo"
       timeout 10 cat <&4 3>&- 4<&- > "$SCOOT_AUDIO_TEST_DIR/shown" &
@@ -21099,7 +21099,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
       "$@"
       status=$?
       exec 3>&-
-      wait "$reader" || true
+      wait "$reader" || { echo "the OSD's fifo was still open for writing" >&2; exit 1; }
       printf '%s:' "$status"
       cat "$SCOOT_AUDIO_TEST_DIR/shown"
       echo

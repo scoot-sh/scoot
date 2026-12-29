@@ -957,20 +957,22 @@ jobs:
         run: |
           plant() { # NAME WANTED MODULE
             nix build -L --no-link --impure --expr "
-              let f = builtins.getFlake \"git+file://$PWD\"; pkgs = f.inputs.nixpkgs.legacyPackages.x86_64-linux;
+              let f = builtins.getFlake \"git+file://$PWD?shallow=1\"; pkgs = f.inputs.nixpkgs.legacyPackages.x86_64-linux;
                   real = f.legacyPackages.x86_64-linux.scoot-alone.scootgreet;
               in f.legacyPackages.x86_64-linux.scootgreet-vm.parts.afterglow.extendNixOS { module = { lib, ... }: $3; }" >"$RUNNER_TEMP/$1" 2>&1
             status=$?
             grep -E "subtest:|AssertionError|Error:|error:" "$RUNNER_TEMP/$1" | tail -25
             if [ $status != 0 ] && grep -q "$2" "$RUNNER_TEMP/$1"; then echo "CAUGHT $1"; else echo "MISSED $1 (status $status)"; fi
           }
+          # shellcheck disable=SC2016
           plant name "a name on the screen" '{ programs.scootgreet.settings.user-list = lib.mkForce true; }' &
+          # shellcheck disable=SC2016
           plant dies "AssertionError\|failed" '{ programs.scootgreet.package = lib.mkForce (pkgs.writeShellScriptBin "scootgreet" "if [ \"$1\" = greet ]; then (sleep 16; kill -9 $$) & fi; exec -a \"$0\" ${real}/bin/scootgreet \"$@\"" // { meta.mainProgram = "scootgreet"; }); }' &
           wait
 
       - name: Alone is the package's, byte for byte
         if: ${{ !cancelled() }}
-        run: nix build -L --no-link --impure --expr '(builtins.getFlake "git+file://'"$PWD"'").packages.x86_64-linux.scoot-blood-all.tests.alone'
+        run: nix build -L --no-link --impure --expr '(builtins.getFlake "git+file://'"$PWD"'?shallow=1").packages.x86_64-linux.scoot-blood-all.tests.alone'
 
   # The design lab (lab/): a Vue app that recreates the desktop from a
   # look's tokens and validates looks with a port of scoot-look's rules.
@@ -1386,8 +1388,11 @@ jobs:
         run: |
           scoot=$(nix build --no-link --print-out-paths .#scoot)/bin/scoot
           bad=0
+          # Longer beside the machines, which take over two minutes and leave the
+          # storms fewer steps a second.
+          seconds=50; [ "$ARCH" != x86-64 ] || seconds=75
           for storm in number-storm request-storm; do
-            python3 "blood/bench/compositor/$storm.py" "$scoot" --seconds 45 --seed "${SEED}000" >"$RUNNER_TEMP/$storm" 2>&1 &
+            python3 "blood/bench/compositor/$storm.py" "$scoot" --seconds $seconds --seed "${SEED}000" >"$RUNNER_TEMP/$storm" 2>&1 &
             declare "${storm%-storm}=$!"
           done
           if [ "$ARCH" = x86-64 ]; then
