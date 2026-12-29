@@ -169,6 +169,7 @@ CASES = {
     "scripts/pre-push": set(),
     "scripts/scootbar-bench/bench.py": set(),
     ".github/workflows/blood-nightly.yml": set(),
+    ".github/workflows/blood-speed.yml": set(),
     ".claude/settings.json": set(),
     ".claude/agents/scoot-reviewer.md": set(),
 }

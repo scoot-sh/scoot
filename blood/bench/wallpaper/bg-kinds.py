@@ -3,16 +3,18 @@ wallpaper reads, set by the Rust scootbg and by Blood's, by turns, on a screen o
 
 Needs RUST and BLOOD, folders with a scootbg each, SCOOT, a compositor, and magick. With JPEGTRAN also JPEGs
 with marks between their blocks and in passes. REAL is a picture for the content "real"; without it that is
-left out. Pictures and screen are 1920x1080, or SIZE. ROOM is where files go.
+left out. Pictures and screen are 1920x1080, or SIZE; SCREEN is another size for the screen alone. ROOM is where files go.
 
 A line for each: the middle of the times in ms, Rust first, how many rounds Blood won, processor time and
 memory, and by how much the two screens differ at most (magick compare -metric PAE). With --log, what is
-in FILE is not played again, and --seconds stops in between; run it again to go on.
+in FILE is not played again, and --seconds stops in between; run it again to go on. ROWS=FILE keeps every
+round, a line for each kind: ms, processor time in ms and memory at most in MB, and of what that is made up,
+as seen every ms: own memory, pages of files, shared memory.
 
   png-COLORS-BITS-FILTER-p|l   g, rgb, pal, ga, rgba; filter 0 to 4, or 5 for the encoder's choice; l: interlaced
   jpeg-SAMPLES[-rst][-prog]    gray, 444, 422, 440, 420, 411, cmyk
   webp-lossy|lossless[-clear]  gif, gif-laced, gif-clear"""
-import argparse, os, shutil, subprocess, tempfile, time
+import argparse, json, os, shutil, subprocess, tempfile, time
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("kinds", nargs="*"), ap.add_argument("--rounds", type=int, default=3)
@@ -20,7 +22,7 @@ ap.add_argument("--seconds", type=float, default=1e9), ap.add_argument("--log")
 arg = ap.parse_args()
 WHO = (("rust", os.environ["RUST"]), ("blood", os.environ["BLOOD"]))
 SCOOT, JPEGTRAN, REAL = os.environ["SCOOT"], os.environ.get("JPEGTRAN"), os.environ.get("REAL")
-SIZE = os.environ.get("SIZE", "1920x1080")
+SIZE, ROWS = os.environ.get("SIZE", "1920x1080"), os.environ.get("ROWS")
 base = tempfile.mkdtemp(prefix="bg-kinds-", dir=os.environ.get("ROOM"))
 os.environ["MAGICK_TEMPORARY_PATH"] = base
 CONTENTS = ["noisy", "smooth"] + (["real"] if REAL else [])
@@ -85,6 +87,15 @@ def peak(pid):
         return 0
 
 
+def made_up(pid):
+    """What is resident now: own memory, pages of files, shared, in MB."""
+    try:
+        said = {l.split()[0]: int(l.split()[1]) / 1024 for l in open(f"/proc/{pid}/status") if l.startswith("Rss")}
+    except OSError:
+        said = {}
+    return [said.get(k, 0) for k in ("RssAnon:", "RssFile:", "RssShmem:")]
+
+
 def used(pid):
     a = open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()
     return sum(int(x) for x in a[11:15]) / os.sysconf("SC_CLK_TCK")
@@ -94,7 +105,7 @@ env, running, screens = {}, {}, []
 
 
 def start():
-    w, h = SIZE.split("x")
+    w, h = os.environ.get("SCREEN", SIZE).split("x")
     for who, where in WHO:
         r = f"{base}/{who}"
         os.makedirs(r, mode=0o700)
@@ -113,22 +124,23 @@ def start():
 
 
 def show(who, where, f):
-    pid, e, most = running[who].pid, env[who], 0
+    pid, e, most, parts = running[who].pid, env[who], 0, [0, 0, 0]
     subprocess.run([where + "/scootbg", "set", "--color", "#102030"], env=e, capture_output=True)
     time.sleep(0.04)
     open(f"/proc/{pid}/clear_refs", "w").write("5")
     c, t = used(pid), time.perf_counter()
     a = subprocess.Popen([where + "/scootbg", "set", f], env=e, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     while a.poll() is None:
-        # Blood's draws in a program of its own.
-        if who == "blood":
-            for k in open(f"/proc/{pid}/task/{pid}/children").read().split():
-                most = max(most, peak(k))
+        # Blood's draws in a program of its own. Both are asked, as Blood may stand on either side.
+        for k in open(f"/proc/{pid}/task/{pid}/children").read().split():
+            most = max(most, peak(k))
+            parts = max(parts, made_up(k), key=sum) if ROWS else parts
+        parts = max(parts, made_up(pid), key=sum) if ROWS else parts
         time.sleep(0.001)
     t = time.perf_counter() - t
     said = a.stderr.read().strip().replace("\n", " ")
     time.sleep(0.04)
-    return t * 1000, (used(pid) - c) * 1000, max(most, peak(pid)), a.returncode, said
+    return t * 1000, (used(pid) - c) * 1000, max(most, peak(pid)), a.returncode, said, parts
 
 
 try:
@@ -156,6 +168,8 @@ try:
         told = "%s %.2fMB time %.1f %.1f won %d/%d cpu %.0f %.0f mem %.0f %.0f exit %d %d differs %s %s" % (line, os.path.getsize(f) / 1e6, middle(r, 0), middle(b, 0), sum(x[0] < y[0] for x, y in zip(b, r)), arg.rounds,
             sum(x[1] for x in r) / arg.rounds, sum(x[1] for x in b) / arg.rounds, middle(r, 2), middle(b, 2), r[-1][3], b[-1][3], q, (r[-1][4] + b[-1][4])[:160])
         print(told, flush=True)
+        if ROWS:
+            open(ROWS, "a").write(json.dumps({"kind": line, **{who: [[*x[:3], *x[5]] for x in got[who]] for who in got}}) + "\n")
         if arg.log:
             open(arg.log, "a").write(told + "\n")
 finally:

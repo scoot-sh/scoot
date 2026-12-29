@@ -135,8 +135,9 @@ pub fn World.add_output(mut w: World, name: str, width: i64, height: i64, scale:
 }
 
 /// Gives output `id` what it had: the same screen by the same name. Where one of the two did
-/// not say which it is, the name alone counts.
-priv fn World.restore(mut w: World, id: u64) {
+/// not say which it is, the name alone counts. `was` is the screen it was until now, if another:
+/// where that one had taken in what this one gets, its own windows wait for it.
+priv fn World.restore(mut w: World, id: u64, was: Option<(str, Vec<u8>)> = .None) {
     let .Some(o) = w.output_at(id) else { return }
     let i = w.gone.find_index({ g => g.name == w.outputs[o].name && g.panel == w.outputs[o].panel })
     if i is .None {
@@ -149,12 +150,28 @@ priv fn World.restore(mut w: World, id: u64) {
     let from = back.record.removal
     let count = back.record.workspaces.len()
     let origin = w.origin_name(from.origin)
-    let before = w.active_on(from.adopted_by)
+    let (holder, start): (Option<scoot_core.OutputId>, u64) = if w.layout.holder(back.record) is .Some(x) { (.Some(x.0), x.1) } else { (.None, 0) }
+    if was is .Some(x) && holder == .Some(core_id(id)) && w.layout.part_output(core_id(id), back.record) is .Some(record) { w.keep_gone(x.0, x.1, move record) }
+    let before = w.active_on(holder)
     let moved = w.layout.restore_output(core_id(id), back.record)
-    let after = w.active_on(from.adopted_by)
+    let after = w.active_on(holder)
     w.forget_origins()
-    w.tidings.push(.OutputRestored(ipc.OutputRestored { output: id, name: back.name, adopter: if from.adopted_by is .Some(a) { .Some(a.n) } else { .None }, adopted_start: from.adopted_at, adopted_count: count, adopter_prev_active: before, adopter_active: after, origin, moved }))
+    w.tidings.push(.OutputRestored(ipc.OutputRestored { output: id, name: back.name, adopter: if holder is .Some(a) { .Some(a.n) } else { .None }, adopted_start: start, adopted_count: count, adopter_prev_active: before, adopter_active: after, origin, moved }))
 }
+
+/// Remembers what a screen had until it is back.
+priv fn World.keep_gone(mut w: World, name: str, panel: [u8], move record: scoot_core.EvictedOutput) {
+    if record.workspaces.is_empty() { return }
+    if record.removal.origin is .Some(tag) { w.origins.push((tag, name.clone())) }
+    while w.gone.find_index({ g => g.name == name && g.panel == panel }) is .Some(i) { w.give_up(i) }
+    if w.gone.len() == MAX_GONE { w.give_up(0) }
+    w.gone.push(Gone { name: name.clone(), panel: panel.to_vec(), record: move record })
+    // A dock may have another name each time, and never be back under the old one.
+    w.forget_origins()
+}
+
+/// Waits no longer for the screen `i` of those that went.
+priv fn World.give_up(mut w: World, i: u64) { if w.gone.try_remove(i) is .Some(g) { w.layout.forget_output(g.record) } }
 
 priv fn World.active_on(w: World, id: Option<scoot_core.OutputId>) -> Option<u64> {
     let .Some(output) = id else { return .None }
@@ -168,12 +185,8 @@ pub fn World.origin_name(w: World, origin: Option<u64>) -> Option<str> {
     .None
 }
 
-/// Forgets the names no workspace carries any more.
-priv fn World.forget_origins(mut w: World) {
-    let used: Vec<u64> = []
-    for o in w.outputs { for x in w.layout.workspace_origins(core_id(o.id)) ?? [] { if x is .Some(tag) { used.push(tag) } } }
-    w.origins.retain { x => used.contains(x.0) }
-}
+/// Forgets the names no workspace carries any more, nor will once an older one is home.
+priv fn World.forget_origins(mut w: World) { w.origins.retain { x => w.layout.has_origin(x.0) } }
 
 /// Whether `panel` is another screen than the one whose windows output `id` was given.
 pub fn World.mistook(w: World, id: u64, panel: [u8]) -> bool {
@@ -187,11 +200,13 @@ pub fn World.recognize(mut w: World, id: u64, name: str, panel: [u8]) {
     let .Some(o) = w.output_at(id) else { return }
     if w.outputs[o].name == name && w.outputs[o].panel == panel { return }
     let renamed = w.outputs[o].name != name
+    let panel_was = if w.outputs[o].panel.is_empty() { w.outputs[o].guess.clone() } else { w.outputs[o].panel.clone() }
+    let was: Option<(str, Vec<u8>)> = if renamed || !panel_was.is_empty() && !panel.is_empty() && panel_was != panel { .Some((w.outputs[o].name.clone(), panel_was)) } else { .None }
     w.outputs[o].name = name.clone()
     w.outputs[o].panel = panel.to_vec()
     w.outputs[o].guess = []
     if renamed { w.relisted = true; w.tidings.push(.OutputChanged(shape_of(w.outputs[o]))) }
-    w.restore(id)
+    w.restore(id, was)
     w.moved = true
     w.relayout = true
     w.changed = true
@@ -233,17 +248,12 @@ pub fn World.remove_output(mut w: World, id: u64, going: Vec<u64> = []) -> bool 
     if record is .Some(r) {
         let from = r.removal
         let count = r.workspaces.len()
-        if count > 0 {
-            if from.origin is .Some(tag) { w.origins.push((tag, old.name.clone())) }
-            w.gone.retain { g => g.name != old.name || g.panel != old.panel }
-            if w.gone.len() == MAX_GONE { let _ = w.gone.try_remove(0) }
-        }
+        w.keep_gone(old.name, old.panel, r)
         if from.adopted_by is .Some(a) {
             let before: Option<u64> = .None
             for x in had { if x.0 == a.n { before = .Some(x.1) } }
             w.tidings.push(.OutputRemoved(ipc.OutputRemoved { output: id, name: old.name.clone(), adopter: .Some(a.n), adopted_start: from.adopted_at, adopted_count: count, adopter_prev_active: before, adopter_active: w.active_on(.Some(a)), origin: w.origin_name(from.origin) }))
         }
-        if count > 0 { w.gone.push(Gone { name: old.name.clone(), panel: old.panel.clone(), record: r }) }
     }
     w.pack(0, false)
     w.hold_pointer()

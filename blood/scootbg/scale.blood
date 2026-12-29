@@ -15,7 +15,8 @@ pub struct Taps {
 
 /// Lays the parts out for `spread`: two bytes each, eight at a time.
 priv fn Taps.by_eights(mut t: Taps) {
-    t.long = (t.room + 7) / 8 * 16
+    t.long = long_of(t.room)
+    t.near = Vec.with_capacity(t.first.len() * t.long + 16)
     for x in 0..t.first.len() {
         for k in 0..t.long / 2 {
             // Only a lone tap is a whole, and one less of 32768 is never seen after rounding.
@@ -49,9 +50,32 @@ priv fn Filter.at(f: Filter, x: f32) -> f32 {
     }
 }
 
+/// How many old pixels one of `to` new ones is made of at most, of `from`.
+priv fn Filter.span(f: Filter, from: u32, to: u32) -> u64 {
+    let reach: f32 = match f {
+        .Lanczos3 => 3.0
+        .CatmullRom => 2.0
+        .Bilinear => 1.0
+        .Nearest => return 1
+    }
+    std.f32.round(reach * 2.0 * std.num.max(from.to_f32() / to.to_f32(), 1.0)).to_u64()
+}
+
+/// How many bytes the parts of so many pixels take for `spread`, for one new pixel.
+priv fn long_of(span: u64) -> u64 { (span + 7) / 8 * 16 }
+
+/// How many bytes the taps for one side take at most, and what it takes to make them. `across` they are
+/// laid out twice.
+priv fn taps_room(f: Filter, from: u32, to: u32, across: bool) -> u64 {
+    if from == to { return 0 }
+    let span = f.span(from, to)
+    to.to_u64() * (8 + span * 4 + (if across { long_of(span) } else { 0 })) + std.num.min(span, from.to_u64()) * 12 + 16
+}
+
 /// The taps to make `to` pixels of `from`.
 priv fn Taps.new(f: Filter, from: u32, to: u32) -> Taps {
-    let t = Taps { first: [], count: [], parts: [], room: 1 }
+    let (n, span) = (to.to_u64(), f.span(from, to))
+    let t = Taps { first: Vec.with_capacity(n), count: Vec.with_capacity(n), parts: Vec.with_capacity(n * span), room: span }
     if f == .Nearest {
         let step = (from.to_u64() << 32) / to.to_u64()
         for i in 0..to.to_u64() {
@@ -61,26 +85,19 @@ priv fn Taps.new(f: Filter, from: u32, to: u32) -> Taps {
         }
         return t
     }
-    let reach: f32 = match f {
-        .Lanczos3 => 3.0
-        .CatmullRom => 2.0
-        _ => 1.0
-    }
     let (inn, scale): (f32, f32) = (from.to_f32(), from.to_f32() / to.to_f32())
     let stretch: f32 = if scale > 1.0 { scale } else { 1.0 }
-    let room = std.f32.round(reach * 2.0 * stretch).to_u32()
-    let half: f32 = room.to_f32() / 2.0
+    let half: f32 = span.to_f32() / 2.0
     let shrink: f32 = 1.0 / stretch
-    t.room = room.to_u64()
-    let weights: Vec<f32> = []
-    let whole: Vec<i64> = []
+    let weights = Vec.with_capacity<f32>(std.num.min(span, from.to_u64()))
+    let whole = Vec.with_capacity<i64>(std.num.min(span, from.to_u64()))
     for i in 0..to {
         let middle: f32 = (i.to_f32() + 0.5) * scale
         if middle > inn { middle = inn }
         let low = std.f32.floor(middle - half)
         let start = if low > 0.0 { low.to_u32() } else { 0 }
         let high = std.f32.ceil(middle + half)
-        let end = std.num.min(if high < inn { high.to_u32() } else { from }, start + room)
+        let end = std.num.min(if high < inn { high.to_u32() } else { from }, start + span.to_u32())
         let center: f32 = middle - 0.5
         weights.clear()
         let sum: f32 = 0.0
@@ -144,6 +161,9 @@ pub struct Scaler {
     /// One row, scaled down but not yet across.
     priv middle: Vec<u8>
 }
+
+/// How many bytes one takes at most.
+pub fn Scaler.room(f: Filter, from: Area, to: Size) -> u64 { taps_room(f, from.h, to.h, false) + taps_room(f, from.w, to.w, true) + from.w.to_u64() * 4 + 16 }
 
 pub fn Scaler.new(f: Filter, from: Area, to: Size) -> Scaler {
     let down: Option<Taps> = if from.h == to.h { .None } else { .Some(Taps.new(f, from.h, to.h)) }

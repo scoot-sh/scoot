@@ -455,6 +455,24 @@ priv fn safe(name: str) -> str { if name == "region" || name == "layer" || name 
     if size is .None && (k.w % 256 != 0 && k.h % 256 != 0) {
 >>>>
 
+<<<< scoot/surface.blood  # a viewport is blamed for the source of the one before it
+    if id == 0 || k.by != w.clients[c].surfaces[s].viewports || b == NONE { return true }
+====
+    if id == 0 || b == NONE { return true }
+>>>>
+
+<<<< scoot/surface.blood  # one viewport after another is taken for the same
+.viewports.saturating_add(1)
+====
+.viewports
+>>>>
+
+<<<< scoot/surface.blood  # nobody is blamed for a source outside the buffer
+, by: w.clients[c].surfaces[s].viewports }))
+====
+, by: 0 }))
+>>>>
+
 <<<< scoot/surface.blood  # World.viewport_request
             if x == -256 && y == -256 && width == -256 && height == -256 { set_crop(mut w.clients[c].surfaces[s].pending, .None); return }
 ====

@@ -323,6 +323,8 @@ jobs:
                 # What Blood's programs are held to at night: actionlint reads
                 # it in repo-rules, and nothing here does.
                 .github/workflows/blood-nightly.yml) ;;
+                # Rust against Blood on GitHub's machines, by hand: the same.
+                .github/workflows/blood-speed.yml) ;;
                 # The programs, on a pull request: their own job, and the lab's
                 # for the files its tests read. After `*.md`: their documents
                 # run nothing. First what only their packages can prove; the

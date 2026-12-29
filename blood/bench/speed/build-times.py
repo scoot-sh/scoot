@@ -46,6 +46,8 @@ def rest():
     try:
         while True: os.waitpid(-1, 0)
     except ChildProcessError: pass
+# The rows are those of a desk. A runner sets CI, and by that blood-build builds every program anew, whatever was edited.
+os.environ.pop("CI", None)
 rust_env = dict(os.environ, CARGO_TARGET_DIR=TARGET, CARGO_NET_OFFLINE="true", RUSTC_WRAPPER="", CARGO_PROFILE_DEV_DEBUG="line-tables-only", CARGO_INCREMENTAL="0")
 # Blood keeps things in its store and, for the whole machine, in a cache. Both are in a folder of
 # ours that is empty at first but for the packages, which were downloaded; nobody else's is touched.

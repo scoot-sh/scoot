@@ -16,6 +16,9 @@ priv const LITTLE: u64 = 64 << 20
 /// What all the pieces of it are rounded up to together, and what is found on the way.
 priv const AROUND: u64 = 2 << 20
 
+/// What it takes at most to read what a file says of its picture, before that is asked for.
+const HEAD: u64 = 1 << 18
+
 /// Fails if `bytes`, which are `what`, cannot be had now. Nothing is touched or
 /// kept.
 pub fn find_room(bytes: u64, what: str) needs { std.os.Libc, scootkit.sys.Sys } fails { Undrawn } {

@@ -47,9 +47,12 @@ priv const FEW: u64 = 1 << 26
 
 /// How many bytes it takes at most to read one, by what it says before its codes. That is read twice
 /// then; of a large one it would take too much, and it counts as if it had all codes there can be.
-fn Exact.room(d: [u8], at: u64, w: u32, h: u32) -> u64 fails { scootbg.rows.Broken } {
+/// With `least` it does not count the codes and reads nothing: to read what comes before them takes
+/// less than this.
+fn Exact.room(d: [u8], at: u64, w: u32, h: u32, least: bool) -> u64 fails { scootbg.rows.Broken } {
     let (b, wide, high) = (Low { at }, w.to_u64(), h.to_u64())
     let pixels = wide * high
+    if least { return room_of(pixels, 0) }
     if pixels > FEW { return room_of(pixels, MOST_ENTRIES) }
     let _ = changes(d, mut b, mut wide, high)?
     let told = Sets.read(d, mut b, wide, high, true)?

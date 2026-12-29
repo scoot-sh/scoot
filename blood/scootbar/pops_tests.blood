@@ -309,3 +309,104 @@ test "a popup on its way ends when its motion does, and one that stays at its ti
         s.close()
     }
 }
+
+/// The menu is given `size` in place of what it asked for.
+priv fn Stage.cut(mut s: Stage, mut p: Pops, rows: u64, size: (i64, i64)) needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+    let sheet = scootbar.sheet.Sheet {}
+    for i in 0..rows { sheet.press(.Drill, .Some(i.to_i64()), false, .Plain) }
+    p.open(mut s.link, s.order, move sheet, mut s.text, .Some(5))
+    s.settle(mut p)?
+    let (popup, role) = (s.c.faces[0].popup, s.c.faces[0].role)
+    let _ = s.say(mut p, popup, 0, [0, 0, size.0.to_u32(), size.1.to_u32()])?
+    let _ = s.say(mut p, role, 0, [1])?
+    let _ = p.draw(mut s.link, mut s.text, mut s.tile, 1)?
+    s.settle(mut p)?
+}
+
+test "only a menu may be cut" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let s = stage(LOOK)?
+        let p = Pops.new(500)
+        for (kind, cuts) in [(Kind.Menu, true), (Kind.Tip, false), (Kind.Toast, false)] {
+            s.order.kind = kind
+            p.open(mut s.link, s.order, scootbar.sheet.Sheet {}, mut s.text, .None)
+            s.settle(mut p)?
+            assert s.c.wrong == "" && s.c.faces.len() == 1 && s.c.faces[0].cuts == cuts
+            p.close(mut s.link, kind)
+            s.settle(mut p)?
+        }
+        s.close()
+    }
+}
+
+test "a menu cut to any height is on its surface, beside the bar, and every row can be scrolled to" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        for look in [LOOK, "afterglow", "[bar]\nradius = 0\npopup-radius = 0\nopacity = 1"] {
+            let s = stage(look)?
+            for (rows, bottom) in [(1u64, false), (1, true), (3, false), (16, false), (16, true)] {
+                let sheet = scootbar.sheet.Sheet {}
+                for i in 0..rows { sheet.press(.Drill, .Some(i.to_i64()), false, .Plain) }
+                let o = s.order
+                o.bottom = bottom
+                let plan = o.plan(sheet, mut s.text)
+                let (asks, room, one) = (o.asks(plan), o.room(), 2 * plan.edge() + plan.tall)
+                let full = o.canvas(plan, asks)
+                let near = if bottom { room.bottom } else { room.top }
+                assert full.plan.height >= plan.whole() && full.plan.slack() == 0
+                for h in 1..asks.1 + 1 {
+                    let c = o.canvas(plan, (asks.0, h))
+                    let p = c.plan
+                    // As much of it as the surface has beside the bar, and there.
+                    let left = c.height - near
+                    if left >= 1 { assert c.y >= 0 && c.y + p.height <= c.height && (if bottom { c.height - c.y - p.height } else { c.y }) == near }
+                    assert p.height >= std.num.min(std.num.max(left, 1), one)
+                    // Whole while it fits, though its shadow does not.
+                    if left >= p.whole() { assert p.slack() == 0 }
+                    assert p.slack() == std.num.max(p.whole() - p.height, 0)
+                    let hand = scootbar.sheet_hand.Hand {}
+                    for i in 0..rows {
+                        hand.step(sheet, p, .Down)
+                        assert hand.on == .Some(i)
+                        let strip = c.strip(i, c.y, hand.scroll)
+                        if left >= one { assert strip.hi - strip.lo == p.tall && strip.lo >= c.y && strip.hi <= c.y + p.height }
+                    }
+                }
+            }
+            s.close()
+        }
+    }
+}
+
+test "a cut menu stays where it was scrolled to while it asks for no other size, and another menu begins at its top" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let s = stage(LOOK)?
+        let p = Pops.new(500)
+        s.cut(mut p, 16, (300, 200))?
+        let num = p.all[0].num
+        assert p.all[0].canvas.plan.slack() > 0 && s.c.wrong == ""
+        let hand = p.all[0].hand
+        hand.roll(p.all[0].sheet, p.all[0].canvas.plan, 3, 20, 20)
+        p.all[0].handle(hand)
+        let by = hand.scroll
+        assert by == 3 * p.all[0].canvas.plan.tall
+        // The words of a row change, and then the colors.
+        for i in 0..16i64 { p.spare.press(.Drill, .Some(i), false, if i == 2 { .Chosen } else { .Plain }) }
+        assert p.refill(0, mut s.text) && p.all[0].hand.scroll == by && p.all[0].num == num
+        p.spare.clear()
+        for i in 0..16i64 { p.spare.press(.Drill, .Some(i), false, .Plain) }
+        assert p.redress(mut s.link, 0, p.all[0].order, mut s.text) && p.all[0].hand.scroll == by
+        // The way into a submenu as long as this.
+        p.spare.clear()
+        p.spare.depth = 1
+        for i in 0..16i64 { p.spare.press(.Select, .Some(i), true, .Plain) }
+        assert p.refill(0, mut s.text) && p.all[0].hand == scootbar.sheet_hand.Hand {}
+        // One row more or less is another size.
+        p.spare.clear()
+        for i in 0..15i64 { p.spare.press(.Select, .Some(i), true, .Plain) }
+        assert !p.refill(0, mut s.text)
+        p.close_all(mut s.link)
+        s.settle(mut p)?
+        assert s.c.wrong == ""
+        s.close()
+    }
+}

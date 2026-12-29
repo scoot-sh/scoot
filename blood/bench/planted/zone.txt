@@ -329,3 +329,9 @@ b.home[0].look(true)
     if got is .None { warn("somebody else holds the time zone: going by UTC for now") }
 ====
 >>>>
+
+<<<< scootbg/hours.blood  # a clock that is set while the timer is armed is not read again
+        if after >= now && after < shown.1 { break }
+====
+        break
+>>>>

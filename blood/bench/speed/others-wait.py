@@ -6,8 +6,8 @@ An answer goes out between two frames, so a question waits for the frame that is
 asks again 5 ms after each answer and so keeps step with the frames: in one run nearly all of its
 questions wait, in the next nearly none, and its median jumps between 1 ms and a whole frame. Here
 the questions come at moments by chance. Told are, over all rounds, the mean, the median, the 95th
-percentile and the share over 5 ms, and in how many rounds the mean was less than the first's."""
-import math, os, random, statistics, sys, time
+percentile and the share over 5 ms, and in how many rounds the mean was less than the first's. ROWS=FILE keeps the mean of every round."""
+import json, math, os, random, statistics, sys, time
 if len(sys.argv) < 3 or not sys.argv[1].isdigit(): sys.exit(__doc__)
 ROUNDS = int(sys.argv[1]); WHO = {a.split("=", 1)[0]: os.path.realpath(a.split("=", 1)[1]) for a in sys.argv[2:]}
 for path in WHO.values():
@@ -39,6 +39,7 @@ for r in range(ROUNDS):
             if faults or not took: sys.exit(f"{k}, {s}: {faults or 'nobody asked'}")
             rows[s, k].append(list(took))
 first = next(iter(WHO))
+if os.environ.get("ROWS"): json.dump({s: {k: [statistics.mean(x) for x in rows[s, k]] for k in WHO} for s in SCENES}, open(os.environ["ROWS"], "w"))
 for s in SCENES:
     print(s)
     for k in WHO:
