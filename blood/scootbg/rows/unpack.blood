@@ -1,6 +1,8 @@
 /// Unpacks the data of a PNG as it is wanted: only what later data may refer to is held.
 namespace scootbg.rows
 
+/// How much of a part its sum is taken of before that is read.
+priv const SUMMED: u64 = 65536
 /// How far back data may refer.
 priv const REACH: u64 = 32768
 /// The longest piece that is repeated, and what is written past its end.
@@ -41,9 +43,13 @@ priv struct Looked {
 }
 
 pub struct Unpack {
-    /// Where in the file its next byte is, and where the part of the file with it ends.
+    /// Where in the file its next byte is, and up to where they are there: the part of the file with it
+    /// ends there, or its sum was not taken any further.
     priv at: u64
-    priv end: u64
+    end: u64
+    priv sum: u32 = 0
+    /// Where the next part begins.
+    priv next: u64
     priv bits: u64 = 0
     /// How many of them there are; less than none when the data ended too early.
     priv have: i64 = 0
@@ -68,9 +74,8 @@ pub struct Unpack {
 
 priv fn Looked.new() -> Looked { Looked { lit: Vec.filled(LITS * 2, NONE), far: Vec.filled(FARS * 4, NONE), steps: Vec.filled(LITS, 0u64) } }
 
-/// Of the data that begins in the part of the file from `at` to `end`, for a reader that
-/// takes `most` bytes at once.
-pub fn Unpack.new(at: u64, end: u64, most: u64) -> Unpack { Unpack { at, end, codes: Looked.new(), other: Looked { lit: [], far: [], steps: [] }, made: AWAY, taken: AWAY, out: std.Vec.zeroed_u8(REACH + (most + 65536) * 2 + PAST) } }
+/// Of the data that begins with the part at `at`, for a reader that takes `most` bytes at once.
+pub fn Unpack.new(at: u64, most: u64) -> Unpack { Unpack { at, end: at, next: at, codes: Looked.new(), other: Looked { lit: [], far: [], steps: [] }, made: AWAY, taken: AWAY, out: std.Vec.zeroed_u8(REACH + (most + 65536) * 2 + PAST) } }
 
 /// How many bytes that takes, with all that is looked up.
 fn unpack_room(most: u64) -> u64 { REACH + (most + 65536) * 2 + PAST + (1 << 18) }
@@ -100,14 +105,19 @@ pub fn Unpack.has(mut u: Unpack, d: [u8], n: u64) -> bool fails { Broken } {
     u.made - u.taken >= n
 }
 
-/// Where the first part of the file is that is not the picture's data, or not wanted.
-fn Unpack.after(u: Unpack) -> u64 { u.end + 4 }
-
-/// Goes on to the next part of the file, which is the picture's data too or there is no more.
-priv fn Unpack.part(mut u: Unpack, d: [u8]) -> bool fails { Broken } {
-    let .Some(p) = data_part(d, u.end + 4)? else { return false }
-    u.at = p.at
-    u.end = p.at + p.len
+/// Goes on in this part of the file, or to the next, which is the picture's data too or there is no more.
+fn Unpack.part(mut u: Unpack, d: [u8]) -> bool fails { Broken } {
+    if u.end + 4 >= u.next {
+        let .Some(p) = data_part(d, u.next)? else { return false }
+        u.at = p.at
+        u.end = p.at
+        u.next = p.next()
+        u.sum = std.hash.crc32_from(0, d[p.at - 4..p.at])
+    }
+    let to = std.num.min(u.end + SUMMED, u.next - 4)
+    u.sum = std.hash.crc32_from(u.sum, d[u.end..to])
+    u.end = to
+    if to + 4 == u.next && scootbg.BIG.long(d, to) != .Some(u.sum.to_u64()) { fail Broken {} }
     true
 }
 

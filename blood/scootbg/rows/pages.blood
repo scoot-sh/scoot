@@ -1,0 +1,32 @@
+/// The pages of a picture's file. Those that were read count as memory of this program until they are
+/// given back. That takes some microseconds, and one that is wanted again comes from the memory in which
+/// the kernel keeps files, or from the disk if it is short of that.
+namespace scootbg.rows
+
+/// How far reading goes on before they are given back.
+const STRETCH: u64 = 1 << 20
+priv const DONTNEED: i32 = 4
+
+@derive(Copy)
+pub struct Pages {
+    /// Where the file lies in memory. Bytes that are of no file are never given back: they would be lost.
+    from: u64 = 0
+    long: u64 = 0
+    /// How far reading had come when that was last done.
+    at: u64 = 0
+}
+
+pub fn Pages.of(file: std.ReadMap) -> Pages needs { scootkit.sys.Sys } {
+    let d = file.view_of()
+    Pages { from: scootkit.sys.address_of(d), long: d.len() }
+}
+
+/// Reading has come to `at`, of bytes that are counted from anywhere. Some kinds of picture are read in
+/// several places at once, so all pages go: the few of them that are in use come back.
+@inline
+@overflow(wrap)
+fn Pages.read_to(mut p: Pages, at: u64) needs { scootkit.sys.Sys } {
+    if at - p.at < STRETCH || p.long == 0 { return }
+    p.at = at
+    let _ = scootkit.sys.Sys.madvise(p.from, std.ffi.CSize.from_u64(p.long), DONTNEED)
+}

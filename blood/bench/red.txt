@@ -49,6 +49,7 @@ verdict launch/launch-icons.py: SCOOT=$HOST/scoot python3 launch/launch-icons.py
 # [the wallpaper]
 verdict wallpaper/bg-cli.pl: perl wallpaper/bg-cli.pl $OLD/scootbg $IT/scootbg 100
 verdict wallpaper/bg-copies.sh: SCOOT=$HOST/scoot bash wallpaper/bg-copies.sh $OLD/scootbg $IT/scootbg
+verdict wallpaper/bg-cut.py: python3 wallpaper/bg-cut.py $PROGRAMS/scoot $IT/scootbg
 verdict wallpaper/bg-daemon.sh: bash wallpaper/bg-daemon.sh $HOST/scoot $OLD/scootbg $IT/scootbg wallpaper/bg-basic.steps
 verdict wallpaper/bg-pictures.sh: bash wallpaper/bg-pictures.sh $OLD/scootbg $IT/scootbg 2
 verdict wallpaper/bg-room.py: python3 wallpaper/bg-room.py $PROGRAMS/scoot $IT/scootbg

@@ -11,7 +11,7 @@ pub fn type_of(st: std.sys.CStat) -> u16 { std.sys.stat_mode(st) & 0xf000 }
 pub fn trouble(code: i32) -> str { "${std.os.Errno { code }.message()} (os error ${code})" }
 
 /// A picture file, mapped: it is read once from front to back, so a copy of
-/// it would only take room.
+/// it would only take room. So would what was read of it: see `rows.Pages`.
 pub fn map_picture(path: [u8]) -> std.ReadMap needs { std.os.Libc } fails { Undrawn } {
     let st = try { std.os.stat_bytes(path)? } catch {
         std.os.Errno { code } if code == 2 || code == 20 => fail Undrawn { why: .NotFound }
@@ -45,17 +45,17 @@ pub fn check_picture(path: [u8], max: Option<u32>) -> Checked needs { std.os.Lib
     }
     defer unmap(move map)
     let .Some(format) = format_of(map.view_of()) else { fail refuse("not an image scootbg reads (PNG, JPEG, GIF or WebP): ${shown}") }
-    let (size, sample) = try { read_through(map.view_of(), max)? } catch { Undrawn { why } => fail refuse("${shown}: ${why.says()}") }
+    let (size, sample) = try { read_through(map.view_of(), rows.Pages.of(map), max)? } catch { Undrawn { why } => fail refuse("${shown}: ${why.says()}") }
     Checked { format, bytes, size, sample }
 }
 
 /// Reads a whole picture in the room of some rows. Its size, and a sample of it if one is asked for.
-priv fn read_through(data: [u8], max: Option<u32>) -> (Size, Vec<u8>) needs { std.os.Libc, scootkit.sys.Sys } fails { Undrawn } {
+priv fn read_through(data: [u8], pages: rows.Pages, max: Option<u32>) -> (Size, Vec<u8>) needs { std.os.Libc, scootkit.sys.Sys } fails { Undrawn } {
     find_room(HEAD, " to read it")?
     let h = label_of(data)?
     let more: u64 = if max is .Some(m) { sample_room(h.lie.turned(h.size), m) } else { 0 }
     find_rows(data, h, 1, more)?
-    let from = open_picture(data, h, BLACK, 1)?
+    let from = open_picture(data, h, BLACK, 1, pages)?
     try {
         let small: Vec<u8> = if max is .Some(m) { sample(mut from, data, h.size, h.lie, m)? } else { [] }
         from.finish(data)?

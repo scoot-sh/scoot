@@ -218,7 +218,7 @@ test "what a picture's head and its scaling take is asked for before they are re
             assert asked == first
         }
         let had = held_to(4096)?
-        let said = try { let _ = read_through(squares_of(9, 7), .None)?; "" } catch { Undrawn { why } => why.says() }
+        let said = try { let _ = read_through(squares_of(9, 7), rows.Pages {}, .None)?; "" } catch { Undrawn { why } => why.says() }
         let _ = scootkit.sys.Sys.setrlimit(9, had)?
         assert said == "out of memory: cannot allocate ${HEAD} bytes to read it"
     }? }

@@ -25,8 +25,11 @@ fn riff(parts: [u8]) -> Vec<u8> {
 /// Packs bits by how likely they are.
 struct Packer { out: Vec<u8> = [], low: u64 = 0, range: u64 = 255, more: u32 = 24 }
 
-fn Packer.bit(mut p: Packer, is_set: bool) {
-    let split = 1 + ((p.range - 1) * 128 >> 8)
+fn Packer.bit(mut p: Packer, is_set: bool) { p.rare(is_set, 128) }
+
+/// One that is not set in `not` of 256.
+fn Packer.rare(mut p: Packer, is_set: bool, not: u64) {
+    let split = 1 + ((p.range - 1) * not >> 8)
     if is_set {
         p.low += split
         p.range -= split
@@ -128,7 +131,7 @@ test "no part of a made frame begins as none can" {
     }) == ""
 }
 
-test "a lossy WebP whose parts each begin with a byte of 255 is drawn, and each time the same" {
+test "a lossy WebP whose parts each begin with a byte of 255 is drawn, and each time the same" { provide { scootkit.sys.Sys } {
     // The readers do not agree on what such a part holds, so this holds ours only against itself.
     assert prove.flaw(verify.check(seed: 37, trials: 60) { mut t =>
         let (w, h) = (t.pick(70) + 1, t.pick(120) + 1)
@@ -145,9 +148,9 @@ test "a lossy WebP whose parts each begin with a byte of 255 is drawn, and each 
         }
         true
     }) == ""
-}
+} }
 
-test "a lossy WebP is read as the library reads it" {
+test "a lossy WebP is read as the library reads it" { provide { scootkit.sys.Sys } {
     let shown: u64 = 0
     assert prove.flaw(verify.check(seed: 31, trials: 300) { mut t =>
         let (w, h) = (t.pick(70) + 1, t.pick(70) + 1)
@@ -165,7 +168,7 @@ test "a lossy WebP is read as the library reads it" {
         }
     }) == ""
     assert shown > 280
-}
+} }
 
 /// What a file says of its canvas.
 fn canvas(w: u64, h: u64, clear: bool, film: bool) -> Vec<u8> {
@@ -183,7 +186,7 @@ fn any_opaque(mut t: std.Tape, w: u64, h: u64) -> Vec<u8> {
     chunk(b"ALPH", data)
 }
 
-test "a see-through lossy WebP, and the first picture of a film, are read as the library reads them" {
+test "a see-through lossy WebP, and the first picture of a film, are read as the library reads them" { provide { scootkit.sys.Sys } {
     let shown: u64 = 0
     assert prove.flaw(verify.check(seed: 32, trials: 300) { mut t =>
         let (w, h, clear, film) = (t.pick(50) + 1, t.pick(50) + 1, t.pick(3) != 0, t.pick(2) == 0)
@@ -209,9 +212,9 @@ test "a see-through lossy WebP, and the first picture of a film, are read as the
         ours.px == theirs
     }) == ""
     assert shown > 280
-}
+} }
 
-test "a film in a film is refused, however many there are" {
+test "a film in a film is refused, however many there are" { provide { scootkit.sys.Sys } {
     // A film of one picture, and one of sixty thousand films.
     let all = [(1u64, true), (2, false), (60_000, false)]
     assert prove.flaw(verify.check(seed: 35, trials: 20) { mut t =>
@@ -230,17 +233,17 @@ test "a film in a film is refused, however many there are" {
         // What says how large a picture is refuses it too, but this must not go by that.
         (try { let _ = webp.Webp.new(riff(parts), UNDER)?; true } catch { rows.Broken {} => false }) == is_read
     }) == ""
-}
+} }
 
-test "a WebP drawn as it is read is the one that is drawn from all of it" {
+test "a WebP drawn as it is read is the one that is drawn from all of it" { provide { scootkit.sys.Sys } {
     assert prove.flaw(verify.check(seed: 33, trials: 200) { mut t =>
         let (w, h) = (t.pick(70) + 1, t.pick(120) + 1)
         let data = if t.pick(2) == 0 { chunk(b"VP8L", any_exact(mut t, w, h, true, true)) } else { chunk(b"VP8 ", any_frame(mut t, w, h)) }
         drawn_in_parts(riff(data), mut t)
     }) == ""
-}
+} }
 
-test "a lossy WebP that ends in its picture is refused, unless nothing of it is lost" {
+test "a lossy WebP that ends in its picture is refused, unless nothing of it is lost" { provide { scootkit.sys.Sys } {
     let refused: u64 = 0
     assert prove.flaw(verify.check(seed: 34, trials: 100) { mut t =>
         let (w, h) = (t.pick(60) + 17, t.pick(60) + 17)
@@ -257,7 +260,7 @@ test "a lossy WebP that ends in its picture is refused, unless nothing of it is 
         more.px == all.px
     }) == ""
     assert refused > 60
-}
+} }
 
 /// The bytes that lines of digits stand for.
 fn of_digits(lines: [str]) -> Vec<u8> {
@@ -280,11 +283,11 @@ priv const BOLD: [str; 6] = [
     "f7abadaa94ffb8a857a605077e85833e81f55017e13f60ba254305fc2b4ff79fb3105dc321266d96fe99017ec9900000",
 ]
 
-test "the largest numbers of a lossy WebP are read as libwebp reads them" {
+test "the largest numbers of a lossy WebP are read as libwebp reads them" { provide { scootkit.sys.Sys } {
     let got = read_bitmap(of_digits(BOLD), UNDER) catch { _ => { assert false; return } }
     // By dwebp 1.6.0.
     assert sum_of(got.px) == "2a7b23e636d4"
-}
+} }
 
 /// A frame of 37 by 44 whose last number hangs on its 346th byte, and seven bytes more.
 priv const BARELY: [str; 6] = [
@@ -296,7 +299,7 @@ priv const BARELY: [str; 6] = [
     "624bc14b982455aced62d8a7e2624385d1a0ac0300ac0300ac0300ac0300ac0300ac0300ac0300ea36d8c3c10f8c7fc6202d5159c0",
 ]
 
-test "a lossy WebP that ends one byte early is shown as libwebp shows it" {
+test "a lossy WebP that ends one byte early is shown as libwebp shows it" { provide { scootkit.sys.Sys } {
     let d = of_digits(BARELY)
     // By dwebp 1.6.0. It refuses 346 bytes, though nothing of the picture is lost: ours shows that whole.
     for (n, sum) in [(345u64, "8293532f1c7a"), (346, "c53dd873fac3"), (353, "c53dd873fac3")] {
@@ -304,4 +307,4 @@ test "a lossy WebP that ends one byte early is shown as libwebp shows it" {
         assert sum_of(got.px) == sum
     }
     assert (try read_bitmap(riff(chunk(b"VP8 ", d.view_range(0, 344))), UNDER)) is .Err(_)
-}
+} }

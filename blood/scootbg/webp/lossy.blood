@@ -352,6 +352,13 @@ priv fn Lossy.smooth_row(mut v: Lossy) {
     }
 }
 
+/// How many of its bytes were read, in all its parts together.
+fn Lossy.read(v: Lossy) -> u64 {
+    let all = v.ways.at
+    for p in v.parts { all += p.at }
+    all
+}
+
 /// Gives the next row, four bytes a pixel.
 @budget(max_heap_allocs: 0)
 fn Lossy.next(mut v: Lossy, d: [u8], mut to: [u8]) fails { scootbg.rows.Broken } {

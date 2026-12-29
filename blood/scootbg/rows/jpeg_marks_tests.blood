@@ -2,8 +2,8 @@
 namespace scootbg.rows
 
 /// All of it, as it is drawn, and how many bytes were looked at for marks.
-priv fn looked(d: [u8]) -> u64 fails { Broken, TooOften } {
-    let j = Jpeg.new(d)?
+priv fn looked(d: [u8]) -> u64 needs { scootkit.sys.Sys } fails { Broken, TooOften } {
+    let j = Jpeg.new(d, mut Pages {})?
     let held = Held.new(j.w, j.h, j.each(), 1, j.some(), 4)
     while held.end < j.h {
         held.keep = held.end
@@ -22,11 +22,11 @@ priv fn with_marks(d: [u8]) -> Vec<u8> {
     all
 }
 
-test "a mark that is said to follow each block and is nowhere is looked for once" {
+test "a mark that is said to follow each block and is nowhere is looked for once" { provide { scootkit.sys.Sys } {
     let picture = image.Image { w: 400, h: 400, pixels: Vec.filled(400 * 400 * 4, 200) }
     let file = with_marks(image.jpeg.encode(picture, 80)?)
     assert looked(file)? <= file.len()
-}
+} }
 
 /// Eight by eight pixels of light in `n` passes: their first number, and one bit more of it each time.
 priv fn in_passes(n: u64) -> Vec<u8> {
@@ -40,7 +40,7 @@ priv fn in_passes(n: u64) -> Vec<u8> {
     all
 }
 
-test "what comes after a mark is shown when a pass has nothing before it" {
+test "what comes after a mark is shown when a pass has nothing before it" { provide { scootkit.sys.Sys } {
     // Three blocks, one below the other, with a mark after two of them. Only the third is there: 100 of 8 steps.
     let all = b"\xff\xd8\xff\xdb\0\x43\0".to_vec()
     for _ in 0..64 { all.push_byte(1) }
@@ -50,10 +50,10 @@ test "what comes after a mark is shown when a pass has nothing before it" {
     all.push_bytes(b"\0\x07\xff\xda\0\x08\x01\x01\0\0\0\0\xff\xd0\xb2\x7f\xff\xd9")
     let px = scootbg.read_bitmap(all, scootbg.BLACK)?.px
     assert px[0] == 128 && px[15 * 8 * 4] == 128 && px[16 * 8 * 4] > 135
-}
+} }
 
-test "a JPEG in more than a hundred passes is refused, and says so" {
+test "a JPEG in more than a hundred passes is refused, and says so" { provide { scootkit.sys.Sys } {
     for n in [1u64, 100] { assert scootbg.read_bitmap(in_passes(n), scootbg.BLACK)?.px[0..4].eq([128, 128, 128, 255]) }
     let why = try { let _ = scootbg.read_bitmap(in_passes(101), scootbg.BLACK)?; "" } catch { scootbg.Undrawn { why } => why.says() }
     assert why.ends_with("it is told in more than 100 passes")
-}
+} }

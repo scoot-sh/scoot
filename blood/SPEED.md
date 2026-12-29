@@ -897,6 +897,22 @@ A GIF of 12000x9000 is shown by Blood in 177 ms with 145 MB. Rust refuses it ("O
 A progressive JPEG of 16384x16384 with full color took the most memory of all that were tried: 1,627 MB, and Rust 2,317 MB. What a picture may take is
 bounded by what the machine has free; one that needs more is refused with words that say so.
 
+The memory in this table counts the pages of the picture's file that were read, and most of an interlaced PNG's was that. Since then they are given
+back as the picture is read (`scootbg/rows/pages.blood`). The process that draws, by itself, on VM1, with other pictures than those above, so
+compare only within a row; each is 12000x9000, drawn for 3840x2160, most memory in MB:
+
+| Picture | File, MB | Before | After |
+|---|---|---|---|
+| PNG, color | 250 | 251 | 13 |
+| PNG, interlaced | 250 | 406 | 168 |
+| JPEG, 4:2:0 | 29 | 47 | 21 |
+| JPEG, progressive 4:2:0 | 29 | 704 | 677 |
+| GIF | 93 | 205 | 117 |
+| WebP, lossless | 209 | 224 | 26 |
+
+No time changed by more than two equal builds differ from each other there. From a disk the kernel may show 2 MB of a file at a time, so some
+megabytes of it can count.
+
 **Every kind.** `bg-kinds.py` makes every kind of picture the wallpaper reads: PNG by colors, bits, filter and interlacing, JPEG by samples, marks and
 passes, WebP and GIF, each noisy, smooth and from a photo: 645 of them. In a pass over all with three rounds each (`70d6a0952`) Blood held
 less memory in every one. Its middle time was the longer in one (a palette of 2 colors, noisy, 18.6 against 15.8 ms) and the same

@@ -86,7 +86,7 @@ priv fn colors_at(d: [u8], mut at: u64, how: u8) -> [u8] fails { Broken } {
 }
 
 /// Adds the next row.
-fn Gif.next(mut g: Gif, d: [u8], mut to: Held) fails { Broken } {
+fn Gif.next(mut g: Gif, d: [u8], mut to: Held, mut pages: Pages) needs { scootkit.sys.Sys } fails { Broken } {
     let (at, y) = (to.room(1), to.end)
     let out = to.px.slice_mut(at, at + to.skip)
     let (from, wide) = (g.x.to_u64(), g.across.to_u64())
@@ -96,7 +96,11 @@ fn Gif.next(mut g: Gif, d: [u8], mut to: Held) fails { Broken } {
         let row = if g.laced { laced_row(y - g.y, g.down) } else { y - g.y }
         // Of one that is told in four passes the rows are needed in another order.
         let whole = if g.laced { g.down } else { row + 1 }
-        g.codes.run(d, mut g.all.view_of_mut(), 256 + whole.to_u64() * wide)?
+        let upto = 256 + whole.to_u64() * wide
+        while g.codes.made < upto {
+            g.codes.run(d, mut g.all.view_of_mut(), std.num.min(g.codes.made + 65536, upto))?
+            pages.read_to(g.codes.at)
+        }
         let first = 256 + row.to_u64() * wide
         colored(g.all.view_range(first, first + wide), g.colors, mut out[from * 4..(from + wide) * 4])
     }

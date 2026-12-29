@@ -93,7 +93,7 @@ fn any_gif(mut t: std.Tape) -> (Vec<u8>, Vec<u8>) {
     (file, want)
 }
 
-test "a GIF of any kind is read as what was packed, and one with a wrong byte does not trap" {
+test "a GIF of any kind is read as what was packed, and one with a wrong byte does not trap" { provide { scootkit.sys.Sys } {
     assert prove.flaw(verify.check(seed: 21, trials: 600) { mut t =>
         let (file, want) = any_gif(mut t)
         let got = read_bitmap(file, UNDER) catch { _ => return false }
@@ -105,16 +105,16 @@ test "a GIF of any kind is read as what was packed, and one with a wrong byte do
         let _ = try rows.Gif.new(file, UNDER)
         true
     }) == ""
-}
+} }
 
-test "a GIF drawn as it is read is the one that is drawn from all of it" {
+test "a GIF drawn as it is read is the one that is drawn from all of it" { provide { scootkit.sys.Sys } {
     assert prove.flaw(verify.check(seed: 22, trials: 200) { mut t =>
         let (file, _) = any_gif(mut t)
         drawn_in_parts(file, mut t)
     }) == ""
-}
+} }
 
-test "every string that a GIF has room for is used" {
+test "every string that a GIF has room for is used" { provide { scootkit.sys.Sys } {
     assert prove.flaw(verify.check(seed: 23, trials: 40) { mut t =>
         // Told twice, so that the second time the last string there is room for comes up in every fourth.
         let half = [t.pick(256).to_u8() for _ in 0..5000]
@@ -135,14 +135,14 @@ test "every string that a GIF has room for is used" {
         for i in 0..px.len() { if got.px[i * 4] != px[i] || got.px[i * 4 + 2] != 255 - px[i] { return false } }
         true
     }) == ""
-}
+} }
 
-test "a GIF that ends in its picture is refused" {
+test "a GIF that ends in its picture is refused" { provide { scootkit.sys.Sys } {
     let gif = b"GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\x00\x00\x00\x00\xff!\xf9\x04\x00\x05\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;"
     for n in 0..gif.len() { assert (try read_bitmap(gif[0..n], BLACK)) is .Ok(_) == (n >= gif.len() - 2) }
-}
+} }
 
-test "a GIF whose picture reaches past its canvas is refused" {
+test "a GIF whose picture reaches past its canvas is refused" { provide { scootkit.sys.Sys } {
     let gif = b"GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\x00\x00\x00\x00\xff,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;".to_vec()
     assert (try read_bitmap(gif, BLACK)) is .Ok(_)
     // A pixel to the right, and one down.
@@ -152,4 +152,4 @@ test "a GIF whose picture reaches past its canvas is refused" {
         assert (try rows.Gif.new(gif, BLACK)) is .Err(_)
         gif[at] = 0
     }
-}
+} }

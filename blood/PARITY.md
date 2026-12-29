@@ -537,7 +537,7 @@ of pictures (`PICTURES.md`), of cost (`SPEED.md`), of the build's label, and of 
 | scootbg/transitions.md: The kinds | scootbg/easing.blood Entrance.at; field.blood Field.front, light_of; times.blood brightest | `bench/wallpaper/bg-ways.sh`; `scootbg/ways_tests.blood`: "a way in starts with the old, ends with the new, and never goes back" |
 | scootbg/transitions.md: How it works | scootbg/play.blood Daemon.enter, Daemon.playing; player.blood Player.play | `bench/wallpaper/bg-ways.steps`, `bench/wallpaper/bg-back.steps` |
 | scootbg/transitions.md: See also | links only | none |
-| scootbg/troubleshooting.md: Symptoms | as the sections of the other pages | `bench/wallpaper/bg-basic.steps`, `bench/wallpaper/bg-config.steps`; `bench/wallpaper/bg-room.py`; `scootbg/room_tests.blood`: "room that is not there is told by its size" |
+| scootbg/troubleshooting.md: Symptoms | as the sections of the other pages | `bench/wallpaper/bg-basic.steps`, `bench/wallpaper/bg-config.steps`; `bench/wallpaper/bg-room.py`, `bench/wallpaper/bg-cut.py`; `scootbg/room_tests.blood`: "room that is not there is told by its size" |
 | scootbg/troubleshooting.md: Diagnose with query | scootbg/answer.blood Daemon.query | `bench/wallpaper/bg-daemon.sh` |
 | scootbg/workspaces.md: How switching works | scootbg/daemon.blood Daemon.workspaces_changed; spaces.blood Spaces.active | `bench/wallpaper/bg-spaces.steps`; `scootbg/screen_tests.blood`: "an output shows the active workspace of its own group" |
 | scootbg/workspaces.md: What it costs | scootbg/settle.blood Daemon.draw_ahead, Daemon.drop_arts | `bench/wallpaper/bg-cost.sh` (measures, no pass or fail) |
