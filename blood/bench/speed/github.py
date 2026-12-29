@@ -7,14 +7,23 @@
   github.py build PART ROUNDS RUST_SOURCES BLOOD_SOURCES OUT     one part of the build rows
   github.py table FOLDER [PART...]     the table of all parts found there, as Markdown. Ends with 1 when a row is
                                        lost, a part has failed, or one that is named is not there
+  github.py mark FOLDER VERSION RUN DATE     what a release had, for marks/VERSION.json, from the parts of its run
+  github.py marked                     the commit of the newest mark
 
 Both programs of a pair always run on the same machine, by turns. Before a part Blood is played against a copy of
 itself, with a fifth of the rounds: the rows that come out won or lost there say how often chance alone does it.
 A row is won or lost when a two-sided sign test on its pairs says so (p < 0.05), else level, as in SPEED.md.
+
+With AGAINST=blood the other side is an older Blood, that of a mark, by the same scripts: "rust" is then the name of the
+older one, in folders and in what is kept, as the scripts tell their sides by it. Two Bloods are nearly the same, and of 300 level rows chance
+calls some lost every time. So what comes out slower is played once more, and is lost when it is slower again, both times by more than 2 %.
+What a mark had is told beside it and decides nothing: a figure from another day's machine proves nothing.
+OLD_SHELL is the profile of the older one's dev shell, for the build rows: each is built by its own compiler.
 ROUNDS is what the rows of a program's use get; what takes long gets a part of it. FONT and LOOKS as in speed.py."""
 import glob, json, math, os, platform, re, shutil, statistics, subprocess, sys, tempfile, threading, time
 HERE = os.path.dirname(os.path.realpath(__file__)); BENCH = os.path.dirname(HERE); PY = sys.executable
 sys.path.insert(0, BENCH); import shipped
+OLD_BLOOD = os.environ.get("AGAINST") == "blood"
 
 # What a part plays, and how many of the ROUNDS. A word is a part of all-speed.py; "first NAME" is of order-cost.py;
 # the others are functions here.
@@ -50,6 +59,8 @@ BUILDS = {
 ELSEWHERE = """Not played here, and measured on vm2 (SPEED.md): the lock, whose shipped program may meet a stand-in for PAM only there;
 the bar's networks and the pretended cards, which need kernel modules; the switcher at other scales and memory after 10 s, whose
 scripts are not in the repository; a real GPU, real DRM, and the rows of the Mac."""
+TWICE = """What came out slower was played once more. It is lost when it was slower both times by more than 2 %; else it is level, with both counts.
+"""
 SUITE = """Rust's own tests, as they ended in the suite rows. Those of its compositor that draw with a GPU fail here within 0.1 s, as a
 runner has none. That makes Rust's suite shorter, not longer, and so these rows favor Rust by it."""
 DESK = """The build rows are those of a desk: the variable CI, which a runner sets, is taken out for both sides. With it `scripts/blood-build`
@@ -171,10 +182,10 @@ class Play:
             if m: self.counted("Compositor at rest", m[1], m[2], m[3], int(m[5]) - int(m[4]), m[5])
 
 
-def sizes(real):
+def sizes(real, old_blood):
     size = lambda who, names: sum(map(os.path.getsize, {os.path.realpath("%s/%s/%s" % (real, who, n)) for n in names})) / 1024
     for name, more in (("scoot", ["scootctl"]), ("scootbar", []), ("scootbg", []), ("scootlaunch", []), ("scootlock", ["scootlock-check"]), ("scootnotify", []), ("scootgreet", []), ("scoot-look", []), ("scoot-globalshortcuts-portal", [])):
-        yield {"label": "Size, KB", "what": name, "rust": [size("rust", [name])], "blood": [size("blood", [name] + more)], "middle": True}
+        yield {"label": "Size, KB", "what": name, "rust": [size("rust", [name] + more * old_blood)], "blood": [size("blood", [name] + more)], "middle": True}
 def lay(folder, blood, *rusts):
     """Folders called rust and blood, by whose names the scripts tell their sides: once as they are, and once with Blood as both."""
     also = {"scootctl": "scoot", "scoot-greet": "scootgreet", "scoot-portal": "scoot-globalshortcuts-portal"}
@@ -186,47 +197,59 @@ def lay(folder, blood, *rusts):
                     p = shipped.behind(package + "/bin/" + name)
                     if not name.startswith(".") and shipped.is_program(p): shutil.copy(p, at + "/" + name)
             for name, of in also.items():
-                if (kind, who) != ("real", "rust") and not os.path.exists(at + "/" + name): os.symlink(of, at + "/" + name)
+                if (OLD_BLOOD or (kind, who) != ("real", "rust")) and not os.path.exists(at + "/" + name): os.symlink(of, at + "/" + name)
     with open(folder + "/shipped.txt", "w") as f: subprocess.run([PY, BENCH + "/shipped.py", "note", blood, folder + "/real/rust"], stdout=f, check=True)
 
 
-def keep(out, name, told): os.makedirs(out, exist_ok=True); json.dump({"part": name, "refs": {k: os.environ.get(k, "") for k in ("RUST_SHA", "BLOOD_SHA")}, **told}, open("%s/%s.json" % (out, name), "w"))
+def keep(out, name, told): os.makedirs(out, exist_ok=True); json.dump({"part": name, "against": "blood" if OLD_BLOOD else "rust", "refs": {k: os.environ.get(k, "") for k in ("RUST_SHA", "BLOOD_SHA")}, **told}, open("%s/%s.json" % (out, name), "w"))
 def play(name, rounds, folder, out):
     machine, folder, out = Machine(), os.path.realpath(folder), os.path.realpath(out); _, share, words = PLAYS[name]; n = max(2, round(int(rounds) * share)); got = {}
     for kind, count in (("same", max(2, n // 5)), ("real", n)):
         p = got[kind] = Play("%s/%s" % (folder, kind), "%s/%s-%s" % (out, name, kind), count); print("== %s, %d rounds" % (kind, count), flush=True)
-        for w in words: p.play(w)
-    if name == "programs": got["real"].rows += sizes(folder + "/real")
-    keep(out, name, {"machine": machine.end(), "rows": got["real"].rows, "same": got["same"].rows, "failed": ["against its copy, " + f for f in got["same"].failed] + got["real"].failed})
+        slow = []
+        for w in words: had = len(p.rows); p.play(w); slow += [w] * any(map(slower, p.rows[had:]))
+    if OLD_BLOOD and slow:
+        got["again"] = p = Play(folder + "/real", "%s/%s-again" % (out, name), n); print("== once more, %d rounds" % n, flush=True)
+        for w in slow: p.play(w)
+    if name == "programs": got["real"].rows += sizes(folder + "/real", OLD_BLOOD)
+    failed = [said + f for kind, said in (("same", "against its copy, "), ("real", ""), ("again", "once more, ")) if kind in got for f in got[kind].failed]
+    keep(out, name, {"machine": machine.end(), "rows": got["real"].rows, "same": got["same"].rows, "again": got["again"].rows if "again" in got else [], "failed": failed})
 
 
 def build(name, rounds, rust, blood, out):
     machine, rust, blood, out = Machine(), *map(os.path.realpath, (rust, blood, out)); before, timed, share = BUILDS[name]; n = max(1, round(int(rounds) * share)); os.makedirs(out, exist_ok=True); failed, tests = [], []
     # Cargo goes by the dates of files: what ships has sources and a folder of its own (build-rounds.sh).
     ship, target = rust + "-ship", rust + "-target"
-    if not os.path.exists(ship): shutil.copytree(rust, ship, symlinks=True, ignore=shutil.ignore_patterns(".git", "target"))
+    if not OLD_BLOOD and not os.path.exists(ship): shutil.copytree(rust, ship, symlinks=True, ignore=shutil.ignore_patterns(".git", "target"))
     def step(who, what, save):
-        own = who == "rust" and what.startswith("programs-")
-        r = subprocess.run([PY, HERE + "/build-times.py", ship if own else rust, blood, "%s/%s-%s.json" % (out, name, save), what], env=dict(os.environ, WHO=who, TARGET=target + "-ship" * own, LIMIT="3000"), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+        own = who == "rust" and what.startswith("programs-"); shell, sides, side, more = [], [ship if own else rust, blood], who, ""
+        if OLD_BLOOD and who == "rust": shell, sides, side, more = ["nix", "develop", os.environ["OLD_SHELL"], "--command"], [rust, rust], "blood", "-old"
+        r = subprocess.run([*shell, PY, HERE + "/build-times.py", *sides, "%s/%s-%s%s.json" % (out, name, save, more), what], env=dict(os.environ, WHO=side, TARGET=target + "-ship" * own, LIMIT="3000"), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
         print(r.stdout.strip(), flush=True); tests.extend(re.findall(r"Summary \[.*?\] *(.*)", r.stdout))
         if r.returncode: failed.append("%s %s: exit %d: %s" % (who, what, r.returncode, r.stdout.strip()[-600:]))
         return not r.returncode
     def steps(save):
-        f = "%s/%s-%s.json" % (out, name, save)
-        return {k: [x[0] for x in v] for k, v in json.load(open(f)).items()} if os.path.exists(f) else {}
+        got = {}
+        for f, old in (("%s/%s-%s%s.json" % (out, name, save, more), more) for more in ("", "-old")):
+            if os.path.exists(f): got.update({k.replace("blood ", "rust ") if old else k: [x[0] for x in v] for k, v in json.load(open(f)).items()})
+        return got
+    def turns(some, save):
+        for i in range(n):
+            for what in some:
+                for who in ("rust", "blood")[::-1 if i % 2 else 1]: step(who, what, save)
     ready = all(step(who, what, "before") for what in before for who in ("rust", "blood")); same = []
     if ready:
         # The copy of a build is the same build once more.
         for what in timed:
             for _ in range(2 * max(1, n // 2)): step("blood", what, "same")
-        for i in range(n):
-            for what in timed:
-                for who in ("rust", "blood")[::-1 if i % 2 else 1]: step(who, what, "real")
+        turns(timed, "real")
     def told(what): kind, after, *cold = what.split("-"); return {"label": "Build, s: " + STEPS[kind], "what": AFTER[after] + ", files out of memory" * bool(cold)}
     for k, v in steps("same").items(): same.append({**told(k.split(" ")[1]), "rust": v[::2][:len(v) // 2], "blood": v[1::2]})
-    got = steps("real"); rows = [{**told(what), "rust": got["rust " + what], "blood": got["blood " + what]} for what in timed if "rust " + what in got and "blood " + what in got]
-    if "rust fast-leaf" in got and "blood programs-leaf" in got: rows.append({"label": "Not like for like, s", "what": "an edit in the bar: Rust built to try, Blood as it ships", "rust": got["rust fast-leaf"], "blood": got["blood programs-leaf"], "aside": True})
-    keep(out, name, {"machine": machine.end(), "rows": rows, "same": same, "failed": failed, "tests": sorted(set(tests))})
+    def rows_of(got): return [{**told(what), "rust": got["rust " + what], "blood": got["blood " + what]} for what in timed if "rust " + what in got and "blood " + what in got]
+    got = steps("real"); rows = rows_of(got); slow = [what for what in timed if OLD_BLOOD and any(map(slower, rows_of({k: v for k, v in got.items() if k.endswith(" " + what)})))]
+    if slow: print("== once more, %d rounds" % n, flush=True); turns(slow, "again")
+    if not OLD_BLOOD and "rust fast-leaf" in got and "blood programs-leaf" in got: rows.append({"label": "Not like for like, s", "what": "an edit in the bar: Rust built to try, Blood as it ships", "rust": got["rust fast-leaf"], "blood": got["blood programs-leaf"], "aside": True})
+    keep(out, name, {"machine": machine.end(), "rows": rows, "same": same, "again": rows_of(steps("again")), "failed": failed, "tests": sorted(set(tests))})
 
 
 def verdict(row):
@@ -237,6 +260,16 @@ def verdict(row):
     if not n: return "level", "the same"
     p = min(1, 2 * sum(math.comb(n, i) for i in range(min(k, n - k) + 1)) / 2 ** n)
     return ("level" if p >= .05 else "won" if 2 * k > n else "lost"), "%d of %d" % (k, n)
+def slower(row):
+    """Lost, and by more than 2 %. What is one number moves by one from run to run, in whole KB or MB, of the same bytes too."""
+    r, b = statistics.median(row["rust"]), statistics.median(row["blood"])
+    return verdict(row)[0] == "lost" and b > 1.02 * r and not (row.get("middle") and b - r <= 1)
+def twice(row, again):
+    """The verdict on two Bloods, by what the row was when it was played once more, if it was."""
+    v, less = verdict(row)
+    if again: less += ", then " + verdict(again)[1]
+    # A size is the same each time, and what failed the second time is red by that.
+    return ("level" if v == "lost" and not (slower(row) and (not again or slower(again))) else v), less
 def number(v): v = statistics.median(v); return "{:,.0f}".format(v) if v >= 100 else "%.3g" % v
 def together(rows):
     """A row that several parts have, from different machines, with the pairs of all. What has no pairs stays as it is."""
@@ -249,17 +282,22 @@ def together(rows):
 def table(folder, want):
     """The Markdown, and whether all is there and nothing is lost."""
     parts = {p["part"]: p for p in (json.load(open(f)) for f in sorted(glob.glob(folder + "/**/*.json", recursive=True))) if isinstance(p, dict) and "machine" in p}
+    old = {p.get("against", "rust") for p in parts.values()} == {"blood"}; again = {(r["label"], r["what"]): r for p in parts.values() for r in p.get("again", [])}
+    had = {(r["label"], r["what"]): r["blood"] for r in newest()["rows"]} if old and newest() else {}
+    A, B = ("Old", "New") if old else ("Rust", "Blood"); more = " %s had |" % newest()["version"] if had else ""
     out, missing = [], [w for w in want if w not in parts]; refs = sorted({(p["refs"]["RUST_SHA"], p["refs"]["BLOOD_SHA"]) for p in parts.values()})
-    rows = together([r for p in parts.values() for r in p["rows"]]); told = [(*verdict(r), r) for r in rows]; like = [t for t in told if not t[2].get("aside")]; same = [verdict(r)[0] for p in parts.values() for r in p["same"]]
+    rows = together([r for p in parts.values() for r in p["rows"]]); told = [(*(twice(r, again.get((r["label"], r["what"]))) if old else verdict(r)), r) for r in rows]; like = [t for t in told if not t[2].get("aside")]; same = [verdict(r)[0] for p in parts.values() for r in p["same"]]
     count = {v: sum(t[0] == v for t in like) for v in ("lost", "level", "won")}; failed = [(k, f) for k, p in parts.items() for f in p["failed"]]
-    out.append("## Rust and Blood on GitHub's machines\n\n**%d lost, %d level, %d won.** %s\n" % (*count.values(), "; ".join("Rust `%s`, Blood `%s`" % (r[:9], b[:9]) for r, b in refs)))
+    out.append("## %s on GitHub's machines\n\n**%d lost, %d level, %d won.** %s\n" % ("Blood and an older one" if old else "Rust and Blood", *count.values(), "; ".join("%s `%s`, %s `%s`" % (A, r[:9], B, b[:9]) for r, b in refs)))
+    if old: out.append(TWICE)
+    if had: out.append("What %s had was measured on another day, on another machine: it is to read, and decides nothing.\n" % newest()["version"])
     out.append("Blood against a copy of itself: of %d rows %d came out as lost and %d as won, by chance alone.\n" % (len(same), same.count("lost"), same.count("won")))
     for k in missing: out.append("**Not there: `%s`.** Nothing is known of its rows." % k)
     for k, f in failed: out.append("**Failed in `%s`:**\n\n```\n%s\n```\n" % (k, f.replace("```", "'''")))
     for title, some in (("Lost", [t for t in like if t[0] == "lost"]), ("Level", [t for t in like if t[0] == "level"]), ("Won", [t for t in like if t[0] == "won"]), ("Not like for like, and not counted", [t for t in told if t[2].get("aside")])):
         if not some: continue
-        out.append("\n### %s\n\n| | | Rust | Blood | Less in |\n|---|---|---|---|---|" % title); last = None
-        for v, less, r in some: out.append("| %s | %s | %s | %s | %s |" % ("" if r["label"] == last else r["label"], r["what"].replace("|", "/"), number(r["rust"]), number(r["blood"]), less)); last = r["label"]
+        out.append("\n### %s\n\n| | | %s | %s | Less in |%s\n|---|---|---|---|---|%s" % (title, A, B, more, "---|" * bool(more))); last = None
+        for v, less, r in some: out.append("| %s | %s | %s | %s | %s |" % ("" if r["label"] == last else r["label"], r["what"].replace("|", "/"), number(r["rust"]), number(r["blood"]), less) + (" %s |" % (number([had[r["label"], r["what"]]]) if (r["label"], r["what"]) in had else "") if more else "")); last = r["label"]
     out.append("\n### The machines\n\n| Part | Processor | Kernel | Steal, % | Load, middle and most | Minutes |\n|---|---|---|---|---|---|")
     for k, p in parts.items(): m = p["machine"]; out.append("| %s | %d of %s | %s | %s | %s, %.1f | %s |" % (k, m["cores"], m["cpu"], m["kernel"], m["steal, %"], m["load, middle"], m["load, most"], m["minutes"]))
     tests = sorted({t for p in parts.values() for t in p.get("tests", [])})
@@ -267,6 +305,36 @@ def table(folder, want):
     if any(k in BUILDS for k in parts): out.append("\n" + DESK)
     out.append("\n" + ELSEWHERE)
     return "\n".join(out), not (count["lost"] or missing or failed or not parts)
+
+
+MARKS = HERE + "/marks"
+def newest():
+    """The mark of the latest version, or None."""
+    found = [(tuple(map(int, m[1].split("."))), f) for f in glob.glob(MARKS + "/*.json") for m in [re.match(r"(\d+(?:\.\d+)*)\.json$", os.path.basename(f))] if m]
+    return json.load(open(max(found)[1])) if found else None
+def unit(row):
+    m = re.search(r"\b(KB|MB|ns|us|ms)\b", row["what"]) or re.search(r", (KB|MB|ns|us|ms|mean ms|s)\b", row["label"])
+    if not m: sys.exit("github.py: in what is this row? %(label)s: %(what)s" % row)
+    return m[1].replace("mean ", "")
+def mark(folder, version, run, date):
+    """Every row of a run against Rust, with one row on a line. A row whose script tells only its median has no tenths."""
+    parts = [p for p in (json.load(open(f)) for f in sorted(glob.glob(folder + "/**/*.json", recursive=True))) if isinstance(p, dict) and "machine" in p]
+    refs = {tuple(p["refs"].values()) for p in parts}; failed = [p["part"] for p in parts if p["failed"]]
+    if len(refs) != 1 or failed or {p.get("against", "rust") for p in parts} != {"rust"}: sys.exit("github.py: no mark: %d pairs of commits, failed: %s" % (len(refs), failed))
+    of = {}
+    for p in parts:
+        for r in p["rows"]: of.setdefault((r["label"], r["what"]), []).append(p["part"])
+    rows = []; all = together([r for p in parts for r in p["rows"]]); count = {(r["label"], r["what"]): r["of"] for r in all if "of" in r}
+    if len(all) != len(of): sys.exit("github.py: no mark: two rows have one name")
+    short = lambda v: float("%.4g" % v)
+    for r in all:
+        v, less = verdict(r); b = r["blood"]; tenths = statistics.quantiles(b, n=10, method="inclusive") if len(b) > 1 else [None] * 9
+        # The memory of a picture is one number of the rounds that its time has.
+        n = r["of"] if "of" in r else count.get((r["label"], r["what"].replace(", memory at most, MB", ", ms")), 1) if r.get("middle") else len(b)
+        rows.append({"label": r["label"], "what": r["what"], "unit": unit(r), "blood": short(statistics.median(b)), "tenth": tenths[0] and short(tenths[0]), "nine_tenths": tenths[8] and short(tenths[8]), "rounds": n,
+                     "rust": short(statistics.median(r["rust"])), "verdict": "aside" if r.get("aside") else v, "less_in": less, "parts": of[r["label"], r["what"]]})
+    (rust, blood), = refs; lines = lambda some: ",\n".join("    " + json.dumps(x) for x in some)
+    print('{\n  "version": %s, "date": %s, "run": %s,\n  "blood_commit": "%s", "rust_commit": "%s",\n  "machines": [\n%s\n  ],\n  "rows": [\n%s\n  ]\n}' % (*map(json.dumps, (version, date, int(run))), blood, rust, lines({"part": p["part"], **p["machine"]} for p in parts), lines(rows)))
 
 
 if __name__ == "__main__":
@@ -277,5 +345,7 @@ if __name__ == "__main__":
     elif do == "lay" and len(words) > 2: lay(*words)
     elif do == "play" and len(words) == 4 and words[0] in PLAYS: play(*words)
     elif do == "build" and len(words) == 5 and words[0] in BUILDS: build(*words)
+    elif do == "mark" and len(words) == 4: mark(*words)
+    elif do == "marked" and newest(): print(newest()["blood_commit"])
     elif do == "table" and words: said, fine = table(words[0], words[1:]); print(said); sys.exit(not fine)
     else: sys.exit(__doc__)
