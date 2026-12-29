@@ -193,8 +193,9 @@ priv fn viewport_fits(mut w: World, c: u32, s: u32, change: Change) -> bool {
     let crop = if change.crop is .Some(k) { k } else { w.clients[c].surfaces[s].crop }
     let .Some(k) = crop else { return true }
     let b = change.buffer ?? w.clients[c].surfaces[s].buffer
-    // Without the object there is nobody to blame: see `piece_of`.
-    if id == 0 || b == NONE { return true }
+    // Without the object there is nobody to blame, nor is a later one to blame for what an
+    // earlier one asked: see `piece_of`.
+    if id == 0 || k.by != w.clients[c].surfaces[s].viewports || b == NONE { return true }
     let all = natural_of(w.clients[c].buffers[b], change.scale ?? w.clients[c].surfaces[s].scale, change.transform ?? w.clients[c].surfaces[s].transform)
     if k.x + k.w > all.w * 256 || k.y + k.h > all.h * 256 {
         w.fail(c, id, scoot.wp_viewport.ERROR_OUT_OF_BUFFER, "the source is not all in the buffer")
@@ -456,6 +457,7 @@ pub fn World.get_viewport(mut w: World, c: u32, factory: u32, id: u32, s: u32) {
     if w.clients[c].surfaces[s].viewport != 0 { w.fail(c, factory, scoot.wp_viewporter.ERROR_VIEWPORT_EXISTS, "it has a viewport"); return }
     w.claim(c, id, .WpViewport, 1, s)
     w.clients[c].surfaces[s].viewport = id
+    w.clients[c].surfaces[s].viewports = w.clients[c].surfaces[s].viewports.saturating_add(1)
 }
 
 // Bounded: X's zoom is 1 at least.
@@ -475,7 +477,7 @@ pub fn World.viewport_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.wp
             if x == -256 && y == -256 && width == -256 && height == -256 { set_crop(mut w.clients[c].surfaces[s].pending, .None); return }
             if x < 0 || y < 0 || width <= 0 || height <= 0 { w.fail(c, id, scoot.wp_viewport.ERROR_BAD_VALUE, "no such source"); return }
             let k = w.zoom(c)
-            set_crop(mut w.clients[c].surfaces[s].pending, .Some(Crop { x: x.to_i64() / k, y: y.to_i64() / k, w: width.to_i64() / k, h: height.to_i64() / k }))
+            set_crop(mut w.clients[c].surfaces[s].pending, .Some(Crop { x: x.to_i64() / k, y: y.to_i64() / k, w: width.to_i64() / k, h: height.to_i64() / k, by: w.clients[c].surfaces[s].viewports }))
         }
         .SetDestination { width, height } => {
             if width == -1 && height == -1 { set_size(mut w.clients[c].surfaces[s].pending, .None); return }
