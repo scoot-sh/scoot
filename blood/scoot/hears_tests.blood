@@ -1,0 +1,217 @@
+/// How often clients hear that a frame is out: once for each refresh and no more, whoever
+/// else is on the screen and whatever the frames had.
+namespace scoot.server
+
+/// What a panel does each time it hears of a frame. It asks for the next every time.
+enum Habit {
+    /// It has a new picture.
+    Draws
+    /// It commits nothing new.
+    Idles
+    /// One time this, one time that.
+    Turns
+}
+
+struct Listener { p: Panel, habit: Habit, calls: u32 = 0, pictures: u32 = 0, said: Said = Said {} }
+
+/// Hears what there is and answers it. `w`: of the server that it is a client of.
+fn Listener.goes_on(mut l: Listener, w: scoot.world.World) needs { scoot.sys.Sys, std.os.Libc } {
+    l.said = l.p.hears()
+    if l.said.calls > 0 { l.calls += l.said.calls; l.commits(w) }
+}
+
+fn Listener.commits(mut l: Listener, w: scoot.world.World) needs { scoot.sys.Sys } {
+    if l.habit is .Draws || l.habit is .Turns && l.calls & 1 == 1 { l.pictures += 1; l.p.shows(w, true, true) } else { l.p.asks(true, 0, true) }
+}
+
+/// What is wrong with a second in which these heard that much and there were `drew` new pictures.
+fn often(all: Vec<Listener>, drew: u64) -> str {
+    for l in all {
+        if l.calls < 55 || l.calls > 62 { return "it hears of ${l.calls} frames in a second; " }
+    }
+    let least: u64 = if all.any({ l => l.habit is .Draws }) { 55 } else { 26 }
+    if drew < least || drew > 62 { return "${drew} new pictures in a second; " }
+    ""
+}
+
+/// Who is there: beside one that draws, and alone. The first commits first.
+fn listeners(i: u64) -> Vec<Habit> { if i == 0 { [.Idles, .Draws] } else if i == 1 { [.Turns] } else { [.Idles, .Turns] } }
+
+test "a client hears of a frame once for each beat, though another draws or it draws only sometimes" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } { provide { std.sys.Clock.Test } {
+        let odd = ""
+        for i in 0u64..3 {
+            later(NOON)
+            let h = house()?
+            let all: Vec<Listener> = []
+            for habit in listeners(i) { all.push(Listener { p: h.panel(0xff102030)?, habit }) }
+            for k in 0..all.len() { all[k].p.asks(); h.spins(); all[k].p.shows(h.server.world); h.spins() }
+            later(100 * MS)
+            for k in 0..all.len() { all[k].commits(h.server.world) }
+            let before = h.server.world.outputs[0].version
+            for _ in 0..1_000 {
+                for k in 0..all.len() { h.spins(); all[k].goes_on(h.server.world) }
+                later(MS)
+            }
+            odd = "${odd}${often(all, h.server.world.outputs[0].version - before)}"
+            for l in all { l.p.leaves() }
+            h.close()
+        }
+        assert odd == ""
+    } } }
+}
+
+/// The same on a screen of 60 Hz that is played, and then a screen that does not answer.
+fn Scene.hears(mut c: Scene, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, clock: std.sync.Shared<std.sync.Mutex<u64>>) -> str needs { Boards } fails { std.os.Errno } {
+    c.s.world.rest_at(1.0, 1.0)
+    let odd = ""
+    for i in 0u64..3 {
+        let all: Vec<Listener> = []
+        for habit in listeners(i) { all.push(Listener { p: c.panel(ledger, 0xff102030)?, habit }) }
+        for k in 0..all.len() { all[k].p.asks(); c.turn(ledger); all[k].p.shows(c.s.world); c.turn(ledger) }
+        let wrong = c.rest(ledger, clock, mut std.tape.fresh(1))?
+        if !wrong.is_empty() { return wrong }
+        for k in 0..all.len() { all[k].commits(c.s.world) }
+        let before = c.taken(0)
+        for ms in 0u64..1_000 {
+            if ms * 60 / 1_000 != (ms + 1) * 60 / 1_000 { c.answer(ledger, 7) }
+            for k in 0..all.len() { c.turn(ledger); c.turn(ledger); all[k].goes_on(c.s.world) }
+            passes(clock, 1)
+        }
+        odd = "${odd}${often(all, c.taken(0) - before)}"
+        if i == 1 { odd = "${odd}${c.says_which(ledger, clock, mut all[0])?}${c.waits_long(ledger, clock, mut all[0])?}" }
+        for l in all { l.p.leaves() }
+        c.turn(ledger)
+        wrong = c.rest(ledger, clock, mut std.tape.fresh(1))?
+        if !wrong.is_empty() { return wrong }
+    }
+    odd
+}
+
+/// The screen leaves a frame unanswered while `l` draws whenever it may.
+priv fn Scene.waits_long(mut c: Scene, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, clock: std.sync.Shared<std.sync.Mutex<u64>>, mut l: Listener) -> str needs { Boards } fails { std.os.Errno } {
+    let wrong = c.rest(ledger, clock, mut std.tape.fresh(1))?
+    if !wrong.is_empty() { return wrong }
+    let _ = l.p.hears()
+    l.habit = .Draws
+    let (calls, before, told) = (l.calls, c.taken(0), 0u32)
+    l.commits(c.s.world)
+    for _ in 0..1_400 {
+        c.turn(ledger)
+        c.turn(ledger)
+        l.goes_on(c.s.world)
+        told += l.said.shown
+        passes(clock, 1)
+    }
+    let taken = c.taken(0) - before
+    // It goes on after a while, and then its frames wait for the screen.
+    if l.calls - calls < 1 || l.calls - calls > 5 { return "with a silent screen it hears of ${l.calls - calls} frames" }
+    if told.to_u64() > taken { return "${told} pictures were shown, and the screen took ${taken}" }
+    ""
+}
+
+/// What feedback says of a frame that the screen took, and of one with nothing new.
+priv fn Scene.says_which(mut c: Scene, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, clock: std.sync.Shared<std.sync.Mutex<u64>>, mut l: Listener) -> str needs { Boards } fails { std.os.Errno } {
+    for new in [false, true] {
+        let wrong = c.rest(ledger, clock, mut std.tape.fresh(1))?
+        if !wrong.is_empty() { return wrong }
+        let _ = l.p.hears()
+        if new { l.p.shows(c.s.world, true, true) } else { l.p.asks(true, 0, true) }
+        c.turn(ledger)
+        c.answer(ledger, 7)
+        c.turn(ledger)
+        let s = l.p.hears()
+        if s.calls != 1 || s.shown != 1 { return "of one frame it hears ${s.calls} times, and ${s.shown} times when" }
+        if s.vsync != new { return if new { "a frame that the screen took is not one of its refreshes" } else { "a frame that the screen never had is told as one of its refreshes" } }
+    }
+    ""
+}
+
+test "on a screen, too, a client hears of a frame once for each refresh, and of none that the screen did not take" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot.easel.Doors, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.seatd.Pretends } {
+        for act in [Act.Hears, .HearsDrawn] {
+            let wrong = playing(act)?
+            assert wrong == ""
+        }
+    } }
+}
+
+/// One in the other, as in a window of a desktop.
+priv fn nested_in(mut h: House) -> House needs { Machine, scoot.sys.Mine, std.sys.Clock.TestControl, std.Unsafe } fails { Refused, scootkit.control.Unusable, scootkit.wire.Lost, scoot.nested.NoWindow, std.os.Errno, std.sys.IoError } {
+    let g = house()?
+    let n = scoot.nested.start(h.call()?, 150, 130)?
+    h.run()
+    n.meet(false)?
+    g.server.nested = .Some(n)
+    for _ in 0..6 { both(mut h, mut g); later(20 * MS) }
+    g
+}
+
+/// A few turns of each, and no time goes by. They map their clients' memory at the same place.
+priv fn both(mut h: House, mut g: House) needs { Machine, std.Unsafe } {
+    for _ in 0..2 {
+        g.server.painter.close()
+        h.spins()
+        h.server.painter.close()
+        g.spins()
+    }
+}
+
+test "in a window of another desktop a client hears of a frame once for each of the host's" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } { provide { std.sys.Clock.Test } {
+        let odd = ""
+        for i in 0u64..3 {
+            later(NOON)
+            let h = house()?
+            let g = nested_in(mut h)?
+            let all: Vec<Listener> = []
+            for habit in listeners(i) { all.push(Listener { p: g.panel(0xff102030)?, habit }) }
+            for k in 0..all.len() { all[k].p.asks(); both(mut h, mut g); all[k].p.shows(g.server.world); both(mut h, mut g) }
+            for _ in 0..5 { later(20 * MS); both(mut h, mut g) }
+            for k in 0..all.len() { all[k].commits(g.server.world) }
+            let before = g.server.world.outputs[0].version
+            for _ in 0..1_000 {
+                for k in 0..all.len() { both(mut h, mut g); all[k].goes_on(g.server.world) }
+                later(MS)
+            }
+            odd = "${odd}${often(all, g.server.world.outputs[0].version - before)}"
+            // The host is silent. The clients go on now and then, and not as if it showed their frames.
+            for k in 0..all.len() { all[k].habit = .Draws; all[k].calls = 0 }
+            for _ in 0..1_000 {
+                g.spins()
+                for k in 0..all.len() { all[k].goes_on(g.server.world) }
+                later(MS)
+            }
+            for l in all { if l.calls < 1 || l.calls > 5 { odd = "${odd}with a silent host it hears of ${l.calls} frames; " } }
+            for l in all { l.p.leaves() }
+            g.close()
+            h.close()
+        }
+        assert odd == ""
+    } } }
+}
+
+test "what the host waits for does not wait for who only wants to hear of a frame" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } { provide { std.sys.Clock.Test } {
+        later(NOON)
+        let h = house()?
+        let g = nested_in(mut h)?
+        let p = g.panel(0xff102030)?
+        p.asks()
+        both(mut h, mut g)
+        p.shows(g.server.world)
+        for _ in 0..5 { both(mut h, mut g); later(20 * MS) }
+        p.asks(true)
+        both(mut h, mut g)
+        assert p.calls() == 1
+        p.asks(true)
+        later(MS)
+        // The host gave a buffer back that the last picture still has to go to.
+        g.server.swap.again()
+        both(mut h, mut g)
+        assert !g.server.swap.owed
+        p.leaves()
+        g.close()
+        h.close()
+    } } }
+}

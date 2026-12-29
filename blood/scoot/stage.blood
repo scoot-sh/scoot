@@ -116,19 +116,24 @@ fn Server.play_screens(mut s: Server, now: u64) needs { Machine, std.Unsafe } {
         }
         if !(gave is .Nothing | .Refused) { t.heads[i].veiled = s.world.is_covered(); if !t.heads[i].veiled { t.heads[i].covered = false } }
         if gave is .Shown { t.heads[i].landed() }
+        // It has another still to show, and what is new comes after that.
+        let queues = t.heads[i].monitor.queues()
         // Nothing new for this screen.
-        if gave is .Nothing && !filmed && lively >> i.to_u32() & 1 == 0 {
-            if t.heads[i].pace.blank(now, now + scoot.pace.FRAME_NS) { s.tell_screen(t.heads[i], now, false) }
+        if gave is .Nothing && !queues && !filmed && lively >> i.to_u32() & 1 == 0 {
+            if t.heads[i].pace.blank(now, next_refresh(t.heads[i].way.mode, now)) { s.tell_screen(t.heads[i], now, false) }
             continue
         }
-        // Also when it has another still to show.
-        if t.heads[i].pace.sent(now, gave is .Waits || t.heads[i].monitor.queues()) {
+        if t.heads[i].pace.sent(now, gave is .Waits || queues) {
             s.tell_screen(t.heads[i], now, gave is .Shown)
         }
     }
     if s.world.guard.is_shut() && t.is_covered() { s.world.guard.shown() }
     s.tty = .Some(t)
 }
+
+/// When a screen in this mode has its next refresh, if one is now. Never sooner than nobody's
+/// display would: a frame that shows nothing is no reason to hurry clients.
+fn next_refresh(mode: [u8], now: u64) -> u64 { now + std.num.max(scoot.drm.refresh_of(mode).to_u64(), scoot.pace.FRAME_NS) }
 
 priv fn Server.tell_screen(mut s: Server, h: scoot.tty.Head, now: u64, vsync: bool) {
     s.world.flash = scoot.world.Flash { at: now, vsync, refresh: scoot.drm.refresh_of(h.way.mode), direct: h.direct }
@@ -182,7 +187,7 @@ priv fn Server.recall_one(mut s: Server) needs { scoot.sys.Sys, scoot_gl.Driver,
 /// An output's screen shows its last frame since `at`, as the card says.
 fn Server.lit(mut s: Server, output: u64, at: u64, now: u64) {
     let .Some(t) = s.tty.take() else { return }
-    if t.heads.find_index({ h => h.output == output }) is .Some(i) && t.heads[i].pace.shown() {
+    if t.heads.find_index({ h => h.output == output }) is .Some(i) && t.heads[i].pace.shown(next_refresh(t.heads[i].way.mode, now)) {
         // A card with another clock is not believed.
         s.world.flash = scoot.world.Flash { at: if at <= now && now - at < scoot.monitor.LOST_NS { at } else { now }, vsync: true, refresh: scoot.drm.refresh_of(t.heads[i].way.mode), direct: t.heads[i].direct }
         s.world.presented_on(millis(now), output)

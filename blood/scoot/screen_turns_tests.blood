@@ -38,6 +38,8 @@ enum Act {
     Blanks
     BlanksDrawn
     BlanksBeside
+    Hears
+    HearsDrawn
 }
 
 /// Socket `i` has a screen that says it is that number, 0 for one that does not say; or none.
@@ -126,7 +128,7 @@ priv fn rode(ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>) -> u64 { 
 /// of a GPU's need a system that makes dma-bufs; without it they show nothing.
 fn playing(act: Act) -> str needs { Backdrop } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
     // Whatever has a screen may ask how the GPU does.
-    let drawn = act != .Locks && act != .Shot && act != .Moves && act != .Films && act != .Docks && act != .Blanks && act != .BlanksBeside
+    let drawn = act != .Locks && act != .Shot && act != .Moves && act != .Films && act != .Docks && act != .Blanks && act != .BlanksBeside && act != .Hears
     let images = act == .Cut || act == .Solid || act == .Goes || act == .Shut
     let (file, memory) = scoot.sys.shared([0])?
     for x in [file, memory] { if x >= 0 { scoot.sys.close(x) } }
@@ -384,6 +386,7 @@ fn playing(act: Act) -> str needs { Backdrop } fails { Refused, scootkit.control
                 }
             }
             .Blanks | .BlanksDrawn | .BlanksBeside => if wrong.is_empty() { wrong = c.blanks(ledger, clock, act == .BlanksBeside)? }
+            .Hears | .HearsDrawn => if wrong.is_empty() { wrong = c.hears(ledger, clock)? }
             .Docks => {
                 c.plugs(ledger, [.Some(7), .Some(1), .Some(2)])
                 let names = [o.name.clone() for o in c.s.world.outputs]

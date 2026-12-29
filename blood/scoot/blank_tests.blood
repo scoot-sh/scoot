@@ -5,7 +5,9 @@ namespace scoot.server
 /// A panel of 100 by 100 in the middle of the output, not shown yet.
 struct Panel { fd: i32, file: i32, c: u64, m: scoot.sys.Message }
 
-const CALL: u32 = 10
+const PRESENTATION: u32 = 10
+const CALL: u32 = 11
+const FEEDBACK: u32 = 12
 const MS: u64 = 1_000_000
 
 fn House.panel(mut h: House, color: u32) -> Panel needs { Machine, std.Unsafe } fails { std.os.Errno } {
@@ -20,7 +22,7 @@ fn House.panel(mut h: House, color: u32) -> Panel needs { Machine, std.Unsafe } 
 fn Scene.panel(mut c: Scene, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, color: u32) -> Panel needs { Boards } fails { std.os.Errno } {
     let (ours, theirs) = scoot.sys.pair()?
     let _ = c.s.take(theirs)
-    let p = Panel { fd: ours, file: pool(color)?, c: c.s.world.clients.len() - 1, m: scoot.sys.Message.new() }
+    let p = Panel { fd: ours, file: pool(color)?, c: c.s.world.clients.find_index({ k => k.live && k.surfaces.is_empty() }) ?? 0, m: scoot.sys.Message.new() }
     p.greets()
     c.turn(ledger)
     let _ = heard(p.fd)
@@ -39,6 +41,7 @@ fn Panel.greets(mut p: Panel) needs { scoot.sys.Sys } {
     scoot.ask.wl_compositor_create_surface(mut o, 3, 8)
     scoot.ask.zwlr_layer_shell_v1_get_layer_surface(mut o, 4, 9, 8, 0, 3, b"panel")
     scoot.ask.zwlr_layer_surface_v1_set_size(mut o, 9, 100, 100)
+    scoot.ask.wl_registry_bind(mut o, 2, 30, b"wp_presentation", 1, PRESENTATION)
     tell(mut p.m, p.fd, o.bytes, at, p.file)
 }
 
@@ -46,28 +49,46 @@ fn Panel.greets(mut p: Panel) needs { scoot.sys.Sys } {
 fn House.spins(mut h: House) needs { Machine, std.Unsafe } { for _ in 0..4 { let _ = h.server.turn(mut h.turn, h.ready) } }
 
 /// Commits nothing new. `margin`: but a wish, so that everything is placed again, and nothing
-/// moves: a panel in the middle has no edge to keep from.
-fn Panel.asks(mut p: Panel, calls: bool = false, margin: i32 = 0) needs { scoot.sys.Sys } {
+/// moves: a panel in the middle has no edge to keep from. `when`: it asks also when that is shown.
+fn Panel.asks(mut p: Panel, calls: bool = false, margin: i32 = 0, when: bool = false) needs { scoot.sys.Sys } {
     let o = scoot.wire.Out {}
     if margin != 0 { scoot.ask.zwlr_layer_surface_v1_set_margin(mut o, 9, margin, 0, 0, 0) }
     if calls { scoot.ask.wl_surface_frame(mut o, 8, CALL) }
+    if when { scoot.ask.wp_presentation_feedback(mut o, PRESENTATION, 8, FEEDBACK) }
     scoot.ask.wl_surface_commit(mut o, 8)
     tell(mut p.m, p.fd, o.bytes, 0, -1)
 }
 
 /// Commits its picture, and answers the last word on its size if that is still to be done.
-fn Panel.shows(mut p: Panel, w: scoot.world.World, calls: bool = false) needs { scoot.sys.Sys } {
+fn Panel.shows(mut p: Panel, w: scoot.world.World, calls: bool = false, when: bool = false) needs { scoot.sys.Sys } {
     let o = scoot.wire.Out {}
     for s in w.clients[p.c].surfaces { if s.id == 8 && !s.asked.is_empty() { scoot.ask.zwlr_layer_surface_v1_ack_configure(mut o, 9, s.asked[s.asked.len() - 1].serial) } }
     scoot.ask.wl_surface_attach(mut o, 8, 7, 0, 0)
     scoot.ask.wl_surface_damage(mut o, 8, 0, 0, 100, 100)
     if calls { scoot.ask.wl_surface_frame(mut o, 8, CALL) }
+    if when { scoot.ask.wp_presentation_feedback(mut o, PRESENTATION, 8, FEEDBACK) }
     scoot.ask.wl_surface_commit(mut o, 8)
     tell(mut p.m, p.fd, o.bytes, 0, -1)
 }
 
 /// How often it was told that a frame is out since it last looked; 99 when it was cut off.
 fn Panel.calls(p: Panel) -> u32 needs { std.os.Libc } { times(p.fd, CALL, 0) }
+
+/// What it was told of frames since it last looked: how often that one is out, how often when
+/// it was shown, and whether the last of these was a refresh of a screen.
+struct Said { calls: u32 = 0, shown: u32 = 0, vsync: bool = false }
+
+fn Panel.hears(p: Panel) -> Said needs { std.os.Libc } {
+    let .Some(all) = heard(p.fd) else { return Said { calls: 99, shown: 99 } }
+    let (s, at) = (Said {}, 0u64)
+    while at + 8 <= all.len() {
+        let (of, what) = (std.bytes.load_u32_le(all, at), std.bytes.load_u32_le(all, at + 4))
+        if of == CALL && what & 0xffff == 0 { s.calls += 1 }
+        if of == FEEDBACK && what & 0xffff == 1 { s.shown += 1; s.vsync = std.bytes.load_u32_le(all, at + 32) & scoot.wp_presentation_feedback.KIND_VSYNC != 0 }
+        at += std.num.max((what >> 16).to_u64(), 8)
+    }
+    s
+}
 
 /// How often it heard event `event` of its object `of`.
 priv fn times(fd: i32, of: u32, event: u32) -> u32 needs { std.os.Libc } {
@@ -451,7 +472,8 @@ fn Scene.blanks(mut c: Scene, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.B
     if two && (c.taken(other) - drew < 50 || c.taken(other) - drew > 62) { return "the other screen was given ${c.taken(other) - drew} frames in a second" }
     if two { wrong = c.rest(ledger, clock, mut std.tape.fresh(1))? }
     if wrong.is_empty() { wrong = c.judge(ledger) }
-    if two || !wrong.is_empty() { return wrong }
+    if !wrong.is_empty() { return wrong }
+    if two { return c.crawls(ledger, clock, other)? }
     // Pictures of the screen, one asked for after the other, keep to the beat too.
     let m = scoot.sys.Message.new()
     let camera = c.films(mut m)?
@@ -472,9 +494,14 @@ fn Scene.blanks(mut c: Scene, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.B
     scoot.sys.close(camera.fd)
     scoot.sys.close(camera.file)
     if served != 1 { return "${served} pictures of 5 were served within one frame" }
-    // A movement so slow that most of its frames move nothing keeps to the beat.
+    c.crawls(ledger, clock, 0)?
+}
+
+/// A movement so slow that most of its frames move nothing keeps to the beat, on each screen.
+priv fn Scene.crawls(mut c: Scene, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.Books>>, clock: std.sync.Shared<std.sync.Mutex<u64>>, on: u64) -> str needs { Boards } fails { std.os.Errno } {
+    let _ = c.s.world.act(.FocusOutput(scoot_core.OutputId { n: c.s.world.outputs[on].id }))
     for _ in 0..2 { c.opens(false, true)? }
-    wrong = c.rest(ledger, clock, mut std.tape.fresh(1))?
+    let wrong = c.rest(ledger, clock, mut std.tape.fresh(1))?
     c.s.world.set_motion(scoot.motion.Settings { on: true, length: 200_000 * MS, easing: .Linear })
     let _ = c.s.world.act(.MoveColumn { dir: .Left })
     c.s.world.settle()
@@ -485,14 +512,14 @@ fn Scene.blanks(mut c: Scene, ledger: std.sync.Shared<std.sync.Mutex<scoot.drm.B
         c.answer(ledger, 7)
         passes(clock, 1)
     }
-    if wrong.is_empty() && !c.s.world.animates_on(c.s.world.outputs[0].id) { wrong = "nothing moves" }
+    if wrong.is_empty() && !c.s.world.animates_on(c.s.world.outputs[on].id) { wrong = "nothing moves" }
     wrong
 }
 
-priv fn passes(clock: std.sync.Shared<std.sync.Mutex<u64>>, ms: u64) { std.sync.Shared.with_mutex<u64, ()>(clock, { mut n => n += ms * MS }) }
+fn passes(clock: std.sync.Shared<std.sync.Mutex<u64>>, ms: u64) { std.sync.Shared.with_mutex<u64, ()>(clock, { mut n => n += ms * MS }) }
 
 /// How many frames screen `i` took so far.
-priv fn Scene.taken(c: Scene, i: u64) -> u64 { if c.s.tty is .Some(t) { t.heads[i].given[0] + t.heads[i].given[1] + t.heads[i].given[2] } else { 0 } }
+fn Scene.taken(c: Scene, i: u64) -> u64 { if c.s.tty is .Some(t) { t.heads[i].given[0] + t.heads[i].given[1] + t.heads[i].given[2] } else { 0 } }
 
 test "on a screen, too, an empty commit keeps no picture waiting, whoever draws and beside another screen" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot.easel.Doors, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.seatd.Pretends } {

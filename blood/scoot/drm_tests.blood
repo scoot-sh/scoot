@@ -79,5 +79,7 @@ test "how long a refresh takes is worked out from the mode" {
     assert scoot.drm.refresh_of(mode(586_586, 2720, 1497, 5)) == 6_941_590
     // Interlaced it shows a half each time; low sizes show each line twice.
     assert scoot.drm.refresh_of(mode(74_250, 2200, 1125, 16)) == 16_666_666 && scoot.drm.refresh_of(mode(25_175, 800, 262, 32)) == 16_651_438
+    // A slow screen has its next refresh later than the usual one, a fast one is not asked sooner.
+    assert scoot.server.next_refresh(mode(74_250, 2200, 1125, 5), 7) == 33_333_340 && scoot.server.next_refresh(mode(586_586, 2720, 1497, 5), 7) == 7 + scoot.pace.FRAME_NS
     for bad in [mode(0, 2200, 1125, 0), mode(1, 65_535, 65_535, 0), mode(1000, 0, 5, 0), []] { assert scoot.drm.refresh_of(bad) == scoot.world.REFRESH_NS }
 }

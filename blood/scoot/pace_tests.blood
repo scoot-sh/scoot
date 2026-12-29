@@ -60,12 +60,14 @@ test "a frame that showed nothing keeps no other waiting, up to a few of them, a
     // From the next beat on it is all as before.
     assert p.turn(next) && p.blank(next, next + FRAME_NS) && p.turn(next + 1)
     // One that showed something is followed by the beat.
-    assert p.sent(next + 1, false) && p.due() == next + 1 + FRAME_NS && p.due(true) == p.due()
+    // They just heard of one, so they hear of it then.
+    assert !p.sent(next + 1, false) && p.due() == next + 1 + FRAME_NS && p.due(true) == p.due()
     // A display that has shown it lets everybody go on, and those before it no longer count.
     let q = Pace.new()
     for i in 1u64..FREE.to_u64() + 1 { let _ = q.blank(i, FRAME_NS) }
-    assert !q.sent(100, true) && q.shown() && q.due(true) == q.due() && q.due() <= 100
-    assert q.blank(101, 101 + FRAME_NS) && q.turn(102)
+    assert !q.sent(100, true) && q.shown(200) && q.due() <= 100
+    // Whoever has nothing new to show hears of the next at the next refresh.
+    assert q.due(true) == 200 && !q.blank(101, 101 + FRAME_NS) && q.turn(102) && q.blank(200, 200 + FRAME_NS)
 }
 
 test "a frame that showed nothing leaves the beat of the others alone" {
@@ -76,4 +78,18 @@ test "a frame that showed nothing leaves the beat of the others alone" {
     let _ = p.blank(next, p.beat_after(next, next + 100_000))
     p.keep_time(next, next + 200_000, false)
     assert p.due() == from + 2 * 1_000_000_000 / 60
+}
+
+test "clients hear of a frame once for each time, whether a host says at once that it shows it or only at its refresh" {
+    let p = Pace.new()
+    assert p.blank(100, 1_000)
+    // The host is quick: they only just heard of the one before. The next may be drawn all the same.
+    assert !p.sent(200, true) && !p.passed_on(300) && p.due() <= 300 && p.due(true) == 1_000
+    assert !p.sent(400, true) && !p.passed_on(500) && p.due(true) == 1_000
+    assert p.blank(1_000, 2_000)
+    assert !p.sent(1_100, true) && p.passed_on(2_000) && p.due(true) == 2_000 + FRAME_NS
+    // After one that showed something nobody waits, however fast the host is.
+    assert !p.sent(2_100, true) && p.passed_on(2_200)
+    // What was not sent is not shown.
+    assert !p.passed_on(2_300) && !p.shown(2_300)
 }

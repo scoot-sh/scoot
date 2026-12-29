@@ -10,9 +10,12 @@ pub struct Pace {
     priv coming: Option<u64> = .None
     /// The beat that the next frame is for.
     priv kept: u64 = 0
-    /// After frames that showed nothing new: until then who only waits to hear of a
-    /// frame does not, and how many of them there were since the last beat.
+    /// Nobody hears of another frame before this: once for each refresh is enough,
+    /// whatever the frames had.
     priv hush: u64 = 0
+    /// What they heard of last showed nothing.
+    priv hollow: bool = false
+    /// Frames that showed nothing new since the last beat.
     priv blanks: u32 = 0
 }
 
@@ -48,6 +51,7 @@ pub fn Pace.blank(mut p: Pace, now: u64, next: u64) -> bool {
     let first = now >= p.hush
     if first {
         p.hush = next
+        p.hollow = true
         p.blanks = 0
     }
     p.blanks += 1
@@ -56,13 +60,14 @@ pub fn Pace.blank(mut p: Pace, now: u64, next: u64) -> bool {
 }
 
 /// A frame was drawn, or there was nothing to draw. `waits`: a display has it
-/// and will say when it shows. True when clients should hear of it at once.
+/// and will say when it shows. True when clients should hear of it at once. Not when
+/// they just heard of one that showed nothing: this one did not wait for its beat, and
+/// they hear of it then.
 pub fn Pace.sent(mut p: Pace, now: u64, waits: bool) -> bool {
     p.next = now + FRAME_NS
-    p.hush = 0
     p.blanks = 0
     p.coming = if waits { .Some(now) } else { .None }
-    !waits
+    !waits && now >= p.hush
 }
 
 /// The beat that frames keep to when nobody's display does: the last one at or
@@ -102,10 +107,22 @@ pub fn Pace.beat_after(p: Pace, from: u64, now: u64, covers: bool = false) -> u6
 }
 
 /// The display shows the last frame: true when that is news. The next may be
-/// drawn at once, for the next refresh.
-pub fn Pace.shown(mut p: Pace) -> bool {
+/// drawn at once, for the next refresh, which is at `refresh`.
+pub fn Pace.shown(mut p: Pace, refresh: u64) -> bool {
     if p.coming is .None { return false }
     p.coming = .None
     p.next = 0
+    p.hush = refresh
+    p.hollow = false
     true
+}
+
+/// The same from a host, which may say so at once and not at a refresh. Clients who just
+/// heard of a frame that showed nothing hear of this one when that one's time is over.
+pub fn Pace.passed_on(mut p: Pace, now: u64) -> bool {
+    let hush = p.hush
+    let early = p.hollow && now < hush
+    if !p.shown(now + FRAME_NS) { return false }
+    if early { p.hush = hush; p.hollow = true }
+    !early
 }
