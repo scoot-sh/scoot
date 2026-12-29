@@ -1,15 +1,15 @@
 // A whole look from a wallpaper's pixels: the port of scoot-look's
-// `from_image` (crates/scoot-look/src/from_image.rs and its oklab, cluster,
+// `from_image` (blood/scoot-look/picture.blood and its colors, clusters,
 // palette and terminal modules), the generator behind
 // `scoot look new NAME --from-image PATH`.
 //
-// Given the same downsampled pixels, this and the Rust produce the same
+// Given the same downsampled pixels, this and the program produce the same
 // palette: every expression below has a twin there, with the same operations
 // in the same order (`h * Math.PI / 180`, `Math.floor(x + 0.5)` for rounding),
 // pixel colors are quantized to integers before clustering (so the clustering
 // is exact integer arithmetic), and every choice breaks ties by the same
-// fixed order. tests/from-image.test.ts checks this against fixtures the Rust
-// binary wrote (`scoot-look from-pixels`); tests/parity.test.ts re-runs the
+// fixed order. tests/from-image.test.ts checks this against fixtures the
+// program wrote (`scoot-look from-pixels`); tests/parity.test.ts re-runs the
 // binary over the same pixels in CI. Change both sides together.
 
 import { contrastRatio, mix } from "./color"

@@ -104,8 +104,9 @@ test "what is sent behind a wait stays with the caller, and is served after the 
         assert !h.stirs(now)
         h.desk.finish(now, 0)
         assert h.read(0) == "" && h.desk.due(now, 0) > now
-        // The answer, and then the first of the rest without anything else happening.
-        let later = now + 30 * MS
+        // The answer, and then the first of the rest without anything else happening. The wait
+        // began when it was taken, which on a busy machine is long after `now`.
+        let later = std.sys.Clock.now() + 30 * MS
         h.desk.finish(later, 0)
         assert h.read(0).starts_with("{\"type\":\"idle\"") && h.stirs(later)
         h.desk.hear(asked.from)
@@ -122,8 +123,9 @@ test "what came with a wait is served after the answer, though nothing else happ
         let .Some(asked) = h.desk.next(now) else { fail std.os.Errno { code: 0 } }
         assert h.desk.takes(asked.from, ipc.decode_request(asked.line)?) is .Later
         assert h.next(now) == 99 && h.desk.due(now, 0) > now
-        h.desk.finish(now + 30 * MS, 0)
-        assert h.desk.due(now + 30 * MS, 0) == now + 30 * MS && h.next(now + 30 * MS) == 0
+        let later = std.sys.Clock.now() + 30 * MS
+        h.desk.finish(later, 0)
+        assert h.desk.due(later, 0) == later && h.next(later) == 0
         h.close()
     }
 }
@@ -146,10 +148,10 @@ test "who hangs up while he waits is let go, and who only sends no more is answe
         for id in ids { h.desk.hear(id) }
         h.desk.finish(now, 0)
         assert !h.desk.has(ids[0]) && h.desk.has(ids[1])
-        h.desk.finish(now + 30 * MS, 0)
+        h.desk.finish(std.sys.Clock.now() + 30 * MS, 0)
         assert h.read(1).starts_with("{\"type\":\"idle\"")
         h.desk.hear(ids[1])
-        h.desk.finish(now + 30 * MS, 0)
+        h.desk.finish(std.sys.Clock.now() + 30 * MS, 0)
         assert !h.desk.has(ids[1])
         h.close()
     }

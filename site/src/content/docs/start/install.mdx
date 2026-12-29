@@ -160,7 +160,7 @@ name everywhere below.
 
 2. `configuration.nix` is the system side: the login-screen entry and
    the system services. Add these lines to the one you have. The cache
-   lines save compiling Smithay on the first rebuild.
+   lines save compiling scoot on the first rebuild.
 
    ```nix title="configuration.nix"
    {
@@ -395,22 +395,20 @@ command per distro.
 </TabItem>
 <TabItem label="From source">
 
-Rust 1.88 or newer. On Debian 13 or Ubuntu 24.04 and newer (older releases do not ship `libdisplay-info-dev`):
+Building takes [Nix](https://nixos.org/download/), which brings the compiler
+and every library. One command makes the packages for your distribution, one
+the programs for a system with Nix:
 
 ```sh
-sudo apt install pkg-config libwayland-dev libxkbcommon-dev libinput-dev \
-  libdrm-dev libdisplay-info-dev libseat-dev libudev-dev libpixman-1-dev \
-  libgbm-dev libegl-dev libdbus-1-dev
 git clone https://github.com/scoot-sh/scoot
 cd scoot
-cargo build --release -p scoot -p scootbar -p scootbg
+nix build .#legacyPackages.x86_64-linux.scoot-blood-distro.amd64   # .deb, .rpm and Arch
+nix build .#scoot-blood-all                                         # result/bin
 ```
 
-This builds the programs written in Rust; a release after v0.9.0 holds
-those [written in Blood](../../reference/nix/#blood-or-rust). The binaries
-are in `target/release/`. Copy them to a directory on your `PATH`. To
-build `.deb`, `.rpm` or Arch packages yourself, see
-[Package scoot offline](../../reference/packaging/).
+On an ARM machine write `aarch64-linux` and `arm64`. The packages are in
+`result/`; what they depend on is in
+[Package scoot](../../reference/packaging/).
 
 </TabItem>
 </Tabs>

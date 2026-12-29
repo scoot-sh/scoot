@@ -141,4 +141,29 @@ test "a time of day comes once a day, however the clock jumps" {
     }
 }
 
-
+/// Every clock of the desktop reads that file, the lock screen's too.
+test "no damage to a zone's file ends who reads it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("zone") { dir =>
+        let whole = std.sys.Fs.read("${zones()}/America/New_York")?
+        let tried: Vec<Vec<u8>> = []
+        for at in 0..whole.len() {
+            // Its heads and its rule whole, and some of the long lists between.
+            if at >= 100 && at + 100 < whole.len() && at % 41 != 0 { continue }
+            tried.push(whole[..at].to_vec())
+            for b in [0u8, 0x7f, 0xff] {
+                let bad = whole.clone()
+                bad[at] = b
+                tried.push(bad)
+            }
+        }
+        let read: u64 = 0
+        for bytes in tried {
+            std.sys.Fs.write("${dir}/z", bytes)?
+            let z = named("${dir}/z")
+            if z.problem == "" { read += 1 } else { assert z.at(0).offset_secs == 0 }
+            for t in [std.i64.MIN, -1, 0, 1_782_864_000, 1 << 40, std.i64.MAX] { let _ = z.at(t) }
+            for day in [-3000i64, 20_520, 37_000] { let _ = z.reach(day, 150) }
+        }
+        assert read > 0 && read < tried.len()
+    }? }
+}

@@ -19,7 +19,7 @@
 let
   patience = if slow then 900 else 90;
   password = "correct-horse-7";
-  inherit (packages.${pkgs.stdenv.hostPlatform.system}) scootbar-blood scootlock-blood;
+  inherit (packages.${pkgs.stdenv.hostPlatform.system}) scootbar scootlock;
 in
 pkgs.testers.runNixOSTest {
   name = "scoot-blood";
@@ -42,8 +42,8 @@ pkgs.testers.runNixOSTest {
       pkgs.foot
       pkgs.kbd
       pkgs.perl
-      scootbar-blood
-      scootlock-blood
+      scootbar
+      scootlock
     ];
     # What home-manager would write.
     systemd.tmpfiles.settings."20-alice" = {

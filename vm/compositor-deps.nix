@@ -1,4 +1,4 @@
-# The libraries a Smithay compositor links against. One list, used by both the
+# The libraries a compositor may link against. One list, used by both the
 # VM's system profile (configuration.nix) and the dev shell (../flake.nix), so
 # the two cannot drift apart. Order matters for the VM: changing it changes
 # the system closure.

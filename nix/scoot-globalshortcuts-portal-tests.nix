@@ -4,8 +4,7 @@
 #
 # What this pins:
 # - `enable = false` manages nothing; a null package is refused by name;
-# - `features` reaches the build as `buildNoDefaultFeatures` +
-#   `buildFeatures`, and an empty list builds the one backend as is;
+# - a `features` list from an old config changes nothing and is told so;
 # - the user unit: `Type=dbus` with the bus name, `ExecStart` the
 #   daemon, `RestartPreventExitStatus=3` (a taken name is a stopped
 #   unit, never a restart loop), the WAYLAND_DISPLAY condition, and the
@@ -101,14 +100,8 @@ let
   failing = e: map (a: a.message) (lib.filter (a: !a.assertion) e.config.assertions);
 
   plain = evalHome { enable = true; };
-  recorded = evalHome {
+  listed = evalHome {
     enable = true;
-    package = recorder;
-    features = [ ];
-  };
-  unrecordable = evalHome {
-    enable = true;
-    package = fakePortal;
     features = [ ];
   };
   off = evalHome { };
@@ -127,16 +120,6 @@ let
     systemd.enable = false;
   };
 
-  # A stand-in package that records the arguments `.override` was given.
-  fakePortal = pkgs.runCommand "fake-portal" { } ''
-    mkdir -p $out/bin
-    printf '#!/bin/sh\n' > $out/bin/scoot-globalshortcuts-portal
-    chmod +x $out/bin/scoot-globalshortcuts-portal
-  '';
-  recorder = fakePortal // {
-    override = args: fakePortal // { overrideArgs = args; };
-  };
-
   homeSvc = plain.config.systemd.user.services.scoot-globalshortcuts-portal;
   osSvc = os.config.systemd.user.services.scoot-globalshortcuts-portal;
   activationSource =
@@ -145,17 +128,12 @@ let
 
   is = a: b: a == b;
   checks = {
-    "features reaches the build as no-default-features + the list" =
-      recorded.config.programs.scoot-globalshortcuts-portal.finalPackage.overrideArgs == {
-        buildNoDefaultFeatures = true;
-        buildFeatures = [ ];
-      };
-    "features null leaves the package untouched" =
-      plain.config.programs.scoot-globalshortcuts-portal.finalPackage == portal;
-    "features with a package that has no .override is refused by name" =
-      lib.any (lib.hasInfix "programs.scoot-globalshortcuts-portal.features needs") (
-        failing unrecordable
-      );
+    "a features list does nothing, and says so" =
+      listed.config.programs.scoot-globalshortcuts-portal.finalPackage == portal
+      &&
+        map (lib.hasInfix "programs.scoot-globalshortcuts-portal.features does nothing") listed.config.warnings
+        == [ true ]
+      && plain.config.warnings == [ ];
     "enable = false manages nothing" =
       off.config.home.packages == [ ]
       && off.config.xdg.dataFile == { }

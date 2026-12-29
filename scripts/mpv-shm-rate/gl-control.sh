@@ -3,7 +3,7 @@
 # usage: gl-control.sh <outdir>
 set -u
 D=$1
-SCOOT=/var/cargo-target/debug/scoot
+SCOOT=${SCOOT:-result/bin/scoot}
 GEARS=/nix/store/8l6kj814gkkq8yw1qcjw9pr8hdy98wbz-mesa-demos-9.0.0/bin/es2gears_wayland
 mkdir -p "$D"
 for R in cpu gpu; do

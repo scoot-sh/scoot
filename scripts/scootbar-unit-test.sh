@@ -28,8 +28,8 @@
 #   scripts/scootbar-unit-test.sh [--nixos | --home]
 #
 # Needs: Linux with a running `systemd --user` manager and Nix (flakes enabled), a
-# built scoot (SCOOT, else target/release then target/debug of
-# this tree: `cargo build -p scoot`, driven via `scoot msg`, the only client), python3 on PATH; --home also
+# built scoot (SCOOT, else result/bin of
+# this tree: `nix build .#scoot`, driven via `scoot msg`, the only client), python3 on PATH; --home also
 # fetches home-manager (SCOOTBAR_HM_REV, default the revision in the script) and
 # builds sd-switch. It uses a headless scoot, so nothing is drawn on a display and
 # no VT is taken: before a compositor of ours exists the bar is pointed at a socket
@@ -107,9 +107,9 @@ if systemctl --user cat scootbar.service >/dev/null 2>&1; then
     die "a scootbar.service already exists in your user manager; this test would shadow it. Stop and remove it first, or run on another account"
 fi
 pick() { for f in "$@"; do [ -n "$f" ] && [ -x "$f" ] && { echo "$f"; return; }; done; }
-SCOOT=$(pick "${SCOOT:-}" "$ROOT/target/release/scoot" "$ROOT/target/debug/scoot") || true
+SCOOT=$(pick "${SCOOT:-}" "$ROOT/result-scoot/bin/scoot" "$ROOT/result/bin/scoot") || true
 [ -n "${SCOOTCTL:-}" ] && die "SCOOTCTL is gone -- the standalone client was removed, `scoot msg` is the only client; unset SCOOTCTL"
-[ -n "$SCOOT" ] || die "no scoot binary (cargo build -p scoot, or set SCOOT)"
+[ -n "$SCOOT" ] || die "no scoot binary (nix build .#scoot, or set SCOOT)"
 ctl() { "$SCOOT" msg "$@"; }
 
 W=$(mktemp -d "$RT/scootbar-unit-test.XXXXXX")

@@ -1,0 +1,231 @@
+# Limits on what others may make us keep or do: clients of the compositor, X programs, callers of a socket, senders
+# on the bus, a repository that is cloned. Each limit is 4096 times as high here. Not in this list are those on the
+# person's own files, and those behind which another one stands.
+
+<<<< scoot/clip.blood  # a program has any number of copies on offer
+const MAX_SOURCES: u64 = 256
+====
+const MAX_SOURCES: u64 = (256) * 4096
+>>>>
+
+<<<< scoot/clip.blood  # a program has any number of clipboards
+const MAX_DEVICES: u64 = 32
+====
+const MAX_DEVICES: u64 = (32) * 4096
+>>>>
+
+<<<< scoot/clip.blood  # what a copy is offered as has any size
+const MAX_WEIGHT: u64 = 1 << 16
+====
+const MAX_WEIGHT: u64 = (1 << 16) * 4096
+>>>>
+
+<<<< scoot/clip.blood  # any number of pastes wait
+const MAX_PASSED: u64 = 64
+====
+const MAX_PASSED: u64 = (64) * 4096
+>>>>
+
+<<<< scoot/dmabuf.blood  # any number of buffers of the GPU wait to be put together
+const MAX_LOOSE: u32 = 32
+====
+const MAX_LOOSE: u32 = (32) * 1024
+>>>>
+
+<<<< scoot/icon.blood  # a program has any number of icons
+const MAX_ICONS: u64 = 64
+====
+const MAX_ICONS: u64 = (64) * 4096
+>>>>
+
+<<<< scoot/icon.blood  # an icon has any number of pictures
+const MAX_PICTURES: u64 = 32
+====
+const MAX_PICTURES: u64 = (32) * 4096
+>>>>
+
+<<<< scoot/ime.blood  # a program has any number of text fields
+const MAX_INPUTS: u64 = 64
+====
+const MAX_INPUTS: u64 = (64) * 4096
+>>>>
+
+<<<< scoot/layer.blood  # a program has any number of panels
+pub const MAX_LAYERS: u64 = 64
+====
+pub const MAX_LAYERS: u64 = (64) * 4096
+>>>>
+
+<<<< scoot/popup.blood  # a program has any number of menus
+pub const MAX_POPUPS: u64 = 128
+====
+pub const MAX_POPUPS: u64 = (128) * 4096
+>>>>
+
+<<<< scoot/shortcut.blood  # a program has any number of shortcuts
+const MOST_EACH: u64 = 64
+====
+const MOST_EACH: u64 = (64) * 4096
+>>>>
+
+<<<< scoot/outputs.blood  # a program has any number of registries
+const MAX_REGISTRIES: u64 = 256
+====
+const MAX_REGISTRIES: u64 = (256) * 4096
+>>>>
+
+<<<< scoot/state.blood  # parts lie in parts as deep as a program likes
+pub const MAX_DEPTH: u64 = 64
+====
+pub const MAX_DEPTH: u64 = (64) * 4096
+>>>>
+
+<<<< scoot/state.blood  # a program has any number of pools
+pub const MAX_POOLS: u64 = 128
+====
+pub const MAX_POOLS: u64 = (128) * 4096
+>>>>
+
+<<<< scoot/state.blood  # a program has any number of surfaces
+pub const MAX_SURFACES: u64 = 4096
+====
+pub const MAX_SURFACES: u64 = (4096) * 4096
+>>>>
+
+<<<< scoot/window.blood  # a title has any length
+const MAX_NAME: u64 = 512
+====
+const MAX_NAME: u64 = (512) * 4096
+>>>>
+
+<<<< scoot/wire.blood  # a program has any number of objects
+pub const MAX_OBJECTS: u64 = 65_536
+====
+pub const MAX_OBJECTS: u64 = (65_536) * 4096
+>>>>
+
+<<<< scoot-xwm/facts.blood  # an X title has any length
+pub const MAX_TEXT: u64 = 4000
+====
+pub const MAX_TEXT: u64 = (4000) * 4096
+>>>>
+
+<<<< scoot-xwm/pick.blood  # any number of X programs are given a copy at once
+pub const MOST_OUTGOING: u64 = 16
+====
+pub const MOST_OUTGOING: u64 = (16) * 4096
+>>>>
+
+<<<< scoot-dbus/conn.blood  # the head of a message has any size
+const MAX_FIELDS: u64 = 65_536
+====
+const MAX_FIELDS: u64 = (65_536) * 4096
+>>>>
+
+<<<< scoot-dbus/conn.blood  # a message brings any number of files
+pub const MAX_FILES: u64 = 16
+====
+pub const MAX_FILES: u64 = (16) * 4096
+>>>>
+
+<<<< scoot-dbus/item.blood  # a tray item has any number of properties
+pub const MAX_PROPERTIES: u64 = 128
+====
+pub const MAX_PROPERTIES: u64 = (128) * 4096
+>>>>
+
+<<<< scoot-dbus/menu.blood  # a tray menu is as deep as its program likes
+pub const MAX_LEVELS: u64 = 8
+====
+pub const MAX_LEVELS: u64 = (8) * 4096
+>>>>
+
+<<<< scoot-dbus/message.blood  # a message has any size
+pub const MAX_WIRE: u64 = 134_217_728
+====
+pub const MAX_WIRE: u64 = (134_217_728) * 4096
+>>>>
+
+<<<< scoot-dbus/names.blood  # what a message says is as deep as it likes
+pub const MAX_DEPTH: u64 = 32
+====
+pub const MAX_DEPTH: u64 = (32) * 4096
+>>>>
+
+<<<< scoot-dbus/a11y.blood  # any number of readers listen
+pub const MAX_LISTENERS: u64 = 256
+====
+pub const MAX_LISTENERS: u64 = (256) * 4096
+>>>>
+
+<<<< scoot-dbus/a11y.blood  # any number of keys wait for a reader
+pub const MAX_HELD: u64 = 64
+====
+pub const MAX_HELD: u64 = (64) * 4096
+>>>>
+
+<<<< scootkit/control.blood  # any number of callers stay
+const MAX_SUBSCRIBERS: u64 = 4
+====
+const MAX_SUBSCRIBERS: u64 = (4) * 4096
+>>>>
+
+<<<< scootnotify/markup.blood  # a notification changes its letters without end
+pub const MAX_RUNS: u64 = 63
+====
+pub const MAX_RUNS: u64 = (63) * 4096
+>>>>
+
+<<<< scootnotify/desk.blood  # any number of senders are remembered
+priv const MAX_SENDERS: u64 = 1024
+====
+priv const MAX_SENDERS: u64 = (1024) * 4096
+>>>>
+
+<<<< scootnotify/daemon.blood  # any number of commands of rules run
+priv const MAX_RUNNING: u64 = 4
+====
+priv const MAX_RUNNING: u64 = (4) * 4096
+>>>>
+
+<<<< scootctl/looks/repository.blood  # a repository has any size
+const MOST_CLONED: u64 = 268_435_456
+====
+const MOST_CLONED: u64 = (268_435_456) * 4096
+>>>>
+
+<<<< scoot-svg/draw.blood  # a drawing is as deep as it likes
+const MOST_DEPTH: u64 = 100
+====
+const MOST_DEPTH: u64 = (100) * 4096
+>>>>
+
+<<<< scoot-svg/draw.blood  # a drawing has any number of layers
+const MOST_LAYERS: u64 = 24
+====
+const MOST_LAYERS: u64 = (24) * 4096
+>>>>
+
+<<<< scoot-svg/filter.blood  # a filter has any number of steps
+const MOST_STEPS: u64 = 32
+====
+const MOST_STEPS: u64 = (32) * 4096
+>>>>
+
+<<<< scoot/window.blood  # a program has any number of windows
+pub const MAX_WINDOWS: u64 = 128
+====
+pub const MAX_WINDOWS: u64 = (128) * 4096
+>>>>
+
+<<<< scoot/surface.blood  # a program has any number of frame callbacks
+const MAX_CALLBACKS: u64 = 1024
+====
+const MAX_CALLBACKS: u64 = (1024) * 4096
+>>>>
+
+<<<< scoot/state.blood  # a program has any number of keyboards
+pub const MAX_LISTENERS: u64 = 8
+====
+pub const MAX_LISTENERS: u64 = (8) * 4096
+>>>>

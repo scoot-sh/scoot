@@ -12,7 +12,7 @@
 #   --all       also those that need more than programs (root, a card, nix), as red.txt says
 # PROGRAMS: the folder of the good programs of Blood (good-programs.sh). RUST: those they are held
 # against (rust-now.sh), which may be the same but for --good. OUT: a folder to work in. TURN: a command that waits for a place on a busy machine.
-# TREE: the Rust sources (this repository). LIMIT: seconds for one
+# TREE: the Rust sources (`rust-now.sh $RUST sources` puts them where they are looked for). LIMIT: seconds for one
 # (180). SAID: a folder to keep what each said.
 set -u; cd "$(dirname "$0")" || exit 2; HERE=$PWD
 list= quick= rare= good= only=(); for a in "$@"; do case $a in --list) list=1 ;; --quick) quick=1 ;; --good) good=1 ;; --all) rare=1 ;; *) only+=("$a") ;; esac; done
@@ -42,7 +42,7 @@ for p in "$OUT/well"/* "$RUST"/*; do p=$(basename "$p"); [ -e "$OUT/idle/$p" ] |
 # Some start it with no PATH to find Python by.
 for p in "$OUT/idle"/*; do [ -L "$p" ] || sed -i "1s,.*,#!$(type -P python3)," "$p"; done
 # Those that play beside what is tested: nobody's own build is looked for.
-export RUST PROGRAMS OUT HERE HOST=$RUST SCOOT=$RUST/scoot MSG=$RUST/scoot SCOOTBG=$RUST/scootbg BG=$RUST/scootbg BAR=$RUST/scootbar TELL=$PROGRAMS/scootctl; . ./fonts.sh; export FONT JET PANEL_FONT=$FONT LOOKS=${LOOKS:-$HERE/../../looks} TREE=${TREE:-$HERE/../..}
+export RUST PROGRAMS OUT HERE HOST=$RUST SCOOT=$RUST/scoot MSG=$RUST/scoot SCOOTBG=$RUST/scootbg BG=$RUST/scootbg BAR=$RUST/scootbar TELL=$PROGRAMS/scootctl; . ./fonts.sh; export FONT JET PANEL_FONT=$FONT LOOKS=${LOOKS:-$HERE/../../looks} TREE=${TREE:-$RUST/sources}
 PACKAGES=${BLOOD_PKG_CACHE:-${BLOOD_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/blood}/v1/pkgs}
 BARE=$(tr : '\n' <<< "$PATH" | while read -r p; do [ -x "$p/blood" ] || printf '%s:' "$p"; done); export BARE=${BARE%:}
 ran=0

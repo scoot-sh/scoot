@@ -11,13 +11,13 @@ compatibility](./versions.md).
 
 Releases up to v0.9.0 hold the programs written in Rust, later ones those
 written in [Blood](https://github.com/anomalyco/blood). Settings, commands,
-key bindings and file names are the same; [what differs](./nix.md#blood-or-rust)
-is little. A release's notes say which it holds.
+key bindings and file names are the same; [what differs](./nix.md#blood-instead-of-rust)
+is little.
 
 ## Which file to download
 
 A release holds one set of files per architecture (`x86_64-linux`,
-`aarch64-linux`), plus the sources everything was built from:
+`aarch64-linux`), and beside them:
 
 | File | What it is |
 |---|---|
@@ -28,7 +28,6 @@ A release holds one set of files per architecture (`x86_64-linux`,
 | `scootnotify-<version>-<arch>` | The notification daemon |
 | `scoot-globalshortcuts-portal-<version>-<arch>` | The portal through which apps register global shortcuts |
 | `scoot-<version>-licenses.txt` | The licenses of what is compiled into the binaries |
-| `scoot-<version>-vendored.tar.gz` | The source: the exact tagged tree, with everything needed to build the programs in Rust offline (`vendor/`, `.cargo/config.toml`, `THIRD-PARTY-LICENSES`, `OFFLINE-BUILD.txt`). The programs in Blood are in `blood/`; their compiler and libraries are not in the file |
 | `sbom-scoot-<version>.cyclonedx.json` | What is compiled into the binaries, as CycloneDX JSON |
 | `SHA256SUMS` | The checksum of every file above |
 

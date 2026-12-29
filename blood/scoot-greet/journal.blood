@@ -11,7 +11,6 @@ priv const JOURNAL_HEAD: [u8] = b"scootgreet\n\n4\n1\n0\n0\n0\n"
 priv const DIARY_LINES: u64 = 64
 /// More than so many lines ever take.
 priv const DIARY_BYTES: u64 = 65_536
-priv const NOFOLLOW: i32 = 0x8000
 
 /// A stream to journald, or -1 if it does not answer at once. A program that
 /// writes to it waits for journald, as a service does.
@@ -38,10 +37,12 @@ fn to_journal(path: str, lines: str) needs { std.os.Libc, dbus.sys.Sys } {
 fn write_diary(path: str, text: str) needs { std.sys.Fs, std.sys.Clock, std.os.Libc } fails { std.os.Errno } {
     let line = std.time.format_civil(std.time.utc(std.sys.Clock.wall()), "%Y-%m-%dT%H:%M:%SZ")
     // Not through a link, and to read and write: that waits for no pipe.
-    let fd = std.os.open(path, std.os.O_RDWR | std.os.O_APPEND | std.os.O_CREAT | NOFOLLOW | std.os.O_CLOEXEC, 0o644)?
+    let fd = try { std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .ReadWriteCreateNoFollow, 0o644)? } catch { std.sys.IoError { .. } => fail std.os.Errno { code: 5 } }
     defer std.os.close_quiet(move fd)
     let s = std.sys.Fs.stat_fd(fd) catch { std.sys.IoError { .. } => return }
     if !(s.kind is .File) { return }
+    // Another seat's may write too: each line goes to the end (F_SETFL).
+    let _ = std.os.Libc.fcntl(fd.borrow().raw_fd(), 4, std.os.O_APPEND)?
     std.os.write_all(fd, std.bytes.of_str("${line} ${text}\n"))?
 
     let size = fd.lseek(0, 2)?

@@ -29,46 +29,29 @@ While it is off, the "Open or update the release PR" job fails with
 "not permitted to create or approve pull requests". Tagging a merged
 release PR does not need it.
 
-## Blood or Rust
+## Take a bad release back
 
-[`packaging/release-programs`](https://github.com/scoot-sh/scoot/blob/main/packaging/release-programs)
-holds one word, `blood` or `rust`: whose programs a release ships. The
-workflow reads it at the tagged commit. The names of the files are the same
-either way, so the install script and links keep working.
-
-**To go back to Rust** after a bad release:
-
-1. Rehearse it, from `main` as it is. Nothing is published:
-
-   ```sh
-   gh workflow run release.yml --ref main -f rehearse=true -f programs=rust
-   ```
-
-2. Change the word to `rust` in a pull request and merge it.
-3. Release the next patch version ([below](#every-release), or [by
-   hand](#tag-a-release-by-hand)). Never reuse the bad version: the install
-   script and package managers offer only a higher one.
-
-Until that is out, make the bad release a draft again. The install script
-then takes the one before it:
+Make it a draft again. The install script then takes the one before it:
 
 ```sh
 gh release edit vX.Y.Z --draft
 ```
 
+Then fix or revert the change on `main` and release the next patch version
+([below](#every-release), or [by hand](#tag-a-release-by-hand)). Never reuse the
+bad version: the install script and package managers offer only a higher one.
+
 ## Every release
 
 On every push to main, `scripts/release-pr` keeps one PR open titled
 `chore: release vX.Y.Z`, once one of the released programs has changed. It
-bumps the version in `VERSION` and `Cargo.toml` and writes the version's
+bumps the version in `VERSION` and writes the version's
 section in `CHANGELOG.md`: a list generated from the commits since the last
 tag, grouped by component, above the hand notes written under Unreleased.
 
 1. Read the PR. Below 1.0 a breaking change bumps the minor and anything
-   else the patch. To release a different version, edit `VERSION`,
-   `version` under `[workspace.package]` in `Cargo.toml` and the heading in
-   `CHANGELOG.md` on the PR branch `release-next`, then run
-   `scripts/sync-packaging-versions` and `scripts/sync-fuzz-locks` there.
+   else the patch. To release a different version, edit `VERSION` and the
+   heading in `CHANGELOG.md` on the PR branch `release-next`.
 2. Tidy the changelog section if needed. A change only to `packaging/`,
    `resources/`, the flake or the site is not listed and opens no PR: write a
    note under Unreleased.
@@ -79,10 +62,8 @@ tag, grouped by component, above the hand notes written under Unreleased.
    on the PR). This is when CI first runs on the release PR: the
    workflow dispatches nothing, because the branch moves on every push to main.
    Until `ci-ok` finishes green the PR cannot enter the merge queue; it
-   is the one required check, so read the packaging and release lint
-   results too before merging. The
-   builds of the Rust packages (`deb.yml`, `rpm.yml`, `arch.yml`) don't
-   run on their own; a release of Blood needs none of them.
+   is the one required check, so read the release lint result too before
+   merging.
 5. Check that the last night run is green
    (`gh run list --workflow blood-nightly.yml`), and [rehearse](#rehearse-a-release)
    the release on the PR's branch: `--ref release-next`.
@@ -92,7 +73,7 @@ tag, grouped by component, above the hand notes written under Unreleased.
 
 If a merged release got no tag, tag it yourself. The
 version's `## [X.Y.Z] - YYYY-MM-DD` heading must already be in
-`CHANGELOG.md` under Unreleased, and the workspace must be at that version:
+`CHANGELOG.md` under Unreleased, and `VERSION` must have that version:
 
 ```sh
 git switch main && git pull --ff-only
@@ -102,24 +83,22 @@ scripts/release-resolve vX.Y.Z --no-github   # the workflow's own gate, locally
 git push origin vX.Y.Z
 ```
 
-`release-resolve` refuses a tag whose version is not the workspace version,
+`release-resolve` refuses a tag whose version is not the one in `VERSION`,
 or that is not on main. The push starts the release workflow.
 
 ## What the workflow does with the tag
 
 1. Resolve the tag (`scripts/release-resolve`): the `vX.Y.Z` shape, the
-   workspace version at the tagged commit, `Cargo.toml` and every crate with
-   the same, on main, `blood` or `rust`. A release that is already complete is
-   a green no-op.
-2. Stage the vendored tarball, the SBOM and the licenses once.
+   version in `VERSION` at the tagged commit, on main. A release that is
+   already complete is a green no-op.
+2. Make the SBOM and the licenses once.
 3. Build `scoot`, `scootbg`, `scootbar`, `scootlaunch`, `scootnotify` and
    `scoot-globalshortcuts-portal` as portable glibc binaries for
    `x86_64-linux` and `aarch64-linux` (glibc floor 2.36), and check that
-   every binary starts on a bare Debian 12. In Blood, Nix builds them and
+   every binary starts on a bare Debian 12. Nix builds them and
    the `.deb`, `.rpm` and `.pkg.tar.zst` packages, which are then put over
-   the Rust ones, used and removed in clean containers; the packages stay
-   with the run and are not published. In Rust, `cargo --locked --offline`
-   builds them in a Debian 12 container.
+   the older ones, used and removed in clean containers; the packages stay
+   with the run and are not published.
 4. Assemble the files and `SHA256SUMS`, and take the version's
    `CHANGELOG.md` section as the release notes (`scripts/release-notes`).
 5. Verify them before anything is public: run each binary on bare Ubuntu and
@@ -141,9 +120,6 @@ release and no attestation. The files it would publish are the run's
 ```sh
 gh workflow run release.yml --ref <branch> -f rehearse=true
 ```
-
-`-f programs=rust` or `-f programs=blood` rehearses those, whatever
-`packaging/release-programs` says.
 
 ## Dry-run a tag
 
@@ -186,8 +162,8 @@ released". A retry never duplicates a release.
 > **Symptom:** the publish job says the release has a file that is not
 > released now.
 
-An earlier run left a file under a name that this one does not have, for
-example after `packaging/release-programs` changed. Nothing was changed. If the
+An earlier run left a file under a name that this one does not have.
+Nothing was changed. If the
 release is a draft, delete it and re-run the job; the tag stays:
 
 ```sh
@@ -252,9 +228,5 @@ lock diff and merge once they are green.
 ## Pins to bump over time
 
 Release creation and provenance need no signing key and no environment
-approval. For Blood, a human bumps the compiler (`scripts/update-blood`) and
-the Debian 12 files that set the glibc floor
-(`nix/blood-portable-cc.nix`). For Rust, the distro base
-(`debian:bookworm-slim`) and the toolchain in
-`.github/workflows/release.yml`, which must stay new enough to compile the
-tree. The workflow asserts the floor on every run.
+approval. A human bumps the compiler (`scripts/update-blood`) and the Debian 12
+files that set the glibc floor (`nix/blood-portable-cc.nix`). The workflow asserts the floor on every run.

@@ -6,8 +6,8 @@ Usage: scripts/scootgreet-lockout-translations LINUX_PAM_CHECKOUT [TAG ...]
 Reads `po/*.po` at each tag of a Linux-PAM git checkout (tags must be
 fetched) and prints, one per line, the English msgid and every translated,
 non-fuzzy msgstr (all plural forms) of pam_faillock's and pam_tally2's
-lockout messages. Redirect the output to
-crates/scootgreet/src/greetd/lockout/translations.txt.
+lockout messages: the lines of `LOCKOUTS` in
+blood/scoot-greet/lockout_words.blood.
 
 With no TAG, uses the releases the table was built from.
 """
@@ -31,19 +31,6 @@ MSGIDS = {
     "Account locked due to %u failed logins",
     "Account temporary locked (%ld seconds left)",
 }
-
-HEADER = """\
-# PAM's account lockout wording, in every language Linux-PAM ships: the
-# English msgid and each translated msgstr (all plural forms) of
-# pam_faillock's and pam_tally2's lockout messages, from Linux-PAM's po/
-# files at {tags}.
-# scootgreet acknowledges a PAM message that fills one of these templates
-# and never shows it (see ../lockout.rs). Regenerate with
-# scripts/scootgreet-lockout-translations.
-#
-# The translations are Linux-PAM's, by its translators, used under its
-# BSD-style licence, reproduced in this repository's NOTICE.
-"""
 
 ESCAPES = {"n": "\n", "t": "\t", '"': '"', "\\": "\\"}
 
@@ -99,7 +86,6 @@ def main(argv):
                 templates.update(s.strip() for s in strs if s.strip())
     for t in templates:
         assert "\n" not in t, repr(t)
-    sys.stdout.write(HEADER.format(tags=", ".join(tags)))
     for t in sorted(templates):
         sys.stdout.write(t + "\n")
 

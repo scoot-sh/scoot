@@ -224,6 +224,21 @@ test "types without end, and sources without end, cost a client its place" {
     assert d.w.clients[0].failed
 }
 
+test "of one that pastes without end only so many wait with whoever has the copy" {
+    let d = desk()
+    let (device, source) = d.gives(1, ["text/plain"])
+    let (other, _) = d.gives(0, [])
+    scoot.ask.wl_data_device_set_selection(mut d.guests[1].out, device, source, 1)
+    let _ = d.go()
+    let _ = d.w.act(.FocusColumn { dir: .Left })
+    assert d.go() == ""
+    let offer = d.pastes(0, other, 0)
+    for i in 0i32..100 { scoot.ask.wl_data_offer_receive(mut d.guests[0].out, offer, b"text/plain", 1000 + i) }
+    // The other one does not read. Those it is not told of are closed.
+    d.guests[0].say(mut d.w)
+    assert d.w.clients[1].out.passed.len() == 64 && d.w.closing.len() == 36 && d.w.closing.contains(1099)
+}
+
 /// Presses in the second window and starts to drag `source`.
 priv fn Desk.picks_up(mut d: Desk, device: u32, source: u32) {
     d.w.point(1, 230.0, 40.0)

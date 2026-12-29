@@ -39,10 +39,7 @@ Setup, flags, exit statuses and fixes are in
 ## Install
 
 On NixOS, the flake's `packages.<system>.scootgreet` is the binary, and
-`programs.scootgreet` installs it as greetd's greeter. The deb, rpm and
-Arch recipes in `packaging/` (not published repositories) build a
-`scootgreet` package with the binary and the scripts greetd runs; it never
+`programs.scootgreet` installs it as greetd's greeter. Elsewhere, build the
+deb, rpm or Arch package ([Package scoot](../reference/packaging.md)): it has
+the binary and the scripts greetd runs, and never
 edits greetd's config (see [From a package](./screen.md#from-a-package)).
-Or build it with
-`cargo build --release -p scootgreet`; the binary is
-`target/release/scootgreet`.

@@ -23,3 +23,22 @@ test "what follows a word of its own is named when it means nothing there" {
         assert second.starts_with("2 ") && second.contains("bbb")
     }
 }
+
+@target(os: "linux")
+test "the defaults are written for their owner alone, and never over what is there, be it a link to nothing" {
+    provide { std.sys.Host, std.os.Libc, scoot.keys.Xkb } {
+        std.r#test.with_temp_dir("front") { dir =>
+            provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("XDG_CONFIG_HOME", dir)?) } {
+                let write: Vec<str> = ["--print-default-config", "--write"]
+                let file = scoot.server.config_path() ?? ""
+                assert file.starts_with(dir)
+                assert wrong(write.clone()) == "" && std.sys.Fs.stat(file)?.mode & 0o777 == 0o600
+                std.sys.Fs.write(file, b"mine")?
+                assert wrong(write.clone()).contains("refusing to overwrite") && std.sys.Fs.read_text(file)? == "mine"
+                std.sys.Fs.remove(file)?
+                std.sys.Fs.symlink("${dir}/elsewhere", file)?
+                assert wrong(write).contains("refusing to overwrite") && !std.sys.Fs.exists("${dir}/elsewhere")?
+            }
+        }?
+    }
+}

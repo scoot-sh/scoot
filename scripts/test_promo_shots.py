@@ -87,54 +87,7 @@ class PromoShotsRefusals(unittest.TestCase):
         result = self.run_script("stills", "afterglow", str(self.tmp / "out"))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("scootlock missing", result.stderr)
-        self.assertIn("cargo build --release", result.stderr)
-
-    def make_target(self, *profiles):
-        target = self.tmp / "target"
-        for profile in profiles:
-            (target / profile).mkdir(parents=True)
-            for name in BINARIES:
-                path = target / profile / name
-                path.write_text("#!/bin/sh\nexit 0\n")
-                path.chmod(0o755)
-        return target
-
-    def run_without_bin(self, target):
-        env = {"PATH": str(self.path), "HOME": str(self.tmp), "CARGO_TARGET_DIR": str(target)}
-        return subprocess.run(
-            ["bash", str(SCRIPT), "clips", "afterglow", str(self.tmp / "out")],
-            env=env, capture_output=True, text=True, timeout=30,
-        )
-
-    def test_release_builds_are_preferred_when_all_are_there(self):
-        target = self.make_target("debug", "release")
-        result = self.run_without_bin(target)
-        self.assertIn(f"binaries from {target / 'release'}", result.stdout)
-        self.assertNotIn("debug builds draw slowly", result.stderr)
-
-    def test_a_release_build_older_than_the_debug_one_is_named(self):
-        target = self.make_target("debug", "release")
-        old = 1_700_000_000
-        for name in BINARIES:
-            os.utime(target / "release" / name, (old, old))
-        result = self.run_without_bin(target)
-        self.assertIn(f"binaries from {target / 'release'}", result.stdout)
-        self.assertIn("is newer than the release one", result.stderr)
-
-    def test_a_fresh_release_build_draws_no_staleness_warning(self):
-        target = self.make_target("debug", "release")
-        old = 1_700_000_000
-        for name in BINARIES:
-            os.utime(target / "debug" / name, (old, old))
-        result = self.run_without_bin(target)
-        self.assertNotIn("is newer than the release one", result.stderr)
-
-    def test_a_partial_release_dir_falls_back_to_debug_and_says_so(self):
-        target = self.make_target("debug", "release")
-        (target / "release" / "scootlock").unlink()
-        result = self.run_without_bin(target)
-        self.assertIn(f"binaries from {target / 'debug'}", result.stdout)
-        self.assertIn("debug builds draw slowly", result.stderr)
+        self.assertIn("nix build .#scoot-blood-all", result.stderr)
 
     def test_no_nix_is_a_refusal_before_anything_runs(self):
         out = self.tmp / "out"

@@ -11,7 +11,7 @@ Run it from the repository root inside the dev shell (``devenv shell --
 python3 scripts/scootbg-bench/bench.py run ...``: it needs ``nix``,
 ``strip``, ``ldd`` and ImageMagick), as root or with rights to make a
 cgroup (CPU is accounted per daemon run by one; see ``procs.py``), after
-``cargo build --release -p scoot -p scootbg``. The competitors come from
+``nix build .#scoot-blood-all``. The competitors come from
 the flake's pinned nixpkgs (built in the sandbox, normally fetched from the
 cache); Mesa's software EGL from the same nixpkgs for the daemons that
 render with OpenGL.
@@ -196,7 +196,7 @@ def cmd_run(a):
         bins["grim"] = os.path.join(grim, "bin", "grim")
     for key in ("scoot", "scootbg"):
         if not os.path.isfile(bins[key]):
-            sys.exit(f"no {key} at {bins[key]}: cargo build --release -p scoot -p scootbg")
+            sys.exit(f"no {key} at {bins[key]}: nix build .#scoot-blood-all")
 
     mesa, mesa_version = D.nix_resolve("mesa", REPO)
     egl_env = {
@@ -403,8 +403,8 @@ def main():
     r.add_argument("--daemons", help="comma-separated subset of " + ",".join(c.name for c in D.ALL))
     r.add_argument("--idle-secs", type=float, default=60.0)
     r.add_argument("--window-secs", type=float, default=60.0)
-    r.add_argument("--scoot", default=os.path.join(REPO, "target", "release", "scoot"))
-    r.add_argument("--scootbg", default=os.path.join(REPO, "target", "release", "scootbg"))
+    r.add_argument("--scoot", default=os.path.join(REPO, "result", "bin", "scoot"))
+    r.add_argument("--scootbg", default=os.path.join(REPO, "result", "bin", "scootbg"))
     r.add_argument("--scootbg-store", help="scootbg's nix package, for the installed size")
     r.add_argument("--sway")
     r.add_argument("--images", default="/tmp/sbb-images")

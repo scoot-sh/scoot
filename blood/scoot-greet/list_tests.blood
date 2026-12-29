@@ -70,6 +70,17 @@ priv fn put(root: str, path: str, text: str) needs { std.sys.Fs, std.os.Libc } {
     let _ = try std.sys.Fs.write_atomic(full, text)
 }
 
+test "the session that the packages bring is offered" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        put(dir.path(), "a/wayland-sessions/scoot.desktop", std.sys.Fs.read_text("../packaging/deb/scoot.desktop")?)
+        let notes: Vec<str> = []
+        let offered = list_sessions(["${dir.path()}/a"], scootkit.entry.Locale {}, ["/usr/bin"], mut notes).all
+        assert offered.len() == 1 && offered[0].id == "scoot" && notes.len() == 0
+    }
+}
+
 test "the first file with a name is that session, for good or ill" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let dir = std.r#test.TempDir.new()?

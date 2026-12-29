@@ -1,9 +1,8 @@
-# scoot and its apps, built from `blood/`: beside the Rust packages, never in
-# their place. Everything is one derivation with an output for each program: the
+# scoot and its apps, built from `blood/`. Everything is one derivation with an output for each program: the
 # programs share most of their code, so one build compiles it once (a package on
 # its own would compile scootkit ten times), and an install still fetches only
-# the program it asks for. On macOS there is one program: scoot, which is only the
-# client there. See blood/PACKAGE.md.
+# the program it asks for. On macOS there are two: scoot, which is only the client
+# there, and scoot-look. See blood/PACKAGE.md.
 {
   lib,
   stdenv,
@@ -24,8 +23,18 @@
   xwayland,
   dejavu_fonts,
   jetbrains-mono,
+  makeFontsConf,
+  python3,
   runCommand,
   writeShellScriptBin,
+  # What scripts/smoke-test.sh drives.
+  fontconfig,
+  foot,
+  imagemagick,
+  jq,
+  procps,
+  wayland-utils,
+  xeyes,
   llvmPackages,
   # The repository's version; the build writes it into scootkit/version.blood.
   version,
@@ -48,7 +57,7 @@ let
 
   # The program, its entry, and what else its output holds. One table: the
   # outputs, the build, the install and the flake's names all follow it.
-  programs = lib.filterAttrs (name: _: isLinux || name == "scoot") {
+  programs = lib.filterAttrs (_: p: isLinux || p ? optOnMac) {
     scoot = {
       entry = "scoot.main";
       # The client alone waits for the socket and for files, not for its own code.
@@ -110,6 +119,8 @@ let
     scootlook = {
       entry = "scoot_look.main";
       binary = "scoot-look";
+      # Home-manager renders looks with it on a Mac too.
+      optOnMac = "s";
       description = "The look format tool";
     };
     scootportal = {
@@ -348,8 +359,66 @@ let
       inherit blood packages;
     }
     // lib.optionalAttrs isLinux {
-      # The bar finds a font on a stock NixOS, as Rust's must.
+      # The bar finds a font on a stock NixOS.
       tests.fonts = callPackage ./scootui-nixos-fonts-check.nix { inherit (all) scootbar; };
+      # The help and the keys that the site checks its examples with are the programs' own.
+      tests.site =
+        runCommand "scoot-site-copy"
+          {
+            nativeBuildInputs = [ python3 ];
+            SCOOT_TEST_FONTS = testFonts;
+            FONTCONFIG_FILE = makeFontsConf { fontDirectories = [ dejavu_fonts ]; };
+            tree = lib.fileset.toSource {
+              root = ../.;
+              fileset = lib.fileset.unions [
+                ../scripts/check-site-copy
+                ../site/cli-help
+                ../site/config-keys
+                ../docs/examples/look-targets
+                ../addons/looks
+                ../looks
+              ];
+            };
+          }
+          ''
+            mkdir bin
+            for p in ${
+              lib.concatMapStringsSep " " (o: "${all.${o}}/bin") (lib.attrNames programs)
+            }; do ln -s "$p"/* bin/; done
+            python3 $tree/scripts/check-site-copy bin | tee $out
+          '';
+      # One session from start to end over IPC: a terminal, keys, pictures, a wallpaper.
+      tests.smoke =
+        runCommand "scoot-smoke-test"
+          {
+            nativeBuildInputs = [
+              fontconfig
+              foot
+              imagemagick
+              jq
+              procps
+              python3
+              wayland-utils
+              xeyes
+            ];
+            FONTCONFIG_FILE = makeFontsConf { fontDirectories = [ dejavu_fonts ]; };
+            LANG = "C.UTF-8";
+            # The script finds looks/ beside its own folder.
+            tree = lib.fileset.toSource {
+              root = ../.;
+              fileset = lib.fileset.unions [
+                ../scripts/smoke-test.sh
+                ../looks
+              ];
+            };
+          }
+          ''
+            export HOME=$TMPDIR/home XDG_RUNTIME_DIR=$TMPDIR/run SMOKE_PREFIX=$TMPDIR/smoke
+            mkdir -m 700 "$HOME" "$XDG_RUNTIME_DIR"
+            mkdir bin
+            ln -s ${all.scoot}/bin/scoot ${all.scootbg}/bin/scootbg bin/
+            SCOOT=$PWD/bin/scoot SMOKE_REQUIRE_SCOOTBG=1 bash $tree/scripts/smoke-test.sh 2>&1 | tee $out
+          '';
     };
   };
   one =
@@ -357,9 +426,8 @@ let
     all.${output}
     // {
       pname = binaryOf output;
-      # The modules' `features` choose what Rust's programs are built with.
-      # Here all is built in, so they take this one for any list.
-      hasEveryFeature = true;
+      # The packages in Rust had it, and scootbar's was in the manual.
+      override = throw "${binaryOf output}.override: since scoot is written in Blood, this package has no features to choose and every module is built in. Take the override out. See https://www.scoot.sh/reference/nix/#blood-instead-of-rust";
       meta = all.meta // {
         inherit (p) description;
         mainProgram = binaryOf output;
@@ -403,6 +471,5 @@ in
     # `nix develop` makes a folder of its own that is too long for some.
     shellHook = "export TMPDIR=/tmp";
   };
-  # Under the names of the Rust packages, whose place each can take.
   packages = lib.mapAttrs' (output: p: lib.nameValuePair (binaryOf output) (one output p)) programs;
 }

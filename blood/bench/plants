@@ -55,6 +55,8 @@ import sys; sys.path.pop(0)  # A file beside this one has the name of a module.
 import argparse, collections, concurrent.futures, glob, hashlib, json, os, re, shlex, shutil, signal, subprocess, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.realpath(__file__)); TOP = os.path.dirname(HERE)
+# What tests read beside blood/: the shipped looks, the built-in bar, the design lab's cases, the site's lists, the packages' session, the looks' old names.
+BESIDE = ("looks", "resources", "lab/tests/fixtures", "site/config-keys", "packaging/deb", "nix/lib")
 GOOD = ("caught", "caught by time", "caught by memory", "left to")
 Plant = collections.namedtuple("Plant", "list line path old new what scene by program")
 MOST = float(os.environ.get("MOST") or 1200)  # Seconds for one command.
@@ -143,8 +145,9 @@ class Memory:
                 inside.sort()
                 for f in sorted(files):
                     text = open(f"{folder}/{f}", "rb").read(); sum.update(f"{os.path.relpath(folder, self.top)}/{f}\0".encode() + text)
-                    if b'"../looks"' in text:
-                        for look in sorted(glob.glob(self.top + "/../looks/*/look.toml")): sum.update(open(look, "rb").read())
+                    for said, read in (b'"../looks"', "looks/*/look.toml"), (b"../resources/", "resources/*.toml"), (b"prove.shared(", "lab/tests/fixtures/*.json"), (b"../site/config-keys/", "site/config-keys/*"), (b"../packaging/deb/", "packaging/deb/*.desktop"), (b"../nix/lib/", "nix/lib/*.nix"):
+                        if said in text:
+                            for other in sorted(glob.glob(f"{self.top}/../beside/{read}")): sum.update(open(other, "rb").read())
             for d in needs: sum.update(self.sources(os.path.normpath(f"{package}/{d}")).encode())
             self.sums[package] = sum.hexdigest()
         return self.sums[package]
@@ -216,8 +219,9 @@ class Room:
         # last: nothing else runs beside it, and what is killed was tried before.
         self.at, self.seconds, self.ready, self.played, self.cut, self.made, self.place, self.last = tempfile.mkdtemp(prefix="r", dir=top), seconds, {}, {}, {}, 0, Place(), last
         shutil.copytree(sources, self.at + "/blood", symlinks=True)
-        # Tests draw with the shipped looks, "../looks".
-        if os.path.isdir(top + "/looks"): os.symlink(top + "/looks", self.at + "/looks")
+        for name in BESIDE:
+            if os.path.isdir(f"{top}/beside/{name}"):
+                os.makedirs(os.path.dirname(f"{self.at}/{name}"), exist_ok=True); os.symlink(f"{top}/beside/{name}", f"{self.at}/{name}")
 
     def blood(self, home, *words, whole=False, more={}):
         # Sockets of the tests lie in TMPDIR, whose paths end at 107 bytes.
@@ -454,7 +458,8 @@ def main():
     top = tempfile.mkdtemp(prefix=f"blood-plants-{os.getpid()}-", dir=os.environ.get("ROOM") or ("/dev/shm" if os.path.isdir("/dev/shm") else None))
     # Who edits meanwhile changes neither what is tried nor what is kept of it.
     sources = top + "/sources"; shutil.copytree(TOP, sources, ignore=shutil.ignore_patterns(".blood", "__pycache__"), symlinks=True)
-    if os.path.isdir(TOP + "/../looks"): shutil.copytree(TOP + "/../looks", top + "/looks")
+    for name in BESIDE:
+        if os.path.isdir(f"{TOP}/../{name}"): shutil.copytree(f"{TOP}/../{name}", f"{top}/beside/{name}")
     memory = Memory(a.memory, sources)
     # Who ends it waits for the bug at hand; then the copies go.
     stop = threading.Event()

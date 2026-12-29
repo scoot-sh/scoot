@@ -72,7 +72,7 @@ function smallestMinima(values: readonly number[], left: boolean): number[][] {
   return out
 }
 
-/** Code point order, as Rust compares strings (UTF-8 bytes sort as code points). */
+/** Code point order, as the native twin compares strings (UTF-8 bytes sort as code points). */
 function compare(a: readonly number[], b: readonly number[]): number {
   const s = sharedPoints(a, b)
   return s < a.length && s < b.length ? a[s]! - b[s]! : a.length - b.length

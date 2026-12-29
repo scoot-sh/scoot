@@ -61,7 +61,7 @@
 set -uo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-SCOOT=${SCOOT:-${CARGO_TARGET_DIR:-$HERE/../target}/release/scoot}
+SCOOT=${SCOOT:-$HERE/../result/bin/scoot}
 NIRI=${NIRI:-$(command -v niri || true)}
 VPTR=${VPTR:-}
 NIRI_CONF=${NIRI_CONF:-$HERE/niri-ab/niri-anim-off.kdl}

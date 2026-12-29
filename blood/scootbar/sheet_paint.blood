@@ -42,7 +42,7 @@ pub fn Dress.of(l: scootbar.style.Look, bottom: bool) -> Dress {
         pressed: l.state.pressed ?? scootbar.chrome.Tint { color: l.foreground, alpha: PRESSED },
         selected: l.state.selected ?? scootbar.chrome.Tint { color: l.foreground, alpha: 46 },
         hairline: scootbar.chrome.hairline(l), highlight: scootbar.chrome.highlight(l),
-        radius: l.popup_radius ?? (if l.radius > 0 { l.radius } else { 8 }),
+        radius: l.popup_radius ?? (if l.radius > 0 { l.radius } else { scootui.draw.measure.RADIUS }),
         padding: l.padding,
         cast: l.shadow.cast(bottom),
         shade: if l.shadow == .Glow { l.accent } else { BLACK },

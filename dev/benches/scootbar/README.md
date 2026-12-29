@@ -16,7 +16,7 @@ settings, static rows), `runs.jsonl` (every raw run), `table.md` (what
 `report` printed) and, from M3 on, `run.log`. Runs are never overwritten. In
 the `m3-asahi-*` and `m4-asahi-*` runs, `meta.json`'s `commit` is the
 harness tree and `bars.scootbar.source` the tree the binary was built from.
-The method is in [TESTING.md](../../../crates/scootbar/TESTING.md#benchmark).
+The method is in TESTING.md (`git show rust-final:crates/scootbar/TESTING.md`, "Benchmark").
 
 The current like-for-like baseline on the Asahi M2 is
 `m4-asahi-final-main` (with its rerun). Through M4 every row but binary size

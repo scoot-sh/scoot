@@ -255,7 +255,7 @@ fn Git.run(mut g: Git, args: Vec<str>, seconds: u64, most: u64) -> Vec<u8> needs
     fail no("git failed (${end})${if why == "" { "" } else { ": ${why}" }}")
 }
 
-priv fn too_large(room: str) -> bool needs { std.sys.Fs } {
+fn too_large(room: str) -> bool needs { std.sys.Fs } {
     let folders: Vec<str> = [room.clone()]
     let (total, entries): (u64, u64) = (0, 0)
     while folders.len() > 0 {

@@ -92,8 +92,7 @@ pub layer Programs: Helpers needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
             if !scoot_look.all_digits(e.name) { continue }
             let .Some(s) = status_of(e.name) else { continue }
             let pid = std.text.parse_u64(e.name) ?? 0
-            // Nix starts many a program through a wrapper.
-            if s.user == me.user && pid != std.sys.Process.pid().to_u64() && (s.name == name || s.name == ".${name}-wrapped") { out.push(pid) }
+            if s.belongs(me.user, name) && pid != std.sys.Process.pid().to_u64() { out.push(pid) }
         }
         .Ok(out)
     }
@@ -197,6 +196,9 @@ pub fn is_running(pid: u64) -> bool needs { std.sys.Fs, std.sys.Process } {
 
 /// What the system says of a running program.
 pub struct Status { pub name: str = "", pub user: u32 = 0 }
+
+/// Whether it is this program, and this user's. Nix starts many a program through a wrapper.
+pub fn Status.belongs(s: Status, user: u32, name: str) -> bool { s.user == user && (s.name == name || s.name == ".${name}-wrapped") }
 
 pub fn status_of(pid: str) -> Option<Status> needs { std.sys.Fs } {
     let bytes = try { std.sys.Fs.read("/proc/${pid}/status")? } catch { std.sys.IoError { .. } => return .None }

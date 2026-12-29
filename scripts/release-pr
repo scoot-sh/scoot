@@ -7,10 +7,9 @@ main; docs/versioning.md has the rules.
     scripts/release-pr propose [--dry-run]  # open or update the PR
     scripts/release-pr tag BEFORE AFTER     # tag a release PR merged in that push
 
-A commit counts when it changes the programs that a release ships, which
-packaging/release-programs names. For blood: blood/ without bench/, licenses/, the
-tests and the documents, the compiler and its settings in nix/, and flake.lock. For
-rust: crates/, the workspace's Cargo files and the built-in bar, which is compiled in. For both: packaging/release-programs.
+A commit counts when it changes the programs that a release ships: blood/ without
+bench/, licenses/, the tests and the documents, the compiler and its settings in
+nix/, and flake.lock.
 Its type says how: feat, fix, perf, refactor and unknown ones are listed; test, ci,
 build, chore, docs and style are not, unless they break something: "!" after the type,
 or a line that begins with "BREAKING CHANGE:", also in the list of a squashed commit.
@@ -20,8 +19,8 @@ revert of a released change is listed under that change's scope.
 Below 1.0 a breaking change raises the minor and anything else the patch; from
 1.0 on it is SemVer. With nothing to list there is no release.
 
-plan changes nothing. propose --dry-run writes the version, the changelog and
-the lockfiles into the work tree and stops there. propose and tag need gh, its
+plan changes nothing. propose --dry-run writes the version and the changelog
+into the work tree and stops there. propose and tag need gh, its
 token in GH_TOKEN, and GITHUB_REPOSITORY.
 
 A commit made by hand on the PR's branch is never thrown away: propose then
@@ -64,10 +63,9 @@ Merging this PR is the release: `release-pr.yml` then pushes the `v{version}` ta
 and `release.yml` builds and publishes every program at that version.
 
 The version follows the commits since {last} ([versioning]({url}/blob/main/docs/versioning.md)).
-To release another one, change `VERSION`, `version` under `[workspace.package]` in `Cargo.toml`
-and the heading in `CHANGELOG.md`, and run `scripts/sync-packaging-versions` and
-`scripts/sync-fuzz-locks`. Do that last: from the first commit by hand on, this
-PR is no longer updated. Close it to have it made anew.
+To release another one, change `VERSION` and the heading in `CHANGELOG.md`. Do that
+last: from the first commit by hand on, this PR is no longer updated. Close it to have
+it made anew.
 
 CI starts when you press "Approve workflows to run". The steps are on the site's
 [cut a release](https://www.scoot.sh/reference/cut-a-release/) page.
@@ -88,7 +86,6 @@ def script(name):
 
 
 versions = script("workspace-version")
-locks = script("sync-fuzz-locks")
 
 
 class Stop(Exception):
@@ -110,18 +107,14 @@ def notice(text, kind="notice"):
     print(f"::{kind} title=Release PR::{text}")
 
 
-def counts(path, programs):
+def counts(path):
     """Whether the released programs are made from this file."""
-    if path == "packaging/release-programs":
-        return True
-    if programs == "rust":
-        return path.startswith("crates/") or path in ("Cargo.toml", "Cargo.lock", "resources/default-bar.toml")
     if path.startswith("blood/"):
         return not (path.startswith(("blood/bench/", "blood/licenses/")) or path.endswith((".md", "_tests.blood")))
     return path in ("nix/blood.nix", "nix/blood-itself.c", "nix/blood-apps.nix", "nix/blood-portable-cc.nix", "flake.lock")
 
 
-def undone(subject, body, commit, before, programs):
+def undone(subject, body, commit, before):
     """Which of the commits BEFORE (hash: subject) this one takes back whole, or None."""
     named = re.findall(r"(?m)^This reverts commit ([0-9a-f]{7,40})\b", body)
     pulls = re.findall(r"(?m)^Reverts (?:[\w.-]+/[\w.-]+)?#(\d+)\b", body)
@@ -132,7 +125,7 @@ def undone(subject, body, commit, before, programs):
     for other, its in reversed(before.items()):
         if not (any(other.startswith(n) for n in named) or any(its.endswith(f"(#{n})") for n in pulls) or whose == its):
             continue
-        if not any(counts(p, programs) for p in beyond_revert(commit, other)):
+        if not any(counts(p) for p in beyond_revert(commit, other)):
             return other
     return None
 
@@ -160,18 +153,16 @@ def numbers(tag):
 
 def changes(since):
     """What to list, oldest first: (scope, kind, breaking, text) of each commit."""
-    named = ROOT / "packaging/release-programs"
-    programs = named.read_text().strip() if named.exists() else "rust"
     commits, said, gone, found = git("rev-list", "--reverse", "--no-merges", f"{since}..HEAD").split(), {}, set(), []
     for commit in commits:
         said[commit] = git("show", "-s", "--format=%s%n%b", commit).partition("\n")[::2]
     # Newest first: a revert that was itself reverted takes nothing back.
     for n in range(len(commits) - 1, -1, -1):
-        if commits[n] not in gone and (other := undone(*said[commits[n]], commits[n], {c: said[c][0] for c in commits[:n] if c not in gone}, programs)):
+        if commits[n] not in gone and (other := undone(*said[commits[n]], commits[n], {c: said[c][0] for c in commits[:n] if c not in gone})):
             gone |= {commits[n], other}
     for commit in commits:
         paths = git("diff-tree", "--root", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", commit).split("\0")
-        if commit in gone or not any(counts(p, programs) for p in paths):
+        if commit in gone or not any(counts(p) for p in paths):
             continue
         subject, body = said[commit]
         inner = REVERT.match(subject)
@@ -233,17 +224,9 @@ def change(name, old, new):
 def write(last, version, changelog):
     """The version and its changelog, into the work tree."""
     (ROOT / "VERSION").write_text(f"{version}\n")
-    manifest = ROOT / "Cargo.toml"
-    if manifest.exists():
-        manifest.write_text(versions.with_version(manifest.read_text(), version))
-    lock = ROOT / "Cargo.lock"
-    if lock.exists():
-        lock.write_text(locks.synced(lock.read_text(), locks.crate_names(ROOT), version))
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     change("CHANGELOG.md", UNRELEASED,
            f"{UNRELEASED}\n## [{version}]({URL}/compare/{last}...v{version}) - {today}\n\n{changelog}\n")
-    for name in ("sync-fuzz-locks", "sync-packaging-versions"):
-        run(str(HERE / name), "--root", str(ROOT))
 
 
 def remote():
@@ -305,10 +288,7 @@ def propose(dry_run):
 
 
 def version_at(commit):
-    # The commit that brings VERSION follows one that has it only in Cargo.toml.
-    if git("ls-tree", "--name-only", commit, "VERSION").strip():
-        return versions.numbered(git("show", f"{commit}:VERSION").removesuffix("\n"))
-    return versions.version_in(git("show", f"{commit}:Cargo.toml"))
+    return versions.numbered(git("show", f"{commit}:VERSION").removesuffix("\n"))
 
 
 def tag(before, after_):

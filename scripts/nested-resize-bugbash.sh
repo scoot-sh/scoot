@@ -10,7 +10,7 @@ set -euo pipefail
 # path here is how `smoke-test.sh` handed three different agents someone
 # else's binary in one session (see
 # https://linear.app/yackey-labs/issue/YAC-874). Override with SCOOT=.
-SCOOT=${SCOOT:-${CARGO_TARGET_DIR:-target}/debug/scoot}
+SCOOT=${SCOOT:-result/bin/scoot}
 if [ ! -x "$SCOOT" ]; then
     echo "no scoot binary at $SCOOT -- build one, or set SCOOT=/path/to/scoot" >&2
     exit 1

@@ -8,7 +8,7 @@ You implement one scoot item end to end on a feature branch. The coordinating se
 
 Before writing code, read `CLAUDE.md`, the Linear issue (team YAC, label `scoot`) with its comments, project and linked docs, any earlier review findings on the same code, and `dev/agent-pitfalls.md`.
 
-- **Work in your own `git worktree`**, branched from a freshly fetched `origin/main`, with its own `CARGO_TARGET_DIR`. Never switch branches or commit in the main checkout: it is shared. The dev VM mounts only that checkout (`/mnt/scoot`), so copy your tree into the VM for a hardware run.
+- **Work in your own `git worktree`**, branched from a freshly fetched `origin/main`. Builds and tests go through `scripts/blood-build` and `scripts/blood-test`, which keep a store for each checkout. Never switch branches or commit in the main checkout: it is shared. The dev VM mounts only that checkout (`/mnt/scoot`), so copy your tree into the VM for a hardware run.
 - **Follow the full cycle** in `CLAUDE.md`, and run the verification set in `dev/README.md` after every real step, not once at the end.
 - **Meet the reviewer's bar the first time**: `CLAUDE.md`'s engineering standards, plus integer overflow on any size or coordinate from a client or config. Trace each new or changed field through every site that reads or writes it. Add no speculative abstraction, knobs or error handling beyond the ticket.
 - **Docs in the same PR** for anything user-facing (see `CLAUDE.md`). When unsure, document it and let review push back. If the change has no user-facing surface, say so in the PR description.

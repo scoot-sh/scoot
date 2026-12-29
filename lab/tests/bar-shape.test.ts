@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
+import { constant, drawn, native } from "./native"
 import { CHIP_GAP, CHIP_INSET, LADDER, SECTION_GAP, UNDERLINE, badgeHole, badgeMask, chipInset, chromeSpacing, separatorLine } from "../src/scene/bar/shape"
 import { BAR_CHROMES, BAR_SHAPES, PILL_SHAPES, desktopFromExamples } from "../src/tokens/desktop"
 import { barLook, resolveLook } from "../src/tokens/resolve"
@@ -8,36 +9,29 @@ import { PRESETS } from "../src/tokens/presets"
 import { importLook } from "../src/tokens/toml"
 
 const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8")
-const shapeRs = read("../../crates/scootbar/src/render/shape.rs")
-const pillRs = read("../../crates/scootbar/src/modules/workspaces/pill.rs")
-const themeRs = read("../../crates/scootui/src/theme.rs")
-const allowRs = read("../../crates/scoot-look/src/allowlist.rs")
-const konst = (src: string, name: string) => {
-  const found = new RegExp(`pub const ${name}: u\\w+ = (\\d+);`).exec(src)
-  if (!found) throw new Error(`no ${name}`)
-  return Number(found[1])
-}
-const names = (name: string) => {
-  const found = new RegExp(`pub const ${name}: &\\[&str\\] = &\\[([^\\]]*)\\];`).exec(allowRs)
-  if (!found) throw new Error(`no ${name}`)
-  return [...found[1]!.matchAll(/"([^"]+)"/g)].map((m) => m[1])
+const chrome = "scootbar/chrome.blood"
+/** The words a look may set `key` of the bar to. */
+const names = (key: string) => {
+  const found = new RegExp(`keys: "${key}", rule: \\.OneOf \\{ of: "([^"]+)" \\}`).exec(native("scoot-look/apps.blood"))
+  if (!found) throw new Error(`no words for ${key}`)
+  return found[1]!.split(" ")
 }
 
-describe("bar shape and chrome (twin of crates/scootbar/src/render/shape.rs)", () => {
+describe("bar shape and chrome (twin of blood/scootbar/chrome.blood)", () => {
   it("keeps scootbar's numbers", () => {
-    expect(CHIP_GAP).toBe(konst(shapeRs, "CHIP_GAP"))
-    expect(CHIP_INSET).toBe(konst(shapeRs, "CHIP_INSET"))
-    expect(SECTION_GAP).toBe(konst(shapeRs, "SECTION_GAP"))
-    expect(UNDERLINE).toBe(konst(pillRs, "UNDERLINE"))
-    expect(LADDER.hover).toBe(konst(themeRs, "HOVER"))
-    expect(LADDER.selected).toBe(konst(themeRs, "SELECTED"))
-    expect(LADDER.hairline).toBe(konst(themeRs, "HAIRLINE"))
+    expect(CHIP_GAP).toBe(constant(chrome, "CHIP_GAP"))
+    expect(CHIP_INSET).toBe(constant(chrome, "CHIP_INSET"))
+    expect(SECTION_GAP).toBe(constant(chrome, "SECTION_GAP"))
+    expect(UNDERLINE).toBe(drawn("scootbar/painter.blood", "place.hi - place.lo, o.device(#))"))
+    expect(LADDER.hover).toBe(drawn(chrome, "l.state.hover ?? Tint { color: l.foreground, alpha: # }"))
+    expect(LADDER.selected).toBe(drawn(chrome, "l.state.selected ?? Tint { color: l.foreground, alpha: # }"))
+    expect(LADDER.hairline).toBe(drawn(chrome, "l.state.hairline ?? Tint { color: l.foreground, alpha: # }"))
   })
 
   it("names the look allowlist's sets", () => {
-    expect([...BAR_SHAPES]).toEqual(names("BAR_SHAPES"))
-    expect([...BAR_CHROMES]).toEqual(names("BAR_CHROMES"))
-    expect([...PILL_SHAPES].sort()).toEqual(names("PILL_SHAPES").sort())
+    expect([...BAR_SHAPES]).toEqual(names("bar.shape"))
+    expect([...BAR_CHROMES]).toEqual(names("bar.chrome"))
+    expect([...PILL_SHAPES].sort()).toEqual(names("workspaces.pill-shape").sort())
   })
 
   it("opens the gaps as scootbar does", () => {
@@ -97,9 +91,10 @@ describe("bar shape and chrome (twin of crates/scootbar/src/render/shape.rs)", (
   })
 
   it("cuts the bell badge out of the icon instead of ringing it in the bar's color", () => {
-    // scootbar fills the ring from what is under the badge (bell.rs fill_pill_from), never theme.background.
-    const bell = read("../../crates/scootbar/src/modules/bell.rs")
-    expect(bell).toContain("fill_pill_from")
+    // scootbar puts back what was under the badge, never the look's background.
+    const painter = native("scootbar/painter.blood")
+    expect(painter).toContain("scootkit.depth.sample(p.tile, ")
+    expect(painter).toContain("scootkit.depth.put_back(mut p.tile, card, p.under)")
     expect(read("../src/scene/bar/Bar.vue")).not.toMatch(/box-shadow:[^;]*var\(--bar-bg\)/)
     for (const label of ["3", "12"]) {
       const hole = badgeHole(14, 14, label)

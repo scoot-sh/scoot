@@ -28,9 +28,9 @@ if lines > DIARY_LINES { return at }
 >>>>
 
 <<<< scoot-greet/journal.blood @session
-| NOFOLLOW |
+.ReadWriteCreateNoFollow
 ====
-|
+.ReadWriteCreate
 >>>>
 
 <<<< scoot-greet/journal.blood @session
@@ -52,7 +52,7 @@ if open { open = v.hear(signs) }
 if open { let _ = v.hear(signs) }
 >>>>
 
-<<<< scoot-greet/supervise.blood @session
+<<<< scoot-greet/supervise.blood  # it outlives greetd's script, and stands in the way of the next
 prctl(1, 15, 0, 0, 0) ?? 0
 ====
 prctl(1, 0, 0, 0, 0) ?? 0

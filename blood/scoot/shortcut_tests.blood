@@ -62,7 +62,7 @@ test "whatever is registered, bound and left, a key sets off the one that took i
 test "no one can fill the book" {
     let b = Book.new()
     let refused: u64 = 0
-    for owner in 0u64..9 { for i in 0u64..70 { refused += try { b.register("app${owner}", "s${i}", .None, .None, owner, .None)?; 0u64 } catch { Refused { .. } => 1 } } }
+    for owner in 0u64..9 { for i in 0u64..70 { refused += try { b.register("app${owner}", "s${i}", .None, .None, owner, .None)?; 0u64 } catch { Refused { .. } => 1 } }; if owner == 0 { assert refused == 6 && b.entries.len() == 64 } }
     assert refused == 9 * 70 - 512
     let long = ""
     for _ in 0..257 { long.push("x") }

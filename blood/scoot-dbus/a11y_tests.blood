@@ -633,6 +633,23 @@ test "calls while no one listens are answered from a table made for them" {
     assert e.kind == dbus.ERROR && e.answers == 72 && e.error.of(no).eq(NO_OBJECT)
 }
 
+test "a crowd of readers and of calls is kept to a number, and none goes unanswered" {
+    let w = World.new()
+    w.answer_list(0, [])
+    w.said.clear()
+    let args = dbus.body_text("org.a11y.atspi.Accessible")
+    for i in 0u32..500 { w.ask(100 + i, "/org/a11y/atspi/accessible/2", dbus.PROPERTIES, "GetAll", "s", args.clone()) }
+    assert w.s.held.len() == 64 && w.said.len() == 500 - 64
+    show(mut w.s.next, "ann", 2, SECRET, false, 5)
+    w.commit()
+    assert w.said.len() == 500 && w.s.held.len() == 0
+    for i in 0..1000 { w.listener(":2.${i}", "object:", true) }
+    assert w.s.listeners.len() == 256 && w.s.listening()
+    // One that found no room may still be there when all others are gone.
+    for i in 0..256 { w.listener(":2.${i}", "", false) }
+    assert w.s.listeners.len() == 0 && w.s.listening()
+}
+
 test "announcements of one turn are one, as urgent as the most urgent" {
     let w = at_work()
     w.s.announce(FORM, "Wrong password", .Polite)

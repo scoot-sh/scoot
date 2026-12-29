@@ -14,8 +14,7 @@ import { activeGaps, LAB_LEAF_BY_KEY, RETIRED_LAB_KEYS } from "../src/tokens/lab
 import { compositorLook, resolveLook } from "../src/tokens/resolve"
 import { importLook } from "../src/tokens/toml"
 
-// Window corners as the compositor cuts them (crates/scoot/src/compositor/
-// rounded.rs): anti-aliased wherever a ring is painted around the window
+// Window corners as the compositor cuts them (blood/scoot/corner.blood): anti-aliased wherever a ring is painted around the window
 // (the fringe under an opaque ring, the edge blend under a translucent
 // one), the 1 px pixel-center staircase where none is
 // (Appearance::painted_ring_width: width 0, or a ring color with alpha 0).

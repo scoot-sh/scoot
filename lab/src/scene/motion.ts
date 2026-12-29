@@ -1,5 +1,5 @@
 // scoot's motion curves as CSS easing functions. The spring is the exact
-// 65-entry table from crates/scoot-rt/src/easing.rs:96-114 (underdamped,
+// 65-entry table from blood/scoot/motion.blood (underdamped,
 // ζ 0.6, ~9.5% overshoot); ease-out is `1 − (1−p)³`; "bounce" blends them
 // like easing.rs:131-145. Emitted as CSS `linear()` so a transition follows
 // the same curve the compositor and shell apps use.

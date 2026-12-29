@@ -60,7 +60,7 @@ export function cardColors(fill: string, fg: string, dim: string): CardColors {
   }
 }
 
-// --- scootnotify's own card (crates/scootnotify/src/view/layout.rs) -------
+// --- scootnotify's own card (blood/scootnotify/stack.blood) -------
 //
 // The card scootnotify draws natively: a 36 px app tile at the left, the
 // summary and body, a rounded progress bar, quiet buttons, a quiet meta
@@ -109,7 +109,7 @@ export const NATIVE_CARD = {
 } as const
 
 /**
- * scootnotify's notification center (crates/scootnotify/src/center/layout.rs
+ * scootnotify's notification center (blood/scootnotify/panel.blood
  * constants), logical px at the look's 13 px text: one panel under the bar's
  * edge, right-aligned at the stack's margin, holding history grouped by app.
  * Each group is a block on the desktop's one 12 px gap (no hairlines): the
@@ -219,7 +219,7 @@ export function isCapsule(c: { progress?: number; urgency: string }): boolean {
 }
 
 /**
- * What Rust's `str::trim` strips (the White_Space property): JavaScript's
+ * What the native trim strips (the White_Space property): JavaScript's
  * `trim` also strips U+FEFF, which native keeps.
  */
 const SPACE = "\\t-\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000"

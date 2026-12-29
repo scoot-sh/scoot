@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// scootbar popups (crates/scootui/src/popup/*): an xdg_popup centred under
+// scootbar popups (blood/scootbar/popups.blood, pops.blood): an xdg_popup centred under
 // its module, touching the bar. Rows are 1.9 em, at least 13 em wide, the
 // inside the bar background at the bar's opacity, padding = the bar's
 // padding with half a padding above the first and below the last row.

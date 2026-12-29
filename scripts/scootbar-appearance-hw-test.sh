@@ -8,7 +8,7 @@
 # reaches what is behind the bar. It ends with a PASS/FAIL/INFO table, and
 # writes every raw number to files in OUT so they can be pasted into
 # https://linear.app/yackey-labs/issue/YAC-515's resource ratchet. Method and what to send
-# back: crates/scootbar/TESTING.md ("The appearance hardware test").
+# back: `git show rust-final:crates/scootbar/TESTING.md`, "The appearance hardware test".
 #
 #   SCOOTBAR_HW_MODE=--headless SCOOTBAR_HW_OUT=/tmp/sb-appearance scripts/scootbar-appearance-hw-test.sh
 #   SCOOTBAR_HW_MODE=--nested   SCOOTBAR_HW_OUT=/tmp/sb-appearance scripts/scootbar-appearance-hw-test.sh
@@ -35,9 +35,8 @@
 # compositor's log. Ctrl+Alt+F<n> (the VT of your session) is the way back. The
 # script takes no input.
 #
-# Prerequisites: built binaries (`cargo build --release -p scoot -p
-# scootbar`; release is what the ratchet's numbers must come from, a debug
-# build runs but is marked INFO: not for the ratchet), python3 (stdlib only:
+# Prerequisites: built binaries (`nix build .#scoot-blood-all`; the ratchet's
+# numbers must come from the packages), python3 (stdlib only:
 # the PNG decoding and the pixel checks), `foot` on PATH (the client for the
 # click check; without it that check is skipped and said so), and a font for
 # the clock (any of scootbar's well-known ones; without one the bars run with
@@ -46,8 +45,7 @@
 # Overrides (all optional). Every knob is namespaced SCOOTBAR_HW_*: generic
 # names collide with the environment (devenv's stdenv exports SIZE=size).
 # SCOOT (the binary; driven via `scoot msg`, the only client) is the smoke
-# test's own name; the default is the release build then the debug build of
-# the tree this script is in, or of $CARGO_TARGET_DIR.
+# test's own name; the default is result/bin of the tree this script is in.
 #   SCOOTBAR_HW_MODE          --headless (default), --nested or --tty
 #   SCOOTBAR_HW_OUT           output directory (required; a directory that already
 #                             holds a run is refused, SCOOTBAR_HW_OVERWRITE=1 replaces it)
@@ -160,23 +158,13 @@ command -v python3 >/dev/null || die "python3 is not on PATH (stdlib only, but i
 # --- which binaries this run tests (the smoke test's rule: the invoking tree,
 # never a machine-specific path, and printed below so the record shows which).
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-TARGET=${CARGO_TARGET_DIR:-$HERE/../target}
-pick() {
-    local name=$1 dir
-    for dir in release debug; do
-        if [ -x "$TARGET/$dir/$name" ]; then
-            echo "$TARGET/$dir/$name"
-            return
-        fi
-    done
-}
-SCOOT=${SCOOT:-$(pick scoot)}
+SCOOT=${SCOOT:-$HERE/../result/bin/scoot}
 if [ -n "${SCOOTCTL:-}" ]; then
     die "SCOOTCTL is gone -- the standalone client was removed, `scoot msg` (from SCOOT) is the only client; unset SCOOTCTL"
 fi
-SCOOTBAR=${SCOOTBAR_HW_SCOOTBAR:-$(pick scootbar)}
-[ -n "$SCOOT" ] && [ -x "$SCOOT" ] || die "no scoot binary (cargo build --release -p scoot, or set SCOOT)"
-[ -n "$SCOOTBAR" ] && [ -x "$SCOOTBAR" ] || die "no scootbar binary (cargo build --release -p scootbar, or set SCOOTBAR)"
+SCOOTBAR=${SCOOTBAR_HW_SCOOTBAR:-$HERE/../result/bin/scootbar}
+[ -n "$SCOOT" ] && [ -x "$SCOOT" ] || die "no scoot binary (nix build .#scoot-blood-all, or set SCOOT)"
+[ -n "$SCOOTBAR" ] && [ -x "$SCOOTBAR" ] || die "no scootbar binary (nix build .#scoot-blood-all, or set SCOOTBAR)"
 # The only client: `scoot msg` from the binary under test.
 ctl() {
     "$SCOOT" msg "$@"
@@ -359,11 +347,11 @@ ENVLOG="$OUT/environment.txt"
 } > "$ENVLOG"
 cat "$ENVLOG"
 
-# A debug scootbar draws far slower than a release one: its numbers run, and
+# One that was built with --quick draws far slower: its numbers run, and
 # say what they are.
 case "$(readlink -f "$SCOOTBAR")" in
-    */debug/*)
-        row INFO "build" "scootbar is a DEBUG build: fine for the pixel checks, but the CPU and RSS numbers are not for the ratchet (build --release)"
+    */quick/*)
+        row INFO "build" "scootbar is a --quick build: fine for the pixel checks, but the CPU and RSS numbers are not for the ratchet"
         ;;
 esac
 

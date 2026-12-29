@@ -1,0 +1,19 @@
+namespace scootnotify
+
+test "a window's place is mapped as in the design lab" {
+    provide { std.sys.Host } {
+        let f = prove.shared("tether-plan.json")
+        let m = prove.part(f, "metrics")
+        for (key, own) in [("cell", CELL), ("height", TETHER), ("gap", CELL_GAP), ("min_cell", CELL_LEAST), ("max_cells", MAX_CELLS), ("hint", HINT), ("above", TETHER_ABOVE)] { assert prove.whole(prove.part(m, key)) == own }
+        let cases = prove.items(prove.part(f, "cases"))
+        assert cases.len() > 10
+        for c in cases {
+            let column = prove.whole(prove.part(c, "column"))
+            let got = tethered(Map { card: 1, column, columns: prove.whole(prove.part(c, "columns")) }, 0, 0, prove.whole(prove.part(c, "available")))
+            let want = prove.whole(prove.part(c, "count"))
+            let .Some(t) = got else { assert want == 0; continue }
+            assert t.cells.len().to_i64() == want && t.cells[0].w == prove.whole(prove.part(c, "cell")) && column - 1 - t.lit.to_i64() == prove.whole(prove.part(c, "first"))
+            assert "${t.left is .Some(_)}" == prove.part(c, "more_left").encode() && "${t.right is .Some(_)}" == prove.part(c, "more_right").encode()
+        }
+    }
+}

@@ -11,27 +11,25 @@ red and report it: a red is a bug until a log proves otherwise.
 
 ## 1. Pick the path
 
-- release-plz only counts changes inside crate directories. If a
-  `chore: release vX.Y.Z` PR is open, use it. If the changes are Nix-only,
+- `scripts/release-pr` only counts changes of the programs (`blood/`, its
+  compiler, `flake.lock`). If a `chore: release vX.Y.Z` PR is open, use it. If the changes are Nix-only,
   CI-only or docs-only there is none: hand-cut (below).
-- Hand-cut: bump `[workspace.package]` version, run `cargo update -w`,
-  `scripts/sync-fuzz-locks`, `scripts/sync-packaging-versions`; add
+- Hand-cut: write the version into `VERSION`; add
   `## [X.Y.Z](compare-link) - date` directly under `## Unreleased` in
-  `CHANGELOG.md`; open a normal PR (not a `release-plz-` branch); dispatch
-  `release.yml` (lint) on the branch. The distro builds (`deb.yml`,
-  `rpm.yml`, `arch.yml`) run only when the user asks: nothing publishes
-  those packages yet.
+  `CHANGELOG.md`; open a normal PR (not from `release-next`). Rehearse it:
+  `gh workflow run release.yml --ref <branch> -f rehearse=true`. That also
+  builds and tries the distro packages; nothing publishes those yet.
 
 ## 2. Merge on a green exact head
 
-- A release-plz PR runs no CI until its held `pull_request` runs are
-  approved (release-plz dispatches none): approve them on the PR, or with
+- The release PR runs no CI until its held `pull_request` runs are
+  approved (nothing dispatches any): approve them on the PR, or with
   `gh api -X POST repos/scoot-sh/scoot/actions/runs/<id>/approve` for each
   run whose conclusion is `action_required`.
 - `gh pr checks <n>` and `gh pr view <n> --json headRefOid`: every check
   green on the head you will merge.
 - Merge only with `gh pr merge <n> --squash --match-head-commit <sha>`.
-- release-plz PRs tag and dispatch the release by themselves. For a
+- The release PR tags and dispatches the release by itself. For a
   hand-cut: `git tag -a vX.Y.Z -m "scoot vX.Y.Z" <merge sha>`, run
   `scripts/release-resolve vX.Y.Z --no-github` in a detached worktree, then
   `git push origin vX.Y.Z`.
@@ -40,10 +38,10 @@ red and report it: a red is a bug until a log proves otherwise.
 
 - `gh run list --workflow release.yml --limit 3`, then watch the run for the
   tag with a background poll (the Bash tool blocks foreground `sleep`).
-- Done means: tag gate, vendored tarball and SBOM, portable binaries on both
+- Done means: tag gate, SBOM and licenses, portable binaries on both
   architectures, publish, and verify on both architectures all `success`, and
   `gh release view vX.Y.Z --json assets` lists every binary for both
-  architectures plus the tarball, SBOM and `SHA256SUMS`.
+  architectures plus the licenses, SBOM and `SHA256SUMS`.
 
 ## 4. Bump the downstreams
 

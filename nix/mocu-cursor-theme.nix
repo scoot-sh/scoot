@@ -107,8 +107,8 @@ pkgs.stdenvNoCC.mkDerivation {
     # Alias table: each key is a vendored base name (one `<name>.svg`),
     # each value the extra Xcursor names pointing at it. Covers the
     # freedesktop/CSS name set the compositor looks up (see
-    # `crates/scoot/src/compositor/cursor/theme.rs`, which tries each
-    # icon's name then its `alt_names`) plus the common legacy X11
+    # `blood/scoot-cursor/shapes.blood`, which gives each
+    # drawing its names) plus the common legacy X11
     # names (`left_ptr`, `hand2`, `xterm`, `watch`, `fleur`,
     # `sb_h_double_arrow`, the `top_side`/`top_left_corner` sides and
     # corners, ...). `move` draws `grabbing` and `all-resize` draws

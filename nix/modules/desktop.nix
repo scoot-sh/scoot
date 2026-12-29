@@ -218,9 +218,7 @@ in
       default = false;
       description = ''
         Default `[xwayland] enabled` on (read with `desktop.enable`).
-        The single `scoot` package already carries the XWayland build; with
-        a minimal `--no-default-features` cargo build the knob warns and the
-        session runs Wayland-only. See site/src/content/docs/scoot/xwayland.md.
+        The `scoot` package brings Xwayland. See site/src/content/docs/scoot/xwayland.md.
       '';
     };
 

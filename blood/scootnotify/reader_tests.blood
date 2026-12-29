@@ -278,6 +278,10 @@ test "a helper without its daemon reads nothing" {
         assert read_icons([]) == 2 && read_icons(["0"]) == 2 && read_icons(["x"]) == 2 && read_icons(["7", "7"]) == 2
         // It has gone: nobody has this number.
         assert read_icons(["999999999"]) == 1
+        // One that goes later takes the helper with it, also while a disk hangs: PR_GET_PDEATHSIG.
+        let last: [u8; 4] = [0; 4]
+        let _ = scootkit.sys.Sys.prctl(2, scootkit.sys.address_of(last), 0, 0, 0)?
+        assert last[0] == 9
         // This process goes on without its parent.
         let _ = scootkit.sys.Sys.prctl(1, 0, 0, 0, 0)?
         scootkit.sys.any_pages()

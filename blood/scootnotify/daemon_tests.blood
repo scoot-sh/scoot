@@ -58,6 +58,20 @@ test "a card goes when its time is up, though nobody says anything" {
     }
 }
 
+test "four commands of rules run at once, and no fifth, however much arrives" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
+        std.r#test.with_temp_dir("n") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                dawn()
+                let r = opened(Config {})?
+                for id in 1u32..10 { r.h.start(Job { argv: ["sleep", "3"], id, app: "a", entry: "", category: "", summary: "s", body: "", urgency: .Normal }) }
+                assert r.h.launcher.len() == 4
+                r.close()
+            }
+        }?
+    }
+}
+
 test "Escape closes the center" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, Zone.Utc, Kin.Line } {
         std.r#test.with_temp_dir("n") { dir =>

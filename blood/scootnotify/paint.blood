@@ -109,7 +109,7 @@ pub fn Brush.new(move text: scootui.draw.text.Text) -> Brush {
 pub fn Brush.fresh(mut b: Brush) { b.casts.clear() }
 
 priv const TILE_RADIUS: i64 = 11
-priv const BUTTON_RADIUS: i64 = 7
+priv const BUTTON_RADIUS: i64 = scootui.draw.measure.CONTROL_RADIUS
 priv const IMAGE_RADIUS: i64 = 8
 priv const CELL_RADIUS: i64 = 4
 priv const GLYPH: i64 = 10

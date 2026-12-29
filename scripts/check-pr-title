@@ -6,15 +6,10 @@ changelog from it, grouped by scope (CLAUDE.md, "Commits and CI"). So:
 
 - Fail when the title is not `type(scope, ...)!: summary` with a type from
   TYPES below.
-- Fail when a crate whose non-test files changed is missing from the scope.
-  The scope names the package (`name` in crates/<dir>/Cargo.toml), not the
-  directory. A crate touched only by its tests may be left out: files under
-  a `tests` directory, `tests.rs`, `*_tests.rs`, and the crate's top-level
-  `benches/` and `fuzz/`.
-- The same for a package written in Blood (blood/<dir>/ with a package.blood),
-  whose scope is the folder's name; `blood` stands for all of them. Its tests
-  (`*_tests.blood`) and documents may be left out.
-- Warn, never fail, when an area that is not a crate is missing from the
+- Fail when a package whose files changed (blood/<dir>/ with a package.blood)
+  is missing from the scope. The scope is the folder's name; `blood` stands
+  for all of them. Its tests (`*_tests.blood`) and documents may be left out.
+- Warn, never fail, when an area that is not a package is missing from the
   scope (nix/ and flake.* -> nix, .github/ -> ci, site/ and docs/ -> docs,
   .claude/ -> claude), and on a scope that is neither a package nor one of
   nix, ci, docs, deps, claude, lab and blood.
@@ -37,14 +32,13 @@ import os
 import re
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
 
 TYPES = ("feat", "fix", "perf", "refactor", "docs", "test", "build", "ci", "chore")
 EXTRA_SCOPES = ("nix", "ci", "docs", "deps", "claude", "lab", "blood")
 TITLE_RE = re.compile(r"(?P<type>[A-Za-z]+)(?:\((?P<scope>[^()]*)\))?!?: \S.*")
 
-# Areas that are not crates: (prefix or exact path, scope). Only warned on.
+# Areas that are not packages: (prefix or exact path, scope). Only warned on.
 AREAS = (
     ("nix/", "nix"),
     ("flake.", "nix"),
@@ -58,31 +52,8 @@ AREAS = (
 PR_SUFFIX = re.compile(r" \(#\d+\)$")
 
 
-def package_names(root):
-    """Map each crates/<dir> holding a Cargo.toml to its package name."""
-    names = {}
-    for manifest in sorted((Path(root) / "crates").glob("*/Cargo.toml")):
-        try:
-            name = tomllib.loads(manifest.read_text())["package"]["name"]
-        except (OSError, tomllib.TOMLDecodeError, KeyError, TypeError):
-            name = manifest.parent.name
-        names[manifest.parent.name] = name
-    return names
-
-
 def blood_packages(root):
     return {p.parent.name for p in (Path(root) / "blood").glob("*/package.blood")}
-
-
-def is_test_path(inside):
-    """Whether a path inside a crate (relative to the crate) is test code."""
-    parts = inside.split("/")
-    if parts[0] in ("benches", "fuzz"):
-        return True
-    if "tests" in parts[:-1]:
-        return True
-    leaf = parts[-1]
-    return leaf == "tests.rs" or leaf.endswith("_tests.rs")
 
 
 def check(title, paths, root):
@@ -104,33 +75,21 @@ def check(title, paths, root):
         errors.append(f"the scope has an empty entry: ({scope})")
         return errors, warnings
 
-    names = package_names(root)
     blood = blood_packages(root)
-    missing_crates, missing_areas = set(), set()
+    missing_packages, missing_areas = set(), set()
     for path in paths:
-        if path.startswith("crates/"):
-            rest = path[len("crates/"):]
-            if "/" not in rest:
-                continue  # a file directly under crates/, not a crate
-            directory, inside = rest.split("/", 1)
-            if is_test_path(inside):
-                continue
-            package = names.get(directory, directory)
-            if package not in scopes:
-                missing_crates.add(package)
-            continue
         if path.startswith("blood/"):
             package = path.split("/")[1]
             if (package in blood and not path.endswith(("_tests.blood", ".md"))
                     and not {package, "blood"} & set(scopes)):
-                missing_crates.add(package)
+                missing_packages.add(package)
             continue
         for prefix, area in AREAS:
             if path.startswith(prefix) and area not in scopes:
                 missing_areas.add(area)
 
-    if missing_crates:
-        listed = ", ".join(f"`{c}`" for c in sorted(missing_crates))
+    if missing_packages:
+        listed = ", ".join(f"`{c}`" for c in sorted(missing_packages))
         errors.append(
             f"the scope leaves out {listed}, whose non-test files this PR changes; "
             "the changelog files the change under its scope"
@@ -138,13 +97,13 @@ def check(title, paths, root):
     if missing_areas:
         listed = ", ".join(f"`{a}`" for a in sorted(missing_areas))
         warnings.append(f"the scope could name {listed} too, for the other areas this PR changes")
-    known = set(names.values()) | blood | set(EXTRA_SCOPES)
+    known = blood | set(EXTRA_SCOPES)
     unknown = [s for s in scopes if s not in known]
     if unknown:
         listed = ", ".join(f"`{s}`" for s in unknown)
         verb = "is" if len(unknown) == 1 else "are"
         warnings.append(
-            f"{listed} {verb} neither a package under crates/ or blood/ nor one of {', '.join(EXTRA_SCOPES)}"
+            f"{listed} {verb} neither a package under blood/ nor one of {', '.join(EXTRA_SCOPES)}"
         )
     return errors, warnings
 

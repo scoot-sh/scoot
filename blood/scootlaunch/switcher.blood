@@ -230,7 +230,7 @@ priv fn App.paint_card(mut a: App, i: u64, at: scootui.draw.geom.Rect, scale120:
     let own = a.pictures.color(a.look, a.cards.all[i].hue)
     let inset = px(10, scale120)
     if i == a.cards.chosen {
-        let shape = scootui.draw.layer.rounded(at, px(8, scale120))
+        let shape = scootui.draw.layer.rounded(at, px(scootui.draw.measure.ROW_RADIUS, scale120))
         a.band.fill(shape, scootui.draw.layer.solid(lifted.selection))
         if own is .Some(c) {
             let alpha = scootui.draw.panel.wash(lifted, c, at.w, inset)

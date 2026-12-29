@@ -153,7 +153,7 @@ priv const ITEM_BUTTON: i64 = 24
 priv const ITEM_BUTTON_PAD: i64 = 10
 priv const ITEM_BUTTONS: u64 = 3
 /// How far a row's fill reaches past its text.
-priv const ROW_INSET: i64 = 6
+priv const ROW_INSET: i64 = scootui.draw.measure.ROW_INSET
 priv const EMPTY_ROW: i64 = 72
 priv const LEAST_WINDOW: i64 = 48
 

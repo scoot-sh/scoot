@@ -23,8 +23,8 @@
 #   scripts/scootbar-stylix-test.sh
 #
 # Needs Linux, Nix (flakes enabled, network for the two flakes and Stylix's own inputs),
-# python3, and a built scoot (SCOOT, else target/release then
-# target/debug of this tree; driven via `scoot msg`, the only client). Overrides: SCOOTBAR_HM_REV, SCOOTBAR_STYLIX_REV. It touches
+# python3, and a built scoot (SCOOT, else result/bin
+# of this tree; driven via `scoot msg`, the only client). Overrides: SCOOTBAR_HM_REV, SCOOTBAR_STYLIX_REV. It touches
 # no systemd, writes only a scratch directory (removed on exit, with its scoot) and the
 # Nix store, and reads this checkout's flake through `git+file` (tracked files, including
 # uncommitted edits; a NEW file needs `git add`). Not run in CI: it builds Stylix's
@@ -40,9 +40,9 @@ esac
 HM_REV=${SCOOTBAR_HM_REV:-efa3ccb4c3cc90d832eab232976379058fa75aa3}
 STYLIX_REV=${SCOOTBAR_STYLIX_REV:-fb28acd59e2ac1984ec84fa496599d6b4bf3e690}
 pick() { for f in "$@"; do [ -n "$f" ] && [ -x "$f" ] && { echo "$f"; return; }; done; }
-SCOOT=$(pick "${SCOOT:-}" "$ROOT/target/release/scoot" "$ROOT/target/debug/scoot") || true
+SCOOT=$(pick "${SCOOT:-}" "$ROOT/result-scoot/bin/scoot" "$ROOT/result/bin/scoot") || true
 [ -n "${SCOOTCTL:-}" ] && die "SCOOTCTL is gone -- the standalone client was removed, `scoot msg` is the only client; unset SCOOTCTL"
-[ -n "$SCOOT" ] || die "no scoot binary (cargo build -p scoot, or set SCOOT)"
+[ -n "$SCOOT" ] || die "no scoot binary (nix build .#scoot, or set SCOOT)"
 ctl() { "$SCOOT" msg "$@"; }
 
 W=$(mktemp -d "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/scootbar-stylix.XXXXXX") || die "no scratch directory"

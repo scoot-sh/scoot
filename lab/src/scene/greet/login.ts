@@ -1,5 +1,5 @@
 // scootgreet's login screen as it ships: the lock screen's card, asking for
-// one thing at a time (crates/scootgreet/src/screen/flow.rs). What each
+// one thing at a time (blood/scoot-greet/flow.blood). What each
 // scenario of the mock puts on that card. Pure, so the tests pin it against
 // the strings in the crate.
 
@@ -27,7 +27,7 @@ export interface LoginScreen extends LockModel {
   /**
    * The card's user row lists the people (two or more listed): it names who
    * signs in, or "Other…", in place of the avatar and the name, and its
-   * menu opens under it (crates/scootgreet/src/screen/pick/users_row.rs).
+   * menu opens under it (blood/scoot-greet/people_row.blood).
    */
   listed: boolean
   prompt: string

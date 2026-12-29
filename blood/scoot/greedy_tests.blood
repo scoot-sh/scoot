@@ -1,0 +1,50 @@
+/// A client that asks for ever more of one thing gets so many, and then loses its place.
+/// Without an end it would fill the compositor's memory, and all others' windows go with it.
+namespace scoot.world
+
+priv enum Thing { Device, Icon, Text, Layer, Registry, Positioner, Region, Surface, Keyboard, Pointer, Window, Frame(u32) }
+
+priv fn ask_for(mut g: Guest, mut w: World, what: Thing) {
+    let id = g.fresh()
+    match what {
+        .Device => scoot.ask.wl_data_device_manager_get_data_device(mut g.out, CLIPBOARD, id, SEAT)
+        .Icon => scoot.ask.xdg_toplevel_icon_manager_v1_create_icon(mut g.out, ICONS, id)
+        .Text => scoot.ask.zwp_text_input_manager_v3_get_text_input(mut g.out, TEXTS, id, SEAT)
+        .Layer => {
+            scoot.ask.wl_compositor_create_surface(mut g.out, COMPOSITOR, id)
+            g.say(mut w)
+            scoot.ask.zwlr_layer_shell_v1_get_layer_surface(mut g.out, LAYERS, g.fresh(), id, 0, 2, b"many")
+        }
+        .Registry => scoot.ask.wl_display_get_registry(mut g.out, 1, id)
+        .Positioner => scoot.ask.xdg_wm_base_create_positioner(mut g.out, SHELL, id)
+        .Region => scoot.ask.wl_compositor_create_region(mut g.out, COMPOSITOR, id)
+        .Surface => scoot.ask.wl_compositor_create_surface(mut g.out, COMPOSITOR, id)
+        .Keyboard => scoot.ask.wl_seat_get_keyboard(mut g.out, SEAT, id)
+        .Pointer => scoot.ask.wl_seat_get_pointer(mut g.out, SEAT, id)
+        .Window => { let _ = g.open(mut w) }
+        .Frame(of) => {
+            scoot.ask.wl_surface_frame(mut g.out, of, id)
+            scoot.ask.wl_surface_commit(mut g.out, of)
+        }
+    }
+}
+
+test "who asks for one thing without end loses its place, and nobody else does" {
+    for (what, most) in [
+        (Thing.Device, 32u64), (.Icon, 64), (.Text, 64), (.Layer, 64), (.Registry, 256), (.Positioner, 128), (.Region, 4096), (.Surface, 4096), (.Keyboard, 8), (.Pointer, 8), (.Window, 128), (.Frame(0), 1024)
+    ] {
+        let w = World.new(400, 300)
+        w.keymap = 7
+        let (g, other) = (greet(mut w, 50), greet(mut w, 51))
+        let (surface, _, _) = g.open(mut w)
+        let had: u64 = 0
+        while had <= most && !w.clients[0].failed {
+            ask_for(mut g, mut w, if what is .Frame { .Frame(surface) } else { what })
+            g.say(mut w)
+            if !w.clients[0].failed { had += 1 }
+        }
+        // It may have one or two since it came.
+        assert w.clients[0].failed && !w.clients[1].failed
+        assert had + 2 >= most
+    }
+}

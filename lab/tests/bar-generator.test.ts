@@ -11,6 +11,7 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { parse, stringify } from "smol-toml"
 import { beforeAll, describe, expect, it } from "vitest"
+import { native } from "./native"
 import { BAR_MOODS, critiqueBar, generateBar, rng } from "../src/bar/generate"
 import { BAR_MODULES, BAR_TOML_PATH, barCost, barJsonSchema, barToml, validateBar, type BarDesign } from "../src/bar/spec"
 import { DEFAULT_BAR_SOURCE } from "../src/tokens/default-bar"
@@ -172,8 +173,8 @@ const goldenDesktop = (name: string) => desktopFromExamples({ bar: readFileSync(
 
 describe("bar.toml path, look.nix and the title dot", () => {
   it("names the file scootbar reads", () => {
-    // crates/scootbar/src/config.rs default_path: $XDG_CONFIG_HOME/scoot/bar.toml.
-    expect(read("../../crates/scootbar/src/config.rs")).toContain('Some(base.join("scoot").join("bar.toml"))')
+    expect(native("scootbar/config_parse.blood")).toContain('if base != "" { return .Some("${base}/scoot/bar.toml") }')
+    expect(native("scootbar/config_parse.blood")).toContain('.Some("${home}/.config/scoot/bar.toml")')
     expect(BAR_TOML_PATH).toBe("~/.config/scoot/bar.toml ($XDG_CONFIG_HOME/scoot/bar.toml)")
     for (const f of ["../src/agent.ts", "../src/bar/apply.ts", "../src/bar/spec.ts", "../README.md"]) expect(read(f), f).not.toMatch(/config\/scootbar/)
   })

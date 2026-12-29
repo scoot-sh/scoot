@@ -1,4 +1,4 @@
-// Contrast checks. `scootPairs` is crates/scoot-look/src/contrast.rs exactly
+// Contrast checks. `scootPairs` is blood/scoot-look/contrast.blood exactly
 // (the four refusing pairs and the four report-only ones, dim/surface on
 // the worse gradient stop, and ring/background for a calmed focused ring). `labPairs` adds the pairs the desktop actually
 // draws text or state with, scored by WCAG 2 and APCA (Lc), so a failure

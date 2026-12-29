@@ -66,7 +66,7 @@ HEADLESS_SIZE=(--width 2560 --height 1600)
 
 for b in "$SCOOT_DUMB" "$SCOOT_GPU"; do
     if [ ! -x "$b" ]; then
-        echo "no scoot binary at $b -- nix build .#scoot -o result-scoot," >&2
+        echo "no scoot binary at $b -- nix build .#scoot links it," >&2
         echo "or set SCOOT_DUMB/SCOOT_GPU" >&2
         exit 1
     fi

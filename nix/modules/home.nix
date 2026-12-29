@@ -214,7 +214,7 @@ let
   # no `..`, no leading `/`, no backslash, no hidden segments, 1 to 512
   # bytes, each segment 1 to 64 bytes. Only staying under the config home
   # through symlinks stays runtime-checked by `scoot look validate` (see
-  # `check_target_path` in `crates/scoot-look/src/targets.rs`); this fails
+  # `target_path_problem` in `blood/scoot-look/targets.blood`); this fails
   # the evaluation on everything else, matching the tool's grammar.
   targetOutputValid =
     output:

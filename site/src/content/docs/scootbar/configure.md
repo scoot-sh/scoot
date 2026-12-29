@@ -674,7 +674,7 @@ section sets (at most one):
 | --- | --- | --- |
 | `icon = "\U000f0e65"` | One glyph from the font chain (a symbol font as a fallback) | always |
 | `icon-path = "M12 2 ..."` | SVG path data, filled by the bar and tinted from the theme | always |
-| `icon-image = "/abs/icon.png"` | A PNG, in its own colors | `--features icon-image` |
+| `icon-image = "/abs/icon.png"` | A PNG, in its own colors | always |
 
 ### Path icons
 
@@ -689,12 +689,7 @@ uniformly and centered (SVG's `xMidYMid meet`). The fill rule is
 
 ### Image icons
 
-`icon-image` takes an absolute path to a PNG, in a build with the
-**`icon-image`** feature, which is off by default. Build it in with
-`--features icon-image`, or on Nix through the module's `features` list
-(`programs.scootbar.features = [ "clock" "workspaces" "icon-image" ]`, see
-[Overview](./index.md)). Without it the key is unknown, and the config
-error says so.
+`icon-image` takes an absolute path to a PNG.
 
 The file is read when the config is read (start-up and every reload), so
 a large file stalls the bar for as long as it takes to decode; keep it

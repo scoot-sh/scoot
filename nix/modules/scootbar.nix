@@ -1,7 +1,6 @@
 # The part of `programs.scootbar` that home-manager and NixOS share: the
-# options, the rendered `bar.toml` and the package
-# with its Cargo features. `scootbar-home.nix` and `scootbar-nixos.nix`
-# import it and add what only their side has (where the file goes, the
+# options, the rendered `bar.toml` and the package. `scootbar-home.nix`
+# and `scootbar-nixos.nix` import it and add what only their side has (where the file goes, the
 # systemd user unit). Written for Written for site/src/content/docs/scootbar/index.md, "The status bar: scootbar".
 #
 # The precedence of a `settings` value, highest first:
@@ -50,7 +49,7 @@ let
   # above), so the layer's own face shows.
   fallbackFont = "${pkgs.dejavu_fonts.minimal}/share/fonts/truetype/DejaVuSans.ttf";
 
-  # The crate's built-in layout (`resources/default-bar.toml`). The
+  # The bar's built-in layout (`resources/default-bar.toml`). The
   # profile renders a file, and a file replaces the built-in layout whole:
   # without these defaults the desktop profile's bar would show the clock
   # only (an empty `Layout::default`), and the volume/brightness modules
@@ -102,22 +101,17 @@ let
       dnd = iconDefaults.dnd.default;
     }
     // (notifProfile.bar.icons or { });
-  # The profile asked for a notification module (before the build's
-  # features are considered): a build without `push` warns and leaves the
-  # tables and layout entry out rather than rendering a file the daemon
-  # refuses at start.
-  notifWanted =
+  # The profile asked for a notification module.
+  notifBarModuleNeeded =
     profileOn
     && profileManagesBar
     && notifOn
     && notifPkg != null
     && (notifDaemon == "mako" || notifDaemon == "scootnotify");
-  notifBarModuleNeeded = notifWanted && builtIn "push";
   # The bell for scootnotify: its click opens the center, its right
   # click toggles do-not-disturb, both the module's own defaults. The
   # push module for mako: mako's feed has no center, so the click
-  # toggles do-not-disturb through makoctl. Both are built by the
-  # `push` feature, and both define the module id `notifications` the
+  # toggles do-not-disturb through makoctl. Both define the module id `notifications` the
   # feed writes to, so a bar has exactly one of them.
   notifBell = notifBarModuleNeeded && notifDaemon == "scootnotify";
   notifMakoPush = notifBarModuleNeeded && notifDaemon == "mako";
@@ -128,47 +122,29 @@ let
   # either module then opens the same picker the keyboard binds open,
   # fed the bar's own list: the network module's scan into
   # `scoot-network-pick menu` (and its popup rows into `connect`), the
-  # bluetooth module's devices into `scoot-bluetooth-pick menu`. Wired
-  # only where the bar has the module built in: a `[network]` or
-  # `[bluetooth]` key in a build without it is refused at startup.
+  # bluetooth module's devices into `scoot-bluetooth-pick menu`.
   appsProfile = desktopProfile.apps or { };
   appsScripts = appsProfile.scripts or { };
-  builtIn =
-    feature:
-    cfg.features == null || cfg.package.hasEveryFeature or false || builtins.elem feature cfg.features;
 
-  # A built-in layout entry is kept only when this build has the module it
-  # names and, for `notifications`, when the profile defines the table
-  # (the bell for scootnotify, the push module for mako). A file naming an
-  # unknown id is refused at start, unlike the crate's built-in path which
-  # drops it. `notifications` is carried by the `push` feature. `power`
-  # needs `popup` too: its click opens the menu, and a build without
-  # popups refuses the `popup` action (the crate's built-in path drops it
-  # the same way, `crates/scootbar/src/config/default_bar.rs`).
-  layoutKept =
-    id:
-    let
-      feature = if id == "notifications" then "push" else id;
-    in
-    builtIn feature
-    && (id != "notifications" || notifBarModuleNeeded)
-    && (id != "power" || builtIn "popup");
+  # A built-in layout entry is kept, `notifications` only when the profile
+  # defines its table (the bell for scootnotify, the push module for mako):
+  # a file naming an unknown id is refused at start.
+  layoutKept = id: id != "notifications" || notifBarModuleNeeded;
   # The power menu's table rides with its place: the built-in's click
   # that opens the menu (a rendered file replaces the built-in's tables
   # whole, and without it a click does nothing). The icon needs no key:
   # with none the module draws scootbar's own power symbol (the built-in
   # names no icon key either), so a user's `icon` is never refused beside
   # a second icon key the profile wrote.
-  powerPlaced = profileOn && profileManagesBar && layoutKept "power";
+  powerPlaced = profileOn && profileManagesBar;
   barLeft = lib.filter layoutKept barBuiltIn.left;
   barRight = lib.filter layoutKept barBuiltIn.right;
   pickerWired =
-    slot: feature:
+    slot:
     profileOn
     && profileManagesBar
     && (appsProfile.${slot}.enable or false)
-    && (appsScripts.${slot} or null) != null
-    && builtIn feature;
+    && (appsScripts.${slot} or null) != null;
   networkPicker = "${appsScripts.network}/bin/scoot-network-pick";
   bluetoothPicker = "${appsScripts.bluetooth}/bin/scoot-bluetooth-pick";
 in
@@ -186,31 +162,16 @@ in
       defaultText = lib.literalExpression "pkgs.scootbar or null";
       example = lib.literalExpression "inputs.scoot.packages.\${pkgs.stdenv.hostPlatform.system}.scootbar";
       description = ''
-        The scootbar package. Its Cargo features are `features`, below;
-        a `package` you build yourself is used as given when `features`
-        is null.
+        The scootbar package.
       '';
     };
 
-    # The modules are Cargo features (one per module, `clock` the default;
-    # site/src/content/docs/scootbar/index.md). Null builds what `package` is; a list is exactly the
-    # modules that build has, so `[ ]` is a plain bar that needs no font.
+    # Up to 0.10 the Rust bar was built with these. Everything is built in now.
     features = lib.mkOption {
       type = lib.types.nullOr (lib.types.listOf lib.types.str);
       default = null;
-      example = [
-        "clock"
-        "workspaces"
-      ];
-      description = ''
-        The modules to build the bar with, as Cargo features: exactly the
-        ones listed (`scootbar.override { buildNoDefaultFeatures = true;
-        buildFeatures = features; }`), so an empty list is a bar with
-        no modules. Null keeps `package` as it is (its default features).
-        Needs a `package` that takes those overrides, as the flake's does.
-        A module the layout names must be built in: the bar refuses to
-        start otherwise, saying which are.
-      '';
+      visible = false;
+      description = "Does nothing: every module is built in.";
     };
 
     # Free-form: a new option never needs a module change first, and the
@@ -237,8 +198,8 @@ in
         (site/src/content/docs/scootbar/configure.md, "The built-in
         default"): a standalone bar with no `left`/`center`/`right` set
         shows only the clock. With `programs.scoot.desktop` managing the
-        bar, the profile supplies the crate's built-in `left`/`right`
-        lists as defaults, filtered to the build's features and to the
+        bar, the profile supplies the bar's built-in `left`/`right`
+        lists as defaults, filtered to the
         notification daemon it defines, so an empty table still shows the
         default bar. What is not set takes the binary's plain default,
         unless a look layer carries it at runtime: the `stylix` look's fragment while `stylix.enable`
@@ -279,7 +240,7 @@ in
       type = lib.types.nullOr lib.types.package;
       readOnly = true;
       internal = true;
-      description = "`package` with `features` applied.";
+      description = "The same as `package`.";
     };
     configFile = lib.mkOption {
       type = lib.types.package;
@@ -309,18 +270,17 @@ in
   config = lib.mkMerge [
     {
       programs.scootbar = {
-        finalPackage =
-          if cfg.package == null || cfg.features == null || cfg.package.hasEveryFeature or false then
-            cfg.package
-          else
-            cfg.package.override {
-              buildNoDefaultFeatures = true;
-              buildFeatures = cfg.features;
-            };
+        finalPackage = cfg.package;
         configFile = tomlFormat.generate "scootbar-bar.toml" cfg.settings;
         inherit powerPlaced;
       };
     }
+
+    (lib.mkIf (cfg.enable && cfg.features != null) {
+      warnings = [
+        "programs.scootbar.features does nothing: every module of scootbar is built in. Remove the setting."
+      ];
+    })
 
     (lib.mkIf cfg.enable {
       assertions = [
@@ -331,19 +291,6 @@ in
             (inputs.scoot.overlays.default), import the flake's module
             (inputs.scoot.homeModules.scootbar / nixosModules.scootbar) or set
             the option, so the service has a bar to run.
-          '';
-        }
-        {
-          assertion =
-            cfg.features == null
-            || cfg.package == null
-            || cfg.package ? override
-            || cfg.package.hasEveryFeature or false;
-          message = ''
-            programs.scootbar.features needs a package with `.override`
-            (the flake's `scootbar`, which takes buildFeatures); the given
-            package has none. Leave features null, or build the package
-            with the features you want.
           '';
         }
         {
@@ -402,11 +349,9 @@ in
       # and only while no look layer covers the font (the bar-only layer
       # carries its own face, which a default in the file would shadow
       # per key at runtime; see the precedence note up top).
-      programs.scootbar.settings =
-        lib.mkIf ((cfg.features != [ ] || cfg.package.hasEveryFeature or false) && !barOnly.active)
-          {
-            bar.font = lib.mkOverride 1600 fallbackFont;
-          };
+      programs.scootbar.settings = lib.mkIf (!barOnly.active) {
+        bar.font = lib.mkOverride 1600 fallbackFont;
+      };
     })
 
     # The bar-only Stylix layer (see `../lib/scootbar-stylix-layer.nix`):
@@ -422,16 +367,6 @@ in
       warnings = [ barOnly.warning ];
     })
 
-    # The profile wants a notification module but the bar was built
-    # without `push`: the table and the layout entry are left out (a
-    # rendered file naming an unknown module is refused at start), and the
-    # loss is said once at eval rather than a dead bar at login.
-    (lib.mkIf (notifWanted && !builtIn "push") {
-      warnings = [
-        "programs.scoot.desktop.notifications.enable needs the push feature (the bell and the push module): add \"push\" to programs.scootbar.features; the notification module is left out of the bar"
-      ];
-    })
-
     # The desktop profile's bar half: the profile turns this bar on (at
     # `mkDefault`, so an explicit value still wins). The look reaches
     # the bar as a runtime layer under the user's own file (see
@@ -442,11 +377,9 @@ in
 
     # The profile's bar is the built-in layout, not the clock-only layout
     # an empty rendered file selects (see `barBuiltIn`). A user's own list
-    # wins per section. Entries are filtered to what this build has and
-    # what the profile actually defines: a rendered file is refused at
-    # startup for an unknown module id, and `notifications` exists only
-    # while a bell/push table does (or a reduced-feature build has no
-    # `workspaces`, `volume`, ... at all).
+    # wins per section. A rendered file is refused at startup for an
+    # unknown module id, and `notifications` exists only while a bell/push
+    # table does.
     (lib.mkIf (profileOn && profileManagesBar) {
       programs.scootbar.settings.left = lib.mkDefault barLeft;
       programs.scootbar.settings.right = lib.mkDefault barRight;
@@ -524,7 +457,7 @@ in
     # command a priority below the user's, so a command
     # set in `settings` wins per key. Like the other profile halves, a
     # bar the user turned off stays unwired.
-    (lib.mkIf (pickerWired "network" "network" && cfg.enable) {
+    (lib.mkIf (pickerWired "network" && cfg.enable) {
       programs.scootbar.settings.network = {
         menu-command = lib.mkOptionDefault [
           networkPicker
@@ -544,7 +477,7 @@ in
     # never waits on it, and fuzzel's lock keeps a second click from
     # opening a second menu. `menu-command` stays wired for the
     # module's `menu` action (its own device list).
-    (lib.mkIf (pickerWired "bluetooth" "bluetooth" && cfg.enable) {
+    (lib.mkIf (pickerWired "bluetooth" && cfg.enable) {
       programs.scootbar.settings.bluetooth = {
         menu-command = lib.mkOptionDefault [
           bluetoothPicker

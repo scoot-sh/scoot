@@ -32,7 +32,8 @@
 #
 # Environment:
 #   BIN    directory holding scoot, scoot-look, scootbg, scootbar and
-#          scootnotify (default: target/debug beside this script)
+#          scootnotify (default: result/bin of this checkout, which
+#          `nix build .#scoot-blood-all` makes)
 #   W, H   output size (default 1920x1080)
 #   CLOCK  the bar clock's wall time, HH:MM (default 20:32, the time the
 #          committed shots show), set through TZ for the session only
@@ -58,7 +59,7 @@ LOOK=${1:?look name}; OUT=${2:?output dir}
 W=${W:-1920}; H=${H:-1080}; CLOCK=${CLOCK:-20:32}; WINDOWS=${WINDOWS:-2}
 case "$WINDOWS" in 1|2) ;; *) echo "look-preview-shot: WINDOWS takes 1 or 2"; exit 2 ;; esac
 REPO=$(cd "$(dirname "$0")/.." && pwd)
-BIN=${BIN:-$REPO/target/debug}
+BIN=${BIN:-$REPO/result/bin}
 LOOKS=${LOOKS:-$REPO/looks}
 EX=${EX:-$REPO/docs/examples/$LOOK}
 [ -d "$EX" ] || { echo "look-preview-shot: no example desktop at $EX"; exit 2; }

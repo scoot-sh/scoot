@@ -172,6 +172,8 @@ test "a start that has something kept finds what one without it finds" {
             // Only a disk that this cannot be said of keeps nothing yet.
             let young = if exact(apps)? { std.sys.Fs.read(file)? } else { [] }
             assert there(file) == (young.len() > 20_000)
+            // Which programs somebody has is nobody else's business.
+            assert !there(file) || std.sys.Fs.stat(file)?.mode & 0o777 == 0o600
             assert seen(p, now) == seen(bare, now) && (young.len() == 0 || std.sys.Fs.read(file)? == young)
             let later = now + 60_000_000_000
             assert seen(p, later) == seen(bare, later)

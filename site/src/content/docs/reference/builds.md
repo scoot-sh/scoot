@@ -1,12 +1,11 @@
 ---
 title: Builds and renderers
-description: "The one scoot package, how the renderer is chosen, and the CPU-only minimal build."
+description: "The one scoot package, how the renderer is chosen, and why there is no CPU-only build."
 ---
 
 There is one build: `scoot`. On real hardware it renders on the GPU,
 and in a VM or container on the CPU; the default (`auto`) picks per
-session. This page covers that choice, X11 apps, and the CPU-only
-minimal build.
+session. This page covers that choice and X11 apps.
 
 ## Which build do I need?
 
@@ -75,17 +74,7 @@ uses about a quarter of the CPU time.
 
 ## The smallest build: CPU only
 
-The scoot in [Blood](./nix.md#blood-or-rust) has no smaller build, and needs none:
-it starts and draws with no `libEGL`, no `libGLESv2` and no `libgbm` installed, in a
-container as on a screen of its own.
-
-The scoot in Rust can be built smaller.
-`cargo build --release -p scoot --no-default-features` builds the CPU
-renderer alone, with no GPU or X11 code, no libgbm, and no C compiler
-needed. There `--renderer gpu` warns and keeps the CPU renderer, and
-`auto` picks cpu with reason `no-scanout-tier`. There is no Nix package
-for it.
-
-The default features are the GPU tier and `xwayland`. System libraries
-per feature, the toolchain floor and the offline build: [Package scoot
-offline](./packaging.md).
+There is no smaller build without the GPU, and none is needed: scoot starts and
+draws with no `libEGL`, no `libGLESv2` and no `libgbm` installed, in a
+container as on a screen of its own. System libraries by program:
+[Package scoot](./packaging.md).

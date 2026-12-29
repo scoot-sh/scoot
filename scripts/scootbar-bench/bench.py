@@ -11,9 +11,9 @@ benchmark (https://linear.app/yackey-labs/issue/YAC-515).
 Run it from the repository root inside the dev shell (``devenv shell --
 python3 scripts/scootbar-bench/bench.py run ...``: it needs ``nix``,
 ``strip`` and ImageMagick), as root or with rights to make a cgroup (CPU is
-accounted per bar run by one), after ``cargo build --release -p scootbar``
-and a build of ``scoot`` (any profile: the compositor's
-own cost is not measured; driven via ``scoot msg``, the only client). The competitors, sway, foot, the session bus
+accounted per bar run by one), after ``nix build
+.#scoot-blood-all``, whose ``result/bin`` it takes (``scoot`` is driven via
+``scoot msg``; its own cost is not measured). The competitors, sway, foot, the session bus
 and DejaVu come from the flake's pinned nixpkgs.
 
 It reuses ``scripts/scootbg-bench``'s runner: the headless compositor with
@@ -32,7 +32,7 @@ rule 2), and exits 1 when a competitor beats scootbar on a gated row or a
 gated row has no scootbar value to judge; ``compare`` checks scootbar
 against an earlier results directory (the last milestone's), the
 ratchet's rule 1, and exits 1 on a regression. The method is in
-crates/scootbar/TESTING.md.
+``git show rust-final:crates/scootbar/TESTING.md``.
 """
 
 import argparse
@@ -40,6 +40,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import signal
 import subprocess
@@ -107,25 +108,19 @@ def machine():
 
 def code_size(source):
     """scootbar's own size, the ratchet's maintainability rows: lines of
-    Rust under ``crates/scootbar/src`` of the tree ``source`` (the one the
-    binary was built from) and outside its ``tests.rs`` files, and its
-    direct dependencies on Linux (normal ones, from ``cargo metadata``)."""
-    root = os.path.join(source, "crates", "scootbar", "src")
+    ``blood/scootbar`` in the tree ``source`` (the one the binary was built
+    from), all and without ``*_tests.blood``, and the packages it uses."""
+    root = os.path.join(source, "blood", "scootbar")
     lines = outside = 0
-    for dirpath, _dirs, names in os.walk(root):
-        for name in names:
-            if name.endswith(".rs"):
-                with open(os.path.join(dirpath, name), encoding="utf-8") as f:
-                    n = sum(1 for _ in f)
-                lines += n
-                outside += 0 if name == "tests.rs" else n
-    r = subprocess.run(["cargo", "metadata", "--no-deps", "--format-version", "1"],
-                       cwd=source, capture_output=True, text=True, check=True)
-    package = next(p for p in json.loads(r.stdout)["packages"] if p["name"] == "scootbar")
-    names = sorted({
-        d["name"] for d in package["dependencies"]
-        if d["kind"] is None and (d["target"] is None or "linux" in d["target"])
-    })
+    for name in sorted(os.listdir(root)):
+        if name.endswith(".blood") and name != "package.blood":
+            with open(os.path.join(root, name), encoding="utf-8") as f:
+                n = sum(1 for _ in f)
+            lines += n
+            outside += 0 if name.endswith("_tests.blood") else n
+    with open(os.path.join(root, "package.blood"), encoding="utf-8") as f:
+        deps = f.read().split("test_deps:")[0].split(" deps: [")[1]
+    names = sorted(re.findall(r'Dep \{ name: "([^"]+)"', deps))
     return {"lines": lines, "lines_outside_tests": outside,
             "direct_dependencies": len(names), "dependency_names": names}
 
@@ -145,7 +140,7 @@ def cmd_run(a):
         sys.exit(f"unknown scope {a.scope}: one of {', '.join(B.SCOPES)}")
     for path in (a.scootbar, a.scoot):
         if not os.path.isfile(path):
-            sys.exit(f"no {path}: cargo build --release -p scootbar, and build scoot")
+            sys.exit(f"no {path}: nix build .#scoot-blood-all")
 
     tools = {}
     for attr in ("foot", "dbus", "dejavu_fonts"):
@@ -277,7 +272,6 @@ def _terminate(signum, _frame):
 def main():
     signal.signal(signal.SIGTERM, _terminate)
     signal.signal(signal.SIGHUP, _terminate)
-    target = os.environ.get("CARGO_TARGET_DIR") or os.path.join(REPO, "target")
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -293,8 +287,8 @@ def main():
     r.add_argument("--idle-secs", type=float, default=300.0)
     r.add_argument("--switches", type=int, default=240)
     r.add_argument("--switch-hz", type=float, default=4.0)
-    r.add_argument("--scootbar", default=os.path.join(target, "release", "scootbar"))
-    r.add_argument("--scoot", default=os.path.join(target, "release", "scoot"))
+    r.add_argument("--scootbar", default=os.path.join(REPO, "result", "bin", "scootbar"))
+    r.add_argument("--scoot", default=os.path.join(REPO, "result", "bin", "scoot"))
     r.add_argument("--scootbar-source", default=REPO,
                    help="the source tree --scootbar was built from, for the code rows "
                         "(default: this one)")

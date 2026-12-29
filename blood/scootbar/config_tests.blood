@@ -169,6 +169,16 @@ test "the power menu takes rows, a glyph and a command for each" {
     }
 }
 
+/// The Nix modules and the design lab read the built-in bar from that file.
+test "resources/default-bar.toml is the bar without a file" {
+    provide { std.sys.Host } {
+        let there = std.sys.Fs.read_text("../resources/default-bar.toml") ?? ""
+        let lines = there.split("\n").filter({ l => l != "" && !l.starts_with("#") })
+        assert lines.len() > 30
+        assert lines == OURS.split("\n").filter({ l => l != "" })
+    }
+}
+
 test "an empty file is the plain bar, not the built-in one" {
     let c = parse(b"")?
     assert c.look.alpha == 255 && c.look.radius == 0 && c.stand.margin[0] == 0 && c.look.pill == .Square

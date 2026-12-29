@@ -68,3 +68,12 @@ test "a picture of any size is the mean of what a pixel covers, or lies between 
         good
     }) == ""
 }
+
+/// The design lab's own test asks for the same.
+test "a name has its color for good" {
+    for (login, fill) in [("alex", "#45cab1"), ("Ada", "#c89bea"), ("grace", "#55bef0"), ("noor", "#e791c2"), ("", "#c89bea"), ("x".repeat(300), "#f49286")] {
+        let c = Disc.new(Avatar.new(login, login), scootui.draw.look.Look.default(), true, 96, 1.0).tile.fill
+        let got = scoot_look.Rgb { r: c.r, g: c.g, b: c.b }.hex()
+        if got != fill { std.r#test.fail_msg("${login}: ${got}") }
+    }
+}

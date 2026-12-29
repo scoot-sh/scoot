@@ -23,12 +23,12 @@ comes with it. That belongs to one version of Blood, so it is not copied here;
 `sh .claude/skills/find-blood-skill/find-skill` says where it is. Agents start from
 the skill `find-blood-skill`.
 
-`nix develop .#blood` has the compiler, on Linux and macOS. `scripts/update-blood`
+`nix develop` has the compiler, on Linux and macOS. `scripts/update-blood`
 moves the repository to the newest release: it writes the pin, locks the
 packages again and checks the code, which takes under a minute. Then run the tests
 on Linux. On a Mac scoot is its client alone (`PACKAGE.md`, "On a Mac"), and `scripts/blood-test` runs the tests of that.
 
-The shells `.#blood` and `.#blood-ci` (Linux, smaller) also set what tests need: `TMPDIR=/tmp`,
+That shell and `.#blood-ci` (Linux, smaller) also set what tests need: `TMPDIR=/tmp`,
 since a socket's path has 107 bytes at most, and `SCOOT_TEST_FONTS`, a folder with the fonts they
 draw with. A test without its font fails and names that variable; `bench/fonts.sh` does the same for scripts.
 
@@ -53,11 +53,12 @@ After changing a package's dependencies, run `blood pkg lock` in this folder.
 
 ## Comparing with the Rust programs
 
-    bench/rust-now.sh CHECKOUT COMMIT ~/rust-now              # all, about 12 minutes
-    bench/rust-now.sh CHECKOUT COMMIT ~/rust-now scootbar     # one of them
+    bench/rust-now.sh ~/rust-now              # all, about 12 minutes
+    bench/rust-now.sh ~/rust-now scootbar     # one of them
+    bench/rust-now.sh ~/rust-now sources      # the sources, for the scripts that ask for a Rust tree
 
-It builds them, and the probes' Rust halves, from a copy of `CHECKOUT`, one at a
-time with their default features, and writes the commit into `~/rust-now/COMMIT`.
+It builds them, and the probes' Rust halves, from the last commit that has them, which
+the tag `rust-final` names (or from the one in `RUST_AT`), one at a time with their default features, and writes the commit into `~/rust-now/COMMIT`.
 A comparison names the commit of both sides, and builds both. A file's date does not
 say what it was built from, and neither does its name: one `scootbar` that was
 compared with had no popups. Rust against itself is the control in each comparison.

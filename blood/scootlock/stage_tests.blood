@@ -45,6 +45,25 @@ priv fn read_in(dir: str, text: str) -> (Settings, str) needs { std.sys.Host, st
     provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("XDG_CONFIG_HOME", dir)?) } { load() }
 }
 
+/// The site checks its examples of `lock.toml` against that list
+/// (scripts/check-site-copy asks the other programs for theirs).
+test "site/config-keys/lock.toml.txt names the keys that the locker takes, and no other" {
+    provide { std.sys.Host } {
+        let told = (std.sys.Fs.read_text("../site/config-keys/lock.toml.txt") ?? "").split("\n").filter({ l => l != "" })
+        let taken: Vec<str> = ["screen-reader"]
+        for (key, value) in [("command", "[\"my-reader\"]"), ("key", "true")] {
+            assert (try Settings.read(std.bytes.of_str("[screen-reader]\n${key} = ${value}\n"))).err() is .None
+            taken.push("screen-reader.${key}")
+        }
+        // What is refused names all there is.
+        let at_top = (try Settings.read(b"zz-not-there = 1\n")).err()
+        let within = (try Settings.read(b"[screen-reader]\nzz-not-there = 1\n")).err()
+        assert at_top is .Some(e) && e.why.ends_with("expected `screen-reader`")
+        assert within is .Some(e) && e.why.ends_with("expected `key` or `command`")
+        assert told == taken
+    }
+}
+
 test "a file that cannot be used is told of and left, and none at all is no fault" {
     provide { std.sys.Host, std.os.Libc } {
         std.r#test.with_temp_dir("stage") { dir =>

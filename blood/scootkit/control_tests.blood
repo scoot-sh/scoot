@@ -165,6 +165,8 @@ test "a claimed socket answers, refuses a second daemon, and is gone after" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)}/s.sock"
         let s = Server.claim("test", path)?
+        // Whoever may write to it commands the daemon, wherever the socket is.
+        assert std.sys.Fs.stat(path)?.mode & 0o777 == 0o600
         let again = try {
             let _ = Server.claim("test", path)?
             false
@@ -248,6 +250,22 @@ test "a subscriber with room to be behind gets every line in order, and is tried
         assert text.view_range(at - 1, at + 5).eq(b"\nnext\n") && text.view_range(text.len() - 1, text.len()).eq(b"\n")
         c.close()
         r.close()
+    }
+}
+
+test "four clients may listen, and the fifth is refused until one goes" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)}/s.sock"
+        let s = Server.claim("test", path)?
+        let calls: Vec<Call> = []
+        for _ in 0..5 { calls.push(Call.to(path, "")?) }
+        s.accept()
+        for i in 0u64..5 { assert s.subscribe(i, 1) == (i < 4) }
+        assert s.evict() && s.len() == 4 && s.evict() && s.len() == 3
+        calls.push(Call.to(path, "")?)
+        s.accept()
+        assert s.subscribe(3, 1)
+        s.release()
     }
 }
 

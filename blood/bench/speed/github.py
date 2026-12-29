@@ -21,7 +21,7 @@ calls some lost every time. So what comes out slower by more than 2 % is played 
 (p < 0.01, and more than 2 %). What is slower by less than that has a heading of its own, as many small steps make a large one; so the first
 mark stays an opponent: a later version gets a mark only from a run against it.
 What a mark had is told beside it and decides nothing: a figure from another day's machine proves nothing.
-OLD_SHELL is the profile of the older one's dev shell, for the build rows: each is built by its own compiler.
+OLD_SHELL is the profile of the dev shell of the other side, for the build rows: each is built by its own compiler, and only Rust's shell has cargo.
 ROUNDS is what the rows of a program's use get; what takes long gets a part of it. FONT and LOOKS as in speed.py."""
 import glob, json, math, os, platform, re, shutil, statistics, subprocess, sys, tempfile, threading, time
 HERE = os.path.dirname(os.path.realpath(__file__)); BENCH = os.path.dirname(HERE); PY = sys.executable
@@ -222,7 +222,8 @@ def build(name, rounds, rust, blood, out):
     if not OLD_BLOOD and not os.path.exists(ship): shutil.copytree(rust, ship, symlinks=True, ignore=shutil.ignore_patterns(".git", "target"))
     def step(who, what, save):
         own = who == "rust" and what.startswith("programs-"); shell, sides, side, more = [], [ship if own else rust, blood], who, ""
-        if OLD_BLOOD and who == "rust": shell, sides, side, more = ["nix", "develop", os.environ["OLD_SHELL"], "--command"], [rust, rust], "blood", "-old"
+        if who == "rust" and "OLD_SHELL" in os.environ: shell = ["nix", "develop", os.environ["OLD_SHELL"], "--command"]
+        if OLD_BLOOD and who == "rust": sides, side, more = [rust, rust], "blood", "-old"
         r = subprocess.run([*shell, PY, HERE + "/build-times.py", *sides, "%s/%s-%s%s.json" % (out, name, save, more), what], env=dict(os.environ, WHO=side, TARGET=target + "-ship" * own, LIMIT="3000"), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
         print(r.stdout.strip(), flush=True); tests.extend(re.findall(r"Summary \[.*?\] *(.*)", r.stdout))
         if r.returncode: failed.append("%s %s: exit %d: %s" % (who, what, r.returncode, r.stdout.strip()[-600:]))

@@ -31,12 +31,8 @@ notification [bell](./modules.md#the-bell). No module polls: each redraws
 when its source reports a change, and a module with nothing to show takes
 no space.
 
-Each module, and the [popup](./modules.md#popups) code, is a Cargo feature
-on by default; a build can leave any out (`cargo build
---no-default-features --features clock`), and naming a module that is not
-built is a usage error that lists those that are. A build without `popup`
-has no popups or tooltips. The `icon-image` feature adds
-[image icons](./modules.md#icons) and is off by default.
+Every module is in every build. Naming one that does not exist is a usage
+error that lists those that do.
 
 ## The clock
 
@@ -647,7 +643,7 @@ icon = "★"
 | `icon` | exactly one character: a glyph from a symbol font in the [font chain](./configure.md#fallback-fonts-and-icons) | the bar text shows no icon; the picker's active row shows `●` | restarts the module |
 | `icon-path` | SVG path data, as [Icons](./modules.md#icons) | none | restarts the module |
 | `icon-viewbox` | `"min-x min-y width height"`, only with `icon-path` | `"0 0 24 24"` | restarts the module |
-| `icon-image` | an absolute path to a PNG file (a build with `--features icon-image`) | none | restarts the module |
+| `icon-image` | an absolute path to a PNG file | none | restarts the module |
 | `margin` | whole logical pixels on each side, 0 to 1024 | 0 | repaints only |
 | `on-click`, `on-right-click`, `on-middle-click`, `on-scroll-up`, `on-scroll-down` | one action each, as [pointer input](./modules.md#pointer-input) | a bare click opens the picker; the rest do nothing | restarts the module |
 
@@ -792,8 +788,7 @@ popups too (see their sections).
 
 A module's tooltip is shown in a small panel under the module after the
 pointer has rested on it for `bar.tooltip-delay` milliseconds, and gone
-when the pointer leaves. A build without the `popup` Cargo feature has no
-tooltips and refuses the key.
+when the pointer leaves.
 
 ```toml title="bar.toml"
 [bar]
@@ -829,7 +824,7 @@ There is no flag for it: the config file only.
 
 ## Button, push and exec modules
 
-Modules that extend the bar without writing Rust (and the notification
+Modules that extend the bar without changing its code (and the notification
 center's [bell](#the-bell), defined the same way). Each is defined by a
 table named for its kind and **a name of your choosing**. The lists then
 place it by that name like any built-in module:
@@ -1178,7 +1173,7 @@ module takes none.
 | `icon` | exactly one character: a glyph from a symbol font in the [font chain](./configure.md#fallback-fonts-and-icons) | as text, in the state's color |
 | `icon-path` | SVG path data, a `d` string: `M m L l H h V v C c S s Q q T t A a Z z`, up to 16 KiB and 1024 commands | filled by the bar, **tinted from the theme token** of the module's state (`normal` `fg`, `warn` `accent`, `urgent` `urgent`, `muted` `dim`), so it follows Stylix |
 | `icon-viewbox` | `"min-x min-y width height"`, only with `icon-path`; default `"0 0 24 24"` | which part of the path's plane is the icon, fitted into the square and centered |
-| `icon-image` | an absolute path to a PNG file (a build with `--features icon-image`) | scaled to the size, in its own colors (not tinted) |
+| `icon-image` | an absolute path to a PNG file | scaled to the size, in its own colors (not tinted) |
 
 ```toml title="bar.toml"
 [clock]

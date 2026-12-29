@@ -1,3 +1,6 @@
+# For scoot up to 0.9.0, which was in Rust. Only the check of the upgrade from
+# those packages uses this now (packaging/deb/README.md).
+#
 # scootnotify: the notification daemon (release build).
 #
 # Built from the same release tag as every package here (`v$pkgver`):

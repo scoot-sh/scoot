@@ -1,5 +1,5 @@
 // scootbar's built-in SVG paths (24x24, fill only), copied from
-// crates/scootbar/src/modules/volume/icons.rs and media/mod.rs:136-137,
+// blood/scootbar/volume.blood and media.blood,
 // plus the Nerd Font codepoints the shipped example bars name.
 
 export const BUILTIN_PATHS: Record<string, string> = {

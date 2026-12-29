@@ -46,8 +46,8 @@ sys.exit(int(read("gate.rc", "0")))
 """
 
 GATE_FAILURE = """ok   repo rules (1.9s)
-FAIL cargo fmt (scoot) (1.8s)
-     Diff in crates/scoot/src/cli.rs
+FAIL nix fmt (1 file(s)) (1.8s)
+     Diff in blood/scoot/help.blood
 FAIL PR title (fix(scoot): x) (0.0s)
      the title does not name scootbar
 pre-push: 2 changed file(s) since origin/main, 1.9s
@@ -155,8 +155,8 @@ class Hook(unittest.TestCase):
 
     def test_every_way_of_chaining_a_push_runs_the_gate(self):
         for command in (
-            "cargo fmt && git push",
-            "cargo fmt; git push origin topic",
+            "nix fmt && git push",
+            "nix fmt; git push origin topic",
             "false || git push",
             "git status | cat && git push",
             "git add -A\ngit push",
@@ -178,7 +178,7 @@ class Hook(unittest.TestCase):
             "timeout --signal KILL --kill-after 5 60 git push",
             "git push 2>&1 | tail -5",
             "git push>push.log",
-            "if cargo test; then git push; fi",
+            "if scripts/blood-test; then git push; fi",
             "for r in a b; do git push $r; done",
             "! git push",
             "{ git push; }",
@@ -230,17 +230,17 @@ class Hook(unittest.TestCase):
         result = self.hook("git push")
         self.assertEqual(result.returncode, 2, result.stderr)
         first = result.stderr.splitlines()[0]
-        self.assertIn("cargo fmt (scoot)", first)
+        self.assertIn("nix fmt (1 file(s))", first)
         self.assertIn("PR title", first)
-        self.assertIn("Diff in crates/scoot/src/cli.rs", result.stderr)
+        self.assertIn("Diff in blood/scoot/help.blood", result.stderr)
         self.assertIn("the title does not name scootbar", result.stderr)
         self.assertEqual(result.stdout, "")
 
     def test_a_block_says_the_gate_ran_before_the_command(self):
-        # `cargo fmt && git push` is checked unformatted: the agent has to
+        # `nix fmt && git push` is checked unformatted: the agent has to
         # know that its fix has not run.
         self.plant(rc=1, out=GATE_FAILURE)
-        self.assertIn("Nothing in this command has run", self.hook("cargo fmt && git push").stderr)
+        self.assertIn("Nothing in this command has run", self.hook("nix fmt && git push").stderr)
 
     def test_a_failure_in_either_of_two_checkouts_blocks(self):
         outcomes = {"pass": (0, ""), "block": (1, GATE_FAILURE), "broken": (2, "no merge base\n")}
@@ -265,7 +265,7 @@ class Hook(unittest.TestCase):
 
     def test_a_passing_skipping_or_warning_gate_lets_the_push_go(self):
         for rc, out in ((0, "ok   repo rules (1.9s)\n"),
-                        (3, "skip cargo fmt (scoot) (0.0s)\n     rustfmt not found on PATH\n"),
+                        (3, "skip nix fmt (1 file(s)) (0.0s)\n     nixfmt not found on PATH\n"),
                         (0, "warn feature matrix (scootbar) (0.0s)\n     run it\n")):
             with self.subTest(rc=rc, out=out):
                 self.plant(rc=rc, out=out)
@@ -287,7 +287,7 @@ class Hook(unittest.TestCase):
         quiet = Path(self.tmp.name) / "quiet-bin"
         executable(quiet / "python3", f'#!/bin/sh\necho "python3 $*" >>"{self.state}/python.log"\n')
         env = dict(self.env, PATH=f"{quiet}{os.pathsep}{self.env['PATH']}")
-        for command in ("cargo build --workspace", "git status", "ls -la", "", "git commit -m 'Push'"):
+        for command in ("nix build", "git status", "ls -la", "", "git commit -m 'Push'"):
             with self.subTest(command=command):
                 result = self.hook(command, env=env)
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -312,7 +312,7 @@ class Hook(unittest.TestCase):
             "git commit -m \"$(cat <<'EOF'\ndocs: \"x\"\n\nsay \"\ngit push\n\" or \\\\\nEOF\n)\"",
             "rg push",
             "pushd /tmp",
-            "# git push once this passes\ncargo test",
+            "# git push once this passes\nscripts/blood-test",
         ):
             with self.subTest(command=command):
                 self.assert_passed_through(command)
@@ -618,7 +618,7 @@ runpy.run_path({str(HOOK) + '.py'!r})["run_gate"]({str(self.repo)!r}, [], 60)
 
     def test_files_the_gate_could_not_see_are_reported_and_the_rest_still_blocks(self):
         unseen = "warn new files (docs/zz.md) (0.0s)\n     not checked:\n"
-        command = "echo hi > docs/zz.md && git add docs/zz.md crates && git commit -m 'docs: x' && git push"
+        command = "echo hi > docs/zz.md && git add docs/zz.md blood && git commit -m 'docs: x' && git push"
         for rc, out, expected in ((0, unseen, 1), (3, unseen, 1), (1, GATE_FAILURE + unseen, 2)):
             with self.subTest(rc=rc):
                 self.plant(rc, out)

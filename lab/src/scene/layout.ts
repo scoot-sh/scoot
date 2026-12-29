@@ -1,6 +1,6 @@
-// Scrolling-column geometry, ported from crates/scoot-core/src/layout.rs:
+// Scrolling-column geometry, ported from blood/scoot-core/layout.blood:
 // column widths, stacked-window heights, scroll-into-view and the focus
-// ring clamp from crates/scoot/src/compositor/decorations.rs. Pure, so the
+// ring clamp from blood/scoot/trim.blood. Pure, so the
 // tests pin it to the same numbers the compositor produces.
 
 export interface Rect {
@@ -116,7 +116,7 @@ export function clampRadius(radius: number, w: number, h: number): number {
 
 /**
  * How the compositor cuts a window's rounded corners
- * (crates/scoot/src/compositor/rounded.rs): anti-aliased when a ring is
+ * (blood/scoot/corner.blood): anti-aliased when a ring is
  * painted around the window, opaque or translucent (blended toward the
  * ring and what lies behind it), the 1 px staircase when none is: a ring
  * `width` of 0, or a `color` (`#rrggbb` or `#rrggbbaa`) with alpha 00, as
@@ -189,7 +189,7 @@ export interface MiniPlan {
   moreRight: boolean
 }
 
-/** Integer division toward zero, as Rust's `/` on i64. */
+/** Integer division toward zero, as the native `/` on i64. */
 const idiv = (a: number, b: number) => Math.trunc(a / Math.max(1, b))
 
 /**
@@ -214,7 +214,7 @@ export function minimapOutline(columns: number): boolean {
 }
 
 /**
- * scootbar's minimap plan (crates/scootbar/src/modules/minimap/layout.rs),
+ * scootbar's minimap plan (blood/scootbar/minimap.blood),
  * ported number for number so the lab draws what the bar draws: a fixed
  * capsule, blocks at their columns' share of it (the screen's share when
  * every column is shown, the strip's when it overflows), a minimum block
@@ -300,7 +300,7 @@ export interface TetherPlan {
  * The columns a tether draws in `available` px: all of them when they fit
  * (cells shrink from `TETHER.cell` to `TETHER.minCell`), else at most
  * `TETHER.maxCells` around `column` with a hint dot at each clipped side.
- * Ported from crates/scootnotify/src/view/layout.rs `tether_plan`, and the
+ * Ported from blood/scootnotify/stack.blood `tether_plan`, and the
  * shared fixture pins both.
  */
 export function tetherPlan(columns: number, column: number, available: number): TetherPlan {

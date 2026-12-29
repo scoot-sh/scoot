@@ -1,21 +1,15 @@
-import { readFileSync } from "node:fs"
-import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
+import { constant } from "./native"
 import { CONTROL_RADIUS, FROSTED, GAP, PAD, PAD_COMPACT, RADIUS, ROW_INSET, ROW_RADIUS, STEP, WASH_ALPHA, WASH_REACH_PCT, washAt, washReach } from "../src/tokens/surface"
 import { appColor, rowWash } from "../src/tokens/app-color"
 import { contrastRatio, mix } from "../src/tokens/color"
 import { PRESETS } from "../src/tokens/presets"
 import { frostDim, frostWorstFill, launchLook, notifyLook, resolveLook } from "../src/tokens/resolve"
 
-const rust = readFileSync(fileURLToPath(new URL("../../crates/scootui/src/surface.rs", import.meta.url)), "utf8")
-const konst = (name: string) => {
-  const found = new RegExp(`pub const ${name}: u\\w+ = (\\d+);`).exec(rust)
-  if (!found) throw new Error(`no ${name} in scootui surface.rs`)
-  return Number(found[1])
-}
+const konst = (name: string) => constant("scootui/draw/measure.blood", name)
 
-describe("the shared surface tokens (twin of crates/scootui/src/surface.rs)", () => {
-  it("keeps surface.rs's numbers", () => {
+describe("the shared surface tokens (twin of blood/scootui/draw/measure.blood)", () => {
+  it("keeps measure.blood's numbers", () => {
     expect(GAP).toBe(konst("GAP"))
     expect(STEP).toBe(konst("STEP"))
     expect(PAD).toBe(konst("PAD"))
@@ -26,12 +20,10 @@ describe("the shared surface tokens (twin of crates/scootui/src/surface.rs)", ()
     expect(CONTROL_RADIUS).toBe(konst("CONTROL_RADIUS"))
     expect(WASH_ALPHA).toBe(konst("WASH_ALPHA"))
     expect(WASH_REACH_PCT).toBe(konst("WASH_REACH_PCT"))
-    const frosted = /pub const FROSTED: Backdrop = Backdrop \{\s*blur: (\d+),\s*tint: (\d+),\s*\}/.exec(rust)
-    expect(frosted, "FROSTED in surface.rs").not.toBeNull()
-    expect(FROSTED).toEqual({ blur: Number(frosted![1]), tint: Number(frosted![2]) })
+    expect(FROSTED).toEqual({ blur: konst("FROST_BLUR"), tint: konst("FROST_TINT") })
   })
 
-  it("fades the wash as surface.rs's tests pin it", () => {
+  it("fades the wash from the edge to its reach", () => {
     expect(washAt(0, 400)).toBe(WASH_ALPHA)
     expect(washReach(400)).toBe(232)
     expect(washAt(232, 400)).toBe(0)

@@ -124,7 +124,7 @@ pub struct Desk {
     /// Time stands still for all cards.
     pub paused: bool = false
     priv next_key: u64 = 1
-    priv busy: Vec<Allowance> = []
+    busy: Vec<Allowance> = []
 }
 
 /// Milliseconds of a clock that never jumps, and of the one on the wall.

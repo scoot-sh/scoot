@@ -15,7 +15,7 @@ pub struct Inks {
 /// The lift of the column in focus, and the pane's edge, of the words' color.
 pub const LIFT: u32 = 18
 pub const HAIR: u32 = 26
-priv const FROSTED: u32 = 204
+priv const FROSTED: u32 = scootui.draw.measure.FROST_TINT
 priv const READABLE: f64 = 4.5
 
 /// The least alpha of `fill` over which both can be read, whatever is behind,

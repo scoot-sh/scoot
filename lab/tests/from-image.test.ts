@@ -1,4 +1,4 @@
-// The `--from-image` port against the Rust: given the same pixel maps, the
+// The `--from-image` port against scoot-look: given the same pixel maps, the
 // lab's generator must produce what `scoot-look from-pixels` printed into
 // tests/fixtures/from-image/ (scripts/from-image-fixtures.mjs writes them;
 // tests/parity.test.ts re-runs the binary in CI so they cannot go stale).
@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
+import { native } from "./native"
 import { bundleEntries, bundleOf, urlBytes } from "../src/design"
 import { busyWarning, carry, defaultBase, lookFromPixels, NEUTRAL_CHROMA, paletteRoles, sanitizeDisplay, sniffImage, writtenFromBase } from "../src/look-from-image"
 import { floors, wallpaperPairs } from "../src/tokens/wallpaper-contrast"
@@ -67,7 +68,7 @@ describe("the port matches scoot-look from-pixels", () => {
 })
 
 describe("the pieces", () => {
-  it("quantizes to integer OKLab as the Rust does", () => {
+  it("quantizes to integer OKLab as scoot-look does", () => {
     expect(quantize(255, 255, 255)).toEqual([10000, 0, 0])
     expect(quantize(0, 0, 0)).toEqual([0, 0, 0])
     expect(quantize(255, 0, 0)).toEqual([6280, 2249, 1258])
@@ -77,7 +78,7 @@ describe("the pieces", () => {
     for (const hex of ["#000000", "#ffffff", "#2b3648", "#ffa45c", "#00ff00", "#123456"]) expect(toHex(lchFromHex(hex))[0]).toBe(hex)
   })
 
-  it("parses exactly the P6 subset the Rust parses", () => {
+  it("parses exactly the P6 subset scoot-look parses", () => {
     const enc = (s: string) => new TextEncoder().encode(s)
     expect(parsePpm(new Uint8Array([...enc("P6\n2 1\n255\n"), 1, 2, 3, 4, 5, 6])).width).toBe(2)
     for (const bad of ["P5\n1 1\n255\n\0", "", "P6\n# c\n1 1\n255\n\0\0\0", "P6\n1 1\n65535\n\0\0\0\0\0\0", "P6\n2 1\n255\n\0\0\0", "P6\n0 1\n255\n", "P6\n257 1\n255\n", "P6\n99999999999 1\n255\n", "P6\n1 1\n255"])
@@ -220,10 +221,9 @@ describe("over a base (--base)", () => {
     }
   })
 
-  it("carries a base's colors as the Rust does", () => {
-    // The same cases as crates/scoot-look/src/from_image/base/tests.rs.
+  it("carries a base's colors", () => {
     const r = { background: "#0a1725", surface: "#142131", foreground: "#e1e9f2", dim: "#7f8d9e", border: "#4d5f73", accent: "#67b3ff", "accent-fg": "#0a1725", urgent: "#f66d67" }
-    // Rust's fixed base: afterglow's palette from before it wore a photo (the cases test the carry, not the look).
+    // A fixed base: afterglow's palette from before it wore a photo (the cases test the carry, not the look).
     const afterglow = { background: "#141615", foreground: "#f1efea", dim: "#8e918d", accent: "#fd8c60", urgent: "#ff5f6d", surface: "#1b1d1c", hover: "#f2b35c", focus: "#fd8c60", border: "#2a2d2b", "accent-fg": "#141615", selection: "#2a2c2b", "selection-text": "#f1efea", match: "#fd8c60" } as Record<PaletteRole, string>
     expect(carry("inactive-color", "#8e918d", afterglow, r)).toBe(r.dim)
     expect(carry("background", "#F1EFEA", afterglow, r)).toBe(r.foreground)
@@ -248,11 +248,9 @@ describe("over a base (--base)", () => {
 })
 
 describe("the default base", () => {
-  it("is afterglow for a dark image and linen for a light one, as from_image.rs default_base", async () => {
+  it("is afterglow for a dark image and linen for a light one, as from_picture.blood default_base", async () => {
     expect(defaultBase("dark")).toBe("afterglow")
     expect(defaultBase("light")).toBe("linen")
-    const rust = readFileSync(fileURLToPath(new URL("../../crates/scoot-look/src/from_image.rs", import.meta.url)), "utf8")
-    expect(rust).toContain('Polarity::Dark => "afterglow"')
-    expect(rust).toContain('Polarity::Light => "linen"')
+    expect(native("scoot-look/from_picture.blood")).toContain('pub fn default_base(dark: bool) -> str { if dark { "afterglow" } else { "linen" } }')
   })
 })

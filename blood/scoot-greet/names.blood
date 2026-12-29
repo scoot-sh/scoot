@@ -38,7 +38,8 @@ fn look_of(name: str) -> str {
     let (out, gap) = ("", false)
     for c in name.chars() {
         let raw = c.to_u64().to_u32()
-        let c = if among(raw, BLANK) { 0x20u32 } else { raw }
+        // A small sigma that ends a word has a form of its own, not in capitals.
+        let c = if among(raw, BLANK) { 0x20u32 } else if raw == 0x3c2 { 0x3c3 } else { raw }
         if among(c, HIDDEN) { continue }
         if c != 0x85 && scootui.draw.bound.is_space(c) {
             gap = out != ""

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # version.sh: what blood/label.sh calls a build, in repositories made up here.
-# The rules are those of crates/scoot-version/build_label.rs.
+# The rules are those of docs/versioning.md.
 # usage: version.sh [LABEL_SH]
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

@@ -1,0 +1,252 @@
+# What keeps a password out of core dumps, swap, children and other programs of the same user, what is private
+# from everybody else, and what ends with whoever started it. One cannot be tried here: that a caller of another
+# user is not heard by the launcher's panel needs a second user, and its socket is in a folder nobody else enters.
+
+<<<< scoot-greet/kernel.blood  # another program of the same user reads the password
+    let _ = scootkit.sys.Sys.prctl(SET_DUMPABLE, 0, 0, 0, 0)?
+====
+
+>>>>
+
+<<<< scoot-greet/kernel.blood  # a crash leaves the password in a core
+    let _ = Kernel.setrlimit(LIMIT_CORE, [0u8; 16])?
+====
+
+>>>>
+
+<<<< scoot-greet/supervise.blood  # cage and the login screen may leave a core
+    try { refuse_dumps()? } catch { std.os.Errno { code } => w.tell("could not keep this program out of dumps (${worded(std.os.Errno { code })}); going on") }
+====
+
+>>>>
+
+<<<< scoot-greet/main.blood  # `scootgreet login` may leave a core
+    try { refuse_dumps()? } catch { std.os.Errno { code } => fail Useless { why: "could not keep this program out of dumps (${worded(std.os.Errno { code })}); refusing to read answers" } }
+====
+
+>>>>
+
+<<<< scoot-greet/greeter.blood  # the login screen may leave a core
+    try { refuse_dumps()? } catch { std.os.Errno { code } => warn("could not keep this program out of dumps (${worded(std.os.Errno { code })}); going on") }
+====
+
+>>>>
+
+<<<< scoot-greet/answer.blood  # an answer is in a core
+Kernel.madvise(at + a.from, page, DONT_DUMP) == 0
+====
+true
+>>>>
+
+<<<< scoot-greet/answer.blood  # an answer is in a child
+Kernel.madvise(at + a.from, page, WIPE_ON_FORK) == 0
+====
+true
+>>>>
+
+<<<< scoot-greet/answer.blood  # an answer is swapped out
+Kernel.mlock(at + a.from, std.ffi.CSize.from_u64(ROOM)) == 0
+====
+true
+>>>>
+
+<<<< scoot-secret/person.blood  # another program of the same user reads the password
+try { scootkit.sys.Sys.prctl(4, 0, 0, 0, 0)?; "" }
+====
+try { scootkit.sys.Sys.prctl(3, 0, 0, 0, 0)?; "" }
+>>>>
+
+<<<< scoot-secret/person.blood  # a crash leaves the password in a core
+try { Calls.setrlimit(4, none)?; "" }
+====
+try { Calls.setrlimit(99, none)?; "" }
+>>>>
+
+<<<< scoot-secret/judge.blood  # the checker of passwords may leave a core
+    secret.person.harden()
+====
+
+>>>>
+
+<<<< scoot-secret/line.blood  # a password is in a core
+Pages.madvise(start, page, DONTDUMP) != 0
+====
+false
+>>>>
+
+<<<< scoot-secret/line.blood  # a password is in a child
+Pages.madvise(start, page, WIPEONFORK) != 0
+====
+false
+>>>>
+
+<<<< scoot-secret/line.blood  # a password is swapped out
+Pages.mlock(start, std.ffi.CSize.from_u64(HEAD + MAX_SECRET)) != 0
+====
+false
+>>>>
+
+<<<< scootlaunch/panel.blood  # another program reads what a password panel is given
+if a.has(.Password) { let _: i32 = scootkit.sys.Sys.prctl(4, 0, 0, 0, 0)
+====
+if a.has(.Password) { let _: i32 = scootkit.sys.Sys.prctl(3, 0, 0, 0, 0)
+>>>>
+
+<<<< scoot-greet/alive.blood  # the login screen outlives cage
+scootkit.sys.Sys.prctl(1, 9, 0, 0, 0)?
+====
+scootkit.sys.Sys.prctl(1, 0, 0, 0, 0)?
+>>>>
+
+<<<< scoot-greet/supervise.blood  # cage outlives its supervisor and holds the screen
+scootkit.sys.Sys.prctl(1, 9, 0, 0, 0)?
+====
+scootkit.sys.Sys.prctl(1, 0, 0, 0, 0)?
+>>>>
+
+<<<< scoot-greet/supervise.blood  # a cage of a supervisor that is gone starts
+if scootkit.sys.Sys.getppid() != h.parent {
+====
+if false {
+>>>>
+
+<<<< scoot-greet/supervise.blood  # a supervisor of a greetd that is gone starts
+if w.parent != 0 && scootkit.sys.Sys.getppid() != w.parent {
+====
+if false {
+>>>>
+
+<<<< scoot-greet/reader.blood  # the screen reader outlives the login screen
+scootkit.sys.Sys.prctl(1, TERM.to_u64(), 0, 0, 0)?
+====
+scootkit.sys.Sys.prctl(1, 0, 0, 0, 0)?
+>>>>
+
+<<<< scoot-greet/journal.blood  # the log of text logins is written through a link
+.ReadWriteCreateNoFollow
+====
+.ReadWriteCreate
+>>>>
+
+<<<< scoot-greet/memory.blood  # who signed in last can be read by all
+std.os.O_TRUNC | std.os.O_CLOEXEC, 0o600)
+====
+std.os.O_TRUNC | std.os.O_CLOEXEC, 0o644)
+>>>>
+
+<<<< scoot-look/state.blood  # what is worn can be read by all
+std.sys.AtomicFile.create(path, 0o600)
+====
+std.sys.AtomicFile.create(path, 0o644)
+>>>>
+
+<<<< scoot-look/state.blood  # the lock is made through a link
+.ReadWriteCreateNoFollow
+====
+.ReadWriteCreate
+>>>>
+
+<<<< scoot/closer.blood  # the helper outlives scoot
+Hand.prctl(1, 9, 0, 0, 0)
+====
+Hand.prctl(1, 0, 0, 0, 0)
+>>>>
+
+<<<< scoot/dress.blood  # others read what a session keeps
+scootkit.sys.Sys.chmod(name, 0o700)?
+====
+scootkit.sys.Sys.chmod(name, 0o755)?
+>>>>
+
+<<<< scoot/front.blood  # a file that is there is written over
+std.os.O_CREAT | std.os.O_EXCL | std.os.O_CLOEXEC, 0o600)
+====
+std.os.O_CREAT | std.os.O_CLOEXEC, 0o600)
+>>>>
+
+<<<< scoot/front.blood  # others read it
+std.os.O_EXCL | std.os.O_CLOEXEC, 0o600)
+====
+std.os.O_EXCL | std.os.O_CLOEXEC, 0o644)
+>>>>
+
+<<<< scoot/xserver.blood  # two X servers take one number
+std.os.O_CREAT | std.os.O_EXCL | std.os.O_WRONLY
+====
+std.os.O_CREAT | std.os.O_WRONLY
+>>>>
+
+<<<< scootbg/folder.blood  # others see the pictures of the lock screen
+std.os.mkdir(dir, 0o700)?
+====
+std.os.mkdir(dir, 0o755)?
+>>>>
+
+<<<< scootbg/folder.blood  # others read a picture of the lock screen
+std.os.open(temp, 0x80241, 0o600)
+====
+std.os.open(temp, 0x80241, 0o644)
+>>>>
+
+<<<< scootbg/keep.blood  # others read which wallpapers there are
+std.os.open(temp, 0x800c1, 0o600)
+====
+std.os.open(temp, 0x800c1, 0o644)
+>>>>
+
+<<<< scootbg/keep.blood  # the folder of the state is open to all
+std.os.mkdir_bytes(bytes.view_range(0, i), 0o700)
+====
+std.os.mkdir_bytes(bytes.view_range(0, i), 0o755)
+>>>>
+
+<<<< scootctl/looks/trial.blood  # others put files into a look that is being fetched
+std.sys.Fs.create_dir_mode(path, 0o700)?
+====
+std.sys.Fs.create_dir_mode(path, 0o777)?
+>>>>
+
+<<<< scootkit/control.blood  # others send commands to a daemon
+scootkit.sys.Sys.chmod(name, 0o600)?
+====
+scootkit.sys.Sys.chmod(name, 0o666)?
+>>>>
+
+<<<< scootkit/proc.blood  # a command outlives the bar
+    let _ = scootkit.sys.Sys.prctl(1, 9, 0, 0, 0) ?? 0
+
+====
+
+>>>>
+
+<<<< scootkit/tell.blood  # who asks a silent disk outlives the program
+    let _ = scootkit.sys.Sys.prctl(1, 9, 0, 0, 0) ?? 0
+
+====
+
+>>>>
+
+<<<< scootlaunch/files.blood  # others read which programs there are
+std.os.O_TRUNC | std.os.O_CLOEXEC, 0o600)
+====
+std.os.O_TRUNC | std.os.O_CLOEXEC, 0o644)
+>>>>
+
+<<<< scootnotify/reader.blood  # the reader of sources outlives the daemon
+    let _ = scootkit.sys.Sys.prctl(1, 9, 0, 0, 0) ?? 0
+
+====
+
+>>>>
+
+<<<< scootctl/looks/helpers.blood  # root's change of look signals everybody's editors
+{ s.user == user && (
+====
+{ (
+>>>>
+
+<<<< scootctl/send.blood  # `scoot msg windows | head -1` fails
+            if code != std.os.EPIPE && code != std.os.EBADF { fail Failed { why: ipc.os_error(code) } }
+====
+            fail Failed { why: ipc.os_error(code) }
+>>>>

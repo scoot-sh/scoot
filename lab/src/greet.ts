@@ -5,7 +5,7 @@
 // what that step shows. Pure, so the tests pin every state; the directions
 // draw the same view model and differ only in composition.
 //
-// What ships (crates/scootgreet) is the lock screen's card, one step at a
+// What ships (blood/scoot-greet) is the lock screen's card, one step at a
 // time: scene/greet/login.ts maps these scenarios onto it. This view is the
 // rest, lab-only (fidelity/gaps/greeter.ts). The widgets are the auth
 // kit's (src/scene/auth/: the password field and its message row, the user
