@@ -85,6 +85,14 @@ test "a plate is as strong as its words need over what lies there, and no strong
     assert none > 10 && some > 10
 }
 
+test "a plate made stronger for one ground is still read on over the one before it" {
+    let (ink, paper) = (scootui.draw.geom.rgb(26, 0, 19), scootui.draw.geom.rgb(0, 143, 216))
+    let (first, second) = (scootui.draw.geom.rgb(226, 22, 170), scootui.draw.geom.rgb(124, 96, 205))
+    // The first is read on without a plate. At 130, enough for the second, it is not: 3.5 to 1.
+    assert weakest(ink, paper, [first], 0) == 0 && weakest(ink, paper, [second], 0) == 130 && !read(ink, paper, [first], 130)
+    for (a, b) in [(first, second), (second, first)] { assert weakest(ink, paper, [a, b], 0) == 221 && read(ink, paper, [a, b], 221) }
+}
+
 test "controls of a look that has contrast to spare are what they were over any picture" {
     provide { std.sys.Host } {
         let looks: Vec<scootui.draw.look.Look> = [scootui.draw.look.Look.default(), scootui.draw.look.Look.default().contrasted()]

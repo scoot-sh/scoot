@@ -481,7 +481,11 @@ export function grounds(scrim: string, stops: { at: number; a: number }[], sampl
 export function weakest(ink: string, paper: string, under: [number, number, number][], least: number): number {
   const fill = hexRgb(paper)
   let alpha = Math.round(least * 255)
-  for (const u of under) while (alpha < 255 && contrastRatio(ink, rgbHex(overRgb(fill, alpha / 255, u))) < 4.55) alpha = Math.min(255, alpha + SCRIM_STEP)
+  // Made stronger for one ground, it may be no more read on over another before it.
+  for (let was = -1; alpha !== was; ) {
+    was = alpha
+    for (const u of under) while (alpha < 255 && contrastRatio(ink, rgbHex(overRgb(fill, alpha / 255, u))) < 4.55) alpha = Math.min(255, alpha + SCRIM_STEP)
+  }
   return alpha / 255
 }
 
