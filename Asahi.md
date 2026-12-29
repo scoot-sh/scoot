@@ -44,13 +44,14 @@ Nothing here can strand you out of your own desktop:
 
 ```sh
 git clone https://github.com/scoot-sh/scoot && cd scoot
-nix build                      # -> ./result/bin/scoot
+nix build                      # -> ./result-scoot/bin/scoot
 mkdir -p /tmp/fx
 ```
 
 The answers below were measured with the scoot written in Rust, some on builds
 that no longer exist by name (`scoot-gpu`, the `gpu-scanout` tier): the GPU tier is
-in every build now. Read `result-scoot-gpu` as `result`.
+in every build now. Read `result-scoot-gpu` as `result-scoot`, and `scootctl` as
+`scoot msg`.
 
 ---
 

@@ -107,7 +107,7 @@ if systemctl --user cat scootbar.service >/dev/null 2>&1; then
     die "a scootbar.service already exists in your user manager; this test would shadow it. Stop and remove it first, or run on another account"
 fi
 pick() { for f in "$@"; do [ -n "$f" ] && [ -x "$f" ] && { echo "$f"; return; }; done; }
-SCOOT=$(pick "${SCOOT:-}" "$ROOT/result/bin/scoot") || true
+SCOOT=$(pick "${SCOOT:-}" "$ROOT/result-scoot/bin/scoot" "$ROOT/result/bin/scoot") || true
 [ -n "${SCOOTCTL:-}" ] && die "SCOOTCTL is gone -- the standalone client was removed, `scoot msg` is the only client; unset SCOOTCTL"
 [ -n "$SCOOT" ] || die "no scoot binary (nix build .#scoot, or set SCOOT)"
 ctl() { "$SCOOT" msg "$@"; }

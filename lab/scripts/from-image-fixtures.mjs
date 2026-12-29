@@ -6,7 +6,7 @@
 // maps in CI, so a fixture that drifts from the program fails there.
 //
 //   nix build ..#scoot-look
-//   SCOOT_LOOK_BIN=$PWD/result/bin/scoot-look node scripts/from-image-fixtures.mjs
+//   SCOOT_LOOK_BIN=$PWD/result-scootlook/bin/scoot-look node scripts/from-image-fixtures.mjs
 //
 // The synthetic pixel maps are written here too (deterministic); the real
 // ones (the wallpapers of three looks retired in 0.8, and afterglow's) come
