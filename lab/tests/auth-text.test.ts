@@ -1,11 +1,12 @@
 // boundText, the one sanitizer for untrusted text on the lock screen and
 // the greeter (src/scene/auth/text.ts). The cases live in
-// tests/fixtures/bound-text.json, which crates/scootui/src/bound_text/
-// tests.rs reads too, so the twins cannot drift. Hostile characters are
+// tests/fixtures/bound-text.json, which blood/scootui/draw/
+// shared_tests.blood reads too, so the twins cannot drift. Hostile characters are
 // built from code points so this file holds none of them literally.
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
+import { constant, drawn } from "./native"
 import { boundText, BOUNDS, GREET_MAX_MESSAGES, headBytes, promptLabel, stripInvisible, type Bound } from "../src/scene/auth/text"
 
 const c = (...cps: number[]) => String.fromCodePoint(...cps)
@@ -73,26 +74,22 @@ describe("boundText (the JS-only cases)", () => {
     expect(promptLabel(`New${c(0x202e)} password: `)).toBe("New password")
     expect(promptLabel("")).toBe("")
     expect(promptLabel(null)).toBe("")
-    // bound_text.rs's prompt_label_into pins the same cases.
     expect(promptLabel(` : ${c(0xfeff)}`)).toBe("")
     expect(promptLabel("Token :: ")).toBe("Token")
     expect([...promptLabel("p".repeat(500))].length).toBe(48)
   })
 })
 
-describe("boundText's limits (twin of crates/scootui/src/bound_text.rs)", () => {
-  it("keeps bound_text.rs's bounds", () => {
-    const rust = read("../../crates/scootui/src/bound_text.rs")
-    const bound = (name: string) => {
-      const m = new RegExp(`pub const ${name}: Bound = Bound \\{\\s*max_bytes: (\\d+),\\s*max_chars: (None|Some\\((\\d+)\\)),\\s*max_lines: (\\d+),`).exec(rust)
-      if (!m) throw new Error(`no ${name} in bound_text.rs`)
-      return { maxBytes: Number(m[1]), ...(m[3] ? { maxChars: Number(m[3]) } : {}), maxLines: Number(m[4]) }
-    }
-    expect(BOUNDS.greeterMessage).toEqual(bound("GREETER_MESSAGE"))
-    expect(BOUNDS.name).toEqual(bound("NAME"))
-    expect(BOUNDS.lockMessage).toEqual(bound("LOCK_MESSAGE"))
-    expect(BOUNDS.prompt).toEqual(bound("PROMPT"))
-    expect(GREET_MAX_MESSAGES).toBe(Number(/pub const GREET_MAX_MESSAGES: usize = (\d+);/.exec(rust)?.[1]))
+describe("boundText's limits (twin of blood/scootui/draw/bound.blood)", () => {
+  it("keeps the screens' bounds", () => {
+    const flow = "scoot-greet/flow.blood"
+    const bound = "scootui/draw/bound.blood"
+    // The one note of PAM and the name have no bound of characters below their bytes.
+    expect(BOUNDS.greeterMessage).toEqual({ maxBytes: drawn(flow, "const NOTE: scootui.draw.bound.Bound = scootui.draw.bound.Bound { bytes: #"), maxLines: drawn(flow, "chars: 512, lines: #") })
+    expect(BOUNDS.name).toEqual({ maxBytes: drawn(bound, "const NAME: Bound = Bound { bytes: #"), maxLines: drawn(bound, "chars: 128, lines: #") })
+    expect(BOUNDS.lockMessage).toEqual({ maxBytes: drawn(bound, "const MESSAGE: Bound = Bound { bytes: #"), maxChars: drawn(bound, "bytes: 480, chars: #"), maxLines: drawn(bound, "chars: 120, lines: #") })
+    expect(BOUNDS.prompt).toEqual({ maxBytes: drawn(flow, "const LABEL: scootui.draw.bound.Bound = scootui.draw.bound.Bound { bytes: #"), maxChars: drawn(flow, "bytes: 192, chars: #"), maxLines: drawn(flow, "chars: 48, lines: #") })
+    expect(GREET_MAX_MESSAGES).toBe(constant(flow, "MAX_NOTES"))
   })
 })
 

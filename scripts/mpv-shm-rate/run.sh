@@ -9,7 +9,7 @@
 # usage: run.sh <cpu|gpu> <nruns> <outdir> [scoot-bin]
 set -u
 RENDERER=$1; N=$2; OUTBASE=$3
-SCOOT=${4:-/var/cargo-target/debug/scoot}
+SCOOT=${4:-result/bin/scoot}
 MPV=/nix/store/dddlcx6mfwrjxlscbf1rhxswj17987vs-mpv-0.41.0/bin/mpv
 CLIP=/home/dev/evidence/gdf/testsrc-nv12.mkv
 mkdir -p "$OUTBASE"

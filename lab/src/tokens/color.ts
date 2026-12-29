@@ -1,6 +1,6 @@
 // Color math for the lab. Mirrors scootui's color model where scoot has one
 // (8-bit sRGB, `mix` with integer rounding, WCAG luminance with the 0.03928
-// knee from crates/scootui/src/color.rs) and adds OKLab/OKLCH for the seed
+// knee from blood/scoot-look/color.blood) and adds OKLab/OKLCH for the seed
 // generator, which scoot does not have yet.
 
 export type Rgb = { r: number; g: number; b: number }
@@ -193,7 +193,7 @@ export function mixOklab(a: string, b: string, t: number): string {
   return oklchToHex({ l: L, c, h })
 }
 
-/** `effects.fill = "gradient"` stops (crates/scootui/src/effects.rs:92-93). */
+/** `effects.fill = "gradient"` stops (blood/scootui/draw/pieces.blood). */
 export function gradientStops(surface: string): [string, string] {
   return luminance(surface) < 0.5
     ? [mix(surface, "#ffffff", 26), surface]

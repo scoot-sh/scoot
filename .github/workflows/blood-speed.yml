@@ -12,7 +12,7 @@
 #   gh workflow run blood-speed.yml --ref BRANCH -f groups="1 build-bar" -f rounds=60
 # Or push to a branch speed/**: it plays all, unless the last commit's message has a line such as
 #   speed: groups=first,build-bar rounds=60 old=COMMIT new=COMMIT
-# with rust=COMMIT in the place of old=COMMIT for Rust. Fewer than 60 rounds are a trial: a build row
+# with rust=rust-final in the place of old=COMMIT for Rust, whose last programs lie at that tag. Fewer than 60 rounds are a trial: a build row
 # gets a tenth of them, and with fewer than 6 pairs no row can be lost.
 #
 # No timed step has a cache of GitHub's or kache; what the two sides keep between two builds is
@@ -39,7 +39,7 @@ on:
         type: string
         default: ''
       rust:
-        description: A commit of Rust's programs, to play against them and not against an older Blood
+        description: A commit of Rust's programs (rust-final is their last), to play against them and not against an older Blood
         type: string
         default: ''
   push:
@@ -116,7 +116,7 @@ jobs:
           fi
           old=$(commit "$OLD")
           new=$(commit "$NEW")
-          # After Rust is gone its packages have the names of Blood's.
+          # Later commits have Blood's programs under the names of Rust's packages.
           if [ "$against" = rust ] && ! git cat-file -e "$old:crates/scoot/Cargo.toml"; then
             echo "::error::rust=$RUST has no Rust in it"; exit 1
           fi
@@ -269,12 +269,11 @@ jobs:
           # The shells are kept: a flake that is asked for again copies the folder with all that was built in it.
           # shellcheck disable=SC2016
           nix develop "path:$RUNNER_TEMP/build/new#blood" --profile "$RUNNER_TEMP/new-shell" --command bash -euo pipefail -c '
-            [ "$AGAINST" = blood ] || (cd "$RUNNER_TEMP/build/old" && cargo fetch --locked)
             (cd "$RUNNER_TEMP/build/new/blood" && blood pkg fetch)'
-          if [ "$AGAINST" = blood ]; then
-            # shellcheck disable=SC2016
-            nix develop "path:$RUNNER_TEMP/build/old#blood" --profile "$RUNNER_TEMP/old-shell" --command bash -euo pipefail -c 'cd "$RUNNER_TEMP/build/old/blood" && blood pkg fetch'
-          fi
+          # shellcheck disable=SC2016
+          nix develop "path:$RUNNER_TEMP/build/old#blood" --profile "$RUNNER_TEMP/old-shell" --command bash -euo pipefail -c '
+            cd "$RUNNER_TEMP/build/old"
+            if [ "$AGAINST" = rust ]; then cargo fetch --locked; else cd blood; blood pkg fetch; fi'
           df -h "$RUNNER_TEMP"
       - name: Build both by turns
         env:

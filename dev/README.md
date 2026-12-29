@@ -1,15 +1,12 @@
 # Contributor tree (unpublished)
 
 Material for maintainers and reviewers, not users: how to build and test
-(below), CI's shape ([ci.md](ci.md)), the dependency forks
+(below), CI's shape ([ci.md](ci.md)), what became of the dependency forks
 ([forks.md](forks.md)), measurements ([benches/](benches/benchmarks.md)),
-the scootbar and scootbg testing guides
-([scootbar](../crates/scootbar/TESTING.md),
-[scootbg](../crates/scootbg/TESTING.md)), how to make the promo screenshots
+how to make the promo screenshots
 and clips ([promo-shots.md](promo-shots.md)), re-pinning the docs site's
-and the lab's pnpm deps ([pnpm-deps-hash.md](pnpm-deps-hash.md)), why
-`scootui` links libxkbcommon
-([scootui-keyboard-link.md](scootui-keyboard-link.md)), how the design lab's
+and the lab's pnpm deps ([pnpm-deps-hash.md](pnpm-deps-hash.md)),
+how the design lab's
 wallpaper engine draws, prices and checks a scene
 ([lab-wallpaper-engine.md](lab-wallpaper-engine.md)), and the pitfalls
 agents have hit in this repo ([agent-pitfalls.md](agent-pitfalls.md)). It is never deployed, and a
@@ -24,53 +21,38 @@ change is held to are in [`CLAUDE.md`](../CLAUDE.md).
 ## The dev shell
 
 ```sh
-nix develop                     # every dependency, on Linux or macOS
-cargo test --workspace          # Linux only: a Mac needs the excludes below
-cargo nextest run --workspace   # Linux only; one process per test -- the required runner
+nix develop            # Blood's compiler and every dependency, on Linux or macOS
+scripts/blood-test     # every test; Linux (a Mac runs those of the client)
+scripts/blood-build    # every program as it ships, into the folder it names
+scripts/update-blood   # move the repository to the newest release of Blood
 ```
 
-On a Mac, leave out the crates that only run on Linux:
-
-```sh
-cargo check --workspace --exclude scootbar --exclude scootbg --exclude scootbg-mem --exclude scootui --exclude scoot-dbus --exclude scootnotify --exclude scootlaunch --exclude scootgreet --exclude scootlock --exclude scoot-globalshortcuts-portal --all-targets
-```
-
-That checks the compositor crate with its Linux halves cfg'd out, the
-`scootctl` client library, `scoot-ipc` and `scoot-core`. CI does not run
-it (no CI job runs on a Mac), so the Rust Mac client build can break unnoticed
-between releases. The one in Blood, which the flake installs there, is
-compiled in CI all but the last step (`blood/PACKAGE.md`, "On a Mac"). The same applies to anything else that walks the whole
-workspace on a Mac: rust-analyzer's `check.overrideCommand` (or its
-`cargo.extraArgs`) takes the same `--exclude` flags, and so does
-`cargo doc --workspace`; `cargo metadata` is unaffected.
-
-For `blood/` there is a second shell, the same one with the Blood compiler:
-
-```sh
-nix develop .#blood             # Linux or macOS; then blood check, in blood/
-scripts/update-blood            # move it to the newest release of Blood
-```
+`nix develop .#blood-ci` (Linux) is a smaller one with only what the programs
+and their tests take, and CI's. On a Mac scoot is its client alone:
+[`blood/PACKAGE.md`](../blood/PACKAGE.md), "On a Mac".
+[`blood/README.md`](../blood/README.md) is where to start in the code, and
+[`blood/TESTS.md`](../blood/TESTS.md) says what each test command proves.
 
 `scripts/update-blood` writes the version and hashes into `nix/blood.nix`, locks
 Blood's packages again and checks the code; give it a version to take that one.
 
 What Blood keeps lies in `~/.cache/blood`: compiled code that all checkouts share, at
-most 2 GB, and a store for each checkout, at most 4 GB together. The shell and our
+most 2 GB, and the stores of each checkout, at most 5 GB together. The shell and our
 scripts see to both; `scripts/blood-trim 0` frees all that is not in use. A
 `.blood` folder in `blood/` is from before Blood 0.0.23, and nothing reads it: delete it.
 
 That shell also has [bloodtest](https://github.com/steveyackey/bloodtest), which runs
-only the tests that your edits can reach, in Rust, TypeScript, Python, Lean and TLA+:
+only the tests that your edits can reach, in Blood, TypeScript, Python, Lean and TLA+:
 
 ```sh
 bloodtest list                  # what would run, and why
-bloodtest crates/ lab/          # run it, below these folders only
+bloodtest blood/scootbar lab/   # run it, below these folders only
 bloodtest list --since main     # what this branch can have broken
 ```
 
 For `blood/`, what you report still comes from `scripts/blood-test`
-(`blood/TESTS.md`). bloodtest runs there too: name packages (`bloodtest
-blood/scootbar`), and stay in this shell, as its own has too long a `TMPDIR`.
+(`blood/TESTS.md`). With bloodtest name
+packages, and stay in this shell, as its own has too long a `TMPDIR`.
 Both are for your desk; CI decides by `ci.yml`'s own filter, and watches how
 bloodtest would have chosen (`dev/ci.md`). A change to a look makes
 bloodtest run everything. Where it cannot tell what a test reads it runs that test at
@@ -78,45 +60,32 @@ every edit; `bloodtest.rules` says it for a few, and must name all that they rea
 
 On Linux the shell also carries what `scripts/smoke-test.sh` drives (`foot`,
 `jq`, ImageMagick, `wayland-info`), sets `$XDG_RUNTIME_DIR` when the box has
-none (a container, a CI runner), sets `LANG=C.UTF-8` when no locale is set at
+none (a container, a CI runner) and sets `LANG=C.UTF-8` when no locale is set at
 all (`LC_ALL`, `LC_CTYPE` and `LANG` all empty; an explicit one, `C`
-included, is kept), and provides `soft-egl`, which runs one command against
-Mesa's software EGL the way CI runs the GLES tests:
+included, is kept).
+
+To drive scoot by hand:
 
 ```sh
-soft-egl cargo nextest run --workspace   # without it the GLES tests fail on a GPU-less box
-scripts/smoke-test.sh                    # without soft-egl: don't hand it Mesa
-```
-
-Never export the variables `soft-egl` sets (`LD_LIBRARY_PATH` and
-`__EGL_VENDOR_LIBRARY_DIRS`) shell-wide. A local smoke run doesn't prove the
-GPU-free path; CI's smoke step does.
-
-To build and drive scoot by hand:
-
-```sh
-cargo build --workspace
-target/debug/scoot --headless --outputs 2 -- foot   # drive with `scoot msg`
+nix build .#scoot-blood-all
+result/bin/scoot --headless --outputs 2 -- foot   # drive with `scoot msg`
 ```
 
 ## Verifying a change
 
-For a compositor change, every time:
+For every change of a program, on Linux:
 
 ```sh
-devenv shell -- soft-egl cargo nextest run --workspace
-devenv shell -- cargo clippy -p scoot --all-targets -- -D warnings
-devenv shell -- cargo fmt --check -p scoot
-devenv shell -- scripts/smoke-test.sh   # MODE=--nested under a host compositor
+nix develop .#blood-ci -c bash -c '(cd blood && blood check) && scripts/blood-fresh scripts/blood-test --timeout 60'
+nix build .#scoot-blood-all.tests.smoke       # the finished programs, driven by scripts/smoke-test.sh
+nix build .#scoot-blood-all.tests.site        # what the site says of flags and config keys
 ```
 
-scootbar and scootbg have their own:
-[`crates/scootbar/TESTING.md`](../crates/scootbar/TESTING.md) and
-[`crates/scootbg/TESTING.md`](../crates/scootbg/TESTING.md).
-
-For a crate ci.yml lints with `scripts/clippy-features`, run
-`devenv shell -- scripts/clippy-features <pkg>` to lint every feature set
-as CI does; leave scootbar's ~40 builds to CI.
+`scripts/smoke-test.sh` alone tries the programs in `result/bin`;
+`MODE=--nested` runs it under a host compositor. The Nix builds and the
+scripts in `blood/bench/` compare and measure what a package's programs do
+([`blood/bench/README.md`](../blood/bench/README.md)); a planted bug shows that
+a test sees what it is for (`blood/bench/plants`).
 
 ## devenv
 
@@ -132,11 +101,6 @@ set the environment's setup script to
 `devenv.yaml` uses shallow `git+https` inputs because the web sessions'
 proxy refuses GitHub tarballs; `nix develop` there needs
 `--override-input nixpkgs 'git+https://github.com/NixOS/nixpkgs?rev=<rev>&shallow=1'`.
-
-`SCOOT_KACHE=1 devenv shell` (or `SCOOT_KACHE=1 nix develop`) also routes
-rustc through kache, a compiler cache shared by every worktree on the box:
-[kache.md](kache.md). Never run `kache init`: it rewrites the machine's
-cargo and shell config.
 
 ## Nix evidence
 
@@ -154,40 +118,35 @@ Three traps when a `nix` result is evidence:
   aarch64), so do not build it on the Mac or the aarch64 builder; CI's
   Docs site job is the gate.
 
-## The crates
+## The programs
 
-Each crate's `Cargo.toml` `description` says what it is. `scoot` is the
-compositor and its CLI, `scoot-core` the platform-independent layout engine,
-`scoot-ipc` the wire protocol and `scootctl` the client library behind
+Each folder in `blood/` is a package, whose first lines say what it is.
+`scoot` is the compositor and its CLI, `scoot-core` the platform-independent
+layout, `scoot-ipc` the wire protocol and `scootctl` the client behind
 `scoot msg`; the rest are the shell apps and what they share
-([scootui](scootui.md)).
+([`blood/ARCHITECTURE.md`](../blood/ARCHITECTURE.md)).
 
 ## CI
 
-Every pull request runs `.github/workflows/ci.yml`: nextest, `cargo fmt`,
-`cargo clippy -D warnings`, the headless smoke test, an `ldd` check that the
-default build links no GPU stack, `nix fmt` and `nix flake check`. Jobs are
-split by path, so a change to one app runs that app's jobs and its
-integration tests on headless scoot and sway;
-shared files (`Cargo.*`, `flake.*`, `nix/`, `.github/`, anything unlisted)
-run everything. [ci.md](ci.md) says why the jobs are shaped as they are.
-Build and test steps run through `nix develop`, so the flake stays the only
-dependency list. Packages (`nix build`) build on merge to main in
-`nix-build.yml`, not per PR.
+Every pull request runs `.github/workflows/ci.yml`: `blood check` and every test
+on arm64 and x86-64, the repository's rules, the lab, `nix fmt` and
+`nix flake check`. Jobs are split by path; the packages, the login and lock
+machines and the other distributions meet a change of the programs in the
+merge queue. Shared files (`flake.*`, `.github/`, anything unlisted) run
+everything. [ci.md](ci.md) says why the jobs are shaped as they are.
+Build and test steps run through Nix, so the flake stays the only
+dependency list. `nix-build.yml` builds the packages for the binary cache on
+merge to main.
 
 ### Before you push
 
 `scripts/pre-push` runs the quick checks CI fails pull requests on most:
-the repository rules, the PR title, `nix fmt` and `cargo fmt` on what
-changed, the fuzz lockfiles and the CI path filters. It does not cover the lab or actionlint. It looks only at files
-changed since `origin/main` (committed or not, new untracked files
-included, ignored ones not) and takes a few seconds. It never changes your
-index or files.
-The full suites stay in CI. When a crate that ci.yml lints with
-`scripts/clippy-features` changes (more than its Markdown), it prints a
-reminder (a `warn` line, never a failure) to run
-`scripts/clippy-features <pkg>`, which lints every feature set as CI
-does; scootbar's matrix is about 40 builds, so CI runs that one.
+the repository rules, the PR title, `nix fmt`, the CI path filters, Blood's
+names and planted bugs, and Blood's tests where the shell has the compiler. It
+does not cover the lab or actionlint. It looks only at files changed since
+`origin/main` (committed or not, new untracked files included, ignored ones
+not) and, without the tests, takes a few seconds. It never changes your index
+or files. The full suites stay in CI.
 
 ```sh
 scripts/pre-push                           # check this branch
@@ -208,8 +167,7 @@ of several commits the last subject is checked but a mismatch only warns.
 | 2 | the gate cannot run, for example no merge base with `origin/main` |
 | 3 | nothing failed, but a check was skipped because its tool is missing |
 
-Run it inside `devenv shell` for the pinned `cargo`, `rustfmt` and
-`nixfmt`. In a git worktree `nix fmt` can fail to read the checkout; the
+Run it in the dev shell for the compiler and the pinned `nixfmt`. In a git worktree `nix fmt` can fail to read the checkout; the
 gate then uses `nixfmt` from `PATH`, and skips the step if there is none.
 
 Run by hand, the gate checks the working tree, uncommitted edits and
@@ -240,7 +198,7 @@ was not checked.
 The hook runs the gate with `--quick`: every check, but not the check
 scripts' own tests, which CI runs. The gate sees the checkout as it is
 before the command runs, plus the files a `git add` in it names, so fix
-and push in separate commands: `cargo fmt && git push` is checked
+and push in separate commands: `nix fmt && git push` is checked
 unformatted, and a new file the command itself writes is named as not
 checked. A `git checkout NAME` or `git switch NAME` before the push, where
 NAME is not the current branch, makes the push not checked, even if NAME

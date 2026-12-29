@@ -31,12 +31,14 @@ is Starlight-aware and adds no UI chrome. It has no per-page Markdown, so
    takes ` ```toml unchecked` or ` ```sh unchecked`.
 5. Run `pnpm verify` (build plus the gates) before pushing.
 
-The name checks read `cli-help/` (each binary's command words, checked
-against its parser, and its help pages) and `config-keys/` (each file's
-keys). Rust tests write and pin both, so after changing a binary's
-commands, its help or a config struct, refresh them with
-`SCOOT_UPDATE_SITE=1 cargo nextest run --workspace site_copy` and commit
-the result.
+The name checks read `cli-help/` (each binary's command words and its
+help pages) and `config-keys/` (each file's keys).
+`scripts/check-site-copy BIN_DIR` holds both against the built programs,
+and CI runs it with the packages (`scoot-blood-all.tests.site`). After
+changing a program's help, write its pages anew with
+`scripts/check-site-copy --write result/bin` (after `nix build
+.#scoot-blood-all`, on Linux). A new command word or key goes into its
+list by hand: the check of the first snippet that uses it asks for it.
 
 ## Gates
 
@@ -68,7 +70,7 @@ shot so they stay consistent. Inside the dev shell (it provides foot,
 busctl and dbus-daemon):
 
 ```sh
-devenv shell -- cargo build -p scoot -p scoot-look -p scootbg -p scootbar -p scootnotify
+nix build .#scoot-blood-all   # result/bin, which the script takes
 for look in afterglow linen; do
   SYMBOLS_FONT=/path/to/SymbolsNerdFont-Regular.ttf devenv shell -- sh scripts/look-preview-shot.sh "$look" /tmp/shots
 done

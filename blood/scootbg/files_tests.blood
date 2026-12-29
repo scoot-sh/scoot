@@ -10,6 +10,9 @@ priv fn read_it(file: str) -> str needs { std.os.Libc } {
     std.text.from_utf8_lossy(bytes.view_of())
 }
 
+/// 0 where there is nothing.
+priv fn mode_of(path: str) -> u32 needs { std.os.Libc } { try { std.sys.stat_mode(std.os.stat_bytes(std.bytes.of_str(path))?).to_u32() & 0x1ff } catch { std.os.Errno { .. } => 0 } }
+
 test "a file is written whole, in a directory of its user's own" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let place = a_place()?
@@ -20,7 +23,7 @@ test "a file is written whole, in a directory of its user's own" {
         let names = std.os.list_dir("${place}/a") catch { _ => [] }
         assert read_it(file) == "two" && names.len() == 1
         let st = std.os.stat_bytes(std.bytes.of_str(file)) catch { _ => return }
-        assert std.sys.stat_mode(st) & 0x1ff == 0o600
+        assert std.sys.stat_mode(st) & 0x1ff == 0o600 && mode_of("${place}/a") == 0o700
         assert (try write_whole("/proc/none/x", b"")) is .Err(_)
         // What cannot be put in its place is not left lying about.
         assert (try write_whole("${place}/a", b"x")) is .Err(_)
@@ -40,6 +43,8 @@ test "the index names the copies that are there, and only those" {
         f.put(4, "t\tb", red, b"cc", -1, 0, 0, mut words)
         f.flush(mut words)
         assert read_it("${place}/index") == "A\t${place}/output-0.png\nB\t${place}/output-1.png\n"
+        // They may show what is private: nobody else reads them.
+        assert mode_of(place) == 0o700 && mode_of("${place}/output-0.png") == 0o600 && mode_of("${place}/index") == 0o600
         assert read_it("${place}/output-0.png") == "aa" && read_it("${place}/output-2.png") == "(none)" && read_it("${place}/output-3.png") == "(none)"
         assert f.has(1, "A", red) && !f.has(1, "A", Origin { content: .Picture { made: 3 } }) && !f.has(1, "C", red)
         let file = std.os.into_raw(scootkit.sys.memfd(20000) catch { _ => return })

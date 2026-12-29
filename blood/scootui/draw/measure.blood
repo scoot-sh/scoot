@@ -1,0 +1,25 @@
+/// The lengths and strengths that every surface shares, in logical pixels and
+/// of 255. The design lab's twin of them is lab/src/tokens/surface.ts, and the
+/// site takes its spacing from here (site/scripts/look-tokens.py).
+namespace scootui.draw.measure
+
+/// Between a surface and what is beside it: windows, the screen's edge, another surface.
+pub const GAP: i64 = 12
+/// Between the parts of a surface.
+pub const STEP: i64 = 8
+/// From a surface's edge to what is in it.
+pub const PAD: i64 = 16
+/// The same in one that is low, as the bar.
+pub const PAD_COMPACT: i64 = 8
+/// How round a surface is when no look says.
+pub const RADIUS: i64 = 8
+/// How round the fill of a row in it is, how far that reaches past the row's words, and how round a button is.
+pub const ROW_RADIUS: i64 = 8
+pub const ROW_INSET: i64 = 6
+pub const CONTROL_RADIUS: i64 = 7
+/// How strong an app's color is at a surface's left edge, and how much of a hundred of its width it goes.
+pub const WASH_ALPHA: u32 = 56
+pub const WASH_REACH_PCT: i64 = 58
+/// How far a frosted surface blurs what is behind it, and how much of its own fill lies on that.
+pub const FROST_BLUR: i64 = 30
+pub const FROST_TINT: u32 = 204

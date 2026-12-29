@@ -1,11 +1,11 @@
 ---
 title: Use the binary cache
-description: "Skip compiling Smithay: point Nix at the public Cachix cache and download scoot's prebuilt binaries."
+description: "Skip compiling: point Nix at the public Cachix cache and download scoot's prebuilt binaries."
 ---
 
 Every merge to `main` pushes built binaries for `x86_64-linux` and
 `aarch64-linux` to the public Cachix cache `scoot-sh`. Without it, Nix
-compiles Smithay and scoot's crates on your machine (minutes); with it,
+compiles scoot on your machine (minutes); with it,
 you download. Opt in once:
 
 ## Use it
@@ -71,11 +71,9 @@ Cachix holds the signing key; the project holds none.
 
 ## What the cache holds
 
-What the modules install, the programs in Blood, and of the Rust ones
-`scoot`, `scootbg`, `scootbar` and `scootbar-demo`, for `x86_64-linux` and
-`aarch64-linux`, as of `main`. Each is at most a few MB to download. Not cached:
-the minimal `cargo build --no-default-features` build, the docs site, the
-dev shell and macOS builds.
+Every program and `scootbar-demo`, for `x86_64-linux` and `aarch64-linux`, as
+of `main`. Each is at most a few MB to download. Not cached: the docs site,
+the dev shell and macOS builds.
 
 One `follows` warning: the flake pins its own nixpkgs revision, and
 Cachix holds binaries built from exactly that revision. With
@@ -86,7 +84,7 @@ page](../desktop/index.md#set-up-the-flake).)
 
 ## If it compiles anyway
 
-> **Symptom:** Smithay scrolls past for minutes.
+> **Symptom:** `scoot-blood` builds for minutes.
 > The cache only has `main`'s exact store paths, so any difference
 > misses.
 
@@ -116,5 +114,4 @@ curl -s https://scoot-sh.cachix.org/HASH.narinfo | head -5
 A `StorePath:` reply means cached; `404 - Not Found` means it is not.
 `HASH` is the first part of `/nix/store/HASH-name`.
 
-Packaging notes for distro builders are in [Package scoot
-offline](../reference/packaging.md).
+Packages for other distributions: [Package scoot](../reference/packaging.md).

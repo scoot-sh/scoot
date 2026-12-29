@@ -1,8 +1,8 @@
 // A declarative bar design: which modules sit in which section, the bar's
 // outline and module chrome, and its spacing. Every field maps to a key
-// native scootbar already reads (crates/scootbar/src/config.rs), so a
+// native scootbar already reads (blood/scootbar/config_parse.blood), so a
 // design exported here runs as is (`scootbar daemon --check --config`):
-// lab == native without a Rust change.
+// lab == native without a native change.
 //
 // `barToml` writes the design over scootbar's built-in default
 // (resources/default-bar.toml), keeping its module tables (the icon
@@ -209,7 +209,7 @@ export function barCost(d: Pick<BarDesign, "shape" | "chrome">): BarCost {
 }
 
 /**
- * Where scootbar reads its file (crates/scootbar/src/config.rs
+ * Where scootbar reads its file (blood/scootbar/config_parse.blood
  * `default_path`): `$XDG_CONFIG_HOME/scoot/bar.toml`, `~/.config` when unset.
  */
 export const BAR_TOML_PATH = "~/.config/scoot/bar.toml ($XDG_CONFIG_HOME/scoot/bar.toml)"

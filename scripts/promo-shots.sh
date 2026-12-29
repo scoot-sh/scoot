@@ -26,9 +26,8 @@
 #
 # Environment:
 #   BIN        directory holding scoot, scoot-look, scootbg, scootbar,
-#              scootnotify, scootlaunch and scootlock (default: release/
-#              under $CARGO_TARGET_DIR, else under target/ beside this
-#              script, if all seven are there; debug/ otherwise)
+#              scootnotify, scootlaunch and scootlock (default: result/bin
+#              of this checkout, which `nix build .#scoot-blood-all` makes)
 #   SIZES      which sizes `stills` shoots, space-separated (default: all
 #              three)
 #   CLIP_SIZE  the size `clips` records at (default 1080p)
@@ -391,28 +390,12 @@ if [ -z "${PROMO_STAGE:-}" ]; then
   check_request "$MODE" "$ONLY"
   REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
   BINARIES="scoot scoot-look scootbg scootbar scootnotify scootlaunch scootlock"
-  have_all() { for b in $BINARIES; do [ -x "$1/$b" ] || return 1; done; }
-  # Release builds if they are all there: a debug scootlock takes about
-  # 0.4 s to draw its first frame, which the lock clip shows as black.
-  if [ -z "${BIN:-}" ]; then
-    target=${CARGO_TARGET_DIR:-$REPO/target}
-    if have_all "$target/release"; then
-      BIN=$target/release
-      # A stale release set would win over a fresh debug build unnoticed.
-      for b in $BINARIES; do
-        if [ "$target/debug/$b" -nt "$BIN/$b" ]; then
-          echo "promo-shots: the debug $b is newer than the release one; the run uses release (rebuild with --release, or set BIN)" >&2
-          break
-        fi
-      done
-    else BIN=$target/debug; fi
-  fi
+  BIN=${BIN:-$REPO/result/bin}
   for b in $BINARIES; do
-    [ -x "$BIN/$b" ] || die "$BIN/$b missing (build with: cargo build --release -p scoot -p scoot-look -p scootbg -p scootbar -p scootnotify -p scootlaunch -p scootlock)"
+    [ -x "$BIN/$b" ] || die "$BIN/$b missing (build with: nix build .#scoot-blood-all, or set BIN)"
   done
   BIN=$(cd "$BIN" && pwd)
   echo "promo-shots: binaries from $BIN"
-  case "$BIN" in */debug) echo "promo-shots: debug builds draw slowly (the lock clip shows black while scootlock draws); build with --release for promo use" >&2 ;; esac
   # LOOK is a shipped look's name, or (holding a /) a look directory
   # anywhere, copied in under its own name so it shadows a shipped one.
   LOOK_SRC=""
@@ -486,7 +469,8 @@ if [ -z "${PROMO_STAGE:-}" ]; then
   fi
   [ -z "$CONFIG_FILE" ] || cp "$CONFIG_FILE" "$OV/config.toml" || die "could not copy $CONFIG_FILE"
   [ -z "$BAR_FILE" ] || cp "$BAR_FILE" "$OV/bar.toml" || die "could not copy $BAR_FILE"
-  case "$BIN" in */release) BIN_KIND=release ;; */debug) BIN_KIND=debug ;; *) BIN_KIND=other ;; esac
+  # What `scripts/blood-build --quick` made draws slowly, and is not what ships.
+  case "$(readlink -f "$BIN/scoot")" in /nix/store/*) BIN_KIND=release ;; */quick/*) BIN_KIND=debug ;; *) BIN_KIND=other ;; esac
   export PROMO_STAGE=inner PROMO_MODE=$MODE PROMO_LOOK=$LOOK PROMO_OUT=$SET PROMO_REPO=$REPO
   export PROMO_ONLY=${ONLY:+,$ONLY,} PROMO_COMMIT_SHA=$COMMIT PROMO_BIN_KIND=$BIN_KIND
   export PROMO_REAL_LOOK=$LOOK_SRC PROMO_REAL_CONFIG=$CONFIG_FILE PROMO_REAL_BAR=$BAR_FILE
@@ -816,7 +800,7 @@ notify() { # app, summary, body, hints...
     org.freedesktop.Notifications Notify 'susssasa{sv}i' "$app" 0 "" "$summary" "$body" 0 "$@" 3600000 >/dev/null
 }
 cards() {
-  notify foot "Build finished" "cargo build -p scoot in 41.2 s" 0
+  notify foot "Build finished" "scoot in 41.2 s" 0
   pause 0.3
   notify lazygit "Pushed to origin/main" "3 commits, 12 files changed" 0
   pause 0.3
@@ -915,7 +899,7 @@ stills() { # size
 
   # Workspace 2: Helix on real code beside btop.
   focus_ws 1
-  term helix 'exec hx crates/scoot-core/src/layout.rs:52'
+  term helix 'exec hx blood/scoot-core/layout.blood:33'
   term btop 'exec btop'
   scoot msg action focus-column left >/dev/null
   shot duo
@@ -1086,7 +1070,7 @@ binds = true'
   record_start opening
   start_shell
   pause 0.5
-  open_window helix 'exec hx crates/scoot-core/src/layout.rs:52'
+  open_window helix 'exec hx blood/scoot-core/layout.blood:33'
   open_window btop 'exec btop'
   open_window lazygit 'exec lazygit'
   open_window yazi 'exec yazi crates'
@@ -1106,7 +1090,7 @@ binds = true'
   # A notification: the card slides in, is dismissed, then the notification
   # centre opens under the bell with it in the history, and closes.
   record_start notification
-  notify foot "Build finished" "cargo build -p scoot in 41.2 s" 0
+  notify foot "Build finished" "scoot in 41.2 s" 0
   pause 2.2
   scootnotify msg dismiss --all >/dev/null 2>&1 || true
   pause 0.8

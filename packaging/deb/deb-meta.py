@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# For scoot up to 0.9.0, which was in Rust. Only the check of the upgrade from
+# those packages uses this now (packaging/deb/README.md).
 """Debian control metadata for the scoot .debs (https://linear.app/yackey-labs/issue/YAC-589).
 
 Renders the `DEBIAN/control` each .deb ships and checks the

@@ -2,9 +2,7 @@
 # persistent `zwlr_virtual_pointer_v1` device driving pointer motion into a
 # host compositor (cage) at a fixed rate. Deliberately outside the scoot
 # workspace (the empty `[workspace]` below), so it never builds with, or
-# changes the lockfile of, the compositor itself. Its versions match the ones
-# scoot's own Cargo.lock already pins, so it builds `--offline` on a machine
-# that has built scoot.
+# changes the lockfile of, the compositor itself.
 [package]
 name = "nab-vptr"
 version = "0.0.0"

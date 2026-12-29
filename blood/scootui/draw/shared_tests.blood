@@ -1,0 +1,23 @@
+namespace scootui.draw.bound
+
+test "words from elsewhere are cut as the design lab shows them" {
+    provide { std.sys.Host } {
+        let seen: u64 = 0
+        for c in prove.items(prove.part(prove.shared("bound-text.json"), "cases")) {
+            let b = prove.part(c, "bound")
+            // Here what is cut off always leaves its mark.
+            if prove.part(b, "ellipsis") is .Bool { value } && !value { continue }
+            let bytes = prove.whole(prove.part(b, "max_bytes")).to_u64()
+            // No program has less room than the mark takes.
+            if bytes < 3 { continue }
+            let chars = if prove.part(b, "max_chars") is .Null { bytes } else { prove.whole(prove.part(b, "max_chars")).to_u64() }
+            if chars == 0 { continue }
+            let out: Vec<u8> = []
+            into(std.bytes.of_str(prove.words(prove.part(c, "input"))), Bound { bytes, chars, lines: prove.whole(prove.part(b, "max_lines")).to_u64() }, mut out)
+            let got = out.to_str() ?? "?"
+            if got != prove.words(prove.part(c, "expected")) { std.r#test.fail_msg("${prove.words(prove.part(c, "name"))}: ${got}") }
+            seen += 1
+        }
+        assert seen > 10
+    }
+}

@@ -1,7 +1,7 @@
 # scoot design lab
 
 A web recreation of the scoot desktop and its apps, drawn from a look's
-tokens, for designing new looks before writing any Rust. It reads the
+tokens, for designing new looks before writing any native code. It reads the
 shipped looks straight from `../looks/*/` (`look.toml`, the wallpaper,
 a credited photo, and its `credits.json`; a look that wears a scene
 would carry its `wallpaper.scene.json` too) and their example desktops from `../docs/examples/`,
@@ -48,8 +48,8 @@ node scripts/check-assets.mjs
                   # the assets/ provenance gate CI runs
 
 # Parity with the real validator (CI runs this):
-cargo build -p scoot-look
-SCOOT_LOOK_BIN=../target/debug/scoot-look pnpm parity
+nix build ..#scoot-look
+SCOOT_LOOK_BIN=$PWD/result/bin/scoot-look pnpm parity
 ```
 
 The lab ports `scoot-look validate`'s rules, so a look it calls valid should
@@ -140,9 +140,9 @@ update the pin in `nix/design-lab.nix`.
   scootnotify stack and its notification center, the wob OSD and
   scootlock's lock screen (both modes, its text opposite the wallpaper's
   subject; the card and column directions, and a photo's left side, in
-  aspirational mode only). Geometry follows the Rust sources
-  (`scoot-core` layout math, `scootlaunch/src/layout.rs`,
-  `scootnotify/src/view/layout.rs`, `scootui/src/popup/layout.rs`). The
+  aspirational mode only). Geometry follows the native sources
+  in `../blood/` (`scoot-core/layout.blood`, `scootlaunch/layout.blood`,
+  `scootnotify/stack.blood`, `scootbar/popups.blood`). The
   **Greeter** surface replaces the desktop with scootgreet's login screen:
   in scoot-native mode the one that ships (the card and the power row), in
   lab mode a fuller design
@@ -156,7 +156,7 @@ update the pin in `nix/design-lab.nix`.
   unlock, three failures lock out). It solves the backdrop's scrim on the
   real blurred wallpaper and measures every text against the pixels behind
   it (`lab.authKitReport()`). Its tokens are `src/tokens/auth.ts`, pinned to
-  `crates/scootui/src/surface/auth.rs` by `tests/auth.test.ts`; every
+  `blood/scootui/draw/shape.blood` by `tests/auth.test.ts`; every
   component is a `gap:auth-*` until its native widget lands. Untrusted text
   (PAM's messages, names) goes through one sanitizer, `boundText` in
   `src/scene/auth/text.ts`, the twin of `scootui::bound_text`. The header's
@@ -213,14 +213,17 @@ two PRs that each remove one of two adjacent ids bring both back.
 
 The lab and scoot change together (`CLAUDE.md`, "Lab == native"): a
 native design decision lands in the lab's tokens and mocks in the same PR
-as the crates, and an entry in `src/fidelity/approximations/` names each
+as the programs, and an entry in `src/fidelity/approximations/` names each
 place the lab draws a native effect a little differently. The shared
-tokens are pinned against their Rust sources: `tests/signature.test.ts`
-reads `crates/scoot-look/src/app_color.rs` (the app color) and the
+tokens are pinned against their native sources: `tests/signature.test.ts`
+reads `blood/scootkit/hue.blood` (the app color) and the
 notifier's layout, `tests/surface.test.ts` reads
-`crates/scootui/src/surface.rs`, and `tests/bar-shape.test.ts` reads
-`crates/scootbar/src/render/shape.rs` (the bar's shape and chrome numbers)
+`blood/scootui/draw/measure.blood`, and `tests/bar-shape.test.ts` reads
+`blood/scootbar/chrome.blood` (the bar's shape and chrome numbers)
 and the allowlist's `BAR_SHAPES`, `BAR_CHROMES` and `PILL_SHAPES`.
+
+Where a comment names a `.rs` file, a number or a rule came from scoot's
+first programs, which were in Rust (`git show rust-final:crates/...`).
 
 The bar mock draws scootbar's `bar.shape` (`span`, `islands`, `island`),
 `bar.chrome` (`none`, `chips`, `separators`) and the workspaces
@@ -289,7 +292,7 @@ in a browser with WebMCP (`document.modelContext`), as tools (see
   | `lab.listScenes()` | each catalog look's own scene (the lab ships no [scene library](LOOKS.md#the-scene-library)), with `gl: true` for one that needs WebGL2, and `webgl`: whether this page has it |
   | `lab.presetScene(name)` | a look's own scene spec, to read and remix |
   | `lab.composeWallpaper(spec, slot?)`, `lab.generateLook(opts)`, `lab.critique(slot?)`, `lab.wallpaperFile(opts?)` | see [Designing with an agent](#designing-with-an-agent) |
-  | `await lab.transition({ kind?, from, to, t?, ... })`, `lab.seekTransition(t)` | play a wallpaper transition on slot A as scootbg draws it (`src/transition/field.ts`, twin `crates/scootbg/src/transition/field.rs`): `fade`, `wipe`, `grow`, `bloom`, `dawn`/`dusk` or `curtain`; without `kind`, the incoming look's own. `t` (eased progress) freezes a frame; without it, it plays. Also in the Gaps tab |
+  | `await lab.transition({ kind?, from, to, t?, ... })`, `lab.seekTransition(t)` | play a wallpaper transition on slot A as scootbg draws it (`src/transition/field.ts`, twin `blood/scootbg/field.blood`): `fade`, `wipe`, `grow`, `bloom`, `dawn`/`dusk` or `curtain`; without `kind`, the incoming look's own. `t` (eased progress) freezes a frame; without it, it plays. Also in the Gaps tab |
   | `await lab.wallpaperIdMap({ spec?, slot?, width?, view? })` | a scene's [G-buffer](../dev/lab-wallpaper-engine.md#the-g-buffer) as a PNG (`view: "color"`, the default, or `"raw"`), with every ID, its layer, type, sub-index count, depth span and share of the canvas; WebMCP `lab_wallpaper_id_map` |
   | `await lab.preview({ slot?, width?, layout? })` | the whole desktop (the wallpaper, a default layout's windows, the bar) and the wallpaper alone as small PNGs, in native mode; see [The critique loop](#the-critique-loop) |
   | `await lab.sweep({ spec, seeds? \| param?, width?, images?, layout?, slot?, palette? })` | render a spec at up to 8 seeds, or 8 values of one parameter, and score each variant without applying any; see [The critique loop](#the-critique-loop) |
@@ -495,8 +498,8 @@ look's fonts, bar shape and spacing, radii, effects, per-app keys, gap
 tokens and desktop config, and only its palette (all thirteen roles),
 terminal colors, wallpaper and per-app colors change. The base's colors
 carry over by what they are (`carry` in
-[`src/look-from-image.ts`](src/look-from-image.ts), `base.rs` in the
-Rust): a palette color becomes the new role, a gray between background
+[`src/look-from-image.ts`](src/look-from-image.ts), `from_picture.blood`
+in scoot-look): a palette color becomes the new role, a gray between background
 and foreground stays a gray at the same place, anything else takes the
 role whose base color it is closest to. A translucent surface's opacity is raised only as far as the new
 text needs over any wallpaper (`floors` in
@@ -504,8 +507,8 @@ text needs over any wallpaper (`floors` in
 from afterglow for a dark image and linen for a light one, as the CLI does;
 `base: null` (the menu's **none**, like `--no-base`) makes a complete look
 with scoot's default structure. The port is
-[`src/tokens/from-image.ts`](src/tokens/from-image.ts); the Rust is
-`crates/scoot-look/src/from_image.rs`. Change both together.
+[`src/tokens/from-image.ts`](src/tokens/from-image.ts); the native one is
+`blood/scoot-look/picture.blood`. Change both together.
 
 Given the same pixels, the two produce the same palette.
 `tests/fixtures/from-image/` holds pixel maps (real wallpapers as
@@ -516,8 +519,8 @@ port against that JSON; `pnpm parity` re-runs the binary so a stale
 fixture fails in CI. After changing the generator, rewrite them:
 
 ```sh
-cargo build -p scoot-look
-SCOOT_LOOK_BIN=../target/debug/scoot-look node scripts/from-image-fixtures.mjs
+nix build ..#scoot-look
+SCOOT_LOOK_BIN=$PWD/result/bin/scoot-look node scripts/from-image-fixtures.mjs
 ```
 
 In the page the browser decodes and samples the image, so the same image
@@ -638,8 +641,8 @@ look is invalid) and takes scoot's own default-desktop screenshot with it
 applied, `OUTDIR/NAME-desktop.png`, to compare with the lab's
 `OUTDIR/lab-desktop.png`. `BIN` is the directory holding `scoot`,
 `scoot-look`, `scootbg`, `scootbar`, `scootnotify` and `scootlaunch`
-(default: the repository's `target/debug`, after `cargo build -p scoot
--p scoot-look -p scootbg -p scootbar -p scootnotify -p scootlaunch`). It
+(from `nix build ..#scoot` and the others, their `bin` folders
+linked into one). It
 also needs `python3`, `foot`, `busctl` and `dbus-daemon` on `PATH`;
 `devenv shell` has them all.
 
@@ -1013,10 +1016,10 @@ same keys); `NIX_EXPORT_CHECK=1 pnpm test` runs it on three looks.
 src/tokens/    schema (leaves, allowlist), grammar, validate, toml, resolve, color
                (WCAG, APCA, OKLCH), delta-e (CIELAB, CIEDE2000), contrast, seeds, desktop, lab-ext, presets,
                notify (header-first card), app-color (one color per app, twin
-               of scoot-look app_color.rs), surface (the shared surface tokens,
-               twin of scootui surface.rs), wallpaper (gradient accents),
+               of scootkit/hue.blood), surface (the shared surface tokens,
+               twin of scootui/draw/measure.blood), wallpaper (gradient accents),
                (scene/bar/shape.ts: the bar's shape and chrome, twin of
-               scootbar render/shape.rs)
+               scootbar/chrome.blood)
                describe (lab.describeTokens, bundled fonts)
 src/looks/     proposals not yet shipped: look.toml, desktop config, scene, wallpaper
 src/wallpaper/ the wallpaper generator: svg (PRNG, noise, context), prims (drawing),

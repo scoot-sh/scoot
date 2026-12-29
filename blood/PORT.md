@@ -1,7 +1,7 @@
 # What "done" means here
 
-The goal (user, 2026-12-23): all of scoot and its apps in Blood, fast, each proven to work. Until Blood replaces them, the Rust
-programs in `crates/` stay.
+The goal (user, 2026-12-23): all of scoot and its apps in Blood, fast, each proven to work. It is reached: the Rust programs are
+gone from `main` and lie at the tag `rust-final`. The rule still holds for what comes, with that tag as the other side.
 
 A part is done when it
 

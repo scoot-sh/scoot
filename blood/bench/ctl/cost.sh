@@ -6,7 +6,7 @@
 # $SETS names the sets to run, all of them by default.
 #
 # usage: cost.sh BLOOD_DIR RUST_TREE TARGET_DIR RUST BLOOD
-#   both trees are copies and are changed; TARGET_DIR is emptied.
+#   both trees are copies and are changed (RUST_TREE: ../rust-now.sh OUT sources); TARGET_DIR is emptied.
 set -u
 blood_dir=$1 rust_dir=$2 target=$3 rust=$4 program=$5
 work=$(mktemp -d /tmp/blood-ctl-cost.XXXXXX)

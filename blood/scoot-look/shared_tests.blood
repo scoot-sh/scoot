@@ -1,0 +1,33 @@
+namespace scoot_look
+
+priv fn color_of(v: std.json.Value) -> Rgb needs { std.r#test.Asserts } { (paint(prove.words(v)) ?? { std.r#test.fail_msg("no color"); Paint { color: BLACK } }).color }
+
+test "a ring is turned and muted as in the design lab" {
+    provide { std.sys.Host } {
+        let turns = prove.items(prove.shared("ring-tint-sweep.json"))
+        assert turns.len() == 300
+        for e in turns {
+            let got = color_of(prove.part(e, "accent")).turned(prove.number(prove.part(e, "hue")), prove.number(prove.part(e, "t"))).hex()
+            if got != prove.words(prove.part(e, "ring")) { std.r#test.fail_msg("${e.encode()}: ${got}") }
+        }
+        let mutes = prove.items(prove.shared("ring-chroma-sweep.json"))
+        assert mutes.len() > 20
+        for e in mutes {
+            let got = color_of(prove.part(e, "color")).muted(prove.number(prove.part(e, "k"))).hex()
+            if got != prove.words(prove.part(e, "ring")) { std.r#test.fail_msg("${e.encode()}: ${got}") }
+        }
+    }
+}
+
+test "a look's list of shapes is read as in the design lab" {
+    provide { std.sys.Host } {
+        let cases = prove.items(prove.part(prove.shared("wallpaper-aspects.json"), "parse"))
+        assert cases.len() > 10
+        for c in cases {
+            let text = prove.words(prove.part(c, "text"))
+            let want = std.text.join(prove.items(prove.part(c, "aspects")).map({ a => a.encode() }), "")
+            let got = match aspects(text) { .Ok(all) => std.text.join(all.map({ s => "[${s.w},${s.h}]" }), ""), .Err(_) => "" }
+            if got != want { std.r#test.fail_msg("${text}: ${got}") }
+        }
+    }
+}

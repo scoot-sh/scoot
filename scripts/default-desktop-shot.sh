@@ -22,8 +22,8 @@
 # the scratch HOME and applies what that makes (WALLPAPER is required).
 # Environment:
 #   BIN        directory holding scoot, scoot-look, scootbg, scootbar,
-#              scootnotify and scootlaunch (default: target/debug beside
-#              this script); scoot starts scootbg for the look's wallpaper
+#              scootnotify and scootlaunch (default: result/bin beside
+#              this script, which `nix build .#scoot-blood-all` makes); scoot starts scootbg for the look's wallpaper
 #   W, H       output size (default 1920x1080)
 #   FONT_DIRS  colon-separated extra font directories, searched before the
 #              system's (point it at Inter and JetBrains Mono when the box
@@ -91,7 +91,7 @@ set -eu
 LOOK=${1:?look name}; OUT=${2:?output dir}
 W=${W:-1920}; H=${H:-1080}
 REPO=$(cd "$(dirname "$0")/.." && pwd)
-BIN=${BIN:-$REPO/target/debug}
+BIN=${BIN:-$REPO/result/bin}
 for b in scoot scoot-look scootbg scootbar scootnotify scootlaunch; do
   [ -x "$BIN/$b" ] || { echo "default-desktop-shot: $BIN/$b missing"; exit 2; }
 done

@@ -4,10 +4,8 @@ description: "Running X11 apps — the switch, and the trust model."
 ---
 
 X11 apps run under XWayland, which starts only when asked: `--xwayland` or
-`[xwayland] enabled = true`. Every scoot package carries XWayland support
-(only a minimal `cargo build --no-default-features` leaves it out); the
-`Xwayland` binary must be on the compositor's `PATH`. Without either, scoot
-logs why (a build with no XWayland support, or `` `Xwayland` must be on
+`[xwayland] enabled = true`. The `Xwayland` binary must be on the
+compositor's `PATH`. Without it, scoot logs why (`` `Xwayland` must be on
 PATH `` with the path it searched) and runs a Wayland-only session.
 
 On a machine where nothing has made `/tmp/.X11-unix` yet (a fresh container),

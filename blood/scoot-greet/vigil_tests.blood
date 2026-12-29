@@ -83,6 +83,25 @@ test "the time for the first picture" {
     assert ms_of("[power]\nstartup-timeout = 3") == 15_000
 }
 
+test "the log of text logins is written neither through a link nor into a pipe, and stays short" {
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("diary") { dir =>
+            let log = "${dir}/log"
+            for n in 0..70 { write_diary(log, "end ${n}")? }
+            let lines = std.sys.Fs.read_text(log)?.lines()
+            assert lines.len() == 64 && lines[0].ends_with(" end 6") && lines[63].ends_with(" end 69")
+            // Whoever may write in that folder could have any file of the login's written over.
+            std.sys.Fs.write("${dir}/other", b"mine\n")?
+            std.sys.Fs.symlink("${dir}/other", "${dir}/link")?
+            assert (try write_diary("${dir}/link", "end")).err() is .Some(_) && std.sys.Fs.read("${dir}/other")?.eq(b"mine\n")
+            std.sys.Fs.symlink("${dir}/none", "${dir}/loose")?
+            assert (try write_diary("${dir}/loose", "end")).err() is .Some(_) && !std.sys.Fs.exists("${dir}/none")?
+            let _ = std.sys.run_argvs([["mkfifo", "${dir}/pipe"]], 1)?
+            write_diary("${dir}/pipe", "end")?
+        }?
+    }
+}
+
 test "the last 64 lines are kept" {
     let text = ""
     for i in 1..=64 { text.push("line ${i}\n") }

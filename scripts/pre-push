@@ -18,13 +18,8 @@ seconds:
 - nix fmt: `nix fmt -- --check` on changed .nix files, or on all of them
   when flake.lock changed (it pins the formatter). When nix cannot
   evaluate the flake, nixfmt from PATH (the dev shell has the pinned one).
-- cargo fmt: `cargo fmt --check -p <package>` for each changed crate, or
-  `--all` when rustfmt.toml changed.
-- fuzz locks: scripts/check-fuzz-locks, when a Cargo.toml or Cargo.lock
-  changed.
-- CI filters: scripts/check-ci-filters.py, when ci.yml or anything under
-  crates/ changed (it reads every crate's files); its tests too, when
-  ci.yml, a Cargo.toml or the script changed.
+- CI filters: scripts/check-ci-filters.py (every file runs the CI jobs it
+  can affect). Always; its tests too, when ci.yml or the script changed.
 - Blood names: blood/bench/names.py, `blood/bench/plants --check`,
   blood/bench/outside-numbers.py and `blood/bench/red-test.sh --list` (no name
   of a script or page that is gone, no planted bug whose text is gone, no
@@ -43,12 +38,6 @@ seconds:
   the check itself on the repository. --quick skips these tests, which
   take up to minutes and run in CI on every pull request; it keeps every
   check. scripts/pre-push-claude-hook, the Claude Code hook, passes it.
-- feature matrix: a reminder, never a failure, to run
-  scripts/clippy-features on each changed crate that ci.yml runs it on
-  (read from ci.yml's calls), when a changed file is not Markdown. It
-  builds every feature set, minutes per crate, so the gate only names the
-  command; scootbar's matrix is about 40 builds, so leave that one to CI
-  unless the change is to its features.
 
 Exit 0 when every step passed, 1 when one failed, 2 when the gate itself
 cannot run (no merge base, a bad argument, an existing hook in the way),
@@ -84,14 +73,12 @@ Stdlib only; tests in scripts/test_pre_push.py.
 import argparse
 import atexit
 import os
-import re
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
 import time
-import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -112,28 +99,17 @@ fi
 echo "pre-push: $top has no scripts/pre-push, nothing checked" >&2
 """
 
-# Check scripts and their tests: a change to either runs the tests. A key
-# ending in "/" is a directory whose files the tests read.
+# Check scripts and their tests: a change to either runs the tests.
 SELF_TESTS = {
     "scripts/check-repo-rules": "scripts/test_check_repo_rules.py",
     "scripts/check-pr-title": "scripts/test_check_pr_title.py",
-    "scripts/check-fuzz-locks": "scripts/test_check_fuzz_locks.py",
     "scripts/check-ci-filters.py": "scripts/test_check_ci_filters.py",
     "scripts/pre-push": "scripts/test_pre_push.py",
     "scripts/pre-push-claude-hook": "scripts/test_pre_push_claude_hook.py",
     "scripts/pre-push-claude-hook.py": "scripts/test_pre_push_claude_hook.py",
-    "scripts/clippy-features": "scripts/test_clippy_features.py",
-    "scripts/check-libc-via-xkbcommon": "scripts/test_check_libc_via_xkbcommon.py",
-    "scripts/rust_source.py": "scripts/test_rust_source.py",
     "scripts/release-pr": "scripts/test_release_pr.py",
     "scripts/release-publish": "scripts/test_release_publish.py",
-    "scripts/advisory-issue": "scripts/test_advisory_issue.py",
-    "scripts/testdata/advisory-issue/": "scripts/test_advisory_issue.py",
 }
-
-# Crates whose feature matrix is too slow to suggest running before a push.
-SLOW_MATRIX = {"scootbar": "about 40 builds"}
-
 
 class Step:
     def __init__(self, name, run):
@@ -195,84 +171,6 @@ def missing(*tools):
     return f"{', '.join(gone)} not found on PATH" if gone else None
 
 
-def package_name(root, crate_dir):
-    """The package's name; its directory's when the manifest does not parse
-    (cargo then fails the step on it); None for a removed crate."""
-    manifest = root / crate_dir / "Cargo.toml"
-    if not manifest.is_file():
-        return None
-    try:
-        return tomllib.loads(manifest.read_text())["package"]["name"]
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, KeyError, TypeError):
-        return crate_dir.rsplit("/", 1)[-1]
-
-
-def changed_crate_dirs(paths):
-    """Workspace crate dirs with a changed file, fuzz crates (own workspaces) aside."""
-    dirs = set()
-    for path in paths:
-        parts = path.split("/")
-        if len(parts) > 2 and parts[0] == "crates" and parts[2] != "fuzz":
-            dirs.add(f"crates/{parts[1]}")
-    return sorted(dirs)
-
-
-def changed_crates(root, paths):
-    """Workspace packages with a changed file, fuzz crates (own workspaces) aside."""
-    return sorted(filter(None, (package_name(root, d) for d in changed_crate_dirs(paths))))
-
-
-# A lint run of the feature matrix in ci.yml: the words after the script up
-# to a shell operator or a comment (a case pattern,
-# `scripts/clippy-features)`, has none).
-CLIPPY_FEATURES_RUN = re.compile(
-    r"(?:^|[\s;&|(])(?:\./)?scripts/clippy-features((?:[ \t]+[^\s;&|)#][^\s;&|)]*)+)")
-# A comment after code; one with a quote in it may be a `#` in a string.
-TRAILING_COMMENT = re.compile(r"""\s#[^"']*$""")
-
-
-def ci_matrix_crates(root):
-    """The packages ci.yml lints with scripts/clippy-features: the words of
-    each call outside comments, backslash-continued lines joined, flags
-    aside, not --list or --names calls (they build nothing)."""
-    try:
-        text = (root / ".github" / "workflows" / "ci.yml").read_text()
-    except (OSError, UnicodeDecodeError):
-        return set()
-    code = "\n".join(line.rstrip() for line in text.splitlines() if not line.lstrip().startswith("#"))
-    crates = set()
-    for line in code.replace("\\\n", " ").splitlines():
-        for m in CLIPPY_FEATURES_RUN.finditer(TRAILING_COMMENT.sub("", line)):
-            words = m.group(1).split()
-            if "--list" not in words and "--names" not in words:
-                crates |= {w for w in words if re.fullmatch(r"[\w-]+", w)}
-    return crates
-
-
-def matrix_crates(root, paths):
-    """Changed packages CI runs the feature matrix on, when a changed file
-    of theirs is not Markdown (docs build no feature set)."""
-    code = [p for p in paths if not p.endswith(".md")]
-    ci = ci_matrix_crates(root)
-    return [name for name in changed_crates(root, code) if name in ci]
-
-
-def feature_matrix_reminder(names):
-    """The reminder for crates with features: run the matrix, but leave the
-    slow ones to CI."""
-    quick = [n for n in names if n not in SLOW_MATRIX]
-    lines = []
-    if quick:
-        lines.append(f"run scripts/clippy-features {' '.join(quick)} (every feature set, "
-                     "as CI lints it)")
-    for name in names:
-        if name in SLOW_MATRIX:
-            lines.append(f"{name}'s matrix is slow ({SLOW_MATRIX[name]}): CI's {name} job runs it; "
-                         f"run scripts/clippy-features {name} yourself when the change touches "
-                         "its features")
-    return WARN, "\n".join(lines)
-
-
 def nix_fmt(root, files):
     if missing("nix") is None:
         status, output = run(["nix", "fmt", "--", "--check", *files], root)
@@ -310,37 +208,7 @@ def plan(root, paths, title, title_is_a_guess=False, quick=False):
     if nix_files:
         steps.append(Step(f"nix fmt ({len(nix_files)} file(s))", lambda: nix_fmt(root, nix_files)))
 
-    crates = changed_crates(root, paths)
-    every_crate = any(p in ("rustfmt.toml", ".rustfmt.toml") for p in paths)
-    if crates or every_crate:
-        packages = ["--all"] if every_crate else [a for c in crates for a in ("-p", c)]
-
-        def cargo_fmt():
-            gone = missing("cargo", "rustfmt")
-            if gone:
-                return SKIP, gone
-            return run(["cargo", "fmt", "--check", *packages, "--", "--color", "never"], root)
-        label = "every crate" if every_crate else ", ".join(crates)
-        steps.append(Step(f"cargo fmt ({label})", cargo_fmt))
-
-    featured = matrix_crates(root, paths)
-    if featured:
-        steps.append(Step(f"feature matrix ({', '.join(featured)})",
-                          lambda: feature_matrix_reminder(featured)))
-
-    manifests = [p for p in paths if p.rsplit("/", 1)[-1] in ("Cargo.toml", "Cargo.lock")]
-    if manifests or "scripts/check-fuzz-locks" in paths:
-        def fuzz_locks():
-            gone = missing("cargo")
-            return (SKIP, gone) if gone else run(["scripts/check-fuzz-locks"], root)
-        steps.append(Step("fuzz locks", fuzz_locks))
-
-    filter_inputs = any(p == ".github/workflows/ci.yml" or p.endswith("/Cargo.toml")
-                        or p == "Cargo.toml" for p in paths)
-    if (filter_inputs or "scripts/check-ci-filters.py" in paths
-            or "scripts/rust_source.py" in paths
-            or any(p.startswith("crates/") for p in paths)):
-        steps.append(Step("CI filters", lambda: run([sys.executable, "scripts/check-ci-filters.py"], root)))
+    steps.append(Step("CI filters", lambda: run([sys.executable, "scripts/check-ci-filters.py"], root)))
 
     blood = [p for p in paths if p.startswith("blood/") or p in ("scripts/blood-test", "scripts/blood-fresh", "scripts/blood-trim")]
     if blood:
@@ -370,14 +238,13 @@ def plan(root, paths, title, title_is_a_guess=False, quick=False):
 
     if quick:
         return steps
-    if filter_inputs:  # its tests read these too
+    if ".github/workflows/ci.yml" in paths:  # its tests read these too
         paths = [*paths, "scripts/check-ci-filters.py"]
     # The tests run git in repositories of their own.
     test_env = {k: v for k, v in os.environ.items() if k != "GIT_INDEX_FILE"}
     for test in dict.fromkeys(SELF_TESTS.values()):
         triggers = [test, *(s for s, t in SELF_TESTS.items() if t == test)]
-        if (any(p == t or t.endswith("/") and p.startswith(t) for p in paths for t in triggers)
-                and (root / test).is_file()):
+        if any(t in paths for t in triggers) and (root / test).is_file():
             steps.append(Step(f"tests: {test}", lambda t=test: run([sys.executable, t], root, env=test_env)))
     return steps
 

@@ -233,9 +233,15 @@ if false && covering_in(
 >>>>
 
 <<<< scoot-core/reconnect.blood  # the workspace the user is on now is hidden once it is home
-if came && !w.forgets && focused is
+if !w.forgets && focused is
 ====
 if false && focused is
+>>>>
+
+<<<< scoot-core/reconnect.blood  # a screen seen late to be another leaves the workspace the user is on
+if !w.forgets && focused is
+====
+if came && !w.forgets && focused is
 >>>>
 
 <<<< scoot-core/reconnect.blood  # a floating window with the focus loses it on the way home to the one that was on top

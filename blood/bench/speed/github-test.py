@@ -96,6 +96,18 @@ try:
     some = [row("x", a[:3], b[:3]), row("x", a[:3], [110.0, 90.0, 112.0]), row("x", a[:3], c[:3]), row("x", a, b), row("x", a, c)]
     r = subprocess.run([sys.executable, "-c", ask_in, IT, json.dumps(some)], capture_output=True, text=True, timeout=60)
     look("three of three that are slower are played again, two of three and 1 % are not", r.stdout.strip() == "[true, false, false, true, false]")
+    # Each side of a build row in the shell of its own commit: that of a Blood after Rust is gone has no cargo.
+    calls = """import json, os, sys; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1]); import github; got = []
+class Machine:
+    def end(self): return {}
+class Done: returncode, stdout = 0, ""
+def run(words, env, **_): got.append([env["WHO"], words[:4] == ["nix", "develop", "/its-shell", "--command"], words[-4:-2]]); return Done
+github.Machine, github.subprocess.run = Machine, run; github.build("build-bar", 10, *sys.argv[2:]); print("\\n" + json.dumps(got))"""
+    for against in ("rust", "blood"):
+        d = tempfile.mkdtemp(dir=T); sides = [d + "/old", d + "/new"]; [os.mkdir(s) for s in sides]
+        r = subprocess.run([sys.executable, "-c", calls, IT, *sides, d + "/out"], capture_output=True, text=True, timeout=60, env={**os.environ, "AGAINST": against, "OLD_SHELL": "/its-shell"})
+        got = json.loads((r.stdout.splitlines() or ["[]"])[-1]); old = [g for g in got if g[1]]; new = [g for g in got if not g[1]]; real = os.path.realpath(d)
+        look("beside %s each side is built in its own shell, and where its sources are" % against, bool(old and new) and all(who == against and at[0].startswith(real + "/old") for who, _, at in old) and all(who == "blood" and at[1] == real + "/new" for who, _, at in new))
     look("no word asks for every part", bool(plays) and ask("parts").stdout == told(list(plays), builds))
     look("a group and a part can be asked for", ask("parts", "3", "build-bar").stdout == told([k for k, v in plays.items() if v[0] == "3"], ["build-bar"]))
     r = ask("parts", "4"); look("a word that is neither is refused", r.returncode != 0 and "no group or part: 4" in r.stderr)

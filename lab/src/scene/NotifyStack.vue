@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// scootnotify (crates/scootnotify/src/view/layout.rs, render.rs): one
+// scootnotify (blood/scootnotify/stack.blood, paint.blood): one
 // overlay surface in the corner, below the bar, margin 12; cards newest
 // first, 12 apart, and under a stack of two or more a "N more · Clear all"
 // pill on the anchored side. The card is the Wash card (NATIVE_CARD in

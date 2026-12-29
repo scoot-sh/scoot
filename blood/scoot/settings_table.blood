@@ -159,10 +159,8 @@ pub const ROWS: [Row; 54] = [
         help: """
         Run an XWayland server inside the session (opt-in X11 support, off
         by default). --xwayland wins when either names it: the two are OR-ed.
-        Needs a build with the `xwayland` Cargo feature (on by default;
-        only `--no-default-features` minimal builds lack it); without one
-        the knob warns and the session runs Wayland-only. `enabled` takes
-        effect on restart.
+        Without that binary scoot warns and the session runs Wayland-only.
+        `enabled` takes effect on restart.
         `fractional` re-applies live on reload: `sharp` draws X at
         ceil(scale) at a fractional scale (sharp, more memory), `light` at
         floor(scale) (blurry, about a quarter of the memory); 1 and integer

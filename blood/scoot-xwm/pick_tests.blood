@@ -296,6 +296,23 @@ test "a client that asks and is silent, or asks too much, holds nothing up" {
     assert t.w.picks.outgoing.is_empty() && t.broken == ""
 }
 
+test "many clients that ask and are silent hold no more than sixteen copies" {
+    let t = offering()
+    wish(mut t, "TARGETS", "P")
+    t.run()
+    for i in 0u32..20 {
+        let asker = ASKER + (i + 1 << 21)
+        t.create(asker, Box4 { w: 1, h: 1 })
+        for p in ["A", "B"] { t.convert(asker, t.atom("CLIPBOARD"), t.atom("text/html"), t.atom(p)) }
+    }
+    t.run()
+    assert t.w.picks.outgoing.len() == 16 && t.broken == ""
+    t.w.now = PATIENCE
+    t.w.tick()
+    t.run()
+    assert t.w.picks.outgoing.is_empty()
+}
+
 test "what another took before this side's word came is not taken for the last word" {
     let t = offering()
     // The client was first, and the server's word of it is still under way.

@@ -13,8 +13,7 @@
 # - the rendered file holds only the user's `settings` (verbatim, no look
 #   layer: the look arrives at runtime under the user's own file);
 # - `enable = false` manages nothing; a null package is refused by name;
-# - `features` reaches the build as `buildNoDefaultFeatures` +
-#   `buildFeatures` and an empty list builds without SVG;
+# - a `features` list from an old config changes nothing and is told so;
 # - the desktop profile (`desktop.launcher.daemon = "scootlaunch"` by
 #   default, through a stub of that option subtree) enables this
 #   launcher at `mkDefault` (an explicit value still wins), while
@@ -140,16 +139,6 @@ let
       };
     };
 
-  # A stand-in package that records the arguments `.override` was given.
-  fakeLaunch = pkgs.runCommand "fake-scootlaunch" { } ''
-    mkdir -p $out/bin
-    printf '#!/bin/sh\n' > $out/bin/scootlaunch
-    chmod +x $out/bin/scootlaunch
-  '';
-  recorder = fakeLaunch // {
-    override = args: fakeLaunch // { overrideArgs = args; };
-  };
-
   evalWith =
     { side, extra }:
     cfg:
@@ -205,20 +194,9 @@ let
     enable = true;
     settings.rows = 20;
   };
-  recorded = evalHome {
+  listed = evalHome {
     enable = true;
-    package = recorder;
-    features = [ "svg" ];
-  };
-  noSvg = evalHome {
-    enable = true;
-    package = recorder;
     features = [ ];
-  };
-  unrecordable = evalHome {
-    enable = true;
-    package = fakeLaunch;
-    features = [ "svg" ];
   };
   off = evalHome { };
   nullPkg = evalHome {
@@ -379,20 +357,11 @@ let
       settingsOf oneKey == {
         rows = 20;
       };
-    "features reaches the build as no-default-features + the list" =
-      recorded.config.programs.scootlaunch.finalPackage.overrideArgs == {
-        buildNoDefaultFeatures = true;
-        buildFeatures = [ "svg" ];
-      };
-    "features = [ ] builds without SVG" =
-      noSvg.config.programs.scootlaunch.finalPackage.overrideArgs == {
-        buildNoDefaultFeatures = true;
-        buildFeatures = [ ];
-      };
-    "features null leaves the package untouched" =
-      plain.config.programs.scootlaunch.finalPackage == scootlaunch;
-    "features with a package that has no .override is refused by name" =
-      lib.any (lib.hasInfix "programs.scootlaunch.features needs") (failing unrecordable);
+    "a features list does nothing, and says so" =
+      listed.config.programs.scootlaunch.finalPackage == scootlaunch
+      &&
+        map (lib.hasInfix "programs.scootlaunch.features does nothing") listed.config.warnings == [ true ]
+      && plain.config.warnings == [ ];
     "enable = false manages nothing" =
       off.config.home.packages == [ ]
       && off.config.xdg.configFile == { }

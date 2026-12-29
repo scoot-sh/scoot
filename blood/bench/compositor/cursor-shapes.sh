@@ -3,7 +3,7 @@
 # own code and by scoot-cursor, compared byte for byte. Of 36 million bytes 293 are off by
 # up to 4 levels of 255; more than that is wrong.
 #
-#   cursor-shapes.sh RUST_CHECKOUT DIR
+#   cursor-shapes.sh RUST_TREE DIR      (../rust-now.sh OUT sources: OUT/sources)
 set -eu
 here=$(cd "$(dirname "$0")" && pwd); rust=$1; dir=$2
 mkdir -p "$dir/src"

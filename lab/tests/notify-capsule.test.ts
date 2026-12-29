@@ -1,8 +1,7 @@
-// The capsule's rules, as scootnotify applies them (view/layout.rs, look.rs).
+// The capsule's rules, as scootnotify applies them (blood/scootnotify/stack.blood, paint.blood).
 
-import { readFileSync } from "node:fs"
-import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
+import { constant } from "./native"
 import { capsuleLine, dedupeTimes, isCapsule, RING_TRACK_ALPHA } from "../src/tokens/notify"
 
 const card = (id: string, extra: { progress?: number; urgency?: string } = {}) => ({ id, urgency: "normal", ...extra })
@@ -29,7 +28,6 @@ describe("the notification capsule", () => {
   })
 
   it("tracks the native ring alpha", () => {
-    const rust = readFileSync(fileURLToPath(new URL("../../crates/scootnotify/src/look.rs", import.meta.url)), "utf8")
-    expect(rust).toContain(`RING_TRACK_ALPHA: u8 = ${RING_TRACK_ALPHA};`)
+    expect(RING_TRACK_ALPHA).toBe(constant("scootnotify/paint.blood", "TRACK"))
   })
 })

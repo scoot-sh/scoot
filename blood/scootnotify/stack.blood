@@ -131,8 +131,8 @@ pub struct Stack {
 
 pub const CLEAR_ALL: str = "Clear all"
 
-priv const PAD: i64 = 16
-priv const BETWEEN: i64 = 12
+priv const PAD: i64 = scootui.draw.measure.PAD
+priv const BETWEEN: i64 = scootui.draw.measure.GAP
 pub const TILE: i64 = 36
 priv const TILE_GAP: i64 = 14
 priv const CROSS: i64 = 26

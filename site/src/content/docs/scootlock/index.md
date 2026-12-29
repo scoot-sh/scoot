@@ -221,6 +221,7 @@ Limits:
 | `--font PATH` | Draw text with this font file instead of the look's |
 | `--output NAME` | Show the field on the output named NAME (as `scoot msg outputs` lists it), whichever output has the keyboard. If no output has that name, or it is unplugged or its screen is off, the field goes to the output with the keyboard, or else the first lit output, and comes back when NAME does |
 | `--ready-fd FD` | Write a newline to file descriptor FD (3 or more) once the lock is up, then close it. A descriptor that is not open for writing is a bad command line (status 2) |
+| `--check` | Lock nothing: try the password checker, look for the PAM service, and say what would keep scootlock from working (status 1). A missing font is only a warning. No password is asked for |
 | `--help` | Print help |
 | `--version` | Print the version |
 

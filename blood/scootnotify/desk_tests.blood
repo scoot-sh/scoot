@@ -29,6 +29,12 @@ test "a sender in a hurry is slowed down, and only that one" {
     assert d.cards.len() == 5
 }
 
+test "senders that are done are forgotten, however many come" {
+    let d = Desk {}
+    for i in 0u64..4000 { let _ = d.notify(note_from("a", .Normal, 0), ":1.${i}", at(i * 100)) }
+    assert d.busy.len() <= 1025
+}
+
 test "the oldest makes way, a critical one only among its like" {
     let d = Desk {}
     d.limits.live = 2

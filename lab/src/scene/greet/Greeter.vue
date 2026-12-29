@@ -79,7 +79,7 @@ const clockW = computed(() => clockBox.value.w || cpx.value * 2.4)
 const clockAlign = computed(() => (drawn.value === "editorial" && side.value === "right" ? "right" : drawn.value === "hero" || drawn.value === "card" ? "center" : "left"))
 // The refusal under the row, as scootgreet says it (screen/power.rs `refusal`).
 const refusedLine = computed(() => (g.value.refused ? POWER_REFUSED[g.value.refused] : null))
-// The native user row and session chip (crates/scootgreet/src/screen/pick/):
+// The native user row and session chip (blood/scoot-greet/people_row.blood, corner.blood):
 // the kit's, live, writing back to the greeter's state.
 const users: AuthUser[] = GREET_SAMPLE.users.map((u) => ({ user: u.name, name: u.full }))
 const sessions: string[] = [...GREET_SAMPLE.sessions]
@@ -138,7 +138,7 @@ const columnW = computed(() => columnWidth(out.value.w - 2 * gap.value, gap.valu
 
 <template>
   <LockScreen v-if="shipped" :login="shipped" role="region" aria-label="Login" :data-greet-scenario="g.scenario">
-    <!-- Natively too: the row starts at the avatar's place with the text on the left, at the field's left edge otherwise, so the menu lines up with the field (crates/scootgreet/src/screen/pick/users_row.rs). -->
+    <!-- Natively too: the row starts at the avatar's place with the text on the left, at the field's left edge otherwise, so the menu lines up with the field (blood/scoot-greet/people_row.blood). -->
     <template #who="{ avatar, field, side: textSide, rise }">
       <div v-if="shipped.listed && avatar && field" class="who-slot" :style="{ left: (textSide === 'left' ? avatar.x : field.x) + 'px', top: avatar.y - rise + 'px' }" data-greet-users>
         <UserPicker
@@ -153,7 +153,7 @@ const columnW = computed(() => columnWidth(out.value.w - 2 * gap.value, gap.valu
         />
       </div>
     </template>
-    <!-- Natively too: the row bottom-right, bottom-left when the text takes the right, the session chip leading it with its popup above, lined up with the chip's edge away from the screen's (crates/scootgreet/src/screen/power/row.rs). -->
+    <!-- Natively too: the row bottom-right, bottom-left when the text takes the right, the session chip leading it with its popup above, lined up with the chip's edge away from the screen's (blood/scoot-greet/corner.blood). -->
     <template #power="{ side: textSide }">
       <div class="power-slot" :class="textSide === 'right' ? 'at-left' : 'at-right'" data-greet-power>
         <PowerActions v-model:armed="armed" :refused="refusedLine">

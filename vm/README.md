@@ -8,7 +8,7 @@ keep editing code on the Mac.
 ```
 vm/
   flake.nix           nixosConfigurations.scoot-vm + the Mac-native launcher
-  configuration.nix   the guest: qemu-vm settings, wayland/DRM stack, rust, dev user
+  configuration.nix   the guest: qemu-vm settings, wayland/DRM stack, dev user
   run-vm.sh           where VM state lives and what gets shared in
   linux-builder.sh    one-time: the Linux builder that builds the guest closure
   authorized_keys     dropped into the VM for dev@ and root@
@@ -80,8 +80,7 @@ nix run ./vm#vm-b -- --reset # start from a clean disk
 ssh -p 2223 dev@localhost
 ```
 
-It starts cold (an empty cargo target), so the first build takes a full
-compile. Both VMs can run together; each needs its own `/mnt/scoot` source
+It starts cold (an empty store), so the first build takes a full compile. Both VMs can run together; each needs its own `/mnt/scoot` source
 (`SCOOT_SRC`) only if they must see different trees.
 
 ## Is the stack alive?
@@ -104,8 +103,9 @@ Edit on the Mac, build and run in the VM:
 
 ```sh
 ssh -p 2222 dev@localhost
-cd /mnt/scoot && cargo build           # CARGO_TARGET_DIR is /var/cargo-target,
-                                       # i.e. on the guest disk, not over 9p
+nix develop /mnt/scoot#blood-ci        # the compiler and fonts for blood/
+cp -r /mnt/scoot/blood ~/blood         # build on the guest disk, not over 9p
+cd ~/blood && blood build scoot --release
 ```
 
 Run it from the QEMU window's tty1 or over ssh: an ssh-started `--tty` run
@@ -124,10 +124,6 @@ seat, and `LIBSEAT_BACKEND=logind scoot --tty` over ssh fails with
   active client`.
 - It needs `XDG_RUNTIME_DIR` for the Wayland socket. ssh and tty1's
   autologin provide it; a bare `su dev -c ...` does not.
-
-`cargo build` works without `nix develop`: the
-wayland/libinput/libxkbcommon/gbm/udev/seatd `.pc` files are in the system
-profile and `PKG_CONFIG_PATH` points at it.
 
 ## Changing the guest config
 
@@ -204,31 +200,19 @@ applies when the disk is created: stop the builder, delete
 framebuffer only lights up once something drives KMS. Log in on tty1 in the
 window and run `kmscube`.
 
-**`--tty` logs `Unable to become drm master, assuming unprivileged mode`.**
-Smithay logs this for every non-root compositor whose DRM fd a session
-daemon opened, over ssh and on a VT alike. It means scoot may not call
-`SET_MASTER` itself (the kernel allows that only from the process that
-owns the file, and seatd opened it), not that master isn't held. seatd is
-normally the first opener and calls `SET_MASTER` on that file, so scoot
-inherits a master fd and Smithay's `privileged = false` is correct: seatd
-handles master on every VT switch. The same warning also fires when
-something else already held master and seatd's own `SET_MASTER` failed;
-that case fails at modeset. Check it while `--tty` runs:
+**Does scoot hold the screen?** seatd opens the card and is its master, and
+scoot draws through the file seatd gave it. Check it while `--tty` runs:
 
 ```sh
 sudo cat /sys/kernel/debug/dri/0/clients  # master=y, listed under seatd's pid
 sudo cat /sys/kernel/debug/dri/0/state    # plane fb=N, "allocated by = scoot"
 ```
 
-A `drm: modeset (full commit)` line in scoot's log with no following
-`WARN … drm commit/page flip failed` also proves master was held: atomic
-commits are master-gated.
-
 **Two agents (or two shells) verifying `--tty` at once.** The seat takes one
 client, so anything holding it (a benchmark, a forgotten
-`timeout 30 scoot --tty`, sway) makes every other `--tty` fail at
-`Session::open` with `Operation not permitted`, which reads like a bug in
-whatever you were testing. Check before you start, and again if an errno
+`timeout 30 scoot --tty`, sway) makes every other `--tty` end
+with `no seat: …` or `the seat was never given to us: …`, which reads like a
+bug in whatever you were testing. Check before you start, and again if one
 surprises you:
 
 ```sh
@@ -239,12 +223,8 @@ sudo journalctl -u seatd -n 5 --no-pager  # "Removed client N" = seat free now
 Wait for the other run or coordinate; don't "fix" the symptom.
 
 **A change you just made doesn't show up in the binary you just ran.**
-`CARGO_TARGET_DIR` is `/var/cargo-target` for every checkout on this VM, so
-two trees built concurrently share one `debug/scoot`. Check the binary is
-newer than your edit (`ls -l --time-style=full-iso
-/var/cargo-target/debug/scoot`); `scripts/smoke-test.sh` prints each
-binary's path, source and mtime first. Rerun a raced `cargo test` rather
-than debugging it.
+`scripts/smoke-test.sh` prints each binary's path, source and mtime first:
+check that it is the one you built, not the installed one.
 
 **`nix run ./vm` wants to build aarch64-linux paths and fails.** The builder is
 not running or the daemon cannot reach it: `./vm/linux-builder.sh status`.

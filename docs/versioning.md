@@ -1,15 +1,11 @@
 # Versioning: one version for the whole repository
 
-scoot has one version: the line in the root file `VERSION`. The programs in
-Blood take it from there. Cargo cannot, so the root `Cargo.toml` repeats it in
-`[workspace.package] version`, which every crate inherits with
-`version.workspace = true`; `scripts/workspace-version --check` holds the two
-equal. It is the version of the binaries (`scoot`, which carries
-`scoot msg`; `scootbg`; `scootbar`; `scootnotify`; `scootlaunch`;
-later `scootgreet`) and the libraries (`scootctl`, `scoot-core`, `scoot-ipc`,
-`scootbg-mem`). A release is one tag, `vX.Y.Z`, that releases every binary
-at that version. There are no per-package versions or tags, and nothing is
-published to crates.io (`publish = false` stays where it is).
+scoot has one version: the line in the root file `VERSION`. It is the version of
+every program (`scoot`, which carries `scoot msg`; `scootbg`; `scootbar`;
+`scootnotify`; `scootlaunch`; `scootlock`; `scootgreet`; `scoot-look`; the
+portal). A release is one tag, `vX.Y.Z`, that releases every program at that
+version. There are no per-program versions or tags. (Up to 0.10 the
+repository also held the programs in Rust, whose `Cargo.toml` repeated it.)
 
 ## What a version means
 
@@ -22,7 +18,7 @@ whichever binary it touched.
 
 Inside one release: **same version**. Install, upgrade
 and run every binary at one version. Across versions, compatibility is
-carried by protocol numbers, never by crate versions.
+carried by protocol numbers, never by versions.
 
 ## The protocol numbers
 
@@ -32,27 +28,26 @@ compatibility; these numbers do.
 
 | Contract | Constant | Between | Enforced |
 |---|---|---|---|
-| scoot IPC | `scoot_ipc::PROTOCOL_VERSION` | scoot and any IPC client: `scoot msg` from another build (a Mac client driving a VM), agents, scripts | Advertised, not enforced. `scoot --version` prints it (`scoot 0.2.1 (ipc protocol 18)`) and the `version` reply carries it. A client compares it before relying on newer requests. `scoot msg` itself does not refuse a mismatch yet. |
-| scootbg control | `scootbg::protocol::PROTOCOL_VERSION` | scoot (`[wallpaper]` through `scootbg apply-config`) or the `scootbg` CLI, and the scootbg daemon | Yes, both ends. Every request names its protocol and the daemon refuses another one. `apply-config` opens with a `version` request: a different protocol is an error with the fix (`scootbg kill`, then reload), a different version only a warning. |
-| scootbar control | `scootbar::control::protocol::PROTOCOL_VERSION` | `scootbar msg` and the scootbar daemon | Yes. A request whose protocol differs is refused. |
+| scoot IPC | `PROTOCOL_VERSION` in `blood/scoot-ipc/response.blood` | scoot and any IPC client: `scoot msg` from another build (a Mac client driving a VM), agents, scripts | Advertised, not enforced. `scoot --version` prints it (`scoot 0.2.1 (ipc protocol 18)`) and the `version` reply carries it. A client compares it before relying on newer requests. `scoot msg` itself does not refuse a mismatch yet. |
+| scootbg control | `PROTOCOL` in `blood/scootbg/request.blood` | scoot (`[wallpaper]` through `scootbg apply-config`) or the `scootbg` CLI, and the scootbg daemon | Yes, both ends. Every request names its protocol and the daemon refuses another one. `apply-config` opens with a `version` request: a different protocol is an error with the fix (`scootbg kill`, then reload), a different version only a warning. |
+| scootbar control | `"protocol": 1` in `blood/scootbar/msg.blood` | `scootbar msg` and the scootbar daemon | Yes. A request whose protocol differs is refused. |
 | Looks `schema` | not landed yet | the looks a desktop profile reads | To be numbered and checked when it lands. |
 
 scootbar talks to the compositor through standard Wayland protocols. Its only
 scoot-specific call is the `{ scoot = "quit" }` action, one fixed IPC line
-pinned by a test against `scoot-ipc`.
+pinned by a test.
 
 New request types and fields can stay inside a protocol number when an older
 peer answers them safely. For example, an old scootbg answers
 `set-workspace` with `unknown request`. Config-schema strictness is what makes
-this safe: scootbg refuses unknown section keys (`deny_unknown_fields`), so a
+this safe: scootbg refuses unknown section keys, so a
 newer scoot sending a key an older scootbg does not know fails loudly (exit 2,
 the session keeps its background color) instead of silently dropping it.
 
 The look-scoped reload follows the same rule, with the tag doing the work.
 `reload_look` (`scoot msg reload --look`) is a distinct request tag, not a
 `scope` field on `reload`: a `scope` field would be unsafe here because
-serde's internally-tagged unit variants drain and ignore extra fields, so an
-older compositor would decode `{"type":"reload","scope":"look"}` as a plain
+older compositors ignore extra fields: one would decode `{"type":"reload","scope":"look"}` as a plain
 reload and apply the pending edits the scope exists to skip. With a distinct
 tag an older compositor answers an ordinary unknown-request `error` and keeps
 serving -- never a plain reload. The client prints that error and exits
@@ -61,7 +56,7 @@ this is not breaking, so it does not change `PROTOCOL_VERSION` and the commit ca
 no `!` marker. The bar's scoped reload follows the same rule the other way:
 `reload-look` is a distinct `type`, not a `scope` field on `reload`, because
 an older bar ignores unknown fields and would run a plain reload on the
-field form. `scootbar`'s `PROTOCOL_VERSION` stays 1 for the same reason.
+field form. scootbar's protocol stays 1 for the same reason.
 
 ## How a version moves
 
@@ -79,14 +74,10 @@ decides it in the release PR.
 - "Breaking" means the public interface above: a removed or renamed flag,
   config key or request, a reply field that changes meaning, or a protocol
   bump an older peer cannot speak.
-- A commit counts only if it changes the programs that a release ships, which
-  `packaging/release-programs` names:
-  - `blood`: `blood/` without its tests, documents, `bench/` and `licenses/`; the
-    compiler and its settings (`nix/blood.nix`, `nix/blood-apps.nix`,
-    `nix/blood-portable-cc.nix`); `flake.lock`.
-  - `rust`: `crates/`, `Cargo.toml`, `Cargo.lock` and
-    `resources/default-bar.toml`, the built-in bar, which is compiled in.
-  - Either way, `packaging/release-programs` itself.
+- A commit counts only if it changes the programs that a release ships: `blood/`
+  without its tests, documents, `bench/` and `licenses/`; the compiler and its
+  settings (`nix/blood.nix`, `nix/blood-apps.nix`, `nix/blood-portable-cc.nix`);
+  `flake.lock`.
 - Its type must be one a user would notice: `feat`, `fix`, `perf`, `refactor`.
   `test`, `ci`, `build`, `chore`, `docs` and `style` count only when breaking. So
   a new compiler that users should get is a `fix` or `perf`, not a `build`.
@@ -98,7 +89,7 @@ decides it in the release PR.
   or adds something, both are listed. The revert of a released change is
   listed under that change's scope, and is breaking if the change was.
 - A change only to the rest of `resources/` or `packaging/`, the flake, the
-  site, or the programs that are not released neither moves the version nor
+  or the site neither moves the version nor
   appears in the generated changelog. Write a hand note under the
   Unreleased heading in `CHANGELOG.md` when one of those matters to users.
 
@@ -108,30 +99,25 @@ decides it in the release PR.
 main, keeps one pull request open, titled `chore: release vX.Y.Z`, from the
 branch `release-next`. Its one commit:
 
-1. bumps `VERSION`, `[workspace.package] version` in `Cargo.toml`, the
-   workspace entries in `Cargo.lock` and in the fuzz crates' own lockfiles
-   (`scripts/sync-fuzz-locks`), and the recipes in `packaging/` (`scripts/sync-packaging-versions`);
+1. bumps `VERSION`;
 2. inserts `## [X.Y.Z] - <date>` directly under `## Unreleased` in the root
    `CHANGELOG.md`, with a list generated from the commits since the last tag,
    grouped by scope (component) and labeled by kind. The hand-written notes
    that were under Unreleased now sit inside that version's section.
 
-The script is Python and reads only git, so it needs neither cargo nor a crate:
-without `Cargo.toml` and `crates/` it writes `VERSION` and the rest.
+The script is Python and reads only git.
 `scripts/release-pr plan` prints what it would propose.
 
 If every change since the last tag is taken back, the PR is closed and its text
 says why; the next change opens a new one.
 
 The maintainer reviews the PR and may change the version in `VERSION` and
-`Cargo.toml`, and the heading in `CHANGELOG.md`, before merging. From the first
+the heading in `CHANGELOG.md`, before merging. From the first
 commit by hand on, the PR is left as it is; close it to have it made anew. Merging it is the release:
 the workflow creates the `vX.Y.Z` tag and then starts
 `.github/workflows/release.yml` on that tag. That workflow checks the tag
-(`scripts/release-resolve`), builds every binary, from Blood or from Rust as
-`packaging/release-programs` says at that commit, and publishes the one
-GitHub Release with the vendored source tarball, portable binaries for both
-architectures, their licenses, an SBOM, checksums, provenance, and the version's
+(`scripts/release-resolve`), builds every binary and publishes the one
+GitHub Release with portable binaries for both architectures, their licenses, an SBOM, checksums, provenance, and the version's
 `CHANGELOG.md` section as its notes (`scripts/release-notes`). Before
 anything is public, the same workflow's verify job proves the files
 (checksums, every binary runs on bare Ubuntu and Debian containers,
@@ -151,15 +137,14 @@ PR's checks to the maintainer:
 - After opening or updating the release PR, nothing: the branch moves on every
   push to main, and a dispatched run would not satisfy the merge queue, so CI
   runs only when you're ready to release.
-- The PR's own `pull_request` runs (`ci.yml`, `packaging.yml` and
+- The PR's own `pull_request` runs (`ci.yml` and
   `release.yml`'s lint job) are held until a maintainer approves them, and
   the merge queue won't take the PR until `ci-ok` passes (the one required
-  check; read the other two before merging). Then the queue runs
+  check; read the other before merging). Then the queue runs
   CI once more before merging. Approve them on the PR or with
   `gh api -X POST repos/<owner>/<repo>/actions/runs/<id>/approve`.
-- The builds of the Rust packages (`deb.yml`, `rpm.yml`, `arch.yml`) run
-  only by hand. Blood's packages are built and tried in the release run
-  itself; nothing publishes either yet.
+- The `.deb`, `.rpm` and Arch packages are built and tried in the release run
+  itself; nothing publishes them yet.
 
 One repository setting lets `GITHUB_TOKEN` open the PR: Settings > Actions
 > General > Workflow permissions > "Allow GitHub Actions to create and
@@ -170,8 +155,7 @@ A maintainer can still push a `v*` tag by hand. Both paths share one
 concurrency group per tag, and `release-resolve --complete-ok` turns an
 already-complete release into a green no-op, so a tag releases once. A
 dispatch that would publish must run on the tag itself; from a branch only
-a dry run is allowed. Run the Arch, Debian and RPM workflows by hand before
-going back to packages of the programs in Rust. The steps are on
+a dry run is allowed. The steps are on
 the site's [cut a release](https://www.scoot.sh/reference/cut-a-release/)
 page.
 
@@ -186,17 +170,15 @@ scoot 0.2.1+14.g615608c (ipc protocol 13)
 ```
 
 The line keeps its shape (`scoot X (ipc protocol N)`); only `X` grows the
-suffix, and the IPC `version` reply carries the same string. The
-`scoot-version` crate's build script works it out from `git describe`
-(`crates/scoot-version/build_label.rs`), and `scoot`, `scootbg` and
-`scootbar` print its `VERSION`:
+suffix, and the IPC `version` reply carries the same string.
+`blood/label.sh` works it out from `git describe` and has a build carry it, as
+`scripts/blood-build` does:
 
 - At a `vX.Y.Z` tag, or from a tree with no `.git` (the release tarball, a
   Nix build), the plain version: `0.2.1`.
 - A tree unpacked inside some other repository (an AUR clone) gets the plain
   version, never that repository's history.
-- Uncommitted changes are not marked. Cargo cannot cheaply tell a build
-  script that the work tree changed, so a `.dirty` suffix would go stale.
+- Uncommitted changes are not marked.
 
 Nix builds deliberately print the plain version. Putting `self.rev` into a
 derivation would change it on every commit, so every merge (docs-only ones
@@ -208,8 +190,7 @@ Packages built from main use the same numbers in their own spelling:
 
 | Where | Spelling |
 |---|---|
-| `--version` (cargo builds from a checkout, `-git` packages) | `0.2.1+14.g615608c` |
-| Arch `-git` `pkgver` | `0.2.1.r14.g615608c` |
+| `--version` (a build from a checkout) | `0.2.1+14.g615608c` |
 | FlakeHub rolling release | `0.3.<commits on main>+rev-<commit>` |
 
 ## FlakeHub's rolling numbers
@@ -228,7 +209,6 @@ an older main.
 ```sh
 scripts/workspace-version            # 0.2.1
 scripts/workspace-version --rolling  # 0.3, the FlakeHub rolling prefix
-scripts/workspace-version --check    # fails if a Rust manifest has another version
 scripts/release-pr plan              # the next version and its changelog
 scripts/release-resolve v0.2.1 --no-github   # the release gate, run locally
 scripts/release-resolve --rehearse   # the plan for the commit checked out

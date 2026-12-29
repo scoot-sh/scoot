@@ -23,19 +23,5 @@ __pycache__/
 # mid-copy can leave it behind.
 /.promo-site-assets.stage/
 
-# libFuzzer drops reproducers in its working directory when a `-fork` run
-# ignores its `-artifact_prefix` (crates/scootbg/fuzz/README.md): a crash
-# worth keeping is copied to fuzz/regressions/ by hand, never committed
-# from here.
-/crates/scootbg/crash-*
-/crates/scootbg/oom-*
-/crates/scootbg/timeout-*
-/crates/scootbg/slow-unit-*
-
-# The golden suite's failure outputs: `look-<name>.actual.png` files the
-# harness writes beside the committed goldens (and CI uploads). The
-# goldens themselves (`look-<name>.png`) are committed.
-crates/scoot/tests/goldens/*.actual.png
-
 # Blood's store, which `blood check` makes beside the workspace.
 .blood/

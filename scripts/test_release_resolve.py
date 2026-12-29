@@ -21,7 +21,6 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent / "release-resolve"
-CRATES = ("scoot", "scootctl", "scootbg", "scootbar")
 WORKSPACE_VERSION = Path(__file__).resolve().parent / "workspace-version"
 RELEASE_NOTES = Path(__file__).resolve().parent / "release-notes"
 
@@ -40,8 +39,7 @@ def sh(*args, cwd, env=None, check=True):
 
 
 class World:
-    """A fixture repo: a workspace version, four inheriting crates, a main
-    branch, optional tags."""
+    """A fixture repo: a version, a main branch, optional tags."""
 
     def __init__(self, version="0.2.0"):
         self.tmp = Path(tempfile.mkdtemp(prefix="release-resolve-test-"))
@@ -56,32 +54,13 @@ class World:
         sh("git", "remote", "add", "origin", self.tmp / "upstream.git",
            cwd=self.root)
         self.set_workspace_version(version)
-        for package in CRATES:
-            self.set_manifest(package)
         self.commit("chore: init")
         sh("git", "update-ref", "refs/remotes/origin/main", "main",
            cwd=self.root)
 
     def set_workspace_version(self, version):
         (self.root / "VERSION").write_text(version + "\n")
-        self.set_cargo_version(version)
         sh("git", "add", "VERSION", cwd=self.root)
-
-    def set_cargo_version(self, version):
-        (self.root / "Cargo.toml").write_text(
-            '[workspace]\nmembers = ["crates/*"]\n\n'
-            f'[workspace.package]\nversion = "{version}"\nedition = "2024"\n')
-        sh("git", "add", "Cargo.toml", cwd=self.root)
-
-    def set_manifest(self, package, version=None):
-        d = self.root / "crates" / package
-        d.mkdir(parents=True, exist_ok=True)
-        line = (f'version = "{version}"' if version
-                else "version.workspace = true")
-        (d / "Cargo.toml").write_text(
-            f'[package]\nname = "{package}"\n{line}\n'
-            f'\n[dependencies]\nserde = {{ version = "1" }}\n')
-        sh("git", "add", str(d / "Cargo.toml"), cwd=self.root)
 
     def commit(self, subject, filename=None):
         if filename is not None:
@@ -97,14 +76,6 @@ class World:
         """Move origin/main onto main, like a CI checkout of a main tag."""
         sh("git", "update-ref", "refs/remotes/origin/main", "main",
            cwd=self.root)
-
-    def release_programs(self, word):
-        """What packaging/release-programs says from the next commit on."""
-        d = self.root / "packaging"
-        d.mkdir(exist_ok=True)
-        (d / "release-programs").write_text(word + "\n")
-        sh("git", "add", "packaging", cwd=self.root)
-        self.commit(f"chore: release {word}")
 
     def resolve(self, *args, gh_stub=None):
         env = {}
@@ -174,12 +145,8 @@ class ResolveTests(unittest.TestCase):
                 self.assertIn(f"{binary}-0.2.0-{arch}", got["assets"])
         self.assertIn("SHA256SUMS", got["assets"])
         self.assertIn("sbom-scoot-0.2.0.cyclonedx.json", got["assets"])
-        # Named by the version: the RPM specs' Source0 downloads this name.
-        self.assertIn("scoot-0.2.0-vendored.tar.gz", got["assets"])
-        self.assertTrue(any(n.endswith("-vendored.tar.gz")
-                            for n in got["assets"]),
-                        got["assets"])
-        # 6 binaries x 2 arches, the tarball, the SBOM, the checksums.
+        self.assertIn("scoot-0.2.0-licenses.txt", got["assets"])
+        # 6 binaries x 2 arches, the licenses, the SBOM, the checksums.
         self.assertEqual(len(got["assets"]), 15, got["assets"])
 
     def plan(self, w, *args, **kw):
@@ -187,56 +154,23 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout)
 
-    def test_the_tagged_commit_says_which_programs_it_ships(self):
-        # Before the file was there, all were Rust's; the word at the tag
-        # counts, not the one in the work tree.
+    def test_a_release_from_before_the_version_file_is_read_from_its_manifest(self):
         w = World()
-        w.tag("v0.2.0")
-        w.release_programs("blood")
-        w.set_workspace_version("0.3.0")
-        w.commit("chore: release v0.3.0")
-        w.tag("v0.3.0")
-        w.release_programs("rust")
-        w.set_workspace_version("0.4.0")
-        w.commit("chore: release v0.4.0")
-        w.tag("v0.4.0")
+        sh("git", "rm", "-q", "VERSION", cwd=w.root)
+        (w.root / "Cargo.toml").write_text('[workspace.package]\nversion = "0.1.9" # one\n')
+        sh("git", "add", "Cargo.toml", cwd=w.root)
+        w.commit("chore: release v0.1.9")
+        w.tag("v0.1.9")
         w.push_main()
-        got = {t: self.plan(w, t, gh_stub=GH_ABSENT)
-               for t in ("v0.2.0", "v0.3.0", "v0.4.0")}
-        self.assertEqual([p["programs"] for p in got.values()],
-                         ["rust", "blood", "rust"])
-        # Blood's bring the licenses of what is compiled in as a file.
-        self.assertIn("scoot-0.3.0-licenses.txt", got["v0.3.0"]["assets"])
-        self.assertEqual(len(got["v0.3.0"]["assets"]), 16)
-        for t in ("v0.2.0", "v0.4.0"):
-            self.assertEqual(len(got[t]["assets"]), 15)
-            self.assertEqual(got[t]["packages"], [])
-
-    def test_the_binaries_keep_their_names(self):
-        # The installer and whoever else downloads one asks for this name.
-        w = World()
-        w.tag("v0.2.0")
-        w.release_programs("blood")
-        w.set_workspace_version("0.2.1")
-        w.commit("chore: release v0.2.1")
-        w.tag("v0.2.1")
-        w.push_main()
-        rust, blood = (self.plan(w, t, gh_stub=GH_ABSENT)["assets"]
-                       for t in ("v0.2.0", "v0.2.1"))
-        self.assertLessEqual({a.replace("0.2.0", "0.2.1") for a in rust}, set(blood))
-
-    def test_another_word_than_blood_or_rust_refused(self):
-        w = World()
-        w.release_programs("bloood")
-        w.tag("v0.2.0")
-        w.push_main()
-        r = w.resolve("v0.2.0", gh_stub=GH_ABSENT)
+        self.assertEqual(self.plan(w, "v0.1.9", gh_stub=GH_ABSENT)["version"], "0.1.9")
+        sh("git", "rm", "-q", "Cargo.toml", cwd=w.root)
+        w.commit("chore: nothing says it")
+        r = w.resolve("--rehearse")
         self.assertEqual(r.returncode, 2)
-        self.assertIn("not blood or rust", r.stderr)
+        self.assertIn("no version at", r.stderr)
 
     def test_the_packages_are_planned_but_not_released(self):
         w = World()
-        w.release_programs("blood")
         w.tag("v0.2.0")
         w.push_main()
         got = self.plan(w, "v0.2.0", gh_stub=GH_ABSENT)
@@ -250,11 +184,9 @@ class ResolveTests(unittest.TestCase):
 
     def test_a_rehearsal_needs_no_tag_and_no_main_and_no_github(self):
         w = World()
-        w.release_programs("blood")
         head = sh("git", "rev-parse", "HEAD", cwd=w.root).stdout.strip()
         got = self.plan(w, "--rehearse", gh_stub=GH_BROKEN)
-        self.assertEqual((got["commit"], got["version"], got["programs"]),
-                         (head, "0.2.0", "blood"))
+        self.assertEqual((got["commit"], got["version"]), (head, "0.2.0"))
         self.assertTrue(got["rehearsal"])
         self.assertFalse(got["complete"])
         w.tag("v0.2.0")
@@ -264,12 +196,10 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(real["assets"], got["assets"])
 
     def test_a_rehearsal_keeps_the_other_gates(self):
-        w = World()
-        w.set_manifest("scootbar", "0.2.0")
-        w.commit("chore(scootbar): pin its own version")
+        w = World("0.2")
         r = w.resolve("--rehearse")
         self.assertEqual(r.returncode, 2)
-        self.assertIn("crates/scootbar/Cargo.toml", r.stderr)
+        self.assertIn("not X.Y.Z", r.stderr)
 
     def test_a_rehearsal_of_a_tag_refused(self):
         w = World()
@@ -279,19 +209,6 @@ class ResolveTests(unittest.TestCase):
             r = w.resolve(*args, gh_stub=GH_ABSENT)
             self.assertEqual(r.returncode, 2, args)
             self.assertIn("name a tag, or --rehearse", r.stderr)
-
-    def test_a_rehearsal_takes_the_other_programs_and_a_release_does_not(self):
-        w = World()
-        w.release_programs("blood")
-        for programs in ("rust", "blood"):
-            got = self.plan(w, "--rehearse", "--programs", programs)
-            self.assertEqual(got["programs"], programs)
-            self.assertEqual("scoot-0.2.0-licenses.txt" in got["assets"], programs == "blood")
-        w.tag("v0.2.0")
-        w.push_main()
-        r = w.resolve("v0.2.0", "--programs", "rust", gh_stub=GH_ABSENT)
-        self.assertEqual(r.returncode, 2)
-        self.assertIn("--programs is for a rehearsal", r.stderr)
 
     def test_nothing_is_public_before_it_was_verified(self):
         text = (Path(__file__).resolve().parent.parent
@@ -335,45 +252,12 @@ class ResolveTests(unittest.TestCase):
         w.push_main()
         r = w.resolve("v0.2.0", gh_stub=GH_ABSENT)
         self.assertEqual(r.returncode, 2)
-        self.assertIn("workspace version", r.stderr)
+        self.assertIn("VERSION at", r.stderr)
         self.assertIn("0.3.0", r.stderr)
-
-    def test_a_crate_on_its_own_version_refused(self):
-        # The successor of the old lockstep gate: one crate pinning a
-        # version of its own would ship a binary that disagrees with the tag.
-        w = World()
-        w.set_manifest("scootbar", "0.2.0")
-        w.commit("chore(scootbar): pin its own version")
-        w.tag("v0.2.0")
-        w.push_main()
-        r = w.resolve("v0.2.0", gh_stub=GH_ABSENT)
-        self.assertEqual(r.returncode, 2)
-        self.assertIn("crates/scootbar/Cargo.toml", r.stderr)
-
-    def test_a_tag_whose_cargo_manifest_lags_is_refused(self):
-        w = World()
-        w.set_cargo_version("0.1.9")
-        w.commit("chore: half a bump")
-        w.tag("v0.2.0")
-        w.push_main()
-        r = w.resolve("v0.2.0", gh_stub=GH_ABSENT)
-        self.assertEqual(r.returncode, 2)
-        self.assertIn("another version than the workspace's: Cargo.toml", r.stderr)
-
-    def test_a_tree_without_rust_or_from_before_the_file_resolves(self):
-        for gone in (("Cargo.toml", "crates"), ("VERSION",)):
-            with self.subTest(gone=gone):
-                w = World()
-                sh("git", "rm", "-q", "-r", *gone, cwd=w.root)
-                w.commit("chore: without it")
-                w.tag("v0.2.0")
-                w.push_main()
-                r = w.resolve("v0.2.0", gh_stub=GH_ABSENT)
-                self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_a_tree_without_a_version_is_refused(self):
         w = World()
-        sh("git", "rm", "-q", "-r", "Cargo.toml", "crates", "VERSION", cwd=w.root)
+        sh("git", "rm", "-q", "VERSION", cwd=w.root)
         w.commit("chore: without any")
         w.tag("v0.2.0")
         w.push_main()
@@ -466,7 +350,7 @@ class ResolveTests(unittest.TestCase):
         w.push_main()
         r = w.resolve("v0.2.0", "--complete-ok", gh_stub=GH_ABSENT)
         self.assertEqual(r.returncode, 2)
-        self.assertIn("workspace version", r.stderr)
+        self.assertIn("VERSION at", r.stderr)
 
     def test_existing_incomplete_release_resumes(self):
         w = World()
@@ -514,43 +398,6 @@ class WorkspaceVersionTests(unittest.TestCase):
             self.assertEqual((r.returncode, r.stdout.strip()), (0, rolling),
                              (version, r.stderr))
 
-    def test_check_passes_when_every_crate_inherits(self):
-        w = World()
-        r = self.run_it(w.root, "--check")
-        self.assertEqual(r.returncode, 0, r.stderr)
-
-    def test_check_names_a_crate_with_its_own_version(self):
-        w = World()
-        w.set_manifest("scootbg", "0.1.0")
-        r = self.run_it(w.root, "--check")
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("crates/scootbg/Cargo.toml", r.stderr)
-        self.assertNotIn("crates/scoot/Cargo.toml", r.stderr)
-
-    def test_a_version_elsewhere_in_a_crate_manifest_is_not_its_own(self):
-        # `version = "1"` under [dependencies] is a dependency, not the
-        # crate's version: the fixture manifests carry one.
-        w = World()
-        self.assertIn('version = "1"',
-                      (w.root / "crates/scoot/Cargo.toml").read_text())
-        r = self.run_it(w.root, "--check")
-        self.assertEqual(r.returncode, 0, r.stderr)
-
-    def test_check_names_a_cargo_manifest_with_another_version(self):
-        w = World()
-        w.set_cargo_version("0.2.1")
-        r = self.run_it(w.root, "--check")
-        self.assertEqual(r.returncode, 1)
-        self.assertIn(": Cargo.toml", r.stderr)
-        self.assertEqual(self.run_it(w.root).stdout, "0.2.0\n")
-
-    def test_no_rust_is_nothing_to_check(self):
-        w = World()
-        sh("git", "rm", "-q", "-r", "Cargo.toml", "crates", cwd=w.root)
-        for args, said in (((), "0.2.0\n"), (("--check",), "ok: 0.2.0 everywhere\n")):
-            r = self.run_it(w.root, *args)
-            self.assertEqual((r.returncode, r.stdout), (0, said), r.stderr)
-
     def test_a_non_semver_workspace_version_is_an_error(self):
         w = World("0.2")
         r = self.run_it(w.root)
@@ -565,10 +412,10 @@ class WorkspaceVersionTests(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("[workspace.package]", r.stderr)
 
-    def test_the_real_repository_is_one_version(self):
+    def test_the_real_repository_has_a_version(self):
         root = Path(__file__).resolve().parent.parent
-        r = self.run_it(root, "--check")
-        self.assertEqual(r.returncode, 0, r.stderr)
+        r = self.run_it(root)
+        self.assertEqual(r.stdout, (root / "VERSION").read_text(), r.stderr)
 
 
 CHANGELOG = """# Changelog
@@ -616,31 +463,6 @@ class ReleaseNotesTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0)
         self.assertIn("no CHANGELOG.md section for 9.9.9", r.stderr)
         self.assertIn("blob/v9.9.9/CHANGELOG.md", r.stdout)
-
-
-class SyncFuzzLocksTests(unittest.TestCase):
-    SCRIPT = Path(__file__).resolve().parent / "sync-fuzz-locks"
-
-    def test_workspace_crates_follow_the_version_and_others_stay(self):
-        with tempfile.TemporaryDirectory() as d:
-            root = Path(d)
-            (root / "VERSION").write_text("0.2.1\n")
-            crate = root / "crates" / "scootbg-mem"
-            (crate).mkdir(parents=True)
-            (crate / "Cargo.toml").write_text('[package]\nname = "scootbg-mem"\n')
-            fuzz = root / "crates" / "scootbg" / "fuzz"
-            fuzz.mkdir(parents=True)
-            lock = fuzz / "Cargo.lock"
-            lock.write_text('[[package]]\nname = "scootbg-mem"\nversion = "0.2.0"\n\n'
-                            '[[package]]\nname = "serde"\nversion = "0.2.0"\n\n'
-                            '[[package]]\nname = "scootbg-mem"\nversion = "9.0.0"\n'
-                            'source = "registry+https://github.com/rust-lang/crates.io-index"\n')
-            r = subprocess.run([str(self.SCRIPT), "--root", d], capture_output=True, text=True)
-            self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertIn('name = "scootbg-mem"\nversion = "0.2.1"', lock.read_text())
-            self.assertIn('name = "serde"\nversion = "0.2.0"', lock.read_text())
-            # A registry crate sharing a workspace crate's name is not rewritten.
-            self.assertIn('name = "scootbg-mem"\nversion = "9.0.0"', lock.read_text())
 
 
 if __name__ == "__main__":

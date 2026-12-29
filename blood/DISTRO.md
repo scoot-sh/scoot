@@ -1,7 +1,7 @@
 # Releases, packages for Debian, Ubuntu, Fedora, openSUSE and Arch, and x86-64
 
 The programs in Blood as single files for any Linux with glibc 2.36, and as `.deb`, `.rpm` and `.pkg.tar.zst`, for
-arm64 and x86-64. They have the names of the Rust packages in `packaging/` and upgrade them.
+arm64 and x86-64. They have the names of the Rust packages up to 0.9 (recipes: `packaging/`) and upgrade them.
 
     nix build .#legacyPackages.aarch64-linux.scoot-blood-distro.arm64    # or .amd64; both build on either machine
     nix build .#legacyPackages.aarch64-linux.scoot-blood-distro.arm64.tests.upgrade  # Rust, these, Rust, nothing; no network
@@ -18,9 +18,8 @@ arm64 and x86-64. They have the names of the Rust packages in `packaging/` and u
 | Clang with the headers and libraries of Debian 12, pinned by hash, as `BLOOD_CC` | `nix/blood-portable-cc.nix` |
 | One table: what each program needs and who has it, its files and scripts, the formats | `nix/blood-distro.nix` |
 | Nine packages: `scoot`, `scootbar`, `scootbg`, `scootlaunch`, `scootlock`, `scootnotify`, `scootgreet`, `scoot-look`, `scoot-globalshortcuts-portal` | `.deb`, `.rpm` for Fedora, `.suse.*.rpm` for openSUSE, whose names, folders and scripts differ, and `.pkg.tar.zst` |
-| Packages like Rust's, older and newer, made by Rust's own recipes with stand-ins for the programs | `nix/blood-rust-packages.nix` |
+| Packages as the Rust ones were, older and newer, made by their recipes in `packaging/` with stand-ins for the programs: what somebody may have installed | `nix/blood-rust-packages.nix` |
 | The upgrade, the way back and removal, with dpkg, rpm and pacman | `nix/blood-upgrade-check.nix` |
-| Whose programs a release ships, in one word | `packaging/release-programs` |
 | The release, and its rehearsal that publishes nothing | `.github/workflows/release.yml`; the site's `reference/cut-a-release.md` |
 
 **Why no container builds them.** What makes a program run on an old system is the glibc it is linked
@@ -119,10 +118,8 @@ device 0, and that Xwayland aborts. Debian 12's, Debian 13's and Fedora's do not
 
 ## Still missing
 
-- No signing and no package repository. The PKGBUILDs in `packaging/arch`, which nobody has sent to the AUR, build Rust
-  from source; for Blood there is none, only the finished Arch package.
-- The source file of a release has what Rust needs to be built offline. For Blood it has our source, not the compiler and
-  the packages.
+- No signing and no package repository, and nothing for the AUR: only the finished Arch package.
+- A release has no file with everything to build it offline: the source is the tag, and Nix fetches the compiler.
 - A real GPU, a seat of its own and a login were not tried on these systems.
 - That a program *started* by name is in the table is only checked one way: a new one that nobody wrote
   down is not noticed. For libraries it is checked both ways.

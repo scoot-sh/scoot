@@ -165,9 +165,9 @@ def gate(results_dir):
     info = meta["bars"].get(REFERENCE, {}).get("code")
     if info:
         out.append(
-            f"scootbar's code: {info['lines']:,} lines of Rust in `crates/scootbar/src`, "
-            f"{info['lines_outside_tests']:,} outside `tests.rs` files; "
-            f"{info['direct_dependencies']} direct dependencies on Linux "
+            f"scootbar's code: {info['lines']:,} lines in `blood/scootbar`, "
+            f"{info['lines_outside_tests']:,} outside its tests; "
+            f"{info['direct_dependencies']} packages it uses "
             f"({', '.join(info['dependency_names'])})."
         )
         out.append("")

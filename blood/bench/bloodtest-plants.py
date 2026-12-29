@@ -69,7 +69,7 @@ class Copy:
     def __init__(self, top):
         self.at = tempfile.mkdtemp(prefix="c", dir=top)
         shutil.copytree(TOP, self.at + "/blood", symlinks=True, ignore=shutil.ignore_patterns(".blood", "__pycache__", ".bloodtest"))
-        for f in "looks", "bloodtest.rules", "flake.nix", "flake.lock":
+        for f in "looks", "resources", "lab/tests/fixtures", "site/config-keys", "packaging/deb", "nix/lib", "bloodtest.rules", "flake.nix", "flake.lock":
             if os.path.isdir(f"{TOP}/../{f}"): shutil.copytree(f"{TOP}/../{f}", f"{self.at}/{f}", symlinks=True)
             elif os.path.exists(f"{TOP}/../{f}"): shutil.copy2(f"{TOP}/../{f}", self.at)
         for words in ["init", "-q"], ["add", "-A"], ["-c", "user.name=x", "-c", "user.email=x@localhost", "commit", "-qm", "all"]: subprocess.run(["git", *words], cwd=self.at, check=True)

@@ -1,19 +1,25 @@
 # Formal-verification trials
 
-Four small experiments on the `feat/scratch` branch, each chosen because the
+Three small models, from September 2026, each chosen because the
 code has a property worth knowing *for every input*, not just the ones a test
 happens to try. They are evidence and tooling, not production dependencies:
-nothing here is invoked by `cargo`, CI, or the Nix build.
+nothing here is run by CI or by the Nix build.
+
+They were written for scoot in Rust, which is in the history
+(`git show rust-final:crates/scoot-core/src/layout.rs`). What they model is as
+it was: `blood/scoot-core/layout.blood`, `blood/scoot-core/reconnect.blood` and
+`blood/scootbg/daemon.blood` do the same, but that they do is shown by those
+packages' tests, not here. A fourth trial, Kani on the Rust source itself, went
+with that source (`rust-final:formal/kani`); its two findings are below.
 
 | # | Use case | Tool | Result |
 |---|----------|------|--------|
 | 1 | `scoot-core::layout` arithmetic: water-filling `distribute`, `starts`, `scroll_into_view` | Lean 4.36 | A complete, `sorry`-free proof of the water-filling contract and of its equivalence to the old fixed-point loop, for every length the Rust `len as i32` cast can represent |
-| 2 | The same code as it is compiled | Kani 0.68 | Found two latent overflow panics; both fixed, `column_width` proved total over all `i32` |
 | 3 | `scootbg` daemon claim protocol (`lock`, probe, bind, release) | TLA+ 1.7.4 / TLC | Proved one-daemon-per-socket under the intended lock semantics, and found the exact tamper boundary |
 | 4 | `scoot-core` output eviction/restore (`evict_output`, `restore_output`) | TLA+ 1.7.4 / TLC | Found a real hand-move/normalize bug, plus sibling-workspace and chained-adoption cases the per-adoption tag cannot distinguish; tracked as [YAC-1166](https://linear.app/yackey-labs/issue/YAC-1166), not fixed here |
 
 Tool versions are pinned in `formal/scripts/fetch-tools.sh`; tools live outside
-the checkout. Run `formal/scripts/fetch-tools.sh` once, then the four
+the checkout. Run `formal/scripts/fetch-tools.sh` once, then the
 `run.sh` scripts.
 
 ---
@@ -69,19 +75,11 @@ formal/lean/run.sh        # exits 0, no diagnostics
 
 The file has no Mathlib dependency: core Lean, `omega`, `simp`, induction.
 `reference_eq_waterfill` is the refinement link between the old loop kept as
-`distribute_reference` in `crates/scoot-core/src/layout.rs` and the shipping
-`distribute`; the differential Rust test remains a check of the transcription.
+`distribute_reference` in the tests and the `distribute` that replaced it.
 
-## 2. Kani: the same functions in real Rust
+## 2. Kani: what it found
 
-Kani runs bounded model checking on the compiled Rust. The harnesses include
-`crates/scoot-core/src/layout.rs` **by path**, so there is no transcription to
-drift:
-
-```rust
-#[path = "../../../crates/scoot-core/src/layout.rs"]
-pub mod layout;
-```
+Kani ran bounded model checking on the compiled Rust.
 
 **Findings.**
 
@@ -96,24 +94,6 @@ pub mod layout;
    total, one small one), which panicked in a debug build and wrapped in
    release. The rewrite removes the sum entirely; it accumulates in `i64` and
    emits `i32` only at the end.
-
-**What is verified on the real code** (`formal/kani/run.sh`, seconds):
-
-- `column_width_never_panics` — total over all inputs.
-- `starts_one/two/three_columns` — one start per width, monotone,
-  non-overlapping, and the final cursor is the strip length (the property
-  `fix_view` indexes against).
-- `scroll_into_view_clamps_and_reveals` and `..._oversized_span` — the result
-  stays in `[0, max(0, strip - view)]`, never moves past the span's left edge,
-  and brings a fitting span fully into view.
-
-`formal/kani/slow.rs` holds the feasible branch of the `distribute` contract
-over every input shape for 1, 2, and 3 windows; the documented infeasible
-branch is covered by the Lean proof and the Rust tests. They are opt-in: the
-old loop's one-window proof took about nine minutes, and the three-window
-overflow counterexample about eleven, because of symbolic `i32` division and
-`Vec` modelling. They are still useful as a bounded refinement check when the
-algorithm changes.
 
 ## 3. TLA+: the daemon claim protocol
 
@@ -321,9 +301,8 @@ monitors by lot; the TLA+ model still has one record.
 
 ## The optimisation the Lean trial motivated
 
-The rewrite is in `crates/scoot-core/src/layout.rs`: clamp once, binary-search
-the level, hand out the remainder, one output allocation. The old loop is kept
-in the test module as `distribute_reference`.
+The rewrite (now `distribute` in `blood/scoot-core/layout.blood`): clamp once, binary-search
+the level, hand out the remainder, one output allocation.
 
 **Equivalence evidence.**
 
@@ -340,39 +319,9 @@ in the test module as `distribute_reference`.
   24 seeds × 2,600 steps, including the strip width/place comparison) passes.
 - `cargo test -p scoot-core`: 302 passed.
 
-**Microbenchmark** (standalone, `formal/proto`, 9.6M calls over realistic
-column shapes, release):
-
-| | time/call | allocations/call |
-|---|---|---|
-| loop | 75 ns | 5.73 |
-| water-filling | 29 ns | 1.00 |
-
-**Whole-layout benchmark** (`cargo test --release -p scoot-core arrange_cost --
---ignored --nocapture`, medians of 5 × 20,000 runs, 50 windows, two outputs,
-three workspaces):
-
-| scene | before | after | change |
-|---|---|---|---|
-| tiled arrange | 2.87 µs | 2.22 µs | −23% |
-| tiled focus-step + arrange | 2.74 µs | 2.31 µs | −16% |
-| fullscreen arrange | 2.56 µs | 2.07 µs | −19% |
-| floating arrange | 2.71 µs | 2.25 µs | −17% |
-| floating dialogs arrange | 2.82 µs | 2.29 µs | −19% |
-| 250 dialogs arrange | 38.2 µs | 33.3 µs | −13% |
-| 1000 dialogs arrange | 150.7 µs | 125.7 µs | −17% |
-| floating chain of 64 | 5.26 µs | 4.91 µs | −7% |
-| floating chain of 1000 | 53.7 µs | 54.2 µs | noise |
-
-Wall-clock medians, not guarantees; the 1000-chain scene is dominated by the
-floating drawing order, not `distribute`.
-
-Run the prototype yourself:
-
-```sh
-CARGO_TARGET_DIR=/tmp/scoot-layout-proto \
-  cargo run --release --manifest-path formal/proto/Cargo.toml
-```
+Measured on the Rust one when it landed, medians: a call from 75 to 29 ns and
+from 5.7 allocations to 1; `arrange` of 50 windows on two outputs 7 to 23% faster.
+What the one in Blood takes: [blood/SPEED.md](../blood/SPEED.md).
 
 ## What is not done
 
@@ -386,10 +335,9 @@ CARGO_TARGET_DIR=/tmp/scoot-layout-proto \
   A two-record chain (the earliest-origin rule) and a three-workspace
   snapshot are the next refinement.
 - **Floating drawing order.** `drawing_order` is a permutation with a
-  parent-before-child property and a loop-drop rule; Lean (lists) or Kani
-  (bounded) both fit better than TLA+.
-- **CI.** Do not wire these in yet: Lean/Kani downloads are hundreds of MB and
-  the slow harnesses take minutes. A `formal` path filter on a nightly job is
+  parent-before-child property and a loop-drop rule; Lean (lists)
+  fits better than TLA+.
+- **CI.** Do not wire these in yet: the Lean download is hundreds of MB. A `formal` path filter on a nightly job is
   the likely shape now that the refinement proof has landed.
 
 ## Tool pins
@@ -397,7 +345,6 @@ CARGO_TARGET_DIR=/tmp/scoot-layout-proto \
 | tool | version | note |
 |---|---|---|
 | Lean | 4.36.0 | `lean-4.36.0-*-aarch64` release tarball, no Mathlib |
-| Kani | 0.68.0 | bundle + matching `nightly-2026-08-21` toolchain |
 | TLA+ | 1.7.4 | `tla2tools.jar`; JDK 21 from Nix or `$JAVA` |
 
 All three trials were run on macOS arm64. The models and harnesses are

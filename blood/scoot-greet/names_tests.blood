@@ -92,3 +92,49 @@ test "a line with no room is cut between letters, and never within one that is w
         if std.text.join(cuts, " ") != " … a… ab… ab‹U+00AD›… ab‹U+00AD›éé" { std.r#test.fail_msg(std.text.join(cuts, " ")) }
     }
 }
+
+test "names look alike, and are written out, as in the design lab" {
+    provide { std.sys.Host } {
+        let (alike, out) = (prove.items(prove.part(prove.shared("name-key.json"), "cases")), prove.items(prove.part(prove.shared("reveal.json"), "cases")))
+        assert alike.len() > 10 && out.len() > 10
+        for c in alike {
+            let got = look_of(prove.words(prove.part(c, "input")))
+            // Two forms of a letter count as one here: the names' lines then tell them apart.
+            if got != std.text.replace(std.text.replace(prove.words(prove.part(c, "expected")), "ς", "σ"), "i\u{307}", "i") { std.r#test.fail_msg("${prove.words(prove.part(c, "name"))}: ${got}") }
+        }
+        assert look_of("οδος") == look_of("ΟΔΟΣ")
+        for c in out {
+            if prove.whole(prove.part(c, "max_bytes")).to_u64() != scootui.draw.bound.NAME.bytes { continue }
+            let got = written_out(prove.words(prove.part(c, "input")))
+            if got != prove.words(prove.part(c, "expected")) { std.r#test.fail_msg("${prove.words(prove.part(c, "name"))}: ${got}") }
+        }
+    }
+}
+
+test "people are told apart as in the design lab" {
+    provide { std.sys.Host } {
+        let cases = prove.items(prove.part(prove.shared("user-rows.json"), "cases"))
+        assert cases.len() > 20
+        for c in cases {
+            let people: Vec<Person> = []
+            for u in prove.items(prove.part(c, "users")) {
+                let u = prove.items(u)
+                // Who is there twice is read once.
+                if !people.any({ p => p.login == prove.words(u[0]) }) { people.push(Person { login: prove.words(u[0]), uid: 1000, name: prove.words(u[1]), shell: "/bin/sh" }) }
+            }
+            let all = called(people)
+            let (got, lines, apart) = (Vec<str>.new(), Set<str>.new(), true)
+            for p in all {
+                got.push("${p.title}|${p.line}|${if p.cut == "" { p.line } else { p.cut }}")
+                if p.line != "" && !lines.insert(p.cut.clone()) { apart = false }
+            }
+            let want = Vec<str>.new()
+            for r in prove.items(prove.part(c, "expected")) {
+                let r = prove.items(r)
+                want.push("${prove.words(r[0])}|${prove.words(r[1])}|${prove.words(r[r.len() - 1])}")
+            }
+            let (got, want) = (if apart { std.text.join(got, "; ") } else { "" }, std.text.join(want, "; "))
+            if got != want { std.r#test.fail_msg("${prove.words(prove.part(c, "name"))}: ${got}, not ${want}") }
+        }
+    }
+}

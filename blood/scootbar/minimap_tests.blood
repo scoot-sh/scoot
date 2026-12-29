@@ -321,3 +321,19 @@ test "what is said of a strip can be read, and columns that leave part of the sc
         for fd in [ends.0, ends.1] { scootkit.sys.close(fd) }
     }
 }
+
+test "the map is laid out as in the design lab" {
+    provide { std.sys.Host } {
+        let f = prove.shared("minimap-plan.json")
+        let m = prove.part(f, "metrics")
+        let (s, x) = (Strip { focused: prove.whole(prove.part(f, "focused")), view_width: prove.whole(prove.part(f, "view_width")) }, 0i64)
+        for w in prove.items(prove.part(f, "widths")) {
+            s.columns.push(Column { x, width: prove.whole(w), windows: 1, window: 0, hue: scootkit.hue.NONE })
+            x += prove.whole(w) + prove.whole(prove.part(f, "gap"))
+        }
+        let p = Plan {}
+        plan(s, Room { inner: prove.whole(prove.part(m, "inner")), gap: prove.whole(prove.part(m, "gap")), least: prove.whole(prove.part(m, "min_block")) }, mut p)
+        assert std.text.join(p.blocks.map({ b => "[${b.x},${b.width}]" }), ",") == std.text.join(prove.items(prove.part(f, "blocks")).map({ b => b.encode() }), ",")
+        assert p.blocks.len() == 3
+    }
+}

@@ -129,6 +129,10 @@ test "only a plain name is written, and a pipe is not waited for" {
         assert said == HELD
         one.release()
         hold(dir, 0)?.release()
+        // A link at the lock's place has nothing made where it leads.
+        std.sys.Fs.remove(std.path.join(dir, LOCK))?
+        std.sys.Fs.symlink(std.path.join(dir, "elsewhere"), std.path.join(dir, LOCK))?
+        assert (try { hold(dir, 0)?.release() }).err() is .Some(_) && !std.sys.Fs.exists(std.path.join(dir, "elsewhere"))?
     }
 }
 

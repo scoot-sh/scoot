@@ -247,9 +247,7 @@ pub fn write_whole(file: str, text: [u8], from: i64 = std.i64.MAX, out: i32 = -1
         fail std.os.Errno { code }
     }
     // The name is safe on the disk too, where that can be had.
-    let held: i32 = try { std.os.into_raw(std.os.open(dir, 0x90000, 0)?) } catch { std.os.Errno { .. } => return }
-    let _ = std.os.Libc.fsync(held) ?? 0
-    std.os.close_quiet(std.os.from_raw(held))
+    let _ = try std.os.sync_dir(dir)
 }
 
 priv fn make_private(dir: str) needs { std.os.Libc } fails { std.os.Errno } {

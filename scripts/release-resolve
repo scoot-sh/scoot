@@ -9,16 +9,12 @@ workflow runs before it builds anything.
 One tag, `vX.Y.Z`, releases every binary (scoot, which carries `scoot
 msg`; scootbg; scootbar; scootlaunch; scootnotify;
 scoot-globalshortcuts-portal) at the repository's one version
-(docs/versioning.md): the programs in Blood, or those in Rust, as
-`packaging/release-programs` says at the tagged commit. The resolve refuses -- exit 2, nothing built,
+(docs/versioning.md). The resolve refuses -- exit 2, nothing built,
 nothing published -- when:
 
 - the tag is not `vX.Y.Z`;
-- `packaging/release-programs` says anything but `blood` or `rust`;
 - the tag does not exist;
-- the tag's version is not the `[workspace.package] version` at the
-  tagged commit, or some crate there sets its own version instead of
-  inheriting it (`scripts/workspace-version --check`);
+- the tag's version is not `VERSION`'s at the tagged commit;
 - the tag's commit is not on the main line (`--main-ref`, default
   `origin/main`);
 - the tag's GitHub release already holds every expected asset (a
@@ -29,10 +25,9 @@ nothing published -- when:
   release-pr.yml's dispatch can both reach one tag.
 
 `--rehearse` plans a release of the commit that is checked out, as if it
-were tagged with the workspace version: no tag, no main line and no GitHub
+were tagged with its version: no tag, no main line and no GitHub
 release are looked for, and the plan says `"rehearsal": true`. The
-workflow publishes nothing from such a plan. `--programs rust` rehearses
-the way back without a changed file.
+workflow publishes nothing from such a plan.
 
 On success it prints the release plan (or `--json`: the same for the
 workflow) and exits 0. The GitHub check needs `gh`; `--no-github`
@@ -43,28 +38,19 @@ skips it (local dry runs). Stdlib only; tests in
 import argparse
 import importlib.machinery
 import importlib.util
-import io
 import json
 import re
 import subprocess
 import sys
-import tarfile
-import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Every binary the repository ships. A crate without a binary (scootctl,
-# the client library inside `scoot msg`; the internal libraries) carries
-# the same version but has nothing of its own to release.
+# Every binary the repository ships.
 BINARIES = ("scoot", "scootbg", "scootbar", "scootlaunch", "scootnotify", "scoot-globalshortcuts-portal")
 ARCHES = ("x86_64-linux", "aarch64-linux")
 
-# Which programs a release ships: a file, so that the tagged commit says it
-# and one word goes back to Rust. Before it was there, all were Rust's.
-PROGRAMS_FILE = "packaging/release-programs"
-
-# The packages of the programs in Blood (nix/blood-distro.nix), one for each
+# The packages (nix/blood-distro.nix), one for each
 # format and architecture. They are built, tried and kept with the workflow
 # run; True also puts them into the release.
 SHIP_PACKAGES = False
@@ -75,7 +61,7 @@ TAG_RE = re.compile(r"^v(\d+\.\d+\.\d+)$")
 
 
 def load_workspace_version():
-    """scripts/workspace-version as a module: the one manifest reader."""
+    """scripts/workspace-version as a module: the one reader of the version."""
     path = Path(__file__).resolve().parent / "workspace-version"
     loader = importlib.machinery.SourceFileLoader("workspace_version", str(path))
     spec = importlib.util.spec_from_loader("workspace_version", loader)
@@ -84,9 +70,9 @@ def load_workspace_version():
     return module
 
 
-def git(*args, text=True):
+def git(*args):
     return subprocess.run(["git", *args], cwd=str(ROOT),
-                          capture_output=True, text=text)
+                          capture_output=True, text=True)
 
 
 def refuse(message):
@@ -94,45 +80,16 @@ def refuse(message):
     return 2
 
 
-def manifests_at(commit, wv):
-    """(workspace version, Rust manifests without it) at `commit`, read
-    from the commit itself rather than the work tree: the build checks
-    the tag out, so the tag's tree is what ships."""
-    # Without the Rust tree there is only VERSION, and before VERSION only it.
-    there = git("ls-tree", "--name-only", commit, "VERSION", "Cargo.toml", "crates")
-    if not there.stdout.split():
-        raise ValueError(f"no version at {commit[:8]}: {there.stderr.strip()}")
-    r = git("archive", "--format=tar", commit, *there.stdout.split(),
-            text=False)
-    if r.returncode != 0:
-        raise ValueError(f"cannot read the manifests at {commit[:8]}: "
-                         f"{r.stderr.decode(errors='replace').strip()}")
-    with tempfile.TemporaryDirectory(prefix="release-resolve-") as tmp:
-        with tarfile.open(fileobj=io.BytesIO(r.stdout)) as tar:
-            members = [m for m in tar.getmembers()
-                       if m.name in ("VERSION", "Cargo.toml")
-                       or (m.name.endswith("/Cargo.toml")
-                           and m.name.count("/") == 2)]
-            # The "data" filter (refuse links and paths out of `tmp`)
-            # where this Python has it; 3.14 makes it the default.
-            safe = ({"filter": "data"} if hasattr(tarfile, "data_filter")
-                    else {})
-            tar.extractall(tmp, members=members, **safe)
-        return wv.workspace_version(tmp), wv.disagreeing(tmp)
-
-
-def programs_at(commit):
-    """"blood" or "rust": what `commit` releases."""
-    r = git("show", f"{commit}:{PROGRAMS_FILE}")
-    if r.returncode != 0:
-        # Only a file that is not there means Rust, not a git that fails.
-        if git("cat-file", "-e", f"{commit}^{{tree}}").returncode != 0:
-            raise ValueError(f"cannot read {commit[:8]}: {r.stderr.strip()}")
-        return "rust"
-    word = r.stdout.strip()
-    if word not in ("blood", "rust"):
-        raise ValueError(f"{PROGRAMS_FILE} says {word!r}, not blood or rust")
-    return word
+def version_at(commit, wv):
+    """The version at `commit`, read from the commit itself rather than the
+    work tree: the build checks the tag out, so the tag's tree is what ships."""
+    # A release from before VERSION, which `verify_only` can still name.
+    for name, read in (("VERSION", lambda text: wv.numbered(text.removesuffix("\n"))),
+                       ("Cargo.toml", wv.version_in)):
+        r = git("show", f"{commit}:{name}")
+        if r.returncode == 0:
+            return read(r.stdout)
+    raise ValueError(f"no version at {commit[:8]}: {r.stderr.strip()}")
 
 
 def package_files(version):
@@ -151,9 +108,6 @@ def main():
     ap.add_argument("tag", nargs="?", help="release tag, e.g. v0.2.0")
     ap.add_argument("--rehearse", action="store_true",
                     help="plan the commit that is checked out, without a tag")
-    ap.add_argument("--programs", choices=("blood", "rust"),
-                    help="with --rehearse: these, whatever "
-                         f"{PROGRAMS_FILE} says")
     ap.add_argument("--root", default=None,
                     help="repo root (default: the checkout holding this script)")
     ap.add_argument("--main-ref", default="origin/main",
@@ -173,9 +127,6 @@ def main():
 
     if a.rehearse == bool(a.tag):
         return refuse("name a tag, or --rehearse without one")
-    if a.programs and not a.rehearse:
-        return refuse(f"--programs is for a rehearsal: a release ships what "
-                      f"{PROGRAMS_FILE} says at its tag")
     if a.rehearse:
         r = git("rev-parse", "--verify", "HEAD^{commit}")
         if r.returncode != 0:
@@ -195,24 +146,19 @@ def main():
             return refuse(f"no such tag {a.tag!r} in this checkout")
         commit = r.stdout.strip()
 
-    # The tag's version must be the workspace version at the tagged
-    # commit, and every crate there must inherit it: a crate on a
-    # version of its own would ship a binary that disagrees with the tag.
+    # The tag's version must be the one at the tagged commit: another would
+    # ship binaries that disagree with the tag.
     try:
-        manifest, bad = manifests_at(commit, load_workspace_version())
-        programs = a.programs or programs_at(commit)
+        there = version_at(commit, load_workspace_version())
     except ValueError as e:
         return refuse(f"{a.tag or 'HEAD'}: {e}")
     if a.rehearse:
-        version = manifest
+        version = there
         a.tag = f"v{version}"
-    if manifest != version:
-        return refuse(f"tag {a.tag} names {version} but the workspace "
-                      f"version at {commit[:8]} is {manifest} (tag the "
-                      f"commit the release PR merged as)")
-    if bad:
-        return refuse(f"tag {a.tag}: these set another version than "
-                      f"the workspace's: {', '.join(bad)}")
+    if there != version:
+        return refuse(f"tag {a.tag} names {version} but VERSION at "
+                      f"{commit[:8]} is {there} (tag the commit the "
+                      f"release PR merged as)")
 
     # The tag must be on the main line: releases cut from anywhere else
     # never went through main's CI.
@@ -223,16 +169,12 @@ def main():
 
     binaries = list(BINARIES)
     assets = ([f"{b}-{version}-{arch}" for b in binaries for arch in ARCHES]
-              + [f"scoot-{version}-vendored.tar.gz",
+              + [f"scoot-{version}-licenses.txt",
                  f"sbom-scoot-{version}.cyclonedx.json",
                  "SHA256SUMS"])
-    packages = []
-    if programs == "blood":
-        # What Rust's carry in the vendored tarball alone.
-        assets.append(f"scoot-{version}-licenses.txt")
-        packages = package_files(version)
-        if SHIP_PACKAGES:
-            assets += packages
+    packages = package_files(version)
+    if SHIP_PACKAGES:
+        assets += packages
 
     complete = False
     if not a.no_github and not a.rehearse:
@@ -278,7 +220,7 @@ def main():
                           f"published: {r.stderr.strip() or r.stdout.strip()}"
                           f" (failing closed; --no-github skips this check)")
 
-    plan = {"tag": a.tag, "version": version, "programs": programs,
+    plan = {"tag": a.tag, "version": version,
             "binaries": binaries, "commit": commit, "assets": assets,
             "packages": packages, "complete": complete,
             "rehearsal": a.rehearse}
@@ -286,7 +228,6 @@ def main():
         print(json.dumps(plan, indent=2))
     else:
         print(f"version={version}")
-        print(f"programs={programs}")
         print(f"binaries={' '.join(binaries)}")
         print(f"commit={commit}")
         print(f"complete={'true' if complete else 'false'}")

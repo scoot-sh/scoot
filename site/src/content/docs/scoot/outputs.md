@@ -89,7 +89,9 @@ before it was unplugged itself, or when no monitor was left in between.
 The monitor shows the workspace it showed when it went. If the window
 you are using goes home with the others, the monitor shows that one, and
 it keeps the keyboard. A window that you made fullscreen or maximized in
-the meantime is the one in front in its column.
+the meantime is the one in front in its column, unless you are using
+another window of that column: then that one stays in front, and the
+fullscreen or maximized one goes back to its normal size.
 
 The identity is the connector and what the monitor says of itself (its
 maker, model, serial number and date): another monitor at the same plug

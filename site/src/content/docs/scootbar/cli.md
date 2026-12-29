@@ -126,7 +126,7 @@ on-click = { exec = ["foot", "-e", "calcurse"] }   # or on-right-click, on-middl
 icon = "\U000f0e65"     # one glyph before the time, from a symbol font: see Fonts
 # icon-path = "M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"   # or SVG path data, or:
 # icon-viewbox = "0 0 24 24"                          # the path's plane (that is the default)
-# icon-image = "/abs/path/icon.png"                   # or a PNG (--features icon-image): see Icons
+# icon-image = "/abs/path/icon.png"                   # or a PNG: see Icons
 margin = 0            # extra room on each side of the module, 0 to 1024: see Spacing
 
 [workspaces]

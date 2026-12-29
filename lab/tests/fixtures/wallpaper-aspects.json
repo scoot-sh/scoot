@@ -1,5 +1,5 @@
 {
-  "about": "The aspect rule, shared by the lab (lab/tests/aspects.test.ts) and scootbg (crates/scootbg/src/aspect/tests.rs). `aspects` is a comma-separated list of W:H (1 to 100 each, spaces around an entry allowed), at least 2 and at most 8, no two of one ratio; the first is the image's own aspect, each other a file beside it named <stem>.<W>x<H>.<ext>. An output shows the listed aspect nearest its own: the smallest max(r, a) / min(r, a) of its ratio r and the aspect's a, compared exactly; on a tie the one listed first; an output with no size yet takes the first.",
+  "about": "The aspect rule, shared by the lab (lab/tests/aspects.test.ts) and scootbg (blood/scootbg/hours_tests.blood). `aspects` is a comma-separated list of W:H (1 to 100 each, spaces around an entry allowed), at least 2 and at most 8, no two of one ratio; the first is the image's own aspect, each other a file beside it named <stem>.<W>x<H>.<ext>. An output shows the listed aspect nearest its own: the smallest max(r, a) / min(r, a) of its ratio r and the aspect's a, compared exactly; on a tie the one listed first; an output with no size yet takes the first.",
   "parse": [
     { "text": "16:9,16:10,21:9,9:16", "aspects": [[16, 9], [16, 10], [21, 9], [9, 16]] },
     { "text": " 16:9 , 21:9 ", "aspects": [[16, 9], [21, 9]] },

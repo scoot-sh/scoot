@@ -13,8 +13,7 @@
 # - the rendered file holds only the user's `settings` (verbatim, no look
 #   layer: the look arrives at runtime under the user's own file);
 # - `enable = false` manages nothing; a null package is refused by name;
-# - `features` reaches the build as `buildNoDefaultFeatures` +
-#   `buildFeatures`, and an empty list builds the one daemon as is;
+# - a `features` list from an old config changes nothing and is told so;
 # - the user unit: `Type=dbus` with the bus name, `ExecStart` the daemon,
 #   `ExecReload` a `msg reload` (never a restart: a new config reloads
 #   in place, keeping the cards and the history),
@@ -186,16 +185,6 @@ let
       };
     };
 
-  # A stand-in package that records the arguments `.override` was given.
-  fakeNotify = pkgs.runCommand "fake-scootnotify" { } ''
-    mkdir -p $out/bin
-    printf '#!/bin/sh\n' > $out/bin/scootnotify
-    chmod +x $out/bin/scootnotify
-  '';
-  recorder = fakeNotify // {
-    override = args: fakeNotify // { overrideArgs = args; };
-  };
-
   evalWith =
     { side, extra }:
     cfg:
@@ -250,14 +239,8 @@ let
     enable = true;
     settings.max_visible = 8;
   };
-  recorded = evalHome {
+  listed = evalHome {
     enable = true;
-    package = recorder;
-    features = [ ];
-  };
-  unrecordable = evalHome {
-    enable = true;
-    package = fakeNotify;
     features = [ ];
   };
   off = evalHome { };
@@ -417,15 +400,11 @@ let
       settingsOf oneKey == {
         max_visible = 8;
       };
-    "features reaches the build as no-default-features + the list" =
-      recorded.config.programs.scootnotify.finalPackage.overrideArgs == {
-        buildNoDefaultFeatures = true;
-        buildFeatures = [ ];
-      };
-    "features null leaves the package untouched" =
-      plain.config.programs.scootnotify.finalPackage == scootnotify;
-    "features with a package that has no .override is refused by name" =
-      lib.any (lib.hasInfix "programs.scootnotify.features needs") (failing unrecordable);
+    "a features list does nothing, and says so" =
+      listed.config.programs.scootnotify.finalPackage == scootnotify
+      &&
+        map (lib.hasInfix "programs.scootnotify.features does nothing") listed.config.warnings == [ true ]
+      && plain.config.warnings == [ ];
     "enable = false manages nothing" =
       off.config.home.packages == [ ]
       && off.config.xdg.configFile == { }

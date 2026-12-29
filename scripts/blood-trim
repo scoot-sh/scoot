@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # blood-trim [GB]: keeps what Blood and our scripts store for all checkouts of scoot
-# on this machine together below GB gigabytes (4). The shell .#blood, blood-test and
+# on this machine together below GB gigabytes (5). The shell .#blood, blood-test and
 # blood-build run it; "blood-trim 0" deletes all that nothing uses right now. Stores of
 # other projects are neither counted nor touched.
 #
@@ -9,12 +9,14 @@
 # lie beside them, in scoot/. So this deletes those of checkouts that are gone, then the
 # ones that were not used for the longest time. A store that was used in the last ten
 # minutes stays. What is lost is time: the next build or test starts from nothing.
+# All tests of a checkout and all its programs take 4.8 GB (blood-test 2.0, blood-build 2.8, December
+# 2026): a lower limit takes away each day what the same checkout needs the next.
 # Compiled code that all projects share is Blood's to trim (BLOOD_CACHE_MAX_GB).
 #
 #     blood-trim --where     prints the folder for this checkout, and makes it
 #     blood-trim --at-once   how many runs of Blood, of up to 1.2 GB each, there is memory for
 set -euo pipefail
-case ${1-} in -h | --help) sed -n '2,16s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
+case ${1-} in -h | --help) sed -n '2,18s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
 cache=${BLOOD_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/blood}
 # Our folder for a checkout. It says which one, so that we still know it as ours when it is gone.
 place() {
@@ -51,7 +53,7 @@ if [ "${1-}" = --at-once ]; then
     echo "$most"
     exit 0
 fi
-most=${1:-${BLOOD_STORES_GB:-4}}
+most=${1:-${BLOOD_STORES_GB:-5}}
 case $most in '' | *[!0-9]*) echo "blood-trim: how many gigabytes, a whole number, or --where" >&2; exit 2 ;; esac
 freed=0
 # Moved aside first, so that nobody finds half of one.

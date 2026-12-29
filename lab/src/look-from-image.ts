@@ -2,7 +2,7 @@
 // `scoot look new NAME --from-image PATH` makes it. The generation is the
 // port in tokens/from-image.ts; this file decodes the image in the browser,
 // samples it to at most 256 px a side, builds the lab's Look with the same
-// tokens the Rust writes (look.toml has `[state]` there too; the lab does not
+// tokens the program writes (look.toml has `[state]` there too; the lab does not
 // model that table yet, and it changes no color), and applies it to a slot.
 //
 // The browser's decoder and resampler are not scootbg's, so the same image

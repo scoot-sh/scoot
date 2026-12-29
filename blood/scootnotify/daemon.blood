@@ -642,7 +642,7 @@ priv fn House.reload(mut h: House, look: bool, t: Now) needs { std.sys.Clock, st
 }
 
 /// Runs what a rule asks for.
-priv fn House.start(mut h: House, j: Job) needs { std.sys.Clock, std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
+fn House.start(mut h: House, j: Job) needs { std.sys.Clock, std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
     if j.argv.len() == 0 { return warn("a rule exec is empty") }
     h.launcher.reap()
     if h.launcher.len() >= MAX_RUNNING { return warn("not running `${j.argv[0]}`: ${MAX_RUNNING} rule children are still running") }

@@ -78,15 +78,31 @@ test "a little more room is asked for than is told, for pieces are rounded up" {
     }
 }
 
+/// What Linux gives out to whoever asks, and does not have: nearly all the memory and swap there is, for
+/// of that some is always in use. Others may give back what they have meanwhile, so what is free now
+/// is no measure. None where it is as much as that.
+priv fn promised(said: [u8]) -> Option<u64> {
+    let all: u64 = 0
+    for line in std.text.from_utf8_lossy(said).split("\n") {
+        for name in ["MemTotal:", "SwapTotal:"] { if line.starts_with(name) { all += (std.num.parse_i64(std.text.trim(line[name.len()..]).split(" ")[0]) ?? 0).to_u64() * 1024 } }
+    }
+    // Linux says no by itself to more than all, and is asked for a little more than is told.
+    let most = all.saturating_sub(2 * AROUND)
+    if most > (free_of(said) ?? most) + LITTLE { .Some(most) } else { .None }
+}
+
+test "with swap there may be more free than the machine has memory, and still less than there is" {
+    let said = b"MemTotal: 16000000 kB\nMemAvailable: 14500000 kB\nSwapTotal: 4000000 kB\nSwapFree: 3900000 kB\n"
+    assert promised(said) == .Some(20_000_000 * 1024 - (4 << 20)) && is_short(said, promised(said) ?? 0)
+    // Nor is it guessed where next to nothing is in use, or nothing is said.
+    assert promised(b"MemTotal: 16000000 kB\nMemAvailable: 15940000 kB\n") is .None && promised([]) is .None
+}
+
 @target(os: "linux")
 test "room that Linux promises and does not have is refused" {
     provide { std.os.Libc, scootkit.sys.Sys } {
         let said = memory()
-        let free: u64 = 0
-        for name in ["MemAvailable:", "SwapFree:"] { free += std.num.parse_i64(std.text.trim(std.text.from_utf8_lossy(said).split(name)[1].split("kB")[0]))?.to_u64() * 1024 }
-        let all = std.num.parse_i64(std.text.trim(std.text.from_utf8_lossy(said).split("MemTotal:")[1].split("kB")[0]))?.to_u64() * 1024
-        // Halfway to all there is: that much Linux gives out to whoever asks.
-        let more = free + (all - std.num.min(free, all)) / 2 + (1 << 20)
+        let .Some(more) = promised(said) else { std.r#test.fail_msg("nothing is between what is free and all there is: ${std.text.from_utf8_lossy(said)}"); return }
         assert (try { find_room(more, "")?; "" } catch { Undrawn { why } => why.says() }) == "out of memory: cannot allocate ${more} bytes"
         find_room(LITTLE + 1, "")?
     }

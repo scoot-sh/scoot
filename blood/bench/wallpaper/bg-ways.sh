@@ -1,7 +1,7 @@
 #!/bin/bash
 # bg-ways.sh REPO TARGET [N] [SEED]: draws N random transitions, a few frames
 # each, with the code of the Rust scootbg in REPO and with the Blood one, and
-# compares every frame. TARGET is a folder for Rust's build.
+# compares every frame. REPO is what ../rust-now.sh OUT sources puts there, TARGET a folder for Rust's build.
 REPO=$(realpath $1); export CARGO_TARGET_DIR=$2; N=${3:-300}; SEED=${4:-1}; here=$(cd $(dirname $0); pwd)
 work=$(mktemp -d /tmp/blood-bg-ways.XXXXXX); trap 'rm -rf "$work"' EXIT; mkdir $work/src
 deps="serde = \"1\"\nscoot-rt = { path = \"$REPO/crates/scoot-rt\" }"; grep -q 'scoot_color' $REPO/crates/scootbg/src/color.rs && deps="$deps\nscoot-color = { path = \"$REPO/crates/scoot-color\" }"

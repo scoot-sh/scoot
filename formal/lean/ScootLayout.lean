@@ -1,13 +1,14 @@
 /-
-  Formal model of the arithmetic in `crates/scoot-core/src/layout.rs`.
+  Formal model of the arithmetic of `distribute` in scoot-core, written for the
+  Rust one (`git show rust-final:crates/scoot-core/src/layout.rs`);
+  `blood/scoot-core/layout.blood` computes the same.
 
   This file proves the contract of the *water-filling* formulation of
   `distribute`: the version the optimised implementation computes (one pass to
   find the level, one pass to hand out the remainder, no per-call scratch
-  vectors). It is unbounded in the number of entries, unlike the Kani
-  harnesses, which are bounded but run on the real Rust source.
+  vectors). It is unbounded in the number of entries.
 
-  Nothing here is imported by the crates; it is evidence, not a dependency.
+  Nothing here is imported by a program; it is evidence, not a dependency.
 -/
 
 namespace ScootLayout
@@ -475,7 +476,7 @@ theorem waterfill_sum_infeasible (total : Int) (mins : List Int)
 
 /-! ## The reference loop
 
-  `crates/scoot-core/src/layout.rs` used to compute `distribute` with a
+  The Rust layout used to compute `distribute` with a
   fixed-point loop; the loop is kept in the test module as
   `distribute_reference`. This section models that loop and proves it produces
   the same list as `waterfill`.

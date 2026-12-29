@@ -3,10 +3,10 @@
 // `scoot-look from-pixels` prints for a pixel map, as JSON beside it in
 // tests/fixtures/from-image/. tests/from-image.test.ts checks the lab's port
 // against these; tests/parity.test.ts re-runs the binary over the same pixel
-// maps in CI, so a fixture that drifts from the Rust fails there.
+// maps in CI, so a fixture that drifts from the program fails there.
 //
-//   cargo build -p scoot-look
-//   SCOOT_LOOK_BIN=../target/debug/scoot-look node scripts/from-image-fixtures.mjs
+//   nix build ..#scoot-look
+//   SCOOT_LOOK_BIN=$PWD/result/bin/scoot-look node scripts/from-image-fixtures.mjs
 //
 // The synthetic pixel maps are written here too (deterministic); the real
 // ones (the wallpapers of three looks retired in 0.8, and afterglow's) come
@@ -24,7 +24,7 @@ import { CASES, SYNTHETIC } from "../tests/from-image-cases.ts"
 const DIR = fileURLToPath(new URL("../tests/fixtures/from-image/", import.meta.url))
 const BIN = process.env.SCOOT_LOOK_BIN
 if (!BIN || !existsSync(BIN)) {
-  console.error("set SCOOT_LOOK_BIN to a built scoot-look (cargo build -p scoot-look)")
+  console.error("set SCOOT_LOOK_BIN to a built scoot-look (nix build .#scoot-look)")
   process.exit(2)
 }
 

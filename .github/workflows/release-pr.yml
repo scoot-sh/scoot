@@ -3,7 +3,7 @@
 #
 # - `propose` opens or updates one pull request with the next version and its
 #   CHANGELOG.md section, from the commits since the last `vX.Y.Z` tag that
-#   changed a program, in Blood or in Rust. With nothing left of them it is closed.
+#   changed a program of ours. With nothing left of them it is closed.
 # - `tag` notices when that pull request was merged, tags the merged commit and
 #   starts release.yml on the tag, which builds and publishes.
 #

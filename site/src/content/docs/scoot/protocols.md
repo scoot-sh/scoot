@@ -306,9 +306,8 @@ the `top` layer stays drawn and clickable above it.
 
 `--xwayland` or `[xwayland] enabled = true` starts an XWayland server inside
 the session and exports `DISPLAY` to everything the session spawns, so
-X11-only applications run. It is off by default at runtime and built in by
-default (a `--no-default-features` build lacks it). Without it, or without
-an `Xwayland` binary, the session logs a warning and runs Wayland-only; it
+X11-only applications run. It is off by default. Without an `Xwayland`
+binary, the session logs a warning and runs Wayland-only; it
 never fails to start over X. Settings are on [XWayland](./xwayland.md).
 
 **Trust model: running one X client extends full trust to it.** X11 clients
@@ -920,7 +919,7 @@ will be disabled".
 The focused text field follows keyboard focus, so it works in a layer
 surface's search field too. The input method's candidate window follows the
 text cursor. It never gets to a lock screen's password field, whose text would
-pass through it (the scoot written in Rust lets it). An input method
+pass through it. An input method
 can grab the keyboard and type into the focused client, and there is no
 client filter (see the trust model at the top). See
 [Input method](../desktop/input-method.md) for setting one up.

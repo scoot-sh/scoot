@@ -1,13 +1,14 @@
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
+import { native } from "./native"
 import { GAP_BY_ID, LAB_APPROXIMATIONS } from "../src/fidelity"
 import { defaultDesktop } from "../src/tokens/desktop"
 import { RETIRED_LAB_KEYS } from "../src/tokens/lab-ext"
 import { barLook, launchLook, notifyLook, resolveLook } from "../src/tokens/resolve"
 import { exportLook, importLook } from "../src/tokens/toml"
 
-// The UI weight is native (scootui text/face.rs, scoot-look fonts.ui-weight):
+// The UI weight is native (fonts.ui-weight in blood/scoot-look/tokens.blood):
 // the lab draws the look's weight in every fidelity mode, as scootbar and
 // scootlaunch do.
 
@@ -75,9 +76,9 @@ describe("font weights", () => {
 
   it("the window switcher draws at the launcher's weight, natively and here", () => {
     const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8")
-    // scootlaunch --switcher loads its faces at the look's font-weight, as the panel does.
-    expect(read("../../crates/scootlaunch/src/switcher.rs")).toMatch(/body: look\.font_weight,/)
-    expect(read("../../crates/scootlaunch/src/panel.rs")).toMatch(/body: look\.font_weight,/)
+    // Both lines of a card, and the panel's words, are set at the look's font-weight.
+    expect(native("scootlaunch/switcher.blood").match(/scootui\.draw\.text\.Run \{ [^}]*weight: a\.look\.weight \}/g)).toHaveLength(2)
+    expect(native("scootlaunch/look.blood")).toMatch(/scootui\.draw\.panel\.Skin \{[^}]*weight: l\.weight,/)
     expect(read("../src/scene/Switcher.vue")).toMatch(/fontWeight: String\(l\.fontWeight\)/)
   })
 

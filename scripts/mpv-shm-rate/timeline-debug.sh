@@ -3,7 +3,7 @@
 # client commit traffic. usage: timeline-debug.sh <cpu|gpu> <outdir>
 set -u
 RENDERER=$1; D=$2
-SCOOT=/var/cargo-target/debug/scoot
+SCOOT=${SCOOT:-result/bin/scoot}
 MPV=/nix/store/dddlcx6mfwrjxlscbf1rhxswj17987vs-mpv-0.41.0/bin/mpv
 CLIP=/home/dev/evidence/gdf/testsrc-nv12.mkv
 mkdir -p "$D"

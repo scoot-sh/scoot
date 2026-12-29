@@ -1,7 +1,7 @@
 // How many sessions the open session popup shows when it opens upward: as
 // many as fit between the chip and the screen's top inset, the rest
 // scrolled. The twin of scootui's SessionPickerPainter::popup_rows_within
-// (crates/scootui/src/entry/session_picker_paint.rs).
+// (blood/scoot-greet/corner_paint.blood).
 
 import { PAD_COMPACT } from "../../tokens/surface"
 

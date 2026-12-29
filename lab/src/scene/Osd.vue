@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The volume/brightness toast: a short, input-transparent popup that
-// emerges from the module it is about (crates/scootbar/src/daemon/popup/
-// toast.rs). Native draws the module's value as a popup surface: the
+// emerges from the module it is about (blood/scootbar/pops.blood,
+// toast.blood). Native draws the module's value as a popup surface: the
 // bar's fill at its opacity, `popup-radius`, the 1 px `dim` frame, a
 // 1.9 em text row and the same slider row a module's popup uses, sliding
 // 12 px out of the module's edge on the bar's motion and back at the
