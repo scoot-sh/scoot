@@ -1,6 +1,6 @@
 # scoot
 
-scoot is a Rust/Smithay Wayland compositor: lightweight, fast and
+scoot is a Wayland compositor written in Blood: lightweight, fast and
 beautiful, niri-like scrolling columns, full IPC so an agent can do computer
 use in a VM, and no GPU needed. Later it should also drive macOS window
 layout through the Accessibility API.
@@ -24,7 +24,7 @@ Building, testing and the dev shell: `dev/README.md`.
   full-desktop default screenshot (no config, two or three windows, the bar
   and the popups the change touches), posted for afterglow and linen.
 - **Lab == native** (user, 2026-11-29). A design change lands in the lab
-  (`lab/src`, `lab/LOOKS.md`, `lab/README.md`) and the crates in the same PR,
+  (`lab/src`, `lab/LOOKS.md`, `lab/README.md`) and the programs in the same PR,
   and the lab's fidelity list names every difference left: a gap in
   `lab/src/fidelity/gaps/`, an approximation in
   `lab/src/fidelity/approximations/`. Visual PRs post lab and native
@@ -39,9 +39,8 @@ Building, testing and the dev shell: `dev/README.md`.
   2026-09-24). No agent opens upstream PRs, issues or comments. A fork is
   the last resort: its `dev/forks.md` entry, in the same PR, lists the
   scoot-side alternatives and why each failed, checked against source.
-  "The fork was simpler" is not a reason. Check claims about Smithay
-  against the pinned rev's source (`~/.cargo/git/checkouts/smithay-*/<rev>`),
-  not general knowledge.
+  "The fork was simpler" is not a reason. Check claims about a
+  dependency against the pinned version's source, not general knowledge.
 - **Prefer a Wayland protocol standard** over a bespoke one unless it
   doesn't fit (`ext-workspace-v1` over wlr). `scoot-ipc` covers only what is
   scoot-specific: input injection, screenshots, window and action queries.
@@ -75,8 +74,8 @@ polish. If polish costs performance, correctness or coupling, it waits.
 ## Review and merge
 
 - **Independent review is a real gate.** Run `scoot-reviewer` (or an
-  equally rigorous pass) before any merge. Re-run build, tests, clippy and
-  fmt yourself; a "tests pass" report is a claim. Trace every new or
+  equally rigorous pass) before any merge. Re-run build, tests, `blood check`
+  and `nix fmt` yourself; a "tests pass" report is a claim. Trace every new or
   changed field or flag through each place it is read or written.
 - **Merging is delegated** (user, 2026-09-12). Once you have read the
   reviewer's diagnosis and it is clean, or its findings are fixed and
@@ -93,10 +92,9 @@ polish. If polish costs performance, correctness or coupling, it waits.
 Run the verification set in `dev/README.md` for every compositor change,
 and `scripts/pre-push` before every push.
 
-- **nextest is the runner** (user, 2026-09-19). The one-process
-  `cargo test` pass runs only in the merge queue, on main, nightly and
-  dispatch. If it fails on a commit whose PR was green, that is a
-  shared-process bug, not a flake; `cargo test` on the branch reproduces it.
+- **`scripts/blood-test` is the runner**, from nothing for what you report
+  (`scripts/blood-fresh`). If a test fails in the merge queue, on main or at
+  night on a commit whose PR was green, that is a bug, not a flake.
 - **Hardware evidence is a cache keyed by commit.** The implementer records
   exact commands, the SHA and raw output, not a summary. The reviewer checks
   the SHA first: if the code changed, redo the evidence for what it
@@ -127,8 +125,8 @@ and `scripts/pre-push` before every push.
   a `git worktree` and remove it after. That holds for read-only agents too:
   hand a reviewer a diff or artifact, or its own worktree, never a commit to
   check out.
-- Each worktree or extract builds with its own `CARGO_TARGET_DIR`, or cargo
-  silently reuses the wrong binaries.
+- Each worktree or extract builds with its own store (`BLOOD_DB`; our scripts
+  see to it), or Blood silently works on the wrong checkout.
 - Dispatching agents concurrently: put at least one in its own worktree, and
   have each check for other agents before claiming the `--tty` seat or
   trusting a benchmark. Disjoint file sets are not enough.

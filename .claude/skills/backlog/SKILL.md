@@ -40,7 +40,7 @@ naming your agent and branch. If you stop without finishing, unassign it,
 move it back to Todo and comment on where you left it.
 
 A claim is advisory, not a lock on files: each agent still works in its own
-worktree with its own `CARGO_TARGET_DIR` (`CLAUDE.md`). Link the issue in
+worktree (`CLAUDE.md`). Link the issue in
 the PR body.
 
 ## File
