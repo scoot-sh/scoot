@@ -49,6 +49,8 @@ priv fn World.take_hold(mut w: World, i: u64, button: u32, x: f64, y: f64, edges
     // Nothing else may be done with this press.
     w.seat.press = 0
     w.seat.press_client = NONE
+    // However the hold ends, nobody hears of a button that is down until then.
+    w.seat.press_bare = true
     w.seat.haul = .Some(Haul { window: w.windows[i].id, edges, button, x, y, from: g.rect })
     w.seat.cursor = .Shape(shape_for(edges))
     true
