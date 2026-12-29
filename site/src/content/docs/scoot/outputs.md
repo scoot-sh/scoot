@@ -81,13 +81,15 @@ added in that order and your focus on `C`, unplugging `C` hands its
 windows to `B`.
 
 When a monitor with a matching identity returns, its still-open windows
-move back, in whatever order several unplugged monitors return (a window
-moved elsewhere by hand stays where it was put). One case differs: a
-monitor that took in another's windows and is then unplugged itself
-takes them along, unless both go at the same moment, as when a dock is
-pulled: then each gets its own back. If `C` took in `B`'s windows and `A` then took in
-both, `B` comes back empty, and `C` comes back with its own windows and
-`B`'s.
+move back (a window moved elsewhere by hand stays where it was put).
+Several unplugged monitors each get their own back, in whatever order
+they went and return, also when one had taken in another's windows
+before it was unplugged itself, or when no monitor was left in between.
+
+The monitor shows the workspace it showed when it went. If the window
+you are using goes home with the others, the monitor shows that one, and
+it keeps the keyboard. A window that you made fullscreen or maximized in
+the meantime is the one in front in its column.
 
 The identity is the connector and what the monitor says of itself (its
 maker, model, serial number and date): another monitor at the same plug

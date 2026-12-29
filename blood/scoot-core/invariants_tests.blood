@@ -221,6 +221,77 @@ test "a monitor unplugged and put back has all it had, and the focus stays on it
     }) == ""
 }
 
+/// Two windows in one column on output 1, which goes; the one behind, 9, becomes fullscreen on output 13.
+priv fn covered_away() -> Session {
+    let steps: Vec<Vec<u64>> = [
+        [1u64, 1, 1123, 1185, 1550, 1161]
+        [5u64, 2, 1, 1, 1, 1, 0, 0, 1354, 125, 1, 9000000]
+        [5u64, 9, 1, 1, 0, 1, 1000, 0, 0, 0, 1, 5]
+        [26u64, 1]
+        [1u64, 13, 252, 512, 1435, 902]
+        [13u64, 1]
+        [9u64, 9]
+        [41u64, 9, 1]
+    ]
+    let e = new_session()
+    for s in steps { let _ = take_step(mut e, s); assert broken(e.world) is .None }
+    e
+}
+
+test "a column that comes home shows the window that was made fullscreen since" {
+    let e = covered_away()
+    // Another window has the focus, on another workspace or beside it.
+    let _ = take_step(mut e, [5u64, 58, 1, 23, 1, 0, 0, 0, 0, 0, 1, 45])
+    let _ = take_step(mut e, [1u64, 59, 2636, 45, 1303, 308])
+    let _ = take_step(mut e, [14u64, 0, 59])
+    let home = OutputId { n: 59 }
+    assert broken(e.world) is .None && contents(e.world, home) != "" && e.world.fullscreen_on(home) == Option<WindowId>.Some(WindowId { n: 9 })
+}
+
+test "of two windows that cover, only the one in front still does once they share a column again" {
+    let e = covered_away()
+    // 9 has the focus, and a column of its own now; 2 covers in the one it left.
+    let _ = e.world.handle_action(.ConsumeOrExpel(.Right))
+    for id in [2u64, 9] { let _ = e.world.handle_action(.SetFullscreen { id: WindowId { n: id }, fullscreen: true }) }
+    assert e.world.is_fullscreen(WindowId { n: 2 }) && e.world.is_fullscreen(WindowId { n: 9 })
+    let _ = take_step(mut e, [1u64, 59, 2636, 45, 1303, 308])
+    let _ = take_step(mut e, [14u64, 0, 59])
+    assert broken(e.world) is .None && !e.world.is_fullscreen(WindowId { n: 2 }) && e.world.fullscreen_on(OutputId { n: 59 }) == Option<WindowId>.Some(WindowId { n: 9 })
+}
+
+test "whatever is made to cover while monitors come and go, no window covers from behind another" {
+    let homes: u64 = 0
+    assert prove.flaw(verify.check(seed: 14, trials: 300) { mut t =>
+        let e = random_world(mut t, if t.pick(2) == 0 { .Replug } else { .Plain }, 20)
+        while e.world.outputs.len() < 2 {
+            e.next_id += 1
+            let _ = e.world.handle_event(.OutputAdded { id: OutputId { n: 5000 + e.next_id }, area: Rect { x: 0, y: 0, w: 800, h: 600 } })
+        }
+        for turn in 0u64..10 {
+            let (id, area) = e.world.outputs()[t.pick(e.world.outputs.len())]
+            if e.world.outputs.len() < 2 { return true }
+            let .Some(record) = e.world.evict_output(id) else { return false }
+            for _ in 0..1 + t.pick(3) {
+                let ids = e.world.windows()
+                if ids.is_empty() { break }
+                let _ = e.world.handle_action(.FocusWindowId { id: ids[t.pick(ids.len())] })
+                let _ = e.world.handle_action(if t.pick(2) == 0 { .ToggleFullscreen } else { .ToggleMaximize })
+            }
+            let ids = e.world.windows()
+            if !ids.is_empty() { let _ = e.world.handle_action(.FocusWindowId { id: ids[t.pick(ids.len())] }) }
+            let focus = e.world.focused_window()
+            let back = OutputId { n: 80_000 + turn }
+            let _ = e.world.handle_event(.OutputAdded { id: back, area })
+            if e.world.restore_output(back, record) > 0 { homes += 1 }
+            if broken(e.world) is .Some(_) { return false }
+            // The focus stays, or is on the dialog that covers its window again.
+            if focus is .Some(_) && e.world.focused_window() != focus && !(e.world.focused_window() is .Some(id) && e.world.is_floating(id) && (e.world.is_fullscreen(id) || e.world.is_maximized(id))) { return false }
+        }
+        true
+    }) == ""
+    assert homes > 500
+}
+
 /// What each output shows, but for those that show an empty workspace.
 priv fn shown(w: World, id: OutputId) -> str {
     let .Some(o) = output_index(w, id) else { return "" }

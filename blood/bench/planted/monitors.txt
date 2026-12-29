@@ -214,3 +214,31 @@ w.layers[i].insisted = w.layers[i].insisted || wants_always(w.layers[i]) }
 ====
  is .Some(_) {} }
 >>>>
+
+<<<< scoot-core/reconnect.blood  # a window that covers since comes home behind the one that was in front
+if !w.forgets && covering_in(
+====
+if false && covering_in(
+>>>>
+
+<<<< scoot-core/reconnect.blood  # a window behind the focused one of its column still covers once it is home
+        if !w.forgets { for c in ws.columns { uncover_behind(mut w.windows, c) } }
+====
+>>>>
+
+<<<< scoot-core/reconnect.blood  # a window with the focus loses it on the way home to one that floated above it before
+ && (came is .None || w.forgets))
+====
+)
+>>>>
+
+<<<< scoot-core/reconnect.blood  # the workspace the user is on now is hidden once it is home
+if came && !w.forgets && focused is
+====
+if false && focused is
+>>>>
+
+<<<< scoot-core/reconnect.blood  # a floating window with the focus loses it on the way home to the one that was on top
+    if !w.forgets && came is .Some(id) && index_of(ws.floating, id) is .Some(i) { focus_floating(mut ws, i) }
+====
+>>>>

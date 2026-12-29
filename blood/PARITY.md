@@ -98,6 +98,9 @@ took them in last, so the first to go comes back empty. Of 2000 random worlds in
 back in any order, 420 lost some, 2296 of 9235 windows in all; now none does. A second screen at the plug of one whose windows it had
 taken in gets that one's, and its own wait for it. `output_restored` says so: `adopter` and `adopted_start` are who has the windows
 now and where; Rust's are those of the removal, whatever happened since.
+A window with the focus keeps it and is shown when its monitor is back, also one that got the focus or was made fullscreen
+meanwhile; in Rust the monitor shows the workspace and the windows that were in front when it went. A window that was made fullscreen
+or maximized meanwhile is the one shown in its column.
 
 ## Told otherwise, on purpose
 
