@@ -579,7 +579,12 @@ What every direction shows (`src/greet.ts`, pinned by `tests/greet.test.ts`):
   anything but `yes` or `challenge`) is drawn disabled. When logind refuses
   one, the row says so under itself (13 px, right-aligned, at most 400 px, room for the longest on one line):
   "Can't shut down right now. Another session is blocking it."
-  (`lab.setGreeter({ refused: "poweroff" })`). Native: scootui's
+  (`lab.setGreeter({ refused: "poweroff" })`). Where the wallpaper hides that
+  line it stands on a plate of `background` (8 px and 4 px past the words,
+  radius 12), as strong as the words need. By the same rule the buttons, the
+  chip and its list are more solid than usual where a look with little
+  contrast needs it, in `background` where its `surface` is not enough; one
+  that is off then keeps its fill and only its sign is pale. Native: scootui's
   `PowerActions` and `PowerPainter`, placed and called by scootgreet's
   `screen/power/`. Natively nothing in the corner covers the clock, the
   card or the lines it can say under its field, and the card's text keeps
@@ -634,7 +639,15 @@ ones, held to 36 % across and falling to 72 %; the text side raised in
 13/255 steps until every ink of the column reaches its contrast over the
 pixels under it, up to 204/255, then high contrast's 217/255), plus a faint
 accent bloom behind the clock (51/255 dark, 28/255 light, 1.3 times its
-width). The kicker draws in full foreground, and the time in the font's
+width). Where that still does not read, the scrim first holds to where the
+text ends (a small screen, where the field runs past 36 %). A look that
+needs more has no contrast to spare: the bloom goes, the colon and the hint
+take full `foreground`, and the scrim's steps start again, now up to 255/255,
+where the text stands on the plain `background`. No shipped look comes there.
+All five rows a message may take count, said or not, so the scrim stays as
+it is when one comes. A hint is at 86 %, and in full `foreground` where that
+does not read 4.5:1 (both shipped looks over some mid-grey pictures, linen
+over the most). The kicker draws in full foreground, and the time in the font's
 display optical size where it has one (Inter's opsz axis). The field
 moves as the kit's does on the look's curve (spring with its
 `motion-bounce`, else ease-out): it lifts as it activates, turns its

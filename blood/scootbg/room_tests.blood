@@ -78,15 +78,31 @@ test "a little more room is asked for than is told, for pieces are rounded up" {
     }
 }
 
+/// What Linux gives out to whoever asks, and does not have: nearly all the memory and swap there is, for
+/// of that some is always in use. Others may give back what they have meanwhile, so what is free now
+/// is no measure. None where it is as much as that.
+priv fn promised(said: [u8]) -> Option<u64> {
+    let all: u64 = 0
+    for line in std.text.from_utf8_lossy(said).split("\n") {
+        for name in ["MemTotal:", "SwapTotal:"] { if line.starts_with(name) { all += (std.num.parse_i64(std.text.trim(line[name.len()..]).split(" ")[0]) ?? 0).to_u64() * 1024 } }
+    }
+    // Linux says no by itself to more than all, and is asked for a little more than is told.
+    let most = all.saturating_sub(2 * AROUND)
+    if most > (free_of(said) ?? most) + LITTLE { .Some(most) } else { .None }
+}
+
+test "with swap there may be more free than the machine has memory, and still less than there is" {
+    let said = b"MemTotal: 16000000 kB\nMemAvailable: 14500000 kB\nSwapTotal: 4000000 kB\nSwapFree: 3900000 kB\n"
+    assert promised(said) == .Some(20_000_000 * 1024 - (4 << 20)) && is_short(said, promised(said) ?? 0)
+    // Nor is it guessed where next to nothing is in use, or nothing is said.
+    assert promised(b"MemTotal: 16000000 kB\nMemAvailable: 15940000 kB\n") is .None && promised([]) is .None
+}
+
 @target(os: "linux")
 test "room that Linux promises and does not have is refused" {
     provide { std.os.Libc, scootkit.sys.Sys } {
         let said = memory()
-        let free: u64 = 0
-        for name in ["MemAvailable:", "SwapFree:"] { free += std.num.parse_i64(std.text.trim(std.text.from_utf8_lossy(said).split(name)[1].split("kB")[0]))?.to_u64() * 1024 }
-        let all = std.num.parse_i64(std.text.trim(std.text.from_utf8_lossy(said).split("MemTotal:")[1].split("kB")[0]))?.to_u64() * 1024
-        // Halfway to all there is: that much Linux gives out to whoever asks.
-        let more = free + (all - std.num.min(free, all)) / 2 + (1 << 20)
+        let .Some(more) = promised(said) else { std.r#test.fail_msg("nothing is between what is free and all there is: ${std.text.from_utf8_lossy(said)}"); return }
         assert (try { find_room(more, "")?; "" } catch { Undrawn { why } => why.says() }) == "out of memory: cannot allocate ${more} bytes"
         find_room(LITTLE + 1, "")?
     }
@@ -123,10 +139,10 @@ test "a picture needs room for the rows that are wanted at once, and for what it
     let picture = image.Image { w: 30, h: 2000, pixels: Vec.zeroed_u8(30 * 2000 * 4) }
     let png = image.png_encode(picture)?
     let (of_png, row, all) = (label_of(png)?, 30u64 * 4, 30u64 * 2000 * 4)
-    // A row and eight more, 128 more than some or a quarter more than many, and never more than there are, with those that come at
-    // once and the one above.
-    let made = rows.Png.room(png, 30, 2000)
-    for (most, room) in [(1u32, row * 18), (100, row * 237), (1200, row * 1509), (1900, all + row * 9)] { assert room_for(png, of_png, most) == room + made }
+    // A row and eight more, 128 more than some or a quarter more than many, with those that come at once, and never more than
+    // there are; and the one above.
+    let made = rows.Png.room(png, 30, 2000, 4)
+    for (most, room) in [(1u32, row * 18), (100, row * 237), (1200, row * 1509), (1900, all + row)] { assert room_for(png, of_png, most) == room + made }
     let jpeg = image.jpeg.encode(picture, 80)?
     assert room_for(jpeg, label_of(jpeg)?, 1) == row * (1 + 8 + 64 + 1) + 30 * 512
     let of_other = row * (1 + 8 + 1 + 1) + 30 * 16
@@ -134,5 +150,88 @@ test "a picture needs room for the rows that are wanted at once, and for what it
     assert room_for([], Label { format: .Webp, ..of_png }, 1) == of_other
     // Every second row of an interlaced one.
     png[28] = 1
-    assert room_for(png, of_png, 1) == row * 18 + made + all / 2 + 30 * 8
+    assert room_for(png, of_png, 1) == row * 18 + made + all / 2 + row + 64
+}
+
+/// Holds this program to `bytes`, and tells what held it before.
+priv fn held_to(bytes: u64) -> [u8; 16] needs { scootkit.sys.Sys } fails { std.os.Errno } {
+    let had = [0u8; 16]
+    let _ = scootkit.sys.Sys.getrlimit(9, mut had)?
+    let less = had
+    for i in 0..8u64 { less[i] = (bytes >> i * 8 & 255).to_u8() }
+    let _ = scootkit.sys.Sys.setrlimit(9, less)?
+    had
+}
+
+/// Holds this program to `more` bytes than it has.
+priv fn held_near(more: u64) -> [u8; 16] needs { std.sys.Host, scootkit.sys.Sys } fails { std.os.Errno, std.sys.IoError } {
+    let pages = std.num.parse_i64(std.text.from_utf8_lossy(std.sys.Fs.read("/proc/self/statm")?).split(" ")[0]) ?? 0
+    held_to(pages.to_u64() * scootkit.sys.page_size() + more)?
+}
+
+/// A lossless WebP of nothing whose every four by four pixels say how they were guessed, what their
+/// colors were changed by, and which codes they have.
+priv fn squares_of(w: u32, h: u32) -> Vec<u8> {
+    let bits: Vec<u32> = []
+    let put: Vec<(u32, u32)> = [(0x2f, 8), (w - 1, 14), (h - 1, 14), (0, 4)]
+    // Five codes of one symbol each, which is nothing.
+    let codes: Vec<(u32, u32)> = [(1, 4), (1, 4), (1, 4), (1, 4), (1, 4)]
+    for kind in 0..2u32 {
+        put.append_copy([(1, 1), (kind, 2), (0, 4)])
+        put.append_copy(codes)
+    }
+    put.append_copy([(0, 2), (1, 1), (0, 4)])
+    put.append_copy(codes)
+    put.append_copy(codes)
+    for (x, n) in put { for i in 0..n { bits.push(x >> i & 1) } }
+    let data = std.Vec.zeroed_u8(bits.len() / 8 + 9)
+    for i in 0..bits.len() { data[i / 8] = data[i / 8] | (bits[i] << (i & 7).to_u32()).to_u8() }
+    riff(chunk(b"VP8L", data))
+}
+
+@target(os: "linux")
+test "how much a WebP takes is found out only where there is room for that" {
+    let file = squares_of(8192, 8192)
+    let label = label_of(file)?
+    let least = webp.room_for(file, true)
+    assert least > 60 << 20 && least <= webp.room_for(file, false)
+    provide { std.os.Libc, scootkit.sys.Sys } {
+        let had = held_to(4096)?
+        let asked: u64 = try { find_rows(file, label, 1, 0)?; 0 } catch { Undrawn { why: .NoRoom { bytes, .. } } => bytes, Undrawn { .. } => 1 }
+        let _ = scootkit.sys.Sys.setrlimit(9, had)?
+        assert asked == least
+        find_rows(file, label, 1, 0)?
+    }
+}
+
+@target(os: "linux")
+test "what a picture's head and its scaling take is asked for before they are read and made" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        // So wide that what it is scaled with takes some megabytes.
+        let (from, to, style) = (Size { w: 9, h: 7 }, Size { w: 60_000, h: 100 }, Style { mode: .Stretch, filter: .Lanczos3, fill: BLACK })
+        std.sys.Fs.write("${dir}/a.png", image.png_encode(image.Image { w: 9, h: 7, pixels: even(BLACK, from) })?)?
+        // Two megabytes are asked for beside anything: there is less than that, or less than for all.
+        for (free, first) in [(1u64 << 20, HEAD), (7 << 19, Drawing.room(from, Lie {}, style, to))] {
+            let had = held_near(free)?
+            let asked: u64 = try { let _ = draw_one("${dir}/a.png", style, to, false)?; 0 } catch { Undrawn { why: .NoRoom { bytes, .. } } => bytes, Undrawn { .. } => 1 }
+            let _ = scootkit.sys.Sys.setrlimit(9, had)?
+            assert asked == first
+        }
+        let had = held_to(4096)?
+        let said = try { let _ = read_through(squares_of(9, 7), .None)?; "" } catch { Undrawn { why } => why.says() }
+        let _ = scootkit.sys.Sys.setrlimit(9, had)?
+        assert said == "out of memory: cannot allocate ${HEAD} bytes to read it"
+    }? }
+}
+
+@target(os: "linux")
+test "the copies of a picture are given up in words where there is no room to make them" {
+    let size = Size { w: 1, h: 65_500 }
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let (frost, lock) = (frost_means(size), lock_means(size))
+        let had = held_near(1 << 20)?
+        let said = try { let _ = both_copies(move frost, move lock, size)?; "" } catch { Undrawn { why } => why.says() }
+        let _ = scootkit.sys.Sys.setrlimit(9, had)?
+        assert said == "out of memory: cannot allocate ${copies_room(size)} bytes for its copies"
+    }
 }

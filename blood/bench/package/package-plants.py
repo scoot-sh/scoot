@@ -28,7 +28,7 @@ PLANTS = [
     # The CI job and what starts it.
     ("a blood change runs nothing", CI, "bloodtest.rules)\n                  blood=true ;;",
      "bloodtest.rules) ;;", FILTERS),
-    ("the compiler's pin does not run blood", CI, "nix/blood.nix | nix/blood-apps.nix |", "nix/blood-apps.nix |", FILTER_TESTS),
+    ("the compiler's pin does not run blood", CI, "nix/blood.nix | nix/blood-itself.c |", "nix/blood-itself.c |", FILTER_TESTS),
     ("blood's documents run the job", CI, "                *.md | docs/* | dev/*) ;;\n", "", FILTER_TESTS),
     ("a blood change runs the lab's jobs too", CI, "bloodtest.rules)\n                  blood=true",
      "bloodtest.rules)\n                  docs_site=true\n                  blood=true", FILTER_TESTS),

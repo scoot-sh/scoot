@@ -183,6 +183,11 @@ export BLOOD_JOBS=${BLOOD_JOBS:-$(((cores + share - 1) / share))}
 export BLOOD_TEST_TIMEOUT_MS=${BLOOD_TEST_TIMEOUT_MS:-120000}
 names=()
 options=$#
+# Blood refuses an object that it compiled when another blood puts its own under that name
+# before it is done ("host object missing or unreadable after compile"; blood/TESTS.md).
+# So groups that run side by side share none: each keeps its own with its store. What was
+# downloaded is only read.
+export BLOOD_PKG_CACHE=${BLOOD_PKG_CACHE:-${BLOOD_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/blood}/v1/pkgs}
 # A group takes up to 1.2 GB when it starts from nothing.
 most=$("$trim" --at-once)
 run() {
@@ -193,7 +198,7 @@ run() {
     case $name in scoot-1 | scoot-2 | kept) [ "$half" != 2 ] || return 0 ;; *) [ "$half" != 1 ] || return 0 ;; esac
     names+=("$name")
     while [ "$(jobs -rp | wc -l)" -ge "$most" ]; do sleep 0.1; done
-    { t=$SECONDS; r=0; TMPDIR=$tmp BLOOD_DB=$stores/$name blood test "$@" >"$out/$name" 2>&1 || r=$?; echo $((SECONDS - t)) >"$out/$name.s"; exit $r; } &
+    { t=$SECONDS; r=0; TMPDIR=$tmp BLOOD_DB=$stores/$name BLOOD_CACHE_DIR=$stores/$name/cache blood test "$@" >"$out/$name" 2>&1 || r=$?; echo $((SECONDS - t)) >"$out/$name.s"; exit $r; } &
     pids+=($!)
 }
 run scoot-1 ${first[@]+"${first[@]}"} "$@"

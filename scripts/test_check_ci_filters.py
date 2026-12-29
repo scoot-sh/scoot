@@ -169,6 +169,7 @@ CASES = {
     "scripts/pre-push": set(),
     "scripts/scootbar-bench/bench.py": set(),
     ".github/workflows/blood-nightly.yml": set(),
+    ".github/workflows/blood-speed.yml": set(),
     ".claude/settings.json": set(),
     ".claude/agents/scoot-reviewer.md": set(),
 }
@@ -185,6 +186,7 @@ NOT_RUN = {
     "blood/licenses/LICENSE": EVERYTHING - {"blood", "blood_ship"},
     "nix/blood-apps.nix": EVERYTHING - {"nix_flake", "lab", "blood", "blood_ship"},
     "nix/blood.nix": EVERYTHING - {"nix_flake", "lab", "blood", "blood_ship"},
+    "nix/blood-itself.c": EVERYTHING - {"nix_flake", "lab", "blood", "blood_ship"},
     "nix/blood-vm-test.nix": EVERYTHING - {"nix_flake", "blood_ship"},
     # the greeter's VM test: only the scootgreet-vm attribute calls it
     # (GreeterVmTest), and nix-check formats it; no other job, VM or page
@@ -1199,7 +1201,7 @@ class BloodJobsTest(unittest.TestCase):
         self.assertIn('scripts/blood-fresh scripts/blood-test --half "$HALF"', body)
 
     def test_what_the_packages_are_made_of_opens_their_gate(self):
-        files = ["nix/blood.nix", "nix/blood-apps.nix", "nix/blood-distro.nix", "nix/blood-portable-cc.nix",
+        files = ["nix/blood.nix", "nix/blood-itself.c", "nix/blood-apps.nix", "nix/blood-distro.nix", "nix/blood-portable-cc.nix",
                  "nix/blood-rust-packages.nix", "nix/blood-upgrade-check.nix", "nix/blood-vm-test.nix", "nix/modules/blood.nix", "flake.nix", "blood/link.sh", "blood/label.sh",
                  *(str(p.relative_to(ROOT)) for pattern in ("order/*", "bench/package/package.sh", "bench/package/order*", "bench/package/distro*", "bench/package/processor.sh")
                    for p in (ROOT / "blood").glob(pattern))]

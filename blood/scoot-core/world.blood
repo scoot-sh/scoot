@@ -13,6 +13,9 @@ pub struct World {
     priv last_open: Option<(WindowId, i32)> = .None
     priv scratch: Scratch = Scratch {}
     priv next_origin: u64 = 0
+    /// As the Rust crate: an output whose adopter was unplugged too gets nothing back. Only
+    /// for the comparison with it.
+    priv forgets: bool = false
     priv revision: u64 = 0
 }
 
@@ -67,17 +70,14 @@ pub fn World.workspaces(w: World, id: OutputId) -> Option<Workspaces> {
     .Some(Workspaces { count: w.outputs[o].workspaces.len(), active: w.outputs[o].active })
 }
 
-/// Per workspace, which removed output it came from.
-pub fn World.workspace_origins(w: World, id: OutputId) -> Option<Vec<Option<u64>>> {
-    let .Some(o) = output_index(w, id) else { return .None }
-    .Some(w.outputs[o].workspaces.map { ws => ws.origin })
-}
-
-/// The same for one workspace; `.None` too when there is no such one.
+/// Which removed output a workspace came from; `.None` too when there is no such one.
 pub fn World.workspace_origin(w: World, id: OutputId, index: u64) -> Option<u64> {
     let .Some(o) = output_index(w, id) else { return .None }
     if index < w.outputs[o].workspaces.len() { w.outputs[o].workspaces[index].origin } else { .None }
 }
+
+/// Whether a workspace came by way of that output, or is called after it.
+pub fn World.has_origin(w: World, origin: u64) -> bool { w.outputs.any { o => o.workspaces.any { ws => ws.origin == Option<u64>.Some(origin) || carries(ws, origin) } } }
 
 /// Its output, its workspace there, and that one's origin.
 pub fn World.window_workspace(w: World, id: WindowId) -> Option<(OutputId, u64, Option<u64>)> {

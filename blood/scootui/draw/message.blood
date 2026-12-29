@@ -52,7 +52,7 @@ const LONGEST: u64 = 86_400_000
 /// More than a message's bound lets through.
 const ROOM: u64 = 4096
 /// A hint is a little paler than what matters.
-const HINT: u32 = 219
+pub const HINT: u32 = 219
 
 pub fn Message.new(shape: scootui.draw.shape.Shape) -> Message {
     Message { shown: Slot.new(), leaving: Slot.new(), given: Vec.with_capacity_u8(ROOM), next: Vec.with_capacity_u8(ROOM), width: shape.width, line: shape.px(20), em: shape.px(14).to_f32(), moved: false }
@@ -203,18 +203,19 @@ pub fn Message.share(m: Message, now: u64) -> scootui.draw.shape.Share {
 priv fn Slot.count(s: Slot) -> i64 { std.num.max(s.ends.len().to_i64(), 1) }
 
 /// Paints both. `first` and `last` are the rows over and under the caps-lock
-/// line; one on its way out keeps clear of the new one.
-pub fn Message.paint(m: Message, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, x: i64, first: i64, last: i64, now: u64) needs { std.os.Libc } {
+/// line; one on its way out keeps clear of the new one. With `full` a hint is as strong
+/// as the rest: paler it could not be read.
+pub fn Message.paint(m: Message, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, full: bool, x: i64, first: i64, last: i64, now: u64) needs { std.os.Libc } {
     let under = last
     if m.shown.voice is .Some(v) && v.first() { under = std.num.max(last - m.line * m.shown.count(), first) }
-    if m.leaving.moving(now) { m.paint_slot(m.leaving, mut on, mut text, look, m.leaving.from * (1.0 - m.leaving.eased(now)), x, first, under) }
-    m.paint_slot(m.shown, mut on, mut text, look, m.shown.from + (1.0 - m.shown.from) * m.shown.eased(now), x, first, last)
+    if m.leaving.moving(now) { m.paint_slot(m.leaving, mut on, mut text, look, full, m.leaving.from * (1.0 - m.leaving.eased(now)), x, first, under) }
+    m.paint_slot(m.shown, mut on, mut text, look, full, m.shown.from + (1.0 - m.shown.from) * m.shown.eased(now), x, first, last)
 }
 
-priv fn Message.paint_slot(m: Message, s: Slot, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, level: f32, x: i64, first: i64, last: i64) needs { std.os.Libc } {
+priv fn Message.paint_slot(m: Message, s: Slot, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, full: bool, level: f32, x: i64, first: i64, last: i64) needs { std.os.Libc } {
     let .Some(voice) = s.voice else { return }
     let alpha = scootui.draw.layer.level(level)
-    if voice == .Said(.Hint) && !look.high_contrast { alpha = scootui.draw.layer.of(alpha, HINT) }
+    if voice == .Said(.Hint) && !look.high_contrast && !full { alpha = scootui.draw.layer.of(alpha, HINT) }
     let run = scootui.draw.text.Run { em: m.em, weight: voice.weight() }
     let line = scootui.draw.geom.Rect { x, y: if voice.first() { first } else { last }, w: m.width, h: m.line }
     let from: u64 = 0

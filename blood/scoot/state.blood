@@ -31,9 +31,10 @@ pub struct Buffer {
 @derive(Copy, Eq, Show)
 pub enum Role { Bare, Toplevel, Popup, Subsurface, Layer, Cursor, Icon, Composer, Lock, Guest }
 
-/// The part of a buffer a viewport shows, in 256ths of a surface pixel.
+/// The part of a buffer a viewport shows, in 256ths of a surface pixel, and which of
+/// the surface's viewports asked for it (`Surface.viewports`).
 @derive(Copy, Eq)
-pub struct Crop { pub x: i64, pub y: i64, pub w: i64, pub h: i64 }
+pub struct Crop { pub x: i64, pub y: i64, pub w: i64, pub h: i64, pub by: u32 }
 
 @derive(Copy, Eq)
 pub struct Extent { pub w: i64 = 0, pub h: i64 = 0 }
@@ -108,6 +109,8 @@ pub struct Surface {
     pub notches: [i32; 2] = [0; 2]
     // Objects made for it; 0 when there is none.
     pub viewport: u32 = 0
+    /// How many viewports it has had.
+    pub viewports: u32 = 0
     pub fraction: u32 = 0
     pub veil: u32 = 0
     pub content: u32 = 0

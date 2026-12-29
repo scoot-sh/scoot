@@ -429,7 +429,8 @@ you typed, closing any open question. While the field takes no typing
 passwords), the key still goes back to the field, and what you typed is
 dropped. If logind refuses,
 the screen says why under the buttons, for example "Can't shut down right
-now. Another session is blocking it."
+now. Another session is blocking it." Over a wallpaper that would hide the
+words, they stand on a plate of the look's background color.
 
 The buttons keep working while a login waits, for example on a
 fingerprint reader.

@@ -1,0 +1,115 @@
+What stands behind three statements of blood/SPEED.md that no table has. All of it was measured on our own machine (vm2, 28 and
+29 December 2026), Rust and Blood of f7fb258ca, Blood with the lists of functions that 0.10.0 has.
+
+== 1. Until a new look is drawn: compositor/look-shown.py 60 rust=... blood=..., headless, one minute load of the Mac 8.1 before and 7.8 after
+
+until the answer
+  rust         212.2 us, tenth     167.9, nine tenths     427.5
+  blood        194.2 us, tenth     169.9, nine tenths     507.8; less than rust in 35 of 60
+until the picture is there
+  rust        9394.9 us, tenth    2956.4, nine tenths   17852.8
+  blood        508.8 us, tenth     448.2, nine tenths    1291.0; less than rust in 60 of 60
+processor time for all of it
+  rust         449.0 us, tenth     374.8, nine tenths     905.1
+  blood        384.5 us, tenth     343.7, nine tenths     903.4; less than rust in 41 of 60
+
+Every round, in us:
+{"until the answer": {"rust": [217.541, 167.916, 231.708, 176.292, 175.125, 181.75, 165.417, 172.25, 163.542, 170.541, 160.875, 184.792, 195.625, 171.083, 168.792, 218.25, 209.25, 170.5, 157.5, 227.083, 199.583, 177.0, 180.541, 215.125, 410.0, 227.166, 478.458, 318.75, 349.583, 281.875, 1010.917, 214.542, 217.583, 209.875, 277.958, 193.542, 183.5, 161.667, 168.083, 257.833, 419.125, 288.75, 542.917, 174.542, 350.5, 445.333, 775.208, 307.291, 175.625, 236.0, 167.167, 325.75, 220.0, 171.167, 170.417, 201.5, 224.375, 427.5, 344.75, 216.208], "blood": [180.666, 190.458, 176.917, 174.625, 347.208, 176.75, 164.375, 170.083, 173.959, 146.167, 1078.583, 163.083, 174.291, 190.625, 155.292, 160.75, 194.291, 209.541, 231.5, 302.666, 176.75, 171.792, 163.542, 254.292, 507.792, 622.208, 391.0, 194.292, 280.917, 2319.25, 392.916, 199.792, 188.834, 217.5, 185.667, 188.875, 1153.0, 172.875, 187.334, 182.417, 433.584, 259.667, 401.583, 219.667, 361.583, 648.792, 356.208, 261.583, 190.125, 191.875, 193.166, 194.125, 177.875, 180.667, 169.917, 313.584, 331.917, 243.916, 220.041, 206.292]}, "until the picture is there": {"rust": [9559.166, 6837.541, 3382.5, 1810.417, 4319.5, 6878.75, 3071.542, 9424.708, 18009.542, 13492.375, 4298.792, 14499.167, 11420.875, 2956.416, 1791.0, 10789.083, 18327.75, 11859.291, 9365.125, 8979.375, 1893.916, 1432.292, 11740.541, 15904.208, 7634.083, 12450.0, 19739.0, 14900.459, 18622.917, 16244.084, 9956.542, 4578.0, 7704.208, 3211.042, 13628.333, 4554.042, 15397.875, 4498.75, 9344.708, 8402.125, 14789.667, 2495.125, 6757.292, 17291.875, 8807.375, 17769.25, 12095.708, 17653.25, 12067.458, 8327.416, 16414.333, 3368.125, 5684.458, 1752.917, 8152.375, 8536.833, 18316.541, 17852.75, 17510.5, 13420.958], "blood": [537.666, 543.292, 464.584, 453.792, 723.791, 470.708, 427.291, 441.958, 467.875, 413.792, 1434.291, 448.917, 463.625, 452.959, 431.125, 437.625, 566.583, 489.541, 531.875, 645.666, 470.459, 451.417, 447.625, 564.292, 1286.083, 1560.333, 1063.292, 521.333, 740.125, 3180.875, 1140.166, 508.958, 454.375, 493.625, 506.333, 469.166, 1504.625, 470.208, 470.5, 466.459, 1291.0, 699.417, 1161.791, 542.0, 902.583, 1512.542, 674.208, 553.5, 449.708, 476.75, 492.416, 508.583, 471.291, 463.5, 448.167, 940.084, 862.292, 635.041, 544.125, 516.917]}, "processor time for all of it": {"rust": [430.001, 446.584, 505.792, 369.0, 429.666, 393.041, 368.667, 418.127, 414.583, 421.792, 372.916, 481.292, 392.376, 379.792, 380.584, 475.999, 416.707, 399.334, 396.667, 413.75, 457.001, 394.874, 354.959, 467.708, 905.126, 523.625, 868.877, 717.334, 1035.916, 745.499, 599.082, 451.501, 484.042, 403.25, 425.709, 407.041, 461.709, 370.583, 358.292, 537.418, 574.126, 475.25, 901.041, 457.917, 977.626, 1019.624, 1371.125, 496.417, 431.0, 487.958, 437.625, 569.959, 423.165, 374.833, 396.042, 418.874, 522.416, 1051.874, 778.834, 506.084], "blood": [436.708, 409.917, 360.584, 342.209, 611.541, 359.876, 339.75, 337.001, 341.625, 336.042, 505.499, 335.958, 362.374, 354.792, 343.667, 351.791, 435.584, 376.458, 379.666, 437.499, 372.417, 375.333, 357.708, 449.834, 1053.375, 1172.124, 901.666, 411.166, 584.042, 995.041, 873.666, 391.25, 368.334, 368.874, 375.708, 366.625, 448.5, 381.417, 368.251, 366.958, 1064.209, 546.833, 903.417, 399.126, 694.791, 1116.959, 529.625, 394.874, 360.375, 355.834, 377.792, 397.583, 384.583, 358.0, 351.916, 680.709, 646.333, 519.916, 384.459, 404.916]}}
+
+The run before it, with the first form of that script, which did not ask for processor time and kept no rounds; the load was 14.3 before and 21.1 after:
+
+until the answer
+  rust         661.6 us, tenth     398.9, nine tenths    1296.5
+  blood        656.0 us, tenth     497.3, nine tenths    1988.7; sooner than rust in 28 of 60
+until the picture is there
+  rust       12432.7 us, tenth    5589.7, nine tenths   18778.4
+  blood       1408.0 us, tenth    1016.5, nine tenths    2521.0; sooner than rust in 59 of 60
+
+== 2. The memory of an interlaced PNG of 12000x9000: wallpaper/bg-kinds.py --rounds 12, SIZE=12000x9000 SCREEN=1920x1080, by the form that then printed
+what ROWS keeps now. "own" is RssAnon, "files" RssFile, "shared" RssShmem, seen every ms; the first two lines are the round that brings the files into memory, and count for nothing. In turns:
+
+blood 578 ms, most 336.2 MB; seen at most 335.7: own 165.2, files 170.5, shared 0.0
+rust 1334 ms, most 312.6 MB; seen at most 312.6: own 309.3, files 3.3, shared 0.0
+rust 1165 ms, most 321.4 MB; seen at most 321.5: own 310.0, files 3.6, shared 7.9
+blood 675 ms, most 336.2 MB; seen at most 336.2: own 165.0, files 171.1, shared 0.0
+blood 732 ms, most 335.1 MB; seen at most 335.1: own 164.1, files 171.0, shared 0.0
+rust 1176 ms, most 321.5 MB; seen at most 321.6: own 310.1, files 3.6, shared 7.9
+rust 1071 ms, most 321.4 MB; seen at most 321.7: own 310.2, files 3.6, shared 7.9
+blood 525 ms, most 336.3 MB; seen at most 336.3: own 165.1, files 171.2, shared 0.0
+blood 573 ms, most 336.6 MB; seen at most 336.0: own 165.4, files 170.6, shared 0.0
+rust 1274 ms, most 321.5 MB; seen at most 321.6: own 310.1, files 3.6, shared 7.9
+rust 1210 ms, most 321.6 MB; seen at most 321.8: own 310.3, files 3.6, shared 7.9
+blood 535 ms, most 335.5 MB; seen at most 334.9: own 164.4, files 170.6, shared 0.0
+blood 544 ms, most 336.1 MB; seen at most 336.0: own 165.0, files 171.0, shared 0.0
+rust 1252 ms, most 321.6 MB; seen at most 321.7: own 310.1, files 3.6, shared 7.9
+rust 1197 ms, most 321.7 MB; seen at most 321.7: own 310.2, files 3.6, shared 7.9
+blood 548 ms, most 336.6 MB; seen at most 336.5: own 165.4, files 171.1, shared 0.0
+blood 581 ms, most 336.6 MB; seen at most 335.9: own 165.4, files 170.4, shared 0.0
+rust 1053 ms, most 321.6 MB; seen at most 321.7: own 310.2, files 3.6, shared 7.9
+rust 1034 ms, most 321.8 MB; seen at most 321.8: own 310.2, files 3.6, shared 7.9
+blood 621 ms, most 336.1 MB; seen at most 336.0: own 164.9, files 171.1, shared 0.0
+blood 643 ms, most 336.5 MB; seen at most 335.8: own 165.3, files 170.4, shared 0.0
+rust 1154 ms, most 321.8 MB; seen at most 321.9: own 310.4, files 3.6, shared 7.9
+rust 1158 ms, most 322.0 MB; seen at most 322.0: own 310.5, files 3.6, shared 7.9
+blood 918 ms, most 335.4 MB; seen at most 335.3: own 164.3, files 171.0, shared 0.0
+blood 755 ms, most 335.0 MB; seen at most 335.0: own 163.8, files 171.1, shared 0.0
+rust 1574 ms, most 322.0 MB; seen at most 322.0: own 310.5, files 3.6, shared 7.9
+png-rgb-8-5-l:noisy 176.86MB time 1175.6 620.7 won 12/12 cpu 1185 631 mem 322 336 exit 0 0 differs 0 
+blood 362 ms, most 169.2 MB; seen at most 169.2: own 163.5, files 5.6, shared 0.0
+rust 993 ms, most 322.0 MB; seen at most 322.0: own 310.5, files 3.6, shared 7.9
+rust 980 ms, most 321.9 MB; seen at most 322.0: own 310.5, files 3.6, shared 7.9
+blood 312 ms, most 169.1 MB; seen at most 169.1: own 163.5, files 5.6, shared 0.0
+blood 320 ms, most 169.8 MB; seen at most 169.8: own 164.1, files 5.6, shared 0.0
+rust 1198 ms, most 321.9 MB; seen at most 322.0: own 310.5, files 3.6, shared 7.9
+rust 1924 ms, most 321.9 MB; seen at most 322.0: own 310.5, files 3.6, shared 7.9
+blood 1152 ms, most 170.8 MB; seen at most 170.8: own 165.2, files 5.6, shared 0.0
+blood 1207 ms, most 171.1 MB; seen at most 171.1: own 165.4, files 5.6, shared 0.0
+rust 2014 ms, most 321.8 MB; seen at most 322.0: own 310.5, files 3.6, shared 7.9
+rust 1180 ms, most 321.9 MB; seen at most 322.0: own 310.5, files 3.6, shared 7.9
+blood 429 ms, most 170.7 MB; seen at most 170.7: own 165.1, files 5.6, shared 0.0
+blood 455 ms, most 169.8 MB; seen at most 169.8: own 164.2, files 5.6, shared 0.0
+rust 1323 ms, most 321.9 MB; seen at most 322.3: own 310.8, files 3.6, shared 7.9
+rust 1127 ms, most 322.0 MB; seen at most 322.0: own 310.5, files 3.6, shared 7.9
+blood 318 ms, most 170.8 MB; seen at most 170.8: own 165.1, files 5.6, shared 0.0
+blood 347 ms, most 170.5 MB; seen at most 170.5: own 164.9, files 5.6, shared 0.0
+rust 1242 ms, most 322.0 MB; seen at most 322.0: own 310.5, files 3.6, shared 7.9
+rust 1249 ms, most 322.0 MB; seen at most 322.0: own 310.5, files 3.6, shared 7.9
+blood 446 ms, most 170.9 MB; seen at most 170.9: own 165.3, files 5.6, shared 0.0
+blood 422 ms, most 169.3 MB; seen at most 169.3: own 163.6, files 5.6, shared 0.0
+rust 1277 ms, most 322.0 MB; seen at most 322.2: own 310.6, files 3.6, shared 7.9
+rust 1302 ms, most 321.9 MB; seen at most 322.0: own 310.5, files 3.6, shared 7.9
+blood 455 ms, most 170.0 MB; seen at most 170.0: own 164.3, files 5.6, shared 0.0
+blood 414 ms, most 170.9 MB; seen at most 170.9: own 165.3, files 5.6, shared 0.0
+rust 1305 ms, most 322.0 MB; seen at most 322.0: own 310.5, files 3.6, shared 7.9
+
+== 3. What Blood asks the kernel for a reload with another look: strace -f -r, D is the folder of the trial. The settings, the look and its name are opened
+twice each, first by openat2 only to know which disk they are on: six calls, three openat2 and three close, that one opening each would save.
+
+== blood 27
+0.402803 read(100, "{\"type\":\"reload\"}\n", 4096) = 18
+0.000112 ppoll([{fd=64, events=POLLPRI}], 1, {tv_sec=0, tv_nsec=0}, NULL, 0) = 0 (Timeout)
+0.000086 openat2(AT_FDCWD, "/tmp/D/c/scoot/config.toml", {flags=O_RDONLY|O_CLOEXEC|O_PATH, resolve=RESOLVE_NO_XDEV}, 24) = 101
+0.000092 close(101)        = 0
+0.000091 openat2(AT_FDCWD, "/tmp/D/scoot-look-wayland-1/look/render.json", {flags=O_RDONLY|O_CLOEXEC|O_PATH, resolve=RESOLVE_NO_XDEV}, 2
+0.000109 close(101)        = 0
+0.000098 openat2(AT_FDCWD, "/tmp/D/scoot-look-wayland-1/look/scoot.toml", {flags=O_RDONLY|O_CLOEXEC|O_PATH, resolve=RESOLVE_NO_XDEV}, 24
+0.000084 close(101)        = 0
+0.000073 newfstatat(AT_FDCWD, "/tmp/D/scoot-look-wayland-1/look", {st_mode=S_IFLNK|0777, st_size=37, ...}, AT_SYMLINK_NOFOLLOW) = 0
+0.000079 openat(AT_FDCWD, "/tmp/D/scoot-look-wayland-1/look/scoot.toml", O_RDONLY|O_NONBLOCK|O_CLOEXEC) = 101
+0.000100 fstat(101, {st_mode=S_IFREG|0644, st_size=78, ...}) = 0
+0.000094 pread64(101, "[appearance]\nbackground_color = \"#102031\"\nfocus_ring_active_color = \"#405061\"\n", 78, 0) = 78
+0.000078 pread64(101, "", 1, 78) = 0
+0.000067 close(101)        = 0
+0.000095 openat(AT_FDCWD, "/tmp/D/scoot-look-wayland-1/look/render.json", O_RDONLY|O_NONBLOCK|O_CLOEXEC) = 101
+0.000091 fstat(101, {st_mode=S_IFREG|0644, st_size=34, ...}) = 0
+0.000072 pread64(101, "{\"name\":\"worn\",\"source_hash\":\"1\"}\n", 34, 0) = 34
+0.000077 pread64(101, "", 1, 34) = 0
+0.000066 close(101)        = 0
+0.000088 openat(AT_FDCWD, "/tmp/D/c/scoot/config.toml", O_RDONLY|O_NONBLOCK|O_CLOEXEC) = 101
+0.000100 fstat(101, {st_mode=S_IFREG|0644, st_size=17, ...}) = 0
+0.000106 read(101, "[layout]\ngap = 9\n", 8192) = 17
+0.000074 read(101, "", 8192) = 0
+0.000073 close(101)        = 0
+0.000115 write(2, "scoot: config reloaded: applied appearance.focus_ring_active_color, appearance.b"..., 96) = 96
+0.000085 sendto(100, "{\"type\":\"reloaded\",\"applied\":[\"appearance.focus_ring_active_color\",\"appearance.b"..., 112, MSG_NOSIGNAL, NULL, 0) = 112
+0.000244 epoll_pwait(95

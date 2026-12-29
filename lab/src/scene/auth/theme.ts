@@ -13,6 +13,9 @@ import { LADDER } from "../../tokens/notify"
 import { FIELD_LIFT, REDUCED_MS, RING, RING_WIDTH_HIGH_CONTRAST } from "../../tokens/auth"
 import { cssEasing } from "../motion"
 import { useTheme } from "../theme"
+import { weakest } from "../lock/layout"
+
+type Rgb = [number, number, number]
 
 export interface AuthAccess {
   /** Reduced motion from the access settings (the page's media query and the lab switch are added on top). */
@@ -51,6 +54,12 @@ export interface AuthTheme {
   controlSolid: string
   controlHover: string
   controlPressed: string
+  /** The controls had to be more solid than usual over this wallpaper: one that is off keeps its fill, and only its sign is pale. */
+  controlFirm: boolean
+  /** The alpha of a list that opens over the backdrop. */
+  popupAlpha: number
+  /** What stands behind a refused power action's line, or null where the line reads without. */
+  refusedFill: string | null
   /** fg at the ladder's selected step over surface (a chosen row, the current session). */
   selected: string
   hairline: string
@@ -88,6 +97,43 @@ function usePrefersReduced(): Ref<boolean> {
   mq.addEventListener?.("change", change)
   onBeforeUnmount(() => mq.removeEventListener?.("change", change))
   return on
+}
+
+/** The controls' fills: `surface` at `alpha` over the backdrop, and its states. */
+const controls = (surface: string, fg: string, alpha: number) => ({
+  controlAlpha: alpha,
+  controlFill: rgba(surface, alpha),
+  controlSolid: surface,
+  controlHover: rgba(mix(surface, fg, LADDER.hover), alpha),
+  controlPressed: rgba(mix(surface, fg, LADDER.pressed), alpha),
+  selected: mix(surface, fg, LADDER.selected),
+})
+
+/**
+ * The auth theme for what stands in the corner, over `under` (the refused
+ * line over `line`): controls as solid as their words need, in the look's
+ * `background` where its `surface` is not enough at any strength, and the
+ * refused line's own plate (scootgreet's Paint.settle and show_corner).
+ */
+export function provideAuthGround(under: () => Rgb[], line: () => Rgb[]): ComputedRef<AuthTheme> {
+  const base = useAuthTheme()
+  const theme = computed<AuthTheme>(() => {
+    const A = base.value
+    const on = (paper: string) => contrastRatio(A.fg, paper)
+    const surface = on(A.surface) < 4.5 && on(A.bg) > on(A.surface) ? A.bg : A.surface
+    const alpha = weakest(A.fg, surface, under(), A.controlAlpha)
+    const behind = weakest(A.fg, A.bg, line(), 0)
+    return {
+      ...A,
+      surface,
+      ...controls(surface, A.fg, alpha),
+      controlFirm: alpha > A.controlAlpha + 1e-9,
+      popupAlpha: weakest(A.fg, surface, under(), A.popupAlpha),
+      refusedFill: behind > 0 ? rgba(A.bg, behind) : null,
+    }
+  })
+  provide(KEY, theme)
+  return theme
 }
 
 /** Build the auth theme from the desktop's look and `access`, and provide it to the kit below. */
@@ -134,12 +180,10 @@ export function provideAuthTheme(access: () => AuthAccess): ComputedRef<AuthThem
       fieldSolid,
       fieldAlpha: hc ? 0.94 : tint,
       fieldRestAlpha: hc ? 0.94 : tint * 0.4,
-      controlAlpha: hc ? 0.94 : tint,
-      controlFill: rgba(p.surface, hc ? 0.94 : tint),
-      controlSolid: p.surface,
-      controlHover: rgba(mix(p.surface, p.foreground, LADDER.hover), hc ? 0.94 : tint),
-      controlPressed: rgba(mix(p.surface, p.foreground, LADDER.pressed), hc ? 0.94 : tint),
-      selected: mix(p.surface, p.foreground, LADDER.selected),
+      ...controls(p.surface, p.foreground, hc ? 0.94 : tint),
+      controlFirm: false,
+      popupAlpha: hc ? 0.98 : 0.94,
+      refusedFill: null,
       hairline: rgba(p.foreground, hairAlpha),
       highlight: dark && !hc ? `inset 0 1px 0 0 ${rgba("#ffffff", LADDER.highlight / 255)}` : null,
       contact: dark ? `0 2px 8px ${rgba("#000000", 0.25)}` : `0 2px 8px ${rgba(p.foreground, 0.08)}`,
@@ -154,6 +198,20 @@ export function provideAuthTheme(access: () => AuthAccess): ComputedRef<AuthThem
   provide(KEY, theme)
   return theme
 }
+
+const FULL_INK: InjectionKey<ComputedRef<boolean>> = Symbol("auth-full-ink")
+const HINT_INK: InjectionKey<ComputedRef<boolean>> = Symbol("auth-hint-ink")
+
+/** Tell the components below whether the colon and the hint can be paler over this backdrop (./backdrop.ts ScrimAlphas `full` and `hint`). */
+export function provideFullInk(full: ComputedRef<boolean>, hint: ComputedRef<boolean>) {
+  provide(FULL_INK, full)
+  provide(HINT_INK, hint)
+}
+
+/** Whether the colon draws in full `foreground`. */
+export const useFullInk = () => inject(FULL_INK, null)
+/** Whether a hint does. */
+export const useHintInk = () => inject(HINT_INK, null)
 
 export function useAuthTheme(): ComputedRef<AuthTheme> {
   const a = inject(KEY)

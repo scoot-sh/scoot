@@ -16,7 +16,9 @@ each setting once: flag, key in `bar.toml`, value, default and help.
 
 - Some pixels by 1 of 255, and the shadow goes on around a popup's round corners. Scrolls act at once, not after 16 ms.
 - An `exec` whose icon alone changed keeps its command through a reload.
-- A popup that changes keeps its surface, lit row and pressed button at every scale.
+- A popup that changes keeps its surface, and its lit row and pressed button by their words (a tray item's by its number too): Rust's by their number, so
+  that Enter may join another network than the one lit, and not at all when its size changes.
+- A menu too tall for the screen is cut to it and scrolls. Rust's runs past the edge, and its last rows cannot be seen.
 - A tray item that needs attention and names no icon for it keeps its own. Icon files may be links that stay in the icon's
   directory or end in the Nix store. At most 1024 rows in a menu and 64 hosts.
 - `daemon --check` does not start the modules, so it lacks their "note:" lines. Config and JSON errors are worded otherwise.
@@ -26,5 +28,8 @@ each setting once: flag, key in `bar.toml`, value, default and help.
 - `tray` has three flags (`keeping`, `keeper`, `listing`) and `pops` three (`ready`, `waits`, `dirty`) where one enum each
   could say which go together.
 - `popups` is written on the whole bar; a core that says what opens and closes would let its orders be walked.
+- Under sway no key reaches a menu. The bar would have to ask for the keyboard, and each way to do that was tried: on demand
+  works only if it is asked for before the press, and then, as exclusive does, takes the keys from a password prompt on
+  another monitor. When the menu closes the window has them, not the prompt; when the bar is killed, nobody.
 - A picture icon is held twice, up to 4 MB each. A changed `font-size` restarts the modules when there is an `[output]` table.
 - A reload with a module missing starts all modules anew, to try that one again, as in Rust.

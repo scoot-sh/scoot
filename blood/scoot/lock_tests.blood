@@ -323,6 +323,32 @@ test "a locker that gives up with a button down on its surface loses the pointer
     assert e.go() == "" && !e.w.seat.pointer.is_some() && e.w.guard.is_shut() && l.hear(mut e.w) == ""
 }
 
+test "what a locker drags ends with it, and the next has the pointer" {
+    let e = up()
+    e.w.point(1, 50.0, 50.0)
+    let l = greet(mut e.w, 60)
+    let id = l.locks(mut e.w)
+    l.fills(mut e.w, l.ids(.ExtSessionLockSurfaceV1)[0], BIG)
+    let source = l.fresh()
+    scoot.ask.wl_data_device_manager_create_data_source(mut l.out, CLIPBOARD, source)
+    l.say(mut e.w)
+    let device = l.fresh()
+    scoot.ask.wl_data_device_manager_get_data_device(mut l.out, CLIPBOARD, device, SEAT)
+    l.say(mut e.w)
+    e.w.settle()
+    e.w.button(2, 0x110, true)
+    scoot.ask.wl_data_device_start_drag(mut l.out, device, source, l.ids(.WlSurface)[0], 0, e.w.seat.press)
+    l.say(mut e.w)
+    assert e.w.seat.drag is .Some(_)
+    scoot.ask.ext_session_lock_v1_destroy(mut l.out, id)
+    l.say(mut e.w)
+    assert e.go() == "" && fault(e.w) == "" && e.w.seat.drag is .None && l.hear(mut e.w) == ""
+    let next = greet(mut e.w, 70)
+    let _ = next.locks(mut e.w)
+    next.fills(mut e.w, next.ids(.ExtSessionLockSurfaceV1)[0], BIG)
+    assert e.go() == "" && e.w.seat.pointer.client == next.c
+}
+
 test "behind a lock no bar changes the workspace, and what it asked for is not done later" {
     let e = up()
     scoot.ask.ext_workspace_handle_v1_activate(mut e.g.out, e.g.spaces[1].id)

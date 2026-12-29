@@ -5,12 +5,13 @@ that hide it; now and then the kept file itself is damaged, or the language, the
 desktop or --lenient is another. Each start of Blood that has something kept must
 print what one without it prints, and what Rust prints without its index. With STALE=1 it
 also counts the starts at which Rust's own kept index says something else."""
-import glob, importlib.util, os, random, shutil, subprocess, sys, tempfile, time
+import contextlib, glob, importlib.util, io, os, random, shutil, subprocess, sys, tempfile, time
 rust, blood = map(os.path.abspath, sys.argv[1:3]); rounds = int(sys.argv[3]) if len(sys.argv) > 3 else 20; seed = sys.argv[4] if len(sys.argv) > 4 else "1"
-# launch.py makes the files; asked for no rounds it does nothing else.
+# launch.py makes the files; asked for no rounds it does nothing else, and what it says of them is not ours.
 sys.argv = ["launch.py", rust, blood, "0", seed]
 spec = importlib.util.spec_from_file_location("launch", os.path.dirname(os.path.realpath(__file__)) + "/launch.py"); L = importlib.util.module_from_spec(spec)
-try: spec.loader.exec_module(L)
+try:
+    with contextlib.redirect_stdout(io.StringIO()): spec.loader.exec_module(L)
 except SystemExit: pass
 R = random.Random(int(seed)); top = tempfile.mkdtemp(prefix="blood-launch-kept-"); apps = top + "/data/applications"; tool = top + "/tool"
 os.makedirs(apps + "/sub"); sh = shutil.which("sh")

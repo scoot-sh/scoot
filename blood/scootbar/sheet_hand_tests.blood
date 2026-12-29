@@ -19,6 +19,25 @@ priv fn planned(s: scootbar.sheet.Sheet, height: i64) -> scootbar.sheet_plan.Pla
     p
 }
 
+priv fn named(names: str) -> scootbar.sheet.Sheet {
+    let s = scootbar.sheet.Sheet {}
+    for name in names.split(" ") {
+        s.words.push_str(name)
+        s.press(.Connect, .Some(s.rows.len().to_i64()), true, .Plain)
+    }
+    s
+}
+
+/// A tray item's rows, each a word and its number.
+priv fn numbered(rows: str) -> scootbar.sheet.Sheet {
+    let s = scootbar.sheet.Sheet {}
+    for row in rows.split(" ") {
+        s.words.push_str(row[0..1])
+        s.press(.Select, .Some((row.byte(1) - '0').to_i64()), true, .Plain)
+    }
+    s
+}
+
 /// What must hold after anything that is done.
 priv fn sound(h: Hand, s: scootbar.sheet.Sheet, p: scootbar.sheet_plan.Plan) -> bool {
     if h.on is .Some(row) && !(row < s.rows.len() && s.rows[row].presses()) { return false }
@@ -53,7 +72,11 @@ test "whatever is done in whatever order, only rows there are lit, held or used"
                     if h.held != .Nothing { return false }
                     if used is .Some(u) && (down != p.hit(x, y + h.scroll) || u.arg != Option<i64>.Some((down ?? 99).to_i64())) { return false }
                 }
-                4 => h.roll(p, t.pick(9).to_i64() - 4)
+                4 => {
+                    h.roll(s, p, t.pick(9).to_i64() - 4, x, y)
+                    // The row that came under the pointer is lit, not the one that went.
+                    if h.scroll != was.scroll && h.on != button(s, p.hit(x, y + h.scroll)) { return false }
+                }
                 5 => h.step(s, p, .Down)
                 6 => h.step(s, p, .Up)
                 _ => if t.pick(3) == 0 { h.leave() } else {
@@ -68,9 +91,139 @@ test "whatever is done in whatever order, only rows there are lit, held or used"
         // Other rows come in: nothing is held that is not there.
         let next = some(mut t)
         let plan = planned(next, p.height)
-        h.keep(next, plan)
-        sound(h, next, plan)
+        let on = h.follow(s, p, next, plan)
+        on.settle(next, plan, if t.pick(2) == 0 { .None } else { .Some((t.pick(240).to_i64() - 20, t.pick(300).to_i64())) })
+        sound(on, next, plan)
     }) == ""
+}
+
+/// Some of ten names, each once.
+priv fn drawn(mut t: std.Tape) -> str {
+    let all = "a b c d e f g h i j".split(" ")
+    let some: Vec<str> = []
+    for _ in 0..t.uint_span(1, 10) { if all.try_remove(t.pick(all.len())) is .Some(name) { some.push(name) } }
+    std.text.join(some, " ")
+}
+
+test "whatever a list becomes, the row lit is the same one where it was, or the one under the pointer, or in sight for the keys" {
+    let ways: [u64; 6] = [0; 6]
+    let flaw = prove.flaw(verify.check(seed: 23, trials: 4000) { mut t =>
+        let was = named(drawn(mut t))
+        let s = named(drawn(mut t))
+        let tall = t.uint_span(60, 260).to_i64()
+        let (old, p) = (planned(was, tall), planned(s, tall))
+        let h = Hand { scroll: t.pick(old.slack().to_u64() + 1).to_i64() }
+        let (x, y) = (t.pick(200).to_i64(), t.pick(tall.to_u64()).to_i64())
+        let how = t.pick(3)
+        if how == 1 { let _ = h.move_to(was, old, x, y) }
+        if how == 2 { for _ in 0..t.uint_span(1, 9) { h.step(was, old, if t.pick(4) == 0 { .Up } else { .Down }) } }
+        let next = h.follow(was, old, s, p)
+        next.settle(s, p, if how == 1 { .Some((x, y)) } else { .None })
+        let stays = std.num.min(h.scroll, p.slack())
+        let .Some(row) = h.on else {
+            ways[0] += 1
+            return next == Hand { scroll: stays }
+        }
+        let place: Option<u64> = .None
+        for i in 0..s.rows.len() { if s.text(i).eq(was.text(row)) { place = .Some(i) } }
+        let .Some(i) = place else {
+            ways[1] += 1
+            return next == Hand { scroll: stays }
+        }
+        let to = h.scroll + p.top(i) - old.top(row)
+        if to >= 0 && to <= p.slack() {
+            ways[1 + how] += 1
+            return next == Hand { on: .Some(i), scroll: to, keyed: how == 2 }
+        }
+        ways[3 + how] += 1
+        let end: i64 = if to < 0 { 0 } else { p.slack() }
+        if how == 1 { return next == Hand { on: p.hit(x, y + end), scroll: end } }
+        // The keys' row is seen whole, and the list goes no further for that than it must.
+        let least = p.top(i) + p.tall + p.edge() - tall
+        next == Hand { on: .Some(i), scroll: std.num.max(std.num.min(end, std.num.max(p.top(i) - p.edge(), 0)), least), keyed: true }
+    })
+    assert flaw == ""
+    for n in ways { assert n > 100 }
+}
+
+test "a row that was pressed is let go of on the same one, wherever that went" {
+    let was = named("a b c d e f g h")
+    let p = planned(was, 100)
+    for (names, uses) in [("x a b c d e f g h", true), ("h g f e d b a c", false), ("d c e f g h a b", true), ("a b d e f g h", false)] {
+        let h = Hand { scroll: 40 }
+        let (x, y) = (20i64, p.top(2) - 40 + 3)
+        let _ = h.press(was, p, x, y)
+        assert h.held == .Button(2)
+        let s = named(names)
+        let next = h.follow(was, p, s, planned(s, 100))
+        next.settle(s, planned(s, 100), .Some((x, y)))
+        let used = next.release(s, planned(s, 100), x, y)
+        assert (used is .Some(_)) == uses
+        if used is .Some(u) { assert s.text((u.arg ?? 99).to_u64()).eq(b"c") }
+    }
+}
+
+test "of rows with the same words as many come before, and one without a number is told by what it does" {
+    let was = named("a b c b d")
+    for (names, on) in [("x a b c b d", Option<u64>.Some(4)), ("b b", .Some(1)), ("a c b", .None), ("a b c d", .None), ("a b c b b d", .None), ("", .None)] {
+        let s = named(names)
+        assert Hand { on: .Some(3) }.follow(was, planned(was, 0), s, planned(s, 0)).on == on
+    }
+    let (off, armed) = (scootbar.sheet.Sheet {}, scootbar.sheet.Sheet {})
+    for r in 0..3u64 { off.words.push_str("row"); off.press(.Power(r), .None, false, .Plain) }
+    armed.words.push_str("it failed")
+    armed.row(.Nothing, .Plain)
+    for r in 0..3u64 { armed.words.push_str(if r == 1 { "row? Click again" } else { "row" }); armed.press(.Power(r), .None, r == 1, .Plain) }
+    assert Hand { on: .Some(1) }.follow(off, planned(off, 0), armed, planned(armed, 0)).on == Option<u64>.Some(2)
+    // The same words on another deed are another row.
+    let other = scootbar.sheet.Sheet {}
+    for deed in [scootbar.sheet.Deed.Connect, .Apply] { other.words.push_str("a"); other.press(deed, .Some(1), false, .Plain) }
+    let was = named("a")
+    assert Hand { on: .Some(0) }.follow(was, planned(was, 0), other, planned(other, 0)).on == Option<u64>.Some(0)
+    let _ = other.rows.try_remove(0)
+    assert Hand { on: .Some(0) }.follow(was, planned(was, 0), other, planned(other, 0)).on is .None
+    // A knob is where it is.
+    let knobs = scootbar.sheet.Sheet {}
+    knobs.slide(5, 40)
+    assert Hand { held: .Knob(0, 90) }.follow(knobs, planned(knobs, 0), knobs, planned(knobs, 0)).held == .Knob(0, 40)
+    assert Hand { held: .Knob(0, 9) }.follow(knobs, planned(knobs, 0), was, planned(was, 0)).held == .Nothing
+}
+
+test "of two rows of a tray menu that say the same, the one that stays is never taken for the one that went" {
+    let was = numbered("a1 b2 c3 b4 d5")
+    for (row, rows, on) in [
+        (3u64, "a1 b2 c3 b4 d5", Option<u64>.Some(3)), (3, "d5 b4 c3 b2 a1", .Some(1)), (1, "d5 b4 c3 b2 a1", .Some(3)), (3, "x6 a1 b2 c3 b4 d5", .Some(4)),
+        // The one lit went, or its twin.
+        (3, "a1 b2 c3 d5", .None), (1, "a1 c3 b4 d5", .None), (3, "a1 c3 b4 d5", .None),
+        // One went and the other has its number now.
+        (1, "a1 c2 b3 d4", .None), (3, "a1 b2 c3 b4 b6 d5", .None),
+        // One went and another came.
+        (3, "a1 b2 c3 d5 b6", .None), (0, "b2 c3 b4 d5 a6", .None), (0, "x1 b2 c3 b4 d5", .None),
+    ] {
+        let s = numbered(rows)
+        let h = Hand { on: .Some(row), keyed: true, held: .Button(row) }
+        h = h.follow(was, planned(was, 0), s, planned(s, 0))
+        h.settle(s, planned(s, 0), .None)
+        assert h.on == on && h.held == (if on is .Some(i) { Held.Button(i) } else { .Nothing })
+        // Let go of where the twin is, nor by Enter, is anything done.
+        if on is .None {
+            assert h.enter(s) is .None
+            for i in 0..s.rows.len() {
+                let up = h
+                assert up.release(s, planned(s, 0), 20, planned(s, 0).top(i) + 3) is .None
+            }
+        }
+    }
+}
+
+test "a row that the keys lit is brought into sight if it is cut" {
+    let s = named("a b c d e f")
+    let p = planned(s, 100)
+    for (keyed, want) in [(true, p.top(4) + p.tall + p.edge() - 100), (false, 30i64)] {
+        let h = Hand { on: .Some(4), scroll: 30, keyed }
+        h.settle(s, p, .None)
+        assert h == Hand { on: .Some(4), scroll: want, keyed }
+    }
 }
 
 test "the keys go through every row that can be pressed, and bring it into sight" {
@@ -142,7 +295,7 @@ priv fn play(mut h: Hand, s: scootbar.sheet.Sheet, p: scootbar.sheet_plan.Plan) 
         let _ = h.move_to(s, p, x, x)
         let _ = h.press(s, p, x, x)
         let _ = h.release(s, p, x, x)
-        h.roll(p, 1)
+        h.roll(s, p, 1, x, x)
         h.step(s, p, .Down)
     }
 }

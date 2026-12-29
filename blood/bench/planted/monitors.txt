@@ -148,3 +148,103 @@ w.layers[i].insisted = w.layers[i].insisted || wants_always(w.layers[i]) }
 ====
  || on != 0 ||
 >>>>
+
+# Several that go one after another: the core remembers each.
+
+<<<< scoot-core/tree.blood  # who took windows in forgets whose they were
+    if ws.adoption is .Some(old) && !forgets { ws.earlier.push(old) }
+====
+>>>>
+
+<<<< scoot-core/reconnect.blood  # the first that is back takes its adopters' names along
+    for _ in 0..older { if tags.try_remove(0)
+====
+    for _ in 0..older + tags.len() { if tags.try_remove(0)
+>>>>
+
+<<<< scoot-core/reconnect.blood  # who is back forgets what it had taken in
+        if block[i] is .Some(p) && !w.forgets { hand_on(mut w.outputs[p.output].workspaces[p.workspace], mut ws, p.older) }
+====
+>>>>
+
+<<<< scoot-core/reconnect.blood  # the adopter's adopter is not found
+    for at in blocks_of(w, record.removal, record.workspaces.len()) { if at is .Some(p) { return .Some((w.outputs[p.output].id, p.workspace)) } }
+====
+>>>>
+
+<<<< scoot-core/reconnect.blood  # once those windows are gone, an empty workspace shows
+        view = .Marked(mark)
+====
+>>>>
+
+<<<< scoot/outputs.blood  # a screen in another's place mixes its own windows with that one's
+&& w.layout.part_output(
+====
+&& false && w.layout.part_output(
+>>>>
+
+<<<< scoot-core/world.blood  # a name is forgotten that a workspace gets once an older one is home
+ || carries(ws, origin) } } }
+====
+ } } }
+>>>>
+
+<<<< scoot-core/reconnect.blood  # who took them in after a screen went keeps a part in its windows once they are home
+    for ws in mut w.outputs[n].workspaces { drop_tags_from(mut ws, origin) }
+====
+    clear_origin(mut w.outputs[n], origin, false)
+>>>>
+
+<<<< scoot/outputs.blood  # where the windows were is told as of the first that took them in
+(.Some(x.0), x.1)
+====
+(.Some(x.0), from.adopted_at)
+>>>>
+
+<<<< scoot/outputs.blood  # a dock leaves its name behind each time
+    w.gone.push(Gone { name: name.clone(), panel: panel.to_vec(), record: move record })
+    // A dock may have another name each time, and never be back under the old one.
+    w.forget_origins()
+====
+    w.gone.push(Gone { name: name.clone(), panel: panel.to_vec(), record: move record })
+>>>>
+
+<<<< scoot/outputs.blood  # workspaces remember screens that nobody waits for
+ is .Some(g) { w.layout.forget_output(g.record) } }
+====
+ is .Some(_) {} }
+>>>>
+
+<<<< scoot-core/reconnect.blood  # a window that covers since comes home behind the one that was in front
+if !w.forgets && covering_in(
+====
+if false && covering_in(
+>>>>
+
+<<<< scoot-core/reconnect.blood  # a window behind the focused one of its column still covers once it is home
+        if !w.forgets { for c in ws.columns { uncover_behind(mut w.windows, c) } }
+====
+>>>>
+
+<<<< scoot-core/reconnect.blood  # a window with the focus loses it on the way home to one that floated above it before
+ && (came is .None || w.forgets))
+====
+)
+>>>>
+
+<<<< scoot-core/reconnect.blood  # the workspace the user is on now is hidden once it is home
+if !w.forgets && focused is
+====
+if false && focused is
+>>>>
+
+<<<< scoot-core/reconnect.blood  # a screen seen late to be another leaves the workspace the user is on
+if !w.forgets && focused is
+====
+if came && !w.forgets && focused is
+>>>>
+
+<<<< scoot-core/reconnect.blood  # a floating window with the focus loses it on the way home to the one that was on top
+    if !w.forgets && came is .Some(id) && index_of(ws.floating, id) is .Some(i) { focus_floating(mut ws, i) }
+====
+>>>>

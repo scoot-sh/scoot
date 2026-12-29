@@ -70,6 +70,13 @@ priv fn popup(d: Desk) -> str {
     out
 }
 
+/// How many menus that popup lies in.
+priv fn deep(d: Desk) -> u64 {
+    let out = scootbar.sheet.Sheet {}
+    d.t.menu.sheet(mut out)
+    out.depth
+}
+
 /// The menu of an item is open, and has `rows`.
 priv fn opened(rows: [Sent]) -> Desk {
     let d = keeper()
@@ -105,10 +112,10 @@ test "a menu opens, and its rows are what was sent" {
 
 test "one goes into submenus and back" {
     let d = opened(usual())
-    assert popup(d) == "Open*|More >|Quit*|"
+    assert popup(d) == "Open*|More >|Quit*|" && deep(d) == 0
     assert d.act_on("menu-drill", 1) == "no such submenu" && d.act_on("menu-drill", 4) == "no such submenu" && d.act_on("menu-drill", 2) == ""
     assert popup(d) == "< Back|In_side*|Deeper >|"
-    assert d.act_on("menu-select", 1) == "no such menu row" && d.act_on("menu-drill", 4) == "" && popup(d) == "< Back|Down*|"
+    assert d.act_on("menu-select", 1) == "no such menu row" && d.act_on("menu-drill", 4) == "" && popup(d) == "< Back|Down*|" && deep(d) == 2
     assert d.t.menu_back() && popup(d) == "< Back|In_side*|Deeper >|" && d.t.menu_back() && popup(d) == "Open*|More >|Quit*|"
     assert d.t.menu_back() && popup(d) == "closed" && !d.t.menu_back()
 }

@@ -65,9 +65,9 @@ const SCREEN: Record<string, readonly [string, string, number?]> = {
   CLOCK_MAX: ["scootui/draw/place.blood", "* 8.0, 72.0, #)"],
   KICKER: ["scootui/draw/place.blood", "column_w, 16.0), em: # * s"],
   SCRIM_STEP: ["scootui/draw/bake.blood", "s.text + #, 204"],
-  SCRIM_CAP: ["scootui/draw/bake.blood", "s.text + 13, #)"],
+  SCRIM_CAP: ["scootui/draw/bake.blood", "{ STRONGEST } else { std.num.min(s.text + 13, #)"],
   SCRIM_HIGH_CONTRAST: ["scootui/draw/bake.blood", "const STRONGEST: u32 = #"],
-  SCRIM_HOLD_PERMILLE: ["scootui/draw/bake.blood", "from <= # { text }"],
+  SCRIM_HOLD_PERMILLE: ["scootui/draw/bake.blood", "whole: f32 = #"],
   SCRIM_REACH_PERMILLE: ["scootui/draw/bake.blood", "from >= # { subject }"],
   GLOW_DARK: ["scootui/draw/bake.blood", "(if dark { # }"],
   GLOW_LIGHT: ["scootui/draw/bake.blood", "(if dark { 51.0 } else { # })"],
@@ -107,7 +107,7 @@ describe("the auth tokens (twin of what blood/scootui/draw and blood/scoot-greet
     expect(scalars.sort()).toEqual([...Object.keys(SCREEN), "SPINNER_FPS", ...KIT_ONLY].sort())
   })
 
-  it("keeps the spinner's steps, the ring, the shake and the scrims", () => {
+  it("keeps the spinner's steps, the ring, the shake, the scrims, a hint's strength and the refusal's plate", () => {
     const field = "scootui/draw/field.blood"
     const bake = "scootui/draw/bake.blood"
     expect((auth.SPINNER_FPS * auth.SPINNER_REV_MS) / 1000).toBe(drawn(field, "const TURN_FRAMES: u64 = #"))
@@ -124,6 +124,13 @@ describe("the auth tokens (twin of what blood/scootui/draw and blood/scoot-greet
     })
     expect(auth.SCRIM_DARK).toEqual({ text: drawn(bake, "if dark { Scrim { text: #"), subject: drawn(bake, "Scrim { text: 140, subject: #") })
     expect(auth.SCRIM_LIGHT).toEqual({ text: drawn(bake, "else { Scrim { text: #"), subject: drawn(bake, "Scrim { text: 77, subject: #") })
+    expect(auth.HINT).toEqual({ alpha: drawn("scootui/draw/message.blood", "pub const HINT: u32 = #") / 255 })
+    const behind = "w: wide, h: c.w.line * lines }, "
+    expect(auth.REFUSED_PLATE).toEqual({
+      x: drawn("scoot-greet/corner.blood", `${behind}[c.px(#)`),
+      y: drawn("scoot-greet/corner.blood", `${behind}[c.px(8), c.px(#)`),
+      radius: drawn("scoot-greet/corner_paint.blood", "std.num.min(behind.h / 2, c.px(#))"),
+    })
     const [first, second, third, last] = auth.GLOW_STOPS.map(([at, share]) => [at, share / 1000] as const)
     expect(first).toEqual([0, drawn(bake, "ramp(t, 0.0, 350.0, #, 0.7)")])
     expect(second).toEqual([drawn(bake, "ramp(t, 0.0, #, 1.0"), drawn(bake, "ramp(t, 350.0, 700.0, #")])

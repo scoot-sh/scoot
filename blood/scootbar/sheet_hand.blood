@@ -25,6 +25,8 @@ pub struct Hand {
     pub on: Option<u64> = .None
     pub held: Held = .Nothing
     pub scroll: i64 = 0
+    /// The keys lit it, not the pointer.
+    pub keyed: bool = false
 }
 
 @derive(Copy, Eq)
@@ -51,8 +53,14 @@ pub fn Hand.move_to(mut h: Hand, s: scootbar.sheet.Sheet, p: scootbar.sheet_plan
         h.held = .Knob(row, value)
         return pull(value)
     }
-    h.on = button(s, p.hit(x, y + h.scroll))
+    h.light(s, p, x, y)
     .None
+}
+
+/// Lights what is under the pointer.
+priv fn Hand.light(mut h: Hand, s: scootbar.sheet.Sheet, p: scootbar.sheet_plan.Plan, x: i64, y: i64) {
+    h.on = button(s, p.hit(x, y + h.scroll))
+    h.keyed = false
 }
 
 /// The button went down there. A knob moves at once.
@@ -69,6 +77,7 @@ pub fn Hand.press(mut h: Hand, s: scootbar.sheet.Sheet, p: scootbar.sheet_plan.P
         .Press => {
             h.held = .Button(row)
             h.on = .Some(row)
+            h.keyed = false
             .None
         }
     }
@@ -81,8 +90,12 @@ pub fn Hand.release(mut h: Hand, s: scootbar.sheet.Sheet, p: scootbar.sheet_plan
     if held is .Button(row) && p.hit(x, y + h.scroll) == Option<u64>.Some(row) { used(s, row) } else { .None }
 }
 
-/// Scrolls by `steps` rows, down positive. What was held is let go.
-pub fn Hand.roll(mut h: Hand, p: scootbar.sheet_plan.Plan, steps: i64) { h.scroll_to(p, h.scroll + steps * p.tall) }
+/// Scrolls by `steps` rows, down positive, under a pointer at `x`, `y`. What was held is let go.
+pub fn Hand.roll(mut h: Hand, s: scootbar.sheet.Sheet, p: scootbar.sheet_plan.Plan, steps: i64, x: i64, y: i64) {
+    let was = h.scroll
+    h.scroll_to(p, h.scroll + steps * p.tall)
+    if h.scroll != was { h.light(s, p, x, y) }
+}
 
 priv fn Hand.scroll_to(mut h: Hand, p: scootbar.sheet_plan.Plan, to: i64) {
     let to = std.num.max(std.num.min(to, p.slack()), 0)
@@ -104,6 +117,11 @@ pub fn Hand.step(mut h: Hand, s: scootbar.sheet.Sheet, p: scootbar.sheet_plan.Pl
     }
     let .Some(row) = next else { return }
     h.on = next
+    h.keyed = true
+    h.show(p, row)
+}
+
+priv fn Hand.show(mut h: Hand, p: scootbar.sheet_plan.Plan, row: u64) {
     let (top, edge) = (p.top(row), p.edge())
     if p.tall >= p.height || top < h.scroll + edge && h.scroll > 0 { h.scroll_to(p, top - edge) }
     else if top + p.tall + edge > h.scroll + p.height { h.scroll_to(p, top + p.tall + edge - p.height) }
@@ -118,13 +136,49 @@ pub fn Hand.leave(mut h: Hand) {
 /// Enter was pressed: uses the row lit, unless the pointer holds something.
 pub fn Hand.enter(h: Hand, s: scootbar.sheet.Sheet) -> Option<Used> { if h.held == .Nothing && h.on is .Some(row) { used(s, row) } else { .None } }
 
-/// The rows are others now: what they no longer are is let go.
-pub fn Hand.keep(mut h: Hand, s: scootbar.sheet.Sheet, p: scootbar.sheet_plan.Plan) {
-    if h.on is .Some(row) && !(row < s.rows.len() && s.rows[row].presses()) { h.on = .None }
+/// Where row `row` of `was` is in `s`. Of rows that are told apart by nothing, as many come before
+/// it as did. If one like it came or went, nobody can say which it was.
+priv fn heir(was: scootbar.sheet.Sheet, row: u64, s: scootbar.sheet.Sheet) -> Option<u64> {
+    let (had, has) = ([ i for i in 0..was.rows.len() if was.is_like(i, was, row) ].len(), [ i for i in 0..s.rows.len() if s.is_like(i, was, row) ].len())
+    if had != has { return .None }
+    let before = [ i for i in 0..row if was.is_same(i, was, row) ].len()
+    let next: Option<u64> = .None
+    for i in 0..s.rows.len() {
+        if !s.is_same(i, was, row) { continue }
+        next = .Some(i)
+        if before == 0 { break }
+        before -= 1
+    }
+    next
+}
+
+/// The hand for `s`, planned as `p`, which takes the place of `was`, planned as `old`: with the same
+/// row lit and held, and scrolled so that the one lit is where it was. With none lit it is scrolled as
+/// far. Whether that can be is for `settle`, once the size is known.
+pub fn Hand.follow(h: Hand, was: scootbar.sheet.Sheet, old: scootbar.sheet_plan.Plan, s: scootbar.sheet.Sheet, p: scootbar.sheet_plan.Plan) -> Hand {
+    let next = Hand { scroll: h.scroll }
     match h.held {
         .Nothing => {}
-        .Button(row) => if !(row < s.rows.len() && s.rows[row].presses()) { h.held = .Nothing }
-        .Knob(row, value) => h.held = if row < s.rows.len() && s.rows[row].does is .Slide { most, .. } { .Knob(row, std.num.min(value, most)) } else { .Nothing }
+        .Button(row) => if heir(was, row, s) is .Some(i) { next.held = .Button(i) }
+        .Knob(row, value) => if row < s.rows.len() && s.rows[row].does is .Slide { most, .. } { next.held = .Knob(row, std.num.min(value, most)) }
     }
-    h.scroll = std.num.min(h.scroll, p.slack())
+    if h.on is .Some(row) && heir(was, row, s) is .Some(i) {
+        next.on = .Some(i)
+        next.keyed = h.keyed
+        next.scroll += p.top(i) - old.top(row)
+    }
+    next
+}
+
+/// Scrolls no further than `p` allows. A row that the keys lit stays lit, and is brought into sight.
+/// One that the pointer lit is no longer where it was then: what is under the pointer is lit, if
+/// that is `at` a known place, else none.
+pub fn Hand.settle(mut h: Hand, s: scootbar.sheet.Sheet, p: scootbar.sheet_plan.Plan, at: Option<(i64, i64)>) {
+    let to = std.num.max(std.num.min(h.scroll, p.slack()), 0)
+    let there = to == h.scroll
+    h.scroll = to
+    let .Some(row) = h.on else { return }
+    if h.keyed { return h.show(p, row) }
+    if at is .Some((x, y)) { return h.light(s, p, x, y) }
+    if !there { h.on = .None }
 }

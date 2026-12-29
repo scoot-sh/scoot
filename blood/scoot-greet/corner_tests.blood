@@ -23,6 +23,7 @@ priv fn Corner.wrong(c: Corner, card: scootui.draw.geom.Rect, chip: i64, asks: O
         for b in s.buttons { seen.push(b) }
         if chip > 0 { seen.push(s.chip) }
     }
+    if lines > 0 && !c.on_card && c.shown && !holds_all(bounds, c.behind(s.right, s.bottom + c.px(8), c.refused, lines).meet(window)) { return "what was refused is not redrawn" }
     for i in 0..seen.len() {
         if seen[i].is_empty() || !holds_all(window, seen[i]) { return "${i} leaves the window" }
         if !holds_all(bounds, seen[i]) { return "${i} is not redrawn" }

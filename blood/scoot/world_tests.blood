@@ -277,6 +277,54 @@ test "a viewport sets the size and must fit the buffer" {
     assert e.verdict() == (v, 2)
 }
 
+test "a viewport is to blame for the source it asked for, and not for that of one before it" {
+    // Kept; gone; gone, and another in its place; and that one then asks for the same.
+    for (goes, comes, asks) in [(false, false, false), (true, false, false), (true, true, false), (true, true, true)] {
+        let e = up()
+        let (s, _) = e.child()
+        let v = e.g.fresh()
+        scoot.ask.wp_viewporter_get_viewport(mut e.g.out, VIEWPORTS, v, s)
+        scoot.ask.wp_viewport_set_source(mut e.g.out, v, 60 * 256, 60 * 256, 20 * 256, 20 * 256)
+        scoot.ask.wl_surface_attach(mut e.g.out, s, BIG, 0, 0)
+        scoot.ask.wl_surface_commit(mut e.g.out, s)
+        // Held until the parent's commit, and only then the source is outside.
+        scoot.ask.wl_surface_attach(mut e.g.out, s, SMALL, 0, 0)
+        scoot.ask.wl_surface_commit(mut e.g.out, s)
+        if goes { scoot.ask.wp_viewport_destroy(mut e.g.out, v) }
+        assert e.go() == ""
+        let last = v
+        if comes {
+            last = e.g.fresh()
+            scoot.ask.wp_viewporter_get_viewport(mut e.g.out, VIEWPORTS, last, s)
+        }
+        if asks {
+            scoot.ask.wp_viewport_set_source(mut e.g.out, last, 60 * 256, 60 * 256, 20 * 256, 20 * 256)
+            scoot.ask.wl_surface_commit(mut e.g.out, s)
+        }
+        scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+        if !goes || asks {
+            assert e.verdict() == (last, scoot.wp_viewport.ERROR_OUT_OF_BUFFER) && is_own_source(e.w, e.g)
+            // The same of a viewport that asked for none is no fault of the client's.
+            e.g.cropped = [v + 100]
+            assert !is_own_source(e.w, e.g)
+            continue
+        }
+        assert e.go() == ""
+        // Nothing of the small buffer is where the source was, so nothing of it is drawn.
+        let at = slot_of(e.w, e.g, s)
+        let pieces: Vec<Piece> = []
+        e.w.scene(0, mut pieces)
+        assert !pieces.any({ p => p.spot.is_some() && p.spot.surface == at })
+        // With its next commit the source is gone too.
+        scoot.ask.wl_surface_commit(mut e.g.out, s)
+        scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+        assert e.go() == "" && e.w.clients[0].surfaces[at].crop is .None
+        pieces.clear()
+        e.w.scene(0, mut pieces)
+        assert pieces.any({ p => p.spot.is_some() && p.spot.surface == at && p.from == Rect.sized(0, 0, p.width, p.height) })
+    }
+}
+
 test "a viewport's source is unset by four times -1 only, and must be whole in both directions to set the size" {
     for (x, y, w, h, code) in [(0i32, 0i32, 2560i32 + 128, 2560i32, 1u32), (0, 0, 2560, 2560 + 1, 1), (-256, 0, 2560, 2560, 0), (0, -256, -256, -256, 0), (-256, -256, 2560, -256, 0)] {
         let e = up()
@@ -1474,4 +1522,65 @@ test "a surface that is a window once more waits for its answer once more" {
     scoot.ask.wl_surface_attach(mut e.g.out, e.s, BIG, 0, 0)
     scoot.ask.wl_surface_commit(mut e.g.out, e.s)
     assert e.verdict() == (x, 3)
+}
+
+test "a second button that goes down beside a menu closes it, and nobody hears it go up" {
+    // Again: the menu's program answers with another menu, which the pointer comes over.
+    for again in [false, true] {
+        let e = up()
+        e.w.point(1, 20.0, 20.0)
+        e.w.button(2, 0x111, true)
+        let serial = e.w.clients[0].recent[0]
+        let (_, _, menu) = e.menu(serial)
+        // On its own program's window it stays.
+        e.w.button(3, 0x112, true)
+        e.w.button(3, 0x112, false)
+        e.w.point(3, 399.0, 299.0)
+        assert e.go() == "" && e.w.menu() == .Some(0) && !e.w.seat.pointer.is_some()
+        e.w.button(4, 0x110, true)
+        assert e.go() == "" && e.w.menu() is .None && e.g.times(menu, 1) == 1
+        if again { let _ = e.menu(serial); assert e.go() == "" && e.w.menu() is .Some(_) }
+        e.w.point(5, 30.0, 30.0)
+        e.w.button(6, 0x110, false)
+        assert e.go() == "" && !e.w.seat.pointer.is_some() && e.g.times(POINTER, 3) == 0
+        e.w.button(7, 0x111, false)
+        assert e.go() == "" && e.w.seat.pointer.is_some() && e.g.times(POINTER, 3) == 0
+    }
+}
+
+test "a second button on a menu leaves it open, also when nobody heard the first" {
+    let e = up()
+    e.w.point(1, 20.0, 20.0)
+    e.w.button(2, 0x110, true)
+    e.w.button(2, 0x110, false)
+    let serial = e.w.clients[0].recent[0]
+    e.w.point(3, 399.0, 299.0)
+    e.w.button(4, 0x110, true)
+    let _ = e.menu(serial)
+    e.w.point(5, 20.0, 20.0)
+    e.w.button(6, 0x111, true)
+    assert e.go() == "" && e.w.menu() is .Some(_)
+}
+
+test "a second button leaves the menu of who drags something" {
+    let e = up()
+    let (source, device) = (e.g.fresh(), 0u32)
+    scoot.ask.wl_data_device_manager_create_data_source(mut e.g.out, CLIPBOARD, source)
+    e.g.say(mut e.w)
+    device = e.g.fresh()
+    scoot.ask.wl_data_device_manager_get_data_device(mut e.g.out, CLIPBOARD, device, SEAT)
+    e.g.say(mut e.w)
+    e.w.point(1, 20.0, 20.0)
+    e.w.button(2, 0x110, true)
+    let _ = e.menu(e.w.clients[0].recent[0])
+    scoot.ask.wl_data_device_start_drag(mut e.g.out, device, source, e.s, 0, e.w.seat.press)
+    assert e.go() == ""
+    assert e.w.seat.drag is .Some(_)
+    assert e.w.menu() is .Some(_)
+    e.w.point(3, 399.0, 299.0)
+    assert e.go() == "" && e.w.menu() is .Some(_)
+    e.w.button(4, 0x111, true)
+    assert e.go() == ""
+    assert e.w.seat.drag is .Some(_)
+    assert e.w.menu() is .Some(_)
 }

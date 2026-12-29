@@ -173,9 +173,16 @@ pub fn room_for(d: [u8], h: Label, most: u32) -> u64 {
         .Png => 0
         .Jpeg => rows.Jpeg.keeps(d)
         .Gif => h.size.w.to_u64() * h.size.h.to_u64() + 8192
-        .Webp => webp.room_for(d)
+        .Webp => webp.room_for(d, false)
     }
     kept + rows.rows_room(if h.format == .Png || h.format == .Jpeg { d } else { d[0..0] }, h.size.w, h.size.h, most)
+}
+
+/// Fails if a picture cannot be read now for want of room, of which `more` is for something else.
+pub fn find_rows(d: [u8], h: Label, most: u32, more: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { Undrawn } {
+    // To find out how much a WebP takes may itself take 60 MB.
+    if h.format == .Webp { find_room(webp.room_for(d, true), " for its pixels")? }
+    find_room(room_for(d, h, most) + more, " for its pixels")?
 }
 
 /// Begins to read a picture over `fill`. `most` of its rows are wanted at once.

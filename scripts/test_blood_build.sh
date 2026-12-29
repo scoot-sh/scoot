@@ -31,6 +31,7 @@ if [ "${1-}" = --plants ]; then
     [ "$(uname)" != Linux ] || plant "nothing is read ahead" "not read ahead" 's/^        cat "\$kept".*/        true \&/'
     [ "$(uname)" != Linux ] || plant "the largest is not" "not read ahead" 's| "\$kept"/memo\.\*||'
     [ "$(uname)" != Linux ] || plant "the reader goes on" "the reader is left" '/kill "\$ahead"/d'
+    plant "one cache for all" "one cache for all" 's/ BLOOD_CACHE_DIR=[^ ]*//'
     plant "told to end, it leaves what it started" "told to end with TERM" '/^    trap .*\$run \$ahead/d'
     [ "$(uname)" != Linux ] || plant "told to end, it leaves the reader" "told to end with TERM" 's/kill \$run \$ahead/kill $run/'
     plant "told to end, it leaves Blood" "told to end with TERM" 's/kill \$run \$ahead/kill $ahead/'
@@ -209,6 +210,12 @@ changed "after a build that was stopped" 0
 printf '#!/bin/sh\n[ "$1" != build ] || [ ! -e "%s/before" ] || . "%s/before"\n"%s" "$@"; r=$?\n[ "$1" != build ] || [ ! -e "%s/after" ] || . "%s/after"\nexit $r\n' "$dir" "$dir" "$real" "$dir" "$dir" >"$dir/path/blood"
 chmod +x "$dir/path/blood"
 changed "a Blood that is slow" 0
+# Blood refuses an object when another blood puts its own under that name meanwhile, so no two programs share them.
+echo "echo \"\$BLOOD_CACHE_DIR\" >>$dir/caches" >"$dir/before"
+rm "$made"/*
+left "each with a cache of its own" 0
+rm "$dir/before"
+if [ "$(sort -u "$dir/caches" | grep -c "^$dir/stores/quick/kept-")" = 3 ]; then echo "ok:     and no two share one"; else bad=1; echo "FAILED: one cache for all:"; cat "$dir/caches"; fi
 # meanwhile WHAT BEFORE AFTER: done during a build of one program and taken back, so that all
 # hashes are as before. Nobody knows what Blood read: the next run builds it again.
 meanwhile() {

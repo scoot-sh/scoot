@@ -37,12 +37,13 @@ type -P python3 > /dev/null || { echo "no python3 on PATH: nothing was run"; exi
 PROGRAMS=$(realpath "$PROGRAMS"); RUST=$(realpath "${RUST:-$PROGRAMS}"); OUT=${OUT:-$(mktemp -d)}
 rm -rf "$OUT"/{well,idle,at}; mkdir -p "$OUT"/{well,idle}; OUT=$(realpath "$OUT")
 # What they test may be a tool of this folder, or Blood itself.
-for p in "$PROGRAMS"/* "$PWD"/{plants,leaves.py,stopped.py,growth.py,pretended.sh,shipped.py,outside-numbers.py} "$PWD"/../{link,label}.sh "$(command -v blood)"; do [ ! -e "$p" ] || ln -s "$p" "$OUT/well/"; done
+for p in "$PROGRAMS"/* "$PWD"/{plants,leaves.py,stopped.py,growth.py,pretended.sh,shipped.py,outside-numbers.py,speed/github.py} "$PWD"/../{link,label}.sh "$(command -v blood)"; do [ ! -e "$p" ] || ln -s "$p" "$OUT/well/"; done
 for p in "$OUT/well"/* "$RUST"/*; do p=$(basename "$p"); [ -e "$OUT/idle/$p" ] || install -m 755 stand-in.py "$OUT/idle/$p"; done
 # Some start it with no PATH to find Python by.
 for p in "$OUT/idle"/*; do [ -L "$p" ] || sed -i "1s,.*,#!$(type -P python3)," "$p"; done
 # Those that play beside what is tested: nobody's own build is looked for.
 export RUST PROGRAMS OUT HERE HOST=$RUST SCOOT=$RUST/scoot MSG=$RUST/scoot SCOOTBG=$RUST/scootbg BG=$RUST/scootbg BAR=$RUST/scootbar TELL=$PROGRAMS/scootctl; . ./fonts.sh; export FONT JET PANEL_FONT=$FONT LOOKS=${LOOKS:-$HERE/../../looks} TREE=${TREE:-$RUST/sources}
+PACKAGES=${BLOOD_PKG_CACHE:-${BLOOD_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/blood}/v1/pkgs}
 BARE=$(tr : '\n' <<< "$PATH" | while read -r p; do [ -x "$p/blood" ] || printf '%s:' "$p"; done); export BARE=${BARE%:}
 ran=0
 # one NAME HOW THESE THOSE COMMAND: runs it on these, held against those, and judges.
@@ -52,7 +53,8 @@ one() {
   rm -rf "$own"; mkdir -p "$AT"; printf '%s\n' "$5" > "$own/command"
   # In the foreground: whoever ends this group ends leaves.py too, and with it all the rest.
   # TURN is not for the scripts: this one waited for the place, and some would wait for another.
-  ${TURN:-} env -u TURN timeout --foreground -k 5 "${LIMIT:-180}" python3 "$HERE/leaves.py" bash "$own/command" > "$own/said" 2>&1 < /dev/null || code=$?
+  # Some build a helper, three at once, and several blood disturb each other in one folder (../TESTS.md).
+  ${TURN:-} env -u TURN BLOOD_CACHE_DIR="$own/cache" BLOOD_PKG_CACHE="$PACKAGES" timeout --foreground -k 5 "${LIMIT:-180}" python3 "$HERE/leaves.py" bash "$own/command" > "$own/said" 2>&1 < /dev/null || code=$?
   # What it holds against them, or else its last word.
   said=$(grep -aE 'WRONG|BAD|FAILED|DIFFER|differs|DEAD|GONE|proves nothing|not run' "$own/said" | head -1); [ $code != 0 ] && [ -n "$said" ] || said=$(grep -av '^ *$' "$own/said" | tail -1)
   said=$(tr -d '\0' <<< "$said" | cut -c1-150)

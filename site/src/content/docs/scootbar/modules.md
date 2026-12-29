@@ -753,9 +753,18 @@ popups too (see their sections).
   popups square. Tooltips round the same way.
 - **What the network list shows**: one row per named network in scan
   order, each with its strength glyph where `icon-wifi` names four
-  glyphs, the associated one selected. A wheel scrolls a list taller than
-  the popup; a row too wide is cut with an ellipsis. Selecting a row closes
-  the popup and runs `connect N` on the network module.
+  glyphs, the associated one selected. A row too wide is cut with an
+  ellipsis. Selecting a row closes the popup and runs `connect N` on the
+  network module.
+- **On a low screen** a popup that fits neither under the bar nor over it
+  is made shorter, and its rows scroll: with a wheel, with two fingers on
+  a touchpad, or with **Up/Down** past the last row in sight. A submenu
+  opens at its top.
+- **A list that changes while it is open**, as when a scan finds a network,
+  scrolls so that the lit row stays where it is. Where it cannot scroll
+  that far, a row that **Up/Down** lit stays lit in its new place; after
+  the pointer, the row now under it is lit. If the lit row is gone, none
+  is, and **Enter** does nothing.
 - **Opened on the press, not the release**, the one exception to "clicks
   fire on release" ([pointer input](./modules.md#pointer-input)).
 - **It closes** on: a click outside it, **Escape**, a press on the bar (so
@@ -766,9 +775,11 @@ popups too (see their sections).
   session locking. A popup is never drawn over the lock screen.
 - **The keyboard**, only while a popup that grabbed is open: **Escape**
   closes it, **Up/Down** move the hover among its rows (clamped at the
-  ends), and **Enter** activates the hovered row as a click would. Without
-  a grab (an `invoke`-opened popup) there is no keyboard. The compositor's
-  keybindings still win.
+  ends, and scrolling to it), and **Enter** activates the hovered row as
+  a click would. Without a grab (an `invoke`-opened popup) there is no
+  keyboard. The compositor's keybindings still win. Under sway none of
+  these keys reach a popup: what is typed goes to the window that had the
+  keyboard, and only the pointer works the popup.
 - **Limits.** One popup at a time. A drag ends when the pointer leaves
   the popup. A compositor without `xdg_wm_base` refuses `popup` (said on
   stderr, or to `invoke`).

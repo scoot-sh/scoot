@@ -69,9 +69,10 @@ compared with had no popups. Rust against itself is the control in each comparis
   costs 6 to 10 s for each, not 1.5. `scripts/blood-build` keeps a store for each.
 - **What Blood keeps lies in `~/.cache/blood`**, or where `BLOOD_CACHE_DIR` says, and is not
   deleted with a worktree. A store of a checkout takes 0.1 to 0.4 GB, and Blood never
-  frees one; the compiled code that all share it keeps below `BLOOD_CACHE_MAX_GB` (10; 2 in
+  frees one; the compiled code there, which `blood` called by itself shares among all, it keeps below `BLOOD_CACHE_MAX_GB` (10; 2 in
   our shell). `scripts/blood-trim` deletes the stores of checkouts that are gone, then the oldest above
-  4 GB (`BLOOD_STORES_GB`), Blood's and ours, and leaves those of other projects alone. The shell, `blood-test` and `blood-build` run it. To
+  5 GB (`BLOOD_STORES_GB`; all tests and programs of one checkout take 4.8), Blood's and ours, and leaves those of other projects alone. The shell, `blood-test` and `blood-build` run it. Those
+  two keep the compiled code of each run with its store: several `blood` at once disturb each other in one folder (`TESTS.md`). To
   free all of ours: `scripts/blood-trim 0`; what is shared: `blood cache prune --max-gb 0`. A store named by `BLOOD_DB` is
   yours to delete; inside `blood/` 0.0.23 refuses one. An old `blood/.blood` is not read any more.
 - A package that uses one with FFI needs `allow_ffi: true` in its `Dep`, and the

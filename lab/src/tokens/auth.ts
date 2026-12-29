@@ -40,6 +40,8 @@ export const MESSAGE_LINE = 20
 /** A warning's or an error's weight in the row, and an information line's or a hint's. */
 export const MESSAGE_WEIGHT = 500
 export const INFO_WEIGHT = 450
+/** A hint's strength, where it still reads 4.5:1 over the wallpaper. */
+export const HINT = { alpha: 219 / 255 } as const
 
 export const ICON_BUTTON = 40
 export const ICON_GLYPH = 20
@@ -75,6 +77,8 @@ export const LIST_FADE = 24
 export const POWER_INSET = 24
 /** The widest the power row's refusal line runs before it wraps, right-aligned under the row: room for the longest of the screen's own refusals on one line (the login screen's blood/scoot-greet/corner.blood draws it). */
 export const POWER_REFUSED_WIDTH = 400
+/** The plate behind that line where the wallpaper hides it: how far it goes past the words, and its corners. */
+export const REFUSED_PLATE = { x: 8, y: 4, radius: 12 } as const
 
 /** The focus ring: width and offset, the background halo, the field's bloom. */
 export const RING = { width: 2, offset: 2, halo: 1, haloAlpha: 153, glow: 6, glowAlpha: 89 } as const

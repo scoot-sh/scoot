@@ -77,12 +77,25 @@ priv fn settle_covers(mut w: World) {
     let a = w.outputs[o].active
     let c = w.outputs[o].workspaces[a].focused
     if c >= w.outputs[o].workspaces[a].columns.len() { return }
-    for i in 0..w.outputs[o].workspaces[a].columns[c].windows.len() {
-        if i == w.outputs[o].workspaces[a].columns[c].focused { continue }
-        let id = w.outputs[o].workspaces[a].columns[c].windows[i]
-        drop_cover(mut w.windows, id, .Fullscreen)
-        drop_cover(mut w.windows, id, .Maximized)
+    uncover_behind(mut w.windows, w.outputs[o].workspaces[a].columns[c])
+}
+
+/// Ends what windows behind the focused one of the column cover with.
+priv fn uncover_behind(mut all: Map<WindowId, Window>, c: Column) {
+    for i in 0..c.windows.len() {
+        if i == c.focused { continue }
+        drop_cover(mut all, c.windows[i], .Fullscreen)
+        drop_cover(mut all, c.windows[i], .Maximized)
     }
+}
+
+/// Which of a column's windows covers, a fullscreen one before a maximized one, and `first` before others.
+priv fn covering_in(all: Map<WindowId, Window>, windows: Vec<WindowId>, first: Option<u64>) -> Option<u64> {
+    for kind in [Cover.Fullscreen, .Maximized] {
+        if first is .Some(i) && has_cover(all, windows[i], kind) { return first }
+        if windows.find_index({ id => has_cover(all, id, kind) }) is .Some(i) { return .Some(i) }
+    }
+    .None
 }
 
 /// A window that left its place covers nothing in the new one.

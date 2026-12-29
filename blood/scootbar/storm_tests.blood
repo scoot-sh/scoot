@@ -367,10 +367,15 @@ priv fn Rig.compare(mut r: Rig, spot: Option<(i64, i64)>) -> str needs { std.sys
             let ask = "\"type\":\"invoke\",\"id\":\"volume\",\"action\":\"popup\",\"output\":\"${r.c.outputs[i].name}\""
             let _ = if x == 0 { r.asks(ask) } else { g.asks(ask) }
             if why == "" && !(if x == 0 { r.rest(200)? } else { g.rest(200)? }) { why = "with a popup it does not come to rest" }
-            // One that was open may have been scrolled. The new one knows only now how much of it is in sight.
+            // One that was open may have been scrolled, and the keys may have lit a row of it.
+            // The new one knows only now how much of it is in sight.
             if x == 1 && open != 0 && r.b.pops.at(.Menu) is .Some(old) && g.b.pops.at(.Menu) is .Some(new) {
                 let hand = g.b.pops.all[new].hand
                 hand.scroll = std.num.min(r.b.pops.all[old].hand.scroll, g.b.pops.all[new].canvas.plan.slack())
+                if r.b.pops.all[old].hand.keyed {
+                    hand.on = r.b.pops.all[old].hand.on
+                    hand.keyed = true
+                }
                 g.b.pops.all[new].handle(hand)
                 if why == "" && !g.rest(200)? { why = "with a scrolled popup it does not come to rest" }
             }
@@ -742,6 +747,73 @@ test "a toast goes along with what it is about, and a menu puts new colors on wh
                     let said = if r.b.modules.volume.talk.loudness.of_device(b"sink") is .Some(to) { to.level } else { 0 }
                     if said != level { std.r#test.fail_msg("a turn by ${by} asks for ${said}, not ${level}") }
                 }
+                r.close()
+            }
+        }?
+    }
+}
+
+/// The row lit in the open menu.
+priv fn Rig.lit(r: Rig) -> Option<u64> { if r.b.pops.at(.Menu) is .Some(i) { r.b.pops.all[i].hand.on } else { .None } }
+
+/// What the open popup shows.
+priv fn Rig.popup(r: Rig) -> Vec<u8> { if r.c.face("popup") is .Some(f) { r.c.faces[f].picture.clone() } else { [] } }
+
+test "the row that the keys chose stays lit in new colors, until the pointer leaves the menu or the menu closes" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("b") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let ends = scootkit.sys.pair()?
+                let talk = scootbar.pulse.Talk { source: false, step: 5, most: 100, shown: true }
+                talk.device.name = b"sink".to_vec()
+                talk.device.level = 32_113
+                let r = rig("${dir}/a", Desk { note: 1, talk }, scootui.pretend.Compositor.new(ends.1, 120), ends)?
+                assert r.rest(200)?
+                let bar = r.c.faces[r.c.face("scootbar") ?? 0].clone()
+                let at = number(r.asks("\"type\":\"layout\""), "x", where_is(r.asks("\"type\":\"layout\""), "volume") ?? 0) + 3
+                // The words, the slider, and what mutes: only that can be pressed.
+                let mute: Option<u64> = .Some(2)
+                for leaves in [true, false] {
+                    // Only a menu opened by a press hears the keys.
+                    r.c.point(bar.id, at, bar.logical().1 / 2)
+                    r.c.button(0x110, true)
+                    r.c.button(0x110, false)
+                    r.c.point(0, 0, 0)
+                    assert r.rest(200)? && r.menu() != 0 && r.lit() is .None
+                    let plain = r.popup()
+                    let popup = r.c.faces[r.c.face("popup") ?? 0].id
+                    r.c.focus_on(popup)
+                    r.c.key(108)
+                    assert r.rest(200)? && r.lit() == mute && r.popup() != plain
+                    // A bar that starts now shows the same, with that row lit.
+                    let why = r.compare(.None)?
+                    if why != "" { std.r#test.fail_msg(why) }
+                    if leaves {
+                        r.d.look = 1
+                        std.sys.Fs.write("${r.folder}/look.toml", std.bytes.of_str(LOOKS[1]))?
+                        let _ = r.asks("\"type\":\"reload-look\"")
+                        assert r.rest(200)? && r.lit() == mute
+                        why = r.compare(.None)?
+                        if why != "" { std.r#test.fail_msg(why) }
+                        // Onto the row itself, then away.
+                        let card = r.c.faces[r.c.face("popup") ?? 0].logical()
+                        let y = card.1
+                        while y > 0 && (y == card.1 || r.lit() is .None) { y -= 4; r.c.point(popup, card.0 / 2, y); r.turn()? }
+                        assert r.lit() == mute
+                        r.c.point(0, 0, 0)
+                        assert r.rest(200)? && r.menu() != 0 && r.lit() is .None
+                        why = r.compare(.None)?
+                        if why != "" { std.r#test.fail_msg(why) }
+                    }
+                    r.dismiss()
+                    assert r.rest(200)? && r.menu() == 0
+                }
+                // And the next one begins with none.
+                r.c.point(bar.id, at, bar.logical().1 / 2)
+                r.c.button(0x110, true)
+                r.c.button(0x110, false)
+                r.c.point(0, 0, 0)
+                assert r.rest(200)? && r.menu() != 0 && r.lit() is .None
                 r.close()
             }
         }?

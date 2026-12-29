@@ -126,6 +126,20 @@ priv fn lock_file(rgb: [u8], size: Size) -> Vec<u8> {
     image.png_encode(image.Image { w: size.w, h: size.h, pixels }) catch { _ => [] }
 }
 
+/// How many bytes it takes at most to make both copies of an output's picture of their means. Packing one
+/// for the lock takes its pixels three times: as they are, as they pack well, and packed. The tables of the
+/// compressor are among what `find_room` asks for beside it.
+fn copies_room(size: Size) -> u64 {
+    let (frost, lock) = (frost_size(size), copy_size(size, LOCK_SIDE))
+    (frost.w * frost.h).to_u64() * 4 + (lock.w * lock.h).to_u64() * 12
+}
+
+/// The copies for panels and for the lock.
+pub fn both_copies(move frost: Means, move lock: Means, size: Size) -> (Vec<u8>, Vec<u8>) needs { std.os.Libc, scootkit.sys.Sys } fails { Undrawn } {
+    find_room(copies_room(size), " for its copies")?
+    (frost_copy(frost), lock_copy(move lock))
+}
+
 pub fn lock_means(size: Size) -> Means { Means.new(size, copy_size(size, LOCK_SIDE)) }
 
 pub fn lock_copy(move m: Means) -> Vec<u8> {

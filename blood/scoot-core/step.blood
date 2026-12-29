@@ -18,6 +18,13 @@ priv enum Said {
 
 priv fn new_session() -> Session { Session { world: World.new(Config {}) } }
 
+/// One that does as the Rust crate also where ours does better.
+priv fn rust_session() -> Session {
+    let e = new_session()
+    e.world.forgets = true
+    e
+}
+
 /// Past the end is zero.
 priv fn arg(s: Vec<u64>, i: u64) -> u64 { if i < s.len() { s[i] } else { 0 } }
 
@@ -103,7 +110,9 @@ priv fn take_step(mut e: Session, s: Vec<u64>) -> Said {
     match arg(s, 0) {
         0 => {
             if arg(s, 1) == 0 {
+                let forgets = e.world.forgets
                 e.world = World.new(arg_config(s))
+                e.world.forgets = forgets
                 e.gone.clear()
             } else {
                 e.world.set_config(arg_config(s))

@@ -384,11 +384,12 @@ def outdated(scoot):
 
 def tried(scoot):
     """The machine is to sleep while nobody knows yet if the locker works."""
-    for name, does, check_, low, high, locks in [("works", "", "sleep 1", 0.4, 1.5, True), ("fails", "exit 1", "sleep 1; exit 1", 0.4, 1.5, False), ("hangs", "", "exec sleep 60", 1.8, 2.6, True)]:
+    # The locker is started unasked at 40 % of logind's seconds: the first two end well before.
+    for name, does, check_, most, low, high, locks in [("works", "", "sleep 1", 10, 0.4, 3.8, True), ("fails", "exit 1", "sleep 1; exit 1", 10, 0.4, 3.8, False), ("hangs", "", "exec sleep 60", 5, 1.8, 3.4, True)]:
         s = Scootlock()
         s.set(does, check_)
         d = Desk(scoot, [s.path])
-        l = Logind(d.bus)
+        l = Logind(d.bus, most)
         check(f"a locker that is being tried, and {name}: a delay is held", ready(l))
         took = l.sleep()
         check("... " + ("locked, then asleep" if locks else "asleep once that is known, and open, as nobody could open it"), d.locked() == locks and s.ran() == locks and low < took < high, f"{took * 1000:.0f} ms, locked {d.locked()}")

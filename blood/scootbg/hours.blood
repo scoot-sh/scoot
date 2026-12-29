@@ -42,6 +42,22 @@ pub fn hour_at(hours: [u32; 4], now: i64, offset: |i64| -> i64) -> (Hour, i64) {
     (hour, next ?? now + DAY_LONG)
 }
 
+/// The hour it is, with `timer` (a raw descriptor) set to go off when the next begins. A clock that
+/// is set between the two is read again: nobody else tells of it, and the picture would stay for as long.
+/// Also the error, if the timer cannot be set.
+priv fn watch_hour(timer: i32, hours: [u32; 4], offset: |i64| -> i64) -> (Hour, Option<i32>) needs { std.sys.Clock, scootkit.sys.Sys } {
+    let now = std.sys.Clock.wall().ns.div_floor(1_000_000_000)
+    let shown = hour_at(hours, now, offset)
+    for _ in 0..4 {
+        try { scootkit.sys.arm(timer, shown.1)? } catch { std.os.Errno { code } => return (shown.0, .Some(code)) }
+        let after = std.sys.Clock.wall().ns.div_floor(1_000_000_000)
+        if after >= now && after < shown.1 { break }
+        now = after
+        shown = hour_at(hours, now, offset)
+    }
+    (shown.0, .None)
+}
+
 /// The variant for an hour: the one that names most of what holds, where the
 /// hour counts for more than the scheme.
 pub fn Section.variant(s: Section, hour: Option<Hour>) -> Option<u64> {
@@ -123,17 +139,15 @@ pub fn Daemon.chosen(mut b: Daemon) -> Option<str> needs { std.sys.Fs, std.sys.C
     if s.variants.len() == 0 { return .None }
     let hour: Option<Hour> = .None
     if timed {
-        let now = std.sys.Clock.wall().ns / 1_000_000_000
         // Asked for each time, a few times a day: the person may be in another zone by now. When
         // they are, this is looked at again once that is heard.
         b.look_at_zone()
         let _ = b.home[0].heard()
-        let (is, next) = hour_at(s.hours, now, { t => b.home[0].at(t).offset_secs.to_i64() })
+        let code: Option<i32> = .None
+        if b.clock < 0 { try { b.clock = std.os.into_raw(scootkit.sys.timer()?) } catch { std.os.Errno { code: why } => code = .Some(why) } }
+        let (is, wrong) = watch_hour(b.clock, s.hours, { t => b.home[0].at(t).offset_secs.to_i64() })
         hour = .Some(is)
-        try {
-            if b.clock < 0 { b.clock = std.os.into_raw(scootkit.sys.timer()?) }
-            scootkit.sys.arm(b.clock, next)?
-        } catch { std.os.Errno { code } => b.words.push("cannot arm the wallpaper variants' timer (${trouble(code)}); the wallpaper changes with the time of day only at the next apply-config") }
+        if (if code is .Some(_) { code } else { wrong }) is .Some(code) { b.words.push("cannot arm the wallpaper variants' timer (${trouble(code)}); the wallpaper changes with the time of day only at the next apply-config") }
     }
     let base = if s.base() is .Some(p) { p.path.clone() } else { "" }
     let .Some(i) = s.variant(hour) else { return .Some(base) }

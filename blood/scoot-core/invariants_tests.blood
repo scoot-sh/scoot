@@ -221,6 +221,168 @@ test "a monitor unplugged and put back has all it had, and the focus stays on it
     }) == ""
 }
 
+/// Two windows in one column on output 1, which goes; the one behind, 9, becomes fullscreen on output 13.
+priv fn covered_away() -> Session {
+    let steps: Vec<Vec<u64>> = [
+        [1u64, 1, 1123, 1185, 1550, 1161]
+        [5u64, 2, 1, 1, 1, 1, 0, 0, 1354, 125, 1, 9000000]
+        [5u64, 9, 1, 1, 0, 1, 1000, 0, 0, 0, 1, 5]
+        [26u64, 1]
+        [1u64, 13, 252, 512, 1435, 902]
+        [13u64, 1]
+        [9u64, 9]
+        [41u64, 9, 1]
+    ]
+    let e = new_session()
+    for s in steps { let _ = take_step(mut e, s); assert broken(e.world) is .None }
+    e
+}
+
+test "a column that comes home shows the window that was made fullscreen since" {
+    let e = covered_away()
+    // Another window has the focus, on another workspace or beside it.
+    let _ = take_step(mut e, [5u64, 58, 1, 23, 1, 0, 0, 0, 0, 0, 1, 45])
+    let _ = take_step(mut e, [1u64, 59, 2636, 45, 1303, 308])
+    let _ = take_step(mut e, [14u64, 0, 59])
+    let home = OutputId { n: 59 }
+    assert broken(e.world) is .None && contents(e.world, home) != "" && e.world.fullscreen_on(home) == Option<WindowId>.Some(WindowId { n: 9 })
+}
+
+test "of two windows that cover, only the one in front still does once they share a column again" {
+    let e = covered_away()
+    // 9 has the focus, and a column of its own now; 2 covers in the one it left.
+    let _ = e.world.handle_action(.ConsumeOrExpel(.Right))
+    for id in [2u64, 9] { let _ = e.world.handle_action(.SetFullscreen { id: WindowId { n: id }, fullscreen: true }) }
+    assert e.world.is_fullscreen(WindowId { n: 2 }) && e.world.is_fullscreen(WindowId { n: 9 })
+    let _ = take_step(mut e, [1u64, 59, 2636, 45, 1303, 308])
+    let _ = take_step(mut e, [14u64, 0, 59])
+    assert broken(e.world) is .None && !e.world.is_fullscreen(WindowId { n: 2 }) && e.world.fullscreen_on(OutputId { n: 59 }) == Option<WindowId>.Some(WindowId { n: 9 })
+}
+
+test "whatever is made to cover while monitors come and go, no window covers from behind another" {
+    let homes: u64 = 0
+    assert prove.flaw(verify.check(seed: 14, trials: 300) { mut t =>
+        let e = random_world(mut t, if t.pick(2) == 0 { .Replug } else { .Plain }, 20)
+        while e.world.outputs.len() < 2 {
+            e.next_id += 1
+            let _ = e.world.handle_event(.OutputAdded { id: OutputId { n: 5000 + e.next_id }, area: Rect { x: 0, y: 0, w: 800, h: 600 } })
+        }
+        for turn in 0u64..10 {
+            let (id, area) = e.world.outputs()[t.pick(e.world.outputs.len())]
+            if e.world.outputs.len() < 2 { return true }
+            let .Some(record) = e.world.evict_output(id) else { return false }
+            for _ in 0..1 + t.pick(3) {
+                let ids = e.world.windows()
+                if ids.is_empty() { break }
+                let _ = e.world.handle_action(.FocusWindowId { id: ids[t.pick(ids.len())] })
+                let _ = e.world.handle_action(if t.pick(2) == 0 { .ToggleFullscreen } else { .ToggleMaximize })
+            }
+            let ids = e.world.windows()
+            if !ids.is_empty() { let _ = e.world.handle_action(.FocusWindowId { id: ids[t.pick(ids.len())] }) }
+            let focus = e.world.focused_window()
+            let back = OutputId { n: 80_000 + turn }
+            let _ = e.world.handle_event(.OutputAdded { id: back, area })
+            if e.world.restore_output(back, record) > 0 { homes += 1 }
+            if broken(e.world) is .Some(_) { return false }
+            // The focus stays, or is on the dialog that covers its window again.
+            if focus is .Some(_) && e.world.focused_window() != focus && !(e.world.focused_window() is .Some(id) && e.world.is_floating(id) && (e.world.is_fullscreen(id) || e.world.is_maximized(id))) { return false }
+        }
+        true
+    }) == ""
+    assert homes > 500
+}
+
+test "a screen seen late to be another gets that one's windows, and the view stays with the user" {
+    let stayed: u64 = 0
+    assert prove.flaw(verify.check(seed: 15, trials: 2000) { mut t =>
+        let e = random_world(mut t, if t.pick(2) == 0 { .Replug } else { .Plain }, 60)
+        while e.world.outputs.len() < 3 {
+            e.next_id += 1
+            let _ = e.world.handle_event(.OutputAdded { id: OutputId { n: 5000 + e.next_id }, area: Rect { x: 0, y: 0, w: 800, h: 600 } })
+        }
+        let .Some(record) = e.world.evict_output(e.world.outputs[t.pick(e.world.outputs.len())].id) else { return false }
+        let ids = e.world.windows()
+        if ids.is_empty() { return true }
+        let _ = e.world.handle_action(.FocusWindowId { id: ids[t.pick(ids.len())] })
+        let focus = e.world.focused_window()
+        let late = e.world.outputs[t.pick(e.world.outputs.len())].id
+        let here = e.world.focused_output() == Option<OutputId>.Some(late)
+        if e.world.restore_output(late, record) > 0 && here { stayed += 1 }
+        broken(e.world) is .None && e.world.focused_window() == focus
+    }) == ""
+    assert stayed > 30
+}
+
+/// What each output shows, but for those that show an empty workspace.
+priv fn shown(w: World, id: OutputId) -> str {
+    let .Some(o) = output_index(w, id) else { return "" }
+    let b = std.bytes.Bytes.new()
+    let ws: view Workspace = w.outputs[o].workspaces[w.outputs[o].active]
+    say_columns(mut b, ws.columns)
+    b.push_str(" |")
+    say_ids(mut b, ws.floating)
+    b.to_str() ?? "?"
+}
+
+test "monitors that go one after another each have all they had, in whatever order they are back" {
+    assert prove.flaw(verify.check(seed: 10, trials: 600) { mut t =>
+        let e = random_world(mut t, if t.pick(2) == 0 { .Replug } else { .Plain }, 60)
+        while e.world.outputs.len() < 2 + t.pick(3) {
+            e.next_id += 1
+            let _ = e.world.handle_event(.OutputAdded { id: OutputId { n: 5000 + e.next_id }, area: Rect { x: 0, y: 0, w: 800, h: 600 } })
+        }
+        let focus = e.world.focused_window()
+        let had: Vec<(OutputId, str)> = []
+        for o in e.world.outputs { had.push((o.id, contents(e.world, o.id))) }
+        let gone: Vec<(EvictedOutput, Rect, u64)> = []
+        for _ in 0..1 + t.pick(e.world.outputs.len() - 1) {
+            let (id, area) = e.world.outputs()[t.pick(e.world.outputs.len())]
+            let .Some(record) = e.world.evict_output(id) else { return false }
+            let .Some(at) = had.find_index({ x => x.0 == id }) else { return false }
+            gone.push((move record, area, at))
+        }
+        let next: u64 = 77_000
+        while !gone.is_empty() {
+            let .Some(one) = gone.try_remove(t.pick(gone.len())) else { return false }
+            next += 1
+            had[one.2].0 = OutputId { n: next }
+            // Whoever is said to have its windows has some, unless all it had was taken in and is home.
+            let holder = e.world.holder(one.0)
+            let has = one.0.workspaces.any({ ws =>
+                let window = if ws.columns.is_empty() { ws.floating[0] } else { ws.columns[0].windows[0] }
+                locate(e.world, window) is .Some(at) && holder is .Some(h) && h.0 == e.world.outputs[at.output].id
+            })
+            let _ = e.world.handle_event(.OutputAdded { id: had[one.2].0, area: one.1 })
+            if e.world.restore_output(had[one.2].0, one.0) > 0 && !has { return false }
+            // At once, before what it had taken in of others that are not back yet.
+            if !contents(e.world, had[one.2].0).starts_with(had[one.2].1) || broken(e.world) is .Some(_) { return false }
+        }
+        had.all({ x => contents(e.world, x.0) == x.1 }) && (focus is .None || e.world.focused_window() == focus)
+    }) == ""
+}
+
+test "a monitor in the place of the last that went gives that one's windows back, and has its own" {
+    assert prove.flaw(verify.check(seed: 12, trials: 600) { mut t =>
+        let e = random_world(mut t, if t.pick(2) == 0 { .Replug } else { .Plain }, 60)
+        if e.world.outputs.len() < 2 { return true }
+        let (gone, area) = e.world.outputs()[t.pick(e.world.outputs.len())]
+        let (hers, focus) = (contents(e.world, gone), e.world.focused_window())
+        let had: Vec<(OutputId, str)> = []
+        for o in e.world.outputs { had.push((o.id, contents(e.world, o.id))) }
+        let .Some(record) = e.world.evict_output(gone) else { return false }
+        let .Some(stays) = record.removal.adopted_by else { return false }
+        let .Some(at) = had.find_index({ x => x.0 == stays }) else { return false }
+        let mine = had[at].1.clone()
+        let part = e.world.part_output(stays, record)
+        if hers == "" || mine == "" { return part is .None && contents(e.world, stays) == "$hers$mine" }
+        let .Some(own) = part else { return false }
+        let back = OutputId { n: 77_777 }
+        let _ = e.world.handle_event(.OutputAdded { id: back, area })
+        let _ = e.world.restore_output(back, own)
+        broken(e.world) is .None && contents(e.world, back) == mine && contents(e.world, stays) == hers && (focus is .None || shown(e.world, stays) != " |" && e.world.focused_window() == focus)
+    }) == ""
+}
+
 test "leaving fullscreen or maximized puts every window back where it was" {
     assert prove.flaw(verify.check(seed: 7, trials: 400) { mut t =>
         let e = random_world(mut t, .Plain, 60)

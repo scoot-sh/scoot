@@ -25,6 +25,12 @@ export interface Pixels {
 export interface ScrimAlphas {
   text: number
   subject: number
+  /** How far from the text side the text alpha holds, a fraction of the width (absent: SCRIM_HOLD). */
+  hold?: number
+  /** The look has no contrast to spare over this wallpaper: no glow, and the colon and the hint in full `foreground`. */
+  full?: boolean
+  /** The hint in full `foreground`: at 86 % it would not read 4.5:1 here. */
+  hint?: boolean
 }
 
 /** Where the gradient holds the text alpha, and where it reaches the subject's, as fractions of the width from the text side. */
@@ -42,9 +48,10 @@ export function scrimAt(x: number, side: Side, s: ScrimAlphas, highContrast = fa
   if (highContrast) return SCRIM_HIGH_CONTRAST / 255
   if (side === "center") return s.text
   const from = side === "left" ? x : 1 - x
-  if (from <= SCRIM_HOLD) return s.text
+  const hold = s.hold ?? SCRIM_HOLD
+  if (from <= hold) return s.text
   if (from >= SCRIM_REACH) return s.subject
-  const t = (from - SCRIM_HOLD) / (SCRIM_REACH - SCRIM_HOLD)
+  const t = (from - hold) / (SCRIM_REACH - hold)
   return s.text + (s.subject - s.text) * t
 }
 
@@ -54,7 +61,8 @@ export function scrimCss(bg: string, side: Side, s: ScrimAlphas, highContrast = 
   const c = (alpha: number) => `rgb(${r} ${g} ${b} / ${alpha.toFixed(3)})`
   if (highContrast || side === "center") return c(scrimAt(0, side, s, highContrast))
   const dir = side === "left" ? "90deg" : "270deg"
-  return `linear-gradient(${dir}, ${c(s.text)} 0%, ${c(s.text)} ${SCRIM_HOLD * 100}%, ${c(s.subject)} ${SCRIM_REACH * 100}%, ${c(s.subject)} 100%)`
+  const hold = s.hold ?? SCRIM_HOLD
+  return `linear-gradient(${dir}, ${c(s.text)} 0%, ${c(s.text)} ${hold * 100}%, ${c(s.subject)} ${Math.max(SCRIM_REACH, hold) * 100}%, ${c(s.subject)} 100%)`
 }
 
 /** The glow behind the clock: center and radius in output px. */
@@ -162,20 +170,37 @@ export function worstIn(c: Composite, rect: Rect, ink: string, inkAlpha = 1, fil
 }
 
 /**
+ * The solver's next try after `s`, for text that ends at `end` (a fraction
+ * of the width from its side), or null when there is none: SCRIM_STEP more
+ * up to SCRIM_CAP, then high contrast's SCRIM_HIGH_CONTRAST, then the text
+ * alpha held to the text's end. A look that still does not read has no
+ * contrast to spare: it gives up the glow and the paler inks (`full`) and
+ * tries again from `start`, now up to 1, where the picture is hidden there. As
+ * scootlock and scootgreet do (blood/scootui/draw/bake.blood).
+ */
+export function stronger(s: ScrimAlphas, end: number, start: ScrimAlphas): ScrimAlphas | null {
+  const text = Math.round(s.text * 255)
+  if (text >= 255) return null
+  if (text >= SCRIM_HIGH_CONTRAST && (s.hold ?? SCRIM_HOLD) < end) return { ...s, hold: Math.min(1, end) }
+  if (text >= SCRIM_HIGH_CONTRAST && !s.full) return { ...start, full: true }
+  const next = text >= SCRIM_HIGH_CONTRAST ? Math.min(255, text + SCRIM_STEP) : text >= SCRIM_CAP ? SCRIM_HIGH_CONTRAST : Math.min(SCRIM_CAP, text + SCRIM_STEP)
+  return { ...s, text: next / 255 }
+}
+
+/**
  * The bake-time solver: the text column's alpha, raised from the look's
  * start in SCRIM_STEP steps until `fg` reads 4.5:1 at the worst sample in
- * `column`, up to SCRIM_CAP. When even the cap falls short, the text side
- * takes high contrast's alpha (SCRIM_HIGH_CONTRAST), as scootlock's bake
- * does (blood/scootui/draw/bake.blood); `reached` false when that falls
- * short too.
+ * `column`, by the steps of {@link stronger}. `reached` false when `fg`
+ * does not read on the look's own `background` either.
  */
 export function solveScrim(c: Omit<Composite, "scrim">, start: ScrimAlphas, column: Rect, fg: string, need = 4.5): { scrim: ScrimAlphas; worst: number; reached: boolean } {
-  let text = start.text
+  const end = (c.side === "right" ? c.w - column.x : column.x + column.w) / c.w
+  let scrim: ScrimAlphas = { ...start }
   for (;;) {
-    const scrim = { text, subject: Math.min(start.subject, text) }
-    const { ratio } = worstIn({ ...c, scrim }, column, fg)
+    const { ratio } = worstIn({ ...c, scrim, glow: scrim.full ? null : c.glow }, column, fg)
     if (ratio >= need) return { scrim, worst: ratio, reached: true }
-    if (text >= SCRIM_HIGH_CONTRAST / 255 - 1e-9) return { scrim, worst: ratio, reached: false }
-    text = text >= SCRIM_CAP / 255 - 1e-9 ? SCRIM_HIGH_CONTRAST / 255 : Math.min(SCRIM_CAP / 255, text + SCRIM_STEP / 255)
+    const next = stronger(scrim, end, start)
+    if (!next) return { scrim, worst: ratio, reached: false }
+    scrim = next
   }
 }

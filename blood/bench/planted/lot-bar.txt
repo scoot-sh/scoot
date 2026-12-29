@@ -40,9 +40,9 @@ fn Pop.clear(p: Pop) -> bool { p.canvas.radius > 0 || p.canvas.cast.alpha > 0 ||
 >>>>
 
 <<<< scootbar/popups.blood  # Bar.pop_enter
-    b.pops.all[i].pointer = .Some((b.link.wire.word(e, 2).to_i32().to_i64(), b.link.wire.word(e, 3).to_i32().to_i64()))
+    b.pops.all[i].enter(b.link.wire.word(e, 2).to_i32().to_i64(), b.link.wire.word(e, 3).to_i32().to_i64())
 ====
-    b.pops.all[i].pointer = .Some((b.link.wire.word(e, 2).to_i32().to_i64(), b.link.wire.word(e, 4).to_i32().to_i64()))
+    b.pops.all[i].enter(b.link.wire.word(e, 2).to_i32().to_i64(), b.link.wire.word(e, 4).to_i32().to_i64())
 >>>>
 
 <<<< scootbar/wayland.blood  # Bar.event
@@ -86,9 +86,9 @@ fn Pop.clear(p: Pop) -> bool { p.canvas.radius > 0 || p.canvas.cast.alpha > 0 ||
 >>>>
 
 <<<< scootbar/pops.blood  # Pops.redress
-    if o.layer != was.layer || o.scale != was.scale || o.bottom != was.bottom || o.room() != was.room() || asks.0 > size.0 || asks.1 > size.1 || (canvas.radius > 0) != (p.all[i].canvas.radius > 0) { return false }
+    if o.layer != was.layer || o.scale != was.scale || o.bottom != was.bottom || o.room() != was.room() || asks.0 > had.0 || asks.1 > had.1 || (canvas.radius > 0) != (p.all[i].canvas.radius > 0) { return false }
 ====
-    if o.layer != was.layer || o.scale != was.scale || o.bottom != was.bottom || o.room() != was.room() || asks.0 > size.0 || asks.1 > size.1 || (canvas.radius >= 0) != (p.all[i].canvas.radius > 0) { return false }
+    if o.layer != was.layer || o.scale != was.scale || o.bottom != was.bottom || o.room() != was.room() || asks.0 > had.0 || asks.1 > had.1 || (canvas.radius >= 0) != (p.all[i].canvas.radius > 0) { return false }
 >>>>
 
 <<<< scootbar/popups.blood  # Bar.pop_pointer
@@ -152,9 +152,9 @@ fn Pop.clear(p: Pop) -> bool { p.canvas.radius >= 0 || p.canvas.cast.alpha > 0 |
 >>>>
 
 <<<< scootbar/pops.blood  # Pop.configured
-    if x.told == x.size || width < 1 || height < 1 || width > MOST || height > MOST { return }
+    if x.told != x.size && width >= 1 && height >= 1 && width <= MOST && height <= MOST {
 ====
-    if x.told != x.size || width < 1 || height < 1 || width > MOST || height > MOST { return }
+    if x.told == x.size && width >= 1 && height >= 1 && width <= MOST && height <= MOST {
 >>>>
 
 <<<< scootbar/hands.blood  # Bar.wheel

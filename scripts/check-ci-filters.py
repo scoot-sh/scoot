@@ -43,6 +43,7 @@ HAND_PROBES = (
     ("blood/package.lock", "blood"),
     ("blood/workspace.blood", "blood"),
     ("nix/blood.nix", "blood"),
+    ("nix/blood-itself.c", "blood"),
     ("nix/blood-apps.nix", "blood"),
     ("nix/blood-apps.nix", "blood_ship"),
     ("nix/blood-vm-test.nix", "blood_ship"),

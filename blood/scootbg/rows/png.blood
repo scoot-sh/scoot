@@ -32,6 +32,8 @@ pub struct Png {
     /// Every second row, from the first on, and whether they are there.
     priv laced: bool
     priv evens: Vec<u8> = []
+    /// A row of one of the passes that make these, until they are there.
+    priv pass: Vec<u8> = []
     priv full: bool = false
 }
 
@@ -40,11 +42,27 @@ fn at_once(h: u32) -> u32 { std.num.min(EIGHT.to_u32(), h) }
 
 fn Png.is_one(d: [u8]) -> bool { d.len() > 28 && d[1..4].eq(b"PNG") }
 
-/// How many bytes it takes at most to make the rows of the PNG `d` of `w` by `h` pixels, eight bytes each
-/// at most: what is unpacked, a few rows as they are in the file, and every second one if it is interlaced.
-fn Png.room(d: [u8], w: u64, h: u32) -> u64 {
+/// How many bytes a pixel is once it is read, of a kind of color and whether one of them is see-through.
+priv fn each_of(color: u8, clear: bool) -> u64 { if clear { 4 } else { match color { 0 => 1, 2 => 3, _ => 4 } } }
+
+/// The same of the PNG `d`, by the parts before its picture; the most of one that cannot be read.
+fn Png.each_in(d: [u8]) -> u64 {
+    try {
+        let p = part_at(d, 8)?
+        while !p.is(d, b"IDAT") {
+            if p.is(d, b"tRNS") { return 4 }
+            p = part_at(d, p.next())?
+        }
+        each_of(d[25], false)
+    } catch { Broken {} => 4 }
+}
+
+/// How many bytes it takes at most to make the rows of the PNG `d` of `w` by `h` pixels, `each` bytes a
+/// pixel: what is unpacked, a few rows as they are in the file, and if it is interlaced every second one
+/// and the one of a pass.
+fn Png.room(d: [u8], w: u64, h: u32, each: u64) -> u64 {
     let (n, row) = (at_once(h).to_u64(), (w * (match d[25] { 2 => 3u64, 4 => 2, 6 => 4, _ => 1 }) * d[24].to_u64() + 7) / 8)
-    unpack_room((row + 1) * n) + row * (n + 1) + (if d[28] == 1 { (h.to_u64() + 1) / 2 * w * 4 + w * 8 } else { 0 })
+    unpack_room((row + 1) * n) + row * (n + 1) + (if d[28] == 1 { ((h.to_u64() + 1) / 2 + 1) * w * each + 64 } else { 0 })
 }
 
 /// The PNG `d`, which is laid over `under`; none of one that says of itself what cannot be.
@@ -67,12 +85,15 @@ pub fn Png.new(d: [u8], under: scootbg.Color) -> Png fails { Broken } {
     let row = (w * samples * depth.to_u64() + 7) / 8
     let png = Png { w: w.to_u32(), h: h.to_u32(), colors: c, under, row, step: std.num.max(samples * depth.to_u64() / 8, 1), data: Unpack.new(p.at, p.at + p.len, (row + 1) * at_once(h.to_u32()).to_u64()), laced }
     if !png.as_is() { png.some = std.Vec.zeroed_u8(row * (at_once(h.to_u32()).to_u64() + 1) + 32) }
-    if laced { png.evens = std.Vec.zeroed_u8((h + 1) / 2 * w * png.each() + 32) }
+    if laced {
+        png.evens = std.Vec.zeroed_u8((h + 1) / 2 * w * png.each() + 32)
+        png.pass = std.Vec.zeroed_u8(w * png.each() + 32)
+    }
     png
 }
 
 /// How many bytes a pixel is once it is read.
-pub fn Png.each(p: Png) -> u64 { if p.colors.clear is .Some(_) { 4 } else { match p.colors.color { 0 => 1, 2 => 3, _ => 4 } } }
+pub fn Png.each(p: Png) -> u64 { each_of(p.colors.color, p.colors.clear is .Some(_)) }
 
 /// Whether a row is held as it is in the file.
 priv fn Png.as_is(p: Png) -> bool { p.colors.depth == 8 && !p.laced && p.each() != 4 }
@@ -81,7 +102,7 @@ priv fn Png.as_is(p: Png) -> bool { p.colors.depth == 8 && !p.laced && p.each() 
 fn Png.next(mut p: Png, d: [u8], mut to: Held) fails { Broken } {
     let y = to.end
     if p.as_is() {
-        let at = to.room(at_once(p.h))
+        let at = to.room(at_once(p.h - y))
         to.end += p.undo(d, p.row, p.h - y, mut to.px.view_of_mut(), at - to.skip, at)?
         return
     }
@@ -139,7 +160,7 @@ priv fn Png.line(mut p: Png, d: [u8], row: u64, w: u64, left: u32, mut to: [u8],
 /// Reads the six passes that make every second row.
 priv fn Png.lace(mut p: Png, d: [u8]) fails { Broken } {
     let each = p.each()
-    let (bits, some) = (match p.colors.color { 2 => 3u64, 4 => 2, 6 => 4, _ => 1 } * p.colors.depth.to_u64(), std.Vec.zeroed_u8(p.w.to_u64() * each + 32))
+    let (bits, some) = (match p.colors.color { 2 => 3u64, 4 => 2, 6 => 4, _ => 1 } * p.colors.depth.to_u64(), std.mem.replace(mut p.pass, []))
     for (x0, y0, dx, dy) in [(0u32, 0u32, 8u32, 8u32), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2)] {
         if x0 >= p.w { continue }
         p.start_pass()

@@ -1,0 +1,111 @@
+/// Monitors that go one after another and come back, in every order, also when none is left meanwhile.
+namespace scoot.world
+
+priv struct Plugged { name: str, panel: Vec<u8>, output: u64 = 0 }
+
+/// As `Server.match_screens` does it.
+priv fn matches(mut w: World, mut heads: Vec<Plugged>) {
+    if heads.is_empty() { return }
+    let gone: Vec<u64> = []
+    for o in w.outputs { if !heads.any({ h => h.output == o.id }) { gone.push(o.id) } }
+    // The first new head has the output that would else be the last to go.
+    if gone.len() == w.outputs.len() { heads[0].output = gone[0]; let _ = gone.try_remove(0) }
+    for h in mut heads {
+        if h.output == 0 { continue }
+        if gone.len() + 1 < w.outputs.len() && w.mistook(h.output, h.panel) { gone.push(h.output); h.output = 0; continue }
+        w.recognize(h.output, h.name, h.panel)
+    }
+    w.remove_outputs(gone)
+    for h in mut heads { if h.output == 0 { h.output = w.add_output(h.name, 200, 100, WHOLE, .None, h.panel) } }
+}
+
+/// Where each window is: its output, and the workspace there.
+priv fn seats(w: World) -> Vec<(u64, u64)> {
+    let all: Vec<(u64, u64)> = []
+    for x in w.windows { if w.layout.window_workspace(scoot_core.WindowId { n: x.id }) is .Some((output, workspace, _)) { all.push((output.n, workspace)) } }
+    all
+}
+
+const NAMES: [str; 3] = ["a", "b", "c"]
+const ORDERS: [[u64; 3]; 6] = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]
+
+/// Three screens with a window each. All but `leave` go in the order `out` and come back in the order
+/// `back`, three times over, while the user is on the one `on`. What was wrong.
+priv fn gone_and_back(leave: u64, out: [u64; 3], back: [u64; 3], on: u64, panels: [[u8]; 3]) -> str {
+    let e = up()
+    let heads: Vec<Plugged> = []
+    for i in 0u64..3 { heads.push(Plugged { name: NAMES[i].clone(), panel: panels[i].to_vec(), output: if i == 0 { 1 } else { 0 } }); matches(mut e.w, mut heads) }
+    let _ = second(mut e)
+    let _ = second(mut e)
+    let ids = [heads[0].output, heads[1].output, heads[2].output]
+    for k in 1u64..3 {
+        assert e.gives(.FocusWindowId { id: scoot_core.WindowId { n: e.w.windows[k].id } }) == ""
+        assert e.gives(.MoveFocusedWindowToOutput(core_id(ids[k]))) == ""
+    }
+    assert homes(e.w) == [ids[0], ids[1], ids[2]]
+    for round in 0u64..3 {
+        assert e.gives(.FocusOutput(core_id(heads[heads.find_index({ h => h.name == NAMES[on] }) ?? 0].output))) == ""
+        let window = e.w.layout.focused_window()
+        for k in 0..3 - leave { heads.retain { h => h.name != NAMES[out[k]] }; matches(mut e.w, mut heads); if e.go() != "" { return "round ${round}: a client was told wrong" } }
+        for k in back {
+            if heads.any({ h => h.name == NAMES[k] }) { continue }
+            let was = seats(e.w)
+            e.w.tidings.clear()
+            heads.push(Plugged { name: NAMES[k].clone(), panel: panels[k].to_vec() })
+            matches(mut e.w, mut heads)
+            for x in e.w.tidings {
+                if x is .OutputRestored(r) && (r.adopter != Option<u64>.Some(was[k].0) || r.adopted_start != was[k].1) { return "round ${round}: ${NAMES[k]}'s windows were said to be on ${r.adopter ?? 0} from ${r.adopted_start}, not on ${was[k].0} from ${was[k].1}" }
+            }
+            if e.go() != "" { return "round ${round}: a client was told wrong" }
+            for h in heads { if homes(e.w)[NAMES.find_index({ x => x == h.name }) ?? 0] != h.output { return "round ${round}: ${h.name} is without its window once ${NAMES[k]} is back" } }
+        }
+        if e.w.layout.focused_window() != window { return "round ${round}: the focus is elsewhere" }
+        if !e.w.origins.is_empty() || !e.w.gone.is_empty() { return "round ${round}: something is remembered still" }
+        if misinformed(e.w, e.g) != "" { return "round ${round}: ${misinformed(e.w, e.g)}" }
+    }
+    ""
+}
+
+test "three screens go in any order, also all of them, and each has its windows again in whatever order they are back" {
+    // None says which it is, each does, or all are the same make without a number.
+    let panels: [[[u8]; 3]; 3] = [[[], [], []], [[1, 1], [1, 2], [1, 3]], [[1, 1], [1, 1], [1, 1]]]
+    let (cases, wrong, first): (u64, u64, str) = (0, 0, "")
+    for turn in 0u64..6 * 6 * 3 * 3 * 3 {
+        let (out, back, on, says, leave) = (ORDERS[turn % 6], ORDERS[turn / 6 % 6], turn / 36 % 3, turn / 108 % 3, turn / 324)
+        cases += 1
+        let what = gone_and_back(leave, out, back, on, panels[says])
+        if what == "" { continue }
+        wrong += 1
+        if first == "" { first = "${turn}: ${leave} left, out ${out[0]}${out[1]}${out[2]}, back ${back[0]}${back[1]}${back[2]}, on ${on}, panels ${says}: ${what}" }
+    }
+    assert "${cases} cases, ${wrong} wrong ${first}" == "972 cases, 0 wrong "
+}
+
+test "a dock with another name each time leaves no more names than there are workspaces called after it" {
+    let e = up()
+    let _ = second(mut e)
+    for n in 0u64..100 {
+        let dock = e.w.add_output("dock ${n}", 200, 100, WHOLE, .None)
+        assert e.gives(.FocusWindowId { id: scoot_core.WindowId { n: e.w.windows[1].id } }) == ""
+        assert e.gives(.MoveFocusedWindowToOutput(core_id(dock))) == "" && homes(e.w) == [1, dock]
+        assert e.w.remove_output(dock) && e.go() == "" && homes(e.w) == [1, 1]
+        assert e.w.origins.len() == 1 && e.w.origins[0].1 == "dock ${n}"
+    }
+}
+
+test "screens that never come back, each with the windows of all before it, are not remembered for ever" {
+    let e = up()
+    let last: u64 = 1
+    for n in 0u64..100 {
+        let next = e.w.add_output("screen ${n}", 200, 100, WHOLE, .None)
+        assert e.w.remove_output(last) && e.go() == "" && homes(e.w) == [next]
+        last = next
+        // Those waited for, and the one that the workspace is called after.
+        assert e.w.gone.len() <= MAX_GONE && e.w.origins.len() <= MAX_GONE + 1
+        let .Some((_, _, origin)) = e.w.layout.window_workspace(scoot_core.WindowId { n: e.w.windows[0].id }) else { assert false; return }
+        assert e.w.origin_name(origin) is .Some(_)
+    }
+    // The last of them that is waited for has its window again.
+    let back = e.w.add_output("screen 98", 200, 100, WHOLE, .None)
+    assert e.go() == "" && homes(e.w) == [back] && misinformed(e.w, e.g) == ""
+}
