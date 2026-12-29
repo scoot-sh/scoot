@@ -9,7 +9,6 @@ for (`PARITY.md`, which also lists what is otherwise on purpose). Neither versio
 | What | What waits for it |
 |---|---|
 | x86-64 ran on GitHub's runners (tests, packages, the login machine) and under qemu-user (`DISTRO.md`), never on a machine with a screen | a real x86-64 machine |
-| `blood-nightly.yml` has never run on GitHub | main: a schedule runs only from there |
 | Signing and a package repository. A release builds and tries the packages and keeps them with the run (`DISTRO.md`) | a key; the word that they shall be published |
 | Whole systems with the Rust upgrade, openSUSE and an Ubuntu without a graphics card in them (`DISTRO.md`): written, not run | a run on GitHub |
 | Real hardware: `HARDWARE.md` lists what to try | somebody with the machines |

@@ -250,6 +250,42 @@ storms() {
     says calm LIVED
 }
 part storms storms
+# A hint orders and decides nothing: each bug ends the same with a good one, a wrong one and none.
+mkdir "$dir/blood/bench/planted"
+{
+    plant maths/maths.blood caught 'fn two() -> u64 { 2 }' 'fn two() -> u64 { 9 }'
+    plant maths/maths.blood lives 'fn five() -> u64 { 5 }' 'fn five() -> u64 { 6 }'
+    plant maths/maths.blood wrong 'fn two() -> u64 { 2 }' 'fn two() -> u64 { "2" }'
+    plant maths/maths.blood hangs 'i += 1; s += 2' 's += 0'
+} >"$dir/blood/bench/planted/few.txt"
+hinted() {
+    local how hints=$dir/hints
+    ends() { sed -n 's/ \[[0-9]* s\]$//; /^few:[0-9]* /p' "$out" | sort -u; }
+    try() {
+        echo "== hints: $1"
+        ROOM=$dir/room bench/plants --own --quick --hints "$2" --memory "" --jobs 1 --seconds 3 few >"$out" 2>&1 || true
+        if ends | cmp -s "$out.none" - && grep -q "^$3 caught by the file of tests that was tried first" "$out"; then echo "ok: hints: $1: the same ends, $3 by them"; else
+            echo "FAILED: hints: $1: not the same ends, or not $3 by them:"; ends | diff "$out.none" - || true; tail -2 "$out"
+        fi
+    }
+    ROOM=$dir/room bench/plants --own --quick --hints "" --memory "" --jobs 1 --seconds 3 few >"$out" 2>&1 || true
+    ends >"$out.none"
+    says caught "caught by maths.two is two"
+    ! grep -q "tried first" "$out" || echo "FAILED: without hints one was tried first"
+    # The file with the bug's name is guessed.
+    try "none are known" "$dir/no-such-file" 1
+    bench/plants --learn --hints "$hints" "$out" >"$out.learnt" || echo "FAILED: --learn"
+    grep -q '^maths/maths_tests.blood: [0-9a-f]\{10\}$' "$hints" || { echo "FAILED: --learn wrote:"; cat "$hints"; }
+    grep -q '^-: [0-9a-f]\{10\}$' "$hints" || echo "FAILED: --learn did not write that a bug hangs"
+    try "from a log" "$hints" 1
+    # Only the bugs that some test notices have one.
+    for how in maths/storm_tests.blood maths/gone_tests.blood user/user_tests.blood; do
+        sed "s,^maths/maths_tests.blood: ,$how: ," "$hints" >"$hints.wrong"
+        try "$how, which is wrong" "$hints.wrong" 0
+    done
+    if bench/plants --learn --hints "$hints.new" /dev/null >"$out" 2>&1 || [ -e "$hints.new" ]; then echo "FAILED: --learn of nothing"; fi
+}
+part hinted hinted
 meet
 left "plants, whole or cut off"
 # A machine that became too slow is no bug that is caught: this one's makes it so.
@@ -303,6 +339,31 @@ status=0
 ROOM=$dir/room bench/plants --own --quick --memory "" --jobs 1 --seconds 100 "$dir/words.txt" >"$dir/out" 2>&1 || status=$?
 [ "$status" -eq 0 ] || { bad=1; echo "FAILED: exit $status, not 0"; cat "$dir/out"; }
 says named "caught by words.what timed out is killed with signal 9"
+# A file of tests that fails alone without the bug too is not believed: this one needs the other beside it.
+mkdir odd
+echo 'Workspace { members: ["maths", "user", "quiet", "bare", "tool", "slow", "talks", "words", "odd"] }' >workspace.blood
+echo 'Package { name: "odd" }' >odd/package.blood
+printf 'namespace odd\n\npub fn one() -> u64 { 1 }\n' >odd/odd.blood
+printf 'namespace odd\n\ntest "one is one" { provide { std.sys.Host } { std.sys.Fs.write("%s", b"")?; assert one() == 1 } }\n' "$dir/beside" >odd/one_tests.blood
+cat >odd/odd_tests.blood <<END
+namespace odd
+
+test "never alone" {
+    provide { std.sys.Host } {
+        let tries = one() * 100
+        while tries > 0 && !std.sys.Fs.exists("$dir/beside")? { std.sys.Clock.sleep(std.time.millis(100)); tries -= 1 }
+        assert std.sys.Fs.exists("$dir/beside")?
+        std.sys.Fs.remove("$dir/beside")?
+    }
+}
+END
+plant odd/odd.blood odd '{ 1 }' '{ 2 }' >"$dir/odd.txt"
+echo "== a hint that fails without the bug"
+status=0
+ROOM=$dir/room bench/plants --own --quick --memory "" --jobs 1 --seconds 100 "$dir/odd.txt" >"$dir/out" 2>&1 || status=$?
+[ "$status" -eq 0 ] || { bad=1; echo "FAILED: exit $status, not 0"; cat "$dir/out"; }
+says odd "caught by odd.one is one"
+grep -q "^0 caught by the file of tests that was tried first, 1 not" "$dir/out" || { bad=1; echo "FAILED: the hint was believed:"; cat "$dir/out"; }
 # A store of the sources that do not pass says nothing of a bug.
 sed -i.old 's/fn five() -> u64 { 5 }/fn five() -> u64 { "5" }/' maths/maths.blood
 status=0

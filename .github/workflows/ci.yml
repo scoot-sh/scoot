@@ -418,6 +418,8 @@ jobs:
                 # runs nothing more.
                 scripts/pre-push | scripts/test_pre_push.py) ;;
                 scripts/pre-push-claude-hook | scripts/pre-push-claude-hook.py | scripts/test_pre_push_claude_hook.py) ;;
+                # What blood-nightly.yml runs tonight: repo-rules tests it.
+                scripts/night-jobs | scripts/test_night_jobs.py) ;;
                 scripts/check-ci-filters.py | scripts/test_check_ci_filters.py | scripts/test_bloodtest_audit.py | scripts/check-repo-rules | scripts/test_check_repo_rules.py | scripts/check-pr-title | scripts/test_check_pr_title.py) ;;
                 # Claude Code's settings, agents and skills: only the repo
                 # rules and the PR title check read them (repo-rules, above),
@@ -648,6 +650,8 @@ jobs:
           python3 scripts/test_check_ci_filters.py
           python3 scripts/check-ci-filters.py
           python3 scripts/test_bloodtest_audit.py
+          python3 scripts/test_night_jobs.py
+          python3 blood/bench/plants-parts-test.py
       - name: Check the repository's rules
         if: ${{ !cancelled() }}
         run: scripts/check-repo-rules
@@ -1364,7 +1368,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [arm64, x86-64]
+        # At night blood-nightly.yml does more of the same on arm64.
+        arch: ${{ fromJSON(github.event_name == 'schedule' && '["x86-64"]' || '["arm64", "x86-64"]') }}
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 30
 

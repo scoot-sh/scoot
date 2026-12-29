@@ -116,7 +116,7 @@ tests draw, starts `blood`; what the packages bring from `resources/` and `packa
 | merge queue and at night | `blood`, 4 jobs: x86-64 too | the same, with the tests of the tools always | 3 to 5 each, 16 in all |
 | merge queue, if something of Blood changed, and at night; a pull request that changes what packages are made of | `blood-packages`, 2 jobs | builds, inspects and starts the packages; hostile clients for 50 s, 75 beside the machines; what the site says of flags and keys, and the smoke test; on x86-64 a login and the lock screen, each in a NixOS machine, beside the hostile clients | 4 to 5 on arm64, 6 to 7 on x86-64 |
 | pull request and merge queue, if `packaging/`, `nix/blood-distro.nix`, `nix/blood-portable-cc.nix` or their scripts changed | `blood-distro`, 2 jobs | over packages as the Rust ones were, and back, in all four formats (`nix/blood-upgrade-check.nix`); Debian 12 and Fedora 43 on arm64, Debian 12 and Arch on x86-64: the same, and used, two systems at a time | 5 to 7 on each |
-| at night, if something changed since the last green night | `blood-nightly.yml` | every planted bug in 12 parts that take about as long (`bench/plants`, TAKES), and those of the deb and rpm packages; in five more jobs both provers, storms in every app, hostile clients, files and programs (`bench/hostile/run.sh`), `scoot --tty` on a pretended machine (`bench/card/seat.py`), the tests that need OpenGL (`TESTS.md`), two builds with the same bytes, the age of the order lists, every system | about 6 hours, an estimate |
+| at night ("What a night runs", below) | `blood-nightly.yml` | every planted bug in 6 parts that take about as long (`bench/plants`, TAKES), and those of the packages; in eight more jobs both provers, a desktop used for 40 minutes, storms in every app, hostile clients, files and programs (`bench/hostile/run.sh`), `scoot --tty` on a pretended machine (`bench/card/seat.py`), the tests that need OpenGL (`TESTS.md`), two builds with the same bytes, the age of the order lists, every system | about 7 hours by the times of 2026-12-29, over in 100 minutes; the two weekly jobs take 75 minutes more |
 
 **Measured on GitHub's runners** on 2026-12-25, in up to three runs by hand of `ci.yml`. A pull request has its answer in 3 to 4
 minutes when runners are free, 10 seconds of them the `changes` job. Beside all jobs of that time it was 6, as two halves waited for a
@@ -129,8 +129,13 @@ runner. Once a checkout alone took 5.
 - **Two programs are also built alone** (`alone` in `nix/blood-apps.nix`), for the jobs that run nothing else: the login screen
   and `scoot-look`. They are the package's own to the byte, as `link.sh` gives Blood the same answer for both ("The order of
   functions"). `tests.alone` compares them: `nix-build.yml` on x86-64 for each change on main, `package.sh` at night on arm64.
-- **A red night** is a red run under Actions, for which GitHub writes a mail, as with `ci.yml`'s own nightly. It runs again each
-  night until it is green.
+- **What a night runs:** every job, but for the planted bugs of the deb and rpm packages and the age of the order, which wait a week
+  after they were green (`scripts/night-jobs`). So a program that has more in memory at rest for an old list, or a check of the packages
+  that sees nothing any more, may be told up to six days late. When it cannot be told, all run. By hand all run, or some:
+  `gh workflow run blood-nightly.yml --ref BRANCH -f only="plants walks"`.
+- **A red night** is a red run under Actions, for which GitHub writes a mail, as with `ci.yml`'s own nightly. The job that was red runs
+  again each night until it is green.
+- **The night takes the packages that main built** from the public cache, as far as they are the same, and cannot write there.
 - **Cached: only Blood's downloads** (`~/.cache/blood/v1/pkgs`), written on main, by the nightly. **Never** a store or a verdict: Blood
   0.0.22 took old code for new, and that 0.0.24 was not seen to is no proof. Fonts, the compiler and the Debian files are fetched again, each checked by its hash.
 - **Before a push**, `scripts/pre-push` checks names and planted bugs, and runs the tests in `nix develop .#blood-ci`. Elsewhere
@@ -172,7 +177,7 @@ start runs last, ending where a window of 64 KB ends (`bench/package/order_list.
   at rest with both lists, and what ran in those that are there for little (`order_rest.py`). `--also` takes that from the log too: these go into
   the last window, and the list remembers them (`#+ NAME`), so that a new trace on another machine leaves them there.
   The night keeps the lists, the maps and the programs of that machine for five days (`blood-order`). For some programs only, in minutes:
-  `gh workflow run blood-nightly.yml --ref BRANCH -f order="scootnotify scootbar"`. GitHub refuses that until the file is on the default branch.
+  `gh workflow run blood-nightly.yml --ref BRANCH -f order="scootnotify scootbar"`.
   `order-age.sh` judges by the lowest round: on GitHub's machines scoot has 1.5 MB more at some starts, with fewer page faults.
 - **No release with old lists:** run `package.sh` and `order-age.sh` before it, on the very commit; both must be content.
 - **Did it help?** `bench/package/order-cost.py RUST_DIR OLD_DIR NEW_DIR ROUNDS SCENE...` plays two builds in turns: memory, page faults,

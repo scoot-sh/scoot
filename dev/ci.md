@@ -19,7 +19,8 @@ the one required check.
 | `bloodtest-audit` | as `blood`, on a pull request and by hand for Blood alone | only informs (below) |
 
 [`blood/PACKAGE.md`](../blood/PACKAGE.md), "CI", has what the jobs of the programs
-cost and what may be cached. `blood-nightly.yml` runs what takes hours.
+cost and what may be cached. `blood-nightly.yml` runs what takes hours, two of
+its jobs once a week (`scripts/night-jobs`).
 
 - **No job runs on a Mac:** scoot is a Linux compositor. `blood/PACKAGE.md`, "On a
   Mac", has what Linux jobs prove of the client there; the Darwin flake checks
@@ -33,8 +34,8 @@ cost and what may be cached. `blood-nightly.yml` runs what takes hours.
   The tests of `blood-test` and `blood-build` themselves run on a pull request that
   touches what they are made of, and always in the queue.
 - **No push to main runs `ci.yml`:** main becomes the very commit that the queue tested.
-- **The nightly and a run by hand** run everything, but for `blood-distro` at night, which
-  `blood-nightly.yml` has; `gh workflow run ci.yml --ref BRANCH -f only=blood`
+- **The nightly and a run by hand** run everything, but for `blood-distro` and the arm64
+  half of `blood-packages` at night: `blood-nightly.yml` does more of the same; `gh workflow run ci.yml --ref BRANCH -f only=blood`
   runs the jobs of the programs alone.
 
 ## What is only seen at night
@@ -196,6 +197,7 @@ step of it can fail the job.
   was picked, or bloodtest did not answer. A run in which nothing failed proves nothing; one in which
   everything was picked neither.
   The stronger proof is `blood/bench/bloodtest-plants.py`: it plants every bug of
-  `blood/bench/planted` and asks whether the test that notices it is picked.
+  `blood/bench/planted` and asks whether the test that notices it is picked
+  (`blood/TESTS.md` has when it last did, and what it said).
 - **Not asked about:** `scripts/test_update_blood.py`, which is no package and runs before the tests.
 - **Nothing is kept between runs** but downloads, as in the `blood` job.

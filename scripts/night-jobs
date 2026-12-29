@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Which jobs of blood-nightly.yml run tonight.
+
+    scripts/night-jobs EVENT [ONLY]   # writes NAME=true or false, one job a line
+
+EVENT is what started the run, ONLY names the jobs that a run by hand asks
+for (none: every one).
+
+NIGHTLY jobs run every night. A WEEKLY one is left out when it was green in
+a scheduled night of the last week, so one that was red runs again the next night.
+Whatever cannot be told runs. Exit 1: ONLY names a job that is not there.
+Needs gh (GH_TOKEN, GH_REPO). Tests: scripts/test_night_jobs.py.
+"""
+import datetime
+import subprocess
+import sys
+
+NIGHTLY = ("plants", "distro", "walks", "soak", "storms", "machine")
+# {job: its name on GitHub}
+WEEKLY = {
+    "distro-plants": "Planted bugs of the deb and rpm packages",
+    "order-age": "The order of functions is as good as a new one",
+}
+WEEK = datetime.timedelta(days=6, hours=12)  # A schedule may start hours late.
+
+
+def said(*command):
+    return subprocess.run(command, check=True, capture_output=True, text=True, timeout=120).stdout
+
+
+def green_this_week():
+    """The names of the jobs that ended well on main within the last week."""
+    since = (datetime.datetime.now(datetime.timezone.utc) - WEEK).strftime("%Y-%m-%dT%H:%M:%SZ")
+    runs = said("gh", "run", "list", "--workflow", "blood-nightly.yml", "--branch", "main", "--event", "schedule", "--created", f">={since}",
+                "--limit", "50", "--json", "databaseId", "--jq", ".[].databaseId").split()
+    return {name for run in runs for name in said(
+        "gh", "api", "--paginate", f"repos/{{owner}}/{{repo}}/actions/runs/{run}/jobs?per_page=100",
+        "--jq", '.jobs[] | select(.conclusion == "success") | .name').splitlines()}
+
+
+def plan(event, only):
+    every = [*NIGHTLY, *WEEKLY]
+    if only:
+        return {job: job in only for job in every}
+    green = set()
+    if event == "schedule":
+        try:
+            green = green_this_week()
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f"::warning::every job runs, as nobody can tell which were green: {error!r}", file=sys.stderr)
+    return {job: WEEKLY.get(job) not in green for job in every}
+
+
+if __name__ == "__main__":
+    if not 2 <= len(sys.argv) <= 3:
+        sys.exit(__doc__)
+    only = " ".join(sys.argv[2:]).replace(",", " ").split()
+    picked = plan(sys.argv[1], only)
+    for job, runs in picked.items():
+        print(f"{job}={'true' if runs else 'false'}")
+    if strange := set(only) - set(picked):
+        sys.exit(f"::error::no such job: {' '.join(sorted(strange))}; there are {' '.join(picked)}")

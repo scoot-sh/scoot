@@ -94,8 +94,8 @@ On x86-64 it was not measured: there Blood's default is AVX2, so it may well cos
 
 ## For CI
 
-The job `blood-distro` builds them, tries the upgrade and two systems on each processor, `blood-nightly.yml` and a release all
-(`PACKAGE.md`, "CI"). On vm2 a build takes 78 to 104 s and a system 44 to 93 s.
+The job `blood-distro` builds them, tries the upgrade and two systems on each processor, `blood-nightly.yml` and a release all; the nightly run of
+`ci.yml` leaves it to the former (`PACKAGE.md`, "CI"). On vm2 a build takes 78 to 104 s and a system 44 to 93 s.
 
 - **Ubuntu 24.04 tries no X program there:** that needs `/dev/dri/renderD128` (below), which a runner does not have. Try it by hand
   before a release.

@@ -170,6 +170,8 @@ CASES = {
     "scripts/check-pr-title": set(),
     "scripts/test_check_pr_title.py": set(),
     "scripts/pre-push": set(),
+    "scripts/night-jobs": set(),
+    "scripts/test_night_jobs.py": set(),
     "scripts/scootbar-bench/bench.py": set(),
     ".github/workflows/blood-nightly.yml": set(),
     ".github/workflows/blood-speed.yml": set(),
@@ -1185,7 +1187,8 @@ class LockVmTest(unittest.TestCase):
         body = jobs()["blood-packages"]
         self.assertRegex(body, re.escape(self.ATTR) + r" \|\| bad=1\n")
         self.assertIn("\n          [ $bad = 0 ]\n", body)
-        self.assertIn("        arch: [arm64, x86-64]\n", body)
+        # On each event.
+        self.assertRegex(body, r"        arch: \$\{\{ fromJSON\(.* && '\[\"x86-64\"\]' \|\| '\[\"arm64\", \"x86-64\"\]'\) \}\}\n")
         self.assertIn('if [ "$ARCH" = x86-64 ]; then\n            nix build -L --keep-going', body)
 
     def test_the_vm_s_files_run_it(self):
@@ -1356,6 +1359,7 @@ class EventsTest(unittest.TestCase):
 
 class CiOkTest(unittest.TestCase):
     def test_only_jobs_that_passed_or_were_skipped_let_it_pass(self):
+        self.assertIn("          RESULTS: ${{ join(needs.*.result, ' ') }}\n", jobs()["ci-ok"])
         script = jobs()["ci-ok"].split("        run: |\n")[1]
         for end in ("success", "skipped", "failure", "cancelled", "a word that is new"):
             with self.subTest(end):
@@ -1382,30 +1386,13 @@ class BloodNightTest(unittest.TestCase):
         # The build, the upgrade check and the systems, as ci.yml's job has them.
         for line in jobs()["blood-distro"].split("        run: |\n", 2)[2].split("\n\n")[0].splitlines():
             self.assertIn(line.strip(), [l.strip() for l in job.splitlines()])
-        # Left out only by the job that looks at what changed.
+        step = re.search(r"(?ms)^      - name: Build, install, use, remove\n.*?(?=^      - )", job)[0]
+        self.assertNotRegex(step, r"(?m)^        if:")
+        self.assertIn("          SYSTEMS: ${{ matrix.systems }}\n", step)
+        # Left out only by the job that says what runs tonight.
         self.assertIn("    needs: changed\n", job)
-        gate = re.fullmatch(r"\$\{\{ (?:needs\.changed\.outputs\.(run) == 'true'|!cancelled\(\) && needs\.changed\.outputs\.(distro) != 'false') \}\}", cf.job_if(job))
-        self.assertIsNotNone(gate, cf.job_if(job))
-        self.assertIn(f"      {gate[1] or gate[2]}: ${{{{ steps.look.outputs.{gate[1] or gate[2]} }}}}\n", cf.jobs(night)["changed"])
-
-    def test_a_change_to_whatever_blood_reads_is_played_at_night(self):
-        root = Path(__file__).resolve().parent.parent
-        night = (root / ".github/workflows/blood-nightly.yml").read_text()
-        watched = re.search(r'git diff --quiet "\$last" HEAD -- (.+?) &&', night).group(1).split()
-        tracked = subprocess.run(["git", "ls-files", "-z", "--", "blood/**.blood", "blood/**.py", "blood/**.sh",
-                                  "blood/**.nix", "nix/blood*.nix"], cwd=root, check=True,
-                                 capture_output=True, text=True).stdout
-        files = [root / p for p in tracked.split("\0") if p]
-        read = set()
-        for f in files:
-            for path in re.findall(r"(?:\.\./)+([a-z][\w.-]*(?:/[\w.-]+)*)", f.read_text(errors="replace")):
-                top = path.split("/")[0]
-                if (root / top).is_dir() and not (root / "blood" / top).exists():
-                    read.add(path)
-        self.assertIn("resources/scootgreet", read)
-        self.assertIn("VERSION", watched)
-        missed = {p for p in read if not any(p == w or p.startswith(w + "/") for w in watched)}
-        self.assertEqual(missed, set())
+        self.assertEqual(cf.job_if(job), "${{ !cancelled() && needs.changed.outputs.distro != 'false' }}")
+        self.assertIn("      distro: ${{ steps.look.outputs.distro }}\n", cf.jobs(night)["changed"])
 
 
 class NoDiffEventsRunEverythingTest(unittest.TestCase):
@@ -1465,6 +1452,23 @@ class NoDiffEventsRunEverythingTest(unittest.TestCase):
                 got = self.run_event(event, mq_base)
                 self.assertEqual(set(got), mapped, "the step writes exactly the mapped outputs")
                 self.assertEqual({k for k, v in got.items() if v != "true"}, self.off(event))
+
+    def test_the_arm64_packages_that_the_schedule_leaves_out_are_in_the_night_of_blood(self):
+        here = jobs()["blood-packages"]
+        self.assertIn("""arch: ${{ fromJSON(github.event_name == 'schedule' && '["x86-64"]' || '["arm64", "x86-64"]') }}\n""", here)
+        night = cf.jobs((ROOT / ".github/workflows/blood-nightly.yml").read_text())
+        self.assertIn("        run: blood/bench/package/package.sh\n", night["walks"])
+        for job in ("walks", "machine"):
+            self.assertIn("    runs-on: ubuntu-24.04-arm\n", night[job])
+        self.assertIn("for storm in number-storm request-storm; do\n", here)
+        for storm in ("number-storm", "request-storm"):
+            seconds = re.search(rf"/{storm}\.py \"\$scoot\" --seconds (\d+)", night["machine"]).group(1)
+            self.assertGreater(int(seconds), int(re.search(r"seconds=(\d+); ", here).group(1)))
+        self.assertIn("far-hostile.py", night["machine"])
+        # What else an arm64 runner does there would be lost.
+        steps = re.findall(r"(?m)^      - name: (.*)\n(?:        if: (.*)\n)?", here)
+        self.assertEqual([n for n, cond in steps if "x86-64" not in cond],
+                         ["Allow unprivileged user namespaces", "The packages", "Hostile clients, and on x86-64 a login and a lock on NixOS"])
 
     def test_a_dispatch_for_blood_runs_its_jobs_alone(self):
         got = self.run_event("workflow_dispatch", "", only="blood")
