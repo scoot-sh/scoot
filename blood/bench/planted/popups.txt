@@ -496,3 +496,25 @@ width: (across * 120 + o.device_scale - 1) / o.device_scale, height: half
 ====
 width: across * 120 / o.device_scale, height: half
 >>>>
+
+<<<< scootbar/popups.blood  # the row stays lit when the pointer leaves the menu
+            b.pops.all[i].pointer = .None
+            hand.leave()
+====
+            b.pops.all[i].pointer = .None
+>>>>
+
+<<<< scootbar/pops.blood  # new colors put out the row that the keys chose
+    x.hand.keep(x.sheet, x.canvas.plan)
+====
+    x.hand = scootbar.sheet_hand.Hand {}
+>>>>
+
+<<<< scootbar/popups.blood  # the keys light nothing
+        _ => return
+    }
+    b.pops.all[i].handle(hand)
+====
+        _ => return
+    }
+>>>>
