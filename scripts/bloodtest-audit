@@ -58,13 +58,14 @@ def failures(log, groups):
         m = GROUP.match(line)
         if not m: said.append(line); continue
         if m[1] in groups and not m[2].startswith("ok "):
-            found = set()
+            found = set(); nameless = False
             for l in said:
-                if not BAD.search(l): continue
-                for place in PLACE.findall(l): found |= {p for p in groups[m[1]] if place.startswith(p + "/")}
-                if not PLACE.search(l):
-                    words = words or names()
-                    for word in re.findall(r"(?:refused |timed out:? |timeout cases=\d+: )(\w+)\.", l): found |= words.get(word, set()) & groups[m[1]]
+                bad = BAD.search(l)
+                for place in PLACE.findall(l) if bad else (): found |= {p for p in groups[m[1]] if place.startswith(p + "/")}
+                # A test that timed out is named only by the line that says how to run it again.
+                word = re.search(r"refused (\w+)\.", l) if bad else nameless and re.search(r"^ *rerun: blood test '?(\w+)\.", l)
+                if word: words = words or names(); found |= words.get(word[1], set()) & groups[m[1]]
+                nameless = not (PLACE.search(l) or word) if bad else nameless and not word
             out[m[1]] = found
         said = []
     return out

@@ -592,9 +592,6 @@ class ClassifyStepTest(unittest.TestCase):
         for rel in ("site/src/content/docs/planted.md", "blood/scoot/main.blood", "a/path/nobody/knows"):
             with self.subTest(rel=rel):
                 self.assertEqual(self.run_step(self.new(rel), "schedule"), EVERYTHING - {"blood_distro"})
-        night = (ROOT / ".github/workflows/blood-nightly.yml").read_text()
-        for line in jobs()["blood-distro"].split("        run: |\n", 2)[2].split("\n\n")[0].splitlines():
-            self.assertIn(line.strip(), night)
 
     def test_the_debian_fedora_and_arch_packages_wait_for_the_night_unless_theirs_changed(self):
         for event in ("pull_request", "merge_group"):
@@ -1357,7 +1354,40 @@ class EventsTest(unittest.TestCase):
                          ["merge_group", "pull_request", "schedule", "workflow_dispatch"])
 
 
+class CiOkTest(unittest.TestCase):
+    def test_only_jobs_that_passed_or_were_skipped_let_it_pass(self):
+        script = jobs()["ci-ok"].split("        run: |\n")[1]
+        for end in ("success", "skipped", "failure", "cancelled", "a word that is new"):
+            with self.subTest(end):
+                ran = subprocess.run(["bash", "-e", "-c", script], capture_output=True,
+                                     env={"PATH": "/usr/bin:/bin", "RESULTS": f"success skipped {end} success"})
+                self.assertEqual(ran.returncode == 0, end in ("success", "skipped"))
+
+
 class BloodNightTest(unittest.TestCase):
+    def test_every_system_is_tried_each_night_on_both_processors(self):
+        # Before a release nothing else tries a change of the programs there.
+        night = (ROOT / ".github/workflows/blood-nightly.yml").read_text()
+        self.assertRegex(night, r"(?m)^  schedule:\n    - cron: '\d+ \d+ \* \* \*'$")
+        job = cf.jobs(night)["distro"]
+        known = set(re.findall(r"(?m)^        (\w+)\) image=", (ROOT / "blood/bench/package/distro.sh").read_text()))
+        self.assertLessEqual({"debian12", "fedora43", "arch"}, known)
+        parts = re.findall(r"(?m)^          - arch: (.+)\n            runner: (.+)\n            deb: (.+)\n            systems: (.+)$", job)
+        # Arch has no image for arm64.
+        self.assertEqual({(*p[:3], frozenset(p[3].split())) for p in parts},
+                         {("arm64", "ubuntu-24.04-arm", "arm64", frozenset(known - {"arch"})),
+                          ("x86-64", "ubuntu-24.04", "amd64", frozenset(known))})
+        self.assertIn("    runs-on: ${{ matrix.runner }}\n", job)
+        self.assertNotIn("continue-on-error", job)
+        # The build, the upgrade check and the systems, as ci.yml's job has them.
+        for line in jobs()["blood-distro"].split("        run: |\n", 2)[2].split("\n\n")[0].splitlines():
+            self.assertIn(line.strip(), [l.strip() for l in job.splitlines()])
+        # Left out only by the job that looks at what changed.
+        self.assertIn("    needs: changed\n", job)
+        gate = re.fullmatch(r"\$\{\{ (?:needs\.changed\.outputs\.(run) == 'true'|!cancelled\(\) && needs\.changed\.outputs\.(distro) != 'false') \}\}", cf.job_if(job))
+        self.assertIsNotNone(gate, cf.job_if(job))
+        self.assertIn(f"      {gate[1] or gate[2]}: ${{{{ steps.look.outputs.{gate[1] or gate[2]} }}}}\n", cf.jobs(night)["changed"])
+
     def test_a_change_to_whatever_blood_reads_is_played_at_night(self):
         root = Path(__file__).resolve().parent.parent
         night = (root / ".github/workflows/blood-nightly.yml").read_text()
