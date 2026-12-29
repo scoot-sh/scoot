@@ -16,6 +16,8 @@ which `nix develop .#blood-ci` sets; but nothing for --check.
   --storms     play the storm of a bug marked "@storm NUMBER" when no other test notices
   --alone      each from an empty store at once: slow, to check what the warm ones say
   --memory F   where verdicts are kept (~/.cache/blood-plants.jsonl); "" for nowhere
+  --hints F    which test file is tried first for a bug (caught-by.txt); "" for none
+  --learn      LIST... are logs of this script, such as those of a night: writes --hints anew from them
 
 A list has comments (#), "by: COMMAND" lines, a "program: PACKAGE" line, and bugs:
 
@@ -44,6 +46,10 @@ again and the same tests get through without the bug. MOST is how many seconds o
 the machine and ends what it runs after 200 s; each job keeps a place for a few bugs. When
 it ends with 75, they were not run. ROOM is where the copies go (/dev/shm if there is one).
 LEAVES_MB is how much memory each program may ask for (4000): one without end fails there.
+
+A hint only orders: the file of tests that noticed a bug the last time is run alone first, and
+if a test in it fails the bug is caught. Whatever else that run says is forgotten, and all is
+as if there were no hint. The file has passed alone without the bug before it is believed.
 
 Blood 0.0.22 took old code for new (cache-order.sh): then a bug goes unseen. So a bug
 first meets a copy of the store that knows the sources without it, where only the tests
@@ -76,9 +82,9 @@ def read(file):
     return found
 
 
-# Seconds for one bug, the mean of a package's on GitHub's machines, two at a time, in the night of December 28.
+# Seconds for one bug, the mean of a package's on GitHub's machines, three at a time and with hints, on December 29.
 # Only what is far from the others: that is enough to share them out.
-OTHERS = 15; TAKES = {"scoot": 46, "scoot-svg": 29, "scootnotify": 22}
+OTHERS = 8; TAKES = {"scoot": 15, "scoot-ipc": 15, "scootbg": 11, "scootctl": 15, "scootkit": 18}
 
 
 def takes(p): return TAKES.get(p.path.split("/")[0], OTHERS)
@@ -100,6 +106,69 @@ def shared(plants, n):
     for p in sorted(plants, key=lambda p: p.path):
         parts[(past + takes(p)) * n // whole].append(p); past += 2 * takes(p)
     return parts
+
+
+class Shares:
+    """The bugs of each job, in turn. Who has none left takes the back half of what the slowest still has, if that is
+    more than a minute's: his store does not know the package yet."""
+    def __init__(self, plants, n): self.of = shared(plants, n); self.lock = threading.Lock()
+
+    def next(self, k):
+        """The next bug for job k, or None."""
+        def left(some): return sum(map(takes, some))
+        with self.lock:
+            most = max(self.of, key=left)
+            if not self.of[k] and left(most) > 60: self.of[k] = most[len(most) // 2:]; del most[len(most) // 2:]
+            return self.of[k].pop(0) if self.of[k] else None
+
+
+def bug(p): return hashlib.sha256("\0".join([p.path, p.old, p.new]).encode()).hexdigest()[:10]
+
+
+class Hints:
+    """The file of tests to try first for a bug: the one that noticed it the last time, else the one named after its file."""
+    SAID = re.compile(r"([\w-]+):(\d+) (\S+)(?: \((.*)\))?: caught (by|by time:|by memory:) (.*?)(?: \[\d+ s\])?$")
+    def __init__(self, file):
+        self.of = {}
+        if file and os.path.exists(file):
+            for line in open(file):
+                tests, _, bugs = line.partition(": ")
+                if not line.startswith("#"): self.of.update(dict.fromkeys(bugs.split(), tests))
+        self.told = self.off = self.none = 0; self.on = bool(file)
+
+    def ask(self, p, top):
+        """A file of tests in the bug's own package, or nothing. "-" stands for a bug that no test notices soon."""
+        if not self.on: return ""
+        tests = self.of.get(bug(p)) or ("-" if p.scene else p.path.removesuffix(".blood") + "_tests.blood")
+        return tests if tests.split("/")[0] == p.path.split("/")[0] and os.path.exists(f"{top}/{tests}") else ""
+
+
+def learn(logs, file):
+    """Writes the hints anew from what `plants` said; what the logs say nothing of stays as it was."""
+    at = collections.defaultdict(list); now = {}; old = Hints(file).of; new = {}
+    for f in glob.glob(TOP + "/**/*.blood", recursive=True):
+        text = open(f).read(); f = os.path.relpath(f, TOP); space = (re.findall(r"^namespace ([\w.]+)", text, re.M) or [""])[0]
+        for t in re.findall(r'^(?:@.* )?test "((?:[^"\\]|\\.)*)"', text, re.M): at[f"{space}.{t}"].append(f)
+    places = collections.defaultdict(list)
+    for f in sorted(glob.glob(HERE + "/planted/*.txt")):
+        for p in read(f): now[bug(p)] = p; places[p.list, p.path, p.what].append(p)
+    for log in logs:
+        for line in open(log, errors="replace"):
+            m = Hints.SAID.search(line.rstrip("\n"))
+            if not m: continue
+            like = places[m[1], m[3], m[4] or ""]
+            # Lines move; a name that is there once does not.
+            like = like if len(like) == 1 else [p for p in like if p.line == int(m[2])]
+            tests = [f for f in at[m[6]] if f.split("/")[0] == m[3].split("/")[0]]
+            if like: new[bug(like[0])] = "-" if m[5] != "by" else tests[0] if tests else "-"
+    if not new: sys.exit("no line of these says which test caught a bug")
+    by = collections.defaultdict(list)
+    for b in now:
+        if tests := new.get(b) or old.get(b): by[tests].append(b)
+    with open(file, "w") as out:
+        out.write("# Which file of tests noticed each planted bug the last time (bench/plants, --hints), a bug by the sum of its\n# place and texts; \"-\": none does soon. It only orders. Made by bench/plants --learn LOG...\n")
+        for tests in sorted(by): out.write(f"{tests}: {' '.join(sorted(by[tests]))}\n")
+    print(f"{sum(map(len, by.values()))} of {len(now)} bugs have a hint, {len(new)} of them from these logs")
 
 
 def misfit(p):
@@ -218,6 +287,7 @@ class Room:
     def __init__(self, top, sources, seconds, last=False):
         # last: nothing else runs beside it, and what is killed was tried before.
         self.at, self.seconds, self.ready, self.played, self.cut, self.made, self.place, self.last = tempfile.mkdtemp(prefix="r", dir=top), seconds, {}, {}, {}, 0, Place(), last
+        self.alike = {}  # Files of tests, and whether they pass alone without a bug.
         shutil.copytree(sources, self.at + "/blood", symlinks=True)
         for name in BESIDE:
             if os.path.isdir(f"{top}/beside/{name}"):
@@ -329,6 +399,18 @@ class Room:
                 how, by = "shot", e.args[0]
         return self.in_time(by, clean, which, how) if how in ("timed out", "shot") else (how, by)
 
+    def hinted(self, p, own, tests):
+        """The test of this one file that notices the bug, or nothing: then nothing was learnt."""
+        clean = self.clean(own); key = (clean, tests)
+        try:
+            if key not in self.alike: self.alike[key] = self.tests(clean, [tests], more={"BLOOD_NO_VERDICT_CACHE": "1"}, on=True) == ("LIVED", "")
+            if not self.alike[key]: return ""
+            home = f"{self.at}/bug"; shutil.rmtree(home, ignore_errors=True)
+            shutil.copytree(clean, home, symlinks=True, copy_function=keep)
+            with Changed(self, p): how, by = self.test(home, [tests], min(self.seconds, 30), False, {})
+            return by if how == "caught" else ""
+        except NotRun: return ""
+
     def in_time(self, by, store, which, end="timed out"):
         """A test ran out of time or was killed: whether the bug did it, or a machine that is too busy or too small."""
         ran, caught = ("ran out of time", "caught by time") if end == "timed out" else ("was killed", "caught by memory")
@@ -398,9 +480,16 @@ class Changed:
     def __exit__(self, *_): open(self.file, "w").write(self.was)
 
 
-def judge(room, p, users, a, memory):
+def judge(room, p, users, a, memory, hints):
     own = [p.path.split("/")[0]]; everybody = own + users
     def alone(): return room.alone(p, everybody)
+    def first():
+        tests = hints.ask(p, room.at + "/blood"); by = tests and room.hinted(p, own, tests)
+        with memory.lock:
+            if by: hints.told += 1
+            elif tests: hints.off += 1
+            else: hints.none += 1
+        return ("caught", by) if by else room.meet(p, own)
     def widely():
         how, by = room.meet(p, users) if users else ("LIVED", near)
         far = near and by
@@ -408,7 +497,7 @@ def judge(room, p, users, a, memory):
         return how, far if how == "LIVED" else by
     try:
         if a.alone: return memory.ask(memory.key(p, everybody, "alone"), alone)
-        how, by = memory.ask(memory.key(p, own), lambda: room.meet(p, own)); near = by
+        how, by = memory.ask(memory.key(p, own), first); near = by
         scenes = a.scenes
         if how == "LIVED" and p.scene.startswith("storm "):
             if not a.storms: return "left to", p.scene
@@ -428,8 +517,11 @@ def judge(room, p, users, a, memory):
 def main():
     a = argparse.ArgumentParser(usage=__doc__)
     a.add_argument("lists", nargs="*"); a.add_argument("--check", action="store_true"); a.add_argument("--list", action="store_true"); a.add_argument("--own", action="store_true"); a.add_argument("--quick", action="store_true"); a.add_argument("--alone", action="store_true"); a.add_argument("--memory", default=os.path.expanduser("~/.cache/blood-plants.jsonl")); a.add_argument("--scenes", action="store_true"); a.add_argument("--storms", action="store_true")
+    a.add_argument("--hints", default=HERE + "/caught-by.txt"); a.add_argument("--learn", action="store_true")
     a.add_argument("--only", default=""); a.add_argument("--part", default="1/1"); a.add_argument("--jobs", type=int, default=2); a.add_argument("--seconds", type=int, default=120)
-    a = a.parse_args(); files = [f if os.path.exists(f) else f"{HERE}/planted/{f}.txt" for f in a.lists] or sorted(glob.glob(HERE + "/planted/*.txt"))
+    a = a.parse_args()
+    if a.learn: return learn(a.lists, a.hints)
+    files = [f if os.path.exists(f) else f"{HERE}/planted/{f}.txt" for f in a.lists] or sorted(glob.glob(HERE + "/planted/*.txt"))
     plants = [p for f in files for p in read(f) if a.only in f"{p.list} {p.path} {p.what} {p.old}"]
     if not plants: sys.exit(f"no bug has '{a.only}' in its list, file, name or old text: nothing was tried")
     k, n = map(int, a.part.split("/"))
@@ -460,29 +552,30 @@ def main():
     sources = top + "/sources"; shutil.copytree(TOP, sources, ignore=shutil.ignore_patterns(".blood", "__pycache__"), symlinks=True)
     for name in BESIDE:
         if os.path.isdir(f"{TOP}/../{name}"): shutil.copytree(f"{TOP}/../{name}", f"{top}/beside/{name}")
-    memory = Memory(a.memory, sources)
+    memory = Memory(a.memory, sources); hints = Hints(a.hints)
     # Who ends it waits for the bug at hand; then the copies go.
     stop = threading.Event()
     for s in (signal.SIGINT, signal.SIGTERM): signal.signal(s, lambda *_: stop.set())
     again = []
     def work(some, last=False):
         room = Room(top, sources, a.seconds, last)
-        for p in some:
-            if stop.is_set(): break
-            since = time.time(); how, by = judge(room, p, [] if a.own else users.get(p.path.split("/")[0], []), a, memory)
+        while not stop.is_set() and (p := some()):
+            since = time.time(); how, by = judge(room, p, [] if a.own else users.get(p.path.split("/")[0], []), a, memory, hints)
             if how == "AGAIN": again.append(p)
             else: tell(p, how, by, time.time() - since)
         room.place.leave(); shutil.rmtree(room.at, ignore_errors=True)
-    jobs = min(a.jobs, len(fit)) or 1; shares = shared(fit, jobs)
+    jobs = min(a.jobs, len(fit)) or 1; shares = Shares(fit, jobs); every = len(fit) + sum(ends.values())
     try:
         with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
-            for f in [pool.submit(work, s) for s in shares]: f.result()
+            for f in [pool.submit(work, lambda k=k: shares.next(k)) for k in range(jobs)]: f.result()
         # What was killed gets the whole machine.
-        if again and not stop.is_set(): work(again, True)
+        if again and not stop.is_set(): work(lambda left=iter(again[:]): next(left, None), True)
     finally: shutil.rmtree(top, ignore_errors=True)
     if stop.is_set(): print("stopped"); return 75
+    if sum(ends.values()) != every: print(f"{every} bugs, but {sum(ends.values())} ends"); return 1
     if wrong: print("", *sorted(wrong), sep="\n")
     if n > 1 and (more := slower(spent, sum(map(takes, fit)))): print(("::warning::" if os.environ.get("GITHUB_ACTIONS") else "warning: ") + f"part {a.part} " + more)
+    if a.hints and not a.alone: print(f"{hints.told} caught by the file of tests that was tried first, {hints.off} not, {hints.none} without one")
     print(f"{sum(ends.values())} bugs in {time.time() - began:.0f} s: " + ", ".join(f"{v} {k}" for k, v in ends.most_common()))
     return 75 if ends["NOT RUN"] else 1 if wrong else 0
 

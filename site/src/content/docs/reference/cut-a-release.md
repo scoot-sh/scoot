@@ -65,7 +65,8 @@ tag, grouped by component, above the hand notes written under Unreleased.
    is the one required check, so read the release lint result too before
    merging.
 5. Check that the last night run is green
-   (`gh run list --workflow blood-nightly.yml`), and [rehearse](#rehearse-a-release)
+   (`gh run list --workflow blood-nightly.yml`; a job it skipped was green
+   within the week), and [rehearse](#rehearse-a-release)
    the release on the PR's branch: `--ref release-next`.
 6. Merge. The workflow pushes `vX.Y.Z` and dispatches the release workflow.
 

@@ -39,7 +39,20 @@ file.exec_module(plants); sys.path[:] = way
 usual = {"scootbar": [plants.OTHERS] * 9, "scoot": [plants.TAKES["scoot"]] * 9}; thought = sum(map(sum, usual.values()))
 if plants.slower(usual, thought): bad.append("a night as long as it was thought is called slow")
 told = plants.slower({**usual, "scoot": [2 * plants.TAKES["scoot"]] * 9}, thought)
-if "scoot 92, not 46" not in told or "scootbar" in told: bad.append(f"a night whose compositor takes twice as long says: {told or 'nothing'}")
+if f"scoot {2 * plants.TAKES['scoot']}, not {plants.TAKES['scoot']}" not in told or "scootbar" in told: bad.append(f"a night whose compositor takes twice as long says: {told or 'nothing'}")
+# Jobs that help each other try each bug once, and none sits idle while another has much to do.
+some = [p for f in plants.glob.glob(HERE + "/planted/*.txt") for p in plants.read(f)][:300]
+shares = plants.Shares(some, 3); clock = [0, 0, 0]; busy = {0, 1, 2}; tried = collections.Counter()
+while busy:
+    k = min(busy, key=clock.__getitem__); p = shares.next(k)
+    if p: tried[p.list, p.line] += 1; clock[k] += plants.takes(p) * (1, 1, 5)[k]  # The third is slow.
+    else: busy.remove(k)
+if tried != collections.Counter((p.list, p.line) for p in some): bad.append("jobs that help each other leave a bug untried, or try one twice")
+if max(clock) - min(clock) > 6 * 60: bad.append(f"with one slow job the three end after {clock} seconds")
+# What it says of a bug is read again, for the hints and by bloodtest-plants.py: of one in C too.
+for p in [p for f in plants.glob.glob(HERE + "/planted/*.txt") for p in plants.read(f)]:
+    m = plants.Hints.SAID.search(f"{p.list}:{p.line} {p.path}{' (' + p.what + ')' if p.what else ''}: caught by some.test: of it [3 s]")
+    if not m or (m[1], m[2], m[3], m[4] or "", m[6]) != (p.list, str(p.line), p.path, p.what or "", "some.test: of it"): bad.append(f"{p.list}:{p.line} {p.path}: what is said of it is not understood")
 print(f"{sum(everything.values())} bugs in {n} parts of about {min(long)} to {max(long)} minutes")
 for b in bad: print("FAILED", b)
 sys.exit(1 if bad else 0)

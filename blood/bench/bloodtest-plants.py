@@ -22,7 +22,6 @@ import argparse, collections, concurrent.futures, glob, importlib.machinery, imp
 HERE = os.path.dirname(os.path.realpath(__file__)); TOP = os.path.dirname(HERE)
 loader = importlib.machinery.SourceFileLoader("plants", HERE + "/plants"); sys.dont_write_bytecode = True
 plants = importlib.util.module_from_spec(importlib.util.spec_from_loader("plants", loader)); loader.exec_module(plants)
-SAID = re.compile(r"([\w-]+):(\d+) (\S+\.blood)(?: \((.*)\))?: caught(?: by|:) (.*?)(?: \[\d+ s\])?$")
 
 
 def folders():
@@ -55,12 +54,12 @@ def known(found, a):
             if how == "caught": by[p.list, p.line] = test; break
     for f in a.said:
         for line in open(f, errors="replace"):
-            m = SAID.search(line.rstrip("\n"))
+            m = plants.Hints.SAID.search(line.rstrip("\n"))
             if not m: continue
             like = places[m[1], m[3], m[4] or ""]
             # Lines move; a name that is there once does not.
             like = like if len(like) == 1 else [p for p in like if p.line == int(m[2])]
-            if like: by.setdefault((like[0].list, like[0].line), m[5])
+            if like: by.setdefault((like[0].list, like[0].line), m[6])
     return by
 
 

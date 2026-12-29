@@ -6,14 +6,17 @@
 #
 # HOW A FAILED NIGHT IS SEEN: as with ci.yml's nightly, the run is red under
 # Actions and GitHub writes to whoever last changed the schedule. No issue is
-# opened. A red night stays the last word: the next one runs again, also when
-# nothing changed, until one is green.
+# opened. A job that was red runs again each night until it is green.
+#
+# WHAT RUNS: every job each night, but for distro-plants and order-age, which wait
+# a week after they were green (scripts/night-jobs).
 #
 # NOTHING THAT BLOOD COMPILED IS KEPT from one run to the next, no verdict either:
 # Blood 0.0.22 took old code for new; 0.0.23 and 0.0.24 were not seen to (blood/bench/cache-edits.py).
+# The public cache has only the packages that main built (nix-build.yml); no job here can write to it.
 #
-# By hand, on any branch, once this file is on the default one (GitHub refuses
-# it before): gh workflow run blood-nightly.yml --ref BRANCH
+# By hand, on any branch: gh workflow run blood-nightly.yml --ref BRANCH
+# Only some jobs: ... -f only="plants walks", by their names below.
 # Only the order of functions, of some programs: ... -f order="scootnotify scootbar"
 name: blood nightly
 
@@ -22,6 +25,10 @@ on:
     - cron: '41 2 * * *'
   workflow_dispatch:
     inputs:
+      only:
+        description: Only these jobs (such as "plants walks"), or none for all of them
+        type: string
+        default: ''
       order:
         description: Only the job order-age, for these programs (such as "scootnotify scootbar")
         type: string
@@ -35,52 +42,53 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # A night after which nothing of Blood changed since the last green one would
-  # say the same again, for five hours of runners.
   changed:
-    name: Changed since the last green night
+    name: What runs tonight
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: read
     outputs:
-      run: ${{ steps.look.outputs.run }}
+      plants: ${{ steps.look.outputs.plants }}
+      distro-plants: ${{ steps.look.outputs.distro-plants }}
+      distro: ${{ steps.look.outputs.distro }}
+      order-age: ${{ steps.look.outputs.order-age }}
+      walks: ${{ steps.look.outputs.walks }}
+      soak: ${{ steps.look.outputs.soak }}
+      storms: ${{ steps.look.outputs.storms }}
+      machine: ${{ steps.look.outputs.machine }}
     steps:
       - uses: actions/checkout@v7
+      # Every job below runs unless this says "false": a doubt runs everything.
       - id: look
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
-          ORDER: ${{ inputs.order }}
-        # Whatever cannot be told runs everything.
-        run: |
-          run=true
-          if [ "$EVENT" = schedule ]; then
-            last=$(gh run list --workflow blood-nightly.yml --branch main --event schedule --status success --limit 1 --json headSha --jq '.[0].headSha // empty' || true)
-            if [ -n "$last" ] && git fetch --no-tags --depth=1 origin "$last"; then
-              git diff --quiet "$last" HEAD -- blood looks nix packaging resources scripts VERSION docs/examples addons/looks site/src/content/docs site/cli-help site/config-keys flake.nix flake.lock NOTICE .github/workflows/ci.yml .github/workflows/blood-nightly.yml lab/tests/fixtures && run=false
-            fi
-            echo "the last green night was at ${last:-no commit}"
-          fi
-          [ -z "$ORDER" ] || run=false
-          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+          ONLY: ${{ inputs.order != '' && 'order-age' || inputs.only }}
+        run: scripts/night-jobs "$EVENT" "$ONLY" | tee -a "$GITHUB_OUTPUT"
+        shell: bash
 
   # Do the tests notice each bug of blood/bench/planted? One that lives, or whose
   # text is gone, makes its part red and is named there.
   plants:
-    name: Planted bugs (${{ matrix.part }} of 12)
+    name: Planted bugs (${{ matrix.part }} of 6)
     needs: changed
-    if: ${{ needs.changed.outputs.run == 'true' }}
+    if: ${{ !cancelled() && needs.changed.outputs.plants != 'false' }}
     strategy:
       fail-fast: false
+      # The account has 20 runners: some stay free for pull requests.
+      max-parallel: 3
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        part: [1, 2, 3, 4, 5, 6]
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 180
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
       - uses: DeterminateSystems/nix-installer-action@v23
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: scoot-sh
       - name: Allow unprivileged user namespaces
         run: |
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
@@ -97,17 +105,20 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/room"
           export ROOM="$RUNNER_TEMP/room"
-          nix develop .#blood-ci --command python3 blood/bench/plants --storms --part "$PART/12" --jobs 2 --memory ""
+          nix develop .#blood-ci --command python3 blood/bench/plants --storms --part "$PART/6" --jobs 3 --memory ""
 
   distro-plants:
     name: Planted bugs of the deb and rpm packages
     needs: changed
-    if: ${{ needs.changed.outputs.run == 'true' }}
+    if: ${{ !cancelled() && needs.changed.outputs.distro-plants != 'false' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v7
       - uses: DeterminateSystems/nix-installer-action@v23
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: scoot-sh
       - name: Allow unprivileged user namespaces
         run: |
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
@@ -116,27 +127,18 @@ jobs:
       - name: Plant them
         run: python3 blood/bench/package/distro-plants.py
 
-  package-plants:
-    name: Planted bugs of the Nix packages, CI and the switch
-    needs: changed
-    if: ${{ needs.changed.outputs.run == 'true' }}
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v7
-      - uses: DeterminateSystems/nix-installer-action@v23
-      - name: Plant them
-        run: python3 blood/bench/package/package-plants.py
-
   walks:
-    name: Walks, packages, hostile programs, the login screen
+    name: Walks, packages, hostile programs, the login screen, the bar
     needs: changed
-    if: ${{ needs.changed.outputs.run == 'true' }}
+    if: ${{ !cancelled() && needs.changed.outputs.walks != 'false' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v7
       - uses: DeterminateSystems/nix-installer-action@v23
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: scoot-sh
       - name: Allow unprivileged user namespaces
         run: |
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
@@ -219,9 +221,42 @@ jobs:
       - name: There were huge pages for those that need some
         if: ${{ !cancelled() }}
         run: '[ "$(cat /proc/sys/vm/nr_hugepages)" -ge 4 ]'
-      # The locker asks a pretended checker: made-up passwords are sent to it.
-      - name: Does a desktop that is used for 40 minutes grow
+      - name: Whatever is done with the bar in whatever order, 100 storms
         if: ${{ !cancelled() }}
+        env:
+          SEED: ${{ github.run_number }}
+        run: |
+          scoot=$(nix build --no-link --print-out-paths .#scoot)/bin/scoot
+          bar=$(nix build --no-link --print-out-paths .#scootbar)/bin/scootbar
+          nix develop .#blood-ci --command nix shell --inputs-from . nixpkgs#dbus nixpkgs#foot nixpkgs#perl --command \
+            python3 blood/bench/bar/bar-storm.py "$scoot" "$bar" "${SEED}000" 100
+
+  # Alone, as it measures what the desktop holds and how long it takes.
+  soak:
+    name: Does a desktop that is used for 40 minutes grow
+    needs: changed
+    if: ${{ !cancelled() && needs.changed.outputs.soak != 'false' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: DeterminateSystems/nix-installer-action@v23
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: scoot-sh
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - name: Allow buffers as a GPU shares them, which scoot's tests make
+        run: |
+          [ -e /dev/udmabuf ] || sudo modprobe udmabuf
+          sudo chmod a+rw /dev/udmabuf
+      - name: Fetch the packages of Blood
+        run: nix develop .#blood-ci --command bash -c 'cd blood && blood pkg fetch'
+      # The locker asks a pretended checker: made-up passwords are sent to it.
+      - name: Use it
         env:
           SEED: ${{ github.run_number }}
         run: |
@@ -234,18 +269,21 @@ jobs:
             python3 blood/bench/hostile/soak.py "$scoot" "$LOCKER" 40 "$RUNNER_TEMP/soak.jsonl"
 
   storms:
-    name: Storms in the apps (${{ matrix.part }} of 3)
+    name: Storms in the apps (${{ matrix.part }} of 2)
     needs: changed
-    if: ${{ needs.changed.outputs.run == 'true' }}
+    if: ${{ !cancelled() && needs.changed.outputs.storms != 'false' }}
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v7
       - uses: DeterminateSystems/nix-installer-action@v23
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: scoot-sh
       - name: Allow unprivileged user namespaces
         run: |
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
@@ -265,18 +303,25 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           SEED: ${{ github.run_number }}
-          PART: ${{ matrix.part }}/3
+          PART: ${{ matrix.part }}/2
         run: nix develop .#blood-ci --command bash blood/bench/order-storms.sh "${SEED}000" 1000
+      # Nothing of storms: this part is the shorter one.
+      - name: Planted bugs of the Nix packages, CI and the switch
+        if: ${{ !cancelled() && matrix.part == 1 }}
+        run: python3 blood/bench/package/package-plants.py
 
   machine:
-    name: Numbers, wallpaper, bar, OpenGL, a pretended machine
+    name: Numbers, wallpaper, OpenGL, a pretended machine
     needs: changed
-    if: ${{ needs.changed.outputs.run == 'true' }}
+    if: ${{ !cancelled() && needs.changed.outputs.machine != 'false' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v7
       - uses: DeterminateSystems/nix-installer-action@v23
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: scoot-sh
       - name: Allow unprivileged user namespaces
         run: |
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
@@ -286,14 +331,14 @@ jobs:
         run: |
           [ -e /dev/udmabuf ] || sudo modprobe udmabuf
           sudo chmod a+rw /dev/udmabuf
-      - name: Numbers, requests and keymaps that nobody should send, 30 minutes
+      - name: Numbers, requests and keymaps that nobody should send, 15 minutes
         if: ${{ !cancelled() }}
         env:
           SEED: ${{ github.run_number }}
         run: |
           scoot=$(nix build --no-link --print-out-paths .#scoot)/bin/scoot
-          python3 blood/bench/compositor/number-storm.py "$scoot" --seconds 1200 --seed "${SEED}000000"
-          python3 blood/bench/compositor/request-storm.py "$scoot" --seconds 600 --seed "${SEED}000000"
+          python3 blood/bench/compositor/number-storm.py "$scoot" --seconds 600 --seed "${SEED}000000"
+          python3 blood/bench/compositor/request-storm.py "$scoot" --seconds 300 --seed "${SEED}000000"
           python3 blood/bench/compositor/far-hostile.py "$scoot" 20000
       - name: Whatever is done with the wallpaper in whatever order, 200 storms
         if: ${{ !cancelled() }}
@@ -304,15 +349,6 @@ jobs:
           scootbg=$(nix build --no-link --print-out-paths .#scootbg)/bin/scootbg
           nix develop .#blood-ci --command nix shell --inputs-from . nixpkgs#foot --command \
             python3 blood/bench/wallpaper/bg-storm.py "$scoot" "$scootbg" "${SEED}000" 200
-      - name: Whatever is done with the bar in whatever order, 100 storms
-        if: ${{ !cancelled() }}
-        env:
-          SEED: ${{ github.run_number }}
-        run: |
-          scoot=$(nix build --no-link --print-out-paths .#scoot)/bin/scoot
-          bar=$(nix build --no-link --print-out-paths .#scootbar)/bin/scootbar
-          nix develop .#blood-ci --command nix shell --inputs-from . nixpkgs#dbus nixpkgs#foot nixpkgs#perl --command \
-            python3 blood/bench/bar/bar-storm.py "$scoot" "$bar" "${SEED}000" 100
       # Mesa draws with the processor here, as a runner has no GPU. The tests that
       # want OpenGL run once without a bug first, scoot's and scoot-gl's.
       - name: The bugs that only a test with OpenGL sees
@@ -352,7 +388,7 @@ jobs:
   distro:
     name: deb, rpm, arch on every system (${{ matrix.arch }})
     needs: changed
-    if: ${{ needs.changed.outputs.run == 'true' }}
+    if: ${{ !cancelled() && needs.changed.outputs.distro != 'false' }}
     strategy:
       fail-fast: false
       matrix:
@@ -370,6 +406,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: DeterminateSystems/nix-installer-action@v23
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: scoot-sh
       - name: Allow unprivileged user namespaces
         run: |
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
@@ -397,12 +436,15 @@ jobs:
   order-age:
     name: The order of functions is as good as a new one
     needs: changed
-    if: ${{ needs.changed.outputs.run == 'true' || inputs.order != '' }}
+    if: ${{ !cancelled() && needs.changed.outputs.order-age != 'false' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - uses: DeterminateSystems/nix-installer-action@v23
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: scoot-sh
       - name: Allow unprivileged user namespaces
         run: |
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then

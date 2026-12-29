@@ -45,10 +45,10 @@ caused it.
 | `bench/walks.sh` | `scoot-prove` and Blood's own `verify` find the same states, steps and faults in each model |
 | `bench/plants` | The tests notice each bug of `bench/planted/`. A green run alone does not show that |
 | `bench/outside-numbers.py` | No arithmetic that a number from outside could make trap stands without a reason (`ARCHITECTURE.md`, "Numbers from clients"); `numbers-test.sh` tests it |
-| `bench/bloodtest-plants.py` | bloodtest (`dev/ci.md`) would have run the test that notices each bug of `bench/planted/`; nothing is run |
+| `bench/bloodtest-plants.py` | bloodtest (`dev/ci.md`) would have run the test that notices each bug of `bench/planted/`; nothing is run. 2026-12-29, 0fb19ca0c, bloodtest 0.4.0: 3650 bugs, none passed over; for 3469 the test is known, from a night's logs |
 | `bench/mac-symbols.py` | scoot compiles for macOS, and asks it for nothing that is not there: `PACKAGE.md`, "On a Mac" |
 | `bench/plants-parts-test.py` | Every planted bug is in exactly one part of the night, and by what a bug of its package takes no part is too long |
-| `bench/plants-test.sh` | `bench/plants` tells each end of a planted bug from the others, and leaves no test program running |
+| `bench/plants-test.sh` | `bench/plants` tells each end of a planted bug from the others, the same with good hints, wrong ones and none, and leaves no test program running |
 | `bench/compositor/twin-ends.py SCOOT` | `twin-storm.py`, cut off in the middle of its sessions (SIGTERM, SIGHUP, SIGINT, SIGKILL, a lost ssh), leaves no compositor running. `stopped.tied()` in `bench/stopped.py` has the kernel see to it: a script that starts a program passes it to `Popen` as `preexec_fn`. To do: some 25 more scripts that start a scoot, in `bar/`, `launch/`, `notify/`, `wallpaper/`, `hostile/`, `speed/` and `card/`, and `compositor/at-rest.py` and `log-lines.py`, have no tie yet; in CI `leaves.py` ends what they leave, unless it is killed itself |
 | `bench/leaves-test.sh` | `bench/leaves.py COMMAND` ends all that the command left behind, and nothing else |
 | `bench/red-test.sh [NAME...]` | The scripts here can end badly: each that gives a verdict is content with the programs in PROGRAMS, and not with programs that do nothing, or with none. `bench/red.txt` says how each is run; `--list` finds a script it does not know |
@@ -83,9 +83,13 @@ CI runs all of these, and from `walks.sh` on at night (`PACKAGE.md`, "CI"), `hos
     blood/bench/hostile/run.sh BIN                     # everything
     SEED=7 blood/bench/hostile/run.sh BIN control:looks svg  # some parts and cases
 
-The planted bugs take hours, so machines share it. This is part 1 of 12, from the top of the repository:
+The planted bugs take hours, so machines share it. This is part 1 of 6, from the top of the repository:
 
-    nix develop .#blood-ci --command python3 blood/bench/plants --part 1/12 --jobs 2 --memory verdicts.jsonl
+    nix develop .#blood-ci --command python3 blood/bench/plants --part 1/6 --jobs 3 --memory verdicts.jsonl
+
+For each bug it first runs the one file of tests that noticed it the last time (`bench/caught-by.txt`), and everything as before when
+that file does not notice it: a hint that is old or wrong costs seconds and changes no answer. `bench/plants --learn LOG...` writes the
+hints anew from what `plants` said, such as the logs of a night.
 
 That shell has Blood and the fonts the tests draw with. Without Nix: `blood` 0.0.24, `python3` and
 `git` on `PATH`, and `SCOOT_TEST_FONTS` set to that folder of fonts. Tests that draw in the shipped looks read `../looks`;
