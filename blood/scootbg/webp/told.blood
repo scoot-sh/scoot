@@ -64,18 +64,18 @@ priv fn Told.of(d: [u8]) -> (Told, bool) fails { scootbg.rows.Broken } {
 }
 
 /// How many bytes it takes at most to read the picture in a file, but for its rows. Nothing for one that
-/// cannot be read.
-pub fn room_for(d: [u8]) -> u64 {
+/// cannot be read. With `least` it is what it takes to find that out: never more.
+pub fn room_for(d: [u8], least: bool) -> u64 {
     try {
         let (t, _) = Told.of(d)?
         let data = d[t.at..t.end]
         if t.exact {
             let (w, h, _) = size_of(data)?
-            Exact.room(data, 5, w, h)?
+            Exact.room(data, 5, w, h, least)?
         } else {
             let (w, h) = frame_size(data)?
             let clear = d[t.clear_at..t.clear_end]
-            lossy_room(w) + (if t.clear && clear.len() > 0 && clear[0] & 1 == 1 { Exact.room(clear, 1, w, h)? } else { 0 })
+            lossy_room(w) + (if t.clear && clear.len() > 0 && clear[0] & 1 == 1 { Exact.room(clear, 1, w, h, least)? } else { 0 })
         }
     } catch { scootbg.rows.Broken {} => 0 }
 }

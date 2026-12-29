@@ -36,6 +36,13 @@ pub struct Drawing {
     priv line: Vec<u8>
 }
 
+/// How many bytes it takes at most to begin with one, before any row of the picture is read.
+pub fn Drawing.room(p: Size, lie: Lie, s: Style, o: Size) -> u64 {
+    let .Some(place) = place_picture(s.mode, lie.turned(p), o) else { return 0 }
+    let to = lie.turned(place.size)
+    Scaler.room(s.filter, lie.stored(place.crop, p), to) + to.w.to_u64() * 4 + 16
+}
+
 /// Of a picture of size `p` that lies so, on an output of size `o`. None when there is nothing
 /// to draw.
 pub fn Drawing.new(p: Size, lie: Lie, s: Style, o: Size) -> Option<Drawing> {
