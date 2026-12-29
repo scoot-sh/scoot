@@ -155,9 +155,9 @@ flush_cache(mut w, c, s) }
 >>>>
 
 <<<< scoot/outputs.blood  # only the last output that went is remembered
-    if w.gone.len() == MAX_GONE { let _ = w.gone.try_remove(0) }
+    if w.gone.len() == MAX_GONE { w.give_up(0) }
 ====
-    if w.gone.len() != MAX_GONE { let _ = w.gone.try_remove(0) }
+    if w.gone.len() != MAX_GONE { w.give_up(0) }
 >>>>
 
 <<<< scoot/scene.blood  # a part is shown under one that shows nothing

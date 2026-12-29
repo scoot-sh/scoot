@@ -244,9 +244,9 @@ false { return }
 >>>>
 
 <<<< scoot/outputs.blood
-w.gone.retain { g => g.name != name || g.panel != panel }
+{ g => g.name == name && g.panel == panel }
 ====
-w.gone.retain { g => g.name != name }
+{ g => g.name == name }
 >>>>
 
 <<<< scoot/drm.blood

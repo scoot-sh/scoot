@@ -128,11 +128,17 @@ priv fn blocks_of(w: World, from: Removal, count: u64) -> Vec<Option<Place>> {
     all
 }
 
-/// The output that has the record's workspaces now: the one that took them in, or, once that
-/// was unplugged too, the one that took in what it had.
-pub fn World.holder(w: World, record: EvictedOutput) -> Option<OutputId> {
-    for at in blocks_of(w, record.removal, record.workspaces.len()) { if at is .Some(p) { return .Some(w.outputs[p.output].id) } }
-    record.removal.adopted_by
+/// The output that has the record's workspaces now, and where they start there: the one that took
+/// them in, or, once that was unplugged too, the one that took in what it had.
+pub fn World.holder(w: World, record: EvictedOutput) -> Option<(OutputId, u64)> {
+    for at in blocks_of(w, record.removal, record.workspaces.len()) { if at is .Some(p) { return .Some((w.outputs[p.output].id, p.workspace)) } }
+    if record.removal.adopted_by is .Some(by) { .Some((by, record.removal.adopted_at)) } else { .None }
+}
+
+/// The output of this record is not waited for any more. Its workspaces are still called after it.
+pub fn World.forget_output(mut w: World, record: EvictedOutput) {
+    let .Some(origin) = record.removal.origin else { return }
+    for o in mut w.outputs { for ws in mut o.workspaces { drop_tag(mut ws, origin) } }
 }
 
 /// Where a window of a record is, to be taken from.
@@ -274,7 +280,8 @@ pub fn World.part_output(mut w: World, id: OutputId, record: EvictedOutput) -> O
         ws.origin = .Some(ws.origin ?? tag)
         workspaces.push(WorkspaceRecord { columns: ws.columns.clone(), focused: ws.focused, floating: ws.floating.clone(), floating_focused: ws.floating_focused })
     }
-    clear_origin(mut w.outputs[n], origin, false)
+    // Those are home: who took them in after this screen went has no part in them any more.
+    for ws in mut w.outputs[n].workspaces { drop_tags_from(mut ws, origin) }
     if workspaces.is_empty() { return .None }
     w.next_origin = tag.wrapping_add(1)
     w.revision = w.revision.wrapping_add(1)

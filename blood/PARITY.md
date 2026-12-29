@@ -96,7 +96,8 @@ nobody can reach from then on (seen live with two `--headless`).
 Monitors that go one after another each have their own windows again, whichever is back first; Rust's remembers only who
 took them in last, so the first to go comes back empty. Of 2000 random worlds in which two of three or more monitors went and came
 back in any order, 420 lost some, 2296 of 9235 windows in all; now none does. A second screen at the plug of one whose windows it had
-taken in gets that one's, and its own wait for it.
+taken in gets that one's, and its own wait for it. `output_restored` says so: `adopter` and `adopted_start` are who has the windows
+now and where; Rust's are those of the removal, whatever happened since.
 
 ## Told otherwise, on purpose
 

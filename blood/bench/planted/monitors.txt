@@ -168,7 +168,7 @@ w.layers[i].insisted = w.layers[i].insisted || wants_always(w.layers[i]) }
 >>>>
 
 <<<< scoot-core/reconnect.blood  # the adopter's adopter is not found
-    for at in blocks_of(w, record.removal, record.workspaces.len()) { if at is .Some(p) { return .Some(w.outputs[p.output].id) } }
+    for at in blocks_of(w, record.removal, record.workspaces.len()) { if at is .Some(p) { return .Some((w.outputs[p.output].id, p.workspace)) } }
 ====
 >>>>
 
@@ -187,4 +187,30 @@ w.layers[i].insisted = w.layers[i].insisted || wants_always(w.layers[i]) }
  || carries(ws, origin) } } }
 ====
  } } }
+>>>>
+
+<<<< scoot-core/reconnect.blood  # who took them in after a screen went keeps a part in its windows once they are home
+    for ws in mut w.outputs[n].workspaces { drop_tags_from(mut ws, origin) }
+====
+    clear_origin(mut w.outputs[n], origin, false)
+>>>>
+
+<<<< scoot/outputs.blood  # where the windows were is told as of the first that took them in
+(.Some(x.0), x.1)
+====
+(.Some(x.0), from.adopted_at)
+>>>>
+
+<<<< scoot/outputs.blood  # a dock leaves its name behind each time
+    w.gone.push(Gone { name: name.clone(), panel: panel.to_vec(), record: move record })
+    // A dock may have another name each time, and never be back under the old one.
+    w.forget_origins()
+====
+    w.gone.push(Gone { name: name.clone(), panel: panel.to_vec(), record: move record })
+>>>>
+
+<<<< scoot/outputs.blood  # workspaces remember screens that nobody waits for
+ is .Some(g) { w.layout.forget_output(g.record) } }
+====
+ is .Some(_) {} }
 >>>>

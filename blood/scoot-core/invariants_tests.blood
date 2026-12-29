@@ -258,7 +258,7 @@ test "monitors that go one after another each have all they had, in whatever ord
             let holder = e.world.holder(one.0)
             let has = one.0.workspaces.any({ ws =>
                 let window = if ws.columns.is_empty() { ws.floating[0] } else { ws.columns[0].windows[0] }
-                locate(e.world, window) is .Some(at) && holder == Option<OutputId>.Some(e.world.outputs[at.output].id)
+                locate(e.world, window) is .Some(at) && holder is .Some(h) && h.0 == e.world.outputs[at.output].id
             })
             let _ = e.world.handle_event(.OutputAdded { id: had[one.2].0, area: one.1 })
             if e.world.restore_output(had[one.2].0, one.0) > 0 && !has { return false }

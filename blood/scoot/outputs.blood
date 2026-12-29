@@ -150,23 +150,28 @@ priv fn World.restore(mut w: World, id: u64, was: Option<(str, Vec<u8>)> = .None
     let from = back.record.removal
     let count = back.record.workspaces.len()
     let origin = w.origin_name(from.origin)
-    let holder = w.layout.holder(back.record)
+    let (holder, start): (Option<scoot_core.OutputId>, u64) = if w.layout.holder(back.record) is .Some(x) { (.Some(x.0), x.1) } else { (.None, 0) }
     if was is .Some(x) && holder == .Some(core_id(id)) && w.layout.part_output(core_id(id), back.record) is .Some(record) { w.keep_gone(x.0, x.1, move record) }
     let before = w.active_on(holder)
     let moved = w.layout.restore_output(core_id(id), back.record)
     let after = w.active_on(holder)
     w.forget_origins()
-    w.tidings.push(.OutputRestored(ipc.OutputRestored { output: id, name: back.name, adopter: if holder is .Some(a) { .Some(a.n) } else { .None }, adopted_start: from.adopted_at, adopted_count: count, adopter_prev_active: before, adopter_active: after, origin, moved }))
+    w.tidings.push(.OutputRestored(ipc.OutputRestored { output: id, name: back.name, adopter: if holder is .Some(a) { .Some(a.n) } else { .None }, adopted_start: start, adopted_count: count, adopter_prev_active: before, adopter_active: after, origin, moved }))
 }
 
 /// Remembers what a screen had until it is back.
 priv fn World.keep_gone(mut w: World, name: str, panel: [u8], move record: scoot_core.EvictedOutput) {
     if record.workspaces.is_empty() { return }
     if record.removal.origin is .Some(tag) { w.origins.push((tag, name.clone())) }
-    w.gone.retain { g => g.name != name || g.panel != panel }
-    if w.gone.len() == MAX_GONE { let _ = w.gone.try_remove(0) }
+    while w.gone.find_index({ g => g.name == name && g.panel == panel }) is .Some(i) { w.give_up(i) }
+    if w.gone.len() == MAX_GONE { w.give_up(0) }
     w.gone.push(Gone { name: name.clone(), panel: panel.to_vec(), record: move record })
+    // A dock may have another name each time, and never be back under the old one.
+    w.forget_origins()
 }
+
+/// Waits no longer for the screen `i` of those that went.
+priv fn World.give_up(mut w: World, i: u64) { if w.gone.try_remove(i) is .Some(g) { w.layout.forget_output(g.record) } }
 
 priv fn World.active_on(w: World, id: Option<scoot_core.OutputId>) -> Option<u64> {
     let .Some(output) = id else { return .None }

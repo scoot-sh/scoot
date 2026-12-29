@@ -313,6 +313,23 @@ priv fn retag(mut ws: Workspace, move tags: Vec<Adoption>) {
     ws.earlier = tags
 }
 
+/// Forgets the adoption by this tag and all after it.
+priv fn drop_tags_from(mut ws: Workspace, origin: u64) {
+    if !carries(ws, origin) { return }
+    let (tags, before): (Vec<Adoption>, Vec<Adoption>) = (take_tags(mut ws), [])
+    for tag in tags { if tag.origin == origin { break }; before.push(tag) }
+    retag(mut ws, move before)
+}
+
+/// Forgets one adoption, and not what the workspace is called after.
+priv fn drop_tag(mut ws: Workspace, origin: u64) {
+    if !carries(ws, origin) { return }
+    let tags = take_tags(mut ws)
+    tags.retain { tag => tag.origin != origin }
+    ws.adoption = tags.try_pop()
+    ws.earlier = tags
+}
+
 /// Forgets one adoption, once its output is back.
 priv fn clear_origin(mut o: Output, origin: u64, forgets: bool) {
     for ws in mut o.workspaces {

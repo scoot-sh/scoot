@@ -106,15 +106,21 @@ A monitor going to standby sends one too, and waking it an
 
 **`output_restored`**: an output came back under a matching identity,
 with a fresh `output` id (ids are stable for the session, not across
-unplugs). It carries the same fields as the `output_removed` it undoes,
-plus `moved`: how many still-open windows went back (windows moved by
-hand or closed in between stay where they are).
+unplugs). It has the fields of `output_removed`, plus `moved`: how many
+still-open windows went back (windows moved by hand or closed in between
+stay where they are).
+
+`adopter` is the output that held the windows until now. That is the one
+`output_removed` named, unless it was unplugged too: then it is the one
+that took them over from it, and they still go back. `adopted_start` is
+where they started on that output just before the restore.
+
 `adopter_prev_active` / `adopter_active` are the adopter's view before
 and after the restore. It returns to its earlier view only when the
 focused window went home or the workspace it shows emptied. Otherwise it
 stays on the same workspace, whose index drops by the adopted workspaces
-before it that went home (`null` when the adopter itself is gone, and then
-nothing moved).
+before it that went home. Both are `null` when no output holds any of the
+windows and the one that adopted them is gone; then nothing moved.
 
 **`output_changed`**: an output's mode changed in place, keeping its
 connector and scale: a `--tty` monitor offering a new mode (a VM window
