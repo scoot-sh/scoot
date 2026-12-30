@@ -596,8 +596,12 @@ jobs:
   # a push, of its Claude Code hook, and of the benches that are run by hand
   # (no compositor started). One job: a runner for each took longer to start than to
   # work. A step runs when one before it failed, so all that is wrong is said at once.
+  # After the launcher's scripts, when those run: the largest runs have more jobs than we have runners, and then
+  # a short one is to wait, not one of four minutes (dev/ci.md, "Under five minutes").
   repo-rules:
     name: repo rules
+    needs: session-and-promo
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -813,10 +817,10 @@ jobs:
   # desktops it reads, scootbar's default-bar.toml), on the
   # catch-all, and at night; fail open like the other jobs
   # (only an explicit `false` skips). No store cache: redpen and the lab's
-  # pnpm dependencies arrive through their own hashes.
+  # pnpm dependencies arrive through their own hashes. After the launcher's scripts, as `repo-rules`.
   docs-site:
     name: Docs site (redpen + llms.txt)
-    needs: changes
+    needs: [changes, session-and-promo]
     if: ${{ !cancelled() && needs.changes.outputs.docs-site != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
