@@ -7,7 +7,7 @@
 //     CHROME=$chromium/bin/chromium node lab/scripts/a11y-check.cjs [DIST] [--report]
 //
 // DIST defaults to lab/dist; CHROME names a Chromium, as for
-// webmcp-check.cjs. Three checks, beside each other, each in its own browser:
+// webmcp-check.cjs. Three checks, beside each other, each in its own browser, the third in three:
 //
 //   1. Tool to UI. Every entry of src/tool-ui.ts that names a control (ui,
 //      and each of its `more`) or a readable panel (reference with a panel)
@@ -41,7 +41,7 @@
 //      on, no frame between has focus on the body, and focus moved away
 //      during the fade-in closes it (powerConfirmKeys).
 //
-// Prints one JSON line per check and exits 1 when any fails (--report also
+// Prints one JSON line per check (three for the keyboard) and exits 1 when any fails (--report also
 // lists each contrast that was measured).
 
 "use strict"
@@ -804,7 +804,11 @@ async function selectMenus(page) {
   return { at: "select menus", controls: checked, reached: checked - failures.length, unreached: failures, noIndicator: [] }
 }
 
-async function keyboardPass(page, url) {
+// The keyboard check waits more than it works, so its parts run beside each other: some
+// editor tabs each, and what is no tab.
+const KEYBOARD_PARTS = [TABS.slice(0, 6), TABS.slice(6), null]
+
+async function keyboardPass(page, url, tabs) {
   const panels = []
   await open(page, url)
   // Tabbing into a text field selects its text: the highlight must not
@@ -818,11 +822,18 @@ async function keyboardPass(page, url) {
       const all = [...document.querySelectorAll("button, input, textarea, [tabindex]:not([tabindex='-1'])")]
       all.filter((el) => r && r.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING && !r.contains(el)).pop()?.focus()
     }, root)
-  for (const t of TABS) {
+  // Every tab before those is opened and filled in too: what that leaves behind has controls of its own.
+  for (const t of tabs ? TABS.slice(0, TABS.indexOf(tabs.at(-1)) + 1) : TABS) {
     await tab(page, t)
     await fill(page, t)
-    panels.push(await walk(page, `tab ${t}`, "aside [role='tabpanel']", () => page.getByRole("tab", { name: t, exact: true }).focus()))
+    if (tabs?.includes(t)) panels.push(await walk(page, `tab ${t}`, "aside [role='tabpanel']", () => page.getByRole("tab", { name: t, exact: true }).focus()))
   }
+  if (!tabs) await keyboardBesideTabs(page, panels, before)
+  const bad = panels.filter((p) => p.unreached.length || p.noIndicator.length)
+  return { check: `keyboard, ${tabs ? `tabs ${tabs[0]} to ${tabs.at(-1)}` : "beside the tabs"}`, ok: bad.length === 0, panels }
+}
+
+async function keyboardBesideTabs(page, panels, before) {
   // The editor head's slot switch (a radio group: Tab reaches the checked one).
   panels.push(await walk(page, "editor slot switch", "aside [role='radiogroup'][aria-label='Edit slot']", () => before("aside [role='radiogroup'][aria-label='Edit slot']")))
   panels.push(await walk(page, "top capsules", "main header.top", () => page.evaluate(() => document.activeElement?.blur())))
@@ -845,8 +856,6 @@ async function keyboardPass(page, url) {
   panels.push(await launcherKeys(page))
   panels.push(await powerConfirmKeys(page))
   panels.push(await selectMenus(page))
-  const bad = panels.filter((p) => p.unreached.length || p.noIndicator.length)
-  return { check: "keyboard", ok: bad.length === 0, panels }
 }
 
 async function main() {
@@ -856,8 +865,8 @@ async function main() {
   const url = `http://127.0.0.1:${server.address().port}/`
   const { launcher, executablePath } = chromium()
   // Beside each other, each in a browser of its own: no draft, surface or focus
-  // from one check in the next. All three are told, also when one fails.
-  const checks = [(page) => toolUi(page, url, manifest), (page) => axePass(page, url), (page) => keyboardPass(page, url)]
+  // from one check in the next. All are told, also when one fails.
+  const checks = [(page) => toolUi(page, url, manifest), (page) => axePass(page, url), ...KEYBOARD_PARTS.map((tabs) => (page) => keyboardPass(page, url, tabs))]
   const run = async (check) => {
     const browser = await launcher.launch({ executablePath })
     try {

@@ -49,7 +49,7 @@ cache may have them before main does. So those jobs compile a share each and swa
 around `scripts/ci-programs`.
 
 - Under Nix each program is a derivation of its own. A job asks which of them no cache has, asks GitHub which of its
-  peers have a runner, and deals the programs out by how long each takes; all come to the same answer by themselves.
+  peers run, and deals the programs out by how long each takes; all come to the same answer by themselves. One that dealt otherwise costs time: from each share is taken what is there and still lacking.
 - It compiles its share, uploads it as an artifact of the run, and fetches the others'. Meanwhile it builds what
   it needs that hangs on no program (`beside`).
 - **No answer hangs on a swap.** What does not come, as its job is red, late (150 s) or waits for a runner, is compiled by

@@ -901,9 +901,9 @@ jobs:
           me: Nix (flake check)
           peers: |
             Nix (flake show)
-            Nix (flake check)
+            Nix (flake check) +15
             blood packages (x86-64)
-            blood machines (x86-64)
+            blood machines (x86-64) +25
           beside: .#checks.x86_64-linux.*
 
       - name: nix fmt --check (all tracked .nix)
@@ -946,9 +946,9 @@ jobs:
           me: Nix (flake show)
           peers: |
             Nix (flake show)
-            Nix (flake check)
+            Nix (flake check) +15
             blood packages (x86-64)
-            blood machines (x86-64)
+            blood machines (x86-64) +25
           take: false
 
       # Also when a program does not compile: that is not what this asks.
@@ -1495,9 +1495,9 @@ jobs:
           me: blood ${{ matrix.part }} (${{ matrix.arch }})
           peers: |
             ${{ matrix.arch == 'x86-64' && 'Nix (flake show)' || '' }}
-            ${{ matrix.arch == 'x86-64' && 'Nix (flake check)' || 'blood clients (arm64)' }}
+            ${{ matrix.arch == 'x86-64' && 'Nix (flake check) +15' || 'blood clients (arm64)' }}
             blood packages (${{ matrix.arch }})
-            ${{ matrix.arch == 'x86-64' && 'blood machines (x86-64)' || '' }}
+            ${{ matrix.arch == 'x86-64' && 'blood machines (x86-64) +25' || '' }}
           beside: |
             ${{ matrix.part == 'machines' && '.#legacyPackages.x86_64-linux.scoot-blood-vm' || '' }}
             ${{ matrix.part == 'machines' && '.#legacyPackages.x86_64-linux.scootlock-vm' || '' }}

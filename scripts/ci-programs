@@ -13,7 +13,8 @@ Nothing depends on a swap: what does not come is compiled by whoever needs it, b
 follows. So a peer that is late, red or not there costs time, never an answer. Only within one run, of one
 commit, and only what Nix says is the output of the very derivation it asked for.
 
-Reads from the environment: ME and PEERS (names of jobs, one on each line, ME among them), KIND (a word in
+Reads from the environment: ME and PEERS (names of jobs, one on each line, ME among them; ` +20` behind one: what it has
+to do beside compiling is as much as 20 seconds of that), KIND (a word in
 the names of the derivations: compiled or portable), ARTIFACT (what the others' uploads are called, before
 their number), OUT, BESIDE (what else to build, one on each line; `NAME.*` is all below NAME), GH_TOKEN,
 GITHUB_REPOSITORY, GITHUB_RUN_ID.
@@ -104,9 +105,9 @@ def leaning(graph, on):
     return found
 
 
-def deal(names, peers):
-    """{peer: [program]}: the longest first, each to whoever has least to do yet."""
-    hands, load = {p: [] for p in peers}, {p: 0 for p in peers}
+def deal(names, peers, busy=None):
+    """{peer: [program]}: the longest first, each to whoever has least to do yet; `busy` says who has other work."""
+    hands, load = {p: [] for p in peers}, {p: (busy or {}).get(p, 0) for p in peers}
     for n in sorted(names, key=lambda n: (-TAKES.get(n, 20), n)):
         p = min(peers, key=lambda p: (load[p], peers.index(p)))
         hands[p].append(n)
@@ -130,9 +131,9 @@ def jobs():
 
 
 def taking_part(me, peers, seen):
-    """The peers that are in this run and have a runner. This job always has. They start within seconds of each
-    other, and this is asked half a minute later, so who still waits then waits for another job's runner."""
-    return [p for p in peers if p == me or (p in seen and seen[p][0] != "queued" and seen[p][1] != "skipped")]
+    """The peers that are in this run and not skipped. This job always is. Also one that still waits for its runner:
+    who asks a little later finds it running, and all have to deal alike."""
+    return [p for p in peers if p == me or (p in seen and seen[p][1] != "skipped")]
 
 
 def artifact(name):
@@ -146,6 +147,12 @@ def artifact(name):
 
 def lines(name):
     return [x.strip() for x in os.environ.get(name, "").splitlines() if x.strip()]
+
+
+def peers_and_busy():
+    """([peer], {peer: its other work}), as PEERS says."""
+    said = [re.fullmatch(r"(.*?)(?: \+(\d+))?", x).groups() for x in lines("PEERS")]
+    return [p for p, _ in said], {p: int(n or 0) for p, n in said}
 
 
 # --- the two halves ------------------------------------------------------------
@@ -168,7 +175,7 @@ def beside(targets, wanted):
 
 
 def share(of):
-    me, peers, kind, out = os.environ["ME"], lines("PEERS"), os.environ["KIND"], Path(os.environ["OUT"])
+    (peers, busy), me, kind, out = peers_and_busy(), os.environ["ME"], os.environ["KIND"], Path(os.environ["OUT"])
     out.mkdir(parents=True, exist_ok=True)
     if me not in peers:
         sys.exit(f"ci-programs: {me} is none of PEERS: {peers}")
@@ -182,7 +189,7 @@ def share(of):
         child = subprocess.Popen([sys.executable, __file__, "beside", *sorted(wanted)], stdout=log, stderr=log, start_new_session=True)
         (out / "beside.pid").write_text(str(child.pid))
     seen = jobs() if wanted and len(peers) > 1 else {}
-    hands = deal(wanted.values(), taking_part(me, peers, seen))
+    hands = deal(wanted.values(), taking_part(me, peers, seen), busy)
     for p, names in hands.items():
         say(f"{'this job' if p == me else p}: {' '.join(names) or 'nothing'}")
     made = {n: graph[d][1] for d, n in wanted.items()}
@@ -207,28 +214,33 @@ def pack(built, to):
 
 
 def fetch(found, expected, work):
-    """Puts what one peer uploaded into the store: `expected`, and nothing else."""
+    """Puts what one peer uploaded into the store, as far as it is among `expected`, and says what that was. The rest
+    is no error: a peer that asked GitHub at another moment may have dealt otherwise."""
     packed = work / "share.zip"
     with open(packed, "wb") as f:
         subprocess.run(["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/artifacts/{found['id']}/zip"], check=True, stdout=f)
     with zipfile.ZipFile(packed) as z:
         z.extractall(work / "share")
+    brought = [p for p in expected if (work / "share" / os.path.basename(p)).is_file()]
     refers = (work / "share" / "references").read_text().split()
     if not all(re.fullmatch(r"/nix/store/[a-z0-9]{32}-[\w.+?=-]+", p) for p in refers):
         raise ValueError(f"these are no paths of a store: {refers}")
-    if refers:
+    if brought and refers:
         subprocess.run([*NIX, "build", "--no-link", *refers], check=True)
     # Unsigned, so only root may: they come from this run.
     store = shutil.which("nix-store")
-    for path in expected:
+    for path in brought:
         with open(work / "share" / os.path.basename(path), "rb") as f:
             subprocess.run(["sudo", store, "--import"], check=True, stdin=f, stdout=subprocess.DEVNULL)
-    run(["nix-store", "--check-validity", *expected])
+    if brought:
+        run(["nix-store", "--check-validity", *brought])
+    return brought
 
 
 def take():
-    me, peers, out = os.environ["ME"], lines("PEERS"), Path(os.environ["OUT"])
+    peers, me, out = peers_and_busy()[0], os.environ["ME"], Path(os.environ["OUT"])
     hands = json.loads((out / "hands.json").read_text())
+    open_ = {path for p, paths in hands.items() if p != me for path in paths}
     awaited = [p for p, paths in hands.items() if p != me and paths]
     began = time.monotonic()
     while awaited:
@@ -239,16 +251,19 @@ def take():
             if found := artifact(f"{os.environ['ARTIFACT']}-{peers.index(p)}"):
                 with tempfile.TemporaryDirectory() as tmp:
                     try:
-                        fetch(found, hands[p], Path(tmp))
-                        say(f"{p} brought {len(hands[p])} after {time.monotonic() - began:.0f} s")
+                        brought = fetch(found, sorted(open_), Path(tmp))
+                        open_ -= set(brought)
+                        say(f"{p} brought {len(brought)} after {time.monotonic() - began:.0f} s")
                     except (subprocess.CalledProcessError, OSError, ValueError, zipfile.BadZipFile) as e:
                         say(f"::warning title=ci-programs::what {p} brought is of no use: {e}")
                 awaited.remove(p)
             elif state == "completed" or state == "queued" or time.monotonic() - began > PATIENCE:
-                say(f"::notice title=ci-programs::{p} is {conclusion or state} and has not brought its {len(hands[p])} programs: compiled here")
+                say(f"::notice title=ci-programs::{p} is {conclusion or state} and has not brought its {len(hands[p])} programs")
                 awaited.remove(p)
         if awaited:
             time.sleep(PAUSE)
+    if open_:
+        say(f"compiled here, as nobody brought it: {' '.join(sorted(os.path.basename(p)[33:] for p in open_))}")
     if (out / "beside.pid").exists():
         pid = (out / "beside.pid").read_text()
         while Path(f"/proc/{pid}").exists() and "Z" not in Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[-1].split()[0]:

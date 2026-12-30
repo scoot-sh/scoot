@@ -8,7 +8,7 @@ inputs:
     description: This job's name, as GitHub shows it
     required: true
   peers:
-    description: The names of all jobs that take part, one on each line, in the same order for each of them
+    description: The names of all jobs that take part, one on each line, in the same order for each of them; ` +20` behind one that has other work meanwhile
     required: true
   of:
     description: What is made of the programs

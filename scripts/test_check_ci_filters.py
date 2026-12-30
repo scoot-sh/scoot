@@ -1297,9 +1297,10 @@ class BloodJobsTest(unittest.TestCase):
         self.assertEqual(len(named), 10)
         for me, peers in named.items():
             with self.subTest(job=me):
-                self.assertIn(me, peers)
+                plain = [re.sub(r" \+\d+$", "", p) for p in peers]
+                self.assertIn(me, plain)
                 self.assertGreater(len(peers), 1)
-                for p in peers:
+                for p in plain:
                     self.assertEqual(named.get(p), peers)
 
     def test_what_the_packages_are_made_of_opens_their_gate(self):

@@ -73,14 +73,20 @@ class DealTest(unittest.TestCase):
             loads = [sum(ci.TAKES[x] for x in h) for h in ci.deal(ci.TAKES, list("abcd"[:n])).values()]
             self.assertLess(max(loads) - min(loads), 25, loads)
 
+    def test_who_has_other_work_is_dealt_less(self):
+        with mock.patch.dict(os.environ, {"PEERS": "Nix (flake show)\nblood machines (x86-64) +40\n\n"}):
+            peers, busy = ci.peers_and_busy()
+        self.assertEqual((peers, busy["blood machines (x86-64)"]), (["Nix (flake show)", "blood machines (x86-64)"], 40))
+        work = {p: sum(ci.TAKES[n] for n in h) for p, h in ci.deal(ci.TAKES, peers, busy).items()}
+        self.assertLess(abs(work[peers[0]] - work[peers[1]] - 40), 15, work)
+
     def test_one_that_nobody_weighed_is_dealt_too(self):
         self.assertEqual(ci.deal(["scootnew"], ["a", "b"]), {"a": ["scootnew"], "b": []})
 
     def test_who_is_skipped_or_not_in_this_run_takes_no_part(self):
         seen = {"a": ("in_progress", None), "b": ("completed", "skipped"), "c": ("completed", "failure"),
                 "e": ("queued", None), "other": ("in_progress", None)}
-        self.assertEqual(ci.taking_part("a", list("abcde"), seen), ["a", "c"])
-        # What GitHub does not know yet of this job itself is no matter.
+        # One that waits for its runner is dealt its share by all alike.
         self.assertEqual(ci.taking_part("e", list("abcde"), seen), ["a", "c", "e"])
         # GitHub said nothing: this job does all of it.
         self.assertEqual(ci.taking_part("c", list("abc"), {}), ["c"])
@@ -224,11 +230,21 @@ class TakeTest(unittest.TestCase):
                 self.assertLessEqual(self.now, longest)
 
     def test_what_is_broken_is_left_and_said(self):
-        for what, packed in {"no zip": b"nothing", "one is not there": self.packed(leave_out=self.THEIRS[1:]),
-                             "no export": self.packed(broken=True), "no path": self.packed(references="--option x\n")}.items():
+        for what, packed in {"no zip": b"nothing", "no export": self.packed(broken=True), "no path": self.packed(references="--option x\n")}.items():
             with self.subTest(what):
                 self.zip = packed
                 self.assertIn("::warning title=ci-programs::what b brought is of no use", self.take()[0])
+
+    def test_of_a_peer_that_dealt_otherwise_is_taken_what_there_is(self):
+        self.zip = self.packed(leave_out=self.THEIRS[1:])
+        said, store = self.take()
+        self.assertIn("b brought 1 after", said)
+        self.assertIn("compiled here, as nobody brought it: scootbg-compiled-1.0\n", said)
+        self.assertEqual(store, [os.path.basename(self.THEIRS[0])])
+
+    def test_what_nobody_asked_for_is_not_imported(self):
+        (self.tmp / "hands.json").write_text(json.dumps({"a": [self.OURS], "b": self.THEIRS[1:]}))
+        self.assertEqual(self.take()[1], [os.path.basename(self.THEIRS[1])])
 
     def test_nothing_is_imported_when_no_cache_has_what_it_refers_to(self):
         (self.tmp / "no-cache").touch()
