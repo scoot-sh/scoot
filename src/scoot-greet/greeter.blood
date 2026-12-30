@@ -38,6 +38,8 @@ struct Greeter {
     /// The zone of this machine. Once a minute it is asked whether it is another by now.
     home: zone.Zone
     clock_timer: i32 = -1
+    /// How long the machine has slept since it started, in ms, when that was last asked.
+    asleep: i64 = 0
     /// Until then no clock shows: the zone was not heard yet, and UTC may be another day.
     clock_by: Option<u64> = .None
     walls: Vec<Wall> = []
@@ -55,6 +57,8 @@ struct Greeter {
     alive: i32
     beat: u64 = 0
     out: Vec<u8> = []
+    /// The text of the key that is being dealt with; zeros after it.
+    typed: Vec<u8> = []
     powers: Powers
     trim: Trim
     hears: Hears = Hears {}
@@ -147,8 +151,8 @@ fn Greeter.close(mut g: Greeter) needs { std.sys.Env, std.sys.Fs, std.os.Libc, s
     g.reader.stop()
     g.hears.close()
     g.home.close()
-    g.flow.empty()
     g.flow.hidden.clear()
+    g.flow.shown.clear()
     g.shell.keyboard.close()
 }
 
@@ -226,6 +230,7 @@ fn Greeter.furnish(mut g: Greeter) needs { scootui.keyboard.Xkb, std.sys.Clock, 
         g.face = .Some(a)
     }
     try { g.clock_timer = std.os.into_raw(scootkit.sys.timer()?) } catch { std.os.Errno { .. } => warn("no clock timer: the time stands still") }
+    g.asleep = scootkit.sys.asleep()
     // The field waits for no clock.
     if g.home.heard() || g.home.by.fd() < 0 { g.read_clock() } else { g.clock_by = .Some(std.sys.Clock.now() + CLOCK_NS) }
 }
@@ -252,7 +257,9 @@ priv fn Greeter.read_clock(mut g: Greeter) needs { std.sys.Clock, scootkit.sys.S
 /// The clock's timer went off; `set`: someone set the clock, or the machine slept.
 fn Greeter.rings(mut g: Greeter, set: bool) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     if set {
-        g.flow.slept()
+        let asleep = scootkit.sys.asleep()
+        g.flow.slept(std.num.max(asleep - g.asleep, 0).to_u64(), ms())
+        g.asleep = asleep
         g.recard()
     }
     g.tick()
@@ -307,7 +314,7 @@ fn Greeter.after(mut g: Greeter, mut answer: Answer) needs { std.sys.Clock, std.
             .Wire => {
                 g.shell.read()?
                 while g.shell.next()? is .Some(news) { g.news(news, mut answer) }
-                g.hand_on(g.flow.field() == .Hidden)
+                g.hand_on(g.flow.is_secret())
             }
             .Greetd => g.hear(mut answer)
             .Clock => g.rings(scootkit.sys.was_cancelled(g.clock_timer))
@@ -347,7 +354,7 @@ fn Greeter.after(mut g: Greeter, mut answer: Answer) needs { std.sys.Clock, std.
 
 priv fn Greeter.news(mut g: Greeter, news: scootui.shell.News, mut answer: Answer) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     // Each key goes by what it was typed into.
-    g.hand_on(g.flow.field() == .Hidden)
+    g.hand_on(g.flow.is_secret())
     match news {
         .Output(id) => if g.covers.find_index(|v| v.on.output == id) is .None { g.cover(id) } else { g.recard() }
         .OutputGone(id) => {
@@ -480,14 +487,21 @@ fn Greeter.work(mut g: Greeter, mut answer: Answer, now: u64) needs { std.os.Lib
 // Keys.
 
 priv fn Greeter.key(mut g: Greeter, keysym: u32, held: bool, now: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    let typed = std.mem.replace(mut g.typed, [])
+    typed.clear()
+    typed.push_bytes(g.shell.keyboard.typed())
+    g.strikes(keysym, held, typed, now)
+    std.mem.volatile_zero(mut typed)
+    g.typed = move typed
+}
+
+priv fn Greeter.strikes(mut g: Greeter, keysym: u32, held: bool, typed: [u8], now: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     if g.shell.keyboard.super_alt() {
         if !held && (keysym == 's' || keysym == 'S') { g.reader.toggle() }
         return
     }
     let ctrl = g.shell.keyboard.ctrl()
     let clears = ctrl && (keysym == 'u' || keysym == 'U')
-    let typed: Vec<u8> = []
-    typed.push_bytes(g.shell.keyboard.typed())
     let key = key_of(keysym, ctrl, typed, g.controls.open == .People)
     let on_field = g.controls.at == .Field
     if !on_field && !clears {
@@ -501,6 +515,15 @@ priv fn Greeter.key(mut g: Greeter, keysym: u32, held: bool, now: u64) needs { s
         g.controls.to_field()
         return g.flow.back(true, now)
     }
+    if !held && g.controls.open == .Nothing {
+        // The card says that Enter starts over: it does from wherever the keyboard is.
+        if key == .Enter && !on_field && g.flow.wants_anew(now) {
+            g.controls.to_field()
+            return g.flow.enter(now)
+        }
+        // They may lead no further than to the row of people.
+        if key == .Escape || key == .BackTab && on_field { g.flow.breaks_off() }
+    }
     let wishes = Wishes { tab: g.flow.tab_enters(), back: g.flow.tab_leaves(), row: g.controls.has_people && g.flow.chosen() != "" }
     match g.controls.key(key, held, wishes, now) {
         .Nothing => {}
@@ -508,7 +531,6 @@ priv fn Greeter.key(mut g: Greeter, keysym: u32, held: bool, now: u64) needs { s
         what => g.act(what, now)
     }
     if g.controls.at is .Button(_) { g.powers.refresh(now) }
-    std.mem.volatile_zero(mut typed)
 }
 
 priv fn prints(typed: [u8]) -> bool { typed.len() > 0 && typed[0] >= 0x20 && typed[0] != 0x7f }
@@ -555,7 +577,7 @@ priv fn Greeter.field_key(mut g: Greeter, key: Key, keysym: u32, held: bool, ctr
                 if !g.flow.is_open() { return }
                 g.flow.empty()
                 g.flow.edited(now)
-            } else if g.flow.key(keysym, ctrl, typed) { g.flow.edited(now) }
+            } else if g.flow.key(keysym, ctrl, typed, now) { g.flow.edited(now) }
         }
     }
 }
@@ -585,7 +607,9 @@ fn Greeter.powers_changed(mut g: Greeter) {
     g.recard()
 }
 
-fn Greeter.pick_session(mut g: Greeter, i: u64) { if g.flow.takes_session() { g.roster.pick(i, g.flow.who()) } }
+fn Greeter.pick_session(mut g: Greeter, i: u64) {
+    if g.flow.takes_session() { g.roster.pick(i, g.flow.who(), g.flow.under_way(), g.settings) }
+}
 
 /// It is over; the exit status.
 fn Greeter.end(mut g: Greeter, e: Ending) -> u8 needs { std.sys.Clock, std.sys.Fs, std.os.Libc, std.sys.Env } {

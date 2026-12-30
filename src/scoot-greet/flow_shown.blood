@@ -17,17 +17,15 @@ pub fn Flow.takes_choice(f: Flow) -> bool { !(f.stage is .Done(_) | .Closed) }
 
 pub fn Flow.takes_session(f: Flow) -> bool { f.takes_choice() && !f.talk.is_starting() }
 
-/// The login of the list that signs in, or will as soon as it can; else "".
-pub fn Flow.chosen(f: Flow) -> str { if f.picked { bare(f.typed_name()) } else { "" } }
+/// The login of the list whom the card names, else "".
+pub fn Flow.chosen(f: Flow) -> str { if f.whose is .Some(w) && w.listed { f.who() } else { "" } }
 
-/// Who signs in next, "" while nobody is named.
-pub fn Flow.who(f: Flow) -> str {
-    let chosen = f.chosen()
-    if chosen != "" { chosen } else if f.whose is .Some(_) { f.talk.user.clone() } else { "" }
-}
+/// Who signs in next, "" while nobody is named. greetd may still have the login of
+/// whoever was named before.
+pub fn Flow.who(f: Flow) -> str { if f.whose is .Some(_) { bare(f.typed_name()) } else { "" } }
 
-/// The login of the list whom the card names.
-pub fn Flow.listed(f: Flow) -> str { if f.whose is .Some(w) && w.listed { f.talk.user.clone() } else { "" } }
+/// Whose login greetd has, so that a yes to it lets them in whoever is named now; else "".
+pub fn Flow.under_way(f: Flow) -> str { if f.stage is .Done(.Accepted) || f.stage is .Waiting { answered, .. } && (answered || !f.left) { f.talk.user.clone() } else { "" } }
 
 pub fn Flow.names_someone(f: Flow) -> bool { f.whose is .Some(_) }
 
@@ -35,18 +33,22 @@ pub fn Flow.title(f: Flow) -> str { if f.whose is .Some(w) { w.name.clone() } el
 
 pub fn Flow.field(f: Flow) -> Field {
     match f.stage {
-        .Name | .Leaving | .Closed => .Name
-        .Prompt { echo } => if echo { .Shown } else { .Hidden }
-        .Offline => if f.whose is .None { .Name } else { .Hidden }
-        .Waiting | .Refused | .Done(_) => .Hidden
+        .Closed => .Name
+        .Prompt { echo } if echo => .Shown
+        .Done(_) => .Hidden
+        _ => if f.whose is .None { .Name } else { .Hidden }
     }
 }
 
-/// Whether keys go into the field.
+/// Whether a key that comes now may be of a secret, whatever the field shows by now.
+pub fn Flow.is_secret(f: Flow) -> bool { f.field() == .Hidden || f.cut }
+
+/// Whether keys go into the field, but for the rest of what was cut short.
 pub fn Flow.is_open(f: Flow) -> bool {
     match f.stage {
-        .Name | .Leaving | .Prompt => true
-        .Waiting { answered, .. } => !answered && !f.wants_finger()
+        .Idle | .Leaving | .Prompt => true
+        // What is typed for whoever is named now is not for the login that is left.
+        .Waiting { answered, .. } => f.left || !answered && !f.wants_finger()
         .Refused { long, again, .. } => !long && again
         .Offline | .Done(_) | .Closed => false
     }
@@ -62,21 +64,15 @@ pub fn Flow.mask(f: Flow) -> secret.line.Mask {
 
 /// Whether Tab enters the name that is typed; elsewhere it moves on, and never
 /// sends an answer.
-pub fn Flow.tab_enters(f: Flow) -> bool { f.stage is .Name | .Leaving && !f.name.is_empty() }
+pub fn Flow.tab_enters(f: Flow) -> bool { f.is_open() && f.field() == .Name && !f.name.is_empty() }
 
 /// Whether Shift+Tab leads back to the name.
-pub fn Flow.tab_leaves(f: Flow) -> bool {
-    match f.stage {
-        .Prompt | .Waiting | .Refused => true
-        .Offline => f.whose is .Some(_)
-        .Name | .Leaving | .Done(_) | .Closed => false
-    }
-}
+pub fn Flow.tab_leaves(f: Flow) -> bool { f.whose is .Some(_) && f.takes_choice() }
 
 /// Whether the card waits for someone to type and has nothing to say.
-pub fn Flow.at_rest(f: Flow) -> bool { f.stage is .Name | .Leaving | .Prompt && f.said == .Nothing }
+pub fn Flow.at_rest(f: Flow) -> bool { f.said == .Nothing && !f.cut && (f.stage is .Idle | .Prompt || f.stage == .Leaving && f.whose is .None) }
 
-pub fn Flow.can_go_back(f: Flow) -> bool { f.stage is .Prompt | .Refused }
+pub fn Flow.can_go_back(f: Flow) -> bool { f.stage is .Idle | .Prompt | .Refused && f.whose is .Some(_) }
 
 /// What the field asks for: "" for a plain password.
 pub fn Flow.prompt(f: Flow) -> str {
@@ -95,25 +91,30 @@ pub fn Flow.state(f: Flow) -> scootui.draw.card.State {
         .Closed => return .Lockout
         .Offline | .Done(_) => return .Disabled
         .Refused { long, .. } => if long { return .Lockout }
-        .Waiting { answered, .. } => {
+        .Waiting { answered, .. } => if !f.left {
             if f.wants_finger() { return .Disabled }
             if answered { return .Checking }
         }
-        .Name | .Leaving | .Prompt => {}
+        .Idle | .Leaving | .Prompt => {}
     }
     if f.is_refused() { return .Failed }
     if f.mask().chars > 0 { return .Typing }
-    if f.stage is .Waiting { .Checking } else { .Idle }
+    if f.stage is .Waiting | .Leaving && f.field() != .Name { .Checking } else { .Idle }
 }
+
+/// Whether the card says that Enter starts over.
+pub fn Flow.wants_anew(f: Flow, now: u64) -> bool { f.cut && f.is_open() && !f.is_quiet(now) }
 
 /// What stands under the field, if the card itself has something to say.
 pub fn Flow.row(f: Flow, now: u64) -> scootui.draw.card.Row {
     if f.is_quiet(now) { return .Line { kind: .Warning, text: UNANSWERED.clone() } }
+    // Alone: what else there is to say stands there after that Enter.
+    if f.wants_anew(now) { return .Line { kind: .Info, text: START_OVER.clone() } }
     let live = match f.said { .Notes | .Closed(_) => true, .Nothing | .Over => false }
     match f.stage {
         .Refused { until, long, .. } => if long { return .Lockout { left_ms: (until.saturating_sub(now) + 999) / 1000 * 1000, pam: .None } }
         .Waiting { since, .. } => {
-            if !live && f.then is .Back | .Pick { return .Line { kind: .Info, text: GOING_BACK.clone() } }
+            if !live && f.left { return .Line { kind: .Info, text: GOING_BACK.clone() } }
             if f.said == .Nothing {
                 let passed = now.saturating_sub(since)
                 return if passed >= SLOW { .Line { kind: .Info, text: "Still checking…" } } else if passed >= BUSY { .Line { kind: .Info, text: "Signing in…" } } else { .Empty }

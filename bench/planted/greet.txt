@@ -42,7 +42,6 @@ if lines > DIARY_LINES { return at }
 <<<< scoot-greet/supervise.blood @session
             // What cage left running, while its number is still its own.
             cage.end()
-
 ====
 >>>>
 
@@ -143,7 +142,7 @@ let (field, other) = if !hidden { (SECRET, PLAIN) } else
 
 <<<< scoot-greet/greeter.blood @heard
     // Each key goes by what it was typed into.
-    g.hand_on(g.flow.field() == .Hidden)
+    g.hand_on(g.flow.is_secret())
 ====
     g.hand_on(false)
 >>>>
@@ -323,7 +322,351 @@ v.on.owes.card = true } }
     let (x, y) = (b.rect.x + r.x, b.rect.y + r.y + 1)
 >>>>
 
-<<<< scoot-greet/flow.blood  # a password typed for someone picked goes to whoever was named before
-    if f.then == .Pick { return }
+<<<< scoot-greet/roster.blood  # who is on their way in loses their session when one is picked for another
+if under_way == "" || under_way == who { .None }
 ====
+if under_way != who || under_way == who { .None }
+>>>>
+
+<<<< scoot-greet/roster.blood  # what was held for a login outlives it
+{ r.held = .None }
+====
+{ let _ = r.held is .None }
+>>>>
+
+<<<< scoot-greet/flow_shown.blood  # a session picked after "Other…" is for whoever was named before
+if f.whose is .Some(_) { bare(f.typed_name()) } else { "" }
+====
+if f.whose is .Some(_) { bare(f.typed_name()) } else if f.left { f.talk.user.clone() } else { "" }
+>>>>
+
+<<<< scoot-greet/flow.blood  # "Other…" does nothing while the login of a name that was typed is under way
+if if who == "" { f.whose is .None } else { who == f.chosen() } {
+====
+if who == f.chosen() {
+>>>>
+
+<<<< scoot-greet/flow.blood  # Enter takes the going back back, and a name goes out as a password
+    f.word_at = .None
+    if f.cut {
+====
+    f.word_at = .None
+    f.left = false
+    if f.cut {
+>>>>
+
+<<<< scoot-greet/flow.blood  # a name typed while a check ends is lost when it has ended
+    if f.whose is .None { return }
+    f.hush()
+====
+    if f.whose is .None { f.name.clear(); return }
+    f.hush()
+>>>>
+
+<<<< scoot-greet/flow_shown.blood  # a name cannot be typed while a password is checked
+f.left || !answered
+====
+!answered
+>>>>
+
+<<<< scoot-greet/greeter.blood  # the session is written down for whoever is named, not for who got in
+g.roster.note(g.flow.talk.user,
+====
+g.roster.note(g.flow.who(),
+>>>>
+
+<<<< scoot-greet/greeter.blood  # a session can still be picked while one starts
+    if g.flow.takes_session() { g.roster.pick(
+====
+    if g.flow.takes_choice() || g.flow.talk.is_starting() { g.roster.pick(
+>>>>
+
+<<<< scoot-greet/flow.blood  # a password typed for someone picked goes to whoever was named before
+if f.left && (step is .Ask | .Refused ||
+====
+if f.left && (step is .Refused ||
+>>>>
+
+<<<< scoot-greet/flow_shown.blood  # a password typed for someone picked is in the clear until greetd lets go of the login before
+        .Done(_) => .Hidden
+
+====
+        .Done(_) => .Hidden
+        .Leaving => .Name
+
+>>>>
+
+<<<< scoot-greet/flow.blood  # the end of a password lands in the name when greetd fails
+            f.enters = false
+            f.restart()
+====
+            f.enters = false
+            f.whose = .None
+            f.restart()
+>>>>
+
+<<<< scoot-greet/flow.blood  # the end of a password is an answer to the question that cut it short
+            if echo || !f.asks_password() { f.cuts(now) }
+====
+            if echo || !f.asks_password() { f.wipe() }
+>>>>
+
+<<<< scoot-greet/flow.blood  # greetd's answer about somebody else makes the end of a password a word of its own
+priv fn Flow.lets_go(mut f: Flow, now: u64) {
+====
+priv fn Flow.lets_go(mut f: Flow, now: u64) {
+    f.begins_anew()
+>>>>
+
+<<<< scoot-greet/flow.blood  # Enter does not begin anew after a question that cut a password short
+    if f.cut { f.cut = false; return }
+====
+    if f.cut { return }
+>>>>
+
+<<<< scoot-greet/flow.blood  # that Enter sends something
+    if f.cut { f.cut = false; return }
+====
+    f.cut = false
+>>>>
+
+<<<< scoot-greet/flow.blood  # after the third loss the name is taken away, and the end of a password lands there
+        f.name_losses = 0
+        f.let_down = true
+====
+        f.name_losses = 0
+        f.let_down = true
+        f.unname()
+        f.name.clear()
+        f.cut = false
+>>>>
+
+<<<< scoot-greet/flow.blood  # a name whose login breaks greetd is tried again and again by itself
+!f.let_down { return f.begin(now) }
+====
+true { return f.begin(now) }
+>>>>
+
+<<<< scoot-greet/flow.blood  # the end of a password that a lost connection cut short is taken for the whole
+    f.cuts(now)
+    if f.talk.is_starting() {
+====
+    f.wipe()
+    if f.talk.is_starting() {
+>>>>
+
+<<<< scoot-greet/flow.blood  # so is the end of one that began while no field took it
+        f.cut = f.cut && f.is_mid_word(now) || !f.is_open()
+====
+        f.cut = f.cut && f.is_mid_word(now)
+>>>>
+
+<<<< scoot-greet/flow.blood  # and of one that a finger cut short
+&& !f.left { f.cuts(now) }
+====
+&& !f.left { f.wipe() }
+>>>>
+
+<<<< scoot-greet/flow.blood  # and of one that is typed while someone sets the clock
+    f.cuts(now)
+    f.key_at = .None
+====
+    f.wipe()
+    f.key_at = .None
+>>>>
+
+<<<< scoot-greet/flow.blood  # a finger that is asked of whoever was left takes away what the next types
+    if f.wants_finger() && !f.left {
+====
+    if f.wants_finger() {
+>>>>
+
+<<<< scoot-greet/flow.blood  # an error about whoever was left stops the login of the next
+            if f.left {
+                f.left = false
+                return f.goes_on(now)
+            }
+====
+            f.left = false
+>>>>
+
+<<<< scoot-greet/flow.blood  # an older refusal stands there while a login is given up
+            if f.said is .Over { f.hush() }
+            f.compose()
+====
+            f.compose()
+>>>>
+
+<<<< scoot-greet/flow.blood  # what PAM said to one stands there for the next
+            f.hush()
+            f.does(f.talk.leave(), "", now)
+====
+            f.does(f.talk.leave(), "", now)
+>>>>
+
+<<<< scoot-greet/flow.blood  # a login that was left before anyone answered is made, and can let someone in
+            if !answered { let _ = f.talk.leave() }
+====
+>>>>
+
+<<<< scoot-greet/flow_shown.blood  # the end of a password is told to a screen reader where a code is asked
+f.field() == .Hidden || f.cut }
+====
+f.field() == .Hidden }
+>>>>
+
+<<<< scoot-greet/flow_shown.blood  # nobody says that the keys do nothing
+    if f.wants_anew(now) {
+====
+    if false {
+>>>>
+
+<<<< scoot-greet/greeter.blood  # an answer that could not be sent stays in memory
+                answer.wipe()
+                if why == "" { g.flow.sent() }
+====
+                if why == "" { answer.wipe(); g.flow.sent() }
+>>>>
+
+<<<< scoot-greet/greeter.blood  # a password stays in memory when the compositor goes
+    g.flow.hidden.clear()
+====
+>>>>
+
+<<<< scoot-greet/greeter.blood  # so does a code
+    g.flow.shown.clear()
+====
+>>>>
+
+<<<< scoot-greet/greeter.blood  # the letter that was typed last stays in memory
+    std.mem.volatile_zero(mut typed)
+====
+>>>>
+
+<<<< scoot-greet/flow.blood  # picking the same person leaves the field shut
+{ return f.breaks_off() }
+====
+{ return }
+>>>>
+
+<<<< scoot-greet/greeter.blood  # so does Escape from someone of the list
+        if key == .Escape || key == .BackTab && on_field { g.flow.breaks_off() }
+====
+        if key == .BackTab && on_field { g.flow.breaks_off() }
+>>>>
+
+<<<< scoot-greet/greeter.blood  # and Shift+Tab
+        if key == .Escape || key == .BackTab && on_field { g.flow.breaks_off() }
+====
+        if key == .Escape { g.flow.breaks_off() }
+>>>>
+
+<<<< scoot-greet/greeter.blood  # from the row of people Enter opens the list, and the card says that it starts over
+        if key == .Enter && !on_field && g.flow.wants_anew(now) {
+====
+        if false {
+>>>>
+
+<<<< scoot-greet/flow.blood  # Ctrl+U is no end of a word
+        .Hidden => f.hidden.clear()
+    }
+    f.breaks_off()
+====
+        .Hidden => f.hidden.clear()
+    }
+>>>>
+
+<<<< scoot-greet/flow.blood  # nor is Backspace until nothing is there
+    if changed { f.breaks_off() }
+====
+>>>>
+
+<<<< scoot-greet/flow.blood  # what they still see of a word is not of it
+    if !f.cut && f.mask().chars > 0 { return }
+====
+>>>>
+
+<<<< scoot-greet/flow.blood  # a key struck in the evening costs the password of the morning
+if f.word_at is .Some(at) { now < at + WORD_ENDS } else { false }
+====
+f.word_at is .Some(_)
+>>>>
+
+<<<< scoot-greet/flow.blood  # so does one before the machine slept
+if away >= WORD_ENDS { .None } else { .Some(at.saturating_sub(away)) }
+====
+.Some(at)
+>>>>
+
+<<<< scoot-greet/greeter.blood  # nobody asks how long it slept
+std.num.max(asleep - g.asleep, 0).to_u64()
+====
+std.num.min(asleep - g.asleep, 0).unsigned_abs() * 0
+>>>>
+
+<<<< scoot-greet/flow.blood  # a key that a shut field did not take leaves half of a word there
+        if f.cut { f.wipe() }
+====
+>>>>
+
+<<<< scoot-greet/flow.blood  # whoever is picked begins with the losses of the one before
+    f.let_down = false
+    f.name_losses = 0
+}
+====
+    f.let_down = false
+}
+>>>>
+
+<<<< scoot-greet/flow.blood  # and is not tried, as the one before was let down
+    f.let_down = false
+    f.name_losses = 0
+}
+====
+    f.name_losses = 0
+}
+>>>>
+
+<<<< scoot-greet/flow.blood  # who was let down once is let down at each loss
+        f.let_down = false
+        f.goes_on(now)
+====
+        f.goes_on(now)
+>>>>
+
+<<<< scoot-greet/flow.blood  # nor do the losses begin anew
+        f.name_losses = 0
+        f.let_down = true
+====
+        f.let_down = true
+>>>>
+
+<<<< scoot-greet/flow.blood  # who was let down is tried again when greetd drops an idle line
+    if f.let_down { f.over(.Warning, LET_DOWN) }
+====
+    if f.let_down { f.let_down = false; f.over(.Warning, LET_DOWN) }
+>>>>
+
+<<<< scoot-greet/flow.blood  # a long wait leaves there what was typed ahead
+    if long { f.cuts(now) }
+====
+>>>>
+
+<<<< scoot-greet/flow.blood  # the rest of what a long wait took away is taken for the whole
+    if long { f.cuts(now) }
+====
+    if long { f.wipe() }
+>>>>
+
+<<<< scoot-greet/flow.blood  # who tries to log in stands in the log
+            if word != "" { f.log.push(word) }
+====
+            if word != "" { f.log.push("${word} ${f.who()}") }
+>>>>
+
+<<<< scoot-greet/talk.blood  # an unknown kind of message is taken for a yes to the start
+            .Ask | .Tell | .Strange => t.cancel(.Fail(.AskedLate))
+====
+            .Strange => { t.state = .Started; .Started }
+            .Ask | .Tell => t.cancel(.Fail(.AskedLate))
 >>>>

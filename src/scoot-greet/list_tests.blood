@@ -243,10 +243,40 @@ test "no secret and no guess of one is repeated from the command line" {
 test "a session picked for someone is not another's" {
     let r = Roster { plan: Plan { offer: .Session(7) }, root: "" }
     let s = Settings.new()
-    r.pick(2, "ann")
+    let own = r.offer("ann", s)
+    r.pick(2, "ann", "", s)
     assert r.offer("ann", s) == .Session(2) && r.offer("", s) == .Session(7) && r.offer("bob", s) != .Session(2)
-    r.pick(3, "")
-    assert r.offer("ann", s) == .Session(3) && r.offer("", s) == .Session(3)
+    r.pick(3, "", "", s)
+    assert r.offer("ann", s) == .Session(3) && r.offer("bob", s) == .Session(3) && r.offer("", s) == .Session(3)
+    // Whoever comes had it only until the next pick.
+    r.pick(4, "ann", "", s)
+    assert r.offer("ann", s) == .Session(4) && r.offer("bob", s) == own && r.offer("", s) == .Session(7)
+}
+
+test "a login that is under way keeps its session when one is picked for another, and no longer" {
+    let s = Settings.new()
+    for hers in [false, true] { for next in ["bob", ""] {
+        let r = Roster { plan: Plan { offer: .Session(7) }, root: "" }
+        let own = r.offer("ann", s)
+        // Hers is picked, or is what she has without a pick.
+        if hers { r.pick(2, "ann", "ann", s) }
+        let named = r.offer("ann", s)
+        assert named == if hers { .Session(2) } else { own.clone() }
+        r.pick(3, next, "ann", s)
+        r.pick(4, next, "ann", s)
+        r.settle(next, "ann")
+        assert r.offer("ann", s) == named && r.offer(next, s) == .Session(4)
+        // It was refused: she is one of all again.
+        r.settle(next, "")
+        assert r.offer("ann", s) == if next == "" { .Session(4) } else { own }
+        // Named again before the answer, she is offered the same, and may pick another.
+        r.pick(2, "ann", "ann", s)
+        r.pick(3, next, "ann", s)
+        r.settle("ann", "")
+        assert r.offer("ann", s) == .Session(2)
+        r.pick(5, "ann", "ann", s)
+        assert r.offer("ann", s) == .Session(5)
+    } }
 }
 
 test "a session's file that is too large is left out, and said to be" {

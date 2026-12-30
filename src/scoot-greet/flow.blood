@@ -6,18 +6,35 @@
 /// the text login follows.
 ///
 /// - After a refusal comes the next prompt, once its wait is over; after an error
-///   of greetd's, the name.
+///   of greetd's, Enter tries again.
 /// - A greetd that goes away is reached again, and the login it broke goes on. A
-///   name whose login breaks it LOSSES_PER_NAME times in a row is dropped, and
-///   MAX_LOSSES in a row end the screen. One that is not there at all is tried for
+///   name whose login breaks it LOSSES_PER_NAME times in a row is not tried again until
+///   Enter, and MAX_LOSSES in a row end the screen. One that is not there at all is tried for
 ///   ever: the text login needs the same one.
 /// - One that owes an answer is waited for, since PAM may be slow for a reason.
 ///   After QUIET the screen says so and Escape ends it; after GIVE_UP it ends by
 ///   itself.
 ///
+/// Whom the card names is up to the person alone: their keys and picks change it, and
+/// nothing that greetd says. The field goes by that and not by what greetd is at, so
+/// what is typed is a name, or an answer of whoever is named, from the key on, and stays
+/// that. A login that is under way for somebody else ends by itself meanwhile.
+///
 /// What is typed between a name, or a refusal, and the next prompt is kept for a
-/// plain hidden password and dropped for anything else: a secret must not land in
-/// a field that shows it, or answer another question.
+/// plain hidden password and dropped for anything else. Whatever takes away what they are
+/// typing, or keeps a key of it, shuts the field for the rest: a secret must not land where
+/// it shows, answer another question, or go out in part. An act of theirs ends that: Enter,
+/// Escape, a pick, or Ctrl+U. Who types slowly means the same as before, so no short time
+/// does; but a word that nobody added to for WORD_ENDS is left for good, and the next key begins
+/// another. Else a key struck in the evening would cost the password of the morning.
+///
+/// Enter says that a word is whole. Who presses it in the middle of one and types on has
+/// begun another, which goes where the next question takes it, in the clear at one that shows.
+///
+/// The exception: what nobody adds to for FORGET is wiped, and the field stays open. Mostly
+/// it was one key, to wake the screen, and the whole password comes after it. The rest of a
+/// real one only fails, as it can go to no question but the one it was for: any other shuts
+/// the field as above.
 ///
 /// Times are in milliseconds.
 namespace greet
@@ -34,6 +51,8 @@ pub const RECONNECT: u64 = 2_000
 priv const SHORT_WAIT: u64 = 2_000
 /// An answer nobody adds to is wiped after this long.
 pub const FORGET: u64 = 10_000
+/// Nobody goes on with half a word that they left for so long.
+pub const WORD_ENDS: u64 = 300_000
 const BUSY: u64 = 300
 const SLOW: u64 = 10_000
 pub const MAX_TYPED: u64 = 256
@@ -49,7 +68,8 @@ const NOT_STARTED: str = "Signed in, but your session did not start. Try again."
 const FINGER: str = "Or wait to type your password."
 const GOING_BACK: str = "Going back once this check is done."
 const UNANSWERED: str = "The login service isn't answering. Press Escape for a text login, or Ctrl+Alt+F2."
-const DROPPED: str = "The login service stopped while signing in. Type your username again."
+const LET_DOWN: str = "The login service stopped while signing in. Try again, or Ctrl+Alt+F2 for a text login."
+const START_OVER: str = "Press Enter to start over."
 const FAILED_LISTED: str = "That password didn't work. Try again."
 /// It does not say which of the two was wrong.
 const FAILED_TYPED: str = "Wrong username or password. Try again."
@@ -77,11 +97,11 @@ pub enum Todo {
 
 @derive(Eq, Hash)
 priv enum Stage {
-    /// Who? Nothing is out at greetd.
-    Name
-    /// The same, with the cancel of the login left behind still unanswered.
-    /// `go`: whoever is named goes on after it.
-    Leaving { go: bool }
+    /// Nothing is out at greetd. Whoever is named was let down, and Enter tries again.
+    Idle
+    /// The cancel of the login left behind is still unanswered. Whoever is named then
+    /// goes on.
+    Leaving
     /// greetd's turn. `answered`: PAM has an answer, so nothing typed now is
     /// for it.
     Waiting { since: u64, answered: bool }
@@ -92,18 +112,6 @@ priv enum Stage {
     Done(Ending)
     /// There is no session to start.
     Closed
-}
-
-/// What was asked for while greetd had the turn, and is done when it has answered.
-@derive(Copy, Eq, Hash)
-priv enum Then {
-    Nothing
-    /// Send what is typed ahead.
-    Answer
-    /// Back to the name; `forget` the one in the field.
-    Back { forget: bool }
-    /// Sign in the person who was picked.
-    Pick
 }
 
 /// The words under the field.
@@ -138,12 +146,19 @@ pub struct Flow {
     pub todo: Vec<Todo> = []
     /// Lines for the log.
     pub log: Vec<str> = []
-    priv stage: Stage = .Name
-    priv then: Then = .Nothing
-    priv said: Said = .Nothing
+    priv stage: Stage = .Idle
+    /// Whom the card names, whose login `name` holds then; none: a name is typed there.
     priv whose: Option<Named> = .None
-    /// `name` holds a login picked from the list, as it was picked.
-    priv picked: bool = false
+    /// The login under way is not for whoever is named now, and is given up as soon as
+    /// greetd has answered.
+    priv left: bool = false
+    /// Enter was pressed: what is typed ahead is sent when greetd asks for it.
+    priv enters: bool = false
+    /// When whoever is named struck the last key of a word that they did not end yet.
+    priv word_at: Option<u64> = .None
+    /// Its beginning is gone. The rest goes nowhere, until they do something else.
+    priv cut: bool = false
+    priv said: Said = .Nothing
     /// What PAM asks for, "" for a plain password.
     priv label: str = ""
     /// PAM's messages since the last answer, oldest first.
@@ -154,8 +169,8 @@ pub struct Flow {
     /// Connections lost in a row, and those of this name's login.
     priv losses: u32 = 0
     priv name_losses: u32 = 0
-    /// A name was dropped: to be said when greetd is back.
-    priv dropped: bool = false
+    /// This name's login is not tried by itself any more, until Enter.
+    priv let_down: bool = false
     priv key_at: Option<u64> = .None
 }
 
@@ -167,7 +182,6 @@ pub fn Flow.new(move hidden: secret.line.Line) -> Flow {
 /// Names `login` of the list at once.
 pub fn Flow.start_with(mut f: Flow, login: str) {
     f.put_name(login)
-    f.picked = true
     f.whose = .Some(f.named(true))
     f.restart()
 }
@@ -182,23 +196,18 @@ pub fn Flow.close(mut f: Flow, why: str) {
 
 /// greetd is there.
 pub fn Flow.connected(mut f: Flow, now: u64) {
-    if !(f.stage is .Name | .Offline) { return }
+    if !(f.stage is .Idle | .Offline) { return }
     f.hush()
-    if f.whose is .Some(_) { return f.begin(now) }
-    f.ask_who()
-    if f.dropped {
-        f.dropped = false
-        f.over(.Warning, DROPPED)
-    }
+    if f.whose is .Some(_) && !f.let_down { return f.begin(now) }
+    f.stage = .Idle
+    if f.let_down { f.over(.Warning, LET_DOWN) }
 }
 
 /// The connection is gone, or there was none to be had.
 pub fn Flow.lost(mut f: Flow, now: u64) {
     f.todo.clear()
-    let then = f.then
-    f.then = .Nothing
     if f.stage is .Done(_) | .Closed { return }
-    f.wipe()
+    f.cuts(now)
     if f.talk.is_starting() {
         f.stage = .Done(.Unknown)
         return
@@ -211,30 +220,15 @@ pub fn Flow.lost(mut f: Flow, now: u64) {
             f.stage = .Done(.GaveUp("greetd keeps closing the connection"))
             return
         }
-        if f.whose is .Some(_) { f.name_losses += 1 }
+        // It broke another's login, or none.
+        f.name_losses = if f.left || f.stage == .Leaving { 0 } else if f.whose is .Some(_) && !f.let_down { f.name_losses + 1 } else { f.name_losses }
     }
-    // Who asked to go back is asked for a name when it is back; whoever was about
-    // to sign in does so.
-    if then is .Back { forget } {
-        f.whose = .None
-        f.picked = false
-        if forget { f.name.clear() }
-    }
-    let same = f.talk.user.clone()
-    if f.stage is .Leaving { go } { if go {
-        f.whose = .Some(f.named(f.picked))
-        same = ""
-    } }
-    if then == .Pick {
-        f.whose = .Some(f.named(true))
-        f.name_losses = 0
-        same = ""
-    }
+    f.left = false
     if f.name_losses >= LOSSES_PER_NAME {
-        f.drop_name()
-        f.dropped = true
+        f.name_losses = 0
+        f.let_down = true
     }
-    if f.whose is .Some(_) && same != "" { let _ = f.talk.restart(same) } else { f.restart() }
+    f.restart()
     f.notes.clear()
     f.over(.Warning, OFFLINE)
     f.stage = .Offline { retry: now + RECONNECT }
@@ -245,11 +239,17 @@ pub fn Flow.reply(mut f: Flow, r: Reply, now: u64) {
     if f.stage is .Done(_) | .Closed | .Offline { return }
     f.heard = now
     let step = f.talk.reply(r, now)
-    if f.stage is .Leaving { go } {
+    if f.stage == .Leaving {
         if !(step is .Failed { clean, .. } && clean) { return f.lost(now) }
-        f.ask_who()
-        if go { f.enter_name(now) }
-        return
+        f.stage = .Idle
+        return f.goes_on(now)
+    }
+    if f.left && (step is .Ask | .Refused || step is .Failed { why, .. } && why == .Left) {
+        // It is over with whoever that login was for.
+        f.left = false
+        if step is .Refused { f.losses = 0 }
+        f.stage = if step is .Ask { .Prompt { echo: false } } else { .Idle }
+        return f.lets_go(now)
     }
     let text = match r {
         .Ask { text, .. } => text.clone()
@@ -257,35 +257,6 @@ pub fn Flow.reply(mut f: Flow, r: Reply, now: u64) {
         .Success | .Refused | .Broken(_) | .Strange => ""
     }
     f.does(step, text, now)
-    // What waited for greetd to answer; while it is still its turn, it waits on.
-    match f.then {
-        .Nothing | .Answer => {}
-        .Back { forget } => match f.stage {
-            .Prompt | .Refused => f.leave(forget, now)
-            .Waiting => f.compose()
-            _ => {
-                f.then = .Nothing
-                if forget && f.stage == .Name { f.name.clear(); f.picked = false }
-            }
-        }
-        .Pick => {
-            if f.stage is .Prompt | .Refused { f.leave(false, now) }
-            match f.stage {
-                .Name => {
-                    f.then = .Nothing
-                    f.picked = true
-                    f.enter_name(now)
-                }
-                .Leaving => {
-                    f.then = .Nothing
-                    f.picked = true
-                    f.stage = .Leaving { go: true }
-                }
-                .Waiting => f.compose()
-                _ => { f.then = .Nothing }
-            }
-        }
-    }
 }
 
 /// The answer of `todo` went out.
@@ -293,49 +264,42 @@ pub fn Flow.sent(mut f: Flow) { f.wipe_lines() }
 
 /// Enter.
 pub fn Flow.enter(mut f: Flow, now: u64) {
-    // Nothing of theirs is there to send yet.
-    if f.then == .Pick { return }
-    // The latest key counts.
-    if f.then is .Back { f.then = .Nothing; f.compose() }
-    match f.stage {
-        .Name => f.enter_name(now)
-        .Leaving => if bare(f.typed_name()) != "" { f.stage = .Leaving { go: true } }
-        .Prompt { echo } => f.answers(echo, now)
-        .Waiting | .Refused => if f.is_open() && !f.hidden.is_empty() { f.then = .Answer }
-        .Offline | .Done(_) | .Closed => {}
+    f.word_at = .None
+    if f.cut { f.cut = false; return }
+    if !f.is_open() { return }
+    if f.stage is .Prompt { echo } { return f.answers(echo, now) }
+    if f.whose is .None {
+        if bare(f.typed_name()) == "" { return }
+        f.whose = .Some(f.named(false))
+        f.name_losses = 0
+    } else if !f.hidden.is_empty() { f.enters = true }
+    // Else as soon as greetd lets go of the login before, or asks.
+    if f.stage == .Idle {
+        f.let_down = false
+        f.goes_on(now)
     }
 }
 
 /// Escape (`leave`), or Shift+Tab: back to the name.
 pub fn Flow.back(mut f: Flow, leave: bool, now: u64) {
-    // The name of someone picked is not that of who sits here now.
-    let forget = f.then == .Pick || (if f.whose is .Some(w) { w.listed } else { false })
-    if f.then == .Pick { f.picked = false }
     if f.is_quiet(now) {
         if leave { f.give_up() }
         return
     }
+    f.begins_anew()
     match f.stage {
         .Offline => {
-            if leave {
-                // It may be the name that breaks the connection.
-                f.drop_name()
-                f.dropped = false
-            } else {
-                if f.whose is .None { return }
-                if forget { f.name.clear() }
-                f.wipe()
-                f.whose = .None
-                f.picked = false
-            }
+            f.unname()
+            // It may be the name that breaks the connection.
+            if leave { f.name.clear() }
             f.restart()
         }
-        .Prompt | .Refused => f.leave(forget, now)
-        .Waiting => {
-            f.then = .Back { forget }
-            f.compose()
+        .Idle | .Leaving | .Prompt | .Refused | .Waiting => {
+            if f.whose is .Some(_) {
+                f.unname()
+                f.lets_go(now)
+            } else if leave { f.edited(now) }
         }
-        .Name | .Leaving => if leave { f.edited(now) }
         .Closed => if leave { f.stage = .Done(.GaveUp("no session is installed")) }
         .Done(_) => {}
     }
@@ -344,40 +308,19 @@ pub fn Flow.back(mut f: Flow, leave: bool, now: u64) {
 /// The field's words changed.
 pub fn Flow.edited(mut f: Flow, now: u64) {
     f.key_at = .Some(now)
-    if f.then == .Answer { f.then = .Nothing }
-    if f.field() == .Name { f.picked = false }
-    if f.stage is .Leaving { f.stage = .Leaving { go: false } }
+    f.enters = false
     if f.said is .Over { f.hush() }
 }
 
 /// Someone of the list, or "" for whoever is to type a name.
 pub fn Flow.choose(mut f: Flow, who: str, now: u64) {
-    if !f.takes_choice() || who == f.chosen() { return }
-    f.then = .Nothing
+    if !f.takes_choice() { return }
+    if if who == "" { f.whose is .None } else { who == f.chosen() } { return f.breaks_off() }
+    f.wipe()
+    f.begins_anew()
     f.put_name(who)
-    let some = who != ""
-    match f.stage {
-        .Prompt | .Refused => f.leave(false, now)
-        .Waiting => {
-            f.picked = some
-            f.then = if some { .Pick } else { .Back { forget: false } }
-            f.compose()
-            return
-        }
-        _ => {}
-    }
-    f.picked = some
-    match f.stage {
-        .Name => if some { f.enter_name(now) }
-        .Leaving => { f.stage = .Leaving { go: some } }
-        .Offline => {
-            f.wipe()
-            f.name_losses = 0
-            f.whose = if some { .Some(f.named(true)) } else { .None }
-            f.restart()
-        }
-        _ => {}
-    }
+    f.whose = if who == "" { .None } else { .Some(f.named(true)) }
+    if f.stage is .Offline { f.restart() } else { f.lets_go(now) }
 }
 
 /// Time passed.
@@ -390,13 +333,15 @@ pub fn Flow.tick(mut f: Flow, now: u64) {
     if f.stage is .Refused { until, long, again } {
         if now < until { return }
         if long { f.hush(); f.over(.Info, TRY_NOW) }
-        if again { f.begin(now) } else { f.restart(); f.ask_who() }
+        if again { f.begin(now) } else { f.restart(); f.stage = .Idle }
     }
 }
 
-/// The machine slept: half an answer is not there any more when it wakes.
-pub fn Flow.slept(mut f: Flow) {
-    f.wipe()
+/// The machine slept for `away`, which `now` does not count: half an answer is not there any
+/// more when it wakes. Or, with 0, someone set the clock while they type.
+pub fn Flow.slept(mut f: Flow, away: u64, now: u64) {
+    if f.word_at is .Some(at) { f.word_at = if away >= WORD_ENDS { .None } else { .Some(at.saturating_sub(away)) } }
+    f.cuts(now)
     f.key_at = .None
 }
 
@@ -428,17 +373,17 @@ priv fn Flow.does(mut f: Flow, step: Step, text: str, now: u64) {
         .Wait => {}
         .Ask { echo } => {
             f.label = label(text)
-            if echo || !f.asks_password() { f.wipe() }
+            if echo || !f.asks_password() { f.cuts(now) }
             f.stage = .Prompt { echo }
             // The sensor is not waited for any more.
             if f.said is .Notes {
                 f.notes.retain({ n => !names_finger(n) })
                 f.compose()
             }
-            if f.then == .Answer { f.then = .Nothing; f.answers(false, now) }
+            if f.enters { f.enters = false; f.answers(false, now) }
         }
         .Tell { error } => {
-            f.note(error, text)
+            f.note(error, text, now)
             f.does(f.talk.shown(), "", now)
         }
         .Refused { until, again } => {
@@ -458,7 +403,6 @@ priv fn Flow.does(mut f: Flow, step: Step, text: str, now: u64) {
             f.stage = .Done(.Accepted)
         }
         .Failed { why, clean } => {
-            f.wipe()
             let word = match why {
                 .Broken => "greetd: ${seen(f.talk.word)}"
                 .NotStarted => "greetd could not start the session: ${seen(f.talk.word)}"
@@ -470,16 +414,21 @@ priv fn Flow.does(mut f: Flow, step: Step, text: str, now: u64) {
             }
             if word != "" { f.log.push(word) }
             if !clean { return f.lost(now) }
-            f.ask_who()
-            f.restart()
+            f.stage = .Idle
             f.over(.Error, if why == .NotStarted { NOT_STARTED } else { SERVICE_ERROR })
+            if f.left {
+                f.left = false
+                return f.goes_on(now)
+            }
+            f.enters = false
+            f.restart()
         }
     }
 }
 
 priv fn Flow.waits(mut f: Flow, until: u64, again: bool, now: u64) {
     let long = until > now + SHORT_WAIT
-    if long { f.wipe() }
+    if long { f.cuts(now) }
     f.stage = .Refused { until, long, again }
 }
 
@@ -490,12 +439,11 @@ priv fn Flow.begin(mut f: Flow, now: u64) {
     f.does(f.talk.begin(now), "", now)
 }
 
-priv fn Flow.enter_name(mut f: Flow, now: u64) {
-    if bare(f.typed_name()) == "" { return }
-    f.whose = .Some(f.named(f.picked))
-    f.hush()
-    f.name_losses = 0
+/// Greetd has nothing of ours: whoever is named signs in.
+priv fn Flow.goes_on(mut f: Flow, now: u64) {
     f.restart()
+    if f.whose is .None { return }
+    f.hush()
     f.begin(now)
 }
 
@@ -510,33 +458,37 @@ priv fn Flow.answers(mut f: Flow, echo: bool, now: u64) {
     f.ask(now)
 }
 
-/// Gives the login up, and asks who.
-priv fn Flow.leave(mut f: Flow, forget: bool, now: u64) {
-    let prompted = f.stage is .Prompt
-    f.then = .Nothing
-    if forget { f.name.clear() }
-    f.hush()
-    f.picked = false
-    f.ask_who()
-    if prompted {
-        f.does(f.talk.leave(), "", now)
-        f.stage = .Leaving { go: false }
-        f.ask(now)
-    } else { f.restart() }
+/// Gives up the login that is not for whoever is named now.
+priv fn Flow.lets_go(mut f: Flow, now: u64) {
+    match f.stage {
+        .Waiting { answered, .. } => {
+            f.left = true
+            // Nobody gets in on a login that nobody answered for. After an answer a yes counts.
+            if !answered { let _ = f.talk.leave() }
+            if f.said is .Over { f.hush() }
+            f.compose()
+        }
+        .Prompt => {
+            f.hush()
+            f.does(f.talk.leave(), "", now)
+            f.stage = .Leaving
+            f.ask(now)
+        }
+        .Refused | .Idle => {
+            f.hush()
+            f.stage = .Idle
+            f.goes_on(now)
+        }
+        .Leaving | .Offline | .Done(_) | .Closed => {}
+    }
 }
 
-priv fn Flow.ask_who(mut f: Flow) {
+/// Nobody is named any more. The name of someone picked is not that of who sits here now;
+/// one that was typed can be mended.
+priv fn Flow.unname(mut f: Flow) {
     f.wipe()
+    if f.chosen() != "" { f.name.clear() }
     f.whose = .None
-    f.stage = .Name
-}
-
-priv fn Flow.drop_name(mut f: Flow) {
-    f.wipe()
-    f.whose = .None
-    f.picked = false
-    f.name_losses = 0
-    f.name.clear()
 }
 
 priv fn Flow.give_up(mut f: Flow) {
@@ -550,11 +502,26 @@ priv fn Flow.ask(mut f: Flow, now: u64) {
     f.heard = now
 }
 
-priv fn Flow.restart(mut f: Flow) { let _ = f.talk.restart(bare(f.typed_name())) }
+priv fn Flow.restart(mut f: Flow) { let _ = f.talk.restart(f.who()) }
+
+/// Takes away what they typed, though they may still be at it.
+priv fn Flow.cuts(mut f: Flow, now: u64) {
+    f.cut = f.cut || f.is_mid_word(now)
+    f.wipe()
+}
+
+priv fn Flow.is_mid_word(f: Flow, now: u64) -> bool { if f.word_at is .Some(at) { now < at + WORD_ENDS } else { false } }
+
+/// They did what nobody does within a word. What is still there of it, they may go on with.
+pub fn Flow.breaks_off(mut f: Flow) {
+    if !f.cut && f.mask().chars > 0 { return }
+    f.word_at = .None
+    f.cut = false
+}
 
 priv fn Flow.wipe(mut f: Flow) {
     f.wipe_lines()
-    if f.then == .Answer { f.then = .Nothing }
+    f.enters = false
 }
 
 priv fn Flow.wipe_lines(mut f: Flow) {
@@ -609,7 +576,7 @@ priv fn Flow.hush(mut f: Flow) {
 }
 
 /// PAM has something to say.
-priv fn Flow.note(mut f: Flow, error: bool, text: str) {
+priv fn Flow.note(mut f: Flow, error: bool, text: str, now: u64) {
     let note = fit(text, NOTE)
     if note == "" { return }
     if f.said is .Over { f.hush() }
@@ -617,7 +584,7 @@ priv fn Flow.note(mut f: Flow, error: bool, text: str) {
     if f.notes.len() == MAX_NOTES { let _ = f.notes.try_remove(0) }
     f.notes.push(note)
     // Typed before the sensor was asked for: nothing reads it now.
-    if f.wants_finger() { f.wipe() }
+    if f.wants_finger() && !f.left { f.cuts(now) }
     f.said = .Notes { error: bad, text: "" }
     f.compose()
 }
@@ -640,7 +607,7 @@ priv fn Flow.compose(mut f: Flow) {
     }
     let text = ""
     for i in first..f.notes.len() { text = if text == "" { f.notes[i].clone() } else { "${text} ${f.notes[i]}" } }
-    let after = if f.stage is .Waiting && f.then is .Back | .Pick { GOING_BACK } else if f.wants_finger() { FINGER } else { "" }
+    let after = if f.left { GOING_BACK } else if f.wants_finger() { FINGER } else { "" }
     if after != "" {
         let ended = text.ends_with(".") || text.ends_with("!") || text.ends_with("?") || text.ends_with("…")
         text = "${text}${if ended { "" } else { "." }} ${after}"
@@ -663,14 +630,32 @@ priv fn Flow.forget_at(f: Flow) -> Option<u64> {
     if f.key_at is .Some(at) { .Some(at + FORGET) } else { .None }
 }
 
+/// They named another: what they type from here on is no end of what they typed before.
+/// Only they can say so, and nothing that greetd does.
+priv fn Flow.begins_anew(mut f: Flow) {
+    f.word_at = .None
+    f.cut = false
+    f.let_down = false
+    f.name_losses = 0
+}
+
 /// A key for the field; whether it changed it.
-pub fn Flow.key(mut f: Flow, keysym: u32, ctrl: bool, typed: [u8]) -> bool {
-    if !f.is_open() { return false }
-    match f.field() {
+pub fn Flow.key(mut f: Flow, keysym: u32, ctrl: bool, typed: [u8], now: u64) -> bool {
+    if f.whose is .Some(_) && typed.len() > 0 && typed[0] >= 0x20 && typed[0] != 0x7f {
+        f.cut = f.cut && f.is_mid_word(now) || !f.is_open()
+        f.word_at = .Some(now)
+        // What is there without this key is no word.
+        if f.cut { f.wipe() }
+    }
+    if !f.is_open() || f.cut { return false }
+    let changed = match f.field() {
         .Name => f.name.key(keysym, ctrl, typed)
         .Shown => f.shown.key(keysym, ctrl, typed)
         .Hidden => f.hidden.key(keysym, ctrl, typed)
     }
+    // They took all of it back.
+    if changed { f.breaks_off() }
+    changed
 }
 
 /// Escape and Ctrl+U empty the field.
@@ -681,6 +666,7 @@ pub fn Flow.empty(mut f: Flow) {
         .Shown => f.shown.clear()
         .Hidden => f.hidden.clear()
     }
+    f.breaks_off()
 }
 
 /// The answer to send.

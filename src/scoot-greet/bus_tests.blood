@@ -88,6 +88,41 @@ test "a screen reader hears what the screen shows, what was refused, and no lett
     }
 }
 
+test "the end of a password that a visible question cut short is told to nobody, and the card says what to do" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            let b = dbus.Pretend.open("${dir}/bus")?
+            provide { std.sys.Env.Overlay(house(dir, "", "[power]\nsuspend-command = [\"/bin/false\"]\n")?.set("DBUS_SESSION_BUS_ADDRESS", b.address())?), std.sys.Clock.Test } {
+                let r = up(dir)?
+                r.talks(mut b)
+                r.begins([16, 18, 28])
+                let _ = r.asked()
+                r.types([18])
+                r.talks(mut b)
+                b.heard = ""
+                r.told(message("visible", "Code: "))
+                r.talks(mut b)
+                assert b.heard.contains("Press Enter to start over.")
+                // However long they stop.
+                r.go(5_000)
+                r.types([18, 18])
+                r.talks(mut b)
+                assert b.heard.contains("NotifyListenersSync") && !b.heard.contains(".e.") && r.g.card.echo.is_empty() && r.g.card.mask.chars == 0
+                r.types([28])
+                assert r.asked() == "" && r.g.flow.row(ms()) is .Empty
+                // The code is no secret.
+                r.types([18])
+                r.talks(mut b)
+                assert b.heard.contains(".e.") && r.g.card.mask.chars == 1
+                r.types([28])
+                assert r.asked().contains("\"response\":\"e\"")
+                r.close()
+                b.close()
+            }
+        }?
+    }
+}
+
 test "a machine whose logind lets it sleep has the button, and it is logind that is asked" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
         std.r#test.with_temp_dir("login") { dir =>

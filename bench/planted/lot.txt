@@ -2177,16 +2177,16 @@ pub fn Hears.wakes(h: Hears) -> Option<u64> { if h.way.len() > 1 { h.way[0].scre
 ====
 >>>>
 
-<<<< scoot-greet/flow.blood  # Flow.reply
-                if forget && f.stage == .Name { f.name.clear(); f.picked = false }
+<<<< scoot-greet/flow.blood  # Flow.unname
+    if f.chosen() != "" { f.name.clear() }
 ====
-                if forget || f.stage == .Name { f.name.clear(); f.picked = false }
+    f.name.clear()
 >>>>
 
-<<<< scoot-greet/flow.blood  # Flow.back
-    if f.then == .Pick { f.picked = false }
+<<<< scoot-greet/flow.blood  # Flow.unname
+    if f.chosen() != "" { f.name.clear() }
 ====
-    if f.then == .Pick { f.picked = true }
+
 >>>>
 
 <<<< scoot-greet/flow.blood  # Flow.wakes
@@ -2254,18 +2254,16 @@ pub fn Hears.wakes(h: Hears) -> Option<u64> { if h.way.len() > 1 { h.way[0].scre
 >>>>
 
 <<<< scoot-greet/flow.blood  # Flow.lost
-        f.whose = .Some(f.named(f.picked))
-        same = ""
+if f.left || f.stage == .Leaving { 0 }
 ====
-        f.whose = .Some(f.named(f.picked))
+if f.left { 0 }
 >>>>
 
 <<<< scoot-greet/flow.blood  # Flow.edited
     f.key_at = .Some(now)
-    if f.then == .Answer { f.then = .Nothing }
+    f.enters = false
 ====
     f.key_at = .Some(now)
-    if f.then != .Answer { f.then = .Nothing }
 >>>>
 
 <<<< scoot-greet/lockout.blood  # is_lockout
@@ -2349,7 +2347,7 @@ pub fn Hears.wakes(h: Hears) -> Option<u64> { if h.way.len() > 1 { h.way[0].scre
 >>>>
 
 <<<< scoot-greet/greeter.blood  # Greeter.rings
-        g.flow.slept()
+        g.flow.slept(std.num.max(asleep - g.asleep, 0).to_u64(), ms())
 ====
 >>>>
 

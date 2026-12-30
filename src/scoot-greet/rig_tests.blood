@@ -49,7 +49,7 @@ fn up_on(dir: str, width: i64, height: i64, alive: i32 = -1) -> Stand needs { st
     r
 }
 
-fn Stand.close(move r: Stand) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+fn Stand.close(move r: Stand) needs { std.r#test.Asserts, std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
     let Stand { g, c, answer, ends, door, line } = move r
     g.untrim()
     for v in mut g.covers { v.on.close(mut g.shell) }
@@ -57,6 +57,7 @@ fn Stand.close(move r: Stand) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sy
     g.kit.text.close()
     g.shell.learn_keymap()
     g.close()
+    if !g.flow.hidden.is_empty() || !g.flow.shown.is_empty() { std.r#test.fail_msg("an answer outlives the screen") }
     answer.close()
     c.end()
     for fd in [ends.0, ends.1, door, line] { if fd >= 0 { std.os.close_quiet(std.os.from_raw(fd)) } }

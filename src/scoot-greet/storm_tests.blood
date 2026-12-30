@@ -54,6 +54,16 @@ priv struct Rig {
     deeds: str = ""
     /// The session that was chosen by hand last, and for whom; "" for whoever comes.
     chose: Option<(str, str)> = .None
+    /// Whom the row of people named when it was last seen, "" for "Other…"; and whom the
+    /// screen names, by that row and by the names that were entered, "" for nobody.
+    row: str = ""
+    whom: str = ""
+    /// The name that was entered last, "" once someone was picked, or "Other…".
+    typed: str = ""
+    /// The session that the screen last named for each of them, and the one it names for
+    /// whoever has none of their own.
+    named: Vec<(str, u64)> = []
+    usual: Option<u64> = .None
     /// Where its supervisor listens for signs of life, and when the last came.
     signs: i32 = -1
     signed_at: Option<u64> = .None
@@ -200,15 +210,54 @@ priv fn Rig.hear(mut r: Rig) -> str needs { std.sys.Clock, std.os.Libc, scootkit
             let text = r.came[HEADER..end].to_str() ?? ""
             let said = doc.str_or("response", "?") ?? "?"
             let command = if kind == "start_session" { text.split("\"cmd\":[\"")[1].split("\"")[0].clone() } else { "" }
-            let named = r.g.session_name()
-            // Without a window it names none.
-            let session: u64 = if !r.g.trim.is_live() || r.g.controls.sessions.count == 0 { NOT_NAMED } else if named.starts_with("Another") { 1 } else if named.starts_with("Shell") { 2 } else if named.starts_with("Scoot") { 0 } else { return "it names no session: ${named}" }
+            let session = r.names_session() ?? { return "it names no session: ${r.g.session_name()}" }
+            // Who else is named by now has a session of their own.
+            if kind == "start_session" { session = r.last_named(r.keeper.user) ?? NOT_NAMED }
             let why = r.keeper.asked(kind, if kind.starts_with("post") && r.asked != "go on" { .Some(said) } else { .None }, doc.str_or("username", "") ?? "", command, mut r.person, session)
-            if why == "" && kind == "start_session" && session != NOT_NAMED { why = r.keeps_choice(r.keeper.user) }
             if why != "" { return why }
         }
         r.came = r.came[end..].to_vec()
     }
+    ""
+}
+
+/// The number of the session that is named, NOT_NAMED without a window; none for an odd name.
+priv fn Rig.names_session(r: Rig) -> Option<u64> {
+    let named = r.g.session_name()
+    if !r.g.trim.is_live() || r.g.controls.sessions.count == 0 { return .Some(NOT_NAMED) }
+    for (i, name) in [(0u64, "Scoot"), (1, "Another"), (2, "Shell")] { if named.starts_with(name) { return .Some(i) } }
+    .None
+}
+
+priv fn Rig.last_named(r: Rig, who: str) -> Option<u64> {
+    for n in r.named { if n.0 == who { return .Some(n.1) } }
+    .None
+}
+
+/// They look whom the screen names, and which session for them. What is wrong with it, or "".
+/// It goes by what can be seen and not by what the screen takes them for.
+priv fn Rig.sees(mut r: Rig) -> str {
+    if r.g.lists_people() {
+        let at = r.g.controls.person
+        let row = if at < r.g.roster.people.len() { r.g.roster.people[at].login.clone() } else { "" }
+        // From somebody to "Other…": that one is not meant any more.
+        if row != "" || r.row != "" { r.whom = row.clone() }
+        r.row = row
+    } else if r.g.roster.people.len() > 1 { return "" }
+    if r.row == "" { if r.g.flow.field() == .Name { r.whom = "" } else if r.typed != "" { r.whom = r.typed.clone() } }
+    let which = r.names_session() ?? { return "it names no session: ${r.g.session_name()}" }
+    if which == NOT_NAMED { return "" }
+    if r.usual is .None && r.chose is .None { r.usual = .Some(which) }
+    let who = r.whom.clone()
+    if r.chose is .Some((name, whose)) {
+        if whose == "" || whose == who {
+            if r.g.session_name() != name { return "${name} was chosen for ${if whose == "" { "whoever comes" } else { whose }}, and ${r.g.session_name()} is named for ${if who == "" { "nobody" } else { who }}" }
+        } else if r.usual is .Some(u) && which != u && !(who == r.keeper.user && r.last_named(who) == .Some(which)) {
+            return "${name} was chosen for ${whose}, and ${r.g.session_name()} is named for ${if who == "" { "nobody" } else { who }}, who chose none"
+        }
+    }
+    r.named.retain({ n => n.0 != who })
+    r.named.push((who, which))
     ""
 }
 
@@ -219,9 +268,10 @@ priv fn Rig.part(mut r: Rig) needs { std.os.Libc } {
     r.came.clear()
     r.asked = ""
     r.rest_of.clear()
+    // A login goes with its connection.
+    if r.keeper.stage != .Started { r.keeper.stage = .Idle }
     r.person.loose = true
     r.person.entered = .None
-    r.person.crossed = ""
     r.person.notes = []
     r.person.bad = false
     r.person.fresh = false
@@ -240,6 +290,8 @@ const SECRET_ASKED: str = r##"{"type":"auth_message","auth_message_type":"secret
 const CODE_ASKED: str = r##"{"type":"auth_message","auth_message_type":"visible","auth_message":"One-time code: "}"##
 const WORD_ASKED: str = r##"{"type":"auth_message","auth_message_type":"secret","auth_message":"The word on the card that lies in the second drawer from above, please"}"##
 const REFUSED: str = r##"{"type":"error","error_type":"auth_error","description":"pam: no"}"##
+/// A kind of message that no greetd has yet.
+priv const DANCE: str = r##"{"type":"auth_message","auth_message_type":"dance","auth_message":"?"}"##
 priv const BROKEN: str = r##"{"type":"error","error_type":"error","description":"something of greetd's"}"##
 
 /// What greetd says to what it was asked when all goes its usual way.
@@ -252,7 +304,7 @@ priv fn Rig.usual(r: Rig) -> str {
     }
 }
 
-priv fn Rig.speak(mut r: Rig, mut t: std.Tape) -> str needs { std.os.Libc, scootkit.sys.Sys } {
+priv fn Rig.speak(mut r: Rig, mut t: std.Tape) -> str needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
     if r.peer < 0 { return "no greetd" }
     let roll = t.pick(24)
     if roll == 0 || r.asked == "start_session" && t.pick(4) == 0 {
@@ -266,14 +318,21 @@ priv fn Rig.speak(mut r: Rig, mut t: std.Tape) -> str needs { std.os.Libc, scoot
         if t.pick(3) == 0 {
             let some = [40u8, 0, 0, 0, '{', '"']
             let _ = scootkit.sys.Sys.send(r.peer, some, scootkit.sys.MSG_NOSIGNAL | scootkit.sys.MSG_DONTWAIT) ?? 0
-        } else { r.tell(["{}", DONE, "[", "{\"type\":\"auth_message\"}"][t.pick(4)]) }
+        } else {
+            let said = ["{}", DONE, "[", "{\"type\":\"auth_message\"}"][t.pick(4)]
+            // To a start that is on its way it makes sense, read by greetd or not.
+            let why = r.hear()
+            if r.c.wrong == "" { r.c.wrong = why }
+            if r.asked == "start_session" && said == DONE { r.yes = true }
+            r.tell(said)
+        }
         r.part()
         return "greetd makes no sense"
     }
     if r.asked == "" { return "no question" }
     let said = match r.asked {
         "cancel_session" => if roll < 4 { BROKEN.clone() } else { DONE.clone() }
-        "start_session" => if roll < 12 { BROKEN.clone() } else { DONE.clone() }
+        "start_session" => if roll < 10 { BROKEN.clone() } else if roll < 12 { DANCE.clone() } else { DONE.clone() }
         _ => match roll {
             2 | 3 | 4 | 5 | 6 => DONE.clone()
             7 | 8 => REFUSED.clone()
@@ -385,7 +444,8 @@ priv fn Rig.keeps(mut r: Rig, roll: u64) -> str needs { std.sys.Clock, std.os.Li
         r.rest_of = move out
     }
     if r.asked == "start_session" { r.yes = true }
-    if r.keeper.reply == REFUSED {
+    // Not when they left that login meanwhile, though it be for the same again.
+    if r.keeper.reply == REFUSED && r.person.before == "" {
         r.person.refusals += 1
         r.person.fresh = true
         r.person.notes = []
@@ -424,14 +484,25 @@ priv fn Rig.acts(mut r: Rig, mut t: std.Tape, slip: u64) -> str needs { std.sys.
     // A question that is open, and a button that the keyboard is on, come first.
     if r.g.controls.open != .Nothing { r.c.key(1); return "not now: escape" }
     if r.g.controls.at != .Field { r.c.key(15); return "tab" }
-    if r.g.flow.chosen() == r.person.me && r.g.flow.field() == .Name { return "they wait for greetd to let go" }
     if r.g.flow.names_someone() && r.g.flow.chosen() != r.person.me && r.g.flow.talk.user != r.person.me {
         r.person.loose = true
         r.person.entered = .None
+        r.person.began = false
+        // From the row of people it leads to that row, and they stay named.
+        if !r.g.lists_people() || r.g.flow.chosen() == "" { r.person.named = "" }
         r.c.key(1)
         return "that is someone else: escape"
     }
     if !r.g.flow.is_open() { return "they wait" }
+    if told_to_start_over(r.g.flow.row(ms())) {
+        if !r.person.began { r.wrong = "they are to start over, and typed nothing" }
+        r.person.loose = true
+        r.person.entered = .None
+        r.person.began = false
+        r.person.text = ""
+        r.c.key(28)
+        return "they start over"
+    }
     let field = r.g.flow.field()
     // The pretended keyboard has not all of the letters of the others' names.
     if field == .Name { r.person.me = "pia" }
@@ -447,6 +518,8 @@ priv fn Rig.acts(mut r: Rig, mut t: std.Tape, slip: u64) -> str needs { std.sys.
     if r.person.text == want && !slips || unseen {
         r.c.key(28)
         if field == .Name {
+            r.typed = want.clone()
+            r.person.before = if r.asked != "" { r.keeper.checks() } else { "" }
             r.person.named = want
             r.person.listed = false
             r.person.refusals = 0
@@ -464,6 +537,7 @@ priv fn Rig.acts(mut r: Rig, mut t: std.Tape, slip: u64) -> str needs { std.sys.
             r.person.entered = .Some(Entered { field, text: r.person.text.clone(), ahead: r.asked != "" || !(q == 'p' || q == 'w' || q == 'c') })
         }
         r.person.loose = true
+        r.person.began = false
         return "enter in ${field}"
     }
     if r.person.entered is .Some(e) && e.ahead { r.person.entered = .None }
@@ -479,6 +553,7 @@ priv fn Rig.acts(mut r: Rig, mut t: std.Tape, slip: u64) -> str needs { std.sys.
     }
     let more = if slips { "e" } else { want[r.person.text.len()..std.num.min(r.person.text.len() + 1 + t.pick(4), want.len())].clone() }
     for c in std.bytes.of_str(more) { r.c.key(key_for(c)) }
+    if field != .Name { r.person.began = true }
     r.person.text.push(more)
     "they type ${more} in ${field}"
 }
@@ -511,21 +586,22 @@ priv fn Rig.agree(mut r: Rig, mut answer: Answer) -> str needs { std.sys.Host, s
     if r.asked != "" && r.peer >= 0 && now >= std.num.max(r.asked_at, r.spoke_at) + 120_000 && !r.g.flow.is_quiet(now) { return "nobody says that greetd does not answer" }
     if r.g.flow.is_open() && r.g.flow.field() == r.person.field {
         let (field, there) = (r.person.field, r.written())
+        // What they typed before they could read that is gone too. A greetd that says
+        // nothing for long is told of first.
+        if r.person.began && (told_to_start_over(r.g.flow.row(now)) || r.g.flow.is_quiet(now)) { r.person.loose = true }
         let why = r.person.looks(field, there)
         if why != "" { return why }
     }
-    if r.g.trim.sessions.len() > 0 {
-        let why = r.keeps_choice(r.g.flow.who())
-        if why != "" { return why }
-    }
+    let why = r.sees()
+    if why != "" { return why }
     let at = r.g.controls.person
     if r.g.lists_people() && r.person.listed && r.g.flow.who() == r.person.me && (at >= r.g.roster.people.len() || r.g.roster.people[at].login != r.person.me) { return "the row does not name ${r.person.me}" }
     let q = r.keeper.question()
     // Why the machine would not go off has the same row where there is no other.
     let shown = r.c.faces.len() > 0 && r.g.powers.refused == ""
     if r.peer < 0 && r.door >= 0 && shown { return r.person.waits_at(r.g.card, .None) }
-    // Nobody went back or had typed ahead: then other things are said.
-    if r.asked == "post_auth_message_response" && r.rest_of.len() == 0 && shown && r.g.flow.talk.user == r.person.me && !r.person.fresh {
+    // Nobody went back, picked another or had typed ahead: then other things are said.
+    if r.asked == "post_auth_message_response" && r.rest_of.len() == 0 && shown && r.g.flow.talk.user == r.person.me && r.person.before == "" && !r.person.fresh {
         return r.person.waits_at(r.g.card, .Some(now - r.asked_at))
     }
     if r.peer < 0 || r.asked != "" || r.rest_of.len() > 0 || !(q == 'p' || q == 'w' || q == 'c') { return "" }
@@ -571,12 +647,6 @@ priv fn Rig.presses(mut r: Rig, mut t: std.Tape) -> str needs { std.sys.Clock } 
     said
 }
 
-/// Whether the session that is named for `who` is the one that was chosen.
-priv fn Rig.keeps_choice(r: Rig, who: str) -> str {
-    let .Some((name, whose)) = r.chose else { return "" }
-    if whose != "" && whose != who || r.g.session_name() == name { "" } else { "${name} was chosen for ${whose}, and ${r.g.session_name()} is named for ${who}" }
-}
-
 /// They open the list of sessions or of people, or take something out of the one that
 /// is open: with the keys, row by row and round at the ends, or with a click.
 priv fn Rig.picks(mut r: Rig, mut t: std.Tape) -> str {
@@ -608,12 +678,13 @@ priv fn Rig.picks(mut r: Rig, mut t: std.Tape) -> str {
         r.clicks((list.x + list.w / 2) / u.scale, (list.y + list.h * (2 * k.to_i64() + 1) / (2 * rows.to_i64())) / u.scale)
     }
     if sessions {
-        if r.g.flow.takes_session() { r.chose = .Some((u.sessions[i].clone(), r.g.flow.who())) }
+        if r.g.flow.takes_session() { r.chose = .Some((u.sessions[i].clone(), r.whom.clone())) }
         return "${u.sessions[i]} is chosen"
     }
     let who = if i < r.g.roster.people.len() { r.g.roster.people[i].login.clone() } else { "" }
-    if who == r.g.flow.chosen() { return "they stay with ${who}" }
-    r.person.picks(who, r.asked, r.keeper.user)
+    if who == r.g.flow.chosen() && (who != "" || !r.g.flow.names_someone()) { return "they stay with ${who}" }
+    r.typed = ""
+    r.person.picks(who, if r.asked != "" { r.keeper.checks() } else { "" })
     "they are ${who}"
 }
 
@@ -774,7 +845,7 @@ priv fn Rig.happen(mut r: Rig, mood: u64, mut t: std.Tape) -> str needs { std.sy
             for v in mut r.g.covers { v.on.owes.clock = true }
             "another minute"
         }
-        30 => { r.g.flow.slept(); r.g.recard(); "it slept" }
+        30 => { r.g.flow.slept(WORD_ENDS, ms()); r.g.recard(); "it slept" }
         _ => {
             // As if logind took its time.
             let i = 3 + t.pick(3)
@@ -867,6 +938,7 @@ priv fn blow(seed: u64, steps: u64, dir: str, mut answer: Answer, mut tale: Vec<
         if buses { r.buses = [dbus.Pretend.open("${dir}/session")?, dbus.Pretend.open("${dir}/system")?] }
         if r.told {
             r.person.named = r.g.roster.first.clone()
+            r.whom = r.person.named.clone()
             r.person.me = if r.person.named != "" && t.pick(2) == 0 { r.person.named.clone() } else { "pia" }
             tale.push("${r.person.me} wants in")
             why = r.agree(mut answer)?
@@ -893,6 +965,7 @@ priv fn blow(seed: u64, steps: u64, dir: str, mut answer: Answer, mut tale: Vec<
             if done % 6 != 5 || why != "" || r.g.flow.ending() is .Some(_) || r.c.hoards { continue }
             why = r.rest(mut answer)?
             tale.push("at rest: ${r.g.flow.title()}, ${r.g.flow.field()}, ${r.g.controls.open}")
+            if why == "" && r.told && r.g.flow.ending() is .None { why = r.sees() }
             if why == "" && r.g.flow.ending() is .None { why = r.compare(mut answer, dir)? }
             if why == "" && r.g.flow.ending() is .None { why = touches(r.g, r.c) }
             if r.c.wrong != "" { why = r.c.wrong.clone() }
@@ -915,7 +988,7 @@ test "whatever comes in whatever order, greetd alone lets in, and at rest every 
                 furnish(dir)?
                 let answer = Answer.plain()
                 defer answer.close()
-                let plays = scootui.pretend.plays([3u64, 30, 1, 2, 5, 1_000_000_000])
+                let plays = scootui.pretend.plays([3u64, 30, 1, 2, 5, 37_437, 37_439, 37_679, 40_548, 45_139, 46_566, 237_097, 1_000_000_000])
                 for seed in plays.seeds {
                     let tale: Vec<str> = []
                     scootui.pretend.says("scootgreet", seed)
