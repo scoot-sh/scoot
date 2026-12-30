@@ -1,2 +1,0 @@
-// The theme picker. In the head and not deferred, so no page shows in the other theme first.
-(()=>{const r=document.documentElement,k="starlight-theme";let t="";try{t=localStorage.getItem(k)||""}catch{}const f=()=>{if(t=="dark"||t=="light")r.dataset.theme=t;else delete r.dataset.theme};f();addEventListener("DOMContentLoaded",()=>{const s=document.getElementById("theme");s.value=r.dataset.theme||"auto";s.parentNode.hidden=!1;s.addEventListener("change",()=>{t=s.value;f();try{localStorage.setItem(k,t=="auto"?"":t)}catch{}})})})()

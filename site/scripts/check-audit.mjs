@@ -11,11 +11,11 @@ import { removeTypos } from './patch-search.mjs';
 const root = new URL('..', import.meta.url).pathname;
 const dist = join(root, 'dist');
 const ours = {
-  // Our script: the pages that need it.
-  theme: () => true,
-  sidebar: (html) => html.includes('class="docs-sidebar"'),
-  tabs: (html) => html.includes('class="tabs"'),
-  tour: (html) => html.includes('class="home-tour"'),
+  // The tag of a script of ours, whole, as `defer` would let the page show first: the pages that need it.
+  '<script src="/js/page.js" data-run="theme"></script>': () => true,
+  '<script src="/js/page.js" data-run="sidebar"></script>': (html) => html.includes('class="docs-sidebar"'),
+  '<script src="/js/page.js" data-run="tabs"></script>': (html) => html.includes('class="tabs"'),
+  '<script src="/js/tour.js" defer></script>': (html) => html.includes('class="home-tour"'),
 };
 const missing = [];
 const used = new Set();
@@ -26,9 +26,9 @@ try {
   cpSync(dist, scratch, { recursive: true, filter: (path) => path !== join(dist, 'lab') });
   for (const file of readdirSync(scratch, { recursive: true }).filter((name) => name.endsWith('.html'))) {
     const html = readFileSync(join(scratch, file), 'utf8');
-    for (const name of Object.keys(ours).filter((key) => ours[key](html))) {
-      used.add(name);
-      if (!html.includes(`<script src="/js/${name}.js"`)) missing.push(`${file}: does not load js/${name}.js`);
+    for (const tag of Object.keys(ours).filter((key) => ours[key](html))) {
+      used.add(tag);
+      if (!html.includes(tag)) missing.push(`${file}: lacks ${tag}`);
     }
   }
   const search = readdirSync(join(scratch, '_assets')).find((name) => /^search\.\w+\.js$/.test(name));
@@ -39,7 +39,7 @@ try {
   if (run.error) throw run.error;
   const report = JSON.parse(run.stdout);
   const problems = report.error ? [report.error] : report.problems.filter((text) => !text.endsWith('broken link "/lab/"'));
-  problems.push(...missing, ...Object.keys(ours).filter((name) => !used.has(name)).map((name) => `no page needs js/${name}.js`));
+  problems.push(...missing, ...Object.keys(ours).filter((tag) => !used.has(tag)).map((tag) => `no page needs ${tag}`));
   for (const { message, pages } of report.warnings ?? []) console.log(`check-audit: warning: ${message}: ${pages.slice(0, 5).join(', ')}`);
   if (problems.length > 0) {
     console.error('check-audit: FAIL');

@@ -22,9 +22,7 @@ page_script: true
 fingerprint: true
 # The scripts of our own, which `redpen audit` lets a page load.
 allowed_scripts:
-  - /js/theme.js
-  - /js/sidebar.js
-  - /js/tabs.js
+  - /js/page.js
   - /js/tour.js
 # GitHub Pages reads no _headers.
 headers_file: false

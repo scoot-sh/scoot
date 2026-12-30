@@ -28,8 +28,8 @@ site/scripts/build.sh --check     # writes site/dist/, then runs the gates
 The preview has the pages as redpen writes them, without what
 `scripts/finish.mjs` adds afterwards: the `/<slug>.md` twins, lazy loading of
 the pictures, the phone layout of the wide tables, the typo search, and the
-Nix colors, heading links and quotes. It has no design lab
-either, so `/lab/` is a dead link there: the Nix build has both.
+Nix colors, heading links and quotes. The pictures have no sizes there either,
+as redpen writes those in a build only. There is no design lab, so `/lab/` is a dead link there: the Nix build has both.
 
 redpen writes `/llms.txt`, `/llms-full.txt` and one set per app; `finish.mjs`
 condenses every page into `/llms-small.txt` and keeps the sets at

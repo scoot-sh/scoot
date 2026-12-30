@@ -5,7 +5,7 @@
  * `scripts/look-tokens.py` (CI fails when it is stale): the dark theme
  * is afterglow, the default look, and the light theme is linen. The page
  * follows the visitor's OS preference until they pick one in the header
- * (js/theme.js).
+ * (js/page.js).
  *
  * `style.css` is redpen's own theme, kept as it ships so that
  * `redpen update-theme` can update it; this file comes after it, gives its
@@ -311,7 +311,7 @@ p.callout-title,
   }
 }
 
-/* Tabs (js/tabs.js). Without a script each choice is a row. */
+/* Tabs (js/page.js). Without a script each choice is a row. */
 .tab-list {
   display: flex;
   flex-wrap: wrap;

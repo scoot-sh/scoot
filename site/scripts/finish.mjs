@@ -105,15 +105,18 @@ for (const file of ['llms.txt', 'llms-full.txt']) {
 }
 
 const counts = { images: 0, code: 0, headings: 0, spans: 0, tables: 0 };
-// Pictures in the text load as they come near; redpen writes their sizes.
+// Pictures below the header load as they come near, unless they say otherwise. redpen writes their
+// sizes, but for some files (a PNG with an eXIf chunk, an SVG without one) and some tags (a class).
 const lazyImages = (html) => {
   let count = 0;
-  const out = html.replace(/<img (?=[^>]*\/>)(?![^>]* fetchpriority=)([^>]*?)( loading="lazy" decoding="async")?([^>]*)>/g, (tag, _, lazy) => {
+  const text = html.indexOf('</header>');
+  const out = html.slice(text).replace(/<img (?![^>]* fetchpriority=)[^>]*>/g, (tag) => {
     count++;
-    if (!/ width="\d+" height="\d+"/.test(tag)) throw new Error(`finish: redpen gave this picture no size (it skips a PNG with an eXIf chunk): ${tag}`);
-    return lazy ? tag : tag.replace('<img ', '<img loading="lazy" decoding="async" ');
+    if (!/ width="?\d/.test(tag) || !/ height="?\d/.test(tag)) throw new Error(`finish: no width and height, so write them: ${tag}`);
+    const lacks = ['loading="lazy"', 'decoding="async"'].filter((text) => !tag.includes(` ${text.split('=')[0]}=`));
+    return tag.replace('<img', ['<img', ...lacks].join(' '));
   });
-  return { html: out, count };
+  return { html: html.slice(0, text) + out, count };
 };
 
 edit(join(dist, 'search/index.html'), addTypos);
