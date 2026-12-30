@@ -214,12 +214,19 @@ describe("solveYaw", () => {
       const x = r() < 0.5 ? 1 : -1
       const s = solveYaw({ position, target, x, pitch, fov, aspect })
       finiteCamera(s.camera)
-      // The sweep: the most extreme x on the asked side over 200k yaws with the target in front.
+      // The sweep: the most extreme x on the asked side with the target in front, over 2,000 yaws, then 2,000 more around the best of them.
       let best = 0
-      for (let k = 0; k < 200000; k++) {
-        const p = project({ ...s.camera, yaw: -Math.PI + (2 * Math.PI * k) / 200000 }, target)
-        if (p.depth > 1e-9 && p.x * x > best) best = p.x * x
+      let at = 0
+      const step = (2 * Math.PI) / 2000
+      const sweep = (from: number, by: number) => {
+        for (let k = 0; k <= 2000; k++) {
+          const yaw = from + by * k
+          const p = project({ ...s.camera, yaw }, target)
+          if (p.depth > 1e-9 && p.x * x > best) [best, at] = [p.x * x, yaw]
+        }
       }
+      sweep(-Math.PI, step)
+      sweep(at - step, step / 1000)
       const got = project(s.camera, target)
       expect(got.depth).toBeGreaterThan(0)
       if (best >= 1) {

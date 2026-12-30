@@ -59,11 +59,11 @@ for (const file of walk(contentDir)) {
       } catch (error) {
         fail(file, `unparseable toml block: ${error.message.split('\n')[0]}`);
       }
-    } else if (language === 'sh') {
+    } else if (language === 'sh' || language === 'bash') {
       try {
         execFileSync('bash', ['-n'], { input: body });
       } catch {
-        fail(file, 'sh block fails `bash -n`');
+        fail(file, `${language} block fails \`bash -n\``);
       }
     }
   }

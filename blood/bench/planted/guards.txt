@@ -129,9 +129,9 @@ scootkit.sys.Sys.prctl(1, 0, 0, 0, 0)?
 >>>>
 
 <<<< scoot-greet/memory.blood  # who signed in last can be read by all
-std.os.O_TRUNC | std.os.O_CLOEXEC, 0o600)
+std.os.O_EXCL | std.os.O_CLOEXEC, 0o600)
 ====
-std.os.O_TRUNC | std.os.O_CLOEXEC, 0o644)
+std.os.O_EXCL | std.os.O_CLOEXEC, 0o644)
 >>>>
 
 <<<< scoot-look/state.blood  # what is worn can be read by all

@@ -545,3 +545,7 @@ test "a question fails so often and no more" {
     }
     assert asked == TRIES
 }
+
+test "a signal has as many bars as it is strong, to the last dBm" {
+    for (signal, n) in [(0i64, 4u64), (-55, 4), (-56, 3), (-67, 3), (-68, 2), (-77, 2), (-78, 1), (-120, 1)] { assert bars(signal) == n }
+}

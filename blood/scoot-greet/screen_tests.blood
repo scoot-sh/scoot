@@ -173,7 +173,7 @@ test "a machine that would not go to sleep says so under the buttons, and the ca
                 // The command may take its time, or be over already.
                 while r.g.powers.errand(0) >= 0 {
                     let fds = std.os.poll_batch(r.g.powers.errand(0), 1)
-                    let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 20_000) ?? 0
+                    let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 60_000) ?? 0
                     r.go(0)
                 }
                 r.go(600)
@@ -550,6 +550,7 @@ test "a button that a smaller output has no room for cannot be pressed" {
                 r.c.rescale(180)
                 r.go(600)
                 assert !r.g.trim.shows_corner() && r.g.trim.spots is .None
+                for p in POWERS { assert !r.g.controls.can[p.at()] }
                 r.close()
             }
         }?
@@ -864,7 +865,7 @@ test "a zone on a disk that does not answer does not keep the login screen, and 
                 std.sys.Fs.write("${dir}/nozone.go", b"") ?? ()
                 let fds = std.os.poll_batch(r.g.home.by.fd(), 1)
                 while r.g.home.by.fd() >= 0 {
-                    let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 20_000) ?? 0
+                    let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 60_000) ?? 0
                     r.go(1)
                 }
                 assert (scootui.pretend.minutes(r.g.clock.time) - 330 - first).rem_floor(1440) <= 1
@@ -895,7 +896,7 @@ test "the login screen shows no clock until the zone is heard, and UTC's if that
                         // its timer goes off at once, again and again, and each time another one asks.
                         let fds = std.os.poll_batch(r.g.home.by.fd(), 1)
                         while r.g.clock_by is .Some(_) {
-                            let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 20_000) ?? 0
+                            let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 60_000) ?? 0
                             r.go(1)
                         }
                     } else { r.go(120) }

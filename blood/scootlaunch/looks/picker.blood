@@ -442,7 +442,7 @@ priv fn App.tell(mut a: App, sh: scootui.shell.Shell, id: u32, mut server: scoot
 }
 
 /// Applies what is kept for good, or puts back what was there, and says which.
-priv fn App.finish(mut a: App, mut server: scootkit.control.Server) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+fn App.finish(mut a: App, mut server: scootkit.control.Server) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     // The last trial lands before anything else.
     if a.trials.wait(mut a.sampler.reach) is .Some(e) && e.why == "" { a.wish.worn = .Some(e.want) }
     let kept: Option<Choice> = if a.end == .Keep { a.m.choice() } else { .None }

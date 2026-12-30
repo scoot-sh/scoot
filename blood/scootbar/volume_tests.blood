@@ -300,12 +300,14 @@ test "a server that does not listen yet is tried again, and one that never does 
             let v = Volume.open(false, Settings {}, path, mut reach)
             assert v.fd == -1 && v.again is .None
             let fd = deaf(path)?
+            let before = std.sys.Clock.now()
             // The folder tells of the socket, and it takes nobody.
-            assert !v.ready(1) && v.fd == -1 && v.again is .Some(_)
+            assert !v.ready(1) && v.fd == -1 && v.again is .Some(next) && next >= before + 50_000_000
             let _ = std.os.Libc.listen(fd, 4)?
             // Nothing tells of that; and it is not asked before its time.
+            v.again = .Some(before + 600_000_000_000)
             assert !v.ready(0) && v.fd == -1
-            std.sys.Clock.sleep(std.time.millis(51))
+            v.again = .Some(before)
             assert !v.ready(0) && v.fd >= 0 && v.again is .None
             v.close()
             std.os.close_quiet(std.os.from_raw(fd))

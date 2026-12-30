@@ -61,7 +61,7 @@ drop() {
     local size
     size=$(du -sm "$1" 2>/dev/null | cut -f1) || return 0
     local aside
-    aside=$cache/scoot/$(basename "$1").gone$.$freed
+    aside=$cache/scoot/$(basename "$1").gone$$.$freed
     mkdir -p "$cache/scoot"
     mv "$1" "$aside" 2>/dev/null || return 0
     rm -rf "$aside"

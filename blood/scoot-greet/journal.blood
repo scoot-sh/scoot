@@ -54,8 +54,10 @@ fn write_diary(path: str, text: str) needs { std.sys.Fs, std.sys.Clock, std.os.L
     if at == 0 && from == 0 { return }
     // A second file, so that a full disk leaves the first as it was.
     let new = "${path}.new"
+    // What lies there is left from a stop in the middle, or a link that somebody put there.
+    std.os.unlink_quiet(new)
     try {
-        let to = std.os.open(new, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_TRUNC | std.os.O_CLOEXEC, 0o644)?
+        let to = std.os.open(new, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_EXCL | std.os.O_CLOEXEC, 0o644)?
         defer std.os.close_quiet(move to)
         std.os.write_all(to, tail[at..])?
         std.os.rename(new, path)?

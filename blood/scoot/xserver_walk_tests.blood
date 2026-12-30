@@ -542,7 +542,7 @@ fn Street.does(mut s: Street, what: u64, clock: std.sync.Shared<std.sync.Mutex<u
 }
 
 /// All of them go, and the server; what is left of any of it.
-fn Street.ends(move s: Street, clock: std.sync.Shared<std.sync.Mutex<u64>>) -> str needs { Road } fails { std.os.Errno } {
+fn Street.ends(move s: Street, clock: std.sync.Shared<std.sync.Mutex<u64>>, mut whole: [u64; 2]) -> str needs { Road } fails { std.os.Errno } {
     let (n, place) = (s.h.server.xserver.number, s.h.server.xserver.place.clone())
     defer { std.sys.Fs.remove_tree(place) ?? () }
     // The server's end waits for no helper, as the program ends with it. This one goes on, and what a helper
@@ -555,6 +555,7 @@ fn Street.ends(move s: Street, clock: std.sync.Shared<std.sync.Mutex<u64>>) -> s
     if s.x is .Some(x) { for fd in [x.wayland, x.wire, x.ready, x.doors[0], x.doors[1]] { if fd >= 0 { scoot.sys.close(fd) } } }
     scoot.sys.close(s.guest)
     let (bad, did) = (s.bad.clone(), s.did.clone())
+    for i in 0u64..2 { whole[i] += s.whole[i] }
     let last = s.h.server.xserver.child.clone()
     // Those that were ended before are gone in no time.
     for _ in 0..200 {
@@ -587,8 +588,8 @@ fn Street.ends(move s: Street, clock: std.sync.Shared<std.sync.Mutex<u64>>) -> s
 
 bundle Town = { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel, std.Unsafe, scootkit.proc.Grab }
 
-/// `first` is done before what is drawn.
-priv fn stroll(seed: u64, first: [u64], steps: u64) -> str needs { Town } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
+/// `first` is done before what is drawn. Adds to `whole` how many copies came whole, from X and to it.
+priv fn stroll(seed: u64, first: [u64], steps: u64, mut whole: [u64; 2]) -> str needs { Town } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
     let tape = std.tape.fresh(seed)
     // STORM_WAYS=1 says how much came about in each walk.
     let counts = std.sys.Env.var("STORM_WAYS") is .Some(_)
@@ -628,7 +629,7 @@ priv fn stroll(seed: u64, first: [u64], steps: u64) -> str needs { Town } fails 
             if !s.bad.is_empty() { break }
         }
         s.rests(mut tape)
-        s.ends(clock)?
+        s.ends(clock, mut whole)?
     }
 }
 
@@ -639,13 +640,16 @@ test "whatever X programs, the X server and time do, copies arrive whole and a b
         let steps = std.text.parse_u64(std.sys.Env.var("STORM_STEPS") ?? "") ?? 40
         let before = open_files()
         let bad: Vec<str> = []
+        let whole: [u64; 2] = [0; 2]
         for seed in scoot.tty.plays([0u64, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 22, 24, 25]) {
-            let wrong = stroll(seed, [], steps)?
+            let wrong = stroll(seed, [], steps, mut whole)?
             if wrong.is_empty() { wrong = surplus(before) }
             if !wrong.is_empty() { bad.push("STORM=${seed}: ${wrong}") }
             if bad.len() == 6 { break }
         }
         if !bad.is_empty() { std.r#test.fail_msg(std.text.join(bad, "\n")) }
+        // One seed or a few steps may have none.
+        if std.sys.Env.var("STORM") is .None && steps == 40 { assert whole[0] > 0 && whole[1] > 0 }
     } }
 }
 
@@ -653,7 +657,7 @@ test "who reads a copy from X slowly holds nobody up" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live, scootkit.proc.Grab } {
         std.sys.Process.ignore_sigpipe()
         for seed in 0u64..3 {
-            let wrong = stroll(seed, [0, REST, 3, 3, REST, LONG, REST, 10, 28, 28, 28, REST], 0)?
+            let wrong = stroll(seed, [0, REST, 3, 3, REST, LONG, REST, 10, 28, 28, 28, REST], 0, mut [0u64; 2])?
             if !wrong.is_empty() { std.r#test.fail_msg("seed ${seed}: ${wrong}") }
         }
     } }
@@ -664,7 +668,7 @@ test "what X copied is written to no file that may hold the writer up, and the n
         std.sys.Process.ignore_sigpipe()
         let before = open_files()
         for seed in 0u64..2 {
-            let wrong = stroll(seed, [0, REST, 3, 3, REST, LONG, REST, FAR, REST, 10, REST], 0)?
+            let wrong = stroll(seed, [0, REST, 3, 3, REST, LONG, REST, FAR, REST, 10, REST], 0, mut [0u64; 2])?
             if wrong.is_empty() { wrong = surplus(before) }
             if !wrong.is_empty() { std.r#test.fail_msg("seed ${seed}: ${wrong}") }
         }

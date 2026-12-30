@@ -101,6 +101,11 @@ test "a record with the greatest number there is holds up no change" {
         let r = put_on("two")
         assert r.name == "two" && r.generation == 0
         assert scoot_look.read_record("/s") is .Present { record } && record.name == "two" && record.generation == 0
+        // Nor does it when the look is taken away.
+        scoot_look.Record { name: "one", rendered: "/r/one", generation: std.u64.MAX }.write("/s")?
+        let c = scoot_look.discover([("/looks", scoot_look.Origin.User)])
+        let gone = sync_held(c, .Some(.None), false, whole_desk())?
+        assert gone.removed && gone.generation == 0
     } }
 }
 

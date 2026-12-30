@@ -23,7 +23,7 @@ test "a path may hang where any step of it lies on a disk that may not answer" {
         // An overlay is as good as what it is made of.
         for (lower, upper, hangs) in [("home", "once", true), ("home:far", "home/pictures", true), ("home:both", "home/pictures", false), ("home", "none", true)] {
             let text = "${row(1, 0, "/", "ext4")}${row(2, 1, "${dir}/far", "nfs4")}${row(5, 1, "${dir}/both", "tmpfs")}${row(8, 1, "${dir}/once", "9p")}7 1 0:1 / ${dir}/auto rw - overlay x rw,lowerdir=${dir}/${std.text.join(lower.split(":"), ":${dir}/")},upperdir=${dir}/${upper},workdir=/none\n"
-            assert parse(text).may_hang("${dir}/auto/x") == false || hangs
+            assert parse(text).may_hang("${dir}/auto/x") == hangs
             assert parse(text).may_hang("${dir}/auto") == hangs
         }
         // Its folders are named as they were in the early start, where nobody looks now.

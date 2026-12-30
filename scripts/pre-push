@@ -110,6 +110,7 @@ SELF_TESTS = {
     "scripts/pre-push": "scripts/test_pre_push.py",
     "scripts/pre-push-claude-hook": "scripts/test_pre_push_claude_hook.py",
     "scripts/pre-push-claude-hook.py": "scripts/test_pre_push_claude_hook.py",
+    "scripts/parallel_tests.py": "scripts/test_parallel_tests.py",
     "scripts/release-pr": "scripts/test_release_pr.py",
     "scripts/release-publish": "scripts/test_release_publish.py",
 }

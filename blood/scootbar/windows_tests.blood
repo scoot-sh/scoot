@@ -47,7 +47,6 @@ test "a long title is cut between characters, and windows are bounded" {
     let long: Vec<u8> = []
     for _ in 0..200 { long.push_bytes(b"\xc3\xa9") }
     long.push_byte(0)
-    long.view_of().len()
     w.title(1, long)
     w.app(1, long)
     w.entered(1, 3)

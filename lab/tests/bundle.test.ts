@@ -3,7 +3,7 @@
 // notice ships). Both directions: a clean tree passes, each planted file fails.
 
 import { createHash } from "node:crypto"
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
@@ -45,18 +45,6 @@ const check = () => checkBundle(dist, shippedWallpapers(looks, proposals), { tri
 describe("check-bundle: what the published lab may carry", () => {
   it("passes a clean bundle", () => {
     expect(check()).toEqual([])
-  })
-
-  it("passes the real build when one is there (pnpm build first)", () => {
-    const real = join(__dirname, "..", "dist")
-    let has = false
-    try {
-      has = readdirSync(real).includes("index.html")
-    } catch {
-      has = false
-    }
-    if (!has) return
-    expect(checkBundle(real, shippedWallpapers(join(__dirname, "..", "..", "looks"), join(__dirname, "..", "src", "looks")), { covers: coverCredits(COVERS_DIR).hashes })).toEqual([])
   })
 
   it.each([

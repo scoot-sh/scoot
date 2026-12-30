@@ -46,7 +46,10 @@ fn serves(folders: [str]) -> bool needs { std.sys.Fs } {
     for f in folders { if std.sys.Fs.exists("${f}/scootlock") ?? false { return true } }
     for f in folders {
         let other = std.sys.Fs.read_text("${f}/other") ?? ""
-        if !other.is_empty() { return !other.contains("pam_deny") }
+        if other.is_empty() { continue }
+        // What stands behind a '#' is no rule, and without a rule PAM refuses everybody.
+        let rules = other.lines().map({ l => l.split("#")[0].trim() }).filter({ l => l != "" })
+        return !rules.is_empty() && !rules.any({ l => l.contains("pam_deny") })
     }
     false
 }

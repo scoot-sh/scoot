@@ -127,6 +127,10 @@ describe("continuous-corners on the greeter", () => {
     expect(surfaces).toEqual(["greeter"])
   })
 
+  it("has one gap per id", () => {
+    expect(new Set(GAPS.map((g) => g.id)).size).toBe(GAPS.length)
+  })
+
   it("badges no greeter while the greeter is closed", () => {
     const surfaces = badgeGroups(["continuous-corners"], allShown({ greeter: false })).map((g) => g.surface)
     expect(surfaces).not.toContain("greeter")

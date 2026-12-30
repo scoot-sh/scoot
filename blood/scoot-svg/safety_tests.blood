@@ -47,7 +47,7 @@ test "a shape cannot have endless lines" {
     let mess = "M0 0"
     for i in 0..3000 { mess.push("L${i * 7919 % 10} ${i * 104729 % 11}") }
     assert said("<path d='${mess}' stroke='red'/>") == "drawn"
-    assert said("${times("<path d='M0 0H9V9H0Z' stroke='red' stroke-dasharray='.002'/>", 100)}") != ""
+    assert said("${times("<path d='M0 0H9V9H0Z' stroke='red' stroke-dasharray='.002'/>", 100)}") == "too much work"
 }
 
 test "numbers beyond measure do no harm" {

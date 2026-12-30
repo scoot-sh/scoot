@@ -47,7 +47,7 @@ test "a look's keys make a fade" {
     }
     assert Fade.of_wallpaper(.Some("fade"), .Some("200"), .Some("smooth")) == Fade.new(200, .Smooth)
     assert Fade.of_wallpaper(.Some("fade"), .Some("200"), .Some("new")) == Fade.new(200, .EaseOut)
-    let .Some(f) = Fade.new(90_000, .Linear) else { return }
+    let .Some(f) = Fade.new(90_000, .Linear) else { assert false; return }
     assert f.ms() == MAX_FADE_MS && f.at(30_000_000_000) == 0.5 && f.at(60_000_000_000) == 1.0
 }
 
@@ -55,6 +55,6 @@ test "a look's keys make a fade" {
 priv fn frame(f: Fade) -> f64 { f.at(7) + bounce(0.3, 0.5) }
 
 test "a frame allocates nothing" {
-    let .Some(f) = Fade.new(200, .EaseInOut) else { return }
+    let .Some(f) = Fade.new(200, .EaseInOut) else { assert false; return }
     assert frame(f) > 0.0
 }

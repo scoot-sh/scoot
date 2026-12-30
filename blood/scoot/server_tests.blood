@@ -598,6 +598,20 @@ test "a server with nothing to do sleeps, and looks after a command that ends" {
     } }
 }
 
+test "a command that finds no token left leaves the last one to whose it is" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
+        let h = house()?
+        h.run()
+        let now = h.server.world.idle.now
+        for _ in 1..scoot.tokens.MAX_TOKENS { assert h.server.world.tokens.for_command(now) is .Some(_) }
+        let first = h.server.children.len()
+        for _ in 0..2 { assert h.server.start(["true"]) == "" }
+        let (one, two) = (h.server.children[first].pid, h.server.children[first + 1].pid)
+        assert h.server.world.tokens.of_command(one, now) is .Some(_) && h.server.world.tokens.of_command(two, now) is .None
+        h.close()
+    } }
+}
+
 test "who asks when to draw next hears it, also with nothing new to show" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } {
         let h = house()?

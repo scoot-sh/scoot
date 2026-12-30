@@ -141,13 +141,13 @@ test "the checker is on its way before anyone asks who this is, and gone when th
             let judge = scootlock.checker.Checker.new(["sh", "-c", "echo > '${dir}/here'; printf R >&0; exec sleep 60"])
             let came = false
             let (missing, found) = both(mut judge, { =>
-                for _ in 0..1000 {
+                for _ in 0..6000 {
                     if std.sys.Fs.exists("${dir}/here") ?? false { came = true; break }
                     std.sys.Clock.sleep(std.time.millis(10))
                 }
                 Result.Ok(secret.person.Person { login: "ada", name: "Ada" })
             })
-            assert came && missing == "" && found is .Ok(_) && judge.answers(10_000)
+            assert came && missing == "" && found is .Ok(_) && judge.answers(60_000)
             let (again, none) = both(mut judge, { => Result.Err("no account") })
             assert again == "" && none is .Err(_) && judge.socket == -1
         }?

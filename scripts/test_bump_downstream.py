@@ -8,8 +8,10 @@ own peeled commit, not v0.6.20's. The fixture is a local bare repo, so the
 check works offline.
 """
 
+import atexit
 import importlib.util
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -46,6 +48,7 @@ class World:
 
     def __init__(self, light62=False):
         self.tmp = Path(tempfile.mkdtemp(prefix="bump-downstream-test-"))
+        atexit.register(shutil.rmtree, self.tmp, True)
         self.work = self.tmp / "work"
         self.work.mkdir()
         sh("git", "init", "-q", "-b", "main", cwd=self.work)

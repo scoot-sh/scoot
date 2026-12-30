@@ -117,7 +117,7 @@ test "one that cannot be ended is left behind when closed" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let e = script("true", false)
         let leaving: Vec<scootkit.proc.Child> = []
-        e.child = scootkit.proc.undying(5)?
+        e.child = scootkit.proc.undying(60)?
         let pid = e.child.pid
         e.close(mut leaving)
         assert e.child.pid == 0 && leaving.len() == 1 && leaving[0].pid == pid && leaving[0].over(false) is .None
@@ -162,7 +162,7 @@ test "a reload does not wait for a command that cannot end, and with too many of
             let leaving: Vec<scootkit.proc.Child> = []
             m.scripts[0].close(mut leaving)
             scootkit.proc.see_off(mut leaving)
-            m.scripts[0].child = scootkit.proc.undying(8)?
+            m.scripts[0].child = scootkit.proc.undying(60)?
             m.reopen(none, mut near)
             assert m.leaving.len() == i + 1 && m.scripts.len() == 0
         }

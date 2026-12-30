@@ -2,7 +2,7 @@ namespace scoot.trail
 
 /// A frame of one row, and what `since` says of it.
 test "whatever was drawn, what an older frame lacks is told or it is told to take all" {
-    verify.property(seed: 31, trials: 600) { mut t =>
+    assert prove.flaw(verify.check(seed: 31, trials: 600) { mut t =>
         let (trail, version) = (Trail {}, t.pick(3))
         // When each of sixteen pixels was drawn last.
         let drawn: [u64; 16] = [0; 16]
@@ -24,7 +24,7 @@ test "whatever was drawn, what an older frame lacks is told or it is told to tak
             for x in 0i64..16 { if drawn[x.to_u64()] > old && !d.touches(scoot.world.Rect.sized(x, 0, 1, 1)) { ok = false } }
         }
         ok
-    }
+    }) == ""
 }
 
 @budget(max_heap_allocs: 0)

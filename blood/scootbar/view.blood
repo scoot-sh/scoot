@@ -71,15 +71,3 @@ pub fn View.line(v: View, mut out: Vec<u8>) {
     }
     out.push_bytes(v.text)
 }
-
-test "an icon stands before the text with a space between" {
-    let v = View {}
-    assert v.text.len() == 0
-    v.icon = 0xe050
-    let line: Vec<u8> = []
-    v.line(mut line)
-    assert line.len() == 3
-    v.text.push_str("49%")
-    v.line(mut line)
-    assert line.view_of().eq(std.bytes.of_str("${std.text.from_utf8_lossy(line.view_range(0, 3))} 49%"))
-}

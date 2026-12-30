@@ -14,6 +14,7 @@ priv fn other(r: Row) -> str {
             "\"${if r.usual == "\"${words[0]}\"" { words[1] } else { words[0] }}\""
         }
         .Reals => "[0.25, 0.5]"
+        .Words if r.key is .Autostart => "[\"spawn /none/x\"]"
         .Words | .Command => "[\"spawn\", \"/none\"]"
     }
 }
@@ -83,7 +84,7 @@ test "every key is read, and a reload names it and no other" {
             r.config("[${row.name[..cut]}]\n${row.name[cut + 1..]} = ${scoot.settings.other(row)}\n")?
             let says = r.reload()
             let name = if scoot.settings.whole(row.name[..cut]) { row.name[..cut].clone() } else { row.name.clone() }
-            if row.when is .Start { because, .. } { assert says == "|${name} (takes effect on restart: ${because})" } else if row.when is .Missing { assert says == "|${name} (this scoot cannot do it yet)" } else if row.key is .Autostart { assert says.starts_with("|autostart.commands (spawn ") || says == "|" } else { assert says == "${name}|" }
+            if row.when is .Start { because, .. } { assert says == "|${name} (takes effect on restart: ${because})" } else if row.when is .Missing { assert says == "|${name} (this scoot cannot do it yet)" } else if row.key is .Autostart { assert says.starts_with("|autostart.commands (spawn ") } else { assert says == "${name}|" }
             r.config("")?
             let back = r.reload()
             assert back == (if row.when is .Start || row.key is .Autostart { "|" } else { "${name}|" })

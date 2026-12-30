@@ -101,7 +101,20 @@ test "a tablet pulled out under the pen takes all along" {
     assert e.go() == "" && heard(e, .ZwpTabletToolV2).is_empty() && e.w.pens.is_empty()
 }
 
-test "a window that closes under a pen, and a client that leaves" {
+test "a client that leaves under a pen takes the pen off its window, not away" {
+    let (e, _) = drawing()
+    hover(mut e, PEN, 30.0, 30.0)
+    e.w.pen(2, PEN, 30.0, 30.0, .Tip { down: true })
+    assert e.go() == "" && e.w.pens[0].on.is_some()
+    e.w.part(0)
+    assert !e.w.pens[0].on.is_some()
+    e.w.pen(3, PEN, 31.0, 30.0, .Tip { down: false })
+    e.w.pen(4, PEN, 31.0, 30.0, .Away)
+    e.w.remove_tablet(9)
+    assert e.w.pens.is_empty()
+}
+
+test "a window that closes under a pen" {
     let (e, _) = drawing()
     hover(mut e, PEN, 30.0, 30.0)
     e.w.pen(2, PEN, 30.0, 30.0, .Tip { down: true })
@@ -113,9 +126,6 @@ test "a window that closes under a pen, and a client that leaves" {
     e.w.pen(3, PEN, 31.0, 30.0, .Moved { axes: scoot.pen.Axes {} })
     e.w.pen(3, PEN, 31.0, 30.0, .Tip { down: false })
     assert e.go() == "" && heard(e, .ZwpTabletToolV2).is_empty()
-    e.w.part(0)
-    e.w.pen(4, PEN, 31.0, 30.0, .Away)
-    e.w.remove_tablet(9)
 }
 
 test "a pen that is on a window says how the pointer looks, with the right serial" {

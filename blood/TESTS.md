@@ -4,7 +4,7 @@
     scripts/blood-test -k clock                         # those with a name like it
     scripts/blood-fresh scripts/blood-test --timeout 60 # what you report, merge or ship
 
-`scripts/blood-test` runs every test of `blood/` in seven groups side by side. It
+`scripts/blood-test` runs every test of `blood/` in nine groups side by side. It
 prints a line for each and ends with 1 when a test fails, code does not compile,
 or no test ran.
 
@@ -506,7 +506,7 @@ fails as well, the compiler is not to blame.
 - **Begin a clock before what it measures.** "At least 60 ms" fails when the machine stops between the start of the
   wait and the first look at the clock.
 
-## Why seven groups
+## Why nine groups
 
 - One `blood test` works through its packages one after the other.
 - Blood does not find again what it knew of a run when that is more than about
@@ -515,11 +515,16 @@ fails as well, the compiler is not to blame.
 - It also checks again when a package whose verdicts were all kept runs with one
   that has others. Those are the group `kept`. If one of them gets a test that
   runs each time, move it to the list of none: the script puts it into `rest`.
+- What takes longest from nothing is to compile, and the last group to end decides. So the lock and the login screen
+  (`login`) and the launcher and the notifications (`panels`) are not in `ui`, which they made the longest by far: apart,
+  the second half takes 106 s and not 151 (4 cores, 2026-12-30). To take `apps` apart as well gained 6 s of 131, so it is one.
+- Each has two jobs at least (`BLOOD_JOBS`). The small groups end first, and with one each the last would leave cores idle.
 
 When only a part of a group has to run, each package of it runs alone, in a folder of its own: in the group's, Blood checks
 all that the part uses anew at each edit. An edit of `scootlaunch` took 9 to 10 s that way and 3 s alone.
 
-CI runs the groups in two halves (`--half`): the two of `scoot`, `kept` and `apps`; and `bar`, `ui` and `rest`.
+CI runs the groups in two halves (`--half`): the two of `scoot`, `kept` and `apps`; and `bar`, `ui`, `login`, `panels` and `rest`.
+The second's job also runs `blood check` and the client for macOS, the first's the names and planted bugs.
 `scripts/blood-test --list` names the packages of each.
 
 A new package needs no change: it is in `rest`. To see where the time of a
@@ -536,6 +541,7 @@ what `--timeout` says, and `bench/plants` gives as much. `blood test` by itself 
 | `scoot/alone`, `locker`, `logind` | a locker that ends; the time itself is set | 60 s |
 | `scoot/paper`, `server` | a stand-in's file; a still screen of 40 ms | 60 s |
 | `scoot/trial` | a program that never answers, 100 ms at least | 60 s |
+| `scoot/closer`, `lasting_files`, `held`, `disks` | a file whose close or first read never ends | 20 or 60 s |
 | `scoot/record` | a full pipe, 30 ms | none above |
 | `scoot/cards`, `fences`, `importer` | the graphics card; that nothing blocks | 60 s, 30 s, 30 s |
 | `scoot/rules` | that a bad pattern ends | 30 s |

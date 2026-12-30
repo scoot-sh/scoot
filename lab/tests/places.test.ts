@@ -346,6 +346,7 @@ describe("skyline landmarks", () => {
   }
   it("rest every part on the parts below it: nothing floats over a slanted roof or a dome (review B1)", () => {
     let seated = 0
+    const bad: string[] = []
     for (const name of ARCHETYPES)
       for (let seed = 0; seed < 60; seed++)
         for (const s of [2 / 3, 1, 4 / 3, 2])
@@ -362,12 +363,13 @@ describe("skyline landmarks", () => {
               // Just under the part's bottom edge: its two ends (the deck,
               // a cantilever, only its middle) must be inside a part below.
               const probes = part.name === "deck" ? [(Math.min(...xs) + Math.max(...xs)) / 2] : [Math.min(...xs) + 0.5, Math.max(...xs) - 0.5]
-              for (const x of probes) expect(below.some((b) => inside(b.poly, x, bottom + 0.5)), `${label}: ${part.name} at x ${x}`).toBe(true)
+              for (const x of probes) if (!below.some((b) => inside(b.poly, x, bottom + 0.5))) bad.push(`${label}: ${part.name} at x ${x}`)
               if (part.name === "lantern" || part.name === "needle") seated++
             }
             // The beacon sits on the highest point.
             expect(lm.tip[1], label).toBe(Math.min(...lm.parts.flatMap((p) => p.poly.map(([, y]) => y))))
           }
+    expect(bad).toEqual([])
     expect(seated).toBeGreaterThan(100)
   })
   it("seats the harbor tower's lantern or needle on the high corner of a slanted roof", () => {

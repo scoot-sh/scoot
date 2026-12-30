@@ -18,7 +18,7 @@ test "a config on a silent disk changes nothing, and is taken when the disk answ
             for _ in 0..2 { r.house.run() }
             assert r.house.server.options.layout.gap == 5
             std.sys.Fs.write("${dir}/played.back", b"")?
-            let until = std.sys.Clock.now() + 20_000_000_000
+            let until = std.sys.Clock.now() + 60_000_000_000
             while r.house.server.options.layout.gap == 5 && std.sys.Clock.now() < until {
                 std.sys.Clock.sleep(std.time.millis(5))
                 r.house.run()

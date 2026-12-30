@@ -31,10 +31,10 @@ test "one that hangs is asked nothing more, and is neither waited for nor follow
         let t = Teller { asks: ["sh", "-c", "echo >> \"$$1\"; exec sleep 100", "sh"] }
         let from = std.sys.Clock.now()
         for _ in 0..3 { t.ask("${dir}/n", ""); assert t.hear() is .None }
-        assert t.wait(300) is .None
-        while (std.sys.Fs.read("${dir}/n") ?? Vec<u8>.new()).is_empty() && std.sys.Clock.now() - from < 20_000_000_000 { std.sys.Clock.sleep(std.time.millis(5)) }
+        assert t.wait(50) is .None
+        while (std.sys.Fs.read("${dir}/n") ?? Vec<u8>.new()).is_empty() && std.sys.Clock.now() - from < 60_000_000_000 { std.sys.Clock.sleep(std.time.millis(5)) }
         assert std.sys.Fs.read("${dir}/n")? == b"\n"
-        assert (std.sys.Clock.now() - from) / 1_000_000 < 40_000
+        assert (std.sys.Clock.now() - from) / 1_000_000 < 80_000
         t.close()
         assert t.fd() == -1 && t.hear() is .None
     }? }
@@ -47,7 +47,8 @@ test "what cannot be read says why, and keeps nobody" {
             let told = read(look("${dir}/f", ""))
             assert told.stamp != "" && told.why == why && told.bytes.len() == if why == "" { n } else { 0 }
         }
-        for path in ["/etc", "/dev/zero", "/proc/self/fd/0"] { assert read(look(path, "")).why != "" || path == "/proc/self/fd/0" }
+        assert std.sys.run_argvs([["mkfifo", "${dir}/pipe"]], 1)?[0].status is .Code { code: 0 }
+        for path in ["/etc", "/dev/zero", "${dir}/pipe"] { assert read(look(path, "")).why != "" }
         let gone = read(look("${dir}/none", ""))
         assert gone.stamp == "" && gone.why.contains("No such file")
         assert read(b"") == read(b"half") && read(b"half").stamp == "" && read(b"half").why != ""
@@ -55,7 +56,7 @@ test "what cannot be read says why, and keeps nobody" {
         for asks in ["/nowhere/at/all", "cat"] {
             let t = Teller { asks: [asks.clone()] }
             t.ask("/dev/zero", "")
-            assert t.wait(20_000) is .Some(_) && t.fd() == -1
+            assert t.wait(60_000) is .Some(_) && t.fd() == -1
         }
     }? }
 }

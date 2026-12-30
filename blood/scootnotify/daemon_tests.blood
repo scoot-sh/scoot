@@ -209,8 +209,9 @@ test "a look that cannot be looked for is no look, and that is said" {
             provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
                 dawn()
                 let r = opened(Config {})?
-                r.h.looks = "${dir}/shut"
-                std.sys.Fs.create_dir_mode(r.h.looks, 0)?
+                // Not even root looks into a file.
+                r.h.looks = "${dir}/file"
+                std.sys.Fs.write(r.h.looks, b"")?
                 let said = r.ask("\"reload\",\"scope\":\"look\"")?
                 if !said.contains("no look layer is configured") { std.r#test.fail_msg(said) }
                 r.close()
@@ -710,7 +711,7 @@ test "another zone counts from the next turn on, and is asked for once in ten se
                     assert r.ask("\"dnd\"")?.contains("\"until\":${(before - 1800) * 1000}") && Zone.fd() >= 0
                     std.sys.Fs.write("${dir}/far/zone.go", b"")?
                     let fds = std.os.poll_batch(Zone.fd(), 1)
-                    let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 20_000)?
+                    let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 60_000)?
                     // It wakes the loop, which else would sleep on.
                     let (turn, woke): (scootkit.turn.Turn<Who>, bool) = (scootkit.turn.Turn.new(), false)
                     r.h.expect(mut turn)
@@ -719,7 +720,7 @@ test "another zone counts from the next turn on, and is asked for once in ten se
                     while turn.next() is .Some((who, _)) { woke = woke || who == .Zone }
                     assert woke
                     while Zone.fd() >= 0 {
-                        let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 20_000)?
+                        let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 60_000)?
                         r.pass(16)?
                     }
                     assert r.h.s.quiet.wake == .Some(before - 3600)

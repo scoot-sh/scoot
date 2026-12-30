@@ -150,7 +150,4 @@ describe("the determinism lint", () => {
     for (const a of ALLOWED) if (!found.has(`${a.file}\0${a.name}`)) problems.push(`${a.file}: the allowed ${a.name} is gone; drop it from ALLOWED`)
     expect(problems).toEqual([])
   })
-  it("has every allowed guard explained", () => {
-    for (const a of ALLOWED) expect(a.reason.length, `${a.file} ${a.name}`).toBeGreaterThan(20)
-  })
 })

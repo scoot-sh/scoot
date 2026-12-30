@@ -15,7 +15,7 @@ priv fn all_of(out: i32) -> str needs { std.os.Libc } {
 
 test "a process works on the file it is given and says what it found" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        let file = std.os.into_raw(scootkit.sys.memfd(5) catch { _ => return })
+        let file = std.os.into_raw(scootkit.sys.memfd(5)?)
         let _ = scootkit.sys.pwrite(file, b"hello", 0) ?? 0
         let c = work(["cat"], file) catch { _ => { std.r#test.fail_msg("no process"); return } }
         assert all_of(c.out) == "hello" && c.over(true) == .Some(0)
@@ -26,7 +26,7 @@ test "a process works on the file it is given and says what it found" {
 
 test "a process that is spoken to has the files it was started with" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        let file = std.os.into_raw(scootkit.sys.memfd(3) catch { _ => return })
+        let file = std.os.into_raw(scootkit.sys.memfd(3)?)
         let _ = scootkit.sys.pwrite(file, b"abc", 0) ?? 0
         let c = converse(["sh", "-c", "cat /proc/self/fd/900 >&0"], [file]) catch { _ => { std.r#test.fail_msg("no process"); return } }
         assert all_of(c.out) == "abc" && c.over(true) == .Some(0)
@@ -36,8 +36,8 @@ test "a process that is spoken to has the files it was started with" {
 
 test "a part of shared memory is written where it lies, within its own bounds" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        let file = std.os.into_raw(scootkit.sys.memfd(8) catch { _ => return })
-        let all = scootkit.sys.Shared.map(file, 8) catch { _ => return }
+        let file = std.os.into_raw(scootkit.sys.memfd(8)?)
+        let all = scootkit.sys.Shared.map(file, 8)?
         let half = all.part(4, 4)
         half.put(1, b"xy")
         let now: [u8; 8] = [0; 8]
@@ -100,7 +100,7 @@ test "what cannot be ended is not waited for, and with so many of them no other 
         let all: Vec<Child> = []
         for i in 0..MOST_LEAVING {
             assert !crowded(mut leaving) && leaving.len() == i
-            let c = undying(3)?
+            let c = undying(60)?
             all.push(c.clone())
             c.dismiss(mut leaving)
         }
@@ -303,16 +303,19 @@ test "when every place is taken, it is said by what" {
             by.push("${if i > 0 { "," } else { "" }} `sleep` pid ${l.running[i].child.pid} for 1m ${if i < 3 { "" } else { "0" }}${12 - i}s")
         }
         let said = l.launch(["/bin/last"], [], 72_000_000_000)
+        assert l.launch(["/bin/some-thing-with-a-rather-long-name"], [], 72_000_000_000).starts_with("not running `some-thing-with-a-rather…`: 8 launched commands are still running")
         for r in l.running { r.child.end() }
         assert said == "not running `last`: 8 launched commands are still running (stop one by hand to free a slot):${by}"
         // Once they are gone there is room.
         let runs = false
-        for _ in 0..5000 {
+        for _ in 0..60_000 {
             runs = l.launch(["sleep", "20"], [], 0) == ""
             if runs { break }
             std.sys.Clock.sleep(std.time.Duration { ns: 1_000_000 })
         }
         assert runs && l.len() <= MAX_RUNNING && l.launch([], [], 0) == "an empty command"
+        let empty = Launcher.new()
+        assert empty.launch(["/no/such/program"], [], 0) == "cannot run `/no/such/program`: No such file or directory"
         for r in mut l.running { r.child.kill() }
     }
 }

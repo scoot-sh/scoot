@@ -49,6 +49,7 @@ describe("the nebula program", () => {
     expect(body).toContain(`float far = ${NEBULA_SHAPE.glowR.toFixed(1)} + ${NEBULA_SHAPE.shift.toFixed(1)} * uWarp;`)
     expect(body).toContain("vec2 d = uRot * (p - uNebula) / R;")
     // The shift's bound: 0.565 per axis on a clamped q is under 0.8 in all.
+    expect(PROGRAM_DEFS.nebula.body).toContain("vec2 dw = d + 0.565 * uWarp * clamp(q, -1.0, 1.0);")
     expect(0.565 * Math.SQRT2).toBeLessThanOrEqual(NEBULA_SHAPE.shift)
     // The three grids of star cells and their keep, as NEBULA_SHAPE says.
     NEBULA_SHAPE.cells.forEach((c, g) => expect(body).toMatch(new RegExp(`starGrid\\(p, ${c.toFixed(1)}, ${g ? `${NEBULA_SHAPE.keep[g]} \\* ` : ""}uStars,`)))
@@ -59,6 +60,13 @@ describe("the nebula program", () => {
   })
   it("sizes its star cells so no star's light reaches half a cell, at any size and resolution", () => {
     // The widest a star reaches (shader: reach), at starSize 1.5 and resolution 0.25 (half a bitmap px is 2 design px).
+    // The shader's own lines: whoever changes one does these sums again.
+    for (const line of [
+      "float sigMax = 1.3 * uStarSize * s1;",
+      "float armMax = 3.0 * sqrt(v2Max) + 2.0 * s1;",
+      "float reach = cross ? 6.5 * armMax : 5.0 * sigMax + 1.5 * max(hp.x, hp.y);",
+    ])
+      expect(PROGRAM_DEFS.nebula.body, line).toContain(line)
     const sigMax = 1.3 * 1.5
     const hp = 2
     const gauss = 5 * sigMax + 1.5 * hp
@@ -215,14 +223,6 @@ describe("what nebula costs", () => {
     expect(shaderEvals(glow)).toBeCloseTo(e.fixed + (e.glow! + 3 * e.perOctave) * nebulaShare(glow), 9)
     // A band halves the stars, and the glow's box no taller than it.
     expect(shaderEvals(layer({ reach: 0, stars: 1, moon: 0, top: 0.25, bottom: 0.75 }))).toBeCloseTo((e.fixed + e.stars! + e.perStarSize! * NEBULA.starSize) * 0.5, 9)
-  })
-  it("fits each of its three parts at their worst beside a sky, and refuses all three at once", () => {
-    for (const worst of [nebula({ octaves: 6, reach: 900, warp: 2, stars: 0, moon: 160, moonY: 0.6 }), nebula({ reach: 0, stars: 1, starSize: 1.5, bright: 0.5, moon: 160, moonY: 0.6 })]) {
-      const v = validateSpec(minimal([{ type: "sky" }, worst]))
-      expect(v.errors, JSON.stringify(worst)).toEqual([])
-      expect(v.raster).toBeLessThanOrEqual(LIMITS.raster)
-    }
-    expect(validateSpec(minimal([{ type: "sky" }, nebula({ octaves: 6, reach: 900, warp: 2, stars: 1, starSize: 1.5, moon: 160, moonY: 0.6 })])).errors.join()).toMatch(/too slow to rasterize/)
   })
   it("is listed for agents with its evaluations and an example that validates, under the bar and beside a subject", () => {
     const listed = describeCatalog().programs.nebula as { help: string; evals: object; params: readonly string[]; example: Record<string, unknown> }

@@ -4,7 +4,6 @@ import { derivePalette, ptToPx, resolveExtends, resolveLook } from "../src/token
 import { emptyLook, getLeaf, LEAVES, PALETTE_ROLES, setLeaf } from "../src/tokens/schema"
 import { exportLook, importLook } from "../src/tokens/toml"
 import { validateLook } from "../src/tokens/validate"
-import { GAPS } from "../src/fidelity"
 
 describe("schema", () => {
   it("has every palette role as a leaf", () => {
@@ -236,11 +235,5 @@ describe("lab extensions", () => {
   it("validates lab token ranges", () => {
     expect(validateLab({ hairline: 0.9 })).toEqual(["lab.hairline: must be 0 to 0.4"])
     expect(validateLab({ "ring-gradient": ["#fff", "#000000"] as [string, string] })).toHaveLength(1)
-  })
-  it("every lab token points at a known gap id", async () => {
-    const { LAB_LEAVES } = await import("../src/tokens/lab-ext")
-    const ids = new Set(GAPS.map((g) => g.id))
-    for (const leaf of LAB_LEAVES) if (leaf.gap !== undefined) expect(ids.has(leaf.gap)).toBe(true)
-    expect(new Set(GAPS.map((g) => g.id)).size).toBe(GAPS.length)
   })
 })

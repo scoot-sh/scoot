@@ -28,6 +28,34 @@ test "a stranger's look must say its license and may not fetch without a pin" {
     assert bad.len() == 0
 }
 
+test "a wallpaper from the web needs its checksum, and only that one" {
+    let base = """
+schema = 1
+name = "plain"
+title = "Plain"
+description = "d"
+polarity = "dark"
+[palette]
+background = "#101014"
+foreground = "#f0f0f0"
+dim = "#8a8a94"
+accent = "#ff8844"
+urgent = "#ff5555"
+surface = "#202028"
+[wallpaper]
+"""
+    let pin = "sha256 = \"${"0123456789abcdef".repeat(4)}\""
+    assert first_fault("${base}\nimage = \"https://a.b/w.png\"\n${pin}") == "" && first_fault("${base}\nimage = \"w.png\"") == ""
+    for (lines, says) in [
+        ("image = \"https://a.b/w.png\"", "requires a sha256 pin"), ("image = \"https://a.b/w.png\"\nsha256 = \"0123\"", "requires a sha256 pin"),
+        ("image = \"http://a.b/w.png\"\n${pin}", "must use https://"), ("image = \"w.png\"\n${pin}", "only accompany"),
+        ("image = \"w.png\"\ncolor = \"#000000\"", "mutually exclusive"), ("", "is required"),
+    ] {
+        let fault = first_fault("${base}\n${lines}\n")
+        if !fault.contains(says) { assert "${lines}: ${fault}" == says }
+    }
+}
+
 /// The text with some of its bytes changed, dropped or doubled.
 priv fn bent(mut t: std.Tape, text: str) -> Vec<u8> {
     let d = std.bytes.of_str(text)

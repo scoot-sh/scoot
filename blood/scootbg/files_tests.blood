@@ -22,7 +22,7 @@ test "a file is written whole, in a directory of its user's own" {
         let _ = try write_whole(file, b"two")
         let names = std.os.list_dir("${place}/a") catch { _ => [] }
         assert read_it(file) == "two" && names.len() == 1
-        let st = std.os.stat_bytes(std.bytes.of_str(file)) catch { _ => return }
+        let st = std.os.stat_bytes(std.bytes.of_str(file))?
         assert std.sys.stat_mode(st) & 0x1ff == 0o600 && mode_of("${place}/a") == 0o700
         assert (try write_whole("/proc/none/x", b"")) is .Err(_)
         // What cannot be put in its place is not left lying about.
@@ -47,7 +47,7 @@ test "the index names the copies that are there, and only those" {
         assert mode_of(place) == 0o700 && mode_of("${place}/output-0.png") == 0o600 && mode_of("${place}/index") == 0o600
         assert read_it("${place}/output-0.png") == "aa" && read_it("${place}/output-2.png") == "(none)" && read_it("${place}/output-3.png") == "(none)"
         assert f.has(1, "A", red) && !f.has(1, "A", Origin { content: .Picture { made: 3 } }) && !f.has(1, "C", red)
-        let file = std.os.into_raw(scootkit.sys.memfd(20000) catch { _ => return })
+        let file = std.os.into_raw(scootkit.sys.memfd(20000)?)
         let _ = try scootkit.sys.pwrite(file, b"XYZ", 17000)
         f.put(1, "A", red, b"head", file, 0, 17003, mut words)
         assert read_it("${place}/output-0.png").len() == 17007 && read_it("${place}/output-0.png").ends_with("XYZ")
@@ -84,9 +84,20 @@ test "a folder's files are its slides by name, and only a name that is not UTF-8
         std.sys.Fs.create_dir("${dir}")?
         for name in ["b", "a", "c"] { std.sys.Fs.write("${dir}/${name}", b"x")? }
         std.sys.Fs.create_dir("${dir}/d")?
-        let words: Vec<str> = []
-        let got = slides_in(dir, mut words)?
-        assert got == ["${dir}/a", "${dir}/b", "${dir}/c"] && words.is_empty()
+        let (all, words): (Vec<str>, Vec<str>) = (["${dir}/a", "${dir}/b", "${dir}/c"], [])
+        assert slides_in(dir, mut words)? == all && words.is_empty()
+        for (byte, said) in [("376", "1 file name"), ("377", "2 file names")] {
+            assert std.sys.run_argvs([["sh", "-c", "touch \"$1/$(printf '\\${byte}')\"", "sh", dir.clone()]], 1)?[0].status is .Code { code: 0 }
+            words.clear()
+            assert slides_in(dir, mut words)? == all
+            assert words == ["rotation: ${said} in ${scootkit.words.debug(dir)} is not UTF-8, which the control protocol cannot carry; left out"]
+        }
+        // A link whose picture is gone is said, by its name, and no slideshow starts without it.
+        std.sys.Fs.symlink("${dir}/gone", "${dir}/loose")?
+        let said = scootkit.words.debug(dir)
+        assert (try slides_in(dir, mut words)) is .Err(e) && e.why == "${said} cannot be fully listed: cannot read the entry ${scootkit.words.debug("${dir}/loose")} (${trouble(std.os.ENOENT)}); nothing was changed"
+        let none = "${dir}/d"
+        assert (try slides_in(none, mut words)) is .Err(e) && e.why == "${scootkit.words.debug(none)} holds no files; nothing was changed"
     }
 }
 

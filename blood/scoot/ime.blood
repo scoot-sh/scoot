@@ -318,7 +318,8 @@ fn World.stack_composer(mut w: World) {
     let caret = w.ime.caret.moved(over.x + over.dx, over.y + over.dy)
     let (all, e) = (w.lies(w.output_at(over.output) ?? 0), w.size(p.client, p.surface))
     let x = std.num.max(std.num.min(caret.x0, all.x1 - e.w), all.x0)
-    let y = if caret.y1 + e.h > all.y1 && caret.y0 - e.h >= all.y0 { caret.y0 - e.h } else { caret.y1 }
+    let beside = if caret.y1 + e.h > all.y1 && caret.y0 - e.h >= all.y0 { caret.y0 - e.h } else { caret.y1 }
+    let y = std.num.max(std.num.min(beside, all.y1 - e.h), all.y0)
     w.stack.push(Root { spot: p, kind: .Popup, dx: x - over.x, dy: y - over.y, ..over })
     let near = caret.moved(0 - x, 0 - y)
     if near == w.ime.near { return }

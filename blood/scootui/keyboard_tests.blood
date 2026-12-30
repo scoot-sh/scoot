@@ -115,7 +115,7 @@ test "a dead key waits for its letter" {
     provide { Xkb, Names, scootkit.sys.Sys } {
         let k = with("us", "intl")
         defer k.close()
-        let .Some(context) = k.context else { return }
+        let .Some(context) = k.context else { std.r#test.fail_msg("no context"); return }
         use_table(mut k, Xkb.compose_text(context, DEAD, b"C\0", 1, 0))
         assert k.press(40, false) == 0xfe51 && k.typed().len() == 0
         let _ = k.press(18, false)

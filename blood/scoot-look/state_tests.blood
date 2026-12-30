@@ -115,8 +115,13 @@ test "only a plain name is written, and a pipe is not waited for" {
         defer std.test.TempDir.close_quiet(move temp)
         let dir = temp.path()
         assert read_record(dir) is .Missing && mend_link(dir)? is .Left
-        std.sys.Fs.symlink("/etc/hostname", std.path.join(dir, RECORD))?
+        // A whole record elsewhere is not followed to.
+        write_whole(dir, "good", std.bytes.of_str(chosen("linen", 1).json()))?
+        std.sys.Fs.symlink(std.path.join(dir, "good"), std.path.join(dir, RECORD))?
         assert read_record(dir) is .Broken
+        std.sys.Fs.remove(std.path.join(dir, RECORD))?
+        assert std.sys.run_argvs([["mkfifo", std.path.join(dir, RECORD)]], 1)?[0].status is .Code { code: 0 }
+        assert read_record(dir) is .Broken { why } && why.contains("not a regular file")
         std.sys.Fs.remove(std.path.join(dir, RECORD))?
         write_whole(dir, RECORD, b"{}")?
         assert std.sys.Fs.stat(std.path.join(dir, RECORD))?.mode & 0o777 == 0o600

@@ -274,7 +274,21 @@ test "an X server has room for the pictures of all X programs" {
     assert hoard(mut e, 5000) == MAX_X_BUFFERS - 602 && !e.w.clients[0].failed
 }
 
-test "neither an icon nor a capture takes one" {
+test "a capture into one fails, however large it is, and its client stays" {
+    let o = tried(Try {}, true)
+    assert o.made && o.error == (0, 0)
+    let e = o.e
+    let camera = e.camera(0)
+    // The output is no larger than the buffer now.
+    e.w.outputs[0].width = 100
+    e.w.outputs[0].height = 100
+    let f = e.shoots(camera, o.buffer)
+    e.g.say(mut e.w)
+    expose(mut e.w, 1, CARD_SIZE)
+    assert e.g.hear(mut e.w) == "" && !e.w.clients[0].failed && e.g.heard.contains((f, 4, MISFIT))
+}
+
+test "an icon does not take one" {
     let o = tried(Try {}, true)
     let i = o.e.g.fresh()
     scoot.ask.xdg_toplevel_icon_manager_v1_create_icon(mut o.e.g.out, ICONS, i)

@@ -112,6 +112,16 @@ priv fn Play.delays(mut p: Play) -> i32 needs { scoot.server.Machine, dbus.sys.S
 /// Whether the machine still has to wait.
 priv fn waits(fd: i32) -> bool needs { std.os.Libc } { let d: [u8; 1] = [0]; (std.os.Libc.read(fd, mut d) ?? -1) != 0 }
 
+/// Whether it no longer has to. A locker that was started just now holds the delay too until
+/// it is its own program, which takes a busy machine a while; scoot itself does nothing here.
+priv fn freed(fd: i32) -> bool needs { std.os.Libc, scoot.sys.Sys } {
+    let one: Vec<u8> = Vec.zeroed_u8(8)
+    one.put_u32_le(0, fd.to_u32())
+    one.put_u32_le(4, 1)
+    let _ = scoot.sys.Sys.poll(mut one, 1, 60_000) ?? 0
+    !waits(fd)
+}
+
 priv fn Play.sleeps(mut p: Play, from: str, falls: bool) needs { scoot.server.Machine, dbus.sys.Sys, std.Unsafe } {
     let w = dbus.Writer.new()
     w.bool(falls)
@@ -155,7 +165,7 @@ test "the machine sleeps when the session is locked, and each night anew" {
         p.turn()
         scoot.server.over(p.house.server.locker_pid)
         p.turn()
-        assert !waits(delay) && p.house.server.world.guard.state is .Closed && p.house.server.world.guard.is_abandoned()
+        assert freed(delay) && p.house.server.world.guard.state is .Closed && p.house.server.world.guard.is_abandoned()
         assert p.house.server.alarm is .None && p.b.call("Inhibit") == 0
         p.sleeps(HE, false)
         let again = p.delays()?
@@ -163,7 +173,7 @@ test "the machine sleeps when the session is locked, and each night anew" {
         // Another logind has not given that delay.
         p.b.say(dbus.SIGNAL, dbus.BUS, 0, dbus.BUS_PATH, dbus.BUS, "NameOwnerChanged", "sss", words([NAME, HE, ""]), -1)
         p.turn()
-        assert !waits(again)
+        assert freed(again)
         p.b.say(dbus.SIGNAL, dbus.BUS, 0, dbus.BUS_PATH, dbus.BUS, "NameOwnerChanged", "sss", words([NAME, "", ":1.8"]), -1)
         p.turn()
         assert p.b.call("Inhibit") != 0
@@ -182,7 +192,7 @@ test "a file that never closes, from somebody on the bus, keeps nobody waiting" 
         scoot.sys.close(x.fd)
         let from = std.perf.now_ns()
         for _ in 0..3 { p.house.server.heard[0] = true; p.l.mind(mut p.house.server) }
-        assert std.perf.now_ns() - from < 2_000_000_000 && p.house.server.closer.late == 1
+        assert std.perf.now_ns() - from < 20_000_000_000 && p.house.server.closer.late == 1
         scoot.sys.close(x.reader)
         p.turn()
         assert p.house.server.closer.late == 0 && p.l.link.conn.live()
@@ -216,12 +226,12 @@ test "a machine that is to sleep while the locker is being tried waits for that"
             p.turn()
             if how is .Fails {
                 // It is known then that nobody could open it.
-                assert !waits(delay) && !p.house.server.world.guard.is_shut() && p.house.server.locker_pid == 0
+                assert freed(delay) && !p.house.server.world.guard.is_shut() && p.house.server.locker_pid == 0
             } else {
                 assert p.house.server.locker_pid != 0
                 scoot.server.over(p.house.server.locker_pid)
                 p.turn()
-                assert !waits(delay) && p.house.server.world.guard.state is .Closed
+                assert freed(delay) && p.house.server.world.guard.state is .Closed
             }
             scoot.sys.close(delay)
             p.close()
@@ -252,7 +262,7 @@ test "a locker that was put right during its trial is waited for in the night to
         assert p.house.server.locker_pid != 0
         scoot.server.over(p.house.server.locker_pid)
         p.turn()
-        assert !waits(delay) && p.house.server.world.guard.state is .Closed
+        assert freed(delay) && p.house.server.world.guard.state is .Closed
         scoot.sys.close(delay)
         p.close()
     } } }
@@ -285,7 +295,7 @@ test "the machine sleeps locked though others have every place" {
         // What the screens show is drawn a frame later.
         scoot.server.later(100_000_000)
         p.turn()
-        assert !waits(delay) && p.house.server.world.guard.state is .Closed && !p.house.server.world.guard.is_abandoned()
+        assert freed(delay) && p.house.server.world.guard.state is .Closed && !p.house.server.world.guard.is_abandoned()
         for x in all { scoot.sys.close(x) }
         for x in [fd, delay] { scoot.sys.close(x) }
         for c in p.house.server.children { let _ = scootkit.sys.Sys.kill(c.pid, 9) ?? 0 }

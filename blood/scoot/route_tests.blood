@@ -1,6 +1,11 @@
 /// Every order of refusals, by hand and by all there are.
 namespace scoot.route
 
+test "a refusal of the picture is told from one of the moment" {
+    for code in [std.os.EINVAL, std.os.ENOSPC, std.os.ERANGE, std.os.ENOMEM, std.os.ENOENT, 95] { assert is_about_the_picture(code) }
+    for code in [std.os.EACCES, std.os.EINTR, std.os.EAGAIN, 16, 19] { assert !is_about_the_picture(code) }
+}
+
 priv fn shape(n: i64) -> Shape { Shape { code: 1, modifier: 0, w: n, h: 100, across: n, down: 100 } }
 
 @derive(Copy, Eq, Hash, Show)

@@ -200,7 +200,7 @@ describe("the user picker's login line, cut", () => {
     ] as const) {
       const start = performance.now()
       const rows = listed(logins)
-      expect(performance.now() - start, label).toBeLessThan(30_000)
+      expect(performance.now() - start, label).toBeLessThan(5_000)
       expectNeverDrawnAlike(rows, USER_NAME_MAX, (l) => emWidth(l), label)
     }
   }, 60_000)

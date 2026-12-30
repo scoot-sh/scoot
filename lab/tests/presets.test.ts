@@ -11,8 +11,8 @@ import { validateLook } from "../src/tokens/validate"
 describe("shipped looks as presets", () => {
   it("loads the two shipped looks, afterglow (the default) first, and no lab proposals", () => {
     const shipped = PRESETS.filter((p) => p.origin === "shipped").map((p) => p.name)
-    expect(shipped).toEqual(FLAGSHIPS)
-    expect(shipped[0]).toBe("afterglow")
+    expect(shipped).toEqual(["afterglow", "linen"])
+    expect(FLAGSHIPS).toEqual(shipped)
     expect(PRESETS.filter((p) => p.origin === "lab")).toEqual([])
   })
 
@@ -55,11 +55,6 @@ describe("shipped looks as presets", () => {
 
 describe("the shipped looks' scenes and desktops", () => {
   const lab = PRESETS.filter((p) => p.origin === "shipped")
-
-  it("lists the flagships, afterglow then linen, and nothing else", () => {
-    expect(lab.map((p) => p.name)).toEqual(FLAGSHIPS)
-    expect([...FLAGSHIPS].sort()).toEqual(["afterglow", "linen"])
-  })
 
   it.each(lab.map((p) => [p.name, p] as const))("%s: lab tokens validate and every gap they name is known", (_, p) => {
     expect(validateLab(p.look.lab ?? {})).toEqual([])

@@ -119,7 +119,7 @@ test "which hour it is goes by the zone of now, not of when the daemon began" {
             let was = b.chosen()
             assert b.chosen() == was && b.home[0].by.fd() >= 0
             std.sys.Fs.write("${dir}/far/zone.go", b"")?
-            assert b.home[0].wait(20_000) && b.home[0].at(0).offset_secs == 43_200 && b.chosen() != was
+            assert b.home[0].wait(60_000) && b.home[0].at(0).offset_secs == 43_200 && b.chosen() != was
             for z in mut b.home { z.close() }
         }
     }? }
@@ -175,7 +175,7 @@ test "a section with hours shows no picture before the zone is heard, and what i
                 assert b.late_by <= std.sys.Clock.now() + FAR_MS * 1_000_000
                 if told {
                     std.sys.Fs.write("${dir}/far/zone.go", b"")?
-                    assert b.home[0].wait(20_000)
+                    assert b.home[0].wait(60_000)
                     let first = b.late.remove(1)?
                     b.zone_came()
                     assert b.choices.wishes.len() == 1 && b.choices.wishes[0].show.clone() is .Some(.Picture { picture }) && picture.path == right

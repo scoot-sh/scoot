@@ -255,6 +255,45 @@ test "a gallery looks as it always did, and puts on what it is asked for" {
     }
 }
 
+test "who leaves the gallery has the old look back, and who keeps one has it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        std.r#test.with_temp_dir("s") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                stage(dir)?
+                let layer = scoot_look.Reader.Launcher.path(scoot_look.state_folder(.None) ?? dir)
+                let (escape, enter) = (1u32, 28u32)
+                // "night" cannot be put on, neither to try it nor to keep it.
+                for (focus, key, end, code, worn) in [("afterglow", escape, End.Cancel, 1u8, "linen"), ("afterglow", enter, .Keep, 0, "afterglow"), ("night", enter, .Keep, 1, "linen")] {
+                    std.sys.Fs.write(layer, std.sys.Fs.read("${dir}/made/linen")?)?
+                    let ends = scootkit.sys.pair()?
+                    let r = rig(dir, true, scootui.pretend.Compositor.new(ends.1, 120), ends)?
+                    assert r.rest()?
+                    r.app.act(.Focus(focus.clone()), r.sh) catch { No { why } => std.r#test.fail_msg(why) }
+                    assert r.rest()? && r.app.end == .Not
+                    r.c.focus_on(r.id)
+                    if key == escape {
+                        // The first one only empties what was typed.
+                        r.c.key(49)
+                        assert r.rest()? && r.app.m.query.eq(b"n")
+                        r.c.focus_on(r.id)
+                        r.c.key(escape)
+                        assert r.rest()? && r.app.m.query.len() == 0 && r.app.end == .Not
+                        r.app.act(.Focus(focus.clone()), r.sh) catch { No { why } => std.r#test.fail_msg(why) }
+                        assert r.rest()?
+                        assert std.sys.Fs.read(layer)? == std.sys.Fs.read("${dir}/made/${focus}")?
+                        r.c.focus_on(r.id)
+                    }
+                    r.c.key(key)
+                    assert r.rest()? && r.app.end == end
+                    assert r.app.finish(mut r.server) == code
+                    assert std.sys.Fs.read(layer)? == std.sys.Fs.read("${dir}/made/${worn}")?
+                    r.close()
+                }
+            }
+        }?
+    }
+}
+
 test "agents ask and watch, only so many, and what they are told is passed on" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
         std.r#test.with_temp_dir("s") { dir =>

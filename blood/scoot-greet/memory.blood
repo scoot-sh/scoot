@@ -146,8 +146,10 @@ pub fn remember(path: str, news: News) -> str needs { std.sys.Fs, std.sys.Clock,
 /// The old file or the new one, whenever the power goes.
 priv fn replace(path: str, dir: str, text: str) needs { std.os.Libc } fails { Useless } {
     let new = "${path}.new"
+    // What lies there is left from a stop in the middle, or a link that somebody put there.
+    std.os.unlink_quiet(new)
     try {
-        let fd = std.os.open(new, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_TRUNC | std.os.O_CLOEXEC, 0o600)?
+        let fd = std.os.open(new, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_EXCL | std.os.O_CLOEXEC, 0o600)?
         defer std.os.close_quiet(move fd)
         std.os.write_all(fd, text)?
         let _ = std.os.Libc.fsync(fd.borrow().raw_fd())?

@@ -213,5 +213,5 @@ priv fn undress(last: scoot_look.Record, named: Option<str>, own: Owners, w: Wis
     tidy(at, [], mut r)
     r.removed = true
     r.name = last.name.clone()
-    r.generation = last.generation + 1
+    r.generation = last.generation.wrapping_add(1)
 }

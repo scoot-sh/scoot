@@ -202,7 +202,7 @@ priv fn Rig.hear(mut r: Rig) -> str needs { std.sys.Clock, std.os.Libc, scootkit
             let command = if kind == "start_session" { text.split("\"cmd\":[\"")[1].split("\"")[0].clone() } else { "" }
             let named = r.g.session_name()
             // Without a window it names none.
-            let session: u64 = if !r.g.trim.is_live() || r.g.controls.sessions.count == 0 { NOT_NAMED } else if named.starts_with("Another") { 1 } else if named.starts_with("Shell") { 2 } else if named.starts_with("Scoot") { 0 } else { 0 }
+            let session: u64 = if !r.g.trim.is_live() || r.g.controls.sessions.count == 0 { NOT_NAMED } else if named.starts_with("Another") { 1 } else if named.starts_with("Shell") { 2 } else if named.starts_with("Scoot") { 0 } else { return "it names no session: ${named}" }
             let why = r.keeper.asked(kind, if kind.starts_with("post") && r.asked != "go on" { .Some(said) } else { .None }, doc.str_or("username", "") ?? "", command, mut r.person, session)
             if why == "" && kind == "start_session" && session != NOT_NAMED { why = r.keeps_choice(r.keeper.user) }
             if why != "" { return why }

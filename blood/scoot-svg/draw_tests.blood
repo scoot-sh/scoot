@@ -252,3 +252,13 @@ test "a pixel that is hardly covered is not there where edges are hard" {
 }
 
 test "what edges take is reckoned for each line and each pixel" { assert Edges.size(10, 3) == 146 && Edges.size(0, 1) == 32 }
+
+test "a mask, a line and a shape heed what is said of them alone" {
+    // In the user's own units, not in shares of what it hides.
+    let s = shot("<mask id='m' maskUnits='userSpaceOnUse' x='0' y='0' width='5' height='10'><rect width='10' height='10' fill='white'/></mask><rect width='10' height='10' mask='url(#m)'/>", 10)
+    assert s.covered() == 50.0 && s.alpha(4, 5) == 255 && s.alpha(5, 5) == 0
+    let line = shot("<path d='M0 5H10' stroke='red' stroke-width='4' stroke-opacity='.5'/>", 10)
+    assert line.alpha(5, 5) == 128 && line.alpha(5, 1) == 0
+    let hard: fn(str) -> Vec<u8> = |how| shot("<rect x='2.7' y='2' width='4' height='4' shape-rendering='${how}'/>", 10).px
+    assert hard("optimizeSpeed") == hard("crispEdges") && hard("optimizeSpeed") != hard("auto")
+}

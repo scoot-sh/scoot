@@ -69,7 +69,9 @@ trap 'kill ${pids[@]+"${pids[@]}"} 2>/dev/null; exit 130' INT TERM HUP
 kept="scoot-common scoot-dbus scoot-portal scoot-protocols scoot-xwm"
 bar="scootbar"
 apps="scootctl scootbg scootkit scoot-look scoot-svg"
-ui="scootui scootlock scoot-greet scootlaunch scootnotify"
+ui="scootui"
+login="scootlock scoot-greet"
+panels="scootlaunch scootnotify"
 rest=
 members=
 is_test='^(@.* )?test "'
@@ -77,7 +79,7 @@ for p in $(grep -o '"[^"]*"' workspace.blood | tr -d '"'); do
     [ ! -d "$p" ] || members="$members $p"
     # Blood looks long for what might test a package that has no tests.
     grep -rqE "$is_test" "$p" --include='*.blood' || continue
-    case " scoot $bar $ui $apps $kept " in *" $p "*) ;; *) rest="$rest $p" ;; esac
+    case " scoot $bar $ui $login $panels $apps $kept " in *" $p "*) ;; *) rest="$rest $p" ;; esac
 done
 # A group whose packages are not in the workspace, or have no tests, is left out.
 here() {
@@ -90,11 +92,11 @@ done < <(grep -rlE "$is_test" scoot --include='*.blood' | LC_ALL=C sort)
 # There scoot is its client alone, and the other programs are not to be had.
 if [ -n "$mac" ]; then
     first=(scoot/args_tests.blood scoot/front_tests.blood scoot/help_tests.blood) second=()
-    bar="" ui="" apps="scootctl scoot-look" kept="scoot-common" rest="scoot-ipc"
+    bar="" ui="" login="" panels="" apps="scootctl scoot-look" kept="scoot-common" rest="scoot-ipc"
 fi
 
-# elsewhere GROUP: it is the other half's. What is not in the first is in the second. On CI's arm64
-# the first takes about 145 s and the second 180: the first's job also compiles all that no test reaches.
+# elsewhere GROUP: it is the other half's. What is not in the first is in the second. The first takes
+# about a fifth longer: the second's job also compiles all that no test reaches, also for macOS.
 elsewhere() { case $1 in scoot-1 | scoot-2 | kept | apps) [ "$half" = 2 ] ;; *) [ "$half" = 1 ] ;; esac; }
 if [ -n "$list" ]; then
     # shellcheck disable=SC2046,SC2086 # Names of packages, which have no spaces.
@@ -105,6 +107,8 @@ scoot-1 ${first[0]:+scoot}
 scoot-2 ${second[0]:+scoot}
 bar $(here $bar)
 ui $(here $ui)
+login $(here $login)
+panels $(here $panels)
 apps $(here $apps)
 kept $(here $kept)
 rest $rest
@@ -190,6 +194,8 @@ changed scoot-2 scoot || second=()
 {
     stale $(here $bar); bar=$stale
     stale $(here $ui); ui=$stale
+    stale $(here $login); login=$stale
+    stale $(here $panels); panels=$stale
     stale $(here $apps); apps=$stale
     stale $(here $kept); kept=$stale
     stale $rest; rest=$stale
@@ -199,10 +205,13 @@ cores=$(getconf _NPROCESSORS_ONLN)
 if command -v nproc >/dev/null; then cores=$(nproc); fi
 # `rest` is small.
 share=0
-for g in "${first[*]-}" "${second[*]-}" "$bar" "$ui" "$apps" "$kept" $alone; do [ -z "$g" ] || share=$((share + 1)); done
+for g in "${first[*]-}" "${second[*]-}" "$bar" "$ui" "$login" "$panels" "$apps" "$kept" $alone; do [ -z "$g" ] || share=$((share + 1)); done
 [ -z "$half" ] || share=$(((share + 1) / 2))
 [ $share -gt 0 ] || share=1
-export BLOOD_JOBS=${BLOOD_JOBS:-$(((cores + share - 1) / share))}
+# Two at least: the small groups end first, and with one each the last then leave cores idle.
+jobs=$(((cores + share - 1) / share))
+[ $jobs -ge 2 ] || jobs=2
+export BLOOD_JOBS=${BLOOD_JOBS:-$jobs}
 # Blood's own limit for a test is 30 s. It is for what hangs, not for a slow machine.
 export BLOOD_TEST_TIMEOUT_MS=${BLOOD_TEST_TIMEOUT_MS:-120000}
 names=()
@@ -230,6 +239,8 @@ run scoot-2 ${second[@]+"${second[@]}"} "$@"
 {
     run bar $bar "$@"
     run ui $ui "$@"
+    run login $login "$@"
+    run panels $panels "$@"
     run apps $apps "$@"
     run kept $kept "$@"
     run rest $rest "$@"
@@ -252,7 +263,7 @@ for name in ${names[@]+"${names[@]}"}; do
     fi
     if [ $r -eq 0 ] && grep -q 'picked=[1-9]' "$out/$name"; then
         any=1
-        case $name in bar) passed="$passed $bar" ;; ui) passed="$passed $ui" ;; apps) passed="$passed $apps" ;; kept) passed="$passed $kept" ;; rest) passed="$passed $rest" ;; *) passed="$passed $name" ;; esac
+        case $name in bar) passed="$passed $bar" ;; ui) passed="$passed $ui" ;; login) passed="$passed $login" ;; panels) passed="$passed $panels" ;; apps) passed="$passed $apps" ;; kept) passed="$passed $kept" ;; rest) passed="$passed $rest" ;; *) passed="$passed $name" ;; esac
     # 2 is a refusal: of the name, or of code that does not compile.
     elif [ $named = 0 ] || [ $r -ne 2 ] || grep -q rejected "$out/$name" || ! grep -q ': no matching tests$' "$out/$name"; then
         bad=1

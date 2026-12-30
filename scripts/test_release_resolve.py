@@ -10,11 +10,13 @@ paths are the ones that ship. The GitHub check runs against a stub `gh`
 placed on PATH, never the network. Nothing touches the real repo.
 """
 
+import atexit
 import json
 import os
 import stat
 import subprocess
 import re
+import shutil
 import sys
 import tempfile
 import unittest
@@ -43,6 +45,7 @@ class World:
 
     def __init__(self, version="0.2.0"):
         self.tmp = Path(tempfile.mkdtemp(prefix="release-resolve-test-"))
+        atexit.register(shutil.rmtree, self.tmp, True)
         self.root = self.tmp / "repo"
         self.root.mkdir()
         sh("git", "init", "-q", "-b", "main", cwd=self.root)
@@ -441,6 +444,7 @@ Intro text.
 class ReleaseNotesTests(unittest.TestCase):
     def notes(self, version, text=CHANGELOG):
         tmp = Path(tempfile.mkdtemp(prefix="release-notes-test-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
         (tmp / "CHANGELOG.md").write_text(text)
         return sh(sys.executable, str(RELEASE_NOTES), version, "--changelog",
                   str(tmp / "CHANGELOG.md"), cwd=tmp, check=False)

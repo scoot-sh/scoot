@@ -126,6 +126,9 @@ describe("one layer's markup in ID mode", () => {
 })
 
 describe("the scene in ID mode", () => {
+  it("has room for every scene here but the few near the raster budget", () => {
+    expect(SCENES.filter(([, raw]) => !validateSpec({ ...raw, grain: 0, style: [{ type: "idprobe" }] }).spec).map(([name]) => name)).toEqual(["shader-low", "room"])
+  })
   for (const [name, raw] of SCENES) {
     it(`draws only its solid layers, in ID colors, with no light, for ${name}`, () => {
       const v = validateSpec({ ...raw, grain: 0, style: [{ type: "idprobe" }] })

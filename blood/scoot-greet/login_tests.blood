@@ -229,8 +229,8 @@ test "damaged frames do no harm" {
             match t.pick(3) { 0 => d[at] = t.pick(256).to_u8(), 1 => d.truncate(at + 1), _ => { let _ = d.try_remove(at) } }
             if d.len() == 0 { break }
         }
-        let _ = try read(d)
-        true
+        // What is taken is JSON all the same.
+        (try read(d)) is .Err(_) || (try std.json.Doc.parse(std.text.from_utf8_lossy(d))) is .Ok(_)
     }) == ""
 }
 

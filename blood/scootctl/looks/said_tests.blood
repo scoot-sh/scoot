@@ -33,7 +33,9 @@ test "what the commands say of all the looks there are" {
     provide { std.sys.Host, std.os.Libc, Setting, Notes, ipc.Wire } { provide { Alone } {
         let h = house()?
         // Those of a machine that has scoot would be among them.
-        if scoot_look.discover(scoot_look.look_folders()).entries.len() == 3 { h.play("names")? }
+        if std.sys.Fs.exists("/run/current-system/sw/share/scoot/looks")? { return }
+        assert scoot_look.discover(scoot_look.look_folders()).entries.len() == 3
+        h.play("names")?
     } }
 }
 

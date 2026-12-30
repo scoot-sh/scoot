@@ -176,7 +176,8 @@ test "a screen that is tired rests, and an answer to the old size is not one to 
     assert m.is_tired() && !m.queues()
     m.rest()
     assert !m.is_tired() && m.ready()
-    if m.next() is .Some(c) { assert m.took(c) }
+    let .Some(lit) = m.next() else { std.r#test.fail_msg("nothing lights it"); return }
+    assert m.took(lit)
     let d = scoot.world.Damage {}
     d.add(ALL)
     m.drew(d)
@@ -186,12 +187,14 @@ test "a screen that is tired rests, and an answer to the old size is not one to 
     assert m.queues() && !m.ready() && m.is_lit()
     let n = m.anew(ALL)
     assert !n.is_lit()
-    if n.next() is .Some(first) { assert n.took(first) }
+    let .Some(first) = n.next() else { std.r#test.fail_msg("nothing lights the new size"); return }
+    assert n.took(first)
     n.drew(d)
     let .Some(second) = n.next() else { std.r#test.fail_msg("no flip at the new size"); return }
     assert !n.took(second) && c.how != second.how
-    if c.how is .Flip { number } { assert !n.landed(number) }
-    if second.how is .Flip { number } { assert n.landed(number) }
+    let .Flip { number: old } = c.how else { std.r#test.fail_msg("the first is no flip"); return }
+    let .Flip { number: new } = second.how else { std.r#test.fail_msg("the second is no flip"); return }
+    assert !n.landed(old) && n.landed(new)
 }
 
 test "a terminal is asked for only when that can work" {
