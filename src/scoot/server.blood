@@ -276,6 +276,8 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
         turn.wait(now)
     }
     s.world.idle.now = std.sys.Clock.now()
+    // Also for what a Wayland client asks of X, which may have said nothing for minutes.
+    s.world.x.wm.now = s.world.idle.now
     let came = Came {}
     while turn.next() is .Some((who, how)) { if who == .Clients { s.crowd.look() } else { s.meet(who, how, stop, mut came) } }
     while s.crowd.next() is .Some(r) {
