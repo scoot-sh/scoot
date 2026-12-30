@@ -382,9 +382,9 @@ g.roster.note(g.flow.who(),
 >>>>
 
 <<<< scoot-greet/flow.blood  # a password typed for someone picked goes to whoever was named before
-if f.left && step is .Ask | .Refused | .Rest {
+if f.left && step is .Ask | .Refused {
 ====
-if f.left && step is .Refused | .Rest {
+if f.left && step is .Refused {
 >>>>
 
 <<<< scoot-greet/flow_shown.blood  # a password typed for someone picked is in the clear until greetd lets go of the login before

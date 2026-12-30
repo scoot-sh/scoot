@@ -236,7 +236,7 @@ pub fn Flow.reply(mut f: Flow, r: Reply, now: u64) {
         f.stage = .Idle
         return f.goes_on(now)
     }
-    if f.left && step is .Ask | .Refused | .Rest {
+    if f.left && step is .Ask | .Refused {
         // It is over with whoever that login was for.
         f.left = false
         if step is .Refused { f.losses = 0 }

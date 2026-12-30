@@ -290,7 +290,7 @@ const CODE_ASKED: str = r##"{"type":"auth_message","auth_message_type":"visible"
 const WORD_ASKED: str = r##"{"type":"auth_message","auth_message_type":"secret","auth_message":"The word on the card that lies in the second drawer from above, please"}"##
 const REFUSED: str = r##"{"type":"error","error_type":"auth_error","description":"pam: no"}"##
 /// A kind of message that no greetd has yet.
-priv const UNKNOWN: str = r##"{"type":"auth_message","auth_message_type":"dance","auth_message":"?"}"##
+priv const DANCE: str = r##"{"type":"auth_message","auth_message_type":"dance","auth_message":"?"}"##
 priv const BROKEN: str = r##"{"type":"error","error_type":"error","description":"something of greetd's"}"##
 
 /// What greetd says to what it was asked when all goes its usual way.
@@ -324,7 +324,7 @@ priv fn Rig.speak(mut r: Rig, mut t: std.Tape) -> str needs { std.os.Libc, scoot
     if r.asked == "" { return "no question" }
     let said = match r.asked {
         "cancel_session" => if roll < 4 { BROKEN.clone() } else { DONE.clone() }
-        "start_session" => if roll < 10 { BROKEN.clone() } else if roll < 12 { UNKNOWN.clone() } else { DONE.clone() }
+        "start_session" => if roll < 10 { BROKEN.clone() } else if roll < 12 { DANCE.clone() } else { DONE.clone() }
         _ => match roll {
             2 | 3 | 4 | 5 | 6 => DONE.clone()
             7 | 8 => REFUSED.clone()
@@ -436,7 +436,8 @@ priv fn Rig.keeps(mut r: Rig, roll: u64) -> str needs { std.sys.Clock, std.os.Li
         r.rest_of = move out
     }
     if r.asked == "start_session" { r.yes = true }
-    if r.keeper.reply == REFUSED {
+    // Not when they left that login meanwhile, though it be for the same again.
+    if r.keeper.reply == REFUSED && r.person.before == "" {
         r.person.refusals += 1
         r.person.fresh = true
         r.person.notes = []
@@ -498,6 +499,9 @@ priv fn Rig.acts(mut r: Rig, mut t: std.Tape, slip: u64) -> str needs { std.sys.
         r.c.key(28)
         if field == .Name {
             r.typed = want.clone()
+            // As with a pick: a login behind a cancel that greetd owes an answer to is still made.
+            if r.asked == "cancel_session" && r.person.crossed == "" { r.person.crossed = r.person.named.clone() }
+            r.person.before = if r.asked != "" { r.keeper.user.clone() } else { "" }
             r.person.named = want
             r.person.listed = false
             r.person.refusals = 0
@@ -655,7 +659,7 @@ priv fn Rig.picks(mut r: Rig, mut t: std.Tape) -> str {
         return "${u.sessions[i]} is chosen"
     }
     let who = if i < r.g.roster.people.len() { r.g.roster.people[i].login.clone() } else { "" }
-    if who == r.g.flow.chosen() { return "they stay with ${who}" }
+    if who == r.g.flow.chosen() && (who != "" || !r.g.flow.names_someone()) { return "they stay with ${who}" }
     r.typed = ""
     r.person.picks(who, r.asked, r.keeper.user)
     "they are ${who}"
@@ -961,7 +965,7 @@ test "whatever comes in whatever order, greetd alone lets in, and at rest every 
                 furnish(dir)?
                 let answer = Answer.plain()
                 defer answer.close()
-                let plays = scootui.pretend.plays([3u64, 30, 1, 2, 5, 37_437, 37_439, 37_679, 1_000_000_000])
+                let plays = scootui.pretend.plays([3u64, 30, 1, 2, 5, 37_437, 37_439, 37_679, 46_566, 1_000_000_000])
                 for seed in plays.seeds {
                     let tale: Vec<str> = []
                     scootui.pretend.says("scootgreet", seed)
