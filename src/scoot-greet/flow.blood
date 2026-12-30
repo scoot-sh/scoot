@@ -321,7 +321,6 @@ pub fn Flow.back(mut f: Flow, leave: bool, now: u64) {
     // Nor is whoever was there before them meant again.
     if f.then == .Pick {
         f.name.clear()
-        f.picked = false
         f.then = .Other
     }
     if f.is_quiet(now) {

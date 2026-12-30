@@ -2177,16 +2177,17 @@ pub fn Hears.wakes(h: Hears) -> Option<u64> { if h.way.len() > 1 { h.way[0].scre
 ====
 >>>>
 
-<<<< scoot-greet/flow.blood  # Flow.reply
-                if forget && f.stage == .Name { f.name.clear(); f.picked = false }
+<<<< scoot-greet/flow.blood  # Flow.goes_back
+            if forget && f.stage == .Name { f.name.clear(); f.picked = false }
 ====
-                if forget || f.stage == .Name { f.name.clear(); f.picked = false }
+            if forget || f.stage == .Name { f.name.clear(); f.picked = false }
 >>>>
 
 <<<< scoot-greet/flow.blood  # Flow.back
-    if f.then == .Pick { f.picked = false }
+        f.name.clear()
+        f.then = .Other
 ====
-    if f.then == .Pick { f.picked = true }
+        f.then = .Other
 >>>>
 
 <<<< scoot-greet/flow.blood  # Flow.wakes
