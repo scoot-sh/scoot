@@ -28,7 +28,7 @@ const page = createContext({
     currentScript: { dataset: {} },
     querySelector: (selector) => ({ click: () => (searched = selector === '.search-open' && !menu.open) }),
     getElementById: (id) => (id === 'menu' ? menu : button),
-    querySelectorAll: () => tabs,
+    querySelectorAll: (selector) => (selector === '.tab > input' ? tabs : []),
   },
 });
 for (const part of ['theme', 'menu', 'tabs']) {

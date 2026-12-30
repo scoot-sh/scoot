@@ -8,7 +8,7 @@
     {% for section in docs_nav | default(site.docs_nav) %}
     {% if section.group or section.slug == "start" %}<p class="menu-group">{{ section.group | default("Get started") }}</p>{% endif %}
     <details class="docs-nav-section"{% for item in section.pages %}{% if item.current %} open{% endif %}{% endfor %}{% if page.url == "/" and section.slug == "start" %} open{% endif %}>
-      <summary><span class="menu-tile"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">{% include "partials/menu-icon.html" %}</svg></span><span class="menu-name">{{ section.title }}<small>{{ section.hint | default("Install and first run") }}</small></span><svg class="icon menu-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></summary>
+      <summary><span class="menu-tile"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">{% include "partials/menu-icon.html" %}</svg></span><span class="menu-name">{{ section.title }}<small>{% if section.slug == "start" %}Install and first run{% else %}{{ section.hint }}{% endif %}</small></span><svg class="icon menu-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></summary>
       <p class="docs-nav-title">{{ section.title }}</p>
       <ul class="docs-nav-list">
         {% if section.slug == "start" %}<li><a class="docs-nav-link" href="/"{% if page.url == "/" %} aria-current="page"{% endif %}>What is scoot</a></li>{% endif %}

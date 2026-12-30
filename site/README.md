@@ -62,7 +62,8 @@ links and prose its typographic quotes (`scripts/polish.mjs`).
    real links and alt text; of the shortcodes use only `steps`, `details`,
    `callout`, `link-card` and `tabs`, which become plain Markdown for agents.
    `tabs` goes around a run of `tab`s. The site remembers the title of the
-   reader's pick (`static/js/page.js`).
+   reader's pick (`static/js/page.js`). Put no heading in a tab: a link to it
+   shows its tab beside the picked one.
 2. For a new app, give its folder a name in `SET_NAMES` in
    `scripts/finish.mjs` if its llms set should not have the folder's.
 3. Lead with the task. Give options as tables (type, default, live reload,
