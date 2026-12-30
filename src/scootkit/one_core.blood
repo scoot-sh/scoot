@@ -1,0 +1,21 @@
+/// For tests that ask the kernel how much memory a program has had at most. It counts pages on each core
+/// for itself and adds them up after every 32, so a program that is moved between many cores, as happens
+/// beside others, may be told some megabytes more or less than it had. On one it is a quarter at most.
+namespace scootkit.one_core
+
+pub extern service Cores {
+    fn sched_getaffinity(of: i32, size: u64, @ptr mut set: [u8]) -> i32 fails { std.os.Errno } = "sched_getaffinity"
+    fn sched_setaffinity(of: i32, size: u64, @ptr set: [u8]) -> i32 fails { std.os.Errno } = "sched_setaffinity"
+}
+
+/// Has this thread, and those it starts, stay on the last core it may use. Returns those it could use, for `roam`.
+pub fn stay() -> [u8; 128] needs { Cores } fails { std.os.Errno } {
+    let set: [u8; 128] = [0; 128]
+    let _ = Cores.sched_getaffinity(0, 128, mut set)?
+    let one: [u8; 128] = [0; 128]
+    for i in 0..128u64 { if set[i] != 0 { one = [0; 128]; one[i] = 128u8 >> set[i].leading_zeros() } }
+    let _ = Cores.sched_setaffinity(0, 128, one)?
+    set
+}
+
+pub fn roam(set: [u8; 128]) needs { Cores } { let _ = Cores.sched_setaffinity(0, 128, set) ?? 0 }
