@@ -421,18 +421,18 @@ if s != NONE
 at is .Some(_)
 >>>>
 
-<<<< scoot/surface.blood  # the surface of a lock that is over never lets go of the picture it had
+<<<< scoot/surface.blood  # the surface of a lock that is over never lets go of its picture when it is hidden
         w.clients[c].surfaces[s].release = change.release
         w.part_with(c, old, point)
 ====
         w.clients[c].surfaces[s].release = change.release
-        if !(w.clients[c].surfaces[s].role is .Lock) || w.pane_of(c, s) is .Some(_) { w.part_with(c, old, point) }
+        if b != NONE || !(w.clients[c].surfaces[s].role is .Lock) { w.part_with(c, old, point) }
 >>>>
 
-<<<< scoot/lock.blood  # a commit on the surface of a lock that is over ends scoot
+<<<< scoot/lock.blood  # to hide the surface of a lock that is over ends scoot
     let .Some(i) = w.pane_of(c, s) else { return }
     let id = w.panes[i].object
 ====
-    let i = w.pane_of(c, s) ?? w.panes.len()
+    let .Some(i) = w.pane_of(c, s) else { if next_buffer(w.clients[c].surfaces[s]) is .Some(b) && w.clients[c].buffers[b].width == 0 { w.moved = true }; return }
     let id = w.panes[i].object
 >>>>
