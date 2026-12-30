@@ -139,6 +139,8 @@ jobs:
             nix build --no-link --print-out-paths .#legacyPackages.x86_64-linux.scoot-alone.{scootgreet,scootlook}
             nix build --no-link .#scoot-blood-all.tests.alone
           fi
+          # And what else the desktop needs that no other cache has.
+          nix build --no-link --print-out-paths ".#checks.$(uname -m)-linux.desktop-packages"
           ./result-scoot/bin/scoot --version
           ./result-scoot/bin/scoot msg --help
           ./result-scootbg/bin/scootbg --version

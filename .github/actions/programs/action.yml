@@ -1,0 +1,57 @@
+# The programs in Blood, compiled once in a run: each job that needs them compiles a share, and they swap
+# (scripts/ci-programs, dev/ci.md, "Compiled once in a run"). After this step a `nix build` finds them in the store.
+# Needs Nix, the checkout and `actions: read`.
+name: The programs
+description: Compiles this job's share of the programs and takes the rest from the jobs that compiled it
+inputs:
+  me:
+    description: This job's name, as GitHub shows it
+    required: true
+  peers:
+    description: The names of all jobs that take part, one on each line, in the same order for each of them
+    required: true
+  of:
+    description: What is made of the programs
+    default: .#scoot-blood-all
+  kind:
+    description: compiled, or portable for the packages of other systems
+    default: compiled
+  beside:
+    description: What this job builds later, one on each line. What of it hangs on no program is built meanwhile
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Compile a share
+      id: share
+      shell: bash
+      env:
+        ME: ${{ inputs.me }}
+        PEERS: ${{ inputs.peers }}
+        KIND: ${{ inputs.kind }}
+        BESIDE: ${{ inputs.beside }}
+        OF: ${{ inputs.of }}
+        OUT: ${{ runner.temp }}/programs
+        GH_TOKEN: ${{ github.token }}
+      run: scripts/ci-programs share "$OF"
+    - name: Hand it to the others
+      if: ${{ steps.share.outputs.number != '' }}
+      # Without it they compile it themselves.
+      continue-on-error: true
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: programs-${{ inputs.kind }}-${{ runner.arch }}-${{ steps.share.outputs.number }}
+        path: ${{ runner.temp }}/programs/share
+        compression-level: 0
+        retention-days: 1
+        overwrite: true
+        if-no-files-found: error
+    - name: Take the rest
+      shell: bash
+      env:
+        ME: ${{ inputs.me }}
+        PEERS: ${{ inputs.peers }}
+        ARTIFACT: programs-${{ inputs.kind }}-${{ runner.arch }}
+        OUT: ${{ runner.temp }}/programs
+        GH_TOKEN: ${{ github.token }}
+      run: scripts/ci-programs take

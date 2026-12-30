@@ -7,7 +7,7 @@
 //     CHROME=$chromium/bin/chromium node lab/scripts/a11y-check.cjs [DIST] [--report]
 //
 // DIST defaults to lab/dist; CHROME names a Chromium, as for
-// webmcp-check.cjs. Three checks, each in a fresh browser context:
+// webmcp-check.cjs. Three checks, beside each other, each in its own browser:
 //
 //   1. Tool to UI. Every entry of src/tool-ui.ts that names a control (ui,
 //      and each of its `more`) or a readable panel (reference with a panel)
@@ -41,8 +41,8 @@
 //      on, no frame between has focus on the body, and focus moved away
 //      during the fade-in closes it (powerConfirmKeys).
 //
-// Prints one JSON line per check and exits 1 when any fails (--report runs
-// all three before exiting; by default the first failing check stops it).
+// Prints one JSON line per check and exits 1 when any fails (--report also
+// lists each contrast that was measured).
 
 "use strict"
 const fs = require("fs")
@@ -855,28 +855,33 @@ async function main() {
   const server = await serve(DIST)
   const url = `http://127.0.0.1:${server.address().port}/`
   const { launcher, executablePath } = chromium()
-  const browser = await launcher.launch({ executablePath })
-  let failed = false
-  try {
-    for (const run of [(page) => toolUi(page, url, manifest), (page) => axePass(page, url), (page) => keyboardPass(page, url)]) {
-      // A fresh context each: no draft or surface from one check in the next.
+  // Beside each other, each in a browser of its own: no draft, surface or focus
+  // from one check in the next. All three are told, also when one fails.
+  const checks = [(page) => toolUi(page, url, manifest), (page) => axePass(page, url), (page) => keyboardPass(page, url)]
+  const run = async (check) => {
+    const browser = await launcher.launch({ executablePath })
+    try {
       // Reduced motion: focus rings and fills land at once, so a screenshot
       // never catches a transition halfway.
       const context = await browser.newContext({ viewport: { width: 1920, height: 1200 }, reducedMotion: "reduce" })
       const page = await context.newPage()
       const errors = []
       page.on("pageerror", (e) => errors.push(e.message))
-      const r = await run(page)
-      await context.close()
+      const r = await check(page)
       if (errors.length) Object.assign(r, { ok: false, pageErrors: errors })
-      console.log(JSON.stringify(r))
-      if (!r.ok) {
-        failed = true
-        if (!REPORT) break
-      }
+      return r
+    } finally {
+      await browser.close()
+    }
+  }
+  let failed = false
+  try {
+    for (const r of await Promise.allSettled(checks.map(run))) {
+      if (r.status === "fulfilled") console.log(JSON.stringify(r.value))
+      else console.error(r.reason?.message ?? r.reason)
+      if (r.status === "rejected" || !r.value.ok) failed = true
     }
   } finally {
-    await browser.close()
     server.close()
   }
   if (failed) {

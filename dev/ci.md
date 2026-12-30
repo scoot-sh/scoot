@@ -11,7 +11,8 @@ the one required check.
 |---|---|---|
 | `changes`, `repo-rules` | everything | which jobs a change needs; that this filter is right, the repository's rules, the tests of its scripts, and the title |
 | `blood` | `src/` and what its tests read | `blood check` and every test, from nothing, in two halves: on arm64, and but for a pull request on x86-64 too |
-| `blood-packages` | what the packages are made of; in the queue any change of the programs | the packages, with the smoke test, the site's flags and keys, hostile clients, and a login and the lock screen in NixOS machines |
+| `blood-tools` | `blood-test`, `blood-build` and what they build with; in the queue any change of the programs | the tests of these two |
+| `blood-packages` | what the packages are made of; in the queue any change of the programs | the packages, with the smoke test, the site's flags and keys, hostile clients, and a login and the lock screen in NixOS machines, in jobs beside each other |
 | `blood-distro` | `packaging/`, the Nix files and scripts of these packages | the `.deb`, `.rpm` and Arch packages on those systems |
 | `nix-check` | `nix/`, `flake.*` and what the modules read; in the queue any change of the programs | `nix fmt`, `nix flake check`, `nix flake show --all-systems` |
 | `scootgreet-nixos` | the modules it installs; in the queue any change of the programs | the login screen in six NixOS machines, in three tests beside each other |
@@ -31,12 +32,32 @@ its jobs once a week (`scripts/night-jobs`).
 - **A pull request tests Blood on arm64 only.** The tests are the same on both, and of
   197 attempts in December 2026 none was red on x86-64 alone. The queue runs
   both, so what only x86-64 finds is found before main, by a return from the queue.
-  The tests of `blood-test` and `blood-build` themselves run on a pull request that
-  touches what they are made of, and always in the queue.
+- **Under five minutes**, from the push to `ci-ok`, is what a run is held to when runners are free: about 15 s go to
+  `changes` and 10 to `ci-ok`, so a job has 270 s, 17 of which it sets itself up. What would take longer
+  is split, or runs beside something else in its job. The other limit is the 20 runners that all runs of the
+  organization share: a full run in the queue takes about that many at once, so two full runs wait for each other.
 - **No push to main runs `ci.yml`:** main becomes the very commit that the queue tested.
 - **The nightly and a run by hand** run everything, but for `blood-distro` and the arm64
-  half of `blood-packages` at night: `blood-nightly.yml` does more of the same; `gh workflow run ci.yml --ref BRANCH -f only=blood`
+  jobs of `blood-packages` at night: `blood-nightly.yml` does more of the same; `gh workflow run ci.yml --ref BRANCH -f only=blood`
   runs the jobs of the programs alone.
+
+## Compiled once in a run
+
+Compiling the ten programs takes four cores over three minutes, and `nix-check` and the jobs of the packages need them all. No
+cache may have them before main does. So those jobs compile a share each and swap: `.github/actions/programs`
+around `scripts/ci-programs`.
+
+- Under Nix each program is a derivation of its own. A job asks which of them no cache has, asks GitHub which of its
+  peers run, and deals the programs out by how long each takes; all come to the same answer by themselves.
+- It compiles its share, uploads it as an artifact of the run, and fetches the others'. Meanwhile it builds what
+  it needs that hangs on no program (`beside`).
+- **No answer hangs on a swap.** What does not come, as its job is red, late (150 s) or waits for a runner, is compiled by
+  whoever needs it. Then the job takes three minutes longer, with a notice that says why.
+- What comes is taken only under the path that Nix itself expects of that program, from this run, which is one commit.
+  Nothing is kept for another run, and nothing gets into the public cache.
+- The peers are x86-64 `nix-check`, `packages` and `machines`; arm64 `packages` and `clients`; and for the programs
+  of the `.deb`, `.rpm` and Arch packages, on each processor, `upgrade` and `systems`. The greeter's job and the lab compile the two
+  programs that they start.
 
 ## What is only seen at night
 
@@ -163,7 +184,7 @@ then download Blood's packages again. `nix-build.yml` builds the
 packages on main for the public cache, not per-PR CI. The Nix jobs only pull
 from that cache: no token, so nothing a pull request builds gets in. The greeter
 and lab jobs build only the programs they run (`scoot-alone` in `flake.nix`),
-and `nix-build.yml` puts those there too.
+and `nix-build.yml` puts those there too, and what the desktop modules change of nixpkgs (`nix/desktop-packages.nix`).
 
 `repo-rules` runs on every change. Each of its steps runs also when one before
 it failed. It checks the title (`scripts/check-pr-title`) on every PR run and in
