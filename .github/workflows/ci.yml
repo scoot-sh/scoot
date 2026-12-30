@@ -994,7 +994,11 @@ jobs:
           name: scoot-sh
 
       - name: The VMs
-        run: nix build -L --out-link result-scootgreet-vm .#legacyPackages.x86_64-linux.scootgreet-vm
+        # The two programs start to compile while Nix still works out the VMs, which takes half a minute. That
+        # one fails is told by the second build, which wants them too.
+        run: |
+          nix build --no-link .#legacyPackages.x86_64-linux.scoot-alone.{scootgreet,scootlook} 2> /dev/null &
+          nix build -L --out-link result-scootgreet-vm .#legacyPackages.x86_64-linux.scootgreet-vm
 
       # The login screens the VMs shot (afterglow-login.png, linen-login.png).
       - name: Keep the screenshots
