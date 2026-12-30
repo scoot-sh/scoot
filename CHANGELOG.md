@@ -17,6 +17,68 @@ release, entries were dated.
 
 ## Unreleased
 
+## [0.11.0](https://github.com/scoot-sh/scoot/compare/v0.10.0...v0.11.0) - 2026-12-30
+
+### blood,ci,lab,docs
+
+- fixed: run every test a third faster, make them catch more, and fix what they hid ([#1489](https://github.com/scoot-sh/scoot/pull/1489))
+
+### blood,nix,ci,docs,lab
+
+- added: [**breaking**] remove the programs in Rust ([#1471](https://github.com/scoot-sh/scoot/pull/1471))
+
+### nix,ci,docs,site
+
+- fixed: build the programs in Blood without a user namespace ([#1467](https://github.com/scoot-sh/scoot/pull/1467))
+
+### scoot
+
+- fixed: blame no viewport for the source an earlier one asked for ([#1457](https://github.com/scoot-sh/scoot/pull/1457))
+- fixed: let nobody hear a button go up that they never heard go down ([#1464](https://github.com/scoot-sh/scoot/pull/1464))
+- fixed: paste what an X11 app copied after X was quiet for half a minute ([#1503](https://github.com/scoot-sh/scoot/pull/1503))
+- fixed: leave a new window alone when what is left of an old lock goes ([#1506](https://github.com/scoot-sh/scoot/pull/1506))
+- fixed: go by commits, not by GPU speed, when a surface gets a role, and keep a locker that begins again ([#1498](https://github.com/scoot-sh/scoot/pull/1498))
+
+### scoot,docs
+
+- fixed: show a new panel's first picture without waiting for an empty frame ([#1482](https://github.com/scoot-sh/scoot/pull/1482))
+
+### scoot,scoot-core,scootbg,docs
+
+- fixed: give each monitor its windows back when several go one after another ([#1462](https://github.com/scoot-sh/scoot/pull/1462))
+
+### scoot-core,docs
+
+- fixed: keep the view of a screen in use that is recognised late as another ([#1465](https://github.com/scoot-sh/scoot/pull/1465))
+
+### scootbar,docs
+
+- fixed: scroll to every row of a menu on a low screen, and keep the lit row when a list changes ([#1461](https://github.com/scoot-sh/scoot/pull/1461))
+
+### scootbg
+
+- fixed: refuse in words a picture there is no room for, before any is taken ([#1458](https://github.com/scoot-sh/scoot/pull/1458))
+
+### scootbg,docs
+
+- performance: give the pages of a wallpaper's file back as it is read ([#1477](https://github.com/scoot-sh/scoot/pull/1477))
+
+### scootlock,scoot,docs
+
+- fixed: refuse a lock whose PAM rules let nobody in, and mend tests that outwait their stand-ins ([#1496](https://github.com/scoot-sh/scoot/pull/1496))
+
+### scootui,blood,lab,ci
+
+- fixed: count the glow's dither where words must be read ([#1472](https://github.com/scoot-sh/scoot/pull/1472))
+
+### scootui,scoot-greet,lab
+
+- fixed: keep what the login screen says readable over every part of a picture ([#1480](https://github.com/scoot-sh/scoot/pull/1480))
+
+### scootui,scoot-greet,lab,docs
+
+- fixed: keep the lock and login screens readable over any wallpaper ([#1469](https://github.com/scoot-sh/scoot/pull/1469))
+
 ### The programs in Rust are gone
 
 - `packages.<system>.scoot`, `scootbar` and the other plain names of the flake,
