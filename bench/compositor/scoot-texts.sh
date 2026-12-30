@@ -13,7 +13,7 @@ trap 'rm -rf "$dir"' EXIT
 wrong=0 count=0
 # What Rust has not: scoot locks before the machine sleeps.
 own() { sed -i '/^# The machine sleeps only once/,/^# before_sleep = /d' "$1"; }
-# What Rust says of itself: where its site was, and that Xwayland is a Cargo feature, for which Blood names the binary.
+# What Rust, and only Rust, says of itself: where its site was, and that Xwayland is a Cargo feature, for which Blood names the binary.
 theirs() {
     sed -i -e 's,site/src/content/docs/,site/content/docs/,g' -e '/^# Needs a build with the `xwayland` Cargo feature/,/^# effect on restart\.$/c\
 # Without that binary scoot warns and the session runs Wayland-only.\
@@ -23,7 +23,7 @@ one() {
     local side=$1 bin=$2; shift 2
     HOME=$dir/$side/home XDG_CONFIG_HOME=$config timeout 10 "$bin" "$@" </dev/null >"$dir/$side.out" 2>"$dir/$side.err"
     echo $? >>"$dir/$side.err"
-    own "$dir/$side.out"; theirs "$dir/$side.out"
+    own "$dir/$side.out"; [ $side = b ] || theirs "$dir/$side.out"
     sed -i "s|$dir/$side|DIR|g; s/^scoot [0-9][^ ]* (ipc/scoot VERSION (ipc/" "$dir/$side.out" "$dir/$side.err"
 }
 same() {
@@ -48,7 +48,7 @@ for a in "record --help" "record --output" "record --outptu x" "record x" "help 
 # The file: made with its folders, private, and never over anything.
 mode() { stat -c %a "$dir/$1/config/scoot/config.toml"; }
 same --print-default-config --write
-for s in r b; do own "$dir/$s/config/scoot/config.toml"; theirs "$dir/$s/config/scoot/config.toml"; done; cmp "$dir/r/config/scoot/config.toml" "$dir/b/config/scoot/config.toml" && [ "$(mode r) $(mode b)" = "600 600" ] || { wrong=$((wrong + 1)); echo "WRONG: the file placed"; }
+for s in r b; do own "$dir/$s/config/scoot/config.toml"; done; theirs "$dir/r/config/scoot/config.toml"; cmp "$dir/r/config/scoot/config.toml" "$dir/b/config/scoot/config.toml" && [ "$(mode r) $(mode b)" = "600 600" ] || { wrong=$((wrong + 1)); echo "WRONG: the file placed"; }
 same --print-default-config --write
 for s in r b; do rm "$dir/$s/config/scoot/config.toml"; ln -s /nowhere/x "$dir/$s/config/scoot/config.toml"; done
 same --print-default-config --write

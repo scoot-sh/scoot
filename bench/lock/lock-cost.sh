@@ -9,7 +9,7 @@ all() { echo $L $(ps -o pid= --ppid $L); }
 cpu() { local t=0 n; for p in $(all); do for f in /proc/$p/task/*/schedstat; do read -r n _ < $f; t=$((t + n)); done; done; echo $t; }
 mem() { local t=0; for p in $(all); do t=$((t + $(awk -v k=$1: '$1 == k { print $2 }' /proc/$p/status))); done; echo $t; }
 for ((r = 0; r < ${2:-5}; r++)); do
-  session ${SIZE:-1920 1080} 1; lock $P; until_locked; sleep 1.5; a=$(cpu)
+  session ${SCREEN_SIZE:-1920 1080} 1; lock $P; until_locked; sleep 1.5; a=$(cpu)
   for x in a b c d e f g h i j k l m n o p q r s t; do m key $x > /dev/null; sleep .02; done; sleep .6; b=$(cpu)
   anon=$(mem RssAnon) file=$(mem RssFile) shm=$(mem RssShmem)
   sleep 5; c=$(cpu)

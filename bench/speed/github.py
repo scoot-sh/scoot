@@ -171,7 +171,7 @@ class Play:
         log, room = "%s/pictures-%s.log" % (self.out, size), tempfile.mkdtemp(prefix="blood-pictures-", dir="/tmp")
         # A GIF that large is refused by Rust.
         kinds = [k + ":noisy" for k in KINDS.split() if k != "gif" or size != "12000x9000"]
-        self.run("pictures-" + size, PY, "wallpaper/bg-kinds.py", "--rounds", self.n, "--log", log, *kinds, limit=5400, SIZE=size, SCREEN="1920x1080", RUST=self.r, BLOOD=self.b, SCOOT=self.r + "/scoot", ROOM=room, ROWS=log + ".rows"); shutil.rmtree(room, ignore_errors=True)
+        self.run("pictures-" + size, PY, "wallpaper/bg-kinds.py", "--rounds", self.n, "--log", log, *kinds, limit=5400, PICTURE_SIZE=size, SCREEN="1920x1080", RUST=self.r, BLOOD=self.b, SCOOT=self.r + "/scoot", ROOM=room, ROWS=log + ".rows"); shutil.rmtree(room, ignore_errors=True)
         for l in open(log) if os.path.exists(log) else ():
             m = re.match(r"(\S+):noisy .*? time (\S+) (\S+) won (\d+)/(\d+) cpu \S+ \S+ mem (\S+) (\S+) exit (\S+ \S+) differs", l)
             if not m or m[8] != "0 0": self.failed.append("a picture: " + l.strip()[:300])

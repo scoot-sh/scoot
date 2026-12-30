@@ -547,7 +547,7 @@ Level by their nature are six more: a second at rest of the bar and of the lock 
 - The first start of the launcher with programs installed before, in the first run: 4.27 and 4.51 ms, 40 of 60. In the fresh rounds it is won plainly, 7.48 and 6.52, 45 of 60.
 - A picture of 1920x1080, in the run of `0ffce1293`: 28.9 and 30.0 ms, 51 of 60; the means are 29.3 and 26.9. In the two runs before it is won plainly, 34.9 and 32.6, then 34.1 and 31.3, 55 of 60 in both.
 
-**Some of what was won**, all the rest is in the file:
+**Some of what was won**. The file has the rest, but for the memory rows that are left out there:
 
 | | | First run | Fresh rounds | `0ffce1293` |
 |---|---|---|---|---|

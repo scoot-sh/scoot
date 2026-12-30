@@ -3,7 +3,7 @@ wallpaper reads, set by the Rust scootbg and by Blood's, by turns, on a screen o
 
 Needs RUST and BLOOD, folders with a scootbg each, SCOOT, a compositor, and magick. With JPEGTRAN also JPEGs
 with marks between their blocks and in passes. REAL is a picture for the content "real"; without it that is
-left out. Pictures and screen are 1920x1080, or SIZE; SCREEN is another size for the screen alone. ROOM is where files go.
+left out. Pictures and screen are 1920x1080, or PICTURE_SIZE; SCREEN is another size for the screen alone. ROOM is where files go.
 
 A line for each: the middle of the times in ms, Rust first, how many rounds Blood won, processor time and
 memory, and by how much the two screens differ at most (magick compare -metric PAE). With --log, what is
@@ -22,7 +22,7 @@ ap.add_argument("--seconds", type=float, default=1e9), ap.add_argument("--log")
 arg = ap.parse_args()
 WHO = (("rust", os.environ["RUST"]), ("blood", os.environ["BLOOD"]))
 SCOOT, JPEGTRAN, REAL = os.environ["SCOOT"], os.environ.get("JPEGTRAN"), os.environ.get("REAL")
-SIZE, ROWS = os.environ.get("SIZE", "1920x1080"), os.environ.get("ROWS")
+SIZE, ROWS = os.environ.get("PICTURE_SIZE", "1920x1080"), os.environ.get("ROWS")
 base = tempfile.mkdtemp(prefix="bg-kinds-", dir=os.environ.get("ROOM"))
 os.environ["MAGICK_TEMPORARY_PATH"] = base
 CONTENTS = ["noisy", "smooth"] + (["real"] if REAL else [])
