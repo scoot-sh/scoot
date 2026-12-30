@@ -204,6 +204,7 @@ priv fn anew() -> u64 needs { std.sys.Host, std.os.Libc } fails { std.sys.IoErro
 
 /// How much more than `before` the most has been since. The kernel counts pages on each core for itself and
 /// adds them up roughly, so the most may be told as some of them less than what there was before: that is none.
+/// Whoever asks stays on one core for that, or what others do there would move it by megabytes.
 priv fn more_than(before: u64) -> u64 needs { std.sys.Host } fails { std.sys.IoError } { most()?.saturating_sub(before) }
 
 /// Writes a file 64 KB at a time. Of one that is written at once the kernel may show two megabytes at the
@@ -251,7 +252,9 @@ priv fn hold_a_part(dir: str, kinds: Vec<(str, Vec<u8>)>) needs { std.r#test.Ass
 
 @target(os: "linux")
 test "of a picture's file only a part is held at a time, whatever kind it is, and it is read the same" {
-    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootkit.one_core.Cores } { std.r#test.with_temp_dir("bg") { dir =>
+        let cores = scootkit.one_core.stay()?
+        defer scootkit.one_core.roam(cores)
         hold_a_part(dir, [
             ("a PNG in one part", noisy_png(1000, 3000, false, 1 << 30)),
             ("a PNG in many parts", noisy_png(1000, 3000, false, 8192)),
@@ -298,7 +301,9 @@ test "of a lossy WebP's file what was read is given back" {
 
 @target(os: "linux")
 test "the process that draws gives back what it read of the file" {
-    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootkit.one_core.Cores } { std.r#test.with_temp_dir("bg") { dir =>
+        let cores = scootkit.one_core.stay()?
+        defer scootkit.one_core.roam(cores)
         put_file("${dir}/picture", noisy_png(1000, 3000, true, 1 << 30))?
         // It puts the pixels into its first file.
         let (pixels, kept) = (std.os.into_raw(scootkit.sys.memfd(64 * 64 * 4)?), std.os.Libc.fcntl(0, 0, 10i32)?)

@@ -13,6 +13,9 @@ pub struct Guest {
     /// Destroyed, and not given back yet.
     spent: Vec<bool> = [false, false]
     made: Vec<scoot.wire.Object> = []
+    /// Of the server's, which it destroyed, and how much had been said to it when the server read so.
+    /// Nothing gives such a number back, so that is where the news of it ends.
+    left: Vec<(u32, u64)> = []
     out: scoot.wire.Out = scoot.wire.Out {}
     /// (keyboard or pointer, surface) for each that is inside a surface.
     inside: Vec<(u32, u32)> = []
@@ -95,7 +98,13 @@ fn Guest.object(g: Guest, id: u32) -> scoot.wire.Object {
 }
 
 /// Whether the client destroyed it, which this may have been sent before.
-fn Guest.is_spent(g: Guest, id: u32) -> bool { id.to_u64() < g.spent.len() && g.spent[id] }
+fn Guest.is_spent(g: Guest, id: u32) -> bool { if id >= scoot.wire.SERVER { g.left.any({ x => x.0 == id }) } else { id.to_u64() < g.spent.len() && g.spent[id] } }
+
+/// Past `at` of what is said, what the client destroyed before that is nothing, and its number free.
+fn Guest.let_go(mut g: Guest, at: u64) {
+    for x in g.left { if x.1 <= at { g.made[x.0 - scoot.wire.SERVER] = scoot.wire.Object {} } }
+    g.left.retain { x => x.1 > at }
+}
 
 /// The lowest id that is free.
 pub fn Guest.fresh(g: Guest) -> u32 {
@@ -107,7 +116,7 @@ pub fn Guest.fresh(g: Guest) -> u32 {
 fn Guest.ids(g: Guest, kind: scoot.wire.Kind) -> Vec<u32> {
     let out: Vec<u32> = []
     for i in 1..g.own.len() { if !g.spent[i] && (kind is .Nothing || g.own[i].kind == kind) && !(g.own[i].kind is .Nothing | .WlCallback) { out.push(i.to_u32()) } }
-    for i in 0..g.made.len() { if (kind is .Nothing || g.made[i].kind == kind) && !(g.made[i].kind is .Nothing) { out.push(scoot.wire.SERVER + i.to_u32()) } }
+    for i in 0..g.made.len() { if !g.is_spent(scoot.wire.SERVER + i.to_u32()) && (kind is .Nothing || g.made[i].kind == kind) && !(g.made[i].kind is .Nothing) { out.push(scoot.wire.SERVER + i.to_u32()) } }
     out
 }
 
@@ -153,7 +162,13 @@ fn Guest.note(mut g: Guest, w: World, object: u32, opcode: u32, body: [u8]) {
         if letter == 'n' { g.make(word(body, at), shape.makes, of.version) }
         at += if letter == 's' || letter == 'a' { 4 + (word(body, at).to_u64() + 3) / 4 * 4 } else { 4 }
     }
-    if shape.destroys { g.drop(object) }
+    if !shape.destroys { return }
+    let knew = g.is_spent(object)
+    g.drop(object)
+    if object >= scoot.wire.SERVER && !knew {
+        g.made[object - scoot.wire.SERVER] = of
+        g.left.push((object, w.clients[g.c].out.bytes.len()))
+    }
 }
 
 priv fn without(mut all: Vec<u32>, id: u32) { all.retain { x => x != id } }
@@ -267,6 +282,7 @@ pub fn Guest.hear(mut g: Guest, mut w: World) -> str {
     let at: u64 = 0
     while at < all.bytes.len() {
         if at + 8 > all.bytes.len() { return "half a message" }
+        g.let_go(at)
         let (object, head) = (word(all.bytes, at), word(all.bytes, at + 4))
         let size = (head >> 16).to_u64()
         if size < 8 || size % 4 != 0 || at + size > all.bytes.len() { return "a message of a wrong size" }
@@ -280,6 +296,7 @@ pub fn Guest.hear(mut g: Guest, mut w: World) -> str {
         if g.kind(object) is .WlDisplay && head & 0xffff == 0 { g.error = copied(body); return if w.clients[g.c].failed && at + size == all.bytes.len() { "" } else { "an error, and then more" } }
         at += size
     }
+    g.let_go(all.bytes.len())
     if maps + sends != all.passed.len() || sends != given { return "an event without its descriptor" }
     for h in g.hands { if h.open && g.object(h.id).version >= 5 { return "news of pointer ${h.id} without a frame" } }
     ""
@@ -368,6 +385,8 @@ fn Guest.mean(mut g: Guest, object: u32, kind: scoot.wire.Kind, opcode: u32, x: 
     // Said before the server knew that the client destroyed it, and with it what it believed of it. What
     // is said later comes after the number was given back, and so to nothing. What it was given counts.
     if g.is_spent(object) && !gives(kind, opcode) { return "" }
+    // Nor does it know any more what was in what it destroyed, or on it.
+    if (kind is .ExtWorkspaceGroupHandleV1 && opcode >= 1 && opcode <= 4 || kind is .ZwlrForeignToplevelHandleV1 && (opcode == 2 || opcode == 3) || kind is .WlSurface && opcode <= 1) && g.is_spent(x[0]) { return "" }
     match (kind, opcode) {
         (.WlDisplay, 1) => {
             if x[0].to_u64() >= g.own.len() || g.own[x[0]].kind is .Nothing || !g.spent[x[0]] && !(g.own[x[0]].kind is .WlCallback) { return "an id given back that was not given up" }

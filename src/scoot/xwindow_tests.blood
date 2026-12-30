@@ -923,3 +923,29 @@ test "under the lock an X client may not drag, and it is said why" {
     assert b.run() == "" && b.w.seat.drag is .None && b.w.x.said.any({ s => s.contains("the session is locked") })
     b.w.tidings.clear()
 }
+
+test "a picture that waits when X says which window it is of comes up in that window" {
+    let b = two_servers(WHOLE)
+    b.w.watches_images = true
+    let x = b.g.fresh()
+    scoot.ask.zwp_linux_dmabuf_v1_create_params(mut b.g.out, IMAGES, x)
+    scoot.ask.zwp_linux_buffer_params_v1_add(mut b.g.out, x, 60, 0, 0, 400, 0, 0)
+    b.g.say(mut b.w)
+    let image = b.g.fresh()
+    scoot.ask.zwp_linux_buffer_params_v1_create_immed(mut b.g.out, x, image, 100, 100, XRGB, 0)
+    b.g.say(mut b.w)
+    let i = b.make(false)
+    b.show(i)
+    assert b.run() == ""
+    b.pair(i)
+    // An odd key stays asked.
+    b.w.last_wait = 10
+    b.draw(i, image)
+    assert b.w.clients[b.g.c].line.len() == 1
+    b.say_serial(i)
+    assert b.run() == ""
+    for k in b.g.waits { b.w.arrived(k) }
+    b.w.settle()
+    assert b.w.clients[b.g.c].line.is_empty()
+    assert fault(b.w) == "" && b.w.windows[0].phase is .Shown
+}
