@@ -664,21 +664,24 @@ let
       # Each for itself, so that a change to one builds one.
       one =
         b:
-        apps.all.overrideAttrs (old: {
-          name = "${b.name}-portable-${arch}-${full}";
-          outputs = [ "out" ];
-          env = old.env // {
-            BLOOD_CC = "${cc}/bin/clang";
-            target = "--target=${cc.triple}";
-          };
-          buildPhase = apps.compile "--held" [ b ];
-          installPhase = "install -Dm755 -t $out/bin built/*";
-          # Neither stripped nor given paths of Nix: what was linked is what ships.
-          dontFixup = true;
-          postFixup = "";
-          disallowedReferences = [ ];
-          allowedReferences = [ ];
-        });
+        let
+          compiling = apps.compiling b;
+        in
+        stdenv.mkDerivation (
+          compiling
+          // {
+            name = "${b.name}-portable-${arch}-${full}";
+            env = compiling.env // {
+              BLOOD_CC = "${cc}/bin/clang";
+              target = "--target=${cc.triple}";
+            };
+            buildPhase = apps.compile "--held" b;
+            installPhase = "install -Dm755 -t $out/bin built/*";
+            # Neither stripped nor given paths of Nix: what was linked is what ships.
+            dontFixup = true;
+            allowedReferences = [ ];
+          }
+        );
     in
     runCommand "scoot-blood-portable-${arch}-${full}" { allowedReferences = [ ]; } ''
       mkdir -p $out/bin

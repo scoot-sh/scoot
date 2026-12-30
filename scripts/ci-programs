@@ -1,0 +1,300 @@
+#!/usr/bin/env python3
+"""ci-programs: lets the jobs of one CI run that need the same programs compile a share each and swap them.
+
+Each program is a derivation of its own (`compiled` in nix/blood-apps.nix, or the portable ones in
+nix/blood-distro.nix). Those that no cache has are dealt out among the jobs of this run that take part, all
+of which come to the same answer by themselves. .github/actions/programs calls it, around an upload:
+
+    ci-programs share OF    compiles this job's share of what OF is made of and puts it into OUT, and meanwhile
+                            builds what BESIDE needs that hangs on no program
+    ci-programs take        fetches what the others compiled, as far as they did
+
+Nothing depends on a swap: what does not come is compiled by whoever needs it, by the `nix build` that
+follows. So a peer that is late, red or not there costs time, never an answer. Only within one run, of one
+commit: what is imported is what a job of this run says that it built, taken by the name that Nix expects,
+and unsigned. So a job trusts the others of its run, and none of this may get into a cache that others use.
+
+Reads from the environment: ME and PEERS (names of jobs, one on each line, ME among them; ` +20` behind one: what it has
+to do beside compiling is as much as 20 seconds of that), KIND (a word in
+the names of the derivations: compiled or portable), ARTIFACT (what the others' uploads are called, before
+their number), OUT, BESIDE (what else to build, one on each line; `NAME.*` is all below NAME), GH_TOKEN,
+GITHUB_REPOSITORY, GITHUB_RUN_ID.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+
+# How much work each is: the seconds it takes alone on four cores, and more for scoot, which keeps them busier.
+# One that is not here counts as 20.
+TAKES = {
+    "scoot": 80, "scootbar": 32, "scootlaunch": 34, "scootnotify": 28, "scootgreet": 27, "scootbg": 24,
+    "scootlock": 23, "scoot-look": 12, "scoot-globalshortcuts-portal": 13, "scootlock-check": 6,
+}
+# A peer that has not brought its share this long after ours was ready is not waited for.
+PATIENCE = 150
+PAUSE = 6
+NIX = ["nix", "--option", "accept-flake-config", "false"]
+
+
+def run(command, **more):
+    return subprocess.run(command, check=True, text=True, stdout=subprocess.PIPE, **more).stdout
+
+
+def say(text):
+    print(text, flush=True)
+
+
+# --- what there is to build ---------------------------------------------------
+def derivations(installables):
+    """{path: (the paths of the derivations it takes, the path of what it makes)} of all that these are made of."""
+    shown = json.loads(run([*NIX, "derivation", "show", "-r", *installables]))
+    shown = shown.get("derivations", shown)
+    full = lambda p: p if p.startswith("/") else f"/nix/store/{p}"
+    graph = {}
+    for path, d in shown.items():
+        inputs = d.get("inputDrvs")
+        if inputs is None:
+            inputs = d.get("inputs", {}).get("drvs", {})
+        out = d.get("outputs", {}).get("out", {}).get("path")
+        graph[full(path)] = {full(p) for p in inputs}, out and full(out)
+    return graph
+
+
+def name_of(drv, kind):
+    """The program that this derivation compiles, or None: `scootbar` of HASH-scootbar-compiled-1.2.3.drv."""
+    m = re.fullmatch(rf"/nix/store/[a-z0-9]{{32}}-(.+)-{kind}(?:-(?:arm64|amd64))?-[0-9][^/]*\.drv", drv)
+    # The folder with all of them is called the same.
+    return m.group(1) if m and m.group(1) != "scoot-blood" else None
+
+
+def lacking(installables):
+    """(the derivations that Nix would build for these, the paths that it would fetch)."""
+    if not installables:
+        return set(), set()
+    said = subprocess.run([*NIX, "build", "--dry-run", "--no-link", *installables],
+                          check=True, text=True, stderr=subprocess.PIPE).stderr
+    built, fetched, into = set(), set(), None
+    for line in said.splitlines():
+        if re.search(r"will be (built|fetched)", line):
+            into = built if "will be built" in line else fetched
+        elif into is not None and line.startswith("  /nix/store/"):
+            into.add(line.strip())
+        else:
+            into = None
+    return built, fetched
+
+
+def leaning(graph, on):
+    """All in graph that is made with one of `on`, those included."""
+    users = {}
+    for drv, (inputs, _) in graph.items():
+        for i in inputs:
+            users.setdefault(i, set()).add(drv)
+    found, open_ = set(), [d for d in on if d in graph]
+    while open_:
+        d = open_.pop()
+        if d not in found:
+            found.add(d)
+            open_ += users.get(d, ())
+    return found
+
+
+def deal(names, peers, busy=None):
+    """{peer: [program]}: the longest first, each to whoever has least to do yet; `busy` says who has other work."""
+    hands, load = {p: [] for p in peers}, {p: (busy or {}).get(p, 0) for p in peers}
+    for n in sorted(names, key=lambda n: (-TAKES.get(n, 20), n)):
+        p = min(peers, key=lambda p: (load[p], peers.index(p)))
+        hands[p].append(n)
+        load[p] += TAKES.get(n, 20)
+    return hands
+
+
+# --- this run -----------------------------------------------------------------
+def api(path):
+    return json.loads(run(["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/{path}"], timeout=30))
+
+
+def jobs():
+    """{name: (status, conclusion)} of this run, or {} when GitHub does not say."""
+    for again in (True, False):
+        try:
+            listed = api(f"runs/{os.environ['GITHUB_RUN_ID']}/jobs?per_page=100")["jobs"]
+            return {j["name"]: (j["status"], j["conclusion"]) for j in listed}
+        except (subprocess.SubprocessError, ValueError, KeyError) as e:
+            say(f"GitHub does not say which jobs run: {e}")
+        if again:
+            time.sleep(2)
+    return {}
+
+
+def taking_part(me, peers, seen):
+    """The peers that are in this run and not skipped. This job always is. Also one that still waits for its runner:
+    who asks a little later finds it running, and all have to deal alike."""
+    return [p for p in peers if p == me or (p in seen and seen[p][1] != "skipped")]
+
+
+def artifact(name):
+    try:
+        found = api(f"runs/{os.environ['GITHUB_RUN_ID']}/artifacts?name={name}")["artifacts"]
+    except (subprocess.SubprocessError, ValueError, KeyError):
+        return None
+    found = [a for a in found if not a.get("expired")]
+    return max(found, key=lambda a: a["id"]) if found else None
+
+
+def lines(name):
+    return [x.strip() for x in os.environ.get(name, "").splitlines() if x.strip()]
+
+
+def peers_and_busy():
+    """([peer], {peer: its other work}), as PEERS says."""
+    said = [re.fullmatch(r"(.*?)(?: \+(\d+))?", x).groups() for x in lines("PEERS")]
+    return [p for p, _ in said], {p: int(n or 0) for p, n in said}
+
+
+# --- the two halves ------------------------------------------------------------
+def beside(targets, wanted):
+    """Builds what these need that hangs on none of `wanted`. Whatever goes wrong here goes wrong again, and is
+    told, in the build that follows."""
+    installables = []
+    for t in targets:
+        if t.endswith(".*"):
+            each = json.loads(run([*NIX, "eval", "--json", t[:-2], "--apply", "builtins.mapAttrs (_: d: d.drvPath)"]))
+            installables += [f"{d}^*" for d in sorted(each.values())]
+        else:
+            installables.append(t)
+    built, fetched = lacking(installables)
+    ahead = built - leaning(derivations(installables), wanted)
+    say(f"{len(ahead)} derivations of {len(built)} hang on no program, and {len(fetched)} paths come from a cache")
+    if ahead or fetched:
+        subprocess.run([*NIX, "build", "--no-link", "--keep-going", "--stdin"], check=False, text=True,
+                       input="".join(f"{x}\n" for x in [*sorted(fetched), *(f"{d}^*" for d in sorted(ahead))]))
+
+
+def share(of):
+    (peers, busy), me, kind, out = peers_and_busy(), os.environ["ME"], os.environ["KIND"], Path(os.environ["OUT"])
+    out.mkdir(parents=True, exist_ok=True)
+    if me not in peers:
+        sys.exit(f"ci-programs: {me} is none of PEERS: {peers}")
+    graph = derivations([of])
+    programs = {d: n for d in graph if (n := name_of(d, kind))}
+    if not programs:
+        sys.exit(f"ci-programs: {of} is made of no derivation that is called -{kind}-")
+    wanted = {d: programs[d] for d in lacking([f"{d}^*" for d in sorted(programs)])[0] if d in programs}
+    if lines("BESIDE"):
+        log = open(out / "beside.log", "w")
+        child = subprocess.Popen([sys.executable, __file__, "beside", *sorted(wanted)], stdout=log, stderr=log, start_new_session=True)
+        (out / "beside.pid").write_text(str(child.pid))
+    seen = jobs() if wanted and len(peers) > 1 else {}
+    hands = deal(wanted.values(), taking_part(me, peers, seen), busy)
+    for p, names in hands.items():
+        say(f"{'this job' if p == me else p}: {' '.join(names) or 'nothing'}")
+    made = {n: graph[d][1] for d, n in wanted.items()}
+    (out / "hands.json").write_text(json.dumps({p: [made[n] for n in names] for p, names in hands.items()}))
+    mine = sorted(d for d, n in wanted.items() if n in hands[me])
+    if mine:
+        built = run([*NIX, "build", "-L", "--no-link", "--print-out-paths", *(f"{d}^*" for d in mine)]).split()
+        if len(hands) > 1:
+            pack(built, out / "share")
+            with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+                f.write(f"number={peers.index(me)}\n")
+
+
+def pack(built, to):
+    """Each program as Nix exports it, and what it refers to: that comes from a cache, so it is only named."""
+    to.mkdir()
+    for path in built:
+        with open(to / os.path.basename(path), "wb") as f:
+            subprocess.run(["nix-store", "--export", path], check=True, stdout=f)
+    refers = set(run(["nix-store", "--query", "--references", *built]).split()) - set(built)
+    (to / "references").write_text("".join(f"{r}\n" for r in sorted(refers)))
+
+
+def fetch(found, expected, work):
+    """Puts what one peer uploaded into the store, as far as it is among `expected`, and says what that was. The rest
+    is no error: a peer that asked GitHub at another moment may have dealt otherwise."""
+    packed = work / "share.zip"
+    with open(packed, "wb") as f:
+        subprocess.run(["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/artifacts/{found['id']}/zip"], check=True, stdout=f, timeout=60)
+    with zipfile.ZipFile(packed) as z:
+        z.extractall(work / "share")
+    brought = [p for p in expected if (work / "share" / os.path.basename(p)).is_file()]
+    refers = (work / "share" / "references").read_text().split()
+    if not all(re.fullmatch(r"/nix/store/[a-z0-9]{32}-[\w.+?=-]+", p) for p in refers):
+        raise ValueError(f"these are no paths of a store: {refers}")
+    if brought and refers:
+        subprocess.run([*NIX, "build", "--no-link", *refers], check=True, timeout=120)
+    # Unsigned, so only root may: they come from this run.
+    store = shutil.which("nix-store")
+    for path in brought:
+        with open(work / "share" / os.path.basename(path), "rb") as f:
+            subprocess.run(["sudo", store, "--import"], check=True, stdin=f, stdout=subprocess.DEVNULL)
+    if brought:
+        run(["nix-store", "--check-validity", *brought])
+    return brought
+
+
+def runs(pid):
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[-1].split()[0] != "Z"
+    except OSError:
+        return False  # gone, or going while it was read
+
+
+def take():
+    peers, me, out = peers_and_busy()[0], os.environ["ME"], Path(os.environ["OUT"])
+    hands = json.loads((out / "hands.json").read_text())
+    open_ = {path for p, paths in hands.items() if p != me for path in paths}
+    awaited = [p for p, paths in hands.items() if p != me and paths]
+    began = time.monotonic()
+    while awaited:
+        states = jobs()
+        for p in list(awaited):
+            state, conclusion = states.get(p, ("unknown", None))
+            # In this order: one that ends right after its upload has brought it.
+            if found := artifact(f"{os.environ['ARTIFACT']}-{peers.index(p)}"):
+                with tempfile.TemporaryDirectory() as tmp:
+                    try:
+                        brought = fetch(found, sorted(open_), Path(tmp))
+                        open_ -= set(brought)
+                        say(f"{p} brought {len(brought)} after {time.monotonic() - began:.0f} s")
+                    except (subprocess.SubprocessError, OSError, ValueError, zipfile.BadZipFile) as e:
+                        say(f"::warning title=ci-programs::what {p} brought is of no use: {e}")
+                awaited.remove(p)
+            elif state == "completed" or state == "queued" or time.monotonic() - began > PATIENCE:
+                say(f"::notice title=ci-programs::{p} is {conclusion or state} and has not brought its {len(hands[p])} programs")
+                awaited.remove(p)
+        if awaited:
+            time.sleep(PAUSE)
+    if open_:
+        say(f"compiled here, as nobody brought it: {' '.join(sorted(os.path.basename(p)[33:] for p in open_))}")
+    if (out / "beside.pid").exists():
+        pid = (out / "beside.pid").read_text()
+        while runs(pid):
+            time.sleep(0.5)
+        say(f"beside it, until {time.monotonic() - began:.0f} s:")
+        # Without Nix's long lists of paths.
+        said = (out / "beside.log").read_text().splitlines()
+        say("\n".join(x for x in said if not re.match(r"  /nix/store/|copying path |waiting for lock |building '", x)))
+
+
+def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "share":
+        share(sys.argv[2])
+    elif sys.argv[1:] == ["take"]:
+        take()
+    elif len(sys.argv) >= 2 and sys.argv[1] == "beside":
+        beside(lines("BESIDE"), set(sys.argv[2:]))
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()
