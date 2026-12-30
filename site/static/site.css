@@ -135,9 +135,9 @@
 .site-nav .icon-button:hover {
   color: var(--site-color-white);
 }
-/* The switch shows what it brings: the sun in the dark theme, the moon in the light one. */
-#theme[data-next='dark'] .icon-sun,
-#theme[data-next='light'] .icon-moon {
+/* The icon is the theme you are in; the name and the tooltip say what a press does. */
+#theme[data-next='dark'] .icon-moon,
+#theme[data-next='light'] .icon-sun {
   display: none;
 }
 /* Search is the control with a face. A browser without popovers gets links for it and the menu. */
