@@ -596,3 +596,13 @@ if !s.toasts.allows(source) { return .Ok { locked: false } }
 ====
 .Some(Key { pressed: true, keysym: key.keysym, code: 0, modifiers })
 >>>>
+
+<<<< scootlock/lock.blood  # a screen reader is told that the last two letters are the same
+    if edited { l.edited(now) }
+}
+====
+    let text = l.line.view()
+    if edited && text.len() > 1 && text[text.len() - 1] == text[text.len() - 2] { l.hears.say("Twice", false) }
+    if edited { l.edited(now) }
+}
+>>>>

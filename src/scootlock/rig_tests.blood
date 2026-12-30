@@ -27,8 +27,9 @@ struct Rig {
     row: str = ""
     /// All that the reader was told, bit by bit.
     listened: Vec<str> = []
-    /// Other letters are typed, as many and at the same time.
+    /// Every second letter is another, typed at the same time; and how many were typed.
     swaps: bool = false
+    typed: u64 = 0
     /// Caps Lock, as far as it was told: a keyboard that is elsewhere says nothing.
     caps: bool = false
 }

@@ -27,11 +27,14 @@ priv fn Rig.drawn(r: Rig) -> u64 {
 /// The keys that type, each with the one that is struck for it in a second run.
 priv const PARTNERS: [(u32, u32); 5] = [(16, 18), (23, 24), (25, 35), (30, 31), (22, 57)]
 
-/// A key is struck, for the lock and for the account of it. In a second run it types
-/// another letter; with Ctrl it types nothing, and stays.
+/// A key is struck, for the lock and for the account of it. In a second run every second one
+/// that types is another letter, so that two of the same are not; with Ctrl none types.
 priv fn Rig.strike(mut r: Rig, key: u32) needs { std.sys.Clock } {
     let code = key
-    if r.swaps && r.c.held_keys & scootui.pretend.CTRL == 0 { for (a, b) in PARTNERS { if key == a { code = b } else if key == b { code = a } } }
+    if r.c.held_keys & scootui.pretend.CTRL == 0 { for (a, b) in PARTNERS { if key == a || key == b {
+        r.typed += 1
+        if r.swaps && r.typed % 2 == 0 { code = if key == a { b } else { a } }
+    } } }
     if r.c.focus != 0 { r.account.key(code, r.c.held_keys & scootui.pretend.SHIFT != 0, r.c.held_keys & scootui.pretend.CTRL != 0, r.c.caps(), std.sys.Clock.now(), r.judge >= 0) }
     r.c.key(code)
 }
@@ -310,7 +313,7 @@ priv fn Rig.compare(mut r: Rig) -> str needs { std.sys.Host, std.sys.Clock.TestC
     why
 }
 
-/// With a screen reader it is played once more, with other letters typed: nothing that the
+/// With a screen reader it is played once more, with every second letter another: nothing that the
 /// reader is told may be different, or it could tell one password from another.
 priv fn storm(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } fails { scoot_look.Bad, scootui.draw.font.Unusable, std.os.Errno, std.sys.IoError } {
     try {
@@ -400,7 +403,7 @@ test "whatever comes in whatever order, only a yes opens it, and at rest every p
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
         std.r#test.with_temp_dir("storm") { dir =>
             provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?.set("DBUS_SESSION_BUS_ADDRESS", "unix:path=${dir}/bus")?), std.sys.Clock.Test } {
-                let plays = scootui.pretend.plays([0u64, 15, 16, 1, 2, 3, 6, 261, 1_000_000_000], 6)
+                let plays = scootui.pretend.plays([0u64, 15, 16, 1, 2, 3, 6, 39, 261, 1_000_000_000], 6)
                 for seed in plays.seeds {
                     let tale: Vec<str> = []
                     scootui.pretend.says("scootlock", seed)
