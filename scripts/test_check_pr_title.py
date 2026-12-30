@@ -340,7 +340,9 @@ class Workflow(unittest.TestCase):
 
     def test_it_is_not_gated_on_the_changed_paths(self):
         # A docs-only queue entry still checks its title.
-        self.assertNotRegex(self.job_block("repo-rules"), r"(?m)^    (needs|if):")
+        # It waits for a job, but runs whatever became of that one, also when it was skipped.
+        self.assertEqual(re.findall(r"(?m)^    (?:needs|if):.*", self.job_block("repo-rules")),
+                         ["    needs: session-and-promo", "    if: ${{ !cancelled() }}"])
 
     def test_only_the_steps_that_ask_github_get_the_token(self):
         steps = self.job_block("repo-rules").split("\n      - ")
