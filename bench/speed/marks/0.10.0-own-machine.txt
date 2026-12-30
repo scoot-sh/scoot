@@ -1,5 +1,6 @@
-Every row of 0.10.0 on our own machine (vm2, 12 cores, on a Mac that others use), as blood/SPEED.md sums them up. Medians of rounds played by turns.
-Verdicts are of a two-sided sign test on the pairs (p < 0.05). "middle": a memory in whole MB, compared as it is, and listed only where it was lost.
+The rows of 0.10.0 on our own machine (vm2, 12 cores, on a Mac that others use), as docs/SPEED.md sums them up. Medians of rounds played by turns.
+Verdicts are of a two-sided sign test on the pairs (p < 0.05). "middle": a memory in whole MB, compared as it is, and listed only where Blood's was not the lower one.
+"A second at rest" is not listed where every round was 0 on both sides: 6 programs in the first run, 5 in the fresh rounds, 1 in the last.
 Each line: verdict | what | row | Rust | Blood | less in | which script, or how many rounds.
 
 == 1. First run: Rust and Blood of 28613d150, 28 and 29 December 2026: 287 won, 40 level, 1 lost

@@ -83,7 +83,7 @@ They are mended since. The first mend held a client in a window of another deskt
   | 2,000 empty commits a second, each with another margin | 16.2 | 2.78 | 2.74 | 25 of 60, level |
 
   The last row in a window of another desktop (`HOST=SCOOT`), of `c1449388a`, the first form of the mended code, 20 rounds twice: 6.49 and 5.94 before, 7.01 and 6.07 now, less than before in 6 and 9 of 20: level. Rust was not measured there.
-- **A limit that is left.** In a window of a desktop that shows 144 frames a second, a client that needs 17 to 20 ms for a picture, beside one that commits only empty frames: 28 to 30 pictures a second. Alone it has 36 to 47, and beside the other it had 24 to 26 before the change (two live runs each, by the reviewer).
+- **A limit that is left.** In a window of a desktop that shows 144 frames a second, a client that needs 17 to 20 ms for a picture, beside one that commits only empty frames: 28 to 30 pictures a second. Alone it has 36 to 47, and beside the other it had 24 to 26 before the change (live runs by the reviewer: the pair twice for each picture time, the client alone once).
   An empty frame that is told while the client draws holds back the news of its picture, by up to 16.7 ms.
 - **A run before it**, of `28613d150` with a first form of the script: the launcher 12.7 and 21.4 (8 of 60), the panel after 1.5 ms 7.08 and 14.3, after 60 ms 0.14 and 0.88 (40 rounds).
   That form took any new picture for the end. Rust hands out the same picture once more for an empty commit, so its figures there are too low, and the 0.14 is not one of the panel at all.
@@ -475,7 +475,8 @@ the switcher at other scales and memory after 10 s, whose scripts are not in the
 ## 0.10.0 on our own machine
 
 A virtual machine with 12 cores on a Mac that others use. Rust and Blood of `28613d150`, by turns, medians, with what GitHub's machines cannot play: the lock, the switcher at three scales, popups with networks, pretended screens, memory after 10 s.
-Every row of all three runs is in `bench/speed/marks/0.10.0-own-machine.txt`.
+The rows of all three runs are in `bench/speed/marks/0.10.0-own-machine.txt`, with two kinds left out and not counted here.
+"A second at rest" is not listed where every round was 0 on both sides: 6 programs in the first run, 5 in the fresh rounds, 1 in the last. Memory in whole MB, of large pictures, is listed only where Blood's was not the lower one.
 
 | | Rows | Won | Level | Lost |
 |---|---|---|---|---|
@@ -516,7 +517,7 @@ Every row of all three runs is in `bench/speed/marks/0.10.0-own-machine.txt`.
 | As shipped, scootbg | start by the clock, ms | 5.444 / 4.903, 11 of 12 | 5.25 / 4.924, 37 of 60, **level** |  |
 | Popups | tray: the second, us | 357 / 303, 39 of 60 | 528 / 477, 35 of 60, **level** |  |
 
-Level by their nature are six more: a second at rest of the bar and of the lock (0 on both sides), screenshots refused (none, at two sizes), and the pointer on a pretended screen, 60 frames a second with the GPU and without.
+Level by their nature are six more: a second at rest of the bar and of the lock (0 on both sides but for one round of Rust's each), screenshots refused (none, at two sizes), and the pointer on a pretended screen, 60 frames a second with the GPU and without.
 
 **Level in one run and won in the last:**
 
@@ -540,7 +541,11 @@ Level by their nature are six more: a second at rest of the bar and of the lock 
 |  | wifi_tip: the first, us | 540 / 465, 14 of 20, **level** | 535 / 429, 45 of 60 |  |
 | Wallpaper | start, ms | 1.14 / 1.06, 39 of 60 | 0.98 / 1.02, 34 of 60, **level** | 0.95 / 0.86, 41 of 60 |
 
-Of the switcher's first opening at scale 1 Blood's median is the higher one in the second run, though it took less in 40 of 60 pairs. The first start of the launcher with programs installed before is won in the same way in the first run (4.27 and 4.51 ms, 40 of 60), and plainly in the second (7.48 and 6.52, 45).
+**Three rows are won by the pairs though Blood's median is the higher one**, each in one run:
+
+- The switcher's first opening at scale 1, in the fresh rounds: 1,559 and 1,569 us, less in 40 of 60.
+- The first start of the launcher with programs installed before, in the first run: 4.27 and 4.51 ms, 40 of 60. In the fresh rounds it is won plainly, 7.48 and 6.52, 45 of 60.
+- A picture of 1920x1080, in the run of `0ffce1293`: 28.9 and 30.0 ms, 51 of 60; the means are 29.3 and 26.9. In the two runs before it is won plainly, 34.9 and 32.6, then 34.1 and 31.3, 55 of 60 in both.
 
 **Some of what was won**, all the rest is in the file:
 
