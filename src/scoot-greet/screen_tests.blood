@@ -365,6 +365,36 @@ test "the pointer opens the list of sessions, and the one it picks is started" {
     }
 }
 
+test "whoever's password was on its way when another was picked gets the session that was named for them" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        // Bob is only picked, or a session for him, too.
+        for his in [false, true] {
+            std.r#test.with_temp_dir("login") { dir =>
+                provide { std.sys.Env.Overlay(house(dir, "${ANN}${BOB}", "")?), std.sys.Clock.Test } {
+                    std.sys.Fs.write("${dir}/data/wayland-sessions/two.desktop", b"[Desktop Entry]\nName=Two\nExec=start-two\n")?
+                    std.sys.Fs.write("${dir}/root/var/lib/scootgreet/state", b"last-user ann\n")?
+                    let r = up_on(dir, 1280, 800)?
+                    assert r.g.flow.who() == "ann" && r.asked() == "{\"type\":\"cancel_session\"}\n"
+                    r.told("{\"type\":\"success\"}")
+                    let _ = r.asked()
+                    r.told(message("secret", "Password: "))
+                    r.g.pick_session(1)
+                    r.types([Q, ENTER])
+                    assert r.g.session_name() == "Two" && r.asked().contains("post_auth_message_response")
+                    r.g.flow.choose("bob", ms())
+                    r.g.follow()
+                    assert r.g.session_name() == "One"
+                    if his { r.g.pick_session(0) }
+                    r.told("{\"type\":\"success\"}")
+                    let start = r.asked()
+                    if !start.starts_with("{\"type\":\"start_session\",\"cmd\":[\"start-two\"]") { std.r#test.fail_msg("a session for him ${his}: ${start}") }
+                    r.close()
+                }
+            }?
+        }
+    }
+}
+
 /// The first of what one part of the screen drew, with how much covers what is behind.
 priv fn Stand.first_pixel(r: Stand, id: u32) -> [u8; 4] {
     let p = r.c.faces[r.c.faces.find_index(|f| f.id == id) ?? 0].picture

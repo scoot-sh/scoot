@@ -358,6 +358,7 @@ another; Up and Down change it without opening the list. A long list
 shows what fits above it and scrolls. The pick holds through a wrong
 password, and the screen remembers it for the person who logs in. Picked
 before anyone is named, it is for whoever logs in, until you pick again.
+Picked for one person, it stays theirs when you pick one for another.
 Each person gets the session they started last time, if it is still
 installed; the `session` setting is for everyone the screen has not
 remembered yet. The session never covers the clock or the card: when a name

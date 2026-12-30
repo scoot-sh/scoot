@@ -245,8 +245,14 @@ test "a session picked for someone is not another's" {
     let s = Settings.new()
     r.pick(2, "ann")
     assert r.offer("ann", s) == .Session(2) && r.offer("", s) == .Session(7) && r.offer("bob", s) != .Session(2)
+    // One for bob leaves hers.
+    r.pick(4, "bob")
+    assert r.offer("ann", s) == .Session(2) && r.offer("bob", s) == .Session(4) && r.offer("", s) == .Session(7)
     r.pick(3, "")
     assert r.offer("ann", s) == .Session(3) && r.offer("", s) == .Session(3)
+    r.pick(5, "ann")
+    r.pick(6, "ann")
+    assert r.offer("ann", s) == .Session(6) && r.offer("bob", s) == .Session(3) && r.picks.len() == 2
 }
 
 test "a session's file that is too large is left out, and said to be" {

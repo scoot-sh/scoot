@@ -323,6 +323,18 @@ v.on.owes.card = true } }
     let (x, y) = (b.rect.x + r.x, b.rect.y + r.y + 1)
 >>>>
 
+<<<< scoot-greet/roster.blood  # a session picked for one is forgotten when one is picked for another
+who != "" && p.0 != who
+====
+false && p.0 != who
+>>>>
+
+<<<< scoot-greet/roster.blood  # who is on their way in gets the session of whoever was picked since
+if r.picks[k].0 == "" || r.picks[k].0 == who { return
+====
+if r.picks[k].0 == "" || r.picks[k].0 != "" { return
+>>>>
+
 <<<< scoot-greet/flow.blood  # a password typed for someone picked goes to whoever was named before
     if f.then == .Pick { return }
 ====
