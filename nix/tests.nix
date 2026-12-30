@@ -7665,8 +7665,12 @@ let
       # config), the docs site is refused like any unfree package.
       (
         assert
-          !(builtins.tryEval (pkgs.callPackage ./docs-site.nix { design-lab = built.docs-site.lab; }).drvPath)
-          .success;
+          !(builtins.tryEval
+            (pkgs.callPackage ./docs-site.nix {
+              design-lab = built.docs-site.lab;
+              redpen = built.docs-site.redpen;
+            }).drvPath
+          ).success;
         true
       )
     ]
