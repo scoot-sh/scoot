@@ -585,7 +585,9 @@ fn Greeter.powers_changed(mut g: Greeter) {
     g.recard()
 }
 
-fn Greeter.pick_session(mut g: Greeter, i: u64) { if g.flow.takes_session() { g.roster.pick(i, g.flow.who()) } }
+fn Greeter.pick_session(mut g: Greeter, i: u64) {
+    if g.flow.takes_session() { g.roster.pick(i, g.flow.who(), g.flow.under_way(), g.settings) }
+}
 
 /// It is over; the exit status.
 fn Greeter.end(mut g: Greeter, e: Ending) -> u8 needs { std.sys.Clock, std.sys.Fs, std.os.Libc, std.sys.Env } {

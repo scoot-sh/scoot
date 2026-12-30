@@ -104,6 +104,8 @@ priv enum Then {
     Back { forget: bool }
     /// Sign in the person who was picked.
     Pick
+    /// To the name: "Other…" was picked, so whose login this is is not meant any more.
+    Other
 }
 
 /// The words under the field.
@@ -215,10 +217,10 @@ pub fn Flow.lost(mut f: Flow, now: u64) {
     }
     // Who asked to go back is asked for a name when it is back; whoever was about
     // to sign in does so.
-    if then is .Back { forget } {
+    if then is .Back | .Other {
         f.whose = .None
         f.picked = false
-        if forget { f.name.clear() }
+        if then is .Back { forget } && forget { f.name.clear() }
     }
     let same = f.talk.user.clone()
     if f.stage is .Leaving { go } { if go {
@@ -260,14 +262,8 @@ pub fn Flow.reply(mut f: Flow, r: Reply, now: u64) {
     // What waited for greetd to answer; while it is still its turn, it waits on.
     match f.then {
         .Nothing | .Answer => {}
-        .Back { forget } => match f.stage {
-            .Prompt | .Refused => f.leave(forget, now)
-            .Waiting => f.compose()
-            _ => {
-                f.then = .Nothing
-                if forget && f.stage == .Name { f.name.clear(); f.picked = false }
-            }
-        }
+        .Back { forget } => f.goes_back(forget, now)
+        .Other => f.goes_back(false, now)
         .Pick => {
             if f.stage is .Prompt | .Refused { f.leave(false, now) }
             match f.stage {
@@ -288,13 +284,25 @@ pub fn Flow.reply(mut f: Flow, r: Reply, now: u64) {
     }
 }
 
+/// Back to the name, once greetd lets go.
+priv fn Flow.goes_back(mut f: Flow, forget: bool, now: u64) {
+    match f.stage {
+        .Prompt | .Refused => f.leave(forget, now)
+        .Waiting => f.compose()
+        _ => {
+            f.then = .Nothing
+            if forget && f.stage == .Name { f.name.clear(); f.picked = false }
+        }
+    }
+}
+
 /// The answer of `todo` went out.
 pub fn Flow.sent(mut f: Flow) { f.wipe_lines() }
 
 /// Enter.
 pub fn Flow.enter(mut f: Flow, now: u64) {
     // Nothing of theirs is there to send yet.
-    if f.then == .Pick { return }
+    if f.then is .Pick | .Other { return }
     // The latest key counts.
     if f.then is .Back { f.then = .Nothing; f.compose() }
     match f.stage {
@@ -309,8 +317,13 @@ pub fn Flow.enter(mut f: Flow, now: u64) {
 /// Escape (`leave`), or Shift+Tab: back to the name.
 pub fn Flow.back(mut f: Flow, leave: bool, now: u64) {
     // The name of someone picked is not that of who sits here now.
-    let forget = f.then == .Pick || (if f.whose is .Some(w) { w.listed } else { false })
-    if f.then == .Pick { f.picked = false }
+    let forget = if f.whose is .Some(w) { w.listed } else { false }
+    // Nor is whoever was there before them meant again.
+    if f.then == .Pick {
+        f.name.clear()
+        f.picked = false
+        f.then = .Other
+    }
     if f.is_quiet(now) {
         if leave { f.give_up() }
         return
@@ -332,7 +345,7 @@ pub fn Flow.back(mut f: Flow, leave: bool, now: u64) {
         }
         .Prompt | .Refused => f.leave(forget, now)
         .Waiting => {
-            f.then = .Back { forget }
+            if f.then != .Other { f.then = .Back { forget } }
             f.compose()
         }
         .Name | .Leaving => if leave { f.edited(now) }
@@ -360,7 +373,7 @@ pub fn Flow.choose(mut f: Flow, who: str, now: u64) {
         .Prompt | .Refused => f.leave(false, now)
         .Waiting => {
             f.picked = some
-            f.then = if some { .Pick } else { .Back { forget: false } }
+            f.then = if some { .Pick } else { .Other }
             f.compose()
             return
         }
@@ -640,7 +653,7 @@ priv fn Flow.compose(mut f: Flow) {
     }
     let text = ""
     for i in first..f.notes.len() { text = if text == "" { f.notes[i].clone() } else { "${text} ${f.notes[i]}" } }
-    let after = if f.stage is .Waiting && f.then is .Back | .Pick { GOING_BACK } else if f.wants_finger() { FINGER } else { "" }
+    let after = if f.stage is .Waiting && f.then is .Back | .Pick | .Other { GOING_BACK } else if f.wants_finger() { FINGER } else { "" }
     if after != "" {
         let ended = text.ends_with(".") || text.ends_with("!") || text.ends_with("?") || text.ends_with("…")
         text = "${text}${if ended { "" } else { "." }} ${after}"

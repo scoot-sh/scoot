@@ -285,6 +285,7 @@ steps and rules (`twin_steps.py`, `twin_wanted.py`) name the row where they are 
 | G7 | Login: on tall outputs the people start in the wrong place; the caret is not painted again when a power button goes | live | `screen` |
 | G8 | Login: `login --session` reads desktop files less strictly than the list; the help of `session` leaves out `--journal` | read; live | `login.rs`, `cli.rs` |
 | G9 | Lock: after "The password could not be checked. Try again." or a closed account's words, a letter typed and erased has it say "That password didn't work. Try again.", though none was refused | read | `scootlock/src/view.rs`, `auth/policy.rs` |
+| G10 | Login: while a password is checked, "Other..." and then a session: that person gets the session, and it is remembered as theirs; a pick for someone else takes theirs away | read | `screen/flow.rs`, `who` and `choose_session` |
 
 ## scootbg
 

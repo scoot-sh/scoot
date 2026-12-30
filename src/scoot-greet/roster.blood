@@ -13,8 +13,10 @@ pub struct Roster {
     /// The person named at once: only theirs is a picture on the card.
     pub first: str = ""
     pub title: str = ""
-    /// The sessions picked by hand, and for whom; "" is whoever comes. The newest last.
-    priv picks: Vec<(str, u64)> = []
+    /// The session picked by hand, and for whom; "" is whoever comes.
+    priv picked: Option<(str, u64)> = .None
+    /// Whose login was under way when one was picked for somebody else, and what they get.
+    priv held: Option<(str, Offer)> = .None
     priv root: str
 }
 
@@ -44,20 +46,22 @@ pub fn shown_name(p: Person) -> str {
     if bare(name) == "" { fit(p.login, scootui.draw.bound.NAME) } else { name }
 }
 
-/// A session was picked while `who` was to sign in, "" for nobody yet. What was picked
-/// for others stays: the login of one of them may still be on its way.
-pub fn Roster.pick(mut r: Roster, i: u64, who: str) {
-    r.picks.retain({ p => who != "" && p.0 != who })
-    r.picks.push((who.clone(), i))
+/// A session was picked while `who` was to sign in, "" for nobody yet. It takes the place of
+/// the last pick, but `under_way`, whose login greetd has, gets what was named for them.
+pub fn Roster.pick(mut r: Roster, i: u64, who: str, under_way: str, s: Settings) {
+    r.held = if under_way == "" || under_way == who { .None } else { .Some((under_way.clone(), r.offer(under_way, s))) }
+    r.picked = .Some((who.clone(), i))
+}
+
+/// Forgets what was held for a login that is over, unless they are named again.
+pub fn Roster.settle(mut r: Roster, who: str, under_way: str) {
+    if r.held is .Some((login, _)) && login != who && login != under_way { r.held = .None }
 }
 
 /// What `who` gets.
 pub fn Roster.offer(r: Roster, who: str, s: Settings) -> Offer {
-    let k = r.picks.len()
-    while k > 0 {
-        k -= 1
-        if r.picks[k].0 == "" || r.picks[k].0 == who { return .Session(r.picks[k].1) }
-    }
+    if r.held is .Some((login, offer)) && login == who { return offer.clone() }
+    if r.picked is .Some((login, i)) && (login == "" || login == who) { return .Session(i) }
     if who == "" { r.plan.offer.clone() } else { r.plan.offer_for(who, r.sessions, r.memory, s) }
 }
 

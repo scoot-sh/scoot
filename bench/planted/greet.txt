@@ -323,19 +323,50 @@ v.on.owes.card = true } }
     let (x, y) = (b.rect.x + r.x, b.rect.y + r.y + 1)
 >>>>
 
-<<<< scoot-greet/roster.blood  # a session picked for one is forgotten when one is picked for another
-who != "" && p.0 != who
+<<<< scoot-greet/roster.blood  # who is on their way in loses their session when one is picked for another
+if under_way == "" || under_way == who { .None }
 ====
-false && p.0 != who
+if under_way != who || under_way == who { .None }
 >>>>
 
-<<<< scoot-greet/roster.blood  # who is on their way in gets the session of whoever was picked since
-if r.picks[k].0 == "" || r.picks[k].0 == who { return
+<<<< scoot-greet/roster.blood  # what was held for a login outlives it
+{ r.held = .None }
 ====
-if r.picks[k].0 == "" || r.picks[k].0 != "" { return
+{ let _ = r.held is .None }
+>>>>
+
+<<<< scoot-greet/flow_shown.blood  # a session picked after "Other…" is for whoever was named before
+ && f.then != .Other {
+====
+ {
+>>>>
+
+<<<< scoot-greet/flow.blood  # who picks someone and goes back means whoever was named before
+            if f.then != .Other { f.then = .Back { forget } }
+====
+            f.then = .Back { forget }
+>>>>
+
+<<<< scoot-greet/flow.blood  # a name typed too early after "Other…" is sent as the password of whoever was named before
+if f.then is .Pick | .Other { return }
+====
+if f.then == .Pick { return }
+>>>>
+
+<<<< scoot-greet/greeter.blood  # the session is written down for whoever is named, not for who got in
+g.roster.note(g.flow.talk.user,
+====
+g.roster.note(g.flow.who(),
+>>>>
+
+<<<< scoot-greet/greeter.blood  # a session can still be picked while one starts
+    if g.flow.takes_session() { g.roster.pick(
+====
+    if g.flow.takes_choice() || g.flow.talk.is_starting() { g.roster.pick(
 >>>>
 
 <<<< scoot-greet/flow.blood  # a password typed for someone picked goes to whoever was named before
-    if f.then == .Pick { return }
+    if f.then is .Pick | .Other { return }
 ====
+    if f.then == .Other { return }
 >>>>

@@ -388,11 +388,94 @@ test "whoever's password was on its way when another was picked gets the session
                     r.told("{\"type\":\"success\"}")
                     let start = r.asked()
                     if !start.starts_with("{\"type\":\"start_session\",\"cmd\":[\"start-two\"]") { std.r#test.fail_msg("a session for him ${his}: ${start}") }
+                    r.told("{\"type\":\"success\"}")
+                    let state = r.remembered(dir)
+                    if !state.ends_with("\nlast-user ann\nsession ann two\n") { std.r#test.fail_msg("a session for him ${his}: ${state}") }
                     r.close()
                 }
             }?
         }
     }
+}
+
+test "once a session starts no other can be picked, and it is the one that is remembered" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, ANN, "")?), std.sys.Clock.Test } {
+                std.sys.Fs.write("${dir}/data/wayland-sessions/two.desktop", b"[Desktop Entry]\nName=Two\nExec=start-two\n")?
+                std.sys.Fs.write("${dir}/root/var/lib/scootgreet/state", b"last-user ann\n")?
+                let r = up_on(dir, 1280, 800)?
+                let _ = r.asked()
+                r.told("{\"type\":\"success\"}")
+                let _ = r.asked()
+                r.told(message("secret", "Password: "))
+                r.g.pick_session(1)
+                r.types([Q, ENTER])
+                let _ = r.asked()
+                r.told("{\"type\":\"success\"}")
+                assert r.asked().starts_with("{\"type\":\"start_session\",\"cmd\":[\"start-two\"]")
+                r.g.pick_session(0)
+                r.g.follow()
+                assert r.g.session_name() == "Two"
+                r.told("{\"type\":\"success\"}")
+                assert r.remembered(dir).ends_with("\nlast-user ann\nsession ann two\n")
+                r.close()
+            }
+        }?
+    }
+}
+
+test "a session picked after Other… is not for whoever's password is still being checked" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        // "Other…" is picked at once, or bob and then the name again, as Escape does where the
+        // row has no room; and her password is right or not.
+        for (picks, right) in [(false, true), (true, true), (false, false), (true, false)] {
+            std.r#test.with_temp_dir("login") { dir =>
+                provide { std.sys.Env.Overlay(house(dir, "${ANN}${BOB}", "")?), std.sys.Clock.Test } {
+                    for name in ["Two", "Zed"] { std.sys.Fs.write("${dir}/data/wayland-sessions/${name.lower()}.desktop", std.bytes.of_str("[Desktop Entry]\nName=${name}\nExec=start-${name.lower()}\n"))? }
+                    std.sys.Fs.write("${dir}/root/var/lib/scootgreet/state", b"last-user ann\n")?
+                    let r = up_on(dir, 1280, 800)?
+                    let _ = r.asked()
+                    r.told("{\"type\":\"success\"}")
+                    let _ = r.asked()
+                    r.told(message("secret", "Password: "))
+                    r.g.pick_session(1)
+                    r.types([Q, ENTER])
+                    assert r.g.session_name() == "Two" && r.asked().contains("post_auth_message_response")
+                    if picks { r.g.flow.choose("bob", ms()); r.g.flow.back(true, ms()) } else { r.g.flow.choose("", ms()) }
+                    r.g.follow()
+                    // The row names nobody, and the session is not hers.
+                    assert r.g.controls.person == 2 && r.g.session_name() == "One"
+                    r.g.pick_session(2)
+                    r.g.follow()
+                    assert r.g.session_name() == "Zed"
+                    if right {
+                        r.told("{\"type\":\"success\"}")
+                        let start = r.asked()
+                        if !start.starts_with("{\"type\":\"start_session\",\"cmd\":[\"start-two\"]") { std.r#test.fail_msg("bob first ${picks}: ${start}") }
+                        r.told("{\"type\":\"success\"}")
+                        let state = r.remembered(dir)
+                        if !state.ends_with("\nlast-user ann\nsession ann two\n") { std.r#test.fail_msg("bob first ${picks}: ${state}") }
+                    } else {
+                        r.told(REFUSED)
+                        assert r.asked() == "{\"type\":\"cancel_session\"}\n"
+                        r.told("{\"type\":\"success\"}")
+                        assert r.g.flow.field() == .Name && r.g.session_name() == "Zed"
+                        // Whoever types a name next has it.
+                        r.types([Q, ENTER])
+                        assert r.g.flow.who() == "q" && r.g.session_name() == "Zed"
+                    }
+                    r.close()
+                }
+            }?
+        }
+    }
+}
+
+/// What is written down once the login is over.
+priv fn Stand.remembered(mut r: Stand, dir: str) -> str needs { std.sys.Host, std.os.Libc, std.sys.Clock, std.r#test.Asserts } {
+    assert r.g.flow.ending() is .Some(e) && r.g.end(e) == STARTED
+    try { std.text.from_utf8_lossy(std.sys.Fs.read("${dir}/root/var/lib/scootgreet/state")?) } catch { std.sys.IoError { .. } => "nothing is written down" }
 }
 
 /// The first of what one part of the screen drew, with how much covers what is behind.

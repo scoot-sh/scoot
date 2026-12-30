@@ -98,6 +98,7 @@ fn Greeter.follow(mut g: Greeter) {
         }
     }
     g.controls.has_sessions = g.trim.is_live() && g.trim.shows_chip() && g.flow.takes_session()
+    g.roster.settle(g.flow.who(), g.flow.under_way())
     if g.trim.is_live() && g.roster.offer(g.flow.who(), g.settings) is .Session(i) && i < g.trim.sessions.len() { g.controls.session = i }
     let room = g.trim.shows_corner()
     for p in POWERS {
