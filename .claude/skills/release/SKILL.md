@@ -11,7 +11,7 @@ red and report it: a red is a bug until a log proves otherwise.
 
 ## 1. Pick the path
 
-- `scripts/release-pr` only counts changes of the programs (`blood/`, its
+- `scripts/release-pr` only counts changes of the programs (`src/`, its
   compiler, `flake.lock`). If a `chore: release vX.Y.Z` PR is open, use it. If the changes are Nix-only,
   CI-only or docs-only there is none: hand-cut (below).
 - Hand-cut: write the version into `VERSION`; add

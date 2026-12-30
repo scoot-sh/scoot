@@ -38,7 +38,7 @@ prove the wiring.** The worked example is `formal/README.md`.
    what they model.
    - **`verify`:** call the shipping code, never a copy. Keep the world small,
      write a check as `prove.flaw(verify.check(...) { ... }) == ""`, and of a
-     `prove.walk` assert the exact count of states (`blood/TESTS.md`).
+     `prove.walk` assert the exact count of states (`docs/TESTS.md`).
    - **Lean:** model unbounded integers (`Int`/`Nat`) and state the `i32`
      preconditions explicitly; prove termination separately if the code loops.
      No Mathlib: core Lean, `omega`, `simp`, induction.
@@ -111,7 +111,7 @@ prove the wiring.** The worked example is `formal/README.md`.
   Nix or `$JAVA`). Tools install under `~/.local/share/scoot-formal`, not in
   the checkout.
 - Layout: `formal/lean/ScootLayout.lean`, `formal/tla/ScootBgClaim.tla` +
-  `.cfg`, `blood/scoot-prove` for what the packages' tests say about a proof, and
+  `.cfg`, `src/scoot-prove` for what the packages' tests say about a proof, and
   the report in `formal/README.md`. The Kani trial on the code in Rust is at
   `rust-final:formal/kani`.
 - The repo rules still apply: MIT, no upstream issues/PRs, conventional

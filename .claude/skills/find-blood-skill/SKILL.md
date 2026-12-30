@@ -1,6 +1,6 @@
 ---
 name: find-blood-skill
-description: Start here for any Blood (.blood) work in scoot. Finds the Blood toolchain and the guide that matches it, and gives scoot's own rules. Use when a task touches blood/, a .blood file, package.blood or workspace.blood, or asks to port a scoot app to Blood.
+description: Start here for any Blood (.blood) work in scoot. Finds the Blood toolchain and the guide that matches it, and gives scoot's own rules. Use when a task touches src/ or bench/, a .blood file, package.blood or workspace.blood, or asks to port a scoot app to Blood.
 ---
 
 # Blood in scoot
@@ -21,8 +21,8 @@ says how to get one. Never copy the skill into the repository.
 
 1. `SKILL.md` in that folder. No folder, only the command: `blood guide`, then
    `blood guide language`, `ownership`, `effects` and `traps`.
-2. `blood/README.md`: what the guide leaves out, found the hard way here.
-3. `blood/PORT.md`: the state, what "done" means, and how code here is designed.
+2. `docs/README.md`: what the guide leaves out, found the hard way here.
+3. `docs/PORT.md`: the state, what "done" means, and how code here is designed.
 
 ## 3. Look things up instead of guessing
 
