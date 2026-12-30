@@ -588,7 +588,7 @@ priv fn Screen.whole(s: Screen) -> Scale { .Whole { n: std.num.max(s.factor ?? 1
 <<<< scootkit/proc.blood  # Child.end
 pub fn Child.end(c: Child) needs { scootkit.sys.Sys } { if c.pid > 0 { let _ = scootkit.sys.Sys.kill(0 - c.pid, 9) ?? 0 } }
 ====
-pub fn Child.end(c: Child) needs { scootkit.sys.Sys } { if c.pid > 0 { let _ = scootkit.sys.Sys.kill(1 - c.pid, 9) ?? 0 } }
+pub fn Child.end(c: Child) needs { scootkit.sys.Sys } { if c.pid > 0 { let _ = scootkit.sys.Sys.kill(0 - c.pid, 0) ?? 0 } }
 >>>>
 
 <<<< scootkit/proc.blood  # Launcher.full

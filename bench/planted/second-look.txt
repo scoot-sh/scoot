@@ -40,16 +40,98 @@ last.generation.wrapping_add(1)
 last.generation + 1
 >>>>
 
-<<<< scootlock/checks.blood  # a comment that names pam_deny is taken for a rule
-{ l => l.split("#")[0].trim() }
+<<<< scootlock/rules.blood  # a comment that names a rule is taken for it
+bare(lines[i].split("#")[0])
 ====
-{ l => l.trim() }
+bare(lines[i])
 >>>>
 
-<<<< scootlock/checks.blood  # a file of PAM that has no rule is taken for one that lets somebody in
-return !rules.is_empty() && !rules
+<<<< scootlock/rules.blood  # a file of PAM that has no rule is taken for one that lets somebody in
+|| w.refused || !w.hope {
 ====
-return !rules
+|| w.refused || w.any && !w.hope {
+>>>>
+
+<<<< scootlock/rules.blood  # pam_warn is taken for a module that lets somebody in
+"pam_warn" => .Nothing, 
+====
+>>>>
+
+<<<< scootlock/rules.blood  # a rule that refuses everybody is passed over
+        w.refused = true
+        w.over
+====
+        w.over
+>>>>
+
+<<<< scootlock/rules.blood  # a rule that a good password jumps over refuses everybody
+ && must && !w.skips {
+====
+ && must {
+>>>>
+
+<<<< scootlock/rules.blood  # a module that never accepts counts as one that ends the walk
+w.skips || says == .Maybe
+====
+true
+>>>>
+
+<<<< scootlock/rules.blood  # only the rules for a password are read, not those for the account
+["auth", "account"] {
+        let w
+====
+["auth"] {
+        let w
+>>>>
+
+<<<< scootlock/rules.blood  # PAM's file for all others does not count once there is one of its own
+if !w.any { w.files += 1;
+====
+if w.files == 0 { w.files += 1;
+>>>>
+
+<<<< scootlock/rules.blood  # an include whose file is not there is passed over
+if !read { w.any = true;
+====
+if false { w.any = true;
+>>>>
+
+<<<< scootlock/rules.blood  # the rules that all services share are not known, so the lock is called broken
+{ w.unknown() }
+        return
+====
+{}
+        return
+>>>>
+
+<<<< scootlock/rules.blood  # a line that goes on in the next is cut
+open = !lines[i].contains("#") && said.ends_with("\\")
+====
+open = false
+>>>>
+
+<<<< scootlock/rules.blood  # a rule whose module may be missing is no rule
+if first.starts_with("-") { first[1..].clone() } else { first }
+====
+first
+>>>>
+
+<<<< scootlock/rules.blood  # a comment in another encoding makes a file unreadable
+if (try std.sys.Fs.read(path)).ok() is .Some(bytes) { return .Some((path.clone(), std.text.from_utf8_lossy(bytes))) }
+====
+if (try std.sys.Fs.read_text(path)).ok() is .Some(text) { return .Some((path.clone(), text)) }
+>>>>
+
+<<<< scootlock/checks.blood  # a lock that nobody could open is called ready
+    if !v.kind.is_empty() { return refusal(pam, v.kind) }
+====
+>>>>
+
+<<<< scoot/logind.blood  # a locker gets what delays the machine's sleep, and holds it on
+                l.hold = fd
+====
+                l.hold = std.os.Libc.fcntl(fd, 0, 3) ?? -1
+                dbus.sys.close(fd)
 >>>>
 
 <<<< scoot-portal/main.blood  # a program that says nothing keeps its place for ever
@@ -62,4 +144,97 @@ p.turn.still(.Silent)
         .Across => (if low { y } else { reach - 1 - y }).to_f64() + 0.5
 ====
         .Across => (if low { reach - 1 - y } else { y }).to_f64() + 0.5
+>>>>
+
+<<<< scootlock/rules.blood  # an included file's lines of another kind count as well
+if kind != w.kind { return }
+====
+if kind != w.kind && !all { return }
+>>>>
+
+<<<< scootlock/rules.blood  # files include others deeper than PAM follows them
+const DEEPEST: u64 = 16
+====
+const DEEPEST: u64 = 40
+>>>>
+
+<<<< scootlock/rules.blood  # what is in brackets ends only before a blank
+while i < b.len() && b[i] != ']' {
+====
+while i < b.len() && !(b[i] == ']' && (i + 1 == b.len() || is_blank(b[i + 1]))) {
+>>>>
+
+<<<< scootlock/rules.blood  # a refusal is never forgotten
+if control.contains("reset") { w.refused = false }
+====
+>>>>
+
+<<<< scootlock/rules.blood  # what comes after a refusal that ends all of it is heard
+w.over = control == "requisite" && w.level == 0
+====
+w.over = false
+>>>>
+
+<<<< scootlock/rules.blood  # a refusal in a substack ends all of it
+w.over = control == "requisite" && w.level == 0
+====
+w.over = control == "requisite"
+>>>>
+
+<<<< scootlock/rules.blood  # who is let through in a substack is let through beyond it
+w.level -= 1; w.skips = skips }
+====
+w.level -= 1 }
+>>>>
+
+<<<< scootlock/rules.blood  # what Windows ends a line with is a blank
+c == ' ' || c == '\t' }
+====
+c == ' ' || c == '\t' || c == '\r' }
+>>>>
+
+<<<< scootlock/rules.blood  # a module's name with the end of a line in it is that module
+    if module.ends_with("\r") { return .No }
+====
+>>>>
+
+<<<< scootlock/rules.blood  # a file whose last line has no end is read like any other
+if cut { v.cut = path; break }
+====
+if false { v.cut = path; break }
+>>>>
+
+<<<< scootlock/rules.blood  # such an end does not count in the file for all others when there are rules without it
+if cut { v.cut = path; break }
+====
+if cut && !w.any { v.cut = path; break }
+>>>>
+
+<<<< scootlock/rules.blood  # an included file whose last line has no end is well
+    !cut
+====
+    cut || true
+>>>>
+
+<<<< scootlock/rules.blood  # only files that are there are told of
+if w.looked.len() < MOST_PLACES && !w.looked.contains(path) {
+====
+if w.looked.len() < MOST_PLACES && !w.looked.contains(path) && (std.sys.Fs.exists(path) ?? false) {
+>>>>
+
+<<<< scootlock/checks.blood  # nobody hears which files the check looked at
+scootlock: looked at $
+====
+scootlock: $
+>>>>
+
+<<<< scoot/locktrial.blood  # only the lock's own file of PAM is looked at again
+        if looked.len() > 0 { s.watch_rules(looked) }
+====
+>>>>
+
+<<<< scoot/locktrial.blood  # a file that changes while the locker is tried is taken for the one it read
+if s.trial.rules[k] == looked[i] {
+====
+if false {
 >>>>

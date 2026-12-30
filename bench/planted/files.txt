@@ -230,6 +230,13 @@ const HANDS: u64 = 1
     if c.to < 0 { return }
 >>>>
 
+<<<< scoot/closer.blood  # the end waits three seconds for a file that does not close
+    if c.to < 0 || c.late > 0 { return }
+====
+    if c.late > 0 { let none: [u8; 8] = [0; 8]; let _ = Sys.poll(mut none, 0, 3000) ?? 0 }
+    if c.to < 0 || c.late > 0 { return }
+>>>>
+
 <<<< scoot/closer.blood  # a helper that is kept outlives the session
     if c.late > 0 { for h in c.hands { let _ = scootkit.sys.Sys.kill(h, 9) ?? 0 } }
 ====

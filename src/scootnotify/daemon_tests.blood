@@ -209,9 +209,8 @@ test "a look that cannot be looked for is no look, and that is said" {
             provide { std.sys.Env.Overlay(short(dir)?), std.sys.Clock.Test } {
                 dawn()
                 let r = opened(Config {})?
-                // Not even root looks into a file.
-                r.h.looks = "${dir}/file"
-                std.sys.Fs.write(r.h.looks, b"")?
+                // A name that long is refused, to root too: nobody can say whether it is there.
+                r.h.looks = "${dir}/${"x".repeat(300)}"
                 let said = r.ask("\"reload\",\"scope\":\"look\"")?
                 if !said.contains("no look layer is configured") { std.r#test.fail_msg(said) }
                 r.close()

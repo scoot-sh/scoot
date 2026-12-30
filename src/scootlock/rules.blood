@@ -1,0 +1,217 @@
+/// Whether PAM would refuse every password, as far as its files tell. Who locks the session
+/// unasked, as scoot does before the machine sleeps, must not do it then: nobody could open it.
+///
+/// Read as Linux-PAM 1.7.2 reads them. Of each kind of rule a service has none of, PAM takes
+/// those of `other`; without any, or once a rule that must not fail does, it refuses. Only
+/// that is told of here. What a module will say nobody knows, so any but `pam_deny`, which
+/// always refuses, and `pam_warn`, which has no say, may accept. In doubt somebody gets in:
+/// a lock that works must not be called broken.
+namespace scootlock.rules
+
+/// So deep may files include others. PAM refuses what goes further.
+priv const DEEPEST: u64 = 16
+/// With more files than this nobody can tell, and we stop reading.
+priv const MOST_FILES: u64 = 200
+/// So many places are told of. A real lock has about ten.
+priv const MOST_PLACES: u64 = 40
+
+/// What PAM's files come to for one service.
+pub struct Verdict {
+    /// The first kind of rule by which PAM lets nobody have it: "auth", "account", or "".
+    /// Both are asked before a session opens.
+    pub kind: str = ""
+    /// The file that keeps PAM from starting at all, as its last line has no end.
+    pub cut: str = ""
+    /// Where was looked, also for files that are not there: what changes in one of these may
+    /// change all of it.
+    pub looked: Vec<str> = []
+}
+
+/// What the rules of one kind come to, up to where we are.
+priv struct Walk {
+    folders: Vec<str>
+    kind: str
+    files: u64 = 0
+    any: bool = false
+    /// One may accept.
+    hope: bool = false
+    /// One may have the next ones left out.
+    skips: bool = false
+    /// PAM comes to one that must not fail, and it does. A later one may have that forgotten.
+    refused: bool = false
+    /// Nothing comes after that.
+    over: bool = false
+    /// So many files called by `substack` we are in.
+    level: u64 = 0
+    looked: Vec<str> = []
+}
+
+/// What a rule's module says.
+@derive(Copy, Eq)
+priv enum Says { No, Nothing, Maybe }
+
+/// Whether PAM would let anybody have `service`, as far as is certain.
+pub fn judged(folders: [str], service: str) -> Verdict needs { std.sys.Fs } {
+    let v = Verdict {}
+    for kind in ["auth", "account"] {
+        let w = Walk { folders: folders.to_vec(), kind: kind.clone(), looked: v.looked.clone() }
+        for name in [service.clone(), "other"] {
+            let .Some((path, text)) = w.read(name) else { continue }
+            let (rules, cut) = rules_of(text)
+            // PAM reads both to their end, whether it needs `other` or not.
+            if cut { v.cut = path; break }
+            if !w.any { w.files += 1; w.through(rules, 0, false) }
+        }
+        v.looked = w.looked.clone()
+        if !v.cut.is_empty() || w.refused || !w.hope { v.kind = kind.clone(); break }
+    }
+    v
+}
+
+/// The rules of the file `name`; false when PAM could not read it to its end, and what comes
+/// before that counts all the same. `all`: of whatever kind they say, it is asked for this
+/// one, by an `include` of that kind.
+priv fn Walk.file(mut w: Walk, name: str, deep: u64, all: bool) -> bool needs { std.sys.Fs } {
+    w.files += 1
+    if w.files > MOST_FILES { w.unknown(); return true }
+    let .Some((_, text)) = w.read(name) else { return false }
+    let (rules, cut) = rules_of(text)
+    w.through(rules, deep, all)
+    !cut
+}
+
+priv fn Walk.through(mut w: Walk, rules: [str], deep: u64, all: bool) needs { std.sys.Fs } {
+    for line in rules {
+        w.rule(tokens(line), deep, all)
+        if w.over { break }
+    }
+}
+
+/// Where it is and what is in it. The first that can be read counts, as for PAM, which has no
+/// more rights than we have.
+priv fn Walk.read(mut w: Walk, name: str) -> Option<(str, str)> needs { std.sys.Fs } {
+    let places: Vec<str> = if name.starts_with("/") { [name.clone()] } else { w.folders.map({ f => "${f}/${name}" }) }
+    for path in places {
+        if w.looked.len() < MOST_PLACES && !w.looked.contains(path) { w.looked.push(path.clone()) }
+        // Comments may be in any encoding.
+        if (try std.sys.Fs.read(path)).ok() is .Some(bytes) { return .Some((path.clone(), std.text.from_utf8_lossy(bytes))) }
+    }
+    .None
+}
+
+/// Somebody else's rules, that we cannot see.
+priv fn Walk.unknown(mut w: Walk) { w.any = true; w.hope = true; w.skips = true; w.refused = false }
+
+priv fn Walk.rule(mut w: Walk, t: [str], deep: u64, all: bool) needs { std.sys.Fs } {
+    let first = t[0].lower()
+    if first == "@include" {
+        // Debian's own: all rules of that file. Where it is not known we cannot tell what comes of it.
+        if t.len() < 2 || deep + 1 >= DEEPEST || !w.file(t[1], deep + 1, all) { w.unknown() }
+        return
+    }
+    // "-auth": the module may be missing, and the diary says nothing of that.
+    let kind = if first.starts_with("-") { first[1..].clone() } else { first }
+    let known = ["auth", "account", "password", "session"].any({ k => k == kind })
+    // A word that is none of these counts as what is asked for, and refuses.
+    if !known { kind = if all { w.kind.clone() } else { "auth" } }
+    if kind != w.kind { return }
+    if t.len() < 2 { w.any = true; w.meets("required", .No); return }
+    let control = t[1].lower()
+    if control == "include" || control == "substack" {
+        // An empty file adds nothing, but the place of a substack is there. What accepts or
+        // jumps in one leaves out nothing beyond it.
+        let (apart, skips) = (control == "substack", w.skips)
+        if apart { w.any = true; w.level += 1 }
+        let read = t.len() >= 3 && deep + 1 < DEEPEST && w.file(t[2], deep + 1, true)
+        if apart { w.level -= 1; w.skips = skips }
+        if !read { w.any = true; w.meets("required", .No) }
+        return
+    }
+    w.any = true
+    w.meets(control, if !known || t.len() < 3 { .No } else { says(t[2]) })
+}
+
+priv fn says(module: str) -> Says {
+    // From a file with Windows' ends of lines: PAM looks for a module of that name.
+    if module.ends_with("\r") { return .No }
+    let parts = module.split("/")
+    match parts[parts.len() - 1].split(".")[0] { "pam_deny" => .No, "pam_warn" => .Nothing, _ => .Maybe }
+}
+
+priv fn Walk.meets(mut w: Walk, control: str, says: Says) {
+    let must = control == "required" || control == "requisite"
+    if says == .No && must && !w.skips {
+        w.refused = true
+        w.over = control == "requisite" && w.level == 0
+    }
+    if says == .Maybe { w.hope = true }
+    // "sufficient" ends the walk when it accepts. In brackets anything may be said, also that
+    // what was refused is forgotten.
+    if control == "sufficient" { w.skips = w.skips || says == .Maybe } else if !must && control != "optional" {
+        w.skips = true
+        if control.contains("reset") { w.refused = false }
+    }
+}
+
+/// The lines with something in them, without comments, and whether the last has no end. One
+/// that ends with a backslash goes on in the next, if no comment comes after that. Only blanks
+/// and tabs are nothing: the `\r` of Windows is a word, as for PAM.
+fn rules_of(text: str) -> (Vec<str>, bool) {
+    let (all, line, open): (Vec<str>, str, bool) = ([], "", false)
+    let lines = text.split("\n")
+    // What comes after the last end of a line is no line when there is nothing.
+    let count = if lines[lines.len() - 1].is_empty() { lines.len() - 1 } else { lines.len() }
+    for i in 0..count {
+        let said = bare(lines[i].split("#")[0])
+        open = !lines[i].contains("#") && said.ends_with("\\")
+        if open { said = "${said[0..said.len() - 1]} " }
+        line.push(said)
+        if open { continue }
+        if !bare(line).is_empty() { all.push(bare(line)) }
+        line = ""
+    }
+    (all, open)
+}
+
+/// Without the blanks around it.
+priv fn bare(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    let (from, to): (u64, u64) = (0, b.len())
+    while from < to && is_blank(b[from]) { from += 1 }
+    while to > from && is_blank(b[to - 1]) { to -= 1 }
+    s[from..to].clone()
+}
+
+priv fn is_blank(c: u8) -> bool { c == ' ' || c == '\t' }
+
+/// A line's words. What is in brackets is one, without them, up to the first "]" that has no
+/// backslash before it; the next may follow at once.
+fn tokens(line: str) -> Vec<str> {
+    let b = std.bytes.of_str(line)
+    let (all, i): (Vec<str>, u64) = ([], 0)
+    while true {
+        while i < b.len() && is_blank(b[i]) { i += 1 }
+        if i >= b.len() { break }
+        let word = ""
+        if b[i] == '[' {
+            i += 1
+            let from = i
+            while i < b.len() && b[i] != ']' {
+                if b[i] == '\\' && i + 1 < b.len() && b[i + 1] == ']' {
+                    word.push(line[from..i])
+                    i += 1
+                    from = i
+                }
+                i += 1
+            }
+            word.push(line[from..i])
+        } else {
+            let from = i
+            while i < b.len() && !is_blank(b[i]) { i += 1 }
+            word.push(line[from..i])
+        }
+        all.push(word)
+        i += 1
+    }
+    all
+}

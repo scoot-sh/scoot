@@ -128,7 +128,8 @@ test "while too many files do not close, who hands over another goes, and who ha
 
 /// Turns until `n` wait to bring files, as long as that takes.
 priv fn House.waits_for_room(mut h: House, n: u32) needs { Machine, std.Unsafe } {
-    for _ in 0..60_000 { if h.server.waiting == n { return }; let none: [u8; 8] = [0; 8]; let _ = scoot.sys.Sys.poll(mut none, 0, 1) ?? 0; let _ = h.server.turn(mut h.turn, h.ready) }
+    let from = std.perf.now_ns()
+    while std.perf.now_ns() - from < scoot.sys.LONGEST { if h.server.waiting == n { return }; let none: [u8; 8] = [0; 8]; let _ = scoot.sys.Sys.poll(mut none, 0, 1) ?? 0; let _ = h.server.turn(mut h.turn, h.ready) }
 }
 
 test "with few descriptors left nobody's files are read, and who holds many that nobody took goes" {

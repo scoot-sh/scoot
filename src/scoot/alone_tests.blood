@@ -106,6 +106,35 @@ test "a locker is tried before it is relied on, and again when it or the setting
     } } }
 }
 
+test "a locker is tried again when a file that it looked at for PAM changes, comes or goes" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Ioctl, scoot.drm.Kernel.Live } { provide { std.sys.Clock.Test } {
+        later(NOON)
+        let dir = locker("")?
+        // It says what it looked at whether it is well or not. The second trial changes a file.
+        does(dir, "echo 'scootlock: ready to lock'; echo 'scootlock: looked at ${dir}/a, ${dir}/b'; [ $$(wc -l < ${dir}/ran) != 2 ] || echo more >> ${dir}/a; [ ! -e ${dir}/bad ]")?
+        std.sys.write_text("${dir}/a", "one")?
+        let r = room("[lock]\ncommand = [\"${dir}/scootlock\"]\n")?
+        let now = std.sys.Clock.now()
+        r.house.server.look_at_locker(true, now)
+        r.tried()
+        assert r.house.server.trial.fit is .Fits && ran(dir) == (0, 1)
+        let looks: u64 = 0
+        let turns: [(str, u64); 10] = [("", 1), ("other", 2), ("", 3), ("", 3), ("come", 4), ("", 4), ("bad", 5), ("", 5), ("go", 6), ("", 6)]
+        for (change, tries) in turns {
+            if change == "other" { std.sys.Fs.write_atomic("${dir}/a", b"two")? }
+            if change == "come" { std.sys.write_text("${dir}/b", "")? }
+            if change == "bad" { std.sys.write_text("${dir}/bad", "")?; std.sys.Fs.write_atomic("${dir}/b", b"no")? }
+            if change == "go" { std.sys.Fs.remove("${dir}/bad")?; std.sys.Fs.remove("${dir}/b")? }
+            looks += 1
+            r.house.server.look_at_locker(false, now + looks * 2 * LOOKS_NS)
+            r.tried()
+            if ran(dir).1 != tries { std.r#test.fail_msg("${looks} ${change}: ${ran(dir).1}") }
+            assert r.house.server.trial.fit is .Fits == (tries != 5)
+        }
+        r.close()
+    } } }
+}
+
 /// What a `scootlock` does that is `first` when it is tried for the first time,
 /// and `then` from there on. Each start waits until `goes` says so: else the
 /// next trial may be over in the turn that began it, and nobody saw it. It gives

@@ -1,0 +1,118 @@
+namespace scootlock.rules
+
+priv const WELL: str = "auth required pam_unix.so\naccount required pam_unix.so\n"
+priv const DENY: str = "auth required pam_deny.so\naccount required pam_deny.so\n"
+priv const OK: str = "account required pam_unix.so\n"
+
+fn refuses(folders: [str], service: str) -> str needs { std.sys.Fs } { judged(folders, service).kind }
+
+test "PAM's rules refuse everybody only where no module can accept" {
+    provide { std.sys.Host } { std.r#test.with_temp_dir("rules") { dir =>
+        let (first, second) = ("${dir}/a", "${dir}/b")
+        for d in [first.clone(), second.clone()] { std.sys.Fs.make_dir_all(d)? }
+        std.sys.Fs.write("${first}/login", std.bytes.of_str(WELL))?
+        std.sys.Fs.write("${first}/shut", std.bytes.of_str(DENY))?
+        std.sys.Fs.write("${first}/empty", b"# nothing\n")?
+        // Each jumps over the rule that refuses, as Debian's do.
+        std.sys.Fs.write("${second}/common", b"auth [success=1 default=ignore] pam_unix.so nullok\nauth requisite pam_deny.so\nauth required pam_permit.so\naccount [success=1 new_authtok_reqd=done default=ignore] pam_unix.so\naccount requisite pam_deny.so\n")?
+        std.sys.Fs.write("${first}/round", b"auth include round\naccount include round\n")?
+        std.sys.Fs.write("${first}/odd", b"auth required pam_unix.so\nacount required pam_unix.so\naccount required pam_unix.so\n")?
+        // Fedora's have all kinds in one file.
+        std.sys.Fs.write("${first}/mixed", b"auth required pam_unix.so\naccount required pam_deny.so\npassword required pam_deny.so\nsession required pam_deny.so\n")?
+        std.sys.Fs.write("${first}/accounts", std.bytes.of_str(OK))?
+        std.sys.Fs.write("${first}/never", b"auth requisite pam_deny.so\n")?
+        std.sys.Fs.write("${first}/enough", b"auth sufficient pam_unix.so\n")?
+        std.sys.Fs.write("${first}/open", std.bytes.of_str("${WELL}session optional pam_a.so \\"))?
+        let (both, back) = ([first.clone(), second.clone()], [second.clone(), first.clone()])
+        for (rules, other, refused) in [
+            // Without a rule of its own, by kind, it is `other` that counts.
+            ("", "", "auth"), ("", DENY, "auth"), ("", WELL, ""), ("# auth required pam_unix.so\n", DENY, "auth"),
+            ("auth required pam_unix.so\n", "", "account"), ("auth required pam_unix.so\n", DENY, "account"), ("auth required pam_unix.so\n", WELL, ""),
+            (OK, "", "auth"), (OK, DENY, "auth"), (OK, WELL, ""), (WELL, "", ""), (WELL, DENY, ""),
+            // Nobody is asked for a session or a new password.
+            ("session required pam_unix.so\npassword required pam_unix.so\n", DENY, "auth"), ("${WELL}session required pam_deny.so\n", "", ""),
+            // What only refuses, and what has no say.
+            ("", "auth required pam_warn.so\nauth required pam_deny.so\n${OK}", "auth"), ("auth required /lib/security/pam_deny.so # no\n${OK}", WELL, "auth"),
+            ("auth required pam_warn.so\n${OK}", WELL, "auth"), ("auth sufficient pam_deny.so\n${OK}", WELL, "auth"), ("auth sufficient pam_warn.so\nauth required pam_deny.so\nauth required pam_unix.so\n${OK}", WELL, "auth"),
+            ("auth required pam_unix.so\nauth required pam_deny.so\n${OK}", WELL, "auth"), ("auth optional pam_unix.so\nauth requisite pam_deny.so\n${OK}", WELL, "auth"),
+            // NixOS's own, Fedora's, and a print of a finger.
+            ("auth sufficient pam_unix.so likeauth try_first_pass\nauth required pam_deny.so\n${OK}", DENY, ""),
+            ("auth required pam_env.so\nauth [default=1 ignore=ignore success=ok] pam_localuser.so\nauth required pam_deny.so\n${OK}", DENY, ""),
+            ("-auth sufficient pam_fprintd.so\nauth required pam_deny.so\n-${OK}", DENY, ""), ("AUTH Required pam_unix.so\nACCOUNT Sufficient pam_unix.so\n", DENY, ""),
+            // Other files' rules, of one kind or of all.
+            ("auth include login\naccount include login\n", DENY, ""), ("auth substack login\naccount substack common\n", DENY, ""), ("auth include ${second}/common\n${OK}", DENY, ""),
+            ("auth include shut\n${OK}", WELL, "auth"), ("auth substack shut\n${OK}", WELL, "auth"), ("auth include login\naccount include shut\n", WELL, "account"),
+            ("auth include empty\n${OK}", WELL, ""), ("auth include empty\n${OK}", DENY, "auth"), ("auth substack empty\n${OK}", WELL, "auth"),
+            ("auth include none\n${OK}", WELL, "auth"), ("auth sufficient pam_unix.so\nauth include none\n${OK}", WELL, ""), ("auth include round\n${OK}", WELL, "auth"),
+            ("@include common\n", DENY, ""), ("@include shut\n", WELL, "auth"), ("@include empty\n", DENY, "auth"),
+            // Nobody knows what is not there.
+            ("@include none\n", DENY, ""), ("@include none # not pam_deny.so\n", "", ""),
+            // One line in two, and what looks like that.
+            ("auth required \\\n  pam_unix.so\n${OK}", DENY, ""), ("auth \\  \n required \\\n pam_deny.so\n${OK}", WELL, "auth"), ("auth required pam_unix.so # \\\n${OK}", DENY, ""),
+            // Lines of other kinds do not count, wherever they are.
+            ("auth include mixed\n${OK}", DENY, ""), ("auth include mixed\naccount include mixed\n", WELL, "account"), ("auth include accounts\n${OK}", DENY, "auth"),
+            // What is in brackets ends with them, and any word may be in some.
+            ("auth [success=1 default=ignore]pam_unix.so\nauth requisite pam_deny.so\nauth required pam_permit.so\n${OK}", DENY, ""),
+            ("[auth] [required] [pam_unix.so]\n[account]required pam_unix.so\n", DENY, ""), ("[auth]required pam_deny.so\n${OK}", WELL, "auth"),
+            // A refusal may be forgotten later, if PAM comes so far.
+            ("auth required pam_deny.so\nauth [success=reset default=ignore] pam_unix.so\nauth optional pam_permit.so\n${OK}", DENY, ""),
+            ("auth requisite pam_deny.so\nauth [success=reset default=ignore] pam_unix.so\nauth optional pam_permit.so\n${OK}", DENY, "auth"),
+            ("auth substack never\nauth [success=reset default=ignore] pam_unix.so\nauth optional pam_permit.so\n${OK}", DENY, ""),
+            ("auth required pam_deny.so\n@include none\n${OK}", DENY, ""),
+            // Who is let through in a substack is so only there.
+            ("auth include enough\nauth required pam_deny.so\n${OK}", DENY, ""), ("auth substack enough\nauth required pam_deny.so\n${OK}", DENY, "auth"),
+            ("auth sufficient pam_unix.so\nauth substack enough\nauth required pam_deny.so\n${OK}", DENY, ""),
+            // Lines that end as Windows has it: the last word is another.
+            ("auth required pam_unix.so\r\n${OK}", WELL, "auth"), ("auth include login\r\n${OK}", WELL, "auth"), ("${WELL}\r\n", WELL, "auth"),
+            ("auth sufficient pam_unix.so\r\nauth required pam_deny.so\n${OK}", WELL, "auth"), ("# A\r\nauth required pam_unix.so nullok\r\n${OK}", DENY, ""),
+            // A last line that goes on in none. PAM does not start with that in its own or in `other`.
+            ("${WELL}session optional pam_a.so \\", WELL, "auth"), ("${WELL}\\\n", WELL, "auth"), (WELL, "session optional pam_a.so \\ \n", "auth"),
+            ("auth include open\n${OK}", WELL, "auth"), ("${WELL}session include open\n", WELL, ""), ("${WELL}# \\", WELL, ""), ("${WELL}\\\n\n", WELL, ""),
+            // What PAM cannot read refuses.
+            ("auth required\n${OK}", WELL, "auth"), ("auth\n${OK}", WELL, "auth"), ("auht required pam_unix.so\n${WELL}", WELL, "auth"), ("auth include login\naccount include odd\n", WELL, "account"),
+        ] {
+            std.sys.Fs.write("${first}/it", std.bytes.of_str(rules))?
+            std.sys.Fs.write("${second}/other", std.bytes.of_str(other))?
+            let said = refuses(both, "it")
+            if said != refused { std.r#test.fail_msg("${rules}| with |${other}| is refused by |${said}|") }
+        }
+        // The first file of the name counts, and one that cannot be read is none.
+        for name in ["it", "other"] { std.sys.Fs.write("${second}/${name}", std.bytes.of_str(DENY))? }
+        std.sys.Fs.write("${first}/it", std.bytes.of_str(WELL))?
+        assert refuses(both, "it") == "" && refuses(back, "it") == "auth" && refuses(both, "none") == "auth"
+        std.sys.Fs.remove("${first}/it")?
+        std.sys.Fs.make_dir_all("${first}/it")?
+        assert refuses(both, "it") == "auth"
+        assert judged(both, "it").looked == ["${first}/it", "${second}/it", "${first}/other", "${second}/other"]
+        std.sys.Fs.write("${second}/other", b"auth required \\")?
+        assert judged(both, "it").cut == "${second}/other"
+        std.sys.Fs.write("${second}/other", b"")?
+        // A name in another encoding is no reason to doubt.
+        std.sys.Fs.write("${second}/it", b"# Zugang f\xfcr alle\nauth required pam_unix.so\naccount required pam_unix.so\n")?
+        assert refuses(both, "it") == ""
+    }? }
+}
+
+test "files that include each other over and over are not read for ever" {
+    provide { std.sys.Host } { std.r#test.with_temp_dir("rules") { dir =>
+        let again = "auth sufficient pam_unix.so\nauth include it\nauth include it\nauth include it\n"
+        std.sys.Fs.write("${dir}/it", std.bytes.of_str("${again}account required pam_unix.so\n"))?
+        assert refuses([dir], "it") == ""
+    }? }
+}
+
+test "files include others as deep as PAM follows them, and no deeper" {
+    provide { std.sys.Host } { std.r#test.with_temp_dir("rules") { dir =>
+        for i in 0..16 { std.sys.Fs.write("${dir}/a${i}", std.bytes.of_str("auth include a${i + 1}\n${OK}"))? }
+        std.sys.Fs.write("${dir}/a16", std.bytes.of_str(WELL))?
+        assert refuses([dir.clone()], "a1") == "" && refuses([dir], "a0") == "auth"
+    }? }
+}
+
+test "a line of PAM's is taken apart as PAM does it" {
+    assert tokens("auth\t[success=1  default=ignore]   pam_unix.so a") == ["auth", "success=1  default=ignore", "pam_unix.so", "a"]
+    assert tokens("auth [a\\] b] c") == ["auth", "a] b", "c"] && tokens("auth [open pam") == ["auth", "open pam"] && tokens("") == [] && tokens(" \t") == []
+    assert tokens("[a]b[c] [] [\\") == ["a", "b[c]", "", "\\"]
+    assert rules_of("a \\\nb\n\n # c\nd # \\\ne") == (["a  b", "d", "e"], false) && rules_of("a \\\n\nb") == (["a", "b"], false)
+    assert rules_of("a\nb \\\t\n") == (["a"], true) && rules_of("\\") == ([], true) && rules_of("") == ([], false) && rules_of("a\r\n\r\n") == (["a\r", "\r"], false)
+}

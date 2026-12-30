@@ -13,7 +13,7 @@ rust, blood, only = sys.argv[1], sys.argv[2], sys.argv[3:]
 there(rust, blood)
 H = os.path.expanduser
 S = H(os.environ.get("SCOOT", "~/bar-rust-target/release/scoot")); BG = H(os.environ.get("SCOOTBG", "~/bar-rust-target/release/scootbg")); SHIPPED = H(os.environ.get("LOOKS", "~/bar-rust/looks"))
-KEEP = os.environ.get("KEEP"); SCALES = os.environ.get("SCALES", "1 1.5").split(); SIZE = os.environ.get("SIZE", "1280x800").split("x")
+KEEP = os.environ.get("KEEP"); SCALES = os.environ.get("SCALES", "1 1.5").split(); SIZE = os.environ.get("SCREEN_SIZE", "1280x800").split("x")  # Not SIZE: that is a program in `nix develop`.
 top = tempfile.mkdtemp(prefix="blood-looks-try-")
 FONT = os.environ.get("PANEL_FONT") or subprocess.run(["fc-match", "-f", "%{file}", "DejaVu Sans"], capture_output=True, text=True).stdout
 SH = shutil.which("sh")

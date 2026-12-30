@@ -264,7 +264,7 @@ test "a screen reader that cannot start is told of, and the keys start another; 
             provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
                 let r = locked(1)?
                 assert r.l.aid.press(false, std.sys.Clock.now()) == .Start
-                r.l.reader = [scootkit.proc.stage(["sh", "-c", "printf '!'; exec sleep 60"])?]
+                r.l.reader = [scootkit.proc.stage(["sh", "-c", "printf '!'; exec sleep 200"])?]
                 assert wait_for(r.l.reader[0].out)
                 r.go(100)?
                 assert r.l.card.row is .Line { kind: .Info, text } && text == scootlock.hears.CANNOT_START

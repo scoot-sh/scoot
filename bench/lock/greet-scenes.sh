@@ -133,14 +133,14 @@ thinks() { step "${P1}pause\t1200\n" thinks; }
 fontless() { grep -v font-file $T/etc/greet.toml > $T/x; mv $T/x $T/etc/greet.toml; export FONTCONFIG_FILE=$T/fonts.conf XDG_DATA_HOME=$T/none; printf '<fontconfig><dir>%s</dir></fontconfig>\n' "$1" > $T/fonts.conf; pam "$P1"; greetd; start; snap $2; say hush-1; key Return; finish; unset FONTCONFIG_FILE XDG_DATA_HOME; }
 fonts() { begin; fontless "$(dirname $FONT)" found; begin; fontless $T/none missing; }
 # The look's own font and the clock's: folders with files of their own names.
-lettered() { local name=$1; shift; begin ${SIZE:-1280 800}; [ -z "${SCALE:-}" ] || m output-scale 1 $SCALE > /dev/null; local F=$T/data/fonts; mkdir -p $F/a $F/b
+lettered() { local name=$1; shift; begin ${SCREEN_SIZE:-1280 800}; [ -z "${SCALE:-}" ] || m output-scale 1 $SCALE > /dev/null; local F=$T/data/fonts; mkdir -p $F/a $F/b
   cp $FONT $F/a/Words.ttf; cp $JET/JetBrainsMono-Regular.ttf $F/b/Big-Regular.ttf; cp $JET/JetBrainsMono-Light.ttf $F/b/Big-Light.ttf; cp "$JET/JetBrainsMono[wght].ttf" "$F/b/Vary[wght].ttf"; cp $JET/JetBrainsMono-Regular.ttf $F/a/Part-Regular.ttf; cp $JET/JetBrainsMono-Bold.ttf $F/b/Part-Bold.ttf; echo no > $F/a/Broken.ttf
   sed -i "s,^font-file.*,," $T/etc/greet.toml; for l in "$@"; do printf '%s\n' "${l//@/$F}" >> $T/etc/greet.toml; done
   export FONTCONFIG_FILE=$T/none XDG_DATA_HOME=$T/none; pam "$P1"; greetd; start; snap $name; say hush-1; key Return; finish; unset FONTCONFIG_FILE XDG_DATA_HOME; }
 letters() { lettered plain 'font = "Words"'; lettered static 'font = "Words"' 'display-font = "Big"'; lettered vary 'font = "Words"' 'display-font = "Vary"'; lettered part 'font = "Part"' 'display-font = "Words"'
   lettered nowhere 'font = "Words"' 'display-font = "Nowhere"'; lettered broken 'font = "Words"' 'display-font = "Broken"'; lettered lost 'font = "Lost"' 'display-font = "Big"'
   lettered badfile 'font-file = "@/a/Broken.ttf"' 'font = "Words"' 'display-font = "Big"'; lettered both 'font-file = "@/b/Big-Regular.ttf"' 'font = "Words"' 'display-font = "Vary"'
-  SIZE="1500 900" SCALE=1.5 lettered half 'font = "Words"' 'display-font = "Vary"'; SIZE="1600 1000" SCALE=2 lettered double 'font = "Words"' 'display-font = "Big"'; }
+  SCREEN_SIZE="1500 900" SCALE=1.5 lettered half 'font = "Words"' 'display-font = "Vary"'; SCREEN_SIZE="1600 1000" SCALE=2 lettered double 'font = "Words"' 'display-font = "Big"'; }
 outputs() { begin 1000 700 3; pam "$P1"; greetd; start; for i in 1 2 3; do snap rest$i --output $i; done; m output-power 1 off > /dev/null; sleep .6; for i in 2 3; do snap dark$i --output $i; done; say hush; sleep .3; snap typed --output 2; m output-power 1 on > /dev/null; sleep .6; for i in 1 2 3; do snap lit$i --output $i; done
   for i in 1 2 3; do m output-power $i off > /dev/null; done; sleep .4; for i in 3 1 2; do m output-power $i on > /dev/null; done; sleep .6; for i in 1 2 3; do snap again$i --output $i; done; say -1; key Return; finish; }
 # What greet.toml may say of who is listed and of which session is started.
