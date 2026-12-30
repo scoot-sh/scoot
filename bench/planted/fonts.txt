@@ -511,3 +511,21 @@ k.id.to_u64() == l.id &&
             hi = std.f32.clamp(hi, 0.0, wide)
 ====
 >>>>
+
+<<<< scootui/draw/outline.blood  # a curve that bends by a pixel is drawn as one line
+    if bend < 0.333 {
+====
+    if bend < 1.5 {
+>>>>
+
+<<<< scootui/draw/outline.blood  # a curve of one point is cut into too few lines
+(3.0 * bend)
+====
+(1.5 * bend)
+>>>>
+
+<<<< scootui/draw/outline.blood  # a curve of two points is halved once too little
+> 0.35f32 * 0.35f32)
+====
+> 0.55f32 * 0.55f32)
+>>>>

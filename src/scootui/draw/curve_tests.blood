@@ -1,0 +1,77 @@
+/// How far the lines that a curve is drawn as are beside it. A lone curve that goes down
+/// evenly tells it by itself: each row of cells has where its line is on the mean.
+namespace scootui.draw.outline
+
+/// A curve of one point or two, `tall` rows high: it leans by `lean` on its way, and its
+/// points pull it aside by `by`.
+@derive(Show)
+priv struct Bow { tall: i64, lean: f64, by: Vec<f64>, up: bool }
+
+/// Where it is at `t` of its way down, from where it begins.
+priv fn Bow.at(w: Bow, t: f64) -> f64 {
+    let s = 1.0 - t
+    w.lean * t + if w.by.len() == 1 { 2.0 * w.by[0] * t * s } else { 3.0 * w.by[0] * t * s * s + 3.0 * w.by[1] * t * t * s }
+}
+
+/// How far its lines are beside it, in pixels, in the row where that is most.
+priv fn Bow.beside(w: Bow) -> f64 {
+    let far = w.lean.abs()
+    for v in w.by { far += v.abs() }
+    let left = far.ceil() + 2.0
+    let a = Area { width: 2 * left.to_i64() + 1, height: w.tall }
+    let cells: Vec<f32> = Vec.filled((a.width * a.height).to_u64() + 4, 0.0)
+    let tall = w.tall.to_f64()
+    let p: Vec<(f64, f64)> = [(left, 0.0)]
+    let n = w.by.len() + 1
+    for i in 1..n { let t = i.to_f64() / n.to_f64(); p.push((left + w.lean * t + w.by[i - 1], tall * t)) }
+    p.push((left + w.lean, tall))
+    if w.up { p.reverse() }
+    let q: Vec<(f32, f32)> = []
+    for v in p { q.push((v.0.to_f32(), v.1.to_f32())) }
+    if n == 2 { a.curve(mut cells, q[0].0, q[0].1, q[1].0, q[1].1, q[2].0, q[2].1) } else { a.cubic(mut cells, [q[0].0, q[0].1, q[1].0, q[1].1, q[2].0, q[2].1, q[3].0, q[3].1], 0) }
+    let most = 0.0
+    for row in 0..w.tall {
+        // All that a row has to the right of the line, and how much of the row the line goes through.
+        let (right, whole) = (0.0f64, 0.0f64)
+        for x in 0..a.width {
+            let v = cells[(row * a.width + x).to_u64()].to_f64()
+            right += v * (a.width - x).to_f64()
+            whole += v
+        }
+        if (whole.abs() - 1.0).abs() > 0.001 { return 1000.0 }
+        let (t, u) = (row.to_f64() / tall, (row + 1).to_f64() / tall)
+        let (from, to) = (w.at(t), w.at(u))
+        let mean = left + (from + 4.0 * w.at((t + u) / 2.0) + to) / 6.0
+        let off = (a.width.to_f64() - right / whole - mean).abs()
+        most = std.f64.max(most, off / (1.0 + (to - from) * (to - from)).sqrt())
+    }
+    most
+}
+
+test "no line that a curve is drawn as is further beside it than a letter's pixels are allowed for" {
+    // Each size a hundredth larger than the last: some are just not cut once more.
+    let by: f64 = 0.05
+    while by < 12.0 {
+        for w in [Bow { tall: 192, lean: 0.0, by: [by], up: false }, Bow { tall: 192, lean: 0.0, by: [by, by], up: false }, Bow { tall: 192, lean: 0.0, by: [by, 0.0 - by], up: true }, Bow { tall: 192, lean: 0.0, by: [0.0, by], up: false }] {
+            let far = w.beside()
+            if far > BESIDE { std.r#test.fail_msg("${w}: ${far}") }
+        }
+        by = by * 1.01
+    }
+}
+
+test "nor is it for any other curve" {
+    provide { std.sys.Host } {
+        let few: Vec<u64> = []
+        for seed in 1..301u64 { few.push(seed) }
+        for seed in scootui.pretend.plays(few).seeds {
+            let t = std.tape.fresh(seed)
+            let tall = 6 * (1 + t.pick(32)).to_i64()
+            let far = [2u64, 10, 40][t.pick(3)]
+            let w = Bow { tall, lean: (t.pick(2001).to_f64() / 1000.0 - 1.0) * tall.to_f64() / 2.0, by: [], up: t.pick(2) == 0 }
+            for _ in 0..1 + t.pick(2) { w.by.push((t.pick(2001).to_f64() / 1000.0 - 1.0) * far.to_f64()) }
+            let off = w.beside()
+            if off > BESIDE { std.r#test.fail_msg("STORM=${seed}, ${w}: ${off}") }
+        }
+    }
+}
