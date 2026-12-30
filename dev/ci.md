@@ -37,7 +37,8 @@ its jobs once a week (`scripts/night-jobs`).
   `changes` and 10 to `ci-ok`, so a job has 270 s, 17 of which it sets itself up. What would take longer
   is split, or runs beside something else in its job. The other limit is the 20 runners that all runs of the
   organization share: a full run in the queue takes about that many at once, so two full runs wait for each other,
-  and one that changes the packaging too has 21 jobs or more, so its last wait for the first that end.
+  and one that changes the packaging too has 21 jobs. Which one waits is chance, so two short ones, `repo-rules` and
+  `docs-site`, start after a third, `session-and-promo`, where it runs: 19 want a runner at first, and never more than 20.
 - **No push to main runs `ci.yml`:** main becomes the very commit that the queue tested.
 - **The nightly and a run by hand** run everything, but for `blood-distro` and the arm64
   jobs of `blood-packages` at night: `blood-nightly.yml` does more of the same; `gh workflow run ci.yml --ref BRANCH -f only=blood`

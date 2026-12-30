@@ -521,7 +521,8 @@ class ClassifyStepTest(unittest.TestCase):
         for script in ("test_check_ci_filters.py", "check-ci-filters.py", "test_bloodtest_audit.py"):
             self.assertRegex(body, rf"(?m)^          python3 scripts/{re.escape(script)}$")
             self.assertNotRegex(jobs()["changes"], rf"python3 scripts/{re.escape(script)}")
-        self.assertIsNone(cf.job_if(body))
+        # Also when the job that it waits for was skipped, failed or not.
+        self.assertEqual(cf.job_if(body), "${{ !cancelled() }}")
         self.assertNotIn("continue-on-error", body)
         self.assertIn("      - repo-rules\n", jobs()["ci-ok"])
         self.assertEqual([n for n, b in jobs().items() if n != "ci-ok"
@@ -624,10 +625,14 @@ class WorkflowJobsTest(unittest.TestCase):
     EVERYTHING = EVERYTHING
     SITE_STEP = "          python3 site/scripts/test-look-tokens.py\n"
 
-    @staticmethod
-    def run_edit(head, base=lambda text: text, files=(), paths_only=True):
+    # The site's job stands for any that needs only `changes`: here it waits for no other.
+    WAITS = "    name: Docs site (redpen + llms.txt)\n    needs: [changes, session-and-promo]\n"
+    ALONE = "    name: Docs site (redpen + llms.txt)\n    needs: changes\n"
+
+    @classmethod
+    def run_edit(cls, head, base=lambda text: text, files=(), paths_only=True):
         """The outputs set true when ci.yml goes from base(real) to head(that)."""
-        base_text = base(CI_YML)
+        base_text = base(CI_YML.replace(cls.WAITS, cls.ALONE))
         head_text = head(base_text)
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
@@ -885,6 +890,11 @@ class WorkflowJobsTest(unittest.TestCase):
                                            "  docs-site:\n    name: Docs site (redpen + llms.txt)\n    needs: [changes, planted-before-site]\n", 1)
             base = lambda t: needs_it(self.plant(t, reads))
             self.assertEqual(self.run_edit(self.edit_site_step, base=base), self.EVERYTHING)
+
+    def test_the_site_s_job_as_it_is_brings_the_one_that_it_waits_for(self):
+        self.assertIn(self.WAITS, CI_YML)
+        wait = lambda t: t.replace(self.ALONE, self.WAITS)
+        self.assertEqual(self.run_edit(self.edit_site_step, base=wait), {"docs_site", "session", "promo"})
 
     def test_what_an_edited_job_needs_runs_too(self):
         # docs-site needs a job gated on session; GitHub skips docs-site if it skips
@@ -1377,12 +1387,16 @@ class EventsTest(unittest.TestCase):
 class CiOkTest(unittest.TestCase):
     def test_only_jobs_that_passed_or_were_skipped_let_it_pass(self):
         self.assertIn("          RESULTS: ${{ join(needs.*.result, ' ') }}\n", jobs()["ci-ok"])
+        self.assertIn("          RULES: ${{ needs.repo-rules.result }}\n", jobs()["ci-ok"])
         script = jobs()["ci-ok"].split("        run: |\n")[1]
+        passes = lambda results, rules: subprocess.run(
+            ["bash", "-e", "-c", script], capture_output=True,
+            env={"PATH": "/usr/bin:/bin", "RESULTS": results, "RULES": rules}).returncode == 0
         for end in ("success", "skipped", "failure", "cancelled", "a word that is new"):
             with self.subTest(end):
-                ran = subprocess.run(["bash", "-e", "-c", script], capture_output=True,
-                                     env={"PATH": "/usr/bin:/bin", "RESULTS": f"success skipped {end} success"})
-                self.assertEqual(ran.returncode == 0, end in ("success", "skipped"))
+                self.assertEqual(passes(f"success skipped {end} success", "success"), end in ("success", "skipped"))
+                # The rules are asked of every change, so none may skip them.
+                self.assertEqual(passes("success success", end), end == "success")
 
 
 class BloodNightTest(unittest.TestCase):
