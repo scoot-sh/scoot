@@ -15,8 +15,9 @@ const menu = { querySelector: (selector) => (selector === 'nav' ? list : search)
 let click;
 const button = { dataset: {}, parentNode: { hidden: true }, addEventListener: (_, run) => (click = () => run({ currentTarget: button })) };
 const root = { dataset: {} };
-const saved = { 'starlight-theme': 'light' };
-const asked = [];
+const saved = { 'starlight-theme': 'light', 'starlight-synced-tabs__distro': 'Any Linux' };
+const tab = (name) => ({ labels: [{ textContent: name }], addEventListener: (_, run) => (heard[name] = run) });
+const tabs = [tab('NixOS'), tab('Any Linux')];
 const page = createContext({
   localStorage: { getItem: (key) => saved[key] ?? null, setItem: (key, value) => (saved[key] = value) },
   matchMedia: () => ({ matches: true, addEventListener: (_, run) => (heard.wide = run) }),
@@ -27,7 +28,7 @@ const page = createContext({
     currentScript: { dataset: {} },
     querySelector: (selector) => ({ click: () => (searched = selector === '.search-open' && !menu.open) }),
     getElementById: (id) => (id === 'menu' ? menu : button),
-    querySelectorAll: (selector) => (asked.push(selector), []),
+    querySelectorAll: () => tabs,
   },
 });
 for (const part of ['theme', 'menu', 'tabs']) {
@@ -59,6 +60,7 @@ const closes = ['focusin', 'wide', 'pagehide'].filter((name) => {
 });
 menu.open = true;
 heard.search({ preventDefault() {} });
+heard.NixOS();
 const failures = [
   [searched, 'menu: its search does not close it and open the header\'s'],
   // On a dark system: the saved light, then the system's own (nothing to keep), then light again.
@@ -68,7 +70,8 @@ const failures = [
   [beside === 1000, `menu: beside the text it scrolled to ${beside}, not 1000`],
   [panel === 900, `menu: as a panel it scrolled to ${panel}, not to its app at 900`],
   [closes.length === 3, `menu: only ${closes} closed the panel`],
-  [asked.includes('.tabs'), 'tabs: looked for no .tabs'],
+  [tabs[1].checked && !tabs[0].checked, 'tabs: the last pick is not open'],
+  [saved['starlight-synced-tabs__distro'] === 'NixOS', 'tabs: a pick is not kept'],
 ].filter(([ok]) => !ok);
 for (const [, text] of failures) console.error(`test-page-script: FAIL\n  - ${text}`);
 if (failures.length > 0) process.exit(1);

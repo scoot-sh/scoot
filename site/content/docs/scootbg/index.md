@@ -6,6 +6,7 @@ sidebar_label: "Overview"
 order: 1
 section_title: "scootbg"
 section_order: 7
+section_hint: "Wallpaper"
 ---
 
 A wallpaper daemon for Wayland, in place of `swaybg`, `hyprpaper`,

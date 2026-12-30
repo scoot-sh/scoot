@@ -6,6 +6,7 @@ sidebar_label: "Overview"
 order: 1
 section_title: "scootlaunch"
 section_order: 8
+section_hint: "App launcher"
 ---
 
 A keyboard-first application launcher for scoot and any compositor

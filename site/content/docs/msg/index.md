@@ -6,6 +6,7 @@ sidebar_label: "Overview"
 order: 1
 section_title: "scoot msg / IPC"
 section_order: 5
+section_hint: "Drive it from scripts and agents"
 ---
 
 Every keybinding action, and typing and clicking, is also a request on a

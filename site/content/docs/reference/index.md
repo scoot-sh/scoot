@@ -6,6 +6,7 @@ sidebar_label: "Reference hub"
 order: 1
 section_title: "Reference"
 section_order: 14
+section_hint: "Every option and command"
 ---
 
 Every complete reference in one place. Start with the guide for your

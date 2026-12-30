@@ -6,6 +6,7 @@ sidebar_label: "Desktop profile"
 order: 1
 section_title: "The scoot desktop"
 section_order: 2
+section_hint: "Everything, set up together"
 ---
 Turn on the profile, pick a look, rebuild, log out, and choose
 **scoot** on your login screen. On NixOS that is two short additions,

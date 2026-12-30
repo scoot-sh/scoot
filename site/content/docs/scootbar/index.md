@@ -6,6 +6,7 @@ sidebar_label: "Overview"
 order: 1
 section_title: "scootbar"
 section_order: 6
+section_hint: "Status bar"
 ---
 
 A status bar for scoot and for any compositor with

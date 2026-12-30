@@ -26,18 +26,16 @@ site/scripts/build.sh --check     # writes site/dist/, then runs the gates
 ```
 
 The preview has the pages as redpen writes them, without what
-`scripts/finish.mjs` adds afterwards: the `/<slug>.md` twins, the menu on
-the home, search and 404 pages, lazy loading of the pictures, the phone
-layout of the wide tables, the typo search, and the Nix colors, heading
-links and quotes. The pictures have no sizes there either, as redpen writes
+`scripts/finish.mjs` adds afterwards: the `/<slug>.md` twins, lazy loading of
+the pictures, the phone layout of the wide tables, and the INI colors,
+heading links and quotes. The pictures have no sizes there either, as redpen writes
 those in a build only. There is no design lab, so `/lab/` is a dead link
 there: the Nix build has both.
 
 redpen writes `/llms.txt`, `/llms-full.txt` and one set per app; `finish.mjs`
 condenses every page into `/llms-small.txt` and keeps the sets at
 `/_llms-txt/<set>.txt` and each page's Markdown at `/<slug>.md`, the addresses
-that agents already use. It also teaches redpen's search to forgive typos
-(`scripts/search-typos.js`), colors Nix and INI code, and gives headings their
+that agents already use. It also colors INI code, and gives headings their
 links and prose its typographic quotes (`scripts/polish.mjs`).
 
 ## Add a page
@@ -56,13 +54,15 @@ links and prose its typographic quotes (`scripts/polish.mjs`).
    The sidebar, which is also the menu on phones and the home page, is built
    from it: a folder is a group and `order` the place
    in it. A folder's `index.md` also names the group (`section_title`) and
-   places it (`section_order`). A new group also needs an icon and a hint in
-   `templates/partials/docs-sidebar.html`. The Markdown twin serves the text, so small
+   places it (`section_order`), and says in a few words what it is
+   (`section_hint`). A `section_group` there starts a new heading in the menu.
+   A new group also needs an icon in `templates/partials/menu-icon.html`.
+   The Markdown twin serves the text, so small
    raw-HTML accents are allowed only where Markdown can't do the job, with
    real links and alt text; of the shortcodes use only `steps`, `details`,
    `callout`, `link-card` and `tabs`, which become plain Markdown for agents.
-   `tabs` (`templates/components/tabs.html`) goes around a run of `details` and
-   remembers the reader's pick under its `sync` name.
+   `tabs` goes around a run of `tab`s. The site remembers the title of the
+   reader's pick (`static/js/page.js`).
 2. For a new app, give its folder a name in `SET_NAMES` in
    `scripts/finish.mjs` if its llms set should not have the folder's.
 3. Lead with the task. Give options as tables (type, default, live reload,
@@ -102,7 +102,7 @@ own in CI's docs-site job.
 | `test-snippet-names` | the command, flag and key checks regress against their fixtures |
 | `check-nix` | a `nix` block doesn't parse, or isn't titled with the file it goes in (`flake.nix`, `configuration.nix`, `home.nix`, or `"configuration.nix and home.nix"`) |
 | `test-tour-hero` | the homepage tour (under the hero) stops being a muted, looping, inline video with controls and a poster, gains an `autoplay` attribute (reduced-motion visitors must not get autoplay) or loses `preload="none"`, its script plays under reduced motion, before the tour is in view, or after the visitor paused it, loses its WebM-then-MP4 sources, outgrows its size budget (3 MB per video, 250 KB for the poster), or its caption drops the wallpaper credit or the commit in `static/tour/tour.json`. Refresh the tour with `scripts/promo-site-assets.sh` ([how](../dev/promo-shots.md#the-site-and-readme-tour)) |
-| `test-search` | a typo doesn't find its page, or a query without one gives other results than redpen's own search |
+| `test-search` | a typo doesn't find its page, or a word that some page has is taken for a typo |
 | `test-polish` | the coloring, heading links or quotes regress |
 | `test-page-script` | `static/js/page.js` fails on one of the runs that a page gives it |
 | `test-install` | `static/install.sh` (served at `/install.sh`) misbehaves against a fake release tree |
@@ -158,11 +158,11 @@ needs no `allowUnfree`; any other unfree licence is still refused.
 
 ## Update redpen
 
-Change `version` and `hash` in `nix/redpen.nix`, then run
-`"$REDPEN" update-theme site`. `static/style.css` is redpen's own stylesheet,
-kept as it ships so that `--apply` can replace it; what is scoot's is in
-`static/site.css`. The templates are ours: read what changed in redpen's with
-`--diff`.
+Change `version` and `hash` in `nix/redpen.nix`, then read what changed in
+redpen's theme with `"$REDPEN" update-theme site --diff --all`. Don't
+`--apply` it: redpen 0.15 gave its theme a new look, and `static/style.css`
+stays at 0.14's, which `static/site.css` builds scoot's look on. Take over by
+hand what we need.
 
 ## The domain
 

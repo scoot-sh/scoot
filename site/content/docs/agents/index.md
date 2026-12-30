@@ -6,6 +6,8 @@ sidebar_label: "Agents"
 order: 1
 section_title: "Agents & webtop"
 section_order: 12
+section_hint: "Run it without a screen"
+section_group: "More"
 ---
 
 The stack an agent needs: a headless session with no display, the IPC

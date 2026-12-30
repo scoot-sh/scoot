@@ -1,23 +1,20 @@
 // What redpen leaves to us, done to `dist/` after `redpen build`:
 //
 //   - each page's Markdown at `/<slug>.md`, beside redpen's own copy at
-//     `/<slug>/index.md`: with the title and description on top, `<kbd>` as
-//     backticked keys, and links that lead to the other pages' Markdown;
+//     `/<slug>/index.md`: with `<kbd>` as backticked keys, and links
+//     that lead to the other pages' Markdown;
 //   - the per-app llms sets under the names they have always had
 //     (`/_llms-txt/scoot.txt`, not `docs-scoot.txt`);
 //   - `/llms-small.txt`: every page, condensed (redpen's own holds only their
 //     titles and descriptions);
-//   - a search that forgives typos (scripts/search-typos.js);
-//   - the menu's list of pages on the pages that are no docs;
 //   - lazy loading of the pictures in the text;
-//   - color in Nix and INI code, a link on each heading, typographic quotes
+//   - color in INI code, a link on each heading, typographic quotes
 //     (scripts/polish.mjs);
 //   - `<wbr>` and card labels in the HTML (scripts/wbr-code.mjs).
 //
 // Run it once per build: scripts/build.sh does.
 import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { addTypos } from './patch-search.mjs';
 import { highlight, linkHeadings, typeset } from './polish.mjs';
 import { insertCardLabels, insertWbr } from './wbr-code.mjs';
 
@@ -32,14 +29,10 @@ const walk = (dir) =>
     entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)],
   );
 
-const pages = JSON.parse(readFileSync(join(dist, 'search-index.json'), 'utf8'));
-// The home page is in no search index.
-const home = readFileSync(join(dist, '..', 'content/pages/index.md'), 'utf8');
-const field = (name) => home.match(new RegExp(`^${name}: "?(.*?)"?$`, 'm'))[1];
-pages.push({ url: '/', title: field('title'), description: field('description') });
-
+// The pages in the order of the search index, which leaves the home page out.
+const pages = [...JSON.parse(readFileSync(join(dist, 'search-index.json'), 'utf8')).map((page) => page.url), '/'];
 const twinOf = (url) => (url === '/' ? '/index.md' : `${url.slice(0, -1)}.md`);
-const known = new Set(pages.map((page) => page.url).filter((url) => existsSync(join(dist, url, 'index.md'))));
+const known = new Set(pages.filter((url) => existsSync(join(dist, url, 'index.md'))));
 
 // Fenced code stays as it is.
 const outsideFences = (text, change) =>
@@ -70,10 +63,10 @@ const condense = (text) =>
   );
 
 const small = [];
-for (const { url, title, description } of pages) {
+for (const url of pages) {
   if (!known.has(url)) continue;
   const copy = join(dist, url, 'index.md');
-  const text = `# ${title}\n\n${description}\n\n${forAgents(readFileSync(copy, 'utf8')).trim()}\n`;
+  const text = `${forAgents(readFileSync(copy, 'utf8')).trim()}\n`;
   writeFileSync(copy, text);
   writeFileSync(join(dist, twinOf(url)), text);
   small.push(condense(text));
@@ -105,9 +98,9 @@ for (const file of ['llms.txt', 'llms-full.txt']) {
   );
 }
 
-const counts = { menus: 0, images: 0, code: 0, headings: 0, spans: 0, tables: 0 };
+const counts = { images: 0, code: 0, headings: 0, spans: 0, tables: 0 };
 // Pictures below the header load as they come near, unless they say otherwise. redpen writes their
-// sizes, but for some files (a PNG with an eXIf chunk, an SVG without one) and some tags (a class).
+// sizes, but for some files (an SVG without one) and some tags (a class).
 const lazyImages = (html) => {
   let count = 0;
   const text = html.indexOf('</header>');
@@ -120,36 +113,13 @@ const lazyImages = (html) => {
   return { html: html.slice(0, text) + out, count };
 };
 
-// The menu as it is on the list of all pages, which is in none of its groups. The home page is
-// "What is scoot", in the first one.
-const MENU = /<nav class="docs-nav"[^>]*>([\s\S]*?)<\/nav>/;
-const menu = readFileSync(join(dist, 'docs/index.html'), 'utf8').match(MENU)[0];
-const homeMenu = menu.replace('<details class="docs-nav-section">', '<details class="docs-nav-section" open>').replace('href="/">', 'href="/" aria-current="page">');
-if (!homeMenu.includes('open>') || !homeMenu.includes('aria-current')) throw new Error('finish: the home page is not found in its menu');
-const fillMenu = (html, file) => {
-  let count = 0;
-  const out = html.replace(MENU, (nav, list) => {
-    if (list.trim()) return nav;
-    count++;
-    return file === join(dist, 'index.html') ? homeMenu : menu;
-  });
-  return { html: out, count };
-};
-
-edit(join(dist, 'search/index.html'), addTypos);
-// It keeps redpen's name for it, which `redpen audit` holds every page to.
-// GitHub Pages lets a browser keep a file for minutes, so none goes stale.
-const assets = join(dist, '_assets');
-edit(join(assets, readdirSync(assets).find((name) => /^search\.\w+\.js$/.test(name))), addTypos);
-
 const step = (name, { html, count }) => {
   counts[name] += count;
   return html;
 };
 for (const file of walk(dist).filter((path) => path.endsWith('.html'))) {
   edit(file, (page) => {
-    let html = step('menus', fillMenu(page, file));
-    html = step('images', lazyImages(html));
+    let html = step('images', lazyImages(page));
     html = step('code', highlight(html));
     html = step('headings', linkHeadings(html));
     html = step('spans', insertWbr(typeset(html)));

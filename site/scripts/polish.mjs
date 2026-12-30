@@ -1,19 +1,7 @@
-// What a reader of the HTML gets beyond redpen's pages: color in Nix and INI
-// code, a link on each heading, and typographic quotes and dashes in prose.
+// What a reader of the HTML gets beyond redpen's pages: color in INI code,
+// a link on each heading, and typographic quotes and dashes in prose.
 // scripts/finish.mjs runs it on the pages; the Markdown stays as written.
 
-const NIX = [
-  ['comment', /#[^\n]*|\/\*[\s\S]*?\*\//y],
-  ['string', /''[\s\S]*?''(?![$'\\])|&quot;(?:\\[\s\S]|(?!&quot;)[\s\S])*&quot;/y],
-  ['keyword', /(?:assert|else|if|in|inherit|let|or|rec|then|with)(?![\w'-])/y],
-  ['constant', /(?:true|false|null)(?![\w'-])/y],
-  ['property', /[A-Za-z_][\w'-]*(?:\.(?:[A-Za-z_][\w'-]*|&quot;[^&\n]*&quot;))*(?=\s*=(?!=))/y],
-  // A word is one piece, so that no part of it is taken for a keyword.
-  ['', /[A-Za-z_][\w'-]*/y],
-  ['number', /\d+(?:\.\d+)?/y],
-  ['punctuation', /[{}()[\];,]/y],
-  ['operator', /=|\/\/|\+\+/y],
-];
 const INI = [
   ['comment', /(?<=^|\n)[ \t]*[#;][^\n]*/y],
   ['punctuation', /(?<=^|\n)\[|\](?=\n|$)/y],
@@ -21,29 +9,27 @@ const INI = [
   ['operator', /=/y],
 ];
 
-const paint = (rules, code) => {
-  let out = '';
-  for (let at = 0; at < code.length; ) {
-    let text = code[at];
-    let kind = '';
-    for (const [name, rule] of rules) {
-      rule.lastIndex = at;
-      const match = rule.exec(code);
-      if (!match?.[0]) continue;
-      [text, kind] = [match[0], name];
-      break;
-    }
-    out += kind ? `<span class="tok tok-${kind}">${text}</span>` : text;
-    at += text.length;
-  }
-  return out;
-};
-
 export const highlight = (html) => {
   let count = 0;
-  const out = html.replace(/(<code class="language-(nix|ini)">)([^<]*)(?=<\/code>)/g, (_, open, language, code) => {
+  const out = html.replace(/(<code class="language-ini">)([^<]*)(?=<\/code>)/g, (_, open, code) => {
     count++;
-    return open + paint(language === 'nix' ? NIX : INI, code);
+    let text = open;
+    for (let at = 0; at < code.length; ) {
+      let piece = code[at];
+      for (const [name, rule] of INI) {
+        rule.lastIndex = at;
+        const match = rule.exec(code);
+        if (!match) continue;
+        piece = match[0];
+        text += `<span class="tok tok-${name}">${piece}</span>`;
+        at += piece.length;
+        piece = '';
+        break;
+      }
+      text += piece;
+      at += piece.length;
+    }
+    return text;
   });
   return { html: out, count };
 };

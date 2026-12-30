@@ -6,6 +6,7 @@ sidebar_label: "Symptom index"
 order: 1
 section_title: "Troubleshooting"
 section_order: 13
+section_hint: "Fixes by symptom"
 ---
 
 Something wrong? Find the symptom, follow the link. Each app's own

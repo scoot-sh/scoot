@@ -1,12 +1,10 @@
 // Build gate: `redpen audit` (links, fragments, ids, metadata, scripts) over
-// `dist/`. redpen holds its search to its own bytes, so what we add to that
-// is taken out of the copy it reads. Our own scripts are in `allowed_scripts`
+// `dist/`. Our own scripts are in `allowed_scripts`
 // (site.yaml); a page that lacks one that it needs fails here.
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { removeTypos } from './patch-search.mjs';
 
 const root = new URL('..', import.meta.url).pathname;
 const dist = join(root, 'dist');
@@ -34,11 +32,7 @@ try {
       if (!new RegExp(`<[^>]* id="${id}"[^>]* popover[ >]`).test(html)) missing.push(`${file}: a button opens #${id}, which is no popover here`);
     }
     if (html.split('class="docs-nav-link"').length < 50) missing.push(`${file}: its menu lacks pages`);
-    if (/<small><\/small>|aria-hidden="true"><\/svg>/.test(html)) missing.push(`${file}: an app in the menu has no hint and icon (partials/docs-sidebar.html)`);
-  }
-  const search = readdirSync(join(scratch, '_assets')).find((name) => /^search\.\w+\.js$/.test(name));
-  for (const file of [join('_assets', search), 'search/index.html']) {
-    writeFileSync(join(scratch, file), removeTypos(readFileSync(join(scratch, file), 'utf8')));
+    if (/<small><\/small>|aria-hidden="true"><\/svg>/.test(html)) missing.push(`${file}: an app in the menu has no hint (section_hint) or icon (partials/menu-icon.html)`);
   }
   const run = spawnSync(process.env.REDPEN ?? 'redpen', ['audit', root, '-o', scratch, '--json'], { encoding: 'utf8' });
   if (run.error) throw run.error;
