@@ -1,0 +1,64 @@
+/// How a block differs from its guess, held against the same worked out number by number.
+namespace scootbg.webp
+
+/// One way of the transform.
+priv fn turned_slowly(r: [i64; 4]) -> [i64; 4] {
+    let (a, b) = (r[0] + r[2], r[0] - r[2])
+    let c = (r[1] * 35468 >> 16) - r[3] - (r[3] * 20091 >> 16)
+    let d = r[1] + (r[1] * 20091 >> 16) + (r[3] * 35468 >> 16)
+    [a + d, b + c, b - c, a - d]
+}
+
+/// What 16 bits keep of `x`.
+priv fn kept(x: i64) -> i64 { (x + 32768 & 65535) - 32768 }
+
+/// Four by four pixels of `before` with what the sixteen numbers stand for.
+priv fn added_slowly(before: u8, from: [i16]) -> Vec<u8> {
+    let half = [[0i64; 4]; 4]
+    for x in 0..4u64 {
+        let r = turned_slowly([from[x].to_i64(), from[4 + x].to_i64(), from[8 + x].to_i64(), from[12 + x].to_i64()])
+        for y in 0..4u64 { half[y][x] = kept(r[y]) }
+    }
+    let out: Vec<u8> = []
+    for y in 0..4u64 {
+        let r = turned_slowly([half[y][0] + 4, half[y][1], half[y][2], half[y][3]])
+        for x in r { out.push(std.num.clamp(before.to_i64() + (kept(x) >> 3), 0, 255).to_u8()) }
+    }
+    out
+}
+
+priv fn added(before: u8, from: [i16]) -> Vec<u8> {
+    let px = [before; 16]
+    add_block(mut px, 0, 4, from)
+    px.to_vec()
+}
+
+test "a number that grows out of 16 bits on the way counts as libwebp counts it" {
+    // From a picture that dwebp 1.6.0 shows so: it works in 16 bits, and drops what is above them after
+    // each of the two ways.
+    let from: [i16; 16] = [0, -155, 155, 0, 0, -30535, 0, 0, 0, 155, 0, 0, 0, 0, 0, 0]
+    assert added(100, from) == [
+        0, 255, 0, 255,
+        0, 0, 255, 255,
+        255, 255, 0, 0,
+        255, 0, 255, 0
+    ]
+}
+
+test "a block is what its numbers stand for, however large they are" {
+    assert prove.flaw(verify.check(seed: 53, trials: 4000) { mut t =>
+        let from = [0i16; 16]
+        // Of real pictures, of any, and the largest there are.
+        let kind = t.pick(3)
+        for i in 0..16u64 {
+            if t.pick(4) == 0 { continue }
+            from[i] = (match kind {
+                0 => t.pick(2001).to_i64() - 1000
+                1 => t.pick(65536).to_i64() - 32768
+                _ => if t.bool() { 32767i64 - t.pick(3).to_i64() } else { t.pick(3).to_i64() - 32768 }
+            }).to_i16()
+        }
+        let before = t.pick(256).to_u8()
+        added(before, from) == added_slowly(before, from)
+    }) == ""
+}

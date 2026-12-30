@@ -183,6 +183,18 @@ if to >= from { std.simd.u8x16.sat_add(v, std.simd.u8x16.splat(to - from)) }
 if to >= from { v + std.simd.u8x16.splat(to - from) }
 >>>>
 
+<<<< scootbg/webp/guess.blood  # the first way of a lossy WebP's transform keeps more than 16 bits
+c[0] + half, shorted(c[1]), c[2], shorted(c[3])
+====
+c[0] + half, c[1], c[2], c[3]
+>>>>
+
+<<<< scootbg/webp/guess.blood  # the second way of a lossy WebP's transform keeps more than 16 bits
+(by << std.simd.i32x4.splat(16) >> std.simd.i32x4.splat(19))
+====
+(by >> std.simd.i32x4.splat(3))
+>>>>
+
 <<<< scootbg/webp/guess.blood  # a mean of eight pixels is not rounded
  >> (if left && above { 0 } else { 1 }))
 ====
