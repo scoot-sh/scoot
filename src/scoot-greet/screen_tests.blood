@@ -100,6 +100,41 @@ test "on the row of people a Shift alone stays there, and a letter goes to the f
     }
 }
 
+test "what the card says of starting over is so for someone of the list, wherever the keyboard is" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "${ANN}${BOB}", "")?), std.sys.Clock.Test } {
+                std.sys.Fs.write("${dir}/root/var/lib/scootgreet/state", b"last-user ann\n")?
+                for how in ["Escape", "Shift+Tab", "a pick", "Enter", "Enter on the row", "Escape on the row", "slept", "set"] {
+                    let r = up_on(dir, 1280, 800)?
+                    let _ = r.asked()
+                    r.told("{\"type\":\"success\"}")
+                    let _ = r.asked()
+                    r.types([Q])
+                    if how.ends_with("row") { r.types([1]); assert r.g.controls.at == .People && r.g.flow.mask().chars == 1 }
+                    // As if it had slept since then.
+                    if how == "slept" { r.g.asleep -= WORD_ENDS.to_i64(); r.g.rings(true) }
+                    if how == "set" { r.g.rings(true) }
+                    r.told(message("visible", "Code: "))
+                    if told_to_start_over(r.g.card.row) != (how != "slept") { std.r#test.fail_msg("${how}: the card says otherwise") }
+                    match how {
+                        "Escape" => r.types([1])
+                        "Shift+Tab" => { r.c.hold(scootui.pretend.SHIFT); r.types([15]); r.c.hold(scootui.pretend.NONE) }
+                        "a pick" => { let row = r.g.trim.row_at; r.clicks(row); assert r.g.controls.open == .People; r.types([ENTER]) }
+                        "Enter on the row" | "Enter" | "set" => { r.types([ENTER]); assert r.g.controls.at == .Field && r.g.controls.open == .Nothing }
+                        "Escape on the row" => r.types([1])
+                        _ => {}
+                    }
+                    if told_to_start_over(r.g.card.row) || r.g.flow.chosen() != "ann" || r.asked() != "" { std.r#test.fail_msg("${how}: ${r.g.flow.chosen()}, it still says so or something went out") }
+                    r.types([Q, ENTER])
+                    if !r.asked().contains("\"response\":\"q\"") { std.r#test.fail_msg("${how}: the code is not taken") }
+                    r.close()
+                }
+            }
+        }?
+    }
+}
+
 test "all that came for an output is of no harm when that output goes in the same turn" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
         std.r#test.with_temp_dir("login") { dir =>

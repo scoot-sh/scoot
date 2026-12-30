@@ -79,7 +79,7 @@ fn Desk.turn(mut d: Desk, t: Turn) {
 }
 
 fn Desk.types(mut d: Desk, text: str) {
-    if d.f.key(0, false, text) { d.f.edited(d.now) }
+    if d.f.key(0, false, text, d.now) { d.f.edited(d.now) }
     d.goes()
 }
 
@@ -459,7 +459,7 @@ test "half an answer is forgotten, a name is not" {
     assert d.f.hidden.is_empty()
     // And when the machine slept, though no time seems to have passed.
     d.types("pw")
-    d.f.slept()
+    d.f.slept(0, d.now)
     assert d.f.hidden.is_empty() && !d.f.name.is_empty() && d.f.is_open() && row(d) == "Info: Press Enter to start over."
     d.enters()
     assert !d.g.answer && row(d) == ""
@@ -531,6 +531,40 @@ test "a connection that breaks while a login is given up is no loss of whoever i
         d.turn(.Lost)
         d.reaches()
         assert d.f.title() == "bob" && d.g.asked is .None && d.broken == ""
+    }
+}
+
+test "who was let down is tried again by Enter alone, and then as often as before" {
+    let d = Desk.new()
+    d.asked_for("ann")
+    for _ in 0..3 { d.turn(.Lost); d.reaches() }
+    assert d.g.asked is .None && row(d).contains("stopped while signing in")
+    // greetd drops a line that nobody uses.
+    d.turn(.Lost)
+    d.reaches()
+    assert d.g.asked is .None && row(d).contains("stopped while signing in")
+    d.enters()
+    assert d.g.asked is .Some(_)
+    d.turn(.Lost)
+    d.reaches()
+    assert d.g.asked is .Some(_) && d.broken == ""
+}
+
+test "another person begins with no loss, whoever was named when greetd went" {
+    for losses in [2u64, 3] {
+        let d = Desk.new()
+        d.asked_for("ann")
+        for i in 0..losses {
+            d.turn(.Lost)
+            if i + 1 < losses { d.reaches() }
+        }
+        d.f.choose("bob", d.now)
+        for _ in 0..2 {
+            d.reaches()
+            assert d.f.title() == "bob" && d.g.asked is .Some(_)
+            d.turn(.Lost)
+        }
+        assert d.broken == ""
     }
 }
 

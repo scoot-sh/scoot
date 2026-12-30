@@ -38,6 +38,8 @@ struct Greeter {
     /// The zone of this machine. Once a minute it is asked whether it is another by now.
     home: zone.Zone
     clock_timer: i32 = -1
+    /// How long the machine has slept since it started, in ms, when that was last asked.
+    asleep: i64 = 0
     /// Until then no clock shows: the zone was not heard yet, and UTC may be another day.
     clock_by: Option<u64> = .None
     walls: Vec<Wall> = []
@@ -228,6 +230,7 @@ fn Greeter.furnish(mut g: Greeter) needs { scootui.keyboard.Xkb, std.sys.Clock, 
         g.face = .Some(a)
     }
     try { g.clock_timer = std.os.into_raw(scootkit.sys.timer()?) } catch { std.os.Errno { .. } => warn("no clock timer: the time stands still") }
+    g.asleep = scootkit.sys.asleep()
     // The field waits for no clock.
     if g.home.heard() || g.home.by.fd() < 0 { g.read_clock() } else { g.clock_by = .Some(std.sys.Clock.now() + CLOCK_NS) }
 }
@@ -254,7 +257,9 @@ priv fn Greeter.read_clock(mut g: Greeter) needs { std.sys.Clock, scootkit.sys.S
 /// The clock's timer went off; `set`: someone set the clock, or the machine slept.
 fn Greeter.rings(mut g: Greeter, set: bool) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     if set {
-        g.flow.slept()
+        let asleep = scootkit.sys.asleep()
+        g.flow.slept(std.num.max(asleep - g.asleep, 0).to_u64(), ms())
+        g.asleep = asleep
         g.recard()
     }
     g.tick()
@@ -510,6 +515,15 @@ priv fn Greeter.strikes(mut g: Greeter, keysym: u32, held: bool, typed: [u8], no
         g.controls.to_field()
         return g.flow.back(true, now)
     }
+    if !held && g.controls.open == .Nothing {
+        // The card says that Enter starts over: it does from wherever the keyboard is.
+        if key == .Enter && !on_field && g.flow.wants_anew(now) {
+            g.controls.to_field()
+            return g.flow.enter(now)
+        }
+        // They may lead no further than to the row of people.
+        if key == .Escape || key == .BackTab && on_field { g.flow.breaks_off() }
+    }
     let wishes = Wishes { tab: g.flow.tab_enters(), back: g.flow.tab_leaves(), row: g.controls.has_people && g.flow.chosen() != "" }
     match g.controls.key(key, held, wishes, now) {
         .Nothing => {}
@@ -563,7 +577,7 @@ priv fn Greeter.field_key(mut g: Greeter, key: Key, keysym: u32, held: bool, ctr
                 if !g.flow.is_open() { return }
                 g.flow.empty()
                 g.flow.edited(now)
-            } else if g.flow.key(keysym, ctrl, typed) { g.flow.edited(now) }
+            } else if g.flow.key(keysym, ctrl, typed, now) { g.flow.edited(now) }
         }
     }
 }

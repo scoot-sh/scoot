@@ -13,6 +13,13 @@ test "a timer that ran out was not cancelled" {
     }
 }
 
+test "how long the machine slept does not grow while it is awake" {
+    provide { std.os.Libc, Sys } {
+        let before = asleep()
+        assert before >= 0 && asleep() - before <= 1
+    }
+}
+
 test "a mount that only forbids to raise rights is not read-only" {
     provide { std.os.Libc, Sys } {
         let file = std.os.into_raw(std.os.open("/proc/self/stat", std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?)

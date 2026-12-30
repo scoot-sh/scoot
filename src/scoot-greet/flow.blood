@@ -23,8 +23,18 @@
 /// What is typed between a name, or a refusal, and the next prompt is kept for a
 /// plain hidden password and dropped for anything else. Whatever takes away what they are
 /// typing, or keeps a key of it, shuts the field for the rest: a secret must not land where
-/// it shows, answer another question, or go out in part. Only an act of theirs ends that,
-/// Enter, Escape or a pick, and no time does: who types slowly means the same as before.
+/// it shows, answer another question, or go out in part. An act of theirs ends that: Enter,
+/// Escape, a pick, or Ctrl+U. Who types slowly means the same as before, so no short time
+/// does; but a word that nobody added to for WORD_ENDS is left for good, and the next key begins
+/// another. Else a key struck in the evening would cost the password of the morning.
+///
+/// Enter says that a word is whole. Who presses it in the middle of one and types on has
+/// begun another, which goes where the next question takes it, in the clear at one that shows.
+///
+/// The exception: what nobody adds to for FORGET is wiped, and the field stays open. Mostly
+/// it was one key, to wake the screen, and the whole password comes after it. The rest of a
+/// real one only fails, as it can go to no question but the one it was for: any other shuts
+/// the field as above.
 ///
 /// Times are in milliseconds.
 namespace greet
@@ -41,6 +51,8 @@ pub const RECONNECT: u64 = 2_000
 priv const SHORT_WAIT: u64 = 2_000
 /// An answer nobody adds to is wiped after this long.
 pub const FORGET: u64 = 10_000
+/// Nobody goes on with half a word that they left for so long.
+pub const WORD_ENDS: u64 = 300_000
 const BUSY: u64 = 300
 const SLOW: u64 = 10_000
 pub const MAX_TYPED: u64 = 256
@@ -142,8 +154,8 @@ pub struct Flow {
     priv left: bool = false
     /// Enter was pressed: what is typed ahead is sent when greetd asks for it.
     priv enters: bool = false
-    /// Whoever is named typed something that no Enter ended yet.
-    priv began: bool = false
+    /// When whoever is named struck the last key of a word that they did not end yet.
+    priv word_at: Option<u64> = .None
     /// Its beginning is gone. The rest goes nowhere, until they do something else.
     priv cut: bool = false
     priv said: Said = .Nothing
@@ -157,7 +169,7 @@ pub struct Flow {
     /// Connections lost in a row, and those of this name's login.
     priv losses: u32 = 0
     priv name_losses: u32 = 0
-    /// This name's login is not tried by itself any more: to be said when greetd is back.
+    /// This name's login is not tried by itself any more, until Enter.
     priv let_down: bool = false
     priv key_at: Option<u64> = .None
 }
@@ -188,17 +200,14 @@ pub fn Flow.connected(mut f: Flow, now: u64) {
     f.hush()
     if f.whose is .Some(_) && !f.let_down { return f.begin(now) }
     f.stage = .Idle
-    if f.let_down {
-        f.let_down = false
-        f.over(.Warning, LET_DOWN)
-    }
+    if f.let_down { f.over(.Warning, LET_DOWN) }
 }
 
 /// The connection is gone, or there was none to be had.
 pub fn Flow.lost(mut f: Flow, now: u64) {
     f.todo.clear()
     if f.stage is .Done(_) | .Closed { return }
-    f.cuts()
+    f.cuts(now)
     if f.talk.is_starting() {
         f.stage = .Done(.Unknown)
         return
@@ -211,8 +220,8 @@ pub fn Flow.lost(mut f: Flow, now: u64) {
             f.stage = .Done(.GaveUp("greetd keeps closing the connection"))
             return
         }
-        // It broke another's login.
-        f.name_losses = if f.left || f.stage == .Leaving { 0 } else if f.whose is .Some(_) { f.name_losses + 1 } else { f.name_losses }
+        // It broke another's login, or none.
+        f.name_losses = if f.left || f.stage == .Leaving { 0 } else if f.whose is .Some(_) && !f.let_down { f.name_losses + 1 } else { f.name_losses }
     }
     f.left = false
     if f.name_losses >= LOSSES_PER_NAME {
@@ -255,7 +264,7 @@ pub fn Flow.sent(mut f: Flow) { f.wipe_lines() }
 
 /// Enter.
 pub fn Flow.enter(mut f: Flow, now: u64) {
-    f.began = false
+    f.word_at = .None
     if f.cut { f.cut = false; return }
     if !f.is_open() { return }
     if f.stage is .Prompt { echo } { return f.answers(echo, now) }
@@ -265,7 +274,10 @@ pub fn Flow.enter(mut f: Flow, now: u64) {
         f.name_losses = 0
     } else if !f.hidden.is_empty() { f.enters = true }
     // Else as soon as greetd lets go of the login before, or asks.
-    if f.stage == .Idle { f.goes_on(now) }
+    if f.stage == .Idle {
+        f.let_down = false
+        f.goes_on(now)
+    }
 }
 
 /// Escape (`leave`), or Shift+Tab: back to the name.
@@ -302,7 +314,8 @@ pub fn Flow.edited(mut f: Flow, now: u64) {
 
 /// Someone of the list, or "" for whoever is to type a name.
 pub fn Flow.choose(mut f: Flow, who: str, now: u64) {
-    if !f.takes_choice() || (if who == "" { f.whose is .None } else { who == f.chosen() }) { return }
+    if !f.takes_choice() { return }
+    if if who == "" { f.whose is .None } else { who == f.chosen() } { return f.breaks_off() }
     f.wipe()
     f.begins_anew()
     f.put_name(who)
@@ -324,10 +337,11 @@ pub fn Flow.tick(mut f: Flow, now: u64) {
     }
 }
 
-/// The machine slept: half an answer is not there any more when it wakes. Or someone set
-/// the clock while they type.
-pub fn Flow.slept(mut f: Flow) {
-    f.cuts()
+/// The machine slept for `away`, which `now` does not count: half an answer is not there any
+/// more when it wakes. Or, with 0, someone set the clock while they type.
+pub fn Flow.slept(mut f: Flow, away: u64, now: u64) {
+    if f.word_at is .Some(at) { f.word_at = if away >= WORD_ENDS { .None } else { .Some(at.saturating_sub(away)) } }
+    f.cuts(now)
     f.key_at = .None
 }
 
@@ -359,7 +373,7 @@ priv fn Flow.does(mut f: Flow, step: Step, text: str, now: u64) {
         .Wait => {}
         .Ask { echo } => {
             f.label = label(text)
-            if echo || !f.asks_password() { f.cuts() }
+            if echo || !f.asks_password() { f.cuts(now) }
             f.stage = .Prompt { echo }
             // The sensor is not waited for any more.
             if f.said is .Notes {
@@ -369,7 +383,7 @@ priv fn Flow.does(mut f: Flow, step: Step, text: str, now: u64) {
             if f.enters { f.enters = false; f.answers(false, now) }
         }
         .Tell { error } => {
-            f.note(error, text)
+            f.note(error, text, now)
             f.does(f.talk.shown(), "", now)
         }
         .Refused { until, again } => {
@@ -414,7 +428,7 @@ priv fn Flow.does(mut f: Flow, step: Step, text: str, now: u64) {
 
 priv fn Flow.waits(mut f: Flow, until: u64, again: bool, now: u64) {
     let long = until > now + SHORT_WAIT
-    if long { f.cuts() }
+    if long { f.cuts(now) }
     f.stage = .Refused { until, long, again }
 }
 
@@ -491,9 +505,18 @@ priv fn Flow.ask(mut f: Flow, now: u64) {
 priv fn Flow.restart(mut f: Flow) { let _ = f.talk.restart(f.who()) }
 
 /// Takes away what they typed, though they may still be at it.
-priv fn Flow.cuts(mut f: Flow) {
-    f.cut = f.cut || f.began
+priv fn Flow.cuts(mut f: Flow, now: u64) {
+    f.cut = f.cut || f.is_mid_word(now)
     f.wipe()
+}
+
+priv fn Flow.is_mid_word(f: Flow, now: u64) -> bool { if f.word_at is .Some(at) { now < at + WORD_ENDS } else { false } }
+
+/// They did what nobody does within a word. What is still there of it, they may go on with.
+pub fn Flow.breaks_off(mut f: Flow) {
+    if !f.cut && f.mask().chars > 0 { return }
+    f.word_at = .None
+    f.cut = false
 }
 
 priv fn Flow.wipe(mut f: Flow) {
@@ -553,7 +576,7 @@ priv fn Flow.hush(mut f: Flow) {
 }
 
 /// PAM has something to say.
-priv fn Flow.note(mut f: Flow, error: bool, text: str) {
+priv fn Flow.note(mut f: Flow, error: bool, text: str, now: u64) {
     let note = fit(text, NOTE)
     if note == "" { return }
     if f.said is .Over { f.hush() }
@@ -561,7 +584,7 @@ priv fn Flow.note(mut f: Flow, error: bool, text: str) {
     if f.notes.len() == MAX_NOTES { let _ = f.notes.try_remove(0) }
     f.notes.push(note)
     // Typed before the sensor was asked for: nothing reads it now.
-    if f.wants_finger() && !f.left { f.cuts() }
+    if f.wants_finger() && !f.left { f.cuts(now) }
     f.said = .Notes { error: bad, text: "" }
     f.compose()
 }
@@ -610,24 +633,29 @@ priv fn Flow.forget_at(f: Flow) -> Option<u64> {
 /// They named another: what they type from here on is no end of what they typed before.
 /// Only they can say so, and nothing that greetd does.
 priv fn Flow.begins_anew(mut f: Flow) {
-    f.began = false
+    f.word_at = .None
     f.cut = false
     f.let_down = false
     f.name_losses = 0
 }
 
 /// A key for the field; whether it changed it.
-pub fn Flow.key(mut f: Flow, keysym: u32, ctrl: bool, typed: [u8]) -> bool {
+pub fn Flow.key(mut f: Flow, keysym: u32, ctrl: bool, typed: [u8], now: u64) -> bool {
     if f.whose is .Some(_) && typed.len() > 0 && typed[0] >= 0x20 && typed[0] != 0x7f {
-        f.began = true
-        f.cut = f.cut || !f.is_open()
+        f.cut = f.cut && f.is_mid_word(now) || !f.is_open()
+        f.word_at = .Some(now)
+        // What is there without this key is no word.
+        if f.cut { f.wipe() }
     }
     if !f.is_open() || f.cut { return false }
-    match f.field() {
+    let changed = match f.field() {
         .Name => f.name.key(keysym, ctrl, typed)
         .Shown => f.shown.key(keysym, ctrl, typed)
         .Hidden => f.hidden.key(keysym, ctrl, typed)
     }
+    // They took all of it back.
+    if changed { f.breaks_off() }
+    changed
 }
 
 /// Escape and Ctrl+U empty the field.
@@ -638,6 +666,7 @@ pub fn Flow.empty(mut f: Flow) {
         .Shown => f.shown.clear()
         .Hidden => f.hidden.clear()
     }
+    f.breaks_off()
 }
 
 /// The answer to send.

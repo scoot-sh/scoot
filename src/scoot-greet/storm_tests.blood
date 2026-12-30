@@ -845,7 +845,7 @@ priv fn Rig.happen(mut r: Rig, mood: u64, mut t: std.Tape) -> str needs { std.sy
             for v in mut r.g.covers { v.on.owes.clock = true }
             "another minute"
         }
-        30 => { r.g.flow.slept(); r.g.recard(); "it slept" }
+        30 => { r.g.flow.slept(WORD_ENDS, ms()); r.g.recard(); "it slept" }
         _ => {
             // As if logind took its time.
             let i = 3 + t.pick(3)

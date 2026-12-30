@@ -16,8 +16,9 @@ priv struct Typist {
     /// Whom they named last, "" while they type a name; and what they typed of one.
     me: str = ""
     name: str = ""
-    /// The letter of what they are typing: until Enter, Escape or a pick it is one word,
-    /// however slowly it comes, and all of it is for the same.
+    /// The letter of what they are typing: until Enter, Escape or a pick, or until they took
+    /// it all back, it is one word, however slowly it comes, and all of it is for the same.
+    /// Who comes back after minutes begins another.
     letter: str = ""
     /// How many of it were struck, and how long the last one was at Enter: no part of a
     /// word is sent for the whole. Nobody remembers half a word that was left for long.
@@ -36,6 +37,9 @@ priv fn only(text: str, letters: str) -> bool {
 }
 
 priv const SMALL: str = "abnox"
+
+/// Every line that this greetd gives cause for: nobody is named in one.
+priv const LOGGED: [str; 5] = ["greetd: no", "greetd could not start the session: no", "greetd: an answer that fits no question", "greetd: a prompt after start_session", "greetd: a prompt in answer to cancel_session"]
 
 priv fn capital(who: str) -> str { match who { "ann" => "A", "bob" => "B", _ => "X" } }
 
@@ -67,7 +71,9 @@ priv fn Typist.goes(mut t: Typist) {
     }
     if t.f.ending() is .Some(_) { return }
     let (name, field) = (t.f.name.view().to_str() ?? "?", t.f.field())
-    for line in t.f.log { if !only(line.replace("greetd", ""), " :abcdefghijklmnopqrstuvwxyz_") { t.fails("the log has ${line}") } }
+    for line in t.f.log { if !LOGGED.any({ l => l == line }) { t.fails("the log has ${line}") } }
+    // Old letters would go out before the new ones.
+    if t.f.wants_anew(t.now) && t.f.mask().chars > 0 { t.fails("they are to start over, and ${t.f.mask().chars} letters are there") }
     if t.me != "" {
         if t.f.title() != t.me || t.f.who() != t.me { t.fails("the card names ${t.f.title()} and they ${t.me}") }
         if field == .Name { t.fails("the name is asked of ${t.me}") }
@@ -90,9 +96,23 @@ priv fn Typist.names(mut t: Typist, who: str, name: str) {
 }
 
 priv fn Typist.picks(mut t: Typist, who: str) {
-    // Whoever types a name already stays at it.
-    if who != t.me { t.names(who, "") }
+    // Whoever types a name already stays at it, and so does a word that is there.
+    if who != t.me { t.names(who, "") } else { t.breaks_off() }
     t.f.choose(who, t.now)
+    t.goes()
+}
+
+/// They do what nobody does within a word: where nothing is there of it, the next is another.
+priv fn Typist.breaks_off(mut t: Typist) { if t.f.mask().chars == 0 { t.letter = ""; t.count = 0 } }
+
+/// Ctrl+U, or Backspace until nothing is there.
+priv fn Typist.takes_back(mut t: Typist, by_letter: bool) {
+    if !t.f.is_open() { return }
+    let had = t.f.mask().chars
+    if by_letter { for _ in 0..had { if t.f.key(scootkit.keysyms.BACKSPACE, false, [8u8], t.now) { t.f.edited(t.now) } } } else { t.f.empty(); t.f.edited(t.now) }
+    if t.f.mask().chars > 0 { t.fails("something is left of what was taken back") }
+    if t.me == "" { t.name = "" }
+    if had > 0 || !by_letter { t.breaks_off() }
     t.goes()
 }
 
@@ -109,6 +129,7 @@ priv fn Typist.leaves(mut t: Typist, escape: bool) {
 
 priv fn Typist.types(mut t: Typist, count: u64, every: u64 = 50) {
     if t.now >= t.key_at + FORGET { t.count = 0 }
+    if t.now >= t.key_at + WORD_ENDS { t.letter = "" }
     if t.letter == "" {
         t.letter = if t.me == "" { "x" } else if t.f.field() == .Shown { "1" } else if t.f.prompt().contains("card") { "+" } else { capital(t.me) }
     }
@@ -119,7 +140,7 @@ priv fn Typist.types(mut t: Typist, count: u64, every: u64 = 50) {
         if t.me == "" && t.up { t.name.push("x") }
         if t.me != "" && t.letter != "1" && !t.f.is_secret() { t.fails("${t.letter} is told to a screen reader") }
         let row = t.told()
-        if t.f.key(0, false, t.letter) { t.f.edited(t.now) } else if t.f.is_open() && !row.starts_with(START_OVER) { t.fails("a key does nothing, and the card says: ${row}") }
+        if t.f.key(0, false, t.letter, t.now) { t.f.edited(t.now) } else if t.f.is_open() && !row.starts_with(START_OVER) { t.fails("a key does nothing, and the card says: ${row}") }
         t.goes()
     }
 }
@@ -129,7 +150,9 @@ priv fn Typist.enters(mut t: Typist) {
     t.letter = ""
     t.whole = t.count
     t.count = 0
+    let anew = t.told() == START_OVER
     t.f.enter(t.now)
+    if anew && (t.f.mask().chars > 0 || t.f.todo.len() > 0 || t.told() == START_OVER) { t.fails("Enter does not start over with nothing") }
     t.goes()
 }
 
@@ -179,7 +202,7 @@ priv fn Typist.hears(mut t: Typist, how: str) {
     t.goes()
 }
 
-priv const ACTS: [str; 19] = ["ann", "bob", "Other…", "Escape", "Shift+Tab", "Tab", "types", "slowly", "pause", "Enter", "p", "v", "w", "i", "f", "n", "b", "h", "y"]
+priv const ACTS: [str; 24] = ["ann", "bob", "Other…", "Escape", "Shift+Tab", "to the row", "Tab", "types", "slowly", "Ctrl+U", "Backspace", "pause", "is away", "sleeps", "Enter", "p", "v", "w", "i", "f", "n", "b", "h", "y"]
 
 priv fn Typist.does(mut t: Typist, act: str) {
     match act {
@@ -195,7 +218,15 @@ priv fn Typist.does(mut t: Typist, act: str) {
             t.hears("")
             t.types(2, 400)
         }
+        // From the row of people the same person is still named.
+        "to the row" => { t.f.breaks_off(); t.breaks_off(); t.goes() }
+        "Ctrl+U" => t.takes_back(false)
+        "Backspace" => t.takes_back(true)
         "pause" => t.waits(4_000)
+        // A greetd that owes something for so long is another tale.
+        "is away" => t.waits(if t.asked is .None && !t.answer { WORD_ENDS } else { 4_000 })
+        // The clock of the flow stands still meanwhile.
+        "sleeps" => { t.key_at = 0; t.letter = ""; t.count = 0; t.f.slept(WORD_ENDS, t.now); t.goes() }
         "Enter" => t.enters()
         _ => t.hears(act)
     }
@@ -412,4 +443,112 @@ test "the end of a password that another question cut short is no answer to it" 
         t.types(1)
         assert t.wrong == "" && t.f.mask().chars == 1
     }
+}
+
+test "what cannot be the middle of a word ends the line that says to start over" {
+    // Ann typed ahead, and a code is asked for.
+    for act in ["ann", "to the row", "Escape", "Ctrl+U", "Enter"] {
+        let t = Typist.new(0)
+        t.hears("y")
+        t.types(3)
+        t.hears("v")
+        assert t.told() == START_OVER
+        t.does(act)
+        assert t.told() != START_OVER && t.sent.is_empty()
+        if act == "Escape" { continue }
+        t.types(2)
+        t.enters()
+        assert t.wrong == "" && t.sent == ["11"]
+    }
+}
+
+test "a word that was taken back, or left in the evening, costs nobody the next one" {
+    for how in ["Ctrl+U", "Backspace", "is away", "sleeps"] { for after in ["h", "v", "sleeps"] {
+        // greetd does not take so long to ask.
+        if how == "is away" && after == "v" { continue }
+        let t = Typist.new(0)
+        for act in ["y", "p"] { t.does(act) }
+        t.types(1)
+        t.does(how)
+        if after == "v" { t = Typist.new(0); t.does("y"); t.types(1); t.does(how) }
+        t.does(after)
+        if after == "h" { t.does("y"); t.does("y"); t.does("p") }
+        let row = t.told()
+        t.types(4)
+        t.enters()
+        if t.wrong != "" || row == START_OVER || t.sent != [if after == "v" { "1111" } else { "AAAA" }] { std.r#test.fail_msg("${how} ${after}: ${row}, ${t.sent}, ${t.wrong}") }
+    } }
+    // Cut short in the evening: the line stands there, and who does not read it gets in too.
+    for reads in [false, true] {
+        let t = Typist.new(0)
+        for act in ["y", "p"] { t.does(act) }
+        t.types(1)
+        for act in ["h", "y", "y", "p", "is away"] { t.does(act) }
+        assert t.told() == START_OVER
+        if reads { t.enters() }
+        t.types(4)
+        t.enters()
+        assert t.wrong == "" && t.sent == ["AAAA"]
+    }
+    // A short sleep, and a clock that is set, are no end of a word.
+    for away in [0u64, WORD_ENDS - 1_000] {
+        let t = Typist.new(0)
+        for act in ["y", "p"] { t.does(act) }
+        t.types(2)
+        t.f.slept(away, t.now)
+        assert t.told() == START_OVER && t.f.mask().chars == 0
+    }
+}
+
+test "a long wait takes away what was typed ahead, and the rest of it goes nowhere" {
+    let t = Typist.new(0)
+    // Refused each time before PAM asks anything.
+    for _ in 0..30 {
+        if t.f.row(t.now) is .Lockout { .. } { break }
+        if t.asked == .Some(Request.Create) { t.types(2) }
+        if t.asked is .None && t.f.is_open() { t.enters() } else { t.hears("n") }
+    }
+    if !(t.f.row(t.now) is .Lockout { .. }) || !t.f.hidden.is_empty() { std.r#test.fail_msg("${t.told()}, ${t.f.mask().chars} letters, ${t.wrong}, ${t.asked is .None}") }
+    t.waits(5_000)
+    assert t.f.is_open() && t.told() == START_OVER
+    t.types(2)
+    t.enters()
+    assert t.wrong == "" && t.sent.is_empty() && t.f.mask().chars == 0
+}
+
+test "a key that a shut field did not take leaves no half of the word before it" {
+    // PAM refuses before it asks anything, and the field is shut for a moment.
+    let t = Typist.new(0)
+    t.hears("y")
+    t.types(2)
+    t.hears("n")
+    t.hears("y")
+    assert !t.f.is_open() && t.f.mask().chars == 2
+    t.types(1)
+    t.waits(3_000)
+    assert t.f.is_open() && t.told() == START_OVER && t.f.mask().chars == 0
+    t.enters()
+    t.gets_there()
+    assert t.wrong == "" && t.sent == ["A"]
+}
+
+test "one key that wakes the screen is forgotten, and does not cost the password after it" {
+    let t = Typist.new(0)
+    for act in ["y", "p"] { t.does(act) }
+    t.types(1)
+    t.waits(FORGET)
+    assert t.f.mask().chars == 0 && t.told() == ""
+    t.letter = ""
+    t.types(4)
+    t.enters()
+    assert t.wrong == "" && t.sent == ["AAAA"]
+    // But the rest of a real one lands in no other question.
+    let t = Typist.new(0)
+    t.does("y")
+    t.types(3)
+    t.waits(FORGET + 500)
+    t.does("v")
+    assert t.told() == START_OVER
+    t.types(2)
+    assert t.wrong == "" && t.f.mask().chars == 0
 }

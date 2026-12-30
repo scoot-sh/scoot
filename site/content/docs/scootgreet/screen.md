@@ -235,8 +235,11 @@ switch back.
 - If something takes away a password you are still typing (another question, a
   finger the machine waits for, a lost connection), the line under the field
   says "Press Enter to start over." Until you do, your keys go nowhere: they
-  are neither shown nor sent. That Enter sends nothing either. Escape, or
-  picking someone, works too.
+  are neither shown nor sent. That Enter sends nothing either. Escape, Ctrl+U,
+  or picking someone (the same person too), works as well. If nobody types for
+  five minutes, the next key starts over by itself.
+- A password you stop typing is wiped after 10 seconds, and the field stays
+  open: type it again from its beginning.
 - If the login service reports an error, the screen stays with the same
   person. Press Enter to try again, or Escape for another username. The same
   goes for a login that breaks the connection to the service three times in a

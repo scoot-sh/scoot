@@ -27,6 +27,21 @@ pub fn was_cancelled(timer: i32) -> bool needs { std.os.Libc } {
 /// Linux's ECANCELED.
 priv fn is_cancel(code: i32) -> bool { code == 125 }
 
+/// How long the machine has slept since it started, in ms: CLOCK_BOOTTIME counts that, and
+/// CLOCK_MONOTONIC does not. 0 if that cannot be told.
+pub fn asleep() -> i64 needs { Sys } {
+    let awake = read_ms(1)
+    std.num.max(read_ms(7) - awake, 0)
+}
+
+priv fn read_ms(clock: i32) -> i64 needs { Sys } {
+    let now: [u8; 16] = [0; 16]
+    try {
+        let _ = Sys.clock_gettime(clock, mut now)?
+        (std.bytes.load_u64_le(now, 0) * 1_000 + std.bytes.load_u64_le(now, 8) / 1_000_000).cast_signed()
+    } catch { std.os.Errno { .. } => 0 }
+}
+
 /// A set of descriptors to poll, rebuilt each turn in the same memory.
 pub struct Waits { priv raw: Vec<u8> }
 

@@ -102,13 +102,14 @@ pub fn Flow.state(f: Flow) -> scootui.draw.card.State {
     if f.stage is .Waiting | .Leaving && f.field() != .Name { .Checking } else { .Idle }
 }
 
+/// Whether the card says that Enter starts over.
+pub fn Flow.wants_anew(f: Flow, now: u64) -> bool { f.cut && f.is_open() && !f.is_quiet(now) }
+
 /// What stands under the field, if the card itself has something to say.
 pub fn Flow.row(f: Flow, now: u64) -> scootui.draw.card.Row {
     if f.is_quiet(now) { return .Line { kind: .Warning, text: UNANSWERED.clone() } }
-    if f.cut && f.is_open() {
-        let (kind, more): (scootui.draw.card.Kind, str) = match f.said { .Notes { error, text } => (if error { .Error } else { .Info }, " ${text}"), .Over { kind, text, .. } => (kind, " ${text}"), .Nothing | .Closed(_) => (.Info, "") }
-        return .Line { kind, text: "${START_OVER}${more}" }
-    }
+    // Alone: what else there is to say stands there after that Enter.
+    if f.wants_anew(now) { return .Line { kind: .Info, text: START_OVER.clone() } }
     let live = match f.said { .Notes | .Closed(_) => true, .Nothing | .Over => false }
     match f.stage {
         .Refused { until, long, .. } => if long { return .Lockout { left_ms: (until.saturating_sub(now) + 999) / 1000 * 1000, pam: .None } }

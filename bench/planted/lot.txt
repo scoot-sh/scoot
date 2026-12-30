@@ -2347,7 +2347,7 @@ if f.left { 0 }
 >>>>
 
 <<<< scoot-greet/greeter.blood  # Greeter.rings
-        g.flow.slept()
+        g.flow.slept(std.num.max(asleep - g.asleep, 0).to_u64(), ms())
 ====
 >>>>
 
