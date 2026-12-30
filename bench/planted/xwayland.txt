@@ -182,23 +182,11 @@ if w.windows[i].x != 0 { w.trim_x(i); continue }
  { return }
 >>>>
 
-<<<< scoot/server.blood  # a copy from X counts its patience from when X last said something
+<<<< scoot/server.blood  # what comes of a wait is seen to at the time before it on X's side
+    s.world.idle.now = std.sys.Clock.now()
+    // Also for what a Wayland client asks of X, which may have said nothing for minutes.
     s.world.x.wm.now = s.world.idle.now
 ====
-    if s.world.x.wm.now == 0 { s.world.x.wm.now = s.world.idle.now }
->>>>
-
-<<<< scoot/server.blood  # what comes of a wait is seen to at the time before it
-        turn.wait(now)
-    }
-    s.see_time()
-====
-        turn.wait(now)
-    }
->>>>
-
-<<<< scoot/server.blood  # the window manager's side never sees the time
     s.world.x.wm.now = s.world.idle.now
-====
-
+    s.world.idle.now = std.sys.Clock.now()
 >>>>

@@ -333,10 +333,9 @@ priv fn drop_surface(mut w: World, c: u32, s: u32) {
     // Its client knows that it is gone.
     if w.seat.keyboard == spot { w.leave_inputs(c, false) }
     if w.ime.popup == spot { w.ime.popup = Spot {} }
-    if w.pane_of(c, s) is .Some(i) {
-        w.clients[c].table.set_slot(w.panes[i].object, NONE)
-        let _ = w.panes.try_remove(i)
-    }
+    if w.pane_of(c, s) is .Some(i) { let _ = w.panes.try_remove(i) }
+    // Also those of a lock that was refused or is over: the next surface in this place is not theirs.
+    if gone.role is .Lock { for id in w.clients[c].table.used() { let o = w.clients[c].table.get(id); if o.kind is .ExtSessionLockSurfaceV1 && o.slot == s { w.clients[c].table.set_slot(id, NONE) } } }
     w.seat.forget(spot)
     w.unpen(spot)
     for i in 0..w.clients[c].pads.len() { if w.clients[c].pads[i].on == s { w.clients[c].pads[i].on = NONE } }

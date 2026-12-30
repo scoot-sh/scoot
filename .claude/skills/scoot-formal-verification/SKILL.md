@@ -16,7 +16,7 @@ checked. Say exactly which one you have.
 |---|---|---|---|
 | "Is this formula/algorithm right for **every** `n`, including overflow and termination?" | **Lean 4** | pure functions, arithmetic, lists/indices, a contract or refinement, layout math, `scoot-core` | I/O, threads, real floats/`f64` semantics, huge APIs |
 | "Does this **real code** hold a property in every state of a small world?" | **`verify` / `scoot-prove`** | a core without I/O, small bounds, every order of events (`verify.check`, `prove.walk`) | unbounded `n`, code with I/O, long runs in the suite |
-| "Can **two processes**, or a crash at the wrong moment, break this protocol?" | **TLA+ / TLC** | concurrency, filesystem/process semantics, lock/bind/rename, multi-step state machines, interleavings | arithmetic-heavy proofs, Rust specifics, performance |
+| "Can **two processes**, or a crash at the wrong moment, break this protocol?" | **TLA+ / TLC** | concurrency, filesystem/process semantics, lock/bind/rename, multi-step state machines, interleavings | arithmetic-heavy proofs, performance |
 | "Does the new algorithm match the old one on real shapes?" | **Differential + benchmark** | prototype, oracle copy, exhaustive edge corpus, `arrange_cost` | claiming a proof — this is evidence, pair it with a proof |
 | "Is the desktop beautiful?" | **None** | human review, screenshots | formal methods |
 
@@ -110,10 +110,6 @@ prove the wiring.** The worked example is `formal/README.md`.
 - `formal/scripts/fetch-tools.sh` pins **Lean 4.36.0** and **TLA+ 1.7.4** (`tla2tools.jar`, JDK from
   Nix or `$JAVA`). Tools install under `~/.local/share/scoot-formal`, not in
   the checkout.
-- Layout: `formal/lean/ScootLayout.lean`, `formal/tla/ScootBgClaim.tla` +
-  `.cfg`, `src/scoot-prove` for what the packages' tests say about a proof, and
-  the report in `formal/README.md`. The Kani trial on the code in Rust is at
-  `rust-final:formal/kani`.
 - The repo rules still apply: MIT, no upstream issues/PRs, conventional
   commits, docs in the same PR, benchmark hot paths, independent review
   before merge. A formal result is evidence for the reviewer, not a bypass.
