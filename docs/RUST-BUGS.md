@@ -288,6 +288,8 @@ steps and rules (`twin_steps.py`, `twin_wanted.py`) name the row where they are 
 | G10 | Login: while a password is checked, "Other..." and then a session: that person gets the session, and it is remembered as theirs; a pick for someone else takes theirs away | read | `screen/flow.rs`, `who` and `choose_session` |
 | G11 | Login: pick someone while another is asked, and type their password before greetd lets go: it shows in clear as a name, and Enter sends it to greetd as one. The end of a password that greetd's error cuts short lands there too | read | `screen/flow.rs`: the field goes by the stage |
 | G12 | Login: Escape, Shift+Tab or, after a typed name, "Other..." before greetd asks: the next name is behind dots, and is lost or goes out as the password of whoever was named before | read | the same |
+| G13 | Login: greetd hangs up for the third time while a password is typed: the name is taken away, and the end of the password shows in clear as a name; Enter sends it as one | read | `screen/flow.rs`, `offline` and `drop_name` |
+| G14 | Login: a visible question comes while a password is typed ahead: the end of it shows in clear, goes out as the answer, and is read out by a screen reader | read | `screen/flow.rs`, `Next::Ask`: only the beginning is wiped |
 
 ## scootbg
 

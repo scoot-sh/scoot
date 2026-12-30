@@ -586,6 +586,9 @@ priv fn Rig.agree(mut r: Rig, mut answer: Answer) -> str needs { std.sys.Host, s
     if r.asked != "" && r.peer >= 0 && now >= std.num.max(r.asked_at, r.spoke_at) + 120_000 && !r.g.flow.is_quiet(now) { return "nobody says that greetd does not answer" }
     if r.g.flow.is_open() && r.g.flow.field() == r.person.field {
         let (field, there) = (r.person.field, r.written())
+        // What they typed before they could read that is gone too. A greetd that says
+        // nothing for long is told of first.
+        if r.person.began && (told_to_start_over(r.g.flow.row(now)) || r.g.flow.is_quiet(now)) { r.person.loose = true }
         let why = r.person.looks(field, there)
         if why != "" { return why }
     }

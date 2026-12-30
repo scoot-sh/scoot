@@ -229,12 +229,18 @@ switch back.
   first, then the session. It skips what is not
   shown, stays in the field when nothing after it is (the list sits
   above), and never sends a password. Shift+Tab goes the other way.
-- You can type your password before it is asked for. If the machine asks for
-  something else first, such as a one-time code, what you typed is dropped,
-  and so is the rest of it until you press Enter or stop for a second: it
-  is neither shown nor sent.
+- You can type your password before it is asked for, and press Enter. If the
+  machine asks for something else first, such as a one-time code, that
+  password is dropped.
+- If something takes away a password you are still typing (another question, a
+  finger the machine waits for, a lost connection), the line under the field
+  says "Press Enter to start over." Until you do, your keys go nowhere: they
+  are neither shown nor sent. That Enter sends nothing either. Escape, or
+  picking someone, works too.
 - If the login service reports an error, the screen stays with the same
-  person. Press Enter to try again, or Escape for another username.
+  person. Press Enter to try again, or Escape for another username. The same
+  goes for a login that breaks the connection to the service three times in a
+  row; until then the screen tries again by itself.
 - **Caps Lock** shows as an arrow in the field and a line under it. The
   layout shows in the field when you have more than one.
 - After a wrong password the screen waits before the next try: 1 s at first,
