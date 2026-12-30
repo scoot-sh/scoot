@@ -606,3 +606,39 @@ if !s.toasts.allows(source) { return .Ok { locked: false } }
     if edited { l.edited(now) }
 }
 >>>>
+
+<<<< scoot-greet/greeter.blood  # a screen reader is told the password at Enter
+        .Enter => if !held { g.flow.enter(now) }
+====
+        .Enter => if !held {
+            if g.flow.field() == .Hidden && g.hears.way.len() > 0 { g.hears.way[0].screen.announce(SECRET, g.flow.hidden.view(), .Assertive) }
+            g.flow.enter(now)
+        }
+>>>>
+
+<<<< scoot-greet/greeter.blood  # a screen reader is told each letter of a password
+} else if g.flow.key(keysym, ctrl, typed, now) { g.flow.edited(now) }
+====
+} else if g.flow.key(keysym, ctrl, typed, now) {
+                if g.flow.field() == .Hidden && g.hears.way.len() > 0 { g.hears.way[0].screen.announce(SECRET, typed, .Assertive) }
+                g.flow.edited(now)
+            }
+>>>>
+
+<<<< scoot-greet/greeter.blood  # a screen reader is told that the last two letters of a password are the same
+} else if g.flow.key(keysym, ctrl, typed, now) { g.flow.edited(now) }
+====
+} else if g.flow.key(keysym, ctrl, typed, now) {
+                let text = g.flow.hidden.view()
+                if text.len() > 1 && text[text.len() - 1] == text[text.len() - 2] && g.hears.way.len() > 0 { g.hears.way[0].screen.announce(SECRET, "Twice", .Assertive) }
+                g.flow.edited(now)
+            }
+>>>>
+
+<<<< scoot-greet/greeter.blood  # a key of a password is told as one of a name
+    // Each key goes by what it was typed into.
+    g.hand_on(g.flow.is_secret())
+====
+    // Each key goes by what it was typed into.
+    g.hand_on(false)
+>>>>

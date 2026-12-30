@@ -67,6 +67,10 @@ priv struct Rig {
     /// Where its supervisor listens for signs of life, and when the last came.
     signs: i32 = -1
     signed_at: Option<u64> = .None
+    /// All that the screen reader was told, bit by bit.
+    listened: Vec<str> = []
+    /// Every second letter that must stay hidden is struck as another.
+    swaps: bool = false
 }
 
 priv const LOOKS: [str; 3] = ["", "afterglow", "linen"]
@@ -209,6 +213,7 @@ priv fn Rig.hear(mut r: Rig) -> str needs { std.sys.Clock, std.os.Libc, scootkit
             if kind == "create_session" || kind == "post_auth_message_response" && r.asked != "go on" { r.person.notes = []; r.person.bad = false }
             let text = r.came[HEADER..end].to_str() ?? ""
             let said = doc.str_or("response", "?") ?? "?"
+            if r.person.entered is .Some(e) { said = r.meant(e.field, said) }
             let command = if kind == "start_session" { text.split("\"cmd\":[\"")[1].split("\"")[0].clone() } else { "" }
             let session = r.names_session() ?? { return "it names no session: ${r.g.session_name()}" }
             // Who else is named by now has a session of their own.
@@ -470,10 +475,38 @@ priv fn Rig.keeps(mut r: Rig, roll: u64) -> str needs { std.sys.Clock, std.os.Li
     "greetd says ${r.keeper.reply}"
 }
 
+/// The letters of the hidden words, each with the one that is struck for it in a second run.
+priv const PARTNERS: [(u8, u8); 4] = [('a', 'h'), ('e', 'q'), ('i', 'o'), ('p', 'u')]
+
+/// The `n`th letter of a hidden word as it is struck, or was meant: every second one is
+/// another in a second run, so that two of the same are not.
+priv fn Rig.partner(r: Rig, n: u64, letter: u8) -> u8 {
+    if r.swaps && n % 2 == 1 { for (a, b) in PARTNERS { if letter == a { return b } else if letter == b { return a } } }
+    letter
+}
+
+/// What they mean by `text`, which came of their keys in `field`.
+priv fn Rig.meant(r: Rig, field: Field, text: str) -> str {
+    if field != .Hidden { return text.clone() }
+    let out = ""
+    let bytes = std.bytes.of_str(text)
+    for i in 0..bytes.len() { out.push_byte(r.partner(i, bytes[i])) }
+    out
+}
+
+/// They type `text` after what is there; `hidden` when nobody may be told which letters.
+priv fn Rig.types(mut r: Rig, text: str, hidden: bool) {
+    let (n, bytes) = (r.person.text.len(), std.bytes.of_str(text))
+    for i in 0..bytes.len() { r.c.key(key_for(if hidden { r.partner(n + i, bytes[i]) } else { bytes[i] })) }
+}
+
+/// Whether the keys go nowhere, as the word they belong to was cut short.
+priv fn Rig.drops(r: Rig) -> bool needs { std.sys.Clock } { r.g.flow.wants_anew(0) && r.person.key_at > 0 && ms() < r.person.key_at + WORD_ENDS }
+
 /// What stands in the field.
 priv fn Rig.written(r: Rig) -> str {
     let there = match r.g.flow.field() { .Name => r.g.flow.name.view(), .Shown => r.g.flow.shown.view(), .Hidden => r.g.flow.hidden.view() }
-    there.to_str() ?? "?"
+    r.meant(r.g.flow.field(), there.to_str() ?? "?")
 }
 
 /// They do the next thing that gets them in, by what the screen shows; `slip` is how
@@ -500,6 +533,8 @@ priv fn Rig.acts(mut r: Rig, mut t: std.Tape, slip: u64) -> str needs { std.sys.
         r.person.entered = .None
         r.person.began = false
         r.person.text = ""
+        // Their fingers are often ahead of their eyes.
+        if r.asks % 2 == 0 && r.drops() { r.types("hope", true); r.person.key_at = ms() }
         r.c.key(28)
         return "they start over"
     }
@@ -526,6 +561,17 @@ priv fn Rig.acts(mut r: Rig, mut t: std.Tape, slip: u64) -> str needs { std.sys.
             r.person.notes = []
             r.person.bad = false
             r.person.entered = .None
+            // A fast one has begun the password before the screen shows where it goes.
+            if r.buses.len() > 0 && r.asks % 2 == 1 {
+                r.person.field = .Hidden
+                r.person.text = ""
+                r.types("ho", true)
+                r.person.text = "ho"
+                r.person.key_at = ms()
+                r.person.loose = true
+                r.person.began = true
+                return "enter in Field.Name, and they type on"
+            }
         } else {
             let q = r.keeper.question()
             // What is typed ahead is no answer yet.
@@ -552,7 +598,7 @@ priv fn Rig.acts(mut r: Rig, mut t: std.Tape, slip: u64) -> str needs { std.sys.
         return "all of it away"
     }
     let more = if slips { "e" } else { want[r.person.text.len()..std.num.min(r.person.text.len() + 1 + t.pick(4), want.len())].clone() }
-    for c in std.bytes.of_str(more) { r.c.key(key_for(c)) }
+    r.types(more, field == .Hidden || r.drops())
     if field != .Name { r.person.began = true }
     r.person.text.push(more)
     "they type ${more} in ${field}"
@@ -616,6 +662,7 @@ priv fn Rig.agree(mut r: Rig, mut answer: Answer) -> str needs { std.sys.Host, s
     if !r.g.hears.way.any({ w => w.screen.listening() }) { return "nobody told the screen reader that listens" }
     why = r.person.hears(r.g.hears.way[0].screen.said.found(), r.g.card, q, title)
     if why == "" && (r.buses[0].heard.contains(PASSWORD) || r.buses[0].heard.contains(WORD)) { why = "a screen reader is told a password" }
+    r.listened.push(r.buses[0].heard.clone())
     r.buses[0].heard = ""
     why
 }
@@ -901,11 +948,24 @@ priv fn Rig.compare(mut r: Rig, mut answer: Answer, dir: str) -> str needs { std
     why
 }
 
+/// With a screen reader it is played once more, with every second letter of what is hidden, or
+/// goes nowhere, another: nothing that the reader is told may be different, or it could tell one
+/// password from another. Names and codes are read aloud, and stay as they are.
 priv fn storm(seed: u64, steps: u64, dir: str, mut answer: Answer, mut tale: Vec<str>) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } fails { scoot_look.Bad, scootui.draw.font.Unusable, std.os.Errno, std.sys.IoError, std.Malformed } {
-    try { blow(seed, steps, dir, mut answer, mut tale)? } catch { scootui.shell.Lost { why } => "the connection ended: ${why}", _ => ? }
+    try {
+        let (heard, again): (Vec<str>, Vec<str>) = ([], [])
+        let why = blow(seed, steps, false, dir, mut answer, mut tale, mut heard)?
+        if why != "" || heard.len() == 0 { return why }
+        why = blow(seed, steps, true, dir, mut answer, mut [], mut again)?
+        if why != "" { return "with other letters, ${why}" }
+        if heard.len() != again.len() { return "a screen reader is told of ${heard.len()} things, and of ${again.len()} with other letters" }
+        for i in 0..heard.len() { if heard[i] != again[i] { return "a screen reader can tell what is typed: ${heard[i]} with other letters is ${again[i]}" } }
+        ""
+    } catch { scootui.shell.Lost { why } => "the connection ended: ${why}", _ => ? }
 }
 
-priv fn blow(seed: u64, steps: u64, dir: str, mut answer: Answer, mut tale: Vec<str>) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } fails { scoot_look.Bad, scootui.draw.font.Unusable, std.os.Errno, scootui.shell.Lost, std.sys.IoError, std.Malformed } {
+/// One run; `heard` takes all that a screen reader is told, bit by bit.
+priv fn blow(seed: u64, steps: u64, swaps: bool, dir: str, mut answer: Answer, mut tale: Vec<str>, mut heard: Vec<str>) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } fails { scoot_look.Bad, scootui.draw.font.Unusable, std.os.Errno, scootui.shell.Lost, std.sys.IoError, std.Malformed } {
     let t = std.tape.fresh(seed)
     let done: u64 = 0
     while done < steps {
@@ -924,6 +984,9 @@ priv fn blow(seed: u64, steps: u64, dir: str, mut answer: Answer, mut tale: Vec<
         let door = std.os.into_raw(std.os.unix_listen(path, 4)?)
         let r = rig(kind, dir, path, move c, ends)?
         r.door = door
+        r.swaps = swaps
+        // One of ten begins with a question that shows what is typed.
+        if buses && seed % 10 == 3 { r.keeper.logins = 8 }
         if !r.g.flow.is_closed() { r.g.connect(ms()) }
         r.g.work(mut answer, ms())
         tale.push("look ${LOOKS[kind.look]}, scale ${r.c.scale}, ${kind.people} people, ${kind.sessions} sessions, wide ${kind.wide}, powers ${kind.powers}, on the second ${kind.second}, wallpaper ${kind.paper}")
@@ -972,6 +1035,8 @@ priv fn blow(seed: u64, steps: u64, dir: str, mut answer: Answer, mut tale: Vec<
         }
         if why == "" && r.told && r.g.flow.ending() is .None { why = r.gets_in(mut answer, mut t, mut tale)? }
         if why == "" && r.told && r.g.flow.ending() is .Some(_) && (!answer.is_wiped() || !r.g.flow.hidden.is_empty()) { why = "a password outlives the login" }
+        if buses { r.listened.push(r.buses[0].heard.clone()) }
+        for h in r.listened { heard.push(h.clone()) }
         r.close()
         if buses { for name in ["session", "system"] { std.sys.Fs.remove("${dir}/${name}")? } }
         if why != "" { return why }
@@ -988,7 +1053,7 @@ test "whatever comes in whatever order, greetd alone lets in, and at rest every 
                 furnish(dir)?
                 let answer = Answer.plain()
                 defer answer.close()
-                let plays = scootui.pretend.plays([3u64, 30, 1, 2, 5, 37_437, 37_439, 37_679, 40_548, 45_139, 46_566, 237_097, 1_000_000_000])
+                let plays = scootui.pretend.plays([3u64, 30, 1, 2, 5, 37_437, 37_439, 37_679, 40_548, 45_139, 46_566, 62, 523, 237_097, 1_000_000_000])
                 for seed in plays.seeds {
                     let tale: Vec<str> = []
                     scootui.pretend.says("scootgreet", seed)
