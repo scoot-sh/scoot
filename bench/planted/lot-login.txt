@@ -560,3 +560,39 @@ if !s.toasts.allows(source) { return .Ok { locked: false } }
     if s.world.changed && !s.world.any_due() { s.paint() }
     if s.world.any_due() { s.recall() }
 >>>>
+
+<<<< scootlock/lock.blood  # a screen reader is told the password at Enter
+        if !held { l.tell(.Enter, now) }
+====
+        if !held { l.hears.say(std.text.from_utf8_lossy(l.line.view()), false); l.tell(.Enter, now) }
+>>>>
+
+<<<< scootlock/lock.blood  # a screen reader is told each letter that is typed
+    if edited { l.edited(now) }
+}
+====
+    if edited { l.hears.say(std.text.from_utf8_lossy(l.shell.keyboard.typed()), false); l.edited(now) }
+}
+>>>>
+
+<<<< scootlock/lock.blood  # a screen reader is told the password where there are two layouts
+    if edited { l.edited(now) }
+}
+====
+    if edited && l.card.layout != "" { l.hears.say(std.text.from_utf8_lossy(l.line.view()), false) }
+    if edited { l.edited(now) }
+}
+>>>>
+
+<<<< scootlock/lock.blood  # what is typed stands in the name of the layout
+    l.card.layout = l.shell.keyboard.layout()
+====
+    l.card.layout = l.shell.keyboard.layout()
+    if l.card.layout != "" { l.card.layout = "${l.card.layout}${std.text.from_utf8_lossy(l.line.view())}" }
+>>>>
+
+<<<< scoot-dbus/a11y_key.blood  # a screen reader gets the letters for the dots
+.Some(Key { pressed: true, keysym: MASK_KEY, code: 0, modifiers })
+====
+.Some(Key { pressed: true, keysym: key.keysym, code: 0, modifiers })
+>>>>
