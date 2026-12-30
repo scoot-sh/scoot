@@ -316,19 +316,22 @@ test "a look's picture is checked while only a part of its file is held" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
         let path = "${dir}/picture"
         let long: u64 = 28 << 20
-        put_file(path, with_more(long))?
-        let before = anew()?
-        let got = check_picture(std.bytes.of_str(path), .Some(16))?
-        let held = more_than(before)?
-        assert got.bytes > long - (1 << 20)
-        // The same if nobody gives it back.
-        let map = map_picture(std.bytes.of_str(path))?
-        defer unmap(move map)
-        let before = anew()?
-        let (_, want) = read_through(map.view_of(), rows.Pages {}, .Some(16))?
-        let all = more_than(before)?
-        assert got.sample == want
-        if held > long / 2 || all < long / 2 { std.r#test.fail_msg("${held} bytes are held, and ${all} if nothing is given back") }
+        // One is read by what follows its picture, the other by the picture itself.
+        for (name, file) in [("a PNG", with_more(long)), ("a JPEG", loose_jpeg(64, 8000, long / 8000, false))] {
+            put_file(path, file)?
+            let before = anew()?
+            let got = check_picture(std.bytes.of_str(path), .Some(16))?
+            let held = more_than(before)?
+            assert got.bytes > long - (1 << 20)
+            // The same if nobody gives it back.
+            let map = map_picture(std.bytes.of_str(path))?
+            defer unmap(move map)
+            let before = anew()?
+            let (_, want) = read_through(map.view_of(), rows.Pages {}, .Some(16))?
+            let all = more_than(before)?
+            assert got.sample == want
+            if held > 8 << 20 || all < long / 2 { std.r#test.fail_msg("${name}: ${held} bytes are held, and ${all} if nothing is given back") }
+        }
     }? }
 }
 

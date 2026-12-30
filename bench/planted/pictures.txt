@@ -957,6 +957,13 @@ rows.Pages.of(map), max)?
 rows.Pages {}, max)?
 >>>>
 
+<<<< scootbg/file.blood  # a look's JPEG is copied before it is read
+    let (size, sample) = try { read_through(map.view_of(),
+====
+    let copy: Vec<u8> = if format == .Jpeg { map.view_of().to_vec() } else { [] }
+    let (size, sample) = try { read_through(if copy.len() > 0 { copy.view_of() } else { map.view_of() },
+>>>>
+
 <<<< scootbg/art.blood  # the process that draws keeps the picture's file
 (map.view_of(), rows.Pages.of(map))
 ====
