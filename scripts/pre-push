@@ -91,6 +91,7 @@ ZERO_SHA = "0" * 40
 RUNNING = set()  # the checks' processes, each leading a process group
 STOPPING = False  # a plain flag: a signal inside Event.set() would deadlock in stop()
 HEARD = []  # signals that came while checks run
+SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
 
 HOOK = """#!/bin/sh
 # Installed by scripts/pre-push --install-hook; delete this file to remove it.
@@ -114,6 +115,7 @@ SELF_TESTS = {
     "scripts/parallel_tests.py": "scripts/test_parallel_tests.py",
     "scripts/release-pr": "scripts/test_release_pr.py",
     "scripts/release-publish": "scripts/test_release_publish.py",
+    "scripts/smoke-test.sh": "scripts/test_smoke_test.py",
 }
 
 class Step:
@@ -178,7 +180,7 @@ def note(signum, _frame):
 
 
 def on_signals(handler):
-    for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+    for signum in SIGNALS:
         if signal.getsignal(signum) != signal.SIG_IGN:  # nohup, a background job
             signal.signal(signum, handler)
 
@@ -285,8 +287,11 @@ def use_index_copy(root, new_files):
     the untracked files these pathspecs match are tracked. ([(pathspec, why
     git would not add it)], error)."""
     index = root / git(root, "rev-parse", "--git-path", "index").stdout.strip()
+    # No signal between the two: nobody would know of the folder.
+    mask = signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
     scratch = tempfile.mkdtemp(prefix="pre-push-")
     atexit.register(shutil.rmtree, scratch, ignore_errors=True)
+    signal.pthread_sigmask(signal.SIG_SETMASK, mask)
     try:
         # With its mtime: git compares that with a file's to notice an edit
         # made right after the index was written.
@@ -448,4 +453,9 @@ def timed(step):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        code = main()
+    finally:
+        # What is left is to remove the copy of the index, which a signal would break off.
+        on_signals(signal.SIG_IGN)
+    sys.exit(code)

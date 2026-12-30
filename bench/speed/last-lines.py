@@ -110,15 +110,16 @@ def sets(r):
 
 def little(r):
     """Ever less memory: a bar runs, or ends and says why. Never a crash, a hang or silence."""
-    seen = set()
+    seen = {}
     for mb in (4000, 400, 200, 120, 80, 60, 45, 35, 28, 22, 17, 13, 10, 7):
         open(r.top + '/scootbar', 'w').close(); p = r.bar('', preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_AS, (mb << 20,) * 2)); end = time.time() + 5; up = False
         while time.time() < end and p.poll() is None and not up: up = r.run('scootbar', 'msg', 'version')[0] == 0; time.sleep(0.05)
         words = r.said('scootbar').strip(); how = 'runs' if up else 'hangs' if p.poll() is None else 'ends' if words else f'{p.poll()} {words[-100:]!r}'
-        print(f'      {mb} MB: {how}; {words.splitlines()[0][:150] if words else ""}', flush=True); seen.add(how)
+        print(f'      {mb} MB: {how}; {words.splitlines()[0][:150] if words else ""}', flush=True); seen[mb] = how
         if up: r.run('scootbar', 'msg', 'kill')
         p.kill(); p.wait(); r.kids.remove(p)
-    r.note('with little memory', sorted(seen))
+    # From where on it ends depends on where the kernel puts things: 7 MB are enough in one start and not in the next.
+    r.note('with much memory', seen[4000]); r.note('with less, neither runs nor says why it ends', sorted(set(seen.values()) - {'runs', 'ends'}))
 
 
 def subscribers(r):

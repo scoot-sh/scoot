@@ -827,6 +827,13 @@ EOF
         return 1
     fi
 
+    # The socket is there before the config's warnings are written. A session
+    # answers only once it is up, so by then the log has them.
+    if ! "$SCOOT" msg version; then
+        echo "capital-bind test: the session does not answer; compositor log:"
+        tail -30 "$log"
+        return 1
+    fi
     if ! grep -q "\[binds\] .*: a single capital letter names the unshifted key" "$log"; then
         echo "BUG: no warning about the capital-letter bind -- the fold happened with no signal"
         tail -30 "$log"
@@ -976,6 +983,7 @@ run_broken_config_test() {
     fi
     echo "ok: the compositor started despite a malformed config file"
 
+    "$SCOOT" msg version # answered once the session is up: the log then has all of the start
     if ! grep -qi "could not use config file" "$log"; then
         echo "BUG: no log message about the malformed config -- the fallback happened with no signal"
         tail -30 "$log"
@@ -983,7 +991,6 @@ run_broken_config_test() {
     fi
     echo "ok: the fallback to defaults was logged"
 
-    "$SCOOT" msg version
     "$SCOOT" msg action spawn foot
     local mapped=0
     for _ in $(seq 1 100); do
