@@ -79,7 +79,7 @@ fn Desk.turn(mut d: Desk, t: Turn) {
 }
 
 fn Desk.types(mut d: Desk, text: str) {
-    if d.f.key(0, false, text) { d.f.edited(d.now) }
+    if d.f.key(0, false, text, d.now) { d.f.edited(d.now) }
     d.goes()
 }
 
@@ -300,17 +300,17 @@ test "someone picked is signed in as soon as greetd lets go" {
     let d = Desk.new()
     d.f.start_with("bob")
     d.reaches()
-    assert d.f.title() == "bob" && d.f.listed() == "bob" && d.f.chosen() == "bob" && d.f.who() == "bob"
+    assert d.f.title() == "bob" && d.f.chosen() == "bob" && d.f.who() == "bob"
     d.turn(.Passes)
     d.turn(.Asks)
     d.types("no")
     d.enters()
     d.f.choose("eve", d.now)
-    assert row(d) == "Info: Going back once this check is done." && d.f.chosen() == "eve" && d.f.listed() == "bob"
+    assert row(d) == "Info: Going back once this check is done." && d.f.chosen() == "eve" && d.f.title() == "eve"
     d.turn(.Asks)
-    assert d.g.asked == .Some(Request.Cancel) && !d.f.names_someone()
+    assert d.g.asked == .Some(Request.Cancel) && d.f.state() == .Checking && !d.f.at_rest()
     d.turn(.Passes)
-    assert d.f.title() == "eve" && d.f.listed() == "eve"
+    assert d.f.title() == "eve" && d.f.chosen() == "eve"
     d.turn(.Passes)
     d.turn(.Asks)
     d.types("no")
@@ -335,13 +335,14 @@ test "after Other… nobody is named, and what is typed is not sent for whoever 
         assert d.f.who() == "" && d.f.chosen() == "" && d.f.under_way() == "ann"
         // A name that is typed too early.
         d.types("eve")
-        d.enters()
-        d.f.back(true, d.now)
-        assert d.f.who() == ""
+        assert d.f.field() == .Name && d.f.typed_name() == "eve" && d.f.who() == ""
         d.turn(.Asks)
-        assert !d.g.answer && d.g.asked == .Some(Request.Cancel) && d.f.hidden.is_empty() && d.f.under_way() == ""
+        assert !d.g.answer && d.g.asked == .Some(Request.Cancel) && d.f.under_way() == ""
         d.turn(.Passes)
-        assert d.f.at_rest() && d.f.field() == .Name && d.f.name.is_empty() && d.broken == ""
+        assert d.f.at_rest() && d.f.typed_name() == "eve" && d.g.asked is .None
+        d.enters()
+        d.turn(.Passes)
+        assert d.g.who == "eve" && d.f.who() == "eve" && d.f.chosen() == "" && d.broken == ""
     }
 }
 
@@ -357,12 +358,13 @@ test "what is typed for someone picked is not sent for whoever was named before"
     d.turn(.Passes)
     assert d.g.asked == .Some(Request.Create) && d.g.who == "ann" && d.f.chosen() == "bob"
     d.turn(.Asks)
-    assert !d.g.answer && d.g.asked == .Some(Request.Cancel) && d.f.hidden.is_empty()
+    assert !d.g.answer && d.g.asked == .Some(Request.Cancel)
     d.turn(.Passes)
     d.turn(.Passes)
     assert d.g.asked == .Some(Request.Create) && d.g.who == "bob"
+    assert d.f.title() == "bob" && d.f.mask().chars == 2
     d.turn(.Asks)
-    assert !d.g.answer && d.f.title() == "bob" && d.f.mask().chars == 0 && d.broken == ""
+    assert d.g.answer && d.broken == ""
 }
 
 test "PAM's words are put together, and a finger closes the field" {
@@ -377,11 +379,21 @@ test "PAM's words are put together, and a finger closes the field" {
     assert row(d) == "Info: Place your finger on the reader. Or wait to type your password." && d.f.state() == .Disabled && d.f.hidden.is_empty() && !d.f.is_open()
     d.f.back(false, d.now)
     assert row(d) == "Info: Place your finger on the reader. Going back once this check is done."
+    // The name is there again and can be entered: that is a new login.
     d.f.enter(d.now)
+    d.g.asked = .None
     d.f.reply(.Tell { error: true, text: "Try again!" }, d.now)
-    assert row(d) == "Error: Place your finger on the reader Try again!"
-    d.f.reply(.Ask { echo: false, text: "Password: " }, d.now)
-    assert row(d) == "Error: Try again!" && d.f.is_open()
+    assert row(d) == "Error: Place your finger on the reader Try again! Going back once this check is done."
+    let e = Desk.new()
+    e.reaches()
+    e.types("ann")
+    e.enters()
+    e.turn(.Passes)
+    e.g.asked = .None
+    for (error, text) in [(false, "Place your finger"), (true, "Try again!")] { e.f.reply(.Tell { error, text: text.clone() }, e.now) }
+    assert row(e) == "Error: Place your finger Try again!"
+    e.f.reply(.Ask { echo: false, text: "Password: " }, e.now)
+    assert row(e) == "Error: Try again!" && e.f.is_open()
 }
 
 test "a greetd that goes away is waited for, and one that keeps going away is not" {
@@ -495,6 +507,25 @@ test "losses count in a row, for one name, and a pause before a name is no silen
     d.enters()
     d.turn(.Lost)
     assert d.f.title() == "bob"
+}
+
+test "a connection that breaks while a login is given up is no loss of whoever is named next" {
+    for asked in [false, true] {
+        let d = Desk.new()
+        if asked { d.asked_for("ann") } else { d.reaches(); d.types("ann"); d.enters() }
+        d.f.choose("bob", d.now)
+        d.goes()
+        d.turn(.Lost)
+        for _ in 0..2 {
+            assert d.f.title() == "bob"
+            d.reaches()
+            d.turn(.Lost)
+        }
+        assert d.f.title() == "bob"
+        d.reaches()
+        d.turn(.Lost)
+        assert !d.f.names_someone() && d.broken == ""
+    }
 }
 
 test "what PAM said of one question is gone at the next" {

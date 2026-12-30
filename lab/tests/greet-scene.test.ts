@@ -123,7 +123,7 @@ describe("the login screen that ships", () => {
 
   it("asks for one thing at a time, and shows a name only once it has one", () => {
     expect(login({ scenario: "idle", users: "typed" })).toMatchObject({ known: false, user: "Sign in", prompt: "Username", echo: true, state: "idle" })
-    for (const scenario of GREET_SCENARIOS.filter((s) => s !== "idle")) expect(login({ scenario, users: "typed" }), scenario).toMatchObject({ known: true, user: GREET_SAMPLE.typedUser })
+    for (const scenario of GREET_SCENARIOS.filter((s) => s !== "idle" && !s.startsWith("going-back"))) expect(login({ scenario, users: "typed" }), scenario).toMatchObject({ known: true, user: GREET_SAMPLE.typedUser })
   })
 
   it("draws no dots while checking, when the answer is already wiped", () => {
@@ -151,7 +151,7 @@ describe("the login screen that ships", () => {
   })
 
   it("says a back waits for the check, in place of the busy line, in both", () => {
-    expect(login({ scenario: "going-back" })).toMatchObject({ state: "checking", chars: 0, message: LOGIN_GOING_BACK })
+    expect(login({ scenario: "going-back", users: "list", user: "sam" })).toMatchObject({ state: "checking", user: "Sam Okafor", prompt: "Password", echo: false, chars: 0, message: LOGIN_GOING_BACK })
     const v = greetView({ ...defaultGreet(), scenario: "going-back" })
     expect(v.messages).toEqual([{ kind: "info", text: LOGIN_GOING_BACK }])
     expect(v.hints).not.toContain(LOGIN_BUSY)
@@ -159,10 +159,17 @@ describe("the login screen that ships", () => {
 
   it("keeps PAM's finger text and says a back waits, without the hint to wait, in both", () => {
     const message = "Place your finger on the fingerprint reader. " + LOGIN_GOING_BACK
-    expect(login({ scenario: "going-back-finger" })).toMatchObject({ state: "disabled", message })
+    expect(login({ scenario: "going-back-finger", users: "list", user: "sam" })).toMatchObject({ state: "checking", message })
     expect(login({ scenario: "going-back-finger" }).message).not.toContain(LOGIN_FINGER)
     const v = greetView({ ...defaultGreet(), scenario: "going-back-finger" })
     expect(v.messages).toEqual([{ kind: "info", text: message }])
+  })
+
+  it("takes the next username while the check ends, with the one typed before to mend", () => {
+    for (const scenario of ["going-back", "going-back-finger"] as const) {
+      expect(login({ scenario, users: "typed" })).toMatchObject({ known: false, user: "Sign in", prompt: "Username", echo: true, state: "typing", text: GREET_SAMPLE.typedUser })
+      expect(login({ scenario, users: "list", user: OTHER_USER })).toMatchObject({ known: false, prompt: "Username", echo: true, state: "idle", text: "" })
+    }
   })
 
   it("closes the field while PAM waits for a finger", () => {

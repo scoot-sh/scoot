@@ -49,8 +49,8 @@ export type FieldState = (typeof FIELD_STATES)[number]
  * code") and expired (the same field with the prompt "Retype new password"
  * and an info MessageLine with PAM's text), fingerprint (the field
  * closed while PAM waits for a finger, with PAM's text), and going-back
- * (checking, with Shift+Tab or Escape pressed meanwhile: an info line says
- * the screen goes back once the check is done, in place of the busy line),
+ * (another person picked, or Shift+Tab or Escape pressed, while checking: an
+ * info line says that login is given up once the check is done, in place of the busy line),
  * and going-back-finger (the same while PAM waits for a finger: PAM's text,
  * then that line, in place of the hint to wait to type the password).
  */
@@ -232,7 +232,7 @@ export interface MessageLine {
 /** The greeter's own lines, derived from the field (not MessageLines): Caps Lock and the busy text (brief §4). */
 export const CAPS_TEXT = "Caps Lock is on"
 export const CHECKING_TEXT = "Signing in…"
-/** Shift+Tab or Escape pressed while PAM checks: the screen goes back once it is done (flow.rs `GOING_BACK`). */
+/** Shift+Tab or Escape pressed while PAM checks: that login is given up once it is done (flow.blood `GOING_BACK`). */
 export const GOING_BACK_TEXT = "Going back once this check is done."
 
 export interface GreetRow {

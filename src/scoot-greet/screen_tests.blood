@@ -472,6 +472,37 @@ test "a session picked after Other… is not for whoever's password is still bei
     }
 }
 
+test "a password typed as soon as someone is picked shows as dots, and is sent for them alone" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("login") { dir =>
+            provide { std.sys.Env.Overlay(house(dir, "${ANN}${BOB}", "")?), std.sys.Clock.Test } {
+                std.sys.Fs.write("${dir}/root/var/lib/scootgreet/state", b"last-user ann\n")?
+                let r = up_on(dir, 1280, 1200)?
+                let _ = r.asked()
+                r.told("{\"type\":\"success\"}")
+                let _ = r.asked()
+                r.told(message("secret", "Password: "))
+                let row = r.g.trim.row_at
+                r.clicks(row)
+                r.types([108, ENTER])
+                assert r.g.flow.who() == "bob" && r.asked() == "{\"type\":\"cancel_session\"}\n"
+                // greetd takes its time with the cancel.
+                r.types([Q, Q, Q])
+                assert !r.g.card.echoes && r.g.card.echo.is_empty() && r.g.card.mask.chars == 3 && r.g.controls.person == 1
+                r.types([ENTER])
+                assert r.asked() == "" && r.g.flow.who() == "bob"
+                r.told("{\"type\":\"success\"}")
+                assert r.asked() == "{\"type\":\"cancel_session\"}\n"
+                r.told("{\"type\":\"success\"}")
+                assert r.asked() == "{\"type\":\"create_session\",\"username\":\"bob\"}\n"
+                r.told(message("secret", "Password: "))
+                assert r.asked().contains("\"response\":\"qqq\"")
+                r.close()
+            }
+        }?
+    }
+}
+
 /// What is written down once the login is over.
 priv fn Stand.remembered(mut r: Stand, dir: str) -> str needs { std.sys.Host, std.os.Libc, std.sys.Clock, std.r#test.Asserts } {
     assert r.g.flow.ending() is .Some(e) && r.g.end(e) == STARTED

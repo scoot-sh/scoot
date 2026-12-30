@@ -1,0 +1,339 @@
+/// What is typed for one purpose serves no other. Somebody at the keyboard knows whom
+/// they named last and what the card shows, and each letter of theirs tells what it is
+/// for: small ones are a name, and capitals the password of whoever's name begins so;
+/// 1 is a code that may be seen, and + the word on a card. The flow is not asked.
+namespace greet
+
+priv struct Typist {
+    f: Flow
+    now: u64 = 1_000
+    /// What greetd owes an answer to, whose login it has, and what it asks: p, v or w.
+    asked: Option<Request> = .None
+    answer: bool = false
+    who: str = ""
+    question: str = ""
+    up: bool = false
+    /// How often it hung up since somebody was named.
+    lost: u64 = 0
+    /// Whom they named last, "" while they type a name; and what they typed of one.
+    me: str = ""
+    name: str = ""
+    /// The letter of what they are typing without a pause: its end is for the same.
+    letter: str = ""
+    key_at: u64 = 0
+    sent: Vec<str> = []
+    wrong: str = ""
+}
+
+priv fn Typist.fails(mut t: Typist, why: str) { if t.wrong == "" { t.wrong = why.clone() } }
+
+priv fn only(text: str, letters: str) -> bool {
+    for c in std.bytes.of_str(text) { if !std.bytes.of_str(letters).any({ l => l == c }) { return false } }
+    true
+}
+
+priv const SMALL: str = "abnox"
+
+priv fn capital(who: str) -> str { match who { "ann" => "A", "bob" => "B", _ => "X" } }
+
+/// Does what is to be done, and looks at the card.
+priv fn Typist.goes(mut t: Typist) {
+    while t.f.todo.len() > 0 {
+        match t.f.todo.try_remove(0) ?? Todo.Answer {
+            .Send(r) => {
+                t.asked = .Some(r)
+                if r != .Acknowledge { t.question = "" }
+                if r == .Create {
+                    t.who = t.f.talk.user.clone()
+                    if t.who == "" || !only(t.who, SMALL) { t.fails("${t.who} is signed in") }
+                }
+            }
+            .Answer => {
+                let text = t.f.answer().to_str() ?? "?"
+                t.answer = true
+                if t.who != t.me { t.fails("${t.who} is answered for, and ${t.me} is named") }
+                let right = match t.question { "p" => capital(t.who), "v" => "1", "w" => "+", _ => "" }
+                if !only(text, right) { t.fails("${text} answers ${t.question} of ${t.who}") }
+                t.question = ""
+                t.sent.push(text)
+                t.f.sent()
+            }
+        }
+    }
+    if t.f.ending() is .Some(_) { return }
+    let (name, field) = (t.f.name.view().to_str() ?? "?", t.f.field())
+    for line in t.f.log { if !only(line.replace("greetd", ""), " :abcdefghijklmnopqrstuvwxyz_") { t.fails("the log has ${line}") } }
+    // Only a name that broke the connection three times is taken from them.
+    if t.me != "" && !t.f.names_someone() && t.lost >= 3 {
+        t.me = ""
+        t.name = ""
+    }
+    if t.me != "" {
+        if t.f.title() != t.me || t.f.who() != t.me { t.fails("the card names ${t.f.title()} and they ${t.me}") }
+        if field == .Name { t.fails("the name is asked of ${t.me}") }
+    } else {
+        if t.f.names_someone() || field != .Name || t.f.prompt() != "Username" { t.fails("a name is to be typed, and the card asks ${t.f.title()} for ${t.f.prompt()}") }
+        if name != t.name { t.fails("${name} is there of the name ${t.name}") }
+        if t.up && !t.f.is_open() { t.fails("a name cannot be typed") }
+    }
+    if !only(name, SMALL) { t.fails("${name} is in the clear") }
+    if !only(t.f.shown.view().to_str() ?? "?", "1") { t.fails("${t.f.shown.view().to_str() ?? "?"} is in the clear") }
+    if !only(t.f.hidden.view().to_str() ?? "?", "${capital(t.me)}+") { t.fails("${t.f.hidden.view().to_str() ?? "?"} waits for a question of ${t.me}") }
+}
+
+priv fn Typist.names(mut t: Typist, who: str, name: str) {
+    if who != t.me { t.lost = 0 }
+    t.me = who.clone()
+    t.name = name.clone()
+    t.letter = ""
+}
+
+priv fn Typist.picks(mut t: Typist, who: str) {
+    // Whoever types a name already stays at it.
+    if who != "" || t.me != "" { t.names(who, "") }
+    t.letter = ""
+    t.f.choose(who, t.now)
+    t.goes()
+}
+
+/// Escape or Shift+Tab. A name that was typed is there to be mended.
+priv fn Typist.leaves(mut t: Typist, escape: bool) {
+    let typed = t.me != "ann" && t.me != "bob"
+    let there = if t.me == "" { if escape && t.up { "" } else { t.name.clone() } } else if typed && !(escape && !t.up) { t.me.clone() } else { "" }
+    if escape && !t.up { there = "" }
+    t.names("", there)
+    if escape { t.f.empty() }
+    t.f.back(escape, t.now)
+    t.goes()
+}
+
+priv fn Typist.types(mut t: Typist, count: u64) {
+    if t.now >= t.key_at + PAUSE { t.letter = "" }
+    if t.letter == "" {
+        t.letter = if t.me == "" { "x" } else if t.f.field() == .Shown { "1" } else if t.f.prompt().contains("card") { "+" } else { capital(t.me) }
+    }
+    for _ in 0..count {
+        t.now += 50
+        t.key_at = t.now
+        if t.me == "" && t.up { t.name.push("x") }
+        if t.f.key(0, false, t.letter, t.now) { t.f.edited(t.now) }
+        t.goes()
+    }
+}
+
+priv fn Typist.enters(mut t: Typist) {
+    if t.up && t.me == "" && t.name != "" { t.names(t.name.clone(), t.name.clone()) }
+    t.letter = ""
+    t.f.enter(t.now)
+    t.goes()
+}
+
+priv fn Typist.waits(mut t: Typist, ms: u64) {
+    t.now += ms
+    t.f.tick(t.now)
+    t.goes()
+}
+
+/// greetd answers what it owes, as `how` says where it can: it asks (p, v, w), tells
+/// something (i), wants a finger (f), refuses (n), fails (b), hangs up (h) or lets them in (y).
+priv fn Typist.hears(mut t: Typist, how: str) {
+    if !t.up {
+        t.now += RECONNECT
+        t.up = true
+        t.f.connected(t.now)
+        return t.goes()
+    }
+    if how == "h" {
+        t.up = false
+        t.lost += 1
+        t.asked = .None
+        t.answer = false
+        t.question = ""
+        t.f.lost(t.now)
+        return t.goes()
+    }
+    if t.asked is .None && !t.answer { return t.waits(3_000) }
+    let ends = t.asked == .Some(Request.Cancel) || t.asked == .Some(Request.Start)
+    let how = if ends { "y" } else { how }
+    t.asked = .None
+    t.answer = false
+    t.question = if how == "p" || how == "v" || how == "w" { how.clone() } else { "" }
+    t.now += 10
+    t.f.reply(match how {
+        "p" => .Ask { echo: false, text: "Password: " }
+        "v" => .Ask { echo: true, text: "Code: " }
+        "w" => .Ask { echo: false, text: "The word on the card: " }
+        "i" => .Tell { error: false, text: "Three days are left" }
+        "f" => .Tell { error: true, text: "Place your finger on the reader" }
+        "n" => .Refused
+        "b" => .Broken("no")
+        _ => .Success
+    }, t.now)
+    t.goes()
+}
+
+priv const ACTS: [str; 18] = ["ann", "bob", "Other…", "Escape", "Shift+Tab", "Tab", "types", "pause", "Enter", "p", "v", "w", "i", "f", "n", "b", "h", "y"]
+
+priv fn Typist.does(mut t: Typist, act: str) {
+    match act {
+        "ann" | "bob" => t.picks(act)
+        "Other…" => t.picks("")
+        "Escape" => t.leaves(true)
+        "Shift+Tab" => t.leaves(false)
+        "Tab" => if t.f.tab_enters() { t.enters() }
+        "types" => t.types(2)
+        "pause" => t.waits(PAUSE)
+        "Enter" => t.enters()
+        _ => t.hears(act)
+    }
+}
+
+/// `begin`: 0 ann of the list, 1 a typed name, 2 nobody.
+priv fn Typist.new(begin: u64) -> Typist {
+    let t = Typist { f: Flow.new(secret.line.Line.plain(MAX_ANSWER)) }
+    if begin == 0 {
+        t.f.start_with("ann")
+        t.me = "ann"
+    }
+    t.hears("")
+    if begin == 1 { t.types(1); t.enters() }
+    t
+}
+
+/// A greetd that behaves from here on: whoever is named is asked, and answers.
+priv fn Typist.gets_there(mut t: Typist) {
+    for _ in 0..40 {
+        if t.wrong != "" || t.f.ending() is .Some(_) { return }
+        if t.me == "" { t.types(1); t.enters() }
+        if t.question != "" && t.who == t.me {
+            let n = t.sent.len()
+            t.waits(PAUSE)
+            t.types(1)
+            t.enters()
+            if t.sent.len() == n { t.fails("nothing is sent for ${t.me}") }
+            return
+        }
+        // Whom greetd let down tries again.
+        if t.up && t.asked is .None && !t.answer { t.enters() }
+        t.hears("p")
+    }
+    t.fails("${t.me} is never asked: ${t.f.title()}, ${t.f.field()}, greetd has ${t.who}")
+}
+
+test "in every order of keys, picks and answers, what is typed serves what it was typed for" {
+    // Far enough into a login that greetd owes something, asks, or has an answer.
+    let ways: [[str; 4]; 7] = [["", "", "", ""], ["y", "", "", ""], ["y", "types", "", ""], ["y", "p", "", ""], ["y", "p", "types", ""], ["y", "p", "types", "Enter"], ["y", "v", "types", ""]]
+    let n = ACTS.len()
+    // night: let deep: u64 = 4
+    let deep: u64 = 3
+    let count: u64 = 1
+    for _ in 0..deep { count *= n }
+    let first = ""
+    for begin in 0u64..3 { for way in ways { for order in 0..count {
+        let t = Typist.new(begin)
+        for act in way { if act != "" { t.does(act) } }
+        let trail = ""
+        let rest = order
+        for _ in 0..deep {
+            if t.wrong != "" || t.f.ending() is .Some(_) { break }
+            trail = "${trail} ${ACTS[rest % n]}"
+            t.does(ACTS[rest % n])
+            rest = rest / n
+        }
+        t.gets_there()
+        if t.wrong != "" && first == "" { first = "${begin} ${std.text.join(way.to_vec(), " ")} |${trail}: ${t.wrong}" }
+    } } }
+    assert first == ""
+}
+
+test "nor does a long evening of them mix up what is typed" {
+    let shortest = ""
+    // night: for trial in 1u64..60_000 {
+    for trial in 1u64..6_000 {
+        let dice = Dice { state: trial * 6271 }
+        let t = Typist.new(dice.pick(3))
+        let trail = "${trial}:"
+        for _ in 0..30 {
+            if t.wrong != "" || t.f.ending() is .Some(_) { break }
+            // Mostly they type, and greetd asks.
+            let act = if dice.pick(3) == 0 { ["types", "Enter", "p", "y"][dice.pick(4)] } else { ACTS[dice.pick(ACTS.len())] }
+            trail = "${trail} ${act}"
+            t.does(act)
+        }
+        t.gets_there()
+        if t.wrong != "" && (shortest == "" || trail.len() < shortest.len()) { shortest = "${trail}: ${t.wrong}" }
+    }
+    assert shortest == ""
+}
+
+test "a password typed for someone picked is hidden, and answers their question and no other" {
+    // Ann is asked, or greetd has not got so far yet, or it checks her password.
+    for way in [["y", "p", ""], ["", "", ""], ["y", "", ""], ["y", "p", "sent"]] {
+        let t = Typist.new(0)
+        for act in way { if act == "sent" { t.types(3); t.enters() } else if act != "" { t.does(act) } }
+        t.picks("bob")
+        assert t.f.title() == "bob" && t.f.field() == .Hidden && t.f.is_open()
+        t.types(2)
+        t.hears("n")
+        t.types(3)
+        t.enters()
+        let sent = t.sent.len()
+        for _ in 0..6 { if t.question == "" || t.who != "bob" { t.hears("p") } }
+        assert t.wrong == "" && t.who == "bob" && t.sent.len() == sent + 1 && t.sent[sent] == "BBBBB"
+    }
+}
+
+test "when greetd fails, the password that is being typed stays one, and Enter tries again" {
+    let t = Typist.new(0)
+    t.hears("y")
+    t.types(3)
+    t.hears("b")
+    t.types(2)
+    t.hears("y")
+    assert t.f.title() == "ann" && t.f.field() == .Hidden && t.f.mask().chars == 5 && t.asked is .None
+    t.enters()
+    t.hears("y")
+    t.hears("p")
+    assert t.wrong == "" && t.sent == ["AAAAA"]
+}
+
+test "a name typed after going back is a name, though greetd has not asked yet" {
+    // Escape, Shift+Tab, and "Other…" of someone picked or typed.
+    for begin in [0u64, 1] { for act in ["Escape", "Shift+Tab", "Other…"] {
+        let t = Typist.new(begin)
+        t.hears("y")
+        t.does(act)
+        t.f.empty()
+        t.name = ""
+        t.types(4)
+        assert t.f.title() == "Sign in" && t.f.typed_name() == "xxxx"
+        t.enters()
+        assert t.f.title() == "xxxx" && t.f.field() == .Hidden
+        for _ in 0..4 { if t.question == "" || t.who != "xxxx" { t.hears("p") } }
+        assert t.wrong == "" && t.sent.is_empty() && t.who == "xxxx" && t.question == "p"
+    } }
+}
+
+test "the end of a password that another question cut short is no answer to it" {
+    for how in ["v", "w"] {
+        let t = Typist.new(0)
+        t.hears("y")
+        t.types(3)
+        t.hears(how)
+        t.types(3)
+        t.enters()
+        assert t.wrong == "" && t.sent.is_empty() && t.f.mask().chars == 0
+        // Enter was its end.
+        t.types(2)
+        t.enters()
+        assert t.wrong == "" && t.sent == [if how == "v" { "11" } else { "++" }]
+        // Or they stop to read.
+        let t = Typist.new(0)
+        t.hears("y")
+        t.types(3)
+        t.hears(how)
+        t.waits(PAUSE)
+        t.types(1)
+        assert t.wrong == "" && t.f.mask().chars == 1
+    }
+}

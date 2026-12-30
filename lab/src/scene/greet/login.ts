@@ -17,7 +17,7 @@ export const LOGIN_FAILED_KNOWN = "That password didn't work. Try again."
 export const LOGIN_BUSY = "Signing in…"
 /** After a message that asks for a finger. */
 export const LOGIN_FINGER = "Or wait to type your password."
-/** Shift+Tab or Escape pressed while PAM checks: in place of the busy line until PAM answers. */
+/** Another person picked, or none (Shift+Tab, Escape), while PAM checks: in place of the busy line until PAM answers. */
 export const LOGIN_GOING_BACK = GOING_BACK_TEXT
 
 /** What the lock screen's card needs to be the login screen's. */
@@ -69,9 +69,12 @@ export function loginScreen(s: GreetState): LoginScreen {
   }
   // The newest messages, joined: the row holds two lines (flow.rs `compose`).
   const notes = (all: readonly string[]) => all.slice(-GREET_MAX_MESSAGES).map((m) => boundText(m, BOUNDS.greeterMessage)).filter(Boolean).join(" ") || null
+  const asksWho: LoginScreen = { ...base, known: false, user: LOGIN_TITLE, login: "", prompt: "Username", echo: true }
+  // Someone picked is asked for their password at once; else the next name can be typed, and the last one typed is there to mend.
+  const goingBack: LoginScreen = picked ? { ...base, state: "checking" } : s.users === "list" ? asksWho : { ...asksWho, state: "typing", text: GREET_SAMPLE.typedUser, chars: [...GREET_SAMPLE.typedUser].length }
   switch (s.scenario) {
     case "idle":
-      return picked ? base : { ...base, known: false, user: LOGIN_TITLE, login: "", prompt: "Username", echo: true }
+      return picked ? base : asksWho
     case "typing":
       return { ...base, state: "typing", chars: GREET_SAMPLE.typed }
     case "checking":
@@ -90,8 +93,8 @@ export function loginScreen(s: GreetState): LoginScreen {
     case "fingerprint":
       return { ...base, state: "disabled", message: `${notes([GREET_SAMPLE.finger])}. ${LOGIN_FINGER}` }
     case "going-back":
-      return { ...base, state: "checking", message: LOGIN_GOING_BACK }
+      return { ...goingBack, message: LOGIN_GOING_BACK }
     case "going-back-finger":
-      return { ...base, state: "disabled", message: `${notes([GREET_SAMPLE.finger])}. ${LOGIN_GOING_BACK}` }
+      return { ...goingBack, message: `${notes([GREET_SAMPLE.finger])}. ${LOGIN_GOING_BACK}` }
   }
 }

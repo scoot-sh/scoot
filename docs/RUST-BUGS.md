@@ -286,6 +286,8 @@ steps and rules (`twin_steps.py`, `twin_wanted.py`) name the row where they are 
 | G8 | Login: `login --session` reads desktop files less strictly than the list; the help of `session` leaves out `--journal` | read; live | `login.rs`, `cli.rs` |
 | G9 | Lock: after "The password could not be checked. Try again." or a closed account's words, a letter typed and erased has it say "That password didn't work. Try again.", though none was refused | read | `scootlock/src/view.rs`, `auth/policy.rs` |
 | G10 | Login: while a password is checked, "Other..." and then a session: that person gets the session, and it is remembered as theirs; a pick for someone else takes theirs away | read | `screen/flow.rs`, `who` and `choose_session` |
+| G11 | Login: pick someone while another is asked, and type their password before greetd lets go: it shows in clear as a name, and Enter sends it to greetd as one. The end of a password that greetd's error cuts short lands there too | read | `screen/flow.rs`: the field goes by the stage |
+| G12 | Login: Escape, Shift+Tab or, after a typed name, "Other..." before greetd asks: the next name is behind dots, and is lost or goes out as the password of whoever was named before | read | the same |
 
 ## scootbg
 

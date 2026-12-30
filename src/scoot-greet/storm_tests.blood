@@ -289,6 +289,8 @@ const SECRET_ASKED: str = r##"{"type":"auth_message","auth_message_type":"secret
 const CODE_ASKED: str = r##"{"type":"auth_message","auth_message_type":"visible","auth_message":"One-time code: "}"##
 const WORD_ASKED: str = r##"{"type":"auth_message","auth_message_type":"secret","auth_message":"The word on the card that lies in the second drawer from above, please"}"##
 const REFUSED: str = r##"{"type":"error","error_type":"auth_error","description":"pam: no"}"##
+/// A kind of message that no greetd has yet.
+priv const UNKNOWN: str = r##"{"type":"auth_message","auth_message_type":"dance","auth_message":"?"}"##
 priv const BROKEN: str = r##"{"type":"error","error_type":"error","description":"something of greetd's"}"##
 
 /// What greetd says to what it was asked when all goes its usual way.
@@ -322,7 +324,7 @@ priv fn Rig.speak(mut r: Rig, mut t: std.Tape) -> str needs { std.os.Libc, scoot
     if r.asked == "" { return "no question" }
     let said = match r.asked {
         "cancel_session" => if roll < 4 { BROKEN.clone() } else { DONE.clone() }
-        "start_session" => if roll < 12 { BROKEN.clone() } else { DONE.clone() }
+        "start_session" => if roll < 10 { BROKEN.clone() } else if roll < 12 { UNKNOWN.clone() } else { DONE.clone() }
         _ => match roll {
             2 | 3 | 4 | 5 | 6 => DONE.clone()
             7 | 8 => REFUSED.clone()
@@ -473,7 +475,6 @@ priv fn Rig.acts(mut r: Rig, mut t: std.Tape, slip: u64) -> str needs { std.sys.
     // A question that is open, and a button that the keyboard is on, come first.
     if r.g.controls.open != .Nothing { r.c.key(1); return "not now: escape" }
     if r.g.controls.at != .Field { r.c.key(15); return "tab" }
-    if r.g.flow.chosen() == r.person.me && r.g.flow.field() == .Name { return "they wait for greetd to let go" }
     if r.g.flow.names_someone() && r.g.flow.chosen() != r.person.me && r.g.flow.talk.user != r.person.me {
         r.person.loose = true
         r.person.entered = .None

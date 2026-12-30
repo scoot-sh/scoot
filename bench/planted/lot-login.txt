@@ -1,19 +1,19 @@
 # Bugs of the lock and the login screen that were drawn by lot or found by their walks.
 
-<<<< scoot-greet/flow.blood  # Flow.leave
-        f.ask(now)
-    } else { f.restart() }
+<<<< scoot-greet/flow.blood  # Flow.lets_go
+            f.stage = .Leaving
+            f.ask(now)
 ====
-        f.ask(f.heard)
-    } else { f.restart() }
+            f.stage = .Leaving
+            f.ask(f.heard)
 >>>>
 
-<<<< scoot-greet/flow.blood  # Flow.leave
-        f.ask(now)
-    } else { f.restart() }
+<<<< scoot-greet/flow.blood  # Flow.lets_go
+            f.stage = .Leaving
+            f.ask(now)
 ====
-        f.asked = now
-    } else { f.restart() }
+            f.stage = .Leaving
+            f.asked = now
 >>>>
 
 <<<< scootlock/lock.blood  # Locker.reader_said

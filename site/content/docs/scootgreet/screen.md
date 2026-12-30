@@ -216,10 +216,11 @@ switch back.
   picked on it move to the list instead, with that person still picked:
   open the list to pick someone else, or type to go on with the password.
   While a password is being checked, or the screen waits for a finger,
-  it goes back as soon as that is over: the login service takes nothing
-  else until then. The line under the field says so meanwhile, and Enter
-  cancels the going back. If the password turns out to be right, that
-  person's session starts all the same. While the login service is unreachable, Shift+Tab
+  the login service takes nothing else until that is over, and the line
+  under the field says so. You can type the next username meanwhile, or the
+  password of someone you picked: it is used for them as soon as the service is
+  free, and never for the login before. If the password being checked turns out
+  to be right, that person's session starts all the same. While the login service is unreachable, Shift+Tab
   still goes back, and Enter starts the new login once the service is back.
 - **Tab** on a typed username enters it, as Enter does. Anywhere else it
   moves on in the order the screen draws: the session, the power buttons,
@@ -228,13 +229,20 @@ switch back.
   first, then the session. It skips what is not
   shown, stays in the field when nothing after it is (the list sits
   above), and never sends a password. Shift+Tab goes the other way.
+- You can type your password before it is asked for. If the machine asks for
+  something else first, such as a one-time code, what you typed is dropped,
+  and so is the rest of it until you press Enter or stop for a second: it
+  is neither shown nor sent.
+- If the login service reports an error, the screen stays with the same
+  person. Press Enter to try again, or Escape for another username.
 - **Caps Lock** shows as an arrow in the field and a line under it. The
   layout shows in the field when you have more than one.
 - After a wrong password the screen waits before the next try: 1 s at first,
   then twice as long each time, up to 16 s.
 - While the machine waits for your finger on a fingerprint reader, the
-  field is closed and Escape does nothing, because greetd cannot stop that
-  wait. It ends by itself, and then you can type your password.
+  field is closed: greetd cannot stop that wait. It ends by itself, and then
+  you can type your password. Escape lets you type another username
+  meanwhile, which is used when the wait is over.
 - If the machine does not answer for 45 seconds, the screen says so. Escape
   then leaves for the text login from wherever the focus is (an open list or
   power confirm closes first), and after 6 minutes the screen does that by

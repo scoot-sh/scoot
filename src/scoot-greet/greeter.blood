@@ -555,7 +555,7 @@ priv fn Greeter.field_key(mut g: Greeter, key: Key, keysym: u32, held: bool, ctr
                 if !g.flow.is_open() { return }
                 g.flow.empty()
                 g.flow.edited(now)
-            } else if g.flow.key(keysym, ctrl, typed) { g.flow.edited(now) }
+            } else if g.flow.key(keysym, ctrl, typed, now) { g.flow.edited(now) }
         }
     }
 }

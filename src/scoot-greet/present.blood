@@ -131,7 +131,7 @@ priv fn Greeter.quiet_row(mut g: Greeter) -> scootui.draw.card.Row {
 fn Greeter.lists_people(g: Greeter) -> bool { g.controls.has_people }
 
 /// The card names the person of the plan.
-priv fn Greeter.is_first(g: Greeter) -> bool { g.roster.first != "" && g.flow.listed() == g.roster.first }
+priv fn Greeter.is_first(g: Greeter) -> bool { g.roster.first != "" && g.flow.chosen() == g.roster.first }
 
 /// Gives the card the avatar of whom it names.
 priv fn Greeter.put_face_on(mut g: Greeter) {
