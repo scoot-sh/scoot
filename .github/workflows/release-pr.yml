@@ -1,15 +1,17 @@
 # The release PR, and the tag when it is merged. scripts/release-pr does both and
 # says how; docs/versioning.md has the rules. On every push to main:
 #
+# - `tag` notices when that pull request was merged, tags the merged commit and
+#   starts release.yml on the tag, which builds and publishes.
 # - `propose` opens or updates one pull request with the next version and its
 #   CHANGELOG.md section, from the commits since the last `vX.Y.Z` tag that
 #   changed a program of ours. With nothing left of them it is closed.
-# - `tag` notices when that pull request was merged, tags the merged commit and
-#   starts release.yml on the tag, which builds and publishes.
+#
+# ONE JOB for both: each took longer to fetch the history than to work on it.
 #
 # THE TOKEN is the workflow's own GITHUB_TOKEN; there is no secret to create.
 # GitHub starts no workflow for what that token does, `workflow_dispatch` aside:
-# so the tag job starts release.yml itself, and the pull request's checks wait
+# so the tag step starts release.yml itself, and the pull request's checks wait
 # until a maintainer presses "Approve workflows to run".
 #
 # ONE REPOSITORY SETTING: Settings > Actions > General > Workflow permissions >
@@ -29,50 +31,42 @@ permissions:
   contents: read
 
 jobs:
-  tag:
-    name: Tag a merged release PR
+  release-pr:
+    name: Tag a merged release PR, then open or update the next
     if: github.repository == 'scoot-sh/scoot'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      # The tag.
+      # The tag, and the branch of the pull request.
       contents: write
-      # Which pull request a commit came from.
-      pull-requests: read
+      # Which pull request a commit came from, and the one that is proposed.
+      pull-requests: write
       # `gh workflow run release.yml`.
       actions: write
+    # One at a time: a second push waits for the first. All that wait get their turn: of
+    # the default queue GitHub cancels all but the last, and a release would get no tag.
+    concurrency:
+      group: release-pr
+      cancel-in-progress: false
+      queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Main as it is now, not as it was at the push: when an old run is started again to
+          # make its tag, the pull request must not go back to what was merged by then.
+          ref: main
+          # Every tag, and the commits since the last one.
           fetch-depth: 0
           persist-credentials: false
-      - name: Tag it and start the release
+      - name: Tag a merged release PR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.sha }}
         run: scripts/release-pr tag "$BEFORE" "$AFTER"
-
-  propose:
-    name: Open or update the release PR
-    if: github.repository == 'scoot-sh/scoot'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      # The branch of the pull request.
-      contents: write
-      pull-requests: write
-    # One at a time: a second push waits for the first update.
-    concurrency:
-      group: release-pr
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # Every tag, and the commits since the last one.
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Propose the next release
+      # Also when the tag failed, as when GitHub did not know the pull request yet.
+      - name: Open or update the release PR
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: scripts/release-pr propose

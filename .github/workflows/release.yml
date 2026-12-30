@@ -114,6 +114,7 @@ on:
     paths:
       - '.github/workflows/release.yml'
       - '.github/workflows/release-pr.yml'
+      - '.github/actionlint.yaml'
       - 'scripts/release-pr'
       - 'scripts/test_release_pr.py'
       - 'scripts/parallel_tests.py'
