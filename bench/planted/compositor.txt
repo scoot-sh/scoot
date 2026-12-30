@@ -392,3 +392,9 @@ if place != w.popups[i].place {
 ====
         if false {
 >>>>
+
+<<<< scoot/surface.blood  # what is left of a lock that is over stands for the next surface in its place
+    if gone.role is .Lock { for id in
+====
+    if false { for id in
+>>>>
