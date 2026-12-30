@@ -20,6 +20,10 @@ feed_path: ""
 search_ui: true
 page_script: true
 fingerprint: true
+# The scripts of our own, which `redpen audit` lets a page load.
+allowed_scripts:
+  - /js/page.js
+  - /js/tour.js
 # GitHub Pages reads no _headers.
 headers_file: false
 # Our own Markdown only: <kbd> and the home page's figures are HTML.

@@ -8,8 +8,7 @@
 //   - `/llms-small.txt`: every page, condensed (redpen's own holds only their
 //     titles and descriptions);
 //   - a search that forgives typos (scripts/search-typos.js);
-//   - each picture's size and lazy loading, so the text under it does not
-//     jump when it arrives;
+//   - lazy loading of the pictures in the text;
 //   - color in Nix and INI code, a link on each heading, typographic quotes
 //     (scripts/polish.mjs);
 //   - `<wbr>` and card labels in the HTML (scripts/wbr-code.mjs).
@@ -105,23 +104,20 @@ for (const file of ['llms.txt', 'llms-full.txt']) {
   );
 }
 
-// Width and height from the header of a PNG or WebP file.
-const sizeOf = (bytes) => {
-  if (bytes.toString('latin1', 1, 4) === 'PNG') return [bytes.readUInt32BE(16), bytes.readUInt32BE(20)];
-  const kind = bytes.toString('latin1', 12, 16);
-  if (kind === 'VP8 ') return [bytes.readUInt16LE(26) & 0x3fff, bytes.readUInt16LE(28) & 0x3fff];
-  if (kind === 'VP8L') return [(bytes.readUInt32LE(21) & 0x3fff) + 1, ((bytes.readUInt32LE(21) >> 14) & 0x3fff) + 1];
-  if (kind === 'VP8X') return [bytes.readUIntLE(24, 3) + 1, bytes.readUIntLE(27, 3) + 1];
-  throw new Error('neither PNG nor WebP');
-};
 const counts = { images: 0, code: 0, headings: 0, spans: 0, tables: 0 };
-const sizeImages = (html, file) =>
-  html.replace(/<img src="([^"]+)"(?![^>]* width=)([^>]*?)( loading="lazy" decoding="async")? ?\/?>/g, (_, src, rest) => {
-    const path = src.startsWith('/') ? join(dist, src) : join(file, '..', src);
-    counts.images++;
-    const [width, height] = sizeOf(readFileSync(path));
-    return `<img src="${src}"${rest} width="${width}" height="${height}" loading="lazy" decoding="async">`;
+// Pictures below the header load as they come near, unless they say otherwise. redpen writes their
+// sizes, but for some files (a PNG with an eXIf chunk, an SVG without one) and some tags (a class).
+const lazyImages = (html) => {
+  let count = 0;
+  const text = html.indexOf('</header>');
+  const out = html.slice(text).replace(/<img (?![^>]* fetchpriority=)[^>]*>/g, (tag) => {
+    count++;
+    if (!/ width="?\d/.test(tag) || !/ height="?\d/.test(tag)) throw new Error(`finish: no width and height, so write them: ${tag}`);
+    const lacks = ['loading="lazy"', 'decoding="async"'].filter((text) => !tag.includes(` ${text.split('=')[0]}=`));
+    return tag.replace('<img', ['<img', ...lacks].join(' '));
   });
+  return { html: html.slice(0, text) + out, count };
+};
 
 edit(join(dist, 'search/index.html'), addTypos);
 // It keeps redpen's name for it, which `redpen audit` holds every page to.
@@ -135,7 +131,7 @@ const step = (name, { html, count }) => {
 };
 for (const file of walk(dist).filter((path) => path.endsWith('.html'))) {
   edit(file, (page) => {
-    let html = sizeImages(page, file);
+    let html = step('images', lazyImages(page));
     html = step('code', highlight(html));
     html = step('headings', linkHeadings(html));
     html = step('spans', insertWbr(typeset(html)));

@@ -5,7 +5,7 @@
  * `scripts/look-tokens.py` (CI fails when it is stale): the dark theme
  * is afterglow, the default look, and the light theme is linen. The page
  * follows the visitor's OS preference until they pick one in the header
- * (templates/partials/theme-script.html).
+ * (js/page.js).
  *
  * `style.css` is redpen's own theme, kept as it ships so that
  * `redpen update-theme` can update it; this file comes after it, gives its
@@ -152,12 +152,6 @@
 .prose pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-/* Room for the Copy button, so a full first line does not run under it. */
-@media (scripting: enabled) {
-  .prose pre {
-    padding-inline-end: 4.5rem;
-  }
 }
 .prose blockquote {
   font-style: normal;
@@ -317,7 +311,7 @@ p.callout-title,
   }
 }
 
-/* Tabs (partials/tabs-script.html). Without a script each choice is a row. */
+/* Tabs (js/page.js). Without a script each choice is a row. */
 .tab-list {
   display: flex;
   flex-wrap: wrap;
@@ -492,7 +486,7 @@ body:has(.hero) {
  * window radius, no shadow, a hairline border so the desktop does not
  * melt into the page ground. The fixed 16:9 box (the `<video>`'s width and height)
  * keeps the layout still while the poster loads. No `autoplay` attribute
- * and `preload="none"`: the inline script in templates/index.html plays it once it
+ * and `preload="none"`: js/tour.js plays it once it
  * scrolls into view, unless `prefers-reduced-motion: reduce`, and leaves
  * a visitor's pause alone; with reduced motion, and without JS, the
  * poster shows with a play control.

@@ -14,7 +14,7 @@
         </details>
         {% endif %}
         <div class="prose">{{ page.content | safe }}</div>
-        {% if 'class="tabs"' in page.content %}{% include "partials/tabs-script.html" %}{% endif %}
+        {% if 'class="tabs"' in page.content %}<script src="/js/page.js" data-run="tabs"></script>{% endif %}
         {% block doc_extra %}{% endblock %}
       </article>
     </div>

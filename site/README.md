@@ -26,10 +26,10 @@ site/scripts/build.sh --check     # writes site/dist/, then runs the gates
 ```
 
 The preview has the pages as redpen writes them, without what
-`scripts/finish.mjs` adds afterwards: the `/<slug>.md` twins, the sizes of
+`scripts/finish.mjs` adds afterwards: the `/<slug>.md` twins, lazy loading of
 the pictures, the phone layout of the wide tables, the typo search, and the
-Nix colors, heading links and quotes. It has no design lab
-either, so `/lab/` is a dead link there: the Nix build has both.
+Nix colors, heading links and quotes. The pictures have no sizes there either,
+as redpen writes those in a build only. There is no design lab, so `/lab/` is a dead link there: the Nix build has both.
 
 redpen writes `/llms.txt`, `/llms-full.txt` and one set per app; `finish.mjs`
 condenses every page into `/llms-small.txt` and keeps the sets at
@@ -90,16 +90,17 @@ own in CI's docs-site job.
 
 | Script | Fails when |
 |---|---|
-| `check-audit` | `redpen audit` finds a dead link, a missing fragment, a repeated `id`, a page without its metadata, or a script that is not redpen's or ours (the theme picker, the sidebar, the tabs, the tour), or a page lacks one of ours that it needs |
+| `check-audit` | `redpen audit` finds a dead link, a missing fragment, a repeated `id`, a page without its metadata, or a script that is neither redpen's nor in `allowed_scripts` (`site.yaml`), or a page lacks one of ours (`static/js/`) that it needs |
 | `check-llms` | `llms.txt` misses a page or a set, a `.md` twin is missing, empty or keeps a shortcode, or a linked bundle 404s |
 | `check-md-links` | a built HTML page links a raw `.md` twin, a page link resolves to no page, or a `#fragment` names no `id`. Twins and bundles keep `.md` links for agents |
 | `check-assets` | a CSS `url()` or an HTML `src`/`href`/`srcset`/`poster` names an asset (image, video, font, CSS/JS) missing from `dist/`, the lab's included |
 | `test-snippets` | a `toml` block doesn't parse, an `sh` block fails `bash -n`, a scoot command in an `sh` block uses a command word its parent command doesn't take or a long flag its help doesn't list (`cli-help/`), a `toml` block names no file, a `config.toml`, `bar.toml`, `notify.toml`, `launch.toml`, `lock.toml` or `look.toml` block uses a key that file doesn't take (`config-keys/`), or the "color"/"compositor" wording rules break |
 | `test-snippet-names` | the command, flag and key checks regress against their fixtures |
 | `check-nix` | a `nix` block doesn't parse, or isn't titled with the file it goes in (`flake.nix`, `configuration.nix`, `home.nix`, or `"configuration.nix and home.nix"`) |
-| `test-tour-hero` | the homepage tour (under the hero) stops being a muted, looping, inline video with controls and a poster, gains an `autoplay` attribute (reduced-motion visitors must not get autoplay) or loses `preload="none"`, its inline script plays under reduced motion, before the tour is in view, or after the visitor paused it, loses its WebM-then-MP4 sources, outgrows its size budget (3 MB per video, 250 KB for the poster), or its caption drops the wallpaper credit or the commit in `static/tour/tour.json`. Refresh the tour with `scripts/promo-site-assets.sh` ([how](../dev/promo-shots.md#the-site-and-readme-tour)) |
+| `test-tour-hero` | the homepage tour (under the hero) stops being a muted, looping, inline video with controls and a poster, gains an `autoplay` attribute (reduced-motion visitors must not get autoplay) or loses `preload="none"`, its script plays under reduced motion, before the tour is in view, or after the visitor paused it, loses its WebM-then-MP4 sources, outgrows its size budget (3 MB per video, 250 KB for the poster), or its caption drops the wallpaper credit or the commit in `static/tour/tour.json`. Refresh the tour with `scripts/promo-site-assets.sh` ([how](../dev/promo-shots.md#the-site-and-readme-tour)) |
 | `test-search` | a typo doesn't find its page, or a query without one gives other results than redpen's own search |
 | `test-polish` | the coloring, heading links or quotes regress |
+| `test-page-script` | `static/js/page.js` fails on one of the runs that a page gives it |
 | `test-install` | `static/install.sh` (served at `/install.sh`) misbehaves against a fake release tree |
 | `look-tokens.py --check`, `test-look-tokens.py` | the colors are not the looks' (see [Brand](OUTLINE.md#brand)) |
 

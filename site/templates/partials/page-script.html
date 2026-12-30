@@ -24,6 +24,8 @@ body:has(.search-panel:popover-open) > :not(.search-panel) { pointer-events: non
   .search-panel { width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0; }
 }
 .code-box, .code-frame { position: relative; }
+/* Room at the end of the longest line, so it can scroll out from under the button. */
+.code-box pre > code { display: inline-block; padding-right: 4.75rem; }
 .copy { position: absolute; top: .3rem; right: .3rem; min-width: 44px; min-height: 28px; padding: 0 .6rem; border: 1px solid var(--border); border-radius: .35rem; background: var(--bg); color: inherit; font: inherit; font-size: .8rem; cursor: pointer; }
 </style>
 {{ site.page_script_tag | safe }}
